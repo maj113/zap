@@ -1573,8 +1573,8 @@ public:
     }
 
     bool operator==(const AlignPackInfo &Info) const {
-      return std::tie(AlignMode, PackNumber, PackAttr) ==
-             std::tie(Info.AlignMode, Info.PackNumber, Info.PackAttr);
+      return AlignMode == Info.AlignMode && PackNumber == Info.PackNumber &&
+             PackAttr == Info.PackAttr;
     }
 
     bool operator!=(const AlignPackInfo &Info) const {
@@ -1752,8 +1752,14 @@ public:
   };
   InitSegPragmaState CurInitSeg;
 
+  /// A section named by #pragma alloc_text, and where.
+  struct AllocTextSection {
+    StringRef Section;
+    SourceLocation Loc;
+  };
+
   /// Sections used with #pragma alloc_text.
-  llvm::StringMap<std::tuple<StringRef, SourceLocation>> FunctionToSectionMap;
+  llvm::StringMap<AllocTextSection> FunctionToSectionMap;
 
   /// The stack for \#pragma GCC visibility: a visibility type (or ~0U for a
   /// namespace with a visibility attribute) and its location.
@@ -2102,8 +2108,13 @@ public:
   void DiagnoseAvailabilityOfDecl(NamedDecl *D, ArrayRef<SourceLocation> Locs,
                                   bool AvoidPartialAvailabilityChecks = false);
 
-  std::pair<AvailabilityResult, const NamedDecl *>
-  ShouldDiagnoseAvailabilityOfDecl(const NamedDecl *D, std::string *Message);
+  /// The availability of a declaration and the declaration it comes from.
+  struct DeclAvailability {
+    AvailabilityResult Result;
+    const NamedDecl *OffendingDecl;
+  };
+  DeclAvailability ShouldDiagnoseAvailabilityOfDecl(const NamedDecl *D,
+                                                    std::string *Message);
   ///@}
 
   //
@@ -8697,7 +8708,13 @@ public:
   ///
   /// \param DC - The DeclContext containing the lambda expression or
   /// block literal.
-  std::tuple<MangleNumberingContext *, Decl *>
+  struct CurrentMangleNumberContext {
+    /// Null if the lambda or block literal needs no mangling number.
+    MangleNumberingContext *Context;
+    /// The extra mangling decl, if any.
+    Decl *ManglingContextDecl;
+  };
+  CurrentMangleNumberContext
   getCurrentMangleNumberContext(const DeclContext *DC);
 
   ///@}

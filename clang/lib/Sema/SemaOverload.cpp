@@ -10188,7 +10188,15 @@ enum OverloadCandidateSelect {
   ocs_described_template,
 };
 
-static std::pair<OverloadCandidateKind, OverloadCandidateSelect>
+namespace {
+/// How a note describes an overload candidate.
+struct CandidateKind {
+  OverloadCandidateKind Kind;
+  OverloadCandidateSelect Select;
+};
+} // namespace
+
+static CandidateKind
 ClassifyOverloadCandidate(Sema &S, const NamedDecl *Found,
                           const FunctionDecl *Fn,
                           OverloadCandidateRewriteKind CRK,
@@ -10252,7 +10260,7 @@ ClassifyOverloadCandidate(Sema &S, const NamedDecl *Found,
     return oc_function;
   }();
 
-  return std::make_pair(Kind, Select);
+  return {Kind, Select};
 }
 
 void MaybeEmitInheritedConstructorNote(Sema &S, const Decl *FoundDecl) {
@@ -10400,10 +10408,10 @@ void Sema::NoteOverloadCandidate(const NamedDecl *Found, const FunctionDecl *Fn,
     return;
 
   std::string FnDesc;
-  std::pair<OverloadCandidateKind, OverloadCandidateSelect> KSPair =
+  CandidateKind FnKind =
       ClassifyOverloadCandidate(*this, Found, Fn, RewriteKind, FnDesc);
   PartialDiagnostic PD = PDiag(diag::note_ovl_candidate)
-                         << (unsigned)KSPair.first << (unsigned)KSPair.second
+                         << (unsigned)FnKind.Kind << (unsigned)FnKind.Select
                          << Fn << FnDesc;
 
   HandleFunctionTypeMismatch(PD, Fn->getType(), DestType);
@@ -10525,7 +10533,7 @@ static void DiagnoseBadConversion(Sema &S, OverloadCandidate *Cand,
   }
 
   std::string FnDesc;
-  std::pair<OverloadCandidateKind, OverloadCandidateSelect> FnKindPair =
+  CandidateKind FnKind =
       ClassifyOverloadCandidate(S, Cand->FoundDecl, Fn, Cand->getRewriteKind(),
                                 FnDesc);
 
@@ -10551,7 +10559,7 @@ static void DiagnoseBadConversion(Sema &S, OverloadCandidate *Cand,
     DeclarationName Name = cast<OverloadExpr>(E)->getName();
 
     S.Diag(Fn->getLocation(), diag::note_ovl_candidate_bad_overload)
-        << (unsigned)FnKindPair.first << (unsigned)FnKindPair.second << FnDesc
+        << (unsigned)FnKind.Kind << (unsigned)FnKind.Select << FnDesc
         << ToParamRange << ToTy << Name << I + 1;
     MaybeEmitInheritedConstructorNote(S, Cand->FoundDecl);
     return;
@@ -10580,11 +10588,11 @@ static void DiagnoseBadConversion(Sema &S, OverloadCandidate *Cand,
     if (FromQs.getAddressSpace() != ToQs.getAddressSpace()) {
       if (isObjectArgument)
         S.Diag(Fn->getLocation(), diag::note_ovl_candidate_bad_addrspace_this)
-            << (unsigned)FnKindPair.first << (unsigned)FnKindPair.second
+            << (unsigned)FnKind.Kind << (unsigned)FnKind.Select
             << FnDesc << FromQs.getAddressSpace() << ToQs.getAddressSpace();
       else
         S.Diag(Fn->getLocation(), diag::note_ovl_candidate_bad_addrspace)
-            << (unsigned)FnKindPair.first << (unsigned)FnKindPair.second
+            << (unsigned)FnKind.Kind << (unsigned)FnKind.Select
             << FnDesc << ToParamRange << FromQs.getAddressSpace()
             << ToQs.getAddressSpace() << ToTy->isReferenceType() << I + 1;
       MaybeEmitInheritedConstructorNote(S, Cand->FoundDecl);
@@ -10593,7 +10601,7 @@ static void DiagnoseBadConversion(Sema &S, OverloadCandidate *Cand,
 
     if (FromQs.getObjCLifetime() != ToQs.getObjCLifetime()) {
       S.Diag(Fn->getLocation(), diag::note_ovl_candidate_bad_ownership)
-          << (unsigned)FnKindPair.first << (unsigned)FnKindPair.second << FnDesc
+          << (unsigned)FnKind.Kind << (unsigned)FnKind.Select << FnDesc
           << ToParamRange << FromTy << FromQs.getObjCLifetime()
           << ToQs.getObjCLifetime() << (unsigned)isObjectArgument << I + 1;
       MaybeEmitInheritedConstructorNote(S, Cand->FoundDecl);
@@ -10602,7 +10610,7 @@ static void DiagnoseBadConversion(Sema &S, OverloadCandidate *Cand,
 
     if (FromQs.getObjCGCAttr() != ToQs.getObjCGCAttr()) {
       S.Diag(Fn->getLocation(), diag::note_ovl_candidate_bad_gc)
-          << (unsigned)FnKindPair.first << (unsigned)FnKindPair.second << FnDesc
+          << (unsigned)FnKind.Kind << (unsigned)FnKind.Select << FnDesc
           << ToParamRange << FromTy << FromQs.getObjCGCAttr()
           << ToQs.getObjCGCAttr() << (unsigned)isObjectArgument << I + 1;
       MaybeEmitInheritedConstructorNote(S, Cand->FoundDecl);
@@ -10615,7 +10623,7 @@ static void DiagnoseBadConversion(Sema &S, OverloadCandidate *Cand,
       FromQs.getPointerAuth().print(FromAuthOS);
       ToQs.getPointerAuth().print(ToAuthOS);
       S.Diag(Fn->getLocation(), diag::note_ovl_candidate_bad_ptrauth)
-          << (unsigned)FnKindPair.first << (unsigned)FnKindPair.second << FnDesc
+          << (unsigned)FnKind.Kind << (unsigned)FnKind.Select << FnDesc
           << FromTy << !!FromQs.getPointerAuth() << FromAuth.str()
           << !!ToQs.getPointerAuth() << ToAuth.str() << I + 1
           << (FromExpr ? FromExpr->getSourceRange() : SourceRange());
@@ -10628,11 +10636,11 @@ static void DiagnoseBadConversion(Sema &S, OverloadCandidate *Cand,
 
     if (isObjectArgument) {
       S.Diag(Fn->getLocation(), diag::note_ovl_candidate_bad_cvr_this)
-          << (unsigned)FnKindPair.first << (unsigned)FnKindPair.second << FnDesc
+          << (unsigned)FnKind.Kind << (unsigned)FnKind.Select << FnDesc
           << FromTy << (CVR - 1);
     } else {
       S.Diag(Fn->getLocation(), diag::note_ovl_candidate_bad_cvr)
-          << (unsigned)FnKindPair.first << (unsigned)FnKindPair.second << FnDesc
+          << (unsigned)FnKind.Kind << (unsigned)FnKind.Select << FnDesc
           << ToParamRange << FromTy << (CVR - 1) << I + 1;
     }
     MaybeEmitInheritedConstructorNote(S, Cand->FoundDecl);
@@ -10642,7 +10650,7 @@ static void DiagnoseBadConversion(Sema &S, OverloadCandidate *Cand,
   if (Conv.Bad.Kind == BadConversionSequence::lvalue_ref_to_rvalue ||
       Conv.Bad.Kind == BadConversionSequence::rvalue_ref_to_lvalue) {
     S.Diag(Fn->getLocation(), diag::note_ovl_candidate_bad_value_category)
-        << (unsigned)FnKindPair.first << (unsigned)FnKindPair.second << FnDesc
+        << (unsigned)FnKind.Kind << (unsigned)FnKind.Select << FnDesc
         << (unsigned)isObjectArgument << I + 1
         << (Conv.Bad.Kind == BadConversionSequence::rvalue_ref_to_lvalue)
         << ToParamRange;
@@ -10654,7 +10662,7 @@ static void DiagnoseBadConversion(Sema &S, OverloadCandidate *Cand,
   // telling the user that it has type void is not useful.
   if (FromExpr && isa<InitListExpr>(FromExpr)) {
     S.Diag(Fn->getLocation(), diag::note_ovl_candidate_bad_list_argument)
-        << (unsigned)FnKindPair.first << (unsigned)FnKindPair.second << FnDesc
+        << (unsigned)FnKind.Kind << (unsigned)FnKind.Select << FnDesc
         << ToParamRange << FromTy << ToTy << (unsigned)isObjectArgument << I + 1
         << (Conv.Bad.Kind == BadConversionSequence::too_few_initializers ? 1
             : Conv.Bad.Kind == BadConversionSequence::too_many_initializers
@@ -10673,7 +10681,7 @@ static void DiagnoseBadConversion(Sema &S, OverloadCandidate *Cand,
   if (TempFromTy->isIncompleteType()) {
     // Emit the generic diagnostic and, optionally, add the hints to it.
     S.Diag(Fn->getLocation(), diag::note_ovl_candidate_bad_conv_incomplete)
-        << (unsigned)FnKindPair.first << (unsigned)FnKindPair.second << FnDesc
+        << (unsigned)FnKind.Kind << (unsigned)FnKind.Select << FnDesc
         << ToParamRange << FromTy << ToTy << (unsigned)isObjectArgument << I + 1
         << (unsigned)(Cand->Fix.Kind);
 
@@ -10705,7 +10713,7 @@ static void DiagnoseBadConversion(Sema &S, OverloadCandidate *Cand,
 
   if (BaseToDerivedConversion) {
     S.Diag(Fn->getLocation(), diag::note_ovl_candidate_bad_base_to_derived_conv)
-        << (unsigned)FnKindPair.first << (unsigned)FnKindPair.second << FnDesc
+        << (unsigned)FnKind.Kind << (unsigned)FnKind.Select << FnDesc
         << ToParamRange << (BaseToDerivedConversion - 1) << FromTy << ToTy
         << I + 1;
     MaybeEmitInheritedConstructorNote(S, Cand->FoundDecl);
@@ -10717,7 +10725,7 @@ static void DiagnoseBadConversion(Sema &S, OverloadCandidate *Cand,
 
   // Emit the generic diagnostic and, optionally, add the hints to it.
   PartialDiagnostic FDiag = S.PDiag(diag::note_ovl_candidate_bad_conv);
-  FDiag << (unsigned)FnKindPair.first << (unsigned)FnKindPair.second << FnDesc
+  FDiag << (unsigned)FnKind.Kind << (unsigned)FnKind.Select << FnDesc
         << ToParamRange << FromTy << ToTy << (unsigned)isObjectArgument << I + 1
         << (unsigned)(Cand->Fix.Kind);
 
@@ -10807,7 +10815,7 @@ static void DiagnoseArityMismatch(Sema &S, NamedDecl *Found, Decl *D,
   }
 
   std::string Description;
-  std::pair<OverloadCandidateKind, OverloadCandidateSelect> FnKindPair =
+  CandidateKind FnKind =
       ClassifyOverloadCandidate(S, Found, Fn, CRK_None, Description);
 
   unsigned FirstNonObjectParamIdx = HasExplicitObjectParam ? 1 : 0;
@@ -10815,13 +10823,13 @@ static void DiagnoseArityMismatch(Sema &S, NamedDecl *Found, Decl *D,
       FirstNonObjectParamIdx < Fn->getNumParams() &&
       Fn->getParamDecl(FirstNonObjectParamIdx)->getDeclName())
     S.Diag(Fn->getLocation(), diag::note_ovl_candidate_arity_one)
-        << (unsigned)FnKindPair.first << (unsigned)FnKindPair.second
+        << (unsigned)FnKind.Kind << (unsigned)FnKind.Select
         << Description << mode << Fn->getParamDecl(FirstNonObjectParamIdx)
         << NumFormalArgs << HasExplicitObjectParam
         << Fn->getParametersSourceRange();
   else
     S.Diag(Fn->getLocation(), diag::note_ovl_candidate_arity)
-        << (unsigned)FnKindPair.first << (unsigned)FnKindPair.second
+        << (unsigned)FnKind.Kind << (unsigned)FnKind.Select
         << Description << mode << modeCount << NumFormalArgs
         << HasExplicitObjectParam << Fn->getParametersSourceRange();
 
@@ -11267,12 +11275,12 @@ static void NoteFunctionCandidate(Sema &S, OverloadCandidate *Cand,
   if (Cand->Viable) {
     if (Fn->isDeleted()) {
       std::string FnDesc;
-      std::pair<OverloadCandidateKind, OverloadCandidateSelect> FnKindPair =
+      CandidateKind FnKind =
           ClassifyOverloadCandidate(S, Cand->FoundDecl, Fn,
                                     Cand->getRewriteKind(), FnDesc);
 
       S.Diag(Fn->getLocation(), diag::note_ovl_candidate_deleted)
-          << (unsigned)FnKindPair.first << (unsigned)FnKindPair.second << FnDesc
+          << (unsigned)FnKind.Kind << (unsigned)FnKind.Select << FnDesc
           << (Fn->isDeleted()
                   ? (Fn->getCanonicalDecl()->isDeletedAsWritten() ? 1 : 2)
                   : 0);
@@ -11368,13 +11376,13 @@ static void NoteFunctionCandidate(Sema &S, OverloadCandidate *Cand,
 
   case ovl_fail_constraints_not_satisfied: {
     std::string FnDesc;
-    std::pair<OverloadCandidateKind, OverloadCandidateSelect> FnKindPair =
+    CandidateKind FnKind =
         ClassifyOverloadCandidate(S, Cand->FoundDecl, Fn,
                                   Cand->getRewriteKind(), FnDesc);
 
     S.Diag(Fn->getLocation(),
            diag::note_ovl_candidate_constraints_not_satisfied)
-        << (unsigned)FnKindPair.first << (unsigned)ocs_non_template
+        << (unsigned)FnKind.Kind << (unsigned)ocs_non_template
         << FnDesc /* Ignored */;
     ConstraintSatisfaction Satisfaction;
     if (S.CheckFunctionConstraints(Fn, Satisfaction, SourceLocation(),

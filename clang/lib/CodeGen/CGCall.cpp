@@ -1676,12 +1676,17 @@ public:
     return ArgInfo[ArgNo].PaddingArgIndex;
   }
 
+  /// The IR arguments a Clang argument maps to.
+  struct IRArgRange {
+    unsigned First;
+    unsigned Count;
+  };
+
   /// Returns index of first IR argument corresponding to ArgNo, and their
   /// quantity.
-  std::pair<unsigned, unsigned> getIRArgs(unsigned ArgNo) const {
+  IRArgRange getIRArgs(unsigned ArgNo) const {
     assert(ArgNo < ArgInfo.size());
-    return std::make_pair(ArgInfo[ArgNo].FirstArgIndex,
-                          ArgInfo[ArgNo].NumberOfArgs);
+    return {ArgInfo[ArgNo].FirstArgIndex, ArgInfo[ArgNo].NumberOfArgs};
   }
 
 private:
@@ -1846,8 +1851,7 @@ llvm::FunctionType *CodeGenTypes::GetFunctionType(const CGFunctionInfo &FI) {
       ArgTypes[IRFunctionArgs.getPaddingArgNo(ArgNo)] =
           ArgInfo.getPaddingType();
 
-    unsigned FirstIRArg, NumIRArgs;
-    std::tie(FirstIRArg, NumIRArgs) = IRFunctionArgs.getIRArgs(ArgNo);
+    auto [FirstIRArg, NumIRArgs] = IRFunctionArgs.getIRArgs(ArgNo);
 
     switch (ArgInfo.getKind()) {
     case ABIArgInfo::Ignore:
@@ -2630,9 +2634,9 @@ void CodeGenModule::ConstructAttributeList(StringRef Name,
       !FI.arg_begin()->type->isVoidPointerType() && !IsThunk) {
     auto IRArgs = IRFunctionArgs.getIRArgs(0);
 
-    assert(IRArgs.second == 1 && "Expected only a single `this` pointer.");
+    assert(IRArgs.Count == 1 && "Expected only a single `this` pointer.");
 
-    llvm::AttrBuilder &Attrs = ArgAttrs[IRArgs.first];
+    llvm::AttrBuilder &Attrs = ArgAttrs[IRArgs.First];
 
     QualType ThisTy = FI.arg_begin()->type.getTypePtr()->getPointeeType();
     int64_t ThisSz = getMinimumObjectSize(ThisTy).getQuantity();
@@ -2827,8 +2831,7 @@ void CodeGenModule::ConstructAttributeList(StringRef Name,
           llvm::CaptureInfo(llvm::CaptureComponents::Address));
 
     if (Attrs.hasAttributes()) {
-      unsigned FirstIRArg, NumIRArgs;
-      std::tie(FirstIRArg, NumIRArgs) = IRFunctionArgs.getIRArgs(ArgNo);
+      auto [FirstIRArg, NumIRArgs] = IRFunctionArgs.getIRArgs(ArgNo);
       for (unsigned i = 0; i < NumIRArgs; i++)
         ArgAttrs[FirstIRArg + i].merge(Attrs);
     }
@@ -2848,8 +2851,7 @@ void CodeGenModule::ConstructAttributeList(StringRef Name,
          I != E; ++I, ++ArgNo) {
       if (I->info.isDirect() || I->info.isExpand() ||
           I->info.isCoerceAndExpand()) {
-        unsigned FirstIRArg, NumIRArgs;
-        std::tie(FirstIRArg, NumIRArgs) = IRFunctionArgs.getIRArgs(ArgNo);
+        auto [FirstIRArg, NumIRArgs] = IRFunctionArgs.getIRArgs(ArgNo);
         for (unsigned i = FirstIRArg; i < FirstIRArg + NumIRArgs; ++i) {
           // The index may be out-of-bounds if the callee is a varargs
           // function.
@@ -2992,8 +2994,7 @@ void CodeGenFunction::EmitFunctionProlog(const CGFunctionInfo &FI,
     assert(hasScalarEvaluationKind(Ty) ==
            hasScalarEvaluationKind(Arg->getType()));
 
-    unsigned FirstIRArg, NumIRArgs;
-    std::tie(FirstIRArg, NumIRArgs) = IRFunctionArgs.getIRArgs(ArgNo);
+    auto [FirstIRArg, NumIRArgs] = IRFunctionArgs.getIRArgs(ArgNo);
 
     switch (ArgI.getKind()) {
     case ABIArgInfo::InAlloca: {
@@ -4349,8 +4350,7 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
       IRCallArgs[IRFunctionArgs.getPaddingArgNo(ArgNo)] =
           llvm::UndefValue::get(ArgInfo.getPaddingType());
 
-    unsigned FirstIRArg, NumIRArgs;
-    std::tie(FirstIRArg, NumIRArgs) = IRFunctionArgs.getIRArgs(ArgNo);
+    auto [FirstIRArg, NumIRArgs] = IRFunctionArgs.getIRArgs(ArgNo);
 
     bool ArgHasMaybeUndefAttr =
         IsArgumentMaybeUndef(TargetDecl, CallInfo.getNumRequiredArgs(), ArgNo);

@@ -11901,16 +11901,18 @@ struct PromotedRange {
     llvm_unreachable("impossible compare result");
   }
 
-  static std::optional<StringRef>
-  constantValue(BinaryOperatorKind Op, ComparisonResult R, bool ConstantOnRHS) {
+  /// The spelling of the comparison's constant value, or an empty string if
+  /// the result is not constant.
+  static StringRef constantValue(BinaryOperatorKind Op, ComparisonResult R,
+                                 bool ConstantOnRHS) {
     if (Op == BO_Cmp) {
       ComparisonResult LTFlag = LT, GTFlag = GT;
       if (ConstantOnRHS) std::swap(LTFlag, GTFlag);
 
-      if (R & EQ) return StringRef("'std::strong_ordering::equal'");
-      if (R & LTFlag) return StringRef("'std::strong_ordering::less'");
-      if (R & GTFlag) return StringRef("'std::strong_ordering::greater'");
-      return std::nullopt;
+      if (R & EQ) return "'std::strong_ordering::equal'";
+      if (R & LTFlag) return "'std::strong_ordering::less'";
+      if (R & GTFlag) return "'std::strong_ordering::greater'";
+      return StringRef();
     }
 
     ComparisonResult TrueFlag, FalseFlag;
@@ -11932,10 +11934,10 @@ struct PromotedRange {
         std::swap(TrueFlag, FalseFlag);
     }
     if (R & TrueFlag)
-      return StringRef("true");
+      return "true";
     if (R & FalseFlag)
-      return StringRef("false");
-    return std::nullopt;
+      return "false";
+    return StringRef();
   }
 };
 }
@@ -12011,8 +12013,9 @@ static bool CheckTautologicalComparison(Sema &S, BinaryOperator *E,
   PromotedRange OtherPromotedValueRange(OtherValueRange, Value.getBitWidth(),
                                         Value.isUnsigned());
   auto Cmp = OtherPromotedValueRange.compare(Value);
-  auto Result = PromotedRange::constantValue(E->getOpcode(), Cmp, RhsConstant);
-  if (!Result)
+  StringRef Result =
+      PromotedRange::constantValue(E->getOpcode(), Cmp, RhsConstant);
+  if (Result.empty())
     return false;
 
   // Also consider the range determined by the type alone. This allows us to
@@ -12022,8 +12025,9 @@ static bool CheckTautologicalComparison(Sema &S, BinaryOperator *E,
     PromotedRange OtherPromotedTypeRange(OtherTypeRange, Value.getBitWidth(),
                                          Value.isUnsigned());
     auto TypeCmp = OtherPromotedTypeRange.compare(Value);
-    if (auto TypeResult = PromotedRange::constantValue(E->getOpcode(), TypeCmp,
-                                                       RhsConstant)) {
+    if (StringRef TypeResult = PromotedRange::constantValue(
+            E->getOpcode(), TypeCmp, RhsConstant);
+        !TypeResult.empty()) {
       TautologicalTypeCompare = true;
       Cmp = TypeCmp;
       Result = TypeResult;
@@ -12069,7 +12073,7 @@ static bool CheckTautologicalComparison(Sema &S, BinaryOperator *E,
   if (!TautologicalTypeCompare) {
     S.Diag(E->getOperatorLoc(), diag::warn_tautological_compare_value_range)
         << RhsConstant << OtherValueRange.Width << OtherValueRange.NonNegative
-        << E->getOpcodeStr() << OS.str() << *Result
+        << E->getOpcodeStr() << OS.str() << Result
         << E->getLHS()->getSourceRange() << E->getRHS()->getSourceRange();
     return true;
   }
@@ -12084,7 +12088,7 @@ static bool CheckTautologicalComparison(Sema &S, BinaryOperator *E,
         S.PDiag(!InRange ? diag::warn_out_of_range_compare
                          : diag::warn_tautological_bool_compare)
             << OS.str() << classifyConstantValue(Constant) << OtherT
-            << OtherIsBooleanDespiteType << *Result
+            << OtherIsBooleanDespiteType << Result
             << E->getLHS()->getSourceRange() << E->getRHS()->getSourceRange());
   } else {
     bool IsCharTy = OtherT.withoutLocalFastQualifiers() == S.Context.CharTy;
@@ -12097,7 +12101,7 @@ static bool CheckTautologicalComparison(Sema &S, BinaryOperator *E,
             : diag::warn_tautological_constant_compare;
 
     S.Diag(E->getOperatorLoc(), Diag)
-        << RhsConstant << OtherT << E->getOpcodeStr() << OS.str() << *Result
+        << RhsConstant << OtherT << E->getOpcodeStr() << OS.str() << Result
         << E->getLHS()->getSourceRange() << E->getRHS()->getSourceRange();
   }
 

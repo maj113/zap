@@ -91,7 +91,7 @@ static const AvailabilityAttr *getAttrForPlatform(ASTContext &Context,
 /// \param D The declaration to check.
 /// \param Message If non-null, this will be populated with the message from
 /// the availability attribute that is selected.
-std::pair<AvailabilityResult, const NamedDecl *>
+Sema::DeclAvailability
 Sema::ShouldDiagnoseAvailabilityOfDecl(const NamedDecl *D,
                                        std::string *Message) {
   AvailabilityResult Result = D->getAvailability(Message);
@@ -650,9 +650,7 @@ public:
 
 void DiagnoseUnguardedAvailability::DiagnoseDeclAvailability(
     NamedDecl *D, SourceRange Range) {
-  AvailabilityResult Result;
-  const NamedDecl *OffendingDecl;
-  std::tie(Result, OffendingDecl) =
+  auto [Result, OffendingDecl] =
       SemaRef.ShouldDiagnoseAvailabilityOfDecl(D, nullptr);
   if (Result != AR_Available) {
     // All other diagnostic kinds have already been handled in
@@ -890,11 +888,8 @@ void Sema::DiagnoseAvailabilityOfDecl(NamedDecl *D,
                                       bool AvoidPartialAvailabilityChecks) {
 
   std::string Message;
-  AvailabilityResult Result;
-  const NamedDecl* OffendingDecl;
   // See if this declaration is unavailable, deprecated, or partial.
-  std::tie(Result, OffendingDecl) =
-      ShouldDiagnoseAvailabilityOfDecl(D, &Message);
+  auto [Result, OffendingDecl] = ShouldDiagnoseAvailabilityOfDecl(D, &Message);
   if (Result == AR_Available)
     return;
 
