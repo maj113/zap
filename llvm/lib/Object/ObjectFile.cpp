@@ -11,18 +11,10 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Object/ObjectFile.h"
-#include "llvm/Support/Format.h"
 #include "llvm/Support/raw_ostream.h"
 
 using namespace llvm;
 using namespace object;
-
-raw_ostream &object::operator<<(raw_ostream &OS, const SectionedAddress &Addr) {
-  OS << "SectionedAddress{" << format_hex(Addr.Address, 10);
-  if (Addr.SectionIndex != SectionedAddress::UndefSection)
-    OS << ", " << Addr.SectionIndex;
-  return OS << "}";
-}
 
 void ObjectFile::anchor() {}
 

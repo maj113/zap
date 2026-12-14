@@ -23,12 +23,6 @@ bool Triple::operator==(const Triple &Other) const {
          Environment == Other.Environment && ObjectFormat == Other.ObjectFormat;
 }
 
-bool Triple::operator<(const Triple &Other) const {
-  return std::tie(Arch, SubArch, Vendor, OS, Environment, ObjectFormat, Data) <
-         std::tie(Other.Arch, Other.SubArch, Other.Vendor, Other.OS,
-                  Other.Environment, Other.ObjectFormat, Other.Data);
-}
-
 StringRef Triple::getArchTypeName(ArchType Kind) {
   switch (Kind) {
   case UnknownArch:
