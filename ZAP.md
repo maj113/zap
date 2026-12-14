@@ -72,6 +72,11 @@ Shipped sizes per wave since then (bytes; every wave passed build, closure, smok
 | 56 | 9316e71ed3 | 50,730,496 | 34,900,480 | 6,512,640 | 594,944 | out-of-order LTO scheduling |
 | 58 | 1771c6dd0b | 50,662,400 | 34,842,112 | 6,476,288 | 594,944 | GlobalISel opcodes removed |
 | 60 | a35da0abb4 | 50,659,840 | 34,861,568 | 6,476,288 | 594,944 | lld-link merges manifests itself |
+| 62 | 77b1385665 | 50,618,368 | 34,812,416 | 6,471,168 | 594,432 | SelectionDAG schedulers but source order removed |
+| 63 | 64e63b2928 | 50,551,808 | 34,765,824 | 6,471,168 | 594,432 | chained PCH refused; unused DWARF queries removed |
+| 64 | b4994ffb09 | 50,537,984 | 34,754,048 | 6,459,904 | 594,432 | release-mode TLS fix; driver STL-less |
+| 67 | a547801521 | 50,499,584 | 34,733,568 | 6,460,416 | 593,920 | TableGen record layer, FoldingSet hashes |
+| 69 | 7dddae65dc | 50,496,000 | 34,731,520 | 6,460,416 | 593,920 | smaller AST nodes (PCH format 60) |
 
 Per project (fork point → zap/main after Phase 1):
 
