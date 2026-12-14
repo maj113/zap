@@ -43,7 +43,7 @@ bool llvm::COFF::encodeSectionName(char *Out, uint64_t Offset) {
     SmallVector<char, COFF::NameSize> Buffer;
     Twine('/').concat(Twine(Offset)).toVector(Buffer);
     assert(Buffer.size() <= COFF::NameSize && Buffer.size() >= 2);
-    std::memcpy(Out, Buffer.data(), Buffer.size());
+    memcpy(Out, Buffer.data(), Buffer.size());
     return true;
   }
 

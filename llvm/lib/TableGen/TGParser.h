@@ -135,8 +135,7 @@ public:
   }
 
   const Init *getVar(RecordKeeper &Records, MultiClass *ParsingMultiClass,
-                     const StringInit *Name, SMRange NameLoc,
-                     bool TrackReferenceLocs) const;
+                     const StringInit *Name) const;
 
   bool varAlreadyDefined(StringRef Name) const {
     // When we check whether a variable is already defined, for the purpose of
@@ -189,15 +188,12 @@ class TGParser {
   };
 
   bool NoWarnOnUnusedTemplateArgs = false;
-  bool TrackReferenceLocs = false;
 
 public:
   TGParser(SourceMgr &SM, ArrayRef<std::string> Macros, RecordKeeper &records,
-           const bool NoWarnOnUnusedTemplateArgs = false,
-           const bool TrackReferenceLocs = false)
+           const bool NoWarnOnUnusedTemplateArgs = false)
       : Lex(SM, Macros), CurMultiClass(nullptr), Records(records),
-        NoWarnOnUnusedTemplateArgs(NoWarnOnUnusedTemplateArgs),
-        TrackReferenceLocs(TrackReferenceLocs) {}
+        NoWarnOnUnusedTemplateArgs(NoWarnOnUnusedTemplateArgs) {}
 
   /// ParseFile - Main entrypoint for parsing a tblgen file. These parser
   /// routines return true on error, or false on success.
@@ -238,8 +234,7 @@ public:
   }
 
 private: // Semantic analysis methods.
-  bool AddValue(Record *TheRec, SMLoc Loc, const RecordVal &RV,
-                const Record *FromRec = nullptr);
+  bool AddValue(Record *TheRec, SMLoc Loc, const RecordVal &RV);
   /// Set the value of a RecordVal within the given record. If `OverrideDefLoc`
   /// is set, the provided location overrides any existing location of the
   /// RecordVal. An optional `Mode` specifies append/prepend concatenation.
@@ -259,6 +254,17 @@ private: // Semantic analysis methods.
                bool Final, std::vector<RecordsEntry> *Dest,
                SMLoc *Loc = nullptr);
   bool addDefOne(std::unique_ptr<Record> Rec);
+
+  /// The fields of a record in a multiclass or loop body that substituting the
+  /// variables Keys can change, for each such record (by its ID).
+  struct SubstFields {
+    bool Computed = false;
+    SmallVector<const Init *, 8> Keys;
+    SmallVector<unsigned, 0> Fields;
+  };
+  DenseMap<unsigned, SubstFields> FieldsBySubsts;
+  ArrayRef<unsigned> fieldsReferringTo(const Record &Rec,
+                                       const SubstStack &Substs);
 
   using ArgValueHandler = std::function<void(const Init *, const Init *)>;
   bool resolveArguments(
