@@ -208,11 +208,6 @@ Type *Argument::getParamByRefType() const {
   return getParent()->getParamByRefType(getArgNo());
 }
 
-Type *Argument::getParamInAllocaType() const {
-  assert(getType()->isPointerTy() && "Only pointers have inalloca types");
-  return getParent()->getParamInAllocaType(getArgNo());
-}
-
 uint64_t Argument::getDereferenceableBytes() const {
   assert(getType()->isPointerTy() &&
          "Only pointers have dereferenceable bytes");

@@ -1821,36 +1821,6 @@ void Instruction::setMetadata(unsigned KindID, MDNode *Node) {
   Value::setMetadata(KindID, Node);
 }
 
-void Instruction::addAnnotationMetadata(SmallVector<StringRef> Annotations) {
-  SmallVector<Metadata *, 4> Names;
-  if (auto *Existing = getMetadata(LLVMContext::MD_annotation)) {
-    SmallSetVector<StringRef, 2> AnnotationsSet(Annotations.begin(),
-                                                Annotations.end());
-    auto *Tuple = cast<MDTuple>(Existing);
-    for (auto &N : Tuple->operands()) {
-      if (isa<MDString>(N.get())) {
-        Names.push_back(N);
-        continue;
-      }
-      auto *MDAnnotationTuple = cast<MDTuple>(N);
-      if (any_of(MDAnnotationTuple->operands(), [&AnnotationsSet](auto &Op) {
-            return AnnotationsSet.contains(cast<MDString>(Op)->getString());
-          }))
-        return;
-      Names.push_back(N);
-    }
-  }
-
-  MDBuilder MDB(getContext());
-  SmallVector<Metadata *> MDAnnotationStrings;
-  for (StringRef Annotation : Annotations)
-    MDAnnotationStrings.push_back(MDB.createString(Annotation));
-  MDNode *InfoTuple = MDTuple::get(getContext(), MDAnnotationStrings);
-  Names.push_back(InfoTuple);
-  MDNode *MD = MDTuple::get(getContext(), Names);
-  setMetadata(LLVMContext::MD_annotation, MD);
-}
-
 void Instruction::addAnnotationMetadata(StringRef Name) {
   SmallVector<Metadata *, 4> Names;
   if (auto *Existing = getMetadata(LLVMContext::MD_annotation)) {
