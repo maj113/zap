@@ -46,7 +46,7 @@
 using namespace llvm;
 
 /// Increase pressure for each pressure set provided by TargetRegisterInfo.
-static void increaseSetPressure(std::vector<unsigned> &CurrSetPressure,
+static void increaseSetPressure(MutableArrayRef<unsigned> CurrSetPressure,
                                 const MachineRegisterInfo &MRI,
                                 VirtRegOrUnit VRegOrUnit, LaneBitmask PrevMask,
                                 LaneBitmask NewMask) {
@@ -61,7 +61,7 @@ static void increaseSetPressure(std::vector<unsigned> &CurrSetPressure,
 }
 
 /// Decrease pressure for each pressure set provided by TargetRegisterInfo.
-static void decreaseSetPressure(std::vector<unsigned> &CurrSetPressure,
+static void decreaseSetPressure(MutableArrayRef<unsigned> CurrSetPressure,
                                 const MachineRegisterInfo &MRI,
                                 VirtRegOrUnit VRegOrUnit, LaneBitmask PrevMask,
                                 LaneBitmask NewMask) {
@@ -1289,8 +1289,8 @@ getMaxDownwardPressureDelta(const MachineInstr *MI, RegPressureDelta &Delta,
                             ArrayRef<PressureChange> CriticalPSets,
                             ArrayRef<unsigned> MaxPressureLimit) {
   // Snapshot Pressure.
-  std::vector<unsigned> SavedPressure = CurrSetPressure;
-  std::vector<unsigned> SavedMaxPressure = P.MaxSetPressure;
+  SmallVector<unsigned, 0> SavedPressure = CurrSetPressure;
+  SmallVector<unsigned, 0> SavedMaxPressure = P.MaxSetPressure;
 
   bumpDownwardPressure(MI);
 
