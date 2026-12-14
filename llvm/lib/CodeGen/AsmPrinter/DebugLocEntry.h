@@ -139,7 +139,6 @@ public:
   }
 
   bool isFragment() const { return getExpression()->isFragment(); }
-  bool isEntryVal() const { return getExpression()->isEntryValue(); }
   bool isVariadic() const { return IsVariadic; }
   bool isEquivalent(const DbgValueLoc &Other) const {
     // Cannot be equivalent with different numbers of entries.

@@ -3623,8 +3623,6 @@ public:
 
   void insertNewSelect(SelectInst *SI) { AllSelectNodes.insert(SI); }
 
-  unsigned countNewPhiNodes() const { return AllPhiNodes.size(); }
-
   unsigned countNewSelectNodes() const { return AllSelectNodes.size(); }
 
   void destroyNewNodes(Type *CommonType) {

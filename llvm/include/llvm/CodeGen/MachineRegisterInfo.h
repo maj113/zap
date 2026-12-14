@@ -234,9 +234,6 @@ public:
   // Register Info
   //===--------------------------------------------------------------------===//
 
-  /// Returns true if the updated CSR list was initialized and false otherwise.
-  bool isUpdatedCSRsInitialized() const { return IsUpdatedCSRsInitialized; }
-
   /// Disables the register from the list of CSRs.
   /// I.e. the register will not appear as part of the CSR mask.
   /// \see UpdatedCalleeSavedRegs.
@@ -420,10 +417,6 @@ public:
     return def_bundle_iterator(nullptr);
   }
 
-  inline iterator_range<def_bundle_iterator> def_bundles(Register Reg) const {
-    return make_range(def_bundle_begin(Reg), def_bundle_end());
-  }
-
   /// def_empty - Return true if there are no instructions defining the
   /// specified register (it may be live-in).
   bool def_empty(Register RegNo) const { return def_begin(RegNo) == def_end(); }
@@ -497,10 +490,6 @@ public:
   }
   static use_bundle_iterator use_bundle_end() {
     return use_bundle_iterator(nullptr);
-  }
-
-  inline iterator_range<use_bundle_iterator> use_bundles(Register Reg) const {
-    return make_range(use_bundle_begin(Reg), use_bundle_end());
   }
 
   /// use_empty - Return true if there are no instructions using the specified
@@ -730,11 +719,6 @@ public:
   /// getNumVirtRegs - Return the number of virtual registers created.
   unsigned getNumVirtRegs() const { return VRegInfo.size(); }
 
-  /// Reserve space for at least \p NumVirtRegs virtual registers.
-  void reserveVirtRegs(unsigned NumVirtRegs) {
-    VRegInfo.reserve(NumVirtRegs);
-  }
-
   /// clearVirtRegs - Remove all virtual registers (after physreg assignment).
   LLVM_ABI void clearVirtRegs();
 
@@ -812,13 +796,6 @@ public:
       AntiHints.push_back(AntiHintVReg);
   }
 
-  /// Add multiple anti-hints at once.
-  void addRegAllocationAntiHints(Register VReg,
-                                 ArrayRef<Register> AntiHintVRegs) {
-    for (Register AntiHint : AntiHintVRegs)
-      addRegAllocationAntiHint(VReg, AntiHint);
-  }
-
   /// Clear all anti-hints for a register.
   void clearRegAllocationAntiHints(Register VReg) {
     assert(VReg.isVirtual() && "Anti-hints are only for virtual registers");
@@ -893,18 +870,6 @@ public:
   /// freezeReservedRegs - Called by the register allocator to freeze the set
   /// of reserved registers before allocation begins.
   LLVM_ABI void freezeReservedRegs();
-
-  /// reserveReg -- Mark a register as reserved so checks like isAllocatable
-  /// will not suggest using it. This should not be used during the middle
-  /// of a function walk, or when liveness info is available.
-  void reserveReg(MCRegister PhysReg, const TargetRegisterInfo *TRI) {
-    assert(reservedRegsFrozen() &&
-           "Reserved registers haven't been frozen yet. ");
-    MCRegAliasIterator R(PhysReg, TRI, true);
-
-    for (; R.isValid(); ++R)
-      ReservedRegs.set((*R).id());
-  }
 
   /// reservedRegsFrozen - Returns true after freezeReservedRegs() was called
   /// to ensure the set of reserved registers stays constant.

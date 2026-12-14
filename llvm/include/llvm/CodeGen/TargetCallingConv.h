@@ -148,7 +148,6 @@ namespace ISD {
     bool isSplit() const { return FlagVals & Split; }
     void setSplit() { setFlag(Split); }
 
-    bool isSplitEnd() const { return FlagVals & SplitEnd; }
     void setSplitEnd() { setFlag(SplitEnd); }
 
     bool isCopyElisionCandidate() const {

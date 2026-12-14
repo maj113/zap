@@ -692,18 +692,6 @@ void AppleAccelTableTypeData::emit(AsmPrinter *Asm) const {
   Asm->emitInt8(0);
 }
 
-void AppleAccelTableStaticOffsetData::emit(AsmPrinter *Asm) const {
-  Asm->emitInt32(Offset);
-}
-
-void AppleAccelTableStaticTypeData::emit(AsmPrinter *Asm) const {
-  Asm->emitInt32(Offset);
-  Asm->emitInt16(Tag);
-  Asm->emitInt8(ObjCClassIsImplementation ? dwarf::DW_FLAG_type_implementation
-                                          : 0);
-  Asm->emitInt32(QualifiedNameHash);
-}
-
 #ifndef NDEBUG
 void AppleAccelTableWriter::Header::print(raw_ostream &OS) const {
   OS << "Magic: " << format("0x%x", Magic) << "\n"
@@ -775,18 +763,5 @@ void AppleAccelTableOffsetData::print(raw_ostream &OS) const {
 void AppleAccelTableTypeData::print(raw_ostream &OS) const {
   OS << "  Offset: " << Die.getOffset() << "\n";
   OS << "  Tag: " << dwarf::TagString(Die.getTag()) << "\n";
-}
-
-void AppleAccelTableStaticOffsetData::print(raw_ostream &OS) const {
-  OS << "  Static Offset: " << Offset << "\n";
-}
-
-void AppleAccelTableStaticTypeData::print(raw_ostream &OS) const {
-  OS << "  Static Offset: " << Offset << "\n";
-  OS << "  QualifiedNameHash: " << format("%x\n", QualifiedNameHash) << "\n";
-  OS << "  Tag: " << dwarf::TagString(Tag) << "\n";
-  OS << "  ObjCClassIsImplementation: "
-     << (ObjCClassIsImplementation ? "true" : "false");
-  OS << "\n";
 }
 #endif

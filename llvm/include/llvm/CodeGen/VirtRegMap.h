@@ -97,8 +97,6 @@ public:
   /// the specified physical register
   LLVM_ABI void assignVirt2Phys(Register virtReg, MCRegister physReg);
 
-  bool isShapeMapEmpty() const { return Virt2ShapeMap.empty(); }
-
   bool hasShape(Register virtReg) const {
     return Virt2ShapeMap.contains(virtReg);
   }

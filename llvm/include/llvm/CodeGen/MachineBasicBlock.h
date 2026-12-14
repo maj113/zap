@@ -418,14 +418,6 @@ public:
   const_pred_iterator  pred_begin() const { return Predecessors.begin(); }
   pred_iterator        pred_end()         { return Predecessors.end();   }
   const_pred_iterator  pred_end()   const { return Predecessors.end();   }
-  pred_reverse_iterator        pred_rbegin()
-                                          { return Predecessors.rbegin();}
-  const_pred_reverse_iterator  pred_rbegin() const
-                                          { return Predecessors.rbegin();}
-  pred_reverse_iterator        pred_rend()
-                                          { return Predecessors.rend();  }
-  const_pred_reverse_iterator  pred_rend()   const
-                                          { return Predecessors.rend();  }
   unsigned             pred_size()  const {
     return (unsigned)Predecessors.size();
   }
@@ -512,15 +504,6 @@ public:
   // Iteration support for live in sets.  These sets are kept in sorted
   // order by their register number.
   using livein_iterator = LiveInVector::const_iterator;
-
-  /// Unlike livein_begin, this method does not check that the liveness
-  /// information is accurate. Still for debug purposes it may be useful
-  /// to have iterators that won't assert if the liveness information
-  /// is not current.
-  livein_iterator livein_begin_dbg() const { return LiveIns.begin(); }
-  iterator_range<livein_iterator> liveins_dbg() const {
-    return make_range(livein_begin_dbg(), livein_end());
-  }
 
   LLVM_ABI livein_iterator livein_begin() const;
   livein_iterator livein_end()   const { return LiveIns.end(); }

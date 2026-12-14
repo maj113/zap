@@ -145,10 +145,6 @@ public:
   void addUnits(const BitVector &RegUnits) {
     Units |= RegUnits;
   }
-  /// Removes all register units marked in the bitvector \p RegUnits.
-  void removeUnits(const BitVector &RegUnits) {
-    Units.reset(RegUnits);
-  }
   /// Return the internal bitvector representation of the set.
   const BitVector &getBitVector() const {
     return Units;

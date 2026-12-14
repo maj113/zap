@@ -71,10 +71,6 @@ public:
     insertCFIInst(MCCFIInstruction::cfiDefCfaOffset(Label, Offset));
   }
 
-  void buildAdjustCFAOffset(int64_t Adjustment) const {
-    insertCFIInst(MCCFIInstruction::createAdjustCfaOffset(nullptr, Adjustment));
-  }
-
   void buildOffset(MCRegister Reg, int64_t Offset) const {
     insertCFIInst(MCCFIInstruction::createOffset(
         nullptr, TRI.getDwarfRegNum(Reg, IsEH), Offset));
@@ -98,17 +94,8 @@ public:
         TRI.getDwarfRegNum(Reg2, IsEH)));
   }
 
-  void buildWindowSave() const {
-    insertCFIInst(MCCFIInstruction::createWindowSave(nullptr));
-  }
-
   void buildRestore(MCRegister Reg) const {
     insertCFIInst(MCCFIInstruction::createRestore(
-        nullptr, TRI.getDwarfRegNum(Reg, IsEH)));
-  }
-
-  void buildUndefined(MCRegister Reg) const {
-    insertCFIInst(MCCFIInstruction::createUndefined(
         nullptr, TRI.getDwarfRegNum(Reg, IsEH)));
   }
 

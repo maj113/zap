@@ -30,11 +30,6 @@ class LLVM_ABI MachineModuleInfoMachO : public MachineModuleInfoImpl {
   /// is true if this GV is external.
   DenseMap<MCSymbol *, StubValueTy> GVStubs;
 
-  /// ThreadLocalGVStubs - Darwin '$non_lazy_ptr' stubs.  The key is something
-  /// like "Lfoo$non_lazy_ptr", the value is something like "_foo". The extra
-  /// bit is true if this GV is external.
-  DenseMap<MCSymbol *, StubValueTy> ThreadLocalGVStubs;
-
   /// Darwin '$auth_ptr' stubs.  The key is the stub symbol, like
   /// "Lfoo$auth_ptr$ib$12".  The value is the MCExpr representing that
   /// signed pointer, something like "_foo@AUTH(ib, 12)".
@@ -50,11 +45,6 @@ public:
     return GVStubs[Sym];
   }
 
-  StubValueTy &getThreadLocalGVStubEntry(MCSymbol *Sym) {
-    assert(Sym && "Key cannot be null");
-    return ThreadLocalGVStubs[Sym];
-  }
-
   const MCExpr *&getAuthPtrStubEntry(MCSymbol *Sym) {
     assert(Sym && "Key cannot be null");
     return AuthPtrStubs[Sym];
@@ -62,9 +52,6 @@ public:
 
   /// Accessor methods to return the set of stubs in sorted order.
   SymbolListTy GetGVStubList() { return getSortedStubs(GVStubs); }
-  SymbolListTy GetThreadLocalGVStubList() {
-    return getSortedStubs(ThreadLocalGVStubs);
-  }
 
   ExprStubListTy getAuthGVStubList() {
     return getSortedExprStubs(AuthPtrStubs);

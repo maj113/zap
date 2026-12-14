@@ -154,15 +154,6 @@ public:
   /// the `MachineFunction`, use `MachineFunctionAnalysis` instead.
   LLVM_ABI MachineFunction *getMachineFunction(const Function &F) const;
 
-  /// Group two IR functions so their MachineFunctions are deleted together once
-  /// both functions have been finalized.
-  void groupMachineFunctionsForDeletion(const Function &F1,
-                                        const Function &F2) {
-    if (FinalizedMFs.count(&F1) || FinalizedMFs.count(&F2))
-      return;
-    MFDeletionGrouping.unionSets(&F1, &F2);
-  }
-
   /// Delete the MachineFunction \p MF and reset the link in the IR Function to
   /// Machine Function map. When a function is not grouped with any other
   /// function, its MF gets deleted right away. When a function is grouped with

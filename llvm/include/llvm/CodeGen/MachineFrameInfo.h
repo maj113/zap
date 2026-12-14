@@ -375,10 +375,6 @@ public:
   bool isFrameAddressTaken() const { return FrameAddressTaken; }
   void setFrameAddressIsTaken(bool T) { FrameAddressTaken = T; }
 
-  /// This method may be called any time after
-  /// instruction selection is complete to determine if there is a call to
-  /// \@llvm.returnaddress in this function.
-  bool isReturnAddressTaken() const { return ReturnAddressTaken; }
   void setReturnAddressIsTaken(bool s) { ReturnAddressTaken = s; }
 
   /// Return true if this function requires a split stack prolog, even if it
