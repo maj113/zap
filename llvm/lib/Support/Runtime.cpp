@@ -27,6 +27,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <new>
+#ifndef _WIN32
+#include <cerrno>
+#include <climits>
+#endif
 
 // The allocator Zap's malloc and free already are: rpmalloc on reserved pages
 // on Windows (LLVM_ENABLE_RPMALLOC), the C library's on Linux until Zap's own
@@ -247,6 +251,61 @@ NO_BUILTIN("strdup") char *strdup(const char *String) {
   char *Copy = static_cast<char *>(malloc(Bytes));
   return Copy ? static_cast<char *>(memcpy(Copy, String, Bytes)) : nullptr;
 }
+
+#ifndef _WIN32
+// strtol as glibc 2.38's headers name it for C23 (atoi's inline body calls
+// it), which an image for glibc 2.34 cannot import: C23's strtol in the C
+// locale, the 0b prefix included.
+long __isoc23_strtol(const char *String, char **End, int Base) {
+  const char *P = String;
+  while (*P == ' ' || (*P >= '\t' && *P <= '\r'))
+    ++P;
+  bool Negative = *P == '-';
+  if (*P == '-' || *P == '+')
+    ++P;
+  auto Digit = [](char C) {
+    if (C >= '0' && C <= '9')
+      return C - '0';
+    C = char(C | 0x20);
+    return C >= 'a' && C <= 'z' ? C - 'a' + 10 : 99;
+  };
+  if ((Base == 0 || Base == 16) && P[0] == '0' && (P[1] | 0x20) == 'x' &&
+      Digit(P[2]) < 16) {
+    P += 2;
+    Base = 16;
+  } else if ((Base == 0 || Base == 2) && P[0] == '0' &&
+             (P[1] | 0x20) == 'b' && Digit(P[2]) < 2) {
+    P += 2;
+    Base = 2;
+  } else if (Base == 0) {
+    Base = *P == '0' ? 8 : 10;
+  }
+  if (Base < 2 || Base > 36) {
+    errno = EINVAL;
+    if (End)
+      *End = const_cast<char *>(String);
+    return 0;
+  }
+  unsigned long Limit =
+      Negative ? 0UL - (unsigned long)LONG_MIN : (unsigned long)LONG_MAX;
+  unsigned long Value = 0;
+  bool Any = false, Overflow = false;
+  for (int D; (D = Digit(*P)) < Base; ++P) {
+    Any = true;
+    if (Value > (Limit - unsigned(D)) / unsigned(Base))
+      Overflow = true;
+    else
+      Value = Value * unsigned(Base) + unsigned(D);
+  }
+  if (End)
+    *End = const_cast<char *>(Any ? P : String);
+  if (Overflow) {
+    errno = ERANGE;
+    return Negative ? LONG_MIN : LONG_MAX;
+  }
+  return Negative ? long(0 - Value) : long(Value);
+}
+#endif
 
 #ifdef _WIN32
 // The compiler's reference to the floating-point marker: a symbol of no
