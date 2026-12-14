@@ -47,10 +47,6 @@ std::string X86_MC::ParseX86Triple(const Triple &TT) {
   return "+sse2";
 }
 
-unsigned X86_MC::getDwarfRegFlavour(const Triple &TT, bool isEH) {
-  return DWARFFlavour::X86_64;
-}
-
 static bool isMemOperand(const MCInst &MI, unsigned Op, unsigned RegClassID) {
   const MCOperand &Base = MI.getOperand(Op + X86::AddrBaseReg);
   const MCOperand &Index = MI.getOperand(Op + X86::AddrIndexReg);
@@ -428,8 +424,7 @@ static MCRegisterInfo *createX86MCRegisterInfo(const Triple &TT) {
   unsigned RA = X86::RIP; // Should have dwarf #16.
 
   MCRegisterInfo *X = new MCRegisterInfo();
-  InitX86MCRegisterInfo(X, RA, X86_MC::getDwarfRegFlavour(TT, false),
-                        X86_MC::getDwarfRegFlavour(TT, true), RA);
+  InitX86MCRegisterInfo(X, RA, DWARFFlavour::X86_64, DWARFFlavour::X86_64, RA);
   X86_MC::initLLVMToSEHAndCVRegMapping(X);
   return X;
 }

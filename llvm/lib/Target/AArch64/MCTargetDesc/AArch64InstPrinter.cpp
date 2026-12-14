@@ -13,6 +13,7 @@
 #include "AArch64InstPrinter.h"
 #include "MCTargetDesc/AArch64AddressingModes.h"
 #include "Utils/AArch64BaseInfo.h"
+#include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/MC/MCAsmInfo.h"
@@ -27,7 +28,6 @@
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
 #include <cstdint>
-#include <string>
 
 using namespace llvm;
 
@@ -890,6 +890,12 @@ bool AArch64InstPrinter::printRangePrefetchAlias(const MCInst *MI,
   return true;
 }
 
+// Prints the name of a system instruction operation in lower case.
+static void printLowerName(raw_ostream &O, StringRef Name) {
+  for (char C : Name)
+    O << toLower(C);
+}
+
 bool AArch64InstPrinter::printSysAlias(const MCInst *MI,
                                        const MCSubtargetInfo &STI,
                                        raw_ostream &O) {
@@ -915,8 +921,8 @@ bool AArch64InstPrinter::printSysAlias(const MCInst *MI,
 
   bool NeedsReg = false;
   bool OptionalReg = false;
-  std::string Ins;
-  std::string Name;
+  StringRef Ins;
+  StringRef Name;
 
   if (CnVal == 7) {
     switch (CmVal) {
@@ -960,7 +966,7 @@ bool AArch64InstPrinter::printSysAlias(const MCInst *MI,
 
       NeedsReg = IC->NeedsReg;
       Ins = "ic\t";
-      Name = std::string(AArch64IC::getICStr(IC->Name));
+      Name = AArch64IC::getICStr(IC->Name);
     }
     break;
     // DC aliases
@@ -972,7 +978,7 @@ bool AArch64InstPrinter::printSysAlias(const MCInst *MI,
 
       NeedsReg = true;
       Ins = "dc\t";
-      Name = std::string(AArch64DC::getDCStr(DC->Name));
+      Name = AArch64DC::getDCStr(DC->Name);
     }
     break;
     // AT aliases
@@ -983,7 +989,7 @@ bool AArch64InstPrinter::printSysAlias(const MCInst *MI,
 
       NeedsReg = true;
       Ins = "at\t";
-      Name = std::string(AArch64AT::getATStr(AT->Name));
+      Name = AArch64AT::getATStr(AT->Name);
     }
     break;
     // Overlaps with AT and DC
@@ -993,11 +999,11 @@ bool AArch64InstPrinter::printSysAlias(const MCInst *MI,
       if (AT && AT->haveFeatures(STI.getFeatureBits())) {
         NeedsReg = true;
         Ins = "at\t";
-        Name = std::string(AArch64AT::getATStr(AT->Name));
+        Name = AArch64AT::getATStr(AT->Name);
       } else if (DC && DC->haveFeatures(STI.getFeatureBits())) {
         NeedsReg = true;
         Ins = "dc\t";
-        Name = std::string(AArch64DC::getDCStr(DC->Name));
+        Name = AArch64DC::getDCStr(DC->Name);
       } else {
         return false;
       }
@@ -1014,7 +1020,7 @@ bool AArch64InstPrinter::printSysAlias(const MCInst *MI,
         STI.hasFeature(AArch64::FeatureTLBID))
       OptionalReg = TLBI->RegUse == REG_OPTIONAL;
     Ins = "tlbi\t";
-    Name = std::string(AArch64TLBI::getTLBIStr(TLBI->Name));
+    Name = AArch64TLBI::getTLBIStr(TLBI->Name);
   } else if (CnVal == 12) {
     if (CmVal != 0) {
       // GIC aliases
@@ -1024,7 +1030,7 @@ bool AArch64InstPrinter::printSysAlias(const MCInst *MI,
 
       NeedsReg = GIC->NeedsReg;
       Ins = "gic\t";
-      Name = std::string(AArch64GIC::getGICStr(GIC->Name));
+      Name = AArch64GIC::getGICStr(GIC->Name);
     } else {
       // GSB aliases
       const AArch64GSB::GSB *GSB = AArch64GSB::lookupGSBByEncoding(Encoding);
@@ -1033,7 +1039,7 @@ bool AArch64InstPrinter::printSysAlias(const MCInst *MI,
 
       NeedsReg = false;
       Ins = "gsb\t";
-      Name = std::string(AArch64GSB::getGSBStr(GSB->Name));
+      Name = AArch64GSB::getGSBStr(GSB->Name);
     }
   } else if (CnVal == 10) {
     // PLBI aliases
@@ -1046,7 +1052,7 @@ bool AArch64InstPrinter::printSysAlias(const MCInst *MI,
         STI.hasFeature(AArch64::FeatureTLBID))
       OptionalReg = PLBI->RegUse == REG_OPTIONAL;
     Ins = "plbi\t";
-    Name = std::string(AArch64PLBI::getPLBIStr(PLBI->Name));
+    Name = AArch64PLBI::getPLBIStr(PLBI->Name);
   } else
     return false;
 
@@ -1059,10 +1065,8 @@ bool AArch64InstPrinter::printSysAlias(const MCInst *MI,
   if (NotXZR && !NeedsReg && !OptionalReg)
     return false;
 
-  std::string Str = Ins + Name;
-  llvm::transform(Str, Str.begin(), toLower);
-
-  O << '\t' << Str;
+  O << '\t' << Ins;
+  printLowerName(O, Name);
 
   // For optional registers, don't print the value if it's xzr/x31
   // since this defaults to xzr/x31 if register is not specified.
@@ -1096,28 +1100,15 @@ bool AArch64InstPrinter::printSyslAlias(const MCInst *MI,
   Encoding |= CnVal << 7;
   Encoding |= Op1Val << 11;
 
-  std::string Ins;
-  std::string Name;
-
-  if (CnVal == 12) {
-    if (CmVal == 3) {
-      // GICR aliases
-      const AArch64GICR::GICR *GICR =
-          AArch64GICR::lookupGICRByEncoding(Encoding);
-      if (!GICR || !GICR->haveFeatures(STI.getFeatureBits()))
-        return false;
-
-      Ins = "gicr";
-      Name = std::string(AArch64GICR::getGICRStr(GICR->Name));
-    } else
-      return false;
-  } else
+  // GICR aliases
+  if (CnVal != 12 || CmVal != 3)
+    return false;
+  const AArch64GICR::GICR *GICR = AArch64GICR::lookupGICRByEncoding(Encoding);
+  if (!GICR || !GICR->haveFeatures(STI.getFeatureBits()))
     return false;
 
-  llvm::transform(Name, Name.begin(), toLower);
-
-  O << '\t' << Ins << '\t' << Reg.str() << ", " << Name;
-
+  O << "\tgicr\t" << Reg << ", ";
+  printLowerName(O, AArch64GICR::getGICRStr(GICR->Name));
   return true;
 }
 
@@ -1145,26 +1136,16 @@ bool AArch64InstPrinter::printSyspAlias(const MCInst *MI,
   Encoding |= CnVal << 7;
   Encoding |= Op1Val << 11;
 
-  std::string Ins;
-  std::string Name;
-
-  if (CnVal == 8 || CnVal == 9) {
-    // TLBIP aliases
-
-    const AArch64TLBIP::TLBIP *TLBIP =
-        AArch64TLBIP::lookupTLBIPByEncoding(Encoding);
-    if (!TLBIP || !TLBIP->haveFeatures(STI.getFeatureBits()))
-      return false;
-
-    Ins = "tlbip\t";
-    Name = std::string(AArch64TLBIP::getTLBIPStr(TLBIP->Name));
-  } else
+  // TLBIP aliases
+  if (CnVal != 8 && CnVal != 9)
+    return false;
+  const AArch64TLBIP::TLBIP *TLBIP =
+      AArch64TLBIP::lookupTLBIPByEncoding(Encoding);
+  if (!TLBIP || !TLBIP->haveFeatures(STI.getFeatureBits()))
     return false;
 
-  std::string Str = Ins + Name;
-  llvm::transform(Str, Str.begin(), toLower);
-
-  O << '\t' << Str;
+  O << "\ttlbip\t";
+  printLowerName(O, AArch64TLBIP::getTLBIPStr(TLBIP->Name));
   O << ", ";
   if (MI->getOperand(4).getReg() == AArch64::XZR)
     printSyspXzrPair(MI, 4, STI, O);
@@ -1692,11 +1673,12 @@ void AArch64InstPrinter::printTypedVectorList(const MCInst *MI, unsigned OpNum,
     printVectorList(MI, OpNum, STI, O, "");
     return;
   }
-  std::string Suffix(".");
+  SmallString<8> Suffix;
+  raw_svector_ostream OS(Suffix);
+  OS << '.';
   if (NumLanes)
-    Suffix += itostr(NumLanes) + LaneKind;
-  else
-    Suffix += LaneKind;
+    OS << NumLanes;
+  OS << LaneKind;
 
   printVectorList(MI, OpNum, STI, O, Suffix);
 }

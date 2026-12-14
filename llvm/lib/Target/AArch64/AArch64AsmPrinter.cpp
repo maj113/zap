@@ -24,6 +24,7 @@
 #include "MCTargetDesc/AArch64TargetStreamer.h"
 #include "TargetInfo/AArch64TargetInfo.h"
 #include "Utils/AArch64BaseInfo.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
@@ -64,7 +65,6 @@
 #include "llvm/TargetParser/Triple.h"
 #include <cassert>
 #include <cstdint>
-#include <map>
 #include <memory>
 
 using namespace llvm;
@@ -346,9 +346,7 @@ private:
   void emitFMov0(const MachineInstr &MI);
   void emitFMov0AsFMov(const MachineInstr &MI, Register DestReg);
 
-  using MInstToMCSymbol = std::map<const MachineInstr *, MCSymbol *>;
-
-  MInstToMCSymbol LOHInstToLabel;
+  DenseMap<const MachineInstr *, MCSymbol *> LOHInstToLabel;
 
   bool shouldEmitWeakSwiftAsyncExtendedFramePointerFlags() const override {
     return ShouldEmitWeakSwiftAsyncExtendedFramePointerFlags;
@@ -639,10 +637,9 @@ void AArch64AsmPrinter::emitLOHs() {
 
   for (const auto &D : AArch64FI->getLOHContainer()) {
     for (const MachineInstr *MI : D.getArgs()) {
-      MInstToMCSymbol::iterator LabelIt = LOHInstToLabel.find(MI);
-      assert(LabelIt != LOHInstToLabel.end() &&
-             "Label hasn't been inserted for LOH related instruction");
-      MCArgs.push_back(LabelIt->second);
+      MCSymbol *Label = LOHInstToLabel.lookup(MI);
+      assert(Label && "Label hasn't been inserted for LOH related instruction");
+      MCArgs.push_back(Label);
     }
     OutStreamer->emitLOHDirective(D.getKind(), MCArgs);
     MCArgs.clear();

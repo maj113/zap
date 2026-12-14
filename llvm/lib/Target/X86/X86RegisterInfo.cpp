@@ -38,8 +38,8 @@ using namespace llvm;
 #include "X86GenRegisterInfo.inc"
 
 X86RegisterInfo::X86RegisterInfo(const Triple &TT)
-    : X86GenRegisterInfo((X86::RIP), X86_MC::getDwarfRegFlavour(TT, false),
-                         X86_MC::getDwarfRegFlavour(TT, true), (X86::RIP)) {
+    : X86GenRegisterInfo(X86::RIP, DWARFFlavour::X86_64, DWARFFlavour::X86_64,
+                         X86::RIP) {
   X86_MC::initLLVMToSEHAndCVRegMapping(this);
 
   // Cache some information.

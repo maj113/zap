@@ -34,8 +34,8 @@
 
 #include "AArch64InstrInfo.h"
 #include "AArch64Subtarget.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunction.h"
@@ -51,7 +51,6 @@
 #include "llvm/MC/MCInstrDesc.h"
 #include "llvm/MC/MCSchedule.h"
 #include "llvm/Pass.h"
-#include <map>
 
 using namespace llvm;
 
@@ -59,6 +58,17 @@ using namespace llvm;
   "AArch64 SIMD instructions optimization pass"
 
 namespace {
+
+/// Replacement decisions, cached within and across functions. They depend
+/// only on the scheduling model, so the cache is reset when it changes.
+struct SIMDInstrOptCache {
+  const MCSchedModel *Model = nullptr;
+  /// Whether replacing the instruction with this opcode is faster.
+  DenseMap<unsigned, bool> ShouldReplace;
+  /// Whether to leave the interleaved store replacement early.
+  bool InterlEarlyExitKnown = false;
+  bool InterlEarlyExit = false;
+};
 
 // A costly instruction is replaced in this work by N efficient instructions
 // The maximum of N is currently 10 and it is for ST4 case.
@@ -70,21 +80,8 @@ public:
   MachineRegisterInfo *MRI;
   TargetSchedModel SchedModel;
 
-  using SIMDInstrTableMap = std::map<std::pair<unsigned, std::string>, bool>;
-
-  using InterlEarlyExitMap = StringMap<bool>;
-
-  // The two maps below are used to cache decisions instead of recomputing. Note
-  // that we're only storing references, the data is scoped at the Pass level to
-  // enable the caching.
-  //
-  // This is used to cache instruction replacement decisions within function
-  // units and across function units.
-  SIMDInstrTableMap &SIMDInstrTable;
-
-  // This is used to cache the decision of whether to leave the interleaved
-  // store instructions replacement pass early or not for a particular target.
-  InterlEarlyExitMap &InterlEarlyExit;
+  // Scoped at the Pass level to cache decisions across functions.
+  SIMDInstrOptCache &Cache;
 
   typedef enum {
     VectorElem,
@@ -108,9 +105,7 @@ public:
    10,                                                                         \
    &RC}
 
-  AArch64SIMDInstrOptImpl(SIMDInstrTableMap &SIMDInstrTable,
-                          InterlEarlyExitMap &InterlEarlyExit)
-      : SIMDInstrTable(SIMDInstrTable), InterlEarlyExit(InterlEarlyExit) {}
+  AArch64SIMDInstrOptImpl(SIMDInstrOptCache &Cache) : Cache(Cache) {}
 
   /// Based only on latency of instructions, determine if it is cost efficient
   /// to replace the instruction InstDesc by the instructions stored in the
@@ -161,8 +156,7 @@ public:
 struct AArch64SIMDInstrOptLegacy : public MachineFunctionPass {
   static char ID;
 
-  AArch64SIMDInstrOptImpl::SIMDInstrTableMap SIMDInstrTable;
-  AArch64SIMDInstrOptImpl::InterlEarlyExitMap InterlEarlyExit;
+  SIMDInstrOptCache Cache;
 
   AArch64SIMDInstrOptLegacy() : MachineFunctionPass(ID) {}
 
@@ -241,11 +235,10 @@ bool AArch64SIMDInstrOptImpl::shouldReplaceInst(
     SmallVectorImpl<const MCInstrDesc *> &InstDescRepl) {
   // Check if replacement decision is already available in the cached table.
   // if so, return it.
-  std::string Subtarget = std::string(SchedModel.getSubtargetInfo()->getCPU());
-  auto InstID = std::make_pair(InstDesc->getOpcode(), Subtarget);
-  auto It = SIMDInstrTable.find(InstID);
-  if (It != SIMDInstrTable.end())
+  auto [It, Inserted] = Cache.ShouldReplace.try_emplace(InstDesc->getOpcode());
+  if (!Inserted)
     return It->second;
+  bool &Decision = It->second;
 
   unsigned SCIdx = InstDesc->getSchedClass();
   const MCSchedClassDesc *SCDesc =
@@ -255,19 +248,12 @@ bool AArch64SIMDInstrOptImpl::shouldReplaceInst(
   // of interest, then return false for no replacement.
   const MCSchedClassDesc *SCDescRepl;
   if (!SCDesc->isValid() || SCDesc->isVariant())
-  {
-    SIMDInstrTable[InstID] = false;
-    return false;
-  }
-  for (const auto *IDesc : InstDescRepl)
-  {
+    return Decision = false;
+  for (const auto *IDesc : InstDescRepl) {
     SCDescRepl = SchedModel.getMCSchedModel()->getSchedClassDesc(
       IDesc->getSchedClass());
     if (!SCDescRepl->isValid() || SCDescRepl->isVariant())
-    {
-      SIMDInstrTable[InstID] = false;
-      return false;
-    }
+      return Decision = false;
   }
 
   // Replacement cost.
@@ -275,16 +261,8 @@ bool AArch64SIMDInstrOptImpl::shouldReplaceInst(
   for (const auto *IDesc :InstDescRepl)
     ReplCost += SchedModel.computeInstrLatency(IDesc->getOpcode());
 
-  if (SchedModel.computeInstrLatency(InstDesc->getOpcode()) > ReplCost)
-  {
-    SIMDInstrTable[InstID] = true;
-    return true;
-  }
-  else
-  {
-    SIMDInstrTable[InstID] = false;
-    return false;
-  }
+  return Decision =
+             SchedModel.computeInstrLatency(InstDesc->getOpcode()) > ReplCost;
 }
 
 /// Determine if we need to exit this pass for a kind of instruction replacement
@@ -311,23 +289,20 @@ bool AArch64SIMDInstrOptImpl::shouldExitEarly(MachineFunction *MF, Subpass SP) {
 
   // For this optimization, check for all concerned instructions.
   case Interleave:
-    std::string Subtarget =
-        std::string(SchedModel.getSubtargetInfo()->getCPU());
-    auto It = InterlEarlyExit.find(Subtarget);
-    if (It != InterlEarlyExit.end())
-      return It->second;
+    if (Cache.InterlEarlyExitKnown)
+      return Cache.InterlEarlyExit;
 
+    Cache.InterlEarlyExitKnown = true;
+    Cache.InterlEarlyExit = false;
     for (const auto &I : IRT) {
       OriginalMCID = &TII->get(I.OrigOpc);
       for (unsigned J = 0; J < I.NumRepl; ++J)
         ReplInstrMCID.push_back(&TII->get(I.ReplOpc[J]));
-      if (shouldReplaceInst(MF, OriginalMCID, ReplInstrMCID)) {
-        InterlEarlyExit[Subtarget] = false;
+      if (shouldReplaceInst(MF, OriginalMCID, ReplInstrMCID))
         return false;
-      }
       ReplInstrMCID.clear();
     }
-    InterlEarlyExit[Subtarget] = true;
+    Cache.InterlEarlyExit = true;
     break;
   }
 
@@ -722,6 +697,11 @@ bool AArch64SIMDInstrOptImpl::run(MachineFunction &MF) {
   SchedModel.init(&ST);
   if (!SchedModel.hasInstrSchedModel())
     return false;
+  if (Cache.Model != SchedModel.getMCSchedModel()) {
+    Cache.Model = SchedModel.getMCSchedModel();
+    Cache.ShouldReplace.clear();
+    Cache.InterlEarlyExitKnown = false;
+  }
 
   bool Changed = false;
   for (auto OptimizationKind : {VectorElem, Interleave}) {
@@ -754,7 +734,7 @@ bool AArch64SIMDInstrOptLegacy::runOnMachineFunction(MachineFunction &MF) {
   if (skipFunction(MF.getFunction()))
     return false;
 
-  return AArch64SIMDInstrOptImpl(SIMDInstrTable, InterlEarlyExit).run(MF);
+  return AArch64SIMDInstrOptImpl(Cache).run(MF);
 }
 
 /// Returns an instance of the high cost ASIMD instruction replacement
