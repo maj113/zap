@@ -459,8 +459,7 @@ void AArch64AsmPrinter::emitStartOfAsmFile(Module &M) {
 
 void AArch64AsmPrinter::emitFunctionHeaderComment() {
   const AArch64FunctionInfo *FI = MF->getInfo<AArch64FunctionInfo>();
-  std::optional<std::string> OutlinerString = FI->getOutliningStyle();
-  if (OutlinerString != std::nullopt)
+  if (const char *OutlinerString = FI->getOutliningStyle())
     OutStreamer->getCommentOS() << ' ' << OutlinerString;
 }
 

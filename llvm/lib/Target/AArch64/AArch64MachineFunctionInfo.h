@@ -147,8 +147,8 @@ class AArch64FunctionInfo final : public MachineFunctionInfo {
   unsigned TaggedBasePointerOffset;
 
   /// OutliningStyle denotes, if a function was outined, how it was outlined,
-  /// e.g. Tail Call, Thunk, or Function if none apply.
-  std::optional<std::string> OutliningStyle;
+  /// e.g. Tail Call, Thunk, or Function if none apply. Null otherwise.
+  const char *OutliningStyle = nullptr;
 
   // Offset from SP-after-callee-saved-spills (i.e. SP-at-entry minus
   // CalleeSavedStackSize) to the address of the frame record.
@@ -289,10 +289,8 @@ public:
   void setLocalStackSize(uint64_t Size) { LocalStackSize = Size; }
   uint64_t getLocalStackSize() const { return LocalStackSize; }
 
-  void setOutliningStyle(const std::string &Style) { OutliningStyle = Style; }
-  std::optional<std::string> getOutliningStyle() const {
-    return OutliningStyle;
-  }
+  void setOutliningStyle(const char *Style) { OutliningStyle = Style; }
+  const char *getOutliningStyle() const { return OutliningStyle; }
 
   void setCalleeSavedStackSize(unsigned Size) {
     CalleeSavedStackSize = Size;
