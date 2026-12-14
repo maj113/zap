@@ -895,8 +895,7 @@ private:
         return false;
       }
 
-      // FIXME: Allow jump threading with controlled convergence.
-      if (Metrics.Convergence != ConvergenceKind::None) {
+      if (Metrics.convergent) {
         ORE->emit([&]() {
           return OptimizationRemarkMissed(DEBUG_TYPE, "ConvergentInst", Switch)
                  << "Contains convergent instructions.";

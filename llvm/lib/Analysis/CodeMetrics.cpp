@@ -108,24 +108,11 @@ void CodeMetrics::collectEphemeralValues(
   completeEphemeralValues(Visited, Worklist, EphValues);
 }
 
-static bool extendsConvergenceOutsideLoop(const Instruction &I, const Loop *L) {
-  if (!L)
-    return false;
-  if (!isa<ConvergenceControlInst>(I))
-    return false;
-  for (const auto *U : I.users()) {
-    if (!L->contains(cast<Instruction>(U)))
-      return true;
-  }
-  return false;
-}
-
 /// Fill in the current structure with information gleaned from the specified
 /// block.
 void CodeMetrics::analyzeBasicBlock(
     const BasicBlock *BB, const TargetTransformInfo &TTI,
-    const SmallPtrSetImpl<const Value *> &EphValues, bool PrepareForLTO,
-    const Loop *L) {
+    const SmallPtrSetImpl<const Value *> &EphValues, bool PrepareForLTO) {
   InstructionCost NumInstsBeforeThisBB = NumInsts;
   for (const Instruction &I : *BB) {
     // Skip ephemeral values.
@@ -166,33 +153,15 @@ void CodeMetrics::analyzeBasicBlock(
         this->usesDynamicAlloca = true;
     }
 
-    if (I.getType()->isTokenTy() && !isa<ConvergenceControlInst>(I) &&
-        I.isUsedOutsideOfBlock(BB)) {
+    if (I.getType()->isTokenTy() && I.isUsedOutsideOfBlock(BB)) {
       notDuplicatable = true;
     }
 
     if (const CallBase *CB = dyn_cast<CallBase>(&I)) {
       if (CB->cannotDuplicate())
         notDuplicatable = true;
-      // Compute a meet over the visited blocks for the following partial order:
-      //
-      // None -> { Controlled, ExtendedLoop, Uncontrolled}
-      // Controlled -> ExtendedLoop
-      if (Convergence <= ConvergenceKind::Controlled && CB->isConvergent()) {
-        if (isa<ConvergenceControlInst>(CB) ||
-            CB->getConvergenceControlToken()) {
-          assert(Convergence != ConvergenceKind::Uncontrolled);
-          if (extendsConvergenceOutsideLoop(I, L))
-            Convergence = ConvergenceKind::ExtendedLoop;
-          else {
-            assert(Convergence != ConvergenceKind::ExtendedLoop);
-            Convergence = ConvergenceKind::Controlled;
-          }
-        } else {
-          assert(Convergence == ConvergenceKind::None);
-          Convergence = ConvergenceKind::Uncontrolled;
-        }
-      }
+      if (CB->isConvergent())
+        convergent = true;
     }
 
     NumInsts += TTI.getInstructionCost(&I, TargetTransformInfo::TCK_CodeSize);

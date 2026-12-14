@@ -1134,14 +1134,6 @@ EmitMachineNode(SDNode *Node, bool IsClone, bool IsCloned,
     MIB->setPhysRegsDeadExcept(UsedRegs, *TRI);
 
   unsigned Op = Node->getNumOperands();
-  if (Op != 0 && Node->getOperand(Op - 1)->getOpcode() ==
-                     ~(unsigned)TargetOpcode::CONVERGENCECTRL_GLUE) {
-    Register VReg = getVR(Node->getOperand(Op - 1)->getOperand(0), VRBaseMap);
-    MachineOperand MO = MachineOperand::CreateReg(VReg, /*isDef=*/false,
-                                                  /*isImp=*/true);
-    MIB->addOperand(MO);
-    Op--;
-  }
 
   if (Op != 0 &&
       Node->getOperand(Op - 1)->getOpcode() == ISD::DEACTIVATION_SYMBOL) {

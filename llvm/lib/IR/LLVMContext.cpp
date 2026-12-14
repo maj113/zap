@@ -50,8 +50,6 @@ static StringRef knownBundleName(unsigned BundleTagID) {
     return "ptrauth";
   case LLVMContext::OB_kcfi:
     return "kcfi";
-  case LLVMContext::OB_convergencectrl:
-    return "convergencectrl";
   case LLVMContext::OB_deactivation_symbol:
     return "deactivation-symbol";
   default:

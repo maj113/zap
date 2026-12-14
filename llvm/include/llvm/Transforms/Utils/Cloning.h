@@ -270,7 +270,6 @@ public:
   /// 'InlineFunction' fills this in by scanning the inlined instructions.
   SmallVector<CallBase *, 8> InlinedCallSites;
 
-  Value *ConvergenceControlToken = nullptr;
   Instruction *CallSiteEHPad = nullptr;
 
   /// Update profile for callee as well as cloned version. We need to do this
@@ -280,7 +279,6 @@ public:
   void reset() {
     StaticAllocas.clear();
     InlinedCallSites.clear();
-    ConvergenceControlToken = nullptr;
     CallSiteEHPad = nullptr;
   }
 };

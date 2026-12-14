@@ -146,19 +146,6 @@ namespace {
   };
 } // end anonymous namespace
 
-static IntrinsicInst *getConvergenceEntry(BasicBlock &BB) {
-  BasicBlock::iterator It = BB.getFirstNonPHIIt();
-  while (It != BB.end()) {
-    if (auto *IntrinsicCall = dyn_cast<ConvergenceControlInst>(It)) {
-      if (IntrinsicCall->isEntry()) {
-        return IntrinsicCall;
-      }
-    }
-    It = std::next(It);
-  }
-  return nullptr;
-}
-
 /// Get or create a target for the branch from ResumeInsts.
 BasicBlock *LandingPadInliningInfo::getInnerResumeDest() {
   if (InnerResumeDest) return InnerResumeDest;
@@ -2037,29 +2024,8 @@ llvm::InlineResult llvm::CanInlineCallSite(const CallBase &CB,
         continue;
       if (Tag == LLVMContext::OB_kcfi)
         continue;
-      if (Tag == LLVMContext::OB_convergencectrl) {
-        IFI.ConvergenceControlToken = OBUse.Inputs[0].get();
-        continue;
-      }
 
       return InlineResult::failure("unsupported operand bundle");
-    }
-  }
-
-  // FIXME: The check below is redundant and incomplete. According to spec, if a
-  // convergent call is missing a token, then the caller is using uncontrolled
-  // convergence. If the callee has an entry intrinsic, then the callee is using
-  // controlled convergence, and the call cannot be inlined. A proper
-  // implemenation of this check requires a whole new analysis that identifies
-  // convergence in every function. For now, we skip that and just do this one
-  // cursory check. The underlying assumption is that in a compiler flow that
-  // fully implements convergence control tokens, there is no mixing of
-  // controlled and uncontrolled convergent operations in the whole program.
-  if (CB.isConvergent()) {
-    if (!IFI.ConvergenceControlToken &&
-        getConvergenceEntry(CalledFunc->getEntryBlock())) {
-      return InlineResult::failure(
-          "convergent call needs convergencectrl operand");
     }
   }
 
@@ -2399,14 +2365,6 @@ void llvm::InlineFunctionImpl(CallBase &CB, InlineFunctionInfo &IFI,
         for (Instruction &I : NewBlock)
           if (auto *II = dyn_cast<AssumeInst>(&I))
             IFI.GetAssumptionCache(*Caller).registerAssumption(II);
-  }
-
-  if (IFI.ConvergenceControlToken) {
-    IntrinsicInst *IntrinsicCall = getConvergenceEntry(*FirstNewBlock);
-    if (IntrinsicCall) {
-      IntrinsicCall->replaceAllUsesWith(IFI.ConvergenceControlToken);
-      IntrinsicCall->eraseFromParent();
-    }
   }
 
   // If there are any alloca instructions in the block that used to be the entry

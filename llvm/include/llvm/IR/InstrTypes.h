@@ -1229,14 +1229,6 @@ public:
   removeOperandBundleAt(CallBase *CB, size_t Offset,
                         InsertPosition InsertPtr = nullptr);
 
-  /// Return the convergence control token for this call, if it exists.
-  Value *getConvergenceControlToken() const {
-    if (auto Bundle = getOperandBundle(llvm::LLVMContext::OB_convergencectrl)) {
-      return Bundle->Inputs[0].get();
-    }
-    return nullptr;
-  }
-
   static bool classof(const Instruction *I) {
     return I->getOpcode() == Instruction::Call ||
            I->getOpcode() == Instruction::Invoke ||

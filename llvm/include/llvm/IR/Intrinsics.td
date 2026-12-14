@@ -2813,15 +2813,6 @@ def int_alloc_token_id :
 
 //===----------------------------------------------------------------------===//
 
-//===------- Convergence Intrinsics ---------------------------------------===//
-
-def int_experimental_convergence_entry
-  : DefaultAttrsIntrinsic<[llvm_token_ty], [], [IntrNoMem, IntrConvergent]>;
-def int_experimental_convergence_anchor
-  : DefaultAttrsIntrinsic<[llvm_token_ty], [], [IntrNoMem, IntrConvergent]>;
-def int_experimental_convergence_loop
-  : DefaultAttrsIntrinsic<[llvm_token_ty], [], [IntrNoMem, IntrConvergent]>;
-
 //===----------------- Structure Protection Intrinsics --------------------===//
 
 def int_protected_field_ptr :

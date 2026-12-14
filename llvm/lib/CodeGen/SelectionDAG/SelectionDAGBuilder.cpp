@@ -5440,17 +5440,6 @@ SmallVector<SDValue, 8> SelectionDAGBuilder::getTargetIntrinsicOperands(
     Ops.push_back(SDSym);
   }
 
-  if (std::optional<OperandBundleUse> Bundle =
-          I.getOperandBundle(LLVMContext::OB_convergencectrl)) {
-    Value *Token = Bundle->Inputs[0].get();
-    SDValue ConvControlToken = getValue(Token);
-    assert(Ops.back().getValueType() != MVT::Glue &&
-           "Did not expect another glue node here.");
-    ConvControlToken =
-        DAG.getNode(ISD::CONVERGENCECTRL_GLUE, {}, MVT::Glue, ConvControlToken);
-    Ops.push_back(ConvControlToken);
-  }
-
   return Ops;
 }
 
@@ -6505,27 +6494,6 @@ bool SelectionDAGBuilder::visitEntryValueDbgValue(
   LLVM_DEBUG(dbgs() << "Dropping dbg.value: expression is entry_value but "
                        "couldn't find a physical register\n");
   return true;
-}
-
-/// Lower the call to the specified intrinsic function.
-void SelectionDAGBuilder::visitConvergenceControl(const CallInst &I,
-                                                  unsigned Intrinsic) {
-  SDLoc sdl = getCurSDLoc();
-  switch (Intrinsic) {
-  case Intrinsic::experimental_convergence_anchor:
-    setValue(&I, DAG.getNode(ISD::CONVERGENCECTRL_ANCHOR, sdl, MVT::Untyped));
-    break;
-  case Intrinsic::experimental_convergence_entry:
-    setValue(&I, DAG.getNode(ISD::CONVERGENCECTRL_ENTRY, sdl, MVT::Untyped));
-    break;
-  case Intrinsic::experimental_convergence_loop: {
-    auto Bundle = I.getOperandBundle(LLVMContext::OB_convergencectrl);
-    auto *Token = Bundle->Inputs[0].get();
-    setValue(&I, DAG.getNode(ISD::CONVERGENCECTRL_LOOP, sdl, MVT::Untyped,
-                             getValue(Token)));
-    break;
-  }
-  }
 }
 
 void SelectionDAGBuilder::visitVectorHistogram(const CallInst &I,
@@ -8310,11 +8278,6 @@ void SelectionDAGBuilder::visitIntrinsicCall(const CallInst &I,
                              getValue(I.getArgOperand(1)),
                              getValue(I.getArgOperand(2)), Flags));
     return;
-  case Intrinsic::experimental_convergence_anchor:
-  case Intrinsic::experimental_convergence_entry:
-  case Intrinsic::experimental_convergence_loop:
-    visitConvergenceControl(I, Intrinsic);
-    return;
   case Intrinsic::experimental_vector_histogram_add: {
     visitVectorHistogram(I, Intrinsic);
     return;
@@ -8622,12 +8585,6 @@ void SelectionDAGBuilder::LowerCallTo(const CallBase &CB, SDValue Callee,
     Args.push_back(Entry);
   }
 
-  SDValue ConvControlToken;
-  if (auto Bundle = CB.getOperandBundle(LLVMContext::OB_convergencectrl)) {
-    auto *Token = Bundle->Inputs[0].get();
-    ConvControlToken = getValue(Token);
-  }
-
   GlobalValue *DeactivationSymbol = nullptr;
   if (auto Bundle = CB.getOperandBundle(LLVMContext::OB_deactivation_symbol)) {
     DeactivationSymbol = cast<GlobalValue>(Bundle->Inputs[0].get());
@@ -8639,7 +8596,6 @@ void SelectionDAGBuilder::LowerCallTo(const CallBase &CB, SDValue Callee,
       .setCallee(RetTy, FTy, Callee, std::move(Args), CB)
       .setTailCall(isTailCall)
       .setConvergent(CB.isConvergent())
-      .setConvergenceControlToken(ConvControlToken)
       .setDeactivationSymbol(DeactivationSymbol);
 
   // Set the pointer authentication info if we have it.
@@ -9222,7 +9178,6 @@ void SelectionDAGBuilder::visitCall(const CallInst &I) {
   failForInvalidBundles(
       I, "calls",
       {LLVMContext::OB_funclet, LLVMContext::OB_cfguardtarget,
-       LLVMContext::OB_convergencectrl,
        LLVMContext::OB_deactivation_symbol});
 
   SDValue Callee = getValue(I.getCalledOperand());

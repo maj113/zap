@@ -36,8 +36,6 @@
 #include "llvm/CodeGen/LiveRangeCalc.h"
 #include "llvm/CodeGen/LiveStacks.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
-#include "llvm/CodeGen/MachineConvergenceVerifier.h"
-#include "llvm/CodeGen/MachineDominators.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
@@ -262,11 +260,6 @@ struct MachineVerifier {
     bool hasError() { return NumReported; }
   };
   ReportedErrors ReportedErrs;
-
-  // This is calculated only when trying to verify convergence control tokens.
-  // Similar to the LLVM IR verifier, we calculate this locally instead of
-  // relying on the pass manager.
-  MachineDominatorTree DT;
 
   void visitMachineFunctionBefore();
   void visitMachineBasicBlockBefore(const MachineBasicBlock *MBB);
@@ -1976,31 +1969,7 @@ void MachineVerifier::checkPHIOps(const MachineBasicBlock &MBB) {
   }
 }
 
-static void
-verifyConvergenceControl(const MachineFunction &MF, MachineDominatorTree &DT,
-                         std::function<void(const Twine &Message)> FailureCB,
-                         raw_ostream &OS) {
-  MachineConvergenceVerifier CV;
-  CV.initialize(&OS, FailureCB, MF);
-
-  for (const auto &MBB : MF) {
-    CV.visit(MBB);
-    for (const auto &MI : MBB.instrs())
-      CV.visit(MI);
-  }
-
-  if (CV.sawTokens()) {
-    DT.recalculate(const_cast<MachineFunction &>(MF));
-    CV.verify(DT);
-  }
-}
-
 void MachineVerifier::visitMachineFunctionAfter() {
-  auto FailureCB = [this](const Twine &Message) {
-    report(Message.str().c_str(), MF);
-  };
-  verifyConvergenceControl(*MF, DT, FailureCB, OS);
-
   calcRegsPassed();
 
   for (const MachineBasicBlock &MBB : *MF)

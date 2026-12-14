@@ -38,11 +38,6 @@
 //  * A landingpad instruction must be the first non-PHI instruction in the
 //    block.
 //  * Landingpad instructions must be in a function with a personality function.
-//  * Convergence control intrinsics are introduced in ConvergentOperations.rst.
-//    The applied restrictions are too numerous to list here.
-//  * The convergence entry intrinsic and the loop heart must be the first
-//    non-PHI instruction in their respective block. This does not conflict with
-//    the landing pads, since these two kinds cannot occur in the same block.
 //  * All other things that are tested by asserts spread about the code...
 //
 //===----------------------------------------------------------------------===//
@@ -73,7 +68,6 @@
 #include "llvm/IR/ConstantRange.h"
 #include "llvm/IR/ConstantRangeList.h"
 #include "llvm/IR/Constants.h"
-#include "llvm/IR/ConvergenceVerifier.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/DebugInfo.h"
 #include "llvm/IR/DebugInfoMetadata.h"
@@ -199,7 +193,6 @@ class Verifier : public InstVisitor<Verifier>, VerifierSupport {
   SmallVector<const DILocalVariable *, 16> DebugFnArgs;
 
   TBAAVerifier TBAAVerifyHelper;
-  ConvergenceVerifier ConvergenceVerifyHelper;
 
   SmallVector<IntrinsicInst *, 4> NoAliasScopeDecls;
 
@@ -244,18 +237,10 @@ public:
     if (!F.empty())
       DT.recalculate(const_cast<Function &>(F));
 
-    auto FailureCB = [this](const Twine &Message) {
-      this->CheckFailed(Message);
-    };
-    ConvergenceVerifyHelper.initialize(OS, FailureCB, F);
-
     Broken = false;
     // FIXME: We strip const here because the inst visitor strips const.
     visit(const_cast<Function &>(F));
     verifySiblingFuncletUnwinds();
-
-    if (ConvergenceVerifyHelper.sawTokens())
-      ConvergenceVerifyHelper.verify(DT);
 
     InstsInThisBlock.clear();
     DebugFnArgs.clear();
@@ -3511,7 +3496,6 @@ void Verifier::visitFunction(const Function &F) {
 //
 void Verifier::visitBasicBlock(BasicBlock &BB) {
   InstsInThisBlock.clear();
-  ConvergenceVerifyHelper.visit(BB);
 
   // Check constraints that this basic block imposes on all of the PHI nodes in
   // it.
@@ -4224,8 +4208,6 @@ void Verifier::visitCallBase(CallBase &Call) {
 
   if (Call.isInlineAsm())
     verifyInlineAsmCall(Call);
-
-  ConvergenceVerifyHelper.visit(Call);
 
   visitInstruction(Call);
 }
@@ -7011,11 +6993,6 @@ void Verifier::visitIntrinsicCall(Intrinsic::ID ID, CallBase &Call) {
     Check(Call.hasRetAttr(Attribute::ElementType),
           "@llvm.structured.alloca calls require elementtype attribute.",
           &Call);
-    break;
-  case Intrinsic::experimental_convergence_entry:
-  case Intrinsic::experimental_convergence_anchor:
-    break;
-  case Intrinsic::experimental_convergence_loop:
     break;
   case Intrinsic::ptrmask: {
     Type *Ty0 = Call.getArgOperand(0)->getType();
