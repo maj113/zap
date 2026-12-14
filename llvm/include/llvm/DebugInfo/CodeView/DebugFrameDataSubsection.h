@@ -32,7 +32,6 @@ public:
   }
 
   LLVM_ABI Error initialize(BinaryStreamReader Reader);
-  LLVM_ABI Error initialize(BinaryStreamRef Stream);
 
   FixedStreamArray<FrameData>::Iterator begin() const { return Frames.begin(); }
   FixedStreamArray<FrameData>::Iterator end() const { return Frames.end(); }

@@ -39,7 +39,6 @@ public:
   }
 
   LLVM_ABI Error initialize(BinaryStreamRef Contents);
-  LLVM_ABI Error initialize(BinaryStreamReader &Reader);
 
   LLVM_ABI Expected<StringRef> getString(uint32_t Offset) const;
 

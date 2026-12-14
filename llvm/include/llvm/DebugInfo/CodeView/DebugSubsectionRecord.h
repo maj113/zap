@@ -36,8 +36,6 @@ struct DebugSubsectionHeader {
 class DebugSubsectionRecord {
 public:
   LLVM_ABI DebugSubsectionRecord();
-  LLVM_ABI DebugSubsectionRecord(DebugSubsectionKind Kind,
-                                 BinaryStreamRef Data);
 
   LLVM_ABI static Error initialize(BinaryStreamRef Stream,
                                    DebugSubsectionRecord &Info);

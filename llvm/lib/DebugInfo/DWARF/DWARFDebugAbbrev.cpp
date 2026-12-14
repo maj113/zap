@@ -99,26 +99,6 @@ std::string DWARFAbbreviationDeclarationSet::getCodeRange() const {
 DWARFDebugAbbrev::DWARFDebugAbbrev(DataExtractor Data)
     : AbbrDeclSets(), PrevAbbrOffsetPos(AbbrDeclSets.end()), Data(Data) {}
 
-Error DWARFDebugAbbrev::parse() const {
-  if (!Data)
-    return Error::success();
-  uint64_t Offset = 0;
-  auto I = AbbrDeclSets.begin();
-  while (Data->isValidOffset(Offset)) {
-    while (I != AbbrDeclSets.end() && I->first < Offset)
-      ++I;
-    uint64_t CUAbbrOffset = Offset;
-    DWARFAbbreviationDeclarationSet AbbrDecls;
-    if (Error Err = AbbrDecls.extract(*Data, &Offset)) {
-      Data = std::nullopt;
-      return Err;
-    }
-    AbbrDeclSets.insert(I, std::make_pair(CUAbbrOffset, std::move(AbbrDecls)));
-  }
-  Data = std::nullopt;
-  return Error::success();
-}
-
 Expected<const DWARFAbbreviationDeclarationSet *>
 DWARFDebugAbbrev::getAbbreviationDeclarationSet(uint64_t CUAbbrOffset) const {
   const auto End = AbbrDeclSets.end();
@@ -132,13 +112,13 @@ DWARFDebugAbbrev::getAbbreviationDeclarationSet(uint64_t CUAbbrOffset) const {
     return &Pos->second;
   }
 
-  if (!Data || CUAbbrOffset >= Data->getData().size())
+  if (CUAbbrOffset >= Data.getData().size())
     return make_error<llvm::object::GenericBinaryError>(
         "the abbreviation offset into the .debug_abbrev section is not valid");
 
   uint64_t Offset = CUAbbrOffset;
   DWARFAbbreviationDeclarationSet AbbrDecls;
-  if (Error Err = AbbrDecls.extract(*Data, &Offset))
+  if (Error Err = AbbrDecls.extract(Data, &Offset))
     return std::move(Err);
 
   PrevAbbrOffsetPos =

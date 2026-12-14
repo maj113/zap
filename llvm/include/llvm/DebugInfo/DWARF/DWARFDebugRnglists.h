@@ -56,7 +56,6 @@ class DWARFDebugRnglistTable : public DWARFListTableBase<DWARFDebugRnglist> {
 public:
   DWARFDebugRnglistTable()
       : DWARFListTableBase(/* SectionName    = */ ".debug_rnglists",
-                           /* HeaderString   = */ "ranges:",
                            /* ListTypeString = */ "range") {}
 };
 

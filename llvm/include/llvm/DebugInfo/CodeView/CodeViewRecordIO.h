@@ -144,7 +144,6 @@ public:
     return Error::success();
   }
 
-  LLVM_ABI Error mapEncodedInteger(int64_t &Value, const Twine &Comment = "");
   LLVM_ABI Error mapEncodedInteger(uint64_t &Value, const Twine &Comment = "");
   LLVM_ABI Error mapEncodedInteger(APSInt &Value, const Twine &Comment = "");
   LLVM_ABI Error mapStringZ(StringRef &Value, const Twine &Comment = "");
