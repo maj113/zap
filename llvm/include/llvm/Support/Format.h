@@ -30,8 +30,7 @@
 #include "llvm/Support/Printf.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
-#include <cstdio>
-#include <tuple>
+#include <cstddef>
 #include <utility>
 
 namespace llvm {
@@ -50,11 +49,28 @@ template <std::size_t N> struct decay_if_c_char_array<char[N]> {
 };
 template <typename T>
 using decay_if_c_char_array_t = typename decay_if_c_char_array<T>::type;
+
+/// One argument of a format_object, told apart from the others by its index.
+template <std::size_t I, typename T> struct FormatArgument {
+  T Value;
+};
+
+/// A format_object's arguments: plain members, one base each, rather than a
+/// std::tuple, whose instantiation costs far more than the formatting does.
+template <typename Indices, typename... Ts> struct FormatArguments;
+template <std::size_t... Is, typename... Ts>
+struct FormatArguments<std::index_sequence<Is...>, Ts...>
+    : FormatArgument<Is, Ts>... {
+  explicit FormatArguments(const Ts &...Vals)
+      : FormatArgument<Is, Ts>{Vals}... {}
+};
 } // namespace detail
 
 template <typename... Ts> class format_object {
   const char *Fmt;
-  std::tuple<detail::decay_if_c_char_array_t<Ts>...> Vals;
+  detail::FormatArguments<std::index_sequence_for<Ts...>,
+                          detail::decay_if_c_char_array_t<Ts>...>
+      Vals;
 
   template <std::size_t... Is>
   int snprint_tuple(char *Buffer, unsigned BufferSize,
@@ -64,7 +80,11 @@ template <typename... Ts> class format_object {
     if constexpr (sizeof...(Is) == 0)
       return formatToBuffer(Buffer, BufferSize, "%s", Fmt);
     else
-      return formatToBuffer(Buffer, BufferSize, Fmt, std::get<Is>(Vals)...);
+      return formatToBuffer(
+          Buffer, BufferSize, Fmt,
+          static_cast<const detail::FormatArgument<
+              Is, detail::decay_if_c_char_array_t<Ts>> &>(Vals)
+              .Value...);
   }
 
 public:
