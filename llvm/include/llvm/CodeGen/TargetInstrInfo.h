@@ -1719,10 +1719,6 @@ public:
     return Opcode <= TargetOpcode::COPY;
   }
 
-  virtual std::optional<unsigned>
-  getOperandLatency(const InstrItineraryData *ItinData, SDNode *DefNode,
-                    unsigned DefIdx, SDNode *UseNode, unsigned UseIdx) const;
-
   /// Compute and return the use operand latency of a given pair of def and use.
   /// In most cases, the static scheduling itinerary was enough to determine the
   /// operand latency. But it may not be possible for instructions with variable
@@ -1742,9 +1738,6 @@ public:
   virtual unsigned getInstrLatency(const InstrItineraryData *ItinData,
                                    const MachineInstr &MI,
                                    unsigned *PredCost = nullptr) const;
-
-  virtual unsigned getInstrLatency(const InstrItineraryData *ItinData,
-                                   SDNode *Node) const;
 
   /// Return the default expected latency for a def based on its opcode.
   unsigned defaultDefLatency(const TargetSubtargetInfo &STI,

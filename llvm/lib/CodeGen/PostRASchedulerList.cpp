@@ -183,11 +183,9 @@ SchedulePostRATDList::SchedulePostRATDList(
     TargetSubtargetInfo::AntiDepBreakMode AntiDepMode)
     : ScheduleDAGInstrs(MF, &MLI), AA(AA) {
 
-  const InstrItineraryData *InstrItins =
-      MF.getSubtarget().getInstrItineraryData();
   HazardRec =
       MF.getSubtarget().getInstrInfo()->CreateTargetPostRAHazardRecognizer(
-          InstrItins, this);
+          nullptr, this);
   MF.getSubtarget().getPostRAMutations(Mutations);
 
   assert((AntiDepMode == TargetSubtargetInfo::ANTIDEP_NONE ||
