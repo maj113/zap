@@ -346,12 +346,6 @@ LoanSet LoanPropagationAnalysis::getLoans(OriginID OID, ProgramPoint P) const {
 }
 
 llvm::SmallVector<OriginID> LoanPropagationAnalysis::buildOriginFlowChain(
-    ProgramPoint StartPoint, const OriginID StartOID, const LoanID TargetLoan,
-    const CFG *Cfg) const {
-  return PImpl->buildOriginFlowChain(StartPoint, StartOID, TargetLoan, Cfg);
-}
-
-llvm::SmallVector<OriginID> LoanPropagationAnalysis::buildOriginFlowChain(
     const Fact *F, const LoanID TargetLoan, const CFG *Cfg) const {
   if (const auto *UF = llvm::dyn_cast<UseFact>(F))
     return PImpl->buildOriginFlowChain(UF, TargetLoan, Cfg);

@@ -1185,13 +1185,6 @@ void ConsumedStateMap::remove(const CXXBindTemporaryExpr *Tmp) {
   TmpMap.erase(Tmp);
 }
 
-bool ConsumedStateMap::operator!=(const ConsumedStateMap *Other) const {
-  for (const auto &DM : Other->VarMap)
-    if (this->getState(DM.first) != DM.second)
-      return true;
-  return false;
-}
-
 void ConsumedAnalyzer::determineExpectedReturnState(AnalysisDeclContext &AC,
                                                     const FunctionDecl *D) {
   QualType ReturnType;
