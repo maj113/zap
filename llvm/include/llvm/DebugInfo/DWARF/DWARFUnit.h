@@ -243,7 +243,7 @@ class LLVM_ABI DWARFUnit {
   mutable const DWARFAbbreviationDeclarationSet *Abbrevs;
   std::optional<object::SectionedAddress> BaseAddr;
   /// The compile unit debug information entry items.
-  std::vector<DWARFDebugInfoEntry> DieArray;
+  SmallVector<DWARFDebugInfoEntry, 0> DieArray;
 
   /// Map from range's start address to end address and corresponding DIE.
   /// IntervalMap does not support range removal, as a result, we use the
@@ -255,8 +255,7 @@ class LLVM_ABI DWARFUnit {
   std::map<uint64_t, std::pair<uint64_t, DWARFDie>> VariableDieMap;
   DenseSet<uint64_t> RootsParsedForVariables;
 
-  using die_iterator_range =
-      iterator_range<std::vector<DWARFDebugInfoEntry>::iterator>;
+  using die_iterator_range = iterator_range<DWARFDebugInfoEntry *>;
 
   std::shared_ptr<DWARFUnit> DWO;
 
@@ -581,7 +580,7 @@ private:
 
   /// extractDIEsToVector - Appends all parsed DIEs to a vector.
   void extractDIEsToVector(bool AppendCUDie, bool AppendNonCUDIEs,
-                           std::vector<DWARFDebugInfoEntry> &DIEs) const;
+                           SmallVectorImpl<DWARFDebugInfoEntry> &DIEs) const;
 
   /// clearDIEs - Clear parsed DIEs to keep memory usage low.
   void clearDIEs(bool KeepCUDie);
