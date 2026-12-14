@@ -35,7 +35,7 @@ public:
 
 private:
   std::unique_ptr<llvm::DWARFContext> dwarf;
-  std::vector<const llvm::DWARFDebugLine::LineTable *> lineTables;
+  llvm::SmallVector<const llvm::DWARFDebugLine::LineTable *, 0> lineTables;
   struct VarLoc {
     const llvm::DWARFDebugLine::LineTable *lt;
     unsigned file;

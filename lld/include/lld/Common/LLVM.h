@@ -60,13 +60,4 @@ using llvm::StringRef;
 using llvm::Twine;
 } // end namespace lld.
 
-namespace std {
-template <> struct hash<llvm::StringRef> {
-public:
-  size_t operator()(const llvm::StringRef &s) const {
-    return llvm::hash_value(s);
-  }
-};
-} // namespace std
-
 #endif

@@ -22,7 +22,6 @@
 #include "Target.h"
 #include "UnwindInfoSection.h"
 
-#include "lld/Common/Arrays.h"
 #include "lld/Common/CommonLinkerContext.h"
 #include "llvm/BinaryFormat/MachO.h"
 #include "llvm/Config/llvm-config.h"
@@ -1257,15 +1256,18 @@ void Writer::applyOptimizationHints() {
 // values.
 void Writer::writeUuid() {
   ArrayRef<uint8_t> data{buffer->getBufferStart(), buffer->getBufferEnd()};
-  std::vector<ArrayRef<uint8_t>> chunks = split(data, 1024 * 1024);
+  constexpr size_t chunkSize = 1024 * 1024;
+  size_t numChunks = (data.size() + chunkSize - 1) / chunkSize;
 
   // Leave one slot for filename
-  std::vector<uint64_t> hashes(chunks.size() + 1);
-  parallelFor(0, chunks.size(),
-              [&](size_t i) { hashes[i] = xxh3_64bits(chunks[i]); });
+  SmallVector<uint64_t, 0> hashes(numChunks + 1);
+  parallelFor(0, numChunks, [&](size_t i) {
+    hashes[i] = xxh3_64bits(data.slice(
+        i * chunkSize, std::min(chunkSize, data.size() - i * chunkSize)));
+  });
   // Append the output filename so that identical binaries with different names
   // don't get the same UUID.
-  hashes[chunks.size()] = xxh3_64bits(sys::path::filename(config->finalOutput));
+  hashes[numChunks] = xxh3_64bits(sys::path::filename(config->finalOutput));
 
   uint64_t digest = xxh3_64bits({reinterpret_cast<uint8_t *>(hashes.data()),
                                  hashes.size() * sizeof(uint64_t)});
