@@ -26,7 +26,6 @@
 #include <cassert>
 #include <iterator>
 #include <memory>
-#include <set>
 #include <string>
 #include <type_traits>
 #include <vector>
