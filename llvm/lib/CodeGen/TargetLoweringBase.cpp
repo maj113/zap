@@ -58,8 +58,6 @@
 #include <cassert>
 #include <cstdint>
 #include <cstring>
-#include <string>
-#include <tuple>
 #include <utility>
 
 using namespace llvm;
@@ -1481,9 +1479,7 @@ void TargetLoweringBase::computeRegisterProperties(
   // a group of value types. For example, on i386, i8, i16, and i32
   // representative would be GR32; while on x86_64 it's GR64.
   for (unsigned i = 0; i != MVT::VALUETYPE_SIZE; ++i) {
-    const TargetRegisterClass* RRC;
-    uint8_t Cost;
-    std::tie(RRC, Cost) = findRepresentativeClass(TRI, (MVT::SimpleValueType)i);
+    auto [RRC, Cost] = findRepresentativeClass(TRI, (MVT::SimpleValueType)i);
     RepRegClassForVT[i] = RRC;
     RepRegClassCostForVT[i] = Cost;
   }
@@ -1537,7 +1533,9 @@ unsigned TargetLoweringBase::getVectorTypeBreakdownImpl(
 
   unsigned NumVectorRegs = 1;
 
-  auto GetLegalVectorBreakdown = [&]() -> std::optional<unsigned> {
+  // The number of legal vector parts VT breaks into, or 0 if the legal part
+  // is not a vector.
+  auto GetLegalVectorBreakdown = [&]() -> unsigned {
     LegalizeKind LK;
     EVT PartVT = VT;
     do {
@@ -1547,7 +1545,7 @@ unsigned TargetLoweringBase::getVectorTypeBreakdownImpl(
     } while (LK.first != TypeLegal);
 
     if (!PartVT.isVector())
-      return std::nullopt;
+      return 0;
 
     assert(PartVT.isScalableVector() == VT.isScalableVector() &&
            "Vector legalization changed scalability");
@@ -1562,8 +1560,8 @@ unsigned TargetLoweringBase::getVectorTypeBreakdownImpl(
   // Scalable vectors cannot be scalarized, so handle the legalisation of the
   // types like done elsewhere in SelectionDAG.
   if (EltCnt.isScalable()) {
-    if (std::optional<unsigned> NumRegs = GetLegalVectorBreakdown())
-      return *NumRegs;
+    if (unsigned NumRegs = GetLegalVectorBreakdown())
+      return NumRegs;
     report_fatal_error("Don't know how to legalize this scalable vector type");
   }
 
@@ -1574,8 +1572,8 @@ unsigned TargetLoweringBase::getVectorTypeBreakdownImpl(
     unsigned NumElts = EltCnt.getKnownMinValue();
 
     if (!ForCallingConv && preferVectorizedNonPowerOfTwoTypeBreakdown())
-      if (std::optional<unsigned> NumRegs = GetLegalVectorBreakdown())
-        return *NumRegs;
+      if (unsigned NumRegs = GetLegalVectorBreakdown())
+        return NumRegs;
 
     // Fall back to scalars if there is no legal vector decomposition.
     NumVectorRegs = NumElts;
