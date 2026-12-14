@@ -161,6 +161,9 @@ public:
   setConcurrent(bool Concurrent,
                 std::function<void(const DiagnosticInfo &)> DiagnosticSink = {});
 
+  /// Whether several threads currently work on a module of this context.
+  LLVM_ABI bool isConcurrent() const;
+
   /// setDiagnosticHandler - This method sets unique_ptr to object of
   /// DiagnosticHandler to provide custom diagnostic handling. The first
   /// argument is unique_ptr of object of type DiagnosticHandler or a derived

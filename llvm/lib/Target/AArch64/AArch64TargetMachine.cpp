@@ -197,10 +197,10 @@ AArch64TargetMachine::~AArch64TargetMachine() = default;
 const AArch64Subtarget *
 AArch64TargetMachine::getSubtargetImpl(const Function &F) const {
   // Constructing the subtarget key is not cheap, avoid rebuilding it for
-  // repeated queries with the same function attributes. While machine code
-  // generation runs on several threads, the one-entry cache is not used and
-  // the map is locked.
-  bool Concurrent = pcg::isConcurrent();
+  // repeated queries with the same function attributes. While several threads
+  // work on the module (machine code generation or the parallel middle-end
+  // pipeline), the one-entry cache is not used and the map is locked.
+  bool Concurrent = pcg::isConcurrent() || F.getContext().isConcurrent();
   static std::mutex ConcurrentLock;
   std::unique_lock<std::mutex> Lock(ConcurrentLock, std::defer_lock);
   if (Concurrent)

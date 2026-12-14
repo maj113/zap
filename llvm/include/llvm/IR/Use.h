@@ -164,12 +164,20 @@ private:
   }
 
   void removeFromList() {
-    if (Prev) {
-      if (LLVM_UNLIKELY(ActiveIRPhase))
-        return ConcurrentIRAccess::removeUse(*this);
-      unlinkFromList();
+    // In a concurrent phase another thread may relink this use while it is in
+    // a shared value's list, so Prev is read only under that list's lock. A
+    // use is in a list only while it has a value.
+    if (LLVM_UNLIKELY(ActiveIRPhase)) {
+      if (Val)
+        ConcurrentIRAccess::removeUse(*this);
+      return;
     }
+    if (Prev)
+      unlinkFromList();
   }
+
+  /// Exchanges the places of this use and \p RHS in their use lists.
+  LLVM_ABI void swapLinks(Use &RHS);
 
   void unlinkFromList() {
     *Prev = Next;

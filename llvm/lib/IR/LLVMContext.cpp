@@ -128,6 +128,8 @@ void LLVMContext::setConcurrent(
     pImpl->ThreadConstantCaches.clear();
 }
 
+bool LLVMContext::isConcurrent() const { return pImpl->Concurrency.Concurrent; }
+
 ConcurrentContextState &llvm::getConcurrentContextState(LLVMContext &C) {
   return C.pImpl->Concurrency;
 }
