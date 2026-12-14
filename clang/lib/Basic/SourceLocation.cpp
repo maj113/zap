@@ -91,36 +91,6 @@ SourceLocation::printToString(const SourceManager &SM) const {
   return S;
 }
 
-static PresumedLoc PrintDifference(raw_ostream &OS, const SourceManager &SM,
-                                   SourceLocation Loc, PresumedLoc Previous) {
-  if (Loc.isFileID()) {
-
-    PresumedLoc PLoc = SM.getPresumedLoc(Loc);
-
-    if (PLoc.isInvalid()) {
-      OS << "<invalid sloc>";
-      return Previous;
-    }
-
-    if (Previous.isInvalid() ||
-        strcmp(PLoc.getFilename(), Previous.getFilename()) != 0) {
-      OS << PLoc.getFilename() << ':' << PLoc.getLine() << ':'
-         << PLoc.getColumn();
-    } else if (Previous.isInvalid() || PLoc.getLine() != Previous.getLine()) {
-      OS << "line" << ':' << PLoc.getLine() << ':' << PLoc.getColumn();
-    } else {
-      OS << "col" << ':' << PLoc.getColumn();
-    }
-    return PLoc;
-  }
-  auto PrintedLoc = PrintDifference(OS, SM, SM.getExpansionLoc(Loc), Previous);
-
-  OS << " <Spelling=";
-  PrintedLoc = PrintDifference(OS, SM, SM.getSpellingLoc(Loc), PrintedLoc);
-  OS << '>';
-  return PrintedLoc;
-}
-
 //===----------------------------------------------------------------------===//
 // FullSourceLoc
 //===----------------------------------------------------------------------===//
