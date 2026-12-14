@@ -162,7 +162,7 @@ INITIALIZE_PASS(MachineModuleInfoWrapperPass, "machinemoduleinfo",
 char MachineModuleInfoWrapperPass::ID = 0;
 
 static uint64_t getLocCookie(const SMDiagnostic &SMD, const SourceMgr &SrcMgr,
-                             std::vector<const MDNode *> &LocInfos) {
+                             ArrayRef<const MDNode *> LocInfos) {
   // Look up a LocInfo for the buffer this diagnostic is coming from.
   unsigned BufNum = SrcMgr.FindBufferContainingLoc(SMD.getLoc());
   const MDNode *LocInfo = nullptr;
@@ -191,17 +191,17 @@ bool MachineModuleInfoWrapperPass::doInitialization(Module &M) {
     return false;
   MMI.initialize();
   MMI.TheModule = &M;
-  LLVMContext &Ctx = M.getContext();
   MMI.getContext().setDiagnosticHandler(
-      [&Ctx, &M](const SMDiagnostic &SMD, bool IsInlineAsm,
-                 const SourceMgr &SrcMgr,
-                 std::vector<const MDNode *> &LocInfos) {
+      [](const void *Context, const SMDiagnostic &SMD, bool IsInlineAsm,
+         const SourceMgr &SrcMgr, ArrayRef<const MDNode *> LocInfos) {
+        const Module &M = *static_cast<const Module *>(Context);
         uint64_t LocCookie = 0;
         if (IsInlineAsm)
           LocCookie = getLocCookie(SMD, SrcMgr, LocInfos);
-        Ctx.diagnose(
+        M.getContext().diagnose(
             DiagnosticInfoSrcMgr(SMD, M.getName(), IsInlineAsm, LocCookie));
-      });
+      },
+      &M);
   MMI.getTarget().verifyOptionsConsistency(M);
   MMI.getTarget().getObjFileLowering()->initialize(MMI.getContext(),
                                                    MMI.getTarget(), M);

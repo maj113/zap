@@ -47,7 +47,7 @@ unsigned AsmPrinter::addInlineAsmDiagBuffer(StringRef AsmStr,
   MCContext &Context = MMI->getContext();
   Context.initInlineSourceManager();
   SourceMgr &SrcMgr = *Context.getInlineSourceManager();
-  std::vector<const MDNode *> &LocInfos = Context.getLocInfos();
+  SmallVectorImpl<const MDNode *> &LocInfos = Context.getLocInfos();
 
   std::unique_ptr<MemoryBuffer> Buffer;
   // The inline asm source manager will outlive AsmStr, so make a copy of the

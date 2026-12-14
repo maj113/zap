@@ -119,12 +119,14 @@ initializeRecordStreamer(const Module &M,
     if (!TAP)
       return;
 
-    MCCtx.setDiagnosticHandler([&](const SMDiagnostic &SMD, bool IsInlineAsm,
-                                   const SourceMgr &SrcMgr,
-                                   std::vector<const MDNode *> &LocInfos) {
-      M.getContext().diagnose(
-          DiagnosticInfoSrcMgr(SMD, M.getName(), IsInlineAsm, /*LocCookie=*/0));
-    });
+    MCCtx.setDiagnosticHandler(
+        [](const void *Context, const SMDiagnostic &SMD, bool IsInlineAsm,
+           const SourceMgr &, ArrayRef<const MDNode *>) {
+          const Module &M = *static_cast<const Module *>(Context);
+          M.getContext().diagnose(DiagnosticInfoSrcMgr(
+              SMD, M.getName(), IsInlineAsm, /*LocCookie=*/0));
+        },
+        &M);
 
     // Module-level inline asm is assumed to use At&t syntax (see
     // AsmPrinter::doInitialization()).
