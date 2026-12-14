@@ -1178,6 +1178,7 @@ void ASTWriter::WriteInputFiles(SourceManager &SourceMgr) {
   IFHAbbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 32));
   for (unsigned I = 0; I != 5; ++I)
     IFHAbbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 32));
+  IFHAbbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob)); // Real path
   unsigned IFHAbbrevCode = Stream.EmitAbbrev(std::move(IFHAbbrev));
 
   uint64_t InputFilesOffsetBase = Stream.GetCurrentBitNo();
@@ -1306,7 +1307,8 @@ void ASTWriter::WriteInputFiles(SourceManager &SourceMgr) {
           FileID.getFile(),
           Dir->second.getDevice(),
           Dir->second.getFile()};
-      Stream.EmitRecordWithAbbrev(IFHAbbrevCode, Record);
+      Stream.EmitRecordWithBlob(IFHAbbrevCode, Record,
+                                Entry.File.getFileEntry().tryGetRealPathName());
     }
   }
 

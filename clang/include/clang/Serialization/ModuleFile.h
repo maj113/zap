@@ -57,6 +57,8 @@ struct InputFileInfo {
   time_t ModTime;
   llvm::sys::fs::UniqueID UniqueID;
   llvm::sys::fs::UniqueID DirUniqueID;
+  /// The file's real path when the AST file was written; empty if unknown.
+  StringRef RealPath;
   bool Overridden;
   bool Transient;
   bool TopLevel;

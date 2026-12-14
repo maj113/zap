@@ -127,9 +127,12 @@ class FileManager : public RefCountedBase<FileManager> {
                                SmallVectorImpl<char> *RealName = nullptr,
                                bool IsText = true, bool UseListing = false);
 
-  /// The statuses noteKnownStatus recorded, by exact path.
-  llvm::StringMap<const llvm::sys::fs::file_status *, llvm::Arena &>
-      KnownStatuses{Storage};
+  /// The statuses noteKnownStatus recorded, by absolute path with its "."
+  /// components removed and native separators (ASTWriter's spelling).
+  struct KnownStatus;
+  llvm::StringMap<const KnownStatus *, llvm::Arena &> KnownStatuses{Storage};
+  /// The known status of \p Path, spelled any way that canonicalizes to it.
+  const KnownStatus *findKnownStatus(StringRef Path) const;
 
 #ifdef _WIN32
   /// The entries of a directory with their status, read in one pass
@@ -195,12 +198,13 @@ public:
   ~FileManager();
 
   /// Records the status a precompiled header stored for its input \p Path (a
-  /// file, or with \p IsDirectory a directory): a later stat-only lookup of
-  /// exactly that path takes it without a file system call. It never makes a
-  /// path absent, and opening the file still asks the file system.
+  /// file, or with \p IsDirectory a directory), and the file's real path: a
+  /// later lookup of exactly that path takes them without a file system call,
+  /// and one that would open the file leaves it unopened until it is read
+  /// (getBufferForFile). It never makes a path absent.
   void noteKnownStatus(StringRef Path, bool IsDirectory,
                        llvm::sys::fs::UniqueID UID, uint64_t Size,
-                       time_t ModTime);
+                       time_t ModTime, StringRef RealPath);
 
   /// Lookup, cache, and verify the specified directory (real or virtual), or
   /// get nothing, without doing anything else, if it does not exist.

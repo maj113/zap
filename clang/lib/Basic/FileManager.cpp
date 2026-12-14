@@ -188,7 +188,7 @@ FileManager::getDirectoryRefImpl(StringRef DirName, bool CacheFailure) {
   // listing) settles them all with one lookup. A root is no such parent: a
   // network share's (\\server\share) is its server, which no lookup finds.
   // A directory with a known status exists: its parent needs no lookup.
-  if (CacheFailure && !KnownStatuses.contains(InterndDirName)) {
+  if (CacheFailure && !findKnownStatus(InterndDirName)) {
     StringRef Parent = llvm::sys::path::parent_path(InterndDirName);
     StringRef Last = llvm::sys::path::filename(InterndDirName);
     if (!Parent.empty() && Last != "." && Last != ".." &&
@@ -313,9 +313,11 @@ llvm::ErrorOr<FileEntryRef> FileManager::getFileRefImpl(StringRef Filename,
       Status.type() == llvm::sys::fs::file_type::character_file;
   UFE->File = F;
 
-  if (UFE->File.isValid()) {
+  // An open names the file as it found it: by its handle, its listing, or a
+  // known status (which opens nothing).
+  if (openFile) {
     fillRealPathName(UFE, OpenedName);
-  } else if (!openFile) {
+  } else {
     // We should still fill the path even if we aren't opening the file.
     fillRealPathName(UFE, InterndFileName);
   }
@@ -485,8 +487,10 @@ FileManager::getBufferForFile(FileEntryRef FE, bool isVolatile,
   uint64_t FileSize = Entry->getSize();
 
   // If there's a high enough chance that the file have changed since we
-  // got its size, force a stat before opening it.
-  if (isVolatile || Entry->isNamedPipe())
+  // got its size, force a stat before opening it. A size a precompiled header
+  // recorded is as old as the header.
+  if (isVolatile || Entry->isNamedPipe() ||
+      (!Entry->File.isValid() && findKnownStatus(FE.getName())))
     FileSize = -1;
 
   StringRef Filename = FE.getName();
@@ -601,9 +605,25 @@ void FileManager::readListing(StringRef Dir, DirectoryListing &Listing) {
 }
 #endif
 
+struct FileManager::KnownStatus {
+  llvm::sys::fs::file_status Status;
+  /// The file's real path when the status was recorded; empty if unknown.
+  StringRef RealPath;
+};
+
+const FileManager::KnownStatus *
+FileManager::findKnownStatus(StringRef Path) const {
+  if (KnownStatuses.empty() || !llvm::sys::path::is_absolute(Path))
+    return nullptr;
+  SmallString<256> Key(Path);
+  llvm::sys::path::remove_dots(Key);
+  auto Known = KnownStatuses.find(Key);
+  return Known == KnownStatuses.end() ? nullptr : Known->second;
+}
+
 void FileManager::noteKnownStatus(StringRef Path, bool IsDirectory,
                                   llvm::sys::fs::UniqueID UID, uint64_t Size,
-                                  time_t ModTime) {
+                                  time_t ModTime, StringRef RealPath) {
   using namespace llvm::sys::fs;
   file_type Type =
       IsDirectory ? file_type::directory_file : file_type::regular_file;
@@ -620,9 +640,12 @@ void FileManager::noteKnownStatus(StringRef Path, bool IsDirectory,
                      ino_t(UID.getFile()), ModTime, 0, ModTime, 0, 0, 0,
                      off_t(Size));
 #endif
-  auto Inserted = KnownStatuses.try_emplace(Path, nullptr);
+  SmallString<256> Key(Path);
+  llvm::sys::path::remove_dots(Key);
+  auto Inserted = KnownStatuses.try_emplace(Key, nullptr);
   if (Inserted.second)
-    Inserted.first->second = Storage.create<file_status>(Status);
+    Inserted.first->second =
+        Storage.create<KnownStatus>(KnownStatus{Status, Storage.copy(RealPath)});
 }
 
 std::error_code FileManager::getStatValue(StringRef Path,
@@ -644,18 +667,29 @@ std::error_code FileManager::getStatValue(StringRef Path,
   bool isForDir = !isFile;
   std::error_code RetCode;
 
+  // A known status answers a stat, and an open without opening: no handle,
+  // the recorded real path as the name. The file is opened when read.
+  if (const KnownStatus *Known = findKnownStatus(Path)) {
+    Status = Known->Status;
+    if (F) {
+      StringRef Real = Known->RealPath;
+      if (Real.empty())
+        Real = Path;
+      RealName->assign(Real.begin(), Real.end());
+    }
+    bool IsDir = llvm::sys::fs::is_directory(Status);
+    if (IsDir != isForDir)
+      return std::make_error_code(IsDir ? std::errc::is_a_directory
+                                        : std::errc::not_a_directory);
+    return std::error_code();
+  }
+
   // A listed status stands for stat() and fstat(), and the listed real path
   // for the one opening the file finds.
   const llvm::sys::fs::file_status *Listed = nullptr;
   SmallString<256> ListedName;
-  // A known status answers only a stat: an open still asks the file system.
-  if (isForDir || !F) {
-    auto Known = KnownStatuses.find(Path);
-    if (Known != KnownStatuses.end())
-      Listed = Known->second;
-  }
 #ifdef _WIN32
-  if (UseListing && !Listed) {
+  if (UseListing) {
     StringRef RealDir;
     const ListedEntry *Entry;
     if (lookUpListing(Path, RealDir, Entry)) {

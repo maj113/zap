@@ -2179,7 +2179,7 @@ InputFileInfo ASTReader::getInputFileInfo(ModuleFile &F, unsigned ID) {
          "expected record type for input file hash");
 
   Record.clear();
-  if (Expected<unsigned> Maybe = Cursor.readRecord(Entry.ID, Record))
+  if (Expected<unsigned> Maybe = Cursor.readRecord(Entry.ID, Record, &Blob))
     assert(static_cast<InputFileRecordTypes>(Maybe.get()) == INPUT_FILE_HASH &&
            "invalid record type for input file hash");
   else {
@@ -2191,10 +2191,31 @@ InputFileInfo ASTReader::getInputFileInfo(ModuleFile &F, unsigned ID) {
   R.ModTime = static_cast<time_t>(Record[2]);
   R.UniqueID = llvm::sys::fs::UniqueID(Record[3], Record[4]);
   R.DirUniqueID = llvm::sys::fs::UniqueID(Record[5], Record[6]);
+  R.RealPath = Blob;
 
   // Note that we've loaded this input file info.
   F.InputFileInfosLoaded[ID - 1] = R;
   return R;
+}
+
+void ASTReader::noteInputFileStatuses(ModuleFile &F) {
+  // The build tool rebuilds the PCH whenever an input changes, so the inputs
+  // are not checked against the file system (InputFilesValidation::Disabled):
+  // what the PCH recorded for them stands.
+  for (unsigned ID = 1, N = F.InputFileInfosLoaded.size(); ID <= N; ++ID) {
+    InputFileInfo FI = getInputFileInfo(F, ID);
+    if (FI.Overridden || FI.Transient ||
+        FI.UniqueID == llvm::sys::fs::UniqueID())
+      continue;
+    auto Filename = ResolveImportedPath(
+        PathBuf, FI.UnresolvedImportedFilenameAsRequested, F);
+    StringRef Dir = llvm::sys::path::parent_path(*Filename);
+    if (!Dir.empty() && FI.DirUniqueID != llvm::sys::fs::UniqueID())
+      FileMgr.noteKnownStatus(Dir, /*IsDirectory=*/true, FI.DirUniqueID, 0, 0,
+                              StringRef());
+    FileMgr.noteKnownStatus(*Filename, /*IsDirectory=*/false, FI.UniqueID,
+                            uint64_t(FI.StoredSize), FI.ModTime, FI.RealPath);
+  }
 }
 
 InputFile ASTReader::getInputFile(ModuleFile &F, unsigned ID, bool Complain) {
@@ -2227,17 +2248,7 @@ InputFile ASTReader::getInputFile(ModuleFile &F, unsigned ID, bool Complain) {
       ResolveImportedPath(PathBuf, FI.UnresolvedImportedFilenameAsRequested, F);
   uint64_t StoredContentHash = FI.ContentHash;
 
-  // The PCH recorded what a stat would answer for the file and its
-  // directory, so finding them needs no file system call. The build tool
-  // rebuilds the PCH whenever an input changes, so the inputs are not checked
-  // against the file system (see InputFilesValidation::Disabled).
-  if (!Overridden && !Transient && FI.UniqueID != llvm::sys::fs::UniqueID()) {
-    StringRef Dir = llvm::sys::path::parent_path(*Filename);
-    if (!Dir.empty() && FI.DirUniqueID != llvm::sys::fs::UniqueID())
-      FileMgr.noteKnownStatus(Dir, /*IsDirectory=*/true, FI.DirUniqueID, 0, 0);
-    FileMgr.noteKnownStatus(*Filename, /*IsDirectory=*/false, FI.UniqueID,
-                            uint64_t(StoredSize), FI.ModTime);
-  }
+  // noteInputFileStatuses gave the FileManager the file's recorded status.
   auto File = FileMgr.getOptionalFileRef(*Filename, /*OpenFile=*/false);
 
   // For an overridden file, create a virtual file with the stored
@@ -3418,6 +3429,9 @@ ASTReader::ASTReadResult ASTReader::ReadAST(ModuleFileName FileName,
     TotalModulesSizeInBits += F.SizeInBits;
     GlobalBitOffsetsMap.insert(std::make_pair(F.GlobalBitOffset, &F));
   }
+
+  for (ImportedModule &M : Loaded)
+    noteInputFileStatuses(*M.Mod);
 
   // Preload source locations.
   for (ImportedModule &M : Loaded) {
