@@ -125,8 +125,10 @@
 #endif
 #ifndef DEFAULT_SPAN_MAP_COUNT
 //! Default number of spans to map in call to map more virtual memory (default
-//! values yield 4MiB here)
-#define DEFAULT_SPAN_MAP_COUNT 64
+//! values yield 512KiB here). Windows commits what it maps, and every thread
+//! heap maps on its first allocation: 64 spans (4MiB) per thread made most of
+//! a multithreaded lld link's peak commit.
+#define DEFAULT_SPAN_MAP_COUNT 8
 #endif
 #ifndef GLOBAL_CACHE_MULTIPLIER
 //! Multiplier for global cache
