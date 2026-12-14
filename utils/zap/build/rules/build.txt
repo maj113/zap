@@ -72,12 +72,12 @@ link -INCLUDE:malloc /mllvm:-enable-ipra /mllvm:-x86-ipra-nocsr=false /mllvm:-x8
 end
 if selfhost
 # Self-hosting, a Zap toolchain building Zap (--option selfhost --llvm DIR): clang's GNU driver, which a Zap
-# toolchain ships instead of clang-cl, with the same options; lld-link's GNU command line (the tool picks it for a
-# toolchain without llvm-lib.exe), whose section collection and folding are off unless asked for
+# toolchain ships instead of clang-cl, with the same options (the tool's own depfile, object and source spelling);
+# lld-link's GNU command line (the tool picks it for a toolchain without llvm-lib.exe), whose section collection and
+# folding are off unless asked for
 set cxx ${llvm}/clang++.exe
 set cc ${llvm}/clang.exe
 set std -std=c++17
-set compile_tail -MD -MF $depfile -o $out -c $in
 set precompile_create -Winvalid-pch -fpch-instantiate-templates -Xclang -emit-pch -Xclang -include -Xclang $header
     -x c++-header
 set precompile_use -Winvalid-pch -Xclang -include-pch -Xclang $pch -Xclang -include -Xclang $header
