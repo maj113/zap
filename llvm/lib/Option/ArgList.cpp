@@ -35,10 +35,9 @@ void ArgList::append(Arg *A) {
   // Update ranges for the option and all of its groups.
   for (Option O = A->getOption().getUnaliasedOption(); O.isValid();
        O = O.getGroup()) {
-    auto &R =
-        OptRanges.insert(std::make_pair(O.getID(), emptyRange())).first->second;
-    R.first = std::min<unsigned>(R.first, Args.size() - 1);
-    R.second = Args.size();
+    OptRange &R = OptRanges.try_emplace(O.getID(), emptyRange()).first->second;
+    R.Begin = detail::minOf<unsigned>(R.Begin, Args.size() - 1);
+    R.End = Args.size();
   }
 }
 
@@ -59,13 +58,13 @@ ArgList::getRange(std::initializer_list<OptSpecifier> Ids) const {
   for (auto Id : Ids) {
     auto I = OptRanges.find(Id.getID());
     if (I != OptRanges.end()) {
-      R.first = std::min(R.first, I->second.first);
-      R.second = std::max(R.second, I->second.second);
+      R.Begin = detail::minOf(R.Begin, I->second.Begin);
+      R.End = detail::maxOf(R.End, I->second.End);
     }
   }
   // Map an empty {-1, 0} range to {0, 0} so it can be used to form iterators.
-  if (R.first == -1u)
-    R.first = 0;
+  if (R.Begin == -1u)
+    R.Begin = 0;
   return R;
 }
 

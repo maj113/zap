@@ -133,7 +133,10 @@ private:
   /// The internal list of arguments.
   arglist_type Args;
 
-  using OptRange = std::pair<unsigned, unsigned>;
+  /// The indices [Begin, End) of Args that hold an option's arguments.
+  struct OptRange {
+    unsigned Begin, End;
+  };
   static OptRange emptyRange() { return {-1u, 0u}; }
 
   /// The first and last index of each different OptSpecifier ID.
@@ -206,8 +209,8 @@ public:
   iterator_range<filtered_iterator<sizeof...(OptSpecifiers)>>
   filtered(OptSpecifiers ...Ids) const {
     OptRange Range = getRange({toOptSpecifier(Ids)...});
-    auto B = Args.begin() + Range.first;
-    auto E = Args.begin() + Range.second;
+    auto B = Args.begin() + Range.Begin;
+    auto E = Args.begin() + Range.End;
     using Iterator = filtered_iterator<sizeof...(OptSpecifiers)>;
     return make_range(Iterator(B, E, {toOptSpecifier(Ids)...}),
                       Iterator(E, E, {toOptSpecifier(Ids)...}));
@@ -217,8 +220,8 @@ public:
   iterator_range<filtered_reverse_iterator<sizeof...(OptSpecifiers)>>
   filtered_reverse(OptSpecifiers ...Ids) const {
     OptRange Range = getRange({toOptSpecifier(Ids)...});
-    auto B = Args.rend() - Range.second;
-    auto E = Args.rend() - Range.first;
+    auto B = Args.rend() - Range.End;
+    auto E = Args.rend() - Range.Begin;
     using Iterator = filtered_reverse_iterator<sizeof...(OptSpecifiers)>;
     return make_range(Iterator(B, E, {toOptSpecifier(Ids)...}),
                       Iterator(E, E, {toOptSpecifier(Ids)...}));
