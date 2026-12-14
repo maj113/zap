@@ -919,7 +919,7 @@ void Sema::ActOnPragmaMSAllocText(
       return;
     }
 
-    FunctionToSectionMap[II->getName()] = std::make_tuple(Section, Loc);
+    FunctionToSectionMap[II->getName()] = {Section, Loc};
   }
 }
 
@@ -1279,12 +1279,8 @@ void Sema::AddSectionMSAllocText(FunctionDecl *FD) {
   StringRef Name = FD->getName();
   auto It = FunctionToSectionMap.find(Name);
   if (It != FunctionToSectionMap.end()) {
-    StringRef Section;
-    SourceLocation Loc;
-    std::tie(Section, Loc) = It->second;
-
     if (!FD->hasAttr<SectionAttr>())
-      FD->addAttr(SectionAttr::CreateImplicit(Context, Section));
+      FD->addAttr(SectionAttr::CreateImplicit(Context, It->second.Section));
   }
 }
 
