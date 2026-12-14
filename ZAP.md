@@ -194,11 +194,11 @@ Support keeps the platform layer (`Path`, `Process`, `Program`, `Memory`, `Signa
 `Unicode*`, `Regex` and the regex engine, `GlobPattern`, `SpecialCaseList`, `SourceMgr`,
 `WithColor`, `ScopedPrinter`, `LineIterator`), files and buffers (`MemoryBuffer`,
 `FileOutputBuffer`, `ToolOutputFile`, `VirtualFileSystem`, `VirtualOutput*`, `FileCollector`,
-`TarWriter` for `--reproduce`, `LockFileManager` for PCH/module caches, `FileUtilities`,
+`TarWriter` for `--reproduce`, `FileUtilities`,
 `Compression`), hashing and checksums (`xxhash`, `BLAKE3` for lld build IDs and CodeView type
 hashes, `SHA1`, `SHA256`, `MD5`, `CRC`, `DJB`, `SipHash`), binary readers and writers
 (`DataExtractor`, `BinaryStream*`, `LEB128`), parallelism (`Parallel`, `ThreadPool`, `Jobserver`,
-`RWMutex`, `ExponentialBackoff`), crash and error handling (`Error`, `ErrorHandling`,
+`RWMutex`), crash and error handling (`Error`, `ErrorHandling`,
 `CrashRecoveryContext`, `PrettyStackTrace`, `Signals`, `Watchdog`, `BuryPointer`), target and
 format helpers that the two targets and three formats use (`AArch64AttributeParser`,
 `AArch64BuildAttributes`, `ARMBuildAttributes`, `ELFAttributes`, `ELFAttrParserExtended`,
