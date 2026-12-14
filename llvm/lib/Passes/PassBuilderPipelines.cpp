@@ -495,9 +495,7 @@ void PassBuilder::addPreInlinerPasses(ModulePassManager &MPM,
   // FIXME: this comment is cargo culted from the old pass manager, revisit).
   IP.HintThreshold = 325;
   IP.OptSizeHintThreshold = Opts.preinline_threshold;
-  ModuleInlinerWrapperPass MIWP(
-      IP, /* MandatoryFirst */ true,
-      InlineContext{LTOPhase, InlinePass::EarlyInliner});
+  ModuleInlinerWrapperPass MIWP(IP, /* MandatoryFirst */ true);
   CGSCCPassManager &CGPipeline = MIWP.getPM();
 
   FunctionPassManager FPM;
@@ -602,7 +600,6 @@ PassBuilder::buildInlinerPipeline(OptimizationLevel Level,
     IP.EnableDeferral = true;
 
   ModuleInlinerWrapperPass MIWP(IP, /*MandatoryFirst=*/false,
-                                InlineContext{Phase, InlinePass::CGSCCInliner},
                                 *PTO.MaxDevirtIterations);
 
   // Require the GlobalsAA analysis for the module so we can query it within
@@ -1196,9 +1193,7 @@ ModulePassManager PassBuilder::buildLTODefaultPipeline(OptimizationLevel Level) 
   // Run the inliner now.
   MPM.addPass(ModuleInlinerWrapperPass(
       ::getInlineParamsFromOptLevel(Context, Level),
-      /* MandatoryFirst */ true,
-      InlineContext{ThinOrFullLTOPhase::FullLTOPostLink,
-                    InlinePass::CGSCCInliner}));
+      /* MandatoryFirst */ true));
 
   // Optimize globals again after we ran the inliner.
   MPM.addPass(GlobalOptPass());
