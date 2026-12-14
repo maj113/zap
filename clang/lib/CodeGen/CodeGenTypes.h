@@ -18,6 +18,7 @@
 #include "clang/CodeGen/CGFunctionInfo.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/IR/Module.h"
+#include "llvm/Support/Arena.h"
 
 namespace llvm {
 class FunctionType;
@@ -59,8 +60,12 @@ class CodeGenTypes {
   llvm::Module &TheModule;
   const TargetInfo &Target;
 
+  /// Holds the record layouts with their tables and the function infos for
+  /// the module's lifetime.
+  llvm::Arena Storage{size_t(1) << 30};
+
   /// Maps clang struct type with corresponding record layout info.
-  llvm::DenseMap<const Type*, std::unique_ptr<CGRecordLayout>> CGRecordLayouts;
+  llvm::DenseMap<const Type *, const CGRecordLayout *> CGRecordLayouts;
 
   /// Contains the LLVM IR type for any converted RecordDecl.
   llvm::DenseMap<const Type*, llvm::StructType *> RecordDeclTypes;
@@ -268,8 +273,8 @@ public:
       RequiredArgs args, const FunctionDecl *ABIInfoFD);
 
   /// Compute a new LLVM record layout object for the given record.
-  std::unique_ptr<CGRecordLayout> ComputeRecordLayout(const RecordDecl *D,
-                                                      llvm::StructType *Ty);
+  CGRecordLayout *ComputeRecordLayout(const RecordDecl *D,
+                                      llvm::StructType *Ty);
 
   /// addRecordTypeName - Compute a name from the given record decl with an
   /// optional suffix and name the given LLVM type using it.

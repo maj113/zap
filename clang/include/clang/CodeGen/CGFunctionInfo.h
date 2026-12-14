@@ -20,6 +20,7 @@
 #include "clang/AST/Type.h"
 #include "llvm/ADT/FoldingSet.h"
 #include "llvm/IR/DerivedTypes.h"
+#include "llvm/Support/Arena.h"
 #include "llvm/Support/TrailingObjects.h"
 #include <cassert>
 
@@ -685,13 +686,13 @@ class CGFunctionInfo final
   CGFunctionInfo() : Required(RequiredArgs::All) {}
 
 public:
+  /// Creates the info in \p Storage, which owns it; it is never destroyed.
   static CGFunctionInfo *
-  create(unsigned llvmCC, bool instanceMethod, bool chainCall,
-         bool delegateCall, unsigned X86ABIAVXLevel,
+  create(llvm::Arena &Storage, unsigned llvmCC, bool instanceMethod,
+         bool chainCall, bool delegateCall, unsigned X86ABIAVXLevel,
          const FunctionType::ExtInfo &extInfo,
          ArrayRef<ExtParameterInfo> paramInfos, CanQualType resultType,
          ArrayRef<CanQualType> argTypes, RequiredArgs required);
-  void operator delete(void *p) { ::operator delete(p); }
 
   // Friending class TrailingObjects is apparently not good enough for MSVC,
   // so these have to be public.
