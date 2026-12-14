@@ -1040,21 +1040,6 @@ public:
   bool checkAllSuperRegsMarked(const BitVector &RegisterSet,
       ArrayRef<MCPhysReg> Exceptions = ArrayRef<MCPhysReg>()) const;
 
-  virtual const TargetRegisterClass *
-  getConstrainedRegClassForReg(Register Reg,
-                               const MachineRegisterInfo &MRI) const {
-    return nullptr;
-  }
-
-  virtual std::optional<uint8_t> getVRegFlagValue(StringRef Name) const {
-    return {};
-  }
-
-  virtual SmallVector<StringLiteral>
-  getVRegFlagsOfReg(Register Reg, const MachineFunction &MF) const {
-    return {};
-  }
-
   // Whether this register should be ignored when generating CodeView debug
   // info, because it's a known there is no mapping available.
   virtual bool isIgnoredCVReg(MCRegister LLVMReg) const { return false; }

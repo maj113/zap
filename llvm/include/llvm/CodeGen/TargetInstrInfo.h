@@ -16,7 +16,6 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseMapInfo.h"
-#include "llvm/ADT/Uniformity.h"
 #include "llvm/CodeGen/MIRFormatter.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineCombinerPattern.h"
@@ -815,19 +814,6 @@ public:
     return true;
   }
 
-  /// Generate code to reduce the loop iteration by one and check if the loop
-  /// is finished.  Return the value/register of the new loop count.  We need
-  /// this function when peeling off one or more iterations of a loop. This
-  /// function assumes the nth iteration is peeled first.
-  virtual unsigned reduceLoopCount(MachineBasicBlock &MBB,
-                                   MachineBasicBlock &PreHeader,
-                                   MachineInstr *IndVar, MachineInstr &Cmp,
-                                   SmallVectorImpl<MachineOperand> &Cond,
-                                   SmallVectorImpl<MachineInstr *> &PrevInsts,
-                                   unsigned Iter, unsigned MaxIter) const {
-    llvm_unreachable("Target didn't implement ReduceLoopCount");
-  }
-
   /// Delete the instruction OldInst and everything after it, replacing it with
   /// an unconditional branch to NewDest. This is used by the tail merging pass.
   virtual void ReplaceTailWithBranchTo(MachineBasicBlock::iterator Tail,
@@ -1418,15 +1404,6 @@ public:
     return false;
   }
 
-  /// Return true if the instruction contains a base register and offset. If
-  /// true, the function also sets the operand position in the instruction
-  /// for the base register and offset.
-  virtual bool getBaseAndOffsetPosition(const MachineInstr &MI,
-                                        unsigned &BasePos,
-                                        unsigned &OffsetPos) const {
-    return false;
-  }
-
   /// Target dependent implementation to get the values constituting the address
   /// MachineInstr that is accessing memory. These values are returned as a
   /// struct ExtAddrMode which contains all relevant information to make up the
@@ -1463,11 +1440,6 @@ public:
   /// NullValueReg = shl NullValueReg, 63.
   virtual bool preservesZeroValueInReg(const MachineInstr *MI,
                                        const Register NullValueReg) const {
-    return false;
-  }
-
-  /// If the instruction is an increment of a constant value, return the amount.
-  virtual bool getIncrementValue(const MachineInstr &MI, int &Value) const {
     return false;
   }
 
@@ -1514,9 +1486,6 @@ public:
 
   /// Return the noop instruction to use for a noop.
   virtual MCInst getNop() const;
-
-  /// Return true for post-incremented instructions.
-  virtual bool isPostIncrement(const MachineInstr &MI) const { return false; }
 
   /// Returns true if the instruction is already predicated.
   virtual bool isPredicated(const MachineInstr &MI) const { return false; }
@@ -2098,11 +2067,6 @@ public:
   virtual const MachineOperand &getCalleeOperand(const MachineInstr &MI) const {
     assert(MI.isCall());
     return MI.getOperand(0);
-  }
-
-  /// Return the uniformity behavior of the given value.
-  virtual ValueUniformity getValueUniformity(const MachineInstr &MI) const {
-    return ValueUniformity::Default;
   }
 
   // Get the call frame size just before MI.
