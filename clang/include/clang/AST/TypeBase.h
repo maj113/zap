@@ -2544,12 +2544,9 @@ public:
   bool isVectorType() const;                    // GCC vector type.
   bool isExtVectorType() const;                 // Extended vector type.
   bool isExtVectorBoolType() const;             // Extended vector type with bool element.
-  bool isConstantMatrixBoolType() const; // Matrix type with bool element.
   // Extended vector type with bool element that is packed.
   bool isPackedVectorBoolType(const ASTContext &ctx) const;
   bool isSubscriptableVectorType() const;
-  bool isMatrixType() const;                    // Matrix type.
-  bool isConstantMatrixType() const;            // Constant matrix type.
   bool isOverflowBehaviorType() const;          // Overflow behavior type.
   bool isDependentAddressSpaceType() const;     // value-dependent address space qualifier
   bool isObjCRetainableType() const;            // ObjC object or block pointer
@@ -4039,178 +4036,6 @@ public:
   static bool classof(const Type *T) {
     return T->getTypeClass() == ExtVector;
   }
-};
-
-/// Represents a matrix type, as defined in the Matrix Types clang extensions.
-/// __attribute__((matrix_type(rows, columns))), where "rows" specifies
-/// number of rows and "columns" specifies the number of columns.
-class MatrixType : public Type, public llvm::FoldingSetNode {
-protected:
-  friend class ASTContext;
-
-public:
-  enum class LayoutKind : uint8_t { RowMajor, ColumnMajor };
-
-private:
-  /// The element type of the matrix.
-  QualType ElementType;
-
-protected:
-  MatrixType(QualType ElementTy, QualType CanonElementTy);
-
-  MatrixType(TypeClass TypeClass, QualType ElementTy, QualType CanonElementTy,
-             const Expr *RowExpr = nullptr, const Expr *ColumnExpr = nullptr);
-
-public:
-  /// Returns type of the elements being stored in the matrix
-  QualType getElementType() const { return ElementType; }
-
-  /// Valid elements types are the following:
-  /// * an integer type (as in C23 6.2.5p22), but excluding enumerated types
-  ///   and _Bool
-  /// * the standard floating types float or double
-  /// * a half-precision floating point type, if one is supported on the target
-  static bool isValidElementType(QualType T, const LangOptions &LangOpts) {
-    // Dependent is always okay
-    if (T->isDependentType())
-      return true;
-
-    // Enums are never okay
-    if (T->isEnumeralType())
-      return false;
-
-    // Real type, but not _Bool.
-    return T->isRealType() && !T->isBooleanType();
-  }
-
-  bool isSugared() const { return false; }
-  QualType desugar() const { return QualType(this, 0); }
-
-  static bool classof(const Type *T) {
-    return T->getTypeClass() == ConstantMatrix ||
-           T->getTypeClass() == DependentSizedMatrix;
-  }
-};
-
-/// Represents a concrete matrix type with constant number of rows and columns
-class ConstantMatrixType final : public MatrixType {
-protected:
-  friend class ASTContext;
-
-  /// Number of rows and columns.
-  unsigned NumRows;
-  unsigned NumColumns;
-  std::optional<LayoutKind> Layout;
-
-  ConstantMatrixType(QualType MatrixElementType, unsigned NRows,
-                     unsigned NColumns, QualType CanonElementType,
-                     std::optional<LayoutKind> Layout);
-
-  ConstantMatrixType(TypeClass typeClass, QualType MatrixType, unsigned NRows,
-                     unsigned NColumns, QualType CanonElementType,
-                     std::optional<LayoutKind> Layout);
-
-public:
-  /// Returns the number of rows in the matrix.
-  unsigned getNumRows() const { return NumRows; }
-
-  /// Returns the number of columns in the matrix.
-  unsigned getNumColumns() const { return NumColumns; }
-
-  std::optional<LayoutKind> getLayout() const { return Layout; }
-
-  /// Returns the number of elements required to embed the matrix into a vector.
-  unsigned getNumElementsFlattened() const {
-    return getNumRows() * getNumColumns();
-  }
-
-  /// Returns the row-major flattened index of a matrix element located at row
-  /// \p Row, and column \p Column
-  unsigned getRowMajorFlattenedIndex(unsigned Row, unsigned Column) const {
-    return Row * NumColumns + Column;
-  }
-
-  /// Returns the column-major flattened index of a matrix element located at
-  /// row \p Row, and column \p Column
-  unsigned getColumnMajorFlattenedIndex(unsigned Row, unsigned Column) const {
-    return Column * NumRows + Row;
-  }
-
-  /// Returns the flattened index of a matrix element located at
-  /// row \p Row, and column \p Column. If \p IsRowMajor is true, returns the
-  /// row-major order flattened index. Otherwise, returns the column-major order
-  /// flattened index.
-  unsigned getFlattenedIndex(unsigned Row, unsigned Column,
-                             bool IsRowMajor = false) const {
-    return IsRowMajor ? getRowMajorFlattenedIndex(Row, Column)
-                      : getColumnMajorFlattenedIndex(Row, Column);
-  }
-
-  /// Given a column-major flattened index \p ColumnMajorIdx, return the
-  /// equivalent row-major flattened index.
-  unsigned
-  mapColumnMajorToRowMajorFlattenedIndex(unsigned ColumnMajorIdx) const {
-    unsigned Column = ColumnMajorIdx / NumRows;
-    unsigned Row = ColumnMajorIdx % NumRows;
-    return Row * NumColumns + Column;
-  }
-
-  /// Given a row-major flattened index \p RowMajorIdx, return the equivalent
-  /// column-major flattened index.
-  unsigned mapRowMajorToColumnMajorFlattenedIndex(unsigned RowMajorIdx) const {
-    unsigned Row = RowMajorIdx / NumColumns;
-    unsigned Column = RowMajorIdx % NumColumns;
-    return Column * NumRows + Row;
-  }
-
-  void Profile(llvm::FoldingSetNodeID &ID) {
-    Profile(ID, getElementType(), getNumRows(), getNumColumns(), getLayout(),
-            getTypeClass());
-  }
-
-  static void Profile(llvm::FoldingSetNodeID &ID, QualType ElementType,
-                      unsigned NumRows, unsigned NumColumns,
-                      std::optional<LayoutKind> Layout, TypeClass TypeClass) {
-    ID.AddPointer(ElementType.getAsOpaquePtr());
-    ID.AddInteger(NumRows);
-    ID.AddInteger(NumColumns);
-    ID.AddInteger(Layout ? llvm::to_underlying(*Layout) + 1 : 0);
-    ID.AddInteger(TypeClass);
-  }
-
-  static bool classof(const Type *T) {
-    return T->getTypeClass() == ConstantMatrix;
-  }
-};
-
-/// Represents a matrix type where the type and the number of rows and columns
-/// is dependent on a template.
-class DependentSizedMatrixType final : public MatrixType {
-  friend class ASTContext;
-
-  Expr *RowExpr;
-  Expr *ColumnExpr;
-
-  SourceLocation loc;
-
-  DependentSizedMatrixType(QualType ElementType, QualType CanonicalType,
-                           Expr *RowExpr, Expr *ColumnExpr, SourceLocation loc);
-
-public:
-  Expr *getRowExpr() const { return RowExpr; }
-  Expr *getColumnExpr() const { return ColumnExpr; }
-  SourceLocation getAttributeLoc() const { return loc; }
-
-  static bool classof(const Type *T) {
-    return T->getTypeClass() == DependentSizedMatrix;
-  }
-
-  void Profile(llvm::FoldingSetNodeID &ID, const ASTContext &Context) {
-    Profile(ID, Context, getElementType(), getRowExpr(), getColumnExpr());
-  }
-
-  static void Profile(llvm::FoldingSetNodeID &ID, const ASTContext &Context,
-                      QualType ElementType, Expr *RowExpr, Expr *ColumnExpr);
 };
 
 /// FunctionType - C99 6.7.5.3 - Function Declarators.  This is the common base
@@ -7419,22 +7244,8 @@ inline bool Type::isExtVectorBoolType() const {
   return cast<ExtVectorType>(CanonicalType)->getElementType()->isBooleanType();
 }
 
-inline bool Type::isConstantMatrixBoolType() const {
-  if (auto *CMT = dyn_cast<ConstantMatrixType>(CanonicalType))
-    return CMT->getElementType()->isBooleanType();
-  return false;
-}
-
 inline bool Type::isSubscriptableVectorType() const {
   return isVectorType() || isSveVLSBuiltinType();
-}
-
-inline bool Type::isMatrixType() const {
-  return isa<MatrixType>(CanonicalType);
-}
-
-inline bool Type::isConstantMatrixType() const {
-  return isa<ConstantMatrixType>(CanonicalType);
 }
 
 inline bool Type::isOverflowBehaviorType() const {

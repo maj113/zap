@@ -604,7 +604,6 @@ ASTContext::ASTContext(LangOptions &LOpts, SourceManager &SM,
     : ConstantArrayTypes(this_(), ConstantArrayTypesLog2InitSize),
       DependentSizedArrayTypes(this_()), DependentSizedExtVectorTypes(this_()),
       DependentAddressSpaceTypes(this_()), DependentVectorTypes(this_()),
-      DependentSizedMatrixTypes(this_()),
       FunctionProtoTypes(this_(), FunctionProtoTypesLog2InitSize),
       DependentTypeOfExprTypes(this_()), DependentDecltypeTypes(this_()),
       DependentPackIndexingTypes(this_()), TemplateSpecializationTypes(this_()),
@@ -921,9 +920,6 @@ void ASTContext::InitBuiltinTypes(const TargetInfo &Target) {
 
   // Placeholder type for builtin functions.
   InitBuiltinType(BuiltinFnTy,  BuiltinType::BuiltinFn);
-
-  if (LangOpts.MatrixTypes)
-    InitBuiltinType(IncompleteMatrixIdxTy, BuiltinType::IncompleteMatrixIdx);
 
   if (Target.hasAArch64ACLETypes()) {
 #define SVE_TYPE(Name, Id, SingletonId)                                        \
@@ -1542,17 +1538,6 @@ TypeInfo ASTContext::getTypeInfoImpl(const Type *T) const {
     // Vector types have their natural alignment resist reduction by
     // #pragma pack in MSVC record layout.
     AlignRequirement = AlignRequirementKind::ResistPragmaPack;
-    break;
-  }
-
-  case Type::ConstantMatrix: {
-    const auto *MT = cast<ConstantMatrixType>(T);
-    TypeInfo ElementInfo = getTypeInfo(MT->getElementType());
-    // The internal layout of a matrix value is implementation defined.
-    // Initially be ABI compatible with arrays with respect to alignment and
-    // size.
-    Width = ElementInfo.Width * MT->getNumRows() * MT->getNumColumns();
-    Align = ElementInfo.Align;
     break;
   }
 
@@ -2601,7 +2586,6 @@ static void encodeTypeForFunctionPointerAuth(const ASTContext &Ctx,
 
   // Don't bother discriminating based on these types.
   case Type::BitInt:
-  case Type::ConstantMatrix:
     OS << "?";
     return;
 
@@ -3325,8 +3309,6 @@ QualType ASTContext::getVariableArrayDecayedType(QualType type) const {
   case Type::DependentVector:
   case Type::ExtVector:
   case Type::DependentSizedExtVector:
-  case Type::ConstantMatrix:
-  case Type::DependentSizedMatrix:
   case Type::DependentAddressSpace:
   case Type::Record:
   case Type::Enum:
@@ -3782,79 +3764,6 @@ ASTContext::getDependentSizedExtVectorType(QualType vecType,
     }
   }
 
-  Types.push_back(New);
-  return QualType(New, 0);
-}
-
-QualType ASTContext::getConstantMatrixType(
-    QualType ElementTy, unsigned NumRows, unsigned NumColumns,
-    std::optional<MatrixType::LayoutKind> Layout) const {
-  llvm::FoldingSetNodeID ID;
-  ConstantMatrixType::Profile(ID, ElementTy, NumRows, NumColumns, Layout,
-                              Type::ConstantMatrix);
-
-  assert(MatrixType::isValidElementType(ElementTy, getLangOpts()) &&
-         "need a valid element type");
-  assert(NumRows > 0 && NumRows <= LangOpts.MaxMatrixDimension &&
-         NumColumns > 0 && NumColumns <= LangOpts.MaxMatrixDimension &&
-         "need valid matrix dimensions");
-  llvm::FoldingSetInsertToken Token;
-  if (ConstantMatrixType *MTP = MatrixTypes.lookup(ID, Token))
-    return QualType(MTP, 0);
-
-  QualType Canonical;
-  if (Layout || !ElementTy.isCanonical()) {
-    Canonical = getConstantMatrixType(getCanonicalType(ElementTy), NumRows,
-                                      NumColumns, std::nullopt);
-
-    ConstantMatrixType *NewIP = MatrixTypes.lookup(ID, Token);
-    assert(!NewIP && "Matrix type shouldn't already exist in the map");
-    (void)NewIP;
-  }
-
-  auto *New = new (*this, alignof(ConstantMatrixType))
-      ConstantMatrixType(ElementTy, NumRows, NumColumns, Canonical, Layout);
-  MatrixTypes.insert(New, Token);
-  Types.push_back(New);
-  return QualType(New, 0);
-}
-
-QualType ASTContext::getDependentSizedMatrixType(QualType ElementTy,
-                                                 Expr *RowExpr,
-                                                 Expr *ColumnExpr,
-                                                 SourceLocation AttrLoc) const {
-  QualType CanonElementTy = getCanonicalType(ElementTy);
-  llvm::FoldingSetNodeID ID;
-  DependentSizedMatrixType::Profile(ID, *this, CanonElementTy, RowExpr,
-                                    ColumnExpr);
-
-  llvm::FoldingSetInsertToken Token;
-  DependentSizedMatrixType *Canon = DependentSizedMatrixTypes.lookup(ID, Token);
-
-  if (!Canon) {
-    Canon = new (*this, alignof(DependentSizedMatrixType))
-        DependentSizedMatrixType(CanonElementTy, QualType(), RowExpr,
-                                 ColumnExpr, AttrLoc);
-#ifndef NDEBUG
-    DependentSizedMatrixType *CanonCheck =
-        DependentSizedMatrixTypes.lookup(ID, Token);
-    assert(!CanonCheck && "Dependent-sized matrix canonical type broken");
-#endif
-    DependentSizedMatrixTypes.insert(Canon, Token);
-    Types.push_back(Canon);
-  }
-
-  // Already have a canonical version of the matrix type
-  //
-  // If it exactly matches the requested type, use it directly.
-  if (Canon->getElementType() == ElementTy && Canon->getRowExpr() == RowExpr &&
-      Canon->getRowExpr() == ColumnExpr)
-    return QualType(Canon, 0);
-
-  // Use Canon as the canonical type for newly-built type.
-  DependentSizedMatrixType *New = new (*this, alignof(DependentSizedMatrixType))
-      DependentSizedMatrixType(ElementTy, QualType(Canon, 0), RowExpr,
-                               ColumnExpr, AttrLoc);
   Types.push_back(New);
   return QualType(New, 0);
 }
@@ -7675,11 +7584,6 @@ void ASTContext::getObjCEncodingForTypeImpl(QualType T, std::string &S,
       *NotEncodedT = T;
     return;
 
-  case Type::ConstantMatrix:
-    if (NotEncodedT)
-      *NotEncodedT = T;
-    return;
-
   case Type::BitInt:
     if (NotEncodedT)
       *NotEncodedT = T;
@@ -8232,16 +8136,6 @@ static bool areCompatVectorTypes(const VectorType *LHS,
   assert(LHS->isCanonicalUnqualified() && RHS->isCanonicalUnqualified());
   return LHS->getElementType() == RHS->getElementType() &&
          LHS->getNumElements() == RHS->getNumElements();
-}
-
-/// areCompatMatrixTypes - Return true if the two specified matrix types are
-/// compatible.
-static bool areCompatMatrixTypes(const ConstantMatrixType *LHS,
-                                 const ConstantMatrixType *RHS) {
-  assert(LHS->isCanonicalUnqualified() && RHS->isCanonicalUnqualified());
-  return LHS->getElementType() == RHS->getElementType() &&
-         LHS->getNumRows() == RHS->getNumRows() &&
-         LHS->getNumColumns() == RHS->getNumColumns();
 }
 
 bool ASTContext::areCompatibleVectorTypes(QualType FirstVec,
@@ -8961,11 +8855,6 @@ QualType ASTContext::mergeTypes(QualType LHS, QualType RHS, bool OfBlockPointer,
     // FIXME: The merged type should be an ExtVector!
     if (areCompatVectorTypes(LHSCan->castAs<VectorType>(),
                              RHSCan->castAs<VectorType>()))
-      return LHS;
-    return {};
-  case Type::ConstantMatrix:
-    if (areCompatMatrixTypes(LHSCan->castAs<ConstantMatrixType>(),
-                             RHSCan->castAs<ConstantMatrixType>()))
       return LHS;
     return {};
   case Type::ArrayParameter:
@@ -11073,23 +10962,6 @@ static QualType getCommonNonSugarTypeNode(const ASTContext &Ctx, const Type *X,
         EPIX.ExceptionSpec, EPIY.ExceptionSpec, Exceptions, true);
     return Ctx.getFunctionType(R, P, EPIX);
   }
-  case Type::ConstantMatrix: {
-    const auto *MX = cast<ConstantMatrixType>(X),
-               *MY = cast<ConstantMatrixType>(Y);
-    assert(MX->getNumRows() == MY->getNumRows());
-    assert(MX->getNumColumns() == MY->getNumColumns());
-    return Ctx.getConstantMatrixType(getCommonElementType(Ctx, MX, MY),
-                                     MX->getNumRows(), MX->getNumColumns());
-  }
-  case Type::DependentSizedMatrix: {
-    const auto *MX = cast<DependentSizedMatrixType>(X),
-               *MY = cast<DependentSizedMatrixType>(Y);
-    assert(Ctx.hasSameExpr(MX->getRowExpr(), MY->getRowExpr()));
-    assert(Ctx.hasSameExpr(MX->getColumnExpr(), MY->getColumnExpr()));
-    return Ctx.getDependentSizedMatrixType(
-        getCommonElementType(Ctx, MX, MY), MX->getRowExpr(),
-        MX->getColumnExpr(), getCommonAttrLoc(MX, MY));
-  }
   case Type::Vector: {
     const auto *VX = cast<VectorType>(X), *VY = cast<VectorType>(Y);
     assert(VX->getNumElements() == VY->getNumElements());
@@ -11227,7 +11099,6 @@ static QualType getCommonSugarTypeNode(const ASTContext &Ctx, const Type *X,
     CANONICAL_TYPE(Complex)
     CANONICAL_TYPE(ConstantArray)
     CANONICAL_TYPE(ArrayParameter)
-    CANONICAL_TYPE(ConstantMatrix)
     CANONICAL_TYPE(Enum)
     CANONICAL_TYPE(ExtVector)
     CANONICAL_TYPE(FunctionNoProto)

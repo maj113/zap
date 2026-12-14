@@ -2350,100 +2350,6 @@ static TemplateDeductionResult DeduceTemplateArgumentsByTypeMatch(
 
     //     (clang extension)
     //
-    //     T __attribute__((matrix_type(<integral constant>,
-    //                                  <integral constant>)))
-    case Type::ConstantMatrix: {
-      const auto *MP = P->castAs<ConstantMatrixType>(),
-                 *MA = A->getAs<ConstantMatrixType>();
-      if (!MA)
-        return TemplateDeductionResult::NonDeducedMismatch;
-
-      // Check that the dimensions are the same
-      if (MP->getNumRows() != MA->getNumRows() ||
-          MP->getNumColumns() != MA->getNumColumns()) {
-        return TemplateDeductionResult::NonDeducedMismatch;
-      }
-      // Perform deduction on element types.
-      return DeduceTemplateArgumentsByTypeMatch(
-          S, TemplateParams, MP->getElementType(), MA->getElementType(), Info,
-          Deduced, TDF, degradeCallPartialOrderingKind(POK),
-          /*DeducedFromArrayBound=*/false, HasDeducedAnyParam);
-    }
-
-    case Type::DependentSizedMatrix: {
-      const auto *MP = P->castAs<DependentSizedMatrixType>();
-      const auto *MA = A->getAs<MatrixType>();
-      if (!MA)
-        return TemplateDeductionResult::NonDeducedMismatch;
-
-      // Check the element type of the matrixes.
-      if (auto Result = DeduceTemplateArgumentsByTypeMatch(
-              S, TemplateParams, MP->getElementType(), MA->getElementType(),
-              Info, Deduced, TDF, degradeCallPartialOrderingKind(POK),
-              /*DeducedFromArrayBound=*/false, HasDeducedAnyParam);
-          Result != TemplateDeductionResult::Success)
-        return Result;
-
-      // Try to deduce a matrix dimension.
-      auto DeduceMatrixArg =
-          [&S, &Info, &Deduced, &TemplateParams, &HasDeducedAnyParam, POK](
-              Expr *ParamExpr, const MatrixType *A,
-              unsigned (ConstantMatrixType::*GetArgDimension)() const,
-              Expr *(DependentSizedMatrixType::*GetArgDimensionExpr)() const) {
-            const auto *ACM = dyn_cast<ConstantMatrixType>(A);
-            const auto *ADM = dyn_cast<DependentSizedMatrixType>(A);
-            if (!ParamExpr->isValueDependent()) {
-              llvm::APSInt ParamConst;
-              if (!ParamExpr->getIntegerConstantExpr(ParamConst, S.Context))
-                return TemplateDeductionResult::NonDeducedMismatch;
-
-              if (ACM) {
-                if ((ACM->*GetArgDimension)() == ParamConst)
-                  return TemplateDeductionResult::Success;
-                return TemplateDeductionResult::NonDeducedMismatch;
-              }
-
-              Expr *ArgExpr = (ADM->*GetArgDimensionExpr)();
-              llvm::APSInt ArgConst;
-              if (ArgExpr->getIntegerConstantExpr(ArgConst, S.Context) &&
-                  ArgConst == ParamConst)
-                return TemplateDeductionResult::Success;
-              return TemplateDeductionResult::NonDeducedMismatch;
-            }
-
-            NonTypeOrVarTemplateParmDecl NTTP =
-                getNTTParameterFromExpr(Info, ParamExpr);
-            if (!NTTP)
-              return TemplateDeductionResult::Success;
-
-            if (ACM) {
-              llvm::APSInt ArgConst(
-                  S.Context.getTypeSize(S.Context.getSizeType()));
-              ArgConst = (ACM->*GetArgDimension)();
-              return DeduceNonTypeTemplateArgument(
-                  S, TemplateParams, NTTP, ArgConst, S.Context.getSizeType(),
-                  /*ArrayBound=*/true, Info, POK != PartialOrderingKind::None,
-                  Deduced, HasDeducedAnyParam);
-            }
-
-            return DeduceNonTypeTemplateArgument(
-                S, TemplateParams, NTTP, (ADM->*GetArgDimensionExpr)(), Info,
-                POK != PartialOrderingKind::None, Deduced, HasDeducedAnyParam);
-          };
-
-      if (auto Result = DeduceMatrixArg(MP->getRowExpr(), MA,
-                                        &ConstantMatrixType::getNumRows,
-                                        &DependentSizedMatrixType::getRowExpr);
-          Result != TemplateDeductionResult::Success)
-        return Result;
-
-      return DeduceMatrixArg(MP->getColumnExpr(), MA,
-                             &ConstantMatrixType::getNumColumns,
-                             &DependentSizedMatrixType::getColumnExpr);
-    }
-
-    //     (clang extension)
-    //
     //     T __attribute__(((address_space(N))))
     case Type::DependentAddressSpace: {
       const auto *ASP = P->castAs<DependentAddressSpaceType>();
@@ -7055,24 +6961,6 @@ MarkUsedTemplateParameters(ASTContext &Ctx, QualType T,
     MarkUsedTemplateParameters(Ctx,
                                DependentASType->getAddrSpaceExpr(),
                                OnlyDeduced, Depth, Used);
-    break;
-  }
-
-  case Type::ConstantMatrix: {
-    const ConstantMatrixType *MatType = cast<ConstantMatrixType>(T);
-    MarkUsedTemplateParameters(Ctx, MatType->getElementType(), OnlyDeduced,
-                               Depth, Used);
-    break;
-  }
-
-  case Type::DependentSizedMatrix: {
-    const DependentSizedMatrixType *MatType = cast<DependentSizedMatrixType>(T);
-    MarkUsedTemplateParameters(Ctx, MatType->getElementType(), OnlyDeduced,
-                               Depth, Used);
-    MarkUsedTemplateParameters(Ctx, MatType->getRowExpr(), OnlyDeduced, Depth,
-                               Used);
-    MarkUsedTemplateParameters(Ctx, MatType->getColumnExpr(), OnlyDeduced,
-                               Depth, Used);
     break;
   }
 

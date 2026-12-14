@@ -2361,15 +2361,13 @@ static bool
 checkMathBuiltinElementType(Sema &S, SourceLocation Loc, QualType ArgTy,
                             Sema::EltwiseBuiltinArgTyRestriction ArgTyRestr,
                             int ArgOrdinal) {
-  clang::QualType EltTy =
-      ArgTy->isVectorType()   ? ArgTy->getAs<VectorType>()->getElementType()
-      : ArgTy->isMatrixType() ? ArgTy->getAs<MatrixType>()->getElementType()
+  clang::QualType EltTy = ArgTy->isVectorType()
+                              ? ArgTy->getAs<VectorType>()->getElementType()
                               : ArgTy;
 
   switch (ArgTyRestr) {
   case Sema::EltwiseBuiltinArgTyRestriction::None:
-    if (!ArgTy->getAs<VectorType>() && !ArgTy->getAs<MatrixType>() &&
-        !isValidMathElementType(ArgTy)) {
+    if (!ArgTy->getAs<VectorType>() && !isValidMathElementType(ArgTy)) {
       return S.Diag(Loc, diag::err_builtin_invalid_arg_type)
              << ArgOrdinal << /* vector */ 2 << /* integer */ 1 << /* fp */ 1
              << ArgTy;
@@ -2377,7 +2375,6 @@ checkMathBuiltinElementType(Sema &S, SourceLocation Loc, QualType ArgTy,
     break;
   case Sema::EltwiseBuiltinArgTyRestriction::FloatTy:
     if (!EltTy->isRealFloatingType()) {
-      // FIXME: make diagnostic's wording correct for matrices
       return S.Diag(Loc, diag::err_builtin_invalid_arg_type)
              << ArgOrdinal << /* scalar or vector */ 5 << /* no int */ 0
              << /* floating-point */ 1 << ArgTy;
@@ -3971,15 +3968,6 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
     TheCall->setType(ElTy);
     break;
   }
-
-  case Builtin::BI__builtin_matrix_transpose:
-    return BuiltinMatrixTranspose(TheCall, TheCallResult);
-
-  case Builtin::BI__builtin_matrix_column_major_load:
-    return BuiltinMatrixColumnMajorLoad(TheCall, TheCallResult);
-
-  case Builtin::BI__builtin_matrix_column_major_store:
-    return BuiltinMatrixColumnMajorStore(TheCall, TheCallResult);
 
   case Builtin::BI__builtin_verbose_trap:
     if (!checkBuiltinVerboseTrap(TheCall, *this))
@@ -11228,8 +11216,6 @@ struct IntRange {
 
     if (const auto *VT = dyn_cast<VectorType>(T))
       T = VT->getElementType().getTypePtr();
-    if (const auto *MT = dyn_cast<ConstantMatrixType>(T))
-      T = MT->getElementType().getTypePtr();
     if (const auto *CT = dyn_cast<ComplexType>(T))
       T = CT->getElementType().getTypePtr();
     if (const auto *AT = dyn_cast<AtomicType>(T))
@@ -11279,8 +11265,6 @@ struct IntRange {
 
     if (const VectorType *VT = dyn_cast<VectorType>(T))
       T = VT->getElementType().getTypePtr();
-    if (const auto *MT = dyn_cast<ConstantMatrixType>(T))
-      T = MT->getElementType().getTypePtr();
     if (const ComplexType *CT = dyn_cast<ComplexType>(T))
       T = CT->getElementType().getTypePtr();
     if (const AtomicType *AT = dyn_cast<AtomicType>(T))
@@ -11793,12 +11777,6 @@ static bool IsSameFloatAfterCast(const APValue &value,
     return true;
   }
 
-  if (value.isMatrix()) {
-    for (unsigned i = 0, e = value.getMatrixNumElements(); i != e; ++i)
-      if (!IsSameFloatAfterCast(value.getMatrixElt(i), Src, Tgt))
-        return false;
-    return true;
-  }
 
   assert(value.isComplexFloat());
   return (IsSameFloatAfterCast(value.getComplexFloatReal(), Src, Tgt) &&
@@ -12915,17 +12893,6 @@ void Sema::CheckImplicitConversion(Expr *E, QualType T, SourceLocation CC,
   }
   if (const auto *VecTy = dyn_cast<VectorType>(Target))
     Target = VecTy->getElementType().getTypePtr();
-
-  // Strip matrix types.
-  if (isa<ConstantMatrixType>(Source)) {
-    if (Target->isScalarType())
-      return DiagnoseImpCast(*this, E, T, CC, diag::warn_impcast_matrix_scalar);
-
-    Source = cast<ConstantMatrixType>(Source)->getElementType().getTypePtr();
-    Target = cast<ConstantMatrixType>(Target)->getElementType().getTypePtr();
-  }
-  if (const auto *MatTy = dyn_cast<ConstantMatrixType>(Target))
-    Target = MatTy->getElementType().getTypePtr();
 
   const BuiltinType *SourceBT = dyn_cast<BuiltinType>(Source);
   const BuiltinType *TargetBT = dyn_cast<BuiltinType>(Target);
@@ -16483,290 +16450,6 @@ bool Sema::BuiltinNonDeterministicValue(CallExpr *TheCall) {
 
   TheCall->setType(TyArg);
   return false;
-}
-
-ExprResult Sema::BuiltinMatrixTranspose(CallExpr *TheCall,
-                                        ExprResult CallResult) {
-  if (checkArgCount(TheCall, 1))
-    return ExprError();
-
-  ExprResult MatrixArg = DefaultLvalueConversion(TheCall->getArg(0));
-  if (MatrixArg.isInvalid())
-    return MatrixArg;
-  Expr *Matrix = MatrixArg.get();
-
-  auto *MType = Matrix->getType()->getAs<ConstantMatrixType>();
-  if (!MType) {
-    Diag(Matrix->getBeginLoc(), diag::err_builtin_invalid_arg_type)
-        << 1 << /* matrix */ 3 << /* no int */ 0 << /* no fp */ 0
-        << Matrix->getType();
-    return ExprError();
-  }
-
-  // Create returned matrix type by swapping rows and columns of the argument
-  // matrix type.
-  QualType ResultType = Context.getConstantMatrixType(
-      MType->getElementType(), MType->getNumColumns(), MType->getNumRows());
-
-  // Change the return type to the type of the returned matrix.
-  TheCall->setType(ResultType);
-
-  // Update call argument to use the possibly converted matrix argument.
-  TheCall->setArg(0, Matrix);
-  return CallResult;
-}
-
-// Get and verify the matrix dimensions.
-static std::optional<unsigned>
-getAndVerifyMatrixDimension(Expr *Expr, StringRef Name, Sema &S) {
-  llvm::APSInt Value;
-  if (!Expr->getIntegerConstantExpr(Value, S.Context)) {
-    S.Diag(Expr->getBeginLoc(), diag::err_builtin_matrix_scalar_unsigned_arg)
-        << Name;
-    return {};
-  }
-  uint64_t Dim = Value.getZExtValue();
-  if (Dim == 0 || Dim > S.Context.getLangOpts().MaxMatrixDimension) {
-    S.Diag(Expr->getBeginLoc(), diag::err_builtin_matrix_invalid_dimension)
-        << Name << S.Context.getLangOpts().MaxMatrixDimension;
-    return {};
-  }
-  return Dim;
-}
-
-ExprResult Sema::BuiltinMatrixColumnMajorLoad(CallExpr *TheCall,
-                                              ExprResult CallResult) {
-  if (!getLangOpts().MatrixTypes) {
-    Diag(TheCall->getBeginLoc(), diag::err_builtin_matrix_disabled);
-    return ExprError();
-  }
-
-  if (getLangOpts().getDefaultMatrixMemoryLayout() !=
-      LangOptions::MatrixMemoryLayout::MatrixColMajor) {
-    Diag(TheCall->getBeginLoc(), diag::err_builtin_matrix_major_order_disabled)
-        << /*column*/ 1 << /*load*/ 0;
-    return ExprError();
-  }
-
-  if (checkArgCount(TheCall, 4))
-    return ExprError();
-
-  unsigned PtrArgIdx = 0;
-  Expr *PtrExpr = TheCall->getArg(PtrArgIdx);
-  Expr *RowsExpr = TheCall->getArg(1);
-  Expr *ColumnsExpr = TheCall->getArg(2);
-  Expr *StrideExpr = TheCall->getArg(3);
-
-  bool ArgError = false;
-
-  // Check pointer argument.
-  {
-    ExprResult PtrConv = DefaultFunctionArrayLvalueConversion(PtrExpr);
-    if (PtrConv.isInvalid())
-      return PtrConv;
-    PtrExpr = PtrConv.get();
-    TheCall->setArg(0, PtrExpr);
-    if (PtrExpr->isTypeDependent()) {
-      TheCall->setType(Context.DependentTy);
-      return TheCall;
-    }
-  }
-
-  auto *PtrTy = PtrExpr->getType()->getAs<PointerType>();
-  QualType ElementTy;
-  if (!PtrTy) {
-    Diag(PtrExpr->getBeginLoc(), diag::err_builtin_invalid_arg_type)
-        << PtrArgIdx + 1 << 0 << /* pointer to element ty */ 5 << /* no fp */ 0
-        << PtrExpr->getType();
-    ArgError = true;
-  } else {
-    ElementTy = PtrTy->getPointeeType().getUnqualifiedType();
-
-    if (!ConstantMatrixType::isValidElementType(ElementTy, getLangOpts())) {
-      Diag(PtrExpr->getBeginLoc(), diag::err_builtin_invalid_arg_type)
-          << PtrArgIdx + 1 << 0 << /* pointer to element ty */ 5
-          << /* no fp */ 0 << PtrExpr->getType();
-      ArgError = true;
-    }
-  }
-
-  // Apply default Lvalue conversions and convert the expression to size_t.
-  auto ApplyArgumentConversions = [this](Expr *E) {
-    ExprResult Conv = DefaultLvalueConversion(E);
-    if (Conv.isInvalid())
-      return Conv;
-
-    return tryConvertExprToType(Conv.get(), Context.getSizeType());
-  };
-
-  // Apply conversion to row and column expressions.
-  ExprResult RowsConv = ApplyArgumentConversions(RowsExpr);
-  if (!RowsConv.isInvalid()) {
-    RowsExpr = RowsConv.get();
-    TheCall->setArg(1, RowsExpr);
-  } else
-    RowsExpr = nullptr;
-
-  ExprResult ColumnsConv = ApplyArgumentConversions(ColumnsExpr);
-  if (!ColumnsConv.isInvalid()) {
-    ColumnsExpr = ColumnsConv.get();
-    TheCall->setArg(2, ColumnsExpr);
-  } else
-    ColumnsExpr = nullptr;
-
-  // If any part of the result matrix type is still pending, just use
-  // Context.DependentTy, until all parts are resolved.
-  if ((RowsExpr && RowsExpr->isTypeDependent()) ||
-      (ColumnsExpr && ColumnsExpr->isTypeDependent())) {
-    TheCall->setType(Context.DependentTy);
-    return CallResult;
-  }
-
-  // Check row and column dimensions.
-  std::optional<unsigned> MaybeRows;
-  if (RowsExpr)
-    MaybeRows = getAndVerifyMatrixDimension(RowsExpr, "row", *this);
-
-  std::optional<unsigned> MaybeColumns;
-  if (ColumnsExpr)
-    MaybeColumns = getAndVerifyMatrixDimension(ColumnsExpr, "column", *this);
-
-  // Check stride argument.
-  ExprResult StrideConv = ApplyArgumentConversions(StrideExpr);
-  if (StrideConv.isInvalid())
-    return ExprError();
-  StrideExpr = StrideConv.get();
-  TheCall->setArg(3, StrideExpr);
-
-  if (MaybeRows) {
-    llvm::APSInt Value;
-    if (StrideExpr->getIntegerConstantExpr(Value, Context)) {
-      uint64_t Stride = Value.getZExtValue();
-      if (Stride < *MaybeRows) {
-        Diag(StrideExpr->getBeginLoc(),
-             diag::err_builtin_matrix_stride_too_small);
-        ArgError = true;
-      }
-    }
-  }
-
-  if (ArgError || !MaybeRows || !MaybeColumns)
-    return ExprError();
-
-  TheCall->setType(
-      Context.getConstantMatrixType(ElementTy, *MaybeRows, *MaybeColumns));
-  return CallResult;
-}
-
-ExprResult Sema::BuiltinMatrixColumnMajorStore(CallExpr *TheCall,
-                                               ExprResult CallResult) {
-  if (!getLangOpts().MatrixTypes) {
-    Diag(TheCall->getBeginLoc(), diag::err_builtin_matrix_disabled);
-    return ExprError();
-  }
-
-  if (getLangOpts().getDefaultMatrixMemoryLayout() !=
-      LangOptions::MatrixMemoryLayout::MatrixColMajor) {
-    Diag(TheCall->getBeginLoc(), diag::err_builtin_matrix_major_order_disabled)
-        << /*column*/ 1 << /*store*/ 1;
-    return ExprError();
-  }
-
-  if (checkArgCount(TheCall, 3))
-    return ExprError();
-
-  unsigned PtrArgIdx = 1;
-  Expr *MatrixExpr = TheCall->getArg(0);
-  Expr *PtrExpr = TheCall->getArg(PtrArgIdx);
-  Expr *StrideExpr = TheCall->getArg(2);
-
-  bool ArgError = false;
-
-  {
-    ExprResult MatrixConv = DefaultLvalueConversion(MatrixExpr);
-    if (MatrixConv.isInvalid())
-      return MatrixConv;
-    MatrixExpr = MatrixConv.get();
-    TheCall->setArg(0, MatrixExpr);
-  }
-  if (MatrixExpr->isTypeDependent()) {
-    TheCall->setType(Context.DependentTy);
-    return TheCall;
-  }
-
-  auto *MatrixTy = MatrixExpr->getType()->getAs<ConstantMatrixType>();
-  if (!MatrixTy) {
-    Diag(MatrixExpr->getBeginLoc(), diag::err_builtin_invalid_arg_type)
-        << 1 << /* matrix ty */ 3 << 0 << 0 << MatrixExpr->getType();
-    ArgError = true;
-  }
-
-  {
-    ExprResult PtrConv = DefaultFunctionArrayLvalueConversion(PtrExpr);
-    if (PtrConv.isInvalid())
-      return PtrConv;
-    PtrExpr = PtrConv.get();
-    TheCall->setArg(1, PtrExpr);
-    if (PtrExpr->isTypeDependent()) {
-      TheCall->setType(Context.DependentTy);
-      return TheCall;
-    }
-  }
-
-  // Check pointer argument.
-  auto *PtrTy = PtrExpr->getType()->getAs<PointerType>();
-  if (!PtrTy) {
-    Diag(PtrExpr->getBeginLoc(), diag::err_builtin_invalid_arg_type)
-        << PtrArgIdx + 1 << 0 << /* pointer to element ty */ 5 << 0
-        << PtrExpr->getType();
-    ArgError = true;
-  } else {
-    QualType ElementTy = PtrTy->getPointeeType();
-    if (ElementTy.isConstQualified()) {
-      Diag(PtrExpr->getBeginLoc(), diag::err_builtin_matrix_store_to_const);
-      ArgError = true;
-    }
-    ElementTy = ElementTy.getUnqualifiedType().getCanonicalType();
-    if (MatrixTy &&
-        !Context.hasSameType(ElementTy, MatrixTy->getElementType())) {
-      Diag(PtrExpr->getBeginLoc(),
-           diag::err_builtin_matrix_pointer_arg_mismatch)
-          << ElementTy << MatrixTy->getElementType();
-      ArgError = true;
-    }
-  }
-
-  // Apply default Lvalue conversions and convert the stride expression to
-  // size_t.
-  {
-    ExprResult StrideConv = DefaultLvalueConversion(StrideExpr);
-    if (StrideConv.isInvalid())
-      return StrideConv;
-
-    StrideConv = tryConvertExprToType(StrideConv.get(), Context.getSizeType());
-    if (StrideConv.isInvalid())
-      return StrideConv;
-    StrideExpr = StrideConv.get();
-    TheCall->setArg(2, StrideExpr);
-  }
-
-  // Check stride argument.
-  if (MatrixTy) {
-    llvm::APSInt Value;
-    if (StrideExpr->getIntegerConstantExpr(Value, Context)) {
-      uint64_t Stride = Value.getZExtValue();
-      if (Stride < MatrixTy->getNumRows()) {
-        Diag(StrideExpr->getBeginLoc(),
-             diag::err_builtin_matrix_stride_too_small);
-        ArgError = true;
-      }
-    }
-  }
-
-  if (ArgError)
-    return ExprError();
-
-  return CallResult;
 }
 
 void Sema::CheckTCBEnforcement(const SourceLocation CallExprLoc,

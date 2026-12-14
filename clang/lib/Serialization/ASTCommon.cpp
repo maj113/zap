@@ -211,9 +211,6 @@ serialization::TypeIdxFromBuiltin(const BuiltinType *BT) {
   case BuiltinType::BuiltinFn:
     ID = PREDEF_TYPE_BUILTIN_FN;
     break;
-  case BuiltinType::IncompleteMatrixIdx:
-    ID = PREDEF_TYPE_INCOMPLETE_MATRIX_IDX;
-    break;
   case BuiltinType::BFloat16:
     ID = PREDEF_TYPE_BFLOAT16_ID;
     break;

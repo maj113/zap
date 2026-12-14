@@ -1738,7 +1738,6 @@ static bool EvaluateIntegerOrLValue(const Expr *E, APValue &Result,
                                     EvalInfo &Info);
 static bool EvaluateFloat(const Expr *E, APFloat &Result, EvalInfo &Info);
 static bool EvaluateComplex(const Expr *E, ComplexValue &Res, EvalInfo &Info);
-static bool EvaluateMatrix(const Expr *E, APValue &Result, EvalInfo &Info);
 static bool EvaluateAtomic(const Expr *E, const LValue *This, APValue &Result,
                            EvalInfo &Info);
 static bool EvaluateAsRValue(EvalInfo &Info, const Expr *E, APValue &Result);
@@ -2674,7 +2673,6 @@ static bool HandleConversionToBool(const APValue &Val, bool &Result) {
     Result = Val.getMemberPointerDecl();
     return true;
   case APValue::Vector:
-  case APValue::Matrix:
   case APValue::Array:
   case APValue::Struct:
   case APValue::Union:
@@ -7751,7 +7749,6 @@ class APValueToBufferConverter {
       // FIXME: We should support these.
 
     case APValue::LValue:
-    case APValue::Matrix:
     case APValue::Union:
     case APValue::MemberPointer:
     case APValue::AddrLabelDiff:
@@ -15089,72 +15086,6 @@ bool VectorExprEvaluator::VisitShuffleVectorExpr(const ShuffleVectorExpr *E) {
 }
 
 //===----------------------------------------------------------------------===//
-// Matrix Evaluation
-//===----------------------------------------------------------------------===//
-
-namespace {
-class MatrixExprEvaluator : public ExprEvaluatorBase<MatrixExprEvaluator> {
-  APValue &Result;
-
-public:
-  MatrixExprEvaluator(EvalInfo &Info, APValue &Result)
-      : ExprEvaluatorBaseTy(Info), Result(Result) {}
-
-  bool Success(ArrayRef<APValue> M, const Expr *E) {
-    auto *CMTy = E->getType()->castAs<ConstantMatrixType>();
-    assert(M.size() == CMTy->getNumElementsFlattened());
-    // FIXME: remove this APValue copy.
-    Result = APValue(M.data(), CMTy->getNumRows(), CMTy->getNumColumns());
-    return true;
-  }
-  bool Success(const APValue &M, const Expr *E) {
-    assert(M.isMatrix() && "expected matrix");
-    Result = M;
-    return true;
-  }
-
-  bool VisitInitListExpr(const InitListExpr *E);
-};
-} // end anonymous namespace
-
-static bool EvaluateMatrix(const Expr *E, APValue &Result, EvalInfo &Info) {
-  assert(E->isPRValue() && E->getType()->isConstantMatrixType() &&
-         "not a matrix prvalue");
-  return MatrixExprEvaluator(Info, Result).Visit(E);
-}
-
-bool MatrixExprEvaluator::VisitInitListExpr(const InitListExpr *E) {
-  const auto *MT = E->getType()->castAs<ConstantMatrixType>();
-  QualType EltTy = MT->getElementType();
-
-  assert(E->getNumInits() == MT->getNumElementsFlattened() &&
-         "Expected number of elements in initializer list to match the number "
-         "of matrix elements");
-
-  SmallVector<APValue, 16> Elements;
-  Elements.reserve(MT->getNumElementsFlattened());
-
-  // The following loop assumes the elements of the matrix InitListExpr are in
-  // row-major order, which matches the row-major ordering assumption of the
-  // matrix APValue.
-  for (unsigned I = 0, N = MT->getNumElementsFlattened(); I < N; ++I) {
-    if (EltTy->isIntegerType()) {
-      llvm::APSInt IntVal;
-      if (!EvaluateInteger(E->getInit(I), IntVal, Info))
-        return false;
-      Elements.push_back(APValue(IntVal));
-    } else {
-      llvm::APFloat FloatVal(0.0);
-      if (!EvaluateFloat(E->getInit(I), FloatVal, Info))
-        return false;
-      Elements.push_back(APValue(FloatVal));
-    }
-  }
-
-  return Success(Elements, E);
-}
-
-//===----------------------------------------------------------------------===//
 // Array Evaluation
 //===----------------------------------------------------------------------===//
 
@@ -15980,7 +15911,6 @@ GCCTypeClass EvaluateBuiltinClassifyType(QualType T,
     return GCCTypeClass::Vector;
 
   case Type::BlockPointer:
-  case Type::ConstantMatrix:
   case Type::OverflowBehavior:
     // Classify all other types that don't fit into the regular
     // classification the same way.
@@ -19709,7 +19639,6 @@ bool IntExprEvaluator::VisitCastExpr(const CastExpr *E) {
   case CK_FixedPointToFloating:
   case CK_FixedPointCast:
   case CK_IntegralToFixedPoint:
-  case CK_MatrixCast:
     llvm_unreachable("invalid cast kind for integral value");
 
   case CK_Dependent:
@@ -20565,7 +20494,6 @@ bool ComplexExprEvaluator::VisitCastExpr(const CastExpr *E) {
   case CK_FixedPointToBoolean:
   case CK_FixedPointToIntegral:
   case CK_IntegralToFixedPoint:
-  case CK_MatrixCast:
     llvm_unreachable("invalid cast kind for complex value");
 
   case CK_LValueToRValue:
@@ -21351,9 +21279,6 @@ static bool Evaluate(APValue &Result, EvalInfo &Info, const Expr *E) {
     LV.moveInto(Result);
   } else if (T->isVectorType()) {
     if (!EvaluateVector(E, Result, Info))
-      return false;
-  } else if (T->isConstantMatrixType()) {
-    if (!EvaluateMatrix(E, Result, Info))
       return false;
   } else if (T->isIntegralOrEnumerationType()) {
     if (!IntExprEvaluator(Info, Result).Visit(E))
@@ -22203,7 +22128,6 @@ static ICEDiag CheckICE(const Expr* E, const ASTContext &Ctx) {
   case Expr::ImaginaryLiteralClass:
   case Expr::StringLiteralClass:
   case Expr::ArraySubscriptExprClass:
-  case Expr::MatrixSubscriptExprClass:
   case Expr::CompoundAssignOperatorClass:
   case Expr::CompoundLiteralExprClass:
   case Expr::ExtVectorElementExprClass:

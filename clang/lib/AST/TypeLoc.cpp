@@ -388,7 +388,6 @@ TypeSpecifierType BuiltinTypeLoc::getWrittenTypeSpec() const {
   case BuiltinType::Id:
 #include "clang/Basic/AArch64ACLETypes.def"
   case BuiltinType::BuiltinFn:
-  case BuiltinType::IncompleteMatrixIdx:
   case BuiltinType::MetaInfo:
     return TST_unspecified;
   }

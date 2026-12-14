@@ -216,7 +216,6 @@ bool ParsedAttr::slidesFromDeclToDeclSpecLegacyBehavior() const {
   case AT_NeonVectorType:
   case AT_BTFTypeTag:
   case AT_ObjCGC:
-  case AT_MatrixType:
     return true;
   default:
     return false;

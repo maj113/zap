@@ -7817,10 +7817,6 @@ class BuiltinCandidateTypeSet  {
   /// candidates.
   TypeSet VectorTypes;
 
-  /// The set of matrix types that will be used in the built-in
-  /// candidates.
-  TypeSet MatrixTypes;
-
   /// The set of _BitInt types that will be used in the built-in candidates.
   TypeSet BitIntTypes;
 
@@ -7879,10 +7875,8 @@ public:
     return EnumerationTypes;
   }
   llvm::iterator_range<iterator> vector_types() { return VectorTypes; }
-  llvm::iterator_range<iterator> matrix_types() { return MatrixTypes; }
   llvm::iterator_range<iterator> bitint_types() { return BitIntTypes; }
 
-  bool containsMatrixType(QualType Ty) const { return MatrixTypes.count(Ty); }
   bool hasNonRecordTypes() { return HasNonRecordTypes; }
   bool hasArithmeticOrEnumeralTypes() { return HasArithmeticOrEnumeralTypes; }
   bool mayConvertToArithmetic() const { return MayConvertToArithmetic; }
@@ -8051,11 +8045,6 @@ BuiltinCandidateTypeSet::AddTypesConvertedFrom(QualType Ty,
     // extension.
     HasArithmeticOrEnumeralTypes = true;
     VectorTypes.insert(Ty);
-  } else if (Ty->isMatrixType()) {
-    // Similar to vector types, we treat vector types as arithmetic types in
-    // many contexts as an extension.
-    HasArithmeticOrEnumeralTypes = true;
-    MatrixTypes.insert(Ty);
   } else if (Ty->isNullPtrType()) {
     HasNullPtrType = true;
   } else if (Ty->isMetaInfoType()) {
@@ -8222,8 +8211,8 @@ class BuiltinOperatorOverloadBuilder {
   Sema &S;
   ArrayRef<Expr *> Args;
   QualifiersAndAtomic VisibleTypeConversionsQuals;
-  // Whether a candidate whose parameters are all arithmetic, vector or matrix
-  // types can be viable. It is viable if there is an arithmetic or enumeral
+  // Whether a candidate whose parameters are all arithmetic or vector types
+  // can be viable. It is viable if there is an arithmetic or enumeral
   // candidate type, and every argument might convert to such a type.
   bool ArithmeticCandidatesMayBeViable;
   SmallVectorImpl<BuiltinCandidateTypeSet> &CandidateTypes;
@@ -8349,13 +8338,6 @@ class BuiltinOperatorOverloadBuilder {
       }
     }
 
-  }
-
-  /// Helper to add an overload candidate for a binary builtin with types \p L
-  /// and \p R.
-  void AddCandidate(QualType L, QualType R) {
-    QualType LandR[2] = {L, R};
-    S.AddBuiltinCandidate(LandR, Args, CandidateSet);
   }
 
 public:
@@ -8744,27 +8726,6 @@ public:
         QualType LandR[2] = {Vec1Ty, Vec2Ty};
         S.AddBuiltinCandidate(LandR, Args, CandidateSet);
       }
-  }
-
-  /// Add binary operator overloads for each candidate matrix type M1, M2:
-  ///  * (M1, M1) -> M1
-  ///  * (M1, M1.getElementType()) -> M1
-  ///  * (M2.getElementType(), M2) -> M2
-  ///  * (M2, M2) -> M2 // Only if M2 is not part of CandidateTypes[0].
-  void addMatrixBinaryArithmeticOverloads() {
-    if (!ArithmeticCandidatesMayBeViable)
-      return;
-
-    for (QualType M1 : CandidateTypes[0].matrix_types()) {
-      AddCandidate(M1, cast<MatrixType>(M1)->getElementType());
-      AddCandidate(M1, M1);
-    }
-
-    for (QualType M2 : CandidateTypes[1].matrix_types()) {
-      AddCandidate(cast<MatrixType>(M2)->getElementType(), M2);
-      if (!CandidateTypes[0].containsMatrixType(M2))
-        AddCandidate(M2, M2);
-    }
   }
 
   // C++2a [over.built]p14:
@@ -9288,7 +9249,6 @@ void Sema::AddBuiltinOperatorCandidates(OverloadedOperatorKind Op,
     } else {
       OpBuilder.addBinaryPlusOrMinusPointerOverloads(Op);
       OpBuilder.addGenericBinaryArithmeticOverloads();
-      OpBuilder.addMatrixBinaryArithmeticOverloads();
     }
     break;
 
@@ -9297,7 +9257,6 @@ void Sema::AddBuiltinOperatorCandidates(OverloadedOperatorKind Op,
       OpBuilder.addUnaryStarPointerOverloads();
     else {
       OpBuilder.addGenericBinaryArithmeticOverloads();
-      OpBuilder.addMatrixBinaryArithmeticOverloads();
     }
     break;
 

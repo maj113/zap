@@ -4295,7 +4295,6 @@ static void captureVariablyModifiedType(ASTContext &Context, QualType T,
     case Type::Complex:
     case Type::Vector:
     case Type::ExtVector:
-    case Type::ConstantMatrix:
     case Type::Record:
     case Type::Enum:
     case Type::TemplateSpecialization:
@@ -4685,42 +4684,6 @@ ExprResult Sema::ActOnArraySubscriptExpr(Scope *S, Expr *base,
     base = result.get();
   }
 
-  // Check if base and idx form a MatrixSubscriptExpr.
-  //
-  // Helper to check for comma expressions, which are not allowed as indices for
-  // matrix subscript expressions.
-  //
-  // In C++23, we get multiple arguments instead of a comma expression.
-  auto CheckAndReportCommaError = [&](Expr *E) {
-    if (ArgExprs.size() > 1 ||
-        (isa<BinaryOperator>(E) && cast<BinaryOperator>(E)->isCommaOp())) {
-      Diag(E->getExprLoc(), diag::err_matrix_subscript_comma)
-          << SourceRange(base->getBeginLoc(), rbLoc);
-      return true;
-    }
-    return false;
-  };
-  // The matrix subscript operator ([][])is considered a single operator.
-  // Separating the index expressions by parenthesis is not allowed.
-  if (base && !base->getType().isNull() &&
-      base->hasPlaceholderType(BuiltinType::IncompleteMatrixIdx) &&
-      !isa<MatrixSubscriptExpr>(base)) {
-    Diag(base->getExprLoc(), diag::err_matrix_separate_incomplete_index)
-        << SourceRange(base->getBeginLoc(), rbLoc);
-    return ExprError();
-  }
-  // If the base is a MatrixSubscriptExpr, try to create a new
-  // MatrixSubscriptExpr.
-  auto *matSubscriptE = dyn_cast<MatrixSubscriptExpr>(base);
-  if (matSubscriptE && matSubscriptE->isIncomplete()) {
-    if (CheckAndReportCommaError(ArgExprs.front()))
-      return ExprError();
-
-    return CreateBuiltinMatrixSubscriptExpr(matSubscriptE->getBase(),
-                                            matSubscriptE->getRowIdx(),
-                                            ArgExprs.front(), rbLoc);
-  }
-
   CheckInvalidBuiltinCountedByRef(base,
                                   BuiltinCountedByRefKind::ArraySubscript);
 
@@ -4738,15 +4701,6 @@ ExprResult Sema::ActOnArraySubscriptExpr(Scope *S, Expr *base,
         return ExprError();
       base = result.get();
     }
-  }
-
-  // If the base is a matrix type, try to create a new MatrixSubscriptExpr.
-  if (base->getType()->isMatrixType()) {
-    if (CheckAndReportCommaError(ArgExprs.front()))
-      return ExprError();
-
-    return CreateBuiltinMatrixSubscriptExpr(base, ArgExprs.front(), nullptr,
-                                            rbLoc);
   }
 
   if (ArgExprs.size() == 1 && getLangOpts().CPlusPlus20) {
@@ -4841,71 +4795,6 @@ ExprResult Sema::tryConvertExprToType(Expr *E, QualType Ty) {
       InitializationKind::CreateCopy(E->getBeginLoc(), SourceLocation());
   InitializationSequence InitSeq(*this, Entity, Kind, E);
   return InitSeq.Perform(*this, Entity, Kind, E);
-}
-
-ExprResult Sema::CreateBuiltinMatrixSubscriptExpr(Expr *Base, Expr *RowIdx,
-                                                  Expr *ColumnIdx,
-                                                  SourceLocation RBLoc) {
-  ExprResult BaseR = CheckPlaceholderExpr(Base);
-  if (BaseR.isInvalid())
-    return BaseR;
-  Base = BaseR.get();
-
-  ExprResult RowR = CheckPlaceholderExpr(RowIdx);
-  if (RowR.isInvalid())
-    return RowR;
-  RowIdx = RowR.get();
-
-  if (!ColumnIdx)
-    return new (Context) MatrixSubscriptExpr(
-        Base, RowIdx, ColumnIdx, Context.IncompleteMatrixIdxTy, RBLoc);
-
-  // Build an unanalyzed expression if any of the operands is type-dependent.
-  if (Base->isTypeDependent() || RowIdx->isTypeDependent() ||
-      ColumnIdx->isTypeDependent())
-    return new (Context) MatrixSubscriptExpr(Base, RowIdx, ColumnIdx,
-                                             Context.DependentTy, RBLoc);
-
-  ExprResult ColumnR = CheckPlaceholderExpr(ColumnIdx);
-  if (ColumnR.isInvalid())
-    return ColumnR;
-  ColumnIdx = ColumnR.get();
-
-  // Check that IndexExpr is an integer expression. If it is a constant
-  // expression, check that it is less than Dim (= the number of elements in the
-  // corresponding dimension).
-  auto IsIndexValid = [&](Expr *IndexExpr, unsigned Dim,
-                          bool IsColumnIdx) -> Expr * {
-    if (!IndexExpr->getType()->isIntegerType() &&
-        !IndexExpr->isTypeDependent()) {
-      Diag(IndexExpr->getBeginLoc(), diag::err_matrix_index_not_integer)
-          << IsColumnIdx;
-      return nullptr;
-    }
-
-    llvm::APSInt Idx;
-    if (IndexExpr->getIntegerConstantExpr(Idx, Context)) {
-      if ((Idx < 0 || Idx >= Dim)) {
-        Diag(IndexExpr->getBeginLoc(), diag::err_matrix_index_outside_range)
-            << IsColumnIdx << Dim;
-        return nullptr;
-      }
-    }
-
-    ExprResult ConvExpr = IndexExpr;
-    assert(!ConvExpr.isInvalid() &&
-           "should be able to convert any integer type to size type");
-    return ConvExpr.get();
-  };
-
-  auto *MTy = Base->getType()->getAs<ConstantMatrixType>();
-  RowIdx = IsIndexValid(RowIdx, MTy->getNumRows(), false);
-  ColumnIdx = IsIndexValid(ColumnIdx, MTy->getNumColumns(), true);
-  if (!RowIdx || !ColumnIdx)
-    return ExprError();
-
-  return new (Context) MatrixSubscriptExpr(Base, RowIdx, ColumnIdx,
-                                           MTy->getElementType(), RBLoc);
 }
 
 void Sema::CheckAddressOfNoDeref(const Expr *E) {
@@ -6093,7 +5982,6 @@ static bool isPlaceholderToRemoveAsArg(QualType type) {
   // These are always invalid as call arguments and should be reported.
   case BuiltinType::BoundMember:
   case BuiltinType::BuiltinFn:
-  case BuiltinType::IncompleteMatrixIdx:
     return true;
 
   }
@@ -7331,17 +7219,6 @@ bool Sema::isValidSveBitcast(QualType srcTy, QualType destTy) {
          ValidScalableConversion(destTy, srcTy);
 }
 
-bool Sema::areMatrixTypesOfTheSameDimension(QualType srcTy, QualType destTy) {
-  if (!destTy->isMatrixType() || !srcTy->isMatrixType())
-    return false;
-
-  const ConstantMatrixType *matSrcType = srcTy->getAs<ConstantMatrixType>();
-  const ConstantMatrixType *matDestType = destTy->getAs<ConstantMatrixType>();
-
-  return matSrcType->getNumRows() == matDestType->getNumRows() &&
-         matSrcType->getNumColumns() == matDestType->getNumColumns();
-}
-
 bool Sema::areVectorTypesSameSize(QualType SrcTy, QualType DestTy) {
   assert(DestTy->isVectorType() || SrcTy->isVectorType());
 
@@ -7409,27 +7286,6 @@ bool Sema::isLaxVectorConversion(QualType srcTy, QualType destTy) {
   }
 
   return areLaxCompatibleVectorTypes(srcTy, destTy);
-}
-
-bool Sema::CheckMatrixCast(SourceRange R, QualType DestTy, QualType SrcTy,
-                           CastKind &Kind) {
-  if (SrcTy->isMatrixType() && DestTy->isMatrixType()) {
-    if (!areMatrixTypesOfTheSameDimension(SrcTy, DestTy)) {
-      return Diag(R.getBegin(), diag::err_invalid_conversion_between_matrixes)
-             << DestTy << SrcTy << R;
-    }
-  } else if (SrcTy->isMatrixType()) {
-    return Diag(R.getBegin(),
-                diag::err_invalid_conversion_between_matrix_and_type)
-           << SrcTy << DestTy << R;
-  } else if (DestTy->isMatrixType()) {
-    return Diag(R.getBegin(),
-                diag::err_invalid_conversion_between_matrix_and_type)
-           << DestTy << SrcTy << R;
-  }
-
-  Kind = CK_MatrixCast;
-  return false;
 }
 
 bool Sema::CheckVectorCast(SourceRange R, QualType VectorTy, QualType Ty,
@@ -10101,13 +9957,6 @@ QualType Sema::CheckMultiplyDivideOperands(ExprResult &LHS, ExprResult &RHS,
   if (LHSTy->isSveVLSBuiltinType() || RHSTy->isSveVLSBuiltinType())
     return CheckSizelessVectorOperands(LHS, RHS, Loc, IsCompAssign,
                                        ArithConvKind::Arithmetic);
-  if (!IsDiv &&
-      (LHSTy->isConstantMatrixType() || RHSTy->isConstantMatrixType()))
-    return CheckMatrixMultiplyOperands(LHS, RHS, Loc, IsCompAssign);
-  // For division, only matrix-by-scalar is supported. Other combinations with
-  // matrix types are invalid.
-  if (IsDiv && LHSTy->isConstantMatrixType() && RHSTy->isArithmeticType())
-    return CheckMatrixElementwiseOperands(LHS, RHS, Loc, IsCompAssign);
 
   QualType compType = UsualArithmeticConversions(
       LHS, RHS, Loc,
@@ -10486,15 +10335,6 @@ QualType Sema::CheckAdditionOperands(ExprResult &LHS, ExprResult &RHS,
     return compType;
   }
 
-  if (LHS.get()->getType()->isConstantMatrixType() ||
-      RHS.get()->getType()->isConstantMatrixType()) {
-    QualType compType =
-        CheckMatrixElementwiseOperands(LHS, RHS, Loc, CompLHSTy);
-    if (CompLHSTy)
-      *CompLHSTy = compType;
-    return compType;
-  }
-
   QualType compType = UsualArithmeticConversions(
       LHS, RHS, Loc,
       CompLHSTy ? ArithConvKind::CompAssign : ArithConvKind::Arithmetic);
@@ -10613,15 +10453,6 @@ QualType Sema::CheckSubtractionOperands(ExprResult &LHS, ExprResult &RHS,
       RHS.get()->getType()->isSveVLSBuiltinType()) {
     QualType compType = CheckSizelessVectorOperands(LHS, RHS, Loc, CompLHSTy,
                                                     ArithConvKind::Arithmetic);
-    if (CompLHSTy)
-      *CompLHSTy = compType;
-    return compType;
-  }
-
-  if (LHS.get()->getType()->isConstantMatrixType() ||
-      RHS.get()->getType()->isConstantMatrixType()) {
-    QualType compType =
-        CheckMatrixElementwiseOperands(LHS, RHS, Loc, CompLHSTy);
     if (CompLHSTy)
       *CompLHSTy = compType;
     return compType;
@@ -12278,96 +12109,6 @@ QualType Sema::CheckVectorLogicalOperands(ExprResult &LHS, ExprResult &RHS,
   return GetSignedVectorType(LHS.get()->getType());
 }
 
-QualType Sema::CheckMatrixLogicalOperands(ExprResult &LHS, ExprResult &RHS,
-                                          SourceLocation Loc,
-                                          BinaryOperatorKind Opc) {
-  SemaRef.Diag(Loc, diag::err_matrix_logical_operations_supported_for_hlsl);
-  return QualType();
-}
-
-QualType Sema::CheckMatrixElementwiseOperands(ExprResult &LHS, ExprResult &RHS,
-                                              SourceLocation Loc,
-                                              bool IsCompAssign) {
-  if (!IsCompAssign) {
-    LHS = DefaultFunctionArrayLvalueConversion(LHS.get());
-    if (LHS.isInvalid())
-      return QualType();
-  }
-  RHS = DefaultFunctionArrayLvalueConversion(RHS.get());
-  if (RHS.isInvalid())
-    return QualType();
-
-  // For conversion purposes, we ignore any qualifiers.
-  // For example, "const float" and "float" are equivalent.
-  QualType LHSType = LHS.get()->getType().getUnqualifiedType();
-  QualType RHSType = RHS.get()->getType().getUnqualifiedType();
-
-  const MatrixType *LHSMatType = LHSType->getAs<MatrixType>();
-  const MatrixType *RHSMatType = RHSType->getAs<MatrixType>();
-  assert((LHSMatType || RHSMatType) && "At least one operand must be a matrix");
-
-  if (Context.hasSameType(LHSType, RHSType))
-    return Context.getCommonSugaredType(LHSType, RHSType);
-
-  // Type conversion may change LHS/RHS. Keep copies to the original results, in
-  // case we have to return InvalidOperands.
-  ExprResult OriginalLHS = LHS;
-  ExprResult OriginalRHS = RHS;
-  if (LHSMatType && !RHSMatType) {
-    RHS = tryConvertExprToType(RHS.get(), LHSMatType->getElementType());
-    if (!RHS.isInvalid())
-      return LHSType;
-
-    return InvalidOperands(Loc, OriginalLHS, OriginalRHS);
-  }
-
-  if (!LHSMatType && RHSMatType) {
-    LHS = tryConvertExprToType(LHS.get(), RHSMatType->getElementType());
-    if (!LHS.isInvalid())
-      return RHSType;
-    return InvalidOperands(Loc, OriginalLHS, OriginalRHS);
-  }
-
-  return InvalidOperands(Loc, LHS, RHS);
-}
-
-QualType Sema::CheckMatrixMultiplyOperands(ExprResult &LHS, ExprResult &RHS,
-                                           SourceLocation Loc,
-                                           bool IsCompAssign) {
-  if (!IsCompAssign) {
-    LHS = DefaultFunctionArrayLvalueConversion(LHS.get());
-    if (LHS.isInvalid())
-      return QualType();
-  }
-  RHS = DefaultFunctionArrayLvalueConversion(RHS.get());
-  if (RHS.isInvalid())
-    return QualType();
-
-  auto *LHSMatType = LHS.get()->getType()->getAs<ConstantMatrixType>();
-  auto *RHSMatType = RHS.get()->getType()->getAs<ConstantMatrixType>();
-  assert((LHSMatType || RHSMatType) && "At least one operand must be a matrix");
-
-  if (LHSMatType && RHSMatType) {
-    if (LHSMatType->getNumColumns() != RHSMatType->getNumRows())
-      return InvalidOperands(Loc, LHS, RHS);
-
-    if (Context.hasSameType(LHSMatType, RHSMatType))
-      return Context.getCommonSugaredType(
-          LHS.get()->getType().getUnqualifiedType(),
-          RHS.get()->getType().getUnqualifiedType());
-
-    QualType LHSELTy = LHSMatType->getElementType(),
-             RHSELTy = RHSMatType->getElementType();
-    if (!Context.hasSameType(LHSELTy, RHSELTy))
-      return InvalidOperands(Loc, LHS, RHS);
-
-    return Context.getConstantMatrixType(
-        Context.getCommonSugaredType(LHSELTy, RHSELTy),
-        LHSMatType->getNumRows(), RHSMatType->getNumColumns());
-  }
-  return CheckMatrixElementwiseOperands(LHS, RHS, Loc, IsCompAssign);
-}
-
 static bool isLegalBoolVectorBinaryOp(BinaryOperatorKind Opc) {
   switch (Opc) {
   default:
@@ -12454,10 +12195,6 @@ inline QualType Sema::CheckLogicalOperands(ExprResult &LHS, ExprResult &RHS,
   if (LHS.get()->getType()->isVectorType() ||
       RHS.get()->getType()->isVectorType())
     return CheckVectorLogicalOperands(LHS, RHS, Loc, Opc);
-
-  if (LHS.get()->getType()->isConstantMatrixType() ||
-      RHS.get()->getType()->isConstantMatrixType())
-    return CheckMatrixLogicalOperands(LHS, RHS, Loc, Opc);
 
   bool EnumConstantInBoolContext = false;
   for (const ExprResult &HS : {LHS, RHS}) {
@@ -13281,8 +13018,7 @@ enum {
   AO_Vector_Element = 1,
   AO_Property_Expansion = 2,
   AO_Register_Variable = 3,
-  AO_Matrix_Element = 4,
-  AO_No_Error = 5
+  AO_No_Error = 4
 };
 }
 /// Diagnose invalid operand for address of operations.
@@ -13471,9 +13207,6 @@ QualType Sema::CheckAddressOfOperand(ExprResult &OrigOp, SourceLocation OpLoc) {
   } else if (op->getObjectKind() == OK_VectorComponent) {
     // The operand cannot be an element of a vector
     AddressOfError = AO_Vector_Element;
-  } else if (op->getObjectKind() == OK_MatrixComponent) {
-    // The operand cannot be an element of a matrix.
-    AddressOfError = AO_Matrix_Element;
   } else if (dcl) { // C99 6.5.3.2p1
     // We have an lvalue with a decl. Make sure the decl is not declared
     // with the register storage-class specifier.
@@ -19846,13 +19579,6 @@ ExprResult Sema::CheckPlaceholderExpr(Expr *E) {
     }
 
     Diag(E->getBeginLoc(), diag::err_builtin_fn_use);
-    return ExprError();
-  }
-
-  case BuiltinType::IncompleteMatrixIdx: {
-    auto *MS = cast<MatrixSubscriptExpr>(E->IgnoreParens());
-    // At this point, we know there was no second [] to complete the operator.
-    Diag(MS->getRowIdx()->getBeginLoc(), diag::err_matrix_incomplete_index);
     return ExprError();
   }
 

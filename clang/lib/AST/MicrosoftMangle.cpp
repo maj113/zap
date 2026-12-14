@@ -2124,11 +2124,6 @@ void MicrosoftCXXNameMangler::mangleTemplateArgValue(QualType T,
     return;
   }
 
-  case APValue::Matrix: {
-    Error("template argument (value type: matrix)");
-    return;
-  }
-
   case APValue::AddrLabelDiff: {
     Error("template argument (value type: address label diff)");
     return;
@@ -3630,30 +3625,6 @@ void MicrosoftCXXNameMangler::mangleType(const DependentVectorType *T,
 void MicrosoftCXXNameMangler::mangleType(const DependentSizedExtVectorType *T,
                                          Qualifiers, SourceRange Range) {
   Error(Range.getBegin(), "dependent-sized extended vector type") << Range;
-}
-
-void MicrosoftCXXNameMangler::mangleType(const ConstantMatrixType *T,
-                                         Qualifiers quals, SourceRange Range) {
-  QualType EltTy = T->getElementType();
-
-  llvm::SmallString<64> TemplateMangling;
-  llvm::raw_svector_ostream Stream(TemplateMangling);
-  MicrosoftCXXNameMangler Extra(Context, Stream);
-
-  Stream << "?$";
-
-  Extra.mangleSourceName("__matrix");
-  Extra.mangleType(EltTy, Range, QMM_Escape);
-
-  Extra.mangleIntegerLiteral(llvm::APSInt::getUnsigned(T->getNumRows()));
-  Extra.mangleIntegerLiteral(llvm::APSInt::getUnsigned(T->getNumColumns()));
-
-  mangleArtificialTagType(TagTypeKind::Struct, TemplateMangling, {"__clang"});
-}
-
-void MicrosoftCXXNameMangler::mangleType(const DependentSizedMatrixType *T,
-                                         Qualifiers quals, SourceRange Range) {
-  Error(Range.getBegin(), "dependent-sized matrix type") << Range;
 }
 
 void MicrosoftCXXNameMangler::mangleType(const DependentAddressSpaceType *T,

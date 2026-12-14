@@ -20,7 +20,6 @@
 #include "clang/AST/APValue.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Attr.h"
-#include "clang/AST/MatrixUtils.h"
 #include "clang/AST/RecordLayout.h"
 #include "clang/AST/StmtVisitor.h"
 #include "clang/Basic/Builtins.h"
@@ -1374,7 +1373,6 @@ public:
     case CK_FixedPointToBoolean:
     case CK_FixedPointToIntegral:
     case CK_IntegralToFixedPoint:
-    case CK_MatrixCast:
       return nullptr;
     }
     llvm_unreachable("Invalid CastKind");
@@ -2054,26 +2052,6 @@ llvm::Constant *ConstantEmitter::emitForMemory(CodeGenModule &CGM,
     }
   }
 
-  if (destType->isConstantMatrixType() &&
-      isMatrixRowMajor(CGM.getLangOpts(), destType)) {
-    const auto *MT = destType->castAs<ConstantMatrixType>();
-    SmallVector<llvm::Constant *, 16> Inits(MT->getNumElementsFlattened());
-    for (unsigned Row = 0; Row != MT->getNumRows(); ++Row)
-      for (unsigned Col = 0; Col != MT->getNumColumns(); ++Col)
-        Inits[MT->getRowMajorFlattenedIndex(Row, Col)] =
-            C->getAggregateElement(MT->getColumnMajorFlattenedIndex(Row, Col));
-    llvm::Constant *MemoryValue = llvm::ConstantVector::get(Inits);
-    if (destType->isConstantMatrixBoolType()) {
-      llvm::Constant *Res = llvm::ConstantFoldCastOperand(
-          llvm::Instruction::ZExt, MemoryValue,
-          CGM.getTypes().convertTypeForLoadStore(destType),
-          CGM.getDataLayout());
-      assert(Res && "Constant folding must succeed");
-      return Res;
-    }
-    return MemoryValue;
-  }
-
   return C;
 }
 
@@ -2525,32 +2503,6 @@ ConstantEmitter::tryEmitPrivate(const APValue &Value, QualType DestType,
             DestType->castAs<VectorType>()->getElementType()));
       else
         llvm_unreachable("unsupported vector element type");
-    }
-    return llvm::ConstantVector::get(Inits);
-  }
-  case APValue::Matrix: {
-    const auto *MT = DestType->castAs<ConstantMatrixType>();
-    unsigned NumRows = Value.getMatrixNumRows();
-    unsigned NumCols = Value.getMatrixNumColumns();
-    unsigned NumElts = NumRows * NumCols;
-    SmallVector<llvm::Constant *, 16> Inits(NumElts);
-
-    for (unsigned Row = 0; Row != NumRows; ++Row) {
-      for (unsigned Col = 0; Col != NumCols; ++Col) {
-        const APValue &Elt = Value.getMatrixElt(Row, Col);
-        unsigned Idx = MT->getColumnMajorFlattenedIndex(Row, Col);
-        if (Elt.isInt())
-          Inits[Idx] =
-              llvm::ConstantInt::get(CGM.getLLVMContext(), Elt.getInt());
-        else if (Elt.isFloat())
-          Inits[Idx] =
-              llvm::ConstantFP::get(CGM.getLLVMContext(), Elt.getFloat());
-        else if (Elt.isIndeterminate())
-          Inits[Idx] = llvm::PoisonValue::get(
-              CGM.getTypes().ConvertType(MT->getElementType()));
-        else
-          llvm_unreachable("unsupported matrix element type");
-      }
     }
     return llvm::ConstantVector::get(Inits);
   }

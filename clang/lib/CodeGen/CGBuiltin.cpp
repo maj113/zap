@@ -31,7 +31,6 @@
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/IntrinsicsX86.h"
-#include "llvm/IR/MatrixBuilder.h"
 #include "llvm/Support/ConvertUTF.h"
 #include "llvm/Support/ScopedPrinter.h"
 #include <algorithm>
@@ -3997,8 +3996,6 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
 
     if (auto *VecTy = QT->getAs<VectorType>())
       QT = VecTy->getElementType();
-    else if (auto *MatTy = QT->getAs<ConstantMatrixType>())
-      QT = MatTy->getElementType();
     if (QT->isIntegerType())
       Result = Builder.CreateBinaryIntrinsic(
           Intrinsic::abs, EmitScalarExpr(E->getArg(0)), Builder.getFalse(),
@@ -4213,51 +4210,6 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
       cast<llvm::CallBase>(Reduce)->setFastMathFlags(FMF);
     }
     return RValue::get(Reduce);
-  }
-
-  case Builtin::BI__builtin_matrix_transpose: {
-    auto *MatrixTy = E->getArg(0)->getType()->castAs<ConstantMatrixType>();
-    Value *MatValue = EmitScalarExpr(E->getArg(0));
-    MatrixBuilder MB(Builder);
-    Value *Result = MB.CreateMatrixTranspose(MatValue, MatrixTy->getNumRows(),
-                                             MatrixTy->getNumColumns());
-    return RValue::get(Result);
-  }
-
-  case Builtin::BI__builtin_matrix_column_major_load: {
-    MatrixBuilder MB(Builder);
-    // Emit everything that isn't dependent on the first parameter type
-    Value *Stride = EmitScalarExpr(E->getArg(3));
-    const auto *ResultTy = E->getType()->getAs<ConstantMatrixType>();
-    auto *PtrTy = E->getArg(0)->getType()->getAs<PointerType>();
-    assert(PtrTy && "arg0 must be of pointer type");
-    bool IsVolatile = PtrTy->getPointeeType().isVolatileQualified();
-
-    Address Src = EmitPointerWithAlignment(E->getArg(0));
-    Value *Result = MB.CreateColumnMajorLoad(
-        Src.getElementType(), Src.emitRawPointer(*this),
-        Align(Src.getAlignment().getQuantity()), Stride, IsVolatile,
-        ResultTy->getNumRows(), ResultTy->getNumColumns(), "matrix");
-    return RValue::get(Result);
-  }
-
-  case Builtin::BI__builtin_matrix_column_major_store: {
-    MatrixBuilder MB(Builder);
-    Value *Matrix = EmitScalarExpr(E->getArg(0));
-    Address Dst = EmitPointerWithAlignment(E->getArg(1));
-    Value *Stride = EmitScalarExpr(E->getArg(2));
-
-    const auto *MatrixTy = E->getArg(0)->getType()->getAs<ConstantMatrixType>();
-    auto *PtrTy = E->getArg(1)->getType()->getAs<PointerType>();
-    assert(PtrTy && "arg1 must be of pointer type");
-    bool IsVolatile = PtrTy->getPointeeType().isVolatileQualified();
-
-    Value *Result = MB.CreateColumnMajorStore(
-        Matrix, Dst.emitRawPointer(*this),
-        Align(Dst.getAlignment().getQuantity()), Stride, IsVolatile,
-        MatrixTy->getNumRows(), MatrixTy->getNumColumns());
-    addInstToNewSourceAtom(cast<Instruction>(Result), Matrix);
-    return RValue::get(Result);
   }
 
   case Builtin::BI__builtin_masked_load:

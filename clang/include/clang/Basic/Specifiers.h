@@ -147,10 +147,7 @@ namespace clang {
     OK_BitField,
 
     /// A vector component is an element or range of elements of a vector.
-    OK_VectorComponent,
-
-    /// A matrix component is a single element or range of elements of a matrix.
-    OK_MatrixComponent
+    OK_VectorComponent
   };
 
   /// The reason why a DeclRefExpr does not constitute an odr-use.

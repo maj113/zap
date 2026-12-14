@@ -419,15 +419,5 @@ Descriptor *Program::createDescriptor(DeclOrExpr D, const Type *Ty,
                               IsTemporary, IsMutable, IsVolatile);
   }
 
-  // Same with constant matrix types.
-  if (const auto *MT = Ty->getAs<ConstantMatrixType>()) {
-    OptPrimType ElemTy = Ctx.classify(MT->getElementType());
-    if (!ElemTy)
-      return nullptr;
-
-    return allocateDescriptor(D, MT, *ElemTy, MT->getNumElementsFlattened(),
-                              IsConst, IsTemporary, IsMutable, IsVolatile);
-  }
-
   return nullptr;
 }
