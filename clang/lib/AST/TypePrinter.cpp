@@ -1652,9 +1652,6 @@ void TypePrinter::printAttributedBefore(const AttributedType *T,
       T->getAttrKind() == attr::ObjCOwnership)
     return printBefore(T->getEquivalentType(), OS);
 
-  if (T->getAttrKind() == attr::ObjCKindOf)
-    OS << "__kindof ";
-
   if (T->getAttrKind() == attr::PreserveNone) {
     OS << "__attribute__((preserve_none)) ";
     spaceBeforePlaceHolder(OS);
@@ -1715,7 +1712,7 @@ void TypePrinter::printAttributedAfter(const AttributedType *T,
 
   // Some attributes are printed as qualifiers before the type, so we have
   // nothing left to do.
-  if (T->getAttrKind() == attr::ObjCKindOf || T->isMSTypeSpec() ||
+  if (T->isMSTypeSpec() ||
       T->getImmediateNullability())
     return;
 
@@ -1798,7 +1795,6 @@ void TypePrinter::printAttributedAfter(const AttributedType *T,
   case attr::TypeNullUnspecified:
   case attr::ObjCGC:
   case attr::ObjCInertUnsafeUnretained:
-  case attr::ObjCKindOf:
   case attr::ObjCOwnership:
   case attr::Ptr32:
   case attr::Ptr64:

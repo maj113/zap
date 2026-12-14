@@ -1707,12 +1707,6 @@ def ReturnsNonNull : InheritableAttr {
   let Subjects = SubjectList<[Function]>;
 }
 
-def CalledOnce : Attr {
-  let Spellings = [Clang<"called_once">];
-  let Subjects = SubjectList<[ParmVar]>;
-  let LangOpts = [ObjC];
-}
-
 // pass_object_size(N) indicates that the parameter should have
 // __builtin_object_size with Type=N evaluated on the parameter at the callsite.
 def PassObjectSize : InheritableParamAttr {
@@ -1793,10 +1787,6 @@ def SizedByOrNull : DeclOrTypeAttr {
 // qualifier is as an ObjCOwnership attribute with Kind == "none".
 def ObjCInertUnsafeUnretained : TypeAttr {
   let Spellings = [CustomKeyword<"__unsafe_unretained">];
-}
-
-def ObjCKindOf : TypeAttr {
-  let Spellings = [CustomKeyword<"__kindof">];
 }
 
 def NoEscape : Attr {

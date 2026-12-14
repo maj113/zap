@@ -1586,7 +1586,6 @@ private:
   /// [C11]   alignment-specifier declaration-specifiers[opt]
   /// [GNU]   attributes declaration-specifiers[opt]
   /// [Clang] '__module_private__' declaration-specifiers[opt]
-  /// [ObjC1] '__kindof' declaration-specifiers[opt]
   ///
   ///       storage-class-specifier: [C99 6.7.1]
   ///         'typedef'

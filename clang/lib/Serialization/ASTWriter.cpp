@@ -2201,8 +2201,7 @@ namespace {
 bool IsInterestingIdentifier(const IdentifierInfo *II, uint64_t MacroOffset) {
   bool IsInteresting =
       II->getNotableIdentifierID() != tok::NotableIdentifierKind::not_notable ||
-      II->getBuiltinID() != Builtin::ID::NotBuiltin ||
-      II->getObjCKeywordID() != tok::ObjCKeywordKind::objc_not_keyword;
+      II->getBuiltinID() != Builtin::ID::NotBuiltin;
   if (MacroOffset ||
       (II->hasMacroDefinition() &&
        II->hasFETokenInfoChangedSinceDeserialization()) ||
@@ -2292,8 +2291,9 @@ public:
     }
 
     LE.write<IdentifierID>((ID << 1) | 0x01);
-    uint32_t Bits = (uint32_t)II->getObjCOrBuiltinID();
-    assert((Bits & 0xffff) == Bits && "ObjCOrBuiltinID too big for ASTReader.");
+    uint32_t Bits = (uint32_t)II->getInterestingIdentifierID();
+    assert((Bits & 0xffff) == Bits &&
+           "InterestingIdentifierID too big for ASTReader.");
     LE.write<uint16_t>(Bits);
     Bits = 0;
     bool HasMacroDefinition =

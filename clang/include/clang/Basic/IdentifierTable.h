@@ -94,18 +94,13 @@ enum { IdentifierInfoAlignment = 8 };
 static constexpr int InterestingIdentifierBits = 16;
 
 /// The "layout" of InterestingIdentifier is:
-///  - ObjCKeywordKind enumerators
 ///  - NotableIdentifierKind enumerators
 ///  - Builtin::ID enumerators
 ///  - NotInterestingIdentifier
 enum class InterestingIdentifier {
-#define OBJC_AT_KEYWORD(X) objc_##X,
-#include "clang/Basic/TokenKinds.def"
-  NUM_OBJC_KEYWORDS,
-
 #define NOTABLE_IDENTIFIER(X) X,
 #include "clang/Basic/TokenKinds.def"
-  NUM_OBJC_KEYWORDS_AND_NOTABLE_IDENTIFIERS,
+  NUM_NOTABLE_IDENTIFIERS,
 
   NotBuiltin,
 #define GET_BUILTIN_ENUMERATORS
@@ -340,27 +335,10 @@ public:
   /// For example, "define" will return tok::pp_define.
   tok::PPKeywordKind getPPKeywordID() const;
 
-  /// Return the Objective-C keyword ID for the this identifier.
-  ///
-  /// For example, 'class' will return tok::objc_class if ObjC is enabled.
-  tok::ObjCKeywordKind getObjCKeywordID() const {
-    assert(0 == llvm::to_underlying(InterestingIdentifier::objc_not_keyword));
-    auto Value = static_cast<InterestingIdentifier>(InterestingIdentifierID);
-    if (Value < InterestingIdentifier::NUM_OBJC_KEYWORDS)
-      return static_cast<tok::ObjCKeywordKind>(InterestingIdentifierID);
-    return tok::objc_not_keyword;
-  }
-  void setObjCKeywordID(tok::ObjCKeywordKind ID) {
-    assert(0 == llvm::to_underlying(InterestingIdentifier::objc_not_keyword));
-    InterestingIdentifierID = ID;
-    assert(getObjCKeywordID() == ID && "ID too large for field!");
-  }
-
   /// Return a value indicating whether this is a builtin function.
   unsigned getBuiltinID() const {
     auto Value = static_cast<InterestingIdentifier>(InterestingIdentifierID);
-    if (Value >
-            InterestingIdentifier::NUM_OBJC_KEYWORDS_AND_NOTABLE_IDENTIFIERS &&
+    if (Value > InterestingIdentifier::NUM_NOTABLE_IDENTIFIERS &&
         Value != InterestingIdentifier::NotInterestingIdentifier) {
       auto FirstBuiltin =
           llvm::to_underlying(InterestingIdentifier::NotBuiltin);
@@ -381,26 +359,22 @@ public:
 
   tok::NotableIdentifierKind getNotableIdentifierID() const {
     auto Value = static_cast<InterestingIdentifier>(InterestingIdentifierID);
-    if (Value > InterestingIdentifier::NUM_OBJC_KEYWORDS &&
-        Value <
-            InterestingIdentifier::NUM_OBJC_KEYWORDS_AND_NOTABLE_IDENTIFIERS) {
-      auto FirstNotableIdentifier =
-          1 + llvm::to_underlying(InterestingIdentifier::NUM_OBJC_KEYWORDS);
-      return static_cast<tok::NotableIdentifierKind>(InterestingIdentifierID -
-                                                     FirstNotableIdentifier);
-    }
+    if (Value < InterestingIdentifier::NUM_NOTABLE_IDENTIFIERS)
+      return static_cast<tok::NotableIdentifierKind>(InterestingIdentifierID);
     return tok::not_notable;
   }
   void setNotableIdentifierID(unsigned ID) {
     assert(ID != tok::not_notable);
-    auto FirstNotableIdentifier =
-        1 + llvm::to_underlying(InterestingIdentifier::NUM_OBJC_KEYWORDS);
-    InterestingIdentifierID = ID + FirstNotableIdentifier;
+    InterestingIdentifierID = ID;
     assert(getNotableIdentifierID() == ID && "ID too large for field!");
   }
 
-  unsigned getObjCOrBuiltinID() const { return InterestingIdentifierID; }
-  void setObjCOrBuiltinID(unsigned ID) { InterestingIdentifierID = ID; }
+  unsigned getInterestingIdentifierID() const {
+    return InterestingIdentifierID;
+  }
+  void setInterestingIdentifierID(unsigned ID) {
+    InterestingIdentifierID = ID;
+  }
 
   /// get/setExtension - Initialize information about whether or not this
   /// language token is an extension.  This controls extension warnings, and is

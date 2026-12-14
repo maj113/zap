@@ -5286,7 +5286,6 @@ recurse:
     Out << 'E';
     break;
 
-  // FIXME. __objc_yes/__objc_no are mangled same as true/false
   case Expr::CXXBoolLiteralExprClass:
     // <expr-primary>
     Out << "Lb";

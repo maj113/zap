@@ -1159,7 +1159,6 @@ Parser::isCXXDeclarationSpecifier(ImplicitTypenameContext AllowImplicitTypename,
   case tok::kw__Nullable:
   case tok::kw__Nullable_result:
   case tok::kw__Null_unspecified:
-  case tok::kw___kindof:
     return TPResult::True;
 
     // WebAssemblyFuncref

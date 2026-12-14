@@ -717,9 +717,6 @@ static void distributeTypeAttrsFromDeclarator(TypeProcessingState &state,
 
     NULLABILITY_TYPE_ATTRS_CASELIST:
       // Nullability specifiers cannot go after the declarator-id.
-
-    // Objective-C __kindof does not get distributed.
-    case ParsedAttr::AT_ObjCKindOf:
       continue;
 
     default:
@@ -6658,15 +6655,6 @@ bool Sema::CheckVarDeclSizeAddressSpace(const VarDecl *VD, LangAS AS) {
   return true;
 }
 
-/// Check the application of the Objective-C '__kindof' qualifier to
-/// the given type.
-static bool checkObjCKindOfType(TypeProcessingState &state, QualType &type,
-                                ParsedAttr &attr) {
-  // There are no Objective-C object types to apply __kindof to.
-  state.getSema().Diag(attr.getLoc(), diag::err_objc_kindof_nonobject) << type;
-  return true;
-}
-
 /// Distribute a nullability type attribute that cannot be applied to
 /// the type specifier to a pointer, block pointer, or member pointer
 /// declarator, complaining if necessary.
@@ -7861,28 +7849,6 @@ static void processTypeAttrs(TypeProcessingState &state, QualType &type,
 
         attr.setUsedAsTypeAttr();
       }
-      break;
-
-    case ParsedAttr::AT_ObjCKindOf:
-      // '__kindof' must be part of the decl-specifiers.
-      switch (TAL) {
-      case TAL_DeclSpec:
-        break;
-
-      case TAL_DeclChunk:
-      case TAL_DeclName:
-        state.getSema().Diag(attr.getLoc(),
-                             diag::err_objc_kindof_wrong_position)
-            << FixItHint::CreateRemoval(attr.getLoc())
-            << FixItHint::CreateInsertion(
-                   state.getDeclarator().getDeclSpec().getBeginLoc(),
-                   "__kindof ");
-        break;
-      }
-
-      // Apply it regardless.
-      if (checkObjCKindOfType(state, type, attr))
-        attr.setInvalid();
       break;
 
     case ParsedAttr::AT_NoThrow:

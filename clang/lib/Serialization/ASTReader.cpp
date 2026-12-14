@@ -827,8 +827,7 @@ static bool isInterestingIdentifier(ASTReader &Reader, const IdentifierInfo &II,
                                     bool IsModule) {
   bool IsInteresting =
       II.getNotableIdentifierID() != tok::NotableIdentifierKind::not_notable ||
-      II.getBuiltinID() != Builtin::ID::NotBuiltin ||
-      II.getObjCKeywordID() != tok::ObjCKeywordKind::objc_not_keyword;
+      II.getBuiltinID() != Builtin::ID::NotBuiltin;
   return II.hadMacroDefinition() || II.isPoisoned() ||
          (!IsModule && IsInteresting) || II.hasRevertedTokenIDToIdentifier() ||
          (!(IsModule && Reader.getPreprocessor().getLangOpts().CPlusPlus) &&
@@ -889,7 +888,7 @@ IdentifierInfo *ASTIdentifierLookupTrait::ReadData(const internal_key_type& k,
     return II;
   }
 
-  unsigned ObjCOrBuiltinID =
+  unsigned InterestingIdentifierID =
       endian::readNext<uint16_t, llvm::endianness::little>(d);
   unsigned Bits = endian::readNext<uint16_t, llvm::endianness::little>(d);
   bool CPlusPlusOperatorKeyword = readBit(Bits);
@@ -905,7 +904,7 @@ IdentifierInfo *ASTIdentifierLookupTrait::ReadData(const internal_key_type& k,
   // Token IDs are read-only.
   if (HasRevertedTokenIDToIdentifier && II->getTokenID() != tok::identifier)
     II->revertTokenIDToIdentifier();
-  II->setObjCOrBuiltinID(ObjCOrBuiltinID);
+  II->setInterestingIdentifierID(InterestingIdentifierID);
   assert(II->isExtensionToken() == ExtensionToken &&
          "Incorrect extension token flag");
   (void)ExtensionToken;

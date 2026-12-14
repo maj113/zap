@@ -4163,26 +4163,6 @@ void Sema::LazyProcessLifetimeCaptureByParams(FunctionDecl *FD) {
   }
 }
 
-static bool isFunctionLike(const Type &T) {
-  // Check for explicit function types.
-  // 'called_once' is only supported in Objective-C and it has
-  // function pointers and block pointers.
-  return T.isFunctionPointerType() || T.isBlockPointerType();
-}
-
-/// Handle 'called_once' attribute.
-static void handleCalledOnceAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
-  // 'called_once' only applies to parameters representing functions.
-  QualType T = cast<ParmVarDecl>(D)->getType();
-
-  if (!isFunctionLike(*T)) {
-    S.Diag(AL.getLoc(), diag::err_called_once_attribute_wrong_type);
-    return;
-  }
-
-  D->addAttr(::new (S.Context) CalledOnceAttr(S.Context, AL));
-}
-
 static void handleTransparentUnionAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   // Try to find the underlying union declaration.
   RecordDecl *RD = nullptr;
@@ -6633,9 +6613,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
     break;
   case ParsedAttr::AT_LifetimeCaptureBy:
     handleLifetimeCaptureByAttr(S, D, AL);
-    break;
-  case ParsedAttr::AT_CalledOnce:
-    handleCalledOnceAttr(S, D, AL);
     break;
   case ParsedAttr::AT_GNUInline:
     handleGNUInlineAttr(S, D, AL);

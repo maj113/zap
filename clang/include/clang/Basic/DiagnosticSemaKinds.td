@@ -1246,11 +1246,6 @@ def err_duplicate_ivar_declaration : Error<
 
 def note_conv_function_declared_at : Note<"type conversion function declared here">;
 
-def err_objc_kindof_nonobject : Error<
-  "'__kindof' specifier cannot be applied to non-object type %0">;
-def err_objc_kindof_wrong_position : Error<
-  "'__kindof' type specifier must precede the declarator">;
-
 // C++ declarations
 def err_static_assert_expression_is_not_constant : Error<
   "static assertion expression is not an integral constant expression">;
@@ -4192,9 +4187,6 @@ def err_attribute_not_typedef_for_specialization
 def err_attribute_builtin_alias : Error<
   "%0 attribute can only be applied to a ARM, HLSL, SPIR-V or RISC-V builtin">;
 
-// called-once attribute diagnostics.
-def err_called_once_attribute_wrong_type : Error<
-  "'called_once' attribute only applies to function-like parameters">;
 
 // objc_bridge attribute diagnostics.
 

@@ -32,11 +32,11 @@
 
 using namespace clang;
 
-// A check to make sure the ObjCOrBuiltinID has sufficient room to store the
-// largest possible target/aux-target combination. If we exceed this, we likely
-// need to just change the ObjCOrBuiltinIDBits value in IdentifierTable.h.
+// A check to make sure the InterestingIdentifierID has sufficient room to store
+// the largest possible target/aux-target combination. If we exceed this, we
+// likely need to just change InterestingIdentifierBits in IdentifierTable.h.
 static_assert(2 * LargestBuiltinID < (2 << (InterestingIdentifierBits - 1)),
-              "Insufficient ObjCOrBuiltinID Bits");
+              "Insufficient InterestingIdentifierID Bits");
 
 //===----------------------------------------------------------------------===//
 // IdentifierTable Implementation
@@ -125,8 +125,6 @@ static KeywordStatus getKeywordStatusHelper(const LangOptions &LangOpts,
     if (LangOpts.Char8) return KS_Enabled;
     if (LangOpts.CPlusPlus20) return KS_Unknown;
     if (LangOpts.CPlusPlus) return KS_Future;
-    return KS_Unknown;
-  case KEYOBJC:
     return KS_Unknown;
   case KEYCOROUTINES:
     return LangOpts.Coroutines ? KS_Enabled : KS_Unknown;
