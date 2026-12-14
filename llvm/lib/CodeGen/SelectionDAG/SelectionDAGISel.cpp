@@ -91,7 +91,6 @@
 #include <cstdint>
 #include <iterator>
 #include <limits>
-#include <list>
 #include <memory>
 #include <optional>
 #include <string>
@@ -1805,16 +1804,19 @@ bool SelectionDAGISel::CheckOrMask(SDValue LHS, ConstantSDNode *RHS,
 /// by tblgen.  Others should not call it.
 void SelectionDAGISel::SelectInlineAsmMemoryOperands(
     SmallVectorImpl<SDValue> &Ops, const SDLoc &DL) {
-  // Change the vector of SDValue into a list of SDNodeHandle for x86 might call
-  // replaceAllUses when matching address.
+  // Hold the operands in SDNode handles, for x86 might call replaceAllUses
+  // when matching an address. A handle is a use of its value, so it needs a
+  // fixed address: they live in an arena for this call.
+  SpecificBumpPtrAllocator<HandleSDNode> HandleArena;
+  SmallVector<HandleSDNode *, 16> Handles;
+  auto AddHandle = [&](SDValue V) {
+    Handles.push_back(new (HandleArena.Allocate()) HandleSDNode(V));
+  };
 
-  std::list<HandleSDNode> Handles;
-
-  Handles.emplace_back(Ops[InlineAsm::Op_InputChain]); // 0
-  Handles.emplace_back(Ops[InlineAsm::Op_AsmString]);  // 1
-  Handles.emplace_back(Ops[InlineAsm::Op_MDNode]);     // 2, !srcloc
-  Handles.emplace_back(
-      Ops[InlineAsm::Op_ExtraInfo]); // 3 (SideEffect, AlignStack)
+  AddHandle(Ops[InlineAsm::Op_InputChain]); // 0
+  AddHandle(Ops[InlineAsm::Op_AsmString]);  // 1
+  AddHandle(Ops[InlineAsm::Op_MDNode]);     // 2, !srcloc
+  AddHandle(Ops[InlineAsm::Op_ExtraInfo]);  // 3 (SideEffect, AlignStack)
 
   unsigned i = InlineAsm::Op_FirstOperand, e = Ops.size();
   if (Ops[e - 1].getValueType() == MVT::Glue)
@@ -1824,9 +1826,8 @@ void SelectionDAGISel::SelectInlineAsmMemoryOperands(
     InlineAsm::Flag Flags(Ops[i]->getAsZExtVal());
     if (!Flags.isMemKind() && !Flags.isFuncKind()) {
       // Just skip over this operand, copying the operands verbatim.
-      Handles.insert(Handles.end(), Ops.begin() + i,
-                     Ops.begin() + i + Flags.getNumOperandRegisters() + 1);
-      i += Flags.getNumOperandRegisters() + 1;
+      for (unsigned E = i + Flags.getNumOperandRegisters() + 1; i != E; ++i)
+        AddHandle(Ops[i]);
     } else {
       assert(Flags.getNumOperandRegisters() == 1 &&
              "Memory operand with multiple values?");
@@ -1855,19 +1856,20 @@ void SelectionDAGISel::SelectInlineAsmMemoryOperands(
                                                 : InlineAsm::Kind::Func,
                               SelOps.size());
       Flags.setMemConstraint(ConstraintID);
-      Handles.emplace_back(CurDAG->getTargetConstant(Flags, DL, MVT::i32));
-      llvm::append_range(Handles, SelOps);
+      AddHandle(CurDAG->getTargetConstant(Flags, DL, MVT::i32));
+      for (SDValue V : SelOps)
+        AddHandle(V);
       i += 2;
     }
   }
 
   // Add the glue input back if present.
   if (e != Ops.size())
-    Handles.emplace_back(Ops.back());
+    AddHandle(Ops.back());
 
   Ops.clear();
-  for (auto &handle : Handles)
-    Ops.push_back(handle.getValue());
+  for (HandleSDNode *H : Handles)
+    Ops.push_back(H->getValue());
 }
 
 /// findNonImmUse - Return true if "Def" is a predecessor of "Root" via a path
