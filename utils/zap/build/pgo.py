@@ -190,7 +190,10 @@ def main():
     build = os.path.abspath(args.out)
     os.makedirs(build, exist_ok=True)
     if args.profile:
-        shutil.copyfile(args.profile, os.path.join(build, "zap.profdata"))
+        # The profile can already be the build's own (a rebuild with the profile of an earlier run).
+        profile = os.path.join(build, "zap.profdata")
+        if not (os.path.exists(profile) and os.path.samefile(args.profile, profile)):
+            shutil.copyfile(args.profile, profile)
     else:
         say("instrumented build (%.0f s)" % zap_build(os.path.join(build, "instrument"), args.jobs, ["instrument"]))
         profiles = train(build, args.refapp, args.jobs, runs)
