@@ -148,7 +148,6 @@ public:
 
   /// Check if the DebugLoc corresponds to an implicit code.
   LLVM_ABI bool isImplicitCode() const;
-  LLVM_ABI void setImplicitCode(bool ImplicitCode);
 
   bool operator==(const DebugLoc &DL) const { return Loc == DL.Loc; }
   bool operator!=(const DebugLoc &DL) const { return Loc != DL.Loc; }

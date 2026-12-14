@@ -270,25 +270,3 @@ ConstantFPRange::intersectWith(const ConstantFPRange &CR) const {
                          MayBeQNaN & CR.MayBeQNaN, MayBeSNaN & CR.MayBeSNaN);
 }
 
-/// Represent a contiguous range of values sharing the same sign.
-struct SameSignRange {
-  bool HasZero;
-  bool HasNonZero;
-  bool HasInf;
-  // The lower and upper bounds of the range (inclusive).
-  // The sign is dropped and infinities are excluded.
-  std::optional<std::pair<APFloat, APFloat>> FinitePart;
-
-  explicit SameSignRange(const APFloat &Lower, const APFloat &Upper)
-      : HasZero(Lower.isZero()), HasNonZero(!Upper.isZero()),
-        HasInf(Upper.isInfinity()) {
-    assert(!Lower.isNegative() && !Upper.isNegative() &&
-           "The sign should be dropped.");
-    assert(strictCompare(Lower, Upper) != APFloat::cmpGreaterThan &&
-           "Empty set.");
-    if (!Lower.isInfinity())
-      FinitePart = {Lower,
-                    HasInf ? APFloat::getLargest(Lower.getSemantics()) : Upper};
-  }
-};
-

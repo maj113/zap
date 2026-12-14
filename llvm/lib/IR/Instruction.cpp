@@ -582,16 +582,6 @@ bool Instruction::isExact() const {
   return cast<PossiblyExactOperator>(this)->isExact();
 }
 
-void Instruction::setFast(bool B) {
-  assert(isa<FPMathOperator>(this) && "setting fast-math flag on invalid op");
-  cast<FPMathOperator>(this)->setFast(B);
-}
-
-void Instruction::setHasAllowReassoc(bool B) {
-  assert(isa<FPMathOperator>(this) && "setting fast-math flag on invalid op");
-  cast<FPMathOperator>(this)->setHasAllowReassoc(B);
-}
-
 void Instruction::setHasNoNaNs(bool B) {
   assert(isa<FPMathOperator>(this) && "setting fast-math flag on invalid op");
   cast<FPMathOperator>(this)->setHasNoNaNs(B);
@@ -607,19 +597,9 @@ void Instruction::setHasNoSignedZeros(bool B) {
   cast<FPMathOperator>(this)->setHasNoSignedZeros(B);
 }
 
-void Instruction::setHasAllowReciprocal(bool B) {
-  assert(isa<FPMathOperator>(this) && "setting fast-math flag on invalid op");
-  cast<FPMathOperator>(this)->setHasAllowReciprocal(B);
-}
-
 void Instruction::setHasAllowContract(bool B) {
   assert(isa<FPMathOperator>(this) && "setting fast-math flag on invalid op");
   cast<FPMathOperator>(this)->setHasAllowContract(B);
-}
-
-void Instruction::setHasApproxFunc(bool B) {
-  assert(isa<FPMathOperator>(this) && "setting fast-math flag on invalid op");
-  cast<FPMathOperator>(this)->setHasApproxFunc(B);
 }
 
 void Instruction::setFastMathFlags(FastMathFlags FMF) {

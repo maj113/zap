@@ -91,36 +91,9 @@ bool DbgRecord::isIdenticalToWhenDefined(const DbgRecord &R) const {
   llvm_unreachable("unsupported DbgRecord kind");
 }
 
-DbgLabelRecord::DbgLabelRecord(MDNode *Label)
-    : DbgRecord(LabelKind, DebugLoc()), Label(Label) {
-  assert(Label && "Unexpected nullptr");
-  assert((isa<DILabel>(Label) || Label->isTemporary()) &&
-         "Label type must be or resolve to a DILabel");
-}
 DbgLabelRecord::DbgLabelRecord(DILabel *Label, DebugLoc DL)
     : DbgRecord(LabelKind, DL), Label(Label) {
   assert(Label && "Unexpected nullptr");
-}
-
-DbgLabelRecord *DbgLabelRecord::createUnresolvedDbgLabelRecord(MDNode *Label) {
-  return new DbgLabelRecord(Label);
-}
-
-DbgVariableRecord::DbgVariableRecord(DbgVariableRecord::LocationType Type,
-                                     Metadata *Val, MDNode *Variable,
-                                     MDNode *Expression, MDNode *AssignID,
-                                     Metadata *Address,
-                                     MDNode *AddressExpression)
-    : DbgRecord(ValueKind, DebugLoc()),
-      DebugValueUser({Val, Address, AssignID}), Type(Type), Variable(Variable),
-      Expression(Expression), AddressExpression(AddressExpression) {}
-
-DbgVariableRecord *DbgVariableRecord::createUnresolvedDbgVariableRecord(
-    DbgVariableRecord::LocationType Type, Metadata *Val, MDNode *Variable,
-    MDNode *Expression, MDNode *AssignID, Metadata *Address,
-    MDNode *AddressExpression) {
-  return new DbgVariableRecord(Type, Val, Variable, Expression, AssignID,
-                               Address, AddressExpression);
 }
 
 DbgVariableRecord *

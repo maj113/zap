@@ -4364,20 +4364,6 @@ Type *ScalarEvolution::getWiderType(Type *T1, Type *T2) const {
   return  getTypeSizeInBits(T1) >= getTypeSizeInBits(T2) ? T1 : T2;
 }
 
-bool ScalarEvolution::instructionCouldExistWithOperands(const SCEV *A,
-                                                        const SCEV *B) {
-  /// For a valid use point to exist, the defining scope of one operand
-  /// must dominate the other.
-  bool PreciseA, PreciseB;
-  auto *ScopeA = getDefiningScopeBound({A}, PreciseA);
-  auto *ScopeB = getDefiningScopeBound({B}, PreciseB);
-  if (!PreciseA || !PreciseB)
-    // Can't tell.
-    return false;
-  return (ScopeA == ScopeB) || DT.dominates(ScopeA, ScopeB) ||
-    DT.dominates(ScopeB, ScopeA);
-}
-
 const SCEV *ScalarEvolution::getCouldNotCompute() {
   return CouldNotCompute.get();
 }

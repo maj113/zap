@@ -62,11 +62,6 @@ bool DebugLoc::isImplicitCode() const {
   return true;
 }
 
-void DebugLoc::setImplicitCode(bool ImplicitCode) {
-  if (DILocation *Loc = get())
-    Loc->setImplicitCode(ImplicitCode);
-}
-
 DebugLoc DebugLoc::appendInlinedAt(const DebugLoc &DL, DILocation *InlinedAt,
                                    LLVMContext &Ctx,
                                    DenseMap<const MDNode *, MDNode *> &Cache) {
