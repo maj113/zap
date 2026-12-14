@@ -395,9 +395,13 @@ bool SelectionDAGISel::runOnMachineFunction(MachineFunction &mf) {
 
   SelectAllBasicBlocks(Fn);
 
-  // Release the function's scheduler.
-  delete Scheduler;
-  Scheduler = nullptr;
+  // Release the function's scheduler, keeping its unit buffer.
+  if (Scheduler) {
+    Scheduler->SUnits.clear();
+    SpareSUnits.swap(Scheduler->SUnits);
+    delete Scheduler;
+    Scheduler = nullptr;
+  }
 
   // Replace forward-declared registers with the registers containing
   // the desired value.
@@ -789,8 +793,10 @@ void SelectionDAGISel::CodeGenAndEmitDAG() {
             CurDAG->dump(DumpSortedDAG));
 
   // Schedule machine code.
-  if (!Scheduler)
+  if (!Scheduler) {
     Scheduler = CreateScheduler();
+    Scheduler->SUnits.swap(SpareSUnits);
+  }
   {
     Scheduler->Run(CurDAG, FuncInfo->MBB);
   }
