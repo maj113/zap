@@ -486,9 +486,7 @@ void AggExprEmitter::EmitArrayInit(Address DestPtr, llvm::ArrayType *AType,
       elementType.isTriviallyCopyableType(CGF.getContext())) {
     CodeGen::CodeGenModule &CGM = CGF.CGM;
     ConstantEmitter Emitter(CGF);
-    QualType GVArrayQTy = CGM.getContext().getAddrSpaceQualType(
-        CGM.getContext().removeAddrSpaceQualType(ArrayQTy),
-        CGM.GetGlobalConstantAddressSpace());
+    QualType GVArrayQTy = CGM.getContext().removeAddrSpaceQualType(ArrayQTy);
     LangAS AS = GVArrayQTy.getAddressSpace();
     if (llvm::Constant *C =
             Emitter.tryEmitForInitializer(ExprToVisit, AS, GVArrayQTy)) {

@@ -847,7 +847,7 @@ Address CodeGenModule::createUnnamedGlobalFrom(const VarDecl &D,
     bool isConstant = true;
     llvm::GlobalVariable *InsertBefore = nullptr;
     unsigned AS =
-        getContext().getTargetAddressSpace(GetGlobalConstantAddressSpace());
+        getContext().getTargetAddressSpace(LangAS::Default);
     SmallString<128> Name;
     llvm::raw_svector_ostream NameOS(Name);
     if (D.hasGlobalStorage()) {

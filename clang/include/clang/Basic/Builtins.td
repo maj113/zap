@@ -4718,12 +4718,6 @@ def BuiltinDumpStruct : Builtin {
   let Prototype = "void(...)";
 }
 
-def BuiltinPreserveAccessIndex : Builtin {
-  let Spellings = ["__builtin_preserve_access_index"];
-  let Attributes = [CustomTypeChecking];
-  let Prototype = "void(...)";
-}
-
 def IsAligned : Builtin {
   let Spellings = ["__builtin_is_aligned"];
   let Attributes = [NoThrow, Const, CustomTypeChecking, Constexpr];
