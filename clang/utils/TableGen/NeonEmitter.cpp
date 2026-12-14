@@ -40,14 +40,12 @@
 #include "llvm/TableGen/StringToOffsetTable.h"
 #include <algorithm>
 #include <cassert>
-#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <map>
 #include <optional>
 #include <set>
-#include <sstream>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -125,7 +123,7 @@ public:
     std::vector<TypeSpec> Ret;
     TypeSpec Acc;
     for (char I : Str.str()) {
-      if (islower(I)) {
+      if (isLower(I)) {
         Acc.push_back(I);
         Ret.push_back(TypeSpec(Acc));
         Acc.clear();
@@ -355,7 +353,8 @@ class Intrinsic {
   std::string VariablePostfix;
 
   NeonEmitter &Emitter;
-  std::stringstream OS;
+  std::string Text;
+  raw_string_ostream OS{Text};
 
   bool isBigEndianSafe() const {
     if (BigEndianSafe)
@@ -797,7 +796,7 @@ Type Type::fromTypedefName(StringRef Name) {
 
   unsigned I = 0;
   for (I = 0; I < Name.size(); ++I) {
-    if (!isdigit(Name[I]))
+    if (!isDigit(Name[I]))
       break;
   }
   Name.substr(0, I).getAsInteger(10, T.ElementBitwidth);
@@ -809,7 +808,7 @@ Type Type::fromTypedefName(StringRef Name) {
   if (Name.consume_front("x")) {
     unsigned I = 0;
     for (I = 0; I < Name.size(); ++I) {
-      if (!isdigit(Name[I]))
+      if (!isDigit(Name[I]))
         break;
     }
     unsigned NumLanes;
@@ -823,7 +822,7 @@ Type Type::fromTypedefName(StringRef Name) {
   if (Name.consume_front("x")) {
     unsigned I = 0;
     for (I = 0; I < Name.size(); ++I) {
-      if (!isdigit(Name[I]))
+      if (!isDigit(Name[I]))
         break;
     }
     Name.substr(0, I).getAsInteger(10, T.NumVectors);
@@ -1130,7 +1129,7 @@ std::string Intrinsic::mangleName(const std::string &Name,
 
   if (!typeCode.empty()) {
     // If the name ends with _xN (N = 2,3,4), insert the typeCode before _xN.
-    if (Name.size() >= 3 && isdigit(Name.back()) &&
+    if (Name.size() >= 3 && isDigit(Name.back()) &&
         Name[Name.length() - 2] == 'x' && Name[Name.length() - 3] == '_')
       S.insert(S.length() - 3, "_" + typeCode);
     else
@@ -1174,7 +1173,7 @@ std::string Intrinsic::replaceParamsIn(std::string S) {
   while (S.find('$') != std::string::npos) {
     size_t Pos = S.find('$');
     size_t End = Pos + 1;
-    while (isalpha(S[End]))
+    while (isAlpha(S[End]))
       ++End;
 
     std::string VarName = S.substr(Pos + 1, End - Pos - 1);
@@ -1863,7 +1862,7 @@ std::string Intrinsic::generate() {
   // Avoid duplicated code for big and little endian
   if (isBigEndianSafe()) {
     generateImpl(false, "", "");
-    return OS.str();
+    return Text;
   }
   // Little endian intrinsics are simple and don't require any argument
   // swapping.
@@ -1890,7 +1889,7 @@ std::string Intrinsic::generate() {
   }
   OS << "#endif\n\n";
 
-  return OS.str();
+  return Text;
 }
 
 void Intrinsic::generateImpl(bool ReverseArguments,
@@ -1941,7 +1940,7 @@ void Intrinsic::indexBody() {
   // -Wdeclaration-after-statement.
   emitReturnVarDecl();
   emitBody("");
-  OS.str("");
+  Text.clear();
 
   CurrentRecord = nullptr;
 }

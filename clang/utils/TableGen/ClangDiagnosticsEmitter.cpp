@@ -26,7 +26,6 @@
 #include "llvm/TableGen/Record.h"
 #include "llvm/TableGen/StringToOffsetTable.h"
 #include <algorithm>
-#include <cctype>
 #include <functional>
 #include <map>
 #include <optional>
@@ -869,14 +868,14 @@ public:
 };
 
 int DiagnosticTextBuilder::DiagText::parseModifier(StringRef &Text) const {
-  if (Text.empty() || !isdigit(Text[0]))
+  if (Text.empty() || !isDigit(Text[0]))
     Builder.PrintFatalError("expected modifier in diagnostic");
   int Val = 0;
   do {
     Val *= 10;
     Val += Text[0] - '0';
     Text = Text.drop_front();
-  } while (!Text.empty() && isdigit(Text[0]));
+  } while (!Text.empty() && isDigit(Text[0]));
   return Val;
 }
 
@@ -1035,12 +1034,12 @@ Piece *DiagnosticTextBuilder::DiagText::parseDiagText(StringRef &Text,
       ExpectAndConsume("}");
       if (!Text.empty()) {
         while (true) {
-          if (!isdigit(Text[0]))
+          if (!isDigit(Text[0]))
             break;
           Sub->Modifiers.push_back(parseModifier(Text));
           if (!Text.consume_front(","))
             break;
-          assert(!Text.empty() && isdigit(Text[0]) &&
+          assert(!Text.empty() && isDigit(Text[0]) &&
                  "expected another modifier");
         }
       }
@@ -1606,7 +1605,7 @@ static std::string getDiagCategoryEnum(StringRef name) {
     return "DiagCat_None";
   SmallString<256> enumName = StringRef("DiagCat_");
   for (char C : name)
-    enumName += isalnum(C) ? C : '_';
+    enumName += isAlnum(C) ? C : '_';
   return std::string(enumName);
 }
 

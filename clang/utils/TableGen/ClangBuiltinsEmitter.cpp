@@ -18,7 +18,6 @@
 #include "llvm/TableGen/Record.h"
 #include "llvm/TableGen/StringToOffsetTable.h"
 #include "llvm/TableGen/TableGenBackend.h"
-#include <sstream>
 
 using namespace llvm;
 
@@ -36,8 +35,8 @@ class HeaderNameParser {
 public:
   HeaderNameParser(const Record *Builtin) {
     for (char c : Builtin->getValueAsString("Header")) {
-      if (std::islower(c))
-        HeaderName += static_cast<char>(std::toupper(c));
+      if (isLower(c))
+        HeaderName += toUpper(c);
       else if (c == '.' || c == '_' || c == '/' || c == '-')
         HeaderName += '_';
       else

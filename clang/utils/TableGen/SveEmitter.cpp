@@ -32,7 +32,6 @@
 #include "llvm/TableGen/Record.h"
 #include "llvm/TableGen/StringToOffsetTable.h"
 #include <array>
-#include <cctype>
 #include <set>
 #include <string>
 #include <tuple>
@@ -1201,7 +1200,7 @@ void SVEEmitter::createIntrinsic(
   TypeSpec Acc;
   for (char I : Types) {
     Acc.push_back(I);
-    if (islower(I)) {
+    if (isLower(I)) {
       TypeSpecs.push_back(TypeSpec(Acc));
       Acc.clear();
     }
