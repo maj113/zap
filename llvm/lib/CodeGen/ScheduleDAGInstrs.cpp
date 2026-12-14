@@ -45,6 +45,7 @@
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Debug.h"
+#include "llvm/Support/DeferredObject.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/Format.h"
 #include "llvm/Support/raw_ostream.h"
@@ -937,13 +938,12 @@ void ScheduleDAGInstrs::buildSchedGraph(AAResults *AA,
   CurrentVRegDefs.setUniverse(NumVirtRegs);
   CurrentVRegUses.setUniverse(NumVirtRegs);
 
-  std::optional<BatchAAResults> BatchAA;
+  DeferredObject<BatchAAResults> BatchAA;
   if (UseAA && AA)
     BatchAA.emplace(*AA);
 
   ScheduleDAGDependencyBuilder DepBuilder(
-      *this, BatchAA.has_value() ? &BatchAA.value() : nullptr, RPTracker,
-      PDiffs, LIS);
+      *this, BatchAA ? &*BatchAA : nullptr, RPTracker, PDiffs, LIS);
   DepBuilder.buildDeps();
 
   Defs.clear();

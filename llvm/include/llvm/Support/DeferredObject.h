@@ -54,8 +54,14 @@ public:
     assert(Alive && "no object");
     return *reinterpret_cast<T *>(Storage);
   }
+  const T &get() const {
+    assert(Alive && "no object");
+    return *reinterpret_cast<const T *>(Storage);
+  }
   T &operator*() { return get(); }
+  const T &operator*() const { return get(); }
   T *operator->() { return &get(); }
+  const T *operator->() const { return &get(); }
 };
 
 } // namespace llvm

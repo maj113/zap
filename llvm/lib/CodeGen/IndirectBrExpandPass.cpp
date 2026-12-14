@@ -43,6 +43,7 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/CodeGen.h"
+#include "llvm/Support/DeferredObject.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/ScaledNumber.h"
 #include "llvm/Target/TargetMachine.h"
@@ -357,7 +358,7 @@ bool IndirectBrExpandLegacyPass::runOnFunction(Function &F) {
     return false;
   auto *TLI = STI.getTargetLowering();
 
-  std::optional<DomTreeUpdater> DTU;
+  DeferredObject<DomTreeUpdater> DTU;
   if (auto *DTWP = getAnalysisIfAvailable<DominatorTreeWrapperPass>())
     DTU.emplace(DTWP->getDomTree(), DomTreeUpdater::UpdateStrategy::Lazy);
 
