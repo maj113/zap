@@ -330,7 +330,13 @@ struct DevirtModule {
   IntegerType *const Int64Ty;
 
   const bool RemarksEnabled;
-  std::function<OptimizationRemarkEmitter &(Function &)> OREGetter;
+  // Fetches the remark emitter for a function from FAM.
+  struct OREGetterT {
+    FunctionAnalysisManager &FAM;
+    OptimizationRemarkEmitter &operator()(Function &F) const {
+      return FAM.getResult<OptimizationRemarkEmitterAnalysis>(F);
+    }
+  } OREGetter;
   MapVector<VTableSlot, VTableSlotInfo> CallSlots;
 
   // Calls that have already been optimized. We may add a call to multiple
@@ -360,9 +366,7 @@ struct DevirtModule {
         Int32Ty(Type::getInt32Ty(M.getContext())),
         Int64Ty(Type::getInt64Ty(M.getContext())),
         RemarksEnabled(areRemarksEnabled()),
-        OREGetter([&](Function &F) -> OptimizationRemarkEmitter & {
-          return FAM.getResult<OptimizationRemarkEmitterAnalysis>(F);
-        }) {}
+        OREGetter{FAM} {}
 
   bool areRemarksEnabled();
 
