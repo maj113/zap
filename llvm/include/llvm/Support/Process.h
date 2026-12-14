@@ -68,18 +68,6 @@ public:
     }
   }
 
-  /// This static function will set \p user_time to the amount of CPU time
-  /// spent in user (non-kernel) mode and \p sys_time to the amount of CPU
-  /// time spent in system (kernel) mode.  If the operating system does not
-  /// support collection of these metrics, a zero duration will be for both
-  /// values.
-  /// \param elapsed Returns the system_clock::now() giving current time
-  /// \param user_time Returns the current amount of user time for the process
-  /// \param sys_time Returns the current amount of system time for the process
-  LLVM_ABI static void GetTimeUsage(TimePoint<> &elapsed,
-                                    std::chrono::nanoseconds &user_time,
-                                    std::chrono::nanoseconds &sys_time);
-
   /// This function makes the necessary calls to the operating system to
   /// prevent core files or any other kind of large memory dumps that can
   /// occur when a program fails.
@@ -105,16 +93,6 @@ public:
   // guarantee that it will or will not be closed one way or the other!
   LLVM_ABI static std::error_code SafelyCloseFileDescriptor(int FD);
 
-  /// This function determines if the standard input is connected directly
-  /// to a user's input (keyboard probably), rather than coming from a file
-  /// or pipe.
-  LLVM_ABI static bool StandardInIsUserInput();
-
-  /// This function determines if the standard output is connected to a
-  /// "tty" or "console" window. That is, the output would be displayed to
-  /// the user rather than being put on a pipe or stored in a file.
-  LLVM_ABI static bool StandardOutIsDisplayed();
-
   /// This function determines if the standard error is connected to a
   /// "tty" or "console" window. That is, the output would be displayed to
   /// the user rather than being put on a pipe or stored in a file.
@@ -130,23 +108,11 @@ public:
   LLVM_ABI static bool FileDescriptorHasColors(int fd);
 
   /// This function determines the number of columns in the window
-  /// if standard output is connected to a "tty" or "console"
-  /// window. If standard output is not connected to a tty or
-  /// console, or if the number of columns cannot be determined,
-  /// this routine returns zero.
-  LLVM_ABI static unsigned StandardOutColumns();
-
-  /// This function determines the number of columns in the window
   /// if standard error is connected to a "tty" or "console"
   /// window. If standard error is not connected to a tty or
   /// console, or if the number of columns cannot be determined,
   /// this routine returns zero.
   LLVM_ABI static unsigned StandardErrColumns();
-
-  /// This function determines whether the terminal connected to standard
-  /// output supports colors. If standard output is not connected to a
-  /// terminal, this function returns false.
-  LLVM_ABI static bool StandardOutHasColors();
 
   /// This function determines whether the terminal connected to standard
   /// error supports colors. If standard error is not connected to a

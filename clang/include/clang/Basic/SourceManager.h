@@ -811,11 +811,6 @@ public:
     MainFileID = FID;
   }
 
-  /// Returns true when the given FileEntry corresponds to the main file.
-  ///
-  /// The main file should be set prior to calling this function.
-  bool isMainFile(const FileEntry &SourceFile);
-
   //===--------------------------------------------------------------------===//
   // Methods to create new FileID's and macro expansions.
   //===--------------------------------------------------------------------===//
@@ -844,11 +839,6 @@ public:
                       SrcMgr::CharacteristicKind FileCharacter = SrcMgr::C_User,
                       int LoadedID = 0, SourceLocation::UIntTy LoadedOffset = 0,
                       SourceLocation IncludeLoc = SourceLocation());
-
-  /// Get the FileID for \p SourceFile if it exists. Otherwise, create a
-  /// new FileID for the \p SourceFile.
-  FileID getOrCreateFileID(FileEntryRef SourceFile,
-                           SrcMgr::CharacteristicKind FileCharacter);
 
   /// Creates an expansion SLocEntry for the substitution of an argument into a
   /// function-like macro's body. Returns the start of the expansion.
@@ -916,9 +906,6 @@ public:
   ///
   /// This should be called before parsing has begun.
   OptionalFileEntryRef bypassFileContentsOverride(FileEntryRef File);
-
-  /// Specify that a file is transient.
-  void setFileIsTransient(FileEntryRef SourceFile);
 
   /// Specify that all files that are read during this compilation are
   /// transient.
@@ -1530,11 +1517,6 @@ public:
   std::pair<bool, bool>
   isInTheSameTranslationUnit(FileIDAndOffset &LOffs,
                              FileIDAndOffset &ROffs) const;
-
-  /// \param Loc a source location in a loaded AST (of a PCH/Module file).
-  /// \returns a FileID uniquely identifies the AST of a loaded
-  /// module/PCH where `Loc` is at.
-  FileID getUniqueLoadedASTFileID(SourceLocation Loc) const;
 
   /// Determines whether the two decomposed source location is in the same TU.
   bool isInTheSameTranslationUnitImpl(const FileIDAndOffset &LOffs,

@@ -37,18 +37,6 @@
 using namespace llvm;
 using namespace sys;
 
-static std::pair<std::chrono::microseconds, std::chrono::microseconds>
-getRUsageTimes() {
-#if defined(HAVE_GETRUSAGE)
-  struct rusage RU;
-  ::getrusage(RUSAGE_SELF, &RU);
-  return {toDuration(RU.ru_utime), toDuration(RU.ru_stime)};
-#else
-#warning Cannot get usage times on this platform
-  return {std::chrono::microseconds::zero(), std::chrono::microseconds::zero()};
-#endif
-}
-
 Process::Pid Process::getProcessId() {
   static_assert(sizeof(Pid) >= sizeof(pid_t),
                 "Process::Pid should be big enough to store pid_t");
@@ -73,13 +61,6 @@ Expected<unsigned> Process::getPageSize() {
   assert(page_size > 0 && "Page size cannot be 0");
   assert((page_size % 1024) == 0 && "Page size must be aligned by 1024");
   return static_cast<unsigned>(page_size);
-}
-
-void Process::GetTimeUsage(TimePoint<> &elapsed,
-                           std::chrono::nanoseconds &user_time,
-                           std::chrono::nanoseconds &sys_time) {
-  elapsed = std::chrono::system_clock::now();
-  std::tie(user_time, sys_time) = getRUsageTimes();
 }
 
 #if defined(HAVE_MACH_MACH_H)
@@ -240,14 +221,6 @@ std::error_code Process::SafelyCloseFileDescriptor(int FD) {
   return std::error_code(EC, std::generic_category());
 }
 
-bool Process::StandardInIsUserInput() {
-  return FileDescriptorIsDisplayed(STDIN_FILENO);
-}
-
-bool Process::StandardOutIsDisplayed() {
-  return FileDescriptorIsDisplayed(STDOUT_FILENO);
-}
-
 bool Process::StandardErrIsDisplayed() {
   return FileDescriptorIsDisplayed(STDERR_FILENO);
 }
@@ -283,13 +256,6 @@ static unsigned getColumns(int FileID) {
   return Columns;
 }
 
-unsigned Process::StandardOutColumns() {
-  if (!StandardOutIsDisplayed())
-    return 0;
-
-  return getColumns(0);
-}
-
 unsigned Process::StandardErrColumns() {
   if (!StandardErrIsDisplayed())
     return 0;
@@ -323,10 +289,6 @@ bool Process::FileDescriptorHasColors(int fd) {
   // A file descriptor has colors if it is displayed and the terminal has
   // colors.
   return FileDescriptorIsDisplayed(fd) && terminalHasColors();
-}
-
-bool Process::StandardOutHasColors() {
-  return FileDescriptorHasColors(STDOUT_FILENO);
 }
 
 bool Process::StandardErrHasColors() {

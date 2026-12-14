@@ -365,13 +365,6 @@ void SourceManager::clearIDTables() {
   Diag.ResetPragmas();
 }
 
-bool SourceManager::isMainFile(const FileEntry &SourceFile) {
-  assert(MainFileID.isValid() && "expected initialized SourceManager");
-  if (auto *FE = getFileEntryForID(MainFileID))
-    return FE->getUID() == SourceFile.getUID();
-  return false;
-}
-
 ContentCache &SourceManager::getOrCreateContentCache(FileEntryRef FileEnt,
                                                      bool isSystemFile) {
   // Do we already have information about this file?
@@ -560,16 +553,6 @@ FileID SourceManager::createFileID(const llvm::MemoryBufferRef &Buffer,
                       LoadedID, LoadedOffset, IncludeLoc);
 }
 
-/// Get the FileID for \p SourceFile if it exists. Otherwise, create a
-/// new FileID for the \p SourceFile.
-FileID
-SourceManager::getOrCreateFileID(FileEntryRef SourceFile,
-                                 SrcMgr::CharacteristicKind FileCharacter) {
-  FileID ID = translateFile(SourceFile);
-  return ID.isValid() ? ID : createFileID(SourceFile, SourceLocation(),
-					  FileCharacter);
-}
-
 /// createFileID - Create a new FileID for the specified ContentCache and
 /// include position.  This works regardless of whether the ContentCache
 /// corresponds to a file or some other input source.
@@ -697,10 +680,6 @@ SourceManager::bypassFileContentsOverride(FileEntryRef File) {
 
   (void)getOrCreateContentCache(*BypassFile);
   return BypassFile;
-}
-
-void SourceManager::setFileIsTransient(FileEntryRef File) {
-  getOrCreateContentCache(File).IsTransient = true;
 }
 
 std::optional<StringRef>
@@ -1637,24 +1616,6 @@ FileIDAndOffset SourceManager::getDecomposedIncludedLoc(FileID FID) const {
     DecompLoc = getDecomposedLoc(UpperLoc);
 
   return DecompLoc;
-}
-
-FileID SourceManager::getUniqueLoadedASTFileID(SourceLocation Loc) const {
-  assert(isLoadedSourceLocation(Loc) &&
-         "Must be a source location in a loaded PCH/Module file");
-
-  auto [FID, Ignore] = getDecomposedLoc(Loc);
-  // `LoadedSLocEntryAllocBegin` stores the sorted lowest FID of each loaded
-  // allocation. Later allocations have lower FileIDs. The call below is to find
-  // the lowest FID of a loaded allocation from any FID in the same allocation.
-  // The lowest FID is used to identify a loaded allocation.
-  const FileID *FirstFID =
-      llvm::lower_bound(LoadedSLocEntryAllocBegin, FID, std::greater<FileID>{});
-
-  assert(FirstFID &&
-         "The failure to find the first FileID of a "
-         "loaded AST from a loaded source location was unexpected.");
-  return *FirstFID;
 }
 
 bool SourceManager::isInTheSameTranslationUnitImpl(

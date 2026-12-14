@@ -66,13 +66,6 @@ enum class file_type {
   type_unknown
 };
 
-/// space_info - Self explanatory.
-struct space_info {
-  uint64_t capacity;
-  uint64_t free;
-  uint64_t available;
-};
-
 enum perms {
   no_perms = 0,
   owner_read = 0400,
@@ -174,12 +167,6 @@ public:
   file_type type() const { return Type; }
   perms permissions() const { return Perms; }
 
-  /// The file access time as reported from the underlying file system.
-  ///
-  /// Also see comments on \c getLastModificationTime() related to the precision
-  /// of the returned value.
-  LLVM_ABI TimePoint<> getLastAccessedTime() const;
-
   /// The file modification time as reported from the underlying file system.
   ///
   /// The returned value allows for nanosecond precision but the actual
@@ -253,7 +240,6 @@ public:
   #endif
 
   LLVM_ABI UniqueID getUniqueID() const;
-  LLVM_ABI uint32_t getLinkCount() const;
 };
 
 /// @}
@@ -337,16 +323,6 @@ LLVM_ABI std::error_code real_path(const Twine &path,
                                    SmallVectorImpl<char> &output,
                                    bool expand_tilde = false);
 
-/// Read the target of a symbolic link.
-///
-/// @param path The path of the symlink.
-/// @param output The location to store the symlink target.
-/// @returns errc::success if the symlink target has been stored in output,
-///          errc::invalid_argument if path is not a symbolic link, otherwise
-///          a platform-specific error_code.
-LLVM_ABI std::error_code readlink(const Twine &path,
-                                  SmallVectorImpl<char> &output);
-
 /// Expands ~ expressions to the user's home directory. On Unix ~user
 /// directories are resolved as well.
 ///
@@ -405,11 +381,6 @@ LLVM_ABI std::error_code copy_file(const Twine &From, int ToFD);
 /// @returns errc::success if \a path has been resized to \a size, otherwise a
 ///          platform-specific error_code.
 LLVM_ABI std::error_code resize_file(int FD, uint64_t Size);
-
-/// Resize path to size with sparse files explicitly enabled. It uses
-/// FSCTL_SET_SPARSE On Windows. This is the same as resize_file on
-/// non-Windows
-LLVM_ABI std::error_code resize_file_sparse(int FD, uint64_t Size);
 
 /// Resize \p FD to \p Size before mapping \a mapped_file_region::readwrite. On
 /// non-Windows, this calls \a resize_file(). On Windows, this is a no-op,
@@ -647,30 +618,6 @@ LLVM_ABI std::error_code status(file_t F, file_status &Result);
 /// A version for when a file descriptor is already available.
 LLVM_ABI std::error_code status(int FD, file_status &Result);
 
-/// Get file creation mode mask of the process.
-///
-/// @returns Mask reported by umask(2)
-/// @note There is no umask on Windows. This function returns 0 always
-///       on Windows. This function does not return an error_code because
-///       umask(2) never fails. It is not thread safe.
-LLVM_ABI unsigned getUmask();
-
-/// Set file permissions.
-///
-/// @param Path File to set permissions on.
-/// @param Permissions New file permissions.
-/// @returns errc::success if the permissions were successfully set, otherwise
-///          a platform-specific error_code.
-/// @note On Windows, all permissions except *_write are ignored. Using any of
-///       owner_write, group_write, or all_write will make the file writable.
-///       Otherwise, the file will be marked as read-only.
-LLVM_ABI std::error_code setPermissions(const Twine &Path, perms Permissions);
-
-/// Vesion of setPermissions accepting a file descriptor.
-/// TODO Delete the path based overload once we implement the FD based overload
-/// on Windows.
-LLVM_ABI std::error_code setPermissions(int FD, perms Permissions);
-
 /// Get file permissions.
 ///
 /// @param Path File to get permissions from.
@@ -711,40 +658,6 @@ inline ErrorOr<uint64_t> file_size(file_t FileHandle) {
   return Status.getSize();
 }
 #endif
-
-/// Set the file modification and access time.
-///
-/// @returns errc::success if the file times were successfully set, otherwise a
-///          platform-specific error_code or errc::function_not_supported on
-///          platforms where the functionality isn't available.
-LLVM_ABI std::error_code
-setLastAccessAndModificationTime(int FD, TimePoint<> AccessTime,
-                                 TimePoint<> ModificationTime);
-
-/// Simpler version that sets both file modification and access time to the same
-/// time.
-inline std::error_code setLastAccessAndModificationTime(int FD,
-                                                        TimePoint<> Time) {
-  return setLastAccessAndModificationTime(FD, Time, Time);
-}
-
-/// Set the file modification and access time, by path.
-///
-/// Works for both regular files and directories on all supported platforms.
-///
-/// @returns errc::success if the file times were successfully set, otherwise a
-///          platform-specific error_code or errc::function_not_supported on
-///          platforms where the functionality isn't available.
-LLVM_ABI std::error_code
-setLastAccessAndModificationTime(const Twine &Path, TimePoint<> AccessTime,
-                                 TimePoint<> ModificationTime);
-
-/// Simpler version that sets both file modification and access time to the same
-/// time.
-inline std::error_code setLastAccessAndModificationTime(const Twine &Path,
-                                                        TimePoint<> Time) {
-  return setLastAccessAndModificationTime(Path, Time, Time);
-}
 
 /// Is status available?
 ///
@@ -1049,14 +962,6 @@ LLVM_ABI std::error_code closeFD(int FD);
 /// Returns Invalid file_t when the stream is closed.
 LLVM_ABI file_t getStdinHandle();
 
-/// Return an open handle to standard out. On Unix, this is typically FD 1.
-/// Returns Invalid file_t when the stream is closed.
-LLVM_ABI file_t getStdoutHandle();
-
-/// Return an open handle to standard error. On Unix, this is typically FD 2.
-/// Returns kInvalidFile when the stream is closed.
-LLVM_ABI file_t getStderrHandle();
-
 /// Reads \p Buf.size() bytes from \p FileHandle into \p Buf. Returns the number
 /// of bytes actually read. On Unix, this is equivalent to `return ::read(FD,
 /// Buf.data(), Buf.size())`, with error reporting. Returns 0 when reaching EOF.
@@ -1252,36 +1157,9 @@ enum class LockKind {
   Shared     // Shared/reader lock
 };
 
-/// Try to locks the file during the specified time.
-///
-/// This function implements advisory locking on entire file. If it returns
-/// <em>errc::success</em>, the file is locked by the calling process. Until the
-/// process unlocks the file by calling \a unlockFile, all attempts to lock the
-/// same file will fail/block. The process that locked the file may assume that
-/// none of other processes read or write this file, provided that all processes
-/// lock the file prior to accessing its content.
-///
-/// @param FD      The descriptor representing the file to lock.
-/// @param Timeout Time in milliseconds that the process should wait before
-///                reporting lock failure. Zero value means try to get lock only
-///                once.
-/// @param Kind    The kind of the lock used (exclusive/shared).
-/// @returns errc::success if lock is successfully obtained,
-/// errc::no_lock_available if the file cannot be locked, or platform-specific
-/// error_code otherwise.
-///
-/// @note Care should be taken when using this function in a multithreaded
-/// context, as it may not prevent other threads in the same process from
-/// obtaining a lock on the same file, even if they are using a different file
-/// descriptor.
-LLVM_ABI std::error_code
-tryLockFile(int FD,
-            std::chrono::milliseconds Timeout = std::chrono::milliseconds(0),
-            LockKind Kind = LockKind::Exclusive);
-
 /// Lock the file.
 ///
-/// This function acts as @ref tryLockFile but it waits infinitely.
+/// Waits until it gets the lock.
 /// \param FD file descriptor to use for locking.
 /// \param Kind of lock to used (exclusive/shared).
 LLVM_ABI std::error_code lockFile(int FD, LockKind Kind = LockKind::Exclusive);
@@ -1345,17 +1223,6 @@ public:
 };
 
 LLVM_ABI std::error_code getUniqueID(const Twine Path, UniqueID &Result);
-
-/// Get disk space usage information.
-///
-/// Note: Users must be careful about "Time Of Check, Time Of Use" kind of bug.
-/// Note: Windows reports results according to the quota allocated to the user.
-///
-/// @param Path Input path.
-/// @returns a space_info structure filled with the capacity, free, and
-/// available space on the device \a Path is on. A platform specific error_code
-/// is returned on error.
-LLVM_ABI ErrorOr<space_info> disk_space(const Twine &Path);
 
 /// This class represents a memory mapped file. It is based on
 /// boost::iostreams::mapped_file.

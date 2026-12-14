@@ -38,9 +38,6 @@ using namespace llvm;
 static LONG WINAPI LLVMUnhandledExceptionFilter(LPEXCEPTION_POINTERS ep);
 static BOOL WINAPI LLVMConsoleCtrlHandler(DWORD dwCtrlType);
 
-// The function to call if ctrl-c is pressed.
-static void (*InterruptFunction)() = 0;
-
 static std::vector<std::string> *FilesToRemove = NULL;
 static bool RegisteredUnhandledExceptionFilter = false;
 static bool CleanupExecuted = false;
@@ -288,16 +285,6 @@ void llvm::sys::PrintStackTrace(raw_ostream &OS, int Depth) {
   LocalPrintStackTrace(OS, nullptr);
 }
 
-void llvm::sys::SetInterruptFunction(void (*IF)()) {
-  RegisterHandler();
-  InterruptFunction = IF;
-  LeaveCriticalSection(&CriticalSection);
-}
-
-void llvm::sys::SetInfoSignalFunction(void (*Handler)()) {
-  // Unimplemented.
-}
-
 void llvm::sys::SetOneShotPipeSignalFunction(void (*Handler)()) {
   OneShotPipeSignalFunction.exchange(Handler);
 }
@@ -404,19 +391,6 @@ static BOOL WINAPI LLVMConsoleCtrlHandler(DWORD dwCtrlType) {
   // is fired. Killing a process in this way is normal, so don't trigger the
   // signal handlers.
   Cleanup(false);
-
-  // If an interrupt function has been set, go and run one it; otherwise,
-  // the process dies.
-  void (*IF)() = InterruptFunction;
-  InterruptFunction = 0; // Don't run it on another CTRL-C.
-
-  if (IF) {
-    // Note: if the interrupt function throws an exception, there is nothing
-    // to catch it in this thread so it will kill the process.
-    IF(); // Run it now.
-    LeaveCriticalSection(&CriticalSection);
-    return TRUE; // Don't kill the process.
-  }
 
   // Allow normal processing to take place; i.e., the process dies.
   LeaveCriticalSection(&CriticalSection);

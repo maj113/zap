@@ -76,15 +76,6 @@ public:
                              std::unique_ptr<llvm::MemoryBuffer> Buffer,
                              off_t Size, time_t ModTime);
 
-  /// Store a just-built PCM under the Filename.
-  ///
-  /// \pre state is Unknown or ToBuild.
-  /// \pre state is not Tentative.
-  /// \return a reference to the buffer as a convenience.
-  llvm::MemoryBuffer &addBuiltPCM(llvm::StringRef Filename,
-                                  std::unique_ptr<llvm::MemoryBuffer> Buffer,
-                                  off_t Size, time_t ModTime);
-
   /// Try to remove a buffer from the cache.  No effect if state is Final.
   ///
   /// \pre state is Tentative/Final.

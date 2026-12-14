@@ -227,12 +227,6 @@ using once_flag = std::once_flag;
   LLVM_ABI void run_in_background(void (*Function)(void *), void *Argument);
 #endif
 
-  /// Return the current thread id, as used in various OS system calls.
-  /// Note that not all platforms guarantee that the value returned will be
-  /// unique across the entire system, so portable code should not assume
-  /// this.
-  LLVM_ABI uint64_t get_threadid();
-
   /// Get the maximum length of a thread name on this platform.
   /// A value of 0 means there is no limit.
   LLVM_ABI uint32_t get_max_thread_name_length();
@@ -245,44 +239,10 @@ using once_flag = std::once_flag;
   /// or failure is returned.
   LLVM_ABI void set_thread_name(const Twine &Name);
 
-  /// Get the name of the current thread.  The level of support for
-  /// getting a thread's name varies wildly across operating systems, and it
-  /// is not even guaranteed that if you can successfully set a thread's name
-  /// that you can later get it back.  This function is intended for diagnostic
-  /// purposes, and as with setting a thread's name no indication of whether
-  /// the operation succeeded or failed is returned.
-  LLVM_ABI void get_thread_name(SmallVectorImpl<char> &Name);
-
-  /// Returns a mask that represents on which hardware thread, core, CPU, NUMA
-  /// group, the calling thread can be executed. On Windows, threads cannot
-  /// cross CPU sockets boundaries.
-  LLVM_ABI llvm::BitVector get_thread_affinity_mask();
-
-  /// Returns how many physical CPUs or NUMA groups the system has.
-  LLVM_ABI unsigned get_cpus();
-
   /// Returns how many physical cores (as opposed to logical cores returned from
   /// thread::hardware_concurrency(), which includes hyperthreads).
   /// Returns -1 if unknown for the current host system.
   LLVM_ABI int get_physical_cores();
-
-  enum class ThreadPriority {
-    /// Lower the current thread's priority as much as possible. Can be used
-    /// for long-running tasks that are not time critical; more energy-
-    /// efficient than Low.
-    Background = 0,
-
-    /// Lower the current thread's priority such that it does not affect
-    /// foreground tasks significantly. This is a good default for long-
-    /// running, latency-insensitive tasks to make sure cpu is not hogged
-    /// by this task.
-    Low = 1,
-
-    /// Restore the current thread's priority to default scheduling priority.
-    Default = 2,
-  };
-  enum class SetThreadPriorityResult { FAILURE, SUCCESS };
-  LLVM_ABI SetThreadPriorityResult set_thread_priority(ThreadPriority Priority);
 }
 
 #endif

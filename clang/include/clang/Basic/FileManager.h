@@ -364,10 +364,6 @@ private:
 
 public:
   void PrintStats() const;
-
-  /// Import statistics from a child FileManager and add them to this current
-  /// FileManager.
-  void AddStats(const FileManager &Other);
 };
 
 } // end namespace clang

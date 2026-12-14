@@ -840,14 +840,6 @@ StringRef FileManager::getCanonicalName(StringRef &Cache, StringRef Name) {
   return CanonicalName;
 }
 
-void FileManager::AddStats(const FileManager &Other) {
-  assert(&Other != this && "Collecting stats into the same FileManager");
-  NumDirLookups += Other.NumDirLookups;
-  NumFileLookups += Other.NumFileLookups;
-  NumDirCacheMisses += Other.NumDirCacheMisses;
-  NumFileCacheMisses += Other.NumFileCacheMisses;
-}
-
 void FileManager::PrintStats() const {
   llvm::errs() << "\n*** File Manager Stats:\n";
   llvm::errs() << UniqueRealFiles.size() << " real files found, "

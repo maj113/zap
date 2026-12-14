@@ -189,10 +189,6 @@ std::string getMainExecutable(const char *argv0, void *MainAddr) {
   return "";
 }
 
-TimePoint<> basic_file_status::getLastAccessedTime() const {
-  return toTimePoint(fs_st_atime, fs_st_atime_nsec);
-}
-
 TimePoint<> basic_file_status::getLastModificationTime() const {
   return toTimePoint(fs_st_mtime, fs_st_mtime_nsec);
 }
@@ -200,8 +196,6 @@ TimePoint<> basic_file_status::getLastModificationTime() const {
 UniqueID file_status::getUniqueID() const {
   return UniqueID(fs_st_dev, fs_st_ino);
 }
-
-uint32_t file_status::getLinkCount() const { return fs_st_nlinks; }
 
 // The path the operating system sees: inside a job (Support/Job.h), a relative
 // path is the job's, not the process's.
@@ -214,19 +208,6 @@ static StringRef nativePath(const Twine &Path, SmallVectorImpl<char> &Storage) {
   Storage.push_back(0);
   Storage.pop_back();
   return StringRef(Storage.data(), Storage.size());
-}
-
-ErrorOr<space_info> disk_space(const Twine &Path) {
-  struct STATVFS Vfs;
-  SmallString<128> Storage;
-  if (::STATVFS(const_cast<char *>(nativePath(Path, Storage).data()), &Vfs))
-    return errnoAsErrorCode();
-  auto FrSize = STATVFS_F_FRSIZE(Vfs);
-  space_info SpaceInfo;
-  SpaceInfo.capacity = static_cast<uint64_t>(Vfs.f_blocks) * FrSize;
-  SpaceInfo.free = static_cast<uint64_t>(Vfs.f_bfree) * FrSize;
-  SpaceInfo.available = static_cast<uint64_t>(Vfs.f_bavail) * FrSize;
-  return SpaceInfo;
 }
 
 std::error_code current_path(SmallVectorImpl<char> &result) {
@@ -427,11 +408,6 @@ std::error_code resize_file(int FD, uint64_t Size) {
   return std::error_code();
 }
 
-std::error_code resize_file_sparse(int FD, uint64_t Size) {
-  // On Unix, this is the same as `resize_file`.
-  return resize_file(FD, Size);
-}
-
 static int convertAccessMode(AccessMode Mode) {
   switch (Mode) {
   case AccessMode::Exist:
@@ -613,54 +589,6 @@ std::error_code status(int FD, file_status &Result) {
   struct stat Status;
   int StatRet = ::fstat(FD, &Status);
   return fillStatus(StatRet, Status, Result);
-}
-
-unsigned getUmask() {
-  // Chose arbitary new mask and reset the umask to the old mask.
-  // umask(2) never fails so ignore the return of the second call.
-  unsigned Mask = ::umask(0);
-  (void)::umask(Mask);
-  return Mask;
-}
-
-std::error_code setPermissions(const Twine &Path, perms Permissions) {
-  SmallString<128> PathStorage;
-  StringRef P = nativePath(Path, PathStorage);
-
-  if (::chmod(P.begin(), Permissions))
-    return errnoAsErrorCode();
-  return std::error_code();
-}
-
-std::error_code setPermissions(int FD, perms Permissions) {
-  if (::fchmod(FD, Permissions))
-    return errnoAsErrorCode();
-  return std::error_code();
-}
-
-std::error_code setLastAccessAndModificationTime(int FD, TimePoint<> AccessTime,
-                                                 TimePoint<> ModificationTime) {
-#if defined(HAVE_FUTIMENS)
-  timespec Times[2];
-  Times[0] = sys::toTimeSpec(AccessTime);
-  Times[1] = sys::toTimeSpec(ModificationTime);
-  if (::futimens(FD, Times))
-    return errnoAsErrorCode();
-  return std::error_code();
-#elif defined(HAVE_FUTIMES)
-  timeval Times[2];
-  Times[0] = sys::toTimeVal(
-      std::chrono::time_point_cast<std::chrono::microseconds>(AccessTime));
-  Times[1] =
-      sys::toTimeVal(std::chrono::time_point_cast<std::chrono::microseconds>(
-          ModificationTime));
-  if (::futimes(FD, Times))
-    return errnoAsErrorCode();
-  return std::error_code();
-#else
-#warning Missing futimes() and futimens()
-  return make_error_code(errc::function_not_supported);
-#endif
 }
 
 std::error_code mapped_file_region::init(file_t FD, uint64_t Offset,
@@ -1009,8 +937,6 @@ std::error_code closeFD(int FD) {
 }
 
 file_t getStdinHandle() { return 0; }
-file_t getStdoutHandle() { return 1; }
-file_t getStderrHandle() { return 2; }
 
 Expected<size_t> readNativeFile(file_t FD, MutableArrayRef<char> Buf) {
   sandbox::violationIfEnabled();
@@ -1048,36 +974,6 @@ Expected<size_t> readNativeFileSlice(file_t FD, MutableArrayRef<char> Buf,
   if (NumRead == -1)
     return errorCodeToError(errnoAsErrorCode());
   return NumRead;
-}
-
-std::error_code tryLockFile(int FD, std::chrono::milliseconds Timeout,
-                            LockKind Kind) {
-  auto Start = std::chrono::steady_clock::now();
-  auto End = Start + Timeout;
-  do {
-    struct flock Lock;
-    memset(&Lock, 0, sizeof(Lock));
-    switch (Kind) {
-    case LockKind::Exclusive:
-      Lock.l_type = F_WRLCK;
-      break;
-    case LockKind::Shared:
-      Lock.l_type = F_RDLCK;
-      break;
-    }
-    Lock.l_whence = SEEK_SET;
-    Lock.l_start = 0;
-    Lock.l_len = 0;
-    if (::fcntl(FD, F_SETLK, &Lock) != -1)
-      return std::error_code();
-    int Error = errno;
-    if (Error != EACCES && Error != EAGAIN)
-      return std::error_code(Error, std::generic_category());
-    if (Timeout.count() == 0)
-      break;
-    usleep(1000);
-  } while (std::chrono::steady_clock::now() < End);
-  return make_error_code(errc::no_lock_available);
 }
 
 std::error_code lockFile(int FD, LockKind Kind) {
@@ -1142,36 +1038,6 @@ std::error_code real_path(const Twine &path, SmallVectorImpl<char> &dest,
   return std::error_code();
 }
 
-std::error_code readlink(const Twine &path, SmallVectorImpl<char> &dest) {
-  dest.clear();
-
-  SmallString<128> Storage;
-  StringRef P = nativePath(path, Storage);
-
-  // Call ::readlink in a loop, growing the buffer until the result fits. We
-  // can't use lstat to get the size ahead of time because it's racy (the
-  // symlink can be replaced between lstat and readlink), and some filesystems
-  // (e.g. /proc on Linux) report st_size == 0 for symlinks.
-  //
-  // Default buffer starts at destination's current capacity unless that's too
-  // small. 32 is the somewhat arbitrary lower bound, but if we're going to have
-  // to allocate anyway it should have a reasonable chance of holding the
-  // result. This is to handle cases of `SmallString<0>` as buffers.
-  size_t BufSize = std::max(std::size_t{32}, dest.capacity());
-  for (;;) {
-    dest.resize_for_overwrite(BufSize);
-    ssize_t Len = ::readlink(P.begin(), dest.data(), dest.size());
-    if (Len < 0)
-      return errnoAsErrorCode();
-    if (static_cast<size_t>(Len) < BufSize) {
-      dest.truncate(Len);
-      return std::error_code();
-    }
-    // Result may have been truncated. Grow and retry.
-    BufSize *= 2;
-  }
-}
-
 std::error_code changeFileOwnership(int FD, uint32_t Owner, uint32_t Group) {
   auto FChown = [&]() { return ::fchown(FD, Owner, Group); };
   // Retry if fchown call fails due to interruption.
@@ -1229,51 +1095,6 @@ static bool getDarwinConfDir(bool TempDir, SmallVectorImpl<char> &Result) {
   }
 #endif
   return false;
-}
-
-bool user_config_directory(SmallVectorImpl<char> &result) {
-#ifdef __APPLE__
-  // Mac: ~/Library/Preferences/
-  if (home_directory(result)) {
-    append(result, "Library", "Preferences");
-    return true;
-  }
-#else
-  // XDG_CONFIG_HOME as defined in the XDG Base Directory Specification:
-  // http://standards.freedesktop.org/basedir-spec/basedir-spec-latest.html
-  if (std::optional<std::string> RequestedDir =
-          Process::GetEnv("XDG_CONFIG_HOME")) {
-    result.assign(RequestedDir->begin(), RequestedDir->end());
-    return true;
-  }
-#endif
-  // Fallback: ~/.config
-  if (!home_directory(result)) {
-    return false;
-  }
-  append(result, ".config");
-  return true;
-}
-
-bool cache_directory(SmallVectorImpl<char> &result) {
-#ifdef __APPLE__
-  if (getDarwinConfDir(false /*tempDir*/, result)) {
-    return true;
-  }
-#else
-  // XDG_CACHE_HOME as defined in the XDG Base Directory Specification:
-  // http://standards.freedesktop.org/basedir-spec/basedir-spec-latest.html
-  if (std::optional<std::string> RequestedDir =
-          Process::GetEnv("XDG_CACHE_HOME")) {
-    result.assign(RequestedDir->begin(), RequestedDir->end());
-    return true;
-  }
-#endif
-  if (!home_directory(result)) {
-    return false;
-  }
-  append(result, ".cache");
-  return true;
 }
 
 static std::optional<std::string> getEnvTempDir() {

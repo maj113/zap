@@ -777,10 +777,6 @@ readULEBKeyDataLength(const unsigned char *&P) {
   return std::make_pair(KeyLen, DataLen);
 }
 
-unsigned ASTSelectorLookupTrait::ComputeHash(Selector Sel) {
-  return serialization::ComputeHash(Sel);
-}
-
 LocalDeclID LocalDeclID::get(ASTReader &Reader, ModuleFile &MF, DeclID Value) {
   LocalDeclID ID(Value);
 #ifndef NDEBUG
@@ -814,13 +810,7 @@ LocalDeclID LocalDeclID::get(ASTReader &Reader, ModuleFile &MF,
   return LocalDeclID::get(Reader, MF, Value);
 }
 
-std::pair<unsigned, unsigned>
-ASTSelectorLookupTrait::ReadKeyDataLength(const unsigned char*& d) {
-  return readULEBKeyDataLength(d);
-}
-
-ASTSelectorLookupTrait::internal_key_type
-ASTSelectorLookupTrait::ReadKey(const unsigned char* d, unsigned) {
+Selector ASTSelectorLookupTrait::ReadKey(const unsigned char *d, unsigned) {
   using namespace llvm::support;
 
   SelectorTable &SelTable = Reader.getContext().Selectors;
@@ -839,47 +829,6 @@ ASTSelectorLookupTrait::ReadKey(const unsigned char* d, unsigned) {
         F, endian::readNext<IdentifierID, llvm::endianness::little>(d)));
 
   return SelTable.getSelector(N, Args.data());
-}
-
-ASTSelectorLookupTrait::data_type
-ASTSelectorLookupTrait::ReadData(Selector, const unsigned char* d,
-                                 unsigned DataLen) {
-  using namespace llvm::support;
-
-  data_type Result;
-
-  Result.ID = Reader.getGlobalSelectorID(
-      F, endian::readNext<uint32_t, llvm::endianness::little>(d));
-  unsigned FullInstanceBits =
-      endian::readNext<uint16_t, llvm::endianness::little>(d);
-  unsigned FullFactoryBits =
-      endian::readNext<uint16_t, llvm::endianness::little>(d);
-  Result.InstanceBits = FullInstanceBits & 0x3;
-  Result.InstanceHasMoreThanOneDecl = (FullInstanceBits >> 2) & 0x1;
-  Result.FactoryBits = FullFactoryBits & 0x3;
-  Result.FactoryHasMoreThanOneDecl = (FullFactoryBits >> 2) & 0x1;
-  unsigned NumInstanceMethods = FullInstanceBits >> 3;
-  unsigned NumFactoryMethods = FullFactoryBits >> 3;
-
-  // Load instance methods
-  for (unsigned I = 0; I != NumInstanceMethods; ++I) {
-    if (ObjCMethodDecl *Method = Reader.GetLocalDeclAs<ObjCMethodDecl>(
-            F, LocalDeclID::get(
-                   Reader, F,
-                   endian::readNext<DeclID, llvm::endianness::little>(d))))
-      Result.Instance.push_back(Method);
-  }
-
-  // Load factory methods
-  for (unsigned I = 0; I != NumFactoryMethods; ++I) {
-    if (ObjCMethodDecl *Method = Reader.GetLocalDeclAs<ObjCMethodDecl>(
-            F, LocalDeclID::get(
-                   Reader, F,
-                   endian::readNext<DeclID, llvm::endianness::little>(d))))
-      Result.Factory.push_back(Method);
-  }
-
-  return Result;
 }
 
 unsigned ASTIdentifierLookupTraitBase::ComputeHash(const internal_key_type& a) {
@@ -3238,12 +3187,6 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
 
     case METHOD_POOL:
       F.SelectorLookupTableData = (const unsigned char *)Blob.data();
-      if (Record[0])
-        F.SelectorLookupTable
-          = ASTSelectorLookupTable::Create(
-                        F.SelectorLookupTableData + Record[0],
-                        F.SelectorLookupTableData,
-                        ASTSelectorLookupTrait(*this, F));
       TotalNumMethodPoolEntries += Record[1];
       break;
 
@@ -8047,7 +7990,7 @@ ASTReader::ASTReader(Preprocessor &PP, InMemoryModuleCache &ModCache,
       StackHandler(Diags), PP(PP), ContextObj(Context),
       CodeGenOpts(CodeGenOpts),
       ModuleMgr(PP.getFileManager(), ModCache, PCHContainerRdr),
-      DummyIdResolver(PP), isysroot(isysroot),
+      isysroot(isysroot),
       DisableValidationKind(DisableValidationKind),
       AllowASTWithCompilerErrors(AllowASTWithCompilerErrors),
       AllowConfigurationMismatch(AllowConfigurationMismatch),
@@ -8061,10 +8004,6 @@ ASTReader::ASTReader(Preprocessor &PP, InMemoryModuleCache &ModCache,
 }
 
 ASTReader::~ASTReader() = default;
-
-IdentifierResolver &ASTReader::getIdResolver() {
-  return SemaObj ? SemaObj->IdResolver : DummyIdResolver;
-}
 
 Expected<unsigned> ASTRecordReader::readRecord(llvm::BitstreamCursor &Cursor,
                                                unsigned AbbrevID) {

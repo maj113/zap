@@ -287,51 +287,18 @@ public:
 using ASTIdentifierLookupTable =
     llvm::OnDiskIterableChainedHashTable<ASTIdentifierLookupTrait>;
 
-/// Class that performs lookup for a selector's entries in the global
-/// method pool stored in an AST file.
+/// Reads a selector from the selector table of an AST file (the keys of its
+/// method pool, which nothing looks up).
 class ASTSelectorLookupTrait {
   ASTReader &Reader;
   ModuleFile &F;
 
 public:
-  struct data_type {
-    SelectorID ID;
-    unsigned InstanceBits;
-    unsigned FactoryBits;
-    bool InstanceHasMoreThanOneDecl;
-    bool FactoryHasMoreThanOneDecl;
-    SmallVector<ObjCMethodDecl *, 2> Instance;
-    SmallVector<ObjCMethodDecl *, 2> Factory;
-  };
-
-  using external_key_type = Selector;
-  using internal_key_type = external_key_type;
-  using hash_value_type = unsigned;
-  using offset_type = unsigned;
-
   ASTSelectorLookupTrait(ASTReader &Reader, ModuleFile &F)
       : Reader(Reader), F(F) {}
 
-  static bool EqualKey(const internal_key_type& a,
-                       const internal_key_type& b) {
-    return a == b;
-  }
-
-  static hash_value_type ComputeHash(Selector Sel);
-
-  static const internal_key_type&
-  GetInternalKey(const external_key_type& x) { return x; }
-
-  static std::pair<unsigned, unsigned>
-  ReadKeyDataLength(const unsigned char*& d);
-
-  internal_key_type ReadKey(const unsigned char* d, unsigned);
-  data_type ReadData(Selector, const unsigned char* d, unsigned DataLen);
+  Selector ReadKey(const unsigned char *d, unsigned);
 };
-
-/// The on-disk hash table used for the global method pool.
-using ASTSelectorLookupTable =
-    llvm::OnDiskChainedHashTable<ASTSelectorLookupTrait>;
 
 /// Trait class used to search the on-disk hash table containing all of
 /// the header search information.

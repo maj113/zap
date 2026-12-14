@@ -460,10 +460,6 @@ public:
   /// Return true if this token is a keyword in the specified language.
   bool isKeyword(const LangOptions &LangOpts) const;
 
-  /// Return true if this token is a C++ keyword in the specified
-  /// language.
-  bool isCPlusPlusKeyword(const LangOptions &LangOpts) const;
-
   /// Get and set FETokenInfo. The language front-end is allowed to associate
   /// arbitrary metadata with this token.
   void *getFETokenInfo() const { return FETokenInfo; }
@@ -1042,9 +1038,6 @@ public:
   /// If this selector is the specific keyword selector described by Names.
   bool isKeywordSelector(ArrayRef<StringRef> Names) const;
 
-  /// If this selector is the specific unary selector described by Name.
-  bool isUnarySelector(StringRef Name) const;
-
   unsigned getNumArgs() const;
 
   /// Retrieve the identifier at a given position in the selector.
@@ -1079,8 +1072,6 @@ public:
   /// Prints the full selector name (e.g. "foo:bar:").
   void print(llvm::raw_ostream &OS) const;
 
-  void dump() const;
-
   /// Derive the conventional family of this method.
   ObjCMethodFamily getMethodFamily() const {
     return getMethodFamilyImpl(*this);
@@ -1089,8 +1080,6 @@ public:
   ObjCStringFormatFamily getStringFormatFamily() const {
     return getStringFormatFamilyImpl(*this);
   }
-
-  static ObjCInstanceTypeFamily getInstTypeMethodFamily(Selector sel);
 };
 
 /// This table allows us to fully hide how we implement
@@ -1118,23 +1107,6 @@ public:
   Selector getNullarySelector(const IdentifierInfo *ID) {
     return Selector(ID, 0);
   }
-
-  /// Return the total amount of memory allocated for managing selectors.
-  size_t getTotalMemory() const;
-
-  /// Return the default setter name for the given identifier.
-  ///
-  /// This is "set" + \p Name where the initial character of \p Name
-  /// has been capitalized.
-  static SmallString<64> constructSetterName(StringRef Name);
-
-  /// Return the default setter selector for the given identifier.
-  ///
-  /// This is "set" + \p Name where the initial character of \p Name
-  /// has been capitalized.
-  static Selector constructSetterSelector(IdentifierTable &Idents,
-                                          SelectorTable &SelTable,
-                                          const IdentifierInfo *Name);
 
   /// Return the property name for the given setter selector.
   static std::string getPropertyNameFromSetterSelector(Selector Sel);

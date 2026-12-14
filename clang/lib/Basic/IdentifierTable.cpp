@@ -286,20 +286,6 @@ bool IdentifierInfo::isKeyword(const LangOptions &LangOpts) const {
   }
 }
 
-/// Returns true if the identifier represents a C++ keyword in the
-/// specified language.
-bool IdentifierInfo::isCPlusPlusKeyword(const LangOptions &LangOpts) const {
-  if (!LangOpts.CPlusPlus || !isKeyword(LangOpts))
-    return false;
-  // This is a C++ keyword if this identifier is not a keyword when checked
-  // using LangOptions without C++ support.
-  LangOptions LangOptsNoCPP = LangOpts;
-  LangOptsNoCPP.CPlusPlus = false;
-  LangOptsNoCPP.CPlusPlus11 = false;
-  LangOptsNoCPP.CPlusPlus20 = false;
-  return !isKeyword(LangOptsNoCPP);
-}
-
 ReservedIdentifierStatus
 IdentifierInfo::isReserved(const LangOptions &LangOpts) const {
   StringRef Name = getName();
@@ -470,10 +456,6 @@ bool Selector::isKeywordSelector(ArrayRef<StringRef> Names) const {
   return true;
 }
 
-bool Selector::isUnarySelector(StringRef Name) const {
-  return isUnarySelector() && getNameForSlot(0) == Name;
-}
-
 unsigned Selector::getNumArgs() const {
   unsigned IIF = getIdentifierInfoFlag();
   if (IIF <= ZeroArg)
@@ -541,8 +523,6 @@ void Selector::print(llvm::raw_ostream &OS) const {
   OS << getAsString();
 }
 
-LLVM_DUMP_METHOD void Selector::dump() const { print(llvm::errs()); }
-
 /// Interpreting the given string using the normal CamelCase
 /// conventions, determine whether the given string starts with the
 /// given "word", which is assumed to end in a lowercase letter.
@@ -599,34 +579,6 @@ ObjCMethodFamily Selector::getMethodFamilyImpl(Selector sel) {
   return OMF_None;
 }
 
-ObjCInstanceTypeFamily Selector::getInstTypeMethodFamily(Selector sel) {
-  const IdentifierInfo *first = sel.getIdentifierInfoForSlot(0);
-  if (!first) return OIT_None;
-
-  StringRef name = first->getName();
-
-  if (name.empty()) return OIT_None;
-  switch (name.front()) {
-    case 'a':
-      if (startsWithWord(name, "array")) return OIT_Array;
-      break;
-    case 'd':
-      if (startsWithWord(name, "default")) return OIT_ReturnsSelf;
-      if (startsWithWord(name, "dictionary")) return OIT_Dictionary;
-      break;
-    case 's':
-      if (startsWithWord(name, "shared")) return OIT_ReturnsSelf;
-      if (startsWithWord(name, "standard")) return OIT_Singleton;
-      break;
-    case 'i':
-      if (startsWithWord(name, "init")) return OIT_Init;
-      break;
-    default:
-      break;
-  }
-  return OIT_None;
-}
-
 ObjCStringFormatFamily Selector::getStringFormatFamilyImpl(Selector sel) {
   const IdentifierInfo *first = sel.getIdentifierInfoForSlot(0);
   if (!first) return SFF_None;
@@ -667,32 +619,10 @@ static SelectorTableImpl &getSelectorTableImpl(void *P) {
   return *static_cast<SelectorTableImpl*>(P);
 }
 
-SmallString<64>
-SelectorTable::constructSetterName(StringRef Name) {
-  SmallString<64> SetterName("set");
-  SetterName += Name;
-  SetterName[3] = toUppercase(SetterName[3]);
-  return SetterName;
-}
-
-Selector
-SelectorTable::constructSetterSelector(IdentifierTable &Idents,
-                                       SelectorTable &SelTable,
-                                       const IdentifierInfo *Name) {
-  IdentifierInfo *SetterName =
-    &Idents.get(constructSetterName(Name->getName()));
-  return SelTable.getUnarySelector(SetterName);
-}
-
 std::string SelectorTable::getPropertyNameFromSetterSelector(Selector Sel) {
   StringRef Name = Sel.getNameForSlot(0);
   assert(Name.starts_with("set") && "invalid setter name");
   return (Twine(toLowercase(Name[3])) + Name.drop_front(4)).str();
-}
-
-size_t SelectorTable::getTotalMemory() const {
-  SelectorTableImpl &SelTabImpl = getSelectorTableImpl(Impl);
-  return SelTabImpl.Allocator.getTotalMemory();
 }
 
 Selector SelectorTable::getSelector(unsigned nKeys,
