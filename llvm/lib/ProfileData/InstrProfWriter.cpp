@@ -509,11 +509,6 @@ Error InstrProfWriter::write(raw_fd_ostream &OS) {
   return writeImpl(POS);
 }
 
-Error InstrProfWriter::write(raw_string_ostream &OS) {
-  ProfOStream POS(OS);
-  return writeImpl(POS);
-}
-
 Error InstrProfWriter::validateRecord(const InstrProfRecord &Func) {
   for (uint32_t VK = 0; VK <= IPVK_Last; VK++) {
     if (VK == IPVK_IndirectCallTarget || VK == IPVK_VTableTarget)

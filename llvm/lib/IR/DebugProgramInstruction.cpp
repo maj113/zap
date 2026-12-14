@@ -354,25 +354,11 @@ BasicBlock *DbgRecord::getParent() { return Marker->MarkedInstr->getParent(); }
 
 BasicBlock *DbgRecord::getBlock() { return Marker->getParent(); }
 
-const BasicBlock *DbgRecord::getBlock() const { return Marker->getParent(); }
-
 Function *DbgRecord::getFunction() { return getBlock()->getParent(); }
-
-const Function *DbgRecord::getFunction() const {
-  return getBlock()->getParent();
-}
 
 Module *DbgRecord::getModule() { return getFunction()->getParent(); }
 
-const Module *DbgRecord::getModule() const {
-  return getFunction()->getParent();
-}
-
 LLVMContext &DbgRecord::getContext() { return getBlock()->getContext(); }
-
-const LLVMContext &DbgRecord::getContext() const {
-  return getBlock()->getContext();
-}
 
 void DbgRecord::insertBefore(DbgRecord *InsertBefore) {
   assert(!getMarker() &&

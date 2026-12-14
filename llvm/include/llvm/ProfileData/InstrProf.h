@@ -63,26 +63,19 @@ struct PatchItem {
   ArrayRef<uint64_t> D; // An array of source data.
 };
 
-// A wrapper class to abstract writer stream with support of bytes
-// back patching.
+// A wrapper of a file stream with support of bytes back patching.
 class ProfOStream {
 public:
   LLVM_ABI ProfOStream(raw_fd_ostream &FD);
-  LLVM_ABI ProfOStream(raw_string_ostream &STR);
 
   [[nodiscard]] LLVM_ABI uint64_t tell() const;
   LLVM_ABI void write(uint64_t V);
   LLVM_ABI void writeByte(uint8_t V);
 
   // \c patch can only be called when all data is written and flushed.
-  // For raw_string_ostream, the patch is done on the target string
-  // directly and it won't be reflected in the stream's internal buffer.
   LLVM_ABI void patch(ArrayRef<PatchItem> P);
 
-  // If \c OS is an instance of \c raw_fd_ostream, this field will be
-  // true. Otherwise, \c OS will be an raw_string_ostream.
-  bool IsFDOStream;
-  raw_ostream &OS;
+  raw_fd_ostream &OS;
   support::endian::Writer LE;
 };
 

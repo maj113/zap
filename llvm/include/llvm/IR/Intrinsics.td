@@ -370,7 +370,6 @@ def IIT_VEC_OF_BITCASTS_TO_INT : IIT_Base<38>;
 def IIT_V128 : IIT_Vec<128, 39>;
 def IIT_BF16 : IIT_VT<bf16, 40>;
 def IIT_V256 : IIT_Vec<256, 41>;
-def IIT_AMX : IIT_VT<x86amx, 42>;
 def IIT_PPCF128 : IIT_VT<ppcf128, 43>;
 def IIT_V3 : IIT_Vec<3, 44>;
 def IIT_EXTERNREF : IIT_VT<externref, 45>;
@@ -635,7 +634,6 @@ def llvm_x86mmx_ty     : LLVMType<x86mmx>;
 
 def llvm_aarch64_svcount_ty : LLVMType<aarch64svcount>;
 
-def llvm_x86amx_ty     : LLVMType<x86amx>;
 
 def llvm_v2i1_ty       : LLVMType<v2i1>;     //   2 x i1
 def llvm_v4i1_ty       : LLVMType<v4i1>;     //   4 x i1

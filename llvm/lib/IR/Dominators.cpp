@@ -272,21 +272,6 @@ bool DominatorTree::dominates(const Value *DefV, const Use &U) const {
   return Def->comesBefore(UserInst);
 }
 
-bool DominatorTree::isReachableFromEntry(const Use &U) const {
-  Instruction *I = dyn_cast<Instruction>(U.getUser());
-
-  // ConstantExprs aren't really reachable from the entry block, but they
-  // don't need to be treated like unreachable code either.
-  if (!I) return true;
-
-  // PHI nodes use their operands on their incoming edges.
-  if (PHINode *PN = dyn_cast<PHINode>(I))
-    return isReachableFromEntry(PN->getIncomingBlock(U));
-
-  // Everything else uses their operands in their own block.
-  return isReachableFromEntry(I->getParent());
-}
-
 // Edge BBE1 dominates edge BBE2 if they match or BBE1 dominates start of BBE2.
 bool DominatorTree::dominates(const BasicBlockEdge &BBE1,
                               const BasicBlockEdge &BBE2) const {

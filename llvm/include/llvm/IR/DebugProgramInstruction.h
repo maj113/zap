@@ -166,16 +166,9 @@ public:
   const DbgMarker *getMarker() const { return Marker; }
 
   LLVM_ABI BasicBlock *getBlock();
-  LLVM_ABI const BasicBlock *getBlock() const;
-
   LLVM_ABI Function *getFunction();
-  LLVM_ABI const Function *getFunction() const;
-
   LLVM_ABI Module *getModule();
-  LLVM_ABI const Module *getModule() const;
-
   LLVM_ABI LLVMContext &getContext();
-  LLVM_ABI const LLVMContext &getContext() const;
 
   LLVM_ABI Instruction *getInstruction();
   LLVM_ABI const Instruction *getInstruction() const;

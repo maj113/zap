@@ -1062,10 +1062,6 @@ Constant *ConstantInt::get(Type *Ty, const APInt& V) {
   return C;
 }
 
-ConstantInt *ConstantInt::get(IntegerType* Ty, StringRef Str, uint8_t radix) {
-  return get(Ty->getContext(), APInt(Ty->getBitWidth(), Str, radix));
-}
-
 /// Remove the constant from the constant table.
 void ConstantInt::destroyConstantImpl() {
   llvm_unreachable("You can't ConstantInt->destroyConstantImpl()!");
@@ -1153,10 +1149,6 @@ Constant *ConstantByte::get(Type *Ty, const APInt &V) {
   return C;
 }
 
-ConstantByte *ConstantByte::get(ByteType *Ty, StringRef Str, uint8_t radix) {
-  return get(Ty->getContext(), APInt(Ty->getBitWidth(), Str, radix));
-}
-
 /// Remove the constant from the constant table.
 void ConstantByte::destroyConstantImpl() {
   llvm_unreachable("You can't ConstantByte->destroyConstantImpl()!");
@@ -1190,16 +1182,6 @@ ConstantFP *ConstantFP::get(Type *Ty, const APFloat &V) {
     return get(Context, VTy->getElementCount(), V);
 
   return get(Ty->getContext(), V);
-}
-
-ConstantFP *ConstantFP::get(Type *Ty, StringRef Str) {
-  LLVMContext &Context = Ty->getContext();
-  APFloat FV(Ty->getScalarType()->getFltSemantics(), Str);
-
-  if (VectorType *VTy = dyn_cast<VectorType>(Ty))
-    return get(Context, VTy->getElementCount(), FV);
-
-  return get(Context, FV);
 }
 
 ConstantFP *ConstantFP::getInfinity(Type *Ty, bool Negative) {
@@ -1767,63 +1749,6 @@ bool ConstantInt::isValueValidForType(Type *Ty, int64_t Val) {
   if (Ty->isIntegerTy(1))
     return Val == 0 || Val == 1 || Val == -1;
   return isIntN(NumBits, Val);
-}
-
-bool ConstantFP::isValueValidForType(Type *Ty, const APFloat& Val) {
-  // convert modifies in place, so make a copy.
-  APFloat Val2 = APFloat(Val);
-  bool losesInfo;
-  switch (Ty->getTypeID()) {
-  default:
-    return false;         // These can't be represented as floating point!
-
-  // FIXME rounding mode needs to be more flexible
-  case Type::HalfTyID: {
-    if (&Val2.getSemantics() == &APFloat::IEEEhalf())
-      return true;
-    Val2.convert(APFloat::IEEEhalf(), APFloat::rmNearestTiesToEven, &losesInfo);
-    return !losesInfo;
-  }
-  case Type::BFloatTyID: {
-    if (&Val2.getSemantics() == &APFloat::BFloat())
-      return true;
-    Val2.convert(APFloat::BFloat(), APFloat::rmNearestTiesToEven, &losesInfo);
-    return !losesInfo;
-  }
-  case Type::FloatTyID: {
-    if (&Val2.getSemantics() == &APFloat::IEEEsingle())
-      return true;
-    Val2.convert(APFloat::IEEEsingle(), APFloat::rmNearestTiesToEven, &losesInfo);
-    return !losesInfo;
-  }
-  case Type::DoubleTyID: {
-    if (&Val2.getSemantics() == &APFloat::IEEEhalf() ||
-        &Val2.getSemantics() == &APFloat::BFloat() ||
-        &Val2.getSemantics() == &APFloat::IEEEsingle() ||
-        &Val2.getSemantics() == &APFloat::IEEEdouble())
-      return true;
-    Val2.convert(APFloat::IEEEdouble(), APFloat::rmNearestTiesToEven, &losesInfo);
-    return !losesInfo;
-  }
-  case Type::X86_FP80TyID:
-    return &Val2.getSemantics() == &APFloat::IEEEhalf() ||
-           &Val2.getSemantics() == &APFloat::BFloat() ||
-           &Val2.getSemantics() == &APFloat::IEEEsingle() ||
-           &Val2.getSemantics() == &APFloat::IEEEdouble() ||
-           &Val2.getSemantics() == &APFloat::x87DoubleExtended();
-  case Type::FP128TyID:
-    return &Val2.getSemantics() == &APFloat::IEEEhalf() ||
-           &Val2.getSemantics() == &APFloat::BFloat() ||
-           &Val2.getSemantics() == &APFloat::IEEEsingle() ||
-           &Val2.getSemantics() == &APFloat::IEEEdouble() ||
-           &Val2.getSemantics() == &APFloat::IEEEquad();
-  case Type::PPC_FP128TyID:
-    return &Val2.getSemantics() == &APFloat::IEEEhalf() ||
-           &Val2.getSemantics() == &APFloat::BFloat() ||
-           &Val2.getSemantics() == &APFloat::IEEEsingle() ||
-           &Val2.getSemantics() == &APFloat::IEEEdouble() ||
-           &Val2.getSemantics() == &APFloat::PPCDoubleDouble();
-  }
 }
 
 
@@ -3286,16 +3211,6 @@ Constant *ConstantDataVector::get(LLVMContext &Context, ArrayRef<uint32_t> Elts)
 }
 Constant *ConstantDataVector::get(LLVMContext &Context, ArrayRef<uint64_t> Elts){
   auto *Ty = FixedVectorType::get(Type::getInt64Ty(Context), Elts.size());
-  const char *Data = reinterpret_cast<const char *>(Elts.data());
-  return getImpl(StringRef(Data, Elts.size() * 8), Ty);
-}
-Constant *ConstantDataVector::get(LLVMContext &Context, ArrayRef<float> Elts) {
-  auto *Ty = FixedVectorType::get(Type::getFloatTy(Context), Elts.size());
-  const char *Data = reinterpret_cast<const char *>(Elts.data());
-  return getImpl(StringRef(Data, Elts.size() * 4), Ty);
-}
-Constant *ConstantDataVector::get(LLVMContext &Context, ArrayRef<double> Elts) {
-  auto *Ty = FixedVectorType::get(Type::getDoubleTy(Context), Elts.size());
   const char *Data = reinterpret_cast<const char *>(Elts.data());
   return getImpl(StringRef(Data, Elts.size() * 8), Ty);
 }

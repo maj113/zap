@@ -405,11 +405,6 @@ public:
 
   ValueLatticeElement getValueAtUse(const Use &U);
 
-  /// Complete flush all previously computed values
-  void clear() {
-    TheCache.clear();
-  }
-
   /// This is part of the update interface to remove information related to this
   /// value from the cache.
   void forgetValue(Value *V) { TheCache.eraseValue(V); }
@@ -2063,9 +2058,4 @@ void LazyValueInfo::forgetValue(Value *V) {
 void LazyValueInfo::eraseBlock(BasicBlock *BB) {
   if (auto *Impl = getImpl())
     Impl->eraseBlock(BB);
-}
-
-void LazyValueInfo::clear() {
-  if (auto *Impl = getImpl())
-    Impl->clear();
 }

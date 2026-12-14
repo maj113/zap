@@ -37,6 +37,7 @@
 #ifndef LLVM_IR_PASSMANAGER_H
 #define LLVM_IR_PASSMANAGER_H
 
+#include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
@@ -341,54 +342,49 @@ public:
   private:
     friend class AnalysisManager;
 
+    /// Invalidation state of each result, indexed like the unit's result list.
+    enum ResultState : uint8_t { Unvisited, Valid, Invalid };
+
     template <typename ResultT = ResultConceptT>
     bool invalidateImpl(AnalysisKey *ID, IRUnitT &IR,
                         const PreservedAnalyses &PA) {
-      // If we've already visited this pass, return true if it was invalidated
-      // and false otherwise.
-      auto IMapI = IsResultInvalidated.find(ID);
-      if (IMapI != IsResultInvalidated.end())
-        return IMapI->second;
-
-      // Otherwise look up the result object.
-      ResultConceptT *CachedResult = Manager.getCachedResultImpl(ID, IR);
-      assert(CachedResult &&
+      assert(&IR == Unit && "Results are only invalidated for one IR unit");
+      // A unit holds a few results, so a linear scan finds the entry.
+      size_t Idx = 0, E = Results ? Results->size() : 0;
+      while (Idx != E && (*Results)[Idx].first != ID)
+        ++Idx;
+      assert(Idx != E &&
              "Trying to invalidate a dependent result that isn't in the "
              "manager's cache is always an error, likely due to a stale result "
              "handle!");
 
-      auto &Result = static_cast<ResultT &>(*CachedResult);
+      // If we've already visited this pass, return true if it was invalidated
+      // and false otherwise.
+      if (State[Idx] != Unvisited)
+        return State[Idx] == Invalid;
 
-      // Insert into the map whether the result should be invalidated and return
-      // that. Note that we cannot reuse IMapI and must do a fresh insert here,
-      // as calling invalidate could (recursively) insert things into the map,
-      // making any iterator or reference invalid.
-      bool Inserted;
-      auto Insertion =
-          IsResultInvalidated.insert({ID, Result.invalidate(IR, PA, *this)});
-      IMapI = Insertion.first;
-      Inserted = Insertion.second;
-      (void)Inserted;
-      assert(Inserted && "Should not have already inserted this ID, likely "
-                         "indicates a dependency cycle!");
-      return IMapI->second;
+      auto &Result = static_cast<ResultT &>(*(*Results)[Idx].second);
+      bool IsInvalid = Result.invalidate(IR, PA, *this);
+      assert(State[Idx] == Unvisited &&
+             "Should not have already visited this ID, likely indicates a "
+             "dependency cycle!");
+      State[Idx] = IsInvalid ? Invalid : Valid;
+      return IsInvalid;
     }
 
-    Invalidator(SmallDenseMap<AnalysisKey *, bool, 32> &IsResultInvalidated,
-                const AnalysisManager &Manager)
-        : IsResultInvalidated(IsResultInvalidated), Manager(Manager) {}
+    Invalidator(AnalysisResultListT *Results, MutableArrayRef<uint8_t> State,
+                IRUnitT &Unit)
+        : Results(Results), State(State), Unit(&Unit) {}
 
-    SmallDenseMap<AnalysisKey *, bool, 32> &IsResultInvalidated;
-    const AnalysisManager &Manager;
+    AnalysisResultListT *Results;
+    MutableArrayRef<uint8_t> State;
+    IRUnitT *Unit;
   };
 
   /// Construct an empty analysis manager.
   AnalysisManager();
   AnalysisManager(AnalysisManager &&);
   AnalysisManager &operator=(AnalysisManager &&);
-
-  /// Returns true if the analysis manager has an empty results cache.
-  bool empty() const { return AnalysisResultLists.empty(); }
 
   /// Clear any cached analysis results for a single unit of IR.
   ///
@@ -457,8 +453,10 @@ public:
   template <typename PassT>
   void verifyNotInvalidated(IRUnitT &IR, typename PassT::Result *Result) const {
     PreservedAnalyses PA = PreservedAnalyses::none();
-    SmallDenseMap<AnalysisKey *, bool, 32> IsResultInvalidated;
-    Invalidator Inv(IsResultInvalidated, *this);
+    AnalysisResultListT *Results = findResultList(IR);
+    SmallVector<uint8_t, 32> State(Results ? Results->size() : 0,
+                                   Invalidator::Unvisited);
+    Invalidator Inv(Results, State, IR);
     assert(!Result->invalidate(IR, PA, Inv) &&
            "Cached result cannot be invalidated");
   }
@@ -596,6 +594,9 @@ private:
   /// The unit findResultList looked up last and its list (null if none).
   mutable IRUnitT *LastUnit = nullptr;
   mutable AnalysisResultListT *LastUnitResults = nullptr;
+
+  /// Scratch storage for invalidate(), kept to reuse its allocation.
+  SmallVector<uint8_t, 0> InvalidationState;
 };
 
 extern template class LLVM_TEMPLATE_ABI AnalysisManager<Module>;

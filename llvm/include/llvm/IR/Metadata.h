@@ -209,7 +209,6 @@ protected:
 
 public:
   LLVM_ABI DbgVariableRecord *getUser();
-  LLVM_ABI const DbgVariableRecord *getUser() const;
   /// To be called by ReplaceableUses::replaceAllUsesWith, where `Old`
   /// is a pointer to one of the pointers in `DebugValues` (so should be type
   /// Metadata**), and `NewDebugValue` is the new Metadata* that is replacing

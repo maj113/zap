@@ -147,11 +147,6 @@ public:
   /// Get the number of bits in this ByteType
   unsigned getBitWidth() const { return getSubclassData(); }
 
-  /// For example, this is 0xFF for an 8 bit byte, 0xFFFF for b16, etc.
-  /// @returns a bit mask with ones set for all the bits of this type.
-  /// Get a bit mask for this type.
-  LLVM_ABI APInt getMask() const;
-
   /// Methods for support type inquiry through isa, cast, and dyn_cast.
   static bool classof(const Type *T) { return T->getTypeID() == ByteTyID; }
 };
@@ -312,8 +307,6 @@ public:
   LLVM_ABI static StructType *create(LLVMContext &Context,
                                      ArrayRef<Type *> Elements, StringRef Name,
                                      bool isPacked = false);
-  LLVM_ABI static StructType *create(LLVMContext &Context,
-                                     ArrayRef<Type *> Elements);
   template <class... Tys>
   static std::enable_if_t<are_base_of<Type, Tys...>::value, StructType *>
   create(StringRef Name, Type *elt1, Tys *... elts) {
