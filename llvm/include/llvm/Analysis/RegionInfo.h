@@ -460,30 +460,16 @@ public:
   };
 
   using block_iterator = block_iterator_wrapper<false>;
-  using const_block_iterator = block_iterator_wrapper<true>;
 
   block_iterator block_begin() { return block_iterator(getEntry(), getExit()); }
 
   block_iterator block_end() { return block_iterator(); }
 
-  const_block_iterator block_begin() const {
-    return const_block_iterator(getEntry(), getExit());
-  }
-  const_block_iterator block_end() const { return const_block_iterator(); }
-
   using block_range = iterator_range<block_iterator>;
-  using const_block_range = iterator_range<const_block_iterator>;
 
   /// Returns a range view of the basic blocks in the region.
   inline block_range blocks() {
     return block_range(block_begin(), block_end());
-  }
-
-  /// Returns a range view of the basic blocks in the region.
-  ///
-  /// This is the 'const' version of the range view.
-  inline const_block_range blocks() const {
-    return const_block_range(block_begin(), block_end());
   }
   //@}
 
@@ -497,20 +483,9 @@ public:
       df_iterator<RegionNodeT *, df_iterator_default_set<RegionNodeT *>, false,
                   GraphTraits<RegionNodeT *>>;
 
-  using const_element_iterator =
-      df_iterator<const RegionNodeT *,
-                  df_iterator_default_set<const RegionNodeT *>, false,
-                  GraphTraits<const RegionNodeT *>>;
-
   element_iterator element_begin();
   element_iterator element_end();
   iterator_range<element_iterator> elements() {
-    return make_range(element_begin(), element_end());
-  }
-
-  const_element_iterator element_begin() const;
-  const_element_iterator element_end() const;
-  iterator_range<const_element_iterator> elements() const {
     return make_range(element_begin(), element_end());
   }
   //@}

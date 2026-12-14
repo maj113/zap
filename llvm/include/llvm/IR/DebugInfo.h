@@ -287,7 +287,6 @@ class AssignmentTrackingPass
   bool runOnFunction(Function &F);
 
 public:
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
   LLVM_ABI PreservedAnalyses run(Module &M, ModuleAnalysisManager &AM);
 };
 

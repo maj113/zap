@@ -455,10 +455,6 @@ public:
     return Impl->CustomNames.find(F)->second;
   }
 
-  LLVM_ABI static void initBoolExtensionsForTriple(bool &ShouldZExtBoolParam,
-                                                   bool &ShouldZExtBoolReturn,
-                                                   const Triple &T);
-
   LLVM_ABI static void initExtensionsForTriple(bool &ShouldExtI32Param,
                                                bool &ShouldExtI32Return,
                                                bool &ShouldSignExtI32Param,
@@ -626,7 +622,6 @@ public:
   /// initialization purposes.
   TargetLibraryInfoWrapperPass();
 
-  explicit TargetLibraryInfoWrapperPass(const Triple &T);
   explicit TargetLibraryInfoWrapperPass(const TargetLibraryInfoImpl &TLI);
 
   // FIXME: This should be removed when PlaceSafepoints is fixed to not create a

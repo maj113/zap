@@ -960,23 +960,6 @@ bool llvm::isAssignmentTrackingEnabled(const Module &M) {
   return getAssignmentTrackingModuleFlag(M);
 }
 
-PreservedAnalyses AssignmentTrackingPass::run(Function &F,
-                                              FunctionAnalysisManager &AM) {
-  if (!runOnFunction(F))
-    return PreservedAnalyses::all();
-
-  // Record that this module uses assignment tracking. It doesn't matter that
-  // some functions in the module may not use it - the debug info in those
-  // functions will still be handled properly.
-  setAssignmentTrackingModuleFlag(*F.getParent());
-
-  // Q: Can we return a less conservative set than just CFGAnalyses? Can we
-  // return PreservedAnalyses::all()?
-  PreservedAnalyses PA;
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}
-
 PreservedAnalyses AssignmentTrackingPass::run(Module &M,
                                               ModuleAnalysisManager &AM) {
   bool Changed = false;

@@ -2428,11 +2428,6 @@ bool SCCPSolver::isStructLatticeConstant(Function *F, StructType *STy) {
   return Visitor->isStructLatticeConstant(F, STy);
 }
 
-Constant *SCCPSolver::getConstant(const ValueLatticeElement &LV,
-                                  Type *Ty) const {
-  return Visitor->getConstant(LV, Ty);
-}
-
 Constant *SCCPSolver::getConstantOrNull(Value *V) const {
   return Visitor->getConstantOrNull(V);
 }
@@ -2445,5 +2440,3 @@ void SCCPSolver::setLatticeValueForSpecializationArguments(Function *F,
 void SCCPSolver::markFunctionUnreachable(Function *F) {
   Visitor->markFunctionUnreachable(F);
 }
-
-void SCCPSolver::visit(Instruction *I) { Visitor->visit(I); }

@@ -112,13 +112,6 @@ void TargetLibraryInfo::initExtensionsForTriple(bool &ShouldExtI32Param,
       ShouldSignExtI32Return, T);
 }
 
-void TargetLibraryInfo::initBoolExtensionsForTriple(bool &ShouldZExtBoolParam,
-                                                    bool &ShouldZExtBoolReturn,
-                                                    const Triple &T) {
-  RTLIB::RuntimeLibcallsInfo::initBoolExtensionsForTriple(
-      ShouldZExtBoolParam, ShouldZExtBoolReturn, T);
-}
-
 static void initializeBase(TargetLibraryInfoImpl &TLI, const Triple &T) {
   bool ShouldExtI32Param, ShouldExtI32Return;
   bool ShouldSignExtI32Param, ShouldSignExtI32Return;
@@ -1219,9 +1212,6 @@ unsigned TargetLibraryInfoImpl::getSizeTSize(const Module &M) const {
 
 TargetLibraryInfoWrapperPass::TargetLibraryInfoWrapperPass()
     : ImmutablePass(ID), TLA(TargetLibraryInfoImpl(Triple())) {}
-
-TargetLibraryInfoWrapperPass::TargetLibraryInfoWrapperPass(const Triple &T)
-    : ImmutablePass(ID), TLA(TargetLibraryInfoImpl(T)) {}
 
 TargetLibraryInfoWrapperPass::TargetLibraryInfoWrapperPass(
     const TargetLibraryInfoImpl &TLIImpl)

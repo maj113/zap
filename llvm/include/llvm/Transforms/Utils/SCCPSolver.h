@@ -171,10 +171,6 @@ public:
   // false otherwise.
   LLVM_ABI bool isStructLatticeConstant(Function *F, StructType *STy);
 
-  /// Helper to return a Constant if \p LV is either a constant or a constant
-  /// range with a single element.
-  LLVM_ABI Constant *getConstant(const ValueLatticeElement &LV, Type *Ty) const;
-
   /// Return either a Constant or nullptr for a given Value.
   LLVM_ABI Constant *getConstantOrNull(Value *V) const;
 
@@ -189,8 +185,6 @@ public:
   /// this method to erase a function from the module (e.g., if it has been
   /// completely specialized and is no longer needed).
   LLVM_ABI void markFunctionUnreachable(Function *F);
-
-  LLVM_ABI void visit(Instruction *I);
 
   LLVM_ABI bool simplifyInstsInBlock(BasicBlock &BB,
                                      SmallPtrSetImpl<Value *> &InsertedValues);

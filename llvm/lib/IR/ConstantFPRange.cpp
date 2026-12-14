@@ -203,24 +203,9 @@ ConstantFPRange::makeExactFCmpRegion(FCmpInst::Predicate Pred,
   return makeSatisfyingFCmpRegion(Pred, ConstantFPRange(Other));
 }
 
-bool ConstantFPRange::isFullSet() const {
-  return Lower.isNegInfinity() && Upper.isPosInfinity() && MayBeQNaN &&
-         MayBeSNaN;
-}
-
 bool ConstantFPRange::isEmptySet() const {
   return Lower.isPosInfinity() && Upper.isNegInfinity() && !MayBeQNaN &&
          !MayBeSNaN;
-}
-
-bool ConstantFPRange::contains(const APFloat &Val) const {
-  assert(&getSemantics() == &Val.getSemantics() &&
-         "Should only use the same semantics");
-
-  if (Val.isNaN())
-    return Val.isSignaling() ? MayBeSNaN : MayBeQNaN;
-  return strictCompare(Lower, Val) != APFloat::cmpGreaterThan &&
-         strictCompare(Val, Upper) != APFloat::cmpGreaterThan;
 }
 
 bool ConstantFPRange::contains(const ConstantFPRange &CR) const {
