@@ -2419,14 +2419,13 @@ bool MemoryDepChecker::areDepsSafe(const DepCandidates &DepCands,
       while (OI != AE) {
         // Check every accessing instruction pair in program order.
         auto &Acc = Accesses[*AI];
-        for (std::vector<unsigned>::iterator I1 = Acc.begin(), I1E = Acc.end();
-             I1 != I1E; ++I1)
+        for (unsigned *I1 = Acc.begin(), *I1E = Acc.end(); I1 != I1E; ++I1)
           // When checking for WAW (OI == AI) caused by multiple writes to the
           // same pointer, start I2 at the next access past I1 to avoid
           // self-comparison.
-          for (std::vector<unsigned>::iterator
-                   I2 = (OI == AI ? std::next(I1) : Accesses[*OI].begin()),
-                   I2E = (OI == AI ? I1E : Accesses[*OI].end());
+          for (unsigned *I2 = (OI == AI ? std::next(I1)
+                                        : Accesses[*OI].begin()),
+                        *I2E = (OI == AI ? I1E : Accesses[*OI].end());
                I2 != I2E; ++I2) {
             auto A = std::make_pair(&*AI, *I1);
             auto B = std::make_pair(&*OI, *I2);

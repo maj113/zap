@@ -52,7 +52,7 @@ void DominanceFrontierBase<BlockT, IsPostDom>::analyze(const DomTreeT &DT) {
          "Multiple roots for forward dominators?");
   BlockT *BB = RootNode->getBlock();
 
-  std::vector<DFCalculateWorkObject<BlockT>> workList;
+  SmallVector<DFCalculateWorkObject<BlockT>, 8> workList;
   SmallPtrSet<BlockT *, 32> visited;
 
   workList.push_back(

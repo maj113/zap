@@ -422,7 +422,7 @@ AliasSet &AliasSetTracker::mergeAllAliasSets() {
 
   // Collect all alias sets, so that we can drop references with impunity
   // without worrying about iterator invalidation.
-  std::vector<AliasSet *> ASVector;
+  SmallVector<AliasSet *, 0> ASVector;
   ASVector.reserve(SaturationThreshold);
   for (AliasSet &AS : *this)
     ASVector.push_back(&AS);

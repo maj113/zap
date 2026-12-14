@@ -346,7 +346,9 @@ private:
   const SymbolicStrideMap &SymbolicStrides;
 
   /// Maps access locations (ptr, read/write) to program order.
-  DenseMap<MemAccessInfo, std::vector<unsigned> > Accesses;
+  /// No inline storage: the dependence walk keeps iterators into one list
+  /// while looking up another, which may grow the map and move the lists.
+  DenseMap<MemAccessInfo, SmallVector<unsigned, 0>> Accesses;
 
   /// Memory access instructions in program order.
   SmallVector<Instruction *, 16> InstMap;
