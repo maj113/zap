@@ -59,12 +59,6 @@ class CodeGenTypes {
   llvm::Module &TheModule;
   const TargetInfo &Target;
 
-  /// The opaque type map for Objective-C interfaces. All direct
-  /// manipulation is done by the runtime interfaces, which are
-  /// responsible for coercing to the appropriate type; these opaque
-  /// types are never refined.
-  llvm::DenseMap<const ObjCInterfaceType*, llvm::Type *> InterfaceTypes;
-
   /// Maps clang struct type with corresponding record layout info.
   llvm::DenseMap<const Type*, std::unique_ptr<CGRecordLayout>> CGRecordLayouts;
 

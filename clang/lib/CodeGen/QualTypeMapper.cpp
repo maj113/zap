@@ -143,15 +143,6 @@ const llvm::abi::Type *QualTypeMapper::convertTypeImpl(QualType QT) {
                                   /*Signed=*/BIT->isSigned(),
                                   /*IsBitInt=*/true);
   }
-  case Type::ObjCObject:
-  case Type::ObjCInterface:
-  case Type::ObjCObjectPointer:
-    // Objective-C objects are represented as pointers in the ABI. Clang lowers
-    // them to a pointer in address space 0.
-    return Builder.getPointerType(
-        ASTCtx.getTargetInfo().getPointerWidth(LangAS::Default),
-        llvm::Align(ASTCtx.getTargetInfo().getPointerAlign(LangAS::Default) /
-                    8));
   case Type::OverflowBehavior:
     return convertType(cast<OverflowBehaviorType>(QT)->getUnderlyingType());
   case Type::Auto:
@@ -253,12 +244,6 @@ QualTypeMapper::convertBuiltinType(const BuiltinType *BT) {
   case BuiltinType::SatULongFract:
     llvm::reportFatalInternalError(
         "Fixed Point types not yet implemented in the ABI lowering library");
-
-  // Objective-C builtin types are represented as opaque pointers.
-  case BuiltinType::ObjCId:
-  case BuiltinType::ObjCClass:
-  case BuiltinType::ObjCSel:
-    return createPointerTypeForPointee(QT);
 
     // AArch64 SVE data and predicate types, including the x2/x3/x4 tuples.
 #define SVE_VECTOR_TYPE(Name, MangledName, Id, SingletonId)                    \

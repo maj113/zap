@@ -1225,8 +1225,6 @@ highlightLines(StringRef FileData, unsigned StartLineNumber,
               .Case("false", true)
               .Case("nullptr", true)
               .Case("__func__", true)
-              .Case("__objc_yes__", true)
-              .Case("__objc_no__", true)
               .Case("__null", true)
               .Case("__FUNCDNAME__", true)
               .Case("__FUNCSIG__", true)

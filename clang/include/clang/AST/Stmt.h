@@ -342,9 +342,6 @@ protected:
     friend class DesignatedInitExpr; // ctor
     friend class Expr;
     friend class InitListExpr; // ctor
-    friend class ObjCArrayLiteral; // ctor
-    friend class ObjCDictionaryLiteral; // ctor
-    friend class ObjCMessageExpr; // ctor
     friend class OffsetOfExpr; // ctor
     friend class OpaqueValueExpr; // ctor
     friend class OverloadExpr; // ctor
@@ -1274,26 +1271,6 @@ protected:
     unsigned IsImplicit : 1;
   };
 
-  //===--- Obj-C Expression bitfields classes ---===//
-
-  class ObjCObjectLiteralBitfields {
-    friend class ObjCObjectLiteral;
-
-    unsigned : NumExprBits;
-
-    unsigned IsExpressibleAsConstantInitializer : 1;
-  };
-
-  class ObjCIndirectCopyRestoreExprBitfields {
-    friend class ObjCIndirectCopyRestoreExpr;
-
-    LLVM_PREFERRED_TYPE(ExprBitfields)
-    unsigned : NumExprBits;
-
-    LLVM_PREFERRED_TYPE(bool)
-    unsigned ShouldCopy : 1;
-  };
-
   //===--- Clang Extensions bitfields classes ---===//
 
   class OpaqueValueExprBitfields {
@@ -1403,10 +1380,6 @@ protected:
 
     // C++ Coroutines expressions
     CoawaitExprBitfields CoawaitBits;
-
-    // Obj-C Expressions
-    ObjCObjectLiteralBitfields ObjCObjectLiteralBits;
-    ObjCIndirectCopyRestoreExprBitfields ObjCIndirectCopyRestoreExprBits;
 
     // Clang Extensions
     OpaqueValueExprBitfields OpaqueValueExprBits;
@@ -2450,7 +2423,7 @@ public:
   bool getNondiscardedCase(const ASTContext &Ctx, const Stmt *&Case) const;
   bool getNondiscardedCase(const ASTContext &Ctx, Stmt *&Case);
 
-  bool isObjCAvailabilityCheck() const;
+  bool isAvailabilityCheck() const;
 
   SourceLocation getBeginLoc() const { return getIfLoc(); }
   SourceLocation getEndLoc() const LLVM_READONLY {

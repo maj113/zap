@@ -189,11 +189,6 @@ public:
     return Reader->readIdentifier(*F, Record, Idx);
   }
 
-  /// Read a selector from the Record, advancing Idx.
-  Selector readSelector() {
-    return Reader->ReadSelector(*F, Record, Idx);
-  }
-
   TypeCoupledDeclRefInfo readTypeCoupledDeclRefInfo();
 
   /// Read a declaration name, advancing Idx.

@@ -312,16 +312,6 @@ public:
   void VisitSizeOfPackExpr(const SizeOfPackExpr *Node);
   void
   VisitCXXDependentScopeMemberExpr(const CXXDependentScopeMemberExpr *Node);
-  void VisitObjCAtCatchStmt(const ObjCAtCatchStmt *Node);
-  void VisitObjCEncodeExpr(const ObjCEncodeExpr *Node);
-  void VisitObjCMessageExpr(const ObjCMessageExpr *Node);
-  void VisitObjCBoxedExpr(const ObjCBoxedExpr *Node);
-  void VisitObjCSelectorExpr(const ObjCSelectorExpr *Node);
-  void VisitObjCProtocolExpr(const ObjCProtocolExpr *Node);
-  void VisitObjCPropertyRefExpr(const ObjCPropertyRefExpr *Node);
-  void VisitObjCSubscriptRefExpr(const ObjCSubscriptRefExpr *Node);
-  void VisitObjCIvarRefExpr(const ObjCIvarRefExpr *Node);
-  void VisitObjCBoolLiteralExpr(const ObjCBoolLiteralExpr *Node);
   void VisitConceptSpecializationExpr(const ConceptSpecializationExpr *Node);
   void VisitRequiresExpr(const RequiresExpr *Node);
 
@@ -349,7 +339,6 @@ public:
       const DeducedTemplateSpecializationType *T);
   void VisitTemplateSpecializationType(const TemplateSpecializationType *T);
   void VisitInjectedClassNameType(const InjectedClassNameType *T);
-  void VisitObjCInterfaceType(const ObjCInterfaceType *T);
   void VisitPackExpansionType(const PackExpansionType *T);
 
   void VisitTypeLoc(TypeLoc TL);
@@ -392,17 +381,6 @@ public:
   void VisitFriendDecl(const FriendDecl *D);
   void VisitFriendTemplateDecl(const FriendTemplateDecl *D);
   void VisitExplicitInstantiationDecl(const ExplicitInstantiationDecl *D);
-  void VisitObjCIvarDecl(const ObjCIvarDecl *D);
-  void VisitObjCMethodDecl(const ObjCMethodDecl *D);
-  void VisitObjCTypeParamDecl(const ObjCTypeParamDecl *D);
-  void VisitObjCCategoryDecl(const ObjCCategoryDecl *D);
-  void VisitObjCCategoryImplDecl(const ObjCCategoryImplDecl *D);
-  void VisitObjCProtocolDecl(const ObjCProtocolDecl *D);
-  void VisitObjCInterfaceDecl(const ObjCInterfaceDecl *D);
-  void VisitObjCImplementationDecl(const ObjCImplementationDecl *D);
-  void VisitObjCCompatibleAliasDecl(const ObjCCompatibleAliasDecl *D);
-  void VisitObjCPropertyDecl(const ObjCPropertyDecl *D);
-  void VisitObjCPropertyImplDecl(const ObjCPropertyImplDecl *D);
   void VisitBlockDecl(const BlockDecl *D);
   void VisitConceptDecl(const ConceptDecl *D);
   void

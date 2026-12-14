@@ -25,7 +25,6 @@
 #include "clang/AST/Expr.h"
 #include "clang/AST/IgnoreExpr.h"
 #include "clang/AST/StmtCXX.h"
-#include "clang/AST/StmtObjC.h"
 #include "clang/Basic/Builtins.h"
 #include "clang/Basic/CodeGenOptions.h"
 #include "clang/Basic/DiagnosticFrontend.h"
@@ -238,7 +237,6 @@ TypeEvaluationKind CodeGenFunction::getEvaluationKind(QualType type) {
     case Type::FunctionProto:
     case Type::FunctionNoProto:
     case Type::Enum:
-    case Type::ObjCObjectPointer:
     case Type::BitInt:
     case Type::OverflowBehavior:
       return TEK_Scalar;
@@ -252,8 +250,6 @@ TypeEvaluationKind CodeGenFunction::getEvaluationKind(QualType type) {
     case Type::IncompleteArray:
     case Type::VariableArray:
     case Type::Record:
-    case Type::ObjCObject:
-    case Type::ObjCInterface:
     case Type::ArrayParameter:
       return TEK_Aggregate;
 
@@ -536,8 +532,6 @@ static bool endsWithReturn(const Decl* F) {
   const Stmt *Body = nullptr;
   if (auto *FD = dyn_cast_or_null<FunctionDecl>(F))
     Body = FD->getBody();
-  else if (auto *OMD = dyn_cast_or_null<ObjCMethodDecl>(F))
-    Body = OMD->getBody();
 
   if (auto *CS = dyn_cast_or_null<CompoundStmt>(Body)) {
     auto LastStmt = CS->body_rbegin();
@@ -1194,8 +1188,7 @@ bool CodeGenFunction::mightAddDeclToScope(const Stmt *S) {
   // correct even if more statement kinds are added.
   if (isa<IfStmt>(S) || isa<SwitchStmt>(S) || isa<WhileStmt>(S) ||
       isa<DoStmt>(S) || isa<ForStmt>(S) || isa<CompoundStmt>(S) ||
-      isa<CXXForRangeStmt>(S) || isa<CXXTryStmt>(S) ||
-      isa<ObjCForCollectionStmt>(S) || isa<ObjCAtTryStmt>(S))
+      isa<CXXForRangeStmt>(S) || isa<CXXTryStmt>(S))
     return false;
 
   if (isa<DeclStmt>(S))
@@ -1966,10 +1959,6 @@ void CodeGenFunction::EmitVariablyModifiedType(QualType type) {
     case Type::Enum:
     case Type::Using:
     case Type::TemplateSpecialization:
-    case Type::ObjCTypeParam:
-    case Type::ObjCObject:
-    case Type::ObjCInterface:
-    case Type::ObjCObjectPointer:
     case Type::BitInt:
     case Type::PredefinedSugar:
       llvm_unreachable("type class is never variably-modified!");

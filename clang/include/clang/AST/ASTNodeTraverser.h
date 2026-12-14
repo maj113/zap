@@ -128,7 +128,7 @@ public:
         Visit(Comment, Comment);
 
       // Decls within functions are visited by the body.
-      if (!isa<FunctionDecl, ObjCMethodDecl, BlockDecl>(*D)) {
+      if (!isa<FunctionDecl, BlockDecl>(*D)) {
         if (Traversal != TK_AsIs) {
           if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(D)) {
             auto SK = CTSD->getSpecializationKind();
@@ -341,15 +341,6 @@ public:
       Visit(TAL[i]);
   }
 
-  void dumpObjCTypeParamList(const ObjCTypeParamList *typeParams) {
-    if (!typeParams)
-      return;
-
-    for (const auto &typeParam : *typeParams) {
-      Visit(typeParam);
-    }
-  }
-
   void VisitComplexType(const ComplexType *T) { Visit(T->getElementType()); }
   void VisitLocInfoType(const LocInfoType *T) {
     Visit(T->getTypeSourceInfo()->getTypeLoc());
@@ -427,9 +418,6 @@ public:
   void VisitTemplateSpecializationType(const TemplateSpecializationType *T) {
     for (const auto &Arg : T->template_arguments())
       Visit(Arg);
-  }
-  void VisitObjCObjectPointerType(const ObjCObjectPointerType *T) {
-    Visit(T->getPointeeType());
   }
   void VisitAtomicType(const AtomicType *T) { Visit(T->getValueType()); }
   void VisitAdjustedType(const AdjustedType *T) { Visit(T->getOriginalType()); }
@@ -711,30 +699,6 @@ public:
       VisitFriendDecl(D);
   }
 
-  void VisitObjCMethodDecl(const ObjCMethodDecl *D) {
-    if (D->isThisDeclarationADefinition())
-      dumpDeclContext(D);
-    else
-      for (const ParmVarDecl *Parameter : D->parameters())
-        Visit(Parameter);
-
-    if (Stmt *Body = D->getBody())
-      Visit(Body);
-  }
-
-  void VisitObjCCategoryDecl(const ObjCCategoryDecl *D) {
-    dumpObjCTypeParamList(D->getTypeParamList());
-  }
-
-  void VisitObjCInterfaceDecl(const ObjCInterfaceDecl *D) {
-    dumpObjCTypeParamList(D->getTypeParamListAsWritten());
-  }
-
-  void VisitObjCImplementationDecl(const ObjCImplementationDecl *D) {
-    for (const auto &I : D->inits())
-      Visit(I);
-  }
-
   void VisitBlockDecl(const BlockDecl *D) {
     for (const auto &I : D->parameters())
       Visit(I);
@@ -852,11 +816,6 @@ public:
       const SubstNonTypeTemplateParmPackExpr *E) {
     Visit(E->getParameterPack());
     Visit(E->getArgumentPack());
-  }
-
-  void VisitObjCAtCatchStmt(const ObjCAtCatchStmt *Node) {
-    if (const VarDecl *CatchParam = Node->getCatchParamDecl())
-      Visit(CatchParam);
   }
 
   void VisitCXXForRangeStmt(const CXXForRangeStmt *Node) {

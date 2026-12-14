@@ -161,12 +161,6 @@ TargetInfo::TargetInfo(const llvm::Triple &T) : Triple(T) {
   HasAArch64ACLETypes = false;
   HasUnalignedAccess = false;
 
-  // Default to no types using fpret.
-  RealTypeUsesObjCFPRetMask = 0;
-
-  // Default to not using fp2ret for __Complex long double
-  ComplexLongDoubleUsesFP2Ret = false;
-
   // Set the C++ ABI based on the triple.
   TheCXXABI.set(Triple.isKnownWindowsMSVCEnvironment()
                     ? TargetCXXABI::Microsoft

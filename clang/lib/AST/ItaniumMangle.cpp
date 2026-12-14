@@ -18,12 +18,10 @@
 #include "clang/AST/Attr.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/ExprConcepts.h"
-#include "clang/AST/ExprObjC.h"
 #include "clang/AST/Mangle.h"
 #include "clang/AST/TypeLoc.h"
 #include "clang/Basic/ABI.h"
@@ -42,8 +40,8 @@ namespace UnsupportedItaniumManglingKind =
 namespace {
 
 static bool isLocalContainerContext(const DeclContext *DC) {
-  return isa<FunctionDecl, ObjCMethodDecl, BlockDecl, CXXExpansionStmtDecl,
-             TopLevelStmtDecl>(DC);
+  return isa<FunctionDecl, BlockDecl, CXXExpansionStmtDecl, TopLevelStmtDecl>(
+      DC);
 }
 
 static const FunctionDecl *getStructor(const FunctionDecl *fn) {
@@ -520,8 +518,6 @@ private:
   void mangleOperatorName(OverloadedOperatorKind OO, unsigned Arity);
   void mangleQualifiers(Qualifiers Quals, const DependentAddressSpaceType *DAST = nullptr);
   void mangleRefQualifier(RefQualifierKind RefQualifier);
-
-  void mangleObjCMethodName(const ObjCMethodDecl *MD);
 
   // Declare manglers for every type class.
 #define ABSTRACT_TYPE(CLASS, PARENT)
@@ -1437,10 +1433,6 @@ void CXXNameMangler::mangleUnresolvedName(
       llvm_unreachable("Can't mangle a using directive name!");
     case DeclarationName::CXXDeductionGuideName:
       llvm_unreachable("Can't mangle a deduction guide name!");
-    case DeclarationName::ObjCMultiArgSelector:
-    case DeclarationName::ObjCOneArgSelector:
-    case DeclarationName::ObjCZeroArgSelector:
-      llvm_unreachable("Can't mangle Objective-C selector names here!");
   }
 
   // The <simple-id> and on <operator-name> productions end in an optional
@@ -1574,15 +1566,6 @@ void CXXNameMangler::mangleUnqualifiedName(
       break;
     }
 
-    // Class extensions have no name as a category, and it's possible
-    // for them to be the semantic parent of certain declarations
-    // (primarily, tag decls defined within declarations).  Such
-    // declarations will always have internal linkage, so the name
-    // doesn't really matter, but we shouldn't crash on them.  For
-    // safety, just handle all ObjC containers here.
-    if (isa<ObjCContainerDecl>(ND))
-      break;
-
     // We must have an anonymous struct.
     const TagDecl *TD = cast<TagDecl>(ND);
     if (const TypedefNameDecl *D = TD->getTypedefNameForAnonDecl()) {
@@ -1642,11 +1625,6 @@ void CXXNameMangler::mangleUnqualifiedName(
     Out << Str;
     break;
   }
-
-  case DeclarationName::ObjCZeroArgSelector:
-  case DeclarationName::ObjCOneArgSelector:
-  case DeclarationName::ObjCMultiArgSelector:
-    llvm_unreachable("Can't mangle Objective-C selector names here!");
 
   case DeclarationName::CXXConstructorName:
     mangleConstructorName(cast<CXXConstructorDecl>(ND), AdditionalAbiTags);
@@ -1833,9 +1811,7 @@ void CXXNameMangler::mangleLocalName(GlobalDecl GD,
   {
     AbiTagState LocalAbiTags(AbiTags);
 
-    if (const ObjCMethodDecl *MD = dyn_cast<ObjCMethodDecl>(DC)) {
-      mangleObjCMethodName(MD);
-    } else if (const BlockDecl *BD = dyn_cast<BlockDecl>(DC)) {
+    if (const BlockDecl *BD = dyn_cast<BlockDecl>(DC)) {
       mangleBlockForPrefix(BD);
     } else if (const auto *TLSD = dyn_cast<TopLevelStmtDecl>(DC)) {
       mangleTopLevelStmtEncoding(TLSD);
@@ -2424,10 +2400,6 @@ bool CXXNameMangler::mangleUnresolvedTypeOrSimpleId(QualType Ty,
   case Type::Auto:
   case Type::DeducedTemplateSpecialization:
   case Type::PackExpansion:
-  case Type::ObjCObject:
-  case Type::ObjCInterface:
-  case Type::ObjCObjectPointer:
-  case Type::ObjCTypeParam:
   case Type::Atomic:
   case Type::MacroQualified:
   case Type::BitInt:
@@ -2588,9 +2560,6 @@ void CXXNameMangler::mangleOperatorName(DeclarationName Name, unsigned Arity) {
   case DeclarationName::CXXDeductionGuideName:
   case DeclarationName::CXXUsingDirective:
   case DeclarationName::Identifier:
-  case DeclarationName::ObjCMultiArgSelector:
-  case DeclarationName::ObjCOneArgSelector:
-  case DeclarationName::ObjCZeroArgSelector:
     llvm_unreachable("Not an operator name");
 
   case DeclarationName::CXXConversionFunctionName:
@@ -2930,15 +2899,9 @@ void CXXNameMangler::mangleRefQualifier(RefQualifierKind RefQualifier) {
   }
 }
 
-void CXXNameMangler::mangleObjCMethodName(const ObjCMethodDecl *MD) {
-  Context.mangleObjCMethodNameAsSourceName(MD, Out);
-}
-
 static bool isTypeSubstitutable(Qualifiers Quals, const Type *Ty,
                                 ASTContext &Ctx) {
   if (Quals)
-    return true;
-  if (Ty->isSpecificBuiltinType(BuiltinType::ObjCSel))
     return true;
   // From Clang 18.0 we correctly treat SVE types as substitution candidates.
   if (Ty->isSVESizelessBuiltinType() &&
@@ -3296,15 +3259,6 @@ void CXXNameMangler::mangleType(const BuiltinType *T) {
     if (!NullOut)
       llvm_unreachable("mangling a placeholder type");
     break;
-  case BuiltinType::ObjCId:
-    Out << "11objc_object";
-    break;
-  case BuiltinType::ObjCClass:
-    Out << "10objc_class";
-    break;
-  case BuiltinType::ObjCSel:
-    Out << "13objc_selector";
-    break;
   // The SVE types are effectively target-specific.  The mangling scheme
   // is defined in the appendices to the Procedure Call Standard for the
   // Arm Architecture.
@@ -3652,10 +3606,6 @@ void CXXNameMangler::mangleType(const SubstBuiltinTemplatePackType *T) {
 
 // <type> ::= P <type>   # pointer-to
 void CXXNameMangler::mangleType(const PointerType *T) {
-  Out << 'P';
-  mangleType(T->getPointeeType());
-}
-void CXXNameMangler::mangleType(const ObjCObjectPointerType *T) {
   Out << 'P';
   mangleType(T->getPointeeType());
 }
@@ -4021,38 +3971,6 @@ void CXXNameMangler::mangleType(const PackIndexingType *T) {
   Out << "Dy";
   mangleType(T->getPattern());
   mangleExpression(T->getIndexExpr());
-}
-
-void CXXNameMangler::mangleType(const ObjCInterfaceType *T) {
-  mangleSourceName(T->getDecl()->getIdentifier());
-}
-
-void CXXNameMangler::mangleType(const ObjCObjectType *T) {
-  // Treat __kindof as a vendor extended type qualifier.
-  if (T->isKindOfType())
-    Out << "U8__kindof";
-
-  if (!T->qual_empty()) {
-    // Mangle protocol qualifiers.
-    SmallString<64> QualStr;
-    llvm::raw_svector_ostream QualOS(QualStr);
-    QualOS << "objcproto";
-    for (const auto *I : T->quals()) {
-      StringRef name = I->getName();
-      QualOS << name.size() << name;
-    }
-    mangleVendorQualifier(QualStr);
-  }
-
-  mangleType(T->getBaseType());
-
-  if (T->isSpecialized()) {
-    // Mangle type arguments as I <type>+ E
-    Out << 'I';
-    for (auto typeArg : T->getTypeArgs())
-      mangleType(typeArg);
-    Out << 'E';
-  }
 }
 
 void CXXNameMangler::mangleType(const BlockPointerType *T) {
@@ -4532,20 +4450,7 @@ recurse:
   case Expr::CompoundLiteralExprClass:
   case Expr::ExtVectorElementExprClass:
   case Expr::GenericSelectionExprClass:
-  case Expr::ObjCEncodeExprClass:
-  case Expr::ObjCIsaExprClass:
-  case Expr::ObjCIvarRefExprClass:
-  case Expr::ObjCMessageExprClass:
-  case Expr::ObjCPropertyRefExprClass:
-  case Expr::ObjCProtocolExprClass:
-  case Expr::ObjCSelectorExprClass:
-  case Expr::ObjCStringLiteralClass:
-  case Expr::ObjCBoxedExprClass:
-  case Expr::ObjCArrayLiteralClass:
-  case Expr::ObjCDictionaryLiteralClass:
-  case Expr::ObjCSubscriptRefExprClass:
-  case Expr::ObjCIndirectCopyRestoreExprClass:
-  case Expr::ObjCAvailabilityCheckExprClass:
+  case Expr::AvailabilityCheckExprClass:
   case Expr::OffsetOfExprClass:
   case Expr::PredefinedExprClass:
   case Expr::ShuffleVectorExprClass:
@@ -5123,16 +5028,6 @@ recurse:
     goto recurse;
   }
 
-  case Expr::ObjCBridgedCastExprClass: {
-    NotPrimaryExpr();
-    // Mangle ownership casts as a vendor extended operator __bridge,
-    // __bridge_transfer, or __bridge_retain.
-    StringRef Kind = cast<ObjCBridgedCastExpr>(E)->getBridgeKindName();
-    Out << "v1U" << Kind.size() << Kind;
-    mangleCastExpression(E, "cv");
-    break;
-  }
-
   case Expr::CStyleCastExprClass:
     NotPrimaryExpr();
     mangleCastExpression(E, "cv");
@@ -5315,14 +5210,6 @@ recurse:
     Out << 'L';
     mangleType(E->getType());
     Out << cast<CharacterLiteral>(E)->getValue();
-    Out << 'E';
-    break;
-
-  // FIXME. __objc_yes/__objc_no are mangled same as true/false
-  case Expr::ObjCBoolLiteralExprClass:
-    // <expr-primary>
-    Out << "Lb";
-    Out << (cast<ObjCBoolLiteralExpr>(E)->getValue() ? '1' : '0');
     Out << 'E';
     break;
 

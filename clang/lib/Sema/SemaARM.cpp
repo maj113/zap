@@ -38,7 +38,7 @@ bool SemaARM::BuiltinARMMemoryTaggingCall(unsigned BuiltinID,
     if (FirstArg.isInvalid())
       return true;
     QualType FirstArgType = FirstArg.get()->getType();
-    if (!FirstArgType->isAnyPointerType())
+    if (!FirstArgType->isPointerType())
       return Diag(TheCall->getBeginLoc(), diag::err_memtag_arg_must_be_pointer)
              << "first" << FirstArgType << Arg0->getSourceRange();
     TheCall->setArg(0, FirstArg.get());
@@ -67,7 +67,7 @@ bool SemaARM::BuiltinARMMemoryTaggingCall(unsigned BuiltinID,
     if (FirstArg.isInvalid())
       return true;
     QualType FirstArgType = FirstArg.get()->getType();
-    if (!FirstArgType->isAnyPointerType())
+    if (!FirstArgType->isPointerType())
       return Diag(TheCall->getBeginLoc(), diag::err_memtag_arg_must_be_pointer)
              << "first" << FirstArgType << Arg0->getSourceRange();
     TheCall->setArg(0, FirstArg.get());
@@ -89,7 +89,7 @@ bool SemaARM::BuiltinARMMemoryTaggingCall(unsigned BuiltinID,
     if (FirstArg.isInvalid())
       return true;
     QualType FirstArgType = FirstArg.get()->getType();
-    if (!FirstArgType->isAnyPointerType())
+    if (!FirstArgType->isPointerType())
       return Diag(TheCall->getBeginLoc(), diag::err_memtag_arg_must_be_pointer)
              << "first" << FirstArgType << Arg0->getSourceRange();
     TheCall->setArg(0, FirstArg.get());
@@ -117,7 +117,7 @@ bool SemaARM::BuiltinARMMemoryTaggingCall(unsigned BuiltinID,
       return true;
 
     QualType FirstArgType = FirstArg.get()->getType();
-    if (!FirstArgType->isAnyPointerType())
+    if (!FirstArgType->isPointerType())
       return Diag(TheCall->getBeginLoc(), diag::err_memtag_arg_must_be_pointer)
              << "first" << FirstArgType << Arg0->getSourceRange();
     TheCall->setArg(0, FirstArg.get());
@@ -147,17 +147,17 @@ bool SemaARM::BuiltinARMMemoryTaggingCall(unsigned BuiltinID,
     };
 
     // argument should be either a pointer or null
-    if (!ArgTypeA->isAnyPointerType() && !isNull(ArgA))
+    if (!ArgTypeA->isPointerType() && !isNull(ArgA))
       return Diag(TheCall->getBeginLoc(), diag::err_memtag_arg_null_or_pointer)
              << "first" << ArgTypeA << ArgA->getSourceRange();
 
-    if (!ArgTypeB->isAnyPointerType() && !isNull(ArgB))
+    if (!ArgTypeB->isPointerType() && !isNull(ArgB))
       return Diag(TheCall->getBeginLoc(), diag::err_memtag_arg_null_or_pointer)
              << "second" << ArgTypeB << ArgB->getSourceRange();
 
     // Ensure Pointee types are compatible
-    if (ArgTypeA->isAnyPointerType() && !isNull(ArgA) &&
-        ArgTypeB->isAnyPointerType() && !isNull(ArgB)) {
+    if (ArgTypeA->isPointerType() && !isNull(ArgA) &&
+        ArgTypeB->isPointerType() && !isNull(ArgB)) {
       QualType pointeeA = ArgTypeA->getPointeeType();
       QualType pointeeB = ArgTypeB->getPointeeType();
       if (!Context.typesAreCompatible(
@@ -171,7 +171,7 @@ bool SemaARM::BuiltinARMMemoryTaggingCall(unsigned BuiltinID,
     }
 
     // at least one argument should be pointer type
-    if (!ArgTypeA->isAnyPointerType() && !ArgTypeB->isAnyPointerType())
+    if (!ArgTypeA->isPointerType() && !ArgTypeB->isPointerType())
       return Diag(TheCall->getBeginLoc(), diag::err_memtag_any2arg_pointer)
              << ArgTypeA << ArgTypeB << ArgA->getSourceRange();
 
@@ -794,7 +794,7 @@ bool SemaARM::CheckARMBuiltinExclusiveCall(const TargetInfo &TI,
   TheCall->setArg(IsLdrex ? 0 : 1, PointerArg);
 
   // In general, we allow ints, floats and pointers to be loaded and stored.
-  if (!ValType->isIntegerType() && !ValType->isAnyPointerType() &&
+  if (!ValType->isIntegerType() && !ValType->isPointerType() &&
       !ValType->isBlockPointerType() && !ValType->isFloatingType()) {
     Diag(DRE->getBeginLoc(), diag::err_atomic_builtin_must_be_pointer_intfltptr)
         << PointerArg->getType() << 0 << PointerArg->getSourceRange();
@@ -950,7 +950,7 @@ bool SemaARM::CheckAArch64BuiltinFunctionCall(const TargetInfo &TI,
     for (unsigned I = 1, N = TheCall->getNumArgs(); I < N; ++I) {
       const Expr *Arg = TheCall->getArg(I);
       QualType Ty = Arg->getType();
-      if (!Ty->isIntegerType() && !Ty->isAnyPointerType() &&
+      if (!Ty->isIntegerType() && !Ty->isPointerType() &&
           !Ty->isBlockPointerType() && !Ty->isFloatingType())
         return Diag(Arg->getBeginLoc(),
                     diag::err_aarch64_svc_hvc_invalid_arg_type)

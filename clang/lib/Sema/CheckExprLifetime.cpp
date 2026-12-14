@@ -738,8 +738,6 @@ static void visitLocalsRetainedByInitializer(IndirectLocalPath &Path,
       case CK_PointerToIntegral:
       case CK_VectorSplat:
       case CK_IntegralCast:
-      case CK_CPointerToObjCPointerCast:
-      case CK_BlockPointerToObjCPointerCast:
       case CK_AnyPointerToBlockPointerCast:
       case CK_AddressSpaceConversion:
         break;

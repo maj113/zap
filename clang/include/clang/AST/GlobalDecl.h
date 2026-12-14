@@ -15,7 +15,6 @@
 #define LLVM_CLANG_AST_GLOBALDECL_H
 
 #include "clang/AST/DeclCXX.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/Basic/ABI.h"
 #include "clang/Basic/LLVM.h"
 #include "llvm/ADT/DenseMapInfo.h"
@@ -44,7 +43,6 @@ enum class DynamicInitKind : unsigned {
 /// be updated to convert a Decl* to a GlobalDecl:
 /// PredefinedExpr::printName() in lib/AST/Expr.cpp.
 /// getParentOfLocalEntity() in lib/AST/ItaniumMangle.cpp
-/// ASTNameGenerator::Implementation::writeFuncOrVarName in lib/AST/Mangle.cpp
 ///
 class GlobalDecl {
   llvm::PointerIntPair<const Decl *, 3> Value;
@@ -67,7 +65,6 @@ public:
   GlobalDecl(const NamedDecl *D) { Init(D); }
   GlobalDecl(const BlockDecl *D) { Init(D); }
   GlobalDecl(const CapturedDecl *D) { Init(D); }
-  GlobalDecl(const ObjCMethodDecl *D) { Init(D); }
   GlobalDecl(const CXXConstructorDecl *D, CXXCtorType Type) : Value(D, Type) {}
   GlobalDecl(const CXXDestructorDecl *D, CXXDtorType Type) : Value(D, Type) {}
   GlobalDecl(const VarDecl *D, DynamicInitKind StubKind)

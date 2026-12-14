@@ -101,8 +101,8 @@ public:
   }
 
   bool ValidateCandidate(const TypoCorrection &candidate) override {
-    if (FieldDecl *FD = candidate.getCorrectionDeclAs<FieldDecl>())
-      return !candidate.getCorrectionSpecifier() || isa<ObjCIvarDecl>(FD);
+    if (candidate.getCorrectionDeclAs<FieldDecl>())
+      return !candidate.getCorrectionSpecifier();
     if (NextToken.is(tok::equal))
       return candidate.getCorrectionDeclAs<VarDecl>();
     if (NextToken.is(tok::period) &&

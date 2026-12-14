@@ -38,9 +38,6 @@ class ASTContext;
 class CXXRecordDecl;
 class ConceptDecl;
 class Expr;
-class ObjCInterfaceDecl;
-class ObjCProtocolDecl;
-class ObjCTypeParamDecl;
 class ParmVarDecl;
 class TemplateTypeParmDecl;
 class UnqualTypeLoc;
@@ -857,96 +854,6 @@ public:
   TemplateTypeParmDecl *getDecl() const { return getTypePtr()->getDecl(); }
 };
 
-struct ObjCTypeParamTypeLocInfo {
-  SourceLocation NameLoc;
-};
-
-/// ProtocolLAngleLoc, ProtocolRAngleLoc, and the source locations for
-/// protocol qualifiers are stored after Info.
-class ObjCTypeParamTypeLoc : public ConcreteTypeLoc<UnqualTypeLoc,
-                                     ObjCTypeParamTypeLoc,
-                                     ObjCTypeParamType,
-                                     ObjCTypeParamTypeLocInfo> {
-  // SourceLocations are stored after Info, one for each protocol qualifier.
-  SourceLocation *getProtocolLocArray() const {
-    return (SourceLocation*)this->getExtraLocalData() + 2;
-  }
-
-public:
-  ObjCTypeParamDecl *getDecl() const { return getTypePtr()->getDecl(); }
-
-  SourceLocation getNameLoc() const {
-    return this->getLocalData()->NameLoc;
-  }
-
-  void setNameLoc(SourceLocation Loc) {
-    this->getLocalData()->NameLoc = Loc;
-  }
-
-  SourceLocation getProtocolLAngleLoc() const {
-    return getNumProtocols()  ?
-      *((SourceLocation*)this->getExtraLocalData()) :
-      SourceLocation();
-  }
-
-  void setProtocolLAngleLoc(SourceLocation Loc) {
-    *((SourceLocation*)this->getExtraLocalData()) = Loc;
-  }
-
-  SourceLocation getProtocolRAngleLoc() const {
-    return getNumProtocols()  ?
-      *((SourceLocation*)this->getExtraLocalData() + 1) :
-      SourceLocation();
-  }
-
-  void setProtocolRAngleLoc(SourceLocation Loc) {
-    *((SourceLocation*)this->getExtraLocalData() + 1) = Loc;
-  }
-
-  unsigned getNumProtocols() const {
-    return this->getTypePtr()->getNumProtocols();
-  }
-
-  SourceLocation getProtocolLoc(unsigned i) const {
-    assert(i < getNumProtocols() && "Index is out of bounds!");
-    return getProtocolLocArray()[i];
-  }
-
-  void setProtocolLoc(unsigned i, SourceLocation Loc) {
-    assert(i < getNumProtocols() && "Index is out of bounds!");
-    getProtocolLocArray()[i] = Loc;
-  }
-
-  ObjCProtocolDecl *getProtocol(unsigned i) const {
-    assert(i < getNumProtocols() && "Index is out of bounds!");
-    return *(this->getTypePtr()->qual_begin() + i);
-  }
-
-  ArrayRef<SourceLocation> getProtocolLocs() const {
-    return {getProtocolLocArray(), getNumProtocols()};
-  }
-
-  void initializeLocal(ASTContext &Context, SourceLocation Loc);
-
-  unsigned getExtraLocalDataSize() const {
-    if (!this->getNumProtocols()) return 0;
-    // When there are protocol qualifers, we have LAngleLoc and RAngleLoc
-    // as well.
-    return (this->getNumProtocols() + 2) * sizeof(SourceLocation) ;
-  }
-
-  unsigned getExtraLocalDataAlignment() const {
-    return alignof(SourceLocation);
-  }
-
-  SourceRange getLocalSourceRange() const {
-    SourceLocation start = getNameLoc();
-    SourceLocation end = getProtocolRAngleLoc();
-    if (end.isInvalid()) return SourceRange(start, start);
-    return SourceRange(start, end);
-  }
-};
-
 /// Wrapper for substituted template type parameters.
 class SubstTemplateTypeParmTypeLoc :
     public InheritingConcreteTypeLoc<TypeSpecTypeLoc,
@@ -1073,186 +980,6 @@ public:
   void setAttrLoc(SourceLocation loc) { getLocalData()->AttrLoc = loc; }
 
   QualType getInnerType() const { return getTypePtr()->getUnderlyingType(); }
-};
-
-struct ObjCObjectTypeLocInfo {
-  SourceLocation TypeArgsLAngleLoc;
-  SourceLocation TypeArgsRAngleLoc;
-  SourceLocation ProtocolLAngleLoc;
-  SourceLocation ProtocolRAngleLoc;
-  bool HasBaseTypeAsWritten;
-};
-
-// A helper class for defining ObjC TypeLocs that can qualified with
-// protocols.
-//
-// TypeClass basically has to be either ObjCInterfaceType or
-// ObjCObjectPointerType.
-class ObjCObjectTypeLoc : public ConcreteTypeLoc<UnqualTypeLoc,
-                                                 ObjCObjectTypeLoc,
-                                                 ObjCObjectType,
-                                                 ObjCObjectTypeLocInfo> {
-  // TypeSourceInfo*'s are stored after Info, one for each type argument.
-  TypeSourceInfo **getTypeArgLocArray() const {
-    return (TypeSourceInfo**)this->getExtraLocalData();
-  }
-
-  // SourceLocations are stored after the type argument information, one for
-  // each Protocol.
-  SourceLocation *getProtocolLocArray() const {
-    return (SourceLocation*)(getTypeArgLocArray() + getNumTypeArgs());
-  }
-
-public:
-  SourceLocation getTypeArgsLAngleLoc() const {
-    return this->getLocalData()->TypeArgsLAngleLoc;
-  }
-
-  void setTypeArgsLAngleLoc(SourceLocation Loc) {
-    this->getLocalData()->TypeArgsLAngleLoc = Loc;
-  }
-
-  SourceLocation getTypeArgsRAngleLoc() const {
-    return this->getLocalData()->TypeArgsRAngleLoc;
-  }
-
-  void setTypeArgsRAngleLoc(SourceLocation Loc) {
-    this->getLocalData()->TypeArgsRAngleLoc = Loc;
-  }
-
-  unsigned getNumTypeArgs() const {
-    return this->getTypePtr()->getTypeArgsAsWritten().size();
-  }
-
-  TypeSourceInfo *getTypeArgTInfo(unsigned i) const {
-    assert(i < getNumTypeArgs() && "Index is out of bounds!");
-    return getTypeArgLocArray()[i];
-  }
-
-  void setTypeArgTInfo(unsigned i, TypeSourceInfo *TInfo) {
-    assert(i < getNumTypeArgs() && "Index is out of bounds!");
-    getTypeArgLocArray()[i] = TInfo;
-  }
-
-  SourceLocation getProtocolLAngleLoc() const {
-    return this->getLocalData()->ProtocolLAngleLoc;
-  }
-
-  void setProtocolLAngleLoc(SourceLocation Loc) {
-    this->getLocalData()->ProtocolLAngleLoc = Loc;
-  }
-
-  SourceLocation getProtocolRAngleLoc() const {
-    return this->getLocalData()->ProtocolRAngleLoc;
-  }
-
-  void setProtocolRAngleLoc(SourceLocation Loc) {
-    this->getLocalData()->ProtocolRAngleLoc = Loc;
-  }
-
-  unsigned getNumProtocols() const {
-    return this->getTypePtr()->getNumProtocols();
-  }
-
-  SourceLocation getProtocolLoc(unsigned i) const {
-    assert(i < getNumProtocols() && "Index is out of bounds!");
-    return getProtocolLocArray()[i];
-  }
-
-  void setProtocolLoc(unsigned i, SourceLocation Loc) {
-    assert(i < getNumProtocols() && "Index is out of bounds!");
-    getProtocolLocArray()[i] = Loc;
-  }
-
-  ObjCProtocolDecl *getProtocol(unsigned i) const {
-    assert(i < getNumProtocols() && "Index is out of bounds!");
-    return *(this->getTypePtr()->qual_begin() + i);
-  }
-
-
-  ArrayRef<SourceLocation> getProtocolLocs() const {
-    return {getProtocolLocArray(), getNumProtocols()};
-  }
-
-  bool hasBaseTypeAsWritten() const {
-    return getLocalData()->HasBaseTypeAsWritten;
-  }
-
-  void setHasBaseTypeAsWritten(bool HasBaseType) {
-    getLocalData()->HasBaseTypeAsWritten = HasBaseType;
-  }
-
-  TypeLoc getBaseLoc() const {
-    return getInnerTypeLoc();
-  }
-
-  SourceRange getLocalSourceRange() const {
-    SourceLocation start = getTypeArgsLAngleLoc();
-    if (start.isInvalid())
-      start = getProtocolLAngleLoc();
-    SourceLocation end = getProtocolRAngleLoc();
-    if (end.isInvalid())
-      end = getTypeArgsRAngleLoc();
-    return SourceRange(start, end);
-  }
-
-  void initializeLocal(ASTContext &Context, SourceLocation Loc);
-
-  unsigned getExtraLocalDataSize() const {
-    return this->getNumTypeArgs() * sizeof(TypeSourceInfo *)
-         + this->getNumProtocols() * sizeof(SourceLocation);
-  }
-
-  unsigned getExtraLocalDataAlignment() const {
-    static_assert(alignof(ObjCObjectTypeLoc) >= alignof(TypeSourceInfo *),
-                  "not enough alignment for tail-allocated data");
-    return alignof(TypeSourceInfo *);
-  }
-
-  QualType getInnerType() const {
-    return getTypePtr()->getBaseType();
-  }
-};
-
-struct ObjCInterfaceLocInfo {
-  SourceLocation NameLoc;
-  SourceLocation NameEndLoc;
-};
-
-/// Wrapper for source info for ObjC interfaces.
-class ObjCInterfaceTypeLoc : public ConcreteTypeLoc<ObjCObjectTypeLoc,
-                                                    ObjCInterfaceTypeLoc,
-                                                    ObjCInterfaceType,
-                                                    ObjCInterfaceLocInfo> {
-public:
-  ObjCInterfaceDecl *getIFaceDecl() const {
-    return getTypePtr()->getDecl();
-  }
-
-  SourceLocation getNameLoc() const {
-    return getLocalData()->NameLoc;
-  }
-
-  void setNameLoc(SourceLocation Loc) {
-    getLocalData()->NameLoc = Loc;
-  }
-
-  SourceRange getLocalSourceRange() const {
-    return SourceRange(getNameLoc(), getNameEndLoc());
-  }
-
-  SourceLocation getNameEndLoc() const {
-    return getLocalData()->NameEndLoc;
-  }
-
-  void setNameEndLoc(SourceLocation Loc) {
-    getLocalData()->NameEndLoc = Loc;
-  }
-
-  void initializeLocal(ASTContext &Context, SourceLocation Loc) {
-    setNameLoc(Loc);
-    setNameEndLoc(Loc);
-  }
 };
 
 struct BoundsAttributedLocInfo {};
@@ -1500,20 +1227,6 @@ public:
     if (NestedNameSpecifierLoc QL = getQualifierLoc())
       return SourceRange(QL.getBeginLoc(), getStarLoc());
     return SourceRange(getStarLoc());
-  }
-};
-
-/// Wraps an ObjCPointerType with source location information.
-class ObjCObjectPointerTypeLoc :
-    public PointerLikeTypeLoc<ObjCObjectPointerTypeLoc,
-                              ObjCObjectPointerType> {
-public:
-  SourceLocation getStarLoc() const {
-    return getSigilLoc();
-  }
-
-  void setStarLoc(SourceLocation Loc) {
-    setSigilLoc(Loc);
   }
 };
 
@@ -2656,22 +2369,6 @@ class BitIntTypeLoc final
 class DependentBitIntTypeLoc final
     : public InheritingConcreteTypeLoc<TypeSpecTypeLoc, DependentBitIntTypeLoc,
                                        DependentBitIntType> {};
-
-class ObjCProtocolLoc {
-  ObjCProtocolDecl *Protocol = nullptr;
-  SourceLocation Loc = SourceLocation();
-
-public:
-  ObjCProtocolLoc(ObjCProtocolDecl *protocol, SourceLocation loc)
-      : Protocol(protocol), Loc(loc) {}
-  ObjCProtocolDecl *getProtocol() const { return Protocol; }
-  SourceLocation getLocation() const { return Loc; }
-
-  /// The source range is just the protocol name.
-  SourceRange getSourceRange() const LLVM_READONLY {
-    return SourceRange(Loc, Loc);
-  }
-};
 
 struct PredefinedSugarTypeLocInfo {}; // Nothing.
 

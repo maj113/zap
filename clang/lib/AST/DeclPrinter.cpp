@@ -14,7 +14,6 @@
 #include "clang/AST/Attr.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/DeclVisitor.h"
 #include "clang/AST/Expr.h"
@@ -40,15 +39,6 @@ namespace {
     void Print(AccessSpecifier AS);
     void PrintConstructorInitializers(CXXConstructorDecl *CDecl,
                                       std::string &Proto);
-
-    /// Print an Objective-C method type in parentheses.
-    ///
-    /// \param Quals The Objective-C declaration qualifiers.
-    /// \param T The type to print.
-    void PrintObjCMethodType(ASTContext &Ctx, Decl::ObjCDeclQualifier Quals,
-                             QualType T);
-
-    void PrintObjCTypeParams(ObjCTypeParamList *Params);
 
     void printVarDeclSpecifiers(VarDecl *D);
     void printVarInitializer(VarDecl *D);
@@ -93,15 +83,6 @@ namespace {
                                             ClassTemplateSpecializationDecl *D);
     void VisitClassTemplatePartialSpecializationDecl(
                                      ClassTemplatePartialSpecializationDecl *D);
-    void VisitObjCMethodDecl(ObjCMethodDecl *D);
-    void VisitObjCImplementationDecl(ObjCImplementationDecl *D);
-    void VisitObjCInterfaceDecl(ObjCInterfaceDecl *D);
-    void VisitObjCProtocolDecl(ObjCProtocolDecl *D);
-    void VisitObjCCategoryImplDecl(ObjCCategoryImplDecl *D);
-    void VisitObjCCategoryDecl(ObjCCategoryDecl *D);
-    void VisitObjCCompatibleAliasDecl(ObjCCompatibleAliasDecl *D);
-    void VisitObjCPropertyDecl(ObjCPropertyDecl *D);
-    void VisitObjCPropertyImplDecl(ObjCPropertyImplDecl *D);
     void VisitUnresolvedUsingTypenameDecl(UnresolvedUsingTypenameDecl *D);
     void VisitUnresolvedUsingValueDecl(UnresolvedUsingValueDecl *D);
     void VisitUsingDecl(UsingDecl *D);
@@ -159,9 +140,6 @@ static QualType GetBaseType(QualType T) {
   while (!BaseType->isSpecifierType()) {
     if (const PointerType *PTy = BaseType->getAs<PointerType>())
       BaseType = PTy->getPointeeType();
-    else if (const ObjCObjectPointerType *OPT =
-                 BaseType->getAs<ObjCObjectPointerType>())
-      BaseType = OPT->getPointeeType();
     else if (const BlockPointerType *BPy = BaseType->getAs<BlockPointerType>())
       BaseType = BPy->getPointeeType();
     else if (const ArrayType *ATy = dyn_cast<ArrayType>(BaseType))
@@ -413,11 +391,6 @@ void DeclPrinter::VisitDeclContext(DeclContext *DC, bool Indent) {
   for (DeclContext::decl_iterator D = DC->decls_begin(), DEnd = DC->decls_end();
        D != DEnd; ++D) {
 
-    // Don't print ObjCIvarDecls or BindingDecls, as they are printed when
-    // visiting the containing ObjCInterfaceDecl or DecompositionDecl.
-    if (isa<ObjCIvarDecl, BindingDecl>(*D))
-      continue;
-
     // Skip over implicit declarations in pretty-printing mode.
     if (D->isImplicit())
       continue;
@@ -482,9 +455,7 @@ void DeclPrinter::VisitDeclContext(DeclContext *DC, bool Indent) {
 
     // FIXME: Need to be able to tell the DeclPrinter when
     const char *Terminator = nullptr;
-    if (isa<ObjCMethodDecl>(*D) && cast<ObjCMethodDecl>(*D)->hasBody())
-      Terminator = nullptr;
-    else if (auto FD = dyn_cast<FunctionDecl>(*D)) {
+    if (auto FD = dyn_cast<FunctionDecl>(*D)) {
       if (FD->doesThisDeclarationHaveABody() && !FD->isDefaulted())
         Terminator = nullptr;
       else
@@ -494,9 +465,7 @@ void DeclPrinter::VisitDeclContext(DeclContext *DC, bool Indent) {
         Terminator = nullptr;
       else
         Terminator = ";";
-    } else if (isa<NamespaceDecl, LinkageSpecDecl, ObjCImplementationDecl,
-                   ObjCInterfaceDecl, ObjCProtocolDecl, ObjCCategoryImplDecl,
-                   ObjCCategoryDecl>(*D))
+    } else if (isa<NamespaceDecl, LinkageSpecDecl>(*D))
       Terminator = nullptr;
     else if (isa<EnumConstantDecl>(*D)) {
       DeclContext::decl_iterator Next = D;
@@ -883,8 +852,7 @@ void DeclPrinter::VisitFieldDecl(FieldDecl *D) {
   if (!Policy.SuppressSpecifiers && D->isMutable())
     Out << "mutable ";
 
-  Out << D->getASTContext().getUnqualifiedObjCPointerType(D->getType()).
-         stream(Policy, D->getName(), Indentation);
+  Out << D->getType().stream(Policy, D->getName(), Indentation);
 
   if (D->isBitField()) {
     Out << " : ";
@@ -921,7 +889,7 @@ void DeclPrinter::printVarDeclSpecifiers(VarDecl *D) {
 
   QualType T = D->getTypeSourceInfo()
     ? D->getTypeSourceInfo()->getType()
-    : D->getASTContext().getUnqualifiedObjCPointerType(D->getType());
+    : D->getType();
 
   if (!Policy.SuppressSpecifiers) {
     StorageClass SC = D->getStorageClass();
@@ -1381,391 +1349,6 @@ void DeclPrinter::VisitCXXExpansionStmtDecl(const CXXExpansionStmtDecl *D) {
 //----------------------------------------------------------------------------
 // Objective-C declarations
 //----------------------------------------------------------------------------
-
-void DeclPrinter::PrintObjCMethodType(ASTContext &Ctx,
-                                      Decl::ObjCDeclQualifier Quals,
-                                      QualType T) {
-  Out << '(';
-  if (Quals & Decl::ObjCDeclQualifier::OBJC_TQ_In)
-    Out << "in ";
-  if (Quals & Decl::ObjCDeclQualifier::OBJC_TQ_Inout)
-    Out << "inout ";
-  if (Quals & Decl::ObjCDeclQualifier::OBJC_TQ_Out)
-    Out << "out ";
-  if (Quals & Decl::ObjCDeclQualifier::OBJC_TQ_Bycopy)
-    Out << "bycopy ";
-  if (Quals & Decl::ObjCDeclQualifier::OBJC_TQ_Byref)
-    Out << "byref ";
-  if (Quals & Decl::ObjCDeclQualifier::OBJC_TQ_Oneway)
-    Out << "oneway ";
-  if (Quals & Decl::ObjCDeclQualifier::OBJC_TQ_CSNullability) {
-    if (auto nullability = AttributedType::stripOuterNullability(T))
-      Out << getNullabilitySpelling(*nullability, true) << ' ';
-  }
-
-  Out << Ctx.getUnqualifiedObjCPointerType(T).stream(Policy);
-  Out << ')';
-}
-
-void DeclPrinter::PrintObjCTypeParams(ObjCTypeParamList *Params) {
-  Out << "<";
-  unsigned First = true;
-  for (auto *Param : *Params) {
-    if (First) {
-      First = false;
-    } else {
-      Out << ", ";
-    }
-
-    switch (Param->getVariance()) {
-    case ObjCTypeParamVariance::Invariant:
-      break;
-
-    case ObjCTypeParamVariance::Covariant:
-      Out << "__covariant ";
-      break;
-
-    case ObjCTypeParamVariance::Contravariant:
-      Out << "__contravariant ";
-      break;
-    }
-
-    Out << Param->getDeclName();
-
-    if (Param->hasExplicitBound()) {
-      Out << " : " << Param->getUnderlyingType().stream(Policy);
-    }
-  }
-  Out << ">";
-}
-
-void DeclPrinter::VisitObjCMethodDecl(ObjCMethodDecl *OMD) {
-  if (OMD->isInstanceMethod())
-    Out << "- ";
-  else
-    Out << "+ ";
-  if (!OMD->getReturnType().isNull()) {
-    PrintObjCMethodType(OMD->getASTContext(), OMD->getObjCDeclQualifier(),
-                        OMD->getReturnType());
-  }
-
-  std::string name = OMD->getSelector().getAsString();
-  std::string::size_type pos, lastPos = 0;
-  for (const auto *PI : OMD->parameters()) {
-    // FIXME: selector is missing here!
-    pos = name.find_first_of(':', lastPos);
-    if (lastPos != 0)
-      Out << " ";
-    Out << name.substr(lastPos, pos - lastPos) << ':';
-    PrintObjCMethodType(OMD->getASTContext(),
-                        PI->getObjCDeclQualifier(),
-                        PI->getType());
-    Out << *PI;
-    lastPos = pos + 1;
-  }
-
-  if (OMD->parameters().empty())
-    Out << name;
-
-  if (OMD->isVariadic())
-      Out << ", ...";
-
-  if (std::optional<std::string> Attrs = prettyPrintAttributes(OMD))
-    Out << ' ' << *Attrs;
-
-  if (OMD->getBody() && !Policy.TerseOutput) {
-    Out << ' ';
-    OMD->getBody()->printPretty(Out, nullptr, Policy, Indentation, "\n",
-                                &Context);
-  }
-  else if (Policy.PolishForDeclaration)
-    Out << ';';
-}
-
-void DeclPrinter::VisitObjCImplementationDecl(ObjCImplementationDecl *OID) {
-  StringRef I = OID->getName();
-  ObjCInterfaceDecl *SID = OID->getSuperClass();
-
-  bool eolnOut = false;
-  if (SID)
-    Out << "@implementation " << I << " : " << *SID;
-  else
-    Out << "@implementation " << I;
-
-  if (OID->ivar_size() > 0) {
-    Out << "{\n";
-    eolnOut = true;
-    Indentation += Policy.Indentation;
-    for (const auto *I : OID->ivars()) {
-      Indent() << I->getASTContext()
-                      .getUnqualifiedObjCPointerType(I->getType())
-                      .stream(Policy)
-               << ' ' << *I << ";\n";
-    }
-    Indentation -= Policy.Indentation;
-    Out << "}\n";
-  } else if (SID || !OID->decls().empty()) {
-    Out << "\n";
-    eolnOut = true;
-  }
-  VisitDeclContext(OID, false);
-  if (!eolnOut)
-    Out << "\n";
-  Out << "@end";
-}
-
-void DeclPrinter::VisitObjCInterfaceDecl(ObjCInterfaceDecl *OID) {
-  StringRef I = OID->getName();
-  ObjCInterfaceDecl *SID = OID->getSuperClass();
-
-  if (!OID->isThisDeclarationADefinition()) {
-    Out << "@class " << I;
-
-    if (auto TypeParams = OID->getTypeParamListAsWritten()) {
-      PrintObjCTypeParams(TypeParams);
-    }
-
-    Out << ";";
-    return;
-  }
-  bool eolnOut = false;
-  if (std::optional<std::string> Attrs = prettyPrintAttributes(OID))
-    Out << *Attrs << "\n";
-
-  Out << "@interface " << I;
-
-  if (auto TypeParams = OID->getTypeParamListAsWritten()) {
-    PrintObjCTypeParams(TypeParams);
-  }
-
-  if (SID)
-    Out << " : " << QualType(OID->getSuperClassType(), 0).stream(Policy);
-
-  // Protocols?
-  const ObjCList<ObjCProtocolDecl> &Protocols = OID->getReferencedProtocols();
-  if (!Protocols.empty()) {
-    for (ObjCList<ObjCProtocolDecl>::iterator I = Protocols.begin(),
-         E = Protocols.end(); I != E; ++I)
-      Out << (I == Protocols.begin() ? '<' : ',') << **I;
-    Out << "> ";
-  }
-
-  if (OID->ivar_size() > 0) {
-    Out << "{\n";
-    eolnOut = true;
-    Indentation += Policy.Indentation;
-    for (const auto *I : OID->ivars()) {
-      Indent() << I->getASTContext()
-                      .getUnqualifiedObjCPointerType(I->getType())
-                      .stream(Policy)
-               << ' ' << *I << ";\n";
-    }
-    Indentation -= Policy.Indentation;
-    Out << "}\n";
-  } else if (SID || !OID->decls().empty()) {
-    Out << "\n";
-    eolnOut = true;
-  }
-
-  VisitDeclContext(OID, false);
-  if (!eolnOut)
-    Out << "\n";
-  Out << "@end";
-  // FIXME: implement the rest...
-}
-
-void DeclPrinter::VisitObjCProtocolDecl(ObjCProtocolDecl *PID) {
-  if (!PID->isThisDeclarationADefinition()) {
-    Out << "@protocol " << *PID << ";\n";
-    return;
-  }
-  // Protocols?
-  const ObjCList<ObjCProtocolDecl> &Protocols = PID->getReferencedProtocols();
-  if (!Protocols.empty()) {
-    Out << "@protocol " << *PID;
-    for (ObjCList<ObjCProtocolDecl>::iterator I = Protocols.begin(),
-         E = Protocols.end(); I != E; ++I)
-      Out << (I == Protocols.begin() ? '<' : ',') << **I;
-    Out << ">\n";
-  } else
-    Out << "@protocol " << *PID << '\n';
-  VisitDeclContext(PID, false);
-  Out << "@end";
-}
-
-void DeclPrinter::VisitObjCCategoryImplDecl(ObjCCategoryImplDecl *PID) {
-  Out << "@implementation ";
-  if (const auto *CID = PID->getClassInterface())
-    Out << *CID;
-  else
-    Out << "<<error-type>>";
-  Out << '(' << *PID << ")\n";
-
-  VisitDeclContext(PID, false);
-  Out << "@end";
-  // FIXME: implement the rest...
-}
-
-void DeclPrinter::VisitObjCCategoryDecl(ObjCCategoryDecl *PID) {
-  Out << "@interface ";
-  if (const auto *CID = PID->getClassInterface())
-    Out << *CID;
-  else
-    Out << "<<error-type>>";
-  if (auto TypeParams = PID->getTypeParamList()) {
-    PrintObjCTypeParams(TypeParams);
-  }
-  Out << "(" << *PID << ")\n";
-  if (PID->ivar_size() > 0) {
-    Out << "{\n";
-    Indentation += Policy.Indentation;
-    for (const auto *I : PID->ivars())
-      Indent() << I->getASTContext()
-                      .getUnqualifiedObjCPointerType(I->getType())
-                      .stream(Policy)
-               << ' ' << *I << ";\n";
-    Indentation -= Policy.Indentation;
-    Out << "}\n";
-  }
-
-  VisitDeclContext(PID, false);
-  Out << "@end";
-
-  // FIXME: implement the rest...
-}
-
-void DeclPrinter::VisitObjCCompatibleAliasDecl(ObjCCompatibleAliasDecl *AID) {
-  Out << "@compatibility_alias " << *AID
-      << ' ' << *AID->getClassInterface() << ";\n";
-}
-
-/// PrintObjCPropertyDecl - print a property declaration.
-///
-/// Print attributes in the following order:
-/// - class
-/// - nonatomic | atomic
-/// - assign | retain | strong | copy | weak | unsafe_unretained
-/// - readwrite | readonly
-/// - getter & setter
-/// - nullability
-void DeclPrinter::VisitObjCPropertyDecl(ObjCPropertyDecl *PDecl) {
-  if (PDecl->getPropertyImplementation() == ObjCPropertyDecl::Required)
-    Out << "@required\n";
-  else if (PDecl->getPropertyImplementation() == ObjCPropertyDecl::Optional)
-    Out << "@optional\n";
-
-  QualType T = PDecl->getType();
-
-  Out << "@property";
-  if (PDecl->getPropertyAttributes() != ObjCPropertyAttribute::kind_noattr) {
-    bool first = true;
-    Out << "(";
-    if (PDecl->getPropertyAttributes() & ObjCPropertyAttribute::kind_class) {
-      Out << (first ? "" : ", ") << "class";
-      first = false;
-    }
-
-    if (PDecl->getPropertyAttributes() & ObjCPropertyAttribute::kind_direct) {
-      Out << (first ? "" : ", ") << "direct";
-      first = false;
-    }
-
-    if (PDecl->getPropertyAttributes() &
-        ObjCPropertyAttribute::kind_nonatomic) {
-      Out << (first ? "" : ", ") << "nonatomic";
-      first = false;
-    }
-    if (PDecl->getPropertyAttributes() & ObjCPropertyAttribute::kind_atomic) {
-      Out << (first ? "" : ", ") << "atomic";
-      first = false;
-    }
-
-    if (PDecl->getPropertyAttributes() & ObjCPropertyAttribute::kind_assign) {
-      Out << (first ? "" : ", ") << "assign";
-      first = false;
-    }
-    if (PDecl->getPropertyAttributes() & ObjCPropertyAttribute::kind_retain) {
-      Out << (first ? "" : ", ") << "retain";
-      first = false;
-    }
-
-    if (PDecl->getPropertyAttributes() & ObjCPropertyAttribute::kind_strong) {
-      Out << (first ? "" : ", ") << "strong";
-      first = false;
-    }
-    if (PDecl->getPropertyAttributes() & ObjCPropertyAttribute::kind_copy) {
-      Out << (first ? "" : ", ") << "copy";
-      first = false;
-    }
-    if (PDecl->getPropertyAttributes() & ObjCPropertyAttribute::kind_weak) {
-      Out << (first ? "" : ", ") << "weak";
-      first = false;
-    }
-    if (PDecl->getPropertyAttributes() &
-        ObjCPropertyAttribute::kind_unsafe_unretained) {
-      Out << (first ? "" : ", ") << "unsafe_unretained";
-      first = false;
-    }
-
-    if (PDecl->getPropertyAttributes() &
-        ObjCPropertyAttribute::kind_readwrite) {
-      Out << (first ? "" : ", ") << "readwrite";
-      first = false;
-    }
-    if (PDecl->getPropertyAttributes() & ObjCPropertyAttribute::kind_readonly) {
-      Out << (first ? "" : ", ") << "readonly";
-      first = false;
-    }
-
-    if (PDecl->getPropertyAttributes() & ObjCPropertyAttribute::kind_getter) {
-      Out << (first ? "" : ", ") << "getter = ";
-      PDecl->getGetterName().print(Out);
-      first = false;
-    }
-    if (PDecl->getPropertyAttributes() & ObjCPropertyAttribute::kind_setter) {
-      Out << (first ? "" : ", ") << "setter = ";
-      PDecl->getSetterName().print(Out);
-      first = false;
-    }
-
-    if (PDecl->getPropertyAttributes() &
-        ObjCPropertyAttribute::kind_nullability) {
-      if (auto nullability = AttributedType::stripOuterNullability(T)) {
-        if (*nullability == NullabilityKind::Unspecified &&
-            (PDecl->getPropertyAttributes() &
-             ObjCPropertyAttribute::kind_null_resettable)) {
-          Out << (first ? "" : ", ") << "null_resettable";
-        } else {
-          Out << (first ? "" : ", ")
-              << getNullabilitySpelling(*nullability, true);
-        }
-        first = false;
-      }
-    }
-
-    (void) first; // Silence dead store warning due to idiomatic code.
-    Out << ")";
-  }
-  SmallString<64> TypeStr;
-  llvm::raw_svector_ostream(TypeStr)
-      << PDecl->getASTContext().getUnqualifiedObjCPointerType(T).stream(Policy);
-  Out << ' ' << TypeStr;
-  if (!TypeStr.str().ends_with("*"))
-    Out << ' ';
-  Out << *PDecl;
-  if (Policy.PolishForDeclaration)
-    Out << ';';
-}
-
-void DeclPrinter::VisitObjCPropertyImplDecl(ObjCPropertyImplDecl *PID) {
-  if (PID->getPropertyImplementation() == ObjCPropertyImplDecl::Synthesize)
-    Out << "@synthesize ";
-  else
-    Out << "@dynamic ";
-  Out << *PID->getPropertyDecl();
-  if (PID->getPropertyIvarDecl())
-    Out << '=' << *PID->getPropertyIvarDecl();
-}
 
 void DeclPrinter::VisitUsingDecl(UsingDecl *D) {
   if (!D->isAccessDeclaration())

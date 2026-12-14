@@ -19,7 +19,6 @@
 #include "clang/AST/CanonicalType.h"
 #include "clang/AST/DeclBase.h"
 #include "clang/AST/DeclCXX.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/DeclarationName.h"
 #include "clang/AST/Expr.h"
@@ -175,8 +174,7 @@ static bool getExplicitVisibility(const NamedDecl *D, LVComputationKind kind,
 /// visibility computation?
 static bool usesTypeVisibility(const NamedDecl *D) {
   return isa<TypeDecl>(D) ||
-         isa<ClassTemplateDecl>(D) ||
-         isa<ObjCInterfaceDecl>(D);
+         isa<ClassTemplateDecl>(D);
 }
 
 /// Does the given declaration have member specialization information,
@@ -864,9 +862,6 @@ LinkageComputer::getLVForNamespaceScopeDecl(const NamedDecl *D,
 
   // By extension, we assign external linkage to Objective-C
   // interfaces.
-  } else if (isa<ObjCInterfaceDecl>(D)) {
-    // fallout
-
   } else if (auto *TD = dyn_cast<TypedefNameDecl>(D)) {
     // A typedef declaration has linkage if it gives a type a name for
     // linkage purposes.
@@ -1134,19 +1129,6 @@ NamedDecl::isReserved(const LangOptions &LangOpts) const {
   }
 
   return Status;
-}
-
-ObjCStringFormatFamily NamedDecl::getObjCFStringFormattingFamily() const {
-  StringRef name = getName();
-  if (name.empty()) return SFF_None;
-
-  if (name.front() == 'C')
-    if (name == "CFStringCreateWithFormat" ||
-        name == "CFStringCreateWithFormatAndArguments" ||
-        name == "CFStringAppendFormat" ||
-        name == "CFStringAppendFormatAndArguments")
-      return SFF_CFString;
-  return SFF_None;
 }
 
 Linkage NamedDecl::getLinkageInternal() const {
@@ -1436,15 +1418,6 @@ LinkageInfo LinkageComputer::computeLVForDecl(const NamedDecl *D,
 
     case Decl::TemplateTemplateParm: // count these as external
     case Decl::NonTypeTemplateParm:
-    case Decl::ObjCAtDefsField:
-    case Decl::ObjCCategory:
-    case Decl::ObjCCategoryImpl:
-    case Decl::ObjCCompatibleAlias:
-    case Decl::ObjCImplementation:
-    case Decl::ObjCMethod:
-    case Decl::ObjCProperty:
-    case Decl::ObjCPropertyImpl:
-    case Decl::ObjCProtocol:
       return getExternalLinkageFor(D);
 
     case Decl::CXXRecord: {
@@ -1606,19 +1579,6 @@ void NamedDecl::printNestedNameSpecifier(raw_ostream &OS,
                                          const PrintingPolicy &P) const {
   const DeclContext *Ctx = getDeclContext();
 
-  // For ObjC methods and properties, look through categories and use the
-  // interface as context.
-  if (auto *MD = dyn_cast<ObjCMethodDecl>(this)) {
-    if (auto *ID = MD->getClassInterface())
-      Ctx = ID;
-  } else if (auto *PD = dyn_cast<ObjCPropertyDecl>(this)) {
-    if (auto *MD = PD->getGetterMethodDecl())
-      if (auto *ID = MD->getClassInterface())
-        Ctx = ID;
-  } else if (auto *ID = dyn_cast<ObjCIvarDecl>(this)) {
-    if (auto *CI = ID->getContainingInterface())
-      Ctx = CI;
-  }
 
   if (Ctx->isFunctionOrMethod())
     return;
@@ -1767,10 +1727,6 @@ bool NamedDecl::declarationReplaces(const NamedDecl *OldD,
   if (OldD->getKind() != getKind())
     return false;
 
-  // For method declarations, we never replace. (Why?)
-  if (isa<ObjCMethodDecl>(this))
-    return false;
-
   // For parameters, pick the newer one. This is either an error or (in
   // Objective-C) permitted as an extension.
   if (isa<ParmVarDecl>(this))
@@ -1847,9 +1803,6 @@ NamedDecl *NamedDecl::getUnderlyingDeclImpl() {
   NamedDecl *ND = this;
   if (auto *UD = dyn_cast<UsingShadowDecl>(ND))
     ND = UD->getTargetDecl();
-
-  if (auto *AD = dyn_cast<ObjCCompatibleAliasDecl>(ND))
-    return AD->getClassInterface();
 
   if (auto *AD = dyn_cast<NamespaceAliasDecl>(ND))
     return AD->getNamespace();
@@ -2824,11 +2777,6 @@ SourceRange ParmVarDecl::getSourceRange() const {
     if (ArgRange.isValid())
       return SourceRange(getOuterLocStart(), ArgRange.getEnd());
   }
-
-  // DeclaratorDecl considers the range of postfix types as overlapping with the
-  // declaration name, but this is not the case with parameters in ObjC methods.
-  if (isa<ObjCMethodDecl>(getDeclContext()))
-    return SourceRange(DeclaratorDecl::getBeginLoc(), getLocation());
 
   return DeclaratorDecl::getSourceRange();
 }

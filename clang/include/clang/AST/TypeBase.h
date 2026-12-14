@@ -125,9 +125,6 @@ class FunctionEffectKindSet;
 class FunctionEffectSet;
 class IdentifierInfo;
 class NamedDecl;
-class ObjCInterfaceDecl;
-class ObjCProtocolDecl;
-class ObjCTypeParamDecl;
 struct PrintingPolicy;
 class RecordDecl;
 class Stmt;
@@ -891,28 +888,6 @@ struct SplitQualType {
   }
 };
 
-/// The kind of type we are substituting Objective-C type arguments into.
-///
-/// The kind of substitution affects the replacement of type parameters when
-/// no concrete type information is provided, e.g., when dealing with an
-/// unspecialized type.
-enum class ObjCSubstitutionContext {
-  /// An ordinary type.
-  Ordinary,
-
-  /// The result type of a method or function.
-  Result,
-
-  /// The parameter type of a method or function.
-  Parameter,
-
-  /// The type of a property.
-  Property,
-
-  /// The superclass of a type.
-  Superclass,
-};
-
 /// The kind of 'typeof' expression we're after.
 enum class TypeOfKind : uint8_t {
   Qualified,
@@ -1553,52 +1528,7 @@ public:
   ///   type other than void.
   bool isCForbiddenLValueType() const;
 
-  /// Substitute type arguments for the Objective-C type parameters used in the
-  /// subject type.
-  ///
-  /// \param ctx ASTContext in which the type exists.
-  ///
-  /// \param typeArgs The type arguments that will be substituted for the
-  /// Objective-C type parameters in the subject type, which are generally
-  /// computed via \c Type::getObjCSubstitutions. If empty, the type
-  /// parameters will be replaced with their bounds or id/Class, as appropriate
-  /// for the context.
-  ///
-  /// \param context The context in which the subject type was written.
-  ///
-  /// \returns the resulting type.
-  QualType substObjCTypeArgs(ASTContext &ctx,
-                             ArrayRef<QualType> typeArgs,
-                             ObjCSubstitutionContext context) const;
-
-  /// Substitute type arguments from an object type for the Objective-C type
-  /// parameters used in the subject type.
-  ///
-  /// This operation combines the computation of type arguments for
-  /// substitution (\c Type::getObjCSubstitutions) with the actual process of
-  /// substitution (\c QualType::substObjCTypeArgs) for the convenience of
-  /// callers that need to perform a single substitution in isolation.
-  ///
-  /// \param objectType The type of the object whose member type we're
-  /// substituting into. For example, this might be the receiver of a message
-  /// or the base of a property access.
-  ///
-  /// \param dc The declaration context from which the subject type was
-  /// retrieved, which indicates (for example) which type parameters should
-  /// be substituted.
-  ///
-  /// \param context The context in which the subject type was written.
-  ///
-  /// \returns the subject type after replacing all of the Objective-C type
-  /// parameters with their corresponding arguments.
-  QualType substObjCMemberType(QualType objectType,
-                               const DeclContext *dc,
-                               ObjCSubstitutionContext context) const;
-
-  /// Strip Objective-C "__kindof" types from the given type.
-  QualType stripObjCKindOfType(const ASTContext &ctx) const;
-
-  /// Remove all qualifiers including _Atomic.
+/// Remove all qualifiers including _Atomic.
   ///
   /// Like getUnqualifiedType(), the type may still be qualified if it is a
   /// sugared array type.  To strip qualifiers even from within a sugared array
@@ -2004,23 +1934,6 @@ protected:
     unsigned NumParams : FunctionTypeNumParamsWidth;
   };
 
-  class ObjCObjectTypeBitfields {
-    friend class ObjCObjectType;
-
-    LLVM_PREFERRED_TYPE(TypeBitfields)
-    unsigned : NumTypeBits;
-
-    /// The number of type arguments stored directly on this object type.
-    unsigned NumTypeArgs : 7;
-
-    /// The number of protocols stored directly on this object type.
-    unsigned NumProtocols : 6;
-
-    /// Whether this is a "kindof" type.
-    LLVM_PREFERRED_TYPE(bool)
-    unsigned IsKindOf : 1;
-  };
-
   class ReferenceTypeBitfields {
     friend class ReferenceType;
 
@@ -2341,7 +2254,6 @@ protected:
     UsingBitfields UsingBits;
     BuiltinTypeBitfields BuiltinTypeBits;
     FunctionTypeBitfields FunctionTypeBits;
-    ObjCObjectTypeBitfields ObjCObjectTypeBits;
     ReferenceTypeBitfields ReferenceTypeBits;
     KeywordWrapperBitfields KeywordWrapperBits;
     TagTypeBitfields TagTypeBits;
@@ -2603,7 +2515,6 @@ public:
   bool isSignableType(const ASTContext &Ctx) const;
   bool isSignablePointerType() const;
   bool isSignableIntegerType(const ASTContext &Ctx) const;
-  bool isAnyPointerType() const;   // Any C pointer or ObjC object pointer
   bool isCountAttributedType() const;
   bool isBlockPointerType() const;
   bool isVoidPointerType() const;
@@ -2641,18 +2552,9 @@ public:
   bool isConstantMatrixType() const;            // Constant matrix type.
   bool isOverflowBehaviorType() const;          // Overflow behavior type.
   bool isDependentAddressSpaceType() const;     // value-dependent address space qualifier
-  bool isObjCObjectPointerType() const;         // pointer to ObjC object
   bool isObjCRetainableType() const;            // ObjC object or block pointer
   bool isObjCLifetimeType() const;              // (array of)* retainable type
   bool isObjCIndirectLifetimeType() const;      // (pointer to)* lifetime type
-  // FIXME: change this to 'raw' interface type, so we can used 'interface' type
-  // for the common case.
-  bool isObjCObjectType() const;                // NSString or typeof(*(id)0)
-  bool isObjCQualifiedInterfaceType() const;    // NSString<foo>
-  bool isObjCQualifiedIdType() const;           // id<foo>
-  bool isObjCQualifiedClassType() const;        // Class<foo>
-  bool isObjCObjectOrInterfaceType() const;
-  bool isObjCIdType() const;                    // id
   bool isDecltypeType() const;
   /// Was this type written with the special inert-in-ARC __unsafe_unretained
   /// qualifier?
@@ -2664,31 +2566,7 @@ public:
     return hasAttr(attr::ObjCInertUnsafeUnretained);
   }
 
-  /// Whether the type is Objective-C 'id' or a __kindof type of an
-  /// object type, e.g., __kindof NSView * or __kindof id
-  /// <NSCopying>.
-  ///
-  /// \param bound Will be set to the bound on non-id subtype types,
-  /// which will be (possibly specialized) Objective-C class type, or
-  /// null for 'id.
-  bool isObjCIdOrObjectKindOfType(const ASTContext &ctx,
-                                  const ObjCObjectType *&bound) const;
-
-  bool isObjCClassType() const;                 // Class
-
-  /// Whether the type is Objective-C 'Class' or a __kindof type of an
-  /// Class type, e.g., __kindof Class <NSCopying>.
-  ///
-  /// Unlike \c isObjCIdOrObjectKindOfType, there is no relevant bound
-  /// here because Objective-C's type system cannot express "a class
-  /// object for a subclass of NSFoo".
-  bool isObjCClassOrClassKindOfType() const;
-
-  bool isBlockCompatibleObjCPointerType(ASTContext &ctx) const;
-  bool isObjCSelType() const;                 // Class
-  bool isObjCBuiltinType() const;               // 'id' or 'Class'
-  bool isObjCARCBridgableType() const;
-  bool isCARCBridgableType() const;
+bool isCARCBridgableType() const;
   bool isTemplateTypeParmType() const;          // C++ template type parameter
   bool isNullPtrType() const;                   // C++11 std::nullptr_t or
                                                 // C23   nullptr_t
@@ -2702,18 +2580,12 @@ public:
   bool isMetaInfoType() const;                  // C++26 std::meta::info
   bool isBitIntType() const;                    // Bit-precise integer type
 
-  /// Determines if this type, which must satisfy
-  /// isObjCLifetimeType(), is implicitly __unsafe_unretained rather
-  /// than implicitly __strong.
-  bool isObjCARCImplicitlyUnretainedType() const;
-
-  /// Return the implicit lifetime for this type, which must not be dependent.
+/// Return the implicit lifetime for this type, which must not be dependent.
   Qualifiers::ObjCLifetime getObjCARCImplicitLifetime() const;
 
   enum ScalarTypeKind {
     STK_CPointer,
     STK_BlockPointer,
-    STK_ObjCObjectPointer,
     STK_MemberPointer,
     STK_Bool,
     STK_Integral,
@@ -2778,11 +2650,7 @@ public:
   /// qualified id, and qualified interface types, as well as nullptr_t.
   bool hasPointerRepresentation() const;
 
-  /// Whether this type can represent an objective pointer type for the
-  /// purpose of GC'ability
-  bool hasObjCPointerRepresentation() const;
-
-  /// Determine whether this type has an integer representation
+/// Determine whether this type has an integer representation
   /// of some sort, e.g., it is an integer type or a vector.
   bool hasIntegerRepresentation() const;
 
@@ -2809,16 +2677,8 @@ public:
   /// NOTE: getAs*ArrayType are methods on ASTContext.
   const RecordType *getAsUnionType() const;
   const ComplexType *getAsComplexIntegerType() const; // GCC complex int type.
-  const ObjCObjectType *getAsObjCInterfaceType() const;
 
-  // The following is a convenience method that returns an ObjCObjectPointerType
-  // for object declared using an interface.
-  const ObjCObjectPointerType *getAsObjCInterfacePointerType() const;
-  const ObjCObjectPointerType *getAsObjCQualifiedIdType() const;
-  const ObjCObjectPointerType *getAsObjCQualifiedClassType() const;
-  const ObjCObjectType *getAsObjCQualifiedInterfaceType() const;
-
-  /// Retrieves the CXXRecordDecl that this type refers to, either
+/// Retrieves the CXXRecordDecl that this type refers to, either
   /// because the type is a RecordType or because it is the injected-class-name
   /// type of a class template or class template partial specialization.
   inline CXXRecordDecl *getAsCXXRecordDecl() const;
@@ -3049,28 +2909,6 @@ public:
   ///        this type can have nullability because it is dependent.
   bool canHaveNullability(bool ResultIfUnknown = true) const;
 
-  /// Retrieve the set of substitutions required when accessing a member
-  /// of the Objective-C receiver type that is declared in the given context.
-  ///
-  /// \c *this is the type of the object we're operating on, e.g., the
-  /// receiver for a message send or the base of a property access, and is
-  /// expected to be of some object or object pointer type.
-  ///
-  /// \param dc The declaration context for which we are building up a
-  /// substitution mapping, which should be an Objective-C class, extension,
-  /// category, or method within.
-  ///
-  /// \returns an array of type arguments that can be substituted for
-  /// the type parameters of the given declaration context in any type described
-  /// within that context, or an empty optional to indicate that no
-  /// substitution is required.
-  std::optional<ArrayRef<QualType>>
-  getObjCSubstitutions(const DeclContext *dc) const;
-
-  /// Determines if this is an ObjC interface type that may accept type
-  /// parameters.
-  bool acceptsObjCTypeParams() const;
-
   const char *getTypeClassName() const;
 
   QualType getCanonicalTypeInternal() const {
@@ -3289,10 +3127,6 @@ public:
 
   bool isDeref() const;
   ValueDecl *getDecl() const;
-  unsigned getInt() const;
-  void *getOpaqueValue() const;
-  bool operator==(const TypeCoupledDeclRefInfo &Other) const;
-  void setFromOpaqueValue(void *V);
 };
 
 /// [BoundsSafety] Represents a parent type class for CountAttributedType and
@@ -7070,558 +6904,6 @@ public:
   }
 };
 
-/// This class wraps the list of protocol qualifiers. For types that can
-/// take ObjC protocol qualifers, they can subclass this class.
-template <class T>
-class ObjCProtocolQualifiers {
-protected:
-  ObjCProtocolQualifiers() = default;
-
-  ObjCProtocolDecl * const *getProtocolStorage() const {
-    return const_cast<ObjCProtocolQualifiers*>(this)->getProtocolStorage();
-  }
-
-  ObjCProtocolDecl **getProtocolStorage() {
-    return static_cast<T*>(this)->getProtocolStorageImpl();
-  }
-
-  void setNumProtocols(unsigned N) {
-    static_cast<T*>(this)->setNumProtocolsImpl(N);
-  }
-
-  void initialize(ArrayRef<ObjCProtocolDecl *> protocols) {
-    setNumProtocols(protocols.size());
-    assert(getNumProtocols() == protocols.size() &&
-           "bitfield overflow in protocol count");
-    if (!protocols.empty())
-      memcpy(getProtocolStorage(), protocols.data(),
-             protocols.size() * sizeof(ObjCProtocolDecl*));
-  }
-
-public:
-  using qual_iterator = ObjCProtocolDecl * const *;
-  using qual_range = llvm::iterator_range<qual_iterator>;
-
-  qual_range quals() const { return qual_range(qual_begin(), qual_end()); }
-  qual_iterator qual_begin() const { return getProtocolStorage(); }
-  qual_iterator qual_end() const { return qual_begin() + getNumProtocols(); }
-
-  bool qual_empty() const { return getNumProtocols() == 0; }
-
-  /// Return the number of qualifying protocols in this type, or 0 if
-  /// there are none.
-  unsigned getNumProtocols() const {
-    return static_cast<const T*>(this)->getNumProtocolsImpl();
-  }
-
-  /// Fetch a protocol by index.
-  ObjCProtocolDecl *getProtocol(unsigned I) const {
-    assert(I < getNumProtocols() && "Out-of-range protocol access");
-    return qual_begin()[I];
-  }
-
-  /// Retrieve all of the protocol qualifiers.
-  ArrayRef<ObjCProtocolDecl *> getProtocols() const {
-    return ArrayRef<ObjCProtocolDecl *>(qual_begin(), getNumProtocols());
-  }
-};
-
-/// Represents a type parameter type in Objective C. It can take
-/// a list of protocols.
-class ObjCTypeParamType : public Type,
-                          public ObjCProtocolQualifiers<ObjCTypeParamType>,
-                          public llvm::FoldingSetNode {
-  friend class ASTContext;
-  friend class ObjCProtocolQualifiers<ObjCTypeParamType>;
-
-  /// The number of protocols stored on this type.
-  unsigned NumProtocols : 6;
-
-  ObjCTypeParamDecl *OTPDecl;
-
-  /// The protocols are stored after the ObjCTypeParamType node. In the
-  /// canonical type, the list of protocols are sorted alphabetically
-  /// and uniqued.
-  ObjCProtocolDecl **getProtocolStorageImpl();
-
-  /// Return the number of qualifying protocols in this interface type,
-  /// or 0 if there are none.
-  unsigned getNumProtocolsImpl() const {
-    return NumProtocols;
-  }
-
-  void setNumProtocolsImpl(unsigned N) {
-    NumProtocols = N;
-  }
-
-  ObjCTypeParamType(const ObjCTypeParamDecl *D,
-                    QualType can,
-                    ArrayRef<ObjCProtocolDecl *> protocols);
-
-public:
-  bool isSugared() const { return true; }
-  QualType desugar() const { return getCanonicalTypeInternal(); }
-
-  static bool classof(const Type *T) {
-    return T->getTypeClass() == ObjCTypeParam;
-  }
-
-  ObjCTypeParamDecl *getDecl() const { return OTPDecl; }
-
-  std::tuple<const ObjCTypeParamDecl *, QualType, ArrayRef<ObjCProtocolDecl *>>
-  getKey() const {
-    return {getDecl(), getCanonicalTypeInternal(),
-            llvm::ArrayRef(qual_begin(), getNumProtocols())};
-  }
-};
-
-/// Represents a class type in Objective C.
-///
-/// Every Objective C type is a combination of a base type, a set of
-/// type arguments (optional, for parameterized classes) and a list of
-/// protocols.
-///
-/// Given the following declarations:
-/// \code
-///   \@class C<T>;
-///   \@protocol P;
-/// \endcode
-///
-/// 'C' is an ObjCInterfaceType C.  It is sugar for an ObjCObjectType
-/// with base C and no protocols.
-///
-/// 'C<P>' is an unspecialized ObjCObjectType with base C and protocol list [P].
-/// 'C<C*>' is a specialized ObjCObjectType with type arguments 'C*' and no
-/// protocol list.
-/// 'C<C*><P>' is a specialized ObjCObjectType with base C, type arguments 'C*',
-/// and protocol list [P].
-///
-/// 'id' is a TypedefType which is sugar for an ObjCObjectPointerType whose
-/// pointee is an ObjCObjectType with base BuiltinType::ObjCIdType
-/// and no protocols.
-///
-/// 'id<P>' is an ObjCObjectPointerType whose pointee is an ObjCObjectType
-/// with base BuiltinType::ObjCIdType and protocol list [P].  Eventually
-/// this should get its own sugar class to better represent the source.
-class ObjCObjectType : public Type,
-                       public ObjCProtocolQualifiers<ObjCObjectType> {
-  friend class ObjCProtocolQualifiers<ObjCObjectType>;
-
-  // ObjCObjectType.NumTypeArgs - the number of type arguments stored
-  // after the ObjCObjectPointerType node.
-  // ObjCObjectType.NumProtocols - the number of protocols stored
-  // after the type arguments of ObjCObjectPointerType node.
-  //
-  // These protocols are those written directly on the type.  If
-  // protocol qualifiers ever become additive, the iterators will need
-  // to get kindof complicated.
-  //
-  // In the canonical object type, these are sorted alphabetically
-  // and uniqued.
-
-  /// Either a BuiltinType or an InterfaceType or sugar for either.
-  QualType BaseType;
-
-  /// Cached superclass type.
-  mutable llvm::PointerIntPair<const ObjCObjectType *, 1, bool>
-    CachedSuperClassType;
-
-  QualType *getTypeArgStorage();
-  const QualType *getTypeArgStorage() const {
-    return const_cast<ObjCObjectType *>(this)->getTypeArgStorage();
-  }
-
-  ObjCProtocolDecl **getProtocolStorageImpl();
-  /// Return the number of qualifying protocols in this interface type,
-  /// or 0 if there are none.
-  unsigned getNumProtocolsImpl() const {
-    return ObjCObjectTypeBits.NumProtocols;
-  }
-  void setNumProtocolsImpl(unsigned N) {
-    ObjCObjectTypeBits.NumProtocols = N;
-  }
-
-protected:
-  enum Nonce_ObjCInterface { Nonce_ObjCInterface };
-
-  ObjCObjectType(QualType Canonical, QualType Base,
-                 ArrayRef<QualType> typeArgs,
-                 ArrayRef<ObjCProtocolDecl *> protocols,
-                 bool isKindOf);
-
-  ObjCObjectType(enum Nonce_ObjCInterface)
-      : Type(ObjCInterface, QualType(), TypeDependence::None),
-        BaseType(QualType(this_(), 0)) {
-    ObjCObjectTypeBits.NumProtocols = 0;
-    ObjCObjectTypeBits.NumTypeArgs = 0;
-    ObjCObjectTypeBits.IsKindOf = 0;
-  }
-
-  void computeSuperClassTypeSlow() const;
-
-public:
-  /// Gets the base type of this object type.  This is always (possibly
-  /// sugar for) one of:
-  ///  - the 'id' builtin type (as opposed to the 'id' type visible to the
-  ///    user, which is a typedef for an ObjCObjectPointerType)
-  ///  - the 'Class' builtin type (same caveat)
-  ///  - an ObjCObjectType (currently always an ObjCInterfaceType)
-  QualType getBaseType() const { return BaseType; }
-
-  bool isObjCId() const {
-    return getBaseType()->isSpecificBuiltinType(BuiltinType::ObjCId);
-  }
-
-  bool isObjCClass() const {
-    return getBaseType()->isSpecificBuiltinType(BuiltinType::ObjCClass);
-  }
-
-  bool isObjCUnqualifiedId() const { return qual_empty() && isObjCId(); }
-  bool isObjCUnqualifiedClass() const { return qual_empty() && isObjCClass(); }
-  bool isObjCUnqualifiedIdOrClass() const {
-    if (!qual_empty()) return false;
-    if (const BuiltinType *T = getBaseType()->getAs<BuiltinType>())
-      return T->getKind() == BuiltinType::ObjCId ||
-             T->getKind() == BuiltinType::ObjCClass;
-    return false;
-  }
-  bool isObjCQualifiedId() const { return !qual_empty() && isObjCId(); }
-  bool isObjCQualifiedClass() const { return !qual_empty() && isObjCClass(); }
-
-  /// Gets the interface declaration for this object type, if the base type
-  /// really is an interface.
-  ObjCInterfaceDecl *getInterface() const;
-
-  /// Determine whether this object type is "specialized", meaning
-  /// that it has type arguments.
-  bool isSpecialized() const;
-
-  /// Determine whether this object type was written with type arguments.
-  bool isSpecializedAsWritten() const {
-    return ObjCObjectTypeBits.NumTypeArgs > 0;
-  }
-
-  /// Determine whether this object type is "unspecialized", meaning
-  /// that it has no type arguments.
-  bool isUnspecialized() const { return !isSpecialized(); }
-
-  /// Determine whether this object type is "unspecialized" as
-  /// written, meaning that it has no type arguments.
-  bool isUnspecializedAsWritten() const { return !isSpecializedAsWritten(); }
-
-  /// Retrieve the type arguments of this object type (semantically).
-  ArrayRef<QualType> getTypeArgs() const;
-
-  /// Retrieve the type arguments of this object type as they were
-  /// written.
-  ArrayRef<QualType> getTypeArgsAsWritten() const {
-    return {getTypeArgStorage(), ObjCObjectTypeBits.NumTypeArgs};
-  }
-
-  /// Whether this is a "__kindof" type as written.
-  bool isKindOfTypeAsWritten() const { return ObjCObjectTypeBits.IsKindOf; }
-
-  /// Whether this ia a "__kindof" type (semantically).
-  bool isKindOfType() const;
-
-  /// Retrieve the type of the superclass of this object type.
-  ///
-  /// This operation substitutes any type arguments into the
-  /// superclass of the current class type, potentially producing a
-  /// specialization of the superclass type. Produces a null type if
-  /// there is no superclass.
-  QualType getSuperClassType() const {
-    if (!CachedSuperClassType.getInt())
-      computeSuperClassTypeSlow();
-
-    assert(CachedSuperClassType.getInt() && "Superclass not set?");
-    return QualType(CachedSuperClassType.getPointer(), 0);
-  }
-
-  /// Strip off the Objective-C "kindof" type and (with it) any
-  /// protocol qualifiers.
-  QualType stripObjCKindOfTypeAndQuals(const ASTContext &ctx) const;
-
-  bool isSugared() const { return false; }
-  QualType desugar() const { return QualType(this, 0); }
-
-  static bool classof(const Type *T) {
-    return T->getTypeClass() == ObjCObject ||
-           T->getTypeClass() == ObjCInterface;
-  }
-};
-
-/// A class providing a concrete implementation
-/// of ObjCObjectType, so as to not increase the footprint of
-/// ObjCInterfaceType.  Code outside of ASTContext and the core type
-/// system should not reference this type.
-class ObjCObjectTypeImpl : public ObjCObjectType, public llvm::FoldingSetNode {
-  friend class ASTContext;
-
-  // If anyone adds fields here, ObjCObjectType::getProtocolStorage()
-  // will need to be modified.
-
-  ObjCObjectTypeImpl(QualType Canonical, QualType Base,
-                     ArrayRef<QualType> typeArgs,
-                     ArrayRef<ObjCProtocolDecl *> protocols,
-                     bool isKindOf)
-      : ObjCObjectType(Canonical, Base, typeArgs, protocols, isKindOf) {}
-
-public:
-  void Profile(llvm::FoldingSetNodeID &ID);
-  static void Profile(llvm::FoldingSetNodeID &ID,
-                      QualType Base,
-                      ArrayRef<QualType> typeArgs,
-                      ArrayRef<ObjCProtocolDecl *> protocols,
-                      bool isKindOf);
-};
-
-inline QualType *ObjCObjectType::getTypeArgStorage() {
-  return reinterpret_cast<QualType *>(static_cast<ObjCObjectTypeImpl*>(this)+1);
-}
-
-inline ObjCProtocolDecl **ObjCObjectType::getProtocolStorageImpl() {
-    return reinterpret_cast<ObjCProtocolDecl**>(
-             getTypeArgStorage() + ObjCObjectTypeBits.NumTypeArgs);
-}
-
-inline ObjCProtocolDecl **ObjCTypeParamType::getProtocolStorageImpl() {
-    return reinterpret_cast<ObjCProtocolDecl**>(
-             static_cast<ObjCTypeParamType*>(this)+1);
-}
-
-/// Interfaces are the core concept in Objective-C for object oriented design.
-/// They basically correspond to C++ classes.  There are two kinds of interface
-/// types: normal interfaces like `NSString`, and qualified interfaces, which
-/// are qualified with a protocol list like `NSString<NSCopyable, NSAmazing>`.
-///
-/// ObjCInterfaceType guarantees the following properties when considered
-/// as a subtype of its superclass, ObjCObjectType:
-///   - There are no protocol qualifiers.  To reinforce this, code which
-///     tries to invoke the protocol methods via an ObjCInterfaceType will
-///     fail to compile.
-///   - It is its own base type.  That is, if T is an ObjCInterfaceType*,
-///     T->getBaseType() == QualType(T, 0).
-class ObjCInterfaceType : public ObjCObjectType {
-  friend class ASTContext; // ASTContext creates these.
-  friend class ASTReader;
-  template <class T> friend class serialization::AbstractTypeReader;
-
-  ObjCInterfaceDecl *Decl;
-
-  ObjCInterfaceType(const ObjCInterfaceDecl *D)
-      : ObjCObjectType(Nonce_ObjCInterface),
-        Decl(const_cast<ObjCInterfaceDecl*>(D)) {}
-
-public:
-  /// Get the declaration of this interface.
-  ObjCInterfaceDecl *getDecl() const;
-
-  bool isSugared() const { return false; }
-  QualType desugar() const { return QualType(this, 0); }
-
-  static bool classof(const Type *T) {
-    return T->getTypeClass() == ObjCInterface;
-  }
-
-  // Nonsense to "hide" certain members of ObjCObjectType within this
-  // class.  People asking for protocols on an ObjCInterfaceType are
-  // not going to get what they want: ObjCInterfaceTypes are
-  // guaranteed to have no protocols.
-  enum {
-    qual_iterator,
-    qual_begin,
-    qual_end,
-    getNumProtocols,
-    getProtocol
-  };
-};
-
-inline ObjCInterfaceDecl *ObjCObjectType::getInterface() const {
-  QualType baseType = getBaseType();
-  while (const auto *ObjT = baseType->getAs<ObjCObjectType>()) {
-    if (const auto *T = dyn_cast<ObjCInterfaceType>(ObjT))
-      return T->getDecl();
-
-    baseType = ObjT->getBaseType();
-  }
-
-  return nullptr;
-}
-
-/// Represents a pointer to an Objective C object.
-///
-/// These are constructed from pointer declarators when the pointee type is
-/// an ObjCObjectType (or sugar for one).  In addition, the 'id' and 'Class'
-/// types are typedefs for these, and the protocol-qualified types 'id<P>'
-/// and 'Class<P>' are translated into these.
-///
-/// Pointers to pointers to Objective C objects are still PointerTypes;
-/// only the first level of pointer gets it own type implementation.
-class ObjCObjectPointerType : public Type, public llvm::FoldingSetNode {
-  friend class ASTContext; // ASTContext creates these.
-
-  QualType PointeeType;
-
-  ObjCObjectPointerType(QualType Canonical, QualType Pointee)
-      : Type(ObjCObjectPointer, Canonical, Pointee->getDependence()),
-        PointeeType(Pointee) {}
-
-public:
-  /// Gets the type pointed to by this ObjC pointer.
-  /// The result will always be an ObjCObjectType or sugar thereof.
-  QualType getPointeeType() const { return PointeeType; }
-
-  /// Gets the type pointed to by this ObjC pointer.  Always returns non-null.
-  ///
-  /// This method is equivalent to getPointeeType() except that
-  /// it discards any typedefs (or other sugar) between this
-  /// type and the "outermost" object type.  So for:
-  /// \code
-  ///   \@class A; \@protocol P; \@protocol Q;
-  ///   typedef A<P> AP;
-  ///   typedef A A1;
-  ///   typedef A1<P> A1P;
-  ///   typedef A1P<Q> A1PQ;
-  /// \endcode
-  /// For 'A*', getObjectType() will return 'A'.
-  /// For 'A<P>*', getObjectType() will return 'A<P>'.
-  /// For 'AP*', getObjectType() will return 'A<P>'.
-  /// For 'A1*', getObjectType() will return 'A'.
-  /// For 'A1<P>*', getObjectType() will return 'A1<P>'.
-  /// For 'A1P*', getObjectType() will return 'A1<P>'.
-  /// For 'A1PQ*', getObjectType() will return 'A1<Q>', because
-  ///   adding protocols to a protocol-qualified base discards the
-  ///   old qualifiers (for now).  But if it didn't, getObjectType()
-  ///   would return 'A1P<Q>' (and we'd have to make iterating over
-  ///   qualifiers more complicated).
-  const ObjCObjectType *getObjectType() const {
-    return PointeeType->castAs<ObjCObjectType>();
-  }
-
-  /// If this pointer points to an Objective C
-  /// \@interface type, gets the type for that interface.  Any protocol
-  /// qualifiers on the interface are ignored.
-  ///
-  /// \return null if the base type for this pointer is 'id' or 'Class'
-  const ObjCInterfaceType *getInterfaceType() const;
-
-  /// If this pointer points to an Objective \@interface
-  /// type, gets the declaration for that interface.
-  ///
-  /// \return null if the base type for this pointer is 'id' or 'Class'
-  ObjCInterfaceDecl *getInterfaceDecl() const {
-    return getObjectType()->getInterface();
-  }
-
-  /// True if this is equivalent to the 'id' type, i.e. if
-  /// its object type is the primitive 'id' type with no protocols.
-  bool isObjCIdType() const {
-    return getObjectType()->isObjCUnqualifiedId();
-  }
-
-  /// True if this is equivalent to the 'Class' type,
-  /// i.e. if its object tive is the primitive 'Class' type with no protocols.
-  bool isObjCClassType() const {
-    return getObjectType()->isObjCUnqualifiedClass();
-  }
-
-  /// True if this is equivalent to the 'id' or 'Class' type,
-  bool isObjCIdOrClassType() const {
-    return getObjectType()->isObjCUnqualifiedIdOrClass();
-  }
-
-  /// True if this is equivalent to 'id<P>' for some non-empty set of
-  /// protocols.
-  bool isObjCQualifiedIdType() const {
-    return getObjectType()->isObjCQualifiedId();
-  }
-
-  /// True if this is equivalent to 'Class<P>' for some non-empty set of
-  /// protocols.
-  bool isObjCQualifiedClassType() const {
-    return getObjectType()->isObjCQualifiedClass();
-  }
-
-  /// Whether this is a "__kindof" type.
-  bool isKindOfType() const { return getObjectType()->isKindOfType(); }
-
-  /// Whether this type is specialized, meaning that it has type arguments.
-  bool isSpecialized() const { return getObjectType()->isSpecialized(); }
-
-  /// Whether this type is specialized, meaning that it has type arguments.
-  bool isSpecializedAsWritten() const {
-    return getObjectType()->isSpecializedAsWritten();
-  }
-
-  /// Whether this type is unspecialized, meaning that is has no type arguments.
-  bool isUnspecialized() const { return getObjectType()->isUnspecialized(); }
-
-  /// Determine whether this object type is "unspecialized" as
-  /// written, meaning that it has no type arguments.
-  bool isUnspecializedAsWritten() const { return !isSpecializedAsWritten(); }
-
-  /// Retrieve the type arguments for this type.
-  ArrayRef<QualType> getTypeArgs() const {
-    return getObjectType()->getTypeArgs();
-  }
-
-  /// Retrieve the type arguments for this type.
-  ArrayRef<QualType> getTypeArgsAsWritten() const {
-    return getObjectType()->getTypeArgsAsWritten();
-  }
-
-  /// An iterator over the qualifiers on the object type.  Provided
-  /// for convenience.  This will always iterate over the full set of
-  /// protocols on a type, not just those provided directly.
-  using qual_iterator = ObjCObjectType::qual_iterator;
-  using qual_range = llvm::iterator_range<qual_iterator>;
-
-  qual_range quals() const { return qual_range(qual_begin(), qual_end()); }
-
-  qual_iterator qual_begin() const {
-    return getObjectType()->qual_begin();
-  }
-
-  qual_iterator qual_end() const {
-    return getObjectType()->qual_end();
-  }
-
-  bool qual_empty() const { return getObjectType()->qual_empty(); }
-
-  /// Return the number of qualifying protocols on the object type.
-  unsigned getNumProtocols() const {
-    return getObjectType()->getNumProtocols();
-  }
-
-  /// Retrieve a qualifying protocol by index on the object type.
-  ObjCProtocolDecl *getProtocol(unsigned I) const {
-    return getObjectType()->getProtocol(I);
-  }
-
-  bool isSugared() const { return false; }
-  QualType desugar() const { return QualType(this, 0); }
-
-  /// Retrieve the type of the superclass of this object pointer type.
-  ///
-  /// This operation substitutes any type arguments into the
-  /// superclass of the current class type, potentially producing a
-  /// pointer to a specialization of the superclass type. Produces a
-  /// null type if there is no superclass.
-  QualType getSuperClassType() const;
-
-  /// Strip off the Objective-C "kindof" type and (with it) any
-  /// protocol qualifiers.
-  const ObjCObjectPointerType *stripObjCKindOfTypeAndQuals(
-                                 const ASTContext &ctx) const;
-
-  QualType getKey() const { return getPointeeType(); }
-
-  static bool classof(const Type *T) {
-    return T->getTypeClass() == ObjCObjectPointer;
-  }
-};
-
 class AtomicType : public Type, public llvm::FoldingSetNode {
   friend class ASTContext; // ASTContext creates these.
 
@@ -8033,16 +7315,12 @@ inline bool Type::isPointerOrReferenceType() const {
   return isPointerType() || isReferenceType();
 }
 
-inline bool Type::isAnyPointerType() const {
-  return isPointerType() || isObjCObjectPointerType();
-}
-
 inline bool Type::isSignableType(const ASTContext &Ctx) const {
   return isSignablePointerType() || isSignableIntegerType(Ctx);
 }
 
 inline bool Type::isSignablePointerType() const {
-  return isPointerType() || isObjCClassType() || isObjCQualifiedClassType();
+  return isPointerType();
 }
 
 inline bool Type::isBlockPointerType() const {
@@ -8183,59 +7461,12 @@ inline bool Type::isDependentAddressSpaceType() const {
   return isa<DependentAddressSpaceType>(CanonicalType);
 }
 
-inline bool Type::isObjCObjectPointerType() const {
-  return isa<ObjCObjectPointerType>(CanonicalType);
-}
-
-inline bool Type::isObjCObjectType() const {
-  return isa<ObjCObjectType>(CanonicalType);
-}
-
-inline bool Type::isObjCObjectOrInterfaceType() const {
-  return isa<ObjCInterfaceType>(CanonicalType) ||
-    isa<ObjCObjectType>(CanonicalType);
-}
-
 inline bool Type::isAtomicType() const {
   return isa<AtomicType>(CanonicalType);
 }
 
 inline bool Type::isUndeducedAutoType() const {
   return isa<AutoType>(CanonicalType);
-}
-
-inline bool Type::isObjCQualifiedIdType() const {
-  if (const auto *OPT = getAs<ObjCObjectPointerType>())
-    return OPT->isObjCQualifiedIdType();
-  return false;
-}
-
-inline bool Type::isObjCQualifiedClassType() const {
-  if (const auto *OPT = getAs<ObjCObjectPointerType>())
-    return OPT->isObjCQualifiedClassType();
-  return false;
-}
-
-inline bool Type::isObjCIdType() const {
-  if (const auto *OPT = getAs<ObjCObjectPointerType>())
-    return OPT->isObjCIdType();
-  return false;
-}
-
-inline bool Type::isObjCClassType() const {
-  if (const auto *OPT = getAs<ObjCObjectPointerType>())
-    return OPT->isObjCClassType();
-  return false;
-}
-
-inline bool Type::isObjCSelType() const {
-  if (const auto *OPT = getAs<PointerType>())
-    return OPT->getPointeeType()->isSpecificBuiltinType(BuiltinType::ObjCSel);
-  return false;
-}
-
-inline bool Type::isObjCBuiltinType() const {
-  return isObjCIdType() || isObjCClassType() || isObjCSelType();
 }
 
 inline bool Type::isDecltypeType() const {
@@ -8403,7 +7634,6 @@ inline bool Type::isScalarType() const {
          isa<BlockPointerType>(CanonicalType) ||
          isa<MemberPointerType>(CanonicalType) ||
          isa<ComplexType>(CanonicalType) ||
-         isa<ObjCObjectPointerType>(CanonicalType) ||
          isOverflowBehaviorType() || isBitIntType();
 }
 
@@ -8438,7 +7668,7 @@ inline bool Type::isUndeducedType() const {
 inline bool Type::isOverloadableType() const {
   if (!isDependentType())
     return isRecordType() || isEnumeralType();
-  return !isArrayType() && !isFunctionType() && !isAnyPointerType() &&
+  return !isArrayType() && !isFunctionType() && !isPointerType() &&
          !isMemberPointerType();
 }
 
@@ -8458,11 +7688,7 @@ inline bool Type::canDecayToPointerType() const {
 
 inline bool Type::hasPointerRepresentation() const {
   return (isPointerType() || isReferenceType() || isBlockPointerType() ||
-          isObjCObjectPointerType() || isNullPtrType());
-}
-
-inline bool Type::hasObjCPointerRepresentation() const {
-  return isObjCObjectPointerType();
+          isNullPtrType());
 }
 
 inline const Type *Type::getBaseElementTypeUnsafe() const {
@@ -8474,7 +7700,7 @@ inline const Type *Type::getBaseElementTypeUnsafe() const {
 
 inline const Type *Type::getPointeeOrArrayElementType() const {
   const Type *type = this;
-  if (type->isAnyPointerType())
+  if (type->isPointerType())
     return type->getPointeeType().getTypePtr();
   else if (type->isArrayType())
     return type->getBaseElementTypeUnsafe();

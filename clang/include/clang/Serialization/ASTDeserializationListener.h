@@ -49,8 +49,6 @@ public:
   virtual void DeclRead(GlobalDeclID ID, const Decl *D) {}
   /// A predefined decl was built during the serialization.
   virtual void PredefinedDeclBuilt(PredefinedDeclIDs ID, const Decl *D) {}
-  /// A selector was read from the AST file.
-  virtual void SelectorRead(serialization::SelectorID iD, Selector Sel) {}
 };
 
 } // namespace clang

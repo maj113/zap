@@ -15,15 +15,12 @@
 #include "clang/Sema/AnalysisBasedWarnings.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DynamicRecursiveASTVisitor.h"
 #include "clang/AST/EvaluatedExprVisitor.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
-#include "clang/AST/ExprObjC.h"
 #include "clang/AST/OperationKinds.h"
 #include "clang/AST/StmtCXX.h"
-#include "clang/AST/StmtObjC.h"
 #include "clang/AST/StmtVisitor.h"
 #include "clang/AST/Type.h"
 #include "clang/Analysis/Analyses/CFGReachabilityAnalysis.h"
@@ -621,7 +618,7 @@ static ControlFlowKind CheckFallThrough(AnalysisDeclContext &AC) {
     // No more CFGElements in the block?
     if (ri == re) {
       const Stmt *Term = B.getTerminatorStmt();
-      if (Term && (isa<CXXTryStmt>(Term) || isa<ObjCAtTryStmt>(Term))) {
+      if (Term && isa<CXXTryStmt>(Term)) {
         HasAbnormalEdge = true;
         continue;
       }
@@ -634,10 +631,6 @@ static ControlFlowKind CheckFallThrough(AnalysisDeclContext &AC) {
     const Stmt *S = CS.getStmt();
     if (isa<ReturnStmt>(S) || isa<CoreturnStmt>(S)) {
       HasLiveReturn = true;
-      continue;
-    }
-    if (isa<ObjCAtThrowStmt>(S)) {
-      HasFakeEdge = true;
       continue;
     }
     if (isa<CXXThrowExpr>(S)) {
@@ -852,8 +845,6 @@ static void CheckFallThroughForBody(Sema &S, const Decl *D, const Stmt *Body,
     if (ReturnsVoid && !HasNoReturn && CD.diag_NeverFallThroughOrReturn) {
       if (const FunctionDecl *FD = dyn_cast<FunctionDecl>(D)) {
         S.Diag(LBrace, CD.diag_NeverFallThroughOrReturn) << 0 << FD;
-      } else if (const ObjCMethodDecl *MD = dyn_cast<ObjCMethodDecl>(D)) {
-        S.Diag(LBrace, CD.diag_NeverFallThroughOrReturn) << 1 << MD;
       } else {
         S.Diag(LBrace, CD.diag_NeverFallThroughOrReturn);
       }

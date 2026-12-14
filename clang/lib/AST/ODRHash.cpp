@@ -64,27 +64,6 @@ void ODRHash::AddDeclarationNameInfoImpl(DeclarationNameInfo NameInfo) {
   case DeclarationName::Identifier:
     AddIdentifierInfo(Name.getAsIdentifierInfo());
     break;
-  case DeclarationName::ObjCZeroArgSelector:
-  case DeclarationName::ObjCOneArgSelector:
-  case DeclarationName::ObjCMultiArgSelector: {
-    Selector S = Name.getObjCSelector();
-    AddBoolean(S.isNull());
-    AddBoolean(S.isKeywordSelector());
-    AddBoolean(S.isUnarySelector());
-    unsigned NumArgs = S.getNumArgs();
-    ID.AddInteger(NumArgs);
-    // Compare all selector slots. For selectors with arguments it means all arg
-    // slots. And if there are no arguments, compare the first-and-only slot.
-    unsigned SlotsToCheck = NumArgs > 0 ? NumArgs : 1;
-    for (unsigned i = 0; i < SlotsToCheck; ++i) {
-      const IdentifierInfo *II = S.getIdentifierInfoForSlot(i);
-      AddBoolean(II);
-      if (II) {
-        AddIdentifierInfo(II);
-      }
-    }
-    break;
-  }
   case DeclarationName::CXXConstructorName:
   case DeclarationName::CXXDestructorName:
   case DeclarationName::CXXConversionFunctionName:
@@ -370,20 +349,6 @@ public:
     Inherited::VisitFieldDecl(D);
   }
 
-  void VisitObjCIvarDecl(const ObjCIvarDecl *D) {
-    ID.AddInteger(D->getCanonicalAccessControl());
-    Inherited::VisitObjCIvarDecl(D);
-  }
-
-  void VisitObjCPropertyDecl(const ObjCPropertyDecl *D) {
-    ID.AddInteger(D->getPropertyAttributes());
-    ID.AddInteger(D->getPropertyImplementation());
-    AddQualType(D->getTypeSourceInfo()->getType());
-    AddDecl(D);
-
-    Inherited::VisitObjCPropertyDecl(D);
-  }
-
   void VisitFunctionDecl(const FunctionDecl *D) {
     // Handled by the ODRHash for FunctionDecl
     ID.AddInteger(D->getODRHash());
@@ -395,57 +360,6 @@ public:
     // Handled by the ODRHash for FunctionDecl
 
     Inherited::VisitCXXMethodDecl(D);
-  }
-
-  void VisitObjCMethodDecl(const ObjCMethodDecl *Method) {
-    ID.AddInteger(Method->getDeclKind());
-    Hash.AddBoolean(Method->isInstanceMethod()); // false if class method
-    Hash.AddBoolean(Method->isVariadic());
-    Hash.AddBoolean(Method->isSynthesizedAccessorStub());
-    Hash.AddBoolean(Method->isDefined());
-    Hash.AddBoolean(Method->isDirectMethod());
-    Hash.AddBoolean(Method->isThisDeclarationADesignatedInitializer());
-    Hash.AddBoolean(Method->hasSkippedBody());
-
-    ID.AddInteger(llvm::to_underlying(Method->getImplementationControl()));
-    ID.AddInteger(Method->getMethodFamily());
-    ImplicitParamDecl *Cmd = Method->getCmdDecl();
-    Hash.AddBoolean(Cmd);
-    if (Cmd)
-      ID.AddInteger(llvm::to_underlying(Cmd->getParameterKind()));
-
-    ImplicitParamDecl *Self = Method->getSelfDecl();
-    Hash.AddBoolean(Self);
-    if (Self)
-      ID.AddInteger(llvm::to_underlying(Self->getParameterKind()));
-
-    AddDecl(Method);
-
-    if (Method->getReturnTypeSourceInfo())
-      AddQualType(Method->getReturnTypeSourceInfo()->getType());
-
-    ID.AddInteger(Method->param_size());
-    for (auto Param : Method->parameters())
-      Hash.AddSubDecl(Param);
-
-    const bool IsDefinition = Method->isThisDeclarationADefinition();
-    Hash.AddBoolean(IsDefinition);
-    if (IsDefinition) {
-      AddStmt(Method->getBody());
-
-      // Filter out sub-Decls which will not be processed in order to get an
-      // accurate count of Decl's.
-      llvm::SmallVector<const Decl *, 16> Decls;
-      for (Decl *SubDecl : Method->decls())
-        if (ODRHash::isSubDeclToBeProcessed(SubDecl, Method))
-          Decls.push_back(SubDecl);
-
-      ID.AddInteger(Decls.size());
-      for (auto SubDecl : Decls)
-        Hash.AddSubDecl(SubDecl);
-    }
-
-    Inherited::VisitObjCMethodDecl(Method);
   }
 
   void VisitTypedefNameDecl(const TypedefNameDecl *D) {
@@ -583,9 +497,6 @@ bool ODRHash::isSubDeclToBeProcessed(const Decl *D, const DeclContext *Parent) {
     case Decl::TypeAlias:
     case Decl::Typedef:
     case Decl::Var:
-    case Decl::ObjCMethod:
-    case Decl::ObjCIvar:
-    case Decl::ObjCProperty:
       return true;
   }
 }
@@ -951,47 +862,6 @@ public:
   void VisitMemberPointerType(const MemberPointerType *T) {
     AddQualType(T->getPointeeType());
     AddNestedNameSpecifier(T->getQualifier());
-    VisitType(T);
-  }
-
-  void VisitObjCObjectPointerType(const ObjCObjectPointerType *T) {
-    AddQualType(T->getPointeeType());
-    VisitType(T);
-  }
-
-  void VisitObjCObjectType(const ObjCObjectType *T) {
-    AddDecl(T->getInterface());
-
-    auto TypeArgs = T->getTypeArgsAsWritten();
-    ID.AddInteger(TypeArgs.size());
-    for (auto Arg : TypeArgs) {
-      AddQualType(Arg);
-    }
-
-    auto Protocols = T->getProtocols();
-    ID.AddInteger(Protocols.size());
-    for (auto *Protocol : Protocols) {
-      AddDecl(Protocol);
-    }
-
-    Hash.AddBoolean(T->isKindOfType());
-
-    VisitType(T);
-  }
-
-  void VisitObjCInterfaceType(const ObjCInterfaceType *T) {
-    // This type is handled by the parent type ObjCObjectType.
-    VisitObjCObjectType(T);
-  }
-
-  void VisitObjCTypeParamType(const ObjCTypeParamType *T) {
-    AddDecl(T->getDecl());
-    auto Protocols = T->getProtocols();
-    ID.AddInteger(Protocols.size());
-    for (auto *Protocol : Protocols) {
-      AddDecl(Protocol);
-    }
-
     VisitType(T);
   }
 

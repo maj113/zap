@@ -14,7 +14,6 @@
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
-#include "clang/AST/ExprObjC.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include <iterator>
@@ -316,7 +315,7 @@ static bool checkFunctionPtr(InterpState &S, const Pointer &Ptr,
     return true;
   if (FD->isImmediateFunction()) {
     S.FFDiag(Info, diag::note_consteval_address_accessible)
-        << !PtrType->isAnyPointerType();
+        << !PtrType->isPointerType();
     S.Note(FD->getLocation(), diag::note_declared_at);
     return false;
   }

@@ -434,12 +434,6 @@ public:
 
     resetDataLayout();
 
-    // Use fpret only for long double.
-    RealTypeUsesObjCFPRetMask = (unsigned)FloatModeKind::LongDouble;
-
-    // Use fp2ret for _Complex long double.
-    ComplexLongDoubleUsesFP2Ret = true;
-
     // Make __builtin_ms_va_list available.
     HasBuiltinMSVaList = true;
 

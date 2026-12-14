@@ -13,9 +13,7 @@
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DynamicRecursiveASTVisitor.h"
-#include "clang/AST/ExprObjC.h"
 #include "clang/AST/Stmt.h"
-#include "clang/AST/StmtObjC.h"
 #include "clang/AST/Type.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Sema/SemaInternal.h"
@@ -1124,54 +1122,6 @@ private:
       diagnoseLanguageConstruct(FunctionEffect::FE_ExcludeCatch,
                                 ViolationID::ThrowsOrCatchesExceptions,
                                 Catch->getCatchLoc());
-      return true;
-    }
-
-    bool VisitObjCAtThrowStmt(ObjCAtThrowStmt *Throw) override {
-      diagnoseLanguageConstruct(FunctionEffect::FE_ExcludeThrow,
-                                ViolationID::ThrowsOrCatchesExceptions,
-                                Throw->getThrowLoc());
-      return true;
-    }
-
-    bool VisitObjCAtCatchStmt(ObjCAtCatchStmt *Catch) override {
-      diagnoseLanguageConstruct(FunctionEffect::FE_ExcludeCatch,
-                                ViolationID::ThrowsOrCatchesExceptions,
-                                Catch->getAtCatchLoc());
-      return true;
-    }
-
-    bool VisitObjCAtFinallyStmt(ObjCAtFinallyStmt *Finally) override {
-      diagnoseLanguageConstruct(FunctionEffect::FE_ExcludeCatch,
-                                ViolationID::ThrowsOrCatchesExceptions,
-                                Finally->getAtFinallyLoc());
-      return true;
-    }
-
-    bool VisitObjCMessageExpr(ObjCMessageExpr *Msg) override {
-      diagnoseLanguageConstruct(FunctionEffect::FE_ExcludeObjCMessageSend,
-                                ViolationID::AccessesObjCMethodOrProperty,
-                                Msg->getBeginLoc());
-      return true;
-    }
-
-    bool VisitObjCAutoreleasePoolStmt(ObjCAutoreleasePoolStmt *ARP) override {
-      // Under the hood, @autorelease (potentially?) allocates memory and
-      // invokes ObjC methods. We don't currently have memory allocation as
-      // a "language construct" but we do have ObjC messaging, so diagnose that.
-      diagnoseLanguageConstruct(FunctionEffect::FE_ExcludeObjCMessageSend,
-                                ViolationID::AccessesObjCMethodOrProperty,
-                                ARP->getBeginLoc());
-      return true;
-    }
-
-    bool VisitObjCAtSynchronizedStmt(ObjCAtSynchronizedStmt *Sync) override {
-      // Under the hood, this calls objc_sync_enter and objc_sync_exit, wrapped
-      // in a @try/@finally block. Diagnose this generically as "ObjC
-      // messaging".
-      diagnoseLanguageConstruct(FunctionEffect::FE_ExcludeObjCMessageSend,
-                                ViolationID::AccessesObjCMethodOrProperty,
-                                Sync->getBeginLoc());
       return true;
     }
 

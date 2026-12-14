@@ -275,10 +275,6 @@ static bool typeInfoIsInStandardLibrary(const BuiltinType *Ty) {
 #include "clang/AST/BuiltinTypes.def"
     llvm_unreachable("asking for RRTI for a placeholder type!");
 
-  case BuiltinType::ObjCId:
-  case BuiltinType::ObjCClass:
-  case BuiltinType::ObjCSel:
-    llvm_unreachable("FIXME: Objective-C types are unsupported!");
   }
 
   llvm_unreachable("Invalid BuiltinType Kind!");

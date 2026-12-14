@@ -145,8 +145,6 @@ class LookupResult;
 class MangleNumberingContext;
 class MultiLevelTemplateArgumentList;
 struct NormalizedConstraint;
-class ObjCInterfaceDecl;
-class ObjCMethodDecl;
 struct OverloadCandidate;
 enum class OverloadCandidateParamOrder : char;
 enum OverloadCandidateRewriteKind : unsigned;

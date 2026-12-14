@@ -47,9 +47,7 @@ class DeclarationName;
 class FieldDecl;
 class IdentifierInfo;
 class NamedDecl;
-class ObjCInterfaceDecl;
 class RecordDecl;
-class Selector;
 class Stmt;
 class TagDecl;
 class VarDecl;
@@ -104,20 +102,6 @@ public:
   ///
   /// The default implementation of this method is a no-op.
   virtual Decl *GetExternalDecl(GlobalDeclID ID);
-
-  /// Resolve a selector ID into a selector.
-  ///
-  /// This operation only needs to be implemented if the AST source
-  /// returns non-zero for GetNumKnownSelectors().
-  ///
-  /// The default implementation of this method is a no-op.
-  virtual Selector GetExternalSelector(uint32_t ID);
-
-  /// Returns the number of selectors known to the external AST
-  /// source.
-  ///
-  /// The default implementation of this method is a no-op.
-  virtual uint32_t GetNumExternalSelectors();
 
   /// Resolve the offset of a statement in the decl stream into
   /// a statement.
@@ -228,14 +212,6 @@ public:
   /// Gives the external AST source an opportunity to complete
   /// an incomplete type.
   virtual void CompleteType(TagDecl *Tag);
-
-  /// Gives the external AST source an opportunity to complete an
-  /// incomplete Objective-C class.
-  ///
-  /// This routine will only be invoked if the "externally completed" bit is
-  /// set on the ObjCInterfaceDecl via the function
-  /// \c ObjCInterfaceDecl::setExternallyCompleted().
-  virtual void CompleteType(ObjCInterfaceDecl *Class);
 
   /// Loads comment ranges.
   virtual void ReadComments();

@@ -111,7 +111,6 @@ template <class T> inline std::optional<T *> makeOptionalFromPointer(T *value) {
 ///   writeUInt32
 ///   writeUInt64
 ///   writeIdentifier
-///   writeSelector
 ///   writeSourceLocation
 ///   writeQualType
 ///   writeStmtRef

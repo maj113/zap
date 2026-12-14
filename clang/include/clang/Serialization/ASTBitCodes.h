@@ -44,7 +44,7 @@ namespace serialization {
 /// Version 4 of AST files also requires that the version control branch and
 /// revision match exactly, since there is no backward compatibility of
 /// AST files at this time.
-const unsigned VERSION_MAJOR = 44;
+const unsigned VERSION_MAJOR = 51;
 
 /// AST file minor version number supported by this version of
 /// Clang.
@@ -155,12 +155,6 @@ using LocalMacroID = uint64_t;
 /// The number of predefined macro IDs.
 const unsigned int NUM_PREDEF_MACRO_IDS = 1;
 
-/// An ID number that refers to an ObjC selector in an AST file.
-using SelectorID = uint32_t;
-
-/// The number of predefined selector IDs.
-const unsigned int NUM_PREDEF_SELECTOR_IDS = 1;
-
 /// An ID number that refers to a set of CXXBaseSpecifiers in an
 /// AST file.
 using CXXBaseSpecifiersID = uint32_t;
@@ -226,7 +220,6 @@ using unaligned_decl_id_t =
     llvm::support::detail::packed_endian_specific_integral<
         serialization::DeclID, llvm::endianness::native,
         llvm::support::unaligned>;
-
 
 /// Describes the various kinds of blocks that occur within
 /// an AST file.
@@ -439,12 +432,8 @@ enum ASTRecordTypes {
 
   // ID 10 used to be for a list of extern "C" declarations.
 
-  /// Record code for the table of offsets into the
-  /// Objective-C method pool.
-  SELECTOR_OFFSETS = 11,
-
-  /// Record code for the Objective-C method pool,
-  METHOD_POOL = 12,
+  // IDs 11 and 12 used to be for the Objective-C selector table and method
+  // pool.
 
   /// The value of the next __COUNTER__ to dispense.
   /// [PP_COUNTER_VALUE, Val]
@@ -469,8 +458,7 @@ enum ASTRecordTypes {
 
   // ID 20 used to be for a list of dynamic classes.
 
-  /// Record code for referenced selector pool.
-  REFERENCED_SELECTOR_POOL = 21,
+  // ID 21 used to be for the referenced selector pool.
 
   /// Record code for an update to the TU's lexically contained
   /// declarations.
@@ -528,22 +516,11 @@ enum ASTRecordTypes {
   /// which stores information about \#line directives.
   SOURCE_MANAGER_LINE_TABLE = 40,
 
-  /// Record code for map of Objective-C class definition IDs to the
-  /// ObjC categories in a module that are attached to that class.
-  OBJC_CATEGORIES_MAP = 41,
-
   /// Record code for a file sorted array of DeclIDs in a module.
   FILE_SORTED_DECLS = 42,
 
   // ID 44 used to be a table of merged canonical declarations.
   // ID 45 used to be a list of declaration IDs of local redeclarations.
-
-  /// Record code for the array of Objective-C categories (including
-  /// extensions).
-  ///
-  /// This array can only be interpreted properly using the Objective-C
-  /// categories map.
-  OBJC_CATEGORIES = 46,
 
   /// Record code for the table of offsets of each macro ID.
   ///
@@ -754,15 +731,6 @@ enum PredefinedTypeIDs {
   /// The C++ 'char32_t' type.
   PREDEF_TYPE_CHAR32_ID = 25,
 
-  /// The ObjC 'id' type.
-  PREDEF_TYPE_OBJC_ID = 26,
-
-  /// The ObjC 'Class' type.
-  PREDEF_TYPE_OBJC_CLASS = 27,
-
-  /// The ObjC 'SEL' type.
-  PREDEF_TYPE_OBJC_SEL = 28,
-
   /// The 'unknown any' placeholder type.
   PREDEF_TYPE_UNKNOWN_ANY = 29,
 
@@ -936,21 +904,12 @@ enum SpecialTypeIDs {
   /// C sigjmp_buf typedef type
   SPECIAL_TYPE_SIGJMP_BUF = 3,
 
-  /// Objective-C "id" redefinition type
-  SPECIAL_TYPE_OBJC_ID_REDEFINITION = 4,
-
-  /// Objective-C "Class" redefinition type
-  SPECIAL_TYPE_OBJC_CLASS_REDEFINITION = 5,
-
-  /// Objective-C "SEL" redefinition type
-  SPECIAL_TYPE_OBJC_SEL_REDEFINITION = 6,
-
   /// C ucontext_t typedef type
-  SPECIAL_TYPE_UCONTEXT_T = 7
+  SPECIAL_TYPE_UCONTEXT_T = 4
 };
 
 /// The number of special type IDs.
-const unsigned NumSpecialTypeIDs = 8;
+const unsigned NumSpecialTypeIDs = 5;
 
 /// Record of updates for a declaration that was modified after
 /// being deserialized. This can occur within DECLTYPES_BLOCK_ID.
@@ -984,39 +943,6 @@ enum DeclCode {
 
   /// A FunctionDecl record.
   DECL_FUNCTION,
-
-  /// A ObjCMethodDecl record.
-  DECL_OBJC_METHOD,
-
-  /// A ObjCInterfaceDecl record.
-  DECL_OBJC_INTERFACE,
-
-  /// A ObjCProtocolDecl record.
-  DECL_OBJC_PROTOCOL,
-
-  /// A ObjCIvarDecl record.
-  DECL_OBJC_IVAR,
-
-  /// A ObjCAtDefsFieldDecl record.
-  DECL_OBJC_AT_DEFS_FIELD,
-
-  /// A ObjCCategoryDecl record.
-  DECL_OBJC_CATEGORY,
-
-  /// A ObjCCategoryImplDecl record.
-  DECL_OBJC_CATEGORY_IMPL,
-
-  /// A ObjCImplementationDecl record.
-  DECL_OBJC_IMPLEMENTATION,
-
-  /// A ObjCCompatibleAliasDecl record.
-  DECL_OBJC_COMPATIBLE_ALIAS,
-
-  /// A ObjCPropertyDecl record.
-  DECL_OBJC_PROPERTY,
-
-  /// A ObjCPropertyImplDecl record.
-  DECL_OBJC_PROPERTY_IMPL,
 
   /// A FieldDecl record.
   DECL_FIELD,
@@ -1212,9 +1138,6 @@ enum DeclCode {
 
   /// A RequiresExprBodyDecl record.
   DECL_REQUIRES_EXPR_BODY,
-
-  /// An ObjCTypeParamDecl record.
-  DECL_OBJC_TYPE_PARAM,
 
   /// A PragmaCommentDecl record.
   DECL_PRAGMA_COMMENT,
@@ -1453,71 +1376,8 @@ enum StmtCode {
   /// A RecoveryExpr record.
   EXPR_RECOVERY,
 
-  // Objective-C
-
-  /// An ObjCStringLiteral record.
-  EXPR_OBJC_STRING_LITERAL,
-
-  EXPR_OBJC_BOXED_EXPRESSION,
-  EXPR_OBJC_ARRAY_LITERAL,
-  EXPR_OBJC_DICTIONARY_LITERAL,
-
-  /// An ObjCEncodeExpr record.
-  EXPR_OBJC_ENCODE,
-
-  /// An ObjCSelectorExpr record.
-  EXPR_OBJC_SELECTOR_EXPR,
-
-  /// An ObjCProtocolExpr record.
-  EXPR_OBJC_PROTOCOL_EXPR,
-
-  /// An ObjCIvarRefExpr record.
-  EXPR_OBJC_IVAR_REF_EXPR,
-
-  /// An ObjCPropertyRefExpr record.
-  EXPR_OBJC_PROPERTY_REF_EXPR,
-
-  /// An ObjCSubscriptRefExpr record.
-  EXPR_OBJC_SUBSCRIPT_REF_EXPR,
-
-  /// UNUSED
-  EXPR_OBJC_KVC_REF_EXPR,
-
-  /// An ObjCMessageExpr record.
-  EXPR_OBJC_MESSAGE_EXPR,
-
-  /// An ObjCIsa Expr record.
-  EXPR_OBJC_ISA,
-
-  /// An ObjCIndirectCopyRestoreExpr record.
-  EXPR_OBJC_INDIRECT_COPY_RESTORE,
-
-  /// An ObjCForCollectionStmt record.
-  STMT_OBJC_FOR_COLLECTION,
-
-  /// An ObjCAtCatchStmt record.
-  STMT_OBJC_CATCH,
-
-  /// An ObjCAtFinallyStmt record.
-  STMT_OBJC_FINALLY,
-
-  /// An ObjCAtTryStmt record.
-  STMT_OBJC_AT_TRY,
-
-  /// An ObjCAtSynchronizedStmt record.
-  STMT_OBJC_AT_SYNCHRONIZED,
-
-  /// An ObjCAtThrowStmt record.
-  STMT_OBJC_AT_THROW,
-
-  /// An ObjCAutoreleasePoolStmt record.
-  STMT_OBJC_AUTORELEASE_POOL,
-
-  /// An ObjCBoolLiteralExpr record.
-  EXPR_OBJC_BOOL_LITERAL,
-
-  /// An ObjCAvailabilityCheckExpr record.
-  EXPR_OBJC_AVAILABILITY_CHECK,
+  /// An AvailabilityCheckExpr record.
+  EXPR_AVAILABILITY_CHECK,
 
   // C++
 
@@ -1640,9 +1500,6 @@ enum StmtCode {
   STMT_SEH_FINALLY,                 // SEHFinallyStmt
   STMT_SEH_TRY,                     // SEHTryStmt
 
-  // ARC
-  EXPR_OBJC_BRIDGED_CAST, // ObjCBridgedCastExpr
-
   STMT_MS_DEPENDENT_EXISTS, // MSDependentExistsStmt
   EXPR_LAMBDA,              // LambdaExpr
   STMT_COROUTINE_BODY,
@@ -1694,45 +1551,6 @@ enum FriendTemplateDeclKind {
 /// Kinds of cleanup objects owned by ExprWithCleanups.
 enum CleanupObjectKind { COK_Block, COK_CompoundLiteral };
 
-/// Describes the categories of an Objective-C class.
-struct ObjCCategoriesInfo {
-  // The ID of the definition. Use unaligned_decl_id_t to keep
-  // ObjCCategoriesInfo 32-bit aligned.
-  unaligned_decl_id_t DefinitionID;
-
-  // Offset into the array of category lists.
-  unsigned Offset;
-
-  ObjCCategoriesInfo() = default;
-  ObjCCategoriesInfo(LocalDeclID ID, unsigned Offset)
-      : DefinitionID(ID.getRawValue()), Offset(Offset) {}
-
-  DeclID getDefinitionID() const { return DefinitionID; }
-
-  friend bool operator<(const ObjCCategoriesInfo &X,
-                        const ObjCCategoriesInfo &Y) {
-    return X.getDefinitionID() < Y.getDefinitionID();
-  }
-
-  friend bool operator>(const ObjCCategoriesInfo &X,
-                        const ObjCCategoriesInfo &Y) {
-    return X.getDefinitionID() > Y.getDefinitionID();
-  }
-
-  friend bool operator<=(const ObjCCategoriesInfo &X,
-                         const ObjCCategoriesInfo &Y) {
-    return X.getDefinitionID() <= Y.getDefinitionID();
-  }
-
-  friend bool operator>=(const ObjCCategoriesInfo &X,
-                         const ObjCCategoriesInfo &Y) {
-    return X.getDefinitionID() >= Y.getDefinitionID();
-  }
-};
-
-static_assert(alignof(ObjCCategoriesInfo) <= 4);
-static_assert(std::is_standard_layout_v<ObjCCategoriesInfo> &&
-              std::is_trivial_v<ObjCCategoriesInfo>);
 
 /// A key used when looking up entities by \ref DeclarationName.
 ///
@@ -1757,13 +1575,6 @@ public:
            Kind == DeclarationName::CXXLiteralOperatorName ||
            Kind == DeclarationName::CXXDeductionGuideName);
     return (IdentifierInfo *)Data;
-  }
-
-  Selector getSelector() const {
-    assert(Kind == DeclarationName::ObjCZeroArgSelector ||
-           Kind == DeclarationName::ObjCOneArgSelector ||
-           Kind == DeclarationName::ObjCMultiArgSelector);
-    return Selector(Data);
   }
 
   OverloadedOperatorKind getOperatorKind() const {

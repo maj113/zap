@@ -34,7 +34,6 @@ class CXXMethodDecl;
 class FunctionDecl;
 struct MethodVFTableLocation;
 class NamedDecl;
-class ObjCMethodDecl;
 class StringLiteral;
 struct ThisAdjustment;
 struct ThunkInfo;
@@ -166,13 +165,6 @@ public:
   void mangleBlock(const DeclContext *DC, const BlockDecl *BD,
                    raw_ostream &Out);
 
-  void mangleObjCMethodName(const ObjCMethodDecl *MD, raw_ostream &OS,
-                            bool includePrefixByte = true,
-                            bool includeCategoryNamespace = true,
-                            bool useDirectABI = false) const;
-  void mangleObjCMethodNameAsSourceName(const ObjCMethodDecl *MD,
-                                        raw_ostream &) const;
-
   virtual void mangleStaticGuardVariable(const VarDecl *D, raw_ostream &) = 0;
 
   virtual void mangleDynamicInitializer(const VarDecl *D, raw_ostream &) = 0;
@@ -288,19 +280,6 @@ public:
 
   static MicrosoftMangleContext *create(ASTContext &Context,
                                         DiagnosticsEngine &Diags);
-};
-
-class ASTNameGenerator {
-public:
-  explicit ASTNameGenerator(ASTContext &Ctx);
-  ~ASTNameGenerator();
-
-  /// \returns name for \p D
-  std::string getName(const Decl *D);
-
-private:
-  class Implementation;
-  std::unique_ptr<Implementation> Impl;
 };
 
 /// Constants used by LLDB for mangling.

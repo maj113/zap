@@ -234,7 +234,7 @@ void CompilerInstance::createASTContext() {
   Preprocessor &PP = getPreprocessor();
   auto Context = llvm::makeIntrusiveRefCnt<ASTContext>(
       getLangOpts(), PP.getSourceManager(), PP.getIdentifierTable(),
-      PP.getSelectorTable(), PP.getBuiltinInfo(), PP.TUKind);
+      PP.getBuiltinInfo(), PP.TUKind);
   Context->InitBuiltinTypes(getTarget());
   setASTContext(std::move(Context));
 }

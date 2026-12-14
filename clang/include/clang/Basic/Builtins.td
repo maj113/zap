@@ -88,7 +88,7 @@ class BitInt_Long_LongLongTemplate :
     Template<["int", "long int", "long long int"],
              ["",    "l",        "ll"]>;
 
-// Most of the types used in the prototypes are types from C, C++ or ObjC. There
+// Most of the types used in the prototypes are types from C or C++. There
 // are a few builtin-specific types and qualifiers.
 //
 // builtin-specific types:
@@ -3855,127 +3855,10 @@ def StrlCat : GNULibBuiltin<"string.h"> {
   let AddBuiltinPrefixedAlias = 1;
 }
 
-def ObjcMsgSend : ObjCLibBuiltin<"objc_message.h"> {
-  let Spellings = ["objc_msgSend"];
-  let Prototype = "id(id, SEL, ...)";
-}
-
-def ObjcMsgSendFpret : ObjCLibBuiltin<"objc_message.h"> {
-  let Spellings = ["objc_msgSend_fpret"];
-  let Prototype = "long double(id, SEL, ...)";
-}
-
-def ObjcMsgSendFp2ret : ObjCLibBuiltin<"objc/message.h"> {
-  let Spellings = ["objc_msgSend_fp2ret"];
-  let Prototype = "_Complex long double(id, SEL, ...)";
-}
-
-def ObjcMsgSendStret : ObjCLibBuiltin<"objc/message.h"> {
-  let Spellings = ["objc_msgSend_stret"];
-  let Prototype = "void(id, SEL, ...)";
-}
-
-def ObjcMsgSendSuper : ObjCLibBuiltin<"objc/message.h"> {
-  let Spellings = ["objc_msgSendSuper"];
-  let Prototype = "id(objc_super*, SEL, ...)";
-}
-
-def ObjcMsgSendSuperStret : ObjCLibBuiltin<"objc/message.h"> {
-  let Spellings = ["objc_msgSendSuper_stret"];
-  let Prototype = "void(objc_super*, SEL, ...)";
-}
-
-def ObjcGetClass : ObjCLibBuiltin<"objc/runtime.h"> {
-  let Spellings = ["objc_getClass"];
-  let Prototype = "id(char const*)";
-}
-
-def ObjcGetMetaClass : ObjCLibBuiltin<"objc/runtime.h"> {
-  let Spellings = ["objc_getMetaClass"];
-  let Prototype = "id(char const*)";
-}
-
-def ObjcEnumerationMutation : ObjCLibBuiltin<"objc/runtime.h"> {
-  let Spellings = ["objc_enumerationMutation"];
-  let Prototype = "void(id)";
-}
-
-def ObjcReadWeak : ObjCLibBuiltin<"objc/objc-auto.h"> {
-  let Spellings = ["objc_read_weak"];
-  let Prototype = "id(id*)";
-}
-
-def ObjcAssignWeak : ObjCLibBuiltin<"objc/objc-auto.h"> {
-  let Spellings = ["objc_assign_weak"];
-  let Prototype = "id(id, id*)";
-}
-
-def ObjcAssignIvar : ObjCLibBuiltin<"objc/objc-auto.h"> {
-  let Spellings = ["objc_assign_ivar"];
-  let Prototype = "id(id, id, ptrdiff_t)";
-}
-
-def ObjcAssignGlobal : ObjCLibBuiltin<"objc/objc-auto.h"> {
-  let Spellings = ["objc_assign_global"];
-  let Prototype = "id(id, id*)";
-}
-
-def ObjcAssignStrongCast : ObjCLibBuiltin<"objc/objc-auto.h"> {
-  let Spellings = ["objc_assign_strongCast"];
-  let Prototype = "id(id, id*)";
-}
-
-def ObjcExceptionExtract : ObjCLibBuiltin<"objc/objc_exception.h"> {
-  let Spellings = ["objc_exception_extract"];
-  let Prototype = "id(void*)";
-}
-
-def ObjcExceptionTryEnter : ObjCLibBuiltin<"objc/objc_exception.h"> {
-  let Spellings = ["objc_exception_try_enter"];
-  let Prototype = "void(void*)";
-}
-
-def ObjcExceptionTryExit : ObjCLibBuiltin<"objc/objc_exception.h"> {
-  let Spellings = ["objc_exception_try_exit"];
-  let Prototype = "void(void*)";
-}
-
-def ObjcExceptionMatch : ObjCLibBuiltin<"objc/objc_exception.h"> {
-  let Spellings = ["objc_exception_match"];
-  let Prototype = "int(id, id)";
-}
-
-def ObjcExceptionThrow : ObjCLibBuiltin<"objc/objc_exception.h"> {
-  let Spellings = ["objc_exception_throw"];
-  let Prototype = "void(id)";
-}
-
-def ObjcSyncEnter : ObjCLibBuiltin<"objc_objc_sync.h"> {
-  let Spellings = ["objc_sync_enter"];
-  let Prototype = "int(id)";
-}
-
-def ObjcSyncExit : ObjCLibBuiltin<"objc_objc_sync.h"> {
-  let Spellings = ["objc_sync_exit"];
-  let Prototype = "int(id)";
-}
-
 def ObjcMemmoveCollectable : Builtin {
   let Spellings = ["__builtin_objc_memmove_collectable"];
   let Attributes = [NoThrow, FunctionWithBuiltinPrefix];
   let Prototype = "void*(void*, void const*, size_t)";
-}
-
-def NSLog : ObjCLibBuiltin<"foundation_nsobjcruntime.h"> {
-  let Spellings = ["NSLog"];
-  let Attributes = [PrintfFormat<0>];
-  let Prototype = "void(id, ...)";
-}
-
-def NSLogv : ObjCLibBuiltin<"foundation_nsobjcruntime.h"> {
-  let Spellings = ["NSLogv"];
-  let Attributes = [VPrintfFormat<0>];
-  let Prototype = "void(id, __builtin_va_list)";
 }
 
 def Atan2 : FPMathTemplate, LibBuiltin<"math.h"> {

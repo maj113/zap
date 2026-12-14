@@ -287,8 +287,6 @@ private:
                                   bool &Found);
   til::Project *translateProject(til::SExpr *BE, const ValueDecl *D);
   til::SExpr *translateMemberExpr(const MemberExpr *ME, CallingContext *Ctx);
-  til::SExpr *translateObjCIVarRefExpr(const ObjCIvarRefExpr *IVRE,
-                                       CallingContext *Ctx);
   til::SExpr *translateCallExpr(const CallExpr *CE, CallingContext *Ctx,
                                 const Expr *SelfE = nullptr);
   til::SExpr *translateCXXMemberCallExpr(const CXXMemberCallExpr *ME,

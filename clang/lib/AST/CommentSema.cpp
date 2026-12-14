@@ -111,12 +111,10 @@ void Sema::checkFunctionDeclVerbatimLine(const BlockCommandComment *Comment) {
         DiagSelect = diag::CallableKind::FunctionGroup;
       break;
     case CommandTraits::KCI_method:
-      if (!isObjCMethodDecl())
-        DiagSelect = diag::CallableKind::Method;
+      DiagSelect = diag::CallableKind::Method;
       break;
     case CommandTraits::KCI_methodgroup:
-      if (!isObjCMethodDecl())
-        DiagSelect = diag::CallableKind::MethodGroup;
+      DiagSelect = diag::CallableKind::MethodGroup;
       break;
     case CommandTraits::KCI_callback:
       if (!isFunctionPointerVarDecl())
@@ -138,20 +136,12 @@ void Sema::checkContainerDeclVerbatimLine(const BlockCommandComment *Comment) {
     case CommandTraits::KCI_class:
       if (!isClassOrStructOrTagTypedefDecl() && !isClassTemplateDecl())
         DiagSelect = diag::DeclContainerKind::Class;
-
-      // Allow @class command on @interface declarations.
-      // FIXME. Currently, \class and @class are indistinguishable. So,
-      // \class is also allowed on an @interface declaration
-      if (DiagSelect && Comment->getCommandMarker() && isObjCInterfaceDecl())
-        DiagSelect = std::nullopt;
       break;
     case CommandTraits::KCI_interface:
-      if (!isObjCInterfaceDecl())
-        DiagSelect = diag::DeclContainerKind::Interface;
+      DiagSelect = diag::DeclContainerKind::Interface;
       break;
     case CommandTraits::KCI_protocol:
-      if (!isObjCProtocolDecl())
-        DiagSelect = diag::DeclContainerKind::Protocol;
+      DiagSelect = diag::DeclContainerKind::Protocol;
       break;
     case CommandTraits::KCI_struct:
       if (!isClassOrStructOrTagTypedefDecl())
@@ -569,10 +559,6 @@ void Sema::checkReturnsCommand(const BlockCommandComment *Command) {
 
   assert(ThisDeclInfo && "should not call this check on a bare comment");
 
-  // We allow the return command for all @properties because it can be used
-  // to document the value that the property getter returns.
-  if (isObjCPropertyDecl())
-    return;
   if (involvesFunctionType()) {
     assert(!ThisDeclInfo->ReturnType.isNull() &&
            "should have a valid return type");
@@ -830,11 +816,6 @@ bool Sema::isFunctionOrMethodVariadic() {
   return ThisDeclInfo->IsVariadic;
 }
 
-bool Sema::isObjCMethodDecl() {
-  return isFunctionDecl() && ThisDeclInfo->CurrentDecl &&
-         isa<ObjCMethodDecl>(ThisDeclInfo->CurrentDecl);
-}
-
 bool Sema::isFunctionPointerVarDecl() {
   if (!ThisDeclInfo)
     return false;
@@ -847,14 +828,6 @@ bool Sema::isFunctionPointerVarDecl() {
     }
   }
   return false;
-}
-
-bool Sema::isObjCPropertyDecl() {
-  if (!ThisDeclInfo)
-    return false;
-  if (!ThisDeclInfo->IsFilled)
-    inspectThisDecl();
-  return ThisDeclInfo->CurrentDecl->getKind() == Decl::ObjCProperty;
 }
 
 bool Sema::isTemplateOrSpecialization() {
@@ -883,8 +856,7 @@ bool Sema::isRecordLikeDecl() {
     return false;
   if (!ThisDeclInfo->IsFilled)
     inspectThisDecl();
-  return isUnionDecl() || isClassOrStructDecl() || isObjCInterfaceDecl() ||
-         isObjCProtocolDecl();
+  return isUnionDecl() || isClassOrStructDecl();
 }
 
 bool Sema::isUnionDecl() {
@@ -953,23 +925,6 @@ bool Sema::isFunctionTemplateDecl() {
          (isa<FunctionTemplateDecl>(ThisDeclInfo->CurrentDecl));
 }
 
-bool Sema::isObjCInterfaceDecl() {
-  if (!ThisDeclInfo)
-    return false;
-  if (!ThisDeclInfo->IsFilled)
-    inspectThisDecl();
-  return ThisDeclInfo->CurrentDecl &&
-         isa<ObjCInterfaceDecl>(ThisDeclInfo->CurrentDecl);
-}
-
-bool Sema::isObjCProtocolDecl() {
-  if (!ThisDeclInfo)
-    return false;
-  if (!ThisDeclInfo->IsFilled)
-    inspectThisDecl();
-  return ThisDeclInfo->CurrentDecl &&
-         isa<ObjCProtocolDecl>(ThisDeclInfo->CurrentDecl);
-}
 
 ArrayRef<const ParmVarDecl *> Sema::getParamVars() {
   if (!ThisDeclInfo->IsFilled)

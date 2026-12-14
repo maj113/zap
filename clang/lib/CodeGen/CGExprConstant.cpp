@@ -1330,11 +1330,6 @@ public:
     }
 
     // These will never be supported.
-    case CK_ObjCObjectLValueCast:
-    case CK_ARCProduceObject:
-    case CK_ARCConsumeObject:
-    case CK_ARCReclaimReturnedObject:
-    case CK_ARCExtendBlockObject:
     case CK_CopyAndAutoreleaseBlockObject:
       return nullptr;
 
@@ -1347,8 +1342,6 @@ public:
     case CK_LValueToRValueBitCast:
     case CK_NullToMemberPointer:
     case CK_UserDefinedConversion:
-    case CK_CPointerToObjCPointerCast:
-    case CK_BlockPointerToObjCPointerCast:
     case CK_AnyPointerToBlockPointerCast:
     case CK_FunctionToPointerDecay:
     case CK_BaseToDerived:

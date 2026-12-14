@@ -3747,14 +3747,6 @@ void Parser::ParseDeclarationSpecifiers(
       ParseNullabilityTypeSpecifiers(DS.getAttributes());
       continue;
 
-    // Objective-C 'kindof' types.
-    case tok::kw___kindof:
-      DS.getAttributes().addNew(Tok.getIdentifierInfo(), Loc,
-                                AttributeScopeInfo(), nullptr, 0,
-                                tok::kw___kindof);
-      (void)ConsumeToken();
-      continue;
-
     // storage-class-specifier
     case tok::kw_typedef:
       isInvalid = DS.SetStorageClassSpec(Actions, DeclSpec::SCS_typedef, Loc,
@@ -5202,8 +5194,6 @@ bool Parser::isTypeSpecifierQualifier(const Token &Tok) {
   case tok::kw__Nullable_result:
   case tok::kw__Null_unspecified:
 
-  case tok::kw___kindof:
-
   case tok::kw___funcref:
     return true;
 
@@ -5442,8 +5432,6 @@ bool Parser::isDeclarationSpecifier(
   case tok::kw__Nullable:
   case tok::kw__Nullable_result:
   case tok::kw__Null_unspecified:
-
-  case tok::kw___kindof:
 
   case tok::kw___funcref:
     return true;
@@ -5712,14 +5700,6 @@ void Parser::ParseTypeQualifierListOpt(
     case tok::kw__Nullable_result:
     case tok::kw__Null_unspecified:
       ParseNullabilityTypeSpecifiers(DS.getAttributes());
-      continue;
-
-    // Objective-C 'kindof' types.
-    case tok::kw___kindof:
-      DS.getAttributes().addNew(Tok.getIdentifierInfo(), Loc,
-                                AttributeScopeInfo(), nullptr, 0,
-                                tok::kw___kindof);
-      (void)ConsumeToken();
       continue;
 
     case tok::kw___attribute:

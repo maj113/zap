@@ -80,13 +80,6 @@ public:
   /// previous generation of the AST source.
   void CompleteRedeclChain(const Decl *D) override;
 
-  /// Resolve a selector ID into a selector.
-  Selector GetExternalSelector(uint32_t ID) override;
-
-  /// Returns the number of selectors known to the external AST
-  /// source.
-  uint32_t GetNumExternalSelectors() override;
-
   /// Resolve the offset of a statement in the decl stream into
   /// a statement.
   Stmt *GetExternalDeclStmt(uint64_t Offset) override;
@@ -138,14 +131,6 @@ public:
   /// Gives the external AST source an opportunity to complete
   /// an incomplete type.
   void CompleteType(TagDecl *Tag) override;
-
-  /// Gives the external AST source an opportunity to complete an
-  /// incomplete Objective-C class.
-  ///
-  /// This routine will only be invoked if the "externally completed" bit is
-  /// set on the ObjCInterfaceDecl via the function
-  /// \c ObjCInterfaceDecl::setExternallyCompleted().
-  void CompleteType(ObjCInterfaceDecl *Class) override;
 
   /// Loads comment ranges.
   void ReadComments() override;

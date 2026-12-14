@@ -12,11 +12,9 @@
 //===----------------------------------------------------------------------===//
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/DeclCXX.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
-#include "clang/AST/ExprObjC.h"
 #include "clang/AST/ODRHash.h"
 #include "clang/AST/StmtVisitor.h"
 #include "llvm/ADT/FoldingSet.h"
@@ -402,39 +400,6 @@ void StmtProfiler::VisitSEHLeaveStmt(const SEHLeaveStmt *S) {
 }
 
 void StmtProfiler::VisitCapturedStmt(const CapturedStmt *S) {
-  VisitStmt(S);
-}
-
-void StmtProfiler::VisitObjCForCollectionStmt(const ObjCForCollectionStmt *S) {
-  VisitStmt(S);
-}
-
-void StmtProfiler::VisitObjCAtCatchStmt(const ObjCAtCatchStmt *S) {
-  VisitStmt(S);
-  ID.AddBoolean(S->hasEllipsis());
-  if (S->getCatchParamDecl())
-    VisitType(S->getCatchParamDecl()->getType());
-}
-
-void StmtProfiler::VisitObjCAtFinallyStmt(const ObjCAtFinallyStmt *S) {
-  VisitStmt(S);
-}
-
-void StmtProfiler::VisitObjCAtTryStmt(const ObjCAtTryStmt *S) {
-  VisitStmt(S);
-}
-
-void
-StmtProfiler::VisitObjCAtSynchronizedStmt(const ObjCAtSynchronizedStmt *S) {
-  VisitStmt(S);
-}
-
-void StmtProfiler::VisitObjCAtThrowStmt(const ObjCAtThrowStmt *S) {
-  VisitStmt(S);
-}
-
-void
-StmtProfiler::VisitObjCAutoreleasePoolStmt(const ObjCAutoreleasePoolStmt *S) {
   VisitStmt(S);
 }
 
@@ -1494,97 +1459,8 @@ void StmtProfiler::VisitCXXExpansionSelectExpr(
 
 void StmtProfiler::VisitRecoveryExpr(const RecoveryExpr *E) { VisitExpr(E); }
 
-void StmtProfiler::VisitObjCObjectLiteral(const ObjCObjectLiteral *E) {
-  VisitExpr(E);
-}
-
-void StmtProfiler::VisitObjCStringLiteral(const ObjCStringLiteral *S) {
-  VisitObjCObjectLiteral(S);
-}
-
-void StmtProfiler::VisitObjCBoxedExpr(const ObjCBoxedExpr *E) {
-  VisitObjCObjectLiteral(E);
-}
-
-void StmtProfiler::VisitObjCArrayLiteral(const ObjCArrayLiteral *E) {
-  VisitObjCObjectLiteral(E);
-}
-
-void StmtProfiler::VisitObjCDictionaryLiteral(const ObjCDictionaryLiteral *E) {
-  VisitObjCObjectLiteral(E);
-}
-
-void StmtProfiler::VisitObjCEncodeExpr(const ObjCEncodeExpr *S) {
-  VisitExpr(S);
-  VisitType(S->getEncodedType());
-}
-
-void StmtProfiler::VisitObjCSelectorExpr(const ObjCSelectorExpr *S) {
-  VisitExpr(S);
-  VisitName(S->getSelector());
-}
-
-void StmtProfiler::VisitObjCProtocolExpr(const ObjCProtocolExpr *S) {
-  VisitExpr(S);
-  VisitDecl(S->getProtocol());
-}
-
-void StmtProfiler::VisitObjCIvarRefExpr(const ObjCIvarRefExpr *S) {
-  VisitExpr(S);
-  VisitDecl(S->getDecl());
-  ID.AddBoolean(S->isArrow());
-  ID.AddBoolean(S->isFreeIvar());
-}
-
-void StmtProfiler::VisitObjCPropertyRefExpr(const ObjCPropertyRefExpr *S) {
-  VisitExpr(S);
-  if (S->isImplicitProperty()) {
-    VisitDecl(S->getImplicitPropertyGetter());
-    VisitDecl(S->getImplicitPropertySetter());
-  } else {
-    VisitDecl(S->getExplicitProperty());
-  }
-  if (S->isSuperReceiver()) {
-    ID.AddBoolean(S->isSuperReceiver());
-    VisitType(S->getSuperReceiverType());
-  }
-}
-
-void StmtProfiler::VisitObjCSubscriptRefExpr(const ObjCSubscriptRefExpr *S) {
-  VisitExpr(S);
-  VisitDecl(S->getAtIndexMethodDecl());
-  VisitDecl(S->setAtIndexMethodDecl());
-}
-
-void StmtProfiler::VisitObjCMessageExpr(const ObjCMessageExpr *S) {
-  VisitExpr(S);
-  VisitName(S->getSelector());
-  VisitDecl(S->getMethodDecl());
-}
-
-void StmtProfiler::VisitObjCIsaExpr(const ObjCIsaExpr *S) {
-  VisitExpr(S);
-  ID.AddBoolean(S->isArrow());
-}
-
-void StmtProfiler::VisitObjCBoolLiteralExpr(const ObjCBoolLiteralExpr *S) {
-  VisitExpr(S);
-  ID.AddBoolean(S->getValue());
-}
-
-void StmtProfiler::VisitObjCIndirectCopyRestoreExpr(
-    const ObjCIndirectCopyRestoreExpr *S) {
-  VisitExpr(S);
-  ID.AddBoolean(S->shouldCopy());
-}
-
-void StmtProfiler::VisitObjCBridgedCastExpr(const ObjCBridgedCastExpr *S) {
-  VisitExplicitCastExpr(S);
-  ID.AddBoolean(S->getBridgeKind());
-}
-
-void StmtProfiler::VisitObjCAvailabilityCheckExpr(
-    const ObjCAvailabilityCheckExpr *S) {
+void StmtProfiler::VisitAvailabilityCheckExpr(
+    const AvailabilityCheckExpr *S) {
   VisitExpr(S);
 }
 

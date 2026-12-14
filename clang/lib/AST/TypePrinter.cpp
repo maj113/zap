@@ -15,7 +15,6 @@
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclBase.h"
 #include "clang/AST/DeclCXX.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/NestedNameSpecifier.h"
@@ -234,9 +233,6 @@ bool TypePrinter::canPrefixQualifiers(const Type *T,
     case Type::TemplateSpecialization:
     case Type::InjectedClassName:
     case Type::DependentName:
-    case Type::ObjCObject:
-    case Type::ObjCTypeParam:
-    case Type::ObjCInterface:
     case Type::Atomic:
     case Type::BitInt:
     case Type::DependentBitInt:
@@ -244,11 +240,6 @@ bool TypePrinter::canPrefixQualifiers(const Type *T,
     case Type::BTFTagAttributed:
     case Type::PredefinedSugar:
       CanPrefixQualifiers = true;
-      break;
-
-    case Type::ObjCObjectPointer:
-      CanPrefixQualifiers = T->isObjCIdType() || T->isObjCClassType() ||
-        T->isObjCQualifiedIdType() || T->isObjCQualifiedClassType();
       break;
 
     case Type::VariableArray:
@@ -1637,9 +1628,6 @@ void TypePrinter::printAttributedBefore(const AttributedType *T,
       T->getAttrKind() == attr::ObjCOwnership)
     return printBefore(T->getEquivalentType(), OS);
 
-  if (T->getAttrKind() == attr::ObjCKindOf)
-    OS << "__kindof ";
-
   if (T->getAttrKind() == attr::PreserveNone) {
     OS << "__attribute__((preserve_none)) ";
     spaceBeforePlaceHolder(OS);
@@ -1700,7 +1688,7 @@ void TypePrinter::printAttributedAfter(const AttributedType *T,
 
   // Some attributes are printed as qualifiers before the type, so we have
   // nothing left to do.
-  if (T->getAttrKind() == attr::ObjCKindOf || T->isMSTypeSpec() ||
+  if (T->isMSTypeSpec() ||
       T->getImmediateNullability())
     return;
 
@@ -1774,7 +1762,6 @@ void TypePrinter::printAttributedAfter(const AttributedType *T,
   case attr::TypeNullUnspecified:
   case attr::ObjCGC:
   case attr::ObjCInertUnsafeUnretained:
-  case attr::ObjCKindOf:
   case attr::ObjCOwnership:
   case attr::Ptr32:
   case attr::Ptr64:
@@ -1860,101 +1847,6 @@ void TypePrinter::printOverflowBehaviorAfter(const OverflowBehaviorType *T,
                                              raw_ostream &OS) {
   printAfter(T->getUnderlyingType(), OS);
 }
-
-void TypePrinter::printObjCInterfaceBefore(const ObjCInterfaceType *T,
-                                           raw_ostream &OS) {
-  OS << T->getDecl()->getName();
-  spaceBeforePlaceHolder(OS);
-}
-
-void TypePrinter::printObjCInterfaceAfter(const ObjCInterfaceType *T,
-                                          raw_ostream &OS) {}
-
-void TypePrinter::printObjCTypeParamBefore(const ObjCTypeParamType *T,
-                                          raw_ostream &OS) {
-  OS << T->getDecl()->getName();
-  if (!T->qual_empty()) {
-    bool isFirst = true;
-    OS << '<';
-    for (const auto *I : T->quals()) {
-      if (isFirst)
-        isFirst = false;
-      else
-        OS << ',';
-      OS << I->getName();
-    }
-    OS << '>';
-  }
-
-  spaceBeforePlaceHolder(OS);
-}
-
-void TypePrinter::printObjCTypeParamAfter(const ObjCTypeParamType *T,
-                                          raw_ostream &OS) {}
-
-void TypePrinter::printObjCObjectBefore(const ObjCObjectType *T,
-                                        raw_ostream &OS) {
-  if (T->qual_empty() && T->isUnspecializedAsWritten() &&
-      !T->isKindOfTypeAsWritten())
-    return printBefore(T->getBaseType(), OS);
-
-  if (T->isKindOfTypeAsWritten())
-    OS << "__kindof ";
-
-  print(T->getBaseType(), OS, StringRef());
-
-  if (T->isSpecializedAsWritten()) {
-    bool isFirst = true;
-    OS << '<';
-    for (auto typeArg : T->getTypeArgsAsWritten()) {
-      if (isFirst)
-        isFirst = false;
-      else
-        OS << ",";
-
-      print(typeArg, OS, StringRef());
-    }
-    OS << '>';
-  }
-
-  if (!T->qual_empty()) {
-    bool isFirst = true;
-    OS << '<';
-    for (const auto *I : T->quals()) {
-      if (isFirst)
-        isFirst = false;
-      else
-        OS << ',';
-      OS << I->getName();
-    }
-    OS << '>';
-  }
-
-  spaceBeforePlaceHolder(OS);
-}
-
-void TypePrinter::printObjCObjectAfter(const ObjCObjectType *T,
-                                        raw_ostream &OS) {
-  if (T->qual_empty() && T->isUnspecializedAsWritten() &&
-      !T->isKindOfTypeAsWritten())
-    return printAfter(T->getBaseType(), OS);
-}
-
-void TypePrinter::printObjCObjectPointerBefore(const ObjCObjectPointerType *T,
-                                               raw_ostream &OS) {
-  printBefore(T->getPointeeType(), OS);
-
-  // If we need to print the pointer, print it now.
-  if (!T->isObjCIdType() && !T->isObjCQualifiedIdType() &&
-      !T->isObjCClassType() && !T->isObjCQualifiedClassType()) {
-    if (HasEmptyPlaceHolder)
-      OS << ' ';
-    OS << '*';
-  }
-}
-
-void TypePrinter::printObjCObjectPointerAfter(const ObjCObjectPointerType *T,
-                                              raw_ostream &OS) {}
 
 static
 const TemplateArgument &getArgument(const TemplateArgument &A) { return A; }
