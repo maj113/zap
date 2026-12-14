@@ -529,7 +529,7 @@ void X86FrameLowering::emitCalleeSavedFrameMoves(
   X86MachineFunctionInfo *X86FI = MF.getInfo<X86MachineFunctionInfo>();
 
   // Add callee saved registers to move list.
-  const std::vector<CalleeSavedInfo> &CSI = MFI.getCalleeSavedInfo();
+  ArrayRef<CalleeSavedInfo> CSI = MFI.getCalleeSavedInfo();
 
   // Calculate offsets.
   for (const CalleeSavedInfo &I : CSI) {
@@ -2720,7 +2720,7 @@ X86FrameLowering::getFrameIndexReferencePreferSP(const MachineFunction &MF,
 
 bool X86FrameLowering::assignCalleeSavedSpillSlots(
     MachineFunction &MF, const TargetRegisterInfo *TRI,
-    std::vector<CalleeSavedInfo> &CSI) const {
+    SmallVectorImpl<CalleeSavedInfo> &CSI) const {
   MachineFrameInfo &MFI = MF.getFrameInfo();
   X86MachineFunctionInfo *X86FI = MF.getInfo<X86MachineFunctionInfo>();
 

@@ -78,7 +78,7 @@ public:
 };
 
 using SaveRestorePoints =
-    DenseMap<MachineBasicBlock *, std::vector<CalleeSavedInfo>>;
+    DenseMap<MachineBasicBlock *, SmallVector<CalleeSavedInfo, 0>>;
 
 /// The MachineFrameInfo class represents an abstract stack frame until
 /// prolog/epilog code is inserted.  This class is key to allowing stack frame
@@ -293,7 +293,7 @@ private:
   /// callee saved register saved in either the frame or a different
   /// register.  Beyond its use by the prolog/ epilog code inserter,
   /// this data is used for debug info and exception handling.
-  std::vector<CalleeSavedInfo> CSInfo;
+  SmallVector<CalleeSavedInfo, 0> CSInfo;
 
   /// Has CSInfo been set yet?
   bool CSIValid = false;
@@ -816,16 +816,14 @@ public:
                                          const AllocaInst *Alloca);
 
   /// Returns a reference to call saved info vector for the current function.
-  const std::vector<CalleeSavedInfo> &getCalleeSavedInfo() const {
-    return CSInfo;
-  }
+  ArrayRef<CalleeSavedInfo> getCalleeSavedInfo() const { return CSInfo; }
   /// \copydoc getCalleeSavedInfo()
-  std::vector<CalleeSavedInfo> &getCalleeSavedInfo() { return CSInfo; }
+  SmallVectorImpl<CalleeSavedInfo> &getCalleeSavedInfo() { return CSInfo; }
 
   /// Used by prolog/epilog inserter to set the function's callee saved
   /// information.
-  void setCalleeSavedInfo(std::vector<CalleeSavedInfo> CSI) {
-    CSInfo = std::move(CSI);
+  void setCalleeSavedInfo(ArrayRef<CalleeSavedInfo> CSI) {
+    CSInfo.assign(CSI.begin(), CSI.end());
   }
 
   /// Has the callee saved info been calculated yet?

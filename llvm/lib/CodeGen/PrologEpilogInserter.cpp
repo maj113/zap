@@ -430,7 +430,7 @@ static void assignCalleeSavedSpillSlots(MachineFunction &F,
   for (unsigned i = 0; CSRegs[i]; ++i)
     CSMask.set(CSRegs[i]);
 
-  std::vector<CalleeSavedInfo> CSI;
+  SmallVector<CalleeSavedInfo, 0> CSI;
   for (unsigned i = 0; CSRegs[i]; ++i) {
     unsigned Reg = CSRegs[i];
     if (SavedRegs.test(Reg)) {
@@ -538,7 +538,7 @@ static void updateLiveness(MachineFunction &MF) {
         WorkList.push_back(SuccBB);
   }
 
-  const std::vector<CalleeSavedInfo> &CSI = MFI.getCalleeSavedInfo();
+  ArrayRef<CalleeSavedInfo> CSI = MFI.getCalleeSavedInfo();
 
   MachineRegisterInfo &MRI = MF.getRegInfo();
   for (const CalleeSavedInfo &I : CSI) {
@@ -584,7 +584,7 @@ static void insertCSRSaves(MachineBasicBlock &SaveBlock,
 
 /// Insert restore code for the callee-saved registers used in the function.
 static void insertCSRRestores(MachineBasicBlock &RestoreBlock,
-                              std::vector<CalleeSavedInfo> &CSI) {
+                              SmallVectorImpl<CalleeSavedInfo> &CSI) {
   MachineFunction &MF = *RestoreBlock.getParent();
   const TargetInstrInfo *TII = MF.getSubtarget().getInstrInfo();
   const TargetFrameLowering *TFI = MF.getSubtarget().getFrameLowering();
@@ -624,18 +624,19 @@ void PEIImpl::spillCalleeSavedRegs(MachineFunction &MF) {
   if (!F.hasFnAttribute(Attribute::Naked)) {
     MFI.setCalleeSavedInfoValid(true);
 
-    std::vector<CalleeSavedInfo> &CSI = MFI.getCalleeSavedInfo();
+    SmallVectorImpl<CalleeSavedInfo> &CSI = MFI.getCalleeSavedInfo();
 
     // Fill SavePoints and RestorePoints with CalleeSavedRegisters
     if (!MFI.getSavePoints().empty()) {
       SaveRestorePoints SaveRestorePts;
       for (const auto &SavePoint : MFI.getSavePoints())
-        SaveRestorePts.insert({SavePoint.first, CSI});
+        SaveRestorePts.try_emplace(SavePoint.first, CSI.begin(), CSI.end());
       MFI.setSavePoints(std::move(SaveRestorePts));
 
       SaveRestorePts.clear();
       for (const auto &RestorePoint : MFI.getRestorePoints())
-        SaveRestorePts.insert({RestorePoint.first, CSI});
+        SaveRestorePts.try_emplace(RestorePoint.first, CSI.begin(),
+                                   CSI.end());
       MFI.setRestorePoints(std::move(SaveRestorePts));
     }
 
