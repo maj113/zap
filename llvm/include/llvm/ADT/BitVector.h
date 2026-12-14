@@ -283,39 +283,6 @@ public:
     return find_first_in(Begin, End, /* Set = */ false);
   }
 
-  /// Returns the index of the last unset bit in the range [Begin, End).
-  /// Returns -1 if all bits in the range are set.
-  int find_last_unset_in(unsigned Begin, unsigned End) const {
-    assert(Begin <= End && End <= Size);
-    if (Begin == End)
-      return -1;
-
-    unsigned LastWord = (End - 1) / BITWORD_SIZE;
-    unsigned FirstWord = Begin / BITWORD_SIZE;
-
-    for (unsigned i = LastWord + 1; i >= FirstWord + 1; --i) {
-      unsigned CurrentWord = i - 1;
-
-      BitWord Copy = Bits[CurrentWord];
-      if (CurrentWord == LastWord) {
-        unsigned LastBit = (End - 1) % BITWORD_SIZE;
-        Copy |= maskTrailingZeros<BitWord>(LastBit + 1);
-      }
-
-      if (CurrentWord == FirstWord) {
-        unsigned FirstBit = Begin % BITWORD_SIZE;
-        Copy |= maskTrailingOnes<BitWord>(FirstBit);
-      }
-
-      if (Copy != ~BitWord(0)) {
-        unsigned Result =
-            (CurrentWord + 1) * BITWORD_SIZE - llvm::countl_one(Copy) - 1;
-        return Result < Size ? Result : -1;
-      }
-    }
-    return -1;
-  }
-
   /// Returns the index of the first set bit, -1 if none of the bits are set.
   int find_first() const { return find_first_in(0, Size); }
 
@@ -338,9 +305,6 @@ public:
   int find_next_unset(unsigned Prev) const {
     return find_first_unset_in(Prev + 1, Size);
   }
-
-  /// Returns the index of the last unset bit, -1 if all of the bits are set.
-  int find_last_unset() const { return find_last_unset_in(0, Size); }
 
   /// Removes all bits from the bitvector.
   void clear() {
