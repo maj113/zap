@@ -41,7 +41,10 @@ public:
   /// module's FunctionAnalysisManager registers, its module proxy on the
   /// module's ModuleAnalysisManager, and the same PassInstrumentationCallbacks.
   /// Owned keeps alive what FAM's proxies refer to (a LoopAnalysisManager);
-  /// it is destroyed last.
+  /// it is destroyed last. The results a thread computes move to the module's
+  /// manager and outlive the worker: no result may point into an object the
+  /// worker owns (an analysis object's own state, as TargetLibraryAnalysis's
+  /// copied impl), except the proxies KeepWhenMoving drops.
   struct Worker {
     std::shared_ptr<void> Owned;
     std::unique_ptr<FunctionAnalysisManager> FAM;

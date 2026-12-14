@@ -34,6 +34,7 @@
 #include "llvm/IR/Value.h"
 #include "llvm/IR/ValueSymbolTable.h"
 #include "llvm/Support/ErrorHandling.h"
+#include <algorithm>
 #include <cstdint>
 #include <mutex>
 #include <optional>
@@ -67,7 +68,12 @@ uint64_t nextKey() {
 
 struct ConcurrentIRPhase::Impl {
   Module &M;
-  std::function<void(unsigned)> WaitForPrefix;
+  std::function<void(ArrayRef<unsigned>)> WaitFor;
+  /// Each function's index in the serial order.
+  DenseMap<const Function *, unsigned> Index;
+  /// For each shared value, the functions (indices in the order) whose
+  /// instructions used it when the phase began.
+  DenseMap<const Value *, SmallVector<unsigned, 2>> InstUserFns;
   /// Guards the use lists of shared values and the records below.
   std::mutex UseLock;
   /// Guards the module's symbol table and global lists.
@@ -119,8 +125,50 @@ struct ConcurrentIRPhase::Impl {
   /// created with.
   DenseMap<const Function *, AttributeList> CreatedAttrs;
 
-  Impl(Module &M, std::function<void(unsigned)> WaitForPrefix)
-      : M(M), WaitForPrefix(std::move(WaitForPrefix)) {}
+  /// For a shared value a question was asked about: the functions (indices,
+  /// sorted) that reached it through their operands when the phase began,
+  /// and the constants on the way (its users that are constants, and theirs).
+  struct Holders {
+    std::vector<unsigned> Fns;
+    std::vector<const Value *> Consts;
+    /// No global value under the value: any function can build it from
+    /// plain data (inttoptr of an integer, a vector of them) and use it.
+    bool Anyone = true;
+  };
+  DenseMap<const Value *, std::unique_ptr<Holders>> HolderSets;
+  /// The answers that relied on a holder set: the value whose list was read,
+  /// the set, and the index of the function that asked (the latest).
+  struct Reliance {
+    const Holders *Set;
+    unsigned Asker;
+  };
+  DenseMap<const Value *, SmallVector<Reliance, 1>> Relied;
+
+  Impl(Module &M, ArrayRef<Function *> Order,
+       std::function<void(ArrayRef<unsigned>)> WaitFor)
+      : M(M), WaitFor(std::move(WaitFor)) {
+    Index.reserve(Order.size());
+    for (unsigned I = 0, E = Order.size(); I != E; ++I)
+      Index[Order[I]] = I;
+    // Read now, while no thread changes the functions: once the phase runs,
+    // an instruction's block and function are its own thread's to change.
+    for (unsigned I = 0, E = Order.size(); I != E; ++I)
+      for (const BasicBlock &BB : *Order[I])
+        for (const Instruction &Inst : BB)
+          for (const Use &Op : Inst.operands())
+            if (isShared(*Op.get())) {
+              SmallVector<unsigned, 2> &Fns = InstUserFns[Op.get()];
+              if (Fns.empty() || Fns.back() != I)
+                Fns.push_back(I);
+            }
+  }
+
+  /// V's holder set. The caller holds UseLock.
+  const Holders &holders(const Value &V);
+  /// Waits for the functions before the calling one that can change V's use
+  /// list, and notes that the answer relies on V's holders (\p Lists: and on
+  /// its constant users' lists).
+  void waitForHolders(const Value &V, bool Lists);
 
   bool covers(const Value &V) const {
     return &V.getContext() == &M.getContext();
@@ -153,10 +201,11 @@ ConcurrentIRPhase::Impl::state(const Value &V) {
     // when the phase began.
     for (const Use *U = ConcurrentIRAccess::firstUse(V); U;
          U = ConcurrentIRAccess::nextUse(*U)) {
+      const User *Usr = U->getUser();
       ++It->second.BaseUses;
-      ++It->second.BaseUsers[U->getUser()];
-      if (isa<Constant>(U->getUser()))
-        It->second.ConstUsers.insert(U->getUser());
+      ++It->second.BaseUsers[Usr];
+      if (isa<Constant>(Usr))
+        It->second.ConstUsers.insert(Usr);
     }
   }
   return It->second;
@@ -181,9 +230,10 @@ void ConcurrentIRAccess::relinkUses(Value &V, Use *const *Order, unsigned N) {
 // ConcurrentIRPhase
 //===----------------------------------------------------------------------===//
 
-ConcurrentIRPhase::ConcurrentIRPhase(Module &M,
-                                     std::function<void(unsigned)> WaitForPrefix)
-    : P(std::make_unique<Impl>(M, std::move(WaitForPrefix))) {
+ConcurrentIRPhase::ConcurrentIRPhase(
+    Module &M, ArrayRef<Function *> Order,
+    std::function<void(ArrayRef<unsigned>)> WaitFor)
+    : P(std::make_unique<Impl>(M, Order, std::move(WaitFor))) {
   P->StartLastUnique = M.getValueSymbolTable().LastUnique;
 }
 
@@ -199,6 +249,23 @@ void ConcurrentIRPhase::setFunction(unsigned Index, const Function *F) {
 void ConcurrentIRPhase::end() {
   assert(!ActiveIRPhase && "a thread still runs passes in the phase");
   Impl &I = *P;
+
+  // An answer about a use list waited only for the functions that reached
+  // the value through their operands; a change by another function before
+  // the asker means the answer may differ from the serial run's.
+  for (const auto &[X, Rs] : I.Relied)
+    for (const Impl::Event &E : I.state(*X).Events) {
+      unsigned Fn = unsigned(E.Key >> 32);
+      for (const Impl::Reliance &R : Rs)
+        if (Fn < R.Asker && !std::binary_search(R.Set->Fns.begin(),
+                                                R.Set->Fns.end(), Fn))
+          report_fatal_error(
+              Twine("parallel IR phase: a pass changes the uses of '") +
+              X->getName() +
+              "' without reaching it through its operands, before another "
+              "function's question about them; it cannot run on several "
+              "threads");
+    }
 
   // Each shared use list in the serial order: the serial run puts every use
   // it adds at the front, so the uses the phase added come first, the latest
@@ -371,13 +438,105 @@ void ConcurrentIRPhase::Impl::serialView(const Value &V, unsigned &Uses,
   }
 }
 
+const ConcurrentIRPhase::Impl::Holders &
+ConcurrentIRPhase::Impl::holders(const Value &V) {
+  auto Found = HolderSets.find(&V);
+  if (Found != HolderSets.end())
+    return *Found->second;
+  auto H = std::make_unique<Holders>();
+  // A function that reaches a constant expression's (or aggregate's) operands
+  // can build it again (uniqued: the same value) and use it: start from V and
+  // the constants under it, down to the global values.
+  SmallPtrSet<const Value *, 16> Seen;
+  SmallVector<const Value *, 16> Work{&V};
+  Seen.insert(&V);
+  for (unsigned K = 0; K != Work.size(); ++K) {
+    const auto *C = dyn_cast<Constant>(Work[K]);
+    if (C && isa<GlobalValue>(C))
+      H->Anyone = false;
+    if (!C || isa<GlobalValue>(C))
+      continue;
+    for (const Use &Op : C->operands())
+      if (isShared(*Op.get()) && Seen.insert(Op.get()).second)
+        Work.push_back(Op.get());
+  }
+  // Then the users when the phase began (state() keeps them from the first
+  // change or question on), up through constant users: a global variable's
+  // initializer, a function's personality and a constant expression are all
+  // reached by whatever reaches their user.
+  // The users are those noted when each value was first seen: a user another
+  // thread deleted since must not be looked at.
+  while (!Work.empty()) {
+    const Value *X = Work.pop_back_val();
+    const ValueState &S = state(*X);
+    if (auto Fns = InstUserFns.find(X); Fns != InstUserFns.end())
+      H->Fns.insert(H->Fns.end(), Fns->second.begin(), Fns->second.end());
+    for (const User *Usr : S.ConstUsers)
+      if (Seen.insert(Usr).second) {
+        H->Consts.push_back(Usr);
+        Work.push_back(Usr);
+      }
+  }
+  llvm::sort(H->Fns);
+  H->Fns.erase(std::unique(H->Fns.begin(), H->Fns.end()), H->Fns.end());
+  return *(HolderSets[&V] = std::move(H));
+}
+
+void ConcurrentIRPhase::Impl::waitForHolders(const Value &V, bool Lists) {
+  unsigned Asker = unsigned(currentKey() >> 32);
+  SmallVector<unsigned, 16> Before;
+  auto WaitForAll = [&] {
+    Before.resize(Asker);
+    for (unsigned J = 0; J != Asker; ++J)
+      Before[J] = J;
+    if (!Before.empty())
+      WaitFor(Before);
+  };
+  // A declaration (a library function, an intrinsic) is what passes reach by
+  // name to add calls to it: any function before may change its uses.
+  if (const auto *F = dyn_cast<Function>(&V); F && F->isDeclaration())
+    return WaitForAll();
+  bool Anyone;
+  {
+    std::lock_guard<std::mutex> Lock(UseLock);
+    const Holders &H = holders(V);
+    // A value with no global value under it: any function can build it from
+    // plain data and use it, as with a declaration.
+    Anyone = H.Anyone;
+    auto Note = [&](const Value &X) {
+      SmallVector<Reliance, 1> &R = Relied[&X];
+      for (Reliance &E : R)
+        if (E.Set == &H) {
+          E.Asker = std::max(E.Asker, Asker);
+          return;
+        }
+      R.push_back({&H, Asker});
+    };
+    if (!Anyone) {
+      for (unsigned J : H.Fns) {
+        if (J >= Asker)
+          break;
+        Before.push_back(J);
+      }
+      Note(V);
+      if (Lists)
+        for (const Value *C : H.Consts)
+          Note(*C);
+    }
+  }
+  if (Anyone)
+    return WaitForAll();
+  if (!Before.empty())
+    WaitFor(Before);
+}
+
 bool ConcurrentIRAccess::hasNLiveUses(const Value &V, unsigned N,
                                       bool &Result) {
   ConcurrentIRPhase::Impl &I = impl();
   if (!I.isShared(V))
     return false;
   uint64_t Now = currentKey();
-  I.WaitForPrefix(unsigned(Now >> 32));
+  I.waitForHolders(V, /*Lists=*/true);
   std::lock_guard<std::mutex> Lock(I.UseLock);
   // Constant::hasNLiveUses in the serial view: a use is live unless its user
   // is a constant other than a global whose users are all dead constants.
@@ -414,7 +573,7 @@ bool ConcurrentIRAccess::countUses(const Value &V, unsigned &Uses,
   ConcurrentIRPhase::Impl &I = impl();
   if (!I.isShared(V))
     return false;
-  I.WaitForPrefix(unsigned(currentKey() >> 32));
+  I.waitForHolders(V, /*Lists=*/false);
   I.serialView(V, Uses, Users);
   return true;
 }
