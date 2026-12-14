@@ -87,8 +87,6 @@ class MacroInfo;
 class InMemoryModuleCache;
 class NamedDecl;
 class NamespaceDecl;
-class ObjCCategoryDecl;
-class ObjCInterfaceDecl;
 class PCHContainerReader;
 class Preprocessor;
 class PreprocessorOptions;
@@ -1003,31 +1001,10 @@ private:
   /// been completed.
   std::deque<PendingDeclContextInfo> PendingDeclContextInfos;
 
-  template <typename DeclTy>
-  using DuplicateObjCDecls = std::pair<DeclTy *, DeclTy *>;
-
-  /// When resolving duplicate ivars from Objective-C extensions we don't error
-  /// out immediately but check if can merge identical extensions. Not checking
-  /// extensions for equality immediately because ivar deserialization isn't
-  /// over yet at that point.
-  llvm::SmallMapVector<DuplicateObjCDecls<ObjCCategoryDecl>,
-                       llvm::SmallVector<DuplicateObjCDecls<ObjCIvarDecl>, 4>,
-                       2>
-      PendingObjCExtensionIvarRedeclarations;
-
   /// Members that have been added to classes, for which the class has not yet
   /// been notified. CXXRecordDecl::addedMember will be called for each of
   /// these once recursive deserialization is complete.
   SmallVector<std::pair<CXXRecordDecl*, Decl*>, 4> PendingAddedClassMembers;
-
-  /// The set of Objective-C categories that have been deserialized
-  /// since the last time the declaration chains were linked.
-  llvm::SmallPtrSet<ObjCCategoryDecl *, 16> CategoriesDeserialized;
-
-  /// The set of Objective-C class definitions that have already been
-  /// loaded, for which we will need to check for categories whenever a new
-  /// module is loaded.
-  SmallVector<ObjCInterfaceDecl *, 16> ObjCClassesLoaded;
 
   using KeyDeclsMap = llvm::DenseMap<Decl *, SmallVector<GlobalDeclID, 2>>;
 
@@ -1302,8 +1279,6 @@ private:
   RecordLocation DeclCursorForID(GlobalDeclID ID, SourceLocation &Location);
   void loadDeclUpdateRecords(PendingUpdateRecord &Record);
   void loadPendingDeclChain(Decl *D, uint64_t LocalOffset);
-  void loadObjCCategories(GlobalDeclID ID, ObjCInterfaceDecl *D,
-                          unsigned PreviousGeneration = 0);
 
   RecordLocation getLocalBitOffset(uint64_t GlobalOffset);
   uint64_t getGlobalBitOffset(ModuleFile &M, uint64_t LocalOffset);

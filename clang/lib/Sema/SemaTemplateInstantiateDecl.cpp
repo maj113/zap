@@ -3840,10 +3840,6 @@ TemplateDeclInstantiator::VisitVarTemplateSpecializationDecl(
   return Var;
 }
 
-Decl *TemplateDeclInstantiator::VisitObjCAtDefsFieldDecl(ObjCAtDefsFieldDecl *D) {
-  llvm_unreachable("@defs is not supported in Objective-C++");
-}
-
 Decl *TemplateDeclInstantiator::VisitFriendTemplateDecl(FriendTemplateDecl *D) {
   ArrayRef<TemplateParameterList *> FriendTPLs = D->getTemplateParameterLists();
 

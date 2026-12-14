@@ -249,11 +249,6 @@ SourceLocation TypeLoc::getEndLoc() const {
       else
         Last = Cur;
       break;
-    case ObjCObjectPointer:
-      // `id` and `id<...>` have no star location.
-      if (Cur.castAs<ObjCObjectPointerTypeLoc>().getStarLoc().isInvalid())
-        break;
-      [[fallthrough]];
     case Pointer:
     case BlockPointer:
     case MemberPointer:
@@ -389,9 +384,6 @@ TypeSpecifierType BuiltinTypeLoc::getWrittenTypeSpec() const {
   case BuiltinType::UnknownAny:
   case BuiltinType::ARCUnbridgedCast:
   case BuiltinType::PseudoObject:
-  case BuiltinType::ObjCId:
-  case BuiltinType::ObjCClass:
-  case BuiltinType::ObjCSel:
 #define SVE_TYPE(Name, Id, SingletonId) \
   case BuiltinType::Id:
 #include "clang/Basic/AArch64ACLETypes.def"
@@ -431,33 +423,6 @@ NestedNameSpecifierLoc TypeLoc::getPrefix() const {
   default:
     return NestedNameSpecifierLoc();
   }
-}
-
-void ObjCTypeParamTypeLoc::initializeLocal(ASTContext &Context,
-                                           SourceLocation Loc) {
-  setNameLoc(Loc);
-  if (!getNumProtocols()) return;
-
-  setProtocolLAngleLoc(Loc);
-  setProtocolRAngleLoc(Loc);
-  for (unsigned i = 0, e = getNumProtocols(); i != e; ++i)
-    setProtocolLoc(i, Loc);
-}
-
-void ObjCObjectTypeLoc::initializeLocal(ASTContext &Context,
-                                        SourceLocation Loc) {
-  setHasBaseTypeAsWritten(true);
-  setTypeArgsLAngleLoc(Loc);
-  setTypeArgsRAngleLoc(Loc);
-  for (unsigned i = 0, e = getNumTypeArgs(); i != e; ++i) {
-    setTypeArgTInfo(i,
-                   Context.getTrivialTypeSourceInfo(
-                     getTypePtr()->getTypeArgsAsWritten()[i], Loc));
-  }
-  setProtocolLAngleLoc(Loc);
-  setProtocolRAngleLoc(Loc);
-  for (unsigned i = 0, e = getNumProtocols(); i != e; ++i)
-    setProtocolLoc(i, Loc);
 }
 
 SourceRange AttributedTypeLoc::getLocalSourceRange() const {

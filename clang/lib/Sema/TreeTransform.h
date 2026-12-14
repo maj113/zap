@@ -16,7 +16,6 @@
 #include "CoroutineStmtBuilder.h"
 #include "TypeLocBuilder.h"
 #include "clang/AST/Decl.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
@@ -4315,17 +4314,6 @@ QualType TreeTransform<Derived>::TransformPointerType(TypeLocBuilder &TLB,
     return QualType();
 
   QualType Result = TL.getType();
-  if (PointeeType->getAs<ObjCObjectType>()) {
-    // A dependent pointer type 'T *' has is being transformed such
-    // that an Objective-C class type is being replaced for 'T'. The
-    // resulting pointer type is an ObjCObjectPointerType, not a
-    // PointerType.
-    Result = SemaRef.Context.getObjCObjectPointerType(PointeeType);
-
-    ObjCObjectPointerTypeLoc NewT = TLB.push<ObjCObjectPointerTypeLoc>(Result);
-    NewT.setStarLoc(TL.getStarLoc());
-    return Result;
-  }
 
   if (getDerived().AlwaysRebuild() ||
       PointeeType != TL.getPointeeLoc().getType()) {
@@ -6470,34 +6458,6 @@ QualType TreeTransform<Derived>::TransformPackExpansionType(TypeLocBuilder &TLB,
   PackExpansionTypeLoc NewT = TLB.push<PackExpansionTypeLoc>(Result);
   NewT.setEllipsisLoc(TL.getEllipsisLoc());
   return Result;
-}
-
-template<typename Derived>
-QualType
-TreeTransform<Derived>::TransformObjCInterfaceType(TypeLocBuilder &TLB,
-                                                   ObjCInterfaceTypeLoc TL) {
-  llvm_unreachable("Objective-C types are not supported");
-}
-
-template<typename Derived>
-QualType
-TreeTransform<Derived>::TransformObjCTypeParamType(TypeLocBuilder &TLB,
-                                                   ObjCTypeParamTypeLoc TL) {
-  llvm_unreachable("Objective-C types are not supported");
-}
-
-template<typename Derived>
-QualType
-TreeTransform<Derived>::TransformObjCObjectType(TypeLocBuilder &TLB,
-                                                ObjCObjectTypeLoc TL) {
-  llvm_unreachable("Objective-C types are not supported");
-}
-
-template<typename Derived>
-QualType
-TreeTransform<Derived>::TransformObjCObjectPointerType(TypeLocBuilder &TLB,
-                                               ObjCObjectPointerTypeLoc TL) {
-  llvm_unreachable("Objective-C types are not supported");
 }
 
 //===----------------------------------------------------------------------===//

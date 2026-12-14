@@ -2232,12 +2232,6 @@ addAssociatedClassesAndNamespaces(AssociatedLookup &Result, QualType Ty) {
     // If T is an Objective-C object or interface type, or a pointer to an
     // object or interface type, the associated namespace is the global
     // namespace.
-    case Type::ObjCObject:
-    case Type::ObjCInterface:
-    case Type::ObjCObjectPointer:
-      Result.Namespaces.insert(Result.S.Context.getTranslationUnitDecl());
-      break;
-
     // Atomic types are just wrappers; use the associations of the
     // contained type.
     case Type::Atomic:
@@ -4202,7 +4196,7 @@ bool FunctionCallFilterCCC::ValidateCandidate(const TypoCorrection &candidate) {
         QualType ValType = cast<ValueDecl>(ND)->getType();
         if (ValType.isNull())
           continue;
-        if (ValType->isAnyPointerType() || ValType->isReferenceType())
+        if (ValType->isPointerType() || ValType->isReferenceType())
           ValType = ValType->getPointeeType();
         if (const FunctionProtoType *FPT = ValType->getAs<FunctionProtoType>())
           if (FPT->getNumParams() == NumArgs)

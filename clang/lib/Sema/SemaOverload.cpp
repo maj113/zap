@@ -249,7 +249,7 @@ isPointerConversionToVoidPointer(ASTContext& Context) const {
   if (First == ICK_Array_To_Pointer)
     FromType = Context.getArrayDecayedType(FromType);
 
-  if (Second == ICK_Pointer_Conversion && FromType->isAnyPointerType())
+  if (Second == ICK_Pointer_Conversion && FromType->isPointerType())
     if (const PointerType* ToPtrType = ToType->getAs<PointerType>())
       return ToPtrType->getPointeeType()->isVoidType();
 
@@ -2033,7 +2033,7 @@ static bool IsStandardConversion(Sema &S, Expr* From, QualType ToType,
     SCS.Second = ICK_Integral_Conversion;
     FromType = ToType.getUnqualifiedType();
   } else if (ToType->isBooleanType() &&
-             (FromType->isArithmeticType() || FromType->isAnyPointerType() ||
+             (FromType->isArithmeticType() || FromType->isPointerType() ||
               FromType->isBlockPointerType() ||
               FromType->isMemberPointerType())) {
     // Boolean conversions (C++ 4.12).
@@ -2889,7 +2889,7 @@ bool Sema::CheckPointerConversion(Expr *From, QualType ToType,
 
   Kind = CK_BitCast;
 
-  if (Diagnose && !IsCStyleOrFunctionalCast && !FromType->isAnyPointerType() &&
+  if (Diagnose && !IsCStyleOrFunctionalCast && !FromType->isPointerType() &&
       From->isNullPointerConstant(Context, Expr::NPC_ValueDependentIsNotNull) ==
           Expr::NPCK_ZeroExpression) {
     if (Context.hasSameUnqualifiedType(From->getType(), Context.BoolTy))
@@ -7932,7 +7932,7 @@ BuiltinCandidateTypeSet::AddPointerWithMoreQualifiedTypeVariants(QualType Ty,
     // the type cannot be restrict-qualified.
     if ((CVR & Qualifiers::Restrict) &&
         (!hasRestrict ||
-         (!(PointeeTy->isAnyPointerType() || PointeeTy->isReferenceType()))))
+         (!(PointeeTy->isPointerType() || PointeeTy->isReferenceType()))))
       continue;
 
     // Build qualified pointee type.
@@ -8028,7 +8028,7 @@ BuiltinCandidateTypeSet::AddTypesConvertedFrom(QualType Ty,
   // For records, this is set below when visiting their conversion functions.
   MayConvertToArithmetic =
       MayConvertToArithmetic ||
-      !(TyIsRec || Ty->isScopedEnumeralType() || Ty->isAnyPointerType() ||
+      !(TyIsRec || Ty->isScopedEnumeralType() || Ty->isPointerType() ||
         Ty->isMemberPointerType() || Ty->isNullPtrType());
 
   if (Ty->getAs<PointerType>()) {
@@ -8332,7 +8332,7 @@ class BuiltinOperatorOverloadBuilder {
 
     // Add restrict version only if there are conversions to a restrict type
     // and our candidate type is a non-restrict-qualified pointer.
-    if (HasRestrict && CandidateTy->isAnyPointerType() &&
+    if (HasRestrict && CandidateTy->isPointerType() &&
         !CandidateTy.isRestrictQualified()) {
       ParamTypes[0]
         = S.Context.getLValueReferenceType(

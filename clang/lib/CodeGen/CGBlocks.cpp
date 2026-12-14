@@ -18,7 +18,6 @@
 #include "CodeGenPGO.h"
 #include "ConstantEmitter.h"
 #include "clang/AST/Attr.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/CodeGen/ConstantInitBuilder.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/Module.h"
@@ -2083,8 +2082,6 @@ CodeGenFunction::buildByrefHelpers(llvm::StructType &byrefType,
   BlockFieldFlags flags;
   if (type->isBlockPointerType()) {
     flags |= BLOCK_FIELD_IS_BLOCK;
-  } else if (type->isObjCObjectPointerType()) {
-    flags |= BLOCK_FIELD_IS_OBJECT;
   } else {
     return nullptr;
   }

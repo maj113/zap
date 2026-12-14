@@ -237,7 +237,6 @@ TypeEvaluationKind CodeGenFunction::getEvaluationKind(QualType type) {
     case Type::FunctionProto:
     case Type::FunctionNoProto:
     case Type::Enum:
-    case Type::ObjCObjectPointer:
     case Type::BitInt:
     case Type::OverflowBehavior:
       return TEK_Scalar;
@@ -251,8 +250,6 @@ TypeEvaluationKind CodeGenFunction::getEvaluationKind(QualType type) {
     case Type::IncompleteArray:
     case Type::VariableArray:
     case Type::Record:
-    case Type::ObjCObject:
-    case Type::ObjCInterface:
     case Type::ArrayParameter:
       return TEK_Aggregate;
 
@@ -535,8 +532,6 @@ static bool endsWithReturn(const Decl* F) {
   const Stmt *Body = nullptr;
   if (auto *FD = dyn_cast_or_null<FunctionDecl>(F))
     Body = FD->getBody();
-  else if (auto *OMD = dyn_cast_or_null<ObjCMethodDecl>(F))
-    Body = OMD->getBody();
 
   if (auto *CS = dyn_cast_or_null<CompoundStmt>(Body)) {
     auto LastStmt = CS->body_rbegin();
@@ -1974,10 +1969,6 @@ void CodeGenFunction::EmitVariablyModifiedType(QualType type) {
     case Type::Enum:
     case Type::Using:
     case Type::TemplateSpecialization:
-    case Type::ObjCTypeParam:
-    case Type::ObjCObject:
-    case Type::ObjCInterface:
-    case Type::ObjCObjectPointer:
     case Type::BitInt:
     case Type::PredefinedSugar:
       llvm_unreachable("type class is never variably-modified!");

@@ -14,7 +14,6 @@
 #include "clang/AST/Attr.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/StmtVisitor.h"
@@ -288,10 +287,7 @@ void MangleContext::mangleNameIgnoringAsmLabel(GlobalDecl GD,
   bool MCXX = shouldMangleCXXName(D);
   const TargetInfo &TI = Context.getTargetInfo();
   if (CC == CCM_Other || (MCXX && TI.getCXXABI() == TargetCXXABI::Microsoft)) {
-    if (const ObjCMethodDecl *OMD = dyn_cast<ObjCMethodDecl>(D))
-      mangleObjCMethodNameAsSourceName(OMD, Out);
-    else
-      mangleCXXName(GD, Out);
+    mangleCXXName(GD, Out);
     return;
   }
 
@@ -309,8 +305,6 @@ void MangleContext::mangleNameIgnoringAsmLabel(GlobalDecl GD,
 
   if (!MCXX)
     Out << D->getIdentifier()->getName();
-  else if (const ObjCMethodDecl *OMD = dyn_cast<ObjCMethodDecl>(D))
-    mangleObjCMethodNameAsSourceName(OMD, Out);
   else
     mangleCXXName(GD, Out);
 
@@ -399,79 +393,29 @@ void MangleContext::mangleBlock(const DeclContext *DC, const BlockDecl *BD,
 
   SmallString<64> Buffer;
   llvm::raw_svector_ostream Stream(Buffer);
-  if (const ObjCMethodDecl *Method = dyn_cast<ObjCMethodDecl>(DC)) {
-    mangleObjCMethodNameAsSourceName(Method, Stream);
-  } else {
-    assert((isa<NamedDecl>(DC) || isa<BlockDecl>(DC)) &&
-           "expected a NamedDecl or BlockDecl");
-    for (; isa_and_nonnull<BlockDecl>(DC); DC = DC->getParent())
-      (void)getBlockId(cast<BlockDecl>(DC), true);
-    assert((isa<TranslationUnitDecl>(DC) || isa<NamedDecl>(DC)) &&
-           "expected a TranslationUnitDecl or a NamedDecl");
-    if (const auto *CD = dyn_cast<CXXConstructorDecl>(DC))
-      mangleCtorBlock(CD, /*CT*/ Ctor_Complete, BD, Out);
-    else if (const auto *DD = dyn_cast<CXXDestructorDecl>(DC))
-      mangleDtorBlock(DD, /*DT*/ Dtor_Complete, BD, Out);
-    else if (auto ND = dyn_cast<NamedDecl>(DC)) {
-      if (!shouldMangleDeclName(ND) && ND->getIdentifier())
-        Stream << ND->getIdentifier()->getName();
-      else {
-        // FIXME: We were doing a mangleUnqualifiedName() before, but that's
-        // a private member of a class that will soon itself be private to the
-        // Itanium C++ ABI object. What should we do now? Right now, I'm just
-        // calling the mangleName() method on the MangleContext; is there a
-        // better way?
-        mangleName(ND, Stream);
-      }
+  assert((isa<NamedDecl>(DC) || isa<BlockDecl>(DC)) &&
+         "expected a NamedDecl or BlockDecl");
+  for (; isa_and_nonnull<BlockDecl>(DC); DC = DC->getParent())
+    (void)getBlockId(cast<BlockDecl>(DC), true);
+  assert((isa<TranslationUnitDecl>(DC) || isa<NamedDecl>(DC)) &&
+         "expected a TranslationUnitDecl or a NamedDecl");
+  if (const auto *CD = dyn_cast<CXXConstructorDecl>(DC))
+    mangleCtorBlock(CD, /*CT*/ Ctor_Complete, BD, Out);
+  else if (const auto *DD = dyn_cast<CXXDestructorDecl>(DC))
+    mangleDtorBlock(DD, /*DT*/ Dtor_Complete, BD, Out);
+  else if (auto ND = dyn_cast<NamedDecl>(DC)) {
+    if (!shouldMangleDeclName(ND) && ND->getIdentifier())
+      Stream << ND->getIdentifier()->getName();
+    else {
+      // FIXME: We were doing a mangleUnqualifiedName() before, but that's
+      // a private member of a class that will soon itself be private to the
+      // Itanium C++ ABI object. What should we do now? Right now, I'm just
+      // calling the mangleName() method on the MangleContext; is there a
+      // better way?
+      mangleName(ND, Stream);
     }
   }
   mangleFunctionBlock(*this, Buffer, BD, Out);
-}
-
-void MangleContext::mangleObjCMethodName(const ObjCMethodDecl *MD,
-                                         raw_ostream &OS,
-                                         bool includePrefixByte,
-                                         bool includeCategoryNamespace,
-                                         bool useDirectABI) const {
-  // \01+[ContainerName(CategoryName) SelectorName]
-  auto CategoryName = std::optional<StringRef>();
-  StringRef ClassName = "";
-  if (const auto *CID = MD->getCategory()) {
-    if (const auto *CI = CID->getClassInterface()) {
-      ClassName = CI->getName();
-      if (includeCategoryNamespace) {
-        CategoryName = CID->getName();
-      }
-    }
-  } else if (const auto *CD =
-                 dyn_cast<ObjCContainerDecl>(MD->getDeclContext())) {
-    ClassName = CD->getName();
-  } else {
-    llvm_unreachable("Unexpected ObjC method decl context");
-  }
-  std::string MethodName;
-  llvm::raw_string_ostream MethodNameOS(MethodName);
-  MD->getSelector().print(MethodNameOS);
-  // Normal methods always have internal linkage, and we prefix them with '\01'
-  // for reasons that are somewhat lost to time. We suppress this for direct
-  // methods because they have non-internal linkage and we don't want to make it
-  // unnecessarily difficult to refer to them, e.g. in things like export lists.
-  // Direct methods also have a distinct ABI, so we add a suffix to make them
-  // obvious to tools like debuggers and to elevate incompatible uses into
-  // linker errors.
-  clang::mangleObjCMethodName(OS, includePrefixByte && !useDirectABI,
-                              MD->isInstanceMethod(), ClassName, CategoryName,
-                              MethodName, useDirectABI);
-}
-
-void MangleContext::mangleObjCMethodNameAsSourceName(const ObjCMethodDecl *MD,
-                                                     raw_ostream &Out) const {
-  SmallString<64> Name;
-  llvm::raw_svector_ostream OS(Name);
-
-  mangleObjCMethodName(MD, OS, /*includePrefixByte=*/false,
-                       /*includeCategoryNamespace=*/true);
-  Out << OS.str().size() << OS.str();
 }
 
 class ASTNameGenerator::Implementation {
@@ -495,12 +439,6 @@ public:
     } else if (auto *VD = dyn_cast<VarDecl>(D)) {
       if (writeFuncOrVarName(VD, FrontendBufOS))
         return true;
-    } else if (auto *MD = dyn_cast<ObjCMethodDecl>(D)) {
-      MC->mangleObjCMethodName(MD, OS, /*includePrefixByte=*/false,
-                               /*includeCategoryNamespace=*/true);
-      return false;
-    } else if (auto *ID = dyn_cast<ObjCInterfaceDecl>(D)) {
-      writeObjCClassName(ID, FrontendBufOS);
     } else {
       return true;
     }
@@ -550,10 +488,6 @@ private:
     }
   }
 
-  void writeObjCClassName(const ObjCInterfaceDecl *D, raw_ostream &OS) {
-    OS << getClassSymbolPrefix(ObjCClass, D->getASTContext());
-    OS << D->getObjCRuntimeNameAsString();
-  }
 };
 
 ASTNameGenerator::ASTNameGenerator(ASTContext &Ctx)

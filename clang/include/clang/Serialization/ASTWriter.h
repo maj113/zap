@@ -60,7 +60,6 @@ class IdentifierResolver;
 class LangOptions;
 class MacroInfo;
 class NamedDecl;
-class ObjCInterfaceDecl;
 class Preprocessor;
 class RecordDecl;
 class Sema;
@@ -401,10 +400,6 @@ private:
   /// translation unit.
   SmallVector<const Decl *, 16> DeclsToEmitEvenIfUnreferenced;
 
-  /// The set of Objective-C class that have categories we
-  /// should serialize.
-  llvm::SetVector<ObjCInterfaceDecl *> ObjCClassesWithCategories;
-
   /// The set of declarations that may have redeclaration chains that
   /// need to be serialized.
   llvm::SmallVector<const Decl *, 16> Redeclarations;
@@ -477,7 +472,6 @@ private:
   void WriteDeclContextVisibleUpdate(ASTContext &Context,
                                      const DeclContext *DC);
   void WriteFPPragmaOptions(const FPOptionsOverride &Opts);
-  void WriteObjCCategories();
   void WriteLateParsedTemplates(Sema &SemaRef);
   void WriteOptimizePragmaOptions(Sema &SemaRef);
   void WriteMSStructPragmaOptions(Sema &SemaRef);
@@ -495,7 +489,6 @@ private:
   unsigned DeclVarAbbrev = 0;
   unsigned DeclFieldAbbrev = 0;
   unsigned DeclEnumAbbrev = 0;
-  unsigned DeclObjCIvarAbbrev = 0;
   unsigned DeclCXXMethodAbbrev = 0;
   unsigned DeclSpecializationsAbbrev = 0;
   unsigned DeclPartialSpecializationsAbbrev = 0;
@@ -703,7 +696,6 @@ public:
   unsigned getDeclVarAbbrev() const { return DeclVarAbbrev; }
   unsigned getDeclFieldAbbrev() const { return DeclFieldAbbrev; }
   unsigned getDeclEnumAbbrev() const { return DeclEnumAbbrev; }
-  unsigned getDeclObjCIvarAbbrev() const { return DeclObjCIvarAbbrev; }
   unsigned getDeclCXXMethodAbbrev(FunctionDecl::TemplatedKind Kind) const {
     switch (Kind) {
     case FunctionDecl::TK_NonTemplate:
@@ -788,8 +780,6 @@ private:
   void FunctionDefinitionInstantiated(const FunctionDecl *D) override;
   void DefaultArgumentInstantiated(const ParmVarDecl *D) override;
   void DefaultMemberInitializerInstantiated(const FieldDecl *D) override;
-  void AddedObjCCategoryToInterface(const ObjCCategoryDecl *CatD,
-                                    const ObjCInterfaceDecl *IFD) override;
   void DeclarationMarkedUsed(const Decl *D) override;
   void AddedAttributeToRecord(const Attr *Attr,
                               const RecordDecl *Record) override;

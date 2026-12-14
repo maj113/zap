@@ -461,13 +461,11 @@ public:
 
   bool isPlaceholderVar(const LangOptions &LangOpts) const;
 
-  /// Looks through UsingDecls and ObjCCompatibleAliasDecls for
-  /// the underlying named decl.
+  /// Looks through UsingDecls for the underlying named decl.
   NamedDecl *getUnderlyingDecl() {
     // Fast-path the common case.
     if (this->getKind() != UsingShadow &&
         this->getKind() != ConstructorUsingShadow &&
-        this->getKind() != ObjCCompatibleAlias &&
         this->getKind() != NamespaceAlias)
       return this;
 
@@ -3550,7 +3548,7 @@ public:
 
   // Implement isa/cast/dyncast/etc.
   static bool classof(const Decl *D) { return classofKind(D->getKind()); }
-  static bool classofKind(Kind K) { return K >= firstField && K <= lastField; }
+  static bool classofKind(Kind K) { return K == Field; }
 
   void printName(raw_ostream &OS, const PrintingPolicy &Policy) const override;
 };

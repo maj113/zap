@@ -100,10 +100,6 @@ def DeclRef : RefPropertyType<"Decl"> { let ConstWhenWriting = 1; }
     SubclassPropertyType<"NamespaceDecl", DeclRef>;
   def NamespaceAliasDeclRef :
     SubclassPropertyType<"NamespaceAliasDecl", DeclRef>;
-  def ObjCProtocolDeclRef :
-    SubclassPropertyType<"ObjCProtocolDecl", DeclRef>;
-  def ObjCTypeParamDeclRef :
-    SubclassPropertyType<"ObjCTypeParamDecl", DeclRef>;
   def TagDeclRef :
     SubclassPropertyType<"TagDecl", DeclRef>;
   def TemplateDeclRef :

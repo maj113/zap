@@ -303,13 +303,10 @@ void TextNodeDumper::Visit(const Decl *D) {
   }
 
   if (!isa<FunctionDecl>(*D)) {
-    const auto *MD = dyn_cast<ObjCMethodDecl>(D);
-    if (!MD || !MD->isThisDeclarationADefinition()) {
-      const auto *DC = dyn_cast<DeclContext>(D);
-      if (DC && DC->hasExternalLexicalStorage()) {
-        ColorScope Color(OS, ShowColors, ASTDumpColor::Undeserialized);
-        OS << " <undeserialized declarations>";
-      }
+    const auto *DC = dyn_cast<DeclContext>(D);
+    if (DC && DC->hasExternalLexicalStorage()) {
+      ColorScope Color(OS, ShowColors, ASTDumpColor::Undeserialized);
+      OS << " <undeserialized declarations>";
     }
   }
 
@@ -2063,10 +2060,6 @@ void TextNodeDumper::VisitInjectedClassNameType(
   dumpDeclRef(T->getDecl());
 }
 
-void TextNodeDumper::VisitObjCInterfaceType(const ObjCInterfaceType *T) {
-  dumpDeclRef(T->getDecl());
-}
-
 void TextNodeDumper::VisitPackExpansionType(const PackExpansionType *T) {
   if (auto N = T->getNumExpansions())
     OS << " expansions " << *N;
@@ -2719,158 +2712,6 @@ void TextNodeDumper::VisitFriendTemplateDecl(const FriendTemplateDecl *D) {
   dumpBareTemplateName(D->getFriendTemplateName());
   if (D->isPackExpansion())
     OS << "...";
-}
-
-void TextNodeDumper::VisitObjCIvarDecl(const ObjCIvarDecl *D) {
-  dumpName(D);
-  dumpType(D->getType());
-  if (D->getSynthesize())
-    OS << " synthesize";
-
-  switch (D->getAccessControl()) {
-  case ObjCIvarDecl::None:
-    OS << " none";
-    break;
-  case ObjCIvarDecl::Private:
-    OS << " private";
-    break;
-  case ObjCIvarDecl::Protected:
-    OS << " protected";
-    break;
-  case ObjCIvarDecl::Public:
-    OS << " public";
-    break;
-  case ObjCIvarDecl::Package:
-    OS << " package";
-    break;
-  }
-}
-
-void TextNodeDumper::VisitObjCMethodDecl(const ObjCMethodDecl *D) {
-  if (D->isInstanceMethod())
-    OS << " -";
-  else
-    OS << " +";
-  dumpName(D);
-  dumpType(D->getReturnType());
-
-  if (D->isVariadic())
-    OS << " variadic";
-}
-
-void TextNodeDumper::VisitObjCTypeParamDecl(const ObjCTypeParamDecl *D) {
-  dumpName(D);
-  switch (D->getVariance()) {
-  case ObjCTypeParamVariance::Invariant:
-    break;
-
-  case ObjCTypeParamVariance::Covariant:
-    OS << " covariant";
-    break;
-
-  case ObjCTypeParamVariance::Contravariant:
-    OS << " contravariant";
-    break;
-  }
-
-  if (D->hasExplicitBound())
-    OS << " bounded";
-  dumpType(D->getUnderlyingType());
-}
-
-void TextNodeDumper::VisitObjCCategoryDecl(const ObjCCategoryDecl *D) {
-  dumpName(D);
-  dumpDeclRef(D->getClassInterface());
-  dumpDeclRef(D->getImplementation());
-  for (const auto *P : D->protocols())
-    dumpDeclRef(P);
-}
-
-void TextNodeDumper::VisitObjCCategoryImplDecl(const ObjCCategoryImplDecl *D) {
-  dumpName(D);
-  dumpDeclRef(D->getClassInterface());
-  dumpDeclRef(D->getCategoryDecl());
-}
-
-void TextNodeDumper::VisitObjCProtocolDecl(const ObjCProtocolDecl *D) {
-  dumpName(D);
-
-  for (const auto *Child : D->protocols())
-    dumpDeclRef(Child);
-}
-
-void TextNodeDumper::VisitObjCInterfaceDecl(const ObjCInterfaceDecl *D) {
-  dumpName(D);
-  dumpDeclRef(D->getSuperClass(), "super");
-
-  dumpDeclRef(D->getImplementation());
-  for (const auto *Child : D->protocols())
-    dumpDeclRef(Child);
-}
-
-void TextNodeDumper::VisitObjCImplementationDecl(
-    const ObjCImplementationDecl *D) {
-  dumpName(D);
-  dumpDeclRef(D->getSuperClass(), "super");
-  dumpDeclRef(D->getClassInterface());
-}
-
-void TextNodeDumper::VisitObjCCompatibleAliasDecl(
-    const ObjCCompatibleAliasDecl *D) {
-  dumpName(D);
-  dumpDeclRef(D->getClassInterface());
-}
-
-void TextNodeDumper::VisitObjCPropertyDecl(const ObjCPropertyDecl *D) {
-  dumpName(D);
-  dumpType(D->getType());
-
-  if (D->getPropertyImplementation() == ObjCPropertyDecl::Required)
-    OS << " required";
-  else if (D->getPropertyImplementation() == ObjCPropertyDecl::Optional)
-    OS << " optional";
-
-  ObjCPropertyAttribute::Kind Attrs = D->getPropertyAttributes();
-  if (Attrs != ObjCPropertyAttribute::kind_noattr) {
-    if (Attrs & ObjCPropertyAttribute::kind_readonly)
-      OS << " readonly";
-    if (Attrs & ObjCPropertyAttribute::kind_assign)
-      OS << " assign";
-    if (Attrs & ObjCPropertyAttribute::kind_readwrite)
-      OS << " readwrite";
-    if (Attrs & ObjCPropertyAttribute::kind_retain)
-      OS << " retain";
-    if (Attrs & ObjCPropertyAttribute::kind_copy)
-      OS << " copy";
-    if (Attrs & ObjCPropertyAttribute::kind_nonatomic)
-      OS << " nonatomic";
-    if (Attrs & ObjCPropertyAttribute::kind_atomic)
-      OS << " atomic";
-    if (Attrs & ObjCPropertyAttribute::kind_weak)
-      OS << " weak";
-    if (Attrs & ObjCPropertyAttribute::kind_strong)
-      OS << " strong";
-    if (Attrs & ObjCPropertyAttribute::kind_unsafe_unretained)
-      OS << " unsafe_unretained";
-    if (Attrs & ObjCPropertyAttribute::kind_class)
-      OS << " class";
-    if (Attrs & ObjCPropertyAttribute::kind_direct)
-      OS << " direct";
-    if (Attrs & ObjCPropertyAttribute::kind_getter)
-      dumpDeclRef(D->getGetterMethodDecl(), "getter");
-    if (Attrs & ObjCPropertyAttribute::kind_setter)
-      dumpDeclRef(D->getSetterMethodDecl(), "setter");
-  }
-}
-
-void TextNodeDumper::VisitObjCPropertyImplDecl(const ObjCPropertyImplDecl *D) {
-  dumpName(D->getPropertyDecl());
-  if (D->getPropertyImplementation() == ObjCPropertyImplDecl::Synthesize)
-    OS << " synthesize";
-  else
-    OS << " dynamic";
-  dumpDeclRef(D->getPropertyDecl());
-  dumpDeclRef(D->getPropertyIvarDecl());
 }
 
 void TextNodeDumper::VisitBlockDecl(const BlockDecl *D) {

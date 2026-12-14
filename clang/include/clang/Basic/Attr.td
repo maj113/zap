@@ -114,7 +114,6 @@ def FunctionPointer : SubsetSubject<DeclBase,
 def HasFunctionProto : SubsetSubject<DeclBase,
                                      [{(S->getFunctionType(true) != nullptr &&
                                        isa<FunctionProtoType>(S->getFunctionType())) ||
-                                       isa<ObjCMethodDecl>(S) ||
                                        isa<BlockDecl>(S)}],
                                      "non-K&R-style functions">;
 
@@ -458,30 +457,6 @@ def SubjectMatcherForNamespace : AttrSubjectMatcherRule<"namespace",
                                                         [Namespace]> {
   let LangOpts = [CPlusPlus];
 }
-def SubjectMatcherForObjCInterface : AttrSubjectMatcherRule<"objc_interface",
-                                                            [ObjCInterface]> {
-  let LangOpts = [ObjC];
-}
-def SubjectMatcherForObjCProtocol : AttrSubjectMatcherRule<"objc_protocol",
-                                                           [ObjCProtocol]> {
-  let LangOpts = [ObjC];
-}
-def SubjectMatcherForObjCCategory : AttrSubjectMatcherRule<"objc_category",
-                                                           [ObjCCategory]> {
-  let LangOpts = [ObjC];
-}
-def SubjectMatcherForObjCImplementation :
-    AttrSubjectMatcherRule<"objc_implementation", [ObjCImpl]> {
-  let LangOpts = [ObjC];
-}
-def SubjectMatcherForObjCMethod : AttrSubjectMatcherRule<"objc_method",
-                                                         [ObjCMethod]> {
-  let LangOpts = [ObjC];
-}
-def SubjectMatcherForObjCProperty : AttrSubjectMatcherRule<"objc_property",
-                                                           [ObjCProperty]> {
-  let LangOpts = [ObjC];
-}
 def SubjectMatcherForBlock : AttrSubjectMatcherRule<"block", [Block]> {
   let LangOpts = [BlocksSupported];
 }
@@ -789,7 +764,7 @@ def PatchableFunctionEntry
       TargetSpecificAttr<
           TargetArch<["aarch64", "x86_64"]>> {
   let Spellings = [GCC<"patchable_function_entry">];
-  let Subjects = SubjectList<[Function, ObjCMethod]>;
+  let Subjects = SubjectList<[Function]>;
   let Args = [UnsignedArgument<"Count">, DefaultIntArgument<"Offset", 0>,
               StringArgument<"Section", /* optional */ 1>];
 }
@@ -1117,12 +1092,12 @@ def OSConsumed : InheritableParamAttr {
 
 def OSReturnsRetained : InheritableAttr {
   let Spellings = [Clang<"os_returns_retained">];
-  let Subjects = SubjectList<[Function, ObjCMethod, ObjCProperty, ParmVar]>;
+  let Subjects = SubjectList<[Function, ParmVar]>;
 }
 
 def OSReturnsNotRetained : InheritableAttr {
   let Spellings = [Clang<"os_returns_not_retained">];
-  let Subjects = SubjectList<[Function, ObjCMethod, ObjCProperty, ParmVar]>;
+  let Subjects = SubjectList<[Function, ParmVar]>;
 }
 
 def OSReturnsRetainedOnZero : InheritableAttr {
@@ -1385,7 +1360,7 @@ def Final : InheritableAttr {
 
 def MinSize : InheritableAttr {
   let Spellings = [Clang<"minsize">];
-  let Subjects = SubjectList<[Function, ObjCMethod], ErrorDiag>;
+  let Subjects = SubjectList<[Function], ErrorDiag>;
 }
 
 def FlagEnum : InheritableAttr {
@@ -1411,7 +1386,7 @@ def Format : InheritableAttr {
   let Spellings = [GCC<"format">];
   let Args = [IdentifierArgument<"Type">, IntArgument<"FormatIdx">,
               IntArgument<"FirstArg">];
-  let Subjects = SubjectList<[ObjCMethod, Block, HasFunctionProto]>;
+  let Subjects = SubjectList<[Block, HasFunctionProto]>;
 }
 
 def FormatMatches : InheritableAttr {
@@ -1420,13 +1395,13 @@ def FormatMatches : InheritableAttr {
   let AdditionalMembers = [{
     StringLiteral *getFormatString() const;
   }];
-  let Subjects = SubjectList<[ObjCMethod, Block, HasFunctionProto]>;
+  let Subjects = SubjectList<[Block, HasFunctionProto]>;
 }
 
 def FormatArg : InheritableAttr {
   let Spellings = [GCC<"format_arg">];
   let Args = [ParamIdxArgument<"FormatIdx">];
-  let Subjects = SubjectList<[ObjCMethod, HasFunctionProto]>;
+  let Subjects = SubjectList<[HasFunctionProto]>;
 }
 
 def Callback : InheritableAttr {
@@ -1555,7 +1530,7 @@ def MayAlias : InheritableAttr {
 
 def MIGServerRoutine : InheritableAttr {
   let Spellings = [Clang<"mig_server_routine">];
-  let Subjects = SubjectList<[Function, ObjCMethod, Block]>;
+  let Subjects = SubjectList<[Function, Block]>;
 }
 
 def MSABI : DeclOrTypeAttr {
@@ -1617,7 +1592,7 @@ def ReturnsTwice : InheritableAttr {
 
 def DisableTailCalls : InheritableAttr {
   let Spellings = [Clang<"disable_tail_calls">];
-  let Subjects = SubjectList<[Function, ObjCMethod]>;
+  let Subjects = SubjectList<[Function]>;
   let SimpleHandler = 1;
 }
 def : MutualExclusions<[Naked, DisableTailCalls]>;
@@ -1636,7 +1611,7 @@ def NoCommon : InheritableAttr {
 
 def NoDebug : InheritableAttr {
   let Spellings = [GCC<"nodebug">];
-  let Subjects = SubjectList<[TypedefName, FunctionLike, ObjCMethod, NonParmVar]>;
+  let Subjects = SubjectList<[TypedefName, FunctionLike, NonParmVar]>;
 }
 
 def StandaloneDebug : InheritableAttr {
@@ -1685,7 +1660,7 @@ def : MutualExclusions<[AlwaysInline, NoInline]>;
 
 def NoOutline : DeclOrStmtAttr {
   let Spellings = [Clang<"no_outline">];
-  let Subjects = SubjectList<[Function, ObjCMethod, Block], ErrorDiag>;
+  let Subjects = SubjectList<[Function, Block], ErrorDiag>;
   let SimpleHandler = true;
 }
 
@@ -1711,7 +1686,7 @@ def NoSplitStack : InheritableAttr {
 
 def NonNull : InheritableParamAttr {
   let Spellings = [GCC<"nonnull">];
-  let Subjects = SubjectList<[ObjCMethod, HasFunctionProto, ParmVar], WarnDiag,
+  let Subjects = SubjectList<[HasFunctionProto, ParmVar], WarnDiag,
                              "functions, methods, and parameters">;
   let Args = [VariadicParamIdxArgument<"Args">];
   let AdditionalMembers = [{
@@ -1729,7 +1704,7 @@ def NonNull : InheritableParamAttr {
 
 def ReturnsNonNull : InheritableAttr {
   let Spellings = [GCC<"returns_nonnull">];
-  let Subjects = SubjectList<[ObjCMethod, Function]>;
+  let Subjects = SubjectList<[Function]>;
 }
 
 def CalledOnce : Attr {
@@ -1837,7 +1812,7 @@ def MaybeUndef : InheritableAttr {
 
 def AssumeAligned : InheritableAttr {
   let Spellings = [GCC<"assume_aligned">];
-  let Subjects = SubjectList<[ObjCMethod, Function]>;
+  let Subjects = SubjectList<[Function]>;
   let Args = [ExprArgument<"Alignment">, ExprArgument<"Offset", 1>];
 }
 
@@ -1854,7 +1829,7 @@ def NoReturn : InheritableAttr {
 
 def NoInstrumentFunction : InheritableAttr {
   let Spellings = [GCC<"no_instrument_function">];
-  let Subjects = SubjectList<[Function, ObjCMethod]>;
+  let Subjects = SubjectList<[Function]>;
   let SimpleHandler = 1;
 }
 
@@ -1903,7 +1878,7 @@ def NoUwtable : InheritableAttr {
 
 def OptimizeNone : InheritableAttr {
   let Spellings = [Clang<"optnone">];
-  let Subjects = SubjectList<[Function, ObjCMethod]>;
+  let Subjects = SubjectList<[Function]>;
 }
 
 def Overloadable : Attr {
@@ -2061,7 +2036,7 @@ def SwiftNullability : Attr {
 def SwiftAsyncName : InheritableAttr {
   let Spellings = [GNU<"swift_async_name">];
   let Args = [StringArgument<"Name">];
-  let Subjects = SubjectList<[ObjCMethod, Function], ErrorDiag>;
+  let Subjects = SubjectList<[Function], ErrorDiag>;
 }
 
 def SwiftAttr : DeclOrTypeAttr {
@@ -2073,19 +2048,12 @@ def SwiftAttr : DeclOrTypeAttr {
 def SwiftBridge : InheritableAttr {
   let Spellings = [GNU<"swift_bridge">];
   let Args = [StringArgument<"SwiftType">];
-  let Subjects = SubjectList<[Tag, TypedefName, ObjCInterface, ObjCProtocol],
-                             ErrorDiag>;
+  let Subjects = SubjectList<[Tag, TypedefName], ErrorDiag>;
 }
 
 def SwiftBridgedTypedef : InheritableAttr {
   let Spellings = [GNU<"swift_bridged_typedef">];
   let Subjects = SubjectList<[TypedefName], ErrorDiag>;
-  let SimpleHandler = 1;
-}
-
-def SwiftObjCMembers : Attr {
-  let Spellings = [GNU<"swift_objc_members">];
-  let Subjects = SubjectList<[ObjCInterface], ErrorDiag>;
   let SimpleHandler = 1;
 }
 
@@ -2096,7 +2064,7 @@ def SwiftError : InheritableAttr {
                    ["none", "nonnull_error", "null_result", "zero_result", "nonzero_result"],
                    ["None", "NonNullError", "NullResult", "ZeroResult", "NonZeroResult"]>
   ];
-  let Subjects = SubjectList<[Function, ObjCMethod], ErrorDiag>;
+  let Subjects = SubjectList<[Function], ErrorDiag>;
 }
 
 def SwiftImportAsNonGeneric : InheritableAttr {
@@ -2146,7 +2114,7 @@ def Section : InheritableAttr {
   let Spellings = [GCC<"section">, Declspec<"allocate">];
   let Args = [StringArgument<"Name">];
   let Subjects =
-      SubjectList<[ Function, GlobalVar, ObjCMethod, ObjCProperty ], ErrorDiag>;
+      SubjectList<[Function, GlobalVar ], ErrorDiag>;
 }
 
 // This is used for `__declspec(code_seg("segname"))`, but not for
@@ -2250,7 +2218,7 @@ def SwiftIndirectResult : ParameterABIAttr {
 
 def SwiftAsync : InheritableAttr {
   let Spellings = [Clang<"swift_async">];
-  let Subjects = SubjectList<[Function, ObjCMethod]>;
+  let Subjects = SubjectList<[Function]>;
   let Args = [EnumArgument<"Kind", "Kind", /*is_string=*/false,
                 ["none", "swift_private", "not_swift_private"],
                 ["None", "SwiftPrivate", "NotSwiftPrivate"]>,
@@ -2259,7 +2227,7 @@ def SwiftAsync : InheritableAttr {
 
 def SwiftAsyncError : InheritableAttr {
   let Spellings = [Clang<"swift_async_error">];
-  let Subjects = SubjectList<[Function, ObjCMethod]>;
+  let Subjects = SubjectList<[Function]>;
   let Args = [EnumArgument<"Convention", "ConventionKind", /*is_string=*/false,
               ["none", "nonnull_error", "zero_argument", "nonzero_argument"],
               ["None", "NonNullError", "ZeroArgument", "NonZeroArgument"]>,
@@ -2274,9 +2242,8 @@ def Suppress : DeclOrStmtAttr {
   // but let's make a short list so that to avoid supporting something weird
   // by accident. We can always expand the list later.
   let Subjects = SubjectList<[
-    Stmt, Var, Field, ObjCProperty, Function, ObjCMethod, Record, ObjCInterface,
-    ObjCImplementation, Namespace, Empty
-  ], ErrorDiag, "variables, functions, structs, interfaces, and namespaces">;
+    Stmt, Var, Field, Function, Record, Namespace, Empty
+  ], ErrorDiag, "variables, functions, structs, and namespaces">;
 }
 
 def SysVABI : DeclOrTypeAttr {
@@ -2502,7 +2469,7 @@ def DiagnoseIf : InheritableAttr {
   // to parse function arguments but the attribute is not written in the type
   // position.
   let Spellings = [GNU<"diagnose_if">];
-  let Subjects = SubjectList<[Function, ObjCMethod, ObjCProperty]>;
+  let Subjects = SubjectList<[Function]>;
   let Args = [ExprArgument<"Cond">, StringArgument<"Message">,
               EnumArgument<"DefaultSeverity",
                            "DefaultSeverity",
@@ -2525,12 +2492,6 @@ def NoSpecializations : InheritableAttr {
   let TemplateDependent = 1;
 }
 
-def ArcWeakrefUnavailable : InheritableAttr {
-  let Spellings = [Clang<"objc_arc_weak_reference_unavailable">];
-  let Subjects = SubjectList<[ObjCInterface], ErrorDiag>;
-  let SimpleHandler = 1;
-}
-
 def ObjCGC : TypeAttr {
   let Spellings = [Clang<"objc_gc">];
   let Args = [IdentifierArgument<"Kind">];
@@ -2551,19 +2512,19 @@ def PointerAuth : TypeAttr {
 def Unused : InheritableAttr {
   let Spellings = [CXX11<"", "maybe_unused", 201603>, GCC<"unused">,
                    C23<"", "maybe_unused", 202106>];
-  let Subjects = SubjectList<[Var, Binding, ObjCIvar, Type, Enum, EnumConstant, Label,
-                              Field, ObjCMethod, FunctionLike]>;
+  let Subjects = SubjectList<[Var, Binding, Type, Enum, EnumConstant, Label,
+                              Field, FunctionLike]>;
 }
 
 def Used : InheritableAttr {
   let Spellings = [GCC<"used">];
-  let Subjects = SubjectList<[NonLocalVar, Function, ObjCMethod]>;
+  let Subjects = SubjectList<[NonLocalVar, Function]>;
   let SimpleHandler = 1;
 }
 
 def Retain : InheritableAttr {
   let Spellings = [GCC<"retain">];
-  let Subjects = SubjectList<[NonLocalVar, Function, ObjCMethod]>;
+  let Subjects = SubjectList<[NonLocalVar, Function]>;
   let SimpleHandler = 1;
 }
 
@@ -2630,7 +2591,7 @@ def WarnUnusedResult : InheritableAttr {
                    C23<"", "nodiscard", 202003>,
                    CXX11<"clang", "warn_unused_result">,
                    GCC<"warn_unused_result">];
-  let Subjects = SubjectList<[ObjCMethod, Enum, Record, FunctionLike, TypedefName]>;
+  let Subjects = SubjectList<[Enum, Record, FunctionLike, TypedefName]>;
   let Args = [StringArgument<"Message", 1>];
   let AdditionalMembers = [{
     // Check whether this the C++11 nodiscard version, even in non C++11
@@ -3062,7 +3023,7 @@ def GCCStruct : InheritableAttr {
 
 def DLLExport : InheritableAttr, TargetSpecificAttr<TargetHasDLLImportExport> {
   let Spellings = [Declspec<"dllexport">, GCC<"dllexport">];
-  let Subjects = SubjectList<[Function, Var, CXXRecord, ObjCInterface]>;
+  let Subjects = SubjectList<[Function, Var, CXXRecord]>;
 }
 
 def DLLExportOnDecl : InheritableAttr, TargetSpecificAttr<TargetHasDLLImportExport> {
@@ -3084,7 +3045,7 @@ def DLLExportStaticLocal : InheritableAttr, TargetSpecificAttr<TargetHasDLLImpor
 
 def DLLImport : InheritableAttr, TargetSpecificAttr<TargetHasDLLImportExport> {
   let Spellings = [Declspec<"dllimport">, GCC<"dllimport">];
-  let Subjects = SubjectList<[Function, Var, CXXRecord, ObjCInterface]>;
+  let Subjects = SubjectList<[Function, Var, CXXRecord]>;
 
   let AdditionalMembers = [{
 private:
@@ -3303,13 +3264,13 @@ def : MutualExclusions<[NoDestroy, AlwaysDestroy]>;
 
 def SpeculativeLoadHardening : InheritableAttr {
   let Spellings = [Clang<"speculative_load_hardening">];
-  let Subjects = SubjectList<[Function, ObjCMethod], ErrorDiag>;
+  let Subjects = SubjectList<[Function], ErrorDiag>;
   let SimpleHandler = 1;
 }
 
 def NoSpeculativeLoadHardening : InheritableAttr {
   let Spellings = [Clang<"no_speculative_load_hardening">];
-  let Subjects = SubjectList<[Function, ObjCMethod], ErrorDiag>;
+  let Subjects = SubjectList<[Function], ErrorDiag>;
   let SimpleHandler = 1;
 }
 def : MutualExclusions<[SpeculativeLoadHardening, NoSpeculativeLoadHardening]>;
@@ -3383,14 +3344,14 @@ def Builtin : InheritableAttr {
 
 def EnforceTCB : InheritableAttr {
   let Spellings = [Clang<"enforce_tcb">];
-  let Subjects = SubjectList<[Function, ObjCMethod]>;
+  let Subjects = SubjectList<[Function]>;
   let Args = [StringArgument<"TCBName">];
   bit InheritEvenIfAlreadyPresent = 1;
 }
 
 def EnforceTCBLeaf : InheritableAttr {
   let Spellings = [Clang<"enforce_tcb_leaf">];
-  let Subjects = SubjectList<[Function, ObjCMethod]>;
+  let Subjects = SubjectList<[Function]>;
   let Args = [StringArgument<"TCBName">];
   bit InheritEvenIfAlreadyPresent = 1;
 }

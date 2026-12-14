@@ -17,7 +17,6 @@
 #include "clang/AST/Attr.h"
 #include "clang/AST/ComputeDependence.h"
 #include "clang/AST/DeclCXX.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/DependenceFlags.h"
 #include "clang/AST/EvaluatedExprVisitor.h"
@@ -862,24 +861,6 @@ void PredefinedExpr::printName(raw_ostream &OS, PredefinedIdentKind IK,
         return;
       }
     llvm_unreachable("CapturedDecl not inside a function or method");
-  }
-  if (const ObjCMethodDecl *MD = dyn_cast<ObjCMethodDecl>(CurrentDecl)) {
-    OS << (MD->isInstanceMethod() ? '-' : '+');
-    OS << '[';
-
-    // For incorrect code, there might not be an ObjCInterfaceDecl.  Do
-    // a null check to avoid a crash.
-    if (const ObjCInterfaceDecl *ID = MD->getClassInterface())
-      OS << *ID;
-
-    if (const ObjCCategoryImplDecl *CID =
-        dyn_cast<ObjCCategoryImplDecl>(MD->getDeclContext()))
-      OS << '(' << *CID << ')';
-
-    OS <<  ' ';
-    MD->getSelector().print(OS);
-    OS <<  ']';
-    return;
   }
   if (isa<TranslationUnitDecl>(CurrentDecl) &&
       IK == PredefinedIdentKind::PrettyFunction) {
@@ -1792,16 +1773,6 @@ bool CastExpr::CastConsistency() const {
     assert(!path_empty() && "Cast kind should have a base path!");
     break;
 
-  case CK_CPointerToObjCPointerCast:
-    assert(getType()->isObjCObjectPointerType());
-    assert(getSubExpr()->getType()->isPointerType());
-    goto CheckNoBasePath;
-
-  case CK_BlockPointerToObjCPointerCast:
-    assert(getType()->isObjCObjectPointerType());
-    assert(getSubExpr()->getType()->isBlockPointerType());
-    goto CheckNoBasePath;
-
   case CK_ReinterpretMemberPointer:
     assert(getType()->isMemberPointerType());
     assert(getSubExpr()->getType()->isMemberPointerType());
@@ -1809,11 +1780,9 @@ bool CastExpr::CastConsistency() const {
 
   case CK_BitCast:
     // Arbitrary casts to C pointer types count as bitcasts.
-    // Otherwise, we should only have block and ObjC pointer casts
+    // Otherwise, we should only have block pointer casts
     // here if they stay within the type kind.
     if (!getType()->isPointerType()) {
-      assert(getType()->isObjCObjectPointerType() ==
-             getSubExpr()->getType()->isObjCObjectPointerType());
       assert(getType()->isBlockPointerType() ==
              getSubExpr()->getType()->isBlockPointerType());
     }
@@ -1821,15 +1790,11 @@ bool CastExpr::CastConsistency() const {
 
   case CK_AnyPointerToBlockPointerCast:
     assert(getType()->isBlockPointerType());
-    assert(getSubExpr()->getType()->isAnyPointerType() &&
+    assert(getSubExpr()->getType()->isPointerType() &&
            !getSubExpr()->getType()->isBlockPointerType());
     goto CheckNoBasePath;
 
   case CK_CopyAndAutoreleaseBlockObject:
-    assert(getType()->isBlockPointerType());
-    assert(getSubExpr()->getType()->isBlockPointerType());
-    goto CheckNoBasePath;
-
   case CK_FunctionToPointerDecay:
     assert(getType()->isPointerType());
     assert(getSubExpr()->getType()->isFunctionType());
@@ -1864,7 +1829,6 @@ bool CastExpr::CastConsistency() const {
   case CK_IntegralToFloating:
   case CK_FloatingToIntegral:
   case CK_FloatingCast:
-  case CK_ObjCObjectLValueCast:
   case CK_FloatingRealToComplex:
   case CK_FloatingComplexToReal:
   case CK_FloatingComplexCast:
@@ -1873,10 +1837,6 @@ bool CastExpr::CastConsistency() const {
   case CK_IntegralComplexToReal:
   case CK_IntegralComplexCast:
   case CK_IntegralComplexToFloatingComplex:
-  case CK_ARCProduceObject:
-  case CK_ARCConsumeObject:
-  case CK_ARCReclaimReturnedObject:
-  case CK_ARCExtendBlockObject:
   case CK_FloatingToFixedPoint:
   case CK_FixedPointToFloating:
   case CK_FixedPointCast:
@@ -3440,8 +3400,7 @@ bool Expr::isConstantInitializer(ASTContext &Ctx, bool IsForRef,
         CE->getCastKind() == CK_ConstructorConversion ||
         CE->getCastKind() == CK_NonAtomicToAtomic ||
         CE->getCastKind() == CK_AtomicToNonAtomic ||
-        CE->getCastKind() == CK_NullToPointer ||
-        CE->getCastKind() == CK_ARCReclaimReturnedObject)
+        CE->getCastKind() == CK_NullToPointer)
       return CE->getSubExpr()->isConstantInitializer(Ctx, false, Culprit);
 
     break;

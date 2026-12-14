@@ -18,7 +18,6 @@
 #include "clang/AST/Attr.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
@@ -41,8 +40,8 @@ namespace UnsupportedItaniumManglingKind =
 namespace {
 
 static bool isLocalContainerContext(const DeclContext *DC) {
-  return isa<FunctionDecl, ObjCMethodDecl, BlockDecl, CXXExpansionStmtDecl,
-             TopLevelStmtDecl>(DC);
+  return isa<FunctionDecl, BlockDecl, CXXExpansionStmtDecl, TopLevelStmtDecl>(
+      DC);
 }
 
 static const FunctionDecl *getStructor(const FunctionDecl *fn) {
@@ -519,8 +518,6 @@ private:
   void mangleOperatorName(OverloadedOperatorKind OO, unsigned Arity);
   void mangleQualifiers(Qualifiers Quals, const DependentAddressSpaceType *DAST = nullptr);
   void mangleRefQualifier(RefQualifierKind RefQualifier);
-
-  void mangleObjCMethodName(const ObjCMethodDecl *MD);
 
   // Declare manglers for every type class.
 #define ABSTRACT_TYPE(CLASS, PARENT)
@@ -1574,15 +1571,6 @@ void CXXNameMangler::mangleUnqualifiedName(
       break;
     }
 
-    // Class extensions have no name as a category, and it's possible
-    // for them to be the semantic parent of certain declarations
-    // (primarily, tag decls defined within declarations).  Such
-    // declarations will always have internal linkage, so the name
-    // doesn't really matter, but we shouldn't crash on them.  For
-    // safety, just handle all ObjC containers here.
-    if (isa<ObjCContainerDecl>(ND))
-      break;
-
     // We must have an anonymous struct.
     const TagDecl *TD = cast<TagDecl>(ND);
     if (const TypedefNameDecl *D = TD->getTypedefNameForAnonDecl()) {
@@ -1833,9 +1821,7 @@ void CXXNameMangler::mangleLocalName(GlobalDecl GD,
   {
     AbiTagState LocalAbiTags(AbiTags);
 
-    if (const ObjCMethodDecl *MD = dyn_cast<ObjCMethodDecl>(DC)) {
-      mangleObjCMethodName(MD);
-    } else if (const BlockDecl *BD = dyn_cast<BlockDecl>(DC)) {
+    if (const BlockDecl *BD = dyn_cast<BlockDecl>(DC)) {
       mangleBlockForPrefix(BD);
     } else if (const auto *TLSD = dyn_cast<TopLevelStmtDecl>(DC)) {
       mangleTopLevelStmtEncoding(TLSD);
@@ -2424,10 +2410,6 @@ bool CXXNameMangler::mangleUnresolvedTypeOrSimpleId(QualType Ty,
   case Type::Auto:
   case Type::DeducedTemplateSpecialization:
   case Type::PackExpansion:
-  case Type::ObjCObject:
-  case Type::ObjCInterface:
-  case Type::ObjCObjectPointer:
-  case Type::ObjCTypeParam:
   case Type::Atomic:
   case Type::MacroQualified:
   case Type::BitInt:
@@ -2930,15 +2912,9 @@ void CXXNameMangler::mangleRefQualifier(RefQualifierKind RefQualifier) {
   }
 }
 
-void CXXNameMangler::mangleObjCMethodName(const ObjCMethodDecl *MD) {
-  Context.mangleObjCMethodNameAsSourceName(MD, Out);
-}
-
 static bool isTypeSubstitutable(Qualifiers Quals, const Type *Ty,
                                 ASTContext &Ctx) {
   if (Quals)
-    return true;
-  if (Ty->isSpecificBuiltinType(BuiltinType::ObjCSel))
     return true;
   // From Clang 18.0 we correctly treat SVE types as substitution candidates.
   if (Ty->isSVESizelessBuiltinType() &&
@@ -3295,15 +3271,6 @@ void CXXNameMangler::mangleType(const BuiltinType *T) {
   case BuiltinType::Dependent:
     if (!NullOut)
       llvm_unreachable("mangling a placeholder type");
-    break;
-  case BuiltinType::ObjCId:
-    Out << "11objc_object";
-    break;
-  case BuiltinType::ObjCClass:
-    Out << "10objc_class";
-    break;
-  case BuiltinType::ObjCSel:
-    Out << "13objc_selector";
     break;
   // The SVE types are effectively target-specific.  The mangling scheme
   // is defined in the appendices to the Procedure Call Standard for the
@@ -3727,10 +3694,6 @@ void CXXNameMangler::mangleType(const PointerType *T) {
   Out << 'P';
   mangleType(T->getPointeeType());
 }
-void CXXNameMangler::mangleType(const ObjCObjectPointerType *T) {
-  Out << 'P';
-  mangleType(T->getPointeeType());
-}
 
 // <type> ::= R <type>   # reference-to
 void CXXNameMangler::mangleType(const LValueReferenceType *T) {
@@ -4093,38 +4056,6 @@ void CXXNameMangler::mangleType(const PackIndexingType *T) {
   Out << "Dy";
   mangleType(T->getPattern());
   mangleExpression(T->getIndexExpr());
-}
-
-void CXXNameMangler::mangleType(const ObjCInterfaceType *T) {
-  mangleSourceName(T->getDecl()->getIdentifier());
-}
-
-void CXXNameMangler::mangleType(const ObjCObjectType *T) {
-  // Treat __kindof as a vendor extended type qualifier.
-  if (T->isKindOfType())
-    Out << "U8__kindof";
-
-  if (!T->qual_empty()) {
-    // Mangle protocol qualifiers.
-    SmallString<64> QualStr;
-    llvm::raw_svector_ostream QualOS(QualStr);
-    QualOS << "objcproto";
-    for (const auto *I : T->quals()) {
-      StringRef name = I->getName();
-      QualOS << name.size() << name;
-    }
-    mangleVendorQualifier(QualStr);
-  }
-
-  mangleType(T->getBaseType());
-
-  if (T->isSpecialized()) {
-    // Mangle type arguments as I <type>+ E
-    Out << 'I';
-    for (auto typeArg : T->getTypeArgs())
-      mangleType(typeArg);
-    Out << 'E';
-  }
 }
 
 void CXXNameMangler::mangleType(const BlockPointerType *T) {

@@ -686,7 +686,7 @@ static bool EvaluateUnaryTypeTrait(Sema &Self, TypeTrait UTT,
       return false;
     return T->isIncompleteArrayType();
   case UTT_IsPointer:
-    return T->isAnyPointerType();
+    return T->isPointerType();
   case UTT_IsLvalueReference:
     return T->isLValueReferenceType();
   case UTT_IsRvalueReference:

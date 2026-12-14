@@ -13,7 +13,6 @@
 #include "clang/AST/Expr.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/DeclCXX.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/ExprCXX.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -536,7 +535,6 @@ static Cl::Kinds ClassifyMemberExpr(ASTContext &Ctx, const MemberExpr *E) {
     // *E1 is an lvalue
     if (E->isArrow())
       return Cl::CL_LValue;
-    Expr *Base = E->getBase()->IgnoreParenImpCasts();
     return ClassifyInternal(Ctx, E->getBase());
   }
 

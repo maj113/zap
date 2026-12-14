@@ -11,7 +11,6 @@
 
 #include "clang/AST/Type.h"
 #include "clang/AST/AbstractBasicWriter.h"
-#include "clang/AST/DeclObjC.h"
 
 namespace clang {
 namespace serialization {

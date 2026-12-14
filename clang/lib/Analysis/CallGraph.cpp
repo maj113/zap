@@ -13,7 +13,6 @@
 #include "clang/Analysis/CallGraph.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclBase.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/Stmt.h"
 #include "clang/AST/StmtVisitor.h"
@@ -182,7 +181,7 @@ void CallGraph::addNodesForVarInit(VarDecl *VD) {
 }
 
 CallGraphNode *CallGraph::getOrInsertNode(Decl *F) {
-  if (F && !isa<ObjCMethodDecl>(F))
+  if (F)
     F = F->getCanonicalDecl();
 
   std::unique_ptr<CallGraphNode> &Node = FunctionMap[F];

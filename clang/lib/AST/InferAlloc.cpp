@@ -27,7 +27,7 @@ typeContainsPointer(QualType T,
                     llvm::SmallPtrSet<const RecordDecl *, 4> &VisitedRD,
                     bool &IncompleteType) {
   QualType CanonicalType = T.getCanonicalType();
-  if (CanonicalType->isAnyPointerType() || CanonicalType->isReferenceType() ||
+  if (CanonicalType->isPointerType() || CanonicalType->isReferenceType() ||
       CanonicalType->isMemberFunctionPointerType() ||
       CanonicalType->isBlockPointerType())
     return true; // base case

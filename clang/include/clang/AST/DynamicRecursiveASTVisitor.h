@@ -190,12 +190,6 @@ public:
   /// otherwise (including when the argument is a Null type location).
   virtual bool TraverseTypeLoc(TypeLoc TL, bool TraverseQualifier = true);
 
-  /// Recursively visit an Objective-C protocol reference with location
-  /// information.
-  ///
-  /// \returns false if the visitation was terminated early, true otherwise.
-  virtual bool TraverseObjCProtocolLoc(ObjCProtocolLoc ProtocolLoc);
-
   /// Traverse a concept (requirement).
   virtual bool TraverseTypeConstraint(const TypeConstraint *C);
   virtual bool TraverseConceptRequirement(MaybeConst<concepts::Requirement> *R);

@@ -15,7 +15,6 @@
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclGroup.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/OperationKinds.h"
@@ -350,8 +349,6 @@ til::SExpr *SExprBuilder::translate(const Stmt *S, CallingContext *Ctx) {
 static const ParmVarDecl *getCanonicalParamDecl(const Decl *D, unsigned I) {
   if (const auto *FD = dyn_cast<FunctionDecl>(D))
     return FD->getCanonicalDecl()->getParamDecl(I);
-  if (const auto *MD = dyn_cast<ObjCMethodDecl>(D))
-    return MD->getCanonicalDecl()->getParamDecl(I);
   if (const auto *DD = dyn_cast<DeclaratorDecl>(D)) {
     if (auto *TSI = DD->getTypeSourceInfo()) {
       TypeLoc TL = TSI->getTypeLoc();
@@ -411,7 +408,7 @@ static bool hasAnyPointerType(const til::SExpr *E) {
   if (isa<til::BinaryOp>(E))
     return true;
   QualType T = getSExprType(E);
-  return !T.isNull() && T->isAnyPointerType();
+  return !T.isNull() && T->isPointerType();
 }
 
 til::SExpr *SExprBuilder::translateDeclRefExpr(const DeclRefExpr *DRE,
@@ -427,8 +424,6 @@ til::SExpr *SExprBuilder::translateDeclRefExpr(const DeclRefExpr *DRE,
       bool Match = false;
       if (const auto *FD = dyn_cast<FunctionDecl>(D))
         Match = (FD->getCanonicalDecl() == Canonical);
-      else if (const auto *MD = dyn_cast<ObjCMethodDecl>(D))
-        Match = (MD->getCanonicalDecl() == Canonical);
       else if (getCanonicalParamDecl(Canonical, I) == PV->getCanonicalDecl())
         Match = true;
       else
@@ -511,7 +506,7 @@ til::SExpr *SExprBuilder::translateFieldOwner(const RecordDecl *Owner,
     // objects, left by stripping its decay to a pointer, is its element.
     const Expr *Inner = E->IgnoreParenImpCasts();
     QualType T = Inner->getType();
-    bool Pointer = T->isAnyPointerType();
+    bool Pointer = T->isPointerType();
     if (Pointer)
       T = T->getPointeeType();
     else if (const auto *AT = T->getAsArrayTypeUnsafe())

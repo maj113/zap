@@ -2938,8 +2938,6 @@ void ThreadSafetyAnalyzer::runAnalysis(AnalysisDeclContext &AC) {
     ArrayRef<ParmVarDecl *> Params;
     if (CurrentFunction)
       Params = CurrentFunction->getCanonicalDecl()->parameters();
-    else if (auto CurrentMethod = dyn_cast<ObjCMethodDecl>(D))
-      Params = CurrentMethod->getCanonicalDecl()->parameters();
     else
       llvm_unreachable("Unknown function kind");
     for (const ParmVarDecl *Param : Params) {

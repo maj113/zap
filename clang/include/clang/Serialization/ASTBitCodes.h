@@ -44,7 +44,7 @@ namespace serialization {
 /// Version 4 of AST files also requires that the version control branch and
 /// revision match exactly, since there is no backward compatibility of
 /// AST files at this time.
-const unsigned VERSION_MAJOR = 45;
+const unsigned VERSION_MAJOR = 46;
 
 /// AST file minor version number supported by this version of
 /// Clang.
@@ -527,22 +527,11 @@ enum ASTRecordTypes {
   /// which stores information about \#line directives.
   SOURCE_MANAGER_LINE_TABLE = 40,
 
-  /// Record code for map of Objective-C class definition IDs to the
-  /// ObjC categories in a module that are attached to that class.
-  OBJC_CATEGORIES_MAP = 41,
-
   /// Record code for a file sorted array of DeclIDs in a module.
   FILE_SORTED_DECLS = 42,
 
   // ID 44 used to be a table of merged canonical declarations.
   // ID 45 used to be a list of declaration IDs of local redeclarations.
-
-  /// Record code for the array of Objective-C categories (including
-  /// extensions).
-  ///
-  /// This array can only be interpreted properly using the Objective-C
-  /// categories map.
-  OBJC_CATEGORIES = 46,
 
   /// Record code for the table of offsets of each macro ID.
   ///
@@ -753,15 +742,6 @@ enum PredefinedTypeIDs {
   /// The C++ 'char32_t' type.
   PREDEF_TYPE_CHAR32_ID = 25,
 
-  /// The ObjC 'id' type.
-  PREDEF_TYPE_OBJC_ID = 26,
-
-  /// The ObjC 'Class' type.
-  PREDEF_TYPE_OBJC_CLASS = 27,
-
-  /// The ObjC 'SEL' type.
-  PREDEF_TYPE_OBJC_SEL = 28,
-
   /// The 'unknown any' placeholder type.
   PREDEF_TYPE_UNKNOWN_ANY = 29,
 
@@ -935,21 +915,12 @@ enum SpecialTypeIDs {
   /// C sigjmp_buf typedef type
   SPECIAL_TYPE_SIGJMP_BUF = 3,
 
-  /// Objective-C "id" redefinition type
-  SPECIAL_TYPE_OBJC_ID_REDEFINITION = 4,
-
-  /// Objective-C "Class" redefinition type
-  SPECIAL_TYPE_OBJC_CLASS_REDEFINITION = 5,
-
-  /// Objective-C "SEL" redefinition type
-  SPECIAL_TYPE_OBJC_SEL_REDEFINITION = 6,
-
   /// C ucontext_t typedef type
-  SPECIAL_TYPE_UCONTEXT_T = 7
+  SPECIAL_TYPE_UCONTEXT_T = 4
 };
 
 /// The number of special type IDs.
-const unsigned NumSpecialTypeIDs = 8;
+const unsigned NumSpecialTypeIDs = 5;
 
 /// Record of updates for a declaration that was modified after
 /// being deserialized. This can occur within DECLTYPES_BLOCK_ID.
@@ -983,39 +954,6 @@ enum DeclCode {
 
   /// A FunctionDecl record.
   DECL_FUNCTION,
-
-  /// A ObjCMethodDecl record.
-  DECL_OBJC_METHOD,
-
-  /// A ObjCInterfaceDecl record.
-  DECL_OBJC_INTERFACE,
-
-  /// A ObjCProtocolDecl record.
-  DECL_OBJC_PROTOCOL,
-
-  /// A ObjCIvarDecl record.
-  DECL_OBJC_IVAR,
-
-  /// A ObjCAtDefsFieldDecl record.
-  DECL_OBJC_AT_DEFS_FIELD,
-
-  /// A ObjCCategoryDecl record.
-  DECL_OBJC_CATEGORY,
-
-  /// A ObjCCategoryImplDecl record.
-  DECL_OBJC_CATEGORY_IMPL,
-
-  /// A ObjCImplementationDecl record.
-  DECL_OBJC_IMPLEMENTATION,
-
-  /// A ObjCCompatibleAliasDecl record.
-  DECL_OBJC_COMPATIBLE_ALIAS,
-
-  /// A ObjCPropertyDecl record.
-  DECL_OBJC_PROPERTY,
-
-  /// A ObjCPropertyImplDecl record.
-  DECL_OBJC_PROPERTY_IMPL,
 
   /// A FieldDecl record.
   DECL_FIELD,
@@ -1211,9 +1149,6 @@ enum DeclCode {
 
   /// A RequiresExprBodyDecl record.
   DECL_REQUIRES_EXPR_BODY,
-
-  /// An ObjCTypeParamDecl record.
-  DECL_OBJC_TYPE_PARAM,
 
   /// A PragmaCommentDecl record.
   DECL_PRAGMA_COMMENT,
@@ -1627,45 +1562,6 @@ enum FriendTemplateDeclKind {
 /// Kinds of cleanup objects owned by ExprWithCleanups.
 enum CleanupObjectKind { COK_Block, COK_CompoundLiteral };
 
-/// Describes the categories of an Objective-C class.
-struct ObjCCategoriesInfo {
-  // The ID of the definition. Use unaligned_decl_id_t to keep
-  // ObjCCategoriesInfo 32-bit aligned.
-  unaligned_decl_id_t DefinitionID;
-
-  // Offset into the array of category lists.
-  unsigned Offset;
-
-  ObjCCategoriesInfo() = default;
-  ObjCCategoriesInfo(LocalDeclID ID, unsigned Offset)
-      : DefinitionID(ID.getRawValue()), Offset(Offset) {}
-
-  DeclID getDefinitionID() const { return DefinitionID; }
-
-  friend bool operator<(const ObjCCategoriesInfo &X,
-                        const ObjCCategoriesInfo &Y) {
-    return X.getDefinitionID() < Y.getDefinitionID();
-  }
-
-  friend bool operator>(const ObjCCategoriesInfo &X,
-                        const ObjCCategoriesInfo &Y) {
-    return X.getDefinitionID() > Y.getDefinitionID();
-  }
-
-  friend bool operator<=(const ObjCCategoriesInfo &X,
-                         const ObjCCategoriesInfo &Y) {
-    return X.getDefinitionID() <= Y.getDefinitionID();
-  }
-
-  friend bool operator>=(const ObjCCategoriesInfo &X,
-                         const ObjCCategoriesInfo &Y) {
-    return X.getDefinitionID() >= Y.getDefinitionID();
-  }
-};
-
-static_assert(alignof(ObjCCategoriesInfo) <= 4);
-static_assert(std::is_standard_layout_v<ObjCCategoriesInfo> &&
-              std::is_trivial_v<ObjCCategoriesInfo>);
 
 /// A key used when looking up entities by \ref DeclarationName.
 ///

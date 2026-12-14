@@ -16,7 +16,6 @@
 #include "clang/AST/Availability.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/DynamicRecursiveASTVisitor.h"
 #include "clang/AST/Expr.h"
@@ -195,7 +194,7 @@ static bool threadSafetyCheckIsPointer(Sema &S, const Decl *D,
                                        const ParsedAttr &AL) {
   const auto *VD = cast<ValueDecl>(D);
   QualType QT = VD->getType();
-  if (QT->isAnyPointerType())
+  if (QT->isPointerType())
     return true;
 
   if (const auto *RD = QT->getAsRecordDecl()) {
@@ -1291,13 +1290,13 @@ bool Sema::isValidPointerAttrType(QualType T, bool RefOkay) {
     if (UD->hasAttr<TransparentUnionAttr>()) {
       for (const auto *I : UD->fields()) {
         QualType QT = I->getType();
-        if (QT->isAnyPointerType() || QT->isBlockPointerType())
+        if (QT->isPointerType() || QT->isBlockPointerType())
           return true;
       }
     }
   }
 
-  return T->isAnyPointerType() || T->isBlockPointerType();
+  return T->isPointerType() || T->isBlockPointerType();
 }
 
 static bool attrNonNullArgCheck(Sema &S, QualType T, const ParsedAttr &AL,
@@ -1587,7 +1586,7 @@ static void handleOwnershipAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
     switch (K) {
       case OwnershipAttr::Takes:
       case OwnershipAttr::Holds:
-        if (!T->isAnyPointerType() && !T->isBlockPointerType())
+        if (!T->isPointerType() && !T->isBlockPointerType())
           Err = 0;
         break;
       case OwnershipAttr::Returns:
@@ -1802,7 +1801,7 @@ static void handleTLSModelAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
 
 static void handleRestrictAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   QualType ResultType = getFunctionOrMethodResultType(D);
-  if (!ResultType->isAnyPointerType() && !ResultType->isBlockPointerType()) {
+  if (!ResultType->isPointerType() && !ResultType->isBlockPointerType()) {
     S.Diag(AL.getLoc(), diag::warn_attribute_return_pointers_only)
         << AL << getFunctionOrMethodResultSourceRange(D);
     return;
@@ -2117,14 +2116,8 @@ void clang::inferNoReturnAttr(Sema &S, Decl *D) {
 static void handleNoReturnAttr(Sema &S, Decl *D, const ParsedAttr &Attrs) {
   if (hasDeclarator(D)) return;
 
-  if (!isa<ObjCMethodDecl>(D)) {
-    S.Diag(Attrs.getLoc(), diag::warn_attribute_wrong_decl_type)
-        << Attrs << Attrs.isRegularKeywordAttribute()
-        << ExpectedFunctionOrMethod;
-    return;
-  }
-
-  D->addAttr(::new (S.Context) NoReturnAttr(S.Context, Attrs));
+  S.Diag(Attrs.getLoc(), diag::warn_attribute_wrong_decl_type)
+      << Attrs << Attrs.isRegularKeywordAttribute() << ExpectedFunctionOrMethod;
 }
 
 static void handleStandardNoReturnAttr(Sema &S, Decl *D, const ParsedAttr &A) {
@@ -2880,7 +2873,7 @@ static void handleVisibilityAttr(Sema &S, Decl *D, const ParsedAttr &AL,
   }
 
   // 'type_visibility' can only go on a type or namespace.
-  if (isTypeVisibility && !(isa<TagDecl>(D) || isa<ObjCInterfaceDecl>(D) ||
+  if (isTypeVisibility && !(isa<TagDecl>(D) ||
                             isa<NamespaceDecl>(D))) {
     S.Diag(AL.getRange().getBegin(), diag::err_attribute_wrong_decl_type)
         << AL << AL.isRegularKeywordAttribute() << ExpectedTypeOrNamespace;
@@ -2970,11 +2963,6 @@ static void handleSentinelAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
       S.Diag(AL.getLoc(), diag::warn_attribute_sentinel_not_variadic) << 0;
       return;
     }
-  } else if (const auto *MD = dyn_cast<ObjCMethodDecl>(D)) {
-    if (!MD->isVariadic()) {
-      S.Diag(AL.getLoc(), diag::warn_attribute_sentinel_not_variadic) << 0;
-      return;
-    }
   } else if (const auto *BD = dyn_cast<BlockDecl>(D)) {
     if (!BD->isVariadic()) {
       S.Diag(AL.getLoc(), diag::warn_attribute_sentinel_not_variadic) << 1;
@@ -3019,12 +3007,6 @@ static void handleWarnUnusedResult(Sema &S, Decl *D, const ParsedAttr &AL) {
     S.Diag(AL.getLoc(), diag::warn_attribute_void_function_method) << AL << 0;
     return;
   }
-  if (const auto *MD = dyn_cast<ObjCMethodDecl>(D))
-    if (MD->getReturnType()->isVoidType()) {
-      S.Diag(AL.getLoc(), diag::warn_attribute_void_function_method) << AL << 1;
-      return;
-    }
-
   StringRef Str;
   if (AL.isStandardAttributeSyntax()) {
     // If this is spelled [[clang::warn_unused_result]] we look for an optional
@@ -3077,9 +3059,8 @@ static void handleWeakImportAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
     if (isDef)
       S.Diag(AL.getLoc(), diag::warn_attribute_invalid_on_definition)
         << "weak_import";
-    else if (isa<ObjCPropertyDecl>(D) || isa<ObjCMethodDecl>(D) ||
-             (S.Context.getTargetInfo().getTriple().isOSDarwin() &&
-              (isa<ObjCInterfaceDecl>(D) || isa<EnumDecl>(D)))) {
+    else if ((S.Context.getTargetInfo().getTriple().isOSDarwin() &&
+              (isa<EnumDecl>(D)))) {
       // Nothing to warn about here.
     } else
       S.Diag(AL.getLoc(), diag::warn_attribute_wrong_decl_type)
@@ -3187,11 +3168,6 @@ static void handleSectionAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   SectionAttr *NewAttr = S.mergeSectionAttr(D, AL, Str);
   if (NewAttr) {
     D->addAttr(NewAttr);
-    if (isa<FunctionDecl, FunctionTemplateDecl, ObjCMethodDecl,
-            ObjCPropertyDecl>(D))
-      S.UnifySection(NewAttr->getName(),
-                     ASTContext::PSF_Execute | ASTContext::PSF_Read,
-                     cast<NamedDecl>(D));
   }
 }
 
@@ -4300,7 +4276,7 @@ void Sema::AddAlignValueAttr(Decl *D, const AttributeCommonInfo &CI, Expr *E) {
   else
     llvm_unreachable("Unknown decl type for align_value");
 
-  if (!T->isDependentType() && !T->isAnyPointerType() &&
+  if (!T->isDependentType() && !T->isPointerType() &&
       !T->isReferenceType() && !T->isMemberPointerType()) {
     Diag(AttrLoc, diag::warn_attribute_pointer_or_reference_only)
         << CI << T << D->getSourceRange();
@@ -4988,78 +4964,13 @@ static void handleGNUInlineAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
 static void handleCallConvAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   if (hasDeclarator(D)) return;
 
-  // Diagnostic is emitted elsewhere: here we store the (valid) AL
-  // in the Decl node for syntactic reasoning, e.g., pretty-printing.
+  // Declarations without a declarator cannot take a calling convention.
   CallingConv CC;
   if (S.CheckCallingConvAttr(AL, CC))
     return;
 
-  if (!isa<ObjCMethodDecl>(D)) {
-    S.Diag(AL.getLoc(), diag::warn_attribute_wrong_decl_type)
-        << AL << AL.isRegularKeywordAttribute() << ExpectedFunctionOrMethod;
-    return;
-  }
-
-  switch (AL.getKind()) {
-  case ParsedAttr::AT_FastCall:
-    D->addAttr(::new (S.Context) FastCallAttr(S.Context, AL));
-    return;
-  case ParsedAttr::AT_StdCall:
-    D->addAttr(::new (S.Context) StdCallAttr(S.Context, AL));
-    return;
-  case ParsedAttr::AT_ThisCall:
-    D->addAttr(::new (S.Context) ThisCallAttr(S.Context, AL));
-    return;
-  case ParsedAttr::AT_CDecl:
-    D->addAttr(::new (S.Context) CDeclAttr(S.Context, AL));
-    return;
-  case ParsedAttr::AT_Pascal:
-    D->addAttr(::new (S.Context) PascalAttr(S.Context, AL));
-    return;
-  case ParsedAttr::AT_SwiftCall:
-    D->addAttr(::new (S.Context) SwiftCallAttr(S.Context, AL));
-    return;
-  case ParsedAttr::AT_SwiftAsyncCall:
-    D->addAttr(::new (S.Context) SwiftAsyncCallAttr(S.Context, AL));
-    return;
-  case ParsedAttr::AT_VectorCall:
-    D->addAttr(::new (S.Context) VectorCallAttr(S.Context, AL));
-    return;
-  case ParsedAttr::AT_MSABI:
-    D->addAttr(::new (S.Context) MSABIAttr(S.Context, AL));
-    return;
-  case ParsedAttr::AT_SysVABI:
-    D->addAttr(::new (S.Context) SysVABIAttr(S.Context, AL));
-    return;
-  case ParsedAttr::AT_RegCall:
-    D->addAttr(::new (S.Context) RegCallAttr(S.Context, AL));
-    return;
-  case ParsedAttr::AT_AArch64VectorPcs:
-    D->addAttr(::new (S.Context) AArch64VectorPcsAttr(S.Context, AL));
-    return;
-  case ParsedAttr::AT_AArch64SVEPcs:
-    D->addAttr(::new (S.Context) AArch64SVEPcsAttr(S.Context, AL));
-    return;
-  case ParsedAttr::AT_DeviceKernel: {
-    // The attribute should already be applied.
-    assert(D->hasAttr<DeviceKernelAttr>() && "Expected attribute");
-    return;
-  }
-  case ParsedAttr::AT_IntelOclBicc:
-    D->addAttr(::new (S.Context) IntelOclBiccAttr(S.Context, AL));
-    return;
-  case ParsedAttr::AT_PreserveMost:
-    D->addAttr(::new (S.Context) PreserveMostAttr(S.Context, AL));
-    return;
-  case ParsedAttr::AT_PreserveAll:
-    D->addAttr(::new (S.Context) PreserveAllAttr(S.Context, AL));
-    return;
-  case ParsedAttr::AT_PreserveNone:
-    D->addAttr(::new (S.Context) PreserveNoneAttr(S.Context, AL));
-    return;
-  default:
-    llvm_unreachable("unexpected attribute kind");
-  }
+  S.Diag(AL.getLoc(), diag::warn_attribute_wrong_decl_type)
+      << AL << AL.isRegularKeywordAttribute() << ExpectedFunctionOrMethod;
 }
 
 static void handleDeviceKernelAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
@@ -7462,22 +7373,9 @@ static bool isForbiddenTypeAllowed(Sema &S, Decl *D,
   // Private ivars are always okay.  Unfortunately, people don't
   // always properly make their ivars private, even in system headers.
   // Plus we need to make fields okay, too.
-  if (!isa<FieldDecl>(D) && !isa<ObjCPropertyDecl>(D) &&
+  if (!isa<FieldDecl>(D) &&
       !isa<FunctionDecl>(D))
     return false;
-
-  // Silently accept unsupported uses of __weak in both user and system
-  // declarations when it's been disabled, for ease of integration with
-  // -fno-objc-arc files.  We do have to take some care against attempts
-  // to define such things;  for now, we've only done that for ivars
-  // and properties.
-  if ((isa<ObjCIvarDecl>(D) || isa<ObjCPropertyDecl>(D))) {
-    if (diag.getForbiddenTypeDiagnostic() == diag::err_arc_weak_disabled ||
-        diag.getForbiddenTypeDiagnostic() == diag::err_arc_weak_no_runtime) {
-      reason = UnavailableAttr::IR_ForbiddenWeak;
-      return true;
-    }
-  }
 
   // Allow all sorts of things in system headers.
   if (S.Context.getSourceManager().isInSystemHeader(D->getLocation())) {

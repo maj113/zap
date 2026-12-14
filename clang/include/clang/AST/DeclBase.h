@@ -16,7 +16,6 @@
 #include "clang/AST/AttrIterator.h"
 #include "clang/AST/DeclID.h"
 #include "clang/AST/DeclarationName.h"
-#include "clang/AST/SelectorLocationsKind.h"
 #include "clang/Basic/IdentifierTable.h"
 #include "clang/Basic/LLVM.h"
 #include "clang/Basic/LangOptions.h"
@@ -53,8 +52,6 @@ class IdentifierInfo;
 enum class Linkage : unsigned char;
 class LinkageSpecDecl;
 class NamedDecl;
-class ObjCContainerDecl;
-class ObjCMethodDecl;
 struct PrintingPolicy;
 class RecordDecl;
 class SourceManager;
@@ -1217,7 +1214,6 @@ enum class DeductionCandidate : unsigned char {
 };
 
 enum class RecordArgPassingKind;
-enum class ObjCImplementationControl;
 enum class LinkageSpecLanguageIDs;
 
 /// DeclContext - This is used only as base class of specific decl types that
@@ -1604,102 +1600,6 @@ protected:
   /// Number of inherited and non-inherited bits in CXXConstructorDeclBitfields.
   enum { NumCXXConstructorDeclBits = NumFunctionDeclBits + 3 };
 
-  /// Stores the bits used by ObjCMethodDecl.
-  /// If modified NumObjCMethodDeclBits and the accessor
-  /// methods in ObjCMethodDecl should be updated appropriately.
-  class ObjCMethodDeclBitfields {
-    friend class ObjCMethodDecl;
-
-    /// For the bits in DeclContextBitfields.
-    LLVM_PREFERRED_TYPE(DeclContextBitfields)
-    uint64_t : NumDeclContextBits;
-
-    /// The conventional meaning of this method; an ObjCMethodFamily.
-    /// This is not serialized; instead, it is computed on demand and
-    /// cached.
-    LLVM_PREFERRED_TYPE(ObjCMethodFamily)
-    mutable uint64_t Family : ObjCMethodFamilyBitWidth;
-
-    /// instance (true) or class (false) method.
-    LLVM_PREFERRED_TYPE(bool)
-    uint64_t IsInstance : 1;
-    LLVM_PREFERRED_TYPE(bool)
-    uint64_t IsVariadic : 1;
-
-    /// True if this method is the getter or setter for an explicit property.
-    LLVM_PREFERRED_TYPE(bool)
-    uint64_t IsPropertyAccessor : 1;
-
-    /// True if this method is a synthesized property accessor stub.
-    LLVM_PREFERRED_TYPE(bool)
-    uint64_t IsSynthesizedAccessorStub : 1;
-
-    /// Method has a definition.
-    LLVM_PREFERRED_TYPE(bool)
-    uint64_t IsDefined : 1;
-
-    /// Method redeclaration in the same interface.
-    LLVM_PREFERRED_TYPE(bool)
-    uint64_t IsRedeclaration : 1;
-
-    /// Is redeclared in the same interface.
-    LLVM_PREFERRED_TYPE(bool)
-    mutable uint64_t HasRedeclaration : 1;
-
-    /// \@required/\@optional
-    LLVM_PREFERRED_TYPE(ObjCImplementationControl)
-    uint64_t DeclImplementation : 2;
-
-    /// in, inout, etc.
-    LLVM_PREFERRED_TYPE(Decl::ObjCDeclQualifier)
-    uint64_t objcDeclQualifier : 7;
-
-    /// Indicates whether this method has a related result type.
-    LLVM_PREFERRED_TYPE(bool)
-    uint64_t RelatedResultType : 1;
-
-    /// Whether the locations of the selector identifiers are in a
-    /// "standard" position, a enum SelectorLocationsKind.
-    LLVM_PREFERRED_TYPE(SelectorLocationsKind)
-    uint64_t SelLocsKind : 2;
-
-    /// Whether this method overrides any other in the class hierarchy.
-    ///
-    /// A method is said to override any method in the class's
-    /// base classes, its protocols, or its categories' protocols, that has
-    /// the same selector and is of the same kind (class or instance).
-    /// A method in an implementation is not considered as overriding the same
-    /// method in the interface or its categories.
-    LLVM_PREFERRED_TYPE(bool)
-    uint64_t IsOverriding : 1;
-
-    /// Indicates if the method was a definition but its body was skipped.
-    LLVM_PREFERRED_TYPE(bool)
-    uint64_t HasSkippedBody : 1;
-  };
-
-  /// Number of inherited and non-inherited bits in ObjCMethodDeclBitfields.
-  enum { NumObjCMethodDeclBits = NumDeclContextBits + 24 };
-
-  /// Stores the bits used by ObjCContainerDecl.
-  /// If modified NumObjCContainerDeclBits and the accessor
-  /// methods in ObjCContainerDecl should be updated appropriately.
-  class ObjCContainerDeclBitfields {
-    friend class ObjCContainerDecl;
-    /// For the bits in DeclContextBitfields
-    LLVM_PREFERRED_TYPE(DeclContextBitfields)
-    uint32_t : NumDeclContextBits;
-
-    // Not a bitfield but this saves space.
-    // Note that ObjCContainerDeclBitfields is full.
-    SourceLocation AtStart;
-  };
-
-  /// Number of inherited and non-inherited bits in ObjCContainerDeclBitfields.
-  /// Note that here we rely on the fact that SourceLocation is 32 bits
-  /// wide. We check this with the static_assert in the ctor of DeclContext.
-  enum { NumObjCContainerDeclBits = 64 };
-
   /// Stores the bits used by LinkageSpecDecl.
   /// If modified NumLinkageSpecDeclBits and the accessor
   /// methods in LinkageSpecDecl should be updated appropriately.
@@ -1782,8 +1682,6 @@ protected:
     RecordDeclBitfields RecordDeclBits;
     FunctionDeclBitfields FunctionDeclBits;
     CXXConstructorDeclBitfields CXXConstructorDeclBits;
-    ObjCMethodDeclBitfields ObjCMethodDeclBits;
-    ObjCContainerDeclBitfields ObjCContainerDeclBits;
     LinkageSpecDeclBitfields LinkageSpecDeclBits;
     BlockDeclBitfields BlockDeclBits;
 
@@ -1801,10 +1699,6 @@ protected:
                   "FunctionDeclBitfields is larger than 8 bytes!");
     static_assert(sizeof(CXXConstructorDeclBitfields) <= 8,
                   "CXXConstructorDeclBitfields is larger than 8 bytes!");
-    static_assert(sizeof(ObjCMethodDeclBitfields) <= 8,
-                  "ObjCMethodDeclBitfields is larger than 8 bytes!");
-    static_assert(sizeof(ObjCContainerDeclBitfields) <= 8,
-                  "ObjCContainerDeclBitfields is larger than 8 bytes!");
     static_assert(sizeof(LinkageSpecDeclBitfields) <= 8,
                   "LinkageSpecDeclBitfields is larger than 8 bytes!");
     static_assert(sizeof(BlockDeclBitfields) <= 8,
@@ -1872,19 +1766,6 @@ public:
 
   bool isClosure() const { return getDeclKind() == Decl::Block; }
 
-  bool isObjCContainer() const {
-    switch (getDeclKind()) {
-    case Decl::ObjCCategory:
-    case Decl::ObjCCategoryImpl:
-    case Decl::ObjCImplementation:
-    case Decl::ObjCInterface:
-    case Decl::ObjCProtocol:
-      return true;
-    default:
-      return false;
-    }
-  }
-
   /// Returns true if this DeclContext is a function, Objective-C method,
   /// or block, or a DeclContext that can only occur in or is conceptually
   /// treated like a function.
@@ -1892,7 +1773,6 @@ public:
     switch (getDeclKind()) {
     case Decl::Block:
     case Decl::Captured:
-    case Decl::ObjCMethod:
     case Decl::TopLevelStmt:
     case Decl::CXXExpansionStmt:
       return true;

@@ -880,10 +880,7 @@ void AggExprEmitter::VisitCastExpr(CastExpr *E) {
   case CK_FloatingToIntegral:
   case CK_FloatingToBoolean:
   case CK_FloatingCast:
-  case CK_CPointerToObjCPointerCast:
-  case CK_BlockPointerToObjCPointerCast:
   case CK_AnyPointerToBlockPointerCast:
-  case CK_ObjCObjectLValueCast:
   case CK_FloatingRealToComplex:
   case CK_FloatingComplexToReal:
   case CK_FloatingComplexToBoolean:
@@ -894,10 +891,6 @@ void AggExprEmitter::VisitCastExpr(CastExpr *E) {
   case CK_IntegralComplexToBoolean:
   case CK_IntegralComplexCast:
   case CK_IntegralComplexToFloatingComplex:
-  case CK_ARCProduceObject:
-  case CK_ARCConsumeObject:
-  case CK_ARCReclaimReturnedObject:
-  case CK_ARCExtendBlockObject:
   case CK_CopyAndAutoreleaseBlockObject:
   case CK_BuiltinFnToFnPtr:
   case CK_MatrixCast:
@@ -1361,9 +1354,6 @@ static bool castPreservesZero(const CastExpr *CE) {
     return false;
 
   case CK_AnyPointerToBlockPointerCast:
-  case CK_BlockPointerToObjCPointerCast:
-  case CK_CPointerToObjCPointerCast:
-  case CK_ObjCObjectLValueCast:
     // FIXME: Check these.
     return false;
 
@@ -1386,10 +1376,6 @@ static bool castPreservesZero(const CastExpr *CE) {
     // same representation in all involved address spaces.
     return false;
 
-  case CK_ARCConsumeObject:
-  case CK_ARCExtendBlockObject:
-  case CK_ARCProduceObject:
-  case CK_ARCReclaimReturnedObject:
   case CK_CopyAndAutoreleaseBlockObject:
   case CK_ArrayToPointerDecay:
   case CK_FunctionToPointerDecay:

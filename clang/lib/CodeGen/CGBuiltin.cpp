@@ -3720,10 +3720,10 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
 
     const Expr *Arg = E->getArg(0);
     QualType ArgType = Arg->getType();
-    // FIXME: The allowance for Obj-C pointers and block pointers is historical
-    // and likely a mistake.
+    // FIXME: The allowance for block pointers is historical and likely a
+    // mistake.
     if (!ArgType->isIntegralOrEnumerationType() && !ArgType->isFloatingType() &&
-        !ArgType->isObjCObjectPointerType() && !ArgType->isBlockPointerType())
+        !ArgType->isBlockPointerType())
       // Per the GCC documentation, only numeric constants are recognized after
       // inlining.
       return RValue::get(ConstantInt::get(ResultType, 0));
@@ -3734,12 +3734,6 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
       return RValue::get(ConstantInt::get(ResultType, 0));
 
     Value *ArgValue = EmitScalarExpr(Arg);
-    if (ArgType->isObjCObjectPointerType()) {
-      // Convert Objective-C objects to id because we cannot distinguish between
-      // LLVM types for Obj-C classes as they are opaque.
-      ArgType = CGM.getContext().getObjCIdType();
-      ArgValue = Builder.CreateBitCast(ArgValue, ConvertType(ArgType));
-    }
     Function *F =
         CGM.getIntrinsic(Intrinsic::is_constant, ConvertType(ArgType));
     Value *Result = Builder.CreateCall(F, ArgValue);

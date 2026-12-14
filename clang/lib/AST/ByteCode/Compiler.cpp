@@ -745,7 +745,6 @@ bool Compiler<Emitter>::VisitCastExpr(const CastExpr *E) {
   case CK_NonAtomicToAtomic:
   case CK_NoOp:
   case CK_UserDefinedConversion:
-  case CK_CPointerToObjCPointerCast:
     return this->delegate(SubExpr);
 
   case CK_AddressSpaceConversion: {

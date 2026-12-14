@@ -18,7 +18,6 @@
 #define LLVM_CLANG_ANALYSIS_CALLGRAPH_H
 
 #include "clang/AST/Decl.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DynamicRecursiveASTVisitor.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/GraphTraits.h"
@@ -113,15 +112,6 @@ public:
       // Note, we are not precise here. For example, the function could have
       // its address taken.
       addNodeForDecl(FD, FD->isGlobal());
-    }
-    return true;
-  }
-
-  /// Part of recursive declaration visitation.
-  bool VisitObjCMethodDecl(ObjCMethodDecl *MD) override {
-    if (includeInGraph(MD)) {
-      addNodesForBlocks(MD);
-      addNodeForDecl(MD, true);
     }
     return true;
   }

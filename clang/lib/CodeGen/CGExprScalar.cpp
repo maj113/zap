@@ -17,7 +17,6 @@
 #include "ConstantEmitter.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Attr.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/MatrixUtils.h"
 #include "clang/AST/RecordLayout.h"
@@ -1873,8 +1872,7 @@ Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
   case CK_BuiltinFnToFnPtr:
     llvm_unreachable("builtin functions are handled elsewhere");
 
-  case CK_LValueBitCast:
-  case CK_ObjCObjectLValueCast: {
+  case CK_LValueBitCast: {
     Address Addr = EmitLValue(E).getAddress();
     Addr = Addr.withElementType(CGF.ConvertTypeForMem(DestTy));
     LValue LV = CGF.MakeAddrLValue(Addr, DestTy);
@@ -1890,8 +1888,6 @@ Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
     return EmitLoadOfLValue(DestLV, CE->getExprLoc());
   }
 
-  case CK_CPointerToObjCPointerCast:
-  case CK_BlockPointerToObjCPointerCast:
   case CK_AnyPointerToBlockPointerCast:
   case CK_BitCast: {
     Value *Src = Visit(E);
@@ -2119,10 +2115,6 @@ Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
     return CGF.CGM.getCXXABI().EmitMemberPointerConversion(CGF, CE, Src);
   }
 
-  case CK_ARCProduceObject:
-  case CK_ARCConsumeObject:
-  case CK_ARCReclaimReturnedObject:
-  case CK_ARCExtendBlockObject:
   case CK_CopyAndAutoreleaseBlockObject:
     llvm_unreachable("Objective-C casts are not supported");
 
@@ -2591,23 +2583,6 @@ ScalarExprEmitter::EmitScalarPrePostIncDec(const UnaryOperator *E, LValue LV,
     auto DstSema = CGF.getContext().getFixedPointSemantics(Info.Ty);
     Info.RHS = FPBuilder.CreateIntegerToFixed(Info.RHS, true, DstSema);
     value = EmitFixedPointBinOp(Info);
-
-  // Objective-C pointer types.
-  } else {
-    const ObjCObjectPointerType *OPT = type->castAs<ObjCObjectPointerType>();
-
-    CharUnits size = CGF.getContext().getTypeSizeInChars(OPT->getObjectType());
-    if (!isInc) size = -size;
-    llvm::Value *sizeValue =
-        llvm::ConstantInt::getSigned(CGF.SizeTy, size.getQuantity());
-
-    if (CGF.getLangOpts().PointerOverflowDefined)
-      value = Builder.CreateGEP(CGF.Int8Ty, value, sizeValue, "incdec.objptr");
-    else
-      value = CGF.EmitInBoundsGEP(CGF.Int8Ty, value, sizeValue,
-                                  /*SignedIndices=*/false, isSubtraction,
-                                  "incdec.objptr");
-    value = Builder.CreateBitCast(value, input->getType());
   }
 
   if (atomicPHI) {
@@ -3432,19 +3407,7 @@ llvm::Value *CodeGenFunction::EmitPointerArithmetic(
     index = Builder.CreateNeg(index, "idx.neg");
 
   const PointerType *pointerType =
-      pointerOperand->getType()->getAs<PointerType>();
-  if (!pointerType) {
-    QualType objectType = pointerOperand->getType()
-                              ->castAs<ObjCObjectPointerType>()
-                              ->getPointeeType();
-    llvm::Value *objectSize =
-        CGM.getSize(getContext().getTypeSizeInChars(objectType));
-
-    index = Builder.CreateMul(index, objectSize);
-
-    llvm::Value *result = Builder.CreateGEP(Int8Ty, pointer, index, "add.ptr");
-    return Builder.CreateBitCast(result, pointer->getType());
-  }
+      pointerOperand->getType()->castAs<PointerType>();
 
   QualType elementType = pointerType->getPointeeType();
   if (const VariableArrayType *vla =

@@ -14,7 +14,6 @@
 #define LLVM_CLANG_AST_COMMENT_H
 
 #include "clang/AST/CommentCommandTraits.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/Type.h"
 #include "clang/Basic/SourceLocation.h"
 #include "llvm/ADT/ArrayRef.h"

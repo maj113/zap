@@ -315,7 +315,7 @@ static bool checkFunctionPtr(InterpState &S, const Pointer &Ptr,
     return true;
   if (FD->isImmediateFunction()) {
     S.FFDiag(Info, diag::note_consteval_address_accessible)
-        << !PtrType->isAnyPointerType();
+        << !PtrType->isPointerType();
     S.Note(FD->getLocation(), diag::note_declared_at);
     return false;
   }

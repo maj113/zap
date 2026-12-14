@@ -402,7 +402,7 @@ void ClassifyRefs::VisitUnaryOperator(const UnaryOperator *UO) {
 }
 
 static bool isPointerToConst(const QualType &QT) {
-  return QT->isAnyPointerType() && QT->getPointeeType().isConstQualified();
+  return QT->isPointerType() && QT->getPointeeType().isConstQualified();
 }
 
 static bool hasTrivialBody(const CallExpr *CE) {

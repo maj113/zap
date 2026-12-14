@@ -407,17 +407,6 @@ public:
   const serialization::unaligned_decl_id_t *FileSortedDecls = nullptr;
   unsigned NumFileSortedDecls = 0;
 
-  /// Array of category list location information within this
-  /// module file, sorted by the definition ID.
-  const serialization::ObjCCategoriesInfo *ObjCCategoriesMap = nullptr;
-
-  /// The number of redeclaration info entries in ObjCCategoriesMap.
-  unsigned LocalNumObjCCategoriesInMap = 0;
-
-  /// The Objective-C category lists for categories known to this
-  /// module.
-  SmallVector<uint64_t, 1> ObjCCategories;
-
   // === Types ===
 
   /// The number of types in this AST file.

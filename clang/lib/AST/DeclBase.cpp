@@ -20,7 +20,6 @@
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclContextInternals.h"
 #include "clang/AST/DeclFriend.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/DependentDiagnostic.h"
 #include "clang/AST/ExternalASTSource.h"
@@ -377,9 +376,6 @@ bool Decl::isFlexibleArrayMemberLike(
     return false;
   }
 
-  if (const auto *OID = dyn_cast_if_present<ObjCIvarDecl>(D))
-    return OID->getNextIvar() == nullptr;
-
   const auto *FD = dyn_cast_if_present<FieldDecl>(D);
   if (!FD)
     return false;
@@ -733,10 +729,6 @@ bool Decl::canBeWeakImported(bool &IsDefinition) const {
     return true;
 
   }
-  // Objective-C classes, if this is the non-fragile runtime.
-  if (isa<ObjCInterfaceDecl>(this)) {
-    return true;
-  }
   // Nothing else.
   return false;
 }
@@ -778,8 +770,6 @@ unsigned Decl::getIdentifierNamespaceForKind(Kind DeclKind) {
     case Var:
     case ImplicitParam:
     case ParmVar:
-    case ObjCMethod:
-    case ObjCProperty:
     case MSProperty:
       return IDNS_Ordinary;
     case Label:
@@ -793,14 +783,9 @@ unsigned Decl::getIdentifierNamespaceForKind(Kind DeclKind) {
       // tag types, so we include them in the tag namespace.
       return IDNS_Ordinary | IDNS_Tag;
 
-    case ObjCCompatibleAlias:
-    case ObjCInterface:
-      return IDNS_Ordinary | IDNS_Type;
-
     case Typedef:
     case TypeAlias:
     case TemplateTypeParm:
-    case ObjCTypeParam:
       return IDNS_Ordinary | IDNS_Type;
 
     case UnresolvedUsingTypename:
@@ -817,13 +802,8 @@ unsigned Decl::getIdentifierNamespaceForKind(Kind DeclKind) {
     case UsingEnum:
       return IDNS_Using;
 
-    case ObjCProtocol:
-      return IDNS_ObjCProtocol;
-
     case Field:
     case IndirectField:
-    case ObjCAtDefsField:
-    case ObjCIvar:
       return IDNS_Member;
 
     case Record:
@@ -854,7 +834,6 @@ unsigned Decl::getIdentifierNamespaceForKind(Kind DeclKind) {
     case FileScopeAsm:
     case TopLevelStmt:
     case StaticAssert:
-    case ObjCPropertyImpl:
     case PragmaComment:
     case PragmaDetectMismatch:
     case Block:
@@ -873,9 +852,6 @@ unsigned Decl::getIdentifierNamespaceForKind(Kind DeclKind) {
     case ClassTemplatePartialSpecialization:
     case VarTemplateSpecialization:
     case VarTemplatePartialSpecialization:
-    case ObjCImplementation:
-    case ObjCCategory:
-    case ObjCCategoryImpl:
     case Empty:
     case LifetimeExtendedTemporary:
     case RequiresExprBody:
@@ -1077,8 +1053,6 @@ template <class T> static Decl *getNonClosureContext(T *D) {
   }
   if (auto *FD = dyn_cast<FunctionDecl>(D))
     return FD;
-  if (auto *MD = dyn_cast<ObjCMethodDecl>(D))
-    return MD;
   if (auto *BD = dyn_cast<BlockDecl>(D))
     return getNonClosureContext(BD->getParent());
   if (auto *CD = dyn_cast<CapturedDecl>(D))
@@ -1284,28 +1258,6 @@ DeclContext *DeclContext::getPrimaryContext() {
     return static_cast<TranslationUnitDecl *>(this)->getFirstDecl();
   case Decl::Namespace:
     return static_cast<NamespaceDecl *>(this)->getFirstDecl();
-
-  case Decl::ObjCMethod:
-    return this;
-
-  case Decl::ObjCInterface:
-    if (auto *OID = dyn_cast<ObjCInterfaceDecl>(this))
-      if (auto *Def = OID->getDefinition())
-        return Def;
-    return this;
-
-  case Decl::ObjCProtocol:
-    if (auto *OPD = dyn_cast<ObjCProtocolDecl>(this))
-      if (auto *Def = OPD->getDefinition())
-        return Def;
-    return this;
-
-  case Decl::ObjCCategory:
-    return this;
-
-  case Decl::ObjCImplementation:
-  case Decl::ObjCCategoryImpl:
-    return this;
 
   // If this is a tag type that has a definition or is currently
   // being defined, that definition is our primary context.

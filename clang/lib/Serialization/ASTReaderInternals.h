@@ -30,7 +30,6 @@ class ASTReader;
 class FileEntry;
 struct HeaderFileInfo;
 class HeaderSearch;
-class ObjCMethodDecl;
 
 namespace serialization {
 

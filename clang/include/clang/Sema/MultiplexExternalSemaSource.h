@@ -139,14 +139,6 @@ public:
   /// an incomplete type.
   void CompleteType(TagDecl *Tag) override;
 
-  /// Gives the external AST source an opportunity to complete an
-  /// incomplete Objective-C class.
-  ///
-  /// This routine will only be invoked if the "externally completed" bit is
-  /// set on the ObjCInterfaceDecl via the function
-  /// \c ObjCInterfaceDecl::setExternallyCompleted().
-  void CompleteType(ObjCInterfaceDecl *Class) override;
-
   /// Loads comment ranges.
   void ReadComments() override;
 

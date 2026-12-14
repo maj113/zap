@@ -34,7 +34,6 @@ class CXXMethodDecl;
 class FunctionDecl;
 struct MethodVFTableLocation;
 class NamedDecl;
-class ObjCMethodDecl;
 class StringLiteral;
 struct ThisAdjustment;
 struct ThunkInfo;
@@ -165,13 +164,6 @@ public:
                        const BlockDecl *BD, raw_ostream &Out);
   void mangleBlock(const DeclContext *DC, const BlockDecl *BD,
                    raw_ostream &Out);
-
-  void mangleObjCMethodName(const ObjCMethodDecl *MD, raw_ostream &OS,
-                            bool includePrefixByte = true,
-                            bool includeCategoryNamespace = true,
-                            bool useDirectABI = false) const;
-  void mangleObjCMethodNameAsSourceName(const ObjCMethodDecl *MD,
-                                        raw_ostream &) const;
 
   virtual void mangleStaticGuardVariable(const VarDecl *D, raw_ostream &) = 0;
 

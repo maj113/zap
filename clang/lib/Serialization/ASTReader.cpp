@@ -25,7 +25,6 @@
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclFriend.h"
 #include "clang/AST/DeclGroup.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/DeclarationName.h"
 #include "clang/AST/Expr.h"
@@ -66,10 +65,8 @@
 #include "clang/Lex/Preprocessor.h"
 #include "clang/Lex/PreprocessorOptions.h"
 #include "clang/Lex/Token.h"
-#include "clang/Sema/ObjCMethodList.h"
 #include "clang/Sema/Scope.h"
 #include "clang/Sema/Sema.h"
-#include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/Weak.h"
 #include "clang/Serialization/ASTBitCodes.h"
 #include "clang/Serialization/ASTDeserializationListener.h"
@@ -3313,20 +3310,6 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
       }
       break;
 
-    case OBJC_CATEGORIES_MAP:
-      if (F.LocalNumObjCCategoriesInMap != 0)
-        return llvm::createStringError(
-            std::errc::illegal_byte_sequence,
-            "duplicate OBJC_CATEGORIES_MAP record in AST file");
-
-      F.LocalNumObjCCategoriesInMap = Record[0];
-      F.ObjCCategoriesMap = (const ObjCCategoriesInfo *)Blob.data();
-      break;
-
-    case OBJC_CATEGORIES:
-      F.ObjCCategories.swap(Record);
-      break;
-
     case HEADER_SEARCH_TABLE:
       F.HeaderFileInfoTableData = Blob.data();
       F.LocalNumHeaderFileInfos = Record[1];
@@ -3590,9 +3573,8 @@ ASTReader::ASTReadResult ASTReader::ReadAST(ModuleFileName FileName,
   Deserializing AnASTFile(this);
 
   // Bump the generation number.
-  unsigned PreviousGeneration = 0;
   if (ContextObj)
-    PreviousGeneration = incrementGeneration(*ContextObj);
+    incrementGeneration(*ContextObj);
 
   unsigned NumModules = ModuleMgr.size();
   SmallVector<ImportedModule, 4> Loaded;
@@ -3673,15 +3655,6 @@ ASTReader::ASTReadResult ASTReader::ReadAST(ModuleFileName FileName,
 
   if (DeserializationListener)
     DeserializationListener->ReaderInitialized(this);
-
-  // For any Objective-C class definitions we have already loaded, make sure
-  // that we load any additional categories.
-  if (ContextObj) {
-    for (unsigned I = 0, N = ObjCClassesLoaded.size(); I != N; ++I) {
-      loadObjCCategories(ObjCClassesLoaded[I]->getGlobalID(),
-                         ObjCClassesLoaded[I], PreviousGeneration);
-    }
-  }
 
   return Success;
 }
@@ -4029,23 +4002,6 @@ void ASTReader::InitializeContext() {
           Context.setsigjmp_bufDecl(Tag->getDecl());
         }
       }
-    }
-
-    if (TypeID ObjCIdRedef = SpecialTypes[SPECIAL_TYPE_OBJC_ID_REDEFINITION]) {
-      if (Context.ObjCIdRedefinitionType.isNull())
-        Context.ObjCIdRedefinitionType = GetType(ObjCIdRedef);
-    }
-
-    if (TypeID ObjCClassRedef =
-            SpecialTypes[SPECIAL_TYPE_OBJC_CLASS_REDEFINITION]) {
-      if (Context.ObjCClassRedefinitionType.isNull())
-        Context.ObjCClassRedefinitionType = GetType(ObjCClassRedef);
-    }
-
-    if (TypeID ObjCSelRedef =
-            SpecialTypes[SPECIAL_TYPE_OBJC_SEL_REDEFINITION]) {
-      if (Context.ObjCSelRedefinitionType.isNull())
-        Context.ObjCSelRedefinitionType = GetType(ObjCSelRedef);
     }
 
     if (TypeID Ucontext_t = SpecialTypes[SPECIAL_TYPE_UCONTEXT_T]) {
@@ -5181,36 +5137,6 @@ void TypeLocReader::VisitPackExpansionTypeLoc(PackExpansionTypeLoc TL) {
   TL.setEllipsisLoc(readSourceLocation());
 }
 
-void TypeLocReader::VisitObjCInterfaceTypeLoc(ObjCInterfaceTypeLoc TL) {
-  TL.setNameLoc(readSourceLocation());
-  TL.setNameEndLoc(readSourceLocation());
-}
-
-void TypeLocReader::VisitObjCTypeParamTypeLoc(ObjCTypeParamTypeLoc TL) {
-  if (TL.getNumProtocols()) {
-    TL.setProtocolLAngleLoc(readSourceLocation());
-    TL.setProtocolRAngleLoc(readSourceLocation());
-  }
-  for (unsigned i = 0, e = TL.getNumProtocols(); i != e; ++i)
-    TL.setProtocolLoc(i, readSourceLocation());
-}
-
-void TypeLocReader::VisitObjCObjectTypeLoc(ObjCObjectTypeLoc TL) {
-  TL.setHasBaseTypeAsWritten(Reader.readBool());
-  TL.setTypeArgsLAngleLoc(readSourceLocation());
-  TL.setTypeArgsRAngleLoc(readSourceLocation());
-  for (unsigned i = 0, e = TL.getNumTypeArgs(); i != e; ++i)
-    TL.setTypeArgTInfo(i, GetTypeSourceInfo());
-  TL.setProtocolLAngleLoc(readSourceLocation());
-  TL.setProtocolRAngleLoc(readSourceLocation());
-  for (unsigned i = 0, e = TL.getNumProtocols(); i != e; ++i)
-    TL.setProtocolLoc(i, readSourceLocation());
-}
-
-void TypeLocReader::VisitObjCObjectPointerTypeLoc(ObjCObjectPointerTypeLoc TL) {
-  TL.setStarLoc(readSourceLocation());
-}
-
 void TypeLocReader::VisitAtomicTypeLoc(AtomicTypeLoc TL) {
   TL.setKWLoc(readSourceLocation());
   TL.setLParenLoc(readSourceLocation());
@@ -5469,15 +5395,6 @@ QualType ASTReader::GetType(TypeID ID) {
       break;
     case PREDEF_TYPE_CHAR32_ID:
       T = Context.Char32Ty;
-      break;
-    case PREDEF_TYPE_OBJC_ID:
-      T = Context.ObjCBuiltinIdTy;
-      break;
-    case PREDEF_TYPE_OBJC_CLASS:
-      T = Context.ObjCBuiltinClassTy;
-      break;
-    case PREDEF_TYPE_OBJC_SEL:
-      T = Context.ObjCBuiltinSelTy;
       break;
     case PREDEF_TYPE_AUTO_DEDUCT:
       T = Context.getAutoDeductType();
@@ -5809,30 +5726,6 @@ Decl *ASTReader::getPredefinedDecl(PredefinedDeclIDs ID) {
   case PREDEF_DECL_TRANSLATION_UNIT_ID:
     return Context.getTranslationUnitDecl();
 
-  case PREDEF_DECL_OBJC_ID_ID:
-    if (Context.ObjCIdDecl)
-      return Context.ObjCIdDecl;
-    NewLoaded = Context.getObjCIdDecl();
-    break;
-
-  case PREDEF_DECL_OBJC_SEL_ID:
-    if (Context.ObjCSelDecl)
-      return Context.ObjCSelDecl;
-    NewLoaded = Context.getObjCSelDecl();
-    break;
-
-  case PREDEF_DECL_OBJC_CLASS_ID:
-    if (Context.ObjCClassDecl)
-      return Context.ObjCClassDecl;
-    NewLoaded = Context.getObjCClassDecl();
-    break;
-
-  case PREDEF_DECL_OBJC_PROTOCOL_ID:
-    if (Context.ObjCProtocolClassDecl)
-      return Context.ObjCProtocolClassDecl;
-    NewLoaded = Context.getObjCProtocolDecl();
-    break;
-
   case PREDEF_DECL_INT_128_ID:
     if (Context.Int128Decl)
       return Context.Int128Decl;
@@ -5843,12 +5736,6 @@ Decl *ASTReader::getPredefinedDecl(PredefinedDeclIDs ID) {
     if (Context.UInt128Decl)
       return Context.UInt128Decl;
     NewLoaded = Context.getUInt128Decl();
-    break;
-
-  case PREDEF_DECL_OBJC_INSTANCETYPE_ID:
-    if (Context.ObjCInstanceTypeDecl)
-      return Context.ObjCInstanceTypeDecl;
-    NewLoaded = Context.getObjCInstanceTypeDecl();
     break;
 
   case PREDEF_DECL_BUILTIN_VA_LIST_ID:
@@ -6213,15 +6100,6 @@ void ASTReader::FindFileRegionDecls(FileID File,
   if (BeginIt != DInfo.Decls.begin())
     --BeginIt;
 
-  // If we are pointing at a top-level decl inside an objc container, we need
-  // to backtrack until we find it otherwise we will fail to report that the
-  // region overlaps with an objc container.
-  while (BeginIt != DInfo.Decls.begin() &&
-         GetDecl(getGlobalDeclID(*DInfo.Mod,
-                                 LocalDeclID::get(*this, *DInfo.Mod, *BeginIt)))
-             ->isTopLevelDeclInObjCContainer())
-    --BeginIt;
-
   ArrayRef<unaligned_decl_id_t>::iterator EndIt =
       llvm::upper_bound(DInfo.Decls, EndLoc, DIDComp);
   if (EndIt != DInfo.Decls.end())
@@ -6334,25 +6212,8 @@ bool ASTReader::haveUnloadedSpecializations(const Decl *D) const {
          SpecializationsLookups.contains(D);
 }
 
-/// Under non-PCH compilation the consumer receives the objc methods
-/// before receiving the implementation, and codegen depends on this.
-/// We simulate this by deserializing and passing to consumer the methods of the
-/// implementation before passing the deserialized implementation decl.
-static void PassObjCImplDeclToConsumer(ObjCImplDecl *ImplD,
-                                       ASTConsumer *Consumer) {
-  assert(ImplD && Consumer);
-
-  for (auto *I : ImplD->methods())
-    Consumer->HandleInterestingDecl(DeclGroupRef(I));
-
-  Consumer->HandleInterestingDecl(DeclGroupRef(ImplD));
-}
-
 void ASTReader::PassInterestingDeclToConsumer(Decl *D) {
-  if (ObjCImplDecl *ImplD = dyn_cast<ObjCImplDecl>(D))
-    PassObjCImplDeclToConsumer(ImplD, Consumer);
-  else
-    Consumer->HandleInterestingDecl(DeclGroupRef(D));
+  Consumer->HandleInterestingDecl(DeclGroupRef(D));
 }
 
 void ASTReader::StartTranslationUnit(ASTConsumer *Consumer) {
@@ -7585,8 +7446,7 @@ void ASTReader::finishPendingActions() {
          !PendingDeducedFunctionTypes.empty() ||
          !PendingDeducedVarTypes.empty() || !PendingDeclChains.empty() ||
          !PendingMacroIDs.empty() || !PendingDeclContextInfos.empty() ||
-         !PendingUpdateRecords.empty() ||
-         !PendingObjCExtensionIvarRedeclarations.empty()) {
+         !PendingUpdateRecords.empty()) {
     // If any identifiers with corresponding top-level declarations have
     // been loaded, load those declarations now.
     using TopLevelDeclsMap =
@@ -7676,43 +7536,6 @@ void ASTReader::finishPendingActions() {
       ReadingKindTracker ReadingKind(Read_Decl, *this);
       loadDeclUpdateRecords(Update);
     }
-
-    while (!PendingObjCExtensionIvarRedeclarations.empty()) {
-      auto ExtensionsPair = PendingObjCExtensionIvarRedeclarations.back().first;
-      auto DuplicateIvars =
-          PendingObjCExtensionIvarRedeclarations.back().second;
-      StructuralEquivalenceContext::NonEquivalentDeclSet NonEquivalentDecls;
-      StructuralEquivalenceContext Ctx(
-          ContextObj->getLangOpts(), ExtensionsPair.first->getASTContext(),
-          ExtensionsPair.second->getASTContext(), NonEquivalentDecls,
-          StructuralEquivalenceKind::Default, /*StrictTypeSpelling =*/false,
-          /*Complain =*/false,
-          /*ErrorOnTagTypeMismatch =*/true);
-      if (Ctx.IsEquivalent(ExtensionsPair.first, ExtensionsPair.second)) {
-        // Merge redeclared ivars with their predecessors.
-        for (auto IvarPair : DuplicateIvars) {
-          ObjCIvarDecl *Ivar = IvarPair.first, *PrevIvar = IvarPair.second;
-          // Change semantic DeclContext but keep the lexical one.
-          Ivar->setDeclContextsImpl(PrevIvar->getDeclContext(),
-                                    Ivar->getLexicalDeclContext(),
-                                    getContext());
-          getContext().setPrimaryMergedDecl(Ivar, PrevIvar->getCanonicalDecl());
-        }
-        // Invalidate duplicate extension and the cached ivar list.
-        ExtensionsPair.first->setInvalidDecl();
-        ExtensionsPair.second->getClassInterface()
-            ->getDefinition()
-            ->setIvarList(nullptr);
-      } else {
-        for (auto IvarPair : DuplicateIvars) {
-          Diag(IvarPair.first->getLocation(),
-               diag::err_duplicate_ivar_declaration)
-              << IvarPair.first->getIdentifier();
-          Diag(IvarPair.second->getLocation(), diag::note_previous_definition);
-        }
-      }
-      PendingObjCExtensionIvarRedeclarations.pop_back();
-    }
   }
 
   // At this point, all update records for loaded decls are in place, so any
@@ -7739,24 +7562,6 @@ void ASTReader::finishPendingActions() {
       continue;
     }
 
-    if (auto ID = dyn_cast<ObjCInterfaceDecl>(D)) {
-      // Make sure that the ObjCInterfaceType points at the definition.
-      const_cast<ObjCInterfaceType *>(cast<ObjCInterfaceType>(ID->TypeForDecl))
-        ->Decl = ID;
-
-      for (auto *R = getMostRecentExistingDecl(ID); R; R = R->getPreviousDecl())
-        cast<ObjCInterfaceDecl>(R)->Data = ID->Data;
-
-      continue;
-    }
-
-    if (auto PD = dyn_cast<ObjCProtocolDecl>(D)) {
-      for (auto *R = getMostRecentExistingDecl(PD); R; R = R->getPreviousDecl())
-        cast<ObjCProtocolDecl>(R)->Data = PD->Data;
-
-      continue;
-    }
-
     auto RTD = cast<RedeclarableTemplateDecl>(D)->getCanonicalDecl();
     for (auto *R = getMostRecentExistingDecl(RTD); R; R = R->getPreviousDecl())
       cast<RedeclarableTemplateDecl>(R)->Common = RTD->Common;
@@ -7775,7 +7580,6 @@ void ASTReader::finishPendingActions() {
       continue;
     }
 
-    cast<ObjCMethodDecl>(PB->first)->setLazyBody(PB->second);
   }
   PendingBodies.clear();
 
@@ -7868,8 +7672,6 @@ void ASTReader::finishPendingActions() {
   assert(PendingDeclContextInfos.empty() &&
          "Should be empty at the end of finishPendingActions");
   assert(PendingUpdateRecords.empty() &&
-         "Should be empty at the end of finishPendingActions");
-  assert(PendingObjCExtensionIvarRedeclarations.empty() &&
          "Should be empty at the end of finishPendingActions");
   assert(PendingFakeDefinitionData.empty() &&
          "Should be empty at the end of finishPendingActions");

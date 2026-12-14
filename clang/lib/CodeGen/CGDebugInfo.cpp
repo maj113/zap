@@ -22,7 +22,6 @@
 #include "clang/AST/Attr.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclFriend.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/LambdaCapture.h"
@@ -824,48 +823,6 @@ llvm::DIType *CGDebugInfo::CreateType(const BuiltinType *BT) {
     return DBuilder.createNullPtrType();
   case BuiltinType::Void:
     return nullptr;
-  case BuiltinType::ObjCClass:
-    if (!ClassTy)
-      ClassTy =
-          DBuilder.createForwardDecl(llvm::dwarf::DW_TAG_structure_type,
-                                     "objc_class", TheCU, TheCU->getFile(), 0);
-    return ClassTy;
-  case BuiltinType::ObjCId: {
-    // typedef struct objc_class *Class;
-    // typedef struct objc_object {
-    //  Class isa;
-    // } *id;
-
-    if (ObjTy)
-      return ObjTy;
-
-    if (!ClassTy)
-      ClassTy =
-          DBuilder.createForwardDecl(llvm::dwarf::DW_TAG_structure_type,
-                                     "objc_class", TheCU, TheCU->getFile(), 0);
-
-    unsigned Size = CGM.getContext().getTypeSize(CGM.getContext().VoidPtrTy);
-
-    auto *ISATy = DBuilder.createPointerType(ClassTy, Size);
-
-    ObjTy = DBuilder.createStructType(TheCU, "objc_object", TheCU->getFile(), 0,
-                                      (uint64_t)0, 0, llvm::DINode::FlagZero,
-                                      nullptr, llvm::DINodeArray());
-
-    DBuilder.replaceArrays(
-        ObjTy, DBuilder.getOrCreateArray(&*DBuilder.createMemberType(
-                   ObjTy, "isa", TheCU->getFile(), 0, Size, 0, 0,
-                   llvm::DINode::FlagZero, ISATy)));
-    return ObjTy;
-  }
-  case BuiltinType::ObjCSel: {
-    if (!SelTy)
-      SelTy = DBuilder.createForwardDecl(llvm::dwarf::DW_TAG_structure_type,
-                                         "objc_selector", TheCU,
-                                         TheCU->getFile(), 0);
-    return SelTy;
-  }
-
 #define SVE_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
 #include "clang/Basic/AArch64ACLETypes.def"
     {
@@ -3793,11 +3750,6 @@ llvm::DIType *CGDebugInfo::CreateTypeNode(QualType Ty, llvm::DIFile *Unit) {
     return CreateType(cast<VectorType>(Ty), Unit);
   case Type::ConstantMatrix:
     return CreateType(cast<ConstantMatrixType>(Ty), Unit);
-  case Type::ObjCObjectPointer:
-  case Type::ObjCObject:
-  case Type::ObjCTypeParam:
-  case Type::ObjCInterface:
-    llvm_unreachable("Objective-C types cannot show up in debug information");
   case Type::Builtin:
     return CreateType(cast<BuiltinType>(Ty));
   case Type::Complex:
@@ -4099,8 +4051,7 @@ void CGDebugInfo::collectVarDeclProps(const VarDecl *VD, llvm::DIFile *&Unit,
   }
 
   Name = VD->getName();
-  if (VD->getDeclContext() && !isa<FunctionDecl>(VD->getDeclContext()) &&
-      !isa<ObjCMethodDecl>(VD->getDeclContext()))
+  if (VD->getDeclContext() && !isa<FunctionDecl>(VD->getDeclContext()))
     LinkageName = CGM.getMangledName(VD);
   if (LinkageName == Name)
     LinkageName = StringRef();
@@ -4319,45 +4270,6 @@ llvm::DISubroutineType *CGDebugInfo::getOrCreateFunctionType(const Decl *D,
 
   const auto *FTy = FnType->getAs<FunctionType>();
   CallingConv CC = FTy ? FTy->getCallConv() : CallingConv::CC_C;
-
-  if (const auto *OMethod = dyn_cast<ObjCMethodDecl>(D)) {
-    // Add "self" and "_cmd"
-    SmallVector<llvm::Metadata *, 16> Elts;
-
-    // First element is always return type. For 'void' functions it is NULL.
-    QualType ResultTy = OMethod->getReturnType();
-
-    // Replace the instancetype keyword with the actual type.
-    if (ResultTy == CGM.getContext().getObjCInstanceType())
-      ResultTy = CGM.getContext().getPointerType(
-          QualType(OMethod->getClassInterface()->getTypeForDecl(), 0));
-
-    Elts.push_back(getOrCreateType(ResultTy, F));
-    // "self" pointer is always first argument.
-    QualType SelfDeclTy;
-    if (auto *SelfDecl = OMethod->getSelfDecl())
-      SelfDeclTy = SelfDecl->getType();
-    else if (auto *FPT = dyn_cast<FunctionProtoType>(FnType))
-      if (FPT->getNumParams() > 1)
-        SelfDeclTy = FPT->getParamType(0);
-    if (!SelfDeclTy.isNull())
-      Elts.push_back(
-          CreateSelfType(SelfDeclTy, getOrCreateType(SelfDeclTy, F)));
-    // "_cmd" pointer is always second argument.
-    Elts.push_back(DBuilder.createArtificialType(
-        getOrCreateType(CGM.getContext().getObjCSelType(), F)));
-    // Get rest of the arguments.
-    for (const auto *PI : OMethod->parameters())
-      Elts.push_back(getOrCreateType(PI->getType(), F));
-    // Variadic methods need a special marker at the end of the type list.
-    if (OMethod->isVariadic())
-      Elts.push_back(DBuilder.createUnspecifiedParameter());
-
-    llvm::DITypeArray EltTypeArray = DBuilder.getOrCreateTypeArray(Elts);
-    return DBuilder.createSubroutineType(
-        EltTypeArray, llvm::DINode::FlagZero,
-        getDwarfCC(CC, CGM.getTarget().getTriple()));
-  }
 
   // Handle variadic function types; they need an additional
   // unspecified parameter.

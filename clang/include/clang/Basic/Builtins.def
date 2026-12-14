@@ -24,9 +24,6 @@
 //  z -> size_t
 //  w -> wchar_t
 //  F -> constant CFString
-//  G -> id
-//  H -> SEL
-//  M -> struct objc_super
 //  a -> __builtin_va_list
 //  A -> "reference" to __builtin_va_list
 //  V -> Vector, followed by the number of elements and the base type.

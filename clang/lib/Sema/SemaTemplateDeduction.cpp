@@ -1880,9 +1880,6 @@ static TemplateDeductionResult DeduceTemplateArgumentsByTypeMatch(
     case Type::FunctionNoProto:
     case Type::Record:
     case Type::Enum:
-    case Type::ObjCObject:
-    case Type::ObjCInterface:
-    case Type::ObjCObjectPointer:
     case Type::BitInt:
       return (TDF & TDF_SkipNonDependent) ||
                      ((TDF & TDF_IgnoreQualifiers)
@@ -3808,7 +3805,7 @@ CheckOriginalCallArgDeduction(Sema &S, TemplateDeductionInfo &Info,
   // Also allow conversions which merely strip __attribute__((noreturn)) from
   // function types (recursively).
   bool ObjCLifetimeConversion = false;
-  if ((A->isAnyPointerType() || A->isMemberPointerType()) &&
+  if ((A->isPointerType() || A->isMemberPointerType()) &&
       (S.IsQualificationConversion(A, DeducedA, false,
                                    ObjCLifetimeConversion) ||
        S.IsFunctionConversion(A, DeducedA)))
@@ -7241,9 +7238,6 @@ MarkUsedTemplateParameters(ASTContext &Ctx, QualType T,
   case Type::FunctionNoProto:
   case Type::Record:
   case Type::Enum:
-  case Type::ObjCInterface:
-  case Type::ObjCObject:
-  case Type::ObjCObjectPointer:
   case Type::UnresolvedUsing:
   case Type::BitInt:
   case Type::OverflowBehavior:

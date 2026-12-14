@@ -47,7 +47,6 @@ class DeclarationName;
 class FieldDecl;
 class IdentifierInfo;
 class NamedDecl;
-class ObjCInterfaceDecl;
 class RecordDecl;
 class Selector;
 class Stmt;
@@ -228,14 +227,6 @@ public:
   /// Gives the external AST source an opportunity to complete
   /// an incomplete type.
   virtual void CompleteType(TagDecl *Tag);
-
-  /// Gives the external AST source an opportunity to complete an
-  /// incomplete Objective-C class.
-  ///
-  /// This routine will only be invoked if the "externally completed" bit is
-  /// set on the ObjCInterfaceDecl via the function
-  /// \c ObjCInterfaceDecl::setExternallyCompleted().
-  virtual void CompleteType(ObjCInterfaceDecl *Class);
 
   /// Loads comment ranges.
   virtual void ReadComments();

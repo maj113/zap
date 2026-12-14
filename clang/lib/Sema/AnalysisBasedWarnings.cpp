@@ -16,7 +16,6 @@
 #include "SemaLifetimeSafety.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DynamicRecursiveASTVisitor.h"
 #include "clang/AST/EvaluatedExprVisitor.h"
 #include "clang/AST/Expr.h"
@@ -851,8 +850,6 @@ static void CheckFallThroughForBody(Sema &S, const Decl *D, const Stmt *Body,
     if (ReturnsVoid && !HasNoReturn && CD.diag_NeverFallThroughOrReturn) {
       if (const FunctionDecl *FD = dyn_cast<FunctionDecl>(D)) {
         S.Diag(LBrace, CD.diag_NeverFallThroughOrReturn) << 0 << FD;
-      } else if (const ObjCMethodDecl *MD = dyn_cast<ObjCMethodDecl>(D)) {
-        S.Diag(LBrace, CD.diag_NeverFallThroughOrReturn) << 1 << MD;
       } else {
         S.Diag(LBrace, CD.diag_NeverFallThroughOrReturn);
       }

@@ -59,8 +59,7 @@ EvaluationResult EvalEmitter::interpretDecl(const VarDecl *VD, const Expr *Init,
   EvalResult.setSource(VD);
 
   QualType T = VD->getType();
-  this->ConvertResultToRValue = !Init->isGLValue() && !T->isPointerType() &&
-                                !T->isObjCObjectPointerType();
+  this->ConvertResultToRValue = !Init->isGLValue() && !T->isPointerType();
 
   if (!this->visitDeclAndReturn(VD, Init, S.inConstantContext()))
     EvalResult.setInvalid();

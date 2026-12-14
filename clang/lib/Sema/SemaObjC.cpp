@@ -143,18 +143,11 @@ void SemaObjC::handleBlocksAttr(Decl *D, const ParsedAttr &AL) {
     }
   }
 
-  if (isa<ObjCIvarDecl>(D)) {
-    Diag(AL.getLoc(), diag::err_block_not_allowed_on)
-        << diag::NotAllowedBlockVarReason::ObjCInstanceVariable;
-    return;
-  }
-
   D->addAttr(::new (getASTContext()) BlocksAttr(getASTContext(), AL, type));
 }
 
 static bool isValidSubjectOfCFAttribute(QualType QT) {
-  return QT->isDependentType() || QT->isPointerType() ||
-         QT->isObjCObjectPointerType();
+  return QT->isDependentType() || QT->isPointerType();
 }
 
 static bool isValidSubjectOfOSAttribute(QualType QT) {
@@ -217,11 +210,7 @@ void SemaObjC::handleXReturnsXRetainedAttr(Decl *D, const ParsedAttr &AL) {
   QualType ReturnType;
   Sema::RetainOwnershipKind K = parsedAttrToRetainOwnershipKind(AL);
 
-  if (const auto *MD = dyn_cast<ObjCMethodDecl>(D)) {
-    ReturnType = MD->getReturnType();
-  } else if (const auto *PD = dyn_cast<ObjCPropertyDecl>(D)) {
-    ReturnType = PD->getType();
-  } else if (const auto *FD = dyn_cast<FunctionDecl>(D)) {
+  if (const auto *FD = dyn_cast<FunctionDecl>(D)) {
     ReturnType = FD->getReturnType();
   } else if (const auto *Param = dyn_cast<ParmVarDecl>(D)) {
     // Attributes on parameters are used for out-parameters,
@@ -281,13 +270,8 @@ void SemaObjC::handleXReturnsXRetainedAttr(Decl *D, const ParsedAttr &AL) {
           << AL << ParmDiagID << AL.getRange();
     } else {
       // Needs to be kept in sync with warn_ns_attribute_wrong_return_type.
-      enum : unsigned { Function, Method, Property } SubjectKind = Function;
-      if (isa<ObjCMethodDecl>(D))
-        SubjectKind = Method;
-      else if (isa<ObjCPropertyDecl>(D))
-        SubjectKind = Property;
       Diag(D->getBeginLoc(), diag::warn_ns_attribute_wrong_return_type)
-          << AL << SubjectKind << /*CF=*/true << AL.getRange();
+          << AL << /*Function=*/0u << /*CF=*/true << AL.getRange();
     }
     return;
   }

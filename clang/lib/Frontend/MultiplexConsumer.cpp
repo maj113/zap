@@ -97,8 +97,6 @@ public:
   void FunctionDefinitionInstantiated(const FunctionDecl *D) override;
   void DefaultArgumentInstantiated(const ParmVarDecl *D) override;
   void DefaultMemberInitializerInstantiated(const FieldDecl *D) override;
-  void AddedObjCCategoryToInterface(const ObjCCategoryDecl *CatD,
-                                    const ObjCInterfaceDecl *IFD) override;
   void DeclarationMarkedUsed(const Decl *D) override;
   void AddedAttributeToRecord(const Attr *Attr,
                               const RecordDecl *Record) override;
@@ -195,12 +193,6 @@ void MultiplexASTMutationListener::DefaultMemberInitializerInstantiated(
                                                            const FieldDecl *D) {
   for (size_t i = 0, e = Listeners.size(); i != e; ++i)
     Listeners[i]->DefaultMemberInitializerInstantiated(D);
-}
-void MultiplexASTMutationListener::AddedObjCCategoryToInterface(
-                                                 const ObjCCategoryDecl *CatD,
-                                                 const ObjCInterfaceDecl *IFD) {
-  for (size_t i = 0, e = Listeners.size(); i != e; ++i)
-    Listeners[i]->AddedObjCCategoryToInterface(CatD, IFD);
 }
 void MultiplexASTMutationListener::DeclarationMarkedUsed(const Decl *D) {
   for (size_t i = 0, e = Listeners.size(); i != e; ++i)

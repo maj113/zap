@@ -541,7 +541,7 @@ ExprResult Sema::DefaultLvalueConversion(Expr *E) {
   // expressions of certain types in C++.
   if (getLangOpts().CPlusPlus) {
     if (T == Context.OverloadTy || T->isRecordType() ||
-        (T->isDependentType() && !T->isAnyPointerType() &&
+        (T->isDependentType() && !T->isPointerType() &&
          !T->isMemberPointerType()))
       return E;
   }
@@ -3238,9 +3238,6 @@ ExprResult Sema::BuildDeclarationNameExpr(
     llvm_unreachable("invalid value decl kind");
 
   // These shouldn't make it here.
-  case Decl::ObjCAtDefsField:
-    llvm_unreachable("forming non-member reference to ivar?");
-
   // Enum constants are always r-values and never references.
   // Unresolved using declarations are dependent.
   case Decl::EnumConstant:
@@ -3254,7 +3251,6 @@ ExprResult Sema::BuildDeclarationNameExpr(
   // exist in the high-level semantics.
   case Decl::Field:
   case Decl::IndirectField:
-  case Decl::ObjCIvar:
     assert((getLangOpts().CPlusPlus || isAttrContext()) &&
            "building reference to field in C?");
 
@@ -4303,10 +4299,6 @@ static void captureVariablyModifiedType(ASTContext &Context, QualType T,
     case Type::Record:
     case Type::Enum:
     case Type::TemplateSpecialization:
-    case Type::ObjCObject:
-    case Type::ObjCInterface:
-    case Type::ObjCObjectPointer:
-    case Type::ObjCTypeParam:
     case Type::BitInt:
       llvm_unreachable("type class is never variably-modified!");
     case Type::Adjusted:
@@ -7126,7 +7118,6 @@ CastKind Sema::PrepareScalarCast(ExprResult &Src, QualType DestTy) {
 
   case Type::STK_CPointer:
   case Type::STK_BlockPointer:
-  case Type::STK_ObjCObjectPointer:
     switch (DestTy->getScalarTypeKind()) {
     case Type::STK_CPointer: {
       LangAS SrcAS = SrcTy->getPointeeType().getAddressSpace();
@@ -7140,12 +7131,6 @@ CastKind Sema::PrepareScalarCast(ExprResult &Src, QualType DestTy) {
     case Type::STK_BlockPointer:
       return (SrcKind == Type::STK_BlockPointer
                 ? CK_BitCast : CK_AnyPointerToBlockPointerCast);
-    case Type::STK_ObjCObjectPointer:
-      if (SrcKind == Type::STK_ObjCObjectPointer)
-        return CK_BitCast;
-      if (SrcKind == Type::STK_CPointer)
-        return CK_CPointerToObjCPointerCast;
-      return CK_BlockPointerToObjCPointerCast;
     case Type::STK_Bool:
       return CK_PointerToBoolean;
     case Type::STK_Integral:
@@ -7176,7 +7161,6 @@ CastKind Sema::PrepareScalarCast(ExprResult &Src, QualType DestTy) {
           << DestTy;
       return CK_IntegralCast;
     case Type::STK_CPointer:
-    case Type::STK_ObjCObjectPointer:
     case Type::STK_BlockPointer:
     case Type::STK_MemberPointer:
       llvm_unreachable("illegal cast to pointer type");
@@ -7187,7 +7171,6 @@ CastKind Sema::PrepareScalarCast(ExprResult &Src, QualType DestTy) {
   case Type::STK_Integral:
     switch (DestTy->getScalarTypeKind()) {
     case Type::STK_CPointer:
-    case Type::STK_ObjCObjectPointer:
     case Type::STK_BlockPointer:
       if (Src.get()->isNullPointerConstant(Context,
                                            Expr::NPC_ValueDependentIsNull))
@@ -7235,7 +7218,6 @@ CastKind Sema::PrepareScalarCast(ExprResult &Src, QualType DestTy) {
                               CK_FloatingToIntegral);
       return CK_IntegralRealToComplex;
     case Type::STK_CPointer:
-    case Type::STK_ObjCObjectPointer:
     case Type::STK_BlockPointer:
       llvm_unreachable("valid float->pointer cast?");
     case Type::STK_MemberPointer:
@@ -7266,7 +7248,6 @@ CastKind Sema::PrepareScalarCast(ExprResult &Src, QualType DestTy) {
                               CK_FloatingComplexToReal);
       return CK_FloatingToIntegral;
     case Type::STK_CPointer:
-    case Type::STK_ObjCObjectPointer:
     case Type::STK_BlockPointer:
       llvm_unreachable("valid complex float->pointer cast?");
     case Type::STK_MemberPointer:
@@ -7300,7 +7281,6 @@ CastKind Sema::PrepareScalarCast(ExprResult &Src, QualType DestTy) {
                               CK_IntegralComplexToReal);
       return CK_IntegralToFloating;
     case Type::STK_CPointer:
-    case Type::STK_ObjCObjectPointer:
     case Type::STK_BlockPointer:
       llvm_unreachable("valid complex int->pointer cast?");
     case Type::STK_MemberPointer:
@@ -7696,7 +7676,7 @@ static bool checkCondition(Sema &S, const Expr *Cond,
 /// true otherwise.
 static bool checkConditionalNullPointer(Sema &S, ExprResult &NullExpr,
                                         QualType PointerTy) {
-  if ((!PointerTy->isAnyPointerType() && !PointerTy->isBlockPointerType()) ||
+  if ((!PointerTy->isPointerType() && !PointerTy->isBlockPointerType()) ||
       !NullExpr.get()->isNullPointerConstant(S.Context,
                                             Expr::NPC_ValueDependentIsNull))
     return true;
@@ -8398,7 +8378,7 @@ static void DiagnoseConditionalPrecedence(Sema &Self, SourceLocation OpLoc,
 static QualType computeConditionalNullability(QualType ResTy, bool IsBin,
                                               QualType LHSTy, QualType RHSTy,
                                               ASTContext &Ctx) {
-  if (!ResTy->isAnyPointerType())
+  if (!ResTy->isPointerType())
     return ResTy;
 
   auto GetNullability = [](QualType Ty) {
@@ -9970,7 +9950,7 @@ static void checkArithmeticNull(Sema &S, ExprResult &LHS, ExprResult &RHS,
 
   // The rest of the operations only make sense with a null pointer
   // if the other expression is a pointer.
-  if (LHSNull == RHSNull || NonNullType->isAnyPointerType() ||
+  if (LHSNull == RHSNull || NonNullType->isPointerType() ||
       NonNullType->canDecayToPointerType())
     return;
 
@@ -10270,8 +10250,8 @@ static void diagnoseSubtractionOnNullPointer(Sema &S, SourceLocation Loc,
 /// Diagnose invalid arithmetic on two function pointers.
 static void diagnoseArithmeticOnTwoFunctionPointers(Sema &S, SourceLocation Loc,
                                                     Expr *LHS, Expr *RHS) {
-  assert(LHS->getType()->isAnyPointerType());
-  assert(RHS->getType()->isAnyPointerType());
+  assert(LHS->getType()->isPointerType());
+  assert(RHS->getType()->isPointerType());
   S.Diag(Loc, S.getLangOpts().CPlusPlus
                 ? diag::err_typecheck_pointer_arith_function_type
                 : diag::ext_gnu_ptr_func_arith)
@@ -10286,7 +10266,7 @@ static void diagnoseArithmeticOnTwoFunctionPointers(Sema &S, SourceLocation Loc,
 /// Diagnose invalid arithmetic on a function pointer.
 static void diagnoseArithmeticOnFunctionPointer(Sema &S, SourceLocation Loc,
                                                 Expr *Pointer) {
-  assert(Pointer->getType()->isAnyPointerType());
+  assert(Pointer->getType()->isPointerType());
   S.Diag(Loc, S.getLangOpts().CPlusPlus
                 ? diag::err_typecheck_pointer_arith_function_type
                 : diag::ext_gnu_ptr_func_arith)
@@ -10304,7 +10284,7 @@ static bool checkArithmeticIncompletePointerType(Sema &S, SourceLocation Loc,
   if (const AtomicType *ResAtomicType = ResType->getAs<AtomicType>())
     ResType = ResAtomicType->getValueType();
 
-  assert(ResType->isAnyPointerType());
+  assert(ResType->isPointerType());
   QualType PointeeTy = ResType->getPointeeType();
   return S.RequireCompleteSizedType(
       Loc, PointeeTy,
@@ -10326,7 +10306,7 @@ static bool checkArithmeticOpPointerOperand(Sema &S, SourceLocation Loc,
   if (const AtomicType *ResAtomicType = ResType->getAs<AtomicType>())
     ResType = ResAtomicType->getValueType();
 
-  if (!ResType->isAnyPointerType()) return true;
+  if (!ResType->isPointerType()) return true;
 
   QualType PointeeTy = ResType->getPointeeType();
   if (PointeeTy->isVoidType()) {
@@ -10354,8 +10334,8 @@ static bool checkArithmeticOpPointerOperand(Sema &S, SourceLocation Loc,
 /// \returns True when the operand is valid to use (even if as an extension).
 static bool checkArithmeticBinOpPointerOperands(Sema &S, SourceLocation Loc,
                                                 Expr *LHSExpr, Expr *RHSExpr) {
-  bool isLHSPointer = LHSExpr->getType()->isAnyPointerType();
-  bool isRHSPointer = RHSExpr->getType()->isAnyPointerType();
+  bool isLHSPointer = LHSExpr->getType()->isPointerType();
+  bool isRHSPointer = RHSExpr->getType()->isPointerType();
   if (!isLHSPointer && !isRHSPointer) return true;
 
   QualType LHSPointeeTy, RHSPointeeTy;
@@ -10453,7 +10433,7 @@ static void diagnoseStringPlusChar(Sema &Self, SourceLocation OpLoc,
   const QualType StringType = StringRefExpr->getType();
 
   // Return if not a PointerType.
-  if (!StringType->isAnyPointerType())
+  if (!StringType->isPointerType())
     return;
 
   // Return if not a CharacterType.
@@ -10489,8 +10469,8 @@ static void diagnoseStringPlusChar(Sema &Self, SourceLocation OpLoc,
 /// Emit error when two pointers are incompatible.
 static void diagnosePointerIncompatibility(Sema &S, SourceLocation Loc,
                                            Expr *LHSExpr, Expr *RHSExpr) {
-  assert(LHSExpr->getType()->isAnyPointerType());
-  assert(RHSExpr->getType()->isAnyPointerType());
+  assert(LHSExpr->getType()->isPointerType());
+  assert(RHSExpr->getType()->isPointerType());
   S.Diag(Loc, diag::err_typecheck_sub_ptr_compatible)
     << LHSExpr->getType() << RHSExpr->getType() << LHSExpr->getSourceRange()
     << RHSExpr->getSourceRange();
@@ -10559,7 +10539,7 @@ QualType Sema::CheckAdditionOperands(ExprResult &LHS, ExprResult &RHS,
       return ResultTy;
     }
   }
-  assert(PExp->getType()->isAnyPointerType());
+  assert(PExp->getType()->isPointerType());
 
   if (!IExp->getType()->isIntegerType())
     return InvalidOperands(Loc, LHS, RHS);
@@ -10676,7 +10656,7 @@ QualType Sema::CheckSubtractionOperands(ExprResult &LHS, ExprResult &RHS,
   }
 
   // Either ptr - int   or   ptr - ptr.
-  if (LHS.get()->getType()->isAnyPointerType()) {
+  if (LHS.get()->getType()->isPointerType()) {
     QualType lpointee = LHS.get()->getType()->getPointeeType();
 
     // Arithmetic on label addresses is normally allowed, except when we add
@@ -11159,8 +11139,8 @@ static bool convertPointersToCompositeType(Sema &S, SourceLocation Loc,
 
   QualType T = S.FindCompositePointerType(Loc, LHS, RHS);
   if (T.isNull()) {
-    if ((LHSType->isAnyPointerType() || LHSType->isMemberPointerType()) &&
-        (RHSType->isAnyPointerType() || RHSType->isMemberPointerType()))
+    if ((LHSType->isPointerType() || LHSType->isMemberPointerType()) &&
+        (RHSType->isPointerType() || RHSType->isMemberPointerType()))
       diagnoseDistinctPointerComparison(S, Loc, LHS, RHS, /*isError*/true);
     else
       S.InvalidOperands(Loc, LHS, RHS);
@@ -11617,10 +11597,10 @@ static QualType checkArithmeticOrEnumeralCompare(Sema &S, ExprResult &LHS,
 }
 
 void Sema::CheckPtrComparisonWithNullChar(ExprResult &E, ExprResult &NullE) {
-  if (!NullE.get()->getType()->isAnyPointerType())
+  if (!NullE.get()->getType()->isPointerType())
     return;
   int NullValue = PP.isMacroDefined("NULL") ? 0 : 1;
-  if (!E.get()->getType()->isAnyPointerType() &&
+  if (!E.get()->getType()->isPointerType() &&
       E.get()->isNullPointerConstant(Context,
                                      Expr::NPC_ValueDependentIsNotNull) ==
         Expr::NPCK_ZeroExpression) {
@@ -11980,8 +11960,8 @@ QualType Sema::CheckCompareOperands(ExprResult &LHS, ExprResult &RHS,
     return computeResultTy();
   }
 
-  if ((LHSType->isAnyPointerType() && RHSType->isIntegerType()) ||
-      (LHSType->isIntegerType() && RHSType->isAnyPointerType())) {
+  if ((LHSType->isPointerType() && RHSType->isIntegerType()) ||
+      (LHSType->isIntegerType() && RHSType->isPointerType())) {
     unsigned DiagID = 0;
     bool isError = false;
     if (LangOpts.DebuggerSupport) {
@@ -14869,16 +14849,6 @@ ExprResult Sema::ActOnStmtExprResult(ExprResult ER) {
 
   if (E->isTypeDependent())
     return E;
-
-  // In ARC, if the final expression ends in a consume, splice
-  // the consume out and bind it later.  In the alternate case
-  // (when dealing with a retainable type), the result
-  // initialization will create a produce.  In both cases the
-  // result will be +1, and we'll need to balance that out with
-  // a bind.
-  auto *Cast = dyn_cast<ImplicitCastExpr>(E);
-  if (Cast && Cast->getCastKind() == CK_ARCConsumeObject)
-    return Cast->getSubExpr();
 
   // FIXME: Provide a better location for the initialization.
   return PerformCopyInitialization(
