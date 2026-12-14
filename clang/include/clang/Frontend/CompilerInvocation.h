@@ -15,9 +15,12 @@
 #include "clang/Basic/LLVM.h"
 #include "clang/Basic/LangOptions.h"
 #include "clang/Basic/LangStandard.h"
+#include "clang/Basic/TargetOptions.h"
 #include "clang/Frontend/DependencyOutputOptions.h"
 #include "clang/Frontend/FrontendOptions.h"
 #include "clang/Frontend/PreprocessorOutputOptions.h"
+#include "clang/Lex/HeaderSearchOptions.h"
+#include "clang/Lex/PreprocessorOptions.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/IntrusiveRefCntPtr.h"
 
@@ -39,9 +42,6 @@ class ArgList;
 namespace clang {
 
 class DiagnosticsEngine;
-class HeaderSearchOptions;
-class PreprocessorOptions;
-class TargetOptions;
 
 // This lets us create the DiagnosticsEngine with a properly-filled-out
 // DiagnosticOptions instance.
@@ -64,71 +64,61 @@ unsigned getOptimizationLevel(const llvm::opt::ArgList &Args, InputKind IK,
 
 unsigned getOptimizationLevelSize(const llvm::opt::ArgList &Args);
 
-/// The base class of CompilerInvocation. It keeps individual option objects
-/// behind reference-counted pointers, which is useful for clients that want to
-/// keep select option objects alive (even after CompilerInvocation gets
-/// destroyed) without making a copy.
+/// The base class of CompilerInvocation: the option objects, which live as
+/// long as the invocation (its CompilerInstance's).
 class CompilerInvocationBase {
 protected:
   /// Options controlling the language variant.
-  std::shared_ptr<LangOptions> LangOpts;
+  LangOptions LangOpts;
 
   /// Options controlling the target.
-  std::shared_ptr<TargetOptions> TargetOpts;
+  TargetOptions TargetOpts;
 
   /// Options controlling the diagnostic engine.
-  std::shared_ptr<DiagnosticOptions> DiagnosticOpts;
+  DiagnosticOptions DiagnosticOpts;
 
   /// Options controlling the \#include directive.
-  std::shared_ptr<HeaderSearchOptions> HSOpts;
+  HeaderSearchOptions HSOpts;
 
   /// Options controlling the preprocessor (aside from \#include handling).
-  std::shared_ptr<PreprocessorOptions> PPOpts;
+  PreprocessorOptions PPOpts;
 
   /// Options controlling IRgen and the backend.
-  std::shared_ptr<CodeGenOptions> CodeGenOpts;
+  CodeGenOptions CodeGenOpts;
 
   /// Options controlling file system operations.
-  std::shared_ptr<FileSystemOptions> FSOpts;
+  FileSystemOptions FSOpts;
 
   /// Options controlling the frontend itself.
-  std::shared_ptr<FrontendOptions> FrontendOpts;
+  FrontendOptions FrontendOpts;
 
   /// Options controlling dependency output.
-  std::shared_ptr<DependencyOutputOptions> DependencyOutputOpts;
+  DependencyOutputOptions DependencyOutputOpts;
 
   /// Options controlling preprocessed output.
-  std::shared_ptr<PreprocessorOutputOptions> PreprocessorOutputOpts;
+  PreprocessorOutputOptions PreprocessorOutputOpts;
 
-  /// Dummy tag type whose instance can be passed into the constructor to
-  /// prevent creation of the reference-counted option objects.
-  struct EmptyConstructor {};
-
-  CompilerInvocationBase();
-  CompilerInvocationBase(EmptyConstructor) {}
+  CompilerInvocationBase() = default;
   CompilerInvocationBase(const CompilerInvocationBase &X) = delete;
-  CompilerInvocationBase(CompilerInvocationBase &&X) = default;
   CompilerInvocationBase &operator=(const CompilerInvocationBase &X) = delete;
-  CompilerInvocationBase &deep_copy_assign(const CompilerInvocationBase &X);
-  CompilerInvocationBase &operator=(CompilerInvocationBase &&X) = default;
   ~CompilerInvocationBase() = default;
 
 public:
   /// Const getters.
   /// @{
-  const LangOptions &getLangOpts() const { return *LangOpts; }
-  const TargetOptions &getTargetOpts() const { return *TargetOpts; }
-  const DiagnosticOptions &getDiagnosticOpts() const { return *DiagnosticOpts; }
-  const HeaderSearchOptions &getHeaderSearchOpts() const { return *HSOpts; }
-  const PreprocessorOptions &getPreprocessorOpts() const { return *PPOpts; }
-  const CodeGenOptions &getCodeGenOpts() const { return *CodeGenOpts; }
-  const FileSystemOptions &getFileSystemOpts() const { return *FSOpts; }
-  const FrontendOptions &getFrontendOpts() const { return *FrontendOpts; }
+  const LangOptions &getLangOpts() const { return LangOpts; }
+  const TargetOptions &getTargetOpts() const { return TargetOpts; }
+  const DiagnosticOptions &getDiagnosticOpts() const { return DiagnosticOpts; }
+  const HeaderSearchOptions &getHeaderSearchOpts() const { return HSOpts; }
+  const PreprocessorOptions &getPreprocessorOpts() const { return PPOpts; }
+  const CodeGenOptions &getCodeGenOpts() const { return CodeGenOpts; }
+  const FileSystemOptions &getFileSystemOpts() const { return FSOpts; }
+  const FrontendOptions &getFrontendOpts() const { return FrontendOpts; }
   const DependencyOutputOptions &getDependencyOutputOpts() const {
-    return *DependencyOutputOpts;
+    return DependencyOutputOpts;
   }
   const PreprocessorOutputOptions &getPreprocessorOutputOpts() const {
-    return *PreprocessorOutputOpts;
+    return PreprocessorOutputOpts;
   }
   /// @}
 };
@@ -141,15 +131,6 @@ public:
 class CompilerInvocation : public CompilerInvocationBase {
 public:
   CompilerInvocation() = default;
-  CompilerInvocation(const CompilerInvocation &X)
-      : CompilerInvocationBase(EmptyConstructor{}) {
-    deep_copy_assign(X);
-  }
-  CompilerInvocation(CompilerInvocation &&) = default;
-  CompilerInvocation &operator=(const CompilerInvocation &X) {
-    deep_copy_assign(X);
-    return *this;
-  }
   ~CompilerInvocation() = default;
 
   /// Const getters.
@@ -170,19 +151,19 @@ public:
 
   /// Mutable getters.
   /// @{
-  LangOptions &getLangOpts() { return *LangOpts; }
-  TargetOptions &getTargetOpts() { return *TargetOpts; }
-  DiagnosticOptions &getDiagnosticOpts() { return *DiagnosticOpts; }
-  HeaderSearchOptions &getHeaderSearchOpts() { return *HSOpts; }
-  PreprocessorOptions &getPreprocessorOpts() { return *PPOpts; }
-  CodeGenOptions &getCodeGenOpts() { return *CodeGenOpts; }
-  FileSystemOptions &getFileSystemOpts() { return *FSOpts; }
-  FrontendOptions &getFrontendOpts() { return *FrontendOpts; }
+  LangOptions &getLangOpts() { return LangOpts; }
+  TargetOptions &getTargetOpts() { return TargetOpts; }
+  DiagnosticOptions &getDiagnosticOpts() { return DiagnosticOpts; }
+  HeaderSearchOptions &getHeaderSearchOpts() { return HSOpts; }
+  PreprocessorOptions &getPreprocessorOpts() { return PPOpts; }
+  CodeGenOptions &getCodeGenOpts() { return CodeGenOpts; }
+  FileSystemOptions &getFileSystemOpts() { return FSOpts; }
+  FrontendOptions &getFrontendOpts() { return FrontendOpts; }
   DependencyOutputOptions &getDependencyOutputOpts() {
-    return *DependencyOutputOpts;
+    return DependencyOutputOpts;
   }
   PreprocessorOutputOptions &getPreprocessorOutputOpts() {
-    return *PreprocessorOutputOpts;
+    return PreprocessorOutputOpts;
   }
   /// @}
 
