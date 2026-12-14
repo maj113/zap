@@ -655,6 +655,10 @@ private:
                                    bool OnlyLoad, SDValue Result);
 };
 
+/// The calling convention of a register copy that is not an ABI copy (not a
+/// valid calling convention).
+inline constexpr CallingConv::ID NotABICopy = ~0u;
+
 /// This struct represents the registers (physical or virtual)
 /// that a particular set of values is assigned, and the type information about
 /// the value. The most common situation is to represent one value at a time,
@@ -687,18 +691,18 @@ struct RegsForValue {
   /// This list holds the number of registers for each value.
   SmallVector<unsigned, 4> RegCount;
 
-  /// Records if this value needs to be treated in an ABI dependant manner,
-  /// different to normal type legalization.
-  std::optional<CallingConv::ID> CallConv;
+  /// The calling convention if this value needs to be treated in an ABI
+  /// dependant manner, different to normal type legalization; else NotABICopy.
+  CallingConv::ID CallConv = NotABICopy;
 
   RegsForValue() = default;
   RegsForValue(const SmallVector<Register, 4> &regs, MVT regvt, EVT valuevt,
-               std::optional<CallingConv::ID> CC = std::nullopt);
+               CallingConv::ID CC = NotABICopy);
   RegsForValue(LLVMContext &Context, const TargetLowering &TLI,
                const DataLayout &DL, Register Reg, Type *Ty,
-               std::optional<CallingConv::ID> CC);
+               CallingConv::ID CC);
 
-  bool isABIMangled() const { return CallConv.has_value(); }
+  bool isABIMangled() const { return CallConv != NotABICopy; }
 
   /// Emit a series of CopyFromReg nodes that copies from this value and returns
   /// the result as a ValueVTs value. This uses Chain/Flag as the input and
