@@ -1958,24 +1958,6 @@ def ReduceMul : Builtin {
   let Prototype = "void(...)";
 }
 
-def MatrixTranspose : Builtin {
-  let Spellings = ["__builtin_matrix_transpose"];
-  let Attributes = [NoThrow, FunctionWithBuiltinPrefix, CustomTypeChecking];
-  let Prototype = "void(...)";
-}
-
-def MatrixColumnMajorLoad : Builtin {
-  let Spellings = ["__builtin_matrix_column_major_load"];
-  let Attributes = [NoThrow, FunctionWithBuiltinPrefix, CustomTypeChecking];
-  let Prototype = "void(...)";
-}
-
-def MatrixColumnMajorStore : Builtin {
-  let Spellings = ["__builtin_matrix_column_major_store"];
-  let Attributes = [NoThrow, FunctionWithBuiltinPrefix, CustomTypeChecking];
-  let Prototype = "void(...)";
-}
-
 // "Overloaded" Atomic operator builtins.  These are overloaded to support data
 // types of i8, i16, i32, i64, and i128.  The front-end sees calls to the
 // non-suffixed version of these (which has a bogus type) and transforms them to

@@ -287,25 +287,6 @@ void TypeLocWriter::VisitExtVectorTypeLoc(ExtVectorTypeLoc TL) {
   addSourceLocation(TL.getNameLoc());
 }
 
-void TypeLocWriter::VisitConstantMatrixTypeLoc(ConstantMatrixTypeLoc TL) {
-  addSourceLocation(TL.getAttrNameLoc());
-  SourceRange range = TL.getAttrOperandParensRange();
-  addSourceLocation(range.getBegin());
-  addSourceLocation(range.getEnd());
-  Record.AddStmt(TL.getAttrRowOperand());
-  Record.AddStmt(TL.getAttrColumnOperand());
-}
-
-void TypeLocWriter::VisitDependentSizedMatrixTypeLoc(
-    DependentSizedMatrixTypeLoc TL) {
-  addSourceLocation(TL.getAttrNameLoc());
-  SourceRange range = TL.getAttrOperandParensRange();
-  addSourceLocation(range.getBegin());
-  addSourceLocation(range.getEnd());
-  Record.AddStmt(TL.getAttrRowOperand());
-  Record.AddStmt(TL.getAttrColumnOperand());
-}
-
 void TypeLocWriter::VisitFunctionTypeLoc(FunctionTypeLoc TL) {
   addSourceLocation(TL.getLocalRangeBegin());
   addSourceLocation(TL.getLParenLoc());

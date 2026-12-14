@@ -18,7 +18,6 @@
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Attr.h"
 #include "clang/AST/Expr.h"
-#include "clang/AST/MatrixUtils.h"
 #include "clang/AST/RecordLayout.h"
 #include "clang/AST/StmtVisitor.h"
 #include "clang/Basic/CodeGenOptions.h"
@@ -37,7 +36,6 @@
 #include "llvm/IR/GEPNoWrapFlags.h"
 #include "llvm/IR/GlobalVariable.h"
 #include "llvm/IR/Intrinsics.h"
-#include "llvm/IR/MatrixBuilder.h"
 #include "llvm/IR/Module.h"
 #include "llvm/Support/TypeSize.h"
 #include <cstdarg>
@@ -496,7 +494,6 @@ public:
   }
 
   Value *VisitArraySubscriptExpr(ArraySubscriptExpr *E);
-  Value *VisitMatrixSubscriptExpr(MatrixSubscriptExpr *E);
   Value *VisitShuffleVectorExpr(ShuffleVectorExpr *E);
   Value *VisitConvertVectorExpr(ConvertVectorExpr *E);
   Value *VisitMemberExpr(MemberExpr *E);
@@ -698,23 +695,6 @@ public:
                           : Builder.CreateMul(Ops.LHS, Ops.RHS, "mul");
         return EmitOverflowCheckedBinOp(Ops);
       }
-    }
-
-    if (Ops.Ty->isConstantMatrixType()) {
-      llvm::MatrixBuilder MB(Builder);
-      // We need to check the types of the operands of the operator to get the
-      // correct matrix dimensions.
-      auto *BO = cast<BinaryOperator>(Ops.E);
-      auto *LHSMatTy = dyn_cast<ConstantMatrixType>(
-          BO->getLHS()->getType().getCanonicalType());
-      auto *RHSMatTy = dyn_cast<ConstantMatrixType>(
-          BO->getRHS()->getType().getCanonicalType());
-      CodeGenFunction::CGFPOptionsRAII FPOptsRAII(CGF, Ops.FPFeatures);
-      if (LHSMatTy && RHSMatTy)
-        return MB.CreateMatrixMultiply(Ops.LHS, Ops.RHS, LHSMatTy->getNumRows(),
-                                       LHSMatTy->getNumColumns(),
-                                       RHSMatTy->getNumColumns());
-      return MB.CreateScalarMultiply(Ops.LHS, Ops.RHS);
     }
 
     if (Ops.LHS->getType()->isFPOrFPVectorTy()) {
@@ -1022,23 +1002,10 @@ Value *ScalarExprEmitter::EmitScalarCast(Value *Src, QualType SrcType,
                                          llvm::Type *DstTy,
                                          bool TreatBooleanAsSigned) {
   // The Element types determine the type of cast to perform.
-  llvm::Type *SrcElementTy;
-  llvm::Type *DstElementTy;
-  QualType SrcElementType;
-  QualType DstElementType;
-  if (SrcType->isMatrixType() && DstType->isMatrixType()) {
-    SrcElementTy = cast<llvm::VectorType>(SrcTy)->getElementType();
-    DstElementTy = cast<llvm::VectorType>(DstTy)->getElementType();
-    SrcElementType = SrcType->castAs<MatrixType>()->getElementType();
-    DstElementType = DstType->castAs<MatrixType>()->getElementType();
-  } else {
-    assert(!SrcType->isMatrixType() && !DstType->isMatrixType() &&
-           "cannot cast between matrix and non-matrix types");
-    SrcElementTy = SrcTy;
-    DstElementTy = DstTy;
-    SrcElementType = SrcType;
-    DstElementType = DstType;
-  }
+  llvm::Type *SrcElementTy = SrcTy;
+  llvm::Type *DstElementTy = DstTy;
+  QualType SrcElementType = SrcType;
+  QualType DstElementType = DstType;
 
   if (isa<llvm::IntegerType>(SrcElementTy)) {
     bool InputSigned = SrcElementType->isSignedIntegerOrEnumerationType();
@@ -1206,10 +1173,6 @@ Value *ScalarExprEmitter::EmitScalarConversion(Value *Src, QualType SrcType,
     unsigned NumElements = cast<llvm::FixedVectorType>(DstTy)->getNumElements();
     return Builder.CreateVectorSplat(NumElements, Src, "splat");
   }
-
-  if (SrcType->isMatrixType() && DstType->isMatrixType())
-    return EmitScalarCast(Src, SrcType, DstType, SrcTy, DstTy,
-                          TreatBooleanAsSigned);
 
   if (isa<llvm::VectorType>(SrcTy) || isa<llvm::VectorType>(DstTy)) {
     // Allow bitcast from vector to integer/fp of the same size.
@@ -1555,30 +1518,6 @@ Value *ScalarExprEmitter::VisitArraySubscriptExpr(ArraySubscriptExpr *E) {
   return Ret;
 }
 
-Value *ScalarExprEmitter::VisitMatrixSubscriptExpr(MatrixSubscriptExpr *E) {
-  TestAndClearIgnoreResultAssign();
-
-  Value *RowIdx = CGF.EmitMatrixIndexExpr(E->getRowIdx());
-  Value *ColumnIdx = CGF.EmitMatrixIndexExpr(E->getColumnIdx());
-
-  const auto *MatrixTy = E->getBase()->getType()->castAs<ConstantMatrixType>();
-  llvm::MatrixBuilder MB(Builder);
-
-  unsigned NumCols = MatrixTy->getNumColumns();
-  unsigned NumRows = MatrixTy->getNumRows();
-  bool IsMatrixRowMajor =
-      isMatrixRowMajor(CGF.getLangOpts(), E->getBase()->getType());
-  Value *Idx =
-      MB.CreateIndex(RowIdx, ColumnIdx, NumRows, NumCols, IsMatrixRowMajor);
-
-  if (CGF.CGM.getCodeGenOpts().OptimizationLevel > 0)
-    MB.CreateIndexAssumption(Idx, MatrixTy->getNumElementsFlattened());
-
-  Value *Matrix = Visit(E->getBase());
-
-  return Builder.CreateExtractElement(Matrix, Idx, "matrixext");
-}
-
 static int getMaskElt(llvm::ShuffleVectorInst *SVI, unsigned Idx,
                       unsigned Off) {
   int MV = SVI->getMaskValue(Idx);
@@ -1636,11 +1575,6 @@ Value *ScalarExprEmitter::VisitInitListExpr(InitListExpr *E) {
 
   unsigned ResElts = cast<llvm::FixedVectorType>(VType)->getNumElements();
 
-  // For column-major matrix types, we insert elements directly at their
-  // column-major positions rather than inserting sequentially and shuffling.
-  const ConstantMatrixType *ColMajorMT =
-      E->getType()->getAs<ConstantMatrixType>();
-
   // Loop over initializers collecting the Value for each, and remembering
   // whether the source was swizzle (ExtVectorElementExpr).  This will allow
   // us to fold the shuffle for the swizzle into the shuffle for the vector
@@ -1695,11 +1629,7 @@ Value *ScalarExprEmitter::VisitInitListExpr(InitListExpr *E) {
           }
         }
       }
-      unsigned InsertIdx =
-          ColMajorMT
-              ? ColMajorMT->mapRowMajorToColumnMajorFlattenedIndex(CurIdx)
-              : CurIdx;
-      V = Builder.CreateInsertElement(V, Init, Builder.getInt32(InsertIdx),
+      V = Builder.CreateInsertElement(V, Init, Builder.getInt32(CurIdx),
                                       "vecinit");
       VIsPoisonShuffle = false;
       ++CurIdx;
@@ -1769,10 +1699,7 @@ Value *ScalarExprEmitter::VisitInitListExpr(InitListExpr *E) {
 
   // Emit remaining default initializers
   for (/* Do not initialize i*/; CurIdx < ResElts; ++CurIdx) {
-    unsigned InsertIdx =
-        ColMajorMT ? ColMajorMT->mapRowMajorToColumnMajorFlattenedIndex(CurIdx)
-                   : CurIdx;
-    Value *Idx = Builder.getInt32(InsertIdx);
+    Value *Idx = Builder.getInt32(CurIdx);
     llvm::Value *Init = llvm::Constant::getNullValue(EltTy);
     V = Builder.CreateInsertElement(V, Init, Idx, "vecinit");
   }
@@ -2165,10 +2092,6 @@ Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
   case CK_ToVoid: {
     CGF.EmitIgnoredExpr(E);
     return nullptr;
-  }
-  case CK_MatrixCast: {
-    return EmitScalarConversion(Visit(E), E->getType(), DestTy,
-                                CE->getExprLoc());
   }
   case CK_VectorSplat: {
     llvm::Type *DstTy = ConvertType(DestTy);
@@ -3203,22 +3126,6 @@ Value *ScalarExprEmitter::EmitCompoundAssign(const CompoundAssignOperator *E,
 }
 
 Value *ScalarExprEmitter::EmitDiv(const BinOpInfo &Ops) {
-  if (Ops.Ty->isConstantMatrixType()) {
-    llvm::MatrixBuilder MB(Builder);
-    // We need to check the types of the operands of the operator to get the
-    // correct matrix dimensions.
-    auto *BO = cast<BinaryOperator>(Ops.E);
-    (void)BO;
-    assert(
-        isa<ConstantMatrixType>(BO->getLHS()->getType().getCanonicalType()) &&
-        "first operand must be a matrix");
-    assert(BO->getRHS()->getType().getCanonicalType()->isArithmeticType() &&
-           "second operand must be an arithmetic type");
-    CodeGenFunction::CGFPOptionsRAII FPOptsRAII(CGF, Ops.FPFeatures);
-    return MB.CreateScalarDiv(Ops.LHS, Ops.RHS,
-                              Ops.Ty->hasUnsignedIntegerRepresentation());
-  }
-
   if (Ops.LHS->getType()->isFPOrFPVectorTy()) {
     CodeGenFunction::CGFPOptionsRAII FPOptsRAII(CGF, Ops.FPFeatures);
     return Builder.CreateFDiv(Ops.LHS, Ops.RHS, "div");
@@ -3592,18 +3499,12 @@ Value *ScalarExprEmitter::EmitAdd(const BinOpInfo &op) {
     }
   }
 
-  // For vector and matrix adds, try to fold into a fmuladd.
+  // For vector adds, try to fold into a fmuladd.
   if (op.LHS->getType()->isFPOrFPVectorTy()) {
     CodeGenFunction::CGFPOptionsRAII FPOptsRAII(CGF, op.FPFeatures);
     // Try to form an fmuladd.
     if (Value *FMulAdd = tryEmitFMulAdd(op, CGF, Builder))
       return FMulAdd;
-  }
-
-  if (op.Ty->isConstantMatrixType()) {
-    llvm::MatrixBuilder MB(Builder);
-    CodeGenFunction::CGFPOptionsRAII FPOptsRAII(CGF, op.FPFeatures);
-    return MB.CreateAdd(op.LHS, op.RHS);
   }
 
   if (op.LHS->getType()->isFPOrFPVectorTy()) {
@@ -3744,18 +3645,12 @@ Value *ScalarExprEmitter::EmitSub(const BinOpInfo &op) {
       }
     }
 
-    // For vector and matrix subs, try to fold into a fmuladd.
+    // For vector subs, try to fold into a fmuladd.
     if (op.LHS->getType()->isFPOrFPVectorTy()) {
       CodeGenFunction::CGFPOptionsRAII FPOptsRAII(CGF, op.FPFeatures);
       // Try to form an fmuladd.
       if (Value *FMulAdd = tryEmitFMulAdd(op, CGF, Builder, true))
         return FMulAdd;
-    }
-
-    if (op.Ty->isConstantMatrixType()) {
-      llvm::MatrixBuilder MB(Builder);
-      CodeGenFunction::CGFPOptionsRAII FPOptsRAII(CGF, op.FPFeatures);
-      return MB.CreateSub(op.LHS, op.RHS);
     }
 
     if (op.LHS->getType()->isFPOrFPVectorTy()) {
@@ -3906,9 +3801,6 @@ Value *ScalarExprEmitter::EmitCompare(const BinaryOperator *E,
     // vector integer type and return it (don't convert to bool).
     if (LHSTy->isVectorType() || LHSTy->isSveVLSBuiltinType())
       return Builder.CreateSExt(Result, ConvertType(E->getType()), "sext");
-
-    if (LHSTy->isMatrixType())
-      return Result;
 
   } else {
     // Complex Comparison: can only be an equality comparison.

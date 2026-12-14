@@ -456,55 +456,6 @@ void DependentAddressSpaceType::Profile(llvm::FoldingSetNodeID &ID,
   AddrSpaceExpr->Profile(ID, Context, true);
 }
 
-MatrixType::MatrixType(TypeClass tc, QualType matrixType, QualType canonType,
-                       const Expr *RowExpr, const Expr *ColumnExpr)
-    : Type(tc, canonType,
-           (RowExpr ? (matrixType->getDependence() | TypeDependence::Dependent |
-                       TypeDependence::Instantiation |
-                       (matrixType->isVariablyModifiedType()
-                            ? TypeDependence::VariablyModified
-                            : TypeDependence::None) |
-                       (matrixType->containsUnexpandedParameterPack() ||
-                                (RowExpr &&
-                                 RowExpr->containsUnexpandedParameterPack()) ||
-                                (ColumnExpr &&
-                                 ColumnExpr->containsUnexpandedParameterPack())
-                            ? TypeDependence::UnexpandedPack
-                            : TypeDependence::None))
-                    : matrixType->getDependence())),
-      ElementType(matrixType) {}
-
-ConstantMatrixType::ConstantMatrixType(QualType matrixType, unsigned nRows,
-                                       unsigned nColumns, QualType canonType,
-                                       std::optional<LayoutKind> Layout)
-    : ConstantMatrixType(ConstantMatrix, matrixType, nRows, nColumns, canonType,
-                         Layout) {}
-
-ConstantMatrixType::ConstantMatrixType(TypeClass tc, QualType matrixType,
-                                       unsigned nRows, unsigned nColumns,
-                                       QualType canonType,
-                                       std::optional<LayoutKind> Layout)
-    : MatrixType(tc, matrixType, canonType), NumRows(nRows),
-      NumColumns(nColumns), Layout(Layout) {}
-
-DependentSizedMatrixType::DependentSizedMatrixType(QualType ElementType,
-                                                   QualType CanonicalType,
-                                                   Expr *RowExpr,
-                                                   Expr *ColumnExpr,
-                                                   SourceLocation loc)
-    : MatrixType(DependentSizedMatrix, ElementType, CanonicalType, RowExpr,
-                 ColumnExpr),
-      RowExpr(RowExpr), ColumnExpr(ColumnExpr), loc(loc) {}
-
-void DependentSizedMatrixType::Profile(llvm::FoldingSetNodeID &ID,
-                                       const ASTContext &CTX,
-                                       QualType ElementType, Expr *RowExpr,
-                                       Expr *ColumnExpr) {
-  ID.AddPointer(ElementType.getAsOpaquePtr());
-  RowExpr->Profile(ID, CTX, true);
-  ColumnExpr->Profile(ID, CTX, true);
-}
-
 VectorType::VectorType(QualType vecType, unsigned nElements, QualType canonType,
                        VectorKind vecKind)
     : VectorType(Vector, vecType, nElements, canonType, vecKind) {}
@@ -1056,17 +1007,6 @@ public:
     return Ctx.getExtVectorType(elementType, T->getNumElements());
   }
 
-  QualType VisitConstantMatrixType(const ConstantMatrixType *T) {
-    QualType elementType = recurse(T->getElementType());
-    if (elementType.isNull())
-      return {};
-    if (elementType.getAsOpaquePtr() == T->getElementType().getAsOpaquePtr())
-      return QualType(T, 0);
-
-    return Ctx.getConstantMatrixType(elementType, T->getNumRows(),
-                                     T->getNumColumns(), T->getLayout());
-  }
-
   QualType VisitOverflowBehaviorType(const OverflowBehaviorType *T) {
     QualType UnderlyingType = recurse(T->getUnderlyingType());
     if (UnderlyingType.isNull())
@@ -1412,13 +1352,6 @@ public:
     return Visit(T->getElementType());
   }
 
-  Type *VisitDependentSizedMatrixType(const DependentSizedMatrixType *T) {
-    return Visit(T->getElementType());
-  }
-
-  Type *VisitConstantMatrixType(const ConstantMatrixType *T) {
-    return Visit(T->getElementType());
-  }
 
   Type *VisitFunctionProtoType(const FunctionProtoType *T) {
     if (Syntactic && T->hasTrailingReturn())
@@ -1658,8 +1591,6 @@ bool Type::isSignedIntegerOrEnumerationType() const {
 bool Type::hasSignedIntegerRepresentation() const {
   if (const auto *VT = dyn_cast<VectorType>(CanonicalType))
     return VT->getElementType()->isSignedIntegerOrEnumerationType();
-  if (const auto *MT = dyn_cast<MatrixType>(CanonicalType))
-    return MT->getElementType()->isSignedIntegerOrEnumerationType();
 
   if (const auto *BT = dyn_cast<BuiltinType>(CanonicalType)) {
     switch (BT->getKind()) {
@@ -1726,8 +1657,6 @@ bool Type::isUnsignedIntegerOrEnumerationType() const {
 bool Type::hasUnsignedIntegerRepresentation() const {
   if (const auto *VT = dyn_cast<VectorType>(CanonicalType))
     return VT->getElementType()->isUnsignedIntegerOrEnumerationType();
-  if (const auto *VT = dyn_cast<MatrixType>(CanonicalType))
-    return VT->getElementType()->isUnsignedIntegerOrEnumerationType();
   if (CanonicalType->isSveVLSBuiltinType()) {
     const auto *VT = cast<BuiltinType>(CanonicalType);
     return VT->getKind() >= BuiltinType::SveUint8 &&
@@ -1747,8 +1676,6 @@ bool Type::isFloatingType() const {
 bool Type::hasFloatingRepresentation() const {
   if (const auto *VT = dyn_cast<VectorType>(CanonicalType))
     return VT->getElementType()->isFloatingType();
-  if (const auto *MT = dyn_cast<MatrixType>(CanonicalType))
-    return MT->getElementType()->isFloatingType();
   return isFloatingType();
 }
 
@@ -2177,9 +2104,8 @@ static bool isTriviallyCopyableTypeImpl(const QualType &type,
   if (CanonicalType.hasAddressDiscriminatedPointerAuth())
     return false;
 
-  // As an extension, Clang treats vector and matrix types as Scalar types.
-  if (CanonicalType->isScalarType() || CanonicalType->isVectorType() ||
-      CanonicalType->isMatrixType())
+  // As an extension, Clang treats vector types as Scalar types.
+  if (CanonicalType->isScalarType() || CanonicalType->isVectorType())
     return true;
 
   // Mfloat8 type is a special case as it not scalar, but is still trivially
@@ -2824,8 +2750,6 @@ StringRef BuiltinType::getName(const PrintingPolicy &Policy) const {
     return "<ARC unbridged cast type>";
   case BuiltinFn:
     return "<builtin fn type>";
-  case IncompleteMatrixIdx:
-    return "<incomplete matrix index type>";
 #define SVE_TYPE(Name, Id, SingletonId)                                        \
   case Id:                                                                     \
     return #Name;
@@ -4056,8 +3980,6 @@ static CachedProperties computeCachedProperties(const Type *T) {
   case Type::Vector:
   case Type::ExtVector:
     return Cache::get(cast<VectorType>(T)->getElementType());
-  case Type::ConstantMatrix:
-    return Cache::get(cast<ConstantMatrixType>(T)->getElementType());
   case Type::FunctionNoProto:
     return Cache::get(cast<FunctionType>(T)->getReturnType());
   case Type::FunctionProto: {
@@ -4143,9 +4065,6 @@ LinkageInfo LinkageComputer::computeTypeLinkageInfo(const Type *T) {
   case Type::Vector:
   case Type::ExtVector:
     return computeTypeLinkageInfo(cast<VectorType>(T)->getElementType());
-  case Type::ConstantMatrix:
-    return computeTypeLinkageInfo(
-        cast<ConstantMatrixType>(T)->getElementType());
   case Type::FunctionNoProto:
     return computeTypeLinkageInfo(cast<FunctionType>(T)->getReturnType());
   case Type::FunctionProto: {
@@ -4272,7 +4191,6 @@ bool Type::canHaveNullability(bool ResultIfUnknown) const {
     case BuiltinType::BuiltinFn:
     case BuiltinType::NullPtr:
     case BuiltinType::MetaInfo:
-    case BuiltinType::IncompleteMatrixIdx:
       return false;
     }
     llvm_unreachable("unknown builtin type");
@@ -4304,8 +4222,6 @@ bool Type::canHaveNullability(bool ResultIfUnknown) const {
   case Type::DependentSizedExtVector:
   case Type::Vector:
   case Type::ExtVector:
-  case Type::ConstantMatrix:
-  case Type::DependentSizedMatrix:
   case Type::DependentAddressSpace:
   case Type::FunctionProto:
   case Type::FunctionNoProto:

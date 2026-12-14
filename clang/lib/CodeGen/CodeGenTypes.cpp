@@ -102,13 +102,6 @@ llvm::Type *CodeGenTypes::ConvertTypeForMem(QualType T) {
     return llvm::ArrayType::get(ElementTy, ArrayTy->getZExtSize());
   }
 
-  if (T->isConstantMatrixType()) {
-    const Type *Ty = Context.getCanonicalType(T).getTypePtr();
-    const ConstantMatrixType *MT = cast<ConstantMatrixType>(Ty);
-    llvm::Type *IRElemTy = ConvertType(MT->getElementType());
-    return llvm::ArrayType::get(IRElemTy, MT->getNumElementsFlattened());
-  }
-
   llvm::Type *R = ConvertType(T);
 
   // Check for the boolean vector case.
@@ -172,16 +165,6 @@ llvm::Type *CodeGenTypes::convertTypeForLoadStore(QualType T,
   if (LLVMTy->isIntegerTy(1))
     return llvm::IntegerType::get(getLLVMContext(),
                                   (unsigned)Context.getTypeSize(T));
-
-  if (T->isConstantMatrixBoolType()) {
-    // Matrices are loaded and stored atomically as vectors. Therefore we
-    // construct a FixedVectorType here instead of returning
-    // ConvertTypeForMem(T) which would return an ArrayType instead.
-    const Type *Ty = Context.getCanonicalType(T).getTypePtr();
-    const ConstantMatrixType *MT = cast<ConstantMatrixType>(Ty);
-    llvm::Type *IRElemTy = ConvertTypeForMem(MT->getElementType());
-    return llvm::FixedVectorType::get(IRElemTy, MT->getNumElementsFlattened());
-  }
 
   if (T->isExtVectorBoolType())
     return ConvertTypeForMem(T);
@@ -564,13 +547,6 @@ llvm::Type *CodeGenTypes::ConvertType(QualType T) {
                                ? llvm::Type::getInt8Ty(getLLVMContext())
                                : ConvertType(VT->getElementType());
     ResultType = llvm::FixedVectorType::get(IRElemTy, VT->getNumElements());
-    break;
-  }
-  case Type::ConstantMatrix: {
-    const ConstantMatrixType *MT = cast<ConstantMatrixType>(Ty);
-    ResultType =
-        llvm::FixedVectorType::get(ConvertType(MT->getElementType()),
-                                   MT->getNumRows() * MT->getNumColumns());
     break;
   }
   case Type::FunctionNoProto:

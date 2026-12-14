@@ -7155,9 +7155,7 @@ void Sema::ProcessDeclAttributes(Scope *S, Decl *D, const Declarator &PD) {
           if ((AL.isStandardAttributeSyntax() || AL.isAlignas()) &&
               AL.slidesFromDeclToDeclSpecLegacyBehavior()) {
             // Skip processing the attribute, but do check if it appertains to
-            // the declaration. This is needed for the `MatrixType` attribute,
-            // which, despite being a type attribute, defines a `SubjectList`
-            // that only allows it to be used on typedef declarations.
+            // the declaration.
             AL.diagnoseAppertainsTo(*this, D);
           } else {
             NonSlidingAttrs.addAtEnd(&AL);

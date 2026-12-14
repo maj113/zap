@@ -528,10 +528,6 @@ void StmtProfiler::VisitArraySubscriptExpr(const ArraySubscriptExpr *S) {
   VisitExpr(S);
 }
 
-void StmtProfiler::VisitMatrixSubscriptExpr(const MatrixSubscriptExpr *S) {
-  VisitExpr(S);
-}
-
 void StmtProfiler::VisitCallExpr(const CallExpr *S) {
   VisitExpr(S);
 }

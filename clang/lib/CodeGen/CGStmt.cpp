@@ -2535,15 +2535,6 @@ void AsmConstraintsInfo::HandleOutputConstraints() {
     } else {
       Address DestAddr = Dest.getAddress();
 
-      // Matrix types in memory are represented by arrays, but accessed through
-      // vector pointers, with the alignment specified on the access operation.
-      // For inline assembly, update pointer arguments to use vector pointers.
-      // Otherwise there will be a mis-match if the matrix is also an
-      // input-argument which is represented as vector.
-      if (isa<MatrixType>(OutExpr->getType().getCanonicalType()))
-        DestAddr =
-            DestAddr.withElementType(CGF.ConvertType(OutExpr->getType()));
-
       ArgTypes.push_back(DestAddr.getType());
       ArgElemTypes.push_back(DestAddr.getElementType());
       Args.push_back(DestAddr.emitRawPointer(CGF));

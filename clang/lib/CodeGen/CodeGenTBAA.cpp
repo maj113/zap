@@ -330,13 +330,6 @@ llvm::MDNode *CodeGenTBAA::getTypeInfoHelper(const Type *Ty) {
   if (CodeGenOpts.NewStructPathTBAA && Ty->isArrayType())
     return getTypeInfo(cast<ArrayType>(Ty)->getElementType());
 
-  // Accesses to matrix types are accesses to objects of their element types.
-  if (const auto *MTy = dyn_cast<MatrixType>(Ty)) {
-    assert(isa<ConstantMatrixType>(Ty) &&
-           "only ConstantMatrixType should reach CodeGen");
-    return getTypeInfo(MTy->getElementType());
-  }
-
   // Accesses to complex types are accesses to objects of their element types.
   if (const auto *CTy = dyn_cast<ComplexType>(Ty))
     return getTypeInfo(CTy->getElementType());

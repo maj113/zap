@@ -129,12 +129,6 @@ const llvm::abi::Type *QualTypeMapper::convertTypeImpl(QualType QT) {
   }
   case Type::BlockPointer:
     return createPointerTypeForPointee(ASTCtx.VoidPtrTy);
-  case Type::ConstantMatrix: {
-    const auto *MT = cast<ConstantMatrixType>(QT);
-    return Builder.getArrayType(convertType(MT->getElementType()),
-                                MT->getNumRows() * MT->getNumColumns(),
-                                ASTCtx.getTypeSize(QT), /*IsMatrixType=*/true);
-  }
   case Type::MemberPointer:
     return convertMemberPointerType(cast<MemberPointerType>(QT));
   case Type::BitInt: {

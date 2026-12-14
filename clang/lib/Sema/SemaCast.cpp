@@ -1504,14 +1504,6 @@ static TryCastResult TryStaticCast(Sema &Self, ExprResult &SrcExpr,
           DestPointer->getPointeeType()->isRecordType())
         msg = diag::err_bad_cxx_cast_unrelated_class;
 
-  if (SrcType->isMatrixType() && DestType->isMatrixType()) {
-    if (Self.CheckMatrixCast(OpRange, DestType, SrcType, Kind)) {
-      SrcExpr = ExprError();
-      return TC_Failed;
-    }
-    return TC_Success;
-  }
-
   // We tried everything. Everything! Nothing works! :-(
   return TC_NotApplicable;
 }
@@ -2229,9 +2221,6 @@ static TryCastResult TryReinterpretCast(Sema &Self, ExprResult &SrcExpr,
       return TC_NotApplicable;
       // FIXME: Use a specific diagnostic for the rest of these cases.
     case OK_VectorComponent: inappropriate = "vector element";      break;
-    case OK_MatrixComponent:
-      inappropriate = "matrix element";
-      break;
     }
     if (inappropriate) {
       Self.Diag(OpRange.getBegin(), diag::err_bad_reinterpret_cast_reference)
@@ -2734,8 +2723,7 @@ void CastOperation::CheckCStyleCast() {
     return;
   }
 
-  if (!DestType->isScalarType() && !DestType->isVectorType() &&
-      !DestType->isMatrixType()) {
+  if (!DestType->isScalarType() && !DestType->isVectorType()) {
     if (const RecordType *DestRecordTy =
             DestType->getAsCanonical<RecordType>()) {
       if (Self.Context.hasSameUnqualifiedType(DestType, SrcType)) {
@@ -2769,11 +2757,10 @@ void CastOperation::CheckCStyleCast() {
     return;
   }
 
-  // The type we're casting to is known to be a scalar, a vector, or a matrix.
+  // The type we're casting to is known to be a scalar or a vector.
 
-  // Require the operand to be a scalar, a vector, or a matrix.
-  if (!SrcType->isScalarType() && !SrcType->isVectorType() &&
-      !SrcType->isMatrixType()) {
+  // Require the operand to be a scalar or a vector.
+  if (!SrcType->isScalarType() && !SrcType->isVectorType()) {
     Self.Diag(SrcExpr.get()->getExprLoc(),
               diag::err_typecheck_expect_scalar_operand)
       << SrcType << SrcExpr.get()->getSourceRange();
@@ -2828,12 +2815,6 @@ void CastOperation::CheckCStyleCast() {
 
   if (DestType->isExtVectorType()) {
     SrcExpr = Self.CheckExtVectorCast(OpRange, DestType, SrcExpr.get(), Kind);
-    return;
-  }
-
-  if (DestType->getAs<MatrixType>() || SrcType->getAs<MatrixType>()) {
-    if (Self.CheckMatrixCast(OpRange, DestType, SrcType, Kind))
-      SrcExpr = ExprError();
     return;
   }
 
