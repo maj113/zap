@@ -33,15 +33,6 @@
 #include <dirent.h>
 #include <pwd.h>
 
-#ifdef __APPLE__
-#include <copyfile.h>
-#include <mach-o/dyld.h>
-#include <sys/attr.h>
-#if __has_include(<sys/clonefile.h>)
-#include <sys/clonefile.h>
-#endif
-#endif
-
 // Both stdio.h and cstdio are included via different paths and
 // stdcxx's cstdio doesn't include stdio.h, so it doesn't #undef the macros
 // either.
@@ -129,18 +120,7 @@ static char *getprogpath(char ret[PATH_MAX], const char *bin) {
 std::string getMainExecutable(const char *argv0, void *MainAddr) {
   auto BypassSandbox = sandbox::scopedDisable();
 
-#if defined(__APPLE__)
-  // On OS X the executable path is saved to the stack by dyld. Reading it
-  // from there is much faster than calling dladdr, especially for large
-  // binaries with symbols.
-  char exe_path[PATH_MAX];
-  uint32_t size = sizeof(exe_path);
-  if (_NSGetExecutablePath(exe_path, &size) == 0) {
-    char link_path[PATH_MAX];
-    if (realpath(exe_path, link_path))
-      return link_path;
-  }
-#elif defined(__linux__)
+#if defined(__linux__)
   char exe_path[PATH_MAX];
   const char *aPath = "/proc/self/exe";
   if (sys::fs::exists(aPath)) {
@@ -515,10 +495,7 @@ static std::error_code fillStatus(int StatRet, const struct stat &Status,
   }
 
   uint32_t atime_nsec, mtime_nsec;
-#if defined(HAVE_STRUCT_STAT_ST_MTIMESPEC_TV_NSEC)
-  atime_nsec = Status.st_atimespec.tv_nsec;
-  mtime_nsec = Status.st_mtimespec.tv_nsec;
-#elif defined(HAVE_STRUCT_STAT_ST_MTIM_TV_NSEC)
+#if defined(HAVE_STRUCT_STAT_ST_MTIM_TV_NSEC)
   atime_nsec = Status.st_atim.tv_nsec;
   mtime_nsec = Status.st_mtim.tv_nsec;
 #else
@@ -566,25 +543,6 @@ std::error_code mapped_file_region::init(file_t FD, uint64_t Offset,
 #if defined(MAP_NORESERVE)
   flags |= MAP_NORESERVE;
 #endif
-#if defined(__APPLE__)
-  //----------------------------------------------------------------------
-  // Newer versions of MacOSX have a flag that will allow us to read from
-  // binaries whose code signature is invalid without crashing by using
-  // the MAP_RESILIENT_CODESIGN flag. Also if a file from removable media
-  // is mapped we can avoid crashing and return zeroes to any pages we try
-  // to read if the media becomes unavailable by using the
-  // MAP_RESILIENT_MEDIA flag.  These flags are only usable when mapping
-  // with PROT_READ, so take care not to specify them otherwise.
-  //----------------------------------------------------------------------
-  if (Mode == readonly) {
-#if defined(MAP_RESILIENT_CODESIGN)
-    flags |= MAP_RESILIENT_CODESIGN;
-#endif
-#if defined(MAP_RESILIENT_MEDIA)
-    flags |= MAP_RESILIENT_MEDIA;
-#endif
-  }
-#endif // #if defined (__APPLE__)
 
   Mapping = ::mmap(nullptr, Size, prot, flags, FD.get(), Offset);
   if (Mapping == MAP_FAILED)
@@ -896,11 +854,7 @@ file_t getStdinHandle() { return 0; }
 Expected<size_t> readNativeFile(file_t FD, MutableArrayRef<char> Buf) {
   sandbox::violationIfEnabled();
 
-#if defined(__APPLE__)
-  size_t Size = std::min<size_t>(Buf.size(), INT32_MAX);
-#else
   size_t Size = Buf.size();
-#endif
   ssize_t NumRead =
       sys::RetryAfterSignal(-1, ::read, FD.get(), Buf.data(), Size);
   if (NumRead == -1)
@@ -912,11 +866,7 @@ Expected<size_t> readNativeFileSlice(file_t FD, MutableArrayRef<char> Buf,
                                      uint64_t Offset) {
   sandbox::violationIfEnabled();
 
-#if defined(__APPLE__)
-  size_t Size = std::min<size_t>(Buf.size(), INT32_MAX);
-#else
   size_t Size = Buf.size();
-#endif
 #ifdef HAVE_PREAD
   ssize_t NumRead =
       sys::RetryAfterSignal(-1, ::pread, FD.get(), Buf.data(), Size, Offset);
@@ -1088,49 +1038,6 @@ void system_temp_directory(bool ErasedOnReboot, SmallVectorImpl<char> &Result) {
 } // end namespace path
 
 namespace fs {
-
-#ifdef __APPLE__
-/// This implementation tries to perform an APFS CoW clone of the file,
-/// which can be much faster and uses less space.
-/// Unfortunately fcopyfile(3) does not support COPYFILE_CLONE, so the
-/// file descriptor variant of this function still uses the default
-/// implementation.
-std::error_code copy_file(const Twine &From, const Twine &To) {
-  std::string FromS = From.str();
-  std::string ToS = To.str();
-#if __has_builtin(__builtin_available)
-  if (__builtin_available(macos 10.12, *)) {
-    // Optimistically try to use clonefile() and handle errors, rather than
-    // calling stat() to see if it'll work.
-    //
-    // Note: It's okay if From is a symlink. In contrast to the behaviour of
-    // copyfile() with COPYFILE_CLONE, clonefile() clones targets (not the
-    // symlink itself) unless the flag CLONE_NOFOLLOW is passed.
-    if (!clonefile(FromS.c_str(), ToS.c_str(), 0))
-      return std::error_code();
-
-    auto Errno = errno;
-    switch (Errno) {
-    case EEXIST:  // To already exists.
-    case ENOTSUP: // Device does not support cloning.
-    case EXDEV:   // From and To are on different devices.
-      break;
-    default:
-      // Anything else will also break copyfile().
-      return std::error_code(Errno, std::generic_category());
-    }
-
-    // TODO: For EEXIST, profile calling fs::generateUniqueName() and
-    // clonefile() in a retry loop (then rename() on success) before falling
-    // back to copyfile(). Depending on the size of the file this could be
-    // cheaper.
-  }
-#endif
-  if (!copyfile(FromS.c_str(), ToS.c_str(), /*State=*/NULL, COPYFILE_DATA))
-    return std::error_code();
-  return errnoAsErrorCode();
-}
-#endif // __APPLE__
 
 } // end namespace fs
 
