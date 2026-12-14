@@ -2069,9 +2069,6 @@ Error BitcodeReader::parseTypeTableBody() {
     case bitc::TYPE_CODE_FP128:     // FP128
       ResultTy = Type::getFP128Ty(Context);
       break;
-    case bitc::TYPE_CODE_PPC_FP128: // PPC_FP128
-      ResultTy = Type::getPPC_FP128Ty(Context);
-      break;
     case bitc::TYPE_CODE_LABEL:     // LABEL
       ResultTy = Type::getLabelTy(Context);
       break;
@@ -2750,9 +2747,6 @@ Error BitcodeReader::parseConstants() {
       } else if (ScalarTy->isFP128Ty())
         V = ConstantFP::get(CurTy,
                             APFloat(APFloat::IEEEquad(), APInt(128, Record)));
-      else if (ScalarTy->isPPC_FP128Ty())
-        V = ConstantFP::get(
-            CurTy, APFloat(APFloat::PPCDoubleDouble(), APInt(128, Record)));
       else
         V = PoisonValue::get(CurTy);
       break;

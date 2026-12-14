@@ -1728,10 +1728,9 @@ public:
   }
 
   /// When splitting a value of the specified type into parts, does the Lo
-  /// or Hi part come first?  This usually follows the endianness, except
-  /// for ppcf128, where the Hi part always comes first.
+  /// or Hi part come first?  This follows the endianness.
   bool hasBigEndianPartOrdering(EVT VT, const DataLayout &DL) const {
-    return DL.isBigEndian() || VT == MVT::ppcf128;
+    return DL.isBigEndian();
   }
 
   /// If true, the target has custom DAG combine transformations that it can

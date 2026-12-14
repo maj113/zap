@@ -3630,9 +3630,7 @@ static void emitGlobalConstantFP(APFloat APF, Type *ET, AsmPrinter &AP) {
   unsigned TrailingBytes = NumBytes % sizeof(uint64_t);
   const uint64_t *p = API.getRawData();
 
-  // PPC's long double has odd notions of endianness compared to how LLVM
-  // handles it: p[0] goes first for *big* endian on PPC.
-  if (AP.getDataLayout().isBigEndian() && !ET->isPPC_FP128Ty()) {
+  if (AP.getDataLayout().isBigEndian()) {
     int Chunk = API.getNumWords() - 1;
 
     if (TrailingBytes)

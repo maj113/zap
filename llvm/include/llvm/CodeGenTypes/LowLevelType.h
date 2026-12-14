@@ -193,12 +193,6 @@ public:
                FpSemantics::S_IEEEquad};
   }
 
-  /// Get a 128-bit PowerPC double double value.
-  static constexpr LLT ppcf128() {
-    return LLT{Kind::FLOAT, ElementCount::getFixed(0), 128,
-               FpSemantics::S_PPCDoubleDouble};
-  }
-
   /// Get a low-level fixed-width vector of some number of elements and element
   /// width.
   static constexpr LLT fixed_vector(unsigned NumElements,
@@ -334,16 +328,6 @@ public:
     if (!getUseExtended())
       return false;
     return isFloat(FpSemantics::S_BFloat);
-  }
-  bool isX86FP80() const {
-    if (!getUseExtended())
-      return false;
-    return isFloat(FpSemantics::S_x87DoubleExtended);
-  }
-  bool isPPCF128() const {
-    if (!getUseExtended())
-      return false;
-    return isFloat(FpSemantics::S_PPCDoubleDouble);
   }
 
   /// Returns the number of elements in a vector LLT. Must only be called on

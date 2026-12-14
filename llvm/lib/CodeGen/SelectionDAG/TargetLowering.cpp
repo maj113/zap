@@ -392,8 +392,8 @@ void TargetLowering::softenSetCCOperands(SelectionDAG &DAG, EVT VT,
   // not supporting it. We can update this code when libgcc provides such
   // functions.
 
-  assert((VT == MVT::f32 || VT == MVT::f64 || VT == MVT::f128 || VT == MVT::ppcf128)
-         && "Unsupported setcc type!");
+  assert((VT == MVT::f32 || VT == MVT::f64 || VT == MVT::f128) &&
+         "Unsupported setcc type!");
 
   // Expand into one or more soft-fp libcall(s).
   ISD::CondCode OrigCCCode = CCCode;
@@ -405,8 +405,7 @@ void TargetLowering::softenSetCCOperands(SelectionDAG &DAG, EVT VT,
   // RTLIB::Libcall for VT.
 #define FP_CMP_LIBCALL(BASE)                                                   \
   RTLIB::getFPLibCall(VT, RTLIB::BASE##_F32, RTLIB::BASE##_F64,                \
-                      RTLIB::UNKNOWN_LIBCALL, RTLIB::BASE##_F128,              \
-                      RTLIB::BASE##_PPCF128)
+                      RTLIB::UNKNOWN_LIBCALL, RTLIB::BASE##_F128)
 
   switch (CCCode) {
   case ISD::SETEQ:
@@ -10792,14 +10791,6 @@ SDValue TargetLowering::expandIS_FPCLASS(EVT ResultVT, SDValue Op,
     return DAG.getBoolConstant(false, DL, ResultVT, OperandVT);
   if (Test == fcAllFlags)
     return DAG.getBoolConstant(true, DL, ResultVT, OperandVT);
-
-  // PPC double double is a pair of doubles, of which the higher part determines
-  // the value class.
-  if (OperandVT == MVT::ppcf128) {
-    Op = DAG.getNode(ISD::EXTRACT_ELEMENT, DL, MVT::f64, Op,
-                     DAG.getConstant(1, DL, MVT::i32));
-    OperandVT = MVT::f64;
-  }
 
   // Floating-point type properties.
   EVT ScalarFloatVT = OperandVT.getScalarType();

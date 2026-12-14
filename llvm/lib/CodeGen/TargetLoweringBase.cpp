@@ -194,14 +194,12 @@ RTLIB::Libcall RTLIB::getFPLibCall(EVT VT,
                                    RTLIB::Libcall Call_F32,
                                    RTLIB::Libcall Call_F64,
                                    RTLIB::Libcall Call_F80,
-                                   RTLIB::Libcall Call_F128,
-                                   RTLIB::Libcall Call_PPCF128) {
+                                   RTLIB::Libcall Call_F128) {
   return
     VT == MVT::f32 ? Call_F32 :
     VT == MVT::f64 ? Call_F64 :
     VT == MVT::f80 ? Call_F80 :
     VT == MVT::f128 ? Call_F128 :
-    VT == MVT::ppcf128 ? Call_PPCF128 :
     RTLIB::UNKNOWN_LIBCALL;
 }
 
@@ -222,13 +220,9 @@ RTLIB::Libcall RTLIB::getFPEXT(EVT OpVT, EVT RetVT) {
       return FPEXT_F32_F64;
     if (RetVT == MVT::f128)
       return FPEXT_F32_F128;
-    if (RetVT == MVT::ppcf128)
-      return FPEXT_F32_PPCF128;
   } else if (OpVT == MVT::f64) {
     if (RetVT == MVT::f128)
       return FPEXT_F64_F128;
-    else if (RetVT == MVT::ppcf128)
-      return FPEXT_F64_PPCF128;
   } else if (OpVT == MVT::f80) {
     if (RetVT == MVT::f128)
       return FPEXT_F80_F128;
@@ -252,8 +246,6 @@ RTLIB::Libcall RTLIB::getFPROUND(EVT OpVT, EVT RetVT) {
       return FPROUND_F80_F16;
     if (OpVT == MVT::f128)
       return FPROUND_F128_F16;
-    if (OpVT == MVT::ppcf128)
-      return FPROUND_PPCF128_F16;
   } else if (RetVT == MVT::bf16) {
     if (OpVT == MVT::f32)
       return FPROUND_F32_BF16;
@@ -270,15 +262,11 @@ RTLIB::Libcall RTLIB::getFPROUND(EVT OpVT, EVT RetVT) {
       return FPROUND_F80_F32;
     if (OpVT == MVT::f128)
       return FPROUND_F128_F32;
-    if (OpVT == MVT::ppcf128)
-      return FPROUND_PPCF128_F32;
   } else if (RetVT == MVT::f64) {
     if (OpVT == MVT::f80)
       return FPROUND_F80_F64;
     if (OpVT == MVT::f128)
       return FPROUND_F128_F64;
-    if (OpVT == MVT::ppcf128)
-      return FPROUND_PPCF128_F64;
   } else if (RetVT == MVT::f80) {
     if (OpVT == MVT::f128)
       return FPROUND_F128_F80;
@@ -325,13 +313,6 @@ RTLIB::Libcall RTLIB::getFPTOSINT(EVT OpVT, EVT RetVT) {
       return FPTOSINT_F128_I64;
     if (RetVT == MVT::i128)
       return FPTOSINT_F128_I128;
-  } else if (OpVT == MVT::ppcf128) {
-    if (RetVT == MVT::i32)
-      return FPTOSINT_PPCF128_I32;
-    if (RetVT == MVT::i64)
-      return FPTOSINT_PPCF128_I64;
-    if (RetVT == MVT::i128)
-      return FPTOSINT_PPCF128_I128;
   }
   return UNKNOWN_LIBCALL;
 }
@@ -374,13 +355,6 @@ RTLIB::Libcall RTLIB::getFPTOUINT(EVT OpVT, EVT RetVT) {
       return FPTOUINT_F128_I64;
     if (RetVT == MVT::i128)
       return FPTOUINT_F128_I128;
-  } else if (OpVT == MVT::ppcf128) {
-    if (RetVT == MVT::i32)
-      return FPTOUINT_PPCF128_I32;
-    if (RetVT == MVT::i64)
-      return FPTOUINT_PPCF128_I64;
-    if (RetVT == MVT::i128)
-      return FPTOUINT_PPCF128_I128;
   }
   return UNKNOWN_LIBCALL;
 }
@@ -399,8 +373,6 @@ RTLIB::Libcall RTLIB::getSINTTOFP(EVT OpVT, EVT RetVT) {
       return SINTTOFP_I32_F80;
     if (RetVT == MVT::f128)
       return SINTTOFP_I32_F128;
-    if (RetVT == MVT::ppcf128)
-      return SINTTOFP_I32_PPCF128;
   } else if (OpVT == MVT::i64) {
     if (RetVT == MVT::bf16)
       return SINTTOFP_I64_BF16;
@@ -414,8 +386,6 @@ RTLIB::Libcall RTLIB::getSINTTOFP(EVT OpVT, EVT RetVT) {
       return SINTTOFP_I64_F80;
     if (RetVT == MVT::f128)
       return SINTTOFP_I64_F128;
-    if (RetVT == MVT::ppcf128)
-      return SINTTOFP_I64_PPCF128;
   } else if (OpVT == MVT::i128) {
     if (RetVT == MVT::f16)
       return SINTTOFP_I128_F16;
@@ -427,8 +397,6 @@ RTLIB::Libcall RTLIB::getSINTTOFP(EVT OpVT, EVT RetVT) {
       return SINTTOFP_I128_F80;
     if (RetVT == MVT::f128)
       return SINTTOFP_I128_F128;
-    if (RetVT == MVT::ppcf128)
-      return SINTTOFP_I128_PPCF128;
   }
   return UNKNOWN_LIBCALL;
 }
@@ -447,8 +415,6 @@ RTLIB::Libcall RTLIB::getUINTTOFP(EVT OpVT, EVT RetVT) {
       return UINTTOFP_I32_F80;
     if (RetVT == MVT::f128)
       return UINTTOFP_I32_F128;
-    if (RetVT == MVT::ppcf128)
-      return UINTTOFP_I32_PPCF128;
   } else if (OpVT == MVT::i64) {
     if (RetVT == MVT::bf16)
       return UINTTOFP_I64_BF16;
@@ -462,8 +428,6 @@ RTLIB::Libcall RTLIB::getUINTTOFP(EVT OpVT, EVT RetVT) {
       return UINTTOFP_I64_F80;
     if (RetVT == MVT::f128)
       return UINTTOFP_I64_F128;
-    if (RetVT == MVT::ppcf128)
-      return UINTTOFP_I64_PPCF128;
   } else if (OpVT == MVT::i128) {
     if (RetVT == MVT::f16)
       return UINTTOFP_I128_F16;
@@ -475,8 +439,6 @@ RTLIB::Libcall RTLIB::getUINTTOFP(EVT OpVT, EVT RetVT) {
       return UINTTOFP_I128_F80;
     if (RetVT == MVT::f128)
       return UINTTOFP_I128_F128;
-    if (RetVT == MVT::ppcf128)
-      return UINTTOFP_I128_PPCF128;
   }
   return UNKNOWN_LIBCALL;
 }
@@ -1295,16 +1257,6 @@ void TargetLoweringBase::computeRegisterProperties(
         (MVT::SimpleValueType)LegalIntReg;
       ValueTypeActions.setTypeAction(IVT, TypePromoteInteger);
     }
-  }
-
-  // ppcf128 (PowerPC's double-double) has no target here; C and C++ on x86-64
-  // and AArch64 never produce it.  Soften it like f128 rather than keep the
-  // expansion into two f64's.
-  if (!isTypeLegal(MVT::ppcf128)) {
-    NumRegistersForVT[MVT::ppcf128] = NumRegistersForVT[MVT::i128];
-    RegisterTypeForVT[MVT::ppcf128] = RegisterTypeForVT[MVT::i128];
-    TransformToType[MVT::ppcf128] = MVT::i128;
-    ValueTypeActions.setTypeAction(MVT::ppcf128, TypeSoftenFloat);
   }
 
   // Decide how to handle f128. If the target does not have native f128 support,

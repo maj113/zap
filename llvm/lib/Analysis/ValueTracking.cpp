@@ -5689,24 +5689,7 @@ void computeKnownFPClass(const Value *V, const APInt &DemandedElts,
           F ? F->getDenormalMode(
                   II->getType()->getScalarType()->getFltSemantics())
             : DenormalMode::getDynamic();
-      const bool IsMultiUnitFPType =
-          V->getType()->getScalarType()->isMultiUnitFPType();
-
-      switch (IID) {
-      case Intrinsic::trunc:
-        Known = KnownFPClass::trunc(KnownSrc, Mode);
-        break;
-      case Intrinsic::floor:
-        Known = KnownFPClass::floor(KnownSrc, IsMultiUnitFPType, Mode);
-        break;
-      case Intrinsic::ceil:
-        Known = KnownFPClass::ceil(KnownSrc, IsMultiUnitFPType, Mode);
-        break;
-      default:
-        Known =
-            KnownFPClass::roundToIntegral(KnownSrc, IsMultiUnitFPType, Mode);
-        break;
-      }
+      Known = KnownFPClass::roundToIntegral(KnownSrc, Mode);
       break;
     }
     case Intrinsic::exp:
@@ -5761,9 +5744,7 @@ void computeKnownFPClass(const Value *V, const APInt &DemandedElts,
           F ? F->getDenormalMode(
                   II->getType()->getScalarType()->getFltSemantics())
             : DenormalMode::getDynamic();
-      const bool IsMultiUnitFPType =
-          V->getType()->getScalarType()->isMultiUnitFPType();
-      Known = KnownFPClass::log(KnownSrc, Mode, IsMultiUnitFPType);
+      Known = KnownFPClass::log(KnownSrc, Mode);
       break;
     }
     case Intrinsic::pow: {

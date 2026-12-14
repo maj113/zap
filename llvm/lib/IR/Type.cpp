@@ -81,7 +81,6 @@ const fltSemantics &Type::getFltSemantics() const {
   case DoubleTyID: return APFloat::IEEEdouble();
   case X86_FP80TyID: return APFloat::x87DoubleExtended();
   case FP128TyID: return APFloat::IEEEquad();
-  case PPC_FP128TyID: return APFloat::PPCDoubleDouble();
   default: llvm_unreachable("Invalid floating type");
   }
 }
@@ -104,8 +103,6 @@ Type *Type::getFloatingPointTy(LLVMContext &C, const fltSemantics &S) {
     return llvm::Type::getDoubleTy(C);
   case llvm::APFloat::S_IEEEquad:
     return llvm::Type::getFP128Ty(C);
-  case llvm::APFloat::S_PPCDoubleDouble:
-    return llvm::Type::getPPC_FP128Ty(C);
   case llvm::APFloat::S_x87DoubleExtended:
     return llvm::Type::getX86_FP80Ty(C);
   default:
@@ -163,8 +160,6 @@ TypeSize Type::getPrimitiveSizeInBits() const {
     return TypeSize::getFixed(80);
   case Type::FP128TyID:
     return TypeSize::getFixed(128);
-  case Type::PPC_FP128TyID:
-    return TypeSize::getFixed(128);
   case Type::ByteTyID:
     return TypeSize::getFixed(cast<ByteType>(this)->getBitWidth());
   case Type::IntegerTyID:
@@ -196,9 +191,8 @@ int Type::getFPMantissaWidth() const {
   if (getTypeID() == FloatTyID) return 24;
   if (getTypeID() == DoubleTyID) return 53;
   if (getTypeID() == X86_FP80TyID) return 64;
-  if (getTypeID() == FP128TyID) return 113;
-  assert(getTypeID() == PPC_FP128TyID && "unknown fp type");
-  return -1;
+  assert(getTypeID() == FP128TyID && "unknown fp type");
+  return 113;
 }
 
 bool Type::isFirstClassType() const {
@@ -242,7 +236,6 @@ Type *Type::getMetadataTy(LLVMContext &C) { return &C.pImpl->MetadataTy; }
 Type *Type::getTokenTy(LLVMContext &C) { return &C.pImpl->TokenTy; }
 Type *Type::getX86_FP80Ty(LLVMContext &C) { return &C.pImpl->X86_FP80Ty; }
 Type *Type::getFP128Ty(LLVMContext &C) { return &C.pImpl->FP128Ty; }
-Type *Type::getPPC_FP128Ty(LLVMContext &C) { return &C.pImpl->PPC_FP128Ty; }
 
 ByteType *Type::getByte8Ty(LLVMContext &C) { return &C.pImpl->Byte8Ty; }
 ByteType *Type::getByte16Ty(LLVMContext &C) { return &C.pImpl->Byte16Ty; }

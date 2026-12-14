@@ -370,7 +370,6 @@ def IIT_VEC_OF_BITCASTS_TO_INT : IIT_Base<38>;
 def IIT_V128 : IIT_Vec<128, 39>;
 def IIT_BF16 : IIT_VT<bf16, 40>;
 def IIT_V256 : IIT_Vec<256, 41>;
-def IIT_PPCF128 : IIT_VT<ppcf128, 43>;
 def IIT_V3 : IIT_Vec<3, 44>;
 def IIT_I2 : IIT_Int<2, 47>;
 def IIT_I4 : IIT_Int<4, 48>;
@@ -622,7 +621,6 @@ def llvm_float_ty      : LLVMType<f32>;
 def llvm_double_ty     : LLVMType<f64>;
 def llvm_f80_ty        : LLVMType<f80>;
 def llvm_f128_ty       : LLVMType<f128>;
-def llvm_ppcf128_ty    : LLVMType<ppcf128>;
 def llvm_ptr_ty        : LLVMQualPointerType<0>; // ptr
 def llvm_empty_ty      : LLVMType<OtherVT>;      // { }
 def llvm_metadata_ty   : LLVMType<MetadataVT>;   // !{...}

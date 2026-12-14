@@ -899,9 +899,6 @@ Align DataLayout::getAlignment(Type *Ty, bool abi_or_pref) const {
   case Type::BFloatTyID:
   case Type::FloatTyID:
   case Type::DoubleTyID:
-  // PPC_FP128TyID and FP128TyID have different data contents, but the
-  // same size and alignment, so they look the same here.
-  case Type::PPC_FP128TyID:
   case Type::FP128TyID:
   case Type::X86_FP80TyID: {
     unsigned BitWidth = getTypeSizeInBits(Ty).getFixedValue();

@@ -60,7 +60,6 @@ public:
     DoubleTyID,    ///< 64-bit floating point type
     X86_FP80TyID,  ///< 80-bit floating point type (X87)
     FP128TyID,     ///< 128-bit floating point type (112-bit significand)
-    PPC_FP128TyID, ///< 128-bit floating point type (two 64-bits, PowerPC)
     VoidTyID,      ///< type with no size
     LabelTyID,     ///< Labels
     MetadataTyID,  ///< Metadata
@@ -160,9 +159,6 @@ public:
   /// Return true if this is 'fp128'.
   bool isFP128Ty() const { return getTypeID() == FP128TyID; }
 
-  /// Return true if this is powerpc long double.
-  bool isPPC_FP128Ty() const { return getTypeID() == PPC_FP128TyID; }
-
   /// Return true if this is a well-behaved IEEE-like type, which has a IEEE
   /// compatible layout, and does not have non-IEEE values, such as x86_fp80's
   /// unnormal values.
@@ -181,16 +177,7 @@ public:
 
   /// Return true if this is one of the floating-point types
   bool isFloatingPointTy() const {
-    return isIEEELikeFPTy() || getTypeID() == X86_FP80TyID ||
-           getTypeID() == PPC_FP128TyID;
-  }
-
-  /// Returns true if this is a floating-point type that is an unevaluated sum
-  /// of multiple floating-point units.
-  /// An example of such a type is ppc_fp128, also known as double-double, which
-  /// consists of two IEEE 754 doubles.
-  bool isMultiUnitFPType() const {
-    return getTypeID() == PPC_FP128TyID;
+    return isIEEELikeFPTy() || getTypeID() == X86_FP80TyID;
   }
 
   LLVM_ABI const fltSemantics &getFltSemantics() const;
@@ -444,7 +431,6 @@ public:
   LLVM_ABI static Type *getMetadataTy(LLVMContext &C);
   LLVM_ABI static Type *getX86_FP80Ty(LLVMContext &C);
   LLVM_ABI static Type *getFP128Ty(LLVMContext &C);
-  LLVM_ABI static Type *getPPC_FP128Ty(LLVMContext &C);
   LLVM_ABI static Type *getTokenTy(LLVMContext &C);
   LLVM_ABI static ByteType *getByteNTy(LLVMContext &C, unsigned N);
   LLVM_ABI static ByteType *getByte8Ty(LLVMContext &C);

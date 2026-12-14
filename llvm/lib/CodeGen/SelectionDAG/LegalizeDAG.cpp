@@ -143,7 +143,6 @@ private:
                       std::pair<RTLIB::Libcall, RTLIB::Libcall> Call_F64,
                       std::pair<RTLIB::Libcall, RTLIB::Libcall> Call_F80,
                       std::pair<RTLIB::Libcall, RTLIB::Libcall> Call_F128,
-                      std::pair<RTLIB::Libcall, RTLIB::Libcall> Call_PPCF128,
                       SmallVectorImpl<SDValue> &Results);
 
   SDValue ExpandIntLibCall(SDNode *Node, bool isSigned, RTLIB::Libcall Call_I8,
@@ -152,7 +151,6 @@ private:
   void ExpandArgFPLibCall(SDNode *Node,
                           RTLIB::Libcall Call_F32, RTLIB::Libcall Call_F64,
                           RTLIB::Libcall Call_F80, RTLIB::Libcall Call_F128,
-                          RTLIB::Libcall Call_PPCF128,
                           SmallVectorImpl<SDValue> &Results);
   SDValue ExpandBitCountingLibCall(SDNode *Node, RTLIB::Libcall CallI32,
                                    RTLIB::Libcall CallI64,
@@ -2187,7 +2185,6 @@ void SelectionDAGLegalize::ExpandFastFPLibCall(
     std::pair<RTLIB::Libcall, RTLIB::Libcall> Call_F64,
     std::pair<RTLIB::Libcall, RTLIB::Libcall> Call_F80,
     std::pair<RTLIB::Libcall, RTLIB::Libcall> Call_F128,
-    std::pair<RTLIB::Libcall, RTLIB::Libcall> Call_PPCF128,
     SmallVectorImpl<SDValue> &Results) {
 
   EVT VT = Node->getSimpleValueType(0);
@@ -2199,14 +2196,13 @@ void SelectionDAGLegalize::ExpandFastFPLibCall(
 
   if (IsFast) {
     LC = RTLIB::getFPLibCall(VT, Call_F32.first, Call_F64.first, Call_F80.first,
-                             Call_F128.first, Call_PPCF128.first);
+                             Call_F128.first);
   }
 
   if (!IsFast || DAG.getLibcalls().getLibcallImpl(LC) == RTLIB::Unsupported) {
     // Fall back if we don't have a fast implementation.
     LC = RTLIB::getFPLibCall(VT, Call_F32.second, Call_F64.second,
-                             Call_F80.second, Call_F128.second,
-                             Call_PPCF128.second);
+                             Call_F80.second, Call_F128.second);
   }
 
   ExpandFPLibCall(Node, LC, Results);
@@ -2237,12 +2233,11 @@ void SelectionDAGLegalize::ExpandArgFPLibCall(SDNode* Node,
                                             RTLIB::Libcall Call_F64,
                                             RTLIB::Libcall Call_F80,
                                             RTLIB::Libcall Call_F128,
-                                            RTLIB::Libcall Call_PPCF128,
                                             SmallVectorImpl<SDValue> &Results) {
   EVT InVT = Node->getOperand(Node->isStrictFPOpcode() ? 1 : 0).getValueType();
   RTLIB::Libcall LC = RTLIB::getFPLibCall(InVT.getSimpleVT(),
                                           Call_F32, Call_F64, Call_F80,
-                                          Call_F128, Call_PPCF128);
+                                          Call_F128);
   ExpandFPLibCall(Node, LC, Results);
 }
 
@@ -4734,7 +4729,6 @@ void SelectionDAGLegalize::ConvertNodeToLibcall(SDNode *Node) {
                         {RTLIB::FAST_SQRT_F64, RTLIB::SQRT_F64},
                         {RTLIB::FAST_SQRT_F80, RTLIB::SQRT_F80},
                         {RTLIB::FAST_SQRT_F128, RTLIB::SQRT_F128},
-                        {RTLIB::FAST_SQRT_PPCF128, RTLIB::SQRT_PPCF128},
                         Results);
     break;
   }
@@ -4938,29 +4932,25 @@ void SelectionDAGLegalize::ConvertNodeToLibcall(SDNode *Node) {
   case ISD::STRICT_LROUND:
     ExpandArgFPLibCall(Node, RTLIB::LROUND_F32,
                        RTLIB::LROUND_F64, RTLIB::LROUND_F80,
-                       RTLIB::LROUND_F128,
-                       RTLIB::LROUND_PPCF128, Results);
+                       RTLIB::LROUND_F128, Results);
     break;
   case ISD::LLROUND:
   case ISD::STRICT_LLROUND:
     ExpandArgFPLibCall(Node, RTLIB::LLROUND_F32,
                        RTLIB::LLROUND_F64, RTLIB::LLROUND_F80,
-                       RTLIB::LLROUND_F128,
-                       RTLIB::LLROUND_PPCF128, Results);
+                       RTLIB::LLROUND_F128, Results);
     break;
   case ISD::LRINT:
   case ISD::STRICT_LRINT:
     ExpandArgFPLibCall(Node, RTLIB::LRINT_F32,
                        RTLIB::LRINT_F64, RTLIB::LRINT_F80,
-                       RTLIB::LRINT_F128,
-                       RTLIB::LRINT_PPCF128, Results);
+                       RTLIB::LRINT_F128, Results);
     break;
   case ISD::LLRINT:
   case ISD::STRICT_LLRINT:
     ExpandArgFPLibCall(Node, RTLIB::LLRINT_F32,
                        RTLIB::LLRINT_F64, RTLIB::LLRINT_F80,
-                       RTLIB::LLRINT_F128,
-                       RTLIB::LLRINT_PPCF128, Results);
+                       RTLIB::LLRINT_F128, Results);
     break;
   case ISD::FDIV:
   case ISD::STRICT_FDIV: {
@@ -4968,8 +4958,7 @@ void SelectionDAGLegalize::ConvertNodeToLibcall(SDNode *Node) {
                         {RTLIB::FAST_DIV_F32, RTLIB::DIV_F32},
                         {RTLIB::FAST_DIV_F64, RTLIB::DIV_F64},
                         {RTLIB::FAST_DIV_F80, RTLIB::DIV_F80},
-                        {RTLIB::FAST_DIV_F128, RTLIB::DIV_F128},
-                        {RTLIB::FAST_DIV_PPCF128, RTLIB::DIV_PPCF128}, Results);
+                        {RTLIB::FAST_DIV_F128, RTLIB::DIV_F128}, Results);
     break;
   }
   case ISD::FREM:
@@ -4986,8 +4975,7 @@ void SelectionDAGLegalize::ConvertNodeToLibcall(SDNode *Node) {
                         {RTLIB::FAST_ADD_F32, RTLIB::ADD_F32},
                         {RTLIB::FAST_ADD_F64, RTLIB::ADD_F64},
                         {RTLIB::FAST_ADD_F80, RTLIB::ADD_F80},
-                        {RTLIB::FAST_ADD_F128, RTLIB::ADD_F128},
-                        {RTLIB::FAST_ADD_PPCF128, RTLIB::ADD_PPCF128}, Results);
+                        {RTLIB::FAST_ADD_F128, RTLIB::ADD_F128}, Results);
     break;
   }
   case ISD::FMUL:
@@ -4996,8 +4984,7 @@ void SelectionDAGLegalize::ConvertNodeToLibcall(SDNode *Node) {
                         {RTLIB::FAST_MUL_F32, RTLIB::MUL_F32},
                         {RTLIB::FAST_MUL_F64, RTLIB::MUL_F64},
                         {RTLIB::FAST_MUL_F80, RTLIB::MUL_F80},
-                        {RTLIB::FAST_MUL_F128, RTLIB::MUL_F128},
-                        {RTLIB::FAST_MUL_PPCF128, RTLIB::MUL_PPCF128}, Results);
+                        {RTLIB::FAST_MUL_F128, RTLIB::MUL_F128}, Results);
     break;
   }
   case ISD::FP16_TO_FP:
@@ -5177,8 +5164,7 @@ void SelectionDAGLegalize::ConvertNodeToLibcall(SDNode *Node) {
                         {RTLIB::FAST_SUB_F32, RTLIB::SUB_F32},
                         {RTLIB::FAST_SUB_F64, RTLIB::SUB_F64},
                         {RTLIB::FAST_SUB_F80, RTLIB::SUB_F80},
-                        {RTLIB::FAST_SUB_F128, RTLIB::SUB_F128},
-                        {RTLIB::FAST_SUB_PPCF128, RTLIB::SUB_PPCF128}, Results);
+                        {RTLIB::FAST_SUB_F128, RTLIB::SUB_F128}, Results);
     break;
   }
   case ISD::SREM:

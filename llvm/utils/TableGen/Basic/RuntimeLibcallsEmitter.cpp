@@ -487,8 +487,6 @@ const uint8_t RTLIB::RuntimeLibcallsInfo::RuntimeLibcallNameSizeTable[] = {
       LibCallImpl.getProvidesF80()->emitEnumEntry(OS);
       OS << ", ";
       LibCallImpl.getProvidesF128()->emitEnumEntry(OS);
-      OS << ", ";
-      LibCallImpl.getProvidesPPCF128()->emitEnumEntry(OS);
       OS << ");\n";
     }
 
@@ -1339,7 +1337,6 @@ void RuntimeLibcallEmitter::emitLibraryByNameSetCalls(
 static constexpr std::pair<StringRef, StringRef> ScalarFPSuffixes[] = {
     {"F32", "isFloatTy()"},         {"F64", "isDoubleTy()"},
     {"F80", "isX86_FP80Ty()"},      {"F128", "isFP128Ty()"},
-    {"PPCF128", "isPPC_FP128Ty()"},
 };
 
 static std::vector<FPLibcallFamily>

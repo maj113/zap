@@ -554,7 +554,6 @@ void TypePrinting::print(Type *Ty, raw_ostream &OS) {
   case Type::DoubleTyID:    OS << "double"; return;
   case Type::X86_FP80TyID:  OS << "x86_fp80"; return;
   case Type::FP128TyID:     OS << "fp128"; return;
-  case Type::PPC_FP128TyID: OS << "ppc_fp128"; return;
   case Type::LabelTyID:     OS << "label"; return;
   case Type::MetadataTyID:
     OS << "metadata";
@@ -1271,41 +1270,30 @@ static void WriteFullHexAPInt(raw_ostream &Out, const APInt &Val) {
 }
 
 static void writeAPFloatInternal(raw_ostream &Out, const APFloat &APF) {
-  bool ForceBitwiseOutput = false;
-  if (&APF.getSemantics() == &APFloat::PPCDoubleDouble()) {
-    // ppc_fp128 types are double-double. The special cases set the second
-    // (high) double to +0.0, so if the high word is nonzero, force the use of
-    // bitwise output.
-    APInt HiWord = APF.bitcastToAPInt().lshr(64);
-    ForceBitwiseOutput = !HiWord.isZero();
+  // Check for special values in APFloat.
+  if (APF.isInfinity()) {
+    Out << (APF.isNegative() ? '-' : '+') << "inf";
+    return;
   }
 
-  if (!ForceBitwiseOutput) {
-    // Check for special values in APFloat.
-    if (APF.isInfinity()) {
-      Out << (APF.isNegative() ? '-' : '+') << "inf";
-      return;
+  if (APF.isNaN()) {
+    Out << (APF.isNegative() ? '-' : '+');
+    APInt Payload = APF.getNaNPayload();
+    // The quiet bit of a NaN is the highest bit of the payload, so the
+    // preferred QNaN value happens to be the sign mask value.
+    if (Payload.isSignMask()) {
+      Out << "qnan";
+    } else {
+      if (APF.isSignaling())
+        Out << 's';
+      Out << "nan(";
+      // Clear out the signaling/quiet bit of the payload for output.
+      Payload.clearBit(Payload.getBitWidth() - 1);
+      // Trim the string to exclude leading 0's.
+      WriteFullHexAPInt(Out, Payload.trunc(Payload.getActiveBits()));
+      Out << ')';
     }
-
-    if (APF.isNaN()) {
-      Out << (APF.isNegative() ? '-' : '+');
-      APInt Payload = APF.getNaNPayload();
-      // The quiet bit of a NaN is the highest bit of the payload, so the
-      // preferred QNaN value happens to be the sign mask value.
-      if (Payload.isSignMask()) {
-        Out << "qnan";
-      } else {
-        if (APF.isSignaling())
-          Out << 's';
-        Out << "nan(";
-        // Clear out the signaling/quiet bit of the payload for output.
-        Payload.clearBit(Payload.getBitWidth() - 1);
-        // Trim the string to exclude leading 0's.
-        WriteFullHexAPInt(Out, Payload.trunc(Payload.getActiveBits()));
-        Out << ')';
-      }
-      return;
-    }
+    return;
   }
 
   // Try for a decimal string output. If the value is convertible back to the

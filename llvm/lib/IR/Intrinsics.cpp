@@ -142,9 +142,6 @@ static std::string getMangledTypeStr(Type *Ty, bool &HasUnnamedType) {
     case Type::FP128TyID:
       Result += "f128";
       break;
-    case Type::PPC_FP128TyID:
-      Result += "ppcf128";
-      break;
     case Type::IntegerTyID:
       Result += "i" + utostr(cast<IntegerType>(Ty)->getBitWidth());
       break;
@@ -247,9 +244,6 @@ DecodeIITType(unsigned &NextElt, ArrayRef<unsigned char> Infos,
     return;
   case IIT_F128:
     OutputTable.push_back(IITDescriptor::get(IITDescriptor::Quad, 0));
-    return;
-  case IIT_PPCF128:
-    OutputTable.push_back(IITDescriptor::get(IITDescriptor::PPCQuad, 0));
     return;
   case IIT_I1:
     OutputTable.push_back(IITDescriptor::get(IITDescriptor::Integer, 1));
@@ -531,8 +525,6 @@ static Type *DecodeFixedType(ArrayRef<Intrinsic::IITDescriptor> &Infos,
     return Type::getDoubleTy(Context);
   case IITDescriptor::Quad:
     return Type::getFP128Ty(Context);
-  case IITDescriptor::PPCQuad:
-    return Type::getPPC_FP128Ty(Context);
   case IITDescriptor::AArch64Svcount:
     return TargetExtType::get(Context, "aarch64.svcount");
   case IITDescriptor::Integer:
@@ -990,8 +982,6 @@ matchIntrinsicType(Type *Ty, ArrayRef<Intrinsic::IITDescriptor> &Infos,
     return PrintMsg(Ty->isDoubleTy(), "double");
   case IITDescriptor::Quad:
     return PrintMsg(Ty->isFP128Ty(), "fp128");
-  case IITDescriptor::PPCQuad:
-    return PrintMsg(Ty->isPPC_FP128Ty(), "ppc_fp128");
   case IITDescriptor::Integer:
     return PrintMsg(Ty->isIntegerTy(D.IntegerWidth),
                     "i" + Twine(D.IntegerWidth));
