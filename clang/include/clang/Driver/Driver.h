@@ -243,6 +243,10 @@ private:
   mutable llvm::StringMap<ToolChain *> ToolChains;
   mutable llvm::BumpPtrAllocator ToolChainStorage;
 
+  /// The tools the toolchains made (see makeTool), in ToolChainStorage. The
+  /// driver destroys them, before the toolchains, when torn down.
+  mutable SmallVector<Tool *, 0> Tools;
+
 private:
   /// TranslateInputArgs - Create a new derived argument list from the input
   /// arguments, after applying the standard argument translations.
@@ -282,6 +286,14 @@ public:
 
   /// @name Accessors
   /// @{
+
+  /// Make a tool for a toolchain's cache; the driver owns it.
+  template <class T, class... ArgTs> T *makeTool(ArgTs &&...Args) const {
+    T *Result = new (ToolChainStorage.Allocate(sizeof(T), alignof(T)))
+        T(std::forward<ArgTs>(Args)...);
+    Tools.push_back(Result);
+    return Result;
+  }
 
   /// Name to use when invoking gcc/g++.
   StringRef getCCCGenericGCCName() const { return CCCGenericGCCName; }

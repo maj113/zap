@@ -154,7 +154,7 @@ private:
   /// cl.exe's version, read once (getMSVCVersionFromExe).
   mutable VersionTuple ExeVersion;
   mutable bool HaveExeVersion = false;
-  mutable std::unique_ptr<tools::ARM64XObjcopy> Objcopy;
+  mutable tools::ARM64XObjcopy *Objcopy = nullptr;
 };
 
 } // end namespace toolchains

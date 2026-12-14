@@ -954,8 +954,6 @@ void Darwin::ensureTargetInitialized() const {
 
 AppleMachO::~AppleMachO() {}
 
-MachO::~MachO() {}
-
 void Darwin::VerifyTripleForSDK(const llvm::opt::ArgList &Args,
                                 const llvm::Triple &Triple) const {
   if (SDKInfo) {
@@ -1014,29 +1012,31 @@ Tool *MachO::getTool(Action::ActionClass AC) const {
   switch (AC) {
   case Action::LipoJobClass:
     if (!Lipo)
-      Lipo.reset(new tools::darwin::Lipo(*this));
-    return Lipo.get();
+      Lipo = getDriver().makeTool<tools::darwin::Lipo>(*this);
+    return Lipo;
   case Action::DsymutilJobClass:
     if (!Dsymutil)
-      Dsymutil.reset(new tools::darwin::Dsymutil(*this));
-    return Dsymutil.get();
+      Dsymutil = getDriver().makeTool<tools::darwin::Dsymutil>(*this);
+    return Dsymutil;
   case Action::VerifyDebugInfoJobClass:
     if (!VerifyDebug)
-      VerifyDebug.reset(new tools::darwin::VerifyDebug(*this));
-    return VerifyDebug.get();
+      VerifyDebug = getDriver().makeTool<tools::darwin::VerifyDebug>(*this);
+    return VerifyDebug;
   default:
     return ToolChain::getTool(AC);
   }
 }
 
-Tool *MachO::buildLinker() const { return new tools::darwin::Linker(*this); }
+Tool *MachO::buildLinker() const {
+  return getDriver().makeTool<tools::darwin::Linker>(*this);
+}
 
 Tool *MachO::buildStaticLibTool() const {
-  return new tools::darwin::StaticLibTool(*this);
+  return getDriver().makeTool<tools::darwin::StaticLibTool>(*this);
 }
 
 Tool *MachO::buildAssembler() const {
-  return new tools::darwin::Assembler(*this);
+  return getDriver().makeTool<tools::darwin::Assembler>(*this);
 }
 
 DarwinClang::DarwinClang(const Driver &D, const llvm::Triple &Triple,

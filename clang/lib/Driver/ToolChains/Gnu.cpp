@@ -1272,28 +1272,28 @@ Generic_GCC::Generic_GCC(const Driver &D, const llvm::Triple &Triple,
   getProgramPaths().push_back(getDriver().Dir.str());
 }
 
-Generic_GCC::~Generic_GCC() {}
-
 Tool *Generic_GCC::getTool(Action::ActionClass AC) const {
   switch (AC) {
   case Action::PreprocessJobClass:
     if (!Preprocess)
-      Preprocess.reset(new clang::driver::tools::gcc::Preprocessor(*this));
-    return Preprocess.get();
+      Preprocess = getDriver().makeTool<tools::gcc::Preprocessor>(*this);
+    return Preprocess;
   case Action::CompileJobClass:
     if (!Compile)
-      Compile.reset(new tools::gcc::Compiler(*this));
-    return Compile.get();
+      Compile = getDriver().makeTool<tools::gcc::Compiler>(*this);
+    return Compile;
   default:
     return ToolChain::getTool(AC);
   }
 }
 
 Tool *Generic_GCC::buildAssembler() const {
-  return new tools::gnutools::Assembler(*this);
+  return getDriver().makeTool<tools::gnutools::Assembler>(*this);
 }
 
-Tool *Generic_GCC::buildLinker() const { return new tools::gcc::Linker(*this); }
+Tool *Generic_GCC::buildLinker() const {
+  return getDriver().makeTool<tools::gcc::Linker>(*this);
+}
 
 void Generic_GCC::printVerboseInfo(raw_ostream &OS) const {
   // Print the information about how we detected the GCC installation.
