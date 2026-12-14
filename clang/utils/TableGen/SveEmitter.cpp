@@ -207,7 +207,6 @@ public:
   }
 
   uint64_t getFlags() const { return Flags; }
-  bool isFlagSet(uint64_t Flag) const { return Flags & Flag;}
 
   ArrayRef<ImmCheck> getImmChecks() const { return ImmChecks; }
 
