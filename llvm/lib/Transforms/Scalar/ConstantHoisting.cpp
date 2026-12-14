@@ -790,19 +790,3 @@ bool ConstantHoistingPass::runImpl(Function &Fn, TargetTransformInfo &TTI,
   return MadeChange;
 }
 
-PreservedAnalyses ConstantHoistingPass::run(Function &F,
-                                            FunctionAnalysisManager &AM) {
-  auto &DT = AM.getResult<DominatorTreeAnalysis>(F);
-  auto &TTI = AM.getResult<TargetIRAnalysis>(F);
-  auto GetBFI = [&]() {
-    return &AM.getResult<BlockFrequencyAnalysis>(F);
-  };
-  auto &MAMProxy = AM.getResult<ModuleAnalysisManagerFunctionProxy>(F);
-  auto *PSI = MAMProxy.getCachedResult<ProfileSummaryAnalysis>(*F.getParent());
-  if (!runImpl(F, TTI, DT, GetBFI, F.getEntryBlock(), PSI))
-    return PreservedAnalyses::all();
-
-  PreservedAnalyses PA;
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}

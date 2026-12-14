@@ -11,10 +11,7 @@
 
 using namespace llvm;
 
-AnalysisKey RuntimeLibraryAnalysis::Key;
-
-RTLIB::RuntimeLibcallsInfo
-RuntimeLibraryAnalysis::run(const Module &M, ModuleAnalysisManager &) {
+RTLIB::RuntimeLibcallsInfo RuntimeLibraryAnalysis::run(const Module &M) {
   return RTLIB::RuntimeLibcallsInfo(M, ABIName, VecLib);
 }
 
@@ -31,12 +28,4 @@ char RuntimeLibraryInfoWrapper::ID = 0;
 
 void RuntimeLibraryInfoWrapper::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.setPreservesAll();
-}
-
-// Assume this is stable unless explicitly invalidated.
-bool RTLIB::RuntimeLibcallsInfo::invalidate(
-    Module &M, const PreservedAnalyses &PA,
-    ModuleAnalysisManager::Invalidator &) {
-  auto PAC = PA.getChecker<RuntimeLibraryAnalysis>();
-  return !PAC.preservedWhenStateless();
 }
