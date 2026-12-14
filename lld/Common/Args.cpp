@@ -72,16 +72,16 @@ uint64_t lld::args::getZOptionValue(opt::InputArgList &args, int id,
   return defaultValue;
 }
 
-std::vector<StringRef> lld::args::getLines(MemoryBufferRef mb) {
-  SmallVector<StringRef, 0> arr;
-  mb.getBuffer().split(arr, '\n');
-
-  std::vector<StringRef> ret;
-  for (StringRef s : arr) {
+SmallVector<StringRef, 0> lld::args::getLines(MemoryBufferRef mb) {
+  SmallVector<StringRef, 0> ret;
+  mb.getBuffer().split(ret, '\n');
+  size_t n = 0;
+  for (StringRef s : ret) {
     s = s.trim();
     if (!s.empty() && s[0] != '#')
-      ret.push_back(s);
+      ret[n++] = s;
   }
+  ret.truncate(n);
   return ret;
 }
 

@@ -12,7 +12,6 @@
 #include "lld/Common/LLVM.h"
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/MemoryBuffer.h"
-#include <vector>
 
 namespace llvm {
 namespace opt {
@@ -44,7 +43,7 @@ llvm::SmallVector<StringRef, 0> getStrings(llvm::opt::InputArgList &args,
 uint64_t getZOptionValue(llvm::opt::InputArgList &args, int id, StringRef key,
                          uint64_t Default);
 
-std::vector<StringRef> getLines(MemoryBufferRef mb);
+llvm::SmallVector<StringRef, 0> getLines(MemoryBufferRef mb);
 
 StringRef getFilenameWithoutExe(StringRef path);
 

@@ -13,8 +13,6 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/GlobPattern.h"
-#include <string>
-#include <vector>
 
 namespace lld {
 
@@ -58,7 +56,7 @@ private:
 class StringMatcher {
 private:
   // Patterns to match against.
-  std::vector<SingleStringMatcher> patterns;
+  llvm::SmallVector<SingleStringMatcher, 0> patterns;
 
 public:
   StringMatcher() = default;
