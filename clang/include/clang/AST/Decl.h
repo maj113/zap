@@ -1096,6 +1096,11 @@ protected:
     NonParmVarDeclBitfields NonParmVarDeclBits;
   };
 
+  /// For a ParmVarDecl, the location of the 'this' introducing an explicit
+  /// object parameter. It lives here, in what would otherwise be tail padding,
+  /// because the Microsoft ABI does not reuse a base class's tail padding.
+  SourceLocation ExplicitObjectParameterIntroducerLoc;
+
   VarDecl(Kind DK, ASTContext &C, DeclContext *DC, SourceLocation StartLoc,
           SourceLocation IdLoc, const IdentifierInfo *Id, QualType T,
           TypeSourceInfo *TInfo, StorageClass SC);
@@ -1916,7 +1921,6 @@ private:
   friend class ASTDeclReader;
 
   enum { ParameterIndexSentinel = (1 << NumParameterIndexBits) - 1 };
-  SourceLocation ExplicitObjectParameterIntroducerLoc;
 
   void setParameterIndex(unsigned parameterIndex) {
     if (parameterIndex >= ParameterIndexSentinel) {
