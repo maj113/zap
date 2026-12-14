@@ -36,26 +36,8 @@ namespace llvm {
 /// Specialize this to get different behaviour for ownership-related API.  (If
 /// you really want ownership semantics, consider using std::list or building
 /// something like \a BumpPtrList.)
-///
-/// \see ilist_noalloc_traits
 template <typename NodeTy> struct ilist_alloc_traits {
   static void deleteNode(NodeTy *V) { delete V; }
-};
-
-/// Custom traits to do nothing on deletion.
-///
-/// Specialize ilist_alloc_traits to inherit from this to disable the
-/// non-intrusive deletion in iplist (which implies ownership).
-///
-/// If you want purely intrusive semantics with no callbacks, consider using \a
-/// simple_ilist instead.
-///
-/// \code
-/// template <>
-/// struct ilist_alloc_traits<MyType> : ilist_noalloc_traits<MyType> {};
-/// \endcode
-template <typename NodeTy> struct ilist_noalloc_traits {
-  static void deleteNode(NodeTy *V) {}
 };
 
 /// Callbacks do nothing by default in iplist and ilist.
