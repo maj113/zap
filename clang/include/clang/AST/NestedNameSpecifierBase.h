@@ -80,7 +80,11 @@ class NestedNameSpecifier {
 
   bool isStoredKind() const { return (StoredOrFlag >> PtrOffset) != 0; }
 
-  std::pair<StoredKind, const void *> getStored() const {
+  struct Stored {
+    StoredKind Kind;
+    const void *Ptr;
+  };
+  Stored getStored() const {
     assert(isStoredKind());
     return {StoredKind(StoredOrFlag >> FlagOffset & FlagMask),
             reinterpret_cast<const void *>(StoredOrFlag & ~PtrMask)};
@@ -545,14 +549,11 @@ public:
     BufferSize = 0;
   }
 
-  /// Retrieve the underlying buffer.
-  ///
-  /// \returns A pair containing a pointer to the buffer of source-location
-  /// data and the size of the source-location data that resides in that
-  /// buffer.
-  std::pair<char *, unsigned> getBuffer() const {
-    return std::make_pair(Buffer, BufferSize);
-  }
+  /// Retrieve the buffer of source-location data.
+  char *getBufferData() const { return Buffer; }
+
+  /// Retrieve the size of the source-location data in the buffer.
+  unsigned getBufferSize() const { return BufferSize; }
 };
 
 /// Insertion operator for diagnostics.  This allows sending

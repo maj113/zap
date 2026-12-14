@@ -204,11 +204,11 @@ public:
   }
 
   /// Retrieve the data associated with the source-location information.
-  char *location_data() const { return Builder.getBuffer().first; }
+  char *location_data() const { return Builder.getBufferData(); }
 
   /// Retrieve the size of the data associated with source-location
   /// information.
-  unsigned location_size() const { return Builder.getBuffer().second; }
+  unsigned location_size() const { return Builder.getBufferSize(); }
 };
 
 /// A set of tokens that has been cached for later parsing.
