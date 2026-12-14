@@ -2246,7 +2246,8 @@ bool CodeGenModule::GetCPUAndFeaturesAttributes(GlobalDecl GD,
   const auto *SD = FD ? FD->getAttr<CPUSpecificAttr>() : nullptr;
   const auto *TC = FD ? FD->getAttr<TargetClonesAttr>() : nullptr;
   bool AddedAttr = false;
-  if (TD || TV || SD || TC) {
+  bool HasTargetAttr = TD || TV || SD || TC;
+  if (HasTargetAttr) {
     llvm::StringMap<bool> FeatureMap;
     getContext().getFunctionFeatureMap(FeatureMap, GD);
 
@@ -2279,9 +2280,9 @@ bool CodeGenModule::GetCPUAndFeaturesAttributes(GlobalDecl GD,
     for (const llvm::StringMap<bool>::value_type &Entry : FeatureMap)
       Features.push_back(FeatureText.save(
           (Entry.getValue() ? "+" : "-") + Entry.getKey()));
-  } else {
-    // Otherwise just add the existing target cpu and target features to the
-    // function.
+  } else if (SetTargetFeatures && !DefaultTargetFeaturesComputed) {
+    // Otherwise the function gets the existing target cpu and target
+    // features, whose string is the same for every such function.
     Features.append(getTarget().getTargetOpts().Features.begin(),
                     getTarget().getTargetOpts().Features.end());
   }
@@ -2300,10 +2301,19 @@ bool CodeGenModule::GetCPUAndFeaturesAttributes(GlobalDecl GD,
     });
     if (!Features.empty()) {
       llvm::sort(Features);
-      Attrs.addAttribute("target-features", llvm::join(Features, ","));
+      std::string Joined = llvm::join(Features, ",");
+      if (!HasTargetAttr)
+        DefaultTargetFeatures = Joined;
+      Attrs.addAttribute("target-features", Joined);
       AddedAttr = true;
     }
+  } else if (!HasTargetAttr && SetTargetFeatures &&
+             !DefaultTargetFeatures.empty()) {
+    Attrs.addAttribute("target-features", DefaultTargetFeatures);
+    AddedAttr = true;
   }
+  if (!HasTargetAttr && SetTargetFeatures)
+    DefaultTargetFeaturesComputed = true;
   // Add metadata for AArch64 Function Multi Versioning.
   if (getTarget().getTriple().isAArch64()) {
     llvm::SmallVector<StringRef, 8> Feats;
