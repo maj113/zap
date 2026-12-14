@@ -97,43 +97,6 @@ iterator_range<TargetRegistry::iterator> TargetRegistry::targets() {
   return make_range(iterator(FirstTarget), iterator());
 }
 
-const Target *TargetRegistry::lookupTarget(StringRef ArchName,
-                                           Triple &TheTriple,
-                                           std::string &Error) {
-  // Allocate target machine.  First, check whether the user has explicitly
-  // specified an architecture to compile for. If so we have to look it up by
-  // name, because it might be a backend that has no mapping to a target triple.
-  const Target *TheTarget = nullptr;
-  if (!ArchName.empty()) {
-    auto I = find_if(targets(),
-                     [&](const Target &T) { return ArchName == T.getName(); });
-
-    if (I == targets().end()) {
-      Error = ("invalid target '" + ArchName + "'.").str();
-      return nullptr;
-    }
-
-    TheTarget = &*I;
-
-    // Adjust the triple to match (if known), otherwise stick with the
-    // given triple.
-    Triple::ArchType Type = Triple::getArchTypeForLLVMName(ArchName);
-    if (Type != Triple::UnknownArch)
-      TheTriple.setArch(Type);
-  } else {
-    // Get the target specific parser.
-    std::string TempError;
-    TheTarget = TargetRegistry::lookupTarget(TheTriple, TempError);
-    if (!TheTarget) {
-      Error = "unable to get target for '" + TheTriple.getTriple() +
-              "', see --version and --triple.";
-      return nullptr;
-    }
-  }
-
-  return TheTarget;
-}
-
 const Target *TargetRegistry::lookupTarget(const Triple &TT,
                                            std::string &Error) {
   // Provide special warning when no targets are initialized.

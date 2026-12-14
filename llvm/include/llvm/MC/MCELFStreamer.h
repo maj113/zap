@@ -106,12 +106,6 @@ public:
 
   // Attributes that are added and managed entirely by target.
   SmallVector<AttributeItem, 64> Contents;
-  void setAttributeItem(unsigned Attribute, uint64_t Value,
-                        bool OverwriteExisting);
-  void setAttributeItem(unsigned Attribute, StringRef Value,
-                        bool OverwriteExisting);
-  void setAttributeItems(unsigned Attribute, uint64_t IntValue,
-                         StringRef StringValue, bool OverwriteExisting);
   void emitAttributesSection(StringRef Vendor, const Twine &Section,
                              unsigned Type, MCSection *&AttributeSection) {
     createAttributesSection(Vendor, Section, Type, AttributeSection, Contents);
@@ -125,7 +119,6 @@ public:
   }
 
 private:
-  AttributeItem *getAttributeItem(unsigned Attribute);
   size_t calculateContentSize(SmallVector<AttributeItem, 64> &AttrsVec) const;
   void createAttributesSection(StringRef Vendor, const Twine &Section,
                                unsigned Type, MCSection *&AttributeSection,

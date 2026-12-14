@@ -242,22 +242,6 @@ unsigned OptTable::findNearest(StringRef Option, std::string &NearestString,
       });
 }
 
-unsigned OptTable::findNearest(StringRef Option, std::string &NearestString,
-                               unsigned FlagsToInclude, unsigned FlagsToExclude,
-                               unsigned MinimumLength,
-                               unsigned MaximumDistance) const {
-  return internalFindNearest(
-      Option, NearestString, MinimumLength, MaximumDistance,
-      [this, FlagsToInclude, FlagsToExclude](const Info &CandidateInfo) {
-        unsigned Flags = getExtra(CandidateInfo).Flags;
-        if (FlagsToInclude && !(Flags & FlagsToInclude))
-          return true;
-        if (Flags & FlagsToExclude)
-          return true;
-        return false;
-      });
-}
-
 unsigned OptTable::internalFindNearest(
     StringRef Option, std::string &NearestString, unsigned MinimumLength,
     unsigned MaximumDistance,
@@ -424,19 +408,6 @@ std::unique_ptr<Arg> OptTable::ParseOneArg(const ArgList &Args, unsigned &Index,
   });
 }
 
-std::unique_ptr<Arg> OptTable::ParseOneArg(const ArgList &Args, unsigned &Index,
-                                           unsigned FlagsToInclude,
-                                           unsigned FlagsToExclude) const {
-  return internalParseOneArg(
-      Args, Index, [FlagsToInclude, FlagsToExclude](const Option &Opt) {
-        if (FlagsToInclude && !Opt.hasFlag(FlagsToInclude))
-          return true;
-        if (Opt.hasFlag(FlagsToExclude))
-          return true;
-        return false;
-      });
-}
-
 std::unique_ptr<Arg> OptTable::internalParseOneArg(
     const ArgList &Args, unsigned &Index,
     function_ref<bool(const Option &)> ExcludeOption) const {
@@ -509,22 +480,6 @@ InputArgList OptTable::ParseArgs(ArrayRef<const char *> Args,
       Args, MissingArgIndex, MissingArgCount,
       [VisibilityMask](const Option &Opt) {
         return !Opt.hasVisibilityFlag(VisibilityMask);
-      });
-}
-
-InputArgList OptTable::ParseArgs(ArrayRef<const char *> Args,
-                                 unsigned &MissingArgIndex,
-                                 unsigned &MissingArgCount,
-                                 unsigned FlagsToInclude,
-                                 unsigned FlagsToExclude) const {
-  return internalParseArgs(
-      Args, MissingArgIndex, MissingArgCount,
-      [FlagsToInclude, FlagsToExclude](const Option &Opt) {
-        if (FlagsToInclude && !Opt.hasFlag(FlagsToInclude))
-          return true;
-        if (Opt.hasFlag(FlagsToExclude))
-          return true;
-        return false;
       });
 }
 
@@ -709,24 +664,6 @@ void OptTable::printHelp(raw_ostream &OS, const char *Usage, const char *Title,
         return (getExtra(CandidateInfo).Visibility & VisibilityMask) == 0;
       },
       VisibilityMask);
-}
-
-void OptTable::printHelp(raw_ostream &OS, const char *Usage, const char *Title,
-                         unsigned FlagsToInclude, unsigned FlagsToExclude,
-                         bool ShowAllAliases) const {
-  bool ShowHidden = !(FlagsToExclude & HelpHidden);
-  FlagsToExclude &= ~HelpHidden;
-  return internalPrintHelp(
-      OS, Usage, Title, /*SubCommand=*/{}, ShowHidden, ShowAllAliases,
-      [this, FlagsToInclude, FlagsToExclude](const Info &CandidateInfo) {
-        unsigned Flags = getExtra(CandidateInfo).Flags;
-        if (FlagsToInclude && !(Flags & FlagsToInclude))
-          return true;
-        if (Flags & FlagsToExclude)
-          return true;
-        return false;
-      },
-      Visibility(0));
 }
 
 void OptTable::internalPrintHelp(

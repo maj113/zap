@@ -127,11 +127,6 @@ StringRef CodeGenTarget::getInstNamespace() const {
   return InstNamespace;
 }
 
-StringRef CodeGenTarget::getRegNamespace() const {
-  auto &RegClasses = RegBank->getRegClasses();
-  return RegClasses.size() > 0 ? RegClasses.front().Namespace : "";
-}
-
 const Record *CodeGenTarget::getInstructionSet() const {
   return TargetRec->getValueAsDef("InstructionSet");
 }
@@ -226,26 +221,6 @@ void CodeGenTarget::ReadLegalValueTypes() const {
   // Remove duplicates.
   llvm::sort(LegalValueTypes);
   LegalValueTypes.erase(llvm::unique(LegalValueTypes), LegalValueTypes.end());
-}
-
-const Record *CodeGenTarget::getInitValueAsRegClass(
-    const Init *V, bool AssumeRegClassByHwModeIsDefault) const {
-  const Record *RegClassLike = getInitValueAsRegClassLike(V);
-  if (!RegClassLike || RegClassLike->isSubClassOf("RegisterClass"))
-    return RegClassLike;
-
-  // FIXME: We should figure out the hwmode and dispatch. But this interface
-  // is broken, we should be returning a register class. The expected uses
-  // will use the same RegBanks in all modes.
-  if (AssumeRegClassByHwModeIsDefault &&
-      RegClassLike->isSubClassOf("RegClassByHwMode")) {
-    const HwModeSelect &ModeSelect = getHwModes().getHwModeSelect(RegClassLike);
-    if (ModeSelect.Items.empty())
-      return nullptr;
-    return ModeSelect.Items.front().second;
-  }
-
-  return nullptr;
 }
 
 const Record *CodeGenTarget::getInitValueAsRegClassLike(const Init *V) const {

@@ -20,10 +20,6 @@ using namespace llvm;
 #define OPTIONS_STRUCT_DECL
 #include "MCToolOptions.inc"
 
-StringRef llvm::mc::getABIName(const cl::LibraryOptionsContext &C) {
-  return C.get<MCToolOptions>().target_abi;
-}
-
 MCTargetOptions
 llvm::mc::getMCTargetOptions(const cl::LibraryOptionsContext &C) {
   const MCToolOptions &Opts = C.get<MCToolOptions>();

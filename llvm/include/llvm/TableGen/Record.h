@@ -637,7 +637,6 @@ public:
   uint64_t convertKnownBitsToInt() const;
 
   bool isComplete() const override;
-  bool allInComplete() const;
   bool isConcrete() const override;
   std::string getAsString() const override;
 

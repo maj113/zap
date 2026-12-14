@@ -890,26 +890,6 @@ void CodeGenRegisterClass::inheritProperties(CodeGenRegBank &RegBank) {
         Orders[Idx].push_back(Reg);
 }
 
-bool CodeGenRegisterClass::hasType(const ValueTypeByHwMode &VT) const {
-  if (llvm::is_contained(VTs, VT))
-    return true;
-
-  // If VT is not identical to any of this class's types, but is a simple
-  // type, check if any of the types for this class contain it under some
-  // mode.
-  // The motivating example came from RISC-V, where (likely because of being
-  // guarded by "64-bit" predicate), the type of X5 was {*:[i64]}, but the
-  // type in GRC was {*:[i32], m1:[i64]}.
-  if (VT.isSimple()) {
-    MVT T = VT.getSimple();
-    for (const ValueTypeByHwMode &OurVT : VTs) {
-      if (llvm::is_contained(llvm::make_second_range(OurVT), T))
-        return true;
-    }
-  }
-  return false;
-}
-
 bool CodeGenRegisterClass::contains(const CodeGenRegister *Reg) const {
   return MemberBV.test(CodeGenRegBank::getRegIndex(Reg));
 }
@@ -927,32 +907,6 @@ unsigned CodeGenRegisterClass::getWeight(const CodeGenRegBank &RegBank) const {
   }
 
   return 0;
-}
-
-// This is a simple lexicographical order that can be used to search for sets.
-// It is not the same as the topological order provided by TopoOrderRC.
-bool CodeGenRegisterClass::Key::operator<(
-    const CodeGenRegisterClass::Key &B) const {
-  assert(Members && B.Members);
-
-  // Lexicographical comparison. Ignores artificial registers when asked.
-  auto IA = Members->begin(), EA = Members->end();
-  auto IB = B.Members->begin(), EB = B.Members->end();
-  for (;;) {
-    while (IgnoreArtificialMembers && IA != EA && (*IA)->Artificial)
-      ++IA;
-    while (IgnoreArtificialMembers && IB != EB && (*IB)->Artificial)
-      ++IB;
-    if (IA == EA && IB == EB)
-      break;
-    if (IA == EA || IB == EB)
-      return IA == EA;
-    if (**IA != **IB)
-      return **IA < **IB;
-    ++IA;
-    ++IB;
-  }
-  return RSI < B.RSI;
 }
 
 // Returns true if RC is a strict subclass.
@@ -1167,14 +1121,6 @@ bool CodeGenRegisterClass::hasSuperRegClass(
 
   const BitVector &Supers = FindI->second;
   return RC->CreationIndex < Supers.size() && Supers.test(RC->CreationIndex);
-}
-
-bool CodeGenRegisterClass::hasSuperRegClass(
-    const CodeGenRegisterClass *RC) const {
-  return any_of(SuperRegClasses, [RC](const auto &Entry) {
-    const BitVector &Supers = Entry.second;
-    return RC->CreationIndex < Supers.size() && Supers.test(RC->CreationIndex);
-  });
 }
 
 void CodeGenRegisterClass::getSuperRegClasses(const CodeGenSubRegIndex *SubIdx,
@@ -2867,101 +2813,6 @@ CodeGenRegBank::getRegClassForRegister(const Record *R) {
     return nullptr;
   }
   return FoundRC;
-}
-
-bool CodeGenRegBank::regClassContainsReg(const Record *RegClassDef,
-                                         const Record *RegDef,
-                                         ArrayRef<SMLoc> Loc) {
-  // Check all four combinations of Register[ByHwMode] X RegClass[ByHwMode],
-  // starting with the two RegClassByHwMode cases.
-  unsigned NumModes = CGH.getNumModeIds();
-  std::optional<RegisterByHwMode> RegByMode;
-  CodeGenRegister *Reg = nullptr;
-  if (RegDef->isSubClassOf("RegisterByHwMode"))
-    RegByMode = RegisterByHwMode(RegDef, *this);
-  else
-    Reg = getReg(RegDef);
-  if (RegClassDef->isSubClassOf("RegClassByHwMode")) {
-    RegClassByHwMode RC(RegClassDef, *this);
-    for (unsigned M = 0; M < NumModes; ++M) {
-      if (RC.hasMode(M) && !RC.get(M)->contains(Reg ? Reg : RegByMode->get(M)))
-        return false;
-    }
-    return true;
-  }
-  // Otherwise we have a plain register class, check Register[ByHwMode]
-  CodeGenRegisterClass *RC = getRegClass(RegClassDef, Loc);
-  if (Reg)
-    return RC->contains(Reg);
-  for (unsigned M = 0; M < NumModes; ++M) {
-    if (RegByMode->hasMode(M) && !RC->contains(RegByMode->get(M)))
-      return false;
-  }
-  return true; // RegByMode contained for all possible modes.
-}
-
-const CodeGenRegisterClass *
-CodeGenRegBank::getMinimalPhysRegClass(const Record *RegRecord,
-                                       ValueTypeByHwMode *VT) {
-  const CodeGenRegister *Reg = getReg(RegRecord);
-  const CodeGenRegisterClass *BestRC = nullptr;
-  for (const CodeGenRegisterClass &RC : getRegClasses()) {
-    if ((!VT || RC.hasType(*VT)) && RC.contains(Reg) &&
-        (!BestRC || BestRC->hasSubClass(&RC)))
-      BestRC = &RC;
-  }
-
-  assert(BestRC && "Couldn't find the register class");
-  return BestRC;
-}
-
-const CodeGenRegisterClass *
-CodeGenRegBank::getSuperRegForSubReg(const ValueTypeByHwMode &ValueTy,
-                                     const CodeGenSubRegIndex *SubIdx,
-                                     bool MustBeAllocatable) const {
-  std::vector<const CodeGenRegisterClass *> Candidates;
-  auto &RegClasses = getRegClasses();
-
-  // Try to find a register class which supports ValueTy, and also contains
-  // SubIdx.
-  for (const CodeGenRegisterClass &RC : RegClasses) {
-    // Is there a subclass of this class which contains this subregister index?
-    const CodeGenRegisterClass *SubClassWithSubReg =
-        RC.getSubClassWithSubReg(SubIdx);
-    if (!SubClassWithSubReg)
-      continue;
-
-    // We have a class. Check if it supports this value type.
-    if (!llvm::is_contained(SubClassWithSubReg->VTs, ValueTy))
-      continue;
-
-    // If necessary, check that it is allocatable.
-    if (MustBeAllocatable && !SubClassWithSubReg->Allocatable)
-      continue;
-
-    // We have a register class which supports both the value type and
-    // subregister index. Remember it.
-    Candidates.push_back(SubClassWithSubReg);
-  }
-
-  // If we didn't find anything, we're done.
-  if (Candidates.empty())
-    return nullptr;
-
-  // Find and return the largest of our candidate classes.
-  llvm::stable_sort(Candidates, [&](const CodeGenRegisterClass *A,
-                                    const CodeGenRegisterClass *B) {
-    if (A->getMembers().size() > B->getMembers().size())
-      return true;
-
-    if (A->getMembers().size() < B->getMembers().size())
-      return false;
-
-    // Order by name as a tie-breaker.
-    return StringRef(A->getName()) < B->getName();
-  });
-
-  return Candidates[0];
 }
 
 BitVector

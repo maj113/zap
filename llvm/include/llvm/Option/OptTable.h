@@ -394,11 +394,6 @@ public:
                        unsigned MinimumLength = 4,
                        unsigned MaximumDistance = UINT_MAX) const;
 
-  unsigned findNearest(StringRef Option, std::string &NearestString,
-                       unsigned FlagsToInclude, unsigned FlagsToExclude = 0,
-                       unsigned MinimumLength = 4,
-                       unsigned MaximumDistance = UINT_MAX) const;
-
 private:
   unsigned
   internalFindNearest(StringRef Option, std::string &NearestString,
@@ -409,12 +404,6 @@ public:
   bool findExact(StringRef Option, std::string &ExactString,
                  Visibility VisibilityMask = Visibility()) const {
     return findNearest(Option, ExactString, VisibilityMask, 4, 0) == 0;
-  }
-
-  bool findExact(StringRef Option, std::string &ExactString,
-                 unsigned FlagsToInclude, unsigned FlagsToExclude = 0) const {
-    return findNearest(Option, ExactString, FlagsToInclude, FlagsToExclude, 4,
-                       0) == 0;
   }
 
   /// Parse a single argument; returning the new argument and
@@ -432,10 +421,6 @@ public:
   std::unique_ptr<Arg>
   ParseOneArg(const ArgList &Args, unsigned &Index,
               Visibility VisibilityMask = Visibility()) const;
-
-  std::unique_ptr<Arg> ParseOneArg(const ArgList &Args, unsigned &Index,
-                                   unsigned FlagsToInclude,
-                                   unsigned FlagsToExclude) const;
 
 private:
   std::unique_ptr<Arg>
@@ -463,10 +448,6 @@ public:
                          unsigned &MissingArgCount,
                          Visibility VisibilityMask = Visibility()) const;
 
-  InputArgList ParseArgs(ArrayRef<const char *> Args, unsigned &MissingArgIndex,
-                         unsigned &MissingArgCount, unsigned FlagsToInclude,
-                         unsigned FlagsToExclude = 0) const;
-
 private:
   InputArgList
   internalParseArgs(ArrayRef<const char *> Args, unsigned &MissingArgIndex,
@@ -490,10 +471,6 @@ public:
                  bool ShowHidden = false, bool ShowAllAliases = false,
                  Visibility VisibilityMask = Visibility(),
                  StringRef SubCommand = {}) const;
-
-  void printHelp(raw_ostream &OS, const char *Usage, const char *Title,
-                 unsigned FlagsToInclude, unsigned FlagsToExclude,
-                 bool ShowAllAliases) const;
 
 private:
   void internalPrintHelp(raw_ostream &OS, const char *Usage, const char *Title,

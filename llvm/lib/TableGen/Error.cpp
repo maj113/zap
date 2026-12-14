@@ -51,10 +51,6 @@ static void PrintMessage(ArrayRef<SMLoc> Locs, SourceMgr::DiagKind Kind,
 
 void llvm::PrintNote(const Twine &Msg) { WithColor::note() << Msg << "\n"; }
 
-void llvm::PrintNote(function_ref<void(raw_ostream &OS)> PrintMsg) {
-  PrintMsg(WithColor::note());
-}
-
 void llvm::PrintNote(ArrayRef<SMLoc> NoteLoc, const Twine &Msg) {
   PrintMessage(NoteLoc, SourceMgr::DK_Note, Msg);
 }
@@ -78,13 +74,6 @@ void llvm::PrintFatalNote(const Record *Rec, const Twine &Msg) {
   fatal_exit();
 }
 
-// This method takes a RecordVal and uses the source location
-// stored in it.
-void llvm::PrintFatalNote(const RecordVal *RecVal, const Twine &Msg) {
-  PrintNote(RecVal->getLoc(), Msg);
-  fatal_exit();
-}
-
 // Functions to print warnings.
 
 void llvm::PrintWarning(const Twine &Msg) {
@@ -93,10 +82,6 @@ void llvm::PrintWarning(const Twine &Msg) {
 
 void llvm::PrintWarning(ArrayRef<SMLoc> WarningLoc, const Twine &Msg) {
   PrintMessage(WarningLoc, SourceMgr::DK_Warning, Msg);
-}
-
-void llvm::PrintWarning(const char *Loc, const Twine &Msg) {
-  SrcMgr.PrintMessage(SMLoc::getFromPointer(Loc), SourceMgr::DK_Warning, Msg);
 }
 
 // Functions to print errors.
