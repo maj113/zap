@@ -19,10 +19,11 @@
 #ifndef LLVM_CODEGEN_MACHINEJUMPTABLEINFO_H
 #define LLVM_CODEGEN_MACHINEJUMPTABLEINFO_H
 
+#include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Printable.h"
 #include <cassert>
-#include <vector>
 
 namespace llvm {
 
@@ -35,14 +36,13 @@ enum class MachineFunctionDataHotness;
 ///
 struct MachineJumpTableEntry {
   /// MBBs - The vector of basic blocks from which to create the jump table.
-  std::vector<MachineBasicBlock*> MBBs;
+  SmallVector<MachineBasicBlock *, 0> MBBs;
 
   /// The hotness of MJTE is inferred from the hotness of the source basic
   /// block(s) that reference it.
   MachineFunctionDataHotness Hotness;
 
-  LLVM_ABI explicit MachineJumpTableEntry(
-      const std::vector<MachineBasicBlock *> &M);
+  LLVM_ABI explicit MachineJumpTableEntry(ArrayRef<MachineBasicBlock *> M);
 };
 
 class MachineJumpTableInfo {
@@ -90,7 +90,7 @@ public:
 
 private:
   JTEntryKind EntryKind;
-  std::vector<MachineJumpTableEntry> JumpTables;
+  SmallVector<MachineJumpTableEntry, 0> JumpTables;
 public:
   explicit MachineJumpTableInfo(JTEntryKind Kind): EntryKind(Kind) {}
 
@@ -104,15 +104,13 @@ public:
   /// createJumpTableIndex - Create a new jump table.
   ///
   LLVM_ABI unsigned
-  createJumpTableIndex(const std::vector<MachineBasicBlock *> &DestBBs);
+  createJumpTableIndex(ArrayRef<MachineBasicBlock *> DestBBs);
 
   /// isEmpty - Return true if there are no jump tables.
   ///
   bool isEmpty() const { return JumpTables.empty(); }
 
-  const std::vector<MachineJumpTableEntry> &getJumpTables() const {
-    return JumpTables;
-  }
+  ArrayRef<MachineJumpTableEntry> getJumpTables() const { return JumpTables; }
 
   // Update machine jump table entry's hotness. Return true if the hotness is
   // updated.
