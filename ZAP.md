@@ -477,7 +477,10 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
   ZapProfile's `trace` and `debuginfo`. `--option instrument` is the training build of `profile`:
   every program links compiler-rt's profile runtime (`rules/profile.txt`, Windows and Linux) and
   writes a `.profraw` per image; `llvm-profdata merge` of a training run gives BUILD/zap.profdata
-  (`android/ZapPgoRT.md`). compiler-rt's builtins have no rules: no Zap build needs them.
+  (`android/ZapPgoRT.md`). `utils/zap/build/pgo.py` runs the chain (instrumented build, training on
+  the reference app at `training.json`'s commit, merge, profile build), and the release workflow builds both
+  toolchains with it and publishes their profiles. compiler-rt's builtins have no rules: no Zap
+  build needs them.
 - TableGen: decide between build-time `llvm-tblgen`/`clang-tblgen` and checked-in generated tables.
 - `llvm-driver`: done as an option: `build.cmd --option multicall` builds `bin/zap.exe` with clang,
   lld, llvm-ar and llvm-profdata as personalities (identity 3/3 with it); the default stays four
