@@ -5097,14 +5097,6 @@ AArch64InstrInfo::getLdStAmountOp(const MachineInstr &MI) {
   }
 }
 
-static const TargetRegisterClass *getRegClass(const MachineInstr &MI,
-                                              Register Reg) {
-  if (MI.getParent() == nullptr)
-    return nullptr;
-  const MachineFunction *MF = MI.getParent()->getParent();
-  return MF ? MF->getRegInfo().getRegClassOrNull(Reg) : nullptr;
-}
-
 bool AArch64InstrInfo::hasBTISemantics(const MachineInstr &MI) {
   switch (MI.getOpcode()) {
   case AArch64::BRK:
@@ -5142,25 +5134,6 @@ bool AArch64InstrInfo::isFpOrNEON(Register Reg) {
          AArch64::FPR32RegClass.contains(Reg) ||
          AArch64::FPR16RegClass.contains(Reg) ||
          AArch64::FPR8RegClass.contains(Reg);
-}
-
-bool AArch64InstrInfo::isFpOrNEON(const MachineInstr &MI) {
-  auto IsFPR = [&](const MachineOperand &Op) {
-    if (!Op.isReg())
-      return false;
-    auto Reg = Op.getReg();
-    if (Reg.isPhysical())
-      return isFpOrNEON(Reg);
-
-    const TargetRegisterClass *TRC = ::getRegClass(MI, Reg);
-    return TRC == &AArch64::FPR128RegClass ||
-           TRC == &AArch64::FPR128_loRegClass ||
-           TRC == &AArch64::FPR64RegClass ||
-           TRC == &AArch64::FPR64_loRegClass ||
-           TRC == &AArch64::FPR32RegClass || TRC == &AArch64::FPR16RegClass ||
-           TRC == &AArch64::FPR8RegClass;
-  };
-  return llvm::any_of(MI.operands(), IsFPR);
 }
 
 // Scale the unscaled offsets.  Returns false if the unscaled offset can't be
