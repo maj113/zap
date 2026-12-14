@@ -21,6 +21,7 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/PassManager.h"
 #include "llvm/Pass.h"
+#include "llvm/Support/DeferredObject.h"
 #include "llvm/TargetParser/Triple.h"
 
 namespace llvm {
@@ -71,7 +72,7 @@ private:
   Function *F = nullptr;
   Module *M = nullptr;
 
-  std::optional<DomTreeUpdater> DTU;
+  DeferredObject<DomTreeUpdater> DTU;
 
   SSPLayoutInfo LayoutInfo;
 

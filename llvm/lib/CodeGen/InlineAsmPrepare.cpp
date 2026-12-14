@@ -48,6 +48,7 @@
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
+#include "llvm/Support/DeferredObject.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Utils/SSAUpdater.h"
 
@@ -238,7 +239,7 @@ bool InlineAsmPrepare::runOnFunction(Function &F) {
   // optimization levels, as the DominatorTree created here is not reused by
   // subsequent passes.
   DominatorTree *DT;
-  std::optional<DominatorTree> LazilyComputedDomTree;
+  DeferredObject<DominatorTree> LazilyComputedDomTree;
   if (auto *DTWP = getAnalysisIfAvailable<DominatorTreeWrapperPass>())
     DT = &DTWP->getDomTree();
   else {

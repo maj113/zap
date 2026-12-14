@@ -18,6 +18,7 @@
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/SelectionDAG.h"
 #include "llvm/IR/BasicBlock.h"
+#include "llvm/Support/DeferredObject.h"
 #include <memory>
 #include <vector>
 
@@ -51,7 +52,7 @@ public:
   MachineRegisterInfo *RegInfo;
   SelectionDAG *CurDAG;
   std::unique_ptr<SelectionDAGBuilder> SDB;
-  mutable std::optional<BatchAAResults> BatchAA;
+  mutable DeferredObject<BatchAAResults> BatchAA;
   AssumptionCache *AC = nullptr;
   SSPLayoutInfo *SP = nullptr;
   const TargetTransformInfo *TTI = nullptr;
@@ -78,9 +79,7 @@ public:
 
   /// Returns a (possibly null) pointer to the current BatchAAResults.
   BatchAAResults *getBatchAA() const {
-    if (BatchAA.has_value())
-      return &BatchAA.value();
-    return nullptr;
+    return BatchAA ? &*BatchAA : nullptr;
   }
 
   const TargetLowering *getTargetLowering() const { return TLI; }

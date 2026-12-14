@@ -344,7 +344,7 @@ void SelectionDAGISel::initializeAnalysisResults(MachineFunctionPass &MFP) {
   if (OptLevel != CodeGenOptLevel::None)
     BatchAA.emplace(MFP.getAnalysis<AAResultsWrapperPass>().getAAResults());
   else
-    BatchAA = std::nullopt;
+    BatchAA.reset();
 
   SP = &MFP.getAnalysis<StackProtector>().getLayoutInfo();
 
