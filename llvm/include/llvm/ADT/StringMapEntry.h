@@ -17,6 +17,7 @@
 #define LLVM_ADT_STRINGMAPENTRY_H
 
 #include "llvm/ADT/StringRef.h"
+#include "llvm/Support/Freestanding.h"
 #include "llvm/Support/type_traits.h"
 #include <utility>
 
@@ -127,7 +128,9 @@ public:
   static StringMapEntry *create(StringRef key, AllocatorTy &allocator,
                                 InitTy &&...initVals) {
     return new (StringMapEntryBase::allocateWithKey(
-        sizeof(StringMapEntry), alignof(StringMapEntry), key, allocator))
+                    sizeof(StringMapEntry), alignof(StringMapEntry), key,
+                    allocator),
+                PlacementNew)
         StringMapEntry(key.size(), std::forward<InitTy>(initVals)...);
   }
 
