@@ -105,6 +105,9 @@ private:
   unsigned NumLiveRegs = 0u;
   SmallVector<SUnit *, 0> LiveRegDefs;
   SmallVector<SUnit *, 0> LiveRegGens;
+  /// Registers whose LiveRegDefs/LiveRegGens slot was set in this block: the
+  /// next block nulls just those instead of refilling both tables.
+  SmallVector<unsigned, 32> DirtyLiveRegs;
 
   // Collect interferences between physical register use/defs.
   // Each interference is an SUnit and set of physical registers.
@@ -291,8 +294,16 @@ void ScheduleDAGRRList::Schedule() {
   NumLiveRegs = 0;
   // Allocate slots for each physical register, plus one for a special register
   // to track the virtual resource of a calling sequence.
-  LiveRegDefs.assign(TRI->getNumRegs() + 1, nullptr);
-  LiveRegGens.assign(TRI->getNumRegs() + 1, nullptr);
+  if (LiveRegDefs.size() == TRI->getNumRegs() + 1) {
+    for (unsigned Reg : DirtyLiveRegs) {
+      LiveRegDefs[Reg] = nullptr;
+      LiveRegGens[Reg] = nullptr;
+    }
+  } else {
+    LiveRegDefs.assign(TRI->getNumRegs() + 1, nullptr);
+    LiveRegGens.assign(TRI->getNumRegs() + 1, nullptr);
+  }
+  DirtyLiveRegs.clear();
   CallSeqEndForStart.clear();
   assert(Interferences.empty() && LRegsMap.empty() && "stale Interferences");
 
@@ -493,6 +504,7 @@ void ScheduleDAGRRList::ReleasePredecessors(SUnit *SU) {
       assert((!RegDef || RegDef == SU || RegDef == Pred.getSUnit()) &&
              "interference on register dependence");
       LiveRegDefs[Pred.getReg()] = Pred.getSUnit();
+      DirtyLiveRegs.push_back(Pred.getReg());
       if (!LiveRegGens[Pred.getReg()]) {
         ++NumLiveRegs;
         LiveRegGens[Pred.getReg()] = SU;
@@ -519,6 +531,7 @@ void ScheduleDAGRRList::ReleasePredecessors(SUnit *SU) {
         ++NumLiveRegs;
         LiveRegDefs[CallResource] = Def;
         LiveRegGens[CallResource] = SU;
+        DirtyLiveRegs.push_back(CallResource);
         break;
       }
 }
@@ -785,6 +798,7 @@ void ScheduleDAGRRList::UnscheduleNodeBottomUp(SUnit *SU) {
       ++NumLiveRegs;
       LiveRegDefs[CallResource] = SU;
       LiveRegGens[CallResource] = SeqEnd;
+      DirtyLiveRegs.push_back(CallResource);
     }
   }
 
@@ -813,6 +827,7 @@ void ScheduleDAGRRList::UnscheduleNodeBottomUp(SUnit *SU) {
       // This becomes the nearest def. Note that an earlier def may still be
       // pending if this is a two-address node.
       LiveRegDefs[Reg] = SU;
+      DirtyLiveRegs.push_back(Reg);
 
       // Update LiveRegGen only if was empty before this unscheduling.
       // This is to avoid incorrect updating LiveRegGen set in previous run.
@@ -1449,6 +1464,7 @@ SUnit *ScheduleDAGRRList::PickNodeToScheduleBottomUp() {
     LLVM_DEBUG(dbgs() << "    Adding an edge from " << *NewDef << " to "
                       << *TrySU << "\n");
     LiveRegDefs[Reg] = NewDef;
+    DirtyLiveRegs.push_back(Reg);
     AddPredQueued(NewDef, SDep(TrySU, SDep::Artificial));
     TrySU->isAvailable = false;
     CurSU = NewDef;
