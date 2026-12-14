@@ -470,7 +470,7 @@ void Sema::ActOnPragmaClangSection(SourceLocation PragmaLoc,
     return;
 
   CSec->Valid = true;
-  CSec->SectionName = std::string(SecName);
+  CSec->SectionName = SecName.copy(Context);
   CSec->PragmaLocation = PragmaLoc;
 }
 

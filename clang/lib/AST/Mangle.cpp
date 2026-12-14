@@ -169,7 +169,7 @@ struct FunctionIsDirectlyRecursive
     unsigned BuiltinID = FD->getBuiltinID();
     if (!BuiltinID || !BI.isLibFunction(BuiltinID))
       return false;
-    std::string BuiltinNameStr = BI.getName(BuiltinID);
+    SmallString<64> BuiltinNameStr = BI.getName(BuiltinID);
     StringRef BuiltinName = BuiltinNameStr;
     return BuiltinName.consume_front("__builtin_") && Name == BuiltinName;
   }

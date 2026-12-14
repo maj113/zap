@@ -34,11 +34,7 @@ CodeGenTypes::CodeGenTypes(CodeGenModule &cgm)
   LongDoubleReferenced = false;
 }
 
-CodeGenTypes::~CodeGenTypes() {
-  for (llvm::FoldingSet<CGFunctionInfo>::iterator
-       I = FunctionInfos.begin(), E = FunctionInfos.end(); I != E; )
-    delete &*I++;
-}
+CodeGenTypes::~CodeGenTypes() = default;
 
 CGCXXABI &CodeGenTypes::getCXXABI() const { return getCGM().getCXXABI(); }
 
@@ -665,8 +661,7 @@ llvm::StructType *CodeGenTypes::ConvertRecordDeclType(const RecordDecl *RD) {
   }
 
   // Layout fields.
-  std::unique_ptr<CGRecordLayout> Layout = ComputeRecordLayout(RD, Ty);
-  CGRecordLayouts[Key] = std::move(Layout);
+  CGRecordLayouts[Key] = ComputeRecordLayout(RD, Ty);
 
   // If this struct blocked a FunctionType conversion, then recompute whatever
   // was derived from that.

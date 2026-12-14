@@ -1484,7 +1484,8 @@ public:
   SourceLocation ImplicitMSInheritanceAttrLoc;
 
   struct PragmaClangSection {
-    std::string SectionName;
+    /// The section name, copied into the ASTContext.
+    StringRef SectionName;
     bool Valid = false;
     SourceLocation PragmaLocation;
   };

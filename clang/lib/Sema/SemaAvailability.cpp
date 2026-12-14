@@ -389,7 +389,7 @@ static void DoEmitAvailabilityWarning(Sema &S, AvailabilityResult K,
       // using the canonical platform name, source spelling name, or one of the
       // other supported names (i.e. one of the keys in canonicalizePlatformName
       // that's neither). Check all of the supported names for a match.
-      std::vector<StringRef> EquivalentPlatforms =
+      SmallVector<StringRef, 3> EquivalentPlatforms =
           AvailabilityAttr::equivalentPlatformNames(PlatformName);
       llvm::Twine MacroPrefix = "__API_AVAILABLE_PLATFORM_";
       auto AvailablePlatform =
