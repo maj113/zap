@@ -28,7 +28,7 @@ GOLDEN = os.path.join(HERE, "golden.txt")
 
 # name: (clang target, kind). Kinds: "hosted" (Windows with the MSVC runtime), "bare" (Windows without a runtime:
 # this host has no AArch64 MSVC libraries), "linux" (no C library, system calls), "darwin" (no C library, linked
-# with lld's Mach-O driver).
+# by the driver's default Mach-O linker, ld64.lld).
 PLATFORMS = {
     "win-x64": ("x86_64-windows-msvc", "hosted"),
     "win-arm64": ("aarch64-windows-msvc", "bare"),
@@ -93,7 +93,6 @@ class Runner:
         self.bin = os.path.join(os.path.abspath(toolchain), "bin")
         self.clang = os.path.join(self.bin, "clang.exe" if os.name == "nt" else "clang")
         self.ar = os.path.join(self.bin, "llvm-ar.exe" if os.name == "nt" else "llvm-ar")
-        self.lld = os.path.join(self.bin, "ld.lld.exe" if os.name == "nt" else "ld.lld")
         self.scratch = scratch
         self.wsl = wsl
         # The sources with LF line ends, whatever the checkout's: debug info holds their checksums.
@@ -145,18 +144,18 @@ class Runner:
 
     def link(self, plat, objs, out, cwd, log, shared=False, libs=(), lto=False, pie=False):
         target, kind = PLATFORMS[plat]
-        if kind == "darwin":
-            arch = "x86_64" if target.startswith("x86_64") else "arm64"
-            # The debug map names the objects: without the build directory and their time stamps.
-            cmd = [self.lld, "-flavor", "darwin", "--arch=" + arch, "--platform-version", "macos", "13.0",
-                   "13.0", "--brepro", "--oso-prefix=" + cwd + os.sep, "-o", out] + objs + list(libs)
-            cmd += ["--shared", "--soname=@rpath/" + os.path.basename(out)] if shared else \
-                ["-e", "_smoke_start", "--rpath=@executable_path"]
-            self.call(cmd, cwd, log)
-            return
-        cmd = [self.clang, "--target=" + target, "-fuse-ld=lld", "-o", out] + objs + list(libs)
+        cmd = [self.clang, "--target=" + target, "-o", out] + objs + list(libs)
         if lto:
             cmd += ["-flto"]
+        if kind == "darwin":
+            # The driver's default linker, ld64.lld. The debug map names the objects: without the build directory
+            # and their time stamps.
+            cmd += ["-nostdlib", "-Wl,--brepro", "-Wl,--oso-prefix=" + cwd + os.sep]
+            cmd += ["-dynamiclib", "-install_name", "@rpath/" + os.path.basename(out)] if shared else \
+                ["-Wl,-e,_smoke_start", "-Wl,--rpath=@executable_path"]
+            self.call(cmd, cwd, log)
+            return
+        cmd += ["-fuse-ld=lld"]
         if kind in ("hosted", "bare"):
             cmd += ["-Wl,--brepro"]
             if kind == "bare":
