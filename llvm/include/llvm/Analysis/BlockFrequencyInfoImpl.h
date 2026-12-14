@@ -25,11 +25,13 @@
 #include "llvm/ADT/SparseBitVector.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/ADT/iterator_range.h"
+#include "llvm/ADT/simple_ilist.h"
 #include "llvm/Analysis/BlockFrequencyInfo.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/ValueHandle.h"
 #include "llvm/Support/BlockFrequency.h"
+#include "llvm/Support/Allocator.h"
 #include "llvm/Support/BranchProbability.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/Format.h"
@@ -41,7 +43,6 @@
 #include <cstdint>
 #include <iterator>
 #include <limits>
-#include <list>
 #include <optional>
 #include <queue>
 #include <string>
@@ -202,7 +203,7 @@ public:
   ///
   /// Contains the data necessary to represent a loop as a pseudo-node once it's
   /// packaged.
-  struct LoopData {
+  struct LoopData : ilist_node<LoopData> {
     using ExitMap = SmallVector<std::pair<BlockNode, BlockMass>, 4>;
     using NodeList = SmallVector<BlockNode, 4>;
 
@@ -388,8 +389,18 @@ public:
   /// Loop data: see initializeLoops().
   std::vector<WorkingData> Working;
 
-  /// Indexed information about loops.
-  std::list<LoopData> Loops;
+  /// The loops, in the order the solver visits them, allocated from
+  /// LoopAlloc and released together by clear().
+  using LoopList = simple_ilist<LoopData>;
+  LoopList Loops;
+  SpecificBumpPtrAllocator<LoopData> LoopAlloc;
+
+  /// Appends a loop headed by \p Header to Loops.
+  LoopData &addLoop(LoopData *Parent, const BlockNode &Header) {
+    LoopData *Loop = new (LoopAlloc.Allocate()) LoopData(Parent, Header);
+    Loops.push_back(*Loop);
+    return *Loop;
+  }
 
   /// -check-bfi-unknown-block-queries of the function's context.
   bool CheckUnknownBlockQueries = false;
@@ -425,9 +436,9 @@ public:
   /// Insert them into \a Loops before \c Insert.
   ///
   /// \return the \c LoopData nodes representing the irreducible SCCs.
-  iterator_range<std::list<LoopData>::iterator>
+  iterator_range<LoopList::iterator>
   analyzeIrreducible(const bfi_detail::IrreducibleGraph &G, LoopData *OuterLoop,
-                     std::list<LoopData>::iterator Insert);
+                     LoopList::iterator Insert);
 
   /// Distribute mass according to a distribution.
   ///
@@ -813,7 +824,7 @@ template <class BT> class BlockFrequencyInfoImpl : BlockFrequencyInfoImplBase {
   /// OuterLoop.
   /// \pre \c OuterLoop has irreducible SCCs.
   void computeIrreducibleMass(LoopData *OuterLoop,
-                              std::list<LoopData>::iterator Insert);
+                              LoopList::iterator Insert);
 
   /// Compute mass in all loops.
   ///
@@ -1000,10 +1011,8 @@ template <class BT> void BlockFrequencyInfoImpl<BT>::initializeLoops() {
 
     if (hasLoop(Cycle)) {
       BlockNode Header = getNode(CI->getHeader(Cycle));
-      Loops.emplace_back(Parent, Header);
-
-      Working[Header.Index].Loop = &Loops.back();
-      Parent = &Loops.back();
+      Parent = &addLoop(Parent, Header);
+      Working[Header.Index].Loop = Parent;
     } else if (!CI->isReducible(Cycle)) {
       // No LoopData yet; ask computeIrreducibleMass to package the SCC
       // that contains this cycle.
@@ -1204,7 +1213,7 @@ template <class BT> void BlockFrequencyInfoImpl<BT>::computeMassInFunction() {
 
 template <class BT>
 void BlockFrequencyInfoImpl<BT>::computeIrreducibleMass(
-    LoopData *OuterLoop, std::list<LoopData>::iterator Insert) {
+    LoopData *OuterLoop, LoopList::iterator Insert) {
   using namespace bfi_detail;
 
   auto addBlockEdges = [&](IrreducibleGraph &G, IrreducibleGraph::IrrNode &Irr,
