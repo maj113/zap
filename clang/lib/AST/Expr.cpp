@@ -1671,9 +1671,13 @@ MemberExpr::MemberExpr(Expr *Base, bool IsArrow, SourceLocation OperatorLoc,
                        ExprValueKind VK, ExprObjectKind OK,
                        NonOdrUseReason NOUR)
     : Expr(MemberExprClass, T, VK, OK), Base(Base), MemberDecl(MemberDecl),
-      MemberDNLoc(NameInfo.getInfo()), MemberLoc(NameInfo.getLoc()) {
+      MemberLoc(NameInfo.getLoc()) {
   assert(!NameInfo.getName() ||
          MemberDecl->getDeclName() == NameInfo.getName());
+  MemberExprBits.HasDNLoc = !NameInfo.getInfo().isEmpty();
+  if (hasDNLoc())
+    new (getTrailingObjects<DeclarationNameLoc>())
+        DeclarationNameLoc(NameInfo.getInfo());
   MemberExprBits.IsArrow = IsArrow;
   MemberExprBits.HasQualifier = QualifierLoc.hasQualifier();
   MemberExprBits.HasFoundDecl =
@@ -1712,10 +1716,11 @@ MemberExpr *MemberExpr::Create(
                       FoundDecl.getAccess() != MemberDecl->getAccess();
   bool HasTemplateKWAndArgsInfo = TemplateArgs || TemplateKWLoc.isValid();
   std::size_t Size =
-      totalSizeToAlloc<NestedNameSpecifierLoc, DeclAccessPair,
-                       ASTTemplateKWAndArgsInfo, TemplateArgumentLoc>(
-          HasQualifier, HasFoundDecl, HasTemplateKWAndArgsInfo,
-          TemplateArgs ? TemplateArgs->size() : 0);
+      totalSizeToAlloc<DeclarationNameLoc, NestedNameSpecifierLoc,
+                       DeclAccessPair, ASTTemplateKWAndArgsInfo,
+                       TemplateArgumentLoc>(
+          !NameInfo.getInfo().isEmpty(), HasQualifier, HasFoundDecl,
+          HasTemplateKWAndArgsInfo, TemplateArgs ? TemplateArgs->size() : 0);
 
   void *Mem = C.Allocate(Size, alignof(MemberExpr));
   return new (Mem) MemberExpr(Base, IsArrow, OperatorLoc, QualifierLoc,
@@ -1723,17 +1728,19 @@ MemberExpr *MemberExpr::Create(
                               TemplateArgs, T, VK, OK, NOUR);
 }
 
-MemberExpr *MemberExpr::CreateEmpty(const ASTContext &Context,
+MemberExpr *MemberExpr::CreateEmpty(const ASTContext &Context, bool HasDNLoc,
                                     bool HasQualifier, bool HasFoundDecl,
                                     bool HasTemplateKWAndArgsInfo,
                                     unsigned NumTemplateArgs) {
   assert((!NumTemplateArgs || HasTemplateKWAndArgsInfo) &&
          "template args but no template arg info?");
   std::size_t Size =
-      totalSizeToAlloc<NestedNameSpecifierLoc, DeclAccessPair,
-                       ASTTemplateKWAndArgsInfo, TemplateArgumentLoc>(
-          HasQualifier, HasFoundDecl, HasTemplateKWAndArgsInfo,
-          NumTemplateArgs);
+      totalSizeToAlloc<DeclarationNameLoc, NestedNameSpecifierLoc,
+                       DeclAccessPair, ASTTemplateKWAndArgsInfo,
+                       TemplateArgumentLoc>(HasDNLoc, HasQualifier,
+                                            HasFoundDecl,
+                                            HasTemplateKWAndArgsInfo,
+                                            NumTemplateArgs);
   void *Mem = Context.Allocate(Size, alignof(MemberExpr));
   return new (Mem) MemberExpr(EmptyShell());
 }

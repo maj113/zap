@@ -616,6 +616,10 @@ protected:
     LLVM_PREFERRED_TYPE(NonOdrUseReason)
     unsigned NonOdrUseReason : 2;
 
+    /// Whether the name's DeclarationNameLoc is attached as a trailing object.
+    LLVM_PREFERRED_TYPE(bool)
+    unsigned HasDNLoc : 1;
+
     /// This is the location of the -> or . in the expression.
     SourceLocation OperatorLoc;
   };

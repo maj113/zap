@@ -3161,8 +3161,9 @@ public:
 ///
 class MemberExpr final
     : public Expr,
-      private llvm::TrailingObjects<MemberExpr, NestedNameSpecifierLoc,
-                                    DeclAccessPair, ASTTemplateKWAndArgsInfo,
+      private llvm::TrailingObjects<MemberExpr, DeclarationNameLoc,
+                                    NestedNameSpecifierLoc, DeclAccessPair,
+                                    ASTTemplateKWAndArgsInfo,
                                     TemplateArgumentLoc> {
   friend class ASTReader;
   friend class ASTStmtReader;
@@ -3177,12 +3178,17 @@ class MemberExpr final
   /// In X.F, this is the decl referenced by F.
   ValueDecl *MemberDecl;
 
-  /// MemberDNLoc - Provides source/type location info for the
-  /// declaration name embedded in MemberDecl.
-  DeclarationNameLoc MemberDNLoc;
-
   /// MemberLoc - This is the location of the member name.
   SourceLocation MemberLoc;
+
+  /// Whether a DeclarationNameLoc is attached to the end of this expression:
+  /// the source/type location info for the declaration name embedded in
+  /// MemberDecl. It is left out when empty, as it is for identifiers.
+  bool hasDNLoc() const { return MemberExprBits.HasDNLoc; }
+
+  size_t numTrailingObjects(OverloadToken<DeclarationNameLoc>) const {
+    return hasDNLoc();
+  }
 
   size_t numTrailingObjects(OverloadToken<NestedNameSpecifierLoc>) const {
     return hasQualifier();
@@ -3234,8 +3240,8 @@ public:
                   DeclarationNameInfo(), nullptr, T, VK, OK, NOUR_None);
   }
 
-  static MemberExpr *CreateEmpty(const ASTContext &Context, bool HasQualifier,
-                                 bool HasFoundDecl,
+  static MemberExpr *CreateEmpty(const ASTContext &Context, bool HasDNLoc,
+                                 bool HasQualifier, bool HasFoundDecl,
                                  bool HasTemplateKWAndArgsInfo,
                                  unsigned NumTemplateArgs);
 
@@ -3341,8 +3347,10 @@ public:
 
   /// Retrieve the member declaration name info.
   DeclarationNameInfo getMemberNameInfo() const {
-    return DeclarationNameInfo(MemberDecl->getDeclName(),
-                               MemberLoc, MemberDNLoc);
+    return DeclarationNameInfo(
+        MemberDecl->getDeclName(), MemberLoc,
+        hasDNLoc() ? *getTrailingObjects<DeclarationNameLoc>()
+                   : DeclarationNameLoc());
   }
 
   SourceLocation getOperatorLoc() const { return MemberExprBits.OperatorLoc; }
