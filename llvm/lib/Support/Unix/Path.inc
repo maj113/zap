@@ -278,40 +278,6 @@ std::error_code create_directory(const Twine &path, bool IgnoreExisting,
   return std::error_code();
 }
 
-std::error_code create_symlink(const Twine &to, const Twine &from) {
-  // Get arguments.
-  SmallString<128> from_storage;
-  SmallString<128> to_storage;
-  StringRef f = nativePath(from, from_storage);
-  // The link's content, not a path to resolve.
-  StringRef t = to.toNullTerminatedStringRef(to_storage);
-
-  if (::symlink(t.begin(), f.begin()) == -1)
-    return errnoAsErrorCode();
-
-  return std::error_code();
-}
-
-std::error_code create_link(const Twine &to, const Twine &from) {
-  std::error_code EC = create_symlink(to, from);
-  if (EC)
-    EC = create_hard_link(to, from);
-  return EC;
-}
-
-std::error_code create_hard_link(const Twine &to, const Twine &from) {
-  // Get arguments.
-  SmallString<128> from_storage;
-  SmallString<128> to_storage;
-  StringRef f = nativePath(from, from_storage);
-  StringRef t = nativePath(to, to_storage);
-
-  if (::link(t.begin(), f.begin()) == -1)
-    return errnoAsErrorCode();
-
-  return std::error_code();
-}
-
 std::error_code remove(const Twine &path, bool IgnoreNonExisting) {
   SmallString<128> path_storage;
   StringRef p = nativePath(path, path_storage);

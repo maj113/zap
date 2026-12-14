@@ -299,87 +299,6 @@ std::error_code create_directory(const Twine &path, bool IgnoreExisting,
   return std::error_code();
 }
 
-std::error_code create_symlink(const Twine &to, const Twine &from) {
-  // The Win32 API normally allows forward slashes, but under some cases it does
-  // not correctly handle them in the target of a symlink.
-  SmallString<128> ToStr;
-  llvm::sys::path::native(to, ToStr, llvm::sys::path::Style::windows_backslash);
-
-  SmallVector<wchar_t, 128> WideFrom;
-  SmallVector<wchar_t, 128> WideTo;
-  if (std::error_code ec = widenPath(from, WideFrom))
-    return ec;
-  if (std::error_code ec = widenPath(ToStr, WideTo))
-    return ec;
-
-  // Windows requires SYMBOLIC_LINK_FLAG_DIRECTORY for directory symlinks, so
-  // check first what type the target is. Relative symlink targets are relative
-  // to the link's parent directory, not the CWD, so resolve accordingly before
-  // checking attributes.
-  SmallVector<wchar_t, 128> WideResolved;
-  const SmallVectorImpl<wchar_t> *AttrPath = &WideTo;
-
-  if (sys::path::is_relative(ToStr)) {
-    SmallString<128> FromStr;
-    from.toVector(FromStr);
-    SmallString<128> Resolved = sys::path::parent_path(FromStr);
-    sys::path::append(Resolved, ToStr);
-    if (std::error_code ec = widenPath(Resolved, WideResolved))
-      return ec;
-    AttrPath = &WideResolved;
-  }
-  DWORD Flags = 0;
-  DWORD Attr = ::GetFileAttributesW(AttrPath->begin());
-  if (Attr == INVALID_FILE_ATTRIBUTES) {
-    DWORD Err = ::GetLastError();
-    if (Err != ERROR_FILE_NOT_FOUND && Err != ERROR_PATH_NOT_FOUND)
-      return mapWindowsError(Err);
-    // Target doesn't exist. Default to a file symlink, matching the Unix
-    // behavior of allowing dangling symlinks.
-  } else if (Attr & FILE_ATTRIBUTE_DIRECTORY) {
-    Flags |= SYMBOLIC_LINK_FLAG_DIRECTORY;
-  }
-
-  // Try with SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE first, which works
-  // in non-UWP programs and when Developer Mode is enabled on Windows 10+.
-  if (::CreateSymbolicLinkW(WideFrom.begin(), WideTo.begin(),
-                            Flags |
-                                SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE))
-    return std::error_code();
-
-  // If the flag is not recognized (older Windows), retry without it.
-  DWORD Err = ::GetLastError();
-  if (Err == ERROR_INVALID_PARAMETER) {
-    if (::CreateSymbolicLinkW(WideFrom.begin(), WideTo.begin(), Flags))
-      return std::error_code();
-    Err = ::GetLastError();
-  }
-
-  return mapWindowsError(Err);
-}
-
-std::error_code create_link(const Twine &to, const Twine &from) {
-  std::error_code EC = create_symlink(to, from);
-  if (EC)
-    EC = create_hard_link(to, from);
-  return EC;
-}
-
-std::error_code create_hard_link(const Twine &to, const Twine &from) {
-  // Convert to utf-16.
-  SmallVector<wchar_t, 128> wide_from;
-  SmallVector<wchar_t, 128> wide_to;
-  if (std::error_code ec = widenPath(from, wide_from))
-    return ec;
-  if (std::error_code ec = widenPath(to, wide_to))
-    return ec;
-
-  if (!::CreateHardLinkW(wide_from.begin(), wide_to.begin(), NULL))
-    return mapWindowsError(::GetLastError());
-
-  return std::error_code();
-}
-
 std::error_code remove(const Twine &path, bool IgnoreNonExisting) {
   SmallVector<wchar_t, 128> path_utf16;
 
@@ -2017,41 +1936,6 @@ std::error_code real_path(const Twine &path, SmallVectorImpl<char> &dest,
   closeFD(fd);
   return std::error_code();
 }
-
-#if defined(__clang__)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wnested-anon-types"
-#endif
-// This struct is normally only available in the Windows Driver Kit (WDK)
-// headers, not in the standard Windows SDK.
-struct LLVM_REPARSE_DATA_BUFFER {
-  unsigned long ReparseTag;
-  unsigned short ReparseDataLength;
-  unsigned short Reserved;
-  union {
-    struct {
-      unsigned short SubstituteNameOffset;
-      unsigned short SubstituteNameLength;
-      unsigned short PrintNameOffset;
-      unsigned short PrintNameLength;
-      unsigned long Flags;
-      wchar_t PathBuffer[1];
-    } SymbolicLinkReparseBuffer;
-    struct {
-      unsigned short SubstituteNameOffset;
-      unsigned short SubstituteNameLength;
-      unsigned short PrintNameOffset;
-      unsigned short PrintNameLength;
-      wchar_t PathBuffer[1];
-    } MountPointReparseBuffer;
-    struct {
-      unsigned char DataBuffer[1];
-    } GenericReparseBuffer;
-  };
-};
-#if defined(__clang__)
-#pragma clang diagnostic pop
-#endif
 
 } // end namespace fs
 
