@@ -25,8 +25,6 @@
 
 using namespace clang;
 
-#define DUMP_OVERRIDERS 0
-
 VTTBuilder::VTTBuilder(ASTContext &Ctx,
                        const CXXRecordDecl *MostDerivedClass,
                        bool GenerateDefinition)

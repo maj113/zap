@@ -34,8 +34,6 @@
 
 using namespace clang;
 
-#define DEBUG_LOGGING 0
-
 static bool recordIsNotEmpty(const RecordDecl *RD) {
   // We consider a record decl to be empty if it contains only unnamed bit-
   // fields, zero-width fields, and fields of empty record type.
@@ -181,16 +179,6 @@ void CFGBlockValues::computeSetOfDeclarations(const DeclContext &dc) {
     val.resize(decls);
 }
 
-#if DEBUG_LOGGING
-static void printVector(const CFGBlock *block, ValueVector &bv,
-                        unsigned num) {
-  llvm::errs() << block->getBlockID() << " :";
-  for (const auto &i : bv)
-    llvm::errs() << ' ' << i;
-  llvm::errs() << " : " << num << '\n';
-}
-#endif
-
 void CFGBlockValues::setAllScratchValues(Value V) {
   for (unsigned I = 0, E = scratch.size(); I != E; ++I)
     scratch[I] = V;
@@ -209,9 +197,6 @@ bool CFGBlockValues::updateValueVectorWithScratch(const CFGBlock *block) {
   bool changed = (dst != scratch);
   if (changed)
     dst = scratch;
-#if DEBUG_LOGGING
-  printVector(block, scratch, 0);
-#endif
   return changed;
 }
 
