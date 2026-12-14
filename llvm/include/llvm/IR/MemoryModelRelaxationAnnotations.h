@@ -72,13 +72,6 @@ public:
   /// multiple tags.
   LLVM_ABI static MDTuple *getTagMD(LLVMContext &Ctx, StringRef Prefix,
                                     StringRef Suffix);
-  static MDTuple *getTagMD(LLVMContext &Ctx, const TagT &T) {
-    return getTagMD(Ctx, T.first, T.second);
-  }
-
-  /// Creates !mmra metadata from \p Tags.
-  /// \returns nullptr or a MDTuple* from \p Tags.
-  LLVM_ABI static MDTuple *getMD(LLVMContext &Ctx, ArrayRef<TagT> Tags);
 
   /// \returns true if \p MD is a well-formed MMRA tag.
   LLVM_ABI static bool isTagMD(const Metadata *MD);
@@ -92,8 +85,6 @@ public:
 
   LLVM_ABI const_iterator begin() const;
   LLVM_ABI const_iterator end() const;
-  LLVM_ABI bool empty() const;
-  LLVM_ABI unsigned size() const;
 
   /// @}
 
