@@ -159,21 +159,6 @@ getFramePointerKind(const llvm::opt::ArgList &Args,
   return clang::CodeGenOptions::FramePointerKind::None;
 }
 
-static void renderRpassOptions(const ArgList &Args, ArgStringList &CmdArgs,
-                               const StringRef PluginOptPrefix) {
-  if (const Arg *A = Args.getLastArg(options::OPT_Rpass_EQ))
-    CmdArgs.push_back(Args.MakeArgString(Twine(PluginOptPrefix) +
-                                         "-pass-remarks=" + A->getValue()));
-
-  if (const Arg *A = Args.getLastArg(options::OPT_Rpass_missed_EQ))
-    CmdArgs.push_back(Args.MakeArgString(
-        Twine(PluginOptPrefix) + "-pass-remarks-missed=" + A->getValue()));
-
-  if (const Arg *A = Args.getLastArg(options::OPT_Rpass_analysis_EQ))
-    CmdArgs.push_back(Args.MakeArgString(
-        Twine(PluginOptPrefix) + "-pass-remarks-analysis=" + A->getValue()));
-}
-
 void tools::addPathIfExists(const Driver &D, const Twine &Path,
                             ToolChain::path_list &Paths) {
   if (llvm::sys::fs::exists(Path))
@@ -356,7 +341,7 @@ std::string tools::getCPUName(const Driver &D, const ArgList &Args,
 
 void tools::getTargetFeatures(const Driver &D, const llvm::Triple &Triple,
                               const ArgList &Args, ArgStringList &CmdArgs,
-                              bool ForAS, bool IsAux) {
+                              bool ForAS) {
   std::vector<StringRef> Features;
   switch (Triple.getArch()) {
   default:
@@ -370,7 +355,7 @@ void tools::getTargetFeatures(const Driver &D, const llvm::Triple &Triple,
   }
 
   for (auto Feature : unifyTargetFeatures(Features)) {
-    CmdArgs.push_back(IsAux ? "-aux-target-feature" : "-target-feature");
+    CmdArgs.push_back("-target-feature");
     CmdArgs.push_back(Feature.data());
   }
 }
@@ -419,39 +404,19 @@ void tools::addLTOOptions(const ToolChain &ToolChain, const ArgList &Args,
   const char *LinkerPath = Args.MakeArgString(ToolChain.GetLinkerPath());
   const Driver &D = ToolChain.getDriver();
 
-  if (Linker != "lld" && Linker != "lld-link" &&
-      llvm::sys::path::filename(LinkerPath) != "ld.lld" &&
+  // Zap ships no LLVMgold plugin: only lld links bitcode.
+  if (Linker != "lld" && llvm::sys::path::filename(LinkerPath) != "ld.lld" &&
       llvm::sys::path::stem(LinkerPath) != "ld.lld") {
-    // Tell the linker to load the plugin. This has to come before
-    // AddLinkerInputs as gold requires -plugin to come before any -plugin-opt
-    // that -Wl might forward.
-    CmdArgs.push_back("-plugin");
-
-#if defined(_WIN32)
-    const char *Suffix = ".dll";
-#elif defined(__APPLE__)
-    const char *Suffix = ".dylib";
-#else
-    const char *Suffix = ".so";
-#endif
-
-    SmallString<1024> Plugin;
-    llvm::sys::path::native(Twine(D.Dir) +
-                                "/../" CLANG_INSTALL_LIBDIR_BASENAME +
-                                "/LLVMgold" + Suffix,
-                            Plugin);
-    CmdArgs.push_back(Args.MakeArgString(Plugin));
-  } else {
-    if (Args.hasArg(options::OPT_flto_partitions_EQ)) {
-      int Value = 0;
-      StringRef A = Args.getLastArgValue(options::OPT_flto_partitions_EQ, "8");
-      if (A.getAsInteger(10, Value) || (Value < 1)) {
-        Arg *Arg = Args.getLastArg(options::OPT_flto_partitions_EQ);
-        D.Diag(diag::err_drv_invalid_int_value)
-            << Arg->getAsString(Args) << Arg->getValue();
-      }
-      CmdArgs.push_back(Args.MakeArgString("--lto-partitions=" + A));
+    D.Diag(diag::err_drv_lto_without_lld);
+  } else if (Args.hasArg(options::OPT_flto_partitions_EQ)) {
+    int Value = 0;
+    StringRef A = Args.getLastArgValue(options::OPT_flto_partitions_EQ, "8");
+    if (A.getAsInteger(10, Value) || (Value < 1)) {
+      Arg *Arg = Args.getLastArg(options::OPT_flto_partitions_EQ);
+      D.Diag(diag::err_drv_invalid_int_value)
+          << Arg->getAsString(Args) << Arg->getValue();
     }
+    CmdArgs.push_back(Args.MakeArgString("--lto-partitions=" + A));
   }
 
   const char *PluginOptPrefix = "-plugin-opt=";
@@ -567,15 +532,6 @@ void tools::addLTOOptions(const ToolChain &ToolChain, const ArgList &Args,
     D.Diag(diag::err_drv_unsupported_opt_for_target) << OptStr << Triple.str();
   }
 
-  if (auto *A =
-          Args.getLastArg(options::OPT_fpartition_static_data_sections,
-                          options::OPT_fno_partition_static_data_sections)) {
-    if (A->getOption().matches(options::OPT_fpartition_static_data_sections)) {
-      CmdArgs.push_back(Args.MakeArgString(Twine(PluginOptPrefix) +
-                                           "-partition-static-data-sections"));
-    }
-  }
-
   if (auto *CSPGOGenerateArg = getLastCSProfileGenerateArg(Args)) {
     CmdArgs.push_back(Args.MakeArgString(Twine(PluginOptPrefix) +
                                          "cs-profile-generate"));
@@ -622,9 +578,6 @@ void tools::addLTOOptions(const ToolChain &ToolChain, const ArgList &Args,
   Args.ClaimAllArgs(options::OPT_fcrash_diagnostics_dir);
 
   addX86AlignBranchArgs(D, Args, CmdArgs, /*IsLTO=*/true, PluginOptPrefix);
-
-  // Handle remark diagnostics on screen options: '-Rpass-*'.
-  renderRpassOptions(Args, CmdArgs, PluginOptPrefix);
 
   addMachineOutlinerArgs(D, Args, CmdArgs, ToolChain.getEffectiveTriple(),
                          /*IsLTO=*/true, PluginOptPrefix);

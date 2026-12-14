@@ -299,29 +299,6 @@ static void addPGOFlags(const ToolChain &TC, const ArgList &Args,
     }
   }
 
-  if (auto *ColdFuncCoverageArg = Args.getLastArg(
-          options::OPT_fprofile_generate_cold_function_coverage,
-          options::OPT_fprofile_generate_cold_function_coverage_EQ)) {
-    SmallString<128> Path(
-        ColdFuncCoverageArg->getOption().matches(
-            options::OPT_fprofile_generate_cold_function_coverage_EQ)
-            ? ColdFuncCoverageArg->getValue()
-            : "");
-    llvm::sys::path::append(Path, "default_%m.profraw");
-    // FIXME: Idealy the file path should be passed through
-    // `-fprofile-instrument-path=`(InstrProfileOutput), however, this field is
-    // shared with other profile use path(see PGOOptions), we need to refactor
-    // PGOOptions to make it work.
-    CmdArgs.push_back("-mllvm");
-    CmdArgs.push_back(Args.MakeArgString(
-        Twine("--instrument-cold-function-only-path=") + Path));
-    CmdArgs.push_back("-mllvm");
-    CmdArgs.push_back("--pgo-instrument-cold-function-only");
-    CmdArgs.push_back("-mllvm");
-    CmdArgs.push_back("--pgo-function-entry-coverage");
-    CmdArgs.push_back("-fprofile-instrument=sample-coldcov");
-  }
-
   if (auto *A = Args.getLastArg(options::OPT_ftemporal_profile)) {
     if (!PGOGenerateArg && !CSPGOGenerateArg)
       D.Diag(clang::diag::err_drv_argument_only_allowed_with)
@@ -3501,15 +3478,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   if (!TC.useIntegratedAs() && !TC.parseInlineAsmUsingAsmParser())
     CmdArgs.push_back("-no-integrated-as");
 
-  if (Args.hasArg(options::OPT_fdebug_pass_structure)) {
-    CmdArgs.push_back("-mdebug-pass");
-    CmdArgs.push_back("Structure");
-  }
-  if (Args.hasArg(options::OPT_fdebug_pass_arguments)) {
-    CmdArgs.push_back("-mdebug-pass");
-    CmdArgs.push_back("Arguments");
-  }
-
   // Enable -mconstructor-aliases except on darwin, where we have to work around
   // a linker bug (see https://openradar.appspot.com/7198997).
   if (!RawTriple.isOSDarwin())
@@ -3685,11 +3653,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
         Twine(headerIncludeFilteringKindToString(D.CCPrintHeadersFiltering))));
   }
   Args.AddLastArg(CmdArgs, options::OPT_P);
-
-  // Give the gen diagnostics more chances to succeed, by avoiding intentional
-  // crashes.
-  if (D.CCGenDiagnostics)
-    CmdArgs.push_back("-disable-pragma-debug-crash");
 
   // The crash diagnostics directory is the driver's: the backend writes no
   // diagnostic files.
@@ -4265,9 +4228,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   if (Args.hasFlag(options::OPT_fdefer_ts, options::OPT_fno_defer_ts,
                    /*Default=*/false))
     CmdArgs.push_back("-fdefer-ts");
-
-  Args.AddLastArg(CmdArgs, options::OPT_fdouble_square_bracket_attributes,
-                  options::OPT_fno_double_square_bracket_attributes);
 
   Args.addOptOutFlag(CmdArgs, options::OPT_faccess_control,
                      options::OPT_fno_access_control);
@@ -5115,9 +5075,6 @@ void ClangAs::ConstructJob(Compilation &C, const JobAction &JA,
 
   // Pass along any -I options so we get proper .include search paths.
   Args.AddAllArgs(CmdArgs, options::OPT_I_Group);
-
-  // Pass along any --embed-dir or similar options so we get proper embed paths.
-  Args.AddAllArgs(CmdArgs, options::OPT_embed_dir_EQ);
 
   // Determine the original source input.
   auto FindSource = [](const Action *S) -> const Action * {

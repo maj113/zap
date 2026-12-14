@@ -148,7 +148,7 @@ void visualstudio::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   if (const Arg *A = Args.getLastArg(options::OPT_fveclib)) {
     StringRef V = A->getValue();
     if (V == "ArmPL")
-      CmdArgs.push_back(Args.MakeArgString("--dependent-lib=amath"));
+      CmdArgs.push_back("-defaultlib:amath");
   }
 
   if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nostartfiles)) {
