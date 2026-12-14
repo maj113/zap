@@ -285,10 +285,10 @@ void Preprocessor::Handle_Pragma(Token &Tok) {
 
   // Make and enter a lexer object so that we lex and expand the tokens just
   // like any others.
-  std::unique_ptr<Lexer> TL = Lexer::Create_PragmaLexer(
-      TokLoc, PragmaLoc, RParenLoc, StrVal.size(), *this);
+  Lexer *TL = Lexer::Create_PragmaLexer(TokLoc, PragmaLoc, RParenLoc,
+                                        StrVal.size(), *this);
 
-  EnterSourceFileWithLexer(std::move(TL), nullptr);
+  EnterSourceFileWithLexer(TL, nullptr);
 
   // With everything set up, lex this as a #pragma directive.
   HandlePragmaDirective({PIK__Pragma, PragmaLoc});

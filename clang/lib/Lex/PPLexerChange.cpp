@@ -83,16 +83,37 @@ bool Preprocessor::EnterSourceFile(FileID FID, ConstSearchDirIterator CurDir,
     return true;
   }
 
-  auto TheLexer =
-      std::make_unique<Lexer>(FID, *InputFile, *this, IsFirstIncludeOfFile);
+  Lexer *TheLexer = createLexer(FID, *InputFile, IsFirstIncludeOfFile);
 
-  EnterSourceFileWithLexer(std::move(TheLexer), CurDir);
+  EnterSourceFileWithLexer(TheLexer, CurDir);
   return false;
 }
 
 /// EnterSourceFileWithLexer - Add a source file to the top of the include stack
 ///  and start lexing tokens from it instead of the current buffer.
-void Preprocessor::EnterSourceFileWithLexer(std::unique_ptr<Lexer> TheLexer,
+Lexer *Preprocessor::createLexer(FileID FID,
+                                 const llvm::MemoryBufferRef &InputFile,
+                                 bool IsFirstIncludeOfFile) {
+  void *Mem = FreeLexers.empty() ? BP.Allocate(sizeof(Lexer), alignof(Lexer))
+                                 : FreeLexers.pop_back_val();
+  return new (Mem) Lexer(FID, InputFile, *this, IsFirstIncludeOfFile);
+}
+
+void Preprocessor::destroyLexer(Lexer *L) {
+  L->~Lexer();
+  FreeLexers.push_back(L);
+}
+
+TokenLexer *Preprocessor::takeIdleTokenLexer() {
+  return IdleTokenLexers.empty() ? nullptr : IdleTokenLexers.pop_back_val();
+}
+
+void Preprocessor::releaseCurTokenLexer() {
+  IdleTokenLexers.push_back(CurTokenLexer);
+  CurTokenLexer = nullptr;
+}
+
+void Preprocessor::EnterSourceFileWithLexer(Lexer *TheLexer,
                                             ConstSearchDirIterator CurDir) {
   PreprocessorLexer *PrevPPLexer = CurPPLexer;
 
@@ -100,8 +121,8 @@ void Preprocessor::EnterSourceFileWithLexer(std::unique_ptr<Lexer> TheLexer,
   if (CurPPLexer || CurTokenLexer)
     PushIncludeMacroStack();
 
-  CurLexer = std::move(TheLexer);
-  CurPPLexer = CurLexer.get();
+  CurLexer = TheLexer;
+  CurPPLexer = CurLexer;
   CurDirLookup = CurDir;
   CurLexerCallback = CLK_Lexer;
 
@@ -128,17 +149,15 @@ void Preprocessor::EnterSourceFileWithLexer(std::unique_ptr<Lexer> TheLexer,
 /// tokens from it instead of the current buffer.
 void Preprocessor::EnterMacro(Token &Tok, SourceLocation ILEnd,
                               MacroInfo *Macro, MacroArgs *Args) {
-  std::unique_ptr<TokenLexer> TokLexer;
-  if (NumCachedTokenLexers == 0) {
-    TokLexer = std::make_unique<TokenLexer>(Tok, ILEnd, Macro, Args, *this);
-  } else {
-    TokLexer = std::move(TokenLexerCache[--NumCachedTokenLexers]);
+  TokenLexer *TokLexer = takeIdleTokenLexer();
+  if (TokLexer)
     TokLexer->Init(Tok, ILEnd, Macro, Args);
-  }
+  else
+    TokLexer = new (BP) TokenLexer(Tok, ILEnd, Macro, Args, *this);
 
   PushIncludeMacroStack();
   CurDirLookup = nullptr;
-  CurTokenLexer = std::move(TokLexer);
+  CurTokenLexer = TokLexer;
   CurLexerCallback = CLK_TokenLexer;
 }
 
@@ -179,20 +198,18 @@ void Preprocessor::EnterTokenStream(const Token *Toks, unsigned NumToks,
   }
 
   // Create a macro expander to expand from the specified token stream.
-  std::unique_ptr<TokenLexer> TokLexer;
-  if (NumCachedTokenLexers == 0) {
-    TokLexer = std::make_unique<TokenLexer>(
-        Toks, NumToks, DisableMacroExpansion, OwnsTokens, IsReinject, *this);
-  } else {
-    TokLexer = std::move(TokenLexerCache[--NumCachedTokenLexers]);
+  TokenLexer *TokLexer = takeIdleTokenLexer();
+  if (TokLexer)
     TokLexer->Init(Toks, NumToks, DisableMacroExpansion, OwnsTokens,
                    IsReinject);
-  }
+  else
+    TokLexer = new (BP) TokenLexer(Toks, NumToks, DisableMacroExpansion,
+                                   OwnsTokens, IsReinject, *this);
 
   // Save our current state.
   PushIncludeMacroStack();
   CurDirLookup = nullptr;
-  CurTokenLexer = std::move(TokLexer);
+  CurTokenLexer = TokLexer;
   CurLexerCallback = CLK_TokenLexer;
 }
 
@@ -368,11 +385,11 @@ bool Preprocessor::HandleEndOfFile(Token &Result, bool isEndOfMacro) {
     // defer destruction of the lexer until Lex returns to avoid use-after-free
     // when HandleEndOfFile is called from within Lexer methods that still need
     // to access their members after this function returns.
-    if (LexLevel > 0 && CurLexer) {
-      PendingDestroyLexers.push_back(std::move(CurLexer));
-    } else {
-      CurLexer.reset();
-    }
+    if (LexLevel > 0 && CurLexer)
+      PendingDestroyLexers.push_back(CurLexer);
+    else if (CurLexer)
+      destroyLexer(CurLexer);
+    CurLexer = nullptr;
   }
 
   if (!isIncrementalProcessingEnabled())
@@ -398,14 +415,10 @@ bool Preprocessor::HandleEndOfTokenLexer(Token &Result) {
          "Ending a macro when currently in a #include file!");
 
   if (!MacroExpandingLexersStack.empty() &&
-      MacroExpandingLexersStack.back().first == CurTokenLexer.get())
+      MacroExpandingLexersStack.back().first == CurTokenLexer)
     removeCachedMacroExpandedTokensOfLastLexer();
 
-  // Delete or cache the now-dead macro expander.
-  if (NumCachedTokenLexers == TokenLexerCacheSize)
-    CurTokenLexer.reset();
-  else
-    TokenLexerCache[NumCachedTokenLexers++] = std::move(CurTokenLexer);
+  releaseCurTokenLexer();
 
   // Handle this like a #include file being popped off the stack.
   return HandleEndOfFile(Result, true);
@@ -417,13 +430,8 @@ bool Preprocessor::HandleEndOfTokenLexer(Token &Result) {
 void Preprocessor::RemoveTopOfLexerStack() {
   assert(!IncludeMacroStack.empty() && "Ran out of stack entries to load");
 
-  if (CurTokenLexer) {
-    // Delete or cache the now-dead macro expander.
-    if (NumCachedTokenLexers == TokenLexerCacheSize)
-      CurTokenLexer.reset();
-    else
-      TokenLexerCache[NumCachedTokenLexers++] = std::move(CurTokenLexer);
-  }
+  if (CurTokenLexer)
+    releaseCurTokenLexer();
 
   PopIncludeMacroStack();
 }
