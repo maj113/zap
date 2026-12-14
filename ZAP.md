@@ -40,6 +40,10 @@ libstdc++ or libc++): the base layer is written on clang's type-trait builtins (
   the reference app's Windows client, Linux client and Android `libapp.so` with each toolchain and compares
   the images with the reference app's `compare_image.py`; exit status 1 on any difference. The gate of every
   change that reaches zap/main.
+- `python utils/zap/release_check.py --tree DIR --profile FILE`: the release mode between releases
+  (the gate builds only the default mode). In one slot it builds `pgo.py --profile` with
+  `--option lto_thin` incrementally in the persistent DIR, then runs the import audit, the load
+  check and the smoke suite on the result. Run it every few waves.
 
 ## Size
 
@@ -152,7 +156,7 @@ HTTP, DTLTO, Debuginfod, LineEditor, Testing, Plugins, Telemetry, Extensions, Fu
 | `README.md`, `ZAP.md` | What Zap is; this whitelist. |
 | `.clang-format`, `.clang-tidy`, `.gitattributes`, `.gitignore`, `.clang-format-ignore` | Formatting and checkout settings for the retained sources. |
 | `third-party/siphash` | SipHash for `llvm/Support/SipHash` (pointer-authentication discriminators, stable hashes). |
-| `utils/zap` | `closure.py`, `size.py`, `identity.py` (with `slot.py`, the build slots), the checks `audit_imports.py` and `check_loads.py`. |
+| `utils/zap` | `closure.py`, `size.py`, `identity.py` (with `slot.py`, the build slots), the checks `audit_imports.py` and `check_loads.py`, and `release_check.py` (the release mode, audited and smoke-tested). |
 | `utils/zap/build` | The build: the build tool (`build.cpp`, the reference app's `tools/build.cpp` byte for byte, and the the reference app headers it includes), its launchers, the bootstrap pin, the rules (libraries, tools, TableGen tables, precompiled headers, the toolchain) and `config/`, the headers CMake's configure wrote for a Windows and a Linux host. No configure step. |
 | `llvm/tools/llvm-ar` | The archiver, one syntax for every format: symbol tables for bitcode archives (full LTO), COFF archives by the inputs' kind or `--format=coff`, COFF import libraries from a `.def` (`--def`, `--machine`). the reference app's build runs it for every static and import library. The ranlib, lib and dlltool modes are gone. |
 | `llvm/tools/llvm-profdata` | Merges `.profraw` into `.profdata` for PGO (Zap's own optimised build). Only `merge` of instrumentation profiles (`-o`/`--output`, `--sparse`, inputs, `@` response files) with a hand-written argv parser; `show`, `overlap` and `order` are deleted (profile checks use the pinned toolchain's llvm-profdata). |
