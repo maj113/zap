@@ -139,7 +139,7 @@ class MachineSinking {
       StoreInstrCache;
 
   /// Cached BB's register pressure.
-  DenseMap<const MachineBasicBlock *, std::vector<unsigned>>
+  DenseMap<const MachineBasicBlock *, SmallVector<unsigned, 0>>
       CachedRegisterPressure;
 
   bool EnableSinkAndFold;
@@ -218,8 +218,8 @@ private:
   GetAllSortedSuccessors(MachineInstr &MI, MachineBasicBlock *MBB,
                          AllSuccsCache &AllSuccessors) const;
 
-  std::vector<unsigned> &getBBRegisterPressure(const MachineBasicBlock &MBB,
-                                               bool UseCache = true);
+  ArrayRef<unsigned> getBBRegisterPressure(const MachineBasicBlock &MBB,
+                                           bool UseCache = true);
 
   bool registerPressureSetExceedsLimit(unsigned NRegs,
                                        const TargetRegisterClass *RC,
@@ -931,7 +931,7 @@ bool MachineSinking::PostponeSplitCriticalEdge(MachineInstr &MI,
   return Status;
 }
 
-std::vector<unsigned> &
+ArrayRef<unsigned>
 MachineSinking::getBBRegisterPressure(const MachineBasicBlock &MBB,
                                       bool UseCache) {
   // Currently to save compiling time, MBB's register pressure will not change
@@ -965,14 +965,10 @@ MachineSinking::getBBRegisterPressure(const MachineBasicBlock &MBB,
 
   RPTracker.closeRegion();
 
-  if (RP != CachedRegisterPressure.end()) {
-    CachedRegisterPressure[&MBB] = RPTracker.getPressure().MaxSetPressure;
-    return CachedRegisterPressure[&MBB];
-  }
-
-  auto It = CachedRegisterPressure.insert(
-      std::make_pair(&MBB, RPTracker.getPressure().MaxSetPressure));
-  return It.first->second;
+  const std::vector<unsigned> &Max = RPTracker.getPressure().MaxSetPressure;
+  SmallVector<unsigned, 0> &Cached = CachedRegisterPressure[&MBB];
+  Cached.assign(Max.begin(), Max.end());
+  return Cached;
 }
 
 bool MachineSinking::registerPressureSetExceedsLimit(
@@ -980,7 +976,7 @@ bool MachineSinking::registerPressureSetExceedsLimit(
     const MachineBasicBlock &MBB) {
   unsigned Weight = NRegs * TRI->getRegClassWeight(RC).RegWeight;
   const int *PS = TRI->getRegClassPressureSets(RC);
-  std::vector<unsigned> BBRegisterPressure = getBBRegisterPressure(MBB);
+  ArrayRef<unsigned> BBRegisterPressure = getBBRegisterPressure(MBB);
   for (; *PS != -1; PS++)
     if (Weight + BBRegisterPressure[*PS] >=
         RegClassInfo->getRegPressureSetLimit(*PS))
