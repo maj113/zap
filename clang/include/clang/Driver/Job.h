@@ -12,16 +12,15 @@
 #include "clang/Basic/LLVM.h"
 #include "clang/Driver/InputInfo.h"
 #include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/iterator.h"
 #include "llvm/Option/Option.h"
 #include "llvm/Support/Program.h"
 #include <memory>
-#include <optional>
 #include <string>
 #include <utility>
-#include <vector>
 
 namespace clang {
 namespace driver {
@@ -122,10 +121,11 @@ class Command {
   llvm::opt::ArgStringList Arguments;
 
   /// The list of program inputs.
-  std::vector<InputInfo> InputInfoList;
+  SmallVector<InputInfo, 1> InputInfoList;
 
-  /// The list of program arguments which are outputs. May be empty.
-  std::vector<std::string> OutputFilenames;
+  /// The list of program arguments which are outputs (the compilation's
+  /// strings). May be empty.
+  SmallVector<const char *, 1> OutputFilenames;
 
   /// Response file name, if this command is set to use one, or nullptr
   /// otherwise
@@ -135,18 +135,18 @@ class Command {
   /// proper response file
   llvm::opt::ArgStringList InputFileList;
 
-  /// String storage if we need to create a new argument to specify a response
-  /// file
-  std::string ResponseFileFlag;
+  /// The argument that names the response file (the compilation's string),
+  /// if there is one.
+  const char *ResponseFileFlag = nullptr;
 
   /// See Command::setEnvironment
-  std::vector<const char *> Environment;
+  SmallVector<const char *, 0> Environment;
 
   /// Information on executable run provided by OS (Valid once there is).
   mutable llvm::sys::ProcessStatistics ProcStat;
 
   /// The bound architecture for this command (e.g. "arm64", "gfx90a").
-  std::string BoundArchStr;
+  SmallString<16> BoundArchStr;
 
   /// When a response file is needed, we try to put most arguments in an
   /// exclusive file, while others remains as regular command line arguments.
@@ -187,15 +187,17 @@ public:
 
   /// Return the bound architecture for this command, if any.
   StringRef getBoundArch() const { return BoundArchStr; }
-  void setBoundArch(StringRef BA) { BoundArchStr = BA.str(); }
+  void setBoundArch(StringRef BA) { BoundArchStr = BA; }
 
   /// Returns the kind of response file supported by the current invocation.
   const ResponseFileSupport &getResponseFileSupport() {
     return ResponseSupport;
   }
 
-  /// Set to pass arguments via a response file when launching the command
-  void setResponseFile(const char *FileName);
+  /// Set to pass arguments via a response file when launching the command;
+  /// \p Flag is the argument that names it (the response flag and the file
+  /// name).
+  void setResponseFile(const char *FileName, const char *Flag);
 
   /// Set an input file list, necessary if you specified an RF_FileList response
   /// file support.
@@ -219,11 +221,9 @@ public:
 
   const llvm::opt::ArgStringList &getArguments() const { return Arguments; }
 
-  const std::vector<InputInfo> &getInputInfos() const { return InputInfoList; }
+  ArrayRef<InputInfo> getInputInfos() const { return InputInfoList; }
 
-  const std::vector<std::string> &getOutputFilenames() const {
-    return OutputFilenames;
-  }
+  ArrayRef<const char *> getOutputFilenames() const { return OutputFilenames; }
 
   const llvm::sys::ProcessStatistics &getProcessStatistics() const {
     return ProcStat;

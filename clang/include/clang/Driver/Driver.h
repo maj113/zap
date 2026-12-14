@@ -21,16 +21,16 @@
 #include "clang/Driver/Util.h"
 #include "clang/Options/Options.h"
 #include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/StringMap.h"
+#include "llvm/ADT/StringSet.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Option/Arg.h"
 #include "llvm/Option/ArgList.h"
 #include "llvm/Support/Process.h"
 #include "llvm/Support/StringSaver.h"
 
-#include <map>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -46,6 +46,15 @@ namespace clang {
 namespace driver {
 
 typedef SmallVector<InputInfo, 4> InputInfoList;
+
+/// The results of BuildJobsForAction: what each (action, tool chain triple and
+/// bound architecture) produced, keyed by the action and the interned
+/// triple-plus-arch string.
+struct JobResults {
+  llvm::StringSet<> TriplePlusArchs;
+  llvm::DenseMap<std::pair<const Action *, const char *>, InputInfoList>
+      Results;
+};
 
 class Command;
 class Compilation;
@@ -470,11 +479,11 @@ public:
   /// BuildJobsForAction - Construct the jobs to perform for the action \p A and
   /// return an InputInfo for the result of running \p A.  Will only construct
   /// jobs for a given (Action, ToolChain, BoundArch) tuple once.
-  InputInfoList BuildJobsForAction(
-      Compilation &C, const Action *A, const ToolChain *TC, StringRef BA,
-      bool AtTopLevel, bool MultipleArchs, const char *LinkingOutput,
-      std::map<std::pair<const Action *, std::string>, InputInfoList>
-          &CachedResults) const;
+  InputInfoList BuildJobsForAction(Compilation &C, const Action *A,
+                                   const ToolChain *TC, StringRef BA,
+                                   bool AtTopLevel, bool MultipleArchs,
+                                   const char *LinkingOutput,
+                                   JobResults &CachedResults) const;
 
   /// Returns the default name for linked images (e.g., "a.out").
   const char *getDefaultImageName() const;
@@ -562,11 +571,11 @@ private:
   /// Helper used in BuildJobsForAction.  Doesn't use the cache when building
   /// jobs specifically for the given action, but will use the cache when
   /// building jobs for the Action's inputs.
-  InputInfoList BuildJobsForActionNoCache(
-      Compilation &C, const Action *A, const ToolChain *TC, StringRef BA,
-      bool AtTopLevel, bool MultipleArchs, const char *LinkingOutput,
-      std::map<std::pair<const Action *, std::string>, InputInfoList>
-          &CachedResults) const;
+  InputInfoList BuildJobsForActionNoCache(Compilation &C, const Action *A,
+                                          const ToolChain *TC, StringRef BA,
+                                          bool AtTopLevel, bool MultipleArchs,
+                                          const char *LinkingOutput,
+                                          JobResults &CachedResults) const;
 
   /// Return the typical executable name for the specified driver \p Mode.
   static const char *getExecutableForDriverMode(DriverMode Mode);
