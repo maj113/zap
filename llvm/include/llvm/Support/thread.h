@@ -8,8 +8,7 @@
 //
 // This header is a wrapper for <thread> that works around problems with the
 // MSVC headers when exceptions are disabled. It also provides llvm::thread,
-// which is either a typedef of std::thread or a replacement that calls the
-// function synchronously depending on the value of LLVM_ENABLE_THREADS.
+// a replacement for std::thread that can request a stack size.
 //
 //===----------------------------------------------------------------------===//
 
@@ -32,8 +31,6 @@ typedef PVOID HANDLE;
 
 namespace llvm {
 
-#if defined(LLVM_ON_UNIX) || defined(_WIN32)
-
 /// LLVM thread following std::thread interface with added constructor to
 /// specify stack size.
 class thread {
@@ -49,11 +46,7 @@ class thread {
 public:
 #ifdef LLVM_ON_UNIX
   using native_handle_type = pthread_t;
-#if defined(__LLVM_LIBC__)
-  using id = pthread_id_np_t;
-#else
   using id = pthread_t;
-#endif
   using start_routine_type = void *(*)(void *);
 
   template <typename CalleeTuple> static void *ThreadProxy(void *Ptr) {
@@ -156,61 +149,6 @@ void thread::detach() {
 namespace this_thread {
 inline thread::id get_id() { return llvm_thread_get_current_id_impl(); }
 } // namespace this_thread
-
-#else // !LLVM_ON_UNIX && !_WIN32
-
-/// std::thread backed implementation of llvm::thread interface that ignores the
-/// stack size request.
-class thread {
-public:
-  using native_handle_type = std::thread::native_handle_type;
-  using id = std::thread::id;
-
-  thread() : Thread(std::thread()) {}
-  thread(thread &&Other) noexcept
-      : Thread(std::exchange(Other.Thread, std::thread())) {}
-
-  template <class Function, class... Args>
-  explicit thread(std::optional<unsigned> StackSizeInBytes, Function &&f,
-                  Args &&...args)
-      : Thread(std::forward<Function>(f), std::forward<Args>(args)...) {}
-
-  template <class Function, class... Args>
-  explicit thread(Function &&f, Args &&...args) : Thread(f, args...) {}
-
-  thread(const thread &) = delete;
-
-  ~thread() {}
-
-  thread &operator=(thread &&Other) noexcept {
-    Thread = std::exchange(Other.Thread, std::thread());
-    return *this;
-  }
-
-  bool joinable() const noexcept { return Thread.joinable(); }
-
-  id get_id() const noexcept { return Thread.get_id(); }
-
-  native_handle_type native_handle() noexcept { return Thread.native_handle(); }
-
-  static unsigned hardware_concurrency() {
-    return std::thread::hardware_concurrency();
-  };
-
-  inline void join() { Thread.join(); }
-  inline void detach() { Thread.detach(); }
-
-  void swap(llvm::thread &Other) noexcept { std::swap(Thread, Other.Thread); }
-
-private:
-  std::thread Thread;
-};
-
-namespace this_thread {
-inline thread::id get_id() { return std::this_thread::get_id(); }
-} // namespace this_thread
-
-#endif // LLVM_ON_UNIX || _WIN32
 
 } // namespace llvm
 
