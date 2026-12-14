@@ -23,12 +23,8 @@
 #include <stdio.h>
 #include <sys/stat.h>
 #include <fcntl.h>
-#ifdef HAVE_UNISTD_H
 #include <unistd.h>
-#endif
-#ifdef HAVE_SYS_MMAN_H
 #include <sys/mman.h>
-#endif
 
 #include <dirent.h>
 #include <pwd.h>
@@ -40,15 +36,9 @@
 #undef feof
 
 #include <sys/types.h>
-#if defined(__linux__)
 #include <sys/vfs.h>
-#else
-#include <sys/mount.h>
-#endif
 #define STATVFS statfs
 #define FSTATVFS fstatfs
-#define STATVFS_F_FRSIZE(vfs) static_cast<uint64_t>(vfs.f_bsize)
-#define STATVFS_F_FLAG(vfs) (vfs).f_flags
 
 using namespace llvm;
 
@@ -56,7 +46,6 @@ namespace llvm {
 namespace sys {
 namespace fs {
 
-#if defined(__linux__)
 static int test_dir(char ret[PATH_MAX], const char *dir, const char *bin) {
   struct stat sb;
   char fullpath[PATH_MAX];
@@ -113,14 +102,12 @@ static char *getprogpath(char ret[PATH_MAX], const char *bin) {
   free(s);
   return nullptr;
 }
-#endif // __linux__
 
 /// GetMainExecutable - Return the path to the main executable, given the
 /// value of argv[0] from program startup.
 std::string getMainExecutable(const char *argv0, void *MainAddr) {
   auto BypassSandbox = sandbox::scopedDisable();
 
-#if defined(__linux__)
   char exe_path[PATH_MAX];
   const char *aPath = "/proc/self/exe";
   if (sys::fs::exists(aPath)) {
@@ -151,21 +138,6 @@ std::string getMainExecutable(const char *argv0, void *MainAddr) {
   // Fall back to the classical detection.
   if (getprogpath(exe_path, argv0))
     return exe_path;
-#elif defined(HAVE_DLOPEN)
-  // Use dladdr to get executable path if available.
-  Dl_info DLInfo;
-  int err = dladdr(MainAddr, &DLInfo);
-  if (err == 0)
-    return "";
-
-  // If the filename is a symlink, we need to resolve and return the location of
-  // the actual executable.
-  char link_path[PATH_MAX];
-  if (realpath(DLInfo.dli_fname, link_path))
-    return link_path;
-#else
-#error GetMainExecutable is not implemented on this host yet.
-#endif
   return "";
 }
 
@@ -286,7 +258,6 @@ std::error_code remove(const Twine &path, bool IgnoreNonExisting) {
 }
 
 static bool is_local_impl(struct STATVFS &Vfs) {
-#if defined(__linux__)
 #ifndef NFS_SUPER_MAGIC
 #define NFS_SUPER_MAGIC 0x6969
 #endif
@@ -304,9 +275,6 @@ static bool is_local_impl(struct STATVFS &Vfs) {
   default:
     return true;
   }
-#else
-  return !!(STATVFS_F_FLAG(Vfs) & MNT_LOCAL);
-#endif
 }
 
 std::error_code is_local(const Twine &Path, bool &Result) {
@@ -495,12 +463,8 @@ static std::error_code fillStatus(int StatRet, const struct stat &Status,
   }
 
   uint32_t atime_nsec, mtime_nsec;
-#if defined(HAVE_STRUCT_STAT_ST_MTIM_TV_NSEC)
   atime_nsec = Status.st_atim.tv_nsec;
   mtime_nsec = Status.st_mtim.tv_nsec;
-#else
-  atime_nsec = mtime_nsec = 0;
-#endif
 
   perms Perms = static_cast<perms>(Status.st_mode) & all_perms;
   Result = file_status(typeForMode(Status.st_mode), Perms, Status.st_dev,
@@ -666,20 +630,12 @@ ErrorOr<basic_file_status> directory_entry::status() const {
   return s;
 }
 
-// Only enable on OSes that have the /proc filesystem, /proc/self/fd,
-// and semantics compatible with Linux.
-#if defined(__linux__)
-#define TRY_PROC_SELF_FD
-#endif
-
-#if !defined(F_GETPATH) && defined(TRY_PROC_SELF_FD)
 static bool hasProcSelfFD() {
   // If we have a /proc filesystem mounted, we can quickly establish the
   // real name of the file with readlink
   static const bool Result = (::access("/proc/self/fd", R_OK) == 0);
   return Result;
 }
-#endif
 
 static int nativeOpenFlags(CreationDisposition Disp, OpenFlags Flags,
                            FileAccess Access) {
@@ -770,15 +726,7 @@ std::error_code openFileForRead(const Twine &Name, int &ResultFD,
   if (!RealPath)
     return std::error_code();
   RealPath->clear();
-#if defined(F_GETPATH)
-  // When F_GETPATH is availble, it is the quickest way to get
-  // the real path name.
   char Buffer[PATH_MAX];
-  if (::fcntl(ResultFD, F_GETPATH, Buffer) != -1)
-    RealPath->append(Buffer, Buffer + strlen(Buffer));
-#else
-  char Buffer[PATH_MAX];
-#if defined(TRY_PROC_SELF_FD)
   if (hasProcSelfFD()) {
     char ProcPath[64];
     snprintf(ProcPath, sizeof(ProcPath), "/proc/self/fd/%d", ResultFD);
@@ -786,17 +734,13 @@ std::error_code openFileForRead(const Twine &Name, int &ResultFD,
     if (CharCount > 0)
       RealPath->append(Buffer, Buffer + CharCount);
   } else {
-#endif
     SmallString<128> Storage;
     StringRef P = nativePath(Name, Storage);
 
     // Use ::realpath to get the real path name
     if (::realpath(P.begin(), Buffer) != nullptr)
       RealPath->append(Buffer, Buffer + strlen(Buffer));
-#if defined(TRY_PROC_SELF_FD)
   }
-#endif
-#endif
   return std::error_code();
 }
 
@@ -867,15 +811,8 @@ Expected<size_t> readNativeFileSlice(file_t FD, MutableArrayRef<char> Buf,
   sandbox::violationIfEnabled();
 
   size_t Size = Buf.size();
-#ifdef HAVE_PREAD
   ssize_t NumRead =
       sys::RetryAfterSignal(-1, ::pread, FD.get(), Buf.data(), Size, Offset);
-#else
-  if (lseek(FD.get(), Offset, SEEK_SET) == -1)
-    return errorCodeToError(errnoAsErrorCode());
-  ssize_t NumRead =
-      sys::RetryAfterSignal(-1, ::read, FD.get(), Buf.data(), Size);
-#endif
   if (NumRead == -1)
     return errorCodeToError(errnoAsErrorCode());
   return NumRead;
