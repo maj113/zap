@@ -16,6 +16,10 @@
 #include <string_view>
 
 namespace llvm {
+namespace itanium_demangle {
+class OutputBuffer;
+} // namespace itanium_demangle
+
 /// This is a llvm local version of __cxa_demangle. Other than the name and
 /// being in the llvm namespace it is identical.
 ///
@@ -36,6 +40,12 @@ enum : int {
 /// nullptr if mangled_name is not a valid mangling or is nullptr.
 DEMANGLE_ABI char *itaniumDemangle(std::string_view mangled_name,
                                    bool ParseParams = true);
+
+/// itaniumDemangle's text appended to OB; false if mangled_name does not
+/// demangle.
+DEMANGLE_ABI bool itaniumDemangle(std::string_view mangled_name,
+                                  itanium_demangle::OutputBuffer &OB,
+                                  bool ParseParams);
 
 enum MSDemangleFlags {
   MSDF_None = 0,
@@ -89,6 +99,23 @@ DEMANGLE_ABI char *dlangDemangle(std::string_view MangledName);
 /// \returns - the demangled string, or a copy of the input string if no
 /// demangling occurred.
 DEMANGLE_ABI std::string demangle(std::string_view MangledName);
+
+/// Storage that demangle(MangledName, Buffer) reuses from call to call, so a
+/// caller demangling many names allocates once instead of twice per name.
+struct DemangleBuffer {
+  char *Data = nullptr;
+  size_t Capacity = 0;
+
+  DemangleBuffer() = default;
+  DemangleBuffer(const DemangleBuffer &) = delete;
+  DemangleBuffer &operator=(const DemangleBuffer &) = delete;
+  DEMANGLE_ABI ~DemangleBuffer();
+};
+
+/// The text demangle(MangledName) returns, written into Buffer; it stays
+/// valid until the next call with Buffer.
+DEMANGLE_ABI std::string_view demangle(std::string_view MangledName,
+                                       DemangleBuffer &Buffer);
 
 DEMANGLE_ABI bool nonMicrosoftDemangle(std::string_view MangledName,
                                        std::string &Result,
