@@ -9,12 +9,12 @@
 # formats up to the number that `zap-build --format` prints; rules that say `format N` with a larger N need a newer
 # release. The Windows build also runs the import audit and the load check of ZAP.md's Phase 2 rule 1
 # (utils/zap/audit_imports.py, check_loads.py), and fails with them.
-# Both builds are PGO (utils/zap/build/pgo.py): an instrumented build of this commit, a training run that builds the reference app
-# at the commit of utils/zap/build/training.json with it (Windows: the client and libapp.so; Linux: the Linux
-# client), llvm-profdata merge, then the release build with --option lto_thin --option profile. Each job trains on its
-# own host, in this checkout (the profile names functions with internal linkage by their source path). The merged
-# profiles ship beside the toolchains (zap-x86_64-{windows,linux}.profdata.xz): pgo.py --profile rebuilds a release
-# from one without training. the reference app's repository is public: the training checkout needs no secret.
+# Both builds are PGO (utils/zap/build/pgo.py): an instrumented build of this commit, a training run with it on this
+# checkout alone (utils/zap/build/training.py: a full-LTO slice of Zap built by its build tool, AArch64 code for Linux,
+# Windows and macOS, the freestanding build tool with full LTO), llvm-profdata merge, then the release build with
+# --option lto_thin --option profile. Each job trains on its own host, in this checkout (the profile names functions
+# with internal linkage by their source path). The merged profiles ship beside the toolchains
+# (zap-x86_64-{windows,linux}.profdata.xz): pgo.py --profile rebuilds a release from one without training.
 # A zap-* tag push publishes both archives and their SHA-256 files as one GitHub release (the publish job, the only one
 # that can write); a manual run only uploads them as workflow artifacts.
 name: Zap release
@@ -131,31 +131,14 @@ jobs:
           if ($p.ExitCode -ne 0 -or -not (Test-Path $cdb)) { throw "Debugging Tools install failed ($($p.ExitCode))" }
           Write-Host "cdb: $cdb"
 
-      - name: Read the training pin
-        id: training
-        shell: pwsh
-        run: |
-          $pin = Get-Content -Raw 'utils\zap\build\training.json' | ConvertFrom-Json
-          "repository=$($pin.repository)" >> $env:GITHUB_OUTPUT
-          "commit=$($pin.commit)" >> $env:GITHUB_OUTPUT
-
-      - name: Check out the reference app for the training
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ steps.training.outputs.repository }}
-          ref: ${{ steps.training.outputs.commit }}
-          path: refapp
-          persist-credentials: false
-          fetch-depth: 1
-
       # pgo.py: the instrumented build, the training, the merge and the release build. The build tool finds Visual
       # Studio and the Windows SDK itself; each build ends with the import audit and the load check (cdb of the SDK's
       # Debugging Tools).
       - name: Build
         shell: pwsh
         run: |
-          python utils\zap\build\pgo.py --out (Join-Path $env:RUNNER_TEMP 'zap') --refapp refapp `
-            --jobs $env:NUMBER_OF_PROCESSORS --option lto_thin
+          python utils\zap\build\pgo.py --out (Join-Path $env:RUNNER_TEMP 'zap') --jobs $env:NUMBER_OF_PROCESSORS `
+            --option lto_thin
           if ($LASTEXITCODE -ne 0) { throw "pgo.py failed with exit code $LASTEXITCODE." }
 
       - name: Package
@@ -173,7 +156,7 @@ jobs:
           if ($format -lt $rules) { throw "zap-build.exe reads rules format $format, the rules need $rules." }
 
           # The packaged tools compile against the SDK headers, archive, link and run; and an AArch64 ELF shared
-          # object for the reference app's Android build.
+          # object for Android.
           $smoke = New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP 'smoke')
           Set-Content -LiteralPath "$smoke\smoke.c" -Value @(
             '#include <intrin.h>',
@@ -297,24 +280,9 @@ jobs:
           path: ~/.cache/zap-toolchain/${{ env.BOOTSTRAP_TAG }}
           key: zap-bootstrap-linux-${{ env.BOOTSTRAP_TAG }}-${{ env.BOOTSTRAP_LINUX_SHA256 }}
 
-      - name: Read the training pin
-        id: training
-        run: |
-          echo "repository=$(sed -n 's/.*"repository": *"\([^"]*\)".*/\1/p' utils/zap/build/training.json)" >> "$GITHUB_OUTPUT"
-          echo "commit=$(sed -n 's/.*"commit": *"\([^"]*\)".*/\1/p' utils/zap/build/training.json)" >> "$GITHUB_OUTPUT"
-
-      - name: Check out the reference app for the training
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ steps.training.outputs.repository }}
-          ref: ${{ steps.training.outputs.commit }}
-          path: refapp
-          persist-credentials: false
-          fetch-depth: 1
-
-      # pgo.py: the instrumented build, the training on the reference app's Linux client, the merge and the release build.
+      # pgo.py: the instrumented build, the training, the merge and the release build.
       - name: Build
-        run: python3 utils/zap/build/pgo.py --out "$RUNNER_TEMP/zap" --refapp refapp --jobs "$(nproc)" --option lto_thin
+        run: python3 utils/zap/build/pgo.py --out "$RUNNER_TEMP/zap" --jobs "$(nproc)" --option lto_thin
 
       - name: Package
         run: |
@@ -331,8 +299,8 @@ jobs:
           smoke="$RUNNER_TEMP/smoke"
           mkdir -p "$smoke"
           "$bin/clang" --version
-          # A freestanding image linked as the reference app links one: -nostdinc, LTO, an llvm-ar archive, and ld.lld with
-          # -nostdlib -pie and the image's own _start, which exits with 42.
+          # A freestanding image: -nostdinc, LTO, an llvm-ar archive, and ld.lld with -nostdlib -pie and the image's
+          # own _start, which exits with 42.
           cat > "$smoke/start.cpp" <<'EOF'
           static long answer(long x) { return x * 6; }
           extern "C" [[noreturn]] void _start() {
@@ -429,7 +397,7 @@ jobs:
           notes="Zap x86-64 toolchains built from $GITHUB_REPOSITORY@$GITHUB_SHA by its build tool (utils/zap/build/pgo.py, --option lto_thin with PGO) with clang from $BOOTSTRAP_TAG:
           - zap-x86_64-windows.zip: clang, clang++, lld-link, ld.lld, ld64.lld, llvm-ar, llvm-profdata and zap-build (static MSVC runtime, rpmalloc, /GS-; imports only ntdll and kernel32).
           - zap-x86_64-linux.tar.xz: the same tools (no stack protector, stripped).
-          - zap-x86_64-{windows,linux}.profdata.xz: the profiles they were built with, trained on the reference app's builds (pgo.py --profile rebuilds this release without training).
+          - zap-x86_64-{windows,linux}.profdata.xz: the profiles they were built with, trained on Zap's own sources (pgo.py --profile rebuilds this release without training).
           bin/zap-build is the build tool projects' launchers run (the Windows archive also ships bin/zap-build-linux, which runs a Linux -Test's cases in WSL); zap-build --format prints the newest rules format it reads."
           gh release create "$GITHUB_REF_NAME" "${assets[@]}" "${assets[@]/%/.sha256}" \
             --repo "$GITHUB_REPOSITORY" \

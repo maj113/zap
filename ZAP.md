@@ -519,9 +519,12 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
   every program links compiler-rt's profile runtime (`rules/profile.txt`, Windows and Linux) and
   writes a `.profraw` per image; `llvm-profdata merge` of a training run gives BUILD/zap.profdata
   (`android/ZapPgoRT.md`). `utils/zap/build/pgo.py` runs the chain (instrumented build, training on
-  the reference project at `training.json`'s commit, merge, profile build), and the release workflow builds both
-  toolchains with it and publishes their profiles. compiler-rt's builtins have no rules: no Zap
-  build needs them.
+  this checkout alone with `utils/zap/build/training.py`, merge, profile build), and the release
+  workflow builds both toolchains with it and publishes their profiles. The training: Zap's build
+  tool builds a full-LTO slice of Zap with the instrumented drivers (`--option selfhost` on
+  Windows), AArch64 code for ELF, COFF and Mach-O (compiler-rt's builtins, for COFF also LLVM
+  libc's math), and the freestanding build tool with full LTO. compiler-rt's builtins have no
+  rules: no Zap build links them; the training compiles them as C.
 - TableGen: decide between build-time `llvm-tblgen`/`clang-tblgen` and checked-in generated tables.
 - `llvm-driver`: done as an option: `build.cmd --option multicall` builds `bin/zap.exe` with clang,
   lld, llvm-ar and llvm-profdata as personalities (identity 3/3 with it); the default stays four
