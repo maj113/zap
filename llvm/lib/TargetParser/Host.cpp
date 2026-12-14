@@ -39,14 +39,6 @@
 #ifdef _MSC_VER
 #include <intrin.h>
 #endif
-#if defined(__APPLE__)
-#include <mach/host_info.h>
-#include <mach/mach.h>
-#include <mach/mach_host.h>
-#include <mach/machine.h>
-#include <sys/param.h>
-#include <sys/sysctl.h>
-#endif
 #if defined(__GNUC__) || defined(__clang__)
 #if (defined(__i386__) || defined(__x86_64__)) && !defined(_MSC_VER)
 #include <cpuid.h>
@@ -1190,15 +1182,8 @@ static void getAvailableFeatures(unsigned ECX, unsigned EDX, unsigned MaxLeaf,
   const unsigned AVXBits = (1 << 27) | (1 << 28);
   bool HasAVX = ((ECX & AVXBits) == AVXBits) && !getX86XCR0(&EAX, &EDX) &&
                 ((EAX & 0x6) == 0x6);
-#if defined(__APPLE__)
-  // Darwin lazily saves the AVX512 context on first use: trust that the OS will
-  // save the AVX512 context if we use AVX512 instructions, even the bit is not
-  // set right now.
-  bool HasAVX512Save = true;
-#else
   // AVX512 requires additional context to be saved by the OS.
   bool HasAVX512Save = HasAVX && ((EAX & 0xe0) == 0xe0);
-#endif
 
   if (HasAVX)
     setFeature(X86::FEATURE_AVX);
@@ -1374,116 +1359,6 @@ StringRef sys::getHostCPUName() {
   StringRef Content = P ? P->getBuffer() : "";
   return detail::getHostCPUNameForARM(Content);
 }
-#elif defined(__APPLE__) && (defined(__arm__) || defined(__aarch64__))
-// Copied from <mach/machine.h> in the macOS SDK.
-//
-// Also available here, though usually not as up-to-date:
-// https://github.com/apple-oss-distributions/xnu/blob/xnu-11215.41.3/osfmk/mach/machine.h#L403-L452.
-#define CPUFAMILY_UNKNOWN 0
-#define CPUFAMILY_ARM_9 0xe73283ae
-#define CPUFAMILY_ARM_11 0x8ff620d8
-#define CPUFAMILY_ARM_XSCALE 0x53b005f5
-#define CPUFAMILY_ARM_12 0xbd1b0ae9
-#define CPUFAMILY_ARM_13 0x0cc90e64
-#define CPUFAMILY_ARM_14 0x96077ef1
-#define CPUFAMILY_ARM_15 0xa8511bca
-#define CPUFAMILY_ARM_SWIFT 0x1e2d6381
-#define CPUFAMILY_ARM_CYCLONE 0x37a09642
-#define CPUFAMILY_ARM_TYPHOON 0x2c91a47e
-#define CPUFAMILY_ARM_TWISTER 0x92fb37c8
-#define CPUFAMILY_ARM_HURRICANE 0x67ceee93
-#define CPUFAMILY_ARM_MONSOON_MISTRAL 0xe81e7ef6
-#define CPUFAMILY_ARM_VORTEX_TEMPEST 0x07d34b9f
-#define CPUFAMILY_ARM_LIGHTNING_THUNDER 0x462504d2
-#define CPUFAMILY_ARM_FIRESTORM_ICESTORM 0x1b588bb3
-#define CPUFAMILY_ARM_BLIZZARD_AVALANCHE 0xda33d83d
-#define CPUFAMILY_ARM_EVEREST_SAWTOOTH 0x8765edea
-#define CPUFAMILY_ARM_IBIZA 0xfa33415e
-#define CPUFAMILY_ARM_PALMA 0x72015832
-#define CPUFAMILY_ARM_COLL 0x2876f5b5
-#define CPUFAMILY_ARM_LOBOS 0x5f4dea93
-#define CPUFAMILY_ARM_DONAN 0x6f5129ac
-#define CPUFAMILY_ARM_BRAVA 0x17d5b93a
-#define CPUFAMILY_ARM_TAHITI 0x75d4acb9
-#define CPUFAMILY_ARM_TUPAI 0x204526d0
-#define CPUFAMILY_ARM_HIDRA 0x1d5a87e8
-#define CPUFAMILY_ARM_SOTRA 0xf76c5b1a
-#define CPUFAMILY_ARM_THERA 0xab345f09
-#define CPUFAMILY_ARM_TILOS 0x01d7a72b
-
-StringRef sys::getHostCPUName() {
-  uint32_t Family;
-  size_t Length = sizeof(Family);
-  sysctlbyname("hw.cpufamily", &Family, &Length, NULL, 0);
-
-  // This is found by testing on actual hardware, and by looking at:
-  // https://github.com/apple-oss-distributions/xnu/blob/xnu-11215.41.3/osfmk/arm/cpuid.c#L109-L231.
-  //
-  // Another great resource is
-  // https://github.com/AsahiLinux/docs/wiki/Codenames.
-  //
-  // NOTE: We choose to return `apple-mX` instead of `apple-aX`, since the M1,
-  // M2, M3 etc. aliases are more widely known to users than A14, A15, A16 etc.
-  // (and this code is basically only used on host macOS anyways).
-  switch (Family) {
-  case CPUFAMILY_UNKNOWN:
-    return "generic";
-  case CPUFAMILY_ARM_9:
-    return "arm920t"; // or arm926ej-s
-  case CPUFAMILY_ARM_11:
-    return "arm1136jf-s";
-  case CPUFAMILY_ARM_XSCALE:
-    return "xscale";
-  case CPUFAMILY_ARM_12: // Seems unused by the kernel
-    return "generic";
-  case CPUFAMILY_ARM_13:
-    return "cortex-a8";
-  case CPUFAMILY_ARM_14:
-    return "cortex-a9";
-  case CPUFAMILY_ARM_15:
-    return "cortex-a7";
-  case CPUFAMILY_ARM_SWIFT:
-    return "swift";
-  case CPUFAMILY_ARM_CYCLONE:
-    return "apple-a7";
-  case CPUFAMILY_ARM_TYPHOON:
-    return "apple-a8";
-  case CPUFAMILY_ARM_TWISTER:
-    return "apple-a9";
-  case CPUFAMILY_ARM_HURRICANE:
-    return "apple-a10";
-  case CPUFAMILY_ARM_MONSOON_MISTRAL:
-    return "apple-a11";
-  case CPUFAMILY_ARM_VORTEX_TEMPEST:
-    return "apple-a12";
-  case CPUFAMILY_ARM_LIGHTNING_THUNDER:
-    return "apple-a13";
-  case CPUFAMILY_ARM_FIRESTORM_ICESTORM: // A14 / M1
-    return "apple-m1";
-  case CPUFAMILY_ARM_BLIZZARD_AVALANCHE: // A15 / M2
-    return "apple-m2";
-  case CPUFAMILY_ARM_EVEREST_SAWTOOTH: // A16
-  case CPUFAMILY_ARM_IBIZA:            // M3
-  case CPUFAMILY_ARM_PALMA:            // M3 Max
-  case CPUFAMILY_ARM_LOBOS:            // M3 Pro
-    return "apple-m3";
-  case CPUFAMILY_ARM_COLL: // A17 Pro
-    return "apple-a17";
-  case CPUFAMILY_ARM_DONAN:  // M4
-  case CPUFAMILY_ARM_BRAVA:  // M4 Pro/Max
-  case CPUFAMILY_ARM_TAHITI: // A18 Pro
-  case CPUFAMILY_ARM_TUPAI:  // A18
-    return "apple-m4";
-  case CPUFAMILY_ARM_HIDRA: // M5
-  case CPUFAMILY_ARM_SOTRA: // M5 Pro/Max
-  case CPUFAMILY_ARM_THERA: // A19 Pro
-  case CPUFAMILY_ARM_TILOS: // A19
-    return "apple-m5";
-  default:
-    // Default to the newest CPU we know about.
-    return "apple-m5";
-  }
-}
 #else
 StringRef sys::getHostCPUName() { return "generic"; }
 namespace llvm {
@@ -1626,15 +1501,8 @@ StringMap<bool> sys::getHostCPUFeatures() {
   // switch, then we have full AVX support.
   bool HasXSave = ((ECX >> 27) & 1) && !getX86XCR0(&EAX, &EDX);
   bool HasAVXSave = HasXSave && ((ECX >> 28) & 1) && ((EAX & 0x6) == 0x6);
-#if defined(__APPLE__)
-  // Darwin lazily saves the AVX512 context on first use: trust that the OS will
-  // save the AVX512 context if we use AVX512 instructions, even the bit is not
-  // set right now.
-  bool HasAVX512Save = true;
-#else
   // AVX512 requires additional context to be saved by the OS.
   bool HasAVX512Save = HasAVXSave && ((EAX & 0xe0) == 0xe0);
-#endif
   // APX requires additional context to be saved by the OS.
   bool HasAPXSave = HasXSave && ((EAX >> 19) & 1);
 
@@ -1906,37 +1774,9 @@ StringMap<bool> sys::getHostCPUFeatures() {
 StringMap<bool> sys::getHostCPUFeatures() { return {}; }
 #endif
 
-#if __APPLE__
-/// \returns the \p triple, but with the Host's arch spliced in.
-static Triple withHostArch(Triple T) {
-#if defined(__arm64e__)
-  T.setArch(Triple::aarch64, Triple::AArch64SubArch_arm64e);
-  T.setArchName("arm64e");
-#elif defined(__aarch64__)
-  T.setArch(Triple::aarch64);
-  T.setArchName("arm64");
-#elif defined(__x86_64h__)
-  T.setArch(Triple::x86_64);
-  T.setArchName("x86_64h");
-#elif defined(__x86_64__)
-  T.setArch(Triple::x86_64);
-  T.setArchName("x86_64");
-#else
-#  error "Unimplemented host arch fixup"
-#endif
-  return T;
-}
-#endif
-
 std::string sys::getProcessTriple() {
   std::string TargetTripleString = updateTripleOSVersion(LLVM_HOST_TRIPLE);
   Triple PT(Triple::normalize(TargetTripleString));
-
-#if __APPLE__
-  /// In Universal builds, LLVM_HOST_TRIPLE will have the wrong arch in one of
-  /// the slices. This fixes that up.
-  PT = withHostArch(PT);
-#endif
 
   return PT.str();
 }

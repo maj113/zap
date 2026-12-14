@@ -38,21 +38,7 @@
 #ifdef HAVE_POSIX_SPAWN
 #include <spawn.h>
 
-#if defined(__APPLE__)
-#include <TargetConditionals.h>
-#endif
-
-#if defined(__APPLE__) && !(defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
-#define USE_NSGETENVIRON 1
-#else
-#define USE_NSGETENVIRON 0
-#endif
-
-#if !USE_NSGETENVIRON
 extern char **environ;
-#else
-#include <crt_externs.h> // _NSGetEnviron
-#endif
 #endif
 
 using namespace llvm;
@@ -241,12 +227,7 @@ static bool Execute(ProcessInfo &PI, StringRef Program,
     }
 
     if (!Envp)
-#if !USE_NSGETENVIRON
       Envp = const_cast<const char **>(environ);
-#else
-      // environ is missing in dylibs.
-      Envp = const_cast<const char **>(*_NSGetEnviron());
-#endif
 
     constexpr int maxRetries = 8;
     int retries = 0;

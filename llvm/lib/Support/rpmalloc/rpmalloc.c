@@ -194,14 +194,6 @@
 #define PR_SET_VMA_ANON_NAME 0
 #endif
 #endif
-#if defined(__APPLE__)
-#include <TargetConditionals.h>
-#if !TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
-#include <mach/mach_vm.h>
-#include <mach/vm_statistics.h>
-#endif
-#include <pthread.h>
-#endif
 #if defined(__HAIKU__) || defined(__TINYC__)
 #include <pthread.h>
 #endif
@@ -219,18 +211,7 @@ static DWORD fls_key;
 #if PLATFORM_POSIX
 #include <sched.h>
 #include <sys/mman.h>
-#ifdef __FreeBSD__
-#include <sys/sysctl.h>
-#define MAP_HUGETLB MAP_ALIGNED_SUPER
-#ifndef PROT_MAX
 #define PROT_MAX(f) 0
-#endif
-#else
-#define PROT_MAX(f) 0
-#endif
-#ifdef __sun
-extern int madvise(caddr_t, size_t, int);
-#endif
 #ifndef MAP_UNINITIALIZED
 #define MAP_UNINITIALIZED 0
 #endif
@@ -864,11 +845,7 @@ static pthread_key_t _memory_thread_heap;
 #define _Thread_local __declspec(thread)
 #define TLS_MODEL
 #else
-#ifndef __HAIKU__
 #define TLS_MODEL __attribute__((tls_model("initial-exec")))
-#else
-#define TLS_MODEL
-#endif
 #if !defined(__clang__) && defined(__GNUC__)
 #define _Thread_local __thread
 #endif
@@ -877,11 +854,7 @@ static _Thread_local heap_t *_memory_thread_heap TLS_MODEL;
 #endif
 
 static inline heap_t *get_thread_heap_raw(void) {
-#if (defined(__APPLE__) || defined(__HAIKU__)) && ENABLE_PRELOAD
-  return pthread_getspecific(_memory_thread_heap);
-#else
   return _memory_thread_heap;
-#endif
 }
 
 //! Get the current thread heap
@@ -906,20 +879,11 @@ static inline uintptr_t get_thread_id(void) {
 #if defined(__i386__)
   __asm__("movl %%gs:0, %0" : "=r"(tid) : :);
 #elif defined(__x86_64__)
-#if defined(__MACH__)
-  __asm__("movq %%gs:0, %0" : "=r"(tid) : :);
-#else
   __asm__("movq %%fs:0, %0" : "=r"(tid) : :);
-#endif
 #elif defined(__arm__)
   __asm__ volatile("mrc p15, 0, %0, c13, c0, 3" : "=r"(tid));
 #elif defined(__aarch64__)
-#if defined(__MACH__)
-  // tpidr_el0 likely unused, always return 0 on iOS
-  __asm__ volatile("mrs %0, tpidrro_el0" : "=r"(tid));
-#else
   __asm__ volatile("mrs %0, tpidr_el0" : "=r"(tid));
-#endif
 #else
 #error This platform needs implementation of get_thread_id()
 #endif
@@ -1118,12 +1082,7 @@ static void *_rpmalloc_mmap_os(size_t size, size_t *offset) {
   }
 #else
   int flags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_UNINITIALIZED;
-#if defined(__APPLE__) && !TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
-  int fd = (int)VM_MAKE_TAG(240U);
-  if (_memory_huge_pages)
-    fd |= VM_FLAGS_SUPERPAGE_SIZE_2MB;
-  void *ptr = mmap(0, size + padding, PROT_READ | PROT_WRITE, flags, fd, 0);
-#elif defined(MAP_HUGETLB)
+#if defined(MAP_HUGETLB)
   void *ptr = mmap(0, size + padding,
                    PROT_READ | PROT_WRITE | PROT_MAX(PROT_READ | PROT_WRITE),
                    (_memory_huge_pages ? MAP_HUGETLB : 0) | flags, -1, 0);
@@ -3164,36 +3123,6 @@ int rpmalloc_initialize_config(const rpmalloc_config_t *config) {
         _memory_page_size = huge_page_size;
         _memory_map_granularity = huge_page_size;
       }
-#elif defined(__FreeBSD__)
-      int rc;
-      size_t sz = sizeof(rc);
-
-      if (sysctlbyname("vm.pmap.pg_ps_enabled", &rc, &sz, NULL, 0) == 0 &&
-          rc == 1) {
-        static size_t defsize = 2 * 1024 * 1024;
-        int nsize = 0;
-        size_t sizes[4] = {0};
-        _memory_huge_pages = 1;
-        _memory_page_size = defsize;
-        if ((nsize = getpagesizes(sizes, 4)) >= 2) {
-          nsize--;
-          for (size_t csize = sizes[nsize]; nsize >= 0 && csize;
-               --nsize, csize = sizes[nsize]) {
-            //! Unlikely, but as a precaution..
-            rpmalloc_assert(!(csize & (csize - 1)) && !(csize % 1024),
-                            "Invalid page size");
-            if (defsize < csize) {
-              _memory_page_size = csize;
-              break;
-            }
-          }
-        }
-        _memory_map_granularity = _memory_page_size;
-      }
-#elif defined(__APPLE__) || defined(__NetBSD__)
-      _memory_huge_pages = 1;
-      _memory_page_size = 2 * 1024 * 1024;
-      _memory_map_granularity = _memory_page_size;
 #endif
     }
 #endif
@@ -3346,9 +3275,6 @@ void rpmalloc_finalize(void) {
     _rpmalloc_global_cache_finalize(&_memory_span_cache[iclass]);
 #endif
 
-#if (defined(__APPLE__) || defined(__HAIKU__)) && ENABLE_PRELOAD
-  pthread_key_delete(_memory_thread_heap);
-#endif
 #if defined(_WIN32) && (!defined(BUILD_DYNAMIC_LINK) || !BUILD_DYNAMIC_LINK)
   FlsFree(fls_key);
   fls_key = 0;

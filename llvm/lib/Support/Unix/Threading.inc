@@ -19,14 +19,6 @@
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/raw_ostream.h"
 
-#if defined(__APPLE__)
-#include <mach/mach_init.h>
-#include <mach/mach_port.h>
-#include <pthread/qos.h>
-#include <sys/sysctl.h>
-#include <sys/types.h>
-#endif
-
 #include <pthread.h>
 
 #include "llvm/Support/thread.h"
@@ -112,8 +104,6 @@ llvm::thread::id llvm_thread_get_current_id_impl() {
 static constexpr uint32_t get_max_thread_name_length_impl() {
 #if defined(PTHREAD_MAX_NAMELEN_NP)
   return PTHREAD_MAX_NAMELEN_NP;
-#elif defined(__APPLE__)
-  return 64;
 #elif defined(__linux__) && HAVE_PTHREAD_SETNAME_NP
   return 16;
 #else
@@ -139,14 +129,8 @@ void llvm::set_thread_name(const Twine &Name) {
   if (get_max_thread_name_length() > 0)
     NameStr = NameStr.take_back(get_max_thread_name_length() - 1);
   (void)NameStr;
-#if defined(HAVE_PTHREAD_SET_NAME_NP) && HAVE_PTHREAD_SET_NAME_NP
-  ::pthread_set_name_np(::pthread_self(), NameStr.data());
-#elif defined(HAVE_PTHREAD_SETNAME_NP) && HAVE_PTHREAD_SETNAME_NP
-#if defined(__APPLE__)
-  ::pthread_setname_np(NameStr.data());
-#else
+#if defined(HAVE_PTHREAD_SETNAME_NP) && HAVE_PTHREAD_SETNAME_NP
   ::pthread_setname_np(::pthread_self(), NameStr.data());
-#endif
 #endif
 }
 
@@ -234,22 +218,6 @@ static int computeHostNumPhysicalCores() {
     return NumCPUs;
   }
   return -1;
-}
-#elif defined(__APPLE__)
-// Gets the number of *physical cores* on the machine.
-static int computeHostNumPhysicalCores() {
-  uint32_t count;
-  size_t len = sizeof(count);
-  sysctlbyname("hw.physicalcpu", &count, &len, NULL, 0);
-  if (count < 1) {
-    int nm[2];
-    nm[0] = CTL_HW;
-    nm[1] = HW_AVAILCPU;
-    sysctl(nm, 2, &count, &len, NULL, 0);
-    if (count < 1)
-      return -1;
-  }
-  return count;
 }
 #else
 // On other systems, return -1 to indicate unknown.

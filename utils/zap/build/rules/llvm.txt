@@ -36,7 +36,7 @@ library LLVMSupport llvm/lib/Support/ ABIBreak APFixedPoint APFloat APInt APSInt
     VirtualOutputBackend VirtualOutputBackends VirtualOutputConfig VirtualOutputError VirtualOutputFile WithColor
     YAMLParser YAMLTraits raw_ostream raw_ostream_proxy regcomp.c regerror.c regexec.c regfree.c regstrlcpy.c xxhash
     llvm/lib/Support/rpmalloc/ windows:rpmalloc.c llvm/lib/Support/ Atomic Errno Memory Path Process Program
-    ProgramStack RWMutex Signals Threading Watchdog
+    ProgramStack Signals Threading Watchdog
     INCLUDES llvm/lib/Support third-party/siphash/include DEFINES windows:ENABLE_OVERRIDE windows:ENABLE_PRELOAD
     windows:LLVM_INTEGRATED_CRT_ALLOC=\"rpmalloc\" FLAGS linux:cxx:-Werror=global-constructors -Wno-c99-extensions
     OBJECTS LLVMSupportBlake3
