@@ -325,12 +325,6 @@ private:
                                           llvm::DIScope *RecordTy,
                                           const RecordDecl *RD);
 
-  /// Create an anonnymous zero-size separator for bit-field-decl if needed on
-  /// the target.
-  llvm::DIDerivedType *createBitFieldSeparatorIfNeeded(
-      const FieldDecl *BitFieldDecl, const llvm::DIDerivedType *BitFieldDI,
-      llvm::ArrayRef<llvm::Metadata *> PreviousFieldsDI, const RecordDecl *RD);
-
   /// A cache that maps names of artificial inlined functions to subprograms.
   llvm::StringMap<llvm::DISubprogram *> InlinedSubprogramMap;
 

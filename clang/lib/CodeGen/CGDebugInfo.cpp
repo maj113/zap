@@ -1610,77 +1610,6 @@ CGDebugInfo::createBitFieldType(const FieldDecl *BitFieldDecl,
       Flags, DebugType, Annotations);
 }
 
-llvm::DIDerivedType *CGDebugInfo::createBitFieldSeparatorIfNeeded(
-    const FieldDecl *BitFieldDecl, const llvm::DIDerivedType *BitFieldDI,
-    llvm::ArrayRef<llvm::Metadata *> PreviousFieldsDI, const RecordDecl *RD) {
-
-  if (!CGM.getTargetCodeGenInfo().shouldEmitDWARFBitFieldSeparators())
-    return nullptr;
-
-  /*
-  Add a *single* zero-bitfield separator between two non-zero bitfields
-  separated by one or more zero-bitfields. This is used to distinguish between
-  structures such the ones below, where the memory layout is the same, but how
-  the ABI assigns fields to registers differs.
-
-  struct foo {
-    int space[4];
-    char a : 8; // on amdgpu, passed on v4
-    char b : 8;
-    char x : 8;
-    char y : 8;
-  };
-  struct bar {
-    int space[4];
-    char a : 8; // on amdgpu, passed on v4
-    char b : 8;
-    char : 0;
-    char x : 8; // passed on v5
-    char y : 8;
-  };
-  */
-  if (PreviousFieldsDI.empty())
-    return nullptr;
-
-  // If we already emitted metadata for a 0-length bitfield, nothing to do here.
-  auto *PreviousMDEntry =
-      PreviousFieldsDI.empty() ? nullptr : PreviousFieldsDI.back();
-  auto *PreviousMDField =
-      dyn_cast_or_null<llvm::DIDerivedType>(PreviousMDEntry);
-  if (!PreviousMDField || !PreviousMDField->isBitField() ||
-      PreviousMDField->getSizeInBits() == 0)
-    return nullptr;
-
-  auto PreviousBitfield = RD->field_begin();
-  std::advance(PreviousBitfield, BitFieldDecl->getFieldIndex() - 1);
-
-  assert(PreviousBitfield->isBitField());
-
-  if (!PreviousBitfield->isZeroLengthBitField())
-    return nullptr;
-
-  QualType Ty = PreviousBitfield->getType();
-  SourceLocation Loc = PreviousBitfield->getLocation();
-  llvm::DIFile *VUnit = getOrCreateFile(Loc);
-  llvm::DIType *DebugType = getOrCreateType(Ty, VUnit);
-  llvm::DIScope *RecordTy = BitFieldDI->getScope();
-
-  llvm::DIFile *File = getOrCreateFile(Loc);
-  unsigned Line = getLineNumber(Loc);
-
-  uint64_t StorageOffsetInBits =
-      cast<llvm::ConstantInt>(BitFieldDI->getStorageOffsetInBits())
-          ->getZExtValue();
-
-  llvm::DINode::DIFlags Flags =
-      getAccessFlag(PreviousBitfield->getAccess(), RD);
-  llvm::DINodeArray Annotations =
-      CollectBTFDeclTagAnnotations(*PreviousBitfield);
-  return DBuilder.createBitFieldMemberType(
-      RecordTy, "", File, Line, 0, StorageOffsetInBits, StorageOffsetInBits,
-      Flags, DebugType, Annotations);
-}
-
 llvm::DIType *CGDebugInfo::createFieldType(
     StringRef name, QualType type, SourceLocation loc, AccessSpecifier AS,
     uint64_t offsetInBits, uint32_t AlignInBits, llvm::DIFile *tunit,
@@ -1888,11 +1817,7 @@ void CGDebugInfo::CollectRecordNormalField(
 
   llvm::DIType *FieldType;
   if (field->isBitField()) {
-    llvm::DIDerivedType *BitFieldType;
-    FieldType = BitFieldType = createBitFieldType(field, RecordTy, RD);
-    if (llvm::DIType *Separator =
-            createBitFieldSeparatorIfNeeded(field, BitFieldType, elements, RD))
-      elements.push_back(Separator);
+    FieldType = createBitFieldType(field, RecordTy, RD);
   } else {
     auto Align = getDeclAlignIfRequired(field, CGM.getContext());
     llvm::DINodeArray Annotations = CollectBTFDeclTagAnnotations(field);

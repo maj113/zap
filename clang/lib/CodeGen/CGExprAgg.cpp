@@ -267,11 +267,9 @@ void AggExprEmitter::withReturnValueSlot(
   // its lifetime before we have the chance to emit a proper destructor call.
   //
   // We also need a temporary if the destination is in a different address space
-  // from the sret AS. Use the target hook to get the actual sret AS for this
-  // return type.
+  // from the sret AS, which is the default address space.
   const CXXRecordDecl *RD = RetTy->getAsCXXRecordDecl();
-  LangAS SRetLangAS = CGF.CGM.getTargetCodeGenInfo().getSRetAddrSpace(RD);
-  unsigned SRetAS = CGF.getContext().getTargetAddressSpace(SRetLangAS);
+  unsigned SRetAS = CGF.getContext().getTargetAddressSpace(LangAS::Default);
   bool CanAggregateCopy =
       RD ? (RD->hasTrivialCopyConstructor() ||
             RD->hasTrivialMoveConstructor() || RD->hasTrivialCopyAssignment() ||
