@@ -126,10 +126,12 @@ public:
 
   ~EmitAssemblyHelper() {
     if (CodeGenOpts.DisableFree)
-      BuryPointer(std::move(TM));
+      BuryPointer(std::move(OwnedTM));
   }
 
-  std::unique_ptr<TargetMachine> TM;
+  /// The target machine: OwnedTM's, or one a compile worker keeps.
+  TargetMachine *TM = nullptr;
+  std::unique_ptr<TargetMachine> OwnedTM;
 
   // Emit output using the new pass manager for the optimization pipeline.
   void emitAssembly(BackendAction Action,
@@ -356,15 +358,35 @@ void EmitAssemblyHelper::CreateTargetMachine(bool MustCreateTM) {
   assert(OptLevelOrNone && "Invalid optimization level!");
   CodeGenOptLevel OptLevel = *OptLevelOrNone;
 
+  // A compile worker's jobs that make no code (bitcode or IR, which carry no
+  // target options) and have the same options get the same target machine:
+  // the worker keeps one per options. Code generation sets state on its
+  // target machine, so a job that generates code gets its own.
+  const std::string &Key = CI.getFrontendOpts().WorkerStateKey;
+  bool Keep = !MustCreateTM && !Key.empty();
+  static llvm::StringMap<TargetMachine *> Kept;
+  if (Keep) {
+    if (auto It = Kept.find(Key); It != Kept.end()) {
+      TM = It->second;
+      TM->Options.MCOptions.LibraryOptions =
+          &TheModule->getContext().getLibraryOptions();
+      return;
+    }
+  }
+
   llvm::TargetOptions Options;
   if (!initTargetOptions(CI, Diags, Options, MustCreateTM))
     return;
   Options.MCOptions.LibraryOptions =
       &TheModule->getContext().getLibraryOptions();
-  TM.reset(TheTarget->createTargetMachine(Triple, TargetOpts.CPU, FeaturesStr,
-                                          Options, RM, CM, OptLevel));
-  if (TM)
-    TM->setLargeDataThreshold(CodeGenOpts.LargeDataThreshold);
+  OwnedTM.reset(TheTarget->createTargetMachine(
+      Triple, TargetOpts.CPU, FeaturesStr, Options, RM, CM, OptLevel));
+  TM = OwnedTM.get();
+  if (!TM)
+    return;
+  TM->setLargeDataThreshold(CodeGenOpts.LargeDataThreshold);
+  if (Keep && Kept.size() < 4) // A worker serves a build: a few targets.
+    Kept[Key] = OwnedTM.release();
 }
 
 static OptimizationLevel mapToLevel(const CodeGenOptions &Opts) {
@@ -454,7 +476,7 @@ void EmitAssemblyHelper::RunOptimizationPipeline(
   PassInstrumentationCallbacks PIC;
   StandardInstrumentations SI;
   SI.registerCallbacks(PIC);
-  PassBuilder PB(TheModule->getContext(), TM.get(), PTO, PGOOpt, &PIC);
+  PassBuilder PB(TheModule->getContext(), TM, PTO, PGOOpt, &PIC);
 
   // Handle the assignment tracking feature options.
   switch (CodeGenOpts.getAssignmentTrackingMode()) {
