@@ -87,8 +87,6 @@ public:
   LLVM_ABI static raw_ostream &warning();
   /// Convenience method for printing "note: " to stderr.
   LLVM_ABI static raw_ostream &note();
-  /// Convenience method for printing "remark: " to stderr.
-  LLVM_ABI static raw_ostream &remark();
 
   /// Convenience method for printing "error: " to the given stream.
   LLVM_ABI static raw_ostream &error(raw_ostream &OS, StringRef Prefix = "",

@@ -95,9 +95,6 @@ namespace llvm {
     LLVM_ABI std::string sub(StringRef Repl, StringRef String,
                              std::string *Error = nullptr) const;
 
-    /// Turn String into a regex by escaping its special characters.
-    LLVM_ABI static std::string escape(StringRef String);
-
   private:
     struct llvm_regex *preg;
     int error;

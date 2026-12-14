@@ -231,17 +231,3 @@ std::string Regex::sub(StringRef Repl, StringRef String,
 
   return Res;
 }
-
-// These are the special characters matched in functions like "p_ere_exp".
-static const char RegexMetachars[] = "()^$|*+?.[]\\{}";
-
-std::string Regex::escape(StringRef String) {
-  std::string RegexStr;
-  for (char C : String) {
-    if (strchr(RegexMetachars, C))
-      RegexStr += '\\';
-    RegexStr += C;
-  }
-
-  return RegexStr;
-}

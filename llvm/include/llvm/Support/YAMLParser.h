@@ -85,13 +85,6 @@ public:
 
   LLVM_ABI document_iterator begin();
   LLVM_ABI document_iterator end();
-  LLVM_ABI void skip();
-  LLVM_ABI bool failed();
-
-  bool validate() {
-    skip();
-    return !failed();
-  }
 
   LLVM_ABI void printError(Node *N, const Twine &Msg,
                            SourceMgr::DiagKind Kind = SourceMgr::DK_Error);

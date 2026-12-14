@@ -25,7 +25,6 @@ using PlatformSet = SmallSet<PlatformType, 3>;
 
 LLVM_ABI PlatformType mapToPlatformType(PlatformType Platform, bool WantSim);
 LLVM_ABI PlatformType mapToPlatformType(const Triple &Target);
-LLVM_ABI PlatformSet mapToPlatformSet(ArrayRef<Triple> Targets);
 LLVM_ABI StringRef getPlatformName(PlatformType Platform);
 LLVM_ABI std::string getOSAndEnvironmentName(PlatformType Platform,
                                              std::string Version = "");

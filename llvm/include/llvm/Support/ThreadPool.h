@@ -189,51 +189,8 @@ private:
 };
 #endif // LLVM_ENABLE_THREADS
 
-/// A non-threaded implementation.
-class LLVM_ABI SingleThreadExecutor : public ThreadPoolInterface {
-public:
-  /// Construct a non-threaded pool, ignoring using the hardware strategy.
-  SingleThreadExecutor(ThreadPoolStrategy ignored = {});
-
-  /// Blocking destructor: the pool will first execute the pending tasks.
-  ~SingleThreadExecutor() override;
-
-  // Excplicitly disable copy. This is necessary for the MSVC LLVM_DYLIB build
-  // because MSVC tries to generate copy constructor and assignment operator
-  // for classes marked with `__declspec(dllexport)`.
-  SingleThreadExecutor(const SingleThreadExecutor &) = delete;
-  SingleThreadExecutor &operator=(const SingleThreadExecutor &) = delete;
-
-  /// Blocking wait for all the tasks to execute first
-  void wait() override;
-
-  /// Blocking wait for only all the tasks in the given group to complete.
-  void wait(ThreadPoolTaskGroup &Group) override;
-
-  /// Returns always 1: there is no concurrency.
-  unsigned getMaxConcurrency() const override { return 1; }
-
-  /// Returns true if the current thread is a worker thread of this thread pool.
-  bool isWorkerThread() const;
-
-private:
-  /// Asynchronous submission of a task to the pool. The returned future can be
-  /// used to wait for the task to finish and is *non-blocking* on destruction.
-  void asyncEnqueue(llvm::unique_function<void()> Task,
-                    ThreadPoolTaskGroup *Group) override {
-    Tasks.emplace_back(std::make_pair(std::move(Task), Group));
-  }
-
-  /// Tasks waiting for execution in the pool.
-  std::deque<std::pair<llvm::unique_function<void()>, ThreadPoolTaskGroup *>>
-      Tasks;
-};
-
-#if LLVM_ENABLE_THREADS
+// Zap's configurations always enable threads.
 using DefaultThreadPool = StdThreadPool;
-#else
-using DefaultThreadPool = SingleThreadExecutor;
-#endif
 
 /// A group of tasks to be run on a thread pool. Thread pool tasks in different
 /// groups can run on the same threadpool but can be waited for separately.
