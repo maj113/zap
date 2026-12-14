@@ -18,7 +18,7 @@
 #include "llvm/ProfileData/InstrProf.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/Process.h"
-#include "llvm/Support/VirtualFileSystem.h"
+#include "llvm/Support/FileSystem.h"
 #include "llvm/TargetParser/Triple.h"
 #include <cstdlib> // ::free
 
@@ -718,7 +718,7 @@ void darwin::Linker::ConstructJob(Compilation &C, const JobAction &JA,
           SmallString<128> P(Sysroot->getValue());
           getMachOToolChain().AppendPlatformPrefix(P, Triple);
           llvm::sys::path::append(P, SearchPath);
-          if (getToolChain().getVFS().exists(P)) {
+          if (llvm::sys::fs::exists(P)) {
             CmdArgs.push_back(Args.MakeArgString(Flag + P));
           }
         };
@@ -1175,7 +1175,7 @@ void MachO::AddLinkRuntimeLib(const ArgList &Args, ArgStringList &CmdArgs,
   // For now, allow missing resource libraries to support developers who may
   // not have compiler-rt checked out or integrated into their build (unless
   // we explicitly force linking with this library).
-  if ((Opts & RLO_AlwaysLink) || getVFS().exists(P)) {
+  if ((Opts & RLO_AlwaysLink) || llvm::sys::fs::exists(P)) {
     const char *LibArg = Args.MakeArgString(P);
     CmdArgs.push_back(LibArg);
   }
@@ -1972,14 +1972,13 @@ std::optional<DarwinPlatform> getDeploymentTargetFromMTargetOSArg(
                                              TT.getEnvironment(), A, SDKInfo);
 }
 
-std::optional<DarwinSDKInfo> parseSDKSettings(llvm::vfs::FileSystem &VFS,
-                                              const ArgList &Args,
+std::optional<DarwinSDKInfo> parseSDKSettings(const ArgList &Args,
                                               const Driver &TheDriver) {
   const Arg *A = Args.getLastArg(options::OPT_isysroot);
   if (!A)
     return std::nullopt;
   StringRef isysroot = A->getValue();
-  auto SDKInfoOrErr = parseDarwinSDKInfo(VFS, isysroot);
+  auto SDKInfoOrErr = parseDarwinSDKInfo(isysroot);
   if (!SDKInfoOrErr) {
     llvm::consumeError(SDKInfoOrErr.takeError());
     TheDriver.Diag(diag::warn_drv_darwin_sdk_invalid_settings);
@@ -2004,13 +2003,13 @@ void Darwin::AddDeploymentTarget(DerivedArgList &Args) const {
   // isysroot.
   if (const Arg *A = Args.getLastArg(options::OPT_isysroot)) {
     // Warn if the path does not exist.
-    if (!getVFS().exists(A->getValue()))
+    if (!llvm::sys::fs::exists(A->getValue()))
       getDriver().Diag(clang::diag::warn_missing_sysroot) << A->getValue();
   } else if (std::optional<std::string> env =
                  llvm::sys::Process::GetEnv("SDKROOT")) {
     // We only use this value as the default if it is an absolute path,
     // exists, and it is not the root path.
-    if (llvm::sys::path::is_absolute(*env) && getVFS().exists(*env) &&
+    if (llvm::sys::path::is_absolute(*env) && llvm::sys::fs::exists(*env) &&
         *env != "/") {
       Args.append(Args.MakeSeparateArg(
           nullptr, Opts.getOption(options::OPT_isysroot), *env));
@@ -2022,7 +2021,7 @@ void Darwin::AddDeploymentTarget(DerivedArgList &Args) const {
 
   // Read the SDKSettings.json file for more information, like the SDK version
   // that we can pass down to the compiler.
-  SDKInfo = parseSDKSettings(getVFS(), Args, getDriver());
+  SDKInfo = parseSDKSettings(Args, getDriver());
   // FIXME: If SDKInfo is std::nullopt, diagnose a bad isysroot value (e.g.
   // doesn't end in .sdk).
 
@@ -2165,7 +2164,7 @@ void Darwin::AddDeploymentTarget(DerivedArgList &Args) const {
             nullptr, Opts.getOption(options::OPT_isysroot), p));
         ::free(p);
         if (!SDKInfo)
-          SDKInfo = parseSDKSettings(getVFS(), Args, getDriver());
+          SDKInfo = parseSDKSettings(Args, getDriver());
       }
     }
 #endif
@@ -2343,7 +2342,7 @@ bool DarwinClang::AddGnuCPlusPlusIncludePaths(const llvm::opt::ArgList &DriverAr
     addSystemInclude(DriverArgs, CC1Args, P);
   }
 
-  return getVFS().exists(Base);
+  return llvm::sys::fs::exists(Base);
 }
 
 void AppleMachO::AddClangCXXStdlibIncludeArgs(
@@ -2379,7 +2378,7 @@ void AppleMachO::AddClangCXXStdlibIncludeArgs(
     // parent_path.
     llvm::SmallString<128> InstallBin(getDriver().Dir); // <install>/bin
     llvm::sys::path::append(InstallBin, "..", "include", "c++", "v1");
-    if (getVFS().exists(InstallBin)) {
+    if (llvm::sys::fs::exists(InstallBin)) {
       addSystemInclude(DriverArgs, CC1Args, InstallBin);
       return;
     } else if (DriverArgs.hasArg(options::OPT_v)) {
@@ -2390,7 +2389,7 @@ void AppleMachO::AddClangCXXStdlibIncludeArgs(
     // Otherwise, check for (2)
     llvm::SmallString<128> SysrootUsr = Sysroot;
     llvm::sys::path::append(SysrootUsr, "usr", "include", "c++", "v1");
-    if (getVFS().exists(SysrootUsr)) {
+    if (llvm::sys::fs::exists(SysrootUsr)) {
       addSystemInclude(DriverArgs, CC1Args, SysrootUsr);
       return;
     } else if (DriverArgs.hasArg(options::OPT_v)) {
@@ -2466,10 +2465,10 @@ void AppleMachO::AddCXXStdlibLibArgs(const ArgList &Args,
       SmallString<128> P(A->getValue());
       llvm::sys::path::append(P, "usr", "lib", "libstdc++.dylib");
 
-      if (!getVFS().exists(P)) {
+      if (!llvm::sys::fs::exists(P)) {
         llvm::sys::path::remove_filename(P);
         llvm::sys::path::append(P, "libstdc++.6.dylib");
-        if (getVFS().exists(P)) {
+        if (llvm::sys::fs::exists(P)) {
           CmdArgs.push_back(Args.MakeArgString(P));
           return;
         }
@@ -2479,8 +2478,8 @@ void AppleMachO::AddCXXStdlibLibArgs(const ArgList &Args,
     // Otherwise, look in the root.
     // FIXME: This should be removed someday when we don't have to care about
     // 10.6 and earlier, where /usr/lib/libstdc++.dylib does not exist.
-    if (!getVFS().exists("/usr/lib/libstdc++.dylib") &&
-        getVFS().exists("/usr/lib/libstdc++.6.dylib")) {
+    if (!llvm::sys::fs::exists("/usr/lib/libstdc++.dylib") &&
+        llvm::sys::fs::exists("/usr/lib/libstdc++.6.dylib")) {
       CmdArgs.push_back("/usr/lib/libstdc++.6.dylib");
       return;
     }
@@ -2509,7 +2508,7 @@ void DarwinClang::AddCCKextLibArgs(const ArgList &Args,
 
   // For now, allow missing resource libraries to support developers who may
   // not have compiler-rt checked out or integrated into their build.
-  if (getVFS().exists(P))
+  if (llvm::sys::fs::exists(P))
     CmdArgs.push_back(Args.MakeArgString(P));
 }
 

@@ -34,7 +34,6 @@
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/Program.h"
-#include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Support/YAMLParser.h"
 #include <optional>
 
@@ -177,7 +176,7 @@ static void renderRpassOptions(const ArgList &Args, ArgStringList &CmdArgs,
 
 void tools::addPathIfExists(const Driver &D, const Twine &Path,
                             ToolChain::path_list &Paths) {
-  if (D.getVFS().exists(Path))
+  if (llvm::sys::fs::exists(Path))
     Paths.push_back(Path.str());
 }
 
@@ -695,7 +694,7 @@ void tools::addArchSpecificRPath(const ToolChain &TC, const ArgList &Args,
     CandidateRPaths.emplace_back(*StdlibPath);
   }
   for (const auto &CandidateRPath : CandidateRPaths) {
-    if (TC.getVFS().exists(CandidateRPath)) {
+    if (llvm::sys::fs::exists(CandidateRPath)) {
       CmdArgs.push_back("-rpath");
       CmdArgs.push_back(Args.MakeArgString(CandidateRPath));
     }

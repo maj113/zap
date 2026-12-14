@@ -45,7 +45,8 @@
 #include "llvm/Support/TarWriter.h"
 #include "llvm/Support/TargetSelect.h"
 #include "llvm/Support/Threading.h"
-#include "llvm/Support/VirtualFileSystem.h"
+#include "llvm/Support/FileSystem.h"
+#include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Triple.h"
 #include <algorithm>
@@ -731,8 +732,6 @@ void LinkerDriver::detectWinSysRoot(const opt::InputArgList &Args) {
                    OPT_winsysroot, OPT_winsdkdir, OPT_winsdkversion))
     return;
 
-  IntrusiveRefCntPtr<vfs::FileSystem> VFS = vfs::getRealFileSystem();
-
   // Check the command line first, that's the user explicitly telling us what to
   // use. Check the environment next, in case we're being invoked from a VS
   // command prompt. Failing that, just try to find the newest Visual Studio
@@ -744,11 +743,11 @@ void LinkerDriver::detectWinSysRoot(const opt::InputArgList &Args) {
     VCToolsVersion = A->getValue();
   if (auto *A = Args.getLastArg(OPT_winsysroot))
     WinSysRoot = A->getValue();
-  if (!findVCToolChainViaCommandLine(*VFS, VCToolsDir, VCToolsVersion,
+  if (!findVCToolChainViaCommandLine(VCToolsDir, VCToolsVersion,
                                      WinSysRoot, vcToolChainPath, vsLayout) &&
       (Args.hasArg(OPT_lldignoreenv) ||
-       !findVCToolChainViaEnvironment(*VFS, vcToolChainPath, vsLayout)) &&
-      !findVCToolChainViaSetupConfig(*VFS, {}, vcToolChainPath, vsLayout) &&
+       !findVCToolChainViaEnvironment(vcToolChainPath, vsLayout)) &&
+      !findVCToolChainViaSetupConfig({}, vcToolChainPath, vsLayout) &&
       !findVCToolChainViaRegistry(vcToolChainPath, vsLayout))
     return;
 
@@ -769,10 +768,10 @@ void LinkerDriver::detectWinSysRoot(const opt::InputArgList &Args) {
     if (auto *A = Args.getLastArg(OPT_winsdkversion))
       WinSdkVersion = A->getValue();
 
-    if (useUniversalCRT(vsLayout, vcToolChainPath, getArch(), *VFS)) {
+    if (useUniversalCRT(vsLayout, vcToolChainPath, getArch())) {
       std::string UniversalCRTSdkPath;
       std::string UCRTVersion;
-      if (getUniversalCRTSdkDir(*VFS, WinSdkDir, WinSdkVersion, WinSysRoot,
+      if (getUniversalCRTSdkDir(WinSdkDir, WinSdkVersion, WinSysRoot,
                                 UniversalCRTSdkPath, UCRTVersion)) {
         universalCRTLibPath = UniversalCRTSdkPath;
         path::append(universalCRTLibPath, "Lib", UCRTVersion, "ucrt");
@@ -782,7 +781,7 @@ void LinkerDriver::detectWinSysRoot(const opt::InputArgList &Args) {
     std::string sdkPath;
     std::string windowsSDKIncludeVersion;
     std::string windowsSDKLibVersion;
-    if (getWindowsSDKDir(*VFS, WinSdkDir, WinSdkVersion, WinSysRoot, sdkPath,
+    if (getWindowsSDKDir(WinSdkDir, WinSdkVersion, WinSysRoot, sdkPath,
                          sdkMajor, windowsSDKIncludeVersion,
                          windowsSDKLibVersion)) {
       windowsSdkLibPath = sdkPath;

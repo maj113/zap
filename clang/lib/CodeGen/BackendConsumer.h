@@ -25,7 +25,6 @@ class BackendConsumer : public ASTConsumer {
   const TargetOptions &TargetOpts;
   std::unique_ptr<raw_pwrite_stream> AsmOutStream;
   ASTContext *Context = nullptr;
-  IntrusiveRefCntPtr<llvm::vfs::FileSystem> FS;
 
   BackendAction Action;
 
@@ -38,7 +37,6 @@ class BackendConsumer : public ASTConsumer {
 
 public:
   BackendConsumer(CompilerInstance &CI, BackendAction Action,
-                  IntrusiveRefCntPtr<llvm::vfs::FileSystem> VFS,
                   llvm::LLVMContext &C, StringRef InFile,
                   std::unique_ptr<raw_pwrite_stream> OS);
 

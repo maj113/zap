@@ -29,7 +29,6 @@
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ConvertUTF.h"
-#include "llvm/Support/VirtualFileSystemFwd.h"
 #include <cassert>
 #include <cstdint>
 #include <limits>
@@ -1865,7 +1864,7 @@ const char ToggleHighlight = 127;
 /// warning options specified on the command line.
 void ProcessWarningOptions(DiagnosticsEngine &Diags,
                            const DiagnosticOptions &Opts,
-                           llvm::vfs::FileSystem &VFS, bool ReportDiags = true);
+                           bool ReportDiags = true);
 void EscapeStringForDiagnostic(StringRef Str, SmallVectorImpl<char> &OutStr);
 SmallString<16> EscapeSingleCodepointForDiagnostic(StringRef Str);
 SmallString<16> EscapeSingleCodepointForDiagnostic(llvm::UTF32 CP);

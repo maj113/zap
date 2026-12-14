@@ -422,8 +422,7 @@ getOutputStream(StringRef Path, DiagnosticsEngine &Diags, bool Binary) {
 
 static bool
 executeAssemblerImpl(const cl::LibraryOptionsContext &LibraryOptions,
-                     AssemblerInvocation &Opts, DiagnosticsEngine &Diags,
-                     IntrusiveRefCntPtr<vfs::FileSystem> VFS) {
+                     AssemblerInvocation &Opts, DiagnosticsEngine &Diags) {
   // Get the target specific parser.
   std::string Error;
   const Target *TheTarget = TargetRegistry::lookupTarget(Opts.Triple, Error);
@@ -449,7 +448,6 @@ executeAssemblerImpl(const cl::LibraryOptionsContext &LibraryOptions,
   // Record the location of the include directories so that the lexer can find
   // it later.
   SrcMgr.setIncludeDirs(Opts.IncludePaths);
-  SrcMgr.setVirtualFileSystem(VFS);
 
   std::unique_ptr<MCRegisterInfo> MRI(TheTarget->createMCRegInfo(Opts.Triple));
   assert(MRI && "Unable to create target register info!");
@@ -527,8 +525,9 @@ executeAssemblerImpl(const cl::LibraryOptionsContext &LibraryOptions,
     Ctx.setCompilationDir(Opts.DebugCompilationDir);
   else {
     // If no compilation dir is set, try to use the current directory.
-    if (auto CWD = VFS->getCurrentWorkingDirectory())
-      Ctx.setCompilationDir(*CWD);
+    SmallString<256> CWD;
+    if (!sys::fs::current_path(CWD))
+      Ctx.setCompilationDir(CWD);
   }
   if (!Opts.DebugPrefixMap.empty())
     for (const auto &KV : Opts.DebugPrefixMap)
@@ -643,9 +642,8 @@ executeAssemblerImpl(const cl::LibraryOptionsContext &LibraryOptions,
 
 static bool executeAssembler(const cl::LibraryOptionsContext &LibraryOptions,
                              AssemblerInvocation &Opts,
-                             DiagnosticsEngine &Diags,
-                             IntrusiveRefCntPtr<vfs::FileSystem> VFS) {
-  bool Failed = executeAssemblerImpl(LibraryOptions, Opts, Diags, VFS);
+                             DiagnosticsEngine &Diags) {
+  bool Failed = executeAssemblerImpl(LibraryOptions, Opts, Diags);
 
   // Delete output file if there were errors.
   if (Failed) {
@@ -680,11 +678,6 @@ int cc1as_main(ArrayRef<const char *> Argv, const char *Argv0, void *MainAddr) {
       new TextDiagnosticPrinter(errs(), DiagOpts);
   DiagClient->setPrefix("clang -cc1as");
   DiagnosticsEngine Diags(DiagnosticIDs::create(), DiagOpts, DiagClient);
-
-  auto VFS = [] {
-    auto BypassSandbox = sys::sandbox::scopedDisable();
-    return vfs::getRealFileSystem();
-  }();
 
   // Set an error handler, so that any LLVM backend diagnostics go through our
   // error handler.
@@ -728,7 +721,7 @@ int cc1as_main(ArrayRef<const char *> Argv, const char *Argv0, void *MainAddr) {
 
   // Execute the invocation, unless there were parsing errors.
   bool Failed = Diags.hasErrorOccurred() ||
-                executeAssembler(LibraryOptions, Asm, Diags, VFS);
+                executeAssembler(LibraryOptions, Asm, Diags);
 
   return !!Failed;
 }

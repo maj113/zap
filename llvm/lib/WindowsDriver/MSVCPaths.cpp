@@ -19,7 +19,6 @@
 #include "llvm/Support/Process.h"
 #include "llvm/Support/Program.h"
 #include "llvm/Support/VersionTuple.h"
-#include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/TargetParser/Host.h"
 #include "llvm/TargetParser/Triple.h"
 #include <optional>
@@ -31,17 +30,14 @@
 #endif
 
 static std::string
-getHighestNumericTupleInDirectory(llvm::vfs::FileSystem &VFS,
-                                  llvm::StringRef Directory) {
+getHighestNumericTupleInDirectory(llvm::StringRef Directory) {
   std::string Highest;
   llvm::VersionTuple HighestTuple;
 
   std::error_code EC;
-  for (llvm::vfs::directory_iterator DirIt = VFS.dir_begin(Directory, EC),
-                                     DirEnd;
+  for (llvm::sys::fs::directory_iterator DirIt(Directory, EC), DirEnd;
        !EC && DirIt != DirEnd; DirIt.increment(EC)) {
-    auto Status = VFS.status(DirIt->path());
-    if (!Status || !Status->isDirectory())
+    if (!llvm::sys::fs::is_directory(DirIt->path()))
       continue;
     llvm::StringRef CandidateName = llvm::sys::path::filename(DirIt->path());
     llvm::VersionTuple Tuple;
@@ -56,17 +52,16 @@ getHighestNumericTupleInDirectory(llvm::vfs::FileSystem &VFS,
   return Highest;
 }
 
-static bool getWindows10SDKVersionFromPath(llvm::vfs::FileSystem &VFS,
-                                           const std::string &SDKPath,
+static bool getWindows10SDKVersionFromPath(const std::string &SDKPath,
                                            std::string &SDKVersion) {
   llvm::SmallString<128> IncludePath(SDKPath);
   llvm::sys::path::append(IncludePath, "Include");
-  SDKVersion = getHighestNumericTupleInDirectory(VFS, IncludePath);
+  SDKVersion = getHighestNumericTupleInDirectory(IncludePath);
   return !SDKVersion.empty();
 }
 
 static bool getWindowsSDKDirViaCommandLine(
-    llvm::vfs::FileSystem &VFS, std::optional<llvm::StringRef> WinSdkDir,
+    std::optional<llvm::StringRef> WinSdkDir,
     std::optional<llvm::StringRef> WinSdkVersion,
     std::optional<llvm::StringRef> WinSysRoot, std::string &Path, int &Major,
     std::string &Version) {
@@ -84,7 +79,7 @@ static bool getWindowsSDKDirViaCommandLine(
         llvm::sys::path::append(SDKPath, llvm::Twine(SDKVersion.getMajor()));
       else
         llvm::sys::path::append(
-            SDKPath, getHighestNumericTupleInDirectory(VFS, SDKPath));
+            SDKPath, getHighestNumericTupleInDirectory(SDKPath));
       Path = std::string(SDKPath);
     } else {
       Path = WinSdkDir->str();
@@ -93,7 +88,7 @@ static bool getWindowsSDKDirViaCommandLine(
     if (!SDKVersion.empty()) {
       Major = SDKVersion.getMajor();
       Version = SDKVersion.getAsString();
-    } else if (getWindows10SDKVersionFromPath(VFS, Path, Version)) {
+    } else if (getWindows10SDKVersionFromPath(Path, Version)) {
       Major = 10;
     }
     return true;
@@ -369,22 +364,21 @@ std::string llvm::getSubDirectoryPath(SubDirectoryType Type,
 
 bool llvm::useUniversalCRT(ToolsetLayout VSLayout,
                            const std::string &VCToolChainPath,
-                           Triple::ArchType TargetArch, vfs::FileSystem &VFS) {
+                           Triple::ArchType TargetArch) {
   SmallString<128> TestPath(getSubDirectoryPath(
       SubDirectoryType::Include, VSLayout, VCToolChainPath, TargetArch));
   sys::path::append(TestPath, "stdlib.h");
-  return !VFS.exists(TestPath);
+  return !llvm::sys::fs::exists(TestPath);
 }
 
-bool llvm::getWindowsSDKDir(vfs::FileSystem &VFS,
-                            std::optional<StringRef> WinSdkDir,
+bool llvm::getWindowsSDKDir(std::optional<StringRef> WinSdkDir,
                             std::optional<StringRef> WinSdkVersion,
                             std::optional<StringRef> WinSysRoot,
                             std::string &Path, int &Major,
                             std::string &WindowsSDKIncludeVersion,
                             std::string &WindowsSDKLibVersion) {
   // Trust /winsdkdir and /winsdkversion if present.
-  if (getWindowsSDKDirViaCommandLine(VFS, WinSdkDir, WinSdkVersion, WinSysRoot,
+  if (getWindowsSDKDirViaCommandLine(WinSdkDir, WinSdkVersion, WinSysRoot,
                                      Path, Major, WindowsSDKIncludeVersion)) {
     WindowsSDKLibVersion = WindowsSDKIncludeVersion;
     return true;
@@ -426,7 +420,7 @@ bool llvm::getWindowsSDKDir(vfs::FileSystem &VFS,
     for (const char *Test : Tests) {
       SmallString<128> TestPath(Path);
       sys::path::append(TestPath, "Lib", Test);
-      if (VFS.exists(TestPath)) {
+      if (llvm::sys::fs::exists(TestPath)) {
         WindowsSDKLibVersion = Test;
         break;
       }
@@ -441,7 +435,7 @@ bool llvm::getWindowsSDKDir(vfs::FileSystem &VFS,
       return true;
     }
 
-    if (!getWindows10SDKVersionFromPath(VFS, Path, WindowsSDKIncludeVersion))
+    if (!getWindows10SDKVersionFromPath(Path, WindowsSDKIncludeVersion))
       return false;
     WindowsSDKLibVersion = WindowsSDKIncludeVersion;
     return true;
@@ -450,15 +444,14 @@ bool llvm::getWindowsSDKDir(vfs::FileSystem &VFS,
   return false;
 }
 
-bool llvm::getUniversalCRTSdkDir(vfs::FileSystem &VFS,
-                                 std::optional<StringRef> WinSdkDir,
+bool llvm::getUniversalCRTSdkDir(std::optional<StringRef> WinSdkDir,
                                  std::optional<StringRef> WinSdkVersion,
                                  std::optional<StringRef> WinSysRoot,
                                  std::string &Path, std::string &UCRTVersion) {
   // If /winsdkdir is passed, use it as location for the UCRT too.
   // FIXME: Should there be a dedicated /ucrtdir to override /winsdkdir?
   int Major;
-  if (getWindowsSDKDirViaCommandLine(VFS, WinSdkDir, WinSdkVersion, WinSysRoot,
+  if (getWindowsSDKDirViaCommandLine(WinSdkDir, WinSdkVersion, WinSysRoot,
                                      Path, Major, UCRTVersion))
     return true;
 
@@ -478,11 +471,11 @@ bool llvm::getUniversalCRTSdkDir(vfs::FileSystem &VFS,
     return true;
   }
 
-  return getWindows10SDKVersionFromPath(VFS, Path, UCRTVersion);
+  return getWindows10SDKVersionFromPath(Path, UCRTVersion);
 }
 
 bool llvm::findVCToolChainViaCommandLine(
-    vfs::FileSystem &VFS, std::optional<StringRef> VCToolsDir,
+    std::optional<StringRef> VCToolsDir,
     std::optional<StringRef> VCToolsVersion,
     std::optional<StringRef> WinSysRoot, std::string &Path,
     ToolsetLayout &VSLayout) {
@@ -496,7 +489,7 @@ bool llvm::findVCToolChainViaCommandLine(
       if (VCToolsVersion)
         ToolsVersion = VCToolsVersion->str();
       else
-        ToolsVersion = getHighestNumericTupleInDirectory(VFS, ToolsPath);
+        ToolsVersion = getHighestNumericTupleInDirectory(ToolsPath);
       sys::path::append(ToolsPath, ToolsVersion);
       Path = std::string(ToolsPath);
     } else {
@@ -508,8 +501,7 @@ bool llvm::findVCToolChainViaCommandLine(
   return false;
 }
 
-bool llvm::findVCToolChainViaEnvironment(vfs::FileSystem &VFS,
-                                         std::string &Path,
+bool llvm::findVCToolChainViaEnvironment(std::string &Path,
                                          ToolsetLayout &VSLayout) {
   // These variables are typically set by vcvarsall.bat
   // when launching a developer command prompt.
@@ -547,14 +539,14 @@ bool llvm::findVCToolChainViaEnvironment(vfs::FileSystem &VFS,
       // If cl.exe doesn't exist, then this definitely isn't a VC toolchain.
       ExeTestPath = PathEntry;
       sys::path::append(ExeTestPath, "cl.exe");
-      if (!VFS.exists(ExeTestPath))
+      if (!llvm::sys::fs::exists(ExeTestPath))
         continue;
 
       // cl.exe existing isn't a conclusive test for a VC toolchain; clang also
       // has a cl.exe. So let's check for link.exe too.
       ExeTestPath = PathEntry;
       sys::path::append(ExeTestPath, "link.exe");
-      if (!VFS.exists(ExeTestPath))
+      if (!llvm::sys::fs::exists(ExeTestPath))
         continue;
 
       // whatever/VC/bin --> old toolchain, VC dir is toolchain dir.
@@ -619,7 +611,7 @@ bool llvm::findVCToolChainViaEnvironment(vfs::FileSystem &VFS,
 }
 
 bool llvm::findVCToolChainViaSetupConfig(
-    vfs::FileSystem &VFS, std::optional<StringRef> VCToolsVersion,
+    std::optional<StringRef> VCToolsVersion,
     std::string &Path, ToolsetLayout &VSLayout) {
 #ifndef _WIN32
   return false;
@@ -683,8 +675,7 @@ bool llvm::findVCToolChainViaSetupConfig(
 
   SmallString<256> ToolchainPath(VCRootPath);
   sys::path::append(ToolchainPath, "Tools", "MSVC", ToolsVersion);
-  auto Status = VFS.status(ToolchainPath);
-  if (!Status || !Status->isDirectory())
+  if (!sys::fs::is_directory(ToolchainPath))
     return false;
 
   Path = std::string(ToolchainPath.str());

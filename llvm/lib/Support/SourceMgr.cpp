@@ -25,7 +25,7 @@
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/SMLoc.h"
-#include "llvm/Support/VirtualFileSystem.h"
+#include "llvm/Support/FileSystem.h"
 #include "llvm/Support/WithColor.h"
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
@@ -40,17 +40,10 @@ using namespace llvm;
 
 static const size_t TabStop = 8;
 
-// Out of line to avoid needing definition of vfs::FileSystem in header.
 SourceMgr::SourceMgr() = default;
-SourceMgr::SourceMgr(IntrusiveRefCntPtr<vfs::FileSystem> FS)
-    : FS(std::move(FS)) {}
 SourceMgr::SourceMgr(SourceMgr &&) = default;
 SourceMgr &SourceMgr::operator=(SourceMgr &&) = default;
 SourceMgr::~SourceMgr() = default;
-
-void SourceMgr::setVirtualFileSystem(IntrusiveRefCntPtr<vfs::FileSystem> FS) {
-  this->FS = std::move(FS);
-}
 
 unsigned SourceMgr::AddIncludeFile(const std::string &Filename,
                                    SMLoc IncludeLoc,
@@ -67,11 +60,9 @@ ErrorOr<std::unique_ptr<MemoryBuffer>>
 SourceMgr::OpenIncludeFile(const std::string &Filename,
                            std::string &IncludedFile,
                            bool RequiresNullTerminator) {
-  auto GetFile = [this, RequiresNullTerminator](StringRef Path) {
-    return FS ? FS->getBufferForFile(Path, /*FileSize=*/-1,
-                                     RequiresNullTerminator)
-              : MemoryBuffer::getFile(Path, /*IsText=*/false,
-                                      RequiresNullTerminator);
+  auto GetFile = [RequiresNullTerminator](StringRef Path) {
+    return MemoryBuffer::getFile(Path, /*IsText=*/false,
+                                 RequiresNullTerminator);
   };
 
   ErrorOr<std::unique_ptr<MemoryBuffer>> NewBufOrErr = GetFile(Filename);

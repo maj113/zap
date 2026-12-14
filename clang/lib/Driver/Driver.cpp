@@ -57,7 +57,6 @@
 #include "llvm/Support/Regex.h"
 #include "llvm/Support/StringSaver.h"
 #include "llvm/Support/TarWriter.h"
-#include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Host.h"
 #include <cstdlib> // ::getenv
@@ -107,19 +106,14 @@ static void printCXXStdlibIncludeDirs(const ToolChain &TC,
 }
 
 Driver::Driver(StringRef DriverExecutable, StringRef TargetTriple,
-               DiagnosticsEngine &Diags, std::string Title,
-               IntrusiveRefCntPtr<llvm::vfs::FileSystem> VFS)
-    : Diags(Diags), VFS(std::move(VFS)), Mode(GCCMode),
+               DiagnosticsEngine &Diags, std::string Title)
+    : Diags(Diags), Mode(GCCMode),
       SaveTemps(SaveTempsNone), BitcodeEmbed(EmbedNone),
       DriverExecutable(DriverExecutable),
       SysRoot(DEFAULT_SYSROOT), DriverTitle(Title), CCPrintOptions(false),
       CCGenDiagnostics(false), CCPrintProcessStats(false),
       TargetTriple(TargetTriple), Saver(Alloc), PrependArg(nullptr),
       PreferredLinker(CLANG_DEFAULT_LINKER), SuppressMissingInputWarning(false) {
-  // Provide a sane fallback if no VFS is specified.
-  if (!this->VFS)
-    this->VFS = llvm::vfs::getRealFileSystem();
-
   Name = std::string(llvm::sys::path::filename(DriverExecutable));
   Dir = std::string(llvm::sys::path::parent_path(DriverExecutable));
 
@@ -485,13 +479,12 @@ static void appendOneArg(InputArgList &Args, const Arg *Opt) {
 bool Driver::readConfigFile(StringRef FileName,
                             llvm::cl::ExpansionContext &ExpCtx) {
   // Try opening the given file.
-  auto Status = getVFS().status(FileName);
-  if (!Status) {
-    Diag(diag::err_drv_cannot_open_config_file)
-        << FileName << Status.getError().message();
+  llvm::sys::fs::file_status Status;
+  if (std::error_code EC = llvm::sys::fs::status(FileName, Status)) {
+    Diag(diag::err_drv_cannot_open_config_file) << FileName << EC.message();
     return true;
   }
-  if (Status->getType() != llvm::sys::fs::file_type::regular_file) {
+  if (Status.type() != llvm::sys::fs::file_type::regular_file) {
     Diag(diag::err_drv_cannot_open_config_file)
         << FileName << "not a regular file";
     return true;
@@ -557,7 +550,7 @@ bool Driver::readConfigFile(StringRef FileName,
 
 bool Driver::loadConfigFiles() {
   llvm::cl::ExpansionContext ExpCtx(Saver.getAllocator(),
-                                    llvm::cl::tokenizeConfigFile, &getVFS());
+                                    llvm::cl::tokenizeConfigFile);
 
   // Process options that change search path for config files.
   if (CLOptions) {
@@ -565,7 +558,7 @@ bool Driver::loadConfigFiles() {
       SmallString<128> CfgDir;
       CfgDir.append(
           CLOptions->getLastArgValue(options::OPT_config_system_dir_EQ));
-      if (CfgDir.empty() || getVFS().makeAbsolute(CfgDir))
+      if (CfgDir.empty() || llvm::sys::fs::make_absolute(CfgDir))
         SystemConfigDir.clear();
       else
         SystemConfigDir = static_cast<std::string>(CfgDir);
@@ -574,7 +567,7 @@ bool Driver::loadConfigFiles() {
       SmallString<128> CfgDir;
       llvm::sys::fs::expand_tilde(
           CLOptions->getLastArgValue(options::OPT_config_user_dir_EQ), CfgDir);
-      if (CfgDir.empty() || getVFS().makeAbsolute(CfgDir))
+      if (CfgDir.empty() || llvm::sys::fs::make_absolute(CfgDir))
         UserConfigDir.clear();
       else
         UserConfigDir = static_cast<std::string>(CfgDir);
@@ -598,7 +591,7 @@ bool Driver::loadConfigFiles() {
       if (llvm::sys::path::has_parent_path(CfgFileName)) {
         CfgFilePath.assign(CfgFileName);
         if (llvm::sys::path::is_relative(CfgFilePath)) {
-          if (getVFS().makeAbsolute(CfgFilePath)) {
+          if (llvm::sys::fs::make_absolute(CfgFilePath)) {
             Diag(diag::err_drv_cannot_open_config_file)
                 << CfgFilePath << "cannot get absolute path";
             return true;
@@ -766,15 +759,16 @@ Compilation *Driver::BuildCompilation(ArrayRef<const char *> ArgList) {
       if (!Opt->getOption().matches(options::OPT_config))
         appendOneArg(Args, Opt);
 
-  // Check for working directory option before accessing any files
+  // Check for working directory option before accessing any files. In a job
+  // (Support/Job.h) this changes only the job's working directory.
   if (Arg *WD = Args.getLastArg(options::OPT_working_directory))
-    if (VFS->setCurrentWorkingDirectory(WD->getValue()))
+    if (llvm::sys::fs::set_current_path(WD->getValue()))
       Diag(diag::err_drv_unable_to_set_working_directory) << WD->getValue();
 
   // Check for missing include directories.
   if (!Diags.isIgnored(diag::warn_missing_include_dirs, SourceLocation())) {
     for (auto IncludeDir : Args.getAllArgValues(options::OPT_I_Group)) {
-      if (!VFS->exists(IncludeDir))
+      if (!llvm::sys::fs::exists(IncludeDir))
         Diag(diag::warn_missing_include_dirs) << IncludeDir;
     }
   }
@@ -1745,7 +1739,7 @@ bool Driver::HandleImmediateArgs(Compilation &C) {
   if (C.getArgs().hasArg(options::OPT_print_runtime_dir)) {
     for (auto RuntimePath :
          {TC.getRuntimePath(), std::make_optional(TC.getCompilerRTPath())}) {
-      if (RuntimePath && getVFS().exists(*RuntimePath)) {
+      if (RuntimePath && llvm::sys::fs::exists(*RuntimePath)) {
         llvm::outs() << *RuntimePath << '\n';
         return false;
       }
@@ -1965,7 +1959,7 @@ bool Driver::DiagnoseInputExistence(StringRef Value, types::ID Ty,
   if (Value == "-")
     return true;
 
-  if (getVFS().exists(Value))
+  if (llvm::sys::fs::exists(Value))
     return true;
 
   if (TypoCorrect) {
@@ -2919,7 +2913,7 @@ const char *Driver::CreateTempFile(Compilation &C, StringRef Prefix,
           ? std::string(A->getValue())
           : llvm::sys::Process::GetEnv("CLANG_CRASH_DIAGNOSTICS_DIR");
   if (CrashDirectory) {
-    if (!getVFS().exists(*CrashDirectory))
+    if (!llvm::sys::fs::exists(*CrashDirectory))
       llvm::sys::fs::create_directories(*CrashDirectory);
     SmallString<128> Path(*CrashDirectory);
     llvm::sys::path::append(Path, Prefix);
@@ -3333,8 +3327,7 @@ llvm::StringRef clang::driver::getDriverMode(StringRef ProgName,
 }
 
 llvm::Error driver::expandResponseFiles(SmallVectorImpl<const char *> &Args,
-                                        llvm::BumpPtrAllocator &Alloc,
-                                        llvm::vfs::FileSystem *FS) {
+                                        llvm::BumpPtrAllocator &Alloc) {
   // Parse response files using the GNU syntax unless --rsp-quoting=windows is
   // given. The normal command line parsing can't happen until after response
   // file parsing, so look for the option by hand.
@@ -3350,8 +3343,6 @@ llvm::Error driver::expandResponseFiles(SmallVectorImpl<const char *> &Args,
                                   WindowsQuoting
                                       ? &llvm::cl::TokenizeWindowsCommandLine
                                       : &llvm::cl::TokenizeGNUCommandLine);
-  if (FS)
-    ECtx.setVFS(FS);
 
   return ECtx.expandResponseFiles(Args);
 }

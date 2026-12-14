@@ -20,7 +20,8 @@
 #include "llvm/Option/ArgList.h"
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/Path.h"
-#include "llvm/Support/VirtualFileSystem.h"
+#include "llvm/Support/FileSystem.h"
+#include "llvm/Support/MemoryBuffer.h"
 #include <system_error>
 
 using namespace clang::driver;
@@ -354,7 +355,7 @@ void tools::gnutools::Linker::ConstructJob(Compilation &C, const JobAction &JA,
         !isAndroid) {
       std::string crtbegin = ToolChain.getCompilerRT(Args, "crtbegin",
                                                      ToolChain::FT_Object);
-      if (ToolChain.getVFS().exists(crtbegin))
+      if (llvm::sys::fs::exists(crtbegin))
         P = crtbegin;
     }
     if (P.empty()) {
@@ -462,7 +463,7 @@ void tools::gnutools::Linker::ConstructJob(Compilation &C, const JobAction &JA,
           !isAndroid) {
         std::string crtend = ToolChain.getCompilerRT(Args, "crtend",
                                                      ToolChain::FT_Object);
-        if (ToolChain.getVFS().exists(crtend))
+        if (llvm::sys::fs::exists(crtend))
           P = crtend;
       }
       if (P.empty()) {
@@ -580,13 +581,12 @@ namespace {
 // Filter to remove Multilibs that don't exist as a suffix to Path
 class FilterNonExistent {
   StringRef Base, File;
-  llvm::vfs::FileSystem &VFS;
 
 public:
-  FilterNonExistent(StringRef Base, StringRef File, llvm::vfs::FileSystem &VFS)
-      : Base(Base), File(File), VFS(VFS) {}
+  FilterNonExistent(StringRef Base, StringRef File)
+      : Base(Base), File(File) {}
   bool operator()(const Multilib &M) {
-    return !VFS.exists(Base + M.gccSuffix() + File);
+    return !llvm::sys::fs::exists(Base + M.gccSuffix() + File);
   }
 };
 } // end anonymous namespace
@@ -626,7 +626,7 @@ static bool findBiarchMultilibs(const Driver &D,
                             .flag("-m64", /*Disallow=*/true)
                             .makeMultilib();
 
-  FilterNonExistent NonExistent(Path, "/crtbegin.o", D.getVFS());
+  FilterNonExistent NonExistent(Path, "/crtbegin.o");
 
   // Determine default multilib from: 32, 64
   // Also handle cases such as 64 on 32, 32 on 64, etc.
@@ -905,26 +905,25 @@ void Generic_GCC::GCCInstallationDetector::init(
   const GCCVersion VersionZero = GCCVersion::Parse("0.0.0");
   SelectedInstallation.Version = VersionZero;
   for (const std::string &Prefix : Prefixes) {
-    auto &VFS = D.getVFS();
-    if (!VFS.exists(Prefix))
+    if (!llvm::sys::fs::exists(Prefix))
       continue;
     for (StringRef Suffix : CandidateLibDirs) {
       const std::string LibDir = concat(Prefix, Suffix);
-      if (!VFS.exists(LibDir))
+      if (!llvm::sys::fs::exists(LibDir))
         continue;
       // Maybe filter out <libdir>/gcc and <libdir>/gcc-cross.
-      bool GCCDirExists = VFS.exists(LibDir + "/gcc");
-      bool GCCCrossDirExists = VFS.exists(LibDir + "/gcc-cross");
+      bool GCCDirExists = llvm::sys::fs::exists(LibDir + "/gcc");
+      bool GCCCrossDirExists = llvm::sys::fs::exists(LibDir + "/gcc-cross");
       for (StringRef Candidate : CandidateTripleAliases)
         ScanLibDirForGCCTriple(TargetTriple, Args, LibDir, Candidate, false,
                                GCCDirExists, GCCCrossDirExists);
     }
     for (StringRef Suffix : CandidateBiarchLibDirs) {
       const std::string LibDir = Prefix + Suffix.str();
-      if (!VFS.exists(LibDir))
+      if (!llvm::sys::fs::exists(LibDir))
         continue;
-      bool GCCDirExists = VFS.exists(LibDir + "/gcc");
-      bool GCCCrossDirExists = VFS.exists(LibDir + "/gcc-cross");
+      bool GCCDirExists = llvm::sys::fs::exists(LibDir + "/gcc");
+      bool GCCCrossDirExists = llvm::sys::fs::exists(LibDir + "/gcc-cross");
       for (StringRef Candidate : CandidateBiarchTripleAliases)
         ScanLibDirForGCCTriple(TargetTriple, Args, LibDir, Candidate, true,
                                GCCDirExists, GCCCrossDirExists);
@@ -960,7 +959,7 @@ void Generic_GCC::GCCInstallationDetector::AddDefaultGCCPrefixes(
   // For Linux, if --sysroot is not specified, look for RHEL/CentOS devtoolsets
   // and gcc-toolsets.
   if (SysRoot.empty() && TargetTriple.getOS() == llvm::Triple::Linux &&
-      D.getVFS().exists("/opt/rh")) {
+      llvm::sys::fs::exists("/opt/rh")) {
     // TODO: We may want to remove this, since the functionality
     //   can be achieved using config files.
     Prefixes.push_back("/opt/rh/gcc-toolset-13/root/usr");
@@ -1146,10 +1145,8 @@ void Generic_GCC::GCCInstallationDetector::ScanLibDirForGCCTriple(
 
     StringRef LibSuffix = Suffix.LibSuffix;
     std::error_code EC;
-    for (llvm::vfs::directory_iterator
-             LI = D.getVFS().dir_begin(LibDir + "/" + LibSuffix, EC),
-             LE;
-         !EC && LI != LE; LI = LI.increment(EC)) {
+    for (llvm::sys::fs::directory_iterator LI(LibDir + "/" + LibSuffix, EC), LE;
+         !EC && LI != LE; LI.increment(EC)) {
       StringRef VersionText = llvm::sys::path::filename(LI->path());
       GCCVersion CandidateVersion = GCCVersion::Parse(VersionText);
       if (CandidateVersion.Major != -1) // Filter obviously bad entries.
@@ -1188,7 +1185,7 @@ bool Generic_GCC::GCCInstallationDetector::ScanGentooConfigs(
     const llvm::Triple &TargetTriple, const ArgList &Args,
     const SmallVectorImpl<StringRef> &CandidateTriples,
     const SmallVectorImpl<StringRef> &CandidateBiarchTriples) {
-  if (!D.getVFS().exists(concat(D.SysRoot, GentooConfigDir)))
+  if (!llvm::sys::fs::exists(concat(D.SysRoot, GentooConfigDir)))
     return false;
 
   for (StringRef CandidateTriple : CandidateTriples) {
@@ -1207,7 +1204,7 @@ bool Generic_GCC::GCCInstallationDetector::ScanGentooGccConfig(
     const llvm::Triple &TargetTriple, const ArgList &Args,
     StringRef CandidateTriple, bool NeedsBiarchSuffix) {
   llvm::ErrorOr<std::unique_ptr<llvm::MemoryBuffer>> File =
-      D.getVFS().getBufferForFile(concat(D.SysRoot, GentooConfigDir,
+      llvm::MemoryBuffer::getFile(concat(D.SysRoot, GentooConfigDir,
                                          "/config-" + CandidateTriple.str()));
   if (File) {
     SmallVector<StringRef, 2> Lines;
@@ -1219,7 +1216,7 @@ bool Generic_GCC::GCCInstallationDetector::ScanGentooGccConfig(
         continue;
       // Process the config file pointed to by CURRENT.
       llvm::ErrorOr<std::unique_ptr<llvm::MemoryBuffer>> ConfigFile =
-          D.getVFS().getBufferForFile(
+          llvm::MemoryBuffer::getFile(
               concat(D.SysRoot, GentooConfigDir, "/" + Line));
       std::pair<StringRef, StringRef> ActiveVersion = Line.rsplit('-');
       // List of paths to scan for libraries.
@@ -1254,7 +1251,7 @@ bool Generic_GCC::GCCInstallationDetector::ScanGentooGccConfig(
       // Scan all paths for GCC libraries.
       for (const auto &GentooScanPath : GentooScanPaths) {
         std::string GentooPath = concat(D.SysRoot, GentooScanPath);
-        if (D.getVFS().exists(GentooPath + "/crtbegin.o")) {
+        if (llvm::sys::fs::exists(GentooPath + "/crtbegin.o")) {
           if (!ScanGCCForMultilibs(TargetTriple, Args, GentooPath,
                                    NeedsBiarchSuffix))
             continue;
@@ -1474,7 +1471,6 @@ void Generic_GCC::AddClangCXXStdlibIncludeArgs(const ArgList &DriverArgs,
 void
 Generic_GCC::addLibCxxIncludePaths(const llvm::opt::ArgList &DriverArgs,
                                    llvm::opt::ArgStringList &CC1Args) const {
-  const Driver &D = getDriver();
   std::string SysRoot = computeSysRoot();
   if (SysRoot.empty())
     SysRoot = llvm::sys::path::get_separator();
@@ -1490,7 +1486,7 @@ Generic_GCC::addLibCxxIncludePaths(const llvm::opt::ArgList &DriverArgs,
     if (TargetIncludeDir) {
       SmallString<128> TargetDir(*TargetIncludeDir);
       llvm::sys::path::append(TargetDir, "c++", Version);
-      if (D.getVFS().exists(TargetDir)) {
+      if (llvm::sys::fs::exists(TargetDir)) {
         addSystemInclude(DriverArgs, CC1Args, TargetDir);
         TargetDirExists = true;
       }
@@ -1526,14 +1522,13 @@ Generic_GCC::addLibCxxIncludePaths(const llvm::opt::ArgList &DriverArgs,
     return;
 }
 
-static bool addLibStdCXXIncludePaths(llvm::vfs::FileSystem &vfs,
-                                     Twine IncludeDir, StringRef Triple,
+static bool addLibStdCXXIncludePaths(Twine IncludeDir, StringRef Triple,
                                      Twine IncludeSuffix,
                                      const llvm::opt::ArgList &DriverArgs,
                                      llvm::opt::ArgStringList &CC1Args,
                                      bool DetectDebian = false) {
 
-  if (!vfs.exists(IncludeDir))
+  if (!llvm::sys::fs::exists(IncludeDir))
     return false;
 
   // Debian native gcc uses g++-multiarch-incdir.diff which uses
@@ -1545,7 +1540,7 @@ static bool addLibStdCXXIncludePaths(llvm::vfs::FileSystem &vfs,
   std::string Path =
       (Include + "/" + Triple + Dir.substr(Include.size()) + IncludeSuffix)
           .str();
-  if (DetectDebian && !vfs.exists(Path))
+  if (DetectDebian && !llvm::sys::fs::exists(Path))
     return false;
 
   // GPLUSPLUS_INCLUDE_DIR
@@ -1567,12 +1562,12 @@ bool Generic_GCC::addLibStdCXXIncludePaths(Twine IncludeDir, StringRef Triple,
                                            const llvm::opt::ArgList &DriverArgs,
                                            llvm::opt::ArgStringList &CC1Args,
                                            bool DetectDebian) const {
-  return ::addLibStdCXXIncludePaths(getVFS(), IncludeDir, Triple, IncludeSuffix,
+  return ::addLibStdCXXIncludePaths(IncludeDir, Triple, IncludeSuffix,
                                     DriverArgs, CC1Args, DetectDebian);
 }
 
 bool Generic_GCC::GCCInstallCandidate::addGCCLibStdCxxIncludePaths(
-    llvm::vfs::FileSystem &vfs, const llvm::opt::ArgList &DriverArgs,
+    const llvm::opt::ArgList &DriverArgs,
     llvm::opt::ArgStringList &CC1Args, StringRef DebianMultiarch) const {
 
   // By default, look for the C++ headers in an include directory adjacent to
@@ -1586,7 +1581,6 @@ bool Generic_GCC::GCCInstallCandidate::addGCCLibStdCxxIncludePaths(
 
   // Try /../$triple/include/c++/$version (gcc --print-multiarch is not empty).
   if (::addLibStdCXXIncludePaths(
-          vfs,
           LibDir.str() + "/../" + TripleStr + "/include/c++/" + Version.Text,
           TripleStr, Multilib.includeSuffix(), DriverArgs, CC1Args))
     return true;
@@ -1594,8 +1588,7 @@ bool Generic_GCC::GCCInstallCandidate::addGCCLibStdCxxIncludePaths(
   // Try /gcc/$triple/$version/include/c++/ (gcc --print-multiarch is not
   // empty). Like above but for GCC built with
   // --enable-version-specific-runtime-libs.
-  if (::addLibStdCXXIncludePaths(vfs,
-                                 LibDir.str() + "/gcc/" + TripleStr + "/" +
+  if (::addLibStdCXXIncludePaths(LibDir.str() + "/gcc/" + TripleStr + "/" +
                                      Version.Text + "/include/c++/",
                                  TripleStr, Multilib.includeSuffix(),
                                  DriverArgs, CC1Args))
@@ -1603,14 +1596,14 @@ bool Generic_GCC::GCCInstallCandidate::addGCCLibStdCxxIncludePaths(
 
   // Detect Debian g++-multiarch-incdir.diff.
   if (::addLibStdCXXIncludePaths(
-          vfs, LibDir.str() + "/../include/c++/" + Version.Text,
+          LibDir.str() + "/../include/c++/" + Version.Text,
           DebianMultiarch, Multilib.includeSuffix(), DriverArgs, CC1Args,
           /*Debian=*/true))
     return true;
 
   // Try /../include/c++/$version (gcc --print-multiarch is empty).
   if (::addLibStdCXXIncludePaths(
-          vfs, LibDir.str() + "/../include/c++/" + Version.Text, TripleStr,
+          LibDir.str() + "/../include/c++/" + Version.Text, TripleStr,
           Multilib.includeSuffix(), DriverArgs, CC1Args))
     return true;
 
@@ -1626,7 +1619,7 @@ bool Generic_GCC::GCCInstallCandidate::addGCCLibStdCxxIncludePaths(
   };
 
   for (const auto &IncludePath : LibStdCXXIncludePathCandidates) {
-    if (::addLibStdCXXIncludePaths(vfs, IncludePath, TripleStr,
+    if (::addLibStdCXXIncludePaths(IncludePath, TripleStr,
                                    Multilib.includeSuffix(), DriverArgs,
                                    CC1Args))
       return true;
@@ -1645,7 +1638,7 @@ bool Generic_GCC::GCCInstallationDetector::
   // check.
   llvm::opt::ArgStringList dummyCC1Args;
   return GCCInstallation.addGCCLibStdCxxIncludePaths(
-      D.getVFS(), DriverArgs, dummyCC1Args, DebianMultiarch);
+      DriverArgs, dummyCC1Args, DebianMultiarch);
 }
 
 bool Generic_GCC::addGCCLibStdCxxIncludePaths(
@@ -1657,7 +1650,7 @@ bool Generic_GCC::addGCCLibStdCxxIncludePaths(
   StringRef DebianMultiarch = GCCInstallation.getTriple().str();
 
   return GCCInstallation.getSelectedInstallation().addGCCLibStdCxxIncludePaths(
-      getVFS(), DriverArgs, CC1Args, DebianMultiarch);
+      DriverArgs, CC1Args, DebianMultiarch);
 }
 
 void
@@ -1667,7 +1660,7 @@ Generic_GCC::addLibStdCxxIncludePaths(const llvm::opt::ArgList &DriverArgs,
     return;
 
   GCCInstallation.getSelectedInstallation().addGCCLibStdCxxIncludePaths(
-      getVFS(), DriverArgs, CC1Args, GCCInstallation.getTriple().str());
+      DriverArgs, CC1Args, GCCInstallation.getTriple().str());
 }
 
 void Generic_ELF::anchor() {}

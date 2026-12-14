@@ -199,8 +199,7 @@ public:
     /// Get the detected GCC version string.
     const GCCVersion &getVersion() const { return Version; }
 
-    bool addGCCLibStdCxxIncludePaths(llvm::vfs::FileSystem &vfs,
-                                     const llvm::opt::ArgList &DriverArgs,
+    bool addGCCLibStdCxxIncludePaths(const llvm::opt::ArgList &DriverArgs,
                                      llvm::opt::ArgStringList &CC1Args,
                                      StringRef DebianMultiarch) const;
   };

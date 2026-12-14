@@ -44,7 +44,6 @@
 #include "llvm/Support/LibraryOptionsContext.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/StringSaver.h"
-#include "llvm/Support/VirtualFileSystem.h"
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
@@ -1671,9 +1670,6 @@ public:
     DenseMap<APFloat, ConstantFP *> FPs;
   };
   std::vector<std::unique_ptr<ThreadConstantCache>> ThreadConstantCaches;
-
-  /// The virtual file system used for inputs.
-  IntrusiveRefCntPtr<vfs::FileSystem> FS;
 
   std::unique_ptr<DiagnosticHandler> DiagHandler;
   bool RespectDiagnosticFilters = false;

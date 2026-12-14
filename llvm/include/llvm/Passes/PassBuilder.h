@@ -22,7 +22,6 @@
 #include "llvm/Passes/OptimizationLevel.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/PGOOptions.h"
-#include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Transforms/IPO/Inliner.h"
 #include "llvm/Transforms/Scalar/LoopPassManager.h"
 #include <optional>
@@ -106,7 +105,6 @@ class PassBuilder {
   PipelineTuningOptions PTO;
   std::optional<PGOOptions> PGOOpt;
   PassInstrumentationCallbacks *PIC;
-  IntrusiveRefCntPtr<vfs::FileSystem> FS;
   TargetLibraryInfoImpl *TLII = nullptr;
 
 public:
@@ -117,8 +115,7 @@ public:
       LLVMContext &Context, TargetMachine *TM = nullptr,
       std::optional<PipelineTuningOptions> PTO = std::nullopt,
       std::optional<PGOOptions> PGOOpt = std::nullopt,
-      PassInstrumentationCallbacks *PIC = nullptr,
-      IntrusiveRefCntPtr<vfs::FileSystem> FS = vfs::getRealFileSystem());
+      PassInstrumentationCallbacks *PIC = nullptr);
 
   /// Cross register the analysis managers through their proxies.
   LLVM_ABI void crossRegisterProxies(LoopAnalysisManager &LAM,
@@ -235,11 +232,6 @@ public:
                                        std::string ProfileRemappingFile);
 
   LLVMContext &getContext() const { return Context; }
-
-  /// Returns the virtual file system.
-  IntrusiveRefCntPtr<vfs::FileSystem> getVirtualFileSystemPtr() const {
-    return FS;
-  }
 
   // Invoke the callbacks registered for the various extension points.
   LLVM_ABI void invokeLateLoopOptimizationsEPCallbacks(LoopPassManager &LPM,

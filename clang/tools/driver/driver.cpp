@@ -44,7 +44,6 @@
 #include "llvm/Support/Program.h"
 #include "llvm/Support/Signals.h"
 #include "llvm/Support/TargetSelect.h"
-#include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Host.h"
 #include <memory>
@@ -194,16 +193,14 @@ static void FixupDiagPrefixExeName(TextDiagnosticPrinter *DiagClient,
   DiagClient->setPrefix(std::string(llvm::sys::path::stem(Path)));
 }
 
-static int ExecuteCC1Tool(SmallVectorImpl<const char *> &ArgV,
-                          IntrusiveRefCntPtr<llvm::vfs::FileSystem> VFS) {
+static int ExecuteCC1Tool(SmallVectorImpl<const char *> &ArgV) {
   // If we call the cc1 tool from the clangDriver library (through
   // Driver::CC1Main), an earlier cc1 in this process may have set the backend
   // options, which are global.
   llvm::resetBackendOptions();
 
   llvm::BumpPtrAllocator A;
-  llvm::cl::ExpansionContext ECtx(A, llvm::cl::TokenizeGNUCommandLine,
-                                  VFS.get());
+  llvm::cl::ExpansionContext ECtx(A, llvm::cl::TokenizeGNUCommandLine);
   if (llvm::Error Err = ECtx.expandResponseFiles(ArgV)) {
     llvm::errs() << toString(std::move(Err)) << '\n';
     return 1;
@@ -619,9 +616,7 @@ int clang_main(int Argc, char **Argv, const llvm::ToolContext &ToolContext) {
   const char *ProgName =
       ToolContext.NeedsPrependArg ? ToolContext.PrependArg : ToolContext.Path;
 
-  auto VFS = llvm::vfs::getRealFileSystem();
-
-  if (llvm::Error Err = expandResponseFiles(Args, A, VFS.get())) {
+  if (llvm::Error Err = expandResponseFiles(Args, A)) {
     llvm::errs() << toString(std::move(Err)) << '\n';
     return 1;
   }
@@ -633,7 +628,7 @@ int clang_main(int Argc, char **Argv, const llvm::ToolContext &ToolContext) {
     // -cc1 invocations launched by the driver, the sandbox is enabled in
     // CC1Command::Execute() for better crash recovery.
     auto EnableSandbox = llvm::sys::sandbox::scopedEnable();
-    return ExecuteCC1Tool(Args, VFS);
+    return ExecuteCC1Tool(Args);
   }
 
   // Handle options that need handling before the real command line parsing in
@@ -684,10 +679,10 @@ int clang_main(int Argc, char **Argv, const llvm::ToolContext &ToolContext) {
 
   DiagnosticsEngine Diags(DiagnosticIDs::create(), *DiagOpts, DiagClient);
 
-  ProcessWarningOptions(Diags, *DiagOpts, *VFS, /*ReportDiags=*/false);
+  ProcessWarningOptions(Diags, *DiagOpts, /*ReportDiags=*/false);
 
   Driver TheDriver(Path, llvm::sys::getDefaultTargetTriple(), Diags,
-                   /*Title=*/"clang LLVM compiler", VFS);
+                   /*Title=*/"clang LLVM compiler");
   auto TargetAndMode = ToolChain::getTargetAndModeFromProgramName(ProgName);
   TheDriver.setTargetAndMode(TargetAndMode);
   // If -canonical-prefixes is set, GetExecutablePath may have resolved Path
@@ -705,8 +700,8 @@ int clang_main(int Argc, char **Argv, const llvm::ToolContext &ToolContext) {
   if (!SetBackdoorDriverOutputsFromEnvVars(TheDriver))
     return 1;
 
-  auto ExecuteCC1WithContext = [&VFS](SmallVectorImpl<const char *> &ArgV) {
-    return ExecuteCC1Tool(ArgV, VFS);
+  auto ExecuteCC1WithContext = [](SmallVectorImpl<const char *> &ArgV) {
+    return ExecuteCC1Tool(ArgV);
   };
   if (!UseNewCC1Process) {
     TheDriver.CC1Main = ExecuteCC1WithContext;
