@@ -818,8 +818,7 @@ llvm::MDNode *CodeGenFunction::buildAllocToken(QualType AllocType) {
   if (!AllocType.isNull())
     ATMD = infer_alloc::getAllocTokenMetadata(AllocType, getContext());
 
-  const llvm::AllocTokenMode Mode =
-      getLangOpts().AllocTokenMode.value_or(llvm::DefaultAllocTokenMode);
+  const llvm::AllocTokenMode Mode = llvm::DefaultAllocTokenMode;
   if (Mode == llvm::AllocTokenMode::TypeFuncHash ||
       Mode == llvm::AllocTokenMode::TypeFuncHashPointerSplit) {
     // Even if the type cannot be inferred, emit metadata for a function-based

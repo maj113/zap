@@ -13,6 +13,7 @@
 #include "clang/Basic/LangOptions.h"
 #include "clang/Basic/LangStandard.h"
 #include "clang/Config/config.h"
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/Support/Path.h"
 
 using namespace clang;
@@ -32,9 +33,18 @@ bool LangOptions::isNoBuiltinFunc(StringRef FuncName) const {
 }
 
 void LangOptions::remapPathPrefix(SmallVectorImpl<char> &Path) const {
-  for (const auto &Entry : MacroPrefixMap)
-    if (llvm::sys::path::replace_path_prefix(Path, Entry.first, Entry.second))
+  for (const PathPrefixMapping &Entry : MacroPrefixMap)
+    if (llvm::sys::path::replace_path_prefix(Path, Entry.From, Entry.To))
       break;
+}
+
+void LangOptions::addMacroPrefixMapping(StringRef From, StringRef To) {
+  auto It = llvm::partition_point(
+      MacroPrefixMap,
+      [From](const PathPrefixMapping &M) { return M.From > From; });
+  if (It != MacroPrefixMap.end() && It->From == From)
+    return;
+  MacroPrefixMap.insert(It, {From.str(), To.str()});
 }
 
 void LangOptions::setLangDefaults(LangOptions &Opts, Language Lang,
@@ -95,9 +105,9 @@ FPOptionsOverride FPOptions::getChangesSlow(const FPOptions &Base) const {
   return FPOptionsOverride(*this, OverrideMask);
 }
 
-std::optional<uint32_t> LangOptions::getCPlusPlusLangStd() const {
+uint32_t LangOptions::getCPlusPlusLangStd() const {
   if (!CPlusPlus)
-    return std::nullopt;
+    return 0;
 
   LangStandard::Kind Std;
   if (CPlusPlus29)
@@ -120,7 +130,7 @@ std::optional<uint32_t> LangOptions::getCPlusPlusLangStd() const {
   return LangStandard::getLangStandardForKind(Std).getVersion();
 }
 
-std::optional<uint32_t> LangOptions::getCLangStd() const {
+uint32_t LangOptions::getCLangStd() const {
   LangStandard::Kind Std;
   if (C2y)
     Std = LangStandard::lang_c2y;
@@ -135,7 +145,7 @@ std::optional<uint32_t> LangOptions::getCLangStd() const {
   else if (!GNUMode && Digraphs)
     Std = LangStandard::lang_c94;
   else
-    return std::nullopt;
+    return 0;
 
   return LangStandard::getLangStandardForKind(Std).getVersion();
 }

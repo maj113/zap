@@ -1657,10 +1657,6 @@ private:
   /// Emit the Clang commandline as llvm.commandline metadata.
   void EmitCommandLineMetadata();
 
-  /// Emit the module flag metadata used to pass options controlling the
-  /// the backend to LLVM.
-  void EmitBackendOptionsMetadata(const CodeGenOptions &CodeGenOpts);
-
   /// Determine whether the definition must be emitted; if this returns \c
   /// false, the definition can be emitted lazily if it's used.
   bool MustBeEmitted(const ValueDecl *D);

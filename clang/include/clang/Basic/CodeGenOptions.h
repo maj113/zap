@@ -14,6 +14,7 @@
 #define LLVM_CLANG_BASIC_CODEGENOPTIONS_H
 
 #include "clang/Basic/CFProtectionOptions.h"
+#include "clang/Basic/LangOptions.h"
 #include "clang/Basic/PointerAuthOptions.h"
 #include "llvm/ADT/FloatingPointMode.h"
 #include "llvm/ADT/STLExtras.h"
@@ -251,7 +252,7 @@ public:
   /// if non-empty.
   std::string RecordCommandLine;
 
-  llvm::SmallVector<std::pair<std::string, std::string>, 0> DebugPrefixMap;
+  llvm::SmallVector<PathPrefixMapping, 0> DebugPrefixMap;
 
   /// The ABI to use for passing floating point arguments.
   std::string FloatABI;
@@ -336,18 +337,19 @@ public:
   struct OptRemark {
     RemarkKind Kind = RK_Missing;
     std::string Pattern;
-    std::shared_ptr<llvm::Regex> Regex;
+    /// The compiled Pattern, if HasRegex (an invalid one matches nothing).
+    llvm::Regex Regex;
+    bool HasRegex = false;
 
     /// By default, optimization remark is missing.
     OptRemark() = default;
 
-    /// Returns true iff the optimization remark holds a valid regular
-    /// expression.
-    bool hasValidPattern() const { return Regex != nullptr; }
+    /// Returns true iff the optimization remark holds a regular expression.
+    bool hasValidPattern() const { return HasRegex; }
 
     /// Matches the given string against the regex, if there is some.
     bool patternMatches(StringRef String) const {
-      return hasValidPattern() && Regex->match(String);
+      return HasRegex && Regex.match(String);
     }
   };
 
@@ -369,8 +371,6 @@ public:
   /// they want to explain why they decided to apply or not apply a given
   /// transformation.
   OptRemark OptimizationRemarkAnalysis;
-
-  std::optional<double> AllowRuntimeCheckSkipHotCutoff;
 
   /// List of backend command-line options for -fembed-bitcode.
   std::vector<uint8_t> CmdArgs;

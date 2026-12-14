@@ -812,9 +812,9 @@ static void ComputeDATE_TIME(SourceLocation &DATELoc, size_t &DATETokLen,
 
   std::tm Time;
   std::tm *TM = &Time;
-  if (PP.getPreprocessorOpts().SourceDateEpoch) {
-    if (!llvm::sys::utcCalendarTime(*PP.getPreprocessorOpts().SourceDateEpoch,
-                                    Time))
+  uint64_t Epoch = PP.getPreprocessorOpts().SourceDateEpoch;
+  if (Epoch != PreprocessorOptions::NoSourceDateEpoch) {
+    if (!llvm::sys::utcCalendarTime(Epoch, Time))
       TM = nullptr;
   } else if (!llvm::sys::localCalendarTime(llvm::sys::currentTime(), Time)) {
     TM = nullptr;
@@ -1448,9 +1448,9 @@ void Preprocessor::ExpandBuiltinMacro(Token &Tok) {
     if (getPreprocessorOpts().InitDateTimeMacros == DateTimeInitKind::Default) {
       std::tm Time;
       const std::tm *TM = nullptr;
-      if (getPreprocessorOpts().SourceDateEpoch) {
-        if (llvm::sys::utcCalendarTime(*getPreprocessorOpts().SourceDateEpoch,
-                                       Time))
+      uint64_t Epoch = getPreprocessorOpts().SourceDateEpoch;
+      if (Epoch != PreprocessorOptions::NoSourceDateEpoch) {
+        if (llvm::sys::utcCalendarTime(Epoch, Time))
           TM = &Time;
       } else {
         // Get the file that we are lexing out of.  If we're currently lexing

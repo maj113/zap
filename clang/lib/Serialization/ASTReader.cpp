@@ -537,8 +537,8 @@ collectMacroDefinitions(const PreprocessorOptions &PPOpts,
                         MacroDefinitionsMap &Macros,
                         SmallVectorImpl<StringRef> *MacroNames = nullptr) {
   for (unsigned I = 0, N = PPOpts.Macros.size(); I != N; ++I) {
-    StringRef Macro = PPOpts.Macros[I].first;
-    bool IsUndef = PPOpts.Macros[I].second;
+    StringRef Macro = PPOpts.Macros[I].Name;
+    bool IsUndef = PPOpts.Macros[I].IsUndef;
 
     std::pair<StringRef, StringRef> MacroPair = Macro.split('=');
     StringRef MacroName = MacroPair.first;
@@ -4462,7 +4462,7 @@ bool ASTReader::ParsePreprocessorOptions(const RecordData &Record,
   for (unsigned N = Record[Idx++]; N; --N) {
     std::string Macro = ReadString(Record, Idx);
     bool IsUndef = Record[Idx++];
-    PPOpts.Macros.push_back(std::make_pair(Macro, IsUndef));
+    PPOpts.Macros.push_back({std::move(Macro), IsUndef});
   }
 
   // Includes

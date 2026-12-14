@@ -1100,8 +1100,8 @@ void ASTWriter::WriteControlBlock(Preprocessor &PP, StringRef isysroot) {
   // Macro definitions.
   Record.push_back(PPOpts.Macros.size());
   for (unsigned I = 0, N = PPOpts.Macros.size(); I != N; ++I) {
-    AddString(PPOpts.Macros[I].first, Record);
-    Record.push_back(PPOpts.Macros[I].second);
+    AddString(PPOpts.Macros[I].Name, Record);
+    Record.push_back(PPOpts.Macros[I].IsUndef);
   }
 
   // Includes

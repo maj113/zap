@@ -58,7 +58,12 @@ enum class DisableValidationForModuleKind {
 /// used in preprocessor initialization to InitializePreprocessor().
 class PreprocessorOptions {
 public:
-  std::vector<std::pair<std::string, bool/*isUndef*/>> Macros;
+  /// A -D or -U option.
+  struct MacroOpt {
+    std::string Name;
+    bool IsUndef;
+  };
+  SmallVector<MacroOpt, 0> Macros;
   std::vector<std::string> Includes;
   std::vector<std::string> MacroIncludes;
 
@@ -103,8 +108,9 @@ public:
   /// User specified embed entries.
   std::vector<std::string> EmbedEntries;
 
-  /// If set, the UNIX timestamp specified by SOURCE_DATE_EPOCH.
-  std::optional<uint64_t> SourceDateEpoch;
+  /// The UNIX timestamp specified by SOURCE_DATE_EPOCH, or NoSourceDateEpoch.
+  static constexpr uint64_t NoSourceDateEpoch = ~uint64_t(0);
+  uint64_t SourceDateEpoch = NoSourceDateEpoch;
 
   /// The initial value for __COUNTER__; typically is zero but can be set via a
   /// -cc1 flag for testing purposes.
@@ -118,10 +124,10 @@ public:
   PreprocessorOptions() = default;
 
   void addMacroDef(StringRef Name) {
-    Macros.emplace_back(std::string(Name), false);
+    Macros.push_back({std::string(Name), false});
   }
   void addMacroUndef(StringRef Name) {
-    Macros.emplace_back(std::string(Name), true);
+    Macros.push_back({std::string(Name), true});
   }
 };
 
