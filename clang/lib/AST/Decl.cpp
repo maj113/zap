@@ -5436,7 +5436,7 @@ void CapturedDecl::setNothrow(bool Nothrow) { BodyAndNothrow.setInt(Nothrow); }
 EnumConstantDecl::EnumConstantDecl(const ASTContext &C, DeclContext *DC,
                                    SourceLocation L, IdentifierInfo *Id,
                                    QualType T, Expr *E, const llvm::APSInt &V)
-    : ValueDecl(EnumConstant, DC, L, Id, T), Init((Stmt *)E) {
+    : ValueDecl(EnumConstant, DC, L, Id, T), InitAndIsUnsigned((Stmt *)E) {
   setInitVal(C, V);
 }
 
@@ -5483,7 +5483,7 @@ IndirectFieldDecl *IndirectFieldDecl::CreateDeserialized(ASTContext &C,
 
 SourceRange EnumConstantDecl::getSourceRange() const {
   SourceLocation End = getLocation();
-  if (Init)
+  if (const Expr *Init = getInitExpr())
     End = Init->getEndLoc();
   return SourceRange(getLocation(), End);
 }

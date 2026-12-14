@@ -3514,8 +3514,9 @@ public:
 class EnumConstantDecl : public ValueDecl,
                          public Mergeable<EnumConstantDecl>,
                          public APIntStorage {
-  Stmt *Init; // an integer constant expression
-  bool IsUnsigned;
+  /// The initializer, an integer constant expression, and whether the value
+  /// is unsigned.
+  llvm::PointerIntPair<Stmt *, 1, bool> InitAndIsUnsigned;
 
 protected:
   EnumConstantDecl(const ASTContext &C, DeclContext *DC, SourceLocation L,
@@ -3531,16 +3532,18 @@ public:
                                   const llvm::APSInt &V);
   static EnumConstantDecl *CreateDeserialized(ASTContext &C, GlobalDeclID ID);
 
-  const Expr *getInitExpr() const { return (const Expr*) Init; }
-  Expr *getInitExpr() { return (Expr*) Init; }
+  const Expr *getInitExpr() const {
+    return (const Expr *)InitAndIsUnsigned.getPointer();
+  }
+  Expr *getInitExpr() { return (Expr *)InitAndIsUnsigned.getPointer(); }
   llvm::APSInt getInitVal() const {
-    return llvm::APSInt(getValue(), IsUnsigned);
+    return llvm::APSInt(getValue(), InitAndIsUnsigned.getInt());
   }
 
-  void setInitExpr(Expr *E) { Init = (Stmt*) E; }
+  void setInitExpr(Expr *E) { InitAndIsUnsigned.setPointer((Stmt *)E); }
   void setInitVal(const ASTContext &C, const llvm::APSInt &V) {
     setValue(C, V);
-    IsUnsigned = V.isUnsigned();
+    InitAndIsUnsigned.setInt(V.isUnsigned());
   }
 
   SourceRange getSourceRange() const override LLVM_READONLY;
