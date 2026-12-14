@@ -13,7 +13,7 @@ objects llvm-profdata-objects llvm/tools/llvm-profdata/ llvm-profdata
 configure ${config}/llvm/LLVMDriverTools.def ${generated}/llvm/tools/llvm-driver/LLVMDriverTools.def
 program llvm CRT llvm/resources/ windows:windows_version_resource.rc llvm/tools/llvm-driver/ llvm-driver INCLUDES
     llvm/tools ${generated}/llvm/tools/llvm-driver OBJECTS
-    llvm-ar-objects llvm-profdata-objects lld-objects clang-objects RESOURCE -DRC_FILE_VERSION=\"0\"
+    llvm-ar-objects llvm-profdata-objects lld-objects clang-objects LLVMSupportEntry RESOURCE -DRC_FILE_VERSION=\"0\"
     -DRC_INTERNAL_NAME=\"llvm-driver\" -DRC_PRODUCT_NAME=\"LLVM\" -DRC_PRODUCT_VERSION=\"0\" -DRC_VERSION_FIELD_1=24
     -DRC_VERSION_FIELD_2=0 -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 OUTPUT toolchain/bin/zap LIBS lldCommon
     lldCOFF lldELF lldMachO clangBasic clangCodeGen clangDriver clangFrontend clangFrontendTool clangOptions
@@ -32,7 +32,8 @@ program llvm CRT llvm/resources/ windows:windows_version_resource.rc llvm/tools/
 # clang's and lld's mains as objects, run job after job in one process (llvm/Support/Job.h)
 if windows
 program zapjobs CRT utils/zap/jobs/ zapjobs DEFINES CLANG_BUILD_STATIC LLVM_BUILD_STATIC OBJECTS lld-objects
-    clang-objects OUTPUT jobs/zapjobs LIBS lldCommon lldCOFF lldELF lldMachO clangBasic clangCodeGen clangDriver
+    clang-objects LLVMSupportEntry OUTPUT jobs/zapjobs LIBS lldCommon lldCOFF lldELF lldMachO clangBasic clangCodeGen
+    clangDriver
     clangFrontend clangFrontendTool clangOptions clangSerialization LLVMDebugInfoPDB LLVMDebugInfoMSF
     LLVMWindowsManifest LLVMLTO LLVMTextAPI clangCodeGenUtils LLVMABI LLVMFrontendDriver LLVMIRPrinter
     LLVMWindowsDriver clangEdit clangParse clangSema clangAnalysisLifetimeSafety clangAnalysis clangAST clangLex

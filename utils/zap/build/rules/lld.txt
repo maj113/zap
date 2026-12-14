@@ -21,7 +21,8 @@ library lldCOFF lld/COFF/ CallGraphSort Chunks COFFLinkerContext DebugTypes Dire
 program lld CRT lld/tools/lld/ lld ${generated}/lld/tools/lld/ lld-driver llvm/resources/
     windows:windows_version_resource.rc INCLUDES ${generated}/lld/tools/lld lld/tools/lld lld/include
     ${generated}/lld/include FLAGS windows:!selfhost:-wd4530 windows:!selfhost:-wd4062 DEPENDS llvm_tables
-    x86_tables aarch64_tables lld_tables RESOURCE -DRC_FILE_VERSION=\"0\" -DRC_INTERNAL_NAME=\"lld\"
+    x86_tables aarch64_tables lld_tables OBJECTS LLVMSupportEntry RESOURCE -DRC_FILE_VERSION=\"0\"
+    -DRC_INTERNAL_NAME=\"lld\"
     -DRC_PRODUCT_NAME=\"LLVM\" -DRC_PRODUCT_VERSION=\"0\" -DRC_VERSION_FIELD_1=24 -DRC_VERSION_FIELD_2=0
     -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 LINK
     linux:-Wl,-rpath,$ORIGIN/../lib:$ORIGIN/../lib/x86_64-unknown-linux-gnu: LIBS LLVMSupport LLVMTargetParser

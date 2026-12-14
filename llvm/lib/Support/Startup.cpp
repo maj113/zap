@@ -8,7 +8,8 @@
 //
 // What the C runtime's startup gave a Zap image on Windows, Zap's own: the
 // image's thread-local storage directory and the runner of thread_local
-// destructors, and the thread-safe initialization of statics.
+// destructors, the thread-safe initialization of statics and abort's handler.
+// Entry.cpp, linked into the shipped programs only, holds the rest.
 //
 //===----------------------------------------------------------------------===//
 
@@ -60,14 +61,18 @@ int __tlregdtor(void (*Destructor)()) {
   return 0;
 }
 
-static void runThreadDestructors() {
+} // extern "C"
+
+void llvm::sys::windows::runThreadDestructors() {
   while (ThreadDestructorCount)
     ThreadDestructors[--ThreadDestructorCount]();
 }
 
+extern "C" {
+
 static void NTAPI runThreadDestructorsAtDetach(void *, DWORD Reason, void *) {
   if (Reason == DLL_PROCESS_DETACH || Reason == DLL_THREAD_DETACH)
-    runThreadDestructors();
+    llvm::sys::windows::runThreadDestructors();
 }
 __declspec(allocate(".CRT$XLD")) PIMAGE_TLS_CALLBACK RunThreadDestructors =
     runThreadDestructorsAtDetach;
@@ -113,3 +118,12 @@ void _Init_thread_abort(int *Guard) {
 }
 
 } // extern "C"
+
+static llvm::sys::windows::AbortHandler CurrentAbortHandler = nullptr;
+
+llvm::sys::windows::AbortHandler
+llvm::sys::windows::setAbortHandler(AbortHandler Handler) {
+  return reinterpret_cast<AbortHandler>(::InterlockedExchangePointer(
+      reinterpret_cast<void *volatile *>(&CurrentAbortHandler),
+      reinterpret_cast<void *>(Handler)));
+}
