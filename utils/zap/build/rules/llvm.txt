@@ -14,10 +14,9 @@ objects LLVMSupportBlake3 llvm/lib/Support/BLAKE3/ blake3.c blake3_dispatch.c bl
     INCLUDES llvm/lib/Support/BLAKE3 DEFINES profile,instrument:BLAKE3_NO_AVX2 profile,instrument:BLAKE3_NO_AVX512
     profile,instrument:BLAKE3_NO_SSE2 profile,instrument:BLAKE3_NO_SSE41 windows:ENABLE_OVERRIDE windows:ENABLE_PRELOAD
     windows:LLVM_INTEGRATED_CRT_ALLOC=\"rpmalloc\"
-# The shipped programs' start and runtime (the TableGen programs keep the C runtime's): on Windows the entry point,
-# exit, abort and errno; on Linux _start, the C++ runtime of libstdc++ and compiler-rt's 128-bit division and
-# processor model (libgcc's), so that they link only libc.so.6; an instrumented build links the C runtime,
-# which compiler-rt's profile runtime needs (profile.txt)
+# Every program's start and runtime: on Windows the entry point, exit, abort and errno; on Linux _start, the C++
+# runtime of libstdc++ and compiler-rt's 128-bit division and processor model (libgcc's), so that they link only
+# libc.so.6; an instrumented build links the C runtime, which compiler-rt's profile runtime needs (profile.txt)
 objects LLVMSupportEntry llvm/lib/Support/ !instrument:Entry linux:!instrument:LinuxRuntime compiler-rt/lib/builtins/
     linux:!instrument:udivmodti4.c linux:!instrument:udivti3.c linux:!instrument:cpu_model/x86.c
     INCLUDES compiler-rt/lib/builtins
@@ -335,11 +334,12 @@ objects LLVMTableGenBasic llvm/utils/TableGen/Basic/ ARMTargetDefEmitter Attribu
     SDNodeProperties TableGen TargetFeaturesEmitter TargetLibraryInfoEmitter VTEmitter
     INCLUDES llvm/utils/TableGen/Basic
 program llvm-min-tblgen CRT llvm/utils/TableGen/ llvm-min-tblgen llvm/resources/ windows:windows_version_resource.rc
-    INCLUDES llvm/utils/TableGen OBJECTS LLVMTableGenBasic RESOURCE
+    INCLUDES llvm/utils/TableGen OBJECTS LLVMTableGenBasic LLVMSupportEntry RESOURCE
     -DRC_FILE_VERSION=\"0\" -DRC_INTERNAL_NAME=\"llvm-tblgen\" -DRC_PRODUCT_NAME=\"LLVM\" -DRC_PRODUCT_VERSION=\"0\"
     -DRC_VERSION_FIELD_1=24 -DRC_VERSION_FIELD_2=0 -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 LINK
-    linux:-Wl,-rpath,$ORIGIN/../lib:$ORIGIN/../lib/x86_64-unknown-linux-gnu LIBS LLVMSupport LLVMTableGen
-    windows:ntdll linux:LLVMSupport linux:rt linux:dl linux:m LLVMDemangle windows:kernel32 windows:user32
+    windows:!instrument:/NODEFAULTLIB linux:!instrument:-nostdlib linux:!instrument:-l:libc.so.6 LIBS LLVMSupport
+    LLVMTableGen
+    windows:ntdll linux:LLVMSupport LLVMDemangle windows:kernel32 windows:user32
     windows:gdi32 windows:winspool windows:shell32 windows:ole32 windows:oleaut32 windows:uuid windows:comdlg32
     windows:advapi32 instrument:clang_rt.profile
 program llvm-ar CRT llvm/tools/llvm-ar/ llvm-ar ${generated}/llvm/tools/llvm-ar/ llvm-ar-driver llvm/resources/
@@ -366,10 +366,10 @@ program llvm-tblgen CRT llvm/utils/TableGen/ AsmMatcherEmitter AsmWriterEmitter 
     SearchableTableEmitter SubtargetEmitter X86InstrMappingEmitter X86FoldTablesEmitter
     X86MnemonicTables X86RecognizableInstr llvm/resources/ windows:windows_version_resource.rc
     INCLUDES llvm/utils/TableGen DEPENDS llvm_tables OBJECTS LLVMTableGenBasic
-    LLVMTableGenCommon RESOURCE -DRC_FILE_VERSION=\"0\" -DRC_INTERNAL_NAME=\"llvm-tblgen\"
+    LLVMTableGenCommon LLVMSupportEntry RESOURCE -DRC_FILE_VERSION=\"0\" -DRC_INTERNAL_NAME=\"llvm-tblgen\"
     -DRC_PRODUCT_NAME=\"LLVM\" -DRC_PRODUCT_VERSION=\"0\" -DRC_VERSION_FIELD_1=24 -DRC_VERSION_FIELD_2=0
-    -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 LINK
-    linux:-Wl,-rpath,$ORIGIN/../lib:$ORIGIN/../lib/x86_64-unknown-linux-gnu: LIBS LLVMCodeGenTypes LLVMSupport
-    LLVMTableGen windows:ntdll linux:LLVMSupport linux:rt linux:dl linux:m LLVMDemangle windows:kernel32
+    -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 LINK windows:!instrument:/NODEFAULTLIB
+    linux:!instrument:-nostdlib linux:!instrument:-l:libc.so.6 LIBS LLVMCodeGenTypes LLVMSupport LLVMTableGen
+    windows:ntdll linux:LLVMSupport LLVMDemangle windows:kernel32
     windows:user32 windows:gdi32 windows:winspool windows:shell32 windows:ole32 windows:oleaut32 windows:uuid
     windows:comdlg32 windows:advapi32 instrument:clang_rt.profile

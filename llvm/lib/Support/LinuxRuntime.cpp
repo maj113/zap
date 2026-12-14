@@ -6,12 +6,13 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// What libstdc++ and libsupc++ give a program out of line, for the shipped
-// programs on Linux, which link no C++ library (Unix/Entry.inc): the
-// std::string members the headers declare as extern templates, the red-black
-// tree and list node algorithms (the HP/SGI STL's), the unordered containers'
-// bucket policy (with libstdc++'s primes, so that bucket counts and iteration
-// orders stay libstdc++'s), system_error's categories, std::thread and
+// What libstdc++ and libsupc++ give a program out of line, for Zap's programs
+// on Linux, which link no C++ library (Unix/Entry.inc): the std::string
+// members the headers declare as extern templates, the red-black tree and list
+// node algorithms (the HP/SGI STL's), std::hash's byte hash and the unordered
+// containers' bucket policy (both libstdc++'s, with its primes, so that hashes,
+// bucket counts and iteration orders stay libstdc++'s: the TableGen programs'
+// output depends on some), system_error's categories, std::thread and
 // std::condition_variable on pthreads, the clocks, the exception helpers
 // (which end the program as an uncaught exception does: Zap has none), and
 // the C++ ABI's static guards, pure virtual call and thread_local destructors.
@@ -78,6 +79,28 @@ void terminate() noexcept {
 }
 
 const nothrow_t nothrow{};
+
+/// std::hash of strings: libstdc++'s 64-bit Murmur hash (MurmurHash64A's
+/// rounds; the tail read little-endian as one word).
+size_t _Hash_bytes(const void *Data, size_t Length, size_t Seed) {
+  const size_t Mul = (size_t(0xc6a4a793) << 32) + 0x5bd1e995;
+  auto ShiftMix = [](size_t V) { return V ^ (V >> 47); };
+  const unsigned char *Bytes = static_cast<const unsigned char *>(Data);
+  const unsigned char *End = Bytes + (Length & ~size_t(7));
+  size_t Hash = Seed ^ (Length * Mul);
+  for (; Bytes != End; Bytes += 8) {
+    size_t Word;
+    memcpy(&Word, Bytes, sizeof(Word));
+    Hash = (Hash ^ ShiftMix(Word * Mul) * Mul) * Mul;
+  }
+  if (size_t Tail = Length & 7) {
+    size_t Word = 0;
+    while (Tail)
+      Word = (Word << 8) + End[--Tail];
+    Hash = (Hash ^ Word) * Mul;
+  }
+  return ShiftMix(ShiftMix(Hash) * Mul);
+}
 
 void __throw_bad_alloc() { uncaught("std::bad_alloc", "std::bad_alloc"); }
 void __throw_bad_array_new_length() {
