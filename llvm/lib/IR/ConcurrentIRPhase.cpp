@@ -834,7 +834,12 @@ void ConcurrentIRAccess::globalRenamed(const Value &V) {
 
 struct ConcurrentIRSchedule::Impl {
   std::mutex Lock;
-  std::condition_variable Changed;
+  /// Threads waiting in take() for a function that can start, and in
+  /// waitFor() for functions to be done. A function's thread calls take()
+  /// right after finish(), so finish() wakes no taker: a taker that starts a
+  /// function wakes the next one when another can start too.
+  std::condition_variable TakeCV, DoneCV;
+  unsigned TakeWaiters = 0, DoneWaiters = 0;
   unsigned Size;
   /// The most functions that run ahead of one that has not started.
   unsigned MaxAhead;
@@ -881,10 +886,51 @@ struct ConcurrentIRSchedule::Impl {
     }
     return I;
   }
-};
 
-/// The functions looked at ahead of the lowest that has not started.
-static constexpr unsigned MaxSkipped = 64;
+  /// The returns of tryStart when no function can start now.
+  static constexpr unsigned Wait = ~0u - 1;
+
+  /// The function to start: the lowest skipped function that can start (one
+  /// after the first of them runs ahead of it), else the next new one; ~0u
+  /// once every function has been handed out, Wait when none can start now.
+  unsigned tryStart() {
+    for (unsigned K = 0, E = Skipped.size(); K != E; ++K) {
+      unsigned I = Skipped[K];
+      if (Blockers[I])
+        continue;
+      if (K && AheadRunning == MaxAhead)
+        break;
+      Skipped.erase(Skipped.begin() + K);
+      return start(I, K != 0);
+    }
+    while (NextNew != Size && Skipped.size() < MaxSkipped) {
+      unsigned I = NextNew++;
+      bool IsAhead = !Skipped.empty();
+      if (Blockers[I] || (IsAhead && AheadRunning == MaxAhead)) {
+        Skipped.push_back(I);
+        if (!Blockers[I])
+          break;
+        continue;
+      }
+      return start(I, IsAhead);
+    }
+    return NextNew == Size && Skipped.empty() ? ~0u : Wait;
+  }
+
+  /// Whether tryStart may find a function to start (never false when it
+  /// would).
+  bool mayStart() const {
+    for (unsigned K = 0, E = Skipped.size(); K != E; ++K) {
+      if (Blockers[Skipped[K]])
+        continue;
+      return !K || AheadRunning != MaxAhead;
+    }
+    return NextNew != Size && Skipped.size() < MaxSkipped &&
+           (Skipped.empty() || AheadRunning != MaxAhead);
+  }
+
+  static constexpr unsigned MaxSkipped = 64;
+};
 
 ConcurrentIRSchedule::ConcurrentIRSchedule(ArrayRef<Function *> Order,
                                            unsigned Threads)
@@ -896,36 +942,24 @@ unsigned ConcurrentIRSchedule::take() {
   Impl &S = *P;
   std::unique_lock<std::mutex> Lock(S.Lock);
   for (;;) {
-    // The lowest skipped function that can start; one after the first of
-    // them runs ahead of it.
-    for (unsigned K = 0, E = S.Skipped.size(); K != E; ++K) {
-      unsigned I = S.Skipped[K];
-      if (S.Blockers[I])
-        continue;
-      if (K && S.AheadRunning == S.MaxAhead)
-        break;
-      S.Skipped.erase(S.Skipped.begin() + K);
-      return S.start(I, K != 0);
+    unsigned I = S.tryStart();
+    if (I == Impl::Wait) {
+      ++S.TakeWaiters;
+      S.TakeCV.wait(Lock);
+      --S.TakeWaiters;
+      continue;
     }
-    while (S.NextNew != S.Size && S.Skipped.size() < MaxSkipped) {
-      unsigned I = S.NextNew++;
-      bool IsAhead = !S.Skipped.empty();
-      if (S.Blockers[I] || (IsAhead && S.AheadRunning == S.MaxAhead)) {
-        S.Skipped.push_back(I);
-        if (!S.Blockers[I])
-          break;
-        continue;
-      }
-      return S.start(I, IsAhead);
-    }
-    if (S.NextNew == S.Size && S.Skipped.empty())
-      return ~0u;
-    S.Changed.wait(Lock);
+    if (I == ~0u)
+      S.TakeCV.notify_all();
+    else if (S.TakeWaiters && S.mayStart())
+      S.TakeCV.notify_one();
+    return I;
   }
 }
 
 void ConcurrentIRSchedule::finish(unsigned I) {
   Impl &S = *P;
+  bool WakeDone;
   {
     std::lock_guard<std::mutex> Lock(S.Lock);
     S.Done.set(I);
@@ -933,14 +967,18 @@ void ConcurrentIRSchedule::finish(unsigned I) {
       --S.Blockers[J];
     if (S.Ahead.test(I))
       --S.AheadRunning;
+    WakeDone = S.DoneWaiters != 0;
   }
-  S.Changed.notify_all();
+  if (WakeDone)
+    S.DoneCV.notify_all();
 }
 
 void ConcurrentIRSchedule::waitFor(ArrayRef<unsigned> Indices) {
   Impl &S = *P;
   std::unique_lock<std::mutex> Lock(S.Lock);
-  S.Changed.wait(Lock, [&] {
+  ++S.DoneWaiters;
+  S.DoneCV.wait(Lock, [&] {
     return all_of(Indices, [&](unsigned J) { return S.Done[J]; });
   });
+  --S.DoneWaiters;
 }

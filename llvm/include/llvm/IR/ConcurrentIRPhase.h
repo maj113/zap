@@ -107,7 +107,8 @@ public:
   /// The index in the order of the function the calling thread runs passes on
   /// next, or ~0u once every function has been handed out.
   LLVM_ABI unsigned take();
-  /// The function at index \p I, which take() returned, is done.
+  /// The function at index \p I, which take() returned, is done. The calling
+  /// thread calls take() next: finish() wakes no thread waiting in take().
   LLVM_ABI void finish(unsigned I);
   /// Returns once the functions at \p Indices are done.
   LLVM_ABI void waitFor(ArrayRef<unsigned> Indices);
