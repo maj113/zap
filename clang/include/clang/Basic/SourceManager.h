@@ -771,12 +771,9 @@ class SourceManager : public RefCountedBase<SourceManager> {
   /// for isBeforeInTranslationUnit.
   InBeforeInTUCacheEntry &getInBeforeInTUCache(FileID LFID, FileID RFID) const;
 
-  // Cache for the "fake" buffer used for error-recovery purposes.
-  mutable std::unique_ptr<llvm::MemoryBuffer> FakeBufferForRecovery;
-
-  mutable std::unique_ptr<SrcMgr::ContentCache> FakeContentCacheForRecovery;
-
-  mutable std::unique_ptr<SrcMgr::SLocEntry> FakeSLocEntryForRecovery;
+  // The content cache and entry of the fake buffer used for error recovery.
+  mutable SrcMgr::ContentCache FakeContentCacheForRecovery;
+  mutable SrcMgr::SLocEntry FakeSLocEntryForRecovery;
 
 public:
   SourceManager(DiagnosticsEngine &Diag, FileManager &FileMgr,
