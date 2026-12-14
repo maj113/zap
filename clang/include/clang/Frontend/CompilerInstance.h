@@ -26,10 +26,10 @@
 #include "llvm/Support/BuryPointer.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/LibraryOptionsContext.h"
+#include "llvm/Support/StableArray.h"
 #include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Support/VirtualOutputBackend.h"
 #include <cassert>
-#include <list>
 #include <memory>
 #include <optional>
 #include <string>
@@ -78,7 +78,7 @@ enum class DisableValidationForModuleKind;
 /// and a long form that takes explicit instances of any required objects.
 class CompilerInstance {
   /// The options used in this compiler instance.
-  std::shared_ptr<CompilerInvocation> Invocation;
+  CompilerInvocation Invocation;
 
   /// The virtual file system instance.
   IntrusiveRefCntPtr<llvm::vfs::FileSystem> VFS;
@@ -102,7 +102,7 @@ class CompilerInstance {
   mutable InMemoryModuleCache ModCache;
 
   /// The preprocessor.
-  std::shared_ptr<Preprocessor> PP;
+  std::unique_ptr<Preprocessor> PP;
 
   /// The AST context.
   IntrusiveRefCntPtr<ASTContext> Context;
@@ -120,14 +120,15 @@ class CompilerInstance {
   /// The ASTReader, if one exists.
   IntrusiveRefCntPtr<ASTReader> TheASTReader;
 
-  /// The module provider.
-  std::shared_ptr<PCHContainerOperations> ThePCHContainerOperations;
+  /// The PCH container writer and reader.
+  mutable PCHContainerOperations PCHContainerOps;
 
   /// The dependency file (-MF), when one is written.
   DependencyFileGenerator DependencyFile;
 
-  /// The list of active output files.
-  std::list<llvm::vfs::OutputFile> OutputFiles;
+  /// The active output files, at fixed addresses: their proxy streams point
+  /// at them.
+  llvm::StableArray<llvm::vfs::OutputFile> OutputFiles{1u << 12, 4096};
 
   /// Force an output buffer.
   std::unique_ptr<llvm::raw_pwrite_stream> OutputStream;
@@ -135,11 +136,7 @@ class CompilerInstance {
   CompilerInstance(const CompilerInstance &) = delete;
   void operator=(const CompilerInstance &) = delete;
 public:
-  explicit CompilerInstance(
-      std::shared_ptr<CompilerInvocation> Invocation =
-          std::make_shared<CompilerInvocation>(),
-      std::shared_ptr<PCHContainerOperations> PCHContainerOps =
-          std::make_shared<PCHContainerOperations>());
+  CompilerInstance();
   ~CompilerInstance();
 
   /// @name High-Level Operations
@@ -197,77 +194,77 @@ public:
   /// @name Compiler Invocation and Options
   /// @{
 
-  CompilerInvocation &getInvocation() { return *Invocation; }
+  CompilerInvocation &getInvocation() { return Invocation; }
 
   /// @}
   /// @name Forwarding Methods
   /// @{
 
   CodeGenOptions &getCodeGenOpts() {
-    return Invocation->getCodeGenOpts();
+    return Invocation.getCodeGenOpts();
   }
   const CodeGenOptions &getCodeGenOpts() const {
-    return Invocation->getCodeGenOpts();
+    return Invocation.getCodeGenOpts();
   }
 
   DependencyOutputOptions &getDependencyOutputOpts() {
-    return Invocation->getDependencyOutputOpts();
+    return Invocation.getDependencyOutputOpts();
   }
   const DependencyOutputOptions &getDependencyOutputOpts() const {
-    return Invocation->getDependencyOutputOpts();
+    return Invocation.getDependencyOutputOpts();
   }
 
   DiagnosticOptions &getDiagnosticOpts() {
-    return Invocation->getDiagnosticOpts();
+    return Invocation.getDiagnosticOpts();
   }
   const DiagnosticOptions &getDiagnosticOpts() const {
-    return Invocation->getDiagnosticOpts();
+    return Invocation.getDiagnosticOpts();
   }
 
   FileSystemOptions &getFileSystemOpts() {
-    return Invocation->getFileSystemOpts();
+    return Invocation.getFileSystemOpts();
   }
   const FileSystemOptions &getFileSystemOpts() const {
-    return Invocation->getFileSystemOpts();
+    return Invocation.getFileSystemOpts();
   }
 
   FrontendOptions &getFrontendOpts() {
-    return Invocation->getFrontendOpts();
+    return Invocation.getFrontendOpts();
   }
   const FrontendOptions &getFrontendOpts() const {
-    return Invocation->getFrontendOpts();
+    return Invocation.getFrontendOpts();
   }
 
   HeaderSearchOptions &getHeaderSearchOpts() {
-    return Invocation->getHeaderSearchOpts();
+    return Invocation.getHeaderSearchOpts();
   }
   const HeaderSearchOptions &getHeaderSearchOpts() const {
-    return Invocation->getHeaderSearchOpts();
+    return Invocation.getHeaderSearchOpts();
   }
 
 
-  LangOptions &getLangOpts() { return Invocation->getLangOpts(); }
-  const LangOptions &getLangOpts() const { return Invocation->getLangOpts(); }
+  LangOptions &getLangOpts() { return Invocation.getLangOpts(); }
+  const LangOptions &getLangOpts() const { return Invocation.getLangOpts(); }
 
   PreprocessorOptions &getPreprocessorOpts() {
-    return Invocation->getPreprocessorOpts();
+    return Invocation.getPreprocessorOpts();
   }
   const PreprocessorOptions &getPreprocessorOpts() const {
-    return Invocation->getPreprocessorOpts();
+    return Invocation.getPreprocessorOpts();
   }
 
   PreprocessorOutputOptions &getPreprocessorOutputOpts() {
-    return Invocation->getPreprocessorOutputOpts();
+    return Invocation.getPreprocessorOutputOpts();
   }
   const PreprocessorOutputOptions &getPreprocessorOutputOpts() const {
-    return Invocation->getPreprocessorOutputOpts();
+    return Invocation.getPreprocessorOutputOpts();
   }
 
   TargetOptions &getTargetOpts() {
-    return Invocation->getTargetOpts();
+    return Invocation.getTargetOpts();
   }
   const TargetOptions &getTargetOpts() const {
-    return Invocation->getTargetOpts();
+    return Invocation.getTargetOpts();
   }
 
   /// @}
@@ -443,9 +440,8 @@ public:
   /// Return the appropriate PCHContainerWriter depending on the
   /// current CodeGenOptions.
   const PCHContainerWriter &getPCHContainerWriter() const {
-    assert(Invocation && "cannot determine module format without invocation");
     StringRef Format = getHeaderSearchOpts().ModuleFormat;
-    auto *Writer = ThePCHContainerOperations->getWriterOrNull(Format);
+    auto *Writer = PCHContainerOps.getWriterOrNull(Format);
     if (!Writer) {
       if (Diagnostics)
         Diagnostics->Report(diag::err_module_format_unhandled) << Format;
@@ -457,9 +453,8 @@ public:
   /// Return the appropriate PCHContainerReader depending on the
   /// current CodeGenOptions.
   const PCHContainerReader &getPCHContainerReader() const {
-    assert(Invocation && "cannot determine module format without invocation");
     StringRef Format = getHeaderSearchOpts().ModuleFormat;
-    auto *Reader = ThePCHContainerOperations->getReaderOrNull(Format);
+    auto *Reader = PCHContainerOps.getReaderOrNull(Format);
     if (!Reader) {
       if (Diagnostics)
         Diagnostics->Report(diag::err_module_format_unhandled) << Format;
