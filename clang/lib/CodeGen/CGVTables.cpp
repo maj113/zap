@@ -340,10 +340,10 @@ void CodeGenFunction::EmitCallAndReturnForThunk(llvm::FunctionCallee Callee,
     AdjustedThisPtr = LoadCXXThis();
   }
 
-  // If perfect forwarding is required a variadic method, a method using
-  // inalloca, or an unprototyped thunk, use musttail. Emit an error if this
-  // thunk requires a return adjustment, since that is impossible with musttail.
-  if (CurFnInfo->usesInAlloca() || CurFnInfo->isVariadic() || IsUnprototyped) {
+  // If perfect forwarding is required a variadic method or an unprototyped
+  // thunk, use musttail. Emit an error if this thunk requires a return
+  // adjustment, since that is impossible with musttail.
+  if (CurFnInfo->isVariadic() || IsUnprototyped) {
     if (Thunk && !Thunk->Return.isEmpty()) {
       if (IsUnprototyped)
         CGM.ErrorUnsupported(
@@ -436,22 +436,14 @@ void CodeGenFunction::EmitMustTailThunk(GlobalDecl GD,
   SmallVector<llvm::Value *, 8> Args(llvm::make_pointer_range(CurFn->args()));
 
   // Set the adjusted 'this' pointer.
-  const ABIArgInfo &ThisAI = CurFnInfo->arg_begin()->info;
-  if (ThisAI.isDirect()) {
-    const ABIArgInfo &RetAI = CurFnInfo->getReturnInfo();
-    int ThisArgNo = RetAI.isIndirect() && !RetAI.isSRetAfterThis() ? 1 : 0;
-    llvm::Type *ThisType = Args[ThisArgNo]->getType();
-    if (ThisType != AdjustedThisPtr->getType())
-      AdjustedThisPtr = Builder.CreateBitCast(AdjustedThisPtr, ThisType);
-    Args[ThisArgNo] = AdjustedThisPtr;
-  } else {
-    assert(ThisAI.isInAlloca() && "this is passed directly or inalloca");
-    Address ThisAddr = GetAddrOfLocalVar(CXXABIThisDecl);
-    llvm::Type *ThisType = ThisAddr.getElementType();
-    if (ThisType != AdjustedThisPtr->getType())
-      AdjustedThisPtr = Builder.CreateBitCast(AdjustedThisPtr, ThisType);
-    Builder.CreateStore(AdjustedThisPtr, ThisAddr);
-  }
+  assert(CurFnInfo->arg_begin()->info.isDirect() &&
+         "this is passed directly");
+  const ABIArgInfo &RetAI = CurFnInfo->getReturnInfo();
+  int ThisArgNo = RetAI.isIndirect() && !RetAI.isSRetAfterThis() ? 1 : 0;
+  llvm::Type *ThisType = Args[ThisArgNo]->getType();
+  if (ThisType != AdjustedThisPtr->getType())
+    AdjustedThisPtr = Builder.CreateBitCast(AdjustedThisPtr, ThisType);
+  Args[ThisArgNo] = AdjustedThisPtr;
 
   // Emit the musttail call manually.  Even if the prologue pushed cleanups, we
   // don't actually want to run them.

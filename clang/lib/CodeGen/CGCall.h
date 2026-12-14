@@ -291,9 +291,6 @@ public:
   void addFrom(const CallArgList &other) {
     llvm::append_range(*this, other);
     llvm::append_range(CleanupsToDeactivate, other.CleanupsToDeactivate);
-    assert(!(StackBase && other.StackBase) && "can't merge stackbases");
-    if (!StackBase)
-      StackBase = other.StackBase;
   }
 
   void addArgCleanupDeactivation(EHScopeStack::stable_iterator Cleanup,
@@ -308,22 +305,11 @@ public:
     return CleanupsToDeactivate;
   }
 
-  void allocateArgumentMemory(CodeGenFunction &CGF);
-  llvm::Instruction *getStackBase() const { return StackBase; }
-  void freeArgumentMemory(CodeGenFunction &CGF) const;
-
-  /// Returns if we're using an inalloca struct to pass arguments in
-  /// memory.
-  bool isUsingInAlloca() const { return StackBase; }
-
 private:
   /// Deactivate these cleanups immediately before making the call.  This
   /// is used to cleanup objects that are owned by the callee once the call
   /// occurs.
   SmallVector<CallArgCleanup, 1> CleanupsToDeactivate;
-
-  /// The stacksave call.  It dominates all of the argument evaluation.
-  llvm::CallInst *StackBase = nullptr;
 };
 
 /// FunctionArgList - Type for representing both the decl and type
