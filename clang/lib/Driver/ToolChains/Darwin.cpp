@@ -2182,22 +2182,10 @@ void AppleMachO::AddClangSystemIncludeArgs(
   if (NoStdInc || NoStdlibInc)
     return;
 
-  // Check for configure-time C include directories.
-  llvm::StringRef CIncludeDirs(C_INCLUDE_DIRS);
-  if (!CIncludeDirs.empty()) {
-    llvm::SmallVector<llvm::StringRef, 5> dirs;
-    CIncludeDirs.split(dirs, ":");
-    for (llvm::StringRef dir : dirs) {
-      llvm::StringRef Prefix =
-          llvm::sys::path::is_absolute(dir) ? "" : llvm::StringRef(Sysroot);
-      addExternCSystemInclude(DriverArgs, CC1Args, Prefix + dir);
-    }
-  } else {
-    // Otherwise, add <sysroot>/usr/include.
-    SmallString<128> P(Sysroot);
-    llvm::sys::path::append(P, "usr", "include");
-    addExternCSystemInclude(DriverArgs, CC1Args, P.str());
-  }
+  // Add <sysroot>/usr/include.
+  SmallString<128> P(Sysroot);
+  llvm::sys::path::append(P, "usr", "include");
+  addExternCSystemInclude(DriverArgs, CC1Args, P.str());
 }
 
 void DarwinClang::AddClangSystemIncludeArgs(
