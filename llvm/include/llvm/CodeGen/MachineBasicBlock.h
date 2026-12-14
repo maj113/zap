@@ -954,7 +954,7 @@ public:
     LiveIntervals *LIS;
     SlotIndexes *SI;
     MachineLoopInfo *MLI;
-    std::vector<SparseBitVector<>> *LiveOutSets = nullptr;
+    SmallVectorImpl<SparseBitVector<>> *LiveOutSets = nullptr;
   };
 
   LLVM_ABI MachineBasicBlock *
