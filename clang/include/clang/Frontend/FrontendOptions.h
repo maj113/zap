@@ -107,10 +107,10 @@ class FrontendInputFile {
   /// The file name, or "-" to read from standard input.
   std::string File;
 
-  /// The input, if it comes from a buffer rather than a file. This object
-  /// does not own the buffer, and the caller is responsible for ensuring
-  /// that it outlives any users.
-  std::optional<llvm::MemoryBufferRef> Buffer;
+  /// The input, if it comes from a buffer rather than a file (a buffer's data
+  /// is never null). This object does not own the buffer, and the caller is
+  /// responsible for ensuring that it outlives any users.
+  llvm::MemoryBufferRef Buffer;
 
   /// The kind of input, e.g., C source, AST file, LLVM IR.
   InputKind Kind;
@@ -129,9 +129,9 @@ public:
   InputKind getKind() const { return Kind; }
   bool isSystem() const { return IsSystem; }
 
-  bool isEmpty() const { return File.empty() && Buffer == std::nullopt; }
+  bool isEmpty() const { return File.empty() && !isBuffer(); }
   bool isFile() const { return !isBuffer(); }
-  bool isBuffer() const { return Buffer != std::nullopt; }
+  bool isBuffer() const { return Buffer.getBufferStart() != nullptr; }
   bool isPreprocessed() const { return Kind.isPreprocessed(); }
   bool isHeader() const { return Kind.isHeader(); }
 
@@ -142,7 +142,7 @@ public:
 
   llvm::MemoryBufferRef getBuffer() const {
     assert(isBuffer());
-    return *Buffer;
+    return Buffer;
   }
 };
 

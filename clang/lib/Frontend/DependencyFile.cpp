@@ -220,7 +220,7 @@ void DependencyFileGenerator::start(const DependencyOutputOptions &O) {
   SeenMissingHeader = false;
   InputFileIndex = 0;
   for (const auto &ExtraDep : O.ExtraDeps) {
-    if (addDependency(ExtraDep.first))
+    if (addDependency(ExtraDep.Name))
       ++InputFileIndex;
   }
 }

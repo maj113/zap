@@ -16953,12 +16953,9 @@ bool IntExprEvaluator::VisitBuiltinCallExpr(const CallExpr *E,
     auto ATMD = infer_alloc::getAllocTokenMetadata(AllocType, Info.Ctx);
     if (!ATMD)
       return Error(E, diag::note_constexpr_infer_alloc_token_no_metadata);
-    auto Mode =
-        Info.getLangOpts().AllocTokenMode.value_or(llvm::DefaultAllocTokenMode);
+    auto Mode = llvm::DefaultAllocTokenMode;
     uint64_t BitWidth = Info.Ctx.getTypeSize(Info.Ctx.getSizeType());
-    auto MaxTokensOpt = Info.getLangOpts().AllocTokenMax;
-    uint64_t MaxTokens =
-        MaxTokensOpt.value_or(0) ? *MaxTokensOpt : (~0ULL >> (64 - BitWidth));
+    uint64_t MaxTokens = ~0ULL >> (64 - BitWidth);
     auto MaybeToken = llvm::getAllocToken(Mode, *ATMD, MaxTokens);
     if (!MaybeToken)
       return Error(E, diag::note_constexpr_infer_alloc_token_unsupported_mode);

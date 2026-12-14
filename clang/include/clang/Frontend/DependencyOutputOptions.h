@@ -64,9 +64,12 @@ public:
   /// must contain at least one entry.
   std::vector<std::string> Targets;
 
-  /// A list of extra dependencies (filename and kind) to be used for every
-  /// target.
-  std::vector<std::pair<std::string, ExtraDepKind>> ExtraDeps;
+  /// An extra dependency to be used for every target.
+  struct ExtraDep {
+    std::string Name;
+    ExtraDepKind Kind;
+  };
+  SmallVector<ExtraDep, 0> ExtraDeps;
 
 public:
   DependencyOutputOptions()

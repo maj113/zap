@@ -70,7 +70,7 @@ struct LangStandard {
   const char *Description;
   unsigned Flags;
   clang::Language Language;
-  std::optional<uint32_t> Version;
+  uint32_t Version; // 0 if there is no official version code
 
 public:
   /// getName - Get the name of this standard.
@@ -82,8 +82,8 @@ public:
   /// Get the language that this standard describes.
   clang::Language getLanguage() const { return Language; }
 
-  /// Get the version code for this language standard.
-  std::optional<uint32_t> getVersion() const { return Version; }
+  /// Get the version code for this language standard, or 0 if it has none.
+  uint32_t getVersion() const { return Version; }
 
   /// Language supports '//' comments.
   bool hasLineComments() const { return Flags & LineComment; }

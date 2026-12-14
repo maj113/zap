@@ -1584,11 +1584,8 @@ static bool interp__builtin_infer_alloc_token(InterpState &S, CodePtr OpPC,
                                               const CallExpr *Call) {
   const ASTContext &ASTCtx = S.getASTContext();
   uint64_t BitWidth = ASTCtx.getTypeSize(ASTCtx.getSizeType());
-  auto Mode =
-      ASTCtx.getLangOpts().AllocTokenMode.value_or(llvm::DefaultAllocTokenMode);
-  auto MaxTokensOpt = ASTCtx.getLangOpts().AllocTokenMax;
-  uint64_t MaxTokens =
-      MaxTokensOpt.value_or(0) ? *MaxTokensOpt : (~0ULL >> (64 - BitWidth));
+  auto Mode = llvm::DefaultAllocTokenMode;
+  uint64_t MaxTokens = ~0ULL >> (64 - BitWidth);
 
   // We do not read any of the arguments; discard them.
   for (int I = Call->getNumArgs() - 1; I >= 0; --I)

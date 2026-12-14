@@ -385,8 +385,9 @@ ParseOptimizationRemark(DiagnosticsEngine &Diags, ArgList &Args,
     Result.Pattern = Pattern.str();
 
     std::string RegexError;
-    Result.Regex = std::make_shared<llvm::Regex>(Result.Pattern);
-    if (!Result.Regex->isValid(RegexError)) {
+    Result.Regex = llvm::Regex(Result.Pattern);
+    Result.HasRegex = true;
+    if (!Result.Regex.isValid(RegexError)) {
       Diags.Report(diag::err_drv_optimization_remark_pattern)
           << RegexError << A->getAsString(Args);
       return false;
@@ -413,7 +414,8 @@ ParseOptimizationRemark(DiagnosticsEngine &Diags, ArgList &Args,
       if (Result.Kind == CodeGenOptions::RK_Disabled ||
           Result.Kind == CodeGenOptions::RK_DisabledEverything) {
         Result.Pattern = "";
-        Result.Regex = nullptr;
+        Result.Regex = llvm::Regex();
+        Result.HasRegex = false;
       } else {
         InitializeResultPattern(A, ".*");
       }
@@ -577,7 +579,7 @@ bool CompilerInvocation::ParseCodeGenArgs(CodeGenOptions &Opts, ArgList &Args,
 
   for (const auto &Arg : Args.getAllArgValues(OPT_fdebug_prefix_map_EQ)) {
     auto Split = StringRef(Arg).split('=');
-    Opts.DebugPrefixMap.emplace_back(Split.first, Split.second);
+    Opts.DebugPrefixMap.push_back({Split.first.str(), Split.second.str()});
   }
 
   if (Opts.OptimizationLevel > 0 && Opts.hasReducedDebugInfo() &&
@@ -800,13 +802,11 @@ bool CompilerInvocation::ParseCodeGenArgs(CodeGenOptions &Opts, ArgList &Args,
   if (StringRef V =
           Args.getLastArgValue(OPT_fallow_runtime_check_skip_hot_cutoff_EQ);
       !V.empty()) {
+    // Validated only: nothing reads the cutoff.
     double A;
-    if (V.getAsDouble(A) || A < 0.0 || A > 1.0) {
+    if (V.getAsDouble(A) || A < 0.0 || A > 1.0)
       Diags.Report(diag::err_drv_invalid_value)
           << "-fallow-runtime-check-skip-hot-cutoff=" << V;
-    } else {
-      Opts.AllowRuntimeCheckSkipHotCutoff = A;
-    }
   }
 
   Opts.EmitVersionIdentMetadata = Args.hasFlag(OPT_Qy, OPT_Qn, true);
@@ -835,11 +835,11 @@ static bool ParseDependencyOutputArgs(DependencyOutputOptions &Opts,
 
   // -fprofile-list= dependencies.
   for (const auto &Filename : Args.getAllArgValues(OPT_fprofile_list_EQ))
-    Opts.ExtraDeps.emplace_back(Filename, EDK_ProfileList);
+    Opts.ExtraDeps.push_back({Filename, EDK_ProfileList});
 
   // Propagate the extra dependencies.
   for (const auto *A : Args.filtered(OPT_fdepfile_entry))
-    Opts.ExtraDeps.emplace_back(A->getValue(), EDK_DepFileEntry);
+    Opts.ExtraDeps.push_back({A->getValue(), EDK_DepFileEntry});
 
   // Check for invalid combinations of header-include-format
   // and header-include-filtering.
@@ -1580,8 +1580,10 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
       auto Kind = TargetCXXABI::getKind(CXXABI);
       if (!TargetCXXABI::isSupportedCXXABI(T, Kind))
         Diags.Report(diag::err_unsupported_cxx_abi) << CXXABI << T.str();
-      else
+      else {
         Opts.CXXABI = Kind;
+        Opts.HasCXXABI = true;
+      }
     }
   }
 
@@ -1600,8 +1602,7 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
 
   for (const auto &A : Args.getAllArgValues(OPT_fmacro_prefix_map_EQ)) {
     auto Split = StringRef(A).split('=');
-    Opts.MacroPrefixMap.insert(
-        {std::string(Split.first), std::string(Split.second)});
+    Opts.addMacroPrefixMapping(Split.first, Split.second);
   }
 
   Opts.UseTargetPathSeparator =

@@ -361,12 +361,12 @@ static void InitializeStandardPredefinedMacros(const TargetInfo &TI,
   //      value is, are implementation-defined.
   // (Removed in C++20.)
   if (!LangOpts.CPlusPlus) {
-    if (std::optional<uint32_t> Lang = LangOpts.getCLangStd())
-      Builder.defineMacro("__STDC_VERSION__", Twine(*Lang) + "L");
+    if (uint32_t Lang = LangOpts.getCLangStd())
+      Builder.defineMacro("__STDC_VERSION__", Twine(Lang) + "L");
   } else {
     //   -- __cplusplus
     Builder.defineMacro("__cplusplus",
-                        Twine(*LangOpts.getCPlusPlusLangStd()) + "L");
+                        Twine(LangOpts.getCPlusPlusLangStd()) + "L");
 
     //   -- __STDCPP_DEFAULT_NEW_ALIGNMENT__
     //      [C++17] An integer literal of type std::size_t whose value is the
@@ -1229,12 +1229,11 @@ void clang::InitializePreprocessor(Preprocessor &PP,
   Builder.append("# 1 \"<command line>\" 1");
 
   // Process #define's and #undef's in the order they are given.
-  for (unsigned i = 0, e = InitOpts.Macros.size(); i != e; ++i) {
-    if (InitOpts.Macros[i].second)  // isUndef
-      Builder.undefineMacro(InitOpts.Macros[i].first);
+  for (const PreprocessorOptions::MacroOpt &M : InitOpts.Macros) {
+    if (M.IsUndef)
+      Builder.undefineMacro(M.Name);
     else
-      DefineBuiltinMacro(Builder, InitOpts.Macros[i].first,
-                         PP.getDiagnostics());
+      DefineBuiltinMacro(Builder, M.Name, PP.getDiagnostics());
   }
 
   // Exit the command line and go back to <built-in> (2 is LC_LEAVE).

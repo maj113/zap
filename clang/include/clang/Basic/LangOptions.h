@@ -41,6 +41,13 @@ enum class PointerAuthenticationMode : unsigned {
   SignAndAuth
 };
 
+/// One From=To mapping of a path prefix map (-fmacro-prefix-map=,
+/// -fdebug-prefix-map=).
+struct PathPrefixMapping {
+  std::string From;
+  std::string To;
+};
+
 /// Bitfields of LangOptions, split out from LangOptions in order to ensure that
 /// this large collection of bitfields is a trivial class type.
 class LangOptionsBase {
@@ -378,12 +385,14 @@ public:
   /// A list of all -fno-builtin-* function names (e.g., memset).
   std::vector<std::string> NoBuiltinFuncs;
 
-  /// A prefix map for __FILE__, __BASE_FILE__ and __builtin_FILE().
-  std::map<std::string, std::string, std::greater<std::string>> MacroPrefixMap;
+  /// A prefix map for __FILE__, __BASE_FILE__ and __builtin_FILE(), sorted by
+  /// descending From (see addMacroPrefixMapping).
+  SmallVector<PathPrefixMapping, 0> MacroPrefixMap;
 
-  /// C++ ABI to compile with, if specified by the frontend through -fc++-abi=.
-  /// This overrides the default ABI used by the target.
-  std::optional<TargetCXXABI::Kind> CXXABI;
+  /// C++ ABI to compile with, if specified by the frontend through -fc++-abi=
+  /// (HasCXXABI). This overrides the default ABI used by the target.
+  TargetCXXABI::Kind CXXABI = TargetCXXABI::GenericItanium;
+  bool HasCXXABI = false;
 
   /// Indicates whether the front-end is explicitly told that the
   /// input is a header file (i.e. -x c-header).
@@ -409,13 +418,6 @@ public:
   bool AtomicRemoteMemory = false;
   bool AtomicFineGrainedMemory = false;
   bool AtomicIgnoreDenormalMode = false;
-
-  /// Maximum number of allocation tokens (0 = target SIZE_MAX), nullopt if none
-  /// set (use target SIZE_MAX).
-  std::optional<uint64_t> AllocTokenMax;
-
-  /// The allocation token mode.
-  std::optional<llvm::AllocTokenMode> AllocTokenMode;
 
   /// Name of the literal encoding to convert the internal encoding to.
   std::string LiteralEncoding;
@@ -542,6 +544,10 @@ public:
   /// Remap path prefix according to -fmacro-prefix-path option.
   void remapPathPrefix(SmallVectorImpl<char> &Path) const;
 
+  /// Adds -fmacro-prefix-map's From=To, unless From is already mapped (the
+  /// first mapping of a prefix wins).
+  void addMacroPrefixMapping(StringRef From, StringRef To);
+
   RoundingMode getDefaultRoundingMode() const {
     return RoundingMath ? RoundingMode::Dynamic
                         : RoundingMode::NearestTiesToEven;
@@ -554,14 +560,13 @@ public:
     return EM;
   }
 
-  /// Returns the most applicable C standard-compliant language version code.
-  /// If none could be determined, returns \ref std::nullopt.
-  std::optional<uint32_t> getCLangStd() const;
+  /// Returns the most applicable C standard-compliant language version code,
+  /// or 0 if none could be determined.
+  uint32_t getCLangStd() const;
 
-  /// Returns the most applicable C++ standard-compliant language
-  /// version code.
-  /// If none could be determined, returns \ref std::nullopt.
-  std::optional<uint32_t> getCPlusPlusLangStd() const;
+  /// Returns the most applicable C++ standard-compliant language version
+  /// code, or 0 if none could be determined.
+  uint32_t getCPlusPlusLangStd() const;
 };
 
 /// Floating point control options

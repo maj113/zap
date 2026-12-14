@@ -678,10 +678,10 @@ GetDISourceLanguageName(const CodeGenModule &CGM) {
   llvm::dwarf::SourceLanguageName LangTag;
   if (LO.CPlusPlus) {
     LangTag = llvm::dwarf::DW_LNAME_C_plus_plus;
-    LangVersion = LO.getCPlusPlusLangStd().value_or(0);
+    LangVersion = LO.getCPlusPlusLangStd();
   } else {
     LangTag = llvm::dwarf::DW_LNAME_C;
-    LangVersion = LO.getCLangStd().value_or(0);
+    LangVersion = LO.getCLangStd();
   }
 
   return llvm::DISourceLanguageName(LangTag, LangVersion);
@@ -3087,8 +3087,8 @@ llvm::DIModule *CGDebugInfo::getOrCreateModuleRef(ASTSourceDescriptor Mod,
     for (auto &M : PPOpts.Macros) {
       if (++I > 1)
         OS << " ";
-      const std::string &Macro = M.first;
-      bool Undef = M.second;
+      const std::string &Macro = M.Name;
+      bool Undef = M.IsUndef;
       OS << "\"-" << (Undef ? 'U' : 'D');
       for (char c : Macro)
         switch (c) {

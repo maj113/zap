@@ -211,7 +211,7 @@ void clang::AttachHeaderIncludeGen(Preprocessor &PP,
     // generation of Make / Ninja file dependencies for implicit includes, such
     // as sanitizer ignorelists.
     for (const auto &Header : DepOpts.ExtraDeps)
-      PrintHeaderInfo(OutputFile, Header.first, ShowDepth, 2);
+      PrintHeaderInfo(OutputFile, Header.Name, ShowDepth, 2);
     PP.addPPCallbacks(std::make_unique<HeaderIncludesCallback>(
         &PP, ShowAllHeaders, OutputFile, DepOpts, OwnsOutputFile, ShowDepth));
     break;
