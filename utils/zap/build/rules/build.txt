@@ -57,12 +57,14 @@ flags instrument:/clang:-fprofile-instr-generate=${tree}/profiles/%4m.profraw
 flags trace:/clang:-ftime-trace trace:/clang:-ftime-trace-granularity=100 debuginfo:/Z7
 # The links (every program is CRT: the entry mainCRTStartup, the shipped programs' from Entry.cpp, linked with
 # /NODEFAULTLIB, so no C runtime library is searched; the TableGen programs' the C runtime's): rpmalloc replaces the
-# allocator (-INCLUDE:malloc), the fork's code generation and lld's branch relaxation, a 10 MB stack
+# allocator (-INCLUDE:malloc), the fork's code generation and lld's branch relaxation, a 10 MB stack. --option profile
+# links without the relaxation, as the PGO releases since toolchain-2026.12.10 do: lld-link orders the functions by the
+# profile's call graph, and refuses the relaxation with an explicit function order.
 link -INCLUDE:malloc /mllvm:-enable-ipra /mllvm:-x86-ipra-nocsr=false /mllvm:-x86-function-alignment=1
-    /mllvm:-x86-internal-cc /mllvm:-align-loops=1 !debuginfo:/OPT:LLDBRANCHRELAX /INCREMENTAL:NO /subsystem:console
-    /STACK:10000000 !lto_thin:!lto_full:/Brepro lto_thin:/opt:lldlto=3 lto_full:/opt:lldlto=3 lto_thin:/opt:lldltojobs=2
-    lto_full:/opt:lldltojobs=2 lto_thin:/lldltocache:${tree}/lto.cache debuginfo:/DEBUG debuginfo:/OPT:REF
-    debuginfo:/OPT:ICF
+    /mllvm:-x86-internal-cc /mllvm:-align-loops=1 !debuginfo:!profile:/OPT:LLDBRANCHRELAX /INCREMENTAL:NO
+    /subsystem:console /STACK:10000000 !lto_thin:!lto_full:/Brepro lto_thin:/opt:lldlto=3 lto_full:/opt:lldlto=3
+    lto_thin:/opt:lldltojobs=2 lto_full:/opt:lldltojobs=2 lto_thin:/lldltocache:${tree}/lto.cache debuginfo:/DEBUG
+    debuginfo:/OPT:REF debuginfo:/OPT:ICF
 end
 if selfhost
 # Self-hosting, a Zap toolchain building Zap (--option selfhost --llvm DIR): clang's GNU driver, which a Zap
@@ -87,9 +89,9 @@ flags lto_thin:-flto=thin lto_full:-flto=full profile:-fprofile-instr-use=${out}
     trace:-ftime-trace-granularity=100 debuginfo:-g debuginfo:-gcodeview
     instrument:-fprofile-instr-generate=${tree}/profiles/%4m.profraw instrument:-fprofile-update=atomic
 link -u malloc --mllvm=-enable-ipra --mllvm=-x86-ipra-nocsr=false --mllvm=-x86-function-alignment=1
-    --mllvm=-x86-internal-cc --mllvm=-align-loops=1 !debuginfo:--branch-relax --subsystem=console --stack=10000000
-    --gc-sections --icf=all !lto_thin:!lto_full:--brepro lto_thin,lto_full:--lto-O3 lto_thin,lto_full:--threads=2
-    debuginfo:--debug
+    --mllvm=-x86-internal-cc --mllvm=-align-loops=1 !debuginfo:!profile:--branch-relax --subsystem=console
+    --stack=10000000 --gc-sections --icf=all !lto_thin:!lto_full:--brepro lto_thin,lto_full:--lto-O3
+    lto_thin,lto_full:--threads=2 debuginfo:--debug
 end
 end
 if linux
