@@ -1,0 +1,247 @@
+# Recorded by smoke.py --record: <platform>/<case>:<output>\t<size> <sha256/16>, or
+# <platform>/<case>:run\t<exit status> <standard output>.
+android-arm64/asm:asm0.o	3512 5deb8725fce48de1
+android-arm64/asm:smoke	3344 6e76ffab4aa5b0b4
+android-arm64/atomics:atomics0.o	3840 67625329e6adc79f
+android-arm64/atomics:smoke	3464 efd323eb151bcfae
+android-arm64/basic-O0:basic0.o	5224 35e769300ebf54c8
+android-arm64/basic-O0:smoke	4360 9d071f485f2ffdde
+android-arm64/basic-O2:basic0.o	4776 5eaf741bb08cf96b
+android-arm64/basic-O2:smoke	4208 d2a6b6933c215610
+android-arm64/classes:classes0.o	4184 3e0f3ac370201398
+android-arm64/classes:smoke	3824 f907a1bd8a91314e
+android-arm64/debug-O0:basic0.o	13008 a5266c7572b27d88
+android-arm64/debug-O0:smoke	8536 cd03c66318ab3615
+android-arm64/debug-O2:smoke	10680 0f8acea455355a8d
+android-arm64/debug-O2:varargs0.o	14992 59f72d327ecde129
+android-arm64/eh:classes0.o	7192 d2c89812a90ee02d
+android-arm64/lto:smoke	4360 b3bd3396386e57e2
+android-arm64/shared:lib.o	1248 c13feb57d7fabeab
+android-arm64/shared:libsmoke.so	2632 26eeae25f4261607
+android-arm64/shared:main.o	3888 9a9596ab072bed14
+android-arm64/shared:smoke	5088 b37a21f49a25aad8
+android-arm64/simd:simd0.o	3704 b260cfc598cb75b0
+android-arm64/simd:smoke	3464 5f65856cb5b99964
+android-arm64/static:lib.o	1248 c13feb57d7fabeab
+android-arm64/static:libsmoke.a	1424 452a71d076bc9bee
+android-arm64/static:main.o	3888 9a9596ab072bed14
+android-arm64/static:smoke	4608 1bb9cb646ee90cf6
+android-arm64/tls-pic:tls0.o	4728 7a60a82224ff9aed
+android-arm64/tls:smoke	3968 9ea107451a6153d4
+android-arm64/tls:tls0.o	4472 5bbd61a540f7045d
+android-arm64/varargs:smoke	4120 4d653f4b170bf8ee
+android-arm64/varargs:varargs0.o	4576 34ac4d877750b53f
+linux-arm64/asm:asm0.o	3288 aa6e6043f8b47c48
+linux-arm64/asm:smoke	3072 9ab616e07f611dc3
+linux-arm64/atomics:atomics0.o	3632 eb0b2ae78129e024
+linux-arm64/atomics:smoke	3184 61c8bf35e000219f
+linux-arm64/basic-O0:basic0.o	4984 ff9ba0de615b01de
+linux-arm64/basic-O0:smoke	4088 9b2b5675a361a07b
+linux-arm64/basic-O2:basic0.o	4560 0cd855e7ee75a3e9
+linux-arm64/basic-O2:smoke	3936 ef36b71a5f7fb4f8
+linux-arm64/classes:classes0.o	3952 9fb11218619f4293
+linux-arm64/classes:smoke	3536 74c75425db542fb2
+linux-arm64/debug-O0:basic0.o	13016 944c443384361740
+linux-arm64/debug-O0:smoke	8688 abe034ce75ad1144
+linux-arm64/debug-O2:smoke	9648 2b311885919f07f0
+linux-arm64/debug-O2:varargs0.o	13472 fa2a678ae8035b2e
+linux-arm64/eh:classes0.o	6952 58c9a9a5d6195e57
+linux-arm64/lto:smoke	4032 015f22b2f45d18d0
+linux-arm64/shared:lib.o	1032 3d9de86e3ae3347c
+linux-arm64/shared:libsmoke.so	2328 718aa92de848f044
+linux-arm64/shared:main.o	3672 45ba45807f92f033
+linux-arm64/shared:smoke	4696 4bd607e21e87c7fe
+linux-arm64/simd:simd0.o	3480 415f8fa5ebe6dc09
+linux-arm64/simd:smoke	3192 c9d170d7af59276f
+linux-arm64/static:lib.o	1032 3d9de86e3ae3347c
+linux-arm64/static:libsmoke.a	1208 830886d8eb9719b2
+linux-arm64/static:main.o	3672 45ba45807f92f033
+linux-arm64/static:smoke	4360 f825079414644be6
+linux-arm64/tls-pic:tls0.o	4504 fef51497f8a090b4
+linux-arm64/tls-pie:smoke	4624 dda9f2c6c3fac6d6
+linux-arm64/tls-pie:tls0.o	4248 8379642cce983ad7
+linux-arm64/tls:smoke	3696 50a308ca79a0fa11
+linux-arm64/tls:tls0.o	4248 8379642cce983ad7
+linux-arm64/varargs:smoke	3848 e88c51ca83b790e6
+linux-arm64/varargs:varargs0.o	4360 aedef8304030cca9
+linux-x64/asm:asm0.o	3856 a185759b66432f98
+linux-x64/asm:run	0 scaled 136\nbump 35\n
+linux-x64/asm:smoke	3800 33493d5831ab8d29
+linux-x64/atomics:atomics0.o	6104 538dcda88c8f7f7e
+linux-x64/atomics:run	0 cas 1\ncounter 1\nflag 7\nold 80\nplain 3\n
+linux-x64/atomics:smoke	5184 798c8e800060103b
+linux-x64/basic-O0:basic0.o	4664 8b16d6024ffb983a
+linux-x64/basic-O0:run	0 sum 11393\npoly 6625555501703533133\npair.a 1024\npair.b -11\npair.d*1000 44750\nfnv%1000003 657090\ndiv -301\n
+linux-x64/basic-O0:smoke	3768 e84ed6ddebf83cef
+linux-x64/basic-O2:basic0.o	9728 15e6ca46a926f45b
+linux-x64/basic-O2:run	0 sum 11393\npoly 6625555501703533133\npair.a 1024\npair.b -11\npair.d*1000 44750\nfnv%1000003 657090\ndiv -301\n
+linux-x64/basic-O2:smoke	7832 5681c60e960f7a71
+linux-x64/classes:classes0.o	3880 f786a7eb77e5d779
+linux-x64/classes:run	0 ctors 254\nareas 38\nring 510\n
+linux-x64/classes:smoke	3824 2113403601f24b64
+linux-x64/debug-O0:basic0.o	12392 56639106d9617cd3
+linux-x64/debug-O0:run	0 sum 11393\npoly 6625555501703533133\npair.a 1024\npair.b -11\npair.d*1000 44750\nfnv%1000003 657090\ndiv -301\n
+linux-x64/debug-O0:smoke	8120 1bdc1035489ea56b
+linux-x64/debug-O2:run	0 sum 123\ncount 4\n
+linux-x64/debug-O2:smoke	10896 f3ef5ee636f49ae8
+linux-x64/debug-O2:varargs0.o	14592 7684abb00ccbaaed
+linux-x64/eh:classes0.o	8696 8ead5842c964796c
+linux-x64/lto:run	0 sum 11393\npoly 6625555501703533133\npair.a 1024\npair.b -11\npair.d*1000 44750\nfnv%1000003 657090\ndiv -301\n
+linux-x64/lto:smoke	7552 6ce3958021d76f14
+linux-x64/shared:lib.o	912 0e88458cb58fb17c
+linux-x64/shared:libsmoke.so	2272 b681d83fa44c2118
+linux-x64/shared:main.o	4992 807fea0f6a873db8
+linux-x64/shared:run	0 scale 121\ntwist 256\ncounter 102\n
+linux-x64/shared:smoke	6144 0ef0f372140bf8fc
+linux-x64/simd:run	0 dot -13872\nvec 191015\n
+linux-x64/simd:simd0.o	4584 d21ed73877561b5d
+linux-x64/simd:smoke	3840 a53a19224b1845db
+linux-x64/static:lib.o	912 0e88458cb58fb17c
+linux-x64/static:libsmoke.a	1088 bd97ef08d58ece87
+linux-x64/static:main.o	4992 807fea0f6a873db8
+linux-x64/static:run	0 scale 121\ntwist 256\ncounter 102\n
+linux-x64/static:smoke	5720 81a147cd7164b58d
+linux-x64/tls-pic:tls0.o	5904 6af604a0a763746d
+linux-x64/tls-pie:run	0 counter 7\nzeroed 7\narr 50\nthread -1\n
+linux-x64/tls-pie:smoke	6128 1169434e6ad4dc34
+linux-x64/tls-pie:tls0.o	5760 e31bf8efd30b0e32
+linux-x64/tls:smoke	5208 b6f63a6334dfd3ba
+linux-x64/tls:tls0.o	5760 e31bf8efd30b0e32
+linux-x64/varargs:run	0 sum 123\ncount 4\n
+linux-x64/varargs:smoke	4608 19adce8ebd344051
+linux-x64/varargs:varargs0.o	5144 e2a4f69f629c4876
+mac-arm64/asm:asm0.o	2480 67513a078ff58ffc
+mac-arm64/asm:smoke	17072 d5bc6a4bf039e2ee
+mac-arm64/atomics:atomics0.o	2688 68776cc0d92ab09b
+mac-arm64/atomics:smoke	17120 8b9fc1b72d0cdb05
+mac-arm64/basic-O0:basic0.o	3872 6ac6743d6d77db68
+mac-arm64/basic-O0:smoke	17280 c0a0c331d276f949
+mac-arm64/basic-O2:basic0.o	3656 4a68bbfbe0655152
+mac-arm64/basic-O2:smoke	17072 f4eb0c5694389fb3
+mac-arm64/classes:classes0.o	2920 e504f81e6120e4c0
+mac-arm64/classes:smoke	17216 961c70056970a6db
+mac-arm64/debug-O0:basic0.o	9424 e90101949a8961e7
+mac-arm64/debug-O0:smoke	17792 0dc5acbf9aaf9284
+mac-arm64/debug-O2:smoke	17456 6e70e9d6418bb094
+mac-arm64/debug-O2:varargs0.o	9896 98103de644cc2e7a
+mac-arm64/eh:classes0.o	4472 eff0ab652c706734
+mac-arm64/lto:smoke	17024 1336cd1d92a26690
+mac-arm64/shared:lib.o	640 9ebe9de6763b751b
+mac-arm64/shared:libsmoke.dylib	33392 b7b99becf59b2e84
+mac-arm64/shared:main.o	2712 d1352a1553f4137f
+mac-arm64/shared:smoke	33760 f6e6aa6d4f4fec8c
+mac-arm64/simd:simd0.o	2568 f239a2362c22378c
+mac-arm64/simd:smoke	17072 d87153d9598f0c81
+mac-arm64/static:lib.o	640 9ebe9de6763b751b
+mac-arm64/static:libsmoke.a	864 fe066d9168db8bf7
+mac-arm64/static:main.o	2712 d1352a1553f4137f
+mac-arm64/static:smoke	33712 73e518f5eaf72fec
+mac-arm64/tls:tls0.o	3584 d0047c76bfa9eac9
+mac-arm64/varargs:smoke	17120 a13b16c47f7aa873
+mac-arm64/varargs:varargs0.o	2960 1915b4374b4d1df8
+mac-x64/asm:asm0.o	2928 92beea6ef4989b44
+mac-x64/asm:smoke	4456 eee4fb92ff101a01
+mac-x64/atomics:atomics0.o	4592 3484240b777a846d
+mac-x64/atomics:smoke	8600 0679786610016334
+mac-x64/basic-O0:basic0.o	3240 7134f413344a6efc
+mac-x64/basic-O0:smoke	4704 fe55cb8b32aeb255
+mac-x64/basic-O2:basic0.o	7024 303fba13a064ac4d
+mac-x64/basic-O2:smoke	8552 665f7828873c58c0
+mac-x64/classes:classes0.o	3024 f6457c7e626a4a53
+mac-x64/classes:smoke	4608 b5996773a935c01b
+mac-x64/debug-O0:basic0.o	8592 4088257044bf8aaf
+mac-x64/debug-O0:smoke	5224 6e8ff1f96516447a
+mac-x64/debug-O2:smoke	4808 d52f56837e6c3349
+mac-x64/debug-O2:varargs0.o	12632 66fdfc25424ec142
+mac-x64/eh:classes0.o	6344 71eec8d7dc0516fe
+mac-x64/lto:smoke	8512 4cafacb5d4e4447c
+mac-x64/shared:lib.o	584 f23124956d591952
+mac-x64/shared:libsmoke.dylib	8392 d741eee7718739f2
+mac-x64/shared:main.o	3896 d1aba6f7c0363bd8
+mac-x64/shared:smoke	8728 9476a0e261796b0f
+mac-x64/simd:simd0.o	3040 293c74154250f488
+mac-x64/simd:smoke	4456 f8c88f26afea47ce
+mac-x64/static:lib.o	584 f23124956d591952
+mac-x64/static:libsmoke.a	808 e9b44c7919d63d71
+mac-x64/static:main.o	3896 d1aba6f7c0363bd8
+mac-x64/static:smoke	8688 77341d7ec27bda64
+mac-x64/tls:tls0.o	4808 d4a36e2784f3385b
+mac-x64/varargs:smoke	4512 2857fff6353bd085
+mac-x64/varargs:varargs0.o	3984 f6b60807aa44f181
+win-arm64/asm:asm0.o	2062 0e56f347e72f77a1
+win-arm64/asm:smoke.exe	2560 c09634c39caf59d1
+win-arm64/atomics:atomics0.o	2630 0fd93179744f4d5d
+win-arm64/atomics:smoke.exe	2560 999eda7eff56ad5e
+win-arm64/basic-O0:basic0.o	4810 3181291626a03419
+win-arm64/basic-O0:smoke.exe	3584 819628ed03904302
+win-arm64/basic-O2:basic0.o	3737 6de103d70fa1caeb
+win-arm64/basic-O2:smoke.exe	3072 c2b4647c4248da83
+win-arm64/classes:classes0.o	2418 3a569e09f0b02274
+win-arm64/classes:smoke.exe	2560 e010549c7697e8bd
+win-arm64/debug-O0:basic0.o	11258 66713ca5a1c863dd
+win-arm64/debug-O0:smoke.exe	3584 819628ed03904302
+win-arm64/debug-O2:smoke.exe	2560 f5a94cfc7b253db2
+win-arm64/debug-O2:varargs0.o	6758 0b5a60c02d6a8e16
+win-arm64/eh:classes0.o	5437 729e67766e5df350
+win-arm64/lto:smoke.exe	3584 32859e1c2a60f552
+win-arm64/seh:seh0.o	2394 0b35de6de3f3cf82
+win-arm64/shared:lib.o	879 a3ff45c9b39698c7
+win-arm64/shared:main.o	2486 184cc56174ccbb47
+win-arm64/shared:smoke.exe	2560 c7db3d47b437e87c
+win-arm64/shared:smokelib.dll	2560 9dbe23d1b892132a
+win-arm64/simd:simd0.o	1962 cfa410627ebf63a1
+win-arm64/simd:smoke.exe	2560 8c9f14eb746c9842
+win-arm64/static:lib.o	742 e53aeadbbc024106
+win-arm64/static:main.o	2388 c2e94b1127b14149
+win-arm64/static:smoke.exe	3072 5c87d337dc557493
+win-arm64/static:smokelib.lib	1028 a035053723acdfc0
+win-arm64/tls:tls0.o	3072 76248788c55d542d
+win-arm64/varargs:smoke.exe	2560 f5a94cfc7b253db2
+win-arm64/varargs:varargs0.o	2778 2ae523d9cb53fc5b
+win-x64/asm:asm0.o	2367 54d5ddce126b963a
+win-x64/asm:run	0 scaled 136\nbump 35\n
+win-x64/asm:smoke.exe	564736 d1b37cd8787b9edc
+win-x64/atomics:atomics0.o	3108 70b138a19da5bbbc
+win-x64/atomics:run	0 cas 1\ncounter 1\nflag 7\nold 80\nplain 3\n
+win-x64/atomics:smoke.exe	564736 a47daf57a62c9136
+win-x64/basic-O0:basic0.o	7835 02add34d07254acc
+win-x64/basic-O0:run	0 sum 11393\npoly 6625555501703533133\npair.a 1024\npair.b -11\npair.d*1000 44750\nfnv%1000003 657090\ndiv -301\n
+win-x64/basic-O0:smoke.exe	566784 52745103d13cb3fd
+win-x64/basic-O2:basic0.o	7230 e5e39db617620372
+win-x64/basic-O2:run	0 sum 11393\npoly 6625555501703533133\npair.a 1024\npair.b -11\npair.d*1000 44750\nfnv%1000003 657090\ndiv -301\n
+win-x64/basic-O2:smoke.exe	567808 e9b24705050af3db
+win-x64/classes:classes0.o	7017 a6171a4a8693537e
+win-x64/classes:run	0 ctors 254\nareas 38\nring 510\n
+win-x64/classes:smoke.exe	566784 5efb21dc2baabec4
+win-x64/debug-O0:basic0.o	17587 3047c59b6900b058
+win-x64/debug-O0:run	0 sum 11393\npoly 6625555501703533133\npair.a 1024\npair.b -11\npair.d*1000 44750\nfnv%1000003 657090\ndiv -301\n
+win-x64/debug-O0:smoke.exe	566784 52745103d13cb3fd
+win-x64/debug-O2:run	0 sum 123\ncount 4\n
+win-x64/debug-O2:smoke.exe	565248 c658d2ffe1ee0527
+win-x64/debug-O2:varargs0.o	6489 c47add03081a7058
+win-x64/eh:classes0.o	9360 850b5a48f7e10492
+win-x64/eh:run	0 ctors 254\nareas 38\nring 510\ncaught 42\ndestroyed 7\n
+win-x64/eh:smoke.exe	566784 7b9b557a677daea0
+win-x64/lto:run	0 sum 11393\npoly 6625555501703533133\npair.a 1024\npair.b -11\npair.d*1000 44750\nfnv%1000003 657090\ndiv -301\n
+win-x64/lto:smoke.exe	567808 fe5c449a76f57625
+win-x64/seh:run	0 result 3\nfinally 1\n
+win-x64/seh:seh0.o	2787 0eb63ec5534e974f
+win-x64/seh:smoke.exe	564736 b0aeea4d4cdeebce
+win-x64/shared:lib.o	853 10ef309b7708c28c
+win-x64/shared:main.o	2741 93d3b47fe4d713f1
+win-x64/shared:run	0 scale 121\ntwist 256\ncounter 102\n
+win-x64/shared:smoke.exe	565248 69d0f7096f9b6fc2
+win-x64/shared:smokelib.dll	561664 69b433161bf7b8f8
+win-x64/simd:run	0 dot -13872\nvec 191015\n
+win-x64/simd:simd0.o	6132 4050b3fde451a06b
+win-x64/simd:smoke.exe	566784 17ca5ec5f1572824
+win-x64/static:lib.o	716 5c8509ff601a6bff
+win-x64/static:main.o	2718 b0d6afc6c4fe3508
+win-x64/static:run	0 scale 121\ntwist 256\ncounter 102\n
+win-x64/static:smoke.exe	565248 ec1f42afaee60b0e
+win-x64/static:smokelib.lib	1002 7b2f7fd381a0ee95
+win-x64/tls:smoke.exe	565760 f9232fda3d746e86
+win-x64/tls:tls0.o	3542 9e90e2a08f9891a7
+win-x64/varargs:run	0 sum 123\ncount 4\n
+win-x64/varargs:smoke.exe	565248 c658d2ffe1ee0527
+win-x64/varargs:varargs0.o	3581 a0eecaf48d927e9a
