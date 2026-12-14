@@ -54,6 +54,7 @@
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/SMLoc.h"
 #include "llvm/Support/SourceMgr.h"
+#include "llvm/Support/StableArray.h"
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
 #include <cassert>
@@ -61,7 +62,6 @@
 #include <climits>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <memory>
 #include <optional>
 #include <string>
@@ -76,8 +76,8 @@ MCAsmParserSemaCallback::~MCAsmParserSemaCallback() = default;
 namespace {
 
 /// Helper types for tracking macro definitions.
-typedef std::vector<AsmToken> MCAsmMacroArgument;
-typedef std::vector<MCAsmMacroArgument> MCAsmMacroArguments;
+typedef SmallVector<AsmToken, 0> MCAsmMacroArgument;
+typedef SmallVector<MCAsmMacroArgument, 4> MCAsmMacroArguments;
 
 /// Helper class for storing information about an active macro
 /// instantiation.
@@ -126,7 +126,7 @@ private:
   unsigned CurBuffer;
 
   AsmCond TheCondState;
-  std::vector<AsmCond> TheCondStack;
+  SmallVector<AsmCond, 4> TheCondStack;
 
   /// maps directive names to handler methods in parser
   /// extensions. Extensions register themselves in this map by calling
@@ -134,10 +134,10 @@ private:
   StringMap<ExtensionDirectiveHandler> ExtensionDirectiveMap;
 
   /// Stack of active macro instantiations.
-  std::vector<MacroInstantiation*> ActiveMacros;
+  SmallVector<MacroInstantiation, 4> ActiveMacros;
 
   /// List of bodies of anonymous macros.
-  std::deque<MCAsmMacro> MacroLikeBodies;
+  StableArray<MCAsmMacro> MacroLikeBodies{1u << 16};
 
   /// Boolean tracking whether macro substitution is enabled.
   unsigned MacrosEnabledFlag : 1;
@@ -766,8 +766,8 @@ AsmParser::~AsmParser() {
 
 void AsmParser::printMacroInstantiations() {
   // Print the active macro instantiation stack.
-  for (MacroInstantiation *M : reverse(ActiveMacros))
-    printMessage(M->InstantiationLoc, SourceMgr::DK_Note,
+  for (const MacroInstantiation &M : reverse(ActiveMacros))
+    printMessage(M.InstantiationLoc, SourceMgr::DK_Note,
                  "while in macro instantiation");
 }
 
@@ -957,10 +957,10 @@ bool AsmParser::Run(bool NoInitialTextSection, bool NoFinalize) {
       TheCondState.Ignore != StartingCondState.Ignore)
     printError(getTok().getLoc(), "unmatched .ifs or .elses");
   // Check to see there are no empty DwarfFile slots.
-  const auto &LineTables = getContext().getMCDwarfLineTables();
+  auto LineTables = getContext().getMCDwarfLineTables();
   if (!LineTables.empty()) {
     unsigned Index = 0;
-    for (const auto &File : LineTables.begin()->second.getMCDwarfFiles()) {
+    for (const auto &File : (*LineTables.begin())->getMCDwarfFiles()) {
       if (File.Name.empty() && Index != 0)
         printError(getTok().getLoc(), "unassigned file number: " +
                                           Twine(Index) +
@@ -2238,8 +2238,8 @@ bool AsmParser::parseAndMatchAndEmitTargetInstruction(ParseStatementInfo &Info,
     if (ActiveMacros.empty())
       Line = SrcMgr.FindLineNumber(IDLoc, CurBuffer);
     else
-      Line = SrcMgr.FindLineNumber(ActiveMacros.front()->InstantiationLoc,
-                                   ActiveMacros.front()->ExitBuffer);
+      Line = SrcMgr.FindLineNumber(ActiveMacros.front().InstantiationLoc,
+                                   ActiveMacros.front().ExitBuffer);
 
     // If we previously parsed a cpp hash file line comment then make sure the
     // current Dwarf File is for the CppHashFilename if not then emit the
@@ -2788,9 +2788,8 @@ bool AsmParser::handleMacroEntry(MCAsmMacro *M, SMLoc NameLoc) {
 
   // Create the macro instantiation object and add to the current macro
   // instantiation stack.
-  MacroInstantiation *MI = new MacroInstantiation{
-      NameLoc, CurBuffer, getTok().getLoc(), TheCondStack.size()};
-  ActiveMacros.push_back(MI);
+  ActiveMacros.push_back(
+      {NameLoc, CurBuffer, getTok().getLoc(), TheCondStack.size()});
 
   ++NumOfMacroInstantiations;
 
@@ -2804,7 +2803,7 @@ bool AsmParser::handleMacroEntry(MCAsmMacro *M, SMLoc NameLoc) {
 
 void AsmParser::handleMacroExit() {
   // Jump to the EndOfStatement we should return to, and consume it.
-  jumpToLoc(ActiveMacros.back()->ExitLoc, ActiveMacros.back()->ExitBuffer);
+  jumpToLoc(ActiveMacros.back().ExitLoc, ActiveMacros.back().ExitBuffer);
   Lex();
   // If .endm/.endr is followed by \n instead of a comment, consume it so that
   // we don't print an excess \n.
@@ -2812,7 +2811,6 @@ void AsmParser::handleMacroExit() {
     Lex();
 
   // Pop the instantiation entry.
-  delete ActiveMacros.back();
   ActiveMacros.pop_back();
 }
 
@@ -3976,7 +3974,7 @@ void AsmParser::initializeCVDefRangeTypeMap() {
 /// ::= .cv_def_range RangeStart RangeEnd (GapStart GapEnd)*, bytes*
 bool AsmParser::parseDirectiveCVDefRange() {
   SMLoc Loc;
-  std::vector<std::pair<const MCSymbol *, const MCSymbol *>> Ranges;
+  SmallVector<std::pair<const MCSymbol *, const MCSymbol *>, 4> Ranges;
   while (getLexer().is(AsmToken::Identifier)) {
     Loc = getLexer().getLoc();
     MCSymbol *GapStartSym;
@@ -4512,7 +4510,7 @@ bool AsmParser::parseDirectiveCFILLVMRegisterPair(SMLoc DirectiveLoc) {
 /// ::= .cfi_llvm_vector_registers reg, vreg0, vlane0, vreg0size,
 bool AsmParser::parseDirectiveCFILLVMVectorRegisters(SMLoc DirectiveLoc) {
   int64_t Register = 0;
-  std::vector<MCCFIInstruction::VectorRegisterWithLane> VRs;
+  SmallVector<MCCFIInstruction::VectorRegisterWithLane, 4> VRs;
 
   if (parseRegisterOrRegisterNumber(Register, DirectiveLoc) || parseComma())
     return true;
@@ -4863,7 +4861,7 @@ bool AsmParser::parseDirectiveExitMacro(StringRef Directive) {
                                                  "no current macro definition");
 
   // Exit all conditionals that are active in the current macro.
-  while (TheCondStack.size() != ActiveMacros.back()->CondStackDepth) {
+  while (TheCondStack.size() != ActiveMacros.back().CondStackDepth) {
     TheCondState = TheCondStack.back();
     TheCondStack.pop_back();
   }
@@ -5719,8 +5717,8 @@ MCAsmMacro *AsmParser::parseMacroLikeBody(SMLoc DirectiveLoc) {
   StringRef Body = StringRef(BodyStart, BodyEnd - BodyStart);
 
   // We Are Anonymous.
-  MacroLikeBodies.emplace_back(StringRef(), Body, MCAsmMacroParameters());
-  return &MacroLikeBodies.back();
+  return &MacroLikeBodies.emplace_back(StringRef(), Body,
+                                       MCAsmMacroParameters());
 }
 
 void AsmParser::instantiateMacroLikeBody(MCAsmMacro *M, SMLoc DirectiveLoc,
@@ -5732,9 +5730,8 @@ void AsmParser::instantiateMacroLikeBody(MCAsmMacro *M, SMLoc DirectiveLoc,
 
   // Create the macro instantiation object and add to the current macro
   // instantiation stack.
-  MacroInstantiation *MI = new MacroInstantiation{
-      DirectiveLoc, CurBuffer, getTok().getLoc(), TheCondStack.size()};
-  ActiveMacros.push_back(MI);
+  ActiveMacros.push_back(
+      {DirectiveLoc, CurBuffer, getTok().getLoc(), TheCondStack.size()});
 
   // Jump to the macro instantiation and prime the lexer.
   CurBuffer = SrcMgr.AddNewSourceBuffer(std::move(Instantiation), SMLoc());
