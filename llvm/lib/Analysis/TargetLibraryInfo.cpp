@@ -1153,7 +1153,7 @@ bool TargetLibraryInfoImpl::isFunctionVectorizable(StringRef funcName) const {
   if (funcName.empty())
     return false;
 
-  std::vector<VecDesc>::const_iterator I =
+  const VecDesc *I =
       llvm::lower_bound(VectorDescs, funcName, compareWithScalarFnName);
   return I != VectorDescs.end() && StringRef(I->getScalarFnName()) == funcName;
 }
@@ -1173,7 +1173,7 @@ TargetLibraryInfoImpl::getVectorMappingInfo(StringRef F, const ElementCount &VF,
   F = sanitizeFunctionName(F);
   if (F.empty())
     return nullptr;
-  std::vector<VecDesc>::const_iterator I =
+  const VecDesc *I =
       llvm::lower_bound(VectorDescs, F, compareWithScalarFnName);
   while (I != VectorDescs.end() && StringRef(I->getScalarFnName()) == F) {
     if ((I->getVectorizationFactor() == VF) && (I->isMasked() == Masked))
@@ -1243,7 +1243,7 @@ void TargetLibraryInfoImpl::getWidestVF(StringRef ScalarF,
   if (ScalarF.empty())
     return;
 
-  std::vector<VecDesc>::const_iterator I =
+  const VecDesc *I =
       llvm::lower_bound(VectorDescs, ScalarF, compareWithScalarFnName);
   while (I != VectorDescs.end() && StringRef(I->getScalarFnName()) == ScalarF) {
     ElementCount *VF =
