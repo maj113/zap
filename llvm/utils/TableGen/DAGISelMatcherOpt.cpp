@@ -263,15 +263,6 @@ static void ContractNodes(MatcherList &ML, const CodeGenDAGPatterns &CGP) {
             Pattern.getSrcPattern().NodeHasProperty(SDNPOutGlue, CGP))
           ResultsMatch = false;
 
-#if 0
-        // If the root result node defines more results than the source root
-        // node *and* has a chain or glue input, then we can't match it because
-        // it would end up replacing the extra result with the chain/glue.
-        if ((EN->hasGlue() || EN->hasChain()) &&
-            EN->getNumNonChainGlueVTs() > ...need to get no results reliably...)
-          ResultMatch = false;
-#endif
-
         if (ResultsMatch) {
           ArrayRef<ValueTypeByHwMode> VTs = EN->getVTList();
           ArrayRef<unsigned> Operands = EN->getOperandList();
@@ -545,12 +536,6 @@ static void FactorNodes(MatcherList &ML) {
   for (MatcherList &Optn : OptionsToMatch) {
     // Check to see if this breaks a series of CheckOpcodeMatchers.
     if (AllOpcodeChecks && !isa<CheckOpcodeMatcher>(Optn.front())) {
-#if 0
-      if (i > 3) {
-        errs() << "FAILING OPC #" << i << "\n";
-        Optn->dump();
-      }
-#endif
       AllOpcodeChecks = false;
     }
 
@@ -569,11 +554,6 @@ static void FactorNodes(MatcherList &ML) {
           // If the CheckType isn't at the start of the list, see if we can move
           // it there.
           !canMoveToFront(Optn, I)) {
-#if 0
-        if (i > 3 && AllTypeChecks) {
-          errs() << "FAILING TYPE #" << i << "\n";
-          Optn->dump(); }
-#endif
         AllTypeChecks = false;
       }
     }
