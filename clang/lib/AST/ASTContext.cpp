@@ -7706,8 +7706,7 @@ bool ASTContext::BlockRequiresCopying(QualType Ty,
     }
     llvm_unreachable("fell out of lifetime switch!");
   }
-  return (Ty->isBlockPointerType() || isObjCNSObjectType(Ty) ||
-          Ty->isObjCObjectPointerType());
+  return Ty->isBlockPointerType() || Ty->isObjCObjectPointerType();
 }
 
 CanQualType ASTContext::getNSUIntegerType() const {

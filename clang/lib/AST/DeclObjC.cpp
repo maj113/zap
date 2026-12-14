@@ -402,12 +402,6 @@ bool ObjCInterfaceDecl::isArcWeakrefUnavailable() const {
 }
 
 const ObjCInterfaceDecl *ObjCInterfaceDecl::isObjCRequiresPropertyDefs() const {
-  const ObjCInterfaceDecl *Class = this;
-  while (Class) {
-    if (Class->hasAttr<ObjCRequiresPropertyDefsAttr>())
-      return Class;
-    Class = Class->getSuperClass();
-  }
   return nullptr;
 }
 
@@ -834,13 +828,10 @@ void ObjCMethodDecl::getNameForDiagnostic(raw_ostream &OS,
   OS << ' ' << getSelector() << ']';
 }
 
-bool ObjCMethodDecl::isDirectMethod() const {
-  return hasAttr<ObjCDirectAttr>();
-}
+bool ObjCMethodDecl::isDirectMethod() const { return false; }
 
 bool ObjCMethodDecl::isThisDeclarationADesignatedInitializer() const {
-  return getMethodFamily() == OMF_init &&
-      hasAttr<ObjCDesignatedInitializerAttr>();
+  return false;
 }
 
 bool ObjCMethodDecl::definedInNSObject(const ASTContext &Ctx) const {
@@ -1018,22 +1009,6 @@ ObjCMethodFamily ObjCMethodDecl::getMethodFamily() const {
   if (family != static_cast<unsigned>(InvalidObjCMethodFamily))
     return family;
 
-  // Check for an explicit attribute.
-  if (const ObjCMethodFamilyAttr *attr = getAttr<ObjCMethodFamilyAttr>()) {
-    // The unfortunate necessity of mapping between enums here is due
-    // to the attributes framework.
-    switch (attr->getFamily()) {
-    case ObjCMethodFamilyAttr::OMF_None: family = OMF_None; break;
-    case ObjCMethodFamilyAttr::OMF_alloc: family = OMF_alloc; break;
-    case ObjCMethodFamilyAttr::OMF_copy: family = OMF_copy; break;
-    case ObjCMethodFamilyAttr::OMF_init: family = OMF_init; break;
-    case ObjCMethodFamilyAttr::OMF_mutableCopy: family = OMF_mutableCopy; break;
-    case ObjCMethodFamilyAttr::OMF_new: family = OMF_new; break;
-    }
-    ObjCMethodDeclBits.Family = family;
-    return family;
-  }
-
   family = getSelector().getMethodFamily();
   switch (family) {
   case OMF_None: break;
@@ -1136,9 +1111,6 @@ void ObjCMethodDecl::createImplicitParams(ASTContext &Context,
                                          &Context.Idents.get("self"), selfTy,
                                          ImplicitParamKind::ObjCSelf);
   setSelfDecl(Self);
-
-  if (selfIsConsumed)
-    Self->addAttr(NSConsumedAttr::CreateImplicit(Context));
 
   if (selfIsPseudoStrong)
     Self->setARCPseudoStrong(true);
@@ -1547,9 +1519,6 @@ bool ObjCInterfaceDecl::hasDesignatedInitializers() const {
 
 StringRef
 ObjCInterfaceDecl::getObjCRuntimeNameAsString() const {
-  if (const auto *ObjCRTName = getAttr<ObjCRuntimeNameAttr>())
-    return ObjCRTName->getMetadataName();
-
   return getName();
 }
 
@@ -1894,9 +1863,7 @@ ObjCProtocolDecl *ObjCProtocolDecl::CreateDeserialized(ASTContext &C,
   return Result;
 }
 
-bool ObjCProtocolDecl::isNonRuntimeProtocol() const {
-  return hasAttr<ObjCNonRuntimeProtocolAttr>();
-}
+bool ObjCProtocolDecl::isNonRuntimeProtocol() const { return false; }
 
 void ObjCProtocolDecl::getImpliedProtocols(
     llvm::DenseSet<const ObjCProtocolDecl *> &IPs) const {
@@ -2008,9 +1975,6 @@ void ObjCProtocolDecl::collectInheritedProtocolProperties(
 
 StringRef
 ObjCProtocolDecl::getObjCRuntimeNameAsString() const {
-  if (const auto *ObjCRTName = getAttr<ObjCRuntimeNameAttr>())
-    return ObjCRTName->getMetadataName();
-
   return getName();
 }
 

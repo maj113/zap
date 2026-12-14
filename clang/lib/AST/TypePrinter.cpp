@@ -1732,12 +1732,6 @@ void TypePrinter::printAttributedAfter(const AttributedType *T,
   if (T->getAttrKind() == attr::ObjCInertUnsafeUnretained)
     return;
 
-  // Don't print ns_returns_retained unless it had an effect.
-  if (T->getAttrKind() == attr::NSReturnsRetained &&
-      !T->getEquivalentType()->castAs<FunctionType>()
-                             ->getExtInfo().getProducesResult())
-    return;
-
   if (T->getAttrKind() == attr::LifetimeBound) {
     OS << " [[clang::lifetimebound]]";
     return;
@@ -1839,10 +1833,6 @@ void TypePrinter::printAttributedAfter(const AttributedType *T,
   case attr::PreserveNone:
   case attr::OverflowBehavior:
     llvm_unreachable("This attribute should have been handled already");
-
-  case attr::NSReturnsRetained:
-    OS << "ns_returns_retained";
-    break;
 
   // FIXME: When Sema learns to form this AttributedType, avoid printing the
   // attribute again in printFunctionProtoAfter.

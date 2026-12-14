@@ -654,10 +654,6 @@ void Parser::ParseGNUAttributeArgs(
     ParseExternalSourceSymbolAttribute(*AttrName, AttrNameLoc, Attrs, EndLoc,
                                        ScopeName, ScopeLoc, Form);
     return;
-  } else if (AttrKind == ParsedAttr::AT_ObjCBridgeRelated) {
-    ParseObjCBridgeRelatedAttribute(*AttrName, AttrNameLoc, Attrs, EndLoc,
-                                    ScopeName, ScopeLoc, Form);
-    return;
   } else if (AttrKind == ParsedAttr::AT_SwiftNewType) {
     ParseSwiftNewTypeAttribute(*AttrName, AttrNameLoc, Attrs, EndLoc, ScopeName,
                                ScopeLoc, Form);
@@ -736,10 +732,6 @@ unsigned Parser::ParseClangAttributeArgs(
   case ParsedAttr::AT_Availability:
     ParseAvailabilityAttribute(*AttrName, AttrNameLoc, Attrs, EndLoc, ScopeName,
                                ScopeLoc, Form);
-    break;
-  case ParsedAttr::AT_ObjCBridgeRelated:
-    ParseObjCBridgeRelatedAttribute(*AttrName, AttrNameLoc, Attrs, EndLoc,
-                                    ScopeName, ScopeLoc, Form);
     break;
   case ParsedAttr::AT_SwiftNewType:
     ParseSwiftNewTypeAttribute(*AttrName, AttrNameLoc, Attrs, EndLoc, ScopeName,
@@ -1532,75 +1524,6 @@ void Parser::ParseExternalSourceSymbolAttribute(
   Attrs.addNew(&ExternalSourceSymbol, SourceRange(Loc, T.getCloseLocation()),
                AttributeScopeInfo(ScopeName, ScopeLoc), Args, std::size(Args),
                Form);
-}
-
-void Parser::ParseObjCBridgeRelatedAttribute(
-    IdentifierInfo &ObjCBridgeRelated, SourceLocation ObjCBridgeRelatedLoc,
-    ParsedAttributes &Attrs, SourceLocation *EndLoc, IdentifierInfo *ScopeName,
-    SourceLocation ScopeLoc, ParsedAttr::Form Form) {
-  // Opening '('.
-  BalancedDelimiterTracker T(*this, tok::l_paren);
-  if (T.consumeOpen()) {
-    Diag(Tok, diag::err_expected) << tok::l_paren;
-    return;
-  }
-
-  // Parse the related class name.
-  if (Tok.isNot(tok::identifier)) {
-    Diag(Tok, diag::err_objcbridge_related_expected_related_class);
-    SkipUntil(tok::r_paren, StopAtSemi);
-    return;
-  }
-  IdentifierLoc *RelatedClass = ParseIdentifierLoc();
-  if (ExpectAndConsume(tok::comma)) {
-    SkipUntil(tok::r_paren, StopAtSemi);
-    return;
-  }
-
-  // Parse class method name.  It's non-optional in the sense that a trailing
-  // comma is required, but it can be the empty string, and then we record a
-  // nullptr.
-  IdentifierLoc *ClassMethod = nullptr;
-  if (Tok.is(tok::identifier)) {
-    ClassMethod = ParseIdentifierLoc();
-    if (!TryConsumeToken(tok::colon)) {
-      Diag(Tok, diag::err_objcbridge_related_selector_name);
-      SkipUntil(tok::r_paren, StopAtSemi);
-      return;
-    }
-  }
-  if (!TryConsumeToken(tok::comma)) {
-    if (Tok.is(tok::colon))
-      Diag(Tok, diag::err_objcbridge_related_selector_name);
-    else
-      Diag(Tok, diag::err_expected) << tok::comma;
-    SkipUntil(tok::r_paren, StopAtSemi);
-    return;
-  }
-
-  // Parse instance method name.  Also non-optional but empty string is
-  // permitted.
-  IdentifierLoc *InstanceMethod = nullptr;
-  if (Tok.is(tok::identifier))
-    InstanceMethod = ParseIdentifierLoc();
-  else if (Tok.isNot(tok::r_paren)) {
-    Diag(Tok, diag::err_expected) << tok::r_paren;
-    SkipUntil(tok::r_paren, StopAtSemi);
-    return;
-  }
-
-  // Closing ')'.
-  if (T.consumeClose())
-    return;
-
-  if (EndLoc)
-    *EndLoc = T.getCloseLocation();
-
-  // Record this attribute
-  Attrs.addNew(&ObjCBridgeRelated,
-               SourceRange(ObjCBridgeRelatedLoc, T.getCloseLocation()),
-               AttributeScopeInfo(ScopeName, ScopeLoc), RelatedClass,
-               ClassMethod, InstanceMethod, Form);
 }
 
 void Parser::ParseSwiftNewTypeAttribute(

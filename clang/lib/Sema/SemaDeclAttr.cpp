@@ -6626,12 +6626,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_BTFDeclTag:
     handleBTFDeclTagAttr(S, D, AL);
     break;
-  case ParsedAttr::AT_IBOutlet:
-    S.ObjC().handleIBOutlet(D, AL);
-    break;
-  case ParsedAttr::AT_IBOutletCollection:
-    S.ObjC().handleIBOutletCollection(D, AL);
-    break;
   case ParsedAttr::AT_IFunc:
     handleIFuncAttr(S, D, AL);
     break;
@@ -6793,26 +6787,7 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_ObjCOwnership:
     S.ObjC().handleOwnershipAttr(D, AL);
     break;
-  case ParsedAttr::AT_ObjCPreciseLifetime:
-    S.ObjC().handlePreciseLifetimeAttr(D, AL);
-    break;
-  case ParsedAttr::AT_ObjCBridge:
-    S.ObjC().handleBridgeAttr(D, AL);
-    break;
-  case ParsedAttr::AT_ObjCBridgeMutable:
-    S.ObjC().handleBridgeMutableAttr(D, AL);
-    break;
-  case ParsedAttr::AT_ObjCBridgeRelated:
-    S.ObjC().handleBridgeRelatedAttr(D, AL);
-    break;
-  case ParsedAttr::AT_ObjCBoxable:
-    S.ObjC().handleBoxable(D, AL);
-    break;
-  case ParsedAttr::AT_NSErrorDomain:
-    S.ObjC().handleNSErrorDomain(D, AL);
-    break;
   case ParsedAttr::AT_CFConsumed:
-  case ParsedAttr::AT_NSConsumed:
   case ParsedAttr::AT_OSConsumed:
     S.ObjC().AddXConsumedAttr(D, AL,
                               S.ObjC().parsedAttrToRetainOwnershipKind(AL),
@@ -6830,9 +6805,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
         diag::warn_ns_attribute_wrong_parameter_type,
         /*Extra Args=*/AL, /*pointer-to-OSObject-poointer*/ 3, AL.getRange());
     break;
-  case ParsedAttr::AT_NSReturnsAutoreleased:
-  case ParsedAttr::AT_NSReturnsNotRetained:
-  case ParsedAttr::AT_NSReturnsRetained:
   case ParsedAttr::AT_CFReturnsNotRetained:
   case ParsedAttr::AT_CFReturnsRetained:
   case ParsedAttr::AT_OSReturnsNotRetained:
@@ -6901,12 +6873,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
     break;
   case ParsedAttr::AT_TransparentUnion:
     handleTransparentUnionAttr(S, D, AL);
-    break;
-  case ParsedAttr::AT_ObjCNSObject:
-    S.ObjC().handleNSObject(D, AL);
-    break;
-  case ParsedAttr::AT_ObjCIndependentClass:
-    S.ObjC().handleIndependentClass(D, AL);
     break;
   case ParsedAttr::AT_Blocks:
     S.ObjC().handleBlocksAttr(D, AL);
@@ -7239,18 +7205,6 @@ void Sema::ProcessDeclAttributeList(
     Diag(AttrList.begin()->getLoc(), diag::err_attribute_weakref_without_alias)
         << cast<NamedDecl>(D);
     D->dropAttr<WeakRefAttr>();
-    return;
-  }
-
-  // Do this check after processing D's attributes because the attribute
-  // objc_method_family can change whether the given method is in the init
-  // family, and it can be applied after objc_designated_initializer. This is a
-  // bit of a hack, but we need it to be compatible with versions of clang that
-  // processed the attribute list in the wrong order.
-  if (D->hasAttr<ObjCDesignatedInitializerAttr>() &&
-      cast<ObjCMethodDecl>(D)->getMethodFamily() != OMF_init) {
-    Diag(D->getLocation(), diag::err_designated_init_attr_non_init);
-    D->dropAttr<ObjCDesignatedInitializerAttr>();
   }
 }
 

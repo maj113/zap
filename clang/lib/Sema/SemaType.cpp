@@ -137,7 +137,6 @@ static void diagnoseBadTypeAttribute(Sema &S, const ParsedAttr &attr,
 
 // Function type attributes.
 #define FUNCTION_TYPE_ATTRS_CASELIST                                           \
-  case ParsedAttr::AT_NSReturnsRetained:                                       \
   case ParsedAttr::AT_NoReturn:                                                \
   case ParsedAttr::AT_NonBlocking:                                             \
   case ParsedAttr::AT_NonAllocating:                                           \
@@ -2421,11 +2420,6 @@ QualType Sema::BuildFunctionType(QualType T,
   if (EPI.ExtParameterInfos) {
     checkExtParameterInfos(*this, ParamTypes, EPI,
                            [=](unsigned i) { return Loc; });
-  }
-
-  if (EPI.ExtInfo.getProducesResult()) {
-    // This is just a warning, so we can't fail to build if we see it.
-    ObjC().checkNSReturnsRetainedReturnType(Loc, T);
   }
 
   if (Invalid)
@@ -7096,25 +7090,6 @@ static bool handleFunctionTypeAttr(TypeProcessingState &state, ParsedAttr &attr,
     // Otherwise we can process right away.
     FunctionType::ExtInfo EI = unwrapped.get()->getExtInfo().withNoReturn(true);
     type = unwrapped.wrap(S, S.Context.adjustFunctionType(unwrapped.get(), EI));
-    return true;
-  }
-
-  // ns_returns_retained is not always a type attribute, but if we got
-  // here, we're treating it as one right now.
-  if (attr.getKind() == ParsedAttr::AT_NSReturnsRetained) {
-    if (attr.getNumArgs()) return true;
-
-    // Delay if this is not a function type.
-    if (!unwrapped.isFunctionType())
-      return false;
-
-    // Check whether the return type is reasonable.
-    if (S.ObjC().checkNSReturnsRetainedReturnType(
-            attr.getLoc(), unwrapped.get()->getReturnType()))
-      return true;
-
-    type = state.getAttributedType(
-        createSimpleAttr<NSReturnsRetainedAttr>(S.Context, attr), type, type);
     return true;
   }
 
