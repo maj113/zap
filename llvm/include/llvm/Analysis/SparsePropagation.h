@@ -14,10 +14,10 @@
 #ifndef LLVM_ANALYSIS_SPARSEPROPAGATION_H
 #define LLVM_ANALYSIS_SPARSEPROPAGATION_H
 
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/Instructions.h"
-#include <set>
 
 namespace llvm {
 
@@ -128,7 +128,7 @@ class SparseSolver {
 
   /// KnownFeasibleEdges - Entries in this set are edges which have already had
   /// PHI nodes retriggered.
-  std::set<Edge> KnownFeasibleEdges;
+  DenseSet<Edge> KnownFeasibleEdges;
 
 public:
   explicit SparseSolver(
