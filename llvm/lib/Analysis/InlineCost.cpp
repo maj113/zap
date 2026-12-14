@@ -249,9 +249,6 @@ protected:
   /// loads.
   bool EnableLoadElimination = true;
 
-  /// Whether we allow inlining for recursive call.
-  bool AllowRecursiveCall = false;
-
   SmallPtrSet<Value *, 16> LoadAddrSet;
 
   AllocaInst *getSROAArgForValueOrNull(Value *V) const {
@@ -969,13 +966,10 @@ public:
           nullptr)
       : CallAnalyzer(Callee, Call, TTI, GetAssumptionCache, GetBFI, GetTLI, PSI,
                      ORE, GetEphValuesCache),
-        ComputeFullInlineCost(Params.ComputeFullInlineCost || ORE ||
-                              isCostBenefitAnalysisEnabled()),
+        ComputeFullInlineCost(ORE || isCostBenefitAnalysisEnabled()),
         Params(Params), Threshold(Params.DefaultThreshold),
         BoostIndirectCalls(BoostIndirect), IgnoreThreshold(IgnoreThreshold),
-        CostBenefitAnalysisEnabled(isCostBenefitAnalysisEnabled()) {
-    AllowRecursiveCall = *Params.AllowRecursiveCall;
-  }
+        CostBenefitAnalysisEnabled(isCostBenefitAnalysisEnabled()) {}
 
   ~InlineCostCallAnalyzer() override = default;
   int getThreshold() const { return Threshold; }
@@ -2047,8 +2041,7 @@ bool CallAnalyzer::visitCallBase(CallBase &Call) {
     // This flag will fully abort the analysis, so don't bother with anything
     // else.
     IsRecursiveCall = true;
-    if (!AllowRecursiveCall)
-      return false;
+    return false;
   }
 
   if (isLoweredToCall(F, Call)) {
@@ -2269,7 +2262,7 @@ CallAnalyzer::analyzeBlock(BasicBlock *BB,
     using namespace ore;
     // If the visit this instruction detected an uninlinable pattern, abort.
     InlineResult IR = InlineResult::success();
-    if (IsRecursiveCall && !AllowRecursiveCall)
+    if (IsRecursiveCall)
       IR = InlineResult::failure("recursive");
     else if (ExposesReturnsTwice)
       IR = InlineResult::failure("exposes returns twice");
@@ -2696,14 +2689,9 @@ InlineCost llvm::getInlineCost(
     return llvm::InlineCost::getNever(UserDecision->getFailureReason());
   }
 
-  // If requested, make the analysis independent of any profile information by
-  // not providing the profile summary or block frequency info.
-  const bool IgnoreProfile = Params.IgnoreProfile.value_or(false);
-  function_ref<BlockFrequencyInfo &(Function &)> GetBFIForAnalysis =
-      IgnoreProfile ? nullptr : GetBFI;
   InlineCostCallAnalyzer CA(
-      *Callee, Call, Params, CallerTTI, GetAssumptionCache, GetBFIForAnalysis,
-      GetTLI, IgnoreProfile ? nullptr : PSI, ORE,
+      *Callee, Call, Params, CallerTTI, GetAssumptionCache, GetBFI, GetTLI, PSI,
+      ORE,
       /*BoostIndirect=*/true, /*IgnoreThreshold=*/false, GetEphValuesCache);
   InlineResult ShouldInline = CA.analyze();
 
