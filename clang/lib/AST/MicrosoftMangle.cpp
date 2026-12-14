@@ -682,7 +682,9 @@ void MicrosoftCXXNameMangler::mangleVariableEncoding(const VarDecl *VD) {
   //                 ::= <type> <pointee-cvr-qualifiers> # pointers, references
   // Pointers and references are odd. The type of 'int * const foo;' gets
   // mangled as 'QAHA' instead of 'PAHB', for example.
-  SourceRange SR = VD->getSourceRange();
+  // The range is only for a diagnostic. VD->getSourceRange() would end at the
+  // initializer, and a variable from a PCH would read it in just for that.
+  SourceRange SR(VD->getLocation());
   QualType Ty = VD->getType();
   if (Ty->isPointerType() || Ty->isReferenceType() ||
       Ty->isMemberPointerType()) {
