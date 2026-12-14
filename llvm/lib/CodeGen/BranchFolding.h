@@ -75,9 +75,12 @@ class TargetRegisterInfo;
       bool operator<(const MergePotentialsElt &) const;
     };
 
-    using MPIterator = std::vector<MergePotentialsElt>::iterator;
+    // Inline storage: the folder is constructed per function, so std::vector
+    // here reallocated for every function that tail-merges.
+    using MergePotentialsVector = SmallVector<MergePotentialsElt, 16>;
+    using MPIterator = MergePotentialsVector::iterator;
 
-    std::vector<MergePotentialsElt> MergePotentials;
+    MergePotentialsVector MergePotentials;
     SmallPtrSet<const MachineBasicBlock*, 2> TriedMerging;
     DenseMap<const MachineBasicBlock *, int> EHScopeMembership;
 
@@ -121,7 +124,7 @@ class TargetRegisterInfo;
         TailStartPos = Pos;
       }
     };
-    std::vector<SameTailElt> SameTails;
+    SmallVector<SameTailElt, 8> SameTails;
 
     bool AfterBlockPlacement = false;
     bool EnableTailMerge = false;
