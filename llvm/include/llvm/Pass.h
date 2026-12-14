@@ -176,10 +176,6 @@ public:
   virtual void verifyAnalysis() const;
 
 
-  // lookupPassInfo - Return the pass info object for the pass with the given
-  // argument string, or null if it is not known.
-  static const PassInfo *lookupPassInfo(StringRef Arg);
-
   // createPass - Create a object for the specified pass class,
   // or null if it is not known.
   static Pass *createPass(AnalysisID ID);

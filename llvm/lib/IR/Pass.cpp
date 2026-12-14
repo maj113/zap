@@ -116,10 +116,6 @@ bool FunctionPass::skipFunction(const Function &F) const {
   return F.hasOptNone();
 }
 
-const PassInfo *Pass::lookupPassInfo(StringRef Arg) {
-  return PassRegistry::getPassRegistry()->getPassInfo(Arg);
-}
-
 Pass *Pass::createPass(AnalysisID ID) {
   const PassInfo *PI = PassRegistry::getPassRegistry()->getPassInfo(ID);
   if (!PI)
@@ -170,14 +166,6 @@ void AnalysisUsage::setPreservesCFG() {
   // Since this transformation doesn't modify the CFG, it preserves all analyses
   // that only depend on the CFG (like dominators, loop info, etc...)
   GetCFGOnlyPasses(Preserved).enumeratePasses();
-}
-
-AnalysisUsage &AnalysisUsage::addPreserved(StringRef Arg) {
-  const PassInfo *PI = Pass::lookupPassInfo(Arg);
-  // If the pass exists, preserve it. Otherwise silently do nothing.
-  if (PI)
-    pushUnique(Preserved, PI->getTypeInfo());
-  return *this;
 }
 
 AnalysisUsage &AnalysisUsage::addRequiredID(const void *ID) {

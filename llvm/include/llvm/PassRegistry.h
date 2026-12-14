@@ -42,9 +42,6 @@ class PassRegistry {
   using MapType = DenseMap<const void *, const PassInfo *>;
   MapType PassInfoMap;
 
-  using StringMapType = StringMap<const PassInfo *>;
-  StringMapType PassInfoStringMap;
-
   std::vector<std::unique_ptr<const PassInfo>> ToFree;
 
 public:
@@ -59,10 +56,6 @@ public:
   /// getPassInfo - Look up a pass' corresponding PassInfo, indexed by the pass'
   /// type identifier (&MyPass::ID).
   LLVM_ABI const PassInfo *getPassInfo(const void *TI) const;
-
-  /// getPassInfo - Look up a pass' corresponding PassInfo, indexed by the pass'
-  /// argument string.
-  LLVM_ABI const PassInfo *getPassInfo(StringRef Arg) const;
 
   /// registerPass - Register a pass (by means of its PassInfo) with the
   /// registry.  Required in order to use the pass with a PassManager.
