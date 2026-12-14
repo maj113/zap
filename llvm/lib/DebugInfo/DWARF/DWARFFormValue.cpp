@@ -447,44 +447,11 @@ std::optional<uint64_t> DWARFFormValue::getAsUnsignedConstant() const {
   return Value.uval;
 }
 
-std::optional<int64_t> DWARFFormValue::getAsSignedConstant() const {
-  if ((!isFormClass(FC_Constant) && !isFormClass(FC_Flag)) ||
-      (Form == DW_FORM_udata &&
-       uint64_t(std::numeric_limits<int64_t>::max()) < Value.uval))
-    return std::nullopt;
-  switch (Form) {
-  case DW_FORM_data4:
-    return int32_t(Value.uval);
-  case DW_FORM_data2:
-    return int16_t(Value.uval);
-  case DW_FORM_data1:
-    return int8_t(Value.uval);
-  case DW_FORM_sdata:
-  case DW_FORM_data8:
-  default:
-    return Value.sval;
-  }
-}
-
 std::optional<ArrayRef<uint8_t>> DWARFFormValue::getAsBlock() const {
   if (!isFormClass(FC_Block) && !isFormClass(FC_Exprloc) &&
       Form != DW_FORM_data16)
     return std::nullopt;
   return ArrayRef(Value.data, Value.uval);
-}
-
-std::optional<std::string>
-DWARFFormValue::getAsFile(DILineInfoSpecifier::FileLineInfoKind Kind) const {
-  if (U == nullptr || !isFormClass(FC_Constant))
-    return std::nullopt;
-  DWARFUnit *DLU = const_cast<DWARFUnit *>(U)->getLinkedUnit();
-  if (auto *LT = DLU->getContext().getLineTableForUnit(DLU)) {
-    std::string FileName;
-    if (LT->getFileNameByIndex(Value.uval, DLU->getCompilationDir(), Kind,
-                               FileName))
-      return FileName;
-  }
-  return std::nullopt;
 }
 
 bool llvm::dwarf::doesFormBelongToClass(dwarf::Form Form, DWARFFormValue::FormClass FC,

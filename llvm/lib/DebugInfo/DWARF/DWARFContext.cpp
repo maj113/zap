@@ -185,19 +185,10 @@ class ThreadUnsafeDWARFContextState : public DWARFContext::DWARFContextState {
   DWARFUnitVector DWOUnits;
   std::optional<DenseMap<uint64_t, DWARFTypeUnit *>> DWOTypeUnits;
   std::unique_ptr<DWARFDebugAbbrev> AbbrevDWO;
-  struct DWOFile {
-    object::OwningBinary<object::ObjectFile> File;
-    std::unique_ptr<DWARFContext> Context;
-  };
-  StringMap<std::weak_ptr<DWOFile>> DWOFiles;
-  std::weak_ptr<DWOFile> DWP;
-  bool CheckedForDWP = false;
-  std::string DWPName;
 
 public:
-  ThreadUnsafeDWARFContextState(DWARFContext &DC, std::string &DWP) :
-      DWARFContext::DWARFContextState(DC),
-      DWPName(std::move(DWP)) {}
+  ThreadUnsafeDWARFContextState(DWARFContext &DC)
+      : DWARFContext::DWARFContextState(DC) {}
 
   DWARFUnitVector &getNormalUnits() override {
     if (NormalUnits.empty()) {
@@ -300,63 +291,6 @@ public:
 
   }
 
-  std::shared_ptr<DWARFContext>
-  getDWOContext(StringRef AbsolutePath) override {
-    if (auto S = DWP.lock()) {
-      DWARFContext *Ctxt = S->Context.get();
-      return std::shared_ptr<DWARFContext>(std::move(S), Ctxt);
-    }
-
-    std::weak_ptr<DWOFile> *Entry = &DWOFiles[AbsolutePath];
-
-    if (auto S = Entry->lock()) {
-      DWARFContext *Ctxt = S->Context.get();
-      return std::shared_ptr<DWARFContext>(std::move(S), Ctxt);
-    }
-
-    const DWARFObject &DObj = D.getDWARFObj();
-
-    Expected<OwningBinary<ObjectFile>> Obj = [&] {
-      if (!CheckedForDWP) {
-        SmallString<128> DWPName;
-        auto Obj = object::ObjectFile::createObjectFile(
-            this->DWPName.empty()
-                ? (DObj.getFileName() + ".dwp").toStringRef(DWPName)
-                : StringRef(this->DWPName));
-        if (Obj) {
-          Entry = &DWP;
-          return Obj;
-        } else {
-          CheckedForDWP = true;
-          // TODO: Should this error be handled (maybe in a high verbosity mode)
-          // before falling back to .dwo files?
-          consumeError(Obj.takeError());
-        }
-      }
-
-      return object::ObjectFile::createObjectFile(AbsolutePath);
-    }();
-
-    if (!Obj) {
-      // TODO: Actually report errors helpfully.
-      consumeError(Obj.takeError());
-      return nullptr;
-    }
-
-    auto S = std::make_shared<DWOFile>();
-    S->File = std::move(Obj.get());
-    // Allow multi-threaded access if there is a .dwp file as the CU index and
-    // TU index might be accessed from multiple threads.
-    bool ThreadSafe = isThreadSafe();
-    S->Context = DWARFContext::create(
-        *S->File.getBinary(), DWARFContext::ProcessDebugRelocations::Ignore,
-        nullptr, "", WithColor::defaultErrorHandler,
-        WithColor::defaultWarningHandler, ThreadSafe);
-    *Entry = S;
-    auto *Ctxt = S->Context.get();
-    return std::shared_ptr<DWARFContext>(std::move(S), Ctxt);
-  }
-
   bool isThreadSafe() const override { return false; }
 
   const DenseMap<uint64_t, DWARFTypeUnit *> &getNormalTypeUnitMap() {
@@ -394,8 +328,7 @@ class ThreadSafeState : public ThreadUnsafeDWARFContextState {
   std::recursive_mutex Mutex;
 
 public:
-  ThreadSafeState(DWARFContext &DC, std::string &DWP) :
-      ThreadUnsafeDWARFContextState(DC, DWP) {}
+  ThreadSafeState(DWARFContext &DC) : ThreadUnsafeDWARFContextState(DC) {}
 
   DWARFUnitVector &getNormalUnits() override {
     std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
@@ -430,12 +363,6 @@ public:
     std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getLineTableForUnit(U, RecoverableErrorHandler);
   }
-  std::shared_ptr<DWARFContext>
-  getDWOContext(StringRef AbsolutePath) override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
-    return ThreadUnsafeDWARFContextState::getDWOContext(AbsolutePath);
-  }
-
   bool isThreadSafe() const override { return true; }
 
   const DenseMap<uint64_t, DWARFTypeUnit *> &
@@ -455,9 +382,9 @@ DWARFContext::DWARFContext(std::unique_ptr<const DWARFObject> DObj,
       RecoverableErrorHandler(RecoverableErrorHandler),
       WarningHandler(WarningHandler), DObj(std::move(DObj)) {
         if (ThreadSafe)
-          State = std::make_unique<ThreadSafeState>(*this, DWPName);
+          State = std::make_unique<ThreadSafeState>(*this);
         else
-          State = std::make_unique<ThreadUnsafeDWARFContextState>(*this, DWPName);
+          State = std::make_unique<ThreadUnsafeDWARFContextState>(*this);
       }
 
 DWARFContext::~DWARFContext() = default;
@@ -484,36 +411,6 @@ DWARFTypeUnit *DWARFContext::getTypeUnitForHash(uint64_t Hash, bool IsDWO) {
   return State->getTypeUnitMap(IsDWO).lookup(Hash);
 }
 
-DWARFCompileUnit *DWARFContext::getDWOCompileUnitForHash(uint64_t Hash) {
-  DWARFUnitVector &DWOUnits = State->getDWOUnits(LazyParse);
-
-  if (const auto &CUI = getCUIndex()) {
-    if (const auto *R = CUI.getFromHash(Hash))
-      return dyn_cast_or_null<DWARFCompileUnit>(
-          DWOUnits.getUnitForIndexEntry(*R, DW_SECT_INFO));
-    return nullptr;
-  }
-
-  // If there's no index, just search through the CUs in the DWO - there's
-  // probably only one unless this is something like LTO - though an in-process
-  // built/cached lookup table could be used in that case to improve repeated
-  // lookups of different CUs in the DWO.
-  for (const auto &DWOCU : dwo_compile_units()) {
-    // Might not have parsed DWO ID yet.
-    if (!DWOCU->getDWOId()) {
-      if (std::optional<uint64_t> DWOId =
-              toUnsigned(DWOCU->getUnitDIE().find(DW_AT_GNU_dwo_id)))
-        DWOCU->setDWOId(*DWOId);
-      else
-        // No DWO ID?
-        continue;
-    }
-    if (DWOCU->getDWOId() == Hash)
-      return dyn_cast<DWARFCompileUnit>(DWOCU.get());
-  }
-  return nullptr;
-}
-
 const DWARFUnitIndex &DWARFContext::getCUIndex() {
   return State->getCUIndex();
 }
@@ -530,29 +427,9 @@ const DWARFDebugAbbrev *DWARFContext::getDebugAbbrevDWO() {
   return State->getDebugAbbrevDWO();
 }
 
-const DWARFDebugLine::LineTable *
-DWARFContext::getLineTableForUnit(DWARFUnit *U) {
-  Expected<const DWARFDebugLine::LineTable *> ExpectedLineTable =
-      getLineTableForUnit(U, WarningHandler);
-  if (!ExpectedLineTable) {
-    WarningHandler(ExpectedLineTable.takeError());
-    return nullptr;
-  }
-  return *ExpectedLineTable;
-}
-
 Expected<const DWARFDebugLine::LineTable *> DWARFContext::getLineTableForUnit(
     DWARFUnit *U, function_ref<void(Error)> RecoverableErrorHandler) {
   return State->getLineTableForUnit(U, RecoverableErrorHandler);
-}
-
-DWARFUnit *DWARFContext::getUnitForOffset(uint64_t Offset) {
-  return State->getNormalUnits().getUnitForOffset(Offset);
-}
-
-std::shared_ptr<DWARFContext>
-DWARFContext::getDWOContext(StringRef AbsolutePath) {
-  return State->getDWOContext(AbsolutePath);
 }
 
 static Error createError(const Twine &Reason, llvm::Error E) {
@@ -1037,13 +914,4 @@ DWARFContext::create(const object::ObjectFile &Obj,
                                         ThreadSafe);
 }
 
-uint8_t DWARFContext::getCUAddrSize() {
-  // In theory, different compile units may have different address byte
-  // sizes, but for simplicity we just use the address byte size of the
-  // first compile unit. In practice the address size field is repeated across
-  // various DWARF headers (at least in version 5) to make it easier to dump
-  // them independently, not to enable varying the address size.
-  auto CUs = compile_units();
-  return CUs.empty() ? 0 : (*CUs.begin())->getAddressByteSize();
-}
 

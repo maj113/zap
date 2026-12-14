@@ -98,26 +98,12 @@ public:
   LLVM_ABI std::optional<uint64_t> getAsDebugInfoReference() const;
   LLVM_ABI std::optional<uint64_t> getAsSignatureReference() const;
   LLVM_ABI std::optional<uint64_t> getAsUnsignedConstant() const;
-  LLVM_ABI std::optional<int64_t> getAsSignedConstant() const;
   LLVM_ABI Expected<const char *> getAsCString() const;
   LLVM_ABI std::optional<uint64_t> getAsAddress() const;
   LLVM_ABI std::optional<object::SectionedAddress>
   getAsSectionedAddress() const;
   LLVM_ABI std::optional<uint64_t> getAsSectionOffset() const;
   LLVM_ABI std::optional<ArrayRef<uint8_t>> getAsBlock() const;
-  /// Correctly extract any file paths from a form value.
-  ///
-  /// These attributes can be in the from DW_AT_decl_file or DW_AT_call_file
-  /// attributes. We need to use the file index in the correct DWARFUnit's line
-  /// table prologue, and each DWARFFormValue has the DWARFUnit the form value
-  /// was extracted from.
-  ///
-  /// \param Kind The kind of path to extract.
-  ///
-  /// \returns A valid string value on success, or std::nullopt if the form
-  /// class is not FC_Constant, or if the file index is not valid.
-  LLVM_ABI std::optional<std::string>
-  getAsFile(DILineInfoSpecifier::FileLineInfoKind Kind) const;
 
   /// Skip a form's value in \p DebugInfoData at the offset specified by
   /// \p OffsetPtr.
@@ -293,28 +279,6 @@ toSignatureReference(const std::optional<DWARFFormValue> &V) {
 inline uint64_t toSignatureReference(const std::optional<DWARFFormValue> &V,
                                      uint64_t Default) {
   return toSignatureReference(V).value_or(Default);
-}
-
-/// Take an optional DWARFFormValue and try to extract an signed constant.
-///
-/// \param V and optional DWARFFormValue to attempt to extract the value from.
-/// \returns an optional value that contains a value if the form value
-/// was valid and has a signed constant form.
-inline std::optional<int64_t> toSigned(const std::optional<DWARFFormValue> &V) {
-  if (V)
-    return V->getAsSignedConstant();
-  return std::nullopt;
-}
-
-/// Take an optional DWARFFormValue and extract a signed integer.
-///
-/// \param V and optional DWARFFormValue to attempt to extract the value from.
-/// \param Default the default value to return in case of failure.
-/// \returns the extracted signed integer value or Default if the V doesn't
-/// have a value or the form value's encoding wasn't a signed integer form.
-inline int64_t toSigned(const std::optional<DWARFFormValue> &V,
-                        int64_t Default) {
-  return toSigned(V).value_or(Default);
 }
 
 /// Take an optional DWARFFormValue and try to extract an address.

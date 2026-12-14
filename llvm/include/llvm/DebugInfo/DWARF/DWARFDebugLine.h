@@ -242,21 +242,6 @@ public:
     LLVM_ABI uint32_t lookupAddress(object::SectionedAddress Address,
                                     bool *IsApproximateLine = nullptr) const;
 
-    /// Fills the Result argument with the indices of the rows that correspond
-    /// to the address range specified by \p Address and \p Size.
-    ///
-    /// \param Address - The starting address of the range.
-    /// \param Size - The size of the address range.
-    /// \param Result - The vector to fill with row indices.
-    /// \param StmtSequenceOffset - if provided, only rows from the sequence
-    /// starting at the matching offset will be added to the result.
-    ///
-    /// Returns true if any rows were found.
-    LLVM_ABI bool lookupAddressRange(
-        object::SectionedAddress Address, uint64_t Size,
-        SmallVectorImpl<uint32_t> &Result,
-        std::optional<uint64_t> StmtSequenceOffset = std::nullopt) const;
-
     bool hasFileAtIndex(uint64_t FileIndex) const {
       return Prologue.hasFileAtIndex(FileIndex);
     }
@@ -299,21 +284,6 @@ public:
                           object::SectionedAddress Address) const;
     uint32_t lookupAddressImpl(object::SectionedAddress Address,
                                bool *IsApproximateLine = nullptr) const;
-
-    /// Fills the Result argument with the indices of the rows that correspond
-    /// to the address range specified by \p Address and \p Size.
-    ///
-    /// \param Address - The starting address of the range.
-    /// \param Size - The size of the address range.
-    /// \param Result - The vector to fill with row indices.
-    /// \param StmtSequenceOffset - if provided, only rows from the sequence
-    /// starting at the matching offset will be added to the result.
-    ///
-    /// Returns true if any rows were found.
-    bool
-    lookupAddressRangeImpl(object::SectionedAddress Address, uint64_t Size,
-                           SmallVectorImpl<uint32_t> &Result,
-                           std::optional<uint64_t> StmtSequenceOffset) const;
   };
 
   LLVM_ABI const LineTable *getLineTable(uint64_t Offset) const;
