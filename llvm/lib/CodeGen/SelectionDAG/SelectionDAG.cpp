@@ -1292,6 +1292,7 @@ void SelectionDAG::init(MachineFunction &NewMF,
                         FunctionVarLocs const *VarLocs) {
   MF = &NewMF;
   DL = &NewMF.getDataLayout();
+  OptForSizeBB = nullptr;
   TLI = getSubtarget().getTargetLowering();
   TSI = getSubtarget().getSelectionDAGInfo();
   LibInfo = LibraryInfo;
@@ -1310,7 +1311,12 @@ SelectionDAG::~SelectionDAG() {
 }
 
 bool SelectionDAG::shouldOptForSize() const {
-  return llvm::shouldOptimizeForSize(FLI->MBB->getBasicBlock(), PSI, BFI);
+  const BasicBlock *BB = FLI->MBB->getBasicBlock();
+  if (BB != OptForSizeBB || !BB) {
+    OptForSize = llvm::shouldOptimizeForSize(BB, PSI, BFI);
+    OptForSizeBB = BB;
+  }
+  return OptForSize;
 }
 
 const BasicBlock *SelectionDAG::getBasicBlock() const {

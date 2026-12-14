@@ -245,6 +245,10 @@ class SelectionDAG {
   /// MF's module data layout, cached at init: asked for on every node built
   /// and matched, and MachineFunction/Function::getDataLayout are out of line.
   const DataLayout *DL = nullptr;
+  /// shouldOptForSize's answer for OptForSizeBB (null: none cached yet); it
+  /// depends only on the block, and every combiner run of a block asks.
+  mutable const BasicBlock *OptForSizeBB = nullptr;
+  mutable bool OptForSize = false;
   LLVMContext *Context;
   CodeGenOptLevel OptLevel;
 
