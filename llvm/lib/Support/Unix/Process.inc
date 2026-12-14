@@ -34,8 +34,6 @@
 using namespace llvm;
 using namespace sys;
 
-// On Cygwin, getpagesize() returns 64k(AllocationGranularity) and
-// offset in mmap(3) should be aligned to the AllocationGranularity.
 Expected<unsigned> Process::getPageSize() {
   static const int page_size = ::getauxval(AT_PAGESZ);
   if (page_size == -1)

@@ -314,8 +314,7 @@ std::error_code rename(const Twine &from, const Twine &to) {
 }
 
 std::error_code resize_file(int FD, uint64_t Size) {
-  // Use ftruncate as a fallback. It may or may not allocate space. At least on
-  // OS X with HFS+ it does.
+  // Use ftruncate as a fallback. It may or may not allocate space.
   if (sys::RetryAfterSignal(-1, ::ftruncate, FD, Size) == -1)
     return errnoAsErrorCode();
 
@@ -596,7 +595,7 @@ static file_type direntType(dirent *Entry) {
 #if defined(DTTOIF)
   return typeForMode(DTTOIF(Entry->d_type));
 #else
-  // Other platforms such as Solaris require a stat() to get the type.
+  // Without d_type a stat() is needed to get the type.
   return file_type::type_unknown;
 #endif
 }
@@ -907,30 +906,6 @@ bool home_directory(SmallVectorImpl<char> &result) {
   return true;
 }
 
-static bool getDarwinConfDir(bool TempDir, SmallVectorImpl<char> &Result) {
-#if defined(_CS_DARWIN_USER_TEMP_DIR) && defined(_CS_DARWIN_USER_CACHE_DIR)
-  // On Darwin, use DARWIN_USER_TEMP_DIR or DARWIN_USER_CACHE_DIR.
-  // macros defined in <unistd.h> on darwin >= 9
-  int ConfName = TempDir ? _CS_DARWIN_USER_TEMP_DIR : _CS_DARWIN_USER_CACHE_DIR;
-  size_t ConfLen = confstr(ConfName, nullptr, 0);
-  if (ConfLen > 0) {
-    do {
-      Result.resize(ConfLen);
-      ConfLen = confstr(ConfName, Result.data(), Result.size());
-    } while (ConfLen > 0 && ConfLen != Result.size());
-
-    if (ConfLen > 0) {
-      assert(Result.back() == 0);
-      Result.pop_back();
-      return true;
-    }
-
-    Result.clear();
-  }
-#endif
-  return false;
-}
-
 static std::optional<std::string> getEnvTempDir() {
   // Check whether the temporary directory is specified by an environment
   // variable.
@@ -964,9 +939,6 @@ void system_temp_directory(bool ErasedOnReboot, SmallVectorImpl<char> &Result) {
       return;
     }
   }
-
-  if (getDarwinConfDir(ErasedOnReboot, Result))
-    return;
 
   const char *RequestedDir = getDefaultTempDir(ErasedOnReboot);
   Result.append(RequestedDir, RequestedDir + strlen(RequestedDir));

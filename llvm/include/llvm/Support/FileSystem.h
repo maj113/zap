@@ -591,17 +591,16 @@ enum FileAccess : unsigned {
 enum OpenFlags : unsigned {
   OF_None = 0,
 
-  /// The file should be opened in text mode on platforms like z/OS that make
-  /// this distinction.
+  /// The file should be opened in text mode. Makes no difference on Windows
+  /// and Linux.
   OF_Text = 1,
 
   /// The file should use a carriage linefeed '\r\n'. This flag should only be
   /// used with OF_Text. Only makes a difference on Windows.
   OF_CRLF = 2,
 
-  /// The file should be opened in text mode and use a carriage linefeed '\r\n'.
-  /// This flag has the same functionality as OF_Text on z/OS but adds a
-  /// carriage linefeed on Windows.
+  /// The file should be opened in text mode and use a carriage linefeed '\r\n'
+  /// on Windows.
   OF_TextWithCRLF = OF_Text | OF_CRLF,
 
   /// The file should be opened in append mode.
@@ -628,11 +627,6 @@ enum OpenFlags : unsigned {
   /// adds FILE_FLAG_BACKUP_SEMANTICS to the open flags so a handle to a
   /// directory can be obtained.
   OF_OpenDirectory = 128,
-
-  /// The file should be tagged as UTF-8 rather than the default IBM-1047
-  /// encoding. This flag should only be used with OF_Text. Only makes a
-  /// difference on z/OS.
-  OF_ForceUTF8 = 256,
 };
 
 /// Create a potentially unique file name but does not create it.
@@ -1192,8 +1186,7 @@ public:
   // On windows the information was already retrieved from the directory.
   LLVM_ABI ErrorOr<basic_file_status> status() const;
   // Get the type of this file.
-  // On most platforms (Linux/Mac/Windows/BSD), this was already retrieved.
-  // On some platforms (e.g. Solaris) this is a stat() call.
+  // On Windows and Linux, this was already retrieved.
   file_type type() const {
     if (Type != file_type::type_unknown)
       return Type;
