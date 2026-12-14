@@ -30,7 +30,6 @@
 #include <optional>
 #include <string>
 #include <utility>
-#include <variant>
 #include <vector>
 
 namespace llvm {
@@ -540,24 +539,14 @@ public:
 
   // Held in ExtraFields for most common OpTypes, exceptions follow.
   struct CommonFields {
-    unsigned Register;
-    int64_t Offset;
-    unsigned Register2;
-    unsigned AddressSpace;
-    // FIXME: Workaround for GCC7 bug with nested class used as std::variant
-    // alternative where the compiler really wants a user-defined default
-    // constructor. Once we no longer support GCC7 these constructors can be
-    // replaced with default member initializers and aggregate initialization.
-    CommonFields(unsigned Reg, int64_t Off = 0,
-                 unsigned Reg2 = std::numeric_limits<unsigned>::max(),
-                 unsigned AddrSpace = 0)
-        : Register(Reg), Offset(Off), Register2(Reg2), AddressSpace(AddrSpace) {
-    }
-    CommonFields() : CommonFields(std::numeric_limits<unsigned>::max()) {}
+    unsigned Register = ~0u;
+    int64_t Offset = 0;
+    unsigned Register2 = ~0u;
+    unsigned AddressSpace = 0;
   };
   // Held in ExtraFields when OpEscape.
   struct EscapeFields {
-    std::vector<char> Values;
+    SmallVector<char, 0> Values;
     std::string Comment;
   };
   // Held in ExtraFields when OpLabel.
@@ -578,7 +567,7 @@ public:
   /// Held in ExtraFields when OpLLVMVectorRegisters.
   struct VectorRegistersFields {
     unsigned Register;
-    std::vector<VectorRegisterWithLane> VectorRegisters;
+    SmallVector<VectorRegisterWithLane, 0> VectorRegisters;
   };
   /// Held in ExtraFields when OpLLVMVectorOffset.
   struct VectorOffsetFields {
@@ -610,20 +599,91 @@ public:
   };
 
 private:
+  /// The fields of the operations that hold only plain data.
+  union PlainFields {
+    CommonFields Common;
+    LabelFields Label;
+    RegisterPairFields RegisterPair;
+    VectorOffsetFields VectorOffset;
+    VectorRegisterMaskFields VectorRegisterMask;
+    LLVMSetRAStateFields SetRAState;
+
+    PlainFields(const CommonFields &F) : Common(F) {}
+    PlainFields(const LabelFields &F) : Label(F) {}
+    PlainFields(const RegisterPairFields &F) : RegisterPair(F) {}
+    PlainFields(const VectorOffsetFields &F) : VectorOffset(F) {}
+    PlainFields(const VectorRegisterMaskFields &F) : VectorRegisterMask(F) {}
+    PlainFields(const LLVMSetRAStateFields &F) : SetRAState(F) {}
+  };
+
   MCSymbol *Label;
-  std::variant<CommonFields, EscapeFields, LabelFields, RegisterPairFields,
-               VectorRegistersFields, VectorOffsetFields,
-               VectorRegisterMaskFields, LLVMSetRAStateFields>
-      ExtraFields;
+  /// Operation selects the member: OpEscape holds Escape,
+  /// OpLLVMVectorRegisters holds VectorRegs, the rest hold Plain.
+  union {
+    PlainFields Plain;
+    EscapeFields Escape;
+    VectorRegistersFields VectorRegs;
+  };
   OpType Operation;
   SMLoc Loc;
 
   template <class FieldsType>
-  MCCFIInstruction(OpType Op, MCSymbol *L, FieldsType &&EF, SMLoc Loc)
-      : Label(L), ExtraFields(std::forward<FieldsType>(EF)), Operation(Op),
-        Loc(Loc) {}
+  MCCFIInstruction(OpType Op, MCSymbol *L, const FieldsType &EF, SMLoc Loc)
+      : Label(L), Plain(EF), Operation(Op), Loc(Loc) {}
+  MCCFIInstruction(OpType Op, MCSymbol *L, EscapeFields &&EF, SMLoc Loc)
+      : Label(L), Escape(std::move(EF)), Operation(Op), Loc(Loc) {}
+  MCCFIInstruction(OpType Op, MCSymbol *L, VectorRegistersFields &&EF,
+                   SMLoc Loc)
+      : Label(L), VectorRegs(std::move(EF)), Operation(Op), Loc(Loc) {}
+
+  template <class Source> void constructFields(Source &&O) {
+    if (O.Operation == OpEscape)
+      new (&Escape) EscapeFields(static_cast<Source &&>(O).Escape);
+    else if (O.Operation == OpLLVMVectorRegisters)
+      new (&VectorRegs)
+          VectorRegistersFields(static_cast<Source &&>(O).VectorRegs);
+    else
+      new (&Plain) PlainFields(O.Plain);
+  }
+
+  void destroyFields() {
+    if (Operation == OpEscape)
+      Escape.~EscapeFields();
+    else if (Operation == OpLLVMVectorRegisters)
+      VectorRegs.~VectorRegistersFields();
+  }
 
 public:
+  MCCFIInstruction(const MCCFIInstruction &O)
+      : Label(O.Label), Operation(O.Operation), Loc(O.Loc) {
+    constructFields(O);
+  }
+  MCCFIInstruction(MCCFIInstruction &&O) noexcept
+      : Label(O.Label), Operation(O.Operation), Loc(O.Loc) {
+    constructFields(std::move(O));
+  }
+  MCCFIInstruction &operator=(const MCCFIInstruction &O) {
+    if (this != &O) {
+      destroyFields();
+      Label = O.Label;
+      Operation = O.Operation;
+      Loc = O.Loc;
+      constructFields(O);
+    }
+    return *this;
+  }
+  MCCFIInstruction &operator=(MCCFIInstruction &&O) noexcept {
+    if (this != &O) {
+      destroyFields();
+      Label = O.Label;
+      Operation = O.Operation;
+      Loc = O.Loc;
+      constructFields(std::move(O));
+    }
+    return *this;
+  }
+  ~MCCFIInstruction() { destroyFields(); }
+
   /// .cfi_def_cfa defines a rule for computing CFA as: take address from
   /// Register and add Offset to it.
   static MCCFIInstruction cfiDefCfa(MCSymbol *L, unsigned Register,
@@ -757,7 +817,7 @@ public:
   static MCCFIInstruction createEscape(MCSymbol *L, StringRef Vals,
                                        SMLoc Loc = {}, StringRef Comment = "") {
     return {OpEscape, L,
-            EscapeFields{std::vector<char>(Vals.begin(), Vals.end()),
+            EscapeFields{SmallVector<char, 0>(Vals.begin(), Vals.end()),
                          Comment.str()},
             Loc};
   }
@@ -788,7 +848,8 @@ public:
   createLLVMVectorRegisters(MCSymbol *L, unsigned Register,
                             ArrayRef<VectorRegisterWithLane> VectorRegisters,
                             SMLoc Loc = {}) {
-    VectorRegistersFields Extra{Register, VectorRegisters};
+    VectorRegistersFields Extra{
+        Register, SmallVector<VectorRegisterWithLane, 0>(VectorRegisters)};
     return {OpLLVMVectorRegisters, L, std::move(Extra), Loc};
   }
 
@@ -817,13 +878,9 @@ public:
     return MCCFIInstruction(OpLLVMVectorRegisterMask, L, Extra, Loc);
   }
 
-  template <class ExtraFieldsTy> ExtraFieldsTy &getExtraFields() {
-    return std::get<ExtraFieldsTy>(ExtraFields);
-  }
-
-  template <class ExtraFieldsTy> const ExtraFieldsTy &getExtraFields() const {
-    return std::get<ExtraFieldsTy>(ExtraFields);
-  }
+  /// The fields of an OpLLVMRegisterPair, OpLLVMVectorRegisters,
+  /// OpLLVMVectorOffset or OpLLVMVectorRegisterMask instruction.
+  template <class ExtraFieldsTy> const ExtraFieldsTy &getExtraFields() const;
   /// .cfi_val_offset Previous value of Register is offset Offset from the
   /// current CFA register.
   static MCCFIInstruction createValOffset(MCSymbol *L, unsigned Register,
@@ -840,17 +897,17 @@ public:
            Operation == OpSameValue || Operation == OpDefCfaRegister ||
            Operation == OpRelOffset || Operation == OpValOffset ||
            Operation == OpRegister || Operation == OpLLVMDefAspaceCfa);
-    return std::get<CommonFields>(ExtraFields).Register;
+    return Plain.Common.Register;
   }
 
   unsigned getRegister2() const {
     assert(Operation == OpRegister);
-    return std::get<CommonFields>(ExtraFields).Register2;
+    return Plain.Common.Register2;
   }
 
   unsigned getAddressSpace() const {
     assert(Operation == OpLLVMDefAspaceCfa);
-    return std::get<CommonFields>(ExtraFields).AddressSpace;
+    return Plain.Common.AddressSpace;
   }
 
   int64_t getOffset() const {
@@ -858,41 +915,68 @@ public:
            Operation == OpRelOffset || Operation == OpDefCfaOffset ||
            Operation == OpAdjustCfaOffset || Operation == OpGnuArgsSize ||
            Operation == OpValOffset || Operation == OpLLVMDefAspaceCfa);
-    return std::get<CommonFields>(ExtraFields).Offset;
+    return Plain.Common.Offset;
   }
 
   unsigned getRASignState() const {
     assert(Operation == OpLLVMSetRAState);
-    return std::get<LLVMSetRAStateFields>(ExtraFields).State;
+    return Plain.SetRAState.State;
   }
 
   MCSymbol *getRASignSymbol() const {
     assert(Operation == OpLLVMSetRAState);
-    return std::get<LLVMSetRAStateFields>(ExtraFields).PACSym;
+    return Plain.SetRAState.PACSym;
   }
 
   int64_t getRASignOffset() const {
     assert(Operation == OpLLVMSetRAState);
-    return std::get<LLVMSetRAStateFields>(ExtraFields).Offset;
+    return Plain.SetRAState.Offset;
   }
 
   MCSymbol *getCfiLabel() const {
     assert(Operation == OpLabel);
-    return std::get<LabelFields>(ExtraFields).CfiLabel;
+    return Plain.Label.CfiLabel;
   }
 
   StringRef getValues() const {
     assert(Operation == OpEscape);
-    auto &Values = std::get<EscapeFields>(ExtraFields).Values;
-    return StringRef(&Values[0], Values.size());
+    return StringRef(Escape.Values.data(), Escape.Values.size());
   }
 
   StringRef getComment() const {
     assert(Operation == OpEscape);
-    return std::get<EscapeFields>(ExtraFields).Comment;
+    return Escape.Comment;
   }
   SMLoc getLoc() const { return Loc; }
 };
+
+template <>
+inline const MCCFIInstruction::RegisterPairFields &
+MCCFIInstruction::getExtraFields() const {
+  assert(Operation == OpLLVMRegisterPair);
+  return Plain.RegisterPair;
+}
+
+template <>
+inline const MCCFIInstruction::VectorRegistersFields &
+MCCFIInstruction::getExtraFields() const {
+  assert(Operation == OpLLVMVectorRegisters);
+  return VectorRegs;
+}
+
+template <>
+inline const MCCFIInstruction::VectorOffsetFields &
+MCCFIInstruction::getExtraFields() const {
+  assert(Operation == OpLLVMVectorOffset);
+  return Plain.VectorOffset;
+}
+
+template <>
+inline const MCCFIInstruction::VectorRegisterMaskFields &
+MCCFIInstruction::getExtraFields() const {
+  assert(Operation == OpLLVMVectorRegisterMask);
+  return Plain.VectorRegisterMask;
+}
 
 struct MCDwarfFrameInfo {
   MCDwarfFrameInfo() = default;
@@ -901,7 +985,7 @@ struct MCDwarfFrameInfo {
   MCSymbol *End = nullptr;
   const MCSymbol *Personality = nullptr;
   const MCSymbol *Lsda = nullptr;
-  std::vector<MCCFIInstruction> Instructions;
+  SmallVector<MCCFIInstruction, 0> Instructions;
   unsigned CurrentCfaRegister = 0;
   unsigned RememberStateDepth = 0;
   unsigned PersonalityEncoding = 0;
