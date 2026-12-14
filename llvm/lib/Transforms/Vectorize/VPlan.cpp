@@ -1145,7 +1145,7 @@ void VPUser::replaceUsesOfWith(VPValue *From, VPValue *To) {
 }
 
 bool LoopVectorizationPlanner::getDecisionAndClampRange(
-    const std::function<bool(ElementCount)> &Predicate, VFRange &Range) {
+    function_ref<bool(ElementCount)> Predicate, VFRange &Range) {
   assert(!Range.isEmpty() && "Trying to test an empty VF range.");
   bool PredicateAtRangeStart = Predicate(Range.Start);
 

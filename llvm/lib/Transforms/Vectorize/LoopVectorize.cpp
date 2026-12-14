@@ -5732,8 +5732,9 @@ void LoopVectorizationPlanner::addReductionResultComputation(
       // operands via Substitutions.
       DenseMap<VPValue *, VPValue *> Substitutions = {{AnyOfSelect, NewExiting},
                                                       {PhiR, NewPhiR}};
-      std::function<void(VPSingleDefRecipe *)> CloneChain =
-          [&](VPSingleDefRecipe *Old) {
+      // The clone recurses through CloneChain, which refers to the lambda.
+      function_ref<void(VPSingleDefRecipe *)> CloneChain;
+      auto CloneChainImpl = [&](VPSingleDefRecipe *Old) {
             if (Substitutions.contains(Old))
               return;
             SmallVector<VPValue *> NewOps;
@@ -5755,6 +5756,7 @@ void LoopVectorizationPlanner::addReductionResultComputation(
             New->insertBefore(Old);
             Substitutions[Old] = New;
           };
+      CloneChain = CloneChainImpl;
 
       if (OrigExitingVPV != AnyOfSelect) {
         CloneChain(cast<VPSingleDefRecipe>(OrigExitingVPV));
