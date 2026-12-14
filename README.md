@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<h3 align="center">A lean, fast C and C++ toolchain. LLVM, cut to what compiles.</h3>
+<h3 align="center">LLVM, without the parts you don't ship. A lean, fast C and C++ toolchain.</h3>
 
 <p align="center">clang, lld and the build tool for x86-64 and AArch64, on Windows and Linux, in half the size.</p>
 
@@ -25,11 +25,18 @@
   <a href="#building-zap">Building Zap</a>
 </p>
 
-Zap is a performance-first hard fork of LLVM. It keeps what a C and C++ toolchain needs, a compiler (`clang`), a
-linker for every object format (`lld`), an archiver and the profile merger, for two architectures and three formats,
-and removes everything else. What is left is tuned for speed and memory, and it ships as one small archive with no
-runtime dependencies of its own. LLVM is the donor, not the authority: Zap keeps no LLVM API, ABI, IR or bitcode
-compatibility.
+Zap is still LLVM: the same clang and lld, forked from LLVM 24, with the same diagnostics, the same command lines
+and LLVM's code generation (plus a few measured improvements). What it drops is everything a C and C++ toolchain for
+x86-64 and AArch64 never runs: 30-year-old architectures, GPU and scripting-language back ends, the JIT, the tool
+zoo, the test suites and the build system that carry them. What is left is 2.8 million lines instead of 51 million,
+so the common code (the optimizer, the code generator, the front end) is small enough to read, change and rebuild in
+minutes, without keeping a dozen dead targets compiling. That makes Zap a place to experiment on the parts every C
+and C++ user actually runs.
+
+The other half of the work is speed. The tools start in a few milliseconds, carry no C runtime, import two
+Windows DLLs, and run compiles in resident worker processes; the release is built with LTO and a profile of real
+builds. LLVM is the donor, not the authority: Zap keeps no LLVM API, ABI, IR or bitcode compatibility, and takes
+upstream fixes by porting them.
 
 ## Install
 
@@ -89,9 +96,9 @@ zap-build --format                    # the newest rules format this zap-build r
 
 ## Why Zap?
 
-- **Half the size, two imports.** `clang.exe` is 50 MB and `lld.exe` 35 MB, about half of a stock LLVM build of
-  the same version. On Windows every tool imports `kernel32` and `ntdll` and nothing else: no C runtime, no
-  `advapi32`, no COM. On Linux they need `libc.so.6` alone.
+- **Half the size, two imports.** `clang.exe` is 50 MB and `lld.exe` 35 MB, against 98.5 MB and 63.8 MB for the
+  LLVM 24 build it forked from. On Windows every tool imports `kernel32` and `ntdll` and nothing else: no C
+  runtime, no `advapi32`, no COM. On Linux they need `libc.so.6` alone, from glibc 2.34 on.
 - **Fast where builds spend their time.** The release toolchain is built with ThinLTO and a profile of real
   compiles (PGO). A full build of a 1,300-file C++23 project takes **27% fewer cycles** and **41% less wall time**
   than with the LLVM it forked from, with byte-identical output.
@@ -101,8 +108,13 @@ zap-build --format                    # the newest rules format this zap-build r
   same bytes as a serial link; the big links of the benchmark below finish 24–34% sooner.
 - **Precompiled headers that pay.** A PCH instantiates its templates once at build time, and a PCH user resolves the
   headers inside it without touching the disk.
-- **Small codebase.** About 2.8 million lines, down from 51 million at the fork point: what a C and C++ toolchain
-  for two architectures needs, and the code is being moved off the STL onto arenas, counted arrays and flat tables.
+- **Small codebase, fast to hack on.** About 2.8 million lines in 4,300 files, down from 51 million in 190,000 at
+  the fork point. No CMake and no configure step: `zap-build` builds the whole toolchain from plain rules files,
+  incrementally, with the same compile workers it ships. The code is being moved off the STL onto arenas, counted
+  arrays and flat tables.
+- **Checked against LLVM, not just tested.** Every change is gated on byte-identical output for a large C++23
+  application on three targets, a smoke suite across COFF, ELF and Mach-O, and a differential test: 8,000 random
+  programs at -O0/-O2/-Oz, with and without LTO, on x86-64 and AArch64, agree with the LLVM toolchain Zap forked from.
 
 ## Numbers
 
