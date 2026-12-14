@@ -31,9 +31,9 @@ using namespace clang;
 
 namespace {
 struct DepCollectorPPCallbacks : public PPCallbacks {
-  DependencyCollector &DepCollector;
+  DependencyFileGenerator &DepCollector;
   Preprocessor &PP;
-  DepCollectorPPCallbacks(DependencyCollector &L, Preprocessor &PP)
+  DepCollectorPPCallbacks(DependencyFileGenerator &L, Preprocessor &PP)
       : DepCollector(L), PP(PP) {}
 
   void LexedFileChanged(FileID FID, LexedFileChangeReason Reason,
@@ -138,9 +138,9 @@ struct DepCollectorPPCallbacks : public PPCallbacks {
 };
 
 struct DepCollectorASTListener : public ASTReaderListener {
-  DependencyCollector &DepCollector;
+  DependencyFileGenerator &DepCollector;
   FileManager &FileMgr;
-  DepCollectorASTListener(DependencyCollector &L, FileManager &FileMgr)
+  DepCollectorASTListener(DependencyFileGenerator &L, FileManager &FileMgr)
       : DepCollector(L), FileMgr(FileMgr) {}
   bool needsInputFileVisitation() override { return true; }
   bool needsSystemInputFileVisitation() override {
@@ -172,17 +172,29 @@ struct DepCollectorASTListener : public ASTReaderListener {
 };
 } // end anonymous namespace
 
-void DependencyCollector::maybeAddDependency(StringRef Filename,
-                                             bool FromModule, bool IsSystem,
-                                             bool IsModuleFile,
-                                             bool IsDirectModuleImport,
-                                             bool IsMissing) {
-  if (sawDependency(Filename, FromModule, IsSystem, IsModuleFile,
-                    IsDirectModuleImport, IsMissing))
-    addDependency(Filename);
+static bool isSpecialFilename(StringRef Filename) {
+  return Filename == "<built-in>";
 }
 
-bool DependencyCollector::addDependency(StringRef Filename) {
+void DependencyFileGenerator::maybeAddDependency(StringRef Filename,
+                                                 bool FromModule, bool IsSystem,
+                                                 bool IsModuleFile,
+                                                 bool IsDirectModuleImport,
+                                                 bool IsMissing) {
+  if (IsMissing) {
+    // Handle the case of missing file from an inclusion directive.
+    if (!Opts->AddMissingHeaderDeps) {
+      SeenMissingHeader = true;
+      return;
+    }
+  } else if (IsModuleFile || isSpecialFilename(Filename) ||
+             (IsSystem && !Opts->IncludeSystemHeaders)) {
+    return;
+  }
+  addDependency(Filename);
+}
+
+bool DependencyFileGenerator::addDependency(StringRef Filename) {
   StringRef SearchPath;
 #ifdef _WIN32
   // Make the search insensitive to case and separators.
@@ -196,41 +208,25 @@ bool DependencyCollector::addDependency(StringRef Filename) {
 #endif
 
   if (Seen.insert(SearchPath).second) {
-    Dependencies.push_back(std::string(Filename));
+    Dependencies.push_back(Names.copy(Filename));
     return true;
   }
   return false;
 }
 
-static bool isSpecialFilename(StringRef Filename) {
-  return Filename == "<built-in>";
-}
-
-bool DependencyCollector::sawDependency(StringRef Filename, bool FromModule,
-                                        bool IsSystem, bool IsModuleFile,
-                                        bool IsDirectModuleImport,
-                                        bool IsMissing) {
-  return !isSpecialFilename(Filename) &&
-         (needSystemDependencies() || !IsSystem);
-}
-
-DependencyCollector::~DependencyCollector() { }
-void DependencyCollector::attachToPreprocessor(Preprocessor &PP) {
-  PP.addPPCallbacks(std::make_unique<DepCollectorPPCallbacks>(*this, PP));
-}
-void DependencyCollector::attachToASTReader(ASTReader &R) {
+void DependencyFileGenerator::attachToASTReader(ASTReader &R) {
   R.addListener(
       std::make_unique<DepCollectorASTListener>(*this, R.getFileManager()));
 }
 
-DependencyFileGenerator::DependencyFileGenerator(
-    const DependencyOutputOptions &Opts)
-    : OutputFile(Opts.OutputFile), Targets(Opts.Targets),
-      IncludeSystemHeaders(Opts.IncludeSystemHeaders),
-      PhonyTarget(Opts.UsePhonyTargets),
-      AddMissingHeaderDeps(Opts.AddMissingHeaderDeps), SeenMissingHeader(false),
-      OutputFormat(Opts.OutputFormat), InputFileIndex(0) {
-  for (const auto &ExtraDep : Opts.ExtraDeps) {
+void DependencyFileGenerator::start(const DependencyOutputOptions &O) {
+  Opts = &O;
+  Seen.clear();
+  Dependencies.clear();
+  Names.reset();
+  SeenMissingHeader = false;
+  InputFileIndex = 0;
+  for (const auto &ExtraDep : O.ExtraDeps) {
     if (addDependency(ExtraDep.first))
       ++InputFileIndex;
   }
@@ -238,56 +234,26 @@ DependencyFileGenerator::DependencyFileGenerator(
 
 void DependencyFileGenerator::attachToPreprocessor(Preprocessor &PP) {
   // Disable the "file not found" diagnostic if the -MG option was given.
-  if (AddMissingHeaderDeps)
+  if (Opts->AddMissingHeaderDeps)
     PP.SetSuppressIncludeNotFoundError(true);
-
-  DependencyCollector::attachToPreprocessor(PP);
-}
-
-bool DependencyFileGenerator::sawDependency(StringRef Filename, bool FromModule,
-                                            bool IsSystem, bool IsModuleFile,
-                                            bool IsDirectModuleImport,
-                                            bool IsMissing) {
-  if (IsMissing) {
-    // Handle the case of missing file from an inclusion directive.
-    if (AddMissingHeaderDeps)
-      return true;
-    SeenMissingHeader = true;
-    return false;
-  }
-  if (IsModuleFile)
-    return false;
-
-  if (isSpecialFilename(Filename))
-    return false;
-
-  if (IncludeSystemHeaders)
-    return true;
-
-  return !IsSystem;
+  PP.addPPCallbacks(std::make_unique<DepCollectorPPCallbacks>(*this, PP));
 }
 
 void DependencyFileGenerator::finishedMainFile(DiagnosticsEngine &Diags) {
-  outputDependencyFile(Diags);
-}
-
-void DependencyFileGenerator::outputDependencyFile(DiagnosticsEngine &Diags) {
   if (SeenMissingHeader) {
-    llvm::sys::fs::remove(OutputFile);
+    llvm::sys::fs::remove(Opts->OutputFile);
     return;
   }
 
   std::error_code EC;
-  llvm::raw_fd_ostream OS(OutputFile, EC, llvm::sys::fs::OF_TextWithCRLF);
+  llvm::raw_fd_ostream OS(Opts->OutputFile, EC,
+                          llvm::sys::fs::OF_TextWithCRLF);
   if (EC) {
-    Diags.Report(diag::err_fe_error_opening) << OutputFile << EC.message();
+    Diags.Report(diag::err_fe_error_opening)
+        << Opts->OutputFile << EC.message();
     return;
   }
-
-  outputDependencyFile(OS);
-}
-
-void DependencyFileGenerator::outputDependencyFile(llvm::raw_ostream &OS) {
-  clang::printMakeDependencyFile(OS, Targets, getDependencies(), OutputFormat,
-                                 PhonyTarget, InputFileIndex);
+  clang::printMakeDependencyFile(OS, Opts->Targets, Dependencies,
+                                 Opts->OutputFormat, Opts->UsePhonyTargets,
+                                 InputFileIndex);
 }
