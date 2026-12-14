@@ -181,12 +181,6 @@ public:
     return Entry->NonNullPointers->count(V);
   }
 
-  /// clear - Empty the cache.
-  void clear() {
-    BlockCache.clear();
-    ValueHandles.clear();
-  }
-
   /// Inform the cache that a given value has been deleted.
   void eraseValue(Value *V);
 
