@@ -14393,8 +14393,7 @@ static bool canFoldStoreIntoLibCallOutputPointers(StoreSDNode *StoreNode,
 
 bool TargetLowering::expandMultipleResultFPLibCall(
     SelectionDAG &DAG, RTLIB::Libcall LC, SDNode *Node,
-    SmallVectorImpl<SDValue> &Results,
-    std::optional<unsigned> CallRetResNo) const {
+    SmallVectorImpl<SDValue> &Results, unsigned CallRetResNo) const {
   if (LC == RTLIB::UNKNOWN_LIBCALL)
     return false;
 
@@ -14470,8 +14469,8 @@ bool TargetLowering::expandMultipleResultFPLibCall(
     Args.emplace_back(Mask, MaskVT.getTypeForEVT(Ctx));
   }
 
-  Type *RetType = CallRetResNo.has_value()
-                      ? Node->getValueType(*CallRetResNo).getTypeForEVT(Ctx)
+  Type *RetType = CallRetResNo != NoCallRetResult
+                      ? Node->getValueType(CallRetResNo).getTypeForEVT(Ctx)
                       : Type::getVoidTy(Ctx);
   SDValue InChain = StoresInChain ? StoresInChain : DAG.getEntryNode();
   SDValue Callee =
