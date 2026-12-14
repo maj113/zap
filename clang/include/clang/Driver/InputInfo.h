@@ -88,17 +88,6 @@ public:
     assert(isInputArg() && "Invalid accessor.");
     return *Data.InputArg;
   }
-
-  /// getAsString - Return a string name for this input, for
-  /// debugging.
-  std::string getAsString() const {
-    if (isFilename())
-      return std::string("\"") + getFilename() + '"';
-    else if (isInputArg())
-      return "(input arg)";
-    else
-      return "(nothing)";
-  }
 };
 
 } // end namespace driver
