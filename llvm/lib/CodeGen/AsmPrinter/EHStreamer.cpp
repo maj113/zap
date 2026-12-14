@@ -29,7 +29,6 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
-#include <vector>
 
 using namespace llvm;
 
@@ -40,7 +39,7 @@ EHStreamer::~EHStreamer() = default;
 /// How many leading type ids two landing pads have in common.
 unsigned EHStreamer::sharedTypeIDs(const LandingPadInfo *L,
                                    const LandingPadInfo *R) {
-  const std::vector<int> &LIds = L->TypeIds, &RIds = R->TypeIds;
+  ArrayRef<int> LIds = L->TypeIds, RIds = R->TypeIds;
   return std::mismatch(LIds.begin(), LIds.end(), RIds.begin(), RIds.end())
              .first -
          LIds.begin();
@@ -75,7 +74,7 @@ void EHStreamer::computeActionsTable(
   // output using a fixed width encoding.  FilterOffsets[i] holds the byte
   // offset corresponding to FilterIds[i].
 
-  const std::vector<unsigned> &FilterIds = Asm->MF->getFilterIds();
+  ArrayRef<unsigned> FilterIds = Asm->MF->getFilterIds();
   SmallVector<int, 16> FilterOffsets;
   FilterOffsets.reserve(FilterIds.size());
   int Offset = -1;
@@ -92,7 +91,7 @@ void EHStreamer::computeActionsTable(
   const LandingPadInfo *PrevLPI = nullptr;
 
   for (const LandingPadInfo *LPI : LandingPads) {
-    const std::vector<int> &TypeIds = LPI->TypeIds;
+    ArrayRef<int> TypeIds = LPI->TypeIds;
     unsigned NumShared = PrevLPI ? sharedTypeIDs(LPI, PrevLPI) : 0;
     unsigned SizeSiteActions = 0; // Total size of all entries for a landingpad
 
@@ -384,9 +383,9 @@ void EHStreamer::computeCallSiteTable(
 /// Returns the starting symbol of an exception table.
 MCSymbol *EHStreamer::emitExceptionTable() {
   const MachineFunction *MF = Asm->MF;
-  const std::vector<const GlobalValue *> &TypeInfos = MF->getTypeInfos();
-  const std::vector<unsigned> &FilterIds = MF->getFilterIds();
-  const std::vector<LandingPadInfo> &PadInfos = MF->getLandingPads();
+  ArrayRef<const GlobalValue *> TypeInfos = MF->getTypeInfos();
+  ArrayRef<unsigned> FilterIds = MF->getFilterIds();
+  ArrayRef<LandingPadInfo> PadInfos = MF->getLandingPads();
 
   // Sort the landing pads in order of their type ids.  This is used to fold
   // duplicate actions.
@@ -812,8 +811,8 @@ MCSymbol *EHStreamer::emitExceptionTable() {
 
 void EHStreamer::emitTypeInfos(unsigned TTypeEncoding, MCSymbol *TTBaseLabel) {
   const MachineFunction *MF = Asm->MF;
-  const std::vector<const GlobalValue *> &TypeInfos = MF->getTypeInfos();
-  const std::vector<unsigned> &FilterIds = MF->getFilterIds();
+  ArrayRef<const GlobalValue *> TypeInfos = MF->getTypeInfos();
+  ArrayRef<unsigned> FilterIds = MF->getFilterIds();
 
   const bool VerboseAsm = Asm->OutStreamer->isVerboseAsm();
 
@@ -839,9 +838,7 @@ void EHStreamer::emitTypeInfos(unsigned TTypeEncoding, MCSymbol *TTBaseLabel) {
     Asm->OutStreamer->addBlankLine();
     Entry = 0;
   }
-  for (std::vector<unsigned>::const_iterator
-         I = FilterIds.begin(), E = FilterIds.end(); I < E; ++I) {
-    unsigned TypeID = *I;
+  for (unsigned TypeID : FilterIds) {
     if (VerboseAsm) {
       --Entry;
       if (isFilterEHSelector(TypeID))

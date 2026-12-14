@@ -786,8 +786,7 @@ MachineFunction *MachineOutliner::createOutlinedFunction(
   MF.insert(MF.begin(), &MBB);
 
   MachineFunction *OriginalMF = FirstCand.front().getMF();
-  const std::vector<MCCFIInstruction> &Instrs =
-      OriginalMF->getFrameInstructions();
+  ArrayRef<MCCFIInstruction> Instrs = OriginalMF->getFrameInstructions();
   for (auto &MI : FirstCand) {
     if (MI.isDebugInstr())
       continue;

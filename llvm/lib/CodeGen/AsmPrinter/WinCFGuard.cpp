@@ -20,8 +20,6 @@
 #include "llvm/MC/MCObjectFileInfo.h"
 #include "llvm/MC/MCStreamer.h"
 
-#include <vector>
-
 using namespace llvm;
 
 WinCFGuard::WinCFGuard(AsmPrinter *A) : Asm(A) {}
@@ -88,8 +86,8 @@ MCSymbol *WinCFGuard::lookupImpSymbol(const MCSymbol *Sym) {
 
 void WinCFGuard::endModule() {
   const Module *M = Asm->MMI->getModule();
-  std::vector<const MCSymbol *> GFIDsEntries;
-  std::vector<const MCSymbol *> GIATsEntries;
+  SmallVector<const MCSymbol *, 0> GFIDsEntries;
+  SmallVector<const MCSymbol *, 0> GIATsEntries;
   for (const Function &F : *M) {
     if (isPossibleIndirectCallTarget(&F)) {
       // If F is a dllimport and has an "__imp_" symbol already defined, add the

@@ -37,7 +37,6 @@
 #include <tuple>
 #include <unordered_map>
 #include <utility>
-#include <vector>
 
 namespace llvm {
 
@@ -163,7 +162,7 @@ private:
     const MCSymbol *Branch;
     const MCSymbol *Table;
     size_t TableSize;
-    std::vector<const MCSymbol *> Cases;
+    SmallVector<const MCSymbol *, 0> Cases;
   };
 
   // For each function, store a vector of labels to its instructions, as well as
@@ -192,11 +191,12 @@ private:
     // Lexical blocks containing local variables.
     SmallVector<LexicalBlock *, 1> ChildBlocks;
 
-    std::vector<std::pair<MCSymbol *, MDNode *>> Annotations;
-    std::vector<std::tuple<const MCSymbol *, const MCSymbol *, const DIType *>>
+    SmallVector<std::pair<MCSymbol *, MDNode *>, 0> Annotations;
+    SmallVector<std::tuple<const MCSymbol *, const MCSymbol *, const DIType *>,
+                0>
         HeapAllocSites;
 
-    std::vector<JumpTableInfo> JumpTables;
+    SmallVector<JumpTableInfo, 0> JumpTables;
 
     const MCSymbol *Begin = nullptr;
     const MCSymbol *End = nullptr;
@@ -322,8 +322,8 @@ private:
 
   // The UDTs we have seen while processing types; each entry is a pair of type
   // index and type name.
-  std::vector<std::pair<std::string, const DIType *>> LocalUDTs;
-  std::vector<std::pair<std::string, const DIType *>> GlobalUDTs;
+  SmallVector<std::pair<std::string, const DIType *>, 0> LocalUDTs;
+  SmallVector<std::pair<std::string, const DIType *>, 0> GlobalUDTs;
 
   using FileToFilepathMapTy = std::map<const DIFile *, std::string>;
   FileToFilepathMapTy FileToFilepathMap;
@@ -367,7 +367,7 @@ private:
   void emitDebugInfoForRetainedTypes();
 
   void emitDebugInfoForUDTs(
-      const std::vector<std::pair<std::string, const DIType *>> &UDTs);
+      const SmallVectorImpl<std::pair<std::string, const DIType *>> &UDTs);
 
   void collectDebugInfoForGlobals();
   void emitDebugInfoForGlobals();

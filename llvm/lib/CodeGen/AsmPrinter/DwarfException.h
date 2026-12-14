@@ -37,7 +37,7 @@ class LLVM_LIBRARY_VISIBILITY DwarfCFIException : public EHStreamer {
   bool hasEmittedCFISections = false;
 
   /// Vector of all personality functions seen so far in the module.
-  std::vector<const GlobalValue *> Personalities;
+  SmallVector<const GlobalValue *, 0> Personalities;
 
   void addPersonality(const GlobalValue *Personality);
 

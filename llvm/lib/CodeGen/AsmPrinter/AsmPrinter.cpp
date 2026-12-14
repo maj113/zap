@@ -118,7 +118,6 @@
 #include <optional>
 #include <string>
 #include <utility>
-#include <vector>
 
 using namespace llvm;
 
@@ -159,12 +158,12 @@ class llvm::AddrLabelMap {
 
   /// Callbacks for the BasicBlock's that we have entries for.  We use this so
   /// we get notified if a block is deleted or RAUWd.
-  std::vector<AddrLabelMapCallbackPtr> BBCallbacks;
+  SmallVector<AddrLabelMapCallbackPtr, 0> BBCallbacks;
 
   /// This is a per-function list of symbols whose corresponding BasicBlock got
   /// deleted.  These symbols need to be emitted at some point in the file, so
   /// AsmPrinter emits them after the function body.
-  DenseMap<AssertingVH<Function>, std::vector<MCSymbol *>>
+  DenseMap<AssertingVH<Function>, SmallVector<MCSymbol *, 0>>
       DeletedAddrLabelsNeedingEmission;
 
 public:
@@ -178,7 +177,7 @@ public:
   ArrayRef<MCSymbol *> getAddrLabelSymbolToEmit(BasicBlock *BB);
 
   void takeDeletedSymbolsForFunction(Function *F,
-                                     std::vector<MCSymbol *> &Result);
+                                     SmallVectorImpl<MCSymbol *> &Result);
 
   void UpdateForDeletedBlock(BasicBlock *BB);
   void UpdateForRAUWBlock(BasicBlock *Old, BasicBlock *New);
@@ -209,16 +208,15 @@ ArrayRef<MCSymbol *> AddrLabelMap::getAddrLabelSymbolToEmit(BasicBlock *BB) {
 
 /// If we have any deleted symbols for F, return them.
 void AddrLabelMap::takeDeletedSymbolsForFunction(
-    Function *F, std::vector<MCSymbol *> &Result) {
-  DenseMap<AssertingVH<Function>, std::vector<MCSymbol *>>::iterator I =
-      DeletedAddrLabelsNeedingEmission.find(F);
+    Function *F, SmallVectorImpl<MCSymbol *> &Result) {
+  auto I = DeletedAddrLabelsNeedingEmission.find(F);
 
   // If there are no entries for the function, just return.
   if (I == DeletedAddrLabelsNeedingEmission.end())
     return;
 
   // Otherwise, take the list.
-  std::swap(Result, I->second);
+  Result.swap(I->second);
   DeletedAddrLabelsNeedingEmission.erase(I);
 }
 
@@ -234,7 +232,7 @@ AsmPrinter::getAddrLabelSymbolToEmit(const BasicBlock *BB) {
 }
 
 void AsmPrinter::takeDeletedSymbolsForFunction(
-    const Function *F, std::vector<MCSymbol *> &Result) {
+    const Function *F, SmallVectorImpl<MCSymbol *> &Result) {
   // If no blocks have had their addresses taken, we're done.
   if (!AddrLabelSymbols)
     return;
@@ -954,7 +952,7 @@ void AsmPrinter::emitFunctionHeader() {
   // If the function had address-taken blocks that got deleted, then we have
   // references to the dangling symbols.  Emit them at the start of the function
   // so that we don't get references to undefined symbols.
-  std::vector<MCSymbol*> DeadBlockSyms;
+  SmallVector<MCSymbol *, 0> DeadBlockSyms;
   takeDeletedSymbolsForFunction(&F, DeadBlockSyms);
   for (MCSymbol *DeadBlockSym : DeadBlockSyms) {
     OutStreamer->AddComment("Address taken block that was later removed");
@@ -1246,7 +1244,7 @@ void AsmPrinter::emitCFIInstruction(const MachineInstr &MI) {
       MBB->getReverseIterator() == MBB->getParent()->rbegin())
     return;
 
-  const std::vector<MCCFIInstruction> &Instrs = MF->getFrameInstructions();
+  ArrayRef<MCCFIInstruction> Instrs = MF->getFrameInstructions();
   unsigned CFIIndex = MI.getOperand(0).getCFIIndex();
   const MCCFIInstruction &CFI = Instrs[CFIIndex];
   emitCFIInstruction(CFI);
@@ -2349,7 +2347,7 @@ bool AsmPrinter::doFinalization(Module &M) {
   MF = nullptr;
   const Triple &Target = M.getTargetTriple();
 
-  std::vector<GlobalVariable *> GlobalsToTag;
+  SmallVector<GlobalVariable *> GlobalsToTag;
   for (GlobalVariable &G : M.globals()) {
     if (G.isDeclaration() || !G.isTagged())
       continue;
@@ -2672,7 +2670,7 @@ StringRef AsmPrinter::getConstantSectionSuffix(const Constant *C) const {
 /// the code generator.
 void AsmPrinter::emitConstantPool() {
   const MachineConstantPool *MCP = MF->getConstantPool();
-  const std::vector<MachineConstantPoolEntry> &CP = MCP->getConstants();
+  ArrayRef<MachineConstantPoolEntry> CP = MCP->getConstants();
   if (CP.empty()) return;
 
   // Calculate sections for constant pool entries. We collect entries to go into
@@ -2759,7 +2757,7 @@ void AsmPrinter::emitJumpTableInfo() {
   const MachineJumpTableInfo *MJTI = MF->getJumpTableInfo();
   if (!MJTI) return;
 
-  const std::vector<MachineJumpTableEntry> &JT = MJTI->getJumpTables();
+  ArrayRef<MachineJumpTableEntry> JT = MJTI->getJumpTables();
   if (JT.empty()) return;
 
   if (!TM.Options.EnableStaticDataPartitioning) {
@@ -2791,7 +2789,7 @@ void AsmPrinter::emitJumpTableImpl(const MachineJumpTableInfo &MJTI,
 
   const TargetLoweringObjectFile &TLOF = getObjFileLowering();
   const Function &F = MF->getFunction();
-  const std::vector<MachineJumpTableEntry> &JT = MJTI.getJumpTables();
+  ArrayRef<MachineJumpTableEntry> JT = MJTI.getJumpTables();
   MCSection *JumpTableSection = nullptr;
 
   const bool UseLabelDifference =
