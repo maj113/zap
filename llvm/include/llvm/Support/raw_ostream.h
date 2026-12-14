@@ -65,20 +65,13 @@ private:
   ///  2. Buffered (BufferMode != Unbuffered && OutBufStart != 0 &&
   ///               OutBufEnd - OutBufStart >= 1).
   ///
-  /// If buffered, then the raw_ostream owns the buffer if (BufferMode ==
-  /// InternalBuffer); otherwise the buffer has been set via SetBuffer and is
-  /// managed by the subclass.
-  ///
-  /// If a subclass installs an external buffer using SetBuffer then it can wait
-  /// for a \see write_impl() call to handle the data which has been put into
-  /// this buffer.
+  /// If buffered, the raw_ostream owns the buffer.
   char *OutBufStart, *OutBufEnd, *OutBufCur;
   bool ColorEnabled = false;
 
   enum class BufferKind {
     Unbuffered = 0,
-    InternalBuffer,
-    ExternalBuffer
+    InternalBuffer
   } BufferMode;
 
 public:
@@ -352,9 +345,6 @@ private:
   /// writes the \p Size bytes starting at
   /// \p Ptr to the underlying stream.
   ///
-  /// This function is guaranteed to only be called at a point at which it is
-  /// safe for the subclass to install a new buffer via SetBuffer.
-  ///
   /// \param Ptr The start of the data to be written. For buffered streams this
   /// is guaranteed to be the start of the buffer.
   ///
@@ -368,13 +358,6 @@ private:
   virtual uint64_t current_pos() const = 0;
 
 protected:
-  /// Use the provided buffer as the raw_ostream buffer. This is intended for
-  /// use only by subclasses which can arrange for the output to go directly
-  /// into the desired output buffer, instead of being copied on each flush.
-  void SetBuffer(char *BufferStart, size_t Size) {
-    SetBufferAndMode(BufferStart, Size, BufferKind::ExternalBuffer);
-  }
-
   /// Return an efficient buffer size for the underlying output mechanism.
   virtual size_t preferred_buffer_size() const;
 
