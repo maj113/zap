@@ -155,6 +155,8 @@ class FileManager : public RefCountedBase<FileManager> {
                      const ListedEntry *&Entry);
   /// Counts a lookup of Path that missed, and reads its directory after two.
   void noteMissingPath(StringRef Path);
+  /// Reads the entries of Dir into Listing.
+  void readListing(StringRef Dir, DirectoryListing &Listing);
 #endif
 
   /// Add all ancestors of the given path (pointing to either a file
@@ -187,6 +189,11 @@ class FileManager : public RefCountedBase<FileManager> {
 public:
   explicit FileManager(const FileSystemOptions &FileSystemOpts);
   ~FileManager();
+
+  /// Reads the entries of directory \p Dir now, if it hasn't been, so later
+  /// lookups of files in it need no file system call (Windows only; a no-op
+  /// elsewhere).
+  void listDirectory(StringRef Dir);
 
   /// Lookup, cache, and verify the specified directory (real or virtual), or
   /// get nothing, without doing anything else, if it does not exist.
