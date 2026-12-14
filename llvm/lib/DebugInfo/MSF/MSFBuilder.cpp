@@ -21,7 +21,6 @@
 #include <cstdint>
 #include <cstring>
 #include <utility>
-#include <vector>
 
 using namespace llvm;
 using namespace llvm::msf;
@@ -103,11 +102,11 @@ Error MSFBuilder::allocateBlocks(uint32_t NumBlocks,
 
 Expected<uint32_t> MSFBuilder::addStream(uint32_t Size) {
   uint32_t ReqBlocks = bytesToBlocks(Size, BlockSize);
-  std::vector<uint32_t> NewBlocks;
+  BlockList NewBlocks;
   NewBlocks.resize(ReqBlocks);
   if (auto EC = allocateBlocks(ReqBlocks, NewBlocks))
     return std::move(EC);
-  StreamData.push_back(std::make_pair(Size, NewBlocks));
+  StreamData.push_back(std::make_pair(Size, std::move(NewBlocks)));
   return StreamData.size() - 1;
 }
 
@@ -122,7 +121,7 @@ Error MSFBuilder::setStreamSize(uint32_t Idx, uint32_t Size) {
   if (NewBlocks > OldBlocks) {
     uint32_t AddedBlocks = NewBlocks - OldBlocks;
     // If we're growing, we have to allocate new Blocks.
-    std::vector<uint32_t> AddedBlockList;
+    SmallVector<uint32_t, 0> AddedBlockList;
     AddedBlockList.resize(AddedBlocks);
     if (auto EC = allocateBlocks(AddedBlocks, AddedBlockList))
       return EC;
@@ -136,7 +135,7 @@ Error MSFBuilder::setStreamSize(uint32_t Idx, uint32_t Size) {
     auto RemovedBlockList = CurrentBlocks.drop_front(NewBlocks);
     for (auto P : RemovedBlockList)
       FreeBlocks[P] = true;
-    StreamData[Idx].second = CurrentBlocks.drop_back(RemovedBlocks);
+    StreamData[Idx].second.resize(CurrentBlocks.size() - RemovedBlocks);
   }
 
   StreamData[Idx].first = Size;
@@ -179,7 +178,7 @@ Expected<MSFLayout> MSFBuilder::generateLayout() {
   if (NumDirectoryBlocks > DirectoryBlocks.size()) {
     // Our hint wasn't enough to satisfy the entire directory.  Allocate
     // remaining pages.
-    std::vector<uint32_t> ExtraBlocks;
+    SmallVector<uint32_t, 0> ExtraBlocks;
     uint32_t NumExtraBlocks = NumDirectoryBlocks - DirectoryBlocks.size();
     ExtraBlocks.resize(NumExtraBlocks);
     if (auto EC = allocateBlocks(NumExtraBlocks, ExtraBlocks))
