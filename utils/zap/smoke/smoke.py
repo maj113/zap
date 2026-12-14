@@ -3,8 +3,9 @@
 
 Builds small C and C++ programs (cases/) for x86-64 and AArch64 as COFF (Windows), ELF (Linux, Android) and
 Mach-O (macOS): -O0 and -O2, -g, -flto, thread-local storage, varargs, atomics, vector intrinsics, inline
-assembly, C++ static initialization, virtual dispatch and exceptions (MSVC and Itanium), SEH, and static and
-shared linking with lld for each format. Every case compiles and links; the Windows x64 programs run here and
+assembly, C++ static initialization, virtual dispatch and exceptions (MSVC and Itanium), SEH, a C++ precompiled
+header read by its user, and static and shared linking with lld for each format. Every case compiles and links;
+the Windows x64 programs run here and
 the Linux x86-64 ones run with --wsl (one wsl call for all). Each output file and each program's output is
 compared with golden.txt, recorded from the current toolchain with --record. The outputs are deterministic: no
 identification, no time stamps, no build paths, and the hashes ignore the compiler revision in debug info.
@@ -48,8 +49,10 @@ class Case:
     """A program: its sources (each with extra compile options), how it links, and whether it runs."""
 
     def __init__(self, name, sources, opt="-O2", link="exe", flags=(), platforms=None, run=True,
-                 runtime=False):
+                 runtime=False, pch=None):
         self.name, self.sources, self.opt, self.link = name, sources, opt, link
+        # A C++ header the sources read as a precompiled header (-include-pch), built first with their options.
+        self.pch = pch
         self.flags, self.platforms, self.run = list(flags), platforms, run
         # Needs the target's runtime to link (TLS, SEH): only an object where there is none here.
         self.runtime = runtime
@@ -72,6 +75,7 @@ C_CASES = [
     Case("debug-O2", ["varargs.c"], flags=["-g"]),
     Case("lto", ["basic.c"], flags=["-flto"]),
     Case("classes", ["classes.cpp"]),
+    Case("pch", ["pch.cpp"], pch="pch.h"),
     Case("eh", ["classes.cpp"], flags=["-DSMOKE_EXCEPTIONS"], link="obj-unless-hosted"),
     Case("seh", ["seh.c"], "-O1", platforms=["win-x64", "win-arm64"], runtime=True),
     Case("static", ["libmain.c", "lib.c"], link="static"),
@@ -117,14 +121,16 @@ class Runner:
         if p.returncode:
             raise RuntimeError("exit %d" % p.returncode)
 
-    def compile(self, plat, case, src, obj, cwd, log, extra=()):
+    def compile(self, plat, case, src, obj, cwd, log, extra=(), lang=None):
         target, kind = PLATFORMS[plat]
-        cmd = [self.clang, "--target=" + target, case.opt, "-c", os.path.join(self.cases, src), "-o", obj,
+        cxx = src.endswith(".cpp") or lang == "c++-header"
+        cmd = [self.clang, "--target=" + target, case.opt] + (["-x", lang] if lang else []) + [
+               "-c", os.path.join(self.cases, src), "-o", obj,
                "-I", self.cases, "-ffile-prefix-map=" + self.cases + "=cases",
                "-ffile-prefix-map=" + os.path.dirname(self.bin) + "=toolchain"] + DETERMINISTIC + case.flags + list(extra)
         if kind == "hosted":
             cmd += ["-DSMOKE_HOSTED", "-mno-incremental-linker-compatible"]
-            if src.endswith(".cpp"):
+            if cxx:
                 cmd += ["-fexceptions", "-fcxx-exceptions"]
         else:
             cmd += ["-ffreestanding", "-fno-stack-protector"]
@@ -132,13 +138,13 @@ class Runner:
                 cmd += ["-DSMOKE_BARE", "-mno-incremental-linker-compatible"]
             elif target.startswith("aarch64"):
                 cmd += ["-mno-outline-atomics"]  # no runtime with the helpers
-            if src.endswith(".cpp"):
+            if cxx:
                 cmd += ["-fno-rtti", "-fno-threadsafe-statics"]
                 if "-DSMOKE_EXCEPTIONS" in case.flags:
                     cmd += ["-fexceptions", "-fcxx-exceptions"]
                 else:
                     cmd += ["-fno-exceptions"]
-        if src.endswith(".cpp"):
+        if cxx:
             cmd += ["-std=c++17"]
         self.call(cmd, cwd, log)
 
@@ -212,9 +218,14 @@ class Runner:
                 self.link(plat, [main_obj], exe, cwd, log, libs=[implib])
             outputs.append(exe)
         else:
+            extra = []
+            if case.pch:
+                pch = os.path.splitext(case.pch)[0] + ".pch"
+                self.compile(plat, case, case.pch, pch, cwd, log, lang="c++-header")
+                extra = ["-include-pch", pch]
             for i, src in enumerate(case.sources):
                 obj = "%s%d.o" % (os.path.splitext(src)[0], i)
-                self.compile(plat, case, src, obj, cwd, log)
+                self.compile(plat, case, src, obj, cwd, log, extra)
                 objs.append(obj)
                 if not lto:
                     outputs.append(obj)
