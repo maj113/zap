@@ -218,7 +218,6 @@
 #include "AArch64MachineFunctionInfo.h"
 #include "AArch64PrologueEpilogue.h"
 #include "AArch64RegisterInfo.h"
-#include "AArch64SMEAttributes.h"
 #include "AArch64Subtarget.h"
 #include "MCTargetDesc/AArch64AddressingModes.h"
 #include "MCTargetDesc/AArch64MCTargetDesc.h"
@@ -315,9 +314,7 @@ enum class AssignObjectOffsets { No, Yes };
 static SVEStackSizes determineSVEStackSizes(MachineFunction &MF,
                                             AssignObjectOffsets AssignOffsets);
 
-static unsigned getStackHazardSize(const MachineFunction &MF) {
-  return MF.getSubtarget<AArch64Subtarget>().getStreamingHazardSize();
-}
+static unsigned getStackHazardSize(const MachineFunction &) { return 0; }
 
 StackOffset
 AArch64FrameLowering::getZPRStackSize(const MachineFunction &MF) const {
@@ -405,7 +402,7 @@ bool AArch64FrameLowering::homogeneousPrologEpilog(
     return false;
 
   auto *AFI = MF.getInfo<AArch64FunctionInfo>();
-  if (AFI->hasSwiftAsyncContext() || AFI->hasStreamingModeChanges())
+  if (AFI->hasSwiftAsyncContext())
     return false;
 
   // If there are an odd number of GPRs before LR and FP in the CSRs list,
@@ -548,28 +545,6 @@ bool AArch64FrameLowering::hasFPImpl(const MachineFunction &MF) const {
       RegInfo->hasStackRealignment(MF))
     return true;
 
-  // If we:
-  //
-  //   1. Have streaming mode changes
-  //     OR:
-  //   2. Have a streaming body with SVE stack objects
-  //
-  // Then the value of VG restored when unwinding to this function may not match
-  // the value of VG used to set up the stack.
-  //
-  // This is a problem as the CFA can be described with an expression of the
-  // form: CFA = SP + NumBytes + VG * NumScalableBytes.
-  //
-  // If the value of VG used in that expression does not match the value used to
-  // set up the stack, an incorrect address for the CFA will be computed, and
-  // unwinding will fail.
-  //
-  // We work around this issue by ensuring the frame-pointer can describe the
-  // CFA in either of these cases.
-  if (AFI.needsDwarfUnwindInfo(MF) &&
-      ((requiresSaveVG(MF) || AFI.getSMEFnAttrs().hasStreamingBody()) &&
-       (!AFI.hasCalculatedStackSizeSVE() || AFI.hasSVEStackSize())))
-    return true;
   // With large callframes around we may need to use FP to access the scavenging
   // emergency spillslot.
   //
@@ -814,7 +789,7 @@ void AArch64FrameLowering::emitZeroCallUsedRegs(BitVector RegsToZero,
 
   BitVector GPRsToZero(TRI.getNumRegs());
   BitVector FPRsToZero(TRI.getNumRegs());
-  bool HasSVE = STI.isSVEorStreamingSVEAvailable();
+  bool HasSVE = STI.hasSVE();
   // Without an FP unit (e.g. -mgeneral-regs-only) the FP/vector registers can't
   // hold a value and there is no instruction to clear them, so leave them out.
   bool HasFPR = STI.hasFPARMv8();
@@ -939,8 +914,7 @@ bool AArch64FrameLowering::canUseAsPrologue(
 
   // May need a scratch register (for return value) if require making a special
   // call
-  if (requiresSaveVG(*MF) ||
-      windowsRequiresStackProbe(*MF, std::numeric_limits<uint64_t>::max()))
+  if (windowsRequiresStackProbe(*MF, std::numeric_limits<uint64_t>::max()))
     if (!findScratchNonCalleeSaveRegister(TmpMBB, true).isValid())
       return false;
 
@@ -1155,18 +1129,6 @@ AArch64FrameLowering::insertSEH(MachineBasicBlock::iterator MBBI,
   }
   auto I = MBB->insertAfter(MBBI, MIB);
   return I;
-}
-
-bool AArch64FrameLowering::requiresSaveVG(const MachineFunction &MF) const {
-  const AArch64FunctionInfo *AFI = MF.getInfo<AArch64FunctionInfo>();
-  if (!AFI->needsDwarfUnwindInfo(MF) || !AFI->hasStreamingModeChanges())
-    return false;
-  // For Darwin platforms we don't save VG for non-SVE functions, even if SME
-  // is enabled with streaming mode changes.
-  auto &ST = MF.getSubtarget<AArch64Subtarget>();
-  if (ST.isTargetDarwin())
-    return ST.hasSVE();
-  return true;
 }
 
 void AArch64FrameLowering::emitPacRetPlusLeafHardening(
@@ -1546,7 +1508,7 @@ static bool produceCompactUnwindFrame(const AArch64FrameLowering &AFL,
   AArch64FunctionInfo *AFI = MF.getInfo<AArch64FunctionInfo>();
   return Subtarget.isTargetMachO() &&
          MF.getFunction().getCallingConv() != CallingConv::SwiftTail &&
-         !AFL.requiresSaveVG(MF) && !AFI->isSVECC();
+         !AFI->isSVECC();
 }
 
 static bool invalidateWindowsRegisterPairing(bool SpillExtendedVolatile,
@@ -1628,7 +1590,7 @@ struct RegGroupInfo {
   Register Reg2;
   int FrameIdx;
   int Offset;
-  enum RegType { GPR, FPR64, FPR128, PPR, ZPR, VG } Type;
+  enum RegType { GPR, FPR64, FPR128, PPR, ZPR } Type;
   const TargetRegisterClass *RC;
 
   RegGroupInfo() = default;
@@ -1686,19 +1648,10 @@ MCRegister findFreePredicateReg(BitVector &SavedRegs) {
   return MCRegister();
 }
 
-// The multivector LD/ST are available only for SME or SVE2p1 targets
+// The multivector LD/ST are available only for SVE2p1 targets
 bool enableMultiVectorSpillFill(const AArch64Subtarget &Subtarget,
                                 MachineFunction &MF) {
-  SMEAttrs FuncAttrs = MF.getInfo<AArch64FunctionInfo>()->getSMEFnAttrs();
-  bool IsLocallyStreaming =
-      FuncAttrs.hasStreamingBody() && !FuncAttrs.hasStreamingInterface();
-
-  // Only when in streaming mode SME2 instructions can be safely used.
-  // It is not safe to use SME2 instructions when in streaming compatible or
-  // locally streaming mode.
-  return Subtarget.hasSVE2p1() ||
-         (Subtarget.hasSME2() &&
-          (!IsLocallyStreaming && Subtarget.isStreaming()));
+  return Subtarget.hasSVE2p1();
 }
 
 void computeCalleeSaveRegisterGroups(const AArch64FrameLowering &AFL,
@@ -1800,9 +1753,6 @@ void computeCalleeSaveRegisterGroups(const AArch64FrameLowering &AFL,
     } else if (AArch64::PPRRegClass.contains(RGI.Reg1)) {
       RGI.Type = RegGroupInfo::PPR;
       RGI.RC = &AArch64::PPRRegClass;
-    } else if (RGI.Reg1 == AArch64::VG) {
-      RGI.Type = RegGroupInfo::VG;
-      RGI.RC = &AArch64::FIXED_REGSRegClass;
     } else {
       llvm_unreachable("Unsupported register class.");
     }
@@ -1892,8 +1842,6 @@ void computeCalleeSaveRegisterGroups(const AArch64FrameLowering &AFL,
 
         break;
       }
-      case RegGroupInfo::VG:
-        break;
       }
     }
 
@@ -2044,7 +1992,6 @@ bool AArch64FrameLowering::spillCalleeSavedRegisters(
     ArrayRef<CalleeSavedInfo> CSI, const TargetRegisterInfo *TRI) const {
   MachineFunction &MF = *MBB.getParent();
   const AArch64Subtarget &Subtarget = MF.getSubtarget<AArch64Subtarget>();
-  auto &TLI = *Subtarget.getTargetLowering();
   const AArch64InstrInfo &TII = *Subtarget.getInstrInfo();
   bool NeedsWinCFI = MF.needsWinCFI();
   DebugLoc DL;
@@ -2109,51 +2056,6 @@ bool AArch64FrameLowering::spillCalleeSavedRegisters(
     case RegGroupInfo::PPR:
       StrOpc = AArch64::STR_PXI;
       break;
-    case RegGroupInfo::VG:
-      StrOpc = AArch64::STRXui;
-      break;
-    }
-
-    Register X0Scratch;
-    llvm::scope_exit RestoreX0([&] {
-      if (X0Scratch.isValid())
-        BuildMI(MBB, MI, DL, TII.get(TargetOpcode::COPY), AArch64::X0)
-            .addReg(X0Scratch)
-            .setMIFlag(MachineInstr::FrameSetup);
-    });
-
-    if (Reg1 == AArch64::VG) {
-      // Find an available register to store value of VG to.
-      Reg1 = findScratchNonCalleeSaveRegister(&MBB, true);
-      assert(Reg1.isValid());
-      if (MF.getSubtarget<AArch64Subtarget>().hasSVE()) {
-        BuildMI(MBB, MI, DL, TII.get(AArch64::CNTD_XPiI), Reg1)
-            .addImm(31)
-            .addImm(1)
-            .setMIFlag(MachineInstr::FrameSetup);
-      } else {
-        const AArch64Subtarget &STI = MF.getSubtarget<AArch64Subtarget>();
-        if (any_of(MBB.liveins(),
-                   [&STI](const MachineBasicBlock::RegisterMaskPair &LiveIn) {
-                     return STI.getRegisterInfo()->isSuperOrSubRegisterEq(
-                         AArch64::X0, LiveIn.PhysReg);
-                   })) {
-          X0Scratch = Reg1;
-          BuildMI(MBB, MI, DL, TII.get(TargetOpcode::COPY), X0Scratch)
-              .addReg(AArch64::X0)
-              .setMIFlag(MachineInstr::FrameSetup);
-        }
-
-        RTLIB::Libcall LC = RTLIB::SMEABI_GET_CURRENT_VG;
-        const uint32_t *RegMask =
-            TRI->getCallPreservedMask(MF, TLI.getLibcallCallingConv(LC));
-        BuildMI(MBB, MI, DL, TII.get(AArch64::BL))
-            .addExternalSymbol(TLI.getLibcallName(LC))
-            .addRegMask(RegMask)
-            .addReg(AArch64::X0, RegState::ImplicitDefine)
-            .setMIFlag(MachineInstr::FrameSetup);
-        Reg1 = AArch64::X0;
-      }
     }
 
     assert((!isTargetWindows(MF) ||
@@ -2167,7 +2069,7 @@ bool AArch64FrameLowering::spillCalleeSavedRegisters(
       [[maybe_unused]] const AArch64Subtarget &Subtarget =
           MF.getSubtarget<AArch64Subtarget>();
       assert((PnReg != 0 && enableMultiVectorSpillFill(Subtarget, MF)) &&
-             "Expects SVE2.1 or SME2 target and a predicate register");
+             "Expects SVE2.1 target and a predicate register");
       PTrueCreated = true;
       BuildMI(MBB, MI, DL, TII.get(AArch64::PTRUE_C_B), PnReg)
           .setMIFlags(MachineInstr::FrameSetup);
@@ -2302,8 +2204,6 @@ bool AArch64FrameLowering::restoreCalleeSavedRegisters(
     case RegGroupInfo::PPR:
       LdrOpc = AArch64::LDR_PXI;
       break;
-    case RegGroupInfo::VG:
-      continue;
     }
 
     AArch64FunctionInfo *AFI = MF.getInfo<AArch64FunctionInfo>();
@@ -2313,7 +2213,7 @@ bool AArch64FrameLowering::restoreCalleeSavedRegisters(
       [[maybe_unused]] const AArch64Subtarget &Subtarget =
           MF.getSubtarget<AArch64Subtarget>();
       assert((PnReg != 0 && enableMultiVectorSpillFill(Subtarget, MF)) &&
-             "Expects SVE2.1 or SME2 target and a predicate register");
+             "Expects SVE2.1 target and a predicate register");
       PTrueCreated = true;
       BuildMI(MBB, MBBI, DL, TII.get(AArch64::PTRUE_C_B), PnReg)
           .setMIFlags(MachineInstr::FrameDestroy);
@@ -2424,11 +2324,6 @@ void AArch64FrameLowering::determineStackHazardSlot(
       AFI->hasStackHazardSlotIndex())
     return;
 
-  // Stack hazards are only needed in streaming functions.
-  SMEAttrs Attrs = AFI->getSMEFnAttrs();
-  if (Attrs.hasNonStreamingInterfaceAndBody())
-    return;
-
   MachineFrameInfo &MFI = MF.getFrameInfo();
 
   // Add a hazard slot if there are any CSR FPR registers, or are any fp-only
@@ -2513,8 +2408,7 @@ void AArch64FrameLowering::determineStackHazardSlot(
 
   [[maybe_unused]] const AArch64Subtarget &Subtarget =
       MF.getSubtarget<AArch64Subtarget>();
-  assert(Subtarget.isSVEorStreamingSVEAvailable() &&
-         "Expected SVE to be available for PPRs");
+  assert(Subtarget.hasSVE() && "Expected SVE to be available for PPRs");
 
   const TargetRegisterInfo *TRI = MF.getSubtarget().getRegisterInfo();
   // With SplitSVEObjects the CS hazard padding is placed between the
@@ -2708,15 +2602,6 @@ void AArch64FrameLowering::determineCalleeSaves(MachineFunction &MF,
   // If we have hazard padding in the CS area add that to the size.
   if (AFI->isStackHazardIncludedInCalleeSaveArea())
     CSStackSize += getStackHazardSize(MF);
-
-  // Increase the callee-saved stack size if the function has streaming mode
-  // changes, as we will need to spill the value of the VG register.
-  if (requiresSaveVG(MF))
-    CSStackSize += 8;
-
-  // If we must call __arm_get_current_vg in the prologue preserve the LR.
-  if (requiresSaveVG(MF) && !Subtarget.hasSVE())
-    SavedRegs.set(AArch64::LR);
 
   // The frame record needs to be created by saving the appropriate registers
   uint64_t EstimatedStackSize = MFI.estimateStackSize(MF);
@@ -2948,17 +2833,6 @@ bool AArch64FrameLowering::assignCalleeSavedSpillSlots(
   MachineFrameInfo &MFI = MF.getFrameInfo();
   auto *AFI = MF.getInfo<AArch64FunctionInfo>();
 
-  // Insert VG into the list of CSRs, immediately before LR if saved.
-  if (requiresSaveVG(MF)) {
-    CalleeSavedInfo VGInfo(AArch64::VG);
-    auto It =
-        find_if(CSI, [](auto &Info) { return Info.getReg() == AArch64::LR; });
-    if (It != CSI.end())
-      CSI.insert(It, VGInfo);
-    else
-      CSI.push_back(VGInfo);
-  }
-
   const AArch64Subtarget &Subtarget = MF.getSubtarget<AArch64Subtarget>();
   if (!IsWindows && enableMultiVectorSpillFill(Subtarget, MF))
     // The Windows stack layout is not supported by this reordering function
@@ -3011,12 +2885,6 @@ bool AArch64FrameLowering::assignCalleeSavedSpillSlots(
 bool AArch64FrameLowering::enableStackSlotScavenging(
     const MachineFunction &MF) const {
   const AArch64FunctionInfo *AFI = MF.getInfo<AArch64FunctionInfo>();
-  // If the function has streaming-mode changes, don't scavenge a
-  // spillslot in the callee-save area, as that might require an
-  // 'addvl' in the streaming-mode-changing call-sequence when the
-  // function doesn't use a FP.
-  if (AFI->hasStreamingModeChanges() && !hasFP(MF))
-    return false;
   // Don't allow register salvaging with hazard slots, in case it moves objects
   // into the wrong place.
   if (AFI->hasStackHazardSlotIndex())

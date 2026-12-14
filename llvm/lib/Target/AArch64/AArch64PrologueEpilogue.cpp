@@ -18,32 +18,6 @@
 
 namespace llvm {
 
-static bool matchLibcall(const TargetLowering &TLI, const MachineOperand &MO,
-                         RTLIB::Libcall LC) {
-  return MO.isSymbol() &&
-         StringRef(TLI.getLibcallName(LC)) == MO.getSymbolName();
-}
-
-bool AArch64PrologueEpilogueCommon::requiresGetVGCall() const {
-  return AFI->hasStreamingModeChanges() &&
-         !MF.getSubtarget<AArch64Subtarget>().hasSVE();
-}
-
-bool AArch64PrologueEpilogueCommon::isVGInstruction(
-    MachineBasicBlock::iterator MBBI, const TargetLowering &TLI) const {
-  unsigned Opc = MBBI->getOpcode();
-  if (Opc == AArch64::CNTD_XPiI)
-    return true;
-
-  if (!requiresGetVGCall())
-    return false;
-
-  if (Opc == AArch64::BL)
-    return matchLibcall(TLI, MBBI->getOperand(0), RTLIB::SMEABI_GET_CURRENT_VG);
-
-  return Opc == TargetOpcode::COPY;
-}
-
 // Convenience function to determine whether I is part of the ZPR callee saves.
 static bool isPartOfZPRCalleeSaves(MachineBasicBlock::iterator I) {
   switch (I->getOpcode()) {
@@ -108,15 +82,6 @@ AArch64PrologueEpilogueCommon::convertCalleeSaveRestoreToSPPrePostIncDec(
     MachineBasicBlock::iterator MBBI, const DebugLoc &DL, int CSStackSizeInc,
     bool EmitCFI, MachineInstr::MIFlag FrameFlag, int CFAOffset) const {
   unsigned NewOpc;
-
-  // If the function contains streaming mode changes, we expect instructions
-  // to calculate the value of VG before spilling. Move past these instructions
-  // if necessary.
-  if (AFL.requiresSaveVG(MF)) {
-    auto &TLI = *Subtarget.getTargetLowering();
-    while (isVGInstruction(MBBI, TLI))
-      ++MBBI;
-  }
 
   switch (MBBI->getOpcode()) {
   default:
@@ -457,12 +422,6 @@ void AArch64PrologueEmitter::collectBlockLiveins() {
     LiveRegs.removeReg(AArch64::X19);
     LiveRegs.removeReg(AArch64::FP);
     LiveRegs.removeReg(AArch64::LR);
-
-    // X0 will be clobbered by a call to __arm_get_current_vg in the prologue.
-    // This is necessary to spill VG if required where SVE is unavailable, but
-    // X0 is preserved around this call.
-    if (requiresGetVGCall())
-      LiveRegs.removeReg(AArch64::X0);
   }
 }
 
@@ -763,15 +722,11 @@ void AArch64PrologueEmitter::emitPrologue() {
   // Move past the saves of the callee-saved registers, fixing up the offsets
   // and pre-inc if we decided to combine the callee-save and local stack
   // pointer bump above.
-  auto &TLI = *Subtarget.getTargetLowering();
-
   MachineBasicBlock::iterator AfterGPRSavesI = FirstGPRSaveI;
   while (AfterGPRSavesI != EndI &&
          AfterGPRSavesI->getFlag(MachineInstr::FrameSetup) &&
          !isPartOfSVECalleeSaves(AfterGPRSavesI)) {
-    if (CombineSPBump &&
-        // Only fix-up frame-setup load/store instructions.
-        (!AFL.requiresSaveVG(MF) || !isVGInstruction(AfterGPRSavesI, TLI)))
+    if (CombineSPBump)
       fixupCalleeSaveRestoreStackOffset(*AfterGPRSavesI,
                                         AFI->getLocalStackSize());
     ++AfterGPRSavesI;
@@ -1272,14 +1227,6 @@ void AArch64PrologueEmitter::emitCalleeSavedSVELocations(
 
   CFIInstBuilder CFIBuilder(MBB, MBBI, MachineInstr::FrameSetup);
 
-  std::optional<int64_t> IncomingVGOffsetFromDefCFA;
-  if (AFL.requiresSaveVG(MF)) {
-    auto IncomingVG = *find_if(
-        reverse(CSI), [](auto &Info) { return Info.getReg() == AArch64::VG; });
-    IncomingVGOffsetFromDefCFA = MFI.getObjectOffset(IncomingVG.getFrameIdx()) -
-                                 AFL.getOffsetOfLocalArea();
-  }
-
   StackOffset PPRStackSize = AFL.getPPRStackSize(MF);
   for (const auto &Info : CSI) {
     int FI = Info.getFrameIdx();
@@ -1303,8 +1250,7 @@ void AArch64PrologueEmitter::emitCalleeSavedSVELocations(
         MFI.getStackID(FI) == TargetStackID::ScalableVector)
       Offset -= PPRStackSize;
 
-    CFIBuilder.insertCFIInst(
-        createCFAOffset(RegInfo, Reg, Offset, IncomingVGOffsetFromDefCFA));
+    CFIBuilder.insertCFIInst(createCFAOffset(RegInfo, Reg, Offset));
   }
 }
 

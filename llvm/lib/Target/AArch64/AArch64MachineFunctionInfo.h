@@ -13,7 +13,6 @@
 #ifndef LLVM_LIB_TARGET_AARCH64_AARCH64MACHINEFUNCTIONINFO_H
 #define LLVM_LIB_TARGET_AARCH64_AARCH64MACHINEFUNCTIONINFO_H
 
-#include "AArch64SMEAttributes.h"
 #include "AArch64Subtarget.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/SmallPtrSet.h"
@@ -217,9 +216,6 @@ class AArch64FunctionInfo final : public MachineFunctionInfo {
   /// or return type
   bool IsSVECC = false;
 
-  /// Whether this function changes streaming mode within the function.
-  bool HasStreamingModeChanges = false;
-
   /// True if the function need unwind information.
   mutable std::optional<bool> NeedsDwarfUnwindInfo;
 
@@ -228,20 +224,9 @@ class AArch64FunctionInfo final : public MachineFunctionInfo {
 
   int64_t StackProbeSize = 0;
 
-  // Holds a register containing pstate.sm. This is set
-  // on function entry to record the initial pstate of a function.
-  Register PStateSMReg = Register();
-
   // Has the PNReg used to build PTRUE instruction.
   // The PTRUE is used for the LD/ST of ZReg pairs in save and restore.
   unsigned PredicateRegForFillSpill = 0;
-
-  // Holds the SME function attributes (streaming mode, ZA/ZT0 state).
-  SMEAttrs SMEFnAttrs;
-
-  // Holds the TPIDR2 block if allocated early (for Windows/stack probes
-  // support).
-  Register EarlyAllocSMESaveBuffer = Register();
 
 public:
   AArch64FunctionInfo(const Function &F, const AArch64Subtarget *STI);
@@ -251,23 +236,12 @@ public:
         const DenseMap<MachineBasicBlock *, MachineBasicBlock *> &Src2DstMBB)
       const override;
 
-  void setEarlyAllocSMESaveBuffer(Register Ptr) {
-    EarlyAllocSMESaveBuffer = Ptr;
-  }
-
-  Register getEarlyAllocSMESaveBuffer() const {
-    return EarlyAllocSMESaveBuffer;
-  }
-
   void setPredicateRegForFillSpill(unsigned Reg) {
     PredicateRegForFillSpill = Reg;
   }
   unsigned getPredicateRegForFillSpill() const {
     return PredicateRegForFillSpill;
   }
-
-  Register getPStateSMReg() const { return PStateSMReg; };
-  void setPStateSMReg(Register Reg) { PStateSMReg = Reg; };
 
   bool isSVECC() const { return IsSVECC; };
   void setIsSVECC(bool s) { IsSVECC = s; };
@@ -469,8 +443,6 @@ public:
                CallingConv::AArch64_SVE_VectorCall;
   }
 
-  SMEAttrs getSMEFnAttrs() const { return SMEFnAttrs; }
-
   unsigned getSRetReturnReg() const { return SRetReturnReg; }
   void setSRetReturnReg(unsigned Reg) { SRetReturnReg = Reg; }
 
@@ -604,11 +576,6 @@ public:
 
   bool needsDwarfUnwindInfo(const MachineFunction &MF) const;
   bool needsAsyncDwarfUnwindInfo(const MachineFunction &MF) const;
-
-  bool hasStreamingModeChanges() const { return HasStreamingModeChanges; }
-  void setHasStreamingModeChanges(bool HasChanges) {
-    HasStreamingModeChanges = HasChanges;
-  }
 
   bool hasStackProbing() const { return StackProbeSize != 0; }
 

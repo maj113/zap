@@ -464,8 +464,7 @@ def TuneAppleM4 : SubtargetFeature<"apple-m4", "ARMProcFamily", "AppleM4",
                                     !listconcat(
                                     !listremove(TuneAppleA17.Implies,
                                     [FeatureStorePairSuppress]),
-                                    [FeatureFuseAppleSMECompute,
-                                     FeatureShiftMaddSlow])>;
+                                    [FeatureShiftMaddSlow])>;
 
 def TuneAppleM5 : SubtargetFeature<"apple-m5", "ARMProcFamily", "AppleM5",
                                     "Apple M5",
@@ -857,8 +856,7 @@ def ProcessorFeatures {
                                    FeatureAltFPCmp, FeatureFRInt3264,
                                    FeatureMTE, FeatureFineGrainedTraps,
                                    FeatureRCPC3, FeatureETE,
-                                   FeatureSVEBitPerm, FeatureSVE2, FeatureTRBE,
-                                   FeatureSME, FeatureSME2];
+                                   FeatureSVEBitPerm, FeatureSVE2, FeatureTRBE];
   list<SubtargetFeature> A65  = [HasV8_2aOps, FeatureSHA2, FeatureAES, FeatureFPARMv8,
                                  FeatureNEON, FeatureFullFP16, FeatureDotProd,
                                  FeatureRCPC, FeatureSSBS, FeatureRAS,
@@ -940,8 +938,7 @@ def ProcessorFeatures {
                                   FeatureFRInt3264, FeatureMTE,
                                   FeatureFineGrainedTraps,
                                   FeatureSPE_EEF, FeatureRCPC3, FeatureETE,
-                                  FeatureSVEBitPerm, FeatureSVE2, FeatureTRBE,
-                                  FeatureSME, FeatureSME2];
+                                  FeatureSVEBitPerm, FeatureSVE2, FeatureTRBE];
   list<SubtargetFeature> R82  = [HasV8_0rOps, FeaturePerfMon, FeatureFullFP16,
                                  FeatureFP16FML, FeatureSSBS, FeaturePredRes,
                                  FeatureSB, FeatureRDM, FeatureDotProd,
@@ -1015,8 +1012,7 @@ def ProcessorFeatures {
                                       FeatureMTE, FeatureFineGrainedTraps,
                                       FeatureSPE_EEF, FeatureRCPC3,
                                       FeatureETE, FeatureSVEBitPerm,
-                                      FeatureSVE2, FeatureTRBE, FeatureSME,
-                                      FeatureSME2];
+                                      FeatureSVE2, FeatureTRBE];
   list<SubtargetFeature> C1Ultra = [HasV9_3aOps, FeatureNEON, FeatureCLRBHB,
                                     FeatureCHK, FeatureFPARMv8, FeaturePerfMon,
                                     FeatureSPECRES2, FeatureSSBS, FeatureRDM,
@@ -1030,7 +1026,7 @@ def ProcessorFeatures {
                                     FeatureMTE, FeatureFineGrainedTraps,
                                     FeatureSPE_EEF, FeatureRCPC3,
                                     FeatureETE, FeatureSVEBitPerm, FeatureSVE2,
-                                    FeatureTRBE, FeatureSME, FeatureSME2];
+                                    FeatureTRBE];
   list<SubtargetFeature> C2Ultra = [HasV9_3aOps, FeatureNEON, FeatureCLRBHB,
                                     FeatureCHK, FeatureFPARMv8, FeaturePerfMon,
                                     FeatureSPECRES2, FeatureSSBS, FeatureRDM,
@@ -1044,7 +1040,7 @@ def ProcessorFeatures {
                                     FeatureMTE, FeatureFineGrainedTraps,
                                     FeatureSPE_EEF, FeatureRCPC3,
                                     FeatureETE, FeatureSVEBitPerm, FeatureSVE2,
-                                    FeatureTRBE, FeatureSME, FeatureSME2];
+                                    FeatureTRBE];
   list<SubtargetFeature> A64FX    = [HasV8_2aOps, FeatureFPARMv8, FeatureNEON,
                                      FeatureSHA2, FeaturePerfMon, FeatureFullFP16,
                                      FeatureSVE, FeatureComplxNum,
@@ -1124,8 +1120,6 @@ def ProcessorFeatures {
                                     FeatureNEON, FeaturePerfMon, FeatureSHA3,
                                     FeatureFullFP16, FeatureFP16FML,
                                     FeatureAES, FeatureBF16,
-                                    FeatureSME, FeatureSME2,
-                                    FeatureSMEF64F64, FeatureSMEI16I64,
                                     FeatureComplxNum, FeatureCRC, FeatureJS,
                                     FeatureLSE, FeaturePAuth, FeatureFPAC,
                                     FeatureRAS, FeatureRCPC, FeatureRDM,
@@ -1136,14 +1130,11 @@ def ProcessorFeatures {
                                     FeatureFullFP16, FeatureFP16FML,
                                     FeatureAES, FeatureBF16,
                                     FeatureWFxT,
-                                    FeatureSME, FeatureSME2,
-                                    FeatureSMEF64F64, FeatureSMEI16I64,
                                     FeatureComplxNum, FeatureCRC, FeatureJS,
                                     FeatureLSE, FeaturePAuth, FeatureFPAC,
                                     FeatureRAS, FeatureRCPC, FeatureRDM,
                                     FeatureDotProd, FeatureMatMulInt8,
                                     FeatureMTE, FeatureCSSC, FeatureHBC,
-                                    FeatureSME2p1, FeatureSMEB16B16, FeatureSMEF16F16,
                                     FeatureSPECRES2];
 
   list<SubtargetFeature> ExynosM3 = [HasV8_0aOps, FeatureCRC, FeatureSHA2, FeatureAES,

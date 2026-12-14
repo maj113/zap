@@ -211,7 +211,7 @@ static void optimizeSVEDeinterleavedExtends(DeinterleaveMap Deinterleaves) {
 static bool processLoop(Loop &L, const AArch64Subtarget &ST, DataLayout DL) {
   // At present, we only want to do this for innermost loops when SVE
   // is available.
-  if (!L.isInnermost() || !ST.isSVEorStreamingSVEAvailable())
+  if (!L.isInnermost() || !ST.hasSVE())
     return false;
 
   // TODO: Pull other shuffles into the tbl where possible.

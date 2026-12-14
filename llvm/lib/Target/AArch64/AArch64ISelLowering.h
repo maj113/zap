@@ -165,21 +165,6 @@ public:
   MachineBasicBlock *EmitDynamicProbedAlloc(MachineInstr &MI,
                                             MachineBasicBlock *MBB) const;
 
-  MachineBasicBlock *EmitCheckMatchingVL(MachineInstr &MI,
-                                         MachineBasicBlock *MBB) const;
-
-  MachineBasicBlock *EmitTileLoad(unsigned Opc, unsigned BaseReg,
-                                  MachineInstr &MI,
-                                  MachineBasicBlock *BB) const;
-  MachineBasicBlock *EmitFill(MachineInstr &MI, MachineBasicBlock *BB) const;
-  MachineBasicBlock *EmitZAInstr(unsigned Opc, unsigned BaseReg,
-                                 MachineInstr &MI, MachineBasicBlock *BB) const;
-  MachineBasicBlock *EmitZTInstr(MachineInstr &MI, MachineBasicBlock *BB,
-                                 unsigned Opcode, bool Op0IsDef) const;
-  MachineBasicBlock *EmitZero(MachineInstr &MI, MachineBasicBlock *BB) const;
-  MachineBasicBlock *EmitEntryPStateSM(MachineInstr &MI,
-                                       MachineBasicBlock *BB) const;
-
   /// Replace (0, vreg) discriminator components with the operands of blend
   /// or with (immediate, NoRegister) when possible.
   void fixupPtrauthDiscriminator(MachineInstr &MI, MachineBasicBlock *BB,
@@ -540,14 +525,6 @@ public:
 
   bool shouldExpandGetActiveLaneMask(EVT VT, EVT OpVT) const override;
 
-  /// If a change in streaming mode is required on entry to/return from a
-  /// function call it emits and returns the corresponding SMSTART or SMSTOP
-  /// node. \p Condition should be one of the enum values from
-  /// AArch64SME::ToggleCondition.
-  SDValue changeStreamingMode(SelectionDAG &DAG, SDLoc DL, bool Enable,
-                              SDValue Chain, SDValue InGlue, unsigned Condition,
-                              bool InsertVectorLengthCheck = false) const;
-
   /// Returns true if \p RdxOp should be lowered to a SVE reduction. If a SVE2
   /// pairwise operation can be used for the reduction \p PairwiseOpIID is set
   /// to its intrinsic ID.
@@ -598,17 +575,11 @@ private:
 
   bool shouldExpandBuildVectorWithShuffles(EVT, unsigned) const override;
 
-  SDValue lowerEHPadEntry(SDValue Chain, SDLoc const &DL,
-                          SelectionDAG &DAG) const override;
-
   SDValue LowerFormalArguments(SDValue Chain, CallingConv::ID CallConv,
                                bool isVarArg,
                                const SmallVectorImpl<ISD::InputArg> &Ins,
                                const SDLoc &DL, SelectionDAG &DAG,
                                SmallVectorImpl<SDValue> &InVals) const override;
-
-  void AdjustInstrPostInstrSelection(MachineInstr &MI,
-                                     SDNode *Node) const override;
 
   SDValue LowerCall(CallLoweringInfo & /*CLI*/,
                     SmallVectorImpl<SDValue> &InVals) const override;
@@ -618,7 +589,7 @@ private:
                           const SmallVectorImpl<CCValAssign> &RVLocs,
                           const SDLoc &DL, SelectionDAG &DAG,
                           SmallVectorImpl<SDValue> &InVals, bool isThisReturn,
-                          SDValue ThisVal, bool RequiresSMChange) const;
+                          SDValue ThisVal) const;
 
   SDValue LowerLOAD(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerSTORE(SDValue Op, SelectionDAG &DAG) const;
@@ -922,11 +893,6 @@ private:
   // with BITCAST used otherwise.
   // This function does not handle predicate bitcasts.
   SDValue getSVESafeBitCast(EVT VT, SDValue Op, SelectionDAG &DAG) const;
-
-  // Returns the runtime value for PSTATE.SM by generating a call to
-  // __arm_sme_state.
-  SDValue getRuntimePStateSM(SelectionDAG &DAG, SDValue Chain, SDLoc DL,
-                             EVT VT) const;
 
   bool preferScalarizeSplat(SDNode *N) const override;
 

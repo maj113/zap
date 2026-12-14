@@ -1118,8 +1118,7 @@ bool AArch64InstrInfo::canInsertSelect(const MachineBasicBlock &MBB,
 
   // No single conditional move for a 128-bit vector, but we can emit a sequence
   // of csetm (~1), dup (~5, cross domain), bsl (~2).
-  if (AArch64::FPR128RegClass.hasSubClassEq(RC) &&
-      Subtarget.isNeonAvailable() &&
+  if (AArch64::FPR128RegClass.hasSubClassEq(RC) && Subtarget.hasNEON() &&
       !MBB.getParent()->getFunction().hasMinSize()) {
     Exp.CondCycles = 8 + ExtraCondLat;
     Exp.TrueCycles = Exp.FalseCycles = 2;
@@ -1142,7 +1141,7 @@ void AArch64InstrInfo::insertSelect(MachineBasicBlock &MBB,
   // A 128-bit vector has no conditional move so blend the operands with a mask
   // built from the flags.
   if (MRI.constrainRegClass(DstReg, &AArch64::FPR128RegClass)) {
-    assert(Subtarget.isNeonAvailable() && "Expected NEON for a vector select");
+    assert(Subtarget.hasNEON() && "Expected NEON for a vector select");
     MRI.constrainRegClass(TrueReg, &AArch64::FPR128RegClass);
     MRI.constrainRegClass(FalseReg, &AArch64::FPR128RegClass);
     Register CondSet = MRI.createVirtualRegister(&AArch64::GPR64RegClass);
@@ -1397,9 +1396,6 @@ bool AArch64InstrInfo::isSchedulingBoundary(const MachineInstr &MI,
   case AArch64::DSB:
   case AArch64::ISB:
     // DSB and ISB also are scheduling barriers.
-    return true;
-  case AArch64::MSRpstatesvcrImm1:
-    // SMSTART and SMSTOP are also scheduling barriers.
     return true;
   default:;
   }
@@ -2774,10 +2770,8 @@ unsigned AArch64InstrInfo::getLoadStoreImmIdx(unsigned Opc) {
   case AArch64::LDR_PXI:
   case AArch64::LDR_ZXI:
   case AArch64::LDR_ZZXI:
-  case AArch64::LDR_ZZXI_STRIDED_CONTIGUOUS:
   case AArch64::LDR_ZZZXI:
   case AArch64::LDR_ZZZZXI:
-  case AArch64::LDR_ZZZZXI_STRIDED_CONTIGUOUS:
   case AArch64::LDRBBui:
   case AArch64::LDRBui:
   case AArch64::LDRDui:
@@ -2819,10 +2813,8 @@ unsigned AArch64InstrInfo::getLoadStoreImmIdx(unsigned Opc) {
   case AArch64::STR_PXI:
   case AArch64::STR_ZXI:
   case AArch64::STR_ZZXI:
-  case AArch64::STR_ZZXI_STRIDED_CONTIGUOUS:
   case AArch64::STR_ZZZXI:
   case AArch64::STR_ZZZZXI:
-  case AArch64::STR_ZZZZXI_STRIDED_CONTIGUOUS:
   case AArch64::STRBBui:
   case AArch64::STRBui:
   case AArch64::STRDui:
@@ -3014,101 +3006,37 @@ unsigned AArch64InstrInfo::getLoadStoreImmIdx(unsigned Opc) {
   case AArch64::STRXpost:
   case AArch64::STRXpre:
   case AArch64::LD1B_2Z_IMM:
-  case AArch64::LD1B_2Z_STRIDED_IMM:
   case AArch64::LD1H_2Z_IMM:
-  case AArch64::LD1H_2Z_STRIDED_IMM:
   case AArch64::LD1W_2Z_IMM:
-  case AArch64::LD1W_2Z_STRIDED_IMM:
   case AArch64::LD1D_2Z_IMM:
-  case AArch64::LD1D_2Z_STRIDED_IMM:
   case AArch64::LD1B_4Z_IMM:
-  case AArch64::LD1B_4Z_STRIDED_IMM:
   case AArch64::LD1H_4Z_IMM:
-  case AArch64::LD1H_4Z_STRIDED_IMM:
   case AArch64::LD1W_4Z_IMM:
-  case AArch64::LD1W_4Z_STRIDED_IMM:
   case AArch64::LD1D_4Z_IMM:
-  case AArch64::LD1D_4Z_STRIDED_IMM:
-  case AArch64::LD1B_2Z_IMM_PSEUDO:
-  case AArch64::LD1H_2Z_IMM_PSEUDO:
-  case AArch64::LD1W_2Z_IMM_PSEUDO:
-  case AArch64::LD1D_2Z_IMM_PSEUDO:
-  case AArch64::LD1B_4Z_IMM_PSEUDO:
-  case AArch64::LD1H_4Z_IMM_PSEUDO:
-  case AArch64::LD1W_4Z_IMM_PSEUDO:
-  case AArch64::LD1D_4Z_IMM_PSEUDO:
   case AArch64::ST1B_2Z_IMM:
-  case AArch64::ST1B_2Z_STRIDED_IMM:
   case AArch64::ST1H_2Z_IMM:
-  case AArch64::ST1H_2Z_STRIDED_IMM:
   case AArch64::ST1W_2Z_IMM:
-  case AArch64::ST1W_2Z_STRIDED_IMM:
   case AArch64::ST1D_2Z_IMM:
-  case AArch64::ST1D_2Z_STRIDED_IMM:
-  case AArch64::LDNT1B_2Z_IMM_PSEUDO:
   case AArch64::LDNT1B_2Z_IMM:
-  case AArch64::LDNT1B_2Z_STRIDED_IMM:
-  case AArch64::LDNT1H_2Z_IMM_PSEUDO:
   case AArch64::LDNT1H_2Z_IMM:
-  case AArch64::LDNT1H_2Z_STRIDED_IMM:
-  case AArch64::LDNT1W_2Z_IMM_PSEUDO:
   case AArch64::LDNT1W_2Z_IMM:
-  case AArch64::LDNT1W_2Z_STRIDED_IMM:
-  case AArch64::LDNT1D_2Z_IMM_PSEUDO:
   case AArch64::LDNT1D_2Z_IMM:
-  case AArch64::LDNT1D_2Z_STRIDED_IMM:
   case AArch64::STNT1B_2Z_IMM:
-  case AArch64::STNT1B_2Z_STRIDED_IMM:
   case AArch64::STNT1H_2Z_IMM:
-  case AArch64::STNT1H_2Z_STRIDED_IMM:
   case AArch64::STNT1W_2Z_IMM:
-  case AArch64::STNT1W_2Z_STRIDED_IMM:
   case AArch64::STNT1D_2Z_IMM:
-  case AArch64::STNT1D_2Z_STRIDED_IMM:
-  case AArch64::ST1B_2Z_IMM_PSEUDO:
-  case AArch64::ST1H_2Z_IMM_PSEUDO:
-  case AArch64::ST1W_2Z_IMM_PSEUDO:
-  case AArch64::ST1D_2Z_IMM_PSEUDO:
-  case AArch64::STNT1B_2Z_IMM_PSEUDO:
-  case AArch64::STNT1H_2Z_IMM_PSEUDO:
-  case AArch64::STNT1W_2Z_IMM_PSEUDO:
-  case AArch64::STNT1D_2Z_IMM_PSEUDO:
   case AArch64::ST1B_4Z_IMM:
-  case AArch64::ST1B_4Z_STRIDED_IMM:
   case AArch64::ST1H_4Z_IMM:
-  case AArch64::ST1H_4Z_STRIDED_IMM:
   case AArch64::ST1W_4Z_IMM:
-  case AArch64::ST1W_4Z_STRIDED_IMM:
   case AArch64::ST1D_4Z_IMM:
-  case AArch64::ST1D_4Z_STRIDED_IMM:
-  case AArch64::LDNT1B_4Z_IMM_PSEUDO:
   case AArch64::LDNT1B_4Z_IMM:
-  case AArch64::LDNT1B_4Z_STRIDED_IMM:
-  case AArch64::LDNT1H_4Z_IMM_PSEUDO:
   case AArch64::LDNT1H_4Z_IMM:
-  case AArch64::LDNT1H_4Z_STRIDED_IMM:
-  case AArch64::LDNT1W_4Z_IMM_PSEUDO:
   case AArch64::LDNT1W_4Z_IMM:
-  case AArch64::LDNT1W_4Z_STRIDED_IMM:
-  case AArch64::LDNT1D_4Z_IMM_PSEUDO:
   case AArch64::LDNT1D_4Z_IMM:
-  case AArch64::LDNT1D_4Z_STRIDED_IMM:
   case AArch64::STNT1B_4Z_IMM:
-  case AArch64::STNT1B_4Z_STRIDED_IMM:
   case AArch64::STNT1H_4Z_IMM:
-  case AArch64::STNT1H_4Z_STRIDED_IMM:
   case AArch64::STNT1W_4Z_IMM:
-  case AArch64::STNT1W_4Z_STRIDED_IMM:
   case AArch64::STNT1D_4Z_IMM:
-  case AArch64::STNT1D_4Z_STRIDED_IMM:
-  case AArch64::ST1B_4Z_IMM_PSEUDO:
-  case AArch64::ST1H_4Z_IMM_PSEUDO:
-  case AArch64::ST1W_4Z_IMM_PSEUDO:
-  case AArch64::ST1D_4Z_IMM_PSEUDO:
-  case AArch64::STNT1B_4Z_IMM_PSEUDO:
-  case AArch64::STNT1H_4Z_IMM_PSEUDO:
-  case AArch64::STNT1W_4Z_IMM_PSEUDO:
-  case AArch64::STNT1D_4Z_IMM_PSEUDO:
     return 3;
   case AArch64::LDPDpost:
   case AArch64::LDPDpre:
@@ -4716,9 +4644,7 @@ bool AArch64InstrInfo::getMemOpInfo(unsigned Opcode, TypeSize &Scale,
     break;
   // SVE
   case AArch64::STR_ZZZZXI:
-  case AArch64::STR_ZZZZXI_STRIDED_CONTIGUOUS:
   case AArch64::LDR_ZZZZXI:
-  case AArch64::LDR_ZZZZXI_STRIDED_CONTIGUOUS:
     Scale = TypeSize::getScalable(16);
     Width = TypeSize::getScalable(16 * 4);
     MinOffset = -256;
@@ -4732,9 +4658,7 @@ bool AArch64InstrInfo::getMemOpInfo(unsigned Opcode, TypeSize &Scale,
     MaxOffset = 253;
     break;
   case AArch64::STR_ZZXI:
-  case AArch64::STR_ZZXI_STRIDED_CONTIGUOUS:
   case AArch64::LDR_ZZXI:
-  case AArch64::LDR_ZZXI_STRIDED_CONTIGUOUS:
     Scale = TypeSize::getScalable(16);
     Width = TypeSize::getScalable(16 * 2);
     MinOffset = -256;
@@ -4794,53 +4718,21 @@ bool AArch64InstrInfo::getMemOpInfo(unsigned Opcode, TypeSize &Scale,
   case AArch64::ST2W_IMM:
   case AArch64::ST2D_IMM:
   case AArch64::LD1B_2Z_IMM:
-  case AArch64::LD1B_2Z_STRIDED_IMM:
   case AArch64::LD1H_2Z_IMM:
-  case AArch64::LD1H_2Z_STRIDED_IMM:
   case AArch64::LD1W_2Z_IMM:
-  case AArch64::LD1W_2Z_STRIDED_IMM:
   case AArch64::LD1D_2Z_IMM:
-  case AArch64::LD1D_2Z_STRIDED_IMM:
-  case AArch64::LD1B_2Z_IMM_PSEUDO:
-  case AArch64::LD1H_2Z_IMM_PSEUDO:
-  case AArch64::LD1W_2Z_IMM_PSEUDO:
-  case AArch64::LD1D_2Z_IMM_PSEUDO:
   case AArch64::ST1B_2Z_IMM:
-  case AArch64::ST1B_2Z_STRIDED_IMM:
   case AArch64::ST1H_2Z_IMM:
-  case AArch64::ST1H_2Z_STRIDED_IMM:
   case AArch64::ST1W_2Z_IMM:
-  case AArch64::ST1W_2Z_STRIDED_IMM:
   case AArch64::ST1D_2Z_IMM:
-  case AArch64::ST1D_2Z_STRIDED_IMM:
-  case AArch64::LDNT1B_2Z_IMM_PSEUDO:
   case AArch64::LDNT1B_2Z_IMM:
-  case AArch64::LDNT1B_2Z_STRIDED_IMM:
-  case AArch64::LDNT1H_2Z_IMM_PSEUDO:
   case AArch64::LDNT1H_2Z_IMM:
-  case AArch64::LDNT1H_2Z_STRIDED_IMM:
-  case AArch64::LDNT1W_2Z_IMM_PSEUDO:
   case AArch64::LDNT1W_2Z_IMM:
-  case AArch64::LDNT1W_2Z_STRIDED_IMM:
-  case AArch64::LDNT1D_2Z_IMM_PSEUDO:
   case AArch64::LDNT1D_2Z_IMM:
-  case AArch64::LDNT1D_2Z_STRIDED_IMM:
   case AArch64::STNT1B_2Z_IMM:
-  case AArch64::STNT1B_2Z_STRIDED_IMM:
   case AArch64::STNT1H_2Z_IMM:
-  case AArch64::STNT1H_2Z_STRIDED_IMM:
   case AArch64::STNT1W_2Z_IMM:
-  case AArch64::STNT1W_2Z_STRIDED_IMM:
   case AArch64::STNT1D_2Z_IMM:
-  case AArch64::STNT1D_2Z_STRIDED_IMM:
-  case AArch64::ST1B_2Z_IMM_PSEUDO:
-  case AArch64::ST1H_2Z_IMM_PSEUDO:
-  case AArch64::ST1W_2Z_IMM_PSEUDO:
-  case AArch64::ST1D_2Z_IMM_PSEUDO:
-  case AArch64::STNT1B_2Z_IMM_PSEUDO:
-  case AArch64::STNT1H_2Z_IMM_PSEUDO:
-  case AArch64::STNT1W_2Z_IMM_PSEUDO:
-  case AArch64::STNT1D_2Z_IMM_PSEUDO:
     Scale = Width = TypeSize::getScalable(16 * 2);
     MinOffset = -8;
     MaxOffset = 7;
@@ -4866,53 +4758,21 @@ bool AArch64InstrInfo::getMemOpInfo(unsigned Opcode, TypeSize &Scale,
   case AArch64::ST4W_IMM:
   case AArch64::ST4D_IMM:
   case AArch64::LD1B_4Z_IMM:
-  case AArch64::LD1B_4Z_STRIDED_IMM:
   case AArch64::LD1H_4Z_IMM:
-  case AArch64::LD1H_4Z_STRIDED_IMM:
   case AArch64::LD1W_4Z_IMM:
-  case AArch64::LD1W_4Z_STRIDED_IMM:
   case AArch64::LD1D_4Z_IMM:
-  case AArch64::LD1D_4Z_STRIDED_IMM:
-  case AArch64::LD1B_4Z_IMM_PSEUDO:
-  case AArch64::LD1H_4Z_IMM_PSEUDO:
-  case AArch64::LD1W_4Z_IMM_PSEUDO:
-  case AArch64::LD1D_4Z_IMM_PSEUDO:
   case AArch64::ST1B_4Z_IMM:
-  case AArch64::ST1B_4Z_STRIDED_IMM:
   case AArch64::ST1H_4Z_IMM:
-  case AArch64::ST1H_4Z_STRIDED_IMM:
   case AArch64::ST1W_4Z_IMM:
-  case AArch64::ST1W_4Z_STRIDED_IMM:
   case AArch64::ST1D_4Z_IMM:
-  case AArch64::ST1D_4Z_STRIDED_IMM:
-  case AArch64::LDNT1B_4Z_IMM_PSEUDO:
   case AArch64::LDNT1B_4Z_IMM:
-  case AArch64::LDNT1B_4Z_STRIDED_IMM:
-  case AArch64::LDNT1H_4Z_IMM_PSEUDO:
   case AArch64::LDNT1H_4Z_IMM:
-  case AArch64::LDNT1H_4Z_STRIDED_IMM:
-  case AArch64::LDNT1W_4Z_IMM_PSEUDO:
   case AArch64::LDNT1W_4Z_IMM:
-  case AArch64::LDNT1W_4Z_STRIDED_IMM:
-  case AArch64::LDNT1D_4Z_IMM_PSEUDO:
   case AArch64::LDNT1D_4Z_IMM:
-  case AArch64::LDNT1D_4Z_STRIDED_IMM:
   case AArch64::STNT1B_4Z_IMM:
-  case AArch64::STNT1B_4Z_STRIDED_IMM:
   case AArch64::STNT1H_4Z_IMM:
-  case AArch64::STNT1H_4Z_STRIDED_IMM:
   case AArch64::STNT1W_4Z_IMM:
-  case AArch64::STNT1W_4Z_STRIDED_IMM:
   case AArch64::STNT1D_4Z_IMM:
-  case AArch64::STNT1D_4Z_STRIDED_IMM:
-  case AArch64::ST1B_4Z_IMM_PSEUDO:
-  case AArch64::ST1H_4Z_IMM_PSEUDO:
-  case AArch64::ST1W_4Z_IMM_PSEUDO:
-  case AArch64::ST1D_4Z_IMM_PSEUDO:
-  case AArch64::STNT1B_4Z_IMM_PSEUDO:
-  case AArch64::STNT1H_4Z_IMM_PSEUDO:
-  case AArch64::STNT1W_4Z_IMM_PSEUDO:
-  case AArch64::STNT1D_4Z_IMM_PSEUDO:
     Scale = Width = TypeSize::getScalable(16 * 4);
     MinOffset = -8;
     MaxOffset = 7;
@@ -5529,38 +5389,6 @@ void AArch64InstrInfo::copyGPRRegTuple(MachineBasicBlock &MBB,
   }
 }
 
-/// Returns true if the instruction at I is in a streaming call site region,
-/// within a single basic block.
-/// A "call site streaming region" starts after smstart and ends at smstop
-/// around a call to a streaming function. This walks backward from I.
-static bool isInStreamingCallSiteRegion(MachineBasicBlock &MBB,
-                                        MachineBasicBlock::iterator I) {
-  MachineFunction &MF = *MBB.getParent();
-  AArch64FunctionInfo *AFI = MF.getInfo<AArch64FunctionInfo>();
-  if (!AFI->hasStreamingModeChanges())
-    return false;
-  // Walk backwards to find smstart/smstop
-  for (MachineInstr &MI : reverse(make_range(MBB.begin(), I))) {
-    unsigned Opc = MI.getOpcode();
-    if (Opc == AArch64::MSRpstatesvcrImm1 || Opc == AArch64::MSRpstatePseudo) {
-      // Check if this is SM change (not ZA)
-      int64_t PState = MI.getOperand(0).getImm();
-      if (PState == AArch64SVCR::SVCRSM || PState == AArch64SVCR::SVCRSMZA) {
-        // Operand 1 is 1 for start, 0 for stop
-        return MI.getOperand(1).getImm() == 1;
-      }
-    }
-  }
-  return false;
-}
-
-/// Returns true if in a streaming call site region without SME-FA64.
-static bool mustAvoidNeonAtMBBI(const AArch64Subtarget &Subtarget,
-                                MachineBasicBlock &MBB,
-                                MachineBasicBlock::iterator I) {
-  return !Subtarget.hasSMEFA64() && isInStreamingCallSiteRegion(MBB, I);
-}
-
 void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
                                        MachineBasicBlock::iterator I,
                                        const DebugLoc &DL, Register DestReg,
@@ -5675,8 +5503,7 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
   // Copy a Predicate register by ORRing with itself.
   if (AArch64::PPRRegClass.contains(DestReg) &&
       AArch64::PPRRegClass.contains(SrcReg)) {
-    assert(Subtarget.isSVEorStreamingSVEAvailable() &&
-           "Unexpected SVE register.");
+    assert(Subtarget.hasSVE() && "Unexpected SVE register.");
     BuildMI(MBB, I, DL, get(AArch64::ORR_PPzPP), DestReg)
       .addReg(SrcReg) // Pg
       .addReg(SrcReg)
@@ -5709,8 +5536,7 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
   // Copy a predicate register pair by copying the individual sub-registers.
   if (AArch64::PPR2RegClass.contains(DestReg) &&
       AArch64::PPR2RegClass.contains(SrcReg)) {
-    assert(Subtarget.isSVEorStreamingSVEAvailable() &&
-           "Unexpected SVE predicate register.");
+    assert(Subtarget.hasSVE() && "Unexpected SVE predicate register.");
     static const unsigned Indices[] = {AArch64::psub0, AArch64::psub1};
     copyPhysRegTuple(MBB, I, DL, DestReg, SrcReg, KillSrc, Indices);
     return;
@@ -5719,8 +5545,7 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
   // Copy a Z register by ORRing with itself.
   if (AArch64::ZPRRegClass.contains(DestReg) &&
       AArch64::ZPRRegClass.contains(SrcReg)) {
-    assert(Subtarget.isSVEorStreamingSVEAvailable() &&
-           "Unexpected SVE register.");
+    assert(Subtarget.hasSVE() && "Unexpected SVE register.");
     BuildMI(MBB, I, DL, get(AArch64::ORR_ZZZ), DestReg)
       .addReg(SrcReg)
       .addReg(SrcReg, getKillRegState(KillSrc));
@@ -5728,12 +5553,9 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
   }
 
   // Copy a Z register pair by copying the individual sub-registers.
-  if ((AArch64::ZPR2RegClass.contains(DestReg) ||
-       AArch64::ZPR2StridedOrContiguousRegClass.contains(DestReg)) &&
-      (AArch64::ZPR2RegClass.contains(SrcReg) ||
-       AArch64::ZPR2StridedOrContiguousRegClass.contains(SrcReg))) {
-    assert(Subtarget.isSVEorStreamingSVEAvailable() &&
-           "Unexpected SVE register.");
+  if (AArch64::ZPR2RegClass.contains(DestReg) &&
+      AArch64::ZPR2RegClass.contains(SrcReg)) {
+    assert(Subtarget.hasSVE() && "Unexpected SVE register.");
     static const unsigned Indices[] = {AArch64::zsub0, AArch64::zsub1};
     copyPhysRegTuple(MBB, I, DL, DestReg, SrcReg, KillSrc, Indices);
     return;
@@ -5742,8 +5564,7 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
   // Copy a Z register triple by copying the individual sub-registers.
   if (AArch64::ZPR3RegClass.contains(DestReg) &&
       AArch64::ZPR3RegClass.contains(SrcReg)) {
-    assert(Subtarget.isSVEorStreamingSVEAvailable() &&
-           "Unexpected SVE register.");
+    assert(Subtarget.hasSVE() && "Unexpected SVE register.");
     static const unsigned Indices[] = {AArch64::zsub0, AArch64::zsub1,
                                        AArch64::zsub2};
     copyPhysRegTuple(MBB, I, DL, DestReg, SrcReg, KillSrc, Indices);
@@ -5751,12 +5572,9 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
   }
 
   // Copy a Z register quad by copying the individual sub-registers.
-  if ((AArch64::ZPR4RegClass.contains(DestReg) ||
-       AArch64::ZPR4StridedOrContiguousRegClass.contains(DestReg)) &&
-      (AArch64::ZPR4RegClass.contains(SrcReg) ||
-       AArch64::ZPR4StridedOrContiguousRegClass.contains(SrcReg))) {
-    assert(Subtarget.isSVEorStreamingSVEAvailable() &&
-           "Unexpected SVE register.");
+  if (AArch64::ZPR4RegClass.contains(DestReg) &&
+      AArch64::ZPR4RegClass.contains(SrcReg)) {
+    assert(Subtarget.hasSVE() && "Unexpected SVE register.");
     static const unsigned Indices[] = {AArch64::zsub0, AArch64::zsub1,
                                        AArch64::zsub2, AArch64::zsub3};
     copyPhysRegTuple(MBB, I, DL, DestReg, SrcReg, KillSrc, Indices);
@@ -5833,17 +5651,13 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
 
   if (AArch64::FPR128RegClass.contains(DestReg) &&
       AArch64::FPR128RegClass.contains(SrcReg)) {
-    // In streaming regions, NEON is illegal but streaming-SVE is available.
-    // Use SVE for copies if we're in a streaming region and SME is available.
-    // With +sme-fa64, NEON is legal in streaming mode so we can use it.
-    if ((Subtarget.isSVEorStreamingSVEAvailable() &&
-         !Subtarget.isNeonAvailable()) ||
-        mustAvoidNeonAtMBBI(Subtarget, MBB, I)) {
+    // Use SVE for copies if NEON is unavailable.
+    if (Subtarget.hasSVE() && !Subtarget.hasNEON()) {
       BuildMI(MBB, I, DL, get(AArch64::ORR_ZZZ))
           .addReg(AArch64::Z0 + (DestReg - AArch64::Q0), RegState::Define)
           .addReg(AArch64::Z0 + (SrcReg - AArch64::Q0))
           .addReg(AArch64::Z0 + (SrcReg - AArch64::Q0));
-    } else if (Subtarget.isNeonAvailable()) {
+    } else if (Subtarget.hasNEON()) {
       BuildMI(MBB, I, DL, get(AArch64::ORRv16i8), DestReg)
           .addReg(SrcReg)
           .addReg(SrcReg, getKillRegState(KillSrc));
@@ -5866,8 +5680,7 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
       AArch64::FPR64RegClass.contains(SrcReg)) {
     if (Subtarget.hasZeroCycleRegMoveFPR128() &&
         !Subtarget.hasZeroCycleRegMoveFPR64() &&
-        !Subtarget.hasZeroCycleRegMoveFPR32() && Subtarget.isNeonAvailable() &&
-        !mustAvoidNeonAtMBBI(Subtarget, MBB, I)) {
+        !Subtarget.hasZeroCycleRegMoveFPR32() && Subtarget.hasNEON()) {
       MCRegister DestRegQ = RI.getMatchingSuperReg(DestReg, AArch64::dsub,
                                                    &AArch64::FPR128RegClass);
       MCRegister SrcRegQ = RI.getMatchingSuperReg(SrcReg, AArch64::dsub,
@@ -5891,8 +5704,7 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
       AArch64::FPR32RegClass.contains(SrcReg)) {
     if (Subtarget.hasZeroCycleRegMoveFPR128() &&
         !Subtarget.hasZeroCycleRegMoveFPR64() &&
-        !Subtarget.hasZeroCycleRegMoveFPR32() && Subtarget.isNeonAvailable() &&
-        !mustAvoidNeonAtMBBI(Subtarget, MBB, I)) {
+        !Subtarget.hasZeroCycleRegMoveFPR32() && Subtarget.hasNEON()) {
       MCRegister DestRegQ = RI.getMatchingSuperReg(DestReg, AArch64::ssub,
                                                    &AArch64::FPR128RegClass);
       MCRegister SrcRegQ = RI.getMatchingSuperReg(SrcReg, AArch64::ssub,
@@ -5929,8 +5741,7 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
       AArch64::FPR16RegClass.contains(SrcReg)) {
     if (Subtarget.hasZeroCycleRegMoveFPR128() &&
         !Subtarget.hasZeroCycleRegMoveFPR64() &&
-        !Subtarget.hasZeroCycleRegMoveFPR32() && Subtarget.isNeonAvailable() &&
-        !mustAvoidNeonAtMBBI(Subtarget, MBB, I)) {
+        !Subtarget.hasZeroCycleRegMoveFPR32() && Subtarget.hasNEON()) {
       MCRegister DestRegQ = RI.getMatchingSuperReg(DestReg, AArch64::hsub,
                                                    &AArch64::FPR128RegClass);
       MCRegister SrcRegQ = RI.getMatchingSuperReg(SrcReg, AArch64::hsub,
@@ -5971,8 +5782,7 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
       AArch64::FPR8RegClass.contains(SrcReg)) {
     if (Subtarget.hasZeroCycleRegMoveFPR128() &&
         !Subtarget.hasZeroCycleRegMoveFPR64() &&
-        !Subtarget.hasZeroCycleRegMoveFPR32() && Subtarget.isNeonAvailable() &&
-        !mustAvoidNeonAtMBBI(Subtarget, MBB, I)) {
+        !Subtarget.hasZeroCycleRegMoveFPR32() && Subtarget.hasNEON()) {
       MCRegister DestRegQ = RI.getMatchingSuperReg(DestReg, AArch64::bsub,
                                                    &AArch64::FPR128RegClass);
       MCRegister SrcRegQ = RI.getMatchingSuperReg(SrcReg, AArch64::bsub,
@@ -6129,7 +5939,7 @@ void AArch64InstrInfo::storeRegToStackSlot(MachineBasicBlock &MBB,
       Opc = AArch64::STRHui;
     else if (AArch64::PNRRegClass.hasSubClassEq(RC) ||
              AArch64::PPRRegClass.hasSubClassEq(RC)) {
-      assert(Subtarget.isSVEorStreamingSVEAvailable() &&
+      assert(Subtarget.hasSVE() &&
              "Unexpected register store without SVE store instructions");
       Opc = AArch64::STR_PXI;
       StackID = TargetStackID::ScalablePredicateVector;
@@ -6179,7 +5989,7 @@ void AArch64InstrInfo::storeRegToStackSlot(MachineBasicBlock &MBB,
                               AArch64::sube64, AArch64::subo64, FI, MMO);
       return;
     } else if (AArch64::ZPRRegClass.hasSubClassEq(RC)) {
-      assert(Subtarget.isSVEorStreamingSVEAvailable() &&
+      assert(Subtarget.hasSVE() &&
              "Unexpected register store without SVE store instructions");
       Opc = AArch64::STR_ZXI;
       StackID = TargetStackID::ScalableVector;
@@ -6201,13 +6011,8 @@ void AArch64InstrInfo::storeRegToStackSlot(MachineBasicBlock &MBB,
       assert(Subtarget.hasNEON() && "Unexpected register store without NEON");
       Opc = AArch64::ST1Twov2d;
       Offset = false;
-    } else if (AArch64::ZPR2StridedOrContiguousRegClass.hasSubClassEq(RC)) {
-      assert(Subtarget.isSVEorStreamingSVEAvailable() &&
-             "Unexpected register store without SVE store instructions");
-      Opc = AArch64::STR_ZZXI_STRIDED_CONTIGUOUS;
-      StackID = TargetStackID::ScalableVector;
     } else if (AArch64::ZPR2RegClass.hasSubClassEq(RC)) {
-      assert(Subtarget.isSVEorStreamingSVEAvailable() &&
+      assert(Subtarget.hasSVE() &&
              "Unexpected register store without SVE store instructions");
       Opc = AArch64::STR_ZZXI;
       StackID = TargetStackID::ScalableVector;
@@ -6219,7 +6024,7 @@ void AArch64InstrInfo::storeRegToStackSlot(MachineBasicBlock &MBB,
       Opc = AArch64::ST1Threev2d;
       Offset = false;
     } else if (AArch64::ZPR3RegClass.hasSubClassEq(RC)) {
-      assert(Subtarget.isSVEorStreamingSVEAvailable() &&
+      assert(Subtarget.hasSVE() &&
              "Unexpected register store without SVE store instructions");
       Opc = AArch64::STR_ZZZXI;
       StackID = TargetStackID::ScalableVector;
@@ -6230,13 +6035,8 @@ void AArch64InstrInfo::storeRegToStackSlot(MachineBasicBlock &MBB,
       assert(Subtarget.hasNEON() && "Unexpected register store without NEON");
       Opc = AArch64::ST1Fourv2d;
       Offset = false;
-    } else if (AArch64::ZPR4StridedOrContiguousRegClass.hasSubClassEq(RC)) {
-      assert(Subtarget.isSVEorStreamingSVEAvailable() &&
-             "Unexpected register store without SVE store instructions");
-      Opc = AArch64::STR_ZZZZXI_STRIDED_CONTIGUOUS;
-      StackID = TargetStackID::ScalableVector;
     } else if (AArch64::ZPR4RegClass.hasSubClassEq(RC)) {
-      assert(Subtarget.isSVEorStreamingSVEAvailable() &&
+      assert(Subtarget.hasSVE() &&
              "Unexpected register store without SVE store instructions");
       Opc = AArch64::STR_ZZZZXI;
       StackID = TargetStackID::ScalableVector;
@@ -6309,7 +6109,7 @@ void AArch64InstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
     if (AArch64::FPR16RegClass.hasSubClassEq(RC))
       Opc = AArch64::LDRHui;
     else if (IsPNR || AArch64::PPRRegClass.hasSubClassEq(RC)) {
-      assert(Subtarget.isSVEorStreamingSVEAvailable() &&
+      assert(Subtarget.hasSVE() &&
              "Unexpected register load without SVE load instructions");
       if (IsPNR)
         PNRReg = DestReg;
@@ -6361,7 +6161,7 @@ void AArch64InstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
                                AArch64::subo64, FI, MMO);
       return;
     } else if (AArch64::ZPRRegClass.hasSubClassEq(RC)) {
-      assert(Subtarget.isSVEorStreamingSVEAvailable() &&
+      assert(Subtarget.hasSVE() &&
              "Unexpected register load without SVE load instructions");
       Opc = AArch64::LDR_ZXI;
       StackID = TargetStackID::ScalableVector;
@@ -6383,13 +6183,8 @@ void AArch64InstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
       assert(Subtarget.hasNEON() && "Unexpected register load without NEON");
       Opc = AArch64::LD1Twov2d;
       Offset = false;
-    } else if (AArch64::ZPR2StridedOrContiguousRegClass.hasSubClassEq(RC)) {
-      assert(Subtarget.isSVEorStreamingSVEAvailable() &&
-             "Unexpected register load without SVE load instructions");
-      Opc = AArch64::LDR_ZZXI_STRIDED_CONTIGUOUS;
-      StackID = TargetStackID::ScalableVector;
     } else if (AArch64::ZPR2RegClass.hasSubClassEq(RC)) {
-      assert(Subtarget.isSVEorStreamingSVEAvailable() &&
+      assert(Subtarget.hasSVE() &&
              "Unexpected register load without SVE load instructions");
       Opc = AArch64::LDR_ZZXI;
       StackID = TargetStackID::ScalableVector;
@@ -6401,7 +6196,7 @@ void AArch64InstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
       Opc = AArch64::LD1Threev2d;
       Offset = false;
     } else if (AArch64::ZPR3RegClass.hasSubClassEq(RC)) {
-      assert(Subtarget.isSVEorStreamingSVEAvailable() &&
+      assert(Subtarget.hasSVE() &&
              "Unexpected register load without SVE load instructions");
       Opc = AArch64::LDR_ZZZXI;
       StackID = TargetStackID::ScalableVector;
@@ -6412,13 +6207,8 @@ void AArch64InstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
       assert(Subtarget.hasNEON() && "Unexpected register load without NEON");
       Opc = AArch64::LD1Fourv2d;
       Offset = false;
-    } else if (AArch64::ZPR4StridedOrContiguousRegClass.hasSubClassEq(RC)) {
-      assert(Subtarget.isSVEorStreamingSVEAvailable() &&
-             "Unexpected register load without SVE load instructions");
-      Opc = AArch64::LDR_ZZZZXI_STRIDED_CONTIGUOUS;
-      StackID = TargetStackID::ScalableVector;
     } else if (AArch64::ZPR4RegClass.hasSubClassEq(RC)) {
-      assert(Subtarget.isSVEorStreamingSVEAvailable() &&
+      assert(Subtarget.hasSVE() &&
              "Unexpected register load without SVE load instructions");
       Opc = AArch64::LDR_ZZZZXI;
       StackID = TargetStackID::ScalableVector;
@@ -6518,18 +6308,6 @@ static void appendReadRegExpr(SmallVectorImpl<char> &Expr, unsigned RegNum) {
   Expr.push_back(0);
 }
 
-// Convenience function to create a DWARF expression for loading a register from
-// a CFA offset.
-static void appendLoadRegExpr(SmallVectorImpl<char> &Expr,
-                              int64_t OffsetFromDefCFA) {
-  // This assumes the top of the DWARF stack contains the CFA.
-  Expr.push_back(dwarf::DW_OP_dup);
-  // Add the offset to the register.
-  appendConstantExpr(Expr, OffsetFromDefCFA, dwarf::DW_OP_plus);
-  // Dereference the address (loads a 64 bit value)..
-  Expr.push_back(dwarf::DW_OP_deref);
-}
-
 // Convenience function to create a comment for
 //  (+/-) NumBytes (* RegScale)?
 static void appendOffsetComment(int NumBytes, llvm::raw_string_ostream &Comment,
@@ -6598,10 +6376,9 @@ MCCFIInstruction llvm::createDefCFA(const TargetRegisterInfo &TRI,
   return MCCFIInstruction::cfiDefCfa(nullptr, DwarfReg, (int)Offset.getFixed());
 }
 
-MCCFIInstruction
-llvm::createCFAOffset(const TargetRegisterInfo &TRI, unsigned Reg,
-                      const StackOffset &OffsetFromDefCFA,
-                      std::optional<int64_t> IncomingVGOffsetFromDefCFA) {
+MCCFIInstruction llvm::createCFAOffset(const TargetRegisterInfo &TRI,
+                                       unsigned Reg,
+                                       const StackOffset &OffsetFromDefCFA) {
   int64_t NumBytes, NumVGScaledBytes;
   AArch64InstrInfo::decomposeStackOffsetForDwarfOffsets(
       OffsetFromDefCFA, NumBytes, NumVGScaledBytes);
@@ -6620,16 +6397,9 @@ llvm::createCFAOffset(const TargetRegisterInfo &TRI, unsigned Reg,
   assert(NumVGScaledBytes && "Expected scalable offset");
   SmallString<64> OffsetExpr;
   // + VG * NumVGScaledBytes
-  StringRef VGRegScale;
-  if (IncomingVGOffsetFromDefCFA) {
-    appendLoadRegExpr(OffsetExpr, *IncomingVGOffsetFromDefCFA);
-    VGRegScale = "* IncomingVG";
-  } else {
-    appendReadRegExpr(OffsetExpr, TRI.getDwarfRegNum(AArch64::VG, true));
-    VGRegScale = "* VG";
-  }
+  appendReadRegExpr(OffsetExpr, TRI.getDwarfRegNum(AArch64::VG, true));
   appendConstantExpr(OffsetExpr, NumVGScaledBytes, dwarf::DW_OP_mul);
-  appendOffsetComment(NumVGScaledBytes, Comment, VGRegScale);
+  appendOffsetComment(NumVGScaledBytes, Comment, "* VG");
   OffsetExpr.push_back(dwarf::DW_OP_plus);
   if (NumBytes) {
     // + NumBytes
@@ -6671,8 +6441,6 @@ static void emitFrameOffsetAdj(MachineBasicBlock &MBB,
     break;
   case AArch64::ADDVL_XXI:
   case AArch64::ADDPL_XXI:
-  case AArch64::ADDSVL_XXI:
-  case AArch64::ADDSPL_XXI:
     MaxEncoding = 31;
     ShiftSize = 0;
     if (Offset < 0) {
@@ -6687,9 +6455,9 @@ static void emitFrameOffsetAdj(MachineBasicBlock &MBB,
 
   // `Offset` can be in bytes or in "scalable bytes".
   int VScale = 1;
-  if (Opc == AArch64::ADDVL_XXI || Opc == AArch64::ADDSVL_XXI)
+  if (Opc == AArch64::ADDVL_XXI)
     VScale = 16;
-  else if (Opc == AArch64::ADDPL_XXI || Opc == AArch64::ADDSPL_XXI)
+  else if (Opc == AArch64::ADDPL_XXI)
     VScale = 2;
 
   // FIXME: If the offset won't fit in 24-bits, compute the offset into a
@@ -6793,14 +6561,6 @@ void llvm::emitFrameOffset(MachineBasicBlock &MBB,
                            bool NeedsWinCFI, bool *HasWinCFI,
                            bool EmitCFAOffset, StackOffset CFAOffset,
                            unsigned FrameReg) {
-  // If a function is marked as arm_locally_streaming, then the runtime value of
-  // vscale in the prologue/epilogue is different the runtime value of vscale
-  // in the function's body. To avoid having to consider multiple vscales,
-  // we can use `addsvl` to allocate any scalable stack-slots, which under
-  // most circumstances will be only locals, not callee-save slots.
-  const Function &F = MBB.getParent()->getFunction();
-  bool UseSVL = F.hasFnAttribute("aarch64_pstate_sm_body");
-
   int64_t Bytes, NumPredicateVectors, NumDataVectors;
   AArch64InstrInfo::decomposeStackOffsetForFrameOffsets(
       Offset, Bytes, NumPredicateVectors, NumDataVectors);
@@ -6834,9 +6594,8 @@ void llvm::emitFrameOffset(MachineBasicBlock &MBB,
 
   if (NumDataVectors) {
     emitFrameOffsetAdj(MBB, MBBI, DL, DestReg, SrcReg, NumDataVectors,
-                       UseSVL ? AArch64::ADDSVL_XXI : AArch64::ADDVL_XXI, TII,
-                       Flag, NeedsWinCFI, HasWinCFI, EmitCFAOffset, CFAOffset,
-                       FrameReg);
+                       AArch64::ADDVL_XXI, TII, Flag, NeedsWinCFI, HasWinCFI,
+                       EmitCFAOffset, CFAOffset, FrameReg);
     CFAOffset += StackOffset::getScalable(-NumDataVectors * 16);
     SrcReg = DestReg;
   }
@@ -6844,9 +6603,8 @@ void llvm::emitFrameOffset(MachineBasicBlock &MBB,
   if (NumPredicateVectors) {
     assert(DestReg != AArch64::SP && "Unaligned access to SP");
     emitFrameOffsetAdj(MBB, MBBI, DL, DestReg, SrcReg, NumPredicateVectors,
-                       UseSVL ? AArch64::ADDSPL_XXI : AArch64::ADDPL_XXI, TII,
-                       Flag, NeedsWinCFI, HasWinCFI, EmitCFAOffset, CFAOffset,
-                       FrameReg);
+                       AArch64::ADDPL_XXI, TII, Flag, NeedsWinCFI, HasWinCFI,
+                       EmitCFAOffset, CFAOffset, FrameReg);
   }
 
   if (NeedsFinalDefNZCV)
@@ -10830,13 +10588,6 @@ bool AArch64InstrInfo::isFunctionSafeToOutlineFrom(
   if (!AFI || AFI->hasRedZone().value_or(true))
     return false;
 
-  // FIXME: Determine whether it is safe to outline from functions which contain
-  // streaming-mode changes. We may need to ensure any smstart/smstop pairs are
-  // outlined together and ensure it is safe to outline with async unwind info,
-  // required for saving & restoring VG around calls.
-  if (AFI->hasStreamingModeChanges())
-    return false;
-
   // FIXME: Teach the outliner to generate/handle Windows unwind info.
   if (MF.usesWindowsUnwindInfo())
     return false;
@@ -11416,17 +11167,16 @@ void AArch64InstrInfo::buildClearRegister(Register Reg, MachineBasicBlock &MBB,
 
   if (TRI.isGeneralPurposeRegister(MF, Reg)) {
     BuildMI(MBB, Iter, DL, get(AArch64::MOVZXi), Reg).addImm(0).addImm(0);
-  } else if (STI.isSVEorStreamingSVEAvailable()) {
+  } else if (STI.hasSVE()) {
     BuildMI(MBB, Iter, DL, get(AArch64::DUP_ZI_D), Reg)
       .addImm(0)
       .addImm(0);
-  } else if (STI.isNeonAvailable()) {
+  } else if (STI.hasNEON()) {
     BuildMI(MBB, Iter, DL, get(AArch64::MOVIv2d_ns), Reg)
       .addImm(0);
   } else {
-    // No Advanced SIMD (streaming-compatible without SVE, or +nosimd), so use
-    // `fmov d...` instead of `movi v...`; writing `d` also clears the upper
-    // 64 bits.
+    // No Advanced SIMD (+nosimd), so use `fmov d...` instead of `movi v...`;
+    // writing `d` also clears the upper 64 bits.
     assert(STI.hasFPARMv8() && "Expected FP to be available.");
     Register Reg64 = TRI.getSubReg(Reg, AArch64::dsub);
     BuildMI(MBB, Iter, DL, get(AArch64::FMOVD0), Reg64);

@@ -76,14 +76,10 @@ protected:
   // CustomCallUsedXRegister[i] - X#i call saved.
   BitVector CustomCallSavedXRegs;
 
-  bool IsStreaming;
-  bool IsStreamingCompatible;
   unsigned MinSVEVectorSizeInBits;
   unsigned MaxSVEVectorSizeInBits;
   unsigned VScaleForTuning = 1;
   TailFoldingOpts DefaultSVETFOpts = TailFoldingOpts::Disabled;
-
-  bool EnableSubregLiveness;
 
   /// TargetTriple - What processor and OS we're targeting.
   Triple TargetTriple;
@@ -112,7 +108,6 @@ public:
                    StringRef FS, const TargetMachine &TM,
                    unsigned MinSVEVectorSizeInBitsOverride = 0,
                    unsigned MaxSVEVectorSizeInBitsOverride = 0,
-                   bool IsStreaming = false, bool IsStreamingCompatible = false,
                    bool HasMinSize = false);
 
 // Getters for SubtargetFeatures defined in tablegen
@@ -136,7 +131,6 @@ public:
   const Triple &getTargetTriple() const { return TargetTriple; }
   bool enableMachineScheduler() const override { return true; }
   bool enablePostRAScheduler() const override { return usePostRAScheduler(); }
-  bool enableSubRegLiveness() const override { return EnableSubregLiveness; }
 
   /// Returns ARM processor family.
   /// Avoid this function! CPU specifics should be kept local to this class
@@ -162,65 +156,12 @@ public:
     }
   }
 
-  /// Returns true if the function has a streaming body.
-  bool isStreaming() const { return IsStreaming; }
-
-  /// Returns true if the function has a streaming-compatible body.
-  bool isStreamingCompatible() const { return IsStreamingCompatible; }
-
-  /// Returns the size of memory region that if accessed by both the CPU and
-  /// the SME unit could result in a hazard. 0 = disabled.
-  unsigned getStreamingHazardSize() const {
-    return !hasSMEFA64() && hasSME() && hasSVE() ? 1024 : 0;
-  }
-
-  /// Returns true if the target has NEON and the function at runtime is known
-  /// to have NEON enabled (e.g. the function is known not to be in streaming-SVE
-  /// mode, which disables NEON instructions).
-  bool isNeonAvailable() const {
-    return hasNEON() &&
-           (hasSMEFA64() || (!isStreaming() && !isStreamingCompatible()));
-  }
-
-  /// Returns true if the target has SVE and can use the full range of SVE
-  /// instructions, for example because it knows the function is known not to be
-  /// in streaming-SVE mode or when the target has FEAT_FA64 enabled.
-  bool isSVEAvailable() const {
-    return hasSVE() &&
-           (hasSMEFA64() || (!isStreaming() && !isStreamingCompatible()));
-  }
-
-  /// Returns true if the target has access to the streaming-compatible subset
-  /// of SVE instructions.
-  bool isStreamingSVEAvailable() const { return hasSME() && isStreaming(); }
-
-  /// Returns true if the target has access to either the full range of SVE
-  /// instructions, or the streaming-compatible subset of SVE instructions.
-  bool isSVEorStreamingSVEAvailable() const {
-    return hasSVE() || isStreamingSVEAvailable();
-  }
-
-  /// Returns true if the target has access to either the full range of SVE
-  /// instructions, or the streaming-compatible subset of SVE instructions
-  /// available to SME2.
-  bool isNonStreamingSVEorSME2Available() const {
-    return isSVEAvailable() || (isSVEorStreamingSVEAvailable() && hasSME2());
-  }
-
   /// Returns true if SVE bit-permute instructions (bext/bdep/bgrp) can be
   /// emitted.
-  bool isSVEBitPermAvailable() const {
-    return hasSVEBitPerm() &&
-           (isSVEAvailable() ||
-            (isSVEorStreamingSVEAvailable() && hasSSVE_BitPerm()));
-  }
+  bool isSVEBitPermAvailable() const { return hasSVE() && hasSVEBitPerm(); }
 
   unsigned getMinVectorRegisterBitWidth() const {
-    // Don't assume any minimum vector size when PSTATE.SM may not be 0, because
-    // we don't yet support streaming-compatible codegen support that we trust
-    // is safe for functions that may be executed in streaming-SVE mode.
-    // By returning '0' here, we disable vectorization.
-    if (!isSVEAvailable() && !isNeonAvailable())
+    if (!hasSVE() && !hasNEON())
       return 0;
     return MinVectorRegisterBitWidth;
   }
@@ -238,7 +179,7 @@ public:
     return hasArithmeticBccFusion() || hasArithmeticCbzFusion() ||
            hasFuseAES() || hasFuseArithmeticLogic() || hasFuseCmpCSel() ||
            hasFuseFCmpFCSel() || hasFuseCmpCSet() || hasFuseAdrpAdd() ||
-           hasFuseLiterals() || hasFuseAppleSMECompute() || hasFuseFMinFMax();
+           hasFuseLiterals() || hasFuseFMinFMax();
   }
 
   /// Return true if the subtarget fuses this pair of move immediate
@@ -389,22 +330,19 @@ public:
   // of 0 means nothing is known about that particular limit beyond what's
   // implied by the architecture.
   unsigned getMaxSVEVectorSizeInBits() const {
-    assert(isSVEorStreamingSVEAvailable() &&
-           "Tried to get SVE vector length without SVE support!");
+    assert(hasSVE() && "Tried to get SVE vector length without SVE support!");
     return MaxSVEVectorSizeInBits;
   }
 
   unsigned getMinSVEVectorSizeInBits() const {
-    assert(isSVEorStreamingSVEAvailable() &&
-           "Tried to get SVE vector length without SVE support!");
+    assert(hasSVE() && "Tried to get SVE vector length without SVE support!");
     return MinSVEVectorSizeInBits;
   }
 
   // Return the known bit length of SVE data registers. A value of 0 means the
   // length is unknown beyond what's implied by the architecture.
   unsigned getSVEVectorSizeInBits() const {
-    assert(isSVEorStreamingSVEAvailable() &&
-           "Tried to get SVE vector length without SVE support!");
+    assert(hasSVE() && "Tried to get SVE vector length without SVE support!");
     if (MinSVEVectorSizeInBits == MaxSVEVectorSizeInBits)
       return MaxSVEVectorSizeInBits;
     return 0;
@@ -417,18 +355,17 @@ public:
   }
 
   bool useSVEForFixedLengthVectors() const {
-    if (!isSVEorStreamingSVEAvailable())
+    if (!hasSVE())
       return false;
 
     // Prefer NEON unless larger SVE registers are available.
-    return !isNeonAvailable() || getMinSVEVectorSizeInBits() >= 256;
+    return !hasNEON() || getMinSVEVectorSizeInBits() >= 256;
   }
 
   bool useSVEForFixedLengthVectors(EVT VT) const {
     if (!useSVEForFixedLengthVectors() || !VT.isFixedLengthVector())
       return false;
-    return VT.getFixedSizeInBits() > AArch64::SVEBitsPerBlock ||
-           !isNeonAvailable();
+    return VT.getFixedSizeInBits() > AArch64::SVEBitsPerBlock || !hasNEON();
   }
 
   unsigned getVScaleForTuning() const { return VScaleForTuning; }

@@ -272,29 +272,16 @@ AArch64Subtarget::AArch64Subtarget(const Triple &TT, StringRef CPU,
                                    const TargetMachine &TM,
                                    unsigned MinSVEVectorSizeInBitsOverride,
                                    unsigned MaxSVEVectorSizeInBitsOverride,
-                                   bool IsStreaming, bool IsStreamingCompatible,
                                    bool HasMinSize)
     : AArch64GenSubtargetInfo(TT, CPU, TuneCPU, FS),
       ReserveXRegister(AArch64::GPR64commonRegClass.getNumRegs()),
       CustomCallSavedXRegs(AArch64::GPR64commonRegClass.getNumRegs()),
-      IsStreaming(IsStreaming),
-      IsStreamingCompatible(IsStreamingCompatible),
       MinSVEVectorSizeInBits(MinSVEVectorSizeInBitsOverride),
-      MaxSVEVectorSizeInBits(MaxSVEVectorSizeInBitsOverride),
-      // To benefit from SME2's strided-register multi-vector load/store
-      // instructions we'll need to enable subreg liveness. Our longer
-      // term aim is to make this the default, regardless of streaming
-      // mode, but there are still some outstanding issues, see:
-      //  https://github.com/llvm/llvm-project/pull/174188
-      // and:
-      //  https://github.com/llvm/llvm-project/pull/168353
-      EnableSubregLiveness(IsStreaming),
-      TargetTriple(TT),
+      MaxSVEVectorSizeInBits(MaxSVEVectorSizeInBitsOverride), TargetTriple(TT),
       InstrInfo(initializeSubtargetDependencies(FS, CPU, TuneCPU, HasMinSize)),
       TLInfo(TM, *this) {
   if (AArch64::isX18ReservedByDefault(TT))
     ReserveXRegister.set(18);
-
 }
 
 /// Find the target operand flags that describe how a global value should be
@@ -428,8 +415,8 @@ void AArch64Subtarget::adjustSchedDependency(
 }
 
 bool AArch64Subtarget::useScalarIncVL() const {
-  // If SVE2 or SME is present (we are not SVE-1 only), enable it.
-  return hasSVE2() || hasSME();
+  // If SVE2 is present (we are not SVE-1 only), enable it.
+  return hasSVE2();
 }
 
 // If return address signing is enabled, tail calls are emitted as follows:

@@ -51,11 +51,6 @@ public:
   };
 
 protected:
-  bool requiresGetVGCall() const;
-
-  bool isVGInstruction(MachineBasicBlock::iterator MBBI,
-                       const TargetLowering &TLI) const;
-
   // Convert callee-save register save/restore instruction to do stack pointer
   // decrement/increment to allocate/deallocate the callee-save stack area by
   // converting store/load to use pre/post increment version.

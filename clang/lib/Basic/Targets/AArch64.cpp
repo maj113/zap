@@ -34,14 +34,13 @@ static constexpr int NumSVEBuiltins =
     SVE::FirstNeonBridgeBuiltin - NEON::FirstTSBuiltin;
 static constexpr int NumSVENeonBridgeBuiltins =
     SVE::FirstTSBuiltin - SVE::FirstNeonBridgeBuiltin;
-static constexpr int NumSMEBuiltins = SME::FirstTSBuiltin - SVE::FirstTSBuiltin;
 static constexpr int NumAArch64Builtins =
-    AArch64::LastTSBuiltin - SME::FirstTSBuiltin;
+    AArch64::LastTSBuiltin - SVE::FirstTSBuiltin;
 static constexpr int NumBuiltins =
     AArch64::LastTSBuiltin - Builtin::FirstTSBuiltin;
 static_assert(NumBuiltins ==
               (NumNeonBuiltins + NumFp16Builtins + NumSVEBuiltins +
-               NumSVENeonBridgeBuiltins + NumSMEBuiltins + NumAArch64Builtins));
+               NumSVENeonBridgeBuiltins + NumAArch64Builtins));
 
 namespace clang {
 namespace AArch64 {
@@ -100,17 +99,6 @@ static constexpr std::array<Builtin::Info, NumSVEBuiltins> BuiltinInfos = {
 };
 } // namespace SVE
 
-namespace SME {
-#define GET_SME_BUILTIN_STR_TABLE
-#include "clang/Basic/arm_sme_builtins.inc"
-#undef GET_SME_BUILTIN_STR_TABLE
-
-static constexpr std::array<Builtin::Info, NumSMEBuiltins> BuiltinInfos = {
-#define GET_SME_BUILTIN_INFOS
-#include "clang/Basic/arm_sme_builtins.inc"
-#undef GET_SME_BUILTIN_INFOS
-};
-} // namespace SME
 } // namespace clang
 
 static constexpr llvm::StringTable BuiltinSVENeonBridgeStrings =
@@ -818,7 +806,6 @@ AArch64TargetInfo::getTargetBuiltins() const {
        "__builtin_neon_"},
       {&SVE::BuiltinStrings, SVE::BuiltinInfos, "__builtin_sve_"},
       {&BuiltinSVENeonBridgeStrings, BuiltinSVENeonBridgeInfos},
-      {&SME::BuiltinStrings, SME::BuiltinInfos, "__builtin_sme_"},
       {&AArch64::BuiltinStrings, AArch64::BuiltinInfos},
       {&AArch64::BuiltinStrings, AArch64::PrefixedBuiltinInfos,
        "__builtin_arm_"},

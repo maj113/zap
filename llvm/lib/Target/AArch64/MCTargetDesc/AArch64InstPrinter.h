@@ -133,10 +133,6 @@ protected:
   void printImmScale(const MCInst *MI, unsigned OpNum,
                      const MCSubtargetInfo &STI, raw_ostream &O);
 
-  template <int Scale, int Offset>
-  void printImmRangeScale(const MCInst *MI, unsigned OpNum,
-                          const MCSubtargetInfo &STI, raw_ostream &O);
-
   template <bool IsSVEPrefetch = false>
   void printPrefetchOp(const MCInst *MI, unsigned OpNum,
                        const MCSubtargetInfo &STI, raw_ostream &O);
@@ -153,9 +149,6 @@ protected:
   void printVectorList(const MCInst *MI, unsigned OpNum,
                        const MCSubtargetInfo &STI, raw_ostream &O,
                        StringRef LayoutSuffix);
-
-  void printMatrixTileList(const MCInst *MI, unsigned OpNum,
-                           const MCSubtargetInfo &STI, raw_ostream &O);
 
   template <unsigned NumLanes, char LaneKind>
   void printTypedVectorList(const MCInst *MI, unsigned OpNum,
@@ -202,16 +195,6 @@ protected:
   void printSVEVecLenSpecifier(const MCInst *MI, unsigned OpNum,
                                const MCSubtargetInfo &STI, raw_ostream &O);
 
-  template <bool IsVertical>
-  void printMatrixTileVector(const MCInst *MI, unsigned OpNum,
-                             const MCSubtargetInfo &STI, raw_ostream &O);
-  void printMatrixTile(const MCInst *MI, unsigned OpNum,
-                       const MCSubtargetInfo &STI, raw_ostream &O);
-  template <int EltSize>
-  void printMatrix(const MCInst *MI, unsigned OpNum, const MCSubtargetInfo &STI,
-                   raw_ostream &O);
-  void printSVCROp(const MCInst *MI, unsigned OpNum, const MCSubtargetInfo &STI,
-                   raw_ostream &O);
   template <char = 0>
   void printSVERegOp(const MCInst *MI, unsigned OpNum,
                     const MCSubtargetInfo &STI, raw_ostream &O);

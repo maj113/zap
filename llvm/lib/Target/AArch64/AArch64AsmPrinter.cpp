@@ -1363,7 +1363,7 @@ void AArch64AsmPrinter::emitBLRA(bool IsCall, AArch64PACKey::ID Key,
 
 void AArch64AsmPrinter::emitFMov0(const MachineInstr &MI) {
   Register DestReg = MI.getOperand(0).getReg();
-  if (!STI->hasZeroCycleZeroingFPWorkaround() && STI->isNeonAvailable()) {
+  if (!STI->hasZeroCycleZeroingFPWorkaround() && STI->hasNEON()) {
     if (STI->hasZeroCycleZeroingFPR64()) {
       // Convert H/S register to corresponding D register
       const AArch64RegisterInfo *TRI = STI->getRegisterInfo();

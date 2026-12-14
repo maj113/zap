@@ -89,11 +89,6 @@ let Attributes = [CustomTypeChecking], Features = "mte" in {
 	def subp : AArch64TargetBuiltin<"int64_t (void *, void *)">;
 }
 
-// SME state function
-let Attributes = [NoThrow] in {
-	def get_sme_state : AArch64Builtin<"void (uint64_t *, uint64_t *)">;
-}
-
 // Memory Operations
 let Features = "mte,mops" in {
 	def mops_memset_tag : AArch64TargetBuiltin<"void * (void *, int, size_t)">;

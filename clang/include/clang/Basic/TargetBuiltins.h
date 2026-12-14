@@ -53,24 +53,12 @@ namespace clang {
   };
   }
 
-  namespace SME {
-  enum {
-    LastSVEBuiltin = SVE::FirstTSBuiltin - 1,
-#define GET_SME_BUILTIN_ENUMERATORS
-#include "clang/Basic/arm_sme_builtins.inc"
-#undef GET_SME_BUILTIN_ENUMERATORS
-    FirstTSBuiltin,
-  };
-  }
-
   namespace AArch64 {
   enum {
     LastTIBuiltin = clang::Builtin::FirstTSBuiltin - 1,
     LastNEONBuiltin = NEON::FirstTSBuiltin - 1,
     FirstSVEBuiltin = NEON::FirstTSBuiltin,
     LastSVEBuiltin = SVE::FirstTSBuiltin - 1,
-    FirstSMEBuiltin = SVE::FirstTSBuiltin,
-    LastSMEBuiltin = SME::FirstTSBuiltin - 1,
 #define GET_BUILTIN_ENUMERATORS
 #include "clang/Basic/BuiltinsAArch64.inc"
 #undef GET_BUILTIN_ENUMERATORS

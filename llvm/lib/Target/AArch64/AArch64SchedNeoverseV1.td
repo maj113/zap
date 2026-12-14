@@ -29,7 +29,7 @@ def NeoverseV1Model : SchedMachineModel {
   let CompleteModel         =   1;
 
   list<Predicate> UnsupportedFeatures = !listconcat(SVE2Unsupported.F,
-                                                    SMEUnsupported.F,
+                                                    SVE2p2Unsupported.F,
                                                     [HasMTE, HasCPA,
                                                     HasCSSC, HasMOPS, HasMOPS_GO,
                                                     HasFPv2]);

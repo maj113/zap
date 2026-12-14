@@ -58,53 +58,24 @@ include "AArch64SystemOperands.td"
 
 class AArch64Unsupported { list<Predicate> F; }
 
-let F = [HasSVE2p1, HasSVE2p1_or_SME, HasSVE2p1_or_SME2, HasSVE2p1_or_StreamingSME2, HasSVE2p1_or_SME2p1] in
-def SVE2p1Unsupported : AArch64Unsupported;
+def SVE2p1Unsupported : AArch64Unsupported {
+  let F = [HasSVE2p1];
+}
 
 def SVE2Unsupported : AArch64Unsupported {
-  let F = !listconcat([HasSVE2, HasSVE2_or_SME, HasNonStreamingSVE2_or_SME2, HasSSVE_FP8FMA, HasSMEF8F16,
-                       HasSSVE_FP8DOT2, HasSSVE_FP8DOT4,
-                       HasSMEF8F32, HasSVEAES, HasSVESHA3, HasSVESM4, HasSVEBitPerm,
+  let F = !listconcat([HasSVE2, HasSVE2_FP8FMA, HasSVE2_FP8DOT2, HasSVE2_FP8DOT4,
+                       HasSVEAES, HasSVESHA3, HasSVESM4, HasSVEBitPerm,
                        HasSVEB16B16, HasSVEBFSCALE],
-                       SVE2p1Unsupported.F);
+                      SVE2p1Unsupported.F);
 }
 
 def SVEUnsupported : AArch64Unsupported {
-  let F = !listconcat([HasSVE, HasSVE_or_SME],
-                      SVE2Unsupported.F);
+  let F = !listconcat([HasSVE], SVE2Unsupported.F);
 }
 
-def SME2p3Unsupported : AArch64Unsupported {
-  let F = [HasSVE2p3_or_SME2p3, HasSVE_B16MM];
-}
-
-def SME2p2Unsupported : AArch64Unsupported {
-  let F = !listconcat([HasSME2p2, HasSVE2p2_or_SME2p2,
-           HasNonStreamingSVE_or_SME2p2,
-           HasNonStreamingSVE2p2_or_SME2p2],
-           SME2p3Unsupported.F);
-}
-
-def SME2p1Unsupported : AArch64Unsupported {
-  let F = !listconcat([HasSME2p1, HasSVE2p1_or_SME2p1,
-                       HasSME_MOP4, HasSME_TMOP, HasNonStreamingSVE_or_SSVE_FEXPA, 
-                       HasNonStreamingSVE_or_SSVE_BitPerm],
-                       SME2p2Unsupported.F);
-}
-
-def SME2Unsupported : AArch64Unsupported {
-  let F = !listconcat([HasSME2, HasNonStreamingSVE2_or_SME2, HasSVE2p1_or_SME2, HasSSVE_FP8FMA,
-                      HasSSVE_FP8DOT2, HasSSVE_FP8DOT4,
-                      HasSMEF8F16, HasSMEF8F32, HasSMEF16F16_or_SMEF8F16, HasSMEB16B16,
-                      HasNonStreamingSVE_or_SSVE_AES, HasSVE2p1_or_StreamingSME2, HasSME2andIsNonStreamingSafe],
-                      SME2p1Unsupported.F);
-}
-
-def SMEUnsupported : AArch64Unsupported {
-  let F = !listconcat([HasSME, HasSMEI16I64, HasSMEF16F16, HasSMEF64F64, HasSMEFA64,
-                      HasNonStreamingMatMulFP64_or_SVE_PERM256,
-                       HasSMEandIsNonStreamingSafe],
-                      SME2Unsupported.F);
+// SVE2.2, SVE2.3 and the extensions no scheduling model describes yet.
+def SVE2p2Unsupported : AArch64Unsupported {
+  let F = [HasSVE2p2, HasSVE2p3, HasSVE_B16MM, HasMatMulFP64_or_SVE_PERM256];
 }
 
 def MTEUnsupported : AArch64Unsupported {

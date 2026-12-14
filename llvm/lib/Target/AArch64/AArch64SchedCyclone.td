@@ -20,7 +20,7 @@ def CycloneModel : SchedMachineModel {
 
   list<Predicate> UnsupportedFeatures = !listconcat(SVEUnsupported.F,
                                                     PAUnsupported.F,
-                                                    SMEUnsupported.F,
+                                                    SVE2p2Unsupported.F,
                                                     [HasMTE, HasCSSC, HasMOPS, HasMOPS_GO,
                                                      HasFPv2]);
 }

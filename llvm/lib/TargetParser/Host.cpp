@@ -1538,22 +1538,6 @@ sys::detail::getHostCPUFeaturesForARM(StringRef ProcCpuinfoContent) {
                                    .Case("sveaes", "sve-aes")
                                    .Case("svesha3", "sve-sha3")
                                    .Case("svesm4", "sve-sm4")
-                                   .Case("sme", "sme")
-                                   .Case("smei16i64", "sme-i16i64")
-                                   .Case("smef64f64", "sme-f64f64")
-                                   .Case("smefa64", "sme-fa64")
-                                   .Case("sme2", "sme2")
-                                   .Case("sme2p1", "sme2p1")
-                                   .Case("smeb16b16", "sme-b16b16")
-                                   .Case("smef16f16", "sme-f16f16")
-                                   .Case("smef8f16", "sme-f8f16")
-                                   .Case("smef8f32", "sme-f8f32")
-                                   .Case("smesf8fma", "ssve-fp8fma")
-                                   .Case("smesf8dp4", "ssve-fp8dot4")
-                                   .Case("smesf8dp2", "ssve-fp8dot2")
-                                   .Case("smeaes", "ssve-aes")
-                                   .Case("sme2p2", "sme2p2")
-                                   .Case("sme2p3", "sme2p3")
 #else
                                    .Case("half", "fp16")
                                    .Case("neon", "neon")
@@ -1591,15 +1575,11 @@ sys::detail::getHostCPUFeaturesForARM(StringRef ProcCpuinfoContent) {
   Features["aes"] = (crypto & Aes) == Aes;
   Features["sha2"] = (crypto & Sha2) == Sha2;
 
-  // Even if an underlying core supports SVE/SME, it might not be available if
-  // it's disabled by the OS, or some other layer. Disable SVE/SME if we don't
+  // Even if an underlying core supports SVE, it might not be available if
+  // it's disabled by the OS, or some other layer. Disable SVE if we don't
   // detect support at runtime.
   if (!Features.contains("sve"))
     Features["sve"] = false;
-  if (!Features.contains("sme"))
-    Features["sme"] = false;
-  if (!Features.contains("sme2"))
-    Features["sme2"] = false;
 
   // Also disable RNG if we can't detect support at runtime.
   if (!Features.contains("rand"))
@@ -1874,18 +1854,6 @@ StringMap<bool> sys::getHostCPUFeatures() {
 #ifndef PF_ARM_V86_BF16_INSTRUCTIONS_AVAILABLE
 #define PF_ARM_V86_BF16_INSTRUCTIONS_AVAILABLE 68
 #endif
-#ifndef PF_ARM_SME_INSTRUCTIONS_AVAILABLE
-#define PF_ARM_SME_INSTRUCTIONS_AVAILABLE 70
-#endif
-#ifndef PF_ARM_SME2_INSTRUCTIONS_AVAILABLE
-#define PF_ARM_SME2_INSTRUCTIONS_AVAILABLE 71
-#endif
-#ifndef PF_ARM_SME_F64F64_INSTRUCTIONS_AVAILABLE
-#define PF_ARM_SME_F64F64_INSTRUCTIONS_AVAILABLE 85
-#endif
-#ifndef PF_ARM_SME_I16I64_INSTRUCTIONS_AVAILABLE
-#define PF_ARM_SME_I16I64_INSTRUCTIONS_AVAILABLE 86
-#endif
 
 StringMap<bool> sys::getHostCPUFeatures() {
   StringMap<bool> Features;
@@ -1925,14 +1893,6 @@ StringMap<bool> sys::getHostCPUFeatures() {
       IsProcessorFeaturePresent(PF_ARM_V82_FP16_INSTRUCTIONS_AVAILABLE);
   Features["bf16"] =
       IsProcessorFeaturePresent(PF_ARM_V86_BF16_INSTRUCTIONS_AVAILABLE);
-  Features["sme"] =
-      IsProcessorFeaturePresent(PF_ARM_SME_INSTRUCTIONS_AVAILABLE);
-  Features["sme2"] =
-      IsProcessorFeaturePresent(PF_ARM_SME2_INSTRUCTIONS_AVAILABLE);
-  Features["sme-i16i64"] =
-      IsProcessorFeaturePresent(PF_ARM_SME_I16I64_INSTRUCTIONS_AVAILABLE);
-  Features["sme-f64f64"] =
-      IsProcessorFeaturePresent(PF_ARM_SME_F64F64_INSTRUCTIONS_AVAILABLE);
 
   // Avoid inferring "crypto" means more than the traditional AES + SHA2
   bool TradCrypto =
