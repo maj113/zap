@@ -158,8 +158,6 @@ struct MemAccessTy {
     return MemTy == Other.MemTy && AddrSpace == Other.AddrSpace;
   }
 
-  bool operator!=(MemAccessTy Other) const { return !(*this == Other); }
-
   static MemAccessTy getUnknown(LLVMContext &Ctx,
                                 unsigned AS = UnknownAddressSpace) {
     return MemAccessTy(Type::getVoidTy(Ctx), AS);
@@ -174,9 +172,6 @@ public:
   /// This represents the set of LSRUse indices which reference
   /// a particular register.
   SmallBitVector UsedByIndices;
-
-  void print(raw_ostream &OS) const;
-  void dump() const;
 };
 
 // An offset from an address that is either scalable or fixed. Used for
@@ -184,9 +179,6 @@ public:
 class Immediate : public details::FixedOrScalableQuantity<Immediate, int64_t> {
   constexpr Immediate(ScalarTy MinVal, bool Scalable)
       : FixedOrScalableQuantity(MinVal, Scalable) {}
-
-  constexpr Immediate(const FixedOrScalableQuantity<Immediate, int64_t> &V)
-      : FixedOrScalableQuantity(V) {}
 
 public:
   constexpr Immediate() = delete;
@@ -216,10 +208,6 @@ public:
 
   constexpr bool isMin() const {
     return Quantity == std::numeric_limits<ScalarTy>::min();
-  }
-
-  constexpr bool isMax() const {
-    return Quantity == std::numeric_limits<ScalarTy>::max();
   }
 
   // Arithmetic 'operators' that cast to unsigned types first.
@@ -321,8 +309,6 @@ public:
 
   iterator begin() { return RegSequence.begin(); }
   iterator end()   { return RegSequence.end(); }
-  const_iterator begin() const { return RegSequence.begin(); }
-  const_iterator end() const   { return RegSequence.end(); }
 };
 
 } // end anonymous namespace
@@ -447,8 +433,6 @@ struct Formula {
   bool hasRegsUsedByUsesOtherThan(size_t LUIdx,
                                   const RegUseTracker &RegUses) const;
 
-  void print(raw_ostream &OS) const;
-  void dump() const;
 };
 
 } // end anonymous namespace
@@ -1154,8 +1138,6 @@ public:
                    const DenseSet<const SCEV *> &VisitedRegs, const LSRUse &LU,
                    SmallPtrSetImpl<const SCEV *> *LoserRegs = nullptr);
 
-  void print(raw_ostream &OS) const;
-  void dump() const;
 
 private:
   void RateRegister(const Formula &F, const SCEV *Reg,
@@ -1190,8 +1172,6 @@ struct LSRFixup {
 
   bool isUseFullyOutsideLoop(const Loop *L) const;
 
-  void print(raw_ostream &OS) const;
-  void dump() const;
 };
 
 /// This class holds the state that LSR keeps for each use in IVUsers, as well
@@ -1265,13 +1245,10 @@ public:
   }
 
   bool HasFormulaWithSameRegs(const Formula &F) const;
-  float getNotSelectedProbability(const SCEV *Reg) const;
   bool InsertFormula(const Formula &F, const Loop &L);
   void DeleteFormula(Formula &F);
   void RecomputeRegs(size_t LUIdx, RegUseTracker &Reguses);
 
-  void print(raw_ostream &OS) const;
-  void dump() const;
 };
 
 } // end anonymous namespace
@@ -1548,15 +1525,6 @@ bool LSRUse::HasFormulaWithSameRegs(const Formula &F) const {
   // Unstable sort by host order ok, because this is only used for uniquifying.
   llvm::sort(Key);
   return Uniquifier.count(Key);
-}
-
-/// The function returns a probability of selecting formula without Reg.
-float LSRUse::getNotSelectedProbability(const SCEV *Reg) const {
-  unsigned FNum = 0;
-  for (const Formula &F : Formulae)
-    if (F.referencesReg(Reg))
-      FNum++;
-  return ((float)(Formulae.size() - FNum)) / Formulae.size();
 }
 
 /// If the given formula has not yet been inserted, add it to the list, and
@@ -1953,7 +1921,6 @@ class LSRInstance {
   ScalarEvolution &SE;
   DominatorTree &DT;
   LoopInfo &LI;
-  AssumptionCache &AC;
   TargetLibraryInfo &TLI;
   const TargetTransformInfo &TTI;
   Loop *const L;
@@ -2116,20 +2083,14 @@ public:
   // to true and removed.
   LSRInstance(const ScalarOptions &Opts, Loop *L, IVUsers &IU,
               ScalarEvolution &SE, DominatorTree &DT, LoopInfo &LI,
-              const TargetTransformInfo &TTI, AssumptionCache &AC,
-              TargetLibraryInfo &TLI, MemorySSAUpdater *MSSAU,
-              bool PreserveLCSSA);
+              const TargetTransformInfo &TTI, TargetLibraryInfo &TLI,
+              MemorySSAUpdater *MSSAU, bool PreserveLCSSA);
 
   bool getChanged() const { return Changed; }
   const SmallVectorImpl<WeakVH> &getScalarEvolutionIVs() const {
     return ScalarEvolutionIVs;
   }
 
-  void print_factors_and_types(raw_ostream &OS) const;
-  void print_fixups(raw_ostream &OS) const;
-  void print_uses(raw_ostream &OS) const;
-  void print(raw_ostream &OS) const;
-  void dump() const;
 };
 
 } // end anonymous namespace
@@ -4346,8 +4307,6 @@ struct WorkItem {
   WorkItem(size_t LI, Immediate I, const SCEV *R)
       : LUIdx(LI), Imm(I), OrigReg(R) {}
 
-  void print(raw_ostream &OS) const;
-  void dump() const;
 };
 
 } // end anonymous namespace
@@ -5815,10 +5774,9 @@ void LSRInstance::ImplementSolution(
 
 LSRInstance::LSRInstance(const ScalarOptions &Opts, Loop *L, IVUsers &IU,
                          ScalarEvolution &SE, DominatorTree &DT, LoopInfo &LI,
-                         const TargetTransformInfo &TTI, AssumptionCache &AC,
-                         TargetLibraryInfo &TLI, MemorySSAUpdater *MSSAU,
-                         bool PreserveLCSSA)
-    : Opts(Opts), IU(IU), SE(SE), DT(DT), LI(LI), AC(AC), TLI(TLI), TTI(TTI),
+                         const TargetTransformInfo &TTI, TargetLibraryInfo &TLI,
+                         MemorySSAUpdater *MSSAU, bool PreserveLCSSA)
+    : Opts(Opts), IU(IU), SE(SE), DT(DT), LI(LI), TLI(TLI), TTI(TTI),
       L(L), MSSAU(MSSAU), AMK(TTI.getPreferredAddressingMode(L, &SE)),
       Rewriter(SE, "lsr", PreserveLCSSA), ShouldPreserveLCSSA(PreserveLCSSA),
       BaselineCost(Opts, L, SE, TTI, AMK) {
@@ -5973,11 +5931,6 @@ struct SCEVDbgValueBuilder {
     Expr = Base.Expr;
   }
 
-  void clear() {
-    LocationOps.clear();
-    Expr.clear();
-  }
-
   /// The DIExpression as we translate the SCEV.
   SmallVector<uint64_t, 6> Expr;
   /// The location ops of the DIExpression.
@@ -5998,11 +5951,6 @@ struct SCEVDbgValueBuilder {
       LocationOps.push_back(V);
     }
     Expr.push_back(ArgIndex);
-  }
-
-  void pushValue(const SCEVUnknown *U) {
-    llvm::Value *V = cast<SCEVUnknown>(U)->getValue();
-    pushLocation(V);
   }
 
   bool pushConst(const SCEVConstant *C) {
@@ -6598,8 +6546,8 @@ static llvm::PHINode *GetInductionVariable(const Loop &L, ScalarEvolution &SE,
 static bool ReduceLoopStrength(Loop *L, IVUsers &IU, ScalarEvolution &SE,
                                DominatorTree &DT, LoopInfo &LI,
                                const TargetTransformInfo &TTI,
-                               AssumptionCache &AC, TargetLibraryInfo &TLI,
-                               MemorySSA *MSSA, bool PreserveLCSSA) {
+                               TargetLibraryInfo &TLI, MemorySSA *MSSA,
+                               bool PreserveLCSSA) {
   const ScalarOptions &Opts = getScalarOptions(*L);
 
   // Debug preservation - before we start removing anything identify which DVI
@@ -6613,8 +6561,8 @@ static bool ReduceLoopStrength(Loop *L, IVUsers &IU, ScalarEvolution &SE,
     MSSAU = std::make_unique<MemorySSAUpdater>(MSSA);
 
   // Run the main LSR transformation.
-  const LSRInstance &Reducer = LSRInstance(Opts, L, IU, SE, DT, LI, TTI, AC,
-                                           TLI, MSSAU.get(), PreserveLCSSA);
+  const LSRInstance &Reducer = LSRInstance(Opts, L, IU, SE, DT, LI, TTI, TLI,
+                                           MSSAU.get(), PreserveLCSSA);
   Changed |= Reducer.getChanged();
 
   // Remove any extra phis created by processing inner loops.
@@ -6689,15 +6637,13 @@ bool LoopStrengthReduce::runOnLoop(Loop *L, LPPassManager & /*LPM*/) {
   auto &LI = getAnalysis<LoopInfoWrapperPass>().getLoopInfo();
   const auto &TTI = getAnalysis<TargetTransformInfoWrapperPass>().getTTI(
       *L->getHeader()->getParent());
-  auto &AC = getAnalysis<AssumptionCacheTracker>().getAssumptionCache(
-      *L->getHeader()->getParent());
   auto &TLI = getAnalysis<TargetLibraryInfoWrapperPass>().getTLI(
       *L->getHeader()->getParent());
   auto *MSSAAnalysis = getAnalysisIfAvailable<MemorySSAWrapperPass>();
   MemorySSA *MSSA = nullptr;
   if (MSSAAnalysis)
     MSSA = &MSSAAnalysis->getMSSA();
-  return ReduceLoopStrength(L, IU, SE, DT, LI, TTI, AC, TLI, MSSA,
+  return ReduceLoopStrength(L, IU, SE, DT, LI, TTI, TLI, MSSA,
                             /*PreserveLCSSA=*/false);
 }
 
