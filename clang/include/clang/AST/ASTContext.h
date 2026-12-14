@@ -600,6 +600,10 @@ private:
   using ParameterIndexTable = llvm::DenseMap<const VarDecl *, unsigned>;
   ParameterIndexTable ParamIndices;
 
+  /// The ODR hashes computed by FunctionDecl::getODRHash. Only module merging
+  /// asks for them, so they live here rather than in every FunctionDecl.
+  llvm::DenseMap<const FunctionDecl *, unsigned> FunctionODRHashes;
+
   /// Map from numbering information for lambdas to the corresponding lambdas.
   /// This is intentionally not serialized, and is instead reconstructed as we
   /// read each lambda.
@@ -607,6 +611,11 @@ private:
       LambdaDeclarationsForMerging;
 
 public:
+  /// The ODR hashes cached by FunctionDecl::getODRHash.
+  llvm::DenseMap<const FunctionDecl *, unsigned> &getFunctionODRHashes() {
+    return FunctionODRHashes;
+  }
+
   struct CXXRecordDeclRelocationInfo {
     unsigned IsRelocatable;
   };

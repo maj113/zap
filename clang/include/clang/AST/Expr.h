@@ -1275,8 +1275,9 @@ public:
 ///       refers to an enclosed local or a captured variable.
 class DeclRefExpr final
     : public Expr,
-      private llvm::TrailingObjects<DeclRefExpr, NestedNameSpecifierLoc,
-                                    NamedDecl *, ASTTemplateKWAndArgsInfo,
+      private llvm::TrailingObjects<DeclRefExpr, DeclarationNameLoc,
+                                    NestedNameSpecifierLoc, NamedDecl *,
+                                    ASTTemplateKWAndArgsInfo,
                                     TemplateArgumentLoc> {
   friend class ASTStmtReader;
   friend class ASTStmtWriter;
@@ -1285,9 +1286,14 @@ class DeclRefExpr final
   /// The declaration that we are referencing.
   ValueDecl *D;
 
-  /// Provides source/type location info for the declaration name
-  /// embedded in D.
-  DeclarationNameLoc DNLoc;
+  /// Whether a DeclarationNameLoc is attached to the end of this DRE: the
+  /// source/type location info for the declaration name embedded in D. It is
+  /// left out when empty, as it is for identifiers.
+  bool hasDNLoc() const { return DeclRefExprBits.HasDNLoc; }
+
+  size_t numTrailingObjects(OverloadToken<DeclarationNameLoc>) const {
+    return hasDNLoc();
+  }
 
   size_t numTrailingObjects(OverloadToken<NestedNameSpecifierLoc>) const {
     return hasQualifier();
@@ -1316,10 +1322,11 @@ class DeclRefExpr final
   explicit DeclRefExpr(EmptyShell Empty) : Expr(DeclRefExprClass, Empty) {}
 
 public:
+  /// Construct a reference with no qualifier, template arguments or name
+  /// location info; this is the only form that may live on the stack.
   DeclRefExpr(const ASTContext &Ctx, ValueDecl *D,
               bool RefersToEnclosingVariableOrCapture, QualType T,
               ExprValueKind VK, SourceLocation L,
-              const DeclarationNameLoc &LocInfo = DeclarationNameLoc(),
               NonOdrUseReason NOUR = NOUR_None);
 
   static DeclRefExpr *
@@ -1340,8 +1347,8 @@ public:
          NonOdrUseReason NOUR = NOUR_None);
 
   /// Construct an empty declaration reference expression.
-  static DeclRefExpr *CreateEmpty(const ASTContext &Context, bool HasQualifier,
-                                  bool HasFoundDecl,
+  static DeclRefExpr *CreateEmpty(const ASTContext &Context, bool HasDNLoc,
+                                  bool HasQualifier, bool HasFoundDecl,
                                   bool HasTemplateKWAndArgsInfo,
                                   unsigned NumTemplateArgs);
 
@@ -1350,7 +1357,10 @@ public:
   void setDecl(ValueDecl *NewD);
 
   DeclarationNameInfo getNameInfo() const {
-    return DeclarationNameInfo(getDecl()->getDeclName(), getLocation(), DNLoc);
+    return DeclarationNameInfo(
+        getDecl()->getDeclName(), getLocation(),
+        hasDNLoc() ? *getTrailingObjects<DeclarationNameLoc>()
+                   : DeclarationNameLoc());
   }
 
   SourceLocation getLocation() const { return DeclRefExprBits.Loc; }
@@ -1518,8 +1528,6 @@ public:
 };
 
 class IntegerLiteral : public Expr, public APIntStorage {
-  SourceLocation Loc;
-
   /// Construct an empty integer literal.
   explicit IntegerLiteral(EmptyShell Empty)
     : Expr(IntegerLiteralClass, Empty) { }
@@ -1539,13 +1547,13 @@ public:
   /// Returns a new empty integer literal.
   static IntegerLiteral *Create(const ASTContext &C, EmptyShell Empty);
 
-  SourceLocation getBeginLoc() const LLVM_READONLY { return Loc; }
-  SourceLocation getEndLoc() const LLVM_READONLY { return Loc; }
+  SourceLocation getBeginLoc() const LLVM_READONLY { return LiteralLoc; }
+  SourceLocation getEndLoc() const LLVM_READONLY { return LiteralLoc; }
 
   /// Retrieve the location of the literal.
-  SourceLocation getLocation() const { return Loc; }
+  SourceLocation getLocation() const { return LiteralLoc; }
 
-  void setLocation(SourceLocation Location) { Loc = Location; }
+  void setLocation(SourceLocation Location) { LiteralLoc = Location; }
 
   static bool classof(const Stmt *T) {
     return T->getStmtClass() == IntegerLiteralClass;
@@ -1561,7 +1569,6 @@ public:
 };
 
 class FixedPointLiteral : public Expr, public APIntStorage {
-  SourceLocation Loc;
   unsigned Scale;
 
   /// \brief Construct an empty fixed-point literal.
@@ -1584,13 +1591,13 @@ class FixedPointLiteral : public Expr, public APIntStorage {
   /// Returns an internal integer representation of the literal.
   llvm::APInt getValue() const { return APIntStorage::getValue(); }
 
-  SourceLocation getBeginLoc() const LLVM_READONLY { return Loc; }
-  SourceLocation getEndLoc() const LLVM_READONLY { return Loc; }
+  SourceLocation getBeginLoc() const LLVM_READONLY { return LiteralLoc; }
+  SourceLocation getEndLoc() const LLVM_READONLY { return LiteralLoc; }
 
   /// \brief Retrieve the location of the literal.
-  SourceLocation getLocation() const { return Loc; }
+  SourceLocation getLocation() const { return LiteralLoc; }
 
-  void setLocation(SourceLocation Location) { Loc = Location; }
+  void setLocation(SourceLocation Location) { LiteralLoc = Location; }
 
   unsigned getScale() const { return Scale; }
   void setScale(unsigned S) { Scale = S; }
@@ -1660,8 +1667,6 @@ public:
 };
 
 class FloatingLiteral : public Expr, private APFloatStorage {
-  SourceLocation Loc;
-
   FloatingLiteral(const ASTContext &C, const llvm::APFloat &V, bool isexact,
                   QualType Type, SourceLocation L);
 
@@ -1714,11 +1719,11 @@ public:
   /// debugging dumps, etc.
   double getValueAsApproximateDouble() const;
 
-  SourceLocation getLocation() const { return Loc; }
-  void setLocation(SourceLocation L) { Loc = L; }
+  SourceLocation getLocation() const { return LiteralLoc; }
+  void setLocation(SourceLocation L) { LiteralLoc = L; }
 
-  SourceLocation getBeginLoc() const LLVM_READONLY { return Loc; }
-  SourceLocation getEndLoc() const LLVM_READONLY { return Loc; }
+  SourceLocation getBeginLoc() const LLVM_READONLY { return LiteralLoc; }
+  SourceLocation getEndLoc() const LLVM_READONLY { return LiteralLoc; }
 
   static bool classof(const Stmt *T) {
     return T->getStmtClass() == FloatingLiteralClass;
@@ -3156,8 +3161,9 @@ public:
 ///
 class MemberExpr final
     : public Expr,
-      private llvm::TrailingObjects<MemberExpr, NestedNameSpecifierLoc,
-                                    DeclAccessPair, ASTTemplateKWAndArgsInfo,
+      private llvm::TrailingObjects<MemberExpr, DeclarationNameLoc,
+                                    NestedNameSpecifierLoc, DeclAccessPair,
+                                    ASTTemplateKWAndArgsInfo,
                                     TemplateArgumentLoc> {
   friend class ASTReader;
   friend class ASTStmtReader;
@@ -3172,12 +3178,17 @@ class MemberExpr final
   /// In X.F, this is the decl referenced by F.
   ValueDecl *MemberDecl;
 
-  /// MemberDNLoc - Provides source/type location info for the
-  /// declaration name embedded in MemberDecl.
-  DeclarationNameLoc MemberDNLoc;
-
   /// MemberLoc - This is the location of the member name.
   SourceLocation MemberLoc;
+
+  /// Whether a DeclarationNameLoc is attached to the end of this expression:
+  /// the source/type location info for the declaration name embedded in
+  /// MemberDecl. It is left out when empty, as it is for identifiers.
+  bool hasDNLoc() const { return MemberExprBits.HasDNLoc; }
+
+  size_t numTrailingObjects(OverloadToken<DeclarationNameLoc>) const {
+    return hasDNLoc();
+  }
 
   size_t numTrailingObjects(OverloadToken<NestedNameSpecifierLoc>) const {
     return hasQualifier();
@@ -3229,8 +3240,8 @@ public:
                   DeclarationNameInfo(), nullptr, T, VK, OK, NOUR_None);
   }
 
-  static MemberExpr *CreateEmpty(const ASTContext &Context, bool HasQualifier,
-                                 bool HasFoundDecl,
+  static MemberExpr *CreateEmpty(const ASTContext &Context, bool HasDNLoc,
+                                 bool HasQualifier, bool HasFoundDecl,
                                  bool HasTemplateKWAndArgsInfo,
                                  unsigned NumTemplateArgs);
 
@@ -3336,8 +3347,10 @@ public:
 
   /// Retrieve the member declaration name info.
   DeclarationNameInfo getMemberNameInfo() const {
-    return DeclarationNameInfo(MemberDecl->getDeclName(),
-                               MemberLoc, MemberDNLoc);
+    return DeclarationNameInfo(
+        MemberDecl->getDeclName(), MemberLoc,
+        hasDNLoc() ? *getTrailingObjects<DeclarationNameLoc>()
+                   : DeclarationNameLoc());
   }
 
   SourceLocation getOperatorLoc() const { return MemberExprBits.OperatorLoc; }

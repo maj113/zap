@@ -2870,7 +2870,7 @@ FunctionDecl::FunctionDecl(Kind DK, ASTContext &C, DeclContext *DC,
                            const AssociatedConstraint &TrailingRequiresClause)
     : DeclaratorDecl(DK, DC, NameInfo.getLoc(), NameInfo.getName(), T, TInfo,
                      StartLoc),
-      DeclContext(DK), redeclarable_base(C), Body(), ODRHash(0),
+      DeclContext(DK), redeclarable_base(C), Body(),
       EndRangeLoc(NameInfo.getEndLoc()), DNLoc(NameInfo.getInfo()) {
   assert(T.isNull() || T->isFunctionType());
   FunctionDeclBits.SClass = S;
@@ -2898,7 +2898,6 @@ FunctionDecl::FunctionDecl(Kind DK, ASTContext &C, DeclContext *DC,
   FunctionDeclBits.HasSkippedBody = false;
   FunctionDeclBits.WillHaveBody = false;
   FunctionDeclBits.IsMultiVersion = false;
-  FunctionDeclBits.HasODRHash = false;
   FunctionDeclBits.FriendConstraintRefersToEnclosingTemplate = false;
 
   if (TrailingRequiresClause)
@@ -4506,26 +4505,33 @@ unsigned FunctionDecl::getMemoryFunctionKind() const {
   return 0;
 }
 
+bool FunctionDecl::hasODRHash() const {
+  return getASTContext().getFunctionODRHashes().contains(this);
+}
+
 unsigned FunctionDecl::getODRHash() const {
   assert(hasODRHash());
-  return ODRHash;
+  return getASTContext().getFunctionODRHashes().lookup(this);
 }
 
 unsigned FunctionDecl::getODRHash() {
-  if (hasODRHash())
-    return ODRHash;
+  auto &Hashes = getASTContext().getFunctionODRHashes();
+  if (auto It = Hashes.find(this); It != Hashes.end())
+    return It->second;
 
   if (auto *FT = getInstantiatedFromMemberFunction()) {
-    setHasODRHash(true);
-    ODRHash = FT->getODRHash();
-    return ODRHash;
+    // Recorded before hashing the pattern, which may ask for this hash again.
+    Hashes[this] = 0;
+    unsigned Hash = FT->getODRHash();
+    Hashes[this] = Hash;
+    return Hash;
   }
 
   class ODRHash Hash;
   Hash.AddFunctionDecl(this);
-  setHasODRHash(true);
-  ODRHash = Hash.CalculateHash();
-  return ODRHash;
+  unsigned Result = Hash.CalculateHash();
+  Hashes[this] = Result;
+  return Result;
 }
 
 //===----------------------------------------------------------------------===//
@@ -4561,7 +4567,8 @@ Expr *FieldDecl::getInClassInitializer() const {
   if (!hasInClassInitializer())
     return nullptr;
 
-  LazyDeclStmtPtr InitPtr = BitField ? InitAndBitWidth->Init : Init;
+  LazyDeclStmtPtr InitPtr =
+      FieldDeclBits.BitField ? InitAndBitWidth->Init : Init;
   return cast_if_present<Expr>(
       InitPtr.isOffset() ? InitPtr.get(getASTContext().getExternalSource())
                          : InitPtr.get(nullptr));
@@ -4573,7 +4580,7 @@ void FieldDecl::setInClassInitializer(Expr *NewInit) {
 
 void FieldDecl::setLazyInClassInitializer(LazyDeclStmtPtr NewInit) {
   assert(hasInClassInitializer() && !getInClassInitializer());
-  if (BitField)
+  if (FieldDeclBits.BitField)
     InitAndBitWidth->Init = NewInit;
   else
     Init = NewInit;
@@ -4649,13 +4656,14 @@ void FieldDecl::setCachedFieldIndex() const {
   assert(RD && "requested index for field of struct with no definition");
 
   for (auto *Field : RD->fields()) {
-    Field->getCanonicalDecl()->CachedFieldIndex = Index + 1;
-    assert(Field->getCanonicalDecl()->CachedFieldIndex == Index + 1 &&
+    Field->getCanonicalDecl()->FieldDeclBits.CachedFieldIndex = Index + 1;
+    assert(Field->getCanonicalDecl()->FieldDeclBits.CachedFieldIndex ==
+               Index + 1 &&
            "overflow in field numbering");
     ++Index;
   }
 
-  assert(CachedFieldIndex && "failed to find field in parent");
+  assert(FieldDeclBits.CachedFieldIndex && "failed to find field in parent");
 }
 
 SourceRange FieldDecl::getSourceRange() const {
@@ -4670,10 +4678,10 @@ SourceRange FieldDecl::getSourceRange() const {
 void FieldDecl::setCapturedVLAType(const VariableArrayType *VLAType) {
   assert((getParent()->isLambda() || getParent()->isCapturedRecord()) &&
          "capturing type in non-lambda or captured record.");
-  assert(StorageKind == ISK_NoInit && !BitField &&
+  assert(FieldDeclBits.StorageKind == ISK_NoInit && !FieldDeclBits.BitField &&
          "bit-field or field with default member initializer cannot capture "
          "VLA type");
-  StorageKind = ISK_CapturedVLAType;
+  FieldDeclBits.StorageKind = ISK_CapturedVLAType;
   CapturedVLAType = VLAType;
 }
 
@@ -5436,7 +5444,7 @@ void CapturedDecl::setNothrow(bool Nothrow) { BodyAndNothrow.setInt(Nothrow); }
 EnumConstantDecl::EnumConstantDecl(const ASTContext &C, DeclContext *DC,
                                    SourceLocation L, IdentifierInfo *Id,
                                    QualType T, Expr *E, const llvm::APSInt &V)
-    : ValueDecl(EnumConstant, DC, L, Id, T), Init((Stmt *)E) {
+    : ValueDecl(EnumConstant, DC, L, Id, T), InitAndIsUnsigned((Stmt *)E) {
   setInitVal(C, V);
 }
 
@@ -5483,7 +5491,7 @@ IndirectFieldDecl *IndirectFieldDecl::CreateDeserialized(ASTContext &C,
 
 SourceRange EnumConstantDecl::getSourceRange() const {
   SourceLocation End = getLocation();
-  if (Init)
+  if (const Expr *Init = getInitExpr())
     End = Init->getEndLoc();
   return SourceRange(getLocation(), End);
 }

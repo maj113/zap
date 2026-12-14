@@ -429,9 +429,9 @@ APValue ConstantExpr::getAPValueResult() const {
 DeclRefExpr::DeclRefExpr(const ASTContext &Ctx, ValueDecl *D,
                          bool RefersToEnclosingVariableOrCapture, QualType T,
                          ExprValueKind VK, SourceLocation L,
-                         const DeclarationNameLoc &LocInfo,
                          NonOdrUseReason NOUR)
-    : Expr(DeclRefExprClass, T, VK, OK_Ordinary), D(D), DNLoc(LocInfo) {
+    : Expr(DeclRefExprClass, T, VK, OK_Ordinary), D(D) {
+  DeclRefExprBits.HasDNLoc = false;
   DeclRefExprBits.HasQualifier = false;
   DeclRefExprBits.HasTemplateKWAndArgsInfo = false;
   DeclRefExprBits.HasFoundDecl = false;
@@ -452,9 +452,12 @@ DeclRefExpr::DeclRefExpr(const ASTContext &Ctx,
                          const DeclarationNameInfo &NameInfo, NamedDecl *FoundD,
                          const TemplateArgumentListInfo *TemplateArgs,
                          QualType T, ExprValueKind VK, NonOdrUseReason NOUR)
-    : Expr(DeclRefExprClass, T, VK, OK_Ordinary), D(D),
-      DNLoc(NameInfo.getInfo()) {
+    : Expr(DeclRefExprClass, T, VK, OK_Ordinary), D(D) {
   DeclRefExprBits.Loc = NameInfo.getLoc();
+  DeclRefExprBits.HasDNLoc = !NameInfo.getInfo().isEmpty();
+  if (hasDNLoc())
+    new (getTrailingObjects<DeclarationNameLoc>())
+        DeclarationNameLoc(NameInfo.getInfo());
   DeclRefExprBits.HasQualifier = QualifierLoc ? 1 : 0;
   if (QualifierLoc)
     new (getTrailingObjects<NestedNameSpecifierLoc>())
@@ -517,10 +520,10 @@ DeclRefExpr *DeclRefExpr::Create(const ASTContext &Context,
 
   bool HasTemplateKWAndArgsInfo = TemplateArgs || TemplateKWLoc.isValid();
   std::size_t Size =
-      totalSizeToAlloc<NestedNameSpecifierLoc, NamedDecl *,
+      totalSizeToAlloc<DeclarationNameLoc, NestedNameSpecifierLoc, NamedDecl *,
                        ASTTemplateKWAndArgsInfo, TemplateArgumentLoc>(
-          QualifierLoc ? 1 : 0, FoundD ? 1 : 0,
-          HasTemplateKWAndArgsInfo ? 1 : 0,
+          NameInfo.getInfo().isEmpty() ? 0 : 1, QualifierLoc ? 1 : 0,
+          FoundD ? 1 : 0, HasTemplateKWAndArgsInfo ? 1 : 0,
           TemplateArgs ? TemplateArgs->size() : 0);
 
   void *Mem = Context.Allocate(Size, alignof(DeclRefExpr));
@@ -529,17 +532,16 @@ DeclRefExpr *DeclRefExpr::Create(const ASTContext &Context,
                                FoundD, TemplateArgs, T, VK, NOUR);
 }
 
-DeclRefExpr *DeclRefExpr::CreateEmpty(const ASTContext &Context,
-                                      bool HasQualifier,
-                                      bool HasFoundDecl,
+DeclRefExpr *DeclRefExpr::CreateEmpty(const ASTContext &Context, bool HasDNLoc,
+                                      bool HasQualifier, bool HasFoundDecl,
                                       bool HasTemplateKWAndArgsInfo,
                                       unsigned NumTemplateArgs) {
   assert(NumTemplateArgs == 0 || HasTemplateKWAndArgsInfo);
   std::size_t Size =
-      totalSizeToAlloc<NestedNameSpecifierLoc, NamedDecl *,
+      totalSizeToAlloc<DeclarationNameLoc, NestedNameSpecifierLoc, NamedDecl *,
                        ASTTemplateKWAndArgsInfo, TemplateArgumentLoc>(
-          HasQualifier ? 1 : 0, HasFoundDecl ? 1 : 0, HasTemplateKWAndArgsInfo,
-          NumTemplateArgs);
+          HasDNLoc ? 1 : 0, HasQualifier ? 1 : 0, HasFoundDecl ? 1 : 0,
+          HasTemplateKWAndArgsInfo, NumTemplateArgs);
   void *Mem = Context.Allocate(Size, alignof(DeclRefExpr));
   return new (Mem) DeclRefExpr(EmptyShell());
 }
@@ -888,8 +890,9 @@ void APNumericStorage::setIntValue(const ASTContext &C,
 
 IntegerLiteral::IntegerLiteral(const ASTContext &C, const llvm::APInt &V,
                                QualType type, SourceLocation l)
-    : Expr(IntegerLiteralClass, type, VK_PRValue, OK_Ordinary), Loc(l) {
+    : Expr(IntegerLiteralClass, type, VK_PRValue, OK_Ordinary) {
   assert(type->isIntegerType() && "Illegal type in IntegerLiteral");
+  LiteralLoc = l;
   assert(V.getBitWidth() == C.getIntWidth(type) &&
          "Integer type is not the correct size for constant.");
   setValue(C, V);
@@ -910,9 +913,10 @@ IntegerLiteral::Create(const ASTContext &C, EmptyShell Empty) {
 FixedPointLiteral::FixedPointLiteral(const ASTContext &C, const llvm::APInt &V,
                                      QualType type, SourceLocation l,
                                      unsigned Scale)
-    : Expr(FixedPointLiteralClass, type, VK_PRValue, OK_Ordinary), Loc(l),
+    : Expr(FixedPointLiteralClass, type, VK_PRValue, OK_Ordinary),
       Scale(Scale) {
   assert(type->isFixedPointType() && "Illegal type in FixedPointLiteral");
+  LiteralLoc = l;
   assert(V.getBitWidth() == C.getTypeInfo(type).Width &&
          "Fixed point type is not the correct size for constant.");
   setValue(C, V);
@@ -984,7 +988,8 @@ void CharacterLiteral::print(unsigned Val, CharacterLiteralKind Kind,
 
 FloatingLiteral::FloatingLiteral(const ASTContext &C, const llvm::APFloat &V,
                                  bool isexact, QualType Type, SourceLocation L)
-    : Expr(FloatingLiteralClass, Type, VK_PRValue, OK_Ordinary), Loc(L) {
+    : Expr(FloatingLiteralClass, Type, VK_PRValue, OK_Ordinary) {
+  LiteralLoc = L;
   setSemantics(V.getSemantics());
   FloatingLiteralBits.IsExact = isexact;
   setValue(C, V);
@@ -1666,9 +1671,13 @@ MemberExpr::MemberExpr(Expr *Base, bool IsArrow, SourceLocation OperatorLoc,
                        ExprValueKind VK, ExprObjectKind OK,
                        NonOdrUseReason NOUR)
     : Expr(MemberExprClass, T, VK, OK), Base(Base), MemberDecl(MemberDecl),
-      MemberDNLoc(NameInfo.getInfo()), MemberLoc(NameInfo.getLoc()) {
+      MemberLoc(NameInfo.getLoc()) {
   assert(!NameInfo.getName() ||
          MemberDecl->getDeclName() == NameInfo.getName());
+  MemberExprBits.HasDNLoc = !NameInfo.getInfo().isEmpty();
+  if (hasDNLoc())
+    new (getTrailingObjects<DeclarationNameLoc>())
+        DeclarationNameLoc(NameInfo.getInfo());
   MemberExprBits.IsArrow = IsArrow;
   MemberExprBits.HasQualifier = QualifierLoc.hasQualifier();
   MemberExprBits.HasFoundDecl =
@@ -1707,10 +1716,11 @@ MemberExpr *MemberExpr::Create(
                       FoundDecl.getAccess() != MemberDecl->getAccess();
   bool HasTemplateKWAndArgsInfo = TemplateArgs || TemplateKWLoc.isValid();
   std::size_t Size =
-      totalSizeToAlloc<NestedNameSpecifierLoc, DeclAccessPair,
-                       ASTTemplateKWAndArgsInfo, TemplateArgumentLoc>(
-          HasQualifier, HasFoundDecl, HasTemplateKWAndArgsInfo,
-          TemplateArgs ? TemplateArgs->size() : 0);
+      totalSizeToAlloc<DeclarationNameLoc, NestedNameSpecifierLoc,
+                       DeclAccessPair, ASTTemplateKWAndArgsInfo,
+                       TemplateArgumentLoc>(
+          !NameInfo.getInfo().isEmpty(), HasQualifier, HasFoundDecl,
+          HasTemplateKWAndArgsInfo, TemplateArgs ? TemplateArgs->size() : 0);
 
   void *Mem = C.Allocate(Size, alignof(MemberExpr));
   return new (Mem) MemberExpr(Base, IsArrow, OperatorLoc, QualifierLoc,
@@ -1718,17 +1728,19 @@ MemberExpr *MemberExpr::Create(
                               TemplateArgs, T, VK, OK, NOUR);
 }
 
-MemberExpr *MemberExpr::CreateEmpty(const ASTContext &Context,
+MemberExpr *MemberExpr::CreateEmpty(const ASTContext &Context, bool HasDNLoc,
                                     bool HasQualifier, bool HasFoundDecl,
                                     bool HasTemplateKWAndArgsInfo,
                                     unsigned NumTemplateArgs) {
   assert((!NumTemplateArgs || HasTemplateKWAndArgsInfo) &&
          "template args but no template arg info?");
   std::size_t Size =
-      totalSizeToAlloc<NestedNameSpecifierLoc, DeclAccessPair,
-                       ASTTemplateKWAndArgsInfo, TemplateArgumentLoc>(
-          HasQualifier, HasFoundDecl, HasTemplateKWAndArgsInfo,
-          NumTemplateArgs);
+      totalSizeToAlloc<DeclarationNameLoc, NestedNameSpecifierLoc,
+                       DeclAccessPair, ASTTemplateKWAndArgsInfo,
+                       TemplateArgumentLoc>(HasDNLoc, HasQualifier,
+                                            HasFoundDecl,
+                                            HasTemplateKWAndArgsInfo,
+                                            NumTemplateArgs);
   void *Mem = Context.Allocate(Size, alignof(MemberExpr));
   return new (Mem) MemberExpr(EmptyShell());
 }

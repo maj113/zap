@@ -1504,10 +1504,6 @@ protected:
     LLVM_PREFERRED_TYPE(bool)
     uint64_t IsMultiVersion : 1;
 
-    /// Store the ODRHash after first calculation.
-    LLVM_PREFERRED_TYPE(bool)
-    uint64_t HasODRHash : 1;
-
     /// Indicates if the function uses Floating Point Constrained Intrinsics
     LLVM_PREFERRED_TYPE(bool)
     uint64_t UsesFPIntrin : 1;
@@ -1519,7 +1515,7 @@ protected:
   };
 
   /// Number of inherited and non-inherited bits in FunctionDeclBitfields.
-  enum { NumFunctionDeclBits = NumDeclContextBits + 30 };
+  enum { NumFunctionDeclBits = NumDeclContextBits + 29 };
 
   /// Stores the bits used by CXXConstructorDecl. If modified
   /// NumCXXConstructorDeclBits and the accessor

@@ -768,6 +768,27 @@ class DeclaratorDecl : public ValueDecl {
   /// ignoring outer template declarations.
   SourceLocation InnerLocStart;
 
+protected:
+  /// FieldDecl's bits. They live here, in what would otherwise be tail
+  /// padding, because the Microsoft ABI does not reuse a base class's tail
+  /// padding; other declarators leave them zero.
+  class FieldDeclBitfields {
+    friend class FieldDecl;
+    friend class ASTDeclReader;
+    friend class ASTDeclWriter;
+
+    LLVM_PREFERRED_TYPE(bool)
+    unsigned BitField : 1;
+    LLVM_PREFERRED_TYPE(bool)
+    unsigned Mutable : 1;
+    /// A FieldDecl::InitStorageKind.
+    unsigned StorageKind : 2;
+    unsigned CachedFieldIndex : 28;
+  };
+  /// Mutable for FieldDecl::getFieldIndex, which caches CachedFieldIndex.
+  mutable FieldDeclBitfields FieldDeclBits = {};
+
+private:
   bool hasExtInfo() const { return isa<ExtInfo *>(DeclInfo); }
   ExtInfo *getExtInfo() { return cast<ExtInfo *>(DeclInfo); }
   const ExtInfo *getExtInfo() const { return cast<ExtInfo *>(DeclInfo); }
@@ -1095,6 +1116,11 @@ protected:
     ParmVarDeclBitfields ParmVarDeclBits;
     NonParmVarDeclBitfields NonParmVarDeclBits;
   };
+
+  /// For a ParmVarDecl, the location of the 'this' introducing an explicit
+  /// object parameter. It lives here, in what would otherwise be tail padding,
+  /// because the Microsoft ABI does not reuse a base class's tail padding.
+  SourceLocation ExplicitObjectParameterIntroducerLoc;
 
   VarDecl(Kind DK, ASTContext &C, DeclContext *DC, SourceLocation StartLoc,
           SourceLocation IdLoc, const IdentifierInfo *Id, QualType T,
@@ -1916,7 +1942,6 @@ private:
   friend class ASTDeclReader;
 
   enum { ParameterIndexSentinel = (1 << NumParameterIndexBits) - 1 };
-  SourceLocation ExplicitObjectParameterIntroducerLoc;
 
   void setParameterIndex(unsigned parameterIndex) {
     if (parameterIndex >= ParameterIndexSentinel) {
@@ -2142,8 +2167,6 @@ private:
     DefaultedOrDeletedFunctionInfo *DefaultedOrDeletedInfo;
   };
 
-  unsigned ODRHash;
-
   /// End part of this FunctionDecl's source range.
   ///
   /// We could compute the full range in getSourceRange(). However, when we're
@@ -2219,10 +2242,7 @@ private:
   bool isDeletedBit() const { return FunctionDeclBits.IsDeleted; }
 
   /// Whether an ODRHash has been stored.
-  bool hasODRHash() const { return FunctionDeclBits.HasODRHash; }
-
-  /// State that an ODRHash has been stored.
-  void setHasODRHash(bool B = true) { FunctionDeclBits.HasODRHash = B; }
+  bool hasODRHash() const;
 
 protected:
   FunctionDecl(Kind DK, ASTContext &C, DeclContext *DC, SourceLocation StartLoc,
@@ -3274,14 +3294,6 @@ class FieldDecl : public DeclaratorDecl, public Mergeable<FieldDecl> {
     ISK_CapturedVLAType,
   };
 
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned BitField : 1;
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned Mutable : 1;
-  LLVM_PREFERRED_TYPE(InitStorageKind)
-  unsigned StorageKind : 2;
-  mutable unsigned CachedFieldIndex : 28;
-
   /// If this is a bitfield with a default member initializer, this
   /// structure is used to represent the two expressions.
   struct InitAndBitWidthStorage {
@@ -3314,9 +3326,9 @@ protected:
             SourceLocation IdLoc, const IdentifierInfo *Id, QualType T,
             TypeSourceInfo *TInfo, Expr *BW, bool Mutable,
             InClassInitStyle InitStyle)
-      : DeclaratorDecl(DK, DC, IdLoc, Id, T, TInfo, StartLoc), BitField(false),
-        Mutable(Mutable), StorageKind((InitStorageKind)InitStyle),
-        CachedFieldIndex(0), Init() {
+      : DeclaratorDecl(DK, DC, IdLoc, Id, T, TInfo, StartLoc), Init() {
+    FieldDeclBits.Mutable = Mutable;
+    FieldDeclBits.StorageKind = (InitStorageKind)InitStyle;
     if (BW)
       setBitWidth(BW);
   }
@@ -3337,11 +3349,11 @@ public:
   /// as appropriate for passing to ASTRecordLayout::getFieldOffset.
   unsigned getFieldIndex() const {
     const FieldDecl *Canonical = getCanonicalDecl();
-    if (Canonical->CachedFieldIndex == 0) {
+    if (Canonical->FieldDeclBits.CachedFieldIndex == 0) {
       Canonical->setCachedFieldIndex();
-      assert(Canonical->CachedFieldIndex != 0);
+      assert(Canonical->FieldDeclBits.CachedFieldIndex != 0);
     }
-    return Canonical->CachedFieldIndex - 1;
+    return Canonical->FieldDeclBits.CachedFieldIndex - 1;
   }
 
 private:
@@ -3350,10 +3362,10 @@ private:
 
 public:
   /// Determines whether this field is mutable (C++ only).
-  bool isMutable() const { return Mutable; }
+  bool isMutable() const { return FieldDeclBits.Mutable; }
 
   /// Determines whether this field is a bitfield.
-  bool isBitField() const { return BitField; }
+  bool isBitField() const { return FieldDeclBits.BitField; }
 
   /// Determines whether this is an unnamed bitfield.
   bool isUnnamedBitField() const { return isBitField() && !getDeclName(); }
@@ -3367,7 +3379,7 @@ public:
   /// Returns the expression that represents the bit width, if this field
   /// is a bit field. For non-bitfields, this returns \c nullptr.
   Expr *getBitWidth() const {
-    if (!BitField)
+    if (!FieldDeclBits.BitField)
       return nullptr;
     return hasInClassInitializer() ? InitAndBitWidth->BitWidth : BitWidth;
   }
@@ -3386,7 +3398,7 @@ public:
   /// Set the bit-field width for this member.
   // Note: used by some clients (i.e., do not remove it).
   void setBitWidth(Expr *Width) {
-    assert(!hasCapturedVLAType() && !BitField &&
+    assert(!hasCapturedVLAType() && !FieldDeclBits.BitField &&
            "bit width or captured type already set");
     assert(Width && "no bit width specified");
     if (hasInClassInitializer())
@@ -3394,7 +3406,7 @@ public:
           new (getASTContext()) InitAndBitWidthStorage{Init, Width};
     else
       BitWidth = Width;
-    BitField = true;
+    FieldDeclBits.BitField = true;
   }
 
   /// Remove the bit-field width from this member.
@@ -3406,7 +3418,7 @@ public:
       auto ExistingInit = InitAndBitWidth->Init;
       Init = ExistingInit;
     }
-    BitField = false;
+    FieldDeclBits.BitField = false;
   }
 
   /// Is this a zero-length bit-field? Such bit-fields aren't really bit-fields
@@ -3425,8 +3437,9 @@ public:
 
   /// Get the kind of (C++11) default member initializer that this field has.
   InClassInitStyle getInClassInitStyle() const {
-    return (StorageKind == ISK_CapturedVLAType ? ICIS_NoInit
-                                               : (InClassInitStyle)StorageKind);
+    return (FieldDeclBits.StorageKind == ISK_CapturedVLAType
+                ? ICIS_NoInit
+                : (InClassInitStyle)FieldDeclBits.StorageKind);
   }
 
   /// Determine whether this member has a C++11 default member initializer.
@@ -3437,7 +3450,8 @@ public:
   /// Determine whether getInClassInitializer() would return a non-null pointer
   /// without deserializing the initializer.
   bool hasNonNullInClassInitializer() const {
-    return hasInClassInitializer() && (BitField ? InitAndBitWidth->Init : Init);
+    return hasInClassInitializer() &&
+           (FieldDeclBits.BitField ? InitAndBitWidth->Init : Init);
   }
 
   /// Get the C++11 default member initializer for this member, or null if one
@@ -3459,8 +3473,8 @@ public:
   /// Remove the C++11 in-class initializer from this member.
   void removeInClassInitializer() {
     assert(hasInClassInitializer() && "no initializer to remove");
-    StorageKind = ISK_NoInit;
-    if (BitField) {
+    FieldDeclBits.StorageKind = ISK_NoInit;
+    if (FieldDeclBits.BitField) {
       // Read the bit width before we change the active union member.
       Expr *ExistingBitWidth = InitAndBitWidth->BitWidth;
       BitWidth = ExistingBitWidth;
@@ -3470,7 +3484,7 @@ public:
   /// Determine whether this member captures the variable length array
   /// type.
   bool hasCapturedVLAType() const {
-    return StorageKind == ISK_CapturedVLAType;
+    return FieldDeclBits.StorageKind == ISK_CapturedVLAType;
   }
 
   /// Get the captured variable length array type.
@@ -3514,8 +3528,9 @@ public:
 class EnumConstantDecl : public ValueDecl,
                          public Mergeable<EnumConstantDecl>,
                          public APIntStorage {
-  Stmt *Init; // an integer constant expression
-  bool IsUnsigned;
+  /// The initializer, an integer constant expression, and whether the value
+  /// is unsigned.
+  llvm::PointerIntPair<Stmt *, 1, bool> InitAndIsUnsigned;
 
 protected:
   EnumConstantDecl(const ASTContext &C, DeclContext *DC, SourceLocation L,
@@ -3531,16 +3546,18 @@ public:
                                   const llvm::APSInt &V);
   static EnumConstantDecl *CreateDeserialized(ASTContext &C, GlobalDeclID ID);
 
-  const Expr *getInitExpr() const { return (const Expr*) Init; }
-  Expr *getInitExpr() { return (Expr*) Init; }
+  const Expr *getInitExpr() const {
+    return (const Expr *)InitAndIsUnsigned.getPointer();
+  }
+  Expr *getInitExpr() { return (Expr *)InitAndIsUnsigned.getPointer(); }
   llvm::APSInt getInitVal() const {
-    return llvm::APSInt(getValue(), IsUnsigned);
+    return llvm::APSInt(getValue(), InitAndIsUnsigned.getInt());
   }
 
-  void setInitExpr(Expr *E) { Init = (Stmt*) E; }
+  void setInitExpr(Expr *E) { InitAndIsUnsigned.setPointer((Stmt *)E); }
   void setInitVal(const ASTContext &C, const llvm::APSInt &V) {
     setValue(C, V);
-    IsUnsigned = V.isUnsigned();
+    InitAndIsUnsigned.setInt(V.isUnsigned());
   }
 
   SourceRange getSourceRange() const override LLVM_READONLY;

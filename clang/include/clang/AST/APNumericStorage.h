@@ -9,6 +9,7 @@
 #ifndef LLVM_CLANG_AST_APNUMERICSTORAGE_H
 #define LLVM_CLANG_AST_APNUMERICSTORAGE_H
 
+#include "clang/Basic/SourceLocation.h"
 #include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/APInt.h"
 
@@ -36,6 +37,10 @@ class APNumericStorage {
 
 protected:
   unsigned BitWidth;
+  /// The location of the literal holding this value. It lives here, in what
+  /// would otherwise be tail padding, because the Microsoft ABI does not reuse
+  /// a base class's tail padding. EnumConstantDecl leaves it unset.
+  SourceLocation LiteralLoc;
   APNumericStorage() : VAL(0), BitWidth(0) {}
 
   llvm::APInt getIntValue() const {
@@ -48,6 +53,9 @@ protected:
 };
 
 class APIntStorage : private APNumericStorage {
+protected:
+  using APNumericStorage::LiteralLoc;
+
 public:
   llvm::APInt getValue() const { return getIntValue(); }
   unsigned getBitWidth() const { return BitWidth; }
@@ -57,6 +65,9 @@ public:
 };
 
 class APFloatStorage : private APNumericStorage {
+protected:
+  using APNumericStorage::LiteralLoc;
+
 public:
   llvm::APFloat getValue(const llvm::fltSemantics &Semantics) const {
     return llvm::APFloat(Semantics, getIntValue());
