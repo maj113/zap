@@ -2595,20 +2595,6 @@ public:
   LLVM_ABI Value *CreateVectorSplat(ElementCount EC, Value *V,
                                     const Twine &Name = "");
 
-  LLVM_ABI Value *CreatePreserveArrayAccessIndex(Type *ElTy, Value *Base,
-                                                 unsigned Dimension,
-                                                 unsigned LastIndex,
-                                                 MDNode *DbgInfo);
-
-  LLVM_ABI Value *CreatePreserveUnionAccessIndex(Value *Base,
-                                                 unsigned FieldIndex,
-                                                 MDNode *DbgInfo);
-
-  LLVM_ABI Value *CreatePreserveStructAccessIndex(Type *ElTy, Value *Base,
-                                                  unsigned Index,
-                                                  unsigned FieldIndex,
-                                                  MDNode *DbgInfo);
-
   LLVM_ABI Value *createIsFPClass(Value *FPNum, unsigned Test);
 
 private:

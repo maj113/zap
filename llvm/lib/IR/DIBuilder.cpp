@@ -594,13 +594,6 @@ static DIType *createTypeWithFlags(const DIType *Ty,
   return MDNode::replaceWithUniqued(std::move(NewTy));
 }
 
-DIType *DIBuilder::createArtificialType(DIType *Ty) {
-  // FIXME: Restrict this to the nodes where it's valid.
-  if (Ty->isArtificial())
-    return Ty;
-  return createTypeWithFlags(Ty, DINode::FlagArtificial);
-}
-
 DIType *DIBuilder::createObjectPointerType(DIType *Ty, bool Implicit) {
   // FIXME: Restrict this to the nodes where it's valid.
   if (Ty->isObjectPointer())
@@ -623,22 +616,6 @@ void DIBuilder::retainType(DIScope *T) {
 }
 
 DIBasicType *DIBuilder::createUnspecifiedParameter() { return nullptr; }
-
-DICompositeType *DIBuilder::createForwardDecl(
-    unsigned Tag, StringRef Name, DIScope *Scope, DIFile *F, unsigned Line,
-    unsigned RuntimeLang, uint64_t SizeInBits, uint32_t AlignInBits,
-    StringRef UniqueIdentifier, std::optional<uint32_t> EnumKind) {
-  // FIXME: Define in terms of createReplaceableForwardDecl() by calling
-  // replaceWithUniqued().
-  auto *RetTy = DICompositeType::get(
-      VMContext, Tag, Name, F, Line, getNonCompileUnitScope(Scope), nullptr,
-      SizeInBits, AlignInBits, 0, DINode::FlagFwdDecl, nullptr, RuntimeLang,
-      /*EnumKind=*/EnumKind, nullptr, nullptr, UniqueIdentifier);
-  trackIfUnresolved(RetTy);
-  if (isa_and_nonnull<DILocalScope>(Scope))
-    getSubprogramNodesTrackingVector(Scope).emplace_back(RetTy);
-  return RetTy;
-}
 
 DICompositeType *DIBuilder::createReplaceableCompositeType(
     unsigned Tag, StringRef Name, DIScope *Scope, DIFile *F, unsigned Line,
