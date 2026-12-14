@@ -105,7 +105,7 @@ std::optional<llvm::InlineCost> static getDefaultInlineAdvice(
                          GetEphValuesCache);
   };
   return llvm::shouldInline(CB, CallerTTI, GetInlineCost, ORE,
-                            Params.EnableDeferral.value_or(false));
+                            Params.EnableDeferral);
 }
 
 InlineAdvice::InlineAdvice(InlineAdvisor *Advisor, CallBase &CB,

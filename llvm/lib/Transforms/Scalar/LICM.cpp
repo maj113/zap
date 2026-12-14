@@ -158,11 +158,9 @@ namespace {
 struct LoopInvariantCodeMotion {
   bool runOnLoop(Loop *L, const LICMDependencies &Deps);
 
-  LoopInvariantCodeMotion(const ScalarOptions &Opts, const LICMOptions &LO)
-      : LicmMssaOptCap(
-            LO.MssaOptCap.value_or(Opts.licm_mssa_optimization_cap)),
-        LicmMssaNoAccForPromotionCap(LO.MssaNoAccForPromotionCap.value_or(
-            Opts.licm_mssa_max_acc_promotion)),
+  LoopInvariantCodeMotion(const LICMOptions &LO)
+      : LicmMssaOptCap(LO.MssaOptCap),
+        LicmMssaNoAccForPromotionCap(LO.MssaNoAccForPromotionCap),
         LicmAllowSpeculation(LO.AllowSpeculation) {}
 
 private:
@@ -188,7 +186,7 @@ PreservedAnalyses LICMPass::run(Loop &L, LoopAnalysisManager &AM,
   SinkAndHoistDependencies SHDeps{AR.AA, AR.DT, MSSAU, &ORE};
   LICMDependencies Deps{SHDeps, AR.AC,  AR.LI,     AR.TLI,
                         AR.TTI, &AR.SE, SafetyInfo};
-  LoopInvariantCodeMotion LICM(getScalarOptions(L), Opts);
+  LoopInvariantCodeMotion LICM(Opts);
   if (!LICM.runOnLoop(&L, Deps))
     return PreservedAnalyses::all();
 

@@ -1341,7 +1341,7 @@ PreservedAnalyses LoopUnrollPass::run(Function &F,
     // Check if the profile summary indicates that the profiled application
     // has a huge working set size, in which case we disable peeling to avoid
     // bloating it further.
-    std::optional<bool> LocalAllowPeeling = UnrollOpts.AllowPeeling;
+    std::optional<bool> LocalAllowPeeling;
     if (PSI && PSI->hasHugeWorkingSetSize())
       LocalAllowPeeling = false;
 
@@ -1350,8 +1350,8 @@ PreservedAnalyses LoopUnrollPass::run(Function &F,
     // SCEV invalidation (quadratic compile time). Explicit unroll pragmas still
     // win: gatherUnrollingPreferences applies these overrides before
     // computeUnrollCount re-enables unrolling for pragma-marked loops.
-    std::optional<bool> LocalAllowRuntime = UnrollOpts.AllowRuntime;
-    std::optional<bool> LocalAllowPartial = UnrollOpts.AllowPartial;
+    std::optional<bool> LocalAllowRuntime;
+    std::optional<bool> LocalAllowPartial;
     if (MaxNestLoops) {
       unsigned NestSize = TopLevelNestSize.lookup(L.getOutermostLoop());
       if (NestSize > MaxNestLoops) {
@@ -1367,11 +1367,12 @@ PreservedAnalyses LoopUnrollPass::run(Function &F,
         tryToUnrollLoop(&L, DT, &LI, SE, TTI, AC, ORE, BFI, PSI,
                         /*PreserveLCSSA*/ true, UnrollOpts.OptLevel,
                         /*OnlyFullUnroll*/ false, UnrollOpts.OnlyWhenForced,
-                        UnrollOpts.ForgetSCEV, UnrollOpts.PrepareForLTO,
+                        UnrollOpts.ForgetSCEV, /*PrepareForLTO*/ false,
                         /*Threshold*/ std::nullopt, LocalAllowPartial,
-                        LocalAllowRuntime, UnrollOpts.AllowUpperBound,
-                        LocalAllowPeeling, UnrollOpts.AllowProfileBasedPeeling,
-                        UnrollOpts.FullUnrollMaxCount, &AA);
+                        LocalAllowRuntime, /*AllowUpperBound*/ std::nullopt,
+                        LocalAllowPeeling,
+                        /*AllowProfileBasedPeeling*/ std::nullopt,
+                        /*FullUnrollMaxCount*/ std::nullopt, &AA);
     Changed |= Result != LoopUnrollResult::Unmodified;
 
     // The parent must not be damaged by unrolling!
@@ -1396,21 +1397,6 @@ void LoopUnrollPass::printPipeline(
   static_cast<PassInfoMixin<LoopUnrollPass> *>(this)->printPipeline(
       OS, MapClassName2PassName);
   OS << '<';
-  if (UnrollOpts.AllowPartial != std::nullopt)
-    OS << (*UnrollOpts.AllowPartial ? "" : "no-") << "partial;";
-  if (UnrollOpts.AllowPeeling != std::nullopt)
-    OS << (*UnrollOpts.AllowPeeling ? "" : "no-") << "peeling;";
-  if (UnrollOpts.AllowRuntime != std::nullopt)
-    OS << (*UnrollOpts.AllowRuntime ? "" : "no-") << "runtime;";
-  if (UnrollOpts.AllowUpperBound != std::nullopt)
-    OS << (*UnrollOpts.AllowUpperBound ? "" : "no-") << "upperbound;";
-  if (UnrollOpts.AllowProfileBasedPeeling != std::nullopt)
-    OS << (*UnrollOpts.AllowProfileBasedPeeling ? "" : "no-")
-       << "profile-peeling;";
-  if (UnrollOpts.FullUnrollMaxCount != std::nullopt)
-    OS << "full-unroll-max=" << UnrollOpts.FullUnrollMaxCount << ';';
-  if (UnrollOpts.PrepareForLTO)
-    OS << "prepare-for-lto;";
   OS << 'O' << UnrollOpts.OptLevel;
   OS << '>';
 }

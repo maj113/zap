@@ -18,7 +18,6 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
-#include <set>
 
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/SmallVector.h"
@@ -32,8 +31,8 @@ class raw_ostream;
 namespace lowertypetests {
 
 struct BitSetInfo {
-  // The indices of the set bits in the bitset.
-  std::set<uint64_t> Bits;
+  // The indices of the set bits in the bitset, sorted and unique.
+  SmallVector<uint64_t, 0> Bits;
 
   // The byte offset into the combined global represented by the bitset.
   uint64_t ByteOffset;
@@ -129,7 +128,7 @@ public:
   /// Add F to the layout while trying to keep its indices contiguous.
   /// If a previously seen fragment uses any of F's indices, that
   /// fragment will be laid out inside F.
-  LLVM_ABI void addFragment(const std::set<uint64_t> &F);
+  LLVM_ABI void addFragment(ArrayRef<uint64_t> F);
 
   /// Flatten fragments into a single layout and return it.
   LLVM_ABI const SmallVector<uint64_t> &build();
@@ -184,7 +183,7 @@ struct ByteArrayBuilder {
   /// AllocMask is set to the bitmask for those bits. This uses the LPT (Longest
   /// Processing Time) multiprocessor scheduling algorithm to lay out the bits
   /// efficiently; the pass allocates bit sets in decreasing size order.
-  LLVM_ABI void allocate(const std::set<uint64_t> &Bits, uint64_t BitSize,
+  LLVM_ABI void allocate(ArrayRef<uint64_t> Bits, uint64_t BitSize,
                          uint64_t &AllocByteOffset, uint8_t &AllocMask);
 };
 
