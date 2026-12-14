@@ -33,8 +33,7 @@ class ASTContext;
 class CodeGenOptions;
 namespace CodeGen {
 
-/// Attributes that may be specified on loops. The state, and how it is
-/// determined from the loop's attributes, is shared with CIR CodeGen.
+/// Attributes that may be specified on loops.
 using LoopAttributes = clang::CodeGenUtils::LoopAttributes;
 
 /// Information used when generating a structured loop.

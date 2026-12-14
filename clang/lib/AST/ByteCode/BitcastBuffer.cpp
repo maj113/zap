@@ -134,37 +134,3 @@ bool BitcastBuffer::rangeInitialized(Bits Offset, Bits Length) const {
   // contained in one range.
   return Sum >= Range.size();
 }
-
-#if 0
-  template<typename T>
-  static std::string hex(T t) {
-    std::stringstream stream;
-    stream << std::hex << (int)t;
-    return std::string(stream.str());
-  }
-
-
-  void BitcastBuffer::dump(bool AsHex = true) const {
-    llvm::errs() << "LSB\n  ";
-    unsigned LineLength = 0;
-    for (unsigned I = 0; I != (FinalBitSize / 8); ++I) {
-      std::byte B = Data[I];
-      if (AsHex) {
-        std::stringstream stream;
-        stream << std::hex << (int)B;
-        llvm::errs() << stream.str();
-        LineLength += stream.str().size() + 1;
-      } else {
-        llvm::errs() << std::bitset<8>((int)B).to_string();
-        LineLength += 8 + 1;
-        // llvm::errs() << (int)B;
-      }
-      llvm::errs() << ' ';
-    }
-    llvm::errs() << '\n';
-
-    for (unsigned I = 0; I != LineLength; ++I)
-      llvm::errs() << ' ';
-    llvm::errs() << "MSB\n";
-  }
-#endif

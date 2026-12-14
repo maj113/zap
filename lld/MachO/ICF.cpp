@@ -13,7 +13,6 @@
 #include "Symbols.h"
 
 #include "lld/Common/CommonLinkerContext.h"
-#include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/Support/Parallel.h"
 #include "llvm/Support/xxhash.h"
 

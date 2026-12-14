@@ -14,7 +14,6 @@
 #include "Symbols.h"
 
 #include "lld/Common/LLVM.h"
-#include "lld/Common/Memory.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/CachedHashString.h"

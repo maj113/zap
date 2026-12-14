@@ -9,8 +9,7 @@
 //
 // This file holds the state of the attributes and hints that may be specified
 // on a loop, and the logic to determine it from the loop's statement
-// attributes and the command line options. Both classic CodeGen and CIR
-// CodeGen use it, and each translates the state into its own representation.
+// attributes and the command line options.
 //
 //===----------------------------------------------------------------------===//
 

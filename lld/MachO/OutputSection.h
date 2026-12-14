@@ -11,7 +11,6 @@
 
 #include "Symbols.h"
 #include "lld/Common/LLVM.h"
-#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/TinyPtrVector.h"
 
 #include <limits>

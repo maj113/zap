@@ -14,7 +14,6 @@
 #include "ToolChains/MSVC.h"
 #include "clang/Basic/DiagnosticDriver.h"
 #include "clang/Basic/Version.h"
-#include "clang/Config/config.h"
 #include "clang/Driver/Action.h"
 #include "clang/Driver/Compilation.h"
 #include "clang/Driver/InputInfo.h"
@@ -58,7 +57,6 @@
 #include "llvm/Support/TarWriter.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Host.h"
-#include <cstdlib> // ::getenv
 #include <memory>
 #include <optional>
 #include <string>
@@ -95,40 +93,14 @@ Driver::Driver(StringRef DriverExecutable, StringRef TargetTriple,
                DiagnosticsEngine &Diags, std::string Title)
     : Diags(Diags), Mode(GCCMode),
       SaveTemps(SaveTempsNone), BitcodeEmbed(EmbedNone),
-      SysRoot(DEFAULT_SYSROOT), CCPrintOptions(false),
+      CCPrintOptions(false),
       CCGenDiagnostics(false), CCPrintProcessStats(false), Saver(Alloc),
-      PrependArg(nullptr), PreferredLinker(CLANG_DEFAULT_LINKER),
-      SuppressMissingInputWarning(false) {
+      PrependArg(nullptr), SuppressMissingInputWarning(false) {
   this->DriverExecutable = Saver.save(DriverExecutable);
   this->TargetTriple = Saver.save(TargetTriple);
   DriverTitle = Saver.save(Title);
   Name = llvm::sys::path::filename(this->DriverExecutable);
   Dir = Saver.save(llvm::sys::path::parent_path(this->DriverExecutable));
-
-  if ((!SysRoot.empty()) && llvm::sys::path::is_relative(SysRoot)) {
-    // Prepend InstalledDir if SysRoot is relative
-    SmallString<128> P(Dir);
-    llvm::sys::path::append(P, SysRoot);
-    SysRoot = Saver.save(P.str());
-  }
-
-#if defined(CLANG_CONFIG_FILE_SYSTEM_DIR)
-  if (llvm::sys::path::is_absolute(CLANG_CONFIG_FILE_SYSTEM_DIR)) {
-    SystemConfigDir = CLANG_CONFIG_FILE_SYSTEM_DIR;
-  } else {
-    SmallString<128> configFileDir(Dir);
-    llvm::sys::path::append(configFileDir, CLANG_CONFIG_FILE_SYSTEM_DIR);
-    llvm::sys::path::remove_dots(configFileDir, true);
-    SystemConfigDir = Saver.save(configFileDir.str());
-  }
-#endif
-#if defined(CLANG_CONFIG_FILE_USER_DIR)
-  {
-    SmallString<128> P;
-    llvm::sys::fs::expand_tilde(CLANG_CONFIG_FILE_USER_DIR, P);
-    UserConfigDir = Saver.save(P.str());
-  }
-#endif
 
   // Compute the path to the resource directory.
   ResourceDir = Saver.save(GetResourcesPath(this->DriverExecutable));
@@ -372,17 +344,6 @@ DerivedArgList *Driver::TranslateInputArgs(const InputArgList &Args,
   // Enforce -static if -miamcu is present.
   if (Args.hasFlag(options::OPT_miamcu, options::OPT_mno_iamcu, false))
     DAL->AddFlagArg(nullptr, Opts.getOption(options::OPT_static));
-
-// Add a default value of -mlinker-version=, if one was given and the user
-// didn't specify one.
-#if defined(HOST_LINK_VERSION)
-  if (!Args.hasArg(options::OPT_mlinker_version_EQ) &&
-      strlen(HOST_LINK_VERSION) > 0) {
-    DAL->AddJoinedArg(0, Opts.getOption(options::OPT_mlinker_version_EQ),
-                      HOST_LINK_VERSION);
-    DAL->getLastArg(options::OPT_mlinker_version_EQ)->claim();
-  }
-#endif
 
   return DAL;
 }

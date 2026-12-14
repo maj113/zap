@@ -17,10 +17,6 @@
 #include "clang/AST/APValue.h"
 #include "llvm/ADT/APFloat.h"
 
-// XXX This is just a debugging help. Setting this to 1 will heap-allocate ALL
-// floating values.
-#define ALLOCATE_ALL 0
-
 namespace clang {
 namespace interp {
 
@@ -104,16 +100,8 @@ public:
     return llvm::APFloatBase::semanticsSizeInBits(getSemantics());
   }
   unsigned numWords() const { return llvm::APInt::getNumWords(bitWidth()); }
-  bool singleWord() const {
-#if ALLOCATE_ALL
-    return false;
-#endif
-    return numWords() == 1;
-  }
+  bool singleWord() const { return numWords() == 1; }
   static bool singleWord(const llvm::fltSemantics &Sem) {
-#if ALLOCATE_ALL
-    return false;
-#endif
     return APInt::getNumWords(llvm::APFloatBase::getSizeInBits(Sem)) == 1;
   }
   const llvm::fltSemantics &getSemantics() const {
@@ -222,7 +210,7 @@ public:
     unsigned NumWords = llvm::APInt::getNumWords(BitWidth);
 
     Result->Semantics = Semantics;
-    if (NumWords == 1 && !ALLOCATE_ALL) {
+    if (NumWords == 1) {
       std::memcpy(&Result->Val, Buff + sizeof(Semantics), sizeof(uint64_t));
     } else {
       assert(Result->Memory);

@@ -13,7 +13,6 @@
 #include "clang/Basic/LangOptions.h"
 #include "clang/Basic/MakeSupport.h"
 #include "clang/Basic/Version.h"
-#include "clang/Config/config.h"
 #include "clang/Driver/Action.h"
 #include "clang/Driver/CommonArgs.h"
 #include "clang/Driver/Distro.h"
@@ -25,13 +24,11 @@
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/BinaryFormat/Magic.h"
-#include "llvm/Config/llvm-config.h"
 #include "llvm/Frontend/Debug/Options.h"
 #include "llvm/Object/ObjectFile.h"
 #include "llvm/Option/ArgList.h"
 #include "llvm/ProfileData/InstrProfReader.h"
 #include "llvm/Support/CodeGen.h"
-#include "llvm/Support/Compiler.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/MathExtras.h"
@@ -3851,15 +3848,8 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   Args.AddLastArg(CmdArgs, options::OPT_fexperimental_library);
 
-  if (CLANG_USE_EXPERIMENTAL_CONST_INTERP) {
-    Args.ClaimAllArgs(options::OPT_fexperimental_new_constant_interpreter);
-    Args.AddLastArg(CmdArgs,
-                    options::OPT_fno_experimental_new_constant_interpreter);
-  } else {
-    Args.ClaimAllArgs(options::OPT_fno_experimental_new_constant_interpreter);
-    Args.AddLastArg(CmdArgs,
-                    options::OPT_fexperimental_new_constant_interpreter);
-  }
+  Args.ClaimAllArgs(options::OPT_fno_experimental_new_constant_interpreter);
+  Args.AddLastArg(CmdArgs, options::OPT_fexperimental_new_constant_interpreter);
 
   if (Arg *A = Args.getLastArg(options::OPT_fbracket_depth_EQ)) {
     CmdArgs.push_back("-fbracket-depth");

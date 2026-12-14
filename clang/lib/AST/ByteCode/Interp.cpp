@@ -30,25 +30,14 @@
 using namespace clang;
 using namespace clang::interp;
 
-#if __has_cpp_attribute(clang::musttail)
-#define MUSTTAIL [[clang::musttail]]
-#elif __has_cpp_attribute(msvc::musttail)
-#define MUSTTAIL [[msvc::musttail]]
-#elif __has_attribute(musttail)
-#define MUSTTAIL __attribute__((musttail))
-#endif
-
 // On MSVC, musttail does not guarantee tail calls in debug mode.
 // We disable it on MSVC generally since it doesn't seem to be able
 // to handle the way we use tailcalls.
-// MIPS and PPC can't tail-call external calls, which is a problem for
-// InterpNext.
-#if defined(_MSC_VER) || defined(__powerpc__) || !defined(MUSTTAIL) ||         \
-    defined(__i386__) || defined(__sparc__) || defined(__mips__)
-#undef MUSTTAIL
+#ifdef _MSC_VER
 #define MUSTTAIL
 #define USE_TAILCALLS 0
 #else
+#define MUSTTAIL [[clang::musttail]]
 #define USE_TAILCALLS 1
 #endif
 
@@ -366,7 +355,6 @@ static bool CheckActive(InterpState &S, CodePtr OpPC, PtrView Ptr,
   PtrView C = Ptr;
   while (!U.isRoot() && !U.isActive()) {
     // A little arbitrary, but this is what the current interpreter does.
-    // See the AnonymousUnion test in test/AST/ByteCode/unions.cpp.
     // GCC's output is more similar to what we would get without
     // this condition.
     if (U.getRecord() && U.getRecord()->isAnonymousUnion())

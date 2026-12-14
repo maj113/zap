@@ -12,7 +12,6 @@
 
 #include "clang/Basic/Version.h"
 #include "clang/Basic/LLVM.h"
-#include "clang/Config/config.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cstdlib>
 #include <cstring>
@@ -22,49 +21,13 @@
 
 namespace clang {
 
-std::string getClangRepositoryPath() {
-#if defined(CLANG_REPOSITORY_STRING)
-  return CLANG_REPOSITORY_STRING;
-#else
-#ifdef CLANG_REPOSITORY
-  return CLANG_REPOSITORY;
-#else
-  return "";
-#endif
-#endif
-}
+std::string getClangRepositoryPath() { return CLANG_REPOSITORY; }
 
-std::string getLLVMRepositoryPath() {
-#ifdef LLVM_REPOSITORY
-  return LLVM_REPOSITORY;
-#else
-  return "";
-#endif
-}
+std::string getLLVMRepositoryPath() { return LLVM_REPOSITORY; }
 
-std::string getClangRevision() {
-#ifdef CLANG_REVISION
-  return CLANG_REVISION;
-#else
-  return "";
-#endif
-}
+std::string getClangRevision() { return CLANG_REVISION; }
 
-std::string getLLVMRevision() {
-#ifdef LLVM_REVISION
-  return LLVM_REVISION;
-#else
-  return "";
-#endif
-}
-
-std::string getClangVendor() {
-#ifdef CLANG_VENDOR
-  return CLANG_VENDOR;
-#else
-  return "";
-#endif
-}
+std::string getLLVMRevision() { return LLVM_REVISION; }
 
 std::string getClangFullRepositoryVersion() {
   std::string buf;
@@ -101,7 +64,7 @@ std::string getClangFullVersion() {
 std::string getClangToolFullVersion(StringRef ToolName) {
   std::string buf;
   llvm::raw_string_ostream OS(buf);
-  OS << getClangVendor() << ToolName << " version " CLANG_VERSION_STRING;
+  OS << ToolName << " version " CLANG_VERSION_STRING;
 
   std::string repo = getClangFullRepositoryVersion();
   if (!repo.empty()) {
@@ -116,7 +79,7 @@ std::string getClangFullCPPVersion() {
   // the one we report on the command line.
   std::string buf;
   llvm::raw_string_ostream OS(buf);
-  OS << getClangVendor() << "Clang " CLANG_VERSION_STRING;
+  OS << "Clang " CLANG_VERSION_STRING;
 
   std::string repo = getClangFullRepositoryVersion();
   if (!repo.empty()) {

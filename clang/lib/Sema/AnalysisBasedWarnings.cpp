@@ -45,7 +45,6 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringRef.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/DeferredObject.h"
 #include <algorithm>
 #include <iterator>
@@ -2112,7 +2111,7 @@ emitPossiblyUnreachableDiags(Sema &S, AnalysisDeclContext &AC,
             const CFGBlock *Block = AC.getBlockForRegisteredExpression(St);
             // FIXME: We should be able to assert that block is non-null, but
             // the CFG analysis can skip potentially-evaluated expressions in
-            // edge cases; see test/Sema/vla-2.c.
+            // edge cases.
             if (Block && Analysis)
               if (!Analysis->isReachable(&AC.getCFG()->getEntry(), Block))
                 return false;

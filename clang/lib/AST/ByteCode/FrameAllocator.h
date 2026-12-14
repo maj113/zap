@@ -20,10 +20,6 @@
 namespace clang {
 namespace interp {
 
-// Set this to 1 to collect some light statistics.
-// Print via printStats().
-#define FRAME_ALLOCATOR_COLLECT_STATS 0
-
 /// Allocator for function frames.
 ///
 /// The function frame size includes the size reserved for local variables.
@@ -50,12 +46,6 @@ private:
   static constexpr unsigned MinChunkSize = (4u * 1024u) - sizeof(Chunk);
 
   Chunk *Tail = nullptr;
-#if FRAME_ALLOCATOR_COLLECT_STATS
-  size_t MaxSize = 0;
-  unsigned LargestFrame = 0;
-  unsigned NumFrames = 0;
-  unsigned NumAllocs = 0;
-#endif
 
 #ifndef NDEBUG
   llvm::SmallVector<unsigned> FrameSizes;
@@ -90,12 +80,6 @@ public:
       Tail->Used += Size;
       Mem = Tail->Memory;
     }
-
-#if FRAME_ALLOCATOR_COLLECT_STATS
-    LargestFrame = std::max(Size, LargestFrame);
-    MaxSize = std::max(MaxSize, countAllBytes());
-    ++NumFrames;
-#endif
 
     return Mem;
   }
@@ -145,10 +129,6 @@ private:
     Tail = C;
 
     assert(Tail);
-
-#if FRAME_ALLOCATOR_COLLECT_STATS
-    ++NumAllocs;
-#endif
   }
 
   void deallocTail() {
@@ -157,52 +137,6 @@ private:
     Tail = Tail->Prev;
     delete[] reinterpret_cast<char *>(C);
   }
-
-#if FRAME_ALLOCATOR_COLLECT_STATS
-  size_t countAllBytes() const {
-    size_t Result = 0;
-    Chunk *C = Tail;
-    while (C) {
-      Result += C->Size + sizeof(Chunk);
-      C = C->Prev;
-    }
-    return Result;
-  }
-  void printStats() const {
-    llvm::errs() << "*** FrameAllocator stats ***\n";
-    if (!Tail) {
-      llvm::errs() << "empty\n";
-      return;
-    }
-
-    Chunk *C = Tail;
-    unsigned N = 0;
-    while (C) {
-      llvm::errs() << "Chunk " << N << ": " << C->Used << " / " << C->Size
-                   << " (";
-      double Percentage =
-          (static_cast<double>(C->Used) / static_cast<double>(C->Size)) * 100;
-      llvm::errs() << llvm::formatv("{0:2}", Percentage) << "%)\n";
-      ++N;
-      C = C->Prev;
-    }
-    llvm::errs() << "Max allocated bytes: " << MaxSize << '\n';
-    llvm::errs() << "Largest frame: " << LargestFrame << '\n';
-    llvm::errs() << "Frames created: " << NumFrames << '\n';
-    llvm::errs() << "Allocations: " << NumAllocs << '\n';
-
-    llvm::errs() << "Occupancy: ";
-    size_t AllUsed = 0;
-    size_t AllSize = 0;
-    for (Chunk *C = Tail; C; C = C->Prev) {
-      AllUsed += C->Used;
-      AllSize += C->Size;
-    }
-    double Occupancy =
-        (static_cast<double>(AllUsed) / static_cast<double>(AllSize)) * 100;
-    llvm::errs() << llvm::formatv("{0:2}", Occupancy) << "%\n";
-  }
-#endif
 };
 } // namespace interp
 } // namespace clang

@@ -19,15 +19,11 @@
 #include "llvm/ADT/SetOperations.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
-#include "llvm/Support/Format.h"
-#include "llvm/Support/raw_ostream.h"
 #include <algorithm>
 #include <cinttypes>
 #include <cstdio>
 
 using namespace clang;
-
-#define DUMP_OVERRIDERS 0
 
 namespace {
 
@@ -79,10 +75,6 @@ public:
   };
 
 private:
-  /// MostDerivedClass - The most derived class for which the final overriders
-  /// are stored.
-  const CXXRecordDecl *MostDerivedClass;
-
   /// MostDerivedClassOffset - If we're building final overriders for a
   /// construction vtable, this holds the offset from the layout class to the
   /// most derived class.
@@ -125,13 +117,6 @@ private:
                           SubobjectOffsetMapTy &SubobjectLayoutClassOffsets,
                           SubobjectCountMapTy &SubobjectCounts);
 
-  typedef llvm::SmallPtrSet<const CXXRecordDecl *, 4> VisitedVirtualBasesSetTy;
-
-  /// dump - dump the final overriders for a base subobject, and all its direct
-  /// and indirect base subobjects.
-  void dump(raw_ostream &Out, BaseSubobject Base,
-            VisitedVirtualBasesSetTy& VisitedVirtualBases);
-
 public:
   FinalOverriders(const CXXRecordDecl *MostDerivedClass,
                   CharUnits MostDerivedClassOffset,
@@ -146,21 +131,12 @@ public:
 
     return OverridersMap.lookup({MD, BaseOffset});
   }
-
-  /// dump - dump the final overriders.
-  void dump() {
-    VisitedVirtualBasesSetTy VisitedVirtualBases;
-    dump(llvm::errs(), BaseSubobject(MostDerivedClass, CharUnits::Zero()),
-         VisitedVirtualBases);
-  }
-
 };
 
 FinalOverriders::FinalOverriders(const CXXRecordDecl *MostDerivedClass,
                                  CharUnits MostDerivedClassOffset,
                                  const CXXRecordDecl *LayoutClass)
-  : MostDerivedClass(MostDerivedClass),
-  MostDerivedClassOffset(MostDerivedClassOffset), LayoutClass(LayoutClass),
+  : MostDerivedClassOffset(MostDerivedClassOffset), LayoutClass(LayoutClass),
   Context(MostDerivedClass->getASTContext()),
   MostDerivedClassLayout(Context.getASTRecordLayout(MostDerivedClass)) {
 
@@ -206,11 +182,6 @@ FinalOverriders::FinalOverriders(const CXXRecordDecl *MostDerivedClass,
       Overrider.VirtualBase = Method.InVirtualSubobject;
     }
   }
-
-#if DUMP_OVERRIDERS
-  // And dump them (for now).
-  dump();
-#endif
 }
 
 static BaseOffset ComputeBaseOffset(const ASTContext &Context,
@@ -369,70 +340,6 @@ FinalOverriders::ComputeBaseOffsets(BaseSubobject Base, bool IsVirtual,
                        B.isVirtual(), BaseOffsetInLayoutClass,
                        SubobjectOffsets, SubobjectLayoutClassOffsets,
                        SubobjectCounts);
-  }
-}
-
-void FinalOverriders::dump(raw_ostream &Out, BaseSubobject Base,
-                           VisitedVirtualBasesSetTy &VisitedVirtualBases) {
-  const CXXRecordDecl *RD = Base.getBase();
-  const ASTRecordLayout &Layout = Context.getASTRecordLayout(RD);
-
-  for (const auto &B : RD->bases()) {
-    const CXXRecordDecl *BaseDecl = B.getType()->getAsCXXRecordDecl();
-
-    // Ignore bases that don't have any virtual member functions.
-    if (!BaseDecl->isPolymorphic())
-      continue;
-
-    CharUnits BaseOffset;
-    if (B.isVirtual()) {
-      if (!VisitedVirtualBases.insert(BaseDecl).second) {
-        // We've visited this base before.
-        continue;
-      }
-
-      BaseOffset = MostDerivedClassLayout.getVBaseClassOffset(BaseDecl);
-    } else {
-      BaseOffset = Layout.getBaseClassOffset(BaseDecl) + Base.getBaseOffset();
-    }
-
-    dump(Out, BaseSubobject(BaseDecl, BaseOffset), VisitedVirtualBases);
-  }
-
-  Out << "Final overriders for (";
-  RD->printQualifiedName(Out);
-  Out << ", ";
-  Out << Base.getBaseOffset().getQuantity() << ")\n";
-
-  // Now dump the overriders for this base subobject.
-  for (const auto *MD : RD->methods()) {
-    if (!VTableContextBase::hasVtableSlot(MD))
-      continue;
-    MD = MD->getCanonicalDecl();
-
-    OverriderInfo Overrider = getOverrider(MD, Base.getBaseOffset());
-
-    Out << "  ";
-    MD->printQualifiedName(Out);
-    Out << " - (";
-    Overrider.Method->printQualifiedName(Out);
-    Out << ", " << Overrider.Offset.getQuantity() << ')';
-
-    BaseOffset Offset;
-    if (!Overrider.Method->isPureVirtual())
-      Offset = ComputeReturnAdjustmentBaseOffset(Context, Overrider.Method, MD);
-
-    if (!Offset.isEmpty()) {
-      Out << " [ret-adj: ";
-      if (Offset.VirtualBase) {
-        Offset.VirtualBase->printQualifiedName(Out);
-        Out << " vbase, ";
-      }
-
-      Out << Offset.NonVirtualOffset.getQuantity() << " nv]";
-    }
-
-    Out << "\n";
   }
 }
 
@@ -2152,9 +2059,6 @@ namespace {
 //      a) a user-defined ctor/dtor
 //     and
 //      b) a method overriding a method in a virtual base.
-//
-//  To get a better understanding of this code,
-//  you might want to see examples in test/CodeGenCXX/microsoft-abi-vtables-*.cpp
 
 class VFTableBuilder {
 public:

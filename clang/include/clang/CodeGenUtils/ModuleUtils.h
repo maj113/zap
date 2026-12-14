@@ -6,9 +6,9 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file holds the AST queries that both classic CodeGen and CIR CodeGen
-// need while deciding how a declaration is emitted at module scope, such as
-// its linkage and whether it belongs in a COMDAT group.
+// This file holds the AST queries that CodeGen needs while deciding how a
+// declaration is emitted at module scope, such as its linkage and whether it
+// belongs in a COMDAT group.
 //
 //===----------------------------------------------------------------------===//
 
@@ -16,8 +16,6 @@
 #define LLVM_CLANG_CODEGENUTILS_MODULEUTILS_H
 
 #include "clang/AST/ASTContext.h"
-#include "llvm/ADT/ArrayRef.h"
-#include "llvm/ADT/SmallVector.h"
 
 namespace clang::CodeGenUtils {
 

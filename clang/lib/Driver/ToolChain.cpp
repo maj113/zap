@@ -239,9 +239,7 @@ bool ToolChain::useIntegratedBackend() const {
   return IBackend;
 }
 
-bool ToolChain::useRelaxRelocations() const {
-  return ENABLE_X86_RELAX_RELOCATIONS;
-}
+bool ToolChain::useRelaxRelocations() const { return true; }
 
 static void processMultilibCustomFlags(Multilib::flags_list &List,
                                        const llvm::opt::ArgList &Args) {

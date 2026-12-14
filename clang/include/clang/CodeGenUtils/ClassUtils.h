@@ -7,9 +7,8 @@
 //===----------------------------------------------------------------------===//
 //
 // This file holds the AST queries about C++ class construction and destruction
-// that both classic CodeGen and CIR CodeGen need, chiefly to decide when a
-// vtable pointer has to be established before running member initializers or
-// a destructor body.
+// that CodeGen needs, chiefly to decide when a vtable pointer has to be
+// established before running member initializers or a destructor body.
 //
 //===----------------------------------------------------------------------===//
 

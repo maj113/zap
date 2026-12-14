@@ -10992,7 +10992,6 @@ public:
         // warning (not specific to virtual functions) on call sites when the
         // call would select a different function from the base class, were it
         // visible.
-        // See FIXME in test/SemaCXX/warn-overload-virtual.cpp for an example.
         if (!S->IsOverload(Method, MD, false))
           return true;
         // Collect the overload only if its hidden.

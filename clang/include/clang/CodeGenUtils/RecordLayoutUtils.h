@@ -6,8 +6,8 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file holds the AST queries about record layout that both classic
-// CodeGen and CIR CodeGen need while lowering a record to its target type.
+// This file holds the AST queries about record layout that CodeGen needs while
+// lowering a record to its target type.
 //
 //===----------------------------------------------------------------------===//
 

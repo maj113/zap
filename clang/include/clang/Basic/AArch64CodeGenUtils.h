@@ -7,8 +7,7 @@
 //===----------------------------------------------------------------------===//
 ///
 /// \file
-/// Utilities used for generating code for AArch64 that are shared between the
-/// classic and ClangIR code-gen.
+/// Utilities used for generating code for AArch64.
 ///
 //===----------------------------------------------------------------------===//
 
@@ -42,14 +41,12 @@ enum {
   Use128BitVectors = (1 << 8),
 
   // LLVM intrinsic source operands use double-width elements relative to the
-  // result (e.g. vraddhn). ClangIR-only; classic code-gen derives this from
-  // the intrinsic's .td.
+  // result (e.g. vraddhn).
   ArgAsWidenedRetType = (1 << 9),
 
   // The immediate operand is `LLVMMatchType<0>` in the intrinsic
   // definition, so it is vectorized like a data operand (e.g. the `_n_`
   // scalar saturating shifts: vqshlb_n_s8, vqshlub_n_s8, ...).
-  // ClangIR-only; classic code-gen derives this from the intrinsic's .td.
   VectorizeImmArg = (1 << 10),
 
   Vectorize1ArgType = Add1ArgType | VectorizeArgTypes,
