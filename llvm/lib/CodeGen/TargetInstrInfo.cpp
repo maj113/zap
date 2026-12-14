@@ -1810,8 +1810,9 @@ bool TargetInstrInfo::getRegSequenceInputs(
   assert((MI.isRegSequence() ||
           MI.isRegSequenceLike()) && "Instruction do not have the proper type");
 
+  // No target describes the inputs of a REG_SEQUENCE-like instruction.
   if (!MI.isRegSequence())
-    return getRegSequenceLikeInputs(MI, DefIdx, InputRegs);
+    return false;
 
   // We are looking at:
   // Def = REG_SEQUENCE v0, sub0, v1, sub1, ...
@@ -1837,8 +1838,9 @@ bool TargetInstrInfo::getExtractSubregInputs(
   assert((MI.isExtractSubreg() ||
       MI.isExtractSubregLike()) && "Instruction do not have the proper type");
 
+  // No target describes the inputs of an EXTRACT_SUBREG-like instruction.
   if (!MI.isExtractSubreg())
-    return getExtractSubregLikeInputs(MI, DefIdx, InputReg);
+    return false;
 
   // We are looking at:
   // Def = EXTRACT_SUBREG v0.sub1, sub0.
@@ -1862,8 +1864,9 @@ bool TargetInstrInfo::getInsertSubregInputs(
   assert((MI.isInsertSubreg() ||
       MI.isInsertSubregLike()) && "Instruction do not have the proper type");
 
+  // No target describes the inputs of an INSERT_SUBREG-like instruction.
   if (!MI.isInsertSubreg())
-    return getInsertSubregLikeInputs(MI, DefIdx, BaseReg, InsertedReg);
+    return false;
 
   // We are looking at:
   // Def = INSERT_SEQUENCE v0, v1, sub0.
