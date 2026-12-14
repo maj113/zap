@@ -20,6 +20,7 @@
 #include "llvm/ADT/StringTable.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ErrorHandling.h"
+#include <iterator>
 #include <map>
 #include <optional>
 using namespace clang;
@@ -201,8 +202,38 @@ CATEGORY(ANALYSIS, SEMA)
 //===----------------------------------------------------------------------===//
 
 namespace clang {
+bool operator==(const DiagnosticIDs::CustomDiagDesc &lhs,
+                const DiagnosticIDs::CustomDiagDesc &rhs) {
+  return lhs.DefaultSeverity == rhs.DefaultSeverity &&
+         lhs.DiagClass == rhs.DiagClass &&
+         lhs.ShowInSystemHeader == rhs.ShowInSystemHeader &&
+         lhs.ShowInSystemMacro == rhs.ShowInSystemMacro &&
+         lhs.HasGroup == rhs.HasGroup && lhs.Group == rhs.Group &&
+         lhs.Description == rhs.Description;
+}
+
+bool operator<(const DiagnosticIDs::CustomDiagDesc &lhs,
+               const DiagnosticIDs::CustomDiagDesc &rhs) {
+  if (lhs.DefaultSeverity != rhs.DefaultSeverity)
+    return lhs.DefaultSeverity < rhs.DefaultSeverity;
+  if (lhs.DiagClass != rhs.DiagClass)
+    return lhs.DiagClass < rhs.DiagClass;
+  if (lhs.ShowInSystemHeader != rhs.ShowInSystemHeader)
+    return lhs.ShowInSystemHeader < rhs.ShowInSystemHeader;
+  if (lhs.ShowInSystemMacro != rhs.ShowInSystemMacro)
+    return lhs.ShowInSystemMacro < rhs.ShowInSystemMacro;
+  if (lhs.HasGroup != rhs.HasGroup)
+    return lhs.HasGroup < rhs.HasGroup;
+  if (lhs.Group != rhs.Group)
+    return lhs.Group < rhs.Group;
+  return lhs.Description.compare(rhs.Description) < 0;
+}
+} // namespace clang
+
+namespace clang {
 namespace diag {
 using CustomDiagDesc = DiagnosticIDs::CustomDiagDesc;
+
 class CustomDiagInfo {
   std::vector<CustomDiagDesc> DiagInfo;
   std::map<CustomDiagDesc, unsigned> DiagIDs;
