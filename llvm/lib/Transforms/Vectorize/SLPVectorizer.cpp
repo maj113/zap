@@ -3954,12 +3954,15 @@ private:
         : BB(BB), ChunkSize(BB->size()), ChunkPos(ChunkSize),
           ScheduleRegionSizeLimit(ScheduleRegionSizeLimit) {}
 
-    ~BlockScheduling() { clearBundles(); }
+    ~BlockScheduling() {
+      clearBundles();
+      clearCopyableData();
+    }
 
     void clear() {
       ScheduledBundles.clear();
       clearBundles();
-      ScheduleCopyableDataMap.clear();
+      clearCopyableData();
       ScheduleCopyableDataMapByInst.clear();
       ScheduleCopyableDataMapByInstUser.clear();
       ScheduleCopyableDataMapByUsers.clear();
@@ -4011,7 +4014,7 @@ private:
       auto It = ScheduleCopyableDataMap.find(std::make_pair(EI, V));
       if (It == ScheduleCopyableDataMap.end())
         return nullptr;
-      ScheduleCopyableData *SD = It->getSecond().get();
+      ScheduleCopyableData *SD = It->getSecond();
       if (!isInSchedulingRegion(*SD))
         return nullptr;
       return SD;
@@ -4244,13 +4247,12 @@ private:
                                                   int SchedulingRegionID,
                                                   ScheduleBundle &Bundle) {
       assert(!getScheduleCopyableData(EI, I) && "already in the map");
-      ScheduleCopyableData *CD =
-          ScheduleCopyableDataMap
-              .try_emplace(std::make_pair(EI, I),
-                           std::make_unique<ScheduleCopyableData>(
-                               SchedulingRegionID, I, EI, Bundle))
-              .first->getSecond()
-              .get();
+      auto [It, Inserted] =
+          ScheduleCopyableDataMap.try_emplace(std::make_pair(EI, I), nullptr);
+      if (Inserted)
+        It->second = new (CopyableArena.Allocate<ScheduleCopyableData>())
+            ScheduleCopyableData(SchedulingRegionID, I, EI, Bundle);
+      ScheduleCopyableData *CD = It->second;
       ScheduleCopyableDataMapByInst[I].push_back(CD);
       if (EI.UserTE) {
         ArrayRef<Value *> Op = EI.UserTE->getOperand(EI.EdgeIdx);
@@ -4362,7 +4364,11 @@ private:
         }
         if (ScheduleCopyableDataMapByUsers[I].empty())
           ScheduleCopyableDataMapByUsers.erase(I);
-        ScheduleCopyableDataMap.erase(std::make_pair(EI, I));
+        if (auto It = ScheduleCopyableDataMap.find(std::make_pair(EI, I));
+            It != ScheduleCopyableDataMap.end()) {
+          It->second->~ScheduleCopyableData();
+          ScheduleCopyableDataMap.erase(It);
+        }
       }
     }
 
@@ -4981,9 +4987,18 @@ private:
 
     /// Attaches ScheduleCopyableData to EdgeInfo (UserTreeEntry + operand
     /// number) and the operand instruction, represented as copyable element.
-    SmallDenseMap<std::pair<EdgeInfo, const Value *>,
-                  std::unique_ptr<ScheduleCopyableData>>
+    /// The data is allocated from CopyableArena.
+    SmallDenseMap<std::pair<EdgeInfo, const Value *>, ScheduleCopyableData *>
         ScheduleCopyableDataMap;
+    BumpPtrAllocator CopyableArena;
+
+    /// Destroys all copyable data and releases its storage.
+    void clearCopyableData() {
+      for (auto &P : ScheduleCopyableDataMap)
+        P.second->~ScheduleCopyableData();
+      ScheduleCopyableDataMap.clear();
+      CopyableArena.Reset();
+    }
 
     /// Represents mapping between instruction and all related
     /// ScheduleCopyableData (for all uses in the tree, represenedt as copyable
