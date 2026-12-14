@@ -24,6 +24,7 @@
 #include "clang/Lex/PreprocessorOptions.h"
 #include "clang/Serialization/ASTReader.h"
 #include "llvm/ADT/APFloat.h"
+#include "llvm/ADT/StringMap.h"
 #include "llvm/IR/DerivedTypes.h"
 using namespace clang;
 
@@ -1185,22 +1186,43 @@ void clang::InitializePreprocessor(Preprocessor &PP,
   // the same macro is defined multiple times.
   Builder.append("# 1 \"<built-in>\" 3");
 
-  // Install things like __POWERPC__, __GNUC__, etc into the macro table.
-  if (InitOpts.UsePredefines) {
-    InitializePredefinedMacros(PP.getTargetInfo(), LangOpts,
-                               PP.getPreprocessorOpts(), CodeGenOpts, Builder);
+  // The macros that follow from the target and the options. A compile
+  // worker's jobs with the same options (FEOpts.WorkerStateKey) get the same
+  // ones; the worker builds them once. An AST input brings its own language
+  // options, so its jobs build them.
+  auto AddOptionMacros = [&](MacroBuilder &Out) {
+    // Install things like __POWERPC__, __GNUC__, etc into the macro table.
+    if (InitOpts.UsePredefines) {
+      InitializePredefinedMacros(PP.getTargetInfo(), LangOpts,
+                                 PP.getPreprocessorOpts(), CodeGenOpts, Out);
+    }
+
+    // Even with predefines off, some macros are still predefined.
+    // These should all be defined in the preprocessor according to the
+    // current language configuration.
+    InitializeStandardPredefinedMacros(PP.getTargetInfo(), PP.getLangOpts(),
+                                       FEOpts, Out);
+
+    // The PGO instrumentation profile macros are driven by options
+    // -fprofile[-instr]-generate/-fcs-profile-generate/-fprofile[-instr]-use,
+    // hence they are not guarded by InitOpts.UsePredefines.
+    InitializePGOProfileMacros(CodeGenOpts, Out);
+  };
+  if (FEOpts.WorkerStateKey.empty() ||
+      FEOpts.DashX.getFormat() != InputKind::Source) {
+    AddOptionMacros(Builder);
+  } else {
+    static llvm::StringMap<std::string> Built;
+    if (Built.size() == 16) // A worker serves a build: a few configurations.
+      Built.clear();
+    auto [It, Inserted] = Built.try_emplace(FEOpts.WorkerStateKey);
+    if (Inserted) {
+      llvm::raw_string_ostream Text(It->second);
+      MacroBuilder TextBuilder(Text);
+      AddOptionMacros(TextBuilder);
+    }
+    Predefines << It->second;
   }
-
-  // Even with predefines off, some macros are still predefined.
-  // These should all be defined in the preprocessor according to the
-  // current language configuration.
-  InitializeStandardPredefinedMacros(PP.getTargetInfo(), PP.getLangOpts(),
-                                     FEOpts, Builder);
-
-  // The PGO instrumentation profile macros are driven by options
-  // -fprofile[-instr]-generate/-fcs-profile-generate/-fprofile[-instr]-use,
-  // hence they are not guarded by InitOpts.UsePredefines.
-  InitializePGOProfileMacros(CodeGenOpts, Builder);
 
   // Add on the predefines from the driver.  Wrap in a #line directive to report
   // that they come from the command line.
