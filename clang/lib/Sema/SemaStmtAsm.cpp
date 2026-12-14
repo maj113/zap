@@ -600,7 +600,7 @@ StmtResult Sema::ActOnGCCAsmStmt(SourceLocation AsmLoc, bool IsSimple,
                             diag::note_asm_missing_constraint_modifier)
                  << SuggestedModifier;
         if (isa<StringLiteral>(Constraint)) {
-          SuggestedModifier = "%" + SuggestedModifier + Piece.getString();
+          SuggestedModifier = "%" + SuggestedModifier + Piece.getString().str();
           B << FixItHint::CreateReplacement(Piece.getRange(),
                                             SuggestedModifier);
         }
