@@ -1823,6 +1823,7 @@ HeaderFileInfoTrait::getFile(const internal_key_type &Key) {
 
   auto Resolved =
       ASTReader::ResolveImportedPath(Reader.getPathBuf(), Key.Filename, M);
+  FileMgr.listDirectory(llvm::sys::path::parent_path(*Resolved));
   return FileMgr.getOptionalFileRef(*Resolved);
 }
 
@@ -2236,6 +2237,9 @@ InputFile ASTReader::getInputFile(ModuleFile &F, unsigned ID, bool Complain) {
       ResolveImportedPath(PathBuf, FI.UnresolvedImportedFilenameAsRequested, F);
   uint64_t StoredContentHash = FI.ContentHash;
 
+  // A PCH's headers share few directories: one listing per directory answers
+  // for all of its files instead of a file system call per file.
+  FileMgr.listDirectory(llvm::sys::path::parent_path(*Filename));
   auto File = FileMgr.getOptionalFileRef(*Filename, /*OpenFile=*/false);
 
   // For an overridden file, create a virtual file with the stored

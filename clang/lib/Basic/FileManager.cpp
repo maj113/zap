@@ -568,6 +568,10 @@ void FileManager::noteMissingPath(StringRef Path) {
   DirectoryListing &Listing = Listings.try_emplace(Dir, Storage).first->second;
   if (Listing.Usable || ++Listing.Misses != 2)
     return;
+  readListing(Dir, Listing);
+}
+
+void FileManager::readListing(StringRef Dir, DirectoryListing &Listing) {
   bool Ascii = true;
   bool CaseSensitive = false;
   SmallString<256> RealPath;
@@ -595,6 +599,21 @@ void FileManager::noteMissingPath(StringRef Path) {
     Listing.RealPath = Storage.copy(RealPath);
 }
 #endif
+
+void FileManager::listDirectory(StringRef Dir) {
+#ifdef _WIN32
+  if (Dir.empty())
+    return;
+  DirectoryListing &Listing = Listings.try_emplace(Dir, Storage).first->second;
+  if (Listing.Usable || Listing.Misses >= 2)
+    return;
+  // Read once: a later miss counts on from here and never reads it again.
+  Listing.Misses = 2;
+  readListing(Dir, Listing);
+#else
+  (void)Dir;
+#endif
+}
 
 std::error_code FileManager::getStatValue(StringRef Path,
                                           llvm::sys::fs::file_status &Status,

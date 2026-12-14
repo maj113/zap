@@ -4478,9 +4478,8 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   if (Args.hasFlag(options::OPT_fpch_validate_input_files_content,
                    options::OPT_fno_pch_validate_input_files_content, false))
     CmdArgs.push_back("-fvalidate-ast-input-files-content");
-  if (Args.hasFlag(options::OPT_fpch_instantiate_templates,
-                   options::OPT_fno_pch_instantiate_templates, false))
-    CmdArgs.push_back("-fpch-instantiate-templates");
+  Args.addOptOutFlag(CmdArgs, options::OPT_fpch_instantiate_templates,
+                     options::OPT_fno_pch_instantiate_templates);
   if (Args.hasFlag(options::OPT_fpch_codegen, options::OPT_fno_pch_codegen,
                    false))
     CmdArgs.push_back("-fmodules-codegen");
