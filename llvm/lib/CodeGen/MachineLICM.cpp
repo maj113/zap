@@ -52,7 +52,6 @@
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
 #include <limits>
-#include <vector>
 
 using namespace llvm;
 
@@ -124,9 +123,8 @@ namespace {
     SmallVector<unsigned, 0> BackTrace;
 
     // For each opcode per preheader, keep a list of potential CSE instructions.
-    DenseMap<MachineBasicBlock *,
-             DenseMap<unsigned, std::vector<MachineInstr *>>>
-        CSEMap;
+    using OpcodeCSEMap = DenseMap<unsigned, SmallVector<MachineInstr *, 0>>;
+    DenseMap<MachineBasicBlock *, OpcodeCSEMap> CSEMap;
 
     // If a MBB does not dominate loop exiting blocks then it may not safe
     // to hoist loads from this block. Cached per loop for the current block,
@@ -213,11 +211,9 @@ namespace {
     MachineInstr *ExtractHoistableLoad(MachineInstr *MI, MachineLoop *CurLoop);
 
     MachineInstr *LookForDuplicate(const MachineInstr *MI,
-                                   std::vector<MachineInstr *> &PrevMIs);
+                                   ArrayRef<MachineInstr *> PrevMIs);
 
-    bool
-    EliminateCSE(MachineInstr *MI,
-                 DenseMap<unsigned, std::vector<MachineInstr *>>::iterator &CI);
+    bool EliminateCSE(MachineInstr *MI, OpcodeCSEMap::iterator &CI);
 
     bool MayCSE(MachineInstr *MI);
 
@@ -1428,7 +1424,7 @@ void MachineLICMImpl::InitializeLoadsHoistableLoops() {
 /// Return this instruction if it's found.
 MachineInstr *
 MachineLICMImpl::LookForDuplicate(const MachineInstr *MI,
-                                  std::vector<MachineInstr *> &PrevMIs) {
+                                  ArrayRef<MachineInstr *> PrevMIs) {
   for (MachineInstr *PrevMI : PrevMIs)
     if (TII->produceSameValue(*MI, *PrevMI, (PreRegAlloc ? MRI : nullptr)))
       return PrevMI;
@@ -1440,9 +1436,8 @@ MachineLICMImpl::LookForDuplicate(const MachineInstr *MI,
 /// computes the same value. If it's found, do a RAU on with the definition of
 /// the existing instruction rather than hoisting the instruction to the
 /// preheader.
-bool MachineLICMImpl::EliminateCSE(
-    MachineInstr *MI,
-    DenseMap<unsigned, std::vector<MachineInstr *>>::iterator &CI) {
+bool MachineLICMImpl::EliminateCSE(MachineInstr *MI,
+                                   OpcodeCSEMap::iterator &CI) {
   // Do not CSE implicit_def so ProcessImplicitDefs can properly propagate
   // the undef property onto uses.
   if (MI->isImplicitDef())
@@ -1511,8 +1506,7 @@ bool MachineLICMImpl::MayCSE(MachineInstr *MI) {
   for (auto &Map : CSEMap) {
     // Check this CSEMap's preheader dominates MI's basic block.
     if (MDTU->getDomTree().dominates(Map.first, MI->getParent())) {
-      DenseMap<unsigned, std::vector<MachineInstr *>>::iterator CI =
-          Map.second.find(Opcode);
+      auto CI = Map.second.find(Opcode);
       // Do not CSE implicit_def so ProcessImplicitDefs can properly propagate
       // the undef property onto uses.
       if (CI == Map.second.end() || MI->isImplicitDef())
@@ -1573,8 +1567,7 @@ unsigned MachineLICMImpl::Hoist(MachineInstr *MI, MachineBasicBlock *Preheader,
   for (auto &Map : CSEMap) {
     // Check this CSEMap's preheader dominates MI's basic block.
     if (MDTU->getDomTree().dominates(Map.first, MI->getParent())) {
-      DenseMap<unsigned, std::vector<MachineInstr *>>::iterator CI =
-          Map.second.find(Opcode);
+      auto CI = Map.second.find(Opcode);
       if (CI != Map.second.end()) {
         if (EliminateCSE(MI, CI)) {
           HasCSEDone = true;
