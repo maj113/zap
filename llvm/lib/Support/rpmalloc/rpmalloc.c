@@ -972,15 +972,19 @@ static void _rpmalloc_spin(void) {
 
 #if defined(_WIN32) && (!defined(BUILD_DYNAMIC_LINK) || !BUILD_DYNAMIC_LINK)
 
+// Exported by ntdll.dll: whether the process is ending (ExitProcess has begun).
+__declspec(dllimport) BOOLEAN NTAPI RtlDllShutdownInProgress(void);
+
 static void NTAPI RPMallocTlsOnThreadExit(PVOID module, DWORD reason,
                                           PVOID reserved) {
   switch (reason) {
   case DLL_PROCESS_ATTACH:
     break;
   case DLL_PROCESS_DETACH:
-    // A non-null reserved means the process is ending, and Windows takes back
-    // its memory: returning every cached span first only costs time at exit.
-    if (!reserved)
+    // When the process is ending, Windows takes back its memory: returning
+    // every cached span first only costs time at exit. A TLS callback's
+    // reserved is null then too, unlike DllMain's, so ask ntdll.
+    if (!RtlDllShutdownInProgress())
       rpmalloc_finalize();
     break;
   case DLL_THREAD_ATTACH:
