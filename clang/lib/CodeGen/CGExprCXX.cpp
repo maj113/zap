@@ -438,8 +438,8 @@ static void EmitNullBaseClassInitialization(CodeGenFunction &CGF,
 
   // Each store is split by the existence of a vbptr.
   CharUnits VBPtrWidth = CGF.getPointerSize();
-  std::vector<CharUnits> VBPtrOffsets =
-      CGF.CGM.getCXXABI().getVBPtrOffsets(Base);
+  SmallVector<CharUnits, 4> VBPtrOffsets;
+  CGF.CGM.getCXXABI().getVBPtrOffsets(Base, VBPtrOffsets);
   for (CharUnits VBPtrOffset : VBPtrOffsets) {
     // Stop before we hit any virtual base pointers located in virtual bases.
     if (VBPtrOffset >= NVSize)
