@@ -106,8 +106,10 @@ static void checkConcrete(Record &R) {
     if (RV.isNonconcreteOK())
       continue;
 
+    // A trivially resolved value is made of literals only: it is concrete.
     const Init *V = RV.getValue();
-    bool Ok = isa<BitsInit>(V) ? checkBitsConcrete(R, RV) : V->isConcrete();
+    bool Ok = V->isTriviallyResolved() ||
+              (isa<BitsInit>(V) ? checkBitsConcrete(R, RV) : V->isConcrete());
     if (!Ok) {
       PrintError(R.getLoc(),
                  Twine("Initializer of '") + RV.getNameInitAsString() +
@@ -142,8 +144,7 @@ static const Init *QualifiedNameOfImplicitName(MultiClass *MC) {
 
 const Init *TGVarScope::getVar(RecordKeeper &Records,
                                MultiClass *ParsingMultiClass,
-                               const StringInit *Name, SMRange NameLoc,
-                               bool TrackReferenceLocs) const {
+                               const StringInit *Name) const {
   // First, we search in local variables.
   auto It = Vars.find(Name->getValue());
   if (It != Vars.end())
@@ -155,8 +156,6 @@ const Init *TGVarScope::getVar(RecordKeeper &Records,
     const Init *ArgName = QualifyName(*Rec, Name);
     if (RecordVal *RV = Rec->getTemplateArg(ArgName)) {
       RV->setUsed(true);
-      if (TrackReferenceLocs)
-        Rec->appendValueReferenceLoc(ArgName, NameLoc);
       return VarInit::get(ArgName, RV->getType());
     }
     return Name->getValue() == "NAME"
@@ -172,11 +171,8 @@ const Init *TGVarScope::getVar(RecordKeeper &Records,
   case SK_Record: {
     if (CurRec) {
       // The variable is a record field?
-      if (RecordVal *RV = CurRec->getValue(Name)) {
-        if (TrackReferenceLocs)
-          CurRec->appendValueReferenceLoc(Name, NameLoc);
+      if (RecordVal *RV = CurRec->getValue(Name))
         return VarInit::get(Name, RV->getType());
-      }
 
       // The variable is a class template argument?
       if (CurRec->isClass())
@@ -205,14 +201,12 @@ const Init *TGVarScope::getVar(RecordKeeper &Records,
 
   // Then, we try to find the name in parent scope.
   if (Parent)
-    return Parent->getVar(Records, ParsingMultiClass, Name, NameLoc,
-                          TrackReferenceLocs);
+    return Parent->getVar(Records, ParsingMultiClass, Name);
 
   return nullptr;
 }
 
-bool TGParser::AddValue(Record *CurRec, SMLoc Loc, const RecordVal &RV,
-                        const Record *FromRec) {
+bool TGParser::AddValue(Record *CurRec, SMLoc Loc, const RecordVal &RV) {
   if (!CurRec)
     CurRec = &CurMultiClass->Rec;
 
@@ -226,8 +220,6 @@ bool TGParser::AddValue(Record *CurRec, SMLoc Loc, const RecordVal &RV,
                             ERV->getType()->getAsString() + "'");
   } else {
     CurRec->addValue(RV);
-    if (FromRec)
-      CurRec->appendValueReferenceLocs(*FromRec, RV.getNameInit());
   }
   return false;
 }
@@ -351,7 +343,7 @@ bool TGParser::AddParentClass(Record *CurRec, ClassReference &ParentClass) {
   // Loop over all the parent class record's fields and add them to the new
   // record.
   for (const RecordVal &Field : SC->getValues())
-    if (AddValue(CurRec, ParentClass.RefRange.Start, Field, SC))
+    if (AddValue(CurRec, ParentClass.RefRange.Start, Field))
       return true;
 
   // Only these fields can refer to the template arguments and the implicit
@@ -573,7 +565,7 @@ bool TGParser::resolve(const std::vector<RecordsEntry> &Source,
       MapResolver R(Rec.get());
       for (const auto &S : Substs)
         R.set(S.first, S.second);
-      Rec->resolveReferences(R);
+      Rec->resolveFieldReferences(R, fieldsReferringTo(*E.Rec, Substs));
 
       if (Dest)
         Dest->push_back(std::move(Rec));
@@ -584,6 +576,50 @@ bool TGParser::resolve(const std::vector<RecordsEntry> &Source,
       break;
   }
   return Error;
+}
+
+namespace {
+/// Resolves nothing, but notes whether any of Keys was looked up.
+class KeyProbe final : public Resolver {
+  ArrayRef<const Init *> Keys;
+
+public:
+  bool Found = false;
+
+  KeyProbe(const Record *CurRec, ArrayRef<const Init *> Keys)
+      : Resolver(CurRec), Keys(Keys) {}
+
+  const Init *resolve(const Init *VarName) override {
+    if (is_contained(Keys, VarName))
+      Found = true;
+    return nullptr;
+  }
+};
+} // namespace
+
+/// Resolving a field with a MapResolver of Substs can only differ from
+/// resolving it with a resolver that resolves no variable once one of the
+/// substituted variables is looked up: a field that resolves to itself without
+/// looking any of them up resolves to itself with Substs too. Which fields
+/// those are depends only on the record and the substituted names, so it is
+/// worked out once for every instantiation of a multiclass or loop body.
+ArrayRef<unsigned> TGParser::fieldsReferringTo(const Record &Rec,
+                                               const SubstStack &Substs) {
+  SubstFields &SF = FieldsBySubsts[Rec.getID()];
+  if (SF.Computed && llvm::equal(SF.Keys, make_first_range(Substs)))
+    return SF.Fields;
+  SF.Computed = true;
+  SF.Keys.assign(make_first_range(Substs).begin(),
+                 make_first_range(Substs).end());
+  SF.Fields.clear();
+  ArrayRef<RecordVal> Values = Rec.getValues();
+  for (unsigned I = 0, E = Values.size(); I != E; ++I) {
+    KeyProbe P(&Rec, SF.Keys);
+    const Init *V = Values[I].getValue();
+    if (V->resolveReferences(P) != V || P.Found)
+      SF.Fields.push_back(I);
+  }
+  return SF.Fields;
 }
 
 /// Resolve the record fully and add it to the record keeper.
@@ -773,8 +809,6 @@ const Record *TGParser::ParseClassID() {
                Lex.getCurStrVal() + "'");
     else
       TokError(Msg);
-  } else if (TrackReferenceLocs) {
-    Result->appendReferenceLoc(Lex.getLocRange());
   }
 
   Lex.Lex();
@@ -1197,21 +1231,14 @@ const RecTy *TGParser::ParseType() {
 /// ParseIDValue
 const Init *TGParser::ParseIDValue(Record *CurRec, const StringInit *Name,
                                    SMRange NameLoc, IDParseMode Mode) {
-  if (const Init *I = CurScope->getVar(Records, CurMultiClass, Name, NameLoc,
-                                       TrackReferenceLocs))
+  if (const Init *I = CurScope->getVar(Records, CurMultiClass, Name))
     return I;
 
   if (Mode == ParseNameMode)
     return Name;
 
-  if (const Init *I = Records.getGlobal(Name->getValue())) {
-    // Add a reference to the global if it's a record.
-    if (TrackReferenceLocs) {
-      if (const auto *Def = dyn_cast<DefInit>(I))
-        Def->getDef()->appendReferenceLoc(NameLoc);
-    }
+  if (const Init *I = Records.getGlobal(Name->getValue()))
     return I;
-  }
 
   // Allow self-references of concrete defs, but delay the lookup so that we
   // get the correct type.
@@ -3046,8 +3073,6 @@ const Init *TGParser::ParseSimpleValue(Record *CurRec, const RecTy *ItemType,
     if (resolveArguments(Class, Args, NameLoc.Start))
       return nullptr;
 
-    if (TrackReferenceLocs)
-      Class->appendReferenceLoc(NameLoc);
     return VarDefInit::get(NameLoc.Start, Class, Args)->Fold();
   }
   case tgtok::l_brace: { // Value ::= '{' ValueList '}'
@@ -3325,26 +3350,12 @@ const Init *TGParser::ParseValue(Record *CurRec, const RecTy *ItemType,
         TokError("expected field identifier after '.'");
         return nullptr;
       }
-      SMRange FieldNameLoc = Lex.getLocRange();
       const StringInit *FieldName =
           StringInit::get(Records, Lex.getCurStrVal());
       if (!Result->getFieldType(FieldName)) {
         TokError("Cannot access field '" + Lex.getCurStrVal() + "' of value '" +
                  Result->getAsString() + "'");
         return nullptr;
-      }
-
-      // Add a reference to this field if we know the record class.
-      if (TrackReferenceLocs) {
-        if (const auto *DI = dyn_cast<DefInit>(Result)) {
-          DI->getDef()->appendValueReferenceLoc(FieldName, FieldNameLoc);
-        } else if (const auto *TI = dyn_cast<TypedInit>(Result)) {
-          if (const auto *RecTy = dyn_cast<RecordRecTy>(TI->getType())) {
-            for (const Record *R : RecTy->getClasses())
-              if (R->getValue(FieldName))
-                R->appendValueReferenceLoc(FieldName, FieldNameLoc);
-          }
-        }
       }
 
       Result = FieldInit::get(Result, FieldName)->Fold(CurRec);
