@@ -1,7 +1,7 @@
 # The toolchain BUILD/toolchain: bin/ with every driver name the reference app and the release use (each driver picks its mode
 # from its name: clang++ is clang, lld-link and ld.lld are lld), clang's resource headers (the release's components
 # core, x86, arm-common, aarch64, windows and utility: every header of clang/lib/Headers and the NEON and SVE
-# tables) and the licences. On Windows, then the import audit and the load check of ZAP.md's Phase 2 rule 1.
+# tables) and the licences. Then the import audit (and on Windows the load check) of ZAP.md's Phase 2 rule 1.
 set bin ${out}/toolchain/bin
 set headers ${out}/toolchain/lib/clang/${version}/include
 if windows
@@ -60,4 +60,13 @@ generate ${tree}/imports.checked FROM ${images} ${bin}/zap-build.exe RUN =stamp 
     ${source}/utils/zap/audit_imports.py ${bin}
 generate ${tree}/loads.checked FROM ${images} RUN =stamp $out ${python} ${source}/utils/zap/check_loads.py ${bin}
 default ${tree}/imports.checked ${tree}/loads.checked
+end
+# On Linux the import audit: only libc.so.6, at versions up to GLIBC_2.34 (the reference app's oldest supported glibc)
+if linux
+if !multicall
+set images ${bin}/clang ${bin}/clang++ ${bin}/lld-link ${bin}/ld.lld ${bin}/llvm-ar ${bin}/llvm-profdata
+generate ${tree}/imports.checked FROM ${images} ${bin}/zap-build RUN =stamp $out ${python}
+    ${source}/utils/zap/audit_imports.py ${bin}
+default ${tree}/imports.checked
+end
 end
