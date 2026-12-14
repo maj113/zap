@@ -3520,9 +3520,6 @@ bool TargetLowering::SimplifyDemandedVectorElts(
 
   KnownUndef = KnownZero = APInt::getZero(NumElts);
 
-  if (!shouldSimplifyDemandedVectorElts(Op, TLO))
-    return false;
-
   // TODO: For now we assume we know nothing about scalable vectors.
   if (VT.isScalableVector())
     return false;
@@ -13040,7 +13037,7 @@ void TargetLowering::forceExpandWideMUL(SelectionDAG &DAG, const SDLoc &dl,
   TargetLowering::MakeLibCallOptions CallOptions;
   CallOptions.setIsSigned(Signed);
   CallOptions.setIsPostTypeLegalization(true);
-  if (shouldSplitFunctionArgumentsAsLittleEndian(DAG.getDataLayout())) {
+  if (DAG.getDataLayout().isLittleEndian()) {
     // Halves of WideVT are packed into registers in different order
     // depending on platform endianness. This is usually handled by
     // the C calling convention, but we can't defer to it in

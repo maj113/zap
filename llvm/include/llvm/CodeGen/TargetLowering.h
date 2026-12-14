@@ -1423,17 +1423,6 @@ public:
     return isOperationExpand(Op, VT) || getOperationAction(Op, VT) == LibCall;
   }
 
-  /// Returns an alternative action to use when the coarser lookups (configured
-  /// through `setLoadExtAction` and `setAtomicLoadExtAction`) yield
-  /// `LegalizeAction::Custom`. Allows targets to use builtin behaviors (e.g.
-  /// Legal, Promote) specialized by Alignment and AddrSpace, rather than just
-  /// types.
-  virtual LegalizeAction
-  getCustomLoadAction(EVT ValVT, EVT MemVT, Align Alignment, unsigned AddrSpace,
-                      unsigned ExtType, bool Atomic) const {
-    return LegalizeAction::Custom;
-  }
-
   /// Return how this load with extension should be treated: either it is legal,
   /// needs to be promoted to a larger size, needs to be expanded to some other
   /// code sequence, or the target has a custom expander for it.
@@ -1456,11 +1445,6 @@ public:
              "Unsupported atomic load extension action.");
     } else {
       Action = (LegalizeAction)((LoadExtActions[ValI][MemI] >> Shift) & 0xf);
-    }
-
-    if (Action == LegalizeAction::Custom) {
-      return getCustomLoadAction(ValVT, MemVT, Alignment, AddrSpace, ExtType,
-                                 Atomic);
     }
 
     return Action;
@@ -4121,14 +4105,6 @@ public:
   bool SimplifyDemandedVectorElts(SDValue Op, const APInt &DemandedElts,
                                   DAGCombinerInfo &DCI) const;
 
-  /// Return true if the target supports simplifying demanded vector elements by
-  /// converting them to undefs.
-  virtual bool
-  shouldSimplifyDemandedVectorElts(SDValue Op,
-                                   const TargetLoweringOpt &TLO) const {
-    return true;
-  }
-
   /// If only low elements of a vector are demanded, shrink the operation to the
   /// returned size in bits by converting
   /// (op x) to insert_subvector (op (extract_subvector x)).
@@ -4854,15 +4830,6 @@ public:
                                             bool isVarArg,
                                             const DataLayout &DL) const {
     return false;
-  }
-
-  /// For most targets, an LLVM type must be broken down into multiple
-  /// smaller types. Usually the halves are ordered according to the endianness
-  /// but for some platform that would break. So this method will default to
-  /// matching the endianness but can be overridden.
-  virtual bool
-  shouldSplitFunctionArgumentsAsLittleEndian(const DataLayout &DL) const {
-    return DL.isLittleEndian();
   }
 
   /// Returns a 0 terminated array of rounding control registers that can be
