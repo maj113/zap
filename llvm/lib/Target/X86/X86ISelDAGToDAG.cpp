@@ -382,24 +382,6 @@ namespace {
         Segment = CurDAG->getRegister(0, MVT::i16);
     }
 
-    // Utility function to determine whether it is AMX SDNode right after
-    // lowering but before ISEL.
-    bool isAMXSDNode(SDNode *N) const {
-      // Check if N is AMX SDNode:
-      // 1. check result type;
-      // 2. check operand type;
-      for (unsigned Idx = 0, E = N->getNumValues(); Idx != E; ++Idx) {
-        if (N->getValueType(Idx) == MVT::x86amx)
-          return true;
-      }
-      for (unsigned Idx = 0, E = N->getNumOperands(); Idx != E; ++Idx) {
-        SDValue Op = N->getOperand(Idx);
-        if (Op.getValueType() == MVT::x86amx)
-          return true;
-      }
-      return false;
-    }
-
     // Utility function to determine whether we should avoid selecting
     // immediate forms of instructions for better code size or not.
     // At a high level, we'd like to avoid such instructions when
@@ -5550,55 +5532,6 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
       ReplaceNode(Node, Res);
       return;
     }
-    case Intrinsic::x86_tileloaddrs64_internal:
-    case Intrinsic::x86_tileloaddrst164_internal:
-      if (!Subtarget->hasAMXMOVRS())
-        break;
-      [[fallthrough]];
-    case Intrinsic::x86_tileloadd64_internal:
-    case Intrinsic::x86_tileloaddt164_internal: {
-      if (!Subtarget->hasAMXTILE())
-        break;
-      auto *MFI =
-          CurDAG->getMachineFunction().getInfo<X86MachineFunctionInfo>();
-      MFI->setAMXProgModel(AMXProgModelEnum::ManagedRA);
-      unsigned Opc;
-      switch (IntNo) {
-      default:
-        llvm_unreachable("Unexpected intrinsic!");
-      case Intrinsic::x86_tileloaddrs64_internal:
-        Opc = X86::PTILELOADDRSV;
-        break;
-      case Intrinsic::x86_tileloaddrst164_internal:
-        Opc = X86::PTILELOADDRST1V;
-        break;
-      case Intrinsic::x86_tileloadd64_internal:
-        Opc = X86::PTILELOADDV;
-        break;
-      case Intrinsic::x86_tileloaddt164_internal:
-        Opc = X86::PTILELOADDT1V;
-        break;
-      }
-      // _tile_loadd_internal(row, col, buf, STRIDE)
-      SDValue Base = Node->getOperand(4);
-      SDValue Scale = getI8Imm(1, dl);
-      SDValue Index = Node->getOperand(5);
-      SDValue Disp = CurDAG->getTargetConstant(0, dl, MVT::i32);
-      SDValue Segment = CurDAG->getRegister(0, MVT::i16);
-      SDValue Chain = Node->getOperand(0);
-      MachineSDNode *CNode;
-      SDValue Ops[] = {Node->getOperand(2),
-                       Node->getOperand(3),
-                       Base,
-                       Scale,
-                       Index,
-                       Disp,
-                       Segment,
-                       Chain};
-      CNode = CurDAG->getMachineNode(Opc, dl, {MVT::x86amx, MVT::Other}, Ops);
-      ReplaceNode(Node, CNode);
-      return;
-    }
     }
     break;
   }
@@ -5652,78 +5585,6 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
       }
 
       break;
-    }
-    case Intrinsic::x86_tilestored64_internal: {
-      auto *MFI =
-          CurDAG->getMachineFunction().getInfo<X86MachineFunctionInfo>();
-      MFI->setAMXProgModel(AMXProgModelEnum::ManagedRA);
-      unsigned Opc = X86::PTILESTOREDV;
-      // _tile_stored_internal(row, col, buf, STRIDE, c)
-      SDValue Base = Node->getOperand(4);
-      SDValue Scale = getI8Imm(1, dl);
-      SDValue Index = Node->getOperand(5);
-      SDValue Disp = CurDAG->getTargetConstant(0, dl, MVT::i32);
-      SDValue Segment = CurDAG->getRegister(0, MVT::i16);
-      SDValue Chain = Node->getOperand(0);
-      MachineSDNode *CNode;
-      SDValue Ops[] = {Node->getOperand(2),
-                       Node->getOperand(3),
-                       Base,
-                       Scale,
-                       Index,
-                       Disp,
-                       Segment,
-                       Node->getOperand(6),
-                       Chain};
-      CNode = CurDAG->getMachineNode(Opc, dl, MVT::Other, Ops);
-      ReplaceNode(Node, CNode);
-      return;
-    }
-    case Intrinsic::x86_tileloaddrs64:
-    case Intrinsic::x86_tileloaddrst164:
-      if (!Subtarget->hasAMXMOVRS())
-        break;
-      [[fallthrough]];
-    case Intrinsic::x86_tileloadd64:
-    case Intrinsic::x86_tileloaddt164:
-    case Intrinsic::x86_tilestored64: {
-      if (!Subtarget->hasAMXTILE())
-        break;
-      auto *MFI =
-          CurDAG->getMachineFunction().getInfo<X86MachineFunctionInfo>();
-      MFI->setAMXProgModel(AMXProgModelEnum::DirectReg);
-      unsigned Opc;
-      switch (IntNo) {
-      default: llvm_unreachable("Unexpected intrinsic!");
-      case Intrinsic::x86_tileloadd64:   Opc = X86::PTILELOADD; break;
-      case Intrinsic::x86_tileloaddrs64:
-        Opc = X86::PTILELOADDRS;
-        break;
-      case Intrinsic::x86_tileloaddt164: Opc = X86::PTILELOADDT1; break;
-      case Intrinsic::x86_tileloaddrst164:
-        Opc = X86::PTILELOADDRST1;
-        break;
-      case Intrinsic::x86_tilestored64:  Opc = X86::PTILESTORED; break;
-      }
-      // FIXME: Match displacement and scale.
-      unsigned TIndex = Node->getConstantOperandVal(2);
-      SDValue TReg = getI8Imm(TIndex, dl);
-      SDValue Base = Node->getOperand(3);
-      SDValue Scale = getI8Imm(1, dl);
-      SDValue Index = Node->getOperand(4);
-      SDValue Disp = CurDAG->getTargetConstant(0, dl, MVT::i32);
-      SDValue Segment = CurDAG->getRegister(0, MVT::i16);
-      SDValue Chain = Node->getOperand(0);
-      MachineSDNode *CNode;
-      if (Opc == X86::PTILESTORED) {
-        SDValue Ops[] = { Base, Scale, Index, Disp, Segment, TReg, Chain };
-        CNode = CurDAG->getMachineNode(Opc, dl, MVT::Other, Ops);
-      } else {
-        SDValue Ops[] = { TReg, Base, Scale, Index, Disp, Segment, Chain };
-        CNode = CurDAG->getMachineNode(Opc, dl, MVT::Other, Ops);
-      }
-      ReplaceNode(Node, CNode);
-      return;
     }
     }
     break;

@@ -126,7 +126,6 @@ class LLVM_LIBRARY_VISIBILITY X86TargetInfo : public TargetInfo {
   bool HasINVPCID = false;
   bool HasENQCMD = false;
   bool HasAVXVNNIINT16 = false;
-  bool HasAMXFP16 = false;
   bool HasCMPCCXADD = false;
   bool HasRAOINT = false;
   bool HasAVXVNNIINT8 = false;
@@ -135,13 +134,6 @@ class LLVM_LIBRARY_VISIBILITY X86TargetInfo : public TargetInfo {
   bool HasWIDEKL = false; // For wide key locker
   bool HasHRESET = false;
   bool HasAVXVNNI = false;
-  bool HasAMXTILE = false;
-  bool HasAMXINT8 = false;
-  bool HasAMXBF16 = false;
-  bool HasAMXCOMPLEX = false;
-  bool HasAMXFP8 = false;
-  bool HasAMXMOVRS = false;
-  bool HasAMXAVX512 = false;
   bool HasSERIALIZE = false;
   bool HasTSXLDTRK = false;
   bool HasUSERMSR = false;

@@ -259,30 +259,6 @@ def FeatureCLDEMOTE  : SubtargetFeature<"cldemote", "HasCLDEMOTE", "true",
                                       "Enable Cache Line Demote">;
 def FeaturePTWRITE  : SubtargetFeature<"ptwrite", "HasPTWRITE", "true",
                                       "Support ptwrite instruction">;
-def FeatureAMXTILE     : SubtargetFeature<"amx-tile", "HasAMXTILE", "true",
-                                      "Support AMX-TILE instructions">;
-def FeatureAMXINT8     : SubtargetFeature<"amx-int8", "HasAMXINT8", "true",
-                                      "Support AMX-INT8 instructions",
-                                      [FeatureAMXTILE]>;
-def FeatureAMXBF16     : SubtargetFeature<"amx-bf16", "HasAMXBF16", "true",
-                                      "Support AMX-BF16 instructions",
-                                      [FeatureAMXTILE]>;
-def FeatureAMXFP16     : SubtargetFeature<"amx-fp16", "HasAMXFP16", "true",
-                                      "Support AMX amx-fp16 instructions",
-                                      [FeatureAMXTILE]>;
-def FeatureAMXCOMPLEX : SubtargetFeature<"amx-complex", "HasAMXCOMPLEX", "true",
-                                         "Support AMX-COMPLEX instructions",
-                                         [FeatureAMXTILE]>;
-def FeatureAMXFP8 : SubtargetFeature<"amx-fp8", "HasAMXFP8", "true",
-                                     "Support AMX-FP8 instructions",
-                                     [FeatureAMXTILE]>;
-def FeatureAMXMOVRS : SubtargetFeature<"amx-movrs", "HasAMXMOVRS", "true",
-                                       "Support AMX-MOVRS instructions",
-                                       [FeatureAMXTILE]>;
-def FeatureAMXAVX512 : SubtargetFeature<"amx-avx512",
-                                        "HasAMXAVX512", "true",
-                                        "Support AMX-AVX512 instructions",
-                                        [FeatureAMXTILE]>;
 def FeatureCMPCCXADD : SubtargetFeature<"cmpccxadd", "HasCMPCCXADD", "true",
                                         "Support CMPCCXADD instructions">;
 def FeatureRAOINT : SubtargetFeature<"raoint", "HasRAOINT", "true",
@@ -1221,10 +1197,7 @@ def ProcessorFeatures {
     !listconcat(ICLFeatures, TGLAdditionalFeatures );
 
   // Sapphirerapids
-  list<SubtargetFeature> SPRAdditionalFeatures = [FeatureAMXTILE,
-                                                  FeatureAMXINT8,
-                                                  FeatureAMXBF16,
-                                                  FeatureBF16,
+  list<SubtargetFeature> SPRAdditionalFeatures = [FeatureBF16,
                                                   FeatureSERIALIZE,
                                                   FeatureCLDEMOTE,
                                                   FeatureWAITPKG,
@@ -1247,17 +1220,14 @@ def ProcessorFeatures {
     !listconcat(ICXFeatures, SPRAdditionalFeatures);
 
   // Graniterapids
-  list<SubtargetFeature> GNRAdditionalFeatures = [FeatureAMXFP16,
-                                                  FeaturePREFETCHI];
+  list<SubtargetFeature> GNRAdditionalFeatures = [FeaturePREFETCHI];
   list<SubtargetFeature> GNRFeatures =
     !listconcat(SPRFeatures, GNRAdditionalFeatures);
   list<SubtargetFeature> GNRAdditionalTuning = [TuningBranchHint];
   list<SubtargetFeature> GNRTuning = !listconcat(SPRTuning, GNRAdditionalTuning);
 
   // Graniterapids D
-  list<SubtargetFeature> GNRDAdditionalFeatures = [FeatureAMXCOMPLEX];
-  list<SubtargetFeature> GNRDFeatures =
-    !listconcat(GNRFeatures, GNRDAdditionalFeatures);
+  list<SubtargetFeature> GNRDFeatures = GNRFeatures;
 
   // Diamond Rapids
   list<SubtargetFeature> DMRAdditionalFeatures = [FeatureAVX10_2,
@@ -1277,10 +1247,7 @@ def ProcessorFeatures {
                                                   FeatureNDD,
                                                   FeatureNF,
                                                   FeatureJMPABS,
-                                                  FeatureMOVRS,
-                                                  FeatureAMXMOVRS,
-                                                  FeatureAMXAVX512,
-                                                  FeatureAMXFP8];
+                                                  FeatureMOVRS];
   list<SubtargetFeature> DMRFeatures =
     !listconcat(GNRDFeatures, DMRAdditionalFeatures);
   list<SubtargetFeature> DMRAdditionalTuning = [TuningPreferLegacySetCC];
