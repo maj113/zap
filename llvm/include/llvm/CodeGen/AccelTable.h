@@ -16,6 +16,7 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/STLFunctionalExtras.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/CodeGen/DIE.h"
@@ -27,7 +28,6 @@
 #include <cstdint>
 #include <memory>
 #include <variant>
-#include <vector>
 
 /// \file
 /// The DWARF and Apple accelerator tables are an indirect hash table optimized
@@ -141,7 +141,7 @@ public:
   struct HashData {
     DwarfStringPoolEntryRef Name;
     uint32_t HashValue;
-    std::vector<AccelTableData *> Values;
+    SmallVector<AccelTableData *, 1> Values;
     MCSymbol *Sym;
 
     /// Get all AccelTableData cast as a `T`.
@@ -158,8 +158,8 @@ public:
     void dump() const { print(dbgs()); }
 #endif
   };
-  using HashList = std::vector<HashData *>;
-  using BucketList = std::vector<HashList>;
+  using HashList = SmallVector<HashData *, 2>;
+  using BucketList = SmallVector<HashList, 0>;
 
 protected:
   /// Allocator for HashData and Values.
