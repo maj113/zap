@@ -1034,8 +1034,8 @@ bool PeepholeOptimizer::findNextSource(const TargetRegisterClass *DefRC,
 
       // Keep following the chain if the value isn't any better yet.
       const TargetRegisterClass *SrcRC = MRI->getRegClass(CurSrcPair.Reg);
-      if (!TRI->shouldRewriteCopySrc(DefRC, DefSubReg, SrcRC,
-                                     CurSrcPair.SubReg))
+      // Use the source only if it does not incur a cross register bank copy.
+      if (!TRI->findCommonRegClass(DefRC, DefSubReg, SrcRC, CurSrcPair.SubReg))
         continue;
 
       // We currently cannot deal with subreg operands on PHI instructions

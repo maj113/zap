@@ -265,20 +265,12 @@ public:
                    // floating-point to integer type.
     LLSC,    // Expand the instruction into loadlinked/storeconditional; used
              // by ARM/AArch64/PowerPC.
-    LLOnly,  // Expand the (load) instruction into just a load-linked, which has
-             // greater atomic guarantees than a normal load.
     CmpXChg, // Expand the instruction into cmpxchg; used by at least X86.
-    MaskedIntrinsic,   // Use a target-specific intrinsic for the LL/SC loop.
     BitTestIntrinsic,  // Use a target-specific intrinsic for special bit
                        // operations; used by X86.
     CmpArithIntrinsic, // Use a target-specific intrinsic for special compare
                        // operations; used by X86.
     Expand,            // Generic expansion in terms of other atomic operations.
-    CustomExpand,      // Custom target-specific expansion using TLI hooks.
-
-    // Rewrite to a non-atomic form for use in a known non-preemptible
-    // environment.
-    NotAtomic
   };
 
   /// Enum that specifies when a multiplication should be expanded.
@@ -2168,43 +2160,6 @@ public:
     llvm_unreachable("Store conditional unimplemented on this target");
   }
 
-  /// Perform a masked atomicrmw using a target-specific intrinsic. This
-  /// represents the core LL/SC loop which will be lowered at a late stage by
-  /// the backend. The target-specific intrinsic returns the loaded value and
-  /// is not responsible for masking and shifting the result.
-  virtual Value *emitMaskedAtomicRMWIntrinsic(IRBuilderBase &Builder,
-                                              AtomicRMWInst *AI,
-                                              Value *AlignedAddr, Value *Incr,
-                                              Value *Mask, Value *ShiftAmt,
-                                              AtomicOrdering Ord) const {
-    llvm_unreachable("Masked atomicrmw expansion unimplemented on this target");
-  }
-
-  /// Perform a atomicrmw expansion using a target-specific way. This is
-  /// expected to be called when masked atomicrmw and bit test atomicrmw don't
-  /// work, and the target supports another way to lower atomicrmw.
-  virtual void emitExpandAtomicRMW(AtomicRMWInst *AI) const {
-    llvm_unreachable(
-        "Generic atomicrmw expansion unimplemented on this target");
-  }
-
-  /// Perform a atomic store using a target-specific way.
-  virtual void emitExpandAtomicStore(StoreInst *SI) const {
-    llvm_unreachable(
-        "Generic atomic store expansion unimplemented on this target");
-  }
-
-  /// Perform a atomic load using a target-specific way.
-  virtual void emitExpandAtomicLoad(LoadInst *LI) const {
-    llvm_unreachable(
-        "Generic atomic load expansion unimplemented on this target");
-  }
-
-  /// Perform a cmpxchg expansion using a target-specific method.
-  virtual void emitExpandAtomicCmpXchg(AtomicCmpXchgInst *CI) const {
-    llvm_unreachable("Generic cmpxchg expansion unimplemented on this target");
-  }
-
   /// Perform a bit test atomicrmw using a target-specific intrinsic. This
   /// represents the combined bit test intrinsic which will be lowered at a late
   /// stage by the backend.
@@ -2219,16 +2174,6 @@ public:
   virtual void emitCmpArithAtomicRMWIntrinsic(AtomicRMWInst *AI) const {
     llvm_unreachable(
         "Compare arith atomicrmw expansion unimplemented on this target");
-  }
-
-  /// Perform a masked cmpxchg using a target-specific intrinsic. This
-  /// represents the core LL/SC loop which will be lowered at a late stage by
-  /// the backend. The target-specific intrinsic returns the loaded value and
-  /// is not responsible for masking and shifting the result.
-  virtual Value *emitMaskedAtomicCmpXchgIntrinsic(
-      IRBuilderBase &Builder, AtomicCmpXchgInst *CI, Value *AlignedAddr,
-      Value *CmpVal, Value *NewVal, Value *Mask, AtomicOrdering Ord) const {
-    llvm_unreachable("Masked cmpxchg expansion unimplemented on this target");
   }
 
   //===--------------------------------------------------------------------===//
@@ -2306,7 +2251,7 @@ public:
   }
 
   /// Returns how the given (atomic) store should be expanded by the IR-level
-  /// AtomicExpand pass into. For instance AtomicExpansionKind::CustomExpand
+  /// AtomicExpand pass into. For instance AtomicExpansionKind::Expand
   /// will try to use an atomicrmw xchg.
   virtual AtomicExpansionKind shouldExpandAtomicStoreInIR(StoreInst *SI) const {
     return AtomicExpansionKind::None;

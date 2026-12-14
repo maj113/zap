@@ -9785,20 +9785,6 @@ static bool prepareDAGLevelOperands(ConstraintDecisionInfo &Info,
       return true;
     }
 
-    auto DetectWriteToReservedRegister = [&]() {
-      const MachineFunction &MF = DAG.getMachineFunction();
-      const TargetRegisterInfo &TRI = *MF.getSubtarget().getRegisterInfo();
-
-      for (Register Reg : OpInfo.AssignedRegs.Regs) {
-        if (Reg.isPhysical() && TRI.isInlineAsmReadOnlyReg(MF, Reg)) {
-          Info.ErrorMsg << "write to reserved register '"
-                        << TRI.getRegAsmName(Reg) << "'";
-          return true;
-        }
-      }
-
-      return false;
-    };
     assert((OpInfo.ConstraintType != TargetLowering::C_Address ||
             (OpInfo.Type == InlineAsm::isInput &&
              !OpInfo.isMatchingInputConstraint())) &&
@@ -9827,9 +9813,6 @@ static bool prepareDAGLevelOperands(ConstraintDecisionInfo &Info,
                         << "constraint '" << OpInfo.ConstraintCode << "'";
           return true;
         }
-
-        if (DetectWriteToReservedRegister())
-          return true;
 
         // Add information to the INLINEASM node to know that this register is
         // set.
@@ -9996,9 +9979,6 @@ static bool prepareDAGLevelOperands(ConstraintDecisionInfo &Info,
                       << OpInfo.ConstraintCode << "'";
         return true;
       }
-
-      if (DetectWriteToReservedRegister())
-        return true;
 
       OpInfo.AssignedRegs.getCopyToRegs(InOperandVal, DAG, DL, Info.Chain,
                                         &Info.Glue, &Call);
