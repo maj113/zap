@@ -621,7 +621,7 @@ protected:
   /// Return the register cost table index. This implementation is sufficient
   /// for most architectures and can be overriden by targets in case there are
   /// multiple cost values associated with each register.
-  virtual unsigned getRegisterCostTableIndex(const MachineFunction &MF) const {
+  unsigned getRegisterCostTableIndex(const MachineFunction &MF) const {
     return 0;
   }
 
@@ -887,8 +887,7 @@ public:
 
   /// Get the offset from the referenced frame index in the instruction,
   /// if there is one.
-  virtual int64_t getFrameIndexInstrOffset(const MachineInstr *MI,
-                                           int Idx) const {
+  int64_t getFrameIndexInstrOffset(const MachineInstr *MI, int Idx) const {
     return 0;
   }
 
