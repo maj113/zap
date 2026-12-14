@@ -170,13 +170,14 @@ private:
     EffectiveTriple = std::move(ET);
   }
 
-  std::optional<std::string>
-  getFallbackAndroidTargetPath(StringRef BaseDir) const;
+  /// The path, or empty if there is none.
+  std::string getFallbackAndroidTargetPath(StringRef BaseDir) const;
 
-  mutable std::optional<CXXStdlibType> cxxStdlibType;
-  mutable std::optional<RuntimeLibType> runtimeLibType;
-  mutable std::optional<UnwindLibType> unwindLibType;
-  mutable std::optional<CStdlibType> cStdlibType;
+  /// The library types the arguments select, once asked for; -1 until then.
+  mutable signed char cxxStdlibType = -1;
+  mutable signed char runtimeLibType = -1;
+  mutable signed char unwindLibType = -1;
+  mutable signed char cStdlibType = -1;
 
 protected:
   MultilibSet Multilibs;
@@ -194,9 +195,9 @@ protected:
                              StringRef Fallback = {});
 
   /// Load multilib configuration from a YAML file at \p MultilibPath,
-  std::optional<std::string> findMultilibsYAML(const llvm::opt::ArgList &Args,
-                                               const Driver &D,
-                                               StringRef FallbackDir = {});
+  /// The path, or empty if there is none.
+  std::string findMultilibsYAML(const llvm::opt::ArgList &Args,
+                                const Driver &D, StringRef FallbackDir = {});
 
   ToolChain(const Driver &D, const llvm::Triple &T,
             const llvm::opt::ArgList &Args);
@@ -216,7 +217,8 @@ protected:
   /// Find the target-specific subdirectory for the current target triple under
   /// \p BaseDir, doing fallback triple searches as necessary.
   /// \return The subdirectory path if it exists.
-  std::optional<std::string> getTargetSubDirPath(StringRef BaseDir) const;
+  /// The path, or empty if there is none.
+  std::string getTargetSubDirPath(StringRef BaseDir) const;
 
   /// \name Utilities for implementing subclasses.
   ///@{
@@ -358,7 +360,8 @@ public:
   // Helper methods
 
   std::string GetFilePath(const char *Name) const;
-  std::optional<std::string> GetFilePathIfExists(const char *Name) const;
+  /// The path, or empty if there is none.
+  std::string GetFilePathIfExists(const char *Name) const;
   std::string GetProgramPath(const char *Name) const;
 
   /// Returns the linker path, respecting the -fuse-ld= argument to determine
@@ -485,13 +488,13 @@ public:
                                     FileType Type = ToolChain::FT_Static) const;
 
   // Returns the target specific runtime path if it exists.
-  std::optional<std::string> getRuntimePath() const;
+  std::string getRuntimePath() const;
 
   // Returns target specific standard library path if it exists.
-  std::optional<std::string> getStdlibPath() const;
+  std::string getStdlibPath() const;
 
   // Returns target specific standard library include path if it exists.
-  std::optional<std::string> getStdlibIncludePath() const;
+  std::string getStdlibIncludePath() const;
 
   // Returns <ResourceDir>/lib/<OSName>/<arch> or <ResourceDir>/lib/<triple>.
   // This is used by runtimes (such as OpenMP) to find arch-specific libraries.

@@ -1783,10 +1783,10 @@ bool Driver::HandleImmediateArgs(Compilation &C) {
   }
 
   if (C.getArgs().hasArg(options::OPT_print_runtime_dir)) {
-    for (auto RuntimePath :
-         {TC.getRuntimePath(), std::make_optional(TC.getCompilerRTPath())}) {
-      if (RuntimePath && llvm::sys::fs::exists(*RuntimePath)) {
-        llvm::outs() << *RuntimePath << '\n';
+    for (const std::string &RuntimePath :
+         {TC.getRuntimePath(), TC.getCompilerRTPath()}) {
+      if (!RuntimePath.empty() && llvm::sys::fs::exists(RuntimePath)) {
+        llvm::outs() << RuntimePath << '\n';
         return false;
       }
     }

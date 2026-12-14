@@ -636,15 +636,15 @@ void tools::addArchSpecificRPath(const ToolChain &TC, const ArgList &Args,
     return;
 
   SmallVector<std::string> CandidateRPaths(TC.getArchSpecificLibPaths());
-  if (const auto StdlibPath = TC.getStdlibPath()) {
+  if (const std::string StdlibPath = TC.getStdlibPath(); !StdlibPath.empty()) {
     for (const Multilib &M : llvm::reverse(TC.getSelectedMultilibs())) {
       if (M.isDefault())
         continue;
-      SmallString<128> P(*StdlibPath);
+      SmallString<128> P(StdlibPath);
       llvm::sys::path::append(P, M.gccSuffix());
       CandidateRPaths.emplace_back(std::string(P));
     }
-    CandidateRPaths.emplace_back(*StdlibPath);
+    CandidateRPaths.emplace_back(StdlibPath);
   }
   for (const auto &CandidateRPath : CandidateRPaths) {
     if (llvm::sys::fs::exists(CandidateRPath)) {

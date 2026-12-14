@@ -285,8 +285,9 @@ void Linux::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
   for (const Multilib &M : getOrderedMultilibs()) {
     if (M.isDefault())
       continue;
-    if (std::optional<std::string> StdlibIncDir = getStdlibIncludePath()) {
-      SmallString<128> Dir(*StdlibIncDir);
+    if (std::string StdlibIncDir = getStdlibIncludePath();
+        !StdlibIncDir.empty()) {
+      SmallString<128> Dir(StdlibIncDir);
       llvm::sys::path::append(Dir, M.includeSuffix());
       if (llvm::sys::fs::exists(Dir))
         addSystemInclude(DriverArgs, CC1Args, Dir);
@@ -295,8 +296,8 @@ void Linux::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
 
   // After the resource directory, we prioritize the standard clang include
   // directory.
-  if (std::optional<std::string> Path = getStdlibIncludePath())
-    addSystemInclude(DriverArgs, CC1Args, *Path);
+  if (std::string Path = getStdlibIncludePath(); !Path.empty())
+    addSystemInclude(DriverArgs, CC1Args, Path);
 
   // LOCAL_INCLUDE_DIR
   addSystemInclude(DriverArgs, CC1Args, concat(SysRoot, "/usr/local/include"));

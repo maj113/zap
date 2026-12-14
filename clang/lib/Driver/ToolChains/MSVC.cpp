@@ -705,8 +705,9 @@ void MSVCToolChain::AddMSVCStdlibMultilibIncludeArgs(
   for (const Multilib &M : getOrderedMultilibs()) {
     if (M.isDefault())
       continue;
-    if (std::optional<std::string> StdlibIncDir = getStdlibIncludePath()) {
-      SmallString<128> Dir(*StdlibIncDir);
+    if (std::string StdlibIncDir = getStdlibIncludePath();
+        !StdlibIncDir.empty()) {
+      SmallString<128> Dir(StdlibIncDir);
       llvm::sys::path::append(Dir, M.includeSuffix());
       if (llvm::sys::fs::exists(Dir))
         addSystemInclude(DriverArgs, CC1Args, Dir);
