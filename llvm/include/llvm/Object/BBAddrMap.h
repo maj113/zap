@@ -221,8 +221,8 @@ struct PGOAnalysisMap {
       uint64_t PostLinkFreq = 0;
 
       bool operator==(const SuccessorEntry &Other) const {
-        return std::tie(ID, Prob, PostLinkFreq) ==
-               std::tie(Other.ID, Other.Prob, Other.PostLinkFreq);
+        return ID == Other.ID && Prob == Other.Prob &&
+               PostLinkFreq == Other.PostLinkFreq;
       }
     };
 
@@ -235,9 +235,9 @@ struct PGOAnalysisMap {
     llvm::SmallVector<SuccessorEntry, 2> Successors;
 
     bool operator==(const PGOBBEntry &Other) const {
-      return std::tie(BlockFreq, PostLinkBlockFreq, Successors) ==
-             std::tie(Other.BlockFreq, Other.PostLinkBlockFreq,
-                      Other.Successors);
+      return BlockFreq == Other.BlockFreq &&
+             PostLinkBlockFreq == Other.PostLinkBlockFreq &&
+             Successors == Other.Successors;
     }
   };
 
@@ -248,8 +248,8 @@ struct PGOAnalysisMap {
   BBAddrMap::Features FeatEnable;
 
   bool operator==(const PGOAnalysisMap &Other) const {
-    return std::tie(FuncEntryCount, BBEntries, FeatEnable) ==
-           std::tie(Other.FuncEntryCount, Other.BBEntries, Other.FeatEnable);
+    return FuncEntryCount == Other.FuncEntryCount &&
+           BBEntries == Other.BBEntries && FeatEnable == Other.FeatEnable;
   }
 };
 

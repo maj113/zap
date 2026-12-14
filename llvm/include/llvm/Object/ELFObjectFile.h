@@ -69,9 +69,6 @@ protected:
 public:
   using elf_symbol_iterator_range = iterator_range<elf_symbol_iterator>;
 
-  /// Returns platform-specific object flags, if any.
-  virtual unsigned getPlatformFlags() const = 0;
-
   elf_symbol_iterator_range symbols() const;
 
   static bool classof(const Binary *v) { return v->isELF(); }
@@ -80,13 +77,7 @@ public:
     return SubtargetFeatures();
   }
 
-  virtual uint16_t getEType() const = 0;
-
   virtual uint16_t getEMachine() const = 0;
-
-  virtual uint8_t getEIdentABIVersion() const = 0;
-
-  virtual uint8_t getEIdentOSABI() const = 0;
 
   StringRef getCrelDecodeProblem(SectionRef Sec) const;
 };
@@ -222,9 +213,6 @@ ELFObjectFileBase::symbols() const {
 
 template <class ELFT> class ELFObjectFile : public ELFObjectFileBase {
   uint16_t getEMachine() const override;
-  uint16_t getEType() const override;
-  uint8_t getEIdentABIVersion() const override;
-  uint8_t getEIdentOSABI() const override;
   uint64_t getSymbolSize(DataRefImpl Sym) const override;
 
 public:
@@ -290,7 +278,6 @@ protected:
   bool isDebugSection(DataRefImpl Sec) const override;
   relocation_iterator section_rel_begin(DataRefImpl Sec) const override;
   relocation_iterator section_rel_end(DataRefImpl Sec) const override;
-  std::vector<SectionRef> dynamic_relocation_sections() const override;
   Expected<section_iterator>
   getRelocatedSection(DataRefImpl Sec) const override;
 
@@ -408,8 +395,6 @@ public:
   StringRef getFileFormatName() const override;
   Triple::ArchType getArch() const override;
   Triple::OSType getOS() const override;
-
-  unsigned getPlatformFlags() const override { return EF.getHeader().e_flags; }
 
   bool isDyldType() const { return isDyldELFObject; }
   static bool classof(const Binary *v) {
@@ -574,18 +559,6 @@ uint32_t ELFObjectFile<ELFT>::getSymbolAlignment(DataRefImpl Symb) const {
 template <class ELFT>
 uint16_t ELFObjectFile<ELFT>::getEMachine() const {
   return EF.getHeader().e_machine;
-}
-
-template <class ELFT> uint16_t ELFObjectFile<ELFT>::getEType() const {
-  return EF.getHeader().e_type;
-}
-
-template <class ELFT> uint8_t ELFObjectFile<ELFT>::getEIdentABIVersion() const {
-  return EF.getHeader().e_ident[ELF::EI_ABIVERSION];
-}
-
-template <class ELFT> uint8_t ELFObjectFile<ELFT>::getEIdentOSABI() const {
-  return EF.getHeader().e_ident[ELF::EI_OSABI];
 }
 
 template <class ELFT>
@@ -825,35 +798,6 @@ template <class ELFT>
 bool ELFObjectFile<ELFT>::isSectionBSS(DataRefImpl Sec) const {
   const Elf_Shdr *EShdr = getSection(Sec);
   return EShdr->sh_flags & ELF::SHF_ALLOC && EShdr->sh_type == ELF::SHT_NOBITS;
-}
-
-template <class ELFT>
-std::vector<SectionRef>
-ELFObjectFile<ELFT>::dynamic_relocation_sections() const {
-  std::vector<SectionRef> Res;
-  std::vector<uintptr_t> Offsets;
-
-  auto SectionsOrErr = EF.sections();
-  if (!SectionsOrErr)
-    return Res;
-
-  for (const Elf_Shdr &Sec : *SectionsOrErr) {
-    if (Sec.sh_type != ELF::SHT_DYNAMIC)
-      continue;
-    Elf_Dyn *Dynamic =
-        reinterpret_cast<Elf_Dyn *>((uintptr_t)base() + Sec.sh_offset);
-    for (; Dynamic->d_tag != ELF::DT_NULL; Dynamic++) {
-      if (Dynamic->d_tag == ELF::DT_REL || Dynamic->d_tag == ELF::DT_RELA ||
-          Dynamic->d_tag == ELF::DT_JMPREL) {
-        Offsets.push_back(Dynamic->d_un.d_val);
-      }
-    }
-  }
-  for (const Elf_Shdr &Sec : *SectionsOrErr) {
-    if (is_contained(Offsets, Sec.sh_addr))
-      Res.emplace_back(toDRI(&Sec), this);
-  }
-  return Res;
 }
 
 template <class ELFT>
