@@ -1383,8 +1383,8 @@ PresumedLoc SourceManager::getPresumedLoc(SourceLocation Loc,
 /// in the main file.
 ///
 /// This computes the "presumed" location for a SourceLocation, then checks
-/// whether it came from a file other than the main file. This is different
-/// from isWrittenInMainFile() because it takes line marker directives into
+/// whether it came from a file other than the main file. Unlike comparing
+/// the FileID with the main file's, it takes line marker directives into
 /// account.
 bool SourceManager::isInMainFile(SourceLocation Loc) const {
   if (Loc.isInvalid()) return false;

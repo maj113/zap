@@ -253,7 +253,6 @@ namespace clang {
     bool setsFPMR() const { return Flags & SetsFPMR; }
     bool isReductionQV() const { return Flags & IsReductionQV; }
     uint64_t getBits() const { return Flags; }
-    bool isFlagSet(uint64_t Flag) const { return Flags & Flag; }
   };
 
   static constexpr uint64_t LargestBuiltinID = std::max<uint64_t>(

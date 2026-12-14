@@ -158,9 +158,6 @@ public:
   /// Returns the module associated with the given index
   ModuleFile &operator[](unsigned Index) const { return *Chain[Index]; }
 
-  /// Returns the module associated with the given module file name.
-  ModuleFile *lookupByFileName(ModuleFileName FileName) const;
-
   /// Returns the module associated with the given module file key.
   ModuleFile *lookup(ModuleFileKey Key) const;
 

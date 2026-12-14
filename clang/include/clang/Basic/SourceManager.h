@@ -1294,8 +1294,8 @@ public:
   /// in the main file.
   ///
   /// This computes the "presumed" location for a SourceLocation, then checks
-  /// whether it came from a file other than the main file. This is different
-  /// from isWrittenInMainFile() because it takes line marker directives into
+  /// whether it came from a file other than the main file. Unlike comparing
+  /// the FileID with the main file's, it takes line marker directives into
   /// account.
   bool isInMainFile(SourceLocation Loc) const;
 
@@ -1305,14 +1305,6 @@ public:
   /// This check ignores line marker directives.
   bool isWrittenInSameFile(SourceLocation Loc1, SourceLocation Loc2) const {
     return getFileID(Loc1) == getFileID(Loc2);
-  }
-
-  /// Returns true if the spelling location for the given location
-  /// is in the main file buffer.
-  ///
-  /// This check ignores line marker directives.
-  bool isWrittenInMainFile(SourceLocation Loc) const {
-    return getFileID(Loc) == getMainFileID();
   }
 
   /// Returns whether \p Loc is located in a <built-in> file.

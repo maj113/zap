@@ -3047,12 +3047,6 @@ void ASTWriter::AddString(StringRef Str, RecordDataImpl &Record) {
   llvm::append_range(Record, Str);
 }
 
-void ASTWriter::AddStringBlob(StringRef Str, RecordDataImpl &Record,
-                              SmallVectorImpl<char> &Blob) {
-  Record.push_back(Str.size());
-  llvm::append_range(Blob, Str);
-}
-
 bool ASTWriter::PreparePathForOutput(SmallVectorImpl<char> &Path) {
   assert(WritingAST && "can't prepare path for output when not writing AST");
 
@@ -3073,13 +3067,6 @@ void ASTWriter::AddPath(StringRef Path, RecordDataImpl &Record) {
   SmallString<128> FilePath(Path);
   PreparePathForOutput(FilePath);
   AddString(FilePath, Record);
-}
-
-void ASTWriter::AddPathBlob(StringRef Path, RecordDataImpl &Record,
-                            SmallVectorImpl<char> &Blob) {
-  SmallString<128> FilePath(Path);
-  PreparePathForOutput(FilePath);
-  AddStringBlob(FilePath, Record, Blob);
 }
 
 void ASTWriter::EmitRecordWithPath(unsigned Abbrev, RecordDataRef Record,
@@ -4111,13 +4098,6 @@ void ASTWriter::AddLookupOffsets(const LookupBlockOffsets &Offsets,
                                  RecordDataImpl &Record) {
   Record.push_back(Offsets.LexicalOffset);
   Record.push_back(Offsets.VisibleOffset);
-}
-
-void ASTWriter::AddMacroRef(MacroInfo *MI, const IdentifierInfo *Name,
-                            RecordDataImpl &Record) {
-  MacroID MacroRef = getMacroRef(MI, Name);
-  Record.push_back(MacroRef >> 32);
-  Record.push_back(MacroRef & llvm::maskTrailingOnes<MacroID>(32));
 }
 
 void ASTWriter::AddEmittedDeclRef(const Decl *D, RecordDataImpl &Record) {
