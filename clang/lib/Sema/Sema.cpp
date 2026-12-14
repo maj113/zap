@@ -1154,12 +1154,6 @@ void Sema::ActOnEndOfTranslationUnit() {
     Consumer.CompleteExternalDeclaration(D);
   }
 
-  // Visit all pending #pragma export.
-  for (const PendingPragmaInfo &Exported : PendingExportedNames.values()) {
-    if (!Exported.Used)
-      Diag(Exported.NameLoc, diag::warn_failed_to_resolve_pragma) << "export";
-  }
-
   // If there were errors, disable 'unused' warnings since they will mostly be
   // noise. Don't warn for a use from a module: either we should warn on all
   // file-scope declarations in modules or not at all, but whether the

@@ -4736,11 +4736,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   Args.addOptInFlag(CmdArgs, options::OPT_fdirectives_only,
                     options::OPT_fno_directives_only);
 
-  if (Args.hasFlag(options::OPT_fzos_extensions,
-                   options::OPT_fno_zos_extensions, false))
-    CmdArgs.push_back("-fzos-extensions");
-  else if (Args.hasArg(options::OPT_fno_zos_extensions))
-    CmdArgs.push_back("-fno-zos-extensions");
 
   // Only allow -traditional or -traditional-cpp outside in preprocessing modes.
   if (Arg *A = Args.getLastArg(options::OPT_traditional,

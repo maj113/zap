@@ -333,12 +333,6 @@ struct PragmaMaxTokensTotalHandler : public PragmaHandler {
                     Token &FirstToken) override;
 };
 
-struct PragmaExportHandler : public PragmaHandler {
-  explicit PragmaExportHandler() : PragmaHandler("export") {}
-  void HandlePragma(Preprocessor &PP, PragmaIntroducer Introducer,
-                    Token &FirstToken) override;
-};
-
 void markAsReinjectedForRelexing(llvm::MutableArrayRef<clang::Token> Toks) {
   for (auto &T : Toks)
     T.setFlag(clang::Token::IsReinjected);
@@ -395,7 +389,6 @@ struct Parser::PragmaHandlerSet {
   PragmaAttributeHandler AttributePragma;
   PragmaMaxTokensHereHandler MaxTokensHere;
   PragmaMaxTokensTotalHandler MaxTokensTotal;
-  PragmaExportHandler Export;
 
   PragmaHandlerSet(Sema &Actions, AttributeFactory &AttrFactory)
       : PCSection(Actions), MSComment(Actions), FloatControl(Actions),
@@ -453,8 +446,6 @@ struct Parser::PragmaHandlerSet {
     F("clang", AttributePragma);
     F("clang", MaxTokensHere);
     F("clang", MaxTokensTotal);
-    if (LangOpts.ZOSExt)
-      F("", Export);
   }
 };
 
@@ -1070,74 +1061,6 @@ bool Parser::HandlePragmaMSAllocText(StringRef PragmaName,
 
   Actions.ActOnPragmaMSAllocText(FirstTok.getLocation(), Section, Functions);
   return true;
-}
-
-void Parser::zOSHandlePragmaHelper(tok::TokenKind PragmaKind) {
-  assert(Tok.is(PragmaKind));
-
-  StringRef PragmaName = "export";
-
-  using namespace clang::charinfo;
-  auto *TheTokens = static_cast<std::pair<std::unique_ptr<Token[]>, size_t> *>(
-      Tok.getAnnotationValue());
-  PP.EnterTokenStream(std::move(TheTokens->first), TheTokens->second, true,
-                      /*IsReinject=*/true);
-  Tok.setAnnotationValue(nullptr);
-  ConsumeAnnotationToken();
-
-  llvm::scope_exit OnReturn([this]() {
-    while (Tok.isNot(tok::eof))
-      PP.Lex(Tok);
-    PP.Lex(Tok);
-  });
-
-  do {
-    PP.Lex(Tok);
-    if (Tok.isNot(tok::l_paren)) {
-      PP.Diag(Tok.getLocation(), diag::warn_pragma_expected_lparen)
-          << PragmaName;
-      return;
-    }
-
-    PP.Lex(Tok);
-    if (Tok.isNot(tok::identifier)) {
-      PP.Diag(Tok.getLocation(), diag::warn_pragma_expected_identifier)
-          << PragmaName;
-      return;
-    }
-
-    IdentifierInfo *IdentName = Tok.getIdentifierInfo();
-    SourceLocation IdentNameLoc = Tok.getLocation();
-    PP.Lex(Tok);
-
-    if (Tok.isNot(tok::r_paren)) {
-      PP.Diag(Tok.getLocation(), diag::warn_pragma_expected_rparen)
-          << PragmaName;
-      return;
-    }
-
-    PP.Lex(Tok);
-    Actions.ActOnPragmaExport(IdentName, IdentNameLoc, getCurScope());
-
-    // Because export is also a C++ keyword, we also check for that.
-    if (Tok.is(tok::identifier) || Tok.is(tok::kw_export)) {
-      PragmaName = Tok.getIdentifierInfo()->getName();
-      if (PragmaName != "export")
-        PP.Diag(Tok.getLocation(), diag::warn_pragma_extra_tokens_at_eol)
-            << PragmaName;
-    } else if (Tok.isNot(tok::eof)) {
-      PP.Diag(Tok.getLocation(), diag::warn_pragma_extra_tokens_at_eol)
-          << PragmaName;
-      return;
-    }
-  } while (Tok.isNot(tok::eof));
-  return;
-}
-
-void Parser::HandlePragmaExport() {
-  assert(Tok.is(tok::annot_pragma_export));
-
-  zOSHandlePragmaHelper(tok::annot_pragma_export);
 }
 
 static std::string PragmaLoopHintString(Token PragmaName, Token Option) {
@@ -1857,7 +1780,6 @@ void PragmaGCCVisibilityHandler::HandlePragma(Preprocessor &PP,
 //   pack '(' [integer] ')'
 //   pack '(' 'show' ')'
 //   pack '(' ('push' | 'pop') [',' identifier] [, integer] ')'
-//   pack '(' 'packed' | 'full' | 'twobyte' | 'reset' ')' with -fzos-extensions
 void PragmaPackHandler::HandlePragma(Preprocessor &PP,
                                      PragmaIntroducer Introducer,
                                      Token &PackTok) {
@@ -1886,34 +1808,9 @@ void PragmaPackHandler::HandlePragma(Preprocessor &PP,
     Action =
         PP.getLangOpts().ApplePragmaPack ? Sema::PSK_Push_Set : Sema::PSK_Set;
   } else if (Tok.is(tok::identifier)) {
-    // Map pragma pack options to pack (integer).
-    auto MapPack = [&](const char *Literal) {
-      Action = Sema::PSK_Push_Set;
-      Alignment = Tok;
-      Alignment.setKind(tok::numeric_constant);
-      Alignment.setLiteralData(Literal);
-      Alignment.setLength(1);
-    };
-
     const IdentifierInfo *II = Tok.getIdentifierInfo();
     if (II->isStr("show")) {
       Action = Sema::PSK_Show;
-      PP.Lex(Tok);
-    } else if (II->isStr("packed") && PP.getLangOpts().ZOSExt) {
-      // #pragma pack(packed) is the same as #pragma pack(1)
-      MapPack("1");
-      PP.Lex(Tok);
-    } else if (II->isStr("full") && PP.getLangOpts().ZOSExt) {
-      // #pragma pack(full) is the same as #pragma pack(4)
-      MapPack("4");
-      PP.Lex(Tok);
-    } else if (II->isStr("twobyte") && PP.getLangOpts().ZOSExt) {
-      // #pragma pack(twobyte) is the same as #pragma pack(2)
-      MapPack("2");
-      PP.Lex(Tok);
-    } else if (II->isStr("reset") && PP.getLangOpts().ZOSExt) {
-      // #pragma pack(reset) is the same as #pragma pack(pop) on XL
-      Action = Sema::PSK_Pop;
       PP.Lex(Tok);
     } else {
       if (II->isStr("push")) {
@@ -3701,33 +3598,3 @@ void PragmaMaxTokensTotalHandler::HandlePragma(Preprocessor &PP,
   PP.overrideMaxTokens(MaxTokens, Loc);
 }
 
-static void zOSPragmaHandlerHelper(Preprocessor &PP, Token &Tok,
-                                   tok::TokenKind TokKind) {
-  Token AnnotTok = Token::createAnnotation(TokKind, Tok.getLocation());
-  SmallVector<Token, 8> TokenVector;
-  // Suck up all of the tokens before the eod.
-  for (; Tok.isNot(tok::eod); PP.Lex(Tok)) {
-    TokenVector.push_back(Tok);
-    AnnotTok.setAnnotationEndLoc(Tok.getLocation());
-  }
-  // Add a sentinel EoF token to the end of the list.
-  Token EoF = Token::createEof(Tok.getLocation());
-  TokenVector.push_back(EoF);
-  // We must allocate this array with new because EnterTokenStream is going to
-  // delete it later.
-  markAsReinjectedForRelexing(TokenVector);
-  auto TokenArray = std::make_unique<Token[]>(TokenVector.size());
-  std::copy(TokenVector.begin(), TokenVector.end(), TokenArray.get());
-  auto Value = new (PP.getPreprocessorAllocator())
-      std::pair<std::unique_ptr<Token[]>, size_t>(std::move(TokenArray),
-                                                  TokenVector.size());
-  AnnotTok.setAnnotationValue(Value);
-  PP.EnterToken(AnnotTok, /*IsReinject*/ false);
-}
-
-/// Handle #pragma export.
-void PragmaExportHandler::HandlePragma(Preprocessor &PP,
-                                       PragmaIntroducer Introducer,
-                                       Token &FirstToken) {
-  zOSPragmaHandlerHelper(PP, FirstToken, tok::annot_pragma_export);
-}

@@ -26,16 +26,13 @@ def CHAR8SUPPORT : TokenKey<0x2000>;
 def KEYCOROUTINES : TokenKey<0x10000>;
 def KEYCXX20 : TokenKey<0x40000>;
 def KEYMSCOMPAT : TokenKey<0x80000>;
-def KEYZOS : TokenKey<0x100000>;
-def KEYNOZOS : TokenKey<0x200000>;
 def KEYFIXEDPOINT : TokenKey<0x400000>;
 def KEYDEFERTS : TokenKey<0x800000>;
 
 def KEYMAX : TokenKey<KEYDEFERTS.Value>;
 def KEYALLCXX : TokenKey<!or(KEYCXX.Value, KEYCXX11.Value, KEYCXX20.Value)>;
 def KEYALL : TokenKey<!and(!or(KEYMAX.Value, !sub(KEYMAX.Value, 1)),
-                           !xor(KEYNOMS18.Value, -1),
-                           !xor(KEYNOZOS.Value, -1))>;
+                           !xor(KEYNOMS18.Value, -1))>;
 class Trait<string P> {
   string Prefix = P;
   string Spelling = "";
