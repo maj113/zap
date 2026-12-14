@@ -20,6 +20,7 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/MC/StringTableBuilder.h"
 #include "llvm/Support/Compiler.h"
+#include "llvm/Support/DeferredObject.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/MD5.h"
 #include "llvm/Support/SMLoc.h"
@@ -299,11 +300,11 @@ public:
                                          unsigned FileNumber = 0);
   LLVM_ABI std::pair<MCSymbol *, MCSymbol *>
   Emit(MCStreamer *MCOS, MCDwarfLineTableParams Params,
-       std::optional<MCDwarfLineStr> &LineStr) const;
+       DeferredObject<MCDwarfLineStr> &LineStr) const;
   LLVM_ABI std::pair<MCSymbol *, MCSymbol *>
   Emit(MCStreamer *MCOS, MCDwarfLineTableParams Params,
        ArrayRef<char> SpecialOpcodeLengths,
-       std::optional<MCDwarfLineStr> &LineStr) const;
+       DeferredObject<MCDwarfLineStr> &LineStr) const;
   void resetMD5Usage() {
     HasAllMD5 = true;
     HasAnyMD5 = false;
@@ -339,7 +340,7 @@ public:
 private:
   void emitV2FileDirTables(MCStreamer *MCOS) const;
   void emitV5FileDirTables(MCStreamer *MCOS,
-                           std::optional<MCDwarfLineStr> &LineStr) const;
+                           DeferredObject<MCDwarfLineStr> &LineStr) const;
 };
 
 class MCDwarfDwoLineTable {
@@ -377,7 +378,7 @@ public:
 
   // This emits the Dwarf file and the line tables for a given Compile Unit.
   LLVM_ABI void emitCU(MCStreamer *MCOS, MCDwarfLineTableParams Params,
-                       std::optional<MCDwarfLineStr> &LineStr) const;
+                       DeferredObject<MCDwarfLineStr> &LineStr) const;
 
   // This emits a single line table associated with a given Section.
   LLVM_ABI static void

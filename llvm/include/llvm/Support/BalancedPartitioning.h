@@ -42,6 +42,7 @@
 #include "raw_ostream.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/Support/Compiler.h"
+#include "llvm/Support/DeferredObject.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -141,7 +142,7 @@ private:
   /// Nodes.size()]
   void bisect(const FunctionNodeRange Nodes, unsigned RecDepth,
               unsigned RootBucket, unsigned Offset,
-              std::optional<BPThreadPool> &TP) const;
+              DeferredObject<BPThreadPool> &TP) const;
 
   /// Run bisection iterations
   void runIterations(const FunctionNodeRange Nodes, unsigned LeftBucket,
