@@ -6,7 +6,7 @@ Usage: audit_imports.py PATH...    (an executable, or a directory: its *.exe and
 Zap's Windows images import only ntdll.dll, kernel32.dll and kernelbase.dll, the three DLLs Windows maps into every
 process: no other DLL in the import directory, none in the delay-load directory (ZAP.md, Phase 2 rule 1). Its Linux
 images need only libc.so.6, at symbol versions no newer than GLIBC_2.34, so that they run on every distribution the reference app
-supports (glibc 2.34 of Red Hat 9 and its rebuilds, as the reference app's client). Prints one line per image with its imports;
+supports (glibc 2.34 of Red Hat 9 and its rebuilds, as the reference app's client), and search no RPATH or RUNPATH. Prints one line per image with its imports;
 exits 1 naming every image that imports anything else.
 """
 
@@ -72,7 +72,7 @@ class Elf:
         section_offset, = struct.unpack_from("<Q", data, 0x28)
         entry_size, count = struct.unpack_from("<HH", data, 0x3A)
         sections = [struct.unpack_from("<IIQQQQIIQQ", data, section_offset + i * entry_size) for i in range(count)]
-        self.needed, self.versions = [], []
+        self.needed, self.versions, self.paths = [], [], []
 
         def string(table, offset):
             start = sections[table][4] + offset
@@ -84,6 +84,8 @@ class Elf:
                     tag, value = struct.unpack_from("<qQ", data, position)
                     if tag == 1:
                         self.needed.append(string(link, value))
+                    elif tag in (15, 29):  # DT_RPATH, DT_RUNPATH
+                        self.paths.append(string(link, value))
             elif kind == 0x6FFFFFFE:  # SHT_GNU_verneed: the versions needed of each library
                 position = offset
                 while True:
@@ -110,11 +112,12 @@ def audit_elf(path, data):
     numbered = [(glibc_version(name), name) for _, name in image.versions if glibc_version(name)]
     newest = max(numbered)[1] if numbered else None
     late = sorted({name for version, name in numbered if version > NEWEST_GLIBC})
-    print("%s: %s%s%s%s" % (os.path.basename(path), ", ".join(image.needed) or "no libraries",
-                            ", newest %s" % newest if newest else "",
-                            "  <- not allowed: " + ", ".join(extra) if extra else "",
-                            "  <- newer than GLIBC_%d.%d: %s" % (NEWEST_GLIBC + (", ".join(late),)) if late else ""))
-    return not extra and not late
+    print("%s: %s%s%s%s%s" % (os.path.basename(path), ", ".join(image.needed) or "no libraries",
+                              ", newest %s" % newest if newest else "",
+                              "  <- not allowed: " + ", ".join(extra) if extra else "",
+                              "  <- newer than GLIBC_%d.%d: %s" % (NEWEST_GLIBC + (", ".join(late),)) if late else "",
+                              "  <- search path: " + ", ".join(image.paths) if image.paths else ""))
+    return not extra and not late and not image.paths
 
 
 def images(paths):
@@ -160,7 +163,8 @@ def main(argv=None):
         print("audit_imports: no images in %s" % ", ".join(paths), file=sys.stderr)
         return 1
     if failed:
-        print("audit_imports: FAILED: %s import more than %s (Windows) or libc.so.6 up to GLIBC_%d.%d (Linux)"
+        print("audit_imports: FAILED: %s import more than %s (Windows) or libc.so.6 up to GLIBC_%d.%d without a"
+              " search path (Linux)"
               % ((", ".join(failed), ", ".join(sorted(ALLOWED))) + NEWEST_GLIBC))
         return 1
     print("audit_imports: %d images import only %s (Windows) or libc.so.6 up to GLIBC_%d.%d (Linux)"
