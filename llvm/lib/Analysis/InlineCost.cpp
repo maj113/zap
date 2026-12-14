@@ -29,7 +29,6 @@
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/Config/llvm-config.h"
-#include "llvm/IR/AssemblyAnnotationWriter.h"
 #include "llvm/IR/CallingConv.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/GetElementPtrTypeIterator.h"
@@ -71,33 +70,6 @@ std::optional<int> getStringFnAttrAsInt(Function *F, StringRef AttrKind) {
 } // namespace llvm
 
 namespace {
-class InlineCostCallAnalyzer;
-
-// This struct is used to store information about inline cost of a
-// particular instruction
-struct InstructionCostDetail {
-  int CostBefore = 0;
-  int CostAfter = 0;
-  int ThresholdBefore = 0;
-  int ThresholdAfter = 0;
-
-  int getThresholdDelta() const { return ThresholdAfter - ThresholdBefore; }
-
-  int getCostDelta() const { return CostAfter - CostBefore; }
-
-  bool hasThresholdChanged() const { return ThresholdAfter != ThresholdBefore; }
-};
-
-class InlineCostAnnotationWriter : public AssemblyAnnotationWriter {
-private:
-  InlineCostCallAnalyzer *const ICCA;
-
-public:
-  InlineCostAnnotationWriter(InlineCostCallAnalyzer *ICCA) : ICCA(ICCA) {}
-  void emitInstructionAnnot(const Instruction *I,
-                            formatted_raw_ostream &OS) override;
-};
-
 /// Carry out call site analysis, in order to evaluate inlinability.
 /// NOTE: the type is currently used as implementation detail of functions such
 /// as llvm::getInlineCost. Note the function_ref constructor parameters - the
@@ -152,12 +124,6 @@ protected:
 
   /// Called after a basic block was analyzed.
   virtual void onBlockAnalyzed(const BasicBlock *BB) {}
-
-  /// Called before an instruction was analyzed
-  virtual void onInstructionAnalysisStart(const Instruction *I) {}
-
-  /// Called after an instruction was analyzed
-  virtual void onInstructionAnalysisFinish(const Instruction *I) {}
 
   /// Called at the end of the analysis of the callsite. Return the outcome of
   /// the analysis, i.e. 'InlineResult(true)' if the inlining may happen, or
@@ -249,7 +215,6 @@ protected:
   /// Number of bytes allocated statically by the callee.
   uint64_t AllocatedSize = 0;
   unsigned NumInstructions = 0;
-  unsigned NumInlineAsmInstructions = 0;
   unsigned NumVectorInstructions = 0;
 
   /// While we walk the potentially-inlined instructions, we build up and
@@ -424,17 +389,6 @@ public:
       return nullptr;
     return dyn_cast<T>(SimpleV);
   }
-
-  // Keep a bunch of stats about the cost savings found so we can print them
-  // out when debugging.
-  unsigned NumConstantArgs = 0;
-  unsigned NumConstantOffsetPtrArgs = 0;
-  unsigned NumAllocaArgs = 0;
-  unsigned NumConstantPtrCmps = 0;
-  unsigned NumConstantPtrDiffs = 0;
-  unsigned NumInstructionsSimplified = 0;
-
-  void dump();
 };
 
 // Considering forming a binary search, we should find the number of nodes
@@ -470,11 +424,6 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
   /// Tunable parameters that control the analysis.
   const InlineParams &Params;
 
-  // This DenseMap stores the delta change in cost and threshold after
-  // accounting for the given instruction. The map is filled only with the
-  // flag PrintInstructionComments on.
-  DenseMap<const Instruction *, InstructionCostDetail> InstructionCostDetailMap;
-
   /// Upper bound for the inlining cost. Bonuses are being applied to account
   /// for speculative "expected profit" of the inlining decision.
   int Threshold = 0;
@@ -490,8 +439,6 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
 
   // True if the cost-benefit-analysis-based inliner is enabled.
   const bool CostBenefitAnalysisEnabled;
-
-  const bool PrintInstructionComments;
 
   /// Inlining cost measured in abstract units, accounts for all the
   /// instructions expected to be executed for a given function invocation.
@@ -518,9 +465,6 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
   std::optional<CostBenefitPair> CostBenefit;
 
   bool SingleBB = true;
-
-  unsigned SROACostSavings = 0;
-  unsigned SROACostSavingsLost = 0;
 
   /// The mapping of caller Alloca values to their accumulated cost savings. If
   /// we have to disable SROA for one of the allocas, this tells us how much
@@ -550,8 +494,6 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
     if (CostIt == SROAArgCosts.end())
       return;
     addCost(CostIt->second);
-    SROACostSavings -= CostIt->second;
-    SROACostSavingsLost += CostIt->second;
     SROAArgCosts.erase(CostIt);
   }
 
@@ -689,7 +631,6 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
       if (SectionLevel == 0)
         ++InlineAsmInstrCount;
     }
-    NumInlineAsmInstructions += InlineAsmInstrCount;
     addCost(InlineAsmInstrCount * Opts.inline_asm_instr_cost);
   }
 
@@ -706,7 +647,6 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
     assert(CostIt != SROAArgCosts.end() &&
            "expected this argument to have a cost");
     CostIt->second += Opts.inline_instr_cost;
-    SROACostSavings += Opts.inline_instr_cost;
   }
 
   void onBlockStart(const BasicBlock *BB) override { CostAtBBStart = Cost; }
@@ -733,26 +673,6 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
       Threshold -= SingleBBBonus;
       SingleBB = false;
     }
-  }
-
-  void onInstructionAnalysisStart(const Instruction *I) override {
-    // This function is called to store the initial cost of inlining before
-    // the given instruction was assessed.
-    if (!PrintInstructionComments)
-      return;
-    auto &CostDetail = InstructionCostDetailMap[I];
-    CostDetail.CostBefore = Cost;
-    CostDetail.ThresholdBefore = Threshold;
-  }
-
-  void onInstructionAnalysisFinish(const Instruction *I) override {
-    // This function is called to find new values of cost and threshold after
-    // the instruction has been assessed.
-    if (!PrintInstructionComments)
-      return;
-    auto &CostDetail = InstructionCostDetailMap[I];
-    CostDetail.CostAfter = Cost;
-    CostDetail.ThresholdAfter = Threshold;
   }
 
   bool isCostBenefitAnalysisEnabled() {
@@ -1046,34 +966,15 @@ public:
       OptimizationRemarkEmitter *ORE = nullptr, bool BoostIndirect = true,
       bool IgnoreThreshold = false,
       function_ref<EphemeralValuesCache &(Function &)> GetEphValuesCache =
-          nullptr,
-      bool PrintInstructionComments = false)
+          nullptr)
       : CallAnalyzer(Callee, Call, TTI, GetAssumptionCache, GetBFI, GetTLI, PSI,
                      ORE, GetEphValuesCache),
         ComputeFullInlineCost(Params.ComputeFullInlineCost || ORE ||
                               isCostBenefitAnalysisEnabled()),
         Params(Params), Threshold(Params.DefaultThreshold),
         BoostIndirectCalls(BoostIndirect), IgnoreThreshold(IgnoreThreshold),
-        CostBenefitAnalysisEnabled(isCostBenefitAnalysisEnabled()),
-        PrintInstructionComments(PrintInstructionComments),
-        Writer(this) {
+        CostBenefitAnalysisEnabled(isCostBenefitAnalysisEnabled()) {
     AllowRecursiveCall = *Params.AllowRecursiveCall;
-  }
-
-  /// Annotation Writer for instruction details
-  InlineCostAnnotationWriter Writer;
-
-  void dump();
-
-  // Prints the same analysis as dump(), but its definition is not dependent
-  // on the build.
-  void print(raw_ostream &OS);
-
-  std::optional<InstructionCostDetail> getCostDetails(const Instruction *I) {
-    auto It = InstructionCostDetailMap.find(I);
-    if (It != InstructionCostDetailMap.end())
-      return It->second;
-    return std::nullopt;
   }
 
   ~InlineCostCallAnalyzer() override = default;
@@ -1109,38 +1010,6 @@ void CallAnalyzer::disableSROAForArg(AllocaInst *SROAArg) {
   onDisableSROA(SROAArg);
   EnabledSROAAllocas.erase(SROAArg);
   disableLoadElimination();
-}
-
-void InlineCostAnnotationWriter::emitInstructionAnnot(
-    const Instruction *I, formatted_raw_ostream &OS) {
-  // The cost of inlining of the given instruction is printed always.
-  // The threshold delta is printed only when it is non-zero. It happens
-  // when we decided to give a bonus at a particular instruction.
-  std::optional<InstructionCostDetail> Record = ICCA->getCostDetails(I);
-  if (!Record)
-    OS << "; No analysis for the instruction";
-  else {
-    OS << "; cost before = " << Record->CostBefore
-       << ", cost after = " << Record->CostAfter
-       << ", threshold before = " << Record->ThresholdBefore
-       << ", threshold after = " << Record->ThresholdAfter << ", ";
-    OS << "cost delta = " << Record->getCostDelta();
-    if (Record->hasThresholdChanged())
-      OS << ", threshold delta = " << Record->getThresholdDelta();
-  }
-  auto *V = ICCA->getSimplifiedValueUnchecked(const_cast<Instruction *>(I));
-  if (V) {
-    OS << ", simplified to ";
-    V->print(OS, true);
-    if (auto *VI = dyn_cast<Instruction>(V)) {
-      if (VI->getFunction() != I->getFunction())
-        OS << " (caller instruction)";
-    } else if (auto *VArg = dyn_cast<Argument>(V)) {
-      if (VArg->getParent() != I->getFunction())
-        OS << " (caller argument)";
-    }
-  }
-  OS << "\n";
 }
 
 /// If 'V' maps to a SROA candidate, disable SROA for it.
@@ -1851,7 +1720,6 @@ bool CallAnalyzer::visitCmpInst(CmpInst &I) {
       SimplifiedValues[&I] = ConstantInt::getBool(
           I.getType(),
           ICmpInst::compare(LHSOffset, RHSOffset, I.getPredicate()));
-      ++NumConstantPtrCmps;
       return true;
     }
   }
@@ -1897,7 +1765,6 @@ bool CallAnalyzer::visitSub(BinaryOperator &I) {
       Constant *CRHS = ConstantInt::get(RHS->getContext(), RHSOffset);
       if (Constant *C = ConstantExpr::getSub(CLHS, CRHS)) {
         SimplifiedValues[&I] = C;
-        ++NumConstantPtrDiffs;
         return true;
       }
     }
@@ -2396,14 +2263,9 @@ CallAnalyzer::analyzeBlock(BasicBlock *BB,
     // all of the per-instruction logic. The visit tree returns true if we
     // consumed the instruction in any way, and false if the instruction's base
     // cost should count against inlining.
-    onInstructionAnalysisStart(&I);
-
-    if (Base::visit(&I))
-      ++NumInstructionsSimplified;
-    else
+    if (!Base::visit(&I))
       onMissedSimplification();
 
-    onInstructionAnalysisFinish(&I);
     using namespace ore;
     // If the visit this instruction detected an uninlinable pattern, abort.
     InlineResult IR = InlineResult::success();
@@ -2565,8 +2427,6 @@ InlineResult CallAnalyzer::analyze() {
   for (Argument &FAI : F.args()) {
     assert(CAI != CandidateCall.arg_end());
     SimplifiedValues[&FAI] = *CAI;
-    if (isa<Constant>(*CAI))
-      ++NumConstantArgs;
 
     Value *PtrArg = *CAI;
     if (ConstantInt *C = stripAndComputeInBoundsConstantOffsets(PtrArg)) {
@@ -2581,8 +2441,6 @@ InlineResult CallAnalyzer::analyze() {
     }
     ++CAI;
   }
-  NumConstantOffsetPtrArgs = ConstantOffsetPtrs.size();
-  NumAllocaArgs = SROAArgValues.size();
 
   // Collecting the ephemeral values of `F` can be expensive, so use the
   // ephemeral values cache if available.
@@ -2680,27 +2538,6 @@ InlineResult CallAnalyzer::analyze() {
     return InlineResult::failure("stacksize");
 
   return finalizeAnalysis();
-}
-
-void InlineCostCallAnalyzer::print(raw_ostream &OS) {
-#define DEBUG_PRINT_STAT(x) OS << "      " #x ": " << x << "\n"
-  if (PrintInstructionComments)
-    F.print(OS, &Writer);
-  DEBUG_PRINT_STAT(NumConstantArgs);
-  DEBUG_PRINT_STAT(NumConstantOffsetPtrArgs);
-  DEBUG_PRINT_STAT(NumAllocaArgs);
-  DEBUG_PRINT_STAT(NumConstantPtrCmps);
-  DEBUG_PRINT_STAT(NumConstantPtrDiffs);
-  DEBUG_PRINT_STAT(NumInstructionsSimplified);
-  DEBUG_PRINT_STAT(NumInstructions);
-  DEBUG_PRINT_STAT(NumInlineAsmInstructions);
-  DEBUG_PRINT_STAT(SROACostSavings);
-  DEBUG_PRINT_STAT(SROACostSavingsLost);
-  DEBUG_PRINT_STAT(LoadEliminationCost);
-  DEBUG_PRINT_STAT(ContainsNoDuplicateCall);
-  DEBUG_PRINT_STAT(Cost);
-  DEBUG_PRINT_STAT(Threshold);
-#undef DEBUG_PRINT_STAT
 }
 
 /// Test that there are no attribute conflicts between Caller and Callee
