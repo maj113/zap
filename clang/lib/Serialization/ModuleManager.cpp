@@ -16,7 +16,6 @@
 #include "clang/Basic/LLVM.h"
 #include "clang/Serialization/InMemoryModuleCache.h"
 #include "clang/Serialization/ModuleFile.h"
-#include "clang/Serialization/PCHContainerOperations.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
@@ -152,7 +151,6 @@ AddModuleResult ModuleManager::addModule(
       return llvm::errorOrToExpected(
           FileMgr.getBufferForFile(*Entry, /*IsVolatile=*/false,
                                    /*RequiresNullTerminator=*/false,
-                                   /*MaybeLimit=*/std::nullopt,
                                    /*IsText=*/false));
     }();
 
@@ -175,7 +173,7 @@ AddModuleResult ModuleManager::addModule(
   NewModule->ModTime = ModTime;
   NewModule->Buffer = ModuleBuffer;
   // Initialize the stream.
-  NewModule->Data = PCHContainerRdr.ExtractPCH(*NewModule->Buffer);
+  NewModule->Data = NewModule->Buffer->getBuffer();
 
   // Check file properties.
   if (isModuleFileOutOfDate(Size, ModTime, ExpectedSize, ExpectedModTime,
@@ -253,9 +251,8 @@ void ModuleManager::returnVisitState(std::unique_ptr<VisitState> State) {
 }
 
 ModuleManager::ModuleManager(FileManager &FileMgr,
-                             InMemoryModuleCache &ModCache,
-                             const PCHContainerReader &PCHContainerRdr)
-    : FileMgr(FileMgr), ModCache(ModCache), PCHContainerRdr(PCHContainerRdr) {}
+                             InMemoryModuleCache &ModCache)
+    : FileMgr(FileMgr), ModCache(ModCache) {}
 
 void ModuleManager::visit(llvm::function_ref<bool(ModuleFile &M)> Visitor) {
   // If the visitation order vector is the wrong size, recompute the order.

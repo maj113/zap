@@ -48,13 +48,7 @@
 
 using namespace clang;
 
-CompilerInstance::CompilerInstance(
-    std::shared_ptr<CompilerInvocation> Invocation,
-    std::shared_ptr<PCHContainerOperations> PCHContainerOps)
-    : Invocation(std::move(Invocation)),
-      ThePCHContainerOperations(std::move(PCHContainerOps)) {
-  assert(this->Invocation && "Invocation must not be null");
-}
+CompilerInstance::CompilerInstance() = default;
 
 CompilerInstance::~CompilerInstance() {
   assert(OutputFiles.empty() && "Still output files in flight?");
@@ -114,20 +108,8 @@ std::unique_ptr<Sema> CompilerInstance::takeSema() {
 }
 
 void CompilerInstance::createVirtualFileSystem(
-    IntrusiveRefCntPtr<llvm::vfs::FileSystem> BaseFS, DiagnosticConsumer *DC) {
-  bool ShouldOwnClient = false;
-  if (!DC) {
-    DC = new DiagnosticConsumer;
-    ShouldOwnClient = true;
-  }
-
-  DiagnosticOptions DiagOpts;
-  DiagnosticsEngine Diags(DiagnosticIDs::create(), DiagOpts, DC,
-                          ShouldOwnClient);
-
-  VFS = createVFSFromCompilerInvocation(getInvocation(), Diags,
-                                        std::move(BaseFS));
-  // FIXME: Should this go into createVFSFromCompilerInvocation?
+    IntrusiveRefCntPtr<llvm::vfs::FileSystem> BaseFS) {
+  VFS = std::move(BaseFS);
   if (getFrontendOpts().ShowStats)
     VFS =
         llvm::makeIntrusiveRefCnt<llvm::vfs::TracingFileSystem>(std::move(VFS));
@@ -180,7 +162,7 @@ void CompilerInstance::createPreprocessor(TranslationUnitKind TUKind) {
   HeaderSearch *HeaderInfo =
       new HeaderSearch(getHeaderSearchOpts(), getSourceManager(),
                        getDiagnostics());
-  PP = std::make_shared<Preprocessor>(Invocation->getPreprocessorOpts(),
+  PP = std::make_unique<Preprocessor>(Invocation.getPreprocessorOpts(),
                                       getDiagnostics(), getLangOpts(),
                                       getSourceManager(), *HeaderInfo,
                                       /*IdentifierInfoLookup=*/nullptr,
@@ -189,8 +171,7 @@ void CompilerInstance::createPreprocessor(TranslationUnitKind TUKind) {
   PP->Initialize(getTarget());
 
   // Predefine macros and configure the preprocessor.
-  InitializePreprocessor(*PP, PPOpts, getPCHContainerReader(),
-                         getFrontendOpts(), getCodeGenOpts());
+  InitializePreprocessor(*PP, PPOpts, getFrontendOpts(), getCodeGenOpts());
 
   // Initialize the header search object.
   ApplyHeaderSearchOptions(PP->getHeaderSearchInfo(), getHeaderSearchOpts(),
@@ -252,7 +233,7 @@ void CompilerInstance::createPCHExternalASTSource(
       PP.getHeaderSearchInfo().getHeaderSearchOpts();
 
   auto Reader = llvm::makeIntrusiveRefCnt<ASTReader>(
-      PP, getModuleCache(), &Context, getPCHContainerReader(), getCodeGenOpts(),
+      PP, getModuleCache(), &Context, getCodeGenOpts(),
       Sysroot.empty() ? "" : Sysroot.data(), DisableValidation,
       AllowPCHWithCompilerErrors, /*AllowConfigurationMismatch*/ false,
       HSOpts.ModulesValidateSystemHeaders,
@@ -416,8 +397,7 @@ CompilerInstance::createOutputFileImpl(StringRef OutputPath, bool Binary,
     return O.takeError();
 
   O->discardOnDestroy([](llvm::Error E) { consumeError(std::move(E)); });
-  OutputFiles.push_back(std::move(*O));
-  return OutputFiles.back().createProxy();
+  return OutputFiles.push_back(std::move(*O)).createProxy();
 }
 
 // Initialization Utilities

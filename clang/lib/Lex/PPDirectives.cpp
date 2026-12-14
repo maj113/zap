@@ -887,8 +887,8 @@ OptionalFileEntryRef Preprocessor::LookupFile(
     SourceLocation FilenameLoc, StringRef Filename, bool isAngled,
     ConstSearchDirIterator FromDir, const FileEntry *FromFile,
     ConstSearchDirIterator *CurDirArg, SmallVectorImpl<char> *SearchPath,
-    SmallVectorImpl<char> *RelativePath, bool *IsMapped,
-    bool *IsFrameworkFound, bool SkipCache, bool OpenFile, bool CacheFailures) {
+    SmallVectorImpl<char> *RelativePath, bool *IsFrameworkFound,
+    bool SkipCache, bool OpenFile, bool CacheFailures) {
   ConstSearchDirIterator CurDirLocal = nullptr;
   ConstSearchDirIterator &CurDir = CurDirArg ? *CurDirArg : CurDirLocal;
 
@@ -944,7 +944,7 @@ OptionalFileEntryRef Preprocessor::LookupFile(
     ConstSearchDirIterator TmpFromDir = nullptr;
     while (OptionalFileEntryRef FE = HeaderInfo.LookupFile(
                Filename, FilenameLoc, isAngled, TmpFromDir, &TmpCurDir,
-               Includers, SearchPath, RelativePath, /*IsMapped=*/nullptr,
+               Includers, SearchPath, RelativePath,
                /*IsFrameworkFound=*/nullptr, SkipCache)) {
       // Keep looking as if this file did a #include_next.
       TmpFromDir = TmpCurDir;
@@ -961,8 +961,7 @@ OptionalFileEntryRef Preprocessor::LookupFile(
   // Do a standard file entry lookup.
   OptionalFileEntryRef FE = HeaderInfo.LookupFile(
       Filename, FilenameLoc, isAngled, FromDir, &CurDir, Includers, SearchPath,
-      RelativePath, IsMapped, IsFrameworkFound, SkipCache, OpenFile,
-      CacheFailures);
+      RelativePath, IsFrameworkFound, SkipCache, OpenFile, CacheFailures);
   if (FE)
     return FE;
 
@@ -1792,14 +1791,14 @@ void Preprocessor::HandleIncludeDirective(SourceLocation HashLoc,
 OptionalFileEntryRef Preprocessor::LookupHeaderIncludeOrImport(
     ConstSearchDirIterator *CurDir, StringRef &Filename,
     SourceLocation FilenameLoc, CharSourceRange FilenameRange,
-    const Token &FilenameTok, bool &IsFrameworkFound, bool &IsMapped,
+    const Token &FilenameTok, bool &IsFrameworkFound,
     ConstSearchDirIterator LookupFrom, const FileEntry *LookupFromFile,
     StringRef &LookupFilename, SmallVectorImpl<char> &RelativePath,
     SmallVectorImpl<char> &SearchPath, bool isAngled) {
   OptionalFileEntryRef File = LookupFile(
       FilenameLoc, LookupFilename, isAngled, LookupFrom, LookupFromFile, CurDir,
       Callbacks ? &SearchPath : nullptr, Callbacks ? &RelativePath : nullptr,
-      &IsMapped, &IsFrameworkFound);
+      &IsFrameworkFound);
   if (File)
     return File;
 
@@ -1817,7 +1816,7 @@ OptionalFileEntryRef Preprocessor::LookupHeaderIncludeOrImport(
     OptionalFileEntryRef File = LookupFile(
         FilenameLoc, LookupFilename, false, LookupFrom, LookupFromFile, CurDir,
         Callbacks ? &SearchPath : nullptr, Callbacks ? &RelativePath : nullptr,
-        &IsMapped, /*IsFrameworkFound=*/nullptr);
+        /*IsFrameworkFound=*/nullptr);
     if (File) {
       Diag(FilenameTok, diag::err_pp_file_not_found_angled_include_not_fatal)
           << Filename << 0
@@ -1846,8 +1845,7 @@ OptionalFileEntryRef Preprocessor::LookupHeaderIncludeOrImport(
     OptionalFileEntryRef File = LookupFile(
         FilenameLoc, TypoCorrectionLookupName, isAngled, LookupFrom,
         LookupFromFile, CurDir, Callbacks ? &SearchPath : nullptr,
-        Callbacks ? &RelativePath : nullptr, &IsMapped,
-        /*IsFrameworkFound=*/nullptr);
+        Callbacks ? &RelativePath : nullptr, /*IsFrameworkFound=*/nullptr);
     if (File) {
       auto Hint =
           isAngled ? FixItHint::CreateReplacement(
@@ -1946,7 +1944,6 @@ bool Preprocessor::HandleHeaderIncludeOrImport(
   }
 
   // Search include directories.
-  bool IsMapped = false;
   bool IsFrameworkFound = false;
   ConstSearchDirIterator CurDir = nullptr;
   SmallString<1024> SearchPath;
@@ -1967,7 +1964,7 @@ bool Preprocessor::HandleHeaderIncludeOrImport(
 
   OptionalFileEntryRef File = LookupHeaderIncludeOrImport(
       &CurDir, Filename, FilenameLoc, FilenameRange, FilenameTok,
-      IsFrameworkFound, IsMapped, LookupFrom, LookupFromFile,
+      IsFrameworkFound, LookupFrom, LookupFromFile,
       LookupFilename, RelativePath, SearchPath, isAngled);
 
   // Should we enter the source file? Set to Skip if the source file is known
@@ -2018,7 +2015,7 @@ bool Preprocessor::HandleHeaderIncludeOrImport(
   // Issue a diagnostic if the name of the file on disk has a different case
   // than the one we're about to open.
   const bool CheckIncludePathPortability =
-      !IsMapped && !File->getFileEntry().tryGetRealPathName().empty();
+      !File->getFileEntry().tryGetRealPathName().empty();
 
   if (CheckIncludePathPortability) {
     StringRef Name = LookupFilename;

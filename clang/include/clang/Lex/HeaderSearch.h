@@ -17,7 +17,6 @@
 #include "clang/Basic/SourceManager.h"
 #include "clang/Lex/DirectoryLookup.h"
 #include "clang/Lex/ExternalPreprocessorSource.h"
-#include "clang/Lex/HeaderMap.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/MapVector.h"
@@ -238,14 +237,6 @@ class HeaderSearch {
   unsigned AngledDirIdx = 0;
   unsigned SystemDirIdx = 0;
 
-  /// Maps HeaderMap keys to SearchDir indices. When HeaderMaps are used
-  /// heavily, SearchDirs can start with thousands of HeaderMaps, so this Index
-  /// lets us avoid scanning them all to find a match.
-  llvm::StringMap<unsigned, llvm::BumpPtrAllocator> SearchDirHeaderMapIndex;
-
-  /// The index of the first SearchDir that isn't a header map.
-  unsigned FirstNonHeaderMapSearchDirIdx = 0;
-
   /// All the preprocessor-specific data about files that are included.
   mutable llvm::MapVector<FileEntryRef, HeaderFileInfo> FileInfo;
 
@@ -259,17 +250,7 @@ class HeaderSearch {
     /// The search directory iterator that satisfied the query.
     ConstSearchDirIterator HitIt = nullptr;
 
-    /// This is non-null if the original filename was mapped to a framework
-    /// include via a headermap.
-    const char *MappedName = nullptr;
-
-    /// Default constructor -- Initialize all members with zero.
-    LookupFileCacheInfo() = default;
-
-    void reset(ConstSearchDirIterator NewStartIt) {
-      StartIt = NewStartIt;
-      MappedName = nullptr;
-    }
+    void reset(ConstSearchDirIterator NewStartIt) { StartIt = NewStartIt; }
   };
   llvm::StringMap<LookupFileCacheInfo, llvm::BumpPtrAllocator> LookupFileCache;
 
@@ -288,9 +269,6 @@ class HeaderSearch {
   /// include_alias pragma for Microsoft compatibility.
   llvm::StringMap<StringRef, llvm::BumpPtrAllocator> IncludeAliases;
 
-  /// This is a mapping from FileEntry -> HeaderMap, uniquing headermaps.
-  std::vector<std::pair<FileEntryRef, std::unique_ptr<HeaderMap>>> HeaderMaps;
-
   /// Entity used to resolve the identifier IDs of controlling
   /// macros into IdentifierInfo pointers, and keep the identifire up to date,
   /// as needed.
@@ -298,10 +276,6 @@ class HeaderSearch {
 
   /// Entity used to look up stored header file information.
   ExternalHeaderFileInfoSource *ExternalSource = nullptr;
-
-  /// Scan all of the header maps at the beginning of SearchDirs and
-  /// map their keys to the SearchDir index of their header map.
-  void indexInitialHeaderMaps();
 
 public:
   HeaderSearch(const HeaderSearchOptions &HSOpts, SourceManager &SourceMgr,
@@ -393,19 +367,15 @@ public:
   /// SearchPath at which the file was found. This only differs from the
   /// Filename for framework includes.
   ///
-  /// \param IsMapped If non-null, and the search involved header maps, set to
-  /// true.
-  ///
   /// \param IsFrameworkFound If non-null, will be set to true if a framework is
-  /// found in any of searched SearchDirs. Will be set to false if a framework
-  /// is found only through header maps. Doesn't guarantee the requested file is
-  /// found.
+  /// found in any of searched SearchDirs. Doesn't guarantee the requested file
+  /// is found.
   OptionalFileEntryRef LookupFile(
       StringRef Filename, SourceLocation IncludeLoc, bool isAngled,
       ConstSearchDirIterator FromDir, ConstSearchDirIterator *CurDir,
       ArrayRef<std::pair<OptionalFileEntryRef, DirectoryEntryRef>> Includers,
       SmallVectorImpl<char> *SearchPath, SmallVectorImpl<char> *RelativePath,
-      bool *IsMapped, bool *IsFrameworkFound, bool SkipCache = false,
+      bool *IsFrameworkFound, bool SkipCache = false,
       bool OpenFile = true, bool CacheFailures = true);
 
   /// Look up a subframework for the specified \#include file.
@@ -473,10 +443,6 @@ public:
     const HeaderFileInfo *FI = getExistingFileInfo(File);
     return FI && FI->isImport;
   }
-
-  /// This method returns a HeaderMap for the specified
-  /// FileEntry, uniquing them through the 'HeaderMaps' datastructure.
-  const HeaderMap *CreateHeaderMap(FileEntryRef FE);
 
 private:
   /// Look up the file with the specified name, diagnosing unusual errors.

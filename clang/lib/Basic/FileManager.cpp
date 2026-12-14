@@ -39,8 +39,7 @@ using namespace clang;
 
 #define DEBUG_TYPE "file-search"
 
-static void normalizeCacheKey(StringRef &Path,
-                              std::optional<std::string> &Storage) {
+static void normalizeCacheKey(StringRef &Path, SmallVectorImpl<char> &Storage) {
   using namespace llvm::sys::path;
 
   // Drop trailing separators for non-root paths so that cache keys and `stat`
@@ -54,8 +53,9 @@ static void normalizeCacheKey(StringRef &Path,
   if (is_style_windows(Style::native)) {
     if (Path.size() > 1 && Path.back() == ':' &&
         Path.equals_insensitive(root_name(Path))) {
-      Storage = Path.str() + ".";
-      Path = *Storage;
+      Storage.assign(Path.begin(), Path.end());
+      Storage.push_back('.');
+      Path = StringRef(Storage.data(), Storage.size());
     }
   }
 }
@@ -136,7 +136,7 @@ void FileManager::addAncestorsAsVirtualDirs(StringRef Path) {
   // Normalize the key for cache lookup/insert, but keep the original DirName
   // for recursive processing since normalization can create paths that don't
   // work well with parent_path() (e.g., "C:" -> "C:.").
-  std::optional<std::string> Storage;
+  SmallString<8> Storage;
   StringRef OriginalDirName = DirName;
   normalizeCacheKey(DirName, Storage);
 
@@ -171,7 +171,7 @@ void FileManager::addAncestorsAsVirtualDirs(StringRef Path) {
 
 llvm::ErrorOr<DirectoryEntryRef>
 FileManager::getDirectoryRefImpl(StringRef DirName, bool CacheFailure) {
-  std::optional<std::string> DirNameStr;
+  SmallString<8> DirNameStr;
   normalizeCacheKey(DirName, DirNameStr);
 
   ++NumDirLookups;
@@ -306,58 +306,7 @@ llvm::ErrorOr<FileEntryRef> FileManager::getFileRefImpl(StringRef Filename,
   if (!UFE)
     UFE = &makeFileEntry();
 
-  if (!Status.ExposesExternalVFSPath || Status.getName() == Filename) {
-    // Use the requested name. Set the FileEntry.
-    NamedFileEnt->second = FileEntryRef::MapValue(*UFE, DirInfo);
-  } else {
-    // Name mismatch. We need a redirect. First grab the actual entry we want
-    // to return.
-    //
-    // This redirection logic intentionally leaks the external name of a
-    // redirected file that uses 'use-external-name' in \a
-    // vfs::RedirectionFileSystem. This allows clang to report the external
-    // name to users (in diagnostics) and to tools that don't have access to
-    // the VFS (in debug info and dependency '.d' files).
-    //
-    // FIXME: This is pretty complex and has some very complicated interactions
-    // with the rest of clang. It's also inconsistent with how "real"
-    // filesystems behave and confuses parts of clang expect to see the
-    // name-as-accessed on the \a FileEntryRef.
-    //
-    // A potential plan to remove this is as follows -
-    //   - Update callers such as `HeaderSearch::findUsableModuleForHeader()`
-    //     to explicitly use the `getNameAsRequested()` rather than just using
-    //     `getName()`.
-    //   - Add a `FileManager::getExternalPath` API for explicitly getting the
-    //     remapped external filename when there is one available. Adopt it in
-    //     callers like diagnostics/deps reporting instead of calling
-    //     `getName()` directly.
-    //   - Switch the meaning of `FileEntryRef::getName()` to get the requested
-    //     name, not the external name. Once that sticks, revert callers that
-    //     want the requested name back to calling `getName()`.
-    //   - Update the VFS to always return the requested name. This could also
-    //     return the external name, or just have an API to request it
-    //     lazily. The latter has the benefit of making accesses of the
-    //     external path easily tracked, but may also require extra work than
-    //     just returning up front.
-    //   - (Optionally) Add an API to VFS to get the external filename lazily
-    //     and update `FileManager::getExternalPath()` to use it instead. This
-    //     has the benefit of making such accesses easily tracked, though isn't
-    //     necessarily required (and could cause extra work than just adding to
-    //     eg. `vfs::Status` up front).
-    auto &Redirection =
-        *SeenFileEntries
-             .insert({Status.getName(), FileEntryRef::MapValue(*UFE, DirInfo)})
-             .first;
-    assert(isa<FileEntry *>(Redirection.second->V) &&
-           "filename redirected to a non-canonical filename?");
-    assert(cast<FileEntry *>(Redirection.second->V) == UFE &&
-           "filename from getStatValue() refers to wrong file");
-
-    // Cache the redirection in the previously-inserted entry, still available
-    // in the tentative return value.
-    NamedFileEnt->second = FileEntryRef::MapValue(Redirection, DirInfo);
-  }
+  NamedFileEnt->second = FileEntryRef::MapValue(*UFE, DirInfo);
 
   FileEntryRef ReturnedRef(*NamedFileEnt);
   if (ReusingEntry) { // Already have an entry with this inode, return it.
@@ -406,13 +355,6 @@ llvm::Expected<FileEntryRef> FileManager::getSTDIN() {
   return *STDIN;
 }
 
-void FileManager::trackVFSUsage(bool Active) {
-  FS->visit([Active](llvm::vfs::FileSystem &FileSys) {
-    if (auto *RFS = dyn_cast<llvm::vfs::RedirectingFileSystem>(&FileSys))
-      RFS->setUsageTrackingActive(Active);
-  });
-}
-
 FileEntryRef FileManager::getVirtualFileRef(StringRef Filename, off_t Size,
                                             time_t ModificationTime) {
   ++NumFileLookups;
@@ -420,12 +362,8 @@ FileEntryRef FileManager::getVirtualFileRef(StringRef Filename, off_t Size,
   // See if there is already an entry in the map for an existing file.
   auto &NamedFileEnt = *SeenFileEntries.insert(
       {Filename, std::errc::no_such_file_or_directory}).first;
-  if (NamedFileEnt.second) {
-    FileEntryRef::MapValue Value = *NamedFileEnt.second;
-    if (LLVM_LIKELY(isa<FileEntry *>(Value.V)))
-      return FileEntryRef(NamedFileEnt);
-    return FileEntryRef(*cast<const FileEntryRef::MapEntry *>(Value.V));
-  }
+  if (NamedFileEnt.second)
+    return FileEntryRef(NamedFileEnt);
 
   // We've not seen this before, or the file is cached as non-existent.
   ++NumFileCacheMisses;
@@ -495,12 +433,8 @@ OptionalFileEntryRef FileManager::getBypassFile(FileEntryRef VF) {
   if (getStatValue(VF.getName(), Status, /*isFile=*/true, /*F=*/nullptr))
     return std::nullopt;
 
-  if (!SeenBypassFileEntries)
-    SeenBypassFileEntries = std::make_unique<
-        llvm::StringMap<llvm::ErrorOr<FileEntryRef::MapValue>>>();
-
   // If we've already bypassed just use the existing one.
-  auto Insertion = SeenBypassFileEntries->insert(
+  auto Insertion = SeenBypassFileEntries.insert(
       {VF.getName(), std::errc::no_such_file_or_directory});
   if (!Insertion.second)
     return FileEntryRef(*Insertion.first);
@@ -558,17 +492,13 @@ void FileManager::fillRealPathName(FileEntry *UFE, llvm::StringRef FileName) {
 
 llvm::ErrorOr<std::unique_ptr<llvm::MemoryBuffer>>
 FileManager::getBufferForFile(FileEntryRef FE, bool isVolatile,
-                              bool RequiresNullTerminator,
-                              std::optional<int64_t> MaybeLimit, bool IsText) {
+                              bool RequiresNullTerminator, bool IsText) {
   const FileEntry *Entry = &FE.getFileEntry();
   // If the content is living on the file entry, return a reference to it.
   if (Entry->Content)
     return llvm::MemoryBuffer::getMemBuffer(Entry->Content->getMemBufferRef());
 
   uint64_t FileSize = Entry->getSize();
-
-  if (MaybeLimit)
-    FileSize = *MaybeLimit;
 
   // If there's a high enough chance that the file have changed since we
   // got its size, force a stat before opening it.
@@ -621,24 +551,23 @@ static StringRef listingKey(StringRef Name, SmallVectorImpl<char> &Storage) {
   return StringRef(Storage.data(), Storage.size());
 }
 
-std::optional<const FileManager::ListedEntry *>
-FileManager::lookUpListing(StringRef Path, StringRef &RealDir) {
+bool FileManager::lookUpListing(StringRef Path, StringRef &RealDir,
+                                const ListedEntry *&Entry) {
   StringRef Dir = llvm::sys::path::parent_path(Path);
   if (Dir.empty())
-    return std::nullopt;
+    return false;
   auto It = Listings.find(Dir);
   if (It == Listings.end() || !It->second.Usable)
-    return std::nullopt;
+    return false;
   SmallString<64> KeyStorage;
   StringRef Key = listingKey(llvm::sys::path::filename(Path), KeyStorage);
   if (Key.empty())
-    return std::nullopt;
+    return false;
   const DirectoryListing &Listing = It->second;
   RealDir = Listing.RealPath;
-  auto Entry = Listing.Entries.find(Key);
-  if (Entry == Listing.Entries.end())
-    return nullptr;
-  return &Entry->second;
+  auto Found = Listing.Entries.find(Key);
+  Entry = Found == Listing.Entries.end() ? nullptr : &Found->second;
+  return true;
 }
 
 void FileManager::noteMissingPath(StringRef Path) {
@@ -702,14 +631,14 @@ std::error_code FileManager::getStatValue(StringRef Path,
 #ifdef _WIN32
   if (UseListing && ListsFS) {
     StringRef RealDir;
-    if (std::optional<const ListedEntry *> Entry =
-            lookUpListing(Path, RealDir)) {
-      if (!*Entry)
+    const ListedEntry *Entry;
+    if (lookUpListing(Path, RealDir, Entry)) {
+      if (!Entry)
         return std::make_error_code(std::errc::no_such_file_or_directory);
-      Listed = (*Entry)->Status;
+      Listed = Entry->Status;
       if (!RealDir.empty()) {
         RealName = RealDir;
-        llvm::sys::path::append(RealName, (*Entry)->Name);
+        llvm::sys::path::append(RealName, Entry->Name);
       }
     }
   }

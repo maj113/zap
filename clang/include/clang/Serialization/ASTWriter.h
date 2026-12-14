@@ -23,7 +23,6 @@
 #include "clang/Sema/SemaConsumer.h"
 #include "clang/Serialization/ASTBitCodes.h"
 #include "clang/Serialization/ASTDeserializationListener.h"
-#include "clang/Serialization/PCHContainerOperations.h"
 #include "clang/Serialization/SourceLocationEncoding.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
@@ -764,6 +763,13 @@ private:
   void AddedStaticLocalNumbers(const Decl *D, unsigned) override;
   void AddedAnonymousNamespace(const TranslationUnitDecl *,
                                NamespaceDecl *AnonNamespace) override;
+};
+
+/// The serialized AST of a precompiled header, complete once the generator
+/// has written it without errors (or with them allowed).
+struct PCHBuffer {
+  llvm::SmallVector<char, 0> Data;
+  bool IsComplete;
 };
 
 /// AST and semantic-analysis consumer that generates a

@@ -48,9 +48,10 @@ using llvm::MemoryBuffer;
 
 #define DEBUG_TYPE "source-manager"
 
-static SrcMgr::ContentCache *cloneContentCache(llvm::BumpPtrAllocator &Alloc,
-                                               const ContentCache &Other) {
-  auto *Clone = new (Alloc.Allocate<ContentCache>()) ContentCache;
+static SrcMgr::ContentCache *
+cloneContentCache(llvm::StableArray<ContentCache> &Caches,
+                  const ContentCache &Other) {
+  auto *Clone = &Caches.emplace_back();
   Clone->OrigEntry = Other.OrigEntry;
   Clone->ContentsEntry = Other.ContentsEntry;
   Clone->Filename = Other.Filename;
@@ -197,7 +198,7 @@ unsigned LineTableInfo::getLineTableFilenameID(StringRef Name) {
 void LineTableInfo::AddLineNote(FileID FID, unsigned Offset, unsigned LineNo,
                                 int FilenameID, unsigned EntryExit,
                                 SrcMgr::CharacteristicKind FileKind) {
-  std::vector<LineEntry> &Entries = LineEntries[FID];
+  llvm::SmallVector<LineEntry, 0> &Entries = LineEntries[FID];
 
   assert((Entries.empty() || Entries.back().FileOffset < Offset) &&
          "Adding line entries out of order!");
@@ -233,7 +234,7 @@ void LineTableInfo::AddLineNote(FileID FID, unsigned Offset, unsigned LineNo,
 /// it.  If there is no line entry before Offset in FID, return null.
 const LineEntry *LineTableInfo::FindNearestLineEntry(FileID FID,
                                                      unsigned Offset) {
-  const std::vector<LineEntry> &Entries = LineEntries[FID];
+  const llvm::SmallVector<LineEntry, 0> &Entries = LineEntries[FID];
   assert(!Entries.empty() && "No #line entries for this FID after all!");
 
   // It is very common for the query to be after the last #line, check this
@@ -242,7 +243,7 @@ const LineEntry *LineTableInfo::FindNearestLineEntry(FileID FID,
     return &Entries.back();
 
   // Do a binary search to find the maximal element that is still before Offset.
-  std::vector<LineEntry>::const_iterator I = llvm::upper_bound(Entries, Offset);
+  const LineEntry *I = llvm::upper_bound(Entries, Offset);
   if (I == Entries.begin())
     return nullptr;
   return &*--I;
@@ -250,9 +251,8 @@ const LineEntry *LineTableInfo::FindNearestLineEntry(FileID FID,
 
 /// Add a new line entry that has already been encoded into
 /// the internal representation of the line table.
-void LineTableInfo::AddEntry(FileID FID,
-                             const std::vector<LineEntry> &Entries) {
-  LineEntries[FID] = Entries;
+void LineTableInfo::AddEntry(FileID FID, llvm::ArrayRef<LineEntry> Entries) {
+  LineEntries[FID].assign(Entries.begin(), Entries.end());
 }
 
 /// getLineTableFilenameID - Return the uniqued ID for the specified filename.
@@ -308,39 +308,9 @@ SourceManager::SourceManager(DiagnosticsEngine &Diag, FileManager &FileMgr,
   Diag.setSourceManager(this);
 }
 
-SourceManager::~SourceManager() {
-  // Delete FileEntry objects corresponding to content caches.  Since the actual
-  // content cache objects are bump pointer allocated, we just have to run the
-  // dtors, but we call the deallocate method for completeness.
-  for (unsigned i = 0, e = MemBufferInfos.size(); i != e; ++i) {
-    if (MemBufferInfos[i]) {
-      MemBufferInfos[i]->~ContentCache();
-      ContentCacheAlloc.Deallocate(MemBufferInfos[i]);
-    }
-  }
-  for (auto I = FileInfos.begin(), E = FileInfos.end(); I != E; ++I) {
-    if (I->second) {
-      I->second->~ContentCache();
-      ContentCacheAlloc.Deallocate(I->second);
-    }
-  }
-  for (unsigned i = 0, e = FileIDContentCaches.size(); i != e; ++i) {
-    if (FileIDContentCaches[i]) {
-      FileIDContentCaches[i]->~ContentCache();
-      ContentCacheAlloc.Deallocate(FileIDContentCaches[i]);
-    }
-  }
-}
+SourceManager::~SourceManager() = default;
 
 void SourceManager::clearIDTables() {
-  for (unsigned i = 0, e = FileIDContentCaches.size(); i != e; ++i) {
-    if (FileIDContentCaches[i]) {
-      FileIDContentCaches[i]->~ContentCache();
-      ContentCacheAlloc.Deallocate(FileIDContentCaches[i]);
-    }
-  }
-  FileIDContentCaches.clear();
-
   MainFileID = FileID();
   LocalSLocEntryTable.clear();
   LocalLocOffsetTable.clear();
@@ -373,9 +343,7 @@ ContentCache &SourceManager::getOrCreateContentCache(FileEntryRef FileEnt,
     return *Entry;
 
   // Nope, create a new Cache entry.
-  Entry = ContentCacheAlloc.Allocate<ContentCache>();
-
-  new (Entry) ContentCache(FileEnt);
+  Entry = &ContentCaches.emplace_back(FileEnt);
 
   Entry->IsFileVolatile = UserFilesAreVolatile && !isSystemFile;
   Entry->IsTransient = FilesAreTransient;
@@ -388,12 +356,10 @@ ContentCache &SourceManager::getOrCreateContentCache(FileEntryRef FileEnt,
 /// This does no caching.
 ContentCache &SourceManager::createMemBufferContentCache(
     std::unique_ptr<llvm::MemoryBuffer> Buffer) {
-  // Add a new ContentCache to the MemBufferInfos list and return it.
-  ContentCache *Entry = ContentCacheAlloc.Allocate<ContentCache>();
-  new (Entry) ContentCache();
-  MemBufferInfos.push_back(Entry);
-  Entry->setBuffer(std::move(Buffer));
-  return *Entry;
+  ContentCache &Entry = ContentCaches.emplace_back();
+  ++NumMemBufferInfos;
+  Entry.setBuffer(std::move(Buffer));
+  return Entry;
 }
 
 const SrcMgr::SLocEntry &SourceManager::loadSLocEntry(unsigned Index,
@@ -409,11 +375,10 @@ SrcMgr::SLocEntry &SourceManager::loadSLocEntry(unsigned Index, bool *Invalid) {
     // If the file of the SLocEntry changed we could still have loaded it.
     if (!SLocEntryLoaded[Index]) {
       // Try to recover; create a SLocEntry so the rest of clang can handle it.
-      if (!FakeSLocEntryForRecovery)
-        FakeSLocEntryForRecovery = std::make_unique<SLocEntry>(SLocEntry::get(
-            0, FileInfo::get(SourceLocation(), getFakeContentCacheForRecovery(),
-                             SrcMgr::C_User, "")));
-      return *FakeSLocEntryForRecovery;
+      FakeSLocEntryForRecovery = SLocEntry::get(
+          0, FileInfo::get(SourceLocation(), getFakeContentCacheForRecovery(),
+                           SrcMgr::C_User, ""));
+      return FakeSLocEntryForRecovery;
     }
   }
 
@@ -441,21 +406,15 @@ SourceManager::AllocateLoadedSLocEntries(unsigned NumSLocEntries,
 /// As part of recovering from missing or changed content, produce a
 /// fake, non-empty buffer.
 llvm::MemoryBufferRef SourceManager::getFakeBufferForRecovery() const {
-  if (!FakeBufferForRecovery)
-    FakeBufferForRecovery =
-        llvm::MemoryBuffer::getMemBuffer("<<<INVALID BUFFER>>");
-
-  return *FakeBufferForRecovery;
+  return llvm::MemoryBufferRef("<<<INVALID BUFFER>>", "");
 }
 
 /// As part of recovering from missing or changed content, produce a
 /// fake content cache.
 SrcMgr::ContentCache &SourceManager::getFakeContentCacheForRecovery() const {
-  if (!FakeContentCacheForRecovery) {
-    FakeContentCacheForRecovery = std::make_unique<SrcMgr::ContentCache>();
-    FakeContentCacheForRecovery->setUnownedBuffer(getFakeBufferForRecovery());
-  }
-  return *FakeContentCacheForRecovery;
+  if (!FakeContentCacheForRecovery.getBufferIfLoaded())
+    FakeContentCacheForRecovery.setUnownedBuffer(getFakeBufferForRecovery());
+  return FakeContentCacheForRecovery;
 }
 
 /// Returns the previous in-order FileID or an invalid FileID if there
@@ -512,9 +471,8 @@ FileID SourceManager::createFileID(FileEntryRef SourceFile,
   StringRef Filename = SourceFile.getName();
 
   if (IR.OrigEntry && !IR.OrigEntry->isSameRef(SourceFile)) {
-    Cache = cloneContentCache(ContentCacheAlloc, IR);
+    Cache = cloneContentCache(ContentCaches, IR);
     Cache->OrigEntry = SourceFile;
-    FileIDContentCaches.push_back(Cache);
   }
 
   // If this is a named pipe, immediately load the buffer to ensure subsequent
@@ -1823,7 +1781,7 @@ SourceManager::isInTheSameTranslationUnit(FileIDAndOffset &LOffs,
 
 void SourceManager::PrintStats() const {
   llvm::errs() << "\n*** Source Manager Stats:\n";
-  llvm::errs() << FileInfos.size() << " files mapped, " << MemBufferInfos.size()
+  llvm::errs() << FileInfos.size() << " files mapped, " << NumMemBufferInfos
                << " mem buffers mapped.\n";
   llvm::errs() << LocalSLocEntryTable.size() << " local SLocEntries allocated ("
                << LocalSLocEntryTable.size() * sizeof(SrcMgr::SLocEntry)

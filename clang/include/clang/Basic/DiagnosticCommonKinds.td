@@ -319,13 +319,12 @@ def note_file_sloc_usage : Note<
 def note_file_misc_sloc_usage : Note<
   "%0 additional files entered using a total of %1B (%human1B) of space">;
 
-// Modules
-def err_module_format_unhandled : Error<
-  "no handler registered for module format '%0'">, DefaultFatal;
-
 // Poison system directories.
 def warn_poison_system_directories : Warning <
   "include location '%0' is unsafe for cross-compilation">,
   InGroup<DiagGroup<"poison-system-directories">>, DefaultIgnore;
+
+def err_header_map_unsupported : Error<
+  "header map '%0' is not supported in Zap">;
 
 }

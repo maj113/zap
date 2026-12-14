@@ -97,12 +97,6 @@ public:
   /// etc.).
   std::string ResourceDir;
 
-  /// The module/pch container format.
-  std::string ModuleFormat;
-
-  /// The set of user-provided virtual filesystem overlay files.
-  std::vector<std::string> VFSOverlayFiles;
-
   /// Include the compiler builtin includes.
   LLVM_PREFERRED_TYPE(bool)
   unsigned UseBuiltinIncludes : 1;
@@ -157,7 +151,7 @@ public:
   unsigned ModulesSkipPragmaDiagnosticMappings : 1;
 
   HeaderSearchOptions(StringRef _Sysroot = "/")
-      : Sysroot(_Sysroot), ModuleFormat("raw"), UseBuiltinIncludes(true),
+      : Sysroot(_Sysroot), UseBuiltinIncludes(true),
         UseStandardSystemIncludes(true), UseStandardCXXIncludes(true),
         UseLibcxx(false), Verbose(false), ModulesValidateSystemHeaders(false),
         ModulesForceValidateUserHeaders(true),
@@ -178,10 +172,6 @@ public:
   /// header.
   void AddSystemHeaderPrefix(StringRef Prefix, bool IsSystemHeader) {
     SystemHeaderPrefixes.emplace_back(Prefix, IsSystemHeader);
-  }
-
-  void AddVFSOverlayFile(StringRef Name) {
-    VFSOverlayFiles.push_back(std::string(Name));
   }
 };
 

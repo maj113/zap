@@ -78,10 +78,9 @@ static void AddImplicitIncludeMacros(MacroBuilder &Builder, StringRef File) {
 /// Add an implicit \#include using the original file used to generate
 /// a PCH file.
 static void AddImplicitIncludePCH(MacroBuilder &Builder, Preprocessor &PP,
-                                  const PCHContainerReader &PCHContainerRdr,
                                   StringRef ImplicitIncludePCH) {
   std::string OriginalFile = ASTReader::getOriginalSourceFile(
-      std::string(ImplicitIncludePCH), PP.getFileManager(), PCHContainerRdr,
+      std::string(ImplicitIncludePCH), PP.getFileManager(),
       PP.getDiagnostics());
   if (OriginalFile.empty())
     return;
@@ -1170,7 +1169,6 @@ static void InitializePGOProfileMacros(const CodeGenOptions &CodeGenOpts,
 /// environment ready to process a single file.
 void clang::InitializePreprocessor(Preprocessor &PP,
                                    const PreprocessorOptions &InitOpts,
-                                   const PCHContainerReader &PCHContainerRdr,
                                    const FrontendOptions &FEOpts,
                                    const CodeGenOptions &CodeGenOpts) {
   const LangOptions &LangOpts = PP.getLangOpts();
@@ -1227,8 +1225,7 @@ void clang::InitializePreprocessor(Preprocessor &PP,
 
   // Process -include-pch/-include-pth directives.
   if (!InitOpts.ImplicitPCHInclude.empty())
-    AddImplicitIncludePCH(Builder, PP, PCHContainerRdr,
-                          InitOpts.ImplicitPCHInclude);
+    AddImplicitIncludePCH(Builder, PP, InitOpts.ImplicitPCHInclude);
 
   // Process -include directives.
   for (unsigned i = 0, e = InitOpts.Includes.size(); i != e; ++i)

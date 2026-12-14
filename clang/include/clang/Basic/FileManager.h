@@ -104,11 +104,8 @@ class FileManager : public RefCountedBase<FileManager> {
       SeenFileEntries;
 
   /// A mirror of SeenFileEntries to give fake answers for getBypassFile().
-  ///
-  /// Don't bother hooking up a BumpPtrAllocator. This should be rarely used,
-  /// and only on error paths.
-  std::unique_ptr<llvm::StringMap<llvm::ErrorOr<FileEntryRef::MapValue>>>
-      SeenBypassFileEntries;
+  llvm::StringMap<llvm::ErrorOr<FileEntryRef::MapValue>, llvm::Arena &>
+      SeenBypassFileEntries{Storage};
 
   /// The file entry for stdin, if it has been accessed through the FileManager.
   OptionalFileEntryRef STDIN;
@@ -150,10 +147,10 @@ class FileManager : public RefCountedBase<FileManager> {
   /// Whether FS is the real file system the listings read.
   bool ListsFS = false;
 
-  /// What Path's directory listing says of it: absent (null), or present
-  /// (its entry). std::nullopt when there is no listing to ask.
-  std::optional<const ListedEntry *> lookUpListing(StringRef Path,
-                                                   StringRef &RealDir);
+  /// Whether a directory listing answers for Path: then Entry is its entry,
+  /// or null when the listing says it is absent.
+  bool lookUpListing(StringRef Path, StringRef &RealDir,
+                     const ListedEntry *&Entry);
   /// Counts a lookup of Path that missed, and reads its directory after two.
   void noteMissingPath(StringRef Path);
 #endif
@@ -225,10 +222,7 @@ public:
 
   /// Lookup, cache, and verify the specified file (real or virtual). Return the
   /// reference to the file entry together with the exact path that was used to
-  /// access a file by a particular call to getFileRef. If the underlying VFS is
-  /// a redirecting VFS that uses external file names, the returned FileEntryRef
-  /// will use the external name instead of the filename that was passed to this
-  /// method.
+  /// access a file by a particular call to getFileRef.
   ///
   /// This returns a \c std::error_code if there was an error loading the file,
   /// or a \c FileEntryRef otherwise.
@@ -273,10 +267,6 @@ public:
   llvm::IntrusiveRefCntPtr<llvm::vfs::FileSystem>
   getVirtualFileSystemPtr() const;
 
-  /// Enable or disable tracking of VFS usage. Used to not track full header
-  /// search and implicit modulemap lookup.
-  void trackVFSUsage(bool Active);
-
   /// Retrieve a file entry for a "virtual" file that acts as
   /// if there were a file with the given name on disk.
   ///
@@ -301,17 +291,13 @@ public:
   /// treated as binary.
   llvm::ErrorOr<std::unique_ptr<llvm::MemoryBuffer>>
   getBufferForFile(FileEntryRef Entry, bool isVolatile = false,
-                   bool RequiresNullTerminator = true,
-                   std::optional<int64_t> MaybeLimit = std::nullopt,
-                   bool IsText = true);
+                   bool RequiresNullTerminator = true, bool IsText = true);
   llvm::ErrorOr<std::unique_ptr<llvm::MemoryBuffer>>
   getBufferForFile(StringRef Filename, bool isVolatile = false,
                    bool RequiresNullTerminator = true,
-                   std::optional<int64_t> MaybeLimit = std::nullopt,
                    bool IsText = true) const {
-    return getBufferForFileImpl(Filename,
-                                /*FileSize=*/MaybeLimit.value_or(-1),
-                                isVolatile, RequiresNullTerminator, IsText);
+    return getBufferForFileImpl(Filename, /*FileSize=*/-1, isVolatile,
+                                RequiresNullTerminator, IsText);
   }
 
 private:

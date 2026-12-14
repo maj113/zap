@@ -956,11 +956,6 @@ void ASTWriter::writeUnhashedControlBlock(Preprocessor &PP) {
       Record.push_back(HSOpts.SystemHeaderPrefixes[I].IsSystemHeader);
     }
 
-    // VFS overlay files.
-    Record.push_back(HSOpts.VFSOverlayFiles.size());
-    for (StringRef VFSOverlayFile : HSOpts.VFSOverlayFiles)
-      AddString(VFSOverlayFile, Record);
-
     Stream.EmitRecord(HEADER_SEARCH_PATHS, Record);
   }
 
@@ -1322,14 +1317,10 @@ void ASTWriter::WriteInputFiles(SourceManager &SourceMgr) {
     // Emit size/modification time for this file.
     // And whether this file was overridden.
     {
-      SmallString<128> NameAsRequested = Entry.File.getNameAsRequested();
+      // The name as requested; the empty external name that follows it
+      // would be a redirected one.
       SmallString<128> Name = Entry.File.getName();
-
-      PreparePathForOutput(NameAsRequested);
       PreparePathForOutput(Name);
-
-      if (Name == NameAsRequested)
-        Name.clear();
 
       RecordData::value_type Record[] = {
           INPUT_FILE,
@@ -1339,10 +1330,9 @@ void ASTWriter::WriteInputFiles(SourceManager &SourceMgr) {
           Entry.BufferOverridden,
           Entry.IsTransient,
           Entry.IsTopLevel,
-          NameAsRequested.size()};
+          Name.size()};
 
-      Stream.EmitRecordWithBlob(IFAbbrevCode, Record,
-                                (NameAsRequested + Name).str());
+      Stream.EmitRecordWithBlob(IFAbbrevCode, Record, Name);
     }
 
     // Emit content hash for this file.
@@ -1764,13 +1754,18 @@ void ASTWriter::WriteSourceManagerBlock(SourceManager &SourceMgr) {
 
     Record.clear();
 
+    // The local files with line entries, in FileID order.
+    SmallVector<FileID, 16> Files;
+    for (const auto &L : LineTable)
+      if (L.first.ID >= 0)
+        Files.push_back(L.first);
+    llvm::sort(Files);
+
     // Emit the needed file names.
     llvm::DenseMap<int, int> FilenameMap;
     FilenameMap[-1] = -1; // For unspecified filenames.
-    for (const auto &L : LineTable) {
-      if (L.first.ID < 0)
-        continue;
-      for (auto &LE : L.second) {
+    for (FileID FID : Files) {
+      for (const LineEntry &LE : LineTable.getEntries(FID)) {
         if (FilenameMap.insert(std::make_pair(LE.FilenameID,
                                               FilenameMap.size() - 1)).second)
           AddPath(LineTable.getFilename(LE.FilenameID), Record);
@@ -1779,16 +1774,13 @@ void ASTWriter::WriteSourceManagerBlock(SourceManager &SourceMgr) {
     Record.push_back(0);
 
     // Emit the line entries
-    for (const auto &L : LineTable) {
-      // Only emit entries for local files.
-      if (L.first.ID < 0)
-        continue;
-
-      AddFileID(L.first, Record);
+    for (FileID FID : Files) {
+      AddFileID(FID, Record);
 
       // Emit the line entries
-      Record.push_back(L.second.size());
-      for (const auto &LE : L.second) {
+      ArrayRef<LineEntry> Entries = LineTable.getEntries(FID);
+      Record.push_back(Entries.size());
+      for (const LineEntry &LE : Entries) {
         Record.push_back(LE.FileOffset);
         Record.push_back(LE.LineNo);
         Record.push_back(FilenameMap[LE.FilenameID]);

@@ -19,7 +19,6 @@
 #include "clang/Basic/LLVM.h"
 #include "llvm/ADT/DenseMapInfo.h"
 #include "llvm/ADT/Hashing.h"
-#include "llvm/ADT/PointerUnion.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/ErrorOr.h"
@@ -59,20 +58,10 @@ class FileEntry;
 /// accessed by the FileManager's client.
 class FileEntryRef {
 public:
-  /// The name of this FileEntry. If a VFS uses 'use-external-name', this is
-  /// the redirected name. See getRequestedName().
-  StringRef getName() const { return getBaseMapEntry().first(); }
+  /// The name of this FileEntry, as the client requested it.
+  StringRef getName() const { return ME->first(); }
 
-  /// The name of this FileEntry, as originally requested without applying any
-  /// remappings for VFS 'use-external-name'.
-  ///
-  /// FIXME: this should be the semantics of getName(). See comment in
-  /// FileManager::getFileRef().
-  StringRef getNameAsRequested() const { return ME->first(); }
-
-  const FileEntry &getFileEntry() const {
-    return *cast<FileEntry *>(getBaseMapEntry().second->V);
-  }
+  const FileEntry &getFileEntry() const { return *ME->second->FE; }
 
   // This function is used if the buffer size needs to be increased
   // due to potential z/OS EBCDIC -> UTF-8 conversion
@@ -122,19 +111,13 @@ public:
 
   /// Type stored in the StringMap.
   struct MapValue {
-    /// The pointer at another MapEntry is used when the FileManager should
-    /// silently forward from one name to another, which occurs in Redirecting
-    /// VFSs that use external names. In that case, the \c FileEntryRef
-    /// returned by the \c FileManager will have the external name, and not the
-    /// name that was used to lookup the file.
-    llvm::PointerUnion<FileEntry *, const MapEntry *> V;
+    FileEntry *FE;
 
     /// Directory the file was found in.
     DirectoryEntryRef Dir;
 
     MapValue() = delete;
-    MapValue(FileEntry &FE, DirectoryEntryRef Dir) : V(&FE), Dir(Dir) {}
-    MapValue(MapEntry &ME, DirectoryEntryRef Dir) : V(&ME), Dir(Dir) {}
+    MapValue(FileEntry &FE, DirectoryEntryRef Dir) : FE(&FE), Dir(Dir) {}
   };
 
   /// Check if RHS referenced the file in exactly the same way.
@@ -162,20 +145,12 @@ public:
   FileEntryRef() = delete;
   explicit FileEntryRef(const MapEntry &ME) : ME(&ME) {
     assert(ME.second && "Expected payload");
-    assert(ME.second->V && "Expected non-null");
+    assert(ME.second->FE && "Expected non-null");
   }
 
   /// Expose the underlying MapEntry to simplify packing in a PointerIntPair or
   /// PointerUnion and allow construction in Optional.
   const clang::FileEntryRef::MapEntry &getMapEntry() const { return *ME; }
-
-  /// Retrieve the base MapEntry after redirects.
-  const MapEntry &getBaseMapEntry() const {
-    const MapEntry *Base = ME;
-    while (const auto *Next = dyn_cast<const MapEntry *>(Base->second->V))
-      Base = Next;
-    return *Base;
-  }
 
 private:
   friend class FileMgr::MapEntryOptionalStorage<FileEntryRef>;
@@ -339,7 +314,7 @@ bool FileEntryRef::isDeviceFile() const {
 void FileEntryRef::closeFile() const { getFileEntry().closeFile(); }
 
 void FileEntryRef::updateFileEntryBufferSize(unsigned BufferSize) {
-  cast<FileEntry *>(getBaseMapEntry().second->V)->setSize(BufferSize);
+  ME->second->FE->setSize(BufferSize);
 }
 
 } // end namespace clang
