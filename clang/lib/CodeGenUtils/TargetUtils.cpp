@@ -8,15 +8,10 @@
 
 #include "clang/CodeGenUtils/TargetUtils.h"
 #include "clang/AST/Attr.h"
-#include "clang/AST/Decl.h"
 #include "clang/AST/Type.h"
-#include "clang/Basic/AddressSpaces.h"
 #include "clang/Basic/Builtins.h"
 #include "clang/Basic/TargetBuiltins.h"
 #include "clang/Basic/TargetInfo.h"
-#include "llvm/ADT/APFloat.h"
-#include "llvm/ADT/DenseMap.h"
-#include "llvm/TargetParser/Triple.h"
 
 namespace clang::CodeGenUtils {
 

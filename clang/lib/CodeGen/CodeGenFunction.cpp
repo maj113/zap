@@ -43,7 +43,6 @@
 #include "llvm/IR/MDBuilder.h"
 #include "llvm/Support/SaveAndRestore.h"
 #include "llvm/Support/SipHash.h"
-#include "llvm/Support/xxhash.h"
 #include "llvm/Transforms/Utils/PromoteMemToReg.h"
 #include <optional>
 
