@@ -361,56 +361,6 @@ void ConstantHoistingPass::collectConstantCandidates(
   }
 }
 
-/// Record constant GEP expression for instruction Inst at operand index Idx.
-void ConstantHoistingPass::collectConstantCandidates(
-    ConstCandMapType &ConstCandMap, Instruction *Inst, unsigned Idx,
-    ConstantExpr *ConstExpr) {
-  // TODO: Handle vector GEPs
-  if (ConstExpr->getType()->isVectorTy())
-    return;
-
-  GlobalVariable *BaseGV = dyn_cast<GlobalVariable>(ConstExpr->getOperand(0));
-  if (!BaseGV)
-    return;
-
-  // Get offset from the base GV.
-  PointerType *GVPtrTy = cast<PointerType>(BaseGV->getType());
-  IntegerType *OffsetTy = DL->getIndexType(*Ctx, GVPtrTy->getAddressSpace());
-  APInt Offset(DL->getTypeSizeInBits(OffsetTy), /*val*/ 0, /*isSigned*/ true);
-  auto *GEPO = cast<GEPOperator>(ConstExpr);
-
-  // TODO: If we have a mix of inbounds and non-inbounds GEPs, then basing a
-  // non-inbounds GEP on an inbounds GEP is potentially incorrect. Restrict to
-  // inbounds GEP for now -- alternatively, we could drop inbounds from the
-  // constant expression,
-  if (!GEPO->isInBounds())
-    return;
-
-  if (!GEPO->accumulateConstantOffset(*DL, Offset))
-    return;
-
-  if (!Offset.isIntN(32))
-    return;
-
-  // A constant GEP expression that has a GlobalVariable as base pointer is
-  // usually lowered to a load from constant pool. Such operation is unlikely
-  // to be cheaper than compute it by <Base + Offset>, which can be lowered to
-  // an ADD instruction or folded into Load/Store instruction.
-  InstructionCost Cost =
-      TTI->getIntImmCostInst(Instruction::Add, 1, Offset, OffsetTy,
-                             TargetTransformInfo::TCK_SizeAndLatency, Inst);
-  ConstCandVecType &ExprCandVec = ConstGEPCandMap[BaseGV];
-  ConstPtrUnionType Cand = ConstExpr;
-  auto [Itr, Inserted] = ConstCandMap.try_emplace(Cand);
-  if (Inserted) {
-    ExprCandVec.push_back(ConstantCandidate(
-        ConstantInt::get(Type::getInt32Ty(*Ctx), Offset.getLimitedValue()),
-        ConstExpr));
-    Itr->second = ExprCandVec.size() - 1;
-  }
-  ExprCandVec[Itr->second].addUser(Inst, Idx, Cost.getValue());
-}
-
 /// Check the operand for instruction Inst at index Idx.
 void ConstantHoistingPass::collectConstantCandidates(
     ConstCandMapType &ConstCandMap, Instruction *Inst, unsigned Idx) {
