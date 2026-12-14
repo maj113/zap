@@ -4047,7 +4047,7 @@ static bool CheckVectorElementsTraitOperandType(Sema &S, QualType T,
     if (T->isSVESizelessBuiltinType()) {
       llvm::StringMap<bool> CallerFeatureMap;
       S.Context.getFunctionFeatureMap(CallerFeatureMap, FD);
-      return S.ARM().checkSVETypeSupport(T, Loc, FD, CallerFeatureMap);
+      return S.ARM().checkSVETypeSupport(T, Loc, CallerFeatureMap);
     }
   }
 
@@ -8523,20 +8523,6 @@ ExprResult Sema::ActOnConditionalOp(SourceLocation QuestionLoc,
   return new (Context) BinaryConditionalOperator(
       commonExpr, opaqueValue, Cond.get(), LHS.get(), RHS.get(), QuestionLoc,
       ColonLoc, result, VK, OK);
-}
-
-bool Sema::IsInvalidSMECallConversion(QualType FromType, QualType ToType) {
-  unsigned FromAttributes = 0, ToAttributes = 0;
-  if (const auto *FromFn =
-          dyn_cast<FunctionProtoType>(Context.getCanonicalType(FromType)))
-    FromAttributes =
-        FromFn->getAArch64SMEAttributes() & FunctionType::SME_AttributeMask;
-  if (const auto *ToFn =
-          dyn_cast<FunctionProtoType>(Context.getCanonicalType(ToType)))
-    ToAttributes =
-        ToFn->getAArch64SMEAttributes() & FunctionType::SME_AttributeMask;
-
-  return FromAttributes != ToAttributes;
 }
 
 // checkPointerTypesForAssignment - This is a very tricky routine (despite

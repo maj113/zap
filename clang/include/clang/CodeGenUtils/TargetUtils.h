@@ -14,7 +14,6 @@
 #ifndef LLVM_CLANG_CODEGENUTILS_TARGETUTILS_H
 #define LLVM_CLANG_CODEGENUTILS_TARGETUTILS_H
 
-#include "clang/Basic/BitmaskEnum.h"
 #include "llvm/ADT/StringRef.h"
 
 #include <cstdint>
@@ -26,7 +25,6 @@ class Triple;
 
 namespace clang {
 class Decl;
-class FunctionDecl;
 class QualType;
 class TargetInfo;
 } // namespace clang
@@ -36,25 +34,6 @@ namespace clang::CodeGenUtils {
 //===----------------------------------------------------------------------===//
 // Arm and AArch64
 //===----------------------------------------------------------------------===//
-
-/// The Arm SME ABI issues that can prevent inlining one function into another.
-enum class ArmSMEInlinability : uint8_t {
-  Ok = 0,
-  ErrorCalleeRequiresNewZA = 1 << 0,
-  ErrorCalleeRequiresNewZT0 = 1 << 1,
-  WarnIncompatibleStreamingModes = 1 << 2,
-  ErrorIncompatibleStreamingModes = 1 << 3,
-
-  IncompatibleStreamingModes = WarnIncompatibleStreamingModes |
-      ErrorIncompatibleStreamingModes,
-
-  LLVM_MARK_AS_BITMASK_ENUM(/*LargestValue=*/ErrorIncompatibleStreamingModes),
-};
-
-/// Determines if there are any Arm SME ABI issues with inlining \p Callee into
-/// \p Caller. Returns the issue (if any) in the ArmSMEInlinability bit enum.
-ArmSMEInlinability getArmSMEInlinability(const FunctionDecl *Caller,
-                                         const FunctionDecl *Callee);
 
 /// Returns whether the Neon builtin \p BuiltinID takes a trailing argument
 /// that discriminates the operand type.  This should be kept consistent with

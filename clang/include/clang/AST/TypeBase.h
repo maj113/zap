@@ -4628,67 +4628,12 @@ public:
     unsigned NumExceptionType : 10;
 
     LLVM_PREFERRED_TYPE(bool)
-    unsigned HasArmTypeAttributes : 1;
-
-    LLVM_PREFERRED_TYPE(bool)
     unsigned EffectsHaveConditions : 1;
     unsigned NumFunctionEffects : 4;
 
     FunctionTypeExtraBitfields()
-        : NumExceptionType(0), HasArmTypeAttributes(false),
-          EffectsHaveConditions(false), NumFunctionEffects(0) {}
-  };
-
-  /// The AArch64 SME ACLE (Arm C/C++ Language Extensions) define a number
-  /// of function type attributes that can be set on function types, including
-  /// function pointers.
-  enum AArch64SMETypeAttributes : uint16_t {
-    SME_NormalFunction = 0,
-    SME_PStateSMEnabledMask = 1 << 0,
-    SME_PStateSMCompatibleMask = 1 << 1,
-
-    // Describes the value of the state using ArmStateValue.
-    SME_ZAShift = 2,
-    SME_ZAMask = 0b111 << SME_ZAShift,
-    SME_ZT0Shift = 5,
-    SME_ZT0Mask = 0b111 << SME_ZT0Shift,
-
-    // A bit to tell whether a function is agnostic about sme ZA state.
-    SME_AgnosticZAStateShift = 8,
-    SME_AgnosticZAStateMask = 1 << SME_AgnosticZAStateShift,
-
-    SME_AttributeMask =
-        0b1'111'111'11 // We can't support more than 9 bits because of
-                       // the bitmask in FunctionTypeArmAttributes
-                       // and ExtProtoInfo.
-  };
-
-  enum ArmStateValue : unsigned {
-    ARM_None = 0,
-    ARM_Preserves = 1,
-    ARM_In = 2,
-    ARM_Out = 3,
-    ARM_InOut = 4,
-  };
-
-  static ArmStateValue getArmZAState(unsigned AttrBits) {
-    return static_cast<ArmStateValue>((AttrBits & SME_ZAMask) >> SME_ZAShift);
-  }
-
-  static ArmStateValue getArmZT0State(unsigned AttrBits) {
-    return static_cast<ArmStateValue>((AttrBits & SME_ZT0Mask) >> SME_ZT0Shift);
-  }
-
-  /// A holder for Arm type attributes as described in the Arm C/C++
-  /// Language extensions which are not particularly common to all
-  /// types and therefore accounted separately from FunctionTypeBitfields.
-  struct alignas(void *) FunctionTypeArmAttributes {
-    /// Any AArch64 SME ACLE type attributes that need to be propagated
-    /// on declarations and function pointers.
-    LLVM_PREFERRED_TYPE(AArch64SMETypeAttributes)
-    unsigned AArch64SMEAttributes : 9;
-
-    FunctionTypeArmAttributes() : AArch64SMEAttributes(SME_NormalFunction) {}
+        : NumExceptionType(0), EffectsHaveConditions(false),
+          NumFunctionEffects(0) {}
   };
 
 protected:
@@ -5155,8 +5100,7 @@ class FunctionProtoType final
       public llvm::FoldingSetNode,
       private llvm::TrailingObjects<
           FunctionProtoType, QualType, SourceLocation,
-          FunctionType::FunctionTypeExtraBitfields,
-          FunctionType::FunctionTypeArmAttributes, FunctionType::ExceptionType,
+          FunctionType::FunctionTypeExtraBitfields, FunctionType::ExceptionType,
           Expr *, FunctionDecl *, FunctionType::ExtParameterInfo, Qualifiers,
           FunctionEffect, EffectConditionExpr> {
   friend class ASTContext; // ASTContext creates these.
@@ -5256,16 +5200,11 @@ public:
     unsigned Variadic : 1;
     LLVM_PREFERRED_TYPE(bool)
     unsigned HasTrailingReturn : 1;
-    LLVM_PREFERRED_TYPE(AArch64SMETypeAttributes)
-    unsigned AArch64SMEAttributes : 9;
 
-    ExtProtoInfo()
-        : Variadic(false), HasTrailingReturn(false),
-          AArch64SMEAttributes(SME_NormalFunction) {}
+    ExtProtoInfo() : Variadic(false), HasTrailingReturn(false) {}
 
     ExtProtoInfo(CallingConv CC)
-        : ExtInfo(CC), Variadic(false), HasTrailingReturn(false),
-          AArch64SMEAttributes(SME_NormalFunction) {}
+        : ExtInfo(CC), Variadic(false), HasTrailingReturn(false) {}
 
     ExtProtoInfo withExceptionSpec(const ExceptionSpecInfo &ESI) {
       ExtProtoInfo Result(*this);
@@ -5274,20 +5213,7 @@ public:
     }
 
     bool requiresFunctionProtoTypeExtraBitfields() const {
-      return ExceptionSpec.Type == EST_Dynamic ||
-             requiresFunctionProtoTypeArmAttributes() ||
-             !FunctionEffects.empty();
-    }
-
-    bool requiresFunctionProtoTypeArmAttributes() const {
-      return AArch64SMEAttributes != SME_NormalFunction;
-    }
-
-    void setArmSMEAttribute(AArch64SMETypeAttributes Kind, bool Enable = true) {
-      if (Enable)
-        AArch64SMEAttributes |= Kind;
-      else
-        AArch64SMEAttributes &= ~Kind;
+      return ExceptionSpec.Type == EST_Dynamic || !FunctionEffects.empty();
     }
   };
 
@@ -5298,10 +5224,6 @@ private:
 
   unsigned numTrailingObjects(OverloadToken<SourceLocation>) const {
     return isVariadic();
-  }
-
-  unsigned numTrailingObjects(OverloadToken<FunctionTypeArmAttributes>) const {
-    return hasArmTypeAttributes();
   }
 
   unsigned numTrailingObjects(OverloadToken<FunctionTypeExtraBitfields>) const {
@@ -5400,12 +5322,6 @@ private:
 
   }
 
-  bool hasArmTypeAttributes() const {
-    return FunctionTypeBits.HasExtraBitfields &&
-           getTrailingObjects<FunctionTypeExtraBitfields>()
-               ->HasArmTypeAttributes;
-  }
-
   bool hasExtQualifiers() const {
     return FunctionTypeBits.HasExtQuals;
   }
@@ -5432,7 +5348,6 @@ public:
     EPI.TypeQuals = getMethodQuals();
     EPI.RefQualifier = getRefQualifier();
     EPI.ExtParameterInfos = getExtParameterInfosOrNull();
-    EPI.AArch64SMEAttributes = getAArch64SMEAttributes();
     EPI.FunctionEffects = getFunctionEffects();
     return EPI;
   }
@@ -5613,15 +5528,6 @@ public:
     if (!hasExtParameterInfos())
       return nullptr;
     return getTrailingObjects<ExtParameterInfo>();
-  }
-
-  /// Return a bitmask describing the SME attributes on the function type, see
-  /// AArch64SMETypeAttributes for their values.
-  unsigned getAArch64SMEAttributes() const {
-    if (!hasArmTypeAttributes())
-      return SME_NormalFunction;
-    return getTrailingObjects<FunctionTypeArmAttributes>()
-        ->AArch64SMEAttributes;
   }
 
   ExtParameterInfo getExtParameterInfo(unsigned I) const {

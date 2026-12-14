@@ -333,9 +333,6 @@ generate ${generated}/clang/include/clang/Basic/AttrHasAttributeImpl.inc FROM cl
     DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-attr-has-attribute-impl ${td_clang_basic} ${td_out}
 generate ${generated}/clang/include/clang/Basic/arm_sve_typeflags.inc FROM clang/include/clang/Basic/arm_sve.td
     DEPFILE $out.d TOOL clang-tblgen RUN -gen-arm-sve-typeflags ${td_clang_basic} ${td_out}
-generate ${generated}/clang/include/clang/Basic/arm_sve_streaming_attrs.inc FROM
-    clang/include/clang/Basic/arm_sve.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-arm-sve-streaming-attrs
-    ${td_clang_basic} ${td_out}
 generate ${generated}/clang/include/clang/Basic/arm_sve_sema_rangechecks.inc FROM
     clang/include/clang/Basic/arm_sve.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-arm-sve-sema-rangechecks
     ${td_clang_basic} ${td_out}
@@ -432,7 +429,8 @@ objects clang_tables ${generated}/clang/include/clang/AST/ AbstractBasicReader.i
     DiagnosticSemaEnums.inc DiagnosticSemaInterface.inc DiagnosticSemaKinds.inc DiagnosticSerializationCompatIDs.inc
     DiagnosticSerializationEnums.inc DiagnosticSerializationInterface.inc DiagnosticSerializationKinds.inc
     RegularKeywordAttrInfo.inc arm_fp16.inc arm_immcheck_types.inc arm_neon.inc arm_sve_builtin_cg.inc
-    arm_sve_builtins.inc arm_sve_sema_rangechecks.inc arm_sve_streaming_attrs.inc arm_sve_typeflags.inc ${generated}/clang/include/clang/Options/ Options.inc
+    arm_sve_builtins.inc arm_sve_sema_rangechecks.inc arm_sve_typeflags.inc
+    ${generated}/clang/include/clang/Options/ Options.inc
     ${generated}/clang/include/clang/Parse/ AttrParserStringSwitches.inc AttrSubMatchRulesParserStringSwitches.inc
     ${generated}/clang/include/clang/Sema/ AttrIsTypeDependent.inc AttrParsedAttrImpl.inc AttrParsedAttrKinds.inc
     AttrSpellingListIndex.inc AttrTemplateInstantiate.inc ${generated}/clang/include/clang/Serialization/

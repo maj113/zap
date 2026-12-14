@@ -4679,7 +4679,7 @@ let Predicates = [HasSVEAES2, HasSVE] in {
 }
 
 //===----------------------------------------------------------------------===//
-// SME or SVE2.1 instructions
+// SVE2.1 instructions
 //===----------------------------------------------------------------------===//
 
 let Predicates = [HasSVE2p1] in {
@@ -4692,7 +4692,7 @@ defm PSEL_PPPRI : sve2_int_perm_sel_p<"psel", int_aarch64_sve_psel>;
 } // End HasSVE2p1
 
 //===----------------------------------------------------------------------===//
-// SME2 or SVE2.1 instructions
+// SVE2.1 instructions
 //===----------------------------------------------------------------------===//
 
 let Predicates = [HasSVE2p1] in {
@@ -5019,7 +5019,7 @@ let Predicates = [HasSVEBFSCALE] in {
 } // HasSVEBFSCALE
 
 //===----------------------------------------------------------------------===//
-// SME2.1 or SVE2.1 instructions
+// SVE2.1 instructions
 //===----------------------------------------------------------------------===//
 let Predicates = [HasSVE2p1] in {
 defm FADDQV   : sve2p1_fp_reduction_q<0b000, "faddqv", int_aarch64_sve_faddqv>;
@@ -5053,7 +5053,7 @@ defm TBLQ_ZZZ  : sve2p1_tblq<"tblq", int_aarch64_sve_tblq>;
 
 
 //===----------------------------------------------------------------------===//
-// SME2.2 or SVE2.2 instructions
+// SVE2.2 instructions
 //===----------------------------------------------------------------------===//
 let Predicates = [HasSVE2p2] in {
   // SVE Floating-point convert precision, zeroing predicate
@@ -5155,11 +5155,11 @@ let Predicates = [HasSVE2p2] in {
   defm REVH_ZPzZ : sve_int_perm_rev_revh_z<"revh", AArch64revh_mt>;
   defm REVW_ZPzZ : sve_int_perm_rev_revw_z<"revw", AArch64revw_mt>;
   defm REVD_ZPzZ : sve_int_perm_rev_revd_z<"revd", AArch64revd_mt>;
-} // End HasSME2p2orSVE2p2
+} // End HasSVE2p2
 
 
 //===----------------------------------------------------------------------===//
-// SME2.3 or SVE2.3 instructions
+// SVE2.3 instructions
 //===----------------------------------------------------------------------===//
 let Predicates = [HasSVE2p3] in {
   // SVE2 Add pairwise within quadword vector segments (unpredicated)
@@ -5222,7 +5222,7 @@ let Predicates = [HasSVE2p3] in {
   defm UQSHRN_Z2ZI_StoH   : sve_multi_vec_shift_narrow<"uqshrn",   0b010, int_aarch64_sve_uqshrn_x2>;
 
   defm LUTI6_Z2ZZI : sve2_luti6_vector_index<"luti6", int_aarch64_sve_luti6_lane_x2>;
-} // End HasSME2p3orSVE2p3
+} // End HasSVE2p3
 
 //===----------------------------------------------------------------------===//
 // SVE2.3 instructions
@@ -5246,7 +5246,7 @@ let Predicates = [HasSVE2p2, HasF16MM] in {
 }
 
 //===----------------------------------------------------------------------===//
-// SME2.2 or SVE2.2 instructions - Legal in streaming mode iff target has SME2p2
+// SVE2.2 instructions
 //===----------------------------------------------------------------------===//
 let Predicates = [HasSVE2p2] in {
   // SVE2 EXPAND
@@ -5358,7 +5358,7 @@ let Predicates = [HasSVE, HasCPA] in {
 }
 
 //===----------------------------------------------------------------------===//
-// (FEAT_SVE2p3 || FEAT_SME2p3) && FEAT_FPv2 Instructions
+// FEAT_SVE2p3 && FEAT_FPv2 Instructions
 //===----------------------------------------------------------------------===//
 let Predicates = [HasSVE2p3, HasFPv2] in {
   defm FCMTL_PZZ   : sve_fp_3op_u_pd_totalcomp<0b100, "fcmtl">;

@@ -5680,31 +5680,3 @@ EmptyDecl *EmptyDecl::Create(ASTContext &C, DeclContext *DC, SourceLocation L) {
 EmptyDecl *EmptyDecl::CreateDeserialized(ASTContext &C, GlobalDeclID ID) {
   return new (C, ID) EmptyDecl(nullptr, SourceLocation());
 }
-
-bool clang::IsArmStreamingFunction(const FunctionDecl *FD,
-                                   bool IncludeLocallyStreaming) {
-  if (IncludeLocallyStreaming)
-    if (FD->hasAttr<ArmLocallyStreamingAttr>())
-      return true;
-
-  assert(!FD->getType().isNull() && "Expected a valid FunctionDecl");
-  if (const auto *FPT = FD->getType()->getAs<FunctionProtoType>())
-    if (FPT->getAArch64SMEAttributes() & FunctionType::SME_PStateSMEnabledMask)
-      return true;
-
-  return false;
-}
-
-bool clang::hasArmZAState(const FunctionDecl *FD) {
-  const auto *T = FD->getType()->getAs<FunctionProtoType>();
-  return (T && FunctionType::getArmZAState(T->getAArch64SMEAttributes()) !=
-                   FunctionType::ARM_None) ||
-         (FD->hasAttr<ArmNewAttr>() && FD->getAttr<ArmNewAttr>()->isNewZA());
-}
-
-bool clang::hasArmZT0State(const FunctionDecl *FD) {
-  const auto *T = FD->getType()->getAs<FunctionProtoType>();
-  return (T && FunctionType::getArmZT0State(T->getAArch64SMEAttributes()) !=
-                   FunctionType::ARM_None) ||
-         (FD->hasAttr<ArmNewAttr>() && FD->getAttr<ArmNewAttr>()->isNewZT0());
-}

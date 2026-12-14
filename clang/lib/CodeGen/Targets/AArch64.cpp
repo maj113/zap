@@ -10,7 +10,6 @@
 #include "TargetInfo.h"
 #include "clang/AST/Decl.h"
 #include "clang/Basic/DiagnosticFrontend.h"
-#include "clang/CodeGenUtils/TargetUtils.h"
 #include "llvm/TargetParser/AArch64TargetParser.h"
 
 using namespace clang;
@@ -183,15 +182,7 @@ public:
                             const FunctionDecl *Callee, const CallArgList &Args,
                             QualType ReturnType) const override;
 
-  bool wouldInliningViolateFunctionCallABI(
-      const FunctionDecl *Caller, const FunctionDecl *Callee) const override;
-
 private:
-  // Diagnose calls between functions with incompatible Streaming SVE
-  // attributes.
-  void checkFunctionCallABIStreaming(CodeGenModule &CGM, SourceLocation CallLoc,
-                                     const FunctionDecl *Caller,
-                                     const FunctionDecl *Callee) const;
   // Diagnose calls which must pass arguments in floating-point registers when
   // the selected target does not have floating-point registers.
   void checkFunctionCallABISoftFloat(CodeGenModule &CGM, SourceLocation CallLoc,
@@ -1217,41 +1208,6 @@ void AArch64TargetCodeGenInfo::checkFunctionABI(
   }
 }
 
-void AArch64TargetCodeGenInfo::checkFunctionCallABIStreaming(
-    CodeGenModule &CGM, SourceLocation CallLoc, const FunctionDecl *Caller,
-    const FunctionDecl *Callee) const {
-  if (!Caller || !Callee || !Callee->hasAttr<AlwaysInlineAttr>())
-    return;
-
-  CodeGenUtils::ArmSMEInlinability Inlinability =
-      CodeGenUtils::getArmSMEInlinability(Caller, Callee);
-
-  if ((Inlinability &
-       CodeGenUtils::ArmSMEInlinability::IncompatibleStreamingModes) !=
-      CodeGenUtils::ArmSMEInlinability::Ok)
-    CGM.getDiags().Report(
-        CallLoc,
-        (Inlinability &
-         CodeGenUtils::ArmSMEInlinability::ErrorIncompatibleStreamingModes) ==
-                CodeGenUtils::ArmSMEInlinability::
-                    ErrorIncompatibleStreamingModes
-            ? diag::err_function_always_inline_attribute_mismatch
-            : diag::warn_function_always_inline_attribute_mismatch)
-        << Caller->getDeclName() << Callee->getDeclName() << "streaming";
-
-  if ((Inlinability &
-       CodeGenUtils::ArmSMEInlinability::ErrorCalleeRequiresNewZA) ==
-      CodeGenUtils::ArmSMEInlinability::ErrorCalleeRequiresNewZA)
-    CGM.getDiags().Report(CallLoc, diag::err_function_always_inline_new_za)
-        << Callee->getDeclName();
-
-  if ((Inlinability &
-       CodeGenUtils::ArmSMEInlinability::ErrorCalleeRequiresNewZT0) ==
-      CodeGenUtils::ArmSMEInlinability::ErrorCalleeRequiresNewZT0)
-    CGM.getDiags().Report(CallLoc, diag::err_function_always_inline_new_zt0)
-        << Callee->getDeclName();
-}
-
 // If the target does not have floating-point registers, but we are using a
 // hard-float ABI, there is no way to pass floating-point, vector or HFA values
 // to functions, so we report an error.
@@ -1279,15 +1235,7 @@ void AArch64TargetCodeGenInfo::checkFunctionCallABI(CodeGenModule &CGM,
                                                     const FunctionDecl *Callee,
                                                     const CallArgList &Args,
                                                     QualType ReturnType) const {
-  checkFunctionCallABIStreaming(CGM, CallLoc, Caller, Callee);
   checkFunctionCallABISoftFloat(CGM, CallLoc, Caller, Callee, Args, ReturnType);
-}
-
-bool AArch64TargetCodeGenInfo::wouldInliningViolateFunctionCallABI(
-    const FunctionDecl *Caller, const FunctionDecl *Callee) const {
-  return Caller && Callee &&
-         CodeGenUtils::getArmSMEInlinability(Caller, Callee) !=
-             CodeGenUtils::ArmSMEInlinability::Ok;
 }
 
 void AArch64ABIInfo::appendAttributeMangling(TargetClonesAttr *Attr,

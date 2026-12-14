@@ -151,16 +151,6 @@ def err_flatten_function_needs_feature : Error<
   "caller is compiled without support for '%2'">;
 
 let CategoryName = "Codegen ABI Check" in {
-def err_function_always_inline_attribute_mismatch : Error<
-  "always_inline function %1 and its caller %0 have mismatching %2 attributes">;
-def warn_function_always_inline_attribute_mismatch : Warning<
-  "always_inline function %1 and its caller %0 have mismatching %2 attributes, "
-  "%1 may not be inlined">, InGroup<AArch64SMEAttributes>;
-def err_function_always_inline_new_za : Error<
-  "always_inline function %0 has new za state">;
-def err_function_always_inline_new_zt0
-    : Error<"always_inline function %0 has new zt0 state">;
-
 def warn_avx_calling_convention
     : Warning<"AVX vector %select{return|argument}0 of type %1 without '%2' "
               "enabled changes the ABI">,
