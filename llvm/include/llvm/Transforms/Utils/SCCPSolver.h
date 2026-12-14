@@ -85,8 +85,6 @@ public:
   /// This returns true if the block was not considered live before.
   LLVM_ABI bool markBlockExecutable(BasicBlock *BB);
 
-  LLVM_ABI const PredicateBase *getPredicateInfoFor(Instruction *I);
-
   /// trackValueOfGlobalVariable - Clients can use this method to
   /// inform the SCCPSolver that it should track loads and stores to the
   /// specified global variable if it can.  This is only legal to call if

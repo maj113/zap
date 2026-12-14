@@ -2346,10 +2346,6 @@ bool SCCPSolver::markBlockExecutable(BasicBlock *BB) {
   return Visitor->markBlockExecutable(BB);
 }
 
-const PredicateBase *SCCPSolver::getPredicateInfoFor(Instruction *I) {
-  return Visitor->getPredicateInfoFor(I);
-}
-
 void SCCPSolver::trackValueOfGlobalVariable(GlobalVariable *GV) {
   Visitor->trackValueOfGlobalVariable(GV);
 }

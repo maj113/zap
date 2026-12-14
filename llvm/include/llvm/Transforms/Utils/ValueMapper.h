@@ -129,8 +129,7 @@ inline RemapFlags operator|(RemapFlags LHS, RemapFlags RHS) {
 /// There are a number of top-level entry points:
 /// - \a mapValue() (and \a mapConstant());
 /// - \a mapMetadata() (and \a mapMDNode());
-/// - \a remapInstruction();
-/// - \a remapFunction(); and
+/// - \a remapInstruction(); and
 /// - \a remapGlobalObjectMetadata().
 ///
 /// The \a ValueMaterializer can be used as a callback, but cannot invoke any
@@ -199,7 +198,6 @@ public:
   LLVM_ABI void remapDbgRecord(Module *M, DbgRecord &V);
   LLVM_ABI void remapDbgRecordRange(Module *M,
                                     iterator_range<DbgRecordIterator> Range);
-  LLVM_ABI void remapFunction(Function &F);
   LLVM_ABI void remapGlobalObjectMetadata(GlobalObject &GO);
 
   LLVM_ABI void scheduleMapGlobalInitializer(GlobalVariable &GV, Constant &Init,
@@ -324,20 +322,6 @@ inline void RemapDbgRecordRange(Module *M,
                                 const MetadataPredicate *IdentityMD = nullptr) {
   ValueMapper(VM, Flags, TypeMapper, Materializer, IdentityMD)
       .remapDbgRecordRange(M, Range);
-}
-
-/// Remap the operands, metadata, arguments, and instructions of a function.
-///
-/// Calls \a MapValue() on prefix data, prologue data, and personality
-/// function; calls \a MapMetadata() on each attached MDNode; remaps the
-/// argument types using the provided \c TypeMapper; and calls \a
-/// RemapInstruction() on every instruction.
-inline void RemapFunction(Function &F, ValueToValueMapTy &VM,
-                          RemapFlags Flags = RF_None,
-                          ValueMapTypeRemapper *TypeMapper = nullptr,
-                          ValueMaterializer *Materializer = nullptr,
-                          const MetadataPredicate *IdentityMD = nullptr) {
-  ValueMapper(VM, Flags, TypeMapper, Materializer, IdentityMD).remapFunction(F);
 }
 
 /// Version of MapValue with type safety for Constant.
