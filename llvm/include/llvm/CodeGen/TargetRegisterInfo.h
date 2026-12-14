@@ -426,16 +426,6 @@ public:
     return false;
   }
 
-  /// Physical registers that may be modified within a function but are
-  /// guaranteed to be restored before any uses. This is useful for targets that
-  /// have call sequences where a GOT register may be updated by the caller
-  /// prior to a call and is guaranteed to be restored (also by the caller)
-  /// after the call.
-  virtual bool isCallerPreservedPhysReg(MCRegister PhysReg,
-                                        const MachineFunction &MF) const {
-    return false;
-  }
-
   /// This is a wrapper around getCallPreservedMask().
   /// Return true if the register is preserved after the call.
   virtual bool isCalleeSavedPhysReg(MCRegister PhysReg,

@@ -942,82 +942,13 @@ static bool mayLoadFromGOTOrConstantPool(MachineInstr &MI) {
   return false;
 }
 
-// This function iterates through all the operands of the input store MI and
-// checks that each register operand statisfies isCallerPreservedPhysReg.
-// This means, the value being stored and the address where it is being stored
-// is constant throughout the body of the function (not including prologue and
-// epilogue). When called with an MI that isn't a store, it returns false.
-// A future improvement can be to check if the store registers are constant
-// throughout the loop rather than throughout the funtion.
-static bool isInvariantStore(const MachineInstr &MI,
-                             const TargetRegisterInfo *TRI,
-                             const MachineRegisterInfo *MRI) {
-
-  bool FoundCallerPresReg = false;
-  if (!MI.mayStore() || MI.hasUnmodeledSideEffects() ||
-      (MI.getNumOperands() == 0))
-    return false;
-
-  // Check that all register operands are caller-preserved physical registers.
-  for (const MachineOperand &MO : MI.operands()) {
-    if (MO.isReg()) {
-      Register Reg = MO.getReg();
-      // If operand is a virtual register, check if it comes from a copy of a
-      // physical register.
-      if (Reg.isVirtual())
-        Reg = TRI->lookThruCopyLike(MO.getReg(), MRI);
-      if (Reg.isVirtual())
-        return false;
-      if (!TRI->isCallerPreservedPhysReg(Reg.asMCReg(), *MI.getMF()))
-        return false;
-      else
-        FoundCallerPresReg = true;
-    } else if (!MO.isImm()) {
-        return false;
-    }
-  }
-  return FoundCallerPresReg;
-}
-
-// Return true if the input MI is a copy instruction that feeds an invariant
-// store instruction. This means that the src of the copy has to satisfy
-// isCallerPreservedPhysReg and atleast one of it's users should satisfy
-// isInvariantStore.
-static bool isCopyFeedingInvariantStore(const MachineInstr &MI,
-                                        const MachineRegisterInfo *MRI,
-                                        const TargetRegisterInfo *TRI) {
-
-  // FIXME: If targets would like to look through instructions that aren't
-  // pure copies, this can be updated to a query.
-  if (!MI.isCopy())
-    return false;
-
-  const MachineFunction *MF = MI.getMF();
-  // Check that we are copying a constant physical register.
-  Register CopySrcReg = MI.getOperand(1).getReg();
-  if (CopySrcReg.isVirtual())
-    return false;
-
-  if (!TRI->isCallerPreservedPhysReg(CopySrcReg.asMCReg(), *MF))
-    return false;
-
-  Register CopyDstReg = MI.getOperand(0).getReg();
-  // Check if any of the uses of the copy are invariant stores.
-  assert(CopyDstReg.isVirtual() && "copy dst is not a virtual reg");
-
-  for (MachineInstr &UseMI : MRI->use_instructions(CopyDstReg)) {
-    if (UseMI.mayStore() && isInvariantStore(UseMI, TRI, MRI))
-      return true;
-  }
-  return false;
-}
-
 /// Returns true if the instruction may be a suitable candidate for LICM.
 /// e.g. If the instruction is a call, then it's obviously not safe to hoist it.
 bool MachineLICMImpl::IsLICMCandidate(MachineInstr &I, MachineLoop *CurLoop) {
   // Check if it's safe to move the instruction.
   bool DontMoveAcrossStore = !AllowedToHoistLoads[CurLoop];
-  if (!I.isSafeToMove(DontMoveAcrossStore) && !isInvariantStore(I, TRI, MRI)) {
+  // (A store is never invariant: no target has caller-preserved registers.)
+  if (!I.isSafeToMove(DontMoveAcrossStore)) {
     LLVM_DEBUG(dbgs() << "LICM: Instruction not safe to move.\n");
     return false;
   }
@@ -1203,9 +1134,6 @@ bool MachineLICMImpl::IsProfitableToHoist(MachineInstr &MI,
   //
   // - When hoisting the last use of a value in the loop, that value no longer
   //   needs to be live in the loop. This lowers register pressure in the loop.
-
-  if (isCopyFeedingInvariantStore(MI, MRI, TRI))
-    return true;
 
   bool CheapInstr = IsCheapInstruction(MI);
   bool CreatesCopy = HasLoopPHIUse(&MI, CurLoop);
