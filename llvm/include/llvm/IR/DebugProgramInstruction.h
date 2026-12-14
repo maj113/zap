@@ -598,6 +598,11 @@ getDbgRecordRange(DbgMarker *DebugMarker) {
   return DebugMarker->getDbgRecordRange();
 }
 
+#ifndef NDEBUG
+/// Prints \p R for LLVM_DEBUG output and assertion messages; debug builds only.
+LLVM_ABI raw_ostream &operator<<(raw_ostream &OS, const DbgRecord &R);
+#endif
+
 } // namespace llvm
 
 #endif // LLVM_IR_DEBUGPROGRAMINSTRUCTION_H
