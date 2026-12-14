@@ -86,7 +86,10 @@ class AArch64AsmPrinter : public AsmPrinter {
   unsigned InstsEmitted;
 #endif
   bool EnableImportCallOptimization = false;
-  MapVector<MCSection *, std::vector<std::pair<MCSymbol *, MCSymbol *>>>
+  struct ImportCall {
+    MCSymbol *CallSite, *Callee;
+  };
+  MapVector<MCSection *, SmallVector<ImportCall, 0>>
       SectionToImportedFunctionCalls;
   unsigned PAuthIFuncNextUniqueID = 1;
 

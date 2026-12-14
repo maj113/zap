@@ -46,7 +46,6 @@
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
 #include <algorithm>
-#include <bitset>
 using namespace llvm;
 
 #define DEBUG_TYPE "x86-fp-stackifier"
@@ -1772,7 +1771,7 @@ void FPS::setKillFlags(MachineBasicBlock &MBB) const {
     if (MI.isDebugInstr())
       continue;
 
-    std::bitset<8> Defs;
+    unsigned Defs = 0; // A bit per FP register.
     SmallVector<MachineOperand *, 2> Uses;
 
     for (auto &MO : MI.operands()) {
@@ -1785,7 +1784,7 @@ void FPS::setKillFlags(MachineBasicBlock &MBB) const {
         continue;
 
       if (MO.isDef()) {
-        Defs.set(Reg);
+        Defs |= 1u << Reg;
         if (LPR.available(MO.getReg()))
           MO.setIsDead();
       } else
@@ -1793,7 +1792,7 @@ void FPS::setKillFlags(MachineBasicBlock &MBB) const {
     }
 
     for (auto *MO : Uses)
-      if (Defs.test(getFPReg(*MO)) || LPR.available(MO->getReg()))
+      if ((Defs >> getFPReg(*MO) & 1) || LPR.available(MO->getReg()))
         MO->setIsKill();
 
     LPR.stepBackward(MI);

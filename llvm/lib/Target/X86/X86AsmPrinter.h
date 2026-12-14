@@ -50,7 +50,7 @@ private:
     MCSymbol *CalleeSymbol;
     ImportCallKind Kind;
   };
-  DenseMap<MCSection *, std::vector<ImportCallInfo>>
+  DenseMap<MCSection *, SmallVector<ImportCallInfo, 0>>
       SectionToImportedFunctionCalls;
 
   // All instructions emitted by the X86AsmPrinter should use this helper
@@ -125,9 +125,6 @@ public:
   bool shouldEmitWeakSwiftAsyncExtendedFramePointerFlags() const override {
     return ShouldEmitWeakSwiftAsyncExtendedFramePointerFlags;
   }
-
-  std::function<ProfileSummaryInfo *(Module &)> GetPSI;
-  std::function<const StaticDataProfileInfo *(Module &)> GetSDPI;
 };
 
 } // end namespace llvm

@@ -149,26 +149,32 @@ void TargetRegistry::RegisterTarget(Target &T, const char *Name,
   T.HasJIT = HasJIT;
 }
 
-static int TargetArraySortFn(const std::pair<StringRef, const Target *> *LHS,
-                             const std::pair<StringRef, const Target *> *RHS) {
-  return LHS->first.compare(RHS->first);
+namespace {
+struct NamedTarget {
+  StringRef Name;
+  const Target *T;
+};
+} // namespace
+
+static int TargetArraySortFn(const NamedTarget *LHS, const NamedTarget *RHS) {
+  return LHS->Name.compare(RHS->Name);
 }
 
 void TargetRegistry::printRegisteredTargetsForVersion(raw_ostream &OS) {
-  std::vector<std::pair<StringRef, const Target*> > Targets;
+  SmallVector<NamedTarget, 4> Targets;
   size_t Width = 0;
   for (const auto &T : TargetRegistry::targets()) {
-    Targets.push_back(std::make_pair(T.getName(), &T));
-    Width = std::max(Width, Targets.back().first.size());
+    Targets.push_back({T.getName(), &T});
+    Width = std::max(Width, Targets.back().Name.size());
   }
   array_pod_sort(Targets.begin(), Targets.end(), TargetArraySortFn);
 
   OS << "\n";
   OS << "  Registered Targets:\n";
-  for (const auto &Target : Targets) {
-    OS << "    " << Target.first;
-    OS.indent(Width - Target.first.size())
-        << " - " << Target.second->getShortDescription() << '\n';
+  for (const NamedTarget &Target : Targets) {
+    OS << "    " << Target.Name;
+    OS.indent(Width - Target.Name.size())
+        << " - " << Target.T->getShortDescription() << '\n';
   }
   if (Targets.empty())
     OS << "    (none)\n";

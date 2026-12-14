@@ -918,7 +918,7 @@ void AArch64TargetInfo::setFeatureEnabled(llvm::StringMap<bool> &Features,
       Features[OtherArch.getSubArch()] = true;
 
   // Set any features implied by the architecture
-  std::vector<StringRef> CPUFeats;
+  SmallVector<StringRef, 32> CPUFeats;
   if (llvm::AArch64::getExtensionFeatures(ArchInfo->DefaultExts, CPUFeats)) {
     for (auto F : CPUFeats) {
       assert(F[0] == '+' && "Expected + in target feature!");

@@ -226,7 +226,7 @@ void X86Subtarget::initSubtargetFeatures(StringRef CPU, StringRef TuneCPU,
   else if (Prefer256Bit)
     PreferVectorWidth = 256;
 
-  HasUserReservedRegisters = ReservedRReg.any();
+  HasUserReservedRegisters = llvm::is_contained(ReservedRReg, true);
 }
 
 X86Subtarget &X86Subtarget::initializeSubtargetDependencies(StringRef CPU,

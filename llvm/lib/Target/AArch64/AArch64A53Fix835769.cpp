@@ -255,7 +255,10 @@ bool AArch64A53Fix835769Impl::runOnBasicBlock(MachineBasicBlock &MBB) {
 
   // List of the sequences found: their memory and multiply-accumulate
   // instructions.
-  std::vector<std::pair<MachineInstr *, MachineInstr *>> Sequences;
+  struct Sequence {
+    MachineInstr *Mem, *MAC;
+  };
+  SmallVector<Sequence, 0> Sequences;
   unsigned Idx = 0;
   MachineInstr *PrevInstr = nullptr;
 

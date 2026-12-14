@@ -102,9 +102,8 @@ APInt AArch64::getCpuSupportsMask(ArrayRef<StringRef> Features) {
   return FeaturesMask;
 }
 
-bool AArch64::getExtensionFeatures(
-    const AArch64::ExtensionBitset &InputExts,
-    std::vector<StringRef> &Features) {
+bool AArch64::getExtensionFeatures(const AArch64::ExtensionBitset &InputExts,
+                                   SmallVectorImpl<StringRef> &Features) {
   for (const auto &E : Extensions)
     /* INVALID and NONE have no feature name. */
     if (InputExts.test(E.ID))

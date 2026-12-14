@@ -25,7 +25,6 @@
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/Printable.h"
-#include <bitset>
 
 using namespace llvm;
 
@@ -286,8 +285,8 @@ private:
   /// Instructions in the closure.
   SmallVector<MachineInstr *, 8> Instrs;
 
-  /// Domains which this closure can legally be reassigned to.
-  std::bitset<NumDomains> LegalDstDomains;
+  /// Domains which this closure can legally be reassigned to, a bit each.
+  unsigned LegalDstDomains = 0;
 
   /// An ID to uniquely identify this closure, even when it gets
   /// moved around
@@ -296,20 +295,20 @@ private:
 public:
   Closure(unsigned ID, std::initializer_list<RegDomain> LegalDstDomainList) : ID(ID) {
     for (RegDomain D : LegalDstDomainList)
-      LegalDstDomains.set(D);
+      LegalDstDomains |= 1u << D;
   }
 
   /// Mark this closure as illegal for reassignment to all domains.
-  void setAllIllegal() { LegalDstDomains.reset(); }
+  void setAllIllegal() { LegalDstDomains = 0; }
 
   /// \returns true if this closure has domains which are legal to reassign to.
-  bool hasLegalDstDomain() const { return LegalDstDomains.any(); }
+  bool hasLegalDstDomain() const { return LegalDstDomains != 0; }
 
   /// \returns true if is legal to reassign this closure to domain \p RD.
-  bool isLegal(RegDomain RD) const { return LegalDstDomains[RD]; }
+  bool isLegal(RegDomain RD) const { return LegalDstDomains >> RD & 1; }
 
   /// Mark this closure as illegal for reassignment to domain \p RD.
-  void setIllegal(RegDomain RD) { LegalDstDomains[RD] = false; }
+  void setIllegal(RegDomain RD) { LegalDstDomains &= ~(1u << RD); }
 
   bool empty() const { return Edges.empty(); }
 
@@ -755,7 +754,7 @@ bool X86DomainReassignmentImpl::runOnMachineFunction(MachineFunction &MF) {
   EnclosedEdges.clear();
   EnclosedInstrs.clear();
 
-  std::vector<Closure> Closures;
+  SmallVector<Closure, 0> Closures;
 
   // Go over all virtual registers and calculate a closure.
   unsigned ClosureID = 0;

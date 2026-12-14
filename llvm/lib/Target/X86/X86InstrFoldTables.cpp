@@ -186,7 +186,7 @@ namespace {
 // as a function scope static variable to lazily init the folding table.
 struct X86BroadcastFoldTable {
   // Stores memory broadcast folding tables entries sorted by opcode.
-  std::vector<X86FoldTableEntry> Table;
+  SmallVector<X86FoldTableEntry, 0> Table;
 
   X86BroadcastFoldTable() {
     // Broadcast tables.

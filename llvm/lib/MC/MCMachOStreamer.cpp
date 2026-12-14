@@ -490,7 +490,7 @@ void MCMachOStreamer::finalizeCGProfile() {
   size_t SectionBytes =
       W.getCGProfile().size() * (2 * sizeof(uint32_t) + sizeof(uint64_t));
   (*CGProfileSection->begin())
-      .setVarContents(std::vector<char>(SectionBytes, 0));
+      .setVarContents(SmallVector<char, 0>(SectionBytes, 0));
 }
 
 MCStreamer *llvm::createMachOStreamer(MCContext &Context,

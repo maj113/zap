@@ -624,7 +624,7 @@ X86SpeculativeLoadHardeningImpl::tracePredStateThroughCFG(
           PS->SSA.AddAvailableValue(&CheckingMBB, CurStateReg);
         };
 
-    std::vector<X86::CondCode> UncondCodeSeq;
+    SmallVector<X86::CondCode, 4> UncondCodeSeq;
     for (auto *CondBr : CondBrs) {
       MachineBasicBlock &Succ = *CondBr->getOperand(0).getMBB();
       int &SuccCount = SuccCounts[&Succ];
