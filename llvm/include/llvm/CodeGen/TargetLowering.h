@@ -1916,7 +1916,7 @@ public:
   /// Zero if no limit.
   unsigned getMaximumJumpTableSize() const;
 
-  virtual bool isJumpTableRelative() const;
+  bool isJumpTableRelative() const;
 
   /// Return maximum known-legal store size, which can be guaranteed for
   /// scalable vectors.
@@ -1972,8 +1972,7 @@ public:
 
   /// Return the maximum amount of bytes allowed to be emitted when padding for
   /// alignment
-  virtual unsigned
-  getMaxPermittedBytesForAlignment(MachineBasicBlock *MBB) const;
+  unsigned getMaxPermittedBytesForAlignment(MachineBasicBlock *MBB) const;
 
   /// If the target has a standard location for the stack protector guard,
   /// returns the address of that location. Otherwise, returns nullptr.
@@ -3220,8 +3219,7 @@ public:
   // and if so, checks if FP_TO_SINT is legal or custom for use as a
   // replacement. If both UINT and SINT conversions are Custom, we choose SINT
   // by default because that's the right thing on PPC.
-  virtual unsigned getPreferredFPToIntOpcode(unsigned Op, EVT FromVT,
-                                             EVT ToVT) const {
+  unsigned getPreferredFPToIntOpcode(unsigned Op, EVT FromVT, EVT ToVT) const {
     if (isOperationLegal(Op, ToVT))
       return Op;
     switch (Op) {
@@ -3984,9 +3982,9 @@ public:
 
   /// Determine known bits of a pointer to a known valid stack object.
   /// The default implementation computes low bits based on alignment.
-  virtual void computeKnownBitsForStackObjectPointer(KnownBits &Known,
-                                                     const MachineFunction &MF,
-                                                     Align Alignment) const;
+  void computeKnownBitsForStackObjectPointer(KnownBits &Known,
+                                             const MachineFunction &MF,
+                                             Align Alignment) const;
 
   /// This method can be implemented by targets that want to expose additional
   /// information about sign bits to the DAG Combiner. The DemandedElts
@@ -4050,24 +4048,6 @@ public:
   /// This method returns the constant pool value that will be loaded by LD.
   /// NOTE: You must check for implicit extensions of the constant by LD.
   virtual const Constant *getTargetConstantFromLoad(LoadSDNode *LD) const;
-
-  /// Determine floating-point class information for a target node. The
-  /// DemandedElts argument allows us to only collect the known FP classes
-  /// that are shared by the requested vector elements.
-  virtual void computeKnownFPClassForTargetNode(const SDValue Op,
-                                                KnownFPClass &Known,
-                                                const APInt &DemandedElts,
-                                                const SelectionDAG &DAG,
-                                                unsigned Depth = 0) const;
-
-  /// If \p SNaN is false, \returns true if \p Op is known to never be any
-  /// NaN. If \p sNaN is true, returns if \p Op is known to never be a signaling
-  /// NaN.
-  virtual bool isKnownNeverNaNForTargetNode(SDValue Op,
-                                            const APInt &DemandedElts,
-                                            const SelectionDAG &DAG,
-                                            bool SNaN = false,
-                                            unsigned Depth = 0) const;
 
   /// Return true if vector \p Op has the same value across all \p DemandedElts,
   /// indicating any elements which may be undef in the output \p UndefElts.
@@ -4816,8 +4796,8 @@ public:
 
   /// Examine constraint type and operand type and determine a weight value.
   /// The operand object must already have been set up with the operand type.
-  virtual ConstraintWeight getMultipleConstraintMatchWeight(
-      AsmOperandInfo &info, int maIndex) const;
+  ConstraintWeight getMultipleConstraintMatchWeight(AsmOperandInfo &info,
+                                                    int maIndex) const;
 
   /// Examine constraint string and operand type and determine a weight value.
   /// The operand object must already have been set up with the operand type.
@@ -4885,12 +4865,6 @@ public:
   virtual SDValue LowerAsmOutputForConstraint(SDValue &Chain, SDValue &Glue,
                                               const SDLoc &DL,
                                               const AsmOperandInfo &OpInfo,
-                                              SelectionDAG &DAG) const;
-
-  // Targets may override this function to collect operands from the CallInst
-  // and for example, lower them into the SelectionDAG operands.
-  virtual void CollectTargetIntrinsicOperands(const CallInst &I,
-                                              SmallVectorImpl<SDValue> &Ops,
                                               SelectionDAG &DAG) const;
 
   //===--------------------------------------------------------------------===//

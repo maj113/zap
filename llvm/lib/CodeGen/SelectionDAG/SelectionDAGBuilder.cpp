@@ -3473,8 +3473,6 @@ void SelectionDAGBuilder::visitInvoke(const InvokeInst &I) {
 /// intrinsics such as amdgcn.kill.
 /// - they should be called (no "dontcall-" attributes)
 /// - they do not touch memory on the target (= !TLI.getTgtMemIntrinsic())
-/// - they do not need custom argument handling (no
-/// TLI.CollectTargetIntrinsicOperands())
 void SelectionDAGBuilder::visitCallBrIntrinsic(const CallBrInst &I) {
 #ifndef NDEBUG
   SmallVector<TargetLowering::IntrinsicInfo, 2> Infos;
@@ -5550,8 +5548,6 @@ void SelectionDAGBuilder::visitTargetIntrinsic(const CallInst &I,
   // Create the node.
   SDValue Result;
 
-  // In some cases, custom collection of operands from CallInst I may be needed.
-  TLI.CollectTargetIntrinsicOperands(I, Ops, DAG);
   if (!Infos.empty()) {
     // This is target intrinsic that touches memory
     // Create MachineMemOperands for each memory access described by the target.
