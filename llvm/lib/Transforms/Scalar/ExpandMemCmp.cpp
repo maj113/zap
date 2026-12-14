@@ -71,7 +71,7 @@ class MemCmpExpansion {
   const uint64_t NumLoadsPerBlock;
   const unsigned MaxBytesPerBlock;
   unsigned MaxBlockSize = 0;
-  std::vector<BasicBlock *> LoadCmpBlocks;
+  SmallVector<BasicBlock *, 8> LoadCmpBlocks;
   BasicBlock *EndBlock = nullptr;
   PHINode *PhiRes = nullptr;
   const bool IsUsedForZeroCmp;
@@ -484,7 +484,7 @@ Value *MemCmpExpansion::getCompareLoadPairs(unsigned BlockIndex,
                                             unsigned &LoadIndex) {
   assert(LoadIndex < getNumLoads() &&
          "getCompareLoadPairs() called with no remaining loads");
-  std::vector<Value *> XorList, OrList;
+  SmallVector<Value *, 8> XorList, OrList;
   Value *Diff = nullptr;
 
   const unsigned NumLoads = getNumLoadsInBlock(LoadIndex);
@@ -521,8 +521,8 @@ Value *MemCmpExpansion::getCompareLoadPairs(unsigned BlockIndex,
     }
   }
 
-  auto pairWiseOr = [&](std::vector<Value *> &InList) -> std::vector<Value *> {
-    std::vector<Value *> OutList;
+  auto pairWiseOr = [&](SmallVector<Value *, 8> &InList) -> SmallVector<Value *, 8> {
+    SmallVector<Value *, 8> OutList;
     for (unsigned i = 0; i < InList.size() - 1; i = i + 2) {
       Value *Or = Builder.CreateOr(InList[i], InList[i + 1]);
       OutList.push_back(Or);
