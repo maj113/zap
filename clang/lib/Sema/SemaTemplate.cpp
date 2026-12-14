@@ -7738,14 +7738,14 @@ static Sema::SemaDiagnosticBuilder noteLocation(Sema &S, const NamedDecl &Decl,
 }
 
 void Sema::NoteTemplateLocation(const NamedDecl &Decl,
-                                std::optional<SourceRange> ParamRange) {
+                                SourceRange ParamRange) {
   SemaDiagnosticBuilder DB =
       noteLocation(*this, Decl, diag::note_template_decl_here,
                    diag::note_template_decl_external);
-  if (ParamRange && ParamRange->isValid()) {
+  if (ParamRange.isValid()) {
     assert(Decl.getLocation().isValid() &&
            "Parameter range has location when Decl does not");
-    DB << *ParamRange;
+    DB << ParamRange;
   }
 }
 

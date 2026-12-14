@@ -1036,7 +1036,7 @@ bool Parser::HandlePragmaMSAllocText(StringRef PragmaName,
                        PragmaName))
     return false;
 
-  SmallVector<std::tuple<IdentifierInfo *, SourceLocation>> Functions;
+  SmallVector<IdentifierLoc> Functions;
   while (true) {
     if (Tok.isNot(tok::identifier)) {
       PP.Diag(Tok.getLocation(), diag::warn_pragma_expected_identifier)
@@ -1045,7 +1045,7 @@ bool Parser::HandlePragmaMSAllocText(StringRef PragmaName,
     }
 
     IdentifierInfo *II = Tok.getIdentifierInfo();
-    Functions.emplace_back(II, Tok.getLocation());
+    Functions.emplace_back(Tok.getLocation(), II);
 
     PP.Lex(Tok);
     if (Tok.isNot(tok::comma))

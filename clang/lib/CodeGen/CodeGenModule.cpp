@@ -808,11 +808,10 @@ void CodeGenModule::Release() {
   emitPFPFieldsWithEvaluatedOffset();
   emitGlobalDeleteForwardingBodies();
 
-  if (Context.getLangOpts().IncrementalExtensions &&
-      GlobalTopLevelStmtBlockInFlight.first) {
-    const TopLevelStmtDecl *TLSD = GlobalTopLevelStmtBlockInFlight.second;
-    GlobalTopLevelStmtBlockInFlight.first->FinishFunction(TLSD->getEndLoc());
-    GlobalTopLevelStmtBlockInFlight = {nullptr, nullptr};
+  if (Context.getLangOpts().IncrementalExtensions && TopLevelStmtBlockCGF) {
+    TopLevelStmtBlockCGF->FinishFunction(TopLevelStmtBlockStart->getEndLoc());
+    TopLevelStmtBlockCGF = nullptr;
+    TopLevelStmtBlockStart = nullptr;
   }
 
   EmitCXXGlobalInitFunc();
@@ -5685,8 +5684,7 @@ void CodeGenModule::EmitLinkageSpec(const LinkageSpecDecl *LSD) {
 }
 
 void CodeGenModule::EmitTopLevelStmt(const TopLevelStmtDecl *D) {
-  std::unique_ptr<CodeGenFunction> &CurCGF =
-      GlobalTopLevelStmtBlockInFlight.first;
+  std::unique_ptr<CodeGenFunction> &CurCGF = TopLevelStmtBlockCGF;
 
   // We emitted a top-level stmt but after it there is initialization.
   // Stop squashing the top-level stmts into a single function.
@@ -5708,7 +5706,7 @@ void CodeGenModule::EmitTopLevelStmt(const TopLevelStmtDecl *D) {
         FnTy, llvm::GlobalValue::InternalLinkage, Name, &getModule());
 
     CurCGF.reset(new CodeGenFunction(*this));
-    GlobalTopLevelStmtBlockInFlight.second = D;
+    TopLevelStmtBlockStart = D;
     CurCGF->StartFunction(GlobalDecl(), RetTy, Fn, FnInfo, Args,
                           D->getBeginLoc(), D->getBeginLoc());
     CXXGlobalInits.push_back(Fn);

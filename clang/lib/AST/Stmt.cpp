@@ -408,6 +408,21 @@ const char *LabelStmt::getName() const {
   return getDecl()->getIdentifier()->getNameStart();
 }
 
+AttributedStmt::AttributedStmt(SourceLocation Loc,
+                               ArrayRef<const Attr *> Attrs, Stmt *SubStmt)
+    : ValueStmt(AttributedStmtClass), SubStmt(SubStmt) {
+  AttributedStmtBits.NumAttrs = Attrs.size();
+  AttributedStmtBits.AttrLoc = Loc;
+  llvm::copy(Attrs, getAttrArrayPtr());
+}
+
+AttributedStmt::AttributedStmt(EmptyShell Empty, unsigned NumAttrs)
+    : ValueStmt(AttributedStmtClass, Empty) {
+  AttributedStmtBits.NumAttrs = NumAttrs;
+  AttributedStmtBits.AttrLoc = SourceLocation{};
+  std::fill_n(getAttrArrayPtr(), NumAttrs, nullptr);
+}
+
 AttributedStmt *AttributedStmt::Create(const ASTContext &C, SourceLocation Loc,
                                        ArrayRef<const Attr*> Attrs,
                                        Stmt *SubStmt) {

@@ -2168,19 +2168,8 @@ class AttributedStmt final
   Stmt *SubStmt;
 
   AttributedStmt(SourceLocation Loc, ArrayRef<const Attr *> Attrs,
-                 Stmt *SubStmt)
-      : ValueStmt(AttributedStmtClass), SubStmt(SubStmt) {
-    AttributedStmtBits.NumAttrs = Attrs.size();
-    AttributedStmtBits.AttrLoc = Loc;
-    llvm::copy(Attrs, getAttrArrayPtr());
-  }
-
-  explicit AttributedStmt(EmptyShell Empty, unsigned NumAttrs)
-      : ValueStmt(AttributedStmtClass, Empty) {
-    AttributedStmtBits.NumAttrs = NumAttrs;
-    AttributedStmtBits.AttrLoc = SourceLocation{};
-    std::fill_n(getAttrArrayPtr(), NumAttrs, nullptr);
-  }
+                 Stmt *SubStmt);
+  explicit AttributedStmt(EmptyShell Empty, unsigned NumAttrs);
 
   const Attr *const *getAttrArrayPtr() const { return getTrailingObjects(); }
   const Attr **getAttrArrayPtr() { return getTrailingObjects(); }

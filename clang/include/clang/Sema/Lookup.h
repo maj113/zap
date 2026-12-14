@@ -468,7 +468,7 @@ public:
         Paths = nullptr;
       }
     } else {
-      std::optional<LookupAmbiguityKind> SavedAK;
+      LookupAmbiguityKind SavedAK{};
       bool WasAmbiguous = false;
       if (ResultKind == LookupResultKind::Ambiguous) {
         SavedAK = Ambiguity;
@@ -482,7 +482,7 @@ public:
       if (ResultKind == LookupResultKind::Ambiguous) {
         (void)WasAmbiguous;
         assert(WasAmbiguous);
-        Ambiguity = *SavedAK;
+        Ambiguity = SavedAK;
       } else if (Paths) {
         deletePaths(Paths);
         Paths = nullptr;

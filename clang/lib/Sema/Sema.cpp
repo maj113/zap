@@ -58,14 +58,14 @@ SourceLocation Sema::getLocForEndOfToken(SourceLocation Loc, unsigned Offset) {
 SourceRange
 Sema::getRangeForNextToken(SourceLocation Loc, bool IncludeMacros,
                            bool IncludeComments,
-                           std::optional<tok::TokenKind> ExpectedToken) {
+                           tok::TokenKind ExpectedToken) {
   if (!Loc.isValid())
     return SourceRange();
   std::optional<Token> NextToken =
       Lexer::findNextToken(Loc, SourceMgr, LangOpts, IncludeComments);
   if (!NextToken)
     return SourceRange();
-  if (ExpectedToken && NextToken->getKind() != *ExpectedToken)
+  if (ExpectedToken != tok::unknown && NextToken->getKind() != ExpectedToken)
     return SourceRange();
   SourceLocation TokenStart = NextToken->getLocation();
   SourceLocation TokenEnd = NextToken->getLastLoc();
@@ -90,17 +90,17 @@ Sema::getDarwinSDKInfoForAvailabilityChecking(SourceLocation Loc,
 }
 
 DarwinSDKInfo *Sema::getDarwinSDKInfoForAvailabilityChecking() {
-  if (CachedDarwinSDKInfo)
-    return CachedDarwinSDKInfo->get();
+  if (DarwinSDKInfoParsed)
+    return CachedDarwinSDKInfo.get();
+  DarwinSDKInfoParsed = true;
   auto SDKInfo = parseDarwinSDKInfo(
       PP.getHeaderSearchInfo().getHeaderSearchOpts().Sysroot);
   if (SDKInfo && *SDKInfo) {
     CachedDarwinSDKInfo = std::make_unique<DarwinSDKInfo>(std::move(**SDKInfo));
-    return CachedDarwinSDKInfo->get();
+    return CachedDarwinSDKInfo.get();
   }
   if (!SDKInfo)
     llvm::consumeError(SDKInfo.takeError());
-  CachedDarwinSDKInfo = std::unique_ptr<DarwinSDKInfo>();
   return nullptr;
 }
 

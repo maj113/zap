@@ -175,6 +175,15 @@ class FunctionScopeInfo;
 class LambdaScopeInfo;
 class SemaPPCallbacks;
 class TemplateDeductionInfo;
+
+/// References to a BoundTypeDiagnoser's diagnostic arguments, in order.
+template <typename... Ts> struct BoundArgs {};
+template <typename T, typename... Ts> struct BoundArgs<T, Ts...> {
+  const T &Head;
+  BoundArgs<Ts...> Tail;
+
+  BoundArgs(const T &Head, const Ts &...Tail) : Head(Head), Tail(Tail...) {}
+};
 } // namespace sema
 
 // AssignmentAction - This is used by all the assignment diagnostic functions
@@ -883,9 +892,10 @@ public:
   /// Calls \c Lexer::findNextToken() to find the next token, and if the
   /// locations of both ends of the token can be resolved it return that
   /// range; Otherwise it returns an invalid SourceRange.
-  SourceRange getRangeForNextToken(
-      SourceLocation Loc, bool IncludeMacros, bool IncludeComments,
-      std::optional<tok::TokenKind> ExpectedToken = std::nullopt);
+  /// \p ExpectedToken, unless tok::unknown, is the kind the token must have.
+  SourceRange getRangeForNextToken(SourceLocation Loc, bool IncludeMacros,
+                                   bool IncludeComments,
+                                   tok::TokenKind ExpectedToken = tok::unknown);
 
   /// Invent a new identifier for parameters of abbreviated templates.
   IdentifierInfo *
@@ -1312,7 +1322,8 @@ protected:
   friend class ASTWriter;
 
 private:
-  std::optional<std::unique_ptr<DarwinSDKInfo>> CachedDarwinSDKInfo;
+  std::unique_ptr<DarwinSDKInfo> CachedDarwinSDKInfo;
+  bool DarwinSDKInfoParsed = false;
   bool WarnedDarwinSDKInfoMissing = false;
 
   StackExhaustionHandler StackHandler;
@@ -1934,10 +1945,8 @@ public:
                             IdentifierLoc *Func = nullptr);
 
   /// Called on well-formed \#pragma alloc_text().
-  void ActOnPragmaMSAllocText(
-      SourceLocation PragmaLocation, StringRef Section,
-      const SmallVector<std::tuple<IdentifierInfo *, SourceLocation>>
-          &Functions);
+  void ActOnPragmaMSAllocText(SourceLocation PragmaLocation, StringRef Section,
+                              ArrayRef<IdentifierLoc> Functions);
 
   /// ActOnPragmaMSStrictGuardStackCheck - Called on well formed \#pragma
   /// strict_gs_check.
@@ -6391,19 +6400,23 @@ public:
     // When evaluating immediate functions in the initializer of a default
     // argument or default member initializer, this is the declaration whose
     // default initializer is being evaluated and the location of the call
-    // or constructor definition.
+    // or constructor definition. A default-constructed one (null Decl) means
+    // there is none.
     struct InitializationContext {
+      InitializationContext() = default;
       InitializationContext(SourceLocation Loc, ValueDecl *Decl,
                             DeclContext *Context)
           : Loc(Loc), Decl(Decl), Context(Context) {
         assert(Decl && Context && "invalid initialization context");
       }
 
+      explicit operator bool() const { return Decl; }
+
       SourceLocation Loc;
       ValueDecl *Decl = nullptr;
       DeclContext *Context = nullptr;
     };
-    std::optional<InitializationContext> DelayedDefaultInitializationContext;
+    InitializationContext DelayedDefaultInitializationContext;
 
     ExpressionEvaluationContextRecord(ExpressionEvaluationContext Context,
                                       unsigned NumCleanupObjects,
@@ -7674,7 +7687,7 @@ public:
            Ctx.IsCurrentlyCheckingDefaultArgumentOrInitializer;
   }
 
-  std::optional<ExpressionEvaluationContextRecord::InitializationContext>
+  ExpressionEvaluationContextRecord::InitializationContext
   InnermostDeclarationWithDelayedImmediateInvocations() const {
     assert(!ExprEvalContexts.empty() &&
            "Must be in an expression evaluation context");
@@ -7686,14 +7699,14 @@ public:
           Ctx.isUnevaluated())
         break;
     }
-    return std::nullopt;
+    return {};
   }
 
-  std::optional<ExpressionEvaluationContextRecord::InitializationContext>
+  ExpressionEvaluationContextRecord::InitializationContext
   OutermostDeclarationWithDelayedImmediateInvocations() const {
     assert(!ExprEvalContexts.empty() &&
            "Must be in an expression evaluation context");
-    std::optional<ExpressionEvaluationContextRecord::InitializationContext> Res;
+    ExpressionEvaluationContextRecord::InitializationContext Res;
     for (auto &Ctx : llvm::reverse(ExprEvalContexts)) {
       if (Ctx.Context == ExpressionEvaluationContext::PotentiallyEvaluated &&
           !Ctx.DelayedDefaultInitializationContext && Res)
@@ -7738,14 +7751,16 @@ public:
   template <typename... Ts> class BoundTypeDiagnoser : public TypeDiagnoser {
   protected:
     unsigned DiagID;
-    std::tuple<const Ts &...> Args;
+    sema::BoundArgs<Ts...> Args;
 
-    template <std::size_t... Is>
-    void emit(const SemaDiagnosticBuilder &DB,
-              std::index_sequence<Is...>) const {
-      // Apply all tuple elements to the builder in order.
-      bool Dummy[] = {false, (DB << getPrintable(std::get<Is>(Args)))...};
-      (void)Dummy;
+    // Apply all arguments to the builder in order.
+    static void emit(const SemaDiagnosticBuilder &,
+                     const sema::BoundArgs<> &) {}
+    template <typename A, typename... As>
+    static void emit(const SemaDiagnosticBuilder &DB,
+                     const sema::BoundArgs<A, As...> &Rest) {
+      DB << getPrintable(Rest.Head);
+      emit(DB, Rest.Tail);
     }
 
   public:
@@ -7756,7 +7771,7 @@ public:
 
     void diagnose(Sema &S, SourceLocation Loc, QualType T) override {
       const SemaDiagnosticBuilder &DB = S.Diag(Loc, DiagID);
-      emit(DB, std::index_sequence_for<Ts...>());
+      emit(DB, Args);
       DB << T;
     }
   };
@@ -7773,7 +7788,7 @@ public:
 
     void diagnose(Sema &S, SourceLocation Loc, QualType T) override {
       const SemaDiagnosticBuilder &DB = S.Diag(Loc, this->DiagID);
-      this->emit(DB, std::index_sequence_for<Ts...>());
+      this->emit(DB, this->Args);
       DB << T->isSizelessType() << T;
     }
   };
@@ -8558,10 +8573,11 @@ public:
                                          unsigned LambdaDependencyKind,
                                          LambdaCaptureDefault CaptureDefault);
 
-  /// Number lambda for linkage purposes if necessary.
-  void handleLambdaNumbering(CXXRecordDecl *Class, CXXMethodDecl *Method,
-                             std::optional<CXXRecordDecl::LambdaNumbering>
-                                 NumberingOverride = std::nullopt);
+  /// Number lambda for linkage purposes if necessary, with
+  /// \p NumberingOverride, if non-null, as the numbering.
+  void handleLambdaNumbering(
+      CXXRecordDecl *Class, CXXMethodDecl *Method,
+      const CXXRecordDecl::LambdaNumbering *NumberingOverride = nullptr);
 
   /// Endow the lambda scope info with the relevant properties.
   void buildLambdaScope(sema::LambdaScopeInfo *LSI, CXXMethodDecl *CallOperator,
@@ -8762,7 +8778,7 @@ public:
   /// The number of typos corrected by CorrectTypo.
   unsigned TyposCorrected;
 
-  typedef llvm::SmallSet<SourceLocation, 2> SrcLocSet;
+  typedef llvm::SmallDenseSet<SourceLocation, 2> SrcLocSet;
   typedef llvm::DenseMap<IdentifierInfo *, SrcLocSet> IdentifierSourceLocations;
 
   /// A cache containing identifiers for which typo correction failed and
@@ -10533,21 +10549,18 @@ public:
   public:
     /// Template name is required if TemplateKWLoc is valid.
     RequiredTemplateKind(SourceLocation TemplateKWLoc = SourceLocation())
-        : TemplateKW(TemplateKWLoc) {}
+        : TemplateKW(TemplateKWLoc), Required(TemplateKWLoc.isValid()) {}
     /// Template name is unconditionally required.
-    RequiredTemplateKind(TemplateNameIsRequiredTag) {}
+    RequiredTemplateKind(TemplateNameIsRequiredTag) : Required(true) {}
 
-    SourceLocation getTemplateKeywordLoc() const {
-      return TemplateKW.value_or(SourceLocation());
-    }
-    bool hasTemplateKeyword() const {
-      return getTemplateKeywordLoc().isValid();
-    }
-    bool isRequired() const { return TemplateKW != SourceLocation(); }
+    SourceLocation getTemplateKeywordLoc() const { return TemplateKW; }
+    bool hasTemplateKeyword() const { return TemplateKW.isValid(); }
+    bool isRequired() const { return Required; }
     explicit operator bool() const { return isRequired(); }
 
   private:
-    std::optional<SourceLocation> TemplateKW;
+    SourceLocation TemplateKW;
+    bool Required;
   };
 
   enum class AssumedTemplateKind {
@@ -11259,7 +11272,7 @@ public:
                                                const TemplateArgumentLoc &Arg);
 
   void NoteTemplateLocation(const NamedDecl &Decl,
-                            std::optional<SourceRange> ParamRange = {});
+                            SourceRange ParamRange = SourceRange());
   void NoteTemplateParameterLocation(const NamedDecl &Decl);
 
   /// Given a non-type template argument that refers to a
@@ -14745,16 +14758,11 @@ public:
 
     FunctionEffect::Kind EffectKind;
     Kind DiffKind;
-    std::optional<FunctionEffectWithCondition>
-        Old; // Invalid when 'Kind' is 'Added'.
-    std::optional<FunctionEffectWithCondition>
-        New; // Invalid when 'Kind' is 'Removed'.
+    /// The effect as the old declaration has it; when DiffKind is Added, as
+    /// the new declaration has it.
+    FunctionEffectWithCondition Old;
 
-    StringRef effectName() const {
-      if (Old)
-        return Old.value().Effect.name();
-      return New.value().Effect.name();
-    }
+    StringRef effectName() const { return FunctionEffect(EffectKind).name(); }
 
     /// Describes the result of effects differing between a base class's virtual
     /// method and an overriding method in a subclass.

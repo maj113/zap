@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 #include "BitcastBuffer.h"
 #include "llvm/ADT/STLExtras.h"
+#include <bitset>
 
 using namespace clang;
 using namespace clang::interp;

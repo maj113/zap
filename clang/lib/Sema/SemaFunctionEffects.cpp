@@ -1500,7 +1500,7 @@ Sema::FunctionEffectDiffVector::FunctionEffectDiffVector(
           // don't have the same identity.
           push_back(FunctionEffectDiff{
               Old.Effect.kind(), FunctionEffectDiff::Kind::ConditionMismatch,
-              Old, New});
+              Old});
         }
       }
     }
@@ -1509,15 +1509,13 @@ Sema::FunctionEffectDiffVector::FunctionEffectDiffVector(
       // removal
       FunctionEffectWithCondition Old = *POld;
       push_back(FunctionEffectDiff{Old.Effect.kind(),
-                                   FunctionEffectDiff::Kind::Removed, Old,
-                                   std::nullopt});
+                                   FunctionEffectDiff::Kind::Removed, Old});
       ++POld;
     } else if (cmp > 0) {
       // addition
       FunctionEffectWithCondition New = *PNew;
       push_back(FunctionEffectDiff{New.Effect.kind(),
-                                   FunctionEffectDiff::Kind::Added,
-                                   std::nullopt, New});
+                                   FunctionEffectDiff::Kind::Added, New});
       ++PNew;
     } else {
       ++POld;

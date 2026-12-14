@@ -4644,9 +4644,9 @@ QualType ASTContext::getSubstTemplateTypeParmType(QualType Replacement,
                                                   unsigned Index,
                                                   UnsignedOrNone PackIndex,
                                                   bool Final) const {
-  auto Key =
-      std::make_tuple(Replacement, AssociatedDecl, Index,
-                      PackIndex.toInternalRepresentation(), unsigned(Final));
+  SubstTemplateTypeParmType::Key Key = {Replacement, AssociatedDecl, Index,
+                                        PackIndex.toInternalRepresentation(),
+                                        unsigned(Final)};
   llvm::FoldingSetInsertToken Token;
   SubstTemplateTypeParmType *SubstParm =
       SubstTemplateTypeParmTypes.lookup(Key, Token);
@@ -4744,8 +4744,8 @@ ASTContext::getTemplateTypeParmType(int Depth, int Index, bool ParameterPack,
   assert(Depth >= 0 && "Depth must be non-negative");
   assert(Index >= 0 && "Index must be non-negative");
 
-  auto Key = std::make_tuple(unsigned(Depth), unsigned(Index),
-                             unsigned(ParameterPack), TTPDecl);
+  TemplateTypeParmType::Key Key = {unsigned(Depth), unsigned(Index),
+                                   unsigned(ParameterPack), TTPDecl};
   llvm::FoldingSetInsertToken Token;
   TemplateTypeParmType *TypeParm = TemplateTypeParmTypes.lookup(Key, Token);
 
@@ -5206,7 +5206,7 @@ ASTContext::getUnaryTransformType(QualType BaseType, QualType UnderlyingType,
     UnderlyingType = QualType();
   }
 
-  auto Key = std::make_tuple(BaseType, UnderlyingType, Kind);
+  UnaryTransformType::Key Key = {BaseType, UnderlyingType, Kind};
 
   llvm::FoldingSetInsertToken Token;
   if (UnaryTransformType *UT = UnaryTransformTypes.lookup(Key, Token))

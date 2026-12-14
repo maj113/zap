@@ -48,7 +48,6 @@
 #include "llvm/Support/PointerLikeTypeTraits.h"
 #include "llvm/Support/TrailingObjects.h"
 #include "llvm/Support/type_traits.h"
-#include <bitset>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -4600,9 +4599,10 @@ public:
 class FunctionEffectKindSet {
   // For now this only needs to be a bitmap.
   constexpr static size_t EndBitPos = FunctionEffect::KindCount;
-  using KindBitsT = std::bitset<EndBitPos>;
+  using KindBitsT = unsigned;
+  static_assert(EndBitPos <= sizeof(KindBitsT) * 8, "too many effect kinds");
 
-  KindBitsT KindBits{};
+  KindBitsT KindBits = 0;
 
   explicit FunctionEffectKindSet(KindBitsT KB) : KindBits(KB) {}
 
@@ -4625,7 +4625,7 @@ class FunctionEffectKindSet {
     // If Idx does not reference a set bit, advance it until it does,
     // or until it reaches EndBitPos.
     void advanceToNextSetBit() {
-      while (Idx < EndBitPos && !Outer->KindBits.test(Idx))
+      while (Idx < EndBitPos && !(Outer->KindBits >> Idx & 1))
         ++Idx;
     }
 
@@ -4656,16 +4656,18 @@ public:
   iterator begin() const { return iterator(*this, 0); }
   iterator end() const { return iterator(*this, EndBitPos); }
 
-  void insert(FunctionEffect Effect) { KindBits.set(kindToPos(Effect.kind())); }
+  void insert(FunctionEffect Effect) {
+    KindBits |= KindBitsT(1) << kindToPos(Effect.kind());
+  }
   void insert(FunctionEffectsRef FX) {
     for (FunctionEffect Item : FX.effects())
       insert(Item);
   }
   void insert(FunctionEffectKindSet Set) { KindBits |= Set.KindBits; }
 
-  bool empty() const { return KindBits.none(); }
+  bool empty() const { return KindBits == 0; }
   bool contains(const FunctionEffect::Kind EK) const {
-    return KindBits.test(kindToPos(EK));
+    return KindBits >> kindToPos(EK) & 1;
   }
   void dump(llvm::raw_ostream &OS) const;
 
@@ -5783,7 +5785,19 @@ public:
     return T->getTypeClass() == UnaryTransform;
   }
 
-  std::tuple<QualType, QualType, UTTKind> getKey() const {
+  /// The key ASTContext uniques these types by.
+  struct Key {
+    QualType BaseType;
+    QualType UnderlyingType;
+    UTTKind Kind;
+
+    bool operator==(const Key &O) const {
+      return BaseType == O.BaseType && UnderlyingType == O.UnderlyingType &&
+             Kind == O.Kind;
+    }
+    unsigned getHashValue() const;
+  };
+  Key getKey() const {
     return {getBaseType(), getUnderlyingType(), getUTTKind()};
   }
 };
@@ -6137,8 +6151,20 @@ public:
   bool isSugared() const { return false; }
   QualType desugar() const { return QualType(this, 0); }
 
-  std::tuple<unsigned, unsigned, unsigned, TemplateTypeParmDecl *>
-  getKey() const {
+  /// The key ASTContext uniques these types by.
+  struct Key {
+    unsigned Depth;
+    unsigned Index;
+    unsigned ParameterPack;
+    TemplateTypeParmDecl *Decl;
+
+    bool operator==(const Key &O) const {
+      return Depth == O.Depth && Index == O.Index &&
+             ParameterPack == O.ParameterPack && Decl == O.Decl;
+    }
+    unsigned getHashValue() const;
+  };
+  Key getKey() const {
     return {getDepth(), getIndex(), isParameterPack(), getDecl()};
   }
 
@@ -6200,7 +6226,22 @@ public:
   bool isSugared() const { return true; }
   QualType desugar() const { return getReplacementType(); }
 
-  std::tuple<QualType, Decl *, unsigned, unsigned, unsigned> getKey() const {
+  /// The key ASTContext uniques these types by.
+  struct Key {
+    QualType Replacement;
+    Decl *AssociatedDecl;
+    unsigned Index;
+    unsigned PackIndex;
+    unsigned Final;
+
+    bool operator==(const Key &O) const {
+      return Replacement == O.Replacement &&
+             AssociatedDecl == O.AssociatedDecl && Index == O.Index &&
+             PackIndex == O.PackIndex && Final == O.Final;
+    }
+    unsigned getHashValue() const;
+  };
+  Key getKey() const {
     return {getReplacementType(), getAssociatedDecl(), getIndex(),
             SubstTemplateTypeParmTypeBits.PackIndex,
             SubstTemplateTypeParmTypeBits.Final};

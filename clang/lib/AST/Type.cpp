@@ -26,6 +26,7 @@
 #include "clang/AST/PrettyPrinter.h"
 #include "clang/AST/TemplateBase.h"
 #include "clang/AST/TemplateName.h"
+#include "clang/AST/TypeOrdering.h"
 #include "clang/AST/TypeVisitor.h"
 #include "clang/Basic/AddressSpaces.h"
 #include "clang/Basic/ExceptionSpecificationType.h"
@@ -3339,6 +3340,19 @@ UnaryTransformType::UnaryTransformType(QualType BaseType,
     : Type(UnaryTransform, CanonicalType, BaseType->getDependence()),
       BaseType(BaseType), UnderlyingType(UnderlyingType), UKind(UKind) {}
 
+// The key hashes below combine their fields right to left, ending in 0, the
+// way DenseMapInfo hashes the equivalent std::tuple.
+using llvm::DenseMapInfo;
+using llvm::detail::combineHashValue;
+
+unsigned UnaryTransformType::Key::getHashValue() const {
+  return combineHashValue(
+      DenseMapInfo<QualType>::getHashValue(BaseType),
+      combineHashValue(
+          DenseMapInfo<QualType>::getHashValue(UnderlyingType),
+          combineHashValue(DenseMapInfo<UTTKind>::getHashValue(Kind), 0)));
+}
+
 TagType::TagType(TypeClass TC, ElaboratedTypeKeyword Keyword,
                  NestedNameSpecifier Qualifier, const TagDecl *Tag,
                  bool OwnsTag, bool ISInjected, const Type *CanonicalType)
@@ -3522,6 +3536,31 @@ bool AttributedType::isCallingConv() const {
 
 IdentifierInfo *TemplateTypeParmType::getIdentifier() const {
   return isCanonicalUnqualified() ? nullptr : getDecl()->getIdentifier();
+}
+
+unsigned TemplateTypeParmType::Key::getHashValue() const {
+  return combineHashValue(
+      DenseMapInfo<unsigned>::getHashValue(Depth),
+      combineHashValue(
+          DenseMapInfo<unsigned>::getHashValue(Index),
+          combineHashValue(
+              DenseMapInfo<unsigned>::getHashValue(ParameterPack),
+              combineHashValue(
+                  DenseMapInfo<TemplateTypeParmDecl *>::getHashValue(Decl),
+                  0))));
+}
+
+unsigned SubstTemplateTypeParmType::Key::getHashValue() const {
+  return combineHashValue(
+      DenseMapInfo<QualType>::getHashValue(Replacement),
+      combineHashValue(
+          DenseMapInfo<Decl *>::getHashValue(AssociatedDecl),
+          combineHashValue(
+              DenseMapInfo<unsigned>::getHashValue(Index),
+              combineHashValue(
+                  DenseMapInfo<unsigned>::getHashValue(PackIndex),
+                  combineHashValue(DenseMapInfo<unsigned>::getHashValue(Final),
+                                   0)))));
 }
 
 SubstTemplateTypeParmType::SubstTemplateTypeParmType(QualType Replacement,
