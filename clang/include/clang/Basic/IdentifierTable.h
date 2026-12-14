@@ -647,7 +647,13 @@ public:
   /// Return the identifier token info for the specified named
   /// identifier.
   IdentifierInfo &get(StringRef Name) {
-    auto &Entry = *HashTable.try_emplace(Name, nullptr).first;
+    return getWithHash(Name, llvm::StringMapImpl::hash(Name));
+  }
+
+  /// get(Name) for a name whose hash (StringMapImpl::hash) is known.
+  IdentifierInfo &getWithHash(StringRef Name, uint32_t FullHash) {
+    auto &Entry =
+        *HashTable.try_emplace_with_hash(Name, FullHash, nullptr).first;
 
     IdentifierInfo *&II = Entry.second;
     if (II) return *II;
