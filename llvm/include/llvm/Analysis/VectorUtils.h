@@ -145,12 +145,6 @@ LLVM_ABI bool isTriviallyVectorizable(Intrinsic::ID ID);
 /// This method returns true following the same predicates of
 /// isTriviallyVectorizable.
 
-/// Note: There are intrinsics where implementing vectorization for the
-/// intrinsic is redundant, but we want to implement scalarization of the
-/// vector. To prevent the requirement that an intrinsic also implements
-/// vectorization we provide this separate function.
-LLVM_ABI bool isTriviallyScalarizable(Intrinsic::ID ID);
-
 /// Identifies if the vector form of the intrinsic has a scalar operand.
 /// \p TTI is used to consider target specific intrinsics, if no target specific
 /// intrinsics will be considered then it is appropriate to pass in nullptr.

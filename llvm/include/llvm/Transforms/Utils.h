@@ -28,7 +28,6 @@ class Pass;
 // instructions.
 //
 LLVM_ABI FunctionPass *createLowerInvokePass();
-LLVM_ABI extern char &LowerInvokePassID;
 
 //===----------------------------------------------------------------------===//
 //

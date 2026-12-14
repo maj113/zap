@@ -50,8 +50,6 @@ bool LowerInvokeLegacyPass::runOnFunction(Function &F) {
   return runImpl(F);
 }
 
-char &llvm::LowerInvokePassID = LowerInvokeLegacyPass::ID;
-
 // Public Interface To the LowerInvoke pass.
 FunctionPass *llvm::createLowerInvokePass() {
   return new LowerInvokeLegacyPass();

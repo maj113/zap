@@ -627,16 +627,6 @@ public:
   /// Determine whether the exact flag is set.
   LLVM_ABI bool isExact() const LLVM_READONLY;
 
-  /// Set or clear all fast-math-flags on this instruction, which must be an
-  /// operator which supports this flag. See LangRef.html for the meaning of
-  /// this flag.
-  LLVM_ABI void setFast(bool B);
-
-  /// Set or clear the reassociation flag on this instruction, which must be
-  /// an operator which supports this flag. See LangRef.html for the meaning of
-  /// this flag.
-  LLVM_ABI void setHasAllowReassoc(bool B);
-
   /// Set or clear the no-nans flag on this instruction, which must be an
   /// operator which supports this flag. See LangRef.html for the meaning of
   /// this flag.
@@ -652,20 +642,10 @@ public:
   /// this flag.
   LLVM_ABI void setHasNoSignedZeros(bool B);
 
-  /// Set or clear the allow-reciprocal flag on this instruction, which must be
-  /// an operator which supports this flag. See LangRef.html for the meaning of
-  /// this flag.
-  LLVM_ABI void setHasAllowReciprocal(bool B);
-
   /// Set or clear the allow-contract flag on this instruction, which must be
   /// an operator which supports this flag. See LangRef.html for the meaning of
   /// this flag.
   LLVM_ABI void setHasAllowContract(bool B);
-
-  /// Set or clear the approximate-math-functions flag on this instruction,
-  /// which must be an operator which supports this flag. See LangRef.html for
-  /// the meaning of this flag.
-  LLVM_ABI void setHasApproxFunc(bool B);
 
   /// Convenience function for setting multiple fast-math flags on this
   /// instruction, which must be an operator which supports these flags. See

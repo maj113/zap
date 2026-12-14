@@ -541,14 +541,6 @@ public:
       InsertPosition InsertBefore = nullptr ///< Place to insert the instruction
   );
 
-  /// Create a SExt or BitCast cast instruction
-  LLVM_ABI static CastInst *CreateSExtOrBitCast(
-      Value *S,               ///< The value to be casted (operand 0)
-      Type *Ty,               ///< The type to which cast should be made
-      const Twine &Name = "", ///< Name for the instruction
-      InsertPosition InsertBefore = nullptr ///< Place to insert the instruction
-  );
-
   /// Create a BitCast, AddrSpaceCast or a PtrToInt cast instruction.
   LLVM_ABI static CastInst *CreatePointerCast(
       Value *S,               ///< The pointer value to be casted (operand 0)

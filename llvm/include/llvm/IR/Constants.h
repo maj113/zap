@@ -446,8 +446,6 @@ public:
                                      uint64_t Payload = 0);
   LLVM_ABI static ConstantFP *getQNaN(Type *Ty, bool Negative = false,
                                       APInt *Payload = nullptr);
-  LLVM_ABI static ConstantFP *getSNaN(Type *Ty, bool Negative = false,
-                                      APInt *Payload = nullptr);
   LLVM_ABI static ConstantFP *getZero(Type *Ty, bool Negative = false);
   static ConstantFP *getNegativeZero(Type *Ty) { return getZero(Ty, true); }
   LLVM_ABI static ConstantFP *getInfinity(Type *Ty, bool Negative = false);

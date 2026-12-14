@@ -137,9 +137,6 @@ public:
   /// that is large enough for LiveRange::Overlaps to be correct.
   LLVM_ABI const LiveRange &getLiveRange(const AllocaInst *AI) const;
 
-  /// Returns true if instruction is reachable from entry.
-  LLVM_ABI bool isReachable(const Instruction *I) const;
-
   /// Returns a live range that represents an alloca that is live throughout the
   /// entire function.
   LiveRange getFullLiveRange() const {

@@ -202,10 +202,6 @@ LLVM_ABI Value *simplifyBitExtractInst(Type *Ty, Value *Src, Value *Offset,
 LLVM_ABI Value *simplifyCastInst(unsigned CastOpc, Value *Op, Type *Ty,
                                  const SimplifyQuery &Q);
 
-/// Given operands for an AddrSpaceCastInst, fold the result or return null.
-LLVM_ABI Value *simplifyAddrSpaceCastInst(Value *Op, Type *Ty, bool IsNonNull,
-                                          const SimplifyQuery &Q);
-
 /// Given operands for an intrinsic, fold the result or return null. Context
 /// Function is passed as \p CtxF. \p ExBehavior and \p Rounding only apply to
 /// constrained FP intrinsics.

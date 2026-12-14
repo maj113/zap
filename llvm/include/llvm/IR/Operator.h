@@ -205,19 +205,6 @@ private:
 
   LLVM_ABI LLVM_READONLY FastMathFlags &getFastMathFlagsImpl();
 
-  /// 'Fast' means all bits are set.
-  void setFast(bool B) {
-    setHasAllowReassoc(B);
-    setHasNoNaNs(B);
-    setHasNoInfs(B);
-    setHasNoSignedZeros(B);
-    setHasAllowReciprocal(B);
-    setHasAllowContract(B);
-    setHasApproxFunc(B);
-  }
-
-  void setHasAllowReassoc(bool B) { getFastMathFlagsImpl().setAllowReassoc(B); }
-
   void setHasNoNaNs(bool B) { getFastMathFlagsImpl().setNoNaNs(B); }
 
   void setHasNoInfs(bool B) { getFastMathFlagsImpl().setNoInfs(B); }
@@ -226,15 +213,9 @@ private:
     getFastMathFlagsImpl().setNoSignedZeros(B);
   }
 
-  void setHasAllowReciprocal(bool B) {
-    getFastMathFlagsImpl().setAllowReciprocal(B);
-  }
-
   void setHasAllowContract(bool B) {
     getFastMathFlagsImpl().setAllowContract(B);
   }
-
-  void setHasApproxFunc(bool B) { getFastMathFlagsImpl().setApproxFunc(B); }
 
   /// Convenience function for setting multiple fast-math flags.
   /// FMF is a mask of the bits to set.
