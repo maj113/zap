@@ -1971,9 +1971,7 @@ def PragmaClangTextSection : InheritableAttr {
   let Subjects = SubjectList<[Function], ErrorDiag>;
 }
 
-// The code model attribute only applies to LoongArch and x86-64, but for NVPTX
-// compilations that share code with the host, we want to ignore the attribute
-// rather than warn on it.
+// The code model attribute only applies to x86-64.
 def CodeModel
     : InheritableAttr,
       TargetSpecificAttr<TargetX86_64> {
