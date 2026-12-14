@@ -17,7 +17,11 @@
 #include "clang/Basic/LangOptions.h"
 #include "clang/Basic/TargetInfo.h"
 #include "llvm/ADT/SmallString.h"
+#include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
+#include "llvm/Support/Arena.h"
+#include "llvm/Support/Job.h"
+#include <cstring>
 using namespace clang;
 
 const char *HeaderDesc::getName() const {
@@ -275,6 +279,75 @@ bool Builtin::Context::shouldGenerateFPMathIntrinsic(
   return GenerateIntrinsics;
 }
 
+namespace {
+/// A shard's builtin names (prefix and name, one after another) and their
+/// hashes (StringMapImpl::hash).
+struct ShardNames {
+  const Builtin::Info *Infos = nullptr; // The shard's table and prefix: the
+  size_t NumInfos = 0;                  // key.
+  const char *Prefix = nullptr;
+  const char *Text = nullptr;
+  const uint32_t *Ends = nullptr; // Where each name ends in Text.
+  const uint32_t *Hashes = nullptr;
+
+  StringRef name(size_t I) const {
+    uint32_t Begin = I ? Ends[I - 1] : 0;
+    return StringRef(Text + Begin, Ends[I] - Begin);
+  }
+};
+} // namespace
+
+/// In a compile worker (llvm/Support/Job.h), the names and hashes of Shard's
+/// builtins, which the worker computes once: the shards are the targets'
+/// static tables. Null in a process without a job context.
+static const ShardNames *workerShardNames(const Builtin::InfosShard &Shard) {
+  if (!llvm::sys::currentJob())
+    return nullptr;
+  constexpr unsigned MaxShards = 64;
+  static ShardNames Known[MaxShards];
+  static unsigned NumKnown;
+  static llvm::Arena Storage(size_t(256) << 20);
+  for (unsigned K = 0; K != NumKnown; ++K)
+    if (Known[K].Infos == Shard.Infos.data() &&
+        Known[K].NumInfos == Shard.Infos.size() &&
+        Known[K].Prefix == Shard.NamePrefix.data())
+      return &Known[K];
+  if (NumKnown == MaxShards)
+    return nullptr;
+
+  size_t N = Shard.Infos.size(), Bytes = 0;
+  for (const Builtin::Info &I : Shard.Infos)
+    Bytes += Shard.NamePrefix.size() +
+             strlen(Shard.Strings->getCString(I.Offsets.Name));
+  char *Text = static_cast<char *>(Storage.allocate(Bytes + 1, 1));
+  auto *Ends = static_cast<uint32_t *>(
+      Storage.allocate(sizeof(uint32_t) * (N + 1), alignof(uint32_t)));
+  auto *Hashes = static_cast<uint32_t *>(
+      Storage.allocate(sizeof(uint32_t) * (N + 1), alignof(uint32_t)));
+  uint32_t At = 0;
+  for (size_t K = 0; K != N; ++K) {
+    uint32_t Begin = At;
+    memcpy(Text + At, Shard.NamePrefix.data(), Shard.NamePrefix.size());
+    At += Shard.NamePrefix.size();
+    const char *Name =
+        Shard.Strings->getCString(Shard.Infos[K].Offsets.Name);
+    size_t Length = strlen(Name);
+    memcpy(Text + At, Name, Length);
+    At += Length;
+    Ends[K] = At;
+    Hashes[K] =
+        llvm::StringMapImpl::hash(StringRef(Text + Begin, At - Begin));
+  }
+  ShardNames &Names = Known[NumKnown++];
+  Names.Infos = Shard.Infos.data();
+  Names.NumInfos = N;
+  Names.Prefix = Shard.NamePrefix.data();
+  Names.Text = Text;
+  Names.Ends = Ends;
+  Names.Hashes = Hashes;
+  return &Names;
+}
+
 /// initializeBuiltins - Mark the identifiers for all the builtins with their
 /// appropriate builtin ID # and mark any non-portable builtin identifiers as
 /// such.
@@ -283,9 +356,12 @@ void Builtin::Context::initializeBuiltins(IdentifierTable &Table,
   {
     unsigned ID = 0;
     llvm::SmallString<256> NameBuf;
+    // In a compile worker, the shard's names and hashes, computed once.
+    const ShardNames *Names = nullptr;
     // A shard's names share its prefix, which stays at the start of NameBuf
     // while the shard's builtins are added.
-    auto StartShard = [&NameBuf](const InfosShard &Shard) {
+    auto StartShard = [&NameBuf, &Names](const InfosShard &Shard) {
+      Names = workerShardNames(Shard);
       NameBuf.assign(Shard.NamePrefix.begin(), Shard.NamePrefix.end());
     };
     auto NameOf = [&NameBuf](const InfosShard &Shard,
@@ -297,14 +373,21 @@ void Builtin::Context::initializeBuiltins(IdentifierTable &Table,
       NameBuf.append(Name.begin(), Name.end());
       return NameBuf.str();
     };
+    // The identifier of the shard's K-th builtin, I.
+    auto Identifier = [&](const InfosShard &Shard, const Info &I,
+                          size_t K) -> IdentifierInfo & {
+      if (Names)
+        return Table.getWithHash(Names->name(K), Names->Hashes[K]);
+      return Table.get(NameOf(Shard, I));
+    };
     // Step #1: mark all target-independent builtins with their ID's.
     for (const auto &Shard : BuiltinShards) {
       StartShard(Shard);
-      for (const auto &I : Shard.Infos) {
+      for (size_t K = 0, E = Shard.Infos.size(); K != E; ++K, ++ID) {
+        const Info &I = Shard.Infos[K];
         // If this is a real builtin (ID != 0) and is supported, add it.
         if (ID != 0 && builtinIsSupported(*Shard.Strings, I, LangOpts))
-          Table.get(NameOf(Shard, I)).setBuiltinID(ID);
-        ++ID;
+          Identifier(Shard, I, K).setBuiltinID(ID);
       }
     }
     assert(ID == FirstTSBuiltin && "Should have added all non-target IDs!");
@@ -312,10 +395,10 @@ void Builtin::Context::initializeBuiltins(IdentifierTable &Table,
     // Step #2: Register target-specific builtins.
     for (const auto &Shard : TargetShards) {
       StartShard(Shard);
-      for (const auto &I : Shard.Infos) {
+      for (size_t K = 0, E = Shard.Infos.size(); K != E; ++K, ++ID) {
+        const Info &I = Shard.Infos[K];
         if (builtinIsSupported(*Shard.Strings, I, LangOpts))
-          Table.get(NameOf(Shard, I)).setBuiltinID(ID);
-        ++ID;
+          Identifier(Shard, I, K).setBuiltinID(ID);
       }
     }
   }
