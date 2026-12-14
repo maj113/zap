@@ -17,13 +17,10 @@
 #include "llvm/DebugInfo/DWARF/DWARFCompileUnit.h"
 #include "llvm/DebugInfo/DWARF/DWARFDataExtractor.h"
 #include "llvm/DebugInfo/DWARF/DWARFDebugAbbrev.h"
-#include "llvm/DebugInfo/DWARF/DWARFDebugAranges.h"
 #include "llvm/DebugInfo/DWARF/DWARFDebugLine.h"
-#include "llvm/DebugInfo/DWARF/DWARFDebugLoc.h"
 #include "llvm/DebugInfo/DWARF/DWARFDie.h"
 #include "llvm/DebugInfo/DWARF/DWARFFormValue.h"
 #include "llvm/DebugInfo/DWARF/DWARFListTable.h"
-#include "llvm/DebugInfo/DWARF/DWARFLocationExpression.h"
 #include "llvm/DebugInfo/DWARF/DWARFRelocMap.h"
 #include "llvm/DebugInfo/DWARF/DWARFSection.h"
 #include "llvm/DebugInfo/DWARF/DWARFTypeUnit.h"
@@ -184,7 +181,6 @@ class ThreadUnsafeDWARFContextState : public DWARFContext::DWARFContextState {
   std::unique_ptr<DWARFUnitIndex> CUIndex;
   std::unique_ptr<DWARFUnitIndex> TUIndex;
   std::unique_ptr<DWARFDebugAbbrev> Abbrev;
-  std::unique_ptr<DWARFDebugAranges> Aranges;
   std::unique_ptr<DWARFDebugLine> Line;
   DWARFUnitVector DWOUnits;
   std::optional<DenseMap<uint64_t, DWARFTypeUnit *>> DWOTypeUnits;
@@ -272,15 +268,6 @@ public:
     DataExtractor Data(D.getDWARFObj().getAbbrevSection(), D.isLittleEndian());
     Abbrev = std::make_unique<DWARFDebugAbbrev>(Data);
     return Abbrev.get();
-  }
-
-  const DWARFDebugAranges *getDebugAranges() override {
-    if (Aranges)
-      return Aranges.get();
-
-    Aranges = std::make_unique<DWARFDebugAranges>();
-    Aranges->generate(&D);
-    return Aranges.get();
   }
 
   Expected<const DWARFDebugLine::LineTable *>
@@ -438,10 +425,6 @@ public:
     std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getDebugAbbrev();
   }
-  const DWARFDebugAranges *getDebugAranges() override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
-    return ThreadUnsafeDWARFContextState::getDebugAranges();
-  }
   Expected<const DWARFDebugLine::LineTable *>
   getLineTableForUnit(DWARFUnit *U, function_ref<void(Error)> RecoverableErrorHandler) override {
     std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
@@ -547,10 +530,6 @@ const DWARFDebugAbbrev *DWARFContext::getDebugAbbrevDWO() {
   return State->getDebugAbbrevDWO();
 }
 
-const DWARFDebugAranges *DWARFContext::getDebugAranges() {
-  return State->getDebugAranges();
-}
-
 const DWARFDebugLine::LineTable *
 DWARFContext::getLineTableForUnit(DWARFUnit *U) {
   Expected<const DWARFDebugLine::LineTable *> ExpectedLineTable =
@@ -569,332 +548,6 @@ Expected<const DWARFDebugLine::LineTable *> DWARFContext::getLineTableForUnit(
 
 DWARFUnit *DWARFContext::getUnitForOffset(uint64_t Offset) {
   return State->getNormalUnits().getUnitForOffset(Offset);
-}
-
-DWARFCompileUnit *DWARFContext::getCompileUnitForOffset(uint64_t Offset) {
-  return dyn_cast_or_null<DWARFCompileUnit>(getUnitForOffset(Offset));
-}
-
-DWARFCompileUnit *DWARFContext::getCompileUnitForCodeAddress(uint64_t Address) {
-  uint64_t CUOffset = getDebugAranges()->findAddress(Address);
-  return getCompileUnitForOffset(CUOffset);
-}
-
-DWARFCompileUnit *DWARFContext::getCompileUnitForDataAddress(uint64_t Address) {
-  uint64_t CUOffset = getDebugAranges()->findAddress(Address);
-  if (DWARFCompileUnit *OffsetCU = getCompileUnitForOffset(CUOffset))
-    return OffsetCU;
-
-  // Global variables are often missed by the above search, for one of two
-  // reasons:
-  //   1. .debug_aranges may not include global variables. On clang, it seems we
-  //      put the globals in the aranges, but this isn't true for gcc.
-  //   2. Even if the global variable is in a .debug_arange, global variables
-  //      may not be captured in the [start, end) addresses described by the
-  //      parent compile unit.
-  //
-  // So, we walk the CU's and their child DI's manually, looking for the
-  // specific global variable.
-  for (std::unique_ptr<DWARFUnit> &CU : compile_units()) {
-    if (CU->getVariableForAddress(Address)) {
-      return static_cast<DWARFCompileUnit *>(CU.get());
-    }
-  }
-  return nullptr;
-}
-
-/// TODO: change input parameter from "uint64_t Address"
-///       into "SectionedAddress Address"
-static bool getFunctionNameAndStartLineForAddress(
-    DWARFCompileUnit *CU, uint64_t Address, FunctionNameKind Kind,
-    DILineInfoSpecifier::FileLineInfoKind FileNameKind,
-    std::string &FunctionName, std::string &StartFile, uint32_t &StartLine,
-    std::optional<uint64_t> &StartAddress) {
-  // The address may correspond to instruction in some inlined function,
-  // so we have to build the chain of inlined functions and take the
-  // name of the topmost function in it.
-  SmallVector<DWARFDie, 4> InlinedChain;
-  CU->getInlinedChainForAddress(Address, InlinedChain);
-  if (InlinedChain.empty())
-    return false;
-
-  const DWARFDie &DIE = InlinedChain[0];
-  bool FoundResult = false;
-  const char *Name = nullptr;
-  if (Kind != FunctionNameKind::None && (Name = DIE.getSubroutineName(Kind))) {
-    FunctionName = Name;
-    FoundResult = true;
-  }
-  std::string DeclFile = DIE.getDeclFile(FileNameKind);
-  if (!DeclFile.empty()) {
-    StartFile = DeclFile;
-    FoundResult = true;
-  }
-  if (auto DeclLineResult = DIE.getDeclLine()) {
-    StartLine = DeclLineResult;
-    FoundResult = true;
-  }
-  if (auto LowPcAddr = toSectionedAddress(DIE.find(DW_AT_low_pc)))
-    StartAddress = LowPcAddr->Address;
-  return FoundResult;
-}
-
-static std::optional<int64_t>
-getExpressionFrameOffset(ArrayRef<uint8_t> Expr,
-                         std::optional<unsigned> FrameBaseReg) {
-  if (!Expr.empty() &&
-      (Expr[0] == DW_OP_fbreg ||
-       (FrameBaseReg && Expr[0] == DW_OP_breg0 + *FrameBaseReg))) {
-    unsigned Count;
-    int64_t Offset = decodeSLEB128(Expr.data() + 1, &Count, Expr.end());
-    // A single DW_OP_fbreg or DW_OP_breg.
-    if (Expr.size() == Count + 1)
-      return Offset;
-    // Same + DW_OP_deref (Fortran arrays look like this).
-    if (Expr.size() == Count + 2 && Expr[Count + 1] == DW_OP_deref)
-      return Offset;
-    // Fallthrough. Do not accept ex. (DW_OP_breg W29, DW_OP_stack_value)
-  }
-  return std::nullopt;
-}
-
-void DWARFContext::addLocalsForDie(DWARFCompileUnit *CU, DWARFDie Subprogram,
-                                   DWARFDie Die, std::vector<DILocal> &Result) {
-  if (Die.getTag() == DW_TAG_variable ||
-      Die.getTag() == DW_TAG_formal_parameter) {
-    DILocal Local;
-    if (const char *Name = Subprogram.getSubroutineName(DINameKind::ShortName))
-      Local.FunctionName = Name;
-
-    std::optional<unsigned> FrameBaseReg;
-    if (auto FrameBase = Subprogram.find(DW_AT_frame_base))
-      if (std::optional<ArrayRef<uint8_t>> Expr = FrameBase->getAsBlock())
-        if (!Expr->empty() && (*Expr)[0] >= DW_OP_reg0 &&
-            (*Expr)[0] <= DW_OP_reg31) {
-          FrameBaseReg = (*Expr)[0] - DW_OP_reg0;
-        }
-
-    if (Expected<std::vector<DWARFLocationExpression>> Loc =
-            Die.getLocations(DW_AT_location)) {
-      for (const auto &Entry : *Loc) {
-        if (std::optional<int64_t> FrameOffset =
-                getExpressionFrameOffset(Entry.Expr, FrameBaseReg)) {
-          Local.FrameOffset = *FrameOffset;
-          break;
-        }
-      }
-    } else {
-      // FIXME: missing DW_AT_location is OK here, but other errors should be
-      // reported to the user.
-      consumeError(Loc.takeError());
-    }
-
-    if (auto TagOffsetAttr = Die.find(DW_AT_LLVM_tag_offset))
-      Local.TagOffset = TagOffsetAttr->getAsUnsignedConstant();
-
-    if (auto Origin =
-            Die.getAttributeValueAsReferencedDie(DW_AT_abstract_origin))
-      Die = Origin;
-    if (auto NameAttr = Die.find(DW_AT_name))
-      if (std::optional<const char *> Name = dwarf::toString(*NameAttr))
-        Local.Name = *Name;
-    if (auto Type = Die.getAttributeValueAsReferencedDie(DW_AT_type))
-      Local.Size = Type.getTypeSize(getCUAddrSize());
-    if (auto DeclFileAttr = Die.find(DW_AT_decl_file)) {
-      if (const auto *LT = CU->getContext().getLineTableForUnit(CU))
-        LT->getFileNameByIndex(
-            *DeclFileAttr->getAsUnsignedConstant(), CU->getCompilationDir(),
-            DILineInfoSpecifier::FileLineInfoKind::AbsoluteFilePath,
-            Local.DeclFile);
-    }
-    if (auto DeclLineAttr = Die.find(DW_AT_decl_line))
-      Local.DeclLine = *DeclLineAttr->getAsUnsignedConstant();
-
-    Result.push_back(Local);
-    return;
-  }
-
-  if (Die.getTag() == DW_TAG_inlined_subroutine)
-    if (auto Origin =
-            Die.getAttributeValueAsReferencedDie(DW_AT_abstract_origin))
-      Subprogram = Origin;
-
-  for (auto Child : Die)
-    addLocalsForDie(CU, Subprogram, Child, Result);
-}
-
-std::vector<DILocal>
-DWARFContext::getLocalsForAddress(object::SectionedAddress Address) {
-  std::vector<DILocal> Result;
-  DWARFCompileUnit *CU = getCompileUnitForCodeAddress(Address.Address);
-  if (!CU)
-    return Result;
-
-  DWARFDie Subprogram = CU->getSubroutineForAddress(Address.Address);
-  if (Subprogram.isValid())
-    addLocalsForDie(CU, Subprogram, Subprogram, Result);
-  return Result;
-}
-
-std::optional<DILineInfo>
-DWARFContext::getLineInfoForAddress(object::SectionedAddress Address,
-                                    DILineInfoSpecifier Spec) {
-  DWARFCompileUnit *CU = getCompileUnitForCodeAddress(Address.Address);
-  if (!CU)
-    return std::nullopt;
-
-  DILineInfo Result;
-  getFunctionNameAndStartLineForAddress(
-      CU, Address.Address, Spec.FNKind, Spec.FLIKind, Result.FunctionName,
-      Result.StartFileName, Result.StartLine, Result.StartAddress);
-  if (Spec.FLIKind != FileLineInfoKind::None) {
-    if (const DWARFLineTable *LineTable = getLineTableForUnit(CU)) {
-      LineTable->getFileLineInfoForAddress(
-          {Address.Address, Address.SectionIndex}, Spec.ApproximateLine,
-          CU->getCompilationDir(), Spec.FLIKind, Result);
-    }
-  }
-
-  return Result;
-}
-
-std::optional<DILineInfo>
-DWARFContext::getLineInfoForDataAddress(object::SectionedAddress Address) {
-  DILineInfo Result;
-  DWARFCompileUnit *CU = getCompileUnitForDataAddress(Address.Address);
-  if (!CU)
-    return Result;
-
-  if (DWARFDie Die = CU->getVariableForAddress(Address.Address)) {
-    Result.FileName = Die.getDeclFile(FileLineInfoKind::AbsoluteFilePath);
-    Result.Line = Die.getDeclLine();
-  }
-
-  return Result;
-}
-
-DILineInfoTable DWARFContext::getLineInfoForAddressRange(
-    object::SectionedAddress Address, uint64_t Size, DILineInfoSpecifier Spec) {
-  DILineInfoTable Lines;
-  DWARFCompileUnit *CU = getCompileUnitForCodeAddress(Address.Address);
-  if (!CU)
-    return Lines;
-
-  uint32_t StartLine = 0;
-  std::string StartFileName;
-  std::string FunctionName(DILineInfo::BadString);
-  std::optional<uint64_t> StartAddress;
-  getFunctionNameAndStartLineForAddress(CU, Address.Address, Spec.FNKind,
-                                        Spec.FLIKind, FunctionName,
-                                        StartFileName, StartLine, StartAddress);
-
-  // If the Specifier says we don't need FileLineInfo, just
-  // return the top-most function at the starting address.
-  if (Spec.FLIKind == FileLineInfoKind::None) {
-    DILineInfo Result;
-    Result.FunctionName = FunctionName;
-    Result.StartFileName = StartFileName;
-    Result.StartLine = StartLine;
-    Result.StartAddress = StartAddress;
-    Lines.push_back(std::make_pair(Address.Address, Result));
-    return Lines;
-  }
-
-  const DWARFLineTable *LineTable = getLineTableForUnit(CU);
-
-  // Get the index of row we're looking for in the line table.
-  SmallVector<uint32_t, 0> RowVector;
-  if (!LineTable->lookupAddressRange({Address.Address, Address.SectionIndex},
-                                     Size, RowVector)) {
-    return Lines;
-  }
-
-  for (uint32_t RowIndex : RowVector) {
-    // Take file number and line/column from the row.
-    const DWARFDebugLine::Row &Row = LineTable->Rows[RowIndex];
-    DILineInfo Result;
-    LineTable->getFileNameByIndex(Row.File, CU->getCompilationDir(),
-                                  Spec.FLIKind, Result.FileName);
-    Result.FunctionName = FunctionName;
-    Result.Line = Row.Line;
-    Result.Column = Row.Column;
-    Result.StartFileName = StartFileName;
-    Result.StartLine = StartLine;
-    Result.StartAddress = StartAddress;
-    Lines.push_back(std::make_pair(Row.Address.Address, Result));
-  }
-
-  return Lines;
-}
-
-DIInliningInfo
-DWARFContext::getInliningInfoForAddress(object::SectionedAddress Address,
-                                        DILineInfoSpecifier Spec) {
-  DIInliningInfo InliningInfo;
-
-  DWARFCompileUnit *CU = getCompileUnitForCodeAddress(Address.Address);
-  if (!CU)
-    return InliningInfo;
-
-  const DWARFLineTable *LineTable = nullptr;
-  SmallVector<DWARFDie, 4> InlinedChain;
-  CU->getInlinedChainForAddress(Address.Address, InlinedChain);
-  if (InlinedChain.size() == 0) {
-    // If there is no DIE for address (e.g. it is in unavailable .dwo file),
-    // try to at least get file/line info from symbol table.
-    if (Spec.FLIKind != FileLineInfoKind::None) {
-      DILineInfo Frame;
-      LineTable = getLineTableForUnit(CU);
-      if (LineTable &&
-          LineTable->getFileLineInfoForAddress(
-              {Address.Address, Address.SectionIndex}, Spec.ApproximateLine,
-              CU->getCompilationDir(), Spec.FLIKind, Frame))
-        InliningInfo.addFrame(Frame);
-    }
-    return InliningInfo;
-  }
-
-  uint32_t CallFile = 0, CallLine = 0, CallColumn = 0, CallDiscriminator = 0;
-  for (uint32_t i = 0, n = InlinedChain.size(); i != n; i++) {
-    DWARFDie &FunctionDIE = InlinedChain[i];
-    DILineInfo Frame;
-    // Get function name if necessary.
-    if (const char *Name = FunctionDIE.getSubroutineName(Spec.FNKind))
-      Frame.FunctionName = Name;
-    if (auto DeclLineResult = FunctionDIE.getDeclLine())
-      Frame.StartLine = DeclLineResult;
-    Frame.StartFileName = FunctionDIE.getDeclFile(Spec.FLIKind);
-    if (auto LowPcAddr = toSectionedAddress(FunctionDIE.find(DW_AT_low_pc)))
-      Frame.StartAddress = LowPcAddr->Address;
-    if (Spec.FLIKind != FileLineInfoKind::None) {
-      if (i == 0) {
-        // For the topmost frame, initialize the line table of this
-        // compile unit and fetch file/line info from it.
-        LineTable = getLineTableForUnit(CU);
-        // For the topmost routine, get file/line info from line table.
-        if (LineTable)
-          LineTable->getFileLineInfoForAddress(
-              {Address.Address, Address.SectionIndex}, Spec.ApproximateLine,
-              CU->getCompilationDir(), Spec.FLIKind, Frame);
-      } else {
-        // Otherwise, use call file, call line and call column from
-        // previous DIE in inlined chain.
-        if (LineTable)
-          LineTable->getFileNameByIndex(CallFile, CU->getCompilationDir(),
-                                        Spec.FLIKind, Frame.FileName);
-        Frame.Line = CallLine;
-        Frame.Column = CallColumn;
-        Frame.Discriminator = CallDiscriminator;
-      }
-      // Get call file/line/column of a current DIE.
-      if (i + 1 < n) {
-        FunctionDIE.getCallerFrame(CallFile, CallLine, CallColumn,
-                                   CallDiscriminator);
-      }
-    }
-    InliningInfo.addFrame(Frame);
-  }
-  return InliningInfo;
 }
 
 std::shared_ptr<DWARFContext>

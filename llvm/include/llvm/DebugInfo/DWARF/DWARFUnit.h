@@ -9,7 +9,6 @@
 #ifndef LLVM_DEBUGINFO_DWARF_DWARFUNIT_H
 #define LLVM_DEBUGINFO_DWARF_DWARFUNIT_H
 
-#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
@@ -19,7 +18,6 @@
 #include "llvm/DebugInfo/DWARF/DWARFDataExtractor.h"
 #include "llvm/DebugInfo/DWARF/DWARFDebugInfoEntry.h"
 #include "llvm/DebugInfo/DWARF/DWARFDie.h"
-#include "llvm/DebugInfo/DWARF/DWARFLocationExpression.h"
 #include "llvm/DebugInfo/DWARF/DWARFUnitIndex.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/DataExtractor.h"
@@ -27,7 +25,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <map>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -39,7 +36,6 @@ class DWARFContext;
 class DWARFDebugAbbrev;
 class DWARFUnit;
 class DWARFDebugRangeList;
-class DWARFLocationTable;
 class DWARFObject;
 class raw_ostream;
 struct DWARFSection;
@@ -220,10 +216,6 @@ class LLVM_ABI DWARFUnit {
   const DWARFDebugAbbrev *Abbrev;
   const DWARFSection *RangeSection;
   uint64_t RangeSectionBase;
-  uint64_t LocSectionBase;
-
-  /// Location table of this unit.
-  std::unique_ptr<DWARFLocationTable> LocTable;
 
   const DWARFSection &LineSection;
   StringRef StringSection;
@@ -244,16 +236,6 @@ class LLVM_ABI DWARFUnit {
   std::optional<object::SectionedAddress> BaseAddr;
   /// The compile unit debug information entry items.
   SmallVector<DWARFDebugInfoEntry, 0> DieArray;
-
-  /// Map from range's start address to end address and corresponding DIE.
-  /// IntervalMap does not support range removal, as a result, we use the
-  /// std::map::upper_bound for address range lookup.
-  std::map<uint64_t, std::pair<uint64_t, DWARFDie>> AddrDieMap;
-
-  /// Map from the location (interpreted DW_AT_location) of a DW_TAG_variable,
-  /// to the end address and the corresponding DIE.
-  std::map<uint64_t, std::pair<uint64_t, DWARFDie>> VariableDieMap;
-  DenseSet<uint64_t> RootsParsedForVariables;
 
   using die_iterator_range = iterator_range<DWARFDebugInfoEntry *>;
 
@@ -366,19 +348,9 @@ public:
     return std::nullopt;
   }
 
-  /// Recursively update address to Die map.
-  void updateAddressDieMap(DWARFDie Die);
-
-  /// Recursively update address to variable Die map.
-  void updateVariableDieMap(DWARFDie Die);
-
   void setRangesSection(const DWARFSection *RS, uint64_t Base) {
     RangeSection = RS;
     RangeSectionBase = Base;
-  }
-
-  uint64_t getLocSectionBase() const {
-    return LocSectionBase;
   }
 
   std::optional<object::SectionedAddress>
@@ -390,8 +362,6 @@ public:
   DataExtractor getStringExtractor() const {
     return DataExtractor(StringSection, false);
   }
-
-  const DWARFLocationTable &getLocationTable() { return *LocTable; }
 
   /// Extract the range list referenced by this compile unit from the
   /// .debug_ranges section. If the extraction is unsuccessful, an error
@@ -479,27 +449,7 @@ public:
   /// DW_FORM_rnglistx.
   std::optional<uint64_t> getRnglistOffset(uint32_t Index);
 
-  std::optional<uint64_t> getLoclistOffset(uint32_t Index);
-
   Expected<DWARFAddressRangesVector> collectAddressRanges();
-
-  Expected<DWARFLocationExpressionsVector>
-  findLoclistFromOffset(uint64_t Offset);
-
-  /// Returns subprogram DIE with address range encompassing the provided
-  /// address. The pointer is alive as long as parsed compile unit DIEs are not
-  /// cleared.
-  DWARFDie getSubroutineForAddress(uint64_t Address);
-
-  /// Returns variable DIE for the address provided. The pointer is alive as
-  /// long as parsed compile unit DIEs are not cleared.
-  DWARFDie getVariableForAddress(uint64_t Address);
-
-  /// getInlinedChainForAddress - fetches inlined chain for a given address.
-  /// Returns empty chain if there is no subprogram containing address. The
-  /// chain is valid as long as parsed compile unit DIEs are not cleared.
-  void getInlinedChainForAddress(uint64_t Address,
-                                 SmallVectorImpl<DWARFDie> &InlinedChain);
 
   /// Return the DWARFUnitVector containing this unit.
   const DWARFUnitVector &getUnitVector() const { return UnitVector; }

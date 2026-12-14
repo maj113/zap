@@ -34,7 +34,6 @@ namespace llvm {
 class MemoryBuffer;
 class DWARFCompileUnit;
 class DWARFDebugAbbrev;
-class DWARFDebugAranges;
 class DWARFTypeUnit;
 class DWARFUnitIndex;
 
@@ -62,7 +61,6 @@ public:
     virtual const DWARFUnitIndex &getCUIndex() = 0;
     virtual const DWARFUnitIndex &getTUIndex() = 0;
     virtual const DWARFDebugAbbrev *getDebugAbbrev() = 0;
-    virtual const DWARFDebugAranges *getDebugAranges() = 0;
     virtual Expected<const DWARFDebugLine::LineTable *>
         getLineTableForUnit(DWARFUnit *U,
                             function_ref<void(Error)> RecoverableErrHandler) = 0;
@@ -220,9 +218,6 @@ public:
   /// Return the DWARF unit that includes an offset (relative to .debug_info).
   DWARFUnit *getUnitForOffset(uint64_t Offset);
 
-  /// Return the compile unit that includes an offset (relative to .debug_info).
-  DWARFCompileUnit *getCompileUnitForOffset(uint64_t Offset);
-
   unsigned getMaxVersion() {
     // Ensure info units have been parsed to discover MaxVersion
     info_section_units();
@@ -249,9 +244,6 @@ public:
   /// Get a pointer to the parsed dwo abbreviations object.
   const DWARFDebugAbbrev *getDebugAbbrevDWO();
 
-  /// Get a pointer to the parsed DebugAranges object.
-  const DWARFDebugAranges *getDebugAranges();
-
   /// Get a pointer to a parsed line table corresponding to a compile unit.
   /// Report any parsing issues as warnings on stderr.
   const DWARFDebugLine::LineTable *getLineTableForUnit(DWARFUnit *U);
@@ -271,21 +263,6 @@ public:
   DataExtractor getLineStringExtractor() const {
     return DataExtractor(DObj->getLineStrSection(), false);
   }
-
-  std::optional<DILineInfo> getLineInfoForAddress(
-      object::SectionedAddress Address,
-      DILineInfoSpecifier Specifier = DILineInfoSpecifier()) override;
-  std::optional<DILineInfo>
-  getLineInfoForDataAddress(object::SectionedAddress Address) override;
-  DILineInfoTable getLineInfoForAddressRange(
-      object::SectionedAddress Address, uint64_t Size,
-      DILineInfoSpecifier Specifier = DILineInfoSpecifier()) override;
-  DIInliningInfo getInliningInfoForAddress(
-      object::SectionedAddress Address,
-      DILineInfoSpecifier Specifier = DILineInfoSpecifier()) override;
-
-  std::vector<DILocal>
-  getLocalsForAddress(object::SectionedAddress Address) override;
 
   bool isLittleEndian() const { return DObj->isLittleEndian(); }
   static unsigned getMaxSupportedVersion() { return 6; }
@@ -345,21 +322,6 @@ public:
     return getDWARFObj().getFile()->getArch();
   }
 
-  /// Return the compile unit which contains instruction with provided
-  /// address.
-  /// TODO: change input parameter from "uint64_t Address"
-  ///       into "SectionedAddress Address"
-  DWARFCompileUnit *getCompileUnitForCodeAddress(uint64_t Address);
-
-  /// Return the compile unit which contains data with the provided address.
-  /// Note: This is more expensive than `getCompileUnitForAddress`, as if
-  /// `Address` isn't found in the CU ranges (which is cheap), then it falls
-  /// back to an expensive O(n) walk of all CU's looking for data that spans the
-  /// address.
-  /// TODO: change input parameter from "uint64_t Address" into
-  ///       "SectionedAddress Address"
-  DWARFCompileUnit *getCompileUnitForDataAddress(uint64_t Address);
-
   /// Returns whether CU/TU should be populated manually. TU Index populated
   /// manually only for DWARF5.
   bool getParseCUTUIndexManually() const { return ParseCUTUIndexManually; }
@@ -367,10 +329,6 @@ public:
   /// Sets whether CU/TU should be populated manually. TU Index populated
   /// manually only for DWARF5.
   void setParseCUTUIndexManually(bool PCUTU) { ParseCUTUIndexManually = PCUTU; }
-
-private:
-  void addLocalsForDie(DWARFCompileUnit *CU, DWARFDie Subprogram, DWARFDie Die,
-                       std::vector<DILocal> &Result);
 };
 
 } // end namespace llvm
