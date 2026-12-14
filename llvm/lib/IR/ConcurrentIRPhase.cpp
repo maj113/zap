@@ -33,12 +33,12 @@
 #include "llvm/IR/User.h"
 #include "llvm/IR/Value.h"
 #include "llvm/IR/ValueSymbolTable.h"
+#include "llvm/Support/Allocator.h"
 #include "llvm/Support/ErrorHandling.h"
 #include <algorithm>
 #include <cstdint>
 #include <mutex>
 #include <optional>
-#include <vector>
 
 using namespace llvm;
 
@@ -68,7 +68,7 @@ uint64_t nextKey() {
 
 struct ConcurrentIRPhase::Impl {
   Module &M;
-  std::function<void(ArrayRef<unsigned>)> WaitFor;
+  function_ref<void(ArrayRef<unsigned>)> WaitFor;
   /// Each function's index in the serial order.
   DenseMap<const Function *, unsigned> Index;
   /// For each shared value, the functions (indices in the order) whose
@@ -90,7 +90,7 @@ struct ConcurrentIRPhase::Impl {
   struct ValueState {
     unsigned BaseUses = 0;
     SmallDenseMap<const User *, unsigned, 4> BaseUsers;
-    std::vector<Event> Events;
+    SmallVector<Event, 0> Events;
     /// The users seen that are constants, noted while they were in the list:
     /// a later question must not look at a user another thread may have
     /// deleted since.
@@ -111,10 +111,10 @@ struct ConcurrentIRPhase::Impl {
   /// The declarations and global variables the phase created, by the same
   /// key.
   DenseMap<const GlobalValue *, uint64_t> Created;
-  std::vector<Function *> CreatedOrder;
+  SmallVector<Function *, 0> CreatedOrder;
   /// The global variables the phase created (some may have been erased since:
   /// those are no longer in Created), and the name each asked for.
-  std::vector<GlobalVariable *> CreatedVars;
+  SmallVector<GlobalVariable *, 0> CreatedVars;
   DenseMap<const GlobalVariable *, std::string> VarNames;
   /// The module symbol table's unique-name counter when the phase began.
   uint32_t StartLastUnique = 0;
@@ -129,13 +129,15 @@ struct ConcurrentIRPhase::Impl {
   /// sorted) that reached it through their operands when the phase began,
   /// and the constants on the way (its users that are constants, and theirs).
   struct Holders {
-    std::vector<unsigned> Fns;
-    std::vector<const Value *> Consts;
+    SmallVector<unsigned, 0> Fns;
+    SmallVector<const Value *, 0> Consts;
     /// No global value under the value: any function can build it from
     /// plain data (inttoptr of an integer, a vector of them) and use it.
     bool Anyone = true;
   };
-  DenseMap<const Value *, std::unique_ptr<Holders>> HolderSets;
+  /// The sets live as long as the phase: the answers keep pointers to them.
+  SpecificBumpPtrAllocator<Holders> HolderAlloc;
+  DenseMap<const Value *, Holders *> HolderSets;
   /// The answers that relied on a holder set: the value whose list was read,
   /// the set, and the index of the function that asked (the latest).
   struct Reliance {
@@ -145,8 +147,8 @@ struct ConcurrentIRPhase::Impl {
   DenseMap<const Value *, SmallVector<Reliance, 1>> Relied;
 
   Impl(Module &M, ArrayRef<Function *> Order,
-       std::function<void(ArrayRef<unsigned>)> WaitFor)
-      : M(M), WaitFor(std::move(WaitFor)) {
+       function_ref<void(ArrayRef<unsigned>)> WaitFor)
+      : M(M), WaitFor(WaitFor) {
     Index.reserve(Order.size());
     for (unsigned I = 0, E = Order.size(); I != E; ++I)
       Index[Order[I]] = I;
@@ -232,8 +234,8 @@ void ConcurrentIRAccess::relinkUses(Value &V, Use *const *Order, unsigned N) {
 
 ConcurrentIRPhase::ConcurrentIRPhase(
     Module &M, ArrayRef<Function *> Order,
-    std::function<void(ArrayRef<unsigned>)> WaitFor)
-    : P(std::make_unique<Impl>(M, Order, std::move(WaitFor))) {
+    function_ref<void(ArrayRef<unsigned>)> WaitFor)
+    : P(std::make_unique<Impl>(M, Order, WaitFor)) {
   P->StartLastUnique = M.getValueSymbolTable().LastUnique;
 }
 
@@ -443,7 +445,7 @@ ConcurrentIRPhase::Impl::holders(const Value &V) {
   auto Found = HolderSets.find(&V);
   if (Found != HolderSets.end())
     return *Found->second;
-  auto H = std::make_unique<Holders>();
+  Holders *H = new (HolderAlloc.Allocate()) Holders;
   // A function that reaches a constant expression's (or aggregate's) operands
   // can build it again (uniqued: the same value) and use it: start from V and
   // the constants under it, down to the global values.
@@ -479,7 +481,7 @@ ConcurrentIRPhase::Impl::holders(const Value &V) {
   }
   llvm::sort(H->Fns);
   H->Fns.erase(std::unique(H->Fns.begin(), H->Fns.end()), H->Fns.end());
-  return *(HolderSets[&V] = std::move(H));
+  return *(HolderSets[&V] = H);
 }
 
 void ConcurrentIRPhase::Impl::waitForHolders(const Value &V, bool Lists) {

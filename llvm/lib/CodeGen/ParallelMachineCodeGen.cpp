@@ -586,12 +586,13 @@ bool IRRunPass::runOnModule(Module &M) {
   std::vector<SmallVector<std::pair<DiagnosticSeverity, std::string>, 0>>
       Diags(N);
 
-  ConcurrentIRPhase Phase(M, Order, [&](ArrayRef<unsigned> Fns) {
+  auto WaitFor = [&](ArrayRef<unsigned> Fns) {
     std::unique_lock<std::mutex> Lock(DoneMutex);
     DoneCV.wait(Lock, [&] {
       return all_of(Fns, [&](unsigned J) { return Done[J]; });
     });
-  });
+  };
+  ConcurrentIRPhase Phase(M, Order, WaitFor);
   auto Work = [&](unsigned W) {
     InIRPhase = Threads > 1;
     for (unsigned I; (I = Next.fetch_add(1)) < N;) {
