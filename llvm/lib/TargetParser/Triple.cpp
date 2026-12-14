@@ -107,14 +107,6 @@ StringRef Triple::getObjectFormatTypeName(ObjectFormatType Kind) {
   llvm_unreachable("unknown object format type");
 }
 
-Triple::ArchType Triple::getArchTypeForLLVMName(StringRef Name) {
-  return StringSwitch<Triple::ArchType>(Name)
-      .Case("aarch64", aarch64)
-      .Case("arm64", aarch64) // "arm64" is an alias for "aarch64"
-      .Case("x86-64", x86_64)
-      .Default(UnknownArch);
-}
-
 Triple::ArchType Triple::parseArch(StringRef ArchName) {
   return StringSwitch<Triple::ArchType>(ArchName)
       .Cases({"amd64", "x86_64", "x86_64h"}, Triple::x86_64)

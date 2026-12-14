@@ -334,9 +334,6 @@ public:
   /// how we should reference it in a non-pcrel context.
   unsigned char classifyBlockAddressReference() const;
 
-  /// Return true if the subtarget allows calls to immediate address.
-  bool isLegalToCallImmediateAddr() const;
-
   /// Return whether FrameLowering should always set the "extended frame
   /// present" bit in FP, or set it based on a symbol in the runtime.
   bool swiftAsyncContextIsDynamicallySet() const {
