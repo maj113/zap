@@ -147,16 +147,6 @@ static bool tailMergeBlocksWithSimilarFunctionTerminators(Function &F,
     if (BB.getTerminatingMustTailCall())
       continue;
 
-    // Calls to experimental_deoptimize must be followed by a return
-    // of the value computed by experimental_deoptimize.
-    // I.e., we can not change `ret` to `br` for this block.
-    if (auto *CI = dyn_cast_or_null<CallInst>(Term->getPrevNode())) {
-      if (Function *F = CI->getCalledFunction())
-        if (Intrinsic::ID ID = F->getIntrinsicID())
-          if (ID == Intrinsic::experimental_deoptimize)
-            continue;
-    }
-
     // PHI nodes cannot have token type, so if the terminator has an operand
     // with token type, we can not tail-merge this kind of function terminators.
     if (any_of(Term->operands(),

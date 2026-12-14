@@ -406,13 +406,6 @@ bool llvm::wouldInstructionBeTriviallyDead(const Instruction *I,
       return false;
 
     switch (II->getIntrinsicID()) {
-    case Intrinsic::experimental_guard: {
-      // Guards on true are operationally no-ops.  In the future we can
-      // consider more sophisticated tradeoffs for guards considering potential
-      // for check widening, but for now we keep things simple.
-      auto *Cond = dyn_cast<ConstantInt>(II->getArgOperand(0));
-      return Cond && Cond->isOne();
-    }
     // TODO: These intrinsics are not safe to remove, because this may remove
     // a well-defined trap.
     case Intrinsic::ptrauth_auth:
@@ -2587,22 +2580,6 @@ static bool markAliveBlocks(Function &F, SmallVectorImpl<bool> &Reachable,
                 Changed = true;
                 break;
               }
-            } else if (IntrinsicID == Intrinsic::experimental_guard) {
-              // A call to the guard intrinsic bails out of the current
-              // compilation unit if the predicate passed to it is false. If the
-              // predicate is a constant false, then we know the guard will bail
-              // out of the current compile unconditionally, so all code
-              // following it is dead.
-              //
-              // Note: unlike in llvm.assume, it is not "obviously profitable"
-              // for guards to treat `undef` as `false` since a guard on `undef`
-              // can still be useful for widening.
-              if (match(CI->getArgOperand(0), m_Zero()))
-                if (!isa<UnreachableInst>(CI->getNextNode())) {
-                  changeToUnreachable(CI->getNextNode(), false, DTU);
-                  Changed = true;
-                  break;
-                }
             }
           } else if ((isa<ConstantPointerNull>(Callee) &&
                       !NullPointerIsDefined(CI->getFunction(),

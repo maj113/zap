@@ -81,9 +81,6 @@ public:
                                     const MemoryLocation &Loc,
                                     AAQueryInfo &AAQI);
 
-  LLVM_ABI ModRefInfo getModRefInfo(const CallBase *Call1,
-                                    const CallBase *Call2, AAQueryInfo &AAQI);
-
   /// Returns a bitmask that should be unconditionally applied to the ModRef
   /// info of a memory location. This allows us to eliminate Mod and/or Ref
   /// from the ModRef info based on the knowledge that the memory location

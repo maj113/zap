@@ -34,8 +34,6 @@ static StringRef knownBundleName(unsigned BundleTagID) {
   case LLVMContext::OB_##Name:                                                 \
     return #Str;
 #include "llvm/IR/BundleAttributes.def"
-  case LLVMContext::OB_deopt:
-    return "deopt";
   case LLVMContext::OB_funclet:
     return "funclet";
   case LLVMContext::OB_cfguardtarget:

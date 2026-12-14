@@ -1051,10 +1051,6 @@ class WidenIV {
   ScalarEvolution *SE;
   DominatorTree   *DT;
 
-  // Does the module have any calls to the llvm.experimental.guard intrinsic
-  // at all? If not we can avoid scanning instructions looking for guards.
-  bool HasGuards;
-
   bool UsePostIncrementRanges;
 
   // Statistics
@@ -1126,7 +1122,7 @@ public:
 
   WidenIV(const WideIVInfo &WI, LoopInfo *LInfo, ScalarEvolution *SEv,
           DominatorTree *DTree, SmallVectorImpl<WeakTrackingVH> &DI,
-          bool HasGuards, bool UsePostIncrementRanges = true);
+          bool UsePostIncrementRanges = true);
 
   PHINode *createWideIV(SCEVExpander &Rewriter);
 
@@ -1220,10 +1216,10 @@ static Instruction *getInsertPointForUses(Instruction *User, Value *Def,
 
 WidenIV::WidenIV(const WideIVInfo &WI, LoopInfo *LInfo, ScalarEvolution *SEv,
           DominatorTree *DTree, SmallVectorImpl<WeakTrackingVH> &DI,
-          bool HasGuards, bool UsePostIncrementRanges)
+          bool UsePostIncrementRanges)
       : OrigPhi(WI.NarrowIV), WideType(WI.WidestNativeType), LI(LInfo),
         L(LI->getLoopFor(OrigPhi->getParent())), SE(SEv), DT(DTree),
-        HasGuards(HasGuards), UsePostIncrementRanges(UsePostIncrementRanges),
+        UsePostIncrementRanges(UsePostIncrementRanges),
         DeadInsts(DI) {
     assert(L->getHeader() == OrigPhi->getParent() && "Phi must be an IV");
     ExtendKindMap[OrigPhi] = WI.IsSigned ? ExtendKind::Sign : ExtendKind::Zero;
@@ -2166,20 +2162,6 @@ void WidenIV::calculatePostIncRange(Instruction *NarrowDef,
     updatePostIncRangeInfo(NarrowDef, NarrowUser, NarrowDefRange);
   };
 
-  auto UpdateRangeFromGuards = [&](Instruction *Ctx) {
-    if (!HasGuards)
-      return;
-
-    for (Instruction &I : make_range(Ctx->getIterator().getReverse(),
-                                     Ctx->getParent()->rend())) {
-      Value *C = nullptr;
-      if (match(&I, m_Intrinsic<Intrinsic::experimental_guard>(m_Value(C))))
-        UpdateRangeFromCondition(C, /*TrueDest=*/true);
-    }
-  };
-
-  UpdateRangeFromGuards(NarrowUser);
-
   BasicBlock *NarrowUserBB = NarrowUser->getParent();
   // If NarrowUserBB is statically unreachable asking dominator queries may
   // yield surprising results. (e.g. the block may not have a dom tree node)
@@ -2190,10 +2172,7 @@ void WidenIV::calculatePostIncRange(Instruction *NarrowDef,
        L->contains(DTB->getBlock());
        DTB = DTB->getIDom()) {
     auto *BB = DTB->getBlock();
-    auto *TI = BB->getTerminator();
-    UpdateRangeFromGuards(TI);
-
-    auto *BI = dyn_cast<CondBrInst>(TI);
+    auto *BI = dyn_cast<CondBrInst>(BB->getTerminator());
     if (!BI)
       continue;
 
@@ -2240,8 +2219,8 @@ PHINode *llvm::createWideIV(const WideIVInfo &WI,
     LoopInfo *LI, ScalarEvolution *SE, SCEVExpander &Rewriter,
     DominatorTree *DT, SmallVectorImpl<WeakTrackingVH> &DeadInsts,
     unsigned &NumElimExt, unsigned &NumWidened,
-    bool HasGuards, bool UsePostIncrementRanges) {
-  WidenIV Widener(WI, LI, SE, DT, DeadInsts, HasGuards, UsePostIncrementRanges);
+    bool UsePostIncrementRanges) {
+  WidenIV Widener(WI, LI, SE, DT, DeadInsts, UsePostIncrementRanges);
   PHINode *WidePHI = Widener.createWideIV(Rewriter);
   NumElimExt = Widener.getNumElimExt();
   NumWidened = Widener.getNumWidened();

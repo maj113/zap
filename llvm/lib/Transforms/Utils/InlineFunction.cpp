@@ -520,17 +520,6 @@ static BasicBlock *HandleCallsInBlockInlinedThroughInvoke(
     if (!CI || CI->doesNotThrow())
       continue;
 
-    // We do not need to (and in fact, cannot) convert possibly throwing calls
-    // to @llvm.experimental_deoptimize (resp. @llvm.experimental.guard) into
-    // invokes.  The caller's "segment" of the deoptimization continuation
-    // attached to the newly inlined @llvm.experimental_deoptimize
-    // (resp. @llvm.experimental.guard) call should contain the exception
-    // handling logic, if any.
-    if (auto *F = CI->getCalledFunction())
-      if (F->getIntrinsicID() == Intrinsic::experimental_deoptimize ||
-          F->getIntrinsicID() == Intrinsic::experimental_guard)
-        continue;
-
     if (auto FuncletBundle = CI->getOperandBundle(LLVMContext::OB_funclet)) {
       // This call is nested inside a funclet.  If that funclet has an unwind
       // destination within the inlinee, then unwinding out of this call would
@@ -2012,10 +2001,7 @@ llvm::InlineResult llvm::CanInlineCallSite(const CallBase &CB,
     for (int i = 0, e = CB.getNumOperandBundles(); i != e; ++i) {
       auto OBUse = CB.getOperandBundleAt(i);
       uint32_t Tag = OBUse.getTagID();
-      // ... but it knows how to inline through "deopt" operand bundles ...
-      if (Tag == LLVMContext::OB_deopt)
-        continue;
-      // ... and "funclet" operand bundles.
+      // ... but it knows how to inline through "funclet" operand bundles.
       if (Tag == LLVMContext::OB_funclet)
         continue;
       if (Tag == LLVMContext::OB_kcfi)
@@ -2257,54 +2243,6 @@ void llvm::InlineFunctionImpl(CallBase &CB, InlineFunctionInfo &IFI,
                               Caller->getParent(), &*FirstNewBlock, IFI,
                               CalledFunc);
 
-    std::optional<OperandBundleUse> ParentDeopt =
-        CB.getOperandBundle(LLVMContext::OB_deopt);
-    if (ParentDeopt) {
-      SmallVector<OperandBundleDef, 2> OpDefs;
-
-      for (auto &VH : InlinedFunctionInfo.OperandBundleCallSites) {
-        CallBase *ICS = dyn_cast_or_null<CallBase>(VH);
-        if (!ICS)
-          continue; // instruction was DCE'd or RAUW'ed to undef
-
-        OpDefs.clear();
-
-        OpDefs.reserve(ICS->getNumOperandBundles());
-
-        for (unsigned COBi = 0, COBe = ICS->getNumOperandBundles(); COBi < COBe;
-             ++COBi) {
-          auto ChildOB = ICS->getOperandBundleAt(COBi);
-          if (ChildOB.getTagID() != LLVMContext::OB_deopt) {
-            // If the inlined call has other operand bundles, let them be
-            OpDefs.emplace_back(ChildOB);
-            continue;
-          }
-
-          // It may be useful to separate this logic (of handling operand
-          // bundles) out to a separate "policy" component if this gets crowded.
-          // Prepend the parent's deoptimization continuation to the newly
-          // inlined call's deoptimization continuation.
-          std::vector<Value *> MergedDeoptArgs;
-          MergedDeoptArgs.reserve(ParentDeopt->Inputs.size() +
-                                  ChildOB.Inputs.size());
-
-          llvm::append_range(MergedDeoptArgs, ParentDeopt->Inputs);
-          llvm::append_range(MergedDeoptArgs, ChildOB.Inputs);
-
-          OpDefs.emplace_back("deopt", std::move(MergedDeoptArgs));
-        }
-
-        Instruction *NewI = CallBase::Create(ICS, OpDefs, ICS->getIterator());
-
-        // Note: the RAUW does the appropriate fixup in VMap, so we need to do
-        // this even if the call returns void.
-        ICS->replaceAllUsesWith(NewI);
-
-        VH = nullptr;
-        ICS->eraseFromParent();
-      }
-    }
-
     // For 'nodebug' functions, the associated DISubprogram is always null.
     // Conservatively avoid propagating the callsite debug location to
     // instructions inlined from a function whose DISubprogram is not null.
@@ -2417,7 +2355,7 @@ void llvm::InlineFunctionImpl(CallBase &CB, InlineFunctionInfo &IFI,
     VarArgsAttrs.push_back(CB.getAttributes().getParamAttrs(i));
   }
 
-  bool InlinedMustTailCalls = false, InlinedDeoptimizeCalls = false;
+  bool InlinedMustTailCalls = false;
   if (InlinedFunctionInfo.ContainsCalls) {
     CallInst::TailCallKind CallSiteTailKind = CallInst::TCK_None;
     if (CallInst *CI = dyn_cast<CallInst>(&CB))
@@ -2465,10 +2403,6 @@ void llvm::InlineFunctionImpl(CallBase &CB, InlineFunctionInfo &IFI,
           CI->eraseFromParent();
           CI = NewCI;
         }
-
-        if (Function *F = CI->getCalledFunction())
-          InlinedDeoptimizeCalls |=
-              F->getIntrinsicID() == Intrinsic::experimental_deoptimize;
 
         // We need to reduce the strength of any inlined tail calls.  For
         // musttail, we have to avoid introducing potential unbounded stack
@@ -2525,13 +2459,10 @@ void llvm::InlineFunctionImpl(CallBase &CB, InlineFunctionInfo &IFI,
 
       builder.CreateLifetimeStart(AI);
       for (ReturnInst *RI : Returns) {
-        // Don't insert llvm.lifetime.end calls between a musttail or deoptimize
-        // call and a return.  The return kills all local allocas.
+        // Don't insert llvm.lifetime.end calls between a musttail call and a
+        // return.  The return kills all local allocas.
         if (InlinedMustTailCalls &&
             RI->getParent()->getTerminatingMustTailCall())
-          continue;
-        if (InlinedDeoptimizeCalls &&
-            RI->getParent()->getTerminatingDeoptimizeCall())
           continue;
         IRBuilder<>(RI).CreateLifetimeEnd(AI);
       }
@@ -2548,11 +2479,9 @@ void llvm::InlineFunctionImpl(CallBase &CB, InlineFunctionInfo &IFI,
     // Insert a call to llvm.stackrestore before any return instructions in the
     // inlined function.
     for (ReturnInst *RI : Returns) {
-      // Don't insert llvm.stackrestore calls between a musttail or deoptimize
-      // call and a return.  The return will restore the stack pointer.
+      // Don't insert llvm.stackrestore calls between a musttail call and a
+      // return.  The return will restore the stack pointer.
       if (InlinedMustTailCalls && RI->getParent()->getTerminatingMustTailCall())
-        continue;
-      if (InlinedDeoptimizeCalls && RI->getParent()->getTerminatingDeoptimizeCall())
         continue;
       IRBuilder<>(RI).CreateStackRestore(SavedPtr);
     }
@@ -2602,67 +2531,6 @@ void llvm::InlineFunctionImpl(CallBase &CB, InlineFunctionInfo &IFI,
         if (isa<ConstantTokenNone>(FPI->getParentPad()))
           FPI->setParentPad(IFI.CallSiteEHPad);
       }
-    }
-  }
-
-  if (InlinedDeoptimizeCalls) {
-    // We need to at least remove the deoptimizing returns from the Return set,
-    // so that the control flow from those returns does not get merged into the
-    // caller (but terminate it instead).  If the caller's return type does not
-    // match the callee's return type, we also need to change the return type of
-    // the intrinsic.
-    if (Caller->getReturnType() == CB.getType()) {
-      llvm::erase_if(Returns, [](ReturnInst *RI) {
-        return RI->getParent()->getTerminatingDeoptimizeCall() != nullptr;
-      });
-    } else {
-      SmallVector<ReturnInst *, 8> NormalReturns;
-      Function *NewDeoptIntrinsic = Intrinsic::getOrInsertDeclaration(
-          Caller->getParent(), Intrinsic::experimental_deoptimize,
-          {Caller->getReturnType()});
-
-      for (ReturnInst *RI : Returns) {
-        CallInst *DeoptCall = RI->getParent()->getTerminatingDeoptimizeCall();
-        if (!DeoptCall) {
-          NormalReturns.push_back(RI);
-          continue;
-        }
-
-        // The calling convention on the deoptimize call itself may be bogus,
-        // since the code we're inlining may have undefined behavior (and may
-        // never actually execute at runtime); but all
-        // @llvm.experimental.deoptimize declarations have to have the same
-        // calling convention in a well-formed module.
-        auto CallingConv = DeoptCall->getCalledFunction()->getCallingConv();
-        NewDeoptIntrinsic->setCallingConv(CallingConv);
-        auto *CurBB = RI->getParent();
-        RI->eraseFromParent();
-
-        SmallVector<Value *, 4> CallArgs(DeoptCall->args());
-
-        SmallVector<OperandBundleDef, 1> OpBundles;
-        DeoptCall->getOperandBundlesAsDefs(OpBundles);
-        auto DeoptAttributes = DeoptCall->getAttributes();
-        DeoptCall->eraseFromParent();
-        assert(!OpBundles.empty() &&
-               "Expected at least the deopt operand bundle");
-
-        IRBuilder<> Builder(CurBB);
-        CallInst *NewDeoptCall =
-            Builder.CreateCall(NewDeoptIntrinsic, CallArgs, OpBundles);
-        NewDeoptCall->setCallingConv(CallingConv);
-        NewDeoptCall->setAttributes(DeoptAttributes);
-        if (NewDeoptCall->getType()->isVoidTy())
-          Builder.CreateRetVoid();
-        else
-          Builder.CreateRet(NewDeoptCall);
-        // Since the ret type is changed, remove the incompatible attributes.
-        NewDeoptCall->removeRetAttrs(AttributeFuncs::typeIncompatible(
-            NewDeoptCall->getType(), NewDeoptCall->getRetAttributes()));
-      }
-
-      // Leave behind the normal returns so we can merge control flow.
-      std::swap(Returns, NormalReturns);
     }
   }
 

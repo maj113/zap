@@ -653,27 +653,6 @@ bool CVPImpl::processCallSite(CallBase &CB) {
 
   bool Changed = false;
 
-  // Deopt bundle operands are intended to capture state with minimal
-  // perturbance of the code otherwise.  If we can find a constant value for
-  // any such operand and remove a use of the original value, that's
-  // desireable since it may allow further optimization of that value (e.g. via
-  // single use rules in instcombine).  Since deopt uses tend to,
-  // idiomatically, appear along rare conditional paths, it's reasonable likely
-  // we may have a conditional fact with which LVI can fold.
-  if (auto DeoptBundle = CB.getOperandBundle(LLVMContext::OB_deopt)) {
-    for (const Use &ConstU : DeoptBundle->Inputs) {
-      Use &U = const_cast<Use&>(ConstU);
-      Value *V = U.get();
-      if (V->getType()->isVectorTy()) continue;
-      if (isa<Constant>(V)) continue;
-
-      Constant *C = LVI->getConstant(V, &CB);
-      if (!C) continue;
-      U.set(C);
-      Changed = true;
-    }
-  }
-
   SmallVector<unsigned, 4> ArgNos;
   unsigned ArgNo = 0;
 

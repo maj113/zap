@@ -172,9 +172,6 @@ class Verifier : public InstVisitor<Verifier>, VerifierSupport {
   /// Cache of constants visited in search of ConstantExprs.
   SmallPtrSet<const Constant *, 32> ConstantExprVisited;
 
-  /// Cache of declarations of the llvm.experimental.deoptimize.<ty> intrinsic.
-  SmallVector<const Function *, 4> DeoptimizeDeclarations;
-
   /// Cache of attribute lists verified.
   SmallPtrSet<const void *, 32> AttributeListsVisited;
 
@@ -253,11 +250,6 @@ public:
   bool verify() {
     Broken = false;
 
-    // Collect all declarations of the llvm.experimental.deoptimize intrinsic.
-    for (const Function &F : M)
-      if (F.getIntrinsicID() == Intrinsic::experimental_deoptimize)
-        DeoptimizeDeclarations.push_back(&F);
-
     // Now that we've visited every function, verify that we never asked to
     // recover a frame index that wasn't escaped.
     verifyFrameRecoverIndices();
@@ -284,7 +276,6 @@ public:
 
     verifyCompileUnits();
 
-    verifyDeoptimizeCallingConvs();
     DISubprogramAttachments.clear();
     DIScopeChainReachesCycle.clear();
     return !Broken;
@@ -462,10 +453,6 @@ private:
 
   /// Module-level debug info verification...
   void verifyCompileUnits();
-
-  /// Module-level verification that all @llvm.experimental.deoptimize
-  /// declarations share the same calling convention.
-  void verifyDeoptimizeCallingConvs();
 
   /// Verify the llvm.experimental.noalias.scope.decl declarations
   void verifyNoAliasScopeDecl();
@@ -4051,22 +4038,18 @@ void Verifier::visitCallBase(CallBase &Call) {
   if (Intrinsic::ID ID = Call.getIntrinsicID())
     visitIntrinsicCall(ID, Call);
 
-  // Verify that a callsite has at most one "deopt", at most one "funclet", at
-  // most one "cfguardtarget", at most one "ptrauth" and at most one "kcfi"
-  // operand bundle.
-  bool FoundDeoptBundle = false, FoundFuncletBundle = false,
-       FoundCFGuardTargetBundle = false, FoundPtrauthBundle = false,
-       FoundKCFIBundle = false;
+  // Verify that a callsite has at most one "funclet", at most one
+  // "cfguardtarget", at most one "ptrauth" and at most one "kcfi" operand
+  // bundle.
+  bool FoundFuncletBundle = false, FoundCFGuardTargetBundle = false,
+       FoundPtrauthBundle = false, FoundKCFIBundle = false;
   for (unsigned i = 0, e = Call.getNumOperandBundles(); i < e; ++i) {
     OperandBundleUse BU = Call.getOperandBundleAt(i);
     for (const Value *Input : BU.Inputs)
       Check(!Input->getType()->isLabelTy(),
             "Operand bundle operands cannot be labels", Call);
     uint32_t Tag = BU.getTagID();
-    if (Tag == LLVMContext::OB_deopt) {
-      Check(!FoundDeoptBundle, "Multiple deopt operand bundles", Call);
-      FoundDeoptBundle = true;
-    } else if (Tag == LLVMContext::OB_funclet) {
+    if (Tag == LLVMContext::OB_funclet) {
       Check(!FoundFuncletBundle, "Multiple funclet operand bundles", Call);
       FoundFuncletBundle = true;
       Check(BU.Inputs.size() == 1,
@@ -6365,36 +6348,6 @@ void Verifier::visitIntrinsicCall(Intrinsic::ID ID, CallBase &Call) {
           "mask.beforefirst element type must be i1", Call);
     break;
   }
-  case Intrinsic::experimental_guard: {
-    Check(isa<CallInst>(Call), "experimental_guard cannot be invoked", Call);
-    Check(Call.countOperandBundlesOfType(LLVMContext::OB_deopt) == 1,
-          "experimental_guard must have exactly one "
-          "\"deopt\" operand bundle");
-    break;
-  }
-
-  case Intrinsic::experimental_deoptimize: {
-    Check(isa<CallInst>(Call), "experimental_deoptimize cannot be invoked",
-          Call);
-    Check(Call.countOperandBundlesOfType(LLVMContext::OB_deopt) == 1,
-          "experimental_deoptimize must have exactly one "
-          "\"deopt\" operand bundle");
-    Check(Call.getType() == Call.getFunction()->getReturnType(),
-          "experimental_deoptimize return type must match caller return type");
-
-    if (isa<CallInst>(Call)) {
-      auto *RI = dyn_cast<ReturnInst>(Call.getNextNode());
-      Check(RI,
-            "calls to experimental_deoptimize must be followed by a return");
-
-      if (!Call.getType()->isVoidTy() && RI)
-        Check(RI->getReturnValue() == &Call,
-              "calls to experimental_deoptimize must be followed by a return "
-              "of the value computed by experimental_deoptimize");
-    }
-
-    break;
-  }
   case Intrinsic::vastart: {
     Check(Call.getFunction()->isVarArg(),
           "va_start called in a non-varargs function");
@@ -7254,19 +7207,6 @@ void Verifier::verifyCompileUnits() {
   for (const auto *CU : CUVisited)
     CheckDI(Listed.count(CU), "DICompileUnit not listed in llvm.dbg.cu", CU);
   CUVisited.clear();
-}
-
-void Verifier::verifyDeoptimizeCallingConvs() {
-  if (DeoptimizeDeclarations.empty())
-    return;
-
-  const Function *First = DeoptimizeDeclarations[0];
-  for (const auto *F : ArrayRef(DeoptimizeDeclarations).slice(1)) {
-    Check(First->getCallingConv() == F->getCallingConv(),
-          "All llvm.experimental.deoptimize declarations must have the same "
-          "calling convention",
-          First, F);
-  }
 }
 
 void Verifier::verifyNoAliasScopeDecl() {

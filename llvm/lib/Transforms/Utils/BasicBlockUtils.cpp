@@ -48,7 +48,7 @@
 
 using namespace llvm;
 
-static constexpr unsigned MaxDeoptOrUnreachableSuccessorCheckDepth = 8;
+static constexpr unsigned MaxUnreachableSuccessorCheckDepth = 8;
 
 /// Zap all the instructions in the block and replace them with an unreachable
 /// instruction and notify the basic block's successors that one of their
@@ -594,14 +594,13 @@ void llvm::ReplaceInstWithInst(BasicBlock *BB, BasicBlock::iterator &BI,
   BI = New;
 }
 
-bool llvm::IsBlockFollowedByDeoptOrUnreachable(const BasicBlock *BB) {
+bool llvm::IsBlockFollowedByUnreachable(const BasicBlock *BB) {
   // Remember visited blocks to avoid infinite loop
   SmallPtrSet<const BasicBlock *, 8> VisitedBlocks;
   unsigned Depth = 0;
-  while (BB && Depth++ < MaxDeoptOrUnreachableSuccessorCheckDepth &&
+  while (BB && Depth++ < MaxUnreachableSuccessorCheckDepth &&
          VisitedBlocks.insert(BB).second) {
-    if (isa<UnreachableInst>(BB->getTerminator()) ||
-        BB->getTerminatingDeoptimizeCall())
+    if (isa<UnreachableInst>(BB->getTerminator()))
       return true;
     BB = BB->getUniqueSuccessor();
   }

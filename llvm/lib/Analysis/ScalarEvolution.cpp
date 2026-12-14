@@ -1533,13 +1533,12 @@ const SCEV *ScalarEvolution::getZeroExtendExprImpl(SCEVUse Op, Type *Ty,
 
     // Normally, in the cases we can prove no-overflow via a
     // backedge guarding condition, we can also compute a backedge
-    // taken count for the loop.  The exceptions are assumptions and
-    // guards present in the loop -- SCEV is not great at exploiting
+    // taken count for the loop.  The exception is assumptions present in
+    // the loop -- SCEV is not great at exploiting
     // these to compute max backedge taken counts, but can still use
     // these to prove lack of overflow.  Use this fact to avoid
     // doing extra work that may not pay off.
-    if (!isa<SCEVCouldNotCompute>(MaxBECount) || HasGuards ||
-        !AC.assumptions().empty()) {
+    if (!isa<SCEVCouldNotCompute>(MaxBECount) || !AC.assumptions().empty()) {
 
       auto NewFlags = proveNoUnsignedWrapViaInduction(AR);
       setNoWrapFlags(const_cast<SCEVAddRecExpr *>(AR), NewFlags);
@@ -4964,14 +4963,13 @@ ScalarEvolution::proveNoSignedWrapViaInduction(const SCEVAddRecExpr *AR) {
 
   // Normally, in the cases we can prove no-overflow via a
   // backedge guarding condition, we can also compute a backedge
-  // taken count for the loop.  The exceptions are assumptions and
-  // guards present in the loop -- SCEV is not great at exploiting
+  // taken count for the loop.  The exception is assumptions present in
+  // the loop -- SCEV is not great at exploiting
   // these to compute max backedge taken counts, but can still use
   // these to prove lack of overflow.  Use this fact to avoid
   // doing extra work that may not pay off.
 
-  if (isa<SCEVCouldNotCompute>(MaxBECount) && !HasGuards &&
-      AC.assumptions().empty())
+  if (isa<SCEVCouldNotCompute>(MaxBECount) && AC.assumptions().empty())
     return Result;
 
   // If the backedge is guarded by a comparison with the pre-inc  value the
@@ -5017,14 +5015,13 @@ ScalarEvolution::proveNoUnsignedWrapViaInduction(const SCEVAddRecExpr *AR) {
 
   // Normally, in the cases we can prove no-overflow via a
   // backedge guarding condition, we can also compute a backedge
-  // taken count for the loop.  The exceptions are assumptions and
-  // guards present in the loop -- SCEV is not great at exploiting
+  // taken count for the loop.  The exception is assumptions present in
+  // the loop -- SCEV is not great at exploiting
   // these to compute max backedge taken counts, but can still use
   // these to prove lack of overflow.  Use this fact to avoid
   // doing extra work that may not pay off.
 
-  if (isa<SCEVCouldNotCompute>(MaxBECount) && !HasGuards &&
-      AC.assumptions().empty())
+  if (isa<SCEVCouldNotCompute>(MaxBECount) && AC.assumptions().empty())
     return Result;
 
   // If the backedge is guarded by a comparison with the pre-inc  value the
@@ -11638,22 +11635,6 @@ bool ScalarEvolution::isKnownPredicateViaSplitting(CmpPredicate Pred,
          isKnownPredicate(CmpInst::ICMP_SLT, LHS, RHS);
 }
 
-bool ScalarEvolution::isImpliedViaGuard(const BasicBlock *BB, CmpPredicate Pred,
-                                        const SCEV *LHS, const SCEV *RHS) {
-  // No need to even try if we know the module has no guards.
-  if (!HasGuards)
-    return false;
-
-  return any_of(*BB, [&](const Instruction &I) {
-    using namespace llvm::PatternMatch;
-
-    Value *Condition;
-    return match(&I, m_Intrinsic<Intrinsic::experimental_guard>(
-                         m_Value(Condition))) &&
-           isImpliedCond(Pred, LHS, RHS, Condition, false);
-  });
-}
-
 /// isLoopBackedgeGuardedByCond - Test whether the backedge of the loop is
 /// protected by a conditional between LHS and RHS.  This is used to
 /// to eliminate casts.
@@ -11717,17 +11698,11 @@ bool ScalarEvolution::isLoopBackedgeGuardedByCond(const Loop *L,
       return true;
   }
 
-  if (isImpliedViaGuard(Latch, Pred, LHS, RHS))
-    return true;
-
   for (DomTreeNode *DTN = DT[Latch], *HeaderDTN = DT[L->getHeader()];
        DTN != HeaderDTN; DTN = DTN->getIDom()) {
     assert(DTN && "should reach the loop header before reaching the root!");
 
     BasicBlock *BB = DTN->getBlock();
-    if (isImpliedViaGuard(BB, Pred, LHS, RHS))
-      return true;
-
     BasicBlock *PBB = BB->getSinglePredecessor();
     if (!PBB)
       continue;
@@ -11808,16 +11783,6 @@ bool ScalarEvolution::isBasicBlockEntryGuardedByCond(const BasicBlock *BB,
     if (ProveViaCond(CI->getArgOperand(0), false))
       return true;
   }
-
-  // Check conditions due to any @llvm.experimental.guard intrinsics.
-  auto *GuardDecl = Intrinsic::getDeclarationIfExists(
-      F.getParent(), Intrinsic::experimental_guard);
-  if (GuardDecl)
-    for (const auto *GU : GuardDecl->users())
-      if (const auto *Guard = dyn_cast<IntrinsicInst>(GU))
-        if (Guard->getFunction() == BB->getParent() && DT.dominates(Guard, BB))
-          if (ProveViaCond(Guard->getArgOperand(0), false))
-            return true;
 
   // First try to prove conditions directly, then fall back to proving via the
   // non-strict predicate and not-equal.
@@ -13791,26 +13756,11 @@ ScalarEvolution::ScalarEvolution(Function &F, TargetLibraryInfo &TLI,
                                  LoopInfo &LI)
     : Opts(getAnalysisOptions(F)), F(F), DL(F.getDataLayout()), TLI(TLI),
       AC(AC), DT(DT), LI(LI), CouldNotCompute(new SCEVCouldNotCompute()),
-      ValuesAtScopes(64), LoopDispositions(64), BlockDispositions(64) {
-  // To use guards for proving predicates, we need to scan every instruction in
-  // relevant basic blocks, and not just terminators.  Doing this is a waste of
-  // time if the IR does not actually contain any calls to
-  // @llvm.experimental.guard, so do a quick check and remember this beforehand.
-  //
-  // This pessimizes the case where a pass that preserves ScalarEvolution wants
-  // to _add_ guards to the module when there weren't any before, and wants
-  // ScalarEvolution to optimize based on those guards.  For now we prefer to be
-  // efficient in lieu of being smart in that rather obscure case.
-
-  auto *GuardDecl = Intrinsic::getDeclarationIfExists(
-      F.getParent(), Intrinsic::experimental_guard);
-  HasGuards = GuardDecl && !GuardDecl->use_empty();
-}
+      ValuesAtScopes(64), LoopDispositions(64), BlockDispositions(64) {}
 
 ScalarEvolution::ScalarEvolution(ScalarEvolution &&Arg)
-    : Opts(Arg.Opts), F(Arg.F), DL(Arg.DL), HasGuards(Arg.HasGuards),
-      TLI(Arg.TLI), AC(Arg.AC), DT(Arg.DT), LI(Arg.LI),
-      CouldNotCompute(std::move(Arg.CouldNotCompute)),
+    : Opts(Arg.Opts), F(Arg.F), DL(Arg.DL), TLI(Arg.TLI), AC(Arg.AC),
+      DT(Arg.DT), LI(Arg.LI), CouldNotCompute(std::move(Arg.CouldNotCompute)),
       ValueExprMap(std::move(Arg.ValueExprMap)),
       PendingLoopPredicates(std::move(Arg.PendingLoopPredicates)),
       PendingMerges(std::move(Arg.PendingMerges)),
@@ -15360,17 +15310,7 @@ void ScalarEvolution::LoopGuards::collectFromBlock(
     Terms.emplace_back(AssumeI->getOperand(0), true);
   }
 
-  // Second, collect information from llvm.experimental.guards dominating the loop.
-  auto *GuardDecl = Intrinsic::getDeclarationIfExists(
-      SE.F.getParent(), Intrinsic::experimental_guard);
-  if (GuardDecl)
-    for (const auto *GU : GuardDecl->users())
-      if (const auto *Guard = dyn_cast<IntrinsicInst>(GU))
-        if (Guard->getFunction() == Block->getParent() &&
-            SE.DT.dominates(Guard, Block))
-          Terms.emplace_back(Guard->getArgOperand(0), true);
-
-  // Third, collect conditions from dominating branches. Starting at the loop
+  // Second, collect conditions from dominating branches. Starting at the loop
   // predecessor, climb up the predecessor chain, as long as there are
   // predecessors that can be found that have unique successors leading to the
   // original header. If there is no such predecessor, continue at the

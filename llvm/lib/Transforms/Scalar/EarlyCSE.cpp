@@ -20,7 +20,6 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/GlobalsModRef.h"
-#include "llvm/Analysis/GuardUtils.h"
 #include "llvm/Analysis/InstructionSimplify.h"
 #include "llvm/Analysis/MemorySSA.h"
 #include "llvm/Analysis/MemorySSAUpdater.h"
@@ -1274,36 +1273,6 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
       // Don't start a scope if we already have a better one pushed
       if (!AvailableInvariants.count(MemLoc))
         AvailableInvariants.insert(MemLoc, CurrentGeneration);
-      continue;
-    }
-
-    if (isGuard(&Inst)) {
-      if (auto *CondI =
-              dyn_cast<Instruction>(cast<CallInst>(Inst).getArgOperand(0))) {
-        if (SimpleValue::canHandle(CondI)) {
-          // Do we already know the actual value of this condition?
-          if (auto *KnownCond = AvailableValues.lookup(CondI)) {
-            // Is the condition known to be true?
-            if (isa<ConstantInt>(KnownCond) &&
-                cast<ConstantInt>(KnownCond)->isOne()) {
-              removeMSSA(Inst);
-              Inst.eraseFromParent();
-              Changed = true;
-              continue;
-            } else
-              // Use the known value if it wasn't true.
-              cast<CallInst>(Inst).setArgOperand(0, KnownCond);
-          }
-          // The condition we're on guarding here is true for all dominated
-          // locations.
-          AvailableValues.insert(CondI, ConstantInt::getTrue(BB->getContext()));
-        }
-      }
-
-      // Guard intrinsics read all memory, but don't write any memory.
-      // Accordingly, don't update the generation but consume the last store (to
-      // avoid an incorrect DSE).
-      LastStore = nullptr;
       continue;
     }
 

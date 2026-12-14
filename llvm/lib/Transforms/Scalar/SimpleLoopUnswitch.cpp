@@ -19,7 +19,6 @@
 #include "llvm/Analysis/CFG.h"
 #include "llvm/Analysis/CodeMetrics.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
-#include "llvm/Analysis/GuardUtils.h"
 #include "llvm/Analysis/LoopAnalysisManager.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Analysis/LoopIterator.h"
@@ -2411,63 +2410,6 @@ static CondBrInst *turnSelectIntoBranch(SelectInst *SI, DominatorTree &DT,
   return CondBr;
 }
 
-/// Turns a llvm.experimental.guard intrinsic into implicit control flow branch,
-/// making the following replacement:
-///
-///   --code before guard--
-///   call void (i1, ...) @llvm.experimental.guard(i1 %cond) [ "deopt"() ]
-///   --code after guard--
-///
-/// into
-///
-///   --code before guard--
-///   br i1 %cond, label %guarded, label %deopt
-///
-/// guarded:
-///   --code after guard--
-///
-/// deopt:
-///   call void (i1, ...) @llvm.experimental.guard(i1 false) [ "deopt"() ]
-///   unreachable
-///
-/// It also makes all relevant DT and LI updates, so that all structures are in
-/// valid state after this transform.
-static CondBrInst *turnGuardIntoBranch(const ScalarOptions &Opts,
-                                       IntrinsicInst *GI, Loop &L,
-                                       DominatorTree &DT, LoopInfo &LI,
-                                       MemorySSAUpdater *MSSAU) {
-  BasicBlock *CheckBB = GI->getParent();
-
-  DomTreeUpdater DTU(DT, DomTreeUpdater::UpdateStrategy::Eager);
-  // llvm.experimental.guard doesn't have branch weights. We can assume,
-  // however, that the deopt path is unlikely.
-  Instruction *DeoptBlockTerm = SplitBlockAndInsertIfThen(
-      GI->getArgOperand(0), GI, true,
-      MDBuilder(GI->getContext()).createUnlikelyBranchWeights(), &DTU, &LI);
-  CondBrInst *CheckBI = cast<CondBrInst>(CheckBB->getTerminator());
-  // SplitBlockAndInsertIfThen inserts control flow that branches to
-  // DeoptBlockTerm if the condition is true.  We want the opposite.
-  CheckBI->swapSuccessors();
-
-  BasicBlock *GuardedBlock = CheckBI->getSuccessor(0);
-  GuardedBlock->setName("guarded");
-  CheckBI->getSuccessor(1)->setName("deopt");
-  BasicBlock *DeoptBlock = CheckBI->getSuccessor(1);
-
-  if (MSSAU)
-    MSSAU->moveAllAfterSpliceBlocks(CheckBB, GuardedBlock, GI);
-
-  GI->moveBefore(DeoptBlockTerm->getIterator());
-  GI->setArgOperand(0, ConstantInt::getFalse(GI->getContext()));
-
-  if (MSSAU) {
-    MemoryDef *MD = cast<MemoryDef>(MSSAU->getMemorySSA()->getMemoryAccess(GI));
-    MSSAU->moveToPlace(MD, DeoptBlock, MemorySSA::BeforeTerminator);
-  }
-
-  return CheckBI;
-}
-
 /// Cost multiplier is a way to limit potentially exponential behavior
 /// of loop-unswitch. Cost is multiplied in proportion of 2^number of unswitch
 /// candidates available. Also consider the number of "sibling" loops with
@@ -2486,18 +2428,16 @@ static int calculateUnswitchCostMultiplier(
     const LoopInfo &LI, const DominatorTree &DT,
     ArrayRef<NonTrivialUnswitchCandidate> UnswitchCandidates) {
 
-  // Guards and other exiting conditions do not contribute to exponential
+  // Exiting conditions do not contribute to exponential
   // explosion as soon as they dominate the latch (otherwise there might be
   // another path to the latch remaining that does not allow to eliminate the
   // loop copy on unswitch).
   const BasicBlock *Latch = L.getLoopLatch();
   const BasicBlock *CondBlock = TI.getParent();
-  if (DT.dominates(CondBlock, Latch) &&
-      (isGuard(&TI) ||
-       (TI.isTerminator() &&
-        llvm::count_if(successors(&TI), [&L](const BasicBlock *SuccBB) {
-          return L.contains(SuccBB);
-        }) <= 1))) {
+  if (DT.dominates(CondBlock, Latch) && TI.isTerminator() &&
+      llvm::count_if(successors(&TI), [&L](const BasicBlock *SuccBB) {
+        return L.contains(SuccBB);
+      }) <= 1) {
     return 1;
   }
 
@@ -2517,7 +2457,7 @@ static int calculateUnswitchCostMultiplier(
   int SiblingsCount =
       (ParentL ? ParentL->getSubLoops().size() : llvm::size(LI));
   // Count amount of clones that all the candidates might cause during
-  // unswitching. Branch/guard/select counts as 1, switch counts as log2 of its
+  // unswitching. Branch/select counts as 1, switch counts as log2 of its
   // cases.
   int UnswitchedClones = 0;
   for (const auto &Candidate : UnswitchCandidates) {
@@ -2526,11 +2466,6 @@ static int calculateUnswitchCostMultiplier(
     bool SkipExitingSuccessors = DT.dominates(CondBlock, Latch);
     if (isa<SelectInst>(CI)) {
       UnswitchedClones++;
-      continue;
-    }
-    if (isGuard(CI)) {
-      if (!SkipExitingSuccessors)
-        UnswitchedClones++;
       continue;
     }
     int NonExitingSuccessors =
@@ -2593,11 +2528,6 @@ static bool collectUnswitchCandidates(
     }
   };
 
-  // Whether or not we should also collect guards in the loop.
-  auto *GuardDecl = Intrinsic::getDeclarationIfExists(
-      L.getHeader()->getParent()->getParent(), Intrinsic::experimental_guard);
-  bool CollectGuards = GuardDecl && !GuardDecl->use_empty();
-
   for (auto *BB : L.blocks()) {
     if (LI.getLoopFor(BB) != &L)
       continue;
@@ -2608,12 +2538,6 @@ static bool collectUnswitchCandidates(
         // Do not unswitch vector selects and logical and/or selects
         if (Cond->getType()->isIntegerTy(1) && !SI->getType()->isIntegerTy(1))
           AddUnswitchCandidatesForInst(SI, Cond);
-      } else if (CollectGuards && isGuard(&I)) {
-        auto *Cond =
-            skipTrivialSelect(cast<IntrinsicInst>(&I)->getArgOperand(0));
-        // TODO: Support AND, OR conditions and partial unswitching.
-        if (!isa<Constant>(Cond) && L.isLoopInvariant(Cond))
-          UnswitchCandidates.push_back({&I, {Cond}});
       }
     }
 
@@ -3082,9 +3006,7 @@ static NonTrivialUnswitchCandidate findBestNonTrivialUnswitchCandidate(
     // Now scale the cost by the number of unique successors minus one. We
     // subtract one because there is already at least one copy of the entire
     // loop. This is computing the new cost of unswitching a condition.
-    // Note that guards always have 2 unique successors that are implicit and
-    // will be materialized if we decide to unswitch it.
-    int SuccessorsCount = isGuard(&TI) ? 2 : Visited.size();
+    int SuccessorsCount = Visited.size();
     assert(SuccessorsCount > 1 &&
            "Cannot unswitch a condition without multiple distinct successors!");
     return (LoopCost - Cost) * (SuccessorsCount - 1);
@@ -3193,10 +3115,6 @@ static bool unswitchBestCondition(const ScalarOptions &Opts, Loop &L,
         SI->getCondition(), &AC, L.getLoopPreheader()->getTerminator(), &DT);
     Best.TI = turnSelectIntoBranch(SI, DT, LI, MSSAU, &AC);
   } else {
-    // If the best candidate is a guard, turn it into a branch.
-    if (isGuard(Best.TI))
-      Best.TI = turnGuardIntoBranch(Opts, cast<IntrinsicInst>(Best.TI), L, DT,
-                                    LI, MSSAU);
     InsertFreeze = shouldInsertFreeze(Opts, L, *Best.TI, DT, AC);
   }
 
