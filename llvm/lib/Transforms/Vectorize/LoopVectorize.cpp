@@ -6926,14 +6926,17 @@ PreservedAnalyses LoopVectorizePass::run(Function &F,
     if (CFGChanged && AM.getCachedResult<CycleAnalysis>(F))
       AM.clearAnalysis<CycleAnalysis>(F);
   };
-  GetBFI = [&AM, &F, ClearStaleCycleInfo]() -> BlockFrequencyInfo & {
+  auto GetBFIImpl = [&AM, &F, ClearStaleCycleInfo]() -> BlockFrequencyInfo & {
     ClearStaleCycleInfo();
     return AM.getResult<BlockFrequencyAnalysis>(F);
   };
-  GetBPI = [&AM, &F, ClearStaleCycleInfo]() -> const BranchProbabilityInfo & {
+  auto GetBPIImpl = [&AM, &F,
+                     ClearStaleCycleInfo]() -> const BranchProbabilityInfo & {
     ClearStaleCycleInfo();
     return AM.getResult<BranchProbabilityAnalysis>(F);
   };
+  GetBFI = GetBFIImpl;
+  GetBPI = GetBPIImpl;
   LoopVectorizeResult Result = runImpl(F);
   if (!Result.MadeAnyChange)
     return PreservedAnalyses::all();
