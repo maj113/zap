@@ -743,10 +743,11 @@ void ASTDeclWriter::VisitFieldDecl(FieldDecl *D) {
   VisitDeclaratorDecl(D);
   Record.push_back(D->isMutable());
 
-  Record.push_back((D->StorageKind << 1) | D->BitField);
-  if (D->StorageKind == FieldDecl::ISK_CapturedVLAType)
+  Record.push_back((D->FieldDeclBits.StorageKind << 1) |
+                   D->FieldDeclBits.BitField);
+  if (D->FieldDeclBits.StorageKind == FieldDecl::ISK_CapturedVLAType)
     Record.AddTypeRef(QualType(D->getCapturedVLAType(), 0));
-  else if (D->BitField)
+  else if (D->FieldDeclBits.BitField)
     Record.AddStmt(D->getBitWidth());
 
   if (!D->getDeclName() || D->isPlaceholderVar(Writer.getLangOpts()))

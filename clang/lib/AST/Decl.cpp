@@ -4567,7 +4567,8 @@ Expr *FieldDecl::getInClassInitializer() const {
   if (!hasInClassInitializer())
     return nullptr;
 
-  LazyDeclStmtPtr InitPtr = BitField ? InitAndBitWidth->Init : Init;
+  LazyDeclStmtPtr InitPtr =
+      FieldDeclBits.BitField ? InitAndBitWidth->Init : Init;
   return cast_if_present<Expr>(
       InitPtr.isOffset() ? InitPtr.get(getASTContext().getExternalSource())
                          : InitPtr.get(nullptr));
@@ -4579,7 +4580,7 @@ void FieldDecl::setInClassInitializer(Expr *NewInit) {
 
 void FieldDecl::setLazyInClassInitializer(LazyDeclStmtPtr NewInit) {
   assert(hasInClassInitializer() && !getInClassInitializer());
-  if (BitField)
+  if (FieldDeclBits.BitField)
     InitAndBitWidth->Init = NewInit;
   else
     Init = NewInit;
@@ -4655,13 +4656,14 @@ void FieldDecl::setCachedFieldIndex() const {
   assert(RD && "requested index for field of struct with no definition");
 
   for (auto *Field : RD->fields()) {
-    Field->getCanonicalDecl()->CachedFieldIndex = Index + 1;
-    assert(Field->getCanonicalDecl()->CachedFieldIndex == Index + 1 &&
+    Field->getCanonicalDecl()->FieldDeclBits.CachedFieldIndex = Index + 1;
+    assert(Field->getCanonicalDecl()->FieldDeclBits.CachedFieldIndex ==
+               Index + 1 &&
            "overflow in field numbering");
     ++Index;
   }
 
-  assert(CachedFieldIndex && "failed to find field in parent");
+  assert(FieldDeclBits.CachedFieldIndex && "failed to find field in parent");
 }
 
 SourceRange FieldDecl::getSourceRange() const {
@@ -4676,10 +4678,10 @@ SourceRange FieldDecl::getSourceRange() const {
 void FieldDecl::setCapturedVLAType(const VariableArrayType *VLAType) {
   assert((getParent()->isLambda() || getParent()->isCapturedRecord()) &&
          "capturing type in non-lambda or captured record.");
-  assert(StorageKind == ISK_NoInit && !BitField &&
+  assert(FieldDeclBits.StorageKind == ISK_NoInit && !FieldDeclBits.BitField &&
          "bit-field or field with default member initializer cannot capture "
          "VLA type");
-  StorageKind = ISK_CapturedVLAType;
+  FieldDeclBits.StorageKind = ISK_CapturedVLAType;
   CapturedVLAType = VLAType;
 }
 
