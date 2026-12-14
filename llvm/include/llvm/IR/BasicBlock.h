@@ -340,9 +340,6 @@ public:
         static_cast<const BasicBlock *>(this)->getFirstMayFaultInst());
   }
 
-  /// Unlink 'this' from the containing function, but do not delete it.
-  LLVM_ABI void removeFromParent();
-
   /// Unlink 'this' from the containing function and delete it.
   ///
   // \returns an iterator pointing to the element after the erased one.
