@@ -1,7 +1,7 @@
 # clang's libraries, clang-tblgen and the clang driver, as llvm.txt describes.
 library clangSerialization clang/lib/Serialization/ ASTCommon ASTReader ASTReaderDecl ASTReaderStmt ASTWriter
     ASTWriterDecl ASTWriterStmt GeneratePCH InMemoryModuleCache ModuleFile
-    ModuleManager PCHContainerOperations TemplateArgumentHasher
+    ModuleManager TemplateArgumentHasher
     INCLUDES clang/lib/Serialization clang/include ${generated}/clang/include FLAGS
     linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
 library clangSema clang/lib/Sema/ AnalysisBasedWarnings CheckExprLifetime DeclSpec DelayedDiagnostic

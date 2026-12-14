@@ -14,7 +14,6 @@
 #include "clang/Basic/SourceManager.h"
 #include "clang/Basic/TargetInfo.h"
 #include "clang/Frontend/CompilerInvocation.h"
-#include "clang/Frontend/PCHContainerOperations.h"
 #include "clang/Frontend/Utils.h"
 #include "clang/Lex/HeaderSearch.h"
 #include "clang/Lex/HeaderSearchOptions.h"
@@ -119,9 +118,6 @@ class CompilerInstance {
 
   /// The ASTReader, if one exists.
   IntrusiveRefCntPtr<ASTReader> TheASTReader;
-
-  /// The PCH container writer and reader.
-  mutable PCHContainerOperations PCHContainerOps;
 
   /// The dependency file (-MF), when one is written.
   DependencyFileGenerator DependencyFile;
@@ -432,36 +428,6 @@ public:
 
   std::unique_ptr<Sema> takeSema();
   void resetAndLeakSema();
-
-  /// @}
-  /// @name Module Management
-  /// @{
-
-  /// Return the appropriate PCHContainerWriter depending on the
-  /// current CodeGenOptions.
-  const PCHContainerWriter &getPCHContainerWriter() const {
-    StringRef Format = getHeaderSearchOpts().ModuleFormat;
-    auto *Writer = PCHContainerOps.getWriterOrNull(Format);
-    if (!Writer) {
-      if (Diagnostics)
-        Diagnostics->Report(diag::err_module_format_unhandled) << Format;
-      llvm::report_fatal_error("unknown module format");
-    }
-    return *Writer;
-  }
-
-  /// Return the appropriate PCHContainerReader depending on the
-  /// current CodeGenOptions.
-  const PCHContainerReader &getPCHContainerReader() const {
-    StringRef Format = getHeaderSearchOpts().ModuleFormat;
-    auto *Reader = PCHContainerOps.getReaderOrNull(Format);
-    if (!Reader) {
-      if (Diagnostics)
-        Diagnostics->Report(diag::err_module_format_unhandled) << Format;
-      llvm::report_fatal_error("unknown module format");
-    }
-    return *Reader;
-  }
 
   /// @}
   /// @name Output Files

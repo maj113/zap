@@ -78,7 +78,6 @@
 #include "clang/Serialization/InMemoryModuleCache.h"
 #include "clang/Serialization/ModuleFile.h"
 #include "clang/Serialization/ModuleManager.h"
-#include "clang/Serialization/PCHContainerOperations.h"
 #include "clang/Serialization/SerializationDiagnostic.h"
 #include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/APInt.h"
@@ -3773,7 +3772,7 @@ ASTReader::ASTReadResult ASTReader::ReadASTCore(
   });
   ModuleFile &F = *M;
   BitstreamCursor &Stream = F.Stream;
-  Stream = BitstreamCursor(PCHContainerRdr.ExtractPCH(*F.Buffer));
+  Stream = BitstreamCursor(F.Buffer->getBuffer());
   F.SizeInBits = F.Buffer->getBufferSize() * 8;
 
   // Sniff for the signature.
@@ -4079,7 +4078,7 @@ void ASTReader::finalizeForWriting() {
 /// file.
 std::string ASTReader::getOriginalSourceFile(
     const std::string &ASTFileName, FileManager &FileMgr,
-    const PCHContainerReader &PCHContainerRdr, DiagnosticsEngine &Diags) {
+    DiagnosticsEngine &Diags) {
   // Open the AST file.
   auto Buffer = FileMgr.getBufferForFile(ASTFileName, /*IsVolatile=*/false,
                                          /*RequiresNullTerminator=*/false,
@@ -4091,7 +4090,7 @@ std::string ASTReader::getOriginalSourceFile(
   }
 
   // Initialize the stream
-  BitstreamCursor Stream(PCHContainerRdr.ExtractPCH(**Buffer));
+  BitstreamCursor Stream((*Buffer)->getBuffer());
 
   // Sniff for the signature.
   if (llvm::Error Err = doesntStartWithASTFileMagic(Stream)) {
@@ -4195,8 +4194,7 @@ namespace {
 
 bool ASTReader::readASTFileControlBlock(
     StringRef Filename, FileManager &FileMgr,
-    const InMemoryModuleCache &ModCache,
-    const PCHContainerReader &PCHContainerRdr, ASTReaderListener &Listener,
+    const InMemoryModuleCache &ModCache, ASTReaderListener &Listener,
     bool ValidateDiagnosticOptions, unsigned ClientLoadCapabilities) {
   // Open the AST file.
   off_t Size;
@@ -4231,7 +4229,7 @@ bool ASTReader::readASTFileControlBlock(
   }
 
   // Initialize the stream
-  StringRef Bytes = PCHContainerRdr.ExtractPCH(*Buffer);
+  StringRef Bytes = Buffer->getBuffer();
   BitstreamCursor Stream(Bytes);
 
   // Sniff for the signature.
@@ -4441,14 +4439,12 @@ bool ASTReader::readASTFileControlBlock(
 
 bool ASTReader::isAcceptableASTFile(
     StringRef Filename, FileManager &FileMgr,
-    const InMemoryModuleCache &ModCache,
-    const PCHContainerReader &PCHContainerRdr, const LangOptions &LangOpts,
+    const InMemoryModuleCache &ModCache, const LangOptions &LangOpts,
     const CodeGenOptions &CGOpts, const TargetOptions &TargetOpts,
     const PreprocessorOptions &PPOpts, bool RequireStrictOptionMatches) {
   SimplePCHValidator validator(LangOpts, CGOpts, TargetOpts, PPOpts, FileMgr,
                                RequireStrictOptionMatches);
-  return !readASTFileControlBlock(Filename, FileMgr, ModCache, PCHContainerRdr,
-                                  validator,
+  return !readASTFileControlBlock(Filename, FileMgr, ModCache, validator,
                                   /*ValidateDiagnosticOptions=*/true);
 }
 
@@ -7967,7 +7963,6 @@ void ASTReader::pushExternalDeclIntoScope(NamedDecl *D, DeclarationName Name) {
 
 ASTReader::ASTReader(Preprocessor &PP, InMemoryModuleCache &ModCache,
                      ASTContext *Context,
-                     const PCHContainerReader &PCHContainerRdr,
                      const CodeGenOptions &CodeGenOpts, StringRef isysroot,
                      DisableValidationForModuleKind DisableValidationKind,
                      bool AllowASTWithCompilerErrors,
@@ -7978,10 +7973,10 @@ ASTReader::ASTReader(Preprocessor &PP, InMemoryModuleCache &ModCache,
                    ? cast<ASTReaderListener>(new SimpleASTReaderListener(PP))
                    : cast<ASTReaderListener>(new PCHValidator(PP, *this))),
       SourceMgr(PP.getSourceManager()), FileMgr(PP.getFileManager()),
-      PCHContainerRdr(PCHContainerRdr), Diags(PP.getDiagnostics()),
+      Diags(PP.getDiagnostics()),
       StackHandler(Diags), PP(PP), ContextObj(Context),
       CodeGenOpts(CodeGenOpts),
-      ModuleMgr(PP.getFileManager(), ModCache, PCHContainerRdr),
+      ModuleMgr(PP.getFileManager(), ModCache),
       isysroot(isysroot),
       DisableValidationKind(DisableValidationKind),
       AllowASTWithCompilerErrors(AllowASTWithCompilerErrors),

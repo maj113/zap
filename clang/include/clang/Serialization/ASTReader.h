@@ -89,7 +89,6 @@ class NamedDecl;
 class NamespaceDecl;
 class ObjCCategoryDecl;
 class ObjCInterfaceDecl;
-class PCHContainerReader;
 class Preprocessor;
 class PreprocessorOptions;
 class Sema;
@@ -430,7 +429,6 @@ private:
 
   SourceManager &SourceMgr;
   FileManager &FileMgr;
-  const PCHContainerReader &PCHContainerRdr;
   DiagnosticsEngine &Diags;
   // Sema has duplicate logic, but SemaObj can sometimes be null so ASTReader
   // has its own version.
@@ -1366,9 +1364,6 @@ public:
   /// \param Context the AST context that this precompiled header will be
   /// loaded into, if any.
   ///
-  /// \param PCHContainerRdr the PCHContainerOperations to use for loading and
-  /// creating modules.
-  ///
   /// \param isysroot If non-NULL, the system include path specified by the
   /// user. This is only used with relocatable PCH files. If non-NULL,
   /// a relocatable PCH file will use the default path "/".
@@ -1389,7 +1384,6 @@ public:
   /// meaningful if \p DisableValidation is false.
   ASTReader(Preprocessor &PP, InMemoryModuleCache &ModCache,
             ASTContext *Context,
-            const PCHContainerReader &PCHContainerRdr,
             const CodeGenOptions &CodeGenOpts, StringRef isysroot = "",
             DisableValidationForModuleKind DisableValidationKind =
                 DisableValidationForModuleKind::None,
@@ -1549,7 +1543,6 @@ public:
   /// the AST file, without actually loading the AST file.
   static std::string
   getOriginalSourceFile(const std::string &ASTFileName, FileManager &FileMgr,
-                        const PCHContainerReader &PCHContainerRdr,
                         DiagnosticsEngine &Diags);
 
   /// Read the control block for the named AST file.
@@ -1557,8 +1550,7 @@ public:
   /// \returns true if an error occurred, false otherwise.
   static bool readASTFileControlBlock(
       StringRef Filename, FileManager &FileMgr,
-      const InMemoryModuleCache &ModCache,
-      const PCHContainerReader &PCHContainerRdr, ASTReaderListener &Listener,
+      const InMemoryModuleCache &ModCache, ASTReaderListener &Listener,
       bool ValidateDiagnosticOptions,
       unsigned ClientLoadCapabilities = ARR_ConfigurationMismatch |
                                         ARR_OutOfDate);
@@ -1567,8 +1559,7 @@ public:
   /// translation unit with the given language and target options.
   static bool isAcceptableASTFile(
       StringRef Filename, FileManager &FileMgr,
-      const InMemoryModuleCache &ModCache,
-      const PCHContainerReader &PCHContainerRdr, const LangOptions &LangOpts,
+      const InMemoryModuleCache &ModCache, const LangOptions &LangOpts,
       const CodeGenOptions &CGOpts, const TargetOptions &TargetOpts,
       const PreprocessorOptions &PPOpts,
       bool RequireStrictOptionMatches = false);

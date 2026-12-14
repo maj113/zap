@@ -200,8 +200,7 @@ bool FrontendAction::BeginSourceFile(CompilerInstance &CI,
            Dir != DirEnd && !EC; Dir.increment(EC)) {
         // Check whether this is an acceptable AST file.
         if (ASTReader::isAcceptableASTFile(
-                Dir->path(), FileMgr, CI.getModuleCache(),
-                CI.getPCHContainerReader(), CI.getLangOpts(),
+                Dir->path(), FileMgr, CI.getModuleCache(), CI.getLangOpts(),
                 CI.getCodeGenOpts(), CI.getTargetOpts(),
                 CI.getPreprocessorOpts(),
                 /*RequireStrictOptionMatches=*/true)) {
