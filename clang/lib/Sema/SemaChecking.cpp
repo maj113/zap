@@ -14935,16 +14935,24 @@ bool Sema::CheckParmsForFunctionDef(ArrayRef<ParmVarDecl *> Parameters,
   return HasInvalidParm;
 }
 
-std::optional<std::pair<
-    CharUnits, CharUnits>> static getBaseAlignmentAndOffsetFromPtr(const Expr
-                                                                       *E,
-                                                                   ASTContext
-                                                                       &Ctx);
+namespace {
+/// The alignment of a VarDecl and a constant offset from it. A zero Alignment
+/// means they could not be computed; every real alignment is at least one.
+struct AlignmentAndOffset {
+  CharUnits Alignment;
+  CharUnits Offset;
+
+  bool isKnown() const { return !Alignment.isZero(); }
+};
+} // namespace
+
+static AlignmentAndOffset getBaseAlignmentAndOffsetFromPtr(const Expr *E,
+                                                           ASTContext &Ctx);
 
 /// Compute the alignment and offset of the base class object given the
 /// derived-to-base cast expression and the alignment and offset of the derived
 /// class object.
-static std::pair<CharUnits, CharUnits>
+static AlignmentAndOffset
 getDerivedToBaseAlignmentAndOffset(const CastExpr *CE, QualType DerivedType,
                                    CharUnits BaseAlignment, CharUnits Offset,
                                    ASTContext &Ctx) {
@@ -14969,45 +14977,42 @@ getDerivedToBaseAlignmentAndOffset(const CastExpr *CE, QualType DerivedType,
     DerivedType = Base->getType();
   }
 
-  return std::make_pair(BaseAlignment, Offset);
+  return {BaseAlignment, Offset};
 }
 
 /// Compute the alignment and offset of a binary additive operator.
-static std::optional<std::pair<CharUnits, CharUnits>>
+static AlignmentAndOffset
 getAlignmentAndOffsetFromBinAddOrSub(const Expr *PtrE, const Expr *IntE,
                                      bool IsSub, ASTContext &Ctx) {
   QualType PointeeType = PtrE->getType()->getPointeeType();
 
   if (!PointeeType->isConstantSizeType())
-    return std::nullopt;
+    return {};
 
-  auto P = getBaseAlignmentAndOffsetFromPtr(PtrE, Ctx);
+  AlignmentAndOffset P = getBaseAlignmentAndOffsetFromPtr(PtrE, Ctx);
 
-  if (!P)
-    return std::nullopt;
+  if (!P.isKnown())
+    return P;
 
   CharUnits EltSize = Ctx.getTypeSizeInChars(PointeeType);
   if (llvm::APSInt IdxRes; IntE->getIntegerConstantExpr(IdxRes, Ctx)) {
     CharUnits Offset = EltSize * IdxRes.getExtValue();
     if (IsSub)
       Offset = -Offset;
-    return std::make_pair(P->first, P->second + Offset);
+    return {P.Alignment, P.Offset + Offset};
   }
 
   // If the integer expression isn't a constant expression, compute the lower
   // bound of the alignment using the alignment and offset of the pointer
   // expression and the element size.
-  return std::make_pair(
-      P->first.alignmentAtOffset(P->second).alignmentAtOffset(EltSize),
-      CharUnits::Zero());
+  return {P.Alignment.alignmentAtOffset(P.Offset).alignmentAtOffset(EltSize),
+          CharUnits::Zero()};
 }
 
 /// This helper function takes an lvalue expression and returns the alignment of
 /// a VarDecl and a constant offset from the VarDecl.
-std::optional<std::pair<
-    CharUnits,
-    CharUnits>> static getBaseAlignmentAndOffsetFromLValue(const Expr *E,
-                                                           ASTContext &Ctx) {
+static AlignmentAndOffset getBaseAlignmentAndOffsetFromLValue(const Expr *E,
+                                                              ASTContext &Ctx) {
   E = E->IgnoreParens();
   switch (E->getStmtClass()) {
   default:
@@ -15024,11 +15029,11 @@ std::optional<std::pair<
       return getBaseAlignmentAndOffsetFromLValue(From, Ctx);
     case CK_UncheckedDerivedToBase:
     case CK_DerivedToBase: {
-      auto P = getBaseAlignmentAndOffsetFromLValue(From, Ctx);
-      if (!P)
+      AlignmentAndOffset P = getBaseAlignmentAndOffsetFromLValue(From, Ctx);
+      if (!P.isKnown())
         break;
-      return getDerivedToBaseAlignmentAndOffset(CE, From->getType(), P->first,
-                                                P->second, Ctx);
+      return getDerivedToBaseAlignmentAndOffset(CE, From->getType(),
+                                                P.Alignment, P.Offset, Ctx);
     }
     }
     break;
@@ -15046,7 +15051,7 @@ std::optional<std::pair<
         // Dependent alignment cannot be resolved -> bail out.
         if (VD->hasDependentAlignment())
           break;
-        return std::make_pair(Ctx.getDeclAlign(VD), CharUnits::Zero());
+        return {Ctx.getDeclAlign(VD), CharUnits::Zero()};
       }
       if (VD->hasInit())
         return getBaseAlignmentAndOffsetFromLValue(VD->getInit(), Ctx);
@@ -15059,17 +15064,14 @@ std::optional<std::pair<
     if (!FD || FD->getType()->isReferenceType() ||
         !ASTContext::hasLayout(FD->getParent()))
       break;
-    std::optional<std::pair<CharUnits, CharUnits>> P;
-    if (ME->isArrow())
-      P = getBaseAlignmentAndOffsetFromPtr(ME->getBase(), Ctx);
-    else
-      P = getBaseAlignmentAndOffsetFromLValue(ME->getBase(), Ctx);
-    if (!P)
+    AlignmentAndOffset P =
+        ME->isArrow() ? getBaseAlignmentAndOffsetFromPtr(ME->getBase(), Ctx)
+                      : getBaseAlignmentAndOffsetFromLValue(ME->getBase(), Ctx);
+    if (!P.isKnown())
       break;
     const ASTRecordLayout &Layout = Ctx.getASTRecordLayout(FD->getParent());
     uint64_t Offset = Layout.getFieldOffset(FD->getFieldIndex());
-    return std::make_pair(P->first,
-                          P->second + CharUnits::fromQuantity(Offset));
+    return {P.Alignment, P.Offset + CharUnits::fromQuantity(Offset)};
   }
   case Stmt::UnaryOperatorClass: {
     auto *UO = cast<UnaryOperator>(E);
@@ -15093,16 +15095,13 @@ std::optional<std::pair<
     break;
   }
   }
-  return std::nullopt;
+  return {};
 }
 
 /// This helper function takes a pointer expression and returns the alignment of
 /// a VarDecl and a constant offset from the VarDecl.
-std::optional<std::pair<
-    CharUnits, CharUnits>> static getBaseAlignmentAndOffsetFromPtr(const Expr
-                                                                       *E,
-                                                                   ASTContext
-                                                                       &Ctx) {
+static AlignmentAndOffset getBaseAlignmentAndOffsetFromPtr(const Expr *E,
+                                                           ASTContext &Ctx) {
   E = E->IgnoreParens();
   switch (E->getStmtClass()) {
   default:
@@ -15121,11 +15120,11 @@ std::optional<std::pair<
       return getBaseAlignmentAndOffsetFromLValue(From, Ctx);
     case CK_UncheckedDerivedToBase:
     case CK_DerivedToBase: {
-      auto P = getBaseAlignmentAndOffsetFromPtr(From, Ctx);
-      if (!P)
+      AlignmentAndOffset P = getBaseAlignmentAndOffsetFromPtr(From, Ctx);
+      if (!P.isKnown())
         break;
       return getDerivedToBaseAlignmentAndOffset(
-          CE, From->getType()->getPointeeType(), P->first, P->second, Ctx);
+          CE, From->getType()->getPointeeType(), P.Alignment, P.Offset, Ctx);
     }
     }
     break;
@@ -15133,7 +15132,7 @@ std::optional<std::pair<
   case Stmt::CXXThisExprClass: {
     auto *RD = E->getType()->getPointeeType()->getAsCXXRecordDecl();
     CharUnits Alignment = Ctx.getASTRecordLayout(RD).getNonVirtualAlignment();
-    return std::make_pair(Alignment, CharUnits::Zero());
+    return {Alignment, CharUnits::Zero()};
   }
   case Stmt::UnaryOperatorClass: {
     auto *UO = cast<UnaryOperator>(E);
@@ -15161,16 +15160,15 @@ std::optional<std::pair<
     break;
   }
   }
-  return std::nullopt;
+  return {};
 }
 
 static CharUnits getPresumedAlignmentOfPointer(const Expr *E, Sema &S) {
   // See if we can compute the alignment of a VarDecl and an offset from it.
-  std::optional<std::pair<CharUnits, CharUnits>> P =
-      getBaseAlignmentAndOffsetFromPtr(E, S.Context);
+  AlignmentAndOffset P = getBaseAlignmentAndOffsetFromPtr(E, S.Context);
 
-  if (P)
-    return P->first.alignmentAtOffset(P->second);
+  if (P.isKnown())
+    return P.Alignment.alignmentAtOffset(P.Offset);
 
   // If that failed, return the type's alignment.
   return S.Context.getTypeAlignInChars(E->getType()->getPointeeType());
