@@ -98,23 +98,23 @@ class CGDebugInfo {
   llvm::TrackingMDRef PCHModuleRef;
 
   /// List of interfaces we want to keep even if orphaned.
-  std::vector<void *> RetainedTypes;
+  SmallVector<void *, 0> RetainedTypes;
 
   /// Cache of forward declared types to RAUW at the end of compilation.
-  std::vector<std::pair<const TagType *, llvm::TrackingMDRef>> ReplaceMap;
+  SmallVector<std::pair<const TagType *, llvm::TrackingMDRef>, 0> ReplaceMap;
 
   /// Cache of replaceable forward declarations (functions and
   /// variables) to RAUW at the end of compilation.
-  std::vector<std::pair<const DeclaratorDecl *, llvm::TrackingMDRef>>
+  SmallVector<std::pair<const DeclaratorDecl *, llvm::TrackingMDRef>, 0>
       FwdDeclReplaceMap;
 
   /// Keep track of our current nested lexical block.
-  std::vector<llvm::TypedTrackingMDRef<llvm::DIScope>> LexicalBlockStack;
+  SmallVector<llvm::TypedTrackingMDRef<llvm::DIScope>, 8> LexicalBlockStack;
   llvm::DenseMap<const Decl *, llvm::TrackingMDRef> RegionMap;
   /// Keep track of LexicalBlockStack counter at the beginning of a
   /// function. This is used to pop unbalanced regions at the end of a
   /// function.
-  std::vector<unsigned> FnBeginRegionCount;
+  SmallVector<unsigned, 4> FnBeginRegionCount;
 
   /// This is a storage for names that are constructed on demand. For
   /// example, C++ destructors, C++ operators etc..

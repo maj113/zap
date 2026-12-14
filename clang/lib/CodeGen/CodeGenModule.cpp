@@ -2616,7 +2616,7 @@ void CodeGenModule::addUsedOrCompilerUsedGlobal(llvm::GlobalValue *GV) {
 }
 
 static void emitUsed(CodeGenModule &CGM, StringRef Name,
-                     std::vector<llvm::WeakTrackingVH> &List) {
+                     ArrayRef<llvm::WeakTrackingVH> List) {
   // Don't create llvm.used if there is no need.
   if (List.empty())
     return;
@@ -2757,7 +2757,7 @@ void CodeGenModule::EmitLinkerOptions() {
 
   // Grab the list of decls to emit. If EmitGlobalDefinition schedules more
   // work, it will not interfere with this.
-  std::vector<GlobalDecl> CurDeclsToEmit;
+  SmallVector<GlobalDecl, 0> CurDeclsToEmit;
   CurDeclsToEmit.swap(DeferredDeclsToEmit);
 
   for (GlobalDecl &D : CurDeclsToEmit) {
@@ -3482,7 +3482,7 @@ getMultiversionLinkage(CodeGenModule &CGM, GlobalDecl GD) {
 }
 
 void CodeGenModule::emitMultiVersionFunctions() {
-  std::vector<GlobalDecl> MVFuncsToEmit;
+  SmallVector<GlobalDecl, 0> MVFuncsToEmit;
   MultiVersionFuncs.swap(MVFuncsToEmit);
   for (GlobalDecl GD : MVFuncsToEmit) {
     const auto *FD = cast<FunctionDecl>(GD.getDecl());

@@ -189,7 +189,7 @@ struct CGRecordLowering {
   const ASTRecordLayout &Layout;
   const llvm::DataLayout &DataLayout;
   // Helpful intermediate data-structures.
-  std::vector<MemberInfo> Members;
+  SmallVector<MemberInfo, 16> Members;
   // Output fields, consumed by CodeGenTypes::ComputeRecordLayout.
   SmallVector<llvm::Type *, 16> FieldTypes;
   llvm::DenseMap<const FieldDecl *, unsigned> Fields;
@@ -894,8 +894,7 @@ void CGRecordLowering::accumulateVBases() {
 }
 
 void CGRecordLowering::calculateZeroInit() {
-  for (std::vector<MemberInfo>::const_iterator Member = Members.begin(),
-                                               MemberEnd = Members.end();
+  for (const MemberInfo *Member = Members.begin(), *MemberEnd = Members.end();
        IsZeroInitializableAsBase && Member != MemberEnd; ++Member) {
     if (Member->Kind == MemberInfo::Field) {
       if (!Member->FD || isZeroInitializable(Member->FD))
@@ -963,7 +962,7 @@ void CGRecordLowering::determinePacked(bool NVBaseType) {
 }
 
 void CGRecordLowering::insertPadding() {
-  std::vector<std::pair<CharUnits, CharUnits> > Padding;
+  SmallVector<std::pair<CharUnits, CharUnits>, 8> Padding;
   CharUnits Size = CharUnits::Zero();
   for (const MemberInfo &Member : Members) {
     if (!Member.Data)
