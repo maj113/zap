@@ -5558,8 +5558,6 @@ void SelectionDAGBuilder::visitTargetIntrinsic(const CallInst &I,
       MachinePointerInfo MPI;
       if (Info.ptrVal)
         MPI = MachinePointerInfo(Info.ptrVal, Info.offset);
-      else if (Info.fallbackAddressSpace)
-        MPI = MachinePointerInfo(*Info.fallbackAddressSpace);
       EVT MemVT = Info.memVT;
       LocationSize Size = LocationSize::precise(Info.size);
       if (Size.hasValue() && !Size.getValue())
