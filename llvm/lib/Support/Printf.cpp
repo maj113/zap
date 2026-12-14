@@ -525,7 +525,7 @@ int llvm::formatPrintf(char *Buffer, size_t Size, const char *Format,
         ArgSize = 8;
         ++F;
       } else {
-        ArgSize = 4;
+        ArgSize = sizeof(long); // 4 on Windows, 8 on Linux.
         Wide = true;
       }
       ++F;

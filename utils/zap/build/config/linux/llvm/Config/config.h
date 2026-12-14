@@ -36,8 +36,9 @@
 #define HAVE_CRASHREPORTER_INFO 0
 
 /* Define to 1 if you have the declaration of `arc4random', and to 0 if you
-   don't. */
-#define HAVE_DECL_ARC4RANDOM 1
+   don't. (glibc has it from 2.36; Zap's Linux images import nothing newer
+   than 2.34, and Process::GetRandomNumber calls getrandom instead.) */
+#define HAVE_DECL_ARC4RANDOM 0
 
 /* Define to 1 if you have the declaration of `strerror_s', and to 0 if you
    don't. */
@@ -136,8 +137,9 @@
 /* Define to 1 if you have the `_chsize_s' function. */
 /* #undef HAVE__CHSIZE_S */
 
-/* Define to 1 if you have the `_Unwind_Backtrace' function. */
-#define HAVE__UNWIND_BACKTRACE 1
+/* Define to 1 if you have the `_Unwind_Backtrace' function. (Zap links no
+   libgcc: backtrace() walks the stack.) */
+/* #undef HAVE__UNWIND_BACKTRACE */
 
 /* Have host's __alloca */
 /* #undef HAVE___ALLOCA */
