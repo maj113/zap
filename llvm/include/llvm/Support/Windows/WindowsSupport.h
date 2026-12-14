@@ -238,6 +238,16 @@ LLVM_ABI bool queryRegistryValue(HANDLE Key, StringRef Name, DWORD &Type,
 
 /// Convert a UTF-8 path to a long form UTF-8 path expanding any short 8.3 form
 /// components.
+/// Has Zap's abort call \p Handler (then end the process with code 3)
+/// instead of raising a fail-fast exception, as the C runtime's
+/// signal(SIGABRT, ...) with _set_abort_behavior(0, _CALL_REPORTFAULT);
+/// returns the handler set before (Startup.cpp, Entry.cpp).
+using AbortHandler = void (*)();
+LLVM_ABI AbortHandler setAbortHandler(AbortHandler Handler);
+
+/// Runs this thread's thread_local destructors (Startup.cpp).
+LLVM_ABI void runThreadDestructors();
+
 LLVM_ABI std::error_code makeLongFormPath(const Twine &Path8,
                                           llvm::SmallVectorImpl<char> &Result8);
 } // end namespace windows
