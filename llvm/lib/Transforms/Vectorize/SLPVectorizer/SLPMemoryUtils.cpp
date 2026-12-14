@@ -35,7 +35,6 @@
 #include <algorithm>
 #include <limits>
 #include <optional>
-#include <set>
 #include <tuple>
 #include <utility>
 
@@ -100,10 +99,15 @@ SLPAnalysisCache::getPointersDiff(Type *ElemTyA, Value *PtrA, Type *ElemTyB,
 bool SLPAnalysisCache::sortPtrAccesses(
     ArrayRef<Value *> VL, Type *ElemTy, const DataLayout &DL,
     ScalarEvolution &SE, SmallVectorImpl<unsigned> &SortedIndices) {
-  using DistOrdPair = std::pair<int64_t, unsigned>;
-  auto Compare = less_first();
-  std::set<DistOrdPair, decltype(Compare)> Offsets(Compare);
-  Offsets.emplace(0, 0);
+  // (offset, index) in VL order; sorted by offset only when out of order.
+  struct DistOrd {
+    int64_t Dist;
+    unsigned Ord;
+  };
+  SmallVector<DistOrd, 16> Offsets;
+  Offsets.reserve(VL.size());
+  Offsets.push_back({0, 0});
+  int64_t MaxOffset = 0;
   bool IsConsecutive = true;
   for (auto [Idx, Ptr] : drop_begin(enumerate(VL))) {
     std::optional<int64_t> Diff =
@@ -111,16 +115,25 @@ bool SLPAnalysisCache::sortPtrAccesses(
                         /*StrictCheck=*/true);
     if (!Diff)
       return false;
-    auto [It, IsInserted] = Offsets.emplace(*Diff, Idx);
-    if (!IsInserted)
-      return false;
-    IsConsecutive &= std::next(It) == Offsets.end();
+    // Consecutive order while every offset is above all earlier ones; only an
+    // offset at or below the maximum can repeat one.
+    if (*Diff > MaxOffset) {
+      MaxOffset = *Diff;
+    } else {
+      if (any_of(Offsets, [&](const DistOrd &O) { return O.Dist == *Diff; }))
+        return false;
+      IsConsecutive = false;
+    }
+    Offsets.push_back({*Diff, (unsigned)Idx});
   }
   SortedIndices.clear();
   if (!IsConsecutive) {
     SortedIndices.resize(VL.size());
+    llvm::sort(Offsets, [](const DistOrd &A, const DistOrd &B) {
+      return A.Dist < B.Dist;
+    });
     for (auto [Idx, Off] : enumerate(Offsets))
-      SortedIndices[Idx] = Off.second;
+      SortedIndices[Idx] = Off.Ord;
   }
   return true;
 }

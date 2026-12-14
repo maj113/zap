@@ -99,7 +99,6 @@
 #include <cassert>
 #include <cstdint>
 #include <iterator>
-#include <map>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -28825,11 +28824,18 @@ public:
   /// Does nothing if there is already a store with that \p PtrDist.
   /// \returns The previously associated Instruction index, or std::nullopt
   std::optional<unsigned> insertOrLookup(unsigned InstrIdx, int64_t PtrDist) {
-    auto [It, Inserted] = Instrs.emplace(PtrDist, InstrIdx);
-    return Inserted ? std::nullopt : std::make_optional(It->second);
+    auto *It = partition_point(
+        Instrs, [&](const DistToInst &E) { return E.first < PtrDist; });
+    if (It != Instrs.end() && It->first == PtrDist)
+      return It->second;
+    Instrs.insert(It, {PtrDist, InstrIdx});
+    return std::nullopt;
   }
 
-  using DistToInstMap = std::map<int64_t, unsigned>;
+  /// (pointer distance, instruction index), sorted by distance, one per
+  /// distance.
+  using DistToInst = std::pair<int64_t, unsigned>;
+  using DistToInstMap = SmallVector<DistToInst, 8>;
   const DistToInstMap &getStores() const { return Instrs; }
 
   /// If \p SI is related to this group of stores, return the distance of its
