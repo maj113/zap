@@ -49,17 +49,6 @@
 #include <signal.h>
 #include <sys/stat.h>
 #include <dlfcn.h>
-#ifdef HAVE__UNWIND_BACKTRACE
-// FIXME: We should be able to use <unwind.h> for any target that has an
-// _Unwind_Backtrace function, but on FreeBSD the configure test passes
-// despite the function not existing, and on Android, <unwind.h> conflicts
-// with <link.h>.
-#ifdef __GLIBC__
-#include <unwind.h>
-#else
-#undef HAVE__UNWIND_BACKTRACE
-#endif
-#endif
 
 #if defined(__linux__)
 #include <sys/syscall.h>
@@ -522,57 +511,18 @@ void llvm::sys::AddSignalHandler(sys::SignalHandlerCallback FnPtr, void *Cookie,
   RegisterHandlers(NeedsPOSIXUtilitySignalHandling);
 }
 
-#if ENABLE_BACKTRACES && defined(HAVE__UNWIND_BACKTRACE)
-static int unwindBacktrace(void **StackTrace, int MaxEntries) {
-  if (MaxEntries < 0)
-    return 0;
-
-  // Skip the first frame ('unwindBacktrace' itself).
-  int Entries = -1;
-
-  auto HandleFrame = [&](_Unwind_Context *Context) -> _Unwind_Reason_Code {
-    // Apparently we need to detect reaching the end of the stack ourselves.
-    void *IP = (void *)_Unwind_GetIP(Context);
-    if (!IP)
-      return _URC_END_OF_STACK;
-
-    assert(Entries < MaxEntries && "recursively called after END_OF_STACK?");
-    if (Entries >= 0)
-      StackTrace[Entries] = IP;
-
-    if (++Entries == MaxEntries)
-      return _URC_END_OF_STACK;
-    return _URC_NO_REASON;
-  };
-
-  _Unwind_Backtrace(
-      [](_Unwind_Context *Context, void *Handler) {
-        return (*static_cast<decltype(HandleFrame) *>(Handler))(Context);
-      },
-      static_cast<void *>(&HandleFrame));
-  return std::max(Entries, 0);
-}
-#endif
-
 // In the case of a program crash or fault, print out a stack trace so that the
 // user has an indication of why and where we died.
 //
 // On glibc systems we have the 'backtrace' function, which works nicely, but
 // doesn't demangle symbols.
 void llvm::sys::PrintStackTrace(raw_ostream &OS, int Depth) {
-#if ENABLE_BACKTRACES
   static void *StackTrace[256];
   int depth = 0;
 #if defined(HAVE_BACKTRACE)
   // Use backtrace() to output a backtrace on Linux systems with glibc.
   if (!depth)
     depth = backtrace(StackTrace, static_cast<int>(std::size(StackTrace)));
-#endif
-#if defined(HAVE__UNWIND_BACKTRACE)
-  // Try _Unwind_Backtrace() if backtrace() failed.
-  if (!depth)
-    depth =
-        unwindBacktrace(StackTrace, static_cast<int>(std::size(StackTrace)));
 #endif
   if (!depth)
     return;
@@ -636,7 +586,6 @@ void llvm::sys::PrintStackTrace(raw_ostream &OS, int Depth) {
   }
 #elif defined(HAVE_BACKTRACE)
   backtrace_symbols_fd(StackTrace, Depth, STDERR_FILENO);
-#endif
 #endif
 }
 
