@@ -65,7 +65,6 @@ private:
   void setReservedSymbolSections();
 
   SmallVector<std::unique_ptr<PhdrEntry>, 0> createPhdrs();
-  void addPhdrForSection(unsigned shType, unsigned pType, unsigned pFlags);
   void assignFileOffsets();
   void assignFileOffsetsBinary();
   void setPhdrs();
@@ -2148,20 +2147,6 @@ SmallVector<std::unique_ptr<PhdrEntry>, 0> Writer<ELFT>::createPhdrs() {
     }
   }
   return ret;
-}
-
-template <class ELFT>
-void Writer<ELFT>::addPhdrForSection(unsigned shType, unsigned pType,
-                                     unsigned pFlags) {
-  auto i = llvm::find_if(ctx.outputSections, [=](OutputSection *cmd) {
-    return cmd->type == shType;
-  });
-  if (i == ctx.outputSections.end())
-    return;
-
-  auto entry = std::make_unique<PhdrEntry>(ctx, pType, pFlags);
-  entry->add(*i);
-  ctx.phdrs.push_back(std::move(entry));
 }
 
 // Place the first section of each PT_LOAD to a different page (of maxPageSize).
