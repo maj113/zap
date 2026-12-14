@@ -118,6 +118,12 @@ public:
                       const Module *M = nullptr, bool IsForDebug = false) const;
   /// @}
 
+#ifndef NDEBUG
+  /// Print this metadata to dbgs(), for LLVM_DEBUG output and debugging; debug
+  /// builds only.
+  LLVM_ABI void dump() const;
+#endif
+
   /// Print as operand.
   ///
   /// Prints reference of \c this.
