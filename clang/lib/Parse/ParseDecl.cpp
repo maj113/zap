@@ -983,13 +983,6 @@ void Parser::ParseMicrosoftTypeAttributes(ParsedAttributes &attrs) {
   }
 }
 
-void Parser::ParseWebAssemblyFuncrefTypeAttribute(ParsedAttributes &attrs) {
-  assert(Tok.is(tok::kw___funcref));
-  SourceLocation StartLoc = Tok.getLocation();
-  ConsumeToken();
-  Diag(StartLoc, diag::err_wasm_funcref_not_wasm);
-}
-
 void Parser::DiagnoseAndSkipExtendedMicrosoftTypeAttributes() {
   SourceLocation StartLoc = Tok.getLocation();
   SourceLocation EndLoc = SkipExtendedMicrosoftTypeAttributes();
@@ -3680,10 +3673,6 @@ void Parser::ParseDeclarationSpecifiers(
       ParseMicrosoftTypeAttributes(DS.getAttributes());
       continue;
 
-    case tok::kw___funcref:
-      ParseWebAssemblyFuncrefTypeAttribute(DS.getAttributes());
-      continue;
-
     // Borland single token adornments.
     case tok::kw___pascal:
       ParseBorlandTypeAttributes(DS.getAttributes());
@@ -5139,8 +5128,6 @@ bool Parser::isTypeSpecifierQualifier(const Token &Tok) {
   case tok::kw__Nullable:
   case tok::kw__Nullable_result:
   case tok::kw__Null_unspecified:
-
-  case tok::kw___funcref:
     return true;
 
   // C11 _Atomic
@@ -5378,8 +5365,6 @@ bool Parser::isDeclarationSpecifier(
   case tok::kw__Nullable:
   case tok::kw__Nullable_result:
   case tok::kw__Null_unspecified:
-
-  case tok::kw___funcref:
     return true;
   }
 }
@@ -5628,10 +5613,6 @@ void Parser::ParseTypeQualifierListOpt(
         continue;
       }
       goto DoneWithTypeQuals;
-
-    case tok::kw___funcref:
-      ParseWebAssemblyFuncrefTypeAttribute(DS.getAttributes());
-      continue;
 
     case tok::kw___pascal:
       if (AttrReqs & AR_VendorAttributesParsed) {

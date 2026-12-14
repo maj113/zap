@@ -1161,10 +1161,6 @@ Parser::isCXXDeclarationSpecifier(ImplicitTypenameContext AllowImplicitTypename,
   case tok::kw__Null_unspecified:
     return TPResult::True;
 
-    // WebAssemblyFuncref
-  case tok::kw___funcref:
-    return TPResult::True;
-
     // Borland
   case tok::kw___pascal:
     return TPResult::True;

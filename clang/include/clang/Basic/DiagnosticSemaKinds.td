@@ -10290,10 +10290,6 @@ def err_cast_from_randomized_struct : Error<
 def err_builtin_pass_in_regs_non_class : Error<
   "argument %0 is not an unqualified class type">;
 
-// WebAssembly reference type and table diagnostics.
-def err_wasm_funcref_not_wasm : Error<
-  "invalid use of '__funcref' keyword outside the WebAssembly triple">;
-
 def warn_comparison_in_enum_initializer : Warning<
   "comparison operator '%0' is potentially a typo for a shift operator '%1'">,
   InGroup<DiagGroup<"enum-compare-typo">>;
