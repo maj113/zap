@@ -6939,8 +6939,10 @@ InstructionCost AArch64TTIImpl::getShuffleCost(
     VectorType *NTp = VectorType::get(SrcTy->getScalarType(),
                                       LT.second.getVectorElementCount());
     InstructionCost Cost;
-    std::map<std::tuple<unsigned, unsigned, SmallVector<int>>, InstructionCost>
-        PreviousCosts;
+    // The sub-shuffles costed so far: two sources each, and LTNumElts mask
+    // elements each.
+    SmallVector<unsigned, 16> CostedSources;
+    SmallVector<int, 64> CostedMasks;
     for (unsigned N = 0; N < NumVecs; N++) {
       SmallVector<int> NMask;
       // Split the existing mask into chunks of size LTNumElts. Track the source
@@ -6981,11 +6983,20 @@ InstructionCost AArch64TTIImpl::getShuffleCost(
       // will have already generated the output. For example a <16 x i32> splat
       // will be the same sub-splat 4 times, which only needs to be generated
       // once and reused.
-      auto Result =
-          PreviousCosts.insert({std::make_tuple(Source1, Source2, NMask), 0});
-      // Check if it was already in the map (already costed).
-      if (!Result.second)
+      bool AlreadyCosted = false;
+      for (unsigned I = 0, E = CostedSources.size() / 2; I != E; ++I) {
+        if (CostedSources[2 * I] == Source1 &&
+            CostedSources[2 * I + 1] == Source2 &&
+            ArrayRef(CostedMasks).slice(I * LTNumElts, LTNumElts) ==
+                ArrayRef(NMask)) {
+          AlreadyCosted = true;
+          break;
+        }
+      }
+      if (AlreadyCosted)
         continue;
+      CostedSources.append({Source1, Source2});
+      CostedMasks.append(NMask);
       // If the sub-mask has at most 2 input sub-vectors then re-cost it using
       // getShuffleCost. If not then cost it using the worst case as the number
       // of element moves into a new vector.
@@ -6996,7 +7007,6 @@ InstructionCost AArch64TTIImpl::getShuffleCost(
                                NTp, NTp, CostKind, NMask, 0, nullptr, Args,
                                CtxI)
               : LTNumElts;
-      Result.first->second = NCost;
       Cost += NCost;
     }
     return Cost;

@@ -56,7 +56,12 @@ using namespace llvm;
 
 namespace {
 
-using DisplacementSizeMap = std::map<int64_t, unsigned>;
+/// A store that blocks forwarding to a load: its displacement and size.
+struct BlockingStore {
+  int64_t Disp;
+  unsigned Size;
+};
+using BlockingStoreList = SmallVector<BlockingStore, 4>;
 
 class X86AvoidSFBImpl {
 public:
@@ -79,7 +84,7 @@ private:
   /// such that each memory load that was blocked by a smaller store
   /// would now be copied separately.
   void breakBlockedCopies(MachineInstr *LoadInst, MachineInstr *StoreInst,
-                          const DisplacementSizeMap &BlockingStoresDispSizeMap);
+                          ArrayRef<BlockingStore> BlockingStores);
   /// Break a copy of size Size to smaller copies.
   void buildCopies(int Size, MachineInstr *LoadInst, int64_t LdDispImm,
                    MachineInstr *StoreInst, int64_t StDispImm, int64_t Offset);
@@ -517,7 +522,7 @@ unsigned X86AvoidSFBImpl::getRegSizeInBytes(MachineInstr *LoadInst) {
 
 void X86AvoidSFBImpl::breakBlockedCopies(
     MachineInstr *LoadInst, MachineInstr *StoreInst,
-    const DisplacementSizeMap &BlockingStoresDispSizeMap) {
+    ArrayRef<BlockingStore> BlockingStores) {
   int64_t LdDispImm = getDispOperand(LoadInst).getImm();
   int64_t StDispImm = getDispOperand(StoreInst).getImm();
   int64_t Offset = 0;
@@ -530,10 +535,10 @@ void X86AvoidSFBImpl::breakBlockedCopies(
   unsigned Size2 = 0;
   int64_t LdStDelta = StDispImm - LdDispImm;
 
-  for (auto DispSizePair : BlockingStoresDispSizeMap) {
-    LdDisp2 = DispSizePair.first;
-    StDisp2 = DispSizePair.first + LdStDelta;
-    Size2 = DispSizePair.second;
+  for (BlockingStore Store : BlockingStores) {
+    LdDisp2 = Store.Disp;
+    StDisp2 = Store.Disp + LdStDelta;
+    Size2 = Store.Size;
     // Avoid copying overlapping areas.
     if (LdDisp2 < LdDisp1) {
       int OverlapDelta = LdDisp1 - LdDisp2;
@@ -574,37 +579,34 @@ static bool isBlockingStore(int64_t LoadDispImm, unsigned LoadSize,
 }
 
 // Keep track of all stores blocking a load
-static void
-updateBlockingStoresDispSizeMap(DisplacementSizeMap &BlockingStoresDispSizeMap,
-                                int64_t DispImm, unsigned Size) {
-  auto [It, Inserted] = BlockingStoresDispSizeMap.try_emplace(DispImm, Size);
-  // Choose the smallest blocking store starting at this displacement.
-  if (!Inserted && It->second > Size)
-    It->second = Size;
+static void addBlockingStore(BlockingStoreList &BlockingStores, int64_t DispImm,
+                             unsigned Size) {
+  for (BlockingStore &Store : BlockingStores) {
+    if (Store.Disp != DispImm)
+      continue;
+    // Choose the smallest blocking store starting at this displacement.
+    Store.Size = std::min(Store.Size, Size);
+    return;
+  }
+  BlockingStores.push_back({DispImm, Size});
 }
 
-// Remove blocking stores contained in each other.
-static void
-removeRedundantBlockingStores(DisplacementSizeMap &BlockingStoresDispSizeMap) {
-  if (BlockingStoresDispSizeMap.size() <= 1)
-    return;
-
-  SmallVector<std::pair<int64_t, unsigned>, 0> DispSizeStack;
-  for (auto DispSizePair : BlockingStoresDispSizeMap) {
-    int64_t CurrDisp = DispSizePair.first;
-    unsigned CurrSize = DispSizePair.second;
-    while (DispSizeStack.size()) {
-      int64_t PrevDisp = DispSizeStack.back().first;
-      unsigned PrevSize = DispSizeStack.back().second;
-      if (CurrDisp + CurrSize > PrevDisp + PrevSize)
+// Sort the blocking stores by displacement and remove the ones contained in
+// each other.
+static void sortAndPruneBlockingStores(BlockingStoreList &BlockingStores) {
+  llvm::sort(BlockingStores,
+             [](BlockingStore A, BlockingStore B) { return A.Disp < B.Disp; });
+  unsigned NumKept = 0;
+  for (BlockingStore Curr : BlockingStores) {
+    while (NumKept) {
+      BlockingStore Prev = BlockingStores[NumKept - 1];
+      if (Curr.Disp + Curr.Size > Prev.Disp + Prev.Size)
         break;
-      DispSizeStack.pop_back();
+      --NumKept;
     }
-    DispSizeStack.push_back(DispSizePair);
+    BlockingStores[NumKept++] = Curr;
   }
-  BlockingStoresDispSizeMap.clear();
-  for (auto Disp : DispSizeStack)
-    BlockingStoresDispSizeMap.insert(Disp);
+  BlockingStores.truncate(NumKept);
 }
 
 bool X86AvoidSFBImpl::runOnMachineFunction(MachineFunction &MF) {
@@ -620,7 +622,7 @@ bool X86AvoidSFBImpl::runOnMachineFunction(MachineFunction &MF) {
   for (auto LoadStoreInstPair : BlockedLoadsStoresPairs) {
     MachineInstr *LoadInst = LoadStoreInstPair.first;
     int64_t LdDispImm = getDispOperand(LoadInst).getImm();
-    DisplacementSizeMap BlockingStoresDispSizeMap;
+    BlockingStoreList BlockingStores;
 
     SmallVector<MachineInstr *, 2> PotentialBlockers =
         findPotentialBlockers(LoadInst, 20);
@@ -638,19 +640,18 @@ bool X86AvoidSFBImpl::runOnMachineFunction(MachineFunction &MF) {
       if (hasSameBaseOpValue(LoadInst, PBInst) &&
           isBlockingStore(LdDispImm, getRegSizeInBytes(LoadInst), PBstDispImm,
                           PBstSize))
-        updateBlockingStoresDispSizeMap(BlockingStoresDispSizeMap, PBstDispImm,
-                                        PBstSize);
+        addBlockingStore(BlockingStores, PBstDispImm, PBstSize);
     }
 
-    if (BlockingStoresDispSizeMap.empty())
+    if (BlockingStores.empty())
       continue;
 
     // We found a store forward block, break the memcpy's load and store
     // into smaller copies such that each smaller store that was causing
     // a store block would now be copied separately.
     MachineInstr *StoreInst = LoadStoreInstPair.second;
-    removeRedundantBlockingStores(BlockingStoresDispSizeMap);
-    breakBlockedCopies(LoadInst, StoreInst, BlockingStoresDispSizeMap);
+    sortAndPruneBlockingStores(BlockingStores);
+    breakBlockedCopies(LoadInst, StoreInst, BlockingStores);
     ForRemoval.push_back(LoadInst);
     ForRemoval.push_back(StoreInst);
   }
