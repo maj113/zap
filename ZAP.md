@@ -539,6 +539,11 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
   AvailabilityCheckExpr. The ObjC GC/lifetime qualifiers and the `objc_gc`/`objc_ownership` type
   attributes stay: C code can spell them and they change type identity. Block encoding
   (`getObjCEncodingForBlock`) also stays.
+- Done: chained precompiled headers. Building a PCH with `-include-pch` of another PCH is an error
+  ("chained precompiled headers are not supported in Zap"). A TU still uses one PCH. Gone with it:
+  the AST writer's chain (imports, module offset map, update records for decls of a PCH below,
+  merged lookup tables), the deserialization listener interface (`ASTDeserializationListener`, its
+  multiplexer and the `ASTConsumer` hook), and the reader's writer-only queries.
 - Open: the OpenMP, OpenACC, CUDA/HIP, OpenCL, SYCL and HLSL languages (AST nodes,
   serialization records, Sema, Parse, CodeGen; about 62k lines in Sema alone), the driver offload
   pipeline, code completion and `clang-c/Index.h`, APINotes, ASTUnit/PrecompiledPreamble,

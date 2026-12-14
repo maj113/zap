@@ -3081,7 +3081,6 @@ void ASTReader::loadDeclUpdateRecords(PendingUpdateRecord &Record) {
   // and pass it to ASTDeclReader to make the modifications.
   GlobalDeclID ID = Record.ID;
   Decl *D = Record.D;
-  ProcessingUpdatesRAIIObj ProcessingUpdates(*this);
   DeclUpdateOffsetsMap::iterator UpdI = DeclUpdateOffsets.find(ID);
 
   if (UpdI != DeclUpdateOffsets.end()) {

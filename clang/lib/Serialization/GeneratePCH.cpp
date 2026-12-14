@@ -62,8 +62,4 @@ ASTMutationListener *PCHGenerator::GetASTMutationListener() {
   return &Writer;
 }
 
-ASTDeserializationListener *PCHGenerator::GetASTDeserializationListener() {
-  return &Writer;
-}
-
 void PCHGenerator::anchor() {}
