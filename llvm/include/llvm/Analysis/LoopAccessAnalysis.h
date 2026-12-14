@@ -141,9 +141,6 @@ public:
       BackwardVectorizableButPreventsForwarding
     };
 
-    /// String version of the types.
-    LLVM_ABI static const char *DepName[];
-
     /// Index of the source of the dependence in the InstMap vector.
     unsigned Source;
     /// Index of the destination of the dependence in the InstMap vector.

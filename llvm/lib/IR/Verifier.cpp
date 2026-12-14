@@ -8050,7 +8050,6 @@ struct VerifierLegacyPass : public FunctionPass {
   std::unique_ptr<Verifier> V;
   bool FatalErrors = true;
 
-  VerifierLegacyPass() : FunctionPass(ID) {}
   explicit VerifierLegacyPass(bool FatalErrors)
       : FunctionPass(ID), FatalErrors(FatalErrors) {}
 
@@ -8489,7 +8488,6 @@ bool TBAAVerifier::visitTBAAStructMetadata(const Instruction *I,
 }
 
 char VerifierLegacyPass::ID = 0;
-INITIALIZE_PASS(VerifierLegacyPass, "verify", "Module Verifier", false, false)
 
 FunctionPass *llvm::createVerifierPass(bool FatalErrors) {
   return new VerifierLegacyPass(FatalErrors);

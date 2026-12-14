@@ -23,8 +23,8 @@ class Pass;
 //===---------------------------------------------------------------------------
 /// PassInfo class - An instance of this class exists for every pass known by
 /// the system, and can be obtained from a live Pass by calling its
-/// getPassInfo() method.  These objects are set up by the RegisterPass<>
-/// template.
+/// getPassInfo() method.  These objects are set up by the INITIALIZE_PASS
+/// macros.
 ///
 class PassInfo {
 public:
@@ -32,7 +32,6 @@ public:
 
 private:
   StringRef PassName;     // Nice name for Pass
-  StringRef PassArgument; // Command Line argument to run this pass
   const void *PassID;
   const bool IsCFGOnlyPass = false;      // Pass only looks at the CFG.
   const bool IsAnalysis;                 // True if an analysis pass.
@@ -40,10 +39,10 @@ private:
 
 public:
   /// PassInfo ctor - Do not call this directly, this should only be invoked
-  /// through RegisterPass.
-  PassInfo(StringRef name, StringRef arg, const void *pi, NormalCtor_t normal,
-           bool isCFGOnly, bool is_analysis)
-      : PassName(name), PassArgument(arg), PassID(pi), IsCFGOnlyPass(isCFGOnly),
+  /// through the INITIALIZE_PASS macros.
+  PassInfo(StringRef name, const void *pi, NormalCtor_t normal, bool isCFGOnly,
+           bool is_analysis)
+      : PassName(name), PassID(pi), IsCFGOnlyPass(isCFGOnly),
         IsAnalysis(is_analysis), NormalCtor(normal) {}
 
   PassInfo(const PassInfo &) = delete;
@@ -51,11 +50,6 @@ public:
 
   /// getPassName - Return the friendly name for the pass, never returns null
   StringRef getPassName() const { return PassName; }
-
-  /// getPassArgument - Return the command line option that may be passed to
-  /// 'opt' that will cause this pass to be run.  This will return null if there
-  /// is no argument.
-  StringRef getPassArgument() const { return PassArgument; }
 
   /// getTypeInfo - Return the id object for the pass...
   /// TODO : Rename
