@@ -174,7 +174,6 @@ struct IITDescriptor {
     Vector,  // Width of the vector in VectorWidth.
     Pointer, // Address space of the pointer in PointerAddressSpace.
     Struct,  // Number of elements in StructNumElements.
-    AMX,
     PPCQuad,
     AArch64Svcount,
     WasmExternref,

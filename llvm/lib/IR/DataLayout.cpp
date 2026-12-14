@@ -935,8 +935,6 @@ Align DataLayout::getAlignment(Type *Ty, bool abi_or_pref) const {
     // count should be enough here.
     return Align(PowerOf2Ceil(getTypeStoreSize(Ty).getKnownMinValue()));
   }
-  case Type::X86_AMXTyID:
-    return Align(64);
   case Type::TargetExtTyID: {
     Type *LayoutTy = cast<TargetExtType>(Ty)->getLayoutType();
     return getAlignment(LayoutTy, abi_or_pref);
