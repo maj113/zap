@@ -937,8 +937,7 @@ static Worker* start_worker(char* image) {
                 w = make<Worker>();
                 *w = {image, pi.hProcess, request, done, (Slot*)view, 0, false};
                 workers.push(w);
-            } else
-                NtTerminateProcess(pi.hProcess, 1), NtClose(pi.hProcess);
+            } else NtTerminateProcess(pi.hProcess, 1), NtClose(pi.hProcess);
             NtClose(pi.hThread);
         }
     }
@@ -1229,8 +1228,7 @@ static int wait_child(Child* children, int n, int* status) {
                     die("cannot start %s", children[i].args->v[0]);
                 continue;
             }
-        } else
-            NtClose(children[i].process);
+        } else NtClose(children[i].process);
         --live_children;
         return i;
 #else
