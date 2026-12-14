@@ -875,8 +875,8 @@ public:
   /// Return true if the target can combine store(extractelement VectorTy,
   /// Idx).
   /// \p Cost[out] gives the cost of that transformation when this is true.
-  virtual bool canCombineStoreAndExtract(Type *VectorTy, Value *Idx,
-                                         unsigned &Cost) const {
+  bool canCombineStoreAndExtract(Type *VectorTy, Value *Idx,
+                                 unsigned &Cost) const {
     return false;
   }
 
@@ -1811,7 +1811,7 @@ public:
   /// This function returns the maximum number of store operations permitted
   /// to glue together during lowering of llvm.memcpy. The value is set by
   //  the target at the performance threshold for such a replacement.
-  virtual unsigned getMaxGluedStoresPerMemcpy() const {
+  unsigned getMaxGluedStoresPerMemcpy() const {
     return MaxGluedStoresPerMemcpy;
   }
 
@@ -3041,7 +3041,7 @@ public:
   /// Return true if an fpext operation is free (for instance, because
   /// single-precision floating-point numbers are implicitly extended to
   /// double-precision).
-  virtual bool isFPExtFree(EVT DestVT, EVT SrcVT) const {
+  bool isFPExtFree(EVT DestVT, EVT SrcVT) const {
     assert(SrcVT.isFloatingPoint() && DestVT.isFloatingPoint() &&
            "invalid fpext types");
     return false;
@@ -3050,8 +3050,8 @@ public:
   /// Return true if an fpext operation input to an \p Opcode operation is free
   /// (for instance, because half-precision floating-point numbers are
   /// implicitly extended to float-precision) for an FMA instruction.
-  virtual bool isFPExtFoldable(const SelectionDAG &DAG, unsigned Opcode,
-                               EVT DestVT, EVT SrcVT) const {
+  bool isFPExtFoldable(const SelectionDAG &DAG, unsigned Opcode, EVT DestVT,
+                       EVT SrcVT) const {
     assert(DestVT.isFloatingPoint() && SrcVT.isFloatingPoint() &&
            "invalid fpext types");
     return isFPExtFree(DestVT, SrcVT);
@@ -4783,9 +4783,9 @@ public:
   /// specific constraints and their prefixes, and also tie in the associated
   /// operand values.  If this returns an empty vector, and if the constraint
   /// string itself isn't empty, there was an error parsing.
-  virtual AsmOperandInfoVector ParseConstraints(const DataLayout &DL,
-                                                const TargetRegisterInfo *TRI,
-                                                const CallBase &Call) const;
+  AsmOperandInfoVector ParseConstraints(const DataLayout &DL,
+                                        const TargetRegisterInfo *TRI,
+                                        const CallBase &Call) const;
 
   /// Examine constraint type and operand type and determine a weight value.
   /// The operand object must already have been set up with the operand type.
