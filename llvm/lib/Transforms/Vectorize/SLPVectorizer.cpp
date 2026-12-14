@@ -3954,10 +3954,15 @@ private:
         : BB(BB), ChunkSize(BB->size()), ChunkPos(ChunkSize),
           ScheduleRegionSizeLimit(ScheduleRegionSizeLimit) {}
 
+    ~BlockScheduling() {
+      clearBundles();
+      clearCopyableData();
+    }
+
     void clear() {
       ScheduledBundles.clear();
-      ScheduledBundlesList.clear();
-      ScheduleCopyableDataMap.clear();
+      clearBundles();
+      clearCopyableData();
       ScheduleCopyableDataMapByInst.clear();
       ScheduleCopyableDataMapByInstUser.clear();
       ScheduleCopyableDataMapByUsers.clear();
@@ -4009,7 +4014,7 @@ private:
       auto It = ScheduleCopyableDataMap.find(std::make_pair(EI, V));
       if (It == ScheduleCopyableDataMap.end())
         return nullptr;
-      ScheduleCopyableData *SD = It->getSecond().get();
+      ScheduleCopyableData *SD = It->getSecond();
       if (!isInSchedulingRegion(*SD))
         return nullptr;
       return SD;
@@ -4242,13 +4247,12 @@ private:
                                                   int SchedulingRegionID,
                                                   ScheduleBundle &Bundle) {
       assert(!getScheduleCopyableData(EI, I) && "already in the map");
-      ScheduleCopyableData *CD =
-          ScheduleCopyableDataMap
-              .try_emplace(std::make_pair(EI, I),
-                           std::make_unique<ScheduleCopyableData>(
-                               SchedulingRegionID, I, EI, Bundle))
-              .first->getSecond()
-              .get();
+      auto [It, Inserted] =
+          ScheduleCopyableDataMap.try_emplace(std::make_pair(EI, I), nullptr);
+      if (Inserted)
+        It->second = new (CopyableArena.Allocate<ScheduleCopyableData>())
+            ScheduleCopyableData(SchedulingRegionID, I, EI, Bundle);
+      ScheduleCopyableData *CD = It->second;
       ScheduleCopyableDataMapByInst[I].push_back(CD);
       if (EI.UserTE) {
         ArrayRef<Value *> Op = EI.UserTE->getOperand(EI.EdgeIdx);
@@ -4360,7 +4364,11 @@ private:
         }
         if (ScheduleCopyableDataMapByUsers[I].empty())
           ScheduleCopyableDataMapByUsers.erase(I);
-        ScheduleCopyableDataMap.erase(std::make_pair(EI, I));
+        if (auto It = ScheduleCopyableDataMap.find(std::make_pair(EI, I));
+            It != ScheduleCopyableDataMap.end()) {
+          It->second->~ScheduleCopyableData();
+          ScheduleCopyableDataMap.erase(It);
+        }
       }
     }
 
@@ -4979,9 +4987,18 @@ private:
 
     /// Attaches ScheduleCopyableData to EdgeInfo (UserTreeEntry + operand
     /// number) and the operand instruction, represented as copyable element.
-    SmallDenseMap<std::pair<EdgeInfo, const Value *>,
-                  std::unique_ptr<ScheduleCopyableData>>
+    /// The data is allocated from CopyableArena.
+    SmallDenseMap<std::pair<EdgeInfo, const Value *>, ScheduleCopyableData *>
         ScheduleCopyableDataMap;
+    BumpPtrAllocator CopyableArena;
+
+    /// Destroys all copyable data and releases its storage.
+    void clearCopyableData() {
+      for (auto &P : ScheduleCopyableDataMap)
+        P.second->~ScheduleCopyableData();
+      ScheduleCopyableDataMap.clear();
+      CopyableArena.Reset();
+    }
 
     /// Represents mapping between instruction and all related
     /// ScheduleCopyableData (for all uses in the tree, represenedt as copyable
@@ -5022,8 +5039,26 @@ private:
     /// Attaches ScheduleBundle to Instruction.
     SmallDenseMap<Instruction *, SmallVector<ScheduleBundle *>>
         ScheduledBundles;
-    /// The list of ScheduleBundles.
-    SmallVector<std::unique_ptr<ScheduleBundle>> ScheduledBundlesList;
+    /// The list of ScheduleBundles, allocated from BundleArena.
+    SmallVector<ScheduleBundle *> ScheduledBundlesList;
+    BumpPtrAllocator BundleArena;
+
+    /// Appends a new, empty bundle to ScheduledBundlesList.
+    ScheduleBundle *newBundle() {
+      auto *B = new (BundleArena.Allocate<ScheduleBundle>()) ScheduleBundle();
+      ScheduledBundlesList.push_back(B);
+      return B;
+    }
+    /// Destroys a bundle taken off ScheduledBundlesList; its storage goes with
+    /// the arena.
+    static void destroyBundle(ScheduleBundle *B) { B->~ScheduleBundle(); }
+    /// Destroys all bundles and releases their storage.
+    void clearBundles() {
+      for (ScheduleBundle *B : ScheduledBundlesList)
+        destroyBundle(B);
+      ScheduledBundlesList.clear();
+      BundleArena.Reset();
+    }
 
     /// The ready-list for scheduling (only used for the dry-run).
     SetVector<ScheduleEntity *> ReadyInsts;
@@ -25665,8 +25700,7 @@ void BoUpSLP::optimizeGatherSequence() {
 
 BoUpSLP::ScheduleBundle &BoUpSLP::BlockScheduling::buildBundle(
     ArrayRef<Value *> VL, const InstructionsState &S, const EdgeInfo &EI) {
-  auto &BundlePtr =
-      ScheduledBundlesList.emplace_back(std::make_unique<ScheduleBundle>());
+  ScheduleBundle *BundlePtr = newBundle();
   for (Value *V : make_filter_range(
            VL, [&](Value *V) { return !S.isNonSchedulable(V); })) {
     auto *I = cast<Instruction>(V);
@@ -25684,7 +25718,7 @@ BoUpSLP::ScheduleBundle &BoUpSLP::BlockScheduling::buildBundle(
     // Group the instructions to a bundle.
     BundlePtr->add(BundleMember);
     ScheduledBundles.try_emplace(I).first->getSecond().push_back(
-        BundlePtr.get());
+        BundlePtr);
   }
   assert(BundlePtr && *BundlePtr && "Failed to find schedule bundle");
   return *BundlePtr;
@@ -26174,7 +26208,7 @@ BoUpSLP::BlockScheduling::tryScheduleBundle(ArrayRef<Value *> VL, BoUpSLP *SLP,
       }
     }
     cancelScheduling(Bundle);
-    ScheduledBundlesList.pop_back();
+    destroyBundle(ScheduledBundlesList.pop_back_val());
     SmallVector<ScheduleData *> ControlDependentMembers;
     for (Value *V : make_filter_range(
              VL, [&](Value *V) { return !S.isNonSchedulable(V); })) {
@@ -26756,7 +26790,7 @@ void BoUpSLP::BlockScheduling::resetSchedule() {
   });
   // Reset the bundles, attached to the instructions, i.e. with at least one
   // non-copyable element.
-  for (const std::unique_ptr<ScheduleBundle> &Bundle : ScheduledBundlesList)
+  for (ScheduleBundle *Bundle : ScheduledBundlesList)
     if (any_of(Bundle->getBundle(), IsaPred<ScheduleData>) &&
         isInSchedulingRegion(*Bundle))
       Bundle->setScheduled(/*Scheduled=*/false);
@@ -26783,17 +26817,17 @@ void BoUpSLP::scheduleBlock(const BoUpSLP &R, BlockScheduling *BS) {
   };
   const size_t NumBundles = BS->ScheduledBundlesList.size();
   SmallPtrSet<const ScheduleData *, 16> ClearedSDs;
-  erase_if(BS->ScheduledBundlesList,
-           [&](const std::unique_ptr<ScheduleBundle> &Bundle) {
-             const TreeEntry *TE = Bundle->getTreeEntry();
-             if (!IsTrimmed(TE))
-               return false;
-             for (ScheduleEntity *SE : Bundle->getBundle())
-               if (ScheduleData *SD = BS->getScheduleData(SE->getInst()))
-                 ClearedSDs.insert(SD);
-             BS->cancelScheduling(*Bundle);
-             return true;
-           });
+  erase_if(BS->ScheduledBundlesList, [&](ScheduleBundle *Bundle) {
+    const TreeEntry *TE = Bundle->getTreeEntry();
+    if (!IsTrimmed(TE))
+      return false;
+    for (ScheduleEntity *SE : Bundle->getBundle())
+      if (ScheduleData *SD = BS->getScheduleData(SE->getInst()))
+        ClearedSDs.insert(SD);
+    BS->cancelScheduling(*Bundle);
+    BlockScheduling::destroyBundle(Bundle);
+    return true;
+  });
   if (BS->ScheduledBundlesList.size() != NumBundles) {
     // Need to schedule all the instructions with the calculated dependencies,
     // not only the users of the remaining bundles, otherwise they are moved
@@ -28325,6 +28359,24 @@ namespace {
 /// a subset of which may already be vectorized. Stores context information
 /// about the group as a whole as well as information about what VFs need
 /// to be attempted still.
+/// A FIFO of vectorization factors: filled, then consumed from the front, and
+/// refilled only once empty.
+struct VFQueue {
+  SmallVector<unsigned, 8> VFs;
+  unsigned Head = 0;
+
+  bool empty() const { return Head == VFs.size(); }
+  unsigned front() const { return VFs[Head]; }
+  void pop() { ++Head; }
+  void push(unsigned VF) {
+    if (empty()) {
+      VFs.clear();
+      Head = 0;
+    }
+    VFs.push_back(VF);
+  }
+};
+
 class StoreChainContext {
 public:
   using SizePair = std::pair<unsigned, unsigned>;
@@ -28437,7 +28489,7 @@ private:
   /// Type of the Stores in `Operands`
   Type *StoreTy = nullptr;
   /// Which VFs do we want to attempt for this chain
-  std::queue<unsigned> CandidateVFs;
+  VFQueue CandidateVFs;
   /// Stores that compose this chain
   BoUpSLP::ValueList Operands;
   /// Track the TreeSizes of prior vectorization attempts using each element,
@@ -28902,7 +28954,13 @@ bool SLPVectorizerPass::vectorizeStores(
   // stores that we vectorized so that we don't visit the same store twice.
   BoUpSLP::ValueSet VectorizedStores;
   bool Changed = false;
-  SmallVector<std::unique_ptr<StoreChainContext>> AllContexts;
+  // The contexts live in ContextArena; a null entry is a dropped context.
+  BumpPtrAllocator ContextArena;
+  SmallVector<StoreChainContext *> AllContexts;
+  auto DropContext = [](StoreChainContext *&Ctx) {
+    Ctx->~StoreChainContext();
+    Ctx = nullptr;
+  };
   SmallVector<unsigned> RangeSizesByIdx(Stores.size(), 1);
 
   auto ExtendContexts = [&](const RelatedStoreInsts::DistToInstMap &StoreSeq) {
@@ -28955,8 +29013,10 @@ bool SLPVectorizerPass::vectorizeStores(
           SmallVector<StoreChainContext::SizePair> RS = {{Status.StoresIdx, 1},
                                                          {InstIdx, 1}};
           BoUpSLP::ValueList Ops = {Status.FirstStore, Stores[InstIdx]};
-          AllContexts.emplace_back(std::make_unique<StoreChainContext>(
-              *Opts, Ops, RS, RangeSizesByIdx, Status.Stride));
+          AllContexts.push_back(
+              new (ContextArena.Allocate<StoreChainContext>())
+                  StoreChainContext(*Opts, Ops, RS, RangeSizesByIdx,
+                                    Status.Stride));
           Status.AllContextsIdx = AllContexts.size() - 1;
         }
         unsigned Key = GetChainsKey(Status.Stride + Dist);
@@ -28987,14 +29047,13 @@ bool SLPVectorizerPass::vectorizeStores(
       if (CtxPtr->initializeContext(R, *DL, *TTI, Visited))
         GlobalMaxVF = std::max(GlobalMaxVF, CtxPtr->getMaxVF());
       else
-        CtxPtr.reset();
+        DropContext(CtxPtr);
 
     // Prioritize non-strided chains (Stride = 1)
-    llvm::stable_sort(AllContexts,
-                      [](const std::unique_ptr<StoreChainContext> &A,
-                         const std::unique_ptr<StoreChainContext> &B) {
-                        return A && (!B || A->getStride() < B->getStride());
-                      });
+    llvm::stable_sort(AllContexts, [](const StoreChainContext *A,
+                                      const StoreChainContext *B) {
+      return A && (!B || A->getStride() < B->getStride());
+    });
 
     for (unsigned LimitVF = GlobalMaxVF; LimitVF > 0;
          LimitVF = bit_ceil(LimitVF) / 2) {
@@ -29011,7 +29070,7 @@ bool SLPVectorizerPass::vectorizeStores(
                              unsigned MinVF, unsigned &Size) {
                     return vectorizeStoreChain(Chain, R, Idx, MinVF, Size);
                   })) {
-            CtxPtr.reset();
+            DropContext(CtxPtr);
             break;
           }
         }
@@ -29100,6 +29159,9 @@ bool SLPVectorizerPass::vectorizeStores(
     ExtendContexts(StoreSeq.getStores());
 
   ActuallyVectorizeContexts();
+  for (StoreChainContext *Ctx : AllContexts)
+    if (Ctx)
+      Ctx->~StoreChainContext();
 
   // When some stores are still not vectorized, try to lower them together as a
   // single masked store (expand + masked.store).

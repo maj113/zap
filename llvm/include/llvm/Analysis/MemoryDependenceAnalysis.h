@@ -296,7 +296,7 @@ class MemoryDependenceResults {
   LocalDepMapType LocalDeps;
 
 public:
-  using NonLocalDepInfo = std::vector<NonLocalDepEntry>;
+  using NonLocalDepInfo = SmallVector<NonLocalDepEntry, 0>;
 
 private:
   /// A pair<Value*, bool> where the bool is true if the dependence is a read

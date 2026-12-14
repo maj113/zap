@@ -6556,17 +6556,16 @@ static bool ReduceLoopStrength(Loop *L, IVUsers &IU, ScalarEvolution &SE,
   DbgGatherSalvagableDVI(L, SE, SalvageableDVIRecords);
 
   bool Changed = false;
-  std::unique_ptr<MemorySSAUpdater> MSSAU;
-  if (MSSA)
-    MSSAU = std::make_unique<MemorySSAUpdater>(MSSA);
+  MemorySSAUpdater MSSAUStorage(MSSA);
+  MemorySSAUpdater *MSSAU = MSSA ? &MSSAUStorage : nullptr;
 
   // Run the main LSR transformation.
   const LSRInstance &Reducer = LSRInstance(Opts, L, IU, SE, DT, LI, TTI, TLI,
-                                           MSSAU.get(), PreserveLCSSA);
+                                           MSSAU, PreserveLCSSA);
   Changed |= Reducer.getChanged();
 
   // Remove any extra phis created by processing inner loops.
-  Changed |= DeleteDeadPHIs(L->getHeader(), &TLI, MSSAU.get());
+  Changed |= DeleteDeadPHIs(L->getHeader(), &TLI, MSSAU);
   if (L->isLoopSimplifyForm()) {
     SmallVector<WeakTrackingVH, 16> DeadInsts;
     SCEVExpander Rewriter(SE, "lsr", false);
@@ -6578,8 +6577,8 @@ static bool ReduceLoopStrength(Loop *L, IVUsers &IU, ScalarEvolution &SE,
     if (numFolded) {
       Changed = true;
       RecursivelyDeleteTriviallyDeadInstructionsPermissive(DeadInsts, &TLI,
-                                                           MSSAU.get());
-      DeleteDeadPHIs(L->getHeader(), &TLI, MSSAU.get());
+                                                           MSSAU);
+      DeleteDeadPHIs(L->getHeader(), &TLI, MSSAU);
     }
   }
 
@@ -6605,8 +6604,8 @@ static bool ReduceLoopStrength(Loop *L, IVUsers &IU, ScalarEvolution &SE,
     if (Rewrites) {
       Changed = true;
       RecursivelyDeleteTriviallyDeadInstructionsPermissive(DeadInsts, &TLI,
-                                                           MSSAU.get());
-      DeleteDeadPHIs(L->getHeader(), &TLI, MSSAU.get());
+                                                           MSSAU);
+      DeleteDeadPHIs(L->getHeader(), &TLI, MSSAU);
     }
   }
 

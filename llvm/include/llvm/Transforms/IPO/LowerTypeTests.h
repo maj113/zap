@@ -19,7 +19,6 @@
 #include <cstring>
 #include <limits>
 #include <set>
-#include <vector>
 
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/SmallVector.h"
@@ -117,10 +116,10 @@ struct BitSetBuilder {
 class GlobalLayoutBuilder {
   /// The computed layout. Each element of this vector contains a fragment of
   /// layout (which may be empty) consisting of object indices.
-  std::vector<std::vector<uint64_t>> Fragments;
+  SmallVector<SmallVector<uint64_t>> Fragments;
 
   /// Mapping from object index to fragment index.
-  std::vector<uint64_t> FragmentMap;
+  SmallVector<uint64_t> FragmentMap;
 
 public:
   /// Construct a layout builder for \p NumObjects objects.
@@ -133,7 +132,7 @@ public:
   LLVM_ABI void addFragment(const std::set<uint64_t> &F);
 
   /// Flatten fragments into a single layout and return it.
-  LLVM_ABI const std::vector<uint64_t> &build();
+  LLVM_ABI const SmallVector<uint64_t> &build();
 };
 
 /// This class is used to build a byte array containing overlapping bit sets. By
@@ -169,7 +168,7 @@ public:
 /// sequences can be slightly shorter, both on x86 and ARM.
 struct ByteArrayBuilder {
   /// The byte array built so far.
-  std::vector<uint8_t> Bytes;
+  SmallVector<uint8_t> Bytes;
 
   enum { BitsPerByte = 8 };
 

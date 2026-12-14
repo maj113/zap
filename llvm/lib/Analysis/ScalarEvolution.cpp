@@ -9650,7 +9650,7 @@ static Constant *EvaluateExpression(Value *V, const Loop *L,
   // couldn't compute the evolution of this particular PHI last time.
   if (isa<PHINode>(I)) return nullptr;
 
-  std::vector<Constant*> Operands(I->getNumOperands());
+  SmallVector<Constant *, 8> Operands(I->getNumOperands());
 
   for (unsigned i = 0, e = I->getNumOperands(); i != e; ++i) {
     Instruction *Operand = dyn_cast<Instruction>(I->getOperand(i));

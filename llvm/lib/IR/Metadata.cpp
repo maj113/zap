@@ -1928,7 +1928,7 @@ void GlobalObject::copyMetadata(const GlobalObject *Other, unsigned Offset) {
       ArrayRef<uint64_t> OrigElements;
       if (E)
         OrigElements = E->getElements();
-      std::vector<uint64_t> Elements(OrigElements.size() + 2);
+      SmallVector<uint64_t, 8> Elements(OrigElements.size() + 2);
       Elements[0] = dwarf::DW_OP_plus_uconst;
       Elements[1] = Offset;
       llvm::copy(OrigElements, Elements.begin() + 2);

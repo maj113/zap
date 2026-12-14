@@ -110,7 +110,9 @@ class LoopIdiomRecognize {
   const DataLayout *DL;
   OptimizationRemarkEmitter &ORE;
   bool ApplyCodeSizeHeuristics;
-  std::unique_ptr<MemorySSAUpdater> MSSAU;
+  MemorySSAUpdater MSSAUStorage;
+  /// Null without MemorySSA.
+  MemorySSAUpdater *MSSAU;
 
 public:
   explicit LoopIdiomRecognize(AliasAnalysis *AA, DominatorTree *DT,
@@ -119,11 +121,8 @@ public:
                               const TargetTransformInfo *TTI, MemorySSA *MSSA,
                               const DataLayout *DL,
                               OptimizationRemarkEmitter &ORE)
-      : AA(AA), DT(DT), LI(LI), SE(SE), TLI(TLI), TTI(TTI), DL(DL),
-        ORE(ORE) {
-    if (MSSA)
-      MSSAU = std::make_unique<MemorySSAUpdater>(MSSA);
-  }
+      : AA(AA), DT(DT), LI(LI), SE(SE), TLI(TLI), TTI(TTI), DL(DL), ORE(ORE),
+        MSSAUStorage(MSSA), MSSAU(MSSA ? &MSSAUStorage : nullptr) {}
 
   bool runOnLoop(Loop *L);
 

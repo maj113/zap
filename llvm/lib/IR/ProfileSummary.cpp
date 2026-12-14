@@ -53,7 +53,7 @@ static Metadata *getKeyValMD(LLVMContext &Context, const char *Key,
 // elements are the (Cutoff, MinCount, NumCounts) triplet of the
 // DetailedSummaryEntry.
 Metadata *ProfileSummary::getDetailedSummaryMD(LLVMContext &Context) {
-  std::vector<Metadata *> Entries;
+  SmallVector<Metadata *, 16> Entries;
   Type *Int32Ty = Type::getInt32Ty(Context);
   Type *Int64Ty = Type::getInt64Ty(Context);
   for (auto &Entry : DetailedSummary) {

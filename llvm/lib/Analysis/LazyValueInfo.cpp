@@ -247,7 +247,7 @@ void LazyValueInfoCache::threadEdgeImpl(BasicBlock *OldSucc,
   // for all values that were marked overdefined in OldSucc, and for those same
   // values in any successor of OldSucc (except NewSucc) in which they were
   // also marked overdefined.
-  std::vector<BasicBlock*> worklist;
+  SmallVector<BasicBlock *, 8> worklist;
   worklist.push_back(OldSucc);
 
   const BlockCacheEntry *Entry = getBlockEntry(OldSucc);

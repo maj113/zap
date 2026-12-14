@@ -13,7 +13,6 @@
 #define LLVM_ANALYSIS_INDIRECTCALLVISITOR_H
 
 #include "llvm/IR/InstVisitor.h"
-#include <vector>
 
 namespace llvm {
 // Visitor class that finds indirect calls or instructions that gives vtable
@@ -23,8 +22,8 @@ struct PGOIndirectCallVisitor : public InstVisitor<PGOIndirectCallVisitor> {
     kIndirectCall = 0,
     kVTableVal = 1,
   };
-  std::vector<CallBase *> IndirectCalls;
-  std::vector<Instruction *> ProfiledAddresses;
+  SmallVector<CallBase *> IndirectCalls;
+  SmallVector<Instruction *> ProfiledAddresses;
   PGOIndirectCallVisitor(InstructionType Type) : Type(Type) {}
 
   // Given an indirect call instruction, try to find the the following pattern
@@ -78,14 +77,14 @@ private:
   InstructionType Type;
 };
 
-inline std::vector<CallBase *> findIndirectCalls(Function &F) {
+inline SmallVector<CallBase *> findIndirectCalls(Function &F) {
   PGOIndirectCallVisitor ICV(
       PGOIndirectCallVisitor::InstructionType::kIndirectCall);
   ICV.visit(F);
   return ICV.IndirectCalls;
 }
 
-inline std::vector<Instruction *> findVTableAddrs(Function &F) {
+inline SmallVector<Instruction *> findVTableAddrs(Function &F) {
   PGOIndirectCallVisitor ICV(
       PGOIndirectCallVisitor::InstructionType::kVTableVal);
   ICV.visit(F);

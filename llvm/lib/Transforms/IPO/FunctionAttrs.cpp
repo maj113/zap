@@ -54,7 +54,6 @@
 #include "llvm/Transforms/Utils/Local.h"
 #include <cassert>
 #include <iterator>
-#include <map>
 #include <optional>
 #include <vector>
 
@@ -262,11 +261,10 @@ struct ArgumentGraphNode {
 };
 
 class ArgumentGraph {
-  // We store pointers to ArgumentGraphNode objects, so it's important that
-  // that they not move around upon insert.
-  using ArgumentMapTy = std::map<Argument *, ArgumentGraphNode>;
-
-  ArgumentMapTy ArgumentMap;
+  // We store pointers to ArgumentGraphNode objects, so they live in NodeAlloc
+  // and do not move around upon insert.
+  SpecificBumpPtrAllocator<ArgumentGraphNode> NodeAlloc;
+  DenseMap<Argument *, ArgumentGraphNode *> ArgumentMap;
 
   // There is no root node for the argument graph, in fact:
   //   void f(int *x, int *y) { if (...) f(x, y); }
@@ -282,10 +280,12 @@ public:
   ArgumentGraphNode *getEntryNode() { return &SyntheticRoot; }
 
   ArgumentGraphNode *operator[](Argument *A) {
-    ArgumentGraphNode &Node = ArgumentMap[A];
-    Node.Definition = A;
-    SyntheticRoot.Uses.push_back(&Node);
-    return &Node;
+    ArgumentGraphNode *&Node = ArgumentMap[A];
+    if (!Node)
+      Node = new (NodeAlloc.Allocate()) ArgumentGraphNode();
+    Node->Definition = A;
+    SyntheticRoot.Uses.push_back(Node);
+    return Node;
   }
 };
 

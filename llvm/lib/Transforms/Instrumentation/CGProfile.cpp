@@ -28,7 +28,7 @@ addModuleFlags(Module &M,
 
   LLVMContext &Context = M.getContext();
   MDBuilder MDB(Context);
-  std::vector<Metadata *> Nodes;
+  SmallVector<Metadata *> Nodes;
 
   for (auto E : Counts) {
     Metadata *Vals[] = {ValueAsMetadata::get(E.first.first),

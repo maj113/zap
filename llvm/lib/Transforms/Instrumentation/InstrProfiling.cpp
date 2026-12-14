@@ -164,16 +164,16 @@ private:
   /// If runtime relocation is enabled, this maps functions to the load
   /// instruction that produces the profile relocation bias.
   DenseMap<const Function *, LoadInst *> FunctionToProfileBiasMap;
-  std::vector<GlobalValue *> CompilerUsedVars;
-  std::vector<GlobalValue *> UsedVars;
-  std::vector<GlobalVariable *> ReferencedNames;
+  SmallVector<GlobalValue *> CompilerUsedVars;
+  SmallVector<GlobalValue *> UsedVars;
+  SmallVector<GlobalVariable *> ReferencedNames;
   GlobalVariable *NamesVar = nullptr;
   size_t NamesSize = 0;
 
   StructType *ProfileDataTy = nullptr;
 
   // vector of counter load/store pairs to be register promoted.
-  std::vector<LoadStorePair> PromotionCandidates;
+  SmallVector<LoadStorePair> PromotionCandidates;
 
   int64_t TotalCountersPromoted = 0;
 
@@ -1400,7 +1400,7 @@ InstrLowerer::createRegionCounters(InstrProfCntrInstBase *Inc, StringRef Name,
     auto *CounterTy = Type::getInt8Ty(Ctx);
     auto *CounterArrTy = ArrayType::get(CounterTy, NumCounters);
     // TODO: `Constant::getAllOnesValue()` does not yet accept an array type.
-    std::vector<Constant *> InitialValues(NumCounters,
+    SmallVector<Constant *> InitialValues(NumCounters,
                                           Constant::getAllOnesValue(CounterTy));
     GV = new GlobalVariable(M, CounterArrTy, false, Linkage,
                             ConstantArray::get(CounterArrTy, InitialValues),

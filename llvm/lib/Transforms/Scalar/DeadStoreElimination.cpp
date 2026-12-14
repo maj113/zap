@@ -79,7 +79,6 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
-#include <map>
 #include <optional>
 #include <utility>
 
@@ -89,7 +88,19 @@ using namespace PatternMatch;
 //===----------------------------------------------------------------------===//
 // Helper functions
 //===----------------------------------------------------------------------===//
-using OverlapIntervalsTy = std::map<int64_t, int64_t>;
+/// A killed interval [second, first): the map's key was the end offset.
+struct OverlapInterval {
+  int64_t first;  ///< End offset (exclusive).
+  int64_t second; ///< Start offset.
+};
+/// Non-overlapping intervals, sorted by end offset.
+using OverlapIntervalsTy = SmallVector<OverlapInterval, 4>;
+
+/// The first interval ending at or after \p End.
+static OverlapInterval *lowerBoundEnd(OverlapIntervalsTy &IM, int64_t End) {
+  return partition_point(
+      IM, [&](const OverlapInterval &E) { return E.first < End; });
+}
 using InstOverlapIntervalsTy = MapVector<Instruction *, OverlapIntervalsTy>;
 
 /// Returns true if the end of this instruction can be safely shortened in
@@ -236,14 +247,14 @@ static OverwriteResult isPartialOverwrite(const MemoryLocation &KillingLoc,
 
     // Find any intervals ending at, or after, KillingIntStart which start
     // before KillingIntEnd.
-    auto ILI = IM.lower_bound(KillingIntStart);
+    OverlapInterval *ILI = lowerBoundEnd(IM, KillingIntStart);
     if (ILI != IM.end() && ILI->second <= KillingIntEnd) {
       // This existing interval is overlapped with the current store somewhere
       // in [KillingIntStart, KillingIntEnd]. Merge them by erasing the existing
       // intervals and adjusting our start and end.
       KillingIntStart = std::min(KillingIntStart, ILI->second);
       KillingIntEnd = std::max(KillingIntEnd, ILI->first);
-      ILI = IM.erase(ILI);
+      OverlapInterval *Last = ILI + 1;
 
       // Continue erasing and adjusting our end in case other previous
       // intervals are also overlapped with the current store.
@@ -251,14 +262,21 @@ static OverwriteResult isPartialOverwrite(const MemoryLocation &KillingLoc,
       // |--- dead 1 ---|  |--- dead 2 ---|
       //     |------- killing---------|
       //
-      while (ILI != IM.end() && ILI->second <= KillingIntEnd) {
-        assert(ILI->second > KillingIntStart && "Unexpected interval");
-        KillingIntEnd = std::max(KillingIntEnd, ILI->first);
-        ILI = IM.erase(ILI);
+      while (Last != IM.end() && Last->second <= KillingIntEnd) {
+        assert(Last->second > KillingIntStart && "Unexpected interval");
+        KillingIntEnd = std::max(KillingIntEnd, Last->first);
+        ++Last;
       }
+      IM.erase(ILI, Last);
     }
 
-    IM[KillingIntEnd] = KillingIntStart;
+    // Record [KillingIntStart, KillingIntEnd), replacing an interval with the
+    // same end.
+    OverlapInterval *Pos = lowerBoundEnd(IM, KillingIntEnd);
+    if (Pos != IM.end() && Pos->first == KillingIntEnd)
+      Pos->second = KillingIntStart;
+    else
+      IM.insert(Pos, OverlapInterval{KillingIntEnd, KillingIntStart});
 
     ILI = IM.begin();
     if (ILI->second <= DeadOff && ILI->first >= int64_t(DeadOff + DeadSize)) {
@@ -576,7 +594,7 @@ static bool tryToShortenEnd(Instruction *DeadI, OverlapIntervalsTy &IntervalMap,
   if (IntervalMap.empty() || !isShortenableAtTheEnd(DeadI))
     return false;
 
-  OverlapIntervalsTy::iterator OII = --IntervalMap.end();
+  OverlapIntervalsTy::iterator OII = IntervalMap.end() - 1;
   int64_t KillingStart = OII->second;
   uint64_t KillingSize = OII->first - KillingStart;
 

@@ -354,7 +354,7 @@ void GenericDomTreeUpdater<DerivedT, DomTreeT, PostDomTreeT>::
   if (!PDT || Edges.empty())
     return;
 
-  std::vector<UpdateT> Updates;
+  SmallVector<UpdateT, 8> Updates;
   for (const auto &Edge : Edges) {
     Updates.push_back({PostDomTreeT::Insert, Edge.FromBB, Edge.NewBB});
     Updates.push_back({PostDomTreeT::Insert, Edge.NewBB, Edge.ToBB});
