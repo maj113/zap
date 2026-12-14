@@ -2108,8 +2108,13 @@ public:
   void DiagnoseAvailabilityOfDecl(NamedDecl *D, ArrayRef<SourceLocation> Locs,
                                   bool AvoidPartialAvailabilityChecks = false);
 
-  std::pair<AvailabilityResult, const NamedDecl *>
-  ShouldDiagnoseAvailabilityOfDecl(const NamedDecl *D, std::string *Message);
+  /// The availability of a declaration and the declaration it comes from.
+  struct DeclAvailability {
+    AvailabilityResult Result;
+    const NamedDecl *OffendingDecl;
+  };
+  DeclAvailability ShouldDiagnoseAvailabilityOfDecl(const NamedDecl *D,
+                                                    std::string *Message);
   ///@}
 
   //
