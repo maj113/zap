@@ -210,7 +210,7 @@ public:
     unsigned NumWords = llvm::APInt::getNumWords(BitWidth);
 
     Result->Semantics = Semantics;
-    if (NumWords == 1 && !ALLOCATE_ALL) {
+    if (NumWords == 1) {
       std::memcpy(&Result->Val, Buff + sizeof(Semantics), sizeof(uint64_t));
     } else {
       assert(Result->Memory);
