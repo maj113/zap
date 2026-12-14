@@ -55,8 +55,9 @@ public:
   llvm::SmallVector<llvm::StringRef, 0> FeaturesAsWritten;
 
   /// The list of target specific features to enable or disable -- this should
-  /// be a list of strings starting with by '+' or '-'.
-  std::vector<std::string> Features;
+  /// be a list of strings starting with by '+' or '-' (views into the owner's
+  /// string arena).
+  llvm::SmallVector<llvm::StringRef, 0> Features;
 
   /// The map of which features have been enabled disabled based on the command
   /// line.

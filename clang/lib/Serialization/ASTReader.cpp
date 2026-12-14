@@ -4264,7 +4264,7 @@ bool ASTReader::ParseTargetOptions(const RecordData &Record,
     TargetOpts.FeaturesAsWritten.push_back(ReadString(Strings, Record, Idx));
   }
   for (unsigned N = Record[Idx++]; N; --N) {
-    TargetOpts.Features.push_back(ReadString(Record, Idx));
+    TargetOpts.Features.push_back(ReadString(Strings, Record, Idx));
   }
 
   return Listener.ReadTargetOptions(TargetOpts, ModuleFilename, Complain,
@@ -4300,25 +4300,25 @@ bool ASTReader::ParseFileSystemOptions(const RecordData &Record, bool Complain,
 
 bool ASTReader::ParseHeaderSearchPaths(const RecordData &Record, bool Complain,
                                        ASTReaderListener &Listener) {
+  llvm::Arena Strings(size_t(1) << 24);
   HeaderSearchOptions HSOpts;
   unsigned Idx = 0;
 
   // Include entries.
   for (unsigned N = Record[Idx++]; N; --N) {
-    std::string Path = ReadString(Record, Idx);
+    StringRef Path = ReadString(Strings, Record, Idx);
     frontend::IncludeDirGroup Group
       = static_cast<frontend::IncludeDirGroup>(Record[Idx++]);
     bool IsFramework = Record[Idx++];
     bool IgnoreSysRoot = Record[Idx++];
-    HSOpts.UserEntries.emplace_back(std::move(Path), Group, IsFramework,
-                                    IgnoreSysRoot);
+    HSOpts.AddPath(Path, Group, IsFramework, IgnoreSysRoot);
   }
 
   // System header prefixes.
   for (unsigned N = Record[Idx++]; N; --N) {
-    std::string Prefix = ReadString(Record, Idx);
+    StringRef Prefix = ReadString(Strings, Record, Idx);
     bool IsSystemHeader = Record[Idx++];
-    HSOpts.SystemHeaderPrefixes.emplace_back(std::move(Prefix), IsSystemHeader);
+    HSOpts.AddSystemHeaderPrefix(Prefix, IsSystemHeader);
   }
 
   return Listener.ReadHeaderSearchPaths(HSOpts, Complain);

@@ -19,6 +19,7 @@
 #include "clang/Basic/Diagnostic.h"
 #include "clang/Basic/DiagnosticFrontend.h"
 #include "llvm/ADT/StringExtras.h"
+#include "llvm/Support/Arena.h"
 #include "llvm/TargetParser/Triple.h"
 
 using namespace clang;
@@ -109,7 +110,8 @@ using namespace clang::targets;
 /// CreateTargetInfo - Return the target info object for the specified target
 /// options.
 TargetInfo *TargetInfo::CreateTargetInfo(DiagnosticsEngine &Diags,
-                                         TargetOptions &OptsRef) {
+                                         TargetOptions &OptsRef,
+                                         llvm::Arena &Strings) {
   TargetOptions *Opts = &OptsRef;
 
   llvm::Triple Triple(llvm::Triple::normalize(Opts->Triple));
@@ -170,8 +172,14 @@ TargetInfo *TargetInfo::CreateTargetInfo(DiagnosticsEngine &Diags,
 
   // Add the features to the compile options.
   Opts->Features.clear();
-  for (const auto &F : Opts->FeatureMap)
-    Opts->Features.push_back((F.getValue() ? "+" : "-") + F.getKey().str());
+  for (const auto &F : Opts->FeatureMap) {
+    StringRef Name = F.getKey();
+    char *Feature = Strings.allocate<char>(Name.size() + 2);
+    Feature[0] = F.getValue() ? '+' : '-';
+    __builtin_memcpy(Feature + 1, Name.data(), Name.size());
+    Feature[Name.size() + 1] = '\0';
+    Opts->Features.push_back(StringRef(Feature, Name.size() + 1));
+  }
   // Sort here, so we handle the features in a predictable order. (This matters
   // when we're dealing with features that overlap.)
   llvm::sort(Opts->Features);

@@ -285,7 +285,8 @@ static bool initTargetOptions(const CompilerInstance &CI,
          Entry.Group == frontend::IncludeDirGroup::Angled ||
          Entry.Group == frontend::IncludeDirGroup::System))
       Options.MCOptions.IASSearchPaths.push_back(
-          Entry.IgnoreSysRoot ? Entry.Path : HSOpts.Sysroot + Entry.Path);
+          Entry.IgnoreSysRoot ? Entry.Path.str()
+                              : HSOpts.Sysroot + Entry.Path.str());
   Options.MCOptions.Argv0 = CodeGenOpts.Argv0 ? CodeGenOpts.Argv0 : "";
   // The command line goes into CodeView's build information, which only code
   // generation emits (bitcode carries no target options).

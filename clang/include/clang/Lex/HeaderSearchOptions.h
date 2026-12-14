@@ -53,8 +53,10 @@ enum IncludeDirGroup {
 /// initialization of the HeaderSearch object.
 class HeaderSearchOptions {
 public:
+  // The entries' paths and prefixes are views into the owner's string arena
+  // (an invocation's, for one job).
   struct Entry {
-    std::string Path;
+    StringRef Path;
     frontend::IncludeDirGroup Group;
     LLVM_PREFERRED_TYPE(bool)
     unsigned IsFramework : 1;
@@ -73,7 +75,7 @@ public:
 
   struct SystemHeaderPrefix {
     /// A prefix to be matched against paths in \#include directives.
-    std::string Prefix;
+    StringRef Prefix;
 
     /// True if paths beginning with this prefix should be treated as system
     /// headers.
@@ -88,10 +90,10 @@ public:
   std::string Sysroot;
 
   /// User specified include entries.
-  std::vector<Entry> UserEntries;
+  SmallVector<Entry, 0> UserEntries;
 
   /// User-specified system header prefixes.
-  std::vector<SystemHeaderPrefix> SystemHeaderPrefixes;
+  SmallVector<SystemHeaderPrefix, 0> SystemHeaderPrefixes;
 
   /// The directory which holds the compiler resource files (builtin includes,
   /// etc.).
@@ -161,15 +163,16 @@ public:
         ModulesSkipHeaderSearchPaths(false),
         ModulesSkipPragmaDiagnosticMappings(false) {}
 
-  /// AddPath - Add the \p Path path to the specified \p Group list.
+  /// AddPath - Add the \p Path path (which the caller keeps alive) to the
+  /// specified \p Group list.
   void AddPath(StringRef Path, frontend::IncludeDirGroup Group,
                bool IsFramework, bool IgnoreSysRoot) {
     UserEntries.emplace_back(Path, Group, IsFramework, IgnoreSysRoot);
   }
 
   /// AddSystemHeaderPrefix - Override whether \#include directives naming a
-  /// path starting with \p Prefix should be considered as naming a system
-  /// header.
+  /// path starting with \p Prefix (which the caller keeps alive) should be
+  /// considered as naming a system header.
   void AddSystemHeaderPrefix(StringRef Prefix, bool IsSystemHeader) {
     SystemHeaderPrefixes.emplace_back(Prefix, IsSystemHeader);
   }
