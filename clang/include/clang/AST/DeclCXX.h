@@ -3553,9 +3553,7 @@ public:
 
   /// Return the number of shadowed declarations associated with this
   /// using declaration.
-  unsigned shadow_size() const {
-    return std::distance(shadow_begin(), shadow_end());
-  }
+  unsigned shadow_size() const;
 
   void addShadowDecl(UsingShadowDecl *S);
   void removeShadowDecl(UsingShadowDecl *S);
@@ -4272,25 +4270,13 @@ public:
     return getTrailingObjects(NumBindings);
   }
 
-  // Provide a flattened range to visit each binding.
-  auto flat_bindings() const {
-    ArrayRef<BindingDecl *> Bindings = bindings();
-    ArrayRef<BindingDecl *> PackBindings;
-
-    // Split the bindings into subranges split by the pack.
-    ArrayRef<BindingDecl *> BeforePackBindings = Bindings.take_until(
-        [](BindingDecl *BD) { return BD->isParameterPack(); });
-
-    Bindings = Bindings.drop_front(BeforePackBindings.size());
-    if (!Bindings.empty() && Bindings.front()->getBinding()) {
-      PackBindings = Bindings.front()->getBindingPackDecls();
-      Bindings = Bindings.drop_front();
-    }
-
-    return llvm::concat<BindingDecl *const>(std::move(BeforePackBindings),
-                                            std::move(PackBindings),
-                                            std::move(Bindings));
-  }
+  // Provide a flattened range to visit each binding: the bindings before the
+  // pack, the pack's expansion, then the bindings after it.
+  using flat_binding_range =
+      llvm::detail::concat_range<BindingDecl *const, ArrayRef<BindingDecl *>,
+                                 ArrayRef<BindingDecl *>,
+                                 ArrayRef<BindingDecl *>>;
+  flat_binding_range flat_bindings() const;
 
   /// The closing bracket (before the initializer is expected).
   SourceLocation getRSquareLoc() const { return RSquareLoc; }

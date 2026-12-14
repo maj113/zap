@@ -3255,6 +3255,17 @@ NamespaceDecl::NamespaceDecl(ASTContext &C, DeclContext *DC, bool Inline,
   setPreviousDecl(PrevDecl);
 }
 
+bool NamespaceDecl::isRedundantInlineQualifierFor(DeclarationName Name) const {
+  if (!isInline())
+    return false;
+  auto X = lookup(Name);
+  // We should not perform a lookup within a transparent context, so find a
+  // non-transparent parent context.
+  auto Y = getParent()->getNonTransparentContext()->lookup(Name);
+  return std::distance(X.begin(), X.end()) ==
+         std::distance(Y.begin(), Y.end());
+}
+
 NamespaceDecl *NamespaceDecl::Create(ASTContext &C, DeclContext *DC,
                                      bool Inline, SourceLocation StartLoc,
                                      SourceLocation IdLoc, IdentifierInfo *Id,
@@ -3396,6 +3407,10 @@ CXXRecordDecl *ConstructorUsingShadowDecl::getNominatedBaseClass() const {
 }
 
 void BaseUsingDecl::anchor() {}
+
+unsigned BaseUsingDecl::shadow_size() const {
+  return std::distance(shadow_begin(), shadow_end());
+}
 
 void BaseUsingDecl::addShadowDecl(UsingShadowDecl *S) {
   assert(!llvm::is_contained(shadows(), S) && "declaration already in set");
@@ -3644,6 +3659,25 @@ DecompositionDecl *DecompositionDecl::CreateDeserialized(ASTContext &C,
   auto *Trail = Result->getTrailingObjects();
   std::uninitialized_fill_n(Trail, NumBindings, nullptr);
   return Result;
+}
+
+DecompositionDecl::flat_binding_range DecompositionDecl::flat_bindings() const {
+  ArrayRef<BindingDecl *> Bindings = bindings();
+  ArrayRef<BindingDecl *> PackBindings;
+
+  // Split the bindings into subranges split by the pack.
+  ArrayRef<BindingDecl *> BeforePackBindings = Bindings.take_until(
+      [](BindingDecl *BD) { return BD->isParameterPack(); });
+
+  Bindings = Bindings.drop_front(BeforePackBindings.size());
+  if (!Bindings.empty() && Bindings.front()->getBinding()) {
+    PackBindings = Bindings.front()->getBindingPackDecls();
+    Bindings = Bindings.drop_front();
+  }
+
+  return llvm::concat<BindingDecl *const>(std::move(BeforePackBindings),
+                                          std::move(PackBindings),
+                                          std::move(Bindings));
 }
 
 void DecompositionDecl::printName(llvm::raw_ostream &OS,

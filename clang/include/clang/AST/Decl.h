@@ -636,16 +636,7 @@ public:
   void setNested(bool Nested) { NamespaceDeclBits.IsNested = Nested; }
 
   /// Returns true if the inline qualifier for \c Name is redundant.
-  bool isRedundantInlineQualifierFor(DeclarationName Name) const {
-    if (!isInline())
-      return false;
-    auto X = lookup(Name);
-    // We should not perform a lookup within a transparent context, so find a
-    // non-transparent parent context.
-    auto Y = getParent()->getNonTransparentContext()->lookup(Name);
-    return std::distance(X.begin(), X.end()) ==
-      std::distance(Y.begin(), Y.end());
-  }
+  bool isRedundantInlineQualifierFor(DeclarationName Name) const;
 
   /// Retrieve the anonymous namespace that inhabits this namespace, if any.
   NamespaceDecl *getAnonymousNamespace() const {
@@ -4630,9 +4621,7 @@ public:
   }
 
   /// Returns the number of fields (non-static data members) in this record.
-  unsigned getNumFields() const {
-    return std::distance(field_begin(), field_end());
-  }
+  unsigned getNumFields() const;
 
   /// noload_fields - Iterate over the fields stored in this record
   /// that are currently loaded; don't attempt to retrieve anything

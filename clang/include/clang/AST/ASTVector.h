@@ -396,7 +396,8 @@ void ASTVector<T>::grow(const ASTContext &C, size_t MinSize) {
   // Copy the elements over.
   if (Size != 0) {
     if (std::is_class<T>::value) {
-      std::uninitialized_copy(Begin, Begin + Size, NewElts);
+      for (size_t I = 0; I != CurSize; ++I)
+        ::new (static_cast<void *>(NewElts + I)) T(Begin[I]);
       // Destroy the original elements.
       destroy_range(Begin, Begin + Size);
     } else {
