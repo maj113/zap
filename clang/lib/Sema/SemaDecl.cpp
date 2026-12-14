@@ -117,10 +117,6 @@ class TypeNameValidatorCCC final : public CorrectionCandidateCallback {
     return !WantClassName && candidate.isKeyword();
   }
 
-  std::unique_ptr<CorrectionCandidateCallback> clone() override {
-    return std::make_unique<TypeNameValidatorCCC>(*this);
-  }
-
  private:
   bool AllowInvalidDecl;
   bool WantClassName;
@@ -8410,10 +8406,6 @@ class DifferentNameValidatorCCC final : public CorrectionCandidateCallback {
     }
 
     return false;
-  }
-
-  std::unique_ptr<CorrectionCandidateCallback> clone() override {
-    return std::make_unique<DifferentNameValidatorCCC>(*this);
   }
 
  private:

@@ -5690,10 +5690,6 @@ public:
     return FunctionCallFilterCCC::ValidateCandidate(candidate);
   }
 
-  std::unique_ptr<CorrectionCandidateCallback> clone() override {
-    return std::make_unique<FunctionCallCCC>(*this);
-  }
-
 private:
   const IdentifierInfo *const FunctionName;
 };

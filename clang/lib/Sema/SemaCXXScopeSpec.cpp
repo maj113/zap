@@ -367,10 +367,6 @@ public:
     return true;
   }
 
-  std::unique_ptr<CorrectionCandidateCallback> clone() override {
-    return std::make_unique<NestedNameSpecifierValidatorCCC>(*this);
-  }
-
  private:
    Sema &SRef;
 };

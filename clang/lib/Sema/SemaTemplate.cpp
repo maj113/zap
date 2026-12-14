@@ -526,10 +526,6 @@ bool Sema::LookupTemplateName(LookupResult &Found, Scope *S, CXXScopeSpec &SS,
           return false;
         return QualifiedLookupValidatorCCC::ValidateCandidate(Candidate);
       }
-
-      std::unique_ptr<CorrectionCandidateCallback> clone() final {
-        return std::make_unique<TemplateNameLookupValidatorCCC>(*this);
-      }
     };
 
     TemplateNameLookupValidatorCCC FilterCCC(!SS.isEmpty());
@@ -714,10 +710,6 @@ void Sema::diagnoseExprIntendedAsTemplateName(Scope *S, ExprResult TemplateName,
       if (auto *ND = Candidate.getCorrectionDecl())
         return S.getAsTemplateNameDecl(ND);
       return Candidate.isKeyword();
-    }
-
-    std::unique_ptr<CorrectionCandidateCallback> clone() override {
-      return std::make_unique<TemplateCandidateFilter>(*this);
     }
   };
 
@@ -3621,9 +3613,6 @@ resolveAssumedTemplateNameAsType(Sema &S, Scope *Scope,
     bool ValidateCandidate(const TypoCorrection &TC) override {
       return TC.getCorrectionDecl() &&
              getAsTypeTemplateDecl(TC.getCorrectionDecl());
-    }
-    std::unique_ptr<CorrectionCandidateCallback> clone() override {
-      return std::make_unique<CandidateCallback>(*this);
     }
   } FilterCCC;
 

@@ -307,13 +307,6 @@ public:
                : InvalidDistance;
   }
 
-  /// Clone this CorrectionCandidateCallback. CorrectionCandidateCallbacks are
-  /// initially stack-allocated. However in case where delayed typo-correction
-  /// is done we need to move the callback to storage with a longer lifetime.
-  /// Every class deriving from CorrectionCandidateCallback must implement
-  /// this method.
-  virtual std::unique_ptr<CorrectionCandidateCallback> clone() = 0;
-
   void setTypoName(const IdentifierInfo *II) { Typo = II; }
   void setTypoNNS(NestedNameSpecifier NNS) { TypoNNS = NNS; }
 
@@ -360,10 +353,6 @@ public:
     return CorrectionCandidateCallback::ValidateCandidate(Candidate);
   }
 
-  std::unique_ptr<CorrectionCandidateCallback> clone() override {
-    return std::make_unique<QualifiedLookupValidatorCCC>(*this);
-  }
-
 private:
   bool HasQualifier;
 };
@@ -373,10 +362,6 @@ public:
   explicit DefaultFilterCCC(const IdentifierInfo *Typo = nullptr,
                             NestedNameSpecifier TypoNNS = std::nullopt)
       : CorrectionCandidateCallback(Typo, TypoNNS) {}
-
-  std::unique_ptr<CorrectionCandidateCallback> clone() override {
-    return std::make_unique<DefaultFilterCCC>(*this);
-  }
 };
 
 /// Simple template class for restricting typo correction candidates
@@ -391,9 +376,6 @@ public:
   bool ValidateCandidate(const TypoCorrection &candidate) override {
     return candidate.getCorrectionDeclAs<C>();
   }
-  std::unique_ptr<CorrectionCandidateCallback> clone() override {
-    return std::make_unique<DeclFilterCCC>(*this);
-  }
 };
 
 // Callback class to limit the allowed keywords and to only accept typo
@@ -406,9 +388,6 @@ public:
                         MemberExpr *ME = nullptr);
 
   bool ValidateCandidate(const TypoCorrection &candidate) override;
-  std::unique_ptr<CorrectionCandidateCallback> clone() override {
-    return std::make_unique<FunctionCallFilterCCC>(*this);
-  }
 
 private:
   unsigned NumArgs;
@@ -430,9 +409,6 @@ public:
 
   bool ValidateCandidate(const TypoCorrection &candidate) override {
     return false;
-  }
-  std::unique_ptr<CorrectionCandidateCallback> clone() override {
-    return std::make_unique<NoTypoCorrectionCCC>(*this);
   }
 };
 
