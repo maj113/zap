@@ -402,19 +402,26 @@ public:
 
 using Demangler = itanium_demangle::ManglingParser<DefaultAllocator>;
 
-char *llvm::itaniumDemangle(std::string_view MangledName, bool ParseParams) {
+bool llvm::itaniumDemangle(std::string_view MangledName, OutputBuffer &OB,
+                           bool ParseParams) {
   if (MangledName.empty())
-    return nullptr;
+    return false;
 
   Demangler Parser(MangledName.data(),
                    MangledName.data() + MangledName.length());
   Node *AST = Parser.parse(ParseParams);
   if (!AST)
-    return nullptr;
+    return false;
 
-  OutputBuffer OB;
   assert(Parser.ForwardTemplateRefs.empty());
   AST->print(OB);
+  return true;
+}
+
+char *llvm::itaniumDemangle(std::string_view MangledName, bool ParseParams) {
+  OutputBuffer OB;
+  if (!itaniumDemangle(MangledName, OB, ParseParams))
+    return nullptr;
   OB += '\0';
   return OB.getBuffer();
 }
