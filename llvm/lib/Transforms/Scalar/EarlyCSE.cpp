@@ -476,7 +476,7 @@ public:
   AssumptionCache &AC;
   const SimplifyQuery SQ;
   MemorySSA *MSSA;
-  std::unique_ptr<MemorySSAUpdater> MSSAUpdater;
+  MemorySSAUpdater MSSAUpdater;
 
   using AllocatorTy =
       RecyclingAllocator<BumpPtrAllocator,
@@ -564,7 +564,7 @@ public:
            const TargetLibraryInfo &TLI, const TargetTransformInfo &TTI,
            DominatorTree &DT, AssumptionCache &AC, MemorySSA *MSSA)
       : Opts(Opts), TLI(TLI), TTI(TTI), DT(DT), AC(AC), SQ(DL, &TLI, &DT, &AC),
-        MSSA(MSSA), MSSAUpdater(std::make_unique<MemorySSAUpdater>(MSSA)) {}
+        MSSA(MSSA), MSSAUpdater(MSSA) {}
 
   bool run();
 
@@ -930,7 +930,7 @@ private:
     // is handled by MemorySSA when passing OptimizePhis = true to
     // removeMemoryAccess.  The non-optimized MemoryUse case is lazily updated
     // by MemorySSA's getClobberingMemoryAccess.
-    MSSAUpdater->removeMemoryAccess(&Inst, true);
+    MSSAUpdater.removeMemoryAccess(&Inst, true);
   }
 };
 

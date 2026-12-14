@@ -745,17 +745,14 @@ bool LoopSimplify::runOnFunction(Function &F) {
   ScalarEvolution *SE = SEWP ? &SEWP->getSE() : nullptr;
   AssumptionCache *AC =
       &getAnalysis<AssumptionCacheTracker>().getAssumptionCache(F);
-  MemorySSA *MSSA = nullptr;
-  std::unique_ptr<MemorySSAUpdater> MSSAU;
   auto *MSSAAnalysis = getAnalysisIfAvailable<MemorySSAWrapperPass>();
-  if (MSSAAnalysis) {
-    MSSA = &MSSAAnalysis->getMSSA();
-    MSSAU = std::make_unique<MemorySSAUpdater>(MSSA);
-  }
+  MemorySSA *MSSA = MSSAAnalysis ? &MSSAAnalysis->getMSSA() : nullptr;
+  MemorySSAUpdater MSSAUStorage(MSSA);
+  MemorySSAUpdater *MSSAU = MSSA ? &MSSAUStorage : nullptr;
 
   // No legacy pass computes LCSSA, so the form need not be preserved.
   for (auto *L : *LI)
-    Changed |= simplifyLoop(L, DT, LI, SE, AC, MSSAU.get(),
+    Changed |= simplifyLoop(L, DT, LI, SE, AC, MSSAU,
                             /*PreserveLCSSA=*/false);
   return Changed;
 }
@@ -768,17 +765,15 @@ PreservedAnalyses LoopSimplifyPass::run(Function &F,
   ScalarEvolution *SE = AM.getCachedResult<ScalarEvolutionAnalysis>(F);
   AssumptionCache *AC = &AM.getResult<AssumptionAnalysis>(F);
   auto *MSSAAnalysis = AM.getCachedResult<MemorySSAAnalysis>(F);
-  std::unique_ptr<MemorySSAUpdater> MSSAU;
-  if (MSSAAnalysis) {
-    auto *MSSA = &MSSAAnalysis->getMSSA();
-    MSSAU = std::make_unique<MemorySSAUpdater>(MSSA);
-  }
+  MemorySSA *MSSA = MSSAAnalysis ? &MSSAAnalysis->getMSSA() : nullptr;
+  MemorySSAUpdater MSSAUStorage(MSSA);
+  MemorySSAUpdater *MSSAU = MSSA ? &MSSAUStorage : nullptr;
 
   // Note that we don't preserve LCSSA in the new PM, if you need it run LCSSA
   // after simplifying the loops. MemorySSA is preserved if it exists.
   for (auto *L : *LI)
     Changed |=
-        simplifyLoop(L, DT, LI, SE, AC, MSSAU.get(), /*PreserveLCSSA*/ false);
+        simplifyLoop(L, DT, LI, SE, AC, MSSAU, /*PreserveLCSSA*/ false);
 
   if (!Changed)
     return PreservedAnalyses::all();

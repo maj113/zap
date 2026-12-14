@@ -86,7 +86,9 @@ class IndVarSimplify {
   const DataLayout &DL;
   TargetLibraryInfo *TLI;
   const TargetTransformInfo *TTI;
-  std::unique_ptr<MemorySSAUpdater> MSSAU;
+  MemorySSAUpdater MSSAUStorage;
+  /// Null without MemorySSA.
+  MemorySSAUpdater *MSSAU;
 
   SmallVector<WeakTrackingVH, 16> DeadInsts;
   bool WidenIndVars;
@@ -119,11 +121,8 @@ public:
   IndVarSimplify(LoopInfo *LI, ScalarEvolution *SE, DominatorTree *DT,
                  const DataLayout &DL, TargetLibraryInfo *TLI,
                  TargetTransformInfo *TTI, MemorySSA *MSSA, bool WidenIndVars)
-      : LI(LI), SE(SE), DT(DT), DL(DL), TLI(TLI), TTI(TTI),
-        WidenIndVars(WidenIndVars) {
-    if (MSSA)
-      MSSAU = std::make_unique<MemorySSAUpdater>(MSSA);
-  }
+      : LI(LI), SE(SE), DT(DT), DL(DL), TLI(TLI), TTI(TTI), MSSAUStorage(MSSA),
+        MSSAU(MSSA ? &MSSAUStorage : nullptr), WidenIndVars(WidenIndVars) {}
 
   bool run(Loop *L);
 
@@ -375,7 +374,7 @@ static void canonicalizeToIntegerIV(Loop *L, PHINode *PN,
                                     const FloatingPointIV &FPIV,
                                     const IntegerIV &IIV,
                                     const TargetLibraryInfo *TLI,
-                                    std::unique_ptr<MemorySSAUpdater> &MSSAU) {
+                                    MemorySSAUpdater *MSSAU) {
   unsigned IncomingEdge = L->contains(PN->getIncomingBlock(0));
   unsigned BackEdge = IncomingEdge ^ 1;
 
@@ -409,11 +408,11 @@ static void canonicalizeToIntegerIV(Loop *L, PHINode *PN,
   // new comparison.
   NewCompare->takeName(FPIV.Compare);
   FPIV.Compare->replaceAllUsesWith(NewCompare);
-  RecursivelyDeleteTriviallyDeadInstructions(FPIV.Compare, TLI, MSSAU.get());
+  RecursivelyDeleteTriviallyDeadInstructions(FPIV.Compare, TLI, MSSAU);
 
   // Delete the old floating point increment.
   Incr->replaceAllUsesWith(PoisonValue::get(Incr->getType()));
-  RecursivelyDeleteTriviallyDeadInstructions(Incr, TLI, MSSAU.get());
+  RecursivelyDeleteTriviallyDeadInstructions(Incr, TLI, MSSAU);
 
   // If the FP induction variable still has uses, this is because something else
   // in the loop uses its value.  In order to canonicalize the induction
@@ -427,7 +426,7 @@ static void canonicalizeToIntegerIV(Loop *L, PHINode *PN,
                                        PN->getParent()->getFirstInsertionPt());
     Conv->setDebugLoc(PN->getDebugLoc());
     PN->replaceAllUsesWith(Conv);
-    RecursivelyDeleteTriviallyDeadInstructions(PN, TLI, MSSAU.get());
+    RecursivelyDeleteTriviallyDeadInstructions(PN, TLI, MSSAU);
   }
 }
 
@@ -2107,10 +2106,10 @@ bool IndVarSimplify::run(Loop *L) {
     Value *V = DeadInsts.pop_back_val();
 
     if (PHINode *PHI = dyn_cast_or_null<PHINode>(V))
-      Changed |= RecursivelyDeleteDeadPHINode(PHI, TLI, MSSAU.get());
+      Changed |= RecursivelyDeleteDeadPHINode(PHI, TLI, MSSAU);
     else if (Instruction *Inst = dyn_cast_or_null<Instruction>(V))
       Changed |=
-          RecursivelyDeleteTriviallyDeadInstructions(Inst, TLI, MSSAU.get());
+          RecursivelyDeleteTriviallyDeadInstructions(Inst, TLI, MSSAU);
   }
 
   // The Rewriter may not be used from this point on.
@@ -2125,7 +2124,7 @@ bool IndVarSimplify::run(Loop *L) {
   Changed |= rewriteFirstIterationLoopExitValues(L);
 
   // Clean up dead instructions.
-  Changed |= DeleteDeadPHIs(L->getHeader(), TLI, MSSAU.get());
+  Changed |= DeleteDeadPHIs(L->getHeader(), TLI, MSSAU);
 
   // Check a post-condition.
   assert(L->isRecursivelyLCSSAForm(*DT, *LI) &&
