@@ -719,6 +719,11 @@ public:
 private:
   StringRef Value;
   StringFormat Format;
+  /// The position this name had among the fields of the record it was last
+  /// looked up in (Record::getValue). Records of the same classes list their
+  /// fields in the same order, so the next lookup usually finds it there.
+  mutable unsigned FieldHint = 0;
+  friend class Record;
 
   explicit StringInit(RecordKeeper &RK, StringRef V, StringFormat Fmt)
       : TypedInit(IK_StringInit, StringRecTy::get(RK)), Value(V), Format(Fmt) {}
@@ -1863,8 +1868,17 @@ public:
   /// Return the field with the given name, or null if there is none. Use
   /// getTemplateArg() to look up template arguments.
   const RecordVal *getValue(const Init *Name) const {
-    for (const RecordVal &Val : Values)
-      if (Val.Name == Name) return &Val;
+    const auto *SI = dyn_cast<StringInit>(Name);
+    if (SI && SI->FieldHint < Values.size() &&
+        Values[SI->FieldHint].Name == Name)
+      return &Values[SI->FieldHint];
+    for (unsigned I = 0, E = Values.size(); I != E; ++I) {
+      if (Values[I].Name == Name) {
+        if (SI)
+          SI->FieldHint = I;
+        return &Values[I];
+      }
+    }
     return nullptr;
   }
 

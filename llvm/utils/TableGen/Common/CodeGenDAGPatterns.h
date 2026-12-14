@@ -1114,7 +1114,12 @@ private:
   unsigned NumScopes = 0;
 
 public:
-  CodeGenDAGPatterns(const RecordKeeper &R);
+  /// \p WithVariants: also add the variants of the patterns (commuted and
+  /// otherwise equivalent forms) to the patterns to match. Instruction flag
+  /// inference only reads the first pattern of each instruction, which is
+  /// never a variant, so a user that only needs the inferred flags can skip
+  /// them.
+  CodeGenDAGPatterns(const RecordKeeper &R, bool WithVariants = true);
 
   CodeGenTarget &getTargetInfo() { return Target; }
   const CodeGenTarget &getTargetInfo() const { return Target; }
