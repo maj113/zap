@@ -3642,7 +3642,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   if (D.CCPrintHeadersFormat && !D.CCGenDiagnostics) {
     CmdArgs.push_back("-header-include-file");
     CmdArgs.push_back(!D.CCPrintHeadersFilename.empty()
-                          ? D.CCPrintHeadersFilename.c_str()
+                          ? D.CCPrintHeadersFilename.data()
                           : "-");
     CmdArgs.push_back("-sys-header-deps");
     CmdArgs.push_back(Args.MakeArgString(
@@ -3704,7 +3704,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   // Pass the path to compiler resource files.
   CmdArgs.push_back("-resource-dir");
-  CmdArgs.push_back(D.ResourceDir.c_str());
+  CmdArgs.push_back(D.ResourceDir.data());
 
   Args.AddLastArg(CmdArgs, options::OPT_working_directory);
 
