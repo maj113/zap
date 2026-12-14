@@ -1028,11 +1028,6 @@ void ASTWriter::writeUnhashedControlBlock(Preprocessor &PP) {
       Record.push_back(HSOpts.SystemHeaderPrefixes[I].IsSystemHeader);
     }
 
-    // VFS overlay files.
-    Record.push_back(HSOpts.VFSOverlayFiles.size());
-    for (StringRef VFSOverlayFile : HSOpts.VFSOverlayFiles)
-      AddString(VFSOverlayFile, Record);
-
     Stream.EmitRecord(HEADER_SEARCH_PATHS, Record);
   }
 
@@ -1394,14 +1389,10 @@ void ASTWriter::WriteInputFiles(SourceManager &SourceMgr) {
     // Emit size/modification time for this file.
     // And whether this file was overridden.
     {
-      SmallString<128> NameAsRequested = Entry.File.getNameAsRequested();
+      // The name as requested; the empty external name that follows it
+      // would be a redirected one.
       SmallString<128> Name = Entry.File.getName();
-
-      PreparePathForOutput(NameAsRequested);
       PreparePathForOutput(Name);
-
-      if (Name == NameAsRequested)
-        Name.clear();
 
       RecordData::value_type Record[] = {
           INPUT_FILE,
@@ -1411,10 +1402,9 @@ void ASTWriter::WriteInputFiles(SourceManager &SourceMgr) {
           Entry.BufferOverridden,
           Entry.IsTransient,
           Entry.IsTopLevel,
-          NameAsRequested.size()};
+          Name.size()};
 
-      Stream.EmitRecordWithBlob(IFAbbrevCode, Record,
-                                (NameAsRequested + Name).str());
+      Stream.EmitRecordWithBlob(IFAbbrevCode, Record, Name);
     }
 
     // Emit content hash for this file.

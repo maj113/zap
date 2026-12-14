@@ -306,58 +306,7 @@ llvm::ErrorOr<FileEntryRef> FileManager::getFileRefImpl(StringRef Filename,
   if (!UFE)
     UFE = &makeFileEntry();
 
-  if (!Status.ExposesExternalVFSPath || Status.getName() == Filename) {
-    // Use the requested name. Set the FileEntry.
-    NamedFileEnt->second = FileEntryRef::MapValue(*UFE, DirInfo);
-  } else {
-    // Name mismatch. We need a redirect. First grab the actual entry we want
-    // to return.
-    //
-    // This redirection logic intentionally leaks the external name of a
-    // redirected file that uses 'use-external-name' in \a
-    // vfs::RedirectionFileSystem. This allows clang to report the external
-    // name to users (in diagnostics) and to tools that don't have access to
-    // the VFS (in debug info and dependency '.d' files).
-    //
-    // FIXME: This is pretty complex and has some very complicated interactions
-    // with the rest of clang. It's also inconsistent with how "real"
-    // filesystems behave and confuses parts of clang expect to see the
-    // name-as-accessed on the \a FileEntryRef.
-    //
-    // A potential plan to remove this is as follows -
-    //   - Update callers such as `HeaderSearch::findUsableModuleForHeader()`
-    //     to explicitly use the `getNameAsRequested()` rather than just using
-    //     `getName()`.
-    //   - Add a `FileManager::getExternalPath` API for explicitly getting the
-    //     remapped external filename when there is one available. Adopt it in
-    //     callers like diagnostics/deps reporting instead of calling
-    //     `getName()` directly.
-    //   - Switch the meaning of `FileEntryRef::getName()` to get the requested
-    //     name, not the external name. Once that sticks, revert callers that
-    //     want the requested name back to calling `getName()`.
-    //   - Update the VFS to always return the requested name. This could also
-    //     return the external name, or just have an API to request it
-    //     lazily. The latter has the benefit of making accesses of the
-    //     external path easily tracked, but may also require extra work than
-    //     just returning up front.
-    //   - (Optionally) Add an API to VFS to get the external filename lazily
-    //     and update `FileManager::getExternalPath()` to use it instead. This
-    //     has the benefit of making such accesses easily tracked, though isn't
-    //     necessarily required (and could cause extra work than just adding to
-    //     eg. `vfs::Status` up front).
-    auto &Redirection =
-        *SeenFileEntries
-             .insert({Status.getName(), FileEntryRef::MapValue(*UFE, DirInfo)})
-             .first;
-    assert(isa<FileEntry *>(Redirection.second->V) &&
-           "filename redirected to a non-canonical filename?");
-    assert(cast<FileEntry *>(Redirection.second->V) == UFE &&
-           "filename from getStatValue() refers to wrong file");
-
-    // Cache the redirection in the previously-inserted entry, still available
-    // in the tentative return value.
-    NamedFileEnt->second = FileEntryRef::MapValue(Redirection, DirInfo);
-  }
+  NamedFileEnt->second = FileEntryRef::MapValue(*UFE, DirInfo);
 
   FileEntryRef ReturnedRef(*NamedFileEnt);
   if (ReusingEntry) { // Already have an entry with this inode, return it.
@@ -406,13 +355,6 @@ llvm::Expected<FileEntryRef> FileManager::getSTDIN() {
   return *STDIN;
 }
 
-void FileManager::trackVFSUsage(bool Active) {
-  FS->visit([Active](llvm::vfs::FileSystem &FileSys) {
-    if (auto *RFS = dyn_cast<llvm::vfs::RedirectingFileSystem>(&FileSys))
-      RFS->setUsageTrackingActive(Active);
-  });
-}
-
 FileEntryRef FileManager::getVirtualFileRef(StringRef Filename, off_t Size,
                                             time_t ModificationTime) {
   ++NumFileLookups;
@@ -420,12 +362,8 @@ FileEntryRef FileManager::getVirtualFileRef(StringRef Filename, off_t Size,
   // See if there is already an entry in the map for an existing file.
   auto &NamedFileEnt = *SeenFileEntries.insert(
       {Filename, std::errc::no_such_file_or_directory}).first;
-  if (NamedFileEnt.second) {
-    FileEntryRef::MapValue Value = *NamedFileEnt.second;
-    if (LLVM_LIKELY(isa<FileEntry *>(Value.V)))
-      return FileEntryRef(NamedFileEnt);
-    return FileEntryRef(*cast<const FileEntryRef::MapEntry *>(Value.V));
-  }
+  if (NamedFileEnt.second)
+    return FileEntryRef(NamedFileEnt);
 
   // We've not seen this before, or the file is cached as non-existent.
   ++NumFileCacheMisses;

@@ -237,7 +237,7 @@ int cc1_main(ArrayRef<const char *> Argv, const char *Argv0, void *MainAddr) {
     auto BypassSandbox = llvm::sys::sandbox::scopedDisable();
     return llvm::vfs::getRealFileSystem();
   }();
-  Clang->createVirtualFileSystem(std::move(VFS), DiagsBuffer);
+  Clang->createVirtualFileSystem(std::move(VFS));
 
   // Create the actual diagnostics engine.
   Clang->createDiagnostics();

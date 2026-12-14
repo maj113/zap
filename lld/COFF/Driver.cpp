@@ -637,25 +637,16 @@ void LinkerDriver::parseDirectives(InputFile *file) {
 // Find file from search paths. You can omit ".obj", this function takes
 // care of that. Note that the returned path is not guaranteed to exist.
 StringRef LinkerDriver::findFile(StringRef filename) {
-  auto getFilename = [this](StringRef filename) -> StringRef {
-    if (ctx.config.vfs)
-      if (auto statOrErr = ctx.config.vfs->status(filename))
-        return saver().save(statOrErr->getName());
-    return filename;
-  };
-
   if (sys::path::is_absolute(filename))
-    return getFilename(filename);
+    return filename;
   bool hasExt = filename.contains('.');
   for (StringRef dir : searchPaths) {
     SmallString<128> path = dir;
     sys::path::append(path, filename);
-    path = SmallString<128>{getFilename(path.str())};
     if (sys::fs::exists(path.str()))
       return saver().save(path.str());
     if (!hasExt) {
       path.append(".obj");
-      path = SmallString<128>{getFilename(path.str())};
       if (sys::fs::exists(path.str()))
         return saver().save(path.str());
     }
@@ -1373,28 +1364,6 @@ std::optional<std::string> getReproduceFile(const opt::InputArgList &args) {
   return std::nullopt;
 }
 
-static std::unique_ptr<llvm::vfs::FileSystem>
-getVFS(COFFLinkerContext &ctx, const opt::InputArgList &args) {
-  using namespace llvm::vfs;
-
-  const opt::Arg *arg = args.getLastArg(OPT_vfsoverlay);
-  if (!arg)
-    return nullptr;
-
-  auto bufOrErr = llvm::MemoryBuffer::getFile(arg->getValue());
-  if (!bufOrErr) {
-    checkError(errorCodeToError(bufOrErr.getError()));
-    return nullptr;
-  }
-
-  if (auto ret = vfs::getVFSFromYAML(std::move(*bufOrErr),
-                                     /*DiagHandler*/ nullptr, arg->getValue()))
-    return ret;
-
-  Err(ctx) << "Invalid vfs overlay";
-  return nullptr;
-}
-
 constexpr const char *saveTempsValues[] = {
     "resolution", "preopt", "internalize", "opt", "precodegen", "prelink"};
 
@@ -1429,7 +1398,6 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     ctx.e.errorLimit = n;
   }
 
-  config->vfs = getVFS(ctx, args);
 
   // Handle --help
   if (args.hasArg(OPT_help)) {

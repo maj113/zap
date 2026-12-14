@@ -61,7 +61,7 @@ static bool skipArgs(const char *Flag, int &SkipNum) {
           .Cases({"-MF", "-MT", "-MQ", "-serialize-diagnostic-file"}, true)
           .Cases({"-o", "-dependency-file"}, true)
           .Cases({"-fdebug-compilation-dir", "-diagnostic-log-file"}, true)
-          .Cases({"-dwarf-debug-flags", "-ivfsoverlay"}, true)
+          .Case("-dwarf-debug-flags", true)
           .Default(false);
   if (ShouldSkip)
     return true;

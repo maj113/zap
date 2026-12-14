@@ -3262,13 +3262,11 @@ def iwithsysroot : JoinedOrSeparate<["-"], "iwithsysroot">, Group<clang_i_Group>
   HelpText<"Add directory to SYSTEM include search path, "
            "absolute paths are relative to -isysroot">, MetaVarName<"<directory>">,
   Visibility<[ClangOption, CC1Option]>;
+// Virtual file system overlays: not supported in Zap.
 def ivfsoverlay : JoinedOrSeparate<["-"], "ivfsoverlay">, Group<clang_i_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Overlay the virtual filesystem described by file over the real file system">;
+  Flags<[Unsupported]>;
 def vfsoverlay : JoinedOrSeparate<["-", "--"], "vfsoverlay">,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Overlay the virtual filesystem described by file over the real file system. "
-           "Additionally, pass this overlay file to the linker if it supports it">;
+  Flags<[Unsupported]>;
 def imultilib : Separate<["-"], "imultilib">;
 def K : Flag<["-"], "K">, Flags<[LinkerInput]>;
 def keep__private__externs : Flag<["-"], "keep_private_externs">;

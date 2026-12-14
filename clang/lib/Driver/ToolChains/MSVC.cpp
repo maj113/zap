@@ -117,8 +117,6 @@ static void respellForLLDLink(const ArgList &Args, ArgStringList &CmdArgs) {
       Respelled.push_back(Value.empty()
                               ? "--nodefaultlib"
                               : Args.MakeArgString("--nodefaultlib=" + Value));
-    } else if (Name == "vfsoverlay") {
-      Respelled.push_back(Args.MakeArgString("--vfsoverlay=" + Value));
     } else if (Name == "dwodir") {
       Respelled.push_back(
           Args.MakeArgString("--plugin-opt=dwo_dir=" + Value));
@@ -265,10 +263,6 @@ void visualstudio::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     Linker = "lld-link";
 
   if (Linker == "lld-link") {
-    for (Arg *A : Args.filtered(options::OPT_vfsoverlay))
-      CmdArgs.push_back(
-          Args.MakeArgString(std::string("/vfsoverlay:") + A->getValue()));
-
     if (TC.isUsingLTO(Args) &&
         Args.hasFlag(options::OPT_gsplit_dwarf, options::OPT_gno_split_dwarf,
                      false))
