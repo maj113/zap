@@ -165,7 +165,7 @@ public:
   using CallRecord = std::pair<std::optional<WeakTrackingVH>, CallGraphNode *>;
 
 public:
-  using CalledFunctionsVector = std::vector<CallRecord>;
+  using CalledFunctionsVector = SmallVector<CallRecord, 0>;
 
   /// Creates a node for the specified function.
   inline CallGraphNode(CallGraph *CG, Function *F) : CG(CG), F(F) {}
@@ -177,8 +177,8 @@ public:
     assert(NumReferences == 0 && "Node deleted while references remain");
   }
 
-  using iterator = std::vector<CallRecord>::iterator;
-  using const_iterator = std::vector<CallRecord>::const_iterator;
+  using iterator = CalledFunctionsVector::iterator;
+  using const_iterator = CalledFunctionsVector::const_iterator;
 
   /// Returns the function that this call graph node represents.
   Function *getFunction() const { return F; }
@@ -238,7 +238,7 @@ private:
   CallGraph *CG;
   Function *F;
 
-  std::vector<CallRecord> CalledFunctions;
+  CalledFunctionsVector CalledFunctions;
 
   /// The number of times that this CallGraphNode occurs in the
   /// CalledFunctions array of this or other CallGraphNodes.
