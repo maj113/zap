@@ -745,9 +745,6 @@ public:
       return SetTypeSpecError();
     return SetTypeSpecType(T, Loc, PrevSpec, DiagID, Rep.get(), Policy);
   }
-  bool SetTypeSpecType(TST T, SourceLocation Loc, const char *&PrevSpec,
-                       unsigned &DiagID, Decl *Rep, bool Owned,
-                       const PrintingPolicy &Policy);
   bool SetTypeSpecType(TST T, SourceLocation TagKwLoc,
                        SourceLocation TagNameLoc, const char *&PrevSpec,
                        unsigned &DiagID, ParsedType Rep,

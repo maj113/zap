@@ -44,9 +44,6 @@ private:
   SmallVector<llvm::IntrusiveRefCntPtr<ExternalSemaSource>, 2> Sources;
 
 public:
-  /// Constructs an empty multiplexing external sema source.
-  MultiplexExternalSemaSource();
-
   /// Constructs a new multiplexing external sema source and appends the
   /// given element to it.
   ///
