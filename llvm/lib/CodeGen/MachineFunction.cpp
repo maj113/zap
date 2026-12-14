@@ -1227,8 +1227,7 @@ const unsigned MachineFunction::DebugOperandMemNumber = 1000000;
 //  MachineJumpTableInfo implementation
 //===----------------------------------------------------------------------===//
 
-MachineJumpTableEntry::MachineJumpTableEntry(
-    const std::vector<MachineBasicBlock *> &MBBs)
+MachineJumpTableEntry::MachineJumpTableEntry(ArrayRef<MachineBasicBlock *> MBBs)
     : MBBs(MBBs), Hotness(MachineFunctionDataHotness::Unknown) {}
 
 /// Return the size of each entry in the jump table.
@@ -1274,7 +1273,7 @@ unsigned MachineJumpTableInfo::getEntryAlignment(const DataLayout &TD) const {
 
 /// Create a new jump table entry in the jump table info.
 unsigned MachineJumpTableInfo::createJumpTableIndex(
-                               const std::vector<MachineBasicBlock*> &DestBBs) {
+    ArrayRef<MachineBasicBlock *> DestBBs) {
   assert(!DestBBs.empty() && "Cannot create an empty jump table!");
   JumpTables.push_back(MachineJumpTableEntry(DestBBs));
   return JumpTables.size()-1;
