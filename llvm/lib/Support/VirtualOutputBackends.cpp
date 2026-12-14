@@ -17,6 +17,7 @@
 
 #include "llvm/Support/VirtualOutputBackends.h"
 #include "llvm/ADT/ScopeExit.h"
+#include "llvm/Support/DeferredObject.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/IOSandbox.h"
 #include "llvm/Support/LockFileManager.h"
@@ -82,7 +83,7 @@ public:
   bool DeleteOnClose = false;
   int DirectFD = -1;
   std::optional<raw_fd_ostream> FileOS;
-  std::optional<buffer_ostream> BufferOS;
+  DeferredObject<buffer_ostream> BufferOS;
 };
 } // end namespace
 
