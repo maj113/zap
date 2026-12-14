@@ -57,7 +57,6 @@
 #include "llvm/Support/TarWriter.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Host.h"
-#include <cstdlib> // ::getenv
 #include <memory>
 #include <optional>
 #include <string>
