@@ -15,7 +15,7 @@ android-arm64/debug-O0:smoke	8536 cd03c66318ab3615
 android-arm64/debug-O2:smoke	10680 0f8acea455355a8d
 android-arm64/debug-O2:varargs0.o	14992 59f72d327ecde129
 android-arm64/eh:classes0.o	7192 d2c89812a90ee02d
-android-arm64/lto:smoke	4360 b3bd3396386e57e2
+android-arm64/lto:smoke	4320 5439f7c25a129248
 android-arm64/shared:lib.o	1248 c13feb57d7fabeab
 android-arm64/shared:libsmoke.so	2632 26eeae25f4261607
 android-arm64/shared:main.o	3888 9a9596ab072bed14
@@ -46,7 +46,7 @@ linux-arm64/debug-O0:smoke	8688 abe034ce75ad1144
 linux-arm64/debug-O2:smoke	9648 2b311885919f07f0
 linux-arm64/debug-O2:varargs0.o	13472 fa2a678ae8035b2e
 linux-arm64/eh:classes0.o	6952 58c9a9a5d6195e57
-linux-arm64/lto:smoke	4032 015f22b2f45d18d0
+linux-arm64/lto:smoke	3984 04ed0f0a0c7a0e6d
 linux-arm64/shared:lib.o	1032 3d9de86e3ae3347c
 linux-arm64/shared:libsmoke.so	2328 718aa92de848f044
 linux-arm64/shared:main.o	3672 45ba45807f92f033
@@ -87,7 +87,7 @@ linux-x64/debug-O2:smoke	10896 f3ef5ee636f49ae8
 linux-x64/debug-O2:varargs0.o	14592 7684abb00ccbaaed
 linux-x64/eh:classes0.o	8696 8ead5842c964796c
 linux-x64/lto:run	0 sum 11393\npoly 6625555501703533133\npair.a 1024\npair.b -11\npair.d*1000 44750\nfnv%1000003 657090\ndiv -301\n
-linux-x64/lto:smoke	7552 6ce3958021d76f14
+linux-x64/lto:smoke	7712 ba92b77171b9d89b
 linux-x64/shared:lib.o	912 0e88458cb58fb17c
 linux-x64/shared:libsmoke.so	2272 b681d83fa44c2118
 linux-x64/shared:main.o	4992 807fea0f6a873db8
@@ -125,7 +125,7 @@ mac-arm64/debug-O0:smoke	17792 0dc5acbf9aaf9284
 mac-arm64/debug-O2:smoke	17456 6e70e9d6418bb094
 mac-arm64/debug-O2:varargs0.o	9896 98103de644cc2e7a
 mac-arm64/eh:classes0.o	4472 eff0ab652c706734
-mac-arm64/lto:smoke	17024 1336cd1d92a26690
+mac-arm64/lto:smoke	17024 f9c4332f621427cc
 mac-arm64/shared:lib.o	640 9ebe9de6763b751b
 mac-arm64/shared:libsmoke.dylib	33392 b7b99becf59b2e84
 mac-arm64/shared:main.o	2712 d1352a1553f4137f
@@ -154,7 +154,7 @@ mac-x64/debug-O0:smoke	5224 6e8ff1f96516447a
 mac-x64/debug-O2:smoke	4808 d52f56837e6c3349
 mac-x64/debug-O2:varargs0.o	12632 66fdfc25424ec142
 mac-x64/eh:classes0.o	6344 71eec8d7dc0516fe
-mac-x64/lto:smoke	8512 4cafacb5d4e4447c
+mac-x64/lto:smoke	8512 1331c607360a7ee1
 mac-x64/shared:lib.o	584 f23124956d591952
 mac-x64/shared:libsmoke.dylib	8392 d741eee7718739f2
 mac-x64/shared:main.o	3896 d1aba6f7c0363bd8
@@ -183,7 +183,7 @@ win-arm64/debug-O0:smoke.exe	3584 819628ed03904302
 win-arm64/debug-O2:smoke.exe	2560 f5a94cfc7b253db2
 win-arm64/debug-O2:varargs0.o	6758 0b5a60c02d6a8e16
 win-arm64/eh:classes0.o	5437 729e67766e5df350
-win-arm64/lto:smoke.exe	3584 32859e1c2a60f552
+win-arm64/lto:smoke.exe	3584 83ee290a3365f5d6
 win-arm64/seh:seh0.o	2394 0b35de6de3f3cf82
 win-arm64/shared:lib.o	879 a3ff45c9b39698c7
 win-arm64/shared:main.o	2486 184cc56174ccbb47
@@ -223,7 +223,7 @@ win-x64/eh:classes0.o	9360 850b5a48f7e10492
 win-x64/eh:run	0 ctors 254\nareas 38\nring 510\ncaught 42\ndestroyed 7\n
 win-x64/eh:smoke.exe	566784 7b9b557a677daea0
 win-x64/lto:run	0 sum 11393\npoly 6625555501703533133\npair.a 1024\npair.b -11\npair.d*1000 44750\nfnv%1000003 657090\ndiv -301\n
-win-x64/lto:smoke.exe	567808 fe5c449a76f57625
+win-x64/lto:smoke.exe	567808 885569420a3fa865
 win-x64/seh:run	0 result 3\nfinally 1\n
 win-x64/seh:seh0.o	2787 0eb63ec5534e974f
 win-x64/seh:smoke.exe	564736 b0aeea4d4cdeebce
