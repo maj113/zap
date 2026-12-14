@@ -56,10 +56,10 @@ flags instrument:/clang:-fprofile-instr-generate=${tree}/profiles/%7m.profraw
 # walked, and crash recovery unwinds again) and the release's section folding, without the branch relaxation (lld-link
 # refuses it with /DEBUG)
 flags trace:/clang:-ftime-trace trace:/clang:-ftime-trace-granularity=100 debuginfo:/Z7
-# The links (every program is CRT: the entry mainCRTStartup, the shipped programs' from Entry.cpp, linked with
-# /NODEFAULTLIB, so no C runtime library is searched; the TableGen programs' the C runtime's): rpmalloc replaces the
-# allocator (-INCLUDE:malloc), the fork's code generation and lld's branch relaxation, a 10 MB stack. --option profile
-# links without the relaxation, as the PGO releases since toolchain-2026.12.10 do: lld-link orders the functions by the
+# The links (every program is CRT: the entry mainCRTStartup, Entry.cpp's, linked with /NODEFAULTLIB, so no C runtime
+# library is searched; an instrumented build's the C runtime's, profile.txt): rpmalloc replaces the allocator
+# (-INCLUDE:malloc), the fork's code generation and lld's branch relaxation, a 10 MB stack. --option profile links
+# without the relaxation, as the PGO releases since toolchain-2026.12.10 do: lld-link orders the functions by the
 # profile's call graph, and refuses the relaxation with an explicit function order.
 link -INCLUDE:malloc /mllvm:-enable-ipra /mllvm:-x86-ipra-nocsr=false /mllvm:-x86-function-alignment=1
     /mllvm:-x86-internal-cc /mllvm:-align-loops=1 !debuginfo:!profile:/OPT:LLDBRANCHRELAX /INCREMENTAL:NO
