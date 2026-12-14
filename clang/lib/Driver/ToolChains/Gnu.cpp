@@ -1357,13 +1357,6 @@ void Generic_GCC::AddMultilibPaths(const Driver &D,
     const std::string &LibPath =
         std::string(GCCInstallation.getParentLibPath());
 
-    // Sourcery CodeBench MIPS toolchain holds some libraries under
-    // a biarch-like suffix of the GCC installation.
-    if (const auto &PathsCallback =
-            GCCInstallation.getMultilibs().filePathsCallback())
-      for (const auto &Path : PathsCallback(GCCMultilib))
-        addPathIfExists(D, GCCInstallation.getInstallPath() + Path, Paths);
-
     // Add lib/gcc/$triple/$version, with an optional /multilib suffix.
     addPathIfExists(
         D, GCCInstallation.getInstallPath() + GCCMultilib.gccSuffix(), Paths);
@@ -1436,13 +1429,6 @@ void Generic_GCC::AddMultilibIncludeArgs(const ArgList &DriverArgs,
   ToolChain::addSystemInclude(DriverArgs, CC1Args,
                               Twine(LibPath) + "/../" + GCCTriple.str() +
                                   "/include");
-
-  const auto &Callback = GCCInstallation.getMultilibs().includeDirsCallback();
-  if (Callback) {
-    for (const auto &Path : Callback(GCCInstallation.getMultilib()))
-      addExternCSystemIncludeIfExists(DriverArgs, CC1Args,
-                                      GCCInstallation.getInstallPath() + Path);
-  }
 }
 
 void Generic_GCC::AddClangCXXStdlibIncludeArgs(const ArgList &DriverArgs,
