@@ -66,7 +66,6 @@
 #include <string>
 #include <system_error>
 #include <utility>
-#include <vector>
 
 using namespace llvm;
 using namespace lowertypetests;
@@ -115,10 +114,10 @@ void GlobalLayoutBuilder::addFragment(const std::set<uint64_t> &F) {
 
   // Create a new fragment to hold the layout for F.
   Fragments.emplace_back();
-  std::vector<uint64_t> &Fragment = Fragments.back();
+  SmallVector<uint64_t> &Fragment = Fragments.back();
   uint64_t FragmentIndex = Fragments.size() - 1;
 
-  std::vector<std::vector<uint64_t>> SubFragments;
+  SmallVector<SmallVector<uint64_t>> SubFragments;
   for (auto ObjIndex : F) {
     uint64_t OldFragmentIndex = FragmentMap[ObjIndex];
     if (OldFragmentIndex == 0) {
@@ -143,8 +142,8 @@ void GlobalLayoutBuilder::addFragment(const std::set<uint64_t> &F) {
     FragmentMap[ObjIndex] = FragmentIndex;
 }
 
-const std::vector<uint64_t> &GlobalLayoutBuilder::build() {
-  std::vector<uint64_t> Layout;
+const SmallVector<uint64_t> &GlobalLayoutBuilder::build() {
+  SmallVector<uint64_t> Layout;
   Layout.reserve(FragmentMap.size());
   for (auto &&F : Fragments)
     llvm::append_range(Layout, F);
@@ -243,8 +242,8 @@ private:
 struct ScopedSaveAliaseesAndUsed {
   Module &M;
   SmallVector<GlobalValue *, 4> Used, CompilerUsed;
-  std::vector<std::pair<GlobalAlias *, Function *>> FunctionAliases;
-  std::vector<std::pair<GlobalIFunc *, Function *>> ResolverIFuncs;
+  SmallVector<std::pair<GlobalAlias *, Function *>> FunctionAliases;
+  SmallVector<std::pair<GlobalIFunc *, Function *>> ResolverIFuncs;
 
   // This function only removes functions from llvm.used and llvm.compiler.used.
   // We cannot remove global variables because they need to follow RAUW, as
@@ -327,7 +326,7 @@ class LowerTypeTestsModule {
   IntegerType *IntPtrTy = M.getDataLayout().getIntPtrType(M.getContext(), 0);
 
   // Mapping from type identifiers to the call sites that test them.
-  DenseMap<Metadata *, std::vector<CallInst *>> TypeIdUsers;
+  DenseMap<Metadata *, SmallVector<CallInst *>> TypeIdUsers;
 
   /// This structure describes how to lower type tests for a particular type
   /// identifier, built from the global analysis.
@@ -363,7 +362,7 @@ class LowerTypeTestsModule {
     Constant *InlineBits;
   };
 
-  std::vector<ByteArrayInfo> ByteArrayInfos;
+  SmallVector<ByteArrayInfo> ByteArrayInfos;
 
   ByteArrayInfo *createByteArray(const BitSetInfo &BSI);
   void allocateByteArrays();
@@ -437,7 +436,7 @@ void LowerTypeTestsModule::allocateByteArrays() {
                       return BAI1.BitSize > BAI2.BitSize;
                     });
 
-  std::vector<uint64_t> ByteArrayOffsets(ByteArrayInfos.size());
+  SmallVector<uint64_t> ByteArrayOffsets(ByteArrayInfos.size());
 
   ByteArrayBuilder BAB;
   for (unsigned I = 0; I != ByteArrayInfos.size(); ++I) {
@@ -631,7 +630,7 @@ void LowerTypeTestsModule::buildBitSetsFromGlobalVariables(
   // contents of the referenced globals and whose odd-indexed elements contain
   // any padding required to align the next element to the next power of 2 plus
   // any additional padding required to meet its alignment requirements.
-  std::vector<Constant *> GlobalInits;
+  SmallVector<Constant *> GlobalInits;
   const DataLayout &DL = M.getDataLayout();
   DenseMap<GlobalTypeMember *, uint64_t> GlobalLayout;
   Align MaxAlign;
@@ -808,7 +807,7 @@ void LowerTypeTestsModule::buildBitSetsFromDisjointSet(
 
   // For each type identifier, build a set of indices that refer to members of
   // the type identifier.
-  std::vector<std::set<uint64_t>> TypeMembers(TypeIds.size());
+  SmallVector<std::set<uint64_t>> TypeMembers(TypeIds.size());
   unsigned GlobalIndex = 0;
   DenseMap<GlobalTypeMember *, uint64_t> GlobalIndices;
   for (GlobalTypeMember *GTM : Globals) {
@@ -847,7 +846,7 @@ void LowerTypeTestsModule::buildBitSetsFromDisjointSet(
     GLB.addFragment(MemSet);
 
   // Build a vector of globals with the computed layout.
-  std::vector<GlobalTypeMember *> OrderedGTMs(Globals.size());
+  SmallVector<GlobalTypeMember *> OrderedGTMs(Globals.size());
   auto OGTMI = OrderedGTMs.begin();
   for (uint64_t Offset : GLB.build()) {
     if (IsGlobalSet != isa<GlobalVariable>(Globals[Offset]->getGlobal()))
@@ -937,7 +936,7 @@ bool LowerTypeTestsModule::lower() {
   BumpPtrAllocator Alloc;
   struct TIInfo {
     unsigned UniqueId;
-    std::vector<GlobalTypeMember *> RefGlobals;
+    SmallVector<GlobalTypeMember *> RefGlobals;
   };
   DenseMap<Metadata *, TIInfo> TypeIdInfo;
   unsigned CurUniqueId = 0;
@@ -966,7 +965,7 @@ bool LowerTypeTestsModule::lower() {
     }
   }
 
-  auto AddTypeIdUse = [&](Metadata *TypeId) -> std::vector<CallInst *> & {
+  auto AddTypeIdUse = [&](Metadata *TypeId) -> SmallVector<CallInst *> & {
     // Add the call site to the list of call sites for this type identifier. We
     // also use TypeIdUsers to keep track of whether we have seen this type
     // identifier before. If we have, we don't need to re-add the referenced
@@ -1021,7 +1020,7 @@ bool LowerTypeTestsModule::lower() {
 
       auto CI = cast<CallInst>(U.getUser());
 
-      std::vector<GlobalTypeMember *> Targets;
+      SmallVector<GlobalTypeMember *> Targets;
       if (CI->arg_size() % 2 != 1)
         report_fatal_error("number of arguments should be odd");
 
@@ -1066,9 +1065,9 @@ bool LowerTypeTestsModule::lower() {
         continue;
 
       // Build the list of type identifiers in this disjoint set.
-      std::vector<Metadata *> TypeIds;
-      std::vector<GlobalTypeMember *> Globals;
-      std::vector<ICallBranchFunnel *> ICallBranchFunnels;
+      SmallVector<Metadata *> TypeIds;
+      SmallVector<GlobalTypeMember *> Globals;
+      SmallVector<ICallBranchFunnel *> ICallBranchFunnels;
       for (auto M : GlobalClasses.members(*C)) {
         if (isa<Metadata *>(M))
           TypeIds.push_back(cast<Metadata *>(M));
