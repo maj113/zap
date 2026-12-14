@@ -17,8 +17,9 @@ objects LLVMSupportBlake3 llvm/lib/Support/BLAKE3/ blake3.c blake3_dispatch.c bl
 # The shipped programs' start and runtime (the TableGen programs keep the C runtime's): on Windows the entry point,
 # exit, abort and errno; on Linux _start, the C++ runtime of libstdc++ and compiler-rt's 128-bit division and
 # processor model (libgcc's), so that they link only libc.so.6
-objects LLVMSupportEntry llvm/lib/Support/ Entry linux:LinuxRuntime compiler-rt/lib/builtins/ linux:udivmodti4.c
-    linux:udivti3.c linux:cpu_model/x86.c INCLUDES compiler-rt/lib/builtins
+objects LLVMSupportEntry llvm/lib/Support/ !instrument:Entry linux:!instrument:LinuxRuntime compiler-rt/lib/builtins/
+    linux:!instrument:udivmodti4.c linux:!instrument:udivti3.c linux:!instrument:cpu_model/x86.c
+    INCLUDES compiler-rt/lib/builtins
 library LLVMSupport llvm/lib/Support/ ABIBreak APFixedPoint APFloat APInt APSInt AArch64AttributeParser
     AArch64BuildAttributes AllocToken Allocator Arena Base64 BackendOptions BalancedPartitioning BinaryStreamError
     BinaryStreamReader BinaryStreamRef BinaryStreamWriter BlockFrequency BranchProbability BuryPointer
@@ -321,7 +322,8 @@ program llvm-profdata CRT llvm/tools/llvm-profdata/ llvm-profdata ${generated}/l
     llvm_tables OBJECTS LLVMSupportEntry RESOURCE -DRC_FILE_VERSION=\"0\" -DRC_INTERNAL_NAME=\"llvm-profdata\"
     -DRC_PRODUCT_NAME=\"LLVM\"
     -DRC_PRODUCT_VERSION=\"0\" -DRC_VERSION_FIELD_1=24 -DRC_VERSION_FIELD_2=0 -DRC_VERSION_FIELD_3=0
-    -DRC_VERSION_FIELD_4=0 LINK windows:/NODEFAULTLIB linux:-nostdlib linux:-l:libc.so.6
+    -DRC_VERSION_FIELD_4=0 LINK windows:/NODEFAULTLIB
+    linux:!instrument:-nostdlib linux:!instrument:-l:libc.so.6
     linux:-Wl,-rpath,$ORIGIN/../lib:$ORIGIN/../lib/x86_64-unknown-linux-gnu: OUTPUT
     toolchain/bin/llvm-profdata LIBS LLVMObject LLVMProfileData LLVMSupport linux:LLVMObject LLVMIRReader
     LLVMBitReader LLVMBitstreamReader LLVMMCParser LLVMMC LLVMDebugInfoDWARFLowLevel LLVMCore LLVMBinaryFormat
@@ -345,7 +347,8 @@ program llvm-ar CRT llvm/tools/llvm-ar/ llvm-ar ${generated}/llvm/tools/llvm-ar/
     INCLUDES ${generated}/llvm/tools/llvm-ar llvm/tools/llvm-ar DEPENDS llvm_tables
     x86_tables aarch64_tables OBJECTS LLVMSupportEntry RESOURCE -DRC_FILE_VERSION=\"0\" -DRC_INTERNAL_NAME=\"llvm-ar\"
     -DRC_PRODUCT_NAME=\"LLVM\" -DRC_PRODUCT_VERSION=\"0\" -DRC_VERSION_FIELD_1=24 -DRC_VERSION_FIELD_2=0
-    -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 LINK windows:/NODEFAULTLIB linux:-nostdlib linux:-l:libc.so.6
+    -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 LINK windows:/NODEFAULTLIB
+    linux:!instrument:-nostdlib linux:!instrument:-l:libc.so.6
     linux:-Wl,-rpath,$ORIGIN/../lib:$ORIGIN/../lib/x86_64-unknown-linux-gnu: OUTPUT toolchain/bin/llvm-ar LIBS
     LLVMX86AsmParser LLVMAArch64AsmParser LLVMX86Desc LLVMAArch64Desc LLVMX86Info LLVMAArch64Info LLVMBinaryFormat
     LLVMCore LLVMObject LLVMSupport LLVMTargetParser LLVMAArch64Utils LLVMCodeGenTypes LLVMMCParser LLVMMC
