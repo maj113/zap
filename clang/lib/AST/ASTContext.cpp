@@ -556,8 +556,8 @@ ASTContext::getCanonicalTemplateTemplateParmDecl(
 }
 
 TargetCXXABI::Kind ASTContext::getCXXABIKind() const {
-  auto Kind = getTargetInfo().getCXXABI().getKind();
-  return getLangOpts().CXXABI.value_or(Kind);
+  const LangOptions &LO = getLangOpts();
+  return LO.HasCXXABI ? LO.CXXABI : getTargetInfo().getCXXABI().getKind();
 }
 
 CXXABI *ASTContext::createCXXABI(const TargetInfo &T) {

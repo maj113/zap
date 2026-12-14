@@ -1300,8 +1300,6 @@ void CodeGenModule::Release() {
     getModule().addModuleFlag(llvm::Module::Error, "MaxTLSAlign",
                               getContext().getTargetInfo().getMaxTLSAlign());
 
-  EmitBackendOptionsMetadata(getCodeGenOpts());
-
   // Set visibility from DLL storage class
   // We do this at the end of LLVM IR generation; after any operation
   // that might affect the DLL storage class or the visibility, and
@@ -1331,21 +1329,6 @@ void CodeGenModule::Release() {
       ErrnoTBAAMD->addOperand(StructTagNode);
     }
   }
-}
-
-void CodeGenModule::EmitBackendOptionsMetadata(
-    const CodeGenOptions &CodeGenOpts) {
-  // Set AllocToken configuration for backend pipeline.
-  if (LangOpts.AllocTokenMode) {
-    StringRef S = llvm::getAllocTokenModeAsString(*LangOpts.AllocTokenMode);
-    getModule().addModuleFlag(llvm::Module::Error, "alloc-token-mode",
-                              llvm::MDString::get(VMContext, S));
-  }
-  if (LangOpts.AllocTokenMax)
-    getModule().addModuleFlag(
-        llvm::Module::Error, "alloc-token-max",
-        llvm::ConstantInt::get(llvm::Type::getInt64Ty(VMContext),
-                               *LangOpts.AllocTokenMax));
 }
 
 void CodeGenModule::UpdateCompletedType(const TagDecl *TD) {
