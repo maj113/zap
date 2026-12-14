@@ -64,20 +64,6 @@ void MachObjectWriter::setAssembler(MCAssembler *Asm) {
   TargetObjectWriter->setAssembler(Asm);
 }
 
-bool MachObjectWriter::doesSymbolRequireExternRelocation(const MCSymbol &S) {
-  // Undefined symbols are always extern.
-  if (S.isUndefined())
-    return true;
-
-  // References to weak definitions require external relocation entries; the
-  // definition may not always be the one in the same object file.
-  if (static_cast<const MCSymbolMachO &>(S).isWeakDefinition())
-    return true;
-
-  // Otherwise, we can use an internal relocation.
-  return false;
-}
-
 bool MachObjectWriter::
 MachSymbolData::operator<(const MachSymbolData &RHS) const {
   return Symbol->getName() < RHS.Symbol->getName();
