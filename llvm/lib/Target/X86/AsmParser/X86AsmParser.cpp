@@ -2026,7 +2026,7 @@ bool X86AsmParser::parseCFlagsOp(OperandVector &Operands) {
     return Error(Tok.getLoc(), "Expected { at this point");
   Parser.Lex(); // Eat "{"
   Tok = Parser.getTok();
-  if (Tok.getIdentifier().lower() != "dfv")
+  if (!Tok.getIdentifier().equals_insensitive("dfv"))
     return Error(Tok.getLoc(), "Expected dfv at this point");
   Parser.Lex(); // Eat "dfv"
   Tok = Parser.getTok();
@@ -2046,11 +2046,11 @@ bool X86AsmParser::parseCFlagsOp(OperandVector &Operands) {
   unsigned CFlags = 0;
   for (unsigned I = 0; I < 4; ++I) {
     Tok = Parser.getTok();
-    unsigned CFlag = StringSwitch<unsigned>(Tok.getIdentifier().lower())
-                         .Case("of", 0x8)
-                         .Case("sf", 0x4)
-                         .Case("zf", 0x2)
-                         .Case("cf", 0x1)
+    unsigned CFlag = StringSwitch<unsigned>(Tok.getIdentifier())
+                         .CaseLower("of", 0x8)
+                         .CaseLower("sf", 0x4)
+                         .CaseLower("zf", 0x2)
+                         .CaseLower("cf", 0x1)
                          .Default(~0U);
     if (CFlag == ~0U)
       return Error(Tok.getLoc(), "Invalid conditional flags");
@@ -2848,29 +2848,30 @@ bool X86AsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
     if (Name == "{") {
       if (getLexer().isNot(AsmToken::Identifier))
         return Error(Parser.getTok().getLoc(), "Unexpected token after '{'");
-      std::string Prefix = Parser.getTok().getString().lower();
+      // The prefix stays valid after Lex: it points into the source buffer.
+      StringRef Prefix = Parser.getTok().getString();
       Parser.Lex(); // Eat identifier.
       if (getLexer().isNot(AsmToken::RCurly))
         return Error(Parser.getTok().getLoc(), "Expected '}'");
       Parser.Lex(); // Eat curly.
 
-      if (Prefix == "rex")
+      if (Prefix.equals_insensitive("rex"))
         ForcedOpcodePrefix = OpcodePrefix_REX;
-      else if (Prefix == "rex2")
+      else if (Prefix.equals_insensitive("rex2"))
         ForcedOpcodePrefix = OpcodePrefix_REX2;
-      else if (Prefix == "vex")
+      else if (Prefix.equals_insensitive("vex"))
         ForcedOpcodePrefix = OpcodePrefix_VEX;
-      else if (Prefix == "vex2")
+      else if (Prefix.equals_insensitive("vex2"))
         ForcedOpcodePrefix = OpcodePrefix_VEX2;
-      else if (Prefix == "vex3")
+      else if (Prefix.equals_insensitive("vex3"))
         ForcedOpcodePrefix = OpcodePrefix_VEX3;
-      else if (Prefix == "evex")
+      else if (Prefix.equals_insensitive("evex"))
         ForcedOpcodePrefix = OpcodePrefix_EVEX;
-      else if (Prefix == "disp8")
+      else if (Prefix.equals_insensitive("disp8"))
         ForcedDispEncoding = DispEncoding_Disp8;
-      else if (Prefix == "disp32")
+      else if (Prefix.equals_insensitive("disp32"))
         ForcedDispEncoding = DispEncoding_Disp32;
-      else if (Prefix == "nf")
+      else if (Prefix.equals_insensitive("nf"))
         ForcedNoFlag = true;
       else
         return Error(NameLoc, "unknown prefix");
@@ -3105,15 +3106,15 @@ bool X86AsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
 
   auto isLockRepeatNtPrefix = [](StringRef N) {
     return StringSwitch<bool>(N)
-        .Cases({"lock", "rep", "repe", "repz", "repne", "repnz", "notrack"},
-               true)
+        .CasesLower(
+            {"lock", "rep", "repe", "repz", "repne", "repnz", "notrack"}, true)
         .Default(false);
   };
 
   bool CurlyAsEndOfStatement = false;
 
   unsigned Flags = X86::IP_NO_PREFIX;
-  while (isLockRepeatNtPrefix(Name.lower())) {
+  while (isLockRepeatNtPrefix(Name)) {
     unsigned Prefix =
         StringSwitch<unsigned>(Name)
             .Case("lock", X86::IP_HAS_LOCK)

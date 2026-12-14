@@ -8676,9 +8676,9 @@ bool X86InstrInfo::unfoldMemoryOperand(
   const TargetRegisterInfo &TRI = *MF.getSubtarget().getRegisterInfo();
   const TargetRegisterClass *RC = getRegClass(MCID, Index);
   unsigned NumDefs = MCID.NumDefs;
-  std::vector<SDValue> AddrOps;
-  std::vector<SDValue> BeforeOps;
-  std::vector<SDValue> AfterOps;
+  SmallVector<SDValue, 8> AddrOps;
+  SmallVector<SDValue, 8> BeforeOps;
+  SmallVector<SDValue, 4> AfterOps;
   SDLoc dl(N);
   unsigned NumOps = N->getNumOperands();
   for (unsigned i = 0; i != NumOps - 1; ++i) {
@@ -8722,7 +8722,7 @@ bool X86InstrInfo::unfoldMemoryOperand(
   }
 
   // Emit the data processing instruction.
-  std::vector<EVT> VTs;
+  SmallVector<EVT, 4> VTs;
   const TargetRegisterClass *DstRC = nullptr;
   if (MCID.getNumDefs() > 0) {
     DstRC = getRegClass(MCID, 0);
