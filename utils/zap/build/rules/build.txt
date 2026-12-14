@@ -195,6 +195,9 @@ options -I${source}/libc -I${source}/third-party/core-math windows:!selfhost:/fp
 # --option debuginfo's unwind tables (config.h's LLVM_PE_NO_UNWIND_TABLES is 1 unless defined, so the source leaves
 # the PCH, built without the definition)
 options windows:debuginfo:-DLLVM_PE_NO_UNWIND_TABLES=0 FILES llvm/lib/Support/CrashRecoveryContext
+# Startup.cpp defines the image's TLS directory (_tls_used, _tls_index), which only the linker and the code generator's
+# thread-local sequences name: as bitcode, LTO would drop it. Machine code, as the C runtime's own tlssup.obj
+options windows:lto_thin,lto_full:-fno-lto FILES llvm/lib/Support/Startup
 precompile LLVMCodeGen llvm/CodeGen/pch.h TARGETS lldCommon LLVMSelectionDAG LLVMAsmPrinter LLVMX86CodeGen LLVMLTO
     LLVMAArch64CodeGen clang clang-objects
 # clangCodeGenUtils parses clang's AST in every file: its own PCH of the AST's and IR's
