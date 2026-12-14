@@ -374,7 +374,7 @@ visitCmpBlock(Value *const Val, BasicBlock *const Block,
   return BCECmpBlock(std::move(*Result), Block, BlockInsts);
 }
 
-static inline void enqueueBlock(std::vector<BCECmpBlock> &Comparisons,
+static inline void enqueueBlock(SmallVectorImpl<BCECmpBlock> &Comparisons,
                                 BCECmpBlock &&Comparison) {
   Comparison.OrigOrder = Comparisons.size();
   Comparisons.push_back(std::move(Comparison));
@@ -386,7 +386,7 @@ class BCECmpChain {
 public:
   using ContiguousBlocks = std::vector<BCECmpBlock>;
 
-  BCECmpChain(const std::vector<BasicBlock *> &Blocks, PHINode &Phi,
+  BCECmpChain(ArrayRef<BasicBlock *> Blocks, PHINode &Phi,
               AliasAnalysis &AA);
 
   bool isDereferenceable();
@@ -402,7 +402,7 @@ public:
 private:
   PHINode &Phi_;
   // The list of all blocks in the chain, grouped by contiguity.
-  std::vector<ContiguousBlocks> MergedBlocks_;
+  SmallVector<ContiguousBlocks, 4> MergedBlocks_;
   // The original entry block (before sorting);
   BasicBlock *EntryBlock_;
   // The instruction before which the entry block needs to be split (or null
@@ -427,9 +427,9 @@ static unsigned getMinOrigOrder(const BCECmpChain::ContiguousBlocks &Blocks) {
 
 /// Given a chain of comparison blocks, groups the blocks into contiguous
 /// ranges that can be merged together into a single comparison.
-static std::vector<BCECmpChain::ContiguousBlocks>
-mergeBlocks(std::vector<BCECmpBlock> &&Blocks) {
-  std::vector<BCECmpChain::ContiguousBlocks> MergedBlocks;
+static SmallVector<BCECmpChain::ContiguousBlocks, 4>
+mergeBlocks(SmallVector<BCECmpBlock, 8> &&Blocks) {
+  SmallVector<BCECmpChain::ContiguousBlocks, 4> MergedBlocks;
 
   // Sort to detect continuous offsets.
   llvm::sort(Blocks,
@@ -457,12 +457,12 @@ mergeBlocks(std::vector<BCECmpBlock> &&Blocks) {
   return MergedBlocks;
 }
 
-BCECmpChain::BCECmpChain(const std::vector<BasicBlock *> &Blocks, PHINode &Phi,
+BCECmpChain::BCECmpChain(ArrayRef<BasicBlock *> Blocks, PHINode &Phi,
                          AliasAnalysis &AA)
     : Phi_(Phi) {
   assert(!Blocks.empty() && "a chain should have at least one block");
   // Now look inside blocks to check for BCE comparisons.
-  std::vector<BCECmpBlock> Comparisons;
+  SmallVector<BCECmpBlock, 8> Comparisons;
   BaseIdentifier BaseId;
   for (BasicBlock *const Block : Blocks) {
     assert(Block && "invalid block");
@@ -787,10 +787,10 @@ bool BCECmpChain::simplify(const TargetLibraryInfo &TLI, AliasAnalysis &AA,
   return true;
 }
 
-static std::vector<BasicBlock *>
+static SmallVector<BasicBlock *, 8>
 getOrderedBlocks(PHINode &Phi, BasicBlock *const LastBlock, int NumBlocks) {
   // Walk up from the last block to find other blocks.
-  std::vector<BasicBlock *> Blocks(NumBlocks);
+  SmallVector<BasicBlock *, 8> Blocks(NumBlocks);
   assert(LastBlock && "invalid last block");
   BasicBlock *CurBlock = LastBlock;
   for (int BlockIndex = NumBlocks - 1; BlockIndex > 0; --BlockIndex) {
