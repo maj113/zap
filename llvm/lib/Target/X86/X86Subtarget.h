@@ -20,7 +20,6 @@
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/CallingConv.h"
 #include "llvm/TargetParser/Triple.h"
-#include <bitset>
 #include <climits>
 #include <cstdint>
 #include <memory>
@@ -65,7 +64,7 @@ class X86Subtarget final : public X86GenSubtargetInfo {
   bool ATTRIBUTE = DEFAULT;
 #include "X86GenSubtargetInfo.inc"
   /// ReservedRReg R#i is not available as a general purpose register.
-  std::bitset<X86::NUM_TARGET_REGS> ReservedRReg;
+  bool ReservedRReg[X86::NUM_TARGET_REGS] = {};
 
   /// The minimum alignment known to hold of the stack frame on
   /// entry to the function and which must be maintained by every function.

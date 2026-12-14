@@ -299,7 +299,8 @@ public:
   }
 
   /// Return the list of processor features currently enabled.
-  std::vector<const SubtargetFeatureKV *> getEnabledProcessorFeatures() const;
+  SmallVector<const SubtargetFeatureKV *, 0>
+  getEnabledProcessorFeatures() const;
 
   /// HwMode IDs are stored and accessed in a bit set format, enabling
   /// users to efficiently retrieve specific IDs, such as the RegInfo

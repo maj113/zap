@@ -16,6 +16,7 @@
 
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/Bitset.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
@@ -249,7 +250,7 @@ struct Alias {
 LLVM_ABI const ExtensionInfo &getExtensionByID(ArchExtKind(ExtID));
 
 LLVM_ABI bool getExtensionFeatures(const AArch64::ExtensionBitset &Extensions,
-                                   std::vector<StringRef> &Features);
+                                   SmallVectorImpl<StringRef> &Features);
 
 LLVM_ABI StringRef resolveCPUAlias(StringRef CPU);
 

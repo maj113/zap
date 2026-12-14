@@ -3316,10 +3316,10 @@ struct FrameObject {
 class GroupBuilder {
   SmallVector<int, 8> CurrentMembers;
   int NextGroupIndex = 0;
-  std::vector<FrameObject> &Objects;
+  SmallVectorImpl<FrameObject> &Objects;
 
 public:
-  GroupBuilder(std::vector<FrameObject> &Objects) : Objects(Objects) {}
+  GroupBuilder(SmallVectorImpl<FrameObject> &Objects) : Objects(Objects) {}
   void AddMember(int Index) { CurrentMembers.push_back(Index); }
   void EndCurrentGroup() {
     if (CurrentMembers.size() > 1) {
@@ -3368,7 +3368,7 @@ void AArch64FrameLowering::orderFrameObjects(
     return;
 
   const MachineFrameInfo &MFI = MF.getFrameInfo();
-  std::vector<FrameObject> FrameObjects(MFI.getObjectIndexEnd());
+  SmallVector<FrameObject, 0> FrameObjects(MFI.getObjectIndexEnd());
   for (auto &Obj : ObjectsToAllocate) {
     FrameObjects[Obj].IsValid = true;
     FrameObjects[Obj].ObjectIndex = Obj;

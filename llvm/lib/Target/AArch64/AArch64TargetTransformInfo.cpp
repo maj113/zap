@@ -6118,8 +6118,8 @@ getAppleRuntimeUnrollPreferences(Loop *L, ScalarEvolution &SE,
       none_of(Preds, [L](BasicBlock *Pred) { return L->contains(Pred); }))
     return;
 
-  std::function<bool(Instruction *, unsigned)> DependsOnLoopLoad =
-      [&](Instruction *I, unsigned Depth) -> bool {
+  auto DependsOnLoopLoad = [&](auto &Self, Instruction *I,
+                               unsigned Depth) -> bool {
     if (isa<PHINode>(I) || L->isLoopInvariant(I) || Depth > 8)
       return false;
 
@@ -6128,14 +6128,14 @@ getAppleRuntimeUnrollPreferences(Loop *L, ScalarEvolution &SE,
 
     return any_of(I->operands(), [&](Value *V) {
       auto *I = dyn_cast<Instruction>(V);
-      return I && DependsOnLoopLoad(I, Depth + 1);
+      return I && Self(Self, I, Depth + 1);
     });
   };
   CmpPredicate Pred;
   Instruction *I;
   if (match(Term, m_Br(m_ICmp(Pred, m_Instruction(I), m_Value()), m_Value(),
                        m_Value())) &&
-      DependsOnLoopLoad(I, 0)) {
+      DependsOnLoopLoad(DependsOnLoopLoad, I, 0)) {
     UP.Runtime = true;
   }
 }

@@ -102,7 +102,11 @@ void X86ExpandPseudoImpl::expandICallBranchFunnel(
   auto InsPt = MachineFunction::iterator(MBB);
   ++InsPt;
 
-  std::vector<std::pair<MachineBasicBlock *, unsigned>> TargetMBBs;
+  struct FunnelTarget {
+    MachineBasicBlock *MBB;
+    unsigned Target;
+  };
+  SmallVector<FunnelTarget, 0> TargetMBBs;
   const DebugLoc &DL = JTInst->getDebugLoc();
   MachineOperand Selector = JTInst->getOperand(0);
   const GlobalValue *CombinedGlobal = JTInst->getOperand(1).getGlobal();
@@ -150,8 +154,8 @@ void X86ExpandPseudoImpl::expandICallBranchFunnel(
         .add(JTInst->getOperand(3 + 2 * Target));
   };
 
-  std::function<void(unsigned, unsigned)> EmitBranchFunnel =
-      [&](unsigned FirstTarget, unsigned NumTargets) {
+  auto EmitBranchFunnel = [&](auto &Self, unsigned FirstTarget,
+                              unsigned NumTargets) -> void {
     if (NumTargets == 1) {
       EmitTailCall(FirstTarget);
       return;
@@ -168,7 +172,7 @@ void X86ExpandPseudoImpl::expandICallBranchFunnel(
       CmpTarget(FirstTarget + 1);
       EmitCondJumpTarget(X86::COND_B, FirstTarget);
       EmitCondJumpTarget(X86::COND_E, FirstTarget + 1);
-      EmitBranchFunnel(FirstTarget + 2, NumTargets - 2);
+      Self(Self, FirstTarget + 2, NumTargets - 2);
       return;
     }
 
@@ -176,20 +180,20 @@ void X86ExpandPseudoImpl::expandICallBranchFunnel(
     CmpTarget(FirstTarget + (NumTargets / 2));
     EmitCondJump(X86::COND_B, ThenMBB);
     EmitCondJumpTarget(X86::COND_E, FirstTarget + (NumTargets / 2));
-    EmitBranchFunnel(FirstTarget + (NumTargets / 2) + 1,
-                  NumTargets - (NumTargets / 2) - 1);
+    Self(Self, FirstTarget + (NumTargets / 2) + 1,
+         NumTargets - (NumTargets / 2) - 1);
 
     MF->insert(InsPt, ThenMBB);
     MBB = ThenMBB;
     MBBI = MBB->end();
-    EmitBranchFunnel(FirstTarget, NumTargets / 2);
+    Self(Self, FirstTarget, NumTargets / 2);
   };
 
-  EmitBranchFunnel(0, (JTInst->getNumOperands() - 2) / 2);
-  for (auto P : TargetMBBs) {
-    MF->insert(InsPt, P.first);
-    BuildMI(P.first, DL, TII->get(X86::TAILJMPd64))
-        .add(JTInst->getOperand(3 + 2 * P.second));
+  EmitBranchFunnel(EmitBranchFunnel, 0, (JTInst->getNumOperands() - 2) / 2);
+  for (const FunnelTarget &P : TargetMBBs) {
+    MF->insert(InsPt, P.MBB);
+    BuildMI(P.MBB, DL, TII->get(X86::TAILJMPd64))
+        .add(JTInst->getOperand(3 + 2 * P.Target));
   }
   JTMBB->erase(JTInst);
 }

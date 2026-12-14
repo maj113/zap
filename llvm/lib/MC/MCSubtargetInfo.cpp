@@ -411,9 +411,9 @@ void MCSubtargetInfo::initInstrItins(InstrItineraryData &InstrItins) const {
                                   ForwardingPaths);
 }
 
-std::vector<const SubtargetFeatureKV *>
+SmallVector<const SubtargetFeatureKV *, 0>
 MCSubtargetInfo::getEnabledProcessorFeatures() const {
-  std::vector<const SubtargetFeatureKV *> EnabledFeatures;
+  SmallVector<const SubtargetFeatureKV *, 0> EnabledFeatures;
   for (const SubtargetFeatureKV &FeatureKV : ProcFeatures)
     if (FeatureBits.test(FeatureKV.Value))
       EnabledFeatures.push_back(&FeatureKV);
