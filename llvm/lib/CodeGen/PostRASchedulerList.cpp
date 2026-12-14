@@ -93,7 +93,7 @@ class SchedulePostRATDList : public ScheduleDAGInstrs {
   /// been issued, but their results are not ready yet (due to the latency of
   /// the operation).  Once the operands becomes available, the instruction is
   /// added to the AvailableQueue.
-  std::vector<SUnit *> PendingQueue;
+  SmallVector<SUnit *, 0> PendingQueue;
 
   /// HazardRec - The hazard recognizer to use.
   ScheduleHazardRecognizer *HazardRec;
@@ -105,7 +105,7 @@ class SchedulePostRATDList : public ScheduleDAGInstrs {
   AliasAnalysis *AA;
 
   /// The schedule. Null SUnit*'s represent noop instructions.
-  std::vector<SUnit *> Sequence;
+  SmallVector<SUnit *, 0> Sequence;
 
   /// Ordered list of DAG postprocessing steps.
   std::vector<std::unique_ptr<ScheduleDAGMutation>> Mutations;
@@ -483,7 +483,7 @@ void SchedulePostRATDList::ListScheduleTopDown() {
 
   // While Available queue is not empty, grab the node with the highest
   // priority. If it is not ready put it back.  Schedule the node.
-  std::vector<SUnit*> NotReady;
+  SmallVector<SUnit *, 8> NotReady;
   Sequence.reserve(SUnits.size());
   while (!AvailableQueue.empty() || !PendingQueue.empty()) {
     // Check to see if any of the pending instructions are ready to issue.  If
@@ -623,8 +623,7 @@ void SchedulePostRATDList::EmitSchedule() {
   }
 
   // Reinsert any remaining debug_values.
-  for (std::vector<std::pair<MachineInstr *, MachineInstr *> >::iterator
-         DI = DbgValues.end(), DE = DbgValues.begin(); DI != DE; --DI) {
+  for (auto DI = DbgValues.end(), DE = DbgValues.begin(); DI != DE; --DI) {
     std::pair<MachineInstr *, MachineInstr *> P = *std::prev(DI);
     MachineInstr *DbgValue = P.first;
     MachineBasicBlock::iterator OrigPrivMI = P.second;
