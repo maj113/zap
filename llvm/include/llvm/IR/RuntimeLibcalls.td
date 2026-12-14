@@ -721,9 +721,6 @@ def SAFESTACK_UNSAFE_STACK_PTR
 def STACK_PROBE : RuntimeLibcall<Void, []>;
 def SECURITY_CHECK_COOKIE : RuntimeLibcall<Void, [Ptr]>;
 
-// Deoptimization
-def DEOPTIMIZE : RuntimeLibcall<Void, [Ellip]>;
-
 // Clear cache
 def CLEAR_CACHE : RuntimeLibcall<Void, [Ptr, Ptr]>;
 
@@ -1286,9 +1283,6 @@ defset list<RuntimeLibcallImpl> LLVMClientRuntimeImpls = {
     def __llvm_memset_element_unordered_atomic_#MemSize : RuntimeLibcallImpl<
       !cast<RuntimeLibcall>("MEMSET_ELEMENT_UNORDERED_ATOMIC_"#MemSize)>;
   }
-
-  // Deoptimization
-  def __llvm_deoptimize : RuntimeLibcallImpl<DEOPTIMIZE>;
 }
 
 //--------------------------------------------------------------------

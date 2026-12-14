@@ -1065,17 +1065,6 @@ struct OperandBundleUse {
   explicit OperandBundleUse(StringMapEntry<uint32_t> *Tag, ArrayRef<Use> Inputs)
       : Inputs(Inputs), Tag(Tag) {}
 
-  /// Return true if the operand at index \p Idx in this operand bundle
-  /// has the attribute A.
-  bool operandHasAttr(unsigned Idx, Attribute::AttrKind A) const {
-    if (isDeoptOperandBundle())
-      if (A == Attribute::ReadOnly)
-        return Inputs[Idx]->getType()->isPointerTy();
-
-    // Conservative answer:  no operands have any attributes.
-    return false;
-  }
-
   /// Return the tag of this operand bundle as a string.
   StringRef getTagName() const {
     return Tag->getKey();
@@ -1088,11 +1077,6 @@ struct OperandBundleUse {
   /// associated the tag of this operand bundle to.
   uint32_t getTagID() const {
     return Tag->getValue();
-  }
-
-  /// Return true if this is a "deopt" operand bundle.
-  bool isDeoptOperandBundle() const {
-    return getTagID() == LLVMContext::OB_deopt;
   }
 
 private:
@@ -1694,9 +1678,10 @@ public:
     if (i < arg_size())
       return paramHasAttr(i, Kind);
 
+    // No bundle operand has an implied attribute.
     assert(hasOperandBundles() && i >= getBundleOperandsStartIndex() &&
            "Must be either a call argument or an operand bundle!");
-    return bundleOperandHasAttr(i, Kind);
+    return false;
   }
 
   /// Return which pointer components this operand may capture.
@@ -2094,14 +2079,6 @@ public:
   /// Return true if this operand bundle user has operand bundles that
   /// may write to the heap.
   LLVM_ABI bool hasClobberingOperandBundles() const;
-
-  /// Return true if the bundle operand at index \p OpIdx has the
-  /// attribute \p A.
-  bool bundleOperandHasAttr(unsigned OpIdx,  Attribute::AttrKind A) const {
-    auto &BOI = getBundleOpInfoForOperand(OpIdx);
-    auto OBU = operandBundleFromBundleOpInfo(BOI);
-    return OBU.operandHasAttr(OpIdx - BOI.Begin, A);
-  }
 
   /// Return true if \p Other has the same sequence of operand bundle
   /// tags with the same number of operands on each one of them as this

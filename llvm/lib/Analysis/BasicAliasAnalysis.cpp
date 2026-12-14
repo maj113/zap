@@ -1045,34 +1045,6 @@ ModRefInfo BasicAAResult::getModRefInfo(const CallBase *Call,
   return ModRefInfo::ModRef;
 }
 
-ModRefInfo BasicAAResult::getModRefInfo(const CallBase *Call1,
-                                        const CallBase *Call2,
-                                        AAQueryInfo &AAQI) {
-  // Guard intrinsics are marked as arbitrarily writing so that proper control
-  // dependencies are maintained but they never mods any particular memory
-  // location.
-  //
-  // *Unlike* assumes, guard intrinsics are modeled as reading memory since the
-  // heap state at the point the guard is issued needs to be consistent in case
-  // the guard invokes the "deopt" continuation.
-
-  // NB! This function is *not* commutative, so we special case two
-  // possibilities for guard intrinsics.
-
-  if (isIntrinsicCall(Call1, Intrinsic::experimental_guard))
-    return isModSet(getMemoryEffects(Call2, AAQI).getModRef())
-               ? ModRefInfo::Ref
-               : ModRefInfo::NoModRef;
-
-  if (isIntrinsicCall(Call2, Intrinsic::experimental_guard))
-    return isModSet(getMemoryEffects(Call1, AAQI).getModRef())
-               ? ModRefInfo::Mod
-               : ModRefInfo::NoModRef;
-
-  // Be conservative.
-  return ModRefInfo::ModRef;
-}
-
 /// Provides a bunch of ad-hoc rules to disambiguate a GEP instruction against
 /// another pointer.
 ///

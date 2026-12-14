@@ -127,11 +127,9 @@ LLVM_ABI void ReplaceInstWithInst(BasicBlock *BB, BasicBlock::iterator &BI,
 LLVM_ABI void ReplaceInstWithInst(Instruction *From, Instruction *To);
 
 /// Check if we can prove that all paths starting from this block converge
-/// to a block that either has a @llvm.experimental.deoptimize call
-/// prior to its terminating return instruction or is terminated by unreachable.
-/// All blocks in the traversed sequence must have an unique successor, maybe
-/// except for the last one.
-LLVM_ABI bool IsBlockFollowedByDeoptOrUnreachable(const BasicBlock *BB);
+/// to a block that is terminated by unreachable. All blocks in the traversed
+/// sequence must have an unique successor, maybe except for the last one.
+LLVM_ABI bool IsBlockFollowedByUnreachable(const BasicBlock *BB);
 
 /// Option class for critical edge splitting.
 ///

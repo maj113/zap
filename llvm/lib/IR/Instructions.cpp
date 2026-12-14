@@ -620,9 +620,8 @@ bool CallBase::hasReadingOperandBundles() const {
 
 bool CallBase::hasClobberingOperandBundles() const {
   return hasOperandBundlesOtherThan(
-             {LLVMContext::OB_deopt, LLVMContext::OB_funclet,
-              LLVMContext::OB_ptrauth, LLVMContext::OB_kcfi,
-              LLVMContext::OB_deactivation_symbol}) &&
+             {LLVMContext::OB_funclet, LLVMContext::OB_ptrauth,
+              LLVMContext::OB_kcfi, LLVMContext::OB_deactivation_symbol}) &&
          getIntrinsicID() != Intrinsic::assume;
 }
 
@@ -704,11 +703,7 @@ CaptureInfo CallBase::getCaptureInfo(unsigned OpNo) const {
   // Bundles on assumes are captures(none).
   if (getIntrinsicID() == Intrinsic::assume)
     return CaptureInfo::none();
-
-  // deopt operand bundles are captures(none)
-  auto &BOI = getBundleOpInfoForOperand(OpNo);
-  auto OBU = operandBundleFromBundleOpInfo(BOI);
-  return OBU.isDeoptOperandBundle() ? CaptureInfo::none() : CaptureInfo::all();
+  return CaptureInfo::all();
 }
 
 bool CallBase::hasArgumentWithAdditionalReturnCaptureComponents() const {

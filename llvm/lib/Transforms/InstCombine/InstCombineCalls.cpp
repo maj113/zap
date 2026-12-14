@@ -4121,38 +4121,6 @@ Instruction *InstCombinerImpl::visitCallInst(CallInst &CI) {
     AC.updateAffectedValues(cast<AssumeInst>(II));
     break;
   }
-  case Intrinsic::experimental_guard: {
-    // Is this guard followed by another guard?  We scan forward over a small
-    // fixed window of instructions to handle common cases with conditions
-    // computed between guards.
-    Instruction *NextInst = II->getNextNode();
-    for (unsigned i = 0; i < CLOpts.guard_widening_window; i++) {
-      // Note: Using context-free form to avoid compile time blow up
-      if (!isSafeToSpeculativelyExecute(NextInst))
-        break;
-      NextInst = NextInst->getNextNode();
-    }
-    Value *NextCond = nullptr;
-    if (match(NextInst,
-              m_Intrinsic<Intrinsic::experimental_guard>(m_Value(NextCond)))) {
-      Value *CurrCond = II->getArgOperand(0);
-
-      // Remove a guard that it is immediately preceded by an identical guard.
-      // Otherwise canonicalize guard(a); guard(b) -> guard(a & b).
-      if (CurrCond != NextCond) {
-        Instruction *MoveI = II->getNextNode();
-        while (MoveI != NextInst) {
-          auto *Temp = MoveI;
-          MoveI = MoveI->getNextNode();
-          Temp->moveBefore(II->getIterator());
-        }
-        replaceOperand(*II, 0, Builder.CreateAnd(CurrCond, NextCond));
-      }
-      eraseInstFromFunction(*NextInst);
-      return II;
-    }
-    break;
-  }
   case Intrinsic::vector_insert: {
     Value *Vec = II->getArgOperand(0);
     Value *SubVec = II->getArgOperand(1);

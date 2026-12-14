@@ -86,7 +86,6 @@ public:
   enum : unsigned {
 #define ATTR(Name, Str) OB_##Name,
 #include "llvm/IR/BundleAttributes.def"
-    OB_deopt,                  // "deopt"
     OB_funclet,                // "funclet"
     OB_cfguardtarget,          // "cfguardtarget"
     OB_ptrauth,                // "ptrauth"

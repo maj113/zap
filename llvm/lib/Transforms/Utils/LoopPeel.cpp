@@ -589,9 +589,7 @@ static bool violatesLegacyMultiExitLoopCheck(Loop *L) {
 
   SmallVector<BasicBlock *, 4> ExitBlocks;
   L->getUniqueNonLatchExitBlocks(ExitBlocks);
-  return any_of(ExitBlocks, [](const BasicBlock *EB) {
-      return !EB->getTerminatingDeoptimizeCall();
-    });
+  return !ExitBlocks.empty();
 }
 
 

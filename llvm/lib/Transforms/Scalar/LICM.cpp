@@ -44,7 +44,6 @@
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/CaptureTracking.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
-#include "llvm/Analysis/GuardUtils.h"
 #include "llvm/Analysis/LazyBlockFrequencyInfo.h"
 #include "llvm/Analysis/Loads.h"
 #include "llvm/Analysis/LoopInfo.h"
@@ -515,7 +514,7 @@ bool llvm::hoistRegion(DomTreeNode *N, const LICMDependencies &Deps,
         return Deps.SafetyInfo.isGuaranteedToExecute(I, &Deps.DT) &&
                Deps.SafetyInfo.doesNotWriteMemoryBefore(I);
       };
-      if ((IsInvariantStart(I) || isGuard(&I)) &&
+      if (IsInvariantStart(I) &&
           CurLoop->hasLoopInvariantOperands(&I) &&
           MustExecuteWithoutWritesBefore(I)) {
         hoist(I, &Deps.DT, CurLoop, Preheader, &Deps.SafetyInfo, Deps.MSSAU,

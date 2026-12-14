@@ -610,9 +610,6 @@ void PruningFunctionCloner::CloneBlock(
     CloneDbgRecordsToHere(NewInst, II);
 
     CodeInfo.OrigVMap[&*II] = NewInst;
-    if (auto *CB = dyn_cast<CallBase>(&*II))
-      if (CB->hasOperandBundles())
-        CodeInfo.OperandBundleCallSites.push_back(NewInst);
 
     if (const AllocaInst *AI = dyn_cast<AllocaInst>(II)) {
       if (isa<ConstantInt>(AI->getArraySize()))
@@ -672,9 +669,6 @@ void PruningFunctionCloner::CloneBlock(
     VMap[OldTI] = NewInst; // Add instruction map to value.
 
     CodeInfo.OrigVMap[OldTI] = NewInst;
-    if (auto *CB = dyn_cast<CallBase>(OldTI))
-      if (CB->hasOperandBundles())
-        CodeInfo.OperandBundleCallSites.push_back(NewInst);
 
     // Recursively clone any reachable successor blocks.
     append_range(ToClone, successors(BB->getTerminator()));

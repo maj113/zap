@@ -89,7 +89,6 @@ class JumpThreadingPass : public OptionalPassInfoMixin<JumpThreadingPass> {
   BlockFrequencyInfo *BFI = nullptr;
   BranchProbabilityInfo *BPI = nullptr;
   bool ChangedSinceLastAnalysisUpdate = false;
-  bool HasGuards = false;
 #ifndef LLVM_ENABLE_ABI_BREAKING_CHECKS
   SmallSet<AssertingVH<const BasicBlock>, 16> LoopHeaders;
 #else
@@ -172,10 +171,6 @@ public:
   LLVM_ABI bool tryToUnfoldSelect(CmpInst *CondCmp, BasicBlock *BB);
   LLVM_ABI bool tryToUnfoldSelect(SwitchInst *SI, BasicBlock *BB);
   LLVM_ABI bool tryToUnfoldSelectInCurrBB(BasicBlock *BB);
-
-  LLVM_ABI bool processGuards(BasicBlock *BB);
-  LLVM_ABI bool threadGuard(BasicBlock *BB, IntrinsicInst *Guard,
-                            CondBrInst *BI);
 
 private:
   BasicBlock *splitBlockPreds(BasicBlock *BB, ArrayRef<BasicBlock *> Preds,

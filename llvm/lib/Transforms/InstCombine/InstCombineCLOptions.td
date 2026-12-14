@@ -10,8 +10,6 @@ include "llvm/Option/LibraryOptions.td"
 
 def InstCombineCLOptions : OptionsStruct<prefix = "instcombine-">;
 
-defm : ValueField<"instcombine-guard-widening-window", "unsigned", "3",
-  "How wide an instruction window to bypass looking for another guard">;
 defm : ValueField<"instcombine-max-allocsite-removable-users", "unsigned", "2048",
   "Maximum number of users to visit in alloc-site removability analysis">;
 defm : ValueField<"instcombine-max-copied-from-constant-users", "unsigned", "300",

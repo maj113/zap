@@ -141,7 +141,7 @@ library LLVMAnalysis llvm/lib/Analysis/ AliasAnalysis AliasSetTracker AnalysisOp
     AssumptionCache BasicAliasAnalysis BlockFrequencyInfo BlockFrequencyInfoImpl BranchProbabilityInfo CFG
     CGSCCPassManager CallGraph CallGraphSCCPass CaptureTracking CmpInstAnalysis CodeMetrics ConstantFolding
     CycleAnalysis ConstraintSystem Delinearization DemandedBits DependenceAnalysis DomConditionCache DomTreeUpdater
-    DominanceFrontier EphemeralValuesCache FloatingPointPredicateUtils GlobalsModRef GuardUtils HashRecognize
+    DominanceFrontier EphemeralValuesCache FloatingPointPredicateUtils GlobalsModRef HashRecognize
     IVDescriptors IVUsers IndirectCallPromotionAnalysis InlineCost InlineAdvisor InstructionPrecedenceTracking
     InstructionSimplify LastRunTrackingAnalysis LazyBranchProbabilityInfo LazyBlockFrequencyInfo LazyCallGraph
     LazyValueInfo LibcallLoweringInfo Loads Local LoopAccessAnalysis LoopAnalysisManager
