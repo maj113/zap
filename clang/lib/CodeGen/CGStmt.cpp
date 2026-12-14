@@ -1881,11 +1881,13 @@ static bool FindCaseStatementsForValue(const SwitchStmt &S,
          FoundCase;
 }
 
-static std::optional<SmallVector<uint64_t, 16>>
-getLikelihoodWeights(ArrayRef<Stmt::Likelihood> Likelihoods) {
+/// Fills \p Result with branch weights for \p Likelihoods; returns false if
+/// there is nothing to weight.
+static bool getLikelihoodWeights(ArrayRef<Stmt::Likelihood> Likelihoods,
+                                 SmallVectorImpl<uint64_t> &Result) {
   // Are there enough branches to weight them?
   if (Likelihoods.size() <= 1)
-    return std::nullopt;
+    return false;
 
   uint64_t NumUnlikely = 0;
   uint64_t NumNone = 0;
@@ -1906,7 +1908,7 @@ getLikelihoodWeights(ArrayRef<Stmt::Likelihood> Likelihoods) {
 
   // Is there a likelihood attribute used?
   if (NumUnlikely == 0 && NumLikely == 0)
-    return std::nullopt;
+    return false;
 
   // When multiple cases share the same code they can be combined during
   // optimization. In that case the weights of the branch will be the sum of
@@ -1918,7 +1920,6 @@ getLikelihoodWeights(ArrayRef<Stmt::Likelihood> Likelihoods) {
   const uint64_t None = Likely / (NumNone + 1);
   const uint64_t Unlikely = 0;
 
-  SmallVector<uint64_t, 16> Result;
   Result.reserve(Likelihoods.size());
   for (const auto LH : Likelihoods) {
     switch (LH) {
@@ -1934,7 +1935,7 @@ getLikelihoodWeights(ArrayRef<Stmt::Likelihood> Likelihoods) {
     }
   }
 
-  return Result;
+  return true;
 }
 
 void CodeGenFunction::EmitSwitchStmt(const SwitchStmt &S) {
@@ -2120,12 +2121,11 @@ void CodeGenFunction::EmitSwitchStmt(const SwitchStmt &S) {
   } else if (SwitchLikelihood) {
     assert(SwitchLikelihood->size() == 1 + SwitchInsn->getNumCases() &&
            "switch likelihoods do not match switch cases");
-    std::optional<SmallVector<uint64_t, 16>> LHW =
-        getLikelihoodWeights(*SwitchLikelihood);
-    if (LHW) {
+    SmallVector<uint64_t, 16> LHW;
+    if (getLikelihoodWeights(*SwitchLikelihood, LHW)) {
       llvm::MDBuilder MDHelper(CGM.getLLVMContext());
       SwitchInsn->setMetadata(llvm::LLVMContext::MD_prof,
-                              createProfileWeights(*LHW));
+                              createProfileWeights(LHW));
     }
     delete SwitchLikelihood;
   }
