@@ -1558,15 +1558,20 @@ public:
                       getAsRecipe()->op_begin() + getNumIncoming());
   }
 
-  using const_incoming_blocks_range = iterator_range<mapped_iterator<
-      detail::index_iterator, std::function<const VPBasicBlock *(size_t)>>>;
+  /// Maps an incoming index to its block.
+  struct IncomingBlockGetter {
+    const VPPhiAccessors *Phi;
+    const VPBasicBlock *operator()(size_t Idx) const {
+      return Phi->getIncomingBlock(Idx);
+    }
+  };
+  using const_incoming_blocks_range = iterator_range<
+      mapped_iterator<detail::index_iterator, IncomingBlockGetter>>;
 
   /// Returns an iterator range over the incoming blocks.
   const_incoming_blocks_range incoming_blocks() const {
-    std::function<const VPBasicBlock *(size_t)> GetBlock = [this](size_t Idx) {
-      return getIncomingBlock(Idx);
-    };
-    return map_range(index_range(0, getNumIncoming()), GetBlock);
+    return map_range(index_range(0, getNumIncoming()),
+                     IncomingBlockGetter{this});
   }
 
   /// Returns an iterator range over pairs of incoming values and corresponding
