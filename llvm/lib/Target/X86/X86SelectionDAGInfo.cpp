@@ -370,7 +370,7 @@ static SDValue emitConstantSizeRepmov(
       DAG.getNode(ISD::ADD, dl, DstVT, Dst, DAG.getConstant(Offset, dl, DstVT)),
       DAG.getNode(ISD::ADD, dl, SrcVT, Src, DAG.getConstant(Offset, dl, SrcVT)),
       DAG.getConstant(BytesLeft, dl, SizeVT), Alignment, Alignment, isVolatile,
-      /*AlwaysInline*/ true, /*CI=*/nullptr, std::nullopt,
+      /*AlwaysInline*/ true, /*CI=*/nullptr,
       DstPtrInfo.getWithOffset(Offset), SrcPtrInfo.getWithOffset(Offset)));
   return DAG.getNode(ISD::TokenFactor, dl, MVT::Other, Results);
 }

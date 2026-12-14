@@ -9776,7 +9776,7 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
     Chain = DAG.getMemcpy(
         Chain, DL, ThunkVarArgDst, ThunkVarArgSrc, ThunkVarArgSize, Align(16),
         Align(1), /*isVol=*/false, /*AlwaysInline=*/false,
-        /*CI=*/nullptr, std::nullopt, MachinePointerInfo::getUnknownStack(MF),
+        /*CI=*/nullptr, MachinePointerInfo::getUnknownStack(MF),
         MachinePointerInfo());
   }
 
@@ -10014,7 +10014,7 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
             Outs[i].Flags.getNonZeroByValAlign(),
             Outs[i].Flags.getNonZeroByValAlign(),
             /*isVol = */ false, /*AlwaysInline = */ false,
-            /*CI=*/nullptr, std::nullopt, DstInfo, MachinePointerInfo());
+            /*CI=*/nullptr, DstInfo, MachinePointerInfo());
 
         MemOpChains.push_back(Cpy);
       } else {
@@ -12688,7 +12688,7 @@ SDValue AArch64TargetLowering::LowerVACOPY(SDValue Op,
   return DAG.getMemcpy(Op.getOperand(0), DL, Op.getOperand(1), Op.getOperand(2),
                        DAG.getConstant(VaListSize, DL, MVT::i32),
                        Align(PtrSize), Align(PtrSize), false, false,
-                       /*CI=*/nullptr, std::nullopt, MachinePointerInfo(DestSV),
+                       /*CI=*/nullptr, MachinePointerInfo(DestSV),
                        MachinePointerInfo(SrcSV));
 }
 

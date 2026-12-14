@@ -1027,7 +1027,7 @@ static SDValue CreateCopyOfByValArgument(SDValue Src, SDValue Dst,
   Align Alignment = Flags.getNonZeroByValAlign();
   return DAG.getMemcpy(Chain, dl, Dst, Src, SizeNode, Alignment, Alignment,
                        /*isVolatile*/ false, /*AlwaysInline=*/true,
-                       /*CI=*/nullptr, std::nullopt, MachinePointerInfo(),
+                       /*CI=*/nullptr, MachinePointerInfo(),
                        MachinePointerInfo());
 }
 

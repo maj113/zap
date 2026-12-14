@@ -9991,9 +9991,9 @@ static bool isInTailCallPositionWrapper(const CallInst *CI,
 SDValue SelectionDAG::getMemcpy(
     SDValue Chain, const SDLoc &dl, SDValue Dst, SDValue Src, SDValue Size,
     Align DstAlign, Align SrcAlign, bool isVol, bool AlwaysInline,
-    const CallInst *CI, std::optional<bool> OverrideTailCall,
-    MachinePointerInfo DstPtrInfo, MachinePointerInfo SrcPtrInfo,
-    const AAMDNodes &AAInfo, BatchAAResults *BatchAA) {
+    const CallInst *CI, MachinePointerInfo DstPtrInfo,
+    MachinePointerInfo SrcPtrInfo, const AAMDNodes &AAInfo,
+    BatchAAResults *BatchAA) {
   Size = getMemIntrinsicSize(*this, dl, Size, DstPtrInfo.getAddrSpace(),
                              SrcPtrInfo.getAddrSpace());
   // Check to see if we should lower the memcpy to loads and stores first.
@@ -10056,15 +10056,9 @@ SDValue SelectionDAG::getMemcpy(
   Args.emplace_back(Size, getDataLayout().getIntPtrType(*getContext()));
   // FIXME: pass in SDLoc
   TargetLowering::CallLoweringInfo CLI(*this);
-  bool IsTailCall = false;
   RTLIB::LibcallImpl MemCpyImpl = Libcalls->getMemcpyImpl();
-
-  if (OverrideTailCall.has_value()) {
-    IsTailCall = *OverrideTailCall;
-  } else {
-    bool LowersToMemcpy = MemCpyImpl == RTLIB::impl_memcpy;
-    IsTailCall = isInTailCallPositionWrapper(CI, this, LowersToMemcpy);
-  }
+  const bool IsTailCall = isInTailCallPositionWrapper(
+      CI, this, /*AllowReturnsFirstArg=*/MemCpyImpl == RTLIB::impl_memcpy);
 
   CLI.setDebugLoc(dl)
       .setChain(Chain)
@@ -10125,7 +10119,6 @@ SDValue SelectionDAG::getAtomicMemcpy(SDValue Chain, const SDLoc &dl,
 SDValue SelectionDAG::getMemmove(SDValue Chain, const SDLoc &dl, SDValue Dst,
                                  SDValue Src, SDValue Size, Align DstAlign,
                                  Align SrcAlign, bool isVol, const CallInst *CI,
-                                 std::optional<bool> OverrideTailCall,
                                  MachinePointerInfo DstPtrInfo,
                                  MachinePointerInfo SrcPtrInfo,
                                  const AAMDNodes &AAInfo,
@@ -10176,13 +10169,8 @@ SDValue SelectionDAG::getMemmove(SDValue Chain, const SDLoc &dl, SDValue Dst,
 
   RTLIB::LibcallImpl MemmoveImpl = Libcalls->getLibcallImpl(RTLIB::MEMMOVE);
 
-  bool IsTailCall = false;
-  if (OverrideTailCall.has_value()) {
-    IsTailCall = *OverrideTailCall;
-  } else {
-    bool LowersToMemmove = MemmoveImpl == RTLIB::impl_memmove;
-    IsTailCall = isInTailCallPositionWrapper(CI, this, LowersToMemmove);
-  }
+  const bool IsTailCall = isInTailCallPositionWrapper(
+      CI, this, /*AllowReturnsFirstArg=*/MemmoveImpl == RTLIB::impl_memmove);
 
   CLI.setDebugLoc(dl)
       .setChain(Chain)
