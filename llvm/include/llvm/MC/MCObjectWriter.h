@@ -13,7 +13,6 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/TargetParser/Triple.h"
 #include <cstdint>
-#include <vector>
 
 namespace llvm {
 
@@ -37,7 +36,7 @@ protected:
   MCAssembler *Asm = nullptr;
   /// List of declared file names
   SmallVector<std::pair<std::string, size_t>, 0> FileNames;
-  std::vector<const MCSymbol *> AddrsigSyms;
+  SmallVector<const MCSymbol *, 0> AddrsigSyms;
   bool EmitAddrsigSection = false;
   bool SubsectionsViaSymbols = false;
 
@@ -110,7 +109,7 @@ public:
   /// diring writeObject().
   void addAddrsigSymbol(const MCSymbol *Sym) { AddrsigSyms.push_back(Sym); }
 
-  std::vector<const MCSymbol *> &getAddrsigSyms() { return AddrsigSyms; }
+  SmallVectorImpl<const MCSymbol *> &getAddrsigSyms() { return AddrsigSyms; }
   SmallVector<CGProfileEntry, 0> &getCGProfile() { return CGProfile; }
 
   // Mach-O specific: Whether .subsections_via_symbols is enabled.
