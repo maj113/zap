@@ -330,11 +330,6 @@ def ISBsList : GenericTable {
   let PrimaryKeyName = "lookupISBByEncoding";
 }
 
-def lookupISBByName : SearchIndex {
-  let Table = ISBsList;
-  let Key = ["Name"];
-}
-
 def : ISB<"sy", 0xf>;
 
 //===----------------------------------------------------------------------===//

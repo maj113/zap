@@ -156,9 +156,6 @@ public:
   MachineBasicBlock *EmitF128CSEL(MachineInstr &MI,
                                   MachineBasicBlock *BB) const;
 
-  MachineBasicBlock *EmitLoweredCatchRet(MachineInstr &MI,
-                                           MachineBasicBlock *BB) const;
-
   MachineBasicBlock *EmitLoweredSetFpmr(MachineInstr &MI,
                                         MachineBasicBlock *MBB) const;
 
