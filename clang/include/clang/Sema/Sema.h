@@ -7243,9 +7243,6 @@ public:
 
   void MarkExpressionAsImmediateEscalating(Expr *E);
 
-  // Check that the SME attributes for PSTATE.ZA and PSTATE.SM are compatible.
-  bool IsInvalidSMECallConversion(QualType FromType, QualType ToType);
-
   /// Abstract base class used for diagnosing integer constant
   /// expression violations.
   class VerifyICEDiagnoser {

@@ -80,7 +80,6 @@ enum ActionType {
   GenArmSveBuiltinCG,
   GenArmSveTypeFlags,
   GenArmSveRangeChecks,
-  GenArmSveStreamingAttrs,
   GenClangBuiltinTraits
 };
 
@@ -147,7 +146,6 @@ const struct {
         {"gen-arm-sve-builtin-codegen", GenArmSveBuiltinCG},
         {"gen-arm-sve-typeflags", GenArmSveTypeFlags},
         {"gen-arm-sve-sema-rangechecks", GenArmSveRangeChecks},
-        {"gen-arm-sve-streaming-attrs", GenArmSveStreamingAttrs},
         {"gen-clang-builtin-traits", GenClangBuiltinTraits}};
 
 bool ClangTableGenMain(raw_ostream &OS, const RecordKeeper &Records) {
@@ -334,9 +332,6 @@ bool ClangTableGenMain(raw_ostream &OS, const RecordKeeper &Records) {
     break;
   case GenArmSveRangeChecks:
     EmitSveRangeChecks(Records, OS);
-    break;
-  case GenArmSveStreamingAttrs:
-    EmitSveStreamingAttrs(Records, OS);
     break;
   case GenClangBuiltinTraits:
     EmitClangBuiltinTraits(Records, OS);

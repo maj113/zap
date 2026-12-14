@@ -6,8 +6,8 @@
 //
 //===----------------------------------------------------------------------===//
 //
-//  This file defines common properites of TableGen definitions use for both
-//  SVE and SME intrinsics.
+//  This file defines common properites of TableGen definitions use for the
+//  SVE intrinsics.
 //
 //      https://developer.arm.com/architectures/system-architectures/software-standards/acle
 //
@@ -230,22 +230,9 @@ def IsTupleGet                      : FlagType<0x200000000>;
 def IsTupleSet                      : FlagType<0x400000000>;
 def ReverseMergeAnyBinOp            : FlagType<0x800000000>; // e.g. Implement SUBR_X using SUB_X.
 def ReverseMergeAnyAccOp            : FlagType<0x1000000000>; // e.g. Implement MSB_X using MLS_X.
-def IsStreaming                     : FlagType<0x2000000000>;
-def IsStreamingCompatible           : FlagType<0x4000000000>;
-def IsReadZA                        : FlagType<0x8000000000>;
-def IsWriteZA                       : FlagType<0x10000000000>;
 def IsReductionQV                   : FlagType<0x20000000000>;
-def VerifyRuntimeMode               : FlagType<0x40000000000>; // Use for intrinsics that are common between SVE and SME.
-def IsInZA                          : FlagType<0x80000000000>;
-def IsOutZA                         : FlagType<0x100000000000>;
-def IsInOutZA                       : FlagType<0x200000000000>;
-def IsInZT0                         : FlagType<0x400000000000>;
-def IsOutZT0                        : FlagType<0x800000000000>;
-def IsInOutZT0                      : FlagType<0x1000000000000>;
 def SetsFPMR                        : FlagType<0x2000000000000>;
 def IsOverloadDefaultAndOp0         : FlagType<0x4000000000000>; // Use {default type, typeof(operand0)} as overloaded types.
-
-defvar InvalidMode = "";
 
 class Inst<string n, string p, string t, MergeType mt, string i,
            list<FlagType> ft, list<ImmCheck> ch, MemEltType met = MemEltTyDefault> {
@@ -253,7 +240,6 @@ class Inst<string n, string p, string t, MergeType mt, string i,
   string Prototype = p;
   string Types = t;
   string SVETargetGuard = "sve";
-  string SMETargetGuard = "sme";
   int Merge = mt.Value;
   string MergeSuffix = mt.Suffix;
   string LLVMIntrinsic = i;

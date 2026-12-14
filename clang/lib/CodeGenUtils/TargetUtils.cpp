@@ -24,41 +24,6 @@ namespace clang::CodeGenUtils {
 // Arm and AArch64
 //===----------------------------------------------------------------------===//
 
-static bool isStreamingCompatible(const FunctionDecl *F) {
-  if (const auto *T = F->getType()->getAs<FunctionProtoType>())
-    return T->getAArch64SMEAttributes() &
-           FunctionType::SME_PStateSMCompatibleMask;
-  return false;
-}
-
-ArmSMEInlinability getArmSMEInlinability(const FunctionDecl *Caller,
-                                         const FunctionDecl *Callee) {
-  bool CallerIsStreaming =
-      IsArmStreamingFunction(Caller, /*IncludeLocallyStreaming=*/true);
-  bool CalleeIsStreaming =
-      IsArmStreamingFunction(Callee, /*IncludeLocallyStreaming=*/true);
-  bool CallerIsStreamingCompatible = isStreamingCompatible(Caller);
-  bool CalleeIsStreamingCompatible = isStreamingCompatible(Callee);
-
-  ArmSMEInlinability Inlinability = ArmSMEInlinability::Ok;
-
-  if (!CalleeIsStreamingCompatible &&
-      (CallerIsStreaming != CalleeIsStreaming || CallerIsStreamingCompatible)) {
-    if (CalleeIsStreaming)
-      Inlinability |= ArmSMEInlinability::ErrorIncompatibleStreamingModes;
-    else
-      Inlinability |= ArmSMEInlinability::WarnIncompatibleStreamingModes;
-  }
-  if (auto *NewAttr = Callee->getAttr<ArmNewAttr>()) {
-    if (NewAttr->isNewZA())
-      Inlinability |= ArmSMEInlinability::ErrorCalleeRequiresNewZA;
-    if (NewAttr->isNewZT0())
-      Inlinability |= ArmSMEInlinability::ErrorCalleeRequiresNewZT0;
-  }
-
-  return Inlinability;
-}
-
 bool hasExtraNeonArgument(unsigned BuiltinID) {
   // Required by the headers included below, but not in this particular
   // function.

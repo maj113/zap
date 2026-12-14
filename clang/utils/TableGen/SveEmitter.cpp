@@ -165,7 +165,7 @@ class Intrinsic {
   ClassKind Class;
 
   /// The architectural #ifdef guard.
-  std::string SVEGuard, SMEGuard;
+  std::string SVEGuard;
 
   // The merge suffix such as _m, _x or _z.
   std::string MergeSuffix;
@@ -186,8 +186,7 @@ public:
   Intrinsic(StringRef Name, StringRef Proto, uint64_t MergeTy,
             StringRef MergeSuffix, uint64_t MemoryElementTy, StringRef LLVMName,
             uint64_t Flags, ArrayRef<ImmCheck> ImmChecks, TypeSpec BT,
-            ClassKind Class, SVEEmitter &Emitter, StringRef SVEGuard,
-            StringRef SMEGuard);
+            ClassKind Class, SVEEmitter &Emitter, StringRef SVEGuard);
 
   ~Intrinsic()=default;
 
@@ -198,29 +197,7 @@ public:
   SVEType getBaseType() const { return BaseType; }
 
   StringRef getSVEGuard() const { return SVEGuard; }
-  StringRef getSMEGuard() const { return SMEGuard; }
-  std::string getGuard() const {
-    std::string Guard;
-    llvm::raw_string_ostream OS(Guard);
-    if (!SVEGuard.empty() && SMEGuard.empty())
-      OS << SVEGuard;
-    else if (SVEGuard.empty() && !SMEGuard.empty())
-      OS << SMEGuard;
-    else {
-      if (SVEGuard.find(",") != std::string::npos ||
-          SVEGuard.find("|") != std::string::npos)
-        OS << "(" << SVEGuard << ")";
-      else
-        OS << SVEGuard;
-      OS << "|";
-      if (SMEGuard.find(",") != std::string::npos ||
-          SMEGuard.find("|") != std::string::npos)
-        OS << "(" << SMEGuard << ")";
-      else
-        OS << SMEGuard;
-    }
-    return Guard;
-  }
+  std::string getGuard() const { return SVEGuard; }
   ClassKind getClassKind() const { return Class; }
 
   SVEType getReturnType() const { return Types[0]; }
@@ -410,9 +387,6 @@ public:
 
   /// Create the SVETypeFlags used in CGBuiltins
   void createTypeFlags(raw_ostream &o);
-
-  /// Create a table for a builtin's requirement for PSTATE.SM.
-  void createStreamingAttrs(raw_ostream &o);
 
   /// Create intrinsic and add it to \p Out
   void createIntrinsic(const Record *R,
@@ -964,8 +938,7 @@ Intrinsic::Intrinsic(StringRef Name, StringRef Proto, uint64_t MergeTy,
                      StringRef MergeSuffix, uint64_t MemoryElementTy,
                      StringRef LLVMName, uint64_t Flags,
                      ArrayRef<ImmCheck> Checks, TypeSpec BT, ClassKind Class,
-                     SVEEmitter &Emitter, StringRef SVEGuard,
-                     StringRef SMEGuard)
+                     SVEEmitter &Emitter, StringRef SVEGuard)
     : Name(Name.str()), LLVMName(LLVMName), Proto(Proto.str()),
       BaseTypeSpec(BT), Class(Class), MergeSuffix(MergeSuffix.str()),
       BaseType(BT, 'd'), Flags(Flags), ImmChecks(Checks) {
@@ -1000,7 +973,6 @@ Intrinsic::Intrinsic(StringRef Name, StringRef Proto, uint64_t MergeTy,
   };
 
   this->SVEGuard = FormatGuard(SVEGuard, "sve");
-  this->SMEGuard = FormatGuard(SMEGuard, "sme");
 
   // Types[0] is the return value.
   for (unsigned I = 0; I < (getNumParams() + 1); ++I) {
@@ -1208,7 +1180,6 @@ void SVEEmitter::createIntrinsic(
   StringRef Proto = R->getValueAsString("Prototype");
   StringRef Types = R->getValueAsString("Types");
   StringRef SVEGuard = R->getValueAsString("SVETargetGuard");
-  StringRef SMEGuard = R->getValueAsString("SMETargetGuard");
   StringRef LLVMName = R->getValueAsString("LLVMIntrinsic");
   uint64_t Merge = R->getValueAsInt("Merge");
   StringRef MergeSuffix = R->getValueAsString("MergeSuffix");
@@ -1260,13 +1231,13 @@ void SVEEmitter::createIntrinsic(
 
     Out.push_back(std::make_unique<Intrinsic>(
         Name, Proto, Merge, MergeSuffix, MemEltType, LLVMName, Flags, ImmChecks,
-        TS, ClassS, *this, SVEGuard, SMEGuard));
+        TS, ClassS, *this, SVEGuard));
 
     // Also generate the short-form (e.g. svadd_m) for the given type-spec.
     if (Intrinsic::isOverloadedIntrinsic(Name))
       Out.push_back(std::make_unique<Intrinsic>(
           Name, Proto, Merge, MergeSuffix, MemEltType, LLVMName, Flags,
-          ImmChecks, TS, ClassG, *this, SVEGuard, SMEGuard));
+          ImmChecks, TS, ClassG, *this, SVEGuard));
   }
 }
 
@@ -1284,7 +1255,7 @@ void SVEEmitter::createCoreHeaderIntrinsics(raw_ostream &OS,
   llvm::stable_sort(Defs, [](const std::unique_ptr<Intrinsic> &A,
                              const std::unique_ptr<Intrinsic> &B) {
     auto ToTuple = [](const std::unique_ptr<Intrinsic> &I) {
-      return std::make_tuple(I->getSVEGuard().str() + I->getSMEGuard().str(),
+      return std::make_tuple(I->getSVEGuard().str(),
                              (unsigned)I->getClassKind(), I->getName());
     };
     return ToTuple(A) < ToTuple(B);
@@ -1657,50 +1628,6 @@ void SVEEmitter::createImmCheckTypes(raw_ostream &OS) {
   OS << "#endif\n\n";
 }
 
-void SVEEmitter::createStreamingAttrs(raw_ostream &OS) {
-  std::vector<const Record *> RV = Records.getAllDerivedDefinitions("Inst");
-  SmallVector<std::unique_ptr<Intrinsic>, 128> Defs;
-  for (auto *R : RV)
-    createIntrinsic(R, Defs);
-
-  OS << "#ifdef GET_SVE_STREAMING_ATTRS\n";
-
-  StringMap<std::set<std::string>> StreamingMap;
-
-  uint64_t IsStreamingFlag = getEnumValueForFlag("IsStreaming");
-  uint64_t VerifyRuntimeMode = getEnumValueForFlag("VerifyRuntimeMode");
-  uint64_t IsStreamingCompatibleFlag =
-      getEnumValueForFlag("IsStreamingCompatible");
-
-  for (auto &Def : Defs) {
-    if (!Def->isFlagSet(VerifyRuntimeMode) && !Def->getSVEGuard().empty() &&
-        !Def->getSMEGuard().empty())
-      report_fatal_error("Missing VerifyRuntimeMode flag");
-    if (Def->isFlagSet(VerifyRuntimeMode) &&
-        (Def->getSVEGuard().empty() || Def->getSMEGuard().empty()))
-      report_fatal_error("VerifyRuntimeMode requires SVE and SME guards");
-
-    if (Def->isFlagSet(IsStreamingFlag))
-      StreamingMap["ArmStreaming"].insert(Def->getMangledName());
-    else if (Def->isFlagSet(VerifyRuntimeMode))
-      StreamingMap["VerifyRuntimeMode"].insert(Def->getMangledName());
-    else if (Def->isFlagSet(IsStreamingCompatibleFlag))
-      StreamingMap["ArmStreamingCompatible"].insert(Def->getMangledName());
-    else
-      StreamingMap["ArmNonStreaming"].insert(Def->getMangledName());
-  }
-
-  for (auto BuiltinType : StreamingMap.keys()) {
-    for (auto Name : StreamingMap[BuiltinType]) {
-      OS << "case SVE::BI__builtin_sve_" << Name << ":\n";
-    }
-    OS << "  BuiltinType = " << BuiltinType << ";\n";
-    OS << "  break;\n";
-  }
-
-  OS << "#endif\n\n";
-}
-
 namespace clang {
 void EmitSveHeader(const RecordKeeper &Records, raw_ostream &OS) {
   SVEEmitter(Records).createHeader(OS);
@@ -1726,7 +1653,4 @@ void EmitImmCheckTypes(const RecordKeeper &Records, raw_ostream &OS) {
   SVEEmitter(Records).createImmCheckTypes(OS);
 }
 
-void EmitSveStreamingAttrs(const RecordKeeper &Records, raw_ostream &OS) {
-  SVEEmitter(Records).createStreamingAttrs(OS);
-}
 } // End namespace clang

@@ -1450,9 +1450,6 @@ void Sema::ActOnStartOfLambdaDefinition(LambdaIntroducer &Intro,
   // have to apply optnone due to a pragma.
   AddRangeBasedOptnone(Method);
 
-  if (Context.getTargetInfo().getTriple().isAArch64())
-    ARM().CheckSMEFunctionDefAttributes(Method);
-
   handleLambdaNumbering(Class, Method);
 
   for (auto &&C : LSI->Captures) {

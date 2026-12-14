@@ -3644,29 +3644,12 @@ FunctionProtoType::FunctionProtoType(QualType result, ArrayRef<QualType> params,
     FunctionTypeBits.HasExtraBitfields = false;
   }
 
-  if (epi.requiresFunctionProtoTypeArmAttributes()) {
-    auto &ArmTypeAttrs = *getTrailingObjects<FunctionTypeArmAttributes>();
-    ArmTypeAttrs = FunctionTypeArmAttributes();
-
-    // Also set the bit in FunctionTypeExtraBitfields
-    auto &ExtraBits = *getTrailingObjects<FunctionTypeExtraBitfields>();
-    ExtraBits.HasArmTypeAttributes = true;
-  }
-
   // Fill in the trailing argument array.
   auto *argSlot = getTrailingObjects<QualType>();
   for (unsigned i = 0; i != getNumParams(); ++i) {
     addDependence(params[i]->getDependence() &
                   ~TypeDependence::VariablyModified);
     argSlot[i] = params[i];
-  }
-
-  // Propagate the SME ACLE attributes.
-  if (epi.AArch64SMEAttributes != SME_NormalFunction) {
-    auto &ArmTypeAttrs = *getTrailingObjects<FunctionTypeArmAttributes>();
-    assert(epi.AArch64SMEAttributes <= SME_AttributeMask &&
-           "Not enough bits to encode SME attributes");
-    ArmTypeAttrs.AArch64SMEAttributes = epi.AArch64SMEAttributes;
   }
 
   // Fill in the exception type array if present.
@@ -3915,8 +3898,7 @@ void FunctionProtoType::Profile(llvm::FoldingSetNodeID &ID, QualType Result,
   unsigned EffectCount = epi.FunctionEffects.size();
   bool HasConds = !epi.FunctionEffects.Conditions.empty();
 
-  ID.AddInteger((EffectCount << 3) | (HasConds << 2) |
-                (epi.AArch64SMEAttributes << 1) | epi.HasTrailingReturn);
+  ID.AddInteger((EffectCount << 3) | (HasConds << 2) | epi.HasTrailingReturn);
 
   for (unsigned Idx = 0; Idx != EffectCount; ++Idx) {
     ID.AddInteger(epi.FunctionEffects.Effects[Idx].toOpaqueInt32());

@@ -136,8 +136,6 @@ void EmitSveBuiltinCG(const llvm::RecordKeeper &Records, llvm::raw_ostream &OS);
 void EmitSveTypeFlags(const llvm::RecordKeeper &Records, llvm::raw_ostream &OS);
 void EmitSveRangeChecks(const llvm::RecordKeeper &Records,
                         llvm::raw_ostream &OS);
-void EmitSveStreamingAttrs(const llvm::RecordKeeper &Records,
-                           llvm::raw_ostream &OS);
 
 void EmitClangBuiltinTraits(const llvm::RecordKeeper &Records,
                             llvm::raw_ostream &OS);
