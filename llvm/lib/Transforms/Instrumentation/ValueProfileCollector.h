@@ -18,7 +18,6 @@
 
 #include "llvm/ProfileData/InstrProf.h"
 #include <memory>
-#include <vector>
 
 namespace llvm {
 
@@ -71,7 +70,7 @@ public:
   ~ValueProfileCollector();
 
   /// returns a list of value profiling candidates of the given kind
-  std::vector<CandidateInfo> get(InstrProfValueKind Kind) const;
+  SmallVector<CandidateInfo> get(InstrProfValueKind Kind) const;
 
 private:
   class ValueProfileCollectorImpl;

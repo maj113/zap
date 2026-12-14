@@ -23,7 +23,7 @@ namespace {
 ///  1) the constructor must take a `Function &f`. Typically, the plugin would
 ///     scan the function looking for candidates.
 ///  2) contain a member function with the following signature and name:
-///        void run(std::vector<CandidateInfo> &Candidates);
+///        void run(SmallVector<CandidateInfo> &Candidates);
 ///    such that the plugin would append its result into the vector parameter.
 ///
 /// Plugins are defined in ValueProfilePlugins.inc
@@ -36,7 +36,7 @@ using PluginChainFinal = PluginChain<VP_PLUGIN_LIST>;
 template <> class PluginChain<> {
 public:
   PluginChain(Function &F, TargetLibraryInfo &TLI) {}
-  void get(InstrProfValueKind K, std::vector<CandidateInfo> &Candidates) {}
+  void get(InstrProfValueKind K, SmallVector<CandidateInfo> &Candidates) {}
 };
 
 template <class PluginT, class... Ts>
@@ -48,7 +48,7 @@ public:
   PluginChain(Function &F, TargetLibraryInfo &TLI)
       : PluginChain<Ts...>(F, TLI), Plugin(F, TLI) {}
 
-  void get(InstrProfValueKind K, std::vector<CandidateInfo> &Candidates) {
+  void get(InstrProfValueKind K, SmallVector<CandidateInfo> &Candidates) {
     if (K == PluginT::Kind)
       Plugin.run(Candidates);
     Base::get(K, Candidates);
@@ -69,9 +69,9 @@ ValueProfileCollector::ValueProfileCollector(Function &F,
 
 ValueProfileCollector::~ValueProfileCollector() = default;
 
-std::vector<CandidateInfo>
+SmallVector<CandidateInfo>
 ValueProfileCollector::get(InstrProfValueKind Kind) const {
-  std::vector<CandidateInfo> Result;
+  SmallVector<CandidateInfo> Result;
   PImpl->get(Kind, Result);
   return Result;
 }

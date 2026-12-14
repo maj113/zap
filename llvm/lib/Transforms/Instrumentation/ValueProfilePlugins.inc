@@ -26,7 +26,7 @@ using CandidateInfo = ValueProfileCollector::CandidateInfo;
 class MemIntrinsicPlugin : public InstVisitor<MemIntrinsicPlugin> {
   Function &F;
   TargetLibraryInfo &TLI;
-  std::vector<CandidateInfo> *Candidates;
+  SmallVector<CandidateInfo> *Candidates;
 
 public:
   static constexpr InstrProfValueKind Kind = IPVK_MemOPSize;
@@ -34,7 +34,7 @@ public:
   MemIntrinsicPlugin(Function &Fn, TargetLibraryInfo &TLI)
       : F(Fn), TLI(TLI), Candidates(nullptr) {}
 
-  void run(std::vector<CandidateInfo> &Cs) {
+  void run(SmallVector<CandidateInfo> &Cs) {
     Candidates = &Cs;
     visit(F);
     Candidates = nullptr;
@@ -75,8 +75,8 @@ public:
 
   IndirectCallPromotionPlugin(Function &Fn, TargetLibraryInfo &TLI) : F(Fn) {}
 
-  void run(std::vector<CandidateInfo> &Candidates) {
-    std::vector<CallBase *> Result = findIndirectCalls(F);
+  void run(SmallVector<CandidateInfo> &Candidates) {
+    SmallVector<CallBase *> Result = findIndirectCalls(F);
     for (Instruction *I : Result) {
       Value *Callee = cast<CallBase>(I)->getCalledOperand();
       Instruction *InsertPt = I;
@@ -95,8 +95,8 @@ public:
 
   VTableProfilingPlugin(Function &Fn, TargetLibraryInfo &TLI) : F(Fn) {}
 
-  void run(std::vector<CandidateInfo> &Candidates) {
-    std::vector<Instruction *> Result = findVTableAddrs(F);
+  void run(SmallVector<CandidateInfo> &Candidates) {
+    SmallVector<Instruction *> Result = findVTableAddrs(F);
     for (Instruction *I : Result) {
       Instruction *InsertPt = I->getNextNode();
       // When finding an insertion point, keep PHI and EH pad instructions

@@ -122,7 +122,6 @@
 #include <optional>
 #include <string>
 #include <utility>
-#include <vector>
 
 using namespace llvm;
 using VPCandidateInfo = ValueProfileCollector::CandidateInfo;
@@ -298,7 +297,7 @@ private:
 
 public:
   const TargetLibraryInfo &TLI;
-  std::vector<std::vector<VPCandidateInfo>> ValueSites;
+  SmallVector<SmallVector<VPCandidateInfo>> ValueSites;
   SelectInstVisitor SIVisitor;
   std::string FuncName;
   std::string DeprecatedFuncName;

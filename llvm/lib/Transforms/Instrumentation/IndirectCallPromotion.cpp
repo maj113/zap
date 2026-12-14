@@ -40,7 +40,6 @@
 #include <cstdint>
 #include <string>
 #include <utility>
-#include <vector>
 
 using namespace llvm;
 
@@ -78,7 +77,7 @@ private:
   // contains the array of value profile data for profiled targets,
   // TotalCount is the total profiled count of call executions, and
   // NumCandidates is the number of candidate entries in ValueDataRef.
-  std::vector<PromotionCandidate> getPromotionCandidatesForCallSite(
+  SmallVector<PromotionCandidate> getPromotionCandidatesForCallSite(
       const CallBase &CB, ArrayRef<InstrProfValueData> ValueDataRef,
       uint64_t TotalCount, uint32_t NumCandidates);
 
@@ -155,11 +154,11 @@ bool IndirectCallPromoter::isValidTarget(uint64_t Target,
 
 // Indirect-call promotion heuristic. The direct targets are sorted based on
 // the count. Stop at the first target that is not promoted.
-std::vector<IndirectCallPromoter::PromotionCandidate>
+SmallVector<IndirectCallPromoter::PromotionCandidate>
 IndirectCallPromoter::getPromotionCandidatesForCallSite(
     const CallBase &CB, ArrayRef<InstrProfValueData> ValueDataRef,
     uint64_t TotalCount, uint32_t NumCandidates) {
-  std::vector<PromotionCandidate> Ret;
+  SmallVector<PromotionCandidate> Ret;
 
   for (uint32_t I = 0; I < NumCandidates; I++) {
     uint64_t Count = ValueDataRef[I].Count;
