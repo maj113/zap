@@ -86,7 +86,6 @@
 #include <set>
 #include <tuple>
 #include <utility>
-#include <vector>
 
 using namespace llvm;
 using namespace PatternMatch;
@@ -164,7 +163,7 @@ class SimplifyCFGOpt {
 
   Value *isValueEqualityComparison(Instruction *TI);
   BasicBlock *getValueEqualityComparisonCases(
-      Instruction *TI, std::vector<ValueEqualityComparisonCase> &Cases);
+      Instruction *TI, SmallVectorImpl<ValueEqualityComparisonCase> &Cases);
   bool simplifyEqualityComparisonWithOnlyPredecessor(Instruction *TI,
                                                      BasicBlock *Pred,
                                                      IRBuilder<> &Builder);
@@ -784,7 +783,7 @@ Value *SimplifyCFGOpt::isValueEqualityComparison(Instruction *TI) {
 /// Given a value comparison instruction,
 /// decode all of the 'cases' that it represents and return the 'default' block.
 BasicBlock *SimplifyCFGOpt::getValueEqualityComparisonCases(
-    Instruction *TI, std::vector<ValueEqualityComparisonCase> &Cases) {
+    Instruction *TI, SmallVectorImpl<ValueEqualityComparisonCase> &Cases) {
   if (SwitchInst *SI = dyn_cast<SwitchInst>(TI)) {
     Cases.reserve(SI->getNumCases());
     for (auto Case : SI->cases())
@@ -814,14 +813,14 @@ BasicBlock *SimplifyCFGOpt::getValueEqualityComparisonCases(
 /// in the list that match the specified block.
 static void
 eliminateBlockCases(BasicBlock *BB,
-                    std::vector<ValueEqualityComparisonCase> &Cases) {
+                    SmallVectorImpl<ValueEqualityComparisonCase> &Cases) {
   llvm::erase(Cases, BB);
 }
 
 /// Return true if there are any keys in C1 that exist in C2 as well.
-static bool valuesOverlap(std::vector<ValueEqualityComparisonCase> &C1,
-                          std::vector<ValueEqualityComparisonCase> &C2) {
-  std::vector<ValueEqualityComparisonCase> *V1 = &C1, *V2 = &C2;
+static bool valuesOverlap(SmallVectorImpl<ValueEqualityComparisonCase> &C1,
+                          SmallVectorImpl<ValueEqualityComparisonCase> &C2) {
+  SmallVectorImpl<ValueEqualityComparisonCase> *V1 = &C1, *V2 = &C2;
 
   // Make V1 be smaller than V2.
   if (V1->size() > V2->size())
@@ -872,13 +871,13 @@ bool SimplifyCFGOpt::simplifyEqualityComparisonWithOnlyPredecessor(
   // foldValueComparisonIntoPredecessors preserves it.
 
   // Find out information about when control will move from Pred to TI's block.
-  std::vector<ValueEqualityComparisonCase> PredCases;
+  SmallVector<ValueEqualityComparisonCase, 8> PredCases;
   BasicBlock *PredDef =
       getValueEqualityComparisonCases(Pred->getTerminator(), PredCases);
   eliminateBlockCases(PredDef, PredCases); // Remove default from cases.
 
   // Find information about how control leaves this block.
-  std::vector<ValueEqualityComparisonCase> ThisCases;
+  SmallVector<ValueEqualityComparisonCase, 8> ThisCases;
   BasicBlock *ThisDef = getValueEqualityComparisonCases(TI, ThisCases);
   eliminateBlockCases(ThisDef, ThisCases); // Remove default from cases.
 
@@ -932,7 +931,7 @@ bool SimplifyCFGOpt::simplifyEqualityComparisonWithOnlyPredecessor(
     }
 
     if (DTU) {
-      std::vector<DominatorTree::UpdateType> Updates;
+      SmallVector<DominatorTree::UpdateType, 8> Updates;
       for (const auto &I : NumPerSuccessorCases)
         if (I.second == 0)
           Updates.push_back({DominatorTree::Delete, PredDef, I.first});
@@ -1126,10 +1125,10 @@ bool SimplifyCFGOpt::performValueComparisonIntoPredecessorFolding(
   SmallVector<DominatorTree::UpdateType, 32> Updates;
 
   // Figure out which 'cases' to copy from SI to PSI.
-  std::vector<ValueEqualityComparisonCase> BBCases;
+  SmallVector<ValueEqualityComparisonCase, 8> BBCases;
   BasicBlock *BBDefault = getValueEqualityComparisonCases(TI, BBCases);
 
-  std::vector<ValueEqualityComparisonCase> PredCases;
+  SmallVector<ValueEqualityComparisonCase, 8> PredCases;
   BasicBlock *PredDefault = getValueEqualityComparisonCases(PTI, PredCases);
 
   // Based on whether the default edge from PTI goes to BB or not, fill in
@@ -1165,7 +1164,8 @@ bool SimplifyCFGOpt::performValueComparisonIntoPredecessorFolding(
   if (PredDefault == BB) {
     // If this is the default destination from PTI, only the edges in TI
     // that don't occur in PTI, or that branch to BB will be activated.
-    std::set<ConstantInt *, ConstantIntOrdering> PTIHandled;
+    // Case values are uniqued constants, so pointer identity is value identity.
+    SmallPtrSet<ConstantInt *, 8> PTIHandled;
     for (unsigned i = 0, e = PredCases.size(); i != e; ++i)
       if (PredCases[i].Dest != BB)
         PTIHandled.insert(PredCases[i].Value);
@@ -5620,7 +5620,7 @@ static bool removeEmptyCleanup(CleanupReturnInst *RI, DomTreeUpdater *DTU) {
     }
   }
 
-  std::vector<DominatorTree::UpdateType> Updates;
+  SmallVector<DominatorTree::UpdateType, 8> Updates;
 
   // We use make_early_inc_range here because we will remove all predecessors.
   for (BasicBlock *PredBB : llvm::make_early_inc_range(predecessors(BB))) {
@@ -5744,7 +5744,7 @@ bool SimplifyCFGOpt::simplifyUnreachable(UnreachableInst *UI) {
   if (&BB->front() != UI)
     return Changed;
 
-  std::vector<DominatorTree::UpdateType> Updates;
+  SmallVector<DominatorTree::UpdateType, 8> Updates;
 
   SmallSetVector<BasicBlock *, 8> Preds(pred_begin(BB), pred_end(BB));
   for (BasicBlock *Predecessor : Preds) {
@@ -6233,7 +6233,7 @@ static bool eliminateDeadSwitchCases(SwitchInst *SI, DomTreeUpdater *DTU,
   }
 
   if (DTU) {
-    std::vector<DominatorTree::UpdateType> Updates;
+    SmallVector<DominatorTree::UpdateType, 8> Updates;
     for (auto *Successor : UniqueSuccessors)
       if (NumPerSuccessorCases[Successor] == 0)
         Updates.push_back({DominatorTree::Delete, SI->getParent(), Successor});
@@ -6704,7 +6704,7 @@ static void removeSwitchAfterSelectFold(SwitchInst *SI, PHINode *PHI,
                                         Value *SelectValue,
                                         IRBuilder<> &Builder,
                                         DomTreeUpdater *DTU) {
-  std::vector<DominatorTree::UpdateType> Updates;
+  SmallVector<DominatorTree::UpdateType, 8> Updates;
 
   BasicBlock *SelectBB = SI->getParent();
   BasicBlock *DestBB = PHI->getParent();
@@ -7529,7 +7529,7 @@ static bool simplifySwitchLookup(SwitchInst *SI, IRBuilder<> &Builder,
                                    /*HasNSW =*/!MayWrap);
   }
 
-  std::vector<DominatorTree::UpdateType> Updates;
+  SmallVector<DominatorTree::UpdateType, 8> Updates;
 
   // Compute the maximum table size representable by the integer type we are
   // switching upon.
@@ -8450,7 +8450,7 @@ bool SimplifyCFGOpt::simplifyIndirectBr(IndirectBrInst *IBI) {
   }
 
   if (DTU) {
-    std::vector<DominatorTree::UpdateType> Updates;
+    SmallVector<DominatorTree::UpdateType, 8> Updates;
     Updates.reserve(RemovedSuccs.size());
     for (auto *RemovedSucc : RemovedSuccs)
       Updates.push_back({DominatorTree::Delete, BB, RemovedSucc});
@@ -8538,7 +8538,7 @@ static bool tryToMergeLandingPad(LandingPadInst *LPad, UncondBrInst *BI,
     if (!LPad->hasNUses(NumLPadPhis) || !LPad2->hasNUses(NumLPadPhis))
       continue;
 
-    std::vector<DominatorTree::UpdateType> Updates;
+    SmallVector<DominatorTree::UpdateType, 8> Updates;
 
     // We've found an identical block.  Update our predecessors to take that
     // path instead and make ourselves dead.
