@@ -13,7 +13,6 @@
 #ifndef LLVM_CLANG_AST_DECLBASE_H
 #define LLVM_CLANG_AST_DECLBASE_H
 
-#include "clang/AST/ASTDumperUtils.h"
 #include "clang/AST/AttrIterator.h"
 #include "clang/AST/DeclID.h"
 #include "clang/AST/DeclarationName.h"
@@ -1051,8 +1050,7 @@ public:
   // Same as dump(), but forces color printing.
   void dumpColor() const;
 
-  void dump(raw_ostream &Out, bool Deserialize = false,
-            ASTDumpOutputFormat OutputFormat = ADOF_Default) const;
+  void dump(raw_ostream &Out, bool Deserialize = false) const;
 
   /// \return Unique reproducible object identifier
   int64_t getID() const;

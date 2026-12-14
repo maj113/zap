@@ -132,10 +132,6 @@ public:
   /// Returns a virtual base descriptor.
   const Base *findVirtualBase(const RecordDecl *RD) const;
 
-  void dump(llvm::raw_ostream &OS, unsigned Indentation = 0,
-            unsigned Offset = 0) const;
-  void dump() const { dump(llvm::errs()); }
-
 private:
   /// Constructor used by Program to create record descriptors.
   Record(const RecordDecl *, ArrayRef<Base> Bases, ArrayRef<Field> Fields,

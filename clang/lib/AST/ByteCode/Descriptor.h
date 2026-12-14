@@ -117,9 +117,6 @@ struct InlineDescriptor {
   Lifetime LifeState;
 
   const Descriptor *Desc;
-
-  void dump() const { dump(llvm::errs()); }
-  void dump(llvm::raw_ostream &OS) const;
 };
 
 /// Describes a memory block created by an allocation site.
@@ -284,9 +281,7 @@ public:
   /// Compute the alignment for a dynamic allocation.
   CharUnits computeAlignForDynamicAlloc(const ASTContext &Ctx) const;
 
-  void dump() const;
   void dump(llvm::raw_ostream &OS) const;
-  void dumpFull(unsigned Offset = 0, unsigned Indent = 0) const;
 };
 } // namespace interp
 } // namespace clang
