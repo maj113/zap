@@ -1750,9 +1750,10 @@ bool ThunkCreator::createThunks(uint32_t pass,
   // InputSectionDescription as the caller.
   forEachInputSectionDescription(
       outputSections, [&](OutputSection *os, InputSectionDescription *isd) {
-        for (InputSection *isec : isd->sections)
+        for (InputSection *isec : isd->sections) {
+          uint64_t secVA = isec->getVA(0);
           for (Relocation &rel : isec->relocs()) {
-            uint64_t src = isec->getVA(rel.offset);
+            uint64_t src = secVA + rel.offset;
 
             // If we are a relocation to an existing Thunk, check if it is
             // still in range. If not then Rel will be altered to point to its
@@ -1785,6 +1786,7 @@ bool ThunkCreator::createThunks(uint32_t pass,
             // redirection.
             rel.addend = 0;
           }
+        }
 
         for (auto &p : isd->thunkSections) {
           // Sort in pass 0, which creates most thunks.
