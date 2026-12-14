@@ -56,7 +56,8 @@
 //===----------------------------------------------------------------------===//
 #include "llvm/CodeGen/MachineOutliner.h"
 #include "llvm/ADT/DenseMap.h"
-#include "llvm/ADT/SmallSet.h"
+#include "llvm/ADT/DenseSet.h"
+#include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/Analysis/BlockFrequencyInfo.h"
 #include "llvm/Analysis/OptimizationRemarkEmitter.h"
@@ -960,7 +961,23 @@ bool MachineOutliner::outline(
         // The following code is to add implicit def operands to the call
         // instruction. It also updates call site information for moved
         // code.
-        SmallSet<Register, 2> UseRegs, DefRegs;
+        // In insertion order; once a set held more than two registers, in
+        // register order (the order SmallSet<Register, 2> gave), without its
+        // tree.
+        struct RegSet {
+          SmallSetVector<Register, 8> Regs;
+          bool Sorted = false;
+          void insert(Register R) {
+            Regs.insert(R);
+            Sorted |= Regs.size() > 2;
+          }
+          SmallVector<Register, 8> ordered() const {
+            SmallVector<Register, 8> V(Regs.begin(), Regs.end());
+            if (Sorted)
+              llvm::sort(V);
+            return V;
+          }
+        } UseRegs, DefRegs;
         // Copy over the defs in the outlined range.
         // First inst in outlined range <-- Anything that's defined in this
         // ...                           .. range has to be added as an
@@ -974,7 +991,7 @@ bool MachineOutliner::outline(
           MachineInstr *MI = &*Iter;
           if (MI->isDebugInstr())
             continue;
-          SmallSet<Register, 2> InstrUseRegs;
+          SmallDenseSet<Register, 4> InstrUseRegs;
           for (MachineOperand &MOP : MI->operands()) {
             // Skip over anything that isn't a register.
             if (!MOP.isReg())
@@ -983,11 +1000,11 @@ bool MachineOutliner::outline(
             if (MOP.isDef()) {
               // Introduce DefRegs set to skip the redundant register.
               DefRegs.insert(MOP.getReg());
-              if (UseRegs.count(MOP.getReg()) &&
+              if (UseRegs.Regs.count(MOP.getReg()) &&
                   !InstrUseRegs.count(MOP.getReg()))
                 // Since the regiester is modeled as defined,
                 // it is not necessary to be put in use register set.
-                UseRegs.erase(MOP.getReg());
+                UseRegs.Regs.remove(MOP.getReg());
             } else if (!MOP.isUndef()) {
               // Any register which is not undefined should
               // be put in the use register set.
@@ -999,13 +1016,13 @@ bool MachineOutliner::outline(
             MI->getMF()->eraseAdditionalCallInfo(MI);
         }
 
-        for (const Register &I : DefRegs)
+        for (Register I : DefRegs.ordered())
           // If it's a def, add it to the call instruction.
           CallInst->addOperand(
               MachineOperand::CreateReg(I, true, /* isDef = true */
                                         true /* isImp = true */));
 
-        for (const Register &I : UseRegs)
+        for (Register I : UseRegs.ordered())
           // If it's a exposed use, add it to the call instruction.
           CallInst->addOperand(
               MachineOperand::CreateReg(I, false, /* isDef = false */
