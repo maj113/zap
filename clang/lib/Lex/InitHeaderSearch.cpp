@@ -23,7 +23,6 @@
 #include "llvm/Support/Path.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Triple.h"
-#include <optional>
 
 using namespace clang;
 using namespace clang::frontend;
@@ -33,10 +32,10 @@ namespace {
 struct DirectoryLookupInfo {
   IncludeDirGroup Group;
   DirectoryLookup Lookup;
-  std::optional<unsigned> UserEntryIdx;
+  unsigned UserEntryIdx; // The HeaderSearchOptions entry, or ~0u.
 
   DirectoryLookupInfo(IncludeDirGroup Group, DirectoryLookup Lookup,
-                      std::optional<unsigned> UserEntryIdx)
+                      unsigned UserEntryIdx)
       : Group(Group), Lookup(Lookup), UserEntryIdx(UserEntryIdx) {}
 };
 
@@ -44,35 +43,29 @@ struct DirectoryLookupInfo {
 /// InitHeaderSearch stores several search path lists internally, which can be
 /// sent to a HeaderSearch object in one swoop.
 class InitHeaderSearch {
-  std::vector<DirectoryLookupInfo> IncludePath;
-  std::vector<std::pair<std::string, bool> > SystemHeaderPrefixes;
+  SmallVector<DirectoryLookupInfo, 32> IncludePath;
   HeaderSearch &Headers;
   bool Verbose;
-  std::string IncludeSysroot;
+  StringRef IncludeSysroot; // HeaderSearchOptions::Sysroot
   bool HasSysroot;
 
 public:
   InitHeaderSearch(HeaderSearch &HS, bool verbose, StringRef sysroot)
-      : Headers(HS), Verbose(verbose), IncludeSysroot(std::string(sysroot)),
+      : Headers(HS), Verbose(verbose), IncludeSysroot(sysroot),
         HasSysroot(!(sysroot.empty() || sysroot == "/")) {}
 
   /// Add the specified path to the specified group list, prefixing the sysroot
   /// if used.
   /// Returns true if the path exists, false if it was ignored.
   bool AddPath(const Twine &Path, IncludeDirGroup Group, bool isFramework,
-               std::optional<unsigned> UserEntryIdx = std::nullopt);
+               unsigned UserEntryIdx = ~0u);
 
   /// Add the specified path to the specified group list, without performing any
   /// sysroot remapping.
   /// Returns true if the path exists, false if it was ignored.
   bool AddUnmappedPath(const Twine &Path, IncludeDirGroup Group,
                        bool isFramework,
-                       std::optional<unsigned> UserEntryIdx = std::nullopt);
-
-  /// Add the specified prefix to the system header prefix list.
-  void AddSystemHeaderPrefix(StringRef Prefix, bool IsSystemHeader) {
-    SystemHeaderPrefixes.emplace_back(std::string(Prefix), IsSystemHeader);
-  }
+                       unsigned UserEntryIdx = ~0u);
 
   /// Add paths that should always be searched.
   void AddDefaultCIncludePaths(const llvm::Triple &triple,
@@ -103,7 +96,7 @@ static bool CanPrefixSysroot(StringRef Path) {
 
 bool InitHeaderSearch::AddPath(const Twine &Path, IncludeDirGroup Group,
                                bool isFramework,
-                               std::optional<unsigned> UserEntryIdx) {
+                               unsigned UserEntryIdx) {
   // Add the path with sysroot prepended, if desired and this is a system header
   // group.
   if (HasSysroot) {
@@ -120,7 +113,7 @@ bool InitHeaderSearch::AddPath(const Twine &Path, IncludeDirGroup Group,
 
 bool InitHeaderSearch::AddUnmappedPath(const Twine &Path, IncludeDirGroup Group,
                                        bool isFramework,
-                                       std::optional<unsigned> UserEntryIdx) {
+                                       unsigned UserEntryIdx) {
   assert(!Path.isTriviallyEmpty() && "can't handle empty path here");
 
   FileManager &FM = Headers.getFileMgr();
@@ -254,8 +247,9 @@ void InitHeaderSearch::AddDefaultIncludePaths(
 /// If there are duplicate directory entries in the specified search list,
 /// remove the later (dead) ones.  Returns the number of non-system headers
 /// removed, which is used to update NumAngled.
-static unsigned RemoveDuplicates(std::vector<DirectoryLookupInfo> &SearchList,
-                                 unsigned First, bool Verbose) {
+static unsigned
+RemoveDuplicates(SmallVectorImpl<DirectoryLookupInfo> &SearchList,
+                 unsigned First, bool Verbose) {
   llvm::SmallPtrSet<const DirectoryEntry *, 8> SeenDirs;
   llvm::SmallPtrSet<const DirectoryEntry *, 8> SeenFrameworkDirs;
   llvm::SmallPtrSet<const HeaderMap *, 8> SeenHeaderMaps;
@@ -337,31 +331,9 @@ static unsigned RemoveDuplicates(std::vector<DirectoryLookupInfo> &SearchList,
   return NonSystemRemoved;
 }
 
-/// Extract DirectoryLookups from DirectoryLookupInfos.
-static std::vector<DirectoryLookup>
-extractLookups(const std::vector<DirectoryLookupInfo> &Infos) {
-  std::vector<DirectoryLookup> Lookups;
-  Lookups.reserve(Infos.size());
-  llvm::transform(Infos, std::back_inserter(Lookups),
-                  [](const DirectoryLookupInfo &Info) { return Info.Lookup; });
-  return Lookups;
-}
-
-/// Collect the mapping between indices of DirectoryLookups and UserEntries.
-static llvm::DenseMap<unsigned, unsigned>
-mapToUserEntries(const std::vector<DirectoryLookupInfo> &Infos) {
-  llvm::DenseMap<unsigned, unsigned> LookupsToUserEntries;
-  for (unsigned I = 0, E = Infos.size(); I < E; ++I) {
-    // Check whether this DirectoryLookup maps to a HeaderSearch::UserEntry.
-    if (Infos[I].UserEntryIdx)
-      LookupsToUserEntries.insert({I, *Infos[I].UserEntryIdx});
-  }
-  return LookupsToUserEntries;
-}
-
 void InitHeaderSearch::Realize(const LangOptions &Lang) {
   // Concatenate ANGLE+SYSTEM+AFTER chains together into SearchList.
-  std::vector<DirectoryLookupInfo> SearchList;
+  SmallVector<DirectoryLookupInfo, 32> SearchList;
   SearchList.reserve(IncludePath.size());
 
   // Quoted arguments go first.
@@ -396,10 +368,13 @@ void InitHeaderSearch::Realize(const LangOptions &Lang) {
   unsigned NonSystemRemoved = RemoveDuplicates(SearchList, NumQuoted, Verbose);
   NumAngled -= NonSystemRemoved;
 
-  Headers.SetSearchPaths(extractLookups(SearchList), NumQuoted, NumAngled,
-                         mapToUserEntries(SearchList));
-
-  Headers.SetSystemHeaderPrefixes(SystemHeaderPrefixes);
+  SmallVector<DirectoryLookup, 32> Lookups;
+  SmallVector<unsigned, 32> UserEntries;
+  for (const DirectoryLookupInfo &Info : SearchList) {
+    Lookups.push_back(Info.Lookup);
+    UserEntries.push_back(Info.UserEntryIdx);
+  }
+  Headers.SetSearchPaths(Lookups, NumQuoted, NumAngled, UserEntries);
 
   // If verbose, print the list of directories that will be searched.
   if (Verbose) {
@@ -440,10 +415,6 @@ void clang::ApplyHeaderSearchOptions(HeaderSearch &HS,
   }
 
   Init.AddDefaultIncludePaths(Lang, Triple, HSOpts);
-
-  for (unsigned i = 0, e = HSOpts.SystemHeaderPrefixes.size(); i != e; ++i)
-    Init.AddSystemHeaderPrefix(HSOpts.SystemHeaderPrefixes[i].Prefix,
-                               HSOpts.SystemHeaderPrefixes[i].IsSystemHeader);
 
   Init.Realize(Lang);
 }
