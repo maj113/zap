@@ -2249,12 +2249,6 @@ public:
     return nullptr;
   }
 
-  /// Returns how the platform's atomic operations are extended (ZERO_EXTEND,
-  /// SIGN_EXTEND, or ANY_EXTEND).
-  virtual ISD::NodeType getExtendForAtomicOps() const {
-    return ISD::ZERO_EXTEND;
-  }
-
   /// @}
 
   /// Returns true if we should normalize
