@@ -3151,18 +3151,36 @@ emitCustomOperandParsing(raw_ostream &OS, CodeGenTarget &Target,
     MaxMask |= OMI.OperandMask;
   }
 
+  // The entry's fields, widest first so that the struct has no padding.
+  enum { MnemonicField, MaskField, ClassField, FeaturesField, NumFields };
+  struct Field {
+    StringRef Type, Name;
+    unsigned Bits() const {
+      unsigned N = 0;
+      Type.drop_front(4).drop_back(2).getAsInteger(10, N); // "uintN_t"
+      return N;
+    }
+  };
+  Field Fields[NumFields] = {
+      {getMinimalTypeForRange(MaxMnemonicIndex), "Mnemonic"},
+      {getMinimalTypeForRange(MaxMask), "OperandMask"},
+      {getMinimalTypeForRange(
+           std::distance(Info.Classes.begin(), Info.Classes.end()) +
+           2 /* Include 'InvalidMatchClass' and 'OptionalMatchClass' */),
+       "Class"},
+      {getMinimalTypeForRange(MaxFeaturesIndex), "RequiredFeaturesIdx"}};
+  unsigned Order[NumFields] = {MnemonicField, MaskField, ClassField,
+                               FeaturesField};
+  llvm::stable_sort(Order, [&](unsigned A, unsigned B) {
+    return Fields[A].Bits() > Fields[B].Bits();
+  });
+
   // Emit the static custom operand parsing table;
   OS << "namespace {\n";
   OS << "  struct OperandMatchEntry {\n";
-  OS << "    " << getMinimalTypeForRange(MaxMnemonicIndex) << " Mnemonic;\n";
-  OS << "    " << getMinimalTypeForRange(MaxMask) << " OperandMask;\n";
-  OS << "    "
-     << getMinimalTypeForRange(
-            std::distance(Info.Classes.begin(), Info.Classes.end()) +
-            2 /* Include 'InvalidMatchClass' and 'OptionalMatchClass' */)
-     << " Class;\n";
-  OS << "    " << getMinimalTypeForRange(MaxFeaturesIndex)
-     << " RequiredFeaturesIdx;\n\n";
+  for (unsigned F : Order)
+    OS << "    " << Fields[F].Type << ' ' << Fields[F].Name << ";\n";
+  OS << "\n";
   OS << "    StringRef getMnemonic() const {\n";
   OS << "      return StringRef(MnemonicTable + Mnemonic + 1,\n";
   OS << "                       MnemonicTable[Mnemonic]);\n";
@@ -3188,35 +3206,43 @@ emitCustomOperandParsing(raw_ostream &OS, CodeGenTarget &Target,
   OS << "static const OperandMatchEntry OperandMatchTable["
      << Info.OperandMatchInfo.size() << "] = {\n";
 
-  OS << "  /* Operand List Mnemonic, Mask, Operand Class, Features */\n";
+  OS << "  /*";
+  for (unsigned F : Order)
+    OS << ' ' << Fields[F].Name;
+  OS << " */\n";
   for (const OperandMatchEntry &OMI : Info.OperandMatchInfo) {
     const MatchableInfo &II = *OMI.MI;
-
-    OS << "  { ";
+    SmallString<64> Values[NumFields];
 
     // Store a pascal-style length byte in the mnemonic.
     std::string LenMnemonic = char(II.Mnemonic.size()) + II.Mnemonic.lower();
-    OS << *StringTable.GetStringOffset(LenMnemonic) << " /* " << II.Mnemonic
-       << " */, ";
+    raw_svector_ostream(Values[MnemonicField])
+        << *StringTable.GetStringOffset(LenMnemonic) << " /* " << II.Mnemonic
+        << " */";
 
-    OS << OMI.OperandMask;
-    OS << " /* ";
+    raw_svector_ostream MaskOS(Values[MaskField]);
+    MaskOS << OMI.OperandMask << " /* ";
     ListSeparator LS;
     for (int i = 0, e = 31; i != e; ++i)
       if (OMI.OperandMask & (1 << i))
-        OS << LS << i;
-    OS << " */, ";
+        MaskOS << LS << i;
+    MaskOS << " */";
 
-    OS << OMI.CI->Name;
+    Values[ClassField] = OMI.CI->Name;
 
     // Write the required features mask.
-    OS << ", AMFBS";
+    raw_svector_ostream FeaturesOS(Values[FeaturesField]);
+    FeaturesOS << "AMFBS";
     if (II.RequiredFeatures.empty())
-      OS << "_None";
+      FeaturesOS << "_None";
     else
       for (const auto &F : II.RequiredFeatures)
-        OS << '_' << F->TheDef->getName();
+        FeaturesOS << '_' << F->TheDef->getName();
 
+    OS << "  { ";
+    ListSeparator Comma;
+    for (unsigned F : Order)
+      OS << Comma << Values[F];
     OS << " },\n";
   }
   OS << "};\n\n";
