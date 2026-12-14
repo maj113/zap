@@ -686,9 +686,7 @@ llvm::Value *CodeGenFunction::EmitBlockLiteral(const CGBlockInfo &blockInfo) {
           index++;
         };
 
-    addSignedHeaderField(
-        isa, CGM.getCodeGenOpts().PointerAuth.ObjCIsaPointers, GlobalDecl(),
-        QualType(), getPointerSize(), "block.isa");
+    addHeaderField(isa, getPointerSize(), "block.isa");
     addHeaderField(llvm::ConstantInt::get(IntTy, flags.getBitMask()),
                    getIntSize(), "block.flags");
     addHeaderField(llvm::ConstantInt::get(IntTy, 0), getIntSize(),
@@ -1028,9 +1026,7 @@ static llvm::Constant *buildGlobalBlock(CodeGenModule &CGM,
   if (IsWindows)
     fields.addNullPointer(CGM.Int8PtrPtrTy);
   else
-    fields.addSignedPointer(CGM.getNSConcreteGlobalBlock(),
-                            CGOPointerAuth.ObjCIsaPointers, GlobalDecl(),
-                            QualType());
+    fields.add(CGM.getNSConcreteGlobalBlock());
 
   // __flags
   BlockFlags flags = BLOCK_IS_GLOBAL;
