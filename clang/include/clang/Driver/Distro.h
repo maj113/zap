@@ -114,15 +114,7 @@ public:
   /// @name Convenience Predicates
   /// @{
 
-  bool IsRedhat() const {
-    return DistroVal == Fedora || (DistroVal >= RHEL7 && DistroVal <= RHEL10);
-  }
-
   bool IsOpenSUSE() const { return DistroVal == OpenSUSE; }
-
-  bool IsDebian() const {
-    return DistroVal >= DebianJessie && DistroVal <= DebianDuke;
-  }
 
   bool IsUbuntu() const {
     return DistroVal >= UbuntuQuantal && DistroVal <= UbuntuStonking;

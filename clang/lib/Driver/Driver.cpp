@@ -71,17 +71,6 @@ using namespace clang::driver;
 using namespace clang;
 using namespace llvm::opt;
 
-template <typename F> static bool usesInput(const ArgList &Args, F &&Fn) {
-  return llvm::any_of(Args, [&](Arg *A) {
-    return (A->getOption().matches(options::OPT_x) &&
-            Fn(types::lookupTypeForTypeSpecifier(A->getValue()))) ||
-           (A->getOption().getKind() == Option::InputClass &&
-            StringRef(A->getValue()).rfind('.') != StringRef::npos &&
-            Fn(types::lookupTypeForExtension(
-                &A->getValue()[StringRef(A->getValue()).rfind('.') + 1])));
-  });
-}
-
 static bool isIncludeDirArg(StringRef Arg) {
   return Arg == "-internal-isystem" || Arg == "-internal-externc-isystem" ||
          Arg == "-isystem" || Arg == "-cxx-isystem" || Arg == "-idirafter";
