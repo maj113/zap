@@ -118,13 +118,7 @@ bool DwarfExpression::addMachineReg(const TargetRegisterInfo &TRI,
       DwarfRegs.push_back(Register::createRegister(-1, nullptr));
       return true;
     }
-    // Try getting dwarf register for targets that use virtual registers.
-    int64_t Reg = TRI.getDwarfRegNumForVirtReg(MachineReg, false);
-    if (Reg > 0) {
-      DwarfRegs.push_back(Register::createRegister(Reg, nullptr));
-      return true;
-    }
-    return false;
+    llvm_unreachable("no target has DWARF numbers for virtual registers");
   }
 
   int64_t Reg = TRI.getDwarfRegNum(MachineReg, false);

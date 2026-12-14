@@ -932,10 +932,6 @@ public:
   prependOffsetExpression(const DIExpression *Expr, unsigned PrependFlags,
                           const StackOffset &Offset) const;
 
-  virtual int64_t getDwarfRegNumForVirtReg(Register RegNum, bool isEH) const {
-    llvm_unreachable("getDwarfRegNumForVirtReg does not exist on this target");
-  }
-
   /// Process frame indices in reverse block order. This changes the behavior of
   /// the RegScavenger passed to eliminateFrameIndex. If this is true targets
   /// should scavengeRegisterBackwards in eliminateFrameIndex. New targets
