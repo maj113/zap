@@ -14234,10 +14234,10 @@ private:
   /// Used during constraint checking, sets up the constraint template argument
   /// lists, and calls SetupConstraintScope to set up the
   /// LocalInstantiationScope to have the proper set of ParVarDecls configured.
-  std::optional<MultiLevelTemplateArgumentList>
-  SetupConstraintCheckingTemplateArgumentsAndScope(
+  /// The argument lists go to \p MLTAL. Returns true on failure.
+  bool SetupConstraintCheckingTemplateArgumentsAndScope(
       FunctionDecl *FD, std::optional<ArrayRef<TemplateArgument>> TemplateArgs,
-      LocalInstantiationScope &Scope);
+      LocalInstantiationScope &Scope, MultiLevelTemplateArgumentList &MLTAL);
 
   ///@}
 
