@@ -2290,14 +2290,14 @@ struct llvm::ClassInfo {
     uint64_t BaseOffset;
   };
   // [MemberInfo]
-  using MemberList = std::vector<MemberInfo>;
+  using MemberList = SmallVector<MemberInfo, 0>;
 
   using MethodsList = TinyPtrVector<const DISubprogram *>;
   // MethodName -> MethodsList
   using MethodsMap = MapVector<MDString *, MethodsList>;
 
   /// Base classes.
-  std::vector<const DIDerivedType *> Inheritance;
+  SmallVector<const DIDerivedType *, 0> Inheritance;
 
   /// Direct members.
   MemberList Members;
@@ -2306,7 +2306,7 @@ struct llvm::ClassInfo {
 
   TypeIndex VShapeTI;
 
-  std::vector<const DIType *> NestedTypes;
+  SmallVector<const DIType *, 0> NestedTypes;
 };
 
 void CodeViewDebug::clear() {
@@ -2605,7 +2605,7 @@ CodeViewDebug::lowerRecordFieldList(const DICompositeType *Ty) {
   for (auto &MethodItr : Info.Methods) {
     StringRef Name = MethodItr.first->getString();
 
-    std::vector<OneMethodRecord> Methods;
+    SmallVector<OneMethodRecord> Methods;
     for (const DISubprogram *SP : MethodItr.second) {
       TypeIndex MethodType = getMemberFunctionType(SP, Ty);
       bool Introduced = SP->getFlags() & DINode::FlagIntroducedVirtual;
@@ -3092,7 +3092,8 @@ void CodeViewDebug::endFunctionImpl(const MachineFunction *MF) {
 
   collectDebugInfoForJumpTables(MF);
 
-  CurFn->Annotations = MF->getCodeViewAnnotations();
+  CurFn->Annotations.assign(MF->getCodeViewAnnotations().begin(),
+                            MF->getCodeViewAnnotations().end());
 
   CurFn->End = Asm->getFunctionEnd();
 
@@ -3195,7 +3196,7 @@ void CodeViewDebug::emitEndSymbolRecord(SymbolKind EndKind) {
 }
 
 void CodeViewDebug::emitDebugInfoForUDTs(
-    const std::vector<std::pair<std::string, const DIType *>> &UDTs) {
+    const SmallVectorImpl<std::pair<std::string, const DIType *>> &UDTs) {
 #ifndef NDEBUG
   size_t OriginalSize = UDTs.size();
 #endif

@@ -326,7 +326,7 @@ public:
   /// emit it.  This prevents emitting a reference to a symbol that has no
   /// definition.
   void takeDeletedSymbolsForFunction(const Function *F,
-                                     std::vector<MCSymbol *> &Result);
+                                     SmallVectorImpl<MCSymbol *> &Result);
 
   /// Return information about object file lowering.
   const TargetLoweringObjectFile &getObjFileLowering() const;

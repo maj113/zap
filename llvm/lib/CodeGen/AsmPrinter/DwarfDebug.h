@@ -41,7 +41,6 @@
 #include <memory>
 #include <utility>
 #include <variant>
-#include <vector>
 
 namespace llvm {
 
@@ -359,7 +358,7 @@ class DwarfDebug : public DebugHandlerBase {
   DenseMap<const DIE *, DwarfCompileUnit *> CUDieMap;
 
   /// List of all labels used in aranges generation.
-  std::vector<SymbolCU> ArangeLabels;
+  SmallVector<SymbolCU, 0> ArangeLabels;
 
   /// Size of each symbol emitted (for those symbols that have a specific size).
   DenseMap<const MCSymbol *, uint64_t> SymSize;

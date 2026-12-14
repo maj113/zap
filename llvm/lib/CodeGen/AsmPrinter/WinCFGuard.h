@@ -14,16 +14,16 @@
 #ifndef LLVM_LIB_CODEGEN_ASMPRINTER_WINCFGUARD_H
 #define LLVM_LIB_CODEGEN_ASMPRINTER_WINCFGUARD_H
 
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/AsmPrinterHandler.h"
 #include "llvm/Support/Compiler.h"
-#include <vector>
 
 namespace llvm {
 
 class LLVM_LIBRARY_VISIBILITY WinCFGuard : public AsmPrinterHandler {
   /// Target of directive emission.
   AsmPrinter *Asm;
-  std::vector<const MCSymbol *> LongjmpTargets;
+  SmallVector<const MCSymbol *, 0> LongjmpTargets;
   MCSymbol *lookupImpSymbol(const MCSymbol *Sym);
 
 public:

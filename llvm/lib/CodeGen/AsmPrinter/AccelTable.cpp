@@ -27,7 +27,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <vector>
 
 using namespace llvm;
 
@@ -640,7 +639,7 @@ void llvm::emitAppleAccelTableImpl(AsmPrinter *Asm, AccelTableBase &Contents,
 void llvm::emitDWARF5AccelTable(
     AsmPrinter *Asm, DWARF5AccelTable &Contents, const DwarfDebug &DD,
     ArrayRef<std::unique_ptr<DwarfCompileUnit>> CUs) {
-  std::vector<std::variant<MCSymbol *, uint64_t>> CompUnits;
+  SmallVector<std::variant<MCSymbol *, uint64_t>, 0> CompUnits;
   SmallVector<unsigned, 1> CUIndex(CUs.size());
   int CUCount = 0;
   for (const auto &CU : enumerate(CUs)) {

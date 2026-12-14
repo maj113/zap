@@ -64,10 +64,10 @@ protected:
   DenseMap<const MDNode *, DIE *> MDNodeToDieMap;
 
   /// A list of all the DIEBlocks in use.
-  std::vector<DIEBlock *> DIEBlocks;
+  SmallVector<DIEBlock *, 0> DIEBlocks;
 
   /// A list of all the DIELocs in use.
-  std::vector<DIELoc *> DIELocs;
+  SmallVector<DIELoc *, 0> DIELocs;
 
   /// This map is used to keep track of subprogram DIEs that need
   /// DW_AT_containing_type attribute. This attribute points to a DIE that
