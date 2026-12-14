@@ -53,7 +53,6 @@
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
 #include <tuple>
-#include <vector>
 
 using namespace llvm;
 
@@ -246,7 +245,7 @@ private:
   };
 
   /// State of each register unit, indexed by MCRegUnit.
-  std::vector<unsigned> RegUnitStates;
+  SmallVector<unsigned, 0> RegUnitStates;
 
   SmallVector<MachineInstr *, 32> Coalesced;
 

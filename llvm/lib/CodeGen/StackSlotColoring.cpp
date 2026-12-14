@@ -39,7 +39,6 @@
 #include <cassert>
 #include <cstdint>
 #include <iterator>
-#include <vector>
 
 using namespace llvm;
 
@@ -55,7 +54,7 @@ class StackSlotColoring {
   SlotIndexes *Indexes = nullptr;
 
   // SSIntervals - Spill slot intervals.
-  std::vector<LiveInterval *> SSIntervals;
+  SmallVector<LiveInterval *, 0> SSIntervals;
 
   // SSRefs - Keep a list of MachineMemOperands for each spill slot.
   // MachineMemOperands can be shared between instructions, so we need

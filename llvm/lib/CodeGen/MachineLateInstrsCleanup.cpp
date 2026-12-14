@@ -15,6 +15,7 @@
 
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/PostOrderIterator.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
@@ -46,8 +47,8 @@ class MachineLateInstrsCleanup {
     }
   };
   typedef SmallDenseMap<Register, TinyPtrVector<MachineInstr *>> Reg2MIVecMap;
-  std::vector<Reg2MIMap> RegDefs;
-  std::vector<Reg2MIVecMap> RegKills;
+  SmallVector<Reg2MIMap, 0> RegDefs;
+  SmallVector<Reg2MIVecMap, 0> RegKills;
 
   // Walk through the instructions in MBB and remove any redundant
   // instructions.
