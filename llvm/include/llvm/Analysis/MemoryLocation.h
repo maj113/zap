@@ -188,7 +188,19 @@ public:
   // Returns an opaque value that represents this LocationSize. Cannot be
   // reliably converted back into a LocationSize.
   uint64_t toRaw() const { return Value; }
+
+#ifndef NDEBUG
+  /// Prints this size for LLVM_DEBUG output; debug builds only.
+  LLVM_ABI void print(raw_ostream &OS) const;
+#endif
 };
+
+#ifndef NDEBUG
+inline raw_ostream &operator<<(raw_ostream &OS, LocationSize Size) {
+  Size.print(OS);
+  return OS;
+}
+#endif
 
 /// Representation for a specific memory location.
 ///

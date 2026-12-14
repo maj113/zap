@@ -16,6 +16,24 @@
 #include <optional>
 using namespace llvm;
 
+#ifndef NDEBUG
+void LocationSize::print(raw_ostream &OS) const {
+  OS << "LocationSize::";
+  if (*this == beforeOrAfterPointer())
+    OS << "beforeOrAfterPointer";
+  else if (*this == afterPointer())
+    OS << "afterPointer";
+  else if (Value == MapEmpty)
+    OS << "mapEmpty";
+  else if (Value == MapTombstone)
+    OS << "mapTombstone";
+  else if (isPrecise())
+    OS << "precise(" << getValue() << ')';
+  else
+    OS << "upperBound(" << getValue() << ')';
+}
+#endif
+
 MemoryLocation MemoryLocation::get(const LoadInst *LI) {
   const auto &DL = LI->getDataLayout();
 
