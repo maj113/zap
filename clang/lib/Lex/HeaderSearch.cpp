@@ -90,17 +90,21 @@ void HeaderSearch::PrintStats() {
                << NumSubFrameworkLookups << " subframework lookups.\n";
 }
 
-void HeaderSearch::SetSearchPaths(
-    std::vector<DirectoryLookup> dirs, unsigned int angledDirIdx,
-    unsigned int systemDirIdx,
-    llvm::DenseMap<unsigned int, unsigned int> searchDirToHSEntry) {
-  assert(angledDirIdx <= systemDirIdx && systemDirIdx <= dirs.size() &&
+void HeaderSearch::SetSearchPaths(ArrayRef<DirectoryLookup> Dirs,
+                                  unsigned angledDirIdx, unsigned systemDirIdx,
+                                  ArrayRef<unsigned> UserEntries) {
+  assert(angledDirIdx <= systemDirIdx && systemDirIdx <= Dirs.size() &&
+         UserEntries.size() == Dirs.size() &&
          "Directory indices are unordered");
-  SearchDirs = std::move(dirs);
+  NumSearchDirs = Dirs.size();
+  SearchDirs = Storage.allocate<DirectoryLookup>(NumSearchDirs);
+  SearchDirUserEntries = Storage.allocate<unsigned>(NumSearchDirs);
+  for (unsigned I = 0; I != NumSearchDirs; ++I) {
+    ::new (&SearchDirs[I]) DirectoryLookup(Dirs[I]);
+    SearchDirUserEntries[I] = UserEntries[I];
+  }
   AngledDirIdx = angledDirIdx;
   SystemDirIdx = systemDirIdx;
-  SearchDirToHSEntry = std::move(searchDirToHSEntry);
-  //LookupFileCache.clear();
   indexInitialHeaderMaps();
 }
 
@@ -126,10 +130,10 @@ const HeaderMap *HeaderSearch::CreateHeaderMap(FileEntryRef FE) {
 }
 
 void HeaderSearch::indexInitialHeaderMaps() {
-  llvm::StringMap<unsigned, llvm::BumpPtrAllocator> Index(SearchDirs.size());
+  llvm::StringMap<unsigned, llvm::BumpPtrAllocator> Index(NumSearchDirs);
 
   // Iterate over all filename keys and associate them with the index i.
-  for (unsigned i = 0; i != SearchDirs.size(); ++i) {
+  for (unsigned i = 0; i != NumSearchDirs; ++i) {
     auto &Dir = SearchDirs[i];
 
     // We're concerned with only the initial contiguous run of header
@@ -369,10 +373,9 @@ void HeaderSearch::cacheLookupSuccess(LookupFileCacheInfo &CacheLookup,
 }
 
 void HeaderSearch::noteLookupUsage(unsigned HitIdx, SourceLocation Loc) {
-  auto UserEntryIdxIt = SearchDirToHSEntry.find(HitIdx);
-  if (UserEntryIdxIt != SearchDirToHSEntry.end())
+  if (HitIdx < NumSearchDirs && SearchDirUserEntries[HitIdx] != ~0u)
     Diags.Report(Loc, diag::remark_pp_search_path_usage)
-        << HSOpts.UserEntries[UserEntryIdxIt->second].Path;
+        << HSOpts.UserEntries[SearchDirUserEntries[HitIdx]].Path;
 }
 
 //===----------------------------------------------------------------------===//
@@ -752,10 +755,10 @@ OptionalFileEntryRef HeaderSearch::LookupFile(
 
     // If the filename matches a known system header prefix, override
     // whether the file is a system header.
-    for (unsigned j = SystemHeaderPrefixes.size(); j; --j) {
-      if (Filename.starts_with(SystemHeaderPrefixes[j - 1].first)) {
-        HFI.DirInfo = SystemHeaderPrefixes[j-1].second ? SrcMgr::C_System
-                                                       : SrcMgr::C_User;
+    for (unsigned j = HSOpts.SystemHeaderPrefixes.size(); j; --j) {
+      const auto &Prefix = HSOpts.SystemHeaderPrefixes[j - 1];
+      if (Filename.starts_with(Prefix.Prefix)) {
+        HFI.DirInfo = Prefix.IsSystemHeader ? SrcMgr::C_System : SrcMgr::C_User;
         break;
       }
     }
@@ -1013,6 +1016,6 @@ bool HeaderSearch::ShouldEnterIncludeFile(Preprocessor &PP,
 }
 
 unsigned HeaderSearch::searchDirIdx(const DirectoryLookup &DL) const {
-  return &DL - &*SearchDirs.begin();
+  return &DL - SearchDirs;
 }
 

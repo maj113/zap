@@ -27,6 +27,7 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSet.h"
 #include "llvm/Support/Allocator.h"
+#include "llvm/Support/Arena.h"
 #include <cassert>
 #include <cstddef>
 #include <memory>
@@ -218,17 +219,22 @@ class HeaderSearch {
   /// Header-search options used to initialize this header search.
   const HeaderSearchOptions &HSOpts;
 
-  /// Mapping from SearchDir to HeaderSearchOptions::UserEntries indices.
-  llvm::DenseMap<unsigned, unsigned> SearchDirToHSEntry;
-
   DiagnosticsEngine &Diags;
   FileManager &FileMgr;
+
+  /// The search directories and the include aliases, for the life of the
+  /// header search.
+  llvm::Arena Storage{size_t(1) << 30};
 
   /// \#include search path information.  Requests for \#include "x" search the
   /// directory of the \#including file first, then each directory in SearchDirs
   /// consecutively. Requests for <x> search the current dir first, then each
   /// directory in SearchDirs, starting at AngledDirIdx, consecutively.
-  std::vector<DirectoryLookup> SearchDirs;
+  DirectoryLookup *SearchDirs = nullptr;
+  /// For each search directory, the index of its HeaderSearchOptions entry
+  /// (UserEntries), or ~0u.
+  unsigned *SearchDirUserEntries = nullptr;
+  unsigned NumSearchDirs = 0;
   unsigned AngledDirIdx = 0;
   unsigned SystemDirIdx = 0;
 
@@ -239,14 +245,6 @@ class HeaderSearch {
 
   /// The index of the first SearchDir that isn't a header map.
   unsigned FirstNonHeaderMapSearchDirIdx = 0;
-
-  /// \#include prefixes for which the 'system header' property is
-  /// overridden.
-  ///
-  /// For a \#include "x" or \#include \<x> directive, the last string in this
-  /// list which is a prefix of 'x' determines whether the file is treated as
-  /// a system header.
-  std::vector<std::pair<std::string, bool>> SystemHeaderPrefixes;
 
   /// All the preprocessor-specific data about files that are included.
   mutable llvm::MapVector<FileEntryRef, HeaderFileInfo> FileInfo;
@@ -288,9 +286,7 @@ class HeaderSearch {
   /// Maps include file names (including the quotes or
   /// angle brackets) to other include file names.  This is used to support the
   /// include_alias pragma for Microsoft compatibility.
-  using IncludeAliasMap =
-      llvm::StringMap<std::string, llvm::BumpPtrAllocator>;
-  std::unique_ptr<IncludeAliasMap> IncludeAliases;
+  llvm::StringMap<StringRef, llvm::BumpPtrAllocator> IncludeAliases;
 
   /// This is a mapping from FileEntry -> HeaderMap, uniquing headermaps.
   std::vector<std::pair<FileEntryRef, std::unique_ptr<HeaderMap>>> HeaderMaps;
@@ -321,32 +317,20 @@ public:
 
   DiagnosticsEngine &getDiags() const { return Diags; }
 
-  /// Interface for setting the file search paths.
-  void SetSearchPaths(std::vector<DirectoryLookup> dirs, unsigned angledDirIdx,
-                      unsigned systemDirIdx,
-                      llvm::DenseMap<unsigned, unsigned> searchDirToHSEntry);
-
-  /// Add an additional system search path.
-  void AddSystemSearchPath(const DirectoryLookup &dir) {
-    SearchDirs.push_back(dir);
-  }
-
-  /// Set the list of system header prefixes.
-  void SetSystemHeaderPrefixes(ArrayRef<std::pair<std::string, bool>> P) {
-    SystemHeaderPrefixes.assign(P.begin(), P.end());
-  }
+  /// Interface for setting the file search paths: \p UserEntries holds, for
+  /// each directory, the index of its HeaderSearchOptions entry or ~0u.
+  void SetSearchPaths(ArrayRef<DirectoryLookup> Dirs, unsigned angledDirIdx,
+                      unsigned systemDirIdx, ArrayRef<unsigned> UserEntries);
 
   /// Checks whether the map exists or not.
-  bool HasIncludeAliasMap() const { return (bool)IncludeAliases; }
+  bool HasIncludeAliasMap() const { return !IncludeAliases.empty(); }
 
   /// Map the source include name to the dest include name.
   ///
   /// The Source should include the angle brackets or quotes, the dest
   /// should not.  This allows for distinction between <> and "" headers.
   void AddIncludeAlias(StringRef Source, StringRef Dest) {
-    if (!IncludeAliases)
-      IncludeAliases.reset(new IncludeAliasMap);
-    (*IncludeAliases)[Source] = std::string(Dest);
+    IncludeAliases[Source] = Storage.copy(Dest);
   }
 
   /// Maps one header file name to a different header
@@ -354,11 +338,9 @@ public:
   /// file name should include the angle brackets or quotes.  Returns StringRef
   /// as null if the header cannot be mapped.
   StringRef MapHeaderToIncludeAlias(StringRef Source) {
-    assert(IncludeAliases && "Trying to map headers when there's no map");
-
     // Do any filename replacements before anything else
-    IncludeAliasMap::const_iterator Iter = IncludeAliases->find(Source);
-    if (Iter != IncludeAliases->end())
+    auto Iter = IncludeAliases.find(Source);
+    if (Iter != IncludeAliases.end())
       return Iter->second;
     return {};
   }
@@ -528,14 +510,14 @@ public:
       llvm::function_ref<void(FileEntryRef, const HeaderFileInfo &)> Fn) const;
 
   SearchDirIterator search_dir_begin() { return {*this, 0}; }
-  SearchDirIterator search_dir_end() { return {*this, SearchDirs.size()}; }
+  SearchDirIterator search_dir_end() { return {*this, NumSearchDirs}; }
   SearchDirRange search_dir_range() {
     return {search_dir_begin(), search_dir_end()};
   }
 
   ConstSearchDirIterator search_dir_begin() const { return quoted_dir_begin(); }
   ConstSearchDirIterator search_dir_nth(size_t n) const {
-    assert(n < SearchDirs.size());
+    assert(n < NumSearchDirs);
     return {*this, n};
   }
   ConstSearchDirIterator search_dir_end() const { return system_dir_end(); }
@@ -543,7 +525,7 @@ public:
     return {search_dir_begin(), search_dir_end()};
   }
 
-  unsigned search_dir_size() const { return SearchDirs.size(); }
+  unsigned search_dir_size() const { return NumSearchDirs; }
 
   ConstSearchDirIterator quoted_dir_begin() const { return {*this, 0}; }
   ConstSearchDirIterator quoted_dir_end() const { return angled_dir_begin(); }
@@ -557,7 +539,7 @@ public:
     return {*this, SystemDirIdx};
   }
   ConstSearchDirIterator system_dir_end() const {
-    return {*this, SearchDirs.size()};
+    return {*this, NumSearchDirs};
   }
 
   /// Get the index of the given search directory.
