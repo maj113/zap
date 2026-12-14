@@ -29,29 +29,11 @@ struct Shape;
 } // namespace coro
 
 struct CoroSplitPass : RequiredPassInfoMixin<CoroSplitPass> {
-  using BaseABITy =
-      std::function<std::unique_ptr<coro::BaseABI>(Function &, coro::Shape &)>;
-
-  LLVM_ABI CoroSplitPass(bool OptimizeFrame = false);
-
-  LLVM_ABI CoroSplitPass(SmallVector<BaseABITy> GenCustomABIs,
-                         bool OptimizeFrame = false);
-
-  LLVM_ABI
-  CoroSplitPass(std::function<bool(Instruction &)> MaterializableCallback,
-                bool OptimizeFrame = false);
-
-  LLVM_ABI
-  CoroSplitPass(std::function<bool(Instruction &)> MaterializableCallback,
-                SmallVector<BaseABITy> GenCustomABIs,
-                bool OptimizeFrame = false);
+  CoroSplitPass(bool OptimizeFrame = false) : OptimizeFrame(OptimizeFrame) {}
 
   LLVM_ABI PreservedAnalyses run(LazyCallGraph::SCC &C,
                                  CGSCCAnalysisManager &AM, LazyCallGraph &CG,
                                  CGSCCUpdateResult &UR);
-
-  // Generator for an ABI transformer
-  BaseABITy CreateAndInitABI;
 
   // Would be true if the Optimization level isn't O0.
   bool OptimizeFrame;
