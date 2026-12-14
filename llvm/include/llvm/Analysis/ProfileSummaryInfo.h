@@ -51,11 +51,11 @@ private:
   // True if the working set size of the code is considered huge,
   // because the number of profile counts required to reach the hot
   // percentile is above a huge threshold.
-  std::optional<bool> HasHugeWorkingSetSize;
+  bool HasHugeWorkingSetSize = false;
   // True if the working set size of the code is considered large,
   // because the number of profile counts required to reach the hot
   // percentile is above a large threshold.
-  std::optional<bool> HasLargeWorkingSetSize;
+  bool HasLargeWorkingSetSize = false;
   // Compute the threshold for a given cutoff.
   std::optional<uint64_t> computeThreshold(int PercentileCutoff) const;
   // The map that caches the threshold values. The keys are the percentile
