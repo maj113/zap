@@ -349,8 +349,6 @@ ByteType *ByteType::get(LLVMContext &C, unsigned NumBits) {
   return Entry;
 }
 
-APInt ByteType::getMask() const { return APInt::getAllOnes(getBitWidth()); }
-
 //===----------------------------------------------------------------------===//
 //                       FunctionType Implementation
 //===----------------------------------------------------------------------===//
