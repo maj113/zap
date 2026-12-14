@@ -230,19 +230,8 @@ struct InlineParams {
   /// Threshold to use when the callsite is considered cold.
   std::optional<int> ColdCallSiteThreshold;
 
-  /// Compute inline cost even when the cost has exceeded the threshold.
-  std::optional<bool> ComputeFullInlineCost;
-
   /// Indicate whether we should allow inline deferral.
-  std::optional<bool> EnableDeferral;
-
-  /// Indicate whether we allow inlining for recursive call.
-  std::optional<bool> AllowRecursiveCall = false;
-
-  /// Indicate whether to ignore profile information. If set, the inline cost
-  /// analysis is performed without the profile summary and block frequency
-  /// info.
-  std::optional<bool> IgnoreProfile = false;
+  bool EnableDeferral = false;
 };
 
 LLVM_ABI std::optional<int> getStringFnAttrAsInt(CallBase &CB,
