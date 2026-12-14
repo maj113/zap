@@ -16,14 +16,11 @@
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/ADT/Twine.h"
-#include "llvm/Config/config.h" // for strtoull()/strtoll() define
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/SourceMgr.h"
 #include "llvm/TableGen/Error.h"
-#include <cerrno>
 #include <cstdio>
-#include <cstdlib>
 
 using namespace llvm;
 
@@ -586,16 +583,15 @@ tgtok::TokKind TGLexer::LexNumber() {
   if (CurPtr == NumStart)
     return ReturnError(TokStart, "invalid number");
 
-  errno = 0;
-  if (IsMinus)
-    CurIntVal = strtoll(NumStart, nullptr, Base);
-  else
-    CurIntVal = strtoull(NumStart, nullptr, Base);
-
-  if (errno == EINVAL)
-    return ReturnError(TokStart, "invalid number");
-  if (errno == ERANGE)
+  // The value as strtoll (a negative decimal) or strtoull reads it.
+  StringRef Digits(NumStart, CurPtr - NumStart);
+  if (!Digits.consume_front("-"))
+    Digits.consume_front("+");
+  uint64_t Value;
+  if (Digits.getAsInteger(Base, Value) ||
+      (IsMinus && Value > uint64_t(INT64_MAX) + 1))
     return ReturnError(TokStart, "number out of range");
+  CurIntVal = IsMinus ? int64_t(0 - Value) : int64_t(Value);
 
   return Base == 2 ? tgtok::BinaryIntVal : tgtok::IntVal;
 }
