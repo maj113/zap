@@ -56,6 +56,7 @@
 #include "llvm/Support/ErrorOr.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/HashBuilder.h"
+#include "llvm/Support/Job.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
@@ -1874,6 +1875,32 @@ bool CompilerInvocation::CreateFromArgs(CompilerInvocation &Res,
   if (Res.getCodeGenOpts().CodeViewCommandLine) {
     Res.getCodeGenOpts().Argv0 = Argv0;
     append_range(Res.getCodeGenOpts().CommandLineArgs, CommandLineArgs);
+  }
+
+  // In a compile worker: the options but the input's, output's and
+  // dependency file's names (an input's extension can give its kind).
+  if (llvm::sys::currentJob()) {
+    std::string &Key = Res.getFrontendOpts().WorkerStateKey;
+    for (const Arg *A : Args) {
+      switch (A->getOption().getID()) {
+      case OPT_INPUT:
+        Key += llvm::sys::path::extension(A->getValue());
+        Key += '\n';
+        continue;
+      case OPT_o:
+      case OPT_main_file_name:
+      case OPT_dependency_file:
+      case OPT_MT:
+      case OPT_MQ:
+        continue;
+      }
+      Key += A->getSpelling();
+      for (const char *Value : A->getValues()) {
+        Key += '\0';
+        Key += Value;
+      }
+      Key += '\n';
+    }
   }
 
   if (!Res.getCodeGenOpts().ProfileInstrumentUsePath.empty() &&
