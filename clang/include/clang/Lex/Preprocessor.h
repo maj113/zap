@@ -260,11 +260,9 @@ class Preprocessor {
   std::unique_ptr<Builtin::Context> BuiltinInfo;
 
   /// Tracks all of the pragmas that the client registered
-  /// with this preprocessor.
-  std::unique_ptr<PragmaNamespace> PragmaHandlers;
-
-  /// Pragma handlers of the original source is stored here during the
-  /// parsing of a model file.
+  /// with this preprocessor. Allocated in BP, like the preprocessor's own
+  /// handlers and namespaces.
+  PragmaNamespace *PragmaHandlers;
 
   /// Tracks all of the comment handlers that the client registered
   /// with this preprocessor.
