@@ -373,7 +373,6 @@ Constant *Constant::getNullValue(Type *Ty) {
   case Type::DoubleTyID:
   case Type::X86_FP80TyID:
   case Type::FP128TyID:
-  case Type::PPC_FP128TyID:
     return ConstantFP::get(Ty->getContext(),
                            APFloat::getZero(Ty->getFltSemantics()));
   case Type::PointerTyID:

@@ -2141,9 +2141,6 @@ static Type *shrinkFPConstant(LLVMContext &Ctx, const APFloat &F,
 
 static Type *shrinkFPConstant(ConstantFP *CFP, bool PreferBFloat) {
   Type *Ty = CFP->getType();
-  if (Ty->getScalarType()->isPPC_FP128Ty())
-    return nullptr; // No constant folding of this.
-
   Type *ShrinkTy =
       shrinkFPConstant(CFP->getContext(), CFP->getValueAPF(), PreferBFloat);
   if (ShrinkTy)

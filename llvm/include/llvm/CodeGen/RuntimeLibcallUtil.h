@@ -65,8 +65,7 @@ LLVM_ABI Libcall getCTPOP(EVT VT);
 /// GetFPLibCall - Helper to return the right libcall for the given floating
 /// point type, or UNKNOWN_LIBCALL if there is none.
 LLVM_ABI Libcall getFPLibCall(EVT VT, Libcall Call_F32, Libcall Call_F64,
-                              Libcall Call_F80, Libcall Call_F128,
-                              Libcall Call_PPCF128);
+                              Libcall Call_F80, Libcall Call_F128);
 
 /// getFPEXT - Return the FPEXT_*_* value for the given types, or
 /// UNKNOWN_LIBCALL if there is none.

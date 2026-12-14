@@ -756,7 +756,6 @@ inline TypeSize DataLayout::getTypeSizeInBits(Type *Ty) const {
     return TypeSize::getFixed(32);
   case Type::DoubleTyID:
     return TypeSize::getFixed(64);
-  case Type::PPC_FP128TyID:
   case Type::FP128TyID:
     return TypeSize::getFixed(128);
   // In memory objects this is always aligned to a higher boundary, but

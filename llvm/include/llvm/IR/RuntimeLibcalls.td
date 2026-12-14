@@ -46,7 +46,6 @@ class OSVersionAtLeast<int major, int minor>
 // implemented.
 def IsLongDoubleX87 : LibcallPredicate<[{LongDoubleFormat == LongDoubleFormat::X87DoubleExtended}]>;
 def IsLongDoubleF128 : LibcallPredicate<[{LongDoubleFormat == LongDoubleFormat::IEEEquad}]>;
-def IsLongDoublePPCF128 : LibcallPredicate<[{LongDoubleFormat == LongDoubleFormat::PPCDoubleDouble}]>;
 
 
 
@@ -72,9 +71,8 @@ def isX86 : RuntimeLibcallAvailability<(all_of IsX86)>;
 def isAArch64 : RuntimeLibcallAvailability<(all_of IsAArch64)>;
 
 def isLongDoubleF128 : RuntimeLibcallAvailability<(all_of IsLongDoubleF128)>;
-def isLongDoublePPCF128 : RuntimeLibcallAvailability<(all_of IsLongDoublePPCF128)>;
 def isLongDoubleWide : RuntimeLibcallAvailability<
-  (any_of IsLongDoubleX87, IsLongDoubleF128, IsLongDoublePPCF128)>;
+  (any_of IsLongDoubleX87, IsLongDoubleF128)>;
 
 // The l-suffixed sincos exists only when hasSinCos and the long double type
 // matches the width.
@@ -83,7 +81,7 @@ def isLongDoubleX87AndHasSinCos : RuntimeLibcallAvailability<
 def isLongDoubleF128AndHasSinCos : RuntimeLibcallAvailability<
   (all_of IsLongDoubleF128, (any_of IsGNUEnv, IsAndroid))>;
 def isLongDoubleWideAndHasSinCos : RuntimeLibcallAvailability<
-  (all_of (any_of IsLongDoubleX87, IsLongDoubleF128, IsLongDoublePPCF128),
+  (all_of (any_of IsLongDoubleX87, IsLongDoubleF128),
           (any_of IsGNUEnv, IsAndroid))>;
 
 def isOSWindows : RuntimeLibcallAvailability<(all_of IsOSWindows)>;
@@ -225,9 +223,8 @@ def F32 : TypeSuffix<"F32", Flt>;
 def F64 : TypeSuffix<"F64", Dbl>;
 def F80 : TypeSuffix<"F80", X86FP80>;
 def F128 : TypeSuffix<"F128", FP128>;
-def PPCF128 : TypeSuffix<"PPCF128", PPCFP128>;
 
-foreach FPTy = [F32, F64, F80, F128, PPCF128] in {
+foreach FPTy = [F32, F64, F80, F128] in {
   def ADD_#FPTy.Suffix : RuntimeLibcall<FPTy.Type, [FPTy.Type, FPTy.Type]>;
   def FAST_ADD_#FPTy.Suffix : RuntimeLibcall<FPTy.Type, [FPTy.Type, FPTy.Type]>;
 
@@ -282,7 +279,7 @@ foreach FPTy = [ "F32", "F64" ] in {
   def SINCOS_STRET_#FPTy : RuntimeLibcall;
 }
 
-foreach FPTy = [F32, F64, F80, F128, PPCF128] in {
+foreach FPTy = [F32, F64, F80, F128] in {
   def POW_#FPTy.Suffix : RuntimeLibcall<FPTy.Type, [FPTy.Type, FPTy.Type]>;
   def POW_FINITE_#FPTy.Suffix : RuntimeLibcall<FPTy.Type, [FPTy.Type, FPTy.Type]>;
   def CEIL_#FPTy.Suffix : RuntimeLibcall<FPTy.Type, [FPTy.Type]>;
@@ -460,8 +457,6 @@ def FEGETMODE : RuntimeLibcall<Int, [Ptr]>;
 def FESETMODE : RuntimeLibcall<Int, [Ptr]>;
 
 def FPEXT_BF16_F32 : RuntimeLibcall<Flt, [BFloat]>;
-def FPEXT_F32_PPCF128 : RuntimeLibcall<PPCFP128, [Flt]>;
-def FPEXT_F64_PPCF128 : RuntimeLibcall<PPCFP128, [Dbl]>;
 def FPEXT_F80_F128 : RuntimeLibcall<FP128, [X86FP80]>;
 def FPEXT_F64_F128 : RuntimeLibcall<FP128, [Dbl]>;
 def FPEXT_F32_F128 : RuntimeLibcall<FP128, [Flt]>;
@@ -474,7 +469,6 @@ def FPROUND_F32_F16 : RuntimeLibcall<Half, [Flt]>;
 def FPROUND_F64_F16 : RuntimeLibcall<Half, [Dbl]>;
 def FPROUND_F80_F16 : RuntimeLibcall<Half, [X86FP80]>;
 def FPROUND_F128_F16 : RuntimeLibcall<Half, [FP128]>;
-def FPROUND_PPCF128_F16 : RuntimeLibcall<Half, [PPCFP128]>;
 def FPROUND_F32_BF16 : RuntimeLibcall<BFloat, [Flt]>;
 def FPROUND_F64_BF16 : RuntimeLibcall<BFloat, [Dbl]>;
 def FPROUND_F80_BF16 : RuntimeLibcall<BFloat, [X86FP80]>;
@@ -482,10 +476,8 @@ def FPROUND_F128_BF16 : RuntimeLibcall<BFloat, [FP128]>;
 def FPROUND_F64_F32 : RuntimeLibcall<Flt, [Dbl]>;
 def FPROUND_F80_F32 : RuntimeLibcall<Flt, [X86FP80]>;
 def FPROUND_F128_F32 : RuntimeLibcall<Flt, [FP128]>;
-def FPROUND_PPCF128_F32 : RuntimeLibcall<Flt, [PPCFP128]>;
 def FPROUND_F80_F64 : RuntimeLibcall<Dbl, [X86FP80]>;
 def FPROUND_F128_F64 : RuntimeLibcall<Dbl, [FP128]>;
-def FPROUND_PPCF128_F64 : RuntimeLibcall<Dbl, [PPCFP128]>;
 def FPROUND_F128_F80 : RuntimeLibcall<X86FP80, [FP128]>;
 def FPTOSINT_F16_I32 : RuntimeLibcall<Int32, [Half]>;
 def FPTOSINT_F16_I64 : RuntimeLibcall<Int64, [Half]>;
@@ -502,9 +494,6 @@ def FPTOSINT_F80_I128 : RuntimeLibcall<Int128, [X86FP80]>;
 def FPTOSINT_F128_I32 : RuntimeLibcall<Int32, [FP128]>;
 def FPTOSINT_F128_I64 : RuntimeLibcall<Int64, [FP128]>;
 def FPTOSINT_F128_I128 : RuntimeLibcall<Int128, [FP128]>;
-def FPTOSINT_PPCF128_I32 : RuntimeLibcall<Int32, [PPCFP128]>;
-def FPTOSINT_PPCF128_I64 : RuntimeLibcall<Int64, [PPCFP128]>;
-def FPTOSINT_PPCF128_I128 : RuntimeLibcall<Int128, [PPCFP128]>;
 def FPTOUINT_F16_I32 : RuntimeLibcall<UInt32, [Half]>;
 def FPTOUINT_F16_I64 : RuntimeLibcall<UInt64, [Half]>;
 def FPTOUINT_F16_I128 : RuntimeLibcall<UInt128, [Half]>;
@@ -520,49 +509,38 @@ def FPTOUINT_F80_I128 : RuntimeLibcall<UInt128, [X86FP80]>;
 def FPTOUINT_F128_I32 : RuntimeLibcall<UInt32, [FP128]>;
 def FPTOUINT_F128_I64 : RuntimeLibcall<UInt64, [FP128]>;
 def FPTOUINT_F128_I128 : RuntimeLibcall<UInt128, [FP128]>;
-def FPTOUINT_PPCF128_I32 : RuntimeLibcall<UInt32, [PPCFP128]>;
-def FPTOUINT_PPCF128_I64 : RuntimeLibcall<UInt64, [PPCFP128]>;
-def FPTOUINT_PPCF128_I128 : RuntimeLibcall<UInt128, [PPCFP128]>;
 def SINTTOFP_I32_F16 : RuntimeLibcall<Half, [Int32]>;
 def SINTTOFP_I32_F32 : RuntimeLibcall<Flt, [Int32]>;
 def SINTTOFP_I32_F64 : RuntimeLibcall<Dbl, [Int32]>;
 def SINTTOFP_I32_F80 : RuntimeLibcall<X86FP80, [Int32]>;
 def SINTTOFP_I32_F128 : RuntimeLibcall<FP128, [Int32]>;
-def SINTTOFP_I32_PPCF128 : RuntimeLibcall<PPCFP128, [Int32]>;
 def SINTTOFP_I64_BF16 : RuntimeLibcall<BFloat, [Int64]>;
 def SINTTOFP_I64_F16 : RuntimeLibcall<Half, [Int64]>;
 def SINTTOFP_I64_F32 : RuntimeLibcall<Flt, [Int64]>;
 def SINTTOFP_I64_F64 : RuntimeLibcall<Dbl, [Int64]>;
 def SINTTOFP_I64_F80 : RuntimeLibcall<X86FP80, [Int64]>;
 def SINTTOFP_I64_F128 : RuntimeLibcall<FP128, [Int64]>;
-def SINTTOFP_I64_PPCF128 : RuntimeLibcall<PPCFP128, [Int64]>;
 def SINTTOFP_I128_F16 : RuntimeLibcall<Half, [Int128]>;
 def SINTTOFP_I128_F32 : RuntimeLibcall<Flt, [Int128]>;
 def SINTTOFP_I128_F64 : RuntimeLibcall<Dbl, [Int128]>;
 def SINTTOFP_I128_F80 : RuntimeLibcall<X86FP80, [Int128]>;
 def SINTTOFP_I128_F128 : RuntimeLibcall<FP128, [Int128]>;
-def SINTTOFP_I128_PPCF128 : RuntimeLibcall<PPCFP128, [Int128]>;
 def UINTTOFP_I32_F16 : RuntimeLibcall<Half, [UInt32]>;
 def UINTTOFP_I32_F32 : RuntimeLibcall<Flt, [UInt32]>;
 def UINTTOFP_I32_F64 : RuntimeLibcall<Dbl, [UInt32]>;
 def UINTTOFP_I32_F80 : RuntimeLibcall<X86FP80, [UInt32]>;
 def UINTTOFP_I32_F128 : RuntimeLibcall<FP128, [UInt32]>;
-def UINTTOFP_I32_PPCF128 : RuntimeLibcall<PPCFP128, [UInt32]>;
 def UINTTOFP_I64_BF16 : RuntimeLibcall<BFloat, [UInt64]>;
 def UINTTOFP_I64_F16 : RuntimeLibcall<Half, [UInt64]>;
 def UINTTOFP_I64_F32 : RuntimeLibcall<Flt, [UInt64]>;
 def UINTTOFP_I64_F64 : RuntimeLibcall<Dbl, [UInt64]>;
 def UINTTOFP_I64_F80 : RuntimeLibcall<X86FP80, [UInt64]>;
 def UINTTOFP_I64_F128 : RuntimeLibcall<FP128, [UInt64]>;
-def UINTTOFP_I64_PPCF128 : RuntimeLibcall<PPCFP128, [UInt64]>;
 def UINTTOFP_I128_F16 : RuntimeLibcall<Half, [UInt128]>;
 def UINTTOFP_I128_F32 : RuntimeLibcall<Flt, [UInt128]>;
 def UINTTOFP_I128_F64 : RuntimeLibcall<Dbl, [UInt128]>;
 def UINTTOFP_I128_F80 : RuntimeLibcall<X86FP80, [UInt128]>;
 def UINTTOFP_I128_F128 : RuntimeLibcall<FP128, [UInt128]>;
-def UINTTOFP_I128_PPCF128 : RuntimeLibcall<PPCFP128, [UInt128]>;
-def CONVERT_F128_PPCF128 : RuntimeLibcall<PPCFP128, [FP128]>;
-def CONVERT_PPCF128_F128 : RuntimeLibcall<FP128, [PPCFP128]>;
 
 // Comparisons.
 //
@@ -571,9 +549,9 @@ def CONVERT_PPCF128_F128 : RuntimeLibcall<FP128, [PPCFP128]>;
 // The FCMP3_PRED_*_F* libcalls return a three-way (-1/0/1) result, one symbol
 // per predicate. FCMP3_F* is a generic three-way compare for ABIs with one
 // symbol serving every predicate (e.g. MSP430's __mspabi_cmpd).
-foreach FPTy = [F32, F64, F128, PPCF128] in {
+foreach FPTy = [F32, F64, F128] in {
   defvar Ty = FPTy.Type;
-  defvar CmpTy = !if(!eq(FPTy, PPCF128), Int, CmpResult);
+  defvar CmpTy = CmpResult;
 
   def OEQ_#FPTy.Suffix : RuntimeLibcall<Int, [Ty, Ty]>;
   def UNE_#FPTy.Suffix : RuntimeLibcall<Int, [Ty, Ty]>;
@@ -1196,38 +1174,31 @@ def __addsf3 : RuntimeLibcallImpl<ADD_F32>;
 def __adddf3 : RuntimeLibcallImpl<ADD_F64>;
 def __addxf3 : RuntimeLibcallImpl<ADD_F80>;
 def __addtf3 : RuntimeLibcallImpl<ADD_F128>;
-def __gcc_qadd : RuntimeLibcallImpl<ADD_PPCF128>;
 
 def __subsf3 : RuntimeLibcallImpl<SUB_F32>;
 def __subdf3 : RuntimeLibcallImpl<SUB_F64>;
 def __subxf3 : RuntimeLibcallImpl<SUB_F80>;
 def __subtf3 : RuntimeLibcallImpl<SUB_F128>;
-def __gcc_qsub : RuntimeLibcallImpl<SUB_PPCF128>;
 
 def __mulsf3 : RuntimeLibcallImpl<MUL_F32>;
 def __muldf3 : RuntimeLibcallImpl<MUL_F64>;
 def __mulxf3 : RuntimeLibcallImpl<MUL_F80>;
 def __multf3 : RuntimeLibcallImpl<MUL_F128>;
-def __gcc_qmul : RuntimeLibcallImpl<MUL_PPCF128>;
 
 def __divsf3 : RuntimeLibcallImpl<DIV_F32>;
 def __divdf3 : RuntimeLibcallImpl<DIV_F64>;
 def __divxf3 : RuntimeLibcallImpl<DIV_F80>;
 def __divtf3 : RuntimeLibcallImpl<DIV_F128>;
-def __gcc_qdiv : RuntimeLibcallImpl<DIV_PPCF128>;
 
 defset list<RuntimeLibcallImpl> PowiLibcallImpls = {
 def __powisf2 : RuntimeLibcallImpl<POWI_F32>;
 def __powidf2 : RuntimeLibcallImpl<POWI_F64>;
 def __powixf2 : RuntimeLibcallImpl<POWI_F80>;
 def __powitf2_f128 : RuntimeLibcallImpl<POWI_F128, "__powitf2">;
-def __powitf2_ppc128 : RuntimeLibcallImpl<POWI_PPCF128, "__powitf2">;
 }
 
 // Conversion
 def __extendbfsf2 : RuntimeLibcallImpl<FPEXT_BF16_F32>;
-def __gcc_stoq : RuntimeLibcallImpl<FPEXT_F32_PPCF128>;
-def __gcc_dtoq : RuntimeLibcallImpl<FPEXT_F64_PPCF128>;
 def __extendxftf2 : RuntimeLibcallImpl<FPEXT_F80_F128>;
 def __extenddftf2 : RuntimeLibcallImpl<FPEXT_F64_F128>;
 def __extendsftf2 : RuntimeLibcallImpl<FPEXT_F32_F128>;
@@ -1240,7 +1211,6 @@ def __truncsfhf2 : RuntimeLibcallImpl<FPROUND_F32_F16>;
 def __truncdfhf2 : RuntimeLibcallImpl<FPROUND_F64_F16>;
 def __truncxfhf2 : RuntimeLibcallImpl<FPROUND_F80_F16>;
 def __trunctfhf2_f128 : RuntimeLibcallImpl<FPROUND_F128_F16, "__trunctfhf2">;
-def __trunctfhf2_ppcf128 : RuntimeLibcallImpl<FPROUND_PPCF128_F16, "__trunctfhf2">;
 def __truncsfbf2 : RuntimeLibcallImpl<FPROUND_F32_BF16>;
 def __truncdfbf2 : RuntimeLibcallImpl<FPROUND_F64_BF16>;
 def __truncxfbf2 : RuntimeLibcallImpl<FPROUND_F80_BF16>;
@@ -1248,10 +1218,8 @@ def __trunctfbf2 : RuntimeLibcallImpl<FPROUND_F128_BF16>;
 def __truncdfsf2 : RuntimeLibcallImpl<FPROUND_F64_F32>;
 def __truncxfsf2 : RuntimeLibcallImpl<FPROUND_F80_F32>;
 def __trunctfsf2 : RuntimeLibcallImpl<FPROUND_F128_F32>;
-def __gcc_qtos : RuntimeLibcallImpl<FPROUND_PPCF128_F32>;
 def __truncxfdf2 : RuntimeLibcallImpl<FPROUND_F80_F64>;
 def __trunctfdf2 : RuntimeLibcallImpl<FPROUND_F128_F64>;
-def __gcc_qtod : RuntimeLibcallImpl<FPROUND_PPCF128_F64>;
 def __trunctfxf2 : RuntimeLibcallImpl<FPROUND_F128_F80>;
 def __fixhfsi : RuntimeLibcallImpl<FPTOSINT_F16_I32>;
 def __fixhfdi : RuntimeLibcallImpl<FPTOSINT_F16_I64>;
@@ -1268,9 +1236,6 @@ def __fixxfti : RuntimeLibcallImpl<FPTOSINT_F80_I128>;
 def __fixtfsi : RuntimeLibcallImpl<FPTOSINT_F128_I32>;
 def __fixtfdi_f128 : RuntimeLibcallImpl<FPTOSINT_F128_I64, "__fixtfdi">;
 def __fixtfti_f128 : RuntimeLibcallImpl<FPTOSINT_F128_I128, "__fixtfti">;
-def __gcc_qtou : RuntimeLibcallImpl<FPTOSINT_PPCF128_I32>;
-def __fixtfdi_ppcf128 : RuntimeLibcallImpl<FPTOSINT_PPCF128_I64, "__fixtfdi">;
-def __fixtfti_ppcf128 : RuntimeLibcallImpl<FPTOSINT_PPCF128_I128, "__fixtfti">;
 def __fixunshfsi : RuntimeLibcallImpl<FPTOUINT_F16_I32>;
 def __fixunshfdi : RuntimeLibcallImpl<FPTOUINT_F16_I64>;
 def __fixunshfti : RuntimeLibcallImpl<FPTOUINT_F16_I128>;
@@ -1286,80 +1251,62 @@ def __fixunsxfti : RuntimeLibcallImpl<FPTOUINT_F80_I128>;
 def __fixunstfsi_f128 : RuntimeLibcallImpl<FPTOUINT_F128_I32, "__fixunstfsi">;
 def __fixunstfdi_f128 : RuntimeLibcallImpl<FPTOUINT_F128_I64, "__fixunstfdi">;
 def __fixunstfti_f128 : RuntimeLibcallImpl<FPTOUINT_F128_I128, "__fixunstfti">;
-def __fixunstfsi_ppcf128 : RuntimeLibcallImpl<FPTOUINT_PPCF128_I32, "__fixunstfsi">;
-def __fixunstfdi_ppcf128 : RuntimeLibcallImpl<FPTOUINT_PPCF128_I64, "__fixunstfdi">;
-def __fixunstfti_ppcf128 : RuntimeLibcallImpl<FPTOUINT_PPCF128_I128, "__fixunstfti">;
 def __floatsihf : RuntimeLibcallImpl<SINTTOFP_I32_F16>;
 def __floatsisf : RuntimeLibcallImpl<SINTTOFP_I32_F32>;
 def __floatsidf : RuntimeLibcallImpl<SINTTOFP_I32_F64>;
 def __floatsixf : RuntimeLibcallImpl<SINTTOFP_I32_F80>;
 def __floatsitf : RuntimeLibcallImpl<SINTTOFP_I32_F128>;
-def __gcc_itoq : RuntimeLibcallImpl<SINTTOFP_I32_PPCF128>;
 def __floatdibf : RuntimeLibcallImpl<SINTTOFP_I64_BF16>;
 def __floatdihf : RuntimeLibcallImpl<SINTTOFP_I64_F16>;
 def __floatdisf : RuntimeLibcallImpl<SINTTOFP_I64_F32>;
 def __floatdidf : RuntimeLibcallImpl<SINTTOFP_I64_F64>;
 def __floatdixf : RuntimeLibcallImpl<SINTTOFP_I64_F80>;
 def __floatditf_f128 : RuntimeLibcallImpl<SINTTOFP_I64_F128, "__floatditf">;
-def __floatditf_ppcf128 : RuntimeLibcallImpl<SINTTOFP_I64_PPCF128, "__floatditf">;
 def __floattihf : RuntimeLibcallImpl<SINTTOFP_I128_F16>;
 def __floattisf : RuntimeLibcallImpl<SINTTOFP_I128_F32>;
 def __floattidf : RuntimeLibcallImpl<SINTTOFP_I128_F64>;
 def __floattixf : RuntimeLibcallImpl<SINTTOFP_I128_F80>;
 def __floattitf_f128 : RuntimeLibcallImpl<SINTTOFP_I128_F128, "__floattitf">;
-def __floattitf_ppcf128 : RuntimeLibcallImpl<SINTTOFP_I128_PPCF128, "__floattitf">;
 def __floatunsihf : RuntimeLibcallImpl<UINTTOFP_I32_F16>;
 def __floatunsisf : RuntimeLibcallImpl<UINTTOFP_I32_F32>;
 def __floatunsidf : RuntimeLibcallImpl<UINTTOFP_I32_F64>;
 def __floatunsixf : RuntimeLibcallImpl<UINTTOFP_I32_F80>;
 def __floatunsitf : RuntimeLibcallImpl<UINTTOFP_I32_F128>;
-def __gcc_utoq : RuntimeLibcallImpl<UINTTOFP_I32_PPCF128>;
 def __floatundibf : RuntimeLibcallImpl<UINTTOFP_I64_BF16>;
 def __floatundihf : RuntimeLibcallImpl<UINTTOFP_I64_F16>;
 def __floatundisf : RuntimeLibcallImpl<UINTTOFP_I64_F32>;
 def __floatundidf : RuntimeLibcallImpl<UINTTOFP_I64_F64>;
 def __floatundixf : RuntimeLibcallImpl<UINTTOFP_I64_F80>;
 def __floatunditf_f128 : RuntimeLibcallImpl<UINTTOFP_I64_F128, "__floatunditf">;
-def __floatunditf_ppcf128 : RuntimeLibcallImpl<UINTTOFP_I64_PPCF128, "__floatunditf">;
 def __floatuntihf : RuntimeLibcallImpl<UINTTOFP_I128_F16>;
 def __floatuntisf : RuntimeLibcallImpl<UINTTOFP_I128_F32>;
 def __floatuntidf : RuntimeLibcallImpl<UINTTOFP_I128_F64>;
 def __floatuntixf : RuntimeLibcallImpl<UINTTOFP_I128_F80>;
 def __floatuntitf_f128 : RuntimeLibcallImpl<UINTTOFP_I128_F128, "__floatuntitf">;
-def __floatuntitf_ppcf128 : RuntimeLibcallImpl<UINTTOFP_I128_PPCF128, "__floatuntitf">;
-def __extendkftf2 : RuntimeLibcallImpl<CONVERT_F128_PPCF128>;
-def __trunctfkf2 : RuntimeLibcallImpl<CONVERT_PPCF128_F128>;
 
 // Comparison. These return a three-way -1/0/1 result (FCMP3_PRED_*_F*), not a
 // boolean.
 def __eqsf2 : RuntimeLibcallImpl<FCMP3_PRED_OEQ_F32>;
 def __eqdf2 : RuntimeLibcallImpl<FCMP3_PRED_OEQ_F64>;
 def __eqtf2 : RuntimeLibcallImpl<FCMP3_PRED_OEQ_F128>;
-def __gcc_qeq : RuntimeLibcallImpl<FCMP3_PRED_OEQ_PPCF128>;
 def __nesf2 : RuntimeLibcallImpl<FCMP3_PRED_UNE_F32>;
 def __nedf2 : RuntimeLibcallImpl<FCMP3_PRED_UNE_F64>;
 def __netf2 : RuntimeLibcallImpl<FCMP3_PRED_UNE_F128>;
-def __gcc_qne : RuntimeLibcallImpl<FCMP3_PRED_UNE_PPCF128>;
 def __gesf2 : RuntimeLibcallImpl<FCMP3_PRED_OGE_F32>;
 def __gedf2 : RuntimeLibcallImpl<FCMP3_PRED_OGE_F64>;
 def __getf2 : RuntimeLibcallImpl<FCMP3_PRED_OGE_F128>;
-def __gcc_qge : RuntimeLibcallImpl<FCMP3_PRED_OGE_PPCF128>;
 def __ltsf2 : RuntimeLibcallImpl<FCMP3_PRED_OLT_F32>;
 def __ltdf2 : RuntimeLibcallImpl<FCMP3_PRED_OLT_F64>;
 def __lttf2 : RuntimeLibcallImpl<FCMP3_PRED_OLT_F128>;
-def __gcc_qlt : RuntimeLibcallImpl<FCMP3_PRED_OLT_PPCF128>;
 def __lesf2 : RuntimeLibcallImpl<FCMP3_PRED_OLE_F32>;
 def __ledf2 : RuntimeLibcallImpl<FCMP3_PRED_OLE_F64>;
 def __letf2 : RuntimeLibcallImpl<FCMP3_PRED_OLE_F128>;
-def __gcc_qle : RuntimeLibcallImpl<FCMP3_PRED_OLE_PPCF128>;
 def __gtsf2 : RuntimeLibcallImpl<FCMP3_PRED_OGT_F32>;
 def __gtdf2 : RuntimeLibcallImpl<FCMP3_PRED_OGT_F64>;
 def __gttf2 : RuntimeLibcallImpl<FCMP3_PRED_OGT_F128>;
-def __gcc_qgt : RuntimeLibcallImpl<FCMP3_PRED_OGT_PPCF128>;
 def __unordsf2 : RuntimeLibcallImpl<UO_F32>;
 def __unorddf2 : RuntimeLibcallImpl<UO_F64>;
 def __unordtf2 : RuntimeLibcallImpl<UO_F128>;
-def __gcc_qunord : RuntimeLibcallImpl<UO_PPCF128>;
 
 // Atomic '__sync_*' libcalls.
 foreach lc = LibCalls__sync in {
@@ -2028,20 +1975,14 @@ defvar ExceptionModelCalls = (add
 def ExceptionRuntime : LibcallLibrary<"unwind", ExceptionModelCalls>;
 
 // Width-specific slices of the compiler-rt/libgcc body. The core definition
-// contains the integer, f32, f64 and f128 helpers, while the f80 and ppcf128
-// slices are added separately.
+// contains the integer, f32, f64 and f128 helpers, while the f80 slice is
+// added separately.
 defvar CompilerRtLibgccImpls_f80 =
     !filter(entry, CompilerRtLibgccImpls,
             !match(!cast<string>(entry.Provides), "F80"));
 
-defvar CompilerRtLibgccImpls_ppcf128 =
-    !filter(entry, CompilerRtLibgccImpls,
-            !match(!cast<string>(entry.Provides), "PPCF128"));
-
 defvar CompilerRtLibgccImpls_core =
-    !listremove(
-      !listremove(CompilerRtLibgccImpls, CompilerRtLibgccImpls_f80),
-                  CompilerRtLibgccImpls_ppcf128);
+    !listremove(CompilerRtLibgccImpls, CompilerRtLibgccImpls_f80);
 
 
 // TODO: Guessing sincospi added at same time as sincos_stret
@@ -2124,13 +2065,13 @@ defvar LibmCoreImpls_ldbl_noFrexpLdexp =
                 LibmExp10LDbl);
 
 def isLongDoubleWideNotWinMath : RuntimeLibcallAvailability<
-  (all_of (any_of IsLongDoubleX87, IsLongDoubleF128, IsLongDoublePPCF128),
+  (all_of (any_of IsLongDoubleX87, IsLongDoubleF128),
           (any_of (not IsOSWindows), IsOSCygMing))>;
 def isLongDoubleF128NotWinMath : RuntimeLibcallAvailability<
   (all_of IsLongDoubleF128, (any_of (not IsOSWindows), IsOSCygMing))>;
 
 def isLongDoubleWideNotDarwin : RuntimeLibcallAvailability<
-  (all_of (any_of IsLongDoubleX87, IsLongDoubleF128, IsLongDoublePPCF128),
+  (all_of (any_of IsLongDoubleX87, IsLongDoubleF128),
           (not IsOSDarwin))>;
 def isLongDoubleF128NotDarwin : RuntimeLibcallAvailability<
   (all_of IsLongDoubleF128, (not IsOSDarwin))>;
@@ -2163,7 +2104,6 @@ def CompilerRtLibgcc : LibcallLibrary<"compiler-rt",
   (add CompilerRtLibgccImpls_core_noPowi,
        LibcallImpls<(add CompilerRtPowiF32F64), isNotOSMSVCRT>,
        LibcallImpls<(add CompilerRtLibgccImpls_f80), isX86>,
-       LibcallImpls<(add CompilerRtLibgccImpls_ppcf128), isLongDoublePPCF128>,
        LibcallImpls<(add Int128RTLibcalls), isArch64Bit>)>;
 
 // The `__atomic_*' runtime: GCC's libatomic, or compiler-rt's clang_rt.atomic.
@@ -2275,7 +2215,7 @@ def AArch64SystemLibrary : SystemRuntimeLibrary<isAArch64_ExceptArm64EC,
 // The Windows runtime lacks the f32 and f64 powi helpers, and frexpf/ldexpf.
 defvar Arm64ECCompilerRtImpls =
     !listremove(CompilerRtLibgccImpls_core,
-                !listremove(PowiLibcallImpls, [__powitf2_f128, __powitf2_ppc128]));
+                !listremove(PowiLibcallImpls, [__powitf2_f128]));
 defvar Arm64ECLibmImpls = !listremove(LibmCoreImpls_core, LibmFrexpLdexpF32);
 
 // Prepend a # to every name

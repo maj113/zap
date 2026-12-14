@@ -30,8 +30,7 @@ using namespace llvm;
 namespace llvm::slpvectorizer {
 
 bool isValidElementType(Type *Ty) {
-  return canVectorizeTy(Ty) && !Ty->isX86_FP80Ty() && !Ty->isPPC_FP128Ty() &&
-         !Ty->isVoidTy();
+  return canVectorizeTy(Ty) && !Ty->isX86_FP80Ty() && !Ty->isVoidTy();
 }
 
 Type *getValueType(Value *V, bool LookThroughCmp) {

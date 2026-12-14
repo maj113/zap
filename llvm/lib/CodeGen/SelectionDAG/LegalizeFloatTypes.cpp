@@ -12,9 +12,6 @@
 // "soft float".  For example, turning f32 arithmetic into operations using i32.
 // The resulting integer value is the same as what you would get by performing
 // the floating point operation and bitcasting the result to the integer type.
-// Expansion is the act of changing a computation in an illegal type to be a
-// computation in two identical registers of a smaller type.  For example,
-// implementing ppcf128 arithmetic in two f64 registers.
 //
 //===----------------------------------------------------------------------===//
 
@@ -39,14 +36,12 @@ static RTLIB::Libcall GetFPLibCall(EVT VT,
                                    RTLIB::Libcall Call_F32,
                                    RTLIB::Libcall Call_F64,
                                    RTLIB::Libcall Call_F80,
-                                   RTLIB::Libcall Call_F128,
-                                   RTLIB::Libcall Call_PPCF128) {
+                                   RTLIB::Libcall Call_F128) {
   return
     VT == MVT::f32 ? Call_F32 :
     VT == MVT::f64 ? Call_F64 :
     VT == MVT::f80 ? Call_F80 :
     VT == MVT::f128 ? Call_F128 :
-    VT == MVT::ppcf128 ? Call_PPCF128 :
     RTLIB::UNKNOWN_LIBCALL;
 }
 
@@ -67,7 +62,6 @@ void DAGTypeLegalizer::SoftenFloatResult(SDNode *N, unsigned ResNo) {
 #endif
     report_fatal_error("Do not know how to soften the result of this "
                        "operator!");
-    case ISD::EXTRACT_ELEMENT: R = SoftenFloatRes_EXTRACT_ELEMENT(N); break;
     case ISD::ARITH_FENCE: R = SoftenFloatRes_ARITH_FENCE(N); break;
     case ISD::MERGE_VALUES:R = SoftenFloatRes_MERGE_VALUES(N, ResNo); break;
     case ISD::BITCAST:     R = SoftenFloatRes_BITCAST(N); break;
@@ -284,35 +278,9 @@ SDValue DAGTypeLegalizer::SoftenFloatRes_BUILD_PAIR(SDNode *N) {
 
 SDValue DAGTypeLegalizer::SoftenFloatRes_ConstantFP(SDNode *N) {
   ConstantFPSDNode *CN = cast<ConstantFPSDNode>(N);
-  // In ppcf128, the high 64 bits are always first in memory regardless
-  // of Endianness. LLVM's APFloat representation is not Endian sensitive,
-  // and so always converts into a 128-bit APInt in a non-Endian-sensitive
-  // way. However, APInt's are serialized in an Endian-sensitive fashion,
-  // so on big-Endian targets, the two doubles are output in the wrong
-  // order. Fix this by manually flipping the order of the high 64 bits
-  // and the low 64 bits here.
-  if (DAG.getDataLayout().isBigEndian() &&
-      CN->getValueType(0).getSimpleVT() == llvm::MVT::ppcf128) {
-    uint64_t words[2] = { CN->getValueAPF().bitcastToAPInt().getRawData()[1],
-                          CN->getValueAPF().bitcastToAPInt().getRawData()[0] };
-    APInt Val(128, words);
-    return DAG.getConstant(Val, SDLoc(CN),
-                           TLI.getTypeToTransformTo(*DAG.getContext(),
-                                                    CN->getValueType(0)));
-  } else {
-    return DAG.getConstant(CN->getValueAPF().bitcastToAPInt(), SDLoc(CN),
-                           TLI.getTypeToTransformTo(*DAG.getContext(),
-                                                    CN->getValueType(0)));
-  }
-}
-
-SDValue DAGTypeLegalizer::SoftenFloatRes_EXTRACT_ELEMENT(SDNode *N) {
-  SDValue Src = N->getOperand(0);
-  assert(Src.getValueType() == MVT::ppcf128 &&
-         "In floats only ppcf128 can be extracted by element!");
-  return DAG.getNode(ISD::EXTRACT_ELEMENT, SDLoc(N),
-                     N->getValueType(0).changeTypeToInteger(),
-                     DAG.getBitcast(MVT::i128, Src), N->getOperand(1));
+  return DAG.getConstant(CN->getValueAPF().bitcastToAPInt(), SDLoc(CN),
+                         TLI.getTypeToTransformTo(*DAG.getContext(),
+                                                  CN->getValueType(0)));
 }
 
 SDValue DAGTypeLegalizer::SoftenFloatRes_EXTRACT_VECTOR_ELT(SDNode *N, unsigned ResNo) {
@@ -392,8 +360,7 @@ SDValue DAGTypeLegalizer::SoftenFloatRes_FADD(SDNode *N) {
                                                RTLIB::ADD_F32,
                                                RTLIB::ADD_F64,
                                                RTLIB::ADD_F80,
-                                               RTLIB::ADD_F128,
-                                               RTLIB::ADD_PPCF128));
+                                               RTLIB::ADD_F128));
 }
 
 SDValue DAGTypeLegalizer::SoftenFloatRes_FACOS(SDNode *N) {
@@ -481,8 +448,7 @@ SDValue DAGTypeLegalizer::SoftenFloatRes_FDIV(SDNode *N) {
                                                RTLIB::DIV_F32,
                                                RTLIB::DIV_F64,
                                                RTLIB::DIV_F80,
-                                               RTLIB::DIV_F128,
-                                               RTLIB::DIV_PPCF128));
+                                               RTLIB::DIV_F128));
 }
 
 SDValue DAGTypeLegalizer::SoftenFloatRes_FEXP(SDNode *N) {
@@ -542,8 +508,7 @@ SDValue DAGTypeLegalizer::SoftenFloatRes_FMUL(SDNode *N) {
                                                RTLIB::MUL_F32,
                                                RTLIB::MUL_F64,
                                                RTLIB::MUL_F80,
-                                               RTLIB::MUL_F128,
-                                               RTLIB::MUL_PPCF128));
+                                               RTLIB::MUL_F128));
 }
 
 SDValue DAGTypeLegalizer::SoftenFloatRes_FNEARBYINT(SDNode *N) {
@@ -894,8 +859,7 @@ SDValue DAGTypeLegalizer::SoftenFloatRes_FSUB(SDNode *N) {
                                                RTLIB::SUB_F32,
                                                RTLIB::SUB_F64,
                                                RTLIB::SUB_F80,
-                                               RTLIB::SUB_F128,
-                                               RTLIB::SUB_PPCF128));
+                                               RTLIB::SUB_F128));
 }
 
 SDValue DAGTypeLegalizer::SoftenFloatRes_FTAN(SDNode *N) {
@@ -1443,8 +1407,7 @@ SDValue DAGTypeLegalizer::SoftenFloatOp_LROUND(SDNode *N) {
                                              RTLIB::LROUND_F32,
                                              RTLIB::LROUND_F64,
                                              RTLIB::LROUND_F80,
-                                             RTLIB::LROUND_F128,
-                                             RTLIB::LROUND_PPCF128));
+                                             RTLIB::LROUND_F128));
 }
 
 SDValue DAGTypeLegalizer::SoftenFloatOp_LLROUND(SDNode *N) {
@@ -1453,8 +1416,7 @@ SDValue DAGTypeLegalizer::SoftenFloatOp_LLROUND(SDNode *N) {
                                              RTLIB::LLROUND_F32,
                                              RTLIB::LLROUND_F64,
                                              RTLIB::LLROUND_F80,
-                                             RTLIB::LLROUND_F128,
-                                             RTLIB::LLROUND_PPCF128));
+                                             RTLIB::LLROUND_F128));
 }
 
 SDValue DAGTypeLegalizer::SoftenFloatOp_LRINT(SDNode *N) {
@@ -1463,8 +1425,7 @@ SDValue DAGTypeLegalizer::SoftenFloatOp_LRINT(SDNode *N) {
                                              RTLIB::LRINT_F32,
                                              RTLIB::LRINT_F64,
                                              RTLIB::LRINT_F80,
-                                             RTLIB::LRINT_F128,
-                                             RTLIB::LRINT_PPCF128));
+                                             RTLIB::LRINT_F128));
 }
 
 SDValue DAGTypeLegalizer::SoftenFloatOp_LLRINT(SDNode *N) {
@@ -1473,8 +1434,7 @@ SDValue DAGTypeLegalizer::SoftenFloatOp_LLRINT(SDNode *N) {
                                              RTLIB::LLRINT_F32,
                                              RTLIB::LLRINT_F64,
                                              RTLIB::LLRINT_F80,
-                                             RTLIB::LLRINT_F128,
-                                             RTLIB::LLRINT_PPCF128));
+                                             RTLIB::LLRINT_F128));
 }
 
 SDValue DAGTypeLegalizer::SoftenFloatOp_FAKE_USE(SDNode *N) {

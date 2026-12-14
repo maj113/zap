@@ -119,7 +119,6 @@ namespace llvm {
     IEEEdouble,
     X87DoubleExtended,
     IEEEquad,
-    PPCDoubleDouble,
   };
 
   /// Returns the IR floating-point type name for a LongDoubleFormat.
@@ -133,8 +132,6 @@ namespace llvm {
       return "x86_fp80";
     case LongDoubleFormat::IEEEquad:
       return "fp128";
-    case LongDoubleFormat::PPCDoubleDouble:
-      return "ppc_fp128";
     }
     return "";
   }
@@ -151,8 +148,6 @@ namespace llvm {
       return LongDoubleFormat::X87DoubleExtended;
     if (Name == "fp128")
       return LongDoubleFormat::IEEEquad;
-    if (Name == "ppc_fp128")
-      return LongDoubleFormat::PPCDoubleDouble;
     return Optional();
   }
 

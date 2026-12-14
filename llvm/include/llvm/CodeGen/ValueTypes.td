@@ -90,7 +90,6 @@ def f32     : VTFP<32>;  // 32-bit floating point value
 def f64     : VTFP<64>;  // 64-bit floating point value
 def f80     : VTFP<80>;  // 80-bit floating point value
 def f128    : VTFP<128>; // 128-bit floating point value
-def ppcf128 : VTFP<128>; // PPC 128-bit floating point value
 
 def v1i1    : VTVec<1,    i1>; //    1 x i1 vector value
 def v2i1    : VTVec<2,    i1>; //    2 x i1 vector value

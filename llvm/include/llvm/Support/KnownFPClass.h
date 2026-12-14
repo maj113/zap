@@ -512,10 +512,7 @@ public:
   sqrt(const KnownFPClass &Src, DenormalMode Mode = DenormalMode::getDynamic());
 
   /// Propagate known class for log/log2/log10
-  ///
-  /// \p IsMultiUnitFPType if this is for a multi-unit floating-point type.
-  LLVM_ABI static KnownFPClass log(const KnownFPClass &Src, DenormalMode Mode,
-                                   bool IsMultiUnitFPType);
+  LLVM_ABI static KnownFPClass log(const KnownFPClass &Src, DenormalMode Mode);
 
   /// Report known values for exp, exp2 and exp10.
   /// This function assumes that exp10(-1.0) = +0.1 and exp10(+1.0) = +10.0 are
@@ -634,26 +631,10 @@ public:
                                        DenormalMode DstMode,
                                        DenormalMode SrcMode);
 
-  /// Propagate known class for rounding intrinsics (rint, nearbyint, round,
-  /// roundeven). \p IsMultiUnitFPType if this is for a multi-unit
-  /// floating-point type.
+  /// Propagate known class for rounding intrinsics (trunc, floor, ceil, rint,
+  /// nearbyint, round, roundeven).
   LLVM_ABI static KnownFPClass roundToIntegral(const KnownFPClass &Src,
-                                               bool IsMultiUnitFPType,
                                                DenormalMode Mode);
-
-  /// Propagate known class for trunc.
-  LLVM_ABI static KnownFPClass trunc(const KnownFPClass &Src,
-                                     DenormalMode Mode);
-
-  /// Propagate known class for floor. \p IsMultiUnitFPType if this is for a
-  /// multi-unit floating-point type.
-  LLVM_ABI static KnownFPClass floor(const KnownFPClass &Src,
-                                     bool IsMultiUnitFPType, DenormalMode Mode);
-
-  /// Propagate known class for ceil. \p IsMultiUnitFPType if this is for a
-  /// multi-unit floating-point type.
-  LLVM_ABI static KnownFPClass ceil(const KnownFPClass &Src,
-                                    bool IsMultiUnitFPType, DenormalMode Mode);
 
   /// Propagate known class for mantissa component of frexp
   LLVM_ABI static KnownFPClass frexp_mant(const KnownFPClass &Src,

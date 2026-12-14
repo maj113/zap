@@ -3556,19 +3556,15 @@ Instruction *InstCombinerImpl::foldICmpBitCast(ICmpInst &Cmp) {
         // (bitcast (fpext/fptrunc X)) to iX) > -1 --> (bitcast X to iY) > -1
         Type *XType = X->getType();
 
-        // We can't currently handle Power style floating point operations here.
-        if (!(XType->isPPC_FP128Ty() || SrcType->isPPC_FP128Ty())) {
-          Type *NewType = Builder.getIntNTy(XType->getScalarSizeInBits());
-          if (auto *XVTy = dyn_cast<VectorType>(XType))
-            NewType = VectorType::get(NewType, XVTy->getElementCount());
-          Value *NewBitcast = Builder.CreateBitCast(X, NewType);
-          if (TrueIfSigned)
-            return new ICmpInst(ICmpInst::ICMP_SLT, NewBitcast,
-                                ConstantInt::getNullValue(NewType));
-          else
-            return new ICmpInst(ICmpInst::ICMP_SGT, NewBitcast,
-                                ConstantInt::getAllOnesValue(NewType));
-        }
+        Type *NewType = Builder.getIntNTy(XType->getScalarSizeInBits());
+        if (auto *XVTy = dyn_cast<VectorType>(XType))
+          NewType = VectorType::get(NewType, XVTy->getElementCount());
+        Value *NewBitcast = Builder.CreateBitCast(X, NewType);
+        if (TrueIfSigned)
+          return new ICmpInst(ICmpInst::ICMP_SLT, NewBitcast,
+                              ConstantInt::getNullValue(NewType));
+        return new ICmpInst(ICmpInst::ICMP_SGT, NewBitcast,
+                            ConstantInt::getAllOnesValue(NewType));
       }
 
       // icmp eq/ne (bitcast X to int), special fp -> llvm.is.fpclass(X, class)

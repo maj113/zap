@@ -88,7 +88,6 @@ def Dbl : FuncArgType;      // IEEE double.
 def LDbl : FuncArgType;     // Any floating type (TODO: tighten this up).
 def X86FP80 : FuncArgType;
 def FP128 : FuncArgType;
-def PPCFP128 : FuncArgType;
 def Floating : FuncArgType; // Any floating type.
 def Ptr : FuncArgType;      // Any pointer type.
 def AllocaPtr : FuncArgType; // Pointer in the alloca address space.
@@ -158,10 +157,6 @@ def ArgMemWriteOnly : MemoryEffects<NoModRef> { let ArgMem = Mod; }
 /// all of the runtime library calls the backend can emit. The various
 /// long double types cannot be merged, because 80-bit library
 /// functions use "xf" and 128-bit use "tf".
-///
-/// When adding PPCF128 functions here, note that their names generally need
-/// to be overridden for Darwin with the xxx$LDBL128 form.  See
-/// PPCISelLowering.cpp.
 class RuntimeLibcall<FuncArgType RetType = NoneType,
                      list<FuncArgType> ArgTypes = []> {
   string Name = NAME;
@@ -232,8 +227,6 @@ class LongDoubleLibcallImpl<string libcall_basename, string Name = NAME>
   let Provides = ?;
   RuntimeLibcall ProvidesF80 = !cast<RuntimeLibcall>(libcall_basename#"_F80");
   RuntimeLibcall ProvidesF128 = !cast<RuntimeLibcall>(libcall_basename#"_F128");
-  RuntimeLibcall ProvidesPPCF128 =
-      !cast<RuntimeLibcall>(libcall_basename#"_PPCF128");
 
   let ReturnType = !if(!eq(ProvidesF128.ReturnType, FP128), LDbl,
                        ProvidesF128.ReturnType);
