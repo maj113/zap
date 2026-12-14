@@ -32,7 +32,8 @@ class GlobalsAAResult : public AAResultBase {
   class FunctionInfo;
 
   const DataLayout &DL;
-  std::function<const TargetLibraryInfo &(Function &F)> GetTLI;
+  /// Gives the TargetLibraryInfo of a function.
+  FunctionAnalysisManager &FAM;
 
   /// The globals that do not have their addresses taken.
   SmallPtrSet<const GlobalValue *, 8> NonAddressTakenGlobals;
@@ -73,9 +74,7 @@ class GlobalsAAResult : public AAResultBase {
   /// could perform to the memory utilization here if this becomes a problem.
   std::list<DeletionCallbackHandle> Handles;
 
-  explicit GlobalsAAResult(
-      const DataLayout &DL,
-      std::function<const TargetLibraryInfo &(Function &F)> GetTLI);
+  GlobalsAAResult(const DataLayout &DL, FunctionAnalysisManager &FAM);
 
   friend struct RecomputeGlobalsAAPass;
 
@@ -87,9 +86,7 @@ public:
                            ModuleAnalysisManager::Invalidator &);
 
   LLVM_ABI static GlobalsAAResult
-  analyzeModule(Module &M,
-                std::function<const TargetLibraryInfo &(Function &F)> GetTLI,
-                CallGraph &CG);
+  analyzeModule(Module &M, FunctionAnalysisManager &FAM, CallGraph &CG);
 
   //------------------------------------------------
   // Implement the AliasAnalysis API
