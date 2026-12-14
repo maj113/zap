@@ -3789,11 +3789,15 @@ void SelectionDAGISel::SelectCodeCommon(SDNode *NodeToMatch,
       if ((EmitNodeInfo & OPFL_GlueInput) && InputGlue.getNode() != nullptr)
         Ops.push_back(InputGlue);
 
-      // Check whether any matched node could raise an FP exception.  Since all
-      // such nodes must have a chain, it suffices to check ChainNodesMatched.
-      // We need to perform this check before potentially modifying one of the
-      // nodes via MorphNode.
-      bool MayRaiseFPException =
+      // The new node is a machine node with opcode TargetOpc, so whether it
+      // may raise an FP exception is known now. Only then does it matter
+      // whether any matched node could. Since all such nodes must have a
+      // chain, it suffices to check ChainNodesMatched. We need to perform this
+      // check before potentially modifying one of the nodes via MorphNode.
+      const bool ResMayRaiseFPException =
+          TII->get(TargetOpc).mayRaiseFPException();
+      const bool MayRaiseFPException =
+          ResMayRaiseFPException &&
           llvm::any_of(ChainNodesMatched, [this](SDNode *N) {
             return mayRaiseFPException(N) && !N->getFlags().hasNoFPExcept();
           });
@@ -3824,7 +3828,8 @@ void SelectionDAGISel::SelectCodeCommon(SDNode *NodeToMatch,
 
       // Set the NoFPExcept flag when no original matched node could
       // raise an FP exception, but the new node potentially might.
-      if (!MayRaiseFPException && mayRaiseFPException(Res))
+      assert(ResMayRaiseFPException == mayRaiseFPException(Res));
+      if (ResMayRaiseFPException && !MayRaiseFPException)
         Res->setFlags(Res->getFlags() | SDNodeFlags::NoFPExcept);
 
       // If the node had chain/glue results, update our notion of the current
