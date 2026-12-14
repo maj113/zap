@@ -14743,9 +14743,7 @@ void Sema::ActOnBlockStart(SourceLocation CaretLoc, Scope *CurScope) {
   BlockDecl *Block = BlockDecl::Create(Context, CurContext, CaretLoc);
 
   if (LangOpts.CPlusPlus) {
-    MangleNumberingContext *MCtx;
-    Decl *ManglingContextDecl;
-    std::tie(MCtx, ManglingContextDecl) =
+    auto [MCtx, ManglingContextDecl] =
         getCurrentMangleNumberContext(Block->getDeclContext());
     if (MCtx) {
       unsigned ManglingNumber = MCtx->getManglingNumber(Block);

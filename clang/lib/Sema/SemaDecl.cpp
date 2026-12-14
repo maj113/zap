@@ -4511,10 +4511,8 @@ void Sema::handleTagNumbering(const TagDecl *Tag, Scope *TagScope) {
   }
 
   // If this tag isn't a direct child of a class, number it if it is local.
-  MangleNumberingContext *MCtx;
-  Decl *ManglingContextDecl;
-  std::tie(MCtx, ManglingContextDecl) =
-      getCurrentMangleNumberContext(Tag->getDeclContext());
+  MangleNumberingContext *MCtx =
+      getCurrentMangleNumberContext(Tag->getDeclContext()).Context;
   if (MCtx) {
     Context.setManglingNumber(
         Tag, MCtx->getManglingNumber(
@@ -5405,10 +5403,8 @@ Decl *Sema::BuildAnonymousStructOrUnion(Scope *S, DeclSpec &DS,
 
   if (VarDecl *NewVD = dyn_cast<VarDecl>(Anon)) {
     if (getLangOpts().CPlusPlus && NewVD->isStaticLocal()) {
-      MangleNumberingContext *MCtx;
-      Decl *ManglingContextDecl;
-      std::tie(MCtx, ManglingContextDecl) =
-          getCurrentMangleNumberContext(NewVD->getDeclContext());
+      MangleNumberingContext *MCtx =
+          getCurrentMangleNumberContext(NewVD->getDeclContext()).Context;
       if (MCtx) {
         Context.setManglingNumber(
             NewVD, MCtx->getManglingNumber(
@@ -7628,10 +7624,8 @@ NamedDecl *Sema::ActOnVariableDeclarator(
     RegisterLocallyScopedExternCDecl(NewVD, S);
 
   if (getLangOpts().CPlusPlus && NewVD->isStaticLocal()) {
-    MangleNumberingContext *MCtx;
-    Decl *ManglingContextDecl;
-    std::tie(MCtx, ManglingContextDecl) =
-        getCurrentMangleNumberContext(NewVD->getDeclContext());
+    MangleNumberingContext *MCtx =
+        getCurrentMangleNumberContext(NewVD->getDeclContext()).Context;
     if (MCtx) {
       Context.setManglingNumber(
           NewVD, MCtx->getManglingNumber(

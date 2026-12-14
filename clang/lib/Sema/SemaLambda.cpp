@@ -255,7 +255,7 @@ Sema::createLambdaClosureType(SourceRange IntroducerRange, TypeSourceInfo *Info,
   return Class;
 }
 
-std::tuple<MangleNumberingContext *, Decl *>
+Sema::CurrentMangleNumberContext
 Sema::getCurrentMangleNumberContext(const DeclContext *DC) {
   // Compute the context for allocating mangling numbers in the current
   // expression, if the ABI requires them.
@@ -335,10 +335,10 @@ Sema::getCurrentMangleNumberContext(const DeclContext *DC) {
         IsInFunctionThatRequiresMangling(CurContext)) {
       while (auto *CD = dyn_cast<CapturedDecl>(DC))
         DC = CD->getParent();
-      return std::make_tuple(&Context.getManglingNumberContext(DC), nullptr);
+      return {&Context.getManglingNumberContext(DC), nullptr};
     }
 
-    return std::make_tuple(nullptr, nullptr);
+    return {nullptr, nullptr};
   }
 
   case Concept:
@@ -353,10 +353,9 @@ Sema::getCurrentMangleNumberContext(const DeclContext *DC) {
   case InlineVariable:
   case TemplatedVariable:
     //  -- the initializers of inline or templated variables
-    return std::make_tuple(
-        &Context.getManglingNumberContext(ASTContext::NeedExtraManglingDecl,
-                                          ManglingContextDecl),
-        ManglingContextDecl);
+    return {&Context.getManglingNumberContext(ASTContext::NeedExtraManglingDecl,
+                                              ManglingContextDecl),
+            ManglingContextDecl};
   }
 
   llvm_unreachable("unexpected context");
@@ -459,9 +458,7 @@ void Sema::handleLambdaNumbering(
     std::optional<CXXRecordDecl::LambdaNumbering> NumberingOverride) {
   ContextRAII ManglingContext(*this, Class->getDeclContext());
 
-  MangleNumberingContext *MCtx;
-  Decl *ContextDecl;
-  std::tie(MCtx, ContextDecl) =
+  auto [MCtx, ContextDecl] =
       getCurrentMangleNumberContext(Class->getDeclContext());
   // getManglingNumber(Method) below may trigger mangling of dependent types
   // that reference init-captures. Publish the lambda context declaration early
