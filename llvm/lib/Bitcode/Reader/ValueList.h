@@ -15,10 +15,10 @@
 
 #include "llvm/IR/ValueHandle.h"
 #include "llvm/Support/Error.h"
+#include "llvm/Support/StableArray.h"
 #include <cassert>
 #include <functional>
 #include <utility>
-#include <vector>
 
 namespace llvm {
 
@@ -27,8 +27,15 @@ class Type;
 class Value;
 
 class BitcodeReaderValueList {
-  /// Maps Value ID to pair of Value* and Type ID.
-  std::vector<std::pair<WeakTrackingVH, unsigned>> ValuePtrs;
+  /// Maps Value ID to pair of Value* and Type ID. The handles never move:
+  /// growing a vector of them relinked every handle on each reallocation.
+  StableArray<std::pair<WeakTrackingVH, unsigned>> ValuePtrs;
+
+  /// Room for the value numbers a stream of \p SizeInBytes can hold: every
+  /// value costs at least a bit of its own record or of its function's type.
+  static uint32_t maxValues(size_t SizeInBytes) {
+    return uint32_t(std::min<size_t>(SizeInBytes * 8 + 1024, size_t(1) << 31));
+  }
 
   /// Maximum number of valid references. Forward references exceeding the
   /// maximum must be invalid.
@@ -41,7 +48,8 @@ class BitcodeReaderValueList {
 public:
   BitcodeReaderValueList(size_t RefsUpperBound,
                          MaterializeValueFnTy MaterializeValueFn)
-      : RefsUpperBound(std::min((size_t)std::numeric_limits<unsigned>::max(),
+      : ValuePtrs(maxValues(RefsUpperBound)),
+        RefsUpperBound(std::min((size_t)std::numeric_limits<unsigned>::max(),
                                 RefsUpperBound)),
         MaterializeValueFn(MaterializeValueFn) {}
 
@@ -68,15 +76,13 @@ public:
     return ValuePtrs[ValNo].second;
   }
 
-  Value *back() const { return ValuePtrs.back().first; }
-  void pop_back() {
-    ValuePtrs.pop_back();
-  }
+  Value *back() const { return ValuePtrs[ValuePtrs.size() - 1].first; }
+  void pop_back() { ValuePtrs.truncate(ValuePtrs.size() - 1); }
   bool empty() const { return ValuePtrs.empty(); }
 
   void shrinkTo(unsigned N) {
     assert(N <= size() && "Invalid shrinkTo request!");
-    ValuePtrs.resize(N);
+    ValuePtrs.truncate(N);
   }
 
   void replaceValueWithoutRAUW(unsigned ValNo, Value *NewV) {
