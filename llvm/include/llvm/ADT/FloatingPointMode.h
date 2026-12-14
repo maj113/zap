@@ -19,7 +19,6 @@
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/raw_ostream.h"
-#include <tuple>
 
 namespace llvm {
 
@@ -254,8 +253,7 @@ constexpr StringRef denormalModeKindName(DenormalMode::DenormalModeKind Mode,
 
 /// Returns the denormal mode to use for inputs and outputs.
 inline DenormalMode parseDenormalFPAttribute(StringRef Str) {
-  StringRef OutputStr, InputStr;
-  std::tie(OutputStr, InputStr) = Str.split(',');
+  auto [OutputStr, InputStr] = Str.split(',');
 
   DenormalMode Mode;
   Mode.Output = parseDenormalFPAttributeComponent(OutputStr);

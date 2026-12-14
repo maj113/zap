@@ -291,9 +291,8 @@ public:
     bool operator==(const const_iterator &RHS) const {
       // Do /not/ compare MapIterator for equality, as this is very expensive.
       // The cached start/stop values make that check unnecessary.
-      return std::tie(OffsetIntoMapIterator, CachedStart, CachedStop) ==
-             std::tie(RHS.OffsetIntoMapIterator, RHS.CachedStart,
-                      RHS.CachedStop);
+      return OffsetIntoMapIterator == RHS.OffsetIntoMapIterator &&
+             CachedStart == RHS.CachedStart && CachedStop == RHS.CachedStop;
     }
 
     bool operator!=(const const_iterator &RHS) const {
