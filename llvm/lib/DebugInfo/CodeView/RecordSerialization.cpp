@@ -16,7 +16,6 @@
 #include "llvm/DebugInfo/CodeView/CVRecord.h"
 #include "llvm/DebugInfo/CodeView/CodeViewError.h"
 #include "llvm/DebugInfo/CodeView/SymbolRecord.h"
-#include "llvm/Support/BinaryByteStream.h"
 
 using namespace llvm;
 using namespace llvm::codeview;
@@ -88,53 +87,6 @@ Error llvm::codeview::consume(BinaryStreamReader &Reader, APSInt &Num) {
   }
   return make_error<CodeViewError>(cv_error_code::corrupt_record,
                                    "Buffer contains invalid APSInt type");
-}
-
-Error llvm::codeview::consume(StringRef &Data, APSInt &Num) {
-  ArrayRef<uint8_t> Bytes(Data.bytes_begin(), Data.bytes_end());
-  BinaryByteStream S(Bytes, llvm::endianness::little);
-  BinaryStreamReader SR(S);
-  auto EC = consume(SR, Num);
-  Data = Data.take_back(SR.bytesRemaining());
-  return EC;
-}
-
-/// Decode a numeric leaf value that is known to be a uint64_t.
-Error llvm::codeview::consume_numeric(BinaryStreamReader &Reader,
-                                      uint64_t &Num) {
-  APSInt N;
-  if (auto EC = consume(Reader, N))
-    return EC;
-  if (N.isSigned() || !N.isIntN(64))
-    return make_error<CodeViewError>(cv_error_code::corrupt_record,
-                                     "Data is not a numeric value!");
-  Num = N.getLimitedValue();
-  return Error::success();
-}
-
-Error llvm::codeview::consume(BinaryStreamReader &Reader, uint32_t &Item) {
-  return Reader.readInteger(Item);
-}
-
-Error llvm::codeview::consume(StringRef &Data, uint32_t &Item) {
-  ArrayRef<uint8_t> Bytes(Data.bytes_begin(), Data.bytes_end());
-  BinaryByteStream S(Bytes, llvm::endianness::little);
-  BinaryStreamReader SR(S);
-  auto EC = consume(SR, Item);
-  Data = Data.take_back(SR.bytesRemaining());
-  return EC;
-}
-
-Error llvm::codeview::consume(BinaryStreamReader &Reader, int32_t &Item) {
-  return Reader.readInteger(Item);
-}
-
-Error llvm::codeview::consume(BinaryStreamReader &Reader, StringRef &Item) {
-  if (Reader.empty())
-    return make_error<CodeViewError>(cv_error_code::corrupt_record,
-                                     "Null terminated string buffer is empty!");
-
-  return Reader.readCString(Item);
 }
 
 Expected<CVSymbol> llvm::codeview::readSymbolFromStream(BinaryStreamRef Stream,

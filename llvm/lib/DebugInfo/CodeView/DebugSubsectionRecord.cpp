@@ -21,10 +21,6 @@ using namespace llvm::codeview;
 
 DebugSubsectionRecord::DebugSubsectionRecord() = default;
 
-DebugSubsectionRecord::DebugSubsectionRecord(DebugSubsectionKind Kind,
-                                             BinaryStreamRef Data)
-    : Kind(Kind), Data(Data) {}
-
 Error DebugSubsectionRecord::initialize(BinaryStreamRef Stream,
                                         DebugSubsectionRecord &Info) {
   const DebugSubsectionHeader *Header;
