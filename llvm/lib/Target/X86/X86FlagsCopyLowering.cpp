@@ -62,7 +62,7 @@ using namespace llvm;
 namespace {
 
 // Convenient array type for storing registers associated with each condition.
-using CondRegArray = std::array<Register, X86::LAST_VALID_COND + 1>;
+using CondRegArray = Register[X86::LAST_VALID_COND + 1];
 
 class X86FlagsCopyLoweringImpl {
 public:
@@ -78,8 +78,9 @@ private:
   const TargetRegisterClass *PromoteRC = nullptr;
   MachineDominatorTree *MDT = nullptr;
 
-  CondRegArray collectCondsInRegs(MachineBasicBlock &MBB,
-                                  MachineBasicBlock::iterator CopyDefI);
+  void collectCondsInRegs(MachineBasicBlock &MBB,
+                          MachineBasicBlock::iterator CopyDefI,
+                          CondRegArray &CondRegs);
 
   Register promoteCondToReg(MachineBasicBlock &MBB,
                             MachineBasicBlock::iterator TestPos,
@@ -508,7 +509,8 @@ bool X86FlagsCopyLoweringImpl::runOnMachineFunction(MachineFunction &MF) {
     // very few of them and we expect to not revisit the same copy definition
     // many times. If either of those change sufficiently we could build a map
     // of these up front instead.
-    CondRegArray CondRegs = collectCondsInRegs(*TestMBB, TestPos);
+    CondRegArray CondRegs;
+    collectCondsInRegs(*TestMBB, TestPos, CondRegs);
 
     // Collect the basic blocks we need to scan. Typically this will just be
     // a single basic block but we may have to scan multiple blocks if the
@@ -669,11 +671,10 @@ bool X86FlagsCopyLoweringImpl::runOnMachineFunction(MachineFunction &MF) {
 }
 
 /// Collect any conditions that have already been set in registers so that we
-/// can re-use them rather than adding duplicates.
-CondRegArray X86FlagsCopyLoweringImpl::collectCondsInRegs(
-    MachineBasicBlock &MBB, MachineBasicBlock::iterator TestPos) {
-  CondRegArray CondRegs = {};
-
+/// can re-use them rather than adding duplicates. CondRegs starts empty.
+void X86FlagsCopyLoweringImpl::collectCondsInRegs(
+    MachineBasicBlock &MBB, MachineBasicBlock::iterator TestPos,
+    CondRegArray &CondRegs) {
   // Scan backwards across the range of instructions with live EFLAGS.
   for (MachineInstr &MI :
        llvm::reverse(llvm::make_range(MBB.begin(), TestPos))) {
@@ -690,7 +691,6 @@ CondRegArray X86FlagsCopyLoweringImpl::collectCondsInRegs(
     if (MI.findRegisterDefOperand(X86::EFLAGS, /*TRI=*/nullptr))
       break;
   }
-  return CondRegs;
 }
 
 Register X86FlagsCopyLoweringImpl::promoteCondToReg(

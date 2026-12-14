@@ -1254,17 +1254,24 @@ void AArch64AsmPrinter::LowerMOPS(llvm::MCStreamer &OutStreamer,
   assert(STI->hasMOPS());
   assert(STI->hasMTE() || Opcode != AArch64::MOPSMemorySetTaggingPseudo);
 
-  const auto Ops = [Opcode]() -> std::array<unsigned, 3> {
-    if (Opcode == AArch64::MOPSMemoryCopyPseudo)
-      return {AArch64::CPYFP, AArch64::CPYFM, AArch64::CPYFE};
-    if (Opcode == AArch64::MOPSMemoryMovePseudo)
-      return {AArch64::CPYP, AArch64::CPYM, AArch64::CPYE};
-    if (Opcode == AArch64::MOPSMemorySetPseudo)
-      return {AArch64::SETP, AArch64::SETM, AArch64::SETE};
-    if (Opcode == AArch64::MOPSMemorySetTaggingPseudo)
-      return {AArch64::SETGP, AArch64::SETGM, AArch64::MOPSSETGE};
+  // The prologue, main and epilogue instructions of each operation.
+  static constexpr unsigned MOPSOps[4][3] = {
+      {AArch64::CPYFP, AArch64::CPYFM, AArch64::CPYFE},
+      {AArch64::CPYP, AArch64::CPYM, AArch64::CPYE},
+      {AArch64::SETP, AArch64::SETM, AArch64::SETE},
+      {AArch64::SETGP, AArch64::SETGM, AArch64::MOPSSETGE}};
+  unsigned Kind;
+  if (Opcode == AArch64::MOPSMemoryCopyPseudo)
+    Kind = 0;
+  else if (Opcode == AArch64::MOPSMemoryMovePseudo)
+    Kind = 1;
+  else if (Opcode == AArch64::MOPSMemorySetPseudo)
+    Kind = 2;
+  else if (Opcode == AArch64::MOPSMemorySetTaggingPseudo)
+    Kind = 3;
+  else
     llvm_unreachable("Unhandled memory operation pseudo");
-  }();
+  const unsigned(&Ops)[3] = MOPSOps[Kind];
   const bool IsSet = Opcode == AArch64::MOPSMemorySetPseudo ||
                      Opcode == AArch64::MOPSMemorySetTaggingPseudo;
 

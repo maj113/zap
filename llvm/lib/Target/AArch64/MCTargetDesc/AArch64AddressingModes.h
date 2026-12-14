@@ -19,7 +19,6 @@
 #include "llvm/ADT/bit.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/MathExtras.h"
-#include <array>
 #include <cassert>
 #include <limits>
 
@@ -781,11 +780,11 @@ static inline uint64_t decodeAdvSIMDModImmType12(uint8_t Imm) {
   return EncVal;
 }
 
-/// Returns true if Imm is the concatenation of a repeating pattern of type T.
+/// Returns true if Imm is the concatenation of a repeating pattern of type T:
+/// then rotating it by the width of T leaves it unchanged.
 template <typename T>
 static inline bool isSVEMaskOfIdenticalElements(int64_t Imm) {
-  auto Parts = bit_cast<std::array<T, sizeof(int64_t) / sizeof(T)>>(Imm);
-  return llvm::all_equal(Parts);
+  return llvm::rotl(uint64_t(Imm), int(sizeof(T) * 8)) == uint64_t(Imm);
 }
 
 /// Returns true if Imm is valid for CPY/DUP.
@@ -824,15 +823,15 @@ static inline bool isSVEMoveMaskPreferredLogicalImmediate(int64_t Imm) {
   if (isSVECpyImm<int64_t>(Imm))
     return false;
 
-  auto S = bit_cast<std::array<int32_t, 2>>(Imm);
-  auto H = bit_cast<std::array<int16_t, 4>>(Imm);
-  auto B = bit_cast<std::array<int8_t, 8>>(Imm);
-
-  if (isSVEMaskOfIdenticalElements<int32_t>(Imm) && isSVECpyImm<int32_t>(S[0]))
+  // When the elements are identical, the low one stands for all of them.
+  if (isSVEMaskOfIdenticalElements<int32_t>(Imm) &&
+      isSVECpyImm<int32_t>(int32_t(Imm)))
     return false;
-  if (isSVEMaskOfIdenticalElements<int16_t>(Imm) && isSVECpyImm<int16_t>(H[0]))
+  if (isSVEMaskOfIdenticalElements<int16_t>(Imm) &&
+      isSVECpyImm<int16_t>(int16_t(Imm)))
     return false;
-  if (isSVEMaskOfIdenticalElements<int8_t>(Imm) && isSVECpyImm<int8_t>(B[0]))
+  if (isSVEMaskOfIdenticalElements<int8_t>(Imm) &&
+      isSVECpyImm<int8_t>(int8_t(Imm)))
     return false;
   return isLogicalImmediate(Imm, 64);
 }
