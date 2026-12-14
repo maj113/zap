@@ -83,7 +83,6 @@
 #include "llvm/IR/EHPersonalities.h"
 #include "llvm/IR/FPEnv.h"
 #include "llvm/IR/Function.h"
-#include "llvm/IR/GCStrategy.h"
 #include "llvm/IR/GetElementPtrTypeIterator.h"
 #include "llvm/IR/GlobalAlias.h"
 #include "llvm/IR/GlobalValue.h"
@@ -103,7 +102,6 @@
 #include "llvm/IR/ModuleSlotTracker.h"
 #include "llvm/IR/PassManager.h"
 #include "llvm/IR/ProfDataUtils.h"
-#include "llvm/IR/Statepoint.h"
 #include "llvm/IR/Type.h"
 #include "llvm/IR/Use.h"
 #include "llvm/IR/User.h"
@@ -472,7 +470,6 @@ private:
   void visitConstantExpr(const ConstantExpr *CE);
   void visitConstantPtrAuth(const ConstantPtrAuth *CPA);
   void verifyInlineAsmCall(const CallBase &Call);
-  void verifyStatepoint(const CallBase &Call);
   void verifyFrameRecoverIndices();
   void verifySiblingFuncletUnwinds();
 
@@ -3108,130 +3105,6 @@ void Verifier::verifyInlineAsmCall(const CallBase &Call) {
   }
 }
 
-/// Verify that statepoint intrinsic is well formed.
-void Verifier::verifyStatepoint(const CallBase &Call) {
-  assert(Call.getIntrinsicID() == Intrinsic::experimental_gc_statepoint);
-
-  Check(!Call.doesNotAccessMemory() && !Call.onlyReadsMemory() &&
-            !Call.onlyAccessesArgMemory(),
-        "gc.statepoint must read and write all memory to preserve "
-        "reordering restrictions required by safepoint semantics",
-        Call);
-
-  const int64_t NumPatchBytes =
-      cast<ConstantInt>(Call.getArgOperand(1))->getSExtValue();
-  assert(isInt<32>(NumPatchBytes) && "NumPatchBytesV is an i32!");
-  Check(NumPatchBytes >= 0,
-        "gc.statepoint number of patchable bytes must be "
-        "positive",
-        Call);
-
-  Type *TargetElemType = Call.getParamElementType(2);
-  Check(TargetElemType,
-        "gc.statepoint callee argument must have elementtype attribute", Call);
-  auto *TargetFuncType = dyn_cast<FunctionType>(TargetElemType);
-  Check(TargetFuncType,
-        "gc.statepoint callee elementtype must be function type", Call);
-
-  const int NumCallArgs = cast<ConstantInt>(Call.getArgOperand(3))->getZExtValue();
-  Check(NumCallArgs >= 0,
-        "gc.statepoint number of arguments to underlying call "
-        "must be positive",
-        Call);
-  const int NumParams = (int)TargetFuncType->getNumParams();
-  if (TargetFuncType->isVarArg()) {
-    Check(NumCallArgs >= NumParams,
-          "gc.statepoint mismatch in number of vararg call args", Call);
-
-    // TODO: Remove this limitation
-    Check(TargetFuncType->getReturnType()->isVoidTy(),
-          "gc.statepoint doesn't support wrapping non-void "
-          "vararg functions yet",
-          Call);
-  } else
-    Check(NumCallArgs == NumParams,
-          "gc.statepoint mismatch in number of call args", Call);
-
-  const uint64_t Flags
-    = cast<ConstantInt>(Call.getArgOperand(4))->getZExtValue();
-  Check((Flags & ~(uint64_t)StatepointFlags::MaskAll) == 0,
-        "unknown flag used in gc.statepoint flags argument", Call);
-
-  // Verify that the types of the call parameter arguments match
-  // the type of the wrapped callee.
-  AttributeList Attrs = Call.getAttributes();
-  for (int i = 0; i < NumParams; i++) {
-    Type *ParamType = TargetFuncType->getParamType(i);
-    Type *ArgType = Call.getArgOperand(5 + i)->getType();
-    Check(ArgType == ParamType,
-          "gc.statepoint call argument does not match wrapped "
-          "function type",
-          Call);
-
-    if (TargetFuncType->isVarArg()) {
-      AttributeSet ArgAttrs = Attrs.getParamAttrs(5 + i);
-      Check(!ArgAttrs.hasAttribute(Attribute::StructRet),
-            "Attribute 'sret' cannot be used for vararg call arguments!", Call);
-    }
-  }
-
-  const int EndCallArgsInx = 4 + NumCallArgs;
-
-  const Value *NumTransitionArgsV = Call.getArgOperand(EndCallArgsInx + 1);
-  Check(isa<ConstantInt>(NumTransitionArgsV),
-        "gc.statepoint number of transition arguments "
-        "must be constant integer",
-        Call);
-  const int NumTransitionArgs =
-      cast<ConstantInt>(NumTransitionArgsV)->getZExtValue();
-  Check(NumTransitionArgs == 0,
-        "gc.statepoint w/inline transition bundle is deprecated", Call);
-  const int EndTransitionArgsInx = EndCallArgsInx + 1 + NumTransitionArgs;
-
-  const Value *NumDeoptArgsV = Call.getArgOperand(EndTransitionArgsInx + 1);
-  Check(isa<ConstantInt>(NumDeoptArgsV),
-        "gc.statepoint number of deoptimization arguments "
-        "must be constant integer",
-        Call);
-  const int NumDeoptArgs = cast<ConstantInt>(NumDeoptArgsV)->getZExtValue();
-  Check(NumDeoptArgs == 0,
-        "gc.statepoint w/inline deopt operands is deprecated", Call);
-
-  const int ExpectedNumArgs = 7 + NumCallArgs;
-  Check(ExpectedNumArgs == (int)Call.arg_size(),
-        "gc.statepoint too many arguments", Call);
-
-  // Check that the only uses of this gc.statepoint are gc.result or
-  // gc.relocate calls which are tied to this statepoint and thus part
-  // of the same statepoint sequence
-  for (const User *U : Call.users()) {
-    const auto *UserCall = dyn_cast<const CallInst>(U);
-    Check(UserCall, "illegal use of statepoint token", Call, U);
-    if (!UserCall)
-      continue;
-    Check(isa<GCRelocateInst>(UserCall) || isa<GCResultInst>(UserCall),
-          "gc.result or gc.relocate are the only value uses "
-          "of a gc.statepoint",
-          Call, U);
-    if (isa<GCResultInst>(UserCall)) {
-      Check(UserCall->getArgOperand(0) == &Call,
-            "gc.result connected to wrong gc.statepoint", Call, UserCall);
-    } else if (isa<GCRelocateInst>(Call)) {
-      Check(UserCall->getArgOperand(0) == &Call,
-            "gc.relocate connected to wrong gc.statepoint", Call, UserCall);
-    }
-  }
-
-  // Note: It is legal for a single derived pointer to be listed multiple
-  // times.  It's non-optimal, but it is legal.  It can also happen after
-  // insertion if we strip a bitcast away.
-  // Note: It is really tempting to check that each base is relocated and
-  // that a derived pointer is never reused as a base pointer.  This turns
-  // out to be problematic since optimizations run after safepoint insertion
-  // can recognize equality properties that the insertion logic doesn't know
-  // about.  See example statepoint.ll in the verifier subdirectory
-}
-
 void Verifier::verifyFrameRecoverIndices() {
   for (auto &Counts : FrameEscapeInfo) {
     Function *F = Counts.first;
@@ -4302,12 +4175,8 @@ void Verifier::visitCallBase(CallBase &Call) {
         SawReturned = true;
       }
 
-      // Statepoint intrinsic is vararg but the wrapped function may be not.
-      // Allow sret here and check the wrapped function in verifyStatepoint.
-      if (Call.getIntrinsicID() != Intrinsic::experimental_gc_statepoint)
-        Check(!ArgAttrs.hasAttribute(Attribute::StructRet),
-              "Attribute 'sret' cannot be used for vararg call arguments!",
-              Call);
+      Check(!ArgAttrs.hasAttribute(Attribute::StructRet),
+            "Attribute 'sret' cannot be used for vararg call arguments!", Call);
 
       if (ArgAttrs.hasAttribute(Attribute::InAlloca))
         Check(Idx == Call.arg_size() - 1,
@@ -6099,10 +5968,9 @@ void Verifier::visitInstruction(Instruction &I) {
                     Intrinsic::experimental_patchpoint_void ||
                 F->getIntrinsicID() == Intrinsic::experimental_patchpoint ||
                 F->getIntrinsicID() == Intrinsic::fake_use ||
-                F->getIntrinsicID() == Intrinsic::experimental_gc_statepoint ||
                 IsAttachedCallOperand(F, CBI, i),
             "Cannot invoke an intrinsic other than donothing, patchpoint, "
-            "statepoint, coro_resume, coro_destroy or clang.arc.attachedcall",
+            "coro_resume, coro_destroy or clang.arc.attachedcall",
             &I);
       Check(F->getParent() == &M, "Referencing function in another module!", &I,
             &M, F, F->getParent());
@@ -6728,26 +6596,6 @@ void Verifier::visitIntrinsicCall(Intrinsic::ID ID, CallBase &Call) {
           "llvm.call.preallocated.setup");
     break;
   }
-  case Intrinsic::gcroot:
-  case Intrinsic::gcwrite:
-  case Intrinsic::gcread:
-    if (ID == Intrinsic::gcroot) {
-      auto *AI =
-          dyn_cast<AllocaInst>(Call.getArgOperand(0)->stripPointerCasts());
-      Check(AI, "llvm.gcroot parameter #1 must be an alloca.", Call);
-      Check(isa<Constant>(Call.getArgOperand(1)),
-            "llvm.gcroot parameter #2 must be a constant.", Call);
-      if (!AI->getAllocatedType()->isPointerTy()) {
-        Check(!isa<ConstantPointerNull>(Call.getArgOperand(1)),
-              "llvm.gcroot parameter #1 must either be a pointer alloca, "
-              "or argument #2 must be a non-null constant.",
-              Call);
-      }
-    }
-
-    Check(Call.getParent()->getParent()->hasGC(),
-          "Enclosing function does not use GC.", Call);
-    break;
   case Intrinsic::init_trampoline:
     Check(isa<Function>(Call.getArgOperand(1)->stripPointerCasts()),
           "llvm.init_trampoline parameter #2 must resolve to a function.",
@@ -6794,115 +6642,6 @@ void Verifier::visitIntrinsicCall(Intrinsic::ID ID, CallBase &Call) {
     break;
   }
 
-  case Intrinsic::experimental_gc_statepoint:
-    if (auto *CI = dyn_cast<CallInst>(&Call))
-      Check(!CI->isInlineAsm(),
-            "gc.statepoint support for inline assembly unimplemented", CI);
-    Check(Call.getParent()->getParent()->hasGC(),
-          "Enclosing function does not use GC.", Call);
-
-    verifyStatepoint(Call);
-    break;
-  case Intrinsic::experimental_gc_result: {
-    Check(Call.getParent()->getParent()->hasGC(),
-          "Enclosing function does not use GC.", Call);
-
-    auto *Statepoint = Call.getArgOperand(0);
-    if (isa<UndefValue>(Statepoint))
-      break;
-
-    // Are we tied to a statepoint properly?
-    const auto *StatepointCall = dyn_cast<CallBase>(Statepoint);
-    Check(StatepointCall && StatepointCall->getIntrinsicID() ==
-                                Intrinsic::experimental_gc_statepoint,
-          "gc.result operand #1 must be from a statepoint", Call,
-          Call.getArgOperand(0));
-
-    // Check that result type matches wrapped callee.
-    auto *TargetFuncType =
-        cast<FunctionType>(StatepointCall->getParamElementType(2));
-    Check(Call.getType() == TargetFuncType->getReturnType(),
-          "gc.result result type does not match wrapped callee", Call);
-    break;
-  }
-  case Intrinsic::experimental_gc_relocate: {
-    Check(isa<PointerType>(Call.getType()->getScalarType()),
-          "gc.relocate must return a pointer or a vector of pointers", Call);
-
-    // Check that this relocate is correctly tied to the statepoint
-
-    // This is case for relocate on the unwinding path of an invoke statepoint
-    if (auto *LandingPad = dyn_cast<LandingPadInst>(Call.getArgOperand(0))) {
-
-      const BasicBlock *InvokeBB =
-          LandingPad->getParent()->getUniquePredecessor();
-
-      // Landingpad relocates should have only one predecessor with invoke
-      // statepoint terminator
-      Check(InvokeBB, "safepoints should have unique landingpads",
-            LandingPad->getParent());
-      Check(isa<GCStatepointInst>(InvokeBB->getTerminator()),
-            "gc relocate should be linked to a statepoint", InvokeBB);
-    } else {
-      // In all other cases relocate should be tied to the statepoint directly.
-      // This covers relocates on a normal return path of invoke statepoint and
-      // relocates of a call statepoint.
-      auto *Token = Call.getArgOperand(0);
-      Check(isa<GCStatepointInst>(Token) || isa<UndefValue>(Token),
-            "gc relocate is incorrectly tied to the statepoint", Call, Token);
-    }
-
-    // Verify rest of the relocate arguments.
-    const Value &StatepointCall = *cast<GCRelocateInst>(Call).getStatepoint();
-
-    // Both the base and derived must be piped through the safepoint.
-    Value *Base = Call.getArgOperand(1);
-    Check(isa<ConstantInt>(Base),
-          "gc.relocate operand #2 must be integer offset", Call);
-
-    Value *Derived = Call.getArgOperand(2);
-    Check(isa<ConstantInt>(Derived),
-          "gc.relocate operand #3 must be integer offset", Call);
-
-    const uint64_t BaseIndex = cast<ConstantInt>(Base)->getZExtValue();
-    const uint64_t DerivedIndex = cast<ConstantInt>(Derived)->getZExtValue();
-
-    // Check the bounds
-    if (isa<UndefValue>(StatepointCall))
-      break;
-    if (auto Opt = cast<GCStatepointInst>(StatepointCall)
-                       .getOperandBundle(LLVMContext::OB_gc_live)) {
-      Check(BaseIndex < Opt->Inputs.size(),
-            "gc.relocate: statepoint base index out of bounds", Call);
-      Check(DerivedIndex < Opt->Inputs.size(),
-            "gc.relocate: statepoint derived index out of bounds", Call);
-    }
-
-    GCRelocateInst &Relocate = cast<GCRelocateInst>(Call);
-    auto *DerivedType = Relocate.getDerivedPtr()->getType();
-    auto *BaseType = Relocate.getBasePtr()->getType();
-
-    Check(BaseType->isPtrOrPtrVectorTy(),
-          "gc.relocate: relocated value must be a pointer", Call);
-    Check(DerivedType->isPtrOrPtrVectorTy(),
-          "gc.relocate: relocated value must be a pointer", Call);
-    Check(Call.getType() == DerivedType,
-          "gc.relocate: must return the type of the relocated value", Call);
-
-    auto GC = llvm::getGCStrategy(Relocate.getFunction()->getGC());
-    Check(GC, "gc.relocate: calling function must have GCStrategy",
-          Call.getFunction());
-    if (GC) {
-      auto isGCPtr = [&GC](Type *PTy) {
-        return GC->isGCManagedPointer(PTy->getScalarType()).value_or(true);
-      };
-      Check(isGCPtr(BaseType),
-            "gc.relocate: relocated value must be a gc pointer", Call);
-      Check(isGCPtr(DerivedType),
-            "gc.relocate: relocated value must be a gc pointer", Call);
-    }
-    break;
-  }
   case Intrinsic::experimental_patchpoint: {
     if (Call.getCallingConv() == CallingConv::AnyReg) {
       Check(Call.getType()->isSingleValueType(),

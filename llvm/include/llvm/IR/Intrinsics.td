@@ -869,18 +869,6 @@ def int_vacopy  : DefaultAttrsIntrinsic<[],
 def int_vaend   : DefaultAttrsIntrinsic<[],
                                         [llvm_anyptr_ty], [], "llvm.va_end">;
 
-//===------------------- Garbage Collection Intrinsics --------------------===//
-//
-def int_gcroot  : Intrinsic<[],
-                            [llvm_ptr_ty, llvm_ptr_ty]>;
-def int_gcread  : Intrinsic<[llvm_ptr_ty],
-                            [llvm_ptr_ty, llvm_ptr_ty],
-                            [IntrReadMem, IntrArgMemOnly]>;
-def int_gcwrite : Intrinsic<[],
-                            [llvm_ptr_ty, llvm_ptr_ty, llvm_ptr_ty],
-                            [IntrArgMemOnly, NoCapture<ArgIndex<1>>,
-                             NoCapture<ArgIndex<2>>]>;
-
 //===------------------- ObjC ARC runtime Intrinsics --------------------===//
 //
 // Note these are to support the Objective-C ARC optimizer which wants to
@@ -1917,32 +1905,6 @@ def int_experimental_patchpoint : Intrinsic<[llvm_any_ty],
                                              ImmArg<ArgIndex<1>>,
                                              ImmArg<ArgIndex<3>>]>;
 
-
-//===------------------------ Garbage Collection Intrinsics ---------------===//
-// These are documented in docs/Statepoint.rst
-
-def int_experimental_gc_statepoint : Intrinsic<[llvm_token_ty],
-                               [llvm_i64_ty, llvm_i32_ty,
-                                llvm_anyptr_ty, llvm_i32_ty,
-                                llvm_i32_ty, llvm_vararg_ty],
-                               [Throws, ImmArg<ArgIndex<0>>,
-                                ImmArg<ArgIndex<1>>, ImmArg<ArgIndex<3>>,
-                                ImmArg<ArgIndex<4>>]>;
-
-def int_experimental_gc_result : DefaultAttrsIntrinsic<
-    [llvm_any_ty], [llvm_token_ty], [IntrNoMem]>;
-
-def int_experimental_gc_relocate : DefaultAttrsIntrinsic<
-    [llvm_any_ty], [llvm_token_ty, llvm_i32_ty, llvm_i32_ty],
-    [IntrNoMem, ImmArg<ArgIndex<1>>, ImmArg<ArgIndex<2>>]>;
-
-def int_experimental_gc_get_pointer_base : DefaultAttrsIntrinsic<
-    [llvm_anyptr_ty], [LLVMMatchType<0>],
-    [IntrNoMem, ReadNone<ArgIndex<0>>, NoCapture<ArgIndex<0>>]>;
-
-def int_experimental_gc_get_pointer_offset : DefaultAttrsIntrinsic<
-    [llvm_i64_ty], [llvm_anyptr_ty],
-    [IntrNoMem, ReadNone<ArgIndex<0>>, NoCapture<ArgIndex<0>>]>;
 
 //===------------------------ Coroutine Intrinsics ---------------===//
 // These are documented in docs/Coroutines.md

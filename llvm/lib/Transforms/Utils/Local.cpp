@@ -3765,11 +3765,6 @@ bool llvm::canReplaceOperandWithVariable(const Instruction *I, unsigned OpIdx) {
         return CB.getIntrinsicID() == Intrinsic::experimental_stackmap;
       }
 
-      // gcroot is a special case, since it requires a constant argument which
-      // isn't also required to be a simple ConstantInt.
-      if (CB.getIntrinsicID() == Intrinsic::gcroot)
-        return false;
-
       // threadlocal_address is a special case as it requires its only
       // argument to be a thread local global.
       if (CB.getIntrinsicID() == Intrinsic::threadlocal_address)

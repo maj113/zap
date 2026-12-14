@@ -1212,10 +1212,9 @@ void ModuleBitcodeWriter::writeModuleInfo() {
     writeStringRecord(Stream, bitc::MODULE_CODE_ASM, Frag.Asm, 0 /*TODO*/);
   }
 
-  // Emit information about sections and GC, computing how many there are. Also
+  // Emit information about sections, computing how many there are. Also
   // compute the maximum alignment value.
   std::map<std::string, unsigned> SectionMap;
-  std::map<std::string, unsigned> GCMap;
   MaybeAlign MaxGVarAlignment;
   unsigned MaxGlobalType = 0;
   for (const GlobalVariable &GV : M.globals()) {
@@ -1240,15 +1239,6 @@ void ModuleBitcodeWriter::writeModuleInfo() {
         writeStringRecord(Stream, bitc::MODULE_CODE_SECTIONNAME, F.getSection(),
                           0 /*TODO*/);
         Entry = SectionMap.size();
-      }
-    }
-    if (F.hasGC()) {
-      // Same for GC names.
-      unsigned &Entry = GCMap[F.getGC()];
-      if (!Entry) {
-        writeStringRecord(Stream, bitc::MODULE_CODE_GCNAME, F.getGC(),
-                          0 /*TODO*/);
-        Entry = GCMap.size();
       }
     }
   }
@@ -1380,7 +1370,7 @@ void ModuleBitcodeWriter::writeModuleInfo() {
     Vals.push_back(F.hasSection() ? SectionMap[std::string(F.getSection())]
                                   : 0);
     Vals.push_back(getEncodedVisibility(F));
-    Vals.push_back(F.hasGC() ? GCMap[F.getGC()] : 0);
+    Vals.push_back(0); // The former GC name slot keeps the later indices.
     Vals.push_back(getEncodedUnnamedAddr(F));
     Vals.push_back(F.hasPrologueData() ? (VE.getValueID(F.getPrologueData()) + 1)
                                        : 0);

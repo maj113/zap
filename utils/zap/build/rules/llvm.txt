@@ -77,11 +77,11 @@ library LLVMBinaryFormat llvm/lib/BinaryFormat/ COFF Dwarf MachO Magic
     INCLUDES llvm/lib/BinaryFormat FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
 library LLVMIRReader llvm/lib/IRReader/ IRReader
     INCLUDES llvm/lib/IRReader FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
-library LLVMCore llvm/lib/IR/ AbstractCallSite AsmWriter Attributes BasicBlock BuiltinGCs
+library LLVMCore llvm/lib/IR/ AbstractCallSite AsmWriter Attributes BasicBlock
     BundleAttributes Comdat ConcurrentIRPhase ConstantFold ConstantFPRange ConstantRange ConstantRangeList Constants
     ConvergenceVerifier CycleInfo DIBuilder DataLayout DebugInfo DebugInfoMetadata DIExpressionOptimizer
     DebugProgramInstruction DebugLoc DiagnosticHandler DiagnosticInfo DiagnosticPrinter Dominators EHPersonalities
-    FPEnv Function GCStrategy GVMaterializer Globals Intrinsics IRBuilder SSAContext InlineAsm
+    FPEnv Function GVMaterializer Globals Intrinsics IRBuilder SSAContext InlineAsm
     Instruction Instructions IntrinsicInst LLVMContext LLVMContextImpl LegacyPassManager MDBuilder
     MemoryModelRelaxationAnnotations Mangler Metadata Module Operator PatternMatch ParallelFunctionPassAdaptor Pass
     PassInstrumentation PassManager PassRegistry ProfDataUtils ProfileSummary ReplaceConstant Type

@@ -129,15 +129,6 @@ public:
   /// scope names are ordered by increasing synchronization scope IDs.
   LLVM_ABI void getSyncScopeNames(SmallVectorImpl<StringRef> &SSNs) const;
 
-  /// Define the GC for a function
-  LLVM_ABI void setGC(const Function &Fn, std::string GCName);
-
-  /// Return the GC for a function
-  LLVM_ABI const std::string &getGC(const Function &Fn);
-
-  /// Remove the GC for a function
-  LLVM_ABI void deleteGC(const Function &Fn);
-
   /// Return true if the Context runtime configuration is set to discard all
   /// value names. When true, only GlobalValue names will be available in the
   /// IR.
