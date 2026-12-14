@@ -1451,6 +1451,14 @@ void Sema::checkTypeSupport(QualType Ty, SourceLocation Loc, ValueDecl *D) {
   if (isUnevaluatedContext() || Ty.isNull())
     return;
 
+  // The checks below are for a target without long double, one without
+  // floating-point returns, and SVE types (which only exist on targets with
+  // the AArch64 ACLE types); elsewhere none of them can fire.
+  const TargetInfo &Target = Context.getTargetInfo();
+  if (Target.hasLongDoubleType() && Target.hasFPReturn() &&
+      !Target.hasAArch64ACLETypes())
+    return;
+
   Decl *C = cast<Decl>(getCurLexicalContext());
 
   // Memcpy operations for structs containing a member with unsupported type
