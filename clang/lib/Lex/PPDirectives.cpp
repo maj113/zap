@@ -1685,17 +1685,6 @@ void Preprocessor::GetLineDirectiveFilenameSpelling(SourceLocation Loc,
   Buffer = Buffer.substr(1, Buffer.size() - 2);
 }
 
-/// Push a token onto the token stream containing an annotation.
-void Preprocessor::EnterAnnotationToken(SourceRange Range,
-                                        tok::TokenKind Kind,
-                                        void *AnnotationVal) {
-  // FIXME: Produce this as the current token directly, rather than
-  // allocating a new token for it.
-  auto Tok = std::make_unique<Token[]>(1);
-  Tok[0] = Token::createAnnotation(Kind, Range, AnnotationVal);
-  EnterTokenStream(std::move(Tok), 1, true, /*IsReinject*/ false);
-}
-
 // Given a vector of path components and a string containing the real
 // path to the file, build a properly-cased replacement in the vector,
 // and return true if the replacement should be suggested.

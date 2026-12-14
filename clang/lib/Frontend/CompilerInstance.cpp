@@ -133,15 +133,6 @@ std::unique_ptr<Sema> CompilerInstance::takeSema() {
   return std::move(TheSema);
 }
 
-IntrusiveRefCntPtr<ASTReader> CompilerInstance::getASTReader() const {
-  return TheASTReader;
-}
-void CompilerInstance::setASTReader(IntrusiveRefCntPtr<ASTReader> Reader) {
-  assert(&ModCache == &Reader->getModuleManager().getModuleCache() &&
-         "Expected ASTReader to use the same PCM cache");
-  TheASTReader = std::move(Reader);
-}
-
 void CompilerInstance::createVirtualFileSystem(
     IntrusiveRefCntPtr<llvm::vfs::FileSystem> BaseFS, DiagnosticConsumer *DC) {
   bool ShouldOwnClient = false;

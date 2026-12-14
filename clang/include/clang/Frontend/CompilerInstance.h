@@ -475,9 +475,6 @@ public:
   /// @name Module Management
   /// @{
 
-  IntrusiveRefCntPtr<ASTReader> getASTReader() const;
-  void setASTReader(IntrusiveRefCntPtr<ASTReader> Reader);
-
   std::shared_ptr<PCHContainerOperations> getPCHContainerOperations() const {
     return ThePCHContainerOperations;
   }
