@@ -31,7 +31,6 @@
 
 #undef max
 
-#ifndef __MINGW32__
 // The Windows SDK does not declare these types.
 // The WDK declares the types in `wdm.h` and `NtQueryVolumeInformationFile`
 // in `ntifs.h`.
@@ -47,7 +46,6 @@ typedef struct _FILE_FS_DEVICE_INFORMATION {
 extern "C" NTSYSAPI NTSTATUS NTAPI NtQueryVolumeInformationFile(
     HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock, PVOID FsInformation,
     ULONG Length, FS_INFORMATION_CLASS FsInformationClass);
-#endif
 
 // Defined only in `wdm.h` in WDK and MinGW-w64.
 #ifndef FILE_REMOVABLE_MEDIA

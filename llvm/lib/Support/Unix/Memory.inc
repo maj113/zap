@@ -21,15 +21,7 @@
 #include <sys/mman.h>
 #endif
 
-#ifdef __APPLE__
-#include <mach/mach.h>
-#endif
-
-#if defined(__APPLE__)
-extern "C" void sys_icache_invalidate(const void *Addr, size_t len);
-#else
 extern "C" void __clear_cache(void *, void *);
-#endif
 
 static int getPosixProtectionFlags(unsigned Flags) {
   switch (Flags & llvm::sys::Memory::MF_RWE_MASK) {
@@ -201,13 +193,6 @@ std::error_code Memory::protectMappedMemory(const MemoryBlock &M,
 void Memory::InvalidateInstructionCache(const void *Addr, size_t Len) {
 
 // icache invalidation for PPC and ARM.
-#if defined(__APPLE__)
-
-#if (defined(__powerpc__) || defined(__arm__) || defined(__arm64__))
-  sys_icache_invalidate(const_cast<void *>(Addr), Len);
-#endif
-
-#else
 
 #if defined(__powerpc__) && defined(__GNUC__)
   const size_t LineSize = 32;
@@ -232,7 +217,6 @@ void Memory::InvalidateInstructionCache(const void *Addr, size_t Len) {
   __clear_cache(const_cast<char *>(Start), const_cast<char *>(End));
 #endif
 
-#endif // end apple
 }
 
 } // namespace sys

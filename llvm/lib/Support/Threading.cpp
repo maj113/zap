@@ -68,14 +68,6 @@ unsigned llvm::ThreadPoolStrategy::compute_thread_count() const {
   return detail::minOf((unsigned)MaxThreadCount, ThreadsRequested);
 }
 
-#if defined(__APPLE__)
-  // Darwin's default stack size for threads except the main one is only 512KB,
-  // which is not enough for some/many normal LLVM compilations. This implements
-  // the same interface as std::thread but requests the same stack size as the
-  // main thread (8MB) before creation.
-const std::optional<unsigned> llvm::thread::DefaultStackSize = 8 * 1024 * 1024;
-#else
 const std::optional<unsigned> llvm::thread::DefaultStackSize;
-#endif
 
 #endif
