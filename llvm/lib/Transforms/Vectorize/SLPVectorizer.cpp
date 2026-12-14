@@ -28359,6 +28359,24 @@ namespace {
 /// a subset of which may already be vectorized. Stores context information
 /// about the group as a whole as well as information about what VFs need
 /// to be attempted still.
+/// A FIFO of vectorization factors: filled, then consumed from the front, and
+/// refilled only once empty.
+struct VFQueue {
+  SmallVector<unsigned, 8> VFs;
+  unsigned Head = 0;
+
+  bool empty() const { return Head == VFs.size(); }
+  unsigned front() const { return VFs[Head]; }
+  void pop() { ++Head; }
+  void push(unsigned VF) {
+    if (empty()) {
+      VFs.clear();
+      Head = 0;
+    }
+    VFs.push_back(VF);
+  }
+};
+
 class StoreChainContext {
 public:
   using SizePair = std::pair<unsigned, unsigned>;
@@ -28471,7 +28489,7 @@ private:
   /// Type of the Stores in `Operands`
   Type *StoreTy = nullptr;
   /// Which VFs do we want to attempt for this chain
-  std::queue<unsigned> CandidateVFs;
+  VFQueue CandidateVFs;
   /// Stores that compose this chain
   BoUpSLP::ValueList Operands;
   /// Track the TreeSizes of prior vectorization attempts using each element,
