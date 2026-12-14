@@ -270,9 +270,6 @@ namespace clang {
     CC_X86_64SysV,         // __attribute__((sysv_abi))
     CC_X86RegCall,         // __attribute__((regcall))
     CC_IntelOclBicc,       // __attribute__((intel_ocl_bicc))
-    CC_DeviceKernel,       // __attribute__((device_kernel))
-    CC_Swift,              // __attribute__((swiftcall))
-    CC_SwiftAsync,         // __attribute__((swiftasynccall))
     CC_PreserveMost,       // __attribute__((preserve_most))
     CC_PreserveAll,        // __attribute__((preserve_all))
     CC_AArch64VectorCall,  // __attribute__((aarch64_vector_pcs))
@@ -290,9 +287,6 @@ namespace clang {
     case CC_X86RegCall:
     case CC_X86Pascal:
     case CC_X86VectorCall:
-    case CC_DeviceKernel:
-    case CC_Swift:
-    case CC_SwiftAsync:
       return false;
     default:
       return true;
@@ -337,26 +331,6 @@ namespace clang {
   llvm::StringRef getNullabilitySpelling(NullabilityKind kind,
                                          bool isContextSensitive = false);
 
-  /// Kinds of parameter ABI.
-  enum class ParameterABI {
-    /// This parameter uses ordinary ABI rules for its type.
-    Ordinary,
-
-    /// This parameter (which must have pointer type) is a Swift
-    /// indirect result parameter.
-    SwiftIndirectResult,
-
-    /// This parameter (which must have pointer type) uses the special
-    /// Swift context-pointer ABI treatment.  There can be at
-    /// most one parameter on a given function that uses this treatment.
-    SwiftContext,
-
-    /// This parameter (which must have pointer type) uses the special
-    /// Swift asynchronous context-pointer ABI treatment.  There can be at
-    /// most one parameter on a given function that uses this treatment.
-    SwiftAsyncContext,
-  };
-
   /// Assigned inheritance model for a class in the MS C++ ABI. Must match order
   /// of spellings in MSInheritanceAttr.
   enum class MSInheritanceModel {
@@ -365,8 +339,6 @@ namespace clang {
     Virtual = 2,
     Unspecified = 3,
   };
-
-  llvm::StringRef getParameterABISpelling(ParameterABI kind);
 
   inline llvm::StringRef getAccessSpelling(AccessSpecifier AS) {
     switch (AS) {

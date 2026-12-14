@@ -5291,40 +5291,11 @@ CodeGenModule::GetAddrOfConstantCFString(const StringLiteral *Literal) {
   const ASTContext &Context = getContext();
   const llvm::Triple &Triple = getTriple();
 
-  const auto CFRuntime = getLangOpts().CFRuntime;
-  const bool IsSwiftABI =
-      static_cast<unsigned>(CFRuntime) >=
-      static_cast<unsigned>(LangOptions::CoreFoundationABI::Swift);
-  const bool IsSwift4_1 = CFRuntime == LangOptions::CoreFoundationABI::Swift4_1;
-
   // If we don't already have it, get __CFConstantStringClassReference.
   if (!CFConstantStringClassRef) {
     const char *CFConstantStringClassName = "__CFConstantStringClassReference";
     llvm::Type *Ty = getTypes().ConvertType(getContext().IntTy);
     Ty = llvm::ArrayType::get(Ty, 0);
-
-    switch (CFRuntime) {
-    default: break;
-    case LangOptions::CoreFoundationABI::Swift: [[fallthrough]];
-    case LangOptions::CoreFoundationABI::Swift5_0:
-      CFConstantStringClassName =
-          Triple.isOSDarwin() ? "$s15SwiftFoundation19_NSCFConstantStringCN"
-                              : "$s10Foundation19_NSCFConstantStringCN";
-      Ty = IntPtrTy;
-      break;
-    case LangOptions::CoreFoundationABI::Swift4_2:
-      CFConstantStringClassName =
-          Triple.isOSDarwin() ? "$S15SwiftFoundation19_NSCFConstantStringCN"
-                              : "$S10Foundation19_NSCFConstantStringCN";
-      Ty = IntPtrTy;
-      break;
-    case LangOptions::CoreFoundationABI::Swift4_1:
-      CFConstantStringClassName =
-          Triple.isOSDarwin() ? "__T015SwiftFoundation19_NSCFConstantStringCN"
-                              : "__T010Foundation19_NSCFConstantStringCN";
-      Ty = IntPtrTy;
-      break;
-    }
 
     llvm::Constant *C = CreateRuntimeVariable(Ty, CFConstantStringClassName);
 
@@ -5357,8 +5328,7 @@ CodeGenModule::GetAddrOfConstantCFString(const StringLiteral *Literal) {
     }
 
     // Decay array -> ptr
-    CFConstantStringClassRef =
-        IsSwiftABI ? llvm::ConstantExpr::getPtrToInt(C, Ty) : C;
+    CFConstantStringClassRef = C;
   }
 
   QualType CFTy = Context.getCFConstantStringType();
@@ -5372,12 +5342,7 @@ CodeGenModule::GetAddrOfConstantCFString(const StringLiteral *Literal) {
   Fields.add(cast<llvm::Constant>(CFConstantStringClassRef));
 
   // Flags.
-  if (IsSwiftABI) {
-    Fields.addInt(IntPtrTy, IsSwift4_1 ? 0x05 : 0x01);
-    Fields.addInt(Int64Ty, isUTF16 ? 0x07d0 : 0x07c8);
-  } else {
-    Fields.addInt(IntTy, isUTF16 ? 0x07d0 : 0x07C8);
-  }
+  Fields.addInt(IntTy, isUTF16 ? 0x07d0 : 0x07C8);
 
   // String pointer.
   llvm::Constant *C = nullptr;
@@ -5420,21 +5385,10 @@ CodeGenModule::GetAddrOfConstantCFString(const StringLiteral *Literal) {
   llvm::IntegerType *LengthTy =
       llvm::IntegerType::get(getModule().getContext(),
                              Context.getTargetInfo().getLongWidth());
-  if (IsSwiftABI) {
-    if (CFRuntime == LangOptions::CoreFoundationABI::Swift4_1 ||
-        CFRuntime == LangOptions::CoreFoundationABI::Swift4_2)
-      LengthTy = Int32Ty;
-    else
-      LengthTy = IntPtrTy;
-  }
   Fields.addInt(LengthTy, StringLength);
 
-  // Swift ABI requires 8-byte alignment to ensure that the _Atomic(uint64_t) is
-  // properly aligned on 32-bit platforms.
-  CharUnits Alignment =
-      IsSwiftABI ? Context.toCharUnitsFromBits(64) : getPointerAlign();
-
   // The struct.
+  CharUnits Alignment = getPointerAlign();
   GV = Fields.finishAndCreateGlobal("_unnamed_cfstring_", Alignment,
                                     /*isConstant=*/false,
                                     llvm::GlobalVariable::PrivateLinkage);

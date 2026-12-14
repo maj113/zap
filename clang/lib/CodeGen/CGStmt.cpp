@@ -1161,30 +1161,6 @@ struct SaveRetExprRAII {
 };
 } // namespace
 
-/// Determine if the given call uses the swiftasync calling convention.
-static bool isSwiftAsyncCallee(const CallExpr *CE) {
-  auto calleeQualType = CE->getCallee()->getType();
-  const FunctionType *calleeType = nullptr;
-  if (calleeQualType->isFunctionPointerType() ||
-      calleeQualType->isFunctionReferenceType() ||
-      calleeQualType->isBlockPointerType() ||
-      calleeQualType->isMemberFunctionPointerType()) {
-    calleeType = calleeQualType->getPointeeType()->castAs<FunctionType>();
-  } else if (auto *ty = dyn_cast<FunctionType>(calleeQualType)) {
-    calleeType = ty;
-  } else if (auto CMCE = dyn_cast<CXXMemberCallExpr>(CE)) {
-    if (auto methodDecl = CMCE->getMethodDecl()) {
-      // getMethodDecl() doesn't handle member pointers at the moment.
-      calleeType = methodDecl->getType()->castAs<FunctionType>();
-    } else {
-      return false;
-    }
-  } else {
-    return false;
-  }
-  return calleeType->getCallConv() == CallingConv::CC_SwiftAsync;
-}
-
 /// EmitReturnStmt - Note that due to GCC extensions, this can have an operand
 /// if the function returns void, or may be missing one if the function returns
 /// non-void.  Fun stuff :).
@@ -1213,18 +1189,6 @@ void CodeGenFunction::EmitReturnStmt(const ReturnStmt &S) {
   RunCleanupsScope cleanupScope(*this);
   if (const auto *EWC = dyn_cast_or_null<ExprWithCleanups>(RV))
     RV = EWC->getSubExpr();
-
-  // If we're in a swiftasynccall function, and the return expression is a
-  // call to a swiftasynccall function, mark the call as the musttail call.
-  llvm::DeferredObject<llvm::SaveAndRestore<const CallExpr *>> SaveMustTail;
-  if (RV && CurFnInfo &&
-      CurFnInfo->getASTCallingConvention() == CallingConv::CC_SwiftAsync) {
-    if (auto CE = dyn_cast<CallExpr>(RV)) {
-      if (isSwiftAsyncCallee(CE)) {
-        SaveMustTail.emplace(MustTailCall, CE);
-      }
-    }
-  }
 
   // FIXME: Clean this up by using an LValue for ReturnTemp,
   // EmitStoreThroughLValue, and EmitAnyExpr.

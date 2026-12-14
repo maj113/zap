@@ -42,7 +42,6 @@
 #include "clang/Sema/SemaARM.h"
 #include "clang/Sema/SemaInternal.h"
 #include "clang/Sema/SemaObjC.h"
-#include "clang/Sema/SemaSwift.h"
 #include "clang/Sema/SemaX86.h"
 #include "llvm/ADT/APSInt.h"
 #include "llvm/ADT/STLExtras.h"
@@ -2183,61 +2182,6 @@ static void handleAnalyzerNoReturnAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   }
 
   D->addAttr(::new (S.Context) AnalyzerNoReturnAttr(S.Context, AL));
-}
-
-// PS3 PPU-specific.
-static void handleVecReturnAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
-  /*
-    Returning a Vector Class in Registers
-
-    According to the PPU ABI specifications, a class with a single member of
-    vector type is returned in memory when used as the return value of a
-    function.
-    This results in inefficient code when implementing vector classes. To return
-    the value in a single vector register, add the vecreturn attribute to the
-    class definition. This attribute is also applicable to struct types.
-
-    Example:
-
-    struct Vector
-    {
-      __vector float xyzw;
-    } __attribute__((vecreturn));
-
-    Vector Add(Vector lhs, Vector rhs)
-    {
-      Vector result;
-      result.xyzw = vec_add(lhs.xyzw, rhs.xyzw);
-      return result; // This will be returned in a register
-    }
-  */
-  if (VecReturnAttr *A = D->getAttr<VecReturnAttr>()) {
-    S.Diag(AL.getLoc(), diag::err_repeat_attribute) << A;
-    return;
-  }
-
-  const auto *R = cast<RecordDecl>(D);
-  int count = 0;
-
-  if (!isa<CXXRecordDecl>(R)) {
-    S.Diag(AL.getLoc(), diag::err_attribute_vecreturn_only_vector_member);
-    return;
-  }
-
-  if (!cast<CXXRecordDecl>(R)->isPOD()) {
-    S.Diag(AL.getLoc(), diag::err_attribute_vecreturn_only_pod_record);
-    return;
-  }
-
-  for (const auto *I : R->fields()) {
-    if ((count == 1) || !I->getType()->isVectorType()) {
-      S.Diag(AL.getLoc(), diag::err_attribute_vecreturn_only_vector_member);
-      return;
-    }
-    count++;
-  }
-
-  D->addAttr(::new (S.Context) VecReturnAttr(S.Context, AL));
 }
 
 static void handleUnusedAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
@@ -4944,26 +4888,6 @@ static void handleCallConvAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
       << AL << AL.isRegularKeywordAttribute() << ExpectedFunctionOrMethod;
 }
 
-static void handleDeviceKernelAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
-  const auto *FD = dyn_cast_or_null<FunctionDecl>(D);
-  bool IsFunctionTemplate = FD && FD->getDescribedFunctionTemplate();
-  if (FD && !FD->isExternallyVisible()) {
-    S.Diag(AL.getLoc(), diag::err_hidden_device_kernel) << FD;
-    AL.setInvalid();
-    return;
-  }
-  if (!FD || IsFunctionTemplate) {
-    S.Diag(AL.getLoc(), diag::err_attribute_wrong_decl_type_str)
-        << AL << AL.isRegularKeywordAttribute() << "functions";
-    AL.setInvalid();
-    return;
-  }
-  handleSimpleAttribute<DeviceKernelAttr>(S, D, AL);
-  S.Diag(AL.getLoc(), diag::warn_cconv_unsupported)
-      << AL << (int)Sema::CallingConventionIgnoredReason::ForThisTarget;
-  AL.setInvalid();
-}
-
 static void handleSuppressAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   if (AL.getAttributeSpellingListIndex() == SuppressAttr::CXX11_gsl_suppress) {
     // Suppression attribute with GSL spelling requires at least 1 argument.
@@ -5100,12 +5024,6 @@ bool Sema::CheckCallingConvAttr(const ParsedAttr &Attrs, CallingConv &CC,
   case ParsedAttr::AT_Pascal:
     CC = CC_X86Pascal;
     break;
-  case ParsedAttr::AT_SwiftCall:
-    CC = CC_Swift;
-    break;
-  case ParsedAttr::AT_SwiftAsyncCall:
-    CC = CC_SwiftAsync;
-    break;
   case ParsedAttr::AT_VectorCall:
     CC = CC_X86VectorCall;
     break;
@@ -5136,11 +5054,6 @@ bool Sema::CheckCallingConvAttr(const ParsedAttr &Attrs, CallingConv &CC,
   case ParsedAttr::AT_PreserveNone:
     CC = CC_PreserveNone;
     break;
-  case ParsedAttr::AT_DeviceKernel: {
-    // Validation was handled in handleDeviceKernelAttr.
-    CC = CC_DeviceKernel;
-    break;
-  }
   default: llvm_unreachable("unexpected attribute kind");
   }
 
@@ -6660,9 +6573,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
     if (!AL.isUsedAsTypeAttr())
       handleSimpleAttribute<NoThrowAttr>(S, D, AL);
     break;
-  case ParsedAttr::AT_VecReturn:
-    handleVecReturnAttr(S, D, AL);
-    break;
   case ParsedAttr::AT_ObjCOwnership:
     S.ObjC().handleOwnershipAttr(D, AL);
     break;
@@ -6771,8 +6681,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_ThisCall:
   case ParsedAttr::AT_Pascal:
   case ParsedAttr::AT_RegCall:
-  case ParsedAttr::AT_SwiftCall:
-  case ParsedAttr::AT_SwiftAsyncCall:
   case ParsedAttr::AT_VectorCall:
   case ParsedAttr::AT_MSABI:
   case ParsedAttr::AT_SysVABI:
@@ -6784,24 +6692,12 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_PreserveNone:
     handleCallConvAttr(S, D, AL);
     break;
-  case ParsedAttr::AT_DeviceKernel:
-    handleDeviceKernelAttr(S, D, AL);
-    break;
   case ParsedAttr::AT_Suppress:
     handleSuppressAttr(S, D, AL);
     break;
   case ParsedAttr::AT_Owner:
   case ParsedAttr::AT_Pointer:
     handleLifetimeCategoryAttr(S, D, AL);
-    break;
-  case ParsedAttr::AT_SwiftContext:
-    S.Swift().AddParameterABIAttr(D, AL, ParameterABI::SwiftContext);
-    break;
-  case ParsedAttr::AT_SwiftAsyncContext:
-    S.Swift().AddParameterABIAttr(D, AL, ParameterABI::SwiftAsyncContext);
-    break;
-  case ParsedAttr::AT_SwiftIndirectResult:
-    S.Swift().AddParameterABIAttr(D, AL, ParameterABI::SwiftIndirectResult);
     break;
   case ParsedAttr::AT_InternalLinkage:
     handleInternalLinkageAttr(S, D, AL);
@@ -6939,32 +6835,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
     break;
   case ParsedAttr::AT_TypeTagForDatatype:
     handleTypeTagForDatatypeAttr(S, D, AL);
-    break;
-
-  // Swift attributes.
-  case ParsedAttr::AT_SwiftAsyncName:
-    S.Swift().handleAsyncName(D, AL);
-    break;
-  case ParsedAttr::AT_SwiftAttr:
-    S.Swift().handleAttrAttr(D, AL);
-    break;
-  case ParsedAttr::AT_SwiftBridge:
-    S.Swift().handleBridge(D, AL);
-    break;
-  case ParsedAttr::AT_SwiftError:
-    S.Swift().handleError(D, AL);
-    break;
-  case ParsedAttr::AT_SwiftName:
-    S.Swift().handleName(D, AL);
-    break;
-  case ParsedAttr::AT_SwiftNewType:
-    S.Swift().handleNewType(D, AL);
-    break;
-  case ParsedAttr::AT_SwiftAsync:
-    S.Swift().handleAsyncAttr(D, AL);
-    break;
-  case ParsedAttr::AT_SwiftAsyncError:
-    S.Swift().handleAsyncError(D, AL);
     break;
 
   case ParsedAttr::AT_PatchableFunctionEntry:

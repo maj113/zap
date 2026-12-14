@@ -255,21 +255,6 @@ static bool initTargetOptions(const CompilerInstance &CI,
   Options.VecLib =
       convertDriverVectorLibraryToVectorLibrary(CodeGenOpts.getVecLib());
 
-  switch (CodeGenOpts.getSwiftAsyncFramePointer()) {
-  case CodeGenOptions::SwiftAsyncFramePointerKind::Auto:
-    Options.SwiftAsyncFramePointer =
-        SwiftAsyncFramePointerMode::DeploymentBased;
-    break;
-
-  case CodeGenOptions::SwiftAsyncFramePointerKind::Always:
-    Options.SwiftAsyncFramePointer = SwiftAsyncFramePointerMode::Always;
-    break;
-
-  case CodeGenOptions::SwiftAsyncFramePointerKind::Never:
-    Options.SwiftAsyncFramePointer = SwiftAsyncFramePointerMode::Never;
-    break;
-  }
-
   Options.MCOptions.SplitDwarfFile = CodeGenOpts.SplitDwarfFile;
   Options.MCOptions.EmitDwarfUnwind = CodeGenOpts.getEmitDwarfUnwind();
   Options.MCOptions.EmitCompactUnwindNonCanonical =

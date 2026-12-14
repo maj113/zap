@@ -3303,7 +3303,6 @@ StringRef CXXNameMangler::getCallingConvQualifierName(CallingConv CC) {
   case CC_AArch64VectorCall:
   case CC_AArch64SVEPCS:
   case CC_IntelOclBicc:
-  case CC_DeviceKernel:
   case CC_PreserveMost:
   case CC_PreserveAll:
   case CC_PreserveNone:
@@ -3326,10 +3325,6 @@ StringRef CXXNameMangler::getCallingConvQualifierName(CallingConv CC) {
     return "sysv_abi";
   case CC_Win64:
     return "ms_abi";
-  case CC_Swift:
-    return "swiftcall";
-  case CC_SwiftAsync:
-    return "swiftasynccall";
   }
   llvm_unreachable("bad calling convention");
 }
@@ -3357,18 +3352,6 @@ CXXNameMangler::mangleExtParameterInfo(FunctionProtoType::ExtParameterInfo PI) {
 
   // Note that these are *not* substitution candidates.  Demanglers might
   // have trouble with this if the parameter type is fully substituted.
-
-  switch (PI.getABI()) {
-  case ParameterABI::Ordinary:
-    break;
-
-  // All of these start with "swift", so they come before "ns_consumed".
-  case ParameterABI::SwiftContext:
-  case ParameterABI::SwiftAsyncContext:
-  case ParameterABI::SwiftIndirectResult:
-    mangleVendorQualifier(getParameterABISpelling(PI.getABI()));
-    break;
-  }
 
   if (PI.isConsumed())
     mangleVendorQualifier("ns_consumed");

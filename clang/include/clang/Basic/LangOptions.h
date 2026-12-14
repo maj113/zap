@@ -150,23 +150,6 @@ public:
 #include "clang/Basic/ABIVersions.def"
   };
 
-  enum class CoreFoundationABI {
-    /// No interoperability ABI has been specified
-    Unspecified,
-    /// CoreFoundation does not have any language interoperability
-    Standalone,
-    /// Interoperability with the ObjectiveC runtime
-    ObjectiveC,
-    /// Interoperability with the latest known version of the Swift runtime
-    Swift,
-    /// Interoperability with the Swift 5.0 runtime
-    Swift5_0,
-    /// Interoperability with the Swift 4.2 runtime
-    Swift4_2,
-    /// Interoperability with the Swift 4.1 runtime
-    Swift4_1,
-  };
-
   enum FPModeKind {
     // Disable the floating point pragma
     FPM_Off,
@@ -385,8 +368,6 @@ public:
   /// Paths to special case list files specifying which entities
   /// (files, functions) should or should not be instrumented.
   std::vector<std::string> ProfileListFiles;
-
-  CoreFoundationABI CFRuntime = CoreFoundationABI::Unspecified;
 
   /// The name of the handler function to be called when -ftrapv is
   /// specified.

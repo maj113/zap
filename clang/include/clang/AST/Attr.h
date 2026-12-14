@@ -216,25 +216,6 @@ public:
   }
 };
 
-/// A parameter attribute which changes the argument-passing ABI rule
-/// for the parameter.
-class ParameterABIAttr : public InheritableParamAttr {
-protected:
-  ParameterABIAttr(ASTContext &Context, const AttributeCommonInfo &CommonInfo,
-                   attr::Kind AK, bool IsLateParsed,
-                   bool InheritEvenIfAlreadyPresent)
-      : InheritableParamAttr(Context, CommonInfo, AK, IsLateParsed,
-                             InheritEvenIfAlreadyPresent) {}
-
-public:
-  ParameterABI getABI() const;
-
-  static bool classof(const Attr *A) {
-    return A->getKind() >= attr::FirstParameterABIAttr &&
-           A->getKind() <= attr::LastParameterABIAttr;
-   }
-};
-
 /// A single parameter index whose accessors require each use to make explicit
 /// the parameter index encoding needed.
 class ParamIdx {
@@ -374,18 +355,6 @@ inline const StreamingDiagnostic &operator<<(const StreamingDiagnostic &DB,
   return DB;
 }
 
-inline ParameterABI ParameterABIAttr::getABI() const {
-  switch (getKind()) {
-  case attr::SwiftContext:
-    return ParameterABI::SwiftContext;
-  case attr::SwiftAsyncContext:
-    return ParameterABI::SwiftAsyncContext;
-  case attr::SwiftIndirectResult:
-    return ParameterABI::SwiftIndirectResult;
-  default:
-    llvm_unreachable("bad parameter ABI attribute kind");
-  }
-}
 }  // end namespace clang
 
 #endif

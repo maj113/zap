@@ -101,12 +101,6 @@ FEATURE(ptrauth_elf_got, LangOpts.PointerAuthELFGOT)
 FEATURE(ptrauth_objc_signable_class, LangOpts.PointerAuthIntrinsics)
 FEATURE(ptrauth_objc_method_list_pointer, LangOpts.PointerAuthCalls)
 
-EXTENSION(swiftcc,
-  PP.getTargetInfo().checkCallingConvention(CC_Swift) ==
-  clang::TargetInfo::CCCR_OK)
-EXTENSION(swiftasynccc,
-  PP.getTargetInfo().checkCallingConvention(CC_SwiftAsync) ==
-  clang::TargetInfo::CCCR_OK)
 FEATURE(pragma_stdc_cx_limited_range, true)
 // Objective-C features
 FEATURE(objc_arc_fields, true)

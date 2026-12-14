@@ -121,8 +121,6 @@ static void diagnoseBadTypeAttribute(Sema &S, const ParsedAttr &attr,
   case ParsedAttr::AT_ThisCall:                                                \
   case ParsedAttr::AT_RegCall:                                                 \
   case ParsedAttr::AT_Pascal:                                                  \
-  case ParsedAttr::AT_SwiftCall:                                               \
-  case ParsedAttr::AT_SwiftAsyncCall:                                          \
   case ParsedAttr::AT_VectorCall:                                              \
   case ParsedAttr::AT_AArch64VectorPcs:                                        \
   case ParsedAttr::AT_AArch64SVEPcs:                                           \
@@ -2323,54 +2321,6 @@ bool Sema::CheckFunctionReturnType(QualType T, SourceLocation Loc) {
   return false;
 }
 
-/// Check the extended parameter information.  Most of the necessary
-/// checking should occur when applying the parameter attribute; the
-/// only other checks required are positional restrictions.
-static void checkExtParameterInfos(Sema &S, ArrayRef<QualType> paramTypes,
-                    const FunctionProtoType::ExtProtoInfo &EPI,
-                    llvm::function_ref<SourceLocation(unsigned)> getParamLoc) {
-  assert(EPI.ExtParameterInfos && "shouldn't get here without param infos");
-
-  bool emittedError = false;
-  auto actualCC = EPI.ExtInfo.getCC();
-  auto checkCompatible = [&](unsigned paramIndex) {
-    if (actualCC == CC_Swift || actualCC == CC_SwiftAsync || emittedError)
-      return;
-    S.Diag(getParamLoc(paramIndex), diag::err_swift_param_attr_not_swiftcall)
-        << getParameterABISpelling(EPI.ExtParameterInfos[paramIndex].getABI());
-    emittedError = true;
-  };
-  for (size_t paramIndex = 0, numParams = paramTypes.size();
-          paramIndex != numParams; ++paramIndex) {
-    switch (EPI.ExtParameterInfos[paramIndex].getABI()) {
-    // Nothing interesting to check for orindary-ABI parameters.
-    case ParameterABI::Ordinary:
-      continue;
-
-    // swift_indirect_result parameters must be a prefix of the function
-    // arguments.
-    case ParameterABI::SwiftIndirectResult:
-      checkCompatible(paramIndex);
-      if (paramIndex != 0 &&
-          EPI.ExtParameterInfos[paramIndex - 1].getABI()
-            != ParameterABI::SwiftIndirectResult) {
-        S.Diag(getParamLoc(paramIndex),
-               diag::err_swift_indirect_result_not_first);
-      }
-      continue;
-
-    case ParameterABI::SwiftContext:
-      checkCompatible(paramIndex);
-      continue;
-
-    // SwiftAsyncContext is not limited to swiftasynccall functions.
-    case ParameterABI::SwiftAsyncContext:
-      continue;
-    }
-    llvm_unreachable("bad ABI kind");
-  }
-}
-
 QualType Sema::BuildFunctionType(QualType T,
                                  MutableArrayRef<QualType> ParamTypes,
                                  SourceLocation Loc, DeclarationName Entity,
@@ -2403,11 +2353,6 @@ QualType Sema::BuildFunctionType(QualType T,
       Diag(Loc, diag::warn_deprecated_volatile_param) << ParamType;
 
     ParamTypes[Idx] = ParamType;
-  }
-
-  if (EPI.ExtParameterInfos) {
-    checkExtParameterInfos(*this, ParamTypes, EPI,
-                           [=](unsigned i) { return Loc; });
   }
 
   if (Invalid)
@@ -3355,18 +3300,8 @@ static CallingConv getCCForDeclaratorChunk(
     }
   }
 
-  CallingConv CC = S.Context.getDefaultCallingConvention(FTI.isVariadic,
-                                                         IsCXXInstanceMethod);
-
-  for (const ParsedAttr &AL : llvm::concat<ParsedAttr>(
-           D.getDeclSpec().getAttributes(), D.getAttributes(),
-           D.getDeclarationAttributes())) {
-    if (AL.getKind() == ParsedAttr::AT_DeviceKernel) {
-      CC = CC_DeviceKernel;
-      break;
-    }
-  }
-  return CC;
+  return S.Context.getDefaultCallingConvention(FTI.isVariadic,
+                                               IsCXXInstanceMethod);
 }
 
 namespace {
@@ -4691,12 +4626,6 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
             }
           }
 
-          if (auto attr = Param->getAttr<ParameterABIAttr>()) {
-            ExtParameterInfos[i] =
-              ExtParameterInfos[i].withABI(attr->getABI());
-            HasAnyInterestingExtParameterInfos = true;
-          }
-
           if (Param->hasAttr<PassObjectSizeAttr>()) {
             ExtParameterInfos[i] = ExtParameterInfos[i].withHasPassObjectSize();
             HasAnyInterestingExtParameterInfos = true;
@@ -4710,11 +4639,8 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
           ParamTys.push_back(ParamTy);
         }
 
-        if (HasAnyInterestingExtParameterInfos) {
+        if (HasAnyInterestingExtParameterInfos)
           EPI.ExtParameterInfos = ExtParameterInfos.data();
-          checkExtParameterInfos(S, ParamTys, EPI,
-              [&](unsigned i) { return FTI.Params[i].Param->getLocation(); });
-        }
 
         SmallVector<QualType, 4> Exceptions;
         SmallVector<ParsedType, 2> DynamicExceptions;
@@ -6412,60 +6338,6 @@ static bool handleMSPointerTypeQualifierAttr(TypeProcessingState &State,
   return false;
 }
 
-static void HandleSwiftAttr(TypeProcessingState &State, TypeAttrLocation TAL,
-                            QualType &QT, ParsedAttr &PAttr) {
-  if (TAL == TAL_DeclName)
-    return;
-
-  Sema &S = State.getSema();
-  auto &D = State.getDeclarator();
-
-  // If the attribute appears in declaration specifiers
-  // it should be handled as a declaration attribute,
-  // unless it's associated with a type or a function
-  // prototype (i.e. appears on a parameter or result type).
-  if (State.isProcessingDeclSpec()) {
-    if (!(D.isPrototypeContext() ||
-          D.getContext() == DeclaratorContext::TypeName))
-      return;
-
-    if (auto *chunk = D.getInnermostNonParenChunk()) {
-      moveAttrFromListToList(PAttr, State.getCurrentAttributes(),
-                             const_cast<DeclaratorChunk *>(chunk)->getAttrs());
-      return;
-    }
-  }
-
-  StringRef Str;
-  if (!S.checkStringLiteralArgumentAttr(PAttr, 0, Str)) {
-    PAttr.setInvalid();
-    return;
-  }
-
-  // If the attribute as attached to a paren move it closer to
-  // the declarator. This can happen in block declarations when
-  // an attribute is placed before `^` i.e. `(__attribute__((...)) ^)`.
-  //
-  // Note that it's actually invalid to use GNU style attributes
-  // in a block but such cases are currently handled gracefully
-  // but the parser and behavior should be consistent between
-  // cases when attribute appears before/after block's result
-  // type and inside (^).
-  if (TAL == TAL_DeclChunk) {
-    auto chunkIdx = State.getCurrentChunkIndex();
-    if (chunkIdx >= 1 &&
-        D.getTypeObject(chunkIdx).Kind == DeclaratorChunk::Paren) {
-      moveAttrFromListToList(PAttr, State.getCurrentAttributes(),
-                             D.getTypeObject(chunkIdx - 1).getAttrs());
-      return;
-    }
-  }
-
-  auto *A = ::new (S.Context) SwiftAttrAttr(S.Context, PAttr, Str);
-  QT = State.getAttributedType(A, QT, QT);
-  PAttr.setUsedAsTypeAttr();
-}
-
 /// Rebuild an attributed type without the nullability attribute on it.
 static QualType rebuildAttributedTypeWithoutNullability(ASTContext &Ctx,
                                                         QualType Type) {
@@ -6751,10 +6623,6 @@ static Attr *getCCTypeAttr(ASTContext &Ctx, ParsedAttr &Attr) {
     return createSimpleAttr<RegCallAttr>(Ctx, Attr);
   case ParsedAttr::AT_Pascal:
     return createSimpleAttr<PascalAttr>(Ctx, Attr);
-  case ParsedAttr::AT_SwiftCall:
-    return createSimpleAttr<SwiftCallAttr>(Ctx, Attr);
-  case ParsedAttr::AT_SwiftAsyncCall:
-    return createSimpleAttr<SwiftAsyncCallAttr>(Ctx, Attr);
   case ParsedAttr::AT_VectorCall:
     return createSimpleAttr<VectorCallAttr>(Ctx, Attr);
   case ParsedAttr::AT_AArch64VectorPcs:
@@ -7628,11 +7496,6 @@ static void processTypeAttrs(TypeProcessingState &state, QualType &type,
       HandleMatrixTypeAttr(type, attr, state.getSema());
       attr.setUsedAsTypeAttr();
       break;
-
-    case ParsedAttr::AT_SwiftAttr: {
-      HandleSwiftAttr(state, TAL, type, attr);
-      break;
-    }
 
     MS_TYPE_ATTRS_CASELIST:
       if (!handleMSPointerTypeQualifierAttr(state, attr, type))

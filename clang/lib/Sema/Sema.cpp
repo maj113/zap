@@ -39,7 +39,6 @@
 #include "clang/Sema/SemaConsumer.h"
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/SemaPseudoObject.h"
-#include "clang/Sema/SemaSwift.h"
 #include "clang/Sema/SemaX86.h"
 #include "clang/Sema/TemplateDeduction.h"
 #include "clang/Sema/TypoCorrection.h"
@@ -242,7 +241,7 @@ Sema::Sema(Preprocessor &pp, ASTContext &ctxt, ASTConsumer &consumer,
       ExternalSource(nullptr), StackHandler(Diags), CurScope(nullptr),
       Ident_super(nullptr), ARMSema(*this),
       ObjCPtr(std::make_unique<SemaObjC>(*this)), PseudoObjectSema(*this),
-      SwiftSema(*this), X86Sema(*this),
+      X86Sema(*this),
       MSPointerToMemberRepresentationMethod(
           LangOpts.getMSPointerToMemberRepresentationMethod()),
       MSStructPragmaOn(false), VtorDispStack(LangOpts.getVtorDispMode()),

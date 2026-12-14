@@ -4243,7 +4243,6 @@ public:
   /// not produce the latter.
   class ExtParameterInfo {
     enum {
-      ABIMask = 0x0F,
       IsConsumed = 0x10,
       HasPassObjSize = 0x20,
       IsNoEscape = 0x40,
@@ -4252,14 +4251,6 @@ public:
 
   public:
     ExtParameterInfo() = default;
-
-    /// Return the ABI treatment of this parameter.
-    ParameterABI getABI() const { return ParameterABI(Data & ABIMask); }
-    ExtParameterInfo withABI(ParameterABI kind) const {
-      ExtParameterInfo copy = *this;
-      copy.Data = (copy.Data & ~ABIMask) | unsigned(kind);
-      return copy;
-    }
 
     /// Is this parameter considered "consumed" by Objective-C ARC?
     /// Consumed parameters must have retainable object type.
@@ -5369,13 +5360,6 @@ public:
     if (hasExtParameterInfos())
       return getTrailingObjects<ExtParameterInfo>()[I];
     return ExtParameterInfo();
-  }
-
-  ParameterABI getParameterABI(unsigned I) const {
-    assert(I < getNumParams() && "parameter index out of range");
-    if (hasExtParameterInfos())
-      return getTrailingObjects<ExtParameterInfo>()[I].getABI();
-    return ParameterABI::Ordinary;
   }
 
   bool isParamConsumed(unsigned I) const {

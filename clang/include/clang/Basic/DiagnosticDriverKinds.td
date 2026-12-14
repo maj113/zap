@@ -139,7 +139,7 @@ def err_drv_mg_requires_m_or_mm : Error<
   "option '-MG' requires '-M' or '-MM'">;
 def err_drv_invalid_cf_runtime_abi
   : Error<"invalid CoreFoundation Runtime ABI '%0'; must be one of "
-          "'objc', 'standalone', 'swift', 'swift-5.0', 'swift-4.2', 'swift-4.1'">;
+          "'objc', 'standalone'">;
 def err_drv_emit_llvm_link : Error<
    "-emit-llvm cannot be used when linking">;
 def err_drv_optimization_remark_pattern : Error<

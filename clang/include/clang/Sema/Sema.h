@@ -65,7 +65,6 @@
 #include "clang/Sema/SemaBase.h"
 #include "clang/Sema/SemaConcept.h"
 #include "clang/Sema/SemaPseudoObject.h"
-#include "clang/Sema/SemaSwift.h"
 #include "clang/Sema/SemaX86.h"
 #include "clang/Sema/TypoCorrection.h"
 #include "clang/Sema/Weak.h"
@@ -1300,9 +1299,6 @@ public:
   }
 
   SemaPseudoObject &PseudoObject() { return PseudoObjectSema; }
-
-  SemaSwift &Swift() { return SwiftSema; }
-
   SemaX86 &X86() { return X86Sema; }
 
   /// Source of additional semantic information.
@@ -1340,7 +1336,6 @@ private:
   SemaARM ARMSema;
   std::unique_ptr<SemaObjC> ObjCPtr;
   SemaPseudoObject PseudoObjectSema;
-  SemaSwift SwiftSema;
   SemaX86 X86Sema;
 
   ///@}
