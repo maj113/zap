@@ -64,9 +64,6 @@ class Instruction;
 class BasicBlock;
 class MDNode;
 class Module;
-class DbgVariableIntrinsic;
-class DbgInfoIntrinsic;
-class DbgLabelInst;
 class DIAssignID;
 class DbgMarker;
 class DbgVariableRecord;
@@ -305,9 +302,6 @@ public:
                                                       DILocalVariable *DV,
                                                       DIExpression *Expr,
                                                       const DILocation *DI);
-  LLVM_ABI static DbgVariableRecord *
-  createDVRDeclare(Value *Address, DILocalVariable *DV, DIExpression *Expr,
-                   const DILocation *DI, DbgVariableRecord &InsertBefore);
 
 
   /// Iterator for ValueAsMetadata that internally uses direct pointer iteration

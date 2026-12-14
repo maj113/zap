@@ -2323,18 +2323,6 @@ bool ShuffleVectorInst::isOneUseSingleSourceMask(ArrayRef<int> Mask, int VF) {
   return true;
 }
 
-/// Return true if this shuffle mask is a replication mask.
-bool ShuffleVectorInst::isOneUseSingleSourceMask(int VF) const {
-  // Not possible to express a shuffle mask for a scalable vector for this
-  // case.
-  if (isa<ScalableVectorType>(getType()))
-    return false;
-  if (!isSingleSourceMask(ShuffleMask, VF))
-    return false;
-
-  return isOneUseSingleSourceMask(ShuffleMask, VF);
-}
-
 bool ShuffleVectorInst::isInterleave(unsigned Factor) {
   FixedVectorType *OpTy = dyn_cast<FixedVectorType>(getOperand(0)->getType());
   // shuffle_vector can only interleave fixed length vectors - for scalable

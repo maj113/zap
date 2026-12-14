@@ -873,14 +873,6 @@ void MemorySSAUpdater::privateUpdateExitBlocksForClonedLoop(
 }
 
 void MemorySSAUpdater::updateExitBlocksForClonedLoop(
-    ArrayRef<BasicBlock *> ExitBlocks, const ValueToValueMapTy &VMap,
-    DominatorTree &DT) {
-  const ValueToValueMapTy *const Arr[] = {&VMap};
-  privateUpdateExitBlocksForClonedLoop(ExitBlocks, std::begin(Arr),
-                                       std::end(Arr), DT);
-}
-
-void MemorySSAUpdater::updateExitBlocksForClonedLoop(
     ArrayRef<BasicBlock *> ExitBlocks,
     ArrayRef<std::unique_ptr<ValueToValueMapTy>> VMaps, DominatorTree &DT) {
   auto GetPtr = [&](const std::unique_ptr<ValueToValueMapTy> &I) {
