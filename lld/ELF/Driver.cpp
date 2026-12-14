@@ -1642,8 +1642,9 @@ static void setConfigs(Ctx &ctx, opt::InputArgList &args) {
                                       OPT_no_apply_dynamic_relocs, false) ||
                          !ctx.arg.isRela;
 
+  // Only DT_GNU_HASH by default: glibc 2.5+, musl and Bionic (API 23+) read it.
   if (!args.hasArg(OPT_hash_style))
-    ctx.arg.sysvHash = ctx.arg.gnuHash = true;
+    ctx.arg.gnuHash = true;
 
   // Set default entry point and output file if not specified by command line or
   // linker scripts.
