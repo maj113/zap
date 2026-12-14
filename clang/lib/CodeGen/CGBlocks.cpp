@@ -257,11 +257,22 @@ namespace {
   }
 } // end anonymous namespace
 
-static std::pair<BlockCaptureEntityKind, BlockFieldFlags>
+namespace {
+/// How a block capture is copied or disposed of.
+struct BlockCaptureInfo {
+  BlockCaptureEntityKind Kind;
+  BlockFieldFlags Flags;
+
+  BlockCaptureInfo(BlockCaptureEntityKind Kind, BlockFieldFlags Flags)
+      : Kind(Kind), Flags(Flags) {}
+};
+} // namespace
+
+static BlockCaptureInfo
 computeCopyInfoForBlockCapture(const BlockDecl::Capture &CI, QualType T,
                                const LangOptions &LangOpts);
 
-static std::pair<BlockCaptureEntityKind, BlockFieldFlags>
+static BlockCaptureInfo
 computeDestroyInfoForBlockCapture(const BlockDecl::Capture &CI, QualType T,
                                   const LangOptions &LangOpts);
 
@@ -279,16 +290,13 @@ static void addBlockLayout(CharUnits align, CharUnits size,
   }
 
   const LangOptions &LangOpts = CGM.getLangOpts();
-  BlockCaptureEntityKind CopyKind, DisposeKind;
-  BlockFieldFlags CopyFlags, DisposeFlags;
-
-  std::tie(CopyKind, CopyFlags) =
+  BlockCaptureInfo Copy =
       computeCopyInfoForBlockCapture(*capture, fieldType, LangOpts);
-  std::tie(DisposeKind, DisposeFlags) =
+  BlockCaptureInfo Dispose =
       computeDestroyInfoForBlockCapture(*capture, fieldType, LangOpts);
   Layout.push_back(BlockLayoutChunk(align, size, capture, type, fieldType,
-                                    CopyKind, CopyFlags, DisposeKind,
-                                    DisposeFlags));
+                                    Copy.Kind, Copy.Flags, Dispose.Kind,
+                                    Dispose.Flags));
 
   if (Info.NoEscape)
     return;
@@ -1287,24 +1295,25 @@ llvm::Function *CodeGenFunction::GenerateBlockFunction(
   return fn;
 }
 
-static std::pair<BlockCaptureEntityKind, BlockFieldFlags>
+static BlockCaptureInfo
 computeCopyInfoForBlockCapture(const BlockDecl::Capture &CI, QualType T,
                                const LangOptions &LangOpts) {
   if (CI.getCopyExpr()) {
     assert(!CI.isByRef());
     // don't bother computing flags
-    return std::make_pair(BlockCaptureEntityKind::CXXRecord, BlockFieldFlags());
+    return BlockCaptureInfo(BlockCaptureEntityKind::CXXRecord,
+                            BlockFieldFlags());
   }
   BlockFieldFlags Flags;
   if (CI.isEscapingByref()) {
     Flags = BLOCK_FIELD_IS_BYREF;
     if (T.isObjCGCWeak())
       Flags |= BLOCK_FIELD_IS_WEAK;
-    return std::make_pair(BlockCaptureEntityKind::BlockObject, Flags);
+    return BlockCaptureInfo(BlockCaptureEntityKind::BlockObject, Flags);
   }
 
   if (T.hasAddressDiscriminatedPointerAuth())
-    return std::make_pair(
+    return BlockCaptureInfo(
         BlockCaptureEntityKind::AddressDiscriminatedPointerAuth, Flags);
 
   Flags = BLOCK_FIELD_IS_OBJECT;
@@ -1314,29 +1323,31 @@ computeCopyInfoForBlockCapture(const BlockDecl::Capture &CI, QualType T,
 
   switch (T.isNonTrivialToPrimitiveCopy()) {
   case QualType::PCK_Struct:
-    return std::make_pair(BlockCaptureEntityKind::NonTrivialCStruct,
-                          BlockFieldFlags());
+    return BlockCaptureInfo(BlockCaptureEntityKind::NonTrivialCStruct,
+                            BlockFieldFlags());
   case QualType::PCK_ARCWeak:
   case QualType::PCK_ARCStrong:
     llvm_unreachable("Objective-C ARC captures are not supported");
   case QualType::PCK_PtrAuth:
-    return std::make_pair(
+    return BlockCaptureInfo(
         BlockCaptureEntityKind::AddressDiscriminatedPointerAuth,
         BlockFieldFlags());
   case QualType::PCK_Trivial:
   case QualType::PCK_VolatileTrivial: {
     if (!T->isObjCRetainableType())
       // For all other types, the memcpy is fine.
-      return std::make_pair(BlockCaptureEntityKind::None, BlockFieldFlags());
+      return BlockCaptureInfo(BlockCaptureEntityKind::None,
+                              BlockFieldFlags());
 
     // Honor the inert __unsafe_unretained qualifier, which doesn't actually
     // make it into the type system.
     if (T->isObjCInertUnsafeUnretainedType())
-      return std::make_pair(BlockCaptureEntityKind::None, BlockFieldFlags());
+      return BlockCaptureInfo(BlockCaptureEntityKind::None,
+                              BlockFieldFlags());
 
     // Captures of retainable pointers are strong and therefore require a call
     // to _Block_object_assign.
-    return std::make_pair(BlockCaptureEntityKind::BlockObject, Flags);
+    return BlockCaptureInfo(BlockCaptureEntityKind::BlockObject, Flags);
   }
   }
   llvm_unreachable("after exhaustive PrimitiveCopyKind switch");
@@ -1671,34 +1682,35 @@ getBlockFieldFlagsForObjCObjectPointer(QualType T) {
   return Flags;
 }
 
-static std::pair<BlockCaptureEntityKind, BlockFieldFlags>
+static BlockCaptureInfo
 computeDestroyInfoForBlockCapture(const BlockDecl::Capture &CI, QualType T,
                                   const LangOptions &LangOpts) {
   if (CI.isEscapingByref()) {
     BlockFieldFlags Flags = BLOCK_FIELD_IS_BYREF;
     if (T.isObjCGCWeak())
       Flags |= BLOCK_FIELD_IS_WEAK;
-    return std::make_pair(BlockCaptureEntityKind::BlockObject, Flags);
+    return BlockCaptureInfo(BlockCaptureEntityKind::BlockObject, Flags);
   }
 
   switch (T.isDestructedType()) {
   case QualType::DK_cxx_destructor:
-    return std::make_pair(BlockCaptureEntityKind::CXXRecord, BlockFieldFlags());
+    return BlockCaptureInfo(BlockCaptureEntityKind::CXXRecord,
+                            BlockFieldFlags());
   case QualType::DK_objc_strong_lifetime:
   case QualType::DK_objc_weak_lifetime:
     llvm_unreachable("Objective-C ARC captures are not supported");
   case QualType::DK_nontrivial_c_struct:
-    return std::make_pair(BlockCaptureEntityKind::NonTrivialCStruct,
-                          BlockFieldFlags());
+    return BlockCaptureInfo(BlockCaptureEntityKind::NonTrivialCStruct,
+                            BlockFieldFlags());
   case QualType::DK_none: {
     // Non-ARC captures are strong, and we need to use _Block_object_dispose.
     // But honor the inert __unsafe_unretained qualifier, which doesn't actually
     // make it into the type system.
     if (T->isObjCRetainableType() && !T->isObjCInertUnsafeUnretainedType())
-      return std::make_pair(BlockCaptureEntityKind::BlockObject,
-                            getBlockFieldFlagsForObjCObjectPointer(T));
+      return BlockCaptureInfo(BlockCaptureEntityKind::BlockObject,
+                              getBlockFieldFlagsForObjCObjectPointer(T));
     // Otherwise, we have nothing to do.
-    return std::make_pair(BlockCaptureEntityKind::None, BlockFieldFlags());
+    return BlockCaptureInfo(BlockCaptureEntityKind::None, BlockFieldFlags());
   }
   }
   llvm_unreachable("after exhaustive DestructionKind switch");
