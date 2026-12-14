@@ -1114,11 +1114,6 @@ def note_typedef_for_linkage_here : Note<
   "type is given name %0 for linkage purposes by this "
   "%select{typedef|alias}1 declaration">;
 
-def err_statically_allocated_object : Error<
-  "interface type cannot be statically allocated">;
-def err_object_cannot_be_passed_returned_by_value : Error<
-  "interface type %1 cannot be %select{returned|passed}0 by value"
-  "; did you forget * in %1?">;
 def err_parameters_retval_cannot_have_fp16_type : Error<
   "%select{parameters|function return value}0 cannot have __fp16 type; did you forget * ?">;
 def warn_pragma_options_align_reset_failed : Warning<
@@ -1239,10 +1234,6 @@ def err_pragma_attr_attr_no_push : Error<
   "'#pragma clang attribute' attribute with no matching "
   "'#pragma clang attribute push'">;
 
-def note_class_declared : Note<
-  "class is declared here">;
-def err_duplicate_ivar_declaration : Error<
-  "instance variable is already declared">;
 
 def note_conv_function_declared_at : Note<"type conversion function declared here">;
 
@@ -2705,9 +2696,6 @@ def err_integer_sequence_integral_element_type : Error<
 def err_type_pack_element_out_of_bounds : Error<
   "a parameter pack may not be accessed at an out of bounds index">;
 
-def warn_auto_var_is_id : Warning<
-  "'auto' deduced as 'id' in declaration of %0">,
-  InGroup<DiagGroup<"auto-var-id">>;
 
 // Attributes
 def warn_attribute_form_ignored : Warning<
@@ -3995,10 +3983,6 @@ def note_function_warning_silence : Note<
     "prefix with the address-of operator to silence this warning">;
 def note_function_to_function_call : Note<
     "suffix with parentheses to turn this into a function call">;
-def warn_impcast_objective_c_literal_to_bool : Warning<
-    "implicit boolean conversion of Objective-C object literal always "
-    "evaluates to true">,
-    InGroup<ObjCLiteralConversion>;
 
 def warn_cast_align : Warning<
   "cast from %0 to %1 increases required alignment from %2 to %3">,
@@ -5924,8 +5908,6 @@ def warn_init_list_constant_narrowing : Warning<
   InGroup<CXX11Narrowing>, DefaultIgnore;
 def note_init_list_narrowing_silence : Note<
   "insert an explicit cast to silence this issue">;
-def err_init_objc_class : Error<
-  "cannot initialize Objective-C class type %0">;
 def err_implicit_empty_initializer : Error<
   "initializer for aggregate with no elements requires explicit braces">;
 def err_bitfield_has_negative_width : Error<
@@ -6058,18 +6040,6 @@ def note_protected_by_if_available : Note<
   "jump enters controlled statement of if available">;
 def note_protected_by_vla : Note<
   "jump bypasses initialization of variable length array">;
-def note_protected_by_objc_fast_enumeration : Note<
-  "jump enters Objective-C fast enumeration loop">;
-def note_protected_by_objc_try : Note<
-  "jump bypasses initialization of @try block">;
-def note_protected_by_objc_catch : Note<
-  "jump bypasses initialization of @catch block">;
-def note_protected_by_objc_finally : Note<
-  "jump bypasses initialization of @finally block">;
-def note_protected_by_objc_synchronized : Note<
-  "jump bypasses initialization of @synchronized block">;
-def note_protected_by_objc_autoreleasepool : Note<
-  "jump bypasses auto release push of @autoreleasepool block">;
 def note_protected_by_cxx_try : Note<
   "jump bypasses initialization of try block">;
 def note_protected_by_cxx_catch : Note<
@@ -6113,14 +6083,6 @@ def note_exits_temporary_dtor : Note<
   "destructor">;
 def note_exits___block : Note<
   "jump exits scope of __block variable">;
-def note_exits_objc_try : Note<
-  "jump exits @try block">;
-def note_exits_objc_catch : Note<
-  "jump exits @catch block">;
-def note_exits_objc_finally : Note<
-  "jump exits @finally block">;
-def note_exits_objc_synchronized : Note<
-  "jump exits @synchronized block">;
 def note_exits_cxx_try : Note<
   "jump exits try block">;
 def note_exits_cxx_catch : Note<
@@ -6131,8 +6093,6 @@ def note_exits_seh_except : Note<
   "jump exits __except block">;
 def note_exits_seh_finally : Note<
   "jump exits __finally block">;
-def note_exits_objc_autoreleasepool : Note<
-  "jump exits autoreleasepool block">;
 def note_exits_objc_strong : Note<
   "jump exits scope of __strong variable">;
 def note_exits_objc_weak : Note<
@@ -6292,10 +6252,6 @@ let CategoryName = "ARC Weak References" in {
 def err_arc_weak_no_runtime : Error<
   "cannot create __weak reference because the current deployment target "
   "does not support weak references">;
-def err_arc_weak_disabled : Error<
-  "cannot create __weak reference in file using manual reference counting">;
-def err_arc_unsupported_weak_class : Error<
-  "class is incompatible with __weak references">;
 
 } // end "ARC Weak References" category
 
@@ -6320,9 +6276,6 @@ def err_arc_autoreleasing_capture : Error<
 def err_arc_pseudo_dtor_inconstant_quals : Error<
   "pseudo-destructor destroys object of type %0 with inconsistently-qualified "
   "type %1">;
-def err_arc_nonlocal_writeback : Error<
-  "passing address of %select{non-local|non-scalar}0 object to "
-  "__autoreleasing parameter for write-back">;
 def err_arc_may_not_respond : Error<
   "no visible @interface for %0 declares the selector %1">;
 def warn_arc_lifetime_result_type : Warning<
@@ -7139,12 +7092,8 @@ def note_gnu_counted_by_void_ptr_use_sized_by
            "'%select{__sized_by|__sized_by|__sized_by_or_null|__sized_by_or_"
            "null}0' "
            "to suppress this warning">;
-def err_readonly_message_assignment : Error<
-  "assigning to 'readonly' return result of an Objective-C message not allowed">;
 def ext_integer_complement_complex : Extension<
   "ISO C does not support '~' for complex conjugation of %0">;
-def err_no_subobject_property_setting : Error<
-  "expression is not assignable">;
 
 def ext_freestanding_complex : Extension<
   "complex numbers are an extension in a freestanding C99 implementation">;
@@ -7160,8 +7109,6 @@ def note_parameter_named_here : Note<
   "passing argument to parameter %0 here">;
 def note_parameter_here : Note<
   "passing argument to parameter here">;
-def note_method_return_type_change : Note<
-  "compiler has implicitly changed method %0 return type">;
 
 // C++ casts
 // These messages adhere to the TryCast pattern: %0 is an int specifying the
@@ -8338,10 +8285,6 @@ def warn_non_pod_vararg_with_format_string : Warning<
   "%select{function|block|method|constructor}2; expected type from format "
   "string was %3">, InGroup<NonPODVarargs>, DefaultError;
 // The arguments to this diagnostic should match the warning above.
-def err_cannot_pass_objc_interface_to_vararg_format : Error<
-  "cannot pass object with interface type %1 by value to variadic "
-  "%select{function|block|method|constructor}2; expected type from format "
-  "string was %3">;
 def err_cannot_pass_non_trivial_c_struct_to_vararg : Error<
   "cannot pass non-trivial C object of type %0 by value to variadic "
   "%select{function|block|method|constructor}1">;
@@ -8392,12 +8335,6 @@ def err_typecheck_cast_to_union_no_type : Error<
   "cast to union type from type %0 not present in union">;
 def err_cast_pointer_from_non_pointer_int : Error<
   "operand of type %0 cannot be cast to a pointer type">;
-def warn_cast_pointer_from_sel : Warning<
-  "cast of type %0 to %1 is deprecated; use sel_getName instead">,
-  InGroup<SelTypeCast>;
-def warn_function_def_in_objc_container : Warning<
-  "function definition inside an Objective-C container is deprecated">,
-  InGroup<FunctionDefInObjCContainer>;
 def err_typecheck_call_requires_real_fp : Error<
   "argument type %0 is not a real floating point type">;
 def err_typecheck_call_different_arg_types : Error<
@@ -8429,8 +8366,6 @@ def err_typecheck_cond_incompatible_operands : Error<
 def err_typecheck_expect_flt_or_vector : Error<
   "invalid operand of type %0 where floating, complex or "
   "a vector of such types is required">;
-def err_cast_selector_expr : Error<
-  "cannot type cast @selector expression">;
 def err_make_signed_integral_only : Error<
   "'%select{make_unsigned|make_signed}0' is only compatible with "
   "non-%select{bool|_BitInt(1)}1 integers and enum types, but was given "
@@ -8453,12 +8388,6 @@ def warn_unused_comma_left_operand : Warning<
   InGroup<UnusedValue>;
 def warn_unused_voidptr : Warning<
   "expression result unused; should this cast be to 'void'?">,
-  InGroup<UnusedValue>;
-def warn_unused_property_expr : Warning<
- "property access result unused - getters should not be used for side effects">,
-  InGroup<UnusedGetterReturnValue>;
-def warn_unused_container_subscript_expr : Warning<
- "container access result unused - container access should not be used for side effects">,
   InGroup<UnusedValue>;
 def warn_unused_call : Warning<
   "ignoring return value of function declared with %0 attribute">,
@@ -9310,9 +9239,6 @@ def warn_format_invalid_annotation : Warning<
   InGroup<Format>;
 def warn_format_P_no_precision : Warning<
   "using '%%P' format specifier without precision">,
-  InGroup<Format>;
-def warn_format_P_with_objc_pointer : Warning<
-  "using '%%P' format specifier with an Objective-C pointer results in dumping runtime object structure, not object value">,
   InGroup<Format>;
 def warn_printf_ignored_flag: Warning<
   "flag '%0' is ignored when flag '%1' is present">,
@@ -10288,8 +10214,6 @@ def err_return_in_coroutine : Error<
   "return statement not allowed in coroutine; did you mean 'co_return'?">;
 def note_declared_coroutine_here : Note<
   "function is a coroutine due to use of '%0' here">;
-def err_coroutine_objc_method : Error<
-  "Objective-C methods as coroutines are not yet supported">;
 def err_coroutine_unevaluated_context : Error<
   "'%0' cannot be used in an unevaluated context">;
 def err_coroutine_within_handler : Error<
