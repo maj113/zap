@@ -163,13 +163,10 @@ public:
 
   bool isFPReserved(const MachineFunction &MF) const;
 
-  bool requiresSaveVG(const MachineFunction &MF) const;
-
   /// Returns the size of the entire ZPR stackframe (calleesaves + spills).
   StackOffset getZPRStackSize(const MachineFunction &MF) const;
 
-  /// Returns the size of the entire PPR stackframe (calleesaves + spills +
-  /// hazard padding).
+  /// Returns the size of the entire PPR stackframe (calleesaves + spills).
   StackOffset getPPRStackSize(const MachineFunction &MF) const;
 
   /// Returns the size of the entire SVE stackframe (PPRs + ZPRs).
@@ -211,11 +208,6 @@ private:
 
   /// Returns true if CSRs should be paired.
   bool producePairRegisters(MachineFunction &MF) const;
-
-  /// Make a determination whether a Hazard slot is used and create it if
-  /// needed.
-  void determineStackHazardSlot(MachineFunction &MF,
-                                BitVector &SavedRegs) const;
 
   /// Emit target zero call-used regs.
   void emitZeroCallUsedRegs(BitVector RegsToZero, MachineBasicBlock &MBB,

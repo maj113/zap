@@ -53,24 +53,12 @@ namespace clang {
   };
   }
 
-  namespace SME {
-  enum {
-    LastSVEBuiltin = SVE::FirstTSBuiltin - 1,
-#define GET_SME_BUILTIN_ENUMERATORS
-#include "clang/Basic/arm_sme_builtins.inc"
-#undef GET_SME_BUILTIN_ENUMERATORS
-    FirstTSBuiltin,
-  };
-  }
-
   namespace AArch64 {
   enum {
     LastTIBuiltin = clang::Builtin::FirstTSBuiltin - 1,
     LastNEONBuiltin = NEON::FirstTSBuiltin - 1,
     FirstSVEBuiltin = NEON::FirstTSBuiltin,
     LastSVEBuiltin = SVE::FirstTSBuiltin - 1,
-    FirstSMEBuiltin = SVE::FirstTSBuiltin,
-    LastSMEBuiltin = SME::FirstTSBuiltin - 1,
 #define GET_BUILTIN_ENUMERATORS
 #include "clang/Basic/BuiltinsAArch64.inc"
 #undef GET_BUILTIN_ENUMERATORS
@@ -263,8 +251,6 @@ namespace clang {
     bool isTupleCreate() const { return Flags & IsTupleCreate; }
     bool isTupleGet() const { return Flags & IsTupleGet; }
     bool isTupleSet() const { return Flags & IsTupleSet; }
-    bool isReadZA() const { return Flags & IsReadZA; }
-    bool isWriteZA() const { return Flags & IsWriteZA; }
     bool setsFPMR() const { return Flags & SetsFPMR; }
     bool isReductionQV() const { return Flags & IsReductionQV; }
     uint64_t getBits() const { return Flags; }

@@ -15,7 +15,6 @@
 #include "AArch64FrameLowering.h"
 #include "AArch64InstrInfo.h"
 #include "AArch64MachineFunctionInfo.h"
-#include "AArch64SMEAttributes.h"
 #include "AArch64Subtarget.h"
 #include "MCTargetDesc/AArch64AddressingModes.h"
 #include "MCTargetDesc/AArch64InstPrinter.h"
@@ -142,27 +141,6 @@ AArch64RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
       return CSR_Win_AArch64_SVE_AAPCS_SaveList;
     return CSR_AArch64_SVE_AAPCS_SaveList;
 
-  case CallingConv::AArch64_SME_ABI_Support_Routines_PreserveMost_From_X0:
-    report_fatal_error(
-        "Calling convention "
-        "AArch64_SME_ABI_Support_Routines_PreserveMost_From_X0 is only "
-        "supported to improve calls to SME ACLE save/restore/disable-za "
-        "functions, and is not intended to be used beyond that scope.");
-
-  case CallingConv::AArch64_SME_ABI_Support_Routines_PreserveMost_From_X1:
-    report_fatal_error(
-        "Calling convention "
-        "AArch64_SME_ABI_Support_Routines_PreserveMost_From_X1 is "
-        "only supported to improve calls to SME ACLE __arm_get_current_vg "
-        "function, and is not intended to be used beyond that scope.");
-
-  case CallingConv::AArch64_SME_ABI_Support_Routines_PreserveMost_From_X2:
-    report_fatal_error(
-        "Calling convention "
-        "AArch64_SME_ABI_Support_Routines_PreserveMost_From_X2 is "
-        "only supported to improve calls to SME ACLE __arm_sme_state "
-        "and is not intended to be used beyond that scope.");
-
   case CallingConv::Win64:
     if (Darwin)
       return CSR_Darwin_AArch64_AAPCS_Win64_SaveList;
@@ -248,12 +226,6 @@ AArch64RegisterInfo::getDarwinCallPreservedMask(const MachineFunction &MF,
     return CSR_Darwin_AArch64_AAVPCS_RegMask;
   if (CC == CallingConv::AArch64_SVE_VectorCall)
     return CSR_Darwin_AArch64_SVE_AAPCS_RegMask;
-  if (CC == CallingConv::AArch64_SME_ABI_Support_Routines_PreserveMost_From_X0)
-    return CSR_AArch64_SME_ABI_Support_Routines_PreserveMost_From_X0_RegMask;
-  if (CC == CallingConv::AArch64_SME_ABI_Support_Routines_PreserveMost_From_X1)
-    return CSR_AArch64_SME_ABI_Support_Routines_PreserveMost_From_X1_RegMask;
-  if (CC == CallingConv::AArch64_SME_ABI_Support_Routines_PreserveMost_From_X2)
-    return CSR_AArch64_SME_ABI_Support_Routines_PreserveMost_From_X2_RegMask;
   if (CC == CallingConv::CFGuard_Check)
     report_fatal_error(
         "Calling convention CFGuard_Check is unsupported on Darwin.");
@@ -291,12 +263,6 @@ AArch64RegisterInfo::getCallPreservedMask(const MachineFunction &MF,
   if (CC == CallingConv::AArch64_SVE_VectorCall)
     return SCS ? CSR_AArch64_SVE_AAPCS_SCS_RegMask
                : CSR_AArch64_SVE_AAPCS_RegMask;
-  if (CC == CallingConv::AArch64_SME_ABI_Support_Routines_PreserveMost_From_X0)
-    return CSR_AArch64_SME_ABI_Support_Routines_PreserveMost_From_X0_RegMask;
-  if (CC == CallingConv::AArch64_SME_ABI_Support_Routines_PreserveMost_From_X1)
-    return CSR_AArch64_SME_ABI_Support_Routines_PreserveMost_From_X1_RegMask;
-  if (CC == CallingConv::AArch64_SME_ABI_Support_Routines_PreserveMost_From_X2)
-    return CSR_AArch64_SME_ABI_Support_Routines_PreserveMost_From_X2_RegMask;
   if (CC == CallingConv::CFGuard_Check)
     return CSR_Win_AArch64_CFGuard_Check_RegMask;
   if (CC == CallingConv::SwiftTail) {
@@ -347,10 +313,6 @@ void AArch64RegisterInfo::UpdateCustomCallPreservedMask(MachineFunction &MF,
     }
   }
   *Mask = UpdatedMask;
-}
-
-const uint32_t *AArch64RegisterInfo::getSMStartStopCallPreservedMask() const {
-  return CSR_AArch64_SMStartStop_RegMask;
 }
 
 const uint32_t *AArch64RegisterInfo::getNoPreservedMask() const {
@@ -443,20 +405,8 @@ AArch64RegisterInfo::getStrictlyReservedRegs(const MachineFunction &MF) const {
   if (MF.getSubtarget<AArch64Subtarget>().hasSVE())
     Reserved.set(AArch64::FFR);
 
-  // SME tiles are not allocatable.
-  if (MF.getSubtarget<AArch64Subtarget>().hasSME()) {
-    for (MCPhysReg SubReg : subregs_inclusive(AArch64::ZA))
-      Reserved.set(SubReg);
-  }
-
   // VG cannot be allocated
   Reserved.set(AArch64::VG);
-
-  if (MF.getSubtarget<AArch64Subtarget>().hasSME2()) {
-    for (MCSubRegIterator SubReg(AArch64::ZT0, this, /*self=*/true);
-         SubReg.isValid(); ++SubReg)
-      Reserved.set(*SubReg);
-  }
 
   markSuperRegs(Reserved, AArch64::FPCR);
   markSuperRegs(Reserved, AArch64::FPMR);
@@ -562,10 +512,6 @@ bool AArch64RegisterInfo::isAsmClobberable(const MachineFunction &MF,
         MCRegisterInfo::regsOverlap(PhysReg, AArch64::X16))
     return true;
 
-  // ZA/ZT0 registers are reserved but may be permitted in the clobber list.
-  if (PhysReg == AArch64::ZA || PhysReg == AArch64::ZT0)
-    return true;
-
   return !isReservedReg(MF, PhysReg);
 }
 
@@ -595,23 +541,11 @@ bool AArch64RegisterInfo::hasBasePointer(const MachineFunction &MF) const {
 
     auto &ST = MF.getSubtarget<AArch64Subtarget>();
     const AArch64FunctionInfo *AFI = MF.getInfo<AArch64FunctionInfo>();
-    if (ST.hasSVE() || ST.isStreaming()) {
+    if (ST.hasSVE()) {
       // Frames that have variable sized objects and scalable SVE objects,
       // should always use a basepointer.
       if (!AFI->hasCalculatedStackSizeSVE() || AFI->hasSVEStackSize())
         return true;
-    }
-
-    // Frames with hazard padding can have a large offset between the frame
-    // pointer and GPR locals, which includes the emergency spill slot. If the
-    // emergency spill slot is not within range of the load/store instructions
-    // (which have a signed 9-bit range), we will fail to compile if it is used.
-    // Since hasBasePointer() is called before we know if we have hazard padding
-    // or an emergency spill slot we need to enable the basepointer
-    // conservatively.
-    if (ST.getStreamingHazardSize() &&
-        !AFI->getSMEFnAttrs().hasNonStreamingInterfaceAndBody()) {
-      return true;
     }
 
     // Conservatively estimate whether the negative offset from the frame
@@ -696,9 +630,6 @@ bool AArch64RegisterInfo::isArgumentRegister(const MachineFunction &MF,
     return HasReg(CC_AArch64_Win64_CFGuard_Check_ArgRegs, Reg);
   case CallingConv::AArch64_VectorCall:
   case CallingConv::AArch64_SVE_VectorCall:
-  case CallingConv::AArch64_SME_ABI_Support_Routines_PreserveMost_From_X0:
-  case CallingConv::AArch64_SME_ABI_Support_Routines_PreserveMost_From_X1:
-  case CallingConv::AArch64_SME_ABI_Support_Routines_PreserveMost_From_X2:
     if (STI.isTargetWindows())
       return HasReg(CC_AArch64_Win64PCS_ArgRegs, Reg);
     return HasReg(CC_AArch64_AAPCS_ArgRegs, Reg);
@@ -736,8 +667,7 @@ AArch64RegisterInfo::useFPForScavengingIndex(const MachineFunction &MF) const {
   assert((!MF.getSubtarget<AArch64Subtarget>().hasSVE() ||
           AFI->hasCalculatedStackSizeSVE()) &&
          "Expected SVE area to be calculated by this point");
-  return TFI.hasFP(MF) && !hasStackRealignment(MF) && !AFI->hasSVEStackSize() &&
-         !AFI->hasStackHazardSlotIndex();
+  return TFI.hasFP(MF) && !hasStackRealignment(MF) && !AFI->hasSVEStackSize();
 }
 
 bool AArch64RegisterInfo::requiresFrameIndexScavenging(
@@ -1036,7 +966,6 @@ unsigned AArch64RegisterInfo::getRegPressureLimit(const TargetRegisterClass *RC,
   case AArch64::FPR128RegClassID:
     return 32;
 
-  case AArch64::MatrixIndexGPR32_8_11RegClassID:
   case AArch64::MatrixIndexGPR32_12_15RegClassID:
     return 4;
 
@@ -1116,22 +1045,6 @@ static bool HandleDestructivePredicateHint(
 // * Choosing a better destination operand for predicated SVE instructions
 //   where the inactive lanes are undef, by choosing a register that is not
 //   unique to the other operands of the instruction.
-//
-// * Improve register allocation for SME multi-vector instructions where we can
-//   benefit from the strided- and contiguous register multi-vector tuples.
-//
-//   Here COPY_INTO_TRANSPOSED_TUPLE nodes are created to improve register
-//   allocation where a consecutive multi-vector tuple is constructed from the
-//   same indices of multiple strided loads. This may still result in
-//   unnecessary copies between the loads and the tuple. Here we try to return a
-//   hint to assign the contiguous ZPRMulReg starting at the same register as
-//   the first operand of the pseudo, which should be a subregister of the first
-//   strided load.
-//
-//   For example, if the first strided load has been assigned $z16_z20_z24_z28
-//   and the operands of the pseudo are each accessing subregister zsub2, we
-//   should look through through Order to find a contiguous register which
-//   begins with $z24 (i.e. $z24_z25_z26_z27).
 bool AArch64RegisterInfo::getRegAllocationHints(
     Register VirtReg, ArrayRef<MCPhysReg> Order,
     SmallSetVector<MCPhysReg, 16> &Hints, const MachineFunction &MF,
@@ -1205,184 +1118,8 @@ bool AArch64RegisterInfo::getRegAllocationHints(
       return ConsiderOnlyHints;
   }
 
-  if (HandleDestructivePredicateHint(VirtReg, Order, Hints, VRM, MRI, *TII, ST,
-                                     Matrix))
-    return ConsiderOnlyHints;
-
-  if (!ST.hasSME() || !ST.isStreaming())
-    return ConsiderOnlyHints;
-
-  // The SVE calling convention preserves registers Z8-Z23. As a result, there
-  // are no ZPR2Strided or ZPR4Strided registers that do not overlap with the
-  // callee-saved registers and so by default these will be pushed to the back
-  // of the allocation order for the ZPRStridedOrContiguous classes.
-  // If any of the instructions which define VirtReg are used by the
-  // COPY_INTO_TRANSPOSED_TUPLE pseudos, we want to favour reducing copy
-  // instructions over reducing the number of clobbered callee-save registers,
-  // so we add the strided registers as a hint.
-  unsigned RegID = RegRC->getID();
-  if (RegID == AArch64::ZPR2StridedOrContiguousRegClassID ||
-      RegID == AArch64::ZPR4StridedOrContiguousRegClassID) {
-
-    // Look through uses of the register for COPY_INTO_TRANSPOSED_TUPLE.
-    for (const MachineInstr &Use : MRI.use_nodbg_instructions(VirtReg)) {
-      if (Use.getOpcode() != AArch64::COPY_INTO_TRANSPOSED_TUPLE)
-        continue;
-
-      const MachineOperand &Src = Use.getOperand(1);
-      const MachineOperand &Dst = Use.getOperand(0);
-
-      if (!Src.getSubReg() || !Dst.getSubReg())
-        continue;
-
-      const TargetRegisterClass *StridedRC;
-      switch (RegID) {
-      case AArch64::ZPR2StridedOrContiguousRegClassID:
-        StridedRC = &AArch64::ZPR2StridedRegClass;
-        break;
-      case AArch64::ZPR4StridedOrContiguousRegClassID:
-        StridedRC = &AArch64::ZPR4StridedRegClass;
-        break;
-      default:
-        llvm_unreachable("Unexpected RegID");
-      }
-
-      SmallVector<MCPhysReg, 4> StridedOrder;
-      for (MCPhysReg Reg : Order)
-        if (StridedRC->contains(Reg))
-          StridedOrder.push_back(Reg);
-
-      unsigned TupleSize = Use.getOperand(2).getImm();
-      unsigned TupIdx = Dst.getSubReg() - AArch64::zsub0;
-
-      unsigned TupleID = MRI.getRegClass(Dst.getReg())->getID();
-      bool IsMulZPR = TupleID == AArch64::ZPR2Mul2RegClassID ||
-                      TupleID == AArch64::ZPR4Mul4RegClassID;
-
-      iterator_range Copies = MRI.def_instructions(Dst.getReg());
-      MachineRegisterInfo::def_instr_iterator CopyWithAssignedSrc =
-          llvm::find_if(Copies, [&](const MachineInstr &Def) {
-            auto &Src = Def.getOperand(1);
-            return Def.getOpcode() == Use.getOpcode() &&
-                   VRM->hasPhys(Src.getReg());
-          });
-
-      // Example:
-      //
-      // When trying to find a suitable register allocation for VirtReg %v2 in:
-      //
-      //  %v0:zpr2stridedorcontiguous = ld1 p0/z, [...]
-      //  %v1:zpr2stridedorcontiguous = ld1 p0/z, [...]
-      //  %v2:zpr2stridedorcontiguous = ld1 p0/z, [...]
-      //  %v3:zpr2stridedorcontiguous = ld1 p0/z, [...]
-      //  %v4.zsub0:zpr4mul4 = COPY_INTO_TRANSPOSED_TUPLE %v0:0
-      //  %v4.zsub1:zpr4mul4 = COPY_INTO_TRANSPOSED_TUPLE %v1:0
-      //  %v4.zsub2:zpr4mul4 = COPY_INTO_TRANSPOSED_TUPLE %v2:0
-      //  %v4.zsub3:zpr4mul4 = COPY_INTO_TRANSPOSED_TUPLE %v3:0
-      //
-      // One such suitable allocation would be:
-      //
-      //  { z0, z8 }  = ld1 p0/z, [...]
-      //  { z1, z9 }  = ld1 p0/z, [...]
-      //  { z2, z10 } = ld1 p0/z, [...]
-      //  { z3, z11 } = ld1 p0/z, [...]
-      //  z0 = COPY_INTO_TRANSPOSED_TUPLE {z0, z8}:0
-      //  z1 = COPY_INTO_TRANSPOSED_TUPLE {z1, z9}:0
-      //  z2 = COPY_INTO_TRANSPOSED_TUPLE {z2, z10}:0
-      //  z3 = COPY_INTO_TRANSPOSED_TUPLE {z3, z11}:0
-      //
-      // Below we distinguish two cases when trying to find a register:
-      // * None of the sources of the copies have been assigned a register yet.
-      //   In this case the code must ensure that there are at least TupleSize
-      //   free consecutive registers. If IsMulZPR is true, then the first of
-      //   registers must also be a multiple of TupleSize, e.g.
-      //   { z0, z1, z2, z3 } is valid but { z1, z2, z3, z5 } is not.
-      // * One or more copies already have registers assigned to their sources,
-      //   which means only checking that a consecutive range of free tuple
-      //   registers exists which includes the assigned register.
-      //   e.g. in the example above, if { z0, z8 } is already allocated for
-      //   %v0, we just need to ensure that { z1, z9 }, { z2, z10 } and
-      //   { z3, z11 } are also free. If so, we add { z2, z10 }.
-
-      if (CopyWithAssignedSrc == Copies.end()) {
-        // There are no registers already assigned to any of the pseudo
-        // operands. Look for a valid starting register for the group.
-        for (unsigned I = 0; I < StridedOrder.size(); ++I) {
-          MCPhysReg Reg = StridedOrder[I];
-
-          // If the COPY_INTO_TRANSPOSED_TUPLE nodes use the ZPRMul classes, the
-          // starting register of the first load should be a multiple of 2 or 4.
-          unsigned SubRegIdx = Src.getSubReg();
-          if (IsMulZPR &&
-              (getSubReg(Reg, SubRegIdx) - AArch64::Z0) % TupleSize != TupIdx)
-            continue;
-
-          // In the example above, if VirtReg is the third operand of the
-          // tuple (%v2) and Reg == Z2_Z10, then we need to make sure that
-          // Z0_Z8, Z1_Z9 and Z3_Z11 are also available.
-          auto IsFreeConsecutiveReg = [&](unsigned I) {
-            unsigned R = Reg - TupIdx + I;
-            return StridedRC->contains(R) &&
-                   (I == 0 ||
-                    ((getSubReg(R, AArch64::zsub0) - AArch64::Z0) ==
-                     (getSubReg(R - 1, AArch64::zsub0) - AArch64::Z0) + 1)) &&
-                   !Matrix->isPhysRegUsed(R);
-          };
-          if (all_of(seq(0U, TupleSize), IsFreeConsecutiveReg))
-            Hints.insert(Reg);
-        }
-      } else {
-        // At least copy already has a physical register assigned to its source.
-        // Find the starting sub-register of this and use it to work out the
-        // correct strided register to suggest based on the current op index.
-        MachineOperand &AssignedSrc = CopyWithAssignedSrc->getOperand(1);
-        MachineOperand &AssignedDst = CopyWithAssignedSrc->getOperand(0);
-
-        if (!AssignedSrc.getSubReg() || !AssignedDst.getSubReg())
-          continue;
-
-        unsigned AssignedTupIdx = AssignedDst.getSubReg() - AArch64::zsub0;
-        MCPhysReg TargetStartReg =
-            getSubReg(VRM->getPhys(AssignedSrc.getReg()), AArch64::zsub0) +
-            (TupIdx - AssignedTupIdx);
-
-        for (unsigned I = 0; I < StridedOrder.size(); ++I)
-          if (getSubReg(StridedOrder[I], AArch64::zsub0) == TargetStartReg)
-            Hints.insert(StridedOrder[I]);
-      }
-
-      if (!Hints.empty())
-        return ConsiderOnlyHints;
-    }
-  }
-
-  for (auto &Def : MRI.def_instructions(VirtReg)) {
-    if (Def.getOpcode() != AArch64::COPY_INTO_TRANSPOSED_TUPLE)
-      continue;
-
-    MachineOperand &Src = Def.getOperand(1);
-    MachineOperand &Dst = Def.getOperand(0);
-
-    if (!Src.getSubReg() || !Dst.getSubReg())
-      continue;
-
-    // FIXME: This is fragile. If we allocate a register to the Dst before Src,
-    // our hints are won't have any effect... This is currently mitigated by
-    // by trying to schedule copies immediately before their uses. This gives
-    // them a short live range (so they're low priority to allocate).
-    if (!VRM->hasPhys(Src.getReg()))
-      continue;
-
-    // Find the ZPR register mapped to the source of the copy.
-    MCPhysReg SrcZPR = getSubReg(VRM->getPhys(Src.getReg()), Src.getSubReg());
-
-    // Try to pick a tuple register for Dst with Src as a member.
-    for (MCPhysReg R : Order) {
-      if (getSubReg(R, Dst.getSubReg()) == SrcZPR)
-        Hints.insert(R);
-    }
-  }
-
+  HandleDestructivePredicateHint(VirtReg, Order, Hints, VRM, MRI, *TII, ST,
+                                 Matrix);
   return ConsiderOnlyHints;
 }
 
@@ -1401,51 +1138,13 @@ bool AArch64RegisterInfo::shouldCoalesce(
     MachineInstr *MI, const TargetRegisterClass *SrcRC, unsigned SubReg,
     const TargetRegisterClass *DstRC, unsigned DstSubReg,
     const TargetRegisterClass *NewRC, LiveIntervals &LIS) const {
-  MachineFunction &MF = *MI->getMF();
-  MachineRegisterInfo &MRI = MF.getRegInfo();
-
-  if (MI->isCopy() &&
-      ((DstRC->getID() == AArch64::GPR64RegClassID) ||
-       (DstRC->getID() == AArch64::GPR64commonRegClassID)) &&
-      MI->getOperand(0).getSubReg() && MI->getOperand(1).getSubReg())
-    // Do not coalesce in the case of a 32-bit subregister copy
-    // which implements a 32 to 64 bit zero extension
-    // which relies on the upper 32 bits being zeroed.
-    return false;
-
-  auto IsCoalescerBarrier = [](const MachineInstr &MI) {
-    switch (MI.getOpcode()) {
-    case AArch64::COALESCER_BARRIER_FPR16:
-    case AArch64::COALESCER_BARRIER_FPR32:
-    case AArch64::COALESCER_BARRIER_FPR64:
-    case AArch64::COALESCER_BARRIER_FPR128:
-      return true;
-    default:
-      return false;
-    }
-  };
-
-  // For calls that temporarily have to toggle streaming mode as part of the
-  // call-sequence, we need to be more careful when coalescing copy instructions
-  // so that we don't end up coalescing the NEON/FP result or argument register
-  // with a whole Z-register, such that after coalescing the register allocator
-  // will try to spill/reload the entire Z register.
-  //
-  // We do this by checking if the node has any defs/uses that are
-  // COALESCER_BARRIER pseudos. These are 'nops' in practice, but they exist to
-  // instruct the coalescer to avoid coalescing the copy.
-  if (MI->isCopy() && SubReg != DstSubReg &&
-      (AArch64::ZPRRegClass.hasSubClassEq(DstRC) ||
-       AArch64::ZPRRegClass.hasSubClassEq(SrcRC))) {
-    unsigned SrcReg = MI->getOperand(1).getReg();
-    if (any_of(MRI.def_instructions(SrcReg), IsCoalescerBarrier))
-      return false;
-    unsigned DstReg = MI->getOperand(0).getReg();
-    if (any_of(MRI.use_nodbg_instructions(DstReg), IsCoalescerBarrier))
-      return false;
-  }
-
-  return true;
+  // Do not coalesce in the case of a 32-bit subregister copy which implements
+  // a 32 to 64 bit zero extension which relies on the upper 32 bits being
+  // zeroed.
+  return !(MI->isCopy() &&
+           (DstRC->getID() == AArch64::GPR64RegClassID ||
+            DstRC->getID() == AArch64::GPR64commonRegClassID) &&
+           MI->getOperand(0).getSubReg() && MI->getOperand(1).getSubReg());
 }
 
 bool AArch64RegisterInfo::shouldAnalyzePhysregInMachineLoopInfo(

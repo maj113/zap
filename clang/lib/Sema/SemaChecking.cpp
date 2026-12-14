@@ -4487,116 +4487,15 @@ void Sema::checkCall(NamedDecl *FDecl, const FunctionProtoType *Proto,
     // For variadic functions, we may have more args than parameters.
     // For some K&R functions, we may have less args than parameters.
     const auto N = std::min<unsigned>(Proto->getNumParams(), Args.size());
-    bool IsScalableRet = Proto->getReturnType()->isSizelessVectorType();
-    bool IsScalableArg = false;
     for (unsigned ArgIdx = 0; ArgIdx < N; ++ArgIdx) {
       // Args[ArgIdx] can be null in malformed code.
       if (const Expr *Arg = Args[ArgIdx]) {
         if (Arg->containsErrors())
           continue;
         QualType ParamTy = Proto->getParamType(ArgIdx);
-        if (ParamTy->isSizelessVectorType())
-          IsScalableArg = true;
         QualType ArgTy = Arg->getType();
         CheckArgAlignment(Arg->getExprLoc(), FDecl, ArgIdx + 1, ArgTy,
                           ParamTy);
-      }
-    }
-
-    // If the callee has an AArch64 SME attribute to indicate that it is an
-    // __arm_streaming function, then the caller requires SME to be available.
-    FunctionProtoType::ExtProtoInfo ExtInfo = Proto->getExtProtoInfo();
-    if (ExtInfo.AArch64SMEAttributes & FunctionType::SME_PStateSMEnabledMask) {
-      if (auto *CallerFD = dyn_cast<FunctionDecl>(CurContext)) {
-        llvm::StringMap<bool> CallerFeatureMap;
-        Context.getFunctionFeatureMap(CallerFeatureMap, CallerFD);
-        if (!CallerFeatureMap.contains("sme"))
-          Diag(Loc, diag::err_sme_call_in_non_sme_target);
-      } else if (!Context.getTargetInfo().hasFeature("sme")) {
-        Diag(Loc, diag::err_sme_call_in_non_sme_target);
-      }
-    }
-
-    // If the call requires a streaming-mode change and has scalable vector
-    // arguments or return values, then warn the user that the streaming and
-    // non-streaming vector lengths may be different.
-    // When both streaming and non-streaming vector lengths are defined and
-    // mismatched, produce an error.
-    const auto *CallerFD = dyn_cast<FunctionDecl>(CurContext);
-    if (CallerFD && (!FD || !FD->getBuiltinID()) &&
-        (IsScalableArg || IsScalableRet)) {
-      bool IsCalleeStreaming =
-          ExtInfo.AArch64SMEAttributes & FunctionType::SME_PStateSMEnabledMask;
-      bool IsCalleeStreamingCompatible =
-          ExtInfo.AArch64SMEAttributes &
-          FunctionType::SME_PStateSMCompatibleMask;
-      SemaARM::ArmStreamingType CallerFnType = getArmStreamingFnType(CallerFD);
-      if (!IsCalleeStreamingCompatible &&
-          (CallerFnType == SemaARM::ArmStreamingCompatible ||
-           ((CallerFnType == SemaARM::ArmStreaming) ^ IsCalleeStreaming))) {
-        const LangOptions &LO = getLangOpts();
-        unsigned VL = LO.VScaleMin * 128;
-        unsigned SVL = LO.VScaleStreamingMin * 128;
-        bool IsVLMismatch = VL && SVL && VL != SVL;
-
-        auto EmitDiag = [&](bool IsArg) {
-          if (IsVLMismatch) {
-            if (CallerFnType == SemaARM::ArmStreamingCompatible)
-              // Emit warning for streaming-compatible callers
-              Diag(Loc, diag::warn_sme_streaming_compatible_vl_mismatch)
-                  << IsArg << IsCalleeStreaming << SVL << VL;
-            else
-              // Emit error otherwise
-              Diag(Loc, diag::err_sme_streaming_transition_vl_mismatch)
-                  << IsArg << SVL << VL;
-          } else
-            Diag(Loc, diag::warn_sme_streaming_pass_return_vl_to_non_streaming)
-                << IsArg;
-        };
-
-        if (IsScalableArg)
-          EmitDiag(true);
-        if (IsScalableRet)
-          EmitDiag(false);
-      }
-    }
-
-    FunctionType::ArmStateValue CalleeArmZAState =
-        FunctionType::getArmZAState(ExtInfo.AArch64SMEAttributes);
-    FunctionType::ArmStateValue CalleeArmZT0State =
-        FunctionType::getArmZT0State(ExtInfo.AArch64SMEAttributes);
-    if (CalleeArmZAState != FunctionType::ARM_None ||
-        CalleeArmZT0State != FunctionType::ARM_None) {
-      bool CallerHasZAState = false;
-      bool CallerHasZT0State = false;
-      if (CallerFD) {
-        auto *Attr = CallerFD->getAttr<ArmNewAttr>();
-        if (Attr && Attr->isNewZA())
-          CallerHasZAState = true;
-        if (Attr && Attr->isNewZT0())
-          CallerHasZT0State = true;
-        if (const auto *FPT = CallerFD->getType()->getAs<FunctionProtoType>()) {
-          CallerHasZAState |=
-              FunctionType::getArmZAState(
-                  FPT->getExtProtoInfo().AArch64SMEAttributes) !=
-              FunctionType::ARM_None;
-          CallerHasZT0State |=
-              FunctionType::getArmZT0State(
-                  FPT->getExtProtoInfo().AArch64SMEAttributes) !=
-              FunctionType::ARM_None;
-        }
-      }
-
-      if (CalleeArmZAState != FunctionType::ARM_None && !CallerHasZAState)
-        Diag(Loc, diag::err_sme_za_call_no_za_state);
-
-      if (CalleeArmZT0State != FunctionType::ARM_None && !CallerHasZT0State)
-        Diag(Loc, diag::err_sme_zt0_call_no_zt0_state);
-
-      if (CallerHasZAState && CalleeArmZAState == FunctionType::ARM_None &&
-          CalleeArmZT0State != FunctionType::ARM_None) {
-        Diag(Loc, diag::err_sme_unimplemented_za_save_restore);
-        Diag(Loc, diag::note_sme_use_preserves_za);
       }
     }
   }

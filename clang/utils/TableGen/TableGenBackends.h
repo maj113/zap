@@ -136,18 +136,6 @@ void EmitSveBuiltinCG(const llvm::RecordKeeper &Records, llvm::raw_ostream &OS);
 void EmitSveTypeFlags(const llvm::RecordKeeper &Records, llvm::raw_ostream &OS);
 void EmitSveRangeChecks(const llvm::RecordKeeper &Records,
                         llvm::raw_ostream &OS);
-void EmitSveStreamingAttrs(const llvm::RecordKeeper &Records,
-                           llvm::raw_ostream &OS);
-
-void EmitSmeHeader(const llvm::RecordKeeper &Records, llvm::raw_ostream &OS);
-void EmitSmeBuiltins(const llvm::RecordKeeper &Records, llvm::raw_ostream &OS);
-void EmitSmeBuiltinCG(const llvm::RecordKeeper &Records, llvm::raw_ostream &OS);
-void EmitSmeRangeChecks(const llvm::RecordKeeper &Records,
-                        llvm::raw_ostream &OS);
-void EmitSmeStreamingAttrs(const llvm::RecordKeeper &Records,
-                           llvm::raw_ostream &OS);
-void EmitSmeBuiltinZAState(const llvm::RecordKeeper &Records,
-                           llvm::raw_ostream &OS);
 
 void EmitClangBuiltinTraits(const llvm::RecordKeeper &Records,
                             llvm::raw_ostream &OS);

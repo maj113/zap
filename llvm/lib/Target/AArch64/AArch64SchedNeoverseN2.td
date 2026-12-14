@@ -18,9 +18,10 @@ def NeoverseN2Model : SchedMachineModel {
   let LoopMicroOpBufferSize =  16; // NOTE: Copied from Cortex-A57.
   let CompleteModel         =   1;
 
-  list<Predicate> UnsupportedFeatures = !listconcat(SMEUnsupported.F,
+  list<Predicate> UnsupportedFeatures = !listconcat(SVE2p2Unsupported.F,
                                                     SVE2p1Unsupported.F,
-    [HasSVE2p1, HasSVEB16B16, HasSVEBFSCALE, HasPAuthLR, HasCPA, HasCSSC, HasMOPS, HasMOPS_GO,
+    [HasSVE2p1, HasSVEB16B16, HasSVEBFSCALE, HasFAMINMAX, HasPAuthLR, HasCPA, HasCSSC,
+     HasMOPS, HasMOPS_GO,
      HasFPv2]);
 }
 

@@ -34,14 +34,13 @@ static constexpr int NumSVEBuiltins =
     SVE::FirstNeonBridgeBuiltin - NEON::FirstTSBuiltin;
 static constexpr int NumSVENeonBridgeBuiltins =
     SVE::FirstTSBuiltin - SVE::FirstNeonBridgeBuiltin;
-static constexpr int NumSMEBuiltins = SME::FirstTSBuiltin - SVE::FirstTSBuiltin;
 static constexpr int NumAArch64Builtins =
-    AArch64::LastTSBuiltin - SME::FirstTSBuiltin;
+    AArch64::LastTSBuiltin - SVE::FirstTSBuiltin;
 static constexpr int NumBuiltins =
     AArch64::LastTSBuiltin - Builtin::FirstTSBuiltin;
 static_assert(NumBuiltins ==
               (NumNeonBuiltins + NumFp16Builtins + NumSVEBuiltins +
-               NumSVENeonBridgeBuiltins + NumSMEBuiltins + NumAArch64Builtins));
+               NumSVENeonBridgeBuiltins + NumAArch64Builtins));
 
 namespace clang {
 namespace AArch64 {
@@ -100,17 +99,6 @@ static constexpr std::array<Builtin::Info, NumSVEBuiltins> BuiltinInfos = {
 };
 } // namespace SVE
 
-namespace SME {
-#define GET_SME_BUILTIN_STR_TABLE
-#include "clang/Basic/arm_sme_builtins.inc"
-#undef GET_SME_BUILTIN_STR_TABLE
-
-static constexpr std::array<Builtin::Info, NumSMEBuiltins> BuiltinInfos = {
-#define GET_SME_BUILTIN_INFOS
-#include "clang/Basic/arm_sme_builtins.inc"
-#undef GET_SME_BUILTIN_INFOS
-};
-} // namespace SME
 } // namespace clang
 
 static constexpr llvm::StringTable BuiltinSVENeonBridgeStrings =
@@ -534,23 +522,6 @@ void AArch64TargetInfo::getTargetDefines(const LangOptions &Opts,
   if (HasSVEB16B16)
     Builder.defineMacro("__ARM_FEATURE_SVE_B16B16", "1");
 
-  if (HasSME) {
-    Builder.defineMacro("__ARM_FEATURE_SME");
-    Builder.defineMacro("__ARM_FEATURE_LOCALLY_STREAMING", "1");
-  }
-
-  if (HasSME2)
-    Builder.defineMacro("__ARM_FEATURE_SME2", "1");
-
-  if (HasSME2p1)
-    Builder.defineMacro("__ARM_FEATURE_SME2p1", "1");
-
-  if (HasSMEF16F16)
-    Builder.defineMacro("__ARM_FEATURE_SME_F16F16", "1");
-
-  if (HasSMEB16B16)
-    Builder.defineMacro("__ARM_FEATURE_SME_B16B16", "1");
-
   if (HasFP8)
     Builder.defineMacro("__ARM_FEATURE_FP8", "1");
 
@@ -562,21 +533,6 @@ void AArch64TargetInfo::getTargetDefines(const LangOptions &Opts,
 
   if (HasFP8DOT4)
     Builder.defineMacro("__ARM_FEATURE_FP8DOT4", "1");
-
-  if (HasSSVE_FP8DOT2)
-    Builder.defineMacro("__ARM_FEATURE_SSVE_FP8DOT2", "1");
-
-  if (HasSSVE_FP8DOT4)
-    Builder.defineMacro("__ARM_FEATURE_SSVE_FP8DOT4", "1");
-
-  if (HasSSVE_FP8FMA)
-    Builder.defineMacro("__ARM_FEATURE_SSVE_FP8FMA", "1");
-
-  if (HasSME_F8F32)
-    Builder.defineMacro("__ARM_FEATURE_SME_F8F32", "1");
-
-  if (HasSME_F8F16)
-    Builder.defineMacro("__ARM_FEATURE_SME_F8F16", "1");
 
   if (HasCRC)
     Builder.defineMacro("__ARM_FEATURE_CRC32", "1");
@@ -619,20 +575,11 @@ void AArch64TargetInfo::getTargetDefines(const LangOptions &Opts,
   if (HasSVE_AES2)
     Builder.defineMacro("__ARM_FEATURE_SVE_AES2", "1");
 
-  if (HasSSVE_AES)
-    Builder.defineMacro("__ARM_FEATURE_SSVE_AES", "1");
-
   if (HasSVE2p2)
     Builder.defineMacro("__ARM_FEATURE_SVE2p2", "1");
 
   if (HasSVE2p3)
     Builder.defineMacro("__ARM_FEATURE_SVE2p3", "1");
-
-  if (HasSME2p2)
-    Builder.defineMacro("__ARM_FEATURE_SME2p2", "1");
-
-  if (HasSME2p3)
-    Builder.defineMacro("__ARM_FEATURE_SME2p3", "1");
 
   if (HasFMV)
     Builder.defineMacro("__HAVE_FUNCTION_MULTI_VERSIONING", "1");
@@ -818,7 +765,6 @@ AArch64TargetInfo::getTargetBuiltins() const {
        "__builtin_neon_"},
       {&SVE::BuiltinStrings, SVE::BuiltinInfos, "__builtin_sve_"},
       {&BuiltinSVENeonBridgeStrings, BuiltinSVENeonBridgeInfos},
-      {&SME::BuiltinStrings, SME::BuiltinInfos, "__builtin_sme_"},
       {&AArch64::BuiltinStrings, AArch64::BuiltinInfos},
       {&AArch64::BuiltinStrings, AArch64::PrefixedBuiltinInfos,
        "__builtin_arm_"},
@@ -827,37 +773,13 @@ AArch64TargetInfo::getTargetBuiltins() const {
 
 std::optional<std::pair<unsigned, unsigned>>
 AArch64TargetInfo::getVScaleRange(const LangOptions &LangOpts,
-                                  ArmStreamingKind Mode,
                                   llvm::StringMap<bool> *FeatureMap) const {
-  if (Mode == ArmStreamingKind::NotStreaming &&
-      (LangOpts.VScaleMin || LangOpts.VScaleMax))
+  if (LangOpts.VScaleMin || LangOpts.VScaleMax)
     return std::pair<unsigned, unsigned>(
         LangOpts.VScaleMin ? LangOpts.VScaleMin : 1,
         LangOpts.VScaleMax ? LangOpts.VScaleMax : 16);
 
-  if (Mode == ArmStreamingKind::Streaming &&
-      (LangOpts.VScaleStreamingMin || LangOpts.VScaleStreamingMax))
-    return std::pair<unsigned, unsigned>(
-        LangOpts.VScaleStreamingMin ? LangOpts.VScaleStreamingMin : 1,
-        LangOpts.VScaleStreamingMax ? LangOpts.VScaleStreamingMax : 16);
-
-  if (Mode == ArmStreamingKind::StreamingCompatible &&
-      ((LangOpts.VScaleMin && LangOpts.VScaleStreamingMin) ||
-       (LangOpts.VScaleMax && LangOpts.VScaleStreamingMax))) {
-    unsigned Min =
-        std::min(LangOpts.VScaleMin ? LangOpts.VScaleMin : 1,
-                 LangOpts.VScaleStreamingMin ? LangOpts.VScaleStreamingMin : 1);
-    unsigned Max = std::max(
-        LangOpts.VScaleMax ? LangOpts.VScaleMax : 16,
-        LangOpts.VScaleStreamingMax ? LangOpts.VScaleStreamingMax : 16);
-    return std::pair(Min, Max);
-  }
-
   if (hasFeature("sve") || (FeatureMap && (FeatureMap->lookup("sve"))))
-    return std::pair<unsigned, unsigned>(1, 16);
-
-  if (Mode == ArmStreamingKind::Streaming &&
-      (hasFeature("sme") || (FeatureMap && (FeatureMap->lookup("sme")))))
     return std::pair<unsigned, unsigned>(1, 16);
 
   return std::nullopt;
@@ -946,14 +868,6 @@ void AArch64TargetInfo::computeFeatureLookup() {
       .Case("sve2-sha3", FPU & SveMode && HasSVE2SHA3)
       .Case("sve2-sm4", FPU & SveMode && HasSVE2SM4)
       .Case("sve2p1", FPU & SveMode && HasSVE2p1)
-      .Case("sme", HasSME)
-      .Case("sme2", HasSME2)
-      .Case("sme2p1", HasSME2p1)
-      .Case("sme-f64f64", HasSMEF64F64)
-      .Case("sme-i16i64", HasSMEI16I64)
-      .Case("sme-fa64", HasSMEFA64)
-      .Case("sme-f16f16", HasSMEF16F16)
-      .Case("sme-b16b16", HasSMEB16B16)
       .Case("memtag", HasMTE)
       .Case("sb", HasSB)
       .Case("predres", HasPredRes)
@@ -966,22 +880,14 @@ void AArch64TargetInfo::computeFeatureLookup() {
       .Case("fp8fma", HasFP8FMA)
       .Case("fp8dot2", HasFP8DOT2)
       .Case("fp8dot4", HasFP8DOT4)
-      .Case("ssve-fp8dot2", HasSSVE_FP8DOT2)
-      .Case("ssve-fp8dot4", HasSSVE_FP8DOT4)
-      .Case("ssve-fp8fma", HasSSVE_FP8FMA)
-      .Case("sme-f8f32", HasSME_F8F32)
-      .Case("sme-f8f16", HasSME_F8F16)
       .Case("fprcvt", HasFPRCVT)
       .Case("f8f16mm", HasF8F16MM)
       .Case("f8f32mm", HasF8F32MM)
       .Case("sve-f16f32mm", HasSVE_F16F32MM)
       .Case("sve-bfscale", HasSVE_BFSCALE)
       .Case("sve-aes2", HasSVE_AES2)
-      .Case("ssve-aes", HasSSVE_AES)
       .Case("sve2p2", FPU & SveMode && HasSVE2p2)
-      .Case("sme2p2", HasSME2p2)
       .Case("sve2p3", FPU & SveMode && HasSVE2p3)
-      .Case("sme2p3", HasSME2p3)
       .Case("sve-b16mm", HasSVE_B16MM)
       .Case("f16mm", HasF16MM)
       .Case("f16f32dot", HasF16F32DOT)
@@ -1098,59 +1004,6 @@ bool AArch64TargetInfo::handleTargetFeatures(std::vector<std::string> &Features,
       HasFullFP16 = true;
       HasMatmulFP64 = true;
     }
-    if (Feature == "+sme") {
-      HasSME = true;
-      HasBFloat16 = true;
-      HasFullFP16 = true;
-    }
-    if (Feature == "+sme2") {
-      HasSME = true;
-      HasSME2 = true;
-      HasBFloat16 = true;
-      HasFullFP16 = true;
-    }
-    if (Feature == "+sme2p1") {
-      HasSME = true;
-      HasSME2 = true;
-      HasSME2p1 = true;
-      HasBFloat16 = true;
-      HasFullFP16 = true;
-    }
-    if (Feature == "+sme-f64f64") {
-      HasSME = true;
-      HasSMEF64F64 = true;
-      HasBFloat16 = true;
-      HasFullFP16 = true;
-    }
-    if (Feature == "+sme-i16i64") {
-      HasSME = true;
-      HasSMEI16I64 = true;
-      HasBFloat16 = true;
-      HasFullFP16 = true;
-    }
-    if (Feature == "+sme-fa64") {
-      FPU |= NeonMode;
-      FPU |= SveMode;
-      HasSME = true;
-      HasSVE2 = true;
-      HasSMEFA64 = true;
-    }
-    if (Feature == "+sme-f16f16") {
-      HasSME = true;
-      HasSME2 = true;
-      HasBFloat16 = true;
-      HasFullFP16 = true;
-      HasSMEF16F16 = true;
-    }
-    if (Feature == "+sme-b16b16") {
-      HasSME = true;
-      HasSME2 = true;
-      HasBFloat16 = true;
-      HasFullFP16 = true;
-      HasSVEB16B16 = true;
-      HasSMEB16B16 = true;
-    }
-
     if (Feature == "+fp8")
       HasFP8 = true;
     if (Feature == "+fp8fma")
@@ -1159,16 +1012,6 @@ bool AArch64TargetInfo::handleTargetFeatures(std::vector<std::string> &Features,
       HasFP8DOT2 = true;
     if (Feature == "+fp8dot4")
       HasFP8DOT4 = true;
-    if (Feature == "+ssve-fp8dot2")
-      HasSSVE_FP8DOT2 = true;
-    if (Feature == "+ssve-fp8dot4")
-      HasSSVE_FP8DOT4 = true;
-    if (Feature == "+ssve-fp8fma")
-      HasSSVE_FP8FMA = true;
-    if (Feature == "+sme-f8f32")
-      HasSME_F8F32 = true;
-    if (Feature == "+sme-f8f16")
-      HasSME_F8F16 = true;
     if (Feature == "+sb")
       HasSB = true;
     if (Feature == "+predres")
@@ -1238,16 +1081,10 @@ bool AArch64TargetInfo::handleTargetFeatures(std::vector<std::string> &Features,
       HasSVE_BFSCALE = true;
     if (Feature == "+sve-aes2")
       HasSVE_AES2 = true;
-    if (Feature == "+ssve-aes")
-      HasSSVE_AES = true;
     if (Feature == "+sve2p2")
       HasSVE2p2 = true;
     if (Feature == "+sve2p3")
       HasSVE2p3 = true;
-    if (Feature == "+sme2p2")
-      HasSME2p2 = true;
-    if (Feature == "+sme2p3")
-      HasSME2p3 = true;
 
     // All predecessor archs are added but select the latest one for ArchKind.
     if (Feature == "+v8a" && ArchInfo->Version < llvm::AArch64::ARMV8A.Version)
@@ -1567,9 +1404,6 @@ const char *const AArch64TargetInfo::GCCRegNames[] = {
     "pn0",  "pn1",  "pn2",  "pn3",  "pn4",  "pn5",  "pn6",  "pn7",  "pn8",
     "pn9",  "pn10", "pn11", "pn12", "pn13", "pn14", "pn15",
 
-    // SME registers
-    "za", "zt0",
-
     // clang-format on
 };
 
@@ -1697,8 +1531,8 @@ bool AArch64TargetInfo::validateAsmConstraint(
       Name += 2;
       return true;
     }
-    if (Name[1] == 'c' && (Name[2] == 'i' || Name[2] == 'j')) {
-      // Gpr registers ("Uci"=w8-11, "Ucj"=w12-15)
+    if (Name[1] == 'c' && Name[2] == 'j') {
+      // Gpr registers ("Ucj"=w12-15)
       Info.setAllowsRegister();
       Name += 2;
       return true;

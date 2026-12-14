@@ -78,22 +78,10 @@ class LLVM_LIBRARY_VISIBILITY AArch64TargetInfo : public TargetInfo {
   bool HasCCPP = false;
   bool HasCCDP = false;
   bool HasFRInt3264 = false;
-  bool HasSME = false;
-  bool HasSME2 = false;
-  bool HasSMEF64F64 = false;
-  bool HasSMEI16I64 = false;
-  bool HasSMEF16F16 = false;
-  bool HasSMEB16B16 = false;
-  bool HasSME2p1 = false;
   bool HasFP8 = false;
   bool HasFP8FMA = false;
   bool HasFP8DOT2 = false;
   bool HasFP8DOT4 = false;
-  bool HasSSVE_FP8DOT2 = false;
-  bool HasSSVE_FP8DOT4 = false;
-  bool HasSSVE_FP8FMA = false;
-  bool HasSME_F8F32 = false;
-  bool HasSME_F8F16 = false;
   bool HasSB = false;
   bool HasPredRes = false;
   bool HasSSBS = false;
@@ -107,7 +95,6 @@ class LLVM_LIBRARY_VISIBILITY AArch64TargetInfo : public TargetInfo {
   bool HasFMV = true;
   bool HasGCS = false;
   bool HasRCPC3 = false;
-  bool HasSMEFA64 = false;
   bool HasPAuthLR = false;
   bool HasFPRCVT = false;
   bool HasF8F16MM = false;
@@ -115,11 +102,8 @@ class LLVM_LIBRARY_VISIBILITY AArch64TargetInfo : public TargetInfo {
   bool HasSVE_F16F32MM = false;
   bool HasSVE_BFSCALE = false;
   bool HasSVE_AES2 = false;
-  bool HasSSVE_AES = false;
   bool HasSVE2p2 = false;
-  bool HasSME2p2 = false;
   bool HasSVE2p3 = false;
-  bool HasSME2p3 = false;
   bool HasSVE_B16MM = false;
   bool HasF16MM = false;
   bool HasF16F32DOT = false;
@@ -195,7 +179,7 @@ public:
   llvm::SmallVector<Builtin::InfosShard> getTargetBuiltins() const override;
 
   std::optional<std::pair<unsigned, unsigned>>
-  getVScaleRange(const LangOptions &LangOpts, ArmStreamingKind Mode,
+  getVScaleRange(const LangOptions &LangOpts,
                  llvm::StringMap<bool> *FeatureMap = nullptr) const override;
   bool doesFeatureAffectCodeGen(StringRef Name) const override;
   bool validateCpuSupports(StringRef FeatureStr) const override;

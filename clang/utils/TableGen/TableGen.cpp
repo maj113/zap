@@ -80,13 +80,6 @@ enum ActionType {
   GenArmSveBuiltinCG,
   GenArmSveTypeFlags,
   GenArmSveRangeChecks,
-  GenArmSveStreamingAttrs,
-  GenArmSmeHeader,
-  GenArmSmeBuiltins,
-  GenArmSmeBuiltinCG,
-  GenArmSmeRangeChecks,
-  GenArmSmeStreamingAttrs,
-  GenArmSmeBuiltinZAState,
   GenClangBuiltinTraits
 };
 
@@ -153,13 +146,6 @@ const struct {
         {"gen-arm-sve-builtin-codegen", GenArmSveBuiltinCG},
         {"gen-arm-sve-typeflags", GenArmSveTypeFlags},
         {"gen-arm-sve-sema-rangechecks", GenArmSveRangeChecks},
-        {"gen-arm-sve-streaming-attrs", GenArmSveStreamingAttrs},
-        {"gen-arm-sme-header", GenArmSmeHeader},
-        {"gen-arm-sme-builtins", GenArmSmeBuiltins},
-        {"gen-arm-sme-builtin-codegen", GenArmSmeBuiltinCG},
-        {"gen-arm-sme-sema-rangechecks", GenArmSmeRangeChecks},
-        {"gen-arm-sme-streaming-attrs", GenArmSmeStreamingAttrs},
-        {"gen-arm-sme-builtin-za-state", GenArmSmeBuiltinZAState},
         {"gen-clang-builtin-traits", GenClangBuiltinTraits}};
 
 bool ClangTableGenMain(raw_ostream &OS, const RecordKeeper &Records) {
@@ -346,27 +332,6 @@ bool ClangTableGenMain(raw_ostream &OS, const RecordKeeper &Records) {
     break;
   case GenArmSveRangeChecks:
     EmitSveRangeChecks(Records, OS);
-    break;
-  case GenArmSveStreamingAttrs:
-    EmitSveStreamingAttrs(Records, OS);
-    break;
-  case GenArmSmeHeader:
-    EmitSmeHeader(Records, OS);
-    break;
-  case GenArmSmeBuiltins:
-    EmitSmeBuiltins(Records, OS);
-    break;
-  case GenArmSmeBuiltinCG:
-    EmitSmeBuiltinCG(Records, OS);
-    break;
-  case GenArmSmeRangeChecks:
-    EmitSmeRangeChecks(Records, OS);
-    break;
-  case GenArmSmeStreamingAttrs:
-    EmitSmeStreamingAttrs(Records, OS);
-    break;
-  case GenArmSmeBuiltinZAState:
-    EmitSmeBuiltinZAState(Records, OS);
     break;
   case GenClangBuiltinTraits:
     EmitClangBuiltinTraits(Records, OS);

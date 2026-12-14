@@ -469,20 +469,6 @@ static QualType getNeonEltType(NeonTypeFlags Flags, ASTContext &Context,
   llvm_unreachable("Invalid NeonTypeFlag!");
 }
 
-enum ArmSMEState : unsigned {
-  ArmNoState = 0,
-
-  ArmInZA = 0b01,
-  ArmOutZA = 0b10,
-  ArmInOutZA = 0b11,
-  ArmZAMask = 0b11,
-
-  ArmInZT0 = 0b01 << 2,
-  ArmOutZT0 = 0b10 << 2,
-  ArmInOutZT0 = 0b11 << 2,
-  ArmZT0Mask = 0b11 << 2
-};
-
 bool SemaARM::CheckImmediateArg(CallExpr *TheCall, unsigned CheckTy,
                                 unsigned ArgIdx, unsigned EltBitWidth,
                                 unsigned ContainerBitWidth) {
@@ -657,163 +643,8 @@ bool SemaARM::PerformSVEImmChecks(
   return HasError;
 }
 
-SemaARM::ArmStreamingType getArmStreamingFnType(const FunctionDecl *FD) {
-  if (FD->hasAttr<ArmLocallyStreamingAttr>())
-    return SemaARM::ArmStreaming;
-  if (const Type *Ty = FD->getType().getTypePtrOrNull()) {
-    if (const auto *FPT = Ty->getAs<FunctionProtoType>()) {
-      if (FPT->getAArch64SMEAttributes() &
-          FunctionType::SME_PStateSMEnabledMask)
-        return SemaARM::ArmStreaming;
-      if (FPT->getAArch64SMEAttributes() &
-          FunctionType::SME_PStateSMCompatibleMask)
-        return SemaARM::ArmStreamingCompatible;
-    }
-  }
-  return SemaARM::ArmNonStreaming;
-}
-
-static bool checkArmStreamingBuiltin(Sema &S, CallExpr *TheCall,
-                                     const FunctionDecl *FD,
-                                     SemaARM::ArmStreamingType BuiltinType,
-                                     unsigned BuiltinID) {
-  SemaARM::ArmStreamingType FnType = getArmStreamingFnType(FD);
-
-  // Check if the intrinsic is available in the right mode, i.e.
-  // * When compiling for SME only, the caller must be in streaming mode.
-  // * When compiling for SVE only, the caller must be in non-streaming mode.
-  // * When compiling for both SVE and SME, the caller can be in either mode.
-  if (BuiltinType == SemaARM::VerifyRuntimeMode) {
-    llvm::StringMap<bool> CallerFeatures;
-    S.Context.getFunctionFeatureMap(CallerFeatures, FD);
-
-    // Avoid emitting diagnostics for a function that can never compile.
-    if (FnType == SemaARM::ArmStreaming && !CallerFeatures["sme"])
-      return false;
-
-    const auto FindTopLevelPipe = [](const char *S) {
-      unsigned Depth = 0;
-      unsigned I = 0, E = strlen(S);
-      for (; I < E; ++I) {
-        if (S[I] == '|' && Depth == 0)
-          break;
-        if (S[I] == '(')
-          ++Depth;
-        else if (S[I] == ')')
-          --Depth;
-      }
-      return I;
-    };
-
-    const char *RequiredFeatures =
-        S.Context.BuiltinInfo.getRequiredFeatures(BuiltinID);
-    unsigned PipeIdx = FindTopLevelPipe(RequiredFeatures);
-    assert(PipeIdx != 0 && PipeIdx != strlen(RequiredFeatures) &&
-           "Expected feature string of the form 'SVE-EXPR|SME-EXPR'");
-    StringRef NonStreamingBuiltinGuard = StringRef(RequiredFeatures, PipeIdx);
-    StringRef StreamingBuiltinGuard = StringRef(RequiredFeatures + PipeIdx + 1);
-
-    bool SatisfiesSVE = Builtin::evaluateRequiredTargetFeatures(
-        NonStreamingBuiltinGuard, CallerFeatures);
-    bool SatisfiesSME = Builtin::evaluateRequiredTargetFeatures(
-        StreamingBuiltinGuard, CallerFeatures);
-
-    if (SatisfiesSVE && SatisfiesSME)
-      // Function type is irrelevant for streaming-agnostic builtins.
-      return false;
-    else if (SatisfiesSVE)
-      BuiltinType = SemaARM::ArmNonStreaming;
-    else if (SatisfiesSME)
-      BuiltinType = SemaARM::ArmStreaming;
-    else
-      // This should be diagnosed by CodeGen
-      return false;
-  }
-
-  if (FnType != SemaARM::ArmNonStreaming &&
-      BuiltinType == SemaARM::ArmNonStreaming)
-    S.Diag(TheCall->getBeginLoc(), diag::err_attribute_arm_sm_incompat_builtin)
-        << TheCall->getSourceRange() << "non-streaming";
-  else if (FnType != SemaARM::ArmStreaming &&
-           BuiltinType == SemaARM::ArmStreaming)
-    S.Diag(TheCall->getBeginLoc(), diag::err_attribute_arm_sm_incompat_builtin)
-        << TheCall->getSourceRange() << "streaming";
-  else
-    return false;
-
-  return true;
-}
-
-static ArmSMEState getSMEState(unsigned BuiltinID) {
-  switch (BuiltinID) {
-  default:
-    return ArmNoState;
-#define GET_SME_BUILTIN_GET_STATE
-#include "clang/Basic/arm_sme_builtins_za_state.inc"
-#undef GET_SME_BUILTIN_GET_STATE
-  }
-}
-
-bool SemaARM::CheckSMEBuiltinFunctionCall(unsigned BuiltinID,
-                                          CallExpr *TheCall) {
-  if (const FunctionDecl *FD =
-          SemaRef.getCurFunctionDecl(/*AllowLambda=*/true)) {
-    std::optional<ArmStreamingType> BuiltinType;
-
-    switch (BuiltinID) {
-#define GET_SME_STREAMING_ATTRS
-#include "clang/Basic/arm_sme_streaming_attrs.inc"
-#undef GET_SME_STREAMING_ATTRS
-    }
-
-    if (BuiltinType &&
-        checkArmStreamingBuiltin(SemaRef, TheCall, FD, *BuiltinType, BuiltinID))
-      return true;
-
-    if ((getSMEState(BuiltinID) & ArmZAMask) && !hasArmZAState(FD)) {
-      Diag(TheCall->getBeginLoc(),
-           diag::err_attribute_arm_za_builtin_no_za_state)
-          << TheCall->getSourceRange();
-      return true;
-    }
-
-    if ((getSMEState(BuiltinID) & ArmZT0Mask) && !hasArmZT0State(FD)) {
-      Diag(TheCall->getBeginLoc(),
-           diag::err_attribute_arm_zt0_builtin_no_zt0_state)
-          << TheCall->getSourceRange();
-      return true;
-    }
-  }
-
-  // Range check SME intrinsics that take immediate values.
-  SmallVector<std::tuple<int, int, int>, 3> ImmChecks;
-
-  switch (BuiltinID) {
-  default:
-    return false;
-#define GET_SME_IMMEDIATE_CHECK
-#include "clang/Basic/arm_sme_sema_rangechecks.inc"
-#undef GET_SME_IMMEDIATE_CHECK
-  }
-
-  return PerformSVEImmChecks(TheCall, ImmChecks);
-}
-
 bool SemaARM::CheckSVEBuiltinFunctionCall(unsigned BuiltinID,
                                           CallExpr *TheCall) {
-  if (const FunctionDecl *FD =
-          SemaRef.getCurFunctionDecl(/*AllowLambda=*/true)) {
-    std::optional<ArmStreamingType> BuiltinType;
-
-    switch (BuiltinID) {
-#define GET_SVE_STREAMING_ATTRS
-#include "clang/Basic/arm_sve_streaming_attrs.inc"
-#undef GET_SVE_STREAMING_ATTRS
-    }
-    if (BuiltinType &&
-        checkArmStreamingBuiltin(SemaRef, TheCall, FD, *BuiltinType, BuiltinID))
-      return true;
-  }
   // Range check SVE intrinsics that take immediate values.
   SmallVector<std::tuple<int, int, int>, 3> ImmChecks;
 
@@ -831,22 +662,6 @@ bool SemaARM::CheckSVEBuiltinFunctionCall(unsigned BuiltinID,
 bool SemaARM::CheckNeonBuiltinFunctionCall(const TargetInfo &TI,
                                            unsigned BuiltinID,
                                            CallExpr *TheCall) {
-  if (const FunctionDecl *FD =
-          SemaRef.getCurFunctionDecl(/*AllowLambda=*/true)) {
-    std::optional<ArmStreamingType> BuiltinType;
-
-    switch (BuiltinID) {
-    default:
-      break;
-#define GET_NEON_STREAMING_COMPAT_FLAG
-#include "clang/Basic/arm_neon.inc"
-#undef GET_NEON_STREAMING_COMPAT_FLAG
-    }
-    if (BuiltinType &&
-        checkArmStreamingBuiltin(SemaRef, TheCall, FD, *BuiltinType, BuiltinID))
-      return true;
-  }
-
   llvm::APSInt Result;
   uint64_t mask = 0;
   int TV = -1;
@@ -1150,9 +965,6 @@ bool SemaARM::CheckAArch64BuiltinFunctionCall(const TargetInfo &TI,
   if (CheckSVEBuiltinFunctionCall(BuiltinID, TheCall))
     return true;
 
-  if (CheckSMEBuiltinFunctionCall(BuiltinID, TheCall))
-    return true;
-
   if (BuiltinID == AArch64::BI__arm_set_fpm_lscale)
     return checkFPMScaleIfConstant(SemaRef, TheCall, 1, 0, 127);
 
@@ -1186,11 +998,6 @@ bool SemaARM::SveAliasValid(unsigned BuiltinID, StringRef AliasName) {
          BuiltinID <= AArch64::LastSVEBuiltin;
 }
 
-bool SemaARM::SmeAliasValid(unsigned BuiltinID, StringRef AliasName) {
-  return BuiltinID >= AArch64::FirstSMEBuiltin &&
-         BuiltinID <= AArch64::LastSMEBuiltin;
-}
-
 void SemaARM::handleBuiltinAliasAttr(Decl *D, const ParsedAttr &AL) {
   ASTContext &Context = getASTContext();
   if (!AL.isArgIdent(0)) {
@@ -1204,8 +1011,7 @@ void SemaARM::handleBuiltinAliasAttr(Decl *D, const ParsedAttr &AL) {
   StringRef AliasName = cast<FunctionDecl>(D)->getIdentifier()->getName();
 
   if (!Context.getTargetInfo().getTriple().isAArch64() ||
-      (!SveAliasValid(BuiltinID, AliasName) &&
-       !SmeAliasValid(BuiltinID, AliasName))) {
+      !SveAliasValid(BuiltinID, AliasName)) {
     Diag(AL.getLoc(), diag::err_attribute_arm_builtin_alias);
     return;
   }
@@ -1213,149 +1019,10 @@ void SemaARM::handleBuiltinAliasAttr(Decl *D, const ParsedAttr &AL) {
   D->addAttr(::new (Context) ArmBuiltinAliasAttr(Context, AL, Ident));
 }
 
-static bool checkNewAttrMutualExclusion(
-    Sema &S, const ParsedAttr &AL, const FunctionProtoType *FPT,
-    FunctionType::ArmStateValue CurrentState, StringRef StateName) {
-  auto CheckForIncompatibleAttr =
-      [&](FunctionType::ArmStateValue IncompatibleState,
-          StringRef IncompatibleStateName) {
-        if (CurrentState == IncompatibleState) {
-          S.Diag(AL.getLoc(), diag::err_attributes_are_not_compatible)
-              << (std::string("'__arm_new(\"") + StateName.str() + "\")'")
-              << (std::string("'") + IncompatibleStateName.str() + "(\"" +
-                  StateName.str() + "\")'")
-              << true;
-          AL.setInvalid();
-        }
-      };
-
-  CheckForIncompatibleAttr(FunctionType::ARM_In, "__arm_in");
-  CheckForIncompatibleAttr(FunctionType::ARM_Out, "__arm_out");
-  CheckForIncompatibleAttr(FunctionType::ARM_InOut, "__arm_inout");
-  CheckForIncompatibleAttr(FunctionType::ARM_Preserves, "__arm_preserves");
-  return AL.isInvalid();
-}
-
-void SemaARM::handleNewAttr(Decl *D, const ParsedAttr &AL) {
-  if (!AL.getNumArgs()) {
-    Diag(AL.getLoc(), diag::err_missing_arm_state) << AL;
-    AL.setInvalid();
-    return;
-  }
-
-  SmallVector<StringRef, 4> NewState;
-  if (const auto *ExistingAttr = D->getAttr<ArmNewAttr>()) {
-    for (StringRef S : ExistingAttr->newArgs())
-      NewState.push_back(S);
-  }
-
-  bool HasZA = false;
-  bool HasZT0 = false;
-  for (unsigned I = 0, E = AL.getNumArgs(); I != E; ++I) {
-    StringRef StateName;
-    SourceLocation LiteralLoc;
-    if (!SemaRef.checkStringLiteralArgumentAttr(AL, I, StateName, &LiteralLoc))
-      return;
-
-    if (StateName == "za")
-      HasZA = true;
-    else if (StateName == "zt0")
-      HasZT0 = true;
-    else {
-      Diag(LiteralLoc, diag::err_unknown_arm_state) << StateName;
-      AL.setInvalid();
-      return;
-    }
-
-    if (!llvm::is_contained(NewState, StateName)) // Avoid adding duplicates.
-      NewState.push_back(StateName);
-  }
-
-  if (auto *FPT = dyn_cast<FunctionProtoType>(D->getFunctionType())) {
-    FunctionType::ArmStateValue ZAState =
-        FunctionType::getArmZAState(FPT->getAArch64SMEAttributes());
-    if (HasZA && ZAState != FunctionType::ARM_None &&
-        checkNewAttrMutualExclusion(SemaRef, AL, FPT, ZAState, "za"))
-      return;
-    FunctionType::ArmStateValue ZT0State =
-        FunctionType::getArmZT0State(FPT->getAArch64SMEAttributes());
-    if (HasZT0 && ZT0State != FunctionType::ARM_None &&
-        checkNewAttrMutualExclusion(SemaRef, AL, FPT, ZT0State, "zt0"))
-      return;
-  }
-
-  D->dropAttr<ArmNewAttr>();
-  D->addAttr(::new (getASTContext()) ArmNewAttr(
-      getASTContext(), AL, NewState.data(), NewState.size()));
-}
-
-// Check if the function definition uses any AArch64 SME features without
-// having the '+sme' feature enabled and warn user if sme locally streaming
-// function returns or uses arguments with VL-based types.
-void SemaARM::CheckSMEFunctionDefAttributes(const FunctionDecl *FD) {
-  const auto *Attr = FD->getAttr<ArmNewAttr>();
-  bool UsesSM = FD->hasAttr<ArmLocallyStreamingAttr>();
-  bool UsesZA = Attr && Attr->isNewZA();
-  bool UsesZT0 = Attr && Attr->isNewZT0();
-
-  if (UsesZA || UsesZT0) {
-    if (const auto *FPT = FD->getType()->getAs<FunctionProtoType>()) {
-      FunctionProtoType::ExtProtoInfo EPI = FPT->getExtProtoInfo();
-      if (EPI.AArch64SMEAttributes & FunctionType::SME_AgnosticZAStateMask)
-        Diag(FD->getLocation(), diag::err_sme_unsupported_agnostic_new);
-    }
-  }
-
-  if (FD->hasAttr<ArmLocallyStreamingAttr>()) {
-    if (FD->getReturnType()->isSizelessVectorType())
-      Diag(FD->getLocation(),
-           diag::warn_sme_locally_streaming_has_vl_args_returns)
-          << /*IsArg=*/false;
-    if (llvm::any_of(FD->parameters(), [](ParmVarDecl *P) {
-          return P->getOriginalType()->isSizelessVectorType();
-        }))
-      Diag(FD->getLocation(),
-           diag::warn_sme_locally_streaming_has_vl_args_returns)
-          << /*IsArg=*/true;
-  }
-  if (const auto *FPT = FD->getType()->getAs<FunctionProtoType>()) {
-    FunctionProtoType::ExtProtoInfo EPI = FPT->getExtProtoInfo();
-    UsesSM |= EPI.AArch64SMEAttributes & FunctionType::SME_PStateSMEnabledMask;
-    UsesZA |= FunctionType::getArmZAState(EPI.AArch64SMEAttributes) !=
-              FunctionType::ARM_None;
-    UsesZT0 |= FunctionType::getArmZT0State(EPI.AArch64SMEAttributes) !=
-               FunctionType::ARM_None;
-  }
-
-  ASTContext &Context = getASTContext();
-  if (UsesSM || UsesZA) {
-    llvm::StringMap<bool> FeatureMap;
-    Context.getFunctionFeatureMap(FeatureMap, FD);
-    if (!FeatureMap.contains("sme")) {
-      if (UsesSM)
-        Diag(FD->getLocation(),
-             diag::err_sme_definition_using_sm_in_non_sme_target);
-      else
-        Diag(FD->getLocation(),
-             diag::err_sme_definition_using_za_in_non_sme_target);
-    }
-  }
-  if (UsesZT0) {
-    llvm::StringMap<bool> FeatureMap;
-    Context.getFunctionFeatureMap(FeatureMap, FD);
-    if (!FeatureMap.contains("sme2")) {
-      Diag(FD->getLocation(),
-           diag::err_sme_definition_using_zt0_in_non_sme2_target);
-    }
-  }
-}
-
 /// getSVETypeSize - Return SVE vector or predicate register size.
-static uint64_t getSVETypeSize(ASTContext &Context, const BuiltinType *Ty,
-                               bool IsStreaming) {
+static uint64_t getSVETypeSize(ASTContext &Context, const BuiltinType *Ty) {
   assert(Ty->isSveVLSBuiltinType() && "Invalid SVE Type");
-  uint64_t VScale = IsStreaming ? Context.getLangOpts().VScaleStreamingMin
-                                : Context.getLangOpts().VScaleMin;
+  uint64_t VScale = Context.getLangOpts().VScaleMin;
   if (Ty->getKind() == BuiltinType::SveBool ||
       Ty->getKind() == BuiltinType::SveCount)
     return (VScale * 128) / Context.getCharWidth();
@@ -1363,23 +1030,6 @@ static uint64_t getSVETypeSize(ASTContext &Context, const BuiltinType *Ty,
 }
 
 bool SemaARM::areCompatibleSveTypes(QualType FirstType, QualType SecondType) {
-  bool IsStreaming = false;
-  if (getLangOpts().VScaleMin != getLangOpts().VScaleStreamingMin ||
-      getLangOpts().VScaleMax != getLangOpts().VScaleStreamingMax) {
-    if (const FunctionDecl *FD =
-            SemaRef.getCurFunctionDecl(/*AllowLambda=*/true)) {
-      // For streaming-compatible functions, we don't know vector length.
-      if (const auto *T = FD->getType()->getAs<FunctionProtoType>()) {
-        if (T->getAArch64SMEAttributes() &
-            FunctionType::SME_PStateSMCompatibleMask)
-          return false;
-      }
-
-      if (IsArmStreamingFunction(FD, /*IncludeLocallyStreaming=*/true))
-        IsStreaming = true;
-    }
-  }
-
   auto IsValidCast = [&](QualType FirstType, QualType SecondType) {
     const auto *BT = FirstType->getAs<BuiltinType>();
     if (!BT || !BT->isSveVLSBuiltinType())
@@ -1401,8 +1051,7 @@ bool SemaARM::areCompatibleSveTypes(QualType FirstType, QualType SecondType) {
              BT->getKind() != BuiltinType::SveBool;
 
     if (VT->getVectorKind() == VectorKind::Generic)
-      return Context.getTypeSize(SecondType) ==
-                 getSVETypeSize(Context, BT, IsStreaming) &&
+      return Context.getTypeSize(SecondType) == getSVETypeSize(Context, BT) &&
              Context.hasSameType(
                  VT->getElementType(),
                  Context.getBuiltinVectorTypeInfo(BT).ElementType);
@@ -1416,22 +1065,6 @@ bool SemaARM::areCompatibleSveTypes(QualType FirstType, QualType SecondType) {
 
 bool SemaARM::areLaxCompatibleSveTypes(QualType FirstType,
                                        QualType SecondType) {
-  bool IsStreaming = false;
-  if (getLangOpts().VScaleMin != getLangOpts().VScaleStreamingMin ||
-      getLangOpts().VScaleMax != getLangOpts().VScaleStreamingMax) {
-    if (const FunctionDecl *FD =
-            SemaRef.getCurFunctionDecl(/*AllowLambda=*/true)) {
-      // For streaming-compatible functions, we don't know vector length.
-      if (const auto *T = FD->getType()->getAs<FunctionProtoType>())
-        if (T->getAArch64SMEAttributes() &
-            FunctionType::SME_PStateSMCompatibleMask)
-          return false;
-
-      if (IsArmStreamingFunction(FD, /*IncludeLocallyStreaming=*/true))
-        IsStreaming = true;
-    }
-  }
-
   auto IsLaxCompatible = [&](QualType FirstType, QualType SecondType) {
     const auto *BT = FirstType->getAs<BuiltinType>();
     if (!BT || !BT->isSveVLSBuiltinType())
@@ -1456,8 +1089,7 @@ bool SemaARM::areLaxCompatibleSveTypes(QualType FirstType,
       // ACLE Spec Version 00bet6, 3.7.3.2. Behavior common to vectors and
       // predicates.
       if (VecTy->getVectorKind() == VectorKind::Generic &&
-          Context.getTypeSize(SecondType) !=
-              getSVETypeSize(Context, BT, IsStreaming))
+          Context.getTypeSize(SecondType) != getSVETypeSize(Context, BT))
         return false;
 
       // If -flax-vector-conversions=all is specified, the types are
@@ -1618,7 +1250,6 @@ bool SemaARM::checkTargetClonesAttr(
 }
 
 bool SemaARM::checkSVETypeSupport(QualType Ty, SourceLocation Loc,
-                                  const FunctionDecl *FD,
                                   const llvm::StringMap<bool> &FeatureMap) {
   if (!Ty->isSVESizelessBuiltinType())
     return false;
@@ -1626,15 +1257,6 @@ bool SemaARM::checkSVETypeSupport(QualType Ty, SourceLocation Loc,
   if (FeatureMap.lookup("sve"))
     return false;
 
-  // No SVE environment available.
-  if (!FeatureMap.lookup("sme"))
-    return Diag(Loc, diag::err_sve_vector_in_non_sve_target) << Ty;
-
-  // SVE environment only available to streaming functions.
-  if (FD && !FD->getType().isNull() &&
-      !IsArmStreamingFunction(FD, /*IncludeLocallyStreaming=*/true))
-    return Diag(Loc, diag::err_sve_vector_in_non_streaming_function) << Ty;
-
-  return false;
+  return Diag(Loc, diag::err_sve_vector_in_non_sve_target) << Ty;
 }
 } // namespace clang

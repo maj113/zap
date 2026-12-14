@@ -510,98 +510,6 @@ static bool isAddSub2RegAndConstOnePair(const MachineInstr *FirstMI,
   return false;
 }
 
-// Checks whether RegMO's class is Class, or a subclass of it. Supports both
-// physical and virtual registers.
-static bool isRegInClass(const MachineOperand &RegMO,
-                         const TargetRegisterClass &Class,
-                         const MachineRegisterInfo &MRI) {
-  Register Reg = RegMO.getReg();
-  if (Reg.isVirtual())
-    return Class.hasSubClassEq(MRI.getRegClass(Reg));
-  return Class.contains(Reg.asMCReg());
-}
-
-// Checks whether MI defines any register whose class is any of Classes, or a
-// subclass of them. Supports both physical and virtual registers.
-static bool
-definesRegInClass(const MachineInstr &MI,
-                  const ArrayRef<const TargetRegisterClass *> Classes) {
-  const MachineRegisterInfo &MRI = MI.getMF()->getRegInfo();
-  return llvm::any_of(MI.all_defs(), [&](const MachineOperand &MO) {
-    return llvm::any_of(Classes, [&](const TargetRegisterClass *Class) {
-      return isRegInClass(MO, *Class, MRI);
-    });
-  });
-}
-
-// Checks whether MI reads/uses any register whose class is any of Classes, or a
-// subclass of them. Supports both physical and virtual registers.
-static bool
-readsRegInClass(const MachineInstr &MI,
-                const ArrayRef<const TargetRegisterClass *> Classes) {
-  const MachineRegisterInfo &MRI = MI.getMF()->getRegInfo();
-  return llvm::any_of(MI.all_uses(), [&](const MachineOperand &MO) {
-    return llvm::any_of(Classes, [&](const TargetRegisterClass *Class) {
-      return isRegInClass(MO, *Class, MRI);
-    });
-  });
-}
-
-static bool isFusableAppleSMEComputeOp(const MachineInstr &MI,
-                                       const TargetInstrInfo &TII,
-                                       const TargetRegisterInfo *TRI) {
-  const bool ReadOrWriteZA = MI.readsRegister(AArch64::ZA, TRI) ||
-                             MI.definesRegister(AArch64::ZA, TRI);
-
-  // (read/write ZA or read/write Z)
-  if (!ReadOrWriteZA &&
-      !definesRegInClass(MI, {&AArch64::ZPRRegClass, &AArch64::ZPR2RegClass,
-                              &AArch64::ZPR3RegClass, &AArch64::ZPR4RegClass}))
-    return false;
-
-  // (NOT load/store)
-  if (MI.mayLoad() || MI.mayStore())
-    return false;
-
-  // (NOT write P)
-  if (definesRegInClass(MI, {&AArch64::PPRRegClass, &AArch64::PPR2RegClass}))
-    return false;
-
-  // (NOT write GPR)
-  const bool WriteGPR =
-      definesRegInClass(MI, {&AArch64::GPR32RegClass, &AArch64::GPR64RegClass});
-  if (WriteGPR)
-    return false;
-
-  // (NOT read/write NZCV)
-  if (MI.readsRegister(AArch64::NZCV, TRI) ||
-      MI.definesRegister(AArch64::NZCV, TRI))
-    return false;
-
-  const bool ReadGPR =
-      readsRegInClass(MI, {&AArch64::GPR32RegClass, &AArch64::GPR64RegClass});
-
-  // ( (NOT read GPR) or read/write ZA )
-  if (ReadGPR && !ReadOrWriteZA)
-    return false;
-
-  return true;
-}
-
-static bool isAppleSMEComputePair(const MachineInstr *FirstMI,
-                                  const MachineInstr &SecondMI,
-                                  const TargetInstrInfo &TII,
-                                  const TargetRegisterInfo *TRI) {
-  if (!isFusableAppleSMEComputeOp(SecondMI, TII, TRI))
-    return false;
-  // Assume the 1st instr to be a wildcard if it is unspecified.
-  if (FirstMI == nullptr)
-    return true;
-  if (isFusableAppleSMEComputeOp(*FirstMI, TII, TRI))
-    return true;
-  return false;
-}
-
 // Floating-point minimum or maximum, scalar (H/S/D) or vector (Vd).
 static bool isFMinFMax(unsigned Opcode) {
   switch (Opcode) {
@@ -652,17 +560,10 @@ static bool shouldScheduleAdjacent(const TargetInstrInfo &TII,
                                    const MachineInstr *FirstMI,
                                    const MachineInstr &SecondMI,
                                    const SDep *Dep) {
-  const AArch64Subtarget &ST = static_cast<const AArch64Subtarget&>(TSI);
-  const TargetRegisterInfo *TRI = TSI.getRegisterInfo();
+  const AArch64Subtarget &ST = static_cast<const AArch64Subtarget &>(TSI);
 
   // All checking functions assume that the 1st instr is a wildcard if it is
   // unspecified.
-
-  // FuseAppleSMECompute does not require a specific dependency kind
-  if (ST.hasFuseAppleSMECompute() &&
-      isAppleSMEComputePair(FirstMI, SecondMI, TII, TRI)) {
-    return true;
-  }
 
   // All the other fusions require RAW dependency
   if (isNonDataDep(Dep))

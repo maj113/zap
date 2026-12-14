@@ -83,14 +83,8 @@ public:
       : BaseT(TM, F.getDataLayout()), ST(TM->getSubtargetImpl(F)),
         TLI(ST->getTargetLowering()) {}
 
-  bool areInlineCompatible(const Function *Caller,
-                           const Function *Callee) const override;
-
   bool areTypesABICompatible(const Function *Caller, const Function *Callee,
                              ArrayRef<Type *> Types) const override;
-
-  unsigned getInlineCallPenalty(const Function *F, const CallBase &Call,
-                                unsigned DefaultCallPenalty) const override;
 
   APInt getFeatureMask(const Function &F) const override;
   APInt getPriorityMask(const Function &F) const override;
@@ -323,7 +317,7 @@ public:
   }
 
   bool isLegalMaskedLoadStore(Type *DataType, Align Alignment) const {
-    if (!ST->isSVEorStreamingSVEAvailable())
+    if (!ST->hasSVE())
       return false;
 
     // Type legalization cannot scalarize the data of a masked load/store.
@@ -353,9 +347,9 @@ public:
     if (is_contained({32u, 64u}, Ty->getScalarSizeInBits()))
       return true;
 
-    // 8-bit and 16-bit types require +sve2p2 or +sme2p2.
+    // 8-bit and 16-bit types require +sve2p2.
     if (is_contained({8u, 16u}, Ty->getScalarSizeInBits()))
-      return ST->hasSVE2p2() || ST->hasSME2p2();
+      return ST->hasSVE2p2();
 
     return false;
   }
@@ -364,7 +358,7 @@ public:
                                   Align Alignment) const override;
 
   bool isLegalMaskedGatherScatter(Type *DataType) const {
-    if (!ST->isSVEAvailable())
+    if (!ST->hasSVE())
       return false;
 
     // For fixed vectors, scalarize if not using SVE for them.
@@ -480,9 +474,7 @@ public:
 
   bool preferTailFoldingOverEpilogue(TailFoldingInfo *TFI) const override;
 
-  bool supportsScalableVectors() const override {
-    return ST->isSVEorStreamingSVEAvailable();
-  }
+  bool supportsScalableVectors() const override { return ST->hasSVE(); }
 
   bool enableScalableVectorization() const override;
 
@@ -569,9 +561,6 @@ public:
     return ST->enableAggressiveInterleaving();
   }
   /// @}
-
-  bool hasPossibleIncompatibleOps(const Function *F, bool ConsiderZA,
-                                  bool ConsiderZT, bool ConsiderSM) const;
 };
 
 } // end namespace llvm

@@ -7114,14 +7114,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
     S.ARM().handleBuiltinAliasAttr(D, AL);
     break;
 
-  case ParsedAttr::AT_ArmLocallyStreaming:
-    handleSimpleAttribute<ArmLocallyStreamingAttr>(S, D, AL);
-    break;
-
-  case ParsedAttr::AT_ArmNew:
-    S.ARM().handleNewAttr(D, AL);
-    break;
-
   case ParsedAttr::AT_AcquireHandle:
     handleAcquireHandleAttr(S, D, AL);
     break;

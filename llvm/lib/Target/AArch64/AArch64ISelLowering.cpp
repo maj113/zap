@@ -16,7 +16,6 @@
 #include "AArch64MachineFunctionInfo.h"
 #include "AArch64PerfectShuffle.h"
 #include "AArch64RegisterInfo.h"
-#include "AArch64SMEAttributes.h"
 #include "AArch64Subtarget.h"
 #include "AArch64TargetMachine.h"
 #include "MCTargetDesc/AArch64AddressingModes.h"
@@ -412,7 +411,7 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
     addQRType(MVT::v8bf16);
   }
 
-  if (Subtarget->isSVEorStreamingSVEAvailable()) {
+  if (Subtarget->hasSVE()) {
     // Add legal sve predicate types
     addRegisterClass(MVT::nxv1i1, &AArch64::PPRRegClass);
     addRegisterClass(MVT::nxv2i1, &AArch64::PPRRegClass);
@@ -1076,8 +1075,7 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
   setTargetDAGCombine({ISD::ADD, ISD::ABS, ISD::SUB, ISD::XOR, ISD::SINT_TO_FP,
                        ISD::UINT_TO_FP});
 
-  setTargetDAGCombine({ISD::FP_TO_SINT, ISD::FP_TO_UINT, ISD::FP_TO_SINT_SAT,
-                       ISD::FP_TO_UINT_SAT, ISD::FADD});
+  setTargetDAGCombine(ISD::FADD);
 
   // Try and combine setcc/select_cc with csel and bool-vector bitcasts.
   setTargetDAGCombine(ISD::SETCC);
@@ -1128,7 +1126,7 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
   setTargetDAGCombine(ISD::VECTOR_DEINTERLEAVE);
   setTargetDAGCombine(ISD::CTPOP);
 
-  if (Subtarget->isSVEorStreamingSVEAvailable())
+  if (Subtarget->hasSVE())
     setTargetDAGCombine(ISD::BITCAST);
 
   // In case of strict alignment, avoid an excessive number of byte wide stores.
@@ -1178,10 +1176,8 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
   setMaxDivRemBitWidthSupported(128);
 
   setOperationAction(ISD::INTRINSIC_WO_CHAIN, MVT::Other, Custom);
-  if (Subtarget->hasSME())
-    setOperationAction(ISD::INTRINSIC_WO_CHAIN, MVT::i1, Custom);
 
-  if (Subtarget->isNeonAvailable()) {
+  if (Subtarget->hasNEON()) {
     // FIXME: v1f64 shouldn't be legal if we can avoid it, because it leads to
     // silliness like this:
     // clang-format off
@@ -1531,9 +1527,7 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
 
   setOperationAction(ISD::INTRINSIC_W_CHAIN, MVT::Other, Custom);
 
-  // FIXME: Move lowering for more nodes here if those are common between
-  // SVE and SME.
-  if (Subtarget->isSVEorStreamingSVEAvailable()) {
+  if (Subtarget->hasSVE()) {
     for (auto VT :
          {MVT::nxv16i1, MVT::nxv8i1, MVT::nxv4i1, MVT::nxv2i1, MVT::nxv1i1}) {
       setOperationAction(ISD::SPLAT_VECTOR, VT, Custom);
@@ -1550,7 +1544,7 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
       setOperationAction(ISD::MASK_BEFOREFIRST, VT, Custom);
     }
 
-    if (Subtarget->hasSVE2() && Subtarget->isSVEAvailable()) {
+    if (Subtarget->hasSVE2() && Subtarget->hasSVE()) {
       for (MVT VT : {MVT::nxv16i1, MVT::nxv8i1})
         setOperationAction(ISD::VECTOR_MATCH, VT, Custom);
 
@@ -1562,8 +1556,7 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
     setOperationAction(ISD::GET_ACTIVE_LANE_MASK, MVT::nxv1i1, Custom);
     setOperationAction(ISD::VECTOR_REVERSE, MVT::nxv1i1, Custom);
 
-    if (Subtarget->isSVEorStreamingSVEAvailable() &&
-        (Subtarget->hasSVE2p1() || Subtarget->hasSME2()))
+    if (Subtarget->hasSVE() && Subtarget->hasSVE2p1())
       setOperationAction(ISD::GET_ACTIVE_LANE_MASK, MVT::nxv32i1, Custom);
 
     for (auto VT : {MVT::v16i8, MVT::v8i8, MVT::v4i16, MVT::v2i32})
@@ -1574,7 +1567,7 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
       setOperationAction(ISD::FMA, VT, Custom);
   }
 
-  if (Subtarget->isSVEorStreamingSVEAvailable()) {
+  if (Subtarget->hasSVE()) {
     for (auto VT : {MVT::nxv16i8, MVT::nxv8i16, MVT::nxv4i32, MVT::nxv2i64}) {
       setOperationAction(ISD::BITREVERSE, VT, Custom);
       setOperationAction(ISD::BSWAP, VT, Custom);
@@ -1622,10 +1615,6 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
       setVectorInterleaveAction(
           {ISD::VECTOR_INTERLEAVE, ISD::VECTOR_DEINTERLEAVE}, {2, 3}, VT,
           Custom);
-      if (Subtarget->hasSME2() && Subtarget->isStreaming())
-        setVectorInterleaveAction(
-            {ISD::VECTOR_INTERLEAVE, ISD::VECTOR_DEINTERLEAVE}, {4}, VT,
-            Custom);
 
       setOperationAction(ISD::UMUL_LOHI, VT, Expand);
       setOperationAction(ISD::SMUL_LOHI, VT, Expand);
@@ -1651,8 +1640,7 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
       setOperationAction(ISD::SIGN_EXTEND_VECTOR_INREG, VT, Custom);
       setOperationAction(ISD::ZERO_EXTEND_VECTOR_INREG, VT, Custom);
 
-      if (Subtarget->hasSVE2() ||
-          (Subtarget->hasSME() && Subtarget->isStreaming()))
+      if (Subtarget->hasSVE2())
         // For SLI/SRI.
         setOperationAction(ISD::OR, VT, Custom);
     }
@@ -1708,7 +1696,7 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
       }
     }
 
-    // NEON doesn't support masked loads/stores, but SME and SVE do.
+    // NEON doesn't support masked loads/stores, but SVE does.
     for (auto VT :
          {MVT::v4f16, MVT::v8f16, MVT::v4bf16, MVT::v8bf16, MVT::v2f32,
           MVT::v4f32, MVT::v1f64, MVT::v2f64, MVT::v8i8, MVT::v16i8, MVT::v4i16,
@@ -1797,10 +1785,6 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
       setVectorInterleaveAction(
           {ISD::VECTOR_INTERLEAVE, ISD::VECTOR_DEINTERLEAVE}, {2, 3}, VT,
           Custom);
-      if (Subtarget->hasSME2() && Subtarget->isStreaming())
-        setVectorInterleaveAction(
-            {ISD::VECTOR_INTERLEAVE, ISD::VECTOR_DEINTERLEAVE}, {4}, VT,
-            Custom);
 
       setOperationAction(ISD::SELECT_CC, VT, Expand);
       setOperationAction({ISD::FREM, ISD::STRICT_FREM}, VT, Expand);
@@ -1865,10 +1849,6 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
       setVectorInterleaveAction(
           {ISD::VECTOR_INTERLEAVE, ISD::VECTOR_DEINTERLEAVE}, {2, 3}, VT,
           Custom);
-      if (Subtarget->hasSME2() && Subtarget->isStreaming())
-        setVectorInterleaveAction(
-            {ISD::VECTOR_INTERLEAVE, ISD::VECTOR_DEINTERLEAVE}, {4}, VT,
-            Custom);
       setOperationAction(ISD::VECTOR_SPLICE_LEFT, VT, Custom);
       setOperationAction(ISD::VECTOR_SPLICE_RIGHT, VT, Custom);
     }
@@ -1883,8 +1863,7 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
     for (auto VT : {MVT::nxv4f16, MVT::nxv2f32, MVT::nxv4bf16})
       setOperationAction(ISD::VECTOR_REPEAT, VT, Custom);
 
-    if (Subtarget->hasSVEB16B16() &&
-        Subtarget->isNonStreamingSVEorSME2Available()) {
+    if (Subtarget->hasSVEB16B16() && Subtarget->hasSVE()) {
       // Note: Use SVE for bfloat16 operations when +sve-b16b16 is available.
       for (auto VT : {MVT::nxv2bf16, MVT::nxv4bf16, MVT::nxv8bf16}) {
         setOperationAction({ISD::FADD, ISD::STRICT_FADD}, VT, Custom);
@@ -1938,8 +1917,7 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
       setOperationPromotedToType(Opcode, MVT::nxv8bf16, MVT::nxv8f32);
     }
 
-    if (!Subtarget->hasSVEB16B16() ||
-        !Subtarget->isNonStreamingSVEorSME2Available()) {
+    if (!Subtarget->hasSVEB16B16() || !Subtarget->hasSVE()) {
       for (MVT VT : {MVT::nxv2bf16, MVT::nxv4bf16, MVT::nxv8bf16}) {
         MVT PromotedVT = VT.changeVectorElementType(MVT::f32);
         setOperationPromotedToType({ISD::FADD, ISD::STRICT_FADD}, VT,
@@ -1963,7 +1941,7 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
         setOperationPromotedToType(ISD::STRICT_FMUL, VT, PromotedVT);
       }
 
-      if (Subtarget->hasBF16() && Subtarget->isNeonAvailable())
+      if (Subtarget->hasBF16() && Subtarget->hasNEON())
         setOperationAction(ISD::FMUL, MVT::v8bf16, Custom);
     }
 
@@ -2006,12 +1984,12 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
     if (Subtarget->useSVEForFixedLengthVectors()) {
       for (MVT VT : MVT::integer_fixedlen_vector_valuetypes()) {
         if (useSVEForFixedLengthVectorVT(
-                VT, /*OverrideNEON=*/!Subtarget->isNeonAvailable()))
+                VT, /*OverrideNEON=*/!Subtarget->hasNEON()))
           addTypeForFixedLengthSVE(VT);
       }
       for (MVT VT : MVT::fp_fixedlen_vector_valuetypes()) {
         if (useSVEForFixedLengthVectorVT(
-                VT, /*OverrideNEON=*/!Subtarget->isNeonAvailable()))
+                VT, /*OverrideNEON=*/!Subtarget->hasNEON()))
           addTypeForFixedLengthSVE(VT);
       }
 
@@ -2076,39 +2054,10 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
       setOperationAction({ISD::INTRINSIC_WO_CHAIN, ISD::CTTZ_ELTS,
                           ISD::CTTZ_ELTS_ZERO_POISON, ISD::EXTRACT_SUBVECTOR},
                          VT, Custom);
-
-    // Without SubReg Liveness the multi-vector instructions can introduce
-    // unnecessary COPY and/or MOVPFRX instructions.
-    if (Subtarget->enableSubRegLiveness() &&
-        (Subtarget->hasSVE2p1() ||
-         (Subtarget->hasSME2() && Subtarget->isStreaming()))) {
-
-      for (unsigned Opcode : {ISD::LOAD, ISD::STORE}) {
-        // 2x multi-vector load/stores
-        setOperationAction(Opcode, MVT::nxv32i8, Custom);
-        setOperationAction(Opcode, MVT::nxv16i16, Custom);
-        setOperationAction(Opcode, MVT::nxv8i32, Custom);
-        setOperationAction(Opcode, MVT::nxv4i64, Custom);
-        setOperationAction(Opcode, MVT::nxv16f16, Custom);
-        setOperationAction(Opcode, MVT::nxv8f32, Custom);
-        setOperationAction(Opcode, MVT::nxv4f64, Custom);
-        setOperationAction(Opcode, MVT::nxv16bf16, Custom);
-
-        // 4x multi-vector load/stores
-        setOperationAction(Opcode, MVT::nxv64i8, Custom);
-        setOperationAction(Opcode, MVT::nxv32i16, Custom);
-        setOperationAction(Opcode, MVT::nxv16i32, Custom);
-        setOperationAction(Opcode, MVT::nxv8i64, Custom);
-        setOperationAction(Opcode, MVT::nxv32f16, Custom);
-        setOperationAction(Opcode, MVT::nxv16f32, Custom);
-        setOperationAction(Opcode, MVT::nxv8f64, Custom);
-        setOperationAction(Opcode, MVT::nxv32bf16, Custom);
-      }
-    }
   }
 
   // Handle partial reduction operations
-  if (Subtarget->isSVEorStreamingSVEAvailable()) {
+  if (Subtarget->hasSVE()) {
     // Mark known legal pairs as 'Legal' (these will expand to UDOT or SDOT).
     // Other pairs will default to 'Expand'.
     static const unsigned MLAOps[] = {ISD::PARTIAL_REDUCE_SMLA,
@@ -2125,7 +2074,7 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
                                 MVT::nxv16i8, Custom);
     }
 
-    if (Subtarget->hasSVE2() || Subtarget->hasSME()) {
+    if (Subtarget->hasSVE2()) {
       // Wide add types
       setPartialReduceMLAAction(MLAOps, MVT::nxv2i64, MVT::nxv4i32, Legal);
       setPartialReduceMLAAction(MLAOps, MVT::nxv4i32, MVT::nxv8i16, Legal);
@@ -2139,7 +2088,7 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
 
       // We can use SVE2p1 fdot or SVE2 fmlalb/t to emulate the fixed-length
       // variant (unless NEON fdot is natively available).
-      if (!Subtarget->isNeonAvailable() ||
+      if (!Subtarget->hasNEON() ||
           (!Subtarget->hasF16F32DOT() && !Subtarget->hasFP16FML())) {
         setPartialReduceMLAAction(ISD::PARTIAL_REDUCE_FMLA, MVT::v4f32,
                                   MVT::v8f16, Custom);
@@ -2163,8 +2112,7 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
     setOperationAction(ISD::CLMUL, MVT::nxv2i64, Custom);
   }
 
-  if (Subtarget->isSVEAvailable() ||
-      (Subtarget->isSVEorStreamingSVEAvailable() && Subtarget->hasSME2p2())) {
+  if (Subtarget->hasSVE()) {
     // We can lower types that have <vscale x {2|4}> elements to compact.
     for (auto VT :
          {MVT::nxv4i32, MVT::nxv2i64, MVT::nxv2f32, MVT::nxv4f32, MVT::nxv2f64})
@@ -2202,8 +2150,8 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
     setOperationPromotedToType(ISD::VECTOR_COMPRESS, MVT::nxv2i16,
                                MVT::nxv2i64);
 
-    if (Subtarget->hasSVE2p2() || Subtarget->hasSME2p2()) {
-      // With +sve2p2/+sme2p2 the full range of vector types are supported.
+    if (Subtarget->hasSVE2p2()) {
+      // With +sve2p2 the full range of vector types are supported.
       for (auto VT :
            {MVT::nxv16i8, MVT::nxv8i16, MVT::nxv8f16, MVT::nxv8bf16}) {
         // Use custom lowering for MSTORE so we can handle compressstore (using
@@ -2225,8 +2173,7 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
   }
 
   // Handle non-aliasing elements mask
-  if (Subtarget->hasSVE2() ||
-      (Subtarget->hasSME() && Subtarget->isStreaming())) {
+  if (Subtarget->hasSVE2()) {
     // FIXME: Support wider fixed-length types when msve-vector-bits is used.
     for (auto VT : {MVT::v2i32, MVT::v4i16, MVT::v8i8, MVT::v16i8}) {
       setOperationAction(ISD::LOOP_DEPENDENCE_RAW_MASK, VT, Custom);
@@ -2238,8 +2185,8 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
     }
   }
 
-  // Handle operations that are only available in non-streaming SVE mode.
-  if (Subtarget->isSVEAvailable()) {
+  // Handle further SVE operations.
+  if (Subtarget->hasSVE()) {
     for (auto VT : {MVT::nxv16i8,  MVT::nxv8i16, MVT::nxv4i32,  MVT::nxv2i64,
                     MVT::nxv2f16,  MVT::nxv4f16, MVT::nxv8f16,  MVT::nxv2f32,
                     MVT::nxv4f32,  MVT::nxv2f64, MVT::nxv2bf16, MVT::nxv4bf16,
@@ -2312,7 +2259,7 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
       setOperationAction(Op, MVT::bf16, Promote);
   }
 
-  // These are always legal regardless of SVE streaming-mode.
+  // These are always legal.
   setOperationAction(ISD::SCALAR_TO_VECTOR, MVT::v1f64, Legal);
   setOperationPromotedToType(ISD::STORE, MVT::v1f64, MVT::f64);
 }
@@ -2464,8 +2411,7 @@ void AArch64TargetLowering::addTypeForNEON(MVT VT) {
 
 bool AArch64TargetLowering::shouldExpandGetActiveLaneMask(EVT ResVT,
                                                           EVT OpVT) const {
-  if (!Subtarget->isSVEorStreamingSVEAvailable() &&
-      ResVT.isFixedLengthVector()) {
+  if (!Subtarget->hasSVE() && ResVT.isFixedLengthVector()) {
     // Without SVE support only allow promotable result types.
     if (!is_contained({2u, 4u, 8u, 16u}, ResVT.getVectorNumElements()))
       return true;
@@ -2533,7 +2479,7 @@ void AArch64TargetLowering::addTypeForFixedLengthSVE(MVT VT) {
   }
 
   bool PreferNEON = VT.is64BitVector() || VT.is128BitVector();
-  bool PreferSVE = !PreferNEON && Subtarget->isSVEAvailable();
+  bool PreferSVE = !PreferNEON && Subtarget->hasSVE();
 
   static const unsigned MLAOps[] = {ISD::PARTIAL_REDUCE_SMLA,
                                     ISD::PARTIAL_REDUCE_UMLA};
@@ -2673,13 +2619,13 @@ void AArch64TargetLowering::addTypeForFixedLengthSVE(MVT VT) {
 
 void AArch64TargetLowering::addDRType(MVT VT) {
   addRegisterClass(VT, &AArch64::FPR64RegClass);
-  if (Subtarget->isNeonAvailable())
+  if (Subtarget->hasNEON())
     addTypeForNEON(VT);
 }
 
 void AArch64TargetLowering::addQRType(MVT VT) {
   addRegisterClass(VT, &AArch64::FPR128RegClass);
-  if (Subtarget->isNeonAvailable())
+  if (Subtarget->hasNEON())
     addTypeForNEON(VT);
 }
 
@@ -3189,14 +3135,6 @@ AArch64TargetLowering::EmitF128CSEL(MachineInstr &MI,
   return EndBB;
 }
 
-MachineBasicBlock *AArch64TargetLowering::EmitLoweredCatchRet(
-       MachineInstr &MI, MachineBasicBlock *BB) const {
-  assert(!isAsynchronousEHPersonality(classifyEHPersonality(
-             BB->getParent()->getFunction().getPersonalityFn())) &&
-         "SEH does not use catchret!");
-  return BB;
-}
-
 MachineBasicBlock *
 AArch64TargetLowering::EmitLoweredSetFpmr(MachineInstr &MI,
                                           MachineBasicBlock *MBB) const {
@@ -3224,194 +3162,6 @@ AArch64TargetLowering::EmitDynamicProbedAlloc(MachineInstr &MI,
 
   MI.eraseFromParent();
   return NextInst->getParent();
-}
-
-MachineBasicBlock *
-AArch64TargetLowering::EmitCheckMatchingVL(MachineInstr &MI,
-                                           MachineBasicBlock *MBB) const {
-  MachineFunction *MF = MBB->getParent();
-  MachineRegisterInfo &MRI = MF->getRegInfo();
-
-  const TargetRegisterClass *RC_GPR = &AArch64::GPR64RegClass;
-  const TargetRegisterClass *RC_GPRsp = &AArch64::GPR64spRegClass;
-
-  Register RegVL_GPR = MRI.createVirtualRegister(RC_GPR);
-  Register RegVL_GPRsp = MRI.createVirtualRegister(RC_GPRsp); // for ADDSVL src
-  Register RegSVL_GPR = MRI.createVirtualRegister(RC_GPR);
-  Register RegSVL_GPRsp = MRI.createVirtualRegister(RC_GPRsp); // for ADDSVL dst
-
-  const TargetInstrInfo *TII = Subtarget->getInstrInfo();
-  DebugLoc DL = MI.getDebugLoc();
-
-  // RDVL requires GPR64, ADDSVL requires GPR64sp
-  // We need to insert COPY instructions, these will later be removed by the
-  // RegisterCoalescer
-  BuildMI(*MBB, MI, DL, TII->get(AArch64::RDVLI_XI), RegVL_GPR).addImm(1);
-  BuildMI(*MBB, MI, DL, TII->get(TargetOpcode::COPY), RegVL_GPRsp)
-      .addReg(RegVL_GPR);
-
-  BuildMI(*MBB, MI, DL, TII->get(AArch64::ADDSVL_XXI), RegSVL_GPRsp)
-      .addReg(RegVL_GPRsp)
-      .addImm(-1);
-  BuildMI(*MBB, MI, DL, TII->get(TargetOpcode::COPY), RegSVL_GPR)
-      .addReg(RegSVL_GPRsp);
-
-  const BasicBlock *LLVM_BB = MBB->getBasicBlock();
-  MachineFunction::iterator It = ++MBB->getIterator();
-  MachineBasicBlock *TrapBB = MF->CreateMachineBasicBlock(LLVM_BB);
-  MachineBasicBlock *PassBB = MF->CreateMachineBasicBlock(LLVM_BB);
-  MF->insert(It, TrapBB);
-  MF->insert(It, PassBB);
-
-  // Continue if vector lengths match
-  BuildMI(*MBB, MI, DL, TII->get(AArch64::CBZX))
-      .addReg(RegSVL_GPR)
-      .addMBB(PassBB);
-
-  // Transfer rest of current BB to PassBB
-  PassBB->splice(PassBB->begin(), MBB,
-                 std::next(MachineBasicBlock::iterator(MI)), MBB->end());
-  PassBB->transferSuccessorsAndUpdatePHIs(MBB);
-
-  // Trap if vector lengths mismatch
-  BuildMI(TrapBB, DL, TII->get(AArch64::BRK)).addImm(1);
-
-  MBB->addSuccessor(TrapBB);
-  MBB->addSuccessor(PassBB);
-
-  MI.eraseFromParent();
-  return PassBB;
-}
-
-MachineBasicBlock *
-AArch64TargetLowering::EmitTileLoad(unsigned Opc, unsigned BaseReg,
-                                    MachineInstr &MI,
-                                    MachineBasicBlock *BB) const {
-  const TargetInstrInfo *TII = Subtarget->getInstrInfo();
-  MachineInstrBuilder MIB = BuildMI(*BB, MI, MI.getDebugLoc(), TII->get(Opc));
-
-  MIB.addReg(BaseReg + MI.getOperand(0).getImm(), RegState::Define);
-  MIB.add(MI.getOperand(1)); // slice index register
-  MIB.add(MI.getOperand(2)); // slice index offset
-  MIB.add(MI.getOperand(3)); // pg
-  MIB.add(MI.getOperand(4)); // base
-  MIB.add(MI.getOperand(5)); // offset
-
-  MI.eraseFromParent(); // The pseudo is gone now.
-  return BB;
-}
-
-MachineBasicBlock *
-AArch64TargetLowering::EmitFill(MachineInstr &MI, MachineBasicBlock *BB) const {
-  const TargetInstrInfo *TII = Subtarget->getInstrInfo();
-  MachineInstrBuilder MIB =
-      BuildMI(*BB, MI, MI.getDebugLoc(), TII->get(AArch64::LDR_ZA));
-
-  MIB.addReg(AArch64::ZA, RegState::Define);
-  MIB.add(MI.getOperand(0)); // Vector select register
-  MIB.add(MI.getOperand(1)); // Vector select offset
-  MIB.add(MI.getOperand(2)); // Base
-  MIB.add(MI.getOperand(1)); // Offset, same as vector select offset
-
-  MI.eraseFromParent(); // The pseudo is gone now.
-  return BB;
-}
-
-MachineBasicBlock *AArch64TargetLowering::EmitZTInstr(MachineInstr &MI,
-                                                      MachineBasicBlock *BB,
-                                                      unsigned Opcode,
-                                                      bool Op0IsDef) const {
-  const TargetInstrInfo *TII = Subtarget->getInstrInfo();
-  MachineInstrBuilder MIB;
-
-  MIB = BuildMI(*BB, MI, MI.getDebugLoc(), TII->get(Opcode))
-            .addReg(MI.getOperand(0).getReg(), getDefRegState(Op0IsDef));
-  for (unsigned I = 1; I < MI.getNumOperands(); ++I)
-    MIB.add(MI.getOperand(I));
-
-  MI.eraseFromParent(); // The pseudo is gone now.
-  return BB;
-}
-
-MachineBasicBlock *
-AArch64TargetLowering::EmitZAInstr(unsigned Opc, unsigned BaseReg,
-                                   MachineInstr &MI,
-                                   MachineBasicBlock *BB) const {
-  const TargetInstrInfo *TII = Subtarget->getInstrInfo();
-  MachineInstrBuilder MIB = BuildMI(*BB, MI, MI.getDebugLoc(), TII->get(Opc));
-  unsigned StartIdx = 0;
-
-  bool HasTile = BaseReg != AArch64::ZA;
-  bool HasZPROut = HasTile && MI.getOperand(0).isReg();
-  if (HasZPROut) {
-    MIB.add(MI.getOperand(StartIdx)); // Output ZPR
-    ++StartIdx;
-  }
-  if (HasTile) {
-    MIB.addReg(BaseReg + MI.getOperand(StartIdx).getImm(),
-               RegState::Define);                           // Output ZA Tile
-    MIB.addReg(BaseReg + MI.getOperand(StartIdx).getImm()); // Input Za Tile
-    StartIdx++;
-  } else {
-    // Avoids all instructions with mnemonic za.<sz>[Reg, Imm,
-    if (MI.getOperand(0).isReg() && !MI.getOperand(1).isImm()) {
-      MIB.add(MI.getOperand(StartIdx)); // Output ZPR
-      ++StartIdx;
-    }
-    MIB.addReg(BaseReg, RegState::Define).addReg(BaseReg);
-  }
-  for (unsigned I = StartIdx; I < MI.getNumOperands(); ++I)
-    MIB.add(MI.getOperand(I));
-
-  MI.eraseFromParent(); // The pseudo is gone now.
-  return BB;
-}
-
-MachineBasicBlock *
-AArch64TargetLowering::EmitZero(MachineInstr &MI, MachineBasicBlock *BB) const {
-  const TargetInstrInfo *TII = Subtarget->getInstrInfo();
-  MachineInstrBuilder MIB =
-      BuildMI(*BB, MI, MI.getDebugLoc(), TII->get(AArch64::ZERO_M));
-  MIB.add(MI.getOperand(0)); // Mask
-
-  unsigned Mask = MI.getOperand(0).getImm();
-  for (unsigned I = 0; I < 8; I++) {
-    if (Mask & (1 << I))
-      MIB.addDef(AArch64::ZAD0 + I, RegState::ImplicitDefine);
-  }
-
-  MI.eraseFromParent(); // The pseudo is gone now.
-  return BB;
-}
-
-MachineBasicBlock *
-AArch64TargetLowering::EmitEntryPStateSM(MachineInstr &MI,
-                                         MachineBasicBlock *BB) const {
-  MachineFunction *MF = BB->getParent();
-  const TargetInstrInfo *TII = Subtarget->getInstrInfo();
-  const DebugLoc &DL = MI.getDebugLoc();
-  Register ResultReg = MI.getOperand(0).getReg();
-  MachineRegisterInfo &MRI = MF->getRegInfo();
-  if (MRI.use_nodbg_empty(ResultReg)) {
-    // There are no non-debug uses, so no state read is needed. ResultReg will
-    // have no definition, so make its debug uses undef.
-    MRI.markUsesInDebugValueAsUndef(ResultReg);
-  } else if (Subtarget->hasSME()) {
-    BuildMI(*BB, MI, DL, TII->get(AArch64::MRS), ResultReg)
-        .addImm(AArch64SysReg::SVCR)
-        .addReg(AArch64::VG, RegState::Implicit);
-  } else {
-    RTLIB::Libcall LC = RTLIB::SMEABI_SME_STATE;
-    const AArch64RegisterInfo *TRI = Subtarget->getRegisterInfo();
-    BuildMI(*BB, MI, DL, TII->get(AArch64::BL))
-        .addExternalSymbol(getLibcallName(LC))
-        .addReg(AArch64::X0, RegState::ImplicitDefine)
-        .addRegMask(TRI->getCallPreservedMask(*MF, getLibcallCallingConv(LC)));
-    BuildMI(*BB, MI, DL, TII->get(TargetOpcode::COPY), ResultReg)
-        .addReg(AArch64::X0);
-  }
-  MI.eraseFromParent();
-  return BB;
 }
 
 // Helper function to find the instruction that defined a virtual register.
@@ -3496,77 +3246,18 @@ void AArch64TargetLowering::fixupPtrauthDiscriminator(
 
 MachineBasicBlock *AArch64TargetLowering::EmitInstrWithCustomInserter(
     MachineInstr &MI, MachineBasicBlock *BB) const {
-
-  int SMEOrigInstr = AArch64::getSMEPseudoMap(MI.getOpcode());
-  if (SMEOrigInstr != -1) {
-    const TargetInstrInfo *TII = Subtarget->getInstrInfo();
-    uint64_t SMEMatrixType =
-        TII->get(MI.getOpcode()).TSFlags & AArch64::SMEMatrixTypeMask;
-    switch (SMEMatrixType) {
-    case (AArch64::SMEMatrixArray):
-      return EmitZAInstr(SMEOrigInstr, AArch64::ZA, MI, BB);
-    case (AArch64::SMEMatrixTileB):
-      return EmitZAInstr(SMEOrigInstr, AArch64::ZAB0, MI, BB);
-    case (AArch64::SMEMatrixTileH):
-      return EmitZAInstr(SMEOrigInstr, AArch64::ZAH0, MI, BB);
-    case (AArch64::SMEMatrixTileS):
-      return EmitZAInstr(SMEOrigInstr, AArch64::ZAS0, MI, BB);
-    case (AArch64::SMEMatrixTileD):
-      return EmitZAInstr(SMEOrigInstr, AArch64::ZAD0, MI, BB);
-    case (AArch64::SMEMatrixTileQ):
-      return EmitZAInstr(SMEOrigInstr, AArch64::ZAQ0, MI, BB);
-    }
-  }
-
   switch (MI.getOpcode()) {
   default:
     llvm_unreachable("Unexpected instruction for custom inserter!");
-  case AArch64::EntryPStateSM:
-    return EmitEntryPStateSM(MI, BB);
   case AArch64::F128CSEL:
     return EmitF128CSEL(MI, BB);
 
   case AArch64::CATCHRET:
-    return EmitLoweredCatchRet(MI, BB);
+    return BB;
 
   case AArch64::PROBED_STACKALLOC_DYN:
     return EmitDynamicProbedAlloc(MI, BB);
 
-  case AArch64::CHECK_MATCHING_VL_PSEUDO:
-    return EmitCheckMatchingVL(MI, BB);
-
-  case AArch64::LD1_MXIPXX_H_PSEUDO_B:
-    return EmitTileLoad(AArch64::LD1_MXIPXX_H_B, AArch64::ZAB0, MI, BB);
-  case AArch64::LD1_MXIPXX_H_PSEUDO_H:
-    return EmitTileLoad(AArch64::LD1_MXIPXX_H_H, AArch64::ZAH0, MI, BB);
-  case AArch64::LD1_MXIPXX_H_PSEUDO_S:
-    return EmitTileLoad(AArch64::LD1_MXIPXX_H_S, AArch64::ZAS0, MI, BB);
-  case AArch64::LD1_MXIPXX_H_PSEUDO_D:
-    return EmitTileLoad(AArch64::LD1_MXIPXX_H_D, AArch64::ZAD0, MI, BB);
-  case AArch64::LD1_MXIPXX_H_PSEUDO_Q:
-    return EmitTileLoad(AArch64::LD1_MXIPXX_H_Q, AArch64::ZAQ0, MI, BB);
-  case AArch64::LD1_MXIPXX_V_PSEUDO_B:
-    return EmitTileLoad(AArch64::LD1_MXIPXX_V_B, AArch64::ZAB0, MI, BB);
-  case AArch64::LD1_MXIPXX_V_PSEUDO_H:
-    return EmitTileLoad(AArch64::LD1_MXIPXX_V_H, AArch64::ZAH0, MI, BB);
-  case AArch64::LD1_MXIPXX_V_PSEUDO_S:
-    return EmitTileLoad(AArch64::LD1_MXIPXX_V_S, AArch64::ZAS0, MI, BB);
-  case AArch64::LD1_MXIPXX_V_PSEUDO_D:
-    return EmitTileLoad(AArch64::LD1_MXIPXX_V_D, AArch64::ZAD0, MI, BB);
-  case AArch64::LD1_MXIPXX_V_PSEUDO_Q:
-    return EmitTileLoad(AArch64::LD1_MXIPXX_V_Q, AArch64::ZAQ0, MI, BB);
-  case AArch64::LDR_ZA_PSEUDO:
-    return EmitFill(MI, BB);
-  case AArch64::LDR_TX_PSEUDO:
-    return EmitZTInstr(MI, BB, AArch64::LDR_TX, /*Op0IsDef=*/true);
-  case AArch64::STR_TX_PSEUDO:
-    return EmitZTInstr(MI, BB, AArch64::STR_TX, /*Op0IsDef=*/false);
-  case AArch64::ZERO_M_PSEUDO:
-    return EmitZero(MI, BB);
-  case AArch64::ZERO_T_PSEUDO:
-    return EmitZTInstr(MI, BB, AArch64::ZERO_T, /*Op0IsDef=*/true);
-  case AArch64::MOVT_TIZ_PSEUDO:
-    return EmitZTInstr(MI, BB, AArch64::MOVT_TIZ, /*Op0IsDef=*/true);
   case AArch64::MSR_FPMR:
     return EmitLoweredSetFpmr(MI, BB);
 
@@ -4525,8 +4216,7 @@ getAArch64XALUOOp(AArch64CC::CondCode &CC, SDValue Op, SelectionDAG &DAG) {
 }
 
 SDValue AArch64TargetLowering::LowerXOR(SDValue Op, SelectionDAG &DAG) const {
-  if (useSVEForFixedLengthVectorVT(Op.getValueType(),
-                                   !Subtarget->isNeonAvailable()))
+  if (useSVEForFixedLengthVectorVT(Op.getValueType(), !Subtarget->hasNEON()))
     return LowerToScalableOp(Op, DAG);
 
   SDValue Sel = Op.getOperand(0);
@@ -4810,7 +4500,7 @@ SDValue AArch64TargetLowering::LowerFP_EXTEND(SDValue Op,
                                    : AArch64ISD::FP_EXTEND_MERGE_PASSTHRU);
   }
 
-  if (useSVEForFixedLengthVectorVT(VT, !Subtarget->isNeonAvailable()))
+  if (useSVEForFixedLengthVectorVT(VT, !Subtarget->hasNEON()))
     return LowerFixedLengthFPExtendToSVE(Op, DAG);
 
   SDValue Op0 = Op.getOperand(IsStrict ? 1 : 0);
@@ -4889,8 +4579,7 @@ SDValue AArch64TargetLowering::LowerFP_ROUND(SDValue Op,
       // Set the quiet bit.
       if (!DAG.isKnownNeverSNaN(SrcVal) && !Flags.hasNoNaNs())
         NaN = DAG.getNode(ISD::OR, DL, I32, Narrow, ImmV(0x400000));
-    } else if (SrcVT == MVT::nxv2f64 &&
-               (Subtarget->hasSVE2() || Subtarget->isStreamingSVEAvailable())) {
+    } else if (SrcVT == MVT::nxv2f64 && Subtarget->hasSVE2()) {
       // Split cast into two phases, using float as the intermediary.
       SDVTList CvtF32VTs = IsStrict ? DAG.getVTList(MVT::nxv2f32, MVT::Other)
                                     : DAG.getVTList(MVT::nxv2f32);
@@ -4943,14 +4632,13 @@ SDValue AArch64TargetLowering::LowerFP_ROUND(SDValue Op,
     return getSVESafeBitCast(VT, Narrow, DAG);
   }
 
-  if (useSVEForFixedLengthVectorVT(SrcVT, !Subtarget->isNeonAvailable()))
+  if (useSVEForFixedLengthVectorVT(SrcVT, !Subtarget->hasNEON()))
     return LowerFixedLengthFPRoundToSVE(Op, DAG);
 
   // Expand cases where the result type is BF16 but we don't have hardware
   // instructions to lower it.
   if (VT.getScalarType() == MVT::bf16 &&
-      !((Subtarget->hasNEON() || Subtarget->hasSME()) &&
-        Subtarget->hasBF16())) {
+      !(Subtarget->hasNEON() && Subtarget->hasBF16())) {
     SDLoc DL(Op);
     SDValue Narrow = SrcVal;
     SDValue NaN;
@@ -5376,8 +5064,8 @@ SDValue AArch64TargetLowering::LowerVectorINT_TO_FP(SDValue Op,
     return LowerToPredicatedOp(Op, DAG, Opcode);
   }
 
-  if (useSVEForFixedLengthVectorVT(VT, !Subtarget->isNeonAvailable()) ||
-      useSVEForFixedLengthVectorVT(InVT, !Subtarget->isNeonAvailable()))
+  if (useSVEForFixedLengthVectorVT(VT, !Subtarget->hasNEON()) ||
+      useSVEForFixedLengthVectorVT(InVT, !Subtarget->hasNEON()))
     return LowerFixedLengthIntToFPToSVE(Op, DAG);
 
   uint64_t VTSize = VT.getFixedSizeInBits();
@@ -5589,10 +5277,9 @@ static MVT getSVEContainerType(EVT ContentTy);
 SDValue
 AArch64TargetLowering::LowerLOOP_DEPENDENCE_MASK(SDValue Op,
                                                  SelectionDAG &DAG) const {
-  assert((Subtarget->hasSVE2() ||
-          (Subtarget->hasSME() && Subtarget->isStreaming())) &&
+  assert(Subtarget->hasSVE2() &&
          "Lowering loop_dependence_raw_mask or loop_dependence_war_mask "
-         "requires SVE or SME");
+         "requires SVE2");
 
   SDLoc DL(Op);
   EVT VT = Op.getValueType();
@@ -6052,7 +5739,7 @@ static SDValue convertMulToShlAdd(SDNode *N, SelectionDAG &DAG) {
 SDValue AArch64TargetLowering::LowerMUL(SDValue Op, SelectionDAG &DAG) const {
   EVT VT = Op.getValueType();
 
-  bool OverrideNEON = !Subtarget->isNeonAvailable();
+  bool OverrideNEON = !Subtarget->hasNEON();
   if (VT.isScalableVector() || useSVEForFixedLengthVectorVT(VT, OverrideNEON))
     return LowerToPredicatedOp(Op, DAG, AArch64ISD::MUL_PRED);
 
@@ -6309,110 +5996,6 @@ static SDValue getSVEPredicateBitCast(EVT VT, SDValue Op, SelectionDAG &DAG) {
   return DAG.getNode(ISD::AND, DL, VT, Reinterpret, Mask);
 }
 
-SDValue AArch64TargetLowering::getRuntimePStateSM(SelectionDAG &DAG,
-                                                  SDValue Chain, SDLoc DL,
-                                                  EVT VT) const {
-  RTLIB::Libcall LC = RTLIB::SMEABI_SME_STATE;
-  RTLIB::LibcallImpl LCImpl = DAG.getLibcalls().getLibcallImpl(LC);
-  SDValue Callee =
-      DAG.getExternalSymbol(LCImpl, getPointerTy(DAG.getDataLayout()));
-  Type *Int64Ty = Type::getInt64Ty(*DAG.getContext());
-  Type *RetTy = StructType::get(Int64Ty, Int64Ty);
-  TargetLowering::CallLoweringInfo CLI(DAG);
-  ArgListTy Args;
-  CLI.setDebugLoc(DL).setChain(Chain).setLibCallee(
-      DAG.getLibcalls().getLibcallImplCallingConv(LCImpl), RetTy, Callee,
-      std::move(Args));
-  std::pair<SDValue, SDValue> CallResult = LowerCallTo(CLI);
-  SDValue Mask = DAG.getConstant(/*PSTATE.SM*/ 1, DL, MVT::i64);
-  return DAG.getNode(ISD::AND, DL, MVT::i64, CallResult.first.getOperand(0),
-                     Mask);
-}
-
-// Lower an SME LDR/STR ZA intrinsic
-// Case 1: If the vector number (vecnum) is an immediate in range, it gets
-// folded into the instruction
-//    ldr(%tileslice, %ptr, 11) -> ldr [%tileslice, 11], [%ptr, 11]
-// Case 2: If the vecnum is not an immediate, then it is used to modify the base
-// and tile slice registers
-//    ldr(%tileslice, %ptr, %vecnum)
-//    ->
-//    %svl = rdsvl
-//    %ptr2 = %ptr + %svl * %vecnum
-//    %tileslice2 = %tileslice + %vecnum
-//    ldr [%tileslice2, 0], [%ptr2, 0]
-// Case 3: If the vecnum is an immediate out of range, then the same is done as
-// case 2, but the base and slice registers are modified by the greatest
-// multiple of 15 lower than the vecnum and the remainder is folded into the
-// instruction. This means that successive loads and stores that are offset from
-// each other can share the same base and slice register updates.
-//    ldr(%tileslice, %ptr, 22)
-//    ldr(%tileslice, %ptr, 23)
-//    ->
-//    %svl = rdsvl
-//    %ptr2 = %ptr + %svl * 15
-//    %tileslice2 = %tileslice + 15
-//    ldr [%tileslice2, 7], [%ptr2, 7]
-//    ldr [%tileslice2, 8], [%ptr2, 8]
-// Case 4: If the vecnum is an add of an immediate, then the non-immediate
-// operand and the immediate can be folded into the instruction, like case 2.
-//    ldr(%tileslice, %ptr, %vecnum + 7)
-//    ldr(%tileslice, %ptr, %vecnum + 8)
-//    ->
-//    %svl = rdsvl
-//    %ptr2 = %ptr + %svl * %vecnum
-//    %tileslice2 = %tileslice + %vecnum
-//    ldr [%tileslice2, 7], [%ptr2, 7]
-//    ldr [%tileslice2, 8], [%ptr2, 8]
-// Case 5: The vecnum being an add of an immediate out of range is also handled,
-// in which case the same remainder logic as case 3 is used.
-static SDValue LowerSMELdrStr(SDValue N, SelectionDAG &DAG, bool IsLoad) {
-  SDLoc DL(N);
-
-  SDValue TileSlice = N->getOperand(2);
-  SDValue Base = N->getOperand(3);
-  SDValue VecNum = N->getOperand(4);
-  int32_t ConstAddend = 0;
-  SDValue VarAddend = VecNum;
-
-  // If the vnum is an add of an immediate, we can fold it into the instruction
-  if (VecNum.getOpcode() == ISD::ADD &&
-      isa<ConstantSDNode>(VecNum.getOperand(1))) {
-    ConstAddend = cast<ConstantSDNode>(VecNum.getOperand(1))->getSExtValue();
-    VarAddend = VecNum.getOperand(0);
-  } else if (auto ImmNode = dyn_cast<ConstantSDNode>(VecNum)) {
-    ConstAddend = ImmNode->getSExtValue();
-    VarAddend = SDValue();
-  }
-
-  int32_t ImmAddend = ConstAddend % 16;
-  if (int32_t C = (ConstAddend - ImmAddend)) {
-    SDValue CVal = DAG.getTargetConstant(C, DL, MVT::i32);
-    VarAddend = VarAddend
-                    ? DAG.getNode(ISD::ADD, DL, MVT::i32, {VarAddend, CVal})
-                    : CVal;
-  }
-
-  if (VarAddend) {
-    // Get the vector length that will be multiplied by vnum
-    auto SVL = DAG.getNode(AArch64ISD::RDSVL, DL, MVT::i64,
-                           DAG.getConstant(1, DL, MVT::i32));
-
-    // Multiply SVL and vnum then add it to the base
-    SDValue Mul = DAG.getNode(
-        ISD::MUL, DL, MVT::i64,
-        {SVL, DAG.getNode(ISD::SIGN_EXTEND, DL, MVT::i64, VarAddend)});
-    Base = DAG.getNode(ISD::ADD, DL, MVT::i64, {Base, Mul});
-    // Just add vnum to the tileslice
-    TileSlice = DAG.getNode(ISD::ADD, DL, MVT::i32, {TileSlice, VarAddend});
-  }
-
-  return DAG.getNode(IsLoad ? AArch64ISD::SME_ZA_LDR : AArch64ISD::SME_ZA_STR,
-                     DL, MVT::Other,
-                     {/*Chain=*/N.getOperand(0), TileSlice, Base,
-                      DAG.getTargetConstant(ImmAddend, DL, MVT::i32)});
-}
-
 static SDValue LowerVectorMatch(SDValue Op, SelectionDAG &DAG) {
   SDLoc DL(Op);
   auto Op1 = Op.getOperand(0);
@@ -6557,10 +6140,6 @@ SDValue AArch64TargetLowering::LowerINTRINSIC_VOID(SDValue Op,
                        Op.getOperand(0),                        // Chain
                        DAG.getTargetConstant(24, DL, MVT::i32), // Rt
                        Op.getOperand(2));                       // Addr
-  case Intrinsic::aarch64_sme_str:
-  case Intrinsic::aarch64_sme_ldr: {
-    return LowerSMELdrStr(Op, DAG, IntNo == Intrinsic::aarch64_sme_ldr);
-  }
   }
 }
 
@@ -6941,12 +6520,6 @@ SDValue AArch64TargetLowering::LowerINTRINSIC_WO_CHAIN(SDValue Op,
   case Intrinsic::aarch64_sve_clz:
     return DAG.getNode(AArch64ISD::CTLZ_MERGE_PASSTHRU, DL, Op.getValueType(),
                        Op.getOperand(2), Op.getOperand(3), Op.getOperand(1));
-  case Intrinsic::aarch64_sme_cntsd: {
-    SDValue Bytes = DAG.getNode(AArch64ISD::RDSVL, DL, Op.getValueType(),
-                                DAG.getConstant(1, DL, MVT::i32));
-    return DAG.getNode(ISD::SRL, DL, Op.getValueType(), Bytes,
-                       DAG.getConstant(3, DL, MVT::i32), SDNodeFlags::Exact);
-  }
   case Intrinsic::aarch64_sve_cnt: {
     SDValue Data = Op.getOperand(3);
     // CTPOP only supports integer operands.
@@ -7267,7 +6840,7 @@ bool AArch64TargetLowering::shouldRemoveExtendFromGSIndex(SDValue Extend,
 /// Helper function to check if a small vector load can be optimized.
 static bool isEligibleForSmallVectorLoadOpt(LoadSDNode *LD,
                                             const AArch64Subtarget &Subtarget) {
-  if (!Subtarget.isNeonAvailable())
+  if (!Subtarget.hasNEON())
     return false;
   if (LD->isVolatile())
     return false;
@@ -7557,7 +7130,7 @@ SDValue AArch64TargetLowering::LowerMLOAD(SDValue Op, SelectionDAG &DAG) const {
   assert(LoadNode && "Expected custom lowering of a masked load node");
   EVT VT = Op->getValueType(0);
 
-  if (VT.isFixedLengthVector() && Subtarget->isSVEorStreamingSVEAvailable())
+  if (VT.isFixedLengthVector() && Subtarget->hasSVE())
     return LowerFixedLengthVectorMLoadToSVE(Op, DAG);
 
   SDValue PassThru = LoadNode->getPassThru();
@@ -7578,8 +7151,7 @@ SDValue AArch64TargetLowering::LowerMLOAD(SDValue Op, SelectionDAG &DAG) const {
   }
 
   // Return if EXPAND instruction is not available.
-  if ((!Subtarget->isSVEAvailable() || !Subtarget->hasSVE2p2()) &&
-      (!Subtarget->isSVEorStreamingSVEAvailable() || !Subtarget->hasSME2p2()))
+  if (!Subtarget->hasSVE() || !Subtarget->hasSVE2p2())
     return SDValue();
 
   // Create mask using the number of active lanes in the predicate.
@@ -8032,8 +7604,8 @@ SDValue AArch64TargetLowering::LowerLOAD(SDValue Op,
   // Extending loads of v2i8 -> v2i32/v2i64 are better lowered using SVE's
   // extending load instructions as they otherwise require 2 or 3 instructions
   // to promote.
-  bool OverrideNeon = !Subtarget->isNeonAvailable() ||
-                      cast<LoadSDNode>(Op)->getMemoryVT() == MVT::v2i8;
+  bool OverrideNeon =
+      !Subtarget->hasNEON() || cast<LoadSDNode>(Op)->getMemoryVT() == MVT::v2i8;
   if (useSVEForFixedLengthVectorVT(Op.getValueType(), OverrideNeon))
     return LowerFixedLengthVectorLoadToSVE(Op, DAG);
 
@@ -8320,8 +7892,7 @@ SDValue AArch64TargetLowering::LowerFMUL(SDValue Op, SelectionDAG &DAG) const {
   SDLoc DL(Op);
   EVT VT = Op.getValueType();
   if (VT.getScalarType() != MVT::bf16 ||
-      (Subtarget->hasSVEB16B16() &&
-       Subtarget->isNonStreamingSVEorSME2Available()))
+      (Subtarget->hasSVEB16B16() && Subtarget->hasSVE()))
     return LowerToPredicatedOp(Op, DAG, AArch64ISD::FMUL_PRED);
 
   assert(Subtarget->hasBF16() && "Expected +bf16 for custom FMUL lowering");
@@ -8403,7 +7974,7 @@ SDValue AArch64TargetLowering::LowerFMA(SDValue Op, SelectionDAG &DAG) const {
     return LowerToPredicatedOp(Op, DAG, AArch64ISD::FMA_PRED);
 
   if (OpC.getOpcode() != ISD::FNEG)
-    return useSVEForFixedLengthVectorVT(VT, !Subtarget->isNeonAvailable())
+    return useSVEForFixedLengthVectorVT(VT, !Subtarget->hasNEON())
                ? LowerToPredicatedOp(Op, DAG, AArch64ISD::FMA_PRED)
                : Op; // Fallback to NEON lowering.
 
@@ -8483,7 +8054,7 @@ SDValue AArch64TargetLowering::LowerCLMUL(SDValue Op, SelectionDAG &DAG) const {
 
     // Lower to (.d pmullb(.s, .s)) for clmul.nxv2i64(zext(nxv2i32),
     // zext(nxv2i32))
-    if ((Subtarget->hasSVE2() || Subtarget->hasSME()) &&
+    if (Subtarget->hasSVE2() &&
         DAG.MaskedValueIsZero(Op.getOperand(0), HiWordMask) &&
         DAG.MaskedValueIsZero(Op.getOperand(1), HiWordMask)) {
       SDValue PMULLB = DAG.getTargetConstant(Intrinsic::aarch64_sve_pmullb_pair,
@@ -8493,11 +8064,10 @@ SDValue AArch64TargetLowering::LowerCLMUL(SDValue Op, SelectionDAG &DAG) const {
       return DAG.getNode(AArch64ISD::NVCAST, DL, VT, PMULLB);
     }
     // Lower to (.q pmullb(.d, .d)) for clmul.nxv2i64(nxv2i64, nxv2i64)
-    if (Subtarget->hasSVEAES() &&
-        (Subtarget->isSVEAvailable() || Subtarget->hasSSVE_AES()))
+    if (Subtarget->hasSVEAES() && Subtarget->hasSVE())
       return Op;
 
-    if (Subtarget->hasSVE2() || Subtarget->hasSME()) {
+    if (Subtarget->hasSVE2()) {
       SDValue CrossCLMUL = DoCrossByteCLMUL(OpA, OpB, DL, DAG, MVT::nxv4i32);
       return DAG.getNode(AArch64ISD::NVCAST, DL, VT, CrossCLMUL);
     }
@@ -9048,7 +8618,7 @@ bool AArch64TargetLowering::useSVEForFixedLengthVectorVT(
 
   // NEON-sized vectors can be emulated using SVE instructions.
   if (OverrideNEON && (VT.is128BitVector() || VT.is64BitVector()))
-    return Subtarget->isSVEorStreamingSVEAvailable();
+    return Subtarget->hasSVE();
 
   // Ensure NEON MVTs only belong to a single register class.
   if (VT.getFixedSizeInBits() <= 128)
@@ -9157,9 +8727,6 @@ CCAssignFn *AArch64TargetLowering::CCAssignFnForCall(CallingConv::ID CC,
     return CC_AArch64_Win64_CFGuard_Check;
   case CallingConv::AArch64_VectorCall:
   case CallingConv::AArch64_SVE_VectorCall:
-  case CallingConv::AArch64_SME_ABI_Support_Routines_PreserveMost_From_X0:
-  case CallingConv::AArch64_SME_ABI_Support_Routines_PreserveMost_From_X1:
-  case CallingConv::AArch64_SME_ABI_Support_Routines_PreserveMost_From_X2:
     return CC_AArch64_AAPCS;
   case CallingConv::ARM64EC_Thunk_X64:
     return CC_AArch64_Arm64EC_Thunk;
@@ -9180,47 +8747,6 @@ AArch64TargetLowering::CCAssignFnForReturn(CallingConv::ID CC) const {
       return RetCC_AArch64_Arm64EC_CFGuard_Check;
     return RetCC_AArch64_AAPCS;
   }
-}
-
-static bool isPassedInFPR(EVT VT) {
-  return VT.isFixedLengthVector() ||
-         (VT.isFloatingPoint() && !VT.isScalableVector());
-}
-
-SDValue AArch64TargetLowering::lowerEHPadEntry(SDValue Chain, SDLoc const &DL,
-                                               SelectionDAG &DAG) const {
-  assert(Chain.getOpcode() == ISD::EntryToken && "Unexpected Chain value");
-  SDValue Glue = Chain.getValue(1);
-
-  MachineFunction &MF = DAG.getMachineFunction();
-  auto &FuncInfo = *MF.getInfo<AArch64FunctionInfo>();
-
-  SMEAttrs SMEFnAttrs = FuncInfo.getSMEFnAttrs();
-
-  // The following conditions are true on entry to an exception handler:
-  // - PSTATE.SM is 0.
-  // - PSTATE.ZA is 0.
-  // - TPIDR2_EL0 is null.
-  // See:
-  // https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst#exceptions
-  //
-  // Therefore, if the function that contains this exception handler is a
-  // streaming[-compatible] function, we must re-enable streaming mode.
-  //
-  // These mode changes are usually optimized away in catch blocks as they
-  // occur before the __cxa_begin_catch (which is a non-streaming function),
-  // but are necessary in some cases (such as for cleanups).
-  //
-  // Additionally, if the function has ZA or ZT0 state, we must restore it.
-
-  // [COND_]SMSTART SM
-  if (SMEFnAttrs.hasStreamingInterfaceOrBody())
-    Chain = changeStreamingMode(DAG, DL, /*Enable=*/true, Chain,
-                                /*Glue*/ Glue, AArch64SME::Always);
-  else if (SMEFnAttrs.hasStreamingCompatibleInterface())
-    Chain = changeStreamingMode(DAG, DL, /*Enable=*/true, Chain, Glue,
-                                AArch64SME::IfCallerIsStreaming);
-  return Chain;
 }
 
 SDValue AArch64TargetLowering::LowerFormalArguments(
@@ -9276,11 +8802,7 @@ SDValue AArch64TargetLowering::LowerFormalArguments(
     (void)Res;
   }
 
-  SMEAttrs Attrs = FuncInfo->getSMEFnAttrs();
-  bool IsLocallyStreaming =
-      !Attrs.hasStreamingInterface() && Attrs.hasStreamingBody();
   assert(Chain.getOpcode() == ISD::EntryToken && "Unexpected Chain value");
-  SDValue Glue = Chain.getValue(1);
 
   unsigned ExtraArgLocs = 0;
   for (unsigned i = 0, e = Ins.size(); i != e; ++i) {
@@ -9340,28 +8862,7 @@ SDValue AArch64TargetLowering::LowerFormalArguments(
       // Transform the arguments in physical registers into virtual ones.
       Register Reg = MF.addLiveIn(VA.getLocReg(), RC);
 
-      if (IsLocallyStreaming) {
-        // LocallyStreamingFunctions must insert the SMSTART in the correct
-        // position, so we use Glue to ensure no instructions can be scheduled
-        // between the chain of:
-        //        t0: ch,glue = EntryNode
-        //      t1:  res,ch,glue = CopyFromReg
-        //     ...
-        //   tn: res,ch,glue = CopyFromReg t(n-1), ..
-        // t(n+1): ch, glue = SMSTART t0:0, ...., tn:2
-        // ^^^^^^
-        // This will be the new Chain/Root node.
-        ArgValue = DAG.getCopyFromReg(Chain, DL, Reg, RegVT, Glue);
-        Glue = ArgValue.getValue(2);
-        if (isPassedInFPR(ArgValue.getValueType())) {
-          ArgValue =
-              DAG.getNode(AArch64ISD::COALESCER_BARRIER, DL,
-                          DAG.getVTList(ArgValue.getValueType(), MVT::Glue),
-                          {ArgValue, Glue});
-          Glue = ArgValue.getValue(1);
-        }
-      } else
-        ArgValue = DAG.getCopyFromReg(Chain, DL, Reg, RegVT);
+      ArgValue = DAG.getCopyFromReg(Chain, DL, Reg, RegVT);
 
       // If this is an 8, 16 or 32-bit value, it is really passed promoted
       // to 64 bits.  Insert an assert[sz]ext to capture this, then
@@ -9499,40 +9000,6 @@ SDValue AArch64TargetLowering::LowerFormalArguments(
   }
   assert((ArgLocs.size() + ExtraArgLocs) == Ins.size());
 
-  if (Attrs.hasStreamingCompatibleInterface()) {
-    SDValue EntryPStateSM =
-        DAG.getNode(AArch64ISD::ENTRY_PSTATE_SM, DL,
-                    DAG.getVTList(MVT::i64, MVT::Other), {Chain});
-
-    // Copy the value to a virtual register, and save that in FuncInfo.
-    Register EntryPStateSMReg =
-        MF.getRegInfo().createVirtualRegister(&AArch64::GPR64RegClass);
-    Chain = DAG.getCopyToReg(EntryPStateSM.getValue(1), DL, EntryPStateSMReg,
-                             EntryPStateSM);
-    FuncInfo->setPStateSMReg(EntryPStateSMReg);
-  }
-
-  // Insert the SMSTART if this is a locally streaming function and
-  // make sure it is Glued to the last CopyFromReg value.
-  if (IsLocallyStreaming) {
-    if (Attrs.hasStreamingCompatibleInterface())
-      Chain = changeStreamingMode(DAG, DL, /*Enable*/ true, Chain, Glue,
-                                  AArch64SME::IfCallerIsNonStreaming);
-    else
-      Chain = changeStreamingMode(DAG, DL, /*Enable*/ true, Chain, Glue,
-                                  AArch64SME::Always);
-
-    // Ensure that the SMSTART happens after the CopyWithChain such that its
-    // chain result is used.
-    for (unsigned I=0; I<InVals.size(); ++I) {
-      Register Reg = MF.getRegInfo().createVirtualRegister(
-          getRegClassFor(InVals[I].getValueType().getSimpleVT()));
-      Chain = DAG.getCopyToReg(Chain, DL, Reg, InVals[I]);
-      InVals[I] = DAG.getCopyFromReg(Chain, DL, Reg,
-                                     InVals[I].getValueType());
-    }
-  }
-
   // varargs
   if (isVarArg) {
     if (DAG.getMachineFunction().getFrameInfo().hasVAStart()) {
@@ -9616,41 +9083,6 @@ SDValue AArch64TargetLowering::LowerFormalArguments(
 
   if (Subtarget->hasCustomCallingConv())
     Subtarget->getRegisterInfo()->UpdateCustomCalleeSavedRegs(MF);
-
-  if (Subtarget->isTargetWindows() || hasInlineStackProbe(MF)) {
-    SDValue Size;
-    if (Attrs.hasZAState()) {
-      SDValue SVL = DAG.getNode(AArch64ISD::RDSVL, DL, MVT::i64,
-                                DAG.getConstant(1, DL, MVT::i32));
-      Size = DAG.getNode(ISD::MUL, DL, MVT::i64, SVL, SVL);
-    } else if (Attrs.hasAgnosticZAInterface()) {
-      RTLIB::Libcall LC = RTLIB::SMEABI_SME_STATE_SIZE;
-      RTLIB::LibcallImpl LCImpl = DAG.getLibcalls().getLibcallImpl(LC);
-
-      SDValue Callee =
-          DAG.getExternalSymbol(LCImpl, getPointerTy(DAG.getDataLayout()));
-      auto *RetTy = EVT(MVT::i64).getTypeForEVT(*DAG.getContext());
-      TargetLowering::CallLoweringInfo CLI(DAG);
-      CLI.setDebugLoc(DL).setChain(Chain).setLibCallee(
-          DAG.getLibcalls().getLibcallImplCallingConv(LCImpl), RetTy, Callee,
-          {});
-      std::tie(Size, Chain) = LowerCallTo(CLI);
-    }
-    if (Size) {
-      SDValue Buffer = DAG.getNode(
-          ISD::DYNAMIC_STACKALLOC, DL, DAG.getVTList(MVT::i64, MVT::Other),
-          {Chain, Size, DAG.getConstant(1, DL, MVT::i64)});
-      Chain = Buffer.getValue(1);
-
-      Register BufferPtr =
-          MF.getRegInfo().createVirtualRegister(&AArch64::GPR64RegClass);
-      Chain = DAG.getCopyToReg(Chain, DL, BufferPtr, Buffer);
-      Chain = DAG.getNode(AArch64ISD::SME_STATE_ALLOC, DL,
-                          DAG.getVTList(MVT::Other), Chain);
-      FuncInfo->setEarlyAllocSMESaveBuffer(BufferPtr);
-      MFI.CreateVariableSizedObject(Align(16), nullptr);
-    }
-  }
 
   if (CallConv == CallingConv::PreserveNone) {
     for (const ISD::InputArg &I : Ins) {
@@ -9770,7 +9202,7 @@ SDValue AArch64TargetLowering::LowerCallResult(
     SDValue Chain, SDValue InGlue, CallingConv::ID CallConv, bool isVarArg,
     const SmallVectorImpl<CCValAssign> &RVLocs, const SDLoc &DL,
     SelectionDAG &DAG, SmallVectorImpl<SDValue> &InVals, bool isThisReturn,
-    SDValue ThisVal, bool RequiresSMChange) const {
+    SDValue ThisVal) const {
   DenseMap<unsigned, SDValue> CopiedRegs;
   // Copy all of the result registers out of their specified physreg.
   for (unsigned i = 0; i != RVLocs.size(); ++i) {
@@ -9814,10 +9246,6 @@ SDValue AArch64TargetLowering::LowerCallResult(
       Val = DAG.getZExtOrTrunc(Val, DL, VA.getValVT());
       break;
     }
-
-    if (RequiresSMChange && isPassedInFPR(VA.getValVT()))
-      Val = DAG.getNode(AArch64ISD::COALESCER_BARRIER, DL,
-                        DAG.getVTList(Val.getValueType(), MVT::Glue), Val);
 
     InVals.push_back(Val);
   }
@@ -9927,16 +9355,6 @@ static void analyzeCallOperands(const AArch64TargetLowering &TLI,
   }
 }
 
-static SMECallAttrs
-getSMECallAttrs(const Function &Caller, const RTLIB::RuntimeLibcallsInfo &RTLCI,
-                const TargetLowering::CallLoweringInfo &CLI) {
-  if (CLI.CB)
-    return SMECallAttrs(*CLI.CB, &RTLCI);
-  if (auto *ES = dyn_cast<ExternalSymbolSDNode>(CLI.Callee))
-    return SMECallAttrs(SMEAttrs(Caller), SMEAttrs(ES->getSymbol(), RTLCI));
-  return SMECallAttrs(SMEAttrs(Caller), SMEAttrs(SMEAttrs::Normal));
-}
-
 bool AArch64TargetLowering::isEligibleForTailCallOptimization(
     const CallLoweringInfo &CLI) const {
   CallingConv::ID CalleeCC = CLI.CallConv;
@@ -9952,16 +9370,6 @@ bool AArch64TargetLowering::isEligibleForTailCallOptimization(
   MachineFunction &MF = DAG.getMachineFunction();
   const Function &CallerF = MF.getFunction();
   CallingConv::ID CallerCC = CallerF.getCallingConv();
-
-  // SME Streaming functions are not eligible for TCO as they may require
-  // the streaming mode or ZA/ZT0 to be restored after returning from the call.
-  SMECallAttrs CallAttrs =
-      getSMECallAttrs(CallerF, DAG.getLibcalls().getRuntimeLibcallsInfo(), CLI);
-  if (CallAttrs.requiresSMChange() || CallAttrs.requiresZASave() ||
-      CallAttrs.requiresPreservingZT0() ||
-      CallAttrs.caller().hasStreamingBody() || CallAttrs.caller().isNewZA() ||
-      CallAttrs.caller().isNewZT0())
-    return false;
 
   // Functions using the C or Fast calling convention that have an SVE signature
   // preserve more registers and should assume the SVE_VectorCall CC.
@@ -10153,125 +9561,6 @@ static bool checkZExtBool(SDValue Arg, const SelectionDAG &DAG) {
   return ZExtBool;
 }
 
-void AArch64TargetLowering::AdjustInstrPostInstrSelection(MachineInstr &MI,
-                                                          SDNode *Node) const {
-  // Live-in physreg copies that are glued to SMSTART are applied as
-  // implicit-def's in the InstrEmitter. Here we remove them, allowing the
-  // register allocator to pass call args in callee saved regs, without extra
-  // copies to avoid these fake clobbers of actually-preserved GPRs.
-  if (MI.getOpcode() == AArch64::MSRpstatesvcrImm1 ||
-      MI.getOpcode() == AArch64::MSRpstatePseudo) {
-    for (unsigned I = MI.getNumOperands() - 1; I > 0; --I)
-      if (MachineOperand &MO = MI.getOperand(I);
-          MO.isReg() && MO.isImplicit() && MO.isDef() &&
-          (AArch64::GPR32RegClass.contains(MO.getReg()) ||
-           AArch64::GPR64RegClass.contains(MO.getReg())))
-        MI.removeOperand(I);
-
-    // The SVE vector length can change when entering/leaving streaming mode.
-    // FPMR is set to 0 when entering/leaving streaming mode.
-    if (MI.getOpcode() == AArch64::MSRpstatesvcrImm1 &&
-        (MI.getOperand(0).getImm() == AArch64SVCR::SVCRSM ||
-         MI.getOperand(0).getImm() == AArch64SVCR::SVCRSMZA)) {
-      MI.addOperand(MachineOperand::CreateReg(AArch64::VG, /*IsDef=*/false,
-                                              /*IsImplicit=*/true));
-      MI.addOperand(MachineOperand::CreateReg(AArch64::VG, /*IsDef=*/true,
-                                              /*IsImplicit=*/true));
-      MI.addOperand(MachineOperand::CreateReg(AArch64::FPMR, /*IsDef=*/true,
-                                              /*IsImplicit=*/true));
-    }
-  }
-
-  // Add an implicit use of 'VG' for ADDXri/SUBXri, which are instructions that
-  // have nothing to do with VG, were it not that they are used to materialise a
-  // frame-address. If they contain a frame-index to a scalable vector, this
-  // will likely require an ADDVL instruction to materialise the address, thus
-  // reading VG.
-  const MachineFunction &MF = *MI.getMF();
-  if (MF.getInfo<AArch64FunctionInfo>()->hasStreamingModeChanges() &&
-      (MI.getOpcode() == AArch64::ADDXri ||
-       MI.getOpcode() == AArch64::SUBXri)) {
-    const MachineOperand &MO = MI.getOperand(1);
-    if (MO.isFI() && MF.getFrameInfo().hasScalableStackID(MO.getIndex()))
-      MI.addOperand(MachineOperand::CreateReg(AArch64::VG, /*IsDef=*/false,
-                                              /*IsImplicit=*/true));
-  }
-}
-
-SDValue AArch64TargetLowering::changeStreamingMode(
-    SelectionDAG &DAG, SDLoc DL, bool Enable, SDValue Chain, SDValue InGlue,
-    unsigned Condition, bool InsertVectorLengthCheck) const {
-  MachineFunction &MF = DAG.getMachineFunction();
-  AArch64FunctionInfo *FuncInfo = MF.getInfo<AArch64FunctionInfo>();
-  FuncInfo->setHasStreamingModeChanges(true);
-
-  auto GetCheckVL = [&](SDValue Chain, SDValue InGlue = SDValue()) -> SDValue {
-    SmallVector<SDValue, 2> Ops = {Chain};
-    if (InGlue)
-      Ops.push_back(InGlue);
-    return DAG.getNode(AArch64ISD::CHECK_MATCHING_VL, DL,
-                       DAG.getVTList(MVT::Other, MVT::Glue), Ops);
-  };
-
-  if (InsertVectorLengthCheck && Enable) {
-    // Non-streaming -> Streaming
-    // Insert vector length check before smstart
-    SDValue CheckVL = GetCheckVL(Chain, InGlue);
-    Chain = CheckVL.getValue(0);
-    InGlue = CheckVL.getValue(1);
-  }
-
-  const AArch64RegisterInfo *TRI = Subtarget->getRegisterInfo();
-  SDValue RegMask = DAG.getRegisterMask(TRI->getSMStartStopCallPreservedMask());
-  SDValue MSROp =
-      DAG.getTargetConstant((int32_t)AArch64SVCR::SVCRSM, DL, MVT::i32);
-  SmallVector<SDValue> Ops = {Chain, MSROp};
-  unsigned Opcode;
-  if (Condition != AArch64SME::Always) {
-    Register PStateReg = FuncInfo->getPStateSMReg();
-    assert(PStateReg.isValid() && "PStateSM Register is invalid");
-    SDValue PStateSM =
-        DAG.getCopyFromReg(Chain, DL, PStateReg, MVT::i64, InGlue);
-    // Use chain and glue from the CopyFromReg.
-    Ops[0] = PStateSM.getValue(1);
-    InGlue = PStateSM.getValue(2);
-    SDValue ConditionOp = DAG.getTargetConstant(Condition, DL, MVT::i64);
-    Opcode = Enable ? AArch64ISD::COND_SMSTART : AArch64ISD::COND_SMSTOP;
-    Ops.push_back(ConditionOp);
-    Ops.push_back(PStateSM);
-  } else {
-    Opcode = Enable ? AArch64ISD::SMSTART : AArch64ISD::SMSTOP;
-  }
-  Ops.push_back(RegMask);
-
-  if (InGlue)
-    Ops.push_back(InGlue);
-
-  SDValue SMChange =
-      DAG.getNode(Opcode, DL, DAG.getVTList(MVT::Other, MVT::Glue), Ops);
-
-  if (!InsertVectorLengthCheck || Enable)
-    return SMChange;
-
-  // Streaming -> Non-streaming
-  // Insert vector length check after smstop since we cannot read VL
-  // in streaming mode
-  return GetCheckVL(SMChange.getValue(0), SMChange.getValue(1));
-}
-
-static AArch64SME::ToggleCondition
-getSMToggleCondition(const SMECallAttrs &CallAttrs) {
-  if (!CallAttrs.caller().hasStreamingCompatibleInterface() ||
-      CallAttrs.caller().hasStreamingBody())
-    return AArch64SME::Always;
-  if (CallAttrs.callee().hasNonStreamingInterface())
-    return AArch64SME::IfCallerIsStreaming;
-  if (CallAttrs.callee().hasStreamingInterface())
-    return AArch64SME::IfCallerIsNonStreaming;
-
-  llvm_unreachable("Unsupported attributes");
-}
-
 /// Check whether a stack argument requires lowering in a tail call.
 static bool shouldLowerTailCallStackArg(const MachineFunction &MF,
                                         const CCValAssign &VA, SDValue Arg,
@@ -10309,18 +9598,6 @@ static bool shouldLowerTailCallStackArg(const MachineFunction &MF,
   }
 
   return true;
-}
-
-/// Returns the ZA state save/use marker node necessary for \p CallAttrs.
-static std::optional<unsigned>
-getZAMarkerForCall(const SMECallAttrs &CallAttrs) {
-  if (CallAttrs.requiresZASave())
-    return AArch64ISD::REQUIRES_ZA_SAVE;
-  if (CallAttrs.requiresPreservingZT0())
-    return AArch64ISD::REQUIRES_ZT0_SAVE;
-  if (CallAttrs.caller().hasZAState() || CallAttrs.caller().hasZT0State())
-    return AArch64ISD::INOUT_ZA_USE;
-  return std::nullopt;
 }
 
 /// LowerCall - Lower a call to a callseq_start + CALL + callseq_end chain,
@@ -10393,38 +9670,15 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
       CallConv = CallingConv::AArch64_SVE_VectorCall;
   }
 
-  // Determine whether we need any streaming mode changes.
-  SMECallAttrs CallAttrs = getSMECallAttrs(
-      MF.getFunction(), DAG.getLibcalls().getRuntimeLibcallsInfo(), CLI);
-  if (CallAttrs.requiresNonLazySaveZA())
-    reportFatalUsageError(
-        "Calls that require saving ZA non-lazily is not yet implemented");
-
-  std::optional<unsigned> ZAMarkerNode = getZAMarkerForCall(CallAttrs);
-
   if (IsTailCall) {
     // Check if it's really possible to do a tail call.
     IsTailCall = isEligibleForTailCallOptimization(CLI);
 
-    // If we have a tail-call, it's safe to drop ZAMarkerNode since
-    // 1. INOUT_ZA_USE is the only marker node that can reach this point
-    // (otherwise, the call is not elegible for tail call optimization at all),
-    // and
-    // 2. INOUT_ZA_USE is redunant on a tail call, since a tail call is a return
-    // for which MachineSMEABIPass requires an acitve ZA state anyway, the
-    // marker node doesn't add anything.
-    if (IsTailCall && ZAMarkerNode) {
-      assert(ZAMarkerNode == AArch64ISD::INOUT_ZA_USE &&
-             "Unexpected SME ZA marker node");
-      ZAMarkerNode = std::nullopt;
-    }
-
     // A sibling call is one where we're under the usual C ABI and not planning
     // to change that but can still do a tail call:
-    if (!ZAMarkerNode && !TailCallOpt && IsTailCall &&
-        CallConv != CallingConv::Tail && CallConv != CallingConv::SwiftTail)
+    if (!TailCallOpt && IsTailCall && CallConv != CallingConv::Tail &&
+        CallConv != CallingConv::SwiftTail)
       IsSibCall = true;
-
   }
 
   if (!IsTailCall && CLI.CB && CLI.CB->isMustTailCall())
@@ -10482,8 +9736,6 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
     assert(isAligned(StackAlign, FPDiff) && "unaligned stack on tail call");
   }
 
-  bool RequiresSMChange = CallAttrs.requiresSMChange();
-
   auto PtrVT = getPointerTy(DAG.getDataLayout());
   MachineFrameInfo &MFI = MF.getFrameInfo();
   // If we have a variadic Arm64EC exit thunk, we must lower the x4/x5
@@ -10528,21 +9780,10 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
         MachinePointerInfo());
   }
 
-  // Adjust the stack pointer for the new arguments... and mark ZA uses.
+  // Adjust the stack pointer for the new arguments...
   // These operations are automatically eliminated by the prolog/epilog pass
-  assert((!IsSibCall || !ZAMarkerNode) && "ZA markers require CALLSEQ_START");
-  if (!IsSibCall) {
+  if (!IsSibCall)
     Chain = DAG.getCALLSEQ_START(Chain, IsTailCall ? 0 : NumBytes, 0, DL);
-    if (ZAMarkerNode) {
-      // Note: We need the CALLSEQ_START to glue the ZAMarkerNode to, simply
-      // using a chain can result in incorrect scheduling. The markers refer to
-      // the position just before the CALLSEQ_START (though occur after as
-      // CALLSEQ_START lacks in-glue).
-      Chain =
-          DAG.getNode(*ZAMarkerNode, DL, DAG.getVTList(MVT::Other, MVT::Glue),
-                      {Chain, Chain.getValue(1)});
-    }
-  }
 
   SDValue StackPtr = DAG.getCopyFromReg(Chain, DL, AArch64::SP,
                                         getPointerTy(DAG.getDataLayout()));
@@ -10698,12 +9939,6 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
                          return ArgReg.Reg == VA.getLocReg();
                        });
       } else {
-        // Add an extra level of indirection for streaming mode changes by
-        // using a pseudo copy node that cannot be rematerialised between a
-        // smstart/smstop and the call by the simple register coalescer.
-        if (RequiresSMChange && isPassedInFPR(Arg.getValueType()))
-          Arg = DAG.getNode(AArch64ISD::COALESCER_BARRIER, DL,
-                            DAG.getVTList(Arg.getValueType(), MVT::Glue), Arg);
         RegsToPass.emplace_back(VA.getLocReg(), Arg);
         RegsUsed.insert(VA.getLocReg());
         const TargetOptions &Options = DAG.getTarget().Options;
@@ -10819,14 +10054,6 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
     Chain = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, MemOpChains);
 
   SDValue InGlue;
-  if (RequiresSMChange) {
-    bool InsertVectorLengthCheck =
-        (CallConv == CallingConv::AArch64_SVE_VectorCall);
-    Chain = changeStreamingMode(
-        DAG, DL, CallAttrs.callee().hasStreamingInterface(), Chain, InGlue,
-        getSMToggleCondition(CallAttrs), InsertVectorLengthCheck);
-    InGlue = Chain.getValue(1);
-  }
 
   // Build a sequence of copy-to-reg nodes chained together with token chain
   // and flag operands which copy the outgoing args into the appropriate regs.
@@ -10980,33 +10207,9 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
 
   // Handle result values, copying them out of physregs into vregs that we
   // return.
-  SDValue Result = LowerCallResult(
-      Chain, InGlue, CallConv, IsVarArg, RVLocs, DL, DAG, InVals, IsThisReturn,
-      IsThisReturn ? OutVals[0] : SDValue(), RequiresSMChange);
-
-  if (!Ins.empty())
-    InGlue = Result.getValue(Result->getNumValues() - 1);
-
-  if (RequiresSMChange) {
-    Result = changeStreamingMode(
-        DAG, DL, !CallAttrs.callee().hasStreamingInterface(), Result, InGlue,
-        getSMToggleCondition(CallAttrs));
-  }
-
-  if (RequiresSMChange) {
-    for (unsigned I = 0; I < InVals.size(); ++I) {
-      // The smstart/smstop is chained as part of the call, but when the
-      // resulting chain is discarded (which happens when the call is not part
-      // of a chain, e.g. a call to @llvm.cos()), we need to ensure the
-      // smstart/smstop is chained to the result value. We can do that by doing
-      // a vreg -> vreg copy.
-      Register Reg = MF.getRegInfo().createVirtualRegister(
-          getRegClassFor(InVals[I].getValueType().getSimpleVT()));
-      SDValue X = DAG.getCopyToReg(Result, DL, Reg, InVals[I]);
-      InVals[I] = DAG.getCopyFromReg(X, DL, Reg,
-                                     InVals[I].getValueType());
-    }
-  }
+  SDValue Result = LowerCallResult(Chain, InGlue, CallConv, IsVarArg, RVLocs,
+                                   DL, DAG, InVals, IsThisReturn,
+                                   IsThisReturn ? OutVals[0] : SDValue());
 
   if (CallConv == CallingConv::PreserveNone) {
     for (const ISD::OutputArg &O : Outs) {
@@ -11099,27 +10302,8 @@ AArch64TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
 
   const AArch64RegisterInfo *TRI = Subtarget->getRegisterInfo();
 
-  // Emit SMSTOP before returning from a locally streaming function
-  SMEAttrs FuncAttrs = FuncInfo->getSMEFnAttrs();
-  if (FuncAttrs.hasStreamingBody() && !FuncAttrs.hasStreamingInterface()) {
-    if (FuncAttrs.hasStreamingCompatibleInterface())
-      Chain = changeStreamingMode(DAG, DL, /*Enable*/ false, Chain,
-                                  /*Glue*/ SDValue(),
-                                  AArch64SME::IfCallerIsNonStreaming);
-    else
-      Chain = changeStreamingMode(DAG, DL, /*Enable*/ false, Chain,
-                                  /*Glue*/ SDValue(), AArch64SME::Always);
-    Glue = Chain.getValue(1);
-  }
-
   SmallVector<SDValue, 4> RetOps(1, Chain);
   for (auto &RetVal : RetVals) {
-    if (FuncAttrs.hasStreamingBody() && !FuncAttrs.hasStreamingInterface() &&
-        isPassedInFPR(RetVal.second.getValueType()))
-      RetVal.second =
-          DAG.getNode(AArch64ISD::COALESCER_BARRIER, DL,
-                      DAG.getVTList(RetVal.second.getValueType(), MVT::Glue),
-                      RetVal.second);
     Chain = DAG.getCopyToReg(Chain, DL, RetVal.first, RetVal.second, Glue);
     Glue = Chain.getValue(1);
     RetOps.push_back(
@@ -11376,17 +10560,6 @@ AArch64TargetLowering::LowerDarwinGlobalTLSAddress(SDValue Op,
   // returns the address of the variable in this thread.
   Chain = DAG.getCopyToReg(Chain, DL, AArch64::X0, DescAddr, SDValue());
 
-  auto &MF = DAG.getMachineFunction();
-  auto *FuncInfo = MF.getInfo<AArch64FunctionInfo>();
-
-  SMECallAttrs TLSCallAttrs(FuncInfo->getSMEFnAttrs(), {}, SMEAttrs::Normal);
-  bool RequiresSMChange = TLSCallAttrs.requiresSMChange();
-
-  if (RequiresSMChange)
-    Chain =
-        changeStreamingMode(DAG, DL, /*Enable=*/false, Chain, Chain.getValue(1),
-                            getSMToggleCondition(TLSCallAttrs));
-
   unsigned Opcode = AArch64ISD::CALL;
   SmallVector<SDValue, 8> Ops;
   Ops.push_back(Chain);
@@ -11404,15 +10577,6 @@ AArch64TargetLowering::LowerDarwinGlobalTLSAddress(SDValue Op,
   Ops.push_back(DAG.getRegisterMask(Mask));
   Ops.push_back(Chain.getValue(1));
   Chain = DAG.getNode(Opcode, DL, DAG.getVTList(MVT::Other, MVT::Glue), Ops);
-
-  if (std::optional<unsigned> ZAMarkerNode = getZAMarkerForCall(TLSCallAttrs))
-    Chain = DAG.getNode(*ZAMarkerNode, DL, DAG.getVTList(MVT::Other, MVT::Glue),
-                        {Chain, Chain.getValue(1)});
-
-  if (RequiresSMChange)
-    Chain =
-        changeStreamingMode(DAG, DL, /*Enable=*/true, Chain, Chain.getValue(1),
-                            getSMToggleCondition(TLSCallAttrs));
 
   return DAG.getCopyFromReg(Chain, DL, AArch64::X0, PtrVT, Chain.getValue(1));
 }
@@ -11529,44 +10693,15 @@ SDValue AArch64TargetLowering::LowerELFTLSDescCallSeq(SDValue SymAddr,
                                                       const SDLoc &DL,
                                                       SelectionDAG &DAG) const {
   EVT PtrVT = getPointerTy(DAG.getDataLayout());
-  auto &MF = DAG.getMachineFunction();
-  auto *FuncInfo = MF.getInfo<AArch64FunctionInfo>();
-
-  SDValue Glue;
-  SDValue Chain = DAG.getEntryNode();
-  SDVTList NodeTys = DAG.getVTList(MVT::Other, MVT::Glue);
-
-  SMECallAttrs TLSCallAttrs(FuncInfo->getSMEFnAttrs(), {}, SMEAttrs::Normal);
-  std::optional<unsigned> ZAMarkerNode = getZAMarkerForCall(TLSCallAttrs);
-  bool RequiresSMChange = TLSCallAttrs.requiresSMChange();
-
-  auto ChainAndGlue = [](SDValue Chain) -> std::pair<SDValue, SDValue> {
-    return {Chain, Chain.getValue(1)};
-  };
-
-  if (RequiresSMChange)
-    std::tie(Chain, Glue) =
-        ChainAndGlue(changeStreamingMode(DAG, DL, /*Enable=*/false, Chain, Glue,
-                                         getSMToggleCondition(TLSCallAttrs)));
 
   unsigned Opcode =
       DAG.getMachineFunction().getInfo<AArch64FunctionInfo>()->hasELFSignedGOT()
           ? AArch64ISD::TLSDESC_AUTH_CALLSEQ
           : AArch64ISD::TLSDESC_CALLSEQ;
-  SDValue Ops[] = {Chain, SymAddr, Glue};
-  std::tie(Chain, Glue) = ChainAndGlue(DAG.getNode(
-      Opcode, DL, NodeTys, Glue ? ArrayRef(Ops) : ArrayRef(Ops).drop_back()));
+  SDValue Chain = DAG.getNode(Opcode, DL, DAG.getVTList(MVT::Other, MVT::Glue),
+                              {DAG.getEntryNode(), SymAddr});
 
-  if (ZAMarkerNode)
-    std::tie(Chain, Glue) = ChainAndGlue(
-        DAG.getNode(*ZAMarkerNode, DL, NodeTys, {Chain, Chain.getValue(1)}));
-
-  if (RequiresSMChange)
-    std::tie(Chain, Glue) =
-        ChainAndGlue(changeStreamingMode(DAG, DL, /*Enable=*/true, Chain, Glue,
-                                         getSMToggleCondition(TLSCallAttrs)));
-
-  return DAG.getCopyFromReg(Chain, DL, AArch64::X0, PtrVT, Glue);
+  return DAG.getCopyFromReg(Chain, DL, AArch64::X0, PtrVT, Chain.getValue(1));
 }
 
 TLSModel::Model AArch64::getELFTLSModel(const GlobalValue *GV,
@@ -12097,8 +11232,7 @@ SDValue AArch64TargetLowering::LowerBR_CC(SDValue Op, SelectionDAG &DAG) const {
 
 SDValue AArch64TargetLowering::LowerFCOPYSIGN(SDValue Op,
                                               SelectionDAG &DAG) const {
-  if (!Subtarget->isNeonAvailable() &&
-      !Subtarget->useSVEForFixedLengthVectors())
+  if (!Subtarget->hasNEON() && !Subtarget->useSVEForFixedLengthVectors())
     return SDValue();
 
   EVT VT = Op.getValueType();
@@ -12117,7 +11251,7 @@ SDValue AArch64TargetLowering::LowerFCOPYSIGN(SDValue Op,
         getPackedSVEVectorVT(VT.getVectorElementType().changeTypeToInteger());
 
   if (VT.isFixedLengthVector() &&
-      useSVEForFixedLengthVectorVT(VT, !Subtarget->isNeonAvailable())) {
+      useSVEForFixedLengthVectorVT(VT, !Subtarget->hasNEON())) {
     EVT ContainerVT = getContainerForFixedLengthVector(DAG, VT);
 
     In1 = convertToScalableVector(DAG, ContainerVT, In1);
@@ -12129,8 +11263,7 @@ SDValue AArch64TargetLowering::LowerFCOPYSIGN(SDValue Op,
 
   // With SVE, but without Neon, extend the scalars to scalable vectors and use
   // a SVE FCOPYSIGN.
-  if (!VT.isVector() && !Subtarget->isNeonAvailable() &&
-      Subtarget->isSVEorStreamingSVEAvailable()) {
+  if (!VT.isVector() && !Subtarget->hasNEON() && Subtarget->hasSVE()) {
     if (VT != MVT::f16 && VT != MVT::f32 && VT != MVT::f64 && VT != MVT::bf16)
       return SDValue();
     EVT SVT = getPackedSVEVectorVT(VT);
@@ -12209,7 +11342,7 @@ SDValue AArch64TargetLowering::LowerCTPOP_PARITY(SDValue Op,
     return SDValue();
 
   EVT VT = Op.getValueType();
-  if (VT.isVector() && Subtarget->isSVEorStreamingSVEAvailable())
+  if (VT.isVector() && Subtarget->hasSVE())
     return LowerToPredicatedOp(Op, DAG, AArch64ISD::CTPOP_MERGE_PASSTHRU);
 
   bool IsParity = Op.getOpcode() == ISD::PARITY;
@@ -12221,7 +11354,7 @@ SDValue AArch64TargetLowering::LowerCTPOP_PARITY(SDValue Op,
   if (VT == MVT::i32 && IsParity)
     return SDValue();
 
-  if (Subtarget->isSVEorStreamingSVEAvailable()) {
+  if (Subtarget->hasSVE()) {
     if (VT == MVT::i32 || VT == MVT::i64) {
       EVT ContainerVT = VT == MVT::i32 ? MVT::nxv4i32 : MVT::nxv2i64;
       Val = DAG.getInsertVectorElt(DL, DAG.getPOISON(ContainerVT), Val, 0);
@@ -12245,7 +11378,7 @@ SDValue AArch64TargetLowering::LowerCTPOP_PARITY(SDValue Op,
     }
   }
 
-  if (!Subtarget->isNeonAvailable())
+  if (!Subtarget->hasNEON())
     return SDValue();
 
   // If there is no CNT instruction available, GPR popcount can
@@ -12358,7 +11491,7 @@ SDValue AArch64TargetLowering::LowerMinMax(SDValue Op,
 
   // Note: This lowering only overrides NEON for v1i64 and v2i64, where we
   // prefer using SVE if available.
-  if (VT.isVector() && Subtarget->isSVEorStreamingSVEAvailable()) {
+  if (VT.isVector() && Subtarget->hasSVE()) {
     switch (Opcode) {
     default:
       llvm_unreachable("Wrong instruction");
@@ -12383,7 +11516,7 @@ SDValue AArch64TargetLowering::LowerBitreverse(SDValue Op,
                                                SelectionDAG &DAG) const {
   EVT VT = Op.getValueType();
 
-  if (Subtarget->isSVEorStreamingSVEAvailable())
+  if (Subtarget->hasSVE())
     return LowerToPredicatedOp(Op, DAG, AArch64ISD::BITREVERSE_MERGE_PASSTHRU);
 
   SDLoc DL(Op);
@@ -13064,7 +12197,7 @@ SDValue AArch64TargetLowering::LowerSELECT_CC(
   // If the purpose of the comparison is to select between all ones
   // or all zeros, try to use a vector comparison because the operands are
   // already stored in SIMD registers.
-  if (Subtarget->isNeonAvailable() && all_of(Users, [](const SDNode *U) {
+  if (Subtarget->hasNEON() && all_of(Users, [](const SDNode *U) {
         switch (U->getOpcode()) {
         default:
           return false;
@@ -13211,7 +12344,7 @@ SDValue AArch64TargetLowering::LowerSELECT(SDValue Op,
     return DAG.getNode(ISD::VSELECT, DL, Ty, SplatPred, TVal, FVal);
   }
 
-  if (useSVEForFixedLengthVectorVT(Ty, !Subtarget->isNeonAvailable())) {
+  if (useSVEForFixedLengthVectorVT(Ty, !Subtarget->hasNEON())) {
     // FIXME: Ideally this would be the same as above using i1 types, however
     // for the moment we can't deal with fixed i1 vector types properly, so
     // instead extend the predicate to a result type sized integer vector.
@@ -14040,12 +13173,11 @@ getPredicateRegisterClass(PredicateConstraint Constraint, EVT VT) {
   llvm_unreachable("Missing PredicateConstraint!");
 }
 
-enum class ReducedGprConstraint { Uci, Ucj };
+enum class ReducedGprConstraint { Ucj };
 
 static std::optional<ReducedGprConstraint>
 parseReducedGprConstraint(StringRef Constraint) {
   return StringSwitch<std::optional<ReducedGprConstraint>>(Constraint)
-      .Case("Uci", ReducedGprConstraint::Uci)
       .Case("Ucj", ReducedGprConstraint::Ucj)
       .Default(std::nullopt);
 }
@@ -14056,8 +13188,6 @@ getReducedGprRegisterClass(ReducedGprConstraint Constraint, EVT VT) {
     return nullptr;
 
   switch (Constraint) {
-  case ReducedGprConstraint::Uci:
-    return &AArch64::MatrixIndexGPR32_8_11RegClass;
   case ReducedGprConstraint::Ucj:
     return &AArch64::MatrixIndexGPR32_12_15RegClass;
   }
@@ -14264,16 +13394,15 @@ AArch64TargetLowering::getRegForInlineAsmConstraint(
       // A named Z-register constraint with MVT::Other
       // represents an untyped clobber.
       if (VT == MVT::Other) {
-        // SME functions that are not in streaming mode, should
-        // still observe clobbers of Z-registers by clobbering
-        // the lower 128bits of those registers.
-        if (!Subtarget->isSVEorStreamingSVEAvailable())
+        // Functions without SVE should still observe clobbers of
+        // Z-registers by clobbering the lower 128bits of those registers.
+        if (!Subtarget->hasSVE())
           return std::make_pair(TRI->getSubReg(P->first, AArch64::zsub),
                                 &AArch64::FPR128RegClass);
         return *P;
       }
 
-      if (Subtarget->isSVEorStreamingSVEAvailable()) {
+      if (Subtarget->hasSVE()) {
         // Accept the full-width SVE vector types representable in C
         switch (VT.SimpleTy) {
         case MVT::nxv16i8:
@@ -14303,14 +13432,6 @@ AArch64TargetLowering::getRegForInlineAsmConstraint(
   if (StringRef("{cc}").equals_insensitive(Constraint) ||
       parseConstraintCode(Constraint) != AArch64CC::Invalid)
     return std::make_pair(unsigned(AArch64::NZCV), &AArch64::CCRRegClass);
-
-  if (Constraint == "{za}") {
-    return std::make_pair(unsigned(AArch64::ZA), &AArch64::MPRRegClass);
-  }
-
-  if (Constraint == "{zt0}") {
-    return std::make_pair(unsigned(AArch64::ZT0), &AArch64::ZTRRegClass);
-  }
 
   // Clang will correctly decode the usage of register name aliases into their
   // official names. However, other frontends like `rustc` do not. The
@@ -15605,7 +14726,7 @@ SDValue AArch64TargetLowering::LowerVECTOR_SHUFFLE(SDValue Op,
 
   ShuffleVectorSDNode *SVN = cast<ShuffleVectorSDNode>(Op.getNode());
 
-  if (useSVEForFixedLengthVectorVT(VT, !Subtarget->isNeonAvailable()))
+  if (useSVEForFixedLengthVectorVT(VT, !Subtarget->hasNEON()))
     return LowerFixedLengthVECTOR_SHUFFLEToSVE(Op, DAG);
 
   // Convert shuffles that are directly supported on NEON to target-specific
@@ -15692,8 +14813,7 @@ SDValue AArch64TargetLowering::LowerVECTOR_SHUFFLE(SDValue Op,
        (NumElts == 4 && EltSize == 32)) &&
       ShuffleVectorInst::isReverseMask(ShuffleMask, ShuffleMask.size())) {
     // For sve128 we can use a REV full vector reverse.
-    if (Subtarget->isSVEorStreamingSVEAvailable() &&
-        Subtarget->getSVEVectorSizeInBits() == 128) {
+    if (Subtarget->hasSVE() && Subtarget->getSVEVectorSizeInBits() == 128) {
       EVT ContainerVT = getContainerForFixedLengthVector(DAG, VT);
       V1 = convertToScalableVector(DAG, ContainerVT, V1);
       SDValue Rev = DAG.getNode(ISD::VECTOR_REVERSE, DL, ContainerVT, V1);
@@ -15993,7 +15113,7 @@ SDValue AArch64TargetLowering::LowerSPLAT_VECTOR(SDValue Op,
                                                  SelectionDAG &DAG) const {
   EVT VT = Op.getValueType();
 
-  if (useSVEForFixedLengthVectorVT(VT, !Subtarget->isNeonAvailable()))
+  if (useSVEForFixedLengthVectorVT(VT, !Subtarget->hasNEON()))
     return LowerToScalableOp(Op, DAG);
 
   assert(VT.isScalableVectorOf(MVT::i1) && "Unexpected vector type!");
@@ -16113,7 +15233,7 @@ static SDValue tryAdvSIMDModImm32(unsigned NewOp, SDValue Op, SelectionDAG &DAG,
                                   const SDValue *LHS = nullptr) {
   EVT VT = Op.getValueType();
   if (VT.isFixedLengthVector() &&
-      !DAG.getSubtarget<AArch64Subtarget>().isNeonAvailable())
+      !DAG.getSubtarget<AArch64Subtarget>().hasNEON())
     return SDValue();
 
   if (Bits.getHiBits(64) == Bits.getLoBits(64)) {
@@ -16166,7 +15286,7 @@ static SDValue tryAdvSIMDModImm16(unsigned NewOp, SDValue Op, SelectionDAG &DAG,
                                   const SDValue *LHS = nullptr) {
   EVT VT = Op.getValueType();
   if (VT.isFixedLengthVector() &&
-      !DAG.getSubtarget<AArch64Subtarget>().isNeonAvailable())
+      !DAG.getSubtarget<AArch64Subtarget>().hasNEON())
     return SDValue();
 
   if (Bits.getHiBits(64) == Bits.getLoBits(64)) {
@@ -16534,8 +15654,7 @@ static SDValue tryLowerToBSL(SDValue N, SelectionDAG &DAG) {
 
 SDValue AArch64TargetLowering::LowerVectorOR(SDValue Op,
                                              SelectionDAG &DAG) const {
-  if (useSVEForFixedLengthVectorVT(Op.getValueType(),
-                                   !Subtarget->isNeonAvailable()))
+  if (useSVEForFixedLengthVectorVT(Op.getValueType(), !Subtarget->hasNEON()))
     return LowerToScalableOp(Op, DAG);
 
   if (SDValue Res = tryLowerToBSL(Op, DAG))
@@ -16779,8 +15898,8 @@ SDValue AArch64TargetLowering::LowerBUILD_VECTOR(SDValue Op,
                                                  SelectionDAG &DAG) const {
   EVT VT = Op.getValueType();
 
-  bool OverrideNEON = !Subtarget->isNeonAvailable();
-  if (!OverrideNEON && Subtarget->isSVEorStreamingSVEAvailable()) {
+  bool OverrideNEON = !Subtarget->hasNEON();
+  if (!OverrideNEON && Subtarget->hasSVE()) {
     if (auto Seq = cast<BuildVectorSDNode>(Op)->isArithmeticSequence()) {
       // Only attempt to use the SVE index instruction if both operands are
       // immediate, otherwise it's better to load a literal.
@@ -17246,8 +16365,7 @@ SDValue AArch64TargetLowering::LowerBUILD_VECTOR(SDValue Op,
 
 SDValue AArch64TargetLowering::LowerCONCAT_VECTORS(SDValue Op,
                                                    SelectionDAG &DAG) const {
-  if (useSVEForFixedLengthVectorVT(Op.getValueType(),
-                                   !Subtarget->isNeonAvailable()))
+  if (useSVEForFixedLengthVectorVT(Op.getValueType(), !Subtarget->hasNEON()))
     return LowerFixedLengthConcatVectorsToSVE(Op, DAG);
 
   assert(Op.getValueType().isScalableVector() &&
@@ -17285,8 +16403,7 @@ SDValue AArch64TargetLowering::LowerINSERT_VECTOR_ELT(SDValue Op,
                                                       SelectionDAG &DAG) const {
   assert(Op.getOpcode() == ISD::INSERT_VECTOR_ELT && "Unknown opcode!");
 
-  if (useSVEForFixedLengthVectorVT(Op.getValueType(),
-                                   !Subtarget->isNeonAvailable()))
+  if (useSVEForFixedLengthVectorVT(Op.getValueType(), !Subtarget->hasNEON()))
     return LowerFixedLengthInsertVectorElt(Op, DAG);
 
   EVT VT = Op.getValueType();
@@ -17350,7 +16467,7 @@ AArch64TargetLowering::LowerEXTRACT_VECTOR_ELT(SDValue Op,
     return DAG.getAnyExtOrTrunc(Extract, DL, Op.getValueType());
   }
 
-  if (useSVEForFixedLengthVectorVT(VT, !Subtarget->isNeonAvailable()))
+  if (useSVEForFixedLengthVectorVT(VT, !Subtarget->hasNEON()))
     return LowerFixedLengthExtractVectorElt(Op, DAG);
 
   // Check for non-constant or out of range lane.
@@ -17405,12 +16522,12 @@ SDValue AArch64TargetLowering::LowerEXTRACT_SUBVECTOR(SDValue Op,
 
     // If this is extracting the upper 64-bits of a 128-bit vector, we match
     // that directly.
-    if (Idx * InVT.getScalarSizeInBits() == 64 && Subtarget->isNeonAvailable())
+    if (Idx * InVT.getScalarSizeInBits() == 64 && Subtarget->hasNEON())
       return Op;
   }
 
   if (InVT.isScalableVector() ||
-      useSVEForFixedLengthVectorVT(InVT, !Subtarget->isNeonAvailable())) {
+      useSVEForFixedLengthVectorVT(InVT, !Subtarget->hasNEON())) {
     SDLoc DL(Op);
     SDValue Vec = Op.getOperand(0);
     SDValue Idx = Op.getOperand(1);
@@ -17580,7 +16697,7 @@ SDValue AArch64TargetLowering::LowerDIV(SDValue Op, SelectionDAG &DAG) const {
   EVT VT = Op.getValueType();
   SDLoc DL(Op);
 
-  if (VT.isFixedLengthVector() && Subtarget->isSVEorStreamingSVEAvailable())
+  if (VT.isFixedLengthVector() && Subtarget->hasSVE())
     return LowerFixedLengthVectorIntDivideToSVE(Op, DAG);
 
   unsigned Opc = Op.getOpcode();
@@ -17634,14 +16751,14 @@ SDValue AArch64TargetLowering::LowerDIV(SDValue Op, SelectionDAG &DAG) const {
 
 bool AArch64TargetLowering::shouldExpandBuildVectorWithShuffles(
     EVT VT, unsigned DefinedValues) const {
-  if (!Subtarget->isNeonAvailable())
+  if (!Subtarget->hasNEON())
     return false;
   return TargetLowering::shouldExpandBuildVectorWithShuffles(VT, DefinedValues);
 }
 
 bool AArch64TargetLowering::isShuffleMaskLegal(ArrayRef<int> M, EVT VT) const {
   // Currently no fixed length shuffles that require SVE are legal.
-  if (useSVEForFixedLengthVectorVT(VT, !Subtarget->isNeonAvailable()))
+  if (useSVEForFixedLengthVectorVT(VT, !Subtarget->hasNEON()))
     return false;
 
   if (VT.getVectorNumElements() == 4 &&
@@ -17739,7 +16856,7 @@ SDValue AArch64TargetLowering::LowerTRUNCATE(SDValue Op,
     return SDValue();
 
   if (useSVEForFixedLengthVectorVT(Op.getOperand(0).getValueType(),
-                                   !Subtarget->isNeonAvailable()))
+                                   !Subtarget->hasNEON()))
     return LowerFixedLengthVectorTruncateToSVE(Op, DAG);
 
   // We can select these directly.
@@ -17807,7 +16924,7 @@ SDValue AArch64TargetLowering::LowerVectorSRA_SRL_SHL(SDValue Op,
   switch (Op.getOpcode()) {
   case ISD::SHL:
     if (VT.isScalableVector() ||
-        useSVEForFixedLengthVectorVT(VT, !Subtarget->isNeonAvailable()))
+        useSVEForFixedLengthVectorVT(VT, !Subtarget->hasNEON()))
       return LowerToPredicatedOp(Op, DAG, AArch64ISD::SHL_PRED);
 
     if (isVShiftLImm(Op.getOperand(1), VT, false, Cnt) && Cnt < EltSize)
@@ -17819,9 +16936,7 @@ SDValue AArch64TargetLowering::LowerVectorSRA_SRL_SHL(SDValue Op,
         Op.getOperand(0), Op.getOperand(1));
   case ISD::SRA:
   case ISD::SRL:
-    if (VT.isScalableVector() &&
-        (Subtarget->hasSVE2() ||
-         (Subtarget->hasSME() && Subtarget->isStreaming()))) {
+    if (VT.isScalableVector() && Subtarget->hasSVE2()) {
       SDValue RShOperand;
       unsigned ShiftValue;
       if (canLowerSRLToRoundingShiftForVT(Op, VT, DAG, ShiftValue, RShOperand))
@@ -17831,7 +16946,7 @@ SDValue AArch64TargetLowering::LowerVectorSRA_SRL_SHL(SDValue Op,
     }
 
     if (VT.isScalableVector() ||
-        useSVEForFixedLengthVectorVT(VT, !Subtarget->isNeonAvailable())) {
+        useSVEForFixedLengthVectorVT(VT, !Subtarget->hasNEON())) {
       unsigned Opc = Op.getOpcode() == ISD::SRA ? AArch64ISD::SRA_PRED
                                                 : AArch64ISD::SRL_PRED;
       return LowerToPredicatedOp(Op, DAG, Opc);
@@ -17870,7 +16985,7 @@ SDValue AArch64TargetLowering::LowerVSETCC(SDValue Op,
     return LowerToPredicatedOp(Op, DAG, AArch64ISD::SETCC_MERGE_ZERO);
 
   if (useSVEForFixedLengthVectorVT(Op.getOperand(0).getValueType(),
-                                   !Subtarget->isNeonAvailable()))
+                                   !Subtarget->hasNEON()))
     return LowerFixedLengthVectorSetccToSVE(Op, DAG);
 
   ISD::CondCode CC = Op.getOperandCondCode(2);
@@ -19267,13 +18382,12 @@ bool AArch64TargetLowering::isLegalInterleavedAccessType(
 
   UseScalable = false;
 
-  if (isa<FixedVectorType>(VecTy) && !Subtarget->isNeonAvailable() &&
+  if (isa<FixedVectorType>(VecTy) && !Subtarget->hasNEON() &&
       (!Subtarget->useSVEForFixedLengthVectors() ||
        !getSVEPredPatternFromNumElements(MinElts)))
     return false;
 
-  if (isa<ScalableVectorType>(VecTy) &&
-      !Subtarget->isSVEorStreamingSVEAvailable())
+  if (isa<ScalableVectorType>(VecTy) && !Subtarget->hasSVE())
     return false;
 
   // Ensure the number of vector elements is greater than 1.
@@ -19295,7 +18409,7 @@ bool AArch64TargetLowering::isLegalInterleavedAccessType(
         std::max(Subtarget->getMinSVEVectorSizeInBits(), 128u);
     if (VecSize % MinSVEVectorSize == 0 ||
         (VecSize < MinSVEVectorSize && isPowerOf2_32(MinElts) &&
-         (!Subtarget->isNeonAvailable() || VecSize > 128))) {
+         (!Subtarget->hasNEON() || VecSize > 128))) {
       UseScalable = true;
       return true;
     }
@@ -19303,7 +18417,7 @@ bool AArch64TargetLowering::isLegalInterleavedAccessType(
 
   // Ensure the total vector size is 64 or a multiple of 128. Types larger than
   // 128 will be split into multiple interleaved accesses.
-  return Subtarget->isNeonAvailable() && (VecSize == 64 || VecSize % 128 == 0);
+  return Subtarget->hasNEON() && (VecSize == 64 || VecSize % 128 == 0);
 }
 
 static ScalableVectorType *getSVEContainerIRType(FixedVectorType *VTy) {
@@ -20523,7 +19637,7 @@ static SDValue performVecReduceAddCombineWithUADDLP(SDNode *N,
 static SDValue
 performActiveLaneMaskCombine(SDNode *N, TargetLowering::DAGCombinerInfo &DCI,
                              const AArch64Subtarget *ST) {
-  if (DCI.isBeforeLegalize() || !ST->isSVEorStreamingSVEAvailable())
+  if (DCI.isBeforeLegalize() || !ST->hasSVE())
     return SDValue();
 
   if (SDValue Brk = optimizeBrk(N, DCI.DAG))
@@ -20572,8 +19686,7 @@ performActiveLaneMaskCombine(SDNode *N, TargetLowering::DAGCombinerInfo &DCI,
   EVT IdxVT = Idx.getValueType();
   EVT ExtVT = Extracts[0]->getValueType(0);
 
-  if (N->getValueType(0).isFixedLengthVector() ||
-      !(ST->hasSVE2p1() || ST->hasSME2())) {
+  if (N->getValueType(0).isFixedLengthVector() || !ST->hasSVE2p1()) {
 
     // If the whilelo_x2 instruction is not available or the types are
     // fixed-width, prefer to use multiple smaller whilelo instructions.
@@ -20656,7 +19769,7 @@ static SDValue performVecReduceAddCombine(SDNode *N, SelectionDAG &DAG,
   if (SDValue Result = performVecReduceAddCntpCombine(N, DAG, ST))
     return Result;
 
-  if (!ST->isNeonAvailable())
+  if (!ST->hasNEON())
     return SDValue();
 
   if (!ST->hasDotProd())
@@ -20927,7 +20040,7 @@ AArch64TargetLowering::BuildSDIVPow2(SDNode *N, const APInt &Divisor,
   // If SVE is available, we can generate
   //  sdiv(x,y) -> ptrue + asrd          , where 'y' is positive pow-2 divisor.
   //  sdiv(x,y) -> ptrue + asrd + subr   , where 'y' is negative pow-2 divisor.
-  if (VT.isVector() && Subtarget->isSVEorStreamingSVEAvailable())
+  if (VT.isVector() && Subtarget->hasSVE())
     return SDValue(N, 0);
 
   // fold (sdiv X, pow2)
@@ -21186,61 +20299,6 @@ static SDValue performMulVectorExtendCombine(SDNode *Mul, SelectionDAG &DAG) {
                      Op1 ? Op1 : Mul->getOperand(1));
 }
 
-// Multiplying an RDSVL value by a constant can sometimes be done cheaper by
-// folding a power-of-two factor of the constant into the RDSVL immediate and
-// compensating with an extra shift.
-//
-// We rewrite:
-//   (mul (srl (rdsvl 1), w), x)
-// to one of:
-//   (shl (rdsvl y),  z)   if z > 0
-//   (srl (rdsvl y), abs(z))   if z < 0
-// where integers y, z satisfy   x = y * 2^(w + z)   and   y ∈ [-32, 31].
-static SDValue performMulRdsvlCombine(SDNode *Mul, SelectionDAG &DAG) {
-  SDLoc DL(Mul);
-  EVT VT = Mul->getValueType(0);
-  SDValue MulOp0 = Mul->getOperand(0);
-  int ConstMultiplier =
-      cast<ConstantSDNode>(Mul->getOperand(1))->getSExtValue();
-  if ((MulOp0->getOpcode() != ISD::SRL) ||
-      (MulOp0->getOperand(0).getOpcode() != AArch64ISD::RDSVL))
-    return SDValue();
-
-  unsigned AbsConstValue = abs(ConstMultiplier);
-  unsigned OperandShift =
-      cast<ConstantSDNode>(MulOp0->getOperand(1))->getZExtValue();
-
-  // z ≤ ctz(|x|) - w  (largest extra shift we can take while keeping y
-  // integral)
-  int UpperBound = llvm::countr_zero(AbsConstValue) - OperandShift;
-
-  // To keep y in range, with B = 31 for x > 0 and B = 32 for x < 0, we need:
-  // 2^(w + z) ≥ ceil(x / B)  ⇒  z ≥ ceil_log2(ceil(x / B)) - w  (LowerBound).
-  unsigned B = ConstMultiplier < 0 ? 32 : 31;
-  unsigned CeilAxOverB = (AbsConstValue + (B - 1)) / B; // ceil(|x|/B)
-  int LowerBound = llvm::Log2_32_Ceil(CeilAxOverB) - OperandShift;
-
-  // No valid solution found.
-  if (LowerBound > UpperBound)
-    return SDValue();
-
-  // Any value of z in [LowerBound, UpperBound] is valid. Prefer no extra
-  // shift if possible.
-  int Shift = std::min(std::max(/*prefer*/ 0, LowerBound), UpperBound);
-
-  // y = x / 2^(w + z)
-  int32_t RdsvlMul = (AbsConstValue >> (OperandShift + Shift)) *
-                     (ConstMultiplier < 0 ? -1 : 1);
-  auto Rdsvl = DAG.getNode(AArch64ISD::RDSVL, DL, MVT::i64,
-                           DAG.getSignedConstant(RdsvlMul, DL, MVT::i32));
-
-  if (Shift == 0)
-    return Rdsvl;
-  return DAG.getNode(Shift < 0 ? ISD::SRL : ISD::SHL, DL, VT, Rdsvl,
-                     DAG.getConstant(abs(Shift), DL, MVT::i32),
-                     SDNodeFlags::Exact);
-}
-
 // Combine v4i32 Mul(And(Srl(X, 15), 0x10001), 0xffff) -> v8i16 CMLTz
 // Same for other types with equivalent constants.
 static SDValue performMulVectorCmpZeroCombine(SDNode *N, SelectionDAG &DAG) {
@@ -21398,9 +20456,6 @@ static SDValue performMulCombine(SDNode *N, SelectionDAG &DAG,
   // The below optimizations require a constant RHS.
   if (!isa<ConstantSDNode>(N1))
     return SDValue();
-
-  if (SDValue Ext = performMulRdsvlCombine(N, DAG))
-    return Ext;
 
   ConstantSDNode *C = cast<ConstantSDNode>(N1);
   const APInt &ConstValue = C->getAPIntValue();
@@ -21650,72 +20705,12 @@ static SDValue performVectorCompareAndMaskUnaryOpCombine(SDNode *N,
   return SDValue();
 }
 
-/// Tries to replace scalar FP <-> INT conversions with SVE in streaming
-/// functions, this can help to reduce the number of fmovs to/from GPRs.
-static SDValue
-tryToReplaceScalarFPConversionWithSVE(SDNode *N, SelectionDAG &DAG,
-                                      TargetLowering::DAGCombinerInfo &DCI,
-                                      const AArch64Subtarget *Subtarget) {
-  if (N->isStrictFPOpcode())
-    return SDValue();
-
-  if (DCI.isBeforeLegalizeOps())
-    return SDValue();
-
-  if (Subtarget->hasFPRCVT())
-    return SDValue();
-
-  if (!Subtarget->isSVEorStreamingSVEAvailable() ||
-      (!Subtarget->isStreaming() && !Subtarget->isStreamingCompatible()))
-    return SDValue();
-
-  auto isSupportedType = [](EVT VT) {
-    return !VT.isVector() && VT != MVT::bf16 && VT != MVT::f128;
-  };
-
-  SDValue SrcVal = N->getOperand(0);
-  EVT SrcTy = SrcVal.getValueType();
-  EVT DestTy = N->getValueType(0);
-
-  if (!isSupportedType(SrcTy) || !isSupportedType(DestTy))
-    return SDValue();
-
-  EVT SrcVecTy;
-  EVT DestVecTy;
-  if (DestTy.bitsGT(SrcTy)) {
-    DestVecTy = getPackedSVEVectorVT(DestTy);
-    SrcVecTy = DestVecTy.changeVectorElementType(*DAG.getContext(), SrcTy);
-  } else {
-    SrcVecTy = getPackedSVEVectorVT(SrcTy);
-    DestVecTy = SrcVecTy.changeVectorElementType(*DAG.getContext(), DestTy);
-  }
-
-  // Ensure the resulting src/dest vector type is legal.
-  if (SrcVecTy == MVT::nxv2i32 || DestVecTy == MVT::nxv2i32)
-    return SDValue();
-
-  SDLoc DL(N);
-  SDValue Vec = DAG.getInsertVectorElt(DL, DAG.getPOISON(SrcVecTy), SrcVal, 0);
-
-  // FP_TO_*_SAT carries the saturating scalar VT as operand 1, so preserve it.
-  SmallVector<SDValue, 2> ConvertOps = {Vec};
-  if (N->getOpcode() == ISD::FP_TO_SINT_SAT ||
-      N->getOpcode() == ISD::FP_TO_UINT_SAT)
-    ConvertOps.push_back(DAG.getValueType(DestVecTy.getVectorElementType()));
-  SDValue Convert = DAG.getNode(N->getOpcode(), DL, DestVecTy, ConvertOps);
-  return DAG.getExtractVectorElt(DL, DestTy, Convert, 0);
-}
-
 static SDValue performIntToFpCombine(SDNode *N, SelectionDAG &DAG,
                                      TargetLowering::DAGCombinerInfo &DCI,
                                      const AArch64Subtarget *Subtarget) {
   // First try to optimize away the conversion when it's conditionally from
   // a constant. Vectors only.
   if (SDValue Res = performVectorCompareAndMaskUnaryOpCombine(N, DAG))
-    return Res;
-
-  if (SDValue Res =
-          tryToReplaceScalarFPConversionWithSVE(N, DAG, DCI, Subtarget))
     return Res;
 
   EVT VT = N->getValueType(0);
@@ -21732,7 +20727,7 @@ static SDValue performIntToFpCombine(SDNode *N, SelectionDAG &DAG,
   // conversion, use a fp load instead and a AdvSIMD scalar {S|U}CVTF instead.
   // This eliminates an "integer-to-vector-move" UOP and improves throughput.
   SDValue N0 = N->getOperand(0);
-  if (Subtarget->isNeonAvailable() && ISD::isNormalLoad(N0.getNode()) &&
+  if (Subtarget->hasNEON() && ISD::isNormalLoad(N0.getNode()) &&
       N0.hasOneUse() &&
       // Do not change the width of a volatile load.
       !cast<LoadSDNode>(N0)->isVolatile()) {
@@ -21755,16 +20750,6 @@ static SDValue performIntToFpCombine(SDNode *N, SelectionDAG &DAG,
 
 /// Fold a floating-point multiply by power of two into floating-point to
 /// fixed-point conversion.
-static SDValue performFpToIntCombine(SDNode *N, SelectionDAG &DAG,
-                                     TargetLowering::DAGCombinerInfo &DCI,
-                                     const AArch64Subtarget *Subtarget) {
-  if (SDValue Res =
-          tryToReplaceScalarFPConversionWithSVE(N, DAG, DCI, Subtarget))
-    return Res;
-
-  return SDValue();
-}
-
 // Given a tree of and/or(csel(0, 1, cc0), csel(0, 1, cc1)), we may be able to
 // convert to csel(ccmp(.., cc0)), depending on cc1:
 
@@ -22399,7 +21384,7 @@ performLastTrueTestVectorCombine(SDNode *N,
 static SDValue
 performExtractLastActiveCombine(SDNode *N, TargetLowering::DAGCombinerInfo &DCI,
                                 const AArch64Subtarget *Subtarget) {
-  if (!Subtarget->isSVEorStreamingSVEAvailable())
+  if (!Subtarget->hasSVE())
     return SDValue();
   assert(N->getOpcode() == ISD::EXTRACT_VECTOR_ELT);
   SelectionDAG &DAG = DCI.DAG;
@@ -22437,9 +21422,7 @@ performExtractLastActiveCombine(SDNode *N, TargetLowering::DAGCombinerInfo &DCI,
 }
 
 static bool hasSVEMultiVectorOps(const AArch64Subtarget *Subtarget) {
-  return (Subtarget->isSVEorStreamingSVEAvailable() &&
-          Subtarget->hasSVE2p1()) ||
-         (Subtarget->isStreaming() && Subtarget->hasSME2());
+  return Subtarget->hasSVE() && Subtarget->hasSVE2p1();
 }
 
 static auto m_PredicateAsCounterWhile() {
@@ -23593,7 +22576,7 @@ static SDValue performBuildVectorCombine(SDNode *N,
   SDLoc DL(N);
   EVT VT = N->getValueType(0);
 
-  if (DAG.getSubtarget<AArch64Subtarget>().isNeonAvailable() &&
+  if (DAG.getSubtarget<AArch64Subtarget>().hasNEON() &&
       (VT == MVT::v4f16 || VT == MVT::v4bf16)) {
     SDValue Elt0 = N->getOperand(0), Elt1 = N->getOperand(1),
             Elt2 = N->getOperand(2), Elt3 = N->getOperand(3);
@@ -26020,7 +25003,7 @@ performExtendToBoolVectorLoadCombine(SDNode *N, SelectionDAG &DAG,
   // TODO: Use a predicate load for SVE vectors.
   bool CanSplatOrSplit =
       NumElts <= EltSizeInBits || NumElts % EltSizeInBits == 0;
-  if (Subtarget.isNeonAvailable() && CanSplatOrSplit) {
+  if (Subtarget.hasNEON() && CanSplatOrSplit) {
     EVT ScalarVT = EVT::getIntegerVT(*DAG.getContext(), NumElts);
     SDValue ScalarLd = DAG.getLoad(ScalarVT, DL, LN0->getChain(),
                                    LN0->getBasePtr(), LN0->getMemOperand());
@@ -27398,8 +26381,7 @@ static SDValue vectorToScalarBitmask(SDValue ComparisonResult,
   ComparisonResult = DAG.getSExtOrTrunc(ComparisonResult, DL, VecVT);
 
   SmallVector<SDValue, 16> MaskConstants;
-  if (DAG.getSubtarget<AArch64Subtarget>().isNeonAvailable() &&
-      VecVT == MVT::v16i8) {
+  if (DAG.getSubtarget<AArch64Subtarget>().hasNEON() && VecVT == MVT::v16i8) {
     // v16i8 is a special case: we have 16 entries but only 8 positional bits
     // per i16 of bitmask. ANDing with a mask whose two 8-byte halves both
     // hold the powers-of-two 1,2,...,128 leaves at most one bit set per byte
@@ -27596,7 +26578,7 @@ static SDValue combineStoreValueFPToInt(StoreSDNode *ST,
                                         TargetLowering::DAGCombinerInfo &DCI,
                                         SelectionDAG &DAG,
                                         const AArch64Subtarget *Subtarget) {
-  if (!Subtarget->isNeonAvailable())
+  if (!Subtarget->hasNEON())
     return SDValue();
   // Source operand is already a vector.
   SDValue Value = ST->getValue();
@@ -27729,8 +26711,8 @@ static SDValue performSTORECombine(SDNode *N,
   // memory type which is cast from a scalable boolean vector. This combine
   // replaces such sequences with a direct store of an SVE predicate.
   SDValue SVBool;
-  if (DCI.isBeforeLegalize() && Subtarget->isSVEorStreamingSVEAvailable() &&
-      ISD::isNormalStore(N) && ValueVT.isFixedLengthVectorOf(MVT::i8) &&
+  if (DCI.isBeforeLegalize() && Subtarget->hasSVE() && ISD::isNormalStore(N) &&
+      ValueVT.isFixedLengthVectorOf(MVT::i8) &&
       ValueVT.getSizeInBits() == Subtarget->getSVEPredicateSizeInBits() &&
       sd_match(Value, m_ExtractSubvector(m_BitCast(m_SpecificVT(
                                              MVT::nxv16i1, m_Value(SVBool))),
@@ -27835,7 +26817,7 @@ static SDValue performSTORECombine(SDNode *N,
 
     // These can lower to st1, which is preferable if we're unlikely to fold the
     // addressing into the store.
-    if (Subtarget->isNeonAvailable() && ElemVT == MemVT &&
+    if (Subtarget->hasNEON() && ElemVT == MemVT &&
         (VectorVT.is64BitVector() || VectorVT.is128BitVector()) && ExtCst &&
         !ExtCst->isZero() && ST->getBasePtr().getOpcode() != ISD::ADD)
       return SDValue();
@@ -28071,8 +27053,7 @@ performInterleavedStoreCombine(SDNode *N, TargetLowering::DAGCombinerInfo &DCI,
 
   const AArch64Subtarget &Subtarget = DAG.getSubtarget<AArch64Subtarget>();
   // Fixed length vector using NEON
-  if (!IsMasked && (SubBits == 64 || SubBits == 128) &&
-      Subtarget.isNeonAvailable()) {
+  if (!IsMasked && (SubBits == 64 || SubBits == 128) && Subtarget.hasNEON()) {
     static constexpr Intrinsic::ID NEONStores[] = {Intrinsic::aarch64_neon_st2,
                                                    Intrinsic::aarch64_neon_st3,
                                                    Intrinsic::aarch64_neon_st4};
@@ -28088,7 +27069,7 @@ performInterleavedStoreCombine(SDNode *N, TargetLowering::DAGCombinerInfo &DCI,
   }
 
   // Fixed-length vectors using SVE
-  if (!Subtarget.isSVEorStreamingSVEAvailable())
+  if (!Subtarget.hasSVE())
     return SDValue();
 
   EVT ContainerVT = getContainerForFixedLengthVector(DAG, SubVecTy);
@@ -28128,7 +27109,7 @@ static SDValue performLegalizedInterleavedStoreCombine(
     return SDValue();
 
   const AArch64Subtarget &Subtarget = DAG.getSubtarget<AArch64Subtarget>();
-  if (!Subtarget.isNeonAvailable() && !Subtarget.isSVEorStreamingSVEAvailable())
+  if (!Subtarget.hasNEON() && !Subtarget.hasSVE())
     return SDValue();
 
   SDValue StoredValue = ST->getValue();
@@ -28171,7 +27152,7 @@ static SDValue performLegalizedInterleavedStoreCombine(
   MachineMemOperand *MMO =
       MF.getMachineMemOperand(BaseStore->getMemOperand(), 0, NumParts * Bytes);
   SmallVector<SDValue, 8> Ops = {BaseStore->getChain()};
-  if (Subtarget.isNeonAvailable()) {
+  if (Subtarget.hasNEON()) {
     static constexpr Intrinsic::ID NEONStores[] = {Intrinsic::aarch64_neon_st2,
                                                    Intrinsic::aarch64_neon_st3,
                                                    Intrinsic::aarch64_neon_st4};
@@ -30049,8 +29030,8 @@ static SDValue foldMaskedShiftToUSHL(SelectionDAG &DAG,
   using namespace llvm::SDPatternMatch;
   EVT VT = N->getValueType(0);
   // ushl only exists for 64 and 128 bit vectors.
-  if (!Subtarget->isNeonAvailable() || !VT.isFixedLengthVector() ||
-      !VT.isInteger() || !(VT.is64BitVector() || VT.is128BitVector()) ||
+  if (!Subtarget->hasNEON() || !VT.isFixedLengthVector() || !VT.isInteger() ||
+      !(VT.is64BitVector() || VT.is128BitVector()) ||
       !DAG.getTargetLoweringInfo().isTypeLegal(VT))
     return SDValue();
 
@@ -30064,7 +29045,7 @@ static SDValue foldMaskedShiftToUSHL(SelectionDAG &DAG,
   // Amounts that might exceed 127 need the umin clamp.
   if (!DAG.computeKnownBits(Amt).getMaxValue().ule(127)) {
     // Only SVE has a umin for 64-bit lanes.
-    if (EltSize == 64 && !Subtarget->isSVEAvailable())
+    if (EltSize == 64 && !Subtarget->hasSVE())
       return SDValue();
     Amt = DAG.getNode(ISD::UMIN, DL, VT, Amt, DAG.getConstant(EltSize, DL, VT));
   }
@@ -30276,9 +29257,8 @@ static SDValue performDUPCombine(SDNode *N,
     //   v4i32 = SCALAR_TO_VECTOR (i32 (zextloadi8 addr)) ; Matches to ldr b0
     //   v4i32 = DUPLANE32 (v4i32), 0
     if (auto *LD = dyn_cast<LoadSDNode>(Op)) {
-      if (!Subtarget->noPredicatedLD1R() &&
-          Subtarget->isSVEorStreamingSVEAvailable() && Op->hasOneUse() &&
-          VT.getScalarType().isInteger() &&
+      if (!Subtarget->noPredicatedLD1R() && Subtarget->hasSVE() &&
+          Op->hasOneUse() && VT.getScalarType().isInteger() &&
           VT.getScalarType() != LD->getMemoryVT().getScalarType()) {
         EVT ScalableVT = getContainerForFixedLengthVector(DCI.DAG, VT);
         SDValue SplatNode =
@@ -31032,8 +30012,8 @@ static SDValue performBSPExpandForSVE(SDNode *N, SelectionDAG &DAG,
                                       const AArch64Subtarget *Subtarget) {
   EVT VT = N->getValueType(0);
 
-  // Don't expand for NEON, SVE2 or SME
-  if (!VT.isScalableVector() || Subtarget->hasSVE2() || Subtarget->hasSME())
+  // Don't expand for NEON or SVE2
+  if (!VT.isScalableVector() || Subtarget->hasSVE2())
     return SDValue();
 
   SDLoc DL(N);
@@ -31358,7 +30338,7 @@ static SDValue performLegalizedVectorDeinterleaveCombine(
     return SDValue();
 
   const AArch64Subtarget &Subtarget = DAG.getSubtarget<AArch64Subtarget>();
-  if (!Subtarget.isNeonAvailable() && !Subtarget.isSVEorStreamingSVEAvailable())
+  if (!Subtarget.hasNEON() && !Subtarget.hasSVE())
     return SDValue();
 
   if (N->getOpcode() != ISD::VECTOR_DEINTERLEAVE)
@@ -31397,7 +30377,7 @@ static SDValue performLegalizedVectorDeinterleaveCombine(
 
   SmallVector<SDValue, 4> ResOps;
   SDValue NewLoad;
-  if (Subtarget.isNeonAvailable()) {
+  if (Subtarget.hasNEON()) {
     static constexpr Intrinsic::ID NEONLoads[] = {Intrinsic::aarch64_neon_ld2,
                                                   Intrinsic::aarch64_neon_ld3,
                                                   Intrinsic::aarch64_neon_ld4};
@@ -31546,7 +30526,7 @@ static SDValue performVectorDeinterleaveCombine(
                                   NewLdOps, MemNode->getMemoryVT(),
                                   MemNode->getMemOperand());
   } else {
-    if (!Subtarget.isNeonAvailable())
+    if (!Subtarget.hasNEON())
       return SDValue();
     auto *Load = dyn_cast<LoadSDNode>(WideVec);
     if (!Load || !Load->hasNUsesOfValue(NumParts, 0) || !Load->isSimple() ||
@@ -31709,7 +30689,7 @@ static SDValue trySQABSCombine(SDNode *N, SelectionDAG &DAG,
   const auto &Subtarget = DAG.getSubtarget<AArch64Subtarget>();
   SDLoc DL(N);
   if (VT.isScalableVector()) {
-    if (!(Subtarget.hasSVE2() || Subtarget.hasSME()))
+    if (!Subtarget.hasSVE2())
       return SDValue();
     return DAG.getNode(
         ISD::INTRINSIC_WO_CHAIN, DL, VT,
@@ -31717,8 +30697,7 @@ static SDValue trySQABSCombine(SDNode *N, SelectionDAG &DAG,
         DAG.getPOISON(VT), getPredicateForVector(DAG, DL, VT), X);
   }
 
-  if (Subtarget.isNeonAvailable() &&
-      (VT.is64BitVector() || VT.is128BitVector()))
+  if (Subtarget.hasNEON() && (VT.is64BitVector() || VT.is128BitVector()))
     return DAG.getNode(AArch64ISD::SQABS, DL, VT, X);
   return SDValue();
 }
@@ -31761,7 +30740,7 @@ static SDValue performPredicateLoadCombine(SDNode *N,
   using namespace llvm::SDPatternMatch;
 
   auto &Subtarget = DAG.getSubtarget<AArch64Subtarget>();
-  if (!DCI.isBeforeLegalize() || !Subtarget.isSVEorStreamingSVEAvailable())
+  if (!DCI.isBeforeLegalize() || !Subtarget.hasSVE())
     return SDValue();
 
   SDValue SubVec;
@@ -31854,11 +30833,6 @@ SDValue AArch64TargetLowering::PerformDAGCombine(SDNode *N,
   case ISD::SINT_TO_FP:
   case ISD::UINT_TO_FP:
     return performIntToFpCombine(N, DAG, DCI, Subtarget);
-  case ISD::FP_TO_SINT:
-  case ISD::FP_TO_UINT:
-  case ISD::FP_TO_SINT_SAT:
-  case ISD::FP_TO_UINT_SAT:
-    return performFpToIntCombine(N, DAG, DCI, Subtarget);
   case ISD::OR:
     return performORCombine(N, DCI);
   case ISD::AND:
@@ -32130,14 +31104,6 @@ SDValue AArch64TargetLowering::PerformDAGCombine(SDNode *N,
     case Intrinsic::aarch64_rndr:
     case Intrinsic::aarch64_rndrrs:
       return performRNDRCombine(N, DAG);
-    case Intrinsic::aarch64_sme_ldr_zt:
-      return DAG.getNode(AArch64ISD::RESTORE_ZT, SDLoc(N),
-                         DAG.getVTList(MVT::Other), N->getOperand(0),
-                         N->getOperand(2), N->getOperand(3));
-    case Intrinsic::aarch64_sme_str_zt:
-      return DAG.getNode(AArch64ISD::SAVE_ZT, SDLoc(N),
-                         DAG.getVTList(MVT::Other), N->getOperand(0),
-                         N->getOperand(2), N->getOperand(3));
     default:
       break;
     }
@@ -32536,8 +31502,7 @@ void AArch64TargetLowering::ReplaceExtractSubVectorResults(
 
 void AArch64TargetLowering::ReplaceGetActiveLaneMaskResults(
     SDNode *N, SmallVectorImpl<SDValue> &Results, SelectionDAG &DAG) const {
-  assert((Subtarget->isSVEorStreamingSVEAvailable() &&
-          (Subtarget->hasSVE2p1() || Subtarget->hasSME2())) &&
+  assert((Subtarget->hasSVE() && Subtarget->hasSVE2p1()) &&
          "Custom lower of get.active.lane.mask missing required feature.");
 
   assert(N->getValueType(0) == MVT::nxv32i1 &&
@@ -33008,16 +31973,6 @@ void AArch64TargetLowering::ReplaceNodeResults(
       Results.push_back(DAG.getNode(ISD::TRUNCATE, DL, VT, V));
       return;
     }
-    case Intrinsic::aarch64_sme_in_streaming_mode: {
-      SDLoc DL(N);
-      SDValue Chain = DAG.getEntryNode();
-
-      SDValue RuntimePStateSM =
-          getRuntimePStateSM(DAG, Chain, DL, N->getValueType(0));
-      Results.push_back(
-          DAG.getNode(ISD::TRUNCATE, DL, MVT::i1, RuntimePStateSM));
-      return;
-    }
     }
   }
   case ISD::READ_REGISTER: {
@@ -33078,7 +32033,7 @@ AArch64TargetLowering::getPreferredVectorAction(MVT VT) const {
   if (VT == MVT::v1i8 || VT == MVT::v1i16 || VT == MVT::v1i32)
     return TypeWidenVector;
   // Widen v1f32 when NEON is available, otherwise scalarization is better.
-  if (VT == MVT::v1f32 && Subtarget->isNeonAvailable())
+  if (VT == MVT::v1f32 && Subtarget->hasNEON())
     return TypeWidenVector;
 
   return TargetLoweringBase::getPreferredVectorAction(VT);
@@ -33789,7 +32744,7 @@ bool AArch64TargetLowering::canMergeStoresTo(unsigned AddressSpace, EVT MemVT,
   // In future, we could allow this when SVE is available, but currently,
   // the SVE lowerings for BUILD_VECTOR are limited to a few specific cases (and
   // the general lowering may introduce stack spills/reloads).
-  if (MemVT.isFixedLengthVector() && !Subtarget->isNeonAvailable())
+  if (MemVT.isFixedLengthVector() && !Subtarget->hasNEON())
     return false;
 
   // Do not merge to float value size (128 bytes) if no implicit float attribute
@@ -33897,23 +32852,6 @@ bool AArch64TargetLowering::fallBackToDAGISel(const Instruction &Inst) const {
   if (const AllocaInst *AI = dyn_cast<AllocaInst>(&Inst)) {
     if (AI->isScalable())
       return true;
-  }
-
-  // Checks to allow the use of SME instructions
-  if (auto *Base = dyn_cast<CallBase>(&Inst)) {
-    const Function *Caller = Base->getCaller();
-    // Per-call SME attribute checks via SMECallAttrs are compile-time
-    // expensive, avoid for non-SME targets. We do the checks even if the
-    // target only has SVE, since streaming-mode changes might still be
-    // required.
-    if (Subtarget->hasSME() ||
-        Caller->hasFnAttribute("aarch64_pstate_sm_compatible") ||
-        Caller->hasFnAttribute("aarch64_za_state_agnostic")) {
-      auto CallAttrs = SMECallAttrs(*Base, &getRuntimeLibcallsInfo());
-      if (CallAttrs.requiresSMChange() || CallAttrs.requiresPreservingZT0() ||
-          CallAttrs.requiresZASave())
-        return true;
-    }
   }
 
   // The !mem.cache_hint metadata is not supported by GISel and will be dropped.
@@ -34146,10 +33084,7 @@ SDValue AArch64TargetLowering::LowerFixedLengthVectorMLoadToSVE(
   } else {
     // Fixed-length masked.expandload intrinsics should have been scalarised
     // if the required features are not available to use EXPAND.
-    assert(((Subtarget->isSVEAvailable() && Subtarget->hasSVE2p2()) ||
-            (Subtarget->isSVEorStreamingSVEAvailable() &&
-             Subtarget->hasSME2p2())) &&
-           "Expected SVE2p2 or SME2p2");
+    assert(Subtarget->hasSVE() && Subtarget->hasSVE2p2() && "Expected SVE2p2");
 
     SDValue CntActive = DAG.getNode(
         ISD::INTRINSIC_WO_CHAIN, DL, MVT::i64,
@@ -34661,7 +33596,7 @@ bool AArch64TargetLowering::shouldLowerReductionToSVE(
   if (SrcVT.isScalableVector())
     return true;
 
-  bool OverrideNEON = !Subtarget->isNeonAvailable() ||
+  bool OverrideNEON = !Subtarget->hasNEON() ||
                       RdxOp.getOpcode() == ISD::VECREDUCE_AND ||
                       RdxOp.getOpcode() == ISD::VECREDUCE_OR ||
                       RdxOp.getOpcode() == ISD::VECREDUCE_XOR ||
@@ -34675,7 +33610,7 @@ bool AArch64TargetLowering::shouldLowerReductionToSVE(
   // NEON does not natively support reductions on v2i64. Lower v2i32 to pairwise
   // SVE2 operations when UseSVE is true, as the pairwise ops are likely to be
   // cheaper than a full reduction.
-  if (Subtarget->hasSVE2() || Subtarget->isStreamingSVEAvailable())
+  if (Subtarget->hasSVE2())
     if (SrcVT == MVT::v2i64 || (UseSVE && SrcVT == MVT::v2i32))
       if ((PairwiseOpIID = getPairwiseOpForReduction(RdxOp.getOpcode())))
         UseSVE = true;
@@ -35053,30 +33988,6 @@ AArch64TargetLowering::LowerVECTOR_DEINTERLEAVE(SDValue Op,
     return DAG.getMergeValues(Results, DL);
   }
 
-  // Are multi-register uzp instructions available?
-  if (Subtarget->hasSME2() && Subtarget->isStreaming() &&
-      OpVT.isScalableVector() && OpVT.getVectorElementType() != MVT::i1) {
-    Intrinsic::ID IntID;
-    switch (Op->getNumOperands()) {
-    default:
-      return SDValue();
-    case 2:
-      IntID = Intrinsic::aarch64_sve_uzp_x2;
-      break;
-    case 4:
-      if (Subtarget->getMinSVEVectorSizeInBits() < 256 &&
-          OpVT.getScalarSizeInBits() == 64)
-        return SDValue();
-      IntID = Intrinsic::aarch64_sve_uzp_x4;
-      break;
-    }
-
-    SmallVector<SDValue, 5> Ops;
-    Ops.push_back(DAG.getTargetConstant(IntID, DL, MVT::i64));
-    Ops.append(Op->op_values().begin(), Op->op_values().end());
-    return DAG.getNode(ISD::INTRINSIC_WO_CHAIN, DL, Op->getVTList(), Ops);
-  }
-
   if (Op->getNumOperands() != 2)
     return SDValue();
 
@@ -35170,32 +34081,6 @@ SDValue AArch64TargetLowering::LowerVECTOR_INTERLEAVE(SDValue Op,
     }
 
     return DAG.getMergeValues(Results, DL);
-  }
-
-  // Are multi-register zip instructions available?
-  // If so, use them for packed types. Interleaves of unpacked types can be
-  // selected using trn1.
-  if (Subtarget->hasSME2() && Subtarget->isStreaming() &&
-      OpVT.isScalableVector() && isPackedVectorType(OpVT, DAG)) {
-    Intrinsic::ID IntID;
-    switch (Op->getNumOperands()) {
-    default:
-      return SDValue();
-    case 2:
-      IntID = Intrinsic::aarch64_sve_zip_x2;
-      break;
-    case 4:
-      if (Subtarget->getMinSVEVectorSizeInBits() < 256 &&
-          OpVT.getScalarSizeInBits() == 64)
-        return SDValue();
-      IntID = Intrinsic::aarch64_sve_zip_x4;
-      break;
-    }
-
-    SmallVector<SDValue, 5> Ops;
-    Ops.push_back(DAG.getTargetConstant(IntID, DL, MVT::i64));
-    Ops.append(Op->op_values().begin(), Op->op_values().end());
-    return DAG.getNode(ISD::INTRINSIC_WO_CHAIN, DL, Op->getVTList(), Ops);
   }
 
   if (Op->getNumOperands() != 2)
@@ -35298,8 +34183,7 @@ AArch64TargetLowering::LowerPARTIAL_REDUCE_MLA(SDValue Op,
   // Two-way fixed-length integer add reductions.
   if ((Op.getOpcode() == ISD::PARTIAL_REDUCE_UMLA ||
        Op.getOpcode() == ISD::PARTIAL_REDUCE_SMLA) &&
-      Subtarget->isNeonAvailable() &&
-      (OpVT.is64BitVector() || OpVT.is128BitVector()) &&
+      Subtarget->hasNEON() && (OpVT.is64BitVector() || OpVT.is128BitVector()) &&
       ResultVT.getScalarSizeInBits() == OpVT.getScalarSizeInBits() * 2 &&
       ResultVT.getVectorNumElements() * 2 == OpVT.getVectorNumElements()) {
     // A pure partial reduction can lower to [SU]ADALP via patterns.
@@ -35307,12 +34191,10 @@ AArch64TargetLowering::LowerPARTIAL_REDUCE_MLA(SDValue Op,
       return Op;
     // Otherwise, expand operations without efficient SVE lowering.
     if (OpVT.getScalarType() == MVT::i8 &&
-        !(Subtarget->isSVEorStreamingSVEAvailable() &&
-          (Subtarget->hasSVE2p3() || Subtarget->hasSME2p3())))
+        !(Subtarget->hasSVE() && Subtarget->hasSVE2p3()))
       return SDValue();
     if (OpVT.getScalarType() == MVT::i16 &&
-        !(Subtarget->isSVEorStreamingSVEAvailable() &&
-          (Subtarget->hasSVE2p1() || Subtarget->hasSME2())))
+        !(Subtarget->hasSVE() && Subtarget->hasSVE2p1()))
       return SDValue();
     if (OpVT.getScalarType() == MVT::i32)
       return SDValue();
@@ -35330,8 +34212,7 @@ AArch64TargetLowering::LowerPARTIAL_REDUCE_MLA(SDValue Op,
   }
 
   // Handle (v2i64, v16i8) in two steps via v4i32 and Neon [SU]ADALP.
-  if (Subtarget->isNeonAvailable() && ResultVT == MVT::v2i64 &&
-      OpVT == MVT::v16i8) {
+  if (Subtarget->hasNEON() && ResultVT == MVT::v2i64 && OpVT == MVT::v16i8) {
     SDValue Wide = DAG.getNode(Op.getOpcode(), DL, MVT::v4i32,
                                DAG.getConstant(0, DL, MVT::v4i32), LHS, RHS);
     bool IsUnsigned = Op.getOpcode() == ISD::PARTIAL_REDUCE_UMLA;
@@ -35364,12 +34245,12 @@ AArch64TargetLowering::LowerPARTIAL_REDUCE_MLA(SDValue Op,
 
   // The wider Neon shapes left here have no single instruction, so leave them
   // to the generic expansion, which chains the two-way reductions above.
-  if (!Subtarget->isSVEorStreamingSVEAvailable() &&
+  if (!Subtarget->hasSVE() &&
       OpVT.getVectorNumElements() > 2 * ResultVT.getVectorNumElements())
     return SDValue();
 
-  bool ConvertToScalable = ResultVT.isFixedLengthVector() &&
-                           Subtarget->isSVEorStreamingSVEAvailable();
+  bool ConvertToScalable =
+      ResultVT.isFixedLengthVector() && Subtarget->hasSVE();
 
   if (ConvertToScalable) {
     ResultVT = getContainerForFixedLengthVector(DAG, ResultVT);
@@ -35392,7 +34273,7 @@ AArch64TargetLowering::LowerPARTIAL_REDUCE_MLA(SDValue Op,
 
   bool IsUnsigned = Op.getOpcode() == ISD::PARTIAL_REDUCE_UMLA;
 
-  if (Subtarget->hasSVE2() || Subtarget->isStreamingSVEAvailable()) {
+  if (Subtarget->hasSVE2()) {
     unsigned IID = IsUnsigned ? Intrinsic::aarch64_sve_uadalp
                               : Intrinsic::aarch64_sve_sadalp;
     SDValue Pg = getPredicateForVector(DAG, DL, ResultVT);
@@ -35429,7 +34310,7 @@ AArch64TargetLowering::LowerPARTIAL_REDUCE_MLA(SDValue Op,
 SDValue
 AArch64TargetLowering::LowerGET_ACTIVE_LANE_MASK(SDValue Op,
                                                  SelectionDAG &DAG) const {
-  assert(Subtarget->isSVEorStreamingSVEAvailable() &&
+  assert(Subtarget->hasSVE() &&
          "Lowering fixed length get_active_lane_mask requires SVE!");
 
   SDLoc DL(Op);
@@ -35454,7 +34335,7 @@ AArch64TargetLowering::LowerGET_ACTIVE_LANE_MASK(SDValue Op,
 
 SDValue AArch64TargetLowering::LowerMASK_BEFOREFIRST(SDValue Op,
                                                      SelectionDAG &DAG) const {
-  assert(Subtarget->isSVEorStreamingSVEAvailable() &&
+  assert(Subtarget->hasSVE() &&
          "Lowering fixed length mask_beforefirst requires SVE!");
 
   SDLoc DL(Op);
@@ -35540,7 +34421,7 @@ SDValue AArch64TargetLowering::LowerFPToIntToSVE(SDValue Op,
                        Operands, Op->getFlags());
   }
 
-  bool OverrideNEON = !Subtarget->isNeonAvailable();
+  bool OverrideNEON = !Subtarget->hasNEON();
   if (useSVEForFixedLengthVectorVT(VT, OverrideNEON) ||
       useSVEForFixedLengthVectorVT(InVT, OverrideNEON))
     return LowerFixedLengthFPToIntToSVE(Op, DAG);
@@ -35616,7 +34497,7 @@ static SDValue GenerateFixedLengthSVETBL(SDValue Op, SDValue Op1, SDValue Op2,
   bool IsSingleOp =
       ShuffleVectorInst::isSingleSourceMask(ShuffleMask, ShuffleMask.size());
 
-  if (!Subtarget.isNeonAvailable() && !MinSVESize)
+  if (!Subtarget.hasNEON() && !MinSVESize)
     MinSVESize = 128;
 
   // Ignore two operands if no SVE2 or all index numbers couldn't
@@ -35875,8 +34756,7 @@ SDValue AArch64TargetLowering::LowerFixedLengthVECTOR_SHUFFLEToSVE(
           DAG, VT, DAG.getNode(Opc, DL, ContainerVT, Op1, Op1));
     }
 
-    if ((Subtarget->hasSVE2p1() || Subtarget->hasSME2p1()) &&
-        Subtarget->isSVEorStreamingSVEAvailable()) {
+    if (Subtarget->hasSVE2p1() && Subtarget->hasSVE()) {
       assert(VT.getFixedSizeInBits() % AArch64::SVEBitsPerBlock == 0 &&
              "Unsupported SVE vector size");
 
@@ -35904,7 +34784,7 @@ SDValue AArch64TargetLowering::LowerFixedLengthVECTOR_SHUFFLEToSVE(
   // Avoid producing TBL instruction if we don't know SVE register minimal size,
   // unless NEON is not available and we can assume minimal SVE register size is
   // 128-bits.
-  if (MinSVESize || !Subtarget->isNeonAvailable())
+  if (MinSVESize || !Subtarget->hasNEON())
     return GenerateFixedLengthSVETBL(Op, Op1, Op2, ShuffleMask, VT, ContainerVT,
                                      DAG);
 
@@ -36103,7 +34983,7 @@ bool AArch64TargetLowering::isComplexDeinterleavingOperationSupported(
   // If the vector is scalable, SVE is enabled, implying support for complex
   // numbers. Otherwise, we need to ensure complex number support is available
   if (!VTy->isScalableTy() &&
-      (!Subtarget->hasComplxNum() || !Subtarget->isNeonAvailable()))
+      (!Subtarget->hasComplxNum() || !Subtarget->hasNEON()))
     return false;
 
   auto *ScalarTy = VTy->getScalarType();
@@ -36382,7 +35262,7 @@ SDValue AArch64TargetLowering::LowerFCANONICALIZE(SDValue Op,
   if (VT.isScalableVector())
     return DAG.getNode(AArch64ISD::FMINNM_PRED, DL, VT, Pg, In, In);
 
-  assert(useSVEForFixedLengthVectorVT(VT, !Subtarget->isNeonAvailable()) &&
+  assert(useSVEForFixedLengthVectorVT(VT, !Subtarget->hasNEON()) &&
          "Expected to lower to SVE!");
   EVT ContainerVT = getContainerForFixedLengthVector(DAG, VT);
   In = convertToScalableVector(DAG, ContainerVT, In);

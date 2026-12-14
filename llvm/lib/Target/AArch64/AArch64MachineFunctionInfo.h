@@ -13,7 +13,6 @@
 #ifndef LLVM_LIB_TARGET_AARCH64_AARCH64MACHINEFUNCTIONINFO_H
 #define LLVM_LIB_TARGET_AARCH64_AARCH64MACHINEFUNCTIONINFO_H
 
-#include "AArch64SMEAttributes.h"
 #include "AArch64Subtarget.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/SmallPtrSet.h"
@@ -103,12 +102,6 @@ class AArch64FunctionInfo final : public MachineFunctionInfo {
   /// registers.
   unsigned VarArgsFPRSize = 0;
 
-  /// The stack slots used to add space between FPR and GPR accesses when using
-  /// hazard padding. StackHazardCSRSlotIndex is added between GPR and FPR CSRs.
-  /// StackHazardSlotIndex is added between (sorted) stack objects.
-  int StackHazardSlotIndex = std::numeric_limits<int>::max();
-  int StackHazardCSRSlotIndex = std::numeric_limits<int>::max();
-
   /// True if this function has a subset of CSRs that is handled explicitly via
   /// copies.
   bool IsSplitCSR = false;
@@ -131,10 +124,6 @@ class AArch64FunctionInfo final : public MachineFunctionInfo {
   /// specific.
   uint64_t StackSizeZPR = 0;
   uint64_t StackSizePPR = 0;
-
-  /// Are SVE objects (vectors and predicates) split into separate regions on
-  /// the stack.
-  bool SplitSVEObjects = false;
 
   /// HasCalculatedStackSizeSVE indicates whether StackSizeZPR/PPR is valid.
   bool HasCalculatedStackSizeSVE = false;
@@ -217,9 +206,6 @@ class AArch64FunctionInfo final : public MachineFunctionInfo {
   /// or return type
   bool IsSVECC = false;
 
-  /// Whether this function changes streaming mode within the function.
-  bool HasStreamingModeChanges = false;
-
   /// True if the function need unwind information.
   mutable std::optional<bool> NeedsDwarfUnwindInfo;
 
@@ -228,20 +214,9 @@ class AArch64FunctionInfo final : public MachineFunctionInfo {
 
   int64_t StackProbeSize = 0;
 
-  // Holds a register containing pstate.sm. This is set
-  // on function entry to record the initial pstate of a function.
-  Register PStateSMReg = Register();
-
   // Has the PNReg used to build PTRUE instruction.
   // The PTRUE is used for the LD/ST of ZReg pairs in save and restore.
   unsigned PredicateRegForFillSpill = 0;
-
-  // Holds the SME function attributes (streaming mode, ZA/ZT0 state).
-  SMEAttrs SMEFnAttrs;
-
-  // Holds the TPIDR2 block if allocated early (for Windows/stack probes
-  // support).
-  Register EarlyAllocSMESaveBuffer = Register();
 
 public:
   AArch64FunctionInfo(const Function &F, const AArch64Subtarget *STI);
@@ -251,23 +226,12 @@ public:
         const DenseMap<MachineBasicBlock *, MachineBasicBlock *> &Src2DstMBB)
       const override;
 
-  void setEarlyAllocSMESaveBuffer(Register Ptr) {
-    EarlyAllocSMESaveBuffer = Ptr;
-  }
-
-  Register getEarlyAllocSMESaveBuffer() const {
-    return EarlyAllocSMESaveBuffer;
-  }
-
   void setPredicateRegForFillSpill(unsigned Reg) {
     PredicateRegForFillSpill = Reg;
   }
   unsigned getPredicateRegForFillSpill() const {
     return PredicateRegForFillSpill;
   }
-
-  Register getPStateSMReg() const { return PStateSMReg; };
-  void setPStateSMReg(Register Reg) { PStateSMReg = Reg; };
 
   bool isSVECC() const { return IsSVECC; };
   void setIsSVECC(bool s) { IsSVECC = s; };
@@ -374,13 +338,6 @@ public:
         MaxOffset = std::max<int64_t>(Offset + ObjSize, MaxOffset);
       }
 
-      if (StackHazardCSRSlotIndex != std::numeric_limits<int>::max()) {
-        int64_t Offset = MFI.getObjectOffset(StackHazardCSRSlotIndex);
-        int64_t ObjSize = MFI.getObjectSize(StackHazardCSRSlotIndex);
-        MinOffset = std::min<int64_t>(Offset, MinOffset);
-        MaxOffset = std::max<int64_t>(Offset + ObjSize, MaxOffset);
-      }
-
       unsigned Size = alignTo(MaxOffset - MinOffset, 16);
       assert((!HasCalleeSavedStackSize || getCalleeSavedStackSize() == Size) &&
              "Invalid size calculated for callee saves");
@@ -416,13 +373,7 @@ public:
   }
 
   unsigned getSVECalleeSavedStackSize() const {
-    assert(!hasSplitSVEObjects() &&
-           "ZPRs and PPRs are split. Use get[ZPR|PPR]CalleeSavedStackSize()");
     return getZPRCalleeSavedStackSize() + getPPRCalleeSavedStackSize();
-  }
-
-  bool isStackHazardIncludedInCalleeSaveArea() const {
-    return hasStackHazardSlotIndex() && !hasSplitSVEObjects();
   }
 
   std::optional<bool> hasRedZone() const { return HasRedZone; }
@@ -446,30 +397,10 @@ public:
   unsigned getVarArgsFPRSize() const { return VarArgsFPRSize; }
   void setVarArgsFPRSize(unsigned Size) { VarArgsFPRSize = Size; }
 
-  bool hasStackHazardSlotIndex() const {
-    return StackHazardSlotIndex != std::numeric_limits<int>::max();
-  }
-  int getStackHazardSlotIndex() const { return StackHazardSlotIndex; }
-  void setStackHazardSlotIndex(int Index) {
-    assert(StackHazardSlotIndex == std::numeric_limits<int>::max());
-    StackHazardSlotIndex = Index;
-  }
-  int getStackHazardCSRSlotIndex() const { return StackHazardCSRSlotIndex; }
-  void setStackHazardCSRSlotIndex(int Index) {
-    assert(StackHazardCSRSlotIndex == std::numeric_limits<int>::max());
-    StackHazardCSRSlotIndex = Index;
-  }
-
-  bool hasSplitSVEObjects() const { return SplitSVEObjects; }
-  void setSplitSVEObjects(bool s) { SplitSVEObjects = s; }
-
   bool hasSVE_AAPCS(const MachineFunction &MF) const {
-    return hasSplitSVEObjects() || isSVECC() ||
-           MF.getFunction().getCallingConv() ==
-               CallingConv::AArch64_SVE_VectorCall;
+    return isSVECC() || MF.getFunction().getCallingConv() ==
+                            CallingConv::AArch64_SVE_VectorCall;
   }
-
-  SMEAttrs getSMEFnAttrs() const { return SMEFnAttrs; }
 
   unsigned getSRetReturnReg() const { return SRetReturnReg; }
   void setSRetReturnReg(unsigned Reg) { SRetReturnReg = Reg; }
@@ -604,11 +535,6 @@ public:
 
   bool needsDwarfUnwindInfo(const MachineFunction &MF) const;
   bool needsAsyncDwarfUnwindInfo(const MachineFunction &MF) const;
-
-  bool hasStreamingModeChanges() const { return HasStreamingModeChanges; }
-  void setHasStreamingModeChanges(bool HasChanges) {
-    HasStreamingModeChanges = HasChanges;
-  }
 
   bool hasStackProbing() const { return StackProbeSize != 0; }
 

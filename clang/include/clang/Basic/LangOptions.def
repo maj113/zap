@@ -367,8 +367,6 @@ LANGOPT(PointerFieldProtectionTagged, 1, 0, NotCompatible,
 LANGOPT(VScaleMin, 32, 0, NotCompatible, "Minimum vscale value")
 LANGOPT(VScaleMax, 32, 0, NotCompatible, "Maximum vscale value")
 
-LANGOPT(VScaleStreamingMin, 32, 0, NotCompatible, "Minimum streaming vscale value")
-LANGOPT(VScaleStreamingMax, 32, 0, NotCompatible, "Maximum streaming vscale value")
 
 ENUM_LANGOPT(ExtendIntArgs, ExtendArgsKind, 1, ExtendArgsKind::ExtendTo32, NotCompatible,
              "Controls how scalar integer arguments are extended in calls "

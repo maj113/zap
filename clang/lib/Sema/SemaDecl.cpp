@@ -3390,15 +3390,6 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
     }
   }
 
-  // It is not permitted to redeclare an SME function with different SME
-  // attributes.
-  if (IsInvalidSMECallConversion(Old->getType(), New->getType())) {
-    Diag(New->getLocation(), diag::err_sme_attr_mismatch)
-        << New->getType() << Old->getType();
-    Diag(OldLocation, diag::note_previous_declaration);
-    return true;
-  }
-
   // If a function is first declared with a calling convention, but is later
   // declared or defined without one, all following decls assume the calling
   // convention of the first.
@@ -8282,8 +8273,7 @@ void Sema::CheckVariableDeclarationType(VarDecl *NewVD) {
     const FunctionDecl *FD = cast<FunctionDecl>(CurContext);
     llvm::StringMap<bool> CallerFeatureMap;
     Context.getFunctionFeatureMap(CallerFeatureMap, FD);
-    if (ARM().checkSVETypeSupport(T, NewVD->getLocation(), FD,
-                                  CallerFeatureMap)) {
+    if (ARM().checkSVETypeSupport(T, NewVD->getLocation(), CallerFeatureMap)) {
       NewVD->setInvalidDecl();
       return;
     }
@@ -10070,9 +10060,6 @@ static bool AttrCompatibleWithMultiVersion(attr::Kind Kind,
   switch (Kind) {
   default:
     return false;
-  case attr::ArmLocallyStreaming:
-    return MVKind == MultiVersionKind::TargetVersion ||
-           MVKind == MultiVersionKind::TargetClones;
   case attr::Used:
     return MVKind == MultiVersionKind::Target;
   case attr::NonNull:
@@ -10212,18 +10199,7 @@ bool Sema::areMultiversionVariantFunctionsCompatible(
     const auto *OldFPT = OldFD->getType()->getAs<FunctionProtoType>();
     const auto *NewFPT = NewFD->getType()->getAs<FunctionProtoType>();
 
-    bool ArmStreamingCCMismatched = false;
-    if (OldFPT && NewFPT) {
-      unsigned Diff =
-          OldFPT->getAArch64SMEAttributes() ^ NewFPT->getAArch64SMEAttributes();
-      // Arm-streaming, arm-streaming-compatible and non-streaming versions
-      // cannot be mixed.
-      if (Diff & (FunctionType::SME_PStateSMEnabledMask |
-                  FunctionType::SME_PStateSMCompatibleMask))
-        ArmStreamingCCMismatched = true;
-    }
-
-    if (OldTypeInfo.getCC() != NewTypeInfo.getCC() || ArmStreamingCCMismatched)
+    if (OldTypeInfo.getCC() != NewTypeInfo.getCC())
       return Diag(DiffDiagIDAt.first, DiffDiagIDAt.second) << CallingConv;
 
     QualType OldReturnType = OldType->getReturnType();
@@ -11202,9 +11178,6 @@ bool Sema::CheckFunctionDeclaration(Scope *S, FunctionDecl *NewFD,
     }
 
   }
-
-  if (DeclIsDefn && Context.getTargetInfo().getTriple().isAArch64())
-    ARM().CheckSMEFunctionDefAttributes(NewFD);
 
   return Redeclaration;
 }

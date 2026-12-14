@@ -32,16 +32,6 @@ class SemaARM : public SemaBase {
 public:
   SemaARM(Sema &S);
 
-  enum ArmStreamingType {
-    ArmNonStreaming, /// Intrinsic is only available in normal mode
-    ArmStreaming,    /// Intrinsic is only available in Streaming-SVE mode.
-    ArmStreamingCompatible, /// Intrinsic is available both in normal and
-                            /// Streaming-SVE mode.
-    VerifyRuntimeMode       /// Intrinsic is available in normal mode with
-                            /// SVE flags, or in Streaming-SVE mode with SME
-                            /// flags. Do Sema checks for the runtime mode.
-  };
-
   bool CheckImmediateArg(CallExpr *TheCall, unsigned CheckTy, unsigned ArgIdx,
                          unsigned EltBitWidth, unsigned VecBitWidth);
   bool CheckARMBuiltinExclusiveCall(const TargetInfo &TI, unsigned BuiltinID,
@@ -56,7 +46,6 @@ public:
   PerformSVEImmChecks(CallExpr *TheCall,
                       SmallVectorImpl<std::tuple<int, int, int>> &ImmChecks);
   bool CheckSVEBuiltinFunctionCall(unsigned BuiltinID, CallExpr *TheCall);
-  bool CheckSMEBuiltinFunctionCall(unsigned BuiltinID, CallExpr *TheCall);
 
   bool CheckAArch64BuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
                                        CallExpr *TheCall);
@@ -66,11 +55,7 @@ public:
   bool BuiltinARMAtomicHintCall(unsigned BuiltinID, CallExpr *TheCall);
 
   bool SveAliasValid(unsigned BuiltinID, llvm::StringRef AliasName);
-  bool SmeAliasValid(unsigned BuiltinID, llvm::StringRef AliasName);
   void handleBuiltinAliasAttr(Decl *D, const ParsedAttr &AL);
-  void handleNewAttr(Decl *D, const ParsedAttr &AL);
-
-  void CheckSMEFunctionDefAttributes(const FunctionDecl *FD);
 
   /// Return true if the given types are an SVE builtin and a VectorType that
   /// is a fixed-length representation of the SVE builtin for a specific
@@ -87,11 +72,8 @@ public:
                              SmallVectorImpl<SourceLocation> &Locs,
                              SmallVectorImpl<SmallString<64>> &NewParams);
   bool checkSVETypeSupport(QualType Ty, SourceLocation Loc,
-                           const FunctionDecl *FD,
                            const llvm::StringMap<bool> &FeatureMap);
 };
-
-SemaARM::ArmStreamingType getArmStreamingFnType(const FunctionDecl *FD);
 
 } // namespace clang
 

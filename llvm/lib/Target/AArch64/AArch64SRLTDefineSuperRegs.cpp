@@ -158,8 +158,7 @@ Register AArch64SRLTDefineSuperRegsImpl::getWidestSuperReg(
       // Q*_HI registers are only set for SVE registers, as those consist
       // of the Q* register for the low 128 bits and the Q*_HI (artificial)
       // register for the top (vscale-1) * 128 bits.
-      if (QHiRegUnits.test((unsigned)U) &&
-          !Subtarget->isSVEorStreamingSVEAvailable())
+      if (QHiRegUnits.test((unsigned)U) && !Subtarget->hasSVE())
         return false;
       // We consider a super-reg as unsuitable if any of its reg units is not
       // artificial and not shared, as that would imply that U is a unit for a

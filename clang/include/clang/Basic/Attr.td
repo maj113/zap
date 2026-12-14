@@ -1956,66 +1956,6 @@ def AArch64SVEPcs: DeclOrTypeAttr {
   let Spellings = [Clang<"aarch64_sve_pcs">];
 }
 
-def ArmStreaming : TypeAttr, TargetSpecificAttr<TargetAArch64> {
-  let Spellings = [RegularKeyword<"__arm_streaming">];
-  let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
-}
-
-def ArmStreamingCompatible : TypeAttr, TargetSpecificAttr<TargetAArch64> {
-  let Spellings = [RegularKeyword<"__arm_streaming_compatible">];
-  let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
-}
-
-def ArmNew : InheritableAttr, TargetSpecificAttr<TargetAArch64> {
-  let Spellings = [RegularKeyword<"__arm_new">];
-  let Args = [VariadicStringArgument<"NewArgs">];
-  let Subjects = SubjectList<[Function], ErrorDiag>;
-
-  let AdditionalMembers = [{
-    bool isNewZA() const {
-      return llvm::is_contained(newArgs(), "za");
-    }
-    bool isNewZT0() const {
-      return llvm::is_contained(newArgs(), "zt0");
-    }
-  }];
-}
-
-def ArmIn : TypeAttr, TargetSpecificAttr<TargetAArch64> {
-  let Spellings = [RegularKeyword<"__arm_in">];
-  let Args = [VariadicStringArgument<"InArgs">];
-  let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
-}
-
-def ArmOut : TypeAttr, TargetSpecificAttr<TargetAArch64> {
-  let Spellings = [RegularKeyword<"__arm_out">];
-  let Args = [VariadicStringArgument<"OutArgs">];
-  let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
-}
-
-def ArmInOut : TypeAttr, TargetSpecificAttr<TargetAArch64> {
-  let Spellings = [RegularKeyword<"__arm_inout">];
-  let Args = [VariadicStringArgument<"InOutArgs">];
-  let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
-}
-
-def ArmPreserves : TypeAttr, TargetSpecificAttr<TargetAArch64> {
-  let Spellings = [RegularKeyword<"__arm_preserves">];
-  let Args = [VariadicStringArgument<"PreserveArgs">];
-  let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
-}
-
-def ArmAgnostic : TypeAttr, TargetSpecificAttr<TargetAArch64> {
-  let Spellings = [RegularKeyword<"__arm_agnostic">];
-  let Args = [VariadicStringArgument<"AgnosticArgs">];
-  let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
-}
-
-def ArmLocallyStreaming : InheritableAttr, TargetSpecificAttr<TargetAArch64> {
-  let Spellings = [RegularKeyword<"__arm_locally_streaming">];
-  let Subjects = SubjectList<[Function], ErrorDiag>;
-}
-
 def Pure : InheritableAttr {
   let Spellings = [GCC<"pure">];
   let Subjects = SubjectList<[Function]>;

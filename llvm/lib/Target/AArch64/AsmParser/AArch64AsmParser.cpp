@@ -70,12 +70,8 @@ enum class RegKind {
   NeonVector,
   SVEDataVector,
   SVEPredicateAsCounter,
-  SVEPredicateVector,
-  Matrix,
-  LookupTable
+  SVEPredicateVector
 };
-
-enum class MatrixKind { Array, Tile, Row, Col };
 
 enum RegConstraintEqualityTy {
   EqualsReg,
@@ -170,7 +166,6 @@ private:
   bool parseSymbolicImmVal(const MCExpr *&ImmVal);
   bool parseNeonVectorList(OperandVector &Operands);
   bool parseOptionalMulOperand(OperandVector &Operands);
-  bool parseOptionalVGOperand(OperandVector &Operands, StringRef &VecGroup);
   bool parseKeywordOperand(OperandVector &Operands);
   bool parseOperand(OperandVector &Operands, bool isCondCode,
                     bool invertCondCode);
@@ -259,8 +254,6 @@ private:
   ParseStatus tryParseScalarRegister(MCRegister &Reg);
   ParseStatus tryParseVectorRegister(MCRegister &Reg, StringRef &Kind,
                                      RegKind MatchKind);
-  ParseStatus tryParseMatrixRegister(OperandVector &Operands);
-  ParseStatus tryParseSVCR(OperandVector &Operands);
   ParseStatus tryParseOptionalShiftExtend(OperandVector &Operands);
   ParseStatus tryParseBarrierOperand(OperandVector &Operands);
   ParseStatus tryParseBarriernXSOperand(OperandVector &Operands);
@@ -283,7 +276,6 @@ private:
   template <bool ParseShiftExtend,
             RegConstraintEqualityTy EqTy = RegConstraintEqualityTy::EqualsReg>
   ParseStatus tryParseGPROperand(OperandVector &Operands);
-  ParseStatus tryParseZTOperand(OperandVector &Operands);
   template <bool ParseShiftExtend, bool ParseSuffix>
   ParseStatus tryParseSVEDataVector(OperandVector &Operands);
   template <RegKind RK>
@@ -293,11 +285,9 @@ private:
   template <RegKind VectorKind>
   ParseStatus tryParseVectorList(OperandVector &Operands,
                                  bool ExpectMatch = false);
-  ParseStatus tryParseMatrixTileList(OperandVector &Operands);
   ParseStatus tryParseSVEPattern(OperandVector &Operands);
   ParseStatus tryParseSVEVecLenSpecifier(OperandVector &Operands);
   ParseStatus tryParseGPR64x8(OperandVector &Operands);
-  ParseStatus tryParseImmRange(OperandVector &Operands);
 
 public:
   enum AArch64MatchResultTy {
@@ -352,12 +342,8 @@ private:
   enum KindTy {
     k_Immediate,
     k_ShiftedImm,
-    k_ImmRange,
     k_CondCode,
     k_Register,
-    k_MatrixRegister,
-    k_MatrixTileList,
-    k_SVCR,
     k_VectorList,
     k_VectorIndex,
     k_Token,
@@ -411,16 +397,6 @@ private:
     ShiftExtendOp ShiftExtend;
   };
 
-  struct MatrixRegOp {
-    MCRegister Reg;
-    unsigned ElementWidth;
-    MatrixKind Kind;
-  };
-
-  struct MatrixTileListOp {
-    unsigned RegMask = 0;
-  };
-
   struct VectorListOp {
     MCRegister Reg;
     unsigned Count;
@@ -441,11 +417,6 @@ private:
   struct ShiftedImmOp {
     const MCExpr *Val;
     unsigned ShiftAmount;
-  };
-
-  struct ImmRangeOp {
-    unsigned First;
-    unsigned Last;
   };
 
   struct CondCodeOp {
@@ -488,22 +459,13 @@ private:
     unsigned Val;
   };
 
-  struct SVCROp {
-    const char *Data;
-    unsigned Length;
-    unsigned PStateField;
-  };
-
   union {
     struct TokOp Tok;
     struct RegOp Reg;
-    struct MatrixRegOp MatrixReg;
-    struct MatrixTileListOp MatrixTileList;
     struct VectorListOp VectorList;
     struct VectorIndexOp VectorIndex;
     struct ImmOp Imm;
     struct ShiftedImmOp ShiftedImm;
-    struct ImmRangeOp ImmRange;
     struct CondCodeOp CondCode;
     struct FPImmOp FPImm;
     struct BarrierOp Barrier;
@@ -512,7 +474,6 @@ private:
     struct PrefetchOp Prefetch;
     struct TIndexHintOp TIndexHint;
     struct ShiftExtendOp ShiftExtend;
-    struct SVCROp SVCR;
   };
 
   // Keep the MCContext around as the MCExprs may need manipulated during
@@ -536,9 +497,6 @@ public:
     case k_ShiftedImm:
       ShiftedImm = o.ShiftedImm;
       break;
-    case k_ImmRange:
-      ImmRange = o.ImmRange;
-      break;
     case k_CondCode:
       CondCode = o.CondCode;
       break;
@@ -550,12 +508,6 @@ public:
       break;
     case k_Register:
       Reg = o.Reg;
-      break;
-    case k_MatrixRegister:
-      MatrixReg = o.MatrixReg;
-      break;
-    case k_MatrixTileList:
-      MatrixTileList = o.MatrixTileList;
       break;
     case k_VectorList:
       VectorList = o.VectorList;
@@ -577,9 +529,6 @@ public:
       break;
     case k_ShiftExtend:
       ShiftExtend = o.ShiftExtend;
-      break;
-    case k_SVCR:
-      SVCR = o.SVCR;
       break;
     }
   }
@@ -612,16 +561,6 @@ public:
   unsigned getShiftedImmShift() const {
     assert(Kind == k_ShiftedImm && "Invalid access!");
     return ShiftedImm.ShiftAmount;
-  }
-
-  unsigned getFirstImmVal() const {
-    assert(Kind == k_ImmRange && "Invalid access!");
-    return ImmRange.First;
-  }
-
-  unsigned getLastImmVal() const {
-    assert(Kind == k_ImmRange && "Invalid access!");
-    return ImmRange.Last;
   }
 
   AArch64CC::CondCode getCondCode() const {
@@ -657,26 +596,6 @@ public:
   MCRegister getReg() const override {
     assert(Kind == k_Register && "Invalid access!");
     return Reg.Reg;
-  }
-
-  MCRegister getMatrixReg() const {
-    assert(Kind == k_MatrixRegister && "Invalid access!");
-    return MatrixReg.Reg;
-  }
-
-  unsigned getMatrixElementWidth() const {
-    assert(Kind == k_MatrixRegister && "Invalid access!");
-    return MatrixReg.ElementWidth;
-  }
-
-  MatrixKind getMatrixKind() const {
-    assert(Kind == k_MatrixRegister && "Invalid access!");
-    return MatrixReg.Kind;
-  }
-
-  unsigned getMatrixTileListRegMask() const {
-    assert(isMatrixTileList() && "Invalid access!");
-    return MatrixTileList.RegMask;
   }
 
   RegConstraintEqualityTy getRegEqualityTy() const {
@@ -729,11 +648,6 @@ public:
     return StringRef(TIndexHint.Data, TIndexHint.Length);
   }
 
-  StringRef getSVCR() const {
-    assert(Kind == k_SVCR && "Invalid access!");
-    return StringRef(SVCR.Data, SVCR.Length);
-  }
-
   StringRef getPrefetchName() const {
     assert(Kind == k_Prefetch && "Invalid access!");
     return StringRef(Prefetch.Data, Prefetch.Length);
@@ -784,30 +698,19 @@ public:
     return isImmScaled<Bits, Scale>(true);
   }
 
-  template <int Bits, int Scale, int Offset = 0, bool IsRange = false>
-  DiagnosticPredicate isUImmScaled() const {
-    if (IsRange && isImmRange() &&
-        (getLastImmVal() != getFirstImmVal() + Offset))
-      return DiagnosticPredicate::NoMatch;
-
-    return isImmScaled<Bits, Scale, IsRange>(false);
+  template <int Bits, int Scale> DiagnosticPredicate isUImmScaled() const {
+    return isImmScaled<Bits, Scale>(false);
   }
 
-  template <int Bits, int Scale, bool IsRange = false>
+  template <int Bits, int Scale>
   DiagnosticPredicate isImmScaled(bool Signed) const {
-    if ((!isImm() && !isImmRange()) || (isImm() && IsRange) ||
-        (isImmRange() && !IsRange))
+    if (!isImm())
       return DiagnosticPredicate::NoMatch;
 
-    int64_t Val;
-    if (isImmRange())
-      Val = getFirstImmVal();
-    else {
-      const MCConstantExpr *MCE = dyn_cast<MCConstantExpr>(getImm());
-      if (!MCE)
-        return DiagnosticPredicate::NoMatch;
-      Val = MCE->getValue();
-    }
+    const MCConstantExpr *MCE = dyn_cast<MCConstantExpr>(getImm());
+    if (!MCE)
+      return DiagnosticPredicate::NoMatch;
+    int64_t Val = MCE->getValue();
 
     int64_t MinVal, MaxVal;
     if (Signed) {
@@ -941,7 +844,6 @@ public:
 
   bool isShiftedImm() const { return Kind == k_ShiftedImm; }
 
-  bool isImmRange() const { return Kind == k_ImmRange; }
 
   /// Returns the immediate value as a pair of (imm, shift) if the immediate is
   /// a shifted immediate by value 'Shift' or '0', or if it is an unshifted
@@ -1193,12 +1095,6 @@ public:
     return AArch64PState::lookupPStateImm0_15ByEncoding(SysReg.PStateField);
   }
 
-  bool isSVCR() const {
-    if (Kind != k_SVCR)
-      return false;
-    return SVCR.PStateField != -1U;
-  }
-
   bool isReg() const override {
     return Kind == k_Register;
   }
@@ -1226,9 +1122,6 @@ public:
            (getAArch64MCRegisterClass(AArch64::FPR128_0to7RegClassID)
                 .contains(Reg.Reg));
   }
-
-  bool isMatrix() const { return Kind == k_MatrixRegister; }
-  bool isMatrixTileList() const { return Kind == k_MatrixTileList; }
 
   template <unsigned Class> bool isSVEPredicateAsCounterReg() const {
     RegKind RK;
@@ -1454,20 +1347,6 @@ public:
         (VectorList.Reg - FirstReg) % Multiple != 0)
       return DiagnosticPredicate::NearMatch;
     return DiagnosticPredicate::Match;
-  }
-
-  template <RegKind VectorKind, unsigned NumRegs, unsigned Stride,
-            unsigned ElementWidth>
-  DiagnosticPredicate isTypedVectorListStrided() const {
-    bool Res = isTypedVectorList<VectorKind, NumRegs, /*NumElements*/ 0,
-                                 ElementWidth, Stride>();
-    if (!Res)
-      return DiagnosticPredicate::NoMatch;
-    if ((VectorList.Reg < (AArch64::Z0 + Stride)) ||
-        ((VectorList.Reg >= AArch64::Z16) &&
-         (VectorList.Reg < (AArch64::Z16 + Stride))))
-      return DiagnosticPredicate::Match;
-    return DiagnosticPredicate::NoMatch;
   }
 
   template <int Min, int Max>
@@ -1708,17 +1587,6 @@ public:
     return true;
   }
 
-  template <MatrixKind Kind, unsigned EltSize, unsigned RegClass>
-  DiagnosticPredicate isMatrixRegOperand() const {
-    if (!isMatrix())
-      return DiagnosticPredicate::NoMatch;
-    if (getMatrixKind() != Kind ||
-        !getAArch64MCRegisterClass(RegClass).contains(getMatrixReg()) ||
-        EltSize != getMatrixElementWidth())
-      return DiagnosticPredicate::NearMatch;
-    return DiagnosticPredicate::Match;
-  }
-
   bool isPAuthPCRelLabel16Operand() const {
     // PAuth PCRel16 operands are similar to regular branch targets, but only
     // negative values are allowed for concrete immediates as signing instr
@@ -1747,11 +1615,6 @@ public:
   void addRegOperands(MCInst &Inst, unsigned N) const {
     assert(N == 1 && "Invalid number of operands!");
     Inst.addOperand(MCOperand::createReg(getReg()));
-  }
-
-  void addMatrixOperands(MCInst &Inst, unsigned N) const {
-    assert(N == 1 && "Invalid number of operands!");
-    Inst.addOperand(MCOperand::createReg(getMatrixReg()));
   }
 
   void addGPR32as64Operands(MCInst &Inst, unsigned N) const {
@@ -1870,50 +1733,6 @@ public:
                                          FirstRegs[(unsigned)RegTy][0]));
   }
 
-  template <unsigned NumRegs>
-  void addStridedVectorListOperands(MCInst &Inst, unsigned N) const {
-    assert(N == 1 && "Invalid number of operands!");
-    assert((NumRegs == 2 || NumRegs == 4) && " NumRegs must be 2 or 4");
-
-    switch (NumRegs) {
-    case 2:
-      if (getVectorListStart() < AArch64::Z16) {
-        assert((getVectorListStart() < AArch64::Z8) &&
-               (getVectorListStart() >= AArch64::Z0) && "Invalid Register");
-        Inst.addOperand(MCOperand::createReg(
-            AArch64::Z0_Z8 + getVectorListStart() - AArch64::Z0));
-      } else {
-        assert((getVectorListStart() < AArch64::Z24) &&
-               (getVectorListStart() >= AArch64::Z16) && "Invalid Register");
-        Inst.addOperand(MCOperand::createReg(
-            AArch64::Z16_Z24 + getVectorListStart() - AArch64::Z16));
-      }
-      break;
-    case 4:
-      if (getVectorListStart() < AArch64::Z16) {
-        assert((getVectorListStart() < AArch64::Z4) &&
-               (getVectorListStart() >= AArch64::Z0) && "Invalid Register");
-        Inst.addOperand(MCOperand::createReg(
-            AArch64::Z0_Z4_Z8_Z12 + getVectorListStart() - AArch64::Z0));
-      } else {
-        assert((getVectorListStart() < AArch64::Z20) &&
-               (getVectorListStart() >= AArch64::Z16) && "Invalid Register");
-        Inst.addOperand(MCOperand::createReg(
-            AArch64::Z16_Z20_Z24_Z28 + getVectorListStart() - AArch64::Z16));
-      }
-      break;
-    default:
-      llvm_unreachable("Unsupported number of registers for strided vec list");
-    }
-  }
-
-  void addMatrixTileListOperands(MCInst &Inst, unsigned N) const {
-    assert(N == 1 && "Invalid number of operands!");
-    unsigned RegMask = getMatrixTileListRegMask();
-    assert(RegMask <= 0xFF && "Invalid mask!");
-    Inst.addOperand(MCOperand::createImm(RegMask));
-  }
-
   void addVectorIndexOperands(MCInst &Inst, unsigned N) const {
     assert(N == 1 && "Invalid number of operands!");
     Inst.addOperand(MCOperand::createImm(getVectorIndex()));
@@ -2006,12 +1825,6 @@ public:
     assert(N == 1 && "Invalid number of operands!");
     const MCConstantExpr *MCE = cast<MCConstantExpr>(getImm());
     Inst.addOperand(MCOperand::createImm(MCE->getValue() / Scale));
-  }
-
-  template <int Scale>
-  void addImmScaledRangeOperands(MCInst &Inst, unsigned N) const {
-    assert(N == 1 && "Invalid number of operands!");
-    Inst.addOperand(MCOperand::createImm(getFirstImmVal() / Scale));
   }
 
   template <typename T>
@@ -2140,12 +1953,6 @@ public:
     assert(N == 1 && "Invalid number of operands!");
 
     Inst.addOperand(MCOperand::createImm(SysReg.PStateField));
-  }
-
-  void addSVCROperands(MCInst &Inst, unsigned N) const {
-    assert(N == 1 && "Invalid number of operands!");
-
-    Inst.addOperand(MCOperand::createImm(SVCR.PStateField));
   }
 
   void addSystemPStateFieldWithImm0_15Operands(MCInst &Inst, unsigned N) const {
@@ -2337,44 +2144,6 @@ public:
     return Op;
   }
 
-  static std::unique_ptr<AArch64Operand>
-  CreateMatrixTileList(unsigned RegMask, SMLoc S, SMLoc E, MCContext &Ctx) {
-    auto Op = std::make_unique<AArch64Operand>(k_MatrixTileList, Ctx);
-    Op->MatrixTileList.RegMask = RegMask;
-    Op->StartLoc = S;
-    Op->EndLoc = E;
-    return Op;
-  }
-
-  static void ComputeRegsForAlias(unsigned Reg, SmallSet<unsigned, 8> &OutRegs,
-                                  const unsigned ElementWidth) {
-    static std::map<std::pair<unsigned, unsigned>, std::vector<unsigned>>
-        RegMap = {
-            {{0, AArch64::ZAB0},
-             {AArch64::ZAD0, AArch64::ZAD1, AArch64::ZAD2, AArch64::ZAD3,
-              AArch64::ZAD4, AArch64::ZAD5, AArch64::ZAD6, AArch64::ZAD7}},
-            {{8, AArch64::ZAB0},
-             {AArch64::ZAD0, AArch64::ZAD1, AArch64::ZAD2, AArch64::ZAD3,
-              AArch64::ZAD4, AArch64::ZAD5, AArch64::ZAD6, AArch64::ZAD7}},
-            {{16, AArch64::ZAH0},
-             {AArch64::ZAD0, AArch64::ZAD2, AArch64::ZAD4, AArch64::ZAD6}},
-            {{16, AArch64::ZAH1},
-             {AArch64::ZAD1, AArch64::ZAD3, AArch64::ZAD5, AArch64::ZAD7}},
-            {{32, AArch64::ZAS0}, {AArch64::ZAD0, AArch64::ZAD4}},
-            {{32, AArch64::ZAS1}, {AArch64::ZAD1, AArch64::ZAD5}},
-            {{32, AArch64::ZAS2}, {AArch64::ZAD2, AArch64::ZAD6}},
-            {{32, AArch64::ZAS3}, {AArch64::ZAD3, AArch64::ZAD7}},
-        };
-
-    if (ElementWidth == 64)
-      OutRegs.insert(Reg);
-    else {
-      std::vector<unsigned> Regs = RegMap[std::make_pair(ElementWidth, Reg)];
-      assert(!Regs.empty() && "Invalid tile or element width!");
-      OutRegs.insert_range(Regs);
-    }
-  }
-
   static std::unique_ptr<AArch64Operand> CreateImm(const MCExpr *Val, SMLoc S,
                                                    SMLoc E, MCContext &Ctx) {
     auto Op = std::make_unique<AArch64Operand>(k_Immediate, Ctx);
@@ -2392,17 +2161,6 @@ public:
     Op->ShiftedImm .Val = Val;
     Op->ShiftedImm.ShiftAmount = ShiftAmount;
     Op->StartLoc = S;
-    Op->EndLoc = E;
-    return Op;
-  }
-
-  static std::unique_ptr<AArch64Operand> CreateImmRange(unsigned First,
-                                                        unsigned Last, SMLoc S,
-                                                        SMLoc E,
-                                                        MCContext &Ctx) {
-    auto Op = std::make_unique<AArch64Operand>(k_ImmRange, Ctx);
-    Op->ImmRange.First = First;
-    Op->ImmRange.Last = Last;
     Op->EndLoc = E;
     return Op;
   }
@@ -2491,29 +2249,6 @@ public:
   }
 
   static std::unique_ptr<AArch64Operand>
-  CreateMatrixRegister(MCRegister Reg, unsigned ElementWidth, MatrixKind Kind,
-                       SMLoc S, SMLoc E, MCContext &Ctx) {
-    auto Op = std::make_unique<AArch64Operand>(k_MatrixRegister, Ctx);
-    Op->MatrixReg.Reg = Reg;
-    Op->MatrixReg.ElementWidth = ElementWidth;
-    Op->MatrixReg.Kind = Kind;
-    Op->StartLoc = S;
-    Op->EndLoc = E;
-    return Op;
-  }
-
-  static std::unique_ptr<AArch64Operand>
-  CreateSVCR(uint32_t PStateField, StringRef Str, SMLoc S, MCContext &Ctx) {
-    auto Op = std::make_unique<AArch64Operand>(k_SVCR, Ctx);
-    Op->SVCR.PStateField = PStateField;
-    Op->SVCR.Data = Str.data();
-    Op->SVCR.Length = Str.size();
-    Op->StartLoc = S;
-    Op->EndLoc = S;
-    return Op;
-  }
-
-  static std::unique_ptr<AArch64Operand>
   CreateShiftExtend(AArch64_AM::ShiftExtendType ShOp, unsigned Val,
                     bool HasExplicitAmount, SMLoc S, SMLoc E, MCContext &Ctx) {
     auto Op = std::make_unique<AArch64Operand>(k_ShiftExtend, Ctx);
@@ -2554,12 +2289,6 @@ void AArch64Operand::print(raw_ostream &OS, const MCAsmInfo &MAI) const {
     OS << ", lsl #" << AArch64_AM::getShiftValue(Shift) << ">";
     break;
   }
-  case k_ImmRange: {
-    OS << "<immrange ";
-    OS << getFirstImmVal();
-    OS << ":" << getLastImmVal() << ">";
-    break;
-  }
   case k_CondCode:
     OS << "<condcode " << getCondCode() << ">";
     break;
@@ -2594,22 +2323,6 @@ void AArch64Operand::print(raw_ostream &OS, const MCAsmInfo &MAI) const {
   case k_TIndexHint:
     OS << getTIndexHintName();
     break;
-  case k_MatrixRegister:
-    OS << "<matrix " << getMatrixReg().id() << ">";
-    break;
-  case k_MatrixTileList: {
-    OS << "<matrixlist ";
-    unsigned RegMask = getMatrixTileListRegMask();
-    unsigned MaxBits = 8;
-    for (unsigned I = MaxBits; I > 0; --I)
-      OS << ((RegMask & (1 << (I - 1))) >> (I - 1));
-    OS << '>';
-    break;
-  }
-  case k_SVCR: {
-    OS << getSVCR();
-    break;
-  }
   case k_Register:
     OS << "<register " << getReg().id() << ">";
     if (!getShiftExtendAmount() && !hasShiftExtendAmount())
@@ -2708,7 +2421,6 @@ static std::optional<std::pair<int, int>> parseVectorKind(StringRef Suffix,
   case RegKind::SVEPredicateAsCounter:
   case RegKind::SVEPredicateVector:
   case RegKind::SVEDataVector:
-  case RegKind::Matrix:
     Res = StringSwitch<std::pair<int, int>>(Suffix.lower())
               .Case("", {0, 0})
               .Case(".b", {0, 8})
@@ -2811,125 +2523,6 @@ static unsigned matchSVEPredicateAsCounterRegName(StringRef Name) {
       .Default(0);
 }
 
-static unsigned matchMatrixTileListRegName(StringRef Name) {
-  return StringSwitch<unsigned>(Name.lower())
-      .Case("za0.d", AArch64::ZAD0)
-      .Case("za1.d", AArch64::ZAD1)
-      .Case("za2.d", AArch64::ZAD2)
-      .Case("za3.d", AArch64::ZAD3)
-      .Case("za4.d", AArch64::ZAD4)
-      .Case("za5.d", AArch64::ZAD5)
-      .Case("za6.d", AArch64::ZAD6)
-      .Case("za7.d", AArch64::ZAD7)
-      .Case("za0.s", AArch64::ZAS0)
-      .Case("za1.s", AArch64::ZAS1)
-      .Case("za2.s", AArch64::ZAS2)
-      .Case("za3.s", AArch64::ZAS3)
-      .Case("za0.h", AArch64::ZAH0)
-      .Case("za1.h", AArch64::ZAH1)
-      .Case("za0.b", AArch64::ZAB0)
-      .Default(0);
-}
-
-static unsigned matchMatrixRegName(StringRef Name) {
-  return StringSwitch<unsigned>(Name.lower())
-      .Case("za", AArch64::ZA)
-      .Case("za0.q", AArch64::ZAQ0)
-      .Case("za1.q", AArch64::ZAQ1)
-      .Case("za2.q", AArch64::ZAQ2)
-      .Case("za3.q", AArch64::ZAQ3)
-      .Case("za4.q", AArch64::ZAQ4)
-      .Case("za5.q", AArch64::ZAQ5)
-      .Case("za6.q", AArch64::ZAQ6)
-      .Case("za7.q", AArch64::ZAQ7)
-      .Case("za8.q", AArch64::ZAQ8)
-      .Case("za9.q", AArch64::ZAQ9)
-      .Case("za10.q", AArch64::ZAQ10)
-      .Case("za11.q", AArch64::ZAQ11)
-      .Case("za12.q", AArch64::ZAQ12)
-      .Case("za13.q", AArch64::ZAQ13)
-      .Case("za14.q", AArch64::ZAQ14)
-      .Case("za15.q", AArch64::ZAQ15)
-      .Case("za0.d", AArch64::ZAD0)
-      .Case("za1.d", AArch64::ZAD1)
-      .Case("za2.d", AArch64::ZAD2)
-      .Case("za3.d", AArch64::ZAD3)
-      .Case("za4.d", AArch64::ZAD4)
-      .Case("za5.d", AArch64::ZAD5)
-      .Case("za6.d", AArch64::ZAD6)
-      .Case("za7.d", AArch64::ZAD7)
-      .Case("za0.s", AArch64::ZAS0)
-      .Case("za1.s", AArch64::ZAS1)
-      .Case("za2.s", AArch64::ZAS2)
-      .Case("za3.s", AArch64::ZAS3)
-      .Case("za0.h", AArch64::ZAH0)
-      .Case("za1.h", AArch64::ZAH1)
-      .Case("za0.b", AArch64::ZAB0)
-      .Case("za0h.q", AArch64::ZAQ0)
-      .Case("za1h.q", AArch64::ZAQ1)
-      .Case("za2h.q", AArch64::ZAQ2)
-      .Case("za3h.q", AArch64::ZAQ3)
-      .Case("za4h.q", AArch64::ZAQ4)
-      .Case("za5h.q", AArch64::ZAQ5)
-      .Case("za6h.q", AArch64::ZAQ6)
-      .Case("za7h.q", AArch64::ZAQ7)
-      .Case("za8h.q", AArch64::ZAQ8)
-      .Case("za9h.q", AArch64::ZAQ9)
-      .Case("za10h.q", AArch64::ZAQ10)
-      .Case("za11h.q", AArch64::ZAQ11)
-      .Case("za12h.q", AArch64::ZAQ12)
-      .Case("za13h.q", AArch64::ZAQ13)
-      .Case("za14h.q", AArch64::ZAQ14)
-      .Case("za15h.q", AArch64::ZAQ15)
-      .Case("za0h.d", AArch64::ZAD0)
-      .Case("za1h.d", AArch64::ZAD1)
-      .Case("za2h.d", AArch64::ZAD2)
-      .Case("za3h.d", AArch64::ZAD3)
-      .Case("za4h.d", AArch64::ZAD4)
-      .Case("za5h.d", AArch64::ZAD5)
-      .Case("za6h.d", AArch64::ZAD6)
-      .Case("za7h.d", AArch64::ZAD7)
-      .Case("za0h.s", AArch64::ZAS0)
-      .Case("za1h.s", AArch64::ZAS1)
-      .Case("za2h.s", AArch64::ZAS2)
-      .Case("za3h.s", AArch64::ZAS3)
-      .Case("za0h.h", AArch64::ZAH0)
-      .Case("za1h.h", AArch64::ZAH1)
-      .Case("za0h.b", AArch64::ZAB0)
-      .Case("za0v.q", AArch64::ZAQ0)
-      .Case("za1v.q", AArch64::ZAQ1)
-      .Case("za2v.q", AArch64::ZAQ2)
-      .Case("za3v.q", AArch64::ZAQ3)
-      .Case("za4v.q", AArch64::ZAQ4)
-      .Case("za5v.q", AArch64::ZAQ5)
-      .Case("za6v.q", AArch64::ZAQ6)
-      .Case("za7v.q", AArch64::ZAQ7)
-      .Case("za8v.q", AArch64::ZAQ8)
-      .Case("za9v.q", AArch64::ZAQ9)
-      .Case("za10v.q", AArch64::ZAQ10)
-      .Case("za11v.q", AArch64::ZAQ11)
-      .Case("za12v.q", AArch64::ZAQ12)
-      .Case("za13v.q", AArch64::ZAQ13)
-      .Case("za14v.q", AArch64::ZAQ14)
-      .Case("za15v.q", AArch64::ZAQ15)
-      .Case("za0v.d", AArch64::ZAD0)
-      .Case("za1v.d", AArch64::ZAD1)
-      .Case("za2v.d", AArch64::ZAD2)
-      .Case("za3v.d", AArch64::ZAD3)
-      .Case("za4v.d", AArch64::ZAD4)
-      .Case("za5v.d", AArch64::ZAD5)
-      .Case("za6v.d", AArch64::ZAD6)
-      .Case("za7v.d", AArch64::ZAD7)
-      .Case("za0v.s", AArch64::ZAS0)
-      .Case("za1v.s", AArch64::ZAS1)
-      .Case("za2v.s", AArch64::ZAS2)
-      .Case("za3v.s", AArch64::ZAS3)
-      .Case("za0v.h", AArch64::ZAH0)
-      .Case("za1v.h", AArch64::ZAH1)
-      .Case("za0v.b", AArch64::ZAB0)
-      .Default(0);
-}
-
 bool AArch64AsmParser::parseRegister(MCRegister &Reg, SMLoc &StartLoc,
                                      SMLoc &EndLoc) {
   return !tryParseRegister(Reg, StartLoc, EndLoc).isSuccess();
@@ -2958,12 +2551,6 @@ MCRegister AArch64AsmParser::matchRegisterNameAlias(StringRef Name,
 
   if ((Reg = MatchNeonVectorRegName(Name)))
     return Kind == RegKind::NeonVector ? Reg : MCRegister();
-
-  if ((Reg = matchMatrixRegName(Name)))
-    return Kind == RegKind::Matrix ? Reg : MCRegister();
-
-  if (Name.equals_insensitive("zt0"))
-    return Kind == RegKind::LookupTable ? unsigned(AArch64::ZT0) : 0;
 
   // The parsed register must be of RegKind Scalar
   if ((Reg = MatchRegisterName(Name)))
@@ -2999,12 +2586,9 @@ unsigned AArch64AsmParser::getNumRegsForRegKind(RegKind K) {
   case RegKind::NeonVector:
   case RegKind::SVEDataVector:
     return 32;
-  case RegKind::Matrix:
   case RegKind::SVEPredicateVector:
   case RegKind::SVEPredicateAsCounter:
     return 16;
-  case RegKind::LookupTable:
-    return 1;
   }
   llvm_unreachable("Unsupported RegKind");
 }
@@ -3353,10 +2937,6 @@ AArch64AsmParser::tryParseImmWithOptionalShift(OperandVector &Operands) {
     // Operand should start from # or should be integer, emit error otherwise.
     return ParseStatus::NoMatch;
 
-  if (getTok().is(AsmToken::Integer) &&
-      getLexer().peekTok().is(AsmToken::Colon))
-    return tryParseImmRange(Operands);
-
   const MCExpr *Imm = nullptr;
   if (parseSymbolicImmVal(Imm))
     return ParseStatus::Failure;
@@ -3368,14 +2948,6 @@ AArch64AsmParser::tryParseImmWithOptionalShift(OperandVector &Operands) {
 
   // Eat ','
   Lex();
-  StringRef VecGroup;
-  if (!parseOptionalVGOperand(Operands, VecGroup)) {
-    Operands.push_back(
-        AArch64Operand::CreateImm(Imm, S, getLoc(), getContext()));
-    Operands.push_back(
-        AArch64Operand::CreateToken(VecGroup, getLoc(), getContext()));
-    return ParseStatus::Success;
-  }
 
   // The optional operand must be "lsl #N" where N is non-negative.
   if (!getTok().is(AsmToken::Identifier) ||
@@ -3477,94 +3049,6 @@ bool AArch64AsmParser::parseCondCode(OperandVector &Operands,
   Operands.push_back(
       AArch64Operand::CreateCondCode(CC, S, getLoc(), getContext()));
   return false;
-}
-
-ParseStatus AArch64AsmParser::tryParseSVCR(OperandVector &Operands) {
-  const AsmToken &Tok = getTok();
-  SMLoc S = getLoc();
-
-  if (Tok.isNot(AsmToken::Identifier))
-    return TokError("invalid operand for instruction");
-
-  unsigned PStateImm = -1;
-  const auto *SVCR = AArch64SVCR::lookupSVCRByName(Tok.getString());
-  if (!SVCR)
-    return ParseStatus::NoMatch;
-  if (SVCR->haveFeatures(getSTI().getFeatureBits()))
-    PStateImm = SVCR->Encoding;
-
-  Operands.push_back(
-      AArch64Operand::CreateSVCR(PStateImm, Tok.getString(), S, getContext()));
-  Lex(); // Eat identifier token.
-  return ParseStatus::Success;
-}
-
-ParseStatus AArch64AsmParser::tryParseMatrixRegister(OperandVector &Operands) {
-  const AsmToken &Tok = getTok();
-  SMLoc S = getLoc();
-
-  StringRef Name = Tok.getString();
-
-  if (Name.equals_insensitive("za") || Name.starts_with_insensitive("za.")) {
-    Lex(); // eat "za[.(b|h|s|d)]"
-    unsigned ElementWidth = 0;
-    auto DotPosition = Name.find('.');
-    if (DotPosition != StringRef::npos) {
-      const auto &KindRes =
-          parseVectorKind(Name.drop_front(DotPosition), RegKind::Matrix);
-      if (!KindRes)
-        return TokError(
-            "Expected the register to be followed by element width suffix");
-      ElementWidth = KindRes->second;
-    }
-    Operands.push_back(AArch64Operand::CreateMatrixRegister(
-        AArch64::ZA, ElementWidth, MatrixKind::Array, S, getLoc(),
-        getContext()));
-    if (getLexer().is(AsmToken::LBrac)) {
-      // There's no comma after matrix operand, so we can parse the next operand
-      // immediately.
-      if (parseOperand(Operands, false, false))
-        return ParseStatus::NoMatch;
-    }
-    return ParseStatus::Success;
-  }
-
-  // Try to parse matrix register.
-  MCRegister Reg = matchRegisterNameAlias(Name, RegKind::Matrix);
-  if (!Reg)
-    return ParseStatus::NoMatch;
-
-  size_t DotPosition = Name.find('.');
-  assert(DotPosition != StringRef::npos && "Unexpected register");
-
-  StringRef Head = Name.take_front(DotPosition);
-  StringRef Tail = Name.drop_front(DotPosition);
-  StringRef RowOrColumn = Head.take_back();
-
-  MatrixKind Kind = StringSwitch<MatrixKind>(RowOrColumn.lower())
-                        .Case("h", MatrixKind::Row)
-                        .Case("v", MatrixKind::Col)
-                        .Default(MatrixKind::Tile);
-
-  // Next up, parsing the suffix
-  const auto &KindRes = parseVectorKind(Tail, RegKind::Matrix);
-  if (!KindRes)
-    return TokError(
-        "Expected the register to be followed by element width suffix");
-  unsigned ElementWidth = KindRes->second;
-
-  Lex();
-
-  Operands.push_back(AArch64Operand::CreateMatrixRegister(
-      Reg, ElementWidth, Kind, S, getLoc(), getContext()));
-
-  if (getLexer().is(AsmToken::LBrac)) {
-    // There's no comma after matrix operand, so we can parse the next operand
-    // immediately.
-    if (parseOperand(Operands, false, false))
-      return ParseStatus::NoMatch;
-  }
-  return ParseStatus::Success;
 }
 
 /// tryParseOptionalShift - Some operands take an optional shift argument. Parse
@@ -3676,13 +3160,6 @@ constexpr EnumStringDef<FeatureBitset> ExtensionDefs[] = {
     {{"pauth"}, {AArch64::FeaturePAuth}},
     {{"flagm"}, {AArch64::FeatureFlagM}},
     {{"rme"}, {AArch64::FeatureRME}},
-    {{"sme"}, {AArch64::FeatureSME}},
-    {{"sme-f64f64"}, {AArch64::FeatureSMEF64F64}},
-    {{"sme-f16f16"}, {AArch64::FeatureSMEF16F16}},
-    {{"sme-i16i64"}, {AArch64::FeatureSMEI16I64}},
-    {{"sme2"}, {AArch64::FeatureSME2}},
-    {{"sme2p1"}, {AArch64::FeatureSME2p1}},
-    {{"sme-b16b16"}, {AArch64::FeatureSMEB16B16}},
     {{"hbc"}, {AArch64::FeatureHBC}},
     {{"mops"}, {AArch64::FeatureMOPS}},
     {{"mec"}, {AArch64::FeatureMEC}},
@@ -3713,16 +3190,9 @@ constexpr EnumStringDef<FeatureBitset> ExtensionDefs[] = {
     {{"fp8"}, {AArch64::FeatureFP8}},
     {{"faminmax"}, {AArch64::FeatureFAMINMAX}},
     {{"fp8fma"}, {AArch64::FeatureFP8FMA}},
-    {{"ssve-fp8fma"}, {AArch64::FeatureSSVE_FP8FMA}},
     {{"fp8dot2"}, {AArch64::FeatureFP8DOT2}},
-    {{"ssve-fp8dot2"}, {AArch64::FeatureSSVE_FP8DOT2}},
     {{"fp8dot4"}, {AArch64::FeatureFP8DOT4}},
-    {{"ssve-fp8dot4"}, {AArch64::FeatureSSVE_FP8DOT4}},
     {{"lut"}, {AArch64::FeatureLUT}},
-    {{"sme-lutv2"}, {AArch64::FeatureSME_LUTv2}},
-    {{"sme-f8f16"}, {AArch64::FeatureSMEF8F16}},
-    {{"sme-f8f32"}, {AArch64::FeatureSMEF8F32}},
-    {{"sme-fa64"}, {AArch64::FeatureSMEFA64}},
     {{"cpa"}, {AArch64::FeatureCPA}},
     {{"tlbiw"}, {AArch64::FeatureTLBIW}},
     {{"pops"}, {AArch64::FeaturePoPS}},
@@ -3731,22 +3201,16 @@ constexpr EnumStringDef<FeatureBitset> ExtensionDefs[] = {
     {{"f8f16mm"}, {AArch64::FeatureF8F16MM}},
     {{"fprcvt"}, {AArch64::FeatureFPRCVT}},
     {{"lsfe"}, {AArch64::FeatureLSFE}},
-    {{"sme2p2"}, {AArch64::FeatureSME2p2}},
-    {{"ssve-aes"}, {AArch64::FeatureSSVE_AES}},
     {{"sve2p2"}, {AArch64::FeatureSVE2p2}},
     {{"sve-aes2"}, {AArch64::FeatureSVEAES2}},
     {{"sve-bfscale"}, {AArch64::FeatureSVEBFSCALE}},
     {{"sve-f16f32mm"}, {AArch64::FeatureSVE_F16F32MM}},
     {{"lsui"}, {AArch64::FeatureLSUI}},
     {{"occmo"}, {AArch64::FeatureOCCMO}},
-    {{"ssve-bitperm"}, {AArch64::FeatureSSVE_BitPerm}},
-    {{"sme-mop4"}, {AArch64::FeatureSME_MOP4}},
-    {{"sme-tmop"}, {AArch64::FeatureSME_TMOP}},
     {{"lscp"}, {AArch64::FeatureLSCP}},
     {{"tlbid"}, {AArch64::FeatureTLBID}},
     {{"mtetc"}, {AArch64::FeatureMTETC}},
     {{"gcie"}, {AArch64::FeatureGCIE}},
-    {{"sme2p3"}, {AArch64::FeatureSME2p3}},
     {{"sve2p3"}, {AArch64::FeatureSVE2p3}},
     {{"sve-b16mm"}, {AArch64::FeatureSVE_B16MM}},
     {{"f16mm"}, {AArch64::FeatureF16MM}},
@@ -3763,13 +3227,11 @@ constexpr EnumStringDef<FeatureBitset> ExtensionDefs[] = {
     {{"fcma"}, {AArch64::FeatureComplxNum}},
     {{"jscvt"}, {AArch64::FeatureJS}},
     {{"pauth-lr"}, {AArch64::FeaturePAuthLR}},
-    {{"ssve-fexpa"}, {AArch64::FeatureSSVE_FEXPA}},
     {{"wfxt"}, {AArch64::FeatureWFxT}},
     {{"cflt"}, {AArch64::FeatureCFLT}},
     {{"lsc64b"}, {AArch64::FeatureLSC64B}},
     {{"sve-lrcpc"}, {AArch64::FeatureSVE_LRCPC}},
     {{"sve-perm256"}, {AArch64::FeatureSVE_PERM256}},
-    {{"sme-f16f8f16"}, {AArch64::FeatureSMEF16F8F16}},
     {{"fpv2"}, {AArch64::FeatureFPv2}},
 };
 constexpr auto ExtensionMap = BUILD_ENUM_STRINGS(ExtensionDefs);
@@ -4211,9 +3673,6 @@ ParseStatus AArch64AsmParser::tryParseSysReg(OperandVector &Operands) {
   if (Tok.isNot(AsmToken::Identifier))
     return ParseStatus::NoMatch;
 
-  if (AArch64SVCR::lookupSVCRByName(Tok.getString()))
-    return ParseStatus::NoMatch;
-
   int MRSReg, MSRReg;
   auto SysReg = AArch64SysReg::lookupSysRegByName(Tok.getString());
   if (SysReg && SysReg->haveFeatures(getSTI().getFeatureBits())) {
@@ -4404,9 +3863,6 @@ bool AArch64AsmParser::parseRegister(OperandVector &Operands) {
   if (!tryParseNeonVectorRegister(Operands))
     return false;
 
-  if (tryParseZTOperand(Operands).isSuccess())
-    return false;
-
   // Otherwise try for a scalar register.
   if (tryParseGPROperand<false>(Operands).isSuccess())
     return false;
@@ -4515,112 +3971,6 @@ bool AArch64AsmParser::parseSymbolicImmVal(const MCExpr *&ImmVal) {
   return false;
 }
 
-ParseStatus AArch64AsmParser::tryParseMatrixTileList(OperandVector &Operands) {
-  if (getTok().isNot(AsmToken::LCurly))
-    return ParseStatus::NoMatch;
-
-  auto ParseMatrixTile = [this](unsigned &Reg,
-                                unsigned &ElementWidth) -> ParseStatus {
-    StringRef Name = getTok().getString();
-    size_t DotPosition = Name.find('.');
-    if (DotPosition == StringRef::npos)
-      return ParseStatus::NoMatch;
-
-    unsigned RegNum = matchMatrixTileListRegName(Name);
-    if (!RegNum)
-      return ParseStatus::NoMatch;
-
-    StringRef Tail = Name.drop_front(DotPosition);
-    const std::optional<std::pair<int, int>> &KindRes =
-        parseVectorKind(Tail, RegKind::Matrix);
-    if (!KindRes)
-      return TokError(
-          "Expected the register to be followed by element width suffix");
-    ElementWidth = KindRes->second;
-    Reg = RegNum;
-    Lex(); // Eat the register.
-    return ParseStatus::Success;
-  };
-
-  SMLoc S = getLoc();
-  auto LCurly = getTok();
-  Lex(); // Eat left bracket token.
-
-  // Empty matrix list
-  if (parseOptionalToken(AsmToken::RCurly)) {
-    Operands.push_back(AArch64Operand::CreateMatrixTileList(
-        /*RegMask=*/0, S, getLoc(), getContext()));
-    return ParseStatus::Success;
-  }
-
-  // Try parse {za} alias early
-  if (getTok().getString().equals_insensitive("za")) {
-    Lex(); // Eat 'za'
-
-    if (parseToken(AsmToken::RCurly, "'}' expected"))
-      return ParseStatus::Failure;
-
-    Operands.push_back(AArch64Operand::CreateMatrixTileList(
-        /*RegMask=*/0xFF, S, getLoc(), getContext()));
-    return ParseStatus::Success;
-  }
-
-  SMLoc TileLoc = getLoc();
-
-  unsigned FirstReg, ElementWidth;
-  auto ParseRes = ParseMatrixTile(FirstReg, ElementWidth);
-  if (!ParseRes.isSuccess()) {
-    getLexer().UnLex(LCurly);
-    return ParseRes;
-  }
-
-  const MCRegisterInfo *RI = getContext().getRegisterInfo();
-
-  unsigned PrevReg = FirstReg;
-
-  SmallSet<unsigned, 8> DRegs;
-  AArch64Operand::ComputeRegsForAlias(FirstReg, DRegs, ElementWidth);
-
-  SmallSet<unsigned, 8> SeenRegs;
-  SeenRegs.insert(FirstReg);
-
-  while (parseOptionalToken(AsmToken::Comma)) {
-    TileLoc = getLoc();
-    unsigned Reg, NextElementWidth;
-    ParseRes = ParseMatrixTile(Reg, NextElementWidth);
-    if (!ParseRes.isSuccess())
-      return ParseRes;
-
-    // Element size must match on all regs in the list.
-    if (ElementWidth != NextElementWidth)
-      return Error(TileLoc, "mismatched register size suffix");
-
-    if (RI->getEncodingValue(Reg) <= (RI->getEncodingValue(PrevReg)))
-      Warning(TileLoc, "tile list not in ascending order");
-
-    if (SeenRegs.contains(Reg))
-      Warning(TileLoc, "duplicate tile in list");
-    else {
-      SeenRegs.insert(Reg);
-      AArch64Operand::ComputeRegsForAlias(Reg, DRegs, ElementWidth);
-    }
-
-    PrevReg = Reg;
-  }
-
-  if (parseToken(AsmToken::RCurly, "'}' expected"))
-    return ParseStatus::Failure;
-
-  unsigned RegMask = 0;
-  for (auto Reg : DRegs)
-    RegMask |= 0x1 << (RI->getEncodingValue(Reg) -
-                       RI->getEncodingValue(AArch64::ZAD0));
-  Operands.push_back(
-      AArch64Operand::CreateMatrixTileList(RegMask, S, getLoc(), getContext()));
-
-  return ParseStatus::Success;
-}
-
 template <RegKind VectorKind>
 ParseStatus AArch64AsmParser::tryParseVectorList(OperandVector &Operands,
                                                  bool ExpectMatch) {
@@ -4639,13 +3989,8 @@ ParseStatus AArch64AsmParser::tryParseVectorList(OperandVector &Operands,
       llvm_unreachable("Expected a valid vector kind");
     }
 
-    if (RegTok.is(AsmToken::Identifier) && ParseRes.isNoMatch() &&
-        RegTok.getString().equals_insensitive("zt0"))
-      return ParseStatus::NoMatch;
-
     if (RegTok.isNot(AsmToken::Identifier) || ParseRes.isFailure() ||
-        (ParseRes.isNoMatch() && NoMatchIsError &&
-         !RegTok.getString().starts_with_insensitive("za")))
+        (ParseRes.isNoMatch() && NoMatchIsError))
       return Error(Loc, "vector register expected");
 
     return ParseStatus::NoMatch;
@@ -4790,44 +4135,6 @@ ParseStatus AArch64AsmParser::tryParseGPR64sp0Operand(OperandVector &Operands) {
   return ParseStatus::Success;
 }
 
-ParseStatus AArch64AsmParser::tryParseZTOperand(OperandVector &Operands) {
-  SMLoc StartLoc = getLoc();
-  const AsmToken &Tok = getTok();
-  std::string Name = Tok.getString().lower();
-
-  MCRegister Reg = matchRegisterNameAlias(Name, RegKind::LookupTable);
-
-  if (!Reg)
-    return ParseStatus::NoMatch;
-
-  Operands.push_back(AArch64Operand::CreateReg(
-      Reg, RegKind::LookupTable, StartLoc, getLoc(), getContext()));
-  Lex(); // Eat register.
-
-  // Check if register is followed by an index
-  if (parseOptionalToken(AsmToken::LBrac)) {
-    Operands.push_back(
-        AArch64Operand::CreateToken("[", getLoc(), getContext()));
-    const MCExpr *ImmVal;
-    if (getParser().parseExpression(ImmVal))
-      return ParseStatus::NoMatch;
-    const MCConstantExpr *MCE = dyn_cast<MCConstantExpr>(ImmVal);
-    if (!MCE)
-      return TokError("immediate value expected for vector index");
-    Operands.push_back(AArch64Operand::CreateImm(
-        MCConstantExpr::create(MCE->getValue(), getContext()), StartLoc,
-        getLoc(), getContext()));
-    if (parseOptionalToken(AsmToken::Comma))
-      if (parseOptionalMulOperand(Operands))
-        return ParseStatus::Failure;
-    if (parseToken(AsmToken::RBrac, "']' expected"))
-      return ParseStatus::Failure;
-    Operands.push_back(
-        AArch64Operand::CreateToken("]", getLoc(), getContext()));
-  }
-  return ParseStatus::Success;
-}
-
 template <bool ParseShiftExtend, RegConstraintEqualityTy EqTy>
 ParseStatus AArch64AsmParser::tryParseGPROperand(OperandVector &Operands) {
   SMLoc StartLoc = getLoc();
@@ -4904,26 +4211,6 @@ bool AArch64AsmParser::parseOptionalMulOperand(OperandVector &Operands) {
   return Error(getLoc(), "expected 'vl' or '#<imm>'");
 }
 
-bool AArch64AsmParser::parseOptionalVGOperand(OperandVector &Operands,
-                                              StringRef &VecGroup) {
-  MCAsmParser &Parser = getParser();
-  auto Tok = Parser.getTok();
-  if (Tok.isNot(AsmToken::Identifier))
-    return true;
-
-  StringRef VG = StringSwitch<StringRef>(Tok.getString().lower())
-                     .Case("vgx2", "vgx2")
-                     .Case("vgx4", "vgx4")
-                     .Default("");
-
-  if (VG.empty())
-    return true;
-
-  VecGroup = VG;
-  Parser.Lex(); // Eat vgx[2|4]
-  return false;
-}
-
 bool AArch64AsmParser::parseKeywordOperand(OperandVector &Operands) {
   auto Tok = getTok();
   if (Tok.isNot(AsmToken::Identifier))
@@ -4938,10 +4225,8 @@ bool AArch64AsmParser::parseKeywordOperand(OperandVector &Operands) {
                 .Case("keep", "keep")
                 .Case("ph", "ph")
                 .Case("r", "r")
-                .Case("sm", "sm")
                 .Case("stshstrm", "stshstrm")
                 .Case("strm", "strm")
-                .Case("za", "za")
                 .Default(Keyword);
   Operands.push_back(
       AArch64Operand::CreateToken(Keyword, Tok.getLoc(), getContext()));
@@ -5013,13 +4298,6 @@ bool AArch64AsmParser::parseOperand(OperandVector &Operands, bool isCondCode,
     return parseOperand(Operands, false, false);
   }
   case AsmToken::Identifier: {
-    // See if this is a "VG" decoration used by SME instructions.
-    StringRef VecGroup;
-    if (!parseOptionalVGOperand(Operands, VecGroup)) {
-      Operands.push_back(
-          AArch64Operand::CreateToken(VecGroup, getLoc(), getContext()));
-      return false;
-    }
     // If we're expecting a Condition Code operand, then just parse that.
     if (isCondCode)
       return parseCondCode(Operands, invertCondCode);
@@ -5051,10 +4329,9 @@ bool AArch64AsmParser::parseOperand(OperandVector &Operands, bool isCondCode,
 
     // If this is a two-word mnemonic, parse its special keyword
     // operand as an identifier.
-    if (Mnemonic == "brb" || Mnemonic == "smstart" || Mnemonic == "smstop" ||
-        Mnemonic == "gcsb" || Mnemonic == "bti" || Mnemonic == "stshh" ||
-        Mnemonic == "psb" || Mnemonic == "tsb" || Mnemonic == "shuh" ||
-        Mnemonic == "srls")
+    if (Mnemonic == "brb" || Mnemonic == "gcsb" || Mnemonic == "bti" ||
+        Mnemonic == "stshh" || Mnemonic == "psb" || Mnemonic == "tsb" ||
+        Mnemonic == "shuh" || Mnemonic == "srls")
       return parseKeywordOperand(Operands);
 
     // This was not a register so parse other operands that start with an
@@ -5554,14 +4831,6 @@ bool AArch64AsmParser::validateInstruction(MCInst &Inst, SMLoc &IDLoc,
     if (RI->isSubRegisterEq(Rn, Rt2))
       return Error(Loc[1], "unpredictable LDP instruction, writeback base "
                            "is also a destination");
-    [[fallthrough]];
-  }
-  case AArch64::LDR_ZA:
-  case AArch64::STR_ZA: {
-    if (Inst.getOperand(2).isImm() && Inst.getOperand(4).isImm() &&
-        Inst.getOperand(2).getImm() != Inst.getOperand(4).getImm())
-      return Error(Loc[1],
-                   "unpredictable instruction, immediate and offset mismatch.");
     break;
   }
   case AArch64::LDPDi:
@@ -5972,8 +5241,6 @@ bool AArch64AsmParser::showMatchError(SMLoc Loc, unsigned ErrCode,
                  "instruction requires a CPU feature not currently enabled");
   case Match_InvalidOperand:
     return Error(Loc, "invalid operand for instruction");
-  case Match_InvalidSuffix:
-    return Error(Loc, "invalid type suffix for instruction");
   case Match_InvalidCondCode:
     return Error(Loc, "expected AArch64 condition code");
   case Match_AddSubRegExtendSmall:
@@ -6041,8 +5308,6 @@ bool AArch64AsmParser::showMatchError(SMLoc Loc, unsigned ErrCode,
                  "immediate must be a multiple of 16 in range [-1024, 1008].");
   case Match_InvalidUImm5s8:
     return Error(Loc, "immediate must be a multiple of 8 in range [0, 248].");
-  case Match_InvalidUImm3s8:
-    return Error(Loc, "index must be a multiple of 8 in range [0, 56].");
   case Match_InvalidUImm5s4:
     return Error(Loc, "immediate must be a multiple of 4 in range [0, 124].");
   case Match_InvalidUImm5s2:
@@ -6144,33 +5409,6 @@ bool AArch64AsmParser::showMatchError(SMLoc Loc, unsigned ErrCode,
     return Error(Loc, "immediate must be an integer in range [-255, 256].");
   case Match_InvalidImmM257_254:
     return Error(Loc, "immediate must be an integer in range [-257, 254].");
-  case Match_InvalidVecSelRange0s2:
-    return Error(Loc, "vector select offset must be the immediate range 0:1.");
-  case Match_InvalidVecSelRange1s2:
-    return Error(Loc, "vector select offset must be an immediate range of the "
-                      "form <immf>:<imml>, where the first "
-                      "immediate is a multiple of 2 in the range [0, 2], and "
-                      "the second immediate is immf + 1.");
-  case Match_InvalidVecSelRange2s2:
-  case Match_InvalidVecSelRange3s2:
-    return Error(
-        Loc,
-        "vector select offset must be an immediate range of the form "
-        "<immf>:<imml>, "
-        "where the first immediate is a multiple of 2 in the range [0, 6] or "
-        "[0, 14] "
-        "depending on the instruction, and the second immediate is immf + 1.");
-  case Match_InvalidVecSelRange0s4:
-    return Error(Loc, "vector select offset must be the immediate range 0:3.");
-  case Match_InvalidVecSelRange1s4:
-  case Match_InvalidVecSelRange2s4:
-    return Error(
-        Loc,
-        "vector select offset must be an immediate range of the form "
-        "<immf>:<imml>, "
-        "where the first immediate is a multiple of 4 in the range [0, 4] or "
-        "[0, 12] "
-        "depending on the instruction, and the second immediate is immf + 3.");
   case Match_InvalidSVEAddSubImm8:
     return Error(Loc, "immediate must be an integer in range [0, 255]"
                       " with a shift amount of 0");
@@ -6216,7 +5454,6 @@ bool AArch64AsmParser::showMatchError(SMLoc Loc, unsigned ErrCode,
   case Match_MRS:
     return Error(Loc, "expected readable system register");
   case Match_MSR:
-  case Match_InvalidSVCR:
     return Error(Loc, "expected writable system register or pstate");
   case Match_InvalidComplexRotationEven:
     return Error(Loc, "complex rotation must be 0, 90, 180 or 270.");
@@ -6384,45 +5621,8 @@ bool AArch64AsmParser::showMatchError(SMLoc Loc, unsigned ErrCode,
     return Error(Loc, "Invalid floating point constant, expected 0.5 or 2.0.");
   case Match_InvalidSVEExactFPImmOperandZeroOne:
     return Error(Loc, "Invalid floating point constant, expected 0.0 or 1.0.");
-  case Match_InvalidMatrixTileVectorH8:
-  case Match_InvalidMatrixTileVectorV8:
-    return Error(Loc, "invalid matrix operand, expected za0h.b or za0v.b");
-  case Match_InvalidMatrixTileVectorH16:
-  case Match_InvalidMatrixTileVectorV16:
-    return Error(Loc,
-                 "invalid matrix operand, expected za[0-1]h.h or za[0-1]v.h");
-  case Match_InvalidMatrixTileVectorH32:
-  case Match_InvalidMatrixTileVectorV32:
-    return Error(Loc,
-                 "invalid matrix operand, expected za[0-3]h.s or za[0-3]v.s");
-  case Match_InvalidMatrixTileVectorH64:
-  case Match_InvalidMatrixTileVectorV64:
-    return Error(Loc,
-                 "invalid matrix operand, expected za[0-7]h.d or za[0-7]v.d");
-  case Match_InvalidMatrixTileVectorH128:
-  case Match_InvalidMatrixTileVectorV128:
-    return Error(Loc,
-                 "invalid matrix operand, expected za[0-15]h.q or za[0-15]v.q");
-  case Match_InvalidMatrixTile16:
-    return Error(Loc, "invalid matrix operand, expected za[0-1].h");
-  case Match_InvalidMatrixTile32:
-    return Error(Loc, "invalid matrix operand, expected za[0-3].s");
-  case Match_InvalidMatrixTile64:
-    return Error(Loc, "invalid matrix operand, expected za[0-7].d");
-  case Match_InvalidMatrix:
-    return Error(Loc, "invalid matrix operand, expected za");
-  case Match_InvalidMatrix8:
-    return Error(Loc, "invalid matrix operand, expected suffix .b");
-  case Match_InvalidMatrix16:
-    return Error(Loc, "invalid matrix operand, expected suffix .h");
-  case Match_InvalidMatrix32:
-    return Error(Loc, "invalid matrix operand, expected suffix .s");
-  case Match_InvalidMatrix64:
-    return Error(Loc, "invalid matrix operand, expected suffix .d");
   case Match_InvalidMatrixIndexGPR32_12_15:
     return Error(Loc, "operand must be a register in range [w12, w15]");
-  case Match_InvalidMatrixIndexGPR32_8_11:
-    return Error(Loc, "operand must be a register in range [w8, w11]");
   case Match_InvalidSVEVectorList2x8Mul2:
   case Match_InvalidSVEVectorList2x16Mul2:
   case Match_InvalidSVEVectorList2x32Mul2:
@@ -6459,26 +5659,6 @@ bool AArch64AsmParser::showMatchError(SMLoc Loc, unsigned ErrCode,
   case Match_InvalidSVEVectorList3x0_3b:
     return Error(Loc, "Invalid vector list, expected list with 3 consecutive "
                       "SVE vectors starting at z0-z7");
-  case Match_InvalidLookupTable:
-    return Error(Loc, "Invalid lookup table, expected zt0");
-  case Match_InvalidSVEVectorListStrided2x8:
-  case Match_InvalidSVEVectorListStrided2x16:
-  case Match_InvalidSVEVectorListStrided2x32:
-  case Match_InvalidSVEVectorListStrided2x64:
-    return Error(
-        Loc,
-        "Invalid vector list, expected list with each SVE vector in the list "
-        "8 registers apart, and the first register in the range [z0, z7] or "
-        "[z16, z23] and with correct element type");
-  case Match_InvalidSVEVectorListStrided4x8:
-  case Match_InvalidSVEVectorListStrided4x16:
-  case Match_InvalidSVEVectorListStrided4x32:
-  case Match_InvalidSVEVectorListStrided4x64:
-    return Error(
-        Loc,
-        "Invalid vector list, expected list with each SVE vector in the list "
-        "4 registers apart, and the first register in the range [z0, z3] or "
-        "[z16, z19] and with correct element type");
   case Match_AddSubLSLImm3ShiftLarge:
     return Error(Loc,
       "expected 'lsl' with optional integer in range [0, 7]");
@@ -6895,7 +6075,6 @@ bool AArch64AsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
   case Match_InvalidSImm7s8:
   case Match_InvalidSImm7s16:
   case Match_InvalidUImm5s8:
-  case Match_InvalidUImm3s8:
   case Match_InvalidUImm5s4:
   case Match_InvalidUImm5s2:
   case Match_InvalidUImm6s1:
@@ -6931,13 +6110,6 @@ bool AArch64AsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
   case Match_InvalidImmM1_510:
   case Match_InvalidImmM255_256:
   case Match_InvalidImmM257_254:
-  case Match_InvalidVecSelRange0s2:
-  case Match_InvalidVecSelRange1s2:
-  case Match_InvalidVecSelRange2s2:
-  case Match_InvalidVecSelRange3s2:
-  case Match_InvalidVecSelRange0s4:
-  case Match_InvalidVecSelRange1s4:
-  case Match_InvalidVecSelRange2s4:
   case Match_InvalidSVEAddSubImm8:
   case Match_InvalidSVEAddSubImm16:
   case Match_InvalidSVEAddSubImm32:
@@ -7033,28 +6205,7 @@ bool AArch64AsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
   case Match_InvalidSVEExactFPImmOperandHalfOne:
   case Match_InvalidSVEExactFPImmOperandHalfTwo:
   case Match_InvalidSVEExactFPImmOperandZeroOne:
-  case Match_InvalidMatrixTile16:
-  case Match_InvalidMatrixTile32:
-  case Match_InvalidMatrixTile64:
-  case Match_InvalidMatrix:
-  case Match_InvalidMatrix8:
-  case Match_InvalidMatrix16:
-  case Match_InvalidMatrix32:
-  case Match_InvalidMatrix64:
-  case Match_InvalidMatrixTileVectorH8:
-  case Match_InvalidMatrixTileVectorH16:
-  case Match_InvalidMatrixTileVectorH32:
-  case Match_InvalidMatrixTileVectorH64:
-  case Match_InvalidMatrixTileVectorH128:
-  case Match_InvalidMatrixTileVectorV8:
-  case Match_InvalidMatrixTileVectorV16:
-  case Match_InvalidMatrixTileVectorV32:
-  case Match_InvalidMatrixTileVectorV64:
-  case Match_InvalidMatrixTileVectorV128:
-  case Match_InvalidSVCR:
   case Match_InvalidMatrixIndexGPR32_12_15:
-  case Match_InvalidMatrixIndexGPR32_8_11:
-  case Match_InvalidLookupTable:
   case Match_InvalidZPRMul2_Lo8:
   case Match_InvalidZPRMul2_Hi8:
   case Match_InvalidZPRMul2_Lo16:
@@ -7084,14 +6235,6 @@ bool AArch64AsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
   case Match_InvalidSVEVectorList2x32Mul2_Hi:
   case Match_InvalidSVEVectorList2x64Mul2_Hi:
   case Match_InvalidSVEVectorList3x0_3b:
-  case Match_InvalidSVEVectorListStrided2x8:
-  case Match_InvalidSVEVectorListStrided2x16:
-  case Match_InvalidSVEVectorListStrided2x32:
-  case Match_InvalidSVEVectorListStrided2x64:
-  case Match_InvalidSVEVectorListStrided4x8:
-  case Match_InvalidSVEVectorListStrided4x16:
-  case Match_InvalidSVEVectorListStrided4x32:
-  case Match_InvalidSVEVectorListStrided4x64:
   case Match_MSR:
   case Match_MRS: {
     if (ErrorInfo >= Operands.size())
@@ -8540,15 +7683,6 @@ unsigned AArch64AsmParser::validateTargetOperandClass(MCParsedAsmOperand &AsmOp,
   switch (Kind) {
   default:
     return Match_InvalidOperand;
-  case MCK_MPR:
-    // If the Kind is a token for the MPR register class which has the "za"
-    // register (SME accumulator array), check if the asm is a literal "za"
-    // token. This is for the "smstart za" alias that defines the register
-    // as a literal token.
-    if (Op.isTokenEqual("za"))
-      return Match_Success;
-    return Match_InvalidOperand;
-
     // If the kind is a token for a literal immediate, check if our asm operand
     // matches. This is for InstAliases which have a fixed-value immediate in
     // the asm string, such as hints which are parsed into a specific
@@ -8770,38 +7904,5 @@ ParseStatus AArch64AsmParser::tryParseGPR64x8(OperandVector &Operands) {
 
   Operands.push_back(
       AArch64Operand::CreateReg(X8Reg, RegKind::Scalar, SS, getLoc(), ctx));
-  return ParseStatus::Success;
-}
-
-ParseStatus AArch64AsmParser::tryParseImmRange(OperandVector &Operands) {
-  SMLoc S = getLoc();
-
-  if (getTok().isNot(AsmToken::Integer))
-    return ParseStatus::NoMatch;
-
-  if (getLexer().peekTok().isNot(AsmToken::Colon))
-    return ParseStatus::NoMatch;
-
-  const MCExpr *ImmF;
-  if (getParser().parseExpression(ImmF))
-    return ParseStatus::NoMatch;
-
-  if (getTok().isNot(AsmToken::Colon))
-    return ParseStatus::NoMatch;
-
-  Lex(); // Eat ':'
-  if (getTok().isNot(AsmToken::Integer))
-    return ParseStatus::NoMatch;
-
-  SMLoc E = getTok().getLoc();
-  const MCExpr *ImmL;
-  if (getParser().parseExpression(ImmL))
-    return ParseStatus::NoMatch;
-
-  unsigned ImmFVal = cast<MCConstantExpr>(ImmF)->getValue();
-  unsigned ImmLVal = cast<MCConstantExpr>(ImmL)->getValue();
-
-  Operands.push_back(
-      AArch64Operand::CreateImmRange(ImmFVal, ImmLVal, S, E, getContext()));
   return ParseStatus::Success;
 }

@@ -190,23 +190,10 @@ public:
   uint32_t EncodeRegMul_MinMax(const MCInst &MI, unsigned OpIdx,
                                SmallVectorImpl<MCFixup> &Fixups,
                                const MCSubtargetInfo &STI) const;
-  uint32_t EncodeZK(const MCInst &MI, unsigned OpIdx,
-                    SmallVectorImpl<MCFixup> &Fixups,
-                    const MCSubtargetInfo &STI) const;
   uint32_t EncodePNR_p8to15(const MCInst &MI, unsigned OpIdx,
                             SmallVectorImpl<MCFixup> &Fixups,
                             const MCSubtargetInfo &STI) const;
 
-  uint32_t EncodeZPR2StridedRegisterClass(const MCInst &MI, unsigned OpIdx,
-                                          SmallVectorImpl<MCFixup> &Fixups,
-                                          const MCSubtargetInfo &STI) const;
-  uint32_t EncodeZPR4StridedRegisterClass(const MCInst &MI, unsigned OpIdx,
-                                          SmallVectorImpl<MCFixup> &Fixups,
-                                          const MCSubtargetInfo &STI) const;
-
-  uint32_t EncodeMatrixTileListRegisterClass(const MCInst &MI, unsigned OpIdx,
-                                             SmallVectorImpl<MCFixup> &Fixups,
-                                             const MCSubtargetInfo &STI) const;
   template <unsigned BaseReg>
   uint32_t encodeMatrixIndexGPR32(const MCInst &MI, unsigned OpIdx,
                                   SmallVectorImpl<MCFixup> &Fixups,
@@ -565,59 +552,12 @@ AArch64MCCodeEmitter::EncodeRegMul_MinMax(const MCInst &MI, unsigned OpIdx,
   return (RegVal - Min) / Multiple;
 }
 
-// Zk Is the name of the control vector register Z20-Z23 or Z28-Z31, encoded in
-// the "K:Zk" fields. Z20-Z23 = 000, 001,010, 011  and Z28-Z31 = 100, 101, 110,
-// 111
-uint32_t AArch64MCCodeEmitter::EncodeZK(const MCInst &MI, unsigned OpIdx,
-                                        SmallVectorImpl<MCFixup> &Fixups,
-                                        const MCSubtargetInfo &STI) const {
-  auto RegOpnd = MI.getOperand(OpIdx).getReg();
-  unsigned RegVal = Ctx.getRegisterInfo()->getEncodingValue(RegOpnd);
-
-  // ZZ8-Z31 => Reg is in 3..7 (offset 24)
-  if (RegOpnd > AArch64::Z27)
-    return (RegVal - 24);
-
-  assert((RegOpnd > AArch64::Z19 && RegOpnd < AArch64::Z24) &&
-         "Expected ZK in Z20..Z23 or Z28..Z31");
-  // Z20-Z23 => Reg is in 0..3 (offset 20)
-  return (RegVal - 20);
-}
-
 uint32_t
 AArch64MCCodeEmitter::EncodePNR_p8to15(const MCInst &MI, unsigned OpIdx,
                                        SmallVectorImpl<MCFixup> &Fixups,
                                        const MCSubtargetInfo &STI) const {
   auto RegOpnd = MI.getOperand(OpIdx).getReg();
   return RegOpnd - AArch64::PN8;
-}
-
-uint32_t AArch64MCCodeEmitter::EncodeZPR2StridedRegisterClass(
-    const MCInst &MI, unsigned OpIdx, SmallVectorImpl<MCFixup> &Fixups,
-    const MCSubtargetInfo &STI) const {
-  auto RegOpnd = MI.getOperand(OpIdx).getReg();
-  unsigned RegVal = Ctx.getRegisterInfo()->getEncodingValue(RegOpnd);
-  unsigned T = (RegVal & 0x10) >> 1;
-  unsigned Zt = RegVal & 0x7;
-  return T | Zt;
-}
-
-uint32_t AArch64MCCodeEmitter::EncodeZPR4StridedRegisterClass(
-    const MCInst &MI, unsigned OpIdx, SmallVectorImpl<MCFixup> &Fixups,
-    const MCSubtargetInfo &STI) const {
-  auto RegOpnd = MI.getOperand(OpIdx).getReg();
-  unsigned RegVal = Ctx.getRegisterInfo()->getEncodingValue(RegOpnd);
-  unsigned T = (RegVal & 0x10) >> 2;
-  unsigned Zt = RegVal & 0x3;
-  return T | Zt;
-}
-
-uint32_t AArch64MCCodeEmitter::EncodeMatrixTileListRegisterClass(
-    const MCInst &MI, unsigned OpIdx, SmallVectorImpl<MCFixup> &Fixups,
-    const MCSubtargetInfo &STI) const {
-  unsigned RegMask = MI.getOperand(OpIdx).getImm();
-  assert(RegMask <= 0xFF && "Invalid register mask!");
-  return RegMask;
 }
 
 template <unsigned BaseReg>

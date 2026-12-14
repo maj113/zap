@@ -2830,19 +2830,8 @@ def err_attribute_bad_sve_vector_size : Error<
 def err_attribute_arm_feature_sve_bits_unsupported : Error<
   "%0 is only supported when '-msve-vector-bits=<bits>' is specified with a "
   "value of 128, 256, 512, 1024 or 2048">;
-def err_attribute_arm_sm_incompat_builtin : Error<
-  "builtin can only be called from a %0 function">;
-def err_attribute_arm_za_builtin_no_za_state : Error<
-  "builtin call is not valid when calling from a function without active ZA state">;
-def err_attribute_arm_zt0_builtin_no_zt0_state : Error<
-  "builtin call is not valid when calling from a function without active ZT0 state">;
 def err_sve_vector_in_non_sve_target : Error<
   "SVE vector type %0 cannot be used in a target without sve">;
-def err_sve_vector_in_non_streaming_function : Error<
-  "SVE vector type %0 cannot be used in a non-streaming function">;
-def err_sve_fixed_vector_in_streaming_function
-    : Error<"fixed width SVE vector type %0 cannot be used in a "
-            "%select{streaming|streaming-compatible}1 function">;
 def err_attribute_requires_positive_integer : Error<
   "%0 attribute requires a %select{positive|non-negative}1 "
   "integral compile time constant expression">;
@@ -3360,53 +3349,6 @@ def err_attribute_vecreturn_only_pod_record : Error<
 def err_attribute_pointer_field_protection_experimental
     : Error<"this attribute is experimental and must be explicitly enabled "
             "with flag -fexperimental-allow-pointer-field-protection-attr">;
-def err_sme_attr_mismatch : Error<
-  "function declared %0 was previously declared %1, which has different SME function attributes">;
-def err_sme_call_in_non_sme_target : Error<
-  "call to a streaming function requires 'sme'">;
-def err_sme_za_call_no_za_state : Error<
-  "call to a shared ZA function requires the caller to have ZA state">;
-def err_sme_zt0_call_no_zt0_state : Error<
-  "call to a shared ZT0 function requires the caller to have ZT0 state">;
-def err_sme_unimplemented_za_save_restore : Error<
-  "call to a function that shares state other than 'za' from a "
-  "function that has live 'za' state requires a spill/fill of ZA, which is not yet "
-  "implemented">;
-def err_sme_unsupported_agnostic_new : Error<
-  "__arm_agnostic(\"sme_za_state\") is not supported together with "
-  "__arm_new(\"za\") or __arm_new(\"zt0\")">;
-def note_sme_use_preserves_za : Note<
-  "add '__arm_preserves(\"za\")' to the callee if it preserves ZA">;
-def err_sme_definition_using_sm_in_non_sme_target : Error<
-  "function executed in streaming-SVE mode requires 'sme'">;
-def err_sme_definition_using_za_in_non_sme_target : Error<
-  "function using ZA state requires 'sme'">;
-def err_sme_definition_using_zt0_in_non_sme2_target : Error<
-  "function using ZT0 state requires 'sme2'">;
-def warn_sme_streaming_pass_return_vl_to_non_streaming : Warning<
-  "%select{returning|passing}0 a VL-dependent argument %select{from|to}0 a function with a different"
-  " streaming-mode is undefined behaviour when the streaming and non-streaming vector lengths are different at runtime">,
-  InGroup<AArch64SMEAttributes>, DefaultIgnore;
-def warn_sme_locally_streaming_has_vl_args_returns : Warning<
-  "%select{returning|passing}0 a VL-dependent argument %select{from|to}0 a locally streaming function is undefined"
-  " behaviour when the streaming and non-streaming vector lengths are different at runtime">,
-  InGroup<AArch64SMEAttributes>, DefaultIgnore;
-def warn_sme_streaming_compatible_vl_mismatch : Warning<
-  "%select{returning|passing}0 a VL-dependent argument %select{from|to}0 a %select{non-streaming|streaming}1"
-  " function is undefined behaviour when the streaming-compatible caller is%select{| not}1 in streaming"
-  " mode, because the streaming vector length (%2 bit) and non-streaming vector length (%3 bit) differ">,
-  InGroup<AArch64SMEAttributes>, DefaultIgnore;
-def err_sme_streaming_transition_vl_mismatch : Error<
-  "%select{returning|passing}0 a VL-dependent argument %select{from|to}0 a function with a different"
-  " streaming-mode is undefined behaviour because the streaming vector length (%1 bit) and non-streaming vector length (%2 bit) differ">;
-def err_conflicting_attributes_arm_agnostic : Error<
-  "__arm_agnostic(\"sme_za_state\") cannot share ZA state with its caller">;
-def err_conflicting_attributes_arm_state : Error<
-  "conflicting attributes for state '%0'">;
-def err_unknown_arm_state : Error<
-  "unknown state '%0'">;
-def err_missing_arm_state : Error<
-  "missing state for %0">;
 def err_cconv_change : Error<
   "function declared '%0' here was previously declared "
   "%select{'%2'|without calling convention}1">;

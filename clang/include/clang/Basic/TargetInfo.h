@@ -997,15 +997,9 @@ public:
   /// set of primary and secondary targets.
   virtual llvm::SmallVector<Builtin::InfosShard> getTargetBuiltins() const = 0;
 
-  enum class ArmStreamingKind {
-    NotStreaming,
-    StreamingCompatible,
-    Streaming,
-  };
-
   /// Returns target-specific min and max values VScale_Range.
   virtual std::optional<std::pair<unsigned, unsigned>>
-  getVScaleRange(const LangOptions &LangOpts, ArmStreamingKind Mode,
+  getVScaleRange(const LangOptions &LangOpts,
                  llvm::StringMap<bool> *FeatureMap = nullptr) const {
     return std::nullopt;
   }

@@ -1010,8 +1010,6 @@ void Clang::AddAArch64TargetArgs(const ArgList &Args,
   };
   if (Arg *A = Args.getLastArg(options::OPT_msve_vector_bits_EQ))
     HandleVectorBits(A, "-mvscale-min=", "-mvscale-max=");
-  if (Arg *A = Args.getLastArg(options::OPT_msve_streaming_vector_bits_EQ))
-    HandleVectorBits(A, "-mvscale-streaming-min=", "-mvscale-streaming-max=");
 
   AddAAPCSVolatileBitfieldArgs(Args, CmdArgs);
 

@@ -54,13 +54,6 @@ private:
   bool expandMBB(MachineBasicBlock &MBB);
   bool expandMI(MachineBasicBlock &MBB, MachineBasicBlock::iterator MBBI,
                 MachineBasicBlock::iterator &NextMBBI);
-  bool expandMultiVecPseudo(MachineBasicBlock &MBB,
-                            MachineBasicBlock::iterator MBBI,
-                            const TargetRegisterClass &ContiguousClass,
-                            const TargetRegisterClass &StridedClass,
-                            unsigned ContiguousOpc, unsigned StridedOpc);
-  bool expandCopyIntoTuplePseudo(MachineInstr &MI, MachineBasicBlock &MBB,
-                                 MachineBasicBlock::iterator MBBI);
   bool expandMOVImm(MachineBasicBlock &MBB, MachineBasicBlock::iterator MBBI,
                     unsigned BitSize);
 
@@ -84,20 +77,6 @@ private:
   bool expandCALL_BTI(MachineBasicBlock &MBB, MachineBasicBlock::iterator MBBI);
   bool expandStoreSwiftAsyncContext(MachineBasicBlock &MBB,
                                     MachineBasicBlock::iterator MBBI);
-  struct ConditionalBlocks {
-    MachineBasicBlock &CondBB;
-    MachineBasicBlock &EndBB;
-  };
-  ConditionalBlocks expandConditionalPseudo(MachineBasicBlock &MBB,
-                                            MachineBasicBlock::iterator MBBI,
-                                            DebugLoc DL,
-                                            MachineInstrBuilder &Branch);
-  MachineBasicBlock *expandRestoreZASave(MachineBasicBlock &MBB,
-                                         MachineBasicBlock::iterator MBBI);
-  MachineBasicBlock *expandCommitZASave(MachineBasicBlock &MBB,
-                                        MachineBasicBlock::iterator MBBI);
-  MachineBasicBlock *expandCondSMToggle(MachineBasicBlock &MBB,
-                                        MachineBasicBlock::iterator MBBI);
 };
 
 class AArch64ExpandPseudoLegacy : public MachineFunctionPass {
@@ -1024,234 +1003,6 @@ bool AArch64ExpandPseudoImpl::expandStoreSwiftAsyncContext(
   return true;
 }
 
-AArch64ExpandPseudoImpl::ConditionalBlocks
-AArch64ExpandPseudoImpl::expandConditionalPseudo(
-    MachineBasicBlock &MBB, MachineBasicBlock::iterator MBBI, DebugLoc DL,
-    MachineInstrBuilder &Branch) {
-  assert((std::next(MBBI) != MBB.end() ||
-          MBB.successors().begin() != MBB.successors().end()) &&
-         "Unexpected unreachable in block");
-
-  // Split MBB and create two new blocks:
-  //  - MBB now contains all instructions before the conditional pseudo.
-  //  - CondBB contains the conditional pseudo instruction only.
-  //  - EndBB contains all instructions after the conditional pseudo.
-  MachineInstr &PrevMI = *std::prev(MBBI);
-  MachineBasicBlock *CondBB = MBB.splitAt(PrevMI, /*UpdateLiveIns*/ true);
-  MachineBasicBlock *EndBB =
-      std::next(MBBI) == CondBB->end()
-          ? *CondBB->successors().begin()
-          : CondBB->splitAt(*MBBI, /*UpdateLiveIns*/ true);
-
-  // Add the SMBB label to the branch instruction & create a branch to EndBB.
-  Branch.addMBB(CondBB);
-  BuildMI(&MBB, DL, TII->get(AArch64::B))
-      .addMBB(EndBB);
-  MBB.addSuccessor(EndBB);
-
-  // Create branch from CondBB to EndBB. Users of this helper should insert new
-  // instructions at CondBB.back() -- i.e. before the branch.
-  BuildMI(CondBB, DL, TII->get(AArch64::B)).addMBB(EndBB);
-  return {*CondBB, *EndBB};
-}
-
-MachineBasicBlock *
-AArch64ExpandPseudoImpl::expandRestoreZASave(MachineBasicBlock &MBB,
-                                             MachineBasicBlock::iterator MBBI) {
-  MachineInstr &MI = *MBBI;
-  DebugLoc DL = MI.getDebugLoc();
-
-  // Compare TPIDR2_EL0 against 0. Restore ZA if TPIDR2_EL0 is zero.
-  MachineInstrBuilder Branch =
-      BuildMI(MBB, MBBI, DL, TII->get(AArch64::CBZX)).add(MI.getOperand(0));
-
-  auto [CondBB, EndBB] = expandConditionalPseudo(MBB, MBBI, DL, Branch);
-  // Replace the pseudo with a call (BL).
-  MachineInstrBuilder MIB =
-      BuildMI(CondBB, CondBB.back(), DL, TII->get(AArch64::BL));
-  // Copy operands (mainly the regmask) from the pseudo.
-  for (unsigned I = 2; I < MI.getNumOperands(); ++I)
-    MIB.add(MI.getOperand(I));
-  // Mark the TPIDR2 block pointer (X0) as an implicit use.
-  MIB.addReg(MI.getOperand(1).getReg(), RegState::Implicit);
-
-  MI.eraseFromParent();
-  return &EndBB;
-}
-
-static constexpr unsigned ZERO_ALL_ZA_MASK = 0b11111111;
-
-MachineBasicBlock *
-AArch64ExpandPseudoImpl::expandCommitZASave(MachineBasicBlock &MBB,
-                                            MachineBasicBlock::iterator MBBI) {
-  MachineInstr &MI = *MBBI;
-  DebugLoc DL = MI.getDebugLoc();
-  [[maybe_unused]] auto *RI = MBB.getParent()->getSubtarget().getRegisterInfo();
-
-  // Compare TPIDR2_EL0 against 0. Commit ZA if TPIDR2_EL0 is non-zero.
-  MachineInstrBuilder Branch =
-      BuildMI(MBB, MBBI, DL, TII->get(AArch64::CBNZX)).add(MI.getOperand(0));
-
-  auto [CondBB, EndBB] = expandConditionalPseudo(MBB, MBBI, DL, Branch);
-  // Replace the pseudo with a call (BL).
-  MachineInstrBuilder MIB =
-      BuildMI(CondBB, CondBB.back(), DL, TII->get(AArch64::BL));
-  // Copy operands (mainly the regmask) from the pseudo.
-  for (unsigned I = 3; I < MI.getNumOperands(); ++I)
-    MIB.add(MI.getOperand(I));
-  // Clear TPIDR2_EL0.
-  BuildMI(CondBB, CondBB.back(), DL, TII->get(AArch64::MSR))
-      .addImm(AArch64SysReg::TPIDR2_EL0)
-      .addReg(AArch64::XZR);
-  bool ZeroZA = MI.getOperand(1).getImm() != 0;
-  bool ZeroZT0 = MI.getOperand(2).getImm() != 0;
-  if (ZeroZA) {
-    assert(MI.definesRegister(AArch64::ZAB0, RI) && "should define ZA!");
-    BuildMI(CondBB, CondBB.back(), DL, TII->get(AArch64::ZERO_M))
-        .addImm(ZERO_ALL_ZA_MASK)
-        .addDef(AArch64::ZAB0, RegState::ImplicitDefine);
-  }
-  if (ZeroZT0) {
-    assert(MI.definesRegister(AArch64::ZT0, RI) && "should define ZT0!");
-    BuildMI(CondBB, CondBB.back(), DL, TII->get(AArch64::ZERO_T))
-        .addDef(AArch64::ZT0);
-  }
-
-  MI.eraseFromParent();
-  return &EndBB;
-}
-
-MachineBasicBlock *
-AArch64ExpandPseudoImpl::expandCondSMToggle(MachineBasicBlock &MBB,
-                                            MachineBasicBlock::iterator MBBI) {
-  MachineInstr &MI = *MBBI;
-  // In the case of a smstart/smstop before a unreachable, just remove the pseudo.
-  // Exception handling code generated by Clang may introduce unreachables and it
-  // seems unnecessary to restore pstate.sm when that happens. Note that it is
-  // not just an optimisation, the code below expects a successor instruction/block
-  // in order to split the block at MBBI.
-  if (std::next(MBBI) == MBB.end() &&
-      MI.getParent()->successors().begin() ==
-          MI.getParent()->successors().end()) {
-    MI.eraseFromParent();
-    return &MBB;
-  }
-
-  // Expand the pseudo into smstart or smstop instruction. The pseudo has the
-  // following operands:
-  //
-  //   MSRpstatePseudo <za|sm|both>, <0|1>, condition[, pstate.sm], <regmask>
-  //
-  // The pseudo is expanded into a conditional smstart/smstop, with a
-  // check if pstate.sm (register) equals the expected value, and if not,
-  // invokes the smstart/smstop.
-  //
-  // As an example, the following block contains a normal call from a
-  // streaming-compatible function:
-  //
-  // OrigBB:
-  //   MSRpstatePseudo 3, 0, IfCallerIsStreaming, %0, <regmask>  <- Cond SMSTOP
-  //   bl @normal_callee
-  //   MSRpstatePseudo 3, 1, IfCallerIsStreaming, %0, <regmask>  <- Cond SMSTART
-  //
-  // ...which will be transformed into:
-  //
-  // OrigBB:
-  //   TBNZx %0:gpr64, 0, SMBB
-  //   b EndBB
-  //
-  // SMBB:
-  //   MSRpstatesvcrImm1 3, 0, <regmask>                  <- SMSTOP
-  //
-  // EndBB:
-  //   bl @normal_callee
-  //   MSRcond_pstatesvcrImm1 3, 1, <regmask>             <- SMSTART
-  //
-  DebugLoc DL = MI.getDebugLoc();
-
-  // Create the conditional branch based on the third operand of the
-  // instruction, which tells us if we are wrapping a normal or streaming
-  // function.
-  // We test the live value of pstate.sm and toggle pstate.sm if this is not the
-  // expected value for the callee (0 for a normal callee and 1 for a streaming
-  // callee).
-  unsigned Opc;
-  switch (MI.getOperand(2).getImm()) {
-  case AArch64SME::Always:
-    llvm_unreachable("Should have matched to instruction directly");
-  case AArch64SME::IfCallerIsStreaming:
-    Opc = AArch64::TBNZW;
-    break;
-  case AArch64SME::IfCallerIsNonStreaming:
-    Opc = AArch64::TBZW;
-    break;
-  }
-  auto PStateSM = MI.getOperand(3).getReg();
-  auto TRI = MBB.getParent()->getSubtarget().getRegisterInfo();
-  unsigned SMReg32 = TRI->getSubReg(PStateSM, AArch64::sub_32);
-  MachineInstrBuilder Tbx =
-      BuildMI(MBB, MBBI, DL, TII->get(Opc)).addReg(SMReg32).addImm(0);
-
-  auto [CondBB, EndBB] = expandConditionalPseudo(MBB, MBBI, DL, Tbx);
-  // Create the SMSTART/SMSTOP (MSRpstatesvcrImm1) instruction in SMBB.
-  MachineInstrBuilder MIB = BuildMI(CondBB, CondBB.back(), MI.getDebugLoc(),
-                                    TII->get(AArch64::MSRpstatesvcrImm1));
-  // Copy all but the second and third operands of MSRcond_pstatesvcrImm1 (as
-  // these contain the CopyFromReg for the first argument and the flag to
-  // indicate whether the callee is streaming or normal).
-  MIB.add(MI.getOperand(0));
-  MIB.add(MI.getOperand(1));
-  for (unsigned i = 4; i < MI.getNumOperands(); ++i)
-    MIB.add(MI.getOperand(i));
-
-  MI.eraseFromParent();
-  return &EndBB;
-}
-
-bool AArch64ExpandPseudoImpl::expandMultiVecPseudo(
-    MachineBasicBlock &MBB, MachineBasicBlock::iterator MBBI,
-    const TargetRegisterClass &ContiguousClass,
-    const TargetRegisterClass &StridedClass, unsigned ContiguousOp,
-    unsigned StridedOpc) {
-  MachineInstr &MI = *MBBI;
-  Register Tuple = MI.getOperand(0).getReg();
-
-  auto ContiguousRange = ContiguousClass.getRegisters();
-  auto StridedRange = StridedClass.getRegisters();
-  unsigned Opc;
-  if (llvm::is_contained(ContiguousRange, Tuple.asMCReg())) {
-    Opc = ContiguousOp;
-  } else if (llvm::is_contained(StridedRange, Tuple.asMCReg())) {
-    Opc = StridedOpc;
-  } else
-    llvm_unreachable("Cannot expand Multi-Vector pseudo");
-
-  MachineInstrBuilder MIB = BuildMI(MBB, MBBI, MI.getDebugLoc(), TII->get(Opc))
-                                .add(MI.getOperand(0))
-                                .add(MI.getOperand(1))
-                                .add(MI.getOperand(2))
-                                .add(MI.getOperand(3));
-  transferImpOps(MI, MIB, MIB);
-  MI.eraseFromParent();
-  return true;
-}
-
-bool AArch64ExpandPseudoImpl::expandCopyIntoTuplePseudo(
-    MachineInstr &MI, MachineBasicBlock &MBB,
-    MachineBasicBlock::iterator MBBI) {
-  Register Src = MI.getOperand(1).getReg();
-  Register Dest = MI.getOperand(0).getReg();
-
-  if (Src != Dest)
-    BuildMI(MBB, MBBI, MI.getDebugLoc(), TII->get(AArch64::ORR_ZZZ))
-        .addReg(Dest, RegState::Define)
-        .addReg(Src)
-        .addReg(Src);
-
-  MI.eraseFromParent();
-  return true;
-}
-
 /// If MBBI references a pseudo instruction that should be expanded here,
 /// do the expansion and return true.  Otherwise return false.
 bool AArch64ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
@@ -1310,9 +1061,7 @@ bool AArch64ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
                 .add(MI.getOperand(2))
                 .add(MI.getOperand(3));
         transferImpOps(MI, I, I);
-      } else if (Opcode == AArch64::BSPv16i8 &&
-                 ST.isSVEorStreamingSVEAvailable() &&
-                 (ST.hasSVE2() || ST.hasSME())) {
+      } else if (Opcode == AArch64::BSPv16i8 && ST.hasSVE() && ST.hasSVE2()) {
         // Expand BSPv16i8 with MOVPRFX + BSL. Don't expand BSPv8i8 as FPR64
         // defs are assumed to zero the upper bits.
         const TargetRegisterInfo &TRI = TII->getRegisterInfo();
@@ -1732,22 +1481,18 @@ bool AArch64ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
         "Non-writeback variants of STGloop / STZGloop should not "
         "survive past PrologEpilogInserter.");
   case AArch64::STR_ZZZZXI:
-  case AArch64::STR_ZZZZXI_STRIDED_CONTIGUOUS:
     return expandSVESpillFill(MBB, MBBI, AArch64::STR_ZXI, 4);
   case AArch64::STR_ZZZXI:
     return expandSVESpillFill(MBB, MBBI, AArch64::STR_ZXI, 3);
   case AArch64::STR_ZZXI:
-  case AArch64::STR_ZZXI_STRIDED_CONTIGUOUS:
     return expandSVESpillFill(MBB, MBBI, AArch64::STR_ZXI, 2);
   case AArch64::STR_PPXI:
     return expandSVESpillFill(MBB, MBBI, AArch64::STR_PXI, 2);
   case AArch64::LDR_ZZZZXI:
-  case AArch64::LDR_ZZZZXI_STRIDED_CONTIGUOUS:
     return expandSVESpillFill(MBB, MBBI, AArch64::LDR_ZXI, 4);
   case AArch64::LDR_ZZZXI:
     return expandSVESpillFill(MBB, MBBI, AArch64::LDR_ZXI, 3);
   case AArch64::LDR_ZZXI:
-  case AArch64::LDR_ZZXI_STRIDED_CONTIGUOUS:
     return expandSVESpillFill(MBB, MBBI, AArch64::LDR_ZXI, 2);
   case AArch64::LDR_PPXI:
     return expandSVESpillFill(MBB, MBBI, AArch64::LDR_PXI, 2);
@@ -1755,229 +1500,6 @@ bool AArch64ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     return expandCALL_BTI(MBB, MBBI);
   case AArch64::StoreSwiftAsyncContext:
     return expandStoreSwiftAsyncContext(MBB, MBBI);
-  case AArch64::RestoreZAPseudo:
-  case AArch64::CommitZASavePseudo:
-  case AArch64::MSRpstatePseudo: {
-    auto *NewMBB = [&] {
-      switch (Opcode) {
-      case AArch64::RestoreZAPseudo:
-        return expandRestoreZASave(MBB, MBBI);
-      case AArch64::CommitZASavePseudo:
-        return expandCommitZASave(MBB, MBBI);
-      case AArch64::MSRpstatePseudo:
-        return expandCondSMToggle(MBB, MBBI);
-      default:
-        llvm_unreachable("Unexpected conditional pseudo!");
-      }
-    }();
-    if (NewMBB != &MBB)
-      NextMBBI = MBB.end(); // The NextMBBI iterator is invalidated.
-    return true;
-  }
-  case AArch64::InOutZAUsePseudo:
-  case AArch64::RequiresZASavePseudo:
-  case AArch64::RequiresZT0SavePseudo:
-  case AArch64::SMEStateAllocPseudo:
-  case AArch64::COALESCER_BARRIER_FPR16:
-  case AArch64::COALESCER_BARRIER_FPR32:
-  case AArch64::COALESCER_BARRIER_FPR64:
-  case AArch64::COALESCER_BARRIER_FPR128:
-    MI.eraseFromParent();
-    return true;
-  case AArch64::LD1B_2Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR2RegClass, AArch64::ZPR2StridedRegClass,
-        AArch64::LD1B_2Z_IMM, AArch64::LD1B_2Z_STRIDED_IMM);
-  case AArch64::LD1H_2Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR2RegClass, AArch64::ZPR2StridedRegClass,
-        AArch64::LD1H_2Z_IMM, AArch64::LD1H_2Z_STRIDED_IMM);
-  case AArch64::LD1W_2Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR2RegClass, AArch64::ZPR2StridedRegClass,
-        AArch64::LD1W_2Z_IMM, AArch64::LD1W_2Z_STRIDED_IMM);
-  case AArch64::LD1D_2Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR2RegClass, AArch64::ZPR2StridedRegClass,
-        AArch64::LD1D_2Z_IMM, AArch64::LD1D_2Z_STRIDED_IMM);
-  case AArch64::LDNT1B_2Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR2RegClass, AArch64::ZPR2StridedRegClass,
-        AArch64::LDNT1B_2Z_IMM, AArch64::LDNT1B_2Z_STRIDED_IMM);
-  case AArch64::LDNT1H_2Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR2RegClass, AArch64::ZPR2StridedRegClass,
-        AArch64::LDNT1H_2Z_IMM, AArch64::LDNT1H_2Z_STRIDED_IMM);
-  case AArch64::LDNT1W_2Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR2RegClass, AArch64::ZPR2StridedRegClass,
-        AArch64::LDNT1W_2Z_IMM, AArch64::LDNT1W_2Z_STRIDED_IMM);
-  case AArch64::LDNT1D_2Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR2RegClass, AArch64::ZPR2StridedRegClass,
-        AArch64::LDNT1D_2Z_IMM, AArch64::LDNT1D_2Z_STRIDED_IMM);
-  case AArch64::ST1B_2Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR2RegClass, AArch64::ZPR2StridedRegClass,
-        AArch64::ST1B_2Z_IMM, AArch64::ST1B_2Z_STRIDED_IMM);
-  case AArch64::ST1H_2Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR2RegClass, AArch64::ZPR2StridedRegClass,
-        AArch64::ST1H_2Z_IMM, AArch64::ST1H_2Z_STRIDED_IMM);
-  case AArch64::ST1W_2Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR2RegClass, AArch64::ZPR2StridedRegClass,
-        AArch64::ST1W_2Z_IMM, AArch64::ST1W_2Z_STRIDED_IMM);
-  case AArch64::ST1D_2Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR2RegClass, AArch64::ZPR2StridedRegClass,
-        AArch64::ST1D_2Z_IMM, AArch64::ST1D_2Z_STRIDED_IMM);
-  case AArch64::STNT1B_2Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR2RegClass, AArch64::ZPR2StridedRegClass,
-        AArch64::STNT1B_2Z_IMM, AArch64::STNT1B_2Z_STRIDED_IMM);
-  case AArch64::STNT1H_2Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR2RegClass, AArch64::ZPR2StridedRegClass,
-        AArch64::STNT1H_2Z_IMM, AArch64::STNT1H_2Z_STRIDED_IMM);
-  case AArch64::STNT1W_2Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR2RegClass, AArch64::ZPR2StridedRegClass,
-        AArch64::STNT1W_2Z_IMM, AArch64::STNT1W_2Z_STRIDED_IMM);
-  case AArch64::STNT1D_2Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR2RegClass, AArch64::ZPR2StridedRegClass,
-        AArch64::STNT1D_2Z_IMM, AArch64::STNT1D_2Z_STRIDED_IMM);
-  case AArch64::LD1B_2Z_PSEUDO:
-    return expandMultiVecPseudo(MBB, MBBI, AArch64::ZPR2RegClass,
-                                AArch64::ZPR2StridedRegClass, AArch64::LD1B_2Z,
-                                AArch64::LD1B_2Z_STRIDED);
-  case AArch64::LD1H_2Z_PSEUDO:
-    return expandMultiVecPseudo(MBB, MBBI, AArch64::ZPR2RegClass,
-                                AArch64::ZPR2StridedRegClass, AArch64::LD1H_2Z,
-                                AArch64::LD1H_2Z_STRIDED);
-  case AArch64::LD1W_2Z_PSEUDO:
-    return expandMultiVecPseudo(MBB, MBBI, AArch64::ZPR2RegClass,
-                                AArch64::ZPR2StridedRegClass, AArch64::LD1W_2Z,
-                                AArch64::LD1W_2Z_STRIDED);
-  case AArch64::LD1D_2Z_PSEUDO:
-    return expandMultiVecPseudo(MBB, MBBI, AArch64::ZPR2RegClass,
-                                AArch64::ZPR2StridedRegClass, AArch64::LD1D_2Z,
-                                AArch64::LD1D_2Z_STRIDED);
-  case AArch64::LDNT1B_2Z_PSEUDO:
-    return expandMultiVecPseudo(MBB, MBBI, AArch64::ZPR2RegClass,
-                                AArch64::ZPR2StridedRegClass,
-                                AArch64::LDNT1B_2Z, AArch64::LDNT1B_2Z_STRIDED);
-  case AArch64::LDNT1H_2Z_PSEUDO:
-    return expandMultiVecPseudo(MBB, MBBI, AArch64::ZPR2RegClass,
-                                AArch64::ZPR2StridedRegClass,
-                                AArch64::LDNT1H_2Z, AArch64::LDNT1H_2Z_STRIDED);
-  case AArch64::LDNT1W_2Z_PSEUDO:
-    return expandMultiVecPseudo(MBB, MBBI, AArch64::ZPR2RegClass,
-                                AArch64::ZPR2StridedRegClass,
-                                AArch64::LDNT1W_2Z, AArch64::LDNT1W_2Z_STRIDED);
-  case AArch64::LDNT1D_2Z_PSEUDO:
-    return expandMultiVecPseudo(MBB, MBBI, AArch64::ZPR2RegClass,
-                                AArch64::ZPR2StridedRegClass,
-                                AArch64::LDNT1D_2Z, AArch64::LDNT1D_2Z_STRIDED);
-  case AArch64::LD1B_4Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR4RegClass, AArch64::ZPR4StridedRegClass,
-        AArch64::LD1B_4Z_IMM, AArch64::LD1B_4Z_STRIDED_IMM);
-  case AArch64::LD1H_4Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR4RegClass, AArch64::ZPR4StridedRegClass,
-        AArch64::LD1H_4Z_IMM, AArch64::LD1H_4Z_STRIDED_IMM);
-  case AArch64::LD1W_4Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR4RegClass, AArch64::ZPR4StridedRegClass,
-        AArch64::LD1W_4Z_IMM, AArch64::LD1W_4Z_STRIDED_IMM);
-  case AArch64::LD1D_4Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR4RegClass, AArch64::ZPR4StridedRegClass,
-        AArch64::LD1D_4Z_IMM, AArch64::LD1D_4Z_STRIDED_IMM);
-  case AArch64::LDNT1B_4Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR4RegClass, AArch64::ZPR4StridedRegClass,
-        AArch64::LDNT1B_4Z_IMM, AArch64::LDNT1B_4Z_STRIDED_IMM);
-  case AArch64::LDNT1H_4Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR4RegClass, AArch64::ZPR4StridedRegClass,
-        AArch64::LDNT1H_4Z_IMM, AArch64::LDNT1H_4Z_STRIDED_IMM);
-  case AArch64::LDNT1W_4Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR4RegClass, AArch64::ZPR4StridedRegClass,
-        AArch64::LDNT1W_4Z_IMM, AArch64::LDNT1W_4Z_STRIDED_IMM);
-  case AArch64::LDNT1D_4Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR4RegClass, AArch64::ZPR4StridedRegClass,
-        AArch64::LDNT1D_4Z_IMM, AArch64::LDNT1D_4Z_STRIDED_IMM);
-  case AArch64::ST1B_4Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR4RegClass, AArch64::ZPR4StridedRegClass,
-        AArch64::ST1B_4Z_IMM, AArch64::ST1B_4Z_STRIDED_IMM);
-  case AArch64::ST1H_4Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR4RegClass, AArch64::ZPR4StridedRegClass,
-        AArch64::ST1H_4Z_IMM, AArch64::ST1H_4Z_STRIDED_IMM);
-  case AArch64::ST1W_4Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR4RegClass, AArch64::ZPR4StridedRegClass,
-        AArch64::ST1W_4Z_IMM, AArch64::ST1W_4Z_STRIDED_IMM);
-  case AArch64::ST1D_4Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR4RegClass, AArch64::ZPR4StridedRegClass,
-        AArch64::ST1D_4Z_IMM, AArch64::ST1D_4Z_STRIDED_IMM);
-  case AArch64::STNT1B_4Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR4RegClass, AArch64::ZPR4StridedRegClass,
-        AArch64::STNT1B_4Z_IMM, AArch64::STNT1B_4Z_STRIDED_IMM);
-  case AArch64::STNT1H_4Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR4RegClass, AArch64::ZPR4StridedRegClass,
-        AArch64::STNT1H_4Z_IMM, AArch64::STNT1H_4Z_STRIDED_IMM);
-  case AArch64::STNT1W_4Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR4RegClass, AArch64::ZPR4StridedRegClass,
-        AArch64::STNT1W_4Z_IMM, AArch64::STNT1W_4Z_STRIDED_IMM);
-  case AArch64::STNT1D_4Z_IMM_PSEUDO:
-    return expandMultiVecPseudo(
-        MBB, MBBI, AArch64::ZPR4RegClass, AArch64::ZPR4StridedRegClass,
-        AArch64::STNT1D_4Z_IMM, AArch64::STNT1D_4Z_STRIDED_IMM);
-  case AArch64::LD1B_4Z_PSEUDO:
-    return expandMultiVecPseudo(MBB, MBBI, AArch64::ZPR4RegClass,
-                                AArch64::ZPR4StridedRegClass, AArch64::LD1B_4Z,
-                                AArch64::LD1B_4Z_STRIDED);
-  case AArch64::LD1H_4Z_PSEUDO:
-    return expandMultiVecPseudo(MBB, MBBI, AArch64::ZPR4RegClass,
-                                AArch64::ZPR4StridedRegClass, AArch64::LD1H_4Z,
-                                AArch64::LD1H_4Z_STRIDED);
-  case AArch64::LD1W_4Z_PSEUDO:
-    return expandMultiVecPseudo(MBB, MBBI, AArch64::ZPR4RegClass,
-                                AArch64::ZPR4StridedRegClass, AArch64::LD1W_4Z,
-                                AArch64::LD1W_4Z_STRIDED);
-  case AArch64::LD1D_4Z_PSEUDO:
-    return expandMultiVecPseudo(MBB, MBBI, AArch64::ZPR4RegClass,
-                                AArch64::ZPR4StridedRegClass, AArch64::LD1D_4Z,
-                                AArch64::LD1D_4Z_STRIDED);
-  case AArch64::LDNT1B_4Z_PSEUDO:
-    return expandMultiVecPseudo(MBB, MBBI, AArch64::ZPR4RegClass,
-                                AArch64::ZPR4StridedRegClass,
-                                AArch64::LDNT1B_4Z, AArch64::LDNT1B_4Z_STRIDED);
-  case AArch64::LDNT1H_4Z_PSEUDO:
-    return expandMultiVecPseudo(MBB, MBBI, AArch64::ZPR4RegClass,
-                                AArch64::ZPR4StridedRegClass,
-                                AArch64::LDNT1H_4Z, AArch64::LDNT1H_4Z_STRIDED);
-  case AArch64::LDNT1W_4Z_PSEUDO:
-    return expandMultiVecPseudo(MBB, MBBI, AArch64::ZPR4RegClass,
-                                AArch64::ZPR4StridedRegClass,
-                                AArch64::LDNT1W_4Z, AArch64::LDNT1W_4Z_STRIDED);
-  case AArch64::LDNT1D_4Z_PSEUDO:
-    return expandMultiVecPseudo(MBB, MBBI, AArch64::ZPR4RegClass,
-                                AArch64::ZPR4StridedRegClass,
-                                AArch64::LDNT1D_4Z, AArch64::LDNT1D_4Z_STRIDED);
-  case AArch64::COPY_INTO_TRANSPOSED_TUPLE:
-    return expandCopyIntoTuplePseudo(MI, MBB, MBBI);
   case AArch64::EON_ZZZ:
   case AArch64::NAND_ZZZ:
   case AArch64::NOR_ZZZ:

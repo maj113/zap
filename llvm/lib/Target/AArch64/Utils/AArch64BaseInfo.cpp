@@ -199,10 +199,3 @@ namespace AArch64GSB {
 #include "AArch64GenSystemOperands.inc"
 } // namespace AArch64GSB
 } // namespace llvm
-
-namespace llvm {
-  namespace AArch64SVCR {
-#define GET_SVCRsList_IMPL
-#include "AArch64GenSystemOperands.inc"
-  }
-}

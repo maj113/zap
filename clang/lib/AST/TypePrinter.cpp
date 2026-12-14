@@ -891,30 +891,6 @@ void TypePrinter::printFunctionProtoAfter(const FunctionProtoType *T,
   OS << ')';
 
   FunctionType::ExtInfo Info = T->getExtInfo();
-  unsigned SMEBits = T->getAArch64SMEAttributes();
-
-  if (SMEBits & FunctionType::SME_PStateSMCompatibleMask)
-    OS << " __arm_streaming_compatible";
-  if (SMEBits & FunctionType::SME_PStateSMEnabledMask)
-    OS << " __arm_streaming";
-  if (SMEBits & FunctionType::SME_AgnosticZAStateMask)
-    OS << "__arm_agnostic(\"sme_za_state\")";
-  if (FunctionType::getArmZAState(SMEBits) == FunctionType::ARM_Preserves)
-    OS << " __arm_preserves(\"za\")";
-  if (FunctionType::getArmZAState(SMEBits) == FunctionType::ARM_In)
-    OS << " __arm_in(\"za\")";
-  if (FunctionType::getArmZAState(SMEBits) == FunctionType::ARM_Out)
-    OS << " __arm_out(\"za\")";
-  if (FunctionType::getArmZAState(SMEBits) == FunctionType::ARM_InOut)
-    OS << " __arm_inout(\"za\")";
-  if (FunctionType::getArmZT0State(SMEBits) == FunctionType::ARM_Preserves)
-    OS << " __arm_preserves(\"zt0\")";
-  if (FunctionType::getArmZT0State(SMEBits) == FunctionType::ARM_In)
-    OS << " __arm_in(\"zt0\")";
-  if (FunctionType::getArmZT0State(SMEBits) == FunctionType::ARM_Out)
-    OS << " __arm_out(\"zt0\")";
-  if (FunctionType::getArmZT0State(SMEBits) == FunctionType::ARM_InOut)
-    OS << " __arm_inout(\"zt0\")";
 
   printFunctionAfter(Info, OS);
 
@@ -1760,15 +1736,6 @@ void TypePrinter::printAttributedAfter(const AttributedType *T,
     return;
   }
 
-  if (T->getAttrKind() == attr::ArmStreaming) {
-    OS << "__arm_streaming";
-    return;
-  }
-  if (T->getAttrKind() == attr::ArmStreamingCompatible) {
-    OS << "__arm_streaming_compatible";
-    return;
-  }
-
   if (T->getAttrKind() == attr::SwiftAttr) {
     if (auto *swiftAttr = dyn_cast_or_null<SwiftAttrAttr>(T->getAttr())) {
       OS << " __attribute__((swift_attr(\"" << swiftAttr->getAttribute()
@@ -1816,13 +1783,6 @@ void TypePrinter::printAttributedAfter(const AttributedType *T,
   case attr::PointerAuth:
   case attr::AddressSpace:
   case attr::AnnotateType:
-  case attr::ArmAgnostic:
-  case attr::ArmStreaming:
-  case attr::ArmStreamingCompatible:
-  case attr::ArmIn:
-  case attr::ArmOut:
-  case attr::ArmInOut:
-  case attr::ArmPreserves:
   case attr::NonBlocking:
   case attr::NonAllocating:
   case attr::Blocking:

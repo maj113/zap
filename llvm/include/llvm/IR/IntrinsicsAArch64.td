@@ -142,6 +142,12 @@ def int_aarch64_gcsss : ClangBuiltin<"__builtin_arm_gcsss">,
 // Advanced SIMD (NEON)
 
 let TargetPrefix = "aarch64" in {  // All intrinsics start with "llvm.aarch64.".
+  class AdvSIMD_1Vec_Load_Intrinsic
+      : DefaultAttrsIntrinsic<[llvm_anyvector_ty], [llvm_anyptr_ty],
+                  [IntrReadMem, IntrArgMemOnly]>;
+  class AdvSIMD_1Vec_Store_Lane_Intrinsic
+    : DefaultAttrsIntrinsic<[], [llvm_anyvector_ty, llvm_i64_ty, llvm_anyptr_ty],
+                [IntrWriteMem, IntrArgMemOnly, NoCapture<ArgIndex<2>>]>;
   class AdvSIMD_2Scalar_Float_Intrinsic
     : DefaultAttrsIntrinsic<[llvm_anyfloat_ty], [LLVMMatchType<0>, LLVMMatchType<0>],
                 [IntrNoMem]>;
@@ -570,7 +576,6 @@ def int_aarch64_neon_vluti4q_laneq: DefaultAttrsIntrinsic<[llvm_anyvector_ty],
                                         llvm_i32_ty],
                                        [IntrNoMem, ImmArg<ArgIndex<2>>]>;
 
-
 def int_aarch64_neon_vluti4q_lane_x2:
     DefaultAttrsIntrinsic<[llvm_anyvector_ty],
                           [LLVMMatchType<0>, LLVMMatchType<0>,
@@ -595,12 +600,6 @@ let TargetPrefix = "aarch64" in {  // All intrinsics start with "llvm.aarch64.".
 def int_aarch64_neon_vcopy_lane: AdvSIMD_2Vector2Index_Intrinsic;
 
 let TargetPrefix = "aarch64" in {  // All intrinsics start with "llvm.aarch64.".
-  class AdvSIMD_1Vec_Load_Intrinsic
-      : DefaultAttrsIntrinsic<[llvm_anyvector_ty], [llvm_anyptr_ty],
-                  [IntrReadMem, IntrArgMemOnly]>;
-  class AdvSIMD_1Vec_Store_Lane_Intrinsic
-    : DefaultAttrsIntrinsic<[], [llvm_anyvector_ty, llvm_i64_ty, llvm_anyptr_ty],
-                [IntrWriteMem, IntrArgMemOnly, NoCapture<ArgIndex<2>>]>;
 
   class AdvSIMD_2Vec_Load_Intrinsic
     : DefaultAttrsIntrinsic<[LLVMMatchType<0>, llvm_anyvector_ty],
@@ -744,8 +743,6 @@ def int_aarch64_neon_tbx4 : AdvSIMD_Tbx4_Intrinsic;
 // Maps Memory locations to registers.
 defvar FFR = InaccessibleMem;
 defvar FPMR = InaccessibleMem;
-defvar ZT0 = TargetMem0;
-defvar ZA = TargetMem1;
 
 let TargetPrefix = "aarch64" in {
   class FPENV_Get_Intrinsic
@@ -1018,7 +1015,6 @@ def int_aarch64_st64bv0: Intrinsic<[llvm_i64_ty], !listconcat([llvm_ptr_ty], dat
 
   def int_aarch64_neon_fp8_fdot4 : AdvSIMD_FP8_DOT_Intrinsic;
   def int_aarch64_neon_fp8_fdot4_lane : AdvSIMD_FP8_DOT_LANE_Intrinsic;
-
 
 // Fused multiply-add
   class AdvSIMD_FP8_FMLA_Intrinsic
@@ -1571,7 +1567,6 @@ class AdvSIMD_SVE_V128_Reduce_Intrinsic<list<IntrinsicProperty> Attrs = []>
               [LLVMScalarOrSameVectorWidth<1, llvm_i1_ty>,
                llvm_anyvector_ty],
                !listconcat(Attrs, [IntrNoMem])>;
-
 
 class AdvSIMD_SVE_SADDV_Reduce_Intrinsic<list<IntrinsicProperty> Attrs = []>
   : DefaultAttrsIntrinsic<[llvm_i64_ty],
@@ -2404,7 +2399,6 @@ def int_aarch64_sve_ldff1_gather_uxtw_index : AdvSIMD_GatherLoad_SV_32b_Offsets_
 
 def int_aarch64_sve_ldff1_gather_scalar_offset : AdvSIMD_GatherLoad_VS_WriteFFR_Intrinsic;
 
-
 //
 // Non-temporal gather loads: scalar base + vector offsets
 //
@@ -2856,7 +2850,6 @@ def int_aarch64_sve_bdep_x : AdvSIMD_2VectorArg_Intrinsic<[IntrSpeculatable]>;
 def int_aarch64_sve_bext_x : AdvSIMD_2VectorArg_Intrinsic<[IntrSpeculatable]>;
 def int_aarch64_sve_bgrp_x : AdvSIMD_2VectorArg_Intrinsic<[IntrSpeculatable]>;
 
-
 //
 // SVE ACLE: 7.3. INT8 matrix multiply extensions
 //
@@ -2936,7 +2929,6 @@ class SVE2p1_Single_Store_Quadword
 def int_aarch64_sve_st1wq : SVE2p1_Single_Store_Quadword;
 def int_aarch64_sve_st1dq : SVE2p1_Single_Store_Quadword;
 
-
 def int_aarch64_sve_ld2q_sret : AdvSIMD_2Vec_PredLoad_Intrinsic;
 def int_aarch64_sve_ld3q_sret : AdvSIMD_3Vec_PredLoad_Intrinsic;
 def int_aarch64_sve_ld4q_sret : AdvSIMD_4Vec_PredLoad_Intrinsic;
@@ -2979,272 +2971,8 @@ def int_aarch64_sve_whilewr_h : SVE2_CONFLICT_DETECT_Intrinsic<[IntrSpeculatable
 def int_aarch64_sve_whilewr_s : SVE2_CONFLICT_DETECT_Intrinsic<[IntrSpeculatable]>;
 def int_aarch64_sve_whilewr_d : SVE2_CONFLICT_DETECT_Intrinsic<[IntrSpeculatable]>;
 
-// Scalable Matrix Extension (SME) Intrinsics
+// SVE2.1 multi-vector and predicate-as-counter intrinsics
 let TargetPrefix = "aarch64" in {
-  class SME_Load_Intrinsic<LLVMType pred_ty>
-    : DefaultAttrsIntrinsic<[],
-        [pred_ty, llvm_anyptr_ty, llvm_i32_ty, llvm_i32_ty],
-        [IntrRead<[ArgMem, ZA]>, IntrWrite<[ZA]>,
-         ImmArg<ArgIndex<2>>]>;
-  class SME_Store_Intrinsic<LLVMType pred_ty>
-    : DefaultAttrsIntrinsic<[],
-        [pred_ty, llvm_anyptr_ty, llvm_i32_ty, llvm_i32_ty],
-        [IntrRead<[ZA]>, IntrWrite<[ArgMem, ZA]>,
-         ImmArg<ArgIndex<2>>]>;
-
-  // Loads
-  def int_aarch64_sme_ld1b_horiz : SME_Load_Intrinsic<llvm_nxv16i1_ty>;
-  def int_aarch64_sme_ld1h_horiz : SME_Load_Intrinsic<llvm_nxv8i1_ty>;
-  def int_aarch64_sme_ld1w_horiz : SME_Load_Intrinsic<llvm_nxv4i1_ty>;
-  def int_aarch64_sme_ld1d_horiz : SME_Load_Intrinsic<llvm_nxv2i1_ty>;
-  def int_aarch64_sme_ld1q_horiz : SME_Load_Intrinsic<llvm_nxv1i1_ty>;
-  def int_aarch64_sme_ld1b_vert  : SME_Load_Intrinsic<llvm_nxv16i1_ty>;
-  def int_aarch64_sme_ld1h_vert  : SME_Load_Intrinsic<llvm_nxv8i1_ty>;
-  def int_aarch64_sme_ld1w_vert  : SME_Load_Intrinsic<llvm_nxv4i1_ty>;
-  def int_aarch64_sme_ld1d_vert  : SME_Load_Intrinsic<llvm_nxv2i1_ty>;
-  def int_aarch64_sme_ld1q_vert  : SME_Load_Intrinsic<llvm_nxv1i1_ty>;
-
-  // Stores
-  def int_aarch64_sme_st1b_horiz : SME_Store_Intrinsic<llvm_nxv16i1_ty>;
-  def int_aarch64_sme_st1h_horiz : SME_Store_Intrinsic<llvm_nxv8i1_ty>;
-  def int_aarch64_sme_st1w_horiz : SME_Store_Intrinsic<llvm_nxv4i1_ty>;
-  def int_aarch64_sme_st1d_horiz : SME_Store_Intrinsic<llvm_nxv2i1_ty>;
-  def int_aarch64_sme_st1q_horiz : SME_Store_Intrinsic<llvm_nxv1i1_ty>;
-  def int_aarch64_sme_st1b_vert  : SME_Store_Intrinsic<llvm_nxv16i1_ty>;
-  def int_aarch64_sme_st1h_vert  : SME_Store_Intrinsic<llvm_nxv8i1_ty>;
-  def int_aarch64_sme_st1w_vert  : SME_Store_Intrinsic<llvm_nxv4i1_ty>;
-  def int_aarch64_sme_st1d_vert  : SME_Store_Intrinsic<llvm_nxv2i1_ty>;
-  def int_aarch64_sme_st1q_vert  : SME_Store_Intrinsic<llvm_nxv1i1_ty>;
-
-  // Spill + fill
-  def int_aarch64_sme_ldr
-    : DefaultAttrsIntrinsic<[], [llvm_i32_ty, llvm_anyptr_ty, llvm_i32_ty],
-                            [IntrRead<[ArgMem, ZA]>, IntrWrite<[ZA]>]>;
-  def int_aarch64_sme_str
-    : DefaultAttrsIntrinsic<[], [llvm_i32_ty, llvm_anyptr_ty, llvm_i32_ty],
-                            [IntrRead<[ZA]>, IntrWrite<[ArgMem, ZA]>]>;
-
-
-  class SME_TileToVector_Intrinsic
-      : DefaultAttrsIntrinsic<[llvm_anyvector_ty],
-          [LLVMMatchType<0>, LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-           llvm_i32_ty, llvm_i32_ty], [IntrRead<[ZA]>, IntrReadOnly,
-                                        ImmArg<ArgIndex<2>>]>;
-  class SME_VectorToTile_Intrinsic
-      : DefaultAttrsIntrinsic<[],
-          [llvm_i32_ty, llvm_i32_ty, LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-           llvm_anyvector_ty], [IntrRead<[ZA]>, IntrWrite<[ZA]>,
-                                ImmArg<ArgIndex<0>>]>;
-
-  def int_aarch64_sme_read_horiz  : SME_TileToVector_Intrinsic;
-  def int_aarch64_sme_read_vert   : SME_TileToVector_Intrinsic;
-  def int_aarch64_sme_write_horiz : SME_VectorToTile_Intrinsic;
-  def int_aarch64_sme_write_vert  : SME_VectorToTile_Intrinsic;
-
-  def int_aarch64_sme_readq_horiz  : SME_TileToVector_Intrinsic;
-  def int_aarch64_sme_readq_vert   : SME_TileToVector_Intrinsic;
-  def int_aarch64_sme_writeq_horiz : SME_VectorToTile_Intrinsic;
-  def int_aarch64_sme_writeq_vert  : SME_VectorToTile_Intrinsic;
-
-  class SME_MOVAZ_TileToVector_X2_Intrinsic
-      : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>],
-          [llvm_i32_ty, llvm_i32_ty],
-          [IntrWrite<[ZA]>, IntrRead<[ZA]>, ImmArg<ArgIndex<0>>]>;
-
-  class SME_MOVAZ_TileToVector_X4_Intrinsic
-      : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>,
-           LLVMMatchType<0>,LLVMMatchType<0>],
-          [llvm_i32_ty, llvm_i32_ty],
-          [IntrWrite<[ZA]>, IntrRead<[ZA]>, ImmArg<ArgIndex<0>>]>;
-
-  def int_aarch64_sme_readz_horiz_x2 : SME_MOVAZ_TileToVector_X2_Intrinsic;
-  def int_aarch64_sme_readz_vert_x2  : SME_MOVAZ_TileToVector_X2_Intrinsic;
-
-  def int_aarch64_sme_readz_horiz_x4 : SME_MOVAZ_TileToVector_X4_Intrinsic;
-  def int_aarch64_sme_readz_vert_x4  : SME_MOVAZ_TileToVector_X4_Intrinsic;
-
-  class SME_MOVAZ_TileToVector_Intrinsic
-      : DefaultAttrsIntrinsic<[llvm_anyvector_ty],
-          [llvm_i32_ty, llvm_i32_ty],
-          [IntrWrite<[ZA]>, IntrRead<[ZA]>, ImmArg<ArgIndex<0>>]>;
-
-  def int_aarch64_sme_readz_horiz : SME_MOVAZ_TileToVector_Intrinsic;
-  def int_aarch64_sme_readz_vert  : SME_MOVAZ_TileToVector_Intrinsic;
-
-  def int_aarch64_sme_readz_q_horiz : SME_MOVAZ_TileToVector_Intrinsic;
-  def int_aarch64_sme_readz_q_vert  : SME_MOVAZ_TileToVector_Intrinsic;
-
-  def int_aarch64_sme_readz_x2
-      : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>],
-          [llvm_i32_ty],
-          [IntrWrite<[ZA]>, IntrRead<[ZA]>]>;
-
-  def int_aarch64_sme_readz_x4
-      : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>, LLVMMatchType<0>, LLVMMatchType<0>],
-          [llvm_i32_ty],
-          [IntrWrite<[ZA]>, IntrRead<[ZA]>]>;
-
-  def int_aarch64_sme_write_lane_zt
-       :  DefaultAttrsIntrinsic<[], [llvm_i32_ty, llvm_anyvector_ty, llvm_i32_ty],
-            [ImmArg<ArgIndex<0>>, ImmArg<ArgIndex<2>>, IntrRead<[ZT0]>,
-             IntrWrite<[ZT0]>]>;
-
-  def int_aarch64_sme_write_zt
-       :  DefaultAttrsIntrinsic<[], [llvm_i32_ty, llvm_anyvector_ty],
-            [ImmArg<ArgIndex<0>>, IntrWrite<[ZT0]>, IntrWriteOnly]>;
-
-
-  def int_aarch64_sme_zero : DefaultAttrsIntrinsic<[], [llvm_i32_ty], [IntrWrite<[ZA]>, IntrWriteOnly, ImmArg<ArgIndex<0>>]>;
-  def int_aarch64_sme_in_streaming_mode : DefaultAttrsIntrinsic<[llvm_i1_ty], [], [IntrNoMem]>, ClangBuiltin<"__builtin_arm_in_streaming_mode">;
-
-  class SME_OuterProduct_Intrinsic
-      : DefaultAttrsIntrinsic<[],
-          [llvm_i32_ty,
-           LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-           LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-           LLVMMatchType<0>,
-           llvm_anyvector_ty], [IntrRead<[ZA]>, IntrWrite<[ZA]>,
-                                ImmArg<ArgIndex<0>>]>;
-
-  def int_aarch64_sme_mopa : SME_OuterProduct_Intrinsic;
-  def int_aarch64_sme_mops : SME_OuterProduct_Intrinsic;
-
-  def int_aarch64_sme_mopa_wide : SME_OuterProduct_Intrinsic;
-  def int_aarch64_sme_mops_wide : SME_OuterProduct_Intrinsic;
-
-  def int_aarch64_sme_smopa_wide  : SME_OuterProduct_Intrinsic;
-  def int_aarch64_sme_smops_wide  : SME_OuterProduct_Intrinsic;
-  def int_aarch64_sme_umopa_wide  : SME_OuterProduct_Intrinsic;
-  def int_aarch64_sme_umops_wide  : SME_OuterProduct_Intrinsic;
-  def int_aarch64_sme_sumopa_wide : SME_OuterProduct_Intrinsic;
-  def int_aarch64_sme_sumops_wide : SME_OuterProduct_Intrinsic;
-  def int_aarch64_sme_usmopa_wide : SME_OuterProduct_Intrinsic;
-  def int_aarch64_sme_usmops_wide : SME_OuterProduct_Intrinsic;
-
-  class SME_OuterProduct_QuarterTile_Single_Single
-      : DefaultAttrsIntrinsic<[],
-          [llvm_i32_ty,
-           llvm_anyvector_ty,
-           LLVMMatchType<0>], [ImmArg<ArgIndex<0>>, IntrRead<[ZA]>,
-                               IntrWrite<[ZA]>, IntrHasSideEffects]>;
-
- class SME_FP8_OuterProduct_QuarterTile_Single_Single
-      : DefaultAttrsIntrinsic<[],
-          [llvm_i32_ty,
-          llvm_anyvector_ty,
-          LLVMMatchType<0>], [ImmArg<ArgIndex<0>>, IntrRead<[FPMR, ZA]>, IntrWrite<[ZA]>, IntrHasSideEffects]>;
-
-  class SME_OuterProduct_QuarterTile_Single_Multi
-      : DefaultAttrsIntrinsic<[],
-          [llvm_i32_ty,
-          llvm_anyvector_ty,
-          LLVMMatchType<0>,
-          LLVMMatchType<0>], [ImmArg<ArgIndex<0>>, IntrRead<[ZA]>,
-                              IntrWrite<[ZA]>, IntrHasSideEffects]>;
-
-  class SME_FP8_OuterProduct_QuarterTile_Single_Multi
-      : DefaultAttrsIntrinsic<[],
-          [llvm_i32_ty,
-          llvm_anyvector_ty,
-          LLVMMatchType<0>,
-          LLVMMatchType<0>], [ImmArg<ArgIndex<0>>, IntrRead<[FPMR, ZA]>, IntrWrite<[ZA]>, IntrHasSideEffects]>;
-
-  class SME_OuterProduct_QuarterTile_Multi_Multi
-      : DefaultAttrsIntrinsic<[],
-          [llvm_i32_ty,
-          llvm_anyvector_ty,
-          LLVMMatchType<0>,
-          LLVMMatchType<0>,
-          LLVMMatchType<0>], [ImmArg<ArgIndex<0>>, IntrRead<[ZA]>,
-                              IntrWrite<[ZA]>, IntrHasSideEffects]>;
-
-  class SME_FP8_OuterProduct_QuarterTile_Multi_Multi
-      : DefaultAttrsIntrinsic<[],
-          [llvm_i32_ty,
-          llvm_anyvector_ty,
-          LLVMMatchType<0>,
-          LLVMMatchType<0>,
-          LLVMMatchType<0>], [ImmArg<ArgIndex<0>>, IntrRead<[FPMR, ZA]>, IntrWrite<[ZA]>, IntrHasSideEffects]>;
-
-  // 2-way and 4-way multi-vector signed/unsigned Quarter Tile Quarter Product A/S
-  foreach mode = ["s", "a"] in {
-    foreach za = ["", "_za64"] in {
-      foreach ty = ["s", "u", "su", "us"] in {
-        def int_aarch64_sme_ # ty # "mop4" # mode # za # "_wide_1x1" : SME_OuterProduct_QuarterTile_Single_Single;
-        def int_aarch64_sme_ # ty # "mop4" # mode # za # "_wide_1x2" : SME_OuterProduct_QuarterTile_Single_Multi;
-        def int_aarch64_sme_ # ty # "mop4" # mode # za # "_wide_2x1" : SME_OuterProduct_QuarterTile_Single_Multi;
-        def int_aarch64_sme_ # ty # "mop4" # mode # za # "_wide_2x2" : SME_OuterProduct_QuarterTile_Multi_Multi;
-      }
-    }
-  }
-
-  // 2-way and 4-way multi-vector floating point Quarter Tile Quarter Product A/S
-  foreach mode = ["s", "a"] in {
-    foreach wide = ["", "_wide"] in {
-      def int_aarch64_sme_mop4 # mode # wide # "_1x1" : SME_OuterProduct_QuarterTile_Single_Single;
-      def int_aarch64_sme_mop4 # mode # wide # "_1x2" : SME_OuterProduct_QuarterTile_Single_Multi;
-      def int_aarch64_sme_mop4 # mode # wide # "_2x1" : SME_OuterProduct_QuarterTile_Single_Multi;
-      def int_aarch64_sme_mop4 # mode # wide # "_2x2" : SME_OuterProduct_QuarterTile_Multi_Multi;
-    }
-  }
-
-  class SME_OuterProduct_TMOP_Intrinsic
-     : DefaultAttrsIntrinsic<[],
-         [llvm_i32_ty,
-          llvm_anyvector_ty,
-          LLVMMatchType<0>,
-          LLVMMatchType<0>,
-          llvm_nxv16i8_ty,
-          llvm_i32_ty],
-         [ImmArg<ArgIndex<0>>, ImmArg<ArgIndex<5>>, IntrRead<[ZA]>,
-          IntrWrite<[ZA]>]>;
-
-  def int_aarch64_sme_ftmopa_za16 : SME_OuterProduct_TMOP_Intrinsic;
-  def int_aarch64_sme_ftmopa_za32 : SME_OuterProduct_TMOP_Intrinsic;
-  def int_aarch64_sme_stmopa_za32 : SME_OuterProduct_TMOP_Intrinsic;
-  def int_aarch64_sme_utmopa_za32 : SME_OuterProduct_TMOP_Intrinsic;
-  def int_aarch64_sme_sutmopa_za32 : SME_OuterProduct_TMOP_Intrinsic;
-  def int_aarch64_sme_ustmopa_za32 : SME_OuterProduct_TMOP_Intrinsic;
-
-  class SME_FP8_OuterProduct_TMOP_Intrinsic
-     : DefaultAttrsIntrinsic<[],
-         [llvm_i32_ty,
-          llvm_nxv16i8_ty,
-          llvm_nxv16i8_ty,
-          llvm_nxv16i8_ty,
-          llvm_nxv16i8_ty,
-          llvm_i32_ty],
-         [ImmArg<ArgIndex<0>>, ImmArg<ArgIndex<5>>,
-          IntrRead<[ZA, FPMR]>, IntrWrite<[ZA]>]>;
-
-  def int_aarch64_sme_fp8_ftmopa_za16 : SME_FP8_OuterProduct_TMOP_Intrinsic;
-  def int_aarch64_sme_fp8_ftmopa_za32 : SME_FP8_OuterProduct_TMOP_Intrinsic;
-
-  // 16 and 32 bit multi-vector floating point 8 Quarter Tile Quarter Product
-  foreach za = ["za16", "za32"] in {
-    def int_aarch64_sme_fp8_fmop4a_ # za # "_1x1" : SME_FP8_OuterProduct_QuarterTile_Single_Single;
-    def int_aarch64_sme_fp8_fmop4a_ # za # "_1x2" : SME_FP8_OuterProduct_QuarterTile_Single_Multi;
-    def int_aarch64_sme_fp8_fmop4a_ # za # "_2x1" : SME_FP8_OuterProduct_QuarterTile_Single_Multi;
-    def int_aarch64_sme_fp8_fmop4a_ # za # "_2x2" : SME_FP8_OuterProduct_QuarterTile_Multi_Multi;
-  }
-
-  class SME_AddVectorToTile_Intrinsic
-      : DefaultAttrsIntrinsic<[],
-          [llvm_i32_ty,
-           LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-           LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-           llvm_anyvector_ty], [IntrRead<[ZA]>, IntrWrite<[ZA]>,
-                                ImmArg<ArgIndex<0>>]>;
-
-  def int_aarch64_sme_addha : SME_AddVectorToTile_Intrinsic;
-  def int_aarch64_sme_addva : SME_AddVectorToTile_Intrinsic;
-
-  //
-  // Counting elements
-  //
-
-  def int_aarch64_sme_cntsd
-      : DefaultAttrsIntrinsic<[llvm_i64_ty], [], [IntrNoMem]>;
 
   // Clamp
   //
@@ -3252,7 +2980,6 @@ let TargetPrefix = "aarch64" in {
   def int_aarch64_sve_sclamp : AdvSIMD_3VectorArg_Intrinsic<[IntrSpeculatable]>;
   def int_aarch64_sve_uclamp : AdvSIMD_3VectorArg_Intrinsic<[IntrSpeculatable]>;
   def int_aarch64_sve_fclamp : AdvSIMD_3VectorArg_Intrinsic;
-
 
   //
   // Reversal
@@ -3325,195 +3052,15 @@ let TargetPrefix = "aarch64" in {
     }
   }
 
-  //
-  // SME2 Intrinsics
-  //
-
-  class SME2_Matrix_ArrayVector_Single_Single_Intrinsic
-    : DefaultAttrsIntrinsic<[],
-                [llvm_i32_ty,
-                 llvm_anyvector_ty, LLVMMatchType<0>],
-                [IntrRead<[ZA]>, IntrWrite<[ZA]>]>;
-
-  class SME2_Matrix_ArrayVector_VG2_Multi_Single_Intrinsic
-    : DefaultAttrsIntrinsic<[],
-                [llvm_i32_ty,
-                 llvm_anyvector_ty, LLVMMatchType<0>,
-                 LLVMMatchType<0>],
-                [IntrRead<[ZA]>, IntrWrite<[ZA]>]>;
-
-  class SME2_Matrix_ArrayVector_VG4_Multi_Single_Intrinsic
-    : DefaultAttrsIntrinsic<[],
-                [llvm_i32_ty,
-                 llvm_anyvector_ty, LLVMMatchType<0>, LLVMMatchType<0>, LLVMMatchType<0>,
-                 LLVMMatchType<0>],
-                [IntrRead<[ZA]>, IntrWrite<[ZA]>]>;
-
-  class SME2_Matrix_ArrayVector_VG2_Multi_Multi_Intrinsic
-    : DefaultAttrsIntrinsic<[],
-                [llvm_i32_ty,
-                 llvm_anyvector_ty, LLVMMatchType<0>,
-                 LLVMMatchType<0>, LLVMMatchType<0>],
-                [IntrRead<[ZA]>, IntrWrite<[ZA]>]>;
-
-  class SME2_Matrix_ArrayVector_VG4_Multi_Multi_Intrinsic
-    : DefaultAttrsIntrinsic<[],
-                [llvm_i32_ty,
-                 llvm_anyvector_ty, LLVMMatchType<0>, LLVMMatchType<0>, LLVMMatchType<0>,
-                 LLVMMatchType<0>, LLVMMatchType<0>, LLVMMatchType<0>, LLVMMatchType<0>],
-                [IntrRead<[ZA]>, IntrWrite<[ZA]>]>;
-
-  class SME2_Matrix_ArrayVector_Single_Index_Intrinsic
-    : DefaultAttrsIntrinsic<[],
-                [llvm_i32_ty,
-                llvm_anyvector_ty,
-                LLVMMatchType<0>, llvm_i32_ty],
-                [IntrRead<[ZA]>, IntrWrite<[ZA]>,
-                 ImmArg<ArgIndex<3>>]>;
-
-  class SME2_Matrix_ArrayVector_VG2_Multi_Index_Intrinsic
-    : DefaultAttrsIntrinsic<[],
-                [llvm_i32_ty,
-                 llvm_anyvector_ty, LLVMMatchType<0>,
-                 LLVMMatchType<0>, llvm_i32_ty],
-                [IntrRead<[ZA]>, IntrWrite<[ZA]>,
-                 ImmArg<ArgIndex<4>>]>;
-
-  class SME2_Matrix_ArrayVector_VG4_Multi_Index_Intrinsic
-    : DefaultAttrsIntrinsic<[],
-                [llvm_i32_ty,
-                 llvm_anyvector_ty, LLVMMatchType<0>, LLVMMatchType<0>, LLVMMatchType<0>,
-                 LLVMMatchType<0>, llvm_i32_ty],
-                [IntrRead<[ZA]>, IntrWrite<[ZA]>,
-                 ImmArg<ArgIndex<6>>]>;
-
   class SVE2_VG2_Multi_Imm_Intrinsic
     : DefaultAttrsIntrinsic<[LLVMSubdivide2VectorType<0>],
                 [llvm_anyvector_ty, LLVMMatchType<0>,
                  llvm_i32_ty],
                 [IntrNoMem, ImmArg<ArgIndex<2>>]>;
 
-  class SVE2_VG4_Multi_Imm_Intrinsic
-    : DefaultAttrsIntrinsic<[LLVMSubdivide4VectorType<0>],
-                [llvm_anyvector_ty, LLVMMatchType<0>,
-                 LLVMMatchType<0>, LLVMMatchType<0>,
-                 llvm_i32_ty],
-                [IntrNoMem, ImmArg<ArgIndex<4>>]>;
-
-  class SME2_ZA_Write_VG2_Intrinsic
-   : DefaultAttrsIntrinsic<[],
-               [llvm_i32_ty,
-                llvm_anyvector_ty, LLVMMatchType<0>],
-               [IntrRead<[ZA]>, IntrWrite<[ZA]>]>;
-
-  class SME2_ZA_Write_VG4_Intrinsic
-   : DefaultAttrsIntrinsic<[],
-               [llvm_i32_ty,
-                llvm_anyvector_ty, LLVMMatchType<0>,
-                LLVMMatchType<0>,  LLVMMatchType<0>],
-               [IntrRead<[ZA]>, IntrWrite<[ZA]>]>;
-
-  class SVE2_VG2_Multi_Single_Intrinsic
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>],
-                [LLVMMatchType<0>, LLVMMatchType<0>,
-                 LLVMMatchType<0>],
-                [IntrNoMem]>;
-
-  class SVE2_VG2_Multi_Single_Scale_Intrinsic
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>],
-                [LLVMMatchType<0>, LLVMMatchType<0>,
-                 LLVMVectorOfBitcastsToInt<0>],
-                [IntrNoMem]>;
-
-  class SVE2_VG4_Multi_Single_Intrinsic
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>,
-                             LLVMMatchType<0>,  LLVMMatchType<0>],
-                            [LLVMMatchType<0>,  LLVMMatchType<0>,
-                             LLVMMatchType<0>,  LLVMMatchType<0>,
-                             LLVMMatchType<0>],
-                            [IntrNoMem]>;
-
-  class SVE2_VG4_Multi_Single_Scale_Intrinsic
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>,
-                             LLVMMatchType<0>,  LLVMMatchType<0>],
-                            [LLVMMatchType<0>,  LLVMMatchType<0>,
-                             LLVMMatchType<0>,  LLVMMatchType<0>,
-                             LLVMVectorOfBitcastsToInt<0>],
-                            [IntrNoMem]>;
-
-  class SVE2_VG2_Multi_Multi_Intrinsic
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>],
-                [LLVMMatchType<0>, LLVMMatchType<0>,
-                 LLVMMatchType<0>, LLVMMatchType<0>],
-                [IntrNoMem]>;
-
-  class SVE2_VG2_Multi_Multi_Scale_Intrinsic
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>],
-                [LLVMMatchType<0>, LLVMMatchType<0>,
-                 LLVMVectorOfBitcastsToInt<0>, LLVMVectorOfBitcastsToInt<0>],
-                [IntrNoMem]>;
-
-  class SVE2_VG4_Multi_Multi_Intrinsic
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>,
-                             LLVMMatchType<0>,  LLVMMatchType<0>],
-                            [LLVMMatchType<0>,  LLVMMatchType<0>,
-                             LLVMMatchType<0>,  LLVMMatchType<0>,
-                             LLVMMatchType<0>, LLVMMatchType<0>,
-                             LLVMMatchType<0>, LLVMMatchType<0>],
-                            [IntrNoMem]>;
-
-  class SVE2_VG4_Multi_Multi_Scale_Intrinsic
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>,
-                             LLVMMatchType<0>,  LLVMMatchType<0>],
-                            [LLVMMatchType<0>,  LLVMMatchType<0>,
-                             LLVMMatchType<0>,  LLVMMatchType<0>,
-                             LLVMVectorOfBitcastsToInt<0>, LLVMVectorOfBitcastsToInt<0>,
-                             LLVMVectorOfBitcastsToInt<0>, LLVMVectorOfBitcastsToInt<0>],
-                            [IntrNoMem]>;
-
-  class SVE2_VG2_Sel_Intrinsic
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>],
-                [llvm_aarch64_svcount_ty, LLVMMatchType<0>,
-                 LLVMMatchType<0>, LLVMMatchType<0>,
-                 LLVMMatchType<0>], [IntrNoMem]>;
-
-  class SVE2_VG4_Sel_Intrinsic
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>,
-                             LLVMMatchType<0>, LLVMMatchType<0>],
-                [llvm_aarch64_svcount_ty, LLVMMatchType<0>,
-                 LLVMMatchType<0>, LLVMMatchType<0>,
-                 LLVMMatchType<0>, LLVMMatchType<0>,
-                 LLVMMatchType<0>, LLVMMatchType<0>,
-                 LLVMMatchType<0>], [IntrNoMem]>;
-
   class SVE2_CVT_VG2_SINGLE_Intrinsic
     : DefaultAttrsIntrinsic<[LLVMSubdivide2VectorType<0>],
                             [llvm_anyvector_ty, LLVMMatchType<0>],
-                            [IntrNoMem]>;
-
-  class SVE2_CVT_VG2_SINGLE_BF16_Intrinsic
-    : DefaultAttrsIntrinsic<[llvm_nxv8bf16_ty],
-                            [llvm_nxv4f32_ty, llvm_nxv4f32_ty],
-                            [IntrNoMem]>;
-
-  class SVE2_CVT_WIDENING_VG2_Intrinsic
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>],
-                            [LLVMSubdivide2VectorType<0>], [IntrNoMem]>;
-
-
-  class SVE2_CVT_VG4_SINGLE_Intrinsic
-    : DefaultAttrsIntrinsic<[LLVMSubdivide4VectorType<0>],
-                            [llvm_anyvector_ty, LLVMMatchType<0>, LLVMMatchType<0>, LLVMMatchType<0>],
-                            [IntrNoMem]>;
-
-  class SVE2_CVT_X2_Intrinsic
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>],
-                            [llvm_anyvector_ty, LLVMMatchType<1>],
-                            [IntrNoMem]>;
-
-  class SVE2_CVT_X4_Intrinsic
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>, LLVMMatchType<0>, LLVMMatchType<0>],
-                            [llvm_anyvector_ty, LLVMMatchType<1>, LLVMMatchType<1>, LLVMMatchType<1>],
                             [IntrNoMem]>;
 
   class SVE2_BFMLS_Intrinsic
@@ -3526,208 +3073,16 @@ let TargetPrefix = "aarch64" in {
                             [llvm_nxv4f32_ty, llvm_nxv8bf16_ty, llvm_nxv8bf16_ty, llvm_i32_ty],
                             [IntrNoMem, ImmArg<ArgIndex<3>>]>;
 
-  class SME2_ZA_ArrayVector_Read_VG2_Intrinsic
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>],
-                [llvm_i32_ty],
-                [IntrRead<[ZA]>, IntrReadOnly]>;
-
-  class SME2_ZA_ArrayVector_Read_VG4_Intrinsic
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>,
-                             LLVMMatchType<0>,  LLVMMatchType<0>],
-                [llvm_i32_ty],
-                [IntrRead<[ZA]>, IntrReadOnly]>;
-
-  class SME2_Matrix_TileVector_Read_VG2_Intrinsic
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>],
-                [llvm_i32_ty, llvm_i32_ty],
-                [IntrRead<[ZA]>, IntrReadOnly]>;
-
-  class SME2_Matrix_TileVector_Read_VG4_Intrinsic
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>,
-                             LLVMMatchType<0>,  LLVMMatchType<0>],
-                [llvm_i32_ty, llvm_i32_ty],
-                [IntrRead<[ZA]>, IntrReadOnly]>;
-
-  class SME2_ZA_ArrayVector_Write_VG2_Intrinsic
-   : DefaultAttrsIntrinsic<[],
-               [llvm_i32_ty,
-                llvm_anyvector_ty, LLVMMatchType<0>],
-               [IntrWrite<[ZA]>, IntrWriteOnly]>;
-
-  class SME2_ZA_ArrayVector_Write_VG4_Intrinsic
-   : DefaultAttrsIntrinsic<[],
-               [llvm_i32_ty,
-                llvm_anyvector_ty, LLVMMatchType<0>,
-                LLVMMatchType<0>,  LLVMMatchType<0>],
-               [IntrWrite<[ZA]>, IntrWriteOnly]>;
-
-  class SME2_Matrix_TileVector_Write_VG2_Intrinsic
-   : DefaultAttrsIntrinsic<[],
-               [llvm_i32_ty, llvm_i32_ty,
-                llvm_anyvector_ty, LLVMMatchType<0>],
-               [IntrWrite<[ZA]>, IntrWriteOnly, ImmArg<ArgIndex<0>>]>;
-
-  class SME2_Matrix_TileVector_Write_VG4_Intrinsic
-   : DefaultAttrsIntrinsic<[],
-               [llvm_i32_ty, llvm_i32_ty,
-                llvm_anyvector_ty, LLVMMatchType<0>,
-                LLVMMatchType<0>,  LLVMMatchType<0>],
-               [IntrWrite<[ZA]>, IntrWriteOnly, ImmArg<ArgIndex<0>>]>;
-
-  class SVE2_VG2_Multi_Single_Single_Intrinsic
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>],
-                [LLVMMatchType<0>, LLVMMatchType<0>,
-                 LLVMMatchType<0>, LLVMMatchType<0>],
-                [IntrNoMem]>;
-
-  class SVE2_VG4_Multi_Single_Single_Intrinsic
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>,
-                             LLVMMatchType<0>, LLVMMatchType<0>],
-                [LLVMMatchType<0>, LLVMMatchType<0>,
-                 LLVMMatchType<0>, LLVMMatchType<0>,
-                 LLVMMatchType<0>, LLVMMatchType<0>],
-                [IntrNoMem]>;
-
-  class SVE2_VG2_ZipUzp_Intrinsic
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>],
-                [LLVMMatchType<0>, LLVMMatchType<0>], [IntrNoMem]>;
-
-  class SVE2_VG4_ZipUzp_Intrinsic
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>,
-                             LLVMMatchType<0>, LLVMMatchType<0>],
-                [LLVMMatchType<0>, LLVMMatchType<0>,
-                 LLVMMatchType<0>, LLVMMatchType<0>], [IntrNoMem]>;
-
-  class SVE2_VG2_Unpk_Intrinsic
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>],
-                [LLVMSubdivide2VectorType<0>], [IntrNoMem]>;
-
-  class SVE2_VG4_Unpk_Intrinsic
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>,
-                             LLVMMatchType<0>, LLVMMatchType<0>],
-                [LLVMSubdivide2VectorType<0>, LLVMSubdivide2VectorType<0>],
-                [IntrNoMem]>;
-
-  //
-  // Multi-vector fused multiply-add/subtract
-  //
-
-  def int_aarch64_sme_fmla_single_vg1x2 : SME2_Matrix_ArrayVector_VG2_Multi_Single_Intrinsic;
-  def int_aarch64_sme_fmls_single_vg1x2 : SME2_Matrix_ArrayVector_VG2_Multi_Single_Intrinsic;
-  def int_aarch64_sme_fmla_single_vg1x4 : SME2_Matrix_ArrayVector_VG4_Multi_Single_Intrinsic;
-  def int_aarch64_sme_fmls_single_vg1x4 : SME2_Matrix_ArrayVector_VG4_Multi_Single_Intrinsic;
-
-  def int_aarch64_sme_fmla_vg1x2 : SME2_Matrix_ArrayVector_VG2_Multi_Multi_Intrinsic;
-  def int_aarch64_sme_fmls_vg1x2 : SME2_Matrix_ArrayVector_VG2_Multi_Multi_Intrinsic;
-  def int_aarch64_sme_fmla_vg1x4 : SME2_Matrix_ArrayVector_VG4_Multi_Multi_Intrinsic;
-  def int_aarch64_sme_fmls_vg1x4 : SME2_Matrix_ArrayVector_VG4_Multi_Multi_Intrinsic;
-
-  def int_aarch64_sme_fmla_lane_vg1x2 : SME2_Matrix_ArrayVector_VG2_Multi_Index_Intrinsic;
-  def int_aarch64_sme_fmls_lane_vg1x2 : SME2_Matrix_ArrayVector_VG2_Multi_Index_Intrinsic;
-  def int_aarch64_sme_fmla_lane_vg1x4 : SME2_Matrix_ArrayVector_VG4_Multi_Index_Intrinsic;
-  def int_aarch64_sme_fmls_lane_vg1x4 : SME2_Matrix_ArrayVector_VG4_Multi_Index_Intrinsic;
-
-  //
-  // Outer product and accumulate/subtract intrinsics
-  //
-
-  def int_aarch64_sme_smopa_za32 : SME_OuterProduct_Intrinsic;
-  def int_aarch64_sme_umopa_za32 : SME_OuterProduct_Intrinsic;
-  def int_aarch64_sme_smops_za32 : SME_OuterProduct_Intrinsic;
-  def int_aarch64_sme_umops_za32 : SME_OuterProduct_Intrinsic;
-
-  def int_aarch64_sme_bmopa_za32 : SME_OuterProduct_Intrinsic;
-  def int_aarch64_sme_bmops_za32 : SME_OuterProduct_Intrinsic;
-
-  //
-  // Multi-vector rounding shift left intrinsics
-  //
-
-  def int_aarch64_sve_srshl_single_x2 : SVE2_VG2_Multi_Single_Intrinsic;
-  def int_aarch64_sve_urshl_single_x2 : SVE2_VG2_Multi_Single_Intrinsic;
-  def int_aarch64_sve_srshl_single_x4 : SVE2_VG4_Multi_Single_Intrinsic;
-  def int_aarch64_sve_urshl_single_x4 : SVE2_VG4_Multi_Single_Intrinsic;
-
-  def int_aarch64_sve_srshl_x2 : SVE2_VG2_Multi_Multi_Intrinsic;
-  def int_aarch64_sve_urshl_x2 : SVE2_VG2_Multi_Multi_Intrinsic;
-  def int_aarch64_sve_srshl_x4 : SVE2_VG4_Multi_Multi_Intrinsic;
-  def int_aarch64_sve_urshl_x4 : SVE2_VG4_Multi_Multi_Intrinsic;
-
   // Multi-vector saturating rounding shift right intrinsics
-
-  def int_aarch64_sve_sqrshr_x2 : SVE2_VG2_Multi_Imm_Intrinsic;
-  def int_aarch64_sve_uqrshr_x2 : SVE2_VG2_Multi_Imm_Intrinsic;
-  def int_aarch64_sve_sqrshr_x4 : SVE2_VG4_Multi_Imm_Intrinsic;
-  def int_aarch64_sve_uqrshr_x4 : SVE2_VG4_Multi_Imm_Intrinsic;
 
   def int_aarch64_sve_sqrshrn_x2 : SVE2_VG2_Multi_Imm_Intrinsic;
   def int_aarch64_sve_uqrshrn_x2 : SVE2_VG2_Multi_Imm_Intrinsic;
-  def int_aarch64_sve_sqrshrn_x4 : SVE2_VG4_Multi_Imm_Intrinsic;
-  def int_aarch64_sve_uqrshrn_x4 : SVE2_VG4_Multi_Imm_Intrinsic;
-
-  def int_aarch64_sve_sqrshru_x2 : SVE2_VG2_Multi_Imm_Intrinsic;
-  def int_aarch64_sve_sqrshru_x4 : SVE2_VG4_Multi_Imm_Intrinsic;
 
   def int_aarch64_sve_sqrshrun_x2 : SVE2_VG2_Multi_Imm_Intrinsic;
-  def int_aarch64_sve_sqrshrun_x4 : SVE2_VG4_Multi_Imm_Intrinsic;
-
-  //
-  // Multi-vector multiply-add/subtract long
-  //
-
-  foreach ty = ["f", "s", "u"] in {
-    foreach instr = ["mlal", "mlsl"] in {
-      def int_aarch64_sme_ # ty # instr # _single_vg2x1  : SME2_Matrix_ArrayVector_Single_Single_Intrinsic;
-      def int_aarch64_sme_ # ty # instr # _single_vg2x2  : SME2_Matrix_ArrayVector_VG2_Multi_Single_Intrinsic;
-      def int_aarch64_sme_ # ty # instr # _single_vg2x4  : SME2_Matrix_ArrayVector_VG4_Multi_Single_Intrinsic;
-
-      def int_aarch64_sme_ # ty # instr # _vg2x2 : SME2_Matrix_ArrayVector_VG2_Multi_Multi_Intrinsic;
-      def int_aarch64_sme_ # ty # instr # _vg2x4 : SME2_Matrix_ArrayVector_VG4_Multi_Multi_Intrinsic;
-
-      def int_aarch64_sme_ # ty # instr # _lane_vg2x1  : SME2_Matrix_ArrayVector_Single_Index_Intrinsic;
-      def int_aarch64_sme_ # ty # instr # _lane_vg2x2  : SME2_Matrix_ArrayVector_VG2_Multi_Index_Intrinsic;
-      def int_aarch64_sme_ # ty # instr # _lane_vg2x4  : SME2_Matrix_ArrayVector_VG4_Multi_Index_Intrinsic;
-    }
-  }
 
   //
   // Multi-vector multiply-add long long
   //
-
-  foreach ty = ["s", "u"] in {
-    foreach instr = ["mla", "mls"] in {
-      foreach za = ["za32", "za64"] in {
-        def int_aarch64_sme_ # ty # instr # _ # za # _single_vg4x1 : SME2_Matrix_ArrayVector_Single_Single_Intrinsic;
-        def int_aarch64_sme_ # ty # instr # _ # za # _single_vg4x2 : SME2_Matrix_ArrayVector_VG2_Multi_Single_Intrinsic;
-        def int_aarch64_sme_ # ty # instr # _ # za # _single_vg4x4 : SME2_Matrix_ArrayVector_VG4_Multi_Single_Intrinsic;
-
-        def int_aarch64_sme_ # ty # instr # _ # za # _vg4x2 : SME2_Matrix_ArrayVector_VG2_Multi_Multi_Intrinsic;
-        def int_aarch64_sme_ # ty # instr # _ # za # _vg4x4 : SME2_Matrix_ArrayVector_VG4_Multi_Multi_Intrinsic;
-
-        def int_aarch64_sme_ # ty # instr # _ # za # _lane_vg4x1 : SME2_Matrix_ArrayVector_Single_Index_Intrinsic;
-        def int_aarch64_sme_ # ty # instr # _ # za # _lane_vg4x2 : SME2_Matrix_ArrayVector_VG2_Multi_Index_Intrinsic;
-        def int_aarch64_sme_ # ty # instr # _ # za # _lane_vg4x4 : SME2_Matrix_ArrayVector_VG4_Multi_Index_Intrinsic;
-      }
-    }
-  }
-
-  def int_aarch64_sme_sumla_za32_single_vg4x2 : SME2_Matrix_ArrayVector_VG2_Multi_Single_Intrinsic;
-  def int_aarch64_sme_sumla_za32_single_vg4x4 : SME2_Matrix_ArrayVector_VG4_Multi_Single_Intrinsic;
-
-  def int_aarch64_sme_sumla_za32_lane_vg4x1 : SME2_Matrix_ArrayVector_Single_Index_Intrinsic;
-  def int_aarch64_sme_sumla_za32_lane_vg4x2 : SME2_Matrix_ArrayVector_VG2_Multi_Index_Intrinsic;
-  def int_aarch64_sme_sumla_za32_lane_vg4x4 : SME2_Matrix_ArrayVector_VG4_Multi_Index_Intrinsic;
-
-  def int_aarch64_sme_usmla_za32_single_vg4x1 : SME2_Matrix_ArrayVector_Single_Single_Intrinsic;
-  def int_aarch64_sme_usmla_za32_single_vg4x2 : SME2_Matrix_ArrayVector_VG2_Multi_Single_Intrinsic;
-  def int_aarch64_sme_usmla_za32_single_vg4x4 : SME2_Matrix_ArrayVector_VG4_Multi_Single_Intrinsic;
-
-  def int_aarch64_sme_usmla_za32_vg4x2 : SME2_Matrix_ArrayVector_VG2_Multi_Multi_Intrinsic;
-  def int_aarch64_sme_usmla_za32_vg4x4 : SME2_Matrix_ArrayVector_VG4_Multi_Multi_Intrinsic;
-
-  def int_aarch64_sme_usmla_za32_lane_vg4x1 : SME2_Matrix_ArrayVector_Single_Index_Intrinsic;
-  def int_aarch64_sme_usmla_za32_lane_vg4x2 : SME2_Matrix_ArrayVector_VG2_Multi_Index_Intrinsic;
-  def int_aarch64_sme_usmla_za32_lane_vg4x4 : SME2_Matrix_ArrayVector_VG4_Multi_Index_Intrinsic;
 
   def int_aarch64_sve_bfmlslb : SVE2_BFMLS_Intrinsic;
   def int_aarch64_sve_bfmlslb_lane : SVE2_BFMLS_Lane_Intrinsic;
@@ -3735,130 +3090,12 @@ let TargetPrefix = "aarch64" in {
   def int_aarch64_sve_bfmlslt : SVE2_BFMLS_Intrinsic;
   def int_aarch64_sve_bfmlslt_lane : SVE2_BFMLS_Lane_Intrinsic;
 
-  // Multi-vector zeroing
-
-  foreach vg = ["vg1x2", "vg1x4", "vg2x1", "vg2x2", "vg2x4", "vg4x1", "vg4x2", "vg4x4"] in {
-    def int_aarch64_sme_zero_za64_ # vg : DefaultAttrsIntrinsic<[], [llvm_i32_ty],  [IntrWrite<[ZA]>, IntrWriteOnly]>;
-  }
-  // Multi-vector signed saturating doubling multiply high
-  def int_aarch64_sve_sqdmulh_single_vgx2 : SVE2_VG2_Multi_Single_Intrinsic;
-  def int_aarch64_sve_sqdmulh_single_vgx4 : SVE2_VG4_Multi_Single_Intrinsic;
-
-  def int_aarch64_sve_sqdmulh_vgx2 : SVE2_VG2_Multi_Multi_Intrinsic;
-  def int_aarch64_sve_sqdmulh_vgx4 : SVE2_VG4_Multi_Multi_Intrinsic;
-
-  // Multi-vector floating-point round to integral value
-
-  foreach inst = ["a", "m", "n", "p"] in {
-    def int_aarch64_sve_frint # inst # _x2 : SVE2_VG2_ZipUzp_Intrinsic;
-    def int_aarch64_sve_frint # inst # _x4 : SVE2_VG4_ZipUzp_Intrinsic;
-  }
-
-  //
-  // Multi-vector min/max
-  //
-
-  foreach ty = ["f", "s", "u"] in {
-    foreach instr = ["max", "min"] in {
-      def int_aarch64_sve_ # ty # instr # _single_x2 : SVE2_VG2_Multi_Single_Intrinsic;
-      def int_aarch64_sve_ # ty # instr # _single_x4 : SVE2_VG4_Multi_Single_Intrinsic;
-
-      def int_aarch64_sve_ # ty # instr # _x2 : SVE2_VG2_Multi_Multi_Intrinsic;
-      def int_aarch64_sve_ # ty # instr # _x4 : SVE2_VG4_Multi_Multi_Intrinsic;
-    }
-  }
-
-  //
-  // Multi-vector floating point min/max number, scale, and multiply
-  //
-
-  foreach instr = ["fmaxnm", "fminnm", "fmul"] in {
-    def int_aarch64_sve_ # instr # _single_x2 : SVE2_VG2_Multi_Single_Intrinsic;
-    def int_aarch64_sve_ # instr # _single_x4 : SVE2_VG4_Multi_Single_Intrinsic;
-
-    def int_aarch64_sve_ # instr # _x2 : SVE2_VG2_Multi_Multi_Intrinsic;
-    def int_aarch64_sve_ # instr # _x4 : SVE2_VG4_Multi_Multi_Intrinsic;
-  }
-
-  //
-  // Multi-vector floating point scale
-  //
-
-  def int_aarch64_sve_fscale_single_x2 : SVE2_VG2_Multi_Single_Scale_Intrinsic;
-  def int_aarch64_sve_fscale_single_x4 : SVE2_VG4_Multi_Single_Scale_Intrinsic;
-
-  def int_aarch64_sve_fscale_x2 : SVE2_VG2_Multi_Multi_Scale_Intrinsic;
-  def int_aarch64_sve_fscale_x4 : SVE2_VG4_Multi_Multi_Scale_Intrinsic;
-
-  //
-  // Multi-vector floating point absolute min/max number
-  //
-
-  foreach instr = ["famax", "famin"] in {
-    def int_aarch64_sme_ # instr # _x2 : SVE2_VG2_Multi_Multi_Intrinsic;
-    def int_aarch64_sme_ # instr # _x4 : SVE2_VG4_Multi_Multi_Intrinsic;
-  }
-
-  //
-  // Multi-vector vertical dot-products
-  //
-
-  def int_aarch64_sme_fvdot_lane_za32_vg1x2 : SME2_Matrix_ArrayVector_VG2_Multi_Index_Intrinsic;
-
-  foreach ty = ["s", "u"] in {
-    def int_aarch64_sme_ #ty # vdot_lane_za32_vg1x2 : SME2_Matrix_ArrayVector_VG2_Multi_Index_Intrinsic;
-    def int_aarch64_sme_ #ty # vdot_lane_za32_vg1x4 : SME2_Matrix_ArrayVector_VG4_Multi_Index_Intrinsic;
-    def int_aarch64_sme_ #ty # vdot_lane_za64_vg1x4 : SME2_Matrix_ArrayVector_VG4_Multi_Index_Intrinsic;
-  }
-
-  def int_aarch64_sme_suvdot_lane_za32_vg1x4 : SME2_Matrix_ArrayVector_VG4_Multi_Index_Intrinsic;
-  def int_aarch64_sme_usvdot_lane_za32_vg1x4 : SME2_Matrix_ArrayVector_VG4_Multi_Index_Intrinsic;
-
-
-  //
-  //Multi-vector floating-point convert from half-precision to deinterleaved single-precision.
-  //
-  def int_aarch64_sve_fcvtl_widen_x2  : SVE2_CVT_WIDENING_VG2_Intrinsic;
-
-  //
-  // Multi-vector floating-point CVT from single-precision to interleaved half-precision/BFloat16
-  //
-  def int_aarch64_sve_fcvtn_x2  : SVE2_CVT_VG2_SINGLE_Intrinsic;
-  def int_aarch64_sve_bfcvtn_x2 : SVE2_CVT_VG2_SINGLE_BF16_Intrinsic;
-
-  //
-  // Multi-vector convert to/from floating-point.
-  //
-  def int_aarch64_sve_fcvt_x2  : SVE2_CVT_VG2_SINGLE_Intrinsic;
-  def int_aarch64_sve_bfcvt_x2 : SVE2_CVT_VG2_SINGLE_BF16_Intrinsic;
-  def int_aarch64_sve_fcvtzs_x2 : SVE2_CVT_X2_Intrinsic;
-  def int_aarch64_sve_fcvtzu_x2 : SVE2_CVT_X2_Intrinsic;
-  def int_aarch64_sve_scvtf_x2  : SVE2_CVT_X2_Intrinsic;
-  def int_aarch64_sve_ucvtf_x2  : SVE2_CVT_X2_Intrinsic;
-  def int_aarch64_sve_fcvtzs_x4 : SVE2_CVT_X4_Intrinsic;
-  def int_aarch64_sve_fcvtzu_x4 : SVE2_CVT_X4_Intrinsic;
-  def int_aarch64_sve_scvtf_x4  : SVE2_CVT_X4_Intrinsic;
-  def int_aarch64_sve_ucvtf_x4  : SVE2_CVT_X4_Intrinsic;
-  def int_aarch64_sve_fcvt_widen_x2 : SVE2_CVT_WIDENING_VG2_Intrinsic;
-  //
-  // Multi-vector saturating extract narrow
-  //
-  def int_aarch64_sve_sqcvt_x2  : SVE2_CVT_VG2_SINGLE_Intrinsic;
-  def int_aarch64_sve_uqcvt_x2  : SVE2_CVT_VG2_SINGLE_Intrinsic;
-  def int_aarch64_sve_sqcvtu_x2 : SVE2_CVT_VG2_SINGLE_Intrinsic;
-  def int_aarch64_sve_sqcvt_x4  : SVE2_CVT_VG4_SINGLE_Intrinsic;
-  def int_aarch64_sve_uqcvt_x4  : SVE2_CVT_VG4_SINGLE_Intrinsic;
-  def int_aarch64_sve_sqcvtu_x4 : SVE2_CVT_VG4_SINGLE_Intrinsic;
-
   //
   // Multi-vector saturating extract narrow and interleave
   //
   def int_aarch64_sve_sqcvtn_x2  : SVE2_CVT_VG2_SINGLE_Intrinsic;
   def int_aarch64_sve_uqcvtn_x2  : SVE2_CVT_VG2_SINGLE_Intrinsic;
   def int_aarch64_sve_sqcvtun_x2 : SVE2_CVT_VG2_SINGLE_Intrinsic;
-  def int_aarch64_sve_sqcvtn_x4  : SVE2_CVT_VG4_SINGLE_Intrinsic;
-  def int_aarch64_sve_uqcvtn_x4  : SVE2_CVT_VG4_SINGLE_Intrinsic;
-  def int_aarch64_sve_sqcvtun_x4 : SVE2_CVT_VG4_SINGLE_Intrinsic;
 
   //
   // Multi-vector saturating shift right narrow and interleave
@@ -3867,146 +3104,6 @@ let TargetPrefix = "aarch64" in {
   def int_aarch64_sve_uqshrn_x2 : SVE2_VG2_Multi_Imm_Intrinsic;
   def int_aarch64_sve_sqshrun_x2 : SVE2_VG2_Multi_Imm_Intrinsic;
 
-  //
-  // Multi-Single add/sub
-  //
-
-  class SME2_Add_Sub_Write_VG2_Multi_Single_Intrinsic
-      : DefaultAttrsIntrinsic<[],
-          [llvm_i32_ty,
-          llvm_anyvector_ty, LLVMMatchType<0>,
-          LLVMMatchType<0>],
-          [IntrWrite<[ZA]>, IntrWriteOnly]>;
-
-  class SME2_Add_Sub_Write_VG4_Multi_Single_Intrinsic
-      : DefaultAttrsIntrinsic<[],
-          [llvm_i32_ty,
-          llvm_anyvector_ty, LLVMMatchType<0>, LLVMMatchType<0>, LLVMMatchType<0>,
-          LLVMMatchType<0>],
-        [IntrWrite<[ZA]>, IntrWriteOnly]>;
-
-  def int_aarch64_sme_add_write_single_za_vg1x2 : SME2_Add_Sub_Write_VG2_Multi_Single_Intrinsic;
-  def int_aarch64_sme_sub_write_single_za_vg1x2 : SME2_Add_Sub_Write_VG2_Multi_Single_Intrinsic;
-  def int_aarch64_sme_add_write_single_za_vg1x4 : SME2_Add_Sub_Write_VG4_Multi_Single_Intrinsic;
-  def int_aarch64_sme_sub_write_single_za_vg1x4 : SME2_Add_Sub_Write_VG4_Multi_Single_Intrinsic;
-
-  //
-  // Multi-Multi add/sub
-  //
-  class SME2_Add_Sub_Write_VG2_Multi_Multi_Intrinsic
-      : DefaultAttrsIntrinsic<[],
-          [llvm_i32_ty,
-          llvm_anyvector_ty, LLVMMatchType<0>,
-          LLVMMatchType<0>, LLVMMatchType<0>],
-          [IntrWrite<[ZA]>, IntrWriteOnly]>;
-
-  class SME2_Add_Sub_Write_VG4_Multi_Multi_Intrinsic
-      : DefaultAttrsIntrinsic<[],
-          [llvm_i32_ty,
-          llvm_anyvector_ty, LLVMMatchType<0>, LLVMMatchType<0>,
-          LLVMMatchType<0>, LLVMMatchType<0>, LLVMMatchType<0>,
-          LLVMMatchType<0>, LLVMMatchType<0>],
-          [IntrWrite<[ZA]>, IntrWriteOnly]>;
-
-  def int_aarch64_sme_add_write_za_vg1x2 : SME2_Add_Sub_Write_VG2_Multi_Multi_Intrinsic;
-  def int_aarch64_sme_sub_write_za_vg1x2 : SME2_Add_Sub_Write_VG2_Multi_Multi_Intrinsic;
-  def int_aarch64_sme_add_write_za_vg1x4 : SME2_Add_Sub_Write_VG4_Multi_Multi_Intrinsic;
-  def int_aarch64_sme_sub_write_za_vg1x4 : SME2_Add_Sub_Write_VG4_Multi_Multi_Intrinsic;
-
-  // Multi-vector clamps
-  def int_aarch64_sve_sclamp_single_x2 : SVE2_VG2_Multi_Single_Single_Intrinsic;
-  def int_aarch64_sve_uclamp_single_x2 : SVE2_VG2_Multi_Single_Single_Intrinsic;
-  def int_aarch64_sve_fclamp_single_x2 : SVE2_VG2_Multi_Single_Single_Intrinsic;
-  def int_aarch64_sve_bfclamp_single_x2 : SVE2_VG2_Multi_Single_Single_Intrinsic;
-
-  def int_aarch64_sve_sclamp_single_x4 : SVE2_VG4_Multi_Single_Single_Intrinsic;
-  def int_aarch64_sve_uclamp_single_x4 : SVE2_VG4_Multi_Single_Single_Intrinsic;
-  def int_aarch64_sve_fclamp_single_x4 : SVE2_VG4_Multi_Single_Single_Intrinsic;
-  def int_aarch64_sve_bfclamp_single_x4 : SVE2_VG4_Multi_Single_Single_Intrinsic;
-
-  //
-  // Multi-vector add/sub and accumulate into ZA
-  //
-  foreach intr = ["add", "sub"] in {
-    foreach za = ["za16","za32", "za64"] in {
-      def int_aarch64_sme_ # intr # _ # za # _vg1x2 : SME2_ZA_Write_VG2_Intrinsic;
-      def int_aarch64_sme_ # intr # _ # za # _vg1x4 : SME2_ZA_Write_VG4_Intrinsic;
-    }
-  }
-
-  //
-  // Move multi-vectors to/from ZA
-  //
-
-  def int_aarch64_sme_read_hor_vg2   : SME2_Matrix_TileVector_Read_VG2_Intrinsic;
-  def int_aarch64_sme_read_hor_vg4   : SME2_Matrix_TileVector_Read_VG4_Intrinsic;
-
-  def int_aarch64_sme_read_ver_vg2   : SME2_Matrix_TileVector_Read_VG2_Intrinsic;
-  def int_aarch64_sme_read_ver_vg4   : SME2_Matrix_TileVector_Read_VG4_Intrinsic;
-
-  def int_aarch64_sme_read_vg1x2 : SME2_ZA_ArrayVector_Read_VG2_Intrinsic;
-  def int_aarch64_sme_read_vg1x4 : SME2_ZA_ArrayVector_Read_VG4_Intrinsic;
-
-  def int_aarch64_sme_write_hor_vg2 : SME2_Matrix_TileVector_Write_VG2_Intrinsic;
-  def int_aarch64_sme_write_hor_vg4 : SME2_Matrix_TileVector_Write_VG4_Intrinsic;
-
-  def int_aarch64_sme_write_ver_vg2 : SME2_Matrix_TileVector_Write_VG2_Intrinsic;
-  def int_aarch64_sme_write_ver_vg4 : SME2_Matrix_TileVector_Write_VG4_Intrinsic;
-
-  def int_aarch64_sme_write_vg1x2 : SME2_ZA_ArrayVector_Write_VG2_Intrinsic;
-  def int_aarch64_sme_write_vg1x4 : SME2_ZA_ArrayVector_Write_VG4_Intrinsic;
-
-  //
-  // Multi-Single Vector add
-  //
-  def int_aarch64_sve_add_single_x2 : SVE2_VG2_Multi_Single_Intrinsic;
-  def int_aarch64_sve_add_single_x4 : SVE2_VG4_Multi_Single_Intrinsic;
-
-  // 2-way and 4-way multi-vector signed/unsigned integer dot-product
-  foreach ty = ["s", "u"] in {
-    foreach sz = ["za32", "za64"] in {
-      def int_aarch64_sme_ # ty # dot_single_ # sz # _vg1x2 : SME2_Matrix_ArrayVector_VG2_Multi_Single_Intrinsic;
-      def int_aarch64_sme_ # ty # dot_single_ # sz # _vg1x4 : SME2_Matrix_ArrayVector_VG4_Multi_Single_Intrinsic;
-
-      def int_aarch64_sme_ # ty # dot_ # sz # _vg1x2 : SME2_Matrix_ArrayVector_VG2_Multi_Multi_Intrinsic;
-      def int_aarch64_sme_ # ty # dot_ # sz # _vg1x4 : SME2_Matrix_ArrayVector_VG4_Multi_Multi_Intrinsic;
-
-      def int_aarch64_sme_ # ty # dot_lane_ # sz # _vg1x2 : SME2_Matrix_ArrayVector_VG2_Multi_Index_Intrinsic;
-      def int_aarch64_sme_ # ty # dot_lane_ # sz # _vg1x4 : SME2_Matrix_ArrayVector_VG4_Multi_Index_Intrinsic;
-    }
-  }
-
-  foreach ty = ["su", "us"] in {
-    def int_aarch64_sme_ # ty # dot_single_za32_vg1x2 : SME2_Matrix_ArrayVector_VG2_Multi_Single_Intrinsic;
-    def int_aarch64_sme_ # ty # dot_single_za32_vg1x4 : SME2_Matrix_ArrayVector_VG4_Multi_Single_Intrinsic;
-
-    def int_aarch64_sme_ # ty # dot_lane_za32_vg1x2 : SME2_Matrix_ArrayVector_VG2_Multi_Index_Intrinsic;
-    def int_aarch64_sme_ # ty # dot_lane_za32_vg1x4 : SME2_Matrix_ArrayVector_VG4_Multi_Index_Intrinsic;
-  }
-
-  def int_aarch64_sme_usdot_za32_vg1x2 : SME2_Matrix_ArrayVector_VG2_Multi_Multi_Intrinsic;
-  def int_aarch64_sme_usdot_za32_vg1x4 : SME2_Matrix_ArrayVector_VG4_Multi_Multi_Intrinsic;
-
-  // Multi-vector half-precision or bfloat floating-point dot-product
-  def int_aarch64_sme_fdot_single_za32_vg1x2 : SME2_Matrix_ArrayVector_VG2_Multi_Single_Intrinsic;
-  def int_aarch64_sme_fdot_single_za32_vg1x4 : SME2_Matrix_ArrayVector_VG4_Multi_Single_Intrinsic;
-
-  def int_aarch64_sme_fdot_za32_vg1x2 : SME2_Matrix_ArrayVector_VG2_Multi_Multi_Intrinsic;
-  def int_aarch64_sme_fdot_za32_vg1x4 : SME2_Matrix_ArrayVector_VG4_Multi_Multi_Intrinsic;
-
-  def int_aarch64_sme_fdot_lane_za32_vg1x2 : SME2_Matrix_ArrayVector_VG2_Multi_Index_Intrinsic;
-  def int_aarch64_sme_fdot_lane_za32_vg1x4 : SME2_Matrix_ArrayVector_VG4_Multi_Index_Intrinsic;
-
-  // Multi-vector zip and unzips
-  def int_aarch64_sve_zip_x2  : SVE2_VG2_ZipUzp_Intrinsic;
-  def int_aarch64_sve_zipq_x2 : SVE2_VG2_ZipUzp_Intrinsic;
-  def int_aarch64_sve_zip_x4  : SVE2_VG4_ZipUzp_Intrinsic;
-  def int_aarch64_sve_zipq_x4 : SVE2_VG4_ZipUzp_Intrinsic;
-  def int_aarch64_sve_uzp_x2  : SVE2_VG2_ZipUzp_Intrinsic;
-  def int_aarch64_sve_uzpq_x2 : SVE2_VG2_ZipUzp_Intrinsic;
-  def int_aarch64_sve_uzp_x4  : SVE2_VG4_ZipUzp_Intrinsic;
-  def int_aarch64_sve_uzpq_x4 : SVE2_VG4_ZipUzp_Intrinsic;
-
   // Vector dot-products (2-way)
   def int_aarch64_sve_sdot_x2 : SVE2_3VectorArg_Long_Intrinsic<[IntrSpeculatable]>;
   def int_aarch64_sve_udot_x2 : SVE2_3VectorArg_Long_Intrinsic<[IntrSpeculatable]>;
@@ -4014,110 +3111,6 @@ let TargetPrefix = "aarch64" in {
   def int_aarch64_sve_sdot_lane_x2 : SVE2_3VectorArgIndexed_Long_Intrinsic<[IntrSpeculatable]>;
   def int_aarch64_sve_udot_lane_x2 : SVE2_3VectorArgIndexed_Long_Intrinsic<[IntrSpeculatable]>;
   def int_aarch64_sve_fdot_lane_x2 : SVE2_3VectorArgIndexed_Long_Intrinsic;
-
-  //
-  // Signed/unsigned multi-vector unpacks
-  //
-  def int_aarch64_sve_sunpk_x2 : SVE2_VG2_Unpk_Intrinsic;
-  def int_aarch64_sve_uunpk_x2 : SVE2_VG2_Unpk_Intrinsic;
-  def int_aarch64_sve_sunpk_x4 : SVE2_VG4_Unpk_Intrinsic;
-  def int_aarch64_sve_uunpk_x4 : SVE2_VG4_Unpk_Intrinsic;
-
-  // 2-way and 4-way vector selects
-  def int_aarch64_sve_sel_x2  : SVE2_VG2_Sel_Intrinsic;
-  def int_aarch64_sve_sel_x4  : SVE2_VG4_Sel_Intrinsic;
-
-
-  def int_aarch64_sme_ldr_zt
-    : DefaultAttrsIntrinsic<[], [llvm_i32_ty, llvm_anyptr_ty],
-                            [IntrRead<[ArgMem, ZT0]>, IntrWrite<[ZT0]>]>;
-  def int_aarch64_sme_str_zt
-    : DefaultAttrsIntrinsic<[], [llvm_i32_ty, llvm_anyptr_ty],
-                            [IntrRead<[ZT0]>, IntrWrite<[ArgMem, ZT0]>]>;
-
-  //
-  //  Zero ZT0
-  //
-  def int_aarch64_sme_zero_zt : DefaultAttrsIntrinsic<[], [llvm_i32_ty], [ImmArg<ArgIndex<0>>, IntrWrite<[ZT0]>, IntrWriteOnly]>;
-
-  //
-  // Lookup table expand one register
-  //
-  def int_aarch64_sme_luti2_lane_zt
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty], [llvm_i32_ty, llvm_nxv16i8_ty, llvm_i32_ty],
-                            [ImmArg<ArgIndex<0>>, ImmArg<ArgIndex<2>>, IntrRead<[ZT0]>, IntrReadOnly]>;
-  def int_aarch64_sme_luti4_lane_zt
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty], [llvm_i32_ty, llvm_nxv16i8_ty, llvm_i32_ty],
-                            [ImmArg<ArgIndex<0>>, ImmArg<ArgIndex<2>>, IntrRead<[ZT0]>, IntrReadOnly]>;
-  def int_aarch64_sme_luti6_zt
-    : DefaultAttrsIntrinsic<[llvm_nxv16i8_ty], [llvm_i32_ty, llvm_nxv16i8_ty],
-                            [ImmArg<ArgIndex<0>>, IntrRead<[ZT0]>, IntrReadOnly]>;
-
-  // Lookup table expand two registers
-  //
-  def int_aarch64_sme_luti2_lane_zt_x2
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>], [llvm_i32_ty, llvm_nxv16i8_ty, llvm_i32_ty],
-                            [ImmArg<ArgIndex<0>>, ImmArg<ArgIndex<2>>, IntrRead<[ZT0]>, IntrReadOnly]>;
-  def int_aarch64_sme_luti4_lane_zt_x2
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>], [llvm_i32_ty, llvm_nxv16i8_ty, llvm_i32_ty],
-                            [ImmArg<ArgIndex<0>>, ImmArg<ArgIndex<2>>, IntrRead<[ZT0]>, IntrReadOnly]>;
-
-  //
-  // Lookup table expand four registers
-  //
-  def int_aarch64_sme_luti2_lane_zt_x4
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>, LLVMMatchType<0>, LLVMMatchType<0>],
-                            [llvm_i32_ty, llvm_nxv16i8_ty, llvm_i32_ty],
-                            [ImmArg<ArgIndex<0>>, ImmArg<ArgIndex<2>>, IntrRead<[ZT0]>, IntrReadOnly]>;
-  def int_aarch64_sme_luti4_lane_zt_x4
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>, LLVMMatchType<0>, LLVMMatchType<0>],
-                            [llvm_i32_ty, llvm_nxv16i8_ty, llvm_i32_ty],
-                            [ImmArg<ArgIndex<0>>, ImmArg<ArgIndex<2>>, IntrRead<[ZT0]>, IntrReadOnly]>;
-  def int_aarch64_sme_luti6_lane_x4_x2
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>, LLVMMatchType<0>, LLVMMatchType<0>],
-                            [LLVMMatchType<0>, LLVMMatchType<0>, llvm_nxv16i8_ty, llvm_nxv16i8_ty, llvm_i32_ty],
-                            [ImmArg<ArgIndex<4>>, IntrNoMem, IntrSpeculatable]>;
-  def int_aarch64_sme_luti6_lane_x4_x3
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>, LLVMMatchType<0>, LLVMMatchType<0>],
-                            [LLVMMatchType<0>, LLVMMatchType<0>, llvm_nxv16i8_ty, llvm_nxv16i8_ty, llvm_nxv16i8_ty, llvm_i32_ty],
-                            [ImmArg<ArgIndex<5>>, IntrNoMem, IntrSpeculatable]>;
-
-  def int_aarch64_sme_luti4_zt_x4
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>, LLVMMatchType<0>, LLVMMatchType<0>],
-                            [llvm_i32_ty, llvm_nxv16i8_ty, llvm_nxv16i8_ty],
-                            [ImmArg<ArgIndex<0>>, IntrRead<[ZT0]>, IntrReadOnly]>;
-  def int_aarch64_sme_luti6_zt_x4
-    : DefaultAttrsIntrinsic<[llvm_nxv16i8_ty, llvm_nxv16i8_ty,
-                             llvm_nxv16i8_ty, llvm_nxv16i8_ty],
-                            [llvm_i32_ty, llvm_nxv16i8_ty, llvm_nxv16i8_ty, llvm_nxv16i8_ty],
-                            [ImmArg<ArgIndex<0>>, IntrRead<[ZT0]>, IntrReadOnly]>;
-
-
-  //
-  // Register scaling
-  //
-  def int_aarch64_sme_fp8_scale_single_x2
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>],
-                            [LLVMMatchType<0>, LLVMMatchType<0>, LLVMVectorOfBitcastsToInt<0>],
-                            [IntrNoMem]>;
-
-  def int_aarch64_sme_fp8_scale_single_x4
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>, LLVMMatchType<0>, LLVMMatchType<0>],
-                            [LLVMMatchType<0>, LLVMMatchType<0>, LLVMMatchType<0>, LLVMMatchType<0>, LLVMVectorOfBitcastsToInt<0>],
-                            [IntrNoMem]>;
-
-  def int_aarch64_sme_fp8_scale_x2
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>],
-                            [LLVMMatchType<0>, LLVMMatchType<0>,
-                             LLVMVectorOfBitcastsToInt<0>, LLVMVectorOfBitcastsToInt<0>],
-                            [IntrNoMem]>;
-
-  def int_aarch64_sme_fp8_scale_x4
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>, LLVMMatchType<0>, LLVMMatchType<0>],
-                            [LLVMMatchType<0>, LLVMMatchType<0>, LLVMMatchType<0>, LLVMMatchType<0>,
-                             LLVMVectorOfBitcastsToInt<0>, LLVMVectorOfBitcastsToInt<0>, LLVMVectorOfBitcastsToInt<0>, LLVMVectorOfBitcastsToInt<0>],
-                            [IntrNoMem]>;
-
 
    //
    // SVE2.3/SME2.3 - Multi-vector narrowing convert to floating point
@@ -4226,155 +3219,17 @@ let TargetPrefix = "aarch64" in {
   def int_aarch64_sve_fp8_fmlalltt      : SVE2_FP8_FMLA_FDOT;
   def int_aarch64_sve_fp8_fmlalltt_lane : SVE2_FP8_FMLA_FDOT_Lane;
 
-  class SVE2_FP8_CVT_X2_Single_Intrinsic
-    : DefaultAttrsIntrinsic<[llvm_anyvector_ty, LLVMMatchType<0>],
-                            [llvm_nxv16i8_ty],
-                            [IntrRead<[FPMR]>, IntrReadOnly]>;
-
-  class SVE2_FP8_CVT_Single_X4_Intrinsic
-    : DefaultAttrsIntrinsic<[llvm_nxv16i8_ty],
-                            [llvm_nxv4f32_ty, llvm_nxv4f32_ty, llvm_nxv4f32_ty, llvm_nxv4f32_ty],
-                            [IntrRead<[FPMR]>, IntrReadOnly]>;
-
-  class SME_FP8_OuterProduct_Intrinsic
-      : DefaultAttrsIntrinsic<[],
-          [llvm_i32_ty,
-          llvm_nxv16i1_ty, llvm_nxv16i1_ty,
-          llvm_nxv16i8_ty, llvm_nxv16i8_ty],
-          [ImmArg<ArgIndex<0>>, IntrRead<[FPMR, ZA]>, IntrWrite<[ZA]>]>;
-
-  class SME_FP8_ZA_LANE_VGx1_Intrinsic
-   : DefaultAttrsIntrinsic<[], [llvm_i32_ty,
-                               llvm_nxv16i8_ty,
-                               llvm_nxv16i8_ty,
-                               llvm_i32_ty],
-                          [IntrRead<[FPMR, ZA]>, IntrWrite<[ZA]>, ImmArg<ArgIndex<3>>]>;
-
-  class SME_FP8_ZA_LANE_VGx2_Intrinsic
-    : DefaultAttrsIntrinsic<[], [llvm_i32_ty,
-                                llvm_nxv16i8_ty, llvm_nxv16i8_ty,
-                                llvm_nxv16i8_ty,
-                                llvm_i32_ty],
-                            [IntrRead<[FPMR, ZA]>, IntrWrite<[ZA]>, ImmArg<ArgIndex<4>>]>;
-
-  class SME_FP8_ZA_LANE_VGx4_Intrinsic
-   : DefaultAttrsIntrinsic<[], [llvm_i32_ty,
-                                llvm_nxv16i8_ty, llvm_nxv16i8_ty, llvm_nxv16i8_ty, llvm_nxv16i8_ty,
-                                llvm_nxv16i8_ty,
-                                llvm_i32_ty],
-                            [IntrRead<[FPMR, ZA]>, IntrWrite<[ZA]>, ImmArg<ArgIndex<6>>]>;
-
-  class SME_FP8_ZA_VGx1_Intrinsic
-    : DefaultAttrsIntrinsic<[], [llvm_i32_ty,
-                                llvm_nxv16i8_ty,
-                                llvm_nxv16i8_ty],
-                            [IntrRead<[FPMR, ZA]>, IntrWrite<[ZA]>]>;
-
-  class SME_FP8_ZA_SINGLE_VGx2_Intrinsic
-    : DefaultAttrsIntrinsic<[], [llvm_i32_ty,
-                                llvm_nxv16i8_ty, llvm_nxv16i8_ty,
-                                llvm_nxv16i8_ty],
-                            [IntrRead<[FPMR, ZA]>, IntrWrite<[ZA]>]>;
-
-  class SME_FP8_ZA_SINGLE_VGx4_Intrinsic
-    : DefaultAttrsIntrinsic<[], [llvm_i32_ty,
-                                llvm_nxv16i8_ty, llvm_nxv16i8_ty, llvm_nxv16i8_ty, llvm_nxv16i8_ty,
-                                llvm_nxv16i8_ty],
-                              [IntrRead<[FPMR, ZA]>, IntrWrite<[ZA]>]>;
-
-  class SME_FP8_ZA_MULTI_VGx2_Intrinsic
-    : DefaultAttrsIntrinsic<[], [llvm_i32_ty,
-                                 llvm_nxv16i8_ty, llvm_nxv16i8_ty,
-                                 llvm_nxv16i8_ty, llvm_nxv16i8_ty],
-                            [IntrRead<[FPMR, ZA]>, IntrWrite<[ZA]>]>;
-
-  class SME_FP8_ZA_MULTI_VGx4_Intrinsic
-    : DefaultAttrsIntrinsic<[], [llvm_i32_ty,
-                                 llvm_nxv16i8_ty, llvm_nxv16i8_ty, llvm_nxv16i8_ty, llvm_nxv16i8_ty,
-                                 llvm_nxv16i8_ty, llvm_nxv16i8_ty, llvm_nxv16i8_ty, llvm_nxv16i8_ty],
-                            [IntrRead<[FPMR, ZA]>, IntrWrite<[ZA]>]>;
   //
   // CVT from FP8 to half-precision/BFloat16 multi-vector
   //
-  def int_aarch64_sve_fp8_cvt1_x2 : SVE2_FP8_CVT_X2_Single_Intrinsic;
-  def int_aarch64_sve_fp8_cvt2_x2 : SVE2_FP8_CVT_X2_Single_Intrinsic;
 
   //
   // CVT from FP8 to deinterleaved half-precision/BFloat16 multi-vector
   //
-  def int_aarch64_sve_fp8_cvtl1_x2 : SVE2_FP8_CVT_X2_Single_Intrinsic;
-  def int_aarch64_sve_fp8_cvtl2_x2 : SVE2_FP8_CVT_X2_Single_Intrinsic;
 
   //
   // CVT to FP8 from half-precision/BFloat16/single-precision multi-vector
   //
-  def int_aarch64_sve_fp8_cvt_x2
-    : DefaultAttrsIntrinsic<[llvm_nxv16i8_ty],
-                            [llvm_anyvector_ty, LLVMMatchType<0>],
-                            [IntrRead<[FPMR]>, IntrReadOnly]>;
-
-  def int_aarch64_sve_fp8_cvt_x4  : SVE2_FP8_CVT_Single_X4_Intrinsic;
-  def int_aarch64_sve_fp8_cvtn_x4 : SVE2_FP8_CVT_Single_X4_Intrinsic;
-
-  // FP8 outer product
-  def int_aarch64_sme_fp8_fmopa_za16 : SME_FP8_OuterProduct_Intrinsic;
-  def int_aarch64_sme_fp8_fmopa_za32 : SME_FP8_OuterProduct_Intrinsic;
-
-  //
-  // ZA multiply-add
-  //
-  // Double-vector groups (F8F16)
-  def int_aarch64_sme_fp8_fmlal_lane_za16_vg2x1 : SME_FP8_ZA_LANE_VGx1_Intrinsic;
-  def int_aarch64_sme_fp8_fmlal_lane_za16_vg2x2 : SME_FP8_ZA_LANE_VGx2_Intrinsic;
-  def int_aarch64_sme_fp8_fmlal_lane_za16_vg2x4 : SME_FP8_ZA_LANE_VGx4_Intrinsic;
-  // Single-Single
-  def int_aarch64_sme_fp8_fmlal_za16_vg2x1 : SME_FP8_ZA_VGx1_Intrinsic;
-  // Multi-Single
-  def int_aarch64_sme_fp8_fmlal_single_za16_vg2x2 : SME_FP8_ZA_SINGLE_VGx2_Intrinsic;
-  def int_aarch64_sme_fp8_fmlal_single_za16_vg2x4 : SME_FP8_ZA_SINGLE_VGx4_Intrinsic;
-  // Multi-Multi
-  def int_aarch64_sme_fp8_fmlal_multi_za16_vg2x2 : SME_FP8_ZA_MULTI_VGx2_Intrinsic;
-  def int_aarch64_sme_fp8_fmlal_multi_za16_vg2x4 : SME_FP8_ZA_MULTI_VGx4_Intrinsic;
-
-  // Quad-vector groups (F8F32)
-  def int_aarch64_sme_fp8_fmlall_lane_za32_vg4x1 : SME_FP8_ZA_LANE_VGx1_Intrinsic;
-  def int_aarch64_sme_fp8_fmlall_lane_za32_vg4x2 : SME_FP8_ZA_LANE_VGx2_Intrinsic;
-  def int_aarch64_sme_fp8_fmlall_lane_za32_vg4x4 : SME_FP8_ZA_LANE_VGx4_Intrinsic;
-  // Single-Single
-  def int_aarch64_sme_fp8_fmlall_za32_vg4x1 : SME_FP8_ZA_VGx1_Intrinsic;
-  // Multi-Single
-  def int_aarch64_sme_fp8_fmlall_single_za32_vg4x2 : SME_FP8_ZA_SINGLE_VGx2_Intrinsic;
-  def int_aarch64_sme_fp8_fmlall_single_za32_vg4x4 : SME_FP8_ZA_SINGLE_VGx4_Intrinsic;
-  // Multi-Multi
-  def int_aarch64_sme_fp8_fmlall_multi_za32_vg4x2 : SME_FP8_ZA_MULTI_VGx2_Intrinsic;
-  def int_aarch64_sme_fp8_fmlall_multi_za32_vg4x4 : SME_FP8_ZA_MULTI_VGx4_Intrinsic;
-
-  //
-  // FP8 FDOT intrinsics
-  //
-  // (indexed)
-  def int_aarch64_sme_fp8_fdot_lane_za16_vg1x2 : SME_FP8_ZA_LANE_VGx2_Intrinsic;
-  def int_aarch64_sme_fp8_fdot_lane_za32_vg1x2 : SME_FP8_ZA_LANE_VGx2_Intrinsic;
-
-  def int_aarch64_sme_fp8_fdot_lane_za16_vg1x4 : SME_FP8_ZA_LANE_VGx4_Intrinsic;
-  def int_aarch64_sme_fp8_fdot_lane_za32_vg1x4 : SME_FP8_ZA_LANE_VGx4_Intrinsic;
-  // Single
-  def int_aarch64_sme_fp8_fdot_single_za16_vg1x2 : SME_FP8_ZA_SINGLE_VGx2_Intrinsic;
-  def int_aarch64_sme_fp8_fdot_single_za32_vg1x2 : SME_FP8_ZA_SINGLE_VGx2_Intrinsic;
-
-  def int_aarch64_sme_fp8_fdot_single_za16_vg1x4 : SME_FP8_ZA_SINGLE_VGx4_Intrinsic;
-  def int_aarch64_sme_fp8_fdot_single_za32_vg1x4 : SME_FP8_ZA_SINGLE_VGx4_Intrinsic;
-  // Multi
-  def int_aarch64_sme_fp8_fdot_multi_za16_vg1x2 : SME_FP8_ZA_MULTI_VGx2_Intrinsic;
-  def int_aarch64_sme_fp8_fdot_multi_za32_vg1x2 : SME_FP8_ZA_MULTI_VGx2_Intrinsic;
-
-  def int_aarch64_sme_fp8_fdot_multi_za16_vg1x4 : SME_FP8_ZA_MULTI_VGx4_Intrinsic;
-  def int_aarch64_sme_fp8_fdot_multi_za32_vg1x4 : SME_FP8_ZA_MULTI_VGx4_Intrinsic;
-
-  // FVDOT
-  def int_aarch64_sme_fp8_fvdot_lane_za16_vg1x2  : SME_FP8_ZA_LANE_VGx2_Intrinsic;
-  def int_aarch64_sme_fp8_fvdotb_lane_za32_vg1x4 : SME_FP8_ZA_LANE_VGx2_Intrinsic;
-  def int_aarch64_sme_fp8_fvdott_lane_za32_vg1x4 : SME_FP8_ZA_LANE_VGx2_Intrinsic;
 
   // AES2
   class SVE2_Crypto_LANE_X2_Intrinsic
