@@ -35,10 +35,8 @@
 #include "llvm/Support/FormatProviders.h"
 #include "llvm/Support/FormatVariadicDetails.h"
 #include "llvm/Support/raw_ostream.h"
-#include <array>
 #include <cstddef>
 #include <string>
-#include <tuple>
 #include <utility>
 
 namespace llvm {
@@ -117,32 +115,48 @@ public:
   operator std::string() const { return str(); }
 };
 
-template <typename Tuple> class formatv_object : public formatv_object_base {
+namespace support {
+namespace detail {
+/// One parameter adapter of a formatv_object, told apart by its index.
+template <size_t I, typename T> struct FormatvParameter {
+  T Value;
+};
+
+/// A formatv_object's parameter adapters: one member base each rather than a
+/// std::tuple, whose instantiation costs more than the formatting.
+template <typename Indices, typename... Ts> struct FormatvParameters;
+template <size_t... Is, typename... Ts>
+struct FormatvParameters<std::index_sequence<Is...>, Ts...>
+    : FormatvParameter<Is, Ts>... {
+  explicit FormatvParameters(Ts &&...Params)
+      : FormatvParameter<Is, Ts>{static_cast<Ts &&>(Params)}... {}
+
+  /// Points \p Refs at the adapters, in order.
+  void point(FormatFunctorRef *Refs) {
+    ((Refs[Is] = static_cast<FormatvParameter<Is, Ts> &>(*this).Value), ...);
+  }
+};
+} // namespace detail
+} // namespace support
+
+template <typename... Ts> class formatv_object : public formatv_object_base {
   // Storage for the parameter adapters.  Since the base class erases the type
   // of the parameters, we have to own the storage for the parameters here, and
-  // have the base class store type-erased pointers into this tuple.
-  Tuple Parameters;
-  std::array<support::detail::FormatFunctorRef, std::tuple_size<Tuple>::value>
-      ParameterPointers;
-
-  // The parameters are stored in a std::tuple, which does not provide runtime
-  // indexing capabilities.  In order to enable runtime indexing, we use this
-  // structure to put the parameters into a std::array.  Since the parameters
-  // are not all the same type, we use some type-erasure by wrapping the
-  // parameters in a template class and refer to them using function_refs.
-  struct create_adapters {
-    template <typename... Ts>
-    std::array<support::detail::FormatFunctorRef, std::tuple_size<Tuple>::value>
-    operator()(Ts &...Items) {
-      return {{Items...}};
-    }
-  };
+  // have the base class store type-erased references to them, which index at
+  // run time.
+  support::detail::FormatvParameters<std::index_sequence_for<Ts...>, Ts...>
+      Parameters;
+  support::detail::FormatFunctorRef
+      ParameterPointers[sizeof...(Ts) ? sizeof...(Ts) : 1];
 
 public:
-  formatv_object(StringRef Fmt, Tuple &&Params, bool Validate)
-      : formatv_object_base(Fmt, ParameterPointers, Validate),
-        Parameters(std::move(Params)) {
-    ParameterPointers = std::apply(create_adapters(), Parameters);
+  formatv_object(StringRef Fmt, bool Validate, Ts &&...Params)
+      : formatv_object_base(Fmt,
+                            ArrayRef<support::detail::FormatFunctorRef>(
+                                ParameterPointers, sizeof...(Ts)),
+                            Validate),
+        Parameters(static_cast<Ts &&>(Params)...) {
+    Parameters.point(ParameterPointers);
   }
 
   formatv_object(formatv_object const &rhs) = delete;
@@ -150,8 +164,9 @@ public:
   formatv_object(formatv_object &&rhs)
       : formatv_object_base(std::move(rhs)),
         Parameters(std::move(rhs.Parameters)) {
-    ParameterPointers = std::apply(create_adapters(), Parameters);
-    Adapters = ParameterPointers;
+    Parameters.point(ParameterPointers);
+    Adapters = ArrayRef<support::detail::FormatFunctorRef>(ParameterPointers,
+                                                         sizeof...(Ts));
   }
 };
 
@@ -245,9 +260,9 @@ public:
 // formatv() with validation enable/disable controlled by the first argument.
 template <typename... Ts>
 inline auto formatv(bool Validate, const char *Fmt, Ts &&...Vals) {
-  auto Params = std::make_tuple(
-      support::detail::FormatFunctor(std::forward<Ts>(Vals))...);
-  return formatv_object<decltype(Params)>(Fmt, std::move(Params), Validate);
+  return formatv_object<decltype(support::detail::FormatFunctor(
+      std::forward<Ts>(Vals)))...>(
+      Fmt, Validate, support::detail::FormatFunctor(std::forward<Ts>(Vals))...);
 }
 
 // formatv() with validation enabled.
