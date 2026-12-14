@@ -18,6 +18,9 @@
 
 using namespace llvm;
 
+static_assert(X86::INSTRUCTION_LIST_END <= UINT16_MAX + 1,
+              "X86FoldTableEntry holds opcodes in 16 bits");
+
 // These tables are sorted by their RegOp value allowing them to be binary
 // searched at runtime without the need for additional storage. The enum values
 // are currently emitted in X86GenInstrInfo.inc in alphabetical order. Which
@@ -194,7 +197,7 @@ struct X86BroadcastFoldTable {
         unsigned MemOp = Reg2Mem->DstOp;
         uint16_t Flags =
             Reg2Mem->Flags | Reg2Bcst.Flags | TB_INDEX_2 | TB_FOLDED_LOAD;
-        Table.push_back({MemOp, BcstOp, Flags});
+        Table.push_back({uint16_t(MemOp), uint16_t(BcstOp), Flags});
       }
     }
     for (const X86FoldTableEntry &Reg2Bcst : BroadcastSizeTable2) {
@@ -204,7 +207,7 @@ struct X86BroadcastFoldTable {
         unsigned MemOp = Reg2Mem->DstOp;
         uint16_t Flags =
             Reg2Mem->Flags | Reg2Bcst.Flags | TB_INDEX_2 | TB_FOLDED_LOAD;
-        Table.push_back({MemOp, BcstOp, Flags});
+        Table.push_back({uint16_t(MemOp), uint16_t(BcstOp), Flags});
       }
     }
 
@@ -215,7 +218,7 @@ struct X86BroadcastFoldTable {
         unsigned MemOp = Reg2Mem->DstOp;
         uint16_t Flags =
             Reg2Mem->Flags | Reg2Bcst.Flags | TB_INDEX_3 | TB_FOLDED_LOAD;
-        Table.push_back({MemOp, BcstOp, Flags});
+        Table.push_back({uint16_t(MemOp), uint16_t(BcstOp), Flags});
       }
     }
     for (const X86FoldTableEntry &Reg2Bcst : BroadcastSizeTable3) {
@@ -225,7 +228,7 @@ struct X86BroadcastFoldTable {
         unsigned MemOp = Reg2Mem->DstOp;
         uint16_t Flags =
             Reg2Mem->Flags | Reg2Bcst.Flags | TB_INDEX_3 | TB_FOLDED_LOAD;
-        Table.push_back({MemOp, BcstOp, Flags});
+        Table.push_back({uint16_t(MemOp), uint16_t(BcstOp), Flags});
       }
     }
 
@@ -236,7 +239,7 @@ struct X86BroadcastFoldTable {
         unsigned MemOp = Reg2Mem->DstOp;
         uint16_t Flags =
             Reg2Mem->Flags | Reg2Bcst.Flags | TB_INDEX_4 | TB_FOLDED_LOAD;
-        Table.push_back({MemOp, BcstOp, Flags});
+        Table.push_back({uint16_t(MemOp), uint16_t(BcstOp), Flags});
       }
     }
 

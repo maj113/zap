@@ -19,10 +19,11 @@
 namespace llvm {
 
 // This struct is used for both the folding and unfold tables. They KeyOp
-// is used to determine the sorting order.
+// is used to determine the sorting order. X86 opcodes fit in 16 bits
+// (checked in X86InstrFoldTables.cpp), so an entry takes 6 bytes.
 struct X86FoldTableEntry {
-  unsigned KeyOp;
-  unsigned DstOp;
+  uint16_t KeyOp;
+  uint16_t DstOp;
   uint16_t Flags;
 
   bool operator<(const X86FoldTableEntry &RHS) const {

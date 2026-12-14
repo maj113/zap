@@ -420,22 +420,54 @@ inline static bool isValidCBCond(AArch64CC::CondCode Code) {
 
 } // end namespace AArch64CC
 
+/// The subtarget features a system operand requires: at most two, as feature
+/// numbers. The tables hold one per operand, so this replaces a FeatureBitset
+/// of MAX_SUBTARGET_WORDS words with two 16-bit slots.
+class SysOpFeatures {
+  static constexpr uint16_t None = UINT16_MAX;
+  uint16_t Features[2] = {None, None};
+
+public:
+  constexpr SysOpFeatures() = default;
+  constexpr SysOpFeatures(std::initializer_list<unsigned> Required) {
+    unsigned I = 0;
+    for (unsigned F : Required)
+      Features[I++] = F; // A third feature fails constant evaluation.
+  }
+
+  /// Whether every required feature is in \p Active.
+  bool isSubsetOf(const FeatureBitset &Active) const {
+    return (Features[0] == None || Active[Features[0]]) &&
+           (Features[1] == None || Active[Features[1]]);
+  }
+
+  FeatureBitset toBitset() const {
+    FeatureBitset Bits;
+    for (uint16_t F : Features)
+      if (F != None)
+        Bits.set(F);
+    return Bits;
+  }
+};
+
 struct SysAlias {
   StringTable::Offset Name;
   uint16_t Encoding;
-  FeatureBitset FeaturesRequired;
+  SysOpFeatures FeaturesRequired;
 
   constexpr SysAlias(StringTable::Offset N, uint16_t E)
       : Name(N), Encoding(E) {}
-  constexpr SysAlias(StringTable::Offset N, uint16_t E, FeatureBitset F)
+  constexpr SysAlias(StringTable::Offset N, uint16_t E, SysOpFeatures F)
       : Name(N), Encoding(E), FeaturesRequired(F) {}
 
-  bool haveFeatures(FeatureBitset ActiveFeatures) const {
+  bool haveFeatures(const FeatureBitset &ActiveFeatures) const {
     return ActiveFeatures[llvm::AArch64::FeatureAll] ||
-           (FeaturesRequired & ActiveFeatures) == FeaturesRequired;
+           FeaturesRequired.isSubsetOf(ActiveFeatures);
   }
 
-  FeatureBitset getRequiredFeatures() const { return FeaturesRequired; }
+  FeatureBitset getRequiredFeatures() const {
+    return FeaturesRequired.toBitset();
+  }
 };
 
 #define GET_SysAliasRegUse_DECL
@@ -446,7 +478,7 @@ struct SysAliasReg : SysAlias {
   constexpr SysAliasReg(StringTable::Offset N, uint16_t E, bool R)
       : SysAlias(N, E), NeedsReg(R) {}
   constexpr SysAliasReg(StringTable::Offset N, uint16_t E, bool R,
-                        FeatureBitset F)
+                        SysOpFeatures F)
       : SysAlias(N, E, F), NeedsReg(R) {}
 };
 
@@ -456,7 +488,7 @@ struct SysAliasOptionalReg : SysAlias {
                                 SysAliasRegUse R)
       : SysAlias(N, E), RegUse(R) {}
   constexpr SysAliasOptionalReg(StringTable::Offset N, uint16_t E,
-                                SysAliasRegUse R, FeatureBitset F)
+                                SysAliasRegUse R, SysOpFeatures F)
       : SysAlias(N, E, F), RegUse(R) {}
 };
 
@@ -464,10 +496,10 @@ struct TLBIPSysAlias : SysAliasOptionalReg {
   bool AllowWithTLBID;
 
   constexpr TLBIPSysAlias(StringTable::Offset N, uint16_t E, SysAliasRegUse R,
-                          FeatureBitset F, bool AllowWithTLBID)
+                          SysOpFeatures F, bool AllowWithTLBID)
       : SysAliasOptionalReg(N, E, R, F), AllowWithTLBID(AllowWithTLBID) {}
 
-  bool haveFeatures(FeatureBitset ActiveFeatures) const {
+  bool haveFeatures(const FeatureBitset &ActiveFeatures) const {
     return SysAliasOptionalReg::haveFeatures(ActiveFeatures) &&
            (ActiveFeatures[llvm::AArch64::FeatureAll] ||
             ActiveFeatures[llvm::AArch64::FeatureD128] ||
@@ -480,7 +512,7 @@ struct SysAliasImm : SysAlias {
   constexpr SysAliasImm(StringTable::Offset N, uint16_t E, uint16_t I)
       : SysAlias(N, E), ImmValue(I) {}
   constexpr SysAliasImm(StringTable::Offset N, uint16_t E, uint16_t I,
-                        FeatureBitset F)
+                        SysOpFeatures F)
       : SysAlias(N, E, F), ImmValue(I) {}
 };
 
@@ -782,11 +814,11 @@ namespace AArch64SysReg {
     unsigned Encoding;
     bool Readable;
     bool Writeable;
-    FeatureBitset FeaturesRequired;
+    SysOpFeatures FeaturesRequired;
 
-    bool haveFeatures(FeatureBitset ActiveFeatures) const {
+    bool haveFeatures(const FeatureBitset &ActiveFeatures) const {
       return ActiveFeatures[llvm::AArch64::FeatureAll] ||
-             (FeaturesRequired & ActiveFeatures) == FeaturesRequired;
+             FeaturesRequired.isSubsetOf(ActiveFeatures);
     }
   };
 

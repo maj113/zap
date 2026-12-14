@@ -95,6 +95,7 @@
 //
 //===----------------------------------------------------------------------===//
 
+#include "Basic/SequenceToOffsetTable.h"
 #include "Common/CodeGenInstAlias.h"
 #include "Common/CodeGenInstruction.h"
 #include "Common/CodeGenRegisters.h"
@@ -3151,18 +3152,36 @@ emitCustomOperandParsing(raw_ostream &OS, CodeGenTarget &Target,
     MaxMask |= OMI.OperandMask;
   }
 
+  // The entry's fields, widest first so that the struct has no padding.
+  enum { MnemonicField, MaskField, ClassField, FeaturesField, NumFields };
+  struct Field {
+    StringRef Type, Name;
+    unsigned Bits() const {
+      unsigned N = 0;
+      Type.drop_front(4).drop_back(2).getAsInteger(10, N); // "uintN_t"
+      return N;
+    }
+  };
+  Field Fields[NumFields] = {
+      {getMinimalTypeForRange(MaxMnemonicIndex), "Mnemonic"},
+      {getMinimalTypeForRange(MaxMask), "OperandMask"},
+      {getMinimalTypeForRange(
+           std::distance(Info.Classes.begin(), Info.Classes.end()) +
+           2 /* Include 'InvalidMatchClass' and 'OptionalMatchClass' */),
+       "Class"},
+      {getMinimalTypeForRange(MaxFeaturesIndex), "RequiredFeaturesIdx"}};
+  unsigned Order[NumFields] = {MnemonicField, MaskField, ClassField,
+                               FeaturesField};
+  llvm::stable_sort(Order, [&](unsigned A, unsigned B) {
+    return Fields[A].Bits() > Fields[B].Bits();
+  });
+
   // Emit the static custom operand parsing table;
   OS << "namespace {\n";
   OS << "  struct OperandMatchEntry {\n";
-  OS << "    " << getMinimalTypeForRange(MaxMnemonicIndex) << " Mnemonic;\n";
-  OS << "    " << getMinimalTypeForRange(MaxMask) << " OperandMask;\n";
-  OS << "    "
-     << getMinimalTypeForRange(
-            std::distance(Info.Classes.begin(), Info.Classes.end()) +
-            2 /* Include 'InvalidMatchClass' and 'OptionalMatchClass' */)
-     << " Class;\n";
-  OS << "    " << getMinimalTypeForRange(MaxFeaturesIndex)
-     << " RequiredFeaturesIdx;\n\n";
+  for (unsigned F : Order)
+    OS << "    " << Fields[F].Type << ' ' << Fields[F].Name << ";\n";
+  OS << "\n";
   OS << "    StringRef getMnemonic() const {\n";
   OS << "      return StringRef(MnemonicTable + Mnemonic + 1,\n";
   OS << "                       MnemonicTable[Mnemonic]);\n";
@@ -3188,35 +3207,43 @@ emitCustomOperandParsing(raw_ostream &OS, CodeGenTarget &Target,
   OS << "static const OperandMatchEntry OperandMatchTable["
      << Info.OperandMatchInfo.size() << "] = {\n";
 
-  OS << "  /* Operand List Mnemonic, Mask, Operand Class, Features */\n";
+  OS << "  /*";
+  for (unsigned F : Order)
+    OS << ' ' << Fields[F].Name;
+  OS << " */\n";
   for (const OperandMatchEntry &OMI : Info.OperandMatchInfo) {
     const MatchableInfo &II = *OMI.MI;
-
-    OS << "  { ";
+    SmallString<64> Values[NumFields];
 
     // Store a pascal-style length byte in the mnemonic.
     std::string LenMnemonic = char(II.Mnemonic.size()) + II.Mnemonic.lower();
-    OS << *StringTable.GetStringOffset(LenMnemonic) << " /* " << II.Mnemonic
-       << " */, ";
+    raw_svector_ostream(Values[MnemonicField])
+        << *StringTable.GetStringOffset(LenMnemonic) << " /* " << II.Mnemonic
+        << " */";
 
-    OS << OMI.OperandMask;
-    OS << " /* ";
+    raw_svector_ostream MaskOS(Values[MaskField]);
+    MaskOS << OMI.OperandMask << " /* ";
     ListSeparator LS;
     for (int i = 0, e = 31; i != e; ++i)
       if (OMI.OperandMask & (1 << i))
-        OS << LS << i;
-    OS << " */, ";
+        MaskOS << LS << i;
+    MaskOS << " */";
 
-    OS << OMI.CI->Name;
+    Values[ClassField] = OMI.CI->Name;
 
     // Write the required features mask.
-    OS << ", AMFBS";
+    raw_svector_ostream FeaturesOS(Values[FeaturesField]);
+    FeaturesOS << "AMFBS";
     if (II.RequiredFeatures.empty())
-      OS << "_None";
+      FeaturesOS << "_None";
     else
       for (const auto &F : II.RequiredFeatures)
-        OS << '_' << F->TheDef->getName();
+        FeaturesOS << '_' << F->TheDef->getName();
 
+    OS << "  { ";
+    ListSeparator Comma;
+    for (unsigned F : Order)
+      OS << Comma << Values[F];
     OS << " },\n";
   }
   OS << "};\n\n";
@@ -3367,6 +3394,7 @@ struct MatchTableRow {
   std::string Prefix; // "  { Mnemonic, Opcode, ConvertFn, Features, "
   std::string Suffix; // "{ Classes }, },\n"
   unsigned Variants;  // Bit VC: the row is in asm variant VC's table.
+  std::vector<std::string> Classes; // The operand classes' names.
 };
 
 /// The match tables: one per asm variant, or, when the variants share most
@@ -3450,8 +3478,10 @@ buildMatchTableRows(CodeGenTarget &Target, const AsmMatcherInfo &Info,
       raw_string_ostream Suffix(Row.Suffix);
       Suffix << "{ ";
       ListSeparator LS;
-      for (const MatchableInfo::AsmOperand &Op : MI->AsmOperands)
+      for (const MatchableInfo::AsmOperand &Op : MI->AsmOperands) {
         Suffix << LS << Op.Class->Name;
+        Row.Classes.push_back(Op.Class->Name);
+      }
       Suffix << " }, },\n";
 
       Groups[VC][MI->Mnemonic.lower()].push_back(Row);
@@ -3956,6 +3986,23 @@ void AsmMatcherEmitter::run(raw_ostream &OS) {
                                             VariantCount,
                                             ReportMultipleNearMisses);
 
+  // The rows' operand classes, as sequences in one pool that ends each with
+  // InvalidMatchClass and merges shared tails; a row holds its sequence's
+  // offset. The matcher stops at InvalidMatchClass, but the near-miss
+  // reporting reads every class slot, so it keeps the per-row arrays.
+  const bool PoolClasses = !ReportMultipleNearMisses;
+  SequenceToOffsetTable<std::vector<std::string>> ClassSeqs(
+      std::string("InvalidMatchClass"));
+  if (PoolClasses) {
+    for (const std::vector<MatchTableRow> &Table : Rows.Tables)
+      for (const MatchTableRow &Row : Table)
+        ClassSeqs.add(Row.Classes);
+    ClassSeqs.layout();
+  }
+  StringRef ClassType = getMinimalTypeForRange(
+      std::distance(Info.Classes.begin(), Info.Classes.end()) +
+      2 /* Include 'InvalidMatchClass' and 'OptionalMatchClass' */);
+
   OS << "namespace {\n";
   OS << "  struct MatchEntry {\n";
   OS << "    " << getMinimalTypeForRange(MaxMnemonicIndex) << " Mnemonic;\n";
@@ -3968,11 +4015,11 @@ void AsmMatcherEmitter::run(raw_ostream &OS) {
   if (Rows.Merged)
     OS << "    " << getMinimalTypeForRange((1u << VariantCount) - 1)
        << " Variants; // Bit VC: in the table of asm variant VC.\n";
-  OS << "    "
-     << getMinimalTypeForRange(
-            std::distance(Info.Classes.begin(), Info.Classes.end()) +
-            2 /* Include 'InvalidMatchClass' and 'OptionalMatchClass' */)
-     << " Classes[" << MaxNumOperands << "];\n";
+  if (PoolClasses)
+    OS << "    " << getMinimalTypeForRange(ClassSeqs.size())
+       << " ClassSeq; // Offset of the operand classes in MatchClassSeqs.\n";
+  else
+    OS << "    " << ClassType << " Classes[" << MaxNumOperands << "];\n";
   OS << "    StringRef getMnemonic() const {\n";
   OS << "      return StringRef(MnemonicTable + Mnemonic + 1,\n";
   OS << "                       MnemonicTable[Mnemonic]);\n";
@@ -3994,13 +4041,24 @@ void AsmMatcherEmitter::run(raw_ostream &OS) {
 
   OS << "} // end anonymous namespace\n\n";
 
+  if (PoolClasses) {
+    OS << "static const " << ClassType << " MatchClassSeqs[] = {\n";
+    ClassSeqs.emit(
+        OS, [](raw_ostream &OS, const std::string &Class) { OS << Class; });
+    OS << "};\n\n";
+  }
+
   for (unsigned T = 0; T != Rows.Tables.size(); ++T) {
     OS << "static const MatchEntry MatchTable" << T << "[] = {\n";
     for (const MatchTableRow &Row : Rows.Tables[T]) {
       OS << Row.Prefix;
       if (Rows.Merged)
         OS << Row.Variants << ", ";
-      OS << Row.Suffix;
+      if (PoolClasses)
+        OS << ClassSeqs.get(Row.Classes) << " /* " << join(Row.Classes, ", ")
+           << " */ },\n";
+      else
+        OS << Row.Suffix;
     }
     OS << "};\n\n";
   }
@@ -4149,8 +4207,10 @@ void AsmMatcherEmitter::run(raw_ostream &OS) {
      << ";\n";
   OS << "    for (unsigned FormalIdx = " << (HasMnemonicFirst ? "0" : "SIndex")
      << "; FormalIdx != " << MaxNumOperands << "; ++FormalIdx) {\n";
-  OS << "      auto Formal = "
-     << "static_cast<MatchClassKind>(it->Classes[FormalIdx]);\n";
+  OS << "      auto Formal = static_cast<MatchClassKind>("
+     << (PoolClasses ? "MatchClassSeqs[it->ClassSeq + FormalIdx]"
+                     : "it->Classes[FormalIdx]")
+     << ");\n";
   OS << "      DEBUG_WITH_TYPE(\"asm-matcher\",\n";
   OS << "                      dbgs() << \"  Matching formal operand class \" "
         "<< getMatchClassName(Formal)\n";
