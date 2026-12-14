@@ -3956,7 +3956,6 @@ std::string ASTReader::getOriginalSourceFile(
   // Open the AST file.
   auto Buffer = FileMgr.getBufferForFile(ASTFileName, /*IsVolatile=*/false,
                                          /*RequiresNullTerminator=*/false,
-                                         /*MaybeLimit=*/std::nullopt,
                                          /*IsText=*/false);
   if (!Buffer) {
     Diags.Report(diag::err_fe_unable_to_read_pch_file)
@@ -4097,7 +4096,6 @@ bool ASTReader::readASTFileControlBlock(
         FileMgr.getBufferForFile(*Entry,
                                  /*IsVolatile=*/false,
                                  /*RequiresNullTerminator=*/false,
-                                 /*MaybeLimit=*/std::nullopt,
                                  /*IsText=*/false);
     if (!BufferOrErr)
       return true;
