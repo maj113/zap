@@ -103,9 +103,6 @@ public:
   /// Write the profile to \c OS
   LLVM_ABI Error write(raw_fd_ostream &OS);
 
-  /// Write the profile to a string output stream \c OS
-  LLVM_ABI Error write(raw_string_ostream &OS);
-
   LLVM_ABI Error validateRecord(const InstrProfRecord &Func);
 
   /// Update the attributes of the current profile from the attributes
