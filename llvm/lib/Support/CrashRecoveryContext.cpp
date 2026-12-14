@@ -16,7 +16,9 @@
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
 #include <mutex>
+#ifndef _MSC_VER
 #include <setjmp.h>
+#endif
 #ifdef __APPLE__
 #include <sys/resource.h>
 #endif
@@ -50,7 +52,9 @@ struct CrashRecoveryContextImpl {
   const CrashRecoveryContextImpl *Next;
 
   CrashRecoveryContext *CRC;
+#ifndef _MSC_VER
   ::jmp_buf JumpBuffer;
+#endif
   volatile unsigned Failed : 1;
   unsigned SwitchedThread : 1;
   unsigned ValidJumpBuffer : 1;
@@ -91,9 +95,11 @@ public:
 
     CRC->RetCode = RetCode;
 
+#ifndef _MSC_VER
     // Jump back to the RunSafely we were called under.
     if (ValidJumpBuffer)
       longjmp(JumpBuffer, 1);
+#endif
 
     // Otherwise let the caller decide of the outcome of the crash. Currently
     // this occurs when using SEH on Windows with MSVC or clang-cl.
