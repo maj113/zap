@@ -311,9 +311,8 @@ public:
   /// the search.
   /// Return the original SrcReg if all the definitions in the chain only have
   /// one user and not a physical register.
-  virtual Register
-  lookThruSingleUseCopyChain(Register SrcReg,
-                             const MachineRegisterInfo *MRI) const;
+  Register lookThruSingleUseCopyChain(Register SrcReg,
+                                      const MachineRegisterInfo *MRI) const;
 
   /// Return a null-terminated list of all of the callee-saved registers on
   /// this target. The register should be in the order of desired callee-save
@@ -662,7 +661,7 @@ protected:
   }
 
   /// Custom reordering of the allocation order.
-  virtual void filterAndSortForAntiHintedRegs(
+  void filterAndSortForAntiHintedRegs(
       Register VirtReg, MutableArrayRef<MCPhysReg> CustomOrder,
       const BitVector &AntiHintedRegUnits, const MachineFunction &MF,
       const LiveRegMatrix *Matrix = nullptr,
@@ -713,15 +712,6 @@ public:
     return 0;
   }
 
-  /// Return a heuristic for the machine scheduler to compare the profitability
-  /// of increasing one register pressure set versus another.  The scheduler
-  /// will prefer increasing the register pressure of the set which returns
-  /// the largest value for this function.
-  virtual unsigned getRegPressureSetScore(const MachineFunction &MF,
-                                          unsigned PSetID) const {
-    return PSetID;
-  }
-
   /// Get the weight in units of pressure for this register class.
   virtual const RegClassWeight &getRegClassWeight(
     const TargetRegisterClass *RC) const = 0;
@@ -758,7 +748,7 @@ public:
   virtual const int *getRegUnitPressureSets(MCRegUnit RegUnit) const = 0;
 
   /// Get the scale factor of spill weight for this register class.
-  virtual float getSpillWeightScaleFactor(const TargetRegisterClass *RC) const;
+  float getSpillWeightScaleFactor(const TargetRegisterClass *RC) const;
 
   /// Returns the preferred order for allocating registers from this register
   /// class in MF. The raw order comes directly from the .td file and may
@@ -800,16 +790,6 @@ public:
                         const VirtRegMap *VRM = nullptr,
                         const LiveRegMatrix *Matrix = nullptr) const;
 
-  /// A callback to allow target a chance to update register allocation hints
-  /// when a register is "changed" (e.g. coalesced) to another register.
-  /// e.g. On ARM, some virtual registers should target register pairs,
-  /// if one of pair is coalesced to another register, the allocation hint of
-  /// the other half of the pair should be changed to point to the new register.
-  virtual void updateRegAllocHint(Register Reg, Register NewReg,
-                                  MachineFunction &MF) const {
-    // Do nothing.
-  }
-
   /// Return true if Reg overlaps one of the anti-hinted register units.
   bool isAntiHintedReg(MCPhysReg Reg,
                        const BitVector &AntiHintedRegUnits) const;
@@ -821,17 +801,6 @@ public:
       const BitVector &AntiHintedRegUnits, const MachineFunction &MF,
       const LiveRegMatrix *Matrix = nullptr,
       const RegisterClassInfo *RegClassInfo = nullptr) const;
-
-  /// Allow the target to reverse allocation order of local live ranges. This
-  /// will generally allocate shorter local live ranges first. For targets with
-  /// many registers, this could reduce regalloc compile time by a large
-  /// factor. It is disabled by default for three reasons:
-  /// (1) Top-down allocation is simpler and easier to debug for targets that
-  /// don't benefit from reversing the order.
-  /// (2) Bottom-up allocation could result in poor evicition decisions on some
-  /// targets affecting the performance of compiled code.
-  /// (3) Bottom-up allocation is no longer guaranteed to optimally color.
-  virtual bool reverseLocalAssignment() const { return false; }
 
   /// Allow the target to override the cost of using a callee-saved register for
   /// the first time. Default value of 0 means we will use a callee-saved
@@ -978,31 +947,8 @@ public:
   /// Region split has a high compile time cost especially for large live range.
   /// This method is used to decide whether or not \p VirtReg should
   /// go through this expensive splitting heuristic.
-  virtual bool shouldRegionSplitForVirtReg(const MachineFunction &MF,
-                                           const LiveInterval &VirtReg) const;
-
-  /// Last chance recoloring has a high compile time cost especially for
-  /// targets with a lot of registers.
-  /// This method is used to decide whether or not \p VirtReg should
-  /// go through this expensive heuristic.
-  /// When this target hook is hit, by returning false, there is a high
-  /// chance that the register allocation will fail altogether (usually with
-  /// "ran out of registers").
-  /// That said, this error usually points to another problem in the
-  /// optimization pipeline.
-  virtual bool
-  shouldUseLastChanceRecoloringForVirtReg(const MachineFunction &MF,
-                                          const LiveInterval &VirtReg) const {
-    return true;
-  }
-
-  /// When prioritizing live ranges in register allocation, if this hook returns
-  /// true then the AllocationPriority of the register class will be treated as
-  /// more important than whether the range is local to a basic block or global.
-  virtual bool
-  regClassPriorityTrumpsGlobalness(const MachineFunction &MF) const {
-    return false;
-  }
+  bool shouldRegionSplitForVirtReg(const MachineFunction &MF,
+                                   const LiveInterval &VirtReg) const;
 
   /// Whether the greedy allocator should drop the SlotIndexes entries of
   /// erased instructions before allocating. Lets targets opt in one at a time.
