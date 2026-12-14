@@ -19,8 +19,6 @@
 /// this pass should be combined with x86-retpoline-thunks which already has
 /// machinery to emit thunks. Until then, YAGNI.
 ///
-/// This pass is very similar to x86-lvi-ret.
-///
 //===----------------------------------------------------------------------===//
 
 #include "X86.h"

@@ -19,7 +19,6 @@
 #include "llvm/Support/CodeGen.h"
 
 struct RetpolineThunkInserter;
-struct LVIThunkInserter;
 
 namespace llvm {
 
@@ -180,12 +179,6 @@ FunctionPass *createX86WinEHUnwindV3Pass();
 /// V2/V3 passes so their decisions cannot disagree.
 bool requireWinX64UnwindV3(const MachineFunction &MF);
 
-FunctionPass *createX86LoadValueInjectionLoadHardeningLegacyPass();
-
-FunctionPass *createX86LoadValueInjectionRetHardeningLegacyPass();
-
-FunctionPass *createX86SpeculativeExecutionSideEffectSuppressionLegacyPass();
-
 FunctionPass *createX86SpeculativeLoadHardeningLegacyPass();
 
 FunctionPass *createX86ArgumentStackSlotLegacyPass();
@@ -210,14 +203,10 @@ void initializeX86FenceNonTemporalStoresLegacyPass(PassRegistry &);
 void initializeX86FixupSetCCLegacyPass(PassRegistry &);
 void initializeX86FlagsCopyLoweringLegacyPass(PassRegistry &);
 void initializeX86IndirectBranchTrackingLegacyPass(PassRegistry &);
-void initializeX86LoadValueInjectionLoadHardeningLegacyPass(PassRegistry &);
-void initializeX86LoadValueInjectionRetHardeningLegacyPass(PassRegistry &);
 void initializeX86InternalCallContractPass(PassRegistry &);
 void initializeX86OptimizeLEAsLegacyPass(PassRegistry &);
 void initializeX86PartialReductionLegacyPass(PassRegistry &);
 void initializeX86ReturnThunksLegacyPass(PassRegistry &);
-void initializeX86SpeculativeExecutionSideEffectSuppressionLegacyPass(
-    PassRegistry &);
 void initializeX86SpeculativeLoadHardeningLegacyPass(PassRegistry &);
 void initializeX86SuppressAPXForRelocationLegacyPass(PassRegistry &);
 void initializeX86WinEHUnwindV2LegacyPass(PassRegistry &);
