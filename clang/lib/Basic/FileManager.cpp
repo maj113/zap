@@ -631,12 +631,12 @@ void FileManager::noteKnownStatus(StringRef Path, bool IsDirectory,
 #ifdef _WIN32
   // FILETIME counts 100 ns ticks since 1601; time_t counts seconds since 1970.
   uint64_t Time = uint64_t(ModTime) * 10000000 + 116444736000000000;
-  file_status Status(Type, perms::all_all, 1, uint32_t(Time >> 32),
+  file_status Status(Type, perms::all_all, uint32_t(Time >> 32),
                      uint32_t(Time), uint32_t(Time >> 32), uint32_t(Time),
                      uint32_t(UID.getDevice()), uint32_t(Size >> 32),
                      uint32_t(Size), UID.getFile());
 #else
-  file_status Status(Type, perms::all_all, dev_t(UID.getDevice()), 1,
+  file_status Status(Type, perms::all_all, dev_t(UID.getDevice()),
                      ino_t(UID.getFile()), ModTime, 0, ModTime, 0, 0, 0,
                      off_t(Size));
 #endif
