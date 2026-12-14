@@ -418,10 +418,6 @@ StringRef CGDebugInfo::getFunctionName(const FunctionDecl *FD,
   return internString(GetName(FD, false, NameIsSimplified));
 }
 
-StringRef CGDebugInfo::getSelectorName(Selector S) {
-  return internString(S.getAsString());
-}
-
 StringRef CGDebugInfo::getClassName(const RecordDecl *RD,
                                     bool *NameIsSimplified) {
   if (isa<ClassTemplateSpecializationDecl>(RD)) {
@@ -2839,11 +2835,6 @@ CGDebugInfo::getOrCreatePreserveAccessInfo(QualType Ty,
   auto I = FieldIndexCache.find(Field);
   assert(I != FieldIndexCache.end() && "Missing field debug information");
   return {T, I->second};
-}
-
-llvm::DIType *CGDebugInfo::getOrCreateInterfaceType(QualType D,
-                                                    SourceLocation Loc) {
-  return getOrCreateStandaloneType(D, Loc);
 }
 
 llvm::DIType *CGDebugInfo::getOrCreateStandaloneType(QualType D,

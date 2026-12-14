@@ -871,8 +871,6 @@ public:
 
   CGPointerAuthInfo getPointerAuthInfoForPointeeType(QualType type);
 
-  CGPointerAuthInfo getPointerAuthInfoForType(QualType type);
-
   bool shouldSignPointer(const PointerAuthSchema &Schema);
   llvm::Constant *getConstantSignedPointer(llvm::Constant *Pointer,
                                            const PointerAuthSchema &Schema,
@@ -1172,18 +1170,9 @@ public:
   /// Return true iff the given type uses 'sret' when used as a return type.
   bool ReturnTypeUsesSRet(const CGFunctionInfo &FI);
 
-  /// Return true iff the given type has `inreg` set.
-  bool ReturnTypeHasInReg(const CGFunctionInfo &FI);
-
   /// Return true iff the given type uses an argument slot when 'sret' is used
   /// as a return type.
   bool ReturnSlotInterferesWithArgs(const CGFunctionInfo &FI);
-
-  /// Return true iff the given type uses 'fpret' when used as a return type.
-  bool ReturnTypeUsesFPRet(QualType ResultType);
-
-  /// Return true iff the given type uses 'fp2ret' when used as a return type.
-  bool ReturnTypeUsesFP2Ret(QualType ResultType);
 
   /// Get the LLVM attributes and calling convention to use for a particular
   /// function type.

@@ -194,10 +194,6 @@ static CGPointerAuthInfo getPointerAuthInfoForType(CodeGenModule &CGM,
   return ::getPointerAuthInfoForPointeeType(CGM, PointeeType);
 }
 
-CGPointerAuthInfo CodeGenModule::getPointerAuthInfoForType(QualType T) {
-  return ::getPointerAuthInfoForType(*this, T);
-}
-
 static std::pair<llvm::Value *, CGPointerAuthInfo>
 emitLoadOfOrigPointerRValue(CodeGenFunction &CGF, const LValue &LV,
                             SourceLocation Loc) {
