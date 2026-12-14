@@ -49,14 +49,6 @@ inline bool symbolEndsScope(SymbolKind Kind) {
   return false;
 }
 
-/// Given a symbol P for which symbolOpensScope(P) == true, return the
-/// corresponding end offset.
-LLVM_ABI uint32_t getScopeEndOffset(const CVSymbol &Symbol);
-LLVM_ABI uint32_t getScopeParentOffset(const CVSymbol &Symbol);
-
-LLVM_ABI CVSymbolArray limitSymbolArrayToScope(const CVSymbolArray &Symbols,
-                                               uint32_t ScopeBegin);
-
 } // namespace codeview
 } // namespace llvm
 

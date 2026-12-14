@@ -263,7 +263,7 @@ library LLVMDebugInfoCodeView llvm/lib/DebugInfo/CodeView/ CodeViewError CodeVie
     CVTypeVisitor DebugChecksumsSubsection DebugFrameDataSubsection DebugInlineeLinesSubsection DebugLinesSubsection
     DebugStringTableSubsection DebugSubsection DebugSubsectionRecord EnumTables GlobalTypeTableBuilder
     Line MergingTypeTableBuilder RecordName RecordSerialization SimpleTypeSerializer
-    SymbolRecordHelpers SymbolRecordMapping SymbolSerializer TypeIndex TypeIndexDiscovery TypeHashing
+    SymbolRecordMapping SymbolSerializer TypeIndex TypeIndexDiscovery TypeHashing
     TypeRecordMapping TypeStreamMerger TypeTableCollection
     INCLUDES llvm/lib/DebugInfo/CodeView FLAGS linux:-Werror=global-constructors linux:-Wno-global-constructors
 library LLVMCFGuard llvm/lib/Transforms/CFGuard/ CFGuard
