@@ -743,34 +743,6 @@ multiclass LibmLibcallImpls<string libcall_basename = !toupper(NAME),
                               !subst("<typesuffix>", "l", rtbasename)>;
 }
 
-// Objective-C calls
-def OBJC_AUTORELEASE : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_AUTORELEASEPOOLPOP : RuntimeLibcall<Void, [Ptr]>;
-def OBJC_AUTORELEASEPOOLPUSH : RuntimeLibcall<Ptr, []>;
-def OBJC_AUTORELEASERETURNVALUE : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_COPYWEAK : RuntimeLibcall<Void, [Ptr, Ptr]>;
-def OBJC_DESTROYWEAK : RuntimeLibcall<Void, [Ptr]>;
-def OBJC_INITWEAK : RuntimeLibcall<Ptr, [Ptr, Ptr]>;
-def OBJC_LOADWEAK : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_LOADWEAKRETAINED : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_MOVEWEAK : RuntimeLibcall<Void, [Ptr, Ptr]>;
-def OBJC_RELEASE : RuntimeLibcall<Void, [Ptr]>;
-def OBJC_RETAIN : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_RETAINAUTORELEASE : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_RETAINAUTORELEASERETURNVALUE : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_RETAINAUTORELEASEDRETURNVALUE : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_CLAIMAUTORELEASEDRETURNVALUE : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_RETAINBLOCK : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_STORESTRONG : RuntimeLibcall<Void, [Ptr, Ptr]>;
-def OBJC_STOREWEAK : RuntimeLibcall<Ptr, [Ptr, Ptr]>;
-def OBJC_UNSAFECLAIMAUTORELEASEDRETURNVALUE : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_RETAINEDOBJECT : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_UNRETAINEDOBJECT : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_UNRETAINEDPOINTER : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_RETAIN_AUTORELEASE : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_SYNC_ENTER : RuntimeLibcall<Int, [Ptr]>;
-def OBJC_SYNC_EXIT : RuntimeLibcall<Int, [Ptr]>;
-
 def ABORT : RuntimeLibcall<Void, []>;
 def ABS : RuntimeLibcall<Int, [Int]>;
 def ACCESS : RuntimeLibcall<Int, [Ptr, Int]>;
@@ -2093,37 +2065,6 @@ def DarwinLibc : LibcallLibrary<"libc",
        DarwinMemsetPattern, MacOSUnlockedIO)> {
   let Pred = isOSDarwin;
 }
-
-//===----------------------------------------------------------------------===//
-// Objective-C Runtime Libcalls
-//===----------------------------------------------------------------------===//
-
-def objc_autorelease : RuntimeLibcallImpl<OBJC_AUTORELEASE>;
-def objc_autoreleasePoolPop : RuntimeLibcallImpl<OBJC_AUTORELEASEPOOLPOP>;
-def objc_autoreleasePoolPush : RuntimeLibcallImpl<OBJC_AUTORELEASEPOOLPUSH>;
-def objc_autoreleaseReturnValue : RuntimeLibcallImpl<OBJC_AUTORELEASERETURNVALUE>;
-def objc_copyWeak : RuntimeLibcallImpl<OBJC_COPYWEAK>;
-def objc_destroyWeak : RuntimeLibcallImpl<OBJC_DESTROYWEAK>;
-def objc_initWeak : RuntimeLibcallImpl<OBJC_INITWEAK>;
-def objc_loadWeak : RuntimeLibcallImpl<OBJC_LOADWEAK>;
-def objc_loadWeakRetained : RuntimeLibcallImpl<OBJC_LOADWEAKRETAINED>;
-def objc_moveWeak : RuntimeLibcallImpl<OBJC_MOVEWEAK>;
-def objc_release : RuntimeLibcallImpl<OBJC_RELEASE>;
-def objc_retain : RuntimeLibcallImpl<OBJC_RETAIN>;
-def objc_retainAutorelease : RuntimeLibcallImpl<OBJC_RETAINAUTORELEASE>;
-def objc_retainAutoreleaseReturnValue : RuntimeLibcallImpl<OBJC_RETAINAUTORELEASERETURNVALUE>;
-def objc_retainAutoreleasedReturnValue : RuntimeLibcallImpl<OBJC_RETAINAUTORELEASEDRETURNVALUE>;
-def objc_claimAutoreleasedReturnValue : RuntimeLibcallImpl<OBJC_CLAIMAUTORELEASEDRETURNVALUE>;
-def objc_retainBlock : RuntimeLibcallImpl<OBJC_RETAINBLOCK>;
-def objc_storeStrong : RuntimeLibcallImpl<OBJC_STORESTRONG>;
-def objc_storeWeak : RuntimeLibcallImpl<OBJC_STOREWEAK>;
-def objc_unsafeClaimAutoreleasedReturnValue : RuntimeLibcallImpl<OBJC_UNSAFECLAIMAUTORELEASEDRETURNVALUE>;
-def objc_retainedObject : RuntimeLibcallImpl<OBJC_RETAINEDOBJECT>;
-def objc_unretainedObject : RuntimeLibcallImpl<OBJC_UNRETAINEDOBJECT>;
-def objc_unretainedPointer : RuntimeLibcallImpl<OBJC_UNRETAINEDPOINTER>;
-def objc_retain_autorelease : RuntimeLibcallImpl<OBJC_RETAIN_AUTORELEASE>;
-def objc_sync_enter : RuntimeLibcallImpl<OBJC_SYNC_ENTER>;
-def objc_sync_exit : RuntimeLibcallImpl<OBJC_SYNC_EXIT>;
 
 //===----------------------------------------------------------------------===//
 // AArch64 Runtime Libcalls

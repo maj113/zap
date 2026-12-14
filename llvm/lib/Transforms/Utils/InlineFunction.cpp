@@ -907,12 +907,10 @@ static void PropagateOperandBundles(Function::iterator InlinedBB,
     // Skip call sites which already have a "funclet" bundle.
     if (I->getOperandBundle(LLVMContext::OB_funclet))
       continue;
-    // Skip call sites which are nounwind intrinsics (as long as they don't
-    // lower into regular function calls in the course of IR transformations).
+    // Skip call sites which are nounwind intrinsics.
     auto *CalledFn =
         dyn_cast<Function>(I->getCalledOperand()->stripPointerCasts());
-    if (CalledFn && CalledFn->isIntrinsic() && I->doesNotThrow() &&
-        !IntrinsicInst::mayLowerToFunctionCall(CalledFn->getIntrinsicID()))
+    if (CalledFn && CalledFn->isIntrinsic() && I->doesNotThrow())
       continue;
 
     SmallVector<OperandBundleDef, 1> OpBundles;
@@ -2019,8 +2017,6 @@ llvm::InlineResult llvm::CanInlineCallSite(const CallBase &CB,
         continue;
       // ... and "funclet" operand bundles.
       if (Tag == LLVMContext::OB_funclet)
-        continue;
-      if (Tag == LLVMContext::OB_clang_arc_attachedcall)
         continue;
       if (Tag == LLVMContext::OB_kcfi)
         continue;

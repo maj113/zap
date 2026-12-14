@@ -38,14 +38,8 @@ static StringRef knownBundleName(unsigned BundleTagID) {
     return "deopt";
   case LLVMContext::OB_funclet:
     return "funclet";
-  case LLVMContext::OB_gc_transition:
-    return "gc-transition";
   case LLVMContext::OB_cfguardtarget:
     return "cfguardtarget";
-  case LLVMContext::OB_gc_live:
-    return "gc-live";
-  case LLVMContext::OB_clang_arc_attachedcall:
-    return "clang.arc.attachedcall";
   case LLVMContext::OB_ptrauth:
     return "ptrauth";
   case LLVMContext::OB_kcfi:

@@ -3862,15 +3862,10 @@ CodeGenFunction::getBundlesForFunclet(llvm::Value *Callee) {
   if (!CurrentFuncletPad)
     return (SmallVector<llvm::OperandBundleDef, 1>());
 
-  // Skip intrinsics which cannot throw (as long as they don't lower into
-  // regular function calls in the course of IR transformations).
-  if (auto *CalleeFn = dyn_cast<llvm::Function>(Callee->stripPointerCasts())) {
-    if (CalleeFn->isIntrinsic() && CalleeFn->doesNotThrow()) {
-      auto IID = CalleeFn->getIntrinsicID();
-      if (!llvm::IntrinsicInst::mayLowerToFunctionCall(IID))
-        return (SmallVector<llvm::OperandBundleDef, 1>());
-    }
-  }
+  // Skip intrinsics which cannot throw.
+  if (auto *CalleeFn = dyn_cast<llvm::Function>(Callee->stripPointerCasts()))
+    if (CalleeFn->isIntrinsic() && CalleeFn->doesNotThrow())
+      return (SmallVector<llvm::OperandBundleDef, 1>());
 
   SmallVector<llvm::OperandBundleDef, 1> BundleList;
   BundleList.emplace_back("funclet", CurrentFuncletPad);
