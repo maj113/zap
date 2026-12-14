@@ -494,7 +494,7 @@ bool llvm::wouldInstructionBeTriviallyDead(const Instruction *I,
 /// instructions were deleted.
 bool llvm::RecursivelyDeleteTriviallyDeadInstructions(
     Value *V, const TargetLibraryInfo *TLI, MemorySSAUpdater *MSSAU,
-    std::function<void(Value *)> AboutToDeleteCallback) {
+    function_ref<void(Value *)> AboutToDeleteCallback) {
   Instruction *I = dyn_cast<Instruction>(V);
   if (!I || !isInstructionTriviallyDead(I, TLI))
     return false;
@@ -510,7 +510,7 @@ bool llvm::RecursivelyDeleteTriviallyDeadInstructions(
 bool llvm::RecursivelyDeleteTriviallyDeadInstructionsPermissive(
     SmallVectorImpl<WeakTrackingVH> &DeadInsts, const TargetLibraryInfo *TLI,
     MemorySSAUpdater *MSSAU,
-    std::function<void(Value *)> AboutToDeleteCallback) {
+    function_ref<void(Value *)> AboutToDeleteCallback) {
   unsigned S = 0, E = DeadInsts.size(), Alive = 0;
   for (; S != E; ++S) {
     auto *I = dyn_cast_or_null<Instruction>(DeadInsts[S]);
@@ -529,7 +529,7 @@ bool llvm::RecursivelyDeleteTriviallyDeadInstructionsPermissive(
 void llvm::RecursivelyDeleteTriviallyDeadInstructions(
     SmallVectorImpl<WeakTrackingVH> &DeadInsts, const TargetLibraryInfo *TLI,
     MemorySSAUpdater *MSSAU,
-    std::function<void(Value *)> AboutToDeleteCallback) {
+    function_ref<void(Value *)> AboutToDeleteCallback) {
   // Process the dead instruction list until empty.
   while (!DeadInsts.empty()) {
     Value *V = DeadInsts.pop_back_val();
