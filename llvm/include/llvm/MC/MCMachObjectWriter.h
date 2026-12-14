@@ -138,11 +138,11 @@ private:
         : Sym(Sym), MRE(MRE) {}
   };
 
-  DenseMap<const MCSection *, std::vector<RelAndSymbol>> Relocations;
-  std::vector<IndirectSymbolData> IndirectSymbols;
+  DenseMap<const MCSection *, SmallVector<RelAndSymbol, 0>> Relocations;
+  SmallVector<IndirectSymbolData, 0> IndirectSymbols;
   DenseMap<const MCSection *, unsigned> IndirectSymBase;
 
-  std::vector<DataRegionData> DataRegions;
+  SmallVector<DataRegionData, 0> DataRegions;
 
   DenseMap<const MCSection *, uint64_t> SectionAddress;
 
@@ -155,9 +155,9 @@ private:
   /// @{
 
   StringTableBuilder StringTable;
-  std::vector<MachSymbolData> LocalSymbolData;
-  std::vector<MachSymbolData> ExternalSymbolData;
-  std::vector<MachSymbolData> UndefinedSymbolData;
+  SmallVector<MachSymbolData, 0> LocalSymbolData;
+  SmallVector<MachSymbolData, 0> ExternalSymbolData;
+  SmallVector<MachSymbolData, 0> UndefinedSymbolData;
 
   /// @}
 
@@ -195,10 +195,10 @@ public:
   /// \name Utility Methods
   /// @{
 
-  std::vector<IndirectSymbolData> &getIndirectSymbols() {
+  SmallVectorImpl<IndirectSymbolData> &getIndirectSymbols() {
     return IndirectSymbols;
   }
-  std::vector<DataRegionData> &getDataRegions() { return DataRegions; }
+  SmallVectorImpl<DataRegionData> &getDataRegions() { return DataRegions; }
   const llvm::SmallVectorImpl<MCSection *> &getSectionOrder() const {
     return SectionOrder;
   }
@@ -333,9 +333,9 @@ public:
 
   /// Compute the symbol table data.
   void computeSymbolTable(MCAssembler &Asm,
-                          std::vector<MachSymbolData> &LocalSymbolData,
-                          std::vector<MachSymbolData> &ExternalSymbolData,
-                          std::vector<MachSymbolData> &UndefinedSymbolData);
+                          SmallVectorImpl<MachSymbolData> &LocalSymbolData,
+                          SmallVectorImpl<MachSymbolData> &ExternalSymbolData,
+                          SmallVectorImpl<MachSymbolData> &UndefinedSymbolData);
 
   void computeSectionAddresses(const MCAssembler &Asm);
 
