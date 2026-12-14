@@ -172,7 +172,7 @@ class FileManager : public RefCountedBase<FileManager> {
   llvm::ErrorOr<FileEntryRef> getFileRefImpl(StringRef Filename, bool OpenFile,
                                              bool CacheFailure, bool IsText);
 
-  /// Implementation for getDirectoryRef and getOptionalDirectoryRef. Uses
+  /// Implementation for getOptionalDirectoryRef. Uses
   /// \c ErrorOr for efficiency when an error will be ignored.
   llvm::ErrorOr<DirectoryEntryRef> getDirectoryRefImpl(StringRef DirName,
                                                        bool CacheFailure);
@@ -191,28 +191,11 @@ public:
               IntrusiveRefCntPtr<llvm::vfs::FileSystem> FS);
   ~FileManager();
 
-  /// Returns the number of unique real file entries cached by the file manager.
-  size_t getNumUniqueRealFiles() const { return UniqueRealFiles.size(); }
-
-  /// Lookup, cache, and verify the specified directory (real or
-  /// virtual).
+  /// Lookup, cache, and verify the specified directory (real or virtual), or
+  /// get nothing, without doing anything else, if it does not exist.
   ///
-  /// This returns a \c std::error_code if there was an error reading the
-  /// directory. On success, returns the reference to the directory entry
-  /// together with the exact path that was used to access a file by a
-  /// particular call to getDirectoryRef.
-  ///
-  /// \param CacheFailure If true and the file does not exist, we'll cache
-  /// the failure to find this file.
-  llvm::Expected<DirectoryEntryRef> getDirectoryRef(StringRef DirName,
-                                                    bool CacheFailure = true) {
-    auto Ref = getDirectoryRefImpl(DirName, CacheFailure);
-    if (Ref)
-      return *Ref;
-    return llvm::createFileError(DirName, Ref.getError());
-  }
-
-  /// Get a \c DirectoryEntryRef if it exists, without doing anything on error.
+  /// \param CacheFailure If true and the directory does not exist, we'll cache
+  /// the failure to find it.
   OptionalDirectoryEntryRef getOptionalDirectoryRef(StringRef DirName,
                                                     bool CacheFailure = true) {
     if (auto Ref = getDirectoryRefImpl(DirName, CacheFailure))
