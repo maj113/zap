@@ -51,8 +51,6 @@ namespace N86 {
 }
 
 namespace X86_MC {
-std::string ParseX86Triple(const Triple &TT);
-
 void initLLVMToSEHAndCVRegMapping(MCRegisterInfo *MRI);
 
 /// \param Op operand # of the memory operand.
@@ -87,7 +85,7 @@ void emitInstruction(MCObjectStreamer &, const MCInst &Inst,
 
 void emitPrefix(MCCodeEmitter &MCE, const MCInst &MI, SmallVectorImpl<char> &CB,
                 const MCSubtargetInfo &STI);
-}
+} // namespace X86_MC
 
 MCCodeEmitter *createX86MCCodeEmitter(const MCInstrInfo &MCII,
                                       MCContext &Ctx);

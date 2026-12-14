@@ -14,6 +14,7 @@
 #include "MCTargetDesc/X86BaseInfo.h"
 #include "X86MacroFusion.h"
 #include "X86TargetMachine.h"
+#include "llvm/ADT/SmallString.h"
 #include "llvm/CodeGen/ScheduleDAGMutation.h"
 #include "llvm/IR/Attributes.h"
 #include "llvm/IR/ConstantRange.h"
@@ -185,11 +186,12 @@ void X86Subtarget::initSubtargetFeatures(StringRef CPU, StringRef TuneCPU,
   if (TuneCPU.empty())
     TuneCPU = "i586"; // FIXME: "generic" is more modern than llc tests expect.
 
-  std::string FullFS = X86_MC::ParseX86Triple(TargetTriple);
-  assert(!FullFS.empty() && "Failed to parse X86 triple");
-
-  if (!FS.empty())
-    FullFS = (Twine(FullFS) + "," + FS).str();
+  // SSE2 is on by default in 64-bit mode, but can be turned off explicitly.
+  SmallString<256> FullFS("+sse2");
+  if (!FS.empty()) {
+    FullFS += ',';
+    FullFS += FS;
+  }
 
   // Parse features string and set the CPU.
   ParseSubtargetFeatures(CPU, TuneCPU, FullFS);
