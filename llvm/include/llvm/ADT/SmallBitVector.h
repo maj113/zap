@@ -16,13 +16,12 @@
 
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/iterator_range.h"
+#include "llvm/ADT/Algorithms.h"
 #include "llvm/Support/MathExtras.h"
-#include <algorithm>
 #include <cassert>
 #include <climits>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <utility>
 
 namespace llvm {
@@ -373,8 +372,7 @@ public:
 
   SmallBitVector &set(unsigned Idx) {
     if (isSmall()) {
-      assert(Idx <= static_cast<unsigned>(
-                        std::numeric_limits<uintptr_t>::digits) &&
+      assert(Idx <= static_cast<unsigned>(IntegerDigits<uintptr_t>) &&
              "undefined behavior");
       setSmallBits(getSmallBits() | (uintptr_t(1) << Idx));
     }
@@ -512,7 +510,7 @@ public:
     if (!isSmall() && !RHS.isSmall())
       return getPointer()->anyCommon(*RHS.getPointer());
 
-    for (unsigned i = 0, e = std::min(size(), RHS.size()); i != e; ++i)
+    for (unsigned i = 0, e = detail::minOf(size(), RHS.size()); i != e; ++i)
       if (test(i) && RHS.test(i))
         return true;
     return false;
@@ -542,14 +540,14 @@ public:
   // Intersection, union, disjoint union.
   // FIXME BitVector::operator&= does not resize the LHS but this does
   SmallBitVector &operator&=(const SmallBitVector &RHS) {
-    resize(std::max(size(), RHS.size()));
+    resize(detail::maxOf(size(), RHS.size()));
     if (isSmall() && RHS.isSmall())
       setSmallBits(getSmallBits() & RHS.getSmallBits());
     else if (!isSmall() && !RHS.isSmall())
       getPointer()->operator&=(*RHS.getPointer());
     else {
       size_type I, E;
-      for (I = 0, E = std::min(size(), RHS.size()); I != E; ++I)
+      for (I = 0, E = detail::minOf(size(), RHS.size()); I != E; ++I)
         (*this)[I] = test(I) && RHS.test(I);
       for (E = size(); I != E; ++I)
         reset(I);
@@ -564,7 +562,7 @@ public:
     else if (!isSmall() && !RHS.isSmall())
       getPointer()->reset(*RHS.getPointer());
     else
-      for (unsigned i = 0, e = std::min(size(), RHS.size()); i != e; ++i)
+      for (unsigned i = 0, e = detail::minOf(size(), RHS.size()); i != e; ++i)
         if (RHS.test(i))
           reset(i);
 
@@ -580,7 +578,7 @@ public:
       return getPointer()->test(*RHS.getPointer());
 
     unsigned i, e;
-    for (i = 0, e = std::min(size(), RHS.size()); i != e; ++i)
+    for (i = 0, e = detail::minOf(size(), RHS.size()); i != e; ++i)
       if (test(i) && !RHS.test(i))
         return true;
 
@@ -595,7 +593,7 @@ public:
   bool subsetOf(const SmallBitVector &RHS) const { return !test(RHS); }
 
   SmallBitVector &operator|=(const SmallBitVector &RHS) {
-    resize(std::max(size(), RHS.size()));
+    resize(detail::maxOf(size(), RHS.size()));
     if (isSmall() && RHS.isSmall())
       setSmallBits(getSmallBits() | RHS.getSmallBits());
     else if (!isSmall() && !RHS.isSmall())
@@ -608,7 +606,7 @@ public:
   }
 
   SmallBitVector &operator^=(const SmallBitVector &RHS) {
-    resize(std::max(size(), RHS.size()));
+    resize(detail::maxOf(size(), RHS.size()));
     if (isSmall() && RHS.isSmall())
       setSmallBits(getSmallBits() ^ RHS.getSmallBits());
     else if (!isSmall() && !RHS.isSmall())

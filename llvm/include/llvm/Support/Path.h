@@ -19,7 +19,7 @@
 #include "llvm/ADT/iterator.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/DataTypes.h"
-#include <iterator>
+#include "llvm/Support/Freestanding.h"
 
 namespace llvm {
 namespace sys {
