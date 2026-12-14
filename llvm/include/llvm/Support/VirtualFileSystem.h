@@ -15,7 +15,6 @@
 #define LLVM_SUPPORT_VIRTUALFILESYSTEM_H
 
 #include "llvm/ADT/IntrusiveRefCntPtr.h"
-#include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Chrono.h"
@@ -28,7 +27,6 @@
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/VirtualFileSystemFwd.h"
-#include <atomic>
 #include <cassert>
 #include <cstdint>
 #include <ctime>
@@ -37,7 +35,6 @@
 #include <string>
 #include <system_error>
 #include <utility>
-#include <vector>
 
 namespace llvm {
 
@@ -192,53 +189,6 @@ public:
   }
 };
 
-namespace detail {
-
-/// Keeps state for the recursive_directory_iterator.
-struct RecDirIterState {
-  std::vector<directory_iterator> Stack;
-  bool HasNoPushRequest = false;
-};
-
-} // end namespace detail
-
-/// An input iterator over the recursive contents of a virtual path,
-/// similar to llvm::sys::fs::recursive_directory_iterator.
-class recursive_directory_iterator {
-  FileSystem *FS;
-  std::shared_ptr<detail::RecDirIterState>
-      State; // Input iterator semantics on copy.
-
-public:
-  LLVM_ABI recursive_directory_iterator(FileSystem &FS, const Twine &Path,
-                                        std::error_code &EC);
-
-  /// Construct an 'end' iterator.
-  recursive_directory_iterator() = default;
-
-  /// Equivalent to operator++, with an error code.
-  LLVM_ABI recursive_directory_iterator &increment(std::error_code &EC);
-
-  const directory_entry &operator*() const { return *State->Stack.back(); }
-  const directory_entry *operator->() const { return &*State->Stack.back(); }
-
-  bool operator==(const recursive_directory_iterator &Other) const {
-    return State == Other.State; // identity
-  }
-  bool operator!=(const recursive_directory_iterator &RHS) const {
-    return !(*this == RHS);
-  }
-
-  /// Gets the current level. Starting path is at level 0.
-  int level() const {
-    assert(!State->Stack.empty() &&
-           "Cannot get level without any iteration state");
-    return State->Stack.size() - 1;
-  }
-
-  void no_push() { State->HasNoPushRequest = true; }
-};
-
 /// The virtual file system interface.
 class LLVM_ABI FileSystem : public llvm::ThreadSafeRefCountedBase<FileSystem>,
                             public RTTIExtends<FileSystem, RTTIRoot> {
@@ -290,22 +240,9 @@ public:
   virtual std::error_code getRealPath(const Twine &Path,
                                       SmallVectorImpl<char> &Output);
 
-  /// Collect the paths in the real file system that contribute to a potentially
-  /// virtual directory when iterated via \a dir_begin. This can be used for
-  /// directory watching.
-  ///
-  /// Only paths that are OS-level visible are returned, so in memory and other
-  /// such entirely virtual filesystems contribute no paths.
-  virtual void
-  getDirectoryContentRealSources(const Twine &Dir,
-                                 SmallVectorImpl<std::string> &Out) {}
-
   /// Check whether \p Path exists. By default this uses \c status(), but
   /// filesystems may provide a more efficient implementation if available.
   virtual bool exists(const Twine &Path);
-
-  /// Is the file mounted on a local filesystem?
-  virtual std::error_code isLocal(const Twine &Path, bool &Result);
 
   /// Make \a Path an absolute path.
   ///
@@ -319,35 +256,6 @@ public:
   /// \returns success if \a path has been made absolute, otherwise a
   ///          platform-specific error_code.
   virtual std::error_code makeAbsolute(SmallVectorImpl<char> &Path) const;
-
-  enum class PrintType { Summary, Contents, RecursiveContents };
-  void print(raw_ostream &OS, PrintType Type = PrintType::Contents,
-             unsigned IndentLevel = 0) const {
-    printImpl(OS, Type, IndentLevel);
-  }
-
-  using VisitCallbackTy = llvm::function_ref<void(FileSystem &)>;
-  virtual void visitChildFileSystems(VisitCallbackTy Callback) {}
-  void visit(VisitCallbackTy Callback) {
-    Callback(*this);
-    visitChildFileSystems(Callback);
-  }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  LLVM_DUMP_METHOD void dump() const;
-#endif
-
-protected:
-  virtual void printImpl(raw_ostream &OS, PrintType Type,
-                         unsigned IndentLevel) const {
-    printIndent(OS, IndentLevel);
-    OS << "FileSystem\n";
-  }
-
-  void printIndent(raw_ostream &OS, unsigned IndentLevel) const {
-    for (unsigned i = 0; i < IndentLevel; ++i)
-      OS << "  ";
-  }
 };
 
 /// Gets an \p vfs::FileSystem for the 'real' file system, as seen by
@@ -364,156 +272,52 @@ LLVM_ABI IntrusiveRefCntPtr<FileSystem> getRealFileSystem();
 LLVM_ABI ErrorOr<std::unique_ptr<File>>
 openRealFileForRead(StringRef RealName, const Status &Known, bool IsText);
 
-/// By default, this delegates all calls to the underlying file system. This
-/// is useful when derived file systems want to override some calls and still
-/// proxy other calls.
-class LLVM_ABI ProxyFileSystem
-    : public RTTIExtends<ProxyFileSystem, FileSystem> {
+/// File system that counts the calls to the underlying file system that
+/// -print-stats reports, passing them all through.
+class LLVM_ABI TracingFileSystem
+    : public RTTIExtends<TracingFileSystem, FileSystem> {
+  IntrusiveRefCntPtr<FileSystem> FS;
+
 public:
   static const char ID;
-  explicit ProxyFileSystem(IntrusiveRefCntPtr<FileSystem> FS)
+
+  std::size_t NumStatusCalls = 0;
+  std::size_t NumOpenFileForReadCalls = 0;
+  std::size_t NumDirBeginCalls = 0;
+  std::size_t NumGetRealPathCalls = 0;
+  std::size_t NumExistsCalls = 0;
+
+  explicit TracingFileSystem(IntrusiveRefCntPtr<FileSystem> FS)
       : FS(std::move(FS)) {}
 
-  llvm::ErrorOr<Status> status(const Twine &Path) override {
+  ErrorOr<Status> status(const Twine &Path) override {
+    ++NumStatusCalls;
     return FS->status(Path);
   }
-  bool exists(const Twine &Path) override { return FS->exists(Path); }
-  llvm::ErrorOr<std::unique_ptr<File>>
-  openFileForRead(const Twine &Path) override {
+  ErrorOr<std::unique_ptr<File>> openFileForRead(const Twine &Path) override {
+    ++NumOpenFileForReadCalls;
     return FS->openFileForRead(Path);
   }
   directory_iterator dir_begin(const Twine &Dir, std::error_code &EC) override {
+    ++NumDirBeginCalls;
     return FS->dir_begin(Dir, EC);
   }
-  llvm::ErrorOr<std::string> getCurrentWorkingDirectory() const override {
+  std::error_code getRealPath(const Twine &Path,
+                              SmallVectorImpl<char> &Output) override {
+    ++NumGetRealPathCalls;
+    return FS->getRealPath(Path, Output);
+  }
+  bool exists(const Twine &Path) override {
+    ++NumExistsCalls;
+    return FS->exists(Path);
+  }
+  ErrorOr<std::string> getCurrentWorkingDirectory() const override {
     return FS->getCurrentWorkingDirectory();
   }
   std::error_code setCurrentWorkingDirectory(const Twine &Path) override {
     return FS->setCurrentWorkingDirectory(Path);
   }
-  std::error_code getRealPath(const Twine &Path,
-                              SmallVectorImpl<char> &Output) override {
-    return FS->getRealPath(Path, Output);
-  }
-  void
-  getDirectoryContentRealSources(const Twine &Dir,
-                                 SmallVectorImpl<std::string> &Out) override {
-    return FS->getDirectoryContentRealSources(Dir, Out);
-  }
-  std::error_code isLocal(const Twine &Path, bool &Result) override {
-    return FS->isLocal(Path, Result);
-  }
-
-protected:
-  FileSystem &getUnderlyingFS() const { return *FS; }
-  void visitChildFileSystems(VisitCallbackTy Callback) override {
-    if (FS) {
-      Callback(*FS);
-      FS->visitChildFileSystems(Callback);
-    }
-  }
-
-private:
-  IntrusiveRefCntPtr<FileSystem> FS;
-
-  void anchor() override;
 };
-
-/// File system that tracks the number of calls to the underlying file system.
-/// This is particularly useful when wrapped around \c RealFileSystem to add
-/// lightweight tracking of expensive syscalls.
-///
-/// Templated on the counter type so callers can choose between non-atomic
-/// counters (suitable for single-threaded tracing) and atomic counters
-/// (suitable for tracing under concurrent access). Use the
-/// \c TracingFileSystem and \c AtomicTracingFileSystem aliases below.
-template <typename CounterT>
-class TracingFileSystemImpl
-    : public llvm::RTTIExtends<TracingFileSystemImpl<CounterT>,
-                               ProxyFileSystem> {
-public:
-  inline static const char ID = 0;
-
-  CounterT NumStatusCalls = 0;
-  CounterT NumOpenFileForReadCalls = 0;
-  CounterT NumDirBeginCalls = 0;
-  CounterT NumGetRealPathCalls = 0;
-  CounterT NumExistsCalls = 0;
-  CounterT NumIsLocalCalls = 0;
-
-  TracingFileSystemImpl(llvm::IntrusiveRefCntPtr<llvm::vfs::FileSystem> FS)
-      : llvm::RTTIExtends<TracingFileSystemImpl<CounterT>, ProxyFileSystem>(
-            std::move(FS)) {}
-
-  ErrorOr<Status> status(const Twine &Path) override {
-    ++NumStatusCalls;
-    return ProxyFileSystem::status(Path);
-  }
-
-  ErrorOr<std::unique_ptr<File>> openFileForRead(const Twine &Path) override {
-    ++NumOpenFileForReadCalls;
-    return ProxyFileSystem::openFileForRead(Path);
-  }
-
-  directory_iterator dir_begin(const Twine &Dir, std::error_code &EC) override {
-    ++NumDirBeginCalls;
-    return ProxyFileSystem::dir_begin(Dir, EC);
-  }
-
-  std::error_code getRealPath(const Twine &Path,
-                              SmallVectorImpl<char> &Output) override {
-    ++NumGetRealPathCalls;
-    return ProxyFileSystem::getRealPath(Path, Output);
-  }
-
-  bool exists(const Twine &Path) override {
-    ++NumExistsCalls;
-    return ProxyFileSystem::exists(Path);
-  }
-
-  std::error_code isLocal(const Twine &Path, bool &Result) override {
-    ++NumIsLocalCalls;
-    return ProxyFileSystem::isLocal(Path, Result);
-  }
-
-protected:
-  void printImpl(raw_ostream &OS, FileSystem::PrintType Type,
-                 unsigned IndentLevel) const override {
-    FileSystem::printIndent(OS, IndentLevel);
-    OS << "TracingFileSystem\n";
-    if (Type == FileSystem::PrintType::Summary)
-      return;
-
-    FileSystem::printIndent(OS, IndentLevel);
-    OS << "NumStatusCalls=" << static_cast<std::size_t>(NumStatusCalls) << "\n";
-    FileSystem::printIndent(OS, IndentLevel);
-    OS << "NumOpenFileForReadCalls="
-       << static_cast<std::size_t>(NumOpenFileForReadCalls) << "\n";
-    FileSystem::printIndent(OS, IndentLevel);
-    OS << "NumDirBeginCalls=" << static_cast<std::size_t>(NumDirBeginCalls)
-       << "\n";
-    FileSystem::printIndent(OS, IndentLevel);
-    OS << "NumGetRealPathCalls="
-       << static_cast<std::size_t>(NumGetRealPathCalls) << "\n";
-    FileSystem::printIndent(OS, IndentLevel);
-    OS << "NumExistsCalls=" << static_cast<std::size_t>(NumExistsCalls) << "\n";
-    FileSystem::printIndent(OS, IndentLevel);
-    OS << "NumIsLocalCalls=" << static_cast<std::size_t>(NumIsLocalCalls)
-       << "\n";
-
-    if (Type == FileSystem::PrintType::Contents)
-      Type = FileSystem::PrintType::Summary;
-    this->getUnderlyingFS().print(OS, Type, IndentLevel + 1);
-  }
-};
-
-/// Single-threaded tracing filesystem. Counters are plain \c std::size_t and
-/// must not be incremented concurrently.
-using TracingFileSystem = TracingFileSystemImpl<std::size_t>;
-
-/// Concurrent-safe tracing filesystem. Counters are \c std::atomic<std::size_t>
-/// so the proxy can be shared across threads.
-using AtomicTracingFileSystem = TracingFileSystemImpl<std::atomic<std::size_t>>;
 
 } // namespace vfs
 } // namespace llvm
