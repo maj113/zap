@@ -365,9 +365,14 @@ void ConcurrentIRAccess::addUse(Value &V, Use &U) {
 void ConcurrentIRAccess::removeUse(Use &U) {
   ConcurrentIRPhase::Impl &I = impl();
   Value &V = *U.Val;
-  if (!I.isShared(V))
-    return U.unlinkFromList();
+  if (!I.isShared(V)) {
+    if (U.Prev)
+      U.unlinkFromList();
+    return;
+  }
   std::lock_guard<std::mutex> Lock(I.UseLock);
+  if (!U.Prev)
+    return;
   ConcurrentIRPhase::Impl::ValueState &S = I.state(V);
   S.push({nextKey(), U.getUser(), &U, false});
   I.UseKeys.erase(&U);
@@ -379,10 +384,13 @@ void ConcurrentIRAccess::swapUses(Use &A, Use &B) {
   bool SharedA = A.Val && I.isShared(*A.Val);
   bool SharedB = B.Val && I.isShared(*B.Val);
   if (!SharedA && !SharedB)
-    return;
+    return A.swapLinks(B);
+  // The swap relinks the neighbours in a shared value's list, so it happens
+  // under the lock like every other change of that list. Each use takes the
+  // key of the place it moves to.
   std::lock_guard<std::mutex> Lock(I.UseLock);
-  // The caller swaps the uses' places in their lists: each use takes the key
-  // of the place it moves to.
+  Value *ValA = A.Val, *ValB = B.Val;
+  A.swapLinks(B);
   auto KA = I.UseKeys.find(&A), KB = I.UseKeys.find(&B);
   std::optional<uint64_t> KeyA, KeyB;
   if (KA != I.UseKeys.end())
@@ -399,12 +407,12 @@ void ConcurrentIRAccess::swapUses(Use &A, Use &B) {
   if (A.getUser() == B.getUser())
     return;
   if (SharedA) {
-    auto &S = I.state(*A.Val);
+    auto &S = I.state(*ValA);
     S.push({nextKey(), A.getUser(), &A, false});
     S.push({nextKey(), B.getUser(), &B, true});
   }
   if (SharedB) {
-    auto &S = I.state(*B.Val);
+    auto &S = I.state(*ValB);
     S.push({nextKey(), B.getUser(), &B, false});
     S.push({nextKey(), A.getUser(), &A, true});
   }
