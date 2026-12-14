@@ -11,7 +11,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "lld/Common/Version.h"
-#include "VCSVersion.inc"
 #include "llvm/Support/VCSRevision.h"
 #include <string>
 
