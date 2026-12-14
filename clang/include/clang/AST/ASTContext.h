@@ -1864,10 +1864,6 @@ public:
 
   void getLegacyIntegralTypeEncoding(QualType &t) const;
 
-  /// Put the string version of the type qualifiers \p QT into \p S.
-  void getObjCEncodingForTypeQualifier(Decl::ObjCDeclQualifier QT,
-                                       std::string &S) const;
-
   /// Return the encoded type for this block declaration.
   std::string getObjCEncodingForBlock(const BlockExpr *blockExpr) const;
 
@@ -3000,12 +2996,11 @@ OPT_LIST(V)
                                        bool includeVBases = true,
                                        QualType *NotEncodedT=nullptr) const;
 
-public:
-  // Adds the encoding of a method parameter or return type.
-  void getObjCEncodingForMethodParameter(Decl::ObjCDeclQualifier QT,
-                                         QualType T, std::string& S,
-                                         bool Extended) const;
+  // Adds the extended encoding of a block parameter or return type.
+  void getObjCEncodingForExtendedBlockSigType(QualType T,
+                                              std::string &S) const;
 
+public:
   /// Returns true if this is an inline-initialized static data member
   /// which is treated as a definition for MSVC compatibility.
   bool isMSStaticDataMemberInlineDefinition(const VarDecl *VD) const;

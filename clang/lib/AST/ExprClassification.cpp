@@ -567,10 +567,8 @@ static Cl::Kinds ClassifyBinaryOp(ASTContext &Ctx, const BinaryOperator *E) {
     return ClassifyExprValueKind(Ctx.getLangOpts(), E, E->getValueKind());
 
   // C++ [expr.ass]p1: All [...] return an lvalue referring to the left operand.
-  // Except we override this for writes to ObjC properties.
   if (E->isAssignmentOp())
-    return (E->getLHS()->getObjectKind() == OK_ObjCProperty
-              ? Cl::CL_PRValue : Cl::CL_LValue);
+    return Cl::CL_LValue;
 
   // C++ [expr.comma]p1: the result is of the same value category as its right
   //   operand, [...].

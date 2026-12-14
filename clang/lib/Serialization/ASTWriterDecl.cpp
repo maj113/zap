@@ -350,7 +350,6 @@ void ASTDeclWriter::VisitDecl(Decl *D) {
   DeclBits.addBit(D->isImplicit());
   DeclBits.addBit(D->getDeclContext() != D->getLexicalDeclContext());
   DeclBits.addBit(D->hasAttrs());
-  DeclBits.addBit(D->isTopLevelDeclInObjCContainer());
   DeclBits.addBit(D->isInvalidDecl());
   Record.push_back(DeclBits);
 
@@ -437,7 +436,6 @@ void ASTDeclWriter::VisitTypedefDecl(TypedefDecl *D) {
       !D->isImplicit() &&
       D->getFirstDecl() == D->getMostRecentDecl() &&
       !D->isInvalidDecl() &&
-      !D->isTopLevelDeclInObjCContainer() &&
       D->getDeclName().getNameKind() == DeclarationName::Identifier)
     AbbrevToUse = Writer.getDeclTypedefAbbrev();
 
@@ -510,7 +508,6 @@ void ASTDeclWriter::VisitEnumDecl(EnumDecl *D) {
       !D->isInvalidDecl() && !D->isImplicit() && !D->hasExtInfo() &&
       !D->getTypedefNameForAnonDecl() &&
       D->getFirstDecl() == D->getMostRecentDecl() &&
-      !D->isTopLevelDeclInObjCContainer() &&
       !CXXRecordDecl::classofKind(D->getKind()) &&
       !D->getIntegerTypeSourceInfo() && !D->getMemberSpecializationInfo() &&
       D->getDeclName().getNameKind() == DeclarationName::Identifier)
@@ -546,7 +543,6 @@ void ASTDeclWriter::VisitRecordDecl(RecordDecl *D) {
       !D->isImplicit() && !D->isInvalidDecl() && !D->hasExtInfo() &&
       !D->getTypedefNameForAnonDecl() &&
       D->getFirstDecl() == D->getMostRecentDecl() &&
-      !D->isTopLevelDeclInObjCContainer() &&
       !CXXRecordDecl::classofKind(D->getKind()) &&
       D->getDeclName().getNameKind() == DeclarationName::Identifier)
     AbbrevToUse = Writer.getDeclRecordAbbrev();
@@ -786,7 +782,6 @@ void ASTDeclWriter::VisitFieldDecl(FieldDecl *D) {
       !D->isUsed(false) &&
       !D->isInvalidDecl() &&
       !D->isReferenced() &&
-      !D->isTopLevelDeclInObjCContainer() &&
       !D->getBitWidth() &&
       !D->hasInClassInitializer() &&
       !D->hasCapturedVLAType() &&
@@ -875,7 +870,6 @@ void ASTDeclWriter::VisitVarDecl(VarDecl *D) {
     else
       VarDeclBits.addBits(0, /*Width=*/3);
 
-    VarDeclBits.addBit(D->isObjCForDecl());
     VarDeclBits.addBit(D->isCXXForRangeImplicitVar());
   }
 
@@ -905,7 +899,6 @@ void ASTDeclWriter::VisitVarDecl(VarDecl *D) {
   }
 
   if (D->getDeclContext() == D->getLexicalDeclContext() && !D->hasAttrs() &&
-      !D->isTopLevelDeclInObjCContainer() &&
       D->getDeclName().getNameKind() == DeclarationName::Identifier &&
       !D->hasExtInfo() && D->getFirstDecl() == D->getMostRecentDecl() &&
       D->getKind() == Decl::Var && !D->isInline() && !D->isConstexpr() &&
@@ -913,7 +906,7 @@ void ASTDeclWriter::VisitVarDecl(VarDecl *D) {
       !D->hasInitWithSideEffects() && !D->isEscapingByref() &&
       !HasDeducedType && D->getStorageDuration() != SD_Static &&
       !D->getDescribedVarTemplate() && !D->getMemberSpecializationInfo() &&
-      !D->isObjCForDecl() && !isa<ImplicitParamDecl>(D) &&
+      !isa<ImplicitParamDecl>(D) &&
       !D->isEscapingByref())
     AbbrevToUse = Writer.getDeclVarAbbrev();
 
@@ -934,10 +927,7 @@ void ASTDeclWriter::VisitParmVarDecl(ParmVarDecl *D) {
   Record.push_back(D->getFunctionScopeIndex());
 
   BitsPacker ParmVarDeclBits;
-  ParmVarDeclBits.addBit(D->isObjCMethodParameter());
   ParmVarDeclBits.addBits(D->getFunctionScopeDepth(), /*BitsWidth=*/7);
-  // FIXME: stable encoding
-  ParmVarDeclBits.addBits(D->getObjCDeclQualifier(), /*BitsWidth=*/7);
   ParmVarDeclBits.addBit(D->isKNRPromoted());
   ParmVarDeclBits.addBit(D->hasInheritedDefaultArg());
   ParmVarDeclBits.addBit(D->hasUninstantiatedDefaultArg());
@@ -955,7 +945,6 @@ void ASTDeclWriter::VisitParmVarDecl(ParmVarDecl *D) {
   // know are true of all PARM_VAR_DECLs.
   if (D->getDeclContext() == D->getLexicalDeclContext() && !D->hasAttrs() &&
       !D->hasExtInfo() && D->getStorageClass() == 0 && !D->isInvalidDecl() &&
-      !D->isTopLevelDeclInObjCContainer() &&
       D->getInitStyle() == VarDecl::CInit && // Can params have anything else?
       D->getInit() == nullptr)               // No default expr.
     AbbrevToUse = Writer.getDeclParmVarAbbrev();
@@ -1281,8 +1270,7 @@ void ASTDeclWriter::VisitCXXMethodDecl(CXXMethodDecl *D) {
 
   if (D->getDeclContext() == D->getLexicalDeclContext() &&
       D->getFirstDecl() == D->getMostRecentDecl() && !D->isInvalidDecl() &&
-      !D->hasAttrs() && !D->isTopLevelDeclInObjCContainer() &&
-      D->getDeclName().getNameKind() == DeclarationName::Identifier &&
+      !D->hasAttrs() &&      D->getDeclName().getNameKind() == DeclarationName::Identifier &&
       !D->hasExtInfo() && !D->isExplicitlyDefaulted()) {
     if (D->getTemplatedKind() == FunctionDecl::TK_NonTemplate ||
         D->getTemplatedKind() == FunctionDecl::TK_FunctionTemplate ||
@@ -1637,7 +1625,7 @@ void ASTDeclWriter::VisitTemplateTypeParmDecl(TemplateTypeParmDecl *D) {
   if (!D->hasTypeConstraint() && !OwnsDefaultArg &&
       D->getDeclContext() == D->getLexicalDeclContext() &&
       !D->isInvalidDecl() && !D->hasAttrs() &&
-      !D->isTopLevelDeclInObjCContainer() && !D->isImplicit() &&
+      !D->isImplicit() &&
       D->getDeclName().getNameKind() == DeclarationName::Identifier)
     AbbrevToUse = Writer.getDeclTemplateTypeParmAbbrev();
 
@@ -1906,7 +1894,6 @@ getFunctionDeclAbbrev(serialization::DeclCode Code) {
                                 //
                                 // The following bits should be 0:
                                 // HasStandaloneLexicalDC, HasAttrs,
-                                // TopLevelDeclInObjCContainer,
                                 // isInvalidDecl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // DeclContext
   // NamedDecl
@@ -1963,7 +1950,6 @@ void ASTWriter::WriteDeclAbbrevs() {
                                 //
                                 // The following bits should be 0:
                                 // isImplicit, HasStandaloneLexicalDC, HasAttrs,
-                                // TopLevelDeclInObjCContainer,
                                 // isInvalidDecl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // DeclContext
   // NamedDecl
@@ -1995,7 +1981,6 @@ void ASTWriter::WriteDeclAbbrevs() {
                                 //
                                 // The following bits should be 0:
                                 // isImplicit, HasStandaloneLexicalDC, HasAttrs,
-                                // TopLevelDeclInObjCContainer,
                                 // isInvalidDecl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // DeclContext
   // NamedDecl
@@ -2035,7 +2020,6 @@ void ASTWriter::WriteDeclAbbrevs() {
                                 //
                                 // The following bits should be 0:
                                 // isImplicit, HasStandaloneLexicalDC, HasAttrs,
-                                // TopLevelDeclInObjCContainer,
                                 // isInvalidDecl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // DeclContext
   // NamedDecl
@@ -2080,7 +2064,6 @@ void ASTWriter::WriteDeclAbbrevs() {
                            5)); // Packed DeclBits: isUsed,
                                 // isReferenced, AccessSpecifier,
                                 // HasStandaloneLexicalDC, HasAttrs, isImplicit,
-                                // TopLevelDeclInObjCContainer,
                                 // isInvalidDecl,
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // DeclContext
   // NamedDecl
@@ -2102,8 +2085,7 @@ void ASTWriter::WriteDeclAbbrevs() {
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // ScopeIndex
   Abv->Add(BitCodeAbbrevOp(
       BitCodeAbbrevOp::Fixed,
-      19)); // Packed Parm Var Decl bits: IsObjCMethodParameter, ScopeDepth,
-            // ObjCDeclQualifier, KNRPromoted,
+      11)); // Packed Parm Var Decl bits: ScopeDepth, KNRPromoted,
             // HasInheritedDefaultArg, HasUninstantiatedDefaultArg
   // Type Source Info
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Array));
@@ -2121,7 +2103,7 @@ void ASTWriter::WriteDeclAbbrevs() {
                                 // isReferenced, isUsed, AccessSpecifier. Other
                                 // higher bits should be 0: isImplicit,
                                 // HasStandaloneLexicalDC, HasAttrs,
-                                // TopLevelDeclInObjCContainer, isInvalidDecl
+                                // isInvalidDecl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // DeclContext
   // NamedDecl
   Abv->Add(BitCodeAbbrevOp(0));                       // NameKind = Identifier
@@ -2141,10 +2123,9 @@ void ASTWriter::WriteDeclAbbrevs() {
   Abv->Add(BitCodeAbbrevOp(0));                       // No redeclaration
   // Decl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed,
-                           9)); // Packed DeclBits: HasStandaloneLexicalDC,
+                           8)); // Packed DeclBits: HasStandaloneLexicalDC,
                                  // isInvalidDecl, HasAttrs, isImplicit, isUsed,
-                                 // isReferenced, TopLevelDeclInObjCContainer,
-                                 // AccessSpecifier
+                                 // isReferenced, AccessSpecifier
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // DeclContext
   // NamedDecl
   Abv->Add(BitCodeAbbrevOp(0));                       // NameKind = Identifier
@@ -2158,13 +2139,13 @@ void ASTWriter::WriteDeclAbbrevs() {
   // VarDecl
   Abv->Add(BitCodeAbbrevOp(
       BitCodeAbbrevOp::Fixed,
-      21)); // Packed Var Decl bits:  Linkage,
+      20)); // Packed Var Decl bits:  Linkage,
             // SClass, TSCSpec, InitStyle,
             // isARCPseudoStrong, IsThisDeclarationADemotedDefinition,
             // isExceptionVariable, isNRVOVariable, isCXXForRangeDecl,
             // isInline, isInlineSpecified, isConstexpr,
             // isInitCapture, isPrevDeclInSameScope, hasInitWithSideEffects,
-            // EscapingByref, HasDeducedType, ImplicitParamKind, isObjCForDecl
+            // EscapingByref, HasDeducedType, ImplicitParamKind,
             // IsCXXForRangeImplicitVar
   Abv->Add(BitCodeAbbrevOp(0));                         // VarKind (local enum)
   // Type Source Info
@@ -2197,7 +2178,7 @@ void ASTWriter::WriteDeclAbbrevs() {
                                 // isReferenced, isUsed, AccessSpecifier. Other
                                 // higher bits should be 0: isImplicit,
                                 // HasStandaloneLexicalDC, HasAttrs,
-                                // TopLevelDeclInObjCContainer, isInvalidDecl
+                                // isInvalidDecl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // DeclContext
   // NamedDecl
   Abv->Add(BitCodeAbbrevOp(0));                       // NameKind = Identifier
@@ -2219,10 +2200,9 @@ void ASTWriter::WriteDeclAbbrevs() {
   Abv->Add(BitCodeAbbrevOp(0)); // No redeclaration
   // Decl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed,
-                           9)); // Packed DeclBits: HasStandaloneLexicalDC,
+                           8)); // Packed DeclBits: HasStandaloneLexicalDC,
                                  // isInvalidDecl, HasAttrs, isImplicit, isUsed,
-                                 // isReferenced, TopLevelDeclInObjCContainer,
-                                 // AccessSpecifier
+                                 // isReferenced, AccessSpecifier
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // DeclContext
   // NamedDecl
   Abv->Add(BitCodeAbbrevOp(0));                       // NameKind = Identifier

@@ -296,11 +296,6 @@ void MultiplexConsumer::HandleCXXImplicitFunctionInstantiation(FunctionDecl *D){
     Consumer->HandleCXXImplicitFunctionInstantiation(D);
 }
 
-void MultiplexConsumer::HandleTopLevelDeclInObjCContainer(DeclGroupRef D) {
-  for (auto &Consumer : Consumers)
-    Consumer->HandleTopLevelDeclInObjCContainer(D);
-}
-
 void MultiplexConsumer::CompleteTentativeDefinition(VarDecl *D) {
   for (auto &Consumer : Consumers)
     Consumer->CompleteTentativeDefinition(D);

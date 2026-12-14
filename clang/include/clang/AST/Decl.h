@@ -986,7 +986,7 @@ protected:
     DAK_Normal
   };
 
-  enum { NumScopeDepthOrObjCQualsBits = 7 };
+  enum { NumScopeDepthBits = 7 };
 
   class ParmVarDeclBitfields {
     friend class ASTDeclReader;
@@ -1011,15 +1011,9 @@ protected:
     LLVM_PREFERRED_TYPE(bool)
     unsigned IsKNRPromoted : 1;
 
-    /// Whether this parameter is an ObjC method parameter or not.
-    LLVM_PREFERRED_TYPE(bool)
-    unsigned IsObjCMethodParam : 1;
-
-    /// If IsObjCMethodParam, a Decl::ObjCDeclQualifier.
-    /// Otherwise, the number of function parameter scopes enclosing
-    /// the function parameter scope in which this parameter was
-    /// declared.
-    unsigned ScopeDepthOrObjCQuals : NumScopeDepthOrObjCQualsBits;
+    /// The number of function parameter scopes enclosing the function
+    /// parameter scope in which this parameter was declared.
+    unsigned ScopeDepth : NumScopeDepthBits;
 
     /// The number of parameters preceding this parameter in the
     /// function parameter scope in which it was declared.
@@ -1055,10 +1049,6 @@ protected:
     /// for-range statement.
     LLVM_PREFERRED_TYPE(bool)
     unsigned CXXForRangeDecl : 1;
-
-    /// Whether this variable is the for-in loop declaration in Objective-C.
-    LLVM_PREFERRED_TYPE(bool)
-    unsigned ObjCForDecl : 1;
 
     /// Whether this variable is (C++1z) inline.
     LLVM_PREFERRED_TYPE(bool)
@@ -1532,16 +1522,6 @@ public:
     NonParmVarDeclBits.CXXForRangeDecl = FRD;
   }
 
-  /// Determine whether this variable is a for-loop declaration for a
-  /// for-in statement in Objective-C.
-  bool isObjCForDecl() const {
-    return NonParmVarDeclBits.ObjCForDecl;
-  }
-
-  void setObjCForDecl(bool FRD) {
-    NonParmVarDeclBits.ObjCForDecl = FRD;
-  }
-
   /// Determine whether this variable is an ARC pseudo-__strong variable. A
   /// pseudo-__strong variable has a __strong-qualified type but does not
   /// actually retain the object written into it. Generally such variables are
@@ -1806,7 +1786,6 @@ protected:
     assert(ParmVarDeclBits.HasInheritedDefaultArg == false);
     assert(ParmVarDeclBits.DefaultArgKind == DAK_None);
     assert(ParmVarDeclBits.IsKNRPromoted == false);
-    assert(ParmVarDeclBits.IsObjCMethodParam == false);
     setDefaultArg(DefArg);
   }
 
@@ -1821,49 +1800,25 @@ public:
 
   SourceRange getSourceRange() const override LLVM_READONLY;
 
-  void setObjCMethodScopeInfo(unsigned parameterIndex) {
-    ParmVarDeclBits.IsObjCMethodParam = true;
-    setParameterIndex(parameterIndex);
-  }
-
   void setScopeInfo(unsigned scopeDepth, unsigned parameterIndex) {
-    assert(!ParmVarDeclBits.IsObjCMethodParam);
-
-    ParmVarDeclBits.ScopeDepthOrObjCQuals = scopeDepth;
-    assert(ParmVarDeclBits.ScopeDepthOrObjCQuals == scopeDepth
-           && "truncation!");
+    ParmVarDeclBits.ScopeDepth = scopeDepth;
+    assert(ParmVarDeclBits.ScopeDepth == scopeDepth && "truncation!");
 
     setParameterIndex(parameterIndex);
-  }
-
-  bool isObjCMethodParameter() const {
-    return ParmVarDeclBits.IsObjCMethodParam;
   }
 
   /// Determines whether this parameter is destroyed in the callee function.
   bool isDestroyedInCallee() const;
 
-  unsigned getFunctionScopeDepth() const {
-    if (ParmVarDeclBits.IsObjCMethodParam) return 0;
-    return ParmVarDeclBits.ScopeDepthOrObjCQuals;
-  }
+  unsigned getFunctionScopeDepth() const { return ParmVarDeclBits.ScopeDepth; }
 
   static constexpr unsigned getMaxFunctionScopeDepth() {
-    return (1u << NumScopeDepthOrObjCQualsBits) - 1;
+    return (1u << NumScopeDepthBits) - 1;
   }
 
   /// Returns the index of this parameter in its prototype or method scope.
   unsigned getFunctionScopeIndex() const {
     return getParameterIndex();
-  }
-
-  ObjCDeclQualifier getObjCDeclQualifier() const {
-    if (!ParmVarDeclBits.IsObjCMethodParam) return OBJC_TQ_None;
-    return ObjCDeclQualifier(ParmVarDeclBits.ScopeDepthOrObjCQuals);
-  }
-  void setObjCDeclQualifier(ObjCDeclQualifier QTVal) {
-    assert(ParmVarDeclBits.IsObjCMethodParam);
-    ParmVarDeclBits.ScopeDepthOrObjCQuals = QTVal;
   }
 
   /// True if the value passed to this parameter must undergo

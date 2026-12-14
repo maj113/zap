@@ -138,9 +138,6 @@ public:
     /// member, or function-local extern ends up here.
     IDNS_Ordinary            = 0x0020,
 
-    /// Objective C \@protocol.
-    IDNS_ObjCProtocol        = 0x0040,
-
     /// This declaration is a friend function.  A friend function
     /// declaration is always in this namespace but may also be in
     /// IDNS_Ordinary if it was previously declared.
@@ -168,35 +165,6 @@ public:
     /// invisible friend declarations, but are also visible to unqualified
     /// lookup within the scope of the declaring function.
     IDNS_LocalExtern         = 0x0800,
-  };
-
-  /// ObjCDeclQualifier - 'Qualifiers' written next to the return and
-  /// parameter types in method declarations.  Other than remembering
-  /// them and mangling them into the method's signature string, these
-  /// are ignored by the compiler; they are consumed by certain
-  /// remote-messaging frameworks.
-  ///
-  /// in, inout, and out are mutually exclusive and apply only to
-  /// method parameters.  bycopy and byref are mutually exclusive and
-  /// apply only to method parameters (?).  oneway applies only to
-  /// results.  All of these expect their corresponding parameter to
-  /// have a particular type.  None of this is currently enforced by
-  /// clang.
-  ///
-  /// This should be kept in sync with ObjCDeclSpec::ObjCDeclQualifier.
-  enum ObjCDeclQualifier {
-    OBJC_TQ_None = 0x0,
-    OBJC_TQ_In = 0x1,
-    OBJC_TQ_Inout = 0x2,
-    OBJC_TQ_Out = 0x4,
-    OBJC_TQ_Bycopy = 0x8,
-    OBJC_TQ_Byref = 0x10,
-    OBJC_TQ_Oneway = 0x20,
-
-    /// The nullability qualifier is set when the nullability of the
-    /// result or parameter was expressed via a context-sensitive
-    /// keyword.
-    OBJC_TQ_CSNullability = 0x40
   };
 
 protected:
@@ -263,12 +231,6 @@ private:
   LLVM_PREFERRED_TYPE(bool)
   unsigned Referenced : 1;
 
-  /// Whether this declaration is a top-level declaration (function,
-  /// global variable, etc.) that is lexically inside an objc container
-  /// definition.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned TopLevelDeclInObjCContainer : 1;
-
   /// Whether statistic collection is enabled.
   static bool StatisticsEnabled;
 
@@ -334,8 +296,7 @@ public:
 protected:
   Decl(Kind DK, DeclContext *DC, SourceLocation L)
       : DeclCtx(DC), Loc(L), DeclKind(DK), InvalidDecl(false), Implicit(false),
-        Used(false), Referenced(false), TopLevelDeclInObjCContainer(false),
-        Access(AS_none), FromASTFile(0),
+        Used(false), Referenced(false), Access(AS_none), FromASTFile(0),
         IdentifierNamespace(getIdentifierNamespaceForKind(DK)),
         CacheValidAndLinkage(llvm::to_underlying(Linkage::Invalid)) {
     if (StatisticsEnabled) add(DK);
@@ -343,8 +304,8 @@ protected:
 
   Decl(Kind DK, EmptyShell Empty)
       : DeclKind(DK), InvalidDecl(false), Implicit(false), Used(false),
-        Referenced(false), TopLevelDeclInObjCContainer(false), Access(AS_none),
-        FromASTFile(0), IdentifierNamespace(getIdentifierNamespaceForKind(DK)),
+        Referenced(false), Access(AS_none), FromASTFile(0),
+        IdentifierNamespace(getIdentifierNamespaceForKind(DK)),
         CacheValidAndLinkage(llvm::to_underlying(Linkage::Invalid)) {
     if (StatisticsEnabled) add(DK);
   }
@@ -568,17 +529,6 @@ public:
   /// used, invalidating the cache will make sure its linkage will be
   /// recomputed.
   void invalidateCachedLinkage() { setCachedLinkage(Linkage::Invalid); }
-
-  /// Whether this declaration is a top-level declaration (function,
-  /// global variable, etc.) that is lexically inside an objc container
-  /// definition.
-  bool isTopLevelDeclInObjCContainer() const {
-    return TopLevelDeclInObjCContainer;
-  }
-
-  void setTopLevelDeclInObjCContainer(bool V = true) {
-    TopLevelDeclInObjCContainer = V;
-  }
 
   /// Whether the definition of the declaration should be emitted in external
   /// sources.

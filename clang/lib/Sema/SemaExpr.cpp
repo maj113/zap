@@ -12908,14 +12908,6 @@ static bool CheckForModifiableLvalue(Expr *E, SourceLocation Loc, Sema &S) {
   case Expr::MLV_DuplicateVectorComponents:
     DiagID = diag::err_typecheck_duplicate_vector_components_not_mlvalue;
     break;
-  case Expr::MLV_NoSetterProperty:
-    llvm_unreachable("readonly properties should be processed differently");
-  case Expr::MLV_InvalidMessageExpression:
-    DiagID = diag::err_readonly_message_assignment;
-    break;
-  case Expr::MLV_SubObjCPropertySetting:
-    DiagID = diag::err_no_subobject_property_setting;
-    break;
   }
 
   SourceRange Assign;
@@ -13883,8 +13875,7 @@ ExprResult Sema::CreateBuiltinBinOp(SourceLocation OpLoc,
   switch (Opc) {
   case BO_Assign:
     ResultTy = CheckAssignmentOperands(LHS.get(), RHS, OpLoc, QualType(), Opc);
-    if (getLangOpts().CPlusPlus &&
-        LHS.get()->getObjectKind() != OK_ObjCProperty) {
+    if (getLangOpts().CPlusPlus) {
       VK = LHS.get()->getValueKind();
       OK = LHS.get()->getObjectKind();
     }
@@ -14060,8 +14051,7 @@ ExprResult Sema::CreateBuiltinBinOp(SourceLocation OpLoc,
   }
 
   // Handle compound assignments.
-  if (getLangOpts().CPlusPlus && LHS.get()->getObjectKind() !=
-      OK_ObjCProperty) {
+  if (getLangOpts().CPlusPlus) {
     VK = VK_LValue;
     OK = LHS.get()->getObjectKind();
   }

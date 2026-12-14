@@ -164,12 +164,6 @@ void TextNodeDumper::Visit(const Stmt *Node) {
       case OK_BitField:
         OS << " bitfield";
         break;
-      case OK_ObjCProperty:
-        OS << " objcproperty";
-        break;
-      case OK_ObjCSubscript:
-        OS << " objcsubscript";
-        break;
       case OK_VectorComponent:
         OS << " vectorcomponent";
         break;

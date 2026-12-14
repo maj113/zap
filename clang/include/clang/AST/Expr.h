@@ -312,10 +312,7 @@ public:
     MLV_ConstQualifiedField,
     MLV_ConstAddrSpace,
     MLV_ArrayType,
-    MLV_NoSetterProperty,
     MLV_MemberFunction,
-    MLV_SubObjCPropertySetting,
-    MLV_InvalidMessageExpression,
     MLV_ClassTemporary,
     MLV_ArrayTemporary
   };

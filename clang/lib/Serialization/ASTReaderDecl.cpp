@@ -450,7 +450,6 @@ void ASTDeclReader::VisitDecl(Decl *D) {
   D->setImplicit(DeclBits.getNextBit());
   bool HasStandaloneLexicalDC = DeclBits.getNextBit();
   bool HasAttrs = DeclBits.getNextBit();
-  D->setTopLevelDeclInObjCContainer(DeclBits.getNextBit());
   D->InvalidDecl = DeclBits.getNextBit();
   D->FromASTFile = true;
 
@@ -1027,7 +1026,6 @@ RedeclarableResult ASTDeclReader::VisitVarDeclImpl(VarDecl *VD) {
     VD->NonParmVarDeclBits.ImplicitParamKind =
         VarDeclBits.getNextBits(/*Width*/ 3);
 
-    VD->NonParmVarDeclBits.ObjCForDecl = VarDeclBits.getNextBit();
     VD->NonParmVarDeclBits.IsCXXForRangeImplicitVar = VarDeclBits.getNextBit();
   }
 
@@ -1113,16 +1111,8 @@ void ASTDeclReader::VisitParmVarDecl(ParmVarDecl *PD) {
 
   unsigned scopeIndex = Record.readInt();
   BitsUnpacker ParmVarDeclBits(Record.readInt());
-  unsigned isObjCMethodParam = ParmVarDeclBits.getNextBit();
   unsigned scopeDepth = ParmVarDeclBits.getNextBits(/*Width=*/7);
-  unsigned declQualifier = ParmVarDeclBits.getNextBits(/*Width=*/7);
-  if (isObjCMethodParam) {
-    assert(scopeDepth == 0);
-    PD->setObjCMethodScopeInfo(scopeIndex);
-    PD->ParmVarDeclBits.ScopeDepthOrObjCQuals = declQualifier;
-  } else {
-    PD->setScopeInfo(scopeDepth, scopeIndex);
-  }
+  PD->setScopeInfo(scopeDepth, scopeIndex);
   PD->ParmVarDeclBits.IsKNRPromoted = ParmVarDeclBits.getNextBit();
 
   PD->ParmVarDeclBits.HasInheritedDefaultArg = ParmVarDeclBits.getNextBit();

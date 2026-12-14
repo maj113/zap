@@ -835,7 +835,7 @@ Sema::ActOnCXXThrow(Scope *S, SourceLocation OpLoc, Expr *Ex) {
           // FIXME: Many of the scope checks here seem incorrect.
           if (S->getFlags() &
               (Scope::FnScope | Scope::ClassScope | Scope::BlockScope |
-               Scope::ObjCMethodScope | Scope::TryScope))
+               Scope::TryScope))
             break;
         }
       }
@@ -4761,7 +4761,6 @@ Sema::PerformImplicitConversion(Expr *From, QualType ToType,
     break;
 
   case ICK_Lvalue_To_Rvalue: {
-    assert(From->getObjectKind() != OK_ObjCProperty);
     ExprResult FromRes = DefaultLvalueConversion(From);
     if (FromRes.isInvalid())
       return ExprError();

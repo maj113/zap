@@ -268,8 +268,7 @@ static inline unsigned getIDNS(Sema::LookupNameKind NameKind,
 
   case Sema::LookupAnyName:
     IDNS = Decl::IDNS_Ordinary | Decl::IDNS_Tag | Decl::IDNS_Member
-      | Decl::IDNS_Using | Decl::IDNS_Namespace | Decl::IDNS_ObjCProtocol
-      | Decl::IDNS_Type;
+      | Decl::IDNS_Using | Decl::IDNS_Namespace | Decl::IDNS_Type;
     break;
   }
   return IDNS;
@@ -2944,14 +2943,7 @@ NamedDecl *VisibleDeclsRecord::checkHidden(NamedDecl *ND) {
     for (auto *D : Pos->second) {
       // A tag declaration does not hide a non-tag declaration.
       if (D->hasTagIdentifierNamespace() &&
-          (IDNS & (Decl::IDNS_Member | Decl::IDNS_Ordinary |
-                   Decl::IDNS_ObjCProtocol)))
-        continue;
-
-      // Protocols are in distinct namespaces from everything else.
-      if (((D->getIdentifierNamespace() & Decl::IDNS_ObjCProtocol)
-           || (IDNS & Decl::IDNS_ObjCProtocol)) &&
-          D->getIdentifierNamespace() != IDNS)
+          (IDNS & (Decl::IDNS_Member | Decl::IDNS_Ordinary)))
         continue;
 
       // Functions and function templates in the same scope overload
@@ -3958,10 +3950,6 @@ std::unique_ptr<TypoCorrectionConsumer> Sema::makeTypoCorrectionConsumer(
 
   // Never try to correct typos during any kind of code synthesis.
   if (!CodeSynthesisContexts.empty())
-    return nullptr;
-
-  // Don't try to correct 'super'.
-  if (S && S->isInObjcMethodScope() && Typo == getSuperIdentifier())
     return nullptr;
 
   // Abort if typo correction already failed for this specific typo.

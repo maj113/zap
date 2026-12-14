@@ -13925,7 +13925,6 @@ ExprResult Sema::CreateOverloadedBinOp(SourceLocation OpLoc,
 
   // Do placeholder-like conversion on the LHS; note that we should
   // not get here with a PseudoObject LHS.
-  assert(Args[0]->getObjectKind() != OK_ObjCProperty);
   if (checkPlaceholderForOverload(*this, Args[0]))
     return ExprError();
 

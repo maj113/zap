@@ -7239,8 +7239,7 @@ std::string ASTContext::getObjCEncodingForBlock(const BlockExpr *Expr) const {
   QualType BlockReturnTy = BlockTy->castAs<FunctionType>()->getReturnType();
   // Encode result type.
   if (getLangOpts().EncodeExtendedBlockSig)
-    getObjCEncodingForMethodParameter(Decl::OBJC_TQ_None, BlockReturnTy, S,
-                                      true /*Extended*/);
+    getObjCEncodingForExtendedBlockSigType(BlockReturnTy, S);
   else
     getObjCEncodingForType(BlockReturnTy, S);
   // Compute size of all parameters.
@@ -7274,8 +7273,7 @@ std::string ASTContext::getObjCEncodingForBlock(const BlockExpr *Expr) const {
     } else if (PType->isFunctionType())
       PType = PVDecl->getType();
     if (getLangOpts().EncodeExtendedBlockSig)
-      getObjCEncodingForMethodParameter(Decl::OBJC_TQ_None, PType,
-                                      S, true /*Extended*/);
+      getObjCEncodingForExtendedBlockSigType(PType, S);
     else
       getObjCEncodingForType(PType, S);
     S += charUnitsToString(ParmOffset);
@@ -7285,21 +7283,16 @@ std::string ASTContext::getObjCEncodingForBlock(const BlockExpr *Expr) const {
   return S;
 }
 
-/// getObjCEncodingForMethodParameter - Return the encoded type for a single
-/// method parameter or return type. If Extended, include class names and
-/// block object types.
-void ASTContext::getObjCEncodingForMethodParameter(Decl::ObjCDeclQualifier QT,
-                                                   QualType T, std::string& S,
-                                                   bool Extended) const {
-  // Encode type qualifier, 'in', 'inout', etc. for the parameter.
-  getObjCEncodingForTypeQualifier(QT, S);
-  // Encode parameter type.
+/// Return the encoded type for a block parameter or return type, including
+/// class names and block object types.
+void ASTContext::getObjCEncodingForExtendedBlockSigType(QualType T,
+                                                        std::string &S) const {
   ObjCEncOptions Options = ObjCEncOptions()
                                .setExpandPointedToStructures()
                                .setExpandStructures()
-                               .setIsOutermostType();
-  if (Extended)
-    Options.setEncodeBlockParameters().setEncodeClassNames();
+                               .setIsOutermostType()
+                               .setEncodeBlockParameters()
+                               .setEncodeClassNames();
   getObjCEncodingForTypeImpl(T, S, Options, /*Field=*/nullptr);
 }
 
@@ -7891,22 +7884,6 @@ void ASTContext::getObjCEncodingForStructureImpl(RecordDecl *RDecl,
       }
     }
   }
-}
-
-void ASTContext::getObjCEncodingForTypeQualifier(Decl::ObjCDeclQualifier QT,
-                                                 std::string& S) const {
-  if (QT & Decl::OBJC_TQ_In)
-    S += 'n';
-  if (QT & Decl::OBJC_TQ_Inout)
-    S += 'N';
-  if (QT & Decl::OBJC_TQ_Out)
-    S += 'o';
-  if (QT & Decl::OBJC_TQ_Bycopy)
-    S += 'O';
-  if (QT & Decl::OBJC_TQ_Byref)
-    S += 'R';
-  if (QT & Decl::OBJC_TQ_Oneway)
-    S += 'V';
 }
 
 //===----------------------------------------------------------------------===//
