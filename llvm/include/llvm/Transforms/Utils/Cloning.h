@@ -50,11 +50,6 @@ class ProfileSummaryInfo;
 class ReturnInst;
 class DomTreeUpdater;
 
-/// Return an exact copy of the specified module
-LLVM_ABI std::unique_ptr<Module> CloneModule(const Module &M);
-LLVM_ABI std::unique_ptr<Module> CloneModule(const Module &M,
-                                             ValueToValueMapTy &VMap);
-
 /// Return a copy of the specified module. The ShouldCloneDefinition function
 /// controls whether a specific GlobalValue's definition is cloned. If the
 /// function returns false, the module copy will contain an external reference

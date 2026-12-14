@@ -295,14 +295,6 @@ PHINode *Loop::getInductionVariable(ScalarEvolution &SE) const {
   return nullptr;
 }
 
-bool Loop::getInductionDescriptor(ScalarEvolution &SE,
-                                  InductionDescriptor &IndDesc) const {
-  if (PHINode *IndVar = getInductionVariable(SE))
-    return InductionDescriptor::isInductionPHI(IndVar, this, &SE, IndDesc);
-
-  return false;
-}
-
 CondBrInst *Loop::getLoopGuardBranch() const {
   if (!isLoopSimplifyForm())
     return nullptr;
@@ -343,25 +335,6 @@ CondBrInst *Loop::getLoopGuardBranch() const {
     return GuardBI;
   else
     return nullptr;
-}
-
-bool Loop::isCanonical(ScalarEvolution &SE) const {
-  InductionDescriptor IndDesc;
-  if (!getInductionDescriptor(SE, IndDesc))
-    return false;
-
-  ConstantInt *Init = dyn_cast_or_null<ConstantInt>(IndDesc.getStartValue());
-  if (!Init || !Init->isZero())
-    return false;
-
-  if (IndDesc.getInductionOpcode() != Instruction::Add)
-    return false;
-
-  std::optional<APInt> Step = IndDesc.getConstStepValue();
-  if (!Step || !Step->isOne())
-    return false;
-
-  return true;
 }
 
 // Check whether the use \p U of a value defined in block \p BB (which is part

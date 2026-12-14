@@ -186,7 +186,6 @@ public:
     LLVM_MARK_AS_BITMASK_ENUM(FlagLargest)
   };
 
-  LLVM_ABI static DIFlags getFlag(StringRef Flag);
   LLVM_ABI static StringRef getFlagString(DIFlags Flag);
 
   /// Split up a flags bitfield.
@@ -2273,7 +2272,6 @@ public:
     LLVM_MARK_AS_BITMASK_ENUM(SPFlagLargest)
   };
 
-  LLVM_ABI static DISPFlags getFlag(StringRef Flag);
   LLVM_ABI static StringRef getFlagString(DISPFlags Flag);
 
   /// Split up a flags bitfield for easier printing.

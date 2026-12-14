@@ -508,13 +508,6 @@ void DILocation::decodeDiscriminator(unsigned D, unsigned &BD, unsigned &DF,
 }
 dwarf::Tag DINode::getTag() const { return (dwarf::Tag)SubclassData16; }
 
-DINode::DIFlags DINode::getFlag(StringRef Flag) {
-  return StringSwitch<DIFlags>(Flag)
-#define HANDLE_DI_FLAG(ID, NAME) .Case("DIFlag" #NAME, Flag##NAME)
-#include "llvm/IR/DebugInfoFlags.def"
-      .Default(DINode::FlagZero);
-}
-
 StringRef DINode::getFlagString(DIFlags Flag) {
   switch (Flag) {
 #define HANDLE_DI_FLAG(ID, NAME)                                               \
@@ -1326,13 +1319,6 @@ DILocalScope *DILocalScope::getNonLexicalBlockFileScope() const {
   if (auto *File = dyn_cast<DILexicalBlockFile>(this))
     return File->getScope()->getNonLexicalBlockFileScope();
   return const_cast<DILocalScope *>(this);
-}
-
-DISubprogram::DISPFlags DISubprogram::getFlag(StringRef Flag) {
-  return StringSwitch<DISPFlags>(Flag)
-#define HANDLE_DISP_FLAG(ID, NAME) .Case("DISPFlag" #NAME, SPFlag##NAME)
-#include "llvm/IR/DebugInfoFlags.def"
-      .Default(SPFlagZero);
 }
 
 StringRef DISubprogram::getFlagString(DISPFlags Flag) {
