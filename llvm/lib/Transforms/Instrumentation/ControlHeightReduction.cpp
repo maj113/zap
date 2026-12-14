@@ -63,7 +63,6 @@ struct CHRStats {
 
 // RegInfo - some properties of a Region.
 struct RegInfo {
-  RegInfo() = default;
   RegInfo(Region *RegionIn) : R(RegionIn) {}
   Region *R = nullptr;
   bool HasBranch = false;

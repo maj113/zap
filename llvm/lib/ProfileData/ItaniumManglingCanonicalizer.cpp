@@ -88,8 +88,6 @@ class FoldingNodeAllocator {
   llvm::FoldingSet<NodeHeader> Nodes;
 
 public:
-  void reset() {}
-
   template <typename T, typename... Args>
   std::pair<Node *, bool> getOrCreateNode(bool CreateNewNodes, Args &&... As) {
     // FIXME: Don't canonicalize forward template references for now, because

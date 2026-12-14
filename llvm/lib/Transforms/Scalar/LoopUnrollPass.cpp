@@ -801,9 +801,6 @@ shouldRuntimeUnroll(Loop *L, unsigned MaxTripCount, unsigned TripMultiple,
   while (Count != 0 && UCE.getUnrolledLoopSize(UP, Count) > UP.PartialThreshold)
     Count >>= 1;
 
-#ifndef NDEBUG
-  unsigned OrigCount = Count;
-#endif
 
   if (!UP.AllowRemainder && Count != 0 && (TripMultiple % Count) != 0) {
     while (Count != 0 && TripMultiple % Count != 0)

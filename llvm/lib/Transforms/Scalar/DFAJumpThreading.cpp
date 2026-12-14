@@ -92,8 +92,6 @@ public:
 
   SelectInst *getInst() { return SI; }
   PHINode *getUse() { return SIUse; }
-
-  explicit operator bool() const { return SI && SIUse; }
 };
 
 class DFAJumpThreading {
@@ -363,7 +361,6 @@ struct ThreadingPath {
 
   /// Path is a list of basic blocks.
   const PathType &getPath() const { return Path; }
-  void setPath(const PathType &NewPath) { Path = NewPath; }
   void push_back(BasicBlock *BB) { Path.push_back(BB); }
   void push_front(BasicBlock *BB) { Path.insert(Path.begin(), BB); }
   void appendExcludingFirst(const PathType &OtherPath) {

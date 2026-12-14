@@ -237,6 +237,12 @@ public:
                       bool IsForDebug = false) const;
   /// @}
 
+#ifndef NDEBUG
+  /// Print this value to dbgs(), for LLVM_DEBUG output and debugging; debug
+  /// builds only.
+  LLVM_ABI void dump() const;
+#endif
+
   /// Print the name of this Value out to the specified raw_ostream.
   ///
   /// This is useful when you just want to print 'int %reg126', not the

@@ -556,11 +556,20 @@ void llvm::deleteDeadLoop(Loop *L, DominatorTree *DT, ScalarEvolution *SE,
         if (auto *Usr = dyn_cast<Instruction>(U.getUser()))
           if (L->contains(Usr->getParent()))
             continue;
+#ifndef NDEBUG
         // If we have a DT then we can check that uses outside a loop only in
-        // unreachable block.
-        if (DT)
-          assert(!DT->isReachableFromEntry(U) &&
+        // unreachable block. A PHI uses the value in its incoming block.
+        if (DT) {
+          auto *UI = dyn_cast<Instruction>(U.getUser());
+          const BasicBlock *UseBB = nullptr;
+          if (auto *PN = dyn_cast_or_null<PHINode>(UI))
+            UseBB = PN->getIncomingBlock(U);
+          else if (UI)
+            UseBB = UI->getParent();
+          assert(UseBB && !DT->isReachableFromEntry(UseBB) &&
                  "Unexpected user in reachable block");
+        }
+#endif
         U.set(Poison);
       }
 

@@ -90,11 +90,6 @@ struct MemOp {
       return MI->setLength(Length);
     asCI()->setArgOperand(2, Length);
   }
-  StringRef getFuncName() {
-    if (auto MI = asMI())
-      return MI->getCalledFunction()->getName();
-    return asCI()->getCalledFunction()->getName();
-  }
   bool isMemmove() {
     if (auto MI = asMI())
       if (MI->getIntrinsicID() == Intrinsic::memmove)

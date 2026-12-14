@@ -4422,6 +4422,19 @@ void Value::print(raw_ostream &ROS, bool IsForDebug) const {
   print(ROS, MST, IsForDebug);
 }
 
+#ifndef NDEBUG
+LLVM_DUMP_METHOD void Value::dump() const {
+  print(dbgs(), /*IsForDebug=*/true);
+  dbgs() << '\n';
+}
+
+raw_ostream &llvm::operator<<(raw_ostream &OS, const DbgRecord &R) {
+  ModuleSlotTracker MST(getModuleFromDPI(&R));
+  R.print(OS, MST, /*IsForDebug=*/false);
+  return OS;
+}
+#endif
+
 void Value::print(raw_ostream &ROS, ModuleSlotTracker &MST,
                   bool IsForDebug) const {
   formatted_raw_ostream OS(ROS);
@@ -4614,4 +4627,11 @@ void Metadata::print(raw_ostream &OS, ModuleSlotTracker &MST,
                      const Module *M, bool /*IsForDebug*/) const {
   printMetadataImpl(OS, *this, MST, M, /* OnlyAsOperand */ false);
 }
+
+#ifndef NDEBUG
+LLVM_DUMP_METHOD void Metadata::dump() const {
+  print(dbgs(), nullptr, /*IsForDebug=*/true);
+  dbgs() << '\n';
+}
+#endif
 

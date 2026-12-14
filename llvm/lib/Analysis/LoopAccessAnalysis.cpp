@@ -2483,7 +2483,7 @@ bool LoopAccessInfo::canAnalyzeLoop() {
   // ScalarEvolution needs to be able to find the symbolic max backedge taken
   // count, which is an upper bound on the number of loop iterations. The loop
   // may execute fewer iterations, if it exits via an uncountable exit.
-  const SCEV *ExitCount = PSE->getSymbolicMaxBackedgeTakenCount();
+  const SCEV *ExitCount = PSE.getSymbolicMaxBackedgeTakenCount();
   if (isa<SCEVCouldNotCompute>(ExitCount)) {
     recordAnalysis("CantComputeNumberOfIterations")
         << "could not determine number of loop iterations";
@@ -2510,8 +2510,8 @@ bool LoopAccessInfo::analyzeLoop(AAResults *AA, const LoopInfo *LI,
   // A runtime check is only legal to insert if there are no convergent calls.
   HasConvergentOp = false;
 
-  PtrRtChecking->Pointers.clear();
-  PtrRtChecking->Need = false;
+  PtrRtChecking.Pointers.clear();
+  PtrRtChecking.Need = false;
 
   const bool IsAnnotatedParallel = TheLoop->isAnnotatedParallel();
 
@@ -2596,7 +2596,7 @@ bool LoopAccessInfo::analyzeLoop(AAResults *AA, const LoopInfo *LI,
           continue;
         }
         Loads.push_back(Ld);
-        DepChecker->addAccess(Ld);
+        DepChecker.addAccess(Ld);
         if (EnableMemAccessVersioningOfLoop)
           collectStridedAccess(Ld);
         continue;
@@ -2618,7 +2618,7 @@ bool LoopAccessInfo::analyzeLoop(AAResults *AA, const LoopInfo *LI,
           continue;
         }
         Stores.push_back(St);
-        DepChecker->addAccess(St);
+        DepChecker.addAccess(St);
         if (EnableMemAccessVersioningOfLoop)
           collectStridedAccess(St);
       }
@@ -2638,7 +2638,7 @@ bool LoopAccessInfo::analyzeLoop(AAResults *AA, const LoopInfo *LI,
   }
 
   MemoryDepChecker::DepCandidates DepCands;
-  AccessAnalysis Accesses(Opts, TheLoop, AA, LI, *DT, DepCands, *PSE,
+  AccessAnalysis Accesses(Opts, TheLoop, AA, LI, *DT, DepCands, PSE,
                           LoopAliasScopes);
 
   // Holds the analyzed pointers. We don't want to call getUnderlyingObjects
@@ -2702,7 +2702,7 @@ bool LoopAccessInfo::analyzeLoop(AAResults *AA, const LoopInfo *LI,
     bool IsReadOnlyPtr = false;
     Type *AccessTy = getLoadStoreType(LD);
     if (Seen.insert({Ptr, AccessTy}).second ||
-        !getPtrStride(*PSE, AccessTy, Ptr, TheLoop, *DT, SymbolicStrides,
+        !getPtrStride(PSE, AccessTy, Ptr, TheLoop, *DT, SymbolicStrides,
                       true)) {
       ++NumReads;
       IsReadOnlyPtr = true;
@@ -2745,7 +2745,7 @@ bool LoopAccessInfo::analyzeLoop(AAResults *AA, const LoopInfo *LI,
   // to place a runtime bound check.
   Value *UncomputablePtr = nullptr;
   HasCompletePtrRtChecking =
-      Accesses.canCheckPtrAtRT(*PtrRtChecking, TheLoop, SymbolicStrides,
+      Accesses.canCheckPtrAtRT(PtrRtChecking, TheLoop, SymbolicStrides,
                                UncomputablePtr, AllowPartial, getDepChecker());
   if (!HasCompletePtrRtChecking) {
     const auto *I = dyn_cast_or_null<Instruction>(UncomputablePtr);
@@ -2757,15 +2757,15 @@ bool LoopAccessInfo::analyzeLoop(AAResults *AA, const LoopInfo *LI,
   bool DepsAreSafe = true;
   if (Accesses.isDependencyCheckNeeded()) {
     DepsAreSafe =
-        DepChecker->areDepsSafe(DepCands, Accesses.getDependenciesToCheck());
+        DepChecker.areDepsSafe(DepCands, Accesses.getDependenciesToCheck());
 
-    if (!DepsAreSafe && DepChecker->shouldRetryWithRuntimeChecks()) {
-      PtrRtChecking->reset();
-      PtrRtChecking->Need = true;
+    if (!DepsAreSafe && DepChecker.shouldRetryWithRuntimeChecks()) {
+      PtrRtChecking.reset();
+      PtrRtChecking.Need = true;
 
       UncomputablePtr = nullptr;
       HasCompletePtrRtChecking = Accesses.canCheckPtrAtRT(
-          *PtrRtChecking, TheLoop, SymbolicStrides, UncomputablePtr,
+          PtrRtChecking, TheLoop, SymbolicStrides, UncomputablePtr,
           AllowPartial, getDepChecker());
 
       // Check that we found the bounds for the pointer.
@@ -2778,7 +2778,7 @@ bool LoopAccessInfo::analyzeLoop(AAResults *AA, const LoopInfo *LI,
 
       // The runtime checks cover the unknown dependences, so drop those. Keep
       // the known ones, as they still constrain reordering.
-      Accesses.resetDepChecks(*DepChecker);
+      Accesses.resetDepChecks(DepChecker);
 
       DepsAreSafe = true;
     }
@@ -2787,12 +2787,12 @@ bool LoopAccessInfo::analyzeLoop(AAResults *AA, const LoopInfo *LI,
   // Update the invariant address dependence flags based on dependences found
   // by the dep checker. Even if dependences were not recorded (too many to
   // track), any InvariantUnsafe dep would still have set the status to Unsafe
-  if (const auto *Deps = DepChecker->getDependences()) {
+  if (const auto *Deps = DepChecker.getDependences()) {
     for (const auto &Dep : *Deps) {
       if (Dep.Type != MemoryDepChecker::Dependence::InvariantUnsafe)
         continue;
-      Instruction *Src = Dep.getSource(*DepChecker);
-      Instruction *Dst = Dep.getDestination(*DepChecker);
+      Instruction *Src = Dep.getSource(DepChecker);
+      Instruction *Dst = Dep.getDestination(DepChecker);
       if (isa<LoadInst>(Src) != isa<LoadInst>(Dst)) {
         HasLoadStoreDependenceInvolvingLoopInvariantAddress = true;
       } else {
@@ -2913,7 +2913,7 @@ LoopAccessInfo::recordAnalysis(StringRef RemarkName, const Instruction *I) {
 }
 
 bool LoopAccessInfo::isInvariant(Value *V) const {
-  auto *SE = PSE->getSE();
+  auto *SE = PSE.getSE();
   if (TheLoop->isLoopInvariant(V))
     return true;
   if (!SE->isSCEVable(V->getType()))
@@ -2995,7 +2995,7 @@ void LoopAccessInfo::collectStridedAccess(Value *MemAccess) {
   // computation of an interesting IV - but we chose not to as we
   // don't have a cost model here, and broadening the scope exposes
   // far too many unprofitable cases.
-  const SCEV *StrideExpr = getStrideFromPointer(Ptr, PSE->getSE(), TheLoop);
+  const SCEV *StrideExpr = getStrideFromPointer(Ptr, PSE.getSE(), TheLoop);
   if (!StrideExpr)
     return;
 
@@ -3015,7 +3015,7 @@ void LoopAccessInfo::collectStridedAccess(Value *MemAccess) {
   // of various possible stride specializations, considering the alternatives
   // of using gather/scatters (if available).
 
-  const SCEV *MaxBTC = PSE->getSymbolicMaxBackedgeTakenCount();
+  const SCEV *MaxBTC = PSE.getSymbolicMaxBackedgeTakenCount();
 
   // Match the types so we can compare the stride and the MaxBTC.
   // The Stride can be positive/negative, so we sign extend Stride;
@@ -3025,7 +3025,7 @@ void LoopAccessInfo::collectStridedAccess(Value *MemAccess) {
   uint64_t BETypeSizeBits = DL.getTypeSizeInBits(MaxBTC->getType());
   const SCEV *CastedStride = StrideExpr;
   const SCEV *CastedBECount = MaxBTC;
-  ScalarEvolution *SE = PSE->getSE();
+  ScalarEvolution *SE = PSE.getSE();
   if (BETypeSizeBits >= StrideTypeSizeBits)
     CastedStride = SE->getNoopOrSignExtend(StrideExpr, MaxBTC->getType());
   else
@@ -3048,27 +3048,27 @@ void LoopAccessInfo::collectStridedAccess(Value *MemAccess) {
   SymbolicStrides[Ptr] = cast<SCEVUnknown>(StrideBase);
 }
 
+/// The widest vector LAA should consider for TTI's target: twice the fixed
+/// vector register width, as a rough estimate that also covers interleaving,
+/// or unlimited for scalable vectorization or without TTI.
+static unsigned
+getMaxTargetVectorWidthInBits(const TargetTransformInfo *TTI) {
+  if (TTI && !TTI->enableScalableVectorization())
+    return TTI->getRegisterBitWidth(TargetTransformInfo::RGK_FixedWidthVector) *
+           2;
+  return std::numeric_limits<unsigned>::max();
+}
+
 LoopAccessInfo::LoopAccessInfo(Loop *L, ScalarEvolution *SE,
                                const TargetTransformInfo *TTI,
                                const TargetLibraryInfo *TLI, AAResults *AA,
                                DominatorTree *DT, LoopInfo *LI,
                                AssumptionCache *AC, bool AllowPartial)
-    : Opts(getAnalysisOptions(*L)),
-      PSE(std::make_unique<PredicatedScalarEvolution>(*SE, *L)),
-      PtrRtChecking(nullptr), TheLoop(L),
+    : Opts(getAnalysisOptions(*L)), PSE(*SE, *L), TheLoop(L),
       LoopGuards(ScalarEvolution::LoopGuards::collectOnDemand(L, *SE)),
-      AllowPartial(AllowPartial) {
-  unsigned MaxTargetVectorWidthInBits = std::numeric_limits<unsigned>::max();
-  if (TTI && !TTI->enableScalableVectorization())
-    // Scale the vector width by 2 as rough estimate to also consider
-    // interleaving.
-    MaxTargetVectorWidthInBits =
-        TTI->getRegisterBitWidth(TargetTransformInfo::RGK_FixedWidthVector) * 2;
-
-  DepChecker = std::make_unique<MemoryDepChecker>(
-      *PSE, AC, DT, L, SymbolicStrides, MaxTargetVectorWidthInBits, LoopGuards);
-  PtrRtChecking =
-      std::make_unique<RuntimePointerChecking>(*DepChecker, SE, LoopGuards);
+      DepChecker(PSE, AC, DT, L, SymbolicStrides,
+                 getMaxTargetVectorWidthInBits(TTI), LoopGuards),
+      PtrRtChecking(DepChecker, SE, LoopGuards), AllowPartial(AllowPartial) {
   if (canAnalyzeLoop())
     CanVecMem = analyzeLoop(AA, LI, TLI, DT);
 }

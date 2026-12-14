@@ -19719,6 +19719,9 @@ BoUpSLP::isGatherShuffledSingleRegisterEntry(
     It->second = Res;
     return Res;
   };
+#ifndef NDEBUG
+  SmallPtrSet<Value *, 4> GatheredScalars(llvm::from_range, VL);
+#endif
   for (Value *V : VL) {
     if (isConstant(V) || !VisitedValue.insert(V).second)
       continue;

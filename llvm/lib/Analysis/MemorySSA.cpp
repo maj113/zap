@@ -16,7 +16,6 @@
 #include "llvm/ADT/DenseMapInfo.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/DepthFirstIterator.h"
-#include "llvm/ADT/Hashing.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
@@ -91,96 +90,6 @@ public:
 
 } // namespace
 
-namespace {
-
-/// Our current alias analysis API differentiates heavily between calls and
-/// non-calls, and functions called on one usually assert on the other.
-/// This class encapsulates the distinction to simplify other code that wants
-/// "Memory affecting instructions and related data" to use as a key.
-/// For example, this class is used as a densemap key in the use optimizer.
-class MemoryLocOrCall {
-public:
-  bool IsCall = false;
-
-  MemoryLocOrCall(MemoryUseOrDef *MUD)
-      : MemoryLocOrCall(MUD->getMemoryInst()) {}
-  MemoryLocOrCall(const MemoryUseOrDef *MUD)
-      : MemoryLocOrCall(MUD->getMemoryInst()) {}
-
-  MemoryLocOrCall(Instruction *Inst) {
-    if (auto *C = dyn_cast<CallBase>(Inst)) {
-      IsCall = true;
-      Call = C;
-    } else {
-      IsCall = false;
-      // There is no such thing as a memorylocation for a fence inst, and it is
-      // unique in that regard.
-      if (!isa<FenceInst>(Inst))
-        Loc = MemoryLocation::get(Inst);
-    }
-  }
-
-  explicit MemoryLocOrCall(const MemoryLocation &Loc) : Loc(Loc) {}
-
-  const CallBase *getCall() const {
-    assert(IsCall);
-    return Call;
-  }
-
-  MemoryLocation getLoc() const {
-    assert(!IsCall);
-    return Loc;
-  }
-
-  bool operator==(const MemoryLocOrCall &Other) const {
-    if (IsCall != Other.IsCall)
-      return false;
-
-    if (!IsCall)
-      return Loc == Other.Loc;
-
-    if (Call->getCalledOperand() != Other.Call->getCalledOperand())
-      return false;
-
-    return Call->arg_size() == Other.Call->arg_size() &&
-           std::equal(Call->arg_begin(), Call->arg_end(),
-                      Other.Call->arg_begin());
-  }
-
-private:
-  union {
-    const CallBase *Call;
-    MemoryLocation Loc;
-  };
-};
-
-} // end anonymous namespace
-
-namespace llvm {
-
-template <> struct DenseMapInfo<MemoryLocOrCall> {
-  static unsigned getHashValue(const MemoryLocOrCall &MLOC) {
-    if (!MLOC.IsCall)
-      return hash_combine(
-          MLOC.IsCall,
-          DenseMapInfo<MemoryLocation>::getHashValue(MLOC.getLoc()));
-
-    hash_code hash =
-        hash_combine(MLOC.IsCall, DenseMapInfo<const Value *>::getHashValue(
-                                      MLOC.getCall()->getCalledOperand()));
-
-    for (const Value *Arg : MLOC.getCall()->args())
-      hash = hash_combine(hash, DenseMapInfo<const Value *>::getHashValue(Arg));
-    return hash;
-  }
-
-  static bool isEqual(const MemoryLocOrCall &LHS, const MemoryLocOrCall &RHS) {
-    return LHS == RHS;
-  }
-};
-
-} // end namespace llvm
-
 /// This does one-way checks to see if Use could theoretically be hoisted above
 /// MayClobber. This will not check the other way around.
 ///
@@ -250,19 +159,6 @@ instructionClobbersQuery(const MemoryDef *MD, const MemoryLocation &UseLoc,
 
   ModRefInfo I = AA.getModRefInfo(DefInst, UseLoc);
   return isModSet(I);
-}
-
-template <typename AliasAnalysisType>
-static bool instructionClobbersQuery(MemoryDef *MD, const MemoryUseOrDef *MU,
-                                     const MemoryLocOrCall &UseMLOC,
-                                     AliasAnalysisType &AA) {
-  // FIXME: This is a temporary hack to allow a single instructionClobbersQuery
-  // to exist while MemoryLocOrCall is pushed through places.
-  if (UseMLOC.IsCall)
-    return instructionClobbersQuery(MD, MemoryLocation(), MU->getMemoryInst(),
-                                    AA);
-  return instructionClobbersQuery(MD, UseMLOC.getLoc(), MU->getMemoryInst(),
-                                  AA);
 }
 
 namespace {
@@ -790,12 +686,6 @@ struct RenamePassData {
   RenamePassData(DomTreeNode *D, DomTreeNode::const_iterator It,
                  MemoryAccess *M)
       : DTN(D), ChildIt(It), IncomingVal(M) {}
-
-  void swap(RenamePassData &RHS) {
-    std::swap(DTN, RHS.DTN);
-    std::swap(ChildIt, RHS.ChildIt);
-    std::swap(IncomingVal, RHS.IncomingVal);
-  }
 };
 
 } // end anonymous namespace
@@ -912,7 +802,7 @@ void MemorySSA::renameSuccessorPhis(BasicBlock *BB, MemoryAccess *IncomingVal,
     // Rename the phi nodes in our successor block
     if (It == PerBlockAccesses.end() || !isa<MemoryPhi>(It->second->front()))
       continue;
-    AccessList *Accesses = It->second.get();
+    AccessList *Accesses = It->second;
     auto *Phi = cast<MemoryPhi>(&Accesses->front());
     if (RenameAllUses) {
       bool ReplacementDone = false;
@@ -936,7 +826,7 @@ MemoryAccess *MemorySSA::renameBlock(BasicBlock *BB, MemoryAccess *IncomingVal,
   auto It = PerBlockAccesses.find(BB);
   // Skip most processing if the list is empty.
   if (It != PerBlockAccesses.end()) {
-    AccessList *Accesses = It->second.get();
+    AccessList *Accesses = It->second;
     for (MemoryAccess &L : *Accesses) {
       if (MemoryUseOrDef *MUD = dyn_cast<MemoryUseOrDef>(&L)) {
         if (MUD->getDefiningAccess() == nullptr || RenameAllUses)
@@ -1020,7 +910,7 @@ void MemorySSA::markUnreachableAsLiveOnEntry(BasicBlock *BB) {
     // Rename the phi nodes in our successor block
     if (It == PerBlockAccesses.end() || !isa<MemoryPhi>(It->second->front()))
       continue;
-    AccessList *Accesses = It->second.get();
+    AccessList *Accesses = It->second;
     auto *Phi = cast<MemoryPhi>(&Accesses->front());
     Phi->addIncoming(LiveOnEntryDef.get(), BB);
   }
@@ -1092,16 +982,20 @@ MemorySSA::AccessList *MemorySSA::getOrCreateAccessList(const BasicBlock *BB) {
   auto Res = PerBlockAccesses.try_emplace(BB);
 
   if (Res.second)
-    Res.first->second = std::make_unique<AccessList>();
-  return Res.first->second.get();
+    Res.first->second = FreeAccessLists.empty()
+                            ? new (AccessListAllocator.Allocate()) AccessList()
+                            : FreeAccessLists.pop_back_val();
+  return Res.first->second;
 }
 
 MemorySSA::DefsList *MemorySSA::getOrCreateDefsList(const BasicBlock *BB) {
   auto Res = PerBlockDefs.try_emplace(BB);
 
   if (Res.second)
-    Res.first->second = std::make_unique<DefsList>();
-  return Res.first->second.get();
+    Res.first->second = FreeDefsLists.empty()
+                            ? new (DefsListAllocator.Allocate()) DefsList()
+                            : FreeDefsLists.pop_back_val();
+  return Res.first->second;
 }
 
 void MemorySSA::placePHINodes(
@@ -1483,16 +1377,18 @@ void MemorySSA::removeFromLists(MemoryAccess *MA, bool ShouldDelete) {
   // first.
   if (!isa<MemoryUse>(MA)) {
     auto DefsIt = PerBlockDefs.find(BB);
-    std::unique_ptr<DefsList> &Defs = DefsIt->second;
+    DefsList *Defs = DefsIt->second;
     Defs->remove(*MA);
-    if (Defs->empty())
+    if (Defs->empty()) {
       PerBlockDefs.erase(DefsIt);
+      FreeDefsLists.push_back(Defs);
+    }
   }
 
   // The erase call here will delete it. If we don't want it deleted, we call
   // remove instead.
   auto AccessIt = PerBlockAccesses.find(BB);
-  std::unique_ptr<AccessList> &Accesses = AccessIt->second;
+  AccessList *Accesses = AccessIt->second;
   if (ShouldDelete)
     Accesses->erase(MA);
   else
@@ -1500,6 +1396,7 @@ void MemorySSA::removeFromLists(MemoryAccess *MA, bool ShouldDelete) {
 
   if (Accesses->empty()) {
     PerBlockAccesses.erase(AccessIt);
+    FreeAccessLists.push_back(Accesses);
     BlockNumberingValid.erase(BB);
   }
 }
