@@ -4458,7 +4458,7 @@ Instruction *InstCombinerImpl::visitSwitchInst(SwitchInst &SI) {
   Value *Cond = SI.getCondition();
   Value *Op0;
   const APInt *CondOpC;
-  using InvertFn = std::function<APInt(const APInt &Case, const APInt &C)>;
+  using InvertFn = APInt (*)(const APInt &Case, const APInt &C);
 
   auto MaybeInvertible = [&](Value *Cond) -> InvertFn {
     if (match(Cond, m_Add(m_Value(Op0), m_APInt(CondOpC))))
