@@ -26,7 +26,6 @@
 #include "clang/Lex/Lexer.h"
 #include "clang/Lex/MacroInfo.h"
 #include "clang/Lex/PPCallbacks.h"
-#include "clang/Lex/PPEmbedParameters.h"
 #include "clang/Lex/TextEncoding.h"
 #include "clang/Lex/Token.h"
 #include "clang/Lex/TokenLexer.h"
@@ -74,6 +73,7 @@ class PragmaNamespace;
 class PreprocessorLexer;
 class PreprocessorOptions;
 class ScratchBuffer;
+struct LexEmbedParametersResult;
 class TargetInfo;
 
 namespace Builtin {
