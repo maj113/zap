@@ -650,7 +650,7 @@ NamedDecl *Parser::ParseTypeParameter(unsigned Depth, unsigned Position) {
   // we introduce the type parameter into the local scope.
   SourceLocation EqualLoc;
   ParsedType DefaultArg;
-  std::optional<DelayTemplateIdDestructionRAII> DontDestructTemplateIds;
+  llvm::DeferredObject<DelayTemplateIdDestructionRAII> DontDestructTemplateIds;
   if (TryConsumeToken(tok::equal, EqualLoc)) {
     // The default argument might contain a lambda declaration; avoid destroying
     // parsed template ids at the end of that declaration because they can be
@@ -838,7 +838,7 @@ Parser::ParseNonTypeTemplateParameter(unsigned Depth, unsigned Position) {
   // we introduce the template parameter into the local scope.
   SourceLocation EqualLoc;
   ExprResult DefaultArg;
-  std::optional<DelayTemplateIdDestructionRAII> DontDestructTemplateIds;
+  llvm::DeferredObject<DelayTemplateIdDestructionRAII> DontDestructTemplateIds;
   if (TryConsumeToken(tok::equal, EqualLoc)) {
     // The default argument might contain a lambda declaration; avoid destroying
     // parsed template ids at the end of that declaration because they can be
