@@ -555,57 +555,16 @@ bool IRRunPass::runOnModule(Module &M) {
   }
 
   // Passes read the bodies of direct callees (CodeGenPrepare: a callee that
-  // returns one global): a function starts after its callees and callers that
-  // come before it in the order are done, so it reads a callee's body as the
-  // serial run does, after the callee's passes for a callee before it and
-  // before them for a callee after it.
-  SmallVector<SmallVector<unsigned, 2>, 0> After(N);
-  if (Threads > 1) {
-    DenseMap<const Function *, unsigned> Index;
-    Index.reserve(N);
-    for (unsigned I = 0; I != N; ++I)
-      Index[Order[I]] = I;
-    for (unsigned I = 0; I != N; ++I)
-      for (const BasicBlock &BB : *Order[I])
-        for (const Instruction &Inst : BB)
-          if (const auto *CB = dyn_cast<CallBase>(&Inst)) {
-            auto It = Index.find(dyn_cast<Function>(
-                CB->getCalledOperand()->stripPointerCasts()));
-            if (It == Index.end() || It->second == I)
-              continue;
-            if (It->second < I)
-              After[I].push_back(It->second);
-            else
-              After[It->second].push_back(I);
-          }
-  }
-
-  // Which functions are done.
-  std::mutex DoneMutex;
-  std::condition_variable DoneCV;
-  BitVector Done(N);
-  std::atomic<unsigned> Next{0};
+  // returns one global); the schedule orders a function after them.
+  ConcurrentIRSchedule Schedule(Order, Threads);
   SmallVector<SmallVector<std::pair<DiagnosticSeverity, std::string>, 0>, 0>
       Diags(N);
 
-  auto WaitFor = [&](ArrayRef<unsigned> Fns) {
-    std::unique_lock<std::mutex> Lock(DoneMutex);
-    DoneCV.wait(Lock, [&] {
-      return all_of(Fns, [&](unsigned J) { return Done[J]; });
-    });
-  };
+  auto WaitFor = [&](ArrayRef<unsigned> Fns) { Schedule.waitFor(Fns); };
   ConcurrentIRPhase Phase(M, Order, WaitFor);
   auto Work = [&](unsigned W) {
     InIRPhase = Threads > 1;
-    for (unsigned I; (I = Next.fetch_add(1)) < N;) {
-      // Every function before this one has started, so the functions it
-      // waits for get done.
-      if (!After[I].empty()) {
-        std::unique_lock<std::mutex> Lock(DoneMutex);
-        DoneCV.wait(Lock, [&] {
-          return all_of(After[I], [&](unsigned J) { return Done[J]; });
-        });
-      }
+    for (unsigned I; (I = Schedule.take()) != ~0u;) {
       CurIdx = I;
       if (Threads > 1)
         Phase.setFunction(I, Order[I]);
@@ -613,11 +572,7 @@ bool IRRunPass::runOnModule(Module &M) {
       if (Threads > 1)
         Phase.setFunction(~0u, nullptr);
       CurIdx = ~0u;
-      {
-        std::lock_guard<std::mutex> Lock(DoneMutex);
-        Done[I] = true;
-      }
-      DoneCV.notify_all();
+      Schedule.finish(I);
     }
     InIRPhase = false;
   };
