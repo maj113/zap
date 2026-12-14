@@ -486,13 +486,7 @@ bool llvm::RunningWindows11OrGreater() {
   llvm_unreachable("TerminateProcess doesn't return");
 }
 
-[[noreturn]] static void exitWithCleanup(int RetCode) {
-  // The UCRT's exit() asks for the app-model termination policy first, which
-  // loads kernel.appcore.dll; _cexit() runs the same atexit handlers, static
-  // destructors and stream flushes, and exit() would then call ExitProcess.
-  _cexit();
-  ::ExitProcess(RetCode);
-}
+[[noreturn]] static void exitWithCleanup(int RetCode) { exit(RetCode); }
 
 namespace llvm::sys::windows {
 HMODULE loadSystemModuleSecure(LPCWSTR lpModuleName) {
