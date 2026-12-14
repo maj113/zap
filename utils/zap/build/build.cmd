@@ -1,10 +1,11 @@
 @echo off
 rem Builds Zap with its build tool (build.cpp here, the reference app's tools\build.cpp) and the rules in rules\: build.cmd
 rem --out BUILD_DIR [--jobs N] [--option MODE]... [-KeepIntermediates is implied] [--verbose] [--times] [--dump FILE]
-rem [TARGET...], MODE one of rules\build.txt's: lto_thin, lto_full, profile, multicall, trace, debuginfo. The
-rem toolchain lands in BUILD_DIR\toolchain, the build tree in BUILD_DIR\tree. The tool of BUILD_DIR, else one compiled
-rem here with the bootstrap toolchain of toolchain.json (%LOCALAPPDATA%\Zap-toolchain\TAG), finds Visual Studio and
-rem the Windows SDK, takes the build directory's lock and hands the run to the tool compiled from this checkout.
+rem [TARGET...], MODE one of rules\build.txt's: lto_thin, lto_full, profile, instrument, multicall, trace, debuginfo.
+rem The toolchain lands in BUILD_DIR\toolchain, the build tree in BUILD_DIR\tree. The tool of BUILD_DIR, else one
+rem compiled here with the bootstrap toolchain of toolchain.json (%LOCALAPPDATA%\Zap-toolchain\TAG), finds Visual
+rem Studio and the Windows SDK, takes the build directory's lock and hands the run to the tool compiled from this
+rem checkout.
 setlocal
 for %%i in ("%~dp0..\..\..") do set "checkout=%%~fi"
 set "out="
