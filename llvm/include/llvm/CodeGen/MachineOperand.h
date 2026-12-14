@@ -948,27 +948,9 @@ public:
     return Op;
   }
 
-  static MachineOperand CreateIntrinsicID(Intrinsic::ID ID) {
-    MachineOperand Op(MachineOperand::MO_IntrinsicID);
-    Op.Contents.IntrinsicID = ID;
-    return Op;
-  }
-
   static MachineOperand CreatePredicate(unsigned Pred) {
     MachineOperand Op(MachineOperand::MO_Predicate);
     Op.Contents.Pred = Pred;
-    return Op;
-  }
-
-  static MachineOperand CreateShuffleMask(ArrayRef<int> Mask) {
-    MachineOperand Op(MachineOperand::MO_ShuffleMask);
-    Op.Contents.ShuffleMask = Mask;
-    return Op;
-  }
-
-  static MachineOperand CreateLaneMask(LaneBitmask LaneMask) {
-    MachineOperand Op(MachineOperand::MO_LaneMask);
-    Op.Contents.LaneMask = LaneMask;
     return Op;
   }
 

@@ -352,11 +352,6 @@ class raw_ostream;
 
     LLVM_ABI ~SlotIndexes();
 
-    void reanalyze(MachineFunction &MF) {
-      clear();
-      analyze(MF);
-    }
-
     LLVM_ABI void print(raw_ostream &OS) const;
 
     /// Dump the indexes.

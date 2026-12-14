@@ -345,12 +345,6 @@ public:
   LLVM_ABI void print(raw_ostream &O) const;
   LLVM_ABI void dump() const;
 
-  // For legacy pass to recompute liveness.
-  void reanalyze(MachineFunction &MF) {
-    clear();
-    analyze(MF);
-  }
-
   MachineDominatorTree &getDomTree() { return *DomTree; }
 
   /// If LI is confined to a single basic block, return a pointer to that

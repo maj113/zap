@@ -132,10 +132,6 @@ public:
 
   const TargetRegisterInfo &getRegisterInfo() const { return TRI; }
 
-  static bool isGenericOpcode(unsigned Opc) {
-    return Opc <= TargetOpcode::GENERIC_OP_END;
-  }
-
   /// \returns the subtarget appropriate RegClassID for \p OpInfo
   ///
   /// Note this shadows a version of getOpRegClassID in MCInstrInfo which takes
@@ -1334,16 +1330,6 @@ public:
     llvm_unreachable("target did not implement emitLdStWithAddr()");
   }
 
-  /// Returns true if MI's Def is NullValueReg, and the MI
-  /// does not change the Zero value. i.e. cases such as rax = shr rax, X where
-  /// NullValueReg = rax. Note that if the NullValueReg is non-zero, this
-  /// function can return true even if becomes zero. Specifically cases such as
-  /// NullValueReg = shl NullValueReg, 63.
-  virtual bool preservesZeroValueInReg(const MachineInstr *MI,
-                                       const Register NullValueReg) const {
-    return false;
-  }
-
   /// Returns true if the two given memory operations should be scheduled
   /// adjacent. Note that you have to add:
   ///   DAG->addMutation(createLoadClusterDAGMutation(DAG->TII));
@@ -1853,17 +1839,6 @@ public:
   /// Return true if the function should be outlined from by default.
   virtual bool shouldOutlineFromFunctionByDefault(MachineFunction &MF) const {
     return false;
-  }
-
-  /// Return true if the function is a viable candidate for machine function
-  /// splitting. The criteria for if a function can be split may vary by target.
-  virtual bool isFunctionSafeToSplit(const MachineFunction &MF) const;
-
-  /// Return true if the MachineBasicBlock can safely be split to the cold
-  /// section. On AArch64, certain instructions may cause a block to be unsafe
-  /// to split to the cold section.
-  virtual bool isMBBSafeToSplitToCold(const MachineBasicBlock &MBB) const {
-    return true;
   }
 
   /// Produce the expression describing the \p MI loading a value into

@@ -350,23 +350,8 @@ public:
     return *this;
   }
 
-  const MachineInstrBuilder &addIntrinsicID(Intrinsic::ID ID) const {
-    MI->addOperand(*MF, MachineOperand::CreateIntrinsicID(ID));
-    return *this;
-  }
-
   const MachineInstrBuilder &addPredicate(CmpInst::Predicate Pred) const {
     MI->addOperand(*MF, MachineOperand::CreatePredicate(Pred));
-    return *this;
-  }
-
-  const MachineInstrBuilder &addShuffleMask(ArrayRef<int> Val) const {
-    MI->addOperand(*MF, MachineOperand::CreateShuffleMask(Val));
-    return *this;
-  }
-
-  const MachineInstrBuilder &addLaneMask(LaneBitmask LaneMask) const {
-    MI->addOperand(*MF, MachineOperand::CreateLaneMask(LaneMask));
     return *this;
   }
 

@@ -640,43 +640,6 @@ namespace llvm {
     /// activated in the constructor of the live range.
     LLVM_ABI void flushSegmentSet();
 
-    /// Stores indexes from the input index sequence R at which this LiveRange
-    /// is live to the output O iterator.
-    /// R is a range of _ascending sorted_ _random_ access iterators
-    /// to the input indexes. Indexes stored at O are ascending sorted so it
-    /// can be used directly in the subsequent search (for example for
-    /// subranges). Returns true if found at least one index.
-    template <typename Range, typename OutputIt>
-    bool findIndexesLiveAt(Range &&R, OutputIt O) const {
-      assert(llvm::is_sorted(R));
-      auto Idx = R.begin(), EndIdx = R.end();
-      auto Seg = segments.begin(), EndSeg = segments.end();
-      bool Found = false;
-      while (Idx != EndIdx && Seg != EndSeg) {
-        // if the Seg is lower find first segment that is above Idx using binary
-        // search
-        if (Seg->end <= *Idx) {
-          Seg =
-              std::upper_bound(++Seg, EndSeg, *Idx, [=](auto V, const auto &S) {
-                return V < S.end;
-              });
-          if (Seg == EndSeg)
-            break;
-        }
-        auto NotLessStart = std::lower_bound(Idx, EndIdx, Seg->start);
-        if (NotLessStart == EndIdx)
-          break;
-        auto NotLessEnd = std::lower_bound(NotLessStart, EndIdx, Seg->end);
-        if (NotLessEnd != NotLessStart) {
-          Found = true;
-          O = std::copy(NotLessStart, NotLessEnd, O);
-        }
-        Idx = NotLessEnd;
-        ++Seg;
-      }
-      return Found;
-    }
-
     LLVM_ABI void print(raw_ostream &OS) const;
     LLVM_ABI void dump() const;
 

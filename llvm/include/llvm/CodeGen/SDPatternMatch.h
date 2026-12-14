@@ -153,10 +153,6 @@ template <typename... Preds> Or<Preds...> m_AnyOf(const Preds &...preds) {
   return Or<Preds...>(preds...);
 }
 
-template <typename... Preds> auto m_NoneOf(const Preds &...preds) {
-  return m_Unless(m_AnyOf(preds...));
-}
-
 template <unsigned Opcode> inline auto m_SpecificOpc() {
   return FixedOpcode_match<Opcode>();
 }
@@ -218,31 +214,6 @@ inline auto m_Value(SDValue &N, const PredPattern &P) {
   return m_AllOf(P, Value_bind(N));
 }
 
-template <typename Pattern, typename PredFuncT> struct TLI_pred_match {
-  Pattern P;
-  PredFuncT PredFunc;
-
-  TLI_pred_match(const PredFuncT &Pred, const Pattern &P)
-      : P(P), PredFunc(Pred) {}
-
-  bool match(SDValue N) { return PredFunc(N) && P.match(N); }
-};
-
-// Explicit deduction guide.
-template <typename PredFuncT, typename Pattern>
-TLI_pred_match(const PredFuncT &Pred, const Pattern &P)
-    -> TLI_pred_match<Pattern, PredFuncT>;
-
-/// Match legal SDNodes based on the information provided by TargetLowering.
-template <typename Pattern>
-inline auto m_LegalOp(const SelectionDAG &DAG, const Pattern &P) {
-  return TLI_pred_match{[&DAG](SDValue N) {
-                          return DAG.getTargetLoweringInfo().isOperationLegal(
-                              N->getOpcode(), N.getValueType());
-                        },
-                        P};
-}
-
 // === Value type ===
 
 template <typename Pattern> struct ValueType_bind {
@@ -291,20 +262,6 @@ inline auto m_SpecificVT(EVT RefVT) {
   return ValueType_match{[=](EVT VT) { return VT == RefVT; }, m_Value()};
 }
 
-inline auto m_Glue() { return m_SpecificVT(MVT::Glue); }
-inline auto m_OtherVT() { return m_SpecificVT(MVT::Other); }
-
-/// Match a scalar ValueType.
-template <typename Pattern>
-inline auto m_SpecificScalarVT(EVT RefVT, const Pattern &P) {
-  return ValueType_match{[=](EVT VT) { return VT.getScalarType() == RefVT; },
-                         P};
-}
-inline auto m_SpecificScalarVT(EVT RefVT) {
-  return ValueType_match{[=](EVT VT) { return VT.getScalarType() == RefVT; },
-                         m_Value()};
-}
-
 /// Match a vector ValueType.
 template <typename Pattern>
 inline auto m_SpecificVectorElementVT(EVT RefVT, const Pattern &P) {
@@ -320,59 +277,6 @@ inline auto m_SpecificVectorElementVT(EVT RefVT) {
                                   VT.getVectorElementType() == RefVT;
                          },
                          m_Value()};
-}
-
-/// Match any integer ValueTypes.
-template <typename Pattern> inline auto m_IntegerVT(const Pattern &P) {
-  return ValueType_match{[](EVT VT) { return VT.isInteger(); }, P};
-}
-inline auto m_IntegerVT() {
-  return ValueType_match{[](EVT VT) { return VT.isInteger(); }, m_Value()};
-}
-
-/// Match any floating point ValueTypes.
-template <typename Pattern> inline auto m_FloatingPointVT(const Pattern &P) {
-  return ValueType_match{[](EVT VT) { return VT.isFloatingPoint(); }, P};
-}
-inline auto m_FloatingPointVT() {
-  return ValueType_match{[](EVT VT) { return VT.isFloatingPoint(); },
-                         m_Value()};
-}
-
-/// Match any vector ValueTypes.
-template <typename Pattern> inline auto m_VectorVT(const Pattern &P) {
-  return ValueType_match{[](EVT VT) { return VT.isVector(); }, P};
-}
-inline auto m_VectorVT() {
-  return ValueType_match{[](EVT VT) { return VT.isVector(); }, m_Value()};
-}
-
-/// Match fixed-length vector ValueTypes.
-template <typename Pattern> inline auto m_FixedVectorVT(const Pattern &P) {
-  return ValueType_match{[](EVT VT) { return VT.isFixedLengthVector(); }, P};
-}
-inline auto m_FixedVectorVT() {
-  return ValueType_match{[](EVT VT) { return VT.isFixedLengthVector(); },
-                         m_Value()};
-}
-
-/// Match scalable vector ValueTypes.
-template <typename Pattern> inline auto m_ScalableVectorVT(const Pattern &P) {
-  return ValueType_match{[](EVT VT) { return VT.isScalableVector(); }, P};
-}
-inline auto m_ScalableVectorVT() {
-  return ValueType_match{[](EVT VT) { return VT.isScalableVector(); },
-                         m_Value()};
-}
-
-/// Match legal ValueTypes based on the information provided by TargetLowering.
-template <typename Pattern>
-inline auto m_LegalType(const SelectionDAG &DAG, const Pattern &P) {
-  return TLI_pred_match{[&DAG](SDValue N) {
-                          return DAG.getTargetLoweringInfo().isTypeLegal(
-                              N.getValueType());
-                        },
-                        P};
 }
 
 // === Generic node matching ===
@@ -620,21 +524,6 @@ template <typename LTy, typename RTy, typename TTy, typename FTy>
 inline auto m_SpecificSelectCC(ISD::CondCode CC, const LTy &L, const RTy &R,
                                const TTy &T, const FTy &F) {
   return m_Node(ISD::SELECT_CC, L, R, T, F, m_SpecificCondCode(CC));
-}
-
-/// Match a SELECT of a SETCC or a SELECT_CC with any condition code.
-template <typename LTy, typename RTy, typename TTy, typename FTy>
-inline auto m_SelectCCLike(const LTy &L, const RTy &R, const TTy &T,
-                           const FTy &F) {
-  return m_AnyOf(m_Select(m_SetCC(L, R), T, F), m_SelectCC(L, R, T, F));
-}
-
-/// Match a SELECT of a SETCC or a SELECT_CC with any condition code and bind
-/// the condition code to CC.
-template <typename LTy, typename RTy, typename TTy, typename FTy>
-inline auto m_SelectCCLike(ISD::CondCode &CC, const LTy &L, const RTy &R,
-                           const TTy &T, const FTy &F) {
-  return m_AnyOf(m_Select(m_SetCC(CC, L, R), T, F), m_SelectCC(CC, L, R, T, F));
 }
 
 /// Match a SELECT of a SETCC or a SELECT_CC with a specific condition code.
@@ -958,11 +847,6 @@ template <typename LHS, typename RHS>
 inline BinaryOpc_match<LHS, RHS> m_Srl(const LHS &L, const RHS &R) {
   return BinaryOpc_match<LHS, RHS>(ISD::SRL, L, R);
 }
-template <typename LHS, typename RHS>
-inline auto m_ExactSr(const LHS &L, const RHS &R) {
-  return m_AnyOf(BinaryOpc_match<LHS, RHS>(ISD::SRA, L, R, SDNodeFlags::Exact),
-                 BinaryOpc_match<LHS, RHS>(ISD::SRL, L, R, SDNodeFlags::Exact));
-}
 
 template <typename LHS, typename RHS>
 inline BinaryOpc_match<LHS, RHS> m_Rotl(const LHS &L, const RHS &R) {
@@ -1228,11 +1112,6 @@ template <typename Opnd> inline UnaryOpc_match<Opnd> m_Cttz(const Opnd &Op) {
 
 template <typename Opnd> inline UnaryOpc_match<Opnd> m_FNeg(const Opnd &Op) {
   return UnaryOpc_match<Opnd>(ISD::FNEG, Op);
-}
-
-template <typename Opnd>
-inline UnaryOpc_match<Opnd> m_VectorReverse(const Opnd &Op) {
-  return UnaryOpc_match<Opnd>(ISD::VECTOR_REVERSE, Op);
 }
 
 // === Constants ===

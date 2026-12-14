@@ -138,18 +138,6 @@ public:
                                              int FI) const override;
   int getSEHFrameIndexOffset(const MachineFunction &MF, int FI) const;
 
-  bool isSupportedStackID(TargetStackID::Value ID) const override {
-    switch (ID) {
-    default:
-      return false;
-    case TargetStackID::Default:
-    case TargetStackID::ScalableVector:
-    case TargetStackID::ScalablePredicateVector:
-    case TargetStackID::NoAlloc:
-      return true;
-    }
-  }
-
   bool isStackIdSafeForLocalArea(unsigned StackId) const override {
     // We don't support putting SVE objects into the pre-allocated local
     // frame block at the moment.

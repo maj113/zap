@@ -165,22 +165,9 @@ class TargetRegisterInfo;
       return getKind() != Data;
     }
 
-    /// Tests if this is an Order dependence between two memory accesses
-    /// where both sides of the dependence access memory in non-volatile and
-    /// fully modeled ways.
-    bool isNormalMemory() const {
-      return getKind() == Order && (Contents.OrdKind == MayAliasMem
-                                    || Contents.OrdKind == MustAliasMem);
-    }
-
     /// Tests if this is an Order dependence that is marked as a barrier.
     bool isBarrier() const {
       return getKind() == Order && Contents.OrdKind == Barrier;
-    }
-
-    /// Tests if this is could be any kind of memory dependence.
-    bool isNormalMemoryOrBarrier() const {
-      return (isNormalMemory() || isBarrier());
     }
 
     /// Tests if this is an Order dependence that is marked as
@@ -568,8 +555,6 @@ class TargetRegisterInfo;
     /// for example.
     virtual void scheduledNode(SUnit *) {}
 
-    virtual void unscheduledNode(SUnit *) {}
-
     void setCurCycle(unsigned Cycle) {
       CurCycle = Cycle;
     }
@@ -678,13 +663,6 @@ class TargetRegisterInfo;
     unsigned getOperand() const { return Operand; }
     const SUnit *getNode() const { return Node; }
 
-    /// Tests if this is not an SDep::Data dependence.
-    bool isCtrlDep() const {
-      return getSDep().isCtrl();
-    }
-    bool isArtificialDep() const {
-      return getSDep().isArtificial();
-    }
     const SDep &getSDep() const {
       return Node->Preds[Operand];
     }

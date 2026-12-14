@@ -941,16 +941,6 @@ public:
     return LocIdxToIDNum[Idx];
   }
 
-  /// Reset a register value to zero / empty. Needed to replicate the
-  /// VarLoc implementation where a copy to/from a register effectively
-  /// clears the contents of the source register. (Values can only have one
-  ///  machine location in VarLocBasedImpl).
-  void wipeRegister(Register R) {
-    unsigned ID = getLocID(R);
-    LocIdx Idx = LocIDToLocIdx[ID];
-    LocIdxToIDNum[Idx] = ValueIDNum::EmptyValue;
-  }
-
   /// Determine the LocIdx of an existing register.
   LocIdx getRegMLoc(Register R) {
     unsigned ID = getLocID(R);

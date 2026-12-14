@@ -138,10 +138,6 @@ public:
   bool isExtInLoc() const {
     return (HTP == AExt || HTP == SExt || HTP == ZExt);
   }
-
-  bool isUpperBitsInLoc() const {
-    return HTP == AExtUpper || HTP == SExtUpper || HTP == ZExtUpper;
-  }
 };
 
 /// Describes a register that needs to be forwarded from the prologue to a
@@ -454,30 +450,10 @@ public:
     EndReg = info.End;
   }
 
-  // Add information about parameter that is kept in registers.
-  void addInRegsParamInfo(unsigned RegBegin, unsigned RegEnd) {
-    ByValRegs.push_back(ByValInfo(RegBegin, RegEnd));
-  }
-
-  // Goes either to next byval parameter (excluding "waste" record), or
-  // to the end of collection.
-  // Returns false, if end is reached.
-  bool nextInRegsParam() {
-    unsigned e = ByValRegs.size();
-    if (InRegsParamsProcessed < e)
-      ++InRegsParamsProcessed;
-    return InRegsParamsProcessed < e;
-  }
-
   // Clear byval registers tracking info.
   void clearByValRegsInfo() {
     InRegsParamsProcessed = 0;
     ByValRegs.clear();
-  }
-
-  // Rewind byval registers tracking info.
-  void rewindByValRegsInfo() {
-    InRegsParamsProcessed = 0;
   }
 
   // Get list of pending assignments
