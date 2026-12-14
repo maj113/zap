@@ -96,6 +96,14 @@ private:
   BaseEncodingPool BaseEncodings;
   unsigned BitWidth = 0u;
   bool UseAPInt = false;
+
+  /// The element type of the InstBits tables: the narrowest that holds a
+  /// single-word encoding, or 64-bit words for APInt encodings.
+  StringRef instBitsType() const {
+    if (UseAPInt || BitWidth > 32)
+      return "uint64_t";
+    return BitWidth > 16 ? "uint32_t" : BitWidth > 8 ? "uint16_t" : "uint8_t";
+  }
 };
 
 } // end anonymous namespace
@@ -476,17 +484,20 @@ void CodeEmitterGen::emitBaseEncodingPool(raw_ostream &O) {
 void CodeEmitterGen::emitInstructionBaseValues(
     raw_ostream &O, ArrayRef<const CodeGenInstruction *> NumberedInstructions,
     unsigned HwMode) {
-  if (HwMode == DefaultMode)
-    O << "  static const uint64_t InstBits[] = {\n";
-  else
-    O << "  static const uint64_t InstBits_" << CGH.getModeName(HwMode)
-      << "[] = {\n";
+  StringRef Type = instBitsType();
+  O << "  static const " << Type << " InstBits";
+  if (HwMode != DefaultMode)
+    O << "_" << CGH.getModeName(HwMode);
+  O << "[] = {\n";
 
   for (const CodeGenInstruction *CGI : NumberedInstructions) {
     const Record *R = CGI->TheDef;
     APInt Value = getInstructionBaseValue(CGI, HwMode);
     O << "    ";
-    emitInstBits(O, Value);
+    if (Type == "uint64_t")
+      emitInstBits(O, Value);
+    else
+      O << Value.getZExtValue() << 'U';
     O << "," << '\t' << "// " << R->getName() << "\n";
   }
   O << "  };\n";
@@ -556,7 +567,7 @@ void CodeEmitterGen::run(raw_ostream &O) {
   if (!HwModes.empty()) {
     // This pointer will be assigned to the HwMode table later.
     if (BaseEncodings.empty())
-      O << "  const uint64_t *InstBitsByHw;\n";
+      O << "  const " << instBitsType() << " *InstBitsByHw;\n";
     else
       O << formatv("  const uint{0}_t *InstBitsIndicesByHw;\n",
                    BaseEncodings.IndexBitWidth);
