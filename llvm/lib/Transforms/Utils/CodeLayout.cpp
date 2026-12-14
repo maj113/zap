@@ -42,6 +42,7 @@
 
 #include "llvm/Transforms/Utils/CodeLayout.h"
 #include "llvm/Support/CommandLine.h"
+#include "llvm/Support/MathFunctions.h"
 
 #include <algorithm>
 #include <array>
@@ -1202,7 +1203,7 @@ private:
       if (PageSamples >= TotalSamples)
         return 0.0;
       double P = PageSamples / TotalSamples;
-      return pow(1.0 - P, static_cast<double>(Config.CacheEntries));
+      return math::pow(1.0 - P, static_cast<double>(Config.CacheEntries));
     };
 
     // Cache misses on the chains before merging.
@@ -1223,7 +1224,7 @@ private:
   double distScore(uint64_t SrcAddr, uint64_t DstAddr, uint64_t Count) const {
     uint64_t Dist = SrcAddr <= DstAddr ? DstAddr - SrcAddr : SrcAddr - DstAddr;
     double D = Dist == 0 ? 0.1 : static_cast<double>(Dist);
-    return static_cast<double>(Count) * std::pow(D, -Config.DistancePower);
+    return static_cast<double>(Count) * math::pow(D, -Config.DistancePower);
   }
 
   /// Compute the change of the distance locality after merging the chains.
