@@ -206,8 +206,23 @@ void GlobalsAAResult::DeletionCallbackHandle::deleted() {
 
   // And clear out the handle.
   setValPtr(nullptr);
-  GAR->Handles.erase(I);
-  // This object is now destroyed!
+  GAR->Handles.remove(*this);
+  this->~DeletionCallbackHandle();
+  // This object is now destroyed; its storage stays in GAR->HandleAlloc.
+}
+
+void GlobalsAAResult::addHandle(Value *V) {
+  Handles.push_front(*new (HandleAlloc.Allocate<DeletionCallbackHandle>())
+                         DeletionCallbackHandle(*this, V));
+}
+
+void GlobalsAAResult::clearHandles() {
+  while (!Handles.empty()) {
+    DeletionCallbackHandle &H = Handles.front();
+    Handles.pop_front();
+    H.~DeletionCallbackHandle();
+  }
+  HandleAlloc.Reset();
 }
 
 MemoryEffects GlobalsAAResult::getMemoryEffects(const Function *F) {
@@ -239,8 +254,7 @@ void GlobalsAAResult::AnalyzeGlobals(Module &M) {
         // Remember that we are tracking this global.
         NonAddressTakenGlobals.insert(&F);
         TrackedFunctions.insert(&F);
-        Handles.emplace_front(*this, &F);
-        Handles.front().I = Handles.begin();
+        addHandle(&F);
       } else
         UnknownFunctionsWithLocalLinkage = true;
     }
@@ -252,13 +266,11 @@ void GlobalsAAResult::AnalyzeGlobals(Module &M) {
                                 GV.isConstant() ? nullptr : &Writers)) {
         // Remember that we are tracking this global, and the mod/ref fns
         NonAddressTakenGlobals.insert(&GV);
-        Handles.emplace_front(*this, &GV);
-        Handles.front().I = Handles.begin();
+        addHandle(&GV);
 
         for (Function *Reader : Readers) {
           if (TrackedFunctions.insert(Reader).second) {
-            Handles.emplace_front(*this, Reader);
-            Handles.front().I = Handles.begin();
+            addHandle(Reader);
           }
           FunctionInfos[Reader].addModRefInfoForGlobal(GV, ModRefInfo::Ref);
         }
@@ -266,8 +278,7 @@ void GlobalsAAResult::AnalyzeGlobals(Module &M) {
         if (!GV.isConstant()) // No need to keep track of writers to constants
           for (Function *Writer : Writers) {
             if (TrackedFunctions.insert(Writer).second) {
-              Handles.emplace_front(*this, Writer);
-              Handles.front().I = Handles.begin();
+              addHandle(Writer);
             }
             FunctionInfos[Writer].addModRefInfoForGlobal(GV, ModRefInfo::Mod);
           }
@@ -435,13 +446,11 @@ bool GlobalsAAResult::AnalyzeIndirectGlobalMemory(GlobalVariable *GV) {
   // this global in AllocsForIndirectGlobals.
   while (!AllocRelatedValues.empty()) {
     AllocsForIndirectGlobals[AllocRelatedValues.back()] = GV;
-    Handles.emplace_front(*this, AllocRelatedValues.back());
-    Handles.front().I = Handles.begin();
+    addHandle(AllocRelatedValues.back());
     AllocRelatedValues.pop_back();
   }
   IndirectGlobals.insert(GV);
-  Handles.emplace_front(*this, GV);
-  Handles.front().I = Handles.begin();
+  addHandle(GV);
   return true;
 }
 
@@ -483,8 +492,7 @@ void GlobalsAAResult::AnalyzeCallGraph(CallGraph &CG, Module &M) {
     }
 
     FunctionInfo &FI = FunctionInfos[FirstF];
-    Handles.emplace_front(*this, FirstF);
-    Handles.front().I = Handles.begin();
+    addHandle(FirstF);
     bool KnowNothing = false;
 
     // Intrinsics, like any other synchronizing function, can make effects
@@ -932,7 +940,8 @@ GlobalsAAResult::GlobalsAAResult(GlobalsAAResult &&Arg)
       IndirectGlobals(std::move(Arg.IndirectGlobals)),
       AllocsForIndirectGlobals(std::move(Arg.AllocsForIndirectGlobals)),
       FunctionInfos(std::move(Arg.FunctionInfos)),
-      Handles(std::move(Arg.Handles)) {
+      Handles(std::move(Arg.Handles)),
+      HandleAlloc(std::move(Arg.HandleAlloc)) {
   // Update the parent for each DeletionCallbackHandle.
   for (auto &H : Handles) {
     assert(H.GAR == &Arg);
@@ -940,7 +949,7 @@ GlobalsAAResult::GlobalsAAResult(GlobalsAAResult &&Arg)
   }
 }
 
-GlobalsAAResult::~GlobalsAAResult() = default;
+GlobalsAAResult::~GlobalsAAResult() { clearHandles(); }
 
 /*static*/ GlobalsAAResult GlobalsAAResult::analyzeModule(
     Module &M, FunctionAnalysisManager &FAM, CallGraph &CG) {
@@ -977,7 +986,7 @@ PreservedAnalyses RecomputeGlobalsAAPass::run(Module &M,
     G->AllocsForIndirectGlobals.clear();
     G->FunctionInfos.clear();
     G->FunctionToSCCMap.clear();
-    G->Handles.clear();
+    G->clearHandles();
     G->CollectSCCMembership(CG);
     G->AnalyzeGlobals(M);
     G->AnalyzeCallGraph(CG, M);

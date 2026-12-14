@@ -13,12 +13,13 @@
 #ifndef LLVM_ANALYSIS_GLOBALSMODREF_H
 #define LLVM_ANALYSIS_GLOBALSMODREF_H
 
+#include "llvm/ADT/simple_ilist.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/IR/PassManager.h"
 #include "llvm/IR/ValueHandle.h"
 #include "llvm/Pass.h"
+#include "llvm/Support/Allocator.h"
 #include "llvm/Support/Compiler.h"
-#include <list>
 
 namespace llvm {
 class CallGraph;
@@ -58,9 +59,10 @@ class GlobalsAAResult : public AAResultBase {
   DenseMap<const Function *, unsigned> FunctionToSCCMap;
 
   /// Handle to clear this analysis on deletion of values.
-  struct LLVM_ABI DeletionCallbackHandle final : CallbackVH {
+  struct LLVM_ABI DeletionCallbackHandle final
+      : CallbackVH,
+        ilist_node<DeletionCallbackHandle> {
     GlobalsAAResult *GAR;
-    std::list<DeletionCallbackHandle>::iterator I;
 
     DeletionCallbackHandle(GlobalsAAResult &GAR, Value *V)
         : CallbackVH(V), GAR(&GAR) {}
@@ -68,11 +70,16 @@ class GlobalsAAResult : public AAResultBase {
     void deleted() override;
   };
 
-  /// List of callbacks for globals being tracked by this analysis. Note that
-  /// these objects are quite large, but we only anticipate having one per
-  /// global tracked by this analysis. There are numerous optimizations we
-  /// could perform to the memory utilization here if this becomes a problem.
-  std::list<DeletionCallbackHandle> Handles;
+  /// Callbacks for the values tracked by this analysis, allocated from
+  /// HandleAlloc. A handle unlinks and destroys itself when its value is
+  /// deleted; clearHandles() destroys the rest.
+  simple_ilist<DeletionCallbackHandle> Handles;
+  BumpPtrAllocator HandleAlloc;
+
+  /// Starts tracking the deletion of \p V.
+  void addHandle(Value *V);
+  /// Destroys all handles and releases their storage.
+  void clearHandles();
 
   GlobalsAAResult(const DataLayout &DL, FunctionAnalysisManager &FAM);
 
