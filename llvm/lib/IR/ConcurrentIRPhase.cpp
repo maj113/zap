@@ -77,6 +77,11 @@ struct ConcurrentIRPhase::Impl {
   /// For each shared value, the functions (indices in the order) whose
   /// instructions used it when the phase began.
   DenseMap<const Value *, SmallVector<unsigned, 2>> InstUserFns;
+  /// The function (index in the order) of each instruction in a shared
+  /// value's use list: an instruction's block is its own thread's to change,
+  /// so other threads must not read it. Noted when the phase begins and when
+  /// the phase adds a use; under UseLock from then on.
+  DenseMap<const User *, unsigned> InstFns;
   /// Guards the use lists of shared values and the records below.
   std::mutex UseLock;
   /// Guards the module's symbol table and global lists.
@@ -165,6 +170,7 @@ struct ConcurrentIRPhase::Impl {
               SmallVector<unsigned, 2> &Fns = InstUserFns[Op.get()];
               if (Fns.empty() || Fns.back() != I)
                 Fns.push_back(I);
+              InstFns[&Inst] = I;
             }
   }
 
@@ -362,6 +368,10 @@ void ConcurrentIRAccess::addUse(Value &V, Use &U) {
   uint64_t Key = nextKey();
   S.push({Key, U.getUser(), &U, true});
   I.UseKeys[&U] = Key;
+  // The thread that adds an instruction's use runs its function's passes; an
+  // instruction at the address of a deleted one gets its own function here.
+  if (isa<Instruction>(U.getUser()))
+    I.InstFns[U.getUser()] = CurFn;
   U.addToList(&V.UseList);
 }
 
@@ -394,6 +404,11 @@ void ConcurrentIRAccess::swapUses(Use &A, Use &B) {
   std::lock_guard<std::mutex> Lock(I.UseLock);
   Value *ValA = A.Val, *ValB = B.Val;
   A.swapLinks(B);
+  // Each user moves into the other's list.
+  if (SharedA && isa<Instruction>(B.getUser()))
+    I.InstFns[B.getUser()] = CurFn;
+  if (SharedB && isa<Instruction>(A.getUser()))
+    I.InstFns[A.getUser()] = CurFn;
   auto KA = I.UseKeys.find(&A), KB = I.UseKeys.find(&B);
   std::optional<uint64_t> KeyA, KeyB;
   if (KA != I.UseKeys.end())
@@ -601,30 +616,39 @@ void ConcurrentIRAccess::walkUses(const Value &V) {
 
 void llvm::forEachUseIn(const Value &V, const Function &F,
                         function_ref<bool(const Use &)> Fn) {
-  // A user another thread deletes keeps its memory and its use in the list
-  // until that use is unlinked, which waits for the lock held below; its
-  // parent is null once it left its block, and a block outlives the uses of
-  // its instructions.
-  auto IsInF = [&F](const Use &U) {
-    auto *I = dyn_cast<Instruction>(U.getUser());
-    if (!I)
-      return false;
-    const BasicBlock *BB = I->getParent();
-    return BB && BB->getParent() == &F;
-  };
   ConcurrentIRPhase *Phase = ActiveIRPhase;
   if (!Phase || !Phase->impl().isShared(V)) {
+    // Outside a phase, or a value of the calling thread's own function.
     for (const Use *U = ConcurrentIRAccess::firstUse(V); U;
-         U = ConcurrentIRAccess::nextUse(*U))
-      if (IsInF(*U) && !Fn(*U))
+         U = ConcurrentIRAccess::nextUse(*U)) {
+      auto *I = dyn_cast<Instruction>(U->getUser());
+      if (I && I->getParent() && I->getParent()->getParent() == &F && !Fn(*U))
         return;
+    }
     return;
   }
-  std::lock_guard<std::mutex> Lock(Phase->impl().UseLock);
+  // Other threads' instructions in the list change blocks (and blocks are
+  // deleted) under their own passes, so their blocks are not read: the
+  // phase notes the function of each instruction in a shared list, and only
+  // this function's own instructions are looked at (one out of its blocks
+  // does not count, as outside a phase). A user another thread deletes keeps
+  // its memory and its use in the list until that use is unlinked, which
+  // waits for the lock held below.
+  ConcurrentIRPhase::Impl &I = Phase->impl();
+  auto FI = I.Index.find(&F);
+  if (FI == I.Index.end())
+    return;
+  unsigned FnIdx = FI->second;
+  std::lock_guard<std::mutex> Lock(I.UseLock);
   for (const Use *U = ConcurrentIRAccess::firstUse(V); U;
-       U = ConcurrentIRAccess::nextUse(*U))
-    if (IsInF(*U) && !Fn(*U))
+       U = ConcurrentIRAccess::nextUse(*U)) {
+    auto It = I.InstFns.find(U->getUser());
+    if (It == I.InstFns.end() || It->second != FnIdx)
+      continue;
+    auto *Inst = cast<Instruction>(U->getUser());
+    if (Inst->getParent() && Inst->getParent()->getParent() == &F && !Fn(*U))
       return;
+  }
 }
 
 void ConcurrentIRAccess::valueDestroyed(const Value &V) {
