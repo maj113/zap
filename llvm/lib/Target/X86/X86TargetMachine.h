@@ -28,11 +28,16 @@ class TargetTransformInfo;
 class X86TargetMachine final : public CodeGenTargetMachineImpl {
   std::unique_ptr<TargetLoweringObjectFile> TLOF;
   mutable StringMap<std::unique_ptr<X86Subtarget>> SubtargetMap;
+  /// Identifies this machine's current SubtargetMap for the per-thread lookup
+  /// cache in getSubtargetImpl: unique in the process, renewed by reset().
+  uint64_t SubtargetGeneration;
   // True if this is used in JIT.
   bool IsJIT;
 
   /// Reset internal state.
   void reset() override;
+
+  static uint64_t newSubtargetGeneration();
 
 public:
   X86TargetMachine(const Target &T, const Triple &TT, StringRef CPU,
