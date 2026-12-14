@@ -1500,15 +1500,15 @@ bool CoroutineStmtBuilder::makeNewAndDeleteExpr() {
     IAP = ImplicitAllocationParameters(
         alignedAllocationModeFromBool(ShouldUseAlignedAlloc));
 
-    auto FoundAllocations = S.FindAllocationFunctions(
-        Loc, SourceRange(), NewScope,
-        /*DeleteScope=*/AllocationFunctionScope::Both, PromiseType,
-        /*isArray=*/false, IAP,
-        WithoutPlacementArgs ? MultiExprArg{} : PlacementArgs,
-        /*Diagnose=*/false);
-    if (FoundAllocations) {
-      IAP = FoundAllocations->IAP;
-      OperatorNew = FoundAllocations->OperatorNew;
+    ResolvedAllocation FoundAllocations = {nullptr, nullptr, IAP, {}};
+    if (!S.FindAllocationFunctions(
+            Loc, SourceRange(), NewScope,
+            /*DeleteScope=*/AllocationFunctionScope::Both, PromiseType,
+            /*isArray=*/false, IAP,
+            WithoutPlacementArgs ? MultiExprArg{} : PlacementArgs,
+            FoundAllocations, /*Diagnose=*/false)) {
+      IAP = FoundAllocations.IAP;
+      OperatorNew = FoundAllocations.OperatorNew;
     } else {
       OperatorNew = nullptr;
     }

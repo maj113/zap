@@ -5525,14 +5525,13 @@ CodeGenModule::GetAddrOfConstantStringFromLiteral(const StringLiteral *S,
 /// GetAddrOfConstantCString - Returns a pointer to a character array containing
 /// the literal and a terminating '\0' character.
 /// The result has pointer to array type.
-ConstantAddress CodeGenModule::GetAddrOfConstantCString(const std::string &Str,
+ConstantAddress CodeGenModule::GetAddrOfConstantCString(StringRef Str,
                                                         StringRef GlobalName) {
-  StringRef StrWithNull(Str.c_str(), Str.size() + 1);
   CharUnits Alignment = getContext().getAlignOfGlobalVarInChars(
       getContext().CharTy, /*VD=*/nullptr);
 
-  llvm::Constant *C =
-      llvm::ConstantDataArray::getString(getLLVMContext(), StrWithNull, false);
+  llvm::Constant *C = llvm::ConstantDataArray::getString(
+      getLLVMContext(), Str, /*AddNull=*/true);
 
   // Don't share any string literals if strings aren't constant.
   llvm::GlobalVariable **Entry = nullptr;

@@ -988,7 +988,7 @@ public:
   ///
   /// \param GlobalName If provided, the name to use for the global (if one is
   /// created).
-  ConstantAddress GetAddrOfConstantCString(const std::string &Str,
+  ConstantAddress GetAddrOfConstantCString(StringRef Str,
                                            StringRef GlobalName = ".str");
 
   /// Returns a pointer to a constant global variable for the given file-scope

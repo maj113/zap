@@ -126,17 +126,17 @@ static bool MustVisitNullValue(const Expr *E) {
   return E->getType()->isNullPtrType();
 }
 
-/// If \p E is a widened promoted integer, get its base (unpromoted) type.
-static std::optional<QualType> getUnwidenedIntegerType(const ASTContext &Ctx,
-                                                       const Expr *E) {
+/// If \p E is a widened promoted integer, get its base (unpromoted) type;
+/// otherwise a null type.
+static QualType getUnwidenedIntegerType(const ASTContext &Ctx, const Expr *E) {
   const Expr *Base = E->IgnoreImpCasts();
   if (E == Base)
-    return std::nullopt;
+    return QualType();
 
   QualType BaseTy = Base->getType();
   if (!Ctx.isPromotableIntegerType(BaseTy) ||
       Ctx.getTypeSize(BaseTy) >= Ctx.getTypeSize(E->getType()))
-    return std::nullopt;
+    return QualType();
 
   return BaseTy;
 }
@@ -200,16 +200,13 @@ static bool CanElideOverflowCheck(ASTContext &Ctx, const BinOpInfo &Op) {
 
   // We usually don't need overflow checks for binops with widened operands.
   // Multiplication with promoted unsigned operands is a special case.
-  auto OptionalLHSTy = getUnwidenedIntegerType(Ctx, BO->getLHS());
-  if (!OptionalLHSTy)
+  QualType LHSTy = getUnwidenedIntegerType(Ctx, BO->getLHS());
+  if (LHSTy.isNull())
     return false;
 
-  auto OptionalRHSTy = getUnwidenedIntegerType(Ctx, BO->getRHS());
-  if (!OptionalRHSTy)
+  QualType RHSTy = getUnwidenedIntegerType(Ctx, BO->getRHS());
+  if (RHSTy.isNull())
     return false;
-
-  QualType LHSTy = *OptionalLHSTy;
-  QualType RHSTy = *OptionalRHSTy;
 
   // This is the simple case: binops without unsigned multiplication, and with
   // widened operands. No overflow check is needed here.

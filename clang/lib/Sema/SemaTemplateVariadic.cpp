@@ -51,7 +51,7 @@ class CollectUnexpandedParameterPacksVisitor
         if (FTD && FTD->getTemplateParameters()->getDepth() >= DepthLimit)
           return;
       } else if (ND->isTemplateParameterPack() &&
-                 getDepthAndIndex(ND).first >= DepthLimit) {
+                 getDepthAndIndex(ND).Depth >= DepthLimit) {
         return;
       }
 
@@ -894,8 +894,11 @@ bool Sema::CheckParameterPacksForExpansion(
           ShouldExpand = false;
           continue;
         }
-      } else
-        std::tie(Depth, Index) = getDepthAndIndex(ND);
+      } else {
+        DepthAndIndex DI = getDepthAndIndex(ND);
+        Depth = DI.Depth;
+        Index = DI.Index;
+      }
 
       Name = ND->getIdentifier();
     }
@@ -963,8 +966,7 @@ bool Sema::CheckParameterPacksForExpansion(
     if (!IsVarDeclPack && CurrentInstantiationScope) {
       if (NamedDecl *PartialPack =
               CurrentInstantiationScope->getPartiallySubstitutedPack()) {
-        unsigned PartialDepth, PartialIndex;
-        std::tie(PartialDepth, PartialIndex) = getDepthAndIndex(PartialPack);
+        auto [PartialDepth, PartialIndex] = getDepthAndIndex(PartialPack);
         if (PartialDepth == Depth && PartialIndex == Index) {
           RetainExpansion = true;
           // We don't actually know the new pack size yet.
@@ -1101,7 +1103,9 @@ UnsignedOrNone Sema::getNumArgumentsInExpansionFromUnexpanded(
         continue;
       }
 
-      std::tie(Depth, Index) = getDepthAndIndex(ND);
+      DepthAndIndex DI = getDepthAndIndex(ND);
+      Depth = DI.Depth;
+      Index = DI.Index;
     }
     if (Depth >= TemplateArgs.getNumLevels() ||
         !TemplateArgs.hasTemplateArgument(Depth, Index))

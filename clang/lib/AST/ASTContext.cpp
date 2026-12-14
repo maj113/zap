@@ -2048,14 +2048,18 @@ static int64_t getSubobjectOffset(const CXXRecordDecl *RD,
   return Context.toBits(Layout.getBaseClassOffset(RD));
 }
 
-static std::optional<int64_t>
+/// The helpers below return a size or offset in bits, or NotUnique if the
+/// subobject does not have a unique object representation.
+static constexpr int64_t NotUnique = -1;
+
+static int64_t
 structHasUniqueObjectRepresentations(const ASTContext &Context,
                                      const RecordDecl *RD,
                                      bool CheckIfTriviallyCopyable);
 
-static std::optional<int64_t>
-getSubobjectSizeInBits(const FieldDecl *Field, const ASTContext &Context,
-                       bool CheckIfTriviallyCopyable) {
+static int64_t getSubobjectSizeInBits(const FieldDecl *Field,
+                                      const ASTContext &Context,
+                                      bool CheckIfTriviallyCopyable) {
   if (const auto *RD = Field->getType()->getAsRecordDecl();
       RD && !RD->isUnion())
     return structHasUniqueObjectRepresentations(Context, RD,
@@ -2067,7 +2071,7 @@ getSubobjectSizeInBits(const FieldDecl *Field, const ASTContext &Context,
   if (!Field->getType()->isReferenceType() && !IsBitIntType &&
       !Context.hasUniqueObjectRepresentations(Field->getType(),
                                               CheckIfTriviallyCopyable))
-    return std::nullopt;
+    return NotUnique;
 
   int64_t FieldSizeInBits =
       Context.toBits(Context.getTypeSizeInChars(Field->getType()));
@@ -2081,46 +2085,46 @@ getSubobjectSizeInBits(const FieldDecl *Field, const ASTContext &Context,
     if (IsBitIntType) {
       if ((unsigned)BitfieldSize >
           cast<BitIntType>(Field->getType())->getNumBits())
-        return std::nullopt;
+        return NotUnique;
     } else if (BitfieldSize > FieldSizeInBits) {
-      return std::nullopt;
+      return NotUnique;
     }
     FieldSizeInBits = BitfieldSize;
   } else if (IsBitIntType && !Context.hasUniqueObjectRepresentations(
                                  Field->getType(), CheckIfTriviallyCopyable)) {
-    return std::nullopt;
+    return NotUnique;
   }
   return FieldSizeInBits;
 }
 
-static std::optional<int64_t>
-getSubobjectSizeInBits(const CXXRecordDecl *RD, const ASTContext &Context,
-                       bool CheckIfTriviallyCopyable) {
+static int64_t getSubobjectSizeInBits(const CXXRecordDecl *RD,
+                                      const ASTContext &Context,
+                                      bool CheckIfTriviallyCopyable) {
   return structHasUniqueObjectRepresentations(Context, RD,
                                               CheckIfTriviallyCopyable);
 }
 
 template <typename RangeT>
-static std::optional<int64_t> structSubobjectsHaveUniqueObjectRepresentations(
+static int64_t structSubobjectsHaveUniqueObjectRepresentations(
     const RangeT &Subobjects, int64_t CurOffsetInBits,
     const ASTContext &Context, const clang::ASTRecordLayout &Layout,
     bool CheckIfTriviallyCopyable) {
   for (const auto *Subobject : Subobjects) {
-    std::optional<int64_t> SizeInBits =
+    int64_t SizeInBits =
         getSubobjectSizeInBits(Subobject, Context, CheckIfTriviallyCopyable);
-    if (!SizeInBits)
-      return std::nullopt;
-    if (*SizeInBits != 0) {
+    if (SizeInBits == NotUnique)
+      return NotUnique;
+    if (SizeInBits != 0) {
       int64_t Offset = getSubobjectOffset(Subobject, Context, Layout);
       if (Offset != CurOffsetInBits)
-        return std::nullopt;
-      CurOffsetInBits += *SizeInBits;
+        return NotUnique;
+      CurOffsetInBits += SizeInBits;
     }
   }
   return CurOffsetInBits;
 }
 
-static std::optional<int64_t>
+static int64_t
 structHasUniqueObjectRepresentations(const ASTContext &Context,
                                      const RecordDecl *RD,
                                      bool CheckIfTriviallyCopyable) {
@@ -2130,7 +2134,7 @@ structHasUniqueObjectRepresentations(const ASTContext &Context,
   int64_t CurOffsetInBits = 0;
   if (const auto *ClassDecl = dyn_cast<CXXRecordDecl>(RD)) {
     if (ClassDecl->isDynamicClass())
-      return std::nullopt;
+      return NotUnique;
 
     SmallVector<CXXRecordDecl *, 4> Bases;
     for (const auto &Base : ClassDecl->bases()) {
@@ -2143,23 +2147,14 @@ structHasUniqueObjectRepresentations(const ASTContext &Context,
       return Layout.getBaseClassOffset(L) < Layout.getBaseClassOffset(R);
     });
 
-    std::optional<int64_t> OffsetAfterBases =
-        structSubobjectsHaveUniqueObjectRepresentations(
-            Bases, CurOffsetInBits, Context, Layout, CheckIfTriviallyCopyable);
-    if (!OffsetAfterBases)
-      return std::nullopt;
-    CurOffsetInBits = *OffsetAfterBases;
+    CurOffsetInBits = structSubobjectsHaveUniqueObjectRepresentations(
+        Bases, CurOffsetInBits, Context, Layout, CheckIfTriviallyCopyable);
+    if (CurOffsetInBits == NotUnique)
+      return NotUnique;
   }
 
-  std::optional<int64_t> OffsetAfterFields =
-      structSubobjectsHaveUniqueObjectRepresentations(
-          RD->fields(), CurOffsetInBits, Context, Layout,
-          CheckIfTriviallyCopyable);
-  if (!OffsetAfterFields)
-    return std::nullopt;
-  CurOffsetInBits = *OffsetAfterFields;
-
-  return CurOffsetInBits;
+  return structSubobjectsHaveUniqueObjectRepresentations(
+      RD->fields(), CurOffsetInBits, Context, Layout, CheckIfTriviallyCopyable);
 }
 
 bool ASTContext::hasUniqueObjectRepresentations(
@@ -2230,10 +2225,11 @@ bool ASTContext::hasUniqueObjectRepresentations(
       return unionHasUniqueObjectRepresentations(*this, Record,
                                                  CheckIfTriviallyCopyable);
 
-    std::optional<int64_t> StructSize = structHasUniqueObjectRepresentations(
+    int64_t StructSize = structHasUniqueObjectRepresentations(
         *this, Record, CheckIfTriviallyCopyable);
 
-    return StructSize && *StructSize == static_cast<int64_t>(getTypeSize(Ty));
+    return StructSize != NotUnique &&
+           StructSize == static_cast<int64_t>(getTypeSize(Ty));
   }
 
   // FIXME: More cases to handle here (list by rsmith):

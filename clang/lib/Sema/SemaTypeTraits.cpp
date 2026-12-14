@@ -1944,46 +1944,44 @@ ExprResult Sema::BuildExpressionTrait(ExpressionTrait ET, SourceLocation KWLoc,
       ExpressionTraitExpr(KWLoc, ET, Queried, Value, RParen, Context.BoolTy);
 }
 
-static std::optional<TypeTrait> StdNameToTypeTrait(StringRef Name) {
-  return llvm::StringSwitch<std::optional<TypeTrait>>(Name)
+/// Not a type trait; follows every real TypeTrait value.
+static constexpr TypeTrait NoTypeTrait = TypeTrait(TT_Last + 1);
+
+static TypeTrait StdNameToTypeTrait(StringRef Name) {
+  return llvm::StringSwitch<TypeTrait>(Name)
 #define EMIT_STD_NAME_CASES
 #include "clang/Basic/BuiltinTraits.inc"
-      .Default(std::nullopt);
+      .Default(NoTypeTrait);
 }
-
-using ExtractedTypeTraitInfo =
-    std::optional<std::pair<TypeTrait, llvm::SmallVector<QualType, 1>>>;
 
 // Recognize type traits that are builting type traits, or known standard
 // type traits in <type_traits>. Note that at this point we assume the
 // trait evaluated to false, so we need only to recognize the shape of the
-// outer-most symbol.
-static ExtractedTypeTraitInfo ExtractTypeTraitFromExpression(const Expr *E) {
-  llvm::SmallVector<QualType, 1> Args;
-  std::optional<TypeTrait> Trait;
-
+// outer-most symbol. Returns NoTypeTrait if \p E is not one; otherwise fills
+// \p Args with the trait's type arguments.
+static TypeTrait ExtractTypeTraitFromExpression(const Expr *E,
+                                                SmallVectorImpl<QualType> &Args) {
   // builtins
   if (const auto *TraitExpr = dyn_cast<TypeTraitExpr>(E)) {
-    Trait = TraitExpr->getTrait();
     for (const auto *Arg : TraitExpr->getArgs())
       Args.push_back(Arg->getType());
-    return {{Trait.value(), std::move(Args)}};
+    return TraitExpr->getTrait();
   }
   const auto *Ref = dyn_cast<DeclRefExpr>(E);
   if (!Ref)
-    return std::nullopt;
+    return NoTypeTrait;
 
   // std::is_xxx_v<>
   if (const auto *VD =
           dyn_cast<VarTemplateSpecializationDecl>(Ref->getDecl())) {
     if (!VD->isInStdNamespace())
-      return std::nullopt;
+      return NoTypeTrait;
     StringRef Name = VD->getIdentifier()->getName();
     if (!Name.consume_back("_v"))
-      return std::nullopt;
-    Trait = StdNameToTypeTrait(Name);
-    if (!Trait)
-      return std::nullopt;
+      return NoTypeTrait;
+    TypeTrait Trait = StdNameToTypeTrait(Name);
+    if (Trait == NoTypeTrait)
+      return NoTypeTrait;
     for (const auto &Arg : VD->getTemplateArgs().asArray()) {
       if (Arg.getKind() == TemplateArgument::ArgKind::Pack) {
         for (const auto &InnerArg : Arg.pack_elements())
@@ -1994,7 +1992,7 @@ static ExtractedTypeTraitInfo ExtractTypeTraitFromExpression(const Expr *E) {
         llvm_unreachable("Unexpected kind");
       }
     }
-    return {{Trait.value(), std::move(Args)}};
+    return Trait;
   }
 
   // std::is_xxx<>::value
@@ -2002,21 +2000,21 @@ static ExtractedTypeTraitInfo ExtractTypeTraitFromExpression(const Expr *E) {
       Ref->hasQualifier() && VD && VD->getIdentifier()->isStr("value")) {
     NestedNameSpecifier Qualifier = Ref->getQualifier();
     if (Qualifier.getKind() != NestedNameSpecifier::Kind::Type)
-      return std::nullopt;
+      return NoTypeTrait;
     const auto *Ts = Qualifier.getAsType()->getAs<TemplateSpecializationType>();
     if (!Ts)
-      return std::nullopt;
+      return NoTypeTrait;
     const TemplateDecl *D = Ts->getTemplateName().getAsTemplateDecl();
     if (!D || !D->isInStdNamespace())
-      return std::nullopt;
-    Trait = StdNameToTypeTrait(D->getIdentifier()->getName());
-    if (!Trait)
-      return std::nullopt;
+      return NoTypeTrait;
+    TypeTrait Trait = StdNameToTypeTrait(D->getIdentifier()->getName());
+    if (Trait == NoTypeTrait)
+      return NoTypeTrait;
     for (const auto &Arg : Ts->template_arguments())
       Args.push_back(Arg.getAsType());
-    return {{Trait.value(), std::move(Args)}};
+    return Trait;
   }
-  return std::nullopt;
+  return NoTypeTrait;
 }
 
 static void DiagnoseNonDefaultMovable(Sema &SemaRef, SourceLocation Loc,
@@ -2693,11 +2691,11 @@ void Sema::DiagnoseTypeTraitDetails(const Expr *E) {
   if (E->containsErrors())
     return;
 
-  ExtractedTypeTraitInfo TraitInfo = ExtractTypeTraitFromExpression(E);
-  if (!TraitInfo)
+  llvm::SmallVector<QualType, 1> Args;
+  TypeTrait Trait = ExtractTypeTraitFromExpression(E, Args);
+  if (Trait == NoTypeTrait)
     return;
 
-  const auto &[Trait, Args] = TraitInfo.value();
   switch (Trait) {
   case UTT_IsCppTriviallyRelocatable:
     DiagnoseNonTriviallyRelocatableReason(*this, E->getBeginLoc(), Args[0]);

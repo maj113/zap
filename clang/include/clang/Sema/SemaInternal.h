@@ -46,30 +46,41 @@ inline InheritableAttr *getDLLAttr(Decl *D) {
   return nullptr;
 }
 
+/// The depth and index of a template parameter. Depth ~0u, which no template
+/// parameter has, stands for "not a template parameter".
+struct DepthAndIndex {
+  unsigned Depth;
+  unsigned Index;
+
+  bool isValid() const { return Depth != ~0u; }
+  bool operator==(const DepthAndIndex &Other) const {
+    return Depth == Other.Depth && Index == Other.Index;
+  }
+};
+
 /// Retrieve the depth and index of a template parameter.
-inline std::pair<unsigned, unsigned> getDepthAndIndex(const NamedDecl *ND) {
+inline DepthAndIndex getDepthAndIndex(const NamedDecl *ND) {
   if (const auto *TTP = dyn_cast<TemplateTypeParmDecl>(ND))
-    return std::make_pair(TTP->getDepth(), TTP->getIndex());
+    return {TTP->getDepth(), TTP->getIndex()};
 
   if (const auto *NTTP = dyn_cast<NonTypeTemplateParmDecl>(ND))
-    return std::make_pair(NTTP->getDepth(), NTTP->getIndex());
+    return {NTTP->getDepth(), NTTP->getIndex()};
 
   const auto *TTP = cast<TemplateTemplateParmDecl>(ND);
-  return std::make_pair(TTP->getDepth(), TTP->getIndex());
+  return {TTP->getDepth(), TTP->getIndex()};
 }
 
 /// Retrieve the depth and index of an unexpanded parameter pack.
-/// Returns nullopt when the unexpanded packs do not correspond to template
-/// parameters, e.g. __builtin_dedup_types.
-inline std::optional<std::pair<unsigned, unsigned>>
-getDepthAndIndex(UnexpandedParameterPack UPP) {
+/// Returns an invalid DepthAndIndex when the unexpanded packs do not
+/// correspond to template parameters, e.g. __builtin_dedup_types.
+inline DepthAndIndex getDepthAndIndex(UnexpandedParameterPack UPP) {
   if (const auto *TTP = dyn_cast<const TemplateTypeParmType *>(UPP.first))
-    return std::make_pair(TTP->getDepth(), TTP->getIndex());
+    return {TTP->getDepth(), TTP->getIndex()};
   if (isa<NamedDecl *>(UPP.first))
     return getDepthAndIndex(cast<NamedDecl *>(UPP.first));
   assert((isa<const TemplateSpecializationType *,
               const SubstBuiltinTemplatePackType *>(UPP.first)));
-  return std::nullopt;
+  return {~0u, ~0u};
 }
 
 class TypoCorrectionConsumer : public VisibleDeclConsumer {

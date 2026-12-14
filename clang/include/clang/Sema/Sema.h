@@ -8023,12 +8023,12 @@ public:
                           SourceRange R);
 
   /// Finds the overloads of operator new and delete that are appropriate
-  /// for the allocation.
-  std::optional<ResolvedAllocation> FindAllocationFunctions(
+  /// for the allocation and stores them in \p Result. Returns true on failure.
+  bool FindAllocationFunctions(
       SourceLocation StartLoc, SourceRange Range,
       AllocationFunctionScope NewScope, AllocationFunctionScope DeleteScope,
       QualType AllocType, bool IsArray, const ImplicitAllocationParameters &IAP,
-      MultiExprArg PlaceArgs, bool Diagnose = true);
+      MultiExprArg PlaceArgs, ResolvedAllocation &Result, bool Diagnose = true);
 
   /// DeclareGlobalNewDelete - Declare the global forms of operator new and
   /// delete. These are:
@@ -8329,10 +8329,12 @@ private:
   void AnalyzeDeleteExprMismatch(FieldDecl *Field, SourceLocation DeleteLoc,
                                  bool DeleteWasArrayForm);
 
-  std::optional<AllocationArgumentSet>
-  resolveAllocationArguments(LookupResult &R,
-                             const ImplicitAllocationParameters &,
-                             ArrayRef<Expr *> PlacementArguments);
+  /// Collects the implicit argument lists to try, in order, into the empty
+  /// \p FoundArguments. Returns true on failure.
+  bool resolveAllocationArguments(LookupResult &R,
+                                  const ImplicitAllocationParameters &,
+                                  ArrayRef<Expr *> PlacementArguments,
+                                  AllocationArgumentSet &FoundArguments);
 
   // Attempts to construct the type identity argument for the call to a
   // type aware operator new. Returns null on failure.
@@ -14234,10 +14236,10 @@ private:
   /// Used during constraint checking, sets up the constraint template argument
   /// lists, and calls SetupConstraintScope to set up the
   /// LocalInstantiationScope to have the proper set of ParVarDecls configured.
-  std::optional<MultiLevelTemplateArgumentList>
-  SetupConstraintCheckingTemplateArgumentsAndScope(
+  /// The argument lists go to \p MLTAL. Returns true on failure.
+  bool SetupConstraintCheckingTemplateArgumentsAndScope(
       FunctionDecl *FD, std::optional<ArrayRef<TemplateArgument>> TemplateArgs,
-      LocalInstantiationScope &Scope);
+      LocalInstantiationScope &Scope, MultiLevelTemplateArgumentList &MLTAL);
 
   ///@}
 

@@ -11197,6 +11197,10 @@ struct IntRange {
   IntRange(unsigned Width, bool NonNegative)
       : Width(Width), NonNegative(NonNegative) {}
 
+  /// A range that could not be determined reliably.
+  static IntRange unknown() { return IntRange(~0u, false); }
+  bool isUnknown() const { return Width == ~0u; }
+
   /// Number of bits excluding the sign bit.
   unsigned valueBits() const {
     return NonNegative ? Width : Width - 1;
@@ -11362,22 +11366,20 @@ static IntRange GetValueRange(llvm::APSInt &value, unsigned MaxWidth) {
   return IntRange(value.getActiveBits(), true);
 }
 
-static std::optional<IntRange> GetValueRange(APValue &result, QualType Ty,
-                                             unsigned MaxWidth) {
+static IntRange GetValueRange(APValue &result, QualType Ty,
+                              unsigned MaxWidth) {
   if (result.isInt())
     return GetValueRange(result.getInt(), MaxWidth);
 
   if (result.isVector()) {
-    std::optional<IntRange> R =
-        GetValueRange(result.getVectorElt(0), Ty, MaxWidth);
-    if (!R)
-      return std::nullopt;
+    IntRange R = GetValueRange(result.getVectorElt(0), Ty, MaxWidth);
+    if (R.isUnknown())
+      return R;
     for (unsigned i = 1, e = result.getVectorLength(); i != e; ++i) {
-      std::optional<IntRange> El =
-          GetValueRange(result.getVectorElt(i), Ty, MaxWidth);
-      if (!El)
-        return std::nullopt;
-      R = IntRange::join(*R, *El);
+      IntRange El = GetValueRange(result.getVectorElt(i), Ty, MaxWidth);
+      if (El.isUnknown())
+        return El;
+      R = IntRange::join(R, El);
     }
     return R;
   }
@@ -11397,7 +11399,7 @@ static std::optional<IntRange> GetValueRange(APValue &result, QualType Ty,
     return IntRange(MaxWidth, Ty->isUnsignedIntegerOrEnumerationType());
 
   // Unsupported APValue kinds (e.g. floating) have no integer range.
-  return std::nullopt;
+  return IntRange::unknown();
 }
 
 static QualType GetExprType(const Expr *E) {
@@ -11408,7 +11410,7 @@ static QualType GetExprType(const Expr *E) {
 }
 
 /// Attempts to estimate an approximate range for the given integer expression.
-/// Returns a range if successful, otherwise it returns \c std::nullopt if a
+/// Returns a range if successful, otherwise it returns IntRange::unknown() if a
 /// reliable estimation cannot be determined.
 ///
 /// \param MaxWidth The width to which the value will be truncated.
@@ -11419,11 +11421,10 @@ static QualType GetExprType(const Expr *E) {
 ///        If \c false, return a range that includes all possible values
 ///        resulting from the expression.
 /// \returns A range of values that the expression might take, or
-///          std::nullopt if a reliable estimation cannot be determined.
-static std::optional<IntRange> TryGetExprRange(ASTContext &C, const Expr *E,
-                                               unsigned MaxWidth,
-                                               bool InConstantContext,
-                                               bool Approximate) {
+///          IntRange::unknown() if a reliable estimation cannot be determined.
+static IntRange TryGetExprRange(ASTContext &C, const Expr *E,
+                                unsigned MaxWidth, bool InConstantContext,
+                                bool Approximate) {
   E = E->IgnoreParens();
 
   // Try a full evaluation first.
@@ -11448,20 +11449,20 @@ static std::optional<IntRange> TryGetExprRange(ASTContext &C, const Expr *E,
     if (!isIntegerCast)
       return OutputTypeRange;
 
-    std::optional<IntRange> SubRange = TryGetExprRange(
+    IntRange SubRange = TryGetExprRange(
         C, CE->getSubExpr(), std::min(MaxWidth, OutputTypeRange.Width),
         InConstantContext, Approximate);
-    if (!SubRange)
-      return std::nullopt;
+    if (SubRange.isUnknown())
+      return SubRange;
 
     // Bail out if the subexpr's range is as wide as the cast type.
-    if (SubRange->Width >= OutputTypeRange.Width)
+    if (SubRange.Width >= OutputTypeRange.Width)
       return OutputTypeRange;
 
     // Otherwise, we take the smaller width, and we're non-negative if
     // either the output type or the subexpr is.
-    return IntRange(SubRange->Width,
-                    SubRange->NonNegative || OutputTypeRange.NonNegative);
+    return IntRange(SubRange.Width,
+                    SubRange.NonNegative || OutputTypeRange.NonNegative);
   }
 
   if (const auto *CO = dyn_cast<ConditionalOperator>(E)) {
@@ -11477,23 +11478,23 @@ static std::optional<IntRange> TryGetExprRange(ASTContext &C, const Expr *E,
     // results in a void type.
     Expr *TrueExpr = CO->getTrueExpr();
     if (TrueExpr->getType()->isVoidType())
-      return std::nullopt;
+      return IntRange::unknown();
 
-    std::optional<IntRange> L =
+    IntRange L =
         TryGetExprRange(C, TrueExpr, MaxWidth, InConstantContext, Approximate);
-    if (!L)
-      return std::nullopt;
+    if (L.isUnknown())
+      return L;
 
     Expr *FalseExpr = CO->getFalseExpr();
     if (FalseExpr->getType()->isVoidType())
-      return std::nullopt;
+      return IntRange::unknown();
 
-    std::optional<IntRange> R =
+    IntRange R =
         TryGetExprRange(C, FalseExpr, MaxWidth, InConstantContext, Approximate);
-    if (!R)
-      return std::nullopt;
+    if (R.isUnknown())
+      return R;
 
-    return IntRange::join(*L, *R);
+    return IntRange::join(L, R);
   }
 
   if (const auto *BO = dyn_cast<BinaryOperator>(E)) {
@@ -11563,20 +11564,20 @@ static std::optional<IntRange> TryGetExprRange(ASTContext &C, const Expr *E,
     // Right shift by a constant can narrow its left argument.
     case BO_Shr:
     case BO_ShrAssign: {
-      std::optional<IntRange> L = TryGetExprRange(
-          C, BO->getLHS(), MaxWidth, InConstantContext, Approximate);
-      if (!L)
-        return std::nullopt;
+      IntRange L = TryGetExprRange(C, BO->getLHS(), MaxWidth,
+                                   InConstantContext, Approximate);
+      if (L.isUnknown())
+        return L;
 
       // If the shift amount is a positive constant, drop the width by
       // that much.
       llvm::APSInt shift;
       if (BO->getRHS()->getIntegerConstantExpr(shift, C)) {
         if (shift.isNonNegative()) {
-          if (shift.uge(L->Width))
-            L->Width = (L->NonNegative ? 0 : 1);
+          if (shift.uge(L.Width))
+            L.Width = (L.NonNegative ? 0 : 1);
           else
-            L->Width -= shift.getZExtValue();
+            L.Width -= shift.getZExtValue();
         }
       }
 
@@ -11610,31 +11611,31 @@ static std::optional<IntRange> TryGetExprRange(ASTContext &C, const Expr *E,
     case BO_Div: {
       // Don't 'pre-truncate' the operands.
       unsigned opWidth = C.getIntWidth(GetExprType(E));
-      std::optional<IntRange> L = TryGetExprRange(
-          C, BO->getLHS(), opWidth, InConstantContext, Approximate);
-      if (!L)
-        return std::nullopt;
+      IntRange L = TryGetExprRange(C, BO->getLHS(), opWidth,
+                                   InConstantContext, Approximate);
+      if (L.isUnknown())
+        return L;
 
       // If the divisor is constant, use that.
       llvm::APSInt divisor;
       if (BO->getRHS()->getIntegerConstantExpr(divisor, C)) {
         unsigned log2 = divisor.logBase2(); // floor(log_2(divisor))
-        if (log2 >= L->Width)
-          L->Width = (L->NonNegative ? 0 : 1);
+        if (log2 >= L.Width)
+          L.Width = (L.NonNegative ? 0 : 1);
         else
-          L->Width = std::min(L->Width - log2, MaxWidth);
+          L.Width = std::min(L.Width - log2, MaxWidth);
         return L;
       }
 
       // Otherwise, just use the LHS's width.
       // FIXME: This is wrong if the LHS could be its minimal value and the RHS
       // could be -1.
-      std::optional<IntRange> R = TryGetExprRange(
-          C, BO->getRHS(), opWidth, InConstantContext, Approximate);
-      if (!R)
-        return std::nullopt;
+      IntRange R = TryGetExprRange(C, BO->getRHS(), opWidth,
+                                   InConstantContext, Approximate);
+      if (R.isUnknown())
+        return R;
 
-      return IntRange(L->Width, L->NonNegative && R->NonNegative);
+      return IntRange(L.Width, L.NonNegative && R.NonNegative);
     }
 
     case BO_Rem:
@@ -11651,17 +11652,17 @@ static std::optional<IntRange> TryGetExprRange(ASTContext &C, const Expr *E,
     // performed the computation.
     QualType T = GetExprType(E);
     unsigned opWidth = C.getIntWidth(T);
-    std::optional<IntRange> L = TryGetExprRange(C, BO->getLHS(), opWidth,
-                                                InConstantContext, Approximate);
-    if (!L)
-      return std::nullopt;
+    IntRange L = TryGetExprRange(C, BO->getLHS(), opWidth, InConstantContext,
+                                 Approximate);
+    if (L.isUnknown())
+      return L;
 
-    std::optional<IntRange> R = TryGetExprRange(C, BO->getRHS(), opWidth,
-                                                InConstantContext, Approximate);
-    if (!R)
-      return std::nullopt;
+    IntRange R = TryGetExprRange(C, BO->getRHS(), opWidth, InConstantContext,
+                                 Approximate);
+    if (R.isUnknown())
+      return R;
 
-    IntRange C = Combine(*L, *R);
+    IntRange C = Combine(L, R);
     C.NonNegative |= T->isUnsignedIntegerOrEnumerationType();
     C.Width = std::min(C.Width, MaxWidth);
     return C;
@@ -11684,16 +11685,16 @@ static std::optional<IntRange> TryGetExprRange(ASTContext &C, const Expr *E,
                                Approximate);
       }
 
-      std::optional<IntRange> SubRange = TryGetExprRange(
-          C, UO->getSubExpr(), MaxWidth, InConstantContext, Approximate);
+      IntRange SubRange = TryGetExprRange(C, UO->getSubExpr(), MaxWidth,
+                                          InConstantContext, Approximate);
 
-      if (!SubRange)
-        return std::nullopt;
+      if (SubRange.isUnknown())
+        return SubRange;
 
       // If the range was previously non-negative, we need an extra bit for the
       // sign bit. Otherwise, we need an extra bit because the negation of the
       // most-negative value is one bit wider than that value.
-      return IntRange(std::min(SubRange->Width + 1, MaxWidth), false);
+      return IntRange(std::min(SubRange.Width + 1, MaxWidth), false);
     }
 
     case UO_Not: {
@@ -11702,16 +11703,16 @@ static std::optional<IntRange> TryGetExprRange(ASTContext &C, const Expr *E,
                                Approximate);
       }
 
-      std::optional<IntRange> SubRange = TryGetExprRange(
-          C, UO->getSubExpr(), MaxWidth, InConstantContext, Approximate);
+      IntRange SubRange = TryGetExprRange(C, UO->getSubExpr(), MaxWidth,
+                                          InConstantContext, Approximate);
 
-      if (!SubRange)
-        return std::nullopt;
+      if (SubRange.isUnknown())
+        return SubRange;
 
       // The width increments by 1 if the sub-expression cannot be negative
       // since it now can be.
       return IntRange(
-          std::min(SubRange->Width + (int)SubRange->NonNegative, MaxWidth),
+          std::min(SubRange.Width + (int)SubRange.NonNegative, MaxWidth),
           false);
     }
 
@@ -11735,14 +11736,13 @@ static std::optional<IntRange> TryGetExprRange(ASTContext &C, const Expr *E,
                     BitField->getType()->isUnsignedIntegerOrEnumerationType());
 
   if (GetExprType(E)->isVoidType())
-    return std::nullopt;
+    return IntRange::unknown();
 
   return IntRange::forValueOfType(C, GetExprType(E));
 }
 
-static std::optional<IntRange> TryGetExprRange(ASTContext &C, const Expr *E,
-                                               bool InConstantContext,
-                                               bool Approximate) {
+static IntRange TryGetExprRange(ASTContext &C, const Expr *E,
+                                bool InConstantContext, bool Approximate) {
   return TryGetExprRange(C, E, C.getIntWidth(GetExprType(E)), InConstantContext,
                          Approximate);
 }
@@ -11989,9 +11989,9 @@ static bool CheckTautologicalComparison(Sema &S, BinaryOperator *E,
       S.Context.hasSameUnqualifiedType(Constant->getType(), Other->getType()))
     return false;
 
-  std::optional<IntRange> OtherValueRange = TryGetExprRange(
+  IntRange OtherValueRange = TryGetExprRange(
       S.Context, Other, S.isConstantEvaluatedContext(), /*Approximate=*/false);
-  if (!OtherValueRange)
+  if (OtherValueRange.isUnknown())
     return false;
 
   QualType OtherT = Other->getType();
@@ -12004,11 +12004,11 @@ static bool CheckTautologicalComparison(Sema &S, BinaryOperator *E,
   bool OtherIsBooleanDespiteType =
       !OtherT->isBooleanType() && Other->isKnownToHaveBooleanValue();
   if (OtherIsBooleanDespiteType)
-    OtherTypeRange = *OtherValueRange = IntRange::forBoolType();
+    OtherTypeRange = OtherValueRange = IntRange::forBoolType();
 
   // Check if all values in the range of possible values of this expression
   // lead to the same comparison outcome.
-  PromotedRange OtherPromotedValueRange(*OtherValueRange, Value.getBitWidth(),
+  PromotedRange OtherPromotedValueRange(OtherValueRange, Value.getBitWidth(),
                                         Value.isUnsigned());
   auto Cmp = OtherPromotedValueRange.compare(Value);
   auto Result = PromotedRange::constantValue(E->getOpcode(), Cmp, RhsConstant);
@@ -12032,7 +12032,7 @@ static bool CheckTautologicalComparison(Sema &S, BinaryOperator *E,
 
   // Don't warn if the non-constant operand actually always evaluates to the
   // same value.
-  if (!TautologicalTypeCompare && OtherValueRange->Width == 0)
+  if (!TautologicalTypeCompare && OtherValueRange.Width == 0)
     return false;
 
   // Suppress the diagnostic for an in-range comparison if the constant comes
@@ -12068,7 +12068,7 @@ static bool CheckTautologicalComparison(Sema &S, BinaryOperator *E,
 
   if (!TautologicalTypeCompare) {
     S.Diag(E->getOperatorLoc(), diag::warn_tautological_compare_value_range)
-        << RhsConstant << OtherValueRange->Width << OtherValueRange->NonNegative
+        << RhsConstant << OtherValueRange.Width << OtherValueRange.NonNegative
         << E->getOpcodeStr() << OS.str() << *Result
         << E->getLHS()->getSourceRange() << E->getRHS()->getSourceRange();
     return true;
@@ -12189,10 +12189,10 @@ static void AnalyzeComparison(Sema &S, BinaryOperator *E) {
   }
 
   // Otherwise, calculate the effective range of the signed operand.
-  std::optional<IntRange> signedRange =
+  IntRange signedRange =
       TryGetExprRange(S.Context, signedOperand, S.isConstantEvaluatedContext(),
                       /*Approximate=*/true);
-  if (!signedRange)
+  if (signedRange.isUnknown())
     return;
 
   // Go ahead and analyze implicit conversions in the operands.  Note
@@ -12201,7 +12201,7 @@ static void AnalyzeComparison(Sema &S, BinaryOperator *E) {
   AnalyzeImplicitConversions(S, RHS, E->getOperatorLoc());
 
   // If the signed range is non-negative, -Wsign-compare won't fire.
-  if (signedRange->NonNegative)
+  if (signedRange.NonNegative)
     return;
 
   // For (in)equality comparisons, if the unsigned operand is a
@@ -12210,17 +12210,17 @@ static void AnalyzeComparison(Sema &S, BinaryOperator *E) {
   // change the result of the comparison.
   if (E->isEqualityOp()) {
     unsigned comparisonWidth = S.Context.getIntWidth(T);
-    std::optional<IntRange> unsignedRange = TryGetExprRange(
+    IntRange unsignedRange = TryGetExprRange(
         S.Context, unsignedOperand, S.isConstantEvaluatedContext(),
         /*Approximate=*/true);
-    if (!unsignedRange)
+    if (unsignedRange.isUnknown())
       return;
 
     // We should never be unable to prove that the unsigned operand is
     // non-negative.
-    assert(unsignedRange->NonNegative && "unsigned range includes negative?");
+    assert(unsignedRange.NonNegative && "unsigned range includes negative?");
 
-    if (unsignedRange->Width < comparisonWidth)
+    if (unsignedRange.Width < comparisonWidth)
       return;
   }
 
@@ -13067,12 +13067,12 @@ void Sema::CheckImplicitConversion(Expr *E, QualType T, SourceLocation CC,
   if (SourceBT && TargetBT && SourceBT->isIntegerType() &&
       TargetBT->isFloatingType() && !IsListInit) {
     // Determine the number of precision bits in the source integer type.
-    std::optional<IntRange> SourceRange =
+    IntRange SourceRange =
         TryGetExprRange(Context, E, isConstantEvaluatedContext(),
                         /*Approximate=*/true);
-    if (!SourceRange)
+    if (SourceRange.isUnknown())
       return;
-    unsigned int SourcePrecision = SourceRange->Width;
+    unsigned int SourcePrecision = SourceRange.Width;
 
     // Determine the number of precision bits in the
     // target floating point type.
@@ -13134,16 +13134,16 @@ void Sema::CheckImplicitConversion(Expr *E, QualType T, SourceLocation CC,
   if (Target->isSpecificBuiltinType(BuiltinType::Bool))
     return;
 
-  std::optional<IntRange> LikelySourceRange = TryGetExprRange(
+  IntRange LikelySourceRange = TryGetExprRange(
       Context, E, isConstantEvaluatedContext(), /*Approximate=*/true);
-  if (!LikelySourceRange)
+  if (LikelySourceRange.isUnknown())
     return;
 
   IntRange SourceTypeRange =
       IntRange::forTargetOfCanonicalType(Context, Source);
   IntRange TargetRange = IntRange::forTargetOfCanonicalType(Context, Target);
 
-  if (LikelySourceRange->Width > TargetRange.Width) {
+  if (LikelySourceRange.Width > TargetRange.Width) {
     // Check if target is a wrapping OBT - if so, don't warn about constant
     // conversion as this type may be used intentionally with implicit
     // truncation, especially during assignments.
@@ -13213,8 +13213,8 @@ void Sema::CheckImplicitConversion(Expr *E, QualType T, SourceLocation CC,
         }
   }
 
-  if (TargetRange.Width == LikelySourceRange->Width &&
-      !TargetRange.NonNegative && LikelySourceRange->NonNegative &&
+  if (TargetRange.Width == LikelySourceRange.Width &&
+      !TargetRange.NonNegative && LikelySourceRange.NonNegative &&
       Source->isSignedIntegerType()) {
     // Warn when doing a signed to signed conversion, warn if the positive
     // source value is exactly the width of the target type, which will
@@ -13240,9 +13240,9 @@ void Sema::CheckImplicitConversion(Expr *E, QualType T, SourceLocation CC,
   }
 
   if ((!isa<EnumType>(Target) || !isa<EnumType>(Source)) &&
-      ((TargetRange.NonNegative && !LikelySourceRange->NonNegative) ||
-       (!TargetRange.NonNegative && LikelySourceRange->NonNegative &&
-        LikelySourceRange->Width == TargetRange.Width))) {
+      ((TargetRange.NonNegative && !LikelySourceRange.NonNegative) ||
+       (!TargetRange.NonNegative && LikelySourceRange.NonNegative &&
+        LikelySourceRange.Width == TargetRange.Width))) {
     if (SourceMgr.isInSystemMacro(CC))
       return;
 
@@ -14935,16 +14935,24 @@ bool Sema::CheckParmsForFunctionDef(ArrayRef<ParmVarDecl *> Parameters,
   return HasInvalidParm;
 }
 
-std::optional<std::pair<
-    CharUnits, CharUnits>> static getBaseAlignmentAndOffsetFromPtr(const Expr
-                                                                       *E,
-                                                                   ASTContext
-                                                                       &Ctx);
+namespace {
+/// The alignment of a VarDecl and a constant offset from it. A zero Alignment
+/// means they could not be computed; every real alignment is at least one.
+struct AlignmentAndOffset {
+  CharUnits Alignment;
+  CharUnits Offset;
+
+  bool isKnown() const { return !Alignment.isZero(); }
+};
+} // namespace
+
+static AlignmentAndOffset getBaseAlignmentAndOffsetFromPtr(const Expr *E,
+                                                           ASTContext &Ctx);
 
 /// Compute the alignment and offset of the base class object given the
 /// derived-to-base cast expression and the alignment and offset of the derived
 /// class object.
-static std::pair<CharUnits, CharUnits>
+static AlignmentAndOffset
 getDerivedToBaseAlignmentAndOffset(const CastExpr *CE, QualType DerivedType,
                                    CharUnits BaseAlignment, CharUnits Offset,
                                    ASTContext &Ctx) {
@@ -14969,45 +14977,42 @@ getDerivedToBaseAlignmentAndOffset(const CastExpr *CE, QualType DerivedType,
     DerivedType = Base->getType();
   }
 
-  return std::make_pair(BaseAlignment, Offset);
+  return {BaseAlignment, Offset};
 }
 
 /// Compute the alignment and offset of a binary additive operator.
-static std::optional<std::pair<CharUnits, CharUnits>>
+static AlignmentAndOffset
 getAlignmentAndOffsetFromBinAddOrSub(const Expr *PtrE, const Expr *IntE,
                                      bool IsSub, ASTContext &Ctx) {
   QualType PointeeType = PtrE->getType()->getPointeeType();
 
   if (!PointeeType->isConstantSizeType())
-    return std::nullopt;
+    return {};
 
-  auto P = getBaseAlignmentAndOffsetFromPtr(PtrE, Ctx);
+  AlignmentAndOffset P = getBaseAlignmentAndOffsetFromPtr(PtrE, Ctx);
 
-  if (!P)
-    return std::nullopt;
+  if (!P.isKnown())
+    return P;
 
   CharUnits EltSize = Ctx.getTypeSizeInChars(PointeeType);
   if (llvm::APSInt IdxRes; IntE->getIntegerConstantExpr(IdxRes, Ctx)) {
     CharUnits Offset = EltSize * IdxRes.getExtValue();
     if (IsSub)
       Offset = -Offset;
-    return std::make_pair(P->first, P->second + Offset);
+    return {P.Alignment, P.Offset + Offset};
   }
 
   // If the integer expression isn't a constant expression, compute the lower
   // bound of the alignment using the alignment and offset of the pointer
   // expression and the element size.
-  return std::make_pair(
-      P->first.alignmentAtOffset(P->second).alignmentAtOffset(EltSize),
-      CharUnits::Zero());
+  return {P.Alignment.alignmentAtOffset(P.Offset).alignmentAtOffset(EltSize),
+          CharUnits::Zero()};
 }
 
 /// This helper function takes an lvalue expression and returns the alignment of
 /// a VarDecl and a constant offset from the VarDecl.
-std::optional<std::pair<
-    CharUnits,
-    CharUnits>> static getBaseAlignmentAndOffsetFromLValue(const Expr *E,
-                                                           ASTContext &Ctx) {
+static AlignmentAndOffset getBaseAlignmentAndOffsetFromLValue(const Expr *E,
+                                                              ASTContext &Ctx) {
   E = E->IgnoreParens();
   switch (E->getStmtClass()) {
   default:
@@ -15024,11 +15029,11 @@ std::optional<std::pair<
       return getBaseAlignmentAndOffsetFromLValue(From, Ctx);
     case CK_UncheckedDerivedToBase:
     case CK_DerivedToBase: {
-      auto P = getBaseAlignmentAndOffsetFromLValue(From, Ctx);
-      if (!P)
+      AlignmentAndOffset P = getBaseAlignmentAndOffsetFromLValue(From, Ctx);
+      if (!P.isKnown())
         break;
-      return getDerivedToBaseAlignmentAndOffset(CE, From->getType(), P->first,
-                                                P->second, Ctx);
+      return getDerivedToBaseAlignmentAndOffset(CE, From->getType(),
+                                                P.Alignment, P.Offset, Ctx);
     }
     }
     break;
@@ -15046,7 +15051,7 @@ std::optional<std::pair<
         // Dependent alignment cannot be resolved -> bail out.
         if (VD->hasDependentAlignment())
           break;
-        return std::make_pair(Ctx.getDeclAlign(VD), CharUnits::Zero());
+        return {Ctx.getDeclAlign(VD), CharUnits::Zero()};
       }
       if (VD->hasInit())
         return getBaseAlignmentAndOffsetFromLValue(VD->getInit(), Ctx);
@@ -15059,17 +15064,14 @@ std::optional<std::pair<
     if (!FD || FD->getType()->isReferenceType() ||
         !ASTContext::hasLayout(FD->getParent()))
       break;
-    std::optional<std::pair<CharUnits, CharUnits>> P;
-    if (ME->isArrow())
-      P = getBaseAlignmentAndOffsetFromPtr(ME->getBase(), Ctx);
-    else
-      P = getBaseAlignmentAndOffsetFromLValue(ME->getBase(), Ctx);
-    if (!P)
+    AlignmentAndOffset P =
+        ME->isArrow() ? getBaseAlignmentAndOffsetFromPtr(ME->getBase(), Ctx)
+                      : getBaseAlignmentAndOffsetFromLValue(ME->getBase(), Ctx);
+    if (!P.isKnown())
       break;
     const ASTRecordLayout &Layout = Ctx.getASTRecordLayout(FD->getParent());
     uint64_t Offset = Layout.getFieldOffset(FD->getFieldIndex());
-    return std::make_pair(P->first,
-                          P->second + CharUnits::fromQuantity(Offset));
+    return {P.Alignment, P.Offset + CharUnits::fromQuantity(Offset)};
   }
   case Stmt::UnaryOperatorClass: {
     auto *UO = cast<UnaryOperator>(E);
@@ -15093,16 +15095,13 @@ std::optional<std::pair<
     break;
   }
   }
-  return std::nullopt;
+  return {};
 }
 
 /// This helper function takes a pointer expression and returns the alignment of
 /// a VarDecl and a constant offset from the VarDecl.
-std::optional<std::pair<
-    CharUnits, CharUnits>> static getBaseAlignmentAndOffsetFromPtr(const Expr
-                                                                       *E,
-                                                                   ASTContext
-                                                                       &Ctx) {
+static AlignmentAndOffset getBaseAlignmentAndOffsetFromPtr(const Expr *E,
+                                                           ASTContext &Ctx) {
   E = E->IgnoreParens();
   switch (E->getStmtClass()) {
   default:
@@ -15121,11 +15120,11 @@ std::optional<std::pair<
       return getBaseAlignmentAndOffsetFromLValue(From, Ctx);
     case CK_UncheckedDerivedToBase:
     case CK_DerivedToBase: {
-      auto P = getBaseAlignmentAndOffsetFromPtr(From, Ctx);
-      if (!P)
+      AlignmentAndOffset P = getBaseAlignmentAndOffsetFromPtr(From, Ctx);
+      if (!P.isKnown())
         break;
       return getDerivedToBaseAlignmentAndOffset(
-          CE, From->getType()->getPointeeType(), P->first, P->second, Ctx);
+          CE, From->getType()->getPointeeType(), P.Alignment, P.Offset, Ctx);
     }
     }
     break;
@@ -15133,7 +15132,7 @@ std::optional<std::pair<
   case Stmt::CXXThisExprClass: {
     auto *RD = E->getType()->getPointeeType()->getAsCXXRecordDecl();
     CharUnits Alignment = Ctx.getASTRecordLayout(RD).getNonVirtualAlignment();
-    return std::make_pair(Alignment, CharUnits::Zero());
+    return {Alignment, CharUnits::Zero()};
   }
   case Stmt::UnaryOperatorClass: {
     auto *UO = cast<UnaryOperator>(E);
@@ -15161,16 +15160,15 @@ std::optional<std::pair<
     break;
   }
   }
-  return std::nullopt;
+  return {};
 }
 
 static CharUnits getPresumedAlignmentOfPointer(const Expr *E, Sema &S) {
   // See if we can compute the alignment of a VarDecl and an offset from it.
-  std::optional<std::pair<CharUnits, CharUnits>> P =
-      getBaseAlignmentAndOffsetFromPtr(E, S.Context);
+  AlignmentAndOffset P = getBaseAlignmentAndOffsetFromPtr(E, S.Context);
 
-  if (P)
-    return P->first.alignmentAtOffset(P->second);
+  if (P.isKnown())
+    return P.Alignment.alignmentAtOffset(P.Offset);
 
   // If that failed, return the type's alignment.
   return S.Context.getTypeAlignInChars(E->getType()->getPointeeType());

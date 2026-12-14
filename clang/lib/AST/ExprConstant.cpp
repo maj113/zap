@@ -960,11 +960,9 @@ namespace {
 
     APValue *createHeapAlloc(const Expr *E, QualType T, LValue &LV);
 
-    std::optional<DynAlloc *> lookupDynamicAlloc(DynamicAllocLValue DA) {
-      std::optional<DynAlloc *> Result;
-      if (DynAlloc *Alloc = HeapAllocs.lookup(DA.getIndex()))
-        Result = Alloc;
-      return Result;
+    /// The live heap allocation DA, or null if it was freed.
+    DynAlloc *lookupDynamicAlloc(DynamicAllocLValue DA) {
+      return HeapAllocs.lookup(DA.getIndex());
     }
 
     /// Free the heap allocation DA; false if it is not live.
@@ -2215,8 +2213,8 @@ static void NoteLValueLocation(EvalInfo &Info, APValue::LValueBase Base) {
     Info.Note(E->getExprLoc(), diag::note_constexpr_temporary_here);
   else if (DynamicAllocLValue DA = Base.dyn_cast<DynamicAllocLValue>()) {
     // FIXME: Produce a note for dangling pointers too.
-    if (std::optional<DynAlloc *> Alloc = Info.lookupDynamicAlloc(DA))
-      Info.Note((*Alloc)->AllocExpr->getExprLoc(),
+    if (DynAlloc *Alloc = Info.lookupDynamicAlloc(DA))
+      Info.Note(Alloc->AllocExpr->getExprLoc(),
                 diag::note_constexpr_dynamic_alloc_here);
   }
 
@@ -4565,12 +4563,12 @@ static CompleteObject findCompleteObject(EvalInfo &Info, const Expr *E,
       return CompleteObject();
     }
   } else if (DynamicAllocLValue DA = LVal.Base.dyn_cast<DynamicAllocLValue>()) {
-    std::optional<DynAlloc *> Alloc = Info.lookupDynamicAlloc(DA);
+    DynAlloc *Alloc = Info.lookupDynamicAlloc(DA);
     if (!Alloc) {
       Info.FFDiag(E, diag::note_constexpr_access_deleted_object) << AK;
       return CompleteObject();
     }
-    return CompleteObject(LVal.Base, &(*Alloc)->Value,
+    return CompleteObject(LVal.Base, &Alloc->Value,
                           LVal.Base.getDynamicAllocType());
   }
   // When binding to a reference, the variable does not need to be
@@ -6347,11 +6345,12 @@ checkNonVirtualMemberCallThisPointer(EvalInfo &Info, const Expr *E,
       isa<CXXDestructorDecl>(NamedMember) ? AK_Destroy : AK_MemberCall, false);
 }
 
+/// The dynamic type of an object; a null Type means it could not be determined.
 struct DynamicType {
   /// The dynamic class type of the object.
-  const CXXRecordDecl *Type;
+  const CXXRecordDecl *Type = nullptr;
   /// The corresponding path length in the lvalue.
-  unsigned PathLength;
+  unsigned PathLength = 0;
 };
 
 static const CXXRecordDecl *getBaseClassType(SubobjectDesignator &Designator,
@@ -6364,19 +6363,17 @@ static const CXXRecordDecl *getBaseClassType(SubobjectDesignator &Designator,
 }
 
 /// Determine the dynamic type of an object.
-static std::optional<DynamicType> ComputeDynamicType(EvalInfo &Info,
-                                                     const Expr *E,
-                                                     LValue &This,
-                                                     AccessKinds AK) {
+static DynamicType ComputeDynamicType(EvalInfo &Info, const Expr *E,
+                                      LValue &This, AccessKinds AK) {
   // If we don't have an lvalue denoting an object of class type, there is no
   // meaningful dynamic type. (We consider objects of non-class type to have no
   // dynamic type.)
   if (!checkDynamicType(Info, E, This, AK,
                         AK != AK_TypeId || This.AllowConstexprUnknown))
-    return std::nullopt;
+    return DynamicType();
 
   if (This.Designator.Invalid)
-    return std::nullopt;
+    return DynamicType();
 
   // Refuse to compute a dynamic type in the presence of virtual bases
   // before C++26. This shouldn't happen other than in constant-folding
@@ -6385,7 +6382,7 @@ static std::optional<DynamicType> ComputeDynamicType(EvalInfo &Info,
       This.Designator.MostDerivedType->getAsCXXRecordDecl();
   if (!Class || (!Info.getLangOpts().CPlusPlus26 && Class->getNumVBases())) {
     Info.FFDiag(E);
-    return std::nullopt;
+    return DynamicType();
   }
 
   // FIXME: For very deep class hierarchies, it might be beneficial to use a
@@ -6418,17 +6415,17 @@ static std::optional<DynamicType> ComputeDynamicType(EvalInfo &Info,
   // 'This', so that object has not yet begun its period of construction and
   // any polymorphic operation on it results in undefined behavior.
   Info.FFDiag(E);
-  return std::nullopt;
+  return DynamicType();
 }
 
 /// Perform virtual dispatch.
 static const CXXMethodDecl *HandleVirtualDispatch(
     EvalInfo &Info, const Expr *E, LValue &This, const CXXMethodDecl *Found,
     llvm::SmallVectorImpl<QualType> &CovariantAdjustmentPath) {
-  std::optional<DynamicType> DynType = ComputeDynamicType(
+  DynamicType DynType = ComputeDynamicType(
       Info, E, This,
       isa<CXXDestructorDecl>(Found) ? AK_Destroy : AK_MemberCall);
-  if (!DynType)
+  if (!DynType.Type)
     return nullptr;
 
   // Find the final overrider. It must be declared in one of the classes on the
@@ -6436,7 +6433,7 @@ static const CXXMethodDecl *HandleVirtualDispatch(
   // FIXME: If we ever allow literal types to have virtual base classes, that
   // won't be true.
   const CXXMethodDecl *Callee = Found;
-  unsigned PathLength = DynType->PathLength;
+  unsigned PathLength = DynType.PathLength;
   for (/**/; PathLength <= This.Designator.Entries.size(); ++PathLength) {
     const CXXRecordDecl *Class = getBaseClassType(This.Designator, PathLength);
     const CXXMethodDecl *Overrider =
@@ -6551,16 +6548,15 @@ static bool HandleDynamicCast(EvalInfo &Info, const ExplicitCastExpr *E,
   // For all the other cases, we need the pointer to point to an object within
   // its lifetime / period of construction / destruction, and we need to know
   // its dynamic type.
-  std::optional<DynamicType> DynType =
-      ComputeDynamicType(Info, E, Ptr, AK_DynamicCast);
-  if (!DynType)
+  DynamicType DynType = ComputeDynamicType(Info, E, Ptr, AK_DynamicCast);
+  if (!DynType.Type)
     return false;
 
   // C++ [expr.dynamic.cast]p7:
   //   If T is "pointer to cv void", then the result is a pointer to the most
   //   derived object
   if (E->getType()->isVoidPointerType())
-    return CastToDerivedClass(Info, E, Ptr, DynType->Type, DynType->PathLength);
+    return CastToDerivedClass(Info, E, Ptr, DynType.Type, DynType.PathLength);
 
   const CXXRecordDecl *C = E->getTypeAsWritten()->getPointeeCXXRecordDecl();
   assert(C && "dynamic_cast target is not void pointer nor class");
@@ -6577,8 +6573,8 @@ static bool HandleDynamicCast(EvalInfo &Info, const ExplicitCastExpr *E,
 
     //   A failed cast to reference type throws [...] std::bad_cast.
     unsigned DiagKind;
-    if (!Paths && (declaresSameEntity(DynType->Type, C) ||
-                   DynType->Type->isDerivedFrom(C)))
+    if (!Paths && (declaresSameEntity(DynType.Type, C) ||
+                   DynType.Type->isDerivedFrom(C)))
       DiagKind = 0;
     else if (!Paths || Paths->begin() == Paths->end())
       DiagKind = 1;
@@ -6590,7 +6586,7 @@ static bool HandleDynamicCast(EvalInfo &Info, const ExplicitCastExpr *E,
     }
     Info.FFDiag(E, diag::note_constexpr_dynamic_cast_to_reference_failed)
         << DiagKind << Ptr.Designator.getType(Info.Ctx)
-        << Info.Ctx.getCanonicalTagType(DynType->Type)
+        << Info.Ctx.getCanonicalTagType(DynType.Type)
         << E->getType().getUnqualifiedType();
     return false;
   };
@@ -6599,12 +6595,12 @@ static bool HandleDynamicCast(EvalInfo &Info, const ExplicitCastExpr *E,
   //   Walk from the base subobject towards the derived object looking for the
   //   target type.
   for (int PathLength = Ptr.Designator.Entries.size();
-       PathLength >= (int)DynType->PathLength; --PathLength) {
+       PathLength >= (int)DynType.PathLength; --PathLength) {
     const CXXRecordDecl *Class = getBaseClassType(Ptr.Designator, PathLength);
     if (declaresSameEntity(Class, C))
       return CastToDerivedClass(Info, E, Ptr, Class, PathLength);
     // We can only walk across public inheritance edges.
-    if (PathLength > (int)DynType->PathLength &&
+    if (PathLength > (int)DynType.PathLength &&
         !isBaseClassPublic(getBaseClassType(Ptr.Designator, PathLength - 1),
                            Class))
       return RuntimeCheckFailed(nullptr);
@@ -6614,10 +6610,10 @@ static bool HandleDynamicCast(EvalInfo &Info, const ExplicitCastExpr *E,
   //   Search the dynamic type for an unambiguous public base of type C.
   CXXBasePaths Paths(/*FindAmbiguities=*/true,
                      /*RecordPaths=*/true, /*DetectVirtual=*/false);
-  if (DynType->Type->isDerivedFrom(C, Paths) && !Paths.isAmbiguous(CQT) &&
+  if (DynType.Type->isDerivedFrom(C, Paths) && !Paths.isAmbiguous(CQT) &&
       Paths.front().Access == AS_public) {
     // Downcast to the dynamic type...
-    if (!CastToDerivedClass(Info, E, Ptr, DynType->Type, DynType->PathLength))
+    if (!CastToDerivedClass(Info, E, Ptr, DynType.Type, DynType.PathLength))
       return false;
     // ... then upcast to the chosen base class subobject.
     for (CXXBasePathElement &Elem : Paths.front())
@@ -7562,10 +7558,10 @@ static const FunctionDecl *getVirtualOperatorDelete(QualType T) {
 /// still exists and is of the right kind for the purpose of a deletion.
 ///
 /// On success, returns the heap allocation to deallocate. On failure, produces
-/// a diagnostic and returns std::nullopt.
-static std::optional<DynAlloc *> CheckDeleteKind(EvalInfo &Info, const Expr *E,
-                                                 const LValue &Pointer,
-                                                 DynAllocKind DeallocKind) {
+/// a diagnostic and returns null.
+static DynAlloc *CheckDeleteKind(EvalInfo &Info, const Expr *E,
+                                 const LValue &Pointer,
+                                 DynAllocKind DeallocKind) {
   auto PointerAsString = [&] {
     SmallString<64> Str;
     llvm::raw_svector_ostream OS(Str);
@@ -7579,21 +7575,21 @@ static std::optional<DynAlloc *> CheckDeleteKind(EvalInfo &Info, const Expr *E,
         << PointerAsString();
     if (Pointer.Base)
       NoteLValueLocation(Info, Pointer.Base);
-    return std::nullopt;
+    return nullptr;
   }
 
-  std::optional<DynAlloc *> Alloc = Info.lookupDynamicAlloc(DA);
+  DynAlloc *Alloc = Info.lookupDynamicAlloc(DA);
   if (!Alloc) {
     Info.FFDiag(E, diag::note_constexpr_double_delete);
-    return std::nullopt;
+    return nullptr;
   }
 
-  if (DeallocKind != (*Alloc)->getKind()) {
+  if (DeallocKind != Alloc->getKind()) {
     QualType AllocType = Pointer.Base.getDynamicAllocType();
     Info.FFDiag(E, diag::note_constexpr_new_delete_mismatch)
-        << DeallocKind << (*Alloc)->getKind() << AllocType;
+        << DeallocKind << Alloc->getKind() << AllocType;
     NoteLValueLocation(Info, Pointer.Base);
-    return std::nullopt;
+    return nullptr;
   }
 
   bool Subobject = false;
@@ -7607,7 +7603,7 @@ static std::optional<DynAlloc *> CheckDeleteKind(EvalInfo &Info, const Expr *E,
   if (Subobject) {
     Info.FFDiag(E, diag::note_constexpr_delete_subobject)
         << PointerAsString() << Pointer.Designator.isOnePastTheEnd();
-    return std::nullopt;
+    return nullptr;
   }
 
   return Alloc;
@@ -9549,13 +9545,12 @@ bool LValueExprEvaluator::VisitCXXTypeidExpr(const CXXTypeidExpr *E) {
     if (!Visit(E->getExprOperand()))
       return false;
 
-    std::optional<DynamicType> DynType =
-        ComputeDynamicType(Info, E, Result, AK_TypeId);
-    if (!DynType)
+    DynamicType DynType = ComputeDynamicType(Info, E, Result, AK_TypeId);
+    if (!DynType.Type)
       return false;
 
     TypeInfo = TypeInfoLValue(
-        Info.Ctx.getCanonicalTagType(DynType->Type).getTypePtr());
+        Info.Ctx.getCanonicalTagType(DynType.Type).getTypePtr());
   }
 
   return Success(APValue::LValueBase::getTypeInfo(TypeInfo, E->getType()));
@@ -12095,10 +12090,20 @@ static bool evalPackBuiltin(const CallExpr *E, EvalInfo &Info, APValue &Result,
   return true;
 }
 
+namespace {
+/// Where a shuffled element comes from: source vector Vec (0 or 1) and element
+/// Elt in it; a negative Elt zero-fills the element.
+struct ShuffleSource {
+  unsigned Vec;
+  int Elt;
+
+  ShuffleSource(unsigned Vec, int Elt) : Vec(Vec), Elt(Elt) {}
+};
+} // namespace
+
 static bool evalShuffleGeneric(
     EvalInfo &Info, const CallExpr *Call, APValue &Out,
-    llvm::function_ref<std::pair<unsigned, int>(unsigned, unsigned)>
-        GetSourceIndex) {
+    llvm::function_ref<ShuffleSource(unsigned, unsigned)> GetSourceIndex) {
 
   const auto *VT = Call->getType()->getAs<VectorType>();
   if (!VT)
@@ -13527,7 +13532,7 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
     if (!evalShuffleGeneric(
             Info, E, R,
             [](unsigned DstIdx,
-               unsigned ShuffleMask) -> std::pair<unsigned, int> {
+               unsigned ShuffleMask) -> ShuffleSource {
               constexpr unsigned LaneBits = 128u;
               unsigned NumElemPerLane = LaneBits / 32;
               unsigned NumSelectableElems = NumElemPerLane / 2;
@@ -13552,7 +13557,7 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
     if (!evalShuffleGeneric(
             Info, E, R,
             [](unsigned DstIdx,
-               unsigned ShuffleMask) -> std::pair<unsigned, int> {
+               unsigned ShuffleMask) -> ShuffleSource {
               constexpr unsigned LaneBits = 128u;
               unsigned NumElemPerLane = LaneBits / 64;
               unsigned NumSelectableElems = NumElemPerLane / 2;
@@ -13574,7 +13579,7 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
     APValue R;
     if (!evalShuffleGeneric(
             Info, E, R,
-            [](unsigned DstIdx, unsigned Mask) -> std::pair<unsigned, int> {
+            [](unsigned DstIdx, unsigned Mask) -> ShuffleSource {
               // Bits [3:0]: zero mask - if bit is set, zero this element
               if ((Mask & (1 << DstIdx)) != 0) {
                 return {0, -1};
@@ -13601,15 +13606,15 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
     if (!evalShuffleGeneric(
             Info, E, R,
             [](unsigned DstIdx,
-               unsigned ShuffleMask) -> std::pair<unsigned, int> {
+               unsigned ShuffleMask) -> ShuffleSource {
               uint8_t Ctlb = static_cast<uint8_t>(ShuffleMask);
               if (Ctlb & 0x80)
-                return std::make_pair(0, -1);
+                return ShuffleSource(0, -1);
 
               unsigned LaneBase = (DstIdx / 16) * 16;
               unsigned SrcOffset = Ctlb & 0x0F;
               unsigned SrcIdx = LaneBase + SrcOffset;
-              return std::make_pair(0, static_cast<int>(SrcIdx));
+              return ShuffleSource(0, static_cast<int>(SrcIdx));
             }))
       return false;
     return Success(R, E);
@@ -13621,7 +13626,7 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
     APValue R;
     if (!evalShuffleGeneric(
             Info, E, R,
-            [](unsigned DstIdx, unsigned Mask) -> std::pair<unsigned, int> {
+            [](unsigned DstIdx, unsigned Mask) -> ShuffleSource {
               constexpr unsigned LaneBits = 128u;
               constexpr unsigned ElemBits = 16u;
               constexpr unsigned LaneElts = LaneBits / ElemBits;
@@ -13630,9 +13635,9 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
               unsigned LaneIdx = DstIdx % LaneElts;
               if (LaneIdx < HalfSize) {
                 unsigned Sel = (Mask >> (2 * LaneIdx)) & 0x3;
-                return std::make_pair(0, static_cast<int>(LaneBase + Sel));
+                return ShuffleSource(0, static_cast<int>(LaneBase + Sel));
               }
-              return std::make_pair(0, static_cast<int>(DstIdx));
+              return ShuffleSource(0, static_cast<int>(DstIdx));
             }))
       return false;
     return Success(R, E);
@@ -13644,7 +13649,7 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
     APValue R;
     if (!evalShuffleGeneric(
             Info, E, R,
-            [](unsigned DstIdx, unsigned Mask) -> std::pair<unsigned, int> {
+            [](unsigned DstIdx, unsigned Mask) -> ShuffleSource {
               constexpr unsigned LaneBits = 128u;
               constexpr unsigned ElemBits = 16u;
               constexpr unsigned LaneElts = LaneBits / ElemBits;
@@ -13654,10 +13659,10 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
               if (LaneIdx >= HalfSize) {
                 unsigned Rel = LaneIdx - HalfSize;
                 unsigned Sel = (Mask >> (2 * Rel)) & 0x3;
-                return std::make_pair(
+                return ShuffleSource(
                     0, static_cast<int>(LaneBase + HalfSize + Sel));
               }
-              return std::make_pair(0, static_cast<int>(DstIdx));
+              return ShuffleSource(0, static_cast<int>(DstIdx));
             }))
       return false;
     return Success(R, E);
@@ -13672,14 +13677,14 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
     APValue R;
     if (!evalShuffleGeneric(
             Info, E, R,
-            [](unsigned DstIdx, unsigned Mask) -> std::pair<unsigned, int> {
+            [](unsigned DstIdx, unsigned Mask) -> ShuffleSource {
               constexpr unsigned LaneBits = 128u;
               constexpr unsigned ElemBits = 32u;
               constexpr unsigned LaneElts = LaneBits / ElemBits;
               unsigned LaneBase = (DstIdx / LaneElts) * LaneElts;
               unsigned LaneIdx = DstIdx % LaneElts;
               unsigned Sel = (Mask >> (2 * LaneIdx)) & 0x3;
-              return std::make_pair(0, static_cast<int>(LaneBase + Sel));
+              return ShuffleSource(0, static_cast<int>(LaneBase + Sel));
             }))
       return false;
     return Success(R, E);
@@ -13691,11 +13696,11 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
     APValue R;
     if (!evalShuffleGeneric(
             Info, E, R,
-            [](unsigned DstIdx, unsigned Mask) -> std::pair<unsigned, int> {
+            [](unsigned DstIdx, unsigned Mask) -> ShuffleSource {
               unsigned NumElemPerLane = 2;
               unsigned Lane = DstIdx / NumElemPerLane;
               unsigned Offset = Mask & 0b10 ? 1 : 0;
-              return std::make_pair(
+              return ShuffleSource(
                   0, static_cast<int>(Lane * NumElemPerLane + Offset));
             }))
       return false;
@@ -13715,7 +13720,7 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
           unsigned LaneOffset = Lane * NumElemPerLane;
           unsigned BitIndex = (DstIdx * BitsPerElem) % MaskBits;
           unsigned Index = (Control >> BitIndex) & IndexMask;
-          return std::make_pair(0, static_cast<int>(LaneOffset + Index));
+          return ShuffleSource(0, static_cast<int>(LaneOffset + Index));
         }))
       return false;
     return Success(R, E);
@@ -13728,7 +13733,7 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
           // permute4x64 operates on 4 64-bit elements
           // For element i (0-3), extract bits [2*i+1:2*i] from Control
           unsigned Index = (Control >> (2 * DstIdx)) & 0x3;
-          return std::make_pair(0, static_cast<int>(Index));
+          return ShuffleSource(0, static_cast<int>(Index));
         }))
       return false;
     return Success(R, E);
@@ -13740,11 +13745,11 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
     APValue R;
     if (!evalShuffleGeneric(
             Info, E, R,
-            [](unsigned DstIdx, unsigned Mask) -> std::pair<unsigned, int> {
+            [](unsigned DstIdx, unsigned Mask) -> ShuffleSource {
               unsigned NumElemPerLane = 4;
               unsigned Lane = DstIdx / NumElemPerLane;
               unsigned Offset = Mask & 0b11;
-              return std::make_pair(
+              return ShuffleSource(
                   0, static_cast<int>(Lane * NumElemPerLane + Offset));
             }))
       return false;
@@ -14366,7 +14371,7 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
     if (!evalShuffleGeneric(
             Info, E, R,
             [NumLanes, NumElemsPerLane](unsigned DstIdx, unsigned ShuffleMask)
-                -> std::pair<unsigned, int> {
+                -> ShuffleSource {
               // DstIdx determines source. ShuffleMask selects lane in source.
               unsigned BitsPerElem = NumLanes / 2;
               unsigned IndexMask = (1u << BitsPerElem) - 1;
@@ -14376,7 +14381,7 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
               unsigned SrcLaneIdx = (ShuffleMask >> BitIdx) & IndexMask;
               unsigned ElemInLane = DstIdx % NumElemsPerLane;
               unsigned IdxToPick = SrcLaneIdx * NumElemsPerLane + ElemInLane;
-              return {SrcIdx, IdxToPick};
+              return ShuffleSource(SrcIdx, IdxToPick);
             }))
       return false;
     return Success(R, E);
@@ -14551,13 +14556,13 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
     APValue R;
     if (!evalShuffleGeneric(
             Info, E, R,
-            [](unsigned DstIdx, unsigned Shift) -> std::pair<unsigned, int> {
+            [](unsigned DstIdx, unsigned Shift) -> ShuffleSource {
               unsigned LaneBase = (DstIdx / 16) * 16;
               unsigned LaneIdx = DstIdx % 16;
               if (LaneIdx < Shift)
-                return std::make_pair(0, -1);
+                return ShuffleSource(0, -1);
 
-              return std::make_pair(
+              return ShuffleSource(
                   0, static_cast<int>(LaneBase + LaneIdx - Shift));
             }))
       return false;
@@ -14570,14 +14575,14 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
     APValue R;
     if (!evalShuffleGeneric(
             Info, E, R,
-            [](unsigned DstIdx, unsigned Shift) -> std::pair<unsigned, int> {
+            [](unsigned DstIdx, unsigned Shift) -> ShuffleSource {
               unsigned LaneBase = (DstIdx / 16) * 16;
               unsigned LaneIdx = DstIdx % 16;
               if (LaneIdx + Shift < 16)
-                return std::make_pair(
+                return ShuffleSource(
                     0, static_cast<int>(LaneBase + LaneIdx + Shift));
 
-              return std::make_pair(0, -1);
+              return ShuffleSource(0, -1);
             }))
       return false;
     return Success(R, E);
@@ -14604,7 +14609,7 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
             ElemIdx = (ShiftedIdx - 16) + (Lane * 16);
           }
 
-          return std::pair<unsigned, int>{VecIdx, ElemIdx};
+          return ShuffleSource{VecIdx, ElemIdx};
         }))
       return false;
     return Success(R, E);
@@ -14625,7 +14630,7 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
                               unsigned VecIdx = SourcePos < NumElems ? 1 : 0;
                               unsigned ElemIdx = SourcePos & (NumElems - 1);
 
-                              return std::pair<unsigned, int>{
+                              return ShuffleSource{
                                   VecIdx, static_cast<int>(ElemIdx)};
                             }))
       return false;
@@ -14640,7 +14645,7 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
     if (!evalShuffleGeneric(Info, E, R,
                             [](unsigned DstIdx, unsigned ShuffleMask) {
                               int Offset = ShuffleMask & 0x7;
-                              return std::pair<unsigned, int>{0, Offset};
+                              return ShuffleSource{0, Offset};
                             }))
       return false;
     return Success(R, E);
@@ -14653,7 +14658,7 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
     if (!evalShuffleGeneric(Info, E, R,
                             [](unsigned DstIdx, unsigned ShuffleMask) {
                               int Offset = ShuffleMask & 0xF;
-                              return std::pair<unsigned, int>{0, Offset};
+                              return ShuffleSource{0, Offset};
                             }))
       return false;
     return Success(R, E);
@@ -14664,7 +14669,7 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
     if (!evalShuffleGeneric(Info, E, R,
                             [](unsigned DstIdx, unsigned ShuffleMask) {
                               int Offset = ShuffleMask & 0x3;
-                              return std::pair<unsigned, int>{0, Offset};
+                              return ShuffleSource{0, Offset};
                             }))
       return false;
     return Success(R, E);
@@ -14675,7 +14680,7 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
     if (!evalShuffleGeneric(Info, E, R,
                             [](unsigned DstIdx, unsigned ShuffleMask) {
                               int Offset = ShuffleMask & 0x1F;
-                              return std::pair<unsigned, int>{0, Offset};
+                              return ShuffleSource{0, Offset};
                             }))
       return false;
     return Success(R, E);
@@ -14685,7 +14690,7 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
     if (!evalShuffleGeneric(Info, E, R,
                             [](unsigned DstIdx, unsigned ShuffleMask) {
                               int Offset = ShuffleMask & 0x3F;
-                              return std::pair<unsigned, int>{0, Offset};
+                              return ShuffleSource{0, Offset};
                             }))
       return false;
     return Success(R, E);
@@ -14697,7 +14702,7 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
                             [](unsigned DstIdx, unsigned ShuffleMask) {
                               int Offset = ShuffleMask & 0x1;
                               unsigned SrcIdx = (ShuffleMask >> 1) & 0x1;
-                              return std::pair<unsigned, int>{SrcIdx, Offset};
+                              return ShuffleSource{SrcIdx, Offset};
                             }))
       return false;
     return Success(R, E);
@@ -14711,7 +14716,7 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
                             [](unsigned DstIdx, unsigned ShuffleMask) {
                               int Offset = ShuffleMask & 0x3;
                               unsigned SrcIdx = (ShuffleMask >> 2) & 0x1;
-                              return std::pair<unsigned, int>{SrcIdx, Offset};
+                              return ShuffleSource{SrcIdx, Offset};
                             }))
       return false;
     return Success(R, E);
@@ -14726,7 +14731,7 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
                             [](unsigned DstIdx, unsigned ShuffleMask) {
                               int Offset = ShuffleMask & 0x7;
                               unsigned SrcIdx = (ShuffleMask >> 3) & 0x1;
-                              return std::pair<unsigned, int>{SrcIdx, Offset};
+                              return ShuffleSource{SrcIdx, Offset};
                             }))
       return false;
     return Success(R, E);
@@ -14740,7 +14745,7 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
                             [](unsigned DstIdx, unsigned ShuffleMask) {
                               int Offset = ShuffleMask & 0xF;
                               unsigned SrcIdx = (ShuffleMask >> 4) & 0x1;
-                              return std::pair<unsigned, int>{SrcIdx, Offset};
+                              return ShuffleSource{SrcIdx, Offset};
                             }))
       return false;
     return Success(R, E);
@@ -14752,7 +14757,7 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
                             [](unsigned DstIdx, unsigned ShuffleMask) {
                               int Offset = ShuffleMask & 0x1F;
                               unsigned SrcIdx = (ShuffleMask >> 5) & 0x1;
-                              return std::pair<unsigned, int>{SrcIdx, Offset};
+                              return ShuffleSource{SrcIdx, Offset};
                             }))
       return false;
     return Success(R, E);
@@ -14763,7 +14768,7 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
                             [](unsigned DstIdx, unsigned ShuffleMask) {
                               int Offset = ShuffleMask & 0x3F;
                               unsigned SrcIdx = (ShuffleMask >> 6) & 0x1;
-                              return std::pair<unsigned, int>{SrcIdx, Offset};
+                              return ShuffleSource{SrcIdx, Offset};
                             }))
       return false;
     return Success(R, E);
@@ -14932,13 +14937,13 @@ bool VectorExprEvaluator::VisitCallExpr(const CallExpr *E) {
               unsigned ControlBits = ShuffleMask >> ControlBitsCnt;
 
               if (ControlBits & 0b1000)
-                return std::make_pair(0u, -1);
+                return ShuffleSource(0u, -1);
 
               unsigned SrcVecIdx = (ControlBits & 0b10) >> 1;
               unsigned PreservedBitsMask = (1 << PreservedBitsCnt) - 1;
               int SrcIdx = ((ControlBits & 0b1) << PreservedBitsCnt) |
                            (DstIdx & PreservedBitsMask);
-              return std::make_pair(SrcVecIdx, SrcIdx);
+              return ShuffleSource(SrcVecIdx, SrcIdx);
             }))
       return false;
     return Success(R, E);
@@ -21212,7 +21217,7 @@ bool VoidExprEvaluator::VisitCXXDeleteExpr(const CXXDeleteExpr *E) {
     return true;
   }
 
-  std::optional<DynAlloc *> Alloc = CheckDeleteKind(
+  DynAlloc *Alloc = CheckDeleteKind(
       Info, E, Pointer,
       E->isArrayForm() ? DynAllocKind::ArrayNew : DynAllocKind::New);
   if (!Alloc)
@@ -21242,7 +21247,7 @@ bool VoidExprEvaluator::VisitCXXDeleteExpr(const CXXDeleteExpr *E) {
   }
 
   if (!HandleDestruction(Info, E->getExprLoc(), Pointer.getLValueBase(),
-                         (*Alloc)->Value, AllocType))
+                         Alloc->Value, AllocType))
     return false;
 
   if (!Info.eraseHeapAlloc(Pointer.Base.dyn_cast<DynamicAllocLValue>())) {

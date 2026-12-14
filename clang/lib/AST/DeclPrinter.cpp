@@ -101,9 +101,11 @@ namespace {
     void printTemplateArguments(ArrayRef<TemplateArgumentLoc> Args,
                                 const TemplateParameterList *Params);
     enum class AttrPosAsWritten { Default = 0, Left, Right };
-    std::optional<std::string>
-    prettyPrintAttributes(const Decl *D,
-                          AttrPosAsWritten Pos = AttrPosAsWritten::Default);
+    /// Print the attributes of \p D written at \p Pos, separated by spaces,
+    /// between \p Before and \p After; print nothing if there are none.
+    void prettyPrintAttributes(const Decl *D, StringRef Before,
+                               StringRef After,
+                               AttrPosAsWritten Pos = AttrPosAsWritten::Default);
 
     void prettyPrintPragmas(Decl *D);
     void printDeclType(QualType T, StringRef DeclName, bool Pack = false);
@@ -216,14 +218,14 @@ static DeclPrinter::AttrPosAsWritten getPosAsWritten(const Attr *A,
   return DeclPrinter::AttrPosAsWritten::Right;
 }
 
-std::optional<std::string>
-DeclPrinter::prettyPrintAttributes(const Decl *D,
-                                   AttrPosAsWritten Pos /*=Default*/) {
+void DeclPrinter::prettyPrintAttributes(const Decl *D, StringRef Before,
+                                        StringRef After,
+                                        AttrPosAsWritten Pos /*=Default*/) {
   if (Policy.SuppressDeclAttributes || !D->hasAttrs())
-    return std::nullopt;
+    return;
 
-  std::string AttrStr;
-  llvm::raw_string_ostream AOut(AttrStr);
+  SmallString<64> AttrStr;
+  llvm::raw_svector_ostream AOut(AttrStr);
   llvm::ListSeparator LS(" ");
   for (auto *A : D->getAttrs()) {
     if (A->isInherited() || A->isImplicit())
@@ -247,9 +249,8 @@ DeclPrinter::prettyPrintAttributes(const Decl *D,
       break;
     }
   }
-  if (AttrStr.empty())
-    return std::nullopt;
-  return AttrStr;
+  if (!AttrStr.empty())
+    Out << Before << AttrStr << After;
 }
 
 void DeclPrinter::prettyPrintPragmas(Decl *D) {
@@ -505,14 +506,12 @@ void DeclPrinter::VisitTypedefDecl(TypedefDecl *D) {
   QualType Ty = D->getTypeSourceInfo()->getType();
   Ty.print(Out, Policy, D->getName(), Indentation);
 
-  if (std::optional<std::string> Attrs = prettyPrintAttributes(D))
-    Out << ' ' << *Attrs;
+  prettyPrintAttributes(D, " ", "");
 }
 
 void DeclPrinter::VisitTypeAliasDecl(TypeAliasDecl *D) {
   Out << "using " << *D;
-  if (std::optional<std::string> Attrs = prettyPrintAttributes(D))
-    Out << ' ' << *Attrs;
+  prettyPrintAttributes(D, " ", "");
   Out << " = " << D->getTypeSourceInfo()->getType().stream(Policy);
 }
 
@@ -525,8 +524,7 @@ void DeclPrinter::VisitEnumDecl(EnumDecl *D) {
       Out << " struct";
   }
 
-  if (std::optional<std::string> Attrs = prettyPrintAttributes(D))
-    Out << ' ' << *Attrs;
+  prettyPrintAttributes(D, " ", "");
 
   if (D->getDeclName())
     Out << ' ' << D->getDeclName();
@@ -544,8 +542,7 @@ void DeclPrinter::VisitEnumDecl(EnumDecl *D) {
 void DeclPrinter::VisitRecordDecl(RecordDecl *D) {
   Out << D->getKindName();
 
-  if (std::optional<std::string> Attrs = prettyPrintAttributes(D))
-    Out << ' ' << *Attrs;
+  prettyPrintAttributes(D, " ", "");
 
   if (D->getIdentifier())
     Out << ' ' << *D;
@@ -559,8 +556,7 @@ void DeclPrinter::VisitRecordDecl(RecordDecl *D) {
 
 void DeclPrinter::VisitEnumConstantDecl(EnumConstantDecl *D) {
   Out << *D;
-  if (std::optional<std::string> Attrs = prettyPrintAttributes(D))
-    Out << ' ' << *Attrs;
+  prettyPrintAttributes(D, " ", "");
   if (Expr *Init = D->getInitExpr()) {
     Out << " = ";
     Init->printPretty(Out, nullptr, Policy, Indentation, "\n", &Context);
@@ -586,9 +582,7 @@ void DeclPrinter::VisitFunctionDecl(FunctionDecl *D) {
   if (!D->getDescribedFunctionTemplate() &&
       !D->isFunctionTemplateSpecialization()) {
     prettyPrintPragmas(D);
-    if (std::optional<std::string> Attrs =
-            prettyPrintAttributes(D, AttrPosAsWritten::Left))
-      Out << *Attrs << ' ';
+    prettyPrintAttributes(D, "", " ", AttrPosAsWritten::Left);
   }
 
   if (D->isFunctionTemplateSpecialization())
@@ -763,9 +757,7 @@ void DeclPrinter::VisitFunctionDecl(FunctionDecl *D) {
     Ty.print(Out, Policy, Proto);
   }
 
-  if (std::optional<std::string> Attrs =
-          prettyPrintAttributes(D, AttrPosAsWritten::Right))
-    Out << ' ' << *Attrs;
+  prettyPrintAttributes(D, " ", "", AttrPosAsWritten::Right);
 
   if (D->isPureVirtual())
     Out << " = 0";
@@ -868,8 +860,7 @@ void DeclPrinter::VisitFieldDecl(FieldDecl *D) {
       Out << " = ";
     Init->printPretty(Out, nullptr, Policy, Indentation, "\n", &Context);
   }
-  if (std::optional<std::string> Attrs = prettyPrintAttributes(D))
-    Out << ' ' << *Attrs;
+  prettyPrintAttributes(D, " ", "");
 }
 
 void DeclPrinter::VisitLabelDecl(LabelDecl *D) {
@@ -879,9 +870,7 @@ void DeclPrinter::VisitLabelDecl(LabelDecl *D) {
 void DeclPrinter::printVarDeclSpecifiers(VarDecl *D) {
   prettyPrintPragmas(D);
 
-  if (std::optional<std::string> Attrs =
-          prettyPrintAttributes(D, AttrPosAsWritten::Left))
-    Out << *Attrs << ' ';
+  prettyPrintAttributes(D, "", " ", AttrPosAsWritten::Left);
 
   if (const auto *Param = dyn_cast<ParmVarDecl>(D);
       Param && Param->isExplicitObjectParameter())
@@ -927,9 +916,7 @@ void DeclPrinter::printVarDeclSpecifiers(VarDecl *D) {
 void DeclPrinter::VisitVarDecl(VarDecl *D) {
   printVarDeclSpecifiers(D);
 
-  if (std::optional<std::string> Attrs =
-          prettyPrintAttributes(D, AttrPosAsWritten::Right))
-    Out << ' ' << *Attrs;
+  prettyPrintAttributes(D, " ", "", AttrPosAsWritten::Right);
 
   printVarInitializer(D);
 }
@@ -974,9 +961,7 @@ void DeclPrinter::VisitDecompositionDecl(DecompositionDecl *D) {
     if (B->isParameterPack())
       Out << "...";
     Out << B->getName();
-    if (std::optional<std::string> Attrs =
-            prettyPrintAttributes(B, AttrPosAsWritten::Right))
-      Out << ' ' << *Attrs;
+    prettyPrintAttributes(B, " ", "", AttrPosAsWritten::Right);
   }
   Out << "]";
 
@@ -1039,8 +1024,7 @@ void DeclPrinter::VisitNamespaceAliasDecl(NamespaceAliasDecl *D) {
 }
 
 void DeclPrinter::VisitEmptyDecl(EmptyDecl *D) {
-  if (std::optional<std::string> Attrs = prettyPrintAttributes(D))
-    Out << *Attrs;
+  prettyPrintAttributes(D, "", "");
 }
 
 void DeclPrinter::VisitCXXRecordDecl(CXXRecordDecl *D) {
@@ -1048,9 +1032,7 @@ void DeclPrinter::VisitCXXRecordDecl(CXXRecordDecl *D) {
 
   Out << D->getKindName() << ' ';
 
-  if (std::optional<std::string> Attrs =
-          prettyPrintAttributes(D, AttrPosAsWritten::Left))
-    Out << *Attrs << ' ';
+  prettyPrintAttributes(D, "", " ", AttrPosAsWritten::Left);
 
   if (D->getIdentifier()) {
     D->getQualifier().print(Out, Policy);
@@ -1068,9 +1050,7 @@ void DeclPrinter::VisitCXXRecordDecl(CXXRecordDecl *D) {
     }
   }
 
-  if (std::optional<std::string> Attrs =
-          prettyPrintAttributes(D, AttrPosAsWritten::Right))
-    Out << ' ' << *Attrs;
+  prettyPrintAttributes(D, " ", "", AttrPosAsWritten::Right);
 
   if (D->isCompleteDefinition()) {
     Out << ' ';

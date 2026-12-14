@@ -665,10 +665,13 @@ private:
                            const MultiLevelTemplateArgumentList &MLTAL);
 
   // XXX: It is SLOW! Use it very carefully.
-  std::optional<MultiLevelTemplateArgumentList> SubstitutionInTemplateArguments(
+  /// Substitute into the constraint's parameter mapping, storing the arguments
+  /// to evaluate it with in the empty \p Result. Returns true on failure.
+  bool SubstitutionInTemplateArguments(
       const NormalizedConstraintWithParamMapping &Constraint,
       const MultiLevelTemplateArgumentList &MLTAL,
-      llvm::SmallVector<TemplateArgument> &SubstitutedOuterMost);
+      llvm::SmallVector<TemplateArgument> &SubstitutedOuterMost,
+      MultiLevelTemplateArgumentList &Result);
 
   ExprResult EvaluateSlow(const AtomicConstraint &Constraint,
                           const MultiLevelTemplateArgumentList &MLTAL);
@@ -773,22 +776,23 @@ ExprResult ConstraintSatisfactionChecker::EvaluateAtomicConstraint(
   return SubstitutedExpression;
 }
 
-std::optional<MultiLevelTemplateArgumentList>
-ConstraintSatisfactionChecker::SubstitutionInTemplateArguments(
+bool ConstraintSatisfactionChecker::SubstitutionInTemplateArguments(
     const NormalizedConstraintWithParamMapping &Constraint,
     const MultiLevelTemplateArgumentList &MLTAL,
-    llvm::SmallVector<TemplateArgument> &SubstitutedOutermost) {
+    llvm::SmallVector<TemplateArgument> &SubstitutedOutermost,
+    MultiLevelTemplateArgumentList &Result) {
 
   if (!Constraint.hasParameterMapping()) {
     if (MLTAL.getNumSubstitutedLevels())
       SubstitutedOutermost.assign(MLTAL.getOutermost());
-    return MLTAL;
+    Result = MLTAL;
+    return false;
   }
 
   // The mapping is empty, meaning no template arguments are needed for
   // evaluation.
   if (Constraint.getParameterMapping().empty())
-    return MultiLevelTemplateArgumentList();
+    return false;
 
   TemplateDeductionInfo Info(Constraint.getBeginLoc());
   Sema::SFINAETrap Trap(S, Info);
@@ -798,7 +802,7 @@ ConstraintSatisfactionChecker::SubstitutionInTemplateArguments(
       // FIXME: improve const-correctness of InstantiatingTemplate
       const_cast<NamedDecl *>(Template), Constraint.getSourceRange());
   if (Inst.isInvalid())
-    return std::nullopt;
+    return true;
 
   TemplateArgumentListInfo SubstArgs;
   Sema::ArgPackSubstIndexRAII SubstIndex(S, getOuterPackIndex(Constraint));
@@ -814,7 +818,7 @@ ConstraintSatisfactionChecker::SubstitutionInTemplateArguments(
     Satisfaction.IsSatisfied = false;
     if (Trap.hasErrorOccurred())
       consumeSFINAEFailure(Info, Satisfaction);
-    return std::nullopt;
+    return true;
   }
 
   Sema::CheckTemplateArgumentInfo CTAI;
@@ -824,7 +828,7 @@ ConstraintSatisfactionChecker::SubstitutionInTemplateArguments(
                                   TD->getLocation(), SubstArgs,
                                   /*DefaultArguments=*/{},
                                   /*PartialTemplateArgs=*/false, CTAI))
-    return std::nullopt;
+    return true;
   const NormalizedConstraint::OccurenceList &Used =
       Constraint.mappingOccurenceList();
   // The empty MLTAL situation should only occur when evaluating non-dependent
@@ -849,10 +853,9 @@ ConstraintSatisfactionChecker::SubstitutionInTemplateArguments(
   if (Offset < SubstitutedOutermost.size())
     SubstitutedOutermost.erase(SubstitutedOutermost.begin() + Offset);
 
-  MultiLevelTemplateArgumentList SubstitutedTemplateArgs;
-  SubstitutedTemplateArgs.addOuterTemplateArguments(TD, SubstitutedOutermost,
-                                                    /*Final=*/false);
-  return std::move(SubstitutedTemplateArgs);
+  Result.addOuterTemplateArguments(TD, SubstitutedOutermost,
+                                   /*Final=*/false);
+  return false;
 }
 
 ExprResult ConstraintSatisfactionChecker::EvaluateSlow(
@@ -870,9 +873,9 @@ ExprResult ConstraintSatisfactionChecker::EvaluateSlow(
         Sema::ReuseLambdaContextDecl);
 
   llvm::SmallVector<TemplateArgument> SubstitutedOutermost;
-  std::optional<MultiLevelTemplateArgumentList> SubstitutedArgs =
-      SubstitutionInTemplateArguments(Constraint, MLTAL, SubstitutedOutermost);
-  if (!SubstitutedArgs) {
+  MultiLevelTemplateArgumentList SubstitutedArgs;
+  if (SubstitutionInTemplateArguments(Constraint, MLTAL, SubstitutedOutermost,
+                                      SubstitutedArgs)) {
     Satisfaction.IsSatisfied = false;
     return ExprError();
   }
@@ -886,7 +889,7 @@ ExprResult ConstraintSatisfactionChecker::EvaluateSlow(
 
   Sema::ArgPackSubstIndexRAII SubstIndex(S, PackSubstitutionIndex);
   ExprResult SubstitutedAtomicExpr = EvaluateAtomicConstraint(
-      Constraint.getConstraintExpr(), *SubstitutedArgs);
+      Constraint.getConstraintExpr(), SubstitutedArgs);
 
   if (SubstitutedAtomicExpr.isInvalid())
     return ExprError();
@@ -968,11 +971,10 @@ ExprResult ConstraintSatisfactionChecker::EvaluateSlow(
   llvm::SmallVector<TemplateArgument> SubstitutedOutermost;
   // FIXME: Is PackSubstitutionIndex correct?
   llvm::SaveAndRestore _(PackSubstitutionIndex, S.ArgPackSubstIndex);
-  std::optional<MultiLevelTemplateArgumentList> SubstitutedArgs =
-      SubstitutionInTemplateArguments(
+  MultiLevelTemplateArgumentList SubstitutedArgs;
+  if (SubstitutionInTemplateArguments(
           static_cast<const NormalizedConstraintWithParamMapping &>(Constraint),
-          MLTAL, SubstitutedOutermost);
-  if (!SubstitutedArgs) {
+          MLTAL, SubstitutedOutermost, SubstitutedArgs)) {
     Satisfaction.IsSatisfied = false;
     return ExprError();
   }
@@ -984,7 +986,7 @@ ExprResult ConstraintSatisfactionChecker::EvaluateSlow(
         Sema::InstantiatingTemplate::ConstraintSubstitution{},
         const_cast<NamedDecl *>(Template), Constraint.getSourceRange());
     NumExpansions = S.EvaluateFoldExpandedConstraintSize(
-        Constraint.getPattern(), *SubstitutedArgs);
+        Constraint.getPattern(), SubstitutedArgs);
   }
   if (!NumExpansions)
     return ExprEmpty();
@@ -1004,7 +1006,7 @@ ExprResult ConstraintSatisfactionChecker::EvaluateSlow(
                                       TemplateNameLoc, UnsignedOrNone(I),
                                       Satisfaction,
                                       /*BuildExpression=*/false)
-            .Evaluate(Constraint.getNormalizedPattern(), *SubstitutedArgs);
+            .Evaluate(Constraint.getNormalizedPattern(), SubstitutedArgs);
     if (BuildExpression) {
       if (Out.isUnset() || !Expr.isUsable())
         Out = Expr;
@@ -1048,10 +1050,9 @@ ExprResult ConstraintSatisfactionChecker::EvaluateSlow(
   const ConceptReference *ConceptId = Constraint.getConceptId();
 
   llvm::SmallVector<TemplateArgument> SubstitutedOutermost;
-  std::optional<MultiLevelTemplateArgumentList> SubstitutedArgs =
-      SubstitutionInTemplateArguments(Constraint, MLTAL, SubstitutedOutermost);
-
-  if (!SubstitutedArgs) {
+  MultiLevelTemplateArgumentList SubstitutedArgs;
+  if (SubstitutionInTemplateArguments(Constraint, MLTAL, SubstitutedOutermost,
+                                      SubstitutedArgs)) {
     Satisfaction.IsSatisfied = false;
     return ExprError();
   }
@@ -1075,7 +1076,7 @@ ExprResult ConstraintSatisfactionChecker::EvaluateSlow(
           TopLevelConceptId->getNamedConcept().getAsTemplateDecl()) {
     for (auto &A : Ori->arguments())
       OutArgs.addArgument(A);
-  } else if (S.SubstTemplateArguments(Ori->arguments(), *SubstitutedArgs,
+  } else if (S.SubstTemplateArguments(Ori->arguments(), SubstitutedArgs,
                                       OutArgs) ||
              Trap.hasErrorOccurred()) {
     Satisfaction.IsSatisfied = false;
@@ -1455,12 +1456,9 @@ bool Sema::SetupConstraintScope(
 
 // This function collects all of the template arguments for the purposes of
 // constraint-instantiation and checking.
-std::optional<MultiLevelTemplateArgumentList>
-Sema::SetupConstraintCheckingTemplateArgumentsAndScope(
+bool Sema::SetupConstraintCheckingTemplateArgumentsAndScope(
     FunctionDecl *FD, std::optional<ArrayRef<TemplateArgument>> TemplateArgs,
-    LocalInstantiationScope &Scope) {
-  MultiLevelTemplateArgumentList MLTAL;
-
+    LocalInstantiationScope &Scope, MultiLevelTemplateArgumentList &MLTAL) {
   // Collect the list of template arguments relative to the 'primary' template.
   // We need the entire list, since the constraint is completely uninstantiated
   // at this point.
@@ -1472,11 +1470,8 @@ Sema::SetupConstraintCheckingTemplateArgumentsAndScope(
                                    /*ForConstraintInstantiation=*/true);
   // Lambdas are handled by LambdaScopeForCallOperatorInstantiationRAII.
   if (isLambdaCallOperator(FD))
-    return MLTAL;
-  if (SetupConstraintScope(FD, TemplateArgs, MLTAL, Scope))
-    return std::nullopt;
-
-  return MLTAL;
+    return false;
+  return SetupConstraintScope(FD, TemplateArgs, MLTAL, Scope);
 }
 
 bool Sema::CheckFunctionConstraints(const FunctionDecl *FD,
@@ -1518,11 +1513,9 @@ bool Sema::CheckFunctionConstraints(const FunctionDecl *FD,
 
   ContextRAII SavedContext{*this, CtxToSave};
   LocalInstantiationScope Scope(*this, !ForOverloadResolution);
-  std::optional<MultiLevelTemplateArgumentList> MLTAL =
-      SetupConstraintCheckingTemplateArgumentsAndScope(
-          const_cast<FunctionDecl *>(FD), {}, Scope);
-
-  if (!MLTAL)
+  MultiLevelTemplateArgumentList MLTAL;
+  if (SetupConstraintCheckingTemplateArgumentsAndScope(
+          const_cast<FunctionDecl *>(FD), {}, Scope, MLTAL))
     return true;
 
   Qualifiers ThisQuals;
@@ -1534,11 +1527,11 @@ bool Sema::CheckFunctionConstraints(const FunctionDecl *FD,
   CXXThisScopeRAII ThisScope(*this, Record, ThisQuals, Record != nullptr);
 
   LambdaScopeForCallOperatorInstantiationRAII LambdaScope(
-      *this, const_cast<FunctionDecl *>(FD), *MLTAL, Scope,
+      *this, const_cast<FunctionDecl *>(FD), MLTAL, Scope,
       ForOverloadResolution);
 
   return CheckConstraintSatisfaction(
-      FD, FD->getTrailingRequiresClause(), *MLTAL,
+      FD, FD->getTrailingRequiresClause(), MLTAL,
       SourceRange(UsageLoc.isValid() ? UsageLoc : FD->getLocation()),
       Satisfaction);
 }
@@ -1771,11 +1764,9 @@ bool Sema::CheckFunctionTemplateConstraints(
   Sema::ContextRAII savedContext(*this, Decl);
   LocalInstantiationScope Scope(*this);
 
-  std::optional<MultiLevelTemplateArgumentList> MLTAL =
-      SetupConstraintCheckingTemplateArgumentsAndScope(Decl, TemplateArgs,
-                                                       Scope);
-
-  if (!MLTAL)
+  MultiLevelTemplateArgumentList MLTAL;
+  if (SetupConstraintCheckingTemplateArgumentsAndScope(Decl, TemplateArgs,
+                                                       Scope, MLTAL))
     return true;
 
   Qualifiers ThisQuals;
@@ -1786,10 +1777,10 @@ bool Sema::CheckFunctionTemplateConstraints(
   }
 
   CXXThisScopeRAII ThisScope(*this, Record, ThisQuals, Record != nullptr);
-  LambdaScopeForCallOperatorInstantiationRAII LambdaScope(*this, Decl, *MLTAL,
+  LambdaScopeForCallOperatorInstantiationRAII LambdaScope(*this, Decl, MLTAL,
                                                           Scope);
 
-  return CheckConstraintSatisfaction(Template, TemplateAC, *MLTAL,
+  return CheckConstraintSatisfaction(Template, TemplateAC, MLTAL,
                                      PointOfInstantiation, Satisfaction);
 }
 
@@ -2566,8 +2557,8 @@ bool FoldExpandedConstraint::AreCompatibleForSubsumption(
                                         BPacks);
 
   for (const UnexpandedParameterPack &APack : APacks) {
-    auto ADI = getDepthAndIndex(APack);
-    if (!ADI)
+    DepthAndIndex ADI = getDepthAndIndex(APack);
+    if (!ADI.isValid())
       continue;
     auto It = llvm::find_if(BPacks, [&](const UnexpandedParameterPack &BPack) {
       return getDepthAndIndex(BPack) == ADI;
