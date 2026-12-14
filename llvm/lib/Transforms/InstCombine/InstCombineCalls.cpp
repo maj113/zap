@@ -4267,26 +4267,6 @@ Instruction *InstCombinerImpl::visitCallInst(CallInst &CI) {
     }
     break;
   }
-  case Intrinsic::experimental_vp_reverse: {
-    Value *X;
-    Value *Vec = II->getArgOperand(0);
-    Value *Mask = II->getArgOperand(1);
-    if (!match(Mask, m_AllOnes()))
-      break;
-    Value *EVL = II->getArgOperand(2);
-    // TODO: Canonicalize experimental.vp.reverse after unop/binops?
-    // rev(unop rev(X)) --> unop X
-    if (match(Vec,
-              m_OneUse(m_UnOp(m_Intrinsic<Intrinsic::experimental_vp_reverse>(
-                  m_Value(X), m_AllOnes(), m_Specific(EVL)))))) {
-      auto *OldUnOp = cast<UnaryOperator>(Vec);
-      auto *NewUnOp = UnaryOperator::CreateWithCopiedFlags(
-          OldUnOp->getOpcode(), X, OldUnOp, OldUnOp->getName(),
-          II->getIterator());
-      return replaceInstUsesWith(CI, NewUnOp);
-    }
-    break;
-  }
   case Intrinsic::vector_reduce_or:
   case Intrinsic::vector_reduce_and: {
     // Canonicalize logical or/and reductions:
@@ -4579,27 +4559,6 @@ Instruction *InstCombinerImpl::visitCallInst(CallInst &CI) {
                     ConstantInt::get(OpTy, Op1->usub_sat(*Op0))}));
     }
     break;
-  }
-  case Intrinsic::experimental_get_vector_length: {
-    // get.vector.length(Cnt, MaxLanes) --> Cnt when Cnt <= MaxLanes
-    unsigned BitWidth =
-        std::max(II->getArgOperand(0)->getType()->getScalarSizeInBits(),
-                 II->getType()->getScalarSizeInBits());
-    ConstantRange Cnt =
-        computeConstantRangeIncludingKnownBits(II->getArgOperand(0), false,
-                                               SQ.getWithInstruction(II))
-            .zextOrTrunc(BitWidth);
-    ConstantRange MaxLanes = cast<ConstantInt>(II->getArgOperand(1))
-                                 ->getValue()
-                                 .zextOrTrunc(Cnt.getBitWidth());
-    if (cast<ConstantInt>(II->getArgOperand(2))->isOne())
-      MaxLanes = MaxLanes.multiply(
-          getVScaleRange(II->getFunction(), Cnt.getBitWidth()));
-
-    if (Cnt.icmp(CmpInst::ICMP_ULE, MaxLanes))
-      return replaceInstUsesWith(
-          *II, Builder.CreateZExtOrTrunc(II->getArgOperand(0), II->getType()));
-    return nullptr;
   }
   default: {
     // Handle target specific intrinsics

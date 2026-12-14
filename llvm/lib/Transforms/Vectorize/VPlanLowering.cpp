@@ -327,7 +327,7 @@ expandVPWidenIntOrFpInduction(VPWidenIntOrFpInductionRecipe *WidenIVR) {
     Prev = WidenIVR->getLastUnrolledPartOperand();
   } else {
     // Move the insertion point after the VF definition when the VF is defined
-    // inside a loop, such as for EVL tail-folding.
+    // inside a loop.
     if (VPRecipeBase *R = VF->getDefiningRecipe())
       if (R->getParent()->getEnclosingLoopRegion())
         Builder.setInsertPoint(std::next(R->getIterator()));

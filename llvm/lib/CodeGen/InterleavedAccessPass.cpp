@@ -234,10 +234,8 @@ static Value *getMaskOperand(IntrinsicInst *II) {
   switch (II->getIntrinsicID()) {
   default:
     llvm_unreachable("Unexpected intrinsic");
-  case Intrinsic::vp_load:
   case Intrinsic::masked_load:
     return II->getOperand(1);
-  case Intrinsic::vp_store:
   case Intrinsic::masked_store:
     return II->getOperand(2);
   }
@@ -492,8 +490,7 @@ bool InterleavedAccessImpl::lowerInterleavedStore(
       return false;
     StoredValue = SI->getValueOperand();
   } else {
-    assert(II->getIntrinsicID() == Intrinsic::vp_store ||
-           II->getIntrinsicID() == Intrinsic::masked_store);
+    assert(II->getIntrinsicID() == Intrinsic::masked_store);
     StoredValue = II->getArgOperand(0);
   }
 
@@ -686,8 +683,7 @@ bool InterleavedAccessImpl::lowerDeinterleaveIntrinsic(
                       << " and factor = " << Factor << "\n");
   } else {
     assert(II);
-    if (II->getIntrinsicID() != Intrinsic::masked_load &&
-        II->getIntrinsicID() != Intrinsic::vp_load)
+    if (II->getIntrinsicID() != Intrinsic::masked_load)
       return false;
 
     // Check mask operand. Handle both all-true/false and interleaved mask.
@@ -729,8 +725,7 @@ bool InterleavedAccessImpl::lowerInterleaveIntrinsic(
 
   Value *Mask = nullptr;
   if (II) {
-    if (II->getIntrinsicID() != Intrinsic::masked_store &&
-        II->getIntrinsicID() != Intrinsic::vp_store)
+    if (II->getIntrinsicID() != Intrinsic::masked_store)
       return false;
     // Check mask operand. Handle both all-true/false and interleaved mask.
     APInt GapMask(Factor, 0);
@@ -772,13 +767,11 @@ bool InterleavedAccessImpl::runOnFunction(Function &F) {
 
   using namespace PatternMatch;
   for (auto &I : instructions(F)) {
-    if (match(&I, m_CombineOr(m_Load(m_Value()),
-                              m_Intrinsic<Intrinsic::vp_load>())) ||
+    if (match(&I, m_Load(m_Value())) ||
         match(&I, m_Intrinsic<Intrinsic::masked_load>()))
       Changed |= lowerInterleavedLoad(&I, DeadInsts);
 
-    if (match(&I, m_CombineOr(m_Store(m_Value(), m_Value()),
-                              m_Intrinsic<Intrinsic::vp_store>())) ||
+    if (match(&I, m_Store(m_Value(), m_Value())) ||
         match(&I, m_Intrinsic<Intrinsic::masked_store>()))
       Changed |= lowerInterleavedStore(&I, DeadInsts);
 

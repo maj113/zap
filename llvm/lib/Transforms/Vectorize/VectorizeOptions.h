@@ -15,7 +15,6 @@
 #include <optional>
 
 namespace llvm {
-enum class LoopIdiomVectorizeStyle;
 enum class TailFoldingStyle;
 } // namespace llvm
 

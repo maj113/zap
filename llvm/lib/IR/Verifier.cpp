@@ -421,7 +421,6 @@ private:
   void visitUserOp2(Instruction &I) { visitUserOp1(I); }
   void visitIntrinsicCall(Intrinsic::ID ID, CallBase &Call);
   void visitConstrainedFPIntrinsic(ConstrainedFPIntrinsic &FPI);
-  void visitVPIntrinsic(VPIntrinsic &VPI);
   void visitAtomicCmpXchgInst(AtomicCmpXchgInst &CXI);
   void visitAtomicRMWInst(AtomicRMWInst &RMWI);
   void visitFenceInst(FenceInst &FI);
@@ -6365,11 +6364,6 @@ void Verifier::visitIntrinsicCall(Intrinsic::ID ID, CallBase &Call) {
             Call);
     break;
   }
-#define BEGIN_REGISTER_VP_INTRINSIC(VPID, ...) case Intrinsic::VPID:
-#include "llvm/IR/VPIntrinsics.def"
-#undef BEGIN_REGISTER_VP_INTRINSIC
-    visitVPIntrinsic(cast<VPIntrinsic>(Call));
-    break;
 #define INSTRUCTION(NAME, NARGS, ROUND_MODE, INTRINSIC)                        \
   case Intrinsic::INTRINSIC:
 #include "llvm/IR/ConstrainedOps.def"
@@ -6490,12 +6484,6 @@ void Verifier::visitIntrinsicCall(Intrinsic::ID ID, CallBase &Call) {
   case Intrinsic::mask_beforefirst: {
     Check(Call.getType()->getScalarType()->isIntegerTy(1),
           "mask.beforefirst element type must be i1", Call);
-    break;
-  }
-  case Intrinsic::experimental_get_vector_length: {
-    auto *VF = cast<ConstantInt>(Call.getArgOperand(1));
-    Check(!VF->isNegative() && !VF->isZero(),
-          "get_vector_length: VF must be positive", Call);
     break;
   }
   case Intrinsic::experimental_guard: {
@@ -7264,29 +7252,6 @@ void Verifier::visit(DbgVariableRecord &DVR) {
           Loc->getScope()->getSubprogram(), BB, F);
 
   verifyFnArgs(DVR);
-}
-
-void Verifier::visitVPIntrinsic(VPIntrinsic &VPI) {
-  switch (VPI.getIntrinsicID()) {
-  case Intrinsic::experimental_vp_splice: {
-    VectorType *VecTy = cast<VectorType>(VPI.getType());
-    int64_t Idx = cast<ConstantInt>(VPI.getArgOperand(2))->getSExtValue();
-    int64_t KnownMinNumElements = VecTy->getElementCount().getKnownMinValue();
-    if (VPI.getParent() && VPI.getParent()->getParent()) {
-      AttributeList Attrs = VPI.getParent()->getParent()->getAttributes();
-      if (Attrs.hasFnAttr(Attribute::VScaleRange))
-        KnownMinNumElements *= Attrs.getFnAttrs().getVScaleRangeMin();
-    }
-    Check((Idx < 0 && std::abs(Idx) <= KnownMinNumElements) ||
-              (Idx >= 0 && Idx < KnownMinNumElements),
-          "The splice index exceeds the range [-VL, VL-1] where VL is the "
-          "known minimum number of elements in the vector. For scalable "
-          "vectors the minimum number of elements is determined from "
-          "vscale_range.",
-          &VPI);
-    break;
-  }
-  }
 }
 
 void Verifier::visitConstrainedFPIntrinsic(ConstrainedFPIntrinsic &FPI) {

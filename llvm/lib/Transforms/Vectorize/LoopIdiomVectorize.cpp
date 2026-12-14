@@ -84,7 +84,6 @@ using namespace PatternMatch;
 namespace {
 class LoopIdiomVectorize {
   const VectorizeOptions &Opts;
-  LoopIdiomVectorizeStyle VectorizeStyle;
   unsigned ByteCompareVF;
   Loop *CurLoop = nullptr;
   DominatorTree *DT;
@@ -103,11 +102,11 @@ class LoopIdiomVectorize {
   BasicBlock *VectorLoopIncBlock = nullptr;
 
 public:
-  LoopIdiomVectorize(const VectorizeOptions &Opts, LoopIdiomVectorizeStyle S,
-                     unsigned VF, DominatorTree *DT, LoopInfo *LI,
+  LoopIdiomVectorize(const VectorizeOptions &Opts, unsigned VF,
+                     DominatorTree *DT, LoopInfo *LI,
                      const TargetTransformInfo *TTI, const DataLayout *DL,
                      OptimizationRemarkEmitter &ORE)
-      : Opts(Opts), VectorizeStyle(S), ByteCompareVF(VF), DT(DT), LI(LI),
+      : Opts(Opts), ByteCompareVF(VF), DT(DT), LI(LI),
         TTI(TTI), DL(DL), ORE(ORE) {}
 
   bool run(Loop *L);
@@ -129,10 +128,6 @@ private:
                                   GetElementPtrInst *GEPA,
                                   GetElementPtrInst *GEPB, Value *ExtStart,
                                   Value *ExtEnd);
-  Value *createPredicatedFindMismatch(IRBuilder<> &Builder, DomTreeUpdater &DTU,
-                                      GetElementPtrInst *GEPA,
-                                      GetElementPtrInst *GEPB, Value *ExtStart,
-                                      Value *ExtEnd);
 
   void transformByteCompare(GetElementPtrInst *GEPA, GetElementPtrInst *GEPB,
                             PHINode *IndPhi, Value *MaxLen, Instruction *Index,
@@ -171,8 +166,8 @@ PreservedAnalyses LoopIdiomVectorizePass::run(Loop &L, LoopAnalysisManager &AM,
     ORE = &*ORELocal;
   }
 
-  LoopIdiomVectorize LIV(Opts, VectorizeStyle, ByteCompareVF, &AR.DT, &AR.LI,
-                         &AR.TTI, DL, *ORE);
+  LoopIdiomVectorize LIV(Opts, ByteCompareVF, &AR.DT, &AR.LI, &AR.TTI, DL,
+                         *ORE);
   if (!LIV.run(&L))
     return PreservedAnalyses::all();
 
@@ -523,104 +518,6 @@ Value *LoopIdiomVectorize::createMaskedFindMismatch(
   return Builder.CreateTrunc(VectorLoopRes64, ResType);
 }
 
-Value *LoopIdiomVectorize::createPredicatedFindMismatch(
-    IRBuilder<> &Builder, DomTreeUpdater &DTU, GetElementPtrInst *GEPA,
-    GetElementPtrInst *GEPB, Value *ExtStart, Value *ExtEnd) {
-  Type *I64Type = Builder.getInt64Ty();
-  Type *I32Type = Builder.getInt32Ty();
-  Type *ResType = I32Type;
-  Type *LoadType = Builder.getInt8Ty();
-  Value *PtrA = GEPA->getPointerOperand();
-  Value *PtrB = GEPB->getPointerOperand();
-
-  auto *JumpToVectorLoop = UncondBrInst::Create(VectorLoopStartBlock);
-  Builder.Insert(JumpToVectorLoop);
-
-  DTU.applyUpdates({{DominatorTree::Insert, VectorLoopPreheaderBlock,
-                     VectorLoopStartBlock}});
-
-  // Set up the first Vector loop block by creating the PHIs, doing the vector
-  // loads and comparing the vectors.
-  Builder.SetInsertPoint(VectorLoopStartBlock);
-  auto *VectorIndexPhi = Builder.CreatePHI(I64Type, 2, "mismatch_vector_index");
-  VectorIndexPhi->addIncoming(ExtStart, VectorLoopPreheaderBlock);
-
-  // Calculate AVL by subtracting the vector loop index from the trip count
-  Value *AVL = Builder.CreateSub(ExtEnd, VectorIndexPhi, "avl", /*HasNUW=*/true,
-                                 /*HasNSW=*/true);
-
-  auto *VectorLoadType = ScalableVectorType::get(LoadType, ByteCompareVF);
-  auto *VF = ConstantInt::get(I32Type, ByteCompareVF);
-
-  Value *VL = Builder.CreateIntrinsic(Intrinsic::experimental_get_vector_length,
-                                      {I64Type}, {AVL, VF, Builder.getTrue()});
-  Value *GepOffset = VectorIndexPhi;
-
-  Value *VectorLhsGep =
-      Builder.CreateGEP(LoadType, PtrA, GepOffset, "", GEPA->isInBounds());
-  VectorType *TrueMaskTy =
-      VectorType::get(Builder.getInt1Ty(), VectorLoadType->getElementCount());
-  Value *AllTrueMask = Constant::getAllOnesValue(TrueMaskTy);
-  Value *VectorLhsLoad = Builder.CreateIntrinsic(
-      Intrinsic::vp_load, {VectorLoadType, VectorLhsGep->getType()},
-      {VectorLhsGep, AllTrueMask, VL}, nullptr, "lhs.load");
-
-  Value *VectorRhsGep =
-      Builder.CreateGEP(LoadType, PtrB, GepOffset, "", GEPB->isInBounds());
-  Value *VectorRhsLoad = Builder.CreateIntrinsic(
-      Intrinsic::vp_load, {VectorLoadType, VectorLhsGep->getType()},
-      {VectorRhsGep, AllTrueMask, VL}, nullptr, "rhs.load");
-
-  Value *VectorMatchCmp =
-      Builder.CreateICmpNE(VectorLhsLoad, VectorRhsLoad, "mismatch.cmp");
-  Value *CTZ = Builder.CreateIntrinsic(
-      Intrinsic::vp_cttz_elts, {ResType, VectorMatchCmp->getType()},
-      {VectorMatchCmp, /*ZeroIsPoison=*/Builder.getInt1(false), AllTrueMask,
-       VL});
-  Value *MismatchFound = Builder.CreateICmpNE(CTZ, VL);
-  auto *VectorEarlyExit = CondBrInst::Create(
-      MismatchFound, VectorLoopMismatchBlock, VectorLoopIncBlock);
-  Builder.Insert(VectorEarlyExit);
-
-  DTU.applyUpdates(
-      {{DominatorTree::Insert, VectorLoopStartBlock, VectorLoopMismatchBlock},
-       {DominatorTree::Insert, VectorLoopStartBlock, VectorLoopIncBlock}});
-
-  // Increment the index counter and calculate the predicate for the next
-  // iteration of the loop. We branch back to the start of the loop if there
-  // is at least one active lane.
-  Builder.SetInsertPoint(VectorLoopIncBlock);
-  Value *VL64 = Builder.CreateZExt(VL, I64Type);
-  Value *NewVectorIndexPhi =
-      Builder.CreateAdd(VectorIndexPhi, VL64, "",
-                        /*HasNUW=*/true, /*HasNSW=*/true);
-  VectorIndexPhi->addIncoming(NewVectorIndexPhi, VectorLoopIncBlock);
-  Value *ExitCond = Builder.CreateICmpNE(NewVectorIndexPhi, ExtEnd);
-  auto *VectorLoopBranchBack =
-      CondBrInst::Create(ExitCond, VectorLoopStartBlock, EndBlock);
-  Builder.Insert(VectorLoopBranchBack);
-
-  DTU.applyUpdates(
-      {{DominatorTree::Insert, VectorLoopIncBlock, VectorLoopStartBlock},
-       {DominatorTree::Insert, VectorLoopIncBlock, EndBlock}});
-
-  // If we found a mismatch then we need to calculate which lane in the vector
-  // had a mismatch and add that on to the current loop index.
-  Builder.SetInsertPoint(VectorLoopMismatchBlock);
-
-  // Add LCSSA phis for CTZ and VectorIndexPhi.
-  auto *CTZLCSSAPhi = Builder.CreatePHI(CTZ->getType(), 1, "ctz");
-  CTZLCSSAPhi->addIncoming(CTZ, VectorLoopStartBlock);
-  auto *VectorIndexLCSSAPhi =
-      Builder.CreatePHI(VectorIndexPhi->getType(), 1, "mismatch_vector_index");
-  VectorIndexLCSSAPhi->addIncoming(VectorIndexPhi, VectorLoopStartBlock);
-
-  Value *CTZI64 = Builder.CreateZExt(CTZLCSSAPhi, I64Type);
-  Value *VectorLoopRes64 = Builder.CreateAdd(VectorIndexLCSSAPhi, CTZI64, "",
-                                             /*HasNUW=*/true, /*HasNSW=*/true);
-  return Builder.CreateTrunc(VectorLoopRes64, ResType);
-}
-
 Value *LoopIdiomVectorize::expandFindMismatch(
     IRBuilder<> &Builder, DomTreeUpdater &DTU, GetElementPtrInst *GEPA,
     GetElementPtrInst *GEPB, Instruction *Index, Value *Start, Value *MaxLen) {
@@ -785,17 +682,8 @@ Value *LoopIdiomVectorize::expandFindMismatch(
   //  2. ExtMaxLen <= MinPageSize due to the page checks.
   // Therefore, we know that we can use a 64-bit induction variable that
   // starts from 0 -> ExtMaxLen and it will not overflow.
-  Value *VectorLoopRes = nullptr;
-  switch (VectorizeStyle) {
-  case LoopIdiomVectorizeStyle::Masked:
-    VectorLoopRes =
-        createMaskedFindMismatch(Builder, DTU, GEPA, GEPB, ExtStart, ExtEnd);
-    break;
-  case LoopIdiomVectorizeStyle::Predicated:
-    VectorLoopRes = createPredicatedFindMismatch(Builder, DTU, GEPA, GEPB,
-                                                 ExtStart, ExtEnd);
-    break;
-  }
+  Value *VectorLoopRes =
+      createMaskedFindMismatch(Builder, DTU, GEPA, GEPB, ExtStart, ExtEnd);
 
   Builder.CreateBr(EndBlock);
 

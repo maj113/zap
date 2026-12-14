@@ -175,8 +175,7 @@ static OverwriteResult isMaskedStoreOverwrite(const Instruction *KillingI,
     return OW_Unknown;
 
   switch (KillingII->getIntrinsicID()) {
-  case Intrinsic::masked_store:
-  case Intrinsic::vp_store: {
+  case Intrinsic::masked_store: {
     const DataLayout &DL = KillingII->getDataLayout();
     auto *KillingTy = KillingII->getArgOperand(0)->getType();
     auto *DeadTy = DeadII->getArgOperand(0)->getType();
@@ -191,20 +190,10 @@ static OverwriteResult isMaskedStoreOverwrite(const Instruction *KillingI,
     Value *DeadPtr = DeadII->getArgOperand(1);
     if (KillingPtr != DeadPtr && !AA.isMustAlias(KillingPtr, DeadPtr))
       return OW_Unknown;
-    if (KillingII->getIntrinsicID() == Intrinsic::masked_store) {
-      // Masks.
-      // TODO: check that KillingII's mask is a superset of the DeadII's mask.
-      if (KillingII->getArgOperand(2) != DeadII->getArgOperand(2))
-        return OW_Unknown;
-    } else if (KillingII->getIntrinsicID() == Intrinsic::vp_store) {
-      // Masks.
-      // TODO: check that KillingII's mask is a superset of the DeadII's mask.
-      if (KillingII->getArgOperand(2) != DeadII->getArgOperand(2))
-        return OW_Unknown;
-      // Lengths.
-      if (KillingII->getArgOperand(3) != DeadII->getArgOperand(3))
-        return OW_Unknown;
-    }
+    // Masks.
+    // TODO: check that KillingII's mask is a superset of the DeadII's mask.
+    if (KillingII->getArgOperand(2) != DeadII->getArgOperand(2))
+      return OW_Unknown;
     return OW_Complete;
   }
   default:
