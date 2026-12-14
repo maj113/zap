@@ -1575,20 +1575,6 @@ bool MemorySSA::dominates(const MemoryAccess *Dominator,
   return locallyDominates(Dominator, Dominatee);
 }
 
-bool MemorySSA::dominates(const MemoryAccess *Dominator,
-                          const Use &Dominatee) const {
-  if (MemoryPhi *MP = dyn_cast<MemoryPhi>(Dominatee.getUser())) {
-    BasicBlock *UseBB = MP->getIncomingBlock(Dominatee);
-    // The def must dominate the incoming block of the phi.
-    if (UseBB != Dominator->getBlock())
-      return DT->dominates(Dominator->getBlock(), UseBB);
-    // If the UseBB and the DefBB are the same, compare locally.
-    return locallyDominates(Dominator, cast<MemoryAccess>(Dominatee));
-  }
-  // If it's not a PHI node use, the normal dominates can already handle it.
-  return dominates(Dominator, cast<MemoryAccess>(Dominatee.getUser()));
-}
-
 void MemoryAccess::print(raw_ostream &OS) const {
   switch (getValueID()) {
   case MemoryPhiVal: return static_cast<const MemoryPhi *>(this)->print(OS);

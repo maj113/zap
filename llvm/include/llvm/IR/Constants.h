@@ -144,11 +144,6 @@ public:
   /// type is the integer type that corresponds to the bit width of the value.
   LLVM_ABI static ConstantInt *get(LLVMContext &Context, const APInt &V);
 
-  /// Return a ConstantInt constructed from the string Str with the given
-  /// radix.
-  LLVM_ABI static ConstantInt *get(IntegerType *Ty, StringRef Str,
-                                   uint8_t Radix);
-
   /// If Ty is a vector type, return a Constant with a splat of the given
   /// value. Otherwise return a ConstantInt for the given value.
   LLVM_ABI static Constant *get(Type *Ty, const APInt &V);
@@ -331,10 +326,6 @@ public:
   /// type is the byte type that corresponds to the bit width of the value.
   LLVM_ABI static ConstantByte *get(LLVMContext &Context, const APInt &V);
 
-  /// Return a ConstantByte constructed from the string strStart with the given
-  /// radix.
-  LLVM_ABI static ConstantByte *get(ByteType *Ty, StringRef Str, uint8_t Radix);
-
   /// If Ty is a vector type, return a Constant with a splat of the given
   /// value. Otherwise return a ConstantByte for the given value.
   LLVM_ABI static Constant *get(Type *Ty, const APInt &V);
@@ -440,7 +431,6 @@ public:
   /// value. Otherwise return a ConstantFP for the given value.
   LLVM_ABI static ConstantFP *get(Type *Ty, const APFloat &V);
 
-  LLVM_ABI static ConstantFP *get(Type *Ty, StringRef Str);
   LLVM_ABI static ConstantFP *get(LLVMContext &Context, const APFloat &V);
   LLVM_ABI static ConstantFP *getNaN(Type *Ty, bool Negative = false,
                                      uint64_t Payload = 0);
@@ -947,8 +937,6 @@ public:
   LLVM_ABI static Constant *get(LLVMContext &Context, ArrayRef<uint16_t> Elts);
   LLVM_ABI static Constant *get(LLVMContext &Context, ArrayRef<uint32_t> Elts);
   LLVM_ABI static Constant *get(LLVMContext &Context, ArrayRef<uint64_t> Elts);
-  LLVM_ABI static Constant *get(LLVMContext &Context, ArrayRef<float> Elts);
-  LLVM_ABI static Constant *get(LLVMContext &Context, ArrayRef<double> Elts);
 
   /// getRaw() constructor - Return a constant with vector type with an element
   /// count and element type matching the NumElements and ElementTy parameters

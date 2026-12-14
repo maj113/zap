@@ -576,11 +576,6 @@ public:
   LLVM_ABI static AttributeList get(LLVMContext &C, unsigned Index,
                                     ArrayRef<Attribute::AttrKind> Kinds);
   LLVM_ABI static AttributeList get(LLVMContext &C, unsigned Index,
-                                    ArrayRef<Attribute::AttrKind> Kinds,
-                                    ArrayRef<uint64_t> Values);
-  LLVM_ABI static AttributeList get(LLVMContext &C, unsigned Index,
-                                    ArrayRef<StringRef> Kind);
-  LLVM_ABI static AttributeList get(LLVMContext &C, unsigned Index,
                                     AttributeSet Attrs);
   LLVM_ABI static AttributeList get(LLVMContext &C, unsigned Index,
                                     const AttrBuilder &B);

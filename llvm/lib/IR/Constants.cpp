@@ -1062,10 +1062,6 @@ Constant *ConstantInt::get(Type *Ty, const APInt& V) {
   return C;
 }
 
-ConstantInt *ConstantInt::get(IntegerType* Ty, StringRef Str, uint8_t radix) {
-  return get(Ty->getContext(), APInt(Ty->getBitWidth(), Str, radix));
-}
-
 /// Remove the constant from the constant table.
 void ConstantInt::destroyConstantImpl() {
   llvm_unreachable("You can't ConstantInt->destroyConstantImpl()!");
@@ -1153,10 +1149,6 @@ Constant *ConstantByte::get(Type *Ty, const APInt &V) {
   return C;
 }
 
-ConstantByte *ConstantByte::get(ByteType *Ty, StringRef Str, uint8_t radix) {
-  return get(Ty->getContext(), APInt(Ty->getBitWidth(), Str, radix));
-}
-
 /// Remove the constant from the constant table.
 void ConstantByte::destroyConstantImpl() {
   llvm_unreachable("You can't ConstantByte->destroyConstantImpl()!");
@@ -1190,16 +1182,6 @@ ConstantFP *ConstantFP::get(Type *Ty, const APFloat &V) {
     return get(Context, VTy->getElementCount(), V);
 
   return get(Ty->getContext(), V);
-}
-
-ConstantFP *ConstantFP::get(Type *Ty, StringRef Str) {
-  LLVMContext &Context = Ty->getContext();
-  APFloat FV(Ty->getScalarType()->getFltSemantics(), Str);
-
-  if (VectorType *VTy = dyn_cast<VectorType>(Ty))
-    return get(Context, VTy->getElementCount(), FV);
-
-  return get(Context, FV);
 }
 
 ConstantFP *ConstantFP::getInfinity(Type *Ty, bool Negative) {
@@ -3229,16 +3211,6 @@ Constant *ConstantDataVector::get(LLVMContext &Context, ArrayRef<uint32_t> Elts)
 }
 Constant *ConstantDataVector::get(LLVMContext &Context, ArrayRef<uint64_t> Elts){
   auto *Ty = FixedVectorType::get(Type::getInt64Ty(Context), Elts.size());
-  const char *Data = reinterpret_cast<const char *>(Elts.data());
-  return getImpl(StringRef(Data, Elts.size() * 8), Ty);
-}
-Constant *ConstantDataVector::get(LLVMContext &Context, ArrayRef<float> Elts) {
-  auto *Ty = FixedVectorType::get(Type::getFloatTy(Context), Elts.size());
-  const char *Data = reinterpret_cast<const char *>(Elts.data());
-  return getImpl(StringRef(Data, Elts.size() * 4), Ty);
-}
-Constant *ConstantDataVector::get(LLVMContext &Context, ArrayRef<double> Elts) {
-  auto *Ty = FixedVectorType::get(Type::getDoubleTy(Context), Elts.size());
   const char *Data = reinterpret_cast<const char *>(Elts.data());
   return getImpl(StringRef(Data, Elts.size() * 8), Ty);
 }

@@ -167,8 +167,6 @@ public:
   /// Check if an argument has a given attribute.
   LLVM_ABI bool hasAttribute(Attribute::AttrKind Kind) const;
 
-  LLVM_ABI bool hasAttribute(StringRef Kind) const;
-
   LLVM_ABI Attribute getAttribute(Attribute::AttrKind Kind) const;
 
   LLVM_ABI AttributeSet getAttributes() const;

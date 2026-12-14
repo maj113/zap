@@ -761,10 +761,6 @@ public:
   /// determine whether MemoryAccess \p A dominates MemoryAccess \p B.
   LLVM_ABI bool dominates(const MemoryAccess *A, const MemoryAccess *B) const;
 
-  /// Given a MemoryAccess and a Use, determine whether MemoryAccess \p A
-  /// dominates Use \p B.
-  LLVM_ABI bool dominates(const MemoryAccess *A, const Use &B) const;
-
   /// Used in various insertion functions to specify whether we are talking
   /// about the beginning or end of a block.
   enum InsertionPlace { Beginning, End, BeforeTerminator };

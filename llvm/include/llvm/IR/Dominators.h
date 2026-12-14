@@ -178,9 +178,6 @@ class DominatorTree : public DominatorTreeBase<BasicBlock, false> {
   // Ensure base class overloads are visible.
   using Base::isReachableFromEntry;
 
-  /// Provide an overload for a Use.
-  LLVM_ABI bool isReachableFromEntry(const Use &U) const;
-
   // Ensure base class overloads are visible.
   using Base::findNearestCommonDominator;
 
