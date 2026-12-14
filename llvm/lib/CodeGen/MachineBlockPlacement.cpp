@@ -2500,15 +2500,9 @@ void MachineBlockPlacement::rotateLoopWithProfile(
 /// otherwise, collect all blocks in the loop.
 MachineBlockPlacement::BlockFilterSet
 MachineBlockPlacement::collectLoopBlockSet(const MachineLoop &L) {
-  // Collect the blocks in a set ordered by block number, as this gives the same
-  // order as they appear in the function.
-  struct MBBCompare {
-    bool operator()(const MachineBasicBlock *X,
-                    const MachineBasicBlock *Y) const {
-      return X->getNumber() < Y->getNumber();
-    }
-  };
-  std::set<const MachineBasicBlock *, MBBCompare> LoopBlockSet;
+  // Collect the blocks ordered by block number, as this gives the same order
+  // as they appear in the function: sorted and made unique below.
+  SmallVector<const MachineBasicBlock *, 16> LoopBlockSet;
 
   // Filter cold blocks off from LoopBlockSet when profile data is available.
   // Collect the sum of frequencies of incoming edges to the loop header from
@@ -2526,22 +2520,27 @@ MachineBlockPlacement::collectLoopBlockSet(const MachineLoop &L) {
         LoopFreq += MBFI->getBlockFreq(LoopPred) *
                     MBPI->getEdgeProbability(LoopPred, L.getHeader());
 
+    // A block already collected came with its whole chain; collecting the
+    // chain again only adds repeats.
     for (MachineBasicBlock *LoopBB : L.getBlocks()) {
-      if (LoopBlockSet.count(LoopBB))
-        continue;
       auto Freq = MBFI->getBlockFreq(LoopBB).getFrequency();
       if (Freq == 0 || LoopFreq.getFrequency() / Freq > LoopToColdBlockRatio)
         continue;
       BlockChain *Chain = BlockToChain[LoopBB];
       for (MachineBasicBlock *ChainBB : *Chain)
-        LoopBlockSet.insert(ChainBB);
+        LoopBlockSet.push_back(ChainBB);
     }
   } else
-    LoopBlockSet.insert(L.block_begin(), L.block_end());
+    LoopBlockSet.append(L.block_begin(), L.block_end());
 
-  // Copy the blocks into a BlockFilterSet, as iterating it is faster than
-  // std::set. We will only remove blocks and never insert them, which will
-  // preserve the ordering.
+  // Block numbers are unique, so sorting by them and dropping repeats gives
+  // the set in number order. We will only remove blocks from the filter set
+  // and never insert them, which will preserve the ordering.
+  llvm::sort(LoopBlockSet,
+             [](const MachineBasicBlock *X, const MachineBasicBlock *Y) {
+               return X->getNumber() < Y->getNumber();
+             });
+  LoopBlockSet.erase(llvm::unique(LoopBlockSet), LoopBlockSet.end());
   BlockFilterSet Ret(LoopBlockSet.begin(), LoopBlockSet.end());
   return Ret;
 }
