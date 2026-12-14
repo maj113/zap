@@ -15,7 +15,9 @@
 #ifndef LLVM_CODEGEN_MACHINECONSTANTPOOL_H
 #define LLVM_CODEGEN_MACHINECONSTANTPOOL_H
 
+#include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseSet.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/MC/SectionKind.h"
 #include "llvm/Support/Alignment.h"
 #include <climits>
@@ -116,7 +118,7 @@ public:
 /// The machine constant pool.
 class MachineConstantPool {
   Align PoolAlignment; ///< The alignment for the pool.
-  std::vector<MachineConstantPoolEntry> Constants; ///< The pool of constants.
+  SmallVector<MachineConstantPoolEntry, 0> Constants; ///< The pool of constants.
   /// MachineConstantPoolValues that use an existing MachineConstantPoolEntry.
   DenseSet<MachineConstantPoolValue*> MachineCPVsSharingEntries;
   const DataLayout &DL;
@@ -141,7 +143,7 @@ public:
   /// isEmpty - Return true if this constant pool contains no constants.
   bool isEmpty() const { return Constants.empty(); }
 
-  const std::vector<MachineConstantPoolEntry> &getConstants() const {
+  ArrayRef<MachineConstantPoolEntry> getConstants() const {
     return Constants;
   }
 
