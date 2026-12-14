@@ -147,11 +147,6 @@ public:
   /// Get the number of bits in this ByteType
   unsigned getBitWidth() const { return getSubclassData(); }
 
-  /// For example, this is 0xFF for an 8 bit byte, 0xFFFF for b16, etc.
-  /// @returns a bit mask with ones set for all the bits of this type.
-  /// Get a bit mask for this type.
-  LLVM_ABI APInt getMask() const;
-
   /// Methods for support type inquiry through isa, cast, and dyn_cast.
   static bool classof(const Type *T) { return T->getTypeID() == ByteTyID; }
 };

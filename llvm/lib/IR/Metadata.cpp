@@ -155,9 +155,6 @@ void MetadataAsValue::untrack() {
 DbgVariableRecord *DebugValueUser::getUser() {
   return static_cast<DbgVariableRecord *>(this);
 }
-const DbgVariableRecord *DebugValueUser::getUser() const {
-  return static_cast<const DbgVariableRecord *>(this);
-}
 
 void DebugValueUser::handleChangedValue(void *Old, Metadata *New) {
   // NOTE: We could inform the "owner" that a value has changed through
