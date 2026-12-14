@@ -168,7 +168,7 @@ public:
 
   /// Returns true if MI is an instruction we are unable to reason about
   /// (like a call or something with unmodeled side effects).
-  virtual bool isGlobalMemoryObject(const MachineInstr *MI) const;
+  bool isGlobalMemoryObject(const MachineInstr *MI) const;
 
   /// Return true if the instruction is trivially rematerializable, meaning it
   /// has no side effects and requires no operands that aren't always available.
@@ -555,7 +555,7 @@ public:
   /// MachineCopyPropagation, where their mutation of the MI operands may
   /// expose opportunities to convert the instruction to a simpler form (e.g.
   /// a load of 0).
-  virtual bool simplifyInstruction(MachineInstr &MI) const { return false; }
+  bool simplifyInstruction(MachineInstr &MI) const { return false; }
 
   /// A pair composed of a register and a sub-register index.
   /// Used to give some type checking when modeling Reg:SubReg.
@@ -808,8 +808,8 @@ public:
   /// Analyze the loop code, return true if it cannot be understood. Upon
   /// success, this function returns false and returns information about the
   /// induction variable and compare instruction used at the end.
-  virtual bool analyzeLoop(MachineLoop &L, MachineInstr *&IndVarInst,
-                           MachineInstr *&CmpInst) const {
+  bool analyzeLoop(MachineLoop &L, MachineInstr *&IndVarInst,
+                   MachineInstr *&CmpInst) const {
     return true;
   }
 
@@ -958,7 +958,7 @@ protected:
   /// created prior to registry allocation in loops that only have single phi
   /// users for the terminators value. They may run out of registers if not used
   /// carefully.
-  virtual bool isUnspillableTerminatorImpl(const MachineInstr *MI) const {
+  bool isUnspillableTerminatorImpl(const MachineInstr *MI) const {
     return false;
   }
 
@@ -1174,8 +1174,7 @@ public:
                                        const MachineBasicBlock *MBB) const;
 
   /// Return true when \P Inst has reassociable sibling.
-  virtual bool hasReassociableSibling(const MachineInstr &Inst,
-                                      bool &Commuted) const;
+  bool hasReassociableSibling(const MachineInstr &Inst, bool &Commuted) const;
 
   /// When getMachineCombinerPatterns() finds patterns, this function generates
   /// the instructions that could replace the original code sequence. The client
@@ -1539,8 +1538,8 @@ public:
   /// instruction will be decoded to on the target cpu. The itinerary's
   /// IssueWidth is the number of microops that can be dispatched each
   /// cycle. An instruction with zero microops takes no dispatch resources.
-  virtual unsigned getNumMicroOps(const InstrItineraryData *ItinData,
-                                  const MachineInstr &MI) const;
+  unsigned getNumMicroOps(const InstrItineraryData *ItinData,
+                          const MachineInstr &MI) const;
 
   /// Return true for pseudo instructions that don't consume any
   /// machine resources in their current form. These are common cases that the
@@ -1558,7 +1557,7 @@ public:
   /// This is a raw interface to the itinerary that may be directly overridden
   /// by a target. Use computeOperandLatency to get the best estimate of
   /// latency.
-  virtual std::optional<unsigned>
+  std::optional<unsigned>
   getOperandLatency(const InstrItineraryData *ItinData,
                     const MachineInstr &DefMI, unsigned DefIdx,
                     const MachineInstr &UseMI, unsigned UseIdx) const;
@@ -1566,9 +1565,9 @@ public:
   /// Compute the instruction latency of a given instruction.
   /// If the instruction has higher cost when predicated, it's returned via
   /// PredCost.
-  virtual unsigned getInstrLatency(const InstrItineraryData *ItinData,
-                                   const MachineInstr &MI,
-                                   unsigned *PredCost = nullptr) const;
+  unsigned getInstrLatency(const InstrItineraryData *ItinData,
+                           const MachineInstr &MI,
+                           unsigned *PredCost = nullptr) const;
 
   /// Return the default expected latency for a def based on its opcode.
   unsigned defaultDefLatency(const TargetSubtargetInfo &STI,
@@ -1593,9 +1592,8 @@ public:
 
   /// Compute operand latency of a def of 'Reg'. Return true
   /// if the target considered it 'low'.
-  virtual bool hasLowDefLatency(const TargetSchedModel &SchedModel,
-                                const MachineInstr &DefMI,
-                                unsigned DefIdx) const;
+  bool hasLowDefLatency(const TargetSchedModel &SchedModel,
+                        const MachineInstr &DefMI, unsigned DefIdx) const;
 
   /// Perform target-specific instruction verification.
   virtual bool verifyInstruction(const MachineInstr &MI,
@@ -1926,7 +1924,7 @@ public:
 
   /// Return MIR formatter to format/parse MIR operands.  Target can override
   /// this virtual function and return target specific MIR formatter.
-  virtual const MIRFormatter *getMIRFormatter() const {
+  const MIRFormatter *getMIRFormatter() const {
     if (!Formatter)
       Formatter = std::make_unique<MIRFormatter>();
     return Formatter.get();
@@ -1940,7 +1938,7 @@ public:
   }
 
   /// Returns the callee operand from the given \p MI.
-  virtual const MachineOperand &getCalleeOperand(const MachineInstr &MI) const {
+  const MachineOperand &getCalleeOperand(const MachineInstr &MI) const {
     assert(MI.isCall());
     return MI.getOperand(0);
   }

@@ -426,16 +426,6 @@ public:
     return false;
   }
 
-  /// Physical registers that may be modified within a function but are
-  /// guaranteed to be restored before any uses. This is useful for targets that
-  /// have call sequences where a GOT register may be updated by the caller
-  /// prior to a call and is guaranteed to be restored (also by the caller)
-  /// after the call.
-  virtual bool isCallerPreservedPhysReg(MCRegister PhysReg,
-                                        const MachineFunction &MF) const {
-    return false;
-  }
-
   /// This is a wrapper around getCallPreservedMask().
   /// Return true if the register is preserved after the call.
   virtual bool isCalleeSavedPhysReg(MCRegister PhysReg,
@@ -631,7 +621,7 @@ protected:
   /// Return the register cost table index. This implementation is sufficient
   /// for most architectures and can be overriden by targets in case there are
   /// multiple cost values associated with each register.
-  virtual unsigned getRegisterCostTableIndex(const MachineFunction &MF) const {
+  unsigned getRegisterCostTableIndex(const MachineFunction &MF) const {
     return 0;
   }
 
@@ -897,8 +887,7 @@ public:
 
   /// Get the offset from the referenced frame index in the instruction,
   /// if there is one.
-  virtual int64_t getFrameIndexInstrOffset(const MachineInstr *MI,
-                                           int Idx) const {
+  int64_t getFrameIndexInstrOffset(const MachineInstr *MI, int Idx) const {
     return 0;
   }
 
@@ -941,10 +930,6 @@ public:
   DIExpression *
   prependOffsetExpression(const DIExpression *Expr, unsigned PrependFlags,
                           const StackOffset &Offset) const;
-
-  virtual int64_t getDwarfRegNumForVirtReg(Register RegNum, bool isEH) const {
-    llvm_unreachable("getDwarfRegNumForVirtReg does not exist on this target");
-  }
 
   /// Process frame indices in reverse block order. This changes the behavior of
   /// the RegScavenger passed to eliminateFrameIndex. If this is true targets
