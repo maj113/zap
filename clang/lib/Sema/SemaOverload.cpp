@@ -1765,25 +1765,11 @@ static bool IsFloatingPointConversion(Sema &S, QualType FromType,
                                       QualType ToType) {
   if (!FromType->isRealFloatingType() || !ToType->isRealFloatingType())
     return false;
-  // FIXME: disable conversions between long double, __ibm128 and __float128
-  // if their representation is different until there is back end support
-  // We of course allow this conversion if long double is really double.
-
   // Conversions between bfloat16 and float16 are currently not supported.
   if ((FromType->isBFloat16Type() &&
        (ToType->isFloat16Type() || ToType->isHalfType())) ||
       (ToType->isBFloat16Type() &&
        (FromType->isFloat16Type() || FromType->isHalfType())))
-    return false;
-
-  // Conversions between IEEE-quad and IBM-extended semantics are not
-  // permitted.
-  const llvm::fltSemantics &FromSem = S.Context.getFloatTypeSemantics(FromType);
-  const llvm::fltSemantics &ToSem = S.Context.getFloatTypeSemantics(ToType);
-  if ((&FromSem == &llvm::APFloat::PPCDoubleDouble() &&
-       &ToSem == &llvm::APFloat::IEEEquad()) ||
-      (&FromSem == &llvm::APFloat::IEEEquad() &&
-       &ToSem == &llvm::APFloat::PPCDoubleDouble()))
     return false;
   return true;
 }
@@ -2388,8 +2374,7 @@ bool Sema::IsFloatingPointPromotion(QualType FromType, QualType ToType) {
           (FromBuiltin->getKind() == BuiltinType::Float ||
            FromBuiltin->getKind() == BuiltinType::Double) &&
           (ToBuiltin->getKind() == BuiltinType::LongDouble ||
-           ToBuiltin->getKind() == BuiltinType::Float128 ||
-           ToBuiltin->getKind() == BuiltinType::Ibm128))
+           ToBuiltin->getKind() == BuiltinType::Float128))
         return true;
 
       // Half can be promoted to float.
@@ -8240,8 +8225,6 @@ class BuiltinOperatorOverloadBuilder {
     ArithmeticTypes.push_back(S.Context.LongDoubleTy);
     if (S.Context.getTargetInfo().hasFloat128Type())
       ArithmeticTypes.push_back(S.Context.Float128Ty);
-    if (S.Context.getTargetInfo().hasIbm128Type())
-      ArithmeticTypes.push_back(S.Context.Ibm128Ty);
 
     // Start of integral types.
     FirstIntegralType = ArithmeticTypes.size();

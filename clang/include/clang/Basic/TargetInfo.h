@@ -80,8 +80,7 @@ enum class FloatModeKind {
   Double = 1 << 2,
   LongDouble = 1 << 3,
   Float128 = 1 << 4,
-  Ibm128 = 1 << 5,
-  LLVM_MARK_AS_BITMASK_ENUM(Ibm128)
+  LLVM_MARK_AS_BITMASK_ENUM(Float128)
 };
 
 /// Fields controlling how types are laid out in memory; these may need to
@@ -96,7 +95,7 @@ struct TransferrableTargetInfo {
   unsigned char BFloat16Width, BFloat16Align;
   unsigned char FloatWidth, FloatAlign;
   unsigned char DoubleWidth, DoubleAlign;
-  unsigned char LongDoubleWidth, LongDoubleAlign, Float128Align, Ibm128Align;
+  unsigned char LongDoubleWidth, LongDoubleAlign, Float128Align;
   unsigned char LargeArrayMinWidth, LargeArrayAlign;
   unsigned char LongWidth, LongAlign;
   unsigned char LongLongWidth, LongLongAlign;
@@ -142,7 +141,7 @@ struct TransferrableTargetInfo {
   bool VectorsAreElementAligned;
 
   const llvm::fltSemantics *HalfFormat, *BFloat16Format, *FloatFormat,
-      *DoubleFormat, *LongDoubleFormat, *Float128Format, *Ibm128Format;
+      *DoubleFormat, *LongDoubleFormat, *Float128Format;
 
   ///===---- Target Data Type Query Methods -------------------------------===//
   enum IntType {
@@ -234,7 +233,6 @@ protected:
   bool HasFullBFloat16; // True if the backend supports native bfloat16
                         // arithmetic. Used to determine excess precision
                         // support in the frontend.
-  bool HasIbm128;
   bool HasLongDouble;
   bool HasFPReturn;
   bool HasStrictFP;
@@ -399,12 +397,8 @@ public:
   virtual IntType getLeastIntTypeByWidth(unsigned BitWidth,
                                          bool IsSigned) const;
 
-  /// Return floating point type with specified width. On PPC, there are
-  /// three possible types for 128-bit floating point: "PPC double-double",
-  /// IEEE 754R quad precision, and "long double" (which under the covers
-  /// is represented as one of those two). At this time, there is no support
-  /// for an explicit "PPC double-double" type (i.e. __ibm128) so we only
-  /// need to differentiate between "long double" and IEEE quad precision.
+  /// Return floating point type with specified width. For 128 bits this
+  /// distinguishes "long double" from an explicit IEEE quad precision type.
   FloatModeKind getRealTypeByWidth(unsigned BitWidth,
                                    FloatModeKind ExplicitType) const;
 
@@ -648,9 +642,6 @@ public:
   /// arithemtic operations.
   bool hasFullBFloat16Type() const { return HasFullBFloat16; }
 
-  /// Determine whether the __ibm128 type is supported on this target.
-  bool hasIbm128Type() const { return HasIbm128; }
-
   /// Determine whether the long double type is supported on this target.
   bool hasLongDoubleType() const { return HasLongDouble; }
 
@@ -738,22 +729,11 @@ public:
     return *Float128Format;
   }
 
-  /// getIbm128Width/Align/Format - Return the size/align/format of
-  /// '__ibm128'.
-  unsigned getIbm128Width() const { return 128; }
-  unsigned getIbm128Align() const { return Ibm128Align; }
-  const llvm::fltSemantics &getIbm128Format() const { return *Ibm128Format; }
-
   /// Return the mangled code of long double.
   virtual const char *getLongDoubleMangling() const { return "e"; }
 
   /// Return the mangled code of __float128.
   const char *getFloat128Mangling() const { return "g"; }
-
-  /// Return the mangled code of __ibm128.
-  const char *getIbm128Mangling() const {
-    llvm_unreachable("ibm128 not implemented on this target");
-  }
 
   /// Return the mangled code of bfloat.
   virtual const char *getBFloat16Mangling() const { return "DF16b"; }

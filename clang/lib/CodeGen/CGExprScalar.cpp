@@ -2457,7 +2457,7 @@ ScalarExprEmitter::EmitScalarPrePostIncDec(const UnaryOperator *E, LValue LV,
       amt = llvm::ConstantFP::get(VMContext,
                                   llvm::APFloat(static_cast<double>(amount)));
     else {
-      // Remaining types are Half, Bfloat16, LongDouble, __ibm128 or __float128.
+      // Remaining types are Half, Bfloat16, LongDouble or __float128.
       // Convert from float.
       llvm::APFloat F(static_cast<float>(amount));
       bool ignored;
@@ -2470,8 +2470,6 @@ ScalarExprEmitter::EmitScalarPrePostIncDec(const UnaryOperator *E, LValue LV,
         FS = &CGF.getTarget().getHalfFormat();
       else if (value->getType()->isBFloatTy())
         FS = &CGF.getTarget().getBFloat16Format();
-      else if (value->getType()->isPPC_FP128Ty())
-        FS = &CGF.getTarget().getIbm128Format();
       else
         FS = &CGF.getTarget().getLongDoubleFormat();
       F.convert(*FS, llvm::APFloat::rmTowardZero, &ignored);

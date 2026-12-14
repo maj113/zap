@@ -206,11 +206,6 @@ QualTypeMapper::convertBuiltinType(const BuiltinType *BT) {
     return Builder.getFloatType(ASTCtx.getFloatTypeSemantics(QT),
                                 getTypeAlign(QT));
 
-  // TODO: IBM 128-bit extended double
-  case BuiltinType::Ibm128:
-    llvm::reportFatalInternalError(
-        "IBM128 is not yet supported in the ABI lowering libary");
-
   // TODO: Fixed-point types
   case BuiltinType::ShortAccum:
   case BuiltinType::Accum:
