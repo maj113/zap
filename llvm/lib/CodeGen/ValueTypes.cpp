@@ -216,7 +216,6 @@ Type *EVT::getTypeForEVT(LLVMContext &Context) const {
     return TargetExtType::get(Context, "aarch64.svcount");
   case MVT::aarch64mfp8:
     return FixedVectorType::get(IntegerType::get(Context, 8), 1);
-  case MVT::x86amx:  return Type::getX86_AMXTy(Context);
   case MVT::i64x8:   return IntegerType::get(Context, 512);
   case MVT::Metadata: return Type::getMetadataTy(Context);
 #define GET_VT_EVT(Ty, EVT) case MVT::Ty: return EVT;
@@ -257,7 +256,6 @@ MVT MVT::getVT(Type *Ty, bool HandleUnknown){
       return MVT(MVT::Other);
     llvm_unreachable("Unknown target ext type!");
   }
-  case Type::X86_AMXTyID:   return MVT(MVT::x86amx);
   case Type::FP128TyID:     return MVT(MVT::f128);
   case Type::PPC_FP128TyID: return MVT(MVT::ppcf128);
   case Type::FixedVectorTyID:

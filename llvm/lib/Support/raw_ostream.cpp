@@ -26,7 +26,6 @@
 #include "llvm/Support/Process.h"
 #include "llvm/Support/Program.h"
 #include <algorithm>
-#include <cerrno>
 #include <cinttypes>
 #include <cstdio>
 #include <functional>
@@ -36,15 +35,11 @@
 #include <system_error>
 #include <sys/stat.h>
 
-// <fcntl.h> may provide O_BINARY.
-# include <fcntl.h>
-
 #if defined(HAVE_UNISTD_H)
 # include <unistd.h>
 #endif
 
 #if defined(_MSC_VER)
-#include <io.h>
 #ifndef STDIN_FILENO
 # define STDIN_FILENO 0
 #endif
@@ -475,15 +470,9 @@ static int getFD(StringRef Filename, std::error_code &EC,
     // Inside a job (Support/Job.h), the job's standard output, through a
     // descriptor of the stream's own (in the mode Flags ask for).
     if (sys::JobContext *Job = sys::currentJob(); Job && Job->OutFD != -1) {
-#ifdef _WIN32
-      int FD = ::_dup(Job->OutFD);
+      int FD = sys::fs::duplicateFD(Job->OutFD, sys::fs::OF_None, EC);
       if (FD >= 0)
-        ::_setmode(FD, (Flags & sys::fs::OF_Text) ? _O_TEXT : _O_BINARY);
-#else
-      int FD = ::dup(Job->OutFD);
-#endif
-      if (FD < 0)
-        EC = std::error_code(errno, std::generic_category());
+        sys::fs::setFDTextMode(FD, Flags & sys::fs::OF_Text);
       return FD;
     }
     // Change stdout's text/binary mode based on the Flags.
@@ -553,11 +542,12 @@ raw_fd_ostream::raw_fd_ostream(int fd, bool shouldClose, bool unbuffered,
 #ifdef _WIN32
   // Check if this is a console device. This is not equivalent to isatty.
   IsWindowsConsole =
-      ::GetFileType((HANDLE)::_get_osfhandle(fd)) == FILE_TYPE_CHAR;
+      ::GetFileType(sys::fs::convertFDToNativeFile(fd).get()) == FILE_TYPE_CHAR;
 #endif
 
   // Get the starting position.
-  off_t loc = ::lseek(FD, 0, SEEK_CUR);
+  std::error_code SeekEC;
+  int64_t loc = sys::fs::seekFD(FD, 0, SEEK_CUR, SeekEC);
   sys::fs::file_status Status;
   std::error_code EC = status(FD, Status);
   IsRegularFile = Status.type() == sys::fs::file_type::regular_file;
@@ -565,7 +555,7 @@ raw_fd_ostream::raw_fd_ostream(int fd, bool shouldClose, bool unbuffered,
   // MSVCRT's _lseek(SEEK_CUR) doesn't return -1 for pipes.
   SupportsSeeking = !EC && IsRegularFile;
 #else
-  SupportsSeeking = !EC && loc != (off_t)-1;
+  SupportsSeeking = !EC && loc != -1;
 #endif
   if (!SupportsSeeking)
     pos = 0;
@@ -633,7 +623,8 @@ static bool write_console_impl(int FD, StringRef Data) {
         std::min(MaxWriteSize, WideText.size() - WCharsWritten);
     DWORD ActuallyWritten;
     bool Success =
-        ::WriteConsoleW((HANDLE)::_get_osfhandle(FD), &WideText[WCharsWritten],
+        ::WriteConsoleW(sys::fs::convertFDToNativeFile(FD).get(),
+                        &WideText[WCharsWritten],
                         WCharsToWrite, &ActuallyWritten,
                         /*Reserved=*/nullptr);
 
@@ -677,7 +668,8 @@ void raw_fd_ostream::write_impl(const char *Ptr, size_t Size) {
 
   do {
     size_t ChunkSize = std::min(Size, MaxWriteSize);
-    ssize_t ret = ::write(FD, Ptr, ChunkSize);
+    std::error_code EC;
+    ssize_t ret = sys::fs::writeFD(FD, Ptr, ChunkSize, EC);
 
     if (ret < 0) {
       // If it's a recoverable error, swallow it and retry the write.
@@ -688,24 +680,22 @@ void raw_fd_ostream::write_impl(const char *Ptr, size_t Size) {
       // O_NONBLOCK. For compatibility, emulate blocking semantics by
       // spinning until the write succeeds. If you don't want spinning,
       // don't use O_NONBLOCK file descriptors with raw_ostream.
-      if (errno == EINTR || errno == EAGAIN
-#ifdef EWOULDBLOCK
-          || errno == EWOULDBLOCK
-#endif
-          )
+      if (EC == std::errc::interrupted ||
+          EC == std::errc::resource_unavailable_try_again ||
+          EC == std::errc::operation_would_block)
         continue;
 
 #ifdef _WIN32
       // Windows equivalents of SIGPIPE/EPIPE.
       DWORD WinLastError = GetLastError();
       if (WinLastError == ERROR_BROKEN_PIPE ||
-          (WinLastError == ERROR_NO_DATA && errno == EINVAL)) {
+          (WinLastError == ERROR_NO_DATA && EC == std::errc::invalid_argument)) {
         llvm::sys::CallOneShotPipeSignalHandler();
-        errno = EPIPE;
+        EC = std::make_error_code(std::errc::broken_pipe);
       }
 #endif
       // Otherwise it's a non-recoverable error. Note it and quit.
-      error_detected(errnoAsErrorCode());
+      error_detected(EC);
       break;
     }
 
@@ -729,13 +719,10 @@ void raw_fd_ostream::close() {
 uint64_t raw_fd_ostream::seek(uint64_t off) {
   assert(SupportsSeeking && "Stream does not support seeking!");
   flush();
-#ifdef _WIN32
-  pos = ::_lseeki64(FD, off, SEEK_SET);
-#else
-  pos = ::lseek(FD, off, SEEK_SET);
-#endif
+  std::error_code EC;
+  pos = sys::fs::seekFD(FD, off, SEEK_SET, EC);
   if (pos == (uint64_t)-1)
-    error_detected(errnoAsErrorCode());
+    error_detected(EC);
   return pos;
 }
 
@@ -853,11 +840,12 @@ raw_fd_stream::raw_fd_stream(int fd, bool shouldClose)
 
 ssize_t raw_fd_stream::read(char *Ptr, size_t Size) {
   assert(get_fd() >= 0 && "File already closed.");
-  ssize_t Ret = ::read(get_fd(), (void *)Ptr, Size);
+  std::error_code EC;
+  ssize_t Ret = sys::fs::readFD(get_fd(), Ptr, Size, EC);
   if (Ret >= 0)
     inc_pos(Ret);
   else
-    error_detected(errnoAsErrorCode());
+    error_detected(EC);
   return Ret;
 }
 
@@ -939,38 +927,3 @@ buffer_unique_ostream::~buffer_unique_ostream() {
   delete OS;
 }
 
-static bool isNullDeviceName(StringRef OutputFileName) {
-#ifdef _WIN32
-  if (OutputFileName.equals_insensitive("NUL"))
-    return true;
-#endif
-  return OutputFileName == "/dev/null";
-}
-
-Error llvm::writeToOutput(StringRef OutputFileName,
-                          std::function<Error(raw_ostream &)> Write) {
-  if (OutputFileName == "-")
-    return Write(outs());
-
-  if (isNullDeviceName(OutputFileName)) {
-    raw_null_ostream Out;
-    return Write(Out);
-  }
-
-  unsigned Mode = sys::fs::all_read | sys::fs::all_write;
-  Expected<sys::fs::TempFile> Temp =
-      sys::fs::TempFile::create(OutputFileName + ".temp-stream-%%%%%%", Mode);
-  if (!Temp)
-    return createFileError(OutputFileName, Temp.takeError());
-
-  raw_fd_ostream Out(Temp->FD, false);
-
-  if (Error E = Write(Out)) {
-    if (Error DiscardError = Temp->discard())
-      return joinErrors(std::move(E), std::move(DiscardError));
-    return E;
-  }
-  Out.flush();
-
-  return Temp->keep(OutputFileName);
-}

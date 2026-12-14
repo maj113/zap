@@ -287,12 +287,6 @@ public:
   /// Returns whether the instruction is FP or NEON.
   static bool isFpOrNEON(const MachineInstr &MI);
 
-  /// Returns whether the instruction is in H form (16 bit operands)
-  static bool isHForm(const MachineInstr &MI);
-
-  /// Returns whether the instruction is in Q form (128 bit operands)
-  static bool isQForm(const MachineInstr &MI);
-
   /// Returns whether the instruction can be compatible with non-zero BTYPE.
   static bool hasBTISemantics(const MachineInstr &MI);
 
@@ -548,9 +542,6 @@ public:
   bool isPTestLikeOpcode(unsigned Opc) const;
   /// Returns true if the opcode is for an SVE WHILE## instruction.
   bool isWhileOpcode(unsigned Opc) const;
-  /// Returns true if the instruction has a shift by immediate that can be
-  /// executed in one cycle less.
-  static bool isFalkorShiftExtFast(const MachineInstr &MI);
   /// Return true if the instructions is a SEH instruction used for unwinding
   /// on Windows.
   static bool isSEHInstruction(const MachineInstr &MI);

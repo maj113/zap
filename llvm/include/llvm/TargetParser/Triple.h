@@ -137,8 +137,6 @@ public:
   LLVM_ABI bool operator==(const Triple &Other) const;
   bool operator!=(const Triple &Other) const { return !(*this == Other); }
 
-  LLVM_ABI bool operator<(const Triple &Other) const;
-
   /// @}
   /// @name Normalization
   /// @{

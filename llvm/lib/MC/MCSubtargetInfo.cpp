@@ -269,11 +269,6 @@ MCSubtargetInfo::MCSubtargetInfo(
   InitMCProcessorInfo(CPU, TuneCPU, FS);
 }
 
-const FeatureBitset &MCSubtargetInfo::ToggleFeature(const FeatureBitset &FB) {
-  FeatureBits ^= FB;
-  return FeatureBits;
-}
-
 const FeatureBitset &
 MCSubtargetInfo::SetFeatureBitsTransitively(const FeatureBitset &FB) {
   SetImpliedBits(FeatureBits, FB, ProcFeatures);

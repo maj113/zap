@@ -36,8 +36,6 @@ let RenderMethod = "addMemOperands", SuperClasses = [X86MemAsmOperand] in {
   def X86Mem512_GR16Operand : AsmOperandClass { let Name = "Mem512_GR16"; }
   def X86Mem512_GR32Operand : AsmOperandClass { let Name = "Mem512_GR32"; }
   def X86Mem512_GR64Operand : AsmOperandClass { let Name = "Mem512_GR64"; }
-
-  def X86SibMemOperand : AsmOperandClass { let Name = "SibMem"; }
 }
 
 def X86AbsMemAsmOperand : AsmOperandClass {
@@ -67,8 +65,6 @@ def anymem : X86MemOperand<"printMemReference">;
 // FIXME: Right now we allow any size during parsing, but we might want to
 // restrict to only unsized memory.
 def opaquemem : X86MemOperand<"printMemReference">;
-
-def sibmem: X86MemOperand<"printMemReference", X86SibMemOperand>;
 
 def i8mem   : X86MemOperand<"printbytemem",   X86Mem8AsmOperand, 8>;
 def i16mem  : X86MemOperand<"printwordmem",  X86Mem16AsmOperand, 16>;
@@ -393,14 +389,6 @@ def ImmUnsignedi4AsmOperand : AsmOperandClass {
   let DiagnosticType = "InvalidImmUnsignedi4";
 }
 
-// 6-bit immediate used by some AMX instructions
-// [0, 0x3F]
-def ImmUnsignedi6AsmOperand : AsmOperandClass {
-  let Name = "ImmUnsignedi6";
-  let RenderMethod = "addImmOperands";
-  let DiagnosticType = "InvalidImmUnsignedi6";
-}
-
 // Unsigned immediate used by SSE/AVX instructions
 // [0, 0xFF]
 //   [0xFFFFFFFFFFFFFF80, 0xFFFFFFFFFFFFFFFF]
@@ -458,14 +446,6 @@ def u8imm : Operand<i8> {
 def i16u8imm : Operand<i16> {
   let PrintMethod = "printU8Imm";
   let ParserMatchClass = ImmUnsignedi8AsmOperand;
-  let OperandType = "OPERAND_IMMEDIATE";
-}
-
-// 32-bit immediate but only 6-bits are significant and they are unsigned.
-// Used by some AMX instructions that use intrinsics.
-def i32u6imm : Operand<i32> {
-  let PrintMethod = "printU8Imm";
-  let ParserMatchClass = ImmUnsignedi6AsmOperand;
   let OperandType = "OPERAND_IMMEDIATE";
 }
 

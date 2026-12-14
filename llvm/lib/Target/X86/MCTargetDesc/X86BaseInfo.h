@@ -538,10 +538,6 @@ enum : uint64_t {
   MRMDestMem4VOp3CC = 20,
   /// Instructions operate on a register Reg/Opcode operand not the r/m field.
   MRMr0 = 21,
-  /// MRMSrcMem - But force to use the SIB field.
-  MRMSrcMemFSIB = 22,
-  /// MRMDestMem - But force to use the SIB field.
-  MRMDestMemFSIB = 23,
   /// MRMDestMem - This form is used for instructions that use the Mod/RM byte
   /// to specify a destination, which in this case is memory.
   MRMDestMem = 24,
@@ -1021,11 +1017,9 @@ inline int getMemoryOperandNo(uint64_t TSFlags) {
   case X86II::PrefixByte:
     return -1;
   case X86II::MRMDestMem:
-  case X86II::MRMDestMemFSIB:
   case X86II::MRMDestMemCC:
     return hasNewDataDest(TSFlags);
   case X86II::MRMSrcMem:
-  case X86II::MRMSrcMemFSIB:
     // Start from 1, skip any registers encoded in VEX_VVVV or I8IMM, or a
     // mask register.
     return 1 + HasVEX_4V + HasEVEX_K;

@@ -27,6 +27,7 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/DataTypes.h"
+#include "llvm/Support/Printf.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
 #include <cstdio>
@@ -58,7 +59,7 @@ template <typename... Ts> class format_object {
   template <std::size_t... Is>
   int snprint_tuple(char *Buffer, unsigned BufferSize,
                     std::index_sequence<Is...>) const {
-    return snprintf(Buffer, BufferSize, Fmt, std::get<Is>(Vals)...);
+    return formatToBuffer(Buffer, BufferSize, Fmt, std::get<Is>(Vals)...);
   }
 
 public:

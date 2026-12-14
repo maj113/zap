@@ -79,8 +79,6 @@ typedef struct llvm_regex {
 #define	REG_EMPTY	14
 #define	REG_ASSERT	15
 #define	REG_INVARG	16
-#define	REG_ATOI	255	/* convert name to number (!) */
-#define	REG_ITOA	0400	/* convert number to name (!) */
 
 /* llvm_regexec() flags */
 #define	REG_NOTBOL	00001

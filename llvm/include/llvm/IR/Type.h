@@ -64,7 +64,6 @@ public:
     VoidTyID,      ///< type with no size
     LabelTyID,     ///< Labels
     MetadataTyID,  ///< Metadata
-    X86_AMXTyID,   ///< AMX vectors (8192 bits, X86 specific)
     TokenTyID,     ///< Tokens
 
     // Derived types... see DerivedTypes.h file.
@@ -196,9 +195,6 @@ public:
 
   LLVM_ABI const fltSemantics &getFltSemantics() const;
 
-  /// Return true if this is X86 AMX.
-  bool isX86_AMXTy() const { return getTypeID() == X86_AMXTyID; }
-
   /// Return true if this is a target extension type.
   bool isTargetExtTy() const { return getTypeID() == TargetExtTyID; }
 
@@ -300,7 +296,7 @@ public:
   /// includes all first-class types except struct and array types.
   bool isSingleValueType() const {
     return isFloatingPointTy() || isIntegerTy() || isPointerTy() ||
-           isVectorTy() || isX86_AMXTy() || isTargetExtTy() || isByteTy();
+           isVectorTy() || isTargetExtTy() || isByteTy();
   }
 
   /// Return true if the type is an aggregate type. This means it is valid as
@@ -316,8 +312,7 @@ public:
   bool isSized() const {
     // If it's a primitive, it is always sized.
     if (getTypeID() == IntegerTyID || isFloatingPointTy() ||
-        getTypeID() == PointerTyID || getTypeID() == X86_AMXTyID ||
-        getTypeID() == ByteTyID)
+        getTypeID() == PointerTyID || getTypeID() == ByteTyID)
       return true;
     // If it is not something that can have a size (e.g. a function or label),
     // it doesn't have a size.
@@ -450,7 +445,6 @@ public:
   LLVM_ABI static Type *getX86_FP80Ty(LLVMContext &C);
   LLVM_ABI static Type *getFP128Ty(LLVMContext &C);
   LLVM_ABI static Type *getPPC_FP128Ty(LLVMContext &C);
-  LLVM_ABI static Type *getX86_AMXTy(LLVMContext &C);
   LLVM_ABI static Type *getTokenTy(LLVMContext &C);
   LLVM_ABI static ByteType *getByteNTy(LLVMContext &C, unsigned N);
   LLVM_ABI static ByteType *getByte8Ty(LLVMContext &C);

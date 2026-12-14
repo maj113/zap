@@ -625,10 +625,13 @@ static bool write_bytes(const char* path, const char* data, size_t n) {
     if (fd >= 0) sys_close((int)fd);
     return fd >= 0 && !n;
 }
+/* A copy keeps the source's permissions: a copied program stays executable. */
 static bool copy_file(const char* from, const char* to) {
     size_t n;
+    Statx st;
     char* data = read_file(from, &n);
-    return data && write_bytes(to, data, n);
+    return data && write_bytes(to, data, n) && sys_statx(kAtCurrentDirectory, from, 0, kStatxMode, &st) >= 0 &&
+           sys_chmod(to, st.mode & 07777) >= 0;
 }
 static int processors() {
     uint64_t mask[16] = {};
@@ -802,8 +805,8 @@ static long spawn(Spawn* s) {
    job and the reply are in a section of the worker's, two events say that they are there; the workers live in
    a job object that ends them with the tool. Linux: the job goes over a socket with the output's descriptor
    attached, the reply comes back on it, and the tool's end closing ends the worker. A worker whose compile
-   crashed or failed fatally ends, and the next compile starts another; one whose peak memory passed pool_peak
-   is ended. An image whose worker ends before it is ready (no worker mode: not Zap's clang) serves no more
+   crashed or failed fatally ends, and the next compile starts another; one that holds more than pool_retained
+   after its compile is ended. An image whose worker ends before it is ready (no worker mode: not Zap's clang) serves no more
    pool: the compile that waited for it and those after start processes of their own. A worker has no standard
    output: a job brings its own. ZAP_POOL=0 turns the pool off. */
 struct Slot { /* clang's ZapWorkerSlot, then (Windows) the text */
@@ -813,7 +816,7 @@ struct Slot { /* clang's ZapWorkerSlot, then (Windows) the text */
     uint32_t sequence;
     uint64_t cycles, peak_commit;
     uint32_t replied, ready;
-    uint64_t reserved;
+    uint64_t retained;
 #if defined(_WIN32)
     char text[(1 << 20) - 64]; /* the directory, the changes and the words, each NUL-ended */
 #endif
@@ -834,13 +837,14 @@ struct Worker {
 static Vec<Worker*> workers;
 static Words unpooled;
 static int pool = -1, live_children, busy_workers;
-/* The peak above which a worker ends after its compile: the heaviest compiles (209 MB of commit as a process of
-   their own) leave a worker holding a few times the 45-95 MB of the others. Linux reports the peak resident
-   size, the image's code too. */
+/* The memory above which a worker ends after its compile: what it still holds then (commit; Linux: resident
+   size, the image's code too), which follows the largest compile it ran, as the allocator keeps what that compile
+   freed. In Zap's own build 41 of 1,578 compiles peak above 256 MB as processes of their own (the reference app's: none),
+   so a worker serves hundreds of compiles and holds at most about that much between them. */
 #if defined(_WIN32)
-static const uint64_t pool_peak = (uint64_t)128 << 20;
+static const uint64_t pool_retained = (uint64_t)256 << 20;
 #else
-static const uint64_t pool_peak = (uint64_t)192 << 20;
+static const uint64_t pool_retained = (uint64_t)320 << 20;
 #endif
 /* Whether a command goes to the pool, and its image: args[0] (Windows: with .exe when it has none). */
 static char* pooled_image(Words& args) {
@@ -887,7 +891,7 @@ static void finish_pooled(Child* c, const Slot* reply, int* status) {
     w->busy = false;
     --busy_workers;
     if (*status != 0 && *status != 1) retire(w, false); /* it ends: its state can't be trusted */
-    else if (reply->peak_commit > pool_peak) retire(w, true);
+    else if (reply->retained > pool_retained) retire(w, true);
     c->worker = nullptr;
     --live_children;
 }

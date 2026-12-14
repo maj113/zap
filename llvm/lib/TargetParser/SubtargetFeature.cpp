@@ -31,14 +31,6 @@ void SubtargetFeatures::Split(std::vector<std::string> &V, StringRef S) {
     V.push_back(std::string(T));
 }
 
-void SubtargetFeatures::AddFeature(StringRef String, bool Enable) {
-  // Don't add empty features.
-  if (!String.empty())
-    // Convert to lowercase, prepend flag if we don't already have a flag.
-    Features.push_back(hasFlag(String) ? String.lower()
-                                       : (Enable ? "+" : "-") + String.lower());
-}
-
 SubtargetFeatures::SubtargetFeatures(StringRef Initial) {
   // Break up string into separate features
   Split(Features, Initial);

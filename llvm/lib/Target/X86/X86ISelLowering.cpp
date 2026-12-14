@@ -2645,10 +2645,6 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
     }
   }
 
-  if (!Subtarget.useSoftFloat() && Subtarget.hasAMXTILE()) {
-    addRegisterClass(MVT::x86amx, &X86::TILERegClass);
-  }
-
   // We want to custom lower some of our intrinsics.
   setOperationAction(ISD::INTRINSIC_WO_CHAIN, MVT::Other, Custom);
   setOperationAction(ISD::INTRINSIC_W_CHAIN, MVT::Other, Custom);
@@ -38237,10 +38233,6 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   const TargetInstrInfo *TII = Subtarget.getInstrInfo();
   const MIMetadata MIMD(MI);
 
-  auto TMMImmToTMMReg = [](unsigned Imm) {
-    assert (Imm < 8 && "Illegal tmm index");
-    return X86::TMM0 + Imm;
-  };
   switch (MI.getOpcode()) {
   default:
     llvm_unreachable("Unexpected instr type to insert");
@@ -38510,181 +38502,6 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
           .addUse(SaveRBX);                  // Save of base pointer.
       MI.eraseFromParent();
     }
-    return BB;
-  }
-  case X86::PTDPBSSD:
-  case X86::PTDPBSUD:
-  case X86::PTDPBUSD:
-  case X86::PTDPBUUD:
-  case X86::PTDPBF16PS:
-  case X86::PTDPFP16PS:
-  case X86::PTCMMIMFP16PS:
-  case X86::PTCMMRLFP16PS:
-  case X86::PTDPBF8PS:
-  case X86::PTDPBHF8PS:
-  case X86::PTDPHBF8PS:
-  case X86::PTDPHF8PS: {
-    unsigned Opc;
-    switch (MI.getOpcode()) {
-    default: llvm_unreachable("illegal opcode!");
-      // clang-format off
-    case X86::PTDPBSSD: Opc = X86::TDPBSSD; break;
-    case X86::PTDPBSUD: Opc = X86::TDPBSUD; break;
-    case X86::PTDPBUSD: Opc = X86::TDPBUSD; break;
-    case X86::PTDPBUUD: Opc = X86::TDPBUUD; break;
-    case X86::PTDPBF16PS: Opc = X86::TDPBF16PS; break;
-    case X86::PTDPFP16PS: Opc = X86::TDPFP16PS; break;
-    case X86::PTCMMIMFP16PS: Opc = X86::TCMMIMFP16PS; break;
-    case X86::PTCMMRLFP16PS: Opc = X86::TCMMRLFP16PS; break;
-    case X86::PTDPBF8PS: Opc = X86::TDPBF8PS; break;
-    case X86::PTDPBHF8PS: Opc = X86::TDPBHF8PS; break;
-    case X86::PTDPHBF8PS: Opc = X86::TDPHBF8PS; break;
-    case X86::PTDPHF8PS: Opc = X86::TDPHF8PS; break;
-      // clang-format on
-    }
-
-    MachineInstrBuilder MIB = BuildMI(*BB, MI, MIMD, TII->get(Opc));
-    MIB.addReg(TMMImmToTMMReg(MI.getOperand(0).getImm()), RegState::Define);
-    MIB.addReg(TMMImmToTMMReg(MI.getOperand(0).getImm()), RegState::Undef);
-    MIB.addReg(TMMImmToTMMReg(MI.getOperand(1).getImm()), RegState::Undef);
-    MIB.addReg(TMMImmToTMMReg(MI.getOperand(2).getImm()), RegState::Undef);
-
-    MI.eraseFromParent(); // The pseudo is gone now.
-    return BB;
-  }
-  case X86::PTILEZERO: {
-    unsigned Imm = MI.getOperand(0).getImm();
-    BuildMI(*BB, MI, MIMD, TII->get(X86::TILEZERO), TMMImmToTMMReg(Imm));
-    MI.eraseFromParent(); // The pseudo is gone now.
-    auto *MFI = MF->getInfo<X86MachineFunctionInfo>();
-    MFI->setAMXProgModel(AMXProgModelEnum::DirectReg);
-    return BB;
-  }
-  case X86::PTILEZEROV: {
-    auto *MFI = MF->getInfo<X86MachineFunctionInfo>();
-    MFI->setAMXProgModel(AMXProgModelEnum::ManagedRA);
-    return BB;
-  }
-  case X86::PTILELOADDRS:
-  case X86::PTILELOADDRST1:
-  case X86::PTILELOADD:
-  case X86::PTILELOADDT1:
-  case X86::PTILESTORED: {
-    unsigned Opc;
-    switch (MI.getOpcode()) {
-    default: llvm_unreachable("illegal opcode!");
-#define GET_EGPR_IF_ENABLED(OPC) (Subtarget.hasEGPR() ? OPC##_EVEX : OPC)
-    case X86::PTILELOADD:
-      Opc = GET_EGPR_IF_ENABLED(X86::TILELOADD);
-      break;
-    case X86::PTILELOADDT1:
-      Opc = GET_EGPR_IF_ENABLED(X86::TILELOADDT1);
-      break;
-    case X86::PTILESTORED:
-      Opc = GET_EGPR_IF_ENABLED(X86::TILESTORED);
-      break;
-    case X86::PTILELOADDRS:
-      Opc = GET_EGPR_IF_ENABLED(X86::TILELOADDRS);
-      break;
-    case X86::PTILELOADDRST1:
-      Opc = GET_EGPR_IF_ENABLED(X86::TILELOADDRST1);
-      break;
-    }
-#undef GET_EGPR_IF_ENABLED
-
-    MachineInstrBuilder MIB = BuildMI(*BB, MI, MIMD, TII->get(Opc));
-    unsigned CurOp = 0;
-    if (Opc != X86::TILESTORED && Opc != X86::TILESTORED_EVEX)
-      MIB.addReg(TMMImmToTMMReg(MI.getOperand(CurOp++).getImm()),
-                 RegState::Define);
-
-    MIB.add(MI.getOperand(CurOp++)); // base
-    MIB.add(MI.getOperand(CurOp++)); // scale
-    MIB.add(MI.getOperand(CurOp++)); // index -- stride
-    MIB.add(MI.getOperand(CurOp++)); // displacement
-    MIB.add(MI.getOperand(CurOp++)); // segment
-
-    if (Opc == X86::TILESTORED || Opc == X86::TILESTORED_EVEX)
-      MIB.addReg(TMMImmToTMMReg(MI.getOperand(CurOp++).getImm()),
-                 RegState::Undef);
-
-    MI.eraseFromParent(); // The pseudo is gone now.
-    return BB;
-  }
-  case X86::PTCVTROWPS2BF16Hrti:
-  case X86::PTCVTROWPS2BF16Lrti:
-  case X86::PTCVTROWPS2PHHrti:
-  case X86::PTCVTROWPS2PHLrti:
-  case X86::PTCVTROWD2PSrti:
-  case X86::PTILEMOVROWrti: {
-    const DebugLoc &DL = MI.getDebugLoc();
-    unsigned Opc;
-    switch (MI.getOpcode()) {
-    default:
-      llvm_unreachable("Unexpected instruction!");
-    case X86::PTCVTROWD2PSrti:
-      Opc = X86::TCVTROWD2PSrti;
-      break;
-    case X86::PTCVTROWPS2BF16Hrti:
-      Opc = X86::TCVTROWPS2BF16Hrti;
-      break;
-    case X86::PTCVTROWPS2PHHrti:
-      Opc = X86::TCVTROWPS2PHHrti;
-      break;
-    case X86::PTCVTROWPS2BF16Lrti:
-      Opc = X86::TCVTROWPS2BF16Lrti;
-      break;
-    case X86::PTCVTROWPS2PHLrti:
-      Opc = X86::TCVTROWPS2PHLrti;
-      break;
-    case X86::PTILEMOVROWrti:
-      Opc = X86::TILEMOVROWrti;
-      break;
-    }
-    MachineInstrBuilder MIB = BuildMI(*BB, MI, DL, TII->get(Opc));
-    MIB.add(MI.getOperand(0));
-    MIB.addReg(TMMImmToTMMReg(MI.getOperand(1).getImm()), RegState::Undef);
-    MIB.addImm(MI.getOperand(2).getImm());
-
-    MI.eraseFromParent(); // The pseudo is gone now.
-    return BB;
-  }
-  case X86::PTCVTROWPS2BF16Hrte:
-  case X86::PTCVTROWPS2BF16Lrte:
-  case X86::PTCVTROWPS2PHHrte:
-  case X86::PTCVTROWPS2PHLrte:
-  case X86::PTCVTROWD2PSrte:
-  case X86::PTILEMOVROWrte: {
-    const DebugLoc &DL = MI.getDebugLoc();
-    unsigned Opc;
-    switch (MI.getOpcode()) {
-    default:
-      llvm_unreachable("Unexpected instruction!");
-    case X86::PTCVTROWD2PSrte:
-      Opc = X86::TCVTROWD2PSrte;
-      break;
-    case X86::PTCVTROWPS2BF16Hrte:
-      Opc = X86::TCVTROWPS2BF16Hrte;
-      break;
-    case X86::PTCVTROWPS2BF16Lrte:
-      Opc = X86::TCVTROWPS2BF16Lrte;
-      break;
-    case X86::PTCVTROWPS2PHHrte:
-      Opc = X86::TCVTROWPS2PHHrte;
-      break;
-    case X86::PTCVTROWPS2PHLrte:
-      Opc = X86::TCVTROWPS2PHLrte;
-      break;
-    case X86::PTILEMOVROWrte:
-      Opc = X86::TILEMOVROWrte;
-      break;
-    }
-    MachineInstrBuilder MIB = BuildMI(*BB, MI, DL, TII->get(Opc));
-    MIB.add(MI.getOperand(0));
-    MIB.addReg(TMMImmToTMMReg(MI.getOperand(1).getImm()), RegState::Undef);
-    MIB.add(MI.getOperand(2));
-
-    MI.eraseFromParent(); // The pseudo is gone now.
     return BB;
   }
   }
