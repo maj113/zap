@@ -15,6 +15,7 @@
 #define LLVM_ADT_STRINGMAP_H
 
 #include "llvm/ADT/EpochTracker.h"
+#include "llvm/ADT/Pair.h"
 #include "llvm/Support/type_traits.h"
 #include "llvm/ADT/StringMapEntry.h"
 #include "llvm/ADT/iterator.h"
@@ -329,13 +330,13 @@ public:
   /// isn't already in the map. The bool component of the returned pair is true
   /// if and only if the insertion takes place, and the iterator component of
   /// the pair points to the element with key equivalent to the key of the pair.
-  std::pair<iterator, bool> insert(std::pair<StringRef, ValueTy> KV) {
+  Pair<iterator, bool> insert(std::pair<StringRef, ValueTy> KV) {
     return try_emplace_with_hash(KV.first, hash(KV.first),
                                  std::move(KV.second));
   }
 
-  std::pair<iterator, bool> insert(std::pair<StringRef, ValueTy> KV,
-                                   uint32_t FullHashValue) {
+  Pair<iterator, bool> insert(std::pair<StringRef, ValueTy> KV,
+                              uint32_t FullHashValue) {
     return try_emplace_with_hash(KV.first, FullHashValue, std::move(KV.second));
   }
 
@@ -357,7 +358,7 @@ public:
   /// Inserts an element or assigns to the current element if the key already
   /// exists. The return type is the same as try_emplace.
   template <typename V>
-  std::pair<iterator, bool> insert_or_assign(StringRef Key, V &&Val) {
+  Pair<iterator, bool> insert_or_assign(StringRef Key, V &&Val) {
     auto Ret = try_emplace(Key, std::forward<V>(Val));
     if (!Ret.second)
       Ret.first->second = std::forward<V>(Val);
@@ -369,14 +370,14 @@ public:
   /// if and only if the insertion takes place, and the iterator component of
   /// the pair points to the element with key equivalent to the key of the pair.
   template <typename... ArgsTy>
-  std::pair<iterator, bool> try_emplace(StringRef Key, ArgsTy &&...Args) {
+  Pair<iterator, bool> try_emplace(StringRef Key, ArgsTy &&...Args) {
     return try_emplace_with_hash(Key, hash(Key), std::forward<ArgsTy>(Args)...);
   }
 
   template <typename... ArgsTy>
-  std::pair<iterator, bool> try_emplace_with_hash(StringRef Key,
-                                                  uint32_t FullHashValue,
-                                                  ArgsTy &&...Args) {
+  Pair<iterator, bool> try_emplace_with_hash(StringRef Key,
+                                             uint32_t FullHashValue,
+                                             ArgsTy &&...Args) {
     unsigned BucketNo = LookupBucketFor(Key, FullHashValue);
     StringMapEntryBase *&Bucket = TheTable[BucketNo];
     if (Bucket)
