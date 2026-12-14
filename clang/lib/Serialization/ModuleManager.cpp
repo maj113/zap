@@ -191,8 +191,6 @@ AddModuleResult ModuleManager::addModule(
   updateModuleImports(*NewModule, ImportedBy, ImportLoc);
 
   PCHChain.push_back(NewModule.get());
-  if (!ImportedBy)
-    Roots.push_back(NewModule.get());
 
   Chain.push_back(std::move(NewModule));
   Result.K = AddModuleResult::NewlyLoaded;
@@ -204,24 +202,6 @@ void ModuleManager::removeModules(ModuleIterator First) {
   if (First == Last)
     return;
 
-  // Explicitly clear VisitOrder since we might not notice it is stale.
-  VisitOrder.clear();
-
-  // Collect the set of module file pointers that we'll be removing.
-  llvm::SmallPtrSet<ModuleFile *, 4> victimSet(
-      (llvm::pointer_iterator<ModuleIterator>(First)),
-      (llvm::pointer_iterator<ModuleIterator>(Last)));
-
-  auto IsVictim = [&](ModuleFile *MF) {
-    return victimSet.count(MF);
-  };
-  // Remove any references to the now-destroyed modules.
-  for (auto I = begin(); I != First; ++I) {
-    I->Imports.remove_if(IsVictim);
-    I->ImportedBy.remove_if(IsVictim);
-  }
-  llvm::erase_if(Roots, IsVictim);
-
   // Remove the modules from the PCH chain.
   PCHChain.erase(llvm::find(PCHChain, &*First), PCHChain.end());
 
@@ -232,112 +212,12 @@ void ModuleManager::removeModules(ModuleIterator First) {
   Chain.erase(Chain.begin() + (First - begin()), Chain.end());
 }
 
-std::unique_ptr<ModuleManager::VisitState> ModuleManager::allocateVisitState() {
-  // Fast path: if we have a cached state, use it.
-  if (FirstVisitState) {
-    auto Result = std::move(FirstVisitState);
-    FirstVisitState = std::move(Result->NextState);
-    return Result;
-  }
-
-  // Allocate and return a new state.
-  return std::make_unique<VisitState>(size());
-}
-
-void ModuleManager::returnVisitState(std::unique_ptr<VisitState> State) {
-  assert(State->NextState == nullptr && "Visited state is in list?");
-  State->NextState = std::move(FirstVisitState);
-  FirstVisitState = std::move(State);
-}
-
 ModuleManager::ModuleManager(FileManager &FileMgr,
                              InMemoryModuleCache &ModCache)
     : FileMgr(FileMgr), ModCache(ModCache) {}
 
 void ModuleManager::visit(llvm::function_ref<bool(ModuleFile &M)> Visitor) {
-  // If the visitation order vector is the wrong size, recompute the order.
-  if (VisitOrder.size() != Chain.size()) {
-    unsigned N = size();
-    VisitOrder.clear();
-    VisitOrder.reserve(N);
-
-    // Record the number of incoming edges for each module. When we
-    // encounter a module with no incoming edges, push it into the queue
-    // to seed the queue.
-    SmallVector<ModuleFile *, 4> Queue;
-    Queue.reserve(N);
-    llvm::SmallVector<unsigned, 4> UnusedIncomingEdges;
-    UnusedIncomingEdges.resize(size());
-    for (ModuleFile &M : llvm::reverse(*this)) {
-      unsigned Size = M.ImportedBy.size();
-      UnusedIncomingEdges[M.Index] = Size;
-      if (!Size)
-        Queue.push_back(&M);
-    }
-
-    // Traverse the graph, making sure to visit a module before visiting any
-    // of its dependencies.
-    while (!Queue.empty()) {
-      ModuleFile *CurrentModule = Queue.pop_back_val();
-      VisitOrder.push_back(CurrentModule);
-
-      // For any module that this module depends on, push it on the
-      // stack (if it hasn't already been marked as visited).
-      for (ModuleFile *M : llvm::reverse(CurrentModule->Imports)) {
-        // Remove our current module as an impediment to visiting the
-        // module we depend on. If we were the last unvisited module
-        // that depends on this particular module, push it into the
-        // queue to be visited.
-        unsigned &NumUnusedEdges = UnusedIncomingEdges[M->Index];
-        if (NumUnusedEdges && (--NumUnusedEdges == 0))
-          Queue.push_back(M);
-      }
-    }
-
-    assert(VisitOrder.size() == N && "Visitation order is wrong?");
-
-    FirstVisitState = nullptr;
-  }
-
-  auto State = allocateVisitState();
-  unsigned VisitNumber = State->NextVisitNumber++;
-
-  for (unsigned I = 0, N = VisitOrder.size(); I != N; ++I) {
-    ModuleFile *CurrentModule = VisitOrder[I];
-    // Should we skip this module file?
-    if (State->VisitNumber[CurrentModule->Index] == VisitNumber)
-      continue;
-
-    // Visit the module.
-    assert(State->VisitNumber[CurrentModule->Index] == VisitNumber - 1);
-    State->VisitNumber[CurrentModule->Index] = VisitNumber;
-    if (!Visitor(*CurrentModule))
-      continue;
-
-    // The visitor has requested that cut off visitation of any
-    // module that the current module depends on. To indicate this
-    // behavior, we mark all of the reachable modules as having been visited.
-    ModuleFile *NextModule = CurrentModule;
-    do {
-      // For any module that this module depends on, push it on the
-      // stack (if it hasn't already been marked as visited).
-      for (llvm::SetVector<ModuleFile *>::iterator
-             M = NextModule->Imports.begin(),
-             MEnd = NextModule->Imports.end();
-           M != MEnd; ++M) {
-        if (State->VisitNumber[(*M)->Index] != VisitNumber) {
-          State->Stack.push_back(*M);
-          State->VisitNumber[(*M)->Index] = VisitNumber;
-        }
-      }
-
-      if (State->Stack.empty())
-        break;
-
-      // Pop the next module off the stack.
-      NextModule = State->Stack.pop_back_val();
-    } while (true);
-  }
-
-  returnVisitState(std::move(State));
+  // A TU loads one PCH, and a PCH imports nothing: visit what is loaded.
+  for (ModuleFile &M : *this)
+    Visitor(M);
 }

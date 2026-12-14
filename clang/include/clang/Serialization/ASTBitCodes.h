@@ -44,7 +44,7 @@ namespace serialization {
 /// Version 4 of AST files also requires that the version control branch and
 /// revision match exactly, since there is no backward compatibility of
 /// AST files at this time.
-const unsigned VERSION_MAJOR = 57;
+const unsigned VERSION_MAJOR = 58;
 
 /// AST file minor version number supported by this version of
 /// Clang.
@@ -280,9 +280,6 @@ enum ControlRecordTypes {
   /// and information about the compiler used to build this AST file.
   METADATA = 1,
 
-  /// Record code for another AST file imported by this AST file.
-  IMPORT,
-
   /// Record code for the original file that was used to
   /// generate the AST file, including both its file ID and its
   /// name.
@@ -505,12 +502,6 @@ enum ASTRecordTypes {
   /// Record code for the set of known namespaces, which are used
   /// for typo correction.
   KNOWN_NAMESPACES = 38,
-
-  /// Record code for the remapping information used to relate
-  /// loaded modules to the various offsets and IDs(e.g., source location
-  /// offests, declaration and type IDs) that are used in that module to
-  /// refer to other modules.
-  MODULE_OFFSET_MAP = 39,
 
   /// Record code for the source manager line table information,
   /// which stores information about \#line directives.

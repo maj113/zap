@@ -228,14 +228,6 @@ public:
                                          bool isExplicitModule) {
     return true;
   }
-
-  /// Returns true if this \c ASTReaderListener wants to receive the
-  /// imports of the AST file via \c visitImport, false otherwise.
-  virtual bool needsImportVisitation() const { return false; }
-
-  /// If needsImportVisitation returns \c true, this is called for each
-  /// AST file imported by this AST file.
-  virtual void visitImport(StringRef ModuleName, StringRef Filename) {}
 };
 
 /// Simple wrapper class for chaining listeners.
@@ -1146,7 +1138,6 @@ private:
       bool ValidateDiagnosticOptions);
 
   llvm::Error ReadASTBlock(ModuleFile &F, unsigned ClientLoadCapabilities);
-  void ReadModuleOffsetMap(ModuleFile &F) const;
   void ParseLineTable(ModuleFile &F, const RecordData &Record);
   llvm::Error ReadSourceManagerBlock(ModuleFile &F);
   SourceLocation getImportLocation(ModuleFile *F);
@@ -1815,17 +1806,15 @@ public:
 
   /// Read a source location from raw form.
   SourceLocation ReadSourceLocation(ModuleFile &MF, RawLocEncoding Raw) const {
-    if (!MF.ModuleOffsetMap.empty())
-      ReadModuleOffsetMap(MF);
 
     auto [Loc, ModuleFileIndex] = ReadUntranslatedSourceLocation(Raw);
-    ModuleFile *OwningModuleFile =
-        ModuleFileIndex == 0 ? &MF : MF.TransitiveImports[ModuleFileIndex - 1];
+    assert(ModuleFileIndex == 0 && "a PCH refers only to itself");
+    (void)ModuleFileIndex;
 
     assert(!SourceMgr.isLoadedSourceLocation(Loc) &&
            "Run out source location space");
 
-    return TranslateSourceLocation(*OwningModuleFile, Loc);
+    return TranslateSourceLocation(MF, Loc);
   }
 
   /// Read a source location from delta-encoded form.

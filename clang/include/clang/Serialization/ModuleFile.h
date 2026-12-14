@@ -236,10 +236,6 @@ public:
   /// The first source location in this module.
   SourceLocation FirstLoc;
 
-  /// The module offset map data for this file. If non-empty,
-  /// TransitiveImports has not yet been populated.
-  StringRef ModuleOffsetMap;
-
   // === Input Files ===
 
   /// The cursor to the start of the input-files block.
@@ -407,14 +403,6 @@ public:
 
   /// List of modules which this module directly imported
   llvm::SetVector<ModuleFile *> Imports;
-
-  /// List of modules which this modules dependent on. Different
-  /// from `Imports`, this includes indirectly imported modules too.
-  /// The order of TransitiveImports is significant. It should keep
-  /// the same order with that module file manager when we write
-  /// the current module file. The value of the member will be initialized
-  /// in `ASTReader::ReadModuleOffsetMap`.
-  llvm::SmallVector<ModuleFile *, 16> TransitiveImports;
 
   /// Determine whether this module was directly imported at
   /// any point during translation.
