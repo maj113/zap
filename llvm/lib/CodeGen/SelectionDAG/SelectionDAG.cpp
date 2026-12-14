@@ -4283,17 +4283,8 @@ KnownBits SelectionDAG::computeKnownBits(SDValue Op, const APInt &DemandedElts,
         Known = KnownScalarMemory.sext(BitWidth);
         break;
       case ISD::EXTLOAD:
-        switch (TLI->getExtendForAtomicOps()) {
-        case ISD::ZERO_EXTEND:
-          Known = KnownScalarMemory.zext(BitWidth);
-          break;
-        case ISD::SIGN_EXTEND:
-          Known = KnownScalarMemory.sext(BitWidth);
-          break;
-        default:
-          Known = KnownScalarMemory.anyext(BitWidth);
-          break;
-        }
+        // Every target zero-extends atomic results.
+        Known = KnownScalarMemory.zext(BitWidth);
         break;
       case ISD::NON_EXTLOAD:
         Known = KnownScalarMemory;
@@ -4334,8 +4325,8 @@ KnownBits SelectionDAG::computeKnownBits(SDValue Op, const APInt &DemandedElts,
       auto *AT = cast<AtomicSDNode>(Op);
       unsigned MemBits = AT->getMemoryVT().getScalarSizeInBits();
 
-      if (TLI->getExtendForAtomicOps() == ISD::ZERO_EXTEND)
-        Known.Zero.setBitsFrom(MemBits);
+      // Every target zero-extends atomic results.
+      Known.Zero.setBitsFrom(MemBits);
     }
     break;
   }
@@ -5405,10 +5396,8 @@ unsigned SelectionDAG::ComputeNumSignBits(SDValue Op, const APInt &DemandedElts,
         }
       }
 
-      if (TLI->getExtendForAtomicOps() == ISD::SIGN_EXTEND)
-        return VTBits - Tmp + 1;
-      if (TLI->getExtendForAtomicOps() == ISD::ZERO_EXTEND)
-        return VTBits - Tmp;
+      // Every target zero-extends atomic results.
+      return VTBits - Tmp;
     }
     break;
   }

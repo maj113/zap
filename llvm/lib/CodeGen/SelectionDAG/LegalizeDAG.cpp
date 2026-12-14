@@ -3275,27 +3275,11 @@ bool SelectionDAGLegalize::ExpandNode(SDNode *Node) {
 
     EVT AtomicType = cast<AtomicSDNode>(Node)->getMemoryVT();
     EVT OuterType = Node->getValueType(0);
-    switch (TLI.getExtendForAtomicOps()) {
-    case ISD::SIGN_EXTEND:
-      LHS = DAG.getNode(ISD::AssertSext, dl, OuterType, Res,
-                        DAG.getValueType(AtomicType));
-      RHS = DAG.getNode(ISD::SIGN_EXTEND_INREG, dl, OuterType,
-                        Node->getOperand(2), DAG.getValueType(AtomicType));
-      ExtRes = LHS;
-      break;
-    case ISD::ZERO_EXTEND:
-      LHS = DAG.getNode(ISD::AssertZext, dl, OuterType, Res,
-                        DAG.getValueType(AtomicType));
-      RHS = DAG.getZeroExtendInReg(Node->getOperand(2), dl, AtomicType);
-      ExtRes = LHS;
-      break;
-    case ISD::ANY_EXTEND:
-      LHS = DAG.getZeroExtendInReg(Res, dl, AtomicType);
-      RHS = DAG.getZeroExtendInReg(Node->getOperand(2), dl, AtomicType);
-      break;
-    default:
-      llvm_unreachable("Invalid atomic op extension");
-    }
+    // Every target zero-extends atomic results.
+    LHS = DAG.getNode(ISD::AssertZext, dl, OuterType, Res,
+                      DAG.getValueType(AtomicType));
+    RHS = DAG.getZeroExtendInReg(Node->getOperand(2), dl, AtomicType);
+    ExtRes = LHS;
 
     SDValue Success =
         DAG.getSetCC(dl, Node->getValueType(1), LHS, RHS, ISD::SETEQ);
