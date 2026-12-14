@@ -396,8 +396,9 @@ installed, llvm-ar, llvm-lib, llvm-profdata). Report: `android/ZapImports-p2.md`
   the CRT: `atexit` and a static constructor (its registration), `malloc`/`calloc`/`free`/`strdup`,
   stdio (`fopen`, `_fdopen`, `fread`/`fwrite`/`fseek`/`ftell`/`fflush`/`fclose`, `fprintf`,
   `snprintf`), `_open_osfhandle`/`_get_osfhandle`/`_chsize`, `_mkdir`, `getenv`/`_putenv`, `getpid`,
-  `errno`/`strerror`, `atoi` and the string functions; kernel32 for the rest. The instrumented build
-  of a CRT-free Zap needs a small shim of these.
+  `errno`/`strerror`, `atoi` and the string functions; kernel32 for the rest. Decision (ZapRuntime,
+  ZapPgoRT): no shim; an instrumented build links the C runtime (on Windows its shipped programs
+  take the CRT's entry instead of Entry.cpp and drop /NODEFAULTLIB; `!instrument:` in the rules).
 
 ### Standard library
 
@@ -476,7 +477,10 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
   ZapProfile's `trace` and `debuginfo`. `--option instrument` is the training build of `profile`:
   every program links compiler-rt's profile runtime (`rules/profile.txt`, Windows and Linux) and
   writes a `.profraw` per image; `llvm-profdata merge` of a training run gives BUILD/zap.profdata
-  (`android/ZapPgoRT.md`). compiler-rt's builtins have no rules: no Zap build needs them.
+  (`android/ZapPgoRT.md`). `utils/zap/build/pgo.py` runs the chain (instrumented build, training on
+  the reference app at `training.json`'s commit, merge, profile build), and the release workflow builds both
+  toolchains with it and publishes their profiles. compiler-rt's builtins have no rules: no Zap
+  build needs them.
 - TableGen: decide between build-time `llvm-tblgen`/`clang-tblgen` and checked-in generated tables.
 - `llvm-driver`: done as an option: `build.cmd --option multicall` builds `bin/zap.exe` with clang,
   lld, llvm-ar and llvm-profdata as personalities (identity 3/3 with it); the default stays four
