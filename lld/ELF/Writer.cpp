@@ -20,7 +20,6 @@
 #include "Symbols.h"
 #include "SyntheticSections.h"
 #include "Target.h"
-#include "lld/Common/Arrays.h"
 #include "lld/Common/CommonLinkerContext.h"
 #include "lld/Common/Filesystem.h"
 #include "lld/Common/Strings.h"
@@ -2649,17 +2648,19 @@ static void
 computeHash(llvm::MutableArrayRef<uint8_t> hashBuf,
             llvm::ArrayRef<uint8_t> data,
             function_ref<void(uint8_t *dest, ArrayRef<uint8_t> arr)> hashFn) {
-  std::vector<ArrayRef<uint8_t>> chunks = split(data, 1024 * 1024);
-  const size_t hashesSize = chunks.size() * hashBuf.size();
-  std::unique_ptr<uint8_t[]> hashes(new uint8_t[hashesSize]);
+  constexpr size_t chunkSize = 1024 * 1024;
+  size_t numChunks = (data.size() + chunkSize - 1) / chunkSize;
+  SmallVector<uint8_t, 0> hashes(numChunks * hashBuf.size());
 
   // Compute hash values.
-  parallelFor(0, chunks.size(), [&](size_t i) {
-    hashFn(hashes.get() + i * hashBuf.size(), chunks[i]);
+  parallelFor(0, numChunks, [&](size_t i) {
+    hashFn(hashes.data() + i * hashBuf.size(),
+           data.slice(i * chunkSize,
+                      std::min(chunkSize, data.size() - i * chunkSize)));
   });
 
   // Write to the final output buffer.
-  hashFn(hashBuf.data(), ArrayRef(hashes.get(), hashesSize));
+  hashFn(hashBuf.data(), hashes);
 }
 
 template <class ELFT> void Writer<ELFT>::writeBuildId() {

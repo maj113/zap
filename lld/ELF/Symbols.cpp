@@ -45,7 +45,9 @@ template <typename T> struct AssertSymbol {
 
 // Returns a symbol for an error message.
 static std::string maybeDemangleSymbol(Ctx &ctx, StringRef symName) {
-  return ctx.arg.demangle ? demangle(symName.str()) : symName.str();
+  return ctx.arg.demangle
+             ? demangle(std::string_view(symName.data(), symName.size()))
+             : symName.str();
 }
 
 std::string elf::toStr(Ctx &ctx, const elf::Symbol &sym) {

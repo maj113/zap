@@ -243,7 +243,11 @@ public:
   MachineTypes getMachine() const;
 
   uint32_t getOutputOffset(uint32_t inputOffset) const;
-  ArrayRef<X64JumpRelaxation> getX64JumpRelaxations() const;
+  ArrayRef<X64JumpRelaxation> getX64JumpRelaxations() const {
+    if (!hasJumpRelaxations)
+      return {};
+    return findX64JumpRelaxations();
+  }
   void addX64JumpRelaxation(X64JumpRelaxation relaxation);
 
   // Defend against unsorted relocations. This may be overly conservative.
@@ -370,6 +374,9 @@ public:
   // The COMDAT selection if this is a COMDAT chunk.
   llvm::COFF::COMDATType selection = (llvm::COFF::COMDATType)0;
 
+  // Whether ctx.x64JumpRelaxations has an entry for this chunk.
+  bool hasJumpRelaxations = false;
+
   // A pointer pointing to a replacement for this chunk.
   // Initially it points to "this" object. If this chunk is merged
   // with other chunk by ICF, it points to another chunk,
@@ -379,6 +386,8 @@ public:
   void replace(SectionChunk *other);
 
 private:
+  ArrayRef<X64JumpRelaxation> findX64JumpRelaxations() const;
+
   SectionChunk *assocChildren = nullptr;
 
   // Used for ICF (Identical COMDAT Folding)
