@@ -775,17 +775,12 @@ readULEBKeyDataLength(const unsigned char *&P) {
 LocalDeclID LocalDeclID::get(ASTReader &Reader, ModuleFile &MF, DeclID Value) {
   LocalDeclID ID(Value);
 #ifndef NDEBUG
-  if (!MF.ModuleOffsetMap.empty())
-    Reader.ReadModuleOffsetMap(MF);
 
   unsigned ModuleFileIndex = ID.getModuleFileIndex();
   unsigned LocalDeclID = ID.getLocalDeclIndex();
 
-  assert(ModuleFileIndex <= MF.TransitiveImports.size());
-
-  ModuleFile *OwningModuleFile =
-      ModuleFileIndex == 0 ? &MF : MF.TransitiveImports[ModuleFileIndex - 1];
-  assert(OwningModuleFile);
+  assert(ModuleFileIndex == 0 && "a PCH refers only to itself");
+  ModuleFile *OwningModuleFile = &MF;
 
   unsigned LocalNumDecls = OwningModuleFile->LocalNumDecls;
 
@@ -2418,21 +2413,6 @@ std::string ASTReader::ResolveImportedPathAndAllocate(SmallString<0> &Buf,
   return ResolvedPath->str();
 }
 
-static bool isDiagnosedResult(ASTReader::ASTReadResult ARR, unsigned Caps) {
-  switch (ARR) {
-  case ASTReader::Failure: return true;
-  case ASTReader::Missing: return !(Caps & ASTReader::ARR_Missing);
-  case ASTReader::OutOfDate: return !(Caps & ASTReader::ARR_OutOfDate);
-  case ASTReader::VersionMismatch: return !(Caps & ASTReader::ARR_VersionMismatch);
-  case ASTReader::ConfigurationMismatch:
-    return !(Caps & ASTReader::ARR_ConfigurationMismatch);
-  case ASTReader::HadErrors: return true;
-  case ASTReader::Success: return false;
-  }
-
-  llvm_unreachable("unknown ASTReadResult");
-}
-
 ASTReader::ASTReadResult ASTReader::ReadOptionsBlock(
     BitstreamCursor &Stream, StringRef Filename,
     unsigned ClientLoadCapabilities, bool AllowCompatibleConfigurationMismatch,
@@ -2715,64 +2695,6 @@ ASTReader::ReadControlBlock(ModuleFile &F,
       break;
     }
 
-    case IMPORT: {
-      // Validate the AST before processing any imports (otherwise, untangling
-      // them can be error-prone and expensive).  A module will have a name and
-      // will already have been validated, but this catches the PCH case.
-      if (ASTReadResult Result = readUnhashedControlBlockOnce())
-        return Result;
-
-      unsigned Idx = 0;
-      // Read information about the AST file.
-      ModuleKind ImportedKind = (ModuleKind)Record[Idx++];
-
-      // The import location will be the local one for now; we will adjust
-      // all import locations of module imports after the global source
-      // location info are setup, in ReadAST.
-      auto [ImportLoc, ImportModuleFileIndex] =
-          ReadUntranslatedSourceLocation(Record[Idx++]);
-      // The import location must belong to the current module file itself.
-      assert(ImportModuleFileIndex == 0);
-
-      off_t StoredSize = (off_t)Record[Idx++];
-      time_t StoredModTime = (time_t)Record[Idx++];
-      unsigned FileNameKind = (unsigned)Record[Idx++];
-      std::string StoredFile = ReadPathBlob(StringRef(), Record, Idx, Blob);
-      ModuleFileName ImportedFile =
-          ModuleFileName::makeFromRaw(StoredFile, FileNameKind);
-
-      // If our client can't cope with us being out of date, we can't cope with
-      // our dependency being missing.
-      unsigned Capabilities = ClientLoadCapabilities;
-      if ((ClientLoadCapabilities & ARR_OutOfDate) == 0)
-        Capabilities &= ~ARR_Missing;
-
-      // Load the AST file.
-      auto Result = ReadASTCore(ImportedFile, ImportedKind, ImportLoc, &F,
-                                Loaded, StoredSize, StoredModTime,
-                                Capabilities);
-
-      // If we diagnosed a problem, produce a backtrace.
-      bool recompilingFinalized =
-          Result == OutOfDate && (Capabilities & ARR_OutOfDate) &&
-          getModuleManager().getModuleCache().isPCMFinal(F.FileName);
-      if (isDiagnosedResult(Result, Capabilities) || recompilingFinalized)
-        Diag(diag::note_module_file_imported_by)
-            << F.FileName << !F.ModuleName.empty() << F.ModuleName;
-
-      switch (Result) {
-      case Failure: return Failure;
-        // If we have to ignore the dependency, we'll have to ignore this too.
-      case Missing:
-      case OutOfDate: return OutOfDate;
-      case VersionMismatch: return VersionMismatch;
-      case ConfigurationMismatch: return ConfigurationMismatch;
-      case HadErrors: return HadErrors;
-      case Success: break;
-      }
-      break;
-    }
-
     case ORIGINAL_FILE:
       F.OriginalSourceFileID = FileID::get(Record[0]);
       F.ActualOriginalSourceFileName = std::string(Blob);
@@ -2904,7 +2826,6 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
       case STATISTICS:
       case PP_COUNTER_VALUE:
       case SOURCE_LOCATION_OFFSETS:
-      case MODULE_OFFSET_MAP:
       case SOURCE_MANAGER_LINE_TABLE:
       case HEADER_SEARCH_TABLE:
       case MACRO_OFFSET:
@@ -3164,10 +3085,6 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
       break;
     }
 
-    case MODULE_OFFSET_MAP:
-      F.ModuleOffsetMap = Blob;
-      break;
-
     case SOURCE_MANAGER_LINE_TABLE:
       ParseLineTable(F, Record);
       break;
@@ -3398,38 +3315,6 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
     }
 
     }
-  }
-}
-
-void ASTReader::ReadModuleOffsetMap(ModuleFile &F) const {
-  assert(!F.ModuleOffsetMap.empty() && "no module offset map to read");
-
-  // Additional remapping information.
-  const unsigned char *Data = (const unsigned char*)F.ModuleOffsetMap.data();
-  const unsigned char *DataEnd = Data + F.ModuleOffsetMap.size();
-  F.ModuleOffsetMap = StringRef();
-
-  auto &ImportedModuleVector = F.TransitiveImports;
-  assert(ImportedModuleVector.empty());
-
-  while (Data < DataEnd) {
-    using namespace llvm::support;
-    ++Data; // The module kind: always a PCH.
-    uint16_t Len = endian::readNext<uint16_t, llvm::endianness::little>(Data);
-    StringRef Name = StringRef((const char*)Data, Len);
-    Data += Len;
-    ModuleFile *OM =
-        ModuleMgr.lookupByFileName(ModuleFileName::makeExplicit(Name));
-    if (!OM)
-      OM = ModuleMgr.lookupByFileName(ModuleFileName::makeInMemory(Name));
-    if (!OM) {
-      std::string Msg = "refers to unknown module, cannot find ";
-      Msg.append(std::string(Name));
-      Error(Msg);
-      return;
-    }
-
-    ImportedModuleVector.push_back(OM);
   }
 }
 
@@ -4110,7 +3995,6 @@ bool ASTReader::readASTFileControlBlock(
 
   bool NeedsInputFiles = Listener.needsInputFileVisitation();
   bool NeedsSystemInputFiles = Listener.needsSystemInputFileVisitation();
-  bool NeedsImports = Listener.needsImportVisitation();
   BitstreamCursor InputFilesCursor;
   uint64_t InputFilesOffsetBase = 0;
 
@@ -4262,28 +4146,6 @@ bool ASTReader::readASTFileControlBlock(
         if (!shouldContinue)
           break;
       }
-      break;
-    }
-
-    case IMPORT: {
-      if (!NeedsImports)
-        break;
-
-      unsigned Idx = 0;
-      // Read information about the AST file.
-
-      // Skip Kind
-      Idx++;
-
-      // Skip ImportLoc
-      Idx++;
-
-      // Skip Size, ModTime and file name kind.
-      Idx += 1 + 1 + 1;
-
-      StringRef FilenameStr = ReadStringBlob(Record, Idx, Blob);
-      auto Filename = ResolveImportedPath(PathBuf, FilenameStr, StringRef());
-      Listener.visitImport(StringRef(), *Filename);
       break;
     }
 
@@ -5322,8 +5184,6 @@ serialization::TypeID ASTReader::getGlobalTypeID(ModuleFile &F,
   if (isPredefinedType(LocalID))
     return LocalID;
 
-  if (!F.ModuleOffsetMap.empty())
-    ReadModuleOffsetMap(F);
 
   unsigned ModuleFileIndex = getModuleFileIndexForTypeID(LocalID);
   LocalID &= llvm::maskTrailingOnes<TypeID>(32);
@@ -5331,9 +5191,8 @@ serialization::TypeID ASTReader::getGlobalTypeID(ModuleFile &F,
   if (ModuleFileIndex == 0)
     LocalID -= NUM_PREDEF_TYPE_IDS << Qualifiers::FastWidth;
 
-  ModuleFile &MF =
-      ModuleFileIndex ? *F.TransitiveImports[ModuleFileIndex - 1] : F;
-  ModuleFileIndex = MF.Index + 1;
+  assert(ModuleFileIndex == 0 && "a PCH refers only to itself");
+  ModuleFileIndex = F.Index + 1;
   return ((uint64_t)ModuleFileIndex << 32) | LocalID;
 }
 
@@ -5535,18 +5394,12 @@ GlobalDeclID ASTReader::getGlobalDeclID(ModuleFile &F,
   unsigned OwningModuleFileIndex = LocalID.getModuleFileIndex();
   DeclID ID = LocalID.getLocalDeclIndex();
 
-  if (!F.ModuleOffsetMap.empty())
-    ReadModuleOffsetMap(F);
 
-  ModuleFile *OwningModuleFile =
-      OwningModuleFileIndex == 0
-          ? &F
-          : F.TransitiveImports[OwningModuleFileIndex - 1];
+  assert(OwningModuleFileIndex == 0 && "a PCH refers only to itself");
+  (void)OwningModuleFileIndex;
+  ID -= NUM_PREDEF_DECL_IDS;
 
-  if (OwningModuleFileIndex == 0)
-    ID -= NUM_PREDEF_DECL_IDS;
-
-  uint64_t NewModuleFileIndex = OwningModuleFile->Index + 1;
+  uint64_t NewModuleFileIndex = F.Index + 1;
   return GlobalDeclID(NewModuleFileIndex, ID);
 }
 
@@ -5734,8 +5587,6 @@ LocalDeclID ASTReader::mapGlobalIDToModuleFileGlobalID(ModuleFile &M,
   if (GlobalID < NUM_PREDEF_DECL_IDS)
     return LocalDeclID::get(*this, M, GlobalID.getRawValue());
 
-  if (!M.ModuleOffsetMap.empty())
-    ReadModuleOffsetMap(M);
 
   ModuleFile *Owner = getOwningModuleFile(GlobalID);
   DeclID ID = GlobalID.getLocalDeclIndex();
@@ -5745,17 +5596,8 @@ LocalDeclID ASTReader::mapGlobalIDToModuleFileGlobalID(ModuleFile &M,
     return LocalDeclID::get(*this, M, ID);
   }
 
-  uint64_t OrignalModuleFileIndex = 0;
-  for (unsigned I = 0; I < M.TransitiveImports.size(); I++)
-    if (M.TransitiveImports[I] == Owner) {
-      OrignalModuleFileIndex = I + 1;
-      break;
-    }
-
-  if (!OrignalModuleFileIndex)
-    return LocalDeclID();
-
-  return LocalDeclID::get(*this, M, OrignalModuleFileIndex, ID);
+  // A PCH refers only to itself.
+  return LocalDeclID();
 }
 
 GlobalDeclID ASTReader::ReadDeclID(ModuleFile &F, const RecordDataImpl &Record,
@@ -6690,19 +6532,11 @@ IdentifierID ASTReader::getGlobalIdentifierID(ModuleFile &M, uint64_t LocalID) {
   if (LocalID < NUM_PREDEF_IDENT_IDS)
     return LocalID;
 
-  if (!M.ModuleOffsetMap.empty())
-    ReadModuleOffsetMap(M);
 
-  unsigned ModuleFileIndex = LocalID >> 32;
-  LocalID &= llvm::maskTrailingOnes<IdentifierID>(32);
-  ModuleFile *MF =
-      ModuleFileIndex ? M.TransitiveImports[ModuleFileIndex - 1] : &M;
-  assert(MF && "malformed identifier ID encoding?");
+  assert((LocalID >> 32) == 0 && "a PCH refers only to itself");
+  LocalID -= NUM_PREDEF_IDENT_IDS;
 
-  if (!ModuleFileIndex)
-    LocalID -= NUM_PREDEF_IDENT_IDS;
-
-  return ((IdentifierID)(MF->Index + 1) << 32) | LocalID;
+  return ((IdentifierID)(M.Index + 1) << 32) | LocalID;
 }
 
 std::pair<ModuleFile *, unsigned>
@@ -6746,21 +6580,11 @@ MacroID ASTReader::getGlobalMacroID(ModuleFile &M, MacroID LocalID) {
   if (LocalID < NUM_PREDEF_MACRO_IDS)
     return LocalID;
 
-  if (!M.ModuleOffsetMap.empty())
-    ReadModuleOffsetMap(M);
 
-  unsigned ModuleFileIndex = LocalID >> 32;
-  LocalID &= llvm::maskTrailingOnes<MacroID>(32);
-  ModuleFile *MF =
-      ModuleFileIndex ? M.TransitiveImports[ModuleFileIndex - 1] : &M;
-  assert(MF && "malformed identifier ID encoding?");
+  assert((LocalID >> 32) == 0 && "a PCH refers only to itself");
+  LocalID -= NUM_PREDEF_MACRO_IDS;
 
-  if (!ModuleFileIndex) {
-    assert(LocalID >= NUM_PREDEF_MACRO_IDS);
-    LocalID -= NUM_PREDEF_MACRO_IDS;
-  }
-
-  return (static_cast<MacroID>(MF->Index + 1) << 32) | LocalID;
+  return (static_cast<MacroID>(M.Index + 1) << 32) | LocalID;
 }
 
 ModuleFile *ASTReader::getLocalModuleFile(ModuleFile &M, unsigned ID) const {
