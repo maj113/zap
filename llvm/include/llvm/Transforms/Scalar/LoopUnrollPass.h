@@ -11,7 +11,6 @@
 
 #include "llvm/Analysis/LoopAnalysisManager.h"
 #include "llvm/IR/PassManager.h"
-#include <optional>
 
 namespace llvm {
 
@@ -49,25 +48,13 @@ public:
                                  LPMUpdater &U);
 };
 
-/// A set of parameters used to control various transforms performed by the
-/// LoopUnroll pass. Each of the boolean parameters can be set to:
-///      true - enabling the transformation.
-///      false - disabling the transformation.
-///      None - relying on a global default.
+/// The parameters of the LoopUnroll pass. Partial, runtime and upper-bound
+/// unrolling, peeling and the full-unroll limit always follow the target's
+/// preferences: the pipeline never overrides them.
 ///
 /// There is also OptLevel parameter, which is used for additional loop unroll
 /// tuning.
-///
-/// Intended use is to create a default object, modify parameters with
-/// additional setters and then pass it to LoopUnrollPass.
-///
 struct LoopUnrollOptions {
-  std::optional<bool> AllowPartial;
-  std::optional<bool> AllowPeeling;
-  std::optional<bool> AllowRuntime;
-  std::optional<bool> AllowUpperBound;
-  std::optional<bool> AllowProfileBasedPeeling;
-  std::optional<unsigned> FullUnrollMaxCount;
   int OptLevel;
 
   /// If false, use a cost model to determine whether unrolling of a loop is
@@ -79,10 +66,6 @@ struct LoopUnrollOptions {
   /// of the currently processed loops, which removes one entry at a time from
   /// the internal SCEV records. For large loops, the former is faster.
   const bool ForgetSCEV;
-
-  /// If true, consider calls as inline candidates and defer unrolling so that
-  /// LTO post-link inlining can consider them first.
-  bool PrepareForLTO = false;
 
   LoopUnrollOptions(int OptLevel = 2, bool OnlyWhenForced = false,
                     bool ForgetSCEV = false)
