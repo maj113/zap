@@ -35,7 +35,6 @@ namespace clang {
 class FileEntry;
 class FileManager;
 class InMemoryModuleCache;
-class PCHContainerReader;
 
 namespace serialization {
 
@@ -114,9 +113,6 @@ class ModuleManager {
   /// Cache of PCM files.
   InMemoryModuleCache &ModCache;
 
-  /// Knows how to unwrap module containers.
-  const PCHContainerReader &PCHContainerRdr;
-
   /// The visitation order.
   SmallVector<ModuleFile *, 4> VisitOrder;
 
@@ -160,8 +156,7 @@ public:
       SmallVectorImpl<std::unique_ptr<ModuleFile>>::reverse_iterator>;
   using ModuleOffset = std::pair<uint32_t, StringRef>;
 
-  ModuleManager(FileManager &FileMgr, InMemoryModuleCache &ModCache,
-                const PCHContainerReader &PCHContainerRdr);
+  ModuleManager(FileManager &FileMgr, InMemoryModuleCache &ModCache);
 
   /// Forward iterator to traverse all loaded modules.
   ModuleIterator begin() { return Chain.begin(); }
