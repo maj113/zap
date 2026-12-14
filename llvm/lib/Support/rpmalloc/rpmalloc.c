@@ -56,16 +56,8 @@
 
 #if __has_builtin(__builtin_assume)
 #define rpmalloc_assume(cond) __builtin_assume(cond)
-#elif defined(__GNUC__)
-#define rpmalloc_assume(cond)                                                  \
-  do {                                                                         \
-    if (!__builtin_expect(cond, 0))                                            \
-      __builtin_unreachable();                                                 \
-  } while (0)
-#elif defined(_MSC_VER)
-#define rpmalloc_assume(cond) __assume(cond)
 #else
-#define rpmalloc_assume(cond) 0
+#define rpmalloc_assume(cond) __assume(cond)
 #endif
 
 #ifndef HEAP_ARRAY_SIZE
@@ -91,14 +83,6 @@
 #ifndef ENABLE_ASSERTS
 //! Enable asserts
 #define ENABLE_ASSERTS 0
-#endif
-#ifndef ENABLE_OVERRIDE
-//! Override standard library malloc/free and new/delete entry points
-#define ENABLE_OVERRIDE 0
-#endif
-#ifndef ENABLE_PRELOAD
-//! Support preloading
-#define ENABLE_PRELOAD 0
 #endif
 #ifndef DISABLE_UNMAP
 //! Disable unmapping memory pages (also enables unlimited cache)
@@ -143,19 +127,10 @@
 #define ENABLE_ADAPTIVE_THREAD_CACHE 0
 #endif
 
-#if defined(_WIN32) || defined(__WIN32__) || defined(_WIN64)
-#define PLATFORM_WINDOWS 1
-#define PLATFORM_POSIX 0
-#else
-#define PLATFORM_WINDOWS 0
-#define PLATFORM_POSIX 1
-#endif
-
 /// Platform and arch specifics
 #ifndef FORCEINLINE
 #define FORCEINLINE inline __attribute__((__always_inline__))
 #endif
-#if PLATFORM_WINDOWS
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -163,40 +138,14 @@
 #if ENABLE_VALIDATE_ARGS
 #include <intsafe.h>
 #endif
-#else
-#include <stdio.h>
-#include <stdlib.h>
-#include <time.h>
-#include <unistd.h>
-#if defined(__linux__) || defined(__ANDROID__)
-#include <sys/prctl.h>
-#if !defined(PR_SET_VMA)
-#define PR_SET_VMA 0x53564d41
-#define PR_SET_VMA_ANON_NAME 0
-#endif
-#endif
-#if defined(__HAIKU__) || defined(__TINYC__)
-#include <pthread.h>
-#endif
-#endif
 
 #include <errno.h>
 #include <stdint.h>
 #include <string.h>
 
-#if defined(_WIN32) && (!defined(BUILD_DYNAMIC_LINK) || !BUILD_DYNAMIC_LINK)
 #include <fibersapi.h>
 static DWORD fls_key;
-#endif
 
-#if PLATFORM_POSIX
-#include <sched.h>
-#include <sys/mman.h>
-#define PROT_MAX(f) 0
-#ifndef MAP_UNINITIALIZED
-#define MAP_UNINITIALIZED 0
-#endif
-#endif
 #include <errno.h>
 
 #if ENABLE_ASSERTS
@@ -757,18 +706,9 @@ static int32_t _huge_pages_peak;
 //////
 
 //! Current thread heap
-#if ((defined(__APPLE__) || defined(__HAIKU__)) && ENABLE_PRELOAD) ||          \
-    defined(__TINYC__)
-static pthread_key_t _memory_thread_heap;
-#else
-#ifdef _MSC_VER
 #define _Thread_local __declspec(thread)
 #define TLS_MODEL
-#else
-#define TLS_MODEL __attribute__((tls_model("initial-exec")))
-#endif
 static _Thread_local heap_t *_memory_thread_heap TLS_MODEL;
-#endif
 
 static inline heap_t *get_thread_heap_raw(void) {
   return _memory_thread_heap;
@@ -777,37 +717,20 @@ static inline heap_t *get_thread_heap_raw(void) {
 //! Get the current thread heap
 static inline heap_t *get_thread_heap(void) {
   heap_t *heap = get_thread_heap_raw();
-#if ENABLE_PRELOAD
   if (EXPECTED(heap != 0))
     return heap;
   rpmalloc_initialize();
   return get_thread_heap_raw();
-#else
-  return heap;
-#endif
 }
 
 //! Fast thread ID
 static inline uintptr_t get_thread_id(void) {
-#if defined(_WIN32)
   return (uintptr_t)((void *)NtCurrentTeb());
-#elif (defined(__GNUC__) || defined(__clang__)) && !defined(__CYGWIN__)
-  uintptr_t tid;
-  __asm__("movq %%fs:0, %0" : "=r"(tid) : :);
-  return tid;
-#else
-#error This platform needs implementation of get_thread_id()
-#endif
 }
 
 //! Set the current thread heap
 static void set_thread_heap(heap_t *heap) {
-#if ((defined(__APPLE__) || defined(__HAIKU__)) && ENABLE_PRELOAD) ||          \
-    defined(__TINYC__)
-  pthread_setspecific(_memory_thread_heap, heap);
-#else
   _memory_thread_heap = heap;
-#endif
   if (heap)
     heap->owner_thread = get_thread_id();
 }
@@ -820,14 +743,8 @@ void rpmalloc_set_main_thread(void) {
 }
 
 static void _rpmalloc_spin(void) {
-#if defined(_MSC_VER)
   _mm_pause();
-#else
-  __asm__ volatile("pause" ::: "memory");
-#endif
 }
-
-#if defined(_WIN32) && (!defined(BUILD_DYNAMIC_LINK) || !BUILD_DYNAMIC_LINK)
 
 // Exported by ntdll.dll: whether the process is ending (ExitProcess has begun).
 __declspec(dllimport) BOOLEAN NTAPI RtlDllShutdownInProgress(void);
@@ -852,7 +769,6 @@ static void NTAPI RPMallocTlsOnThreadExit(PVOID module, DWORD reason,
   }
 }
 
-#ifdef _WIN64
 #pragma comment(linker, "/INCLUDE:_tls_used")
 #pragma comment(linker, "/INCLUDE:rpmalloc_tls_thread_exit_callback")
 
@@ -867,29 +783,15 @@ const PIMAGE_TLS_CALLBACK rpmalloc_tls_thread_exit_callback =
 
 // Reset const section
 #pragma const_seg()
-#else // _WIN64
-#pragma comment(linker, "/INCLUDE:__tls_used")
-#pragma comment(linker, "/INCLUDE:_rpmalloc_tls_thread_exit_callback")
-
-#pragma data_seg(".CRT$XLY")
-
-PIMAGE_TLS_CALLBACK rpmalloc_tls_thread_exit_callback = RPMallocTlsOnThreadExit;
-
-// Reset data section
-#pragma data_seg()
-#endif // _WIN64
 
 static void NTAPI _rpmalloc_thread_destructor(void *value) {
-#if ENABLE_OVERRIDE
   // If this is called on main thread it means rpmalloc_finalize
   // has not been called and shutdown is forced (through _exit) or unclean
   if (get_thread_id() == _rpmalloc_main_thread_id)
     return;
-#endif
   if (value)
     rpmalloc_thread_finalize(1);
 }
-#endif
 
 ////////////
 ///
@@ -898,19 +800,8 @@ static void NTAPI _rpmalloc_thread_destructor(void *value) {
 //////
 
 static void _rpmalloc_set_name(void *address, size_t size) {
-#if defined(__linux__) || defined(__ANDROID__)
-  const char *name = _memory_huge_pages ? _memory_config.huge_page_name
-                                        : _memory_config.page_name;
-  if (address == MAP_FAILED || !name)
-    return;
-  // If the kernel does not support CONFIG_ANON_VMA_NAME or if the call fails
-  // (e.g. invalid name) it is a no-op basically.
-  (void)prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, (uintptr_t)address, size,
-              (uintptr_t)name);
-#else
   (void)sizeof(size);
   (void)sizeof(address);
-#endif
 }
 
 //! Map more virtual memory
@@ -957,7 +848,6 @@ static void *_rpmalloc_mmap_os(size_t size, size_t *offset) {
                        ? _memory_span_size
                        : 0;
   rpmalloc_assert(size >= _memory_page_size, "Invalid mmap size");
-#if PLATFORM_WINDOWS
   // Ok to MEM_COMMIT - according to MSDN, "actual physical pages are not
   // allocated unless/until the virtual addresses are actually accessed"
   void *ptr = VirtualAlloc(0, size + padding,
@@ -973,50 +863,6 @@ static void *_rpmalloc_mmap_os(size_t size, size_t *offset) {
     }
     return 0;
   }
-#else
-  int flags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_UNINITIALIZED;
-#if defined(MAP_HUGETLB)
-  void *ptr = mmap(0, size + padding,
-                   PROT_READ | PROT_WRITE | PROT_MAX(PROT_READ | PROT_WRITE),
-                   (_memory_huge_pages ? MAP_HUGETLB : 0) | flags, -1, 0);
-#if defined(MADV_HUGEPAGE)
-  // In some configurations, huge pages allocations might fail thus
-  // we fallback to normal allocations and promote the region as transparent
-  // huge page
-  if ((ptr == MAP_FAILED || !ptr) && _memory_huge_pages) {
-    ptr = mmap(0, size + padding, PROT_READ | PROT_WRITE, flags, -1, 0);
-    if (ptr && ptr != MAP_FAILED) {
-      int prm = madvise(ptr, size + padding, MADV_HUGEPAGE);
-      (void)prm;
-      rpmalloc_assert((prm == 0), "Failed to promote the page to THP");
-    }
-  }
-#endif
-  _rpmalloc_set_name(ptr, size + padding);
-#elif defined(MAP_ALIGNED)
-  const size_t align =
-      (sizeof(size_t) * 8) - (size_t)(__builtin_clzl(size - 1));
-  void *ptr =
-      mmap(0, size + padding, PROT_READ | PROT_WRITE,
-           (_memory_huge_pages ? MAP_ALIGNED(align) : 0) | flags, -1, 0);
-#elif defined(MAP_ALIGN)
-  caddr_t base = (_memory_huge_pages ? (caddr_t)(4 << 20) : 0);
-  void *ptr = mmap(base, size + padding, PROT_READ | PROT_WRITE,
-                   (_memory_huge_pages ? MAP_ALIGN : 0) | flags, -1, 0);
-#else
-  void *ptr = mmap(0, size + padding, PROT_READ | PROT_WRITE, flags, -1, 0);
-#endif
-  if ((ptr == MAP_FAILED) || !ptr) {
-    if (_memory_config.map_fail_callback) {
-      if (_memory_config.map_fail_callback(size + padding))
-        return _rpmalloc_mmap_os(size, offset);
-    } else if (errno != ENOMEM) {
-      rpmalloc_assert((ptr != MAP_FAILED) && ptr,
-                      "Failed to map virtual memory block");
-    }
-    return 0;
-  }
-#endif
   _rpmalloc_stat_add(&_mapped_pages_os,
                      (int32_t)((size + padding) >> _memory_page_size_shift));
   if (padding) {
@@ -1051,36 +897,10 @@ static void _rpmalloc_unmap_os(void *address, size_t size, size_t offset,
     }
   }
 #if !DISABLE_UNMAP
-#if PLATFORM_WINDOWS
   if (!VirtualFree(address, release ? 0 : size,
                    release ? MEM_RELEASE : MEM_DECOMMIT)) {
     rpmalloc_assert(0, "Failed to unmap virtual memory block");
   }
-#else
-  if (release) {
-    if (munmap(address, release)) {
-      rpmalloc_assert(0, "Failed to unmap virtual memory block");
-    }
-  } else {
-#if defined(MADV_FREE_REUSABLE)
-    int ret;
-    while ((ret = madvise(address, size, MADV_FREE_REUSABLE)) == -1 &&
-           (errno == EAGAIN))
-      errno = 0;
-    if ((ret == -1) && (errno != 0)) {
-#elif defined(MADV_DONTNEED)
-    if (madvise(address, size, MADV_DONTNEED)) {
-#elif defined(MADV_PAGEOUT)
-    if (madvise(address, size, MADV_PAGEOUT)) {
-#elif defined(MADV_FREE)
-    if (madvise(address, size, MADV_FREE)) {
-#else
-    if (posix_madvise(address, size, POSIX_MADV_DONTNEED)) {
-#endif
-      rpmalloc_assert(0, "Failed to madvise virtual memory block as free");
-    }
-  }
-#endif
 #endif
   if (release)
     _rpmalloc_stat_sub(&_mapped_pages_os, release >> _memory_page_size_shift);
@@ -2978,14 +2798,10 @@ int rpmalloc_initialize_config(const rpmalloc_config_t *config) {
     _memory_config.memory_unmap = _rpmalloc_unmap_os;
   }
 
-#if PLATFORM_WINDOWS
   SYSTEM_INFO system_info;
   memset(&system_info, 0, sizeof(system_info));
   GetSystemInfo(&system_info);
   _memory_map_granularity = system_info.dwAllocationGranularity;
-#else
-  _memory_map_granularity = (size_t)sysconf(_SC_PAGESIZE);
-#endif
 
 #if RPMALLOC_CONFIGURABLE
   _memory_page_size = _memory_config.page_size;
@@ -2994,31 +2810,7 @@ int rpmalloc_initialize_config(const rpmalloc_config_t *config) {
 #endif
   _memory_huge_pages = 0;
   if (!_memory_page_size) {
-#if PLATFORM_WINDOWS
     _memory_page_size = system_info.dwPageSize;
-#else
-    _memory_page_size = _memory_map_granularity;
-    if (_memory_config.enable_huge_pages) {
-#if defined(__linux__)
-      size_t huge_page_size = 0;
-      FILE *meminfo = fopen("/proc/meminfo", "r");
-      if (meminfo) {
-        char line[128];
-        while (!huge_page_size && fgets(line, sizeof(line) - 1, meminfo)) {
-          line[sizeof(line) - 1] = 0;
-          if (strstr(line, "Hugepagesize:"))
-            huge_page_size = (size_t)strtol(line + 13, 0, 10) * 1024;
-        }
-        fclose(meminfo);
-      }
-      if (huge_page_size) {
-        _memory_huge_pages = 1;
-        _memory_page_size = huge_page_size;
-        _memory_map_granularity = huge_page_size;
-      }
-#endif
-    }
-#endif
   } else {
     if (_memory_config.enable_huge_pages)
       _memory_huge_pages = 1;
@@ -3079,14 +2871,7 @@ int rpmalloc_initialize_config(const rpmalloc_config_t *config) {
   _memory_config.span_map_count = _memory_span_map_count;
   _memory_config.enable_huge_pages = _memory_huge_pages;
 
-#if ((defined(__APPLE__) || defined(__HAIKU__)) && ENABLE_PRELOAD) ||          \
-    defined(__TINYC__)
-  if (pthread_key_create(&_memory_thread_heap, _rpmalloc_heap_release_raw_fc))
-    return -1;
-#endif
-#if defined(_WIN32) && (!defined(BUILD_DYNAMIC_LINK) || !BUILD_DYNAMIC_LINK)
   fls_key = FlsAlloc(&_rpmalloc_thread_destructor);
-#endif
 
   // Setup all small and medium size classes
   size_t iclass = 0;
@@ -3168,10 +2953,8 @@ void rpmalloc_finalize(void) {
     _rpmalloc_global_cache_finalize(&_memory_span_cache[iclass]);
 #endif
 
-#if defined(_WIN32) && (!defined(BUILD_DYNAMIC_LINK) || !BUILD_DYNAMIC_LINK)
   FlsFree(fls_key);
   fls_key = 0;
-#endif
 #if ENABLE_STATISTICS
   // If you hit these asserts you probably have memory leaks (perhaps global
   // scope data doing dynamic allocations) or double frees in your code
@@ -3190,9 +2973,7 @@ extern inline void rpmalloc_thread_initialize(void) {
     if (heap) {
       _rpmalloc_stat_inc(&_memory_active_heaps);
       set_thread_heap(heap);
-#if defined(_WIN32) && (!defined(BUILD_DYNAMIC_LINK) || !BUILD_DYNAMIC_LINK)
       FlsSetValue(fls_key, heap);
-#endif
     }
   }
 }
@@ -3203,9 +2984,7 @@ void rpmalloc_thread_finalize(int release_caches) {
   if (heap)
     _rpmalloc_heap_release_raw(heap, release_caches);
   set_thread_heap(0);
-#if defined(_WIN32) && (!defined(BUILD_DYNAMIC_LINK) || !BUILD_DYNAMIC_LINK)
   FlsSetValue(fls_key, 0);
-#endif
 }
 
 int rpmalloc_is_thread_initialized(void) {
@@ -3232,19 +3011,11 @@ extern inline void rpfree(void *ptr) { _rpmalloc_deallocate(ptr); }
 extern inline RPMALLOC_ALLOCATOR void *rpcalloc(size_t num, size_t size) {
   size_t total;
 #if ENABLE_VALIDATE_ARGS
-#if PLATFORM_WINDOWS
   int err = SizeTMult(num, size, &total);
   if ((err != S_OK) || (total >= MAX_ALLOC_SIZE)) {
     errno = EINVAL;
     return 0;
   }
-#else
-  int err = __builtin_umull_overflow(num, size, &total);
-  if (err || (total >= MAX_ALLOC_SIZE)) {
-    errno = EINVAL;
-    return 0;
-  }
-#endif
 #else
   total = num * size;
 #endif
@@ -3289,19 +3060,11 @@ extern inline RPMALLOC_ALLOCATOR void *
 rpaligned_calloc(size_t alignment, size_t num, size_t size) {
   size_t total;
 #if ENABLE_VALIDATE_ARGS
-#if PLATFORM_WINDOWS
   int err = SizeTMult(num, size, &total);
   if ((err != S_OK) || (total >= MAX_ALLOC_SIZE)) {
     errno = EINVAL;
     return 0;
   }
-#else
-  int err = __builtin_umull_overflow(num, size, &total);
-  if (err || (total >= MAX_ALLOC_SIZE)) {
-    errno = EINVAL;
-    return 0;
-  }
-#endif
 #else
   total = num * size;
 #endif
@@ -3671,19 +3434,11 @@ rpmalloc_heap_aligned_calloc(rpmalloc_heap_t *heap, size_t alignment,
                              size_t num, size_t size) {
   size_t total;
 #if ENABLE_VALIDATE_ARGS
-#if PLATFORM_WINDOWS
   int err = SizeTMult(num, size, &total);
   if ((err != S_OK) || (total >= MAX_ALLOC_SIZE)) {
     errno = EINVAL;
     return 0;
   }
-#else
-  int err = __builtin_umull_overflow(num, size, &total);
-  if (err || (total >= MAX_ALLOC_SIZE)) {
-    errno = EINVAL;
-    return 0;
-  }
-#endif
 #else
   total = num * size;
 #endif
@@ -3819,10 +3574,6 @@ extern inline rpmalloc_heap_t *rpmalloc_get_heap_for_ptr(void *ptr) {
 
 #endif
 
-#if ENABLE_PRELOAD || ENABLE_OVERRIDE
-
 #include "malloc.c"
-
-#endif
 
 void rpmalloc_linker_reference(void) { (void)sizeof(_rpmalloc_initialized); }
