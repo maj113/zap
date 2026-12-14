@@ -1554,9 +1554,19 @@ static int64_t input_time(const char* path) {
         if (l->entries[2 * i] == h) return (int64_t)l->entries[2 * i + 1];
     return 0;
 }
+/* A command wrote into the directory of path, maybe files it does not name (tablegen's split sections, which
+   an output includes): the next query there lists the directory again. */
+static void relist(const char* path) {
+    if (!find_char(path, '/')) return;
+    char *lower = lowercase(dup(path)), *name;
+    Listing* l = listing_of(path, lower, &name);
+    l->filled = false;
+    l->count = 0;
+}
 #else
 static void list_directories() {}
 static int64_t input_time(const char* path) { return file_time(path); }
+static void relist(const char*) {}
 #endif
 static int64_t node_time(Node* n) {
     if (!n->stated) {
@@ -2854,6 +2864,7 @@ static void release(Edge* e, bool wrote) {
     for (Node* o : e->outputs) {
         o->stated = o->stated && !wrote;
         o->fresh = o->fresh || wrote;
+        if (wrote && !e->compile) relist(o->path); /* a compile writes only its object and depfile */
         for (Edge* c : o->consumers)
             if (c->needed && --c->pending == 0) ready.push(c);
     }
