@@ -24,75 +24,49 @@ class Module;
 class OptimizationRemark;
 class OptimizationRemarkEmitter;
 
-// Each entry represents an inline driver.
-enum class InlinePass : int {
-  AlwaysInliner,
-  CGSCCInliner,
-  EarlyInliner,
-};
-
-/// Provides context on when an inline advisor is constructed in the pipeline
-/// (e.g., link phase, inline driver).
-struct InlineContext {
-  ThinOrFullLTOPhase LTOPhase;
-
-  InlinePass Pass;
-};
-
-
 class InlineAdvisor;
-/// Capture state between an inlining decision having had been made, and
-/// its impact being observable. When collecting model training data, this
-/// allows recording features/decisions/partial reward data sets.
-///
-/// Derivations of this type are expected to be tightly coupled with their
-/// InliningAdvisors. The base type implements the minimal contractual
-/// obligations.
+
+/// The inliner's recommendation for one call site, held by the inliner while
+/// it acts on it: a mandatory decision (the always-inline attribute, or the
+/// mandatory-only inliner) or a cost-based one.
 class InlineAdvice {
 public:
+  /// A mandatory decision.
   LLVM_ABI InlineAdvice(InlineAdvisor *Advisor, CallBase &CB,
                         OptimizationRemarkEmitter &ORE,
-                        bool IsInliningRecommended);
+                        bool IsInliningMandatory);
+  /// A cost-based decision: inlining is recommended when \p OIC is set.
+  LLVM_ABI InlineAdvice(InlineAdvisor *Advisor, CallBase &CB,
+                        std::optional<InlineCost> OIC,
+                        OptimizationRemarkEmitter &ORE);
 
   InlineAdvice(InlineAdvice &&) = delete;
   InlineAdvice(const InlineAdvice &) = delete;
-  virtual ~InlineAdvice() {
+  ~InlineAdvice() {
     assert(Recorded && "InlineAdvice should have been informed of the "
                        "inliner's decision in all cases");
   }
 
-  /// Exactly one of the record* APIs must be called. Implementers may extend
-  /// behavior by implementing the corresponding record*Impl.
+  /// Exactly one of the record* APIs must be called.
   ///
-  /// Call after inlining succeeded, and did not result in deleting the callee.
+  /// Call after inlining succeeded, whether or not the callee became
+  /// delete-able.
   LLVM_ABI void recordInlining();
 
-  /// Call after inlining succeeded, and results in the callee being
-  /// delete-able, meaning, it has no more users, and will be cleaned up
-  /// subsequently.
-  LLVM_ABI void recordInliningWithCalleeDeleted();
-
   /// Call after the decision for a call site was to not inline.
-  void recordUnsuccessfulInlining(const InlineResult &Result) {
-    markRecorded();
-    recordUnsuccessfulInliningImpl(Result);
-  }
+  LLVM_ABI void recordUnsuccessfulInlining(const InlineResult &Result);
 
   /// Call to indicate inlining was not attempted.
   void recordUnattemptedInlining() {
     markRecorded();
-    recordUnattemptedInliningImpl();
+    assert((!Mandatory || !IsInliningRecommended) &&
+           "Expected to attempt inlining");
   }
 
   /// Get the inlining recommendation.
   bool isInliningRecommended() const { return IsInliningRecommended; }
 
-protected:
-  virtual void recordInliningImpl() {}
-  virtual void recordInliningWithCalleeDeletedImpl() {}
-  virtual void recordUnsuccessfulInliningImpl(const InlineResult &Result) {}
-  virtual void recordUnattemptedInliningImpl() {}
-
+private:
   InlineAdvisor *const Advisor;
   /// Caller and Callee are pre-inlining.
   Function *const Caller;
@@ -105,8 +79,10 @@ protected:
   const BasicBlock *const Block;
   OptimizationRemarkEmitter &ORE;
   const bool IsInliningRecommended;
+  const bool Mandatory;
+  /// The cost of a recommended cost-based decision.
+  const std::optional<InlineCost> OIC;
 
-private:
   void markRecorded() {
     assert(!Recorded && "Recording should happen exactly once");
     Recorded = true;
@@ -115,66 +91,24 @@ private:
   bool Recorded = false;
 };
 
-class LLVM_ABI DefaultInlineAdvice : public InlineAdvice {
+/// Gives the inliner its advice: the mandatory decision, or the cost-based one
+/// from the inline parameters.
+class InlineAdvisor {
 public:
-  DefaultInlineAdvice(InlineAdvisor *Advisor, CallBase &CB,
-                      std::optional<InlineCost> OIC,
-                      OptimizationRemarkEmitter &ORE, bool EmitRemarks = true)
-      : InlineAdvice(Advisor, CB, ORE, OIC.has_value()), OIC(OIC),
-        EmitRemarks(EmitRemarks) {}
-
-private:
-  void recordUnsuccessfulInliningImpl(const InlineResult &Result) override;
-  void recordInliningWithCalleeDeletedImpl() override;
-  void recordInliningImpl() override;
-
-private:
-  std::optional<InlineCost> OIC;
-  bool EmitRemarks;
-};
-
-/// Interface for deciding whether to inline a call site or not.
-class LLVM_ABI InlineAdvisor {
-public:
+  InlineAdvisor(FunctionAnalysisManager &FAM, InlineParams Params)
+      : FAM(FAM), Params(Params) {}
   InlineAdvisor(InlineAdvisor &&) = delete;
-  virtual ~InlineAdvisor();
 
   /// Get an InlineAdvice containing a recommendation on whether to
   /// inline or not. \p CB is assumed to be a direct call. \p FAM is assumed to
   /// be up-to-date wrt previous inlining decisions. \p MandatoryOnly indicates
   /// only mandatory (always-inline) call sites should be recommended - this
   /// allows the InlineAdvisor track such inlininings.
-  /// Returns:
-  /// - An InlineAdvice with the inlining recommendation.
-  /// - Null when no recommendation is made (https://reviews.llvm.org/D110658).
-  /// TODO: Consider removing the Null return scenario by incorporating the
-  /// SampleProfile inliner into an InlineAdvisor
-  std::unique_ptr<InlineAdvice> getAdvice(CallBase &CB,
-                                          bool MandatoryOnly = false);
-
-  /// This must be called when the Inliner pass is entered, to allow the
-  /// InlineAdvisor update internal state, as result of function passes run
-  /// between Inliner pass runs (for the same module).
-  virtual void onPassEntry(LazyCallGraph::SCC *SCC = nullptr) {}
-
-  /// This must be called when the Inliner pass is exited, as function passes
-  /// may be run subsequently. This allows an implementation of InlineAdvisor
-  /// to prepare for a partial update, based on the optional SCC.
-  virtual void onPassExit(LazyCallGraph::SCC *SCC = nullptr) {}
+  LLVM_ABI InlineAdvice getAdvice(CallBase &CB, bool MandatoryOnly = false);
 
   const char *getAnnotatedInlinePassName() const { return "inline"; }
 
-protected:
-  InlineAdvisor(Module &M, FunctionAnalysisManager &FAM,
-                std::optional<InlineContext> IC = std::nullopt);
-  virtual std::unique_ptr<InlineAdvice> getAdviceImpl(CallBase &CB) = 0;
-  virtual std::unique_ptr<InlineAdvice> getMandatoryAdvice(CallBase &CB,
-                                                           bool Advice);
-
-  Module &M;
-  FunctionAnalysisManager &FAM;
-  const std::optional<InlineContext> IC;
-
+private:
   enum class MandatoryInliningKind { NotMandatory, Always, Never };
 
   static MandatoryInliningKind getMandatoryKind(CallBase &CB,
@@ -183,27 +117,10 @@ protected:
 
   OptimizationRemarkEmitter &getCallerORE(CallBase &CB);
 
-private:
-  friend class InlineAdvice;
+  FunctionAnalysisManager &FAM;
+  const InlineParams Params;
 };
 
-/// The default (manual heuristics) implementation of the InlineAdvisor. This
-/// implementation does not need to keep state between inliner pass runs, and is
-/// reusable as-is for inliner pass test scenarios, as well as for regular use.
-class LLVM_ABI DefaultInlineAdvisor : public InlineAdvisor {
-public:
-  DefaultInlineAdvisor(Module &M, FunctionAnalysisManager &FAM,
-                       InlineParams Params, InlineContext IC)
-      : InlineAdvisor(M, FAM, IC), Params(Params) {}
-
-private:
-  std::unique_ptr<InlineAdvice> getAdviceImpl(CallBase &CB) override;
-
-  InlineParams Params;
-};
-
-/// The InlineAdvisorAnalysis is a module pass because the InlineAdvisor
-/// needs to capture state right before inlining commences over a module.
 class InlineAdvisorAnalysis : public AnalysisInfoMixin<InlineAdvisorAnalysis> {
 public:
   LLVM_ABI static AnalysisKey Key;
@@ -217,7 +134,7 @@ public:
       auto PAC = PA.getChecker<InlineAdvisorAnalysis>();
       return !PAC.preservedWhenStateless();
     }
-    LLVM_ABI bool tryCreate(InlineParams Params, InlineContext IC);
+    LLVM_ABI void tryCreate(InlineParams Params);
     InlineAdvisor *getAdvisor() const { return Advisor.get(); }
 
   private:

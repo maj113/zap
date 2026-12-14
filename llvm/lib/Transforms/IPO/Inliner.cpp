@@ -15,7 +15,6 @@
 #include "llvm/Transforms/IPO/Inliner.h"
 #include "llvm/ADT/PriorityWorklist.h"
 #include "llvm/ADT/STLExtras.h"
-#include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
@@ -64,33 +63,6 @@ static constexpr int IntraSCCCostMultiplier = 2;
 
 static constexpr unsigned InlinerForwardingScanLimit = 16;
 
-InlineAdvisor &
-InlinerPass::getAdvisor(const ModuleAnalysisManagerCGSCCProxy::Result &MAM,
-                        FunctionAnalysisManager &FAM, Module &M) {
-  if (OwnedAdvisor)
-    return *OwnedAdvisor;
-
-  auto *IAA = MAM.getCachedResult<InlineAdvisorAnalysis>(M);
-  if (!IAA) {
-    // It should still be possible to run the inliner as a stand-alone SCC pass,
-    // for test scenarios. In that case, we default to the
-    // DefaultInlineAdvisor, which doesn't need to keep state between SCC pass
-    // runs. It also uses just the default InlineParams.
-    // In this case, we need to use the provided FAM, which is valid for the
-    // duration of the inliner pass, and thus the lifetime of the owned advisor.
-    // The one we would get from the MAM can be invalidated as a result of the
-    // inliner's activity.
-    OwnedAdvisor = std::make_unique<DefaultInlineAdvisor>(
-        M, FAM, getInlineParams(M.getContext()),
-        InlineContext{LTOPhase, InlinePass::CGSCCInliner});
-    return *OwnedAdvisor;
-  }
-  assert(IAA->getAdvisor() &&
-         "Expected a present InlineAdvisorAnalysis also have an "
-         "InlineAdvisor initialized");
-  return *IAA->getAdvisor();
-}
-
 void makeFunctionBodyUnreachable(Function &F) {
   F.dropAllReferences();
   for (BasicBlock &BB : make_early_inc_range(F))
@@ -114,8 +86,11 @@ PreservedAnalyses InlinerPass::run(LazyCallGraph::SCC &InitialC,
       AM.getResult<FunctionAnalysisManagerCGSCCProxy>(InitialC, CG)
           .getManager();
 
-  InlineAdvisor &Advisor = getAdvisor(MAMProxy, FAM, M);
-  Advisor.onPassEntry(&InitialC);
+  // The wrapper pass creates the advisor before it runs the inliner.
+  auto *IAA = MAMProxy.getCachedResult<InlineAdvisorAnalysis>(M);
+  assert(IAA && IAA->getAdvisor() &&
+         "Expected the InlineAdvisorAnalysis to have an InlineAdvisor");
+  InlineAdvisor &Advisor = *IAA->getAdvisor();
 
   // We use a single common worklist for calls across the entire SCC. We
   // process these in-order and append new calls introduced during inlining to
@@ -173,8 +148,6 @@ PreservedAnalyses InlinerPass::run(LazyCallGraph::SCC &InitialC,
 
   // Capture updatable variable for the current SCC.
   auto *C = &InitialC;
-
-  llvm::scope_exit AdvisorOnExit([&] { Advisor.onPassExit(C); });
 
   if (Calls.empty())
     return PreservedAnalyses::all();
@@ -254,15 +227,11 @@ PreservedAnalyses InlinerPass::run(LazyCallGraph::SCC &InitialC,
         }
       }
 
-      std::unique_ptr<InlineAdvice> Advice =
-          Advisor.getAdvice(*CB, OnlyMandatory);
+      InlineAdvice Advice = Advisor.getAdvice(*CB, OnlyMandatory);
 
       // Check whether we want to inline this callsite.
-      if (!Advice)
-        continue;
-
-      if (!Advice->isInliningRecommended()) {
-        Advice->recordUnattemptedInlining();
+      if (!Advice.isInliningRecommended()) {
+        Advice.recordUnattemptedInlining();
         continue;
       }
 
@@ -295,7 +264,7 @@ PreservedAnalyses InlinerPass::run(LazyCallGraph::SCC &InitialC,
           TrackInlineHistory, nullptr,
           &FAM.getResult<OptimizationRemarkEmitterAnalysis>(*CB->getCaller()));
       if (!IR.isSuccess()) {
-        Advice->recordUnsuccessfulInlining(IR);
+        Advice.recordUnsuccessfulInlining(IR);
         continue;
       }
       // TODO: Shouldn't we be invalidating all analyses on F here?
@@ -361,7 +330,7 @@ PreservedAnalyses InlinerPass::run(LazyCallGraph::SCC &InitialC,
 
           // Report inlining decision BEFORE deleting function contents, so we
           // can still access e.g. the DebugLoc
-          Advice->recordInliningWithCalleeDeleted();
+          Advice.recordInlining();
           // Clear the body and queue the function itself for call graph
           // updating when we finish inlining.
           makeFunctionBodyUnreachable(Callee);
@@ -374,7 +343,7 @@ PreservedAnalyses InlinerPass::run(LazyCallGraph::SCC &InitialC,
         }
       }
       if (!CalleeWasDeleted)
-        Advice->recordInlining();
+        Advice.recordInlining();
     }
 
     // Back the call index up by one to put us in a good position to go around
@@ -477,9 +446,8 @@ PreservedAnalyses InlinerPass::run(LazyCallGraph::SCC &InitialC,
 
 ModuleInlinerWrapperPass::ModuleInlinerWrapperPass(InlineParams Params,
                                                    bool MandatoryFirst,
-                                                   InlineContext IC,
                                                    unsigned MaxDevirtIterations)
-    : Params(Params), IC(IC), MaxDevirtIterations(MaxDevirtIterations) {
+    : Params(Params), MaxDevirtIterations(MaxDevirtIterations) {
   // Run the inliner first. The theory is that we are walking bottom-up and so
   // the callees have already been fully optimized, and we want to inline them
   // into the callers so that our optimizations can reflect that.
@@ -491,7 +459,7 @@ ModuleInlinerWrapperPass::ModuleInlinerWrapperPass(InlineParams Params,
 PreservedAnalyses ModuleInlinerWrapperPass::run(Module &M,
                                                 ModuleAnalysisManager &MAM) {
   auto &IAA = MAM.getResult<InlineAdvisorAnalysis>(M);
-  IAA.tryCreate(Params, IC);
+  IAA.tryCreate(Params);
 
   // We wrap the CGSCC pipeline in a devirtualization repeater. This will try
   // to detect when we devirtualize indirect calls and iterate the SCC passes

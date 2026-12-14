@@ -34,9 +34,7 @@ namespace llvm {
 /// passes be composed to achieve the same end result.
 class InlinerPass : public OptionalPassInfoMixin<InlinerPass> {
 public:
-  InlinerPass(bool OnlyMandatory = false,
-              ThinOrFullLTOPhase LTOPhase = ThinOrFullLTOPhase::None)
-      : OnlyMandatory(OnlyMandatory), LTOPhase(LTOPhase) {}
+  InlinerPass(bool OnlyMandatory = false) : OnlyMandatory(OnlyMandatory) {}
   InlinerPass(InlinerPass &&Arg) = default;
 
   LLVM_ABI PreservedAnalyses run(LazyCallGraph::SCC &C,
@@ -48,11 +46,7 @@ public:
                 function_ref<StringRef(StringRef)> MapClassName2PassName);
 
 private:
-  InlineAdvisor &getAdvisor(const ModuleAnalysisManagerCGSCCProxy::Result &MAM,
-                            FunctionAnalysisManager &FAM, Module &M);
-  std::unique_ptr<InlineAdvisor> OwnedAdvisor;
   const bool OnlyMandatory;
-  const ThinOrFullLTOPhase LTOPhase;
 };
 
 /// Module pass, wrapping the inliner pass. This works in conjunction with the
@@ -65,7 +59,6 @@ class ModuleInlinerWrapperPass
 public:
   LLVM_ABI ModuleInlinerWrapperPass(InlineParams Params,
                                     bool MandatoryFirst = true,
-                                    InlineContext IC = {},
                                     unsigned MaxDevirtIterations = 0);
   ModuleInlinerWrapperPass(ModuleInlinerWrapperPass &&Arg) = default;
 
@@ -91,7 +84,6 @@ public:
 
 private:
   const InlineParams Params;
-  const InlineContext IC;
   const unsigned MaxDevirtIterations;
   // TODO: Clean this up so we only have one ModulePassManager.
   CGSCCPassManager PM;

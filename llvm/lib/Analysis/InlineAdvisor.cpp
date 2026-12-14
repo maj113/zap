@@ -33,27 +33,10 @@ using namespace llvm;
 // to inline a function A into B, we analyze the callers of B in order to see
 // if those would be more profitable and blocked inline steps.
 
-namespace {
-using namespace llvm::ore;
-class MandatoryInlineAdvice : public InlineAdvice {
-public:
-  MandatoryInlineAdvice(InlineAdvisor *Advisor, CallBase &CB,
-                        OptimizationRemarkEmitter &ORE,
-                        bool IsInliningMandatory)
-      : InlineAdvice(Advisor, CB, ORE, IsInliningMandatory) {}
-
-private:
-  void recordInliningWithCalleeDeletedImpl() override { recordInliningImpl(); }
-
-  void recordInliningImpl() override {
-    if (IsInliningRecommended)
-      emitInlinedInto(ORE, DLoc, Block, *Callee, *Caller, IsInliningRecommended,
-                      [&](OptimizationRemark &Remark) {
-                        Remark << ": always inline attribute";
-                      });
-  }
-
-  void recordUnsuccessfulInliningImpl(const InlineResult &Result) override {
+void InlineAdvice::recordUnsuccessfulInlining(const InlineResult &Result) {
+  using namespace ore;
+  markRecorded();
+  if (Mandatory) {
     if (IsInliningRecommended)
       ORE.emit([&]() {
         return OptimizationRemarkMissed(Advisor->getAnnotatedInlinePassName(),
@@ -62,17 +45,8 @@ private:
                << NV("Caller", Caller)
                << "': " << NV("Reason", Result.getFailureReason());
       });
+    return;
   }
-
-  void recordUnattemptedInliningImpl() override {
-    assert(!IsInliningRecommended && "Expected to attempt inlining");
-  }
-};
-} // namespace
-
-void DefaultInlineAdvice::recordUnsuccessfulInliningImpl(
-    const InlineResult &Result) {
-  using namespace ore;
   ORE.emit([&]() {
     return OptimizationRemarkMissed(Advisor->getAnnotatedInlinePassName(),
                                     "NotInlined", DLoc, Block)
@@ -82,18 +56,19 @@ void DefaultInlineAdvice::recordUnsuccessfulInliningImpl(
   });
 }
 
-void DefaultInlineAdvice::recordInliningWithCalleeDeletedImpl() {
-  if (EmitRemarks)
-    emitInlinedIntoBasedOnCost(ORE, DLoc, Block, *Callee, *Caller, *OIC,
-                               /* ForProfileContext= */ false,
-                               Advisor->getAnnotatedInlinePassName());
-}
-
-void DefaultInlineAdvice::recordInliningImpl() {
-  if (EmitRemarks)
-    emitInlinedIntoBasedOnCost(ORE, DLoc, Block, *Callee, *Caller, *OIC,
-                               /* ForProfileContext= */ false,
-                               Advisor->getAnnotatedInlinePassName());
+void InlineAdvice::recordInlining() {
+  markRecorded();
+  if (Mandatory) {
+    if (IsInliningRecommended)
+      emitInlinedInto(ORE, DLoc, Block, *Callee, *Caller, IsInliningRecommended,
+                      [&](OptimizationRemark &Remark) {
+                        Remark << ": always inline attribute";
+                      });
+    return;
+  }
+  emitInlinedIntoBasedOnCost(ORE, DLoc, Block, *Callee, *Caller, *OIC,
+                             /* ForProfileContext= */ false,
+                             Advisor->getAnnotatedInlinePassName());
 }
 
 std::optional<llvm::InlineCost> static getDefaultInlineAdvice(
@@ -133,38 +108,25 @@ std::optional<llvm::InlineCost> static getDefaultInlineAdvice(
                             Params.EnableDeferral.value_or(false));
 }
 
-std::unique_ptr<InlineAdvice>
-DefaultInlineAdvisor::getAdviceImpl(CallBase &CB) {
-  auto OIC = getDefaultInlineAdvice(CB, FAM, Params);
-  return std::make_unique<DefaultInlineAdvice>(
-      this, CB, OIC,
-      FAM.getResult<OptimizationRemarkEmitterAnalysis>(*CB.getCaller()));
-}
-
 InlineAdvice::InlineAdvice(InlineAdvisor *Advisor, CallBase &CB,
                            OptimizationRemarkEmitter &ORE,
-                           bool IsInliningRecommended)
+                           bool IsInliningMandatory)
     : Advisor(Advisor), Caller(CB.getCaller()), Callee(CB.getCalledFunction()),
       DLoc(CB.getDebugLoc()), Block(CB.getParent()), ORE(ORE),
-      IsInliningRecommended(IsInliningRecommended) {}
+      IsInliningRecommended(IsInliningMandatory), Mandatory(true) {}
 
-void InlineAdvice::recordInlining() {
-  markRecorded();
-  recordInliningImpl();
-}
-
-void InlineAdvice::recordInliningWithCalleeDeleted() {
-  markRecorded();
-  recordInliningWithCalleeDeletedImpl();
-}
+InlineAdvice::InlineAdvice(InlineAdvisor *Advisor, CallBase &CB,
+                           std::optional<InlineCost> OIC,
+                           OptimizationRemarkEmitter &ORE)
+    : Advisor(Advisor), Caller(CB.getCaller()), Callee(CB.getCalledFunction()),
+      DLoc(CB.getDebugLoc()), Block(CB.getParent()), ORE(ORE),
+      IsInliningRecommended(OIC.has_value()), Mandatory(false), OIC(OIC) {}
 
 AnalysisKey InlineAdvisorAnalysis::Key;
 
-bool InlineAdvisorAnalysis::Result::tryCreate(InlineParams Params,
-                                              InlineContext IC) {
+void InlineAdvisorAnalysis::Result::tryCreate(InlineParams Params) {
   auto &FAM = MAM.getResult<FunctionAnalysisManagerModuleProxy>(M).getManager();
-  Advisor.reset(new DefaultInlineAdvisor(M, FAM, Params, IC));
-  return true;
+  Advisor.reset(new InlineAdvisor(FAM, Params));
 }
 
 /// Return true if inlining of CB can block the caller from being
@@ -388,18 +350,6 @@ void llvm::emitInlinedIntoBasedOnCost(
       PassName);
 }
 
-InlineAdvisor::InlineAdvisor(Module &M, FunctionAnalysisManager &FAM,
-                             std::optional<InlineContext> IC)
-    : M(M), FAM(FAM), IC(IC) {}
-
-InlineAdvisor::~InlineAdvisor() = default;
-
-std::unique_ptr<InlineAdvice> InlineAdvisor::getMandatoryAdvice(CallBase &CB,
-                                                                bool Advice) {
-  return std::make_unique<MandatoryInlineAdvice>(this, CB, getCallerORE(CB),
-                                                 Advice);
-}
-
 InlineAdvisor::MandatoryInliningKind
 InlineAdvisor::getMandatoryKind(CallBase &CB, FunctionAnalysisManager &FAM,
                                 OptimizationRemarkEmitter &ORE) {
@@ -423,14 +373,15 @@ InlineAdvisor::getMandatoryKind(CallBase &CB, FunctionAnalysisManager &FAM,
   return MandatoryInliningKind::NotMandatory;
 }
 
-std::unique_ptr<InlineAdvice> InlineAdvisor::getAdvice(CallBase &CB,
-                                                       bool MandatoryOnly) {
-  if (!MandatoryOnly)
-    return getAdviceImpl(CB);
+InlineAdvice InlineAdvisor::getAdvice(CallBase &CB, bool MandatoryOnly) {
+  if (!MandatoryOnly) {
+    std::optional<InlineCost> OIC = getDefaultInlineAdvice(CB, FAM, Params);
+    return InlineAdvice(this, CB, OIC, getCallerORE(CB));
+  }
   bool Advice = CB.getCaller() != CB.getCalledFunction() &&
                 MandatoryInliningKind::Always ==
                     getMandatoryKind(CB, FAM, getCallerORE(CB));
-  return getMandatoryAdvice(CB, Advice);
+  return InlineAdvice(this, CB, getCallerORE(CB), Advice);
 }
 
 OptimizationRemarkEmitter &InlineAdvisor::getCallerORE(CallBase &CB) {
