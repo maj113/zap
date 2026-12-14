@@ -86,7 +86,7 @@ Preprocessor::Preprocessor(const PreprocessorOptions &PPOpts,
       // As the language options may have not been loaded yet (when
       // deserializing an ASTUnit), adding keywords to the identifier table is
       // deferred to Preprocessor::Initialize().
-      Identifiers(IILookup), PragmaHandlers(new PragmaNamespace(StringRef())),
+      Identifiers(IILookup), PragmaHandlers(new (BP) PragmaNamespace(StringRef())),
       TUKind(TUKind), SkipMainFilePreamble(0, true) {
   OwnsHeaderSearch = OwnsHeaders;
 
