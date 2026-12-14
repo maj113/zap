@@ -236,6 +236,15 @@ LLVM_ABI bool enumerateRegistryKey(HANDLE Key, unsigned Index,
 LLVM_ABI bool queryRegistryValue(HANDLE Key, StringRef Name, DWORD &Type,
                                  SmallVectorImpl<char> &Data);
 
+/// Has Zap's abort call \p Handler (then end the process with code 3)
+/// instead of raising a fail-fast exception, as the C runtime's
+/// signal(SIGABRT, ...) with _set_abort_behavior(0, _CALL_REPORTFAULT);
+/// returns the handler set before (Startup.cpp, Entry.cpp).
+using AbortHandler = void (*)();
+LLVM_ABI AbortHandler setAbortHandler(AbortHandler Handler);
+
+/// Runs this thread's thread_local destructors (Startup.cpp).
+LLVM_ABI void runThreadDestructors();
 } // end namespace windows
 } // end namespace sys
 } // end namespace llvm.

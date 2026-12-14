@@ -32,6 +32,7 @@
 #include "llvm/MC/StringTableBuilder.h"
 #include "llvm/Support/CRC.h"
 #include "llvm/Support/Casting.h"
+#include "llvm/Support/Chrono.h"
 #include "llvm/Support/EndianStream.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/LEB128.h"
@@ -41,7 +42,6 @@
 #include <cassert>
 #include <cstdint>
 #include <cstring>
-#include <ctime>
 #include <memory>
 #include <string>
 #include <vector>
@@ -1060,7 +1060,7 @@ void WinCOFFWriter::recordRelocation(const MCFragment &F, const MCFixup &Fixup,
 }
 
 static std::time_t getTime() {
-  std::time_t Now = time(nullptr);
+  std::time_t Now = sys::currentTime();
   if (Now < 0 || !isUInt<32>(Now))
     return UINT32_MAX;
   return Now;

@@ -16,9 +16,9 @@
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/Format.h"
 #include "llvm/Support/FormatVariadic.h"
+#include "llvm/Support/MathFunctions.h"
 #include "llvm/Support/ThreadPool.h"
 
-#include <cmath>
 
 using namespace llvm;
 #define DEBUG_TYPE "balanced-partitioning"
@@ -75,7 +75,7 @@ BalancedPartitioning::BalancedPartitioning(
   // Pre-computing log2 values
   Log2Cache[0] = 0.0;
   for (unsigned I = 1; I < LOG_CACHE_SIZE; I++)
-    Log2Cache[I] = std::log2(I);
+    Log2Cache[I] = math::log2(double(I));
 }
 
 void BalancedPartitioning::run(std::vector<BPFunctionNode> &Nodes) const {
@@ -333,5 +333,5 @@ float BalancedPartitioning::logCost(unsigned X, unsigned Y) const {
 }
 
 float BalancedPartitioning::log2Cached(unsigned i) const {
-  return (i < LOG_CACHE_SIZE) ? Log2Cache[i] : std::log2(i);
+  return (i < LOG_CACHE_SIZE) ? Log2Cache[i] : math::log2(double(i));
 }

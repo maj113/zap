@@ -97,9 +97,10 @@ program clang CRT clang/tools/driver/ driver cc1_main cc1as_main ${generated}/cl
     llvm/resources/ windows:windows_version_resource.rc
     INCLUDES ${generated}/clang/tools/driver clang/tools/driver clang/include ${generated}/clang/include FLAGS
     linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables
-    x86_tables aarch64_tables clang_tables RESOURCE -DRC_FILE_VERSION=\"24.0.0git\" -DRC_INTERNAL_NAME=\"clang\"
+    x86_tables aarch64_tables clang_tables OBJECTS LLVMSupportEntry RESOURCE -DRC_FILE_VERSION=\"24.0.0git\"
+    -DRC_INTERNAL_NAME=\"clang\"
     -DRC_PRODUCT_NAME=\"clang\" -DRC_PRODUCT_VERSION=\"24.0.0git\" -DRC_VERSION_FIELD_1=24 -DRC_VERSION_FIELD_2=0
-    -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 LINK
+    -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 LINK windows:/NODEFAULTLIB
     linux:-Wl,-rpath,$ORIGIN/../lib:$ORIGIN/../lib/x86_64-unknown-linux-gnu: OUTPUT toolchain/bin/clang LIBS
     LLVMX86CodeGen LLVMX86AsmParser LLVMX86Desc LLVMX86Info LLVMAArch64CodeGen LLVMAArch64AsmParser LLVMAArch64Desc
     LLVMAArch64Info LLVMAArch64Utils LLVMAnalysis LLVMCodeGen LLVMCore LLVMipo LLVMAggressiveInstCombine

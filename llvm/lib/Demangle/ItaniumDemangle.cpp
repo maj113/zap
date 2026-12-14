@@ -25,6 +25,46 @@
 using namespace llvm;
 using namespace llvm::itanium_demangle;
 
+#ifdef _WIN32
+size_t itanium_demangle::formatHexDouble(double Value, char *Out) {
+  uint64_t Bits;
+  std::memcpy(&Bits, &Value, sizeof(Bits));
+  char *P = Out;
+  if (Bits >> 63)
+    *P++ = '-';
+  int Exponent = int(Bits >> 52 & 0x7FF);
+  uint64_t Mantissa = Bits & ((uint64_t(1) << 52) - 1);
+  if (Exponent == 0x7FF) {
+    const char *Text = !Mantissa                 ? "inf"
+                       : !(Mantissa >> 51)       ? "nan(snan)"
+                       : (Bits >> 63) && Mantissa == uint64_t(1) << 51
+                           ? "nan(ind)"
+                           : "nan";
+    while (*Text)
+      *P++ = *Text++;
+    return size_t(P - Out);
+  }
+  *P++ = '0';
+  *P++ = 'x';
+  *P++ = Exponent ? '1' : '0';
+  *P++ = '.';
+  for (int Shift = 48; Shift >= 0; Shift -= 4)
+    *P++ = "0123456789abcdef"[Mantissa >> Shift & 15];
+  *P++ = 'p';
+  int Binary = Exponent || Mantissa ? (Exponent ? Exponent : 1) - 1023 : 0;
+  *P++ = Binary < 0 ? '-' : '+';
+  unsigned Magnitude = unsigned(Binary < 0 ? -Binary : Binary);
+  char Digits[4];
+  int N = 0;
+  do
+    Digits[N++] = char('0' + Magnitude % 10);
+  while (Magnitude /= 10);
+  while (N)
+    *P++ = Digits[--N];
+  return size_t(P - Out);
+}
+#endif
+
 // <discriminator> := _ <non-negative number>      # when number < 10
 //                 := __ <non-negative number> _   # when number >= 10
 //  extension      := decimal-digit+               # at the end of string

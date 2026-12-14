@@ -36,6 +36,7 @@
 #include "llvm/Support/KnownBits.h"
 #include "llvm/Support/KnownFPClass.h"
 #include "llvm/Support/MathExtras.h"
+#include "llvm/Support/MathFunctions.h"
 #include "llvm/TargetParser/Triple.h"
 #include "llvm/Transforms/Utils/BuildLibCalls.h"
 #include "llvm/Transforms/Utils/Local.h"
@@ -2096,9 +2097,9 @@ Value *LibCallSimplifier::replacePowWithExp(CallInst *Pow, IRBuilderBase &B) {
 
     Value *Log = nullptr;
     if (Ty->isFloatTy())
-      Log = ConstantFP::get(Ty, std::log2(BaseF->convertToFloat()));
+      Log = ConstantFP::get(Ty, math::log2(BaseF->convertToFloat()));
     else if (Ty->isDoubleTy())
-      Log = ConstantFP::get(Ty, std::log2(BaseF->convertToDouble()));
+      Log = ConstantFP::get(Ty, math::log2(BaseF->convertToDouble()));
 
     if (Log) {
       Value *FMul = B.CreateFMul(Log, Expo, "mul");

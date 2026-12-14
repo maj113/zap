@@ -53,6 +53,7 @@
 #include "llvm/IR/ValueMap.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/GenericDomTree.h"
+#include "llvm/Support/MathFunctions.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Utils/Cloning.h"
@@ -607,7 +608,7 @@ static void fixProbContradiction(Loop *L, UnrollLoopOptions ULO,
     double B = IterCounts[1];
     double C = IterCounts[0] - FreqDesired;
     assert(A > 0 && "Expected iterations after last conditional latch");
-    double Prob = (-B + sqrt(B * B - 4 * A * C)) / (2 * A);
+    double Prob = (-B + math::sqrt(B * B - 4 * A * C)) / (2 * A);
     // If it computes an invalid Prob, FreqDesired is impossibly low or high.
     // Otherwise, Prob should produce nearly FreqDesired.
     assert((Prob < 0 || Prob > 1 ||

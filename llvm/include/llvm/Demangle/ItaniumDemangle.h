@@ -2599,6 +2599,12 @@ public:
 
 template <class Float> struct FloatData;
 
+#ifdef _WIN32
+/// \p Value as the Microsoft C runtime's printf("%a") writes it (long double
+/// is double there), into \p Out (24 bytes); returns its length.
+DEMANGLE_ABI size_t formatHexDouble(double Value, char *Out);
+#endif
+
 namespace float_literal_impl {
 constexpr Node::Kind getFloatLiteralKind(float *) {
   return Node::KFloatLiteral;
@@ -2645,8 +2651,13 @@ public:
       std::reverse(buf, e);
 #endif
       char num[FloatData<Float>::max_demangled_size] = {0};
+#ifdef _WIN32
+      OB += std::string_view(num, formatHexDouble(double(value), num));
+      OB += std::strchr(FloatData<Float>::spec, 'a') + 1; // f, L or nothing
+#else
       int n = snprintf(num, sizeof(num), FloatData<Float>::spec, value);
       OB += std::string_view(num, n);
+#endif
     }
   }
 };

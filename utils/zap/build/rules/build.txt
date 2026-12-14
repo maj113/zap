@@ -49,8 +49,9 @@ flags lto_thin:-flto=thin lto_full:-flto=full profile:-fprofile-instr-use=${out}
 # walked, and crash recovery unwinds again) and the release's section folding, without the branch relaxation (lld-link
 # refuses it with /DEBUG)
 flags trace:/clang:-ftime-trace trace:/clang:-ftime-trace-granularity=100 debuginfo:/Z7
-# The links (every program is CRT: the C runtime's entry): rpmalloc replaces the allocator (-INCLUDE:malloc), the
-# fork's code generation and lld's branch relaxation, a 10 MB stack
+# The links (every program is CRT: the entry mainCRTStartup, the shipped programs' from Entry.cpp, linked with
+# /NODEFAULTLIB, so no C runtime library is searched; the TableGen programs' the C runtime's): rpmalloc replaces the
+# allocator (-INCLUDE:malloc), the fork's code generation and lld's branch relaxation, a 10 MB stack
 link -INCLUDE:malloc /mllvm:-enable-ipra /mllvm:-x86-ipra-nocsr=false /mllvm:-x86-function-alignment=1
     /mllvm:-x86-internal-cc /mllvm:-align-loops=1 !debuginfo:/OPT:LLDBRANCHRELAX /INCREMENTAL:NO /subsystem:console
     /STACK:10000000 !lto_thin:!lto_full:/Brepro lto_thin:/opt:lldlto=3 lto_full:/opt:lldlto=3 lto_thin:/opt:lldltojobs=2
@@ -148,12 +149,14 @@ include clang.txt
 include lld.txt
 include multicall.txt
 # The precompiled headers, each shared by the libraries that include what it holds (Support's Runtime.cpp
-# defines the C library's memory and string functions, so it must not see their declarations in pch.h)
+# defines the C library's memory and string functions, so it must not see their declarations in pch.h, and
+# MathFunctions.cpp builds LLVM libc's math with libc's own headers)
 precompile LLVMSupport llvm/Support/pch.h TARGETS LLVMTargetParser LLVMOption LLVMBinaryFormat
     LLVMDebugInfoDWARFLowLevel LLVMBitstreamReader llvm-profdata LLVMCodeGenTypes LLVMDebugInfoDWARF
     LLVMDebugInfoCodeView LLVMTextAPI LLVMWindowsManifest LLVMWindowsDriver LLVMDebugInfoMSF LLVMDebugInfoPDB lld
     clangLex clangBasic clangOptions clangFrontendTool clangDriver clangEdit llvm-profdata-objects lld-objects
     EXCLUDE windows:debuginfo:llvm/lib/Support/CrashRecoveryContext llvm/lib/Support/Runtime
+    llvm/lib/Support/MathFunctions
 precompile LLVMMC llvm/MC/pch.h TARGETS LLVMMCParser LLVMX86Info LLVMX86Desc LLVMX86AsmParser LLVMAArch64Utils
     LLVMAArch64Info LLVMAArch64Desc LLVMAArch64AsmParser
 precompile LLVMTableGen llvm/TableGen/pch.h TARGETS LLVMTableGenBasic LLVMTableGenCommon llvm-min-tblgen llvm-tblgen
@@ -166,6 +169,10 @@ precompile LLVMAnalysis llvm/Analysis/pch.h TARGETS LLVMTransformUtils LLVMTarge
     LLVMCFGuard EXCLUDE llvm/lib/Analysis/ConstantFolding
 options windows:!selfhost:/fp:except windows:selfhost:-ftrapping-math linux:-ftrapping-math FILES
     llvm/lib/Analysis/ConstantFolding
+# MathFunctions.cpp: LLVM libc's math and CORE-MATH's erf, from their directories, with the floating-point exceptions
+# they raise for ConstantFolding
+options -I${source}/libc -I${source}/third-party/core-math windows:!selfhost:/fp:except windows:selfhost:-ftrapping-math
+    linux:-ftrapping-math FILES llvm/lib/Support/MathFunctions
 # --option debuginfo's unwind tables (config.h's LLVM_PE_NO_UNWIND_TABLES is 1 unless defined, so the source leaves
 # the PCH, built without the definition)
 options windows:debuginfo:-DLLVM_PE_NO_UNWIND_TABLES=0 FILES llvm/lib/Support/CrashRecoveryContext

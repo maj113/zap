@@ -32,6 +32,7 @@
 #include "SymbolTable.h"
 #include "Symbols.h"
 #include "Writer.h"
+#include "llvm/Support/Chrono.h"
 #include "llvm/Support/Parallel.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/raw_ostream.h"
@@ -55,10 +56,11 @@ static void writeFormattedTimestamp(raw_ostream &os, time_t tds) {
   constexpr const char *const months[12] = {"Jan", "Feb", "Mar", "Apr",
                                             "May", "Jun", "Jul", "Aug",
                                             "Sep", "Oct", "Nov", "Dec"};
-  tm *time = localtime(&tds);
-  os << format("%s %s %2d %02d:%02d:%02d %d", days[time->tm_wday],
-               months[time->tm_mon], time->tm_mday, time->tm_hour, time->tm_min,
-               time->tm_sec, time->tm_year + 1900);
+  tm time;
+  sys::localCalendarTime(tds, time);
+  os << format("%s %s %2d %02d:%02d:%02d %d", days[time.tm_wday],
+               months[time.tm_mon], time.tm_mday, time.tm_hour, time.tm_min,
+               time.tm_sec, time.tm_year + 1900);
 }
 
 static void sortUniqueSymbols(std::vector<Defined *> &syms,
