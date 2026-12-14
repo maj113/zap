@@ -12,7 +12,6 @@
 #include "llvm/ADT/Twine.h"
 #include "llvm/IR/DiagnosticInfo.h"
 #include "llvm/IR/DiagnosticPrinter.h"
-#include "llvm/Support/ManagedStatic.h"
 #include "llvm/Support/Process.h"
 #include "llvm/Support/raw_ostream.h"
 
@@ -74,11 +73,8 @@ void lld::exitLld(int val) {
       e.outputBuffer->discard();
   }
 
-  // Dealloc/destroy ManagedStatic variables before calling _exit().
-  // Ensures that the thread pool for the parallel algorithms is stopped to
-  // avoid intermittent crashes on Windows when exiting.
-  llvm_shutdown();
-
+  // The exit below terminates the process with its threads (TerminateProcess,
+  // _exit) and runs no destructors, so the thread pool is not stopped first.
   if (hasContext())
     lld::errorHandler().flushStreams();
 
@@ -89,8 +85,6 @@ void lld::exitLld(int val) {
   __llvm_profile_write_file();
 #endif
 
-  // Use _exit(), meaning no cleanup, since we want to avoid further crashes
-  // on shutdown.
   llvm::sys::Process::Exit(val, /*NoCleanup=*/true);
 }
 
