@@ -378,10 +378,14 @@ public:
 
   // Retrieve the qualifier and template keyword stored in either a underlying
   // DependentTemplateName or QualifiedTemplateName.
-  std::tuple<NestedNameSpecifier, bool> getQualifierAndTemplateKeyword() const;
+  struct QualifierAndTemplateKeyword {
+    NestedNameSpecifier Qualifier;
+    bool HasTemplateKeyword;
+  };
+  QualifierAndTemplateKeyword getQualifierAndTemplateKeyword() const;
 
   NestedNameSpecifier getQualifier() const {
-    return std::get<0>(getQualifierAndTemplateKeyword());
+    return getQualifierAndTemplateKeyword().Qualifier;
   }
 
   /// Retrieve the using shadow declaration through which the underlying

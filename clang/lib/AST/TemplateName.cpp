@@ -401,7 +401,7 @@ DependentTemplateName *TemplateName::getAsDependentTemplateName() const {
   return dyn_cast<DependentTemplateName *>(Storage);
 }
 
-std::tuple<NestedNameSpecifier, bool>
+TemplateName::QualifierAndTemplateKeyword
 TemplateName::getQualifierAndTemplateKeyword() const {
   TemplateName Cur = *this;
   do {
