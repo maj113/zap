@@ -3078,9 +3078,9 @@ SelectionDAG::getValidShiftAmountRange(SDValue V, const APInt &DemandedElts,
   return std::nullopt;
 }
 
-std::optional<unsigned>
-SelectionDAG::getValidShiftAmount(SDValue V, const APInt &DemandedElts,
-                                  unsigned Depth) const {
+unsigned SelectionDAG::getValidShiftAmount(SDValue V,
+                                           const APInt &DemandedElts,
+                                           unsigned Depth) const {
   assert((V.getOpcode() == ISD::SHL || V.getOpcode() == ISD::SRL ||
           V.getOpcode() == ISD::SRA) &&
          "Unknown shift node");
@@ -3088,43 +3088,42 @@ SelectionDAG::getValidShiftAmount(SDValue V, const APInt &DemandedElts,
           getValidShiftAmountRange(V, DemandedElts, Depth))
     if (const APInt *ShAmt = AmtRange->getSingleElement())
       return ShAmt->getZExtValue();
-  return std::nullopt;
+  return NoShiftAmount;
 }
 
-std::optional<unsigned>
-SelectionDAG::getValidShiftAmount(SDValue V, unsigned Depth) const {
+unsigned SelectionDAG::getValidShiftAmount(SDValue V, unsigned Depth) const {
   APInt DemandedElts = getDemandAllEltsMask(V);
   return getValidShiftAmount(V, DemandedElts, Depth);
 }
 
-std::optional<unsigned>
-SelectionDAG::getValidMinimumShiftAmount(SDValue V, const APInt &DemandedElts,
-                                         unsigned Depth) const {
+unsigned SelectionDAG::getValidMinimumShiftAmount(SDValue V,
+                                                  const APInt &DemandedElts,
+                                                  unsigned Depth) const {
   assert((V.getOpcode() == ISD::SHL || V.getOpcode() == ISD::SRL ||
           V.getOpcode() == ISD::SRA) &&
          "Unknown shift node");
   if (std::optional<ConstantRange> AmtRange =
           getValidShiftAmountRange(V, DemandedElts, Depth))
     return AmtRange->getUnsignedMin().getZExtValue();
-  return std::nullopt;
+  return NoShiftAmount;
 }
 
-std::optional<unsigned>
-SelectionDAG::getValidMinimumShiftAmount(SDValue V, unsigned Depth) const {
+unsigned SelectionDAG::getValidMinimumShiftAmount(SDValue V,
+                                                  unsigned Depth) const {
   APInt DemandedElts = getDemandAllEltsMask(V);
   return getValidMinimumShiftAmount(V, DemandedElts, Depth);
 }
 
-std::optional<unsigned>
-SelectionDAG::getValidMaximumShiftAmount(SDValue V, const APInt &DemandedElts,
-                                         unsigned Depth) const {
+unsigned SelectionDAG::getValidMaximumShiftAmount(SDValue V,
+                                                  const APInt &DemandedElts,
+                                                  unsigned Depth) const {
   assert((V.getOpcode() == ISD::SHL || V.getOpcode() == ISD::SRL ||
           V.getOpcode() == ISD::SRA) &&
          "Unknown shift node");
   if (std::optional<ConstantRange> AmtRange =
           getValidShiftAmountRange(V, DemandedElts, Depth))
     return AmtRange->getUnsignedMax().getZExtValue();
-  return std::nullopt;
+  return NoShiftAmount;
 }
 
 /// Determine which bits of Op are known to be either zero or one and return
@@ -3644,9 +3643,10 @@ KnownBits SelectionDAG::computeKnownBits(SDValue Op, const APInt &DemandedElts,
     Known = KnownBits::shl(Known, Known2, NUW, NSW, ShAmtNonZero);
 
     // Minimum shift low bits are known zero.
-    if (std::optional<unsigned> ShMinAmt =
-            getValidMinimumShiftAmount(Op, DemandedElts, Depth + 1))
-      Known.Zero.setLowBits(*ShMinAmt);
+    if (unsigned ShMinAmt =
+            getValidMinimumShiftAmount(Op, DemandedElts, Depth + 1);
+        ShMinAmt != NoShiftAmount)
+      Known.Zero.setLowBits(ShMinAmt);
     break;
   }
   case ISD::SRL:
@@ -3656,9 +3656,10 @@ KnownBits SelectionDAG::computeKnownBits(SDValue Op, const APInt &DemandedElts,
                             Op->getFlags().hasExact());
 
     // Minimum shift high bits are known zero.
-    if (std::optional<unsigned> ShMinAmt =
-            getValidMinimumShiftAmount(Op, DemandedElts, Depth + 1))
-      Known.Zero.setHighBits(*ShMinAmt);
+    if (unsigned ShMinAmt =
+            getValidMinimumShiftAmount(Op, DemandedElts, Depth + 1);
+        ShMinAmt != NoShiftAmount)
+      Known.Zero.setHighBits(ShMinAmt);
     break;
   case ISD::SRA:
     Known = computeKnownBits(Op.getOperand(0), DemandedElts, Depth + 1);
@@ -4927,9 +4928,10 @@ unsigned SelectionDAG::ComputeNumSignBits(SDValue Op, const APInt &DemandedElts,
   case ISD::SRA:
     Tmp = ComputeNumSignBits(Op.getOperand(0), DemandedElts, Depth + 1);
     // SRA X, C -> adds C sign bits.
-    if (std::optional<unsigned> ShAmt =
-            getValidMinimumShiftAmount(Op, DemandedElts, Depth + 1))
-      Tmp = std::min(Tmp + *ShAmt, VTBits);
+    if (unsigned ShAmt =
+            getValidMinimumShiftAmount(Op, DemandedElts, Depth + 1);
+        ShAmt != NoShiftAmount)
+      Tmp = std::min(Tmp + ShAmt, VTBits);
     return Tmp;
   case ISD::SHL:
     if (std::optional<ConstantRange> ShAmtRange =
@@ -5903,7 +5905,8 @@ bool SelectionDAG::canCreateUndefOrPoison(SDValue Op, const APInt &DemandedElts,
     // If the max shift amount isn't in range, then the shift can
     // create poison.
     return includesPoison(Kind) &&
-           !getValidMaximumShiftAmount(Op, DemandedElts, Depth + 1);
+           getValidMaximumShiftAmount(Op, DemandedElts, Depth + 1) ==
+               NoShiftAmount;
 
   case ISD::CTTZ_ZERO_POISON:
   case ISD::CTLZ_ZERO_POISON:

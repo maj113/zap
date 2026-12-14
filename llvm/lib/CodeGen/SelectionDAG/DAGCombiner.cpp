@@ -17745,10 +17745,11 @@ SDValue DAGCombiner::visitTRUNCATE(SDNode *N) {
     // Check for cases where we shift down an upper element before truncation.
     int EltOffset = 0;
     if (Src.getOpcode() == ISD::SRL && Src.getOperand(0)->hasOneUse()) {
-      if (auto ShAmt = DAG.getValidShiftAmount(Src)) {
-        if ((*ShAmt % TrTy.getSizeInBits()) == 0) {
+      if (unsigned ShAmt = DAG.getValidShiftAmount(Src);
+          ShAmt != SelectionDAG::NoShiftAmount) {
+        if ((ShAmt % TrTy.getSizeInBits()) == 0) {
           Src = Src.getOperand(0);
-          EltOffset = *ShAmt / TrTy.getSizeInBits();
+          EltOffset = ShAmt / TrTy.getSizeInBits();
         }
       }
     }

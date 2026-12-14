@@ -955,10 +955,10 @@ SDValue TargetLowering::SimplifyMultipleUseDemandedBits(
   case ISD::SHL: {
     // If we are only demanding sign bits then we can use the shift source
     // directly.
-    if (std::optional<unsigned> MaxSA =
-            DAG.getValidMaximumShiftAmount(Op, DemandedElts, Depth + 1)) {
+    if (unsigned ShAmt =
+            DAG.getValidMaximumShiftAmount(Op, DemandedElts, Depth + 1);
+        ShAmt != SelectionDAG::NoShiftAmount) {
       SDValue Op0 = Op.getOperand(0);
-      unsigned ShAmt = *MaxSA;
       unsigned NumSignBits =
           DAG.ComputeNumSignBits(Op0, DemandedElts, Depth + 1);
       unsigned UpperDemandedBits = BitWidth - DemandedBits.countr_zero();
@@ -970,10 +970,10 @@ SDValue TargetLowering::SimplifyMultipleUseDemandedBits(
   case ISD::SRL: {
     // If we are only demanding sign bits then we can use the shift source
     // directly.
-    if (std::optional<unsigned> MaxSA =
-            DAG.getValidMaximumShiftAmount(Op, DemandedElts, Depth + 1)) {
+    if (unsigned ShAmt =
+            DAG.getValidMaximumShiftAmount(Op, DemandedElts, Depth + 1);
+        ShAmt != SelectionDAG::NoShiftAmount) {
       SDValue Op0 = Op.getOperand(0);
-      unsigned ShAmt = *MaxSA;
       // Must already be signbits in DemandedBits bounds, and can't demand any
       // shifted in zeroes.
       if (DemandedBits.countl_zero() >= ShAmt) {
@@ -2081,9 +2081,9 @@ bool TargetLowering::SimplifyDemandedBits(
     SDValue Op1 = Op.getOperand(1);
     EVT ShiftVT = Op1.getValueType();
 
-    if (std::optional<unsigned> KnownSA =
-            TLO.DAG.getValidShiftAmount(Op, DemandedElts, Depth + 1)) {
-      unsigned ShAmt = *KnownSA;
+    if (unsigned ShAmt =
+            TLO.DAG.getValidShiftAmount(Op, DemandedElts, Depth + 1);
+        ShAmt != SelectionDAG::NoShiftAmount) {
       if (ShAmt == 0)
         return TLO.CombineTo(Op, Op0);
 
@@ -2093,9 +2093,9 @@ bool TargetLowering::SimplifyDemandedBits(
       // TODO - support non-uniform vector amounts.
       if (Op0.getOpcode() == ISD::SRL) {
         if (!DemandedBits.intersects(APInt::getLowBitsSet(BitWidth, ShAmt))) {
-          if (std::optional<unsigned> InnerSA =
-                  TLO.DAG.getValidShiftAmount(Op0, DemandedElts, Depth + 2)) {
-            unsigned C1 = *InnerSA;
+          if (unsigned C1 =
+                  TLO.DAG.getValidShiftAmount(Op0, DemandedElts, Depth + 2);
+              C1 != SelectionDAG::NoShiftAmount) {
             unsigned Opc = ISD::SHL;
             int Diff = ShAmt - C1;
             if (Diff < 0) {
@@ -2133,9 +2133,9 @@ bool TargetLowering::SimplifyDemandedBits(
         // TODO - support non-uniform vector amounts.
         if (InnerOp.getOpcode() == ISD::SRL && Op0.hasOneUse() &&
             InnerOp.hasOneUse()) {
-          if (std::optional<unsigned> SA2 = TLO.DAG.getValidShiftAmount(
-                  InnerOp, DemandedElts, Depth + 2)) {
-            unsigned InnerShAmt = *SA2;
+          if (unsigned InnerShAmt = TLO.DAG.getValidShiftAmount(
+                  InnerOp, DemandedElts, Depth + 2);
+              InnerShAmt != SelectionDAG::NoShiftAmount) {
             if (InnerShAmt < ShAmt && InnerShAmt < InnerBits &&
                 DemandedBits.getActiveBits() <=
                     (InnerBits - InnerShAmt + ShAmt) &&
@@ -2250,9 +2250,9 @@ bool TargetLowering::SimplifyDemandedBits(
 
     // If we are only demanding sign bits then we can use the shift source
     // directly.
-    if (std::optional<unsigned> MaxSA =
-            TLO.DAG.getValidMaximumShiftAmount(Op, DemandedElts, Depth + 1)) {
-      unsigned ShAmt = *MaxSA;
+    if (unsigned ShAmt =
+            TLO.DAG.getValidMaximumShiftAmount(Op, DemandedElts, Depth + 1);
+        ShAmt != SelectionDAG::NoShiftAmount) {
       unsigned NumSignBits =
           TLO.DAG.ComputeNumSignBits(Op0, DemandedElts, Depth + 1);
       unsigned UpperDemandedBits = BitWidth - DemandedBits.countr_zero();
@@ -2266,9 +2266,9 @@ bool TargetLowering::SimplifyDemandedBits(
     SDValue Op1 = Op.getOperand(1);
     EVT ShiftVT = Op1.getValueType();
 
-    if (std::optional<unsigned> KnownSA =
-            TLO.DAG.getValidShiftAmount(Op, DemandedElts, Depth + 1)) {
-      unsigned ShAmt = *KnownSA;
+    if (unsigned ShAmt =
+            TLO.DAG.getValidShiftAmount(Op, DemandedElts, Depth + 1);
+        ShAmt != SelectionDAG::NoShiftAmount) {
       if (ShAmt == 0)
         return TLO.CombineTo(Op, Op0);
 
@@ -2278,9 +2278,9 @@ bool TargetLowering::SimplifyDemandedBits(
       // TODO - support non-uniform vector amounts.
       if (Op0.getOpcode() == ISD::SHL) {
         if (!DemandedBits.intersects(APInt::getHighBitsSet(BitWidth, ShAmt))) {
-          if (std::optional<unsigned> InnerSA =
-                  TLO.DAG.getValidShiftAmount(Op0, DemandedElts, Depth + 2)) {
-            unsigned C1 = *InnerSA;
+          if (unsigned C1 =
+                  TLO.DAG.getValidShiftAmount(Op0, DemandedElts, Depth + 2);
+              C1 != SelectionDAG::NoShiftAmount) {
             unsigned Opc = ISD::SRL;
             int Diff = ShAmt - C1;
             if (Diff < 0) {
@@ -2298,9 +2298,9 @@ bool TargetLowering::SimplifyDemandedBits(
       // single sra. We can do this if the top bits are never demanded.
       if (Op0.getOpcode() == ISD::SRA && Op0.hasOneUse()) {
         if (!DemandedBits.intersects(APInt::getHighBitsSet(BitWidth, ShAmt))) {
-          if (std::optional<unsigned> InnerSA =
-                  TLO.DAG.getValidShiftAmount(Op0, DemandedElts, Depth + 2)) {
-            unsigned C1 = *InnerSA;
+          if (unsigned C1 =
+                  TLO.DAG.getValidShiftAmount(Op0, DemandedElts, Depth + 2);
+              C1 != SelectionDAG::NoShiftAmount) {
             // Clamp the combined shift amount if it exceeds the bit width.
             unsigned Combined = std::min(C1 + ShAmt, BitWidth - 1);
             SDValue NewSA = TLO.DAG.getConstant(Combined, dl, ShiftVT);
@@ -2364,9 +2364,9 @@ bool TargetLowering::SimplifyDemandedBits(
 
     // If we are only demanding sign bits then we can use the shift source
     // directly.
-    if (std::optional<unsigned> MaxSA =
-            TLO.DAG.getValidMaximumShiftAmount(Op, DemandedElts, Depth + 1)) {
-      unsigned ShAmt = *MaxSA;
+    if (unsigned ShAmt =
+            TLO.DAG.getValidMaximumShiftAmount(Op, DemandedElts, Depth + 1);
+        ShAmt != SelectionDAG::NoShiftAmount) {
       // Must already be signbits in DemandedBits bounds, and can't demand any
       // shifted in zeroes.
       if (DemandedBits.countl_zero() >= ShAmt) {
@@ -2406,23 +2406,24 @@ bool TargetLowering::SimplifyDemandedBits(
     if (DemandedBits.isOne())
       return TLO.CombineTo(Op, TLO.DAG.getNode(ISD::SRL, dl, VT, Op0, Op1));
 
-    if (std::optional<unsigned> KnownSA =
-            TLO.DAG.getValidShiftAmount(Op, DemandedElts, Depth + 1)) {
-      unsigned ShAmt = *KnownSA;
+    if (unsigned ShAmt =
+            TLO.DAG.getValidShiftAmount(Op, DemandedElts, Depth + 1);
+        ShAmt != SelectionDAG::NoShiftAmount) {
       if (ShAmt == 0)
         return TLO.CombineTo(Op, Op0);
 
       // fold (sra (shl x, c1), c1) -> sext_inreg for some c1 and target
       // supports sext_inreg.
       if (Op0.getOpcode() == ISD::SHL) {
-        if (std::optional<unsigned> InnerSA =
-                TLO.DAG.getValidShiftAmount(Op0, DemandedElts, Depth + 2)) {
+        if (unsigned InnerSA =
+                TLO.DAG.getValidShiftAmount(Op0, DemandedElts, Depth + 2);
+            InnerSA != SelectionDAG::NoShiftAmount) {
           unsigned LowBits = BitWidth - ShAmt;
           EVT ExtVT = VT.changeElementType(
               *TLO.DAG.getContext(),
               EVT::getIntegerVT(*TLO.DAG.getContext(), LowBits));
 
-          if (*InnerSA == ShAmt) {
+          if (InnerSA == ShAmt) {
             if (!TLO.LegalOperations() ||
                 getOperationAction(ISD::SIGN_EXTEND_INREG, ExtVT) == Legal)
               return TLO.CombineTo(
@@ -3012,11 +3013,10 @@ bool TargetLowering::SimplifyDemandedBits(
           break;
         }
 
-        std::optional<unsigned> ShAmtC =
+        const unsigned ShVal =
             TLO.DAG.getValidShiftAmount(Src, DemandedElts, Depth + 2);
-        if (!ShAmtC || *ShAmtC >= BitWidth)
+        if (ShVal == SelectionDAG::NoShiftAmount || ShVal >= BitWidth)
           break;
-        unsigned ShVal = *ShAmtC;
 
         APInt HighBits =
             APInt::getHighBitsSet(OperandBitWidth, OperandBitWidth - BitWidth);
