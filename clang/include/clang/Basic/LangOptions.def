@@ -141,7 +141,7 @@ LANGOPT(EmitAllDecls      , 1, 0, Benign, "emitting all declarations")
 LANGOPT(MathErrno         , 1, 1, NotCompatible, "errno in math functions")
 LANGOPT(CompilingPCH, 1, 0, Benign, "building a pch")
 LANGOPT(BuildingPCHWithObjectFile, 1, 0, Benign, "building a pch which has a corresponding object file")
-LANGOPT(PCHInstantiateTemplates, 1, 0, Benign, "instantiate templates while building a PCH")
+LANGOPT(PCHInstantiateTemplates, 1, 1, Benign, "instantiate templates while building a PCH")
 LANGOPT(Static            , 1, 0, Compatible, "__STATIC__ predefined macro (as opposed to __DYNAMIC__)")
 VALUE_LANGOPT(PackStruct  , 32, 0, NotCompatible,
               "default struct packing maximum alignment")
