@@ -1011,49 +1011,63 @@ StmtResult Sema::BuildIfStmt(SourceLocation IfLoc,
 }
 
 namespace {
+  /// A case value, or the low end of a case range, and the case it labels.
+  struct CaseValue {
+    llvm::APSInt Val;
+    CaseStmt *Case;
+  };
+
+  /// An enumerator's value and its declaration.
+  struct EnumValue {
+    llvm::APSInt Val;
+    EnumConstantDecl *Decl;
+  };
+
   struct CaseCompareFunctor {
-    bool operator()(const std::pair<llvm::APSInt, CaseStmt*> &LHS,
-                    const llvm::APSInt &RHS) {
-      return LHS.first < RHS;
+    bool operator()(const CaseValue &LHS, const llvm::APSInt &RHS) {
+      return LHS.Val < RHS;
     }
-    bool operator()(const std::pair<llvm::APSInt, CaseStmt*> &LHS,
-                    const std::pair<llvm::APSInt, CaseStmt*> &RHS) {
-      return LHS.first < RHS.first;
+    bool operator()(const CaseValue &LHS, const CaseValue &RHS) {
+      return LHS.Val < RHS.Val;
     }
-    bool operator()(const llvm::APSInt &LHS,
-                    const std::pair<llvm::APSInt, CaseStmt*> &RHS) {
-      return LHS < RHS.first;
+    bool operator()(const llvm::APSInt &LHS, const CaseValue &RHS) {
+      return LHS < RHS.Val;
     }
   };
 }
 
 /// CmpCaseVals - Comparison predicate for sorting case values.
 ///
-static bool CmpCaseVals(const std::pair<llvm::APSInt, CaseStmt*>& lhs,
-                        const std::pair<llvm::APSInt, CaseStmt*>& rhs) {
-  if (lhs.first < rhs.first)
+static bool CmpCaseVals(const CaseValue &lhs, const CaseValue &rhs) {
+  if (lhs.Val < rhs.Val)
     return true;
 
-  if (lhs.first == rhs.first &&
-      lhs.second->getCaseLoc() < rhs.second->getCaseLoc())
+  if (lhs.Val == rhs.Val &&
+      lhs.Case->getCaseLoc() < rhs.Case->getCaseLoc())
     return true;
   return false;
 }
 
+/// CmpCaseRanges - Comparison predicate for sorting case ranges: by low value,
+/// then by statement address.
+static bool CmpCaseRanges(const CaseValue &lhs, const CaseValue &rhs) {
+  if (lhs.Val < rhs.Val)
+    return true;
+  if (rhs.Val < lhs.Val)
+    return false;
+  return lhs.Case < rhs.Case;
+}
+
 /// CmpEnumVals - Comparison predicate for sorting enumeration values.
 ///
-static bool CmpEnumVals(const std::pair<llvm::APSInt, EnumConstantDecl*>& lhs,
-                        const std::pair<llvm::APSInt, EnumConstantDecl*>& rhs)
-{
-  return lhs.first < rhs.first;
+static bool CmpEnumVals(const EnumValue &lhs, const EnumValue &rhs) {
+  return lhs.Val < rhs.Val;
 }
 
 /// EqEnumVals - Comparison preficate for uniqing enumeration values.
 ///
-static bool EqEnumVals(const std::pair<llvm::APSInt, EnumConstantDecl*>& lhs,
-                       const std::pair<llvm::APSInt, EnumConstantDecl*>& rhs)
-{
-  return lhs.first == rhs.first;
+static bool EqEnumVals(const EnumValue &lhs, const EnumValue &rhs) {
+  return lhs.Val == rhs.Val;
 }
 
 /// GetTypeBeforeIntegralPromotion - Returns the pre-promotion type of
@@ -1194,7 +1208,7 @@ static void checkCaseValue(Sema &S, SourceLocation Loc, const llvm::APSInt &Val,
   }
 }
 
-typedef SmallVector<std::pair<llvm::APSInt, EnumConstantDecl*>, 64> EnumValsTy;
+typedef SmallVector<EnumValue, 64> EnumValsTy;
 
 /// Returns true if we should emit a diagnostic about this case expression not
 /// being a part of the enum used in the switch controlling expression.
@@ -1221,10 +1235,10 @@ static bool ShouldDiagnoseSwitchCaseNotInEnum(const Sema &S,
   if (ED->hasAttr<FlagEnumAttr>())
     return !S.IsValueInFlagEnum(ED, Val, false);
 
-  while (EI != EIEnd && EI->first < Val)
+  while (EI != EIEnd && EI->Val < Val)
     EI++;
 
-  if (EI != EIEnd && EI->first == Val)
+  if (EI != EIEnd && EI->Val == Val)
     return false;
 
   return true;
@@ -1305,11 +1319,11 @@ Sema::ActOnFinishSwitchStmt(SourceLocation SwitchLoc, Stmt *Switch,
   // Accumulate all of the case values in a vector so that we can sort them
   // and detect duplicates.  This vector contains the APInt for the case after
   // it has been converted to the condition type.
-  typedef SmallVector<std::pair<llvm::APSInt, CaseStmt*>, 64> CaseValsTy;
+  typedef SmallVector<CaseValue, 64> CaseValsTy;
   CaseValsTy CaseVals;
 
   // Keep track of any GNU case ranges we see.  The APSInt is the low value.
-  typedef SmallVector<std::pair<llvm::APSInt, CaseStmt *>, 0> CaseRangesTy;
+  typedef SmallVector<CaseValue, 0> CaseRangesTy;
   CaseRangesTy CaseRanges;
 
   DefaultStmt *TheDefaultStmt = nullptr;
@@ -1369,9 +1383,9 @@ Sema::ActOnFinishSwitchStmt(SourceLocation SwitchLoc, Stmt *Switch,
           HasDependentValue = true;
           break;
         }
-        CaseRanges.push_back(std::make_pair(LoVal, CS));
+        CaseRanges.push_back({LoVal, CS});
       } else
-        CaseVals.push_back(std::make_pair(LoVal, CS));
+        CaseVals.push_back({LoVal, CS});
     }
   }
 
@@ -1399,15 +1413,15 @@ Sema::ActOnFinishSwitchStmt(SourceLocation SwitchLoc, Stmt *Switch,
     if (!CaseVals.empty()) {
       for (unsigned i = 0, e = CaseVals.size(); i != e; ++i) {
         if (ShouldCheckConstantCond &&
-            CaseVals[i].first == ConstantCondValue)
+            CaseVals[i].Val == ConstantCondValue)
           ShouldCheckConstantCond = false;
 
-        if (i != 0 && CaseVals[i].first == CaseVals[i-1].first) {
+        if (i != 0 && CaseVals[i].Val == CaseVals[i-1].Val) {
           // If we have a duplicate, report it.
           // First, determine if either case value has a name
           StringRef PrevString, CurrString;
-          Expr *PrevCase = CaseVals[i-1].second->getLHS()->IgnoreParenCasts();
-          Expr *CurrCase = CaseVals[i].second->getLHS()->IgnoreParenCasts();
+          Expr *PrevCase = CaseVals[i-1].Case->getLHS()->IgnoreParenCasts();
+          Expr *CurrCase = CaseVals[i].Case->getLHS()->IgnoreParenCasts();
           if (DeclRefExpr *DeclRef = dyn_cast<DeclRefExpr>(PrevCase)) {
             PrevString = DeclRef->getDecl()->getName();
           }
@@ -1415,20 +1429,20 @@ Sema::ActOnFinishSwitchStmt(SourceLocation SwitchLoc, Stmt *Switch,
             CurrString = DeclRef->getDecl()->getName();
           }
           SmallString<16> CaseValStr;
-          CaseVals[i-1].first.toString(CaseValStr);
+          CaseVals[i-1].Val.toString(CaseValStr);
 
           if (PrevString == CurrString)
-            Diag(CaseVals[i].second->getLHS()->getBeginLoc(),
+            Diag(CaseVals[i].Case->getLHS()->getBeginLoc(),
                  diag::err_duplicate_case)
                 << (PrevString.empty() ? CaseValStr.str() : PrevString);
           else
-            Diag(CaseVals[i].second->getLHS()->getBeginLoc(),
+            Diag(CaseVals[i].Case->getLHS()->getBeginLoc(),
                  diag::err_duplicate_case_differing_expr)
                 << (PrevString.empty() ? CaseValStr.str() : PrevString)
                 << (CurrString.empty() ? CaseValStr.str() : CurrString)
                 << CaseValStr;
 
-          Diag(CaseVals[i - 1].second->getLHS()->getBeginLoc(),
+          Diag(CaseVals[i - 1].Case->getLHS()->getBeginLoc(),
                diag::note_duplicate_case_prev);
           // FIXME: We really want to remove the bogus case stmt from the
           // substmt, but we have no way to do this right now.
@@ -1442,13 +1456,13 @@ Sema::ActOnFinishSwitchStmt(SourceLocation SwitchLoc, Stmt *Switch,
     if (!CaseRanges.empty()) {
       // Sort all the case ranges by their low value so we can easily detect
       // overlaps between ranges.
-      llvm::stable_sort(CaseRanges);
+      llvm::stable_sort(CaseRanges, CmpCaseRanges);
 
       // Scan the ranges, computing the high values and removing empty ranges.
       SmallVector<llvm::APSInt, 8> HiVals;
       for (unsigned i = 0, e = CaseRanges.size(); i != e; ++i) {
-        llvm::APSInt &LoVal = CaseRanges[i].first;
-        CaseStmt *CR = CaseRanges[i].second;
+        llvm::APSInt &LoVal = CaseRanges[i].Val;
+        CaseStmt *CR = CaseRanges[i].Case;
         Expr *Hi = CR->getRHS();
 
         const Expr *HiBeforePromotion = Hi;
@@ -1485,9 +1499,9 @@ Sema::ActOnFinishSwitchStmt(SourceLocation SwitchLoc, Stmt *Switch,
       // ranges.  Since the range list is sorted, we only need to compare case
       // ranges with their neighbors.
       for (unsigned i = 0, e = CaseRanges.size(); i != e; ++i) {
-        llvm::APSInt &CRLo = CaseRanges[i].first;
+        llvm::APSInt &CRLo = CaseRanges[i].Val;
         llvm::APSInt &CRHi = HiVals[i];
-        CaseStmt *CR = CaseRanges[i].second;
+        CaseStmt *CR = CaseRanges[i].Case;
 
         // Check to see whether the case range overlaps with any
         // singleton cases.
@@ -1498,23 +1512,23 @@ Sema::ActOnFinishSwitchStmt(SourceLocation SwitchLoc, Stmt *Switch,
         // case range, then we have overlap.
         CaseValsTy::iterator I =
             llvm::lower_bound(CaseVals, CRLo, CaseCompareFunctor());
-        if (I != CaseVals.end() && I->first < CRHi) {
-          OverlapVal  = I->first;   // Found overlap with scalar.
-          OverlapStmt = I->second;
+        if (I != CaseVals.end() && I->Val < CRHi) {
+          OverlapVal  = I->Val;   // Found overlap with scalar.
+          OverlapStmt = I->Case;
         }
 
         // Find the smallest value bigger than the upper bound.
         I = std::upper_bound(I, CaseVals.end(), CRHi, CaseCompareFunctor());
-        if (I != CaseVals.begin() && (I-1)->first >= CRLo) {
-          OverlapVal  = (I-1)->first;      // Found overlap with scalar.
-          OverlapStmt = (I-1)->second;
+        if (I != CaseVals.begin() && (I-1)->Val >= CRLo) {
+          OverlapVal  = (I-1)->Val;      // Found overlap with scalar.
+          OverlapStmt = (I-1)->Case;
         }
 
         // Check to see if this case stmt overlaps with the subsequent
         // case range.
         if (i && CRLo <= HiVals[i-1]) {
           OverlapVal  = HiVals[i-1];       // Found overlap with range.
-          OverlapStmt = CaseRanges[i-1].second;
+          OverlapStmt = CaseRanges[i-1].Case;
         }
 
         if (OverlapStmt) {
@@ -1559,7 +1573,7 @@ Sema::ActOnFinishSwitchStmt(SourceLocation SwitchLoc, Stmt *Switch,
       for (auto *EDI : ED->enumerators()) {
         llvm::APSInt Val = EDI->getInitVal();
         AdjustAPSInt(Val, CondWidth, CondIsSigned);
-        EnumVals.push_back(std::make_pair(Val, EDI));
+        EnumVals.push_back({Val, EDI});
       }
       llvm::stable_sort(EnumVals, CmpEnumVals);
       auto EI = EnumVals.begin(), EIEnd = llvm::unique(EnumVals, EqEnumVals);
@@ -1567,9 +1581,9 @@ Sema::ActOnFinishSwitchStmt(SourceLocation SwitchLoc, Stmt *Switch,
       // See which case values aren't in enum.
       for (CaseValsTy::const_iterator CI = CaseVals.begin();
           CI != CaseVals.end(); CI++) {
-        Expr *CaseExpr = CI->second->getLHS();
+        Expr *CaseExpr = CI->Case->getLHS();
         if (ShouldDiagnoseSwitchCaseNotInEnum(*this, ED, CaseExpr, EI, EIEnd,
-                                              CI->first))
+                                              CI->Val))
           Diag(CaseExpr->getExprLoc(), diag::warn_not_in_enum)
             << CondTypeBeforePromotion;
       }
@@ -1578,17 +1592,17 @@ Sema::ActOnFinishSwitchStmt(SourceLocation SwitchLoc, Stmt *Switch,
       EI = EnumVals.begin();
       for (CaseRangesTy::const_iterator RI = CaseRanges.begin();
           RI != CaseRanges.end(); RI++) {
-        Expr *CaseExpr = RI->second->getLHS();
+        Expr *CaseExpr = RI->Case->getLHS();
         if (ShouldDiagnoseSwitchCaseNotInEnum(*this, ED, CaseExpr, EI, EIEnd,
-                                              RI->first))
+                                              RI->Val))
           Diag(CaseExpr->getExprLoc(), diag::warn_not_in_enum)
             << CondTypeBeforePromotion;
 
         llvm::APSInt Hi =
-          RI->second->getRHS()->EvaluateKnownConstInt(Context);
+          RI->Case->getRHS()->EvaluateKnownConstInt(Context);
         AdjustAPSInt(Hi, CondWidth, CondIsSigned);
 
-        CaseExpr = RI->second->getRHS();
+        CaseExpr = RI->Case->getRHS();
         if (ShouldDiagnoseSwitchCaseNotInEnum(*this, ED, CaseExpr, EI, EIEnd,
                                               Hi))
           Diag(CaseExpr->getExprLoc(), diag::warn_not_in_enum)
@@ -1604,7 +1618,7 @@ Sema::ActOnFinishSwitchStmt(SourceLocation SwitchLoc, Stmt *Switch,
 
       for (EI = EnumVals.begin(); EI != EIEnd; EI++) {
         // Don't warn about omitted unavailable EnumConstantDecls.
-        switch (EI->second->getAvailability()) {
+        switch (EI->Decl->getAvailability()) {
         case AR_Deprecated:
           // Deprecated enumerators need to be handled: they may be deprecated,
           // but can still occur.
@@ -1621,28 +1635,28 @@ Sema::ActOnFinishSwitchStmt(SourceLocation SwitchLoc, Stmt *Switch,
           break;
         }
 
-        if (EI->second->hasAttr<UnusedAttr>())
+        if (EI->Decl->hasAttr<UnusedAttr>())
           continue;
 
         // Drop unneeded case values
-        while (CI != CaseVals.end() && CI->first < EI->first)
+        while (CI != CaseVals.end() && CI->Val < EI->Val)
           CI++;
 
-        if (CI != CaseVals.end() && CI->first == EI->first)
+        if (CI != CaseVals.end() && CI->Val == EI->Val)
           continue;
 
         // Drop unneeded case ranges
         for (; RI != CaseRanges.end(); RI++) {
           llvm::APSInt Hi =
-            RI->second->getRHS()->EvaluateKnownConstInt(Context);
+            RI->Case->getRHS()->EvaluateKnownConstInt(Context);
           AdjustAPSInt(Hi, CondWidth, CondIsSigned);
-          if (EI->first <= Hi)
+          if (EI->Val <= Hi)
             break;
         }
 
-        if (RI == CaseRanges.end() || EI->first < RI->first) {
+        if (RI == CaseRanges.end() || EI->Val < RI->Val) {
           hasCasesNotInSwitch = true;
-          UnhandledNames.push_back(EI->second->getDeclName());
+          UnhandledNames.push_back(EI->Decl->getDeclName());
         }
       }
 
