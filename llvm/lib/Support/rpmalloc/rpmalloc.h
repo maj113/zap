@@ -21,17 +21,10 @@ extern "C" {
 
 #define RPMALLOC_EXPORT __attribute__((visibility("default")))
 #define RPMALLOC_ALLOCATOR
-#if (defined(__clang_major__) && (__clang_major__ < 4)) ||                     \
-    (defined(__GNUC__) && defined(ENABLE_PRELOAD) && ENABLE_PRELOAD)
-#define RPMALLOC_ATTRIB_MALLOC
-#define RPMALLOC_ATTRIB_ALLOC_SIZE(size)
-#define RPMALLOC_ATTRIB_ALLOC_SIZE2(count, size)
-#else
 #define RPMALLOC_ATTRIB_MALLOC __attribute__((__malloc__))
 #define RPMALLOC_ATTRIB_ALLOC_SIZE(size) __attribute__((alloc_size(size)))
 #define RPMALLOC_ATTRIB_ALLOC_SIZE2(count, size)                               \
   __attribute__((alloc_size(count, size)))
-#endif
 #define RPMALLOC_CDECL
 
 //! Define RPMALLOC_CONFIGURABLE to enable configuring sizes. Will introduce
