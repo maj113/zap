@@ -150,7 +150,7 @@ struct Spec {
 };
 
 class InstCostVisitor : public InstVisitor<InstCostVisitor, Constant *> {
-  std::function<BlockFrequencyInfo &(Function &)> GetBFI;
+  function_ref<BlockFrequencyInfo &(Function &)> GetBFI;
   Function *F;
   const DataLayout &DL;
   TargetTransformInfo &TTI;
@@ -170,7 +170,7 @@ class InstCostVisitor : public InstVisitor<InstCostVisitor, Constant *> {
   ConstMap::iterator LastVisited;
 
 public:
-  InstCostVisitor(std::function<BlockFrequencyInfo &(Function &)> GetBFI,
+  InstCostVisitor(function_ref<BlockFrequencyInfo &(Function &)> GetBFI,
                   Function *F, const DataLayout &DL, TargetTransformInfo &TTI,
                   SCCPSolver &Solver)
       : GetBFI(GetBFI), F(F), DL(DL), TTI(TTI), Solver(Solver) {}
@@ -239,10 +239,10 @@ class FunctionSpecializer {
   FunctionAnalysisManager *FAM;
 
   /// Analyses used to help determine if a function should be specialized.
-  std::function<BlockFrequencyInfo &(Function &)> GetBFI;
-  std::function<const TargetLibraryInfo &(Function &)> GetTLI;
-  std::function<TargetTransformInfo &(Function &)> GetTTI;
-  std::function<AssumptionCache &(Function &)> GetAC;
+  function_ref<BlockFrequencyInfo &(Function &)> GetBFI;
+  function_ref<const TargetLibraryInfo &(Function &)> GetTLI;
+  function_ref<TargetTransformInfo &(Function &)> GetTTI;
+  function_ref<AssumptionCache &(Function &)> GetAC;
 
   SmallPtrSet<Function *, 32> Specializations;
   SmallPtrSet<Function *, 32> DeadFunctions;
@@ -253,10 +253,10 @@ class FunctionSpecializer {
 public:
   FunctionSpecializer(
       SCCPSolver &Solver, Module &M, FunctionAnalysisManager *FAM,
-      std::function<BlockFrequencyInfo &(Function &)> GetBFI,
-      std::function<const TargetLibraryInfo &(Function &)> GetTLI,
-      std::function<TargetTransformInfo &(Function &)> GetTTI,
-      std::function<AssumptionCache &(Function &)> GetAC)
+      function_ref<BlockFrequencyInfo &(Function &)> GetBFI,
+      function_ref<const TargetLibraryInfo &(Function &)> GetTLI,
+      function_ref<TargetTransformInfo &(Function &)> GetTTI,
+      function_ref<AssumptionCache &(Function &)> GetAC)
       : Solver(Solver), M(M), FAM(FAM), GetBFI(GetBFI), GetTLI(GetTLI),
         GetTTI(GetTTI), GetAC(GetAC) {}
 
