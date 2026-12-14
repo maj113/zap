@@ -4366,10 +4366,6 @@ public:
     return false;
   }
 
-  std::unique_ptr<CorrectionCandidateCallback> clone() override {
-    return std::make_unique<MemInitializerValidatorCCC>(*this);
-  }
-
 private:
   CXXRecordDecl *ClassDecl;
 };
@@ -12917,10 +12913,6 @@ public:
       return isa<NamespaceDecl>(ND) || isa<NamespaceAliasDecl>(ND);
     return false;
   }
-
-  std::unique_ptr<CorrectionCandidateCallback> clone() override {
-    return std::make_unique<NamespaceValidatorCCC>(*this);
-  }
 };
 
 }
@@ -13519,10 +13511,6 @@ public:
       return HasTypenameKeyword || !IsInstantiation;
 
     return !HasTypenameKeyword;
-  }
-
-  std::unique_ptr<CorrectionCandidateCallback> clone() override {
-    return std::make_unique<UsingValidatorCCC>(*this);
   }
 
 private:

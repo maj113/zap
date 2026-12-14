@@ -927,10 +927,6 @@ public:
 
     return CorrectionCandidateCallback::ValidateCandidate(Candidate);
   }
-
-  std::unique_ptr<CorrectionCandidateCallback> clone() override {
-    return std::make_unique<TentativeParseCCC>(*this);
-  }
 };
 }
 

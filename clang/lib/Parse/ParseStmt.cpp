@@ -111,10 +111,6 @@ public:
     return CorrectionCandidateCallback::ValidateCandidate(candidate);
   }
 
-  std::unique_ptr<CorrectionCandidateCallback> clone() override {
-    return std::make_unique<StatementFilterCCC>(*this);
-  }
-
 private:
   Token NextToken;
 };

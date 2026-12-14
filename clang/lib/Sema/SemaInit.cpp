@@ -2657,10 +2657,6 @@ class FieldInitializerValidatorCCC final : public CorrectionCandidateCallback {
     return FD && FD->getDeclContext()->getRedeclContext()->Equals(Record);
   }
 
-  std::unique_ptr<CorrectionCandidateCallback> clone() override {
-    return std::make_unique<FieldInitializerValidatorCCC>(*this);
-  }
-
  private:
   const RecordDecl *Record;
 };

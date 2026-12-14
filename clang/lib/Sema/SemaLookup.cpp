@@ -3401,7 +3401,7 @@ void TypoCorrectionConsumer::addCorrection(TypoCorrection Correction) {
 
   // If the correction is resolved but is not viable, ignore it.
   if (Correction.isResolved() &&
-      !isCandidateViable(*CorrectionValidator, Correction))
+      !isCandidateViable(CorrectionValidator, Correction))
     return;
 
   TypoResultList &CList =
@@ -3554,7 +3554,7 @@ retry_lookup:
     // Store all of the Decls for overloaded symbols
     for (auto *TRD : Result)
       Candidate.addCorrectionDecl(TRD);
-    if (!isCandidateViable(*CorrectionValidator, Candidate)) {
+    if (!isCandidateViable(CorrectionValidator, Candidate)) {
       if (SearchNamespaces)
         QualifiedResults.push_back(Candidate);
       break;
@@ -3984,14 +3984,10 @@ std::unique_ptr<TypoCorrectionConsumer> Sema::makeTypoCorrectionConsumer(
     return nullptr;
   ++TyposCorrected;
 
-  // Extend the lifetime of the callback. We delayed this until here
-  // to avoid allocations in the hot path (which is where no typo correction
-  // occurs). Note that CorrectionCandidateCallback is polymorphic and
-  // initially stack-allocated.
-  std::unique_ptr<CorrectionCandidateCallback> ClonedCCC = CCC.clone();
+  // The consumer lives only inside CorrectTypo, so it validates candidates
+  // with the caller's callback.
   auto Consumer = std::make_unique<TypoCorrectionConsumer>(
-      *this, TypoName, LookupKind, S, SS, std::move(ClonedCCC), MemberContext,
-      EnteringContext);
+      *this, TypoName, LookupKind, S, SS, CCC, MemberContext, EnteringContext);
 
   // Perform name lookup to find visible, similarly-named entities.
   bool IsUnqualifiedLookup = false;
@@ -4036,9 +4032,7 @@ std::unique_ptr<TypoCorrectionConsumer> Sema::makeTypoCorrectionConsumer(
     }
   }
 
-  AddKeywordsToConsumer(*this, *Consumer, S,
-                        *Consumer->getCorrectionValidator(),
-                        SS && SS->isNotEmpty());
+  AddKeywordsToConsumer(*this, *Consumer, S, CCC, SS && SS->isNotEmpty());
 
   // Build the NestedNameSpecifiers for the KnownNamespaces, if we're going
   // to search those namespaces.
