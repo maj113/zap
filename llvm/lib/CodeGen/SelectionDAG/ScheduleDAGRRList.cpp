@@ -1501,17 +1501,7 @@ unsigned RegReductionPQBase::getNodePriority(const SUnit *SU) const {
     // If SU does not have a register def, schedule it close to its uses
     // because it does not lengthen any live ranges.
     return 0;
-#if 1
   return SethiUllmanNumbers[SU->NodeNum];
-#else
-  unsigned Priority = SethiUllmanNumbers[SU->NodeNum];
-  if (SU->isCallOp) {
-    // FIXME: This assumes all of the defs are used as call operands.
-    int NP = (int)Priority - SU->getNode()->getNumValues();
-    return (NP > 0) ? NP : 0;
-  }
-  return Priority;
-#endif
 }
 
 //===----------------------------------------------------------------------===//

@@ -192,15 +192,8 @@ void AArch64Arm64ECCallLowering::getThunkArgTypes(
   }
 
   for (unsigned E = FT->getNumParams(); I != E; ++I) {
-#if 0
-    // FIXME: Need more information about argument size; see
-    // https://reviews.llvm.org/D132926
-    uint64_t ArgSizeBytes = AttrList.getParamArm64ECArgSizeBytes(I);
-    Align ParamAlign = AttrList.getParamAlignment(I).valueOrOne();
-#else
     uint64_t ArgSizeBytes = 0;
     Align ParamAlign = Align();
-#endif
     auto [Arm64Ty, X64Ty, ArgTranslation] =
         canonicalizeThunkType(FT->getParamType(I), ParamAlign,
                               /*Ret*/ false, ArgSizeBytes, Out);
@@ -216,13 +209,7 @@ void AArch64Arm64ECCallLowering::getThunkRetType(
     SmallVectorImpl<Type *> &X64ArgTypes,
     SmallVector<ThunkArgTranslation> &ArgTranslations, bool &HasSretPtr) {
   Type *T = FT->getReturnType();
-#if 0
-  // FIXME: Need more information about argument size; see
-  // https://reviews.llvm.org/D132926
-  uint64_t ArgSizeBytes = AttrList.getRetArm64ECArgSizeBytes();
-#else
   int64_t ArgSizeBytes = 0;
-#endif
   if (T->isVoidTy()) {
     if (FT->getNumParams()) {
       Attribute SRetAttr0 = AttrList.getParamAttr(0, Attribute::StructRet);

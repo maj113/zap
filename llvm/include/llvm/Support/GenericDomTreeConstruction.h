@@ -1162,13 +1162,6 @@ template <typename DomTreeT> struct SemiNCAInfo {
   static void ApplyNextUpdate(DomTreeT &DT, BatchUpdateInfo &BUI) {
     // Popping the next update, will move the PreViewCFG to the next snapshot.
     UpdateT CurrentUpdate = BUI.PreViewCFG.popUpdateForIncrementalUpdates();
-#if 0
-    // FIXME: The LLVM_DEBUG macro only plays well with a modular
-    // build of LLVM when the header is marked as textual, but doing
-    // so causes redefinition errors.
-    LLVM_DEBUG(dbgs() << "Applying update: ");
-    LLVM_DEBUG(CurrentUpdate.dump(); dbgs() << "\n");
-#endif
 
     if (CurrentUpdate.getKind() == UpdateKind::Insert)
       InsertEdge(DT, &BUI, CurrentUpdate.getFrom(), CurrentUpdate.getTo());

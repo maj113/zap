@@ -150,10 +150,6 @@ void scc_iterator<GraphT, GT>::DFSVisitOne(NodeRef N) {
   nodeVisitNumbers[N] = visitNum;
   SCCNodeStack.push_back(N);
   VisitStack.push_back(StackElement(N, GT::child_begin(N), visitNum));
-#if 0 // Enable if needed when debugging.
-  dbgs() << "TarjanSCC: Node " << N <<
-        " : visitNum = " << visitNum << "\n";
-#endif
 }
 
 template <class GraphT, class GT>
@@ -189,12 +185,6 @@ template <class GraphT, class GT> void scc_iterator<GraphT, GT>::GetNextSCC() {
     // Propagate MinVisitNum to parent so we can detect the SCC starting node.
     if (!VisitStack.empty() && VisitStack.back().MinVisited > minVisitNum)
       VisitStack.back().MinVisited = minVisitNum;
-
-#if 0 // Enable if needed when debugging.
-    dbgs() << "TarjanSCC: Popped node " << visitingN <<
-          " : minVisitNum = " << minVisitNum << "; Node visit num = " <<
-          nodeVisitNumbers[visitingN] << "\n";
-#endif
 
     if (minVisitNum != nodeVisitNumbers[visitingN])
       continue;
