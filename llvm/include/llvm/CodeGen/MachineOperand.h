@@ -294,8 +294,7 @@ public:
 
   /// More complex way of printing a MachineOperand.
   /// \param OpIdx - specifies the index of the operand in machine instruction.
-  /// This will be used by target dependent MIR formatter. Could be std::nullopt
-  /// if the index is unknown, e.g. called by dump().
+  /// Could be std::nullopt if the index is unknown, e.g. called by dump().
   /// \param PrintDef - whether we want to print `def` on an operand which
   /// isDef. Sometimes, if the operand is printed before '=', we don't print
   /// `def`.
