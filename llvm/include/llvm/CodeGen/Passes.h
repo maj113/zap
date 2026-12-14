@@ -59,12 +59,6 @@ LLVM_ABI MachineFunctionPass *createStaticDataSplitterLegacyPass();
 /// global variables.
 LLVM_ABI ModulePass *createStaticDataAnnotatorLegacyPass();
 
-/// MachineFunctionPrinter pass - This pass prints out the machine function to
-/// the given stream as a debugging tool.
-LLVM_ABI MachineFunctionPass *
-createMachineFunctionPrinterPass(raw_ostream &OS,
-                                 const std::string &Banner = "");
-
 /// createCodeGenPrepareLegacyPass - Transform the code to expose more pattern
 /// matching during instruction selection.
 LLVM_ABI FunctionPass *createCodeGenPrepareLegacyPass();
