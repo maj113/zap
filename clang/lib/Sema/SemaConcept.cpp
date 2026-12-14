@@ -29,6 +29,7 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/PointerUnion.h"
 #include "llvm/ADT/StringExtras.h"
+#include "llvm/Support/DeferredObject.h"
 #include "llvm/Support/SaveAndRestore.h"
 #include "llvm/Support/ScopedPrinter.h"
 
@@ -857,7 +858,7 @@ ConstraintSatisfactionChecker::SubstitutionInTemplateArguments(
 ExprResult ConstraintSatisfactionChecker::EvaluateSlow(
     const AtomicConstraint &Constraint,
     const MultiLevelTemplateArgumentList &MLTAL) {
-  std::optional<EnterExpressionEvaluationContext> EvaluationContext;
+  llvm::DeferredObject<EnterExpressionEvaluationContext> EvaluationContext;
   // The ConceptDecl as a ContextDecl ensures that, when evaluating constraints
   // on transformed lambdas, we don't have extra outer template arguments.
   if (ParentConcept)
@@ -879,7 +880,7 @@ ExprResult ConstraintSatisfactionChecker::EvaluateSlow(
   // Make sure that concepts are not evaluated in the context they are used,
   // i.e they should not have access to the current class object or its
   // non-public members.
-  std::optional<Sema::ContextRAII> ConceptContext;
+  llvm::DeferredObject<Sema::ContextRAII> ConceptContext;
   if (ParentConcept)
     ConceptContext.emplace(S, ParentConcept->getDeclContext());
 
@@ -1260,7 +1261,7 @@ static bool CheckConstraintSatisfaction(
                TemplateArgs, InstantiationRange),
           NSC(S) {}
   };
-  std::optional<SynthesisContextPair> SynthesisContext;
+  llvm::DeferredObject<SynthesisContextPair> SynthesisContext;
   if (!TopLevelConceptId)
     SynthesisContext.emplace(S, const_cast<NamedDecl *>(Template), Args,
                              TemplateIDRange);
@@ -1559,7 +1560,7 @@ static const Expr *SubstituteConstraintExpressionWithoutSatisfaction(
   // parameters that the surrounding function hasn't been instantiated yet. Note
   // this may happen while we're comparing two templates' constraint
   // equivalence.
-  std::optional<LocalInstantiationScope> ScopeForParameters;
+  llvm::DeferredObject<LocalInstantiationScope> ScopeForParameters;
   if (const NamedDecl *ND = DeclInfo.getDecl();
       ND && ND->isFunctionOrFunctionTemplate()) {
     ScopeForParameters.emplace(S, /*CombineWithOuterScope=*/true);
@@ -1595,7 +1596,7 @@ static const Expr *SubstituteConstraintExpressionWithoutSatisfaction(
     }
   }
 
-  std::optional<Sema::CXXThisScopeRAII> ThisScope;
+  llvm::DeferredObject<Sema::CXXThisScopeRAII> ThisScope;
 
   // See TreeTransform::RebuildTemplateSpecializationType. A context scope is
   // essential for having an injected class as the canonical type for a template
@@ -1604,7 +1605,7 @@ static const Expr *SubstituteConstraintExpressionWithoutSatisfaction(
   // template specializations can be profiled to the same value, which makes it
   // possible that e.g. constraints involving C<Class<T>> and C<Class> are
   // perceived identical.
-  std::optional<Sema::ContextRAII> ContextScope;
+  llvm::DeferredObject<Sema::ContextRAII> ContextScope;
   const DeclContext *DC = [&] {
     if (!DeclInfo.getDecl())
       return DeclInfo.getDeclContext();
