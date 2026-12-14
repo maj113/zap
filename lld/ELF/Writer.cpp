@@ -2374,7 +2374,7 @@ struct SectionOffset {
 // Check whether sections overlap for a specific address range (file offsets,
 // load and virtual addresses).
 static void checkOverlap(Ctx &ctx, StringRef name,
-                         std::vector<SectionOffset> &sections,
+                         MutableArrayRef<SectionOffset> sections,
                          bool isVirtualAddr) {
   llvm::sort(sections, [=](const SectionOffset &a, const SectionOffset &b) {
     return a.offset < b.offset;
@@ -2420,7 +2420,7 @@ template <class ELFT> void Writer<ELFT>::checkSections() {
   // the file so Sec->Offset + Sec->Size can overlap with others. If --oformat
   // binary is specified only add SHF_ALLOC sections are added to the output
   // file so we skip any non-allocated sections in that case.
-  std::vector<SectionOffset> fileOffs;
+  SmallVector<SectionOffset, 0> fileOffs;
   for (OutputSection *sec : ctx.outputSections)
     if (sec->size > 0 && sec->type != SHT_NOBITS &&
         (!ctx.arg.oFormatBinary || (sec->flags & SHF_ALLOC)))
@@ -2438,7 +2438,7 @@ template <class ELFT> void Writer<ELFT>::checkSections() {
   // Furthermore, we also need to skip SHF_TLS sections since these will be
   // mapped to other addresses at runtime and can therefore have overlapping
   // ranges in the file.
-  std::vector<SectionOffset> vmas;
+  SmallVector<SectionOffset, 0> vmas;
   for (OutputSection *sec : ctx.outputSections)
     if (sec->size > 0 && (sec->flags & SHF_ALLOC) && !(sec->flags & SHF_TLS))
       vmas.push_back({sec, sec->addr});
@@ -2452,7 +2452,7 @@ template <class ELFT> void Writer<ELFT>::checkSections() {
   // to overlap the load address of a SHT_NOBITS section. This is used
   // by embedded systems that copy the SHT_PROGBITS sections to a
   // non-overlapping VMA before the SHT_NOBITS section is zero-initialized.
-  std::vector<SectionOffset> lmas;
+  SmallVector<SectionOffset, 0> lmas;
   for (OutputSection *sec : ctx.outputSections)
     if (sec->size > 0 && (sec->type != SHT_NOBITS) &&
         (sec->flags & SHF_ALLOC) && !(sec->flags & SHF_TLS))
@@ -2674,8 +2674,8 @@ template <class ELFT> void Writer<ELFT>::writeBuildId() {
 
   // Compute a hash of all sections of the output file.
   size_t hashSize = ctx.in.buildId->hashSize;
-  std::unique_ptr<uint8_t[]> buildId(new uint8_t[hashSize]);
-  MutableArrayRef<uint8_t> output(buildId.get(), hashSize);
+  uint8_t buildId[20]; // the largest hash (sha1); a hex string returned above
+  MutableArrayRef<uint8_t> output(buildId, hashSize);
   llvm::ArrayRef<uint8_t> input{ctx.bufferStart, size_t(fileSize)};
 
   // Fedora introduced build ID as "approximation of true uniqueness across all
@@ -2701,7 +2701,7 @@ template <class ELFT> void Writer<ELFT>::writeBuildId() {
     });
     break;
   case BuildIdKind::Uuid:
-    if (auto ec = llvm::getRandomBytes(buildId.get(), hashSize))
+    if (auto ec = llvm::getRandomBytes(buildId, hashSize))
       ErrAlways(ctx) << "entropy source failure: " << ec.message();
     break;
   default:
