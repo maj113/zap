@@ -19,7 +19,6 @@
 ///
 //////
 
-#if defined(__clang__)
 #pragma clang diagnostic ignored "-Wunused-macros"
 #pragma clang diagnostic ignored "-Wunused-function"
 #if __has_warning("-Wreserved-identifier")
@@ -28,16 +27,10 @@
 #if __has_warning("-Wstatic-in-inline")
 #pragma clang diagnostic ignored "-Wstatic-in-inline"
 #endif
-#elif defined(__GNUC__)
-#pragma GCC diagnostic ignored "-Wunused-macros"
-#pragma GCC diagnostic ignored "-Wunused-function"
-#endif
 
 #if !defined(__has_builtin)
 #define __has_builtin(b) 0
 #endif
-
-#if defined(__GNUC__) || defined(__clang__)
 
 #if __has_builtin(__builtin_memcpy_inline)
 #define _rpmalloc_memcpy_const(x, y, s) __builtin_memcpy_inline(x, y, s)
@@ -59,10 +52,6 @@
                    "len must be a constant integer");                          \
     memset(x, y, s);                                                           \
   } while (0)
-#endif
-#else
-#define _rpmalloc_memcpy_const(x, y, s) memcpy(x, y, s)
-#define _rpmalloc_memset_const(x, y, s) memset(x, y, s)
 #endif
 
 #if __has_builtin(__builtin_assume)
@@ -163,16 +152,8 @@
 #endif
 
 /// Platform and arch specifics
-#if defined(_MSC_VER) && !defined(__clang__)
-#pragma warning(disable : 5105)
-#ifndef FORCEINLINE
-#define FORCEINLINE inline __forceinline
-#endif
-#define _Static_assert static_assert
-#else
 #ifndef FORCEINLINE
 #define FORCEINLINE inline __attribute__((__always_inline__))
-#endif
 #endif
 #if PLATFORM_WINDOWS
 #ifndef WIN32_LEAN_AND_MEAN
@@ -252,65 +233,6 @@ static DWORD fls_key;
 ///
 //////
 
-#if defined(_MSC_VER) && !defined(__clang__)
-
-typedef volatile long atomic32_t;
-typedef volatile long long atomic64_t;
-typedef volatile void *atomicptr_t;
-
-static FORCEINLINE int32_t atomic_load32(atomic32_t *src) {
-  return (int32_t)InterlockedOr(src, 0);
-}
-static FORCEINLINE void atomic_store32(atomic32_t *dst, int32_t val) {
-  InterlockedExchange(dst, val);
-}
-static FORCEINLINE int32_t atomic_incr32(atomic32_t *val) {
-  return (int32_t)InterlockedIncrement(val);
-}
-static FORCEINLINE int32_t atomic_decr32(atomic32_t *val) {
-  return (int32_t)InterlockedDecrement(val);
-}
-static FORCEINLINE int32_t atomic_add32(atomic32_t *val, int32_t add) {
-  return (int32_t)InterlockedExchangeAdd(val, add) + add;
-}
-static FORCEINLINE int atomic_cas32_acquire(atomic32_t *dst, int32_t val,
-                                            int32_t ref) {
-  return (InterlockedCompareExchange(dst, val, ref) == ref) ? 1 : 0;
-}
-static FORCEINLINE void atomic_store32_release(atomic32_t *dst, int32_t val) {
-  InterlockedExchange(dst, val);
-}
-static FORCEINLINE int64_t atomic_load64(atomic64_t *src) {
-  return (int64_t)InterlockedOr64(src, 0);
-}
-static FORCEINLINE int64_t atomic_add64(atomic64_t *val, int64_t add) {
-  return (int64_t)InterlockedExchangeAdd64(val, add) + add;
-}
-static FORCEINLINE void *atomic_load_ptr(atomicptr_t *src) {
-  return InterlockedCompareExchangePointer(src, 0, 0);
-}
-static FORCEINLINE void atomic_store_ptr(atomicptr_t *dst, void *val) {
-  InterlockedExchangePointer(dst, val);
-}
-static FORCEINLINE void atomic_store_ptr_release(atomicptr_t *dst, void *val) {
-  InterlockedExchangePointer(dst, val);
-}
-static FORCEINLINE void *atomic_exchange_ptr_acquire(atomicptr_t *dst,
-                                                     void *val) {
-  return (void *)InterlockedExchangePointer((void *volatile *)dst, val);
-}
-static FORCEINLINE int atomic_cas_ptr(atomicptr_t *dst, void *val, void *ref) {
-  return (InterlockedCompareExchangePointer((void *volatile *)dst, val, ref) ==
-          ref)
-             ? 1
-             : 0;
-}
-
-#define EXPECTED(x) (x)
-#define UNEXPECTED(x) (x)
-
-#else
-
 #include <stdatomic.h>
 
 typedef volatile _Atomic(int32_t) atomic32_t;
@@ -366,8 +288,6 @@ static FORCEINLINE int atomic_cas_ptr(atomicptr_t *dst, void *val, void *ref) {
 
 #define EXPECTED(x) __builtin_expect((x), 1)
 #define UNEXPECTED(x) __builtin_expect((x), 0)
-
-#endif
 
 ////////////
 ///
@@ -846,9 +766,6 @@ static pthread_key_t _memory_thread_heap;
 #define TLS_MODEL
 #else
 #define TLS_MODEL __attribute__((tls_model("initial-exec")))
-#if !defined(__clang__) && defined(__GNUC__)
-#define _Thread_local __thread
-#endif
 #endif
 static _Thread_local heap_t *_memory_thread_heap TLS_MODEL;
 #endif

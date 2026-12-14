@@ -31,10 +31,8 @@
 #include <type_traits>
 #include <utility>
 
-#if defined(__clang__)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-template"
-#endif
 
 DEMANGLE_NAMESPACE_BEGIN
 
@@ -6269,8 +6267,6 @@ inline void OutputBuffer::printRight(const Node &N) { N.printRight(*this); }
 
 DEMANGLE_NAMESPACE_END
 
-#if defined(__clang__)
 #pragma clang diagnostic pop
-#endif
 
 #endif // DEMANGLE_ITANIUMDEMANGLE_H
