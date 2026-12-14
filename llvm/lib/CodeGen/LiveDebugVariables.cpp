@@ -558,7 +558,7 @@ class LiveDebugVariables::LDVImpl {
   /// Index of, for each VReg, which debug instruction numbers and corresponding
   /// PHIs are sensitive to splitting. Each VReg may have multiple PHI defs,
   /// at different positions.
-  DenseMap<Register, std::vector<unsigned>> RegToPHIIdx;
+  DenseMap<Register, SmallVector<unsigned, 0>> RegToPHIIdx;
 
   /// Record for any debug instructions unlinked from their blocks during
   /// regalloc. Stores the instr and it's location, so that they can be
@@ -1469,7 +1469,7 @@ void LiveDebugVariables::LDVImpl::splitPHIRegister(Register OldReg,
   if (RegIt == RegToPHIIdx.end())
     return;
 
-  std::vector<std::pair<Register, unsigned>> NewRegIdxes;
+  SmallVector<std::pair<Register, unsigned>> NewRegIdxes;
   // Iterate over all the debug instruction numbers affected by this split.
   for (unsigned InstrID : RegIt->second) {
     auto PHIIt = PHIValToPos.find(InstrID);

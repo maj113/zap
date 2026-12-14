@@ -100,7 +100,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
-#include <vector>
 
 using namespace llvm;
 
@@ -252,7 +251,7 @@ bool GlobalMergeImpl::doMerge(SmallVectorImpl<GlobalVariable *> &Globals,
   };
 
   // Each set is unique in UsedGlobalSets.
-  std::vector<UsedGlobalSet> UsedGlobalSets;
+  SmallVector<UsedGlobalSet, 0> UsedGlobalSets;
 
   // Avoid repeating the create-global-set pattern.
   auto CreateGlobalSet = [&]() -> UsedGlobalSet & {
@@ -282,7 +281,7 @@ bool GlobalMergeImpl::doMerge(SmallVectorImpl<GlobalVariable *> &Globals,
   // Each element matches the same-index element in UsedGlobalSets.
   // This lets us efficiently tell whether a set has already been expanded to
   // include the current global.
-  std::vector<size_t> EncounteredUGS;
+  SmallVector<size_t, 0> EncounteredUGS;
 
   for (size_t GI = 0, GE = Globals.size(); GI != GE; ++GI) {
     GlobalVariable *GV = Globals[GI];
@@ -442,9 +441,9 @@ bool GlobalMergeImpl::doMerge(const SmallVectorImpl<GlobalVariable *> &Globals,
   while (i != -1) {
     ssize_t j = 0;
     uint64_t MergedSize = 0;
-    std::vector<Type*> Tys;
-    std::vector<Constant*> Inits;
-    std::vector<unsigned> StructIdxs;
+    SmallVector<Type *> Tys;
+    SmallVector<Constant *> Inits;
+    SmallVector<unsigned> StructIdxs;
 
     bool HasExternal = false;
     StringRef FirstExternalName;
