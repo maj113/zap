@@ -323,7 +323,7 @@ public:
 
   // Collect all the BBs that will be instrumented, and store them in
   // InstrumentBBs.
-  void getInstrumentBBs(std::vector<BasicBlock *> &InstrumentBBs);
+  void getInstrumentBBs(SmallVectorImpl<BasicBlock *> &InstrumentBBs);
 
   // Give an edge, find the BB that will be instrumented.
   // Return nullptr if there is no BB to be instrumented.
@@ -370,7 +370,7 @@ public:
 // of selects, indirect calls, mem ops and edges.
 template <class Edge, class BBInfo>
 void FuncPGOInstrumentation<Edge, BBInfo>::computeCFGHash() {
-  std::vector<uint8_t> Indexes;
+  SmallVector<uint8_t, 64> Indexes;
   JamCRC JC;
   for (auto &BB : F) {
     for (BasicBlock *Succ : successors(&BB)) {
@@ -414,7 +414,7 @@ void FuncPGOInstrumentation<Edge, BBInfo>::computeCFGHash() {
 /// `InstrumentBBs`.
 template <class Edge, class BBInfo>
 void FuncPGOInstrumentation<Edge, BBInfo>::getInstrumentBBs(
-    std::vector<BasicBlock *> &InstrumentBBs) {
+    SmallVectorImpl<BasicBlock *> &InstrumentBBs) {
   if (BCI) {
     for (auto &BB : F)
       if (BCI->shouldInstrumentBlock(BB))
@@ -423,7 +423,7 @@ void FuncPGOInstrumentation<Edge, BBInfo>::getInstrumentBBs(
   }
 
   // Use a worklist as we will update the vector during the iteration.
-  std::vector<Edge *> EdgeList;
+  SmallVector<Edge *, 32> EdgeList;
   EdgeList.reserve(MST.numEdges());
   for (const auto &E : MST.allEdges())
     EdgeList.push_back(E.get());
@@ -551,7 +551,7 @@ void FunctionInstrumenter::instrument() {
     return;
   }
 
-  std::vector<BasicBlock *> InstrumentBBs;
+  SmallVector<BasicBlock *, 32> InstrumentBBs;
   FuncInfo.getInstrumentBBs(InstrumentBBs);
   unsigned NumCounters =
       InstrumentBBs.size() + FuncInfo.SIVisitor.getNumOfSelectInsts();
@@ -783,7 +783,7 @@ private:
   ValueProfileCollector VPC;
 
   // Find the Instrumented BB and set the value. Return false on error.
-  bool setInstrumentedCounts(const std::vector<uint64_t> &CountFromProfile);
+  bool setInstrumentedCounts(ArrayRef<uint64_t> CountFromProfile);
 
   // Set the edge counter value for the unknown edge -- there should be only
   // one unknown edge.
@@ -823,9 +823,9 @@ static void setupBBInfoEdges(
 // Visit all the edges and assign the count value for the instrumented
 // edges and the BB. Return false on error.
 bool PGOUseFunc::setInstrumentedCounts(
-    const std::vector<uint64_t> &CountFromProfile) {
+    ArrayRef<uint64_t> CountFromProfile) {
 
-  std::vector<BasicBlock *> InstrumentBBs;
+  SmallVector<BasicBlock *, 32> InstrumentBBs;
   FuncInfo.getInstrumentBBs(InstrumentBBs);
 
   setupBBInfoEdges(FuncInfo);
@@ -1233,7 +1233,7 @@ void PGOUseFunc::setBlockUniformityAttribute() {
   // Metadata kind: LLVMContext::MD_block_uniformity_profile
   // Payload: i1 (true = uniform, false = divergent)
 
-  std::vector<BasicBlock *> InstrumentBBs;
+  SmallVector<BasicBlock *, 32> InstrumentBBs;
   FuncInfo.getInstrumentBBs(InstrumentBBs);
 
   LLVMContext &Ctx = F.getContext();
@@ -1632,8 +1632,8 @@ static bool annotateAllFunctions(
                            : ProfileSummary::PSK_Instr);
   PSI->refresh();
 
-  std::vector<Function *> HotFunctions;
-  std::vector<Function *> ColdFunctions;
+  SmallVector<Function *, 16> HotFunctions;
+  SmallVector<Function *, 16> ColdFunctions;
 
   // If the profile marked as always instrument the entry BB, do the
   // same. Note this can be overwritten by the internal option in CFGMST.h
