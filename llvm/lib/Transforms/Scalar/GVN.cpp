@@ -215,13 +215,10 @@ public:
 /// this particular pass here.
 class llvm::GVNPassImpl {
   const ScalarOptions *Opts = nullptr;
-  llvm::GVNOptions Options;
 
 public:
   struct AvailableValue;
   struct AvailableValueInBlock;
-
-  GVNPassImpl(llvm::GVNOptions Options = {}) : Options(Options) {}
 
   /// This removes the specified instruction from
   /// our various maps and marks it for deletion.
@@ -230,12 +227,15 @@ public:
   DominatorTree &getDominatorTree() const { return *DT; }
   AAResults *getAliasAnalysis() const { return VN.getAliasAnalysis(); }
 
-  bool isScalarPREEnabled() const;
-  bool isLoadPREEnabled() const;
-  bool isLoadInLoopPREEnabled() const;
-  bool isLoadPRESplitBackedgeEnabled() const;
-  bool isMemDepEnabled() const;
-  bool isMemorySSAEnabled() const;
+  // The pipeline never sets GVN options, so GVN always runs with scalar and
+  // load PRE (also in loops), without splitting backedges for load PRE, and
+  // on MemDep rather than MemorySSA.
+  bool isScalarPREEnabled() const { return true; }
+  bool isLoadPREEnabled() const { return true; }
+  bool isLoadInLoopPREEnabled() const { return true; }
+  bool isLoadPRESplitBackedgeEnabled() const { return false; }
+  bool isMemDepEnabled() const { return true; }
+  bool isMemorySSAEnabled() const { return false; }
 
 private:
   friend class GVNPass;
@@ -1101,35 +1101,7 @@ void GVNLeaderMap::erase(uint32_t N, Instruction *I, const BasicBlock *BB) {
 //                                GVN Pass
 //===----------------------------------------------------------------------===//
 
-bool GVNPassImpl::isScalarPREEnabled() const {
-  return Options.AllowScalarPRE.value_or(true);
-}
-
-bool GVNPassImpl::isLoadPREEnabled() const {
-  return Options.AllowLoadPRE.value_or(true);
-}
-
-bool GVNPassImpl::isLoadInLoopPREEnabled() const {
-  return Options.AllowLoadInLoopPRE.value_or(true);
-}
-
-bool GVNPassImpl::isLoadPRESplitBackedgeEnabled() const {
-  return Options.AllowLoadPRESplitBackedge.value_or(false);
-}
-
-bool GVNPassImpl::isMemDepEnabled() const {
-  // MemDep and MemorySSA are mutually exclusive; MemorySSA wins.
-  if (isMemorySSAEnabled())
-    return Options.AllowMemDep.value_or(false);
-  return Options.AllowMemDep.value_or(true);
-}
-
-bool GVNPassImpl::isMemorySSAEnabled() const {
-  return Options.AllowMemorySSA.value_or(false);
-}
-
-GVNPass::GVNPass(GVNOptions Options)
-    : Impl(std::make_unique<GVNPassImpl>(Options)) {}
+GVNPass::GVNPass() : Impl(std::make_unique<GVNPassImpl>()) {}
 
 GVNPass::~GVNPass() = default;
 
@@ -1181,20 +1153,8 @@ void GVNPass::printPipeline(
   static_cast<PassInfoMixin<GVNPass> *>(this)->printPipeline(
       OS, MapClassName2PassName);
 
-  const GVNOptions &Options = Impl->Options;
-  OS << '<';
-  if (Options.AllowScalarPRE != std::nullopt)
-    OS << (*Options.AllowScalarPRE ? "" : "no-") << "scalar-pre;";
-  if (Options.AllowLoadPRE != std::nullopt)
-    OS << (*Options.AllowLoadPRE ? "" : "no-") << "load-pre;";
-  if (Options.AllowLoadPRESplitBackedge != std::nullopt)
-    OS << (*Options.AllowLoadPRESplitBackedge ? "" : "no-")
-       << "split-backedge-load-pre;";
-  if (Options.AllowMemDep != std::nullopt)
-    OS << (*Options.AllowMemDep ? "" : "no-") << "memdep;";
-  if (Options.AllowMemorySSA != std::nullopt)
-    OS << (*Options.AllowMemorySSA ? "" : "no-") << "memoryssa";
-  OS << '>';
+  // No option is ever set, so none is printed.
+  OS << "<>";
 }
 
 enum class AvailabilityState : char {
