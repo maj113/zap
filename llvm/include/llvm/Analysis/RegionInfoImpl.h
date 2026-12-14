@@ -125,20 +125,6 @@ typename RegionBase<Tr>::element_iterator RegionBase<Tr>::element_end() {
 }
 
 template <class Tr>
-typename RegionBase<Tr>::const_element_iterator
-RegionBase<Tr>::element_begin() const {
-  return GraphTraits<const RegionT *>::nodes_begin(
-      static_cast<const RegionT *>(this));
-}
-
-template <class Tr>
-typename RegionBase<Tr>::const_element_iterator
-RegionBase<Tr>::element_end() const {
-  return GraphTraits<const RegionT *>::nodes_end(
-      static_cast<const RegionT *>(this));
-}
-
-template <class Tr>
 typename Tr::RegionT *RegionBase<Tr>::getSubRegionNode(BlockT *BB) const {
   using RegionT = typename Tr::RegionT;
 
