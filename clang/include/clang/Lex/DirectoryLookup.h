@@ -18,33 +18,21 @@
 #include "clang/Basic/SourceManager.h"
 
 namespace clang {
-class HeaderMap;
 class HeaderSearch;
 
 /// DirectoryLookup - This class represents one entry in the search list that
 /// specifies the search order for directories in \#include directives.  It
-/// represents either a directory, a framework, or a headermap.
+/// represents either a directory or a framework.
 ///
 class DirectoryLookup {
 public:
   enum LookupType_t {
     LT_NormalDir,
-    LT_Framework,
-    LT_HeaderMap
+    LT_Framework
   };
 private:
-  union DLU { // This union is discriminated by isHeaderMap.
-    /// Dir - This is the actual directory that we're referring to for a normal
-    /// directory or a framework.
-    DirectoryEntryRef Dir;
-
-    /// Map - This is the HeaderMap if this is a headermap lookup.
-    ///
-    const HeaderMap *Map;
-
-    DLU(DirectoryEntryRef Dir) : Dir(Dir) {}
-    DLU(const HeaderMap *Map) : Map(Map) {}
-  } u;
+  /// The directory, or the directory holding the frameworks.
+  DirectoryEntryRef Dir;
 
   /// DirCharacteristic - The type of directory this is: this is an instance of
   /// SrcMgr::CharacteristicKind.
@@ -52,23 +40,19 @@ private:
   unsigned DirCharacteristic : 3;
 
   /// LookupType - This indicates whether this DirectoryLookup object is a
-  /// normal directory, a framework, or a headermap.
+  /// normal directory or a framework.
   LLVM_PREFERRED_TYPE(LookupType_t)
-  unsigned LookupType : 2;
+  unsigned LookupType : 1;
 
 public:
   /// This ctor *does not take ownership* of 'Dir'.
   DirectoryLookup(DirectoryEntryRef Dir, SrcMgr::CharacteristicKind DT,
                   bool isFramework)
-      : u(Dir), DirCharacteristic(DT),
+      : Dir(Dir), DirCharacteristic(DT),
         LookupType(isFramework ? LT_Framework : LT_NormalDir) {}
 
-  /// This ctor *does not take ownership* of 'Map'.
-  DirectoryLookup(const HeaderMap *Map, SrcMgr::CharacteristicKind DT)
-      : u(Map), DirCharacteristic(DT), LookupType(LT_HeaderMap) {}
-
   /// getLookupType - Return the kind of directory lookup that this is: either a
-  /// normal directory, a framework path, or a HeaderMap.
+  /// normal directory or a framework path.
   LookupType_t getLookupType() const { return (LookupType_t)LookupType; }
 
   /// getName - Return the directory or filename corresponding to this lookup
@@ -78,38 +62,29 @@ public:
   /// getDir - Return the directory that this entry refers to.
   ///
   const DirectoryEntry *getDir() const {
-    return isNormalDir() ? &u.Dir.getDirEntry() : nullptr;
+    return isNormalDir() ? &Dir.getDirEntry() : nullptr;
   }
 
   OptionalDirectoryEntryRef getDirRef() const {
-    return isNormalDir() ? OptionalDirectoryEntryRef(u.Dir) : std::nullopt;
+    return isNormalDir() ? OptionalDirectoryEntryRef(Dir) : std::nullopt;
   }
 
   /// getFrameworkDir - Return the directory that this framework refers to.
   ///
   const DirectoryEntry *getFrameworkDir() const {
-    return isFramework() ? &u.Dir.getDirEntry() : nullptr;
+    return isFramework() ? &Dir.getDirEntry() : nullptr;
   }
 
   OptionalDirectoryEntryRef getFrameworkDirRef() const {
-    return isFramework() ? OptionalDirectoryEntryRef(u.Dir) : std::nullopt;
+    return isFramework() ? OptionalDirectoryEntryRef(Dir) : std::nullopt;
   }
 
-  /// getHeaderMap - Return the directory that this entry refers to.
-  ///
-  const HeaderMap *getHeaderMap() const {
-    return isHeaderMap() ? u.Map : nullptr;
-  }
-
-  /// isNormalDir - Return true if this is a normal directory, not a header map.
+  /// isNormalDir - Return true if this is a normal directory, not a framework.
   bool isNormalDir() const { return getLookupType() == LT_NormalDir; }
 
   /// isFramework - True if this is a framework directory.
   ///
   bool isFramework() const { return getLookupType() == LT_Framework; }
-
-  /// isHeaderMap - Return true if this is a header map, not a normal directory.
-  bool isHeaderMap() const { return getLookupType() == LT_HeaderMap; }
 
   /// DirCharacteristic - The type of directory this is, one of the DirType enum
   /// values.
@@ -145,16 +120,11 @@ public:
   ///
   /// \param [out] IsFrameworkFound For a framework directory set to true if
   /// specified '.framework' directory is found.
-  ///
-  /// \param [out] MappedName if this is a headermap which maps the filename to
-  /// a framework include ("Foo.h" -> "Foo/Foo.h"), set the new name to this
-  /// vector and point Filename to it.
   OptionalFileEntryRef
   LookupFile(StringRef &Filename, HeaderSearch &HS, SourceLocation IncludeLoc,
              SmallVectorImpl<char> *SearchPath,
              SmallVectorImpl<char> *RelativePath,
              bool &InUserSpecifiedSystemFramework, bool &IsFrameworkFound,
-             bool &IsInHeaderMap, SmallVectorImpl<char> &MappedName,
              bool OpenFile = true) const;
 
 private:

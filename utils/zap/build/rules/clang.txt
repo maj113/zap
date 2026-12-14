@@ -15,7 +15,7 @@ library clangSema clang/lib/Sema/ AnalysisBasedWarnings CheckExprLifetime DeclSp
     TypeLocBuilder
     INCLUDES clang/lib/Sema clang/include ${generated}/clang/include FLAGS
     linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
-library clangLex clang/lib/Lex/ HeaderMap HeaderSearch InitHeaderSearch Lexer
+library clangLex clang/lib/Lex/ HeaderSearch InitHeaderSearch Lexer
     LiteralSupport MacroArgs MacroInfo PPCaching PPCallbacks
     PPDirectives PPExpressions PPLexerChange PPMacroExpansion Pragma Preprocessor
     PreprocessorLexer ScratchBuffer TextEncoding TokenConcatenation TokenLexer UnicodeCharSetsGenerated

@@ -13,7 +13,6 @@
 #include "clang/Basic/FileManager.h"
 #include "clang/Basic/LangOptions.h"
 #include "clang/Config/config.h" // C_INCLUDE_DIRS
-#include "clang/Lex/HeaderMap.h"
 #include "clang/Lex/HeaderSearch.h"
 #include "clang/Lex/HeaderSearchOptions.h"
 #include "llvm/ADT/SmallPtrSet.h"
@@ -144,15 +143,22 @@ bool InitHeaderSearch::AddUnmappedPath(const Twine &Path, IncludeDirGroup Group,
     return true;
   }
 
-  // Check to see if this is an apple-style headermap (which are not allowed to
-  // be frameworks).
+  // Header maps (Xcode's .hmap files, named by their extension or by their
+  // magic number in either byte order) are refused loudly rather than ignored,
+  // so that a build relying on one fails instead of missing its headers.
   if (!isFramework) {
     if (auto FE = FM.getOptionalFileRef(MappedPathStr)) {
-      if (const HeaderMap *HM = Headers.CreateHeaderMap(*FE)) {
-        // It is a headermap, add it to the search path.
-        IncludePath.emplace_back(Group, DirectoryLookup(HM, Type),
-                                 UserEntryIdx);
-        return true;
+      bool IsHeaderMap = MappedPathStr.ends_with_insensitive(".hmap");
+      if (!IsHeaderMap) {
+        if (auto Buffer = FM.getBufferForFile(*FE)) {
+          StringRef Bytes = (*Buffer)->getBuffer();
+          IsHeaderMap = Bytes.starts_with("pamh") || Bytes.starts_with("hmap");
+        }
+      }
+      if (IsHeaderMap) {
+        Headers.getDiags().Report(diag::err_header_map_unsupported)
+            << MappedPathStr;
+        return false;
       }
     }
   }
@@ -252,7 +258,6 @@ RemoveDuplicates(SmallVectorImpl<DirectoryLookupInfo> &SearchList,
                  unsigned First, bool Verbose) {
   llvm::SmallPtrSet<const DirectoryEntry *, 8> SeenDirs;
   llvm::SmallPtrSet<const DirectoryEntry *, 8> SeenFrameworkDirs;
-  llvm::SmallPtrSet<const HeaderMap *, 8> SeenHeaderMaps;
   unsigned NonSystemRemoved = 0;
   for (unsigned i = First; i != SearchList.size(); ++i) {
     unsigned DirToRemove = i;
@@ -263,18 +268,13 @@ RemoveDuplicates(SmallVectorImpl<DirectoryLookupInfo> &SearchList,
       // If this isn't the first time we've seen this dir, remove it.
       if (SeenDirs.insert(CurEntry.getDir()).second)
         continue;
-    } else if (CurEntry.isFramework()) {
+    } else {
       // If this isn't the first time we've seen this framework dir, remove it.
       if (SeenFrameworkDirs.insert(CurEntry.getFrameworkDir()).second)
         continue;
-    } else {
-      assert(CurEntry.isHeaderMap() && "Not a headermap or normal dir?");
-      // If this isn't the first time we've seen this headermap, remove it.
-      if (SeenHeaderMaps.insert(CurEntry.getHeaderMap()).second)
-        continue;
     }
 
-    // If we have a normal #include dir/framework/headermap that is shadowed
+    // If we have a normal #include dir/framework that is shadowed
     // later in the chain by a system include location, we actually want to
     // ignore the user's request and drop the user dir... keeping the system
     // dir.  This is weird, but required to emulate GCC's search path correctly.
@@ -296,12 +296,8 @@ RemoveDuplicates(SmallVectorImpl<DirectoryLookupInfo> &SearchList,
         bool isSame;
         if (CurEntry.isNormalDir())
           isSame = SearchEntry.getDir() == CurEntry.getDir();
-        else if (CurEntry.isFramework())
+        else
           isSame = SearchEntry.getFrameworkDir() == CurEntry.getFrameworkDir();
-        else {
-          assert(CurEntry.isHeaderMap() && "Not a headermap or normal dir?");
-          isSame = SearchEntry.getHeaderMap() == CurEntry.getHeaderMap();
-        }
 
         if (isSame)
           break;
@@ -383,15 +379,8 @@ void InitHeaderSearch::Realize(const LangOptions &Lang) {
       if (i == NumQuoted)
         llvm::errs() << "#include <...> search starts here:\n";
       StringRef Name = SearchList[i].Lookup.getName();
-      const char *Suffix;
-      if (SearchList[i].Lookup.isNormalDir())
-        Suffix = "";
-      else if (SearchList[i].Lookup.isFramework())
-        Suffix = " (framework directory)";
-      else {
-        assert(SearchList[i].Lookup.isHeaderMap() && "Unknown DirectoryLookup");
-        Suffix = " (headermap)";
-      }
+      const char *Suffix =
+          SearchList[i].Lookup.isNormalDir() ? "" : " (framework directory)";
       llvm::errs() << " " << Name << Suffix << "\n";
     }
     llvm::errs() << "End of search list.\n";

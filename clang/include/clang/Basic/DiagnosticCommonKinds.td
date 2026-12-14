@@ -324,4 +324,7 @@ def warn_poison_system_directories : Warning <
   "include location '%0' is unsafe for cross-compilation">,
   InGroup<DiagGroup<"poison-system-directories">>, DefaultIgnore;
 
+def err_header_map_unsupported : Error<
+  "header map '%0' is not supported in Zap">;
+
 }
