@@ -34,14 +34,6 @@ struct CallsiteID {
   unsigned CallsiteIndex;
 };
 
-// This represents a prefetch hint to be injected at site `SiteID`, targeting
-// `TargetID` in function `TargetFunction`.
-struct PrefetchHint {
-  CallsiteID SiteID;
-  StringRef TargetFunction;
-  CallsiteID TargetID;
-};
-
 // Provides DenseMapInfo for UniqueBBID.
 template <> struct DenseMapInfo<UniqueBBID> {
   static unsigned getHashValue(const UniqueBBID &Val) {

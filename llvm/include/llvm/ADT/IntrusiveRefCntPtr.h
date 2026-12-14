@@ -102,39 +102,6 @@ public:
   }
 };
 
-/// A thread-safe version of \c RefCountedBase.
-template <class Derived> class ThreadSafeRefCountedBase {
-  /// Accessed atomically, as std::atomic<int> would.
-  mutable int RefCount = 0;
-
-protected:
-  ThreadSafeRefCountedBase() = default;
-  ThreadSafeRefCountedBase(const ThreadSafeRefCountedBase &) {}
-  ThreadSafeRefCountedBase &
-  operator=(const ThreadSafeRefCountedBase &) = delete;
-
-#ifndef NDEBUG
-  ~ThreadSafeRefCountedBase() {
-    assert(__atomic_load_n(&RefCount, __ATOMIC_SEQ_CST) == 0 &&
-           "Destruction occurred when there are still references to this.");
-  }
-#else
-  // Default the destructor in release builds, A trivial destructor may enable
-  // better codegen.
-  ~ThreadSafeRefCountedBase() = default;
-#endif
-
-public:
-  void Retain() const { __atomic_fetch_add(&RefCount, 1, __ATOMIC_RELAXED); }
-
-  void Release() const {
-    int NewRefCount = __atomic_fetch_sub(&RefCount, 1, __ATOMIC_ACQ_REL) - 1;
-    assert(NewRefCount >= 0 && "Reference count was already zero.");
-    if (NewRefCount == 0)
-      delete static_cast<const Derived *>(this);
-  }
-};
-
 /// Class you can specialize to provide custom retain/release functionality for
 /// a type.
 ///
@@ -161,7 +128,7 @@ template <typename T> struct IntrusiveRefCntPtrInfo {
 };
 
 /// A smart pointer to a reference-counted object that inherits from
-/// RefCountedBase or ThreadSafeRefCountedBase.
+/// RefCountedBase.
 ///
 /// This class increments its pointee's reference count when it is created, and
 /// decrements its refcount when it's destroyed (or is changed to point to a

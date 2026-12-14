@@ -637,17 +637,6 @@ void mapped_file_region::willNeedImpl() {
 #endif
 }
 
-void mapped_file_region::randomAccessImpl() {
-  assert(Mode == mapped_file_region::readonly);
-  if (!Mapping)
-    return;
-#if defined(POSIX_MADV_RANDOM)
-  ::posix_madvise(Mapping, Size, POSIX_MADV_RANDOM);
-#else
-  ::madvise(Mapping, Size, MADV_RANDOM);
-#endif
-}
-
 int mapped_file_region::alignment() { return Process::getPageSizeEstimate(); }
 
 std::error_code detail::directory_iterator_construct(detail::DirIterState &it,
