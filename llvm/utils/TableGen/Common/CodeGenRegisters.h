@@ -456,7 +456,6 @@ public:
   std::string getQualifiedIdName() const;
   ArrayRef<ValueTypeByHwMode> getValueTypes() const { return VTs; }
   unsigned getNumValueTypes() const { return VTs.size(); }
-  bool hasType(const ValueTypeByHwMode &VT) const;
 
   const ValueTypeByHwMode &getValueTypeNum(unsigned VTNum) const {
     if (VTNum < VTs.size())
@@ -514,10 +513,6 @@ public:
   /// class containing RC register class.
   bool hasSuperRegClass(const CodeGenSubRegIndex *SubIdx,
                         const CodeGenRegisterClass *RC) const;
-
-  /// Checks if there is a super-register class for any SubIdx of this class
-  /// containing RC register class.
-  bool hasSuperRegClass(const CodeGenRegisterClass *RC) const;
 
   // getSuperRegClasses - Returns a bit vector of all register classes
   // containing only SubIdx super-registers of this class.
@@ -602,9 +597,6 @@ public:
     Key(const CodeGenRegisterClass &RC, bool IgnoreArtificialMembers = false)
         : Members(&RC.getMembers()), RSI(RC.RSI),
           IgnoreArtificialMembers(IgnoreArtificialMembers) {}
-
-    // Lexicographical order of (Members, RegSizeInfoByHwMode).
-    bool operator<(const Key &) const;
   };
 
   // Create a non-user defined register class.
@@ -779,9 +771,6 @@ class CodeGenRegBank {
 
   // Register categories.
   std::list<CodeGenRegisterCategory> RegCategories;
-  using RCatKeyMap =
-      std::map<CodeGenRegisterClass::Key, CodeGenRegisterCategory *>;
-  RCatKeyMap Key2RCat;
 
   // Remember each unique set of register units. Initially, this contains a
   // unique set for each register class. Simliar sets are coalesced with
@@ -974,28 +963,6 @@ public:
   /// classes have a superset-subset relationship and the same set of types,
   /// return the superclass.  Otherwise return null.
   const CodeGenRegisterClass *getRegClassForRegister(const Record *R);
-
-  /// Returns whether \p RegClass contains register \p Reg, handling
-  /// RegClassByHwMode and RegisterByHwMode correctly.
-  /// This should be preferred instead of
-  /// `RegBank.getRegClass(RC).contains(RegBank.getReg(R))`.
-  bool regClassContainsReg(const Record *RegClass, const Record *RegDef,
-                           ArrayRef<SMLoc> Loc = {});
-
-  // Analog of TargetRegisterInfo::getMinimalPhysRegClass. Unlike
-  // getRegClassForRegister, this tries to find the smallest class containing
-  // the physical register. If \p VT is specified, it will only find classes
-  // with a matching type
-  const CodeGenRegisterClass *
-  getMinimalPhysRegClass(const Record *RegRecord,
-                         ValueTypeByHwMode *VT = nullptr);
-
-  /// Return the largest register class which supports \p Ty and covers \p
-  /// SubIdx if it exists.
-  const CodeGenRegisterClass *
-  getSuperRegForSubReg(const ValueTypeByHwMode &Ty,
-                       const CodeGenSubRegIndex *SubIdx,
-                       bool MustBeAllocatable = false) const;
 
   // Get the sum of unit weights.
   unsigned getRegUnitSetWeight(const std::vector<unsigned> &Units) const {

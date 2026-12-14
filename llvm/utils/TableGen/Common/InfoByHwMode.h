@@ -203,30 +203,20 @@ struct RegSizeInfo {
   bool operator!=(const RegSizeInfo &I) const { return !(*this == I); }
 
   bool isSubClassOf(const RegSizeInfo &I) const;
-  void writeToStream(raw_ostream &OS) const;
 };
 
 struct RegSizeInfoByHwMode : public InfoByHwMode<RegSizeInfo> {
   RegSizeInfoByHwMode(const Record *R, const CodeGenHwModes &CGH);
   RegSizeInfoByHwMode() = default;
   bool operator<(const RegSizeInfoByHwMode &VI) const;
-  bool operator==(const RegSizeInfoByHwMode &VI) const;
-  bool operator!=(const RegSizeInfoByHwMode &VI) const {
-    return !(*this == VI);
-  }
 
   bool isSubClassOf(const RegSizeInfoByHwMode &I) const;
   bool hasStricterSpillThan(const RegSizeInfoByHwMode &I) const;
-
-  void writeToStream(raw_ostream &OS) const;
 
   void insertRegSizeForMode(unsigned Mode, RegSizeInfo Info) {
     Map.try_emplace(Mode, Info);
   }
 };
-
-raw_ostream &operator<<(raw_ostream &OS, const RegSizeInfo &T);
-raw_ostream &operator<<(raw_ostream &OS, const RegSizeInfoByHwMode &T);
 
 struct SubRegRange {
   uint32_t Size;

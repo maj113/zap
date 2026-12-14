@@ -103,11 +103,6 @@ protected:
   LLVM_ABI RecordArgABI getRecordArgABI(const RecordType *RT) const;
   LLVM_ABI RecordArgABI getRecordArgABI(const Type *Ty) const;
   LLVM_ABI bool isPromotableInteger(const IntegerType *IT) const;
-
-  /// Bit width above which a _BitInt cannot stay in registers.
-  unsigned getBitIntRegThreshold() const {
-    return hasInt128Type() ? 128 : getLongLongWidth();
-  }
   LLVM_ABI ArgInfo getNaturalAlignIndirect(const Type *Ty, unsigned AddrSpace,
                                            bool ByVal = true) const;
 

@@ -23,19 +23,15 @@ class RecordVal;
 class Init;
 
 LLVM_ABI void PrintNote(const Twine &Msg);
-LLVM_ABI void PrintNote(function_ref<void(raw_ostream &OS)> PrintMsg);
 LLVM_ABI void PrintNote(ArrayRef<SMLoc> NoteLoc, const Twine &Msg);
 
 [[noreturn]] LLVM_ABI void PrintFatalNote(const Twine &Msg);
 [[noreturn]] LLVM_ABI void PrintFatalNote(ArrayRef<SMLoc> ErrorLoc,
                                           const Twine &Msg);
 [[noreturn]] LLVM_ABI void PrintFatalNote(const Record *Rec, const Twine &Msg);
-[[noreturn]] LLVM_ABI void PrintFatalNote(const RecordVal *RecVal,
-                                          const Twine &Msg);
 
 LLVM_ABI void PrintWarning(const Twine &Msg);
 LLVM_ABI void PrintWarning(ArrayRef<SMLoc> WarningLoc, const Twine &Msg);
-LLVM_ABI void PrintWarning(const char *Loc, const Twine &Msg);
 
 LLVM_ABI void PrintError(const Twine &Msg);
 LLVM_ABI void PrintError(function_ref<void(raw_ostream &OS)> PrintMsg);

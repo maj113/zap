@@ -182,8 +182,6 @@ class DeclNode : public ASTNode {
 public:
   DeclNode(const llvm::Record *record = nullptr) : ASTNode(record) {}
 
-  llvm::StringRef getId() const;
-  std::string getClassName() const;
   DeclNode getBase() const { return DeclNode(ASTNode::getBase().getRecord()); }
 
   static llvm::StringRef getASTHierarchyName() {
@@ -226,8 +224,6 @@ class StmtNode : public ASTNode {
 public:
   StmtNode(const llvm::Record *record = nullptr) : ASTNode(record) {}
 
-  std::string getId() const;
-  llvm::StringRef getClassName() const;
   StmtNode getBase() const { return StmtNode(ASTNode::getBase().getRecord()); }
 
   static llvm::StringRef getASTHierarchyName() {

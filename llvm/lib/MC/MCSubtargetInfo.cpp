@@ -286,11 +286,6 @@ MCSubtargetInfo::ClearFeatureBitsTransitively(const FeatureBitset &FB) {
   return FeatureBits;
 }
 
-const FeatureBitset &MCSubtargetInfo::ApplyFeatureFlag(StringRef FS) {
-  ::ApplyFeatureFlag(FeatureBits, FS, ProcFeatures);
-  return FeatureBits;
-}
-
 static bool hasFeature(StringRef Feature, const FeatureBitset &FeatureBits,
                        ArrayRef<SubtargetFeatureKV> ProcFeatures) {
   bool ShouldBeEnabled = true;
@@ -409,12 +404,6 @@ const MCSchedModel &MCSubtargetInfo::getSchedModelForCPU(StringRef CPU) const {
     return MCSchedModel::Default;
   }
   return ProcSchedModels[CPUEntry->SchedModelIdx];
-}
-
-InstrItineraryData
-MCSubtargetInfo::getInstrItineraryForCPU(StringRef CPU) const {
-  const MCSchedModel &SchedModel = getSchedModelForCPU(CPU);
-  return InstrItineraryData(SchedModel, Stages, OperandCycles, ForwardingPaths);
 }
 
 void MCSubtargetInfo::initInstrItins(InstrItineraryData &InstrItins) const {

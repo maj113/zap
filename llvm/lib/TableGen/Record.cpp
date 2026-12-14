@@ -498,9 +498,6 @@ BitsInit::convertInitializerBitRange(ArrayRef<unsigned> Bits) const {
 bool BitsInit::isComplete() const {
   return all_of(getBits(), [](const Init *Bit) { return Bit->isComplete(); });
 }
-bool BitsInit::allInComplete() const {
-  return all_of(getBits(), [](const Init *Bit) { return !Bit->isComplete(); });
-}
 bool BitsInit::isConcrete() const {
   return all_of(getBits(), [](const Init *Bit) { return Bit->isConcrete(); });
 }

@@ -60,11 +60,7 @@ enum class EncodeKind : uint8_t {
   ObjectiveCInstanceVariable,
 };
 
-constexpr StringLiteral ObjC1ClassNamePrefix = ".objc_class_name_";
-constexpr StringLiteral ObjC2ClassNamePrefix = "_OBJC_CLASS_$_";
-constexpr StringLiteral ObjC2MetaClassNamePrefix = "_OBJC_METACLASS_$_";
 constexpr StringLiteral ObjC2EHTypePrefix = "_OBJC_EHTYPE_$_";
-constexpr StringLiteral ObjC2IVarPrefix = "_OBJC_IVAR_$_";
 
 /// ObjC Interface symbol mappings.
 enum class ObjCIFSymbolKind : uint8_t {
@@ -128,14 +124,6 @@ public:
     return (Flags & SymbolFlags::Rexported) == SymbolFlags::Rexported;
   }
 
-  bool isData() const {
-    return (Flags & SymbolFlags::Data) == SymbolFlags::Data;
-  }
-
-  bool isText() const {
-    return (Flags & SymbolFlags::Text) == SymbolFlags::Text;
-  }
-
   bool hasArchitecture(Architecture Arch) const {
     return mapToArchitectureSet(Targets).contains(Arch);
   }
@@ -148,23 +136,6 @@ public:
   using const_target_range = llvm::iterator_range<const_target_iterator>;
   const_target_range targets() const { return {Targets}; }
 
-  using const_filtered_target_iterator =
-      llvm::filter_iterator<const_target_iterator,
-                            std::function<bool(const Target &)>>;
-  using const_filtered_target_range =
-      llvm::iterator_range<const_filtered_target_iterator>;
-  LLVM_ABI const_filtered_target_range
-  targets(ArchitectureSet architectures) const;
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  void dump(raw_ostream &OS) const;
-  void dump() const { dump(llvm::errs()); }
-#endif
-
-  LLVM_ABI bool operator==(const Symbol &O) const;
-
-  bool operator!=(const Symbol &O) const { return !(*this == O); }
-
   bool operator<(const Symbol &O) const {
     return std::tie(Kind, Name) < std::tie(O.Kind, O.Name);
   }
@@ -175,23 +146,6 @@ private:
   EncodeKind Kind;
   SymbolFlags Flags;
 };
-
-/// Lightweight struct for passing around symbol information.
-struct SimpleSymbol {
-  StringRef Name;
-  EncodeKind Kind;
-  ObjCIFSymbolKind ObjCInterfaceType;
-
-  bool operator<(const SimpleSymbol &O) const {
-    return std::tie(Name, Kind, ObjCInterfaceType) <
-           std::tie(O.Name, O.Kind, O.ObjCInterfaceType);
-  }
-};
-
-/// Get symbol classification by parsing the name of a symbol.
-///
-/// \param SymName The name of symbol.
-LLVM_ABI SimpleSymbol parseSymbol(StringRef SymName);
 
 } // end namespace MachO.
 } // end namespace llvm.

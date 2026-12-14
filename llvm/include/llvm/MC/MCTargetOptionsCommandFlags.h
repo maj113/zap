@@ -27,8 +27,6 @@ class LibraryOptionsContext;
 
 namespace mc {
 
-LLVM_ABI StringRef getABIName(const cl::LibraryOptionsContext &C);
-
 LLVM_ABI MCTargetOptions getMCTargetOptions(const cl::LibraryOptionsContext &C);
 
 } // namespace mc

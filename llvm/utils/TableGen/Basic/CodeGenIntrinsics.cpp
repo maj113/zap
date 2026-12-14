@@ -580,13 +580,6 @@ CodeGenIntrinsic::getValueAsIRMemLocation(const Record *R) const {
   return Loc;
 }
 
-bool CodeGenIntrinsic::isParamAPointer(unsigned ParamIdx) const {
-  if (ParamIdx >= IS.ParamTys.size())
-    return false;
-  return IS.ParamTys[ParamIdx]->isSubClassOf("LLVMQualPointerType") ||
-         IS.ParamTys[ParamIdx]->isSubClassOf("LLVMAnyPointerType");
-}
-
 bool CodeGenIntrinsic::isParamImmArg(unsigned ParamIdx) const {
   // Convert argument index to attribute index starting from `FirstArgIndex`.
   ++ParamIdx;
