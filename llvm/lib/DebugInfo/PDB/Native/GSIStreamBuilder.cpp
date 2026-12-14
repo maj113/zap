@@ -39,7 +39,7 @@ struct llvm::pdb::GSIHashStreamBuilder {
   // Sum of the size of all public or global records.
   uint64_t RecordByteSize = 0;
 
-  std::vector<PSHashRecord> HashRecords;
+  SmallVector<PSHashRecord, 0> HashRecords;
 
   // The hash bitmap has `ceil((IPHR_HASH + 1) / 32)` words in it. The
   // reference implementation builds a hash table with IPHR_HASH buckets in it.
@@ -48,7 +48,7 @@ struct llvm::pdb::GSIHashStreamBuilder {
   // the bitmap must have a bit for it.
   std::array<support::ulittle32_t, (IPHR_HASH + 32) / 32> HashBitmap;
 
-  std::vector<support::ulittle32_t> HashBuckets;
+  SmallVector<support::ulittle32_t, 0> HashBuckets;
 
   uint32_t calculateSerializedLength() const;
   Error commit(BinaryStreamWriter &Writer);
@@ -167,7 +167,7 @@ void GSIStreamBuilder::finalizeGlobalBuckets(uint32_t RecordZeroOffset) {
   // - SymOffset
   // - BucketIdx
   // The dead fields are Offset, Segment, and Flags.
-  std::vector<BulkPublic> Records;
+  SmallVector<BulkPublic, 0> Records;
   Records.resize(Globals.size());
   uint32_t SymOffset = RecordZeroOffset;
   for (size_t I = 0, E = Globals.size(); I < E; ++I) {
@@ -367,7 +367,7 @@ void GSIStreamBuilder::addGlobalSymbol(const codeview::CVSymbol &Symbol) {
 // Serialize each public and write it.
 static Error writePublics(BinaryStreamWriter &Writer,
                           ArrayRef<BulkPublic> Publics) {
-  std::vector<uint8_t> Storage;
+  SmallVector<uint8_t, 0> Storage;
   for (const BulkPublic &Pub : Publics) {
     Storage.resize(sizeOfPublic(Pub));
     serializePublic(Storage.data(), Pub);
@@ -400,11 +400,11 @@ Error GSIStreamBuilder::commitSymbolRecordStream(
   return Error::success();
 }
 
-static std::vector<support::ulittle32_t>
+static SmallVector<support::ulittle32_t, 0>
 computeAddrMap(ArrayRef<BulkPublic> Publics) {
   // Build a parallel vector of indices into the Publics vector, and sort it by
   // address.
-  std::vector<ulittle32_t> PubAddrMap;
+  SmallVector<ulittle32_t, 0> PubAddrMap;
   PubAddrMap.reserve(Publics.size());
   for (int I = 0, E = Publics.size(); I < E; ++I)
     PubAddrMap.push_back(ulittle32_t(I));
@@ -448,7 +448,7 @@ Error GSIStreamBuilder::commitPublicsHashStream(
   if (auto EC = PSH->commit(Writer))
     return EC;
 
-  std::vector<support::ulittle32_t> PubAddrMap = computeAddrMap(Publics);
+  SmallVector<support::ulittle32_t, 0> PubAddrMap = computeAddrMap(Publics);
   assert(PubAddrMap.size() == Publics.size());
   if (auto EC = Writer.writeArray(ArrayRef(PubAddrMap)))
     return EC;
