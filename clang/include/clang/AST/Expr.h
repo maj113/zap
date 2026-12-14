@@ -1275,8 +1275,9 @@ public:
 ///       refers to an enclosed local or a captured variable.
 class DeclRefExpr final
     : public Expr,
-      private llvm::TrailingObjects<DeclRefExpr, NestedNameSpecifierLoc,
-                                    NamedDecl *, ASTTemplateKWAndArgsInfo,
+      private llvm::TrailingObjects<DeclRefExpr, DeclarationNameLoc,
+                                    NestedNameSpecifierLoc, NamedDecl *,
+                                    ASTTemplateKWAndArgsInfo,
                                     TemplateArgumentLoc> {
   friend class ASTStmtReader;
   friend class ASTStmtWriter;
@@ -1285,9 +1286,14 @@ class DeclRefExpr final
   /// The declaration that we are referencing.
   ValueDecl *D;
 
-  /// Provides source/type location info for the declaration name
-  /// embedded in D.
-  DeclarationNameLoc DNLoc;
+  /// Whether a DeclarationNameLoc is attached to the end of this DRE: the
+  /// source/type location info for the declaration name embedded in D. It is
+  /// left out when empty, as it is for identifiers.
+  bool hasDNLoc() const { return DeclRefExprBits.HasDNLoc; }
+
+  size_t numTrailingObjects(OverloadToken<DeclarationNameLoc>) const {
+    return hasDNLoc();
+  }
 
   size_t numTrailingObjects(OverloadToken<NestedNameSpecifierLoc>) const {
     return hasQualifier();
@@ -1316,10 +1322,11 @@ class DeclRefExpr final
   explicit DeclRefExpr(EmptyShell Empty) : Expr(DeclRefExprClass, Empty) {}
 
 public:
+  /// Construct a reference with no qualifier, template arguments or name
+  /// location info; this is the only form that may live on the stack.
   DeclRefExpr(const ASTContext &Ctx, ValueDecl *D,
               bool RefersToEnclosingVariableOrCapture, QualType T,
               ExprValueKind VK, SourceLocation L,
-              const DeclarationNameLoc &LocInfo = DeclarationNameLoc(),
               NonOdrUseReason NOUR = NOUR_None);
 
   static DeclRefExpr *
@@ -1340,8 +1347,8 @@ public:
          NonOdrUseReason NOUR = NOUR_None);
 
   /// Construct an empty declaration reference expression.
-  static DeclRefExpr *CreateEmpty(const ASTContext &Context, bool HasQualifier,
-                                  bool HasFoundDecl,
+  static DeclRefExpr *CreateEmpty(const ASTContext &Context, bool HasDNLoc,
+                                  bool HasQualifier, bool HasFoundDecl,
                                   bool HasTemplateKWAndArgsInfo,
                                   unsigned NumTemplateArgs);
 
@@ -1350,7 +1357,10 @@ public:
   void setDecl(ValueDecl *NewD);
 
   DeclarationNameInfo getNameInfo() const {
-    return DeclarationNameInfo(getDecl()->getDeclName(), getLocation(), DNLoc);
+    return DeclarationNameInfo(
+        getDecl()->getDeclName(), getLocation(),
+        hasDNLoc() ? *getTrailingObjects<DeclarationNameLoc>()
+                   : DeclarationNameLoc());
   }
 
   SourceLocation getLocation() const { return DeclRefExprBits.Loc; }
