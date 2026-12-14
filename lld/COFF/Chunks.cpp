@@ -514,7 +514,7 @@ static uint8_t getBaserelType(const coff_relocation &rel,
 // Collect all locations that contain absolute addresses, which need to be
 // fixed by the loader if load-time relocation is needed.
 // Only called when base relocation is enabled.
-void SectionChunk::getBaserels(std::vector<Baserel> *res) {
+void SectionChunk::getBaserels(SmallVectorImpl<Baserel> *res) {
   for (const coff_relocation &rel : getRelocs()) {
     uint8_t ty = getBaserelType(rel, getArch());
     if (ty == IMAGE_REL_BASED_ABSOLUTE)
@@ -691,7 +691,7 @@ LocalImportChunk::LocalImportChunk(COFFLinkerContext &c, Defined *s)
   setAlignment(8);
 }
 
-void LocalImportChunk::getBaserels(std::vector<Baserel> *res) {
+void LocalImportChunk::getBaserels(SmallVectorImpl<Baserel> *res) {
   res->emplace_back(getRVA());
 }
 

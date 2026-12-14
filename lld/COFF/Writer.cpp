@@ -82,7 +82,7 @@ namespace {
 class DebugDirectoryChunk : public NonSectionChunk {
 public:
   DebugDirectoryChunk(const COFFLinkerContext &c,
-                      const std::vector<std::pair<COFF::DebugType, Chunk *>> &r,
+                      const SmallVectorImpl<std::pair<COFF::DebugType, Chunk *>> &r,
                       bool writeRepro)
       : records(r), writeRepro(writeRepro), ctx(c) {}
 
@@ -131,8 +131,8 @@ private:
     timeDateStamps.push_back(&d->TimeDateStamp);
   }
 
-  mutable std::vector<support::ulittle32_t *> timeDateStamps;
-  const std::vector<std::pair<COFF::DebugType, Chunk *>> &records;
+  mutable SmallVector<support::ulittle32_t *, 0> timeDateStamps;
+  const SmallVectorImpl<std::pair<COFF::DebugType, Chunk *>> &records;
   bool writeRepro;
   const COFFLinkerContext &ctx;
 };
@@ -229,7 +229,7 @@ private:
                                       uint16_t type, int margin,
                                       MachineTypes machine);
   bool createThunks(OutputSection *os, int margin);
-  bool verifyRanges(const std::vector<Chunk *> chunks);
+  bool verifyRanges(ArrayRef<Chunk *> chunks);
   void createECCodeMap();
   void finalizeAddresses();
   void removeEmptySections();
@@ -246,7 +246,7 @@ private:
                               SymbolRVASet &tableSymbols);
   void getSymbolsFromSections(ObjFile *file,
                               ArrayRef<SectionChunk *> symIdxChunks,
-                              std::vector<Symbol *> &symbols);
+                              SmallVectorImpl<Symbol *> &symbols);
   void maybeAddRVATable(SymbolRVASet tableSymbols, StringRef tableSym,
                         StringRef countSym);
   void setSectionPermissions();
@@ -257,9 +257,9 @@ private:
   void sortSections();
   template <typename T> void sortExceptionTable(ChunkRange &exceptionTable);
   void sortExceptionTables();
-  void sortCRTSectionChunks(std::vector<Chunk *> &chunks);
+  void sortCRTSectionChunks(SmallVectorImpl<Chunk *> &chunks);
   void addSyntheticIdata();
-  void sortBySectionOrder(std::vector<Chunk *> &chunks);
+  void sortBySectionOrder(SmallVectorImpl<Chunk *> &chunks);
   void fixPartialSectionChars(StringRef name, uint32_t chars);
   bool fixGnuImportChunks();
   void fixTlsAlignment(SymbolTable &symtab);
@@ -271,7 +271,7 @@ private:
 
   OutputSection *findSection(StringRef name);
   void addBaserels();
-  void addBaserelBlocks(std::vector<Baserel> &v);
+  void addBaserelBlocks(MutableArrayRef<Baserel> v);
   void createDynamicRelocs();
 
   uint32_t getSizeOfInitializedData();
@@ -285,8 +285,8 @@ private:
   std::unique_ptr<FileOutputBuffer> &buffer;
   std::map<PartialSectionKey, PartialSection *> partialSections;
   StringTableBuilder strtab;
-  std::vector<llvm::object::coff_symbol16> outputSymtab;
-  std::vector<ECCodeMapEntry> codeMap;
+  SmallVector<llvm::object::coff_symbol16, 0> outputSymtab;
+  SmallVector<ECCodeMapEntry, 0> codeMap;
   IdataContents idata;
   Chunk *importTableStart = nullptr;
   uint64_t importTableSize = 0;
@@ -296,12 +296,12 @@ private:
   uint32_t tlsAlignment = 0;
 
   DebugDirectoryChunk *debugDirectory = nullptr;
-  std::vector<std::pair<COFF::DebugType, Chunk *>> debugRecords;
+  SmallVector<std::pair<COFF::DebugType, Chunk *>, 0> debugRecords;
   CVDebugRecordChunk *buildId = nullptr;
   ArrayRef<uint8_t> sectionTable;
 
   // List of Arm64EC export thunks.
-  std::vector<std::pair<Chunk *, Defined *>> exportThunks;
+  SmallVector<std::pair<Chunk *, Defined *>, 0> exportThunks;
 
   uint64_t fileSize;
   uint32_t pointerToSymbolTable = 0;
@@ -487,7 +487,7 @@ bool Writer::createThunks(OutputSection *os, int margin) {
     // estimate slightly better.
     size_t thunkInsertionRVA = sc->getRVA() + sc->getSize() + thunksSize;
     ObjFile *file = sc->file;
-    std::vector<std::pair<uint32_t, uint32_t>> relocReplacements;
+    SmallVector<std::pair<uint32_t, uint32_t>, 0> relocReplacements;
     ArrayRef<coff_relocation> originalRelocs =
         file->getCOFFObj()->getRelocations(sc->header);
     for (size_t j = 0, e = originalRelocs.size(); j < e; ++j) {
@@ -609,7 +609,7 @@ void Writer::createECCodeMap() {
 }
 
 // Verify that all relocations are in range, with no extra margin requirements.
-bool Writer::verifyRanges(const std::vector<Chunk *> chunks) {
+bool Writer::verifyRanges(ArrayRef<Chunk *> chunks) {
   for (Chunk *c : chunks) {
     SectionChunk *sc = dyn_cast<SectionChunk>(c);
     if (!sc) {
@@ -802,7 +802,7 @@ void Writer::run() {
 }
 
 // For /order.
-void Writer::sortBySectionOrder(std::vector<Chunk *> &chunks) {
+void Writer::sortBySectionOrder(SmallVectorImpl<Chunk *> &chunks) {
   auto getPriority = [&ctx = ctx](const Chunk *c) {
     if (auto *sec = dyn_cast<SectionChunk>(c))
       if (sec->sym)
@@ -890,7 +890,7 @@ void Writer::addSyntheticIdata() {
   // Add the .idata content in the right section groups, to allow
   // chunks from other linked in object files to be grouped together.
   // See Microsoft PE/COFF spec 5.4 for details.
-  auto add = [&](StringRef n, std::vector<Chunk *> &v) {
+  auto add = [&](StringRef n, ArrayRef<Chunk *> v) {
     PartialSection *pSec = createPartialSection(n, rdata);
     pSec->chunks.insert(pSec->chunks.end(), v.begin(), v.end());
   };
@@ -1328,7 +1328,7 @@ void Writer::createExportTable() {
       if (symtab.hadExplicitExports)
         Warn(ctx) << "literal .edata sections override exports";
     } else if (!symtab.exports.empty()) {
-      std::vector<Chunk *> edataChunks;
+      SmallVector<Chunk *, 0> edataChunks;
       createEdataChunks(symtab, edataChunks);
       for (Chunk *c : edataChunks)
         edataSec->addChunk(c);
@@ -1531,7 +1531,7 @@ void Writer::createSymbolAndStringTable() {
     longNameSections.push_back(sec);
   }
 
-  std::vector<std::pair<size_t, StringRef>> longNameSymbols;
+  SmallVector<std::pair<size_t, StringRef>, 0> longNameSymbols;
   if (ctx.config.writeSymtab) {
     for (ObjFile *file : ctx.objFileInstances) {
       for (Symbol *b : file->getSymbols()) {
@@ -2331,7 +2331,7 @@ void Writer::createGuardCFTables() {
 
   SymbolRVASet addressTakenSyms;
   SymbolRVASet giatsRVASet;
-  std::vector<Symbol *> giatsSymbols;
+  SmallVector<Symbol *, 0> giatsSymbols;
   SymbolRVASet longJmpTargets;
   SymbolRVASet ehContTargets;
   for (ObjFile *file : ctx.objFileInstances) {
@@ -2415,7 +2415,7 @@ void Writer::createGuardCFTables() {
 // depend on the table size, so we can't directly build a set of integers.
 void Writer::getSymbolsFromSections(ObjFile *file,
                                     ArrayRef<SectionChunk *> symIdxChunks,
-                                    std::vector<Symbol *> &symbols) {
+                                    SmallVectorImpl<Symbol *> &symbols) {
   for (SectionChunk *c : symIdxChunks) {
     // Skip sections discarded by linker GC. This comes up when a .gfids section
     // is associated with something like a vtable and the vtable is discarded.
@@ -2456,7 +2456,7 @@ void Writer::getSymbolsFromSections(ObjFile *file,
 void Writer::markSymbolsForRVATable(ObjFile *file,
                                     ArrayRef<SectionChunk *> symIdxChunks,
                                     SymbolRVASet &tableSymbols) {
-  std::vector<Symbol *> syms;
+  SmallVector<Symbol *, 0> syms;
   getSymbolsFromSections(file, symIdxChunks, syms);
 
   for (Symbol *s : syms)
@@ -2797,7 +2797,7 @@ void Writer::sortExceptionTables() {
 // pointers in the order that they are listed in the object file (top to
 // bottom), otherwise global objects might not be initialized in the
 // correct order.
-void Writer::sortCRTSectionChunks(std::vector<Chunk *> &chunks) {
+void Writer::sortCRTSectionChunks(SmallVectorImpl<Chunk *> &chunks) {
   auto sectionChunkOrder = [](const Chunk *a, const Chunk *b) {
     auto sa = dyn_cast<SectionChunk>(a);
     auto sb = dyn_cast<SectionChunk>(b);
@@ -2837,7 +2837,7 @@ uint32_t Writer::getSizeOfInitializedData() {
 void Writer::addBaserels() {
   if (!ctx.config.relocatable)
     return;
-  std::vector<Baserel> v;
+  SmallVector<Baserel, 0> v;
   for (OutputSection *sec : ctx.outputSections) {
     if (sec->header.Characteristics & IMAGE_SCN_MEM_DISCARDABLE)
       continue;
@@ -2852,7 +2852,7 @@ void Writer::addBaserels() {
 }
 
 // Add addresses to .reloc section. Note that addresses are grouped by page.
-void Writer::addBaserelBlocks(std::vector<Baserel> &v) {
+void Writer::addBaserelBlocks(MutableArrayRef<Baserel> v) {
   const uint32_t mask = ~uint32_t(pageSize - 1);
   uint32_t page = v[0].rva & mask;
   size_t i = 0, j = 1;

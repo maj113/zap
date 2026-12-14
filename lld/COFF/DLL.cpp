@@ -141,7 +141,7 @@ public:
     write64le(buf, impchkVA);
   }
 
-  void getBaserels(std::vector<Baserel> *res) override {
+  void getBaserels(SmallVectorImpl<Baserel> *res) override {
     if (file->impchkThunk)
       res->emplace_back(rva);
   }
@@ -150,23 +150,28 @@ private:
   ImportFile *file;
 };
 
-static std::vector<std::vector<DefinedImportData *>>
-binImports(COFFLinkerContext &ctx,
-           const std::vector<DefinedImportData *> &imports) {
-  // Group DLL-imported symbols by DLL name because that's how
-  // symbols are laid out in the import descriptor table.
-  auto less = [&ctx](const std::string &a, const std::string &b) {
-    return ctx.config.dllOrder[a] < ctx.config.dllOrder[b];
-  };
-  std::map<std::string, std::vector<DefinedImportData *>, decltype(less)> m(
-      less);
+static SmallVector<SmallVector<DefinedImportData *, 0>, 0>
+binImports(COFFLinkerContext &ctx, ArrayRef<DefinedImportData *> imports) {
+  // Group DLL-imported symbols by DLL name, in the DLLs' command-line order
+  // (dllOrder), because that's how symbols are laid out in the import
+  // descriptor table.
+  SmallVector<std::pair<int, DefinedImportData *>, 0> keyed;
+  keyed.reserve(imports.size());
   for (DefinedImportData *sym : imports)
-    m[sym->getDLLName().lower()].push_back(sym);
+    keyed.push_back(
+        {ctx.config.dllOrder.lookup(sym->getDLLName().lower()), sym});
+  llvm::stable_sort(keyed, [](const std::pair<int, DefinedImportData *> &a,
+                              const std::pair<int, DefinedImportData *> &b) {
+    return a.first < b.first;
+  });
 
-  std::vector<std::vector<DefinedImportData *>> v;
-  for (auto &kv : m) {
+  SmallVector<SmallVector<DefinedImportData *, 0>, 0> v;
+  for (size_t i = 0, e = keyed.size(); i != e;) {
+    SmallVector<DefinedImportData *, 0> &syms = v.emplace_back();
+    int order = keyed[i].first;
+    for (; i != e && keyed[i].first == order; ++i)
+      syms.push_back(keyed[i].second);
     // Sort symbols by name for each group.
-    std::vector<DefinedImportData *> &syms = kv.second;
     llvm::sort(syms, [](DefinedImportData *a, DefinedImportData *b) {
       auto getBaseName = [](DefinedImportData *sym) {
         StringRef name = sym->getName();
@@ -178,7 +183,6 @@ binImports(COFFLinkerContext &ctx,
       };
       return getBaseName(a) < getBaseName(b);
     });
-    v.push_back(std::move(syms));
   }
   return v;
 }
@@ -420,7 +424,7 @@ public:
     write64le(buf, thunk->getRVA() + ctx.config.imageBase);
   }
 
-  void getBaserels(std::vector<Baserel> *res) override {
+  void getBaserels(SmallVectorImpl<Baserel> *res) override {
     res->emplace_back(rva);
   }
 
@@ -498,7 +502,7 @@ private:
 
 class NamePointersChunk : public NonSectionChunk {
 public:
-  explicit NamePointersChunk(std::vector<Chunk *> &v) : chunks(v) {}
+  explicit NamePointersChunk(ArrayRef<Chunk *> v) : chunks(v) {}
   size_t getSize() const override { return chunks.size() * 4; }
 
   void writeTo(uint8_t *buf) const override {
@@ -509,7 +513,7 @@ public:
   }
 
 private:
-  std::vector<Chunk *> chunks;
+  SmallVector<Chunk *, 0> chunks;
 };
 
 class ExportOrdinalChunk : public NonSectionChunk {
@@ -538,7 +542,8 @@ private:
 } // anonymous namespace
 
 void IdataContents::create(COFFLinkerContext &ctx) {
-  std::vector<std::vector<DefinedImportData *>> v = binImports(ctx, imports);
+  SmallVector<SmallVector<DefinedImportData *, 0>, 0> v =
+      binImports(ctx, imports);
   bool omitLookupTable = !ctx.config.allowBind && !isArm64EC(ctx.config.machine);
 
   // In hybrid images, EC and native code are usually very similar,
@@ -547,8 +552,8 @@ void IdataContents::create(COFFLinkerContext &ctx) {
   // differences. Identify matching import files used by EC and native code, and
   // merge them into a single hybrid import entry.
   if (ctx.hybridSymtab) {
-    for (std::vector<DefinedImportData *> &syms : v) {
-      std::vector<DefinedImportData *> hybridSyms;
+    for (SmallVector<DefinedImportData *, 0> &syms : v) {
+      SmallVector<DefinedImportData *, 0> hybridSyms;
       ImportFile *prev = nullptr;
       for (DefinedImportData *sym : syms) {
         ImportFile *file = sym->file;
@@ -599,7 +604,7 @@ void IdataContents::create(COFFLinkerContext &ctx) {
   }
 
   // Create .idata contents for each DLL.
-  for (std::vector<DefinedImportData *> &syms : v) {
+  for (SmallVector<DefinedImportData *, 0> &syms : v) {
     // Create lookup and address tables. If they have external names,
     // we need to create hintName chunks to store the names.
     // If they don't (if they are import-by-ordinals), we store only
@@ -728,8 +733,8 @@ void IdataContents::create(COFFLinkerContext &ctx) {
   dirs.push_back(make<NullChunk>(sizeof(ImportDirectoryTableEntry), 4));
 }
 
-std::vector<Chunk *> DelayLoadContents::getChunks() {
-  std::vector<Chunk *> v;
+SmallVector<Chunk *, 0> DelayLoadContents::getChunks() {
+  SmallVector<Chunk *, 0> v;
   v.insert(v.end(), dirs.begin(), dirs.end());
   v.insert(v.end(), names.begin(), names.end());
   v.insert(v.end(), hintNames.begin(), hintNames.end());
@@ -737,8 +742,8 @@ std::vector<Chunk *> DelayLoadContents::getChunks() {
   return v;
 }
 
-std::vector<Chunk *> DelayLoadContents::getDataChunks() {
-  std::vector<Chunk *> v;
+SmallVector<Chunk *, 0> DelayLoadContents::getDataChunks() {
+  SmallVector<Chunk *, 0> v;
   v.insert(v.end(), moduleHandles.begin(), moduleHandles.end());
   v.insert(v.end(), addresses.begin(), addresses.end());
   return v;
@@ -749,10 +754,11 @@ uint64_t DelayLoadContents::getDirSize() {
 }
 
 void DelayLoadContents::create() {
-  std::vector<std::vector<DefinedImportData *>> v = binImports(ctx, imports);
+  SmallVector<SmallVector<DefinedImportData *, 0>, 0> v =
+      binImports(ctx, imports);
 
   // Create .didat contents for each DLL.
-  for (std::vector<DefinedImportData *> &syms : v) {
+  for (SmallVector<DefinedImportData *, 0> &syms : v) {
     // Create the delay import table header.
     dllNames.push_back(make<StringChunk>(syms[0]->getDLLName()));
     auto *dir = make<DelayDirectoryChunk>(dllNames.back());
@@ -908,7 +914,7 @@ Chunk *DelayLoadContents::newThunkChunk(DefinedImportData *s,
   }
 }
 
-void createEdataChunks(SymbolTable &symtab, std::vector<Chunk *> &chunks) {
+void createEdataChunks(SymbolTable &symtab, SmallVectorImpl<Chunk *> &chunks) {
   unsigned baseOrdinal = 1 << 16, maxOrdinal = 0;
   for (Export &e : symtab.exports) {
     baseOrdinal = std::min(baseOrdinal, (unsigned)e.ordinal);
@@ -920,12 +926,12 @@ void createEdataChunks(SymbolTable &symtab, std::vector<Chunk *> &chunks) {
   auto *dllName =
       make<StringChunk>(sys::path::filename(symtab.ctx.config.outputFile));
   auto *addressTab = make<AddressTableChunk>(symtab, baseOrdinal, maxOrdinal);
-  std::vector<Chunk *> names;
+  SmallVector<Chunk *, 0> names;
   for (Export &e : symtab.exports)
     if (!e.noname)
       names.push_back(make<StringChunk>(e.exportName));
 
-  std::vector<Chunk *> forwards;
+  SmallVector<Chunk *, 0> forwards;
   for (Export &e : symtab.exports) {
     if (e.forwardTo.empty())
       continue;

@@ -25,14 +25,14 @@ public:
 
   void create(COFFLinkerContext &ctx);
 
-  std::vector<DefinedImportData *> imports;
-  std::vector<Chunk *> dirs;
-  std::vector<Chunk *> lookups;
-  std::vector<Chunk *> addresses;
-  std::vector<Chunk *> hints;
-  std::vector<Chunk *> dllNames;
-  std::vector<Chunk *> auxIat;
-  std::vector<Chunk *> auxIatCopy;
+  SmallVector<DefinedImportData *, 0> imports;
+  SmallVector<Chunk *, 0> dirs;
+  SmallVector<Chunk *, 0> lookups;
+  SmallVector<Chunk *, 0> addresses;
+  SmallVector<Chunk *, 0> hints;
+  SmallVector<Chunk *, 0> dllNames;
+  SmallVector<Chunk *, 0> auxIat;
+  SmallVector<Chunk *, 0> auxIatCopy;
 };
 
 // Windows-specific.
@@ -43,8 +43,8 @@ public:
   void add(DefinedImportData *sym) { imports.push_back(sym); }
   bool empty() { return imports.empty(); }
   void create();
-  std::vector<Chunk *> getChunks();
-  std::vector<Chunk *> getDataChunks();
+  SmallVector<Chunk *, 0> getChunks();
+  SmallVector<Chunk *, 0> getDataChunks();
   ArrayRef<Chunk *> getCodeChunks() { return thunks; }
   ArrayRef<Chunk *> getCodePData() { return pdata; }
   ArrayRef<Chunk *> getCodeUnwindInfo() { return unwindinfo; }
@@ -59,24 +59,25 @@ private:
   Chunk *newTailMergeChunk(SymbolTable &symtab, Chunk *dir);
   Chunk *newTailMergePDataChunk(SymbolTable &symtab, Chunk *tm);
 
-  std::vector<DefinedImportData *> imports;
-  std::vector<Chunk *> dirs;
-  std::vector<Chunk *> moduleHandles;
-  std::vector<Chunk *> addresses;
-  std::vector<Chunk *> names;
-  std::vector<Chunk *> hintNames;
-  std::vector<Chunk *> thunks;
-  std::vector<Chunk *> pdata;
-  std::vector<Chunk *> unwindinfo;
-  std::vector<Chunk *> dllNames;
-  std::vector<Chunk *> auxIat;
-  std::vector<Chunk *> auxIatCopy;
+  SmallVector<DefinedImportData *, 0> imports;
+  SmallVector<Chunk *, 0> dirs;
+  SmallVector<Chunk *, 0> moduleHandles;
+  SmallVector<Chunk *, 0> addresses;
+  SmallVector<Chunk *, 0> names;
+  SmallVector<Chunk *, 0> hintNames;
+  SmallVector<Chunk *, 0> thunks;
+  SmallVector<Chunk *, 0> pdata;
+  SmallVector<Chunk *, 0> unwindinfo;
+  SmallVector<Chunk *, 0> dllNames;
+  SmallVector<Chunk *, 0> auxIat;
+  SmallVector<Chunk *, 0> auxIatCopy;
 
   COFFLinkerContext &ctx;
 };
 
 // Create all chunks for the DLL export table.
-void createEdataChunks(SymbolTable &symtab, std::vector<Chunk *> &chunks);
+void createEdataChunks(SymbolTable &symtab,
+                       llvm::SmallVectorImpl<Chunk *> &chunks);
 
 } // namespace lld::coff
 

@@ -10,11 +10,10 @@
 #define LLD_COFF_WRITER_H
 
 #include "Chunks.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Object/COFF.h"
-#include <chrono>
 #include <cstdint>
-#include <vector>
 
 namespace lld::coff {
 static const int pageSize = 4096;
@@ -28,7 +27,7 @@ public:
       : name(n), characteristics(chars) {}
   StringRef name;
   unsigned characteristics;
-  std::vector<Chunk *> chunks;
+  llvm::SmallVector<Chunk *, 0> chunks;
 };
 
 // OutputSection represents a section in an output file. It's a
@@ -78,10 +77,10 @@ public:
   llvm::StringRef name;
   llvm::object::coff_section header = {};
 
-  std::vector<Chunk *> chunks;
-  std::vector<Chunk *> origChunks;
+  llvm::SmallVector<Chunk *, 0> chunks;
+  llvm::SmallVector<Chunk *, 0> origChunks;
 
-  std::vector<PartialSection *> contribSections;
+  llvm::SmallVector<PartialSection *, 0> contribSections;
 
 private:
   uint32_t stringTableOff = 0;
