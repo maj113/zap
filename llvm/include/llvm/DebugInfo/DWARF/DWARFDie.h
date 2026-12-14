@@ -84,30 +84,6 @@ public:
   /// Returns true for a valid DIE that terminates a sibling chain.
   bool isNULL() const { return getAbbreviationDeclarationPtr() == nullptr; }
 
-  /// Get the parent of this DIE object.
-  ///
-  /// \returns a valid DWARFDie instance if this object has a parent or an
-  /// invalid DWARFDie instance if it doesn't.
-  LLVM_ABI DWARFDie getParent() const;
-
-  /// Get the sibling of this DIE object.
-  ///
-  /// \returns a valid DWARFDie instance if this object has a sibling or an
-  /// invalid DWARFDie instance if it doesn't.
-  LLVM_ABI DWARFDie getSibling() const;
-
-  /// Get the first child of this DIE object.
-  ///
-  /// \returns a valid DWARFDie instance if this object has children or an
-  /// invalid DWARFDie instance if it doesn't.
-  LLVM_ABI DWARFDie getFirstChild() const;
-
-  /// Get the last child of this DIE object.
-  ///
-  /// \returns a valid null DWARFDie instance if this object has children or an
-  /// invalid DWARFDie instance if it doesn't.
-  LLVM_ABI DWARFDie getLastChild() const;
-
   /// Extract the specified attribute from this DIE.
   ///
   /// Extract an attribute value from this DIE only. This call doesn't look
@@ -163,14 +139,6 @@ public:
   LLVM_ABI DWARFDie
   getAttributeValueAsReferencedDie(const DWARFFormValue &V) const;
 
-  /// Extract the range base attribute from this DIE as absolute section offset.
-  ///
-  /// This is a utility function that checks for either the DW_AT_rnglists_base
-  /// or DW_AT_GNU_ranges_base attribute.
-  ///
-  /// \returns anm optional absolute section offset value for the attribute.
-  LLVM_ABI std::optional<uint64_t> getRangesBaseAttribute() const;
-
   /// Get the DW_AT_high_pc attribute value as an address.
   ///
   /// In DWARF version 4 and later the high PC can be encoded as an offset from
@@ -204,13 +172,6 @@ public:
   /// DW_AT_abstract_origin references if necessary. Returns null if no name
   /// is found.
   LLVM_ABI const char *getShortName() const;
-
-  class iterator;
-
-  iterator begin() const;
-  iterator end() const;
-
-  iterator_range<iterator> children() const;
 };
 
 inline bool operator==(const DWARFDie &LHS, const DWARFDie &RHS) {
@@ -224,46 +185,6 @@ inline bool operator!=(const DWARFDie &LHS, const DWARFDie &RHS) {
 
 inline bool operator<(const DWARFDie &LHS, const DWARFDie &RHS) {
   return LHS.getOffset() < RHS.getOffset();
-}
-
-class DWARFDie::iterator
-    : public iterator_facade_base<iterator, std::forward_iterator_tag,
-                                  const DWARFDie> {
-  DWARFDie Die;
-
-  friend bool operator==(const DWARFDie::iterator &LHS,
-                         const DWARFDie::iterator &RHS);
-
-public:
-  iterator() = default;
-
-  explicit iterator(DWARFDie D) : Die(D) {}
-
-  iterator &operator++() {
-    Die = Die.getSibling();
-    return *this;
-  }
-
-  const DWARFDie &operator*() const { return Die; }
-};
-
-inline bool operator==(const DWARFDie::iterator &LHS,
-                       const DWARFDie::iterator &RHS) {
-  return LHS.Die == RHS.Die;
-}
-
-// These inline functions must follow the DWARFDie::iterator definition above
-// as they use functions from that class.
-inline DWARFDie::iterator DWARFDie::begin() const {
-  return iterator(getFirstChild());
-}
-
-inline DWARFDie::iterator DWARFDie::end() const {
-  return iterator(getLastChild());
-}
-
-inline iterator_range<DWARFDie::iterator> DWARFDie::children() const {
-  return make_range(begin(), end());
 }
 
 } // end namespace llvm
