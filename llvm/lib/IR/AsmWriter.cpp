@@ -635,7 +635,6 @@ void TypePrinting::print(Type *Ty, raw_ostream &OS) {
   case Type::MetadataTyID:
     OS << "metadata";
     return;
-  case Type::X86_AMXTyID:   OS << "x86_amx"; return;
   case Type::TokenTyID:     OS << "token"; return;
   case Type::ByteTyID:
     OS << 'b' << Ty->getByteBitWidth();

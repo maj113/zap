@@ -2087,9 +2087,6 @@ Error BitcodeReader::parseTypeTableBody() {
     case bitc::TYPE_CODE_METADATA:  // METADATA
       ResultTy = Type::getMetadataTy(Context);
       break;
-    case bitc::TYPE_CODE_X86_AMX:   // X86_AMX
-      ResultTy = Type::getX86_AMXTy(Context);
-      break;
     case bitc::TYPE_CODE_TOKEN:     // TOKEN
       ResultTy = Type::getTokenTy(Context);
       break;

@@ -695,15 +695,7 @@ static Instruction *combineLoadToOperationType(InstCombinerImpl &IC,
   // Note that we should not do this for pointer<->integer casts,
   // because that would result in type punning.
   if (Load.hasOneUse()) {
-    // Don't transform when the type is x86_amx, it makes the pass that lower
-    // x86_amx type happy.
     Type *LoadTy = Load.getType();
-    if (auto *BC = dyn_cast<BitCastInst>(Load.user_back())) {
-      assert(!LoadTy->isX86_AMXTy() && "Load from x86_amx* should not happen!");
-      if (BC->getType()->isX86_AMXTy())
-        return nullptr;
-    }
-
     if (auto *CastUser = dyn_cast<CastInst>(Load.user_back())) {
       Type *DestTy = CastUser->getDestTy();
       if (CastUser->isNoopCast(IC.getDataLayout()) &&
@@ -1355,13 +1347,7 @@ static bool combineStoreToValueType(InstCombinerImpl &IC, StoreInst &SI) {
 
   // Fold away bit casts of the stored value by storing the original type.
   if (auto *BC = dyn_cast<BitCastInst>(V)) {
-    assert(!BC->getType()->isX86_AMXTy() &&
-           "store to x86_amx* should not happen!");
     V = BC->getOperand(0);
-    // Don't transform when the type is x86_amx, it makes the pass that lower
-    // x86_amx type happy.
-    if (V->getType()->isX86_AMXTy())
-      return false;
     if (!SI.isAtomic() || isSupportedAtomicType(V->getType())) {
       combineStoreToNewValue(IC, SI, V);
       return true;
