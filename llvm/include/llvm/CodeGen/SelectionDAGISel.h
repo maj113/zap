@@ -46,11 +46,15 @@ public:
   const TargetLibraryInfo *LibInfo;
   const LibcallLoweringInfo *LibcallLowering;
 
-  std::unique_ptr<FunctionLoweringInfo> FuncInfo;
+  /// The pass's lowering state in one object; FuncInfo, CurDAG and SDB point
+  /// into it.
+  struct LoweringState;
+  LoweringState *Lowering;
+  FunctionLoweringInfo *FuncInfo;
   MachineFunction *MF;
   MachineRegisterInfo *RegInfo;
   SelectionDAG *CurDAG;
-  std::unique_ptr<SelectionDAGBuilder> SDB;
+  SelectionDAGBuilder *SDB;
   mutable DeferredObject<BatchAAResults> BatchAA;
   AssumptionCache *AC = nullptr;
   SSPLayoutInfo *SP = nullptr;
