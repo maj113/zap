@@ -37,14 +37,6 @@ class Pass;
 LLVM_ABI Pass *createLoopStrengthReducePass();
 
 //===----------------------------------------------------------------------===//
-//
-// LoopTermFold -  This pass attempts to eliminate the last use of an IV in
-// a loop terminator instruction by rewriting it in terms of another IV.
-// Expected to be run immediately after LSR.
-//
-LLVM_ABI Pass *createLoopTermFoldPass();
-
-//===----------------------------------------------------------------------===//
 
 //===----------------------------------------------------------------------===//
 

@@ -68,16 +68,6 @@ DependenceInfo::DependenceInfo(Function *F, AAResults *AA, ScalarEvolution *SE,
                                LoopInfo *LI)
     : AA(AA), SE(SE), LI(LI), F(F) {}
 
-DependenceAnalysis::Result
-DependenceAnalysis::run(Function &F, FunctionAnalysisManager &FAM) {
-  auto &AA = FAM.getResult<AAManager>(F);
-  auto &SE = FAM.getResult<ScalarEvolutionAnalysis>(F);
-  auto &LI = FAM.getResult<LoopAnalysis>(F);
-  return DependenceInfo(&F, &AA, &SE, &LI);
-}
-
-AnalysisKey DependenceAnalysis::Key;
-
 
 
 namespace {
@@ -1648,19 +1638,6 @@ bool DependenceInfo::tryDelinearizeParametricSize(
 }
 
 //===----------------------------------------------------------------------===//
-
-bool DependenceInfo::invalidate(Function &F, const PreservedAnalyses &PA,
-                                FunctionAnalysisManager::Invalidator &Inv) {
-  // Check if the analysis itself has been invalidated.
-  auto PAC = PA.getChecker<DependenceAnalysis>();
-  if (!PAC.preserved() && !PAC.preservedSet<AllAnalysesOn<Function>>())
-    return true;
-
-  // Check transitive dependencies.
-  return Inv.invalidate<AAManager>(F, PA) ||
-         Inv.invalidate<ScalarEvolutionAnalysis>(F, PA) ||
-         Inv.invalidate<LoopAnalysis>(F, PA);
-}
 
 // depends -
 // Returns NULL if there is no dependence.

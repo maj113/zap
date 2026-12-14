@@ -325,8 +325,6 @@ void TargetPassConfig::addIRPasses() {
     if (!Opts.disable_lsr) {
       addPass(createCanonicalizeFreezeInLoopsPass());
       addPass(createLoopStrengthReducePass());
-      if (EnableLoopTermFold)
-        addPass(createLoopTermFoldPass());
     }
   }
 
@@ -374,8 +372,9 @@ void TargetPassConfig::addIRPasses() {
 void TargetPassConfig::addPassesToHandleExceptions() {
   // The module's exception model is not known when the pipeline is built, so
   // schedule the preparation pass for every model the target supports. Each
-  // pass does nothing for other models.
-  bool HasEHPrep = false;
+  // pass does nothing for other models. Every X86 and AArch64 triple supports
+  // DwarfCFI and SjLj (Triple::getDefaultExceptionHandling), so invokes are
+  // always lowered by one of these passes.
 
   // SjLj piggy-backs on dwarf for this bit. The cleanups done apply to both
   // Dwarf EH prepare needs to be run after SjLj prepare. Otherwise,
@@ -383,31 +382,17 @@ void TargetPassConfig::addPassesToHandleExceptions() {
   // removed from the parent invoke(s). This could happen when a landing
   // pad is shared by multiple invokes and is also a target of a normal
   // edge from elsewhere.
-  if (TM->supportsExceptionModel(ExceptionHandling::SjLj)) {
+  if (TM->supportsExceptionModel(ExceptionHandling::SjLj))
     addPass(createSjLjEHPreparePass());
-    HasEHPrep = true;
-  }
 
   // We support using both GCC-style and MSVC-style exceptions on Windows, so
   // WinEHPrepare runs in addition to DwarfEHPrepare below. Each pass will only
   // actually run if it recognizes the personality function.
-  if (TM->supportsExceptionModel(ExceptionHandling::WinEH)) {
+  if (TM->supportsExceptionModel(ExceptionHandling::WinEH))
     addPass(createWinEHPass());
-    HasEHPrep = true;
-  }
 
-  if (TM->supportsExceptionModel(ExceptionHandling::DwarfCFI)) {
+  if (TM->supportsExceptionModel(ExceptionHandling::DwarfCFI))
     addPass(createDwarfEHPass(getOptLevel()));
-    HasEHPrep = true;
-  }
-
-  // If the target supports no exception model, nothing else lowers invokes.
-  if (!HasEHPrep) {
-    addPass(createLowerInvokePass());
-
-    // The lower invoke pass may create unreachable code. Remove it.
-    addPass(createUnreachableBlockEliminationPass());
-  }
 }
 
 /// Add pass to prepare the LLVM IR for code generation. This should be done
