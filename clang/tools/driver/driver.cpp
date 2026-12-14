@@ -129,28 +129,28 @@ static void insertTargetAndModeArgs(const ParsedClangName &NameParts,
 
 template <class T>
 static T checkEnvVar(const char *EnvOptSet, const char *EnvOptFile,
-                     std::string &OptFile) {
+                     Driver &TheDriver, StringRef &OptFile) {
   std::optional<std::string> Str = llvm::sys::Process::GetEnv(EnvOptSet);
   if (!Str)
     return T{};
 
   T OptVal = Str->c_str();
   if (std::optional<std::string> Var = llvm::sys::Process::GetEnv(EnvOptFile))
-    OptFile = std::move(*Var);
+    OptFile = TheDriver.saveString(*Var);
   return OptVal;
 }
 
 static bool SetBackdoorDriverOutputsFromEnvVars(Driver &TheDriver) {
   TheDriver.CCPrintOptions =
-      checkEnvVar<bool>("CC_PRINT_OPTIONS", "CC_PRINT_OPTIONS_FILE",
+      checkEnvVar<bool>("CC_PRINT_OPTIONS", "CC_PRINT_OPTIONS_FILE", TheDriver,
                         TheDriver.CCPrintOptionsFilename);
-  if (checkEnvVar<bool>("CC_PRINT_HEADERS", "CC_PRINT_HEADERS_FILE",
+  if (checkEnvVar<bool>("CC_PRINT_HEADERS", "CC_PRINT_HEADERS_FILE", TheDriver,
                         TheDriver.CCPrintHeadersFilename)) {
     TheDriver.CCPrintHeadersFormat = HIFMT_Textual;
     TheDriver.CCPrintHeadersFiltering = HIFIL_None;
   } else {
     std::string EnvVar = checkEnvVar<std::string>(
-        "CC_PRINT_HEADERS_FORMAT", "CC_PRINT_HEADERS_FILE",
+        "CC_PRINT_HEADERS_FORMAT", "CC_PRINT_HEADERS_FILE", TheDriver,
         TheDriver.CCPrintHeadersFilename);
     if (!EnvVar.empty()) {
       TheDriver.CCPrintHeadersFormat =
@@ -189,7 +189,7 @@ static bool SetBackdoorDriverOutputsFromEnvVars(Driver &TheDriver) {
 
   TheDriver.CCPrintProcessStats =
       checkEnvVar<bool>("CC_PRINT_PROC_STAT", "CC_PRINT_PROC_STAT_FILE",
-                        TheDriver.CCPrintStatReportFilename);
+                        TheDriver, TheDriver.CCPrintStatReportFilename);
 
   return true;
 }

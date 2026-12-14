@@ -1016,7 +1016,7 @@ std::string ToolChain::ComputeEffectiveClangTriple(const ArgList &Args,
 }
 
 std::string ToolChain::computeSysRoot() const {
-  return D.SysRoot;
+  return D.SysRoot.str();
 }
 
 void ToolChain::AddClangSystemIncludeArgs(const ArgList &DriverArgs,

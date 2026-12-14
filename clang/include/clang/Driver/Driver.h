@@ -94,56 +94,54 @@ public:
   }
 
   // FIXME: Privatize once interface is stable.
+  // The strings below are the driver's own (Saver), NUL-ended.
 public:
   /// The name the driver was invoked as.
-  std::string Name;
+  StringRef Name;
 
   /// The path the driver executable was in, as invoked from the
   /// command line.
-  std::string Dir;
+  StringRef Dir;
 
   /// The original path to the driver executable.
-  std::string DriverExecutable;
+  StringRef DriverExecutable;
 
   /// Target and driver mode components extracted from clang executable name.
   ParsedClangName ClangNameParts;
 
   /// The path to the compiler resource directory.
-  std::string ResourceDir;
+  StringRef ResourceDir;
 
   /// System directory for config files.
-  std::string SystemConfigDir;
+  StringRef SystemConfigDir;
 
   /// User directory for config files.
-  std::string UserConfigDir;
+  StringRef UserConfigDir;
 
   /// A prefix directory used to emulate a limited subset of GCC's '-Bprefix'
   /// functionality.
   /// FIXME: This type of customization should be removed in favor of the
   /// universal driver when it is ready.
-  typedef SmallVector<std::string, 4> prefix_list;
+  typedef SmallVector<StringRef, 4> prefix_list;
   prefix_list PrefixDirs;
 
   /// sysroot, if present
-  std::string SysRoot;
+  StringRef SysRoot;
 
   /// Dynamic loader prefix, if present
-  std::string DyldPrefix;
+  StringRef DyldPrefix;
 
   /// Driver title to use with help.
-  std::string DriverTitle;
-
-  /// Information about the host which can be overridden by the user.
-  std::string HostBits, HostMachine, HostSystem, HostRelease;
+  StringRef DriverTitle;
 
   /// The file to log CC_PRINT_PROC_STAT_FILE output to, if enabled.
-  std::string CCPrintStatReportFilename;
+  StringRef CCPrintStatReportFilename;
 
   /// The file to log CC_PRINT_OPTIONS output to, if enabled.
-  std::string CCPrintOptionsFilename;
+  StringRef CCPrintOptionsFilename;
 
   /// The file to log CC_PRINT_HEADERS output to, if enabled.
-  std::string CCPrintHeadersFilename;
+  StringRef CCPrintHeadersFilename;
 
   /// Whether the driver should follow g++ like behavior.
   bool CCCIsCXX() const { return Mode == GXXMode; }
@@ -189,10 +187,10 @@ public:
 
 private:
   /// Raw target triple.
-  std::string TargetTriple;
+  StringRef TargetTriple;
 
   /// Name to use when invoking gcc/g++.
-  std::string CCCGenericGCCName;
+  StringRef CCCGenericGCCName;
 
   /// Paths to configuration files used (in Saver).
   SmallVector<StringRef, 0> ConfigFiles;
@@ -220,7 +218,7 @@ private:
 
   /// The default value of -fuse-ld= option. An empty string means the default
   /// system linker.
-  std::string PreferredLinker;
+  StringRef PreferredLinker;
 
 
 public:
@@ -286,7 +284,7 @@ public:
   /// @{
 
   /// Name to use when invoking gcc/g++.
-  const std::string &getCCCGenericGCCName() const { return CCCGenericGCCName; }
+  StringRef getCCCGenericGCCName() const { return CCCGenericGCCName; }
 
   const llvm::opt::OptTable &getOpts() const { return getDriverOptTable(); }
 
@@ -297,18 +295,15 @@ public:
 
   void setTargetAndMode(const ParsedClangName &TM) { ClangNameParts = TM; }
 
-  const std::string &getTitle() { return DriverTitle; }
-  void setTitle(std::string Value) { DriverTitle = std::move(Value); }
-
-  std::string getTargetTriple() const { return TargetTriple; }
+  StringRef getTargetTriple() const { return TargetTriple; }
 
   /// Get the path to the main driver executable.
-  const char *getDriverProgramPath() const { return DriverExecutable.c_str(); }
+  const char *getDriverProgramPath() const { return DriverExecutable.data(); }
 
   StringRef getPreferredLinker() const { return PreferredLinker; }
-  void setPreferredLinker(std::string Value) {
-    PreferredLinker = std::move(Value);
-  }
+
+  /// Copies \p S into the driver's string storage (NUL-ended).
+  StringRef saveString(const Twine &S) { return Saver.save(S); }
 
   bool isSaveTempsEnabled() const { return SaveTemps != SaveTempsNone; }
   bool isSaveTempsObj() const { return SaveTemps == SaveTempsObj; }

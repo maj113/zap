@@ -196,7 +196,7 @@ Tool *Linux::buildAssembler() const {
 
 std::string Linux::computeSysRoot() const {
   if (!getDriver().SysRoot.empty())
-    return getDriver().SysRoot;
+    return getDriver().SysRoot.str();
 
   if (getTriple().isAndroid()) {
     // Android toolchains typically include a sysroot at ../sysroot relative to
