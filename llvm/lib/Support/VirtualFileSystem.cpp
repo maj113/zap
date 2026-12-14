@@ -381,7 +381,6 @@ directory_iterator RealFileSystem::dir_begin(const Twine &Dir,
 llvm::vfs::detail::DirIterImpl::~DirIterImpl() = default;
 
 const char FileSystem::ID = 0;
-const char TracingFileSystem::ID = 0;
 
 void ::llvm::IntrusiveRefCntPtrInfo<FileSystem>::retain(FileSystem *FS) {
   FS->Retain();

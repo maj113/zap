@@ -384,7 +384,7 @@ void CodeGenAction::ExecuteAction() {
     Ctx.setDiagnosticsHotnessRequested(true);
 
   emitBackendOutput(CI, CI.getCodeGenOpts(), TheModule.get(), BA,
-                    CI.getFileManager().getVirtualFileSystemPtr(),
+                    CI.getVirtualFileSystemPtr(),
                     std::move(OS));
 }
 

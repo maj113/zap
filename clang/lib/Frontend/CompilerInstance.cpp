@@ -110,9 +110,6 @@ std::unique_ptr<Sema> CompilerInstance::takeSema() {
 void CompilerInstance::createVirtualFileSystem(
     IntrusiveRefCntPtr<llvm::vfs::FileSystem> BaseFS) {
   VFS = std::move(BaseFS);
-  if (getFrontendOpts().ShowStats)
-    VFS =
-        llvm::makeIntrusiveRefCnt<llvm::vfs::TracingFileSystem>(std::move(VFS));
 }
 
 // Diagnostics
@@ -137,8 +134,7 @@ void CompilerInstance::createDiagnostics(DiagnosticConsumer *Client,
 // File Manager
 
 void CompilerInstance::createFileManager() {
-  assert(VFS && "CompilerInstance needs a VFS for creating FileManager");
-  FileMgr = llvm::makeIntrusiveRefCnt<FileManager>(getFileSystemOpts(), VFS);
+  FileMgr = llvm::makeIntrusiveRefCnt<FileManager>(getFileSystemOpts());
 }
 
 // Source Manager

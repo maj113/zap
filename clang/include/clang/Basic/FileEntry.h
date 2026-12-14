@@ -22,6 +22,7 @@
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/ErrorOr.h"
+#include "llvm/Support/File.h"
 #include "llvm/Support/FileSystem/UniqueID.h"
 
 #include <memory>
@@ -33,12 +34,6 @@ namespace llvm {
 
 class MemoryBuffer;
 template <typename T> class StableArray;
-
-namespace vfs {
-
-class File;
-
-} // namespace vfs
 } // namespace llvm
 
 namespace clang {
@@ -266,8 +261,8 @@ class FileEntry {
   bool IsNamedPipe = false;
   bool IsDeviceFile = false;
 
-  /// The open file, if it is owned by the \p FileEntry.
-  mutable std::unique_ptr<llvm::vfs::File> File;
+  /// The open file, if it is owned by the \p FileEntry; invalid otherwise.
+  mutable llvm::sys::fs::file_t File;
 
   /// The file content, if it is owned by the \p FileEntry.
   std::unique_ptr<llvm::MemoryBuffer> Content;

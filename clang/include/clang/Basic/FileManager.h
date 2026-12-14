@@ -29,10 +29,10 @@
 #include "llvm/Support/Arena.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/ErrorOr.h"
+#include "llvm/Support/File.h"
 #include "llvm/Support/FileSystem/UniqueID.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/StableArray.h"
-#include "llvm/Support/VirtualFileSystemFwd.h"
 #include <ctime>
 #include <map>
 #include <memory>
@@ -46,11 +46,6 @@ namespace sys::fs {
 class file_status;
 } // end namespace sys::fs
 
-namespace vfs {
-class File;
-class Status;
-} // end namespace vfs
-
 } // end namespace llvm
 
 namespace clang {
@@ -63,7 +58,6 @@ namespace clang {
 /// as a single file.
 ///
 class FileManager : public RefCountedBase<FileManager> {
-  IntrusiveRefCntPtr<llvm::vfs::FileSystem> FS;
   FileSystemOptions FileSystemOpts;
 
   /// What the FileManager allocates lives as long as it: the names it has
@@ -115,12 +109,22 @@ class FileManager : public RefCountedBase<FileManager> {
   unsigned NumFileLookups = 0;
   unsigned NumDirCacheMisses = 0;
   unsigned NumFileCacheMisses = 0;
+  /// The file system calls made (-print-stats): stats, opens, real paths.
+  unsigned NumStatCalls = 0;
+  unsigned NumOpenCalls = 0;
+  unsigned NumRealPathCalls = 0;
 
+  /// Stats Path (made relative to the working directory) for a file
+  /// (\p isFile) or a directory. With \p F, a file is opened instead and
+  /// stays open in *F; \p RealName then receives the name to report for it.
+  ///
   /// \param UseListing Whether a cached answer is acceptable: a name its
   /// directory's listing (see Listings) lacks then fails, and one it has gets
   /// the listed status, without a file system call for either.
-  std::error_code getStatValue(StringRef Path, llvm::vfs::Status &Status,
-                               bool isFile, std::unique_ptr<llvm::vfs::File> *F,
+  std::error_code getStatValue(StringRef Path,
+                               llvm::sys::fs::file_status &Status, bool isFile,
+                               llvm::sys::fs::file_t *F = nullptr,
+                               SmallVectorImpl<char> *RealName = nullptr,
                                bool IsText = true, bool UseListing = false);
 
 #ifdef _WIN32
@@ -144,8 +148,6 @@ class FileManager : public RefCountedBase<FileManager> {
     explicit DirectoryListing(llvm::Arena &Storage) : Entries(Storage) {}
   };
   llvm::StringMap<DirectoryListing, llvm::Arena &> Listings{Storage};
-  /// Whether FS is the real file system the listings read.
-  bool ListsFS = false;
 
   /// Whether a directory listing answers for Path: then Entry is its entry,
   /// or null when the listing says it is absent.
@@ -183,12 +185,7 @@ class FileManager : public RefCountedBase<FileManager> {
                                                         bool CacheFailure);
 
 public:
-  /// Construct a file manager, optionally with a custom VFS.
-  ///
-  /// \param FS if non-null, the VFS to use.  Otherwise uses
-  /// llvm::vfs::getRealFileSystem().
-  FileManager(const FileSystemOptions &FileSystemOpts,
-              IntrusiveRefCntPtr<llvm::vfs::FileSystem> FS);
+  explicit FileManager(const FileSystemOptions &FileSystemOpts);
   ~FileManager();
 
   /// Lookup, cache, and verify the specified directory (real or virtual), or
@@ -246,10 +243,6 @@ public:
   FileSystemOptions &getFileSystemOpts() { return FileSystemOpts; }
   const FileSystemOptions &getFileSystemOpts() const { return FileSystemOpts; }
 
-  llvm::vfs::FileSystem &getVirtualFileSystem() const { return *FS; }
-  llvm::IntrusiveRefCntPtr<llvm::vfs::FileSystem>
-  getVirtualFileSystemPtr() const;
-
   /// Retrieve a file entry for a "virtual" file that acts as
   /// if there were a file with the given name on disk.
   ///
@@ -288,7 +281,7 @@ private:
   getBufferForFileImpl(StringRef Filename, int64_t FileSize, bool isVolatile,
                        bool RequiresNullTerminator, bool IsText) const;
 
-  DirectoryEntry *&getRealDirEntry(const llvm::vfs::Status &Status);
+  DirectoryEntry *&getRealDirEntry(const llvm::sys::fs::file_status &Status);
 
 public:
   /// If path is not absolute and FileSystemOptions set the working
