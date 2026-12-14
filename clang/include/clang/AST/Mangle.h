@@ -282,19 +282,6 @@ public:
                                         DiagnosticsEngine &Diags);
 };
 
-class ASTNameGenerator {
-public:
-  explicit ASTNameGenerator(ASTContext &Ctx);
-  ~ASTNameGenerator();
-
-  /// \returns name for \p D
-  std::string getName(const Decl *D);
-
-private:
-  class Implementation;
-  std::unique_ptr<Implementation> Impl;
-};
-
 /// Constants used by LLDB for mangling.
 struct LLDBManglingABI {
   static constexpr llvm::StringLiteral FunctionLabelPrefix = "$__lldb_func:";

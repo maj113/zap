@@ -3127,10 +3127,6 @@ public:
 
   bool isDeref() const;
   ValueDecl *getDecl() const;
-  unsigned getInt() const;
-  void *getOpaqueValue() const;
-  bool operator==(const TypeCoupledDeclRefInfo &Other) const;
-  void setFromOpaqueValue(void *V);
 };
 
 /// [BoundsSafety] Represents a parent type class for CountAttributedType and

@@ -23,7 +23,6 @@
 #include "clang/Basic/TargetInfo.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/IR/DataLayout.h"
-#include "llvm/IR/Mangler.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/Format.h"
 #include "llvm/Support/raw_ostream.h"
@@ -416,85 +415,4 @@ void MangleContext::mangleBlock(const DeclContext *DC, const BlockDecl *BD,
     }
   }
   mangleFunctionBlock(*this, Buffer, BD, Out);
-}
-
-class ASTNameGenerator::Implementation {
-  std::unique_ptr<MangleContext> MC;
-  llvm::DataLayout DL;
-
-public:
-  explicit Implementation(ASTContext &Ctx)
-      : MC(Ctx.createMangleContext()),
-        DL(Ctx.getTargetInfo().getDataLayoutString()) {}
-
-  bool writeName(const Decl *D, raw_ostream &OS) {
-    // First apply frontend mangling.
-    SmallString<128> FrontendBuf;
-    llvm::raw_svector_ostream FrontendBufOS(FrontendBuf);
-    if (auto *FD = dyn_cast<FunctionDecl>(D)) {
-      if (FD->isDependentContext())
-        return true;
-      if (writeFuncOrVarName(FD, FrontendBufOS))
-        return true;
-    } else if (auto *VD = dyn_cast<VarDecl>(D)) {
-      if (writeFuncOrVarName(VD, FrontendBufOS))
-        return true;
-    } else {
-      return true;
-    }
-
-    // Now apply backend mangling.
-    llvm::Mangler::getNameWithPrefix(OS, FrontendBufOS.str(), DL);
-    return false;
-  }
-
-  std::string getName(const Decl *D) {
-    std::string Name;
-    {
-      llvm::raw_string_ostream OS(Name);
-      writeName(D, OS);
-    }
-    return Name;
-  }
-
-  enum ObjCKind {
-    ObjCClass,
-    ObjCMetaclass,
-  };
-
-  static StringRef getClassSymbolPrefix(ObjCKind Kind,
-                                        const ASTContext &Context) {
-    return Kind == ObjCMetaclass ? "OBJC_METACLASS_$_" : "OBJC_CLASS_$_";
-  }
-
-private:
-  bool writeFuncOrVarName(const NamedDecl *D, raw_ostream &OS) {
-    if (MC->shouldMangleDeclName(D)) {
-      GlobalDecl GD;
-      if (const auto *CtorD = dyn_cast<CXXConstructorDecl>(D))
-        GD = GlobalDecl(CtorD, Ctor_Complete);
-      else if (const auto *DtorD = dyn_cast<CXXDestructorDecl>(D))
-        GD = GlobalDecl(DtorD, Dtor_Complete);
-      else
-        GD = GlobalDecl(D);
-      MC->mangleName(GD, OS);
-      return false;
-    } else {
-      IdentifierInfo *II = D->getIdentifier();
-      if (!II)
-        return true;
-      OS << II->getName();
-      return false;
-    }
-  }
-
-};
-
-ASTNameGenerator::ASTNameGenerator(ASTContext &Ctx)
-    : Impl(std::make_unique<Implementation>(Ctx)) {}
-
-ASTNameGenerator::~ASTNameGenerator() {}
-
-std::string ASTNameGenerator::getName(const Decl *D) {
-  return Impl->getName(D);
 }

@@ -43,7 +43,6 @@ enum class DynamicInitKind : unsigned {
 /// be updated to convert a Decl* to a GlobalDecl:
 /// PredefinedExpr::printName() in lib/AST/Expr.cpp.
 /// getParentOfLocalEntity() in lib/AST/ItaniumMangle.cpp
-/// ASTNameGenerator::Implementation::writeFuncOrVarName in lib/AST/Mangle.cpp
 ///
 class GlobalDecl {
   llvm::PointerIntPair<const Decl *, 3> Value;

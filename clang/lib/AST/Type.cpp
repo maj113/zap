@@ -3224,17 +3224,6 @@ bool TypeCoupledDeclRefInfo::isDeref() const {
   return Data.getInt() & DerefMask;
 }
 ValueDecl *TypeCoupledDeclRefInfo::getDecl() const { return Data.getPointer(); }
-unsigned TypeCoupledDeclRefInfo::getInt() const { return Data.getInt(); }
-void *TypeCoupledDeclRefInfo::getOpaqueValue() const {
-  return Data.getOpaqueValue();
-}
-bool TypeCoupledDeclRefInfo::operator==(
-    const TypeCoupledDeclRefInfo &Other) const {
-  return getOpaqueValue() == Other.getOpaqueValue();
-}
-void TypeCoupledDeclRefInfo::setFromOpaqueValue(void *V) {
-  Data.setFromOpaqueValue(V);
-}
 
 OverflowBehaviorType::OverflowBehaviorType(
     const ASTContext &Context, QualType Canon, QualType Underlying,
