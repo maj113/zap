@@ -66,6 +66,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
@@ -420,9 +421,10 @@ private:
   bool optimizeRecurrence(MachineInstr &PHI);
   bool findNextSource(const TargetRegisterClass *DefRC, unsigned DefSubReg,
                       RegSubRegPair RegSubReg, RewriteMapTy &RewriteMap);
-  bool isMoveImmediate(MachineInstr &MI, SmallSet<Register, 4> &ImmDefRegs,
+  bool isMoveImmediate(MachineInstr &MI,
+                       SmallDenseSet<Register, 4> &ImmDefRegs,
                        DenseMap<Register, MachineInstr *> &ImmDefMIs);
-  bool foldImmediate(MachineInstr &MI, SmallSet<Register, 4> &ImmDefRegs,
+  bool foldImmediate(MachineInstr &MI, SmallDenseSet<Register, 4> &ImmDefRegs,
                      DenseMap<Register, MachineInstr *> &ImmDefMIs,
                      bool &Deleted);
 
@@ -454,7 +456,7 @@ private:
                           DenseMap<Register, MachineInstr *> &NAPhysToVirtMIs);
 
   bool isLoadFoldable(MachineInstr &MI,
-                      SmallSet<Register, 16> &FoldAsLoadDefCandidates);
+                      SmallDenseSet<Register, 16> &FoldAsLoadDefCandidates);
 
   /// Try to fold the load defined by \p FoldReg into \p MI using
   /// TII->optimizeLoadInstr. On success, updates \p LocalMIs, erases the old
@@ -1357,7 +1359,7 @@ bool PeepholeOptimizer::optimizeUncoalescableCopy(
 /// We only fold loads to virtual registers and the virtual register defined
 /// has a single user.
 bool PeepholeOptimizer::isLoadFoldable(
-    MachineInstr &MI, SmallSet<Register, 16> &FoldAsLoadDefCandidates) {
+    MachineInstr &MI, SmallDenseSet<Register, 16> &FoldAsLoadDefCandidates) {
   if (!MI.canFoldAsLoad() || !MI.mayLoad())
     return false;
   const MCInstrDesc &MCID = MI.getDesc();
@@ -1401,7 +1403,7 @@ PeepholeOptimizer::foldLoadInto(MachineFunction &MF, MachineInstr &MI,
 }
 
 bool PeepholeOptimizer::isMoveImmediate(
-    MachineInstr &MI, SmallSet<Register, 4> &ImmDefRegs,
+    MachineInstr &MI, SmallDenseSet<Register, 4> &ImmDefRegs,
     DenseMap<Register, MachineInstr *> &ImmDefMIs) {
   const MCInstrDesc &MCID = MI.getDesc();
   if (MCID.getNumDefs() != 1 || !MI.getOperand(0).isReg())
@@ -1423,7 +1425,7 @@ bool PeepholeOptimizer::isMoveImmediate(
 /// instructions, i.e. a trivial constant folding optimization, if
 /// and only if the def and use are in the same BB.
 bool PeepholeOptimizer::foldImmediate(
-    MachineInstr &MI, SmallSet<Register, 4> &ImmDefRegs,
+    MachineInstr &MI, SmallDenseSet<Register, 4> &ImmDefRegs,
     DenseMap<Register, MachineInstr *> &ImmDefMIs, bool &Deleted) {
   Deleted = false;
   for (unsigned i = 0, e = MI.getDesc().getNumOperands(); i != e; ++i) {
@@ -1688,9 +1690,9 @@ bool PeepholeOptimizer::run(MachineFunction &MF) {
   // during the scan, if a MI is not in the set, it is assumed to be located
   // after. Newly created MIs have to be inserted in the set as well.
   SmallPtrSet<MachineInstr *, 16> LocalMIs;
-  SmallSet<Register, 4> ImmDefRegs;
+  SmallDenseSet<Register, 4> ImmDefRegs;
   DenseMap<Register, MachineInstr *> ImmDefMIs;
-  SmallSet<Register, 16> FoldAsLoadDefCandidates;
+  SmallDenseSet<Register, 16> FoldAsLoadDefCandidates;
 
   // Track when a non-allocatable physical register is copied to a virtual
   // register so that useless moves can be removed.
