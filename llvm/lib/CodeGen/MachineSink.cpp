@@ -926,7 +926,7 @@ MachineSinking::getBBRegisterPressure(const MachineBasicBlock &MBB,
 
   RPTracker.closeRegion();
 
-  const std::vector<unsigned> &Max = RPTracker.getPressure().MaxSetPressure;
+  ArrayRef<unsigned> Max = RPTracker.getPressure().MaxSetPressure;
   SmallVector<unsigned, 0> &Cached = CachedRegisterPressure[&MBB];
   Cached.assign(Max.begin(), Max.end());
   return Cached;

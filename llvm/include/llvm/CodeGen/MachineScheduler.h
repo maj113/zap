@@ -431,7 +431,7 @@ protected:
   /// List of pressure sets that exceed the target's pressure limit before
   /// scheduling, listed in increasing set ID order. Each pressure set is paired
   /// with its max pressure in the currently scheduled regions.
-  std::vector<PressureChange> RegionCriticalPSets;
+  SmallVector<PressureChange, 0> RegionCriticalPSets;
 
   /// The top of the unscheduled zone.
   IntervalPressure TopPressure;
@@ -465,7 +465,7 @@ public:
   /// Get register pressure for the entire scheduling region before scheduling.
   const IntervalPressure &getRegPressure() const { return RegPressure; }
 
-  const std::vector<PressureChange> &getRegionCriticalPSets() const {
+  ArrayRef<PressureChange> getRegionCriticalPSets() const {
     return RegionCriticalPSets;
   }
 
@@ -516,7 +516,7 @@ protected:
   void updatePressureDiffs(ArrayRef<VRegMaskOrUnit> LiveUses);
 
   void updateScheduledPressure(const SUnit *SU,
-                               const std::vector<unsigned> &NewMaxPressure);
+                               ArrayRef<unsigned> NewMaxPressure);
 
   void collectVRegUses(SUnit &SU);
 };
