@@ -133,21 +133,6 @@ public:
   virtual std::unique_ptr<LoadedObjectInfo> clone() const = 0;
 };
 
-template <typename Derived, typename Base = LoadedObjectInfo>
-struct LoadedObjectInfoHelper : Base {
-protected:
-  LoadedObjectInfoHelper(const LoadedObjectInfoHelper &) = default;
-  LoadedObjectInfoHelper() = default;
-
-public:
-  template <typename... Ts>
-  LoadedObjectInfoHelper(Ts &&...Args) : Base(std::forward<Ts>(Args)...) {}
-
-  std::unique_ptr<llvm::LoadedObjectInfo> clone() const override {
-    return std::make_unique<Derived>(static_cast<const Derived &>(*this));
-  }
-};
-
 } // end namespace llvm
 
 #endif // LLVM_DEBUGINFO_DICONTEXT_H

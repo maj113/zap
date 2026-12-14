@@ -55,13 +55,6 @@ struct SectionContrib {
   support::ulittle32_t RelocCrc;
 };
 
-// This struct is defined as `SC2` in include/dbicommon.h
-struct SectionContrib2 {
-  // To guarantee SectionContrib2 is standard layout, we cannot use inheritance.
-  SectionContrib Base;
-  support::ulittle32_t ISectCoff;
-};
-
 // This corresponds to the `OMFSegMap` structure.
 struct SecMapHeader {
   support::ulittle16_t SecCount;    // Number of segment descriptors in table
@@ -91,17 +84,6 @@ struct SecMapEntry {
 /// across compilers and architectures (big / little endian in particular) we
 /// can't use the actual structures below, but must instead do the shifting
 /// and masking ourselves.  The struct definitions are provided for reference.
-struct DbiFlags {
-  ///  uint16_t IncrementalLinking : 1; // True if linked incrementally
-  ///  uint16_t IsStripped : 1;         // True if private symbols were
-  ///  stripped.
-  ///  uint16_t HasCTypes : 1;          // True if linked with /debug:ctypes.
-  ///  uint16_t Reserved : 13;
-  static const uint16_t FlagIncrementalMask = 0x0001;
-  static const uint16_t FlagStrippedMask = 0x0002;
-  static const uint16_t FlagHasCTypesMask = 0x0004;
-};
-
 struct DbiBuildNo {
   ///  uint16_t MinorVersion : 8;
   ///  uint16_t MajorVersion : 7;
@@ -165,7 +147,6 @@ struct DbiStreamHeader {
   /// Size of EC stream (what is EC?)
   support::little32_t ECSubstreamSize;
 
-  /// See DbiFlags enum.
   support::ulittle16_t Flags;
 
   /// See PDB_MachineType enum.
@@ -175,37 +156,6 @@ struct DbiStreamHeader {
   support::ulittle32_t Reserved;
 };
 static_assert(sizeof(DbiStreamHeader) == 64, "Invalid DbiStreamHeader size!");
-
-/// The header preceding the File Info Substream of the DBI stream.
-struct FileInfoSubstreamHeader {
-  /// Total # of modules, should match number of records in the ModuleInfo
-  /// substream.
-  support::ulittle16_t NumModules;
-
-  /// Total # of source files. This value is not accurate because PDB actually
-  /// supports more than 64k source files, so we ignore it and compute the value
-  /// from other stream fields.
-  support::ulittle16_t NumSourceFiles;
-
-  /// Following this header the File Info Substream is laid out as follows:
-  ///   ulittle16_t ModIndices[NumModules];
-  ///   ulittle16_t ModFileCounts[NumModules];
-  ///   ulittle32_t FileNameOffsets[NumSourceFiles];
-  ///   char Names[][NumSourceFiles];
-  /// with the caveat that `NumSourceFiles` cannot be trusted, so
-  /// it is computed by summing the `ModFileCounts` array.
-};
-
-struct ModInfoFlags {
-  ///  uint16_t fWritten : 1;   // True if DbiModuleDescriptor is dirty
-  ///  uint16_t fECEnabled : 1; // Is EC symbolic info present?  (What is EC?)
-  ///  uint16_t unused : 6;     // Reserved
-  ///  uint16_t iTSM : 8;       // Type Server Index for this module
-  static const uint16_t HasECFlagMask = 0x2;
-
-  static const uint16_t TypeServerIndexMask = 0xFF00;
-  static const uint16_t TypeServerIndexShift = 8;
-};
 
 /// The header preceding each entry in the Module Info substream of the DBI
 /// stream.  Corresponds to the type MODI in the reference implementation.
@@ -219,7 +169,6 @@ struct ModuleInfoHeader {
   /// First section contribution of this module.
   SectionContrib SC;
 
-  /// See ModInfoFlags definition.
   support::ulittle16_t Flags;
 
   /// Stream Number of module debug info
@@ -336,7 +285,7 @@ struct SrcHeaderBlockEntry {
   support::ulittle32_t FileNI;   // String table index of file name.
   support::ulittle32_t ObjNI;    // String table index of object name.
   support::ulittle32_t VFileNI;  // String table index of virtual file name.
-  uint8_t Compression;           // PDB_SourceCompression enumeration.
+  uint8_t Compression;           // 0: none, 101: .NET.
   uint8_t IsVirtual;             // Is this a virtual file (injected)?
   short Padding;                 // Pad to 4 bytes.
   char Reserved[8];

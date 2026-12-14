@@ -371,23 +371,6 @@ public:
 
   const DWARFAbbreviationDeclarationSet *getAbbreviations() const;
 
-  static bool isMatchingUnitTypeAndTag(uint8_t UnitType, dwarf::Tag Tag) {
-    switch (UnitType) {
-    case dwarf::DW_UT_compile:
-      return Tag == dwarf::DW_TAG_compile_unit;
-    case dwarf::DW_UT_type:
-      return Tag == dwarf::DW_TAG_type_unit;
-    case dwarf::DW_UT_partial:
-      return Tag == dwarf::DW_TAG_partial_unit;
-    case dwarf::DW_UT_skeleton:
-      return Tag == dwarf::DW_TAG_skeleton_unit;
-    case dwarf::DW_UT_split_compile:
-    case dwarf::DW_UT_split_type:
-      return dwarf::isUnitType(Tag);
-    }
-    return false;
-  }
-
   std::optional<object::SectionedAddress> getBaseAddress();
 
   DWARFDie getUnitDIE(bool ExtractUnitDIEOnly = true) {

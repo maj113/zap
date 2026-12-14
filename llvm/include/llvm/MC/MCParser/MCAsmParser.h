@@ -191,8 +191,6 @@ public:
 
   virtual bool discardLTOSymbol(StringRef) const { return false; }
 
-  virtual bool isParsingMasm() const { return false; }
-
   virtual bool defineMacro(StringRef Name, StringRef Value) { return true; }
 
   virtual bool lookUpField(StringRef Name, AsmFieldInfo &Info) const {
@@ -200,10 +198,6 @@ public:
   }
   virtual bool lookUpField(StringRef Base, StringRef Member,
                            AsmFieldInfo &Info) const {
-    return true;
-  }
-
-  virtual bool lookUpType(StringRef Name, AsmTypeInfo &Info) const {
     return true;
   }
 
@@ -294,10 +288,6 @@ public:
   /// Parse the current token as a string which may include escaped
   /// characters and return the string contents.
   virtual bool parseEscapedString(std::string &Data) = 0;
-
-  /// Parse an angle-bracket delimited string at the current position if one is
-  /// present, returning the string contents.
-  virtual bool parseAngleBracketString(std::string &Data) = 0;
 
   /// Skip to the end of the current statement, for error recovery.
   virtual void eatToEndOfStatement() = 0;

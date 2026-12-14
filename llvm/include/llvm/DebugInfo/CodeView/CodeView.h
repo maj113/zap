@@ -508,18 +508,6 @@ enum class RegisterId : uint16_t {
 #undef CV_REGISTERS_ALL
 };
 
-// Register Ids are shared between architectures in CodeView. CPUType is needed
-// to map register Id to name.
-struct CPURegister {
-  CPURegister() = delete;
-  CPURegister(CPUType Cpu, codeview::RegisterId Reg) {
-    this->Cpu = Cpu;
-    this->Reg = Reg;
-  }
-  CPUType Cpu;
-  RegisterId Reg;
-};
-
 /// Two-bit value indicating which register is the designated frame pointer
 /// register. Appears in the S_FRAMEPROC record flags.
 enum class EncodedFramePtrReg : uint8_t {
@@ -568,24 +556,6 @@ struct FrameData {
     HasEH = 1 << 1,
     IsFunctionStart = 1 << 2,
   };
-};
-
-// Corresponds to LocalIdAndGlobalIdPair structure.
-// This structure information allows cross-referencing between PDBs.  For
-// example, when a PDB is being built during compilation it is not yet known
-// what other modules may end up in the PDB at link time.  So certain types of
-// IDs may clash between the various compile time PDBs.  For each affected
-// module, a subsection would be put into the PDB containing a mapping from its
-// local IDs to a single ID namespace for all items in the PDB file.
-struct CrossModuleExport {
-  support::ulittle32_t Local;
-  support::ulittle32_t Global;
-};
-
-struct CrossModuleImport {
-  support::ulittle32_t ModuleNameOffset;
-  support::ulittle32_t Count; // Number of elements
-  // support::ulittle32_t ids[Count]; // id from referenced module
 };
 
 enum class CodeViewContainer { ObjectFile, Pdb };
