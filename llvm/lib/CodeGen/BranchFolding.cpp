@@ -792,7 +792,7 @@ mergeOperations(MachineBasicBlock::iterator MBBIStartPos,
 void BranchFolder::mergeCommonTails(unsigned commonTailIndex) {
   MachineBasicBlock *MBB = SameTails[commonTailIndex].getBlock();
 
-  std::vector<MachineBasicBlock::iterator> NextCommonInsts(SameTails.size());
+  SmallVector<MachineBasicBlock::iterator, 8> NextCommonInsts(SameTails.size());
   for (unsigned int i = 0 ; i != SameTails.size() ; ++i) {
     if (i != commonTailIndex) {
       NextCommonInsts[i] = SameTails[i].getTailStartPos();
