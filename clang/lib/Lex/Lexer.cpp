@@ -221,7 +221,7 @@ void Lexer::resetExtendedTokenMode() {
 /// interface that could handle this stuff.  This would pull GetMappedTokenLoc
 /// out of the critical path of the lexer!
 ///
-std::unique_ptr<Lexer> Lexer::Create_PragmaLexer(
+Lexer *Lexer::Create_PragmaLexer(
     SourceLocation SpellingLoc, SourceLocation ExpansionLocStart,
     SourceLocation ExpansionLocEnd, unsigned TokLen, Preprocessor &PP) {
   SourceManager &SM = PP.getSourceManager();
@@ -229,7 +229,7 @@ std::unique_ptr<Lexer> Lexer::Create_PragmaLexer(
   // Create the lexer as if we were going to lex the file normally.
   FileID SpellingFID = SM.getFileID(SpellingLoc);
   llvm::MemoryBufferRef InputFile = SM.getBufferOrFake(SpellingFID);
-  auto L = std::make_unique<Lexer>(SpellingFID, InputFile, PP);
+  Lexer *L = PP.createLexer(SpellingFID, InputFile);
 
   // Now that the lexer is created, change the start/end locations so that we
   // just lex the subsection of the file that we want.  This is lexing from a

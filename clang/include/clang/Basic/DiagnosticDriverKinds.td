@@ -25,6 +25,9 @@ def err_drv_unknown_stdin_type : Error<
 def err_drv_unknown_language : Error<"language not recognized: '%0'">;
 def err_drv_invalid_arch_name : Error<
   "invalid arch name '%0'">;
+def err_drv_target_not_supported : Error<
+  "target '%0' is not supported; Zap generates code for x86_64 and aarch64 "
+  "on Windows (MSVC), Linux, Android, macOS and iOS">;
 
 def err_drv_invalid_thread_model_for_target : Error<
   "invalid thread model '%0' in '%1' for this target">;
@@ -339,9 +342,6 @@ def err_unsupported_cxx_abi : Error<"C++ ABI '%0' is not supported on target tri
 
 def err_cc1_unbounded_vscale_min : Error<
   "minimum vscale must be an unsigned integer greater than 0">;
-
-def err_conflicting_matrix_layout_flags: Error<
-  "-fmatrix-memory-layout=%0 conflicts with -mllvm -matrix-default-layout=%1">;
 
 def err_drv_using_omit_rtti_component_without_no_rtti : Error<
   "-fexperimental-omit-vtable-rtti call only be used with -fno-rtti">;

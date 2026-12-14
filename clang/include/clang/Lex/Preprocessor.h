@@ -260,11 +260,9 @@ class Preprocessor {
   std::unique_ptr<Builtin::Context> BuiltinInfo;
 
   /// Tracks all of the pragmas that the client registered
-  /// with this preprocessor.
-  std::unique_ptr<PragmaNamespace> PragmaHandlers;
-
-  /// Pragma handlers of the original source is stored here during the
-  /// parsing of a model file.
+  /// with this preprocessor. Allocated in BP, like the preprocessor's own
+  /// handlers and namespaces.
+  PragmaNamespace *PragmaHandlers;
 
   /// Tracks all of the comment handlers that the client registered
   /// with this preprocessor.
@@ -343,13 +341,20 @@ private:
   /// not expanding a macro and we are lexing directly from source code.
   ///
   /// Only one of CurLexer, or CurTokenLexer will be non-null.
-  std::unique_ptr<Lexer> CurLexer;
+  ///
+  /// The preprocessor's lexers and token lexers live in BP: a finished lexer
+  /// is destroyed and its storage reused by the next one (FreeLexers), and a
+  /// finished token lexer is kept for reuse (IdleTokenLexers).
+  Lexer *CurLexer = nullptr;
 
   /// Lexers that are pending destruction, deferred until the current
   /// Stack of Lexer unwinds completely (LexLevel returns to 0).
   /// This avoids use-after-free when HandleEndOfFile is called from
   /// within a Lexer method that still needs to access its members.
-  SmallVector<std::unique_ptr<Lexer>, 2> PendingDestroyLexers;
+  SmallVector<Lexer *, 2> PendingDestroyLexers;
+
+  /// Storage of destroyed lexers, reused by createLexer.
+  SmallVector<void *, 4> FreeLexers;
 
   /// The current top of the stack that we're lexing from
   /// if not expanding a macro.
@@ -367,7 +372,7 @@ private:
   /// The current macro we are expanding, if we are expanding a macro.
   ///
   /// One of CurLexer and CurTokenLexer must be null.
-  std::unique_ptr<TokenLexer> CurTokenLexer;
+  TokenLexer *CurTokenLexer = nullptr;
 
   /// The kind of lexer we're currently working with.
   typedef bool (*LexerCallback)(Preprocessor &, Token &);
@@ -377,24 +382,11 @@ private:
   /// \#included, and macros currently being expanded from, not counting
   /// CurLexer/CurTokenLexer.
   struct IncludeStackInfo {
-    LexerCallback               CurLexerCallback;
-    std::unique_ptr<Lexer>      TheLexer;
-    PreprocessorLexer          *ThePPLexer;
-    std::unique_ptr<TokenLexer> TheTokenLexer;
-    ConstSearchDirIterator      TheDirLookup;
-
-    // The following constructors are completely useless copies of the default
-    // versions, only needed to pacify MSVC.
-    IncludeStackInfo(LexerCallback CurLexerCallback,
-                     std::unique_ptr<Lexer> &&TheLexer,
-                     PreprocessorLexer *ThePPLexer,
-                     std::unique_ptr<TokenLexer> &&TheTokenLexer,
-                     ConstSearchDirIterator TheDirLookup)
-        : CurLexerCallback(std::move(CurLexerCallback)),
-          TheLexer(std::move(TheLexer)),
-          ThePPLexer(std::move(ThePPLexer)),
-          TheTokenLexer(std::move(TheTokenLexer)),
-          TheDirLookup(std::move(TheDirLookup)) {}
+    LexerCallback          CurLexerCallback;
+    Lexer                 *TheLexer;
+    PreprocessorLexer     *ThePPLexer;
+    TokenLexer            *TheTokenLexer;
+    ConstSearchDirIterator TheDirLookup;
   };
   std::vector<IncludeStackInfo> IncludeMacroStack;
 
@@ -507,12 +499,8 @@ private:
   /// The file ID for the preprocessor predefines.
   FileID PredefinesFileID;
 
-  /// \{
-  /// Cache of macro expanders to reduce malloc traffic.
-  enum { TokenLexerCacheSize = 8 };
-  unsigned NumCachedTokenLexers;
-  std::unique_ptr<TokenLexer> TokenLexerCache[TokenLexerCacheSize];
-  /// \}
+  /// Finished macro expanders, kept constructed for reuse.
+  SmallVector<TokenLexer *, 8> IdleTokenLexers;
 
   /// Keeps macro expanded tokens for TokenLexers.
   //
@@ -866,6 +854,11 @@ public:
 
   /// Inform the preprocessor callbacks that processing is complete.
   void EndSourceFile();
+
+  /// Make a lexer for \p FID in the preprocessor's arena. The preprocessor
+  /// destroys it once its file is finished.
+  Lexer *createLexer(FileID FID, const llvm::MemoryBufferRef &InputFile,
+                     bool IsFirstIncludeOfFile = true);
 
   /// Add a source file to the top of the include stack and
   /// start lexing tokens from it instead of the current buffer.
@@ -1614,21 +1607,32 @@ public:
 private:
   friend void TokenLexer::ExpandFunctionArguments();
 
+  /// Destroy a lexer made by createLexer and keep its storage for reuse.
+  void destroyLexer(Lexer *L);
+
+  /// Make a macro expander current, reusing an idle one if there is one.
+  TokenLexer *takeIdleTokenLexer();
+
+  /// Retire the current macro expander for reuse.
+  void releaseCurTokenLexer();
+
   void PushIncludeMacroStack() {
     assert(CurLexerCallback != CLK_CachingLexer &&
            "cannot push a caching lexer");
-    IncludeMacroStack.emplace_back(CurLexerCallback, std::move(CurLexer),
-                                   CurPPLexer,
-                                   std::move(CurTokenLexer), CurDirLookup);
+    IncludeMacroStack.push_back(
+        {CurLexerCallback, CurLexer, CurPPLexer, CurTokenLexer, CurDirLookup});
+    CurLexer = nullptr;
+    CurTokenLexer = nullptr;
     CurPPLexer = nullptr;
   }
 
   void PopIncludeMacroStack() {
+    assert(!CurTokenLexer && "the current macro expander must be released");
     if (CurLexer)
-      PendingDestroyLexers.push_back(std::move(CurLexer));
-    CurLexer = std::move(IncludeMacroStack.back().TheLexer);
+      PendingDestroyLexers.push_back(CurLexer);
+    CurLexer = IncludeMacroStack.back().TheLexer;
     CurPPLexer = IncludeMacroStack.back().ThePPLexer;
-    CurTokenLexer = std::move(IncludeMacroStack.back().TheTokenLexer);
+    CurTokenLexer = IncludeMacroStack.back().TheTokenLexer;
     CurDirLookup  = IncludeMacroStack.back().TheDirLookup;
     CurLexerCallback = IncludeMacroStack.back().CurLexerCallback;
     IncludeMacroStack.pop_back();
@@ -1797,10 +1801,9 @@ private:
   /// a string literal.
   void HandleMicrosoft__pragma(Token &Tok);
 
-  /// Add a lexer to the top of the include stack and
+  /// Add a lexer made by createLexer to the top of the include stack and
   /// start lexing tokens from it instead of the current buffer.
-  void EnterSourceFileWithLexer(std::unique_ptr<Lexer> TheLexer,
-                                ConstSearchDirIterator Dir);
+  void EnterSourceFileWithLexer(Lexer *TheLexer, ConstSearchDirIterator Dir);
 
   /// Set the FileID for the preprocessor predefines.
   void setPredefinesFileID(FileID FID) {
@@ -1815,11 +1818,11 @@ private:
   }
 
   static bool IsFileLexer(const IncludeStackInfo& I) {
-    return IsFileLexer(I.TheLexer.get(), I.ThePPLexer);
+    return IsFileLexer(I.TheLexer, I.ThePPLexer);
   }
 
   bool IsFileLexer() const {
-    return IsFileLexer(CurLexer.get(), CurPPLexer);
+    return IsFileLexer(CurLexer, CurPPLexer);
   }
 
   //===--------------------------------------------------------------------===//

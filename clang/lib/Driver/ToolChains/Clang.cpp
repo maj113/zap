@@ -2746,33 +2746,8 @@ renderDebugOptions(const ToolChain &TC, const Driver &D, const llvm::Triple &T,
   Args.addOptInFlag(CmdArgs, options::OPT_fdebug_ranges_base_address,
                     options::OPT_fno_debug_ranges_base_address);
 
-  // -gdwarf-aranges turns on the emission of the aranges section in the
-  // backend.
-  if (const Arg *A = Args.getLastArg(options::OPT_gdwarf_aranges);
-      A && checkDebugInfoOption(A, Args, D, TC)) {
-    CmdArgs.push_back("-mllvm");
-    CmdArgs.push_back("-generate-arange-section");
-  }
-
   Args.addOptInFlag(CmdArgs, options::OPT_fforce_dwarf_frame,
                     options::OPT_fno_force_dwarf_frame);
-
-  bool EnableTypeUnits = false;
-  if (Args.hasFlag(options::OPT_fdebug_types_section,
-                   options::OPT_fno_debug_types_section, false)) {
-    if (!T.isOSBinFormatELF()) {
-      D.Diag(diag::err_drv_unsupported_opt_for_target)
-          << Args.getLastArg(options::OPT_fdebug_types_section)
-                 ->getAsString(Args)
-          << T.getTriple();
-    } else if (checkDebugInfoOption(
-                   Args.getLastArg(options::OPT_fdebug_types_section), Args, D,
-                   TC)) {
-      EnableTypeUnits = true;
-      CmdArgs.push_back("-mllvm");
-      CmdArgs.push_back("-generate-type-units");
-    }
-  }
 
   if (const Arg *A =
           Args.getLastArg(options::OPT_gomit_unreferenced_methods,
@@ -2781,8 +2756,7 @@ renderDebugOptions(const ToolChain &TC, const Driver &D, const llvm::Triple &T,
   if (Args.hasFlag(options::OPT_gomit_unreferenced_methods,
                    options::OPT_gno_omit_unreferenced_methods, false) &&
       (DebugInfoKind == llvm::codegenoptions::DebugInfoConstructor ||
-       DebugInfoKind == llvm::codegenoptions::LimitedDebugInfo) &&
-      !EnableTypeUnits) {
+       DebugInfoKind == llvm::codegenoptions::LimitedDebugInfo)) {
     CmdArgs.push_back("-gomit-unreferenced-methods");
   }
 
@@ -3034,8 +3008,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
         options::OPT_fno_unique_internal_linkage_names,
         options::OPT_funique_section_names,
         options::OPT_fno_unique_section_names,
-        options::OPT_mrestrict_it,
-        options::OPT_mno_restrict_it,
         options::OPT_mstackrealign,
         options::OPT_mno_stackrealign,
         options::OPT_mstack_alignment,
@@ -3043,9 +3015,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
         options::OPT_mlong_calls,
         options::OPT_mno_long_calls,
         options::OPT_ggnu_pubnames,
-        options::OPT_gdwarf_aranges,
-        options::OPT_fdebug_types_section,
-        options::OPT_fno_debug_types_section,
         options::OPT_fdwarf_directory_asm,
         options::OPT_fno_dwarf_directory_asm,
         options::OPT_mrelax_all,
@@ -3366,25 +3335,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   if (Args.hasFlag(options::OPT_mrtd, options::OPT_mno_rtd, false))
     CmdArgs.push_back("-fdefault-calling-conv=stdcall");
-
-  if (Args.hasArg(options::OPT_fenable_matrix)) {
-    // enable-matrix is needed by both the LangOpts and by LLVM.
-    CmdArgs.push_back("-fenable-matrix");
-    CmdArgs.push_back("-mllvm");
-    CmdArgs.push_back("-enable-matrix");
-    // Only handle default layout if matrix is enabled
-    if (const Arg *A = Args.getLastArg(options::OPT_fmatrix_memory_layout_EQ)) {
-      StringRef Val = A->getValue();
-      if (Val == "row-major" || Val == "column-major") {
-        CmdArgs.push_back(Args.MakeArgString("-fmatrix-memory-layout=" + Val));
-        CmdArgs.push_back("-mllvm");
-        CmdArgs.push_back(Args.MakeArgString("-matrix-default-layout=" + Val));
-
-      } else {
-        D.Diag(diag::err_drv_invalid_value) << A->getAsString(Args) << Val;
-      }
-    }
-  }
 
   CodeGenOptions::FramePointerKind FPKeepKind =
                   getFramePointerKind(Args, RawTriple);
@@ -4278,17 +4228,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   Args.addOptOutFlag(CmdArgs, options::OPT_mstack_arg_probe,
                      options::OPT_mno_stack_arg_probe);
 
-  if (Arg *A = Args.getLastArg(options::OPT_mrestrict_it,
-                               options::OPT_mno_restrict_it)) {
-    if (A->getOption().matches(options::OPT_mrestrict_it)) {
-      CmdArgs.push_back("-mllvm");
-      CmdArgs.push_back("-arm-restrict-it");
-    } else {
-      CmdArgs.push_back("-mllvm");
-      CmdArgs.push_back("-arm-default-it");
-    }
-  }
-
   if (Arg *A = Args.getLastArg(options::OPT_fcf_protection_EQ)) {
     CmdArgs.push_back(
         Args.MakeArgString(Twine("-fcf-protection=") + A->getValue()));
@@ -4797,11 +4736,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   Args.addOptInFlag(CmdArgs, options::OPT_fdirectives_only,
                     options::OPT_fno_directives_only);
 
-  if (Args.hasFlag(options::OPT_fzos_extensions,
-                   options::OPT_fno_zos_extensions, false))
-    CmdArgs.push_back("-fzos-extensions");
-  else if (Args.hasArg(options::OPT_fno_zos_extensions))
-    CmdArgs.push_back("-fno-zos-extensions");
 
   // Only allow -traditional or -traditional-cpp outside in preprocessing modes.
   if (Arg *A = Args.getLastArg(options::OPT_traditional,

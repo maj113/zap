@@ -3688,7 +3688,7 @@ static AggValueSlot createPlaceholderSlot(CodeGenFunction &CGF, QualType Ty) {
 
   return AggValueSlot::forAddr(
       Address(Placeholder, IRTy, Align), Ty.getQualifiers(),
-      AggValueSlot::IsNotDestructed, AggValueSlot::DoesNotNeedGCBarriers,
+      AggValueSlot::IsNotDestructed,
       AggValueSlot::IsNotAliased, AggValueSlot::DoesNotOverlap);
 }
 

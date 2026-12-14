@@ -276,7 +276,6 @@ PUNCTUATOR(at,                  "@")
 //   KEYFIXEDPOINT - This is a keyword according to the N1169 fixed point
 //                   extension.
 //   KEYDEFERTS - This is a keyword if the C '_Defer' TS is enabled
-//   KEYZOS - This is a keyword in C/C++ on z/OS
 //
 KEYWORD(auto                        , KEYALL)
 KEYWORD(break                       , KEYALL)
@@ -524,7 +523,7 @@ KEYWORD(__funcref                     , KEYALL)
 
 // Microsoft extensions which should be disabled in strict conformance mode
 KEYWORD(__ptr64                       , KEYMS)
-KEYWORD(__ptr32                       , KEYMS | KEYZOS)
+KEYWORD(__ptr32                       , KEYMS)
 KEYWORD(__sptr                        , KEYMS)
 KEYWORD(__uptr                        , KEYMS)
 KEYWORD(__w64                         , KEYMS)
@@ -723,7 +722,6 @@ PRAGMA_ANNOTATION(pragma_fp)
 PRAGMA_ANNOTATION(pragma_attribute)
 
 // Annotation for C/C++ #pragma export(ident)
-PRAGMA_ANNOTATION(pragma_export)
 
 // Annotation for #embed
 ANNOTATION(embed)

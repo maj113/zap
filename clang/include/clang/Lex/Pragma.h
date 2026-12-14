@@ -15,9 +15,7 @@
 
 #include "clang/Basic/LLVM.h"
 #include "clang/Basic/SourceLocation.h"
-#include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
-#include <string>
 
 namespace clang {
 
@@ -63,7 +61,13 @@ class Token;
 /// we treat "\#pragma STDC" and "\#pragma GCC" as namespaces that contain other
 /// pragmas.
 class PragmaHandler {
-  std::string Name;
+  friend class PragmaNamespace;
+
+  /// The pragma name; it must outlive the handler (string literals do).
+  StringRef Name;
+
+  /// The next handler of the namespace this handler is registered in.
+  PragmaHandler *NextInNamespace = nullptr;
 
 public:
   PragmaHandler() = default;
@@ -94,9 +98,11 @@ public:
 /// are "\#pragma GCC", "\#pragma STDC", and "\#pragma omp", but any namespaces
 /// may be (potentially recursively) defined.
 class PragmaNamespace : public PragmaHandler {
-  /// Handlers - This is a map of the handlers in this namespace with their name
-  /// as key.
-  llvm::StringMap<std::unique_ptr<PragmaHandler>> Handlers;
+  /// The handlers registered in this namespace, linked through
+  /// PragmaHandler::NextInNamespace. A namespace never owns its handlers: the
+  /// preprocessor allocates its own in its arena, and clients keep theirs
+  /// alive until they remove them.
+  PragmaHandler *FirstHandler = nullptr;
 
 public:
   explicit PragmaNamespace(StringRef Name) : PragmaHandler(Name) {}
@@ -115,7 +121,7 @@ public:
   /// namespace.
   void RemovePragmaHandler(PragmaHandler *Handler);
 
-  bool IsEmpty() const { return Handlers.empty(); }
+  bool IsEmpty() const { return !FirstHandler; }
 
   void HandlePragma(Preprocessor &PP, PragmaIntroducer Introducer,
                     Token &Tok) override;

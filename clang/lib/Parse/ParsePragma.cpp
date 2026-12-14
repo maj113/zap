@@ -333,270 +333,142 @@ struct PragmaMaxTokensTotalHandler : public PragmaHandler {
                     Token &FirstToken) override;
 };
 
-struct PragmaExportHandler : public PragmaHandler {
-  explicit PragmaExportHandler() : PragmaHandler("export") {}
-  void HandlePragma(Preprocessor &PP, PragmaIntroducer Introducer,
-                    Token &FirstToken) override;
-};
-
 void markAsReinjectedForRelexing(llvm::MutableArrayRef<clang::Token> Toks) {
   for (auto &T : Toks)
     T.setFlag(clang::Token::IsReinjected);
 }
 }  // end namespace
 
+/// Every handler the parser installs, by value: one allocation instead of one
+/// per handler. The unroll hints are also installed in the GCC namespace, and
+/// a handler can be registered in only one namespace, so those have a second
+/// (stateless) instance.
+struct Parser::PragmaHandlerSet {
+  PragmaAlignHandler Align;
+  PragmaGCCVisibilityHandler GCCVisibility;
+  PragmaOptionsHandler Options;
+  PragmaPackHandler Pack;
+  PragmaMSStructHandler MSStruct;
+  PragmaUnusedHandler Unused;
+  PragmaWeakHandler Weak;
+  PragmaRedefineExtnameHandler RedefineExtname;
+  PragmaFPContractHandler FPContract;
+  PragmaSTDC_FENV_ACCESSHandler STDCFenvAccess;
+  PragmaSTDC_FENV_ROUNDHandler STDCFenvRound;
+  PragmaSTDC_CX_LIMITED_RANGEHandler STDCCXLIMIT;
+  PragmaSTDC_UnknownHandler STDCUnknown;
+  PragmaClangSectionHandler PCSection;
+  PragmaNoOpenMPHandler NoOpenMP;
+  PragmaCommentHandler MSComment;
+  PragmaFloatControlHandler FloatControl;
+  PragmaDetectMismatchHandler MSDetectMismatch;
+  PragmaMSPointersToMembers MSPointersToMembers;
+  PragmaMSVtorDisp MSVtorDisp;
+  PragmaMSPragma MSInitSeg{"init_seg"};
+  PragmaMSPragma MSDataSeg{"data_seg"};
+  PragmaMSPragma MSBSSSeg{"bss_seg"};
+  PragmaMSPragma MSConstSeg{"const_seg"};
+  PragmaMSPragma MSCodeSeg{"code_seg"};
+  PragmaMSPragma MSSection{"section"};
+  PragmaMSPragma MSStrictGuardStackCheck{"strict_gs_check"};
+  PragmaMSPragma MSFunction{"function"};
+  PragmaMSPragma MSAllocText{"alloc_text"};
+  PragmaMSPragma MSOptimize{"optimize"};
+  PragmaMSRuntimeChecksHandler MSRuntimeChecks;
+  PragmaMSPragma MSIntrinsic{"intrinsic"};
+  PragmaMSFenvAccessHandler MSFenvAccess;
+  PragmaOptimizeHandler Optimize;
+  PragmaLoopHintHandler LoopHint;
+  PragmaUnrollHintHandler UnrollHint{"unroll"};
+  PragmaUnrollHintHandler GCCUnrollHint{"unroll"};
+  PragmaUnrollHintHandler NoUnrollHint{"nounroll"};
+  PragmaUnrollHintHandler GCCNoUnrollHint{"nounroll"};
+  PragmaUnrollHintHandler UnrollAndJamHint{"unroll_and_jam"};
+  PragmaUnrollHintHandler NoUnrollAndJamHint{"nounroll_and_jam"};
+  PragmaFPHandler FP;
+  PragmaAttributeHandler AttributePragma;
+  PragmaMaxTokensHereHandler MaxTokensHere;
+  PragmaMaxTokensTotalHandler MaxTokensTotal;
+
+  PragmaHandlerSet(Sema &Actions, AttributeFactory &AttrFactory)
+      : PCSection(Actions), MSComment(Actions), FloatControl(Actions),
+        MSDetectMismatch(Actions), Optimize(Actions),
+        AttributePragma(AttrFactory) {}
+
+  /// Calls F(Namespace, Handler) for every handler installed under \p LangOpts.
+  template <typename Fn>
+  void forEachInstalled(const LangOptions &LangOpts, bool IsELF, Fn F) {
+    F("", Align);
+    F("GCC", GCCVisibility);
+    F("", Options);
+    F("", Pack);
+    F("", MSStruct);
+    F("", Unused);
+    F("", Weak);
+    F("", RedefineExtname);
+    F("STDC", FPContract);
+    F("STDC", STDCFenvAccess);
+    F("STDC", STDCFenvRound);
+    F("STDC", STDCCXLIMIT);
+    F("STDC", STDCUnknown);
+    F("clang", PCSection);
+    F("", NoOpenMP);
+    if (LangOpts.MicrosoftExt || IsELF)
+      F("", MSComment);
+    F("", FloatControl);
+    if (LangOpts.MicrosoftExt) {
+      F("", MSDetectMismatch);
+      F("", MSPointersToMembers);
+      F("", MSVtorDisp);
+      F("", MSInitSeg);
+      F("", MSDataSeg);
+      F("", MSBSSSeg);
+      F("", MSConstSeg);
+      F("", MSCodeSeg);
+      F("", MSSection);
+      F("", MSStrictGuardStackCheck);
+      F("", MSFunction);
+      F("", MSAllocText);
+      F("", MSOptimize);
+      F("", MSRuntimeChecks);
+      F("", MSIntrinsic);
+      F("", MSFenvAccess);
+    }
+    F("clang", Optimize);
+    F("clang", LoopHint);
+    F("", UnrollHint);
+    F("GCC", GCCUnrollHint);
+    F("", NoUnrollHint);
+    F("GCC", GCCNoUnrollHint);
+    F("", UnrollAndJamHint);
+    F("", NoUnrollAndJamHint);
+    F("clang", FP);
+    F("clang", AttributePragma);
+    F("clang", MaxTokensHere);
+    F("clang", MaxTokensTotal);
+  }
+};
+
 void Parser::initializePragmaHandlers() {
-  AlignHandler = std::make_unique<PragmaAlignHandler>();
-  PP.AddPragmaHandler(AlignHandler.get());
-
-  GCCVisibilityHandler = std::make_unique<PragmaGCCVisibilityHandler>();
-  PP.AddPragmaHandler("GCC", GCCVisibilityHandler.get());
-
-  OptionsHandler = std::make_unique<PragmaOptionsHandler>();
-  PP.AddPragmaHandler(OptionsHandler.get());
-
-  PackHandler = std::make_unique<PragmaPackHandler>();
-  PP.AddPragmaHandler(PackHandler.get());
-
-  MSStructHandler = std::make_unique<PragmaMSStructHandler>();
-  PP.AddPragmaHandler(MSStructHandler.get());
-
-  UnusedHandler = std::make_unique<PragmaUnusedHandler>();
-  PP.AddPragmaHandler(UnusedHandler.get());
-
-  WeakHandler = std::make_unique<PragmaWeakHandler>();
-  PP.AddPragmaHandler(WeakHandler.get());
-
-  RedefineExtnameHandler = std::make_unique<PragmaRedefineExtnameHandler>();
-  PP.AddPragmaHandler(RedefineExtnameHandler.get());
-
-  FPContractHandler = std::make_unique<PragmaFPContractHandler>();
-  PP.AddPragmaHandler("STDC", FPContractHandler.get());
-
-  STDCFenvAccessHandler = std::make_unique<PragmaSTDC_FENV_ACCESSHandler>();
-  PP.AddPragmaHandler("STDC", STDCFenvAccessHandler.get());
-
-  STDCFenvRoundHandler = std::make_unique<PragmaSTDC_FENV_ROUNDHandler>();
-  PP.AddPragmaHandler("STDC", STDCFenvRoundHandler.get());
-
-  STDCCXLIMITHandler = std::make_unique<PragmaSTDC_CX_LIMITED_RANGEHandler>();
-  PP.AddPragmaHandler("STDC", STDCCXLIMITHandler.get());
-
-  STDCUnknownHandler = std::make_unique<PragmaSTDC_UnknownHandler>();
-  PP.AddPragmaHandler("STDC", STDCUnknownHandler.get());
-
-  PCSectionHandler = std::make_unique<PragmaClangSectionHandler>(Actions);
-  PP.AddPragmaHandler("clang", PCSectionHandler.get());
-
-  NoOpenMPHandler = std::make_unique<PragmaNoOpenMPHandler>();
-  PP.AddPragmaHandler(NoOpenMPHandler.get());
-
-  if (getLangOpts().MicrosoftExt ||
-      getTargetInfo().getTriple().isOSBinFormatELF()) {
-    MSCommentHandler = std::make_unique<PragmaCommentHandler>(Actions);
-    PP.AddPragmaHandler(MSCommentHandler.get());
-  }
-
-  FloatControlHandler = std::make_unique<PragmaFloatControlHandler>(Actions);
-  PP.AddPragmaHandler(FloatControlHandler.get());
-  if (getLangOpts().MicrosoftExt) {
-    MSDetectMismatchHandler =
-        std::make_unique<PragmaDetectMismatchHandler>(Actions);
-    PP.AddPragmaHandler(MSDetectMismatchHandler.get());
-    MSPointersToMembers = std::make_unique<PragmaMSPointersToMembers>();
-    PP.AddPragmaHandler(MSPointersToMembers.get());
-    MSVtorDisp = std::make_unique<PragmaMSVtorDisp>();
-    PP.AddPragmaHandler(MSVtorDisp.get());
-    MSInitSeg = std::make_unique<PragmaMSPragma>("init_seg");
-    PP.AddPragmaHandler(MSInitSeg.get());
-    MSDataSeg = std::make_unique<PragmaMSPragma>("data_seg");
-    PP.AddPragmaHandler(MSDataSeg.get());
-    MSBSSSeg = std::make_unique<PragmaMSPragma>("bss_seg");
-    PP.AddPragmaHandler(MSBSSSeg.get());
-    MSConstSeg = std::make_unique<PragmaMSPragma>("const_seg");
-    PP.AddPragmaHandler(MSConstSeg.get());
-    MSCodeSeg = std::make_unique<PragmaMSPragma>("code_seg");
-    PP.AddPragmaHandler(MSCodeSeg.get());
-    MSSection = std::make_unique<PragmaMSPragma>("section");
-    PP.AddPragmaHandler(MSSection.get());
-    MSStrictGuardStackCheck =
-        std::make_unique<PragmaMSPragma>("strict_gs_check");
-    PP.AddPragmaHandler(MSStrictGuardStackCheck.get());
-    MSFunction = std::make_unique<PragmaMSPragma>("function");
-    PP.AddPragmaHandler(MSFunction.get());
-    MSAllocText = std::make_unique<PragmaMSPragma>("alloc_text");
-    PP.AddPragmaHandler(MSAllocText.get());
-    MSOptimize = std::make_unique<PragmaMSPragma>("optimize");
-    PP.AddPragmaHandler(MSOptimize.get());
-    MSRuntimeChecks = std::make_unique<PragmaMSRuntimeChecksHandler>();
-    PP.AddPragmaHandler(MSRuntimeChecks.get());
-    MSIntrinsic = std::make_unique<PragmaMSPragma>("intrinsic");
-    PP.AddPragmaHandler(MSIntrinsic.get());
-    MSFenvAccess = std::make_unique<PragmaMSFenvAccessHandler>();
-    PP.AddPragmaHandler(MSFenvAccess.get());
-  }
-
-  OptimizeHandler = std::make_unique<PragmaOptimizeHandler>(Actions);
-  PP.AddPragmaHandler("clang", OptimizeHandler.get());
-
-  LoopHintHandler = std::make_unique<PragmaLoopHintHandler>();
-  PP.AddPragmaHandler("clang", LoopHintHandler.get());
-
-  UnrollHintHandler = std::make_unique<PragmaUnrollHintHandler>("unroll");
-  PP.AddPragmaHandler(UnrollHintHandler.get());
-  PP.AddPragmaHandler("GCC", UnrollHintHandler.get());
-
-  NoUnrollHintHandler = std::make_unique<PragmaUnrollHintHandler>("nounroll");
-  PP.AddPragmaHandler(NoUnrollHintHandler.get());
-  PP.AddPragmaHandler("GCC", NoUnrollHintHandler.get());
-
-  UnrollAndJamHintHandler =
-      std::make_unique<PragmaUnrollHintHandler>("unroll_and_jam");
-  PP.AddPragmaHandler(UnrollAndJamHintHandler.get());
-
-  NoUnrollAndJamHintHandler =
-      std::make_unique<PragmaUnrollHintHandler>("nounroll_and_jam");
-  PP.AddPragmaHandler(NoUnrollAndJamHintHandler.get());
-
-  FPHandler = std::make_unique<PragmaFPHandler>();
-  PP.AddPragmaHandler("clang", FPHandler.get());
-
-  AttributePragmaHandler =
-      std::make_unique<PragmaAttributeHandler>(AttrFactory);
-  PP.AddPragmaHandler("clang", AttributePragmaHandler.get());
-
-  MaxTokensHerePragmaHandler = std::make_unique<PragmaMaxTokensHereHandler>();
-  PP.AddPragmaHandler("clang", MaxTokensHerePragmaHandler.get());
-
-  MaxTokensTotalPragmaHandler = std::make_unique<PragmaMaxTokensTotalHandler>();
-  PP.AddPragmaHandler("clang", MaxTokensTotalPragmaHandler.get());
-
-  if (getLangOpts().ZOSExt) {
-    ExportHandler = std::make_unique<PragmaExportHandler>();
-    PP.AddPragmaHandler(ExportHandler.get());
-  }
+  PragmaHandlers = new (PP.getPreprocessorAllocator())
+      PragmaHandlerSet(Actions, AttrFactory);
+  PragmaHandlers->forEachInstalled(
+      getLangOpts(), getTargetInfo().getTriple().isOSBinFormatELF(),
+      [this](StringRef Namespace, PragmaHandler &Handler) {
+        PP.AddPragmaHandler(Namespace, &Handler);
+      });
 }
 
 void Parser::resetPragmaHandlers() {
-  // Remove the pragma handlers we installed.
-  PP.RemovePragmaHandler(AlignHandler.get());
-  AlignHandler.reset();
-  PP.RemovePragmaHandler("GCC", GCCVisibilityHandler.get());
-  GCCVisibilityHandler.reset();
-  PP.RemovePragmaHandler(OptionsHandler.get());
-  OptionsHandler.reset();
-  PP.RemovePragmaHandler(PackHandler.get());
-  PackHandler.reset();
-  PP.RemovePragmaHandler(MSStructHandler.get());
-  MSStructHandler.reset();
-  PP.RemovePragmaHandler(UnusedHandler.get());
-  UnusedHandler.reset();
-  PP.RemovePragmaHandler(WeakHandler.get());
-  WeakHandler.reset();
-  PP.RemovePragmaHandler(RedefineExtnameHandler.get());
-  RedefineExtnameHandler.reset();
-
-  PP.RemovePragmaHandler(NoOpenMPHandler.get());
-  NoOpenMPHandler.reset();
-
-
-  if (getLangOpts().MicrosoftExt ||
-      getTargetInfo().getTriple().isOSBinFormatELF()) {
-    PP.RemovePragmaHandler(MSCommentHandler.get());
-    MSCommentHandler.reset();
-  }
-
-  PP.RemovePragmaHandler("clang", PCSectionHandler.get());
-  PCSectionHandler.reset();
-
-  PP.RemovePragmaHandler(FloatControlHandler.get());
-  FloatControlHandler.reset();
-  if (getLangOpts().MicrosoftExt) {
-    PP.RemovePragmaHandler(MSDetectMismatchHandler.get());
-    MSDetectMismatchHandler.reset();
-    PP.RemovePragmaHandler(MSPointersToMembers.get());
-    MSPointersToMembers.reset();
-    PP.RemovePragmaHandler(MSVtorDisp.get());
-    MSVtorDisp.reset();
-    PP.RemovePragmaHandler(MSInitSeg.get());
-    MSInitSeg.reset();
-    PP.RemovePragmaHandler(MSDataSeg.get());
-    MSDataSeg.reset();
-    PP.RemovePragmaHandler(MSBSSSeg.get());
-    MSBSSSeg.reset();
-    PP.RemovePragmaHandler(MSConstSeg.get());
-    MSConstSeg.reset();
-    PP.RemovePragmaHandler(MSCodeSeg.get());
-    MSCodeSeg.reset();
-    PP.RemovePragmaHandler(MSSection.get());
-    MSSection.reset();
-    PP.RemovePragmaHandler(MSStrictGuardStackCheck.get());
-    MSStrictGuardStackCheck.reset();
-    PP.RemovePragmaHandler(MSFunction.get());
-    MSFunction.reset();
-    PP.RemovePragmaHandler(MSAllocText.get());
-    MSAllocText.reset();
-    PP.RemovePragmaHandler(MSRuntimeChecks.get());
-    MSRuntimeChecks.reset();
-    PP.RemovePragmaHandler(MSIntrinsic.get());
-    MSIntrinsic.reset();
-    PP.RemovePragmaHandler(MSOptimize.get());
-    MSOptimize.reset();
-    PP.RemovePragmaHandler(MSFenvAccess.get());
-    MSFenvAccess.reset();
-  }
-
-  PP.RemovePragmaHandler("STDC", FPContractHandler.get());
-  FPContractHandler.reset();
-
-  PP.RemovePragmaHandler("STDC", STDCFenvAccessHandler.get());
-  STDCFenvAccessHandler.reset();
-
-  PP.RemovePragmaHandler("STDC", STDCFenvRoundHandler.get());
-  STDCFenvRoundHandler.reset();
-
-  PP.RemovePragmaHandler("STDC", STDCCXLIMITHandler.get());
-  STDCCXLIMITHandler.reset();
-
-  PP.RemovePragmaHandler("STDC", STDCUnknownHandler.get());
-  STDCUnknownHandler.reset();
-
-  PP.RemovePragmaHandler("clang", OptimizeHandler.get());
-  OptimizeHandler.reset();
-
-  PP.RemovePragmaHandler("clang", LoopHintHandler.get());
-  LoopHintHandler.reset();
-
-  PP.RemovePragmaHandler(UnrollHintHandler.get());
-  PP.RemovePragmaHandler("GCC", UnrollHintHandler.get());
-  UnrollHintHandler.reset();
-
-  PP.RemovePragmaHandler(NoUnrollHintHandler.get());
-  PP.RemovePragmaHandler("GCC", NoUnrollHintHandler.get());
-  NoUnrollHintHandler.reset();
-
-  PP.RemovePragmaHandler(UnrollAndJamHintHandler.get());
-  UnrollAndJamHintHandler.reset();
-
-  PP.RemovePragmaHandler(NoUnrollAndJamHintHandler.get());
-  NoUnrollAndJamHintHandler.reset();
-
-  PP.RemovePragmaHandler("clang", FPHandler.get());
-  FPHandler.reset();
-
-  PP.RemovePragmaHandler("clang", AttributePragmaHandler.get());
-  AttributePragmaHandler.reset();
-
-  PP.RemovePragmaHandler("clang", MaxTokensHerePragmaHandler.get());
-  MaxTokensHerePragmaHandler.reset();
-
-  PP.RemovePragmaHandler("clang", MaxTokensTotalPragmaHandler.get());
-  MaxTokensTotalPragmaHandler.reset();
-
-  if (getLangOpts().ZOSExt) {
-    PP.RemovePragmaHandler(ExportHandler.get());
-    ExportHandler.reset();
-  }
+  PragmaHandlers->forEachInstalled(
+      getLangOpts(), getTargetInfo().getTriple().isOSBinFormatELF(),
+      [this](StringRef Namespace, PragmaHandler &Handler) {
+        PP.RemovePragmaHandler(Namespace, &Handler);
+      });
+  // The storage stays in the preprocessor's arena; the destructor releases
+  // what the handlers own (the attribute pool of #pragma clang attribute).
+  PragmaHandlers->~PragmaHandlerSet();
+  PragmaHandlers = nullptr;
 }
 
 void Parser::HandlePragmaUnused() {
@@ -1189,74 +1061,6 @@ bool Parser::HandlePragmaMSAllocText(StringRef PragmaName,
 
   Actions.ActOnPragmaMSAllocText(FirstTok.getLocation(), Section, Functions);
   return true;
-}
-
-void Parser::zOSHandlePragmaHelper(tok::TokenKind PragmaKind) {
-  assert(Tok.is(PragmaKind));
-
-  StringRef PragmaName = "export";
-
-  using namespace clang::charinfo;
-  auto *TheTokens = static_cast<std::pair<std::unique_ptr<Token[]>, size_t> *>(
-      Tok.getAnnotationValue());
-  PP.EnterTokenStream(std::move(TheTokens->first), TheTokens->second, true,
-                      /*IsReinject=*/true);
-  Tok.setAnnotationValue(nullptr);
-  ConsumeAnnotationToken();
-
-  llvm::scope_exit OnReturn([this]() {
-    while (Tok.isNot(tok::eof))
-      PP.Lex(Tok);
-    PP.Lex(Tok);
-  });
-
-  do {
-    PP.Lex(Tok);
-    if (Tok.isNot(tok::l_paren)) {
-      PP.Diag(Tok.getLocation(), diag::warn_pragma_expected_lparen)
-          << PragmaName;
-      return;
-    }
-
-    PP.Lex(Tok);
-    if (Tok.isNot(tok::identifier)) {
-      PP.Diag(Tok.getLocation(), diag::warn_pragma_expected_identifier)
-          << PragmaName;
-      return;
-    }
-
-    IdentifierInfo *IdentName = Tok.getIdentifierInfo();
-    SourceLocation IdentNameLoc = Tok.getLocation();
-    PP.Lex(Tok);
-
-    if (Tok.isNot(tok::r_paren)) {
-      PP.Diag(Tok.getLocation(), diag::warn_pragma_expected_rparen)
-          << PragmaName;
-      return;
-    }
-
-    PP.Lex(Tok);
-    Actions.ActOnPragmaExport(IdentName, IdentNameLoc, getCurScope());
-
-    // Because export is also a C++ keyword, we also check for that.
-    if (Tok.is(tok::identifier) || Tok.is(tok::kw_export)) {
-      PragmaName = Tok.getIdentifierInfo()->getName();
-      if (PragmaName != "export")
-        PP.Diag(Tok.getLocation(), diag::warn_pragma_extra_tokens_at_eol)
-            << PragmaName;
-    } else if (Tok.isNot(tok::eof)) {
-      PP.Diag(Tok.getLocation(), diag::warn_pragma_extra_tokens_at_eol)
-          << PragmaName;
-      return;
-    }
-  } while (Tok.isNot(tok::eof));
-  return;
-}
-
-void Parser::HandlePragmaExport() {
-  assert(Tok.is(tok::annot_pragma_export));
-
-  zOSHandlePragmaHelper(tok::annot_pragma_export);
 }
 
 static std::string PragmaLoopHintString(Token PragmaName, Token Option) {
@@ -1976,7 +1780,6 @@ void PragmaGCCVisibilityHandler::HandlePragma(Preprocessor &PP,
 //   pack '(' [integer] ')'
 //   pack '(' 'show' ')'
 //   pack '(' ('push' | 'pop') [',' identifier] [, integer] ')'
-//   pack '(' 'packed' | 'full' | 'twobyte' | 'reset' ')' with -fzos-extensions
 void PragmaPackHandler::HandlePragma(Preprocessor &PP,
                                      PragmaIntroducer Introducer,
                                      Token &PackTok) {
@@ -2005,34 +1808,9 @@ void PragmaPackHandler::HandlePragma(Preprocessor &PP,
     Action =
         PP.getLangOpts().ApplePragmaPack ? Sema::PSK_Push_Set : Sema::PSK_Set;
   } else if (Tok.is(tok::identifier)) {
-    // Map pragma pack options to pack (integer).
-    auto MapPack = [&](const char *Literal) {
-      Action = Sema::PSK_Push_Set;
-      Alignment = Tok;
-      Alignment.setKind(tok::numeric_constant);
-      Alignment.setLiteralData(Literal);
-      Alignment.setLength(1);
-    };
-
     const IdentifierInfo *II = Tok.getIdentifierInfo();
     if (II->isStr("show")) {
       Action = Sema::PSK_Show;
-      PP.Lex(Tok);
-    } else if (II->isStr("packed") && PP.getLangOpts().ZOSExt) {
-      // #pragma pack(packed) is the same as #pragma pack(1)
-      MapPack("1");
-      PP.Lex(Tok);
-    } else if (II->isStr("full") && PP.getLangOpts().ZOSExt) {
-      // #pragma pack(full) is the same as #pragma pack(4)
-      MapPack("4");
-      PP.Lex(Tok);
-    } else if (II->isStr("twobyte") && PP.getLangOpts().ZOSExt) {
-      // #pragma pack(twobyte) is the same as #pragma pack(2)
-      MapPack("2");
-      PP.Lex(Tok);
-    } else if (II->isStr("reset") && PP.getLangOpts().ZOSExt) {
-      // #pragma pack(reset) is the same as #pragma pack(pop) on XL
-      Action = Sema::PSK_Pop;
       PP.Lex(Tok);
     } else {
       if (II->isStr("push")) {
@@ -3820,33 +3598,3 @@ void PragmaMaxTokensTotalHandler::HandlePragma(Preprocessor &PP,
   PP.overrideMaxTokens(MaxTokens, Loc);
 }
 
-static void zOSPragmaHandlerHelper(Preprocessor &PP, Token &Tok,
-                                   tok::TokenKind TokKind) {
-  Token AnnotTok = Token::createAnnotation(TokKind, Tok.getLocation());
-  SmallVector<Token, 8> TokenVector;
-  // Suck up all of the tokens before the eod.
-  for (; Tok.isNot(tok::eod); PP.Lex(Tok)) {
-    TokenVector.push_back(Tok);
-    AnnotTok.setAnnotationEndLoc(Tok.getLocation());
-  }
-  // Add a sentinel EoF token to the end of the list.
-  Token EoF = Token::createEof(Tok.getLocation());
-  TokenVector.push_back(EoF);
-  // We must allocate this array with new because EnterTokenStream is going to
-  // delete it later.
-  markAsReinjectedForRelexing(TokenVector);
-  auto TokenArray = std::make_unique<Token[]>(TokenVector.size());
-  std::copy(TokenVector.begin(), TokenVector.end(), TokenArray.get());
-  auto Value = new (PP.getPreprocessorAllocator())
-      std::pair<std::unique_ptr<Token[]>, size_t>(std::move(TokenArray),
-                                                  TokenVector.size());
-  AnnotTok.setAnnotationValue(Value);
-  PP.EnterToken(AnnotTok, /*IsReinject*/ false);
-}
-
-/// Handle #pragma export.
-void PragmaExportHandler::HandlePragma(Preprocessor &PP,
-                                       PragmaIntroducer Introducer,
-                                       Token &FirstToken) {
-  zOSPragmaHandlerHelper(PP, FirstToken, tok::annot_pragma_export);
-}

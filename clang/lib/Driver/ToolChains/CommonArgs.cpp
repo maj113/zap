@@ -457,14 +457,6 @@ void tools::addLTOOptions(const ToolChain &ToolChain, const ArgList &Args,
 
   const char *PluginOptPrefix = "-plugin-opt=";
 
-  // Note, this solution is far from perfect, better to encode it into IR
-  // metadata, but this may not be worth it, since it looks like aranges is on
-  // the way out.
-  if (Args.hasArg(options::OPT_gdwarf_aranges)) {
-    CmdArgs.push_back(Args.MakeArgString(Twine(PluginOptPrefix) +
-                                         "-generate-arange-section"));
-  }
-
   // Pass vector library arguments to LTO.
   Arg *ArgVecLib = Args.getLastArg(options::OPT_fveclib);
   if (ArgVecLib && ArgVecLib->getNumValues() == 1) {

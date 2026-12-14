@@ -71,30 +71,31 @@ void EmptyPragmaHandler::HandlePragma(Preprocessor &PP,
 /// the null handler isn't returned on failure to match.
 PragmaHandler *PragmaNamespace::FindHandler(StringRef Name,
                                             bool IgnoreNull) const {
-  auto I = Handlers.find(Name);
-  if (I != Handlers.end())
-    return I->getValue().get();
-  if (IgnoreNull)
-    return nullptr;
-  I = Handlers.find(StringRef());
-  if (I != Handlers.end())
-    return I->getValue().get();
-  return nullptr;
+  PragmaHandler *NullHandler = nullptr;
+  for (PragmaHandler *H = FirstHandler; H; H = H->NextInNamespace) {
+    if (H->Name == Name)
+      return H;
+    if (H->Name.empty())
+      NullHandler = H;
+  }
+  return IgnoreNull ? nullptr : NullHandler;
 }
 
 void PragmaNamespace::AddPragma(PragmaHandler *Handler) {
-  assert(!Handlers.count(Handler->getName()) &&
+  assert(!FindHandler(Handler->getName()) &&
          "A handler with this name is already registered in this namespace");
-  Handlers[Handler->getName()].reset(Handler);
+  Handler->NextInNamespace = FirstHandler;
+  FirstHandler = Handler;
 }
 
 void PragmaNamespace::RemovePragmaHandler(PragmaHandler *Handler) {
-  auto I = Handlers.find(Handler->getName());
-  assert(I != Handlers.end() &&
-         "Handler not registered in this namespace");
-  // Release ownership back to the caller.
-  I->getValue().release();
-  Handlers.erase(I);
+  PragmaHandler **Link = &FirstHandler;
+  while (*Link != Handler) {
+    assert(*Link && "Handler not registered in this namespace");
+    Link = &(*Link)->NextInNamespace;
+  }
+  *Link = Handler->NextInNamespace;
+  Handler->NextInNamespace = nullptr;
 }
 
 void PragmaNamespace::HandlePragma(Preprocessor &PP,
@@ -284,10 +285,10 @@ void Preprocessor::Handle_Pragma(Token &Tok) {
 
   // Make and enter a lexer object so that we lex and expand the tokens just
   // like any others.
-  std::unique_ptr<Lexer> TL = Lexer::Create_PragmaLexer(
-      TokLoc, PragmaLoc, RParenLoc, StrVal.size(), *this);
+  Lexer *TL = Lexer::Create_PragmaLexer(TokLoc, PragmaLoc, RParenLoc,
+                                        StrVal.size(), *this);
 
-  EnterSourceFileWithLexer(std::move(TL), nullptr);
+  EnterSourceFileWithLexer(TL, nullptr);
 
   // With everything set up, lex this as a #pragma directive.
   HandlePragmaDirective({PIK__Pragma, PragmaLoc});
@@ -834,7 +835,7 @@ void Preprocessor::HandlePragmaSetPPState(PragmaIntroducer Introducer,
 /// pragma line before the pragma string starts, e.g. "STDC" or "GCC".
 void Preprocessor::AddPragmaHandler(StringRef Namespace,
                                     PragmaHandler *Handler) {
-  PragmaNamespace *InsertNS = PragmaHandlers.get();
+  PragmaNamespace *InsertNS = PragmaHandlers;
 
   // If this is specified to be in a namespace, step down into it.
   if (!Namespace.empty()) {
@@ -848,7 +849,7 @@ void Preprocessor::AddPragmaHandler(StringRef Namespace,
     } else {
       // Otherwise, this namespace doesn't exist yet, create and insert the
       // handler for it.
-      InsertNS = new PragmaNamespace(Namespace);
+      InsertNS = new (BP) PragmaNamespace(Namespace);
       PragmaHandlers->AddPragma(InsertNS);
     }
   }
@@ -865,7 +866,7 @@ void Preprocessor::AddPragmaHandler(StringRef Namespace,
 /// a handler that has not been registered.
 void Preprocessor::RemovePragmaHandler(StringRef Namespace,
                                        PragmaHandler *Handler) {
-  PragmaNamespace *NS = PragmaHandlers.get();
+  PragmaNamespace *NS = PragmaHandlers;
 
   // If this is specified to be in a namespace, step down into it.
   if (!Namespace.empty()) {
@@ -879,10 +880,9 @@ void Preprocessor::RemovePragmaHandler(StringRef Namespace,
   NS->RemovePragmaHandler(Handler);
 
   // If this is a non-default namespace and it is now empty, remove it.
-  if (NS != PragmaHandlers.get() && NS->IsEmpty()) {
+  // Its storage stays in the preprocessor's arena.
+  if (NS != PragmaHandlers && NS->IsEmpty())
     PragmaHandlers->RemovePragmaHandler(NS);
-    delete NS;
-  }
 }
 
 bool Preprocessor::LexOnOffSwitch(tok::OnOffSwitch &Result) {
@@ -1718,58 +1718,58 @@ struct PragmaSetPPStateHandler : PragmaHandler {
 /// RegisterBuiltinPragmas - Install the standard preprocessor pragmas:
 /// \#pragma GCC poison/system_header/dependency and \#pragma once.
 void Preprocessor::RegisterBuiltinPragmas() {
-  AddPragmaHandler(new PragmaOnceHandler());
-  AddPragmaHandler(new PragmaMarkHandler());
-  AddPragmaHandler(new PragmaPushMacroHandler());
-  AddPragmaHandler(new PragmaPopMacroHandler());
-  AddPragmaHandler(new PragmaMessageHandler(PPCallbacks::PMK_Message));
+  AddPragmaHandler(new (BP) PragmaOnceHandler());
+  AddPragmaHandler(new (BP) PragmaMarkHandler());
+  AddPragmaHandler(new (BP) PragmaPushMacroHandler());
+  AddPragmaHandler(new (BP) PragmaPopMacroHandler());
+  AddPragmaHandler(new (BP) PragmaMessageHandler(PPCallbacks::PMK_Message));
 
   // #pragma GCC ...
-  AddPragmaHandler("GCC", new PragmaPoisonHandler());
-  AddPragmaHandler("GCC", new PragmaSystemHeaderHandler());
-  AddPragmaHandler("GCC", new PragmaDependencyHandler());
-  AddPragmaHandler("GCC", new PragmaDiagnosticHandler("GCC"));
-  AddPragmaHandler("GCC", new PragmaMessageHandler(PPCallbacks::PMK_Warning,
+  AddPragmaHandler("GCC", new (BP) PragmaPoisonHandler());
+  AddPragmaHandler("GCC", new (BP) PragmaSystemHeaderHandler());
+  AddPragmaHandler("GCC", new (BP) PragmaDependencyHandler());
+  AddPragmaHandler("GCC", new (BP) PragmaDiagnosticHandler("GCC"));
+  AddPragmaHandler("GCC", new (BP) PragmaMessageHandler(PPCallbacks::PMK_Warning,
                                                    "GCC"));
-  AddPragmaHandler("GCC", new PragmaMessageHandler(PPCallbacks::PMK_Error,
+  AddPragmaHandler("GCC", new (BP) PragmaMessageHandler(PPCallbacks::PMK_Error,
                                                    "GCC"));
   // #pragma clang ...
-  AddPragmaHandler("clang", new PragmaPoisonHandler());
-  AddPragmaHandler("clang", new PragmaSystemHeaderHandler());
-  AddPragmaHandler("clang", new PragmaDependencyHandler());
-  AddPragmaHandler("clang", new PragmaDiagnosticHandler("clang"));
-  AddPragmaHandler("clang", new PragmaARCCFCodeAuditedHandler());
-  AddPragmaHandler("clang", new PragmaAssumeNonNullHandler());
-  AddPragmaHandler("clang", new PragmaDeprecatedHandler());
-  AddPragmaHandler("clang", new PragmaRestrictExpansionHandler());
-  AddPragmaHandler("clang", new PragmaFinalHandler());
-  AddPragmaHandler("clang", new PragmaSetPPStateHandler());
+  AddPragmaHandler("clang", new (BP) PragmaPoisonHandler());
+  AddPragmaHandler("clang", new (BP) PragmaSystemHeaderHandler());
+  AddPragmaHandler("clang", new (BP) PragmaDependencyHandler());
+  AddPragmaHandler("clang", new (BP) PragmaDiagnosticHandler("clang"));
+  AddPragmaHandler("clang", new (BP) PragmaARCCFCodeAuditedHandler());
+  AddPragmaHandler("clang", new (BP) PragmaAssumeNonNullHandler());
+  AddPragmaHandler("clang", new (BP) PragmaDeprecatedHandler());
+  AddPragmaHandler("clang", new (BP) PragmaRestrictExpansionHandler());
+  AddPragmaHandler("clang", new (BP) PragmaFinalHandler());
+  AddPragmaHandler("clang", new (BP) PragmaSetPPStateHandler());
 
   // Safe Buffers pragmas
-  AddPragmaHandler("clang", new PragmaUnsafeBufferUsageHandler);
+  AddPragmaHandler("clang", new (BP) PragmaUnsafeBufferUsageHandler);
 
   // Add region pragmas.
-  AddPragmaHandler(new PragmaRegionHandler("region"));
-  AddPragmaHandler(new PragmaRegionHandler("endregion"));
+  AddPragmaHandler(new (BP) PragmaRegionHandler("region"));
+  AddPragmaHandler(new (BP) PragmaRegionHandler("endregion"));
 
   // MS extensions.
   if (LangOpts.MicrosoftExt) {
-    AddPragmaHandler(new PragmaWarningHandler());
-    AddPragmaHandler(new PragmaExecCharsetHandler());
-    AddPragmaHandler(new PragmaIncludeAliasHandler());
-    AddPragmaHandler(new PragmaHdrstopHandler());
-    AddPragmaHandler(new PragmaSystemHeaderHandler());
-    AddPragmaHandler(new PragmaManagedHandler("managed"));
-    AddPragmaHandler(new PragmaManagedHandler("unmanaged"));
+    AddPragmaHandler(new (BP) PragmaWarningHandler());
+    AddPragmaHandler(new (BP) PragmaExecCharsetHandler());
+    AddPragmaHandler(new (BP) PragmaIncludeAliasHandler());
+    AddPragmaHandler(new (BP) PragmaHdrstopHandler());
+    AddPragmaHandler(new (BP) PragmaSystemHeaderHandler());
+    AddPragmaHandler(new (BP) PragmaManagedHandler("managed"));
+    AddPragmaHandler(new (BP) PragmaManagedHandler("unmanaged"));
   }
 }
 
 /// Ignore all pragmas, useful for modes such as -Eonly which would otherwise
 /// warn about those pragmas being unknown.
 void Preprocessor::IgnorePragmas() {
-  AddPragmaHandler(new EmptyPragmaHandler());
+  AddPragmaHandler(new (BP) EmptyPragmaHandler());
   // Also ignore all pragmas in all namespaces created
   // in Preprocessor::RegisterBuiltinPragmas().
-  AddPragmaHandler("GCC", new EmptyPragmaHandler());
-  AddPragmaHandler("clang", new EmptyPragmaHandler());
+  AddPragmaHandler("GCC", new (BP) EmptyPragmaHandler());
+  AddPragmaHandler("clang", new (BP) EmptyPragmaHandler());
 }

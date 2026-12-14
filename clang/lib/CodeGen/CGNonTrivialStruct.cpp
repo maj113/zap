@@ -589,7 +589,7 @@ struct GenBinaryFunc : CopyStructVisitor<Derived, IsMove>,
     // Load the value from the source. For the aggregate case, load directly
     // into DstLV's own storage via an AggValueSlot.
     AggValueSlot Slot = AggValueSlot::forLValue(
-        DstLV, AggValueSlot::IsDestructed, AggValueSlot::DoesNotNeedGCBarriers,
+        DstLV, AggValueSlot::IsDestructed,
         IsCtor ? AggValueSlot::IsNotAliased : AggValueSlot::IsAliased,
         AggValueSlot::DoesNotOverlap);
     RValue SrcVal =

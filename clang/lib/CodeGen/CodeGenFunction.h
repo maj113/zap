@@ -2267,7 +2267,7 @@ public:
     RawAddress Addr = CreateMemTemp(T, Name, Alloca);
     return AggValueSlot::forAddr(
         Addr, T.getQualifiers(), AggValueSlot::IsNotDestructed,
-        AggValueSlot::DoesNotNeedGCBarriers, AggValueSlot::IsNotAliased,
+        AggValueSlot::IsNotAliased,
         AggValueSlot::DoesNotOverlap);
   }
 

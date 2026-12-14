@@ -1976,7 +1976,7 @@ void CodeGenFunction::EmitAtomicInit(Expr *init, LValue dest) {
     // Evaluate the expression directly into the destination.
     AggValueSlot slot = AggValueSlot::forLValue(
         dest, AggValueSlot::IsNotDestructed,
-        AggValueSlot::DoesNotNeedGCBarriers, AggValueSlot::IsNotAliased,
+        AggValueSlot::IsNotAliased,
         AggValueSlot::DoesNotOverlap,
         Zeroed ? AggValueSlot::IsZeroed : AggValueSlot::IsNotZeroed);
 
