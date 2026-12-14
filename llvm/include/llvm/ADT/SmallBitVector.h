@@ -258,19 +258,6 @@ public:
     return getPointer()->find_first_unset();
   }
 
-  int find_last_unset() const {
-    if (isSmall()) {
-      if (count() == getSmallSize())
-        return -1;
-
-      uintptr_t Bits = getSmallBits();
-      // Set unused bits.
-      Bits |= ~uintptr_t(0) << getSmallSize();
-      return NumBaseBits - llvm::countl_one(Bits) - 1;
-    }
-    return getPointer()->find_last_unset();
-  }
-
   /// Returns the index of the next set bit following the "Prev" bit.
   /// Returns -1 if the next set bit is not found.
   int find_next(unsigned Prev) const {

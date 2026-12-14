@@ -159,13 +159,6 @@ enum {
   UNW_FlagLarge = 0x08
 };
 
-/// RuntimeFunction - An entry in the table of functions with unwind info.
-struct RuntimeFunction {
-  support::ulittle32_t StartAddress;
-  support::ulittle32_t EndAddress;
-  support::ulittle32_t UnwindInfoOffset;
-};
-
 //===----------------------------------------------------------------------===//
 // V3 Unwind Information
 //===----------------------------------------------------------------------===//
