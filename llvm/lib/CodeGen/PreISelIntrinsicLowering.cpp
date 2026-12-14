@@ -12,6 +12,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
@@ -284,7 +285,7 @@ static Constant *getMemSetPattern16Value(MemSetPatternInst *Inst,
   // Otherwise, we'll use an array of the constants.
   uint64_t ArraySize = 16 / Size;
   ArrayType *AT = ArrayType::get(V->getType(), ArraySize);
-  return ConstantArray::get(AT, std::vector<Constant *>(ArraySize, C));
+  return ConstantArray::get(AT, SmallVector<Constant *, 0>(ArraySize, C));
 }
 
 // TODO: Handle atomic memcpy and memcpy.inline
@@ -490,7 +491,7 @@ static bool expandPtrauthForEmuPAC(Function &Intr) {
     if (FSAttr.isValid() && FSAttr.getValueAsString().contains("+pauth"))
       continue;
 
-    std::vector<OperandBundleDef> DSBundle;
+    SmallVector<OperandBundleDef, 1> DSBundle;
     if (auto *DS = getDeactivationSymbol(Call))
       DSBundle.push_back(OperandBundleDef("deactivation-symbol", DS));
 
