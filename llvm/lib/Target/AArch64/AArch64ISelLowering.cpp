@@ -3135,14 +3135,6 @@ AArch64TargetLowering::EmitF128CSEL(MachineInstr &MI,
   return EndBB;
 }
 
-MachineBasicBlock *AArch64TargetLowering::EmitLoweredCatchRet(
-       MachineInstr &MI, MachineBasicBlock *BB) const {
-  assert(!isAsynchronousEHPersonality(classifyEHPersonality(
-             BB->getParent()->getFunction().getPersonalityFn())) &&
-         "SEH does not use catchret!");
-  return BB;
-}
-
 MachineBasicBlock *
 AArch64TargetLowering::EmitLoweredSetFpmr(MachineInstr &MI,
                                           MachineBasicBlock *MBB) const {
@@ -3261,7 +3253,7 @@ MachineBasicBlock *AArch64TargetLowering::EmitInstrWithCustomInserter(
     return EmitF128CSEL(MI, BB);
 
   case AArch64::CATCHRET:
-    return EmitLoweredCatchRet(MI, BB);
+    return BB;
 
   case AArch64::PROBED_STACKALLOC_DYN:
     return EmitDynamicProbedAlloc(MI, BB);
