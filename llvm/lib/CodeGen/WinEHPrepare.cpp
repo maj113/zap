@@ -18,6 +18,7 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/WinEHFuncInfo.h"
@@ -120,7 +121,7 @@ private:
 
   const DataLayout *DL = nullptr;
   DenseMap<BasicBlock *, ColorVector> BlockColors;
-  MapVector<BasicBlock *, std::vector<BasicBlock *>> FuncletBlocks;
+  MapVector<BasicBlock *, SmallVector<BasicBlock *, 0>> FuncletBlocks;
 };
 
 class WinEHPrepare : public FunctionPass {
@@ -1111,7 +1112,7 @@ bool WinEHPrepareImpl::cloneCommonBlocks(Function &F) {
   // *and* the new basic blocks themselves.
   for (auto &Funclets : FuncletBlocks) {
     BasicBlock *FuncletPadBB = Funclets.first;
-    std::vector<BasicBlock *> &BlocksInFunclet = Funclets.second;
+    SmallVectorImpl<BasicBlock *> &BlocksInFunclet = Funclets.second;
     Value *FuncletToken;
     if (FuncletPadBB == &F.getEntryBlock())
       FuncletToken = ConstantTokenNone::get(F.getContext());
@@ -1120,7 +1121,7 @@ bool WinEHPrepareImpl::cloneCommonBlocks(Function &F) {
       Changed |= removeMalformedCatchswitch(FuncletToken);
     }
 
-    std::vector<std::pair<BasicBlock *, BasicBlock *>> Orig2Clone;
+    SmallVector<std::pair<BasicBlock *, BasicBlock *>, 0> Orig2Clone;
     ValueToValueMapTy VMap;
     for (BasicBlock *BB : BlocksInFunclet) {
       ColorVector &ColorsForBB = BlockColors[BB];
@@ -1316,7 +1317,7 @@ bool WinEHPrepareImpl::removeImplausibleInstructions(Function &F) {
   // Remove implausible terminators and replace them with UnreachableInst.
   for (auto &Funclet : FuncletBlocks) {
     BasicBlock *FuncletPadBB = Funclet.first;
-    std::vector<BasicBlock *> &BlocksInFunclet = Funclet.second;
+    SmallVectorImpl<BasicBlock *> &BlocksInFunclet = Funclet.second;
     Instruction *FirstNonPHI = &*FuncletPadBB->getFirstNonPHIIt();
     auto *FuncletPad = dyn_cast<FuncletPadInst>(FirstNonPHI);
     auto *CatchPad = dyn_cast_or_null<CatchPadInst>(FuncletPad);
