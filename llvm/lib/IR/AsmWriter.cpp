@@ -4628,3 +4628,10 @@ void Metadata::print(raw_ostream &OS, ModuleSlotTracker &MST,
   printMetadataImpl(OS, *this, MST, M, /* OnlyAsOperand */ false);
 }
 
+#ifndef NDEBUG
+LLVM_DUMP_METHOD void Metadata::dump() const {
+  print(dbgs(), nullptr, /*IsForDebug=*/true);
+  dbgs() << '\n';
+}
+#endif
+
