@@ -12,6 +12,7 @@
 
 #include "llvm/Object/COFFImportFile.h"
 #include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/Twine.h"
@@ -23,10 +24,10 @@
 #include "llvm/Support/Error.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/StringSaver.h"
 
 #include <cstdint>
 #include <string>
-#include <vector>
 
 using namespace llvm::COFF;
 using namespace llvm::object;
@@ -94,14 +95,14 @@ static uint16_t getImgRelRelocation(MachineTypes Machine) {
   }
 }
 
-template <class T> static void append(std::vector<uint8_t> &B, const T &Data) {
-  size_t S = B.size();
-  B.resize(S + sizeof(T));
-  memcpy(&B[S], &Data, sizeof(T));
+template <class T>
+static void append(SmallVectorImpl<uint8_t> &B, const T &Data) {
+  const auto *P = reinterpret_cast<const uint8_t *>(&Data);
+  B.append(P, P + sizeof(T));
 }
 
-static void writeStringTable(std::vector<uint8_t> &B,
-                             ArrayRef<const std::string_view> Strings) {
+static void writeStringTable(SmallVectorImpl<uint8_t> &B,
+                             ArrayRef<StringRef> Strings) {
   // The COFF string table consists of a 4-byte value which is the size of the
   // table, including the length field itself.  This value is followed by the
   // string content itself, which is an array of null-terminated C-style
@@ -115,11 +116,10 @@ static void writeStringTable(std::vector<uint8_t> &B,
   // computed the length while emitting the string content itself.
   Pos += sizeof(uint32_t);
 
-  for (const auto &S : Strings) {
-    B.resize(Pos + S.length() + 1);
-    llvm::copy(S, std::next(B.begin(), Pos));
-    B[Pos + S.length()] = 0;
-    Pos += S.length() + 1;
+  B.resize(Pos);
+  for (StringRef S : Strings) {
+    B.append(S.begin(), S.end());
+    B.push_back(0);
   }
 
   // Backfill the length of the table now that it has been computed.
@@ -176,31 +176,39 @@ class ObjectFactory {
   BumpPtrAllocator Alloc;
   StringRef ImportName;
   StringRef Library;
-  std::string ImportDescriptorSymbolName;
-  std::string NullThunkSymbolName;
+  StringRef ImportDescriptorSymbolName;
+  StringRef NullThunkSymbolName;
+
+  // The member's contents, kept in Alloc like the member's name.
+  NewArchiveMember member(ArrayRef<uint8_t> Buffer) {
+    char *Buf = Alloc.Allocate<char>(Buffer.size());
+    memcpy(Buf, Buffer.data(), Buffer.size());
+    return {MemoryBufferRef(StringRef(Buf, Buffer.size()), ImportName)};
+  }
 
 public:
   ObjectFactory(StringRef S, MachineTypes M)
       : NativeMachine(M), ImportName(S), Library(llvm::sys::path::stem(S)),
-        ImportDescriptorSymbolName((ImportDescriptorPrefix + Library).str()),
-        NullThunkSymbolName(
-            (NullThunkDataPrefix + Library + NullThunkDataSuffix).str()) {}
+        ImportDescriptorSymbolName(
+            StringSaver(Alloc).save(ImportDescriptorPrefix + Library)),
+        NullThunkSymbolName(StringSaver(Alloc).save(
+            NullThunkDataPrefix + Library + NullThunkDataSuffix)) {}
 
   // Creates an Import Descriptor.  This is a small object file which contains a
   // reference to the terminators and contains the library name (entry) for the
   // import name table.  It will force the linker to construct the necessary
   // structure to import symbols from the DLL.
-  NewArchiveMember createImportDescriptor(std::vector<uint8_t> &Buffer);
+  NewArchiveMember createImportDescriptor();
 
   // Creates a NULL import descriptor.  This is a small object file whcih
   // contains a NULL import descriptor.  It is used to terminate the imports
   // from a specific DLL.
-  NewArchiveMember createNullImportDescriptor(std::vector<uint8_t> &Buffer);
+  NewArchiveMember createNullImportDescriptor();
 
   // Create a NULL Thunk Entry.  This is a small object file which contains a
   // NULL Import Address Table entry and a NULL Import Lookup Table Entry.  It
   // is used to terminate the IAT and ILT.
-  NewArchiveMember createNullThunk(std::vector<uint8_t> &Buffer);
+  NewArchiveMember createNullThunk();
 
   // Create a short import file which is described in PE/COFF spec 7. Import
   // Library Format.
@@ -217,8 +225,8 @@ public:
 };
 } // namespace
 
-NewArchiveMember
-ObjectFactory::createImportDescriptor(std::vector<uint8_t> &Buffer) {
+NewArchiveMember ObjectFactory::createImportDescriptor() {
+  SmallVector<uint8_t, 0> Buffer;
   const uint32_t NumberOfSections = 2;
   const uint32_t NumberOfSymbols = 7;
   const uint32_t NumberOfRelocations = 3;
@@ -287,10 +295,8 @@ ObjectFactory::createImportDescriptor(std::vector<uint8_t> &Buffer) {
   append(Buffer, RelocationTable);
 
   // .idata$6
-  auto S = Buffer.size();
-  Buffer.resize(S + ImportName.size() + 1);
-  memcpy(&Buffer[S], ImportName.data(), ImportName.size());
-  Buffer[S + ImportName.size()] = '\0';
+  Buffer.append(ImportName.begin(), ImportName.end());
+  Buffer.push_back('\0');
 
   // Symbol Table
   coff_symbol16 SymbolTable[NumberOfSymbols] = {
@@ -342,9 +348,9 @@ ObjectFactory::createImportDescriptor(std::vector<uint8_t> &Buffer) {
   SymbolTable[0].Name.Offset.Offset =
       sizeof(uint32_t);
   SymbolTable[5].Name.Offset.Offset =
-      sizeof(uint32_t) + ImportDescriptorSymbolName.length() + 1;
+      sizeof(uint32_t) + ImportDescriptorSymbolName.size() + 1;
   SymbolTable[6].Name.Offset.Offset =
-      sizeof(uint32_t) + ImportDescriptorSymbolName.length() + 1 +
+      sizeof(uint32_t) + ImportDescriptorSymbolName.size() + 1 +
       NullImportDescriptorSymbolName.length() + 1;
   append(Buffer, SymbolTable);
 
@@ -353,12 +359,11 @@ ObjectFactory::createImportDescriptor(std::vector<uint8_t> &Buffer) {
                    {ImportDescriptorSymbolName, NullImportDescriptorSymbolName,
                     NullThunkSymbolName});
 
-  StringRef F{reinterpret_cast<const char *>(Buffer.data()), Buffer.size()};
-  return {MemoryBufferRef(F, ImportName)};
+  return member(Buffer);
 }
 
-NewArchiveMember
-ObjectFactory::createNullImportDescriptor(std::vector<uint8_t> &Buffer) {
+NewArchiveMember ObjectFactory::createNullImportDescriptor() {
+  SmallVector<uint8_t, 0> Buffer;
   const uint32_t NumberOfSections = 1;
   const uint32_t NumberOfSymbols = 1;
 
@@ -414,11 +419,11 @@ ObjectFactory::createNullImportDescriptor(std::vector<uint8_t> &Buffer) {
   // String Table
   writeStringTable(Buffer, {NullImportDescriptorSymbolName});
 
-  StringRef F{reinterpret_cast<const char *>(Buffer.data()), Buffer.size()};
-  return {MemoryBufferRef(F, ImportName)};
+  return member(Buffer);
 }
 
-NewArchiveMember ObjectFactory::createNullThunk(std::vector<uint8_t> &Buffer) {
+NewArchiveMember ObjectFactory::createNullThunk() {
+  SmallVector<uint8_t, 0> Buffer;
   const uint32_t NumberOfSections = 2;
   const uint32_t NumberOfSymbols = 1;
   uint32_t VASize = is64Bit() ? 8 : 4;
@@ -494,8 +499,7 @@ NewArchiveMember ObjectFactory::createNullThunk(std::vector<uint8_t> &Buffer) {
   // String Table
   writeStringTable(Buffer, {NullThunkSymbolName});
 
-  StringRef F{reinterpret_cast<const char *>(Buffer.data()), Buffer.size()};
-  return {MemoryBufferRef{F, ImportName}};
+  return member(Buffer);
 }
 
 NewArchiveMember
@@ -535,7 +539,7 @@ ObjectFactory::createShortImport(StringRef Sym, uint16_t Ordinal,
 NewArchiveMember ObjectFactory::createWeakExternal(StringRef Sym,
                                                    StringRef Weak, bool Imp,
                                                    MachineTypes Machine) {
-  std::vector<uint8_t> Buffer;
+  SmallVector<uint8_t, 0> Buffer;
   const uint32_t NumberOfSections = 1;
   const uint32_t NumberOfSymbols = 5;
 
@@ -605,13 +609,11 @@ NewArchiveMember ObjectFactory::createWeakExternal(StringRef Sym,
   SymbolTable[3].Name.Offset.Offset =
       sizeof(uint32_t) + Sym.size() + Prefix.size() + 1;
   append(Buffer, SymbolTable);
-  writeStringTable(Buffer, {(Prefix + Sym).str(),
-                            (Prefix + Weak).str()});
+  SmallString<64> PrefixedSym, PrefixedWeak;
+  writeStringTable(Buffer, {(Prefix + Sym).toStringRef(PrefixedSym),
+                            (Prefix + Weak).toStringRef(PrefixedWeak)});
 
-  // Copied here so we can still use writeStringTable
-  char *Buf = Alloc.Allocate<char>(Buffer.size());
-  memcpy(Buf, Buffer.data(), Buffer.size());
-  return {MemoryBufferRef(StringRef(Buf, Buffer.size()), ImportName)};
+  return member(Buffer);
 }
 
 Error writeImportLibrary(StringRef ImportName, StringRef Path,
@@ -625,17 +627,12 @@ Error writeImportLibrary(StringRef ImportName, StringRef Path,
     Machine = IMAGE_FILE_MACHINE_ARM64EC;
   }
 
-  std::vector<NewArchiveMember> Members;
+  SmallVector<NewArchiveMember, 0> Members;
   ObjectFactory OF(llvm::sys::path::filename(ImportName), NativeMachine);
 
-  std::vector<uint8_t> ImportDescriptor;
-  Members.push_back(OF.createImportDescriptor(ImportDescriptor));
-
-  std::vector<uint8_t> NullImportDescriptor;
-  Members.push_back(OF.createNullImportDescriptor(NullImportDescriptor));
-
-  std::vector<uint8_t> NullThunk;
-  Members.push_back(OF.createNullThunk(NullThunk));
+  Members.push_back(OF.createImportDescriptor());
+  Members.push_back(OF.createNullImportDescriptor());
+  Members.push_back(OF.createNullThunk());
 
   auto addExports = [&](ArrayRef<COFFShortExport> Exp,
                         MachineTypes M) -> Error {

@@ -18,6 +18,7 @@
 #ifndef LLVM_OBJECT_COFFMODULEDEFINITION_H
 #define LLVM_OBJECT_COFFMODULEDEFINITION_H
 
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/BinaryFormat/COFF.h"
 #include "llvm/Object/COFFImportFile.h"
 #include "llvm/Support/Compiler.h"
@@ -26,7 +27,7 @@ namespace llvm {
 namespace object {
 
 struct COFFModuleDefinition {
-  std::vector<COFFShortExport> Exports;
+  SmallVector<COFFShortExport, 0> Exports;
   std::string OutputFile;
   std::string ImportName;
   uint64_t ImageBase = 0;

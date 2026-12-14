@@ -358,7 +358,7 @@ private:
 
   Lexer Lex;
   Token Tok;
-  std::vector<Token> Stack;
+  SmallVector<Token, 2> Stack;
   MachineTypes Machine;
   COFFModuleDefinition Info;
   bool MingwDef;

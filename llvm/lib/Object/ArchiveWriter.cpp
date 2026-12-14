@@ -14,6 +14,7 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallString.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/BinaryFormat/Magic.h"
@@ -312,7 +313,7 @@ printMemberHeader(raw_ostream &Out, uint64_t Pos, raw_ostream &StringTable,
 
 namespace {
 struct MemberData {
-  std::vector<unsigned> Symbols;
+  SmallVector<unsigned, 0> Symbols;
   std::string Header;
   StringRef Data;
   StringRef Padding;
@@ -637,11 +638,11 @@ bool isImportDescriptor(StringRef Name) {
           Name.ends_with(NullThunkDataSuffix));
 }
 
-static Expected<std::vector<unsigned>> getSymbols(SymbolicFile *Obj,
-                                                  uint16_t Index,
-                                                  raw_ostream &SymNames,
-                                                  SymMap *SymMap) {
-  std::vector<unsigned> Ret;
+static Expected<SmallVector<unsigned, 0>> getSymbols(SymbolicFile *Obj,
+                                                     uint16_t Index,
+                                                     raw_ostream &SymNames,
+                                                     SymMap *SymMap) {
+  SmallVector<unsigned, 0> Ret;
 
   if (Obj == nullptr)
     return Ret;
@@ -678,7 +679,7 @@ static Expected<std::vector<unsigned>> getSymbols(SymbolicFile *Obj,
   return Ret;
 }
 
-static Expected<std::vector<MemberData>>
+static Expected<SmallVector<MemberData, 0>>
 computeMemberData(raw_ostream &StringTable, raw_ostream &SymNames,
                   object::Archive::Kind Kind, bool Thin, bool Deterministic,
                   SymtabWritingMode NeedSymbols, SymMap *SymMap,
@@ -687,7 +688,8 @@ computeMemberData(raw_ostream &StringTable, raw_ostream &SymNames,
   static char PaddingData[8] = {'\n', '\n', '\n', '\n', '\n', '\n', '\n', '\n'};
   uint64_t Pos = 0;
 
-  std::vector<MemberData> Ret;
+  SmallVector<MemberData, 0> Ret;
+  Ret.reserve(NewMembers.size());
   bool HasObject = false;
 
   // Deduplicate long member names in the string table and reuse earlier name
@@ -859,7 +861,7 @@ computeMemberData(raw_ostream &StringTable, raw_ostream &SymNames,
                       MemberName, ModTime, Size);
 
     if (NeedSymbols != SymtabWritingMode::NoSymtab) {
-      Expected<std::vector<unsigned>> SymbolsOrErr =
+      Expected<SmallVector<unsigned, 0>> SymbolsOrErr =
           getSymbols(D.SymFile.get(), Index + 1, SymNames, SymMap);
       if (!SymbolsOrErr)
         return createFileError(MemberName, SymbolsOrErr.takeError());
@@ -905,12 +907,12 @@ Error writeArchiveToStream(raw_ostream &Out,
   // reference to it, thus SymbolicFile should be destroyed first.
   LLVMContext Context;
 
-  Expected<std::vector<MemberData>> DataOrErr = computeMemberData(
+  Expected<SmallVector<MemberData, 0>> DataOrErr = computeMemberData(
       StringTable, SymNames, Kind, Thin, Deterministic, WriteSymtab,
       isCOFFArchive(Kind) ? &SymMap : nullptr, Context, NewMembers, IsEC, Warn);
   if (Error E = DataOrErr.takeError())
     return E;
-  std::vector<MemberData> &Data = *DataOrErr;
+  SmallVector<MemberData, 0> &Data = *DataOrErr;
 
   uint64_t StringTableSize = 0;
   MemberData StringTableMember;
