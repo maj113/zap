@@ -220,16 +220,46 @@ void RegionPressure::openBottom(MachineBasicBlock::const_iterator PrevBottom) {
   LiveInRegs.clear();
 }
 
+// Four: a scheduler's three trackers and one more.
+struct LiveRegSet::Kept {
+  RegSet Sets[4];
+  unsigned InUse = 0;
+};
+
+LiveRegSet::Kept &LiveRegSet::kept() {
+  static thread_local Kept K;
+  return K;
+}
+
+LiveRegSet::LiveRegSet() : Regs(&Own) {
+  Kept &K = kept();
+  for (unsigned I = 0; I != std::size(K.Sets); ++I)
+    if (!(K.InUse & 1u << I)) {
+      K.InUse |= 1u << I;
+      Regs = &K.Sets[I];
+      Pool = &K;
+      Slot = I;
+      return;
+    }
+}
+
+LiveRegSet::~LiveRegSet() {
+  if (!Pool)
+    return;
+  Regs->clear();
+  Pool->InUse &= ~(1u << Slot);
+}
+
 void LiveRegSet::init(const MachineRegisterInfo &MRI) {
   const TargetRegisterInfo &TRI = *MRI.getTargetRegisterInfo();
   unsigned NumRegUnits = TRI.getNumRegs();
   unsigned NumVirtRegs = MRI.getNumVirtRegs();
-  Regs.setUniverse(NumRegUnits + NumVirtRegs);
+  Regs->setUniverse(NumRegUnits + NumVirtRegs);
   this->NumRegUnits = NumRegUnits;
 }
 
 void LiveRegSet::clear() {
-  Regs.clear();
+  Regs->clear();
 }
 
 void RegPressureTracker::reset() {

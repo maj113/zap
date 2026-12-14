@@ -309,7 +309,17 @@ private:
   };
 
   using RegSet = SparseSet<IndexMaskPair>;
-  RegSet Regs;
+  /// The sets each thread keeps for its trackers. A scheduler, and with it
+  /// its three trackers, is built for each function: sets of their own would
+  /// grow from nothing every time.
+  struct Kept;
+  static Kept &kept();
+  /// The set in use: one of the thread's kept sets, or Own when they are all
+  /// taken.
+  RegSet *Regs;
+  Kept *Pool = nullptr;
+  unsigned Slot = 0;
+  RegSet Own;
   unsigned NumRegUnits = 0u;
 
   unsigned getSparseIndexFromVirtRegOrUnit(VirtRegOrUnit VRegOrUnit) const {
@@ -326,13 +336,18 @@ private:
   }
 
 public:
+  LLVM_ABI LiveRegSet();
+  LLVM_ABI ~LiveRegSet();
+  LiveRegSet(const LiveRegSet &) = delete;
+  LiveRegSet &operator=(const LiveRegSet &) = delete;
+
   LLVM_ABI void clear();
   LLVM_ABI void init(const MachineRegisterInfo &MRI);
 
   LaneBitmask contains(VirtRegOrUnit VRegOrUnit) const {
     unsigned SparseIndex = getSparseIndexFromVirtRegOrUnit(VRegOrUnit);
-    RegSet::const_iterator I = Regs.find(SparseIndex);
-    if (I == Regs.end())
+    RegSet::const_iterator I = Regs->find(SparseIndex);
+    if (I == Regs->end())
       return LaneBitmask::getNone();
     return I->LaneMask;
   }
@@ -341,7 +356,7 @@ public:
   /// Returns the previously live lanes of \p Pair.Reg.
   LaneBitmask insert(VRegMaskOrUnit Pair) {
     unsigned SparseIndex = getSparseIndexFromVirtRegOrUnit(Pair.VRegOrUnit);
-    auto InsertRes = Regs.insert(IndexMaskPair(SparseIndex, Pair.LaneMask));
+    auto InsertRes = Regs->insert(IndexMaskPair(SparseIndex, Pair.LaneMask));
     if (!InsertRes.second) {
       LaneBitmask PrevMask = InsertRes.first->LaneMask;
       InsertRes.first->LaneMask |= Pair.LaneMask;
@@ -354,8 +369,8 @@ public:
   /// Returns the previously live lanes of \p Pair.Reg.
   LaneBitmask erase(VRegMaskOrUnit Pair) {
     unsigned SparseIndex = getSparseIndexFromVirtRegOrUnit(Pair.VRegOrUnit);
-    RegSet::iterator I = Regs.find(SparseIndex);
-    if (I == Regs.end())
+    RegSet::iterator I = Regs->find(SparseIndex);
+    if (I == Regs->end())
       return LaneBitmask::getNone();
     LaneBitmask PrevMask = I->LaneMask;
     I->LaneMask &= ~Pair.LaneMask;
@@ -363,11 +378,11 @@ public:
   }
 
   size_t size() const {
-    return Regs.size();
+    return Regs->size();
   }
 
   void appendTo(SmallVectorImpl<VRegMaskOrUnit> &To) const {
-    for (const IndexMaskPair &P : Regs) {
+    for (const IndexMaskPair &P : *Regs) {
       VirtRegOrUnit VRegOrUnit = getVirtRegOrUnitFromSparseIndex(P.Index);
       if (P.LaneMask.any())
         To.emplace_back(VRegOrUnit, P.LaneMask);
