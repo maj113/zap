@@ -102,9 +102,6 @@ AArch64FunctionInfo::AArch64FunctionInfo(const Function &F,
   BranchTargetEnforcement = F.hasFnAttribute("branch-target-enforcement");
   BranchProtectionPAuthLR = F.hasFnAttribute("branch-protection-pauth-lr");
 
-  // Parse the SME function attributes.
-  SMEFnAttrs = SMEAttrs(F);
-
   // The default stack probe size is 4096 if the function has no
   // stack-probe-size attribute. This is a safe default because it is the
   // smallest possible guard page size.
@@ -193,14 +190,12 @@ bool AArch64FunctionInfo::needsAsyncDwarfUnwindInfo(
     const MachineFunction &MF) const {
   if (!NeedsAsyncDwarfUnwindInfo) {
     const Function &F = MF.getFunction();
-    const AArch64FunctionInfo *AFI = MF.getInfo<AArch64FunctionInfo>();
     //  The check got "minsize" is because epilogue unwind info is not emitted
     //  (yet) for homogeneous epilogues, outlined functions, and functions
     //  outlined from.
-    NeedsAsyncDwarfUnwindInfo =
-        needsDwarfUnwindInfo(MF) &&
-        ((F.getUWTableKind() == UWTableKind::Async && !F.hasMinSize()) ||
-         AFI->hasStreamingModeChanges());
+    NeedsAsyncDwarfUnwindInfo = needsDwarfUnwindInfo(MF) &&
+                                F.getUWTableKind() == UWTableKind::Async &&
+                                !F.hasMinSize();
   }
   return *NeedsAsyncDwarfUnwindInfo;
 }

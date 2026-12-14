@@ -1174,70 +1174,6 @@ bool AArch64InstPrinter::printSyspAlias(const MCInst *MI,
   return true;
 }
 
-template <int EltSize>
-void AArch64InstPrinter::printMatrix(const MCInst *MI, unsigned OpNum,
-                                     const MCSubtargetInfo &STI,
-                                     raw_ostream &O) {
-  const MCOperand &RegOp = MI->getOperand(OpNum);
-  assert(RegOp.isReg() && "Unexpected operand type!");
-
-  printRegName(O, RegOp.getReg());
-  switch (EltSize) {
-  case 0:
-    break;
-  case 8:
-    O << ".b";
-    break;
-  case 16:
-    O << ".h";
-    break;
-  case 32:
-    O << ".s";
-    break;
-  case 64:
-    O << ".d";
-    break;
-  case 128:
-    O << ".q";
-    break;
-  default:
-    llvm_unreachable("Unsupported element size");
-  }
-}
-
-template <bool IsVertical>
-void AArch64InstPrinter::printMatrixTileVector(const MCInst *MI, unsigned OpNum,
-                                               const MCSubtargetInfo &STI,
-                                               raw_ostream &O) {
-  const MCOperand &RegOp = MI->getOperand(OpNum);
-  assert(RegOp.isReg() && "Unexpected operand type!");
-  StringRef RegName = getRegisterName(RegOp.getReg());
-
-  // Insert the horizontal/vertical flag before the suffix.
-  StringRef Base, Suffix;
-  std::tie(Base, Suffix) = RegName.split('.');
-  O << Base << (IsVertical ? "v" : "h") << '.' << Suffix;
-}
-
-void AArch64InstPrinter::printMatrixTile(const MCInst *MI, unsigned OpNum,
-                                         const MCSubtargetInfo &STI,
-                                         raw_ostream &O) {
-  const MCOperand &RegOp = MI->getOperand(OpNum);
-  assert(RegOp.isReg() && "Unexpected operand type!");
-  printRegName(O, RegOp.getReg());
-}
-
-void AArch64InstPrinter::printSVCROp(const MCInst *MI, unsigned OpNum,
-                                     const MCSubtargetInfo &STI,
-                                     raw_ostream &O) {
-  const MCOperand &MO = MI->getOperand(OpNum);
-  assert(MO.isImm() && "Unexpected operand type!");
-  unsigned svcrop = MO.getImm();
-  const auto *SVCR = AArch64SVCR::lookupSVCRByEncoding(svcrop);
-  assert(SVCR && "Unexpected SVCR operand!");
-  O << AArch64SVCR::getSVCRStr(SVCR->Name);
-}
-
 void AArch64InstPrinter::printOperand(const MCInst *MI, unsigned OpNo,
                                       const MCSubtargetInfo &STI,
                                       raw_ostream &O) {
@@ -1492,15 +1428,6 @@ void AArch64InstPrinter::printImmScale(const MCInst *MI, unsigned OpNum,
       << '#' << formatImm(Scale * MI->getOperand(OpNum).getImm());
 }
 
-template <int Scale, int Offset>
-void AArch64InstPrinter::printImmRangeScale(const MCInst *MI, unsigned OpNum,
-                                            const MCSubtargetInfo &STI,
-                                            raw_ostream &O) {
-  unsigned FirstImm = Scale * MI->getOperand(OpNum).getImm();
-  O << formatImm(FirstImm);
-  O << ":" << formatImm(FirstImm + Offset);
-}
-
 void AArch64InstPrinter::printUImm12Offset(const MCInst *MI, unsigned OpNum,
                                            unsigned Scale, raw_ostream &O) {
   const MCOperand MO = MI->getOperand(OpNum);
@@ -1683,31 +1610,6 @@ void AArch64InstPrinter::printGPRSeqPairsClassOperand(const MCInst *MI,
   printRegName(O, Odd);
 }
 
-void AArch64InstPrinter::printMatrixTileList(const MCInst *MI, unsigned OpNum,
-                                             const MCSubtargetInfo &STI,
-                                             raw_ostream &O) {
-  unsigned MaxRegs = 8;
-  unsigned RegMask = MI->getOperand(OpNum).getImm();
-
-  unsigned NumRegs = 0;
-  for (unsigned I = 0; I < MaxRegs; ++I)
-    if ((RegMask & (1 << I)) != 0)
-      ++NumRegs;
-
-  O << "{";
-  unsigned Printed = 0;
-  for (unsigned I = 0; I < MaxRegs; ++I) {
-    unsigned Reg = RegMask & (1 << I);
-    if (Reg == 0)
-      continue;
-    printRegName(O, AArch64::ZAD0 + I);
-    if (Printed + 1 != NumRegs)
-      O << ", ";
-    ++Printed;
-  }
-  O << "}";
-}
-
 void AArch64InstPrinter::printVectorList(const MCInst *MI, unsigned OpNum,
                                          const MCSubtargetInfo &STI,
                                          raw_ostream &O,
@@ -1722,8 +1624,7 @@ void AArch64InstPrinter::printVectorList(const MCInst *MI, unsigned OpNum,
   if (MRI.getRegClass(AArch64::DDRegClassID).contains(Reg) ||
       MRI.getRegClass(AArch64::ZPR2RegClassID).contains(Reg) ||
       MRI.getRegClass(AArch64::QQRegClassID).contains(Reg) ||
-      MRI.getRegClass(AArch64::PPR2RegClassID).contains(Reg) ||
-      MRI.getRegClass(AArch64::ZPR2StridedRegClassID).contains(Reg))
+      MRI.getRegClass(AArch64::PPR2RegClassID).contains(Reg))
     NumRegs = 2;
   else if (MRI.getRegClass(AArch64::DDDRegClassID).contains(Reg) ||
            MRI.getRegClass(AArch64::ZPR3RegClassID).contains(Reg) ||
@@ -1731,15 +1632,8 @@ void AArch64InstPrinter::printVectorList(const MCInst *MI, unsigned OpNum,
     NumRegs = 3;
   else if (MRI.getRegClass(AArch64::DDDDRegClassID).contains(Reg) ||
            MRI.getRegClass(AArch64::ZPR4RegClassID).contains(Reg) ||
-           MRI.getRegClass(AArch64::QQQQRegClassID).contains(Reg) ||
-           MRI.getRegClass(AArch64::ZPR4StridedRegClassID).contains(Reg))
+           MRI.getRegClass(AArch64::QQQQRegClassID).contains(Reg))
     NumRegs = 4;
-
-  unsigned Stride = 1;
-  if (MRI.getRegClass(AArch64::ZPR2StridedRegClassID).contains(Reg))
-    Stride = 8;
-  else if (MRI.getRegClass(AArch64::ZPR4StridedRegClassID).contains(Reg))
-    Stride = 4;
 
   // Now forget about the list and find out what the first register is.
   if (MCRegister FirstReg = MRI.getSubReg(Reg, AArch64::dsub0))
@@ -1761,7 +1655,7 @@ void AArch64InstPrinter::printVectorList(const MCInst *MI, unsigned OpNum,
 
   if ((MRI.getRegClass(AArch64::ZPRRegClassID).contains(Reg) ||
        MRI.getRegClass(AArch64::PPRRegClassID).contains(Reg)) &&
-      NumRegs > 1 && Stride == 1 &&
+      NumRegs > 1 &&
       // Do not print the range when the last register is lower than the first.
       // Because it is a wrap-around register.
       Reg < getNextVectorRegister(Reg, NumRegs - 1)) {
@@ -1775,8 +1669,7 @@ void AArch64InstPrinter::printVectorList(const MCInst *MI, unsigned OpNum,
       O << LayoutSuffix;
     }
   } else {
-    for (unsigned i = 0; i < NumRegs;
-         ++i, Reg = getNextVectorRegister(Reg, Stride)) {
+    for (unsigned i = 0; i < NumRegs; ++i, Reg = getNextVectorRegister(Reg)) {
       // wrap-around sve register
       if (MRI.getRegClass(AArch64::ZPRRegClassID).contains(Reg) ||
           MRI.getRegClass(AArch64::PPRRegClassID).contains(Reg))

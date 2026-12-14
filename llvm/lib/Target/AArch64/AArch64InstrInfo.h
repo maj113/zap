@@ -675,10 +675,8 @@ bool isNZCVTouchedInInstructionRange(const MachineInstr &DefMI,
 MCCFIInstruction createDefCFA(const TargetRegisterInfo &TRI, unsigned FrameReg,
                               unsigned Reg, const StackOffset &Offset,
                               bool LastAdjustmentWasScalable = true);
-MCCFIInstruction
-createCFAOffset(const TargetRegisterInfo &MRI, unsigned Reg,
-                const StackOffset &OffsetFromDefCFA,
-                std::optional<int64_t> IncomingVGOffsetFromDefCFA);
+MCCFIInstruction createCFAOffset(const TargetRegisterInfo &MRI, unsigned Reg,
+                                 const StackOffset &OffsetFromDefCFA);
 
 /// emitFrameOffset - Emit instructions as needed to set DestReg to SrcReg
 /// plus Offset.  This is intended to be used from within the prolog/epilog
@@ -854,8 +852,7 @@ static inline unsigned getBranchOpcodeForKey(bool IsCall, AArch64PACKey::ID K,
 #define TSFLAG_ELEMENT_SIZE_TYPE(X)      (X)        // 3-bits
 #define TSFLAG_DESTRUCTIVE_INST_TYPE(X) ((X) << 3)  // 4-bits
 #define TSFLAG_FALSE_LANE_TYPE(X)       ((X) << 7)  // 2-bits
-#define TSFLAG_INSTR_FLAGS(X)           ((X) << 9)  // 2-bits
-#define TSFLAG_SME_MATRIX_TYPE(X)       ((X) << 11) // 3-bits
+#define TSFLAG_INSTR_FLAGS(X) ((X) << 9)            // 2-bits
 // }
 
 namespace AArch64 {
@@ -899,28 +896,14 @@ enum FalseLaneType {
 static const uint64_t InstrFlagIsWhile     = TSFLAG_INSTR_FLAGS(0x1);
 static const uint64_t InstrFlagIsPTestLike = TSFLAG_INSTR_FLAGS(0x2);
 
-enum SMEMatrixType {
-  SMEMatrixTypeMask = TSFLAG_SME_MATRIX_TYPE(0x7),
-  SMEMatrixNone     = TSFLAG_SME_MATRIX_TYPE(0x0),
-  SMEMatrixTileB    = TSFLAG_SME_MATRIX_TYPE(0x1),
-  SMEMatrixTileH    = TSFLAG_SME_MATRIX_TYPE(0x2),
-  SMEMatrixTileS    = TSFLAG_SME_MATRIX_TYPE(0x3),
-  SMEMatrixTileD    = TSFLAG_SME_MATRIX_TYPE(0x4),
-  SMEMatrixTileQ    = TSFLAG_SME_MATRIX_TYPE(0x5),
-  SMEMatrixArray    = TSFLAG_SME_MATRIX_TYPE(0x6),
-};
-
 #undef TSFLAG_ELEMENT_SIZE_TYPE
 #undef TSFLAG_DESTRUCTIVE_INST_TYPE
 #undef TSFLAG_FALSE_LANE_TYPE
 #undef TSFLAG_INSTR_FLAGS
-#undef TSFLAG_SME_MATRIX_TYPE
 
 int32_t getSVEPseudoMap(uint32_t Opcode);
 int32_t getSVERevInstr(uint32_t Opcode);
 int32_t getSVENonRevInstr(uint32_t Opcode);
-
-int32_t getSMEPseudoMap(uint32_t Opcode);
 }
 
 } // end namespace llvm

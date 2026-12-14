@@ -16,7 +16,6 @@
 #include "AArch64CallingConvention.h"
 #include "AArch64MachineFunctionInfo.h"
 #include "AArch64RegisterInfo.h"
-#include "AArch64SMEAttributes.h"
 #include "AArch64Subtarget.h"
 #include "MCTargetDesc/AArch64AddressingModes.h"
 #include "Utils/AArch64BaseInfo.h"
@@ -5058,13 +5057,5 @@ bool AArch64FastISel::fastSelectInstruction(const Instruction *I) {
 FastISel *AArch64::createFastISel(FunctionLoweringInfo &FuncInfo,
                                   const TargetLibraryInfo *LibInfo,
                                   const LibcallLoweringInfo *LibcallLowering) {
-
-  SMEAttrs CallerAttrs =
-      FuncInfo.MF->getInfo<AArch64FunctionInfo>()->getSMEFnAttrs();
-  if (CallerAttrs.hasZAState() || CallerAttrs.hasZT0State() ||
-      CallerAttrs.hasStreamingInterfaceOrBody() ||
-      CallerAttrs.hasStreamingCompatibleInterface() ||
-      CallerAttrs.hasAgnosticZAInterface())
-    return nullptr;
   return new AArch64FastISel(FuncInfo, LibInfo, LibcallLowering);
 }

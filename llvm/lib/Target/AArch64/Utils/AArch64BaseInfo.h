@@ -484,15 +484,6 @@ struct SysAliasImm : SysAlias {
       : SysAlias(N, E, F), ImmValue(I) {}
 };
 
-namespace AArch64SVCR {
-  struct SVCR : SysAlias{
-    using SysAlias::SysAlias;
-  };
-#define GET_SVCRValues_DECL
-#define GET_SVCRsList_DECL
-#include "AArch64GenSystemOperands.inc"
-}
-
 namespace AArch64AT{
   struct AT : SysAlias {
     using SysAlias::SysAlias;
@@ -704,14 +695,6 @@ struct TIndex : SysAlias {
 #define GET_TINDEX_DECL
 #include "AArch64GenSystemOperands.inc"
 } // namespace AArch64TIndexHint
-
-namespace AArch64SME {
-enum ToggleCondition : unsigned {
-  Always,
-  IfCallerIsStreaming,
-  IfCallerIsNonStreaming
-};
-}
 
 namespace AArch64SE {
     enum ShiftExtSpecifiers {

@@ -69,17 +69,6 @@ def FalseLanesNone  : FalseLanesEnum<0>;
 def FalseLanesZero  : FalseLanesEnum<1>;
 def FalseLanesUndef : FalseLanesEnum<2>;
 
-class SMEMatrixTypeEnum<bits<3> val> {
-  bits<3> Value = val;
-}
-def SMEMatrixNone  : SMEMatrixTypeEnum<0>;
-def SMEMatrixTileB : SMEMatrixTypeEnum<1>;
-def SMEMatrixTileH : SMEMatrixTypeEnum<2>;
-def SMEMatrixTileS : SMEMatrixTypeEnum<3>;
-def SMEMatrixTileD : SMEMatrixTypeEnum<4>;
-def SMEMatrixTileQ : SMEMatrixTypeEnum<5>;
-def SMEMatrixArray : SMEMatrixTypeEnum<6>;
-
 // AArch64 Instruction Format
 class AArch64Inst<Format f, string cstr> : Instruction {
   field bits<32> Inst; // Instruction encoding.
@@ -100,10 +89,8 @@ class AArch64Inst<Format f, string cstr> : Instruction {
   bit isPTestLike = 0;
   FalseLanesEnum FalseLanes = FalseLanesNone;
   DestructiveInstTypeEnum DestructiveInstType = NotDestructive;
-  SMEMatrixTypeEnum SMEMatrixType = SMEMatrixNone;
   ElementSizeEnum ElementSize = ElementSizeNone;
 
-  let TSFlags{13-11} = SMEMatrixType.Value;
   let TSFlags{10}    = isPTestLike;
   let TSFlags{9}     = isWhile;
   let TSFlags{8-7}   = FalseLanes.Value;
@@ -1733,15 +1720,6 @@ defm sve_elm_idx_extdup_q
                 [{ return ((uint64_t)Imm) < 4; }]>;
 }
 
-def sme_elm_idx0_0 : Operand<i32>, TImmLeaf<i32, [{
-  return ((uint32_t)Imm) == 0;
-}]> {
-  let ParserMatchClass = Imm0_0Operand;
-  let PrintMethod = "printMatrixIndex";
-  let OperandNamespace = "AArch64";
-  let OperandType = "OPERAND_IMPLICIT_IMM_0";
-  let DecoderMethod = "DecodeZeroImm";
-}
 def sme_elm_idx0_1 : Operand<i32>, TImmLeaf<i32, [{
   return ((uint32_t)Imm) <= 1;
 }]> {
@@ -1770,93 +1748,6 @@ def sme_elm_idx0_15 : Operand<i32>, TImmLeaf<i32, [{
   let PrintMethod = "printMatrixIndex";
   let OperandType = "OPERAND_IMMEDIATE";
 }
-
-// SME2 vector select offset operands
-
-// sme_elm_idx0_56s8 predicate
-// True if the immediate is a multiple of 8 in the range [0,56].
-def UImm3s8Operand : UImmScaledOperand<3, 8>;
-
-def sme_elm_idx0_56s8 : Operand<i64>, ImmLeaf<i64,
-[{ return Imm >= 0 && Imm <= 56 && ((Imm % 8) == 0); }], UImmS8XForm> {
-  let PrintMethod = "printMatrixIndex<8>";
-  let ParserMatchClass = UImm3s8Operand;
-  let OperandType = "OPERAND_IMMEDIATE";
-}
-
-class UImmScaledRangeOperand<int Width, int Scale, int OffsetVal>
-    : AsmOperandClass {
-  let Name = "UImm" # Width # "s" # Scale # "Range";
-  let DiagnosticType = "InvalidVecSelRange" # Width # "s" # Scale;
-  let RenderMethod = "addImmScaledRangeOperands<" # Scale # ">";
-  let PredicateMethod = "isUImmScaled<" # Width # ", " # Scale # ", " # OffsetVal # ", /*IsRange=*/true>";
-  let ParserMethod = "tryParseImmRange";
-}
-
-// Implicit immediate ranges 0:1 and 0:3, scale has no meaning
-// since the immediate is zero
-def UImm0s2RangeOperand : UImmScaledRangeOperand<0, 2, 1>;
-def UImm0s4RangeOperand : UImmScaledRangeOperand<0, 4, 3>;
-
-def UImm1s2RangeOperand : UImmScaledRangeOperand<1, 2, 1>;
-def UImm1s4RangeOperand : UImmScaledRangeOperand<1, 4, 3>;
-def UImm2s2RangeOperand : UImmScaledRangeOperand<2, 2, 1>;
-def UImm2s4RangeOperand : UImmScaledRangeOperand<2, 4, 3>;
-def UImm3s2RangeOperand : UImmScaledRangeOperand<3, 2, 1>;
-
-def uimm0s2range : Operand<i64>, ImmLeaf<i64,
-[{ return Imm == 0; }], UImmS1XForm> {
-  let PrintMethod = "printImmRangeScale<2, 1>";
-  let ParserMatchClass = UImm0s2RangeOperand;
-  let OperandNamespace = "AArch64";
-  let OperandType = "OPERAND_IMPLICIT_IMM_0";
-  let DecoderMethod = "DecodeZeroImm";
-}
-
-def uimm0s4range : Operand<i64>, ImmLeaf<i64,
-[{ return Imm == 0; }], UImmS1XForm> {
-  let PrintMethod = "printImmRangeScale<4, 3>";
-  let ParserMatchClass = UImm0s4RangeOperand;
-  let OperandNamespace = "AArch64";
-  let OperandType = "OPERAND_IMPLICIT_IMM_0";
-  let DecoderMethod = "DecodeZeroImm";
-}
-
-def uimm1s2range : Operand<i64>, ImmLeaf<i64,
-[{ return Imm >= 0 && Imm <= 2 && ((Imm % 2) == 0); }], UImmS2XForm> {
-  let PrintMethod = "printImmRangeScale<2, 1>";
-  let ParserMatchClass = UImm1s2RangeOperand;
-  let OperandType = "OPERAND_IMMEDIATE";
-}
-
-def uimm1s4range : Operand<i64>, ImmLeaf<i64,
-[{ return Imm >= 0 && Imm <= 4 && ((Imm % 4) == 0); }], UImmS4XForm> {
-  let PrintMethod = "printImmRangeScale<4, 3>";
-  let ParserMatchClass = UImm1s4RangeOperand;
-  let OperandType = "OPERAND_IMMEDIATE";
-}
-
-def uimm2s2range : Operand<i64>, ImmLeaf<i64,
-[{ return Imm >= 0 && Imm <= 6 && ((Imm % 2) == 0); }], UImmS2XForm> {
-  let PrintMethod = "printImmRangeScale<2, 1>";
-  let ParserMatchClass = UImm2s2RangeOperand;
-  let OperandType = "OPERAND_IMMEDIATE";
-}
-
-def uimm2s4range : Operand<i64>, ImmLeaf<i64,
-[{ return Imm >= 0 && Imm <= 12 && ((Imm % 4) == 0); }], UImmS4XForm> {
-  let PrintMethod = "printImmRangeScale<4, 3>";
-  let ParserMatchClass = UImm2s4RangeOperand;
-  let OperandType = "OPERAND_IMMEDIATE";
-}
-
-def uimm3s2range : Operand<i64>, ImmLeaf<i64,
-[{ return Imm >= 0 && Imm <= 14 && ((Imm % 2) == 0); }], UImmS2XForm> {
-  let PrintMethod = "printImmRangeScale<2, 1>";
-  let ParserMatchClass = UImm3s2RangeOperand;
-  let OperandType = "OPERAND_IMMEDIATE";
-}
-
 
 // 8-bit immediate for AdvSIMD where 64-bit values of the form:
 // aaaaaaaa bbbbbbbb cccccccc dddddddd eeeeeeee ffffffff gggggggg hhhhhhhh
@@ -2058,7 +1949,7 @@ def pstatefield4_op : Operand<i32> {
   let MCOperandPredicate = [{
     if (!MCOp.isImm())
       return false;
-    return AArch64SVCR::lookupPStateImm0_15ByEncoding(MCOp.getImm()) != nullptr;
+    return AArch64PState::lookupPStateImm0_15ByEncoding(MCOp.getImm()) != nullptr;
   }];
   let OperandType = "OPERAND_IMMEDIATE";
 }
@@ -2098,7 +1989,7 @@ def pstatefield1_op : Operand<i32> {
   let MCOperandPredicate = [{
     if (!MCOp.isImm())
       return false;
-    return AArch64SVCR::lookupPStateImm0_1ByEncoding(MCOp.getImm()) != nullptr;
+    return AArch64PState::lookupPStateImm0_1ByEncoding(MCOp.getImm()) != nullptr;
   }];
   let OperandType = "OPERAND_IMMEDIATE";
 }
@@ -3099,7 +2990,6 @@ class AddSubImmShift<bit isSub, bit setFlags, RegisterClass dstRegtype,
   let Inst{23-22} = imm{13-12}; // '00' => lsl #0, '01' => lsl #12
   let Inst{21-10} = imm{11-0};
   let DecoderMethod = "DecodeAddSubImmShift";
-  let hasPostISelHook = 1;
 }
 
 class BaseAddSubRegPseudo<RegisterClass regtype,
@@ -7193,15 +7083,15 @@ multiclass SIMDTwoVectorS<bit U, bit S, bits<5> opc, string asm,
 let mayRaiseFPException = 1, Uses = [FPCR] in
 multiclass SIMDTwoVectorFPToInt<bit U, bit S, bits<5> opc, string asm,
                            SDPatternOperator OpNode> {
-  let Predicates = [HasNEONandIsFPRCVTStreamingSafe, HasFullFP16] in {
+  let Predicates = [HasNEON, HasFullFP16] in {
   def v4f16 : BaseSIMDTwoSameVector<0, U, {S,1}, opc, 0b11, V64,
                                 asm, ".4h", ".4h",
                           [(set (v4i16 V64:$Rd), (OpNode (v4f16 V64:$Rn)))]>;
   def v8f16 : BaseSIMDTwoSameVector<1, U, {S,1}, opc, 0b11, V128,
                                 asm, ".8h", ".8h",
                           [(set (v8i16 V128:$Rd), (OpNode (v8f16 V128:$Rn)))]>;
-  } // Predicates = [HasNEONandIsFPRCVTStreamingSafe, HasFullFP16]
-  let Predicates = [HasNEONandIsFPRCVTStreamingSafe] in {
+  } // Predicates = [HasNEON, HasFullFP16]
+  let Predicates = [HasNEON] in {
   def v2f32 : BaseSIMDTwoSameVector<0, U, {S,0}, opc, 0b00, V64,
                                 asm, ".2s", ".2s",
                           [(set (v2i32 V64:$Rd), (OpNode (v2f32 V64:$Rn)))]>;
@@ -7217,15 +7107,15 @@ multiclass SIMDTwoVectorFPToInt<bit U, bit S, bits<5> opc, string asm,
 let mayRaiseFPException = 1, Uses = [FPCR] in
 multiclass SIMDTwoVectorIntToFP<bit U, bit S, bits<5> opc, string asm,
                            SDPatternOperator OpNode> {
-  let Predicates = [HasNEONandIsFPRCVTStreamingSafe, HasFullFP16] in {
+  let Predicates = [HasNEON, HasFullFP16] in {
   def v4f16 : BaseSIMDTwoSameVector<0, U, {S,1}, opc, 0b11, V64,
                                 asm, ".4h", ".4h",
                           [(set (v4f16 V64:$Rd), (OpNode (v4i16 V64:$Rn)))]>;
   def v8f16 : BaseSIMDTwoSameVector<1, U, {S,1}, opc, 0b11, V128,
                                 asm, ".8h", ".8h",
                           [(set (v8f16 V128:$Rd), (OpNode (v8i16 V128:$Rn)))]>;
-  } // Predicates = [HasNEONandIsFPRCVTStreamingSafe, HasFullFP16]
- let Predicates = [HasNEONandIsFPRCVTStreamingSafe] in {
+  } // Predicates = [HasNEON, HasFullFP16]
+ let Predicates = [HasNEON] in {
   def v2f32 : BaseSIMDTwoSameVector<0, U, {S,0}, opc, 0b00, V64,
                                 asm, ".2s", ".2s",
                           [(set (v2f32 V64:$Rd), (OpNode (v2i32 V64:$Rn)))]>;
@@ -8203,13 +8093,13 @@ multiclass SIMDTwoScalarD<bit U, bits<5> opc, string asm,
 let mayRaiseFPException = 1, Uses = [FPCR], FastISelShouldIgnore = 1 in
 multiclass SIMDFPTwoScalar<bit U, bit S, bits<5> opc, string asm,
                            SDPatternOperator OpN = null_frag> {
-  let Predicates = [HasNEONandIsFPRCVTStreamingSafe] in {
+  let Predicates = [HasNEON] in {
   def v1i64       : BaseSIMDTwoScalar<U, {S,1}, 0b00, opc, FPR64, FPR64, asm,
                     [(set (i64 FPR64:$Rd), (OpN (f64 FPR64:$Rn)))]>;
   def v1i32       : BaseSIMDTwoScalar<U, {S,0}, 0b00, opc, FPR32, FPR32, asm,
                     [(set FPR32:$Rd, (i32 (OpN (f32 FPR32:$Rn))))]>;
   }
-  let Predicates = [HasNEONandIsFPRCVTStreamingSafe, HasFullFP16] in {
+  let Predicates = [HasNEON, HasFullFP16] in {
   def v1f16       : BaseSIMDTwoScalar<U, {S,1}, 0b11, opc, FPR16, FPR16, asm,
                     [(set FPR16:$Rd, (i16 (OpN (f16 FPR16:$Rn))))]>;
   }
@@ -8218,13 +8108,13 @@ multiclass SIMDFPTwoScalar<bit U, bit S, bits<5> opc, string asm,
 let mayRaiseFPException = 1, Uses = [FPCR] in
 multiclass SIMDFPTwoScalarCVT<bit U, bit S, bits<5> opc, string asm,
                               SDPatternOperator OpNode> {
-  let Predicates = [HasNEONandIsFPRCVTStreamingSafe] in {
+  let Predicates = [HasNEON] in {
   def v1i64 : BaseSIMDTwoScalar<U, {S,1}, 0b00, opc, FPR64, FPR64, asm,
                                 [(set FPR64:$Rd, (OpNode (f64 FPR64:$Rn)))]>;
   def v1i32 : BaseSIMDTwoScalar<U, {S,0}, 0b00, opc, FPR32, FPR32, asm,
                                 [(set FPR32:$Rd, (OpNode (f32 FPR32:$Rn)))]>;
   }
-  let Predicates = [HasNEONandIsFPRCVTStreamingSafe, HasFullFP16] in {
+  let Predicates = [HasNEON, HasFullFP16] in {
   def v1i16 : BaseSIMDTwoScalar<U, {S,1}, 0b11, opc, FPR16, FPR16, asm,
                                 [(set (f16 FPR16:$Rd), (OpNode (f16 FPR16:$Rn)))]>;
   }
@@ -8232,13 +8122,13 @@ multiclass SIMDFPTwoScalarCVT<bit U, bit S, bits<5> opc, string asm,
 let mayRaiseFPException = 1, Uses = [FPCR], FastISelShouldIgnore = 1 in
 multiclass SIMDFPTwoScalarNonCVT<bit U, bit S, bits<5> opc, string asm,
                            SDPatternOperator OpN = null_frag> {
-  let Predicates = [HasNEONandIsStreamingSafe] in {
+  let Predicates = [HasNEON] in {
   def v1i64       : BaseSIMDTwoScalar<U, {S,1}, 0b00, opc, FPR64, FPR64, asm,
                     [(set (i64 FPR64:$Rd), (OpN (f64 FPR64:$Rn)))]>;
   def v1i32       : BaseSIMDTwoScalar<U, {S,0}, 0b00, opc, FPR32, FPR32, asm,
                     [(set FPR32:$Rd, (i32 (OpN (f32 FPR32:$Rn))))]>;
   }
-  let Predicates = [HasNEONandIsStreamingSafe, HasFullFP16] in {
+  let Predicates = [HasNEON, HasFullFP16] in {
   def v1f16       : BaseSIMDTwoScalar<U, {S,1}, 0b11, opc, FPR16, FPR16, asm,
                     [(set FPR16:$Rd, (i16 (OpN (f16 FPR16:$Rn))))]>;
   }
@@ -8506,7 +8396,7 @@ class SIMDMovAlias<string asm, string size, Instruction inst,
 multiclass SMov {
   // SMOV with vector index of 0 are legal in Scalable Matrix Extension (SME)
   // streaming mode.
-  let Predicates = [HasNEONandIsStreamingSafe] in {
+  let Predicates = [HasNEON] in {
     def vi8to32_idx0 : SIMDSMov<0, ".b", GPR32, VectorIndex0> {
       bits<0> idx;
       let Inst{20-16} = 0b00001;
@@ -8558,7 +8448,7 @@ multiclass SMov {
 multiclass UMov {
   // UMOV with vector index of 0 are legal in Scalable Matrix Extension (SME)
   // streaming mode.
-  let Predicates = [HasNEONandIsStreamingSafe] in {
+  let Predicates = [HasNEON] in {
     def vi8_idx0 : SIMDUMov<0, ".b", v16i8, GPR32, VectorIndex0> {
       bits<0> idx;
       let Inst{20-16} = 0b00001;

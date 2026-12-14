@@ -88,7 +88,7 @@ def HasRCPC_IMMO     : Predicate<"Subtarget->hasRCPC_IMMO()">,
                                  AssemblerPredicateWithAll<(all_of FeatureRCPC_IMMO), "rcpc-immo">;
 def HasFPARMv8       : Predicate<"Subtarget->hasFPARMv8()">,
                                  AssemblerPredicateWithAll<(all_of FeatureFPARMv8), "fp-armv8">;
-def HasNEON          : Predicate<"Subtarget->isNeonAvailable()">,
+def HasNEON          : Predicate<"Subtarget->hasNEON()">,
                                  AssemblerPredicateWithAll<(all_of FeatureNEON), "neon">;
 def HasSM4           : Predicate<"Subtarget->hasSM4()">,
                                  AssemblerPredicateWithAll<(all_of FeatureSM4), "sm4">;
@@ -122,81 +122,43 @@ def HasSPE           : Predicate<"Subtarget->hasSPE()">,
 def HasFuseAES       : Predicate<"Subtarget->hasFuseAES()">,
                                  AssemblerPredicateWithAll<(all_of FeatureFuseAES),
                                  "fuse-aes">;
-def HasSVE           : Predicate<"Subtarget->isSVEAvailable()">,
+def HasSVE           : Predicate<"Subtarget->hasSVE()">,
                                  AssemblerPredicateWithAll<(all_of FeatureSVE), "sve">;
 def HasSVEB16B16     : Predicate<"Subtarget->hasSVEB16B16()">,
                                  AssemblerPredicateWithAll<(all_of FeatureSVEB16B16), "sve-b16b16">;
-def HasSVE2          : Predicate<"Subtarget->isSVEAvailable() && Subtarget->hasSVE2()">,
+def HasSVE2          : Predicate<"Subtarget->hasSVE() && Subtarget->hasSVE2()">,
                                  AssemblerPredicateWithAll<(all_of FeatureSVE2), "sve2">;
-def HasSVE2p1        : Predicate<"Subtarget->isSVEAvailable() && Subtarget->hasSVE2p1()">,
+def HasSVE2p1        : Predicate<"Subtarget->hasSVE() && Subtarget->hasSVE2p1()">,
                                  AssemblerPredicateWithAll<(all_of FeatureSVE2p1), "sve2p1">;
 def HasSVEAES        : Predicate<"Subtarget->hasSVEAES()">,
                                  AssemblerPredicateWithAll<(all_of FeatureSVEAES), "sve-aes">;
-def HasSVESM4        : Predicate<"Subtarget->isSVEAvailable() && Subtarget->hasSVESM4()">,
+def HasSVESM4        : Predicate<"Subtarget->hasSVE() && Subtarget->hasSVESM4()">,
                                  AssemblerPredicateWithAll<(all_of FeatureSVESM4), "sve-sm4">;
 def HasSVESHA3       : Predicate<"Subtarget->hasSVESHA3()">,
                                  AssemblerPredicateWithAll<(all_of FeatureSVESHA3), "sve-sha3">;
 def HasSVEBitPerm    : Predicate<"Subtarget->hasSVEBitPerm()">,
                                  AssemblerPredicateWithAll<(all_of FeatureSVEBitPerm), "sve-bitperm">;
-def HasSMEandIsNonStreamingSafe
-                     : Predicate<"Subtarget->hasSME()">,
-                                 AssemblerPredicateWithAll<(all_of FeatureSME), "sme">;
-def HasSME           : Predicate<"Subtarget->isStreaming() && Subtarget->hasSME()">,
-                                 AssemblerPredicateWithAll<(all_of FeatureSME), "sme">;
-def HasSMEF64F64     : Predicate<"Subtarget->isStreaming() && Subtarget->hasSMEF64F64()">,
-                                 AssemblerPredicateWithAll<(all_of FeatureSMEF64F64), "sme-f64f64">;
-def HasSMEF16F16     : Predicate<"Subtarget->isStreaming() && Subtarget->hasSMEF16F16()">,
-                                 AssemblerPredicateWithAll<(all_of FeatureSMEF16F16), "sme-f16f16">;
-def HasSMEFA64       : Predicate<"Subtarget->isStreaming() && Subtarget->hasSMEFA64()">,
-                                 AssemblerPredicateWithAll<(all_of FeatureSMEFA64), "sme-fa64">;
-def HasSMEI16I64     : Predicate<"Subtarget->isStreaming() && Subtarget->hasSMEI16I64()">,
-                                 AssemblerPredicateWithAll<(all_of FeatureSMEI16I64), "sme-i16i64">;
-def HasSMEB16B16     : Predicate<"Subtarget->isStreaming() && Subtarget->hasSMEB16B16()">,
-                                 AssemblerPredicateWithAll<(all_of FeatureSMEB16B16), "sme-b16b16">;
-def HasSME2andIsNonStreamingSafe
-                     : Predicate<"Subtarget->hasSME2()">,
-                                 AssemblerPredicateWithAll<(all_of FeatureSME2), "sme2">;
-def HasSME2          : Predicate<"Subtarget->isStreaming() && Subtarget->hasSME2()">,
-                                 AssemblerPredicateWithAll<(all_of FeatureSME2), "sme2">;
-def HasSME2p1        : Predicate<"Subtarget->isStreaming() && Subtarget->hasSME2p1()">,
-                                 AssemblerPredicateWithAll<(all_of FeatureSME2p1), "sme2p1">;
 def HasFP8           : Predicate<"Subtarget->hasFP8()">,
                                  AssemblerPredicateWithAll<(all_of FeatureFP8), "fp8">;
 def HasFAMINMAX      : Predicate<"Subtarget->hasFAMINMAX()">,
                                  AssemblerPredicateWithAll<(all_of FeatureFAMINMAX), "faminmax">;
 def HasFP8FMA        : Predicate<"Subtarget->hasFP8FMA()">,
                                  AssemblerPredicateWithAll<(all_of FeatureFP8FMA), "fp8fma">;
-def HasSSVE_FP8FMA   : Predicate<"Subtarget->hasSSVE_FP8FMA() || "
-                                 "(Subtarget->hasSVE2() && Subtarget->hasFP8FMA())">,
-                                 AssemblerPredicateWithAll<(any_of FeatureSSVE_FP8FMA,
-                                                           (all_of FeatureSVE2, FeatureFP8FMA)),
-                                                           "ssve-fp8fma or (sve2 and fp8fma)">;
+def HasSVE2_FP8FMA   : Predicate<"Subtarget->hasSVE2() && Subtarget->hasFP8FMA()">,
+                                 AssemblerPredicateWithAll<(all_of FeatureSVE2, FeatureFP8FMA),
+                                 "sve2 and fp8fma">;
+def HasSVE2_FP8DOT2  : Predicate<"Subtarget->hasSVE2() && Subtarget->hasFP8DOT2()">,
+                                 AssemblerPredicateWithAll<(all_of FeatureSVE2, FeatureFP8DOT2),
+                                 "sve2 and fp8dot2">;
+def HasSVE2_FP8DOT4  : Predicate<"Subtarget->hasSVE2() && Subtarget->hasFP8DOT4()">,
+                                 AssemblerPredicateWithAll<(all_of FeatureSVE2, FeatureFP8DOT4),
+                                 "sve2 and fp8dot4">;
 def HasFP8DOT2       : Predicate<"Subtarget->hasFP8DOT2()">,
                                  AssemblerPredicateWithAll<(all_of FeatureFP8DOT2), "fp8dot2">;
-def HasSSVE_FP8DOT2  : Predicate<"Subtarget->hasSSVE_FP8DOT2() || "
-                                 "(Subtarget->hasSVE2() && Subtarget->hasFP8DOT2())">,
-                                 AssemblerPredicateWithAll<(any_of FeatureSSVE_FP8DOT2,
-                                                           (all_of FeatureSVE2, FeatureFP8DOT2)),
-                                 "ssve-fp8dot2 or (sve2 and fp8dot2)">;
 def HasFP8DOT4       : Predicate<"Subtarget->hasFP8DOT4()">,
                                  AssemblerPredicateWithAll<(all_of FeatureFP8DOT4), "fp8dot4">;
-def HasSSVE_FP8DOT4  : Predicate<"Subtarget->hasSSVE_FP8DOT4() || "
-                                 "(Subtarget->hasSVE2() && Subtarget->hasFP8DOT4())">,
-                                 AssemblerPredicateWithAll<(any_of FeatureSSVE_FP8DOT4,
-                                                           (all_of FeatureSVE2, FeatureFP8DOT4)),
-                                 "ssve-fp8dot4 or (sve2 and fp8dot4)">;
 def HasLUT           : Predicate<"Subtarget->hasLUT()">,
                                  AssemblerPredicateWithAll<(all_of FeatureLUT), "lut">;
-def HasSME_LUTv2     : Predicate<"Subtarget->isStreaming() && Subtarget->hasSME_LUTv2()">,
-                                 AssemblerPredicateWithAll<(all_of FeatureSME_LUTv2), "sme-lutv2">;
-def HasSMEF8F16      : Predicate<"Subtarget->isStreaming() && Subtarget->hasSMEF8F16()">,
-                                 AssemblerPredicateWithAll<(all_of FeatureSMEF8F16), "sme-f8f16">;
-def HasSMEF8F32      : Predicate<"Subtarget->isStreaming() && Subtarget->hasSMEF8F32()">,
-                                 AssemblerPredicateWithAll<(all_of FeatureSMEF8F32), "sme-f8f32">;
-def HasSME_MOP4      : Predicate<"(Subtarget->isStreaming() && Subtarget->hasSME_MOP4())">,
-                                 AssemblerPredicateWithAll<(all_of FeatureSME_MOP4), "sme-mop4">;
-def HasSME_TMOP      : Predicate<"(Subtarget->isStreaming() && Subtarget->hasSME_TMOP())">,
-                                 AssemblerPredicateWithAll<(all_of FeatureSME_TMOP), "sme-tmop">;
 def HasCMPBR         : Predicate<"Subtarget->hasCMPBR()">,
                                  AssemblerPredicateWithAll<(all_of FeatureCMPBR), "cmpbr">;
 def HasF8F32MM       : Predicate<"Subtarget->hasF8F32MM()">,
@@ -207,13 +169,11 @@ def HasFPRCVT        : Predicate<"Subtarget->hasFPRCVT()">,
                                  AssemblerPredicateWithAll<(all_of FeatureFPRCVT), "fprcvt">;
 def HasLSFE          : Predicate<"Subtarget->hasLSFE()">,
                                  AssemblerPredicateWithAll<(all_of FeatureLSFE), "lsfe">;
-def HasSME2p2        : Predicate<"Subtarget->isStreaming() && Subtarget->hasSME2p2()">,
-                                 AssemblerPredicateWithAll<(all_of FeatureSME2p2), "sme2p2">;
 def HasSVEAES2       : Predicate<"Subtarget->hasSVEAES2()">,
                                  AssemblerPredicateWithAll<(all_of FeatureSVEAES2), "sve-aes2">;
-def HasSVEBFSCALE    : Predicate<"Subtarget->isNonStreamingSVEorSME2Available() && Subtarget->hasSVE_BFSCALE()">,
+def HasSVEBFSCALE    : Predicate<"Subtarget->hasSVE() && Subtarget->hasSVE_BFSCALE()">,
                                  AssemblerPredicateWithAll<(all_of FeatureSVEBFSCALE), "sve-bfscale">;
-def HasSVE_F16F32MM  : Predicate<"Subtarget->isSVEAvailable() && Subtarget->hasSVE_F16F32MM()">,
+def HasSVE_F16F32MM  : Predicate<"Subtarget->hasSVE() && Subtarget->hasSVE_F16F32MM()">,
                                  AssemblerPredicateWithAll<(all_of FeatureSVE_F16F32MM), "sve-f16f32mm">;
 def HasLSUI          : Predicate<"Subtarget->hasLSUI()">,
                                  AssemblerPredicateWithAll<(all_of FeatureLSUI), "lsui">;
@@ -223,16 +183,14 @@ def HasHINTE         : Predicate<"Subtarget->hasHINTE()">,
                                  AssemblerPredicateWithAll<(all_of FeatureHINTE), "hinte">;
 def HasLSCP          : Predicate<"Subtarget->hasLSCP()">,
                                  AssemblerPredicateWithAll<(all_of FeatureLSCP), "lscp">;
-def HasSVE2p2        : Predicate<"Subtarget->isSVEAvailable() && Subtarget->hasSVE2p2()">,
+def HasSVE2p2        : Predicate<"Subtarget->hasSVE() && Subtarget->hasSVE2p2()">,
                                  AssemblerPredicateWithAll<(all_of FeatureSVE2p2), "sve2p2">;
-def HasSVE_B16MM     : Predicate<"Subtarget->isSVEAvailable() && Subtarget->hasSVE_B16MM()">,
+def HasSVE_B16MM     : Predicate<"Subtarget->hasSVE() && Subtarget->hasSVE_B16MM()">,
                                  AssemblerPredicateWithAll<(all_of FeatureSVE_B16MM), "sve-b16mm">;
 def HasF16MM         : Predicate<"Subtarget->hasF16MM()">,
                                  AssemblerPredicateWithAll<(all_of FeatureF16MM), "f16mm">;
-def HasSVE2p3        : Predicate<"Subtarget->isSVEAvailable() && Subtarget->hasSVE2p3()">,
+def HasSVE2p3        : Predicate<"Subtarget->hasSVE() && Subtarget->hasSVE2p3()">,
                                  AssemblerPredicateWithAll<(all_of FeatureSVE2p3), "sve2p3">;
-def HasSME2p3        : Predicate<"Subtarget->isStreaming() && Subtarget->hasSME2p3()">,
-                                 AssemblerPredicateWithAll<(all_of FeatureSME2p3), "sme2p3">;
 def HasF16F32DOT     : Predicate<"Subtarget->hasF16F32DOT()">,
                                  AssemblerPredicateWithAll<(all_of FeatureF16F32DOT), "f16f32dot">;
 def HasF16F32MM      : Predicate<"Subtarget->hasF16F32MM()">,
@@ -241,110 +199,16 @@ def HasCFLT          : Predicate<"Subtarget->hasCFLT()">,
                                  AssemblerPredicateWithAll<(all_of FeatureCFLT), "cflt">;
 def HasLSC64B        : Predicate<"Subtarget->hasLSC64B()">,
                                  AssemblerPredicateWithAll<(all_of FeatureLSC64B), "lsc64b">;
-def HasSVE_LRCPC     : Predicate<"Subtarget->isSVEAvailable() && Subtarget->hasSVE_LRCPC()">,
+def HasSVE_LRCPC     : Predicate<"Subtarget->hasSVE() && Subtarget->hasSVE_LRCPC()">,
                                  AssemblerPredicateWithAll<(all_of FeatureSVE_LRCPC), "sve-lrcpc">;
-def HasSMEF16F8F16   : Predicate<"Subtarget->isStreaming() && Subtarget->hasSMEF16F8F16()">,
-                                 AssemblerPredicateWithAll<(all_of FeatureSMEF16F8F16), "sme-f16f8f16">;
 def HasFPv2          : Predicate<"Subtarget->hasFPv2()">,
                                  AssemblerPredicateWithAll<(all_of FeatureFPv2), "fpv2">;
 
-// A subset of SVE(2) instructions are legal in Streaming SVE execution mode,
-// they should be enabled if either has been specified.
-def HasSVE_or_SME
-    : Predicate<"Subtarget->isSVEorStreamingSVEAvailable()">,
-                AssemblerPredicateWithAll<(any_of FeatureSVE, FeatureSME),
-                "sve or sme">;
-def HasNonStreamingSVE_or_SME2
-    : Predicate<"Subtarget->isNonStreamingSVEorSME2Available()">,
-                AssemblerPredicateWithAll<(any_of FeatureSVE, FeatureSME2),
-                "sve or sme2">;
-def HasNonStreamingSVE_or_SME2p1
-    : Predicate<"Subtarget->isSVEAvailable() ||"
-                "(Subtarget->isSVEorStreamingSVEAvailable() && Subtarget->hasSME2p1())">,
-                AssemblerPredicateWithAll<(any_of FeatureSVE, FeatureSME2p1),
-                "sve or sme2p1">;
-def HasNonStreamingSVE_or_SME2p2
-    : Predicate<"Subtarget->isSVEAvailable() ||"
-                "(Subtarget->isSVEorStreamingSVEAvailable() && Subtarget->hasSME2p2())">,
-                AssemblerPredicateWithAll<(any_of FeatureSVE, FeatureSME2p2),
-                "sve or sme2p2">;
-def HasNonStreamingSVE_or_SSVE_AES
-    : Predicate<"Subtarget->isSVEAvailable() ||"
-                "(Subtarget->isSVEorStreamingSVEAvailable() && Subtarget->hasSSVE_AES())">,
-                AssemblerPredicateWithAll<(any_of FeatureSVE, FeatureSSVE_AES),
-                "sve or ssve-aes">;
-def HasNonStreamingSVE_or_SSVE_BitPerm
-    : Predicate<"Subtarget->isSVEAvailable() ||"
-                "(Subtarget->isSVEorStreamingSVEAvailable() && Subtarget->hasSSVE_BitPerm())">,
-                AssemblerPredicateWithAll<(any_of FeatureSVE, FeatureSSVE_BitPerm),
-                "sve or ssve-bitperm">;
-def HasNonStreamingSVE_or_SSVE_FEXPA
-    : Predicate<"Subtarget->isSVEAvailable() ||"
-                "(Subtarget->isSVEorStreamingSVEAvailable() && Subtarget->hasSSVE_FEXPA())">,
-                AssemblerPredicateWithAll<(any_of FeatureSVE, FeatureSSVE_FEXPA),
-                "sve or ssve-fexpa">;
-
-def HasSVE2_or_SME
-    : Predicate<"Subtarget->isSVEorStreamingSVEAvailable() && (Subtarget->hasSVE2() || Subtarget->hasSME())">,
-                AssemblerPredicateWithAll<(any_of FeatureSVE2, FeatureSME),
-                "sve2 or sme">;
-def HasNonStreamingSVE2_or_SME2
-    : Predicate<"(Subtarget->isSVEAvailable() && Subtarget->hasSVE2()) ||"
-                "(Subtarget->isSVEorStreamingSVEAvailable() && Subtarget->hasSME2())">,
-                AssemblerPredicateWithAll<(any_of FeatureSVE2, FeatureSME2),
-                "sve2 or sme2">;
-
-def HasSVE2p1_or_SME
-    : Predicate<"Subtarget->isSVEorStreamingSVEAvailable() && (Subtarget->hasSVE2p1() || Subtarget->hasSME())">,
-                AssemblerPredicateWithAll<(any_of FeatureSME, FeatureSVE2p1),
-                "sme or sve2p1">;
-def HasSVE2p1_or_SME2
-    : Predicate<"Subtarget->isSVEorStreamingSVEAvailable() && (Subtarget->hasSVE2p1() || Subtarget->hasSME2())">,
-                AssemblerPredicateWithAll<(any_of FeatureSME2, FeatureSVE2p1),
-                "sme2 or sve2p1">;
-def HasSVE2p1_or_SME2p1
-    : Predicate<"Subtarget->isSVEorStreamingSVEAvailable() && (Subtarget->hasSVE2p1() || Subtarget->hasSME2p1())">,
-                AssemblerPredicateWithAll<(any_of FeatureSME2p1, FeatureSVE2p1),
-                "sme2p1 or sve2p1">;
-def HasSVE2p1_or_StreamingSME2
-    : Predicate<"(Subtarget->isSVEorStreamingSVEAvailable() && Subtarget->hasSVE2p1()) ||"
-                "(Subtarget->isStreaming() && Subtarget->hasSME2())">,
-                AssemblerPredicateWithAll<(any_of FeatureSME2, FeatureSVE2p1),
-                "sme2 or sve2p1">;
-
-def HasSVE2p2_or_SME2p2
-    : Predicate<"Subtarget->isSVEorStreamingSVEAvailable() && (Subtarget->hasSVE2p2() || Subtarget->hasSME2p2())">,
-                AssemblerPredicateWithAll<(any_of FeatureSME2p2, FeatureSVE2p2),
-                "sme2p2 or sve2p2">;
-def HasSVE2p3_or_SME2p3
-    : Predicate<"Subtarget->isSVEorStreamingSVEAvailable() && (Subtarget->hasSVE2p3() || Subtarget->hasSME2p3())">,
-                AssemblerPredicateWithAll<(any_of FeatureSME2p3, FeatureSVE2p3),
-                "sme2p3 or sve2p3">;
-def HasNonStreamingSVE2p2_or_SME2p2
-    : Predicate<"(Subtarget->isSVEAvailable() && Subtarget->hasSVE2p2()) ||"
-                "(Subtarget->isSVEorStreamingSVEAvailable() && Subtarget->hasSME2p2())">,
-                AssemblerPredicateWithAll<(any_of FeatureSVE2p2, FeatureSME2p2),
-                "sme2p2 or sve2p2">;
-
-def HasNonStreamingMatMulFP64_or_SVE_PERM256
-    : Predicate<"(Subtarget->isSVEorStreamingSVEAvailable()  && Subtarget->hasSVE_PERM256()) || (Subtarget->isSVEAvailable() && Subtarget->hasMatMulFP64())">,
+def HasMatMulFP64_or_SVE_PERM256
+    : Predicate<"(Subtarget->hasSVE() && Subtarget->hasSVE_PERM256()) ||"
+                "(Subtarget->hasSVE() && Subtarget->hasMatMulFP64())">,
                 AssemblerPredicateWithAll<(any_of FeatureMatMulFP64, FeatureSVE_PERM256),
                 "f64mm or sve-perm256">;
-
-def HasSMEF16F16_or_SMEF8F16
-    : Predicate<"Subtarget->isStreaming() && (Subtarget->hasSMEF16F16() || Subtarget->hasSMEF8F16())">,
-                AssemblerPredicateWithAll<(any_of FeatureSMEF16F16, FeatureSMEF8F16),
-                "sme-f16f16 or sme-f8f16">;
-
-// A subset of NEON instructions are legal in Streaming SVE execution mode,
-// so don't need the additional check for 'isNeonAvailable'.
-def HasNEONandIsStreamingSafe
-    : Predicate<"Subtarget->hasNEON()">,
-      AssemblerPredicateWithAll<(any_of FeatureNEON), "neon">;
-// A subset of NEON instructions are legal in Streaming SVE mode only with +fprcvt.
-def HasNEONandIsFPRCVTStreamingSafe
-                     : Predicate<"Subtarget->isNeonAvailable() || (Subtarget->hasNEON() && Subtarget->hasFPRCVT())">,
-                                 AssemblerPredicateWithAll<(any_of FeatureNEON), "neon">;
 def HasRCPC          : Predicate<"Subtarget->hasRCPC()">,
                                  AssemblerPredicateWithAll<(all_of FeatureRCPC), "rcpc">;
 def HasAltNZCV       : Predicate<"Subtarget->hasAlternativeNZCV()">,
@@ -1398,7 +1262,6 @@ let RecomputePerFunction = 1 in {
 
 include "AArch64InstrFormats.td"
 include "SVEInstrFormats.td"
-include "SMEInstrFormats.td"
 
 //===----------------------------------------------------------------------===//
 
@@ -1789,7 +1652,7 @@ def : Pat<(v4f32 (partial_reduce_fmla v4f32:$acc, v8bf16:$LHS, v8bf16:$RHS)),
               V128:$LHS, V128:$RHS)>;
 }
 
-let Predicates = [HasNEONandIsStreamingSafe, HasBF16] in {
+let Predicates = [HasNEON, HasBF16] in {
 def BFCVT : BF16ToSinglePrecision<"bfcvt">;
 }
 
@@ -6197,13 +6060,13 @@ defm FCVTZS : SIMDTwoVectorFPToInt<0, 1, 0b11011, "fcvtzs", any_fp_to_sint>;
 defm FCVTZU : SIMDTwoVectorFPToInt<1, 1, 0b11011, "fcvtzu", any_fp_to_uint>;
 // AArch64's FCVT instructions saturate when out of range.
 multiclass SIMDTwoVectorFPToIntSatPats<SDNode to_int_sat, string INST> {
-  let Predicates = [HasNEONandIsFPRCVTStreamingSafe, HasFullFP16] in {
+  let Predicates = [HasNEON, HasFullFP16] in {
   def : Pat<(v4i16 (to_int_sat v4f16:$Rn, i16)),
             (!cast<Instruction>(INST # v4f16) v4f16:$Rn)>;
   def : Pat<(v8i16 (to_int_sat v8f16:$Rn, i16)),
             (!cast<Instruction>(INST # v8f16) v8f16:$Rn)>;
   }
-  let Predicates = [HasNEONandIsFPRCVTStreamingSafe] in {
+  let Predicates = [HasNEON] in {
   def : Pat<(v2i32 (to_int_sat v2f32:$Rn, i32)),
             (!cast<Instruction>(INST # v2f32) v2f32:$Rn)>;
   def : Pat<(v4i32 (to_int_sat v4f32:$Rn, i32)),
@@ -6255,7 +6118,7 @@ defm : SIMDTwoVectorFPToIntRoundPats<fp_to_uint, fp_to_uint_sat, fround,     "FC
 defm : SIMDTwoVectorFPToIntRoundPats<fp_to_sint, fp_to_sint_sat, froundeven, "FCVTNS">;
 defm : SIMDTwoVectorFPToIntRoundPats<fp_to_uint, fp_to_uint_sat, froundeven, "FCVTNU">;
 
-let Predicates = [HasNEONandIsFPRCVTStreamingSafe] in {
+let Predicates = [HasNEON] in {
 def : Pat<(v4i16 (int_aarch64_neon_fcvtzs v4f16:$Rn)), (FCVTZSv4f16 $Rn)>;
 def : Pat<(v8i16 (int_aarch64_neon_fcvtzs v8f16:$Rn)), (FCVTZSv8f16 $Rn)>;
 def : Pat<(v2i32 (int_aarch64_neon_fcvtzs v2f32:$Rn)), (FCVTZSv2f32 $Rn)>;
@@ -6899,9 +6762,9 @@ defm FACGT    : SIMDThreeScalarFPCmp<1, 1, 0b101, "facgt",
 defm FCMEQ    : SIMDThreeScalarFPCmp<0, 0, 0b100, "fcmeq", AArch64fcmeq>;
 defm FCMGE    : SIMDThreeScalarFPCmp<1, 0, 0b100, "fcmge", AArch64fcmge>;
 defm FCMGT    : SIMDThreeScalarFPCmp<1, 1, 0b100, "fcmgt", AArch64fcmgt>;
-defm FMULX    : SIMDFPThreeScalar<0, 0, 0b011, "fmulx", int_aarch64_neon_fmulx, HasNEONandIsStreamingSafe>;
-defm FRECPS   : SIMDFPThreeScalar<0, 0, 0b111, "frecps", int_aarch64_neon_frecps, HasNEONandIsStreamingSafe>;
-defm FRSQRTS  : SIMDFPThreeScalar<0, 1, 0b111, "frsqrts", int_aarch64_neon_frsqrts, HasNEONandIsStreamingSafe>;
+defm FMULX    : SIMDFPThreeScalar<0, 0, 0b011, "fmulx", int_aarch64_neon_fmulx, HasNEON>;
+defm FRECPS   : SIMDFPThreeScalar<0, 0, 0b111, "frecps", int_aarch64_neon_frecps, HasNEON>;
+defm FRSQRTS  : SIMDFPThreeScalar<0, 1, 0b111, "frsqrts", int_aarch64_neon_frsqrts, HasNEON>;
 defm SQADD    : SIMDThreeScalarBHSD<0, 0b00001, "sqadd", AArch64sqadd, int_aarch64_neon_sqadd, saddsat>;
 defm SQDMULH  : SIMDThreeScalarHS<  0, 0b10110, "sqdmulh", AArch64sqdmulh, int_aarch64_neon_sqdmulh>;
 defm SQRDMULH : SIMDThreeScalarHS<  1, 0b10110, "sqrdmulh", AArch64sqrdmulh, int_aarch64_neon_sqrdmulh>;
@@ -6924,7 +6787,7 @@ let Predicates = [HasRDM] in {
 
 defm : FMULScalarFromIndexedLane0Patterns<"FMULX", "16", "32", "64",
                                           int_aarch64_neon_fmulx,
-                                          [HasNEONandIsStreamingSafe]>;
+                                          [HasNEON]>;
 
 let Predicates = [HasNEON] in {
 def : InstAlias<"cmls $dst, $src1, $src2",
@@ -7090,7 +6953,7 @@ multiclass FPToIntegerSIMDScalarPatterns<SDPatternOperator OpN, string INST> {
   def : Pat<(f64 (bitconvert (i64 (OpN (f32 FPR32:$Rn))))),
             (!cast<Instruction>(INST # DSr) FPR32:$Rn)>;
   }
-  let Predicates = [HasNEONandIsFPRCVTStreamingSafe] in {
+  let Predicates = [HasNEON] in {
   def : Pat<(f32 (bitconvert (i32 (OpN (f32 FPR32:$Rn))))),
             (!cast<Instruction>(INST # v1i32) FPR32:$Rn)>;
   def : Pat<(f64 (bitconvert (i64 (OpN (f64 FPR64:$Rn))))),
@@ -7127,7 +6990,7 @@ multiclass FPToIntegerIntPats<Intrinsic round, string INST> {
   def : Pat<(i32 (round f64:$Rn)), (!cast<Instruction>(INST # SDr) $Rn)>;
   }
  
-  let Predicates = [HasNEONandIsFPRCVTStreamingSafe] in {
+  let Predicates = [HasNEON] in {
   def : Pat<(i32 (round f32:$Rn)), (!cast<Instruction>(INST # v1i32) $Rn)>;
   def : Pat<(i64 (round f64:$Rn)), (!cast<Instruction>(INST # v1i64) $Rn)>;
   }
@@ -7143,7 +7006,7 @@ multiclass FPToIntegerIntPats<Intrinsic round, string INST> {
             (!cast<Instruction>(INST # SDr) $Rn)>;
   }
 
-  let Predicates = [HasNEONandIsFPRCVTStreamingSafe] in {
+  let Predicates = [HasNEON] in {
   def : Pat<(f32 (bitconvert (i32 (round f32:$Rn)))), 
             (!cast<Instruction>(INST # v1i32) $Rn)>;
   def : Pat<(f64 (bitconvert (i64 (round f64:$Rn)))), 
@@ -7247,7 +7110,7 @@ multiclass FPToIntegerSatPats<SDNode to_int_sat, string INST> {
             (!cast<Instruction>(INST # SDr) f64:$Rn)>;
   }
 
-  let Predicates = [HasNEONandIsFPRCVTStreamingSafe] in {
+  let Predicates = [HasNEON] in {
   def : Pat<(i32 (to_int_sat f32:$Rn, i32)),
             (!cast<Instruction>(INST # v1i32) f32:$Rn)>;
   def : Pat<(i64 (to_int_sat f64:$Rn, i64)),
@@ -7265,7 +7128,7 @@ multiclass FPToIntegerSatPats<SDNode to_int_sat, string INST> {
             (!cast<Instruction>(INST # SDr) f64:$Rn)>;
   }
 
-  let Predicates = [HasNEONandIsFPRCVTStreamingSafe] in {
+  let Predicates = [HasNEON] in {
   def : Pat<(f32 (bitconvert (i32 (to_int_sat f32:$Rn, i32)))),
             (!cast<Instruction>(INST # v1i32) f32:$Rn)>;
   def : Pat<(f64 (bitconvert (i64 (to_int_sat f64:$Rn, i64)))),
@@ -7326,7 +7189,7 @@ multiclass FPToIntegerPats<SDNode to_int, SDNode to_int_sat, SDNode round, strin
             (!cast<Instruction>(INST # SDr) f64:$Rn)>;
   }
 
-  let Predicates = [HasNEONandIsFPRCVTStreamingSafe] in {
+  let Predicates = [HasNEON] in {
   def : Pat<(f32 (bitconvert (i32 (to_int (round f32:$Rn))))),
             (!cast<Instruction>(INST # v1i32) f32:$Rn)>;
   def : Pat<(f64 (bitconvert (i64 (to_int (round f64:$Rn))))),
@@ -7362,7 +7225,7 @@ multiclass FPToIntegerPats<SDNode to_int, SDNode to_int_sat, SDNode round, strin
             (!cast<Instruction>(INST # SDr) f64:$Rn)>;
   }
 
-  let Predicates = [HasNEONandIsFPRCVTStreamingSafe] in {
+  let Predicates = [HasNEON] in {
   def : Pat<(i32 (to_int_sat (round f32:$Rn), i32)),
             (!cast<Instruction>(INST # v1i32) f32:$Rn)>;
   def : Pat<(i64 (to_int_sat (round f64:$Rn), i64)),
@@ -7379,7 +7242,7 @@ multiclass FPToIntegerPats<SDNode to_int, SDNode to_int_sat, SDNode round, strin
   def : Pat<(f32 (bitconvert (i32 (to_int_sat (round f64:$Rn), i32)))),
             (!cast<Instruction>(INST # SDr) f64:$Rn)>;
   }
-  let Predicates = [HasNEONandIsFPRCVTStreamingSafe] in {
+  let Predicates = [HasNEON] in {
   def : Pat<(f32 (bitconvert (i32 (to_int_sat (round f32:$Rn), i32)))),
             (!cast<Instruction>(INST # v1i32) f32:$Rn)>;
   def : Pat<(f64 (bitconvert (i64 (to_int_sat (round f64:$Rn), i64)))),
@@ -7488,7 +7351,7 @@ def : Pat<(f64 (bitconvert (i64 (any_llrint f64:$Rn)))),
 
 
 // f16 -> s16 conversions
-let Predicates = [HasFullFP16, HasNEONandIsFPRCVTStreamingSafe] in {
+let Predicates = [HasFullFP16, HasNEON] in {
 def : Pat<(i16(fp_to_sint_sat f16:$Rn, i16)), (FCVTZSv1f16 f16:$Rn)>;
 def : Pat<(i16(fp_to_uint_sat f16:$Rn, i16)), (FCVTZUv1f16 f16:$Rn)>;
 }
@@ -7501,7 +7364,7 @@ class F16ToI16ScalarPat<SDNode cvt_isd, BaseSIMDTwoScalar instr>
     : Pat<(f32 (cvt_isd (f16 FPR16:$Rn))),
      (f32 (SUBREG_TO_REG (instr FPR16:$Rn), hsub))>;
 
-let Predicates = [HasFullFP16, HasNEONandIsFPRCVTStreamingSafe] in {
+let Predicates = [HasFullFP16, HasNEON] in {
 def : F16ToI16ScalarPat<AArch64fcvtzs_half, FCVTZSv1f16>;
 def : F16ToI16ScalarPat<AArch64fcvtzu_half, FCVTZUv1f16>;
 def : F16ToI16ScalarPat<AArch64fcvtas_half, FCVTASv1f16>;
@@ -7515,10 +7378,10 @@ def : F16ToI16ScalarPat<AArch64fcvtpu_half, FCVTPUv1f16>;
 }
 
 // Round FP64 to BF16.
-let Predicates = [HasNEONandIsStreamingSafe, HasBF16] in
+let Predicates = [HasNEON, HasBF16] in
 def : Pat<(bf16 (any_fpround (f64 FPR64:$Rn))),
           (BFCVT (FCVTXNv1i64 $Rn))>;
-let Predicates = [HasNEONandIsFPRCVTStreamingSafe] in {
+let Predicates = [HasNEON] in {
 def : Pat<(v1i64 (int_aarch64_neon_fcvtas (v1f64 FPR64:$Rn))),
           (FCVTASv1i64 FPR64:$Rn)>;
 def : Pat<(v1i64 (int_aarch64_neon_fcvtau (v1f64 FPR64:$Rn))),
@@ -7621,7 +7484,7 @@ def any_fp_to_sint_oneuse: PatFrag<(ops node:$src0), (any_fp_to_sint $src0)>;
 def any_fp_to_uint_oneuse: PatFrag<(ops node:$src0), (any_fp_to_uint $src0)>;
 }
 
-let Predicates = [HasNEONandIsFPRCVTStreamingSafe] in {
+let Predicates = [HasNEON] in {
 def : Pat<(f64 (any_sint_to_fp (i64 (any_fp_to_sint_oneuse f64:$Rn)))),
           (SCVTFv1i64 (i64 (FCVTZSv1i64 f64:$Rn)))>;
 def : Pat<(f32 (any_sint_to_fp (i32 (any_fp_to_sint_oneuse f32:$Rn)))),
@@ -7631,7 +7494,7 @@ def : Pat<(f64 (any_uint_to_fp (i64 (any_fp_to_uint_oneuse f64:$Rn)))),
 def : Pat<(f32 (any_uint_to_fp (i32 (any_fp_to_uint_oneuse f32:$Rn)))),
           (UCVTFv1i32 (i32 (FCVTZUv1i32 f32:$Rn)))>;
 
-let Predicates = [HasNEONandIsFPRCVTStreamingSafe, HasFullFP16] in {
+let Predicates = [HasNEON, HasFullFP16] in {
 def : Pat<(f16 (any_sint_to_fp (i32 (any_fp_to_sint_oneuse f16:$Rn)))),
           (SCVTFv1i16 (f16 (FCVTZSv1f16 f16:$Rn)))>;
 def : Pat<(f16 (any_uint_to_fp (i32 (any_fp_to_uint_oneuse f16:$Rn)))),
@@ -7662,7 +7525,7 @@ def : Pat<(f64 (uint_to_fp (i64 (vector_extract (v2i64 FPR128:$Rn), (i64 0))))),
           (UCVTFv1i64 (i64 (EXTRACT_SUBREG (v2i64 FPR128:$Rn), dsub)))>;
 // fp16: integer extraction from vector must be at least 32-bits to be legal.
 // Actual extraction result is then an in-reg sign-extension of lower 16-bits.
-let Predicates = [HasNEONandIsFPRCVTStreamingSafe, HasFullFP16] in {
+let Predicates = [HasNEON, HasFullFP16] in {
 def : Pat<(f16 (sint_to_fp (i32 (sext_inreg (i32 (vector_extract
                 (v8i16 FPR128:$Rn), (i64 0))), i16)))),
           (SCVTFv1i16 (f16 (EXTRACT_SUBREG (v8i16 FPR128:$Rn), hsub)))>;
@@ -7673,7 +7536,7 @@ def : Pat<(f16 (uint_to_fp (i32 (and (i32 (vector_extract
           (UCVTFv1i16 (f16 (EXTRACT_SUBREG (v8i16 FPR128:$Rn), hsub)))>;
 }
 
-} // let Predicates = [HasNEONandIsFPRCVTStreamingSafe]
+} // let Predicates = [HasNEON]
 
 // If an integer is about to be converted to a floating point value,
 // just load it on the floating point unit.
@@ -7698,7 +7561,7 @@ multiclass UIntToFPROLoadPat<ValueType DstTy, ValueType SrcTy,
                                  sub))>;
 }
 
-let Predicates = [HasNEONandIsFPRCVTStreamingSafe, HasFullFP16] in {
+let Predicates = [HasNEON, HasFullFP16] in {
 defm : UIntToFPROLoadPat<f16, i32, zextloadi8,
                          UCVTFv1i16, ro8, LDRBroW, LDRBroX, bsub>;
 def : Pat <(f16 (uint_to_fp (i32
@@ -7711,7 +7574,7 @@ def : Pat <(f16 (uint_to_fp (i32
                           (LDURBi GPR64sp:$Rn, simm9:$offset), bsub))>;
 }
 
-let Predicates = [HasNEONandIsFPRCVTStreamingSafe] in {
+let Predicates = [HasNEON] in {
 defm : UIntToFPROLoadPat<f32, i32, zextloadi8,
                          UCVTFv1i32, ro8, LDRBroW, LDRBroX, bsub>;
 def : Pat <(f32 (uint_to_fp (i32
@@ -7776,7 +7639,7 @@ def : Pat <(f64 (uint_to_fp (i32
 // 64-bits -> double are handled in target specific dag combine:
 // performIntToFpCombine.
 
-} // let Predicates = [HasNEONandIsFPRCVTStreamingSafe]
+} // let Predicates = [HasNEON]
 
 //===----------------------------------------------------------------------===//
 // Advanced SIMD three different-sized vector instructions.
@@ -12464,4 +12327,3 @@ let Predicates = [HasCFLT] in {
 
 include "AArch64InstrAtomics.td"
 include "AArch64SVEInstrInfo.td"
-include "AArch64SMEInstrInfo.td"

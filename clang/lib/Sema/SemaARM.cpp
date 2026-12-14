@@ -469,20 +469,6 @@ static QualType getNeonEltType(NeonTypeFlags Flags, ASTContext &Context,
   llvm_unreachable("Invalid NeonTypeFlag!");
 }
 
-enum ArmSMEState : unsigned {
-  ArmNoState = 0,
-
-  ArmInZA = 0b01,
-  ArmOutZA = 0b10,
-  ArmInOutZA = 0b11,
-  ArmZAMask = 0b11,
-
-  ArmInZT0 = 0b01 << 2,
-  ArmOutZT0 = 0b10 << 2,
-  ArmInOutZT0 = 0b11 << 2,
-  ArmZT0Mask = 0b11 << 2
-};
-
 bool SemaARM::CheckImmediateArg(CallExpr *TheCall, unsigned CheckTy,
                                 unsigned ArgIdx, unsigned EltBitWidth,
                                 unsigned ContainerBitWidth) {
@@ -742,61 +728,6 @@ static bool checkArmStreamingBuiltin(Sema &S, CallExpr *TheCall,
     return false;
 
   return true;
-}
-
-static ArmSMEState getSMEState(unsigned BuiltinID) {
-  switch (BuiltinID) {
-  default:
-    return ArmNoState;
-#define GET_SME_BUILTIN_GET_STATE
-#include "clang/Basic/arm_sme_builtins_za_state.inc"
-#undef GET_SME_BUILTIN_GET_STATE
-  }
-}
-
-bool SemaARM::CheckSMEBuiltinFunctionCall(unsigned BuiltinID,
-                                          CallExpr *TheCall) {
-  if (const FunctionDecl *FD =
-          SemaRef.getCurFunctionDecl(/*AllowLambda=*/true)) {
-    std::optional<ArmStreamingType> BuiltinType;
-
-    switch (BuiltinID) {
-#define GET_SME_STREAMING_ATTRS
-#include "clang/Basic/arm_sme_streaming_attrs.inc"
-#undef GET_SME_STREAMING_ATTRS
-    }
-
-    if (BuiltinType &&
-        checkArmStreamingBuiltin(SemaRef, TheCall, FD, *BuiltinType, BuiltinID))
-      return true;
-
-    if ((getSMEState(BuiltinID) & ArmZAMask) && !hasArmZAState(FD)) {
-      Diag(TheCall->getBeginLoc(),
-           diag::err_attribute_arm_za_builtin_no_za_state)
-          << TheCall->getSourceRange();
-      return true;
-    }
-
-    if ((getSMEState(BuiltinID) & ArmZT0Mask) && !hasArmZT0State(FD)) {
-      Diag(TheCall->getBeginLoc(),
-           diag::err_attribute_arm_zt0_builtin_no_zt0_state)
-          << TheCall->getSourceRange();
-      return true;
-    }
-  }
-
-  // Range check SME intrinsics that take immediate values.
-  SmallVector<std::tuple<int, int, int>, 3> ImmChecks;
-
-  switch (BuiltinID) {
-  default:
-    return false;
-#define GET_SME_IMMEDIATE_CHECK
-#include "clang/Basic/arm_sme_sema_rangechecks.inc"
-#undef GET_SME_IMMEDIATE_CHECK
-  }
-
-  return PerformSVEImmChecks(TheCall, ImmChecks);
 }
 
 bool SemaARM::CheckSVEBuiltinFunctionCall(unsigned BuiltinID,
@@ -1150,9 +1081,6 @@ bool SemaARM::CheckAArch64BuiltinFunctionCall(const TargetInfo &TI,
   if (CheckSVEBuiltinFunctionCall(BuiltinID, TheCall))
     return true;
 
-  if (CheckSMEBuiltinFunctionCall(BuiltinID, TheCall))
-    return true;
-
   if (BuiltinID == AArch64::BI__arm_set_fpm_lscale)
     return checkFPMScaleIfConstant(SemaRef, TheCall, 1, 0, 127);
 
@@ -1186,11 +1114,6 @@ bool SemaARM::SveAliasValid(unsigned BuiltinID, StringRef AliasName) {
          BuiltinID <= AArch64::LastSVEBuiltin;
 }
 
-bool SemaARM::SmeAliasValid(unsigned BuiltinID, StringRef AliasName) {
-  return BuiltinID >= AArch64::FirstSMEBuiltin &&
-         BuiltinID <= AArch64::LastSMEBuiltin;
-}
-
 void SemaARM::handleBuiltinAliasAttr(Decl *D, const ParsedAttr &AL) {
   ASTContext &Context = getASTContext();
   if (!AL.isArgIdent(0)) {
@@ -1204,8 +1127,7 @@ void SemaARM::handleBuiltinAliasAttr(Decl *D, const ParsedAttr &AL) {
   StringRef AliasName = cast<FunctionDecl>(D)->getIdentifier()->getName();
 
   if (!Context.getTargetInfo().getTriple().isAArch64() ||
-      (!SveAliasValid(BuiltinID, AliasName) &&
-       !SmeAliasValid(BuiltinID, AliasName))) {
+      !SveAliasValid(BuiltinID, AliasName)) {
     Diag(AL.getLoc(), diag::err_attribute_arm_builtin_alias);
     return;
   }

@@ -71,16 +71,13 @@ LLVMInitializeAArch64Target() {
   initializeAArch64PTrueCoalescingLegacyPass(PR);
   initializeAArch64SIMDInstrOptLegacyPass(PR);
   initializeAArch64PointerAuthLegacyPass(PR);
-  initializeAArch64PostCoalescerLegacyPass(PR);
   initializeAArch64PromoteConstantPass(PR);
   initializeAArch64RedundantCopyEliminationLegacyPass(PR);
   initializeAArch64RedundantCondBranchLegacyPass(PR);
   initializeAArch64StorePairSuppressPass(PR);
   initializeFalkorHWPFFixPass(PR);
   initializeFalkorMarkStridedAccessesLegacyPass(PR);
-  initializeMachineSMEABIPass(PR);
   initializeAArch64SRLTDefineSuperRegsLegacyPass(PR);
-  initializeSMEPeepholeOptPass(PR);
   initializeAArch64SpeculationHardeningPass(PR);
   initializeAArch64SLSHardeningLegacyPass(PR);
   initializeAArch64LowerHomogeneousPrologEpilogLegacyPass(PR);
@@ -221,10 +218,6 @@ AArch64TargetMachine::getSubtargetImpl(const Function &F) const {
   StringRef FS = FSAttr.isValid() ? FSAttr.getValueAsString() : TargetFS;
   bool HasMinSize = F.hasMinSize();
 
-  bool IsStreaming = F.hasFnAttribute("aarch64_pstate_sm_enabled") ||
-                     F.hasFnAttribute("aarch64_pstate_sm_body");
-  bool IsStreamingCompatible = F.hasFnAttribute("aarch64_pstate_sm_compatible");
-
   unsigned MinSVEVectorSize = 0;
   unsigned MaxSVEVectorSize = 0;
   if (F.hasFnAttribute(Attribute::VScaleRange)) {
@@ -253,10 +246,6 @@ AArch64TargetMachine::getSubtargetImpl(const Function &F) const {
   Key += utostr(MinSVEVectorSize);
   Key += "SVEMax";
   Key += utostr(MaxSVEVectorSize);
-  Key += "IsStreaming=";
-  Key += utostr(IsStreaming);
-  Key += "IsStreamingCompatible=";
-  Key += utostr(IsStreamingCompatible);
   Key += CPU;
   Key += TuneCPU;
   Key += FS;
@@ -265,34 +254,16 @@ AArch64TargetMachine::getSubtargetImpl(const Function &F) const {
 
   auto &I = SubtargetMap[Key];
   if (!I) {
-    I = std::make_unique<AArch64Subtarget>(
-        TargetTriple, CPU, TuneCPU, FS, *this, MinSVEVectorSize,
-        MaxSVEVectorSize, IsStreaming, IsStreamingCompatible, HasMinSize);
+    I = std::make_unique<AArch64Subtarget>(TargetTriple, CPU, TuneCPU, FS,
+                                           *this, MinSVEVectorSize,
+                                           MaxSVEVectorSize, HasMinSize);
   }
-
-  if (IsStreaming && !I->hasSME())
-    reportFatalUsageError("streaming SVE functions require SME");
 
   if (Concurrent)
     return I.get();
   LastSubtargetAttrs = FnAttrs;
   LastSubtarget = I.get();
   return LastSubtarget;
-}
-
-// Encourage placing FORM_TRANSPOSED_REG immediately before the instruction that
-// uses/consumes it. This ensures its def has a short live range, which means
-// we're more likely to allocate registers its operands first (which works best
-// for the hints in AArch64RegisterInfo::getRegAllocationHints).
-static bool scheduleFormTransposedTupleAdjacentToUsers(
-    const TargetInstrInfo &TII, const TargetSubtargetInfo &TSI,
-    const MachineInstr *FirstMI, const MachineInstr &SecondMI,
-    const SDep *Dep) {
-  if (isNonDataDep(Dep))
-    return false;
-  return !FirstMI ||
-         FirstMI->getOpcode() == AArch64::FORM_TRANSPOSED_REG_TUPLE_X2_PSEUDO ||
-         FirstMI->getOpcode() == AArch64::FORM_TRANSPOSED_REG_TUPLE_X4_PSEUDO;
 }
 
 ScheduleDAGInstrs *
@@ -303,9 +274,6 @@ AArch64TargetMachine::createMachineScheduler(MachineSchedContext *C) const {
   DAG->addMutation(createStoreClusterDAGMutation(DAG->TII));
   if (ST.hasFusion())
     DAG->addMutation(createAArch64MacroFusionDAGMutation());
-  if (ST.hasSME() && ST.isStreaming())
-    DAG->addMutation(createMacroFusionDAGMutation(
-        scheduleFormTransposedTupleAdjacentToUsers));
   return DAG;
 }
 
@@ -361,7 +329,6 @@ public:
   void addPreEmitPass() override;
   void addPostBBSections() override;
   void addPreEmitPass2() override;
-  bool addRegAssignAndRewriteOptimized() override;
 };
 
 } // end anonymous namespace
@@ -482,12 +449,6 @@ bool AArch64PassConfig::addInstSelector() {
 }
 
 void AArch64PassConfig::addMachineSSAOptimization() {
-  if (TM->getOptLevel() != CodeGenOptLevel::None)
-    addPass(createMachineSMEABIPass(TM->getOptLevel()));
-
-  if (TM->getOptLevel() != CodeGenOptLevel::None)
-    addPass(createSMEPeepholeOptPass());
-
   // Run default MachineSSAOptimization first.
   TargetPassConfig::addMachineSSAOptimization();
 
@@ -509,9 +470,6 @@ bool AArch64PassConfig::addILPOpts() {
 }
 
 void AArch64PassConfig::addPreRegAlloc() {
-  if (TM->getOptLevel() == CodeGenOptLevel::None)
-    addPass(createMachineSMEABIPass(CodeGenOptLevel::None));
-
   // Change dead register definitions to refer to the zero register.
   if (TM->getOptLevel() != CodeGenOptLevel::None)
     addPass(createAArch64DeadRegisterDefinitions());
@@ -601,11 +559,6 @@ void AArch64PassConfig::addPreEmitPass2() {
   // usage collector and the machine outliner (see the lowering pass).
   if (BackendOpts.HomogeneousPrologEpilog)
     addPass(createAArch64DefineFrameHelpersPass());
-}
-
-bool AArch64PassConfig::addRegAssignAndRewriteOptimized() {
-  addPass(createAArch64PostCoalescerPass());
-  return TargetPassConfig::addRegAssignAndRewriteOptimized();
 }
 
 MachineFunctionInfo *AArch64TargetMachine::createMachineFunctionInfo(

@@ -160,8 +160,6 @@ generate ${generated}/clang/lib/Headers/arm_vector_types.h FROM clang/include/cl
     TOOL clang-tblgen RUN -gen-arm-vector-type ${td_clang_lib_headers} ${td_out}
 generate ${generated}/clang/lib/Headers/arm_bf16.h FROM clang/include/clang/Basic/arm_bf16.td DEPFILE $out.d TOOL
     clang-tblgen RUN -gen-arm-bf16 ${td_clang_lib_headers} ${td_out}
-generate ${generated}/clang/lib/Headers/arm_sme.h FROM clang/include/clang/Basic/arm_sme.td DEPFILE $out.d TOOL
-    clang-tblgen RUN -gen-arm-sme-header ${td_clang_lib_headers} ${td_out}
 generate ${generated}/clang/lib/Headers/arm_sve.h FROM clang/include/clang/Basic/arm_sve.td DEPFILE $out.d TOOL
     clang-tblgen RUN -gen-arm-sve-header ${td_clang_lib_headers} ${td_out}
 generate ${generated}/clang/include/clang/Serialization/AttrPCHWrite.inc FROM clang/include/clang/Basic/Attr.td
@@ -345,19 +343,6 @@ generate ${generated}/clang/include/clang/Basic/arm_sve_builtins.inc FROM clang/
     DEPFILE $out.d TOOL clang-tblgen RUN -gen-arm-sve-builtins ${td_clang_basic} ${td_out}
 generate ${generated}/clang/include/clang/Basic/arm_sve_builtin_cg.inc FROM clang/include/clang/Basic/arm_sve.td
     DEPFILE $out.d TOOL clang-tblgen RUN -gen-arm-sve-builtin-codegen ${td_clang_basic} ${td_out}
-generate ${generated}/clang/include/clang/Basic/arm_sme_streaming_attrs.inc FROM
-    clang/include/clang/Basic/arm_sme.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-arm-sme-streaming-attrs
-    ${td_clang_basic} ${td_out}
-generate ${generated}/clang/include/clang/Basic/arm_sme_sema_rangechecks.inc FROM
-    clang/include/clang/Basic/arm_sme.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-arm-sme-sema-rangechecks
-    ${td_clang_basic} ${td_out}
-generate ${generated}/clang/include/clang/Basic/arm_sme_builtins_za_state.inc FROM
-    clang/include/clang/Basic/arm_sme.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-arm-sme-builtin-za-state
-    ${td_clang_basic} ${td_out}
-generate ${generated}/clang/include/clang/Basic/arm_sme_builtins.inc FROM clang/include/clang/Basic/arm_sme.td
-    DEPFILE $out.d TOOL clang-tblgen RUN -gen-arm-sme-builtins ${td_clang_basic} ${td_out}
-generate ${generated}/clang/include/clang/Basic/arm_sme_builtin_cg.inc FROM clang/include/clang/Basic/arm_sme.td
-    DEPFILE $out.d TOOL clang-tblgen RUN -gen-arm-sme-builtin-codegen ${td_clang_basic} ${td_out}
 generate ${generated}/clang/include/clang/Basic/arm_neon.inc FROM clang/include/clang/Basic/arm_neon.td DEPFILE
     $out.d TOOL clang-tblgen RUN -gen-arm-neon-sema ${td_clang_basic} ${td_out}
 generate ${generated}/clang/include/clang/Basic/arm_immcheck_types.inc FROM clang/include/clang/Basic/arm_sve.td
@@ -446,10 +431,8 @@ objects clang_tables ${generated}/clang/include/clang/AST/ AbstractBasicReader.i
     DiagnosticParseEnums.inc DiagnosticParseInterface.inc DiagnosticParseKinds.inc DiagnosticSemaCompatIDs.inc
     DiagnosticSemaEnums.inc DiagnosticSemaInterface.inc DiagnosticSemaKinds.inc DiagnosticSerializationCompatIDs.inc
     DiagnosticSerializationEnums.inc DiagnosticSerializationInterface.inc DiagnosticSerializationKinds.inc
-    RegularKeywordAttrInfo.inc arm_fp16.inc arm_immcheck_types.inc arm_neon.inc arm_sme_builtin_cg.inc
-    arm_sme_builtins.inc arm_sme_builtins_za_state.inc arm_sme_sema_rangechecks.inc arm_sme_streaming_attrs.inc
-    arm_sve_builtin_cg.inc arm_sve_builtins.inc arm_sve_sema_rangechecks.inc arm_sve_streaming_attrs.inc
-    arm_sve_typeflags.inc ${generated}/clang/include/clang/Options/ Options.inc
+    RegularKeywordAttrInfo.inc arm_fp16.inc arm_immcheck_types.inc arm_neon.inc arm_sve_builtin_cg.inc
+    arm_sve_builtins.inc arm_sve_sema_rangechecks.inc arm_sve_streaming_attrs.inc arm_sve_typeflags.inc ${generated}/clang/include/clang/Options/ Options.inc
     ${generated}/clang/include/clang/Parse/ AttrParserStringSwitches.inc AttrSubMatchRulesParserStringSwitches.inc
     ${generated}/clang/include/clang/Sema/ AttrIsTypeDependent.inc AttrParsedAttrImpl.inc AttrParsedAttrKinds.inc
     AttrSpellingListIndex.inc AttrTemplateInstantiate.inc ${generated}/clang/include/clang/Serialization/

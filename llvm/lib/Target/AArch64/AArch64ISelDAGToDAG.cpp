@@ -76,9 +76,6 @@ public:
   template <signed Low, signed High, signed Scale>
   bool SelectRDVLImm(SDValue N, SDValue &Imm);
 
-  template <signed Low, signed High>
-  bool SelectRDSVLShiftImm(SDValue N, SDValue &Imm);
-
   bool SelectArithExtendedRegister(SDValue N, SDValue &Reg, SDValue &Shift);
   bool SelectArithUXTXRegister(SDValue N, SDValue &Reg, SDValue &Shift);
   bool SelectArithImmed(SDValue N, SDValue &Val, SDValue &Shift);
@@ -336,20 +333,6 @@ public:
     return false;
   }
 
-  template <unsigned BaseReg, unsigned Max>
-  bool ImmToReg(SDValue N, SDValue &Imm) {
-    if (auto *CI = dyn_cast<ConstantSDNode>(N)) {
-      uint64_t C = CI->getZExtValue();
-
-      if (C > Max)
-        return false;
-
-      Imm = CurDAG->getRegister(BaseReg + C, MVT::Other);
-      return true;
-    }
-    return false;
-  }
-
   /// Form sequences of consecutive 64/128-bit registers for use in NEON
   /// instructions making use of a vector-list (e.g. ldN, tbl). Vecs must have
   /// between 1 and 4 elements. If it contains a single element that is returned
@@ -397,19 +380,7 @@ public:
                                        bool HasPred = false);
   void SelectPExtPair(SDNode *N, unsigned Opc);
   void SelectWhilePair(SDNode *N, unsigned Opc);
-  void SelectCVTIntrinsic(SDNode *N, unsigned NumVecs, unsigned Opcode);
-  void SelectCVTIntrinsicFP8(SDNode *N, unsigned NumVecs, unsigned Opcode);
-  void SelectClamp(SDNode *N, unsigned NumVecs, unsigned Opcode);
-  void SelectUnaryMultiIntrinsic(SDNode *N, unsigned NumOutVecs,
-                                 bool IsTupleInput, unsigned Opc);
-  void SelectFrintFromVT(SDNode *N, unsigned NumVecs, unsigned Opcode);
 
-  template <unsigned MaxIdx, unsigned Scale>
-  void SelectMultiVectorMove(SDNode *N, unsigned NumVecs, unsigned BaseReg,
-                             unsigned Op);
-  void SelectMultiVectorMoveZ(SDNode *N, unsigned NumVecs,
-                              unsigned Op, unsigned MaxIdx, unsigned Scale,
-                              unsigned BaseReg = 0);
   /// SVE Reg+Imm addressing mode.
   template <int64_t Min, int64_t Max>
   bool SelectAddrModeIndexedSVE(SDNode *Root, SDValue N, SDValue &Base,
@@ -419,13 +390,6 @@ public:
   bool SelectSVERegRegAddrMode(SDValue N, SDValue &Base, SDValue &Offset) {
     return SelectSVERegRegAddrMode(N, Scale, Base, Offset);
   }
-
-  void SelectMultiVectorLutiLane(SDNode *Node, unsigned NumOutVecs,
-                                 unsigned Opc, uint32_t MaxImm);
-  void SelectMultiVectorLuti6LaneX4(SDNode *Node, unsigned NumIndexVecs);
-
-  void SelectMultiVectorLuti(SDNode *Node, unsigned NumOutVecs, unsigned Opc,
-                             unsigned NumInVecs);
 
   template <unsigned MaxIdx, unsigned Scale>
   bool SelectSMETileSlice(SDValue N, SDValue &Vector, SDValue &Offset) {
@@ -1224,21 +1188,6 @@ bool AArch64DAGToDAGISel::SelectRDVLImm(SDValue N, SDValue &Imm) {
       Imm = CurDAG->getSignedTargetConstant(RDVLImm, SDLoc(N), MVT::i32);
       return true;
     }
-  }
-
-  return false;
-}
-
-// Returns a suitable RDSVL multiplier from a left shift.
-template <signed Low, signed High>
-bool AArch64DAGToDAGISel::SelectRDSVLShiftImm(SDValue N, SDValue &Imm) {
-  if (!isa<ConstantSDNode>(N))
-    return false;
-
-  int64_t MulImm = 1LL << cast<ConstantSDNode>(N)->getSExtValue();
-  if (MulImm >= Low && MulImm <= High) {
-    Imm = CurDAG->getSignedTargetConstant(MulImm, SDLoc(N), MVT::i32);
-    return true;
   }
 
   return false;
@@ -2287,42 +2236,6 @@ void AArch64DAGToDAGISel::SelectWhilePair(SDNode *N, unsigned Opc) {
   CurDAG->RemoveDeadNode(N);
 }
 
-void AArch64DAGToDAGISel::SelectCVTIntrinsic(SDNode *N, unsigned NumVecs,
-                                             unsigned Opcode) {
-  EVT VT = N->getValueType(0);
-  SmallVector<SDValue, 4> Regs(N->ops().slice(1, NumVecs));
-  SDValue Ops = createZTuple(Regs);
-  SDLoc DL(N);
-  SDNode *Intrinsic = CurDAG->getMachineNode(Opcode, DL, MVT::Untyped, Ops);
-  SDValue SuperReg = SDValue(Intrinsic, 0);
-  for (unsigned i = 0; i < NumVecs; ++i)
-    ReplaceUses(SDValue(N, i), CurDAG->getTargetExtractSubreg(
-                                   AArch64::zsub0 + i, DL, VT, SuperReg));
-
-  CurDAG->RemoveDeadNode(N);
-}
-
-void AArch64DAGToDAGISel::SelectCVTIntrinsicFP8(SDNode *N, unsigned NumVecs,
-                                                unsigned Opcode) {
-  SDLoc DL(N);
-  EVT VT = N->getValueType(0);
-  SmallVector<SDValue, 4> Ops(N->op_begin() + 2, N->op_end());
-  Ops.push_back(/*Chain*/ N->getOperand(0));
-
-  SDNode *Instruction =
-      CurDAG->getMachineNode(Opcode, DL, {MVT::Untyped, MVT::Other}, Ops);
-  SDValue SuperReg = SDValue(Instruction, 0);
-
-  for (unsigned i = 0; i < NumVecs; ++i)
-    ReplaceUses(SDValue(N, i), CurDAG->getTargetExtractSubreg(
-                                   AArch64::zsub0 + i, DL, VT, SuperReg));
-
-  // Copy chain
-  unsigned ChainIdx = NumVecs;
-  ReplaceUses(SDValue(N, ChainIdx), SDValue(Instruction, 1));
-  CurDAG->RemoveDeadNode(N);
-}
-
 void AArch64DAGToDAGISel::SelectDestructiveMultiIntrinsic(SDNode *N,
                                                           unsigned NumVecs,
                                                           bool IsZmMulti,
@@ -2427,260 +2340,6 @@ void AArch64DAGToDAGISel::SelectContiguousMultiVectorLoad(SDNode *N,
   // Copy chain
   unsigned ChainIdx = NumVecs;
   ReplaceUses(SDValue(N, ChainIdx), SDValue(Load, 1));
-  CurDAG->RemoveDeadNode(N);
-}
-
-void AArch64DAGToDAGISel::SelectFrintFromVT(SDNode *N, unsigned NumVecs,
-                                            unsigned Opcode) {
-  if (N->getValueType(0) != MVT::nxv4f32)
-    return;
-  SelectUnaryMultiIntrinsic(N, NumVecs, true, Opcode);
-}
-
-void AArch64DAGToDAGISel::SelectMultiVectorLutiLane(SDNode *Node,
-                                                    unsigned NumOutVecs,
-                                                    unsigned Opc,
-                                                    uint32_t MaxImm) {
-  if (ConstantSDNode *Imm = dyn_cast<ConstantSDNode>(Node->getOperand(4)))
-    if (Imm->getZExtValue() > MaxImm)
-      return;
-
-  SDValue ZtValue;
-  if (!ImmToReg<AArch64::ZT0, 0>(Node->getOperand(2), ZtValue))
-    return;
-
-  SDValue Chain = Node->getOperand(0);
-  SDValue Ops[] = {ZtValue, Node->getOperand(3), Node->getOperand(4), Chain};
-  SDLoc DL(Node);
-  EVT VT = Node->getValueType(0);
-
-  SDNode *Instruction =
-      CurDAG->getMachineNode(Opc, DL, {MVT::Untyped, MVT::Other}, Ops);
-  SDValue SuperReg = SDValue(Instruction, 0);
-
-  for (unsigned I = 0; I < NumOutVecs; ++I)
-    ReplaceUses(SDValue(Node, I), CurDAG->getTargetExtractSubreg(
-                                      AArch64::zsub0 + I, DL, VT, SuperReg));
-
-  // Copy chain
-  unsigned ChainIdx = NumOutVecs;
-  ReplaceUses(SDValue(Node, ChainIdx), SDValue(Instruction, 1));
-  CurDAG->RemoveDeadNode(Node);
-}
-
-void AArch64DAGToDAGISel::SelectMultiVectorLuti6LaneX4(SDNode *Node,
-                                                       unsigned NumIndexVecs) {
-  assert((NumIndexVecs == 2 || NumIndexVecs == 3) &&
-         "unexpected number of index vectors");
-
-  constexpr unsigned FirstIndexOp = 3;
-  unsigned ImmOp = FirstIndexOp + NumIndexVecs;
-  auto *Imm = dyn_cast<ConstantSDNode>(Node->getOperand(ImmOp));
-  if (!Imm || Imm->getZExtValue() > 1)
-    return;
-
-  // The luti6 instruction always takes a 2-register Zm index tuple. The x3
-  // ACLE form provides three index vectors, so the lane selects which adjacent
-  // pair to use before forming Zm (op 3/4 or op 4/5, with op6 as imm)
-  unsigned Lane = Imm->getZExtValue();
-  unsigned IndexOp = FirstIndexOp;
-  if (NumIndexVecs == 3)
-    IndexOp += Lane;
-
-  SDValue TableTuple = createZTuple({Node->getOperand(1), Node->getOperand(2)});
-  SDValue IndexTuple =
-      createZTuple({Node->getOperand(IndexOp), Node->getOperand(IndexOp + 1)});
-  SDValue Ops[] = {TableTuple, IndexTuple, Node->getOperand(ImmOp)};
-
-  SDLoc DL(Node);
-  EVT VT = Node->getValueType(0);
-  SDNode *Instruction =
-      CurDAG->getMachineNode(AArch64::LUTI6_4Z2Z2ZI, DL, MVT::Untyped, Ops);
-  SDValue SuperReg = SDValue(Instruction, 0);
-
-  for (unsigned I = 0; I < 4; ++I)
-    ReplaceUses(SDValue(Node, I), CurDAG->getTargetExtractSubreg(
-                                      AArch64::zsub0 + I, DL, VT, SuperReg));
-
-  CurDAG->RemoveDeadNode(Node);
-}
-
-void AArch64DAGToDAGISel::SelectMultiVectorLuti(SDNode *Node,
-                                                unsigned NumOutVecs,
-                                                unsigned Opc,
-                                                unsigned NumInVecs) {
-  assert((NumInVecs == 2 || NumInVecs == 3) &&
-         "unexpected number of input vectors");
-
-  SDValue ZtValue;
-  if (!ImmToReg<AArch64::ZT0, 0>(Node->getOperand(2), ZtValue))
-    return;
-
-  SmallVector<SDValue, 4> Regs(Node->ops().slice(3, NumInVecs));
-  SDValue ZTuple = NumInVecs == 3 ? createZTuple(Regs) : createZMulTuple(Regs);
-  SDValue Ops[] = {ZtValue, ZTuple, Node->getOperand(0)};
-
-  SDLoc DL(Node);
-  EVT VT = Node->getValueType(0);
-
-  SDNode *Instruction =
-      CurDAG->getMachineNode(Opc, DL, {MVT::Untyped, MVT::Other}, Ops);
-  SDValue SuperReg = SDValue(Instruction, 0);
-
-  for (unsigned I = 0; I < NumOutVecs; ++I)
-    ReplaceUses(SDValue(Node, I), CurDAG->getTargetExtractSubreg(
-                                      AArch64::zsub0 + I, DL, VT, SuperReg));
-
-  ReplaceUses(SDValue(Node, NumOutVecs), SDValue(Instruction, 1));
-  CurDAG->RemoveDeadNode(Node);
-}
-
-void AArch64DAGToDAGISel::SelectClamp(SDNode *N, unsigned NumVecs,
-                                      unsigned Op) {
-  SDLoc DL(N);
-  EVT VT = N->getValueType(0);
-
-  SmallVector<SDValue, 4> Regs(N->ops().slice(1, NumVecs));
-  SDValue Zd = createZMulTuple(Regs);
-  SDValue Zn = N->getOperand(1 + NumVecs);
-  SDValue Zm = N->getOperand(2 + NumVecs);
-
-  SDValue Ops[] = {Zd, Zn, Zm};
-
-  SDNode *Intrinsic = CurDAG->getMachineNode(Op, DL, MVT::Untyped, Ops);
-  SDValue SuperReg = SDValue(Intrinsic, 0);
-  for (unsigned i = 0; i < NumVecs; ++i)
-    ReplaceUses(SDValue(N, i), CurDAG->getTargetExtractSubreg(
-                                   AArch64::zsub0 + i, DL, VT, SuperReg));
-
-  CurDAG->RemoveDeadNode(N);
-}
-
-bool SelectSMETile(unsigned &BaseReg, unsigned TileNum) {
-  switch (BaseReg) {
-  default:
-    return false;
-  case AArch64::ZA:
-  case AArch64::ZAB0:
-    if (TileNum == 0)
-      break;
-    return false;
-  case AArch64::ZAH0:
-    if (TileNum <= 1)
-      break;
-    return false;
-  case AArch64::ZAS0:
-    if (TileNum <= 3)
-      break;
-    return false;
-  case AArch64::ZAD0:
-    if (TileNum <= 7)
-      break;
-    return false;
-  }
-
-  BaseReg += TileNum;
-  return true;
-}
-
-template <unsigned MaxIdx, unsigned Scale>
-void AArch64DAGToDAGISel::SelectMultiVectorMove(SDNode *N, unsigned NumVecs,
-                                                unsigned BaseReg, unsigned Op) {
-  unsigned TileNum = 0;
-  if (BaseReg != AArch64::ZA)
-    TileNum = N->getConstantOperandVal(2);
-
-  if (!SelectSMETile(BaseReg, TileNum))
-    return;
-
-  SDValue SliceBase, Base, Offset;
-  if (BaseReg == AArch64::ZA)
-    SliceBase = N->getOperand(2);
-  else
-    SliceBase = N->getOperand(3);
-
-  if (!SelectSMETileSlice(SliceBase, MaxIdx, Base, Offset, Scale))
-    return;
-
-  SDLoc DL(N);
-  SDValue SubReg = CurDAG->getRegister(BaseReg, MVT::Other);
-  SDValue Ops[] = {SubReg, Base, Offset, /*Chain*/ N->getOperand(0)};
-  SDNode *Mov = CurDAG->getMachineNode(Op, DL, {MVT::Untyped, MVT::Other}, Ops);
-
-  EVT VT = N->getValueType(0);
-  for (unsigned I = 0; I < NumVecs; ++I)
-    ReplaceUses(SDValue(N, I),
-                CurDAG->getTargetExtractSubreg(AArch64::zsub0 + I, DL, VT,
-                                               SDValue(Mov, 0)));
-  // Copy chain
-  unsigned ChainIdx = NumVecs;
-  ReplaceUses(SDValue(N, ChainIdx), SDValue(Mov, 1));
-  CurDAG->RemoveDeadNode(N);
-}
-
-void AArch64DAGToDAGISel::SelectMultiVectorMoveZ(SDNode *N, unsigned NumVecs,
-                                                 unsigned Op, unsigned MaxIdx,
-                                                 unsigned Scale, unsigned BaseReg) {
-  // Slice can be in different positions
-  // The array to vector: llvm.aarch64.sme.readz.<h/v>.<sz>(slice)
-  // The tile to vector: llvm.aarch64.sme.readz.<h/v>.<sz>(tile, slice)
-  SDValue SliceBase = N->getOperand(2);
-  if (BaseReg != AArch64::ZA)
-    SliceBase = N->getOperand(3);
-
-  SDValue Base, Offset;
-  if (!SelectSMETileSlice(SliceBase, MaxIdx, Base, Offset, Scale))
-    return;
-  // The correct Za tile number is computed in Machine Instruction
-  // See EmitZAInstr
-  // DAG cannot select Za tile as an output register with ZReg
-  SDLoc DL(N);
-  SmallVector<SDValue, 6> Ops;
-  if (BaseReg != AArch64::ZA )
-    Ops.push_back(N->getOperand(2));
-  Ops.push_back(Base);
-  Ops.push_back(Offset);
-  Ops.push_back(N->getOperand(0)); //Chain
-  SDNode *Mov = CurDAG->getMachineNode(Op, DL, {MVT::Untyped, MVT::Other}, Ops);
-
-  EVT VT = N->getValueType(0);
-  for (unsigned I = 0; I < NumVecs; ++I)
-    ReplaceUses(SDValue(N, I),
-                CurDAG->getTargetExtractSubreg(AArch64::zsub0 + I, DL, VT,
-                                               SDValue(Mov, 0)));
-
-  // Copy chain
-  unsigned ChainIdx = NumVecs;
-  ReplaceUses(SDValue(N, ChainIdx), SDValue(Mov, 1));
-  CurDAG->RemoveDeadNode(N);
-}
-
-void AArch64DAGToDAGISel::SelectUnaryMultiIntrinsic(SDNode *N,
-                                                    unsigned NumOutVecs,
-                                                    bool IsTupleInput,
-                                                    unsigned Opc) {
-  SDLoc DL(N);
-  EVT VT = N->getValueType(0);
-  unsigned NumInVecs = N->getNumOperands() - 1;
-
-  SmallVector<SDValue, 6> Ops;
-  if (IsTupleInput) {
-    assert((NumInVecs == 2 || NumInVecs == 4) &&
-           "Don't know how to handle multi-register input!");
-    SmallVector<SDValue, 4> Regs(N->ops().slice(1, NumInVecs));
-    Ops.push_back(createZMulTuple(Regs));
-  } else {
-    // All intrinsic nodes have the ID as the first operand, hence the "1 + I".
-    for (unsigned I = 0; I < NumInVecs; I++)
-      Ops.push_back(N->getOperand(1 + I));
-  }
-
-  SDNode *Res = CurDAG->getMachineNode(Opc, DL, MVT::Untyped, Ops);
-  SDValue SuperReg = SDValue(Res, 0);
-
-  for (unsigned I = 0; I < NumOutVecs; I++)
-    ReplaceUses(SDValue(N, I), CurDAG->getTargetExtractSubreg(
-                                   AArch64::zsub0 + I, DL, VT, SuperReg));
   CurDAG->RemoveDeadNode(N);
 }
 
@@ -4918,9 +4577,7 @@ bool AArch64DAGToDAGISel::trySelectXAR(SDNode *N) {
   //   N1 = SRL_PRED true, V, splat(imm)  --> rotr amount
   //   N0 = SHL_PRED true, V, splat(bits-imm)
   //   V = (xor x, y)
-  if (VT.isScalableVector() &&
-      (Subtarget->hasSVE2() ||
-       (Subtarget->hasSME() && Subtarget->isStreaming()))) {
+  if (VT.isScalableVector() && Subtarget->hasSVE2()) {
     if (N0.getOpcode() != AArch64ISD::SHL_PRED ||
         N1.getOpcode() != AArch64ISD::SRL_PRED)
       std::swap(N0, N1);
@@ -5615,10 +5272,7 @@ void AArch64DAGToDAGISel::Select(SDNode *Node) {
     }
     case Intrinsic::aarch64_sve_ld1_pn_x2: {
       if (VT == MVT::nxv16i8) {
-        if (Subtarget->hasSME2() && Subtarget->isStreaming())
-          SelectContiguousMultiVectorLoad(
-              Node, 2, 0, AArch64::LD1B_2Z_IMM_PSEUDO, AArch64::LD1B_2Z_PSEUDO);
-        else if (Subtarget->hasSVE2p1())
+        if (Subtarget->hasSVE2p1())
           SelectContiguousMultiVectorLoad(Node, 2, 0, AArch64::LD1B_2Z_IMM,
                                           AArch64::LD1B_2Z);
         else
@@ -5626,30 +5280,21 @@ void AArch64DAGToDAGISel::Select(SDNode *Node) {
         return;
       } else if (VT == MVT::nxv8i16 || VT == MVT::nxv8f16 ||
                  VT == MVT::nxv8bf16) {
-        if (Subtarget->hasSME2() && Subtarget->isStreaming())
-          SelectContiguousMultiVectorLoad(
-              Node, 2, 1, AArch64::LD1H_2Z_IMM_PSEUDO, AArch64::LD1H_2Z_PSEUDO);
-        else if (Subtarget->hasSVE2p1())
+        if (Subtarget->hasSVE2p1())
           SelectContiguousMultiVectorLoad(Node, 2, 1, AArch64::LD1H_2Z_IMM,
                                           AArch64::LD1H_2Z);
         else
           break;
         return;
       } else if (VT == MVT::nxv4i32 || VT == MVT::nxv4f32) {
-        if (Subtarget->hasSME2() && Subtarget->isStreaming())
-          SelectContiguousMultiVectorLoad(
-              Node, 2, 2, AArch64::LD1W_2Z_IMM_PSEUDO, AArch64::LD1W_2Z_PSEUDO);
-        else if (Subtarget->hasSVE2p1())
+        if (Subtarget->hasSVE2p1())
           SelectContiguousMultiVectorLoad(Node, 2, 2, AArch64::LD1W_2Z_IMM,
                                           AArch64::LD1W_2Z);
         else
           break;
         return;
       } else if (VT == MVT::nxv2i64 || VT == MVT::nxv2f64) {
-        if (Subtarget->hasSME2() && Subtarget->isStreaming())
-          SelectContiguousMultiVectorLoad(
-              Node, 2, 3, AArch64::LD1D_2Z_IMM_PSEUDO, AArch64::LD1D_2Z_PSEUDO);
-        else if (Subtarget->hasSVE2p1())
+        if (Subtarget->hasSVE2p1())
           SelectContiguousMultiVectorLoad(Node, 2, 3, AArch64::LD1D_2Z_IMM,
                                           AArch64::LD1D_2Z);
         else
@@ -5660,10 +5305,7 @@ void AArch64DAGToDAGISel::Select(SDNode *Node) {
     }
     case Intrinsic::aarch64_sve_ld1_pn_x4: {
       if (VT == MVT::nxv16i8) {
-        if (Subtarget->hasSME2() && Subtarget->isStreaming())
-          SelectContiguousMultiVectorLoad(
-              Node, 4, 0, AArch64::LD1B_4Z_IMM_PSEUDO, AArch64::LD1B_4Z_PSEUDO);
-        else if (Subtarget->hasSVE2p1())
+        if (Subtarget->hasSVE2p1())
           SelectContiguousMultiVectorLoad(Node, 4, 0, AArch64::LD1B_4Z_IMM,
                                           AArch64::LD1B_4Z);
         else
@@ -5671,30 +5313,21 @@ void AArch64DAGToDAGISel::Select(SDNode *Node) {
         return;
       } else if (VT == MVT::nxv8i16 || VT == MVT::nxv8f16 ||
                  VT == MVT::nxv8bf16) {
-        if (Subtarget->hasSME2() && Subtarget->isStreaming())
-          SelectContiguousMultiVectorLoad(
-              Node, 4, 1, AArch64::LD1H_4Z_IMM_PSEUDO, AArch64::LD1H_4Z_PSEUDO);
-        else if (Subtarget->hasSVE2p1())
+        if (Subtarget->hasSVE2p1())
           SelectContiguousMultiVectorLoad(Node, 4, 1, AArch64::LD1H_4Z_IMM,
                                           AArch64::LD1H_4Z);
         else
           break;
         return;
       } else if (VT == MVT::nxv4i32 || VT == MVT::nxv4f32) {
-        if (Subtarget->hasSME2() && Subtarget->isStreaming())
-          SelectContiguousMultiVectorLoad(
-              Node, 4, 2, AArch64::LD1W_4Z_IMM_PSEUDO, AArch64::LD1W_4Z_PSEUDO);
-        else if (Subtarget->hasSVE2p1())
+        if (Subtarget->hasSVE2p1())
           SelectContiguousMultiVectorLoad(Node, 4, 2, AArch64::LD1W_4Z_IMM,
                                           AArch64::LD1W_4Z);
         else
           break;
         return;
       } else if (VT == MVT::nxv2i64 || VT == MVT::nxv2f64) {
-        if (Subtarget->hasSME2() && Subtarget->isStreaming())
-          SelectContiguousMultiVectorLoad(
-              Node, 4, 3, AArch64::LD1D_4Z_IMM_PSEUDO, AArch64::LD1D_4Z_PSEUDO);
-        else if (Subtarget->hasSVE2p1())
+        if (Subtarget->hasSVE2p1())
           SelectContiguousMultiVectorLoad(Node, 4, 3, AArch64::LD1D_4Z_IMM,
                                           AArch64::LD1D_4Z);
         else
@@ -5705,11 +5338,7 @@ void AArch64DAGToDAGISel::Select(SDNode *Node) {
     }
     case Intrinsic::aarch64_sve_ldnt1_pn_x2: {
       if (VT == MVT::nxv16i8) {
-        if (Subtarget->hasSME2() && Subtarget->isStreaming())
-          SelectContiguousMultiVectorLoad(Node, 2, 0,
-                                          AArch64::LDNT1B_2Z_IMM_PSEUDO,
-                                          AArch64::LDNT1B_2Z_PSEUDO);
-        else if (Subtarget->hasSVE2p1())
+        if (Subtarget->hasSVE2p1())
           SelectContiguousMultiVectorLoad(Node, 2, 0, AArch64::LDNT1B_2Z_IMM,
                                           AArch64::LDNT1B_2Z);
         else
@@ -5717,33 +5346,21 @@ void AArch64DAGToDAGISel::Select(SDNode *Node) {
         return;
       } else if (VT == MVT::nxv8i16 || VT == MVT::nxv8f16 ||
                  VT == MVT::nxv8bf16) {
-        if (Subtarget->hasSME2() && Subtarget->isStreaming())
-          SelectContiguousMultiVectorLoad(Node, 2, 1,
-                                          AArch64::LDNT1H_2Z_IMM_PSEUDO,
-                                          AArch64::LDNT1H_2Z_PSEUDO);
-        else if (Subtarget->hasSVE2p1())
+        if (Subtarget->hasSVE2p1())
           SelectContiguousMultiVectorLoad(Node, 2, 1, AArch64::LDNT1H_2Z_IMM,
                                           AArch64::LDNT1H_2Z);
         else
           break;
         return;
       } else if (VT == MVT::nxv4i32 || VT == MVT::nxv4f32) {
-        if (Subtarget->hasSME2() && Subtarget->isStreaming())
-          SelectContiguousMultiVectorLoad(Node, 2, 2,
-                                          AArch64::LDNT1W_2Z_IMM_PSEUDO,
-                                          AArch64::LDNT1W_2Z_PSEUDO);
-        else if (Subtarget->hasSVE2p1())
+        if (Subtarget->hasSVE2p1())
           SelectContiguousMultiVectorLoad(Node, 2, 2, AArch64::LDNT1W_2Z_IMM,
                                           AArch64::LDNT1W_2Z);
         else
           break;
         return;
       } else if (VT == MVT::nxv2i64 || VT == MVT::nxv2f64) {
-        if (Subtarget->hasSME2() && Subtarget->isStreaming())
-          SelectContiguousMultiVectorLoad(Node, 2, 3,
-                                          AArch64::LDNT1D_2Z_IMM_PSEUDO,
-                                          AArch64::LDNT1D_2Z_PSEUDO);
-        else if (Subtarget->hasSVE2p1())
+        if (Subtarget->hasSVE2p1())
           SelectContiguousMultiVectorLoad(Node, 2, 3, AArch64::LDNT1D_2Z_IMM,
                                           AArch64::LDNT1D_2Z);
         else
@@ -5754,11 +5371,7 @@ void AArch64DAGToDAGISel::Select(SDNode *Node) {
     }
     case Intrinsic::aarch64_sve_ldnt1_pn_x4: {
       if (VT == MVT::nxv16i8) {
-        if (Subtarget->hasSME2() && Subtarget->isStreaming())
-          SelectContiguousMultiVectorLoad(Node, 4, 0,
-                                          AArch64::LDNT1B_4Z_IMM_PSEUDO,
-                                          AArch64::LDNT1B_4Z_PSEUDO);
-        else if (Subtarget->hasSVE2p1())
+        if (Subtarget->hasSVE2p1())
           SelectContiguousMultiVectorLoad(Node, 4, 0, AArch64::LDNT1B_4Z_IMM,
                                           AArch64::LDNT1B_4Z);
         else
@@ -5766,33 +5379,21 @@ void AArch64DAGToDAGISel::Select(SDNode *Node) {
         return;
       } else if (VT == MVT::nxv8i16 || VT == MVT::nxv8f16 ||
                  VT == MVT::nxv8bf16) {
-        if (Subtarget->hasSME2() && Subtarget->isStreaming())
-          SelectContiguousMultiVectorLoad(Node, 4, 1,
-                                          AArch64::LDNT1H_4Z_IMM_PSEUDO,
-                                          AArch64::LDNT1H_4Z_PSEUDO);
-        else if (Subtarget->hasSVE2p1())
+        if (Subtarget->hasSVE2p1())
           SelectContiguousMultiVectorLoad(Node, 4, 1, AArch64::LDNT1H_4Z_IMM,
                                           AArch64::LDNT1H_4Z);
         else
           break;
         return;
       } else if (VT == MVT::nxv4i32 || VT == MVT::nxv4f32) {
-        if (Subtarget->hasSME2() && Subtarget->isStreaming())
-          SelectContiguousMultiVectorLoad(Node, 4, 2,
-                                          AArch64::LDNT1W_4Z_IMM_PSEUDO,
-                                          AArch64::LDNT1W_4Z_PSEUDO);
-        else if (Subtarget->hasSVE2p1())
+        if (Subtarget->hasSVE2p1())
           SelectContiguousMultiVectorLoad(Node, 4, 2, AArch64::LDNT1W_4Z_IMM,
                                           AArch64::LDNT1W_4Z);
         else
           break;
         return;
       } else if (VT == MVT::nxv2i64 || VT == MVT::nxv2f64) {
-        if (Subtarget->hasSME2() && Subtarget->isStreaming())
-          SelectContiguousMultiVectorLoad(Node, 4, 3,
-                                          AArch64::LDNT1D_4Z_IMM_PSEUDO,
-                                          AArch64::LDNT1D_4Z_PSEUDO);
-        else if (Subtarget->hasSVE2p1())
+        if (Subtarget->hasSVE2p1())
           SelectContiguousMultiVectorLoad(Node, 4, 3, AArch64::LDNT1D_4Z_IMM,
                                           AArch64::LDNT1D_4Z);
         else
@@ -5843,178 +5444,6 @@ void AArch64DAGToDAGISel::Select(SDNode *Node) {
       }
       break;
     }
-    case Intrinsic::aarch64_sme_read_hor_vg2: {
-      if (VT == MVT::nxv16i8) {
-        SelectMultiVectorMove<14, 2>(Node, 2, AArch64::ZAB0,
-                                     AArch64::MOVA_2ZMXI_H_B);
-        return;
-      } else if (VT == MVT::nxv8i16 || VT == MVT::nxv8f16 ||
-                 VT == MVT::nxv8bf16) {
-        SelectMultiVectorMove<6, 2>(Node, 2, AArch64::ZAH0,
-                                    AArch64::MOVA_2ZMXI_H_H);
-        return;
-      } else if (VT == MVT::nxv4i32 || VT == MVT::nxv4f32) {
-        SelectMultiVectorMove<2, 2>(Node, 2, AArch64::ZAS0,
-                                    AArch64::MOVA_2ZMXI_H_S);
-        return;
-      } else if (VT == MVT::nxv2i64 || VT == MVT::nxv2f64) {
-        SelectMultiVectorMove<0, 2>(Node, 2, AArch64::ZAD0,
-                                    AArch64::MOVA_2ZMXI_H_D);
-        return;
-      }
-      break;
-    }
-    case Intrinsic::aarch64_sme_read_ver_vg2: {
-      if (VT == MVT::nxv16i8) {
-        SelectMultiVectorMove<14, 2>(Node, 2, AArch64::ZAB0,
-                                     AArch64::MOVA_2ZMXI_V_B);
-        return;
-      } else if (VT == MVT::nxv8i16 || VT == MVT::nxv8f16 ||
-                 VT == MVT::nxv8bf16) {
-        SelectMultiVectorMove<6, 2>(Node, 2, AArch64::ZAH0,
-                                    AArch64::MOVA_2ZMXI_V_H);
-        return;
-      } else if (VT == MVT::nxv4i32 || VT == MVT::nxv4f32) {
-        SelectMultiVectorMove<2, 2>(Node, 2, AArch64::ZAS0,
-                                    AArch64::MOVA_2ZMXI_V_S);
-        return;
-      } else if (VT == MVT::nxv2i64 || VT == MVT::nxv2f64) {
-        SelectMultiVectorMove<0, 2>(Node, 2, AArch64::ZAD0,
-                                    AArch64::MOVA_2ZMXI_V_D);
-        return;
-      }
-      break;
-    }
-    case Intrinsic::aarch64_sme_read_hor_vg4: {
-      if (VT == MVT::nxv16i8) {
-        SelectMultiVectorMove<12, 4>(Node, 4, AArch64::ZAB0,
-                                     AArch64::MOVA_4ZMXI_H_B);
-        return;
-      } else if (VT == MVT::nxv8i16 || VT == MVT::nxv8f16 ||
-                 VT == MVT::nxv8bf16) {
-        SelectMultiVectorMove<4, 4>(Node, 4, AArch64::ZAH0,
-                                    AArch64::MOVA_4ZMXI_H_H);
-        return;
-      } else if (VT == MVT::nxv4i32 || VT == MVT::nxv4f32) {
-        SelectMultiVectorMove<0, 2>(Node, 4, AArch64::ZAS0,
-                                    AArch64::MOVA_4ZMXI_H_S);
-        return;
-      } else if (VT == MVT::nxv2i64 || VT == MVT::nxv2f64) {
-        SelectMultiVectorMove<0, 2>(Node, 4, AArch64::ZAD0,
-                                    AArch64::MOVA_4ZMXI_H_D);
-        return;
-      }
-      break;
-    }
-    case Intrinsic::aarch64_sme_read_ver_vg4: {
-      if (VT == MVT::nxv16i8) {
-        SelectMultiVectorMove<12, 4>(Node, 4, AArch64::ZAB0,
-                                     AArch64::MOVA_4ZMXI_V_B);
-        return;
-      } else if (VT == MVT::nxv8i16 || VT == MVT::nxv8f16 ||
-                 VT == MVT::nxv8bf16) {
-        SelectMultiVectorMove<4, 4>(Node, 4, AArch64::ZAH0,
-                                    AArch64::MOVA_4ZMXI_V_H);
-        return;
-      } else if (VT == MVT::nxv4i32 || VT == MVT::nxv4f32) {
-        SelectMultiVectorMove<0, 4>(Node, 4, AArch64::ZAS0,
-                                    AArch64::MOVA_4ZMXI_V_S);
-        return;
-      } else if (VT == MVT::nxv2i64 || VT == MVT::nxv2f64) {
-        SelectMultiVectorMove<0, 4>(Node, 4, AArch64::ZAD0,
-                                    AArch64::MOVA_4ZMXI_V_D);
-        return;
-      }
-      break;
-    }
-    case Intrinsic::aarch64_sme_read_vg1x2: {
-      SelectMultiVectorMove<7, 1>(Node, 2, AArch64::ZA,
-                                  AArch64::MOVA_VG2_2ZMXI);
-      return;
-    }
-    case Intrinsic::aarch64_sme_read_vg1x4: {
-      SelectMultiVectorMove<7, 1>(Node, 4, AArch64::ZA,
-                                  AArch64::MOVA_VG4_4ZMXI);
-      return;
-    }
-    case Intrinsic::aarch64_sme_readz_horiz_x2: {
-      if (VT == MVT::nxv16i8) {
-        SelectMultiVectorMoveZ(Node, 2, AArch64::MOVAZ_2ZMI_H_B_PSEUDO, 14, 2);
-        return;
-      } else if (VT == MVT::nxv8i16 || VT == MVT::nxv8f16 ||
-                 VT == MVT::nxv8bf16) {
-        SelectMultiVectorMoveZ(Node, 2, AArch64::MOVAZ_2ZMI_H_H_PSEUDO, 6, 2);
-        return;
-      } else if (VT == MVT::nxv4i32 || VT == MVT::nxv4f32) {
-        SelectMultiVectorMoveZ(Node, 2, AArch64::MOVAZ_2ZMI_H_S_PSEUDO, 2, 2);
-        return;
-      } else if (VT == MVT::nxv2i64 || VT == MVT::nxv2f64) {
-        SelectMultiVectorMoveZ(Node, 2, AArch64::MOVAZ_2ZMI_H_D_PSEUDO, 0, 2);
-        return;
-      }
-      break;
-    }
-    case Intrinsic::aarch64_sme_readz_vert_x2: {
-      if (VT == MVT::nxv16i8) {
-        SelectMultiVectorMoveZ(Node, 2, AArch64::MOVAZ_2ZMI_V_B_PSEUDO, 14, 2);
-        return;
-      } else if (VT == MVT::nxv8i16 || VT == MVT::nxv8f16 ||
-                 VT == MVT::nxv8bf16) {
-        SelectMultiVectorMoveZ(Node, 2, AArch64::MOVAZ_2ZMI_V_H_PSEUDO, 6, 2);
-        return;
-      } else if (VT == MVT::nxv4i32 || VT == MVT::nxv4f32) {
-        SelectMultiVectorMoveZ(Node, 2, AArch64::MOVAZ_2ZMI_V_S_PSEUDO, 2, 2);
-        return;
-      } else if (VT == MVT::nxv2i64 || VT == MVT::nxv2f64) {
-        SelectMultiVectorMoveZ(Node, 2, AArch64::MOVAZ_2ZMI_V_D_PSEUDO, 0, 2);
-        return;
-      }
-      break;
-    }
-    case Intrinsic::aarch64_sme_readz_horiz_x4: {
-      if (VT == MVT::nxv16i8) {
-        SelectMultiVectorMoveZ(Node, 4, AArch64::MOVAZ_4ZMI_H_B_PSEUDO, 12, 4);
-        return;
-      } else if (VT == MVT::nxv8i16 || VT == MVT::nxv8f16 ||
-                 VT == MVT::nxv8bf16) {
-        SelectMultiVectorMoveZ(Node, 4, AArch64::MOVAZ_4ZMI_H_H_PSEUDO, 4, 4);
-        return;
-      } else if (VT == MVT::nxv4i32 || VT == MVT::nxv4f32) {
-        SelectMultiVectorMoveZ(Node, 4, AArch64::MOVAZ_4ZMI_H_S_PSEUDO, 0, 4);
-        return;
-      } else if (VT == MVT::nxv2i64 || VT == MVT::nxv2f64) {
-        SelectMultiVectorMoveZ(Node, 4, AArch64::MOVAZ_4ZMI_H_D_PSEUDO, 0, 4);
-        return;
-      }
-      break;
-    }
-    case Intrinsic::aarch64_sme_readz_vert_x4: {
-      if (VT == MVT::nxv16i8) {
-        SelectMultiVectorMoveZ(Node, 4, AArch64::MOVAZ_4ZMI_V_B_PSEUDO, 12, 4);
-        return;
-      } else if (VT == MVT::nxv8i16 || VT == MVT::nxv8f16 ||
-                 VT == MVT::nxv8bf16) {
-        SelectMultiVectorMoveZ(Node, 4, AArch64::MOVAZ_4ZMI_V_H_PSEUDO, 4, 4);
-        return;
-      } else if (VT == MVT::nxv4i32 || VT == MVT::nxv4f32) {
-        SelectMultiVectorMoveZ(Node, 4, AArch64::MOVAZ_4ZMI_V_S_PSEUDO, 0, 4);
-        return;
-      } else if (VT == MVT::nxv2i64 || VT == MVT::nxv2f64) {
-        SelectMultiVectorMoveZ(Node, 4, AArch64::MOVAZ_4ZMI_V_D_PSEUDO, 0, 4);
-        return;
-      }
-      break;
-    }
-    case Intrinsic::aarch64_sme_readz_x2: {
-      SelectMultiVectorMoveZ(Node, 2, AArch64::MOVAZ_VG2_2ZMXI_PSEUDO, 7, 1,
-                             AArch64::ZA);
-      return;
-    }
-    case Intrinsic::aarch64_sme_readz_x4: {
-      SelectMultiVectorMoveZ(Node, 4, AArch64::MOVAZ_VG4_4ZMXI_PSEUDO, 7, 1,
-                             AArch64::ZA);
-      return;
-    }
     case Intrinsic::swift_async_context_addr: {
       SDLoc DL(Node);
       SDValue Chain = Node->getOperand(0);
@@ -6033,73 +5462,6 @@ void AArch64DAGToDAGISel::Select(SDNode *Node) {
       MF.getInfo<AArch64FunctionInfo>()->setHasSwiftAsyncContext(true);
       return;
     }
-    case Intrinsic::aarch64_sme_luti2_lane_zt_x4: {
-      if (auto Opc = SelectOpcodeFromVT<SelectTypeKind::AnyType>(
-              Node->getValueType(0),
-              {AArch64::LUTI2_4ZTZI_B, AArch64::LUTI2_4ZTZI_H,
-               AArch64::LUTI2_4ZTZI_S}))
-        // Second Immediate must be <= 3:
-        SelectMultiVectorLutiLane(Node, 4, Opc, 3);
-      return;
-    }
-    case Intrinsic::aarch64_sme_luti4_lane_zt_x4: {
-      if (auto Opc = SelectOpcodeFromVT<SelectTypeKind::AnyType>(
-              Node->getValueType(0),
-              {0, AArch64::LUTI4_4ZTZI_H, AArch64::LUTI4_4ZTZI_S}))
-        // Second Immediate must be <= 1:
-        SelectMultiVectorLutiLane(Node, 4, Opc, 1);
-      return;
-    }
-    case Intrinsic::aarch64_sme_luti2_lane_zt_x2: {
-      if (auto Opc = SelectOpcodeFromVT<SelectTypeKind::AnyType>(
-              Node->getValueType(0),
-              {AArch64::LUTI2_2ZTZI_B, AArch64::LUTI2_2ZTZI_H,
-               AArch64::LUTI2_2ZTZI_S}))
-        // Second Immediate must be <= 7:
-        SelectMultiVectorLutiLane(Node, 2, Opc, 7);
-      return;
-    }
-    case Intrinsic::aarch64_sme_luti4_lane_zt_x2: {
-      if (auto Opc = SelectOpcodeFromVT<SelectTypeKind::AnyType>(
-              Node->getValueType(0),
-              {AArch64::LUTI4_2ZTZI_B, AArch64::LUTI4_2ZTZI_H,
-               AArch64::LUTI4_2ZTZI_S}))
-        // Second Immediate must be <= 3:
-        SelectMultiVectorLutiLane(Node, 2, Opc, 3);
-      return;
-    }
-    case Intrinsic::aarch64_sme_luti4_zt_x4: {
-      SelectMultiVectorLuti(Node, 4, AArch64::LUTI4_4ZZT2Z, 2);
-      return;
-    }
-    case Intrinsic::aarch64_sme_luti6_zt_x4: {
-      SelectMultiVectorLuti(Node, 4, AArch64::LUTI6_4ZT3Z, 3);
-      return;
-    }
-    case Intrinsic::aarch64_sve_fp8_cvtl1_x2:
-      if (auto Opc = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {AArch64::BF1CVTL_2ZZ_BtoH, AArch64::F1CVTL_2ZZ_BtoH}))
-        SelectCVTIntrinsicFP8(Node, 2, Opc);
-      return;
-    case Intrinsic::aarch64_sve_fp8_cvtl2_x2:
-      if (auto Opc = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {AArch64::BF2CVTL_2ZZ_BtoH, AArch64::F2CVTL_2ZZ_BtoH}))
-        SelectCVTIntrinsicFP8(Node, 2, Opc);
-      return;
-    case Intrinsic::aarch64_sve_fp8_cvt1_x2:
-      if (auto Opc = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {AArch64::BF1CVT_2ZZ_BtoH, AArch64::F1CVT_2ZZ_BtoH}))
-        SelectCVTIntrinsicFP8(Node, 2, Opc);
-      return;
-    case Intrinsic::aarch64_sve_fp8_cvt2_x2:
-      if (auto Opc = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {AArch64::BF2CVT_2ZZ_BtoH, AArch64::F2CVT_2ZZ_BtoH}))
-        SelectCVTIntrinsicFP8(Node, 2, Opc);
-      return;
     case Intrinsic::ptrauth_resign_load_relative:
       SelectPtrauthResign(Node);
       return;
@@ -6155,124 +5517,6 @@ void AArch64DAGToDAGISel::Select(SDNode *Node) {
       SelectTable(Node, 4, VT == MVT::v8i8 ? AArch64::TBXv8i8Four
                                            : AArch64::TBXv16i8Four,
                   true);
-      return;
-    case Intrinsic::aarch64_sve_srshl_single_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::SRSHL_VG2_2ZZ_B, AArch64::SRSHL_VG2_2ZZ_H,
-               AArch64::SRSHL_VG2_2ZZ_S, AArch64::SRSHL_VG2_2ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, false, Op);
-      return;
-    case Intrinsic::aarch64_sve_srshl_single_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::SRSHL_VG4_4ZZ_B, AArch64::SRSHL_VG4_4ZZ_H,
-               AArch64::SRSHL_VG4_4ZZ_S, AArch64::SRSHL_VG4_4ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, false, Op);
-      return;
-    case Intrinsic::aarch64_sme_luti6_lane_x4_x2:
-      SelectMultiVectorLuti6LaneX4(Node, 2);
-      return;
-    case Intrinsic::aarch64_sme_luti6_lane_x4_x3:
-      SelectMultiVectorLuti6LaneX4(Node, 3);
-      return;
-    case Intrinsic::aarch64_sve_urshl_single_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::URSHL_VG2_2ZZ_B, AArch64::URSHL_VG2_2ZZ_H,
-               AArch64::URSHL_VG2_2ZZ_S, AArch64::URSHL_VG2_2ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, false, Op);
-      return;
-    case Intrinsic::aarch64_sve_urshl_single_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::URSHL_VG4_4ZZ_B, AArch64::URSHL_VG4_4ZZ_H,
-               AArch64::URSHL_VG4_4ZZ_S, AArch64::URSHL_VG4_4ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, false, Op);
-      return;
-    case Intrinsic::aarch64_sve_srshl_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::SRSHL_VG2_2Z2Z_B, AArch64::SRSHL_VG2_2Z2Z_H,
-               AArch64::SRSHL_VG2_2Z2Z_S, AArch64::SRSHL_VG2_2Z2Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, true, Op);
-      return;
-    case Intrinsic::aarch64_sve_srshl_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::SRSHL_VG4_4Z4Z_B, AArch64::SRSHL_VG4_4Z4Z_H,
-               AArch64::SRSHL_VG4_4Z4Z_S, AArch64::SRSHL_VG4_4Z4Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, true, Op);
-      return;
-    case Intrinsic::aarch64_sve_urshl_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::URSHL_VG2_2Z2Z_B, AArch64::URSHL_VG2_2Z2Z_H,
-               AArch64::URSHL_VG2_2Z2Z_S, AArch64::URSHL_VG2_2Z2Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, true, Op);
-      return;
-    case Intrinsic::aarch64_sve_urshl_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::URSHL_VG4_4Z4Z_B, AArch64::URSHL_VG4_4Z4Z_H,
-               AArch64::URSHL_VG4_4Z4Z_S, AArch64::URSHL_VG4_4Z4Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, true, Op);
-      return;
-    case Intrinsic::aarch64_sve_sqdmulh_single_vgx2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::SQDMULH_VG2_2ZZ_B, AArch64::SQDMULH_VG2_2ZZ_H,
-               AArch64::SQDMULH_VG2_2ZZ_S, AArch64::SQDMULH_VG2_2ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, false, Op);
-      return;
-    case Intrinsic::aarch64_sve_sqdmulh_single_vgx4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::SQDMULH_VG4_4ZZ_B, AArch64::SQDMULH_VG4_4ZZ_H,
-               AArch64::SQDMULH_VG4_4ZZ_S, AArch64::SQDMULH_VG4_4ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, false, Op);
-      return;
-    case Intrinsic::aarch64_sve_sqdmulh_vgx2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::SQDMULH_VG2_2Z2Z_B, AArch64::SQDMULH_VG2_2Z2Z_H,
-               AArch64::SQDMULH_VG2_2Z2Z_S, AArch64::SQDMULH_VG2_2Z2Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, true, Op);
-      return;
-    case Intrinsic::aarch64_sve_sqdmulh_vgx4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::SQDMULH_VG4_4Z4Z_B, AArch64::SQDMULH_VG4_4Z4Z_H,
-               AArch64::SQDMULH_VG4_4Z4Z_S, AArch64::SQDMULH_VG4_4Z4Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, true, Op);
-      return;
-    case Intrinsic::aarch64_sme_fp8_scale_single_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {0, AArch64::FSCALE_2ZZ_H, AArch64::FSCALE_2ZZ_S,
-               AArch64::FSCALE_2ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, false, Op);
-      return;
-    case Intrinsic::aarch64_sme_fp8_scale_single_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {0, AArch64::FSCALE_4ZZ_H, AArch64::FSCALE_4ZZ_S,
-               AArch64::FSCALE_4ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, false, Op);
-      return;
-    case Intrinsic::aarch64_sme_fp8_scale_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {0, AArch64::FSCALE_2Z2Z_H, AArch64::FSCALE_2Z2Z_S,
-               AArch64::FSCALE_2Z2Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, true, Op);
-      return;
-    case Intrinsic::aarch64_sme_fp8_scale_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {0, AArch64::FSCALE_4Z4Z_H, AArch64::FSCALE_4Z4Z_S,
-               AArch64::FSCALE_4Z4Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, true, Op);
       return;
     case Intrinsic::aarch64_sve_whilege_x2:
       if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int1>(
@@ -6330,278 +5574,6 @@ void AArch64DAGToDAGISel::Select(SDNode *Node) {
                AArch64::WHILELT_2PXX_S, AArch64::WHILELT_2PXX_D}))
         SelectWhilePair(Node, Op);
       return;
-    case Intrinsic::aarch64_sve_smax_single_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::SMAX_VG2_2ZZ_B, AArch64::SMAX_VG2_2ZZ_H,
-               AArch64::SMAX_VG2_2ZZ_S, AArch64::SMAX_VG2_2ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, false, Op);
-      return;
-    case Intrinsic::aarch64_sve_umax_single_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::UMAX_VG2_2ZZ_B, AArch64::UMAX_VG2_2ZZ_H,
-               AArch64::UMAX_VG2_2ZZ_S, AArch64::UMAX_VG2_2ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, false, Op);
-      return;
-    case Intrinsic::aarch64_sve_fmax_single_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {AArch64::BFMAX_VG2_2ZZ_H, AArch64::FMAX_VG2_2ZZ_H,
-               AArch64::FMAX_VG2_2ZZ_S, AArch64::FMAX_VG2_2ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, false, Op);
-      return;
-    case Intrinsic::aarch64_sve_smax_single_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::SMAX_VG4_4ZZ_B, AArch64::SMAX_VG4_4ZZ_H,
-               AArch64::SMAX_VG4_4ZZ_S, AArch64::SMAX_VG4_4ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, false, Op);
-      return;
-    case Intrinsic::aarch64_sve_umax_single_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::UMAX_VG4_4ZZ_B, AArch64::UMAX_VG4_4ZZ_H,
-               AArch64::UMAX_VG4_4ZZ_S, AArch64::UMAX_VG4_4ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, false, Op);
-      return;
-    case Intrinsic::aarch64_sve_fmax_single_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {AArch64::BFMAX_VG4_4ZZ_H, AArch64::FMAX_VG4_4ZZ_H,
-               AArch64::FMAX_VG4_4ZZ_S, AArch64::FMAX_VG4_4ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, false, Op);
-      return;
-    case Intrinsic::aarch64_sve_smin_single_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::SMIN_VG2_2ZZ_B, AArch64::SMIN_VG2_2ZZ_H,
-               AArch64::SMIN_VG2_2ZZ_S, AArch64::SMIN_VG2_2ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, false, Op);
-      return;
-    case Intrinsic::aarch64_sve_umin_single_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::UMIN_VG2_2ZZ_B, AArch64::UMIN_VG2_2ZZ_H,
-               AArch64::UMIN_VG2_2ZZ_S, AArch64::UMIN_VG2_2ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, false, Op);
-      return;
-    case Intrinsic::aarch64_sve_fmin_single_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {AArch64::BFMIN_VG2_2ZZ_H, AArch64::FMIN_VG2_2ZZ_H,
-               AArch64::FMIN_VG2_2ZZ_S, AArch64::FMIN_VG2_2ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, false, Op);
-      return;
-    case Intrinsic::aarch64_sve_smin_single_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::SMIN_VG4_4ZZ_B, AArch64::SMIN_VG4_4ZZ_H,
-               AArch64::SMIN_VG4_4ZZ_S, AArch64::SMIN_VG4_4ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, false, Op);
-      return;
-    case Intrinsic::aarch64_sve_umin_single_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::UMIN_VG4_4ZZ_B, AArch64::UMIN_VG4_4ZZ_H,
-               AArch64::UMIN_VG4_4ZZ_S, AArch64::UMIN_VG4_4ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, false, Op);
-      return;
-    case Intrinsic::aarch64_sve_fmin_single_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {AArch64::BFMIN_VG4_4ZZ_H, AArch64::FMIN_VG4_4ZZ_H,
-               AArch64::FMIN_VG4_4ZZ_S, AArch64::FMIN_VG4_4ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, false, Op);
-      return;
-    case Intrinsic::aarch64_sve_smax_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::SMAX_VG2_2Z2Z_B, AArch64::SMAX_VG2_2Z2Z_H,
-               AArch64::SMAX_VG2_2Z2Z_S, AArch64::SMAX_VG2_2Z2Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, true, Op);
-      return;
-    case Intrinsic::aarch64_sve_umax_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::UMAX_VG2_2Z2Z_B, AArch64::UMAX_VG2_2Z2Z_H,
-               AArch64::UMAX_VG2_2Z2Z_S, AArch64::UMAX_VG2_2Z2Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, true, Op);
-      return;
-    case Intrinsic::aarch64_sve_fmax_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {AArch64::BFMAX_VG2_2Z2Z_H, AArch64::FMAX_VG2_2Z2Z_H,
-               AArch64::FMAX_VG2_2Z2Z_S, AArch64::FMAX_VG2_2Z2Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, true, Op);
-      return;
-    case Intrinsic::aarch64_sve_smax_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::SMAX_VG4_4Z4Z_B, AArch64::SMAX_VG4_4Z4Z_H,
-               AArch64::SMAX_VG4_4Z4Z_S, AArch64::SMAX_VG4_4Z4Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, true, Op);
-      return;
-    case Intrinsic::aarch64_sve_umax_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::UMAX_VG4_4Z4Z_B, AArch64::UMAX_VG4_4Z4Z_H,
-               AArch64::UMAX_VG4_4Z4Z_S, AArch64::UMAX_VG4_4Z4Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, true, Op);
-      return;
-    case Intrinsic::aarch64_sve_fmax_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {AArch64::BFMAX_VG4_4Z2Z_H, AArch64::FMAX_VG4_4Z4Z_H,
-               AArch64::FMAX_VG4_4Z4Z_S, AArch64::FMAX_VG4_4Z4Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, true, Op);
-      return;
-    case Intrinsic::aarch64_sme_famax_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {0, AArch64::FAMAX_2Z2Z_H, AArch64::FAMAX_2Z2Z_S,
-               AArch64::FAMAX_2Z2Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, true, Op);
-      return;
-    case Intrinsic::aarch64_sme_famax_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {0, AArch64::FAMAX_4Z4Z_H, AArch64::FAMAX_4Z4Z_S,
-               AArch64::FAMAX_4Z4Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, true, Op);
-      return;
-    case Intrinsic::aarch64_sme_famin_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {0, AArch64::FAMIN_2Z2Z_H, AArch64::FAMIN_2Z2Z_S,
-               AArch64::FAMIN_2Z2Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, true, Op);
-      return;
-    case Intrinsic::aarch64_sme_famin_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {0, AArch64::FAMIN_4Z4Z_H, AArch64::FAMIN_4Z4Z_S,
-               AArch64::FAMIN_4Z4Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, true, Op);
-      return;
-    case Intrinsic::aarch64_sve_smin_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::SMIN_VG2_2Z2Z_B, AArch64::SMIN_VG2_2Z2Z_H,
-               AArch64::SMIN_VG2_2Z2Z_S, AArch64::SMIN_VG2_2Z2Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, true, Op);
-      return;
-    case Intrinsic::aarch64_sve_umin_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::UMIN_VG2_2Z2Z_B, AArch64::UMIN_VG2_2Z2Z_H,
-               AArch64::UMIN_VG2_2Z2Z_S, AArch64::UMIN_VG2_2Z2Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, true, Op);
-      return;
-    case Intrinsic::aarch64_sve_fmin_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {AArch64::BFMIN_VG2_2Z2Z_H, AArch64::FMIN_VG2_2Z2Z_H,
-               AArch64::FMIN_VG2_2Z2Z_S, AArch64::FMIN_VG2_2Z2Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, true, Op);
-      return;
-    case Intrinsic::aarch64_sve_smin_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::SMIN_VG4_4Z4Z_B, AArch64::SMIN_VG4_4Z4Z_H,
-               AArch64::SMIN_VG4_4Z4Z_S, AArch64::SMIN_VG4_4Z4Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, true, Op);
-      return;
-    case Intrinsic::aarch64_sve_umin_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::UMIN_VG4_4Z4Z_B, AArch64::UMIN_VG4_4Z4Z_H,
-               AArch64::UMIN_VG4_4Z4Z_S, AArch64::UMIN_VG4_4Z4Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, true, Op);
-      return;
-    case Intrinsic::aarch64_sve_fmin_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {AArch64::BFMIN_VG4_4Z2Z_H, AArch64::FMIN_VG4_4Z4Z_H,
-               AArch64::FMIN_VG4_4Z4Z_S, AArch64::FMIN_VG4_4Z4Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, true, Op);
-      return;
-    case Intrinsic::aarch64_sve_fmaxnm_single_x2 :
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {AArch64::BFMAXNM_VG2_2ZZ_H, AArch64::FMAXNM_VG2_2ZZ_H,
-               AArch64::FMAXNM_VG2_2ZZ_S, AArch64::FMAXNM_VG2_2ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, false, Op);
-      return;
-    case Intrinsic::aarch64_sve_fmaxnm_single_x4 :
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {AArch64::BFMAXNM_VG4_4ZZ_H, AArch64::FMAXNM_VG4_4ZZ_H,
-               AArch64::FMAXNM_VG4_4ZZ_S, AArch64::FMAXNM_VG4_4ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, false, Op);
-      return;
-    case Intrinsic::aarch64_sve_fminnm_single_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {AArch64::BFMINNM_VG2_2ZZ_H, AArch64::FMINNM_VG2_2ZZ_H,
-               AArch64::FMINNM_VG2_2ZZ_S, AArch64::FMINNM_VG2_2ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, false, Op);
-      return;
-    case Intrinsic::aarch64_sve_fminnm_single_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {AArch64::BFMINNM_VG4_4ZZ_H, AArch64::FMINNM_VG4_4ZZ_H,
-               AArch64::FMINNM_VG4_4ZZ_S, AArch64::FMINNM_VG4_4ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, false, Op);
-      return;
-    case Intrinsic::aarch64_sve_fscale_single_x4:
-      SelectDestructiveMultiIntrinsic(Node, 4, false, AArch64::BFSCALE_4ZZ);
-      return;
-    case Intrinsic::aarch64_sve_fscale_single_x2:
-      SelectDestructiveMultiIntrinsic(Node, 2, false, AArch64::BFSCALE_2ZZ);
-      return;
-    case Intrinsic::aarch64_sve_fmul_single_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {AArch64::BFMUL_4ZZ, AArch64::FMUL_4ZZ_H, AArch64::FMUL_4ZZ_S,
-               AArch64::FMUL_4ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, false, Op);
-      return;
-    case Intrinsic::aarch64_sve_fmul_single_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {AArch64::BFMUL_2ZZ, AArch64::FMUL_2ZZ_H, AArch64::FMUL_2ZZ_S,
-               AArch64::FMUL_2ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, false, Op);
-      return;
-    case Intrinsic::aarch64_sve_fmaxnm_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {AArch64::BFMAXNM_VG2_2Z2Z_H, AArch64::FMAXNM_VG2_2Z2Z_H,
-               AArch64::FMAXNM_VG2_2Z2Z_S, AArch64::FMAXNM_VG2_2Z2Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, true, Op);
-      return;
-    case Intrinsic::aarch64_sve_fmaxnm_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {AArch64::BFMAXNM_VG4_4Z2Z_H, AArch64::FMAXNM_VG4_4Z4Z_H,
-               AArch64::FMAXNM_VG4_4Z4Z_S, AArch64::FMAXNM_VG4_4Z4Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, true, Op);
-      return;
-    case Intrinsic::aarch64_sve_fminnm_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {AArch64::BFMINNM_VG2_2Z2Z_H, AArch64::FMINNM_VG2_2Z2Z_H,
-               AArch64::FMINNM_VG2_2Z2Z_S, AArch64::FMINNM_VG2_2Z2Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, true, Op);
-      return;
-    case Intrinsic::aarch64_sve_fminnm_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {AArch64::BFMINNM_VG4_4Z2Z_H, AArch64::FMINNM_VG4_4Z4Z_H,
-               AArch64::FMINNM_VG4_4Z4Z_S, AArch64::FMINNM_VG4_4Z4Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, true, Op);
-      return;
     case Intrinsic::aarch64_sve_aese_lane_x2:
       SelectDestructiveMultiIntrinsic(Node, 2, false, AArch64::AESE_2ZZI_B);
       return;
@@ -6642,228 +5614,6 @@ void AArch64DAGToDAGISel::Select(SDNode *Node) {
       CurDAG->RemoveDeadNode(Node);
       return;
     }
-    case Intrinsic::aarch64_sve_fscale_x4:
-      SelectDestructiveMultiIntrinsic(Node, 4, true, AArch64::BFSCALE_4Z4Z);
-      return;
-    case Intrinsic::aarch64_sve_fscale_x2:
-      SelectDestructiveMultiIntrinsic(Node, 2, true, AArch64::BFSCALE_2Z2Z);
-      return;
-    case Intrinsic::aarch64_sve_fmul_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {AArch64::BFMUL_4Z4Z, AArch64::FMUL_4Z4Z_H, AArch64::FMUL_4Z4Z_S,
-               AArch64::FMUL_4Z4Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, true, Op);
-      return;
-    case Intrinsic::aarch64_sve_fmul_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {AArch64::BFMUL_2Z2Z, AArch64::FMUL_2Z2Z_H, AArch64::FMUL_2Z2Z_S,
-               AArch64::FMUL_2Z2Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, true, Op);
-      return;
-    case Intrinsic::aarch64_sve_fcvtzs_x2:
-      SelectCVTIntrinsic(Node, 2, AArch64::FCVTZS_2Z2Z_StoS);
-      return;
-    case Intrinsic::aarch64_sve_scvtf_x2:
-      SelectCVTIntrinsic(Node, 2, AArch64::SCVTF_2Z2Z_StoS);
-      return;
-    case Intrinsic::aarch64_sve_fcvtzu_x2:
-      SelectCVTIntrinsic(Node, 2, AArch64::FCVTZU_2Z2Z_StoS);
-      return;
-    case Intrinsic::aarch64_sve_ucvtf_x2:
-      SelectCVTIntrinsic(Node, 2, AArch64::UCVTF_2Z2Z_StoS);
-      return;
-    case Intrinsic::aarch64_sve_fcvtzs_x4:
-      SelectCVTIntrinsic(Node, 4, AArch64::FCVTZS_4Z4Z_StoS);
-      return;
-    case Intrinsic::aarch64_sve_scvtf_x4:
-      SelectCVTIntrinsic(Node, 4, AArch64::SCVTF_4Z4Z_StoS);
-      return;
-    case Intrinsic::aarch64_sve_fcvtzu_x4:
-      SelectCVTIntrinsic(Node, 4, AArch64::FCVTZU_4Z4Z_StoS);
-      return;
-    case Intrinsic::aarch64_sve_ucvtf_x4:
-      SelectCVTIntrinsic(Node, 4, AArch64::UCVTF_4Z4Z_StoS);
-      return;
-    case Intrinsic::aarch64_sve_fcvt_widen_x2:
-      SelectUnaryMultiIntrinsic(Node, 2, false, AArch64::FCVT_2ZZ_H_S);
-      return;
-    case Intrinsic::aarch64_sve_fcvtl_widen_x2:
-      SelectUnaryMultiIntrinsic(Node, 2, false, AArch64::FCVTL_2ZZ_H_S);
-      return;
-    case Intrinsic::aarch64_sve_sclamp_single_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::SCLAMP_VG2_2Z2Z_B, AArch64::SCLAMP_VG2_2Z2Z_H,
-               AArch64::SCLAMP_VG2_2Z2Z_S, AArch64::SCLAMP_VG2_2Z2Z_D}))
-        SelectClamp(Node, 2, Op);
-      return;
-    case Intrinsic::aarch64_sve_uclamp_single_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::UCLAMP_VG2_2Z2Z_B, AArch64::UCLAMP_VG2_2Z2Z_H,
-               AArch64::UCLAMP_VG2_2Z2Z_S, AArch64::UCLAMP_VG2_2Z2Z_D}))
-        SelectClamp(Node, 2, Op);
-      return;
-    case Intrinsic::aarch64_sve_fclamp_single_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {0, AArch64::FCLAMP_VG2_2Z2Z_H, AArch64::FCLAMP_VG2_2Z2Z_S,
-               AArch64::FCLAMP_VG2_2Z2Z_D}))
-        SelectClamp(Node, 2, Op);
-      return;
-    case Intrinsic::aarch64_sve_bfclamp_single_x2:
-      SelectClamp(Node, 2, AArch64::BFCLAMP_VG2_2ZZZ_H);
-      return;
-    case Intrinsic::aarch64_sve_sclamp_single_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::SCLAMP_VG4_4Z4Z_B, AArch64::SCLAMP_VG4_4Z4Z_H,
-               AArch64::SCLAMP_VG4_4Z4Z_S, AArch64::SCLAMP_VG4_4Z4Z_D}))
-        SelectClamp(Node, 4, Op);
-      return;
-    case Intrinsic::aarch64_sve_uclamp_single_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::UCLAMP_VG4_4Z4Z_B, AArch64::UCLAMP_VG4_4Z4Z_H,
-               AArch64::UCLAMP_VG4_4Z4Z_S, AArch64::UCLAMP_VG4_4Z4Z_D}))
-        SelectClamp(Node, 4, Op);
-      return;
-    case Intrinsic::aarch64_sve_fclamp_single_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::FP>(
-              Node->getValueType(0),
-              {0, AArch64::FCLAMP_VG4_4Z4Z_H, AArch64::FCLAMP_VG4_4Z4Z_S,
-               AArch64::FCLAMP_VG4_4Z4Z_D}))
-        SelectClamp(Node, 4, Op);
-      return;
-    case Intrinsic::aarch64_sve_bfclamp_single_x4:
-      SelectClamp(Node, 4, AArch64::BFCLAMP_VG4_4ZZZ_H);
-      return;
-    case Intrinsic::aarch64_sve_add_single_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::ADD_VG2_2ZZ_B, AArch64::ADD_VG2_2ZZ_H,
-               AArch64::ADD_VG2_2ZZ_S, AArch64::ADD_VG2_2ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, false, Op);
-      return;
-    case Intrinsic::aarch64_sve_add_single_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {AArch64::ADD_VG4_4ZZ_B, AArch64::ADD_VG4_4ZZ_H,
-               AArch64::ADD_VG4_4ZZ_S, AArch64::ADD_VG4_4ZZ_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, false, Op);
-      return;
-    case Intrinsic::aarch64_sve_zip_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::AnyType>(
-              Node->getValueType(0),
-              {AArch64::ZIP_VG2_2ZZZ_B, AArch64::ZIP_VG2_2ZZZ_H,
-               AArch64::ZIP_VG2_2ZZZ_S, AArch64::ZIP_VG2_2ZZZ_D}))
-        SelectUnaryMultiIntrinsic(Node, 2, /*IsTupleInput=*/false, Op);
-      return;
-    case Intrinsic::aarch64_sve_zipq_x2:
-      SelectUnaryMultiIntrinsic(Node, 2, /*IsTupleInput=*/false,
-                                AArch64::ZIP_VG2_2ZZZ_Q);
-      return;
-    case Intrinsic::aarch64_sve_zip_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::AnyType>(
-              Node->getValueType(0),
-              {AArch64::ZIP_VG4_4Z4Z_B, AArch64::ZIP_VG4_4Z4Z_H,
-               AArch64::ZIP_VG4_4Z4Z_S, AArch64::ZIP_VG4_4Z4Z_D}))
-        SelectUnaryMultiIntrinsic(Node, 4, /*IsTupleInput=*/true, Op);
-      return;
-    case Intrinsic::aarch64_sve_zipq_x4:
-      SelectUnaryMultiIntrinsic(Node, 4, /*IsTupleInput=*/true,
-                                AArch64::ZIP_VG4_4Z4Z_Q);
-      return;
-    case Intrinsic::aarch64_sve_uzp_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::AnyType>(
-              Node->getValueType(0),
-              {AArch64::UZP_VG2_2ZZZ_B, AArch64::UZP_VG2_2ZZZ_H,
-               AArch64::UZP_VG2_2ZZZ_S, AArch64::UZP_VG2_2ZZZ_D}))
-        SelectUnaryMultiIntrinsic(Node, 2, /*IsTupleInput=*/false, Op);
-      return;
-    case Intrinsic::aarch64_sve_uzpq_x2:
-      SelectUnaryMultiIntrinsic(Node, 2, /*IsTupleInput=*/false,
-                                AArch64::UZP_VG2_2ZZZ_Q);
-      return;
-    case Intrinsic::aarch64_sve_uzp_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::AnyType>(
-              Node->getValueType(0),
-              {AArch64::UZP_VG4_4Z4Z_B, AArch64::UZP_VG4_4Z4Z_H,
-               AArch64::UZP_VG4_4Z4Z_S, AArch64::UZP_VG4_4Z4Z_D}))
-        SelectUnaryMultiIntrinsic(Node, 4, /*IsTupleInput=*/true, Op);
-      return;
-    case Intrinsic::aarch64_sve_uzpq_x4:
-      SelectUnaryMultiIntrinsic(Node, 4, /*IsTupleInput=*/true,
-                                AArch64::UZP_VG4_4Z4Z_Q);
-      return;
-    case Intrinsic::aarch64_sve_sel_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::AnyType>(
-              Node->getValueType(0),
-              {AArch64::SEL_VG2_2ZC2Z2Z_B, AArch64::SEL_VG2_2ZC2Z2Z_H,
-               AArch64::SEL_VG2_2ZC2Z2Z_S, AArch64::SEL_VG2_2ZC2Z2Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 2, true, Op, /*HasPred=*/true);
-      return;
-    case Intrinsic::aarch64_sve_sel_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::AnyType>(
-              Node->getValueType(0),
-              {AArch64::SEL_VG4_4ZC4Z4Z_B, AArch64::SEL_VG4_4ZC4Z4Z_H,
-               AArch64::SEL_VG4_4ZC4Z4Z_S, AArch64::SEL_VG4_4ZC4Z4Z_D}))
-        SelectDestructiveMultiIntrinsic(Node, 4, true, Op, /*HasPred=*/true);
-      return;
-    case Intrinsic::aarch64_sve_frinta_x2:
-      SelectFrintFromVT(Node, 2, AArch64::FRINTA_2Z2Z_S);
-      return;
-    case Intrinsic::aarch64_sve_frinta_x4:
-      SelectFrintFromVT(Node, 4, AArch64::FRINTA_4Z4Z_S);
-      return;
-    case Intrinsic::aarch64_sve_frintm_x2:
-      SelectFrintFromVT(Node, 2, AArch64::FRINTM_2Z2Z_S);
-      return;
-    case Intrinsic::aarch64_sve_frintm_x4:
-      SelectFrintFromVT(Node, 4, AArch64::FRINTM_4Z4Z_S);
-      return;
-    case Intrinsic::aarch64_sve_frintn_x2:
-      SelectFrintFromVT(Node, 2, AArch64::FRINTN_2Z2Z_S);
-      return;
-    case Intrinsic::aarch64_sve_frintn_x4:
-      SelectFrintFromVT(Node, 4, AArch64::FRINTN_4Z4Z_S);
-      return;
-    case Intrinsic::aarch64_sve_frintp_x2:
-      SelectFrintFromVT(Node, 2, AArch64::FRINTP_2Z2Z_S);
-      return;
-    case Intrinsic::aarch64_sve_frintp_x4:
-      SelectFrintFromVT(Node, 4, AArch64::FRINTP_4Z4Z_S);
-      return;
-    case Intrinsic::aarch64_sve_sunpk_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {0, AArch64::SUNPK_VG2_2ZZ_H, AArch64::SUNPK_VG2_2ZZ_S,
-               AArch64::SUNPK_VG2_2ZZ_D}))
-        SelectUnaryMultiIntrinsic(Node, 2, /*IsTupleInput=*/false, Op);
-      return;
-    case Intrinsic::aarch64_sve_uunpk_x2:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {0, AArch64::UUNPK_VG2_2ZZ_H, AArch64::UUNPK_VG2_2ZZ_S,
-               AArch64::UUNPK_VG2_2ZZ_D}))
-        SelectUnaryMultiIntrinsic(Node, 2, /*IsTupleInput=*/false, Op);
-      return;
-    case Intrinsic::aarch64_sve_sunpk_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {0, AArch64::SUNPK_VG4_4Z2Z_H, AArch64::SUNPK_VG4_4Z2Z_S,
-               AArch64::SUNPK_VG4_4Z2Z_D}))
-        SelectUnaryMultiIntrinsic(Node, 4, /*IsTupleInput=*/true, Op);
-      return;
-    case Intrinsic::aarch64_sve_uunpk_x4:
-      if (auto Op = SelectOpcodeFromVT<SelectTypeKind::Int>(
-              Node->getValueType(0),
-              {0, AArch64::UUNPK_VG4_4Z2Z_H, AArch64::UUNPK_VG4_4Z2Z_S,
-               AArch64::UUNPK_VG4_4Z2Z_D}))
-        SelectUnaryMultiIntrinsic(Node, 4, /*IsTupleInput=*/true, Op);
-      return;
     case Intrinsic::aarch64_sve_pext_x2: {
       if (auto Op = SelectOpcodeFromVT<SelectTypeKind::AnyType>(
               Node->getValueType(0),
@@ -7865,9 +6615,6 @@ static EVT getMemVTFromNode(LLVMContext &Ctx, SDNode *Root) {
   switch (Root->getConstantOperandVal(1)) {
   default:
     return EVT();
-  case Intrinsic::aarch64_sme_ldr:
-  case Intrinsic::aarch64_sme_str:
-    return MVT::nxv16i8;
   case Intrinsic::aarch64_sve_prf:
     // We are using an SVE prefetch intrinsic. Type must be inferred from the
     // width of the predicate.

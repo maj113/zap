@@ -192,7 +192,7 @@ bool AArch64PTrueCoalescingImpl::tryCoalesce(PredicateInfo &DomPI,
 
 bool AArch64PTrueCoalescingImpl::run(MachineFunction &MF) {
   const AArch64Subtarget &ST = MF.getSubtarget<AArch64Subtarget>();
-  if (!ST.isSVEorStreamingSVEAvailable())
+  if (!ST.hasSVE())
     return false;
 
   TII = static_cast<const AArch64InstrInfo *>(MF.getSubtarget().getInstrInfo());
