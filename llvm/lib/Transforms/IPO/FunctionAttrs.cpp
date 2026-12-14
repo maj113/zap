@@ -279,10 +279,6 @@ class ArgumentGraph {
 public:
   ArgumentGraph() { SyntheticRoot.Definition = nullptr; }
 
-  using iterator = SmallVectorImpl<ArgumentGraphNode *>::iterator;
-
-  iterator begin() { return SyntheticRoot.Uses.begin(); }
-  iterator end() { return SyntheticRoot.Uses.end(); }
   ArgumentGraphNode *getEntryNode() { return &SyntheticRoot; }
 
   ArgumentGraphNode *operator[](Argument *A) {
@@ -586,7 +582,6 @@ template <> struct GraphTraits<ArgumentGraphNode *> {
   using NodeRef = ArgumentGraphNode *;
   using ChildIteratorType = SmallVectorImpl<ArgumentGraphNode *>::iterator;
 
-  static NodeRef getEntryNode(NodeRef A) { return A; }
   static ChildIteratorType child_begin(NodeRef N) { return N->Uses.begin(); }
   static ChildIteratorType child_end(NodeRef N) { return N->Uses.end(); }
 };
@@ -594,12 +589,6 @@ template <> struct GraphTraits<ArgumentGraphNode *> {
 template <>
 struct GraphTraits<ArgumentGraph *> : public GraphTraits<ArgumentGraphNode *> {
   static NodeRef getEntryNode(ArgumentGraph *AG) { return AG->getEntryNode(); }
-
-  static ChildIteratorType nodes_begin(ArgumentGraph *AG) {
-    return AG->begin();
-  }
-
-  static ChildIteratorType nodes_end(ArgumentGraph *AG) { return AG->end(); }
 };
 
 struct ArgAccessProperties {

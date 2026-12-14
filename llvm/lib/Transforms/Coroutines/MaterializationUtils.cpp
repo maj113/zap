@@ -38,7 +38,6 @@ struct RematGraph {
   struct RematNode {
     Instruction *Node;
     SmallVector<RematNode *> Operands;
-    RematNode() = default;
     RematNode(Instruction *V) : Node(V) {}
   };
 

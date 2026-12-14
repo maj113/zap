@@ -418,10 +418,6 @@ struct GEPValue {
   Instruction *Inst;
   std::optional<int64_t> ConstantOffset;
 
-  GEPValue(Instruction *I) : Inst(I) {
-    assert(canHandle(I) && "Inst can't be handled!");
-  }
-
   GEPValue(Instruction *I, std::optional<int64_t> ConstantOffset)
       : Inst(I), ConstantOffset(ConstantOffset) {
     assert(canHandle(I) && "Inst can't be handled!");
@@ -764,12 +760,6 @@ private:
       if (IntrID != 0)
         return Info.ReadMem;
       return Inst->mayReadFromMemory();
-    }
-
-    bool mayWriteToMemory() const {
-      if (IntrID != 0)
-        return Info.WriteMem;
-      return Inst->mayWriteToMemory();
     }
 
   private:

@@ -1024,9 +1024,6 @@ struct LoweredPHIRecord {
 
   LoweredPHIRecord(PHINode *Phi, unsigned Sh, Type *Ty)
       : PN(Phi), Shift(Sh), Width(Ty->getPrimitiveSizeInBits()) {}
-
-  // Ctor form used by DenseMap.
-  LoweredPHIRecord(PHINode *Phi, unsigned Sh) : PN(Phi), Shift(Sh), Width(0) {}
 };
 } // namespace
 

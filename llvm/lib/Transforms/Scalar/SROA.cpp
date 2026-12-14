@@ -528,8 +528,6 @@ class Slice {
   PointerIntPair<Use *, 1, bool> UseAndIsSplittable;
 
 public:
-  Slice() = default;
-
   Slice(uint64_t BeginOffset, uint64_t EndOffset, Use *U, bool IsSplittable)
       : BeginOffset(BeginOffset), EndOffset(EndOffset),
         UseAndIsSplittable(U, IsSplittable) {}
@@ -570,12 +568,6 @@ public:
   [[maybe_unused]] friend bool operator<(uint64_t LHSOffset, const Slice &RHS) {
     return LHSOffset < RHS.beginOffset();
   }
-
-  bool operator==(const Slice &RHS) const {
-    return isSplittable() == RHS.isSplittable() &&
-           beginOffset() == RHS.beginOffset() && endOffset() == RHS.endOffset();
-  }
-  bool operator!=(const Slice &RHS) const { return !operator==(RHS); }
 };
 
 /// Representation of the alloca slices.
@@ -606,9 +598,6 @@ public:
   iterator end() { return Slices.end(); }
 
   using const_iterator = SmallVectorImpl<Slice>::const_iterator;
-
-  const_iterator begin() const { return Slices.begin(); }
-  const_iterator end() const { return Slices.end(); }
   /// @}
 
   /// Erase a range of slices.

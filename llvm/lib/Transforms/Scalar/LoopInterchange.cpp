@@ -52,8 +52,6 @@ using namespace llvm;
 
 namespace {
 
-using LoopVector = SmallVector<Loop *, 8>;
-
 /// A list of direction vectors. Each entry represents a direction vector
 /// corresponding to one or more dependencies existing in the loop nest. The
 /// length of all direction vectors is equal and is N + 1, where N is the depth
@@ -307,26 +305,6 @@ static bool isLegalToInterChangeLoops(CharMatrix &DepMatrix,
   return true;
 }
 
-static void populateWorklist(Loop &L, LoopVector &LoopList) {
-  assert(LoopList.empty() && "LoopList should initially be empty!");
-  Loop *CurrentLoop = &L;
-  const std::vector<Loop *> *Vec = &CurrentLoop->getSubLoops();
-  while (!Vec->empty()) {
-    // The current loop has multiple subloops in it hence it is not tightly
-    // nested.
-    // Discard all loops above it added into Worklist.
-    if (Vec->size() != 1) {
-      LoopList = {};
-      return;
-    }
-
-    LoopList.push_back(CurrentLoop);
-    CurrentLoop = Vec->front();
-    Vec = &CurrentLoop->getSubLoops();
-  }
-  LoopList.push_back(CurrentLoop);
-}
-
 static bool hasSupportedLoopDepth(const ScalarOptions &Opts,
                                   ArrayRef<Loop *> LoopList,
                                   OptimizationRemarkEmitter &ORE) {
@@ -518,14 +496,6 @@ struct LoopInterchange {
                   LoopStandardAnalysisResults *AR,
                   OptimizationRemarkEmitter *ORE)
       : Opts(Opts), SE(SE), LI(LI), DI(DI), DT(DT), AR(AR), ORE(ORE) {}
-
-  bool run(Loop *L) {
-    if (L->getParentLoop())
-      return false;
-    SmallVector<Loop *, 8> LoopList;
-    populateWorklist(*L, LoopList);
-    return processLoopList(LoopList);
-  }
 
   /// Consider below kernel:
   /// for(int i=0; i<n; i++){  // Loop 1
