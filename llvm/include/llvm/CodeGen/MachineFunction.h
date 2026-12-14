@@ -291,7 +291,7 @@ class LLVM_ABI MachineFunction {
   // Function-level unique numbering for MachineBasicBlocks.  When a
   // MachineBasicBlock is inserted into a MachineFunction is it automatically
   // numbered and this vector keeps track of the mapping from ID's to MBB's.
-  std::vector<MachineBasicBlock*> MBBNumbering;
+  SmallVector<MachineBasicBlock *, 0> MBBNumbering;
 
   // Analysis number epoch, currently never changed as we don't renumber the
   // block numbers used for analyses.
