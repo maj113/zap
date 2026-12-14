@@ -126,11 +126,10 @@ ParallelModuleToFunctionPassAdaptor::run(Module &M,
           }
   }
 
-  // Which functions are done, and how many at the start of the order are.
+  // Which functions are done.
   std::mutex DoneMutex;
   std::condition_variable DoneCV;
   std::vector<bool> Done(N);
-  unsigned DonePrefix = 0;
   std::atomic<unsigned> Next{0};
   std::vector<PreservedAnalyses> PassPAs(N, PreservedAnalyses::all());
   std::vector<SmallVector<std::pair<DiagnosticSeverity, std::string>, 0>>
@@ -138,9 +137,11 @@ ParallelModuleToFunctionPassAdaptor::run(Module &M,
   // Guards the module's FunctionAnalysisManager.
   std::mutex FAMLock;
 
-  ConcurrentIRPhase Phase(M, [&](unsigned I) {
+  ConcurrentIRPhase Phase(M, Order, [&](ArrayRef<unsigned> Fns) {
     std::unique_lock<std::mutex> Lock(DoneMutex);
-    DoneCV.wait(Lock, [&] { return DonePrefix >= I; });
+    DoneCV.wait(Lock, [&] {
+      return all_of(Fns, [&](unsigned J) { return Done[J]; });
+    });
   });
   auto Work = [&](unsigned W) {
     Worker &Wk = Workers[W];
@@ -176,8 +177,6 @@ ParallelModuleToFunctionPassAdaptor::run(Module &M,
       {
         std::lock_guard<std::mutex> Lock(DoneMutex);
         Done[I] = true;
-        while (DonePrefix < N && Done[DonePrefix])
-          ++DonePrefix;
       }
       DoneCV.notify_all();
     }
