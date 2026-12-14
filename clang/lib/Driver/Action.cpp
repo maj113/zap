@@ -20,8 +20,8 @@ Action::~Action() = default;
 void InputAction::anchor() {}
 
 
-InputAction::InputAction(const Arg &_Input, types::ID _Type, StringRef _Id)
-    : Action(InputClass, _Type), Input(_Input), Id(_Id.str()) {}
+InputAction::InputAction(const Arg &_Input, types::ID _Type)
+    : Action(InputClass, _Type), Input(_Input) {}
 
 void BindArchAction::anchor() {}
 
