@@ -1394,8 +1394,7 @@ namespace {
 
     struct key_type {
       StringRef Filename;
-      off_t Size;
-      time_t ModTime;
+      llvm::sys::fs::UniqueID UID;
     };
     using key_type_ref = const key_type &;
 
@@ -1409,13 +1408,12 @@ namespace {
     using offset_type = unsigned;
 
     hash_value_type ComputeHash(key_type_ref key) {
-      // The hash is based only on size/time of the file, so that the reader can
-      // match even when symlinking or excess path elements ("foo/../", "../")
-      // change the form of the name. However, complete path is still the key.
-      uint8_t buf[sizeof(key.Size) + sizeof(key.ModTime)];
-      memcpy(buf, &key.Size, sizeof(key.Size));
-      memcpy(buf + sizeof(key.Size), &key.ModTime, sizeof(key.ModTime));
-      return llvm::xxh3_64bits(buf);
+      // The file's identity is the key, so that the reader matches whatever
+      // path spells the header. It must hash as HeaderFileInfoTrait in
+      // ASTReader.cpp does.
+      uint64_t buf[2] = {key.UID.getDevice(), key.UID.getFile()};
+      return llvm::xxh3_64bits(ArrayRef<uint8_t>(
+          reinterpret_cast<const uint8_t *>(buf), sizeof(buf)));
     }
 
     std::pair<unsigned, unsigned>
@@ -1429,9 +1427,9 @@ namespace {
       using namespace llvm::support;
 
       endian::Writer LE(Out, llvm::endianness::little);
-      LE.write<uint64_t>(key.Size);
+      LE.write<uint64_t>(key.UID.getDevice());
       KeyLen -= 8;
-      LE.write<uint64_t>(key.ModTime);
+      LE.write<uint64_t>(key.UID.getFile());
       KeyLen -= 8;
       Out.write(key.Filename.data(), KeyLen);
     }
@@ -1485,9 +1483,7 @@ void ASTWriter::WriteHeaderSearch(const HeaderSearch &HS) {
           SavedStrings.push_back(Filename.data());
         }
 
-        HeaderFileInfoTrait::key_type Key = {
-            Filename, File.getSize(),
-            getTimestampForOutput(File.getModificationTime())};
+        HeaderFileInfoTrait::key_type Key = {Filename, File.getUniqueID()};
         HeaderFileInfoTrait::data_type Data = {HFI, /*AlreadyIncluded=*/true};
         Generator.insert(Key, Data, GeneratorTrait);
         ++NumHeaderSearchEntries;
