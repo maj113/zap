@@ -151,10 +151,10 @@ private:
   /// The list of toolchain specific path prefixes to search for programs.
   path_list ProgramPaths;
 
-  mutable std::unique_ptr<Tool> Clang;
-  mutable std::unique_ptr<Tool> Assemble;
-  mutable std::unique_ptr<Tool> Link;
-  mutable std::unique_ptr<Tool> StaticLibTool;
+  mutable Tool *Clang = nullptr;
+  mutable Tool *Assemble = nullptr;
+  mutable Tool *Link = nullptr;
+  mutable Tool *StaticLibTool = nullptr;
 
   Tool *getClang() const;
   Tool *getAssemble() const;
