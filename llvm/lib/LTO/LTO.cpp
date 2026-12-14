@@ -34,8 +34,6 @@
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/IPO/WholeProgramDevirt.h"
 
-#include <set>
-
 using namespace llvm;
 using namespace lto;
 using namespace object;
@@ -429,7 +427,7 @@ void LTO::computeLiveness() {
   if (!AnyPreserved)
     return;
 
-  std::vector<LiveGraph::Node> &Nodes = Liveness.Nodes;
+  SmallVectorImpl<LiveGraph::Node> &Nodes = Liveness.Nodes;
   SmallVector<uint32_t, 128> Worklist;
   for (uint32_t Id = 0; Id != Nodes.size(); ++Id)
     if (Nodes[Id].Live && Nodes[Id].FirstDef != UINT32_MAX)
@@ -484,12 +482,12 @@ void LTO::computeLiveness() {
 // in the regular LTO module without this cleanup.
 static void
 handleNonPrevailingComdat(GlobalValue &GV,
-                          std::set<const Comdat *> &NonPrevailingComdats) {
+                          SmallPtrSetImpl<const Comdat *> &NonPrevailing) {
   Comdat *C = GV.getComdat();
   if (!C)
     return;
 
-  if (!NonPrevailingComdats.count(C))
+  if (!NonPrevailing.count(C))
     return;
 
   // Additionally need to drop all global values from the comdat to
@@ -527,9 +525,9 @@ LTO::addRegularLTO(InputFile &Input, ArrayRef<SymbolResolution> InputRes,
     for (auto [I, R] : zip(Input.symbols(), InputRes))
       if (R.Prevailing && !I.getIRName().empty())
         Prevailing.insert(I.getIRName());
-    std::vector<MDNode *> AliasGroups;
+    SmallVector<MDNode *> AliasGroups;
     for (MDNode *AliasGroup : AliasesMD->operands()) {
-      std::vector<Metadata *> Aliases;
+      SmallVector<Metadata *> Aliases;
       for (Metadata *Alias : AliasGroup->operands()) {
         if (isa<MDString>(Alias) &&
             Prevailing.count(cast<MDString>(Alias)->getString()))
@@ -576,7 +574,7 @@ LTO::addRegularLTO(InputFile &Input, ArrayRef<SymbolResolution> InputRes,
   };
   Skip();
 
-  std::set<const Comdat *> NonPrevailingComdats;
+  SmallPtrSet<const Comdat *, 8> NonPrevailingComdats;
   SmallSet<StringRef, 2> NonPrevailingAsmSymbols;
   for (const InputFile::Symbol &Sym : Syms) {
     assert(!Res.empty());
@@ -675,7 +673,7 @@ LTO::addRegularLTO(InputFile &Input, ArrayRef<SymbolResolution> InputRes,
 }
 
 Error LTO::linkRegularLTO(RegularLTOState::AddedModule &Mod) {
-  std::vector<GlobalValue *> Keep;
+  SmallVector<GlobalValue *, 0> Keep;
   for (GlobalValue *GV : Mod.Keep) {
     if (!Liveness.isLive(GV->getGUIDOrFallback()))
       continue;
