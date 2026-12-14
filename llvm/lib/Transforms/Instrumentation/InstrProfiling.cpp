@@ -132,7 +132,7 @@ class InstrLowerer final {
 public:
   InstrLowerer(const InstrumentationOptions &Opts, Module &M,
                const InstrProfOptions &Options,
-               std::function<const TargetLibraryInfo &(Function &F)> GetTLI,
+               function_ref<const TargetLibraryInfo &(Function &F)> GetTLI,
                bool IsCS)
       : Opts(Opts), M(M), Options(Options), TT(M.getTargetTriple()), IsCS(IsCS),
         GetTLI(GetTLI), DataReferencedByCode(profDataReferencedByCode(M)) {}
@@ -147,7 +147,7 @@ private:
   // Is this lowering for the context-sensitive instrumentation.
   const bool IsCS;
 
-  std::function<const TargetLibraryInfo &(Function &F)> GetTLI;
+  function_ref<const TargetLibraryInfo &(Function &F)> GetTLI;
 
   const bool DataReferencedByCode;
 
