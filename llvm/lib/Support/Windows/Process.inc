@@ -55,21 +55,6 @@ Expected<unsigned> Process::getPageSize() {
   return Ret;
 }
 
-void Process::GetTimeUsage(TimePoint<> &elapsed,
-                           std::chrono::nanoseconds &user_time,
-                           std::chrono::nanoseconds &sys_time) {
-  elapsed = std::chrono::system_clock::now();
-  ;
-
-  FILETIME ProcCreate, ProcExit, KernelTime, UserTime;
-  if (GetProcessTimes(GetCurrentProcess(), &ProcCreate, &ProcExit, &KernelTime,
-                      &UserTime) == 0)
-    return;
-
-  user_time = toDuration(UserTime);
-  sys_time = toDuration(KernelTime);
-}
-
 // Some LLVM programs such as llvm-reduce produce core files as a normal part of
 // their operation. To prevent the disk from filling up, this configuration item
 // does what's necessary to prevent their generation.
@@ -253,23 +238,11 @@ std::error_code Process::SafelyCloseFileDescriptor(int FD) {
   return sys::fs::closeFD(FD);
 }
 
-bool Process::StandardInIsUserInput() { return FileDescriptorIsDisplayed(0); }
-
-bool Process::StandardOutIsDisplayed() { return FileDescriptorIsDisplayed(1); }
-
 bool Process::StandardErrIsDisplayed() { return FileDescriptorIsDisplayed(2); }
 
 bool Process::FileDescriptorIsDisplayed(int fd) {
   DWORD Mode; // Unused
   return GetConsoleMode(sys::fs::convertFDToNativeFile(fd).get(), &Mode) != 0;
-}
-
-unsigned Process::StandardOutColumns() {
-  unsigned Columns = 0;
-  CONSOLE_SCREEN_BUFFER_INFO csbi;
-  if (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &csbi))
-    Columns = csbi.dwSize.X;
-  return Columns;
 }
 
 unsigned Process::StandardErrColumns() {
@@ -284,8 +257,6 @@ unsigned Process::StandardErrColumns() {
 bool Process::FileDescriptorHasColors(int fd) {
   return FileDescriptorIsDisplayed(fd);
 }
-
-bool Process::StandardOutHasColors() { return FileDescriptorHasColors(1); }
 
 bool Process::StandardErrHasColors() { return FileDescriptorHasColors(2); }
 

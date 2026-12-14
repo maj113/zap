@@ -30,15 +30,9 @@
 
 using namespace llvm;
 
-uint64_t llvm::get_threadid() { return 0; }
-
 uint32_t llvm::get_max_thread_name_length() { return 0; }
 
 void llvm::set_thread_name(const Twine &Name) {}
-
-void llvm::get_thread_name(SmallVectorImpl<char> &Name) { Name.clear(); }
-
-llvm::BitVector llvm::get_thread_affinity_mask() { return {}; }
 
 unsigned llvm::ThreadPoolStrategy::compute_thread_count() const {
   // When threads are disabled, ensure clients will loop at least once.

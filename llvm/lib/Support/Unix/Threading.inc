@@ -109,24 +109,6 @@ llvm::thread::id llvm_thread_get_current_id_impl() {
 
 } // namespace llvm
 
-uint64_t llvm::get_threadid() {
-#if defined(__APPLE__)
-  // Calling "mach_thread_self()" bumps the reference count on the thread
-  // port, so we need to deallocate it. mach_task_self() doesn't bump the ref
-  // count.
-  static thread_local thread_port_t Self = [] {
-    thread_port_t InitSelf = mach_thread_self();
-    mach_port_deallocate(mach_task_self(), Self);
-    return InitSelf;
-  }();
-  return Self;
-#elif defined(__linux__)
-  return uint64_t(syscall(__NR_gettid));
-#else
-  return uint64_t(pthread_self());
-#endif
-}
-
 static constexpr uint32_t get_max_thread_name_length_impl() {
 #if defined(PTHREAD_MAX_NAMELEN_NP)
   return PTHREAD_MAX_NAMELEN_NP;
@@ -168,76 +150,6 @@ void llvm::set_thread_name(const Twine &Name) {
 #endif
 }
 
-void llvm::get_thread_name(SmallVectorImpl<char> &Name) {
-  Name.clear();
-
-#if defined(__linux__) && HAVE_PTHREAD_GETNAME_NP
-  constexpr uint32_t len = get_max_thread_name_length_impl();
-  char Buffer[len] = {'\0'}; // FIXME: working around MSan false positive.
-  if (0 == ::pthread_getname_np(::pthread_self(), Buffer, len))
-    Name.append(Buffer, Buffer + strlen(Buffer));
-#elif defined(HAVE_PTHREAD_GET_NAME_NP) && HAVE_PTHREAD_GET_NAME_NP
-  constexpr uint32_t len = get_max_thread_name_length_impl();
-  char buf[len];
-  ::pthread_get_name_np(::pthread_self(), buf, len);
-
-  Name.append(buf, buf + strlen(buf));
-
-#elif defined(HAVE_PTHREAD_GETNAME_NP) && HAVE_PTHREAD_GETNAME_NP
-  constexpr uint32_t len = get_max_thread_name_length_impl();
-  char buf[len];
-  ::pthread_getname_np(::pthread_self(), buf, len);
-
-  Name.append(buf, buf + strlen(buf));
-#endif
-}
-
-llvm::SetThreadPriorityResult
-llvm::set_thread_priority(ThreadPriority Priority) {
-#if defined(__linux__) && defined(SCHED_IDLE)
-  // Some *really* old glibcs are missing SCHED_IDLE.
-  // http://man7.org/linux/man-pages/man3/pthread_setschedparam.3.html
-  // http://man7.org/linux/man-pages/man2/sched_setscheduler.2.html
-  sched_param priority;
-  // For each of the above policies, param->sched_priority must be 0.
-  priority.sched_priority = 0;
-  // SCHED_IDLE    for running very low priority background jobs.
-  // SCHED_OTHER   the standard round-robin time-sharing policy;
-  return !pthread_setschedparam(
-             pthread_self(),
-             // FIXME: consider SCHED_BATCH for Low
-             Priority == ThreadPriority::Default ? SCHED_OTHER : SCHED_IDLE,
-             &priority)
-             ? SetThreadPriorityResult::SUCCESS
-             : SetThreadPriorityResult::FAILURE;
-#elif defined(__APPLE__)
-  // https://developer.apple.com/documentation/apple-silicon/tuning-your-code-s-performance-for-apple-silicon
-  //
-  // Background - Applies to work that isn’t visible to the user and may take
-  // significant time to complete. Examples include indexing, backing up, or
-  // synchronizing data. This class emphasizes energy efficiency.
-  //
-  // Utility - Applies to work that takes anywhere from a few seconds to a few
-  // minutes to complete. Examples include downloading a document or importing
-  // data. This class offers a balance between responsiveness, performance, and
-  // energy efficiency.
-  const auto qosClass = [&]() {
-    switch (Priority) {
-    case ThreadPriority::Background:
-      return QOS_CLASS_BACKGROUND;
-    case ThreadPriority::Low:
-      return QOS_CLASS_UTILITY;
-    case ThreadPriority::Default:
-      return QOS_CLASS_DEFAULT;
-    }
-  }();
-  return !pthread_set_qos_class_self_np(qosClass, 0)
-             ? SetThreadPriorityResult::SUCCESS
-             : SetThreadPriorityResult::FAILURE;
-#endif
-  return SetThreadPriorityResult::FAILURE;
-}
-
 #include <thread>
 
 static int computeHostNumHardwareThreads() {
@@ -255,13 +167,6 @@ static int computeHostNumHardwareThreads() {
 
 void llvm::ThreadPoolStrategy::apply_thread_strategy(
     unsigned ThreadPoolNum) const {}
-
-llvm::BitVector llvm::get_thread_affinity_mask() {
-  // FIXME: Implement
-  llvm_unreachable("Not implemented!");
-}
-
-unsigned llvm::get_cpus() { return 1; }
 
 #if defined(__linux__) && (defined(__i386__) || defined(__x86_64__))
 // On Linux, the number of physical cores can be computed from /proc/cpuinfo,
