@@ -2275,11 +2275,6 @@ public:
   getValidMaximumShiftAmount(SDValue V, const APInt &DemandedElts,
                              unsigned Depth = 0) const;
 
-  /// If a SHL/SRA/SRL node \p V has shift amounts that are all less than the
-  /// element bit-width of the shift node, return the maximum possible value.
-  LLVM_ABI std::optional<unsigned>
-  getValidMaximumShiftAmount(SDValue V, unsigned Depth = 0) const;
-
   /// Match a binop + shuffle pyramid that represents a horizontal reduction
   /// over the elements of a vector starting from the EXTRACT_VECTOR_ELT node /p
   /// Extract. The reduction must use one of the opcodes listed in /p

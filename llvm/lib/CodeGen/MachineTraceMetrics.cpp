@@ -68,6 +68,10 @@ void MachineTraceMetrics::init(MachineFunction &Func,
   BlockInfo.resize(MF->getNumBlockIDs());
   ProcReleaseAtCycles.resize(MF->getNumBlockIDs() *
                             SchedModel.getNumProcResourceKinds());
+  // Ensembles from an earlier function are reused, not reallocated.
+  for (auto &E : Ensembles)
+    if (E)
+      E->reset();
 }
 
 bool MachineTraceMetricsWrapperPass::runOnMachineFunction(MachineFunction &MF) {
@@ -80,8 +84,6 @@ MachineTraceMetrics::~MachineTraceMetrics() { clear(); }
 void MachineTraceMetrics::clear() {
   MF = nullptr;
   BlockInfo.clear();
-  for (auto &E : Ensembles)
-    E.reset();
 }
 
 //===----------------------------------------------------------------------===//
@@ -154,10 +156,16 @@ MachineTraceMetrics::getProcReleaseAtCycles(unsigned MBBNum) const {
 
 MachineTraceMetrics::Ensemble::Ensemble(MachineTraceMetrics *ct)
   : MTM(*ct) {
+  reset();
+}
+
+void MachineTraceMetrics::Ensemble::reset() {
+  BlockInfo.clear();
   BlockInfo.resize(MTM.BlockInfo.size());
+  Cycles.clear();
   unsigned PRKinds = MTM.SchedModel.getNumProcResourceKinds();
-  ProcResourceDepths.resize(MTM.BlockInfo.size() * PRKinds);
-  ProcResourceHeights.resize(MTM.BlockInfo.size() * PRKinds);
+  ProcResourceDepths.assign(MTM.BlockInfo.size() * PRKinds, 0);
+  ProcResourceHeights.assign(MTM.BlockInfo.size() * PRKinds, 0);
 }
 
 // Virtual destructor serves as an anchor.

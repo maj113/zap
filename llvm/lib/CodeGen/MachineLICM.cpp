@@ -118,8 +118,9 @@ namespace {
     // is higher than the limit, then it's considered high.
     SmallVector<unsigned, 8> RegLimit;
 
-    // Register pressure on path leading from loop preheader to current BB.
-    SmallVector<SmallVector<unsigned, 8>, 16> BackTrace;
+    // Register pressure on path leading from loop preheader to current BB:
+    // one RegPressure-sized frame per block, outermost first.
+    SmallVector<unsigned, 0> BackTrace;
 
     // For each opcode per preheader, keep a list of potential CSE instructions.
     DenseMap<MachineBasicBlock *,
@@ -717,12 +718,12 @@ void MachineLICMImpl::EnterScope(MachineBasicBlock *MBB) {
   LLVM_DEBUG(dbgs() << "Entering " << printMBBReference(*MBB) << '\n');
 
   // Remember livein register pressure.
-  BackTrace.push_back(RegPressure);
+  BackTrace.append(RegPressure.begin(), RegPressure.end());
 }
 
 void MachineLICMImpl::ExitScope(MachineBasicBlock *MBB) {
   LLVM_DEBUG(dbgs() << "Exiting " << printMBBReference(*MBB) << '\n');
-  BackTrace.pop_back();
+  BackTrace.truncate(BackTrace.size() - RegPressure.size());
 }
 
 /// Destroy scope for the MBB that corresponds to the given dominator tree node
@@ -1165,8 +1166,9 @@ bool MachineLICMImpl::CanCauseHighRegPressure(
     if (CheapInstr)
       return true;
 
-    for (const auto &RP : BackTrace)
-      if (static_cast<int>(RP[Class]) + Weight >= Limit)
+    for (size_t Frame = 0, E = BackTrace.size(); Frame != E;
+         Frame += RegPressure.size())
+      if (static_cast<int>(BackTrace[Frame + Class]) + Weight >= Limit)
         return true;
   }
 
@@ -1183,9 +1185,10 @@ void MachineLICMImpl::UpdateBackTraceRegPressure(const MachineInstr *MI) {
                                /*ConsiderUnseenAsDef=*/false);
 
   // Update register pressure of blocks from loop header to current block.
-  for (auto &RP : BackTrace)
+  for (size_t Frame = 0, E = BackTrace.size(); Frame != E;
+       Frame += RegPressure.size())
     for (const auto &[Class, Weight] : Cost)
-      RP[Class] += Weight;
+      BackTrace[Frame + Class] += Weight;
 }
 
 /// Return true if it is potentially profitable to hoist the given loop

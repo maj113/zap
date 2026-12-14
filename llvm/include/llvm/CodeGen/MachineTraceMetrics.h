@@ -372,6 +372,10 @@ public:
     virtual ~Ensemble();
 
     virtual const char *getName() const = 0;
+
+    /// Drop every trace and size the tables for the function MTM now holds.
+    void reset();
+
     void print(raw_ostream &) const;
     void dump() const { print(dbgs()); }
     void invalidate(const MachineBasicBlock *MBB);

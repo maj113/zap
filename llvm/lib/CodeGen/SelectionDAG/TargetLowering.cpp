@@ -34,8 +34,7 @@
 #include "llvm/Support/KnownBits.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Target/TargetMachine.h"
-#include <deque>
-#include <list>
+
 using namespace llvm;
 using namespace llvm::SDPatternMatch;
 
@@ -7954,6 +7953,32 @@ SDValue TargetLowering::getSqrtInputTest(SDValue Op, SelectionDAG &DAG,
                       /*Signaling=*/false, Flags);
 }
 
+namespace {
+
+/// Up to two handles that keep negated operands alive across the next
+/// recursive getNegatedExpression call, on the stack.
+struct NegatedHandles {
+  alignas(HandleSDNode) unsigned char Storage[2][sizeof(HandleSDNode)];
+  unsigned Count = 0;
+
+  NegatedHandles() = default;
+  NegatedHandles(const NegatedHandles &) = delete;
+  NegatedHandles &operator=(const NegatedHandles &) = delete;
+  ~NegatedHandles() { clear(); }
+
+  void keep(SDValue V) {
+    assert(Count < 2 && "Too many negated handles");
+    new (Storage[Count++]) HandleSDNode(V);
+  }
+  void clear() {
+    for (unsigned I = 0; I != Count; ++I)
+      reinterpret_cast<HandleSDNode *>(Storage[I])->~HandleSDNode();
+    Count = 0;
+  }
+};
+
+} // end anonymous namespace
+
 SDValue TargetLowering::getNegatedExpression(SDValue Op, SelectionDAG &DAG,
                                              bool LegalOps, bool OptForSize,
                                              NegatibleCost &Cost,
@@ -7992,7 +8017,7 @@ SDValue TargetLowering::getNegatedExpression(SDValue Op, SelectionDAG &DAG,
   // Because getNegatedExpression can delete nodes we need a handle to keep
   // temporary nodes alive in case the recursion manages to create an identical
   // node.
-  std::list<HandleSDNode> Handles;
+  NegatedHandles Handles;
 
   switch (Opcode) {
   case ISD::ConstantFP: {
@@ -8076,7 +8101,7 @@ SDValue TargetLowering::getNegatedExpression(SDValue Op, SelectionDAG &DAG,
         getNegatedExpression(X, DAG, LegalOps, OptForSize, CostX, Depth);
     // Prevent this node from being deleted by the next call.
     if (NegX)
-      Handles.emplace_back(NegX);
+      Handles.keep(NegX);
 
     // fold (fneg (fadd X, Y)) -> (fsub (fneg Y), X)
     NegatibleCost CostY = NegatibleCost::Expensive;
@@ -8132,7 +8157,7 @@ SDValue TargetLowering::getNegatedExpression(SDValue Op, SelectionDAG &DAG,
         getNegatedExpression(X, DAG, LegalOps, OptForSize, CostX, Depth);
     // Prevent this node from being deleted by the next call.
     if (NegX)
-      Handles.emplace_back(NegX);
+      Handles.keep(NegX);
 
     // fold (fneg (fmul X, Y)) -> (fmul X, (fneg Y))
     NegatibleCost CostY = NegatibleCost::Expensive;
@@ -8181,7 +8206,7 @@ SDValue TargetLowering::getNegatedExpression(SDValue Op, SelectionDAG &DAG,
       break;
 
     // Prevent this node from being deleted by the next two calls.
-    Handles.emplace_back(NegZ);
+    Handles.keep(NegZ);
 
     // fold (fneg (fma X, Y, Z)) -> (fma (fneg X), Y, (fneg Z))
     NegatibleCost CostX = NegatibleCost::Expensive;
@@ -8189,7 +8214,7 @@ SDValue TargetLowering::getNegatedExpression(SDValue Op, SelectionDAG &DAG,
         getNegatedExpression(X, DAG, LegalOps, OptForSize, CostX, Depth);
     // Prevent this node from being deleted by the next call.
     if (NegX)
-      Handles.emplace_back(NegX);
+      Handles.keep(NegX);
 
     // fold (fneg (fma X, Y, Z)) -> (fma X, (fneg Y), (fneg Z))
     NegatibleCost CostY = NegatibleCost::Expensive;
@@ -8244,7 +8269,7 @@ SDValue TargetLowering::getNegatedExpression(SDValue Op, SelectionDAG &DAG,
     }
 
     // Prevent this node from being deleted by the next call.
-    Handles.emplace_back(NegLHS);
+    Handles.keep(NegLHS);
 
     SDValue RHS = Op.getOperand(2);
     NegatibleCost CostRHS = NegatibleCost::Expensive;
@@ -14331,26 +14356,27 @@ SDValue TargetLowering::expandPartialReduceMLA(SDNode *N,
   unsigned Stride = AccVT.getVectorMinNumElements();
   unsigned ScaleFactor = MulOpVT.getVectorMinNumElements() / Stride;
 
-  // Collect all of the subvectors
-  std::deque<SDValue> Subvectors = {Acc};
+  // Collect all of the subvectors; the queue's front is Subvectors[Head].
+  SmallVector<SDValue, 8> Subvectors = {Acc};
   for (unsigned I = 0; I < ScaleFactor; I++)
     Subvectors.push_back(DAG.getExtractSubvector(DL, AccVT, Input, I * Stride));
 
   unsigned FlatNode =
       N->getOpcode() == ISD::PARTIAL_REDUCE_FMLA ? ISD::FADD : ISD::ADD;
 
-  // Flatten the subvector tree
-  while (Subvectors.size() > 1) {
-    Subvectors.push_back(DAG.getNode(FlatNode, DL, AccVT,
-                                     {Subvectors[0], Subvectors[1]}, Flags));
-    Subvectors.pop_front();
-    Subvectors.pop_front();
+  // Flatten the subvector tree, pairing from the front as a queue.
+  unsigned Head = 0;
+  while (Subvectors.size() - Head > 1) {
+    SDValue Sum = DAG.getNode(FlatNode, DL, AccVT,
+                              {Subvectors[Head], Subvectors[Head + 1]}, Flags);
+    Subvectors.push_back(Sum);
+    Head += 2;
   }
 
-  assert(Subvectors.size() == 1 &&
+  assert(Subvectors.size() - Head == 1 &&
          "There should only be one subvector after tree flattening");
 
-  return Subvectors[0];
+  return Subvectors[Head];
 }
 
 /// Given a store node \p StoreNode, return true if it is safe to fold that node

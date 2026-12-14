@@ -216,7 +216,7 @@ private:
   bool ForcedRealign;
 
   /// The list of stack objects allocated.
-  std::vector<StackObject> Objects;
+  SmallVector<StackObject, 0> Objects;
 
   /// This contains the number of fixed objects contained on
   /// the stack.  Because fixed objects are stored at a negative index in the

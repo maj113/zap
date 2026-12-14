@@ -3110,12 +3110,6 @@ SelectionDAG::getValidMaximumShiftAmount(SDValue V, const APInt &DemandedElts,
   return std::nullopt;
 }
 
-std::optional<unsigned>
-SelectionDAG::getValidMaximumShiftAmount(SDValue V, unsigned Depth) const {
-  APInt DemandedElts = getDemandAllEltsMask(V);
-  return getValidMaximumShiftAmount(V, DemandedElts, Depth);
-}
-
 /// Determine which bits of Op are known to be either zero or one and return
 /// them in Known. For vectors, the known bits are those that are shared by
 /// every vector element.
