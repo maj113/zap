@@ -67,8 +67,6 @@ public:
   /// Indicate that the tool's job wrt this output file has been successful and
   /// the file should not be deleted.
   void keep() { Installer.Keep = true; }
-
-  const std::string &outputFilename() { return Installer.Filename; }
 };
 
 } // end llvm namespace

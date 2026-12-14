@@ -293,15 +293,6 @@ namespace llvm {
       return Optional();
     return static_cast<CodeGenOptLevel>(OL);
   }
-  /// Parse \p C as a single digit integer and get matching \c CodeGenLevel.
-  ///
-  /// Returns std::nullopt if the input is not a valid optimization level.
-  template <typename Optional = std::optional<CodeGenOptLevel>>
-  inline Optional parseLevel(char C) {
-    if (C < '0')
-      return Optional();
-    return getLevel<Optional>(static_cast<int>(C - '0'));
-  }
   } // namespace CodeGenOpt
 
   /// These enums are meant to be passed into addPassesToEmitFile to indicate

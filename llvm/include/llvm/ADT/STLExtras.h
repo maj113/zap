@@ -1746,14 +1746,6 @@ auto sum_of(R &&Range, E Init = E{0}) {
   return accumulate(std::forward<R>(Range), std::move(Init));
 }
 
-/// Returns the product of all values in `Range` with `Init` initial value.
-/// The default initial value is 1.
-template <typename R, typename E = detail::ValueOfRange<R>>
-auto product_of(R &&Range, E Init = E{1}) {
-  return accumulate(std::forward<R>(Range), std::move(Init),
-                    detail::Multiplies{});
-}
-
 /// Provide wrappers to std::for_each which take ranges instead of having to
 /// pass begin/end explicitly.
 template <typename R, typename UnaryFunction>
@@ -2607,45 +2599,6 @@ auto enumerate(FirstRange &&First, RestRanges &&...Rest) {
                                    FirstRange, RestRanges...>;
   return enumerator(detail::index_stream{}, std::forward<FirstRange>(First),
                     std::forward<RestRanges>(Rest)...);
-}
-
-namespace detail {
-
-template <typename Predicate, typename... Args>
-bool all_of_zip_predicate_first(Predicate &&P, Args &&...args) {
-  auto z = zip(args...);
-  auto it = z.begin();
-  auto end = z.end();
-  while (it != end) {
-    if (!std::apply([&](auto &&...args) { return P(args...); }, *it))
-      return false;
-    ++it;
-  }
-  return it.all_equals(end);
-}
-
-// Just an adaptor to switch the order of argument and have the predicate before
-// the zipped inputs.
-template <typename... ArgsThenPredicate, size_t... InputIndexes>
-bool all_of_zip_predicate_last(
-    std::tuple<ArgsThenPredicate...> argsThenPredicate,
-    std::index_sequence<InputIndexes...>) {
-  auto constexpr OutputIndex =
-      std::tuple_size<decltype(argsThenPredicate)>::value - 1;
-  return all_of_zip_predicate_first(std::get<OutputIndex>(argsThenPredicate),
-                             std::get<InputIndexes>(argsThenPredicate)...);
-}
-
-} // end namespace detail
-
-/// Compare two zipped ranges using the provided predicate (as last argument).
-/// Return true if all elements satisfy the predicate and false otherwise.
-//  Return false if the zipped iterator aren't all at end (size mismatch).
-template <typename... ArgsAndPredicate>
-bool all_of_zip(ArgsAndPredicate &&...argsAndPredicate) {
-  return detail::all_of_zip_predicate_last(
-      std::forward_as_tuple(argsAndPredicate...),
-      std::make_index_sequence<sizeof...(argsAndPredicate) - 1>{});
 }
 
 /// Return true if the sequence [Begin, End) has exactly N items. Runs in O(N)

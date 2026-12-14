@@ -104,16 +104,6 @@ public:
 
   bool hasOpenProxy() const { return OpenProxy; }
 
-  /// Take the implementation.
-  ///
-  /// \pre \a hasOpenProxy() is false.
-  /// \pre \a discardOnDestroy() has not been called.
-  std::unique_ptr<OutputFileImpl> takeImpl() {
-    assert(!hasOpenProxy() && "Unexpected open proxy");
-    assert(!DiscardOnDestroyHandler && "Unexpected discard handler");
-    return std::move(Impl);
-  }
-
   /// Check whether this is a null output file.
   bool isNull() const { return Impl && isa<NullOutputFileImpl>(*Impl); }
 

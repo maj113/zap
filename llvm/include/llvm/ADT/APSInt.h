@@ -101,11 +101,6 @@ public:
     return isSigned() ? getSExtValue() : getZExtValue();
   }
 
-  template <typename Optional = std::optional<int64_t>>
-  Optional tryExtValue() const {
-    return isRepresentableByInt64() ? Optional(getExtValue()) : Optional();
-  }
-
   APSInt trunc(uint32_t width) const {
     return APSInt(APInt::trunc(width), IsUnsigned);
   }
@@ -156,10 +151,6 @@ public:
     else
       ashrInPlace(Amt);
     return *this;
-  }
-  APSInt relativeShr(unsigned Amt) const {
-    return IsUnsigned ? APSInt(relativeLShr(Amt), true)
-                      : APSInt(relativeAShr(Amt), false);
   }
 
   inline bool operator<(const APSInt &RHS) const {

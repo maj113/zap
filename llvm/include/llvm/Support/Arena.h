@@ -107,8 +107,6 @@ public:
 
   /// The start of the range: the first allocation, null before it.
   char *base() const { return Base; }
-  size_t bytesAllocated() const { return Cur - Base; }
-  size_t bytesCommitted() const { return Limit - Base; }
 
   /// As an LLVM allocator (AllocatorBase): Deallocate does nothing.
   void *Allocate(size_t Bytes, size_t Alignment) {

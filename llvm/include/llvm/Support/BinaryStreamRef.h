@@ -99,18 +99,6 @@ public:
     return drop_back(getLength() - N);
   }
 
-  /// Return a new BinaryStreamRef with only the last \p N elements remaining.
-  RefType keep_back(uint64_t N) const {
-    assert(N <= getLength());
-    return drop_front(getLength() - N);
-  }
-
-  /// Return a new BinaryStreamRef with the first and last \p N elements
-  /// removed.
-  RefType drop_symmetric(uint64_t N) const {
-    return drop_front(N).drop_back(N);
-  }
-
   /// Return a new BinaryStreamRef with the first \p Offset elements removed,
   /// and retaining exactly \p Len elements.
   RefType slice(uint64_t Offset, uint64_t Len) const {

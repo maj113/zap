@@ -126,7 +126,6 @@ public:
 
 private:
   static bool op_less(const_reference L, const_reference R) { return L < R; }
-  static bool op_equal(const_reference L, const_reference R) { return L == R; }
 
 public:
   iplist_impl() = default;

@@ -746,16 +746,6 @@ public:
     }
   }
 
-  template <typename FBT, typename T> void enumFallback(T &Val) {
-    if (matchEnumFallback()) {
-      EmptyContext Context;
-      // FIXME: Force integral conversion to allow strong typedefs to convert.
-      FBT Res = static_cast<typename FBT::BaseType>(Val);
-      yamlize(*this, Res, true, Context);
-      Val = static_cast<T>(static_cast<typename FBT::BaseType>(Res));
-    }
-  }
-
   template <typename T>
   void bitSetCase(T &Val, StringRef Str, const T ConstVal) {
     if (bitSetMatch(Str, outputting() && (Val & ConstVal) == ConstVal)) {

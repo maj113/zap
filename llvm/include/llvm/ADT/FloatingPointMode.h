@@ -175,11 +175,6 @@ struct DenormalMode {
            Output == DenormalModeKind::PositiveZero;
   }
 
-  /// Return true if output denormals may be implicitly treated as 0.
-  constexpr bool outputsMayBeZero() const {
-    return outputsAreZero() || Output == DenormalMode::Dynamic;
-  }
-
   /// Return true if input denormals could be flushed to +0.
   constexpr bool inputsMayBePositiveZero() const {
     return Input == DenormalMode::PositiveZero ||

@@ -143,13 +143,6 @@ public:
     return "";
   }
 
-  template <typename TValue>
-  std::string toStringOrHex(TValue Value, unsigned StrIdx = 0) const {
-    if (StringRef Str = toString(Value, StrIdx); !Str.empty())
-      return Str.str();
-    return utohexstr(Value, true);
-  }
-
   /// Return first entry whose name matches Str, or null.
   const EnumString *fromString(StringRef Str, unsigned StrIdx = 0) const {
     // TODO: optimize with binary search when entries are sorted by name. Also
