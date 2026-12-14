@@ -1248,16 +1248,10 @@ Type *Instruction::getAccessType() const {
       case Intrinsic::masked_load:
       case Intrinsic::masked_gather:
       case Intrinsic::masked_expandload:
-      case Intrinsic::vp_load:
-      case Intrinsic::vp_gather:
-      case Intrinsic::experimental_vp_strided_load:
         return II->getType();
       case Intrinsic::masked_store:
       case Intrinsic::masked_scatter:
       case Intrinsic::masked_compressstore:
-      case Intrinsic::vp_store:
-      case Intrinsic::vp_scatter:
-      case Intrinsic::experimental_vp_strided_store:
         return II->getOperand(0)->getType();
       default:
         break;

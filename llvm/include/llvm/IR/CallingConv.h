@@ -102,46 +102,10 @@ namespace CallingConv {
     /// registers, others - via stack. Callee is responsible for stack cleaning.
     X86_FastCall = 65,
 
-    /// ARM Procedure Calling Standard (obsolete, but still used on some
-    /// targets).
-    ARM_APCS = 66,
-
-    /// ARM Architecture Procedure Calling Standard calling convention (aka
-    /// EABI). Soft float variant.
-    ARM_AAPCS = 67,
-
-    /// Same as ARM_AAPCS, but uses hard floating point ABI.
-    ARM_AAPCS_VFP = 68,
-
-    /// Used for MSP430 interrupt routines.
-    MSP430_INTR = 69,
-
     /// Similar to X86_StdCall. Passes first argument in ECX, others via stack.
     /// Callee is responsible for stack cleaning. MSVC uses this by default for
     /// methods in its ABI.
     X86_ThisCall = 70,
-
-    /// Call to a PTX kernel. Passes all arguments in parameter space.
-    PTX_Kernel = 71,
-
-    /// Call to a PTX device function. Passes all arguments in register or
-    /// parameter space.
-    PTX_Device = 72,
-
-    /// Used for SPIR non-kernel device functions. No lowering or expansion of
-    /// arguments. Structures are passed as a pointer to a struct with the
-    /// byval attribute. Functions can only call SPIR_FUNC and SPIR_KERNEL
-    /// functions. Functions can only have zero or one return values. Variable
-    /// arguments are not allowed, except for printf. How arguments/return
-    /// values are lowered are not specified. Functions are only visible to the
-    /// devices.
-    SPIR_FUNC = 75,
-
-    /// Used for SPIR kernel functions. Inherits the restrictions of SPIR_FUNC,
-    /// except it cannot have non-void return values, it cannot have variable
-    /// arguments, it can also be called by the host or it is externally
-    /// visible.
-    SPIR_KERNEL = 76,
 
     /// Used for Intel OpenCL built-ins.
     Intel_OCL_BI = 77,
@@ -162,88 +126,20 @@ namespace CallingConv {
     /// registers.
     X86_VectorCall = 80,
 
-    /// Placeholders for HHVM calling conventions (deprecated, removed).
-    DUMMY_HHVM = 81,
-    DUMMY_HHVM_C = 82,
-
     /// x86 hardware interrupt context. Callee may take one or two parameters,
     /// where the 1st represents a pointer to hardware context frame and the 2nd
     /// represents hardware error code, the presence of the later depends on the
     /// interrupt vector taken. Valid for both 32- and 64-bit subtargets.
     X86_INTR = 83,
 
-    /// Used for AVR interrupt routines.
-    AVR_INTR = 84,
-
-    /// Used for AVR signal routines.
-    AVR_SIGNAL = 85,
-
-    /// Used for special AVR rtlib functions which have an "optimized"
-    /// convention to preserve registers.
-    AVR_BUILTIN = 86,
-
-    /// Used for Mesa vertex shaders, or AMDPAL last shader stage before
-    /// rasterization (vertex shader if tessellation and geometry are not in
-    /// use, or otherwise copy shader if one is needed).
-    AMDGPU_VS = 87,
-
-    /// Used for Mesa/AMDPAL geometry shaders.
-    AMDGPU_GS = 88,
-
-    /// Used for Mesa/AMDPAL pixel shaders.
-    AMDGPU_PS = 89,
-
-    /// Used for Mesa/AMDPAL compute shaders.
-    AMDGPU_CS = 90,
-
-    /// Used for AMDGPU code object kernels.
-    AMDGPU_KERNEL = 91,
-
     /// Register calling convention used for parameters transfer optimization
     X86_RegCall = 92,
-
-    /// Used for Mesa/AMDPAL hull shaders (= tessellation control shaders).
-    AMDGPU_HS = 93,
-
-    /// Used for special MSP430 rtlib functions which have an "optimized"
-    /// convention using additional registers.
-    MSP430_BUILTIN = 94,
-
-    /// Used for AMDPAL vertex shader if tessellation is in use.
-    AMDGPU_LS = 95,
-
-    /// Used for AMDPAL shader stage before geometry shader if geometry is in
-    /// use. So either the domain (= tessellation evaluation) shader if
-    /// tessellation is in use, or otherwise the vertex shader.
-    AMDGPU_ES = 96,
 
     /// Used between AArch64 Advanced SIMD functions
     AArch64_VectorCall = 97,
 
     /// Used between AArch64 SVE functions
     AArch64_SVE_VectorCall = 98,
-
-    /// For emscripten __invoke_* functions. The first argument is required to
-    /// be the function ptr being indirectly called. The remainder matches the
-    /// regular calling convention.
-    WASM_EmscriptenInvoke = 99,
-
-    /// Used for AMD graphics targets.
-    AMDGPU_Gfx = 100,
-
-    /// Used for M68k interrupt routines.
-    M68k_INTR = 101,
-
-    /// Used on AMDGPUs to give the middle-end more control over argument
-    /// placement.
-    AMDGPU_CS_Chain = 104,
-
-    /// Used on AMDGPUs to give the middle-end more control over argument
-    /// placement. Preserves active lane values for input VGPRs.
-    AMDGPU_CS_ChainPreserve = 105,
-
-    /// Used for M68k rtd-based CC (similar to X86's stdcall).
-    M68k_RTD = 106,
 
     /// Used by GraalVM. Two additional registers are reserved.
     GRAAL = 107,
@@ -258,68 +154,11 @@ namespace CallingConv {
     /// except that the first parameter is mapped to x9.
     ARM64EC_Thunk_Native = 109,
 
-    /// Calling convention used for RISC-V V-extension.
-    RISCV_VectorCall = 110,
-
-    /// Calling convention used for RISC-V V-extension fixed vectors.
-    RISCV_VLSCall_32 = 112,
-    RISCV_VLSCall_64 = 113,
-    RISCV_VLSCall_128 = 114,
-    RISCV_VLSCall_256 = 115,
-    RISCV_VLSCall_512 = 116,
-    RISCV_VLSCall_1024 = 117,
-    RISCV_VLSCall_2048 = 118,
-    RISCV_VLSCall_4096 = 119,
-    RISCV_VLSCall_8192 = 120,
-    RISCV_VLSCall_16384 = 121,
-    RISCV_VLSCall_32768 = 122,
-    RISCV_VLSCall_65536 = 123,
-
-    // Calling convention for AMDGPU whole wave functions.
-    AMDGPU_Gfx_WholeWave = 124,
-
-    /// Calling convention used for CHERIoT when crossing a protection boundary.
-    CHERIoT_CompartmentCall = 125,
-    /// Calling convention used for the callee of CHERIoT_CompartmentCall.
-    /// Ignores the first two capability arguments and the first integer
-    /// argument, zeroes all unused return registers on return.
-    CHERIoT_CompartmentCallee = 126,
-    /// Calling convention used for CHERIoT for cross-library calls to a
-    /// stateless compartment.
-    CHERIoT_LibraryCall = 127,
-
     /// The highest possible ID. Must be some 2^k - 1.
     MaxID = 1023
   };
 
 } // end namespace CallingConv
-
-/// \return true if the calling convention allows the function to be called
-/// directly or indirectly via a call-like instruction.
-constexpr bool isCallableCC(CallingConv::ID CC) {
-  switch (CC) {
-  // Called with special intrinsics:
-  // llvm.amdgcn.cs.chain
-  case CallingConv::AMDGPU_CS_Chain:
-  case CallingConv::AMDGPU_CS_ChainPreserve:
-  // llvm.amdgcn.call.whole.wave
-  case CallingConv::AMDGPU_Gfx_WholeWave:
-  // Hardware entry points:
-  case CallingConv::AMDGPU_CS:
-  case CallingConv::AMDGPU_ES:
-  case CallingConv::AMDGPU_GS:
-  case CallingConv::AMDGPU_HS:
-  case CallingConv::AMDGPU_KERNEL:
-  case CallingConv::AMDGPU_LS:
-  case CallingConv::AMDGPU_PS:
-  case CallingConv::AMDGPU_VS:
-  case CallingConv::SPIR_KERNEL:
-  case CallingConv::PTX_Kernel:
-    return false;
-  default:
-    return true;
-  }
-}
 
 } // end namespace llvm
 

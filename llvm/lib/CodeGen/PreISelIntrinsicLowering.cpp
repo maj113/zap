@@ -17,7 +17,6 @@
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/Analysis/ValueTracking.h"
-#include "llvm/CodeGen/ExpandVectorPredication.h"
 #include "llvm/CodeGen/LibcallLoweringInfo.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/RuntimeLibcallUtil.h"
@@ -661,22 +660,6 @@ bool PreISelIntrinsicLowering::lowerIntrinsics(Module &M) const {
         // Intrinsics in unreachable code are not lowered.
         bool Changed = lowerConstantIntrinsics(*Parent, TLI, /*DT=*/nullptr);
         return Changed;
-      });
-      break;
-#define BEGIN_REGISTER_VP_INTRINSIC(VPID, MASKPOS, VLENPOS)                    \
-  case Intrinsic::VPID:
-#include "llvm/IR/VPIntrinsics.def"
-      forEachCall(F, [&](CallInst *CI) {
-        Function *Parent = CI->getParent()->getParent();
-        const TargetTransformInfo &TTI = LookupTTI(*Parent);
-        auto *VPI = cast<VPIntrinsic>(CI);
-        VPExpansionDetails ED = expandVectorPredicationIntrinsic(*VPI, TTI);
-        // Expansion of VP intrinsics may change the IR but not actually
-        // replace the intrinsic, so update Changed for the pass
-        // and compute Removed for forEachCall.
-        Changed |= ED != VPExpansionDetails::IntrinsicUnchanged;
-        bool Removed = ED == VPExpansionDetails::IntrinsicReplaced;
-        return Removed;
       });
       break;
     case Intrinsic::acos:

@@ -432,18 +432,12 @@ bool llvm::isLegalToPromote(const CallBase &CB, Function *Callee,
   // site.
   unsigned I = 0;
   for (; I < NumParams; ++I) {
-    // Make sure that the callee and call agree on byval/inalloca. The types do
+    // Make sure that the callee and call agree on byval. The types do
     // not have to match.
     if (Callee->hasParamAttribute(I, Attribute::ByVal) !=
         CB.getAttributes().hasParamAttr(I, Attribute::ByVal)) {
       if (FailureReason)
         *FailureReason = "byval mismatch";
-      return false;
-    }
-    if (Callee->hasParamAttribute(I, Attribute::InAlloca) !=
-        CB.getAttributes().hasParamAttr(I, Attribute::InAlloca)) {
-      if (FailureReason)
-        *FailureReason = "inalloca mismatch";
       return false;
     }
 
@@ -534,11 +528,9 @@ CallBase &llvm::promoteCall(CallBase &CB, Function *Callee,
       ArgAttrs.remove(AttributeFuncs::typeIncompatible(
           FormalTy, CallerPAL.getParamAttrs(ArgNo)));
 
-      // We may have a different byval/inalloca type.
+      // We may have a different byval type.
       if (ArgAttrs.getByValType())
         ArgAttrs.addByValAttr(Callee->getParamByValType(ArgNo));
-      if (ArgAttrs.getInAllocaType())
-        ArgAttrs.addInAllocaAttr(Callee->getParamInAllocaType(ArgNo));
 
       NewArgAttrs.push_back(AttributeSet::get(Ctx, ArgAttrs));
       AttributeChanged = true;

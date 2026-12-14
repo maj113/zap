@@ -1311,13 +1311,6 @@ enum NodeType {
   VAEND,
   VASTART,
 
-  /// PREALLOCATED_SETUP - This has 2 operands: an input chain and a SRCVALUE
-  /// with the preallocated call Value.
-  PREALLOCATED_SETUP,
-  /// PREALLOCATED_ARG - This has 3 operands: an input chain, a SRCVALUE
-  /// with the preallocated call Value, and a constant int.
-  PREALLOCATED_ARG,
-
   /// SRCVALUE - This is a node type that holds a Value* that is used to
   /// make reference to a value in the LLVM IR.
   SRCVALUE,
@@ -1581,15 +1574,6 @@ enum NodeType {
 
   /// Issue a no-op relocation against a given symbol at the current location.
   RELOC_NONE,
-
-  /// The `llvm.experimental.convergence.*` intrinsics.
-  CONVERGENCECTRL_ANCHOR,
-  CONVERGENCECTRL_ENTRY,
-  CONVERGENCECTRL_LOOP,
-  /// This does not correspond to any convergence control intrinsic. It is used
-  /// to glue a convergence control token to a convergent operation in the DAG,
-  /// which is later translated to an implicit use in the MIR.
-  CONVERGENCECTRL_GLUE,
 
   /// Experimental vector histogram intrinsic
   /// Operands: Input Chain, Inc, Mask, Base, Index, Scale, ID

@@ -796,11 +796,6 @@ static Function *promoteArguments(Function *F, FunctionAnalysisManager &FAM,
   if (F->isVarArg())
     return nullptr;
 
-  // Don't transform functions that receive inallocas, as the transformation may
-  // not be safe depending on calling convention.
-  if (F->getAttributes().hasAttrSomewhere(Attribute::InAlloca))
-    return nullptr;
-
   // First check: see if there are any pointer arguments!  If not, quick exit.
   SmallVector<Argument *, 16> PointerArgs;
   for (Argument &I : F->args())

@@ -6783,8 +6783,6 @@ static Value *simplifyUnaryIntrinsic(Intrinsic::ID IID, Value *Op0,
     if (isSplatValue(Op0))
       return Op0;
     break;
-  case Intrinsic::structured_gep:
-    return Op0;
   default:
     break;
   }
@@ -7648,21 +7646,6 @@ Value *llvm::simplifyIntrinsic(Intrinsic::ID IID, Type *ReturnType,
     return simplifyFRemInst(Args[0], Args[1], FMF, Q, ExBehavior, Rounding);
   case Intrinsic::experimental_constrained_ldexp:
     return simplifyLdexp(Args[0], Args[1], Q, true);
-  case Intrinsic::experimental_vp_reverse: {
-    Value *Vec = Args[0];
-    Value *EVL = Args[2];
-
-    Value *X;
-    // vp.reverse(vp.reverse(X)) == X (mask doesn't matter)
-    if (match(Vec, m_Intrinsic<Intrinsic::experimental_vp_reverse>(
-                       m_Value(X), m_Value(), m_Specific(EVL))))
-      return X;
-
-    // vp.reverse(splat(X)) -> splat(X) (regardless of mask and EVL)
-    if (isSplatValue(Vec))
-      return Vec;
-    return nullptr;
-  }
   default:
     return nullptr;
   }

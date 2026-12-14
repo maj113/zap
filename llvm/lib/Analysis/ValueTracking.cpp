@@ -3815,8 +3815,6 @@ static bool isKnownNonZeroFromOperator(const Operator *I,
         break;
       case Intrinsic::vscale:
         return true;
-      case Intrinsic::experimental_get_vector_length:
-        return isKnownNonZero(I->getOperand(0), Q, Depth);
       default:
         break;
       }
@@ -3916,7 +3914,7 @@ bool isKnownNonZero(const Value *V, const APInt &DemandedElts,
   // Check for pointer simplifications.
 
   if (PointerType *PtrTy = dyn_cast<PointerType>(Ty)) {
-    // A byval, inalloca may not be null in a non-default addres space. A
+    // A byval may not be null in a non-default addres space. A
     // nonnull argument is assumed never 0.
     if (const Argument *A = dyn_cast<Argument>(V)) {
       if (((A->hasPassPointeeByValueCopyAttr() &&
@@ -7406,8 +7404,7 @@ bool llvm::mayHaveNonDefUseDependency(const Instruction &I) {
     // Memory dependency possible
     return true;
   if (!isSafeToSpeculativelyExecute(&I))
-    // Can't move above a maythrow call or infinite loop.  Or if an
-    // inalloca alloca, above a stacksave call.
+    // Can't move above a maythrow call or infinite loop.
     return true;
   if (!isGuaranteedToTransferExecutionToSuccessor(&I))
     // 1) Can't reorder two inf-loop calls, even if readonly

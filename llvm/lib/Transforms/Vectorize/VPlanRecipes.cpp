@@ -1266,10 +1266,7 @@ InstructionCost VPRecipeWithIRFlags::getCostForRecipeWithOpcode(
     // For Trunc/FPTrunc, get the context from the only user.
     if (Opcode == Instruction::Trunc || Opcode == Instruction::FPTrunc) {
       if (auto *Recipe = cast_or_null<VPRecipeBase>(getSingleUser())) {
-        if (match(Recipe,
-                  m_CombineOr(
-                      m_Reverse(m_VPValue()),
-                      m_Intrinsic<Intrinsic::experimental_vp_reverse>()))) {
+        if (match(Recipe, m_Reverse(m_VPValue()))) {
           IsReverse = true;
           Recipe = cast_or_null<VPRecipeBase>(
               Recipe->getVPSingleValue()->getSingleUser());
@@ -1283,10 +1280,7 @@ InstructionCost VPRecipeWithIRFlags::getCostForRecipeWithOpcode(
              Opcode == Instruction::FPExt) {
       if (auto *Recipe = Operand->getDefiningRecipe()) {
         VPValue *ReverseOp;
-        if (match(Recipe,
-                  m_CombineOr(m_Reverse(m_VPValue(ReverseOp)),
-                              m_Intrinsic<Intrinsic::experimental_vp_reverse>(
-                                  m_VPValue(ReverseOp))))) {
+        if (match(Recipe, m_Reverse(m_VPValue(ReverseOp)))) {
           Recipe = ReverseOp->getDefiningRecipe();
           IsReverse = true;
         }
@@ -2076,12 +2070,6 @@ InstructionCost VPWidenIntrinsicRecipe::computeCallCost(
     Intrinsic::ID ID, ArrayRef<const VPValue *> Operands,
     const VPRecipeWithIRFlags &R, ElementCount VF, VPCostContext &Ctx) {
   Type *ScalarRetTy = R.getScalarType();
-  // Skip the reverse operation cost for the mask.
-  // FIXME: Remove this once redundant mask reverse operations can be eliminated
-  // by VPlanTransforms::cse before cost computation.
-  if (ID == Intrinsic::experimental_vp_reverse && ScalarRetTy->isIntegerTy(1))
-    return InstructionCost(0);
-
   // Some backends analyze intrinsic arguments to determine cost. Use the
   // underlying value for the operand if it has one. Otherwise try to use the
   // operand of the underlying call instruction, if there is one. Otherwise

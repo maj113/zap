@@ -1854,8 +1854,7 @@ void CodeGenFunction::EmitCXXConstructorCall(
 }
 
 static bool canEmitDelegateCallArgs(CodeGenFunction &CGF,
-                                    const CXXConstructorDecl *Ctor,
-                                    CXXCtorType Type, CallArgList &Args) {
+                                    const CXXConstructorDecl *Ctor) {
   // We can't forward a variadic call.
   if (Ctor->isVariadic())
     return false;
@@ -1865,12 +1864,6 @@ static bool canEmitDelegateCallArgs(CodeGenFunction &CGF,
     for (auto *P : Ctor->parameters())
       if (P->needsDestruction(CGF.getContext()))
         return false;
-
-    // Likewise if they're inalloca.
-    const CGFunctionInfo &Info = CGF.CGM.getTypes().arrangeCXXConstructorCall(
-        Args, Ctor, Type, 0, 0, CGF.getCurrentFunctionDecl());
-    if (Info.usesInAlloca())
-      return false;
   }
 
   // Anything else should be OK.
@@ -1908,7 +1901,7 @@ void CodeGenFunction::EmitCXXConstructorCall(
   // Check whether we can actually emit the constructor before trying to do so.
   if (auto Inherited = D->getInheritedConstructor()) {
     PassPrototypeArgs = getTypes().inheritingCtorHasParams(Inherited, Type);
-    if (PassPrototypeArgs && !canEmitDelegateCallArgs(*this, D, Type, Args)) {
+    if (PassPrototypeArgs && !canEmitDelegateCallArgs(*this, D)) {
       EmitInlinedInheritingCXXConstructorCall(D, Type, ForVirtualBase,
                                               Delegating, Args);
       return;

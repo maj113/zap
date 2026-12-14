@@ -451,14 +451,6 @@ void CodeGenFunction::FinishFunction(SourceLocation EndLoc) {
   if (CGM.getCodeGenOpts().EmitDeclMetadata)
     EmitDeclMetadata();
 
-  for (const auto &R : DeferredReplacements) {
-    if (llvm::Value *Old = R.first) {
-      Old->replaceAllUsesWith(R.second);
-      cast<llvm::Instruction>(Old)->eraseFromParent();
-    }
-  }
-  DeferredReplacements.clear();
-
   // Eliminate CleanupDestSlot alloca by replacing it with SSA values and
   // PHIs if the current function is a coroutine. We don't do it for all
   // functions as it may result in slight increase in numbers of instructions
@@ -761,20 +753,6 @@ void CodeGenFunction::StartFunction(GlobalDecl GD, QualType RetTy,
       Builder.CreateStore(ReturnValue.emitRawPointer(*this),
                           ReturnValuePointer);
     }
-  } else if (CurFnInfo->getReturnInfo().getKind() == ABIArgInfo::InAlloca &&
-             !hasScalarEvaluationKind(CurFnInfo->getReturnType())) {
-    // Load the sret pointer from the argument struct and return into that.
-    unsigned Idx = CurFnInfo->getReturnInfo().getInAllocaFieldIndex();
-    llvm::Function::arg_iterator EI = CurFn->arg_end();
-    --EI;
-    llvm::Value *Addr = Builder.CreateStructGEP(
-        CurFnInfo->getArgStruct(), &*EI, Idx);
-    llvm::Type *Ty =
-        cast<llvm::GetElementPtrInst>(Addr)->getResultElementType();
-    ReturnValuePointer = Address(Addr, Ty, getPointerAlign());
-    Addr = Builder.CreateAlignedLoad(Ty, Addr, getPointerAlign(), "agg.result");
-    ReturnValue = Address(Addr, ConvertType(RetTy),
-                          CGM.getNaturalTypeAlignment(RetTy), KnownNonNull);
   } else {
     ReturnValue = CreateIRTempWithoutCast(RetTy, "retval");
   }

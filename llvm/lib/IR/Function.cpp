@@ -125,23 +125,9 @@ bool Argument::hasSwiftErrorAttr() const {
   return getParent()->hasParamAttribute(getArgNo(), Attribute::SwiftError);
 }
 
-bool Argument::hasInAllocaAttr() const {
-  if (!getType()->isPointerTy()) return false;
-  return hasAttribute(Attribute::InAlloca);
-}
-
-bool Argument::hasPreallocatedAttr() const {
-  if (!getType()->isPointerTy())
-    return false;
-  return hasAttribute(Attribute::Preallocated);
-}
-
 bool Argument::hasPassPointeeByValueCopyAttr() const {
   if (!getType()->isPointerTy()) return false;
-  AttributeSet Attrs = getAttributes();
-  return Attrs.hasAttribute(Attribute::ByVal) ||
-         Attrs.hasAttribute(Attribute::InAlloca) ||
-         Attrs.hasAttribute(Attribute::Preallocated);
+  return hasAttribute(Attribute::ByVal);
 }
 
 bool Argument::hasPointeeInMemoryValueAttr() const {
@@ -150,12 +136,10 @@ bool Argument::hasPointeeInMemoryValueAttr() const {
   AttributeSet Attrs = getAttributes();
   return Attrs.hasAttribute(Attribute::ByVal) ||
          Attrs.hasAttribute(Attribute::StructRet) ||
-         Attrs.hasAttribute(Attribute::InAlloca) ||
-         Attrs.hasAttribute(Attribute::Preallocated) ||
          Attrs.hasAttribute(Attribute::ByRef);
 }
 
-/// For a byval, sret, inalloca, or preallocated parameter, get the in-memory
+/// For a byval, byref or sret parameter, get the in-memory
 /// parameter type.
 static Type *getMemoryParamAllocType(AttributeSet ParamAttrs) {
   // FIXME: All the type carrying attributes are mutually exclusive, so there
@@ -164,10 +148,6 @@ static Type *getMemoryParamAllocType(AttributeSet ParamAttrs) {
     return ByValTy;
   if (Type *ByRefTy = ParamAttrs.getByRefType())
     return ByRefTy;
-  if (Type *PreAllocTy = ParamAttrs.getPreallocatedType())
-    return PreAllocTy;
-  if (Type *InAllocaTy = ParamAttrs.getInAllocaType())
-    return InAllocaTy;
   if (Type *SRetTy = ParamAttrs.getStructRetType())
     return SRetTy;
 

@@ -1372,18 +1372,6 @@ def LOAD_STACK_GUARD : StandardPseudoInstruction {
   let hasSideEffects = false;
   bit isPseudo = true;
 }
-def PREALLOCATED_SETUP : StandardPseudoInstruction {
-  let OutOperandList = (outs);
-  let InOperandList = (ins i32imm:$a);
-  let usesCustomInserter = true;
-  let hasSideEffects = true;
-}
-def PREALLOCATED_ARG : StandardPseudoInstruction {
-  let OutOperandList = (outs ptr_rc:$loc);
-  let InOperandList = (ins i32imm:$a, i32imm:$b);
-  let usesCustomInserter = true;
-  let hasSideEffects = true;
-}
 def LOCAL_ESCAPE : StandardPseudoInstruction {
   // This instruction is really just a label. It has to be part of the chain so
   // that it doesn't get dropped from the DAG, but it produces nothing and has
@@ -1512,25 +1500,6 @@ def RELOC_NONE : StandardPseudoInstruction {
   let isMeta = true;
 }
 
-let hasSideEffects = false, isMeta = true, isConvergent = true in {
-def CONVERGENCECTRL_ANCHOR : StandardPseudoInstruction {
-  let OutOperandList = (outs unknown:$dst);
-  let InOperandList = (ins);
-}
-def CONVERGENCECTRL_ENTRY : StandardPseudoInstruction {
-  let OutOperandList = (outs unknown:$dst);
-  let InOperandList = (ins);
-}
-def CONVERGENCECTRL_LOOP : StandardPseudoInstruction {
-  let OutOperandList = (outs unknown:$dst);
-  let InOperandList = (ins unknown:$src);
-}
-def CONVERGENCECTRL_GLUE : StandardPseudoInstruction {
-  let OutOperandList = (outs);
-  let InOperandList = (ins unknown:$src);
-}
-}
-
 /// Allow a target to replace the instruction definition of a
 /// StandardPseudoInstruction. A target should only define one
 /// instance of this per instruction.
@@ -1574,7 +1543,6 @@ class TargetSpecializedStandardPseudoInstruction<
 // should be specialized by a target.
 defvar PseudosWithPtrOps = [
   LOAD_STACK_GUARD,
-  PREALLOCATED_ARG,
   PATCHABLE_EVENT_CALL,
   PATCHABLE_TYPED_EVENT_CALL
 ];

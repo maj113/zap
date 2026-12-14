@@ -473,8 +473,6 @@ public:
   LLVM_ABI Type *getByValType() const;
   LLVM_ABI Type *getStructRetType() const;
   LLVM_ABI Type *getByRefType() const;
-  LLVM_ABI Type *getPreallocatedType() const;
-  LLVM_ABI Type *getInAllocaType() const;
   LLVM_ABI Type *getElementType() const;
   LLVM_ABI std::optional<std::pair<unsigned, std::optional<unsigned>>>
   getAllocSizeArgs() const;
@@ -933,12 +931,6 @@ public:
   /// Return the byref type for the specified function parameter.
   LLVM_ABI Type *getParamByRefType(unsigned ArgNo) const;
 
-  /// Return the preallocated type for the specified function parameter.
-  LLVM_ABI Type *getParamPreallocatedType(unsigned ArgNo) const;
-
-  /// Return the inalloca type for the specified function parameter.
-  LLVM_ABI Type *getParamInAllocaType(unsigned ArgNo) const;
-
   /// Return the elementtype type for the specified function parameter.
   LLVM_ABI Type *getParamElementType(unsigned ArgNo) const;
 
@@ -1169,14 +1161,6 @@ public:
   /// Retrieve the byref type.
   Type *getByRefType() const { return getTypeAttr(Attribute::ByRef); }
 
-  /// Retrieve the preallocated type.
-  Type *getPreallocatedType() const {
-    return getTypeAttr(Attribute::Preallocated);
-  }
-
-  /// Retrieve the inalloca type.
-  Type *getInAllocaType() const { return getTypeAttr(Attribute::InAlloca); }
-
 
   /// Add integer attribute with raw value (packed/encoded if necessary).
   LLVM_ABI AttrBuilder &addRawIntAttr(Attribute::AttrKind Kind, uint64_t Value);
@@ -1233,9 +1217,6 @@ public:
 
   /// This turns a byref type into the form used internally in Attribute.
   LLVM_ABI AttrBuilder &addByRefAttr(Type *Ty);
-
-  /// This turns an inalloca type into the form used internally in Attribute.
-  LLVM_ABI AttrBuilder &addInAllocaAttr(Type *Ty);
 
   /// Add an allocsize attribute, using the representation returned by
   /// Attribute.getIntValue().

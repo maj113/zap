@@ -59,47 +59,12 @@ static bool hasBcmp(const Triple &TT) {
   return false;
 }
 
-static bool isCallingConvCCompatible(CallingConv::ID CC, const Triple &TT,
-                                     FunctionType *FuncTy) {
-  switch (CC) {
-  default:
-    return false;
-  case llvm::CallingConv::C:
-    return true;
-  case llvm::CallingConv::ARM_APCS:
-  case llvm::CallingConv::ARM_AAPCS:
-  case llvm::CallingConv::ARM_AAPCS_VFP: {
-
-    // The iOS ABI diverges from the standard in some cases, so for now don't
-    // try to simplify those calls.
-    if (TT.isiOS())
-      return false;
-
-    if (!FuncTy->getReturnType()->isPointerTy() &&
-        !FuncTy->getReturnType()->isIntegerTy() &&
-        !FuncTy->getReturnType()->isVoidTy())
-      return false;
-
-    for (auto *Param : FuncTy->params()) {
-      if (!Param->isPointerTy() && !Param->isIntegerTy())
-        return false;
-    }
-    return true;
-  }
-  }
-  return false;
-}
-
 bool TargetLibraryInfoImpl::isCallingConvCCompatible(CallBase *CI) {
-  return ::isCallingConvCCompatible(CI->getCallingConv(),
-                                    CI->getModule()->getTargetTriple(),
-                                    CI->getFunctionType());
+  return CI->getCallingConv() == CallingConv::C;
 }
 
 bool TargetLibraryInfoImpl::isCallingConvCCompatible(Function *F) {
-  return ::isCallingConvCCompatible(F->getCallingConv(),
-                                    F->getParent()->getTargetTriple(),
-                                    F->getFunctionType());
+  return F->getCallingConv() == CallingConv::C;
 }
 
 void TargetLibraryInfo::initExtensionsForTriple(bool &ShouldExtI32Param,

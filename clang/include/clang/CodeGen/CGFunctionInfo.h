@@ -81,15 +81,8 @@ public:
     /// such as RISC-V's tuple type, these need to be handled in the target
     /// hook.
     TargetSpecific,
-
-    /// InAlloca - Pass the argument directly using the LLVM inalloca attribute.
-    /// This is similar to indirect with byval, except it only applies to
-    /// arguments stored in memory and forbids any implicit copies.  When
-    /// applied to a return type, it means the value is returned indirectly via
-    /// an implicit sret parameter stored in the argument struct.
-    InAlloca,
     KindFirst = Direct,
-    KindLast = InAlloca
+    KindLast = TargetSpecific
   };
 
 private:
@@ -109,12 +102,9 @@ private:
   union {
     DirectAttrInfo DirectAttr;     // isDirect() || isExtend()
     IndirectAttrInfo IndirectAttr; // isIndirect()
-    unsigned AllocaFieldIndex; // isInAlloca()
   };
   Kind TheKind;
   bool PaddingInReg : 1;
-  bool InAllocaSRet : 1;    // isInAlloca()
-  bool InAllocaIndirect : 1;// isInAlloca()
   bool IndirectByVal : 1;   // isIndirect()
   bool IndirectRealign : 1; // isIndirect()
   bool SRetAfterThis : 1;   // isIndirect()
@@ -140,8 +130,7 @@ private:
 public:
   ABIArgInfo(Kind K = Direct)
       : TypeData(nullptr), PaddingType(nullptr), DirectAttr{0, 0}, TheKind(K),
-        PaddingInReg(false), InAllocaSRet(false),
-        InAllocaIndirect(false), IndirectByVal(false), IndirectRealign(false),
+        PaddingInReg(false), IndirectByVal(false), IndirectRealign(false),
         SRetAfterThis(false), InReg(false), CanBeFlattened(false),
         SignExt(false), ZeroExt(false) {}
 
@@ -245,12 +234,6 @@ public:
     AI.setInReg(true);
     return AI;
   }
-  static ABIArgInfo getInAlloca(unsigned FieldIndex, bool Indirect = false) {
-    auto AI = ABIArgInfo(InAlloca);
-    AI.setInAllocaFieldIndex(FieldIndex);
-    AI.setInAllocaIndirect(Indirect);
-    return AI;
-  }
   static ABIArgInfo getExpand() {
     auto AI = ABIArgInfo(Expand);
     AI.setPaddingType(nullptr);
@@ -320,7 +303,6 @@ public:
 
   Kind getKind() const { return TheKind; }
   bool isDirect() const { return TheKind == Direct; }
-  bool isInAlloca() const { return TheKind == InAlloca; }
   bool isExtend() const { return TheKind == Extend; }
   bool isIgnore() const { return TheKind == Ignore; }
   bool isIndirect() const { return TheKind == Indirect; }
@@ -480,36 +462,6 @@ public:
     SRetAfterThis = AfterThis;
   }
 
-  unsigned getInAllocaFieldIndex() const {
-    assert(isInAlloca() && "Invalid kind!");
-    return AllocaFieldIndex;
-  }
-  void setInAllocaFieldIndex(unsigned FieldIndex) {
-    assert(isInAlloca() && "Invalid kind!");
-    AllocaFieldIndex = FieldIndex;
-  }
-
-  unsigned getInAllocaIndirect() const {
-    assert(isInAlloca() && "Invalid kind!");
-    return InAllocaIndirect;
-  }
-  void setInAllocaIndirect(bool Indirect) {
-    assert(isInAlloca() && "Invalid kind!");
-    InAllocaIndirect = Indirect;
-  }
-
-  /// Return true if this field of an inalloca struct should be returned
-  /// to implement a struct return calling convention.
-  bool getInAllocaSRet() const {
-    assert(isInAlloca() && "Invalid kind!");
-    return InAllocaSRet;
-  }
-
-  void setInAllocaSRet(bool SRet) {
-    assert(isInAlloca() && "Invalid kind!");
-    InAllocaSRet = SRet;
-  }
-
   bool getCanBeFlattened() const {
     assert((isDirect() || isTargetSpecific()) && "Invalid kind!");
     return CanBeFlattened;
@@ -622,7 +574,7 @@ class CGFunctionInfo final
   unsigned ChainCall : 1;
 
   /// Whether this function is called by forwarding arguments.
-  /// This doesn't support inalloca or varargs.
+  /// This doesn't support varargs.
   LLVM_PREFERRED_TYPE(bool)
   unsigned DelegateCall : 1;
 
@@ -660,10 +612,6 @@ class CGFunctionInfo final
 
   RequiredArgs Required;
 
-  /// The struct representing all arguments passed in memory.  Only used when
-  /// passing non-trivial types with inalloca.  Not part of the profile.
-  llvm::StructType *ArgStruct;
-  unsigned ArgStructAlign : 31;
   LLVM_PREFERRED_TYPE(bool)
   unsigned HasExtParameterInfos : 1;
 
@@ -789,19 +737,6 @@ public:
     assert(argIndex <= NumArgs);
     if (!HasExtParameterInfos) return ExtParameterInfo();
     return getExtParameterInfos()[argIndex];
-  }
-
-  /// Return true if this function uses inalloca arguments.
-  bool usesInAlloca() const { return ArgStruct; }
-
-  /// Get the struct type used to represent all the arguments in memory.
-  llvm::StructType *getArgStruct() const { return ArgStruct; }
-  CharUnits getArgStructAlignment() const {
-    return CharUnits::fromQuantity(ArgStructAlign);
-  }
-  void setArgStruct(llvm::StructType *Ty, CharUnits Align) {
-    ArgStruct = Ty;
-    ArgStructAlign = Align.getQuantity();
   }
 
   /// Return the maximum vector width in the arguments.

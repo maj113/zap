@@ -342,82 +342,15 @@ static void printCallingConv(unsigned cc, raw_ostream &Out) {
   case CallingConv::X86_RegCall:   Out << "x86_regcallcc"; break;
   case CallingConv::X86_VectorCall:Out << "x86_vectorcallcc"; break;
   case CallingConv::Intel_OCL_BI:  Out << "intel_ocl_bicc"; break;
-  case CallingConv::ARM_APCS:      Out << "arm_apcscc"; break;
-  case CallingConv::ARM_AAPCS:     Out << "arm_aapcscc"; break;
-  case CallingConv::ARM_AAPCS_VFP: Out << "arm_aapcs_vfpcc"; break;
   case CallingConv::AArch64_VectorCall: Out << "aarch64_vector_pcs"; break;
   case CallingConv::AArch64_SVE_VectorCall:
     Out << "aarch64_sve_vector_pcs";
     break;
-  case CallingConv::MSP430_INTR:   Out << "msp430_intrcc"; break;
-  case CallingConv::AVR_INTR:      Out << "avr_intrcc "; break;
-  case CallingConv::AVR_SIGNAL:    Out << "avr_signalcc "; break;
-  case CallingConv::PTX_Kernel:    Out << "ptx_kernel"; break;
-  case CallingConv::PTX_Device:    Out << "ptx_device"; break;
   case CallingConv::X86_64_SysV:   Out << "x86_64_sysvcc"; break;
   case CallingConv::Win64:         Out << "win64cc"; break;
-  case CallingConv::SPIR_FUNC:     Out << "spir_func"; break;
-  case CallingConv::SPIR_KERNEL:   Out << "spir_kernel"; break;
   case CallingConv::Swift:         Out << "swiftcc"; break;
   case CallingConv::SwiftTail:     Out << "swifttailcc"; break;
   case CallingConv::X86_INTR:      Out << "x86_intrcc"; break;
-  case CallingConv::DUMMY_HHVM:
-    Out << "hhvmcc";
-    break;
-  case CallingConv::DUMMY_HHVM_C:
-    Out << "hhvm_ccc";
-    break;
-  case CallingConv::AMDGPU_VS:     Out << "amdgpu_vs"; break;
-  case CallingConv::AMDGPU_LS:     Out << "amdgpu_ls"; break;
-  case CallingConv::AMDGPU_HS:     Out << "amdgpu_hs"; break;
-  case CallingConv::AMDGPU_ES:     Out << "amdgpu_es"; break;
-  case CallingConv::AMDGPU_GS:     Out << "amdgpu_gs"; break;
-  case CallingConv::AMDGPU_PS:     Out << "amdgpu_ps"; break;
-  case CallingConv::AMDGPU_CS:     Out << "amdgpu_cs"; break;
-  case CallingConv::AMDGPU_CS_Chain:
-    Out << "amdgpu_cs_chain";
-    break;
-  case CallingConv::AMDGPU_CS_ChainPreserve:
-    Out << "amdgpu_cs_chain_preserve";
-    break;
-  case CallingConv::AMDGPU_KERNEL: Out << "amdgpu_kernel"; break;
-  case CallingConv::AMDGPU_Gfx:    Out << "amdgpu_gfx"; break;
-  case CallingConv::AMDGPU_Gfx_WholeWave:
-    Out << "amdgpu_gfx_whole_wave";
-    break;
-  case CallingConv::M68k_RTD:      Out << "m68k_rtdcc"; break;
-  case CallingConv::WASM_EmscriptenInvoke:
-    Out << "wasm_emscripten_invokecc";
-    break;
-  case CallingConv::RISCV_VectorCall:
-    Out << "riscv_vector_cc";
-    break;
-#define CC_VLS_CASE(ABI_VLEN)                                                  \
-  case CallingConv::RISCV_VLSCall_##ABI_VLEN:                                  \
-    Out << "riscv_vls_cc(" #ABI_VLEN ")";                                      \
-    break;
-    CC_VLS_CASE(32)
-    CC_VLS_CASE(64)
-    CC_VLS_CASE(128)
-    CC_VLS_CASE(256)
-    CC_VLS_CASE(512)
-    CC_VLS_CASE(1024)
-    CC_VLS_CASE(2048)
-    CC_VLS_CASE(4096)
-    CC_VLS_CASE(8192)
-    CC_VLS_CASE(16384)
-    CC_VLS_CASE(32768)
-    CC_VLS_CASE(65536)
-#undef CC_VLS_CASE
-  case CallingConv::CHERIoT_CompartmentCall:
-    Out << "cheriot_compartmentcallcc";
-    break;
-  case CallingConv::CHERIoT_CompartmentCallee:
-    Out << "cheriot_compartmentcalleecc";
-    break;
-  case CallingConv::CHERIoT_LibraryCall:
-    Out << "cheriot_librarycallcc";
-    break;
   }
 }
 
@@ -3965,8 +3898,6 @@ void AssemblyWriter::printInstruction(const Instruction &I) {
     Out << ']';
   } else if (const auto *AI = dyn_cast<AllocaInst>(&I)) {
     Out << ' ';
-    if (AI->isUsedWithInAlloca())
-      Out << "inalloca ";
     if (AI->isSwiftError())
       Out << "swifterror ";
     TypePrinter.print(AI->getAllocatedType(), Out);

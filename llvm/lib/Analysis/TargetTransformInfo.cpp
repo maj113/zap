@@ -1184,11 +1184,6 @@ bool TargetTransformInfo::preferEpilogueVectorization(
   return TTIImpl->preferEpilogueVectorization(Iters);
 }
 
-TargetTransformInfo::VPLegalization
-TargetTransformInfo::getVPLegalizationStrategy(const VPIntrinsic &VPI) const {
-  return TTIImpl->getVPLegalizationStrategy(VPI);
-}
-
 
 APInt TargetTransformInfo::getFeatureMask(const Function &F) const {
   return TTIImpl->getFeatureMask(F);

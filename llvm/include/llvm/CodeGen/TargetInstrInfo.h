@@ -260,10 +260,6 @@ public:
   /// For frame setup instruction this is frame that is set up space set up
   /// after the instruction. For frame destroy instruction this is the frame
   /// freed by the caller.
-  /// Note, in some cases a call frame (or a part of it) may be prepared prior
-  /// to the frame setup instruction. It occurs in the calls that involve
-  /// inalloca arguments. This function reports only the size of the frame part
-  /// that is set up between the frame setup and destroy pseudo instructions.
   int64_t getFrameSize(const MachineInstr &I) const {
     assert(isFrameInstr(I) && "Not a frame instruction");
     assert(I.getOperand(0).getImm() >= 0);

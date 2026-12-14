@@ -135,10 +135,6 @@ bool llvm::isVectorIntrinsicWithScalarOpAtArg(Intrinsic::ID ID,
   if (TTI && Intrinsic::isTargetIntrinsic(ID))
     return false;
 
-  // Vector predication intrinsics have the EVL as the last operand.
-  if (VPIntrinsic::getVectorLengthParamPos(ID) == ScalarOpdIdx)
-    return true;
-
   switch (ID) {
   case Intrinsic::abs:
   case Intrinsic::ctlz:
@@ -155,12 +151,6 @@ bool llvm::isVectorIntrinsicWithScalarOpAtArg(Intrinsic::ID ID,
   case Intrinsic::vector_splice_left:
   case Intrinsic::vector_splice_right:
     return (ScalarOpdIdx == 2);
-  case Intrinsic::experimental_vp_splice:
-    return ScalarOpdIdx == 2 || ScalarOpdIdx == 4;
-  case Intrinsic::experimental_vp_strided_load:
-    return ScalarOpdIdx == 0 || ScalarOpdIdx == 1;
-  case Intrinsic::experimental_vp_strided_store:
-    return ScalarOpdIdx == 1 || ScalarOpdIdx == 2;
   case Intrinsic::masked_expandload:
     return ScalarOpdIdx == 0;
   case Intrinsic::loop_dependence_war_mask:
@@ -198,10 +188,6 @@ bool llvm::isVectorIntrinsicWithOverloadTypeAtArg(
   case Intrinsic::powi:
   case Intrinsic::ldexp:
     return OpdIdx == -1 || OpdIdx == 1;
-  case Intrinsic::experimental_vp_strided_load:
-    return OpdIdx == -1 || OpdIdx == 0 || OpdIdx == 1;
-  case Intrinsic::experimental_vp_strided_store:
-    return OpdIdx == 0 || OpdIdx == 1 || OpdIdx == 2;
   case Intrinsic::masked_compressstore:
     return OpdIdx == 0 || OpdIdx == 1;
   default:
@@ -212,10 +198,8 @@ bool llvm::isVectorIntrinsicWithOverloadTypeAtArg(
 std::optional<unsigned>
 llvm::getVectorMemoryIntrinsicPointerArgIdx(Intrinsic::ID ID) {
   switch (ID) {
-  case Intrinsic::experimental_vp_strided_store:
   case Intrinsic::masked_compressstore:
     return 1;
-  case Intrinsic::experimental_vp_strided_load:
   case Intrinsic::masked_expandload:
     return 0;
   default:
@@ -226,7 +210,6 @@ llvm::getVectorMemoryIntrinsicPointerArgIdx(Intrinsic::ID ID) {
 std::optional<unsigned>
 llvm::getVectorStoreIntrinsicDataArgIdx(Intrinsic::ID ID) {
   switch (ID) {
-  case Intrinsic::experimental_vp_strided_store:
   case Intrinsic::masked_compressstore:
     return 0;
   default:
@@ -235,8 +218,6 @@ llvm::getVectorStoreIntrinsicDataArgIdx(Intrinsic::ID ID) {
 }
 
 std::optional<unsigned> llvm::getVectorIntrinsicMaskArgIdx(Intrinsic::ID ID) {
-  if (auto MaskPos = VPIntrinsic::getMaskParamPos(ID))
-    return MaskPos;
   switch (ID) {
   case Intrinsic::masked_compressstore:
     return 2;

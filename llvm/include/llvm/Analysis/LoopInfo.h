@@ -555,9 +555,6 @@ LLVM_ABI std::optional<int> getOptionalIntLoopAttribute(const Loop *TheLoop,
 LLVM_ABI std::optional<const MDOperand *>
 findStringMetadataForLoop(const Loop *TheLoop, StringRef Name);
 
-/// Find the convergence heart of the loop.
-LLVM_ABI CallBase *getLoopConvergenceHeart(const Loop *TheLoop);
-
 /// Look for the loop attribute that requires progress within the loop.
 /// Note: Most consumers probably want "isMustProgress" which checks
 /// the containing function attribute too.

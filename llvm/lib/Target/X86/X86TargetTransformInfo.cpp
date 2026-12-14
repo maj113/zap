@@ -7249,8 +7249,7 @@ InstructionCost X86TTIImpl::getGSVectorCost(unsigned Opcode,
 InstructionCost
 X86TTIImpl::getGatherScatterOpCost(const MemIntrinsicCostAttributes &MICA,
                                    TTI::TargetCostKind CostKind) const {
-  bool IsLoad = MICA.getID() == Intrinsic::masked_gather ||
-                MICA.getID() == Intrinsic::vp_gather;
+  bool IsLoad = MICA.getID() == Intrinsic::masked_gather;
   unsigned Opcode = IsLoad ? Instruction::Load : Instruction::Store;
   Type *SrcVTy = MICA.getDataType();
   const Value *Ptr = MICA.getPointer();

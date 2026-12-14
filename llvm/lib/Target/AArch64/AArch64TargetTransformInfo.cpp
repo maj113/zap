@@ -5499,8 +5499,7 @@ InstructionCost
 AArch64TTIImpl::getGatherScatterOpCost(const MemIntrinsicCostAttributes &MICA,
                                        TTI::TargetCostKind CostKind) const {
 
-  unsigned Opcode = (MICA.getID() == Intrinsic::masked_gather ||
-                     MICA.getID() == Intrinsic::vp_gather)
+  unsigned Opcode = MICA.getID() == Intrinsic::masked_gather
                         ? Instruction::Load
                         : Instruction::Store;
 

@@ -44,11 +44,7 @@ class LibcallCallingConv<code CC = [{}]> {
 
 def DefaultCC : LibcallCallingConv;
 def FASTCC : LibcallCallingConv<[{CallingConv::Fast}]>;
-def MSP430_BUILTIN : LibcallCallingConv<[{CallingConv::MSP430_BUILTIN}]>;
-def ARM_AAPCS : LibcallCallingConv<[{CallingConv::ARM_AAPCS}]>;
-def ARM_AAPCS_VFP : LibcallCallingConv<[{CallingConv::ARM_AAPCS_VFP}]>;
 def X86_STDCALL : LibcallCallingConv<[{CallingConv::X86_StdCall}]>;
-def AVR_BUILTIN : LibcallCallingConv<[{CallingConv::AVR_BUILTIN}]>;
 def AARCH64_VECTORCALL : LibcallCallingConv<[{CallingConv::AArch64_VectorCall}]>;
 
 

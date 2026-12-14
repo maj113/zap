@@ -372,8 +372,6 @@ def IIT_BF16 : IIT_VT<bf16, 40>;
 def IIT_V256 : IIT_Vec<256, 41>;
 def IIT_PPCF128 : IIT_VT<ppcf128, 43>;
 def IIT_V3 : IIT_Vec<3, 44>;
-def IIT_EXTERNREF : IIT_VT<externref, 45>;
-def IIT_FUNCREF : IIT_VT<funcref, 46>;
 def IIT_I2 : IIT_Int<2, 47>;
 def IIT_I4 : IIT_Int<4, 48>;
 def IIT_AARCH64_SVCOUNT : IIT_VT<aarch64svcount, 49>;
@@ -722,9 +720,6 @@ def llvm_v16f64_ty     : LLVMType<v16f64>;      //   16 x double
 
 def llvm_vararg_ty     : LLVMType<isVoid>;   // this means vararg here
 
-def llvm_externref_ty  : LLVMType<externref>;
-def llvm_funcref_ty    : LLVMType<funcref>;
-def llvm_exnref_ty     : LLVMType<exnref>;
 
 //===----------------------------------------------------------------------===//
 
@@ -1104,26 +1099,10 @@ def int_instrprof_mcdc_tvbitmap_update : Intrinsic<[],
                                         [llvm_ptr_ty, llvm_i64_ty,
                                          llvm_i32_ty, llvm_ptr_ty]>;
 
-def int_call_preallocated_setup
-    : DefaultAttrsIntrinsic<[llvm_token_ty], [llvm_i32_ty],
-                            [ImmArg<ArgIndex<0>>]>;
-def int_call_preallocated_arg
-    : DefaultAttrsIntrinsic<[llvm_ptr_ty], [llvm_token_ty, llvm_i32_ty],
-                            [ImmArg<ArgIndex<1>>]>;
-def int_call_preallocated_teardown : DefaultAttrsIntrinsic<[], [llvm_token_ty]>;
-
 // This intrinsic is intentionally undocumented and users shouldn't call it;
 // it's produced then quickly consumed during codegen.
 def int_callbr_landingpad : Intrinsic<[llvm_any_ty], [LLVMMatchType<0>],
                                       [IntrNoMerge]>;
-
-def int_structured_gep
-    : DefaultAttrsIntrinsic<[llvm_anyptr_ty],
-                            [LLVMMatchType<0>, llvm_vararg_ty],
-                            [IntrNoMem, IntrSpeculatable]>;
-
-def int_structured_alloca : DefaultAttrsIntrinsic<[llvm_anyptr_ty], [],
-                                                  [IntrInaccessibleMemOnly]>;
 
 //===------------------- Standard C Library Intrinsics --------------------===//
 //
@@ -2106,62 +2085,6 @@ def int_stepvector : DefaultAttrsIntrinsic<[llvm_any_vector_int_ty],
 def int_reloc_none : DefaultAttrsIntrinsic<[], [llvm_metadata_ty],
   [IntrNoMem, IntrHasSideEffects]>;
 
-//===--------------------- Vector Predication Intrinsics ------------------===//
-// Memory Intrinsics
-def int_vp_store : DefaultAttrsIntrinsic<[],
-                             [ llvm_anyvector_ty,
-                               llvm_anyptr_ty,
-                               LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                               llvm_i32_ty],
-                             [ NoCapture<ArgIndex<1>>, IntrWriteMem,
-                               IntrArgMemOnly ]>;
-
-def int_vp_load  : DefaultAttrsIntrinsic<[ llvm_anyvector_ty],
-                             [ llvm_anyptr_ty,
-                               LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                               llvm_i32_ty],
-                             [ NoCapture<ArgIndex<0>>, IntrReadMem,
-                               IntrArgMemOnly ]>;
-
-def int_vp_load_ff : DefaultAttrsIntrinsic<[ llvm_anyvector_ty, llvm_i32_ty ],
-                             [ llvm_anyptr_ty,
-                               LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                               llvm_i32_ty],
-                             [ NoCapture<ArgIndex<0>>, IntrNoSync, IntrReadMem,
-                               IntrWillReturn, IntrArgMemOnly ]>;
-
-def int_vp_gather: DefaultAttrsIntrinsic<[ llvm_anyvector_ty],
-                             [ LLVMVectorOfAnyPointersToElt<0>,
-                               LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                               llvm_i32_ty],
-                             [ IntrReadMem]>;
-
-def int_vp_scatter: DefaultAttrsIntrinsic<[],
-                             [ llvm_anyvector_ty,
-                               LLVMVectorOfAnyPointersToElt<0>,
-                               LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                               llvm_i32_ty],
-                             []>; // TODO allow IntrNoCapture for vectors of
-                                  // pointers.
-
-// Experimental strided memory accesses
-def int_experimental_vp_strided_store : DefaultAttrsIntrinsic<[],
-                             [ llvm_anyvector_ty,
-                               llvm_anyptr_ty,
-                               llvm_any_scalar_int_ty, // Stride in bytes
-                               LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                               llvm_i32_ty],
-                             [ NoCapture<ArgIndex<1>>, IntrWriteMem,
-                               IntrArgMemOnly ]>;
-
-def int_experimental_vp_strided_load  : DefaultAttrsIntrinsic<[llvm_anyvector_ty],
-                             [ llvm_anyptr_ty,
-                               llvm_any_scalar_int_ty, // Stride in bytes
-                               LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                               llvm_i32_ty],
-                             [ NoCapture<ArgIndex<0>>, IntrReadMem,
-                               IntrArgMemOnly ]>;
-
 // Experimental histogram
 def int_experimental_vector_histogram_add : DefaultAttrsIntrinsic<[],
                        [ llvm_any_vector_ptr_ty, // Vector of pointers
@@ -2201,121 +2124,6 @@ def int_experimental_vector_extract_last_active:
               [llvm_anyvector_ty, LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
                LLVMVectorElementType<0>], [IntrNoMem, IntrSpeculatable]>;
 
-// Operators
-let IntrProperties = [IntrNoMem, IntrSpeculatable] in {
-  def int_vp_merge : DefaultAttrsIntrinsic<[ llvm_anyvector_ty ],
-                             [ LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                               LLVMMatchType<0>,
-                               LLVMMatchType<0>,
-                               llvm_i32_ty]>;
-
-  // Reductions
-  def int_vp_reduce_fadd : DefaultAttrsIntrinsic<[LLVMVectorElementType<0>],
-                             [ LLVMVectorElementType<0>,
-                               llvm_any_vector_float_ty,
-                               LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                               llvm_i32_ty]>;
-  def int_vp_reduce_fmul : DefaultAttrsIntrinsic<[LLVMVectorElementType<0>],
-                             [ LLVMVectorElementType<0>,
-                               llvm_any_vector_float_ty,
-                               LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                               llvm_i32_ty]>;
-  def int_vp_reduce_add  : DefaultAttrsIntrinsic<[LLVMVectorElementType<0>],
-                             [ LLVMVectorElementType<0>,
-                               llvm_any_vector_int_ty,
-                               LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                               llvm_i32_ty]>;
-  def int_vp_reduce_mul : DefaultAttrsIntrinsic<[LLVMVectorElementType<0>],
-                             [ LLVMVectorElementType<0>,
-                               llvm_any_vector_int_ty,
-                               LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                               llvm_i32_ty]>;
-  def int_vp_reduce_and : DefaultAttrsIntrinsic<[LLVMVectorElementType<0>],
-                             [ LLVMVectorElementType<0>,
-                               llvm_any_vector_int_ty,
-                               LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                               llvm_i32_ty]>;
-  def int_vp_reduce_or : DefaultAttrsIntrinsic<[LLVMVectorElementType<0>],
-                             [ LLVMVectorElementType<0>,
-                               llvm_any_vector_int_ty,
-                               LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                               llvm_i32_ty]>;
-  def int_vp_reduce_xor : DefaultAttrsIntrinsic<[LLVMVectorElementType<0>],
-                             [ LLVMVectorElementType<0>,
-                               llvm_any_vector_int_ty,
-                               LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                               llvm_i32_ty]>;
-  def int_vp_reduce_smax : DefaultAttrsIntrinsic<[LLVMVectorElementType<0>],
-                             [ LLVMVectorElementType<0>,
-                               llvm_any_vector_int_ty,
-                               LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                               llvm_i32_ty]>;
-  def int_vp_reduce_smin : DefaultAttrsIntrinsic<[LLVMVectorElementType<0>],
-                             [ LLVMVectorElementType<0>,
-                               llvm_any_vector_int_ty,
-                               LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                               llvm_i32_ty]>;
-  def int_vp_reduce_umax : DefaultAttrsIntrinsic<[LLVMVectorElementType<0>],
-                             [ LLVMVectorElementType<0>,
-                               llvm_any_vector_int_ty,
-                               LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                               llvm_i32_ty]>;
-  def int_vp_reduce_umin : DefaultAttrsIntrinsic<[LLVMVectorElementType<0>],
-                             [ LLVMVectorElementType<0>,
-                               llvm_any_vector_int_ty,
-                               LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                               llvm_i32_ty]>;
-  def int_vp_reduce_fmax : DefaultAttrsIntrinsic<[LLVMVectorElementType<0>],
-                             [ LLVMVectorElementType<0>,
-                               llvm_any_vector_float_ty,
-                               LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                               llvm_i32_ty]>;
-  def int_vp_reduce_fmin : DefaultAttrsIntrinsic<[LLVMVectorElementType<0>],
-                             [ LLVMVectorElementType<0>,
-                               llvm_any_vector_float_ty,
-                               LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                               llvm_i32_ty]>;
-  def int_vp_reduce_fmaximum : DefaultAttrsIntrinsic<[LLVMVectorElementType<0>],
-                                 [ LLVMVectorElementType<0>,
-                                   llvm_any_vector_float_ty,
-                                   LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                                   llvm_i32_ty]>;
-  def int_vp_reduce_fminimum : DefaultAttrsIntrinsic<[LLVMVectorElementType<0>],
-                                 [ LLVMVectorElementType<0>,
-                                   llvm_any_vector_float_ty,
-                                   LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                                   llvm_i32_ty]>;
-}
-
-// Integer VP division and remainder: not speculatable.
-def int_vp_sdiv : DefaultAttrsIntrinsic<[ llvm_any_vector_int_ty ],
-                            [ LLVMMatchType<0>,
-                              LLVMMatchType<0>,
-                              LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                              llvm_i32_ty], [IntrNoMem]>;
-def int_vp_udiv : DefaultAttrsIntrinsic<[ llvm_any_vector_int_ty ],
-                            [ LLVMMatchType<0>,
-                              LLVMMatchType<0>,
-                              LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                              llvm_i32_ty], [IntrNoMem]>;
-def int_vp_srem : DefaultAttrsIntrinsic<[ llvm_any_vector_int_ty ],
-                            [ LLVMMatchType<0>,
-                              LLVMMatchType<0>,
-                              LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                              llvm_i32_ty], [IntrNoMem]>;
-def int_vp_urem : DefaultAttrsIntrinsic<[ llvm_any_vector_int_ty ],
-                            [ LLVMMatchType<0>,
-                              LLVMMatchType<0>,
-                              LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                              llvm_i32_ty], [IntrNoMem]>;
-
-let IntrProperties = [IntrNoMem, IntrSpeculatable, ImmArg<ArgIndex<1>>] in
-  def int_vp_cttz_elts : DefaultAttrsIntrinsic<[ llvm_any_scalar_int_ty ],
-                                  [ llvm_any_vector_int_ty,
-                                    llvm_i1_ty,
-                                    LLVMScalarOrSameVectorWidth<1, llvm_i1_ty>,
-                                    llvm_i32_ty]>;
-
 def int_loop_dependence_raw_mask:
   DefaultAttrsIntrinsic<[llvm_anyvector_ty],
             [llvm_anyint_ty, LLVMMatchType<1>, LLVMMatchType<1>],
@@ -2336,32 +2144,10 @@ def int_mask_beforefirst:
                         [LLVMMatchType<0>],
                         [IntrNoMem, IntrSpeculatable]>;
 
-def int_experimental_get_vector_length:
-  DefaultAttrsIntrinsic<[llvm_i32_ty],
-                        [llvm_any_scalar_int_ty, llvm_i32_ty, llvm_i1_ty],
-                        [IntrNoMem, IntrSpeculatable,
-                         ImmArg<ArgIndex<1>>, ImmArg<ArgIndex<2>>]>;
-
 def int_experimental_cttz_elts:
   DefaultAttrsIntrinsic<[llvm_any_scalar_int_ty],
             [llvm_any_vector_int_ty, llvm_i1_ty],
             [IntrNoMem, IntrSpeculatable, ImmArg<ArgIndex<1>>]>;
-
-def int_experimental_vp_splice:
-  DefaultAttrsIntrinsic<[llvm_anyvector_ty],
-            [LLVMMatchType<0>,
-             LLVMMatchType<0>,
-             llvm_i32_ty,
-             LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-             llvm_i32_ty, llvm_i32_ty],
-            [IntrNoMem, IntrSpeculatable, ImmArg<ArgIndex<2>>]>;
-
-def int_experimental_vp_reverse:
-  DefaultAttrsIntrinsic<[llvm_anyvector_ty],
-                        [LLVMMatchType<0>,
-                         LLVMScalarOrSameVectorWidth<0, llvm_i1_ty>,
-                         llvm_i32_ty],
-                        [IntrNoMem, IntrSpeculatable]>;
 
 //===-------------------------- Masked Intrinsics -------------------------===//
 //
@@ -2820,15 +2606,6 @@ def int_alloc_token_id :
                         [IntrNoMem, NoUndef<RetIndex>]>;
 
 //===----------------------------------------------------------------------===//
-
-//===------- Convergence Intrinsics ---------------------------------------===//
-
-def int_experimental_convergence_entry
-  : DefaultAttrsIntrinsic<[llvm_token_ty], [], [IntrNoMem, IntrConvergent]>;
-def int_experimental_convergence_anchor
-  : DefaultAttrsIntrinsic<[llvm_token_ty], [], [IntrNoMem, IntrConvergent]>;
-def int_experimental_convergence_loop
-  : DefaultAttrsIntrinsic<[llvm_token_ty], [], [IntrNoMem, IntrConvergent]>;
 
 //===----------------- Structure Protection Intrinsics --------------------===//
 

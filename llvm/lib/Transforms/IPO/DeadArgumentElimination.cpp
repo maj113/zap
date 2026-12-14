@@ -424,14 +424,6 @@ void DeadArgumentEliminationPass::surveyFunction(const Function &F) {
     return;
   }
 
-  // Functions with inalloca/preallocated parameters are expecting args in a
-  // particular register and memory layout.
-  if (F.getAttributes().hasAttrSomewhere(Attribute::InAlloca) ||
-      F.getAttributes().hasAttrSomewhere(Attribute::Preallocated)) {
-    markFrozen(F);
-    return;
-  }
-
   // Don't touch functions whose ABI must be preserved. For naked functions the
   // assembly might be using an argument, or otherwise rely on the frame layout
   // in a way that this analysis will not see.

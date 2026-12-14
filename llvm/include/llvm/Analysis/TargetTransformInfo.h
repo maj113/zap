@@ -70,7 +70,6 @@ class StoreInst;
 class SwitchInst;
 class TargetLibraryInfo;
 class Type;
-class VPIntrinsic;
 struct KnownBits;
 
 /// Information about a load/store intrinsic defined by the target.
@@ -1741,37 +1740,6 @@ public:
   /// no simple instruction for a general "a << b" operation on vectors.
   /// This should also apply to lowering for vector funnel shifts (rotates).
   LLVM_ABI bool isVectorShiftByScalarCheap(Type *Ty) const;
-
-  struct VPLegalization {
-    enum VPTransform {
-      // keep the predicating parameter
-      Legal = 0,
-      // where legal, discard the predicate parameter
-      Discard = 1,
-      // transform into something else that is also predicating
-      Convert = 2
-    };
-
-    // How to transform the EVL parameter.
-    // Legal:   keep the EVL parameter as it is.
-    // Discard: Ignore the EVL parameter where it is safe to do so.
-    // Convert: Fold the EVL into the mask parameter.
-    VPTransform EVLParamStrategy;
-
-    // How to transform the operator.
-    // Legal:   The target supports this operator.
-    // Convert: Convert this to a non-VP operation.
-    // The 'Discard' strategy is invalid.
-    VPTransform OpStrategy;
-
-    VPLegalization(VPTransform EVLParamStrategy, VPTransform OpStrategy)
-        : EVLParamStrategy(EVLParamStrategy), OpStrategy(OpStrategy) {}
-  };
-
-  /// \returns How the target needs this vector-predicated operation to be
-  /// transformed.
-  LLVM_ABI VPLegalization
-  getVPLegalizationStrategy(const VPIntrinsic &PI) const;
   /// @}
 
   /// Returns a bitmask constructed from the target-features or fmv-features

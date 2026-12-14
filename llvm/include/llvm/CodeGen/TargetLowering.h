@@ -304,8 +304,6 @@ public:
     bool IsNest : 1;
     bool IsByVal : 1;
     bool IsByRef : 1;
-    bool IsInAlloca : 1;
-    bool IsPreallocated : 1;
     bool IsReturned : 1;
     bool IsSwiftSelf : 1;
     bool IsSwiftAsync : 1;
@@ -316,9 +314,8 @@ public:
     ArgListEntry(Value *Val, SDValue Node, Type *Ty)
         : Val(Val), Node(Node), OrigTy(Ty), Ty(Ty), IsSExt(false),
           IsZExt(false), IsNoExt(false), IsInReg(false), IsSRet(false),
-          IsNest(false), IsByVal(false), IsByRef(false), IsInAlloca(false),
-          IsPreallocated(false), IsReturned(false), IsSwiftSelf(false),
-          IsSwiftAsync(false), IsCFGuardTarget(false) {}
+          IsNest(false), IsByVal(false), IsByRef(false), IsReturned(false),
+          IsSwiftSelf(false), IsSwiftAsync(false), IsCFGuardTarget(false) {}
 
     explicit ArgListEntry(Value *Val, SDValue Node = SDValue(),
                           Attribute::AttrKind ExtAttr = Attribute::None)
@@ -1659,7 +1656,7 @@ public:
     return getValueType(DL, Ty, AllowUnknown).getSimpleVT();
   }
 
-  /// Returns the desired alignment for ByVal or InAlloca aggregate function
+  /// Returns the desired alignment for ByVal aggregate function
   /// arguments in the caller parameter area.
   virtual Align getByValTypeAlignment(Type *Ty, const DataLayout &DL) const;
 
@@ -4305,7 +4302,6 @@ public:
     bool DoesNotReturn     : 1;
     bool IsReturnValueUsed : 1;
     bool IsConvergent      : 1;
-    bool IsPreallocated : 1;
     bool NoMerge           : 1;
 
     // IsTailCall should be modified by implementations of
@@ -4326,7 +4322,6 @@ public:
     SmallVector<SDValue, 32> OutVals;
     SmallVector<ISD::InputArg, 32> Ins;
     SmallVector<SDValue, 4> InVals;
-    SDValue ConvergenceControlToken;
     GlobalValue *DeactivationSymbol = nullptr;
 
     std::optional<PtrAuthInfo> PAI;
@@ -4334,7 +4329,7 @@ public:
     CallLoweringInfo(SelectionDAG &DAG)
         : RetSExt(false), RetZExt(false), IsVarArg(false), IsInReg(false),
           DoesNotReturn(false), IsReturnValueUsed(true), IsConvergent(false),
-          IsPreallocated(false), NoMerge(false), DAG(DAG) {}
+          NoMerge(false), DAG(DAG) {}
 
     CallLoweringInfo &setDebugLoc(const SDLoc &dl) {
       DL = dl;
@@ -4450,11 +4445,6 @@ public:
       return *this;
     }
 
-    CallLoweringInfo &setIsPreallocated(bool Value = true) {
-      IsPreallocated = Value;
-      return *this;
-    }
-
     CallLoweringInfo &setPtrAuth(PtrAuthInfo Value) {
       PAI = Value;
       return *this;
@@ -4462,11 +4452,6 @@ public:
 
     CallLoweringInfo &setIsPostTypeLegalization(bool Value=true) {
       IsPostTypeLegalization = Value;
-      return *this;
-    }
-
-    CallLoweringInfo &setConvergenceControlToken(SDValue Token) {
-      ConvergenceControlToken = Token;
       return *this;
     }
 
