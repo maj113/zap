@@ -561,9 +561,9 @@ void MachObjectWriter::bindIndirectSymbols(MCAssembler &Asm) {
 
 /// computeSymbolTable - Compute the symbol table data
 void MachObjectWriter::computeSymbolTable(
-    MCAssembler &Asm, std::vector<MachSymbolData> &LocalSymbolData,
-    std::vector<MachSymbolData> &ExternalSymbolData,
-    std::vector<MachSymbolData> &UndefinedSymbolData) {
+    MCAssembler &Asm, SmallVectorImpl<MachSymbolData> &LocalSymbolData,
+    SmallVectorImpl<MachSymbolData> &ExternalSymbolData,
+    SmallVectorImpl<MachSymbolData> &UndefinedSymbolData) {
   // Build section lookup table.
   DenseMap<const MCSection*, uint8_t> SectionIndexMap;
   unsigned Index = 1;
@@ -912,7 +912,7 @@ uint64_t MachObjectWriter::writeObject() {
   uint64_t RelocTableEnd = SectionDataStart + SectionDataFileSize;
   for (const MCSection &Section : Asm) {
     const auto &Sec = static_cast<const MCSectionMachO &>(Section);
-    std::vector<RelAndSymbol> &Relocs = Relocations[&Sec];
+    SmallVector<RelAndSymbol, 0> &Relocs = Relocations[&Sec];
     unsigned NumRelocs = Relocs.size();
     uint64_t SectionStart = SectionDataStart + getSectionAddress(&Sec);
     unsigned Flags = Sec.getTypeAndAttributes();
@@ -1061,7 +1061,7 @@ uint64_t MachObjectWriter::writeObject() {
   for (const MCSection &Sec : Asm) {
     // Write the section relocation entries, in reverse order to match 'as'
     // (approximately, the exact algorithm is more complicated than this).
-    std::vector<RelAndSymbol> &Relocs = Relocations[&Sec];
+    SmallVector<RelAndSymbol, 0> &Relocs = Relocations[&Sec];
     for (const RelAndSymbol &Rel : llvm::reverse(Relocs)) {
       W.write<uint32_t>(Rel.MRE.r_word0);
       W.write<uint32_t>(Rel.MRE.r_word1);
