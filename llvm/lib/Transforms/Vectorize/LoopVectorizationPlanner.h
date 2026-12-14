@@ -862,7 +862,7 @@ class LoopVectorizationPlanner {
   OptimizationRemarkEmitter *ORE;
 
   /// Lazily fetch BranchProbabilityInfo, independent of BlockFrequencyInfo.
-  std::function<const BranchProbabilityInfo &()> GetBPI;
+  function_ref<const BranchProbabilityInfo &()> GetBPI;
 
   SmallVector<VPlanPtr, 4> VPlans;
 
@@ -897,7 +897,7 @@ public:
       std::unique_ptr<LoopVectorizationCostModel> CM,
       VFSelectionContext &Config, PredicatedScalarEvolution &PSE,
       OptimizationRemarkEmitter *ORE,
-      std::function<const BranchProbabilityInfo &()> GetBPI);
+      function_ref<const BranchProbabilityInfo &()> GetBPI);
 
   ~LoopVectorizationPlanner();
 

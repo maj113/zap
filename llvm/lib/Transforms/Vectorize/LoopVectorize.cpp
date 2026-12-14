@@ -335,7 +335,7 @@ public:
                              const TargetTransformInfo &TTI,
                              const TargetLibraryInfo *TLI, AssumptionCache *AC,
                              OptimizationRemarkEmitter *ORE,
-                             std::function<BlockFrequencyInfo &()> GetBFI,
+                             function_ref<BlockFrequencyInfo &()> GetBFI,
                              const Function *F, InterleavedAccessInfo &IAI,
                              VFSelectionContext &Config)
       : Opts(Config.getOpts()), Config(Config), EpilogueLoweringStatus(SEL),
@@ -875,11 +875,11 @@ public:
   /// A function to lazily fetch BlockFrequencyInfo. This avoids computing it
   /// unless necessary, e.g. when the loop isn't legal to vectorize or when
   /// there is no predication.
-  std::function<BlockFrequencyInfo &()> GetBFI;
+  function_ref<BlockFrequencyInfo &()> GetBFI;
   /// The BlockFrequencyInfo returned from GetBFI.
   BlockFrequencyInfo *BFI = nullptr;
   /// Returns the BlockFrequencyInfo for the function if cached, otherwise
-  /// fetches it via GetBFI. Avoids an indirect call to the std::function.
+  /// fetches it via GetBFI. Avoids an indirect call through GetBFI.
   BlockFrequencyInfo &getBFI() {
     if (!BFI)
       BFI = &GetBFI();
@@ -4704,7 +4704,7 @@ LoopVectorizationPlanner::LoopVectorizationPlanner(
     const TargetTransformInfo &TTI, LoopVectorizationLegality *Legal,
     std::unique_ptr<LoopVectorizationCostModel> CM, VFSelectionContext &Config,
     PredicatedScalarEvolution &PSE, OptimizationRemarkEmitter *ORE,
-    std::function<const BranchProbabilityInfo &()> GetBPI)
+    function_ref<const BranchProbabilityInfo &()> GetBPI)
     : Opts(Config.getOpts()), OrigLoop(L), LI(LI), DT(DT), TLI(TLI), TTI(TTI),
       Legal(Legal), CM(std::move(CM)), Config(Config), PSE(PSE), ORE(ORE),
       GetBPI(GetBPI) {}
