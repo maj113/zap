@@ -36,6 +36,7 @@
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/LEB128.h"
 #include "llvm/Support/MathExtras.h"
+#include "llvm/Support/StableArray.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
 #include <cstdint>
@@ -101,7 +102,7 @@ struct COFFRelocation {
   static size_t size() { return COFF::RelocationSize; }
 };
 
-using relocations = std::vector<COFFRelocation>;
+using relocations = SmallVector<COFFRelocation, 0>;
 
 class COFFSection {
 public:
@@ -124,8 +125,10 @@ class llvm::WinCOFFWriter {
   support::endian::Writer W;
   MCAssembler *Asm = nullptr;
 
-  using symbols = std::vector<std::unique_ptr<COFFSymbol>>;
-  using sections = std::vector<std::unique_ptr<COFFSection>>;
+  // In creation order; the objects live in SymbolStore/SectionStore, which
+  // never move them, so the maps and lists below hold plain pointers.
+  using symbols = SmallVector<COFFSymbol *, 0>;
+  using sections = SmallVector<COFFSection *, 0>;
 
   using symbol_map = DenseMap<MCSymbol const *, COFFSymbol *>;
   using section_map = DenseMap<MCSection const *, COFFSection *>;
@@ -136,6 +139,8 @@ class llvm::WinCOFFWriter {
 
   // Root level file contents.
   COFF::header Header = {};
+  StableArray<COFFSection> SectionStore{1u << 24};
+  StableArray<COFFSymbol> SymbolStore{1u << 26};
   sections Sections;
   symbols Symbols;
   StringTableBuilder Strings{StringTableBuilder::WinCOFF};
@@ -245,8 +250,8 @@ WinCOFFWriter::WinCOFFWriter(WinCOFFObjectWriter &OWriter,
 }
 
 COFFSymbol *WinCOFFWriter::createSymbol(StringRef Name) {
-  Symbols.push_back(std::make_unique<COFFSymbol>(Name));
-  return Symbols.back().get();
+  Symbols.push_back(&SymbolStore.emplace_back(Name));
+  return Symbols.back();
 }
 
 COFFSymbol *WinCOFFWriter::getOrCreateCOFFSymbol(const MCSymbol &Sym) {
@@ -284,8 +289,8 @@ COFFSymbol *WinCOFFWriter::getOrCreateSecRelSymbol(const MCSymbol &Sym,
 }
 
 COFFSection *WinCOFFWriter::createSection(StringRef Name) {
-  Sections.emplace_back(std::make_unique<COFFSection>(Name));
-  return Sections.back().get();
+  Sections.push_back(&SectionStore.emplace_back(Name));
+  return Sections.back();
 }
 
 static uint32_t getAlignment(const MCSectionCOFF &Sec) {
@@ -571,9 +576,7 @@ void WinCOFFWriter::writeSectionHeaders() {
   // Section numbers must be monotonically increasing in the section
   // header, but our Sections array is not sorted by section number,
   // so make a copy of Sections and sort it.
-  std::vector<COFFSection *> Arr;
-  for (auto &Section : Sections)
-    Arr.push_back(Section.get());
+  sections Arr(Sections.begin(), Sections.end());
   llvm::sort(Arr, [](const COFFSection *A, const COFFSection *B) {
     return A->Number < B->Number;
   });
@@ -716,7 +719,7 @@ void WinCOFFWriter::setWeakDefaultNames() {
   for (bool AllowComdat : {false, true}) {
     for (auto &Sym : Symbols) {
       // Don't include the names of the defaults themselves
-      if (WeakDefaults.count(Sym.get()))
+      if (WeakDefaults.count(Sym))
         continue;
       // Only consider external symbols
       if (Sym->Data.StorageClass != COFF::IMAGE_SYM_CLASS_EXTERNAL)
@@ -727,7 +730,7 @@ void WinCOFFWriter::setWeakDefaultNames() {
       if (!AllowComdat && Sym->Section &&
           Sym->Section->Header.Characteristics & COFF::IMAGE_SCN_LNK_COMDAT)
         continue;
-      Unique = Sym.get();
+      Unique = Sym;
       break;
     }
     if (Unique)
@@ -759,10 +762,10 @@ void WinCOFFWriter::assignSectionNumbers() {
   // Although it is not explicitly requested by the Microsoft COFF spec,
   // we should avoid emitting forward associative section references,
   // because MSVC link.exe as of 2017 cannot handle that.
-  for (const std::unique_ptr<COFFSection> &Section : Sections)
+  for (COFFSection *Section : Sections)
     if (!isAssociative(*Section))
       Assign(*Section);
-  for (const std::unique_ptr<COFFSection> &Section : Sections)
+  for (COFFSection *Section : Sections)
     if (isAssociative(*Section))
       Assign(*Section);
 }
@@ -835,6 +838,8 @@ void WinCOFFWriter::reset() {
   Header.Machine = OWriter.TargetObjectWriter->getMachine();
   Sections.clear();
   Symbols.clear();
+  SectionStore.clear();
+  SymbolStore.clear();
   Strings.clear();
   SectionMap.clear();
   SymbolMap.clear();
@@ -1204,7 +1209,7 @@ uint64_t WinCOFFWriter::writeObject() {
 #endif
 
   // Write section contents.
-  for (std::unique_ptr<COFFSection> &Sec : Sections)
+  for (COFFSection *Sec : Sections)
     writeSection(*Sec);
 
   assert(W.OS.tell() == Header.PointerToSymbolTable &&
