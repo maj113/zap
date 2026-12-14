@@ -147,7 +147,6 @@ LLVM_ABI void initializeRemoveRedundantDebugValuesLegacyPass(PassRegistry &);
 LLVM_ABI void initializeRenameIndependentSubregsLegacyPass(PassRegistry &);
 LLVM_ABI void initializeReplaceWithVeclibLegacyPass(PassRegistry &);
 LLVM_ABI void initializeRuntimeLibraryInfoWrapperPass(PassRegistry &);
-LLVM_ABI void initializeSSAMachineSchedulerLegacyPass(PassRegistry &);
 LLVM_ABI void initializeSelectOptimizePass(PassRegistry &);
 LLVM_ABI void initializeScalarEvolutionWrapperPassPass(PassRegistry &);
 LLVM_ABI void initializeScalarizeMaskedMemIntrinLegacyPassPass(PassRegistry &);

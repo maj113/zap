@@ -174,25 +174,11 @@ public:
   /// TargetLowering preference). It does not yet disable the postRA scheduler.
   virtual bool enableMachineScheduler() const;
 
-  /// True if the subtarget should enable joining global copies.
-  ///
-  /// By default this is enabled if the machine scheduler is enabled, but
-  /// can be overridden.
-  virtual bool enableJoinGlobalCopies() const;
-
   /// True if the subtarget should run a scheduler after register allocation.
   ///
   /// By default this queries the PostRAScheduling bit in the scheduling model
   /// which is the preferred way to influence this.
   virtual bool enablePostRAScheduler() const;
-
-  /// True if the subtarget should run a machine scheduler after register
-  /// allocation.
-  virtual bool enablePostRAMachineScheduler() const;
-
-  /// True if the subtarget should run a machine scheduler before PHI
-  /// elimination.
-  virtual bool enableSSAMachineScheduler() const;
 
   /// True if the subtarget should run the indirectbr expansion pass.
   virtual bool enableIndirectBrExpand() const;
@@ -204,16 +190,6 @@ public:
   /// changes to the generic scheduling policy.
   virtual void overrideSchedPolicy(MachineSchedPolicy &Policy,
                                    const SchedRegion &Region) const {}
-
-  /// Override generic post-ra scheduling policy within a region.
-  ///
-  /// This is a convenient way for targets that don't provide any custom
-  /// scheduling heuristics (no custom MachineSchedStrategy) to make
-  /// changes to the generic  post-ra scheduling policy.
-  /// Note that some options like tracking register pressure won't take effect
-  /// in post-ra scheduling.
-  virtual void overridePostRASchedPolicy(MachineSchedPolicy &Policy,
-                                         const SchedRegion &Region) const {}
 
   // Perform target-specific adjustments to the latency of a schedule
   // dependency.
@@ -234,12 +210,6 @@ public:
   virtual void getPostRAMutations(
       std::vector<std::unique_ptr<ScheduleDAGMutation>> &Mutations) const {
   }
-
-  /// True if the subtarget should run the local reassignment
-  /// heuristic of the register allocator.
-  /// This heuristic may be compile time intensive, \p OptLevel provides
-  /// a finer grain to tune the register allocator.
-  virtual bool enableRALocalReassignment(CodeGenOptLevel OptLevel) const;
 
   /// Enable use of alias analysis during code generation (during MI
   /// scheduling, DAGCombine, etc.).

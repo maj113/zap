@@ -144,10 +144,6 @@ protected:
   /// replace a copy.
   bool EnableSinkAndFold = false;
 
-  /// Enable insertion of SSAMachineScheduler pass, this triggers early
-  /// computation of live intervals.
-  bool EnableSSAMachineScheduler = false;
-
   /// Require processing of functions such that callees are generated before
   /// callers.
   bool RequireCodeGenSCCOrder = false;
@@ -196,13 +192,6 @@ public:
   void setParallelMachineCodeGenWorker(unsigned Range) {
     Role = PCGRole::Worker;
     WorkerRange = Range;
-  }
-
-  bool getEnableSSAMachineScheduler() const {
-    return EnableSSAMachineScheduler;
-  }
-  void setEnableSSAMachineScheduler(bool Enable) {
-    setOpt(EnableSSAMachineScheduler, Enable);
   }
 
   /// Allow the target to override a specific pass without overriding the pass
