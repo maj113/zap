@@ -89,7 +89,7 @@ using namespace llvm;
 /// The function is just a helper function for llvm::UnrollLoop that returns
 /// true if this situation occurs, indicating that LCSSA needs to be fixed.
 static bool needToInsertPhisForLCSSA(Loop *L,
-                                     const std::vector<BasicBlock *> &Blocks,
+                                     ArrayRef<BasicBlock *> Blocks,
                                      LoopInfo *LI) {
   for (BasicBlock *BB : Blocks) {
     if (LI->getLoopFor(BB) == L)
@@ -448,9 +448,9 @@ static void fixProbContradiction(Loop *L, UnrollLoopOptions ULO,
                                  OptimizationRemarkEmitter *ORE,
                                  BranchProbability OriginalLoopProb,
                                  bool CompletelyUnroll,
-                                 std::vector<unsigned> &IterCounts,
-                                 const std::vector<BasicBlock *> &CondLatches,
-                                 std::vector<BasicBlock *> &CondLatchNexts) {
+                                 SmallVectorImpl<unsigned> &IterCounts,
+                                 ArrayRef<BasicBlock *> CondLatches,
+                                 SmallVectorImpl<BasicBlock *> &CondLatchNexts) {
   // Runtime unrolling is handled later in LoopUnroll not here.
   //
   // There are two scenarios in which LoopUnroll sets ProbUpdateRequired to true
@@ -1002,7 +1002,7 @@ llvm::UnrollLoop(Loop *L, UnrollLoopOptions ULO, LoopInfo *LI,
   // For the first iteration of the loop, we should use the precloned values for
   // PHI nodes.  Insert associations now.
   ValueToValueMapTy LastValueMap;
-  std::vector<PHINode*> OrigPHINode;
+  SmallVector<PHINode *, 8> OrigPHINode;
   for (BasicBlock::iterator I = Header->begin(); isa<PHINode>(I); ++I) {
     OrigPHINode.push_back(cast<PHINode>(I));
   }
@@ -1040,8 +1040,8 @@ llvm::UnrollLoop(Loop *L, UnrollLoopOptions ULO, LoopInfo *LI,
     }
   }
 
-  std::vector<BasicBlock *> Headers;
-  std::vector<BasicBlock *> Latches;
+  SmallVector<BasicBlock *, 8> Headers;
+  SmallVector<BasicBlock *, 8> Latches;
   Headers.push_back(Header);
   Latches.push_back(LatchBlock);
 
@@ -1055,11 +1055,11 @@ llvm::UnrollLoop(Loop *L, UnrollLoopOptions ULO, LoopInfo *LI,
   LoopBlocksDFS::RPOIterator BlockBegin = DFS.beginRPO();
   LoopBlocksDFS::RPOIterator BlockEnd = DFS.endRPO();
 
-  std::vector<BasicBlock*> UnrolledLoopBlocks = L->getBlocks();
+  SmallVector<BasicBlock *, 16> UnrolledLoopBlocks(L->getBlocks());
 
   // Snapshot the blocks to be cloned after remainder generation, which may
   // delete blocks from L, but before cloning adds new blocks to L.
-  const std::vector<BasicBlock *> PostRemainderLoopBlocks = L->getBlocks();
+  const SmallVector<BasicBlock *, 16> PostRemainderLoopBlocks(L->getBlocks());
 
   // Loop Unrolling might create new loops. While we do preserve LoopInfo, we
   // might break loop-simplified form for these loops (as they, e.g., would
@@ -1425,9 +1425,9 @@ llvm::UnrollLoop(Loop *L, UnrollLoopOptions ULO, LoopInfo *LI,
   //   next of the original loop's iterations (as opposed to the exit target).
   assert(ULO.Count == Latches.size() &&
          "Expected one latch block per unrolled iteration");
-  std::vector<unsigned> IterCounts(1, 0);
-  std::vector<BasicBlock *> CondLatches;
-  std::vector<BasicBlock *> CondLatchNexts;
+  SmallVector<unsigned, 8> IterCounts(1, 0);
+  SmallVector<BasicBlock *, 8> CondLatches;
+  SmallVector<BasicBlock *, 8> CondLatchNexts;
   IterCounts.reserve(Latches.size() + 1);
   CondLatches.reserve(Latches.size());
   CondLatchNexts.reserve(Latches.size());
@@ -1503,10 +1503,10 @@ llvm::UnrollLoop(Loop *L, UnrollLoopOptions ULO, LoopInfo *LI,
     DT = &DTU.getDomTree();
   }
   Loop *OuterL = L->getParentLoop();
-  std::vector<BasicBlock *> Blocks;
+  SmallVector<BasicBlock *, 16> Blocks;
   // Update LoopInfo if the loop is completely removed.
   if (CompletelyUnroll) {
-    Blocks = L->getBlocks();
+    Blocks.assign(L->getBlocks().begin(), L->getBlocks().end());
     LI->erase(L);
     // We shouldn't try to use `L` anymore.
     L = nullptr;
