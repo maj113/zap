@@ -14,13 +14,9 @@
 
 namespace llvm::coro {
 
-// True if I is trivially rematerialzable, e.g. InsertElementInst
-LLVM_ABI bool isTriviallyMaterializable(Instruction &I);
-
-// Performs rematerialization, invoked from buildCoroutineFrame.
-LLVM_ABI void
-doRematerializations(Function &F, SuspendCrossingInfo &Checker,
-                     std::function<bool(Instruction &)> IsMaterializable);
+// Performs rematerialization of trivially rematerializable instructions,
+// invoked from buildCoroutineFrame.
+LLVM_ABI void doRematerializations(Function &F, SuspendCrossingInfo &Checker);
 
 } // namespace llvm::coro
 
