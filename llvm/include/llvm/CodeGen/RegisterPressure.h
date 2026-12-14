@@ -555,8 +555,6 @@ protected:
 
   LLVM_ABI LaneBitmask getLastUsedLanes(VirtRegOrUnit VRegOrUnit,
                                         SlotIndex Pos) const;
-  LLVM_ABI LaneBitmask getLiveLanesAt(VirtRegOrUnit VRegOrUnit,
-                                      SlotIndex Pos) const;
   LLVM_ABI LaneBitmask getLiveThroughAt(VirtRegOrUnit VRegOrUnit,
                                         SlotIndex Pos) const;
 };
