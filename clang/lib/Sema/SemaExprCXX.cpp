@@ -2346,15 +2346,16 @@ ExprResult Sema::BuildCXXNew(SourceRange Range, bool UseGlobal,
 
   if (!AllocType->isDependentType() &&
       !Expr::hasAnyTypeDependentArguments(PlacementArgs)) {
-    auto FoundAllocation = FindAllocationFunctions(
-        StartLoc, AllocationParameterRange, Scope, Scope, AllocType,
-        /*IsArray=*/ArraySize.has_value(), IAP, PlacementArgs);
-    if (!FoundAllocation)
+    ResolvedAllocation FoundAllocation = {nullptr, nullptr, IAP, {}};
+    if (FindAllocationFunctions(StartLoc, AllocationParameterRange, Scope,
+                                Scope, AllocType,
+                                /*IsArray=*/ArraySize.has_value(), IAP,
+                                PlacementArgs, FoundAllocation))
       return ExprError();
-    IAP = FoundAllocation->IAP;
-    OperatorNew = FoundAllocation->OperatorNew;
-    OperatorDelete = FoundAllocation->OperatorDelete;
-    SelectedAllocationArgs = std::move(FoundAllocation->Arguments);
+    IAP = FoundAllocation.IAP;
+    OperatorNew = FoundAllocation.OperatorNew;
+    OperatorDelete = FoundAllocation.OperatorDelete;
+    SelectedAllocationArgs = std::move(FoundAllocation.Arguments);
   }
   // If this is an array allocation, compute whether the usual array
   // deallocation function for the type has a size_t parameter.
@@ -2884,10 +2885,10 @@ ImplicitAllocationArguments::updateLookupForMSVCCompatibility(
   return Fallback;
 }
 
-std::optional<AllocationArgumentSet>
-Sema::resolveAllocationArguments(LookupResult &R,
-                                 const ImplicitAllocationParameters &IAP,
-                                 ArrayRef<Expr *> PlacementArguments) {
+bool Sema::resolveAllocationArguments(LookupResult &R,
+                                      const ImplicitAllocationParameters &IAP,
+                                      ArrayRef<Expr *> PlacementArguments,
+                                      AllocationArgumentSet &FoundArguments) {
   // FIXME: Should Sema create per-callsite versions expressions so they can be
   // reused during codegen? This would likely create yet another case where we
   // need to serialize information, however it would ensure identical arguments
@@ -2908,12 +2909,11 @@ Sema::resolveAllocationArguments(LookupResult &R,
     }
   }
 
-  AllocationArgumentSet FoundArguments;
   if (isTypeAwareAllocation(IAP.PassTypeIdentity)) {
     Expr *TypeIdentityArgument =
         tryGetTypeIdentityArgument(IAP.Type, R.getNameLoc());
     if (!TypeIdentityArgument)
-      return std::nullopt;
+      return true;
 
     Expr *AlignmentExpr = AllocationAlignmentExpr;
     if (!PlacementArguments.empty() &&
@@ -2952,16 +2952,15 @@ Sema::resolveAllocationArguments(LookupResult &R,
     FoundArguments.push_back(ImplicitAllocationArguments(
         *this, /*TypeIdentityArg=*/nullptr, AllocationSizeExpr,
         /*AlignArg=*/nullptr, /*IsMSVCCompatibilityFallback=*/true));
-  return FoundArguments;
+  return false;
 }
 
-std::optional<ResolvedAllocation>
-Sema::FindAllocationFunctions(SourceLocation StartLoc, SourceRange Range,
-                              AllocationFunctionScope NewScope,
-                              AllocationFunctionScope DeleteScope,
-                              QualType AllocType, bool IsArray,
-                              const ImplicitAllocationParameters &RequestedIAP,
-                              MultiExprArg PlaceArgs, bool Diagnose) {
+bool Sema::FindAllocationFunctions(
+    SourceLocation StartLoc, SourceRange Range,
+    AllocationFunctionScope NewScope, AllocationFunctionScope DeleteScope,
+    QualType AllocType, bool IsArray,
+    const ImplicitAllocationParameters &RequestedIAP, MultiExprArg PlaceArgs,
+    ResolvedAllocation &Result, bool Diagnose) {
   // --- Choosing an allocation function ---
   // C++ 5.3.4p8 - 14 & 18
   // 1) If looking in AllocationFunctionScope::Global scope for allocation
@@ -2985,10 +2984,10 @@ Sema::FindAllocationFunctions(SourceLocation StartLoc, SourceRange Range,
 
   QualType AllocElemType = Context.getBaseElementType(AllocType);
 
-  ResolvedAllocation Result = {/*OperatorNew=*/nullptr,
-                               /*OperatorDelete=*/nullptr,
-                               RequestedIAP,
-                               {}};
+  Result.OperatorNew = nullptr;
+  Result.OperatorDelete = nullptr;
+  Result.IAP = RequestedIAP;
+  Result.Arguments.clear();
 
   // Find the allocation function.
   {
@@ -3006,14 +3005,14 @@ Sema::FindAllocationFunctions(SourceLocation StartLoc, SourceRange Range,
     // We can see ambiguity here if the allocation function is found in
     // multiple base classes.
     if (R.isAmbiguous())
-      return std::nullopt;
+      return true;
 
     //   If this lookup fails to find the name, or if the allocated type is not
     //   a class type, the allocation function's name is looked up in the
     //   global scope.
     if (R.empty()) {
       if (NewScope == AllocationFunctionScope::Class)
-        return std::nullopt;
+        return true;
 
       LookupQualifiedName(R, Context.getTranslationUnitDecl());
     }
@@ -3024,12 +3023,12 @@ Sema::FindAllocationFunctions(SourceLocation StartLoc, SourceRange Range,
     // We do our own custom access checks below.
     R.suppressDiagnostics();
 
-    std::optional<AllocationArgumentSet> ArgumentListCandidates =
-        resolveAllocationArguments(R, RequestedIAP, PlaceArgs);
-    if (!ArgumentListCandidates)
-      return std::nullopt;
+    AllocationArgumentSet ArgumentListCandidates;
+    if (resolveAllocationArguments(R, RequestedIAP, PlaceArgs,
+                                   ArgumentListCandidates))
+      return true;
 
-    for (ImplicitAllocationArguments &ArgumentList : *ArgumentListCandidates) {
+    for (ImplicitAllocationArguments &ArgumentList : ArgumentListCandidates) {
       SmallVector<Expr *, 4> TrialArguments(
           ArgumentList.getImplicitArguments());
       llvm::append_range(TrialArguments, PlaceArgs);
@@ -3040,7 +3039,7 @@ Sema::FindAllocationFunctions(SourceLocation StartLoc, SourceRange Range,
                                         TrialArguments, Operator,
                                         OverloadCandidates, Diagnose)) {
       case AllocatorResolveResult::Error:
-        return std::nullopt;
+        return true;
       case AllocatorResolveResult::Retry:
         continue;
       case AllocatorResolveResult::Success:
@@ -3052,16 +3051,16 @@ Sema::FindAllocationFunctions(SourceLocation StartLoc, SourceRange Range,
       }
     }
     if (Diagnose)
-      DiagnoseAllocationLookupFailure(*this, R, Range, *ArgumentListCandidates,
+      DiagnoseAllocationLookupFailure(*this, R, Range, ArgumentListCandidates,
                                       PlaceArgs);
-    return std::nullopt;
+    return true;
   }
 foundCandidate:
   FunctionDecl *OperatorNew = Result.OperatorNew;
 
   // We don't need an operator delete if we're running under -fno-exceptions.
   if (!getLangOpts().Exceptions)
-    return Result;
+    return false;
 
   // Note, the name of OperatorNew might have been changed from array to
   // non-array by resolveAllocationOverload.
@@ -3086,7 +3085,7 @@ foundCandidate:
     LookupQualifiedName(FoundDelete, RD);
   }
   if (FoundDelete.isAmbiguous())
-    return std::nullopt; // FIXME: clean up expressions?
+    return true; // FIXME: clean up expressions?
 
   // Filter out any destroying operator deletes. We can't possibly call such a
   // function in this context, because we're handling the case where the object
@@ -3124,13 +3123,13 @@ foundCandidate:
   };
   if (IsClassScopedTypeAwareNew && FoundDelete.empty()) {
     DiagnoseMissingTypeAwareCleanupOperator(/*isPlacementNew=*/false);
-    return std::nullopt;
+    return true;
   }
   if (FoundDelete.empty()) {
     FoundDelete.clear(LookupOrdinaryName);
 
     if (DeleteScope == AllocationFunctionScope::Class)
-      return std::nullopt;
+      return true;
 
     DeclareGlobalNewDelete();
     DeallocLookupMode LookupMode =
@@ -3226,7 +3225,7 @@ foundCandidate:
 
     if (Matches.empty() && isTypeAwareAllocation(Result.IAP.PassTypeIdentity)) {
       DiagnoseMissingTypeAwareCleanupOperator(isPlacementNew);
-      return std::nullopt;
+      return true;
     }
   } else {
     // C++1y [expr.new]p22:
@@ -3333,7 +3332,7 @@ foundCandidate:
     if (CheckDeleteOperator(*this, StartLoc, Range, Diagnose,
                             FoundDelete.getNamingClass(), Matches[0].first,
                             Matches[0].second))
-      return std::nullopt;
+      return true;
 
   } else if (!Matches.empty()) {
     // We found multiple suitable operators. Per [expr.new]p20, that means we
@@ -3347,7 +3346,7 @@ foundCandidate:
            diag::note_member_declared_here) << DeleteName;
   }
 
-  return Result;
+  return false;
 }
 
 void Sema::DeclareGlobalNewDelete() {
