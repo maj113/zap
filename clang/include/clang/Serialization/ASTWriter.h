@@ -22,7 +22,6 @@
 #include "clang/Sema/Sema.h"
 #include "clang/Sema/SemaConsumer.h"
 #include "clang/Serialization/ASTBitCodes.h"
-#include "clang/Serialization/ASTDeserializationListener.h"
 #include "clang/Serialization/SourceLocationEncoding.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
@@ -86,8 +85,7 @@ class SLocEntry;
 /// representation of a given abstract syntax tree and its supporting
 /// data structures. This bitstream can be de-serialized via an
 /// instance of the ASTReader class.
-class ASTWriter : public ASTDeserializationListener,
-                  public ASTMutationListener {
+class ASTWriter : public ASTMutationListener {
 public:
   friend class ASTDeclWriter;
   friend class ASTRecordWriter;
@@ -119,9 +117,6 @@ private:
 
   /// The preprocessor we're writing.
   Preprocessor *PP = nullptr;
-
-  /// The reader of existing AST files, if we're chaining.
-  ASTReader *Chain = nullptr;
 
   /// The bit offset of the first bit inside the AST_BLOCK.
   uint64_t ASTBlockStartOffset = 0;
@@ -596,10 +591,6 @@ public:
     return (I == DeclIDs.end() || I->second >= clang::NUM_PREDEF_DECL_IDS);
   };
 
-  /// Collect the first declaration from each module file that provides a
-  /// declaration of D.
-  llvm::MapVector<serialization::ModuleFile *, const Decl *>
-  CollectFirstDeclFromEachModule(const Decl *D, bool IncludeLocal);
 
   void AddLookupOffsets(const LookupBlockOffsets &Offsets,
                         RecordDataImpl &Record);
@@ -709,9 +700,6 @@ public:
 
   unsigned getCompoundStmtAbbrev() const { return CompoundStmtAbbrev; }
 
-  bool hasChain() const { return Chain; }
-  ASTReader *getChain() const { return Chain; }
-
   bool getDoneWritingDeclsAndTypes() const { return DoneWritingDeclsAndTypes; }
 
   bool isDeclPredefined(const Decl *D) const {
@@ -720,13 +708,6 @@ public:
 
 
 private:
-  // ASTDeserializationListener implementation
-  void ReaderInitialized(ASTReader *Reader) override;
-  void IdentifierRead(serialization::IdentifierID ID, IdentifierInfo *II) override;
-  void MacroRead(serialization::MacroID ID, MacroInfo *MI) override;
-  void TypeRead(serialization::TypeIdx Idx, QualType T) override;
-  void PredefinedDeclBuilt(PredefinedDeclIDs ID, const Decl *D) override;
-
   // ASTMutationListener implementation.
   void CompletedTagDefinition(const TagDecl *D) override;
   void AddedVisibleDecl(const DeclContext *DC, const Decl *D) override;
@@ -739,17 +720,6 @@ private:
       const VarTemplateSpecializationDecl *D) override;
   void AddedCXXTemplateSpecialization(const FunctionTemplateDecl *TD,
                                       const FunctionDecl *D) override;
-  void ResolvedExceptionSpec(const FunctionDecl *FD) override;
-  void DeducedReturnType(const FunctionDecl *FD, QualType ReturnType) override;
-  void ResolvedOperatorDelete(const CXXDestructorDecl *DD,
-                              const FunctionDecl *Delete,
-                              Expr *ThisArg) override;
-  void ResolvedOperatorGlobDelete(const CXXDestructorDecl *DD,
-                                  const FunctionDecl *Delete) override;
-  void ResolvedOperatorArrayDelete(const CXXDestructorDecl *DD,
-                                   const FunctionDecl *Delete) override;
-  void ResolvedOperatorGlobArrayDelete(const CXXDestructorDecl *DD,
-                                       const FunctionDecl *Delete) override;
   void CompletedImplicitDefinition(const FunctionDecl *D) override;
   void InstantiationRequested(const ValueDecl *D) override;
   void VariableDefinitionInstantiated(const VarDecl *D) override;
@@ -796,7 +766,6 @@ public:
   void InitializeSema(Sema &S) override;
   void HandleTranslationUnit(ASTContext &Ctx) override;
   ASTMutationListener *GetASTMutationListener() override;
-  ASTDeserializationListener *GetASTDeserializationListener() override;
 };
 
 /// A simple helper class to pack several bits in order into (a) 32 bit

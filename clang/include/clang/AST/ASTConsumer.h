@@ -20,7 +20,6 @@ namespace clang {
   class Decl;
   class DeclGroupRef;
   class ASTMutationListener;
-  class ASTDeserializationListener; // layering violation because void* is ugly
   class SemaConsumer; // layering violation required for safe SemaConsumer
   class TagDecl;
   class DeclaratorDecl;
@@ -116,12 +115,6 @@ public:
   /// their initial creation, it should return a pointer to
   /// an ASTMutationListener here.
   virtual ASTMutationListener *GetASTMutationListener() { return nullptr; }
-
-  /// If the consumer is interested in entities being deserialized from
-  /// AST files, it should return a pointer to a ASTDeserializationListener here
-  virtual ASTDeserializationListener *GetASTDeserializationListener() {
-    return nullptr;
-  }
 
   /// PrintStats - If desired, print any statistics.
   virtual void PrintStats() {}

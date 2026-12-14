@@ -149,34 +149,22 @@ namespace clang {
     template <typename T> void VisitRedeclarable(Redeclarable<T> *D);
 
 
-    /// Add to the record the first declaration from each module file that
-    /// provides a declaration of D. The intent is to provide a sufficient
-    /// set such that reloading this set will load all current redeclarations.
-    void AddFirstDeclFromEachModule(const Decl *D, bool IncludeLocal) {
-      auto Firsts = Writer.CollectFirstDeclFromEachModule(D, IncludeLocal);
-      for (const auto &[_, First] : Firsts)
-        Record.AddDeclRef(First);
-    }
-
-    /// Add to the record the first template specialization from each module
-    /// file that provides a declaration of D. We store the DeclId and an
-    /// ODRHash of the template arguments of D which should provide enough
-    /// information to load D only if the template instantiator needs it.
-    void AddFirstSpecializationDeclFromEachModule(
+    /// Add the first declaration of template specialization D to the list
+    /// of specializations or of partial specializations. We store the DeclId
+    /// and an ODRHash of the template arguments of D which should provide
+    /// enough information to load D only if the template instantiator needs it.
+    void AddFirstSpecializationDecl(
         const Decl *D, llvm::SmallVectorImpl<const Decl *> &SpecsInMap,
         llvm::SmallVectorImpl<const Decl *> &PartialSpecsInMap) {
       assert((isa<ClassTemplateSpecializationDecl>(D) ||
               isa<VarTemplateSpecializationDecl>(D) || isa<FunctionDecl>(D)) &&
              "Must not be called with other decls");
-      auto Firsts =
-          Writer.CollectFirstDeclFromEachModule(D, /*IncludeLocal=*/true);
-      for (const auto &[_, First] : Firsts) {
-        if (isa<ClassTemplatePartialSpecializationDecl,
-                VarTemplatePartialSpecializationDecl>(First))
-          PartialSpecsInMap.push_back(First);
-        else
-          SpecsInMap.push_back(First);
-      }
+      const Decl *First = D->getCanonicalDecl();
+      if (isa<ClassTemplatePartialSpecializationDecl,
+              VarTemplatePartialSpecializationDecl>(First))
+        PartialSpecsInMap.push_back(First);
+      else
+        SpecsInMap.push_back(First);
     }
 
     /// Get the specialization decl from an entry in the specialization list.
@@ -200,17 +188,6 @@ namespace clang {
     void AddTemplateSpecializations(DeclTy *D) {
       auto *Common = D->getCommonPtr();
 
-      // If we have any lazy specializations, and the external AST source is
-      // our chained AST reader, we can just write out the DeclIDs. Otherwise,
-      // we need to resolve them to actual declarations.
-      if (Writer.Chain != Record.getASTContext().getExternalSource() &&
-          Writer.Chain && Writer.Chain->haveUnloadedSpecializations(D)) {
-        D->LoadLazySpecializations();
-        assert(!Writer.Chain->haveUnloadedSpecializations(D));
-      }
-
-      // AddFirstSpecializationDeclFromEachModule might trigger deserialization,
-      // invalidating *Specializations iterators.
       llvm::SmallVector<const Decl *, 16> AllSpecs;
       for (auto &Entry : Common->Specializations)
         AllSpecs.push_back(getSpecializationDecl(Entry));
@@ -221,7 +198,7 @@ namespace clang {
       llvm::SmallVector<const Decl *, 16> PartialSpecs;
       for (auto *D : AllSpecs) {
         assert(D->isCanonicalDecl() && "non-canonical decl in set");
-        AddFirstSpecializationDeclFromEachModule(D, Specs, PartialSpecs);
+        AddFirstSpecializationDecl(D, Specs, PartialSpecs);
       }
 
       Record.AddOffset(Writer.WriteSpecializationInfoLookupTable(
@@ -1091,20 +1068,6 @@ void ASTDeclWriter::VisitNamespaceDecl(NamespaceDecl *D) {
   if (D->isFirstDecl())
     Record.AddDeclRef(D->getAnonymousNamespace());
   Code = serialization::DECL_NAMESPACE;
-
-  if (Writer.hasChain() && D->isAnonymousNamespace() &&
-      D == D->getMostRecentDecl()) {
-    // This is a most recent reopening of the anonymous namespace. If its parent
-    // is in a previous PCH (or is the TU), mark that parent for update, because
-    // the original namespace always points to the latest re-opening of its
-    // anonymous namespace.
-    Decl *Parent = cast<Decl>(
-        D->getParent()->getRedeclContext()->getPrimaryContext());
-    if (Parent->isFromASTFile() || isa<TranslationUnitDecl>(Parent)) {
-      Writer.DeclUpdates[Parent].push_back(
-          ASTWriter::DeclUpdate(DeclUpdateKind::CXXAddedAnonymousNamespace, D));
-    }
-  }
 }
 
 void ASTDeclWriter::VisitNamespaceAliasDecl(NamespaceAliasDecl *D) {
@@ -1791,15 +1754,8 @@ void ASTDeclWriter::VisitRedeclarable(Redeclarable<T> *D) {
     // first local declaration in the chain.
     const Decl *FirstLocal = Writer.getFirstLocalDecl(DAsT);
     if (DAsT == FirstLocal) {
-      // Emit a list of all imported first declarations so that we can be sure
-      // that all redeclarations visible to this module are before D in the
-      // redecl chain.
-      unsigned I = Record.size();
-      Record.push_back(0);
-      if (Writer.Chain)
-        AddFirstDeclFromEachModule(DAsT, /*IncludeLocal*/false);
-      // This is the number of imported first declarations + 1.
-      Record[I] = Record.size() - I;
+      // The number of imported first declarations + 1: a PCH has none.
+      Record.push_back(1);
 
       // Collect the set of local redeclarations of this declaration, from
       // newest to oldest.

@@ -99,10 +99,6 @@ class ModuleManager {
   /// further.
   SmallVector<ModuleFile *, 2> PCHChain;
 
-  // The roots of the dependency DAG of AST files. This is used
-  // to implement short-circuiting logic when running DFS over the dependencies.
-  SmallVector<ModuleFile *, 2> Roots;
-
   /// All loaded modules.
   llvm::DenseMap<ModuleFileKey, ModuleFile *> Modules;
 
@@ -113,39 +109,8 @@ class ModuleManager {
   /// Cache of PCM files.
   InMemoryModuleCache &ModCache;
 
-  /// The visitation order.
-  SmallVector<ModuleFile *, 4> VisitOrder;
-
   bool isModuleFileOutOfDate(off_t Size, time_t ModTime, off_t ExpectedSize,
                              time_t ExpectedModTime, AddModuleResult &Result);
-
-  /// State used by the "visit" operation to avoid malloc traffic in
-  /// calls to visit().
-  struct VisitState {
-    explicit VisitState(unsigned N) : VisitNumber(N, 0) {
-      Stack.reserve(N);
-    }
-
-    /// The stack used when marking the imports of a particular module
-    /// as not-to-be-visited.
-    SmallVector<ModuleFile *, 4> Stack;
-
-    /// The visit number of each module file, which indicates when
-    /// this module file was last visited.
-    SmallVector<unsigned, 4> VisitNumber;
-
-    /// The next visit number to use to mark visited module files.
-    unsigned NextVisitNumber = 1;
-
-    /// The next visit state.
-    std::unique_ptr<VisitState> NextState;
-  };
-
-  /// The first visit() state in the chain.
-  std::unique_ptr<VisitState> FirstVisitState;
-
-  std::unique_ptr<VisitState> allocateVisitState();
-  void returnVisitState(std::unique_ptr<VisitState> State);
 
 public:
   using ModuleIterator = llvm::pointee_iterator<
@@ -232,20 +197,8 @@ public:
   /// Remove the modules starting from First (to the end).
   void removeModules(ModuleIterator First);
 
-  /// Visit each of the modules.
-  ///
-  /// This routine visits each of the modules, starting with the
-  /// "root" modules that no other loaded modules depend on, and
-  /// proceeding to the leaf modules, visiting each module only once
-  /// during the traversal.
-  ///
-  /// This traversal is intended to support various "lookup"
-  /// operations that can find data in any of the loaded modules.
-  ///
-  /// \param Visitor A visitor function that will be invoked with each
-  /// module. The return value must be convertible to bool; when false, the
-  /// visitation continues to modules that the current module depends on. When
-  /// true, the visitation skips any modules that the current module depends on.
+  /// Visit each of the loaded modules: the one PCH, if loaded. The
+  /// visitor's result is ignored, since a PCH imports nothing.
   void visit(llvm::function_ref<bool(ModuleFile &M)> Visitor);
 
   /// Creates the deduplication key for use in \c ModuleManager.

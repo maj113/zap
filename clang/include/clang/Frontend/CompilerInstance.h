@@ -39,7 +39,6 @@ class raw_fd_ostream;
 
 namespace clang {
 class ASTContext;
-class ASTDeserializationListener;
 class ASTReader;
 
 namespace serialization {
@@ -447,8 +446,7 @@ public:
   /// context.
   void createPCHExternalASTSource(
       StringRef Path, DisableValidationForModuleKind DisableValidation,
-      bool AllowPCHWithCompilerErrors,
-      ASTDeserializationListener *DeserializationListener);
+      bool AllowPCHWithCompilerErrors);
 
   /// Create the Sema object to be used for parsing.
   void createSema(TranslationUnitKind TUKind);
