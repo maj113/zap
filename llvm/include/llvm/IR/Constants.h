@@ -450,8 +450,6 @@ public:
   static ConstantFP *getNegativeZero(Type *Ty) { return getZero(Ty, true); }
   LLVM_ABI static ConstantFP *getInfinity(Type *Ty, bool Negative = false);
 
-  /// Return true if Ty is big enough to represent V.
-  LLVM_ABI static bool isValueValidForType(Type *Ty, const APFloat &V);
   inline const APFloat &getValueAPF() const { return Val; }
   inline const APFloat &getValue() const { return Val; }
 

@@ -36,18 +36,6 @@ static void copyComdat(GlobalObject *Dst, const GlobalObject *Src) {
 ///
 /// Cloning un-materialized modules is not currently supported, so any
 /// modules initialized via lazy loading should be materialized before cloning
-std::unique_ptr<Module> llvm::CloneModule(const Module &M) {
-  // Create the value map that maps things from the old module over to the new
-  // module.
-  ValueToValueMapTy VMap;
-  return CloneModule(M, VMap);
-}
-
-std::unique_ptr<Module> llvm::CloneModule(const Module &M,
-                                          ValueToValueMapTy &VMap) {
-  return CloneModule(M, VMap, [](const GlobalValue *GV) { return true; });
-}
-
 std::unique_ptr<Module> llvm::CloneModule(
     const Module &M, ValueToValueMapTy &VMap,
     function_ref<bool(const GlobalValue *)> ShouldCloneDefinition) {

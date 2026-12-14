@@ -146,7 +146,6 @@ public:
   /// - isAuxiliaryInductionVariable(x) --> true if x == i_1
   /// - getLoopGuardBranch()
   ///                 --> `if (guardcmp) goto preheader; else goto afterloop`
-  /// - isCanonical                     --> false
   struct LoopBounds {
     /// Return the LoopBounds object if
     /// - the given \p IndVar is an induction variable
@@ -201,11 +200,6 @@ public:
   /// zero and increments by one each time through the loop (but it can be).
   PHINode *getInductionVariable(ScalarEvolution &SE) const;
 
-  /// Get the loop induction descriptor for the loop induction variable. Return
-  /// true if the loop induction variable is found.
-  bool getInductionDescriptor(ScalarEvolution &SE,
-                              InductionDescriptor &IndDesc) const;
-
   /// Return the loop guard branch, if it exists.
   ///
   /// This currently only works on simplified loop, as it requires a preheader
@@ -236,10 +230,6 @@ public:
     BasicBlock *Latch = getLoopLatch();
     return Latch && isLoopExiting(Latch);
   }
-
-  /// Return true if the loop induction variable starts at zero and increments
-  /// by one each time through the loop.
-  bool isCanonical(ScalarEvolution &SE) const;
 
   /// Return true if the Loop is in LCSSA form. If \p IgnoreTokens is set to
   /// true, token-like values defined inside loop are allowed to violate LCSSA

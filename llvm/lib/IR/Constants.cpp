@@ -1769,63 +1769,6 @@ bool ConstantInt::isValueValidForType(Type *Ty, int64_t Val) {
   return isIntN(NumBits, Val);
 }
 
-bool ConstantFP::isValueValidForType(Type *Ty, const APFloat& Val) {
-  // convert modifies in place, so make a copy.
-  APFloat Val2 = APFloat(Val);
-  bool losesInfo;
-  switch (Ty->getTypeID()) {
-  default:
-    return false;         // These can't be represented as floating point!
-
-  // FIXME rounding mode needs to be more flexible
-  case Type::HalfTyID: {
-    if (&Val2.getSemantics() == &APFloat::IEEEhalf())
-      return true;
-    Val2.convert(APFloat::IEEEhalf(), APFloat::rmNearestTiesToEven, &losesInfo);
-    return !losesInfo;
-  }
-  case Type::BFloatTyID: {
-    if (&Val2.getSemantics() == &APFloat::BFloat())
-      return true;
-    Val2.convert(APFloat::BFloat(), APFloat::rmNearestTiesToEven, &losesInfo);
-    return !losesInfo;
-  }
-  case Type::FloatTyID: {
-    if (&Val2.getSemantics() == &APFloat::IEEEsingle())
-      return true;
-    Val2.convert(APFloat::IEEEsingle(), APFloat::rmNearestTiesToEven, &losesInfo);
-    return !losesInfo;
-  }
-  case Type::DoubleTyID: {
-    if (&Val2.getSemantics() == &APFloat::IEEEhalf() ||
-        &Val2.getSemantics() == &APFloat::BFloat() ||
-        &Val2.getSemantics() == &APFloat::IEEEsingle() ||
-        &Val2.getSemantics() == &APFloat::IEEEdouble())
-      return true;
-    Val2.convert(APFloat::IEEEdouble(), APFloat::rmNearestTiesToEven, &losesInfo);
-    return !losesInfo;
-  }
-  case Type::X86_FP80TyID:
-    return &Val2.getSemantics() == &APFloat::IEEEhalf() ||
-           &Val2.getSemantics() == &APFloat::BFloat() ||
-           &Val2.getSemantics() == &APFloat::IEEEsingle() ||
-           &Val2.getSemantics() == &APFloat::IEEEdouble() ||
-           &Val2.getSemantics() == &APFloat::x87DoubleExtended();
-  case Type::FP128TyID:
-    return &Val2.getSemantics() == &APFloat::IEEEhalf() ||
-           &Val2.getSemantics() == &APFloat::BFloat() ||
-           &Val2.getSemantics() == &APFloat::IEEEsingle() ||
-           &Val2.getSemantics() == &APFloat::IEEEdouble() ||
-           &Val2.getSemantics() == &APFloat::IEEEquad();
-  case Type::PPC_FP128TyID:
-    return &Val2.getSemantics() == &APFloat::IEEEhalf() ||
-           &Val2.getSemantics() == &APFloat::BFloat() ||
-           &Val2.getSemantics() == &APFloat::IEEEsingle() ||
-           &Val2.getSemantics() == &APFloat::IEEEdouble() ||
-           &Val2.getSemantics() == &APFloat::PPCDoubleDouble();
-  }
-}
-
 
 //===----------------------------------------------------------------------===//
 //                      Factory Function Implementation
