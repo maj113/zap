@@ -55,7 +55,7 @@ public:
   OutputError(const Twine &OutputPath, OutputErrorCode EV)
       : ErrorInfo<OutputError, ECError>(make_error_code(EV)),
         OutputPath(OutputPath.str()) {
-    assert(EC && "Cannot create OutputError from success EC");
+    assert(ECValue && "Cannot create OutputError from success EC");
   }
 
 private:
