@@ -19,13 +19,13 @@
 #include "llvm/Option/Arg.h"
 #include "llvm/Option/OptSpecifier.h"
 #include "llvm/Option/Option.h"
+#include "llvm/Support/Allocator.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Error.h"
 #include <algorithm>
 #include <cstddef>
 #include <initializer_list>
 #include <iterator>
-#include <list>
 #include <memory>
 #include <string>
 #include <utility>
@@ -411,7 +411,7 @@ private:
   /// This is mutable since we treat the ArgList as being the list
   /// of Args, and allow routines to add new strings (to have a
   /// convenient place to store the memory) via MakeIndex.
-  mutable std::list<std::string> SynthesizedStrings;
+  mutable BumpPtrAllocator SynthesizedStrings;
 
   /// The number of original input argument strings.
   unsigned NumInputArgStrings;

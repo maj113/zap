@@ -218,9 +218,11 @@ InputArgList::InputArgList(const char* const *ArgBegin,
 unsigned InputArgList::MakeIndex(StringRef String0) const {
   unsigned Index = ArgStrings.size();
 
-  // Tuck away so we have a reliable const char *.
-  SynthesizedStrings.push_back(std::string(String0));
-  ArgStrings.push_back(SynthesizedStrings.back().c_str());
+  // Tuck away so we have a reliable, null-terminated const char *.
+  char *Copy = SynthesizedStrings.Allocate<char>(String0.size() + 1);
+  llvm::copy(String0, Copy);
+  Copy[String0.size()] = '\0';
+  ArgStrings.push_back(Copy);
 
   return Index;
 }
