@@ -24,26 +24,6 @@ LangOptions::LangOptions() : LangStd(LangStandard::lang_unspecified) {
 #include "clang/Basic/LangOptions.def"
 }
 
-void LangOptions::resetNonModularOptions() {
-#define LANGOPT(Name, Bits, Default, Compatibility, Description)               \
-  if constexpr (CompatibilityKind::Compatibility == CompatibilityKind::Benign) \
-    Name = Default;
-#define ENUM_LANGOPT(Name, Type, Bits, Default, Compatibility, Description)    \
-  if constexpr (CompatibilityKind::Compatibility == CompatibilityKind::Benign) \
-    Name = static_cast<unsigned>(Default);
-#include "clang/Basic/LangOptions.def"
-
-  // Reset "benign" options with implied values (Options.td ImpliedBy relations)
-  // rather than their defaults. This avoids unexpected combinations and
-  // invocations that cannot be round-tripped to arguments.
-  // FIXME: we should derive this automatically from ImpliedBy in tablegen.
-  AllowFPReassoc = UnsafeFPMath;
-  NoHonorInfs = FastMath;
-  NoHonorNaNs = FastMath;
-
-  IsHeaderFile = false;
-}
-
 bool LangOptions::isNoBuiltinFunc(StringRef FuncName) const {
   for (unsigned i = 0, e = NoBuiltinFuncs.size(); i != e; ++i)
     if (FuncName == NoBuiltinFuncs[i])

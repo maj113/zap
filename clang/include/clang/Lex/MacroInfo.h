@@ -293,8 +293,6 @@ public:
 
   void setUsedForHeaderGuard(bool Val) { UsedForHeaderGuard = Val; }
 
-  void dump() const;
-
 private:
   friend class Preprocessor;
 
@@ -420,8 +418,6 @@ public:
   /// this macro was not defined there, return NULL.
   const DefInfo findDirectiveAtLoc(SourceLocation L,
                                    const SourceManager &SM) const;
-
-  void dump() const;
 
   static bool classof(const MacroDirective *) { return true; }
 };

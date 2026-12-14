@@ -452,10 +452,6 @@ private:
       }
     }
 
-    /// Produce a debugging dump of the diagnostic state.
-    LLVM_DUMP_METHOD void dump(SourceManager &SrcMgr,
-                               StringRef DiagName = StringRef()) const;
-
     /// Grab the most-recently-added state point.
     DiagState *getCurDiagState() const { return CurDiagState; }
 
@@ -623,8 +619,6 @@ public:
   ~DiagnosticsEngine();
 
   friend void DiagnosticsTestHelper(DiagnosticsEngine &);
-  LLVM_DUMP_METHOD void dump() const;
-  LLVM_DUMP_METHOD void dump(StringRef DiagName) const;
 
   const IntrusiveRefCntPtr<DiagnosticIDs> &getDiagnosticIDs() const {
     return Diags;
@@ -1843,23 +1837,6 @@ class IgnoringDiagConsumer : public DiagnosticConsumer {
                         const Diagnostic &Info) override {
     // Just ignore it.
   }
-};
-
-/// Diagnostic consumer that forwards diagnostics along to an
-/// existing, already-initialized diagnostic consumer.
-///
-class ForwardingDiagnosticConsumer : public DiagnosticConsumer {
-  DiagnosticConsumer &Target;
-
-public:
-  ForwardingDiagnosticConsumer(DiagnosticConsumer &Target) : Target(Target) {}
-  ~ForwardingDiagnosticConsumer() override;
-
-  void HandleDiagnostic(DiagnosticsEngine::Level DiagLevel,
-                        const Diagnostic &Info) override;
-  void clear() override;
-
-  bool IncludeInDiagnosticCounts() const override;
 };
 
 // Struct used for sending info about how a type should be printed.

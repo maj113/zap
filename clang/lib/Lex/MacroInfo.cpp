@@ -144,52 +144,6 @@ bool MacroInfo::isIdenticalTo(const MacroInfo &Other, Preprocessor &PP,
   return true;
 }
 
-LLVM_DUMP_METHOD void MacroInfo::dump() const {
-  llvm::raw_ostream &Out = llvm::errs();
-
-  // FIXME: Dump locations.
-  Out << "MacroInfo " << this;
-  if (IsBuiltinMacro) Out << " builtin";
-  if (IsDisabled) Out << " disabled";
-  if (IsUsed) Out << " used";
-  if (IsAllowRedefinitionsWithoutWarning)
-    Out << " allow_redefinitions_without_warning";
-  if (IsWarnIfUnused) Out << " warn_if_unused";
-  if (UsedForHeaderGuard) Out << " header_guard";
-
-  Out << "\n    #define <macro>";
-  if (IsFunctionLike) {
-    Out << "(";
-    for (unsigned I = 0; I != NumParameters; ++I) {
-      if (I) Out << ", ";
-      Out << ParameterList[I]->getName();
-    }
-    if (IsC99Varargs || IsGNUVarargs) {
-      if (NumParameters && IsC99Varargs) Out << ", ";
-      Out << "...";
-    }
-    Out << ")";
-  }
-
-  bool First = true;
-  for (const Token &Tok : tokens()) {
-    // Leading space is semantically meaningful in a macro definition,
-    // so preserve it in the dump output.
-    if (First || Tok.hasLeadingSpace())
-      Out << " ";
-    First = false;
-
-    if (const char *Punc = tok::getPunctuatorSpelling(Tok.getKind()))
-      Out << Punc;
-    else if (Tok.isLiteral() && Tok.getLiteralData())
-      Out << StringRef(Tok.getLiteralData(), Tok.getLength());
-    else if (auto *II = Tok.getIdentifierInfo())
-      Out << II->getName();
-    else
-      Out << Tok.getName();
-  }
-}
-
 MacroDirective::DefInfo MacroDirective::getDefinition() {
   MacroDirective *MD = this;
   SourceLocation UndefLoc;
@@ -225,28 +179,3 @@ MacroDirective::findDirectiveAtLoc(SourceLocation L,
   return DefInfo();
 }
 
-LLVM_DUMP_METHOD void MacroDirective::dump() const {
-  llvm::raw_ostream &Out = llvm::errs();
-
-  switch (getKind()) {
-  case MD_Define: Out << "DefMacroDirective"; break;
-  case MD_Undefine: Out << "UndefMacroDirective"; break;
-  case MD_Visibility: Out << "VisibilityMacroDirective"; break;
-  }
-  Out << " " << this;
-  // FIXME: Dump SourceLocation.
-  if (auto *Prev = getPrevious())
-    Out << " prev " << Prev;
-  if (IsFromPCH) Out << " from_pch";
-
-  if (isa<VisibilityMacroDirective>(this))
-    Out << (IsPublic ? " public" : " private");
-
-  if (auto *DMD = dyn_cast<DefMacroDirective>(this)) {
-    if (auto *Info = DMD->getInfo()) {
-      Out << "\n  ";
-      Info->dump();
-    }
-  }
-  Out << "\n";
-}

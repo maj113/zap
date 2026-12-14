@@ -1038,9 +1038,6 @@ public:
   /// If this selector is the specific keyword selector described by Names.
   bool isKeywordSelector(ArrayRef<StringRef> Names) const;
 
-  /// If this selector is the specific unary selector described by Name.
-  bool isUnarySelector(StringRef Name) const;
-
   unsigned getNumArgs() const;
 
   /// Retrieve the identifier at a given position in the selector.
@@ -1074,8 +1071,6 @@ public:
 
   /// Prints the full selector name (e.g. "foo:bar:").
   void print(llvm::raw_ostream &OS) const;
-
-  void dump() const;
 
   /// Derive the conventional family of this method.
   ObjCMethodFamily getMethodFamily() const {
@@ -1112,9 +1107,6 @@ public:
   Selector getNullarySelector(const IdentifierInfo *ID) {
     return Selector(ID, 0);
   }
-
-  /// Return the total amount of memory allocated for managing selectors.
-  size_t getTotalMemory() const;
 
   /// Return the property name for the given setter selector.
   static std::string getPropertyNameFromSetterSelector(Selector Sel);

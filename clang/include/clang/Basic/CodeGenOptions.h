@@ -505,10 +505,6 @@ public:
     return getDebugInfo() >= llvm::codegenoptions::UnusedTypeInfo;
   }
 
-  /// Reset all of the options that are not considered when building a
-  /// module.
-  void resetNonModularOptions(StringRef ModuleFormat);
-
   // Is the given function name one of the functions that can be replaced by the
   // loader?
   bool isLoaderReplaceableFunctionName(StringRef FuncName) const {

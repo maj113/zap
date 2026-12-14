@@ -254,8 +254,6 @@ public:
   bool fullyContains(const SourceRange &other) const {
     return B <= other.B && E >= other.E;
   }
-
-  void print(raw_ostream &OS, const SourceManager &SM) const;
 };
 
 /// Represents a byte-granular source range.
@@ -412,24 +410,13 @@ public:
   FullSourceLoc getSpellingLoc() const;
   FullSourceLoc getFileLoc() const;
   PresumedLoc getPresumedLoc(bool UseLineDirectives = true) const;
-  bool isMacroArgExpansion(FullSourceLoc *StartLoc = nullptr) const;
   unsigned getFileOffset() const;
-
-  unsigned getExpansionLineNumber(bool *Invalid = nullptr) const;
-  unsigned getExpansionColumnNumber(bool *Invalid = nullptr) const;
-
-  /// Decompose the underlying \c SourceLocation into a raw (FileID + Offset)
-  /// pair, after walking through all expansion records.
-  ///
-  /// \see SourceManager::getDecomposedExpansionLoc
-  FileIDAndOffset getDecomposedExpansionLoc() const;
 
   unsigned getSpellingLineNumber(bool *Invalid = nullptr) const;
 
   unsigned getLineNumber(bool *Invalid = nullptr) const;
   unsigned getColumnNumber(bool *Invalid = nullptr) const;
 
-  const FileEntry *getFileEntry() const;
   OptionalFileEntryRef getFileEntryRef() const;
 
   /// Return a StringRef to the source buffer data for the

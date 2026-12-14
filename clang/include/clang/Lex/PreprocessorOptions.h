@@ -123,15 +123,6 @@ public:
   void addMacroUndef(StringRef Name) {
     Macros.emplace_back(std::string(Name), true);
   }
-
-  /// Reset any options that are not considered when building a
-  /// module.
-  void resetNonModularOptions() {
-    Includes.clear();
-    MacroIncludes.clear();
-    ImplicitPCHInclude.clear();
-    LexEditorPlaceholders = true;
-  }
 };
 
 } // namespace clang
