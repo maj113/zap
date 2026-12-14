@@ -534,8 +534,9 @@ struct MethodVFTableLocation {
       assert(VBase != other.VBase);
       return VBTableIndex < other.VBTableIndex;
     }
-    return std::tie(VFPtrOffset, Index) <
-           std::tie(other.VFPtrOffset, other.Index);
+    if (VFPtrOffset != other.VFPtrOffset)
+      return VFPtrOffset < other.VFPtrOffset;
+    return Index < other.Index;
   }
 };
 

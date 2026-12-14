@@ -147,8 +147,9 @@ struct OrderGlobalInitsOrStermFinalizers {
   }
 
   bool operator<(const OrderGlobalInitsOrStermFinalizers &RHS) const {
-    return std::tie(priority, lex_order) <
-           std::tie(RHS.priority, RHS.lex_order);
+    if (priority != RHS.priority)
+      return priority < RHS.priority;
+    return lex_order < RHS.lex_order;
   }
 };
 
