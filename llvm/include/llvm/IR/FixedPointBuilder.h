@@ -24,8 +24,8 @@
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/Type.h"
 #include "llvm/IR/Value.h"
+#include "llvm/Support/MathFunctions.h"
 
-#include <cmath>
 
 namespace llvm {
 
@@ -182,7 +182,7 @@ public:
     // Rescale the integral-in-floating point by the scaling factor. This is
     // lossless, except for overflow to infinity which is unlikely.
     Result = B.CreateFMul(Result,
-        ConstantFP::get(OpTy, std::pow(2, -(int)SrcSema.getScale())));
+        ConstantFP::get(OpTy, math::ldexp(1.0, -(int)SrcSema.getScale())));
     if (OpTy != DstTy)
       Result = B.CreateFPTrunc(Result, DstTy);
     return Result;
@@ -197,7 +197,7 @@ public:
     // Rescale the floating point value so that its significant bits (for the
     // purposes of the conversion) are in the integral range.
     Result = B.CreateFMul(Result,
-        ConstantFP::get(OpTy, std::pow(2, DstSema.getScale())));
+        ConstantFP::get(OpTy, math::ldexp(1.0, DstSema.getScale())));
 
     Type *ResultTy = B.getIntNTy(DstSema.getWidth());
     if (DstSema.isSaturated()) {
