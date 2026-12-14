@@ -246,7 +246,7 @@ public:
   // the given EndLabel belongs to. The label is replaced by the given EndLabel.
   LLVM_ABI void addEndEntry(MCSymbol *EndLabel);
 
-  using MCDwarfLineEntryCollection = std::vector<MCDwarfLineEntry>;
+  using MCDwarfLineEntryCollection = SmallVector<MCDwarfLineEntry, 0>;
   using iterator = MCDwarfLineEntryCollection::iterator;
   using const_iterator = MCDwarfLineEntryCollection::const_iterator;
   using MCLineDivisionMap = MapVector<MCSection *, MCDwarfLineEntryCollection>;
