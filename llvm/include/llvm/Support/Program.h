@@ -20,7 +20,6 @@
 #include "llvm/Support/ErrorOr.h"
 #include "llvm/Support/FileSystem.h"
 #include <chrono>
-#include <optional>
 #include <system_error>
 
 namespace llvm {
@@ -61,7 +60,11 @@ struct ProcessStatistics {
   std::chrono::microseconds TotalTime;
   std::chrono::microseconds UserTime;
   uint64_t PeakMemory = 0; ///< Maximum resident set size in KiB.
+  bool Valid = false;      ///< Whether Wait() filled the statistics in.
 };
+
+/// For Wait(): wait until the child process terminates.
+constexpr unsigned WaitForever = ~0u;
 
 /// Find the first executable file \p Name in \p Paths.
 ///
@@ -106,19 +109,18 @@ LLVM_ABI int ExecuteAndWait(
     ArrayRef<StringRef> Args, ///< An array of strings that are passed to the
     ///< program.  The first element should be the name of the program.
     ///< The array should **not** be terminated by an empty StringRef.
-    std::optional<ArrayRef<StringRef>> Env =
-        std::nullopt, ///< An optional vector of
-    ///< strings to use for the program's environment. If not provided, the
-    ///< current program's environment will be used.  If specified, the
-    ///< vector should **not** be terminated by an empty StringRef.
-    ArrayRef<std::optional<StringRef>> Redirects = {}, ///<
-    ///< An array of optional paths. Should have a size of zero or three.
+    const ArrayRef<StringRef> *Env = nullptr, ///< The strings to use for the
+    ///< program's environment, or null for the current program's
+    ///< environment. The array should **not** be terminated by an empty
+    ///< StringRef.
+    ArrayRef<StringRef> Redirects = {}, ///<
+    ///< An array of paths. Should have a size of zero or three.
     ///< If the array is empty, no redirections are performed.
     ///< Otherwise, the inferior process's stdin(0), stdout(1), and stderr(2)
-    ///< will be redirected to the corresponding paths, if the optional path
-    ///< is present (not \c std::nullopt).
-    ///< When an empty path is passed in, the corresponding file descriptor
-    ///< will be disconnected (ie, /dev/null'd) in a portable way.
+    ///< will be redirected to the corresponding paths, unless the path is a
+    ///< null-data StringRef (StringRef()).
+    ///< When an empty path ("") is passed in, the corresponding file
+    ///< descriptor will be disconnected (ie, /dev/null'd) in a portable way.
     unsigned SecondsToWait = 0, ///< If non-zero, this specifies the amount
     ///< of time to wait for the child process to exit. If the time
     ///< expires, the child is killed and this call returns. If zero,
@@ -133,9 +135,9 @@ LLVM_ABI int ExecuteAndWait(
     ///< string is non-empty upon return an error occurred while invoking the
     ///< program.
     bool *ExecutionFailed = nullptr,
-    std::optional<ProcessStatistics> *ProcStat = nullptr, ///< If non-zero,
-    /// provides a pointer to a structure in which process execution
-    /// statistics will be stored.
+    ProcessStatistics *ProcStat = nullptr, ///< If non-zero, provides a
+    /// pointer to a structure in which process execution statistics will be
+    /// stored (Valid says whether they could be).
     BitVector *AffinityMask = nullptr ///< CPUs or processors the new
                                       /// program shall run on.
 );
@@ -193,9 +195,9 @@ writeFileWithEncoding(StringRef FileName, StringRef Contents,
 /// the \see ProcessInfo returned from this function.
 LLVM_ABI ProcessInfo Wait(
     const ProcessInfo &PI, ///< The child process that should be waited on.
-    std::optional<unsigned> SecondsToWait, ///< If std::nullopt, waits until
-    ///< child has terminated.
-    ///< If a value, this specifies the amount of time to wait for the child
+    unsigned SecondsToWait, ///< If WaitForever, waits until the child has
+    ///< terminated.
+    ///< Otherwise, this specifies the amount of time to wait for the child
     ///< process. If the time expires, and \p Polling is false, the child is
     ///< killed and this < function returns. If the time expires and \p
     ///< Polling is true, the child is resumed.
@@ -206,10 +208,9 @@ LLVM_ABI ProcessInfo Wait(
     ///< string instance in which error messages will be returned. If the
     ///< string is non-empty upon return an error occurred while invoking the
     ///< program.
-    std::optional<ProcessStatistics> *ProcStat =
-        nullptr, ///< If non-zero, provides
-    /// a pointer to a structure in which process execution statistics will
-    /// be stored.
+    ProcessStatistics *ProcStat = nullptr, ///< If non-zero, provides a
+    /// pointer to a structure in which process execution statistics will be
+    /// stored (Valid says whether they could be).
 
     bool Polling = false ///< If true, do not kill the process on timeout.
 );

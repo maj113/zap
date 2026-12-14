@@ -1129,7 +1129,8 @@ void Driver::generateCompilationDiagnostics(
     NewLLDInvocation.replaceArguments(std::move(ArgList));
 
     // Redirect stdout/stderr to /dev/null.
-    NewLLDInvocation.Execute({std::nullopt, {""}, {""}}, nullptr, nullptr);
+    StringRef Redirects[] = {StringRef(), StringRef(""), StringRef("")};
+    NewLLDInvocation.Execute(Redirects, nullptr, nullptr);
     Diag(clang::diag::note_drv_command_failed_diag_msg) << BugReportMsg;
     Diag(clang::diag::note_drv_command_failed_diag_msg) << TmpName;
     Diag(clang::diag::note_drv_command_failed_diag_msg)
@@ -2433,9 +2434,9 @@ void Driver::BuildJobs(Compilation &C) const {
 
   if (CCPrintProcessStats) {
     C.setPostCallback([=](const Command &Cmd, int Res) {
-      std::optional<llvm::sys::ProcessStatistics> ProcStat =
+      const llvm::sys::ProcessStatistics &ProcStat =
           Cmd.getProcessStatistics();
-      if (!ProcStat)
+      if (!ProcStat.Valid)
         return;
 
       const char *LinkingOutput = nullptr;
@@ -2452,10 +2453,10 @@ void Driver::BuildJobs(Compilation &C) const {
         outs() << sys::path::filename(Cmd.getExecutable()) << ": "
                << "output=" << LinkingOutput;
         outs() << ", total="
-               << format("%.3f", ProcStat->TotalTime.count() / 1000.) << " ms"
+               << format("%.3f", ProcStat.TotalTime.count() / 1000.) << " ms"
                << ", user="
-               << format("%.3f", ProcStat->UserTime.count() / 1000.) << " ms"
-               << ", mem=" << ProcStat->PeakMemory << " Kb\n";
+               << format("%.3f", ProcStat.UserTime.count() / 1000.) << " ms"
+               << ", mem=" << ProcStat.PeakMemory << " Kb\n";
       } else {
         // CSV format.
         std::string Buffer;
@@ -2464,8 +2465,8 @@ void Driver::BuildJobs(Compilation &C) const {
                             /*Quote*/ true);
         Out << ',';
         llvm::sys::printArg(Out, LinkingOutput, true);
-        Out << ',' << ProcStat->TotalTime.count() << ','
-            << ProcStat->UserTime.count() << ',' << ProcStat->PeakMemory
+        Out << ',' << ProcStat.TotalTime.count() << ','
+            << ProcStat.UserTime.count() << ',' << ProcStat.PeakMemory
             << '\n';
         Out.flush();
         std::error_code EC;

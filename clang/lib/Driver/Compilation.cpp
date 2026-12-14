@@ -257,7 +257,7 @@ void Compilation::initCompilationForDiagnostics() {
   TCArgs.clear();
 
   // Redirect stdout/stderr to /dev/null.
-  Redirects = {std::nullopt, {""}, {""}};
+  Redirects = {StringRef(), StringRef(""), StringRef("")};
 
   // Temporary files added by diagnostics should be kept.
   ForceKeepTempFiles = true;

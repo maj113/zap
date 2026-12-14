@@ -134,10 +134,11 @@ bool MakeErrMsg(std::string *ErrMsg, const std::string &prefix) {
   return R != 0;
 }
 
-static HANDLE RedirectIO(std::optional<StringRef> Path, int fd,
-                         std::string *ErrMsg) {
+/// A handle for the child's fd: Path's file, NUL for "", or (for a null-data
+/// Path) the parent's own stream or, in a job, the job's.
+static HANDLE RedirectIO(StringRef Path, int fd, std::string *ErrMsg) {
   HANDLE h;
-  if (!Path) {
+  if (!Path.data()) {
     // Inside a job, the job's output and error streams.
     if (JobContext *Job = currentJob()) {
       if (fd == 1 && Job->OutFD != -1)
@@ -154,10 +155,10 @@ static HANDLE RedirectIO(std::optional<StringRef> Path, int fd,
   }
 
   std::string fname;
-  if (Path->empty())
+  if (Path.empty())
     fname = "NUL";
   else
-    fname = std::string(*Path);
+    fname = std::string(Path);
 
   SECURITY_ATTRIBUTES sa;
   sa.nLength = sizeof(sa);
@@ -165,7 +166,7 @@ static HANDLE RedirectIO(std::optional<StringRef> Path, int fd,
   sa.bInheritHandle = TRUE;
 
   SmallVector<wchar_t, 128> fnameUnicode;
-  if (Path->empty()) {
+  if (Path.empty()) {
     // Don't play long-path tricks on "NUL".
     if (windows::UTF8ToUTF16(fname, fnameUnicode))
       return INVALID_HANDLE_VALUE;
@@ -187,9 +188,8 @@ static HANDLE RedirectIO(std::optional<StringRef> Path, int fd,
 } // namespace llvm
 
 static bool Execute(ProcessInfo &PI, StringRef Program,
-                    ArrayRef<StringRef> Args,
-                    std::optional<ArrayRef<StringRef>> Env,
-                    ArrayRef<std::optional<StringRef>> Redirects,
+                    ArrayRef<StringRef> Args, const ArrayRef<StringRef> *Env,
+                    ArrayRef<StringRef> Redirects,
                     unsigned MemoryLimit, std::string *ErrMsg,
                     BitVector *AffinityMask, bool DetachProcess) {
   if (!sys::fs::can_execute(Program)) {
@@ -220,12 +220,14 @@ static bool Execute(ProcessInfo &PI, StringRef Program,
   // Inside a job, the child gets the job's environment, directory and streams.
   JobContext *Job = currentJob();
   std::vector<StringRef> JobEnv;
+  ArrayRef<StringRef> JobEnvRef;
   if (Job && Job->Env && !Env) {
     for (const char *const *E = Job->Env; *E; ++E)
       JobEnv.push_back(*E);
-    Env = JobEnv;
+    JobEnvRef = JobEnv;
+    Env = &JobEnvRef;
   }
-  std::optional<StringRef> JobRedirects[3];
+  StringRef JobRedirects[3];
   if (Job && Redirects.empty())
     Redirects = JobRedirects;
   SmallVector<wchar_t, MAX_PATH> CwdUtf16;
@@ -280,7 +282,8 @@ static bool Execute(ProcessInfo &PI, StringRef Program,
       MakeErrMsg(ErrMsg, "can't redirect stdout");
       return false;
     }
-    if (Redirects[1] && Redirects[2] && *Redirects[1] == *Redirects[2]) {
+    if (Redirects[1].data() && Redirects[2].data() &&
+        Redirects[1] == Redirects[2]) {
       // If stdout and stderr should go to the same place, redirect stderr
       // to the handle already open for stdout.
       if (!DuplicateHandle(GetCurrentProcess(), si.hStdOutput,
@@ -443,22 +446,21 @@ ErrorOr<std::wstring> sys::flattenWindowsCommandLine(ArrayRef<StringRef> Args) {
   return std::wstring(CommandUtf16.begin(), CommandUtf16.end());
 }
 
-ProcessInfo sys::Wait(const ProcessInfo &PI,
-                      std::optional<unsigned> SecondsToWait,
-                      std::string *ErrMsg,
-                      std::optional<ProcessStatistics> *ProcStat,
+ProcessInfo sys::Wait(const ProcessInfo &PI, unsigned SecondsToWait,
+                      std::string *ErrMsg, ProcessStatistics *ProcStat,
                       bool Polling) {
   assert(PI.Pid && "invalid pid to wait on, process not started?");
   assert((PI.Process && PI.Process != INVALID_HANDLE_VALUE) &&
          "invalid process handle to wait on, process not started?");
-  DWORD milliSecondsToWait = SecondsToWait ? *SecondsToWait * 1000 : INFINITE;
+  DWORD milliSecondsToWait =
+      SecondsToWait == WaitForever ? INFINITE : SecondsToWait * 1000;
 
   ProcessInfo WaitResult = PI;
   if (ProcStat)
-    ProcStat->reset();
+    ProcStat->Valid = false;
   DWORD WaitStatus = WaitForSingleObject(PI.Process, milliSecondsToWait);
   if (WaitStatus == WAIT_TIMEOUT) {
-    if (!Polling && *SecondsToWait > 0) {
+    if (!Polling && SecondsToWait > 0) {
       if (!TerminateProcess(PI.Process, 1)) {
         if (ErrMsg)
           MakeErrMsg(ErrMsg, "Failed to terminate timed-out program");
@@ -488,7 +490,7 @@ ProcessInfo sys::Wait(const ProcessInfo &PI,
       auto KernelT = std::chrono::duration_cast<std::chrono::microseconds>(
           toDuration(KernelTime));
       uint64_t PeakMemory = MemInfo.PeakPagefileUsage / 1024;
-      *ProcStat = ProcessStatistics{UserT + KernelT, UserT, PeakMemory};
+      *ProcStat = ProcessStatistics{UserT + KernelT, UserT, PeakMemory, true};
     }
   }
 
