@@ -40,7 +40,6 @@
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/Format.h"
 #include "llvm/Support/Mutex.h"
-#include "llvm/Support/SaveAndRestore.h"
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
 #include <string>
@@ -81,9 +80,6 @@ static void InfoSignalHandler(int Sig); // defined below.
 static void InfoSignalHandlerTerminate(int Sig); // defined below.
 
 using SignalHandlerFunctionType = void (*)();
-/// The function to call if ctrl-c is pressed.
-static std::atomic<SignalHandlerFunctionType> InterruptFunction = nullptr;
-static std::atomic<SignalHandlerFunctionType> InfoSignalFunction = nullptr;
 /// The function to call on SIGPIPE (one-time use only).
 static std::atomic<SignalHandlerFunctionType> OneShotPipeSignalFunction =
     nullptr;
@@ -431,12 +427,7 @@ static void SignalHandler(int Sig, siginfo_t *Info, void *Context) {
               OneShotPipeSignalFunction.exchange(nullptr))
         return OldOneShotPipeFunction();
 
-    bool IsIntSig = llvm::is_contained(IntSigs, Sig);
-    if (IsIntSig)
-      if (auto OldInterruptFunction = InterruptFunction.exchange(nullptr))
-        return OldInterruptFunction();
-
-    if (Sig == SIGPIPE || IsIntSig) {
+    if (Sig == SIGPIPE || llvm::is_contained(IntSigs, Sig)) {
       raise(Sig); // Execute the default handler.
       return;
     }
@@ -504,11 +495,9 @@ static void SignalHandlerTerminate(int Sig, siginfo_t *Info, void *Context) {
     raise(Sig); // Execute the default handler.
 }
 
-static void InfoSignalHandler(int Sig) {
-  SaveAndRestore SaveErrnoDuringASignalHandler(errno);
-  if (SignalHandlerFunctionType CurrentInfoFunction = InfoSignalFunction)
-    CurrentInfoFunction();
-}
+// An info signal (SIGUSR1, SIGINFO) does nothing but end the process under
+// POSIX utility semantics.
+static void InfoSignalHandler(int) {}
 
 static void InfoSignalHandlerTerminate(int Sig) {
   InfoSignalHandler(Sig);
@@ -524,16 +513,6 @@ void sys::RunInterruptHandlers() {
   auto BypassSandbox = sandbox::scopedDisable();
 
   RemoveFilesToRemove();
-}
-
-void llvm::sys::SetInterruptFunction(void (*IF)()) {
-  InterruptFunction.exchange(IF);
-  RegisterHandlers();
-}
-
-void llvm::sys::SetInfoSignalFunction(void (*Handler)()) {
-  InfoSignalFunction.exchange(Handler);
-  RegisterHandlers();
 }
 
 void llvm::sys::SetOneShotPipeSignalFunction(void (*Handler)()) {

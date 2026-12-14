@@ -86,8 +86,6 @@ void llvm::run_in_background(void (*Function)(void *), void *Argument) {
     ReportLastErrorFatal("TrySubmitThreadpoolCallback failed");
 }
 
-uint64_t llvm::get_threadid() { return uint64_t(::GetCurrentThreadId()); }
-
 uint32_t llvm::get_max_thread_name_length() { return 0; }
 
 #if defined(_MSC_VER)
@@ -124,68 +122,6 @@ void llvm::set_thread_name(const Twine &Name) {
   StringRef NameStr = Name.toNullTerminatedStringRef(Storage);
   SetThreadName(::GetCurrentThreadId(), NameStr.data());
 #endif
-}
-
-void llvm::get_thread_name(SmallVectorImpl<char> &Name) {
-  // "Name" is not an inherent property of a thread on Windows.  In fact, when
-  // you "set" the name, you are only firing a one-time message to a debugger
-  // which it interprets as a program setting its threads' name.  We may be
-  // able to get fancy by creating a TLS entry when someone calls
-  // set_thread_name so that subsequent calls to get_thread_name return this
-  // value.
-  Name.clear();
-}
-
-llvm::SetThreadPriorityResult
-llvm::set_thread_priority(ThreadPriority Priority) {
-#ifdef THREAD_POWER_THROTTLING_CURRENT_VERSION
-  HMODULE kernelM = llvm::sys::windows::loadSystemModuleSecure(L"kernel32.dll");
-  if (kernelM) {
-    // SetThreadInformation is only available on Windows 8 and later. Since we
-    // still support compilation on Windows 7, we load the function dynamically.
-    typedef BOOL(WINAPI * SetThreadInformation_t)(
-        HANDLE hThread, THREAD_INFORMATION_CLASS ThreadInformationClass,
-        _In_reads_bytes_(ThreadInformationSize) PVOID ThreadInformation,
-        ULONG ThreadInformationSize);
-    static const auto pfnSetThreadInformation =
-        (SetThreadInformation_t)(void *)::GetProcAddress(
-            kernelM, "SetThreadInformation");
-    if (pfnSetThreadInformation) {
-      auto setThreadInformation = [](ULONG ControlMaskAndStateMask) {
-        THREAD_POWER_THROTTLING_STATE state{};
-        state.Version = THREAD_POWER_THROTTLING_CURRENT_VERSION;
-        state.ControlMask = ControlMaskAndStateMask;
-        state.StateMask = ControlMaskAndStateMask;
-        return pfnSetThreadInformation(
-            ::GetCurrentThread(), ThreadPowerThrottling, &state, sizeof(state));
-      };
-
-      // Use EcoQoS for ThreadPriority::Background available (running on most
-      // efficent cores at the most efficient cpu frequency):
-      // https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-setthreadinformation
-      // https://learn.microsoft.com/en-us/windows/win32/procthread/quality-of-service
-      setThreadInformation(Priority == ThreadPriority::Background
-                               ? THREAD_POWER_THROTTLING_EXECUTION_SPEED
-                               : 0);
-    }
-  }
-#endif
-
-  // https://docs.microsoft.com/en-us/windows/desktop/api/processthreadsapi/nf-processthreadsapi-setthreadpriority
-  // Begin background processing mode. The system lowers the resource scheduling
-  // priorities of the thread so that it can perform background work without
-  // significantly affecting activity in the foreground.
-  // End background processing mode. The system restores the resource scheduling
-  // priorities of the thread as they were before the thread entered background
-  // processing mode.
-  //
-  // FIXME: consider THREAD_PRIORITY_BELOW_NORMAL for Low
-  return SetThreadPriority(GetCurrentThread(),
-                           Priority != ThreadPriority::Default
-                               ? THREAD_MODE_BACKGROUND_BEGIN
-                               : THREAD_MODE_BACKGROUND_END)
-             ? SetThreadPriorityResult::SUCCESS
-             : SetThreadPriorityResult::FAILURE;
 }
 
 struct ProcessorGroup {
@@ -375,26 +311,3 @@ void llvm::ThreadPoolStrategy::apply_thread_strategy(
   SetThreadGroupAffinity(GetCurrentThread(), &Affinity, nullptr);
 }
 
-llvm::BitVector llvm::get_thread_affinity_mask() {
-  GROUP_AFFINITY Affinity{};
-  GetThreadGroupAffinity(GetCurrentThread(), &Affinity);
-
-  static unsigned All =
-      aggregate(getProcessorGroups(),
-                [](const ProcessorGroup &G) { return G.AllThreads; });
-
-  unsigned StartOffset =
-      aggregate(getProcessorGroups(), [&](const ProcessorGroup &G) {
-        return G.ID < Affinity.Group ? G.AllThreads : 0;
-      });
-
-  llvm::BitVector V;
-  V.resize(All);
-  for (unsigned I = 0; I < sizeof(KAFFINITY) * 8; ++I) {
-    if ((Affinity.Mask >> I) & 1)
-      V.set(StartOffset + I);
-  }
-  return V;
-}
-
-unsigned llvm::get_cpus() { return getProcessorGroups().size(); }

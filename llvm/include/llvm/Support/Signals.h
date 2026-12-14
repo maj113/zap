@@ -72,29 +72,6 @@ using SignalHandlerCallback = void (*)(void *);
 LLVM_ABI void AddSignalHandler(SignalHandlerCallback FnPtr, void *Cookie,
                                bool NeedsPOSIXUtilitySignalHandling = false);
 
-/// This function registers a function to be called when the user "interrupts"
-/// the program (typically by pressing ctrl-c).  When the user interrupts the
-/// program, the specified interrupt function is called instead of the program
-/// being killed, and the interrupt function automatically disabled.
-///
-/// Note that interrupt functions are not allowed to call any non-reentrant
-/// functions.  An null interrupt function pointer disables the current
-/// installed function.  Note also that the handler may be executed on a
-/// different thread on some platforms.
-LLVM_ABI void SetInterruptFunction(void (*IF)());
-
-/// Registers a function to be called when an "info" signal is delivered to
-/// the process.
-///
-/// On POSIX systems, this will be SIGUSR1; on systems that have it, SIGINFO
-/// will also be used (typically ctrl-t).
-///
-/// Note that signal handlers are not allowed to call any non-reentrant
-/// functions.  An null function pointer disables the current installed
-/// function.  Note also that the handler may be executed on a different
-/// thread on some platforms.
-LLVM_ABI void SetInfoSignalFunction(void (*Handler)());
-
 /// Registers a function to be called in a "one-shot" manner when a pipe
 /// signal is delivered to the process (i.e., on a failed write to a pipe).
 /// After the pipe signal is handled once, the handler is unregistered.

@@ -59,7 +59,6 @@ extern "C" NTSYSAPI NTSTATUS NTAPI NtQueryVolumeInformationFile(
 
 using namespace llvm;
 
-using llvm::sys::windows::CurCPToUTF16;
 using llvm::sys::windows::UTF16ToUTF8;
 using llvm::sys::windows::UTF8ToUTF16;
 using llvm::sys::windows::widenPath;
@@ -174,50 +173,6 @@ std::error_code widenPath(const Twine &Path8, SmallVectorImpl<wchar_t> &Path16,
   return UTF8ToUTF16(FullPath, Path16);
 }
 
-std::error_code makeLongFormPath(const Twine &Path8,
-                                 llvm::SmallVectorImpl<char> &Result8) {
-  SmallString<128> PathStorage;
-  StringRef PathStr = Path8.toStringRef(PathStorage);
-  bool HadPrefix = PathStr.starts_with(LongPathPrefix8);
-
-  SmallVector<wchar_t, 128> Path16;
-  if (std::error_code EC = widenPath(PathStr, Path16))
-    return EC;
-
-  // Start with a buffer equal to input.
-  llvm::SmallVector<wchar_t, 128> Long16;
-  DWORD Len = static_cast<DWORD>(Path16.size());
-
-  // Loop instead of a double call to be defensive against TOCTOU races.
-  do {
-    Long16.resize_for_overwrite(Len);
-
-    Len = ::GetLongPathNameW(Path16.data(), Long16.data(), Len);
-
-    // A zero return value indicates a failure other than insufficient space.
-    if (Len == 0)
-      return mapWindowsError(::GetLastError());
-
-    // If there's insufficient space, the return value is the required size in
-    // characters *including* the null terminator, and therefore greater than
-    // the buffer size we provided. Equality would imply success with no room
-    // for the terminator and should not occur for this API.
-    assert(Len != Long16.size());
-  } while (Len > Long16.size());
-
-  // On success, GetLongPathNameW returns the number of characters not
-  // including the null-terminator.
-  Long16.truncate(Len);
-
-  // Strip \\?\ or \\?\UNC\ long length prefix if it wasn't part of the
-  // original path.
-  wchar_t *Data = Long16.data();
-  if (!HadPrefix)
-    stripLongPathPrefix(Data, Len);
-
-  return sys::windows::UTF16ToUTF8(Data, Len, Result8);
-}
-
 } // end namespace windows
 
 namespace fs {
@@ -267,39 +222,12 @@ UniqueID file_status::getUniqueID() const {
   return UniqueID(VolumeSerialNumber, PathHash);
 }
 
-ErrorOr<space_info> disk_space(const Twine &Path) {
-  ULARGE_INTEGER Avail, Total, Free;
-  SmallVector<wchar_t, 128> PathUTF16;
-
-  if (std::error_code EC = widenPath(Path, PathUTF16))
-    return EC;
-
-  if (!::GetDiskFreeSpaceExW(PathUTF16.data(), &Avail, &Total, &Free))
-    return mapWindowsError(::GetLastError());
-
-  space_info SpaceInfo;
-  SpaceInfo.capacity = Total.QuadPart;
-  SpaceInfo.free = Free.QuadPart;
-  SpaceInfo.available = Avail.QuadPart;
-
-  return SpaceInfo;
-}
-
-TimePoint<> basic_file_status::getLastAccessedTime() const {
-  FILETIME Time;
-  Time.dwLowDateTime = LastAccessedTimeLow;
-  Time.dwHighDateTime = LastAccessedTimeHigh;
-  return toTimePoint(Time);
-}
-
 TimePoint<> basic_file_status::getLastModificationTime() const {
   FILETIME Time;
   Time.dwLowDateTime = LastWriteTimeLow;
   Time.dwHighDateTime = LastWriteTimeHigh;
   return toTimePoint(Time);
 }
-
-uint32_t file_status::getLinkCount() const { return NumLinks; }
 
 std::error_code current_path(SmallVectorImpl<char> &result) {
   sandbox::violationIfEnabled();
@@ -889,22 +817,6 @@ std::error_code resize_file(int FD, uint64_t Size) {
   return std::error_code();
 }
 
-std::error_code resize_file_sparse(int FD, uint64_t Size) {
-  HANDLE hFile = handleOf(FD);
-  DWORD temp;
-  if (!DeviceIoControl(hFile, FSCTL_SET_SPARSE, NULL, 0, NULL, 0, &temp,
-                       NULL)) {
-    return mapWindowsError(GetLastError());
-  }
-  LARGE_INTEGER liSize;
-  liSize.QuadPart = Size;
-  if (!SetFilePointerEx(hFile, liSize, NULL, FILE_BEGIN) ||
-      !SetEndOfFile(hFile)) {
-    return mapWindowsError(GetLastError());
-  }
-  return std::error_code();
-}
-
 std::error_code access(const Twine &Path, AccessMode Mode) {
   sandbox::violationIfEnabled();
 
@@ -1104,53 +1016,6 @@ ErrorOr<uint64_t> file_size(file_t FileHandle) {
   if (!::GetFileSizeEx(FileHandle.get(), &FileSize))
     return mapLastWindowsError();
   return FileSize.QuadPart;
-}
-
-unsigned getUmask() { return 0; }
-
-std::error_code setPermissions(const Twine &Path, perms Permissions) {
-  SmallVector<wchar_t, 128> PathUTF16;
-  if (std::error_code EC = widenPath(Path, PathUTF16))
-    return EC;
-
-  DWORD Attributes = ::GetFileAttributesW(PathUTF16.begin());
-  if (Attributes == INVALID_FILE_ATTRIBUTES)
-    return mapWindowsError(GetLastError());
-
-  // There are many Windows file attributes that are not to do with the file
-  // permissions (e.g. FILE_ATTRIBUTE_HIDDEN). We need to be careful to preserve
-  // them.
-  if (Permissions & all_write) {
-    Attributes &= ~FILE_ATTRIBUTE_READONLY;
-    if (Attributes == 0)
-      // FILE_ATTRIBUTE_NORMAL indicates no other attributes are set.
-      Attributes |= FILE_ATTRIBUTE_NORMAL;
-  } else {
-    Attributes |= FILE_ATTRIBUTE_READONLY;
-    // FILE_ATTRIBUTE_NORMAL is not compatible with any other attributes, so
-    // remove it, if it is present.
-    Attributes &= ~FILE_ATTRIBUTE_NORMAL;
-  }
-
-  if (!::SetFileAttributesW(PathUTF16.begin(), Attributes))
-    return mapWindowsError(GetLastError());
-
-  return std::error_code();
-}
-
-std::error_code setPermissions(int FD, perms Permissions) {
-  // FIXME Not implemented.
-  return std::make_error_code(std::errc::not_supported);
-}
-
-std::error_code setLastAccessAndModificationTime(int FD, TimePoint<> AccessTime,
-                                                 TimePoint<> ModificationTime) {
-  FILETIME AccessFT = toFILETIME(AccessTime);
-  FILETIME ModifyFT = toFILETIME(ModificationTime);
-  HANDLE FileHandle = handleOf(FD);
-  if (!SetFileTime(FileHandle, NULL, &AccessFT, &ModifyFT))
-    return mapWindowsError(::GetLastError());
-  return std::error_code();
 }
 
 std::error_code mapped_file_region::init(sys::fs::file_t OrigFileHandle,
@@ -2028,8 +1893,6 @@ std::error_code closeFD(int FD) {
 }
 
 file_t getStdinHandle() { return ::GetStdHandle(STD_INPUT_HANDLE); }
-file_t getStdoutHandle() { return ::GetStdHandle(STD_OUTPUT_HANDLE); }
-file_t getStderrHandle() { return ::GetStdHandle(STD_ERROR_HANDLE); }
 
 static Expected<size_t> readNativeFileImpl(file_t FileHandle,
                                            MutableArrayRef<char> Buf,
@@ -2064,29 +1927,6 @@ Expected<size_t> readNativeFileSlice(file_t FileHandle,
   Overlapped.Offset = uint32_t(Offset);
   Overlapped.OffsetHigh = uint32_t(Offset >> 32);
   return readNativeFileImpl(FileHandle, Buf, &Overlapped);
-}
-
-std::error_code tryLockFile(int FD, std::chrono::milliseconds Timeout,
-                            LockKind Kind) {
-  DWORD Flags = Kind == LockKind::Exclusive ? LOCKFILE_EXCLUSIVE_LOCK : 0;
-  Flags |= LOCKFILE_FAIL_IMMEDIATELY;
-  OVERLAPPED OV = {};
-  file_t File = handleOf(FD);
-  auto Start = std::chrono::steady_clock::now();
-  auto End = Start + Timeout;
-  do {
-    if (::LockFileEx(File.get(), Flags, 0, MAXDWORD, MAXDWORD, &OV))
-      return std::error_code();
-    DWORD Error = ::GetLastError();
-    if (Error == ERROR_LOCK_VIOLATION) {
-      if (Timeout.count() == 0)
-        break;
-      ::Sleep(1);
-      continue;
-    }
-    return mapWindowsError(Error);
-  } while (std::chrono::steady_clock::now() < End);
-  return mapWindowsError(ERROR_LOCK_VIOLATION);
 }
 
 std::error_code lockFile(int FD, LockKind Kind) {
@@ -2213,68 +2053,6 @@ struct LLVM_REPARSE_DATA_BUFFER {
 #pragma clang diagnostic pop
 #endif
 
-std::error_code readlink(const Twine &path, SmallVectorImpl<char> &dest) {
-  dest.clear();
-
-  SmallVector<wchar_t, 128> PathUTF16;
-  if (std::error_code EC = widenPath(path, PathUTF16))
-    return EC;
-
-  // Open the symlink without following it.
-  ScopedFileHandle H(::CreateFileW(
-      c_str(PathUTF16), FILE_READ_ATTRIBUTES,
-      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
-      OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
-      NULL));
-  if (!H)
-    return mapWindowsError(::GetLastError());
-
-  // Read the reparse point data.
-  union {
-    LLVM_REPARSE_DATA_BUFFER RDB;
-    char Buffer[MAXIMUM_REPARSE_DATA_BUFFER_SIZE];
-  };
-  DWORD BytesReturned;
-  if (!::DeviceIoControl(H, FSCTL_GET_REPARSE_POINT, NULL, 0, &RDB,
-                         sizeof(Buffer), &BytesReturned, NULL)) {
-    DWORD Err = ::GetLastError();
-    if (Err == ERROR_NOT_A_REPARSE_POINT)
-      return make_error_code(errc::invalid_argument);
-    return mapWindowsError(Err);
-  }
-
-  if (RDB.ReparseTag != IO_REPARSE_TAG_SYMLINK)
-    return make_error_code(errc::invalid_argument);
-
-  const auto &SLB = RDB.SymbolicLinkReparseBuffer;
-  size_t PathBufOffset =
-      offsetof(LLVM_REPARSE_DATA_BUFFER, SymbolicLinkReparseBuffer.PathBuffer);
-
-  // Prefer PrintName (user-friendly, e.g. "C:\foo") over SubstituteName
-  // (NT-internal, e.g. "\??\C:\foo").
-  USHORT NameOffset, NameLength;
-  if (SLB.PrintNameLength != 0) {
-    NameOffset = SLB.PrintNameOffset;
-    NameLength = SLB.PrintNameLength;
-  } else {
-    NameOffset = SLB.SubstituteNameOffset;
-    NameLength = SLB.SubstituteNameLength;
-  }
-
-  // Validate that the returned data is large enough to contain the name.
-  if (PathBufOffset + NameOffset + NameLength > BytesReturned)
-    return make_error_code(errc::invalid_argument);
-
-  const wchar_t *Target = SLB.PathBuffer + NameOffset / sizeof(wchar_t);
-  USHORT TargetLen = NameLength / sizeof(wchar_t);
-
-  if (std::error_code EC = UTF16ToUTF8(Target, TargetLen, dest))
-    return EC;
-
-  llvm::sys::path::native(dest);
-  return std::error_code();
-}
-
 } // end namespace fs
 
 namespace path {
@@ -2307,16 +2085,6 @@ static bool getFolderEnvVar(const char *Var, SmallVectorImpl<char> &Result) {
 
 bool home_directory(SmallVectorImpl<char> &result) {
   return getFolderEnvVar("USERPROFILE", result);
-}
-
-bool user_config_directory(SmallVectorImpl<char> &result) {
-  // Either local or roaming appdata may be suitable in some cases, depending
-  // on the data. Local is more conservative, Roaming may not always be correct.
-  return getFolderEnvVar("LOCALAPPDATA", result);
-}
-
-bool cache_directory(SmallVectorImpl<char> &result) {
-  return getFolderEnvVar("LOCALAPPDATA", result);
 }
 
 void system_temp_directory(bool ErasedOnReboot, SmallVectorImpl<char> &Result) {
@@ -2375,11 +2143,6 @@ std::error_code CodePageToUTF16(unsigned codepage, llvm::StringRef original,
 std::error_code UTF8ToUTF16(llvm::StringRef utf8,
                             llvm::SmallVectorImpl<wchar_t> &utf16) {
   return CodePageToUTF16(CP_UTF8, utf8, utf16);
-}
-
-std::error_code CurCPToUTF16(llvm::StringRef curcp,
-                             llvm::SmallVectorImpl<wchar_t> &utf16) {
-  return CodePageToUTF16(CP_ACP, curcp, utf16);
 }
 
 static std::error_code UTF16ToCodePage(unsigned codepage, const wchar_t *utf16,
