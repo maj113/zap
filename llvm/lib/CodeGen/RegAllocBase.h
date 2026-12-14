@@ -146,10 +146,6 @@ protected:
   /// Method called when the allocator is about to remove a LiveInterval.
   virtual void aboutToRemoveInterval(const LiveInterval &LI) {}
 
-public:
-  /// VerifyEnabled - True when -verify-regalloc is given.
-  static bool VerifyEnabled;
-
 private:
   void seedLiveRegs();
 };

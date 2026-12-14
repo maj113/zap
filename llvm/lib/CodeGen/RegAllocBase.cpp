@@ -35,8 +35,6 @@ using namespace llvm;
 
 #define DEBUG_TYPE "regalloc"
 
-bool RegAllocBase::VerifyEnabled = false;
-
 //===----------------------------------------------------------------------===//
 //                         RegAllocBase Implementation
 //===----------------------------------------------------------------------===//
