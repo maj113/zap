@@ -246,10 +246,10 @@ static NewArchiveMember getArchiveMember(StringRef FileName) {
 
 // The old archive's members in order, each replaced by the command line's
 // file of the same name for 'r', then the remaining files.
-static std::vector<NewArchiveMember>
+static SmallVector<NewArchiveMember, 0>
 computeNewArchiveMembers(ArchiveOperation Operation,
                          object::Archive *OldArchive) {
-  std::vector<NewArchiveMember> Ret;
+  SmallVector<NewArchiveMember, 0> Ret;
   if (OldArchive) {
     Error Err = Error::success();
     for (auto &Child : OldArchive->children(Err)) {
@@ -280,7 +280,7 @@ computeNewArchiveMembers(ArchiveOperation Operation,
 static void performWriteOperation(ArchiveOperation Operation,
                                   object::Archive *OldArchive,
                                   std::unique_ptr<MemoryBuffer> OldArchiveBuf) {
-  std::vector<NewArchiveMember> NewMembers =
+  SmallVector<NewArchiveMember, 0> NewMembers =
       computeNewArchiveMembers(Operation, OldArchive);
 
   object::Archive::Kind Kind;
