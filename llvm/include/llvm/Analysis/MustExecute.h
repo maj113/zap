@@ -26,7 +26,6 @@
 #include "llvm/IR/PassManager.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/DeferredObject.h"
-#include <functional>
 #include <optional>
 
 namespace llvm {

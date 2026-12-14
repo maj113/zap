@@ -20,8 +20,6 @@
 #include "llvm/Support/Compiler.h"
 #include <cassert>
 #include <cstdint>
-#include <map>
-#include <set>
 #include <utility>
 #include <vector>
 
