@@ -206,10 +206,6 @@ public:
   /// appended feature string.
   void setDefaultFeatures(StringRef CPU, StringRef TuneCPU, StringRef FS);
 
-  /// Toggle a feature and return the re-computed feature bits.
-  /// This version does not change the implied bits.
-  const FeatureBitset &ToggleFeature(const FeatureBitset &FB);
-
   /// Apply a feature flag and return the re-computed feature bits, including
   /// all feature bits implied by the flag.
   const FeatureBitset &ApplyFeatureFlag(StringRef FS);

@@ -216,8 +216,6 @@ public:
 
   const MCSymbol *getAtom(const MCSymbol &S) const;
 
-  bool doesSymbolRequireExternRelocation(const MCSymbol &S);
-
   /// Mach-O deployment target version information.
   void setVersionMin(MCVersionMinType Type, unsigned Major, unsigned Minor,
                      unsigned Update,
