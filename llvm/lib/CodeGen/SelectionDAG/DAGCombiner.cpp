@@ -18672,7 +18672,8 @@ SDValue DAGCombiner::visitFADDForFMACombine(SDNode *N) {
   SDLoc SL(N);
 
   // Floating-point multiply-add with intermediate rounding.
-  bool HasFMAD = (LegalOperations && TLI.isFMADLegal(DAG, N));
+  bool HasFMAD =
+      LegalOperations && TLI.isOperationLegal(ISD::FMAD, N->getValueType(0));
 
   // Floating-point multiply-add without intermediate rounding.
   bool HasFMA =
@@ -18902,7 +18903,8 @@ SDValue DAGCombiner::visitFSUBForFMACombine(SDNode *N) {
   SDLoc SL(N);
 
   // Floating-point multiply-add with intermediate rounding.
-  bool HasFMAD = (LegalOperations && TLI.isFMADLegal(DAG, N));
+  bool HasFMAD =
+      LegalOperations && TLI.isOperationLegal(ISD::FMAD, N->getValueType(0));
 
   // Floating-point multiply-add without intermediate rounding.
   bool HasFMA =
@@ -19227,7 +19229,8 @@ SDValue DAGCombiner::visitFMULForFMADistributiveCombine(SDNode *N) {
 
   // Floating-point multiply-add with intermediate rounding. This can result
   // in a less precise result due to the changed rounding order.
-  bool HasFMAD = LegalOperations && TLI.isFMADLegal(DAG, N);
+  bool HasFMAD =
+      LegalOperations && TLI.isOperationLegal(ISD::FMAD, N->getValueType(0));
 
   // No valid opcode, do not combine.
   if (!HasFMAD && !HasFMA)
@@ -23408,8 +23411,6 @@ DAGCombiner::getStoreMergeCandidates(StoreSDNode *St,
     // Don't mix temporal stores with non-temporal stores.
     if (St->isNonTemporal() != Other->isNonTemporal())
       return false;
-    if (!TLI.areTwoSDNodeTargetMMOFlagsMergeable(*St, *Other))
-      return false;
     SDValue OtherBC = peekThroughBitcasts(Other->getValue());
     // Allow merging constants of different types as integers.
     bool NoTypeMatch = (MemVT.isInteger()) ? !MemVT.bitsEq(Other->getMemoryVT())
@@ -23434,9 +23435,6 @@ DAGCombiner::getStoreMergeCandidates(StoreSDNode *St,
         return false;
       // Don't mix temporal loads with non-temporal loads.
       if (cast<LoadSDNode>(Val)->isNonTemporal() != OtherLd->isNonTemporal())
-        return false;
-      if (!TLI.areTwoSDNodeTargetMMOFlagsMergeable(*cast<LoadSDNode>(Val),
-                                                   *OtherLd))
         return false;
       if (!(LBasePtr.equalBaseIndex(LPtr, DAG)))
         return false;

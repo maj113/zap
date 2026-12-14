@@ -4411,33 +4411,6 @@ bool TargetLowering::canCreateUndefOrPoisonForTargetNode(
   return true;
 }
 
-void TargetLowering::computeKnownFPClassForTargetNode(const SDValue Op,
-                                                      KnownFPClass &Known,
-                                                      const APInt &DemandedElts,
-                                                      const SelectionDAG &DAG,
-                                                      unsigned Depth) const {
-  assert((Op.getOpcode() >= ISD::BUILTIN_OP_END ||
-          Op.getOpcode() == ISD::INTRINSIC_WO_CHAIN ||
-          Op.getOpcode() == ISD::INTRINSIC_W_CHAIN ||
-          Op.getOpcode() == ISD::INTRINSIC_VOID) &&
-         "Should use computeKnownFPClass if you don't know whether Op"
-         " is a target node!");
-}
-
-bool TargetLowering::isKnownNeverNaNForTargetNode(SDValue Op,
-                                                  const APInt &DemandedElts,
-                                                  const SelectionDAG &DAG,
-                                                  bool SNaN,
-                                                  unsigned Depth) const {
-  assert((Op.getOpcode() >= ISD::BUILTIN_OP_END ||
-          Op.getOpcode() == ISD::INTRINSIC_WO_CHAIN ||
-          Op.getOpcode() == ISD::INTRINSIC_W_CHAIN ||
-          Op.getOpcode() == ISD::INTRINSIC_VOID) &&
-         "Should use isKnownNeverNaN if you don't know whether Op"
-         " is a target node!");
-  return false;
-}
-
 bool TargetLowering::isSplatValueForTargetNode(SDValue Op,
                                                const APInt &DemandedElts,
                                                APInt &UndefElts,
@@ -4882,7 +4855,7 @@ static SDValue simplifySetCCWithCTPOP(const TargetLowering &TLI, EVT VT,
   // (ctpop x) u> 1 -> (x & x-1) != 0
   if (Cond == ISD::SETULT || Cond == ISD::SETUGT) {
     // Keep the CTPOP if it is a cheap vector op.
-    if (CTVT.isVector() && TLI.isCtpopFast(CTVT))
+    if (CTVT.isVector() && TLI.isOperationLegal(ISD::CTPOP, CTVT))
       return SDValue();
 
     if (C1.ugt(1 + (Cond == ISD::SETULT)))
@@ -4905,7 +4878,7 @@ static SDValue simplifySetCCWithCTPOP(const TargetLowering &TLI, EVT VT,
   // Expand a power-of-2 comparison based on ctpop
   if ((Cond == ISD::SETEQ || Cond == ISD::SETNE) && C1 == 1) {
     // Keep the CTPOP if it is cheap.
-    if (TLI.isCtpopFast(CTVT))
+    if (TLI.isOperationLegal(ISD::CTPOP, CTVT))
       return SDValue();
 
     SDValue Zero = DAG.getConstant(0, dl, CTVT);
@@ -6300,10 +6273,6 @@ void TargetLowering::LowerAsmOperandForConstraint(SDValue Op,
     break;
   }
   }
-}
-
-void TargetLowering::CollectTargetIntrinsicOperands(
-    const CallInst &I, SmallVectorImpl<SDValue> &Ops, SelectionDAG &DAG) const {
 }
 
 std::pair<unsigned, const TargetRegisterClass *>

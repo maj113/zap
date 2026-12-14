@@ -415,12 +415,6 @@ public:
     return getPointerTy(DL, DL.getProgramAddressSpace());
   }
 
-  /// Return the type for operands of fence.
-  /// TODO: Let fence operands be of i32 type and remove this.
-  virtual MVT getFenceOperandTy(const DataLayout &DL) const {
-    return getPointerTy(DL);
-  }
-
   /// Return the type to use for a scalar shift opcode, given the shifted amount
   /// type. Targets should return a legal type if the input type is legal.
   /// Targets can return a type that is too small if the input type is illegal.
@@ -674,11 +668,6 @@ public:
     return false;
   }
 
-  /// Return true if ctpop instruction is fast.
-  virtual bool isCtpopFast(EVT VT) const {
-    return isOperationLegal(ISD::CTPOP, VT);
-  }
-
   /// Return true if the heuristic to prefer icmp eq zero should be used in code
   /// gen prepare.
   virtual bool preferZeroCompareBranch() const { return false; }
@@ -701,13 +690,6 @@ public:
   /// \endcode
   virtual bool isMaskAndCmp0FoldingBeneficial(const Instruction &AndI) const {
     return false;
-  }
-
-  /// Return true if it is valid to merge the TargetMMOFlags in two SDNodes.
-  virtual bool
-  areTwoSDNodeTargetMMOFlagsMergeable(const MemSDNode &NodeX,
-                                      const MemSDNode &NodeY) const {
-    return true;
   }
 
   /// Use bitwise logic to make pairs of compares more efficient. For example:
@@ -967,7 +949,7 @@ public:
   /// Some scheduler, e.g. hybrid, can switch to different scheduling heuristics
   /// for different nodes. This function returns the preference (or none) for
   /// the given node.
-  virtual Sched::Preference getSchedulingPreference(SDNode *) const {
+  Sched::Preference getSchedulingPreference(SDNode *) const {
     return Sched::None;
   }
 
@@ -986,14 +968,14 @@ public:
   /// register class for the register class of the value type.  For example, on
   /// i386 the rep register class for i8, i16, and i32 are GR32; while the rep
   /// register class is GR64 on x86_64.
-  virtual const TargetRegisterClass *getRepRegClassFor(MVT VT) const {
+  const TargetRegisterClass *getRepRegClassFor(MVT VT) const {
     const TargetRegisterClass *RC = RepRegClassForVT[VT.SimpleTy];
     return RC;
   }
 
   /// Return the cost of the 'representative' register class for the specified
   /// value type.
-  virtual uint8_t getRepRegClassCostFor(MVT VT) const {
+  uint8_t getRepRegClassCostFor(MVT VT) const {
     return RepRegClassCostForVT[VT.SimpleTy];
   }
 
@@ -1339,9 +1321,9 @@ public:
 
   /// Return true if lowering to a jump table is suitable for a set of case
   /// clusters which may contain \p NumCases cases, \p Range range of values.
-  virtual bool isSuitableForJumpTable(const SwitchInst *SI, uint64_t NumCases,
-                                      uint64_t Range, ProfileSummaryInfo *PSI,
-                                      BlockFrequencyInfo *BFI) const;
+  bool isSuitableForJumpTable(const SwitchInst *SI, uint64_t NumCases,
+                              uint64_t Range, ProfileSummaryInfo *PSI,
+                              BlockFrequencyInfo *BFI) const;
 
   /// Returns preferred type for switch condition.
   virtual MVT getPreferredSwitchConditionType(LLVMContext &Context,
@@ -1483,8 +1465,8 @@ public:
     return (Action == Legal || Action == Custom);
   }
 
-  virtual bool canCombineTruncStore(EVT ValVT, EVT MemVT, Align Alignment,
-                                    unsigned AddrSpace, bool LegalOnly) const {
+  bool canCombineTruncStore(EVT ValVT, EVT MemVT, Align Alignment,
+                            unsigned AddrSpace, bool LegalOnly) const {
     if (LegalOnly)
       return isTruncStoreLegal(ValVT, MemVT, Alignment, AddrSpace);
 
@@ -1753,13 +1735,6 @@ public:
     return getNumRegistersImpl(Context, VT, /*ForCallingConv=*/true);
   }
 
-  /// Certain targets have context sensitive alignment requirements, where one
-  /// type has the alignment requirement of another type.
-  virtual Align getABIAlignmentForCallingConv(Type *ArgTy,
-                                              const DataLayout &DL) const {
-    return DL.getABITypeAlign(ArgTy);
-  }
-
   /// If true, then instruction selection should seek to shrink the FP constant
   /// of the specified type to a smaller type in order to save space and / or
   /// reduce runtime.
@@ -1941,7 +1916,7 @@ public:
   /// Zero if no limit.
   unsigned getMaximumJumpTableSize() const;
 
-  virtual bool isJumpTableRelative() const;
+  bool isJumpTableRelative() const;
 
   /// Return maximum known-legal store size, which can be guaranteed for
   /// scalable vectors.
@@ -1997,8 +1972,7 @@ public:
 
   /// Return the maximum amount of bytes allowed to be emitted when padding for
   /// alignment
-  virtual unsigned
-  getMaxPermittedBytesForAlignment(MachineBasicBlock *MBB) const;
+  unsigned getMaxPermittedBytesForAlignment(MachineBasicBlock *MBB) const;
 
   /// If the target has a standard location for the stack protector guard,
   /// returns the address of that location. Otherwise, returns nullptr.
@@ -2015,8 +1989,8 @@ public:
   /// Return the variable that's previously inserted by insertSSPDeclarations,
   /// if any, otherwise return nullptr. Should be used only when
   /// getIRStackGuard returns nullptr.
-  virtual Value *getSDagStackGuard(const Module &M,
-                                   const LibcallLoweringInfo &Libcalls) const;
+  Value *getSDagStackGuard(const Module &M,
+                           const LibcallLoweringInfo &Libcalls) const;
 
   /// If this function returns true, stack protection checks should mix the
   /// frame pointer (or whichever pointer is used to address locals) into the
@@ -2044,8 +2018,8 @@ public:
   /// Returns true if a cast from SrcAS to DestAS is "cheap", such that e.g. we
   /// are happy to sink it into basic blocks. A cast may be free, but not
   /// necessarily a no-op. e.g. a free truncate from a 64-bit to 32-bit pointer.
-  virtual bool isFreeAddrSpaceCast(const DataLayout &DL, unsigned SrcAS,
-                                   unsigned DestAS) const;
+  bool isFreeAddrSpaceCast(const DataLayout &DL, unsigned SrcAS,
+                           unsigned DestAS) const;
 
   //===--------------------------------------------------------------------===//
   /// \name Helpers for TargetTransformInfo implementations
@@ -2097,8 +2071,8 @@ public:
   /// bytes at the given \p Alignment. The default implementation only allows
   /// naturally aligned atomics, unless setSupportsUnalignedAtomics(true) was
   /// called.
-  virtual bool isAtomicAlignmentSupported(Align Alignment,
-                                          uint64_t SizeInBytes) const {
+  bool isAtomicAlignmentSupported(Align Alignment,
+                                  uint64_t SizeInBytes) const {
     return SupportsUnalignedAtomics || Alignment.value() >= SizeInBytes;
   }
 
@@ -2207,9 +2181,8 @@ public:
                                         Instruction *Inst,
                                         AtomicOrdering Ord) const;
 
-  virtual Instruction *emitTrailingFence(IRBuilderBase &Builder,
-                                         Instruction *Inst,
-                                         AtomicOrdering Ord) const;
+  Instruction *emitTrailingFence(IRBuilderBase &Builder, Instruction *Inst,
+                                 AtomicOrdering Ord) const;
   /// @}
 
   // Emits code that executes when the comparison result in the ll/sc
@@ -2221,7 +2194,7 @@ public:
   virtual void emitAtomicCmpXchgNoStoreLLBalance(IRBuilderBase &Builder) const {}
 
   /// Returns true if arguments should be sign-extended in lib calls.
-  virtual bool shouldSignExtendTypeInLibCall(Type *Ty, bool IsSigned) const {
+  bool shouldSignExtendTypeInLibCall(Type *Ty, bool IsSigned) const {
     return IsSigned;
   }
 
@@ -2273,12 +2246,6 @@ public:
   virtual LoadInst *
   lowerIdempotentRMWIntoFencedLoad(AtomicRMWInst *RMWI) const {
     return nullptr;
-  }
-
-  /// Returns how the platform's atomic operations are extended (ZERO_EXTEND,
-  /// SIGN_EXTEND, or ANY_EXTEND).
-  virtual ISD::NodeType getExtendForAtomicOps() const {
-    return ISD::ZERO_EXTEND;
   }
 
   /// @}
@@ -2690,17 +2657,6 @@ public:
   //===--------------------------------------------------------------------===//
   // Addressing mode description hooks (used by LSR etc).
   //
-
-  /// CodeGenPrepare sinks address calculations into the same BB as Load/Store
-  /// instructions reading the address. This allows as much computation as
-  /// possible to be done in the address mode for that operand. This hook lets
-  /// targets also pass back when this should be done on intrinsics which
-  /// load/store.
-  virtual bool getAddrModeArguments(const IntrinsicInst * /*I*/,
-                                    SmallVectorImpl<Value *> & /*Ops*/,
-                                    Type *& /*AccessTy*/) const {
-    return false;
-  }
 
   /// This represents an addressing mode of:
   ///    BaseGV + BaseOffs + BaseReg + Scale*ScaleReg + ScalableOffset*vscale
@@ -3126,16 +3082,6 @@ public:
     return false;
   }
 
-  /// Returns true if be combined with to form an ISD::FMAD. \p N may be an
-  /// ISD::FADD, ISD::FSUB, or an ISD::FMUL which will be distributed into an
-  /// fadd/fsub.
-  virtual bool isFMADLegal(const SelectionDAG &DAG, const SDNode *N) const {
-    assert((N->getOpcode() == ISD::FADD || N->getOpcode() == ISD::FSUB ||
-            N->getOpcode() == ISD::FMUL) &&
-           "unexpected node in FMAD forming combine");
-    return isOperationLegal(ISD::FMAD, N->getValueType(0));
-  }
-
   // Return true when the decision to generate FMA's (or FMS, FMLA etc) rather
   // than FMUL and ADD is delegated to the machine combiner.
   virtual bool generateFMAsInMachineCombiner(EVT VT,
@@ -3266,8 +3212,7 @@ public:
   // and if so, checks if FP_TO_SINT is legal or custom for use as a
   // replacement. If both UINT and SINT conversions are Custom, we choose SINT
   // by default because that's the right thing on PPC.
-  virtual unsigned getPreferredFPToIntOpcode(unsigned Op, EVT FromVT,
-                                             EVT ToVT) const {
+  unsigned getPreferredFPToIntOpcode(unsigned Op, EVT FromVT, EVT ToVT) const {
     if (isOperationLegal(Op, ToVT))
       return Op;
     switch (Op) {
@@ -3759,10 +3704,6 @@ public:
   /// returned value is a member of the MachineJumpTableInfo::JTEntryKind enum.
   virtual unsigned getJumpTableEncoding() const;
 
-  virtual MVT getJumpTableRegTy(const DataLayout &DL) const {
-    return getPointerTy(DL);
-  }
-
   virtual const MCExpr *
   LowerCustomJumpTableEntry(const MachineJumpTableInfo * /*MJTI*/,
                             const MachineBasicBlock * /*MBB*/, unsigned /*uid*/,
@@ -4034,9 +3975,9 @@ public:
 
   /// Determine known bits of a pointer to a known valid stack object.
   /// The default implementation computes low bits based on alignment.
-  virtual void computeKnownBitsForStackObjectPointer(KnownBits &Known,
-                                                     const MachineFunction &MF,
-                                                     Align Alignment) const;
+  void computeKnownBitsForStackObjectPointer(KnownBits &Known,
+                                             const MachineFunction &MF,
+                                             Align Alignment) const;
 
   /// This method can be implemented by targets that want to expose additional
   /// information about sign bits to the DAG Combiner. The DemandedElts
@@ -4100,24 +4041,6 @@ public:
   /// This method returns the constant pool value that will be loaded by LD.
   /// NOTE: You must check for implicit extensions of the constant by LD.
   virtual const Constant *getTargetConstantFromLoad(LoadSDNode *LD) const;
-
-  /// Determine floating-point class information for a target node. The
-  /// DemandedElts argument allows us to only collect the known FP classes
-  /// that are shared by the requested vector elements.
-  virtual void computeKnownFPClassForTargetNode(const SDValue Op,
-                                                KnownFPClass &Known,
-                                                const APInt &DemandedElts,
-                                                const SelectionDAG &DAG,
-                                                unsigned Depth = 0) const;
-
-  /// If \p SNaN is false, \returns true if \p Op is known to never be any
-  /// NaN. If \p sNaN is true, returns if \p Op is known to never be a signaling
-  /// NaN.
-  virtual bool isKnownNeverNaNForTargetNode(SDValue Op,
-                                            const APInt &DemandedElts,
-                                            const SelectionDAG &DAG,
-                                            bool SNaN = false,
-                                            unsigned Depth = 0) const;
 
   /// Return true if vector \p Op has the same value across all \p DemandedElts,
   /// indicating any elements which may be undef in the output \p UndefElts.
@@ -4866,8 +4789,8 @@ public:
 
   /// Examine constraint type and operand type and determine a weight value.
   /// The operand object must already have been set up with the operand type.
-  virtual ConstraintWeight getMultipleConstraintMatchWeight(
-      AsmOperandInfo &info, int maIndex) const;
+  ConstraintWeight getMultipleConstraintMatchWeight(AsmOperandInfo &info,
+                                                    int maIndex) const;
 
   /// Examine constraint string and operand type and determine a weight value.
   /// The operand object must already have been set up with the operand type.
@@ -4878,9 +4801,8 @@ public:
   /// AsmOperandInfo, setting OpInfo.ConstraintCode and OpInfo.ConstraintType.
   /// If the actual operand being passed in is available, it can be passed in as
   /// Op, otherwise an empty SDValue can be passed.
-  virtual void ComputeConstraintToUse(AsmOperandInfo &OpInfo,
-                                      SDValue Op,
-                                      SelectionDAG *DAG = nullptr) const;
+  void ComputeConstraintToUse(AsmOperandInfo &OpInfo, SDValue Op,
+                              SelectionDAG *DAG = nullptr) const;
 
   /// Given a constraint, return the type of constraint it is for this target.
   virtual ConstraintType getConstraintType(StringRef Constraint) const;
@@ -4935,12 +4857,6 @@ public:
   virtual SDValue LowerAsmOutputForConstraint(SDValue &Chain, SDValue &Glue,
                                               const SDLoc &DL,
                                               const AsmOperandInfo &OpInfo,
-                                              SelectionDAG &DAG) const;
-
-  // Targets may override this function to collect operands from the CallInst
-  // and for example, lower them into the SelectionDAG operands.
-  virtual void CollectTargetIntrinsicOperands(const CallInst &I,
-                                              SmallVectorImpl<SDValue> &Ops,
                                               SelectionDAG &DAG) const;
 
   //===--------------------------------------------------------------------===//

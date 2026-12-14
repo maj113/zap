@@ -2991,7 +2991,7 @@ void SelectionDAGBuilder::visitJumpTable(SwitchCG::JumpTable &JT) {
   // Emit the code for the jump table
   assert(JT.SL && "Should set SDLoc for SelectionDAG!");
   assert(JT.Reg && "Should lower JT Header first!");
-  EVT PTy = DAG.getTargetLoweringInfo().getJumpTableRegTy(DAG.getDataLayout());
+  EVT PTy = DAG.getTargetLoweringInfo().getPointerTy(DAG.getDataLayout());
   SDValue Index = DAG.getCopyFromReg(getControlRoot(), *JT.SL, JT.Reg, PTy);
   SDValue Table = DAG.getJumpTable(JT.JTI, PTy);
   SDValue BrJumpTable = DAG.getNode(ISD::BR_JT, *JT.SL, MVT::Other,
@@ -3020,10 +3020,10 @@ void SelectionDAGBuilder::visitJumpTableHeader(SwitchCG::JumpTable &JT,
   // therefore require extension or truncating.
   const TargetLowering &TLI = DAG.getTargetLoweringInfo();
   SwitchOp =
-      DAG.getZExtOrTrunc(Sub, dl, TLI.getJumpTableRegTy(DAG.getDataLayout()));
+      DAG.getZExtOrTrunc(Sub, dl, TLI.getPointerTy(DAG.getDataLayout()));
 
   Register JumpTableReg =
-      FuncInfo.CreateReg(TLI.getJumpTableRegTy(DAG.getDataLayout()));
+      FuncInfo.CreateReg(TLI.getPointerTy(DAG.getDataLayout()));
   SDValue CopyTo =
       DAG.getCopyToReg(getControlRoot(), dl, JumpTableReg, SwitchOp);
   JT.Reg = JumpTableReg;
@@ -3473,8 +3473,6 @@ void SelectionDAGBuilder::visitInvoke(const InvokeInst &I) {
 /// intrinsics such as amdgcn.kill.
 /// - they should be called (no "dontcall-" attributes)
 /// - they do not touch memory on the target (= !TLI.getTgtMemIntrinsic())
-/// - they do not need custom argument handling (no
-/// TLI.CollectTargetIntrinsicOperands())
 void SelectionDAGBuilder::visitCallBrIntrinsic(const CallBrInst &I) {
 #ifndef NDEBUG
   SmallVector<TargetLowering::IntrinsicInfo, 2> Infos;
@@ -5298,9 +5296,9 @@ void SelectionDAGBuilder::visitFence(const FenceInst &I) {
   SDValue Ops[3];
   Ops[0] = getRoot();
   Ops[1] = DAG.getTargetConstant((unsigned)I.getOrdering(), dl,
-                                 TLI.getFenceOperandTy(DAG.getDataLayout()));
+                                 TLI.getPointerTy(DAG.getDataLayout()));
   Ops[2] = DAG.getTargetConstant(I.getSyncScopeID(), dl,
-                                 TLI.getFenceOperandTy(DAG.getDataLayout()));
+                                 TLI.getPointerTy(DAG.getDataLayout()));
   SDValue N = DAG.getNode(ISD::ATOMIC_FENCE, dl, MVT::Other, Ops);
   setValue(&I, N);
   DAG.setRoot(N);
@@ -5550,8 +5548,6 @@ void SelectionDAGBuilder::visitTargetIntrinsic(const CallInst &I,
   // Create the node.
   SDValue Result;
 
-  // In some cases, custom collection of operands from CallInst I may be needed.
-  TLI.CollectTargetIntrinsicOperands(I, Ops, DAG);
   if (!Infos.empty()) {
     // This is target intrinsic that touches memory
     // Create MachineMemOperands for each memory access described by the target.
@@ -10549,10 +10545,7 @@ TargetLowering::LowerCallTo(TargetLowering::CallLoweringInfo &CLI) const {
                            Args[i].Node.getResNo() + Value);
       ISD::ArgFlagsTy Flags;
 
-      // Certain targets (such as MIPS), may have a different ABI alignment
-      // for a type depending on the context. Give the target a chance to
-      // specify the alignment it wants.
-      const Align OriginalAlignment(getABIAlignmentForCallingConv(ArgTy, DL));
+      const Align OriginalAlignment(DL.getABITypeAlign(ArgTy));
       Flags.setOrigAlign(OriginalAlignment);
 
       if (i >= CLI.NumFixedArgs)
@@ -11127,11 +11120,7 @@ void SelectionDAGISel::LowerArguments(const Function &F, bool FastISel) {
         Flags.setByVal();
       }
 
-      // Certain targets (such as MIPS), may have a different ABI alignment
-      // for a type depending on the context. Give the target a chance to
-      // specify the alignment it wants.
-      const Align OriginalAlignment(
-          TLI->getABIAlignmentForCallingConv(ArgTy, DL));
+      const Align OriginalAlignment(DL.getABITypeAlign(ArgTy));
       Flags.setOrigAlign(OriginalAlignment);
 
       Align MemAlign;

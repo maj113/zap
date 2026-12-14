@@ -196,7 +196,7 @@ public:
 
   /// Given operand \p OpIdx of \p MI is a PhysReg use, return if it can be
   /// ignored for the purpose of instruction rematerialization or sinking.
-  virtual bool isIgnorableUse(const MachineInstr &MI, unsigned OpIdx) const {
+  bool isIgnorableUse(const MachineInstr &MI, unsigned OpIdx) const {
     return false;
   }
 
@@ -396,9 +396,9 @@ public:
   ///
   /// Targets with nontrivial bigendian implementations may need to override
   /// this, particularly to support spilled vector registers.
-  virtual bool getStackSlotRange(const TargetRegisterClass *RC, unsigned SubIdx,
-                                 unsigned &Size, unsigned &Offset,
-                                 const MachineFunction &MF) const;
+  bool getStackSlotRange(const TargetRegisterClass *RC, unsigned SubIdx,
+                         unsigned &Size, unsigned &Offset,
+                         const MachineFunction &MF) const;
 
   /// Return true if the given instruction is terminator that is unspillable,
   /// according to isUnspillableTerminatorImpl.
@@ -651,9 +651,8 @@ public:
   /// are deemed identical except for defs. If this function is called when the
   /// IR is still in SSA form, the caller can pass the MachineRegisterInfo for
   /// aggressive checks.
-  virtual bool produceSameValue(const MachineInstr &MI0,
-                                const MachineInstr &MI1,
-                                const MachineRegisterInfo *MRI = nullptr) const;
+  bool produceSameValue(const MachineInstr &MI0, const MachineInstr &MI1,
+                        const MachineRegisterInfo *MRI = nullptr) const;
 
   /// \returns true if a branch from an instruction with opcode \p BranchOpc
   ///  bytes is capable of jumping to a position \p BrOffset bytes away.
@@ -816,8 +815,8 @@ public:
 
   /// Delete the instruction OldInst and everything after it, replacing it with
   /// an unconditional branch to NewDest. This is used by the tail merging pass.
-  virtual void ReplaceTailWithBranchTo(MachineBasicBlock::iterator Tail,
-                                       MachineBasicBlock *NewDest) const;
+  void ReplaceTailWithBranchTo(MachineBasicBlock::iterator Tail,
+                               MachineBasicBlock *NewDest) const;
 
   /// Describes how the select will be materialized:
   ///   CondCycles        - number of cycles for compare and branch
@@ -1111,11 +1110,6 @@ public:
                                           SmallVectorImpl<unsigned> &Patterns,
                                           bool DoRegPressureReduce) const;
 
-  /// Fix up the placeholder we may add in genAlternativeCodeSequence().
-  virtual void
-  finalizeInsInstrs(MachineInstr &Root, unsigned &Pattern,
-                    SmallVectorImpl<MachineInstr *> &InsInstrs) const {}
-
   /// Return true when a code sequence can improve throughput. It
   /// should be called only for instructions in loops.
   /// \param Pattern - combiner pattern
@@ -1133,7 +1127,8 @@ public:
   bool isReassociationCandidate(const MachineInstr &Inst, bool &Commuted) const;
 
   /// Return true when \P Inst is both associative and commutative. If \P Invert
-  /// is true, then the inverse of \P Inst operation must be tested.
+  /// is true, then the inverse of \P Inst operation must be tested (no target
+  /// has inverse operations, so the generic code never asks).
   virtual bool isAssociativeAndCommutative(const MachineInstr &Inst,
                                            bool Invert = false) const {
     return false;
@@ -1173,15 +1168,6 @@ public:
                              MachineRegisterInfo &MRI,
                              DenseMap<Register, unsigned> &InstrIdxForVirtReg,
                              Register ResultReg) const;
-
-  /// Return the inverse operation opcode if it exists for \P Opcode (e.g. add
-  /// for sub and vice versa).
-  virtual std::optional<unsigned> getInverseOpcode(unsigned Opcode) const {
-    return std::nullopt;
-  }
-
-  /// Return true when \P Opcode1 or its inversion is equal to \P Opcode2.
-  bool areOpcodesEqualOrInverse(unsigned Opcode1, unsigned Opcode2) const;
 
   /// Return true when \P Inst has reassociable operands in the same \P MBB.
   virtual bool hasReassociableOperands(const MachineInstr &Inst,
@@ -1230,14 +1216,6 @@ public:
                       ArrayRef<unsigned> OperandIndices,
                       DenseMap<Register, unsigned> &InstrIdxForVirtReg) const;
 
-  /// Reassociation of some instructions requires inverse operations (e.g.
-  /// (X + A) - Y => (X - Y) + A). This method returns a pair of new opcodes
-  /// (new root opcode, new prev opcode) that must be used to reassociate \P
-  /// Root and \P Prev accoring to \P Pattern.
-  std::pair<unsigned, unsigned>
-  getReassociationOpcodes(unsigned Pattern, const MachineInstr &Root,
-                          const MachineInstr &Prev) const;
-
   /// This is an architecture-specific helper function of reassociateOps.
   /// Set special operand attributes for new instructions after reassociation.
   virtual void setSpecialOperandAttr(MachineInstr &OldMI1, MachineInstr &OldMI2,
@@ -1248,7 +1226,7 @@ public:
   virtual bool useMachineCombiner() const { return false; }
 
   /// Return a strategy that MachineCombiner must use when creating traces.
-  virtual MachineTraceStrategy getMachineCombinerTraceStrategy() const;
+  MachineTraceStrategy getMachineCombinerTraceStrategy() const;
 
 protected:
   /// Target-dependent implementation for foldMemoryOperand.
@@ -1275,49 +1253,6 @@ protected:
                         MachineInstr *&CopyMI, LiveIntervals *LIS = nullptr,
                         VirtRegMap *VRM = nullptr) const {
     return nullptr;
-  }
-
-  /// Target-dependent implementation of getRegSequenceInputs.
-  ///
-  /// \returns true if it is possible to build the equivalent
-  /// REG_SEQUENCE inputs with the pair \p MI, \p DefIdx. False otherwise.
-  ///
-  /// \pre MI.isRegSequenceLike().
-  ///
-  /// \see TargetInstrInfo::getRegSequenceInputs.
-  virtual bool getRegSequenceLikeInputs(
-      const MachineInstr &MI, unsigned DefIdx,
-      SmallVectorImpl<RegSubRegPairAndIdx> &InputRegs) const {
-    return false;
-  }
-
-  /// Target-dependent implementation of getExtractSubregInputs.
-  ///
-  /// \returns true if it is possible to build the equivalent
-  /// EXTRACT_SUBREG inputs with the pair \p MI, \p DefIdx. False otherwise.
-  ///
-  /// \pre MI.isExtractSubregLike().
-  ///
-  /// \see TargetInstrInfo::getExtractSubregInputs.
-  virtual bool getExtractSubregLikeInputs(const MachineInstr &MI,
-                                          unsigned DefIdx,
-                                          RegSubRegPairAndIdx &InputReg) const {
-    return false;
-  }
-
-  /// Target-dependent implementation of getInsertSubregInputs.
-  ///
-  /// \returns true if it is possible to build the equivalent
-  /// INSERT_SUBREG inputs with the pair \p MI, \p DefIdx. False otherwise.
-  ///
-  /// \pre MI.isInsertSubregLike().
-  ///
-  /// \see TargetInstrInfo::getInsertSubregInputs.
-  virtual bool
-  getInsertSubregLikeInputs(const MachineInstr &MI, unsigned DefIdx,
-                            RegSubRegPair &BaseReg,
-                            RegSubRegPairAndIdx &InsertedReg) const {
-    return false;
   }
 
 public:
@@ -1471,11 +1406,6 @@ public:
   virtual void insertNoop(MachineBasicBlock &MBB,
                           MachineBasicBlock::iterator MI) const;
 
-  /// Insert noops into the instruction stream at the specified point.
-  virtual void insertNoops(MachineBasicBlock &MBB,
-                           MachineBasicBlock::iterator MI,
-                           unsigned Quantity) const;
-
   /// Return the noop instruction to use for a noop.
   virtual MCInst getNop() const;
 
@@ -1588,11 +1518,11 @@ public:
   /// instruction that defines FoldAsLoadDefReg, and the function returns
   /// the machine instruction generated due to folding. CopyMI returns the
   /// copy instruction possibly generated due to folding.
-  virtual MachineInstr *optimizeLoadInstr(MachineInstr &MI,
-                                          const MachineRegisterInfo *MRI,
-                                          Register &FoldAsLoadDefReg,
-                                          MachineInstr *&DefMI,
-                                          MachineInstr *&CopyMI) const;
+  MachineInstr *optimizeLoadInstr(MachineInstr &MI,
+                                  const MachineRegisterInfo *MRI,
+                                  Register &FoldAsLoadDefReg,
+                                  MachineInstr *&DefMI,
+                                  MachineInstr *&CopyMI) const;
 
   /// 'Reg' is known to be defined by a move immediate instruction,
   /// try to fold the immediate into the use instruction.
@@ -1851,15 +1781,6 @@ public:
   /// tail call instructions."
   virtual bool isTailCall(const MachineInstr &Inst) const {
     return Inst.isReturn() && Inst.isCall();
-  }
-
-  /// True if the instruction is bound to the top of its basic block and no
-  /// other instructions shall be inserted before it. This can be implemented
-  /// to prevent register allocator to insert spills for \p Reg before such
-  /// instructions.
-  virtual bool isBasicBlockPrologue(const MachineInstr &MI,
-                                    Register Reg = Register()) const {
-    return false;
   }
 
   /// Allows targets to use appropriate copy instruction while spilitting live

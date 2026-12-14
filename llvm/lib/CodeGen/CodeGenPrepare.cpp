@@ -1432,7 +1432,7 @@ bool CodeGenPrepare::unfoldPowerOf2Test(CmpInst *Cmp) {
   // `ctpop(x) ==/!= 1`. If ctpop is fast, only try changing the comparison,
   // and otherwise expand ctpop into a few simple instructions.
   Type *OpTy = X->getType();
-  if (TLI->isCtpopFast(TLI->getValueType(*DL, OpTy))) {
+  if (TLI->isOperationLegal(ISD::CTPOP, TLI->getValueType(*DL, OpTy))) {
     // Look for `ctpop(x) ==/!= 1`, where `ctpop(x)` is known to be non-zero.
     if (!IsStrictlyPowerOf2Test || !isKnownNonZero(Cmp->getOperand(0), *DL))
       return false;
@@ -2387,16 +2387,6 @@ bool CodeGenPrepare::optimizeCallInst(CallInst *CI, ModifyDT &ModifiedDT) {
     case Intrinsic::smul_with_overflow:
       return optimizeMulWithOverflow(II, /*IsSigned=*/true, ModifiedDT);
     }
-
-    SmallVector<Value *, 2> PtrOps;
-    Type *AccessTy;
-    if (TLI->getAddrModeArguments(II, PtrOps, AccessTy))
-      while (!PtrOps.empty()) {
-        Value *PtrVal = PtrOps.pop_back_val();
-        unsigned AS = PtrVal->getType()->getPointerAddressSpace();
-        if (optimizeMemoryInst(II, PtrVal, AccessTy, AS))
-          return true;
-      }
   }
 
   // From here on out we're working with named functions.
@@ -5138,18 +5128,9 @@ static bool FindAllMemoryUses(
       continue;
     }
 
-    if (IntrinsicInst *II = dyn_cast<IntrinsicInst>(UserI)) {
-      SmallVector<Value *, 2> PtrOps;
-      Type *AccessTy;
-      if (!TLI.getAddrModeArguments(II, PtrOps, AccessTy))
-        return true;
-
-      if (!find(PtrOps, U.get()))
-        return true;
-
-      MemoryUses.push_back({&U, AccessTy});
-      continue;
-    }
+    // No target names an intrinsic's address operands.
+    if (isa<IntrinsicInst>(UserI))
+      return true;
 
     if (CallInst *CI = dyn_cast<CallInst>(UserI)) {
       if (CI->hasFnAttr(Attribute::Cold)) {

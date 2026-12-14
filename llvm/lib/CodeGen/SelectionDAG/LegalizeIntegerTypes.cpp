@@ -387,21 +387,9 @@ SDValue DAGTypeLegalizer::PromoteIntRes_AssertZext(SDNode *N) {
 SDValue DAGTypeLegalizer::PromoteIntRes_Atomic0(AtomicSDNode *N) {
   EVT ResVT = TLI.getTypeToTransformTo(*DAG.getContext(), N->getValueType(0));
   ISD::LoadExtType ExtType = N->getExtensionType();
-  if (ExtType == ISD::NON_EXTLOAD) {
-    switch (TLI.getExtendForAtomicOps()) {
-    case ISD::SIGN_EXTEND:
-      ExtType = ISD::SEXTLOAD;
-      break;
-    case ISD::ZERO_EXTEND:
-      ExtType = ISD::ZEXTLOAD;
-      break;
-    case ISD::ANY_EXTEND:
-      ExtType = ISD::EXTLOAD;
-      break;
-    default:
-      llvm_unreachable("Invalid atomic op extension");
-    }
-  }
+  // Every target zero-extends atomic results.
+  if (ExtType == ISD::NON_EXTLOAD)
+    ExtType = ISD::ZEXTLOAD;
 
   SDValue Res =
       DAG.getAtomicLoad(ExtType, SDLoc(N), N->getMemoryVT(), ResVT,
