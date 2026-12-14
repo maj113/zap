@@ -24,13 +24,6 @@ class Pass;
 
 //===----------------------------------------------------------------------===//
 //
-// LowerInvoke - This pass removes invoke instructions, converting them to call
-// instructions.
-//
-LLVM_ABI FunctionPass *createLowerInvokePass();
-
-//===----------------------------------------------------------------------===//
-//
 // EntryExitInstrumenter pass - Instrument function entry/exit with calls to
 // mcount(), @__cyg_profile_func_{enter,exit} and the like. There are two
 // variants, intended to run pre- and post-inlining, respectively. Only the

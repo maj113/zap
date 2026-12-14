@@ -173,18 +173,6 @@ public:
   void print(raw_ostream &OS, const Module * = nullptr) const override;
 };
 
-/// Analysis pass that exposes the \c IVUsers for a loop.
-class IVUsersAnalysis : public AnalysisInfoMixin<IVUsersAnalysis> {
-  friend AnalysisInfoMixin<IVUsersAnalysis>;
-  static AnalysisKey Key;
-
-public:
-  typedef IVUsers Result;
-
-  LLVM_ABI IVUsers run(Loop &L, LoopAnalysisManager &AM,
-                       LoopStandardAnalysisResults &AR);
-};
-
 }
 
 #endif

@@ -81,10 +81,8 @@ LLVM_ABI void initializeLoopDataPrefetchLegacyPassPass(PassRegistry &);
 LLVM_ABI void initializeLoopInfoWrapperPassPass(PassRegistry &);
 LLVM_ABI void initializeLoopSimplifyPass(PassRegistry &);
 LLVM_ABI void initializeLoopStrengthReducePass(PassRegistry &);
-LLVM_ABI void initializeLoopTermFoldPass(PassRegistry &);
 LLVM_ABI void initializeLowerEmuTLSPass(PassRegistry &);
 LLVM_ABI void initializeLowerGlobalDtorsLegacyPassPass(PassRegistry &);
-LLVM_ABI void initializeLowerInvokeLegacyPassPass(PassRegistry &);
 LLVM_ABI void
 initializeMachineBlockFrequencyInfoWrapperPassPass(PassRegistry &);
 LLVM_ABI void initializeMachineBlockPlacementLegacyPass(PassRegistry &);

@@ -118,7 +118,6 @@ public:
   };
 
   LLVM_ABI Result run(Module &M, ModuleAnalysisManager &);
-  LLVM_ABI Result run(Function &F, FunctionAnalysisManager &);
 };
 
 /// Create a verifier pass.
