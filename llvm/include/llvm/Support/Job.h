@@ -14,7 +14,7 @@
 // - sys::Process::GetEnv reads Env (the only way Zap reads the environment);
 //   child processes started through sys::ExecuteAndWait get Env and Cwd too;
 // - sys::fs::current_path returns Cwd and sys::fs::set_current_path changes it
-//   (the real VFS's working directory is the job's), and Support resolves every
+//   (clang's -working-directory changes the job's), and Support resolves every
 //   relative path against Cwd before it reaches the operating system;
 // - llvm::outs() and llvm::errs() (and dbgs(), through errs()) are Out and Err;
 // - FreeMemory: the process outlives the job, so the job frees what a one-shot

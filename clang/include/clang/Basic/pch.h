@@ -22,5 +22,4 @@
 #include "clang/Driver/ToolChain.h"
 #include "clang/Lex/HeaderSearch.h"
 #include "clang/Lex/Preprocessor.h"
-#include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Support/pch.h"

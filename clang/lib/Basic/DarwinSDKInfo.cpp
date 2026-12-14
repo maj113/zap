@@ -272,11 +272,11 @@ DarwinSDKInfo::parseDarwinSDKSettingsJSON(std::string FilePath,
 }
 
 Expected<std::optional<DarwinSDKInfo>>
-clang::parseDarwinSDKInfo(llvm::vfs::FileSystem &VFS, StringRef SDKRootPath) {
+clang::parseDarwinSDKInfo(StringRef SDKRootPath) {
   llvm::SmallString<256> Filepath = SDKRootPath;
   llvm::sys::path::append(Filepath, "SDKSettings.json");
   llvm::ErrorOr<std::unique_ptr<llvm::MemoryBuffer>> File =
-      VFS.getBufferForFile(Filepath);
+      llvm::MemoryBuffer::getFile(Filepath);
   if (!File) {
     // If the file couldn't be read, assume it just doesn't exist.
     return std::nullopt;

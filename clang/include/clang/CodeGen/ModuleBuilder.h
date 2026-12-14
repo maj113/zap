@@ -16,7 +16,6 @@
 #include "clang/AST/ASTConsumer.h"
 #include "clang/Basic/LLVM.h"
 #include "llvm/ADT/StringRef.h"
-#include "llvm/Support/VirtualFileSystemFwd.h"
 #include <memory>
 
 namespace llvm {
@@ -93,7 +92,6 @@ CreateLLVMCodeGen(const CompilerInstance &CI, llvm::StringRef ModuleName,
 
 std::unique_ptr<CodeGenerator>
 CreateLLVMCodeGen(DiagnosticsEngine &Diags, llvm::StringRef ModuleName,
-                  IntrusiveRefCntPtr<llvm::vfs::FileSystem> FS,
                   const HeaderSearchOptions &HeaderSearchOpts,
                   const PreprocessorOptions &PreprocessorOpts,
                   const CodeGenOptions &CGO, llvm::LLVMContext &C);

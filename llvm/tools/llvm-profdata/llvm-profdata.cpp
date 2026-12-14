@@ -30,7 +30,6 @@
 #include "llvm/Support/Path.h"
 #include "llvm/Support/ThreadPool.h"
 #include "llvm/Support/Threading.h"
-#include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Support/WithColor.h"
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
@@ -167,7 +166,6 @@ static Error loadInput(const std::string &Input, WriterContext *WC) {
   // making a reference to it invalid outside of this packaged task.
   std::string Filename = Input;
 
-  auto FS = vfs::getRealFileSystem();
   // Only the first non-fatal error from InstrProfReader is kept.
   std::optional<std::pair<Error, std::string>> ReaderWarning;
   llvm::scope_exit ReaderWarningScope([&] {
@@ -186,7 +184,7 @@ static Error loadInput(const std::string &Input, WriterContext *WC) {
     ReaderWarning = {make_error<InstrProfError>(ErrCode, Msg), Filename};
   };
 
-  auto ReaderOrErr = InstrProfReader::create(Filename, *FS, Warn);
+  auto ReaderOrErr = InstrProfReader::create(Filename, Warn);
   if (Error E = ReaderOrErr.takeError()) {
     // Skip the empty profiles by returning silently.
     auto [ErrCode, Msg] = InstrProfError::take(std::move(E));

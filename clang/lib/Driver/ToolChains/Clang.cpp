@@ -147,18 +147,17 @@ static bool ShouldEnableAutolink(const ArgList &Args, const ToolChain &TC) {
 
 /// Add a CC1 option to specify the debug compilation directory.
 static const char *addDebugCompDirArg(const ArgList &Args,
-                                      ArgStringList &CmdArgs,
-                                      const llvm::vfs::FileSystem &VFS) {
+                                      ArgStringList &CmdArgs) {
   std::string DebugCompDir;
   if (Arg *A = Args.getLastArg(options::OPT_ffile_compilation_dir_EQ,
                                options::OPT_fdebug_compilation_dir_EQ))
     DebugCompDir = A->getValue();
 
   if (DebugCompDir.empty()) {
-    if (llvm::ErrorOr<std::string> CWD = VFS.getCurrentWorkingDirectory())
-      DebugCompDir = std::move(*CWD);
-    else
+    SmallString<256> CWD;
+    if (llvm::sys::fs::current_path(CWD))
       return nullptr;
+    DebugCompDir = std::string(CWD);
   }
   CmdArgs.push_back(
       Args.MakeArgString("-fdebug-compilation-dir=" + DebugCompDir));
@@ -375,8 +374,7 @@ static void addPGOFlags(const ToolChain &TC, const ArgList &Args,
         llvm::sys::path::append(UsePathBuf, "default.profdata");
       UsePath = UsePathBuf;
     }
-    auto ReaderOrErr =
-        llvm::IndexedInstrProfReader::create(UsePath, D.getVFS());
+    auto ReaderOrErr = llvm::IndexedInstrProfReader::create(UsePath);
     if (auto E = ReaderOrErr.takeError()) {
       auto DiagID = D.getDiags().getCustomDiagID(
           DiagnosticsEngine::Error, "Error in reading profile %0: %1");
@@ -490,7 +488,7 @@ RenderDebugEnablingArgs(const ArgList &Args, ArgStringList &CmdArgs,
 
 static bool maybeHasClangPchSignature(const Driver &D, StringRef Path) {
   llvm::ErrorOr<std::unique_ptr<llvm::MemoryBuffer>> MemBuf =
-      D.getVFS().getBufferForFile(Path);
+      llvm::MemoryBuffer::getFile(Path);
   if (!MemBuf)
     return false;
   llvm::file_magic Magic = llvm::identify_magic((*MemBuf)->getBuffer());
@@ -506,14 +504,14 @@ static bool maybeHasClangPchSignature(const Driver &D, StringRef Path) {
 }
 
 static bool gchProbe(const Driver &D, StringRef Path) {
-  llvm::ErrorOr<llvm::vfs::Status> Status = D.getVFS().status(Path);
-  if (!Status)
+  llvm::sys::fs::file_status Status;
+  if (llvm::sys::fs::status(Path, Status))
     return false;
 
-  if (Status->isDirectory()) {
+  if (llvm::sys::fs::is_directory(Status)) {
     std::error_code EC;
-    for (llvm::vfs::directory_iterator DI = D.getVFS().dir_begin(Path, EC), DE;
-         !EC && DI != DE; DI = DI.increment(EC)) {
+    for (llvm::sys::fs::directory_iterator DI(Path, EC), DE;
+         !EC && DI != DE; DI.increment(EC)) {
       if (maybeHasClangPchSignature(D, DI->path()))
         return true;
     }
@@ -640,7 +638,7 @@ void Clang::AddPreprocessingOptions(Compilation &C, const JobAction &JA,
       // so that replace_extension does the right thing.
       P += ".dummy";
       llvm::sys::path::replace_extension(P, "pch");
-      if (D.getVFS().exists(P))
+      if (llvm::sys::fs::exists(P))
         FoundPCH = true;
 
       if (!FoundPCH) {
@@ -1154,10 +1152,10 @@ void Clang::DumpCompilationDatabase(Compilation &C, StringRef Filename,
     CompilationDatabase = std::move(File);
   }
   auto &CDB = *CompilationDatabase;
-  auto CWD = D.getVFS().getCurrentWorkingDirectory();
-  if (!CWD)
+  SmallString<256> CWD;
+  if (llvm::sys::fs::current_path(CWD))
     CWD = ".";
-  CDB << "{ \"directory\": \"" << escape(*CWD) << "\"";
+  CDB << "{ \"directory\": \"" << escape(CWD) << "\"";
   CDB << ", \"file\": \"" << escape(Input.getFilename()) << "\"";
   if (Output.isFilename())
     CDB << ", \"output\": \"" << escape(Output.getFilename()) << "\"";
@@ -1213,7 +1211,7 @@ void Clang::DumpCompilationDatabaseFragmentToDir(
 
   SmallString<256> Path = Dir;
   const auto &Driver = C.getDriver();
-  Driver.getVFS().makeAbsolute(Path);
+  llvm::sys::fs::make_absolute(Path);
   auto Err = llvm::sys::fs::create_directory(Path, /*IgnoreExisting=*/true);
   if (Err) {
     Driver.Diag(diag::err_drv_compilationdatabase) << Dir << Err.message();
@@ -2782,7 +2780,7 @@ renderDebugOptions(const ToolChain &TC, const Driver &D, const llvm::Triple &T,
 
   // Add in -fdebug-compilation-dir if necessary.
   const char *DebugCompilationDir =
-      addDebugCompDirArg(Args, CmdArgs, D.getVFS());
+      addDebugCompDirArg(Args, CmdArgs);
 
   addDebugPrefixMapArg(D, TC, Args, CmdArgs);
 
@@ -4081,7 +4079,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   for (const auto &Filename :
        Args.getAllArgValues(options::OPT_fprofile_list_EQ)) {
-    if (D.getVFS().exists(Filename))
+    if (llvm::sys::fs::exists(Filename))
       CmdArgs.push_back(Args.MakeArgString("-fprofile-list=" + Filename));
     else
       D.Diag(clang::diag::err_drv_no_such_file) << Filename;
@@ -4927,7 +4925,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   if (Args.hasFlag(options::OPT_faddrsig, options::OPT_fno_addrsig,
                    (TC.getTriple().isOSBinFormatELF() ||
                     TC.getTriple().isOSBinFormatCOFF()) &&
-                       !Distro(D.getVFS(), TC.getTriple()).IsGentoo() &&
+                       !Distro(TC.getTriple()).IsGentoo() &&
                        !TC.getTriple().isAndroid() && TC.useIntegratedAs()))
     CmdArgs.push_back("-faddrsig");
 
@@ -5170,7 +5168,7 @@ void ClangAs::ConstructJob(Compilation &C, const JobAction &JA,
 
   // Add the -fdebug-compilation-dir flag if needed.
   const char *DebugCompilationDir =
-      addDebugCompDirArg(Args, CmdArgs, C.getDriver().getVFS());
+      addDebugCompDirArg(Args, CmdArgs);
 
   if (SourceAction->getType() == types::TY_Asm ||
       SourceAction->getType() == types::TY_PP_Asm) {

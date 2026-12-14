@@ -44,7 +44,6 @@
 #include "llvm/Support/PrettyStackTrace.h"
 #include "llvm/Support/Program.h"
 #include "llvm/Support/ToolOutputFile.h"
-#include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
 #include "llvm/Target/TargetOptions.h"
@@ -79,7 +78,6 @@ class EmitAssemblyHelper {
   const clang::TargetOptions &TargetOpts;
   const LangOptions &LangOpts;
   llvm::Module *TheModule;
-  IntrusiveRefCntPtr<llvm::vfs::FileSystem> VFS;
 
   std::unique_ptr<raw_pwrite_stream> OS;
 
@@ -121,12 +119,10 @@ class EmitAssemblyHelper {
 
 public:
   EmitAssemblyHelper(CompilerInstance &CI, CodeGenOptions &CGOpts,
-                     llvm::Module *M,
-                     IntrusiveRefCntPtr<llvm::vfs::FileSystem> VFS)
+                     llvm::Module *M)
       : CI(CI), Diags(CI.getDiagnostics()), CodeGenOpts(CGOpts),
         TargetOpts(CI.getTargetOpts()), LangOpts(CI.getLangOpts()),
-        TheModule(M), VFS(std::move(VFS)),
-        TargetTriple(TheModule->getTargetTriple()) {}
+        TheModule(M), TargetTriple(TheModule->getTargetTriple()) {}
 
   ~EmitAssemblyHelper() {
     if (CodeGenOpts.DisableFree)
@@ -453,8 +449,7 @@ void EmitAssemblyHelper::RunOptimizationPipeline(
   PassInstrumentationCallbacks PIC;
   StandardInstrumentations SI;
   SI.registerCallbacks(PIC);
-  PassBuilder PB(TheModule->getContext(), TM.get(), PTO, PGOOpt, &PIC,
-                 CI.getVirtualFileSystemPtr());
+  PassBuilder PB(TheModule->getContext(), TM.get(), PTO, PGOOpt, &PIC);
 
   // Handle the assignment tracking feature options.
   switch (CodeGenOpts.getAssignmentTrackingMode()) {
@@ -585,11 +580,10 @@ void EmitAssemblyHelper::emitAssembly(BackendAction Action,
 
 void clang::emitBackendOutput(CompilerInstance &CI, CodeGenOptions &CGOpts,
                               llvm::Module *M, BackendAction Action,
-                              IntrusiveRefCntPtr<llvm::vfs::FileSystem> VFS,
                               std::unique_ptr<raw_pwrite_stream> OS) {
   DiagnosticsEngine &Diags = CI.getDiagnostics();
 
-  EmitAssemblyHelper AsmHelper(CI, CGOpts, M, VFS);
+  EmitAssemblyHelper AsmHelper(CI, CGOpts, M);
   AsmHelper.emitAssembly(Action, std::move(OS));
 
   // Verify the module's DataLayout against the one the target computes for the

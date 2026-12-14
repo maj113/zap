@@ -39,7 +39,6 @@
 #include "llvm/Support/Process.h"
 #include "llvm/Support/Signals.h"
 #include "llvm/Support/TargetSelect.h"
-#include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
 #include "llvm/TargetParser/AArch64TargetParser.h"
@@ -230,13 +229,6 @@ int cc1_main(ArrayRef<const char *> Argv, const char *Argv0, void *MainAddr) {
       Clang->getHeaderSearchOpts().ResourceDir.empty())
     Clang->getHeaderSearchOpts().ResourceDir =
         GetResourcesPath(Argv0, MainAddr);
-
-  /// Create the actual file system.
-  auto VFS = [] {
-    auto BypassSandbox = llvm::sys::sandbox::scopedDisable();
-    return llvm::vfs::getRealFileSystem();
-  }();
-  Clang->createVirtualFileSystem(std::move(VFS));
 
   // Create the actual diagnostics engine.
   Clang->createDiagnostics();

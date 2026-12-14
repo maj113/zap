@@ -34,7 +34,6 @@
 #include "llvm/ADT/Twine.h"
 #include "llvm/ProfileData/InstrProfReader.h"
 #include "llvm/Support/BalancedPartitioning.h"
-#include "llvm/Support/VirtualFileSystem.h"
 #include <map>
 #include <memory>
 #include <optional>
@@ -175,8 +174,7 @@ auto BPOrderer<D>::computeOrder(
   DenseSet<CachedHashStringRef> uniqueResolvedProfiledFunctions;
   std::unique_ptr<InstrProfReader> reader;
   if (!profilePath.empty()) {
-    auto fs = vfs::getRealFileSystem();
-    auto readerOrErr = InstrProfReader::create(profilePath, *fs);
+    auto readerOrErr = InstrProfReader::create(profilePath);
     if (!readerOrErr) {
       lld::error(toString(readerOrErr.takeError()));
       return DenseMap<const Section *, int>{};

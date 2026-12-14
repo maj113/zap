@@ -93,8 +93,9 @@ class Compilation {
   /// only be removed if we crash.
   ArgStringMap FailureResultFiles;
 
-  /// Optional redirection for stdin, stdout, stderr.
-  std::vector<std::optional<StringRef>> Redirects;
+  /// Redirection for stdin, stdout, stderr: none, or three paths (see
+  /// sys::ExecuteAndWait).
+  SmallVector<StringRef, 0> Redirects;
 
   /// Callback called after compilation job has been finished.
   /// Arguments of the callback are the compilation job as an instance of

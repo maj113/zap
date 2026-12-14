@@ -12,12 +12,16 @@
 //===----------------------------------------------------------------------===//
 
 #include "clang/Basic/FileEntry.h"
-#include "llvm/Support/VirtualFileSystem.h"
+#include "llvm/Support/FileSystem.h"
+#include "llvm/Support/MemoryBuffer.h"
 
 using namespace clang;
 
 FileEntry::FileEntry() : UniqueID(0, 0) {}
 
-FileEntry::~FileEntry() = default;
+FileEntry::~FileEntry() { closeFile(); }
 
-void FileEntry::closeFile() const { File.reset(); }
+void FileEntry::closeFile() const {
+  if (File.isValid())
+    llvm::sys::fs::closeFile(File);
+}

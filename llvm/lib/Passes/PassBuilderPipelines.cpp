@@ -537,7 +537,7 @@ void PassBuilder::addPGOInstrPasses(ModulePassManager &MPM,
   if (!RunProfileGen) {
     assert(!ProfileFile.empty() && "Profile use expecting a profile file!");
     MPM.addPass(
-        PGOInstrumentationUse(ProfileFile, ProfileRemappingFile, IsCS, FS));
+        PGOInstrumentationUse(ProfileFile, ProfileRemappingFile, IsCS));
     // Cache ProfileSummaryAnalysis once to avoid the potential need to insert
     // RequireAnalysisPass for PSI before subsequent non-module passes.
     MPM.addPass(RequireAnalysisPass<ProfileSummaryAnalysis, Module>());
@@ -568,7 +568,7 @@ void PassBuilder::addPGOInstrPassesForO0(ModulePassManager &MPM,
   if (!RunProfileGen) {
     assert(!ProfileFile.empty() && "Profile use expecting a profile file!");
     MPM.addPass(
-        PGOInstrumentationUse(ProfileFile, ProfileRemappingFile, IsCS, FS));
+        PGOInstrumentationUse(ProfileFile, ProfileRemappingFile, IsCS));
     // Cache ProfileSummaryAnalysis once to avoid the potential need to insert
     // RequireAnalysisPass for PSI before subsequent non-module passes.
     MPM.addPass(RequireAnalysisPass<ProfileSummaryAnalysis, Module>());

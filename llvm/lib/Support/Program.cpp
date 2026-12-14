@@ -23,18 +23,17 @@ using namespace sys;
 //===----------------------------------------------------------------------===//
 
 static bool Execute(ProcessInfo &PI, StringRef Program,
-                    ArrayRef<StringRef> Args,
-                    std::optional<ArrayRef<StringRef>> Env,
-                    ArrayRef<std::optional<StringRef>> Redirects,
+                    ArrayRef<StringRef> Args, const ArrayRef<StringRef> *Env,
+                    ArrayRef<StringRef> Redirects,
                     unsigned MemoryLimit, std::string *ErrMsg,
                     BitVector *AffinityMask, bool DetachProcess);
 
 int sys::ExecuteAndWait(StringRef Program, ArrayRef<StringRef> Args,
-                        std::optional<ArrayRef<StringRef>> Env,
-                        ArrayRef<std::optional<StringRef>> Redirects,
+                        const ArrayRef<StringRef> *Env,
+                        ArrayRef<StringRef> Redirects,
                         unsigned SecondsToWait, unsigned MemoryLimit,
                         std::string *ErrMsg, bool *ExecutionFailed,
-                        std::optional<ProcessStatistics> *ProcStat,
+                        ProcessStatistics *ProcStat,
                         BitVector *AffinityMask) {
   assert(Redirects.empty() || Redirects.size() == 3);
   ProcessInfo PI;
@@ -43,8 +42,7 @@ int sys::ExecuteAndWait(StringRef Program, ArrayRef<StringRef> Args,
     if (ExecutionFailed)
       *ExecutionFailed = false;
     ProcessInfo Result = Wait(
-        PI, SecondsToWait == 0 ? std::nullopt : std::optional(SecondsToWait),
-        ErrMsg, ProcStat);
+        PI, SecondsToWait == 0 ? WaitForever : SecondsToWait, ErrMsg, ProcStat);
     return Result.ReturnCode;
   }
 

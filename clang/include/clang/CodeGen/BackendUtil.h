@@ -10,7 +10,6 @@
 #define LLVM_CLANG_CODEGEN_BACKENDUTIL_H
 
 #include "clang/Basic/LLVM.h"
-#include "llvm/Support/VirtualFileSystemFwd.h"
 #include <memory>
 
 namespace llvm {
@@ -38,7 +37,6 @@ enum BackendAction {
 
 void emitBackendOutput(CompilerInstance &CI, CodeGenOptions &CGOpts,
                        llvm::Module *M, BackendAction Action,
-                       llvm::IntrusiveRefCntPtr<llvm::vfs::FileSystem> VFS,
                        std::unique_ptr<raw_pwrite_stream> OS);
 
 void EmbedBitcode(llvm::Module *M, const CodeGenOptions &CGOpts,

@@ -142,8 +142,8 @@ class Command {
   /// See Command::setEnvironment
   std::vector<const char *> Environment;
 
-  /// Information on executable run provided by OS.
-  mutable std::optional<llvm::sys::ProcessStatistics> ProcStat;
+  /// Information on executable run provided by OS (Valid once there is).
+  mutable llvm::sys::ProcessStatistics ProcStat;
 
   /// The bound architecture for this command (e.g. "arm64", "gfx90a").
   std::string BoundArchStr;
@@ -176,8 +176,8 @@ public:
   virtual void Print(llvm::raw_ostream &OS, const char *Terminator, bool Quote,
                      CrashReportInfo *CrashInfo = nullptr) const;
 
-  virtual int Execute(ArrayRef<std::optional<StringRef>> Redirects,
-                      std::string *ErrMsg, bool *ExecutionFailed) const;
+  virtual int Execute(ArrayRef<StringRef> Redirects, std::string *ErrMsg,
+                      bool *ExecutionFailed) const;
 
   /// getSource - Return the Action which caused the creation of this job.
   const Action &getSource() const { return Source; }
@@ -225,7 +225,7 @@ public:
     return OutputFilenames;
   }
 
-  std::optional<llvm::sys::ProcessStatistics> getProcessStatistics() const {
+  const llvm::sys::ProcessStatistics &getProcessStatistics() const {
     return ProcStat;
   }
 };
@@ -242,7 +242,7 @@ public:
   void Print(llvm::raw_ostream &OS, const char *Terminator, bool Quote,
              CrashReportInfo *CrashInfo = nullptr) const override;
 
-  int Execute(ArrayRef<std::optional<StringRef>> Redirects, std::string *ErrMsg,
+  int Execute(ArrayRef<StringRef> Redirects, std::string *ErrMsg,
               bool *ExecutionFailed) const override;
 
   void setEnvironment(llvm::ArrayRef<const char *> NewEnvironment) override;

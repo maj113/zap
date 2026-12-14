@@ -93,7 +93,6 @@ DarwinSDKInfo *Sema::getDarwinSDKInfoForAvailabilityChecking() {
   if (CachedDarwinSDKInfo)
     return CachedDarwinSDKInfo->get();
   auto SDKInfo = parseDarwinSDKInfo(
-      PP.getFileManager().getVirtualFileSystem(),
       PP.getHeaderSearchInfo().getHeaderSearchOpts().Sysroot);
   if (SDKInfo && *SDKInfo) {
     CachedDarwinSDKInfo = std::make_unique<DarwinSDKInfo>(std::move(**SDKInfo));

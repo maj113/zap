@@ -20,7 +20,6 @@
 #include "llvm/IR/PassManager.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/VirtualFileSystem.h"
 #include <cstdint>
 #include <string>
 
@@ -70,8 +69,7 @@ class PGOInstrumentationUse
 public:
   LLVM_ABI
   PGOInstrumentationUse(std::string Filename = "",
-                        std::string RemappingFilename = "", bool IsCS = false,
-                        IntrusiveRefCntPtr<vfs::FileSystem> FS = nullptr);
+                        std::string RemappingFilename = "", bool IsCS = false);
 
   LLVM_ABI PreservedAnalyses run(Module &M, ModuleAnalysisManager &MAM);
 
@@ -80,7 +78,6 @@ private:
   std::string ProfileRemappingFileName;
   // If this is a context sensitive instrumentation.
   bool IsCS;
-  IntrusiveRefCntPtr<vfs::FileSystem> FS;
 };
 
 /// The indirect function call promotion pass.

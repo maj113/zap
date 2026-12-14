@@ -9,7 +9,6 @@
 #ifndef LLVM_CLANG_DRIVER_DISTRO_H
 #define LLVM_CLANG_DRIVER_DISTRO_H
 
-#include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/TargetParser/Triple.h"
 
 namespace clang {
@@ -92,8 +91,8 @@ public:
   /// Constructs a Distro type for specific distribution.
   Distro(DistroType D) : DistroVal(D) {}
 
-  /// Detects the distribution using specified VFS.
-  explicit Distro(llvm::vfs::FileSystem &VFS, const llvm::Triple &TargetOrHost);
+  /// Detects the distribution of the host, for a Linux target.
+  explicit Distro(const llvm::Triple &TargetOrHost);
 
   bool operator==(const Distro &Other) const {
     return DistroVal == Other.DistroVal;

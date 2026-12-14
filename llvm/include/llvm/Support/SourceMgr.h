@@ -20,7 +20,6 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/SMLoc.h"
-#include "llvm/Support/VirtualFileSystemFwd.h"
 #include <iterator>
 #include <memory>
 #include <string>
@@ -94,24 +93,15 @@ private:
   DiagHandlerTy DiagHandler = nullptr;
   void *DiagContext = nullptr;
 
-  // Optional file system for finding include files.
-  IntrusiveRefCntPtr<vfs::FileSystem> FS;
-
   bool isValidBufferID(unsigned i) const { return i && i <= Buffers.size(); }
 
 public:
-  /// Create new source manager without support for include files.
   LLVM_ABI SourceMgr();
-  /// Create new source manager with the capability of finding include files
-  /// via the provided file system.
-  LLVM_ABI explicit SourceMgr(IntrusiveRefCntPtr<vfs::FileSystem> FS);
   SourceMgr(const SourceMgr &) = delete;
   SourceMgr &operator=(const SourceMgr &) = delete;
   LLVM_ABI SourceMgr(SourceMgr &&);
   LLVM_ABI SourceMgr &operator=(SourceMgr &&);
   LLVM_ABI ~SourceMgr();
-
-  LLVM_ABI void setVirtualFileSystem(IntrusiveRefCntPtr<vfs::FileSystem> FS);
 
   /// Return the include directories of this source manager.
   ArrayRef<std::string> getIncludeDirs() const { return IncludeDirectories; }

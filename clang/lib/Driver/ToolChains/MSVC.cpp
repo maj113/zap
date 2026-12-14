@@ -22,7 +22,6 @@
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/Process.h"
-#include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/TargetParser/Host.h"
 #include <cstdio>
 
@@ -43,11 +42,11 @@ using namespace clang::driver::tools;
 using namespace clang;
 using namespace llvm::opt;
 
-static bool canExecute(llvm::vfs::FileSystem &VFS, StringRef Path) {
-  auto Status = VFS.status(Path);
-  if (!Status)
+static bool canExecute(StringRef Path) {
+  llvm::sys::fs::file_status Status;
+  if (llvm::sys::fs::status(Path, Status))
     return false;
-  return (Status->getPermissions() & llvm::sys::fs::perms::all_exe) != 0;
+  return (Status.permissions() & llvm::sys::fs::perms::all_exe) != 0;
 }
 
 // Try to find Exe from a Visual Studio distribution.  This first tries to find
@@ -60,7 +59,7 @@ static std::string FindVisualStudioExecutable(const ToolChain &TC,
   SmallString<128> FilePath(
       MSVC.getSubDirectoryPath(llvm::SubDirectoryType::Bin));
   llvm::sys::path::append(FilePath, Exe);
-  return std::string(canExecute(TC.getVFS(), FilePath) ? FilePath.str() : Exe);
+  return std::string(canExecute(FilePath) ? FilePath.str() : Exe);
 }
 
 // lld-link takes the GNU-style command line that lld's linkers share
@@ -196,7 +195,7 @@ void visualstudio::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   // Add the compiler-rt library directories to libpath if they exist to help
   // the linker find the various sanitizer, builtin, and profiling runtimes.
   for (const auto &LibPath : TC.getLibraryPaths()) {
-    if (TC.getVFS().exists(LibPath))
+    if (llvm::sys::fs::exists(LibPath))
       CmdArgs.push_back(Args.MakeArgString("-libpath:" + LibPath));
   }
   for (const auto &LibPath : TC.getFilePaths()) {
@@ -204,7 +203,7 @@ void visualstudio::Linker::ConstructJob(Compilation &C, const JobAction &JA,
       CmdArgs.push_back(Args.MakeArgString("-libpath:" + LibPath));
   }
   auto CRTPath = TC.getCompilerRTPath();
-  if (TC.getVFS().exists(CRTPath))
+  if (llvm::sys::fs::exists(CRTPath))
     CmdArgs.push_back(Args.MakeArgString("-libpath:" + CRTPath));
 
   CmdArgs.push_back("-nologo");
@@ -309,13 +308,13 @@ void visualstudio::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     // their own link.exe which may come first.
     linkPath = FindVisualStudioExecutable(TC, "link.exe");
 
-    if (!TC.FoundMSVCInstall() && !canExecute(TC.getVFS(), linkPath)) {
+    if (!TC.FoundMSVCInstall() && !canExecute(linkPath)) {
       llvm::SmallString<128> ClPath;
       ClPath = TC.GetProgramPath("cl.exe");
-      if (canExecute(TC.getVFS(), ClPath)) {
+      if (canExecute(ClPath)) {
         linkPath = llvm::sys::path::parent_path(ClPath);
         llvm::sys::path::append(linkPath, "link.exe");
-        if (!canExecute(TC.getVFS(), linkPath))
+        if (!canExecute(linkPath))
           C.getDriver().Diag(clang::diag::warn_drv_msvc_not_found);
       } else {
         C.getDriver().Diag(clang::diag::warn_drv_msvc_not_found);
@@ -448,10 +447,10 @@ const std::string &MSVCToolChain::vcToolChainPath() const {
   // command prompt. Failing that, just try to find the newest Visual Studio
   // version we can and use its default VC toolchain.
   std::string &Path = VCToolChainPath.emplace();
-  llvm::findVCToolChainViaCommandLine(getVFS(), VCToolsDir, VCToolsVersion,
+  llvm::findVCToolChainViaCommandLine(VCToolsDir, VCToolsVersion,
                                       WinSysRoot, Path, VSLayout) ||
-      llvm::findVCToolChainViaEnvironment(getVFS(), Path, VSLayout) ||
-      llvm::findVCToolChainViaSetupConfig(getVFS(), VCToolsVersion, Path,
+      llvm::findVCToolChainViaEnvironment(Path, VSLayout) ||
+      llvm::findVCToolChainViaSetupConfig(VCToolsVersion, Path,
                                           VSLayout) ||
       llvm::findVCToolChainViaRegistry(Path, VSLayout);
   return Path;
@@ -536,7 +535,7 @@ bool MSVCToolChain::getWindowsSDKLibraryPath(const ArgList &Args,
   std::string windowsSDKLibVersion;
 
   path.clear();
-  if (!llvm::getWindowsSDKDir(getVFS(), WinSdkDir, WinSdkVersion, WinSysRoot,
+  if (!llvm::getWindowsSDKDir(WinSdkDir, WinSdkVersion, WinSysRoot,
                               sdkPath, sdkMajor, windowsSDKIncludeVersion,
                               windowsSDKLibVersion))
     return false;
@@ -555,7 +554,7 @@ bool MSVCToolChain::getWindowsSDKLibraryPath(const ArgList &Args,
 
 bool MSVCToolChain::useUniversalCRT() const {
   const std::string &Path = vcToolChainPath();
-  return llvm::useUniversalCRT(VSLayout, Path, getArch(), getVFS());
+  return llvm::useUniversalCRT(VSLayout, Path, getArch());
 }
 
 bool MSVCToolChain::getUniversalCRTLibraryPath(const ArgList &Args,
@@ -564,7 +563,7 @@ bool MSVCToolChain::getUniversalCRTLibraryPath(const ArgList &Args,
   std::string UCRTVersion;
 
   Path.clear();
-  if (!llvm::getUniversalCRTSdkDir(getVFS(), WinSdkDir, WinSdkVersion,
+  if (!llvm::getUniversalCRTSdkDir(WinSdkDir, WinSdkVersion,
                                    WinSysRoot, UniversalCRTSdkPath,
                                    UCRTVersion))
     return false;
@@ -710,7 +709,7 @@ void MSVCToolChain::AddMSVCStdlibMultilibIncludeArgs(
     if (std::optional<std::string> StdlibIncDir = getStdlibIncludePath()) {
       SmallString<128> Dir(*StdlibIncDir);
       llvm::sys::path::append(Dir, M.includeSuffix());
-      if (getDriver().getVFS().exists(Dir))
+      if (llvm::sys::fs::exists(Dir))
         addSystemInclude(DriverArgs, CC1Args, Dir);
     }
   }
@@ -781,7 +780,7 @@ void MSVCToolChain::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
     if (useUniversalCRT()) {
       std::string UniversalCRTSdkPath;
       std::string UCRTVersion;
-      if (llvm::getUniversalCRTSdkDir(getVFS(), WinSdkDir, WinSdkVersion,
+      if (llvm::getUniversalCRTSdkDir(WinSdkDir, WinSdkVersion,
                                       WinSysRoot, UniversalCRTSdkPath,
                                       UCRTVersion)) {
         if (!(WinSdkDir.has_value() || WinSysRoot.has_value()) &&
@@ -796,7 +795,7 @@ void MSVCToolChain::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
     int major = 0;
     std::string windowsSDKIncludeVersion;
     std::string windowsSDKLibVersion;
-    if (llvm::getWindowsSDKDir(getVFS(), WinSdkDir, WinSdkVersion, WinSysRoot,
+    if (llvm::getWindowsSDKDir(WinSdkDir, WinSdkVersion, WinSysRoot,
                                WindowsSDKDir, major, windowsSDKIncludeVersion,
                                windowsSDKLibVersion)) {
       if (major >= 10)

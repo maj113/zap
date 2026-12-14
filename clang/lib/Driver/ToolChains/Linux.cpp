@@ -16,7 +16,7 @@
 #include "llvm/ProfileData/InstrProf.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/ScopedPrinter.h"
-#include "llvm/Support/VirtualFileSystem.h"
+#include "llvm/Support/FileSystem.h"
 
 using namespace clang::driver;
 using namespace clang::driver::toolchains;
@@ -71,7 +71,7 @@ Linux::Linux(const Driver &D, const llvm::Triple &Triple, const ArgList &Args)
 
   Generic_GCC::PushPPaths(PPaths);
 
-  Distro Distro(D.getVFS(), Triple);
+  Distro Distro(Triple);
 
   if (Distro.IsAlpineLinux() || Triple.isAndroid()) {
     ExtraOpts.push_back("-z");
@@ -203,7 +203,7 @@ std::string Linux::computeSysRoot() const {
     // the clang binary.
     const StringRef ClangDir = getDriver().Dir;
     std::string AndroidSysRootPath = (ClangDir + "/../sysroot").str();
-    if (getVFS().exists(AndroidSysRootPath))
+    if (llvm::sys::fs::exists(AndroidSysRootPath))
       return AndroidSysRootPath;
   }
 
@@ -228,7 +228,7 @@ std::string Linux::getDynamicLinker(const ArgList &Args) const {
   const llvm::Triple::ArchType Arch = getArch();
   const llvm::Triple &Triple = getTriple();
 
-  const Distro Distro(getDriver().getVFS(), Triple);
+  const Distro Distro(Triple);
 
   if (Triple.isAndroid())
     return Triple.isArch64Bit() ? "/system/bin/linker64" : "/system/bin/linker";
@@ -288,7 +288,7 @@ void Linux::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
     if (std::optional<std::string> StdlibIncDir = getStdlibIncludePath()) {
       SmallString<128> Dir(*StdlibIncDir);
       llvm::sys::path::append(Dir, M.includeSuffix());
-      if (D.getVFS().exists(Dir))
+      if (llvm::sys::fs::exists(Dir))
         addSystemInclude(DriverArgs, CC1Args, Dir);
     }
   }
@@ -320,7 +320,7 @@ void Linux::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
   // /usr/include.
   std::string MultiarchIncludeDir = getMultiarchTriple(D, getTriple(), SysRoot);
   if (!MultiarchIncludeDir.empty() &&
-      D.getVFS().exists(concat(SysRoot, "/usr/include", MultiarchIncludeDir)))
+      llvm::sys::fs::exists(concat(SysRoot, "/usr/include", MultiarchIncludeDir)))
     addExternCSystemInclude(
         DriverArgs, CC1Args,
         concat(SysRoot, "/usr/include", MultiarchIncludeDir));

@@ -29,7 +29,7 @@
 #include "clang/Basic/DiagnosticOptions.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Process.h"
-#include "llvm/Support/VirtualFileSystem.h"
+#include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cstring>
 
@@ -49,7 +49,6 @@ static void EmitUnknownDiagWarning(DiagnosticsEngine &Diags,
 
 void clang::ProcessWarningOptions(DiagnosticsEngine &Diags,
                                   const DiagnosticOptions &Opts,
-                                  llvm::vfs::FileSystem &VFS,
                                   bool ReportDiags) {
   Diags.setSuppressSystemWarnings(true);  // Default to -Wno-system-headers
   Diags.setIgnoreAllWarnings(Opts.IgnoreWarnings);
@@ -241,8 +240,8 @@ void clang::ProcessWarningOptions(DiagnosticsEngine &Diags,
   // (like -Wno-unknown-warning-option) as we can emit extra warnings during
   // processing.
   if (!Opts.DiagnosticSuppressionMappingsFile.empty()) {
-    if (auto FileContents =
-            VFS.getBufferForFile(Opts.DiagnosticSuppressionMappingsFile)) {
+    if (auto FileContents = llvm::MemoryBuffer::getFile(
+            Opts.DiagnosticSuppressionMappingsFile)) {
       Diags.setDiagSuppressionMapping(**FileContents);
     } else if (ReportDiags) {
       Diags.Report(diag::err_drv_no_such_file)
