@@ -3954,9 +3954,11 @@ private:
         : BB(BB), ChunkSize(BB->size()), ChunkPos(ChunkSize),
           ScheduleRegionSizeLimit(ScheduleRegionSizeLimit) {}
 
+    ~BlockScheduling() { clearBundles(); }
+
     void clear() {
       ScheduledBundles.clear();
-      ScheduledBundlesList.clear();
+      clearBundles();
       ScheduleCopyableDataMap.clear();
       ScheduleCopyableDataMapByInst.clear();
       ScheduleCopyableDataMapByInstUser.clear();
@@ -5022,8 +5024,26 @@ private:
     /// Attaches ScheduleBundle to Instruction.
     SmallDenseMap<Instruction *, SmallVector<ScheduleBundle *>>
         ScheduledBundles;
-    /// The list of ScheduleBundles.
-    SmallVector<std::unique_ptr<ScheduleBundle>> ScheduledBundlesList;
+    /// The list of ScheduleBundles, allocated from BundleArena.
+    SmallVector<ScheduleBundle *> ScheduledBundlesList;
+    BumpPtrAllocator BundleArena;
+
+    /// Appends a new, empty bundle to ScheduledBundlesList.
+    ScheduleBundle *newBundle() {
+      auto *B = new (BundleArena.Allocate<ScheduleBundle>()) ScheduleBundle();
+      ScheduledBundlesList.push_back(B);
+      return B;
+    }
+    /// Destroys a bundle taken off ScheduledBundlesList; its storage goes with
+    /// the arena.
+    static void destroyBundle(ScheduleBundle *B) { B->~ScheduleBundle(); }
+    /// Destroys all bundles and releases their storage.
+    void clearBundles() {
+      for (ScheduleBundle *B : ScheduledBundlesList)
+        destroyBundle(B);
+      ScheduledBundlesList.clear();
+      BundleArena.Reset();
+    }
 
     /// The ready-list for scheduling (only used for the dry-run).
     SetVector<ScheduleEntity *> ReadyInsts;
@@ -25665,8 +25685,7 @@ void BoUpSLP::optimizeGatherSequence() {
 
 BoUpSLP::ScheduleBundle &BoUpSLP::BlockScheduling::buildBundle(
     ArrayRef<Value *> VL, const InstructionsState &S, const EdgeInfo &EI) {
-  auto &BundlePtr =
-      ScheduledBundlesList.emplace_back(std::make_unique<ScheduleBundle>());
+  ScheduleBundle *BundlePtr = newBundle();
   for (Value *V : make_filter_range(
            VL, [&](Value *V) { return !S.isNonSchedulable(V); })) {
     auto *I = cast<Instruction>(V);
@@ -25684,7 +25703,7 @@ BoUpSLP::ScheduleBundle &BoUpSLP::BlockScheduling::buildBundle(
     // Group the instructions to a bundle.
     BundlePtr->add(BundleMember);
     ScheduledBundles.try_emplace(I).first->getSecond().push_back(
-        BundlePtr.get());
+        BundlePtr);
   }
   assert(BundlePtr && *BundlePtr && "Failed to find schedule bundle");
   return *BundlePtr;
@@ -26174,7 +26193,7 @@ BoUpSLP::BlockScheduling::tryScheduleBundle(ArrayRef<Value *> VL, BoUpSLP *SLP,
       }
     }
     cancelScheduling(Bundle);
-    ScheduledBundlesList.pop_back();
+    destroyBundle(ScheduledBundlesList.pop_back_val());
     SmallVector<ScheduleData *> ControlDependentMembers;
     for (Value *V : make_filter_range(
              VL, [&](Value *V) { return !S.isNonSchedulable(V); })) {
@@ -26756,7 +26775,7 @@ void BoUpSLP::BlockScheduling::resetSchedule() {
   });
   // Reset the bundles, attached to the instructions, i.e. with at least one
   // non-copyable element.
-  for (const std::unique_ptr<ScheduleBundle> &Bundle : ScheduledBundlesList)
+  for (ScheduleBundle *Bundle : ScheduledBundlesList)
     if (any_of(Bundle->getBundle(), IsaPred<ScheduleData>) &&
         isInSchedulingRegion(*Bundle))
       Bundle->setScheduled(/*Scheduled=*/false);
@@ -26783,17 +26802,17 @@ void BoUpSLP::scheduleBlock(const BoUpSLP &R, BlockScheduling *BS) {
   };
   const size_t NumBundles = BS->ScheduledBundlesList.size();
   SmallPtrSet<const ScheduleData *, 16> ClearedSDs;
-  erase_if(BS->ScheduledBundlesList,
-           [&](const std::unique_ptr<ScheduleBundle> &Bundle) {
-             const TreeEntry *TE = Bundle->getTreeEntry();
-             if (!IsTrimmed(TE))
-               return false;
-             for (ScheduleEntity *SE : Bundle->getBundle())
-               if (ScheduleData *SD = BS->getScheduleData(SE->getInst()))
-                 ClearedSDs.insert(SD);
-             BS->cancelScheduling(*Bundle);
-             return true;
-           });
+  erase_if(BS->ScheduledBundlesList, [&](ScheduleBundle *Bundle) {
+    const TreeEntry *TE = Bundle->getTreeEntry();
+    if (!IsTrimmed(TE))
+      return false;
+    for (ScheduleEntity *SE : Bundle->getBundle())
+      if (ScheduleData *SD = BS->getScheduleData(SE->getInst()))
+        ClearedSDs.insert(SD);
+    BS->cancelScheduling(*Bundle);
+    BlockScheduling::destroyBundle(Bundle);
+    return true;
+  });
   if (BS->ScheduledBundlesList.size() != NumBundles) {
     // Need to schedule all the instructions with the calculated dependencies,
     // not only the users of the remaining bundles, otherwise they are moved
