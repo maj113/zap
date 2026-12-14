@@ -59,7 +59,12 @@ template <typename... Ts> class format_object {
   template <std::size_t... Is>
   int snprint_tuple(char *Buffer, unsigned BufferSize,
                     std::index_sequence<Is...>) const {
-    return formatToBuffer(Buffer, BufferSize, Fmt, std::get<Is>(Vals)...);
+    // Without arguments the string is text (createStringError's plain
+    // message): no conversion may read an argument that is not there.
+    if constexpr (sizeof...(Is) == 0)
+      return formatToBuffer(Buffer, BufferSize, "%s", Fmt);
+    else
+      return formatToBuffer(Buffer, BufferSize, Fmt, std::get<Is>(Vals)...);
   }
 
 public:
