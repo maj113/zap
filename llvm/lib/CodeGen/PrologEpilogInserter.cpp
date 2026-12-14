@@ -60,7 +60,6 @@
 #include <cstdint>
 #include <limits>
 #include <utility>
-#include <vector>
 
 using namespace llvm;
 
@@ -360,7 +359,7 @@ void PEIImpl::calculateCallFrameInfo(MachineFunction &MF) {
   // (Re-)Compute the MaxCallFrameSize.
   [[maybe_unused]] uint64_t MaxCFSIn =
       MFI.isMaxCallFrameSizeComputed() ? MFI.getMaxCallFrameSize() : UINT64_MAX;
-  std::vector<MachineBasicBlock::iterator> FrameSDOps;
+  SmallVector<MachineBasicBlock::iterator, 8> FrameSDOps;
   MFI.computeMaxCallFrameSize(MF, &FrameSDOps);
   assert(MFI.getMaxCallFrameSize() <= MaxCFSIn &&
          "Recomputing MaxCFS gave a larger value.");

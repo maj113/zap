@@ -20,7 +20,6 @@
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/Compiler.h"
 #include <cassert>
-#include <vector>
 
 namespace llvm {
 class raw_ostream;
@@ -665,7 +664,7 @@ public:
   /// inserted into it.
   LLVM_ABI void computeMaxCallFrameSize(
       MachineFunction &MF,
-      std::vector<MachineBasicBlock::iterator> *FrameSDOps = nullptr);
+      SmallVectorImpl<MachineBasicBlock::iterator> *FrameSDOps = nullptr);
 
   /// Return the maximum size of a call frame that must be
   /// allocated for an outgoing function call.  This is only available if

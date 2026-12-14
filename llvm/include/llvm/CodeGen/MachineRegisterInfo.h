@@ -152,7 +152,7 @@ private:
   /// Live in values are typically arguments in registers.  LiveIn values are
   /// allowed to have virtual registers associated with them, stored in the
   /// second element.
-  std::vector<std::pair<MCRegister, Register>> LiveIns;
+  SmallVector<std::pair<MCRegister, Register>, 0> LiveIns;
 
 public:
   LLVM_ABI explicit MachineRegisterInfo(MachineFunction *MF);
@@ -989,8 +989,7 @@ public:
 
   // Iteration support for the live-ins set.  It's kept in sorted order
   // by register number.
-  using livein_iterator =
-      std::vector<std::pair<MCRegister,Register>>::const_iterator;
+  using livein_iterator = const std::pair<MCRegister, Register> *;
   livein_iterator livein_begin() const { return LiveIns.begin(); }
   livein_iterator livein_end()   const { return LiveIns.end(); }
   bool            livein_empty() const { return LiveIns.empty(); }

@@ -54,7 +54,6 @@
 #include <limits>
 #include <tuple>
 #include <utility>
-#include <vector>
 
 using namespace llvm;
 
@@ -103,7 +102,7 @@ class RegisterCoalescer : private LiveRangeEdit::Delegate {
   /// ordered-by-slot-index set of DBG_VALUEs, to help quick
   /// identification of whether coalescing may change location validity.
   using DbgValueLoc = std::pair<SlotIndex, MachineInstr *>;
-  DenseMap<Register, std::vector<DbgValueLoc>> DbgVRegToValues;
+  DenseMap<Register, SmallVector<DbgValueLoc, 0>> DbgVRegToValues;
 
   /// A LaneMask to remember on which subregister live ranges we need to call
   /// shrinkToUses() later.
@@ -4244,7 +4243,7 @@ void RegisterCoalescer::joinAllIntervals() {
   LLVM_DEBUG(dbgs() << "********** JOINING INTERVALS ***********\n");
   assert(WorkList.empty() && LocalWorkList.empty() && "Old data still around.");
 
-  std::vector<MBBPriorityInfo> MBBs;
+  SmallVector<MBBPriorityInfo, 0> MBBs;
   MBBs.reserve(MF->size());
   for (MachineBasicBlock &MBB : *MF) {
     MBBs.push_back(MBBPriorityInfo(&MBB, Loops->getLoopDepth(&MBB),
