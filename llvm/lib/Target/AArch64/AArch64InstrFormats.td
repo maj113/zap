@@ -144,15 +144,6 @@ def extract_high_v4i32 :
 def extract_high_v2i64 :
     ComplexPattern<v1i64, 1, "SelectExtractHigh", [extract_subvector, bitconvert]>;
 
-def gi_extract_high_v16i8 :
-  GIComplexOperandMatcher<v8s8, "selectExtractHigh">,
-  GIComplexPatternEquiv<extract_high_v16i8>;
-def gi_extract_high_v8i16 :
-  GIComplexOperandMatcher<v4s16, "selectExtractHigh">,
-  GIComplexPatternEquiv<extract_high_v8i16>;
-def gi_extract_high_v4i32 :
-  GIComplexOperandMatcher<v2s32, "selectExtractHigh">,
-  GIComplexPatternEquiv<extract_high_v4i32>;
 
 def extract_high_v8f16 :
     ComplexPattern<v4f16, 1, "SelectExtractHigh", [extract_subvector, bitconvert]>;
@@ -163,15 +154,6 @@ def extract_high_v4f32 :
 def extract_high_v2f64 :
     ComplexPattern<v1f64, 1, "SelectExtractHigh", [extract_subvector, bitconvert]>;
 
-def gi_extract_high_v8f16 :
-  GIComplexOperandMatcher<v4s16, "selectExtractHigh">,
-  GIComplexPatternEquiv<extract_high_v8f16>;
-def gi_extract_high_v8bf16 :
-  GIComplexOperandMatcher<v4s16, "selectExtractHigh">,
-  GIComplexPatternEquiv<extract_high_v8bf16>;
-def gi_extract_high_v4f32 :
-  GIComplexOperandMatcher<v2s32, "selectExtractHigh">,
-  GIComplexPatternEquiv<extract_high_v4f32>;
 
 def extract_high_dup_v8i16 :
    BinOpFrag<(extract_subvector (v8i16 (AArch64duplane16 (v8i16 node:$LHS), node:$RHS)), (i64 4))>;
@@ -210,7 +192,7 @@ def scalar_to_vector_v4f32 : PatFrags<(ops node:$src),
                           [(scalar_to_vector node:$src),
                            (bitconvert (v4f32 (scalar_to_vector (f32 (bitconvert node:$src)))))]>;
 
-// Match either a scalar_to_vector (from SDAG) or a vector_insert of undef (from GISel)
+// Match either a scalar_to_vector or a vector_insert of undef.
 def vec_ins_or_scal_vec : PatFrags<(ops node:$src),
                           [(vector_insert undef, node:$src, (i64 0)),
                            (scalar_to_vector node:$src)]>;
@@ -1048,10 +1030,6 @@ def logical_imm64_XFORM : SDNodeXForm<imm, [{
   return CurDAG->getTargetConstant(enc, SDLoc(N), MVT::i32);
 }]>;
 
-def gi_logical_imm32_XFORM : GICustomOperandRenderer<"renderLogicalImm32">,
-  GISDNodeXFormEquiv<logical_imm32_XFORM>;
-def gi_logical_imm64_XFORM : GICustomOperandRenderer<"renderLogicalImm64">,
-  GISDNodeXFormEquiv<logical_imm64_XFORM>;
 
 let DiagnosticType = "LogicalSecondSource" in {
   def LogicalImm32Operand : AsmOperandClass {
@@ -1341,13 +1319,6 @@ class arith_shifted_reg<ValueType Ty, RegisterClass regclass, int width>
 def arith_shifted_reg32 : arith_shifted_reg<i32, GPR32, 32>;
 def arith_shifted_reg64 : arith_shifted_reg<i64, GPR64, 64>;
 
-def gi_arith_shifted_reg32 :
-  GIComplexOperandMatcher<s32, "selectArithShiftedRegister">,
-  GIComplexPatternEquiv<arith_shifted_reg32>;
-
-def gi_arith_shifted_reg64 :
-  GIComplexOperandMatcher<s64, "selectArithShiftedRegister">,
-  GIComplexPatternEquiv<arith_shifted_reg64>;
 
 // An arithmetic shifter operand:
 //  {7-6} - shift type: 00 = lsl, 01 = lsr, 10 = asr, 11 = ror
@@ -1374,13 +1345,6 @@ class logical_shifted_reg<ValueType Ty, RegisterClass regclass, Operand shiftop>
 def logical_shifted_reg32 : logical_shifted_reg<i32, GPR32, logical_shift32>;
 def logical_shifted_reg64 : logical_shifted_reg<i64, GPR64, logical_shift64>;
 
-def gi_logical_shifted_reg32 :
-  GIComplexOperandMatcher<s32, "selectLogicalShiftedRegister">,
-  GIComplexPatternEquiv<logical_shifted_reg32>;
-
-def gi_logical_shifted_reg64 :
-  GIComplexOperandMatcher<s64, "selectLogicalShiftedRegister">,
-  GIComplexPatternEquiv<logical_shifted_reg64>;
 
 // A logical vector shifter operand:
 //  {7-6} - shift type: 00 = lsl
@@ -1454,13 +1418,6 @@ def addsub_shifted_imm64 : addsub_shifted_imm<i64>;
 def addsub_shifted_imm32_neg : addsub_shifted_imm_neg<i32>;
 def addsub_shifted_imm64_neg : addsub_shifted_imm_neg<i64>;
 
-def gi_addsub_shifted_imm32 :
-    GIComplexOperandMatcher<s32, "selectArithImmed">,
-    GIComplexPatternEquiv<addsub_shifted_imm32>;
-
-def gi_addsub_shifted_imm64 :
-    GIComplexOperandMatcher<s64, "selectArithImmed">,
-    GIComplexPatternEquiv<addsub_shifted_imm64>;
 
 class neg_addsub_shifted_imm<ValueType Ty>
     : Operand<Ty>, ComplexPattern<Ty, 2, "SelectNegArithImmed", [imm]> {
@@ -1475,13 +1432,6 @@ class neg_addsub_shifted_imm<ValueType Ty>
 def neg_addsub_shifted_imm32 : neg_addsub_shifted_imm<i32>;
 def neg_addsub_shifted_imm64 : neg_addsub_shifted_imm<i64>;
 
-def gi_neg_addsub_shifted_imm32 :
-    GIComplexOperandMatcher<s32, "selectNegArithImmed">,
-    GIComplexPatternEquiv<neg_addsub_shifted_imm32>;
-
-def gi_neg_addsub_shifted_imm64 :
-    GIComplexOperandMatcher<s64, "selectNegArithImmed">,
-    GIComplexPatternEquiv<neg_addsub_shifted_imm64>;
 
 // An extend operand:
 //  {5-3} - extend type
@@ -1521,19 +1471,10 @@ class arith_extended_reg32to64<ValueType Ty> : Operand<Ty>,
 }
 
 def arith_extended_reg32_i32 : arith_extended_reg32<i32>;
-def gi_arith_extended_reg32_i32 :
-    GIComplexOperandMatcher<s32, "selectArithExtendedRegister">,
-    GIComplexPatternEquiv<arith_extended_reg32_i32>;
 
 def arith_extended_reg32_i64 : arith_extended_reg32<i64>;
-def gi_arith_extended_reg32_i64 :
-    GIComplexOperandMatcher<s64, "selectArithExtendedRegister">,
-    GIComplexPatternEquiv<arith_extended_reg32_i64>;
 
 def arith_extended_reg32to64_i64 : arith_extended_reg32to64<i64>;
-def gi_arith_extended_reg32to64_i64 :
-    GIComplexOperandMatcher<s64, "selectArithExtendedRegister">,
-    GIComplexPatternEquiv<arith_extended_reg32to64_i64>;
 
 def arith_uxtx : ComplexPattern<i64, 2, "SelectArithUXTXRegister", []>;
 
@@ -1629,15 +1570,6 @@ def fpimm_two : FPImmLeaf<fAny, [{
   return Imm.isExactlyValue(+2.0);
 }]>;
 
-def gi_fpimm16 : GICustomOperandRenderer<"renderFPImm16">,
-  GISDNodeXFormEquiv<fpimm16XForm>;
-def gi_fpimm32 : GICustomOperandRenderer<"renderFPImm32">,
-  GISDNodeXFormEquiv<fpimm32XForm>;
-def gi_fpimm64 : GICustomOperandRenderer<"renderFPImm64">,
-  GISDNodeXFormEquiv<fpimm64XForm>;
-def gi_fpimm32SIMDModImmType4 :
-    GICustomOperandRenderer<"renderFPImm32SIMDModImmType4">,
-  GISDNodeXFormEquiv<fpimm32SIMDModImmType4XForm>;
 
 // Vector lane operands
 class AsmVectorIndex<int Min, int Max, string NamePrefix=""> : AsmOperandClass {
@@ -2691,11 +2623,7 @@ class BaseShift<bit size, bits<2> shift_type, RegisterClass regtype, string asm,
 // AArch64 shift instructions only use the low 5 bits (i32) or 6 bits (i64),
 // so AND masks that exactly cover a narrow type are redundant.
 def shiftMask32 : ComplexPattern<i32, 1, "SelectShiftMask<32>", [], [], 0>;
-def gi_shift_mask32 : GIComplexOperandMatcher<s32, "selectShiftMask<32>">,
-                      GIComplexPatternEquiv<shiftMask32>;
 def shiftMask64 : ComplexPattern<i64, 1, "SelectShiftMask<64>", [], [], 0>;
-def gi_shift_mask64 : GIComplexOperandMatcher<s64, "selectShiftMask<64>">,
-                      GIComplexPatternEquiv<shiftMask64>;
 
 // A 32-bit shift reads only the low 5 bits of its amount, so the same masking
 // applies when that amount is held in an i64 register (e.g. a narrow shift
@@ -3745,21 +3673,6 @@ def am_indexed16_6b : ComplexPattern<iPTR, 2, "SelectAddrModeIndexedUImm<2,63>",
 def am_indexed32_6b : ComplexPattern<iPTR, 2, "SelectAddrModeIndexedUImm<4,63>", []>;
 def am_indexed64_6b : ComplexPattern<iPTR, 2, "SelectAddrModeIndexedUImm<8,63>", []>;
 
-def gi_am_indexed8 :
-    GIComplexOperandMatcher<s64, "selectAddrModeIndexed<8>">,
-    GIComplexPatternEquiv<am_indexed8>;
-def gi_am_indexed16 :
-    GIComplexOperandMatcher<s64, "selectAddrModeIndexed<16>">,
-    GIComplexPatternEquiv<am_indexed16>;
-def gi_am_indexed32 :
-    GIComplexOperandMatcher<s64, "selectAddrModeIndexed<32>">,
-    GIComplexPatternEquiv<am_indexed32>;
-def gi_am_indexed64 :
-    GIComplexOperandMatcher<s64, "selectAddrModeIndexed<64>">,
-    GIComplexPatternEquiv<am_indexed64>;
-def gi_am_indexed128 :
-    GIComplexOperandMatcher<s64, "selectAddrModeIndexed<128>">,
-    GIComplexPatternEquiv<am_indexed128>;
 
 class UImm12OffsetOperand<int Scale> : AsmOperandClass {
   let Name = "UImm12Offset" # Scale;
@@ -3921,21 +3834,6 @@ def ro_Xindexed32 : ComplexPattern<iPTR, 4, "SelectAddrModeXRO<32>", []>;
 def ro_Xindexed64 : ComplexPattern<iPTR, 4, "SelectAddrModeXRO<64>", []>;
 def ro_Xindexed128 : ComplexPattern<iPTR, 4, "SelectAddrModeXRO<128>", []>;
 
-def gi_ro_Xindexed8 :
-    GIComplexOperandMatcher<s64, "selectAddrModeXRO<8>">,
-    GIComplexPatternEquiv<ro_Xindexed8>;
-def gi_ro_Xindexed16 :
-    GIComplexOperandMatcher<s64, "selectAddrModeXRO<16>">,
-    GIComplexPatternEquiv<ro_Xindexed16>;
-def gi_ro_Xindexed32 :
-    GIComplexOperandMatcher<s64, "selectAddrModeXRO<32>">,
-    GIComplexPatternEquiv<ro_Xindexed32>;
-def gi_ro_Xindexed64 :
-    GIComplexOperandMatcher<s64, "selectAddrModeXRO<64>">,
-    GIComplexPatternEquiv<ro_Xindexed64>;
-def gi_ro_Xindexed128 :
-    GIComplexOperandMatcher<s64, "selectAddrModeXRO<128>">,
-    GIComplexPatternEquiv<ro_Xindexed128>;
 
 def ro_Windexed8 : ComplexPattern<iPTR, 4, "SelectAddrModeWRO<8>", []>;
 def ro_Windexed16 : ComplexPattern<iPTR, 4, "SelectAddrModeWRO<16>", []>;
@@ -3943,21 +3841,6 @@ def ro_Windexed32 : ComplexPattern<iPTR, 4, "SelectAddrModeWRO<32>", []>;
 def ro_Windexed64 : ComplexPattern<iPTR, 4, "SelectAddrModeWRO<64>", []>;
 def ro_Windexed128 : ComplexPattern<iPTR, 4, "SelectAddrModeWRO<128>", []>;
 
-def gi_ro_Windexed8 :
-    GIComplexOperandMatcher<s64, "selectAddrModeWRO<8>">,
-    GIComplexPatternEquiv<ro_Windexed8>;
-def gi_ro_Windexed16 :
-    GIComplexOperandMatcher<s64, "selectAddrModeWRO<16>">,
-    GIComplexPatternEquiv<ro_Windexed16>;
-def gi_ro_Windexed32 :
-    GIComplexOperandMatcher<s64, "selectAddrModeWRO<32>">,
-    GIComplexPatternEquiv<ro_Windexed32>;
-def gi_ro_Windexed64 :
-    GIComplexOperandMatcher<s64, "selectAddrModeWRO<64>">,
-    GIComplexPatternEquiv<ro_Windexed64>;
-def gi_ro_Windexed128 :
-    GIComplexOperandMatcher<s64, "selectAddrModeWRO<128>">,
-    GIComplexPatternEquiv<ro_Windexed128>;
 
 class MemExtendOperand<string Reg, int Width> : AsmOperandClass {
   let Name = "Mem" # Reg # "Extend" # Width;
@@ -4449,21 +4332,6 @@ def am_unscaled32 : ComplexPattern<iPTR, 2, "SelectAddrModeUnscaled32", []>;
 def am_unscaled64 : ComplexPattern<iPTR, 2, "SelectAddrModeUnscaled64", []>;
 def am_unscaled128 :ComplexPattern<iPTR, 2, "SelectAddrModeUnscaled128", []>;
 
-def gi_am_unscaled8 :
-    GIComplexOperandMatcher<s64, "selectAddrModeUnscaled8">,
-    GIComplexPatternEquiv<am_unscaled8>;
-def gi_am_unscaled16 :
-    GIComplexOperandMatcher<s64, "selectAddrModeUnscaled16">,
-    GIComplexPatternEquiv<am_unscaled16>;
-def gi_am_unscaled32 :
-    GIComplexOperandMatcher<s64, "selectAddrModeUnscaled32">,
-    GIComplexPatternEquiv<am_unscaled32>;
-def gi_am_unscaled64 :
-    GIComplexOperandMatcher<s64, "selectAddrModeUnscaled64">,
-    GIComplexPatternEquiv<am_unscaled64>;
-def gi_am_unscaled128 :
-    GIComplexOperandMatcher<s64, "selectAddrModeUnscaled128">,
-    GIComplexPatternEquiv<am_unscaled128>;
 
 
 class BaseLoadStoreUnscale<bits<2> sz, bit V, bits<2> opc, dag oops, dag iops,

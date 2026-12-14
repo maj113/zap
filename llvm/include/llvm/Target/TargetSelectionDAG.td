@@ -1042,9 +1042,6 @@ class SDNodeXForm<SDNode opc, code xformFunction> {
   //
   // It should `return` an `SDValue` for the transformation result.
   code XFormFunction = xformFunction;
-
-  // The GlobalISel equivalent is defined using a `GICustomOperandRenderer` and
-  // a `GISDNodeXFormEquiv`.
 }
 
 // The default transform does not change the matched node.
@@ -1114,22 +1111,7 @@ class PatFrags<dag ops, list<dag> frags, code pred = [{}],
   // This should `return` a `bool` for whether the predicate matches or not.
   code PredicateCode = pred;
 
-  // The equivalent of `PredicateCode` for GlobalISel.
-  //
-  // The following variables are in scope:
-  // - `const MachineInstr &MI` representing the instruction being checked.
-  // - `const MachineFunction &MF` the current function.
-  // - `const MachineRegisterInfo &MRI` for the current function.
-  // - `const <target>InstructionSelector *this` representing the target's
-  //   `InstructionSelector` instance.
-  // - `const MatcherState &State`
-  // - `std::array<const MachineOperand *, _> Operands`
-  //
-  // This should `return` a `bool` for whether the predicate matches or not.
-  code GISelPredicateCode = [{}];
-
-  // Specific C++ Checks for Immediate Values. This code is shared between
-  // SDISel and GlobalISel. See `ImmLeaf` below.
+  // Specific C++ Checks for Immediate Values. See `ImmLeaf` below.
   //
   // The following variables are in scope:
   // - `Imm` representing the value of the immediate. The type of `Imm` depends
@@ -1161,8 +1143,7 @@ class PatFrags<dag ops, list<dag> frags, code pred = [{}],
   // when re-associated / commuted variants of the fragment are matched.
   bit PredicateCodeUsesOperands = false;
 
-  // Define a few pre-packaged predicates. This helps GlobalISel import
-  // existing rules from SelectionDAG for many common cases.
+  // Define a few pre-packaged predicates for many common cases.
   // They will be tested prior to the code in pred and must not be used in
   // ImmLeaf and its subclasses.
 
@@ -1231,12 +1212,6 @@ class PatFrags<dag ops, list<dag> frags, code pred = [{}],
   ValueType ScalarMemoryVT = ?;
 }
 
-// Patterns and PatFrags can also subclass GISelFlags to set flags that affect
-// how GlobalISel behaves when matching them.
-class GISelFlags {
-  bit GIIgnoreCopies = ?;
-}
-
 // PatFrag - A version of PatFrags matching only a single fragment.
 class PatFrag<dag ops, dag frag, code pred = [{}],
               SDNodeXForm xform = NOOP_SDNodeXForm>
@@ -1251,23 +1226,7 @@ class OutPatFrag<dag ops, dag frag>
 // PatLeaf's are pattern fragments that have no operands.  This is just a helper
 // to define immediates and other common things concisely.
 class PatLeaf<dag frag, code pred = [{}], SDNodeXForm xform = NOOP_SDNodeXForm>
-  : PatFrag<(ops), frag, pred, xform> {
-
-  // The equivalent of `PredicateCode` for GlobalISel. Unlike with `PatFrag`,
-  // this is examining a `MachineOperand` rather than a `MachineInstruction`.
-  //
-  // The following variables are in scope:
-  // - `const MachineOperand &MO` representing the Operand being checked.
-  // - `const MachineFunction &MF` the current function.
-  // - `const MachineRegisterInfo &MRI` for the current function.
-  // - `const <target>InstructionSelector *this` representing the target's
-  //   `InstructionSelector` instance.
-  // - `const MatcherState &State`
-  // - `std::array<const MachineOperand *, _> Operands`
-  //
-  // This should `return` a `bool` for whether the predicate matches or not.
-  code GISelLeafPredicateCode = ?;
-}
+  : PatFrag<(ops), frag, pred, xform>;
 
 
 // ImmLeaf is a pattern fragment for immediates that match a constraint.  The
@@ -1278,7 +1237,7 @@ class PatLeaf<dag frag, code pred = [{}], SDNodeXForm xform = NOOP_SDNodeXForm>
 //
 // this is a more convenient form to match 'imm' nodes in than PatLeaf and also
 // is preferred over using PatLeaf because it allows the code generator to
-// reason more about the constraint, and port the constraint to GlobalISel.
+// reason more about the constraint.
 //
 // If FastIsel should ignore all instructions that have an operand of this type,
 // the FastIselShouldIgnore flag can be set.  This is an optimization to reduce
@@ -1330,8 +1289,7 @@ def FPNoSaturation : TImmLeaf<i32, [{ return Imm == 0; }]>;
 //
 // Note that FastISel does not currently understand IntImmLeaf and will not
 // generate code for rules that make use of it. As such, it does not make sense
-// to replace ImmLeaf with IntImmLeaf. However, replacing PatLeaf with an
-// IntImmLeaf will allow GlobalISel to import the rule.
+// to replace ImmLeaf with IntImmLeaf.
 class IntImmLeaf<ValueType vt, code pred, SDNodeXForm xform = NOOP_SDNodeXForm>
     : ImmLeaf<vt, pred, xform> {
   let IsAPInt = true;
@@ -1366,11 +1324,7 @@ def immAllZerosV : SDPatternOperator; // ISD::isConstantSplatVectorAllZeros
 // A node that carries the contract fast-math flag
 class ContractablePatFrag<dag ops, dag frag> : PatFrag<ops, frag, [{
   return N->getFlags().hasAllowContract();
-}]> {
-  let GISelPredicateCode = [{
-    return MI.getFlag(MachineInstr::FmContract);
-  }];
-}
+}]>;
 
 // An 'fmul' node the target may contract
 def fmul_contract : ContractablePatFrag<(ops node:$a, node:$b),
@@ -1392,11 +1346,7 @@ def or_disjoint : PatFrag<(ops node:$lhs, node:$rhs),
                           (or node:$lhs, node:$rhs), [{
   return N->getFlags().hasDisjoint() ||
          CurDAG->haveNoCommonBitsSet(N->getOperand(0), N->getOperand(1));
-}]> {
-  let GISelPredicateCode = [{
-    return MI.getFlag(MachineInstr::Disjoint);
-  }];
-}
+}]>;
 
 def add_like : PatFrags<(ops node:$lhs, node:$rhs),
                         [(add node:$lhs, node:$rhs),
@@ -1419,11 +1369,7 @@ def sext_like : PatFrags<(ops node:$src),
 
 def ffloor_nnan : PatFrag<(ops node:$src), (ffloor node:$src), [{
   return N->getFlags().hasNoNaNs();
-}]> {
-  let GISelPredicateCode = [{
-    return MI.getFlag(MachineInstr::FmNoNans);
-  }];
-}
+}]>;
 
 // null_frag - The null pattern operator is used in multiclass instantiations
 // which accept an SDPatternOperator for use in matching patterns for internal
@@ -2521,7 +2467,6 @@ class Pattern<dag patternToMatch, list<dag> resultInstrs> {
   list<dag>       ResultInstrs    = resultInstrs;
   list<Predicate> Predicates      = [];  // See class Instruction in Target.td.
   int             AddedComplexity = 0;   // See class Instruction in Target.td.
-  bit           GISelShouldIgnore = 0;
 }
 
 // Pat - A simple (but common) form of a pattern, which produces a simple result
@@ -2578,7 +2523,4 @@ class ComplexPattern<ValueType ty, int numops, string fn,
   // Set this to true if SelectFunc wants an additional argument
   // that is the parent of the matched node.
   bit WantsParent = false;
-
-  // The GlobalISel equivalent is defined using a `GIComplexOperandMatcher` and
-  // a `GIComplexPatternEquiv`.
 }

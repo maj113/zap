@@ -137,11 +137,6 @@ public:
     return Opc <= TargetOpcode::GENERIC_OP_END;
   }
 
-  static bool isGenericAtomicRMWOpcode(unsigned Opc) {
-    return Opc >= TargetOpcode::GENERIC_ATOMICRMW_OP_START &&
-           Opc <= TargetOpcode::GENERIC_ATOMICRMW_OP_END;
-  }
-
   /// \returns the subtarget appropriate RegClassID for \p OpInfo
   ///
   /// Note this shadows a version of getOpRegClassID in MCInstrInfo which takes
@@ -1882,14 +1877,6 @@ public:
   /// \p MIs belonging to VReg-less functions.
   virtual std::optional<ParamLoadedValue>
   describeLoadedValue(const MachineInstr &MI, Register Reg) const;
-
-  /// Given the generic extension instruction \p ExtMI, returns true if this
-  /// extension is a likely candidate for being folded into an another
-  /// instruction.
-  virtual bool isExtendLikelyToBeFolded(MachineInstr &ExtMI,
-                                        MachineRegisterInfo &MRI) const {
-    return false;
-  }
 
   /// Return MIR formatter to format/parse MIR operands.  Target can override
   /// this virtual function and return target specific MIR formatter.

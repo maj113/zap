@@ -893,11 +893,6 @@ TreePredicateFn::TreePredicateFn(TreePattern *N) : PatFragRec(N) {
   assert(
       (!hasPredCode() || !hasImmCode()) &&
       ".td file corrupt: can't have a node predicate *and* an imm predicate");
-
-  if (hasGISelPredicateCode() && hasGISelLeafPredicateCode())
-    PrintFatalError(getOrigPatFragRecord()->getRecord()->getLoc(),
-                    ".td file corrupt: can't have GISelPredicateCode *and* "
-                    "GISelLeafPredicateCode");
 }
 
 bool TreePredicateFn::hasPredCode() const {
@@ -1304,18 +1299,6 @@ const Record *TreePredicateFn::getScalarMemoryVT() const {
   if (R->isValueUnset("ScalarMemoryVT"))
     return nullptr;
   return R->getValueAsDef("ScalarMemoryVT");
-}
-
-bool TreePredicateFn::hasGISelPredicateCode() const {
-  return !PatFragRec->getRecord()
-              ->getValueAsString("GISelPredicateCode")
-              .empty();
-}
-
-bool TreePredicateFn::hasGISelLeafPredicateCode() const {
-  return PatFragRec->getRecord()
-      ->getValueAsOptionalString("GISelLeafPredicateCode")
-      .has_value();
 }
 
 StringRef TreePredicateFn::getImmType() const {
@@ -2104,7 +2087,6 @@ TreePatternNodePtr TreePatternNode::clone() const {
   New->setNamesAsPredicateArg(getNamesAsPredicateArg());
   New->Types = Types;
   New->setPredicateCalls(getPredicateCalls());
-  New->setGISelFlagsRecord(getGISelFlagsRecord());
   New->setTransformFn(getTransformFn());
   return New;
 }
@@ -2207,7 +2189,6 @@ void TreePatternNode::InlinePatternFragments(
       R->setName(getName());
       R->setNamesAsPredicateArg(getNamesAsPredicateArg());
       R->setPredicateCalls(getPredicateCalls());
-      R->setGISelFlagsRecord(getGISelFlagsRecord());
       R->setTransformFn(getTransformFn());
       for (unsigned i = 0, e = getNumTypes(); i != e; ++i)
         R->setType(i, getExtType(i));
@@ -2276,9 +2257,6 @@ void TreePatternNode::InlinePatternFragments(
     FragTree->setName(getName());
     for (unsigned i = 0, e = FragTree->getNumTypes(); i != e; ++i)
       FragTree->UpdateNodeType(i, getExtType(i), TP);
-
-    if (Op->isSubClassOf("GISelFlags"))
-      FragTree->setGISelFlagsRecord(Op);
 
     // Transfer in the old predicates.
     for (const TreePredicateCall &Pred : getPredicateCalls())
@@ -4383,7 +4361,7 @@ static TreePatternNodePtr PromoteXForms(TreePatternNodePtr N) {
 
 void CodeGenDAGPatterns::ParseOnePattern(
     const Record *TheDef, TreePattern &Pattern, TreePattern &Result,
-    ArrayRef<const Record *> InstImpResults, bool ShouldIgnore) {
+    ArrayRef<const Record *> InstImpResults) {
   // Inline pattern fragments and expand multiple alternatives.
   Pattern.InlinePatternFragments();
   Result.InlinePatternFragments();
@@ -4467,7 +4445,7 @@ void CodeGenDAGPatterns::ParseOnePattern(
         AddPatternToMatch(&Pattern,
                           PatternToMatch(TheDef, Preds, T, Temp.getOnlyTree(),
                                          InstImpResults, Complexity,
-                                         TheDef->getID(), ShouldIgnore));
+                                         TheDef->getID()));
     }
   } else {
     // Show a message about a dropped pattern with some info to make it
@@ -4510,8 +4488,7 @@ void CodeGenDAGPatterns::ParsePatterns() {
       FindPatternInputsAndOutputs(Pattern, Pattern.getTree(j), InstInputs,
                                   InstResults, InstImpResults);
 
-    ParseOnePattern(CurPattern, Pattern, Result, InstImpResults,
-                    CurPattern->getValueAsBit("GISelShouldIgnore"));
+    ParseOnePattern(CurPattern, Pattern, Result, InstImpResults);
   }
 }
 
@@ -4590,7 +4567,6 @@ static void CombineChildVariants(
     R->setName(Orig->getName());
     R->setNamesAsPredicateArg(Orig->getNamesAsPredicateArg());
     R->setPredicateCalls(Orig->getPredicateCalls());
-    R->setGISelFlagsRecord(Orig->getGISelFlagsRecord());
     R->setTransformFn(Orig->getTransformFn());
     for (unsigned i = 0, e = Orig->getNumTypes(); i != e; ++i)
       R->setType(i, Orig->getExtType(i));
@@ -4842,8 +4818,7 @@ void CodeGenDAGPatterns::GenerateVariants() {
           PatternsToMatch[i].getSrcRecord(), PatternsToMatch[i].getPredicates(),
           Variant, PatternsToMatch[i].getDstPatternShared(),
           PatternsToMatch[i].getDstRegs(),
-          PatternsToMatch[i].getAddedComplexity(), getNewUID(),
-          PatternsToMatch[i].getGISelShouldIgnore());
+          PatternsToMatch[i].getAddedComplexity(), getNewUID());
     }
 
     LLVM_DEBUG(dbgs() << "\n");

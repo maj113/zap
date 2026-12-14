@@ -14,7 +14,6 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/Hashing.h"
 #include "llvm/ADT/STLExtras.h"
-#include "llvm/ADT/SmallBitVector.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/MemoryLocation.h"
@@ -33,7 +32,6 @@
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/CodeGenTypes/LowLevelType.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DebugInfoMetadata.h"
 #include "llvm/IR/DebugLoc.h"
@@ -1581,31 +1579,6 @@ bool MachineInstr::hasComplexRegisterTies() const {
   return false;
 }
 
-LLT MachineInstr::getTypeToPrint(unsigned OpIdx, SmallBitVector &PrintedTypes,
-                                 const MachineRegisterInfo &MRI) const {
-  const MachineOperand &Op = getOperand(OpIdx);
-  if (!Op.isReg())
-    return LLT{};
-
-  if (isVariadic() || OpIdx >= getNumExplicitOperands())
-    return MRI.getType(Op.getReg());
-
-  auto &OpInfo = getDesc().operands()[OpIdx];
-  if (!OpInfo.isGenericType())
-    return MRI.getType(Op.getReg());
-
-  // The MIR parser requires a type on every generic register definition.
-  if (PrintedTypes[OpInfo.getGenericTypeIndex()] && !Op.isDef())
-    return LLT{};
-
-  LLT TypeToPrint = MRI.getType(Op.getReg());
-  // Don't mark the type index printed if it wasn't actually printed: maybe
-  // another operand with the same type index has an actual type attached:
-  if (TypeToPrint.isValid())
-    PrintedTypes.set(OpInfo.getGenericTypeIndex());
-  return TypeToPrint;
-}
-
 #if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
 LLVM_DUMP_METHOD void MachineInstr::dump() const {
   dbgs() << "  ";
@@ -1673,7 +1646,6 @@ void MachineInstr::print(raw_ostream &OS, ModuleSlotTracker &MST,
   if (isCFIInstruction())
     assert(getNumOperands() == 1 && "Expected 1 operand in CFI instruction");
 
-  SmallBitVector PrintedTypes(8);
   bool ShouldPrintRegisterTies = IsStandalone || hasComplexRegisterTies();
   auto GetTiedOperandIdx = [&](unsigned OpIdx) {
     if (!ShouldPrintRegisterTies)
@@ -1695,9 +1667,8 @@ void MachineInstr::print(raw_ostream &OS, ModuleSlotTracker &MST,
     if (StartOp != 0)
       OS << ", ";
 
-    LLT TypeToPrint = MRI ? getTypeToPrint(StartOp, PrintedTypes, *MRI) : LLT{};
     // tied operands are not printed for defs.
-    MO.print(OS, MST, TypeToPrint, StartOp, /*PrintDef=*/false, IsStandalone,
+    MO.print(OS, MST, StartOp, /*PrintDef=*/false, IsStandalone,
              /*ShouldPrintRegisterTies=*/false, /*TiedOperandIdx=*/0, TRI);
     ++StartOp;
   }
@@ -1768,9 +1739,8 @@ void MachineInstr::print(raw_ostream &OS, ModuleSlotTracker &MST,
     // Print asm string.
     OS << " ";
     const unsigned OpIdx = InlineAsm::MIOp_AsmString;
-    LLT TypeToPrint = MRI ? getTypeToPrint(OpIdx, PrintedTypes, *MRI) : LLT{};
     unsigned TiedOperandIdx = GetTiedOperandIdx(OpIdx);
-    getOperand(OpIdx).print(OS, MST, TypeToPrint, OpIdx, /*PrintDef=*/true,
+    getOperand(OpIdx).print(OS, MST, OpIdx, /*PrintDef=*/true,
                             IsStandalone, ShouldPrintRegisterTies,
                             TiedOperandIdx, TRI);
 
@@ -1809,9 +1779,8 @@ void MachineInstr::print(raw_ostream &OS, ModuleSlotTracker &MST,
       if (DIV && !DIV->getName().empty())
         OS << "!\"" << DIV->getName() << '\"';
       else {
-        LLT TypeToPrint = MRI ? getTypeToPrint(i, PrintedTypes, *MRI) : LLT{};
         unsigned TiedOperandIdx = GetTiedOperandIdx(i);
-        MO.print(OS, MST, TypeToPrint, i, /*PrintDef=*/true, IsStandalone,
+        MO.print(OS, MST, i, /*PrintDef=*/true, IsStandalone,
                  ShouldPrintRegisterTies, TiedOperandIdx, TRI);
       }
     } else if (isDebugLabel() && MO.isMetadata()) {
@@ -1820,9 +1789,8 @@ void MachineInstr::print(raw_ostream &OS, ModuleSlotTracker &MST,
       if (DIL && !DIL->getName().empty())
         OS << "\"" << DIL->getName() << '\"';
       else {
-        LLT TypeToPrint = MRI ? getTypeToPrint(i, PrintedTypes, *MRI) : LLT{};
         unsigned TiedOperandIdx = GetTiedOperandIdx(i);
-        MO.print(OS, MST, TypeToPrint, i, /*PrintDef=*/true, IsStandalone,
+        MO.print(OS, MST, i, /*PrintDef=*/true, IsStandalone,
                  ShouldPrintRegisterTies, TiedOperandIdx, TRI);
       }
     } else if (i == AsmDescOp && MO.isImm()) {
@@ -1863,9 +1831,8 @@ void MachineInstr::print(raw_ostream &OS, ModuleSlotTracker &MST,
     } else if (MO.isImm() && isOperandSubregIdx(i)) {
       MachineOperand::printSubRegIdx(OS, MO.getImm(), TRI);
     } else {
-      LLT TypeToPrint = MRI ? getTypeToPrint(i, PrintedTypes, *MRI) : LLT{};
       unsigned TiedOperandIdx = GetTiedOperandIdx(i);
-      MO.print(OS, MST, TypeToPrint, i, /*PrintDef=*/true, IsStandalone,
+      MO.print(OS, MST, i, /*PrintDef=*/true, IsStandalone,
                ShouldPrintRegisterTies, TiedOperandIdx, TRI);
     }
   }

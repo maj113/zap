@@ -632,10 +632,6 @@ class Instruction : InstructionEncoding {
   // Added complexity passed onto matching pattern.
   int AddedComplexity  = 0;
 
-  // Indicates if this is a pre-isel opcode that should be
-  // legalized/regbankselected/selected.
-  bit isPreISelOpcode = false;
-
   // These bits capture information about the high-level semantics of the
   // instruction.
   bit isReturn     = false;     // Is this instruction a return instruction?
@@ -807,10 +803,6 @@ class Instruction : InstructionEncoding {
   /// ID, so that instruction that is defined earlier can be sorted earlier
   /// in the assembly matching table.
   bit HasPositionOrder = false;
-
-  // If set, GlobalISel match-table type checks for this instruction should
-  // ignore scalar int/float distinctions and match by size/shape only.
-  bit GISelMatchGenericTypes = 0;
 }
 
 /// Defines a Pat match between compressed and uncompressed instruction.
@@ -1064,12 +1056,6 @@ class RegisterOperand<RegisterClassLike regclass, string pm = "printOperand">
   AsmOperandClass ParserMatchClass;
 
   string OperandType = "OPERAND_REGISTER";
-
-  // When referenced in the result of a CodeGen pattern, GlobalISel will
-  // normally copy the matched operand to the result. When this is set, it will
-  // emit a special copy that will replace zero-immediates with the specified
-  // zero-register.
-  Register GIZeroRegister = ?;
 }
 
 /// RegisterByHwMode - Useful for InstAliases with a hardcoded register operand
@@ -1091,39 +1077,6 @@ def i64imm : Operand<i64>;
 
 def f32imm : Operand<f32>;
 def f64imm : Operand<f64>;
-}
-
-// Register operands for generic instructions don't have an MVT, but do have
-// constraints linking the operands (e.g. all operands of a G_ADD must
-// have the same LLT).
-class TypedOperand<string Ty> : Operand<untyped> {
-  let OperandType = Ty;
-  bit IsPointer = false;
-  bit IsImmediate = false;
-}
-
-def type0 : TypedOperand<"OPERAND_GENERIC_0">;
-def type1 : TypedOperand<"OPERAND_GENERIC_1">;
-def type2 : TypedOperand<"OPERAND_GENERIC_2">;
-def type3 : TypedOperand<"OPERAND_GENERIC_3">;
-def type4 : TypedOperand<"OPERAND_GENERIC_4">;
-def type5 : TypedOperand<"OPERAND_GENERIC_5">;
-
-let IsPointer = true in {
-  def ptype0 : TypedOperand<"OPERAND_GENERIC_0">;
-  def ptype1 : TypedOperand<"OPERAND_GENERIC_1">;
-  def ptype2 : TypedOperand<"OPERAND_GENERIC_2">;
-  def ptype3 : TypedOperand<"OPERAND_GENERIC_3">;
-  def ptype4 : TypedOperand<"OPERAND_GENERIC_4">;
-  def ptype5 : TypedOperand<"OPERAND_GENERIC_5">;
-}
-
-// untyped_imm is for operands where isImm() will be true. It currently has no
-// special behaviour and is only used for clarity.
-let IsImmediate = true in {
-  def untyped_imm_0 : TypedOperand<"OPERAND_GENERIC_IMM_0">;
-  def untyped_imm_1 : TypedOperand<"OPERAND_GENERIC_IMM_1">;
-  def untyped_imm_2 : TypedOperand<"OPERAND_GENERIC_IMM_2">;
 }
 
 /// zero_reg definition - Special node to stand for the zero register.
@@ -1680,9 +1633,6 @@ multiclass RemapAllTargetPseudoPointerOperands<
   }
 }
 
-// Generic opcodes used in GlobalISel.
-include "llvm/Target/GenericOpcodes.td"
-
 //===----------------------------------------------------------------------===//
 // AsmParser - This class can be implemented by targets that wish to implement
 // .s file parsing.
@@ -2034,21 +1984,6 @@ include "llvm/Target/TargetCallingConv.td"
 // Pull in the common support for DAG isel generation.
 //
 include "llvm/Target/TargetSelectionDAG.td"
-
-//===----------------------------------------------------------------------===//
-// Pull in the common support for Global ISel register bank info generation.
-//
-include "llvm/Target/GlobalISel/RegisterBank.td"
-
-//===----------------------------------------------------------------------===//
-// Pull in the common support for DAG isel generation.
-//
-include "llvm/Target/GlobalISel/Target.td"
-
-//===----------------------------------------------------------------------===//
-// Pull in the common support for the Global ISel DAG-based selector generation.
-//
-include "llvm/Target/GlobalISel/SelectionDAGCompat.td"
 
 //===----------------------------------------------------------------------===//
 // Pull in the common support for macro fusion.
