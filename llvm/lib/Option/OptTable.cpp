@@ -261,7 +261,7 @@ unsigned OptTable::findNearest(StringRef Option, std::string &NearestString,
 unsigned OptTable::internalFindNearest(
     StringRef Option, std::string &NearestString, unsigned MinimumLength,
     unsigned MaximumDistance,
-    std::function<bool(const Info &)> ExcludeOption) const {
+    function_ref<bool(const Info &)> ExcludeOption) const {
   // Consider each [option prefix + option name] pair as a candidate, finding
   // the closest match.
   unsigned BestDistance =
@@ -439,7 +439,7 @@ std::unique_ptr<Arg> OptTable::ParseOneArg(const ArgList &Args, unsigned &Index,
 
 std::unique_ptr<Arg> OptTable::internalParseOneArg(
     const ArgList &Args, unsigned &Index,
-    std::function<bool(const Option &)> ExcludeOption) const {
+    function_ref<bool(const Option &)> ExcludeOption) const {
   unsigned Prev = Index;
   StringRef Str = Args.getArgString(Index);
 
@@ -531,7 +531,7 @@ InputArgList OptTable::ParseArgs(ArrayRef<const char *> Args,
 InputArgList OptTable::internalParseArgs(
     ArrayRef<const char *> ArgArr, unsigned &MissingArgIndex,
     unsigned &MissingArgCount,
-    std::function<bool(const Option &)> ExcludeOption) const {
+    function_ref<bool(const Option &)> ExcludeOption) const {
   InputArgList Args(ArgArr.begin(), ArgArr.end());
 
   // FIXME: Handle '@' args (or at least error on them).
@@ -732,7 +732,7 @@ void OptTable::printHelp(raw_ostream &OS, const char *Usage, const char *Title,
 void OptTable::internalPrintHelp(
     raw_ostream &OS, const char *Usage, const char *Title, StringRef SubCommand,
     bool ShowHidden, bool ShowAllAliases,
-    std::function<bool(const Info &)> ExcludeOption,
+    function_ref<bool(const Info &)> ExcludeOption,
     Visibility VisibilityMask) const {
   OS << "OVERVIEW: " << Title << "\n\n";
 

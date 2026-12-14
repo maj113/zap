@@ -19,7 +19,6 @@
 #include "llvm/Support/StringSaver.h"
 #include <cassert>
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -404,7 +403,7 @@ private:
   unsigned
   internalFindNearest(StringRef Option, std::string &NearestString,
                       unsigned MinimumLength, unsigned MaximumDistance,
-                      std::function<bool(const Info &)> ExcludeOption) const;
+                      function_ref<bool(const Info &)> ExcludeOption) const;
 
 public:
   bool findExact(StringRef Option, std::string &ExactString,
@@ -441,7 +440,7 @@ public:
 private:
   std::unique_ptr<Arg>
   internalParseOneArg(const ArgList &Args, unsigned &Index,
-                      std::function<bool(const Option &)> ExcludeOption) const;
+                      function_ref<bool(const Option &)> ExcludeOption) const;
 
 public:
   /// Parse an list of arguments into an InputArgList.
@@ -472,7 +471,7 @@ private:
   InputArgList
   internalParseArgs(ArrayRef<const char *> Args, unsigned &MissingArgIndex,
                     unsigned &MissingArgCount,
-                    std::function<bool(const Option &)> ExcludeOption) const;
+                    function_ref<bool(const Option &)> ExcludeOption) const;
 
 public:
   /// Render the help text for an option table.
@@ -480,7 +479,7 @@ public:
   /// \param OS - The stream to write the help text to.
   /// \param Usage - USAGE: Usage
   /// \param Title - OVERVIEW: Title
-  /// \param VisibilityMask - Only in                 Visibility VisibilityMask,clude options with any of these
+  /// \param VisibilityMask - Only include options with any of these
   ///                         visibility flags set.
   /// \param ShowHidden     - If true, display options marked as HelpHidden
   /// \param ShowAllAliases - If true, display all options including aliases
@@ -500,7 +499,7 @@ private:
   void internalPrintHelp(raw_ostream &OS, const char *Usage, const char *Title,
                          StringRef SubCommand, bool ShowHidden,
                          bool ShowAllAliases,
-                         std::function<bool(const Info &)> ExcludeOption,
+                         function_ref<bool(const Info &)> ExcludeOption,
                          Visibility VisibilityMask) const;
 };
 
