@@ -65,7 +65,7 @@ class SymbolTableWriter {
   bool Is64Bit;
 
   // indexes we are going to write to .symtab_shndx.
-  std::vector<uint32_t> ShndxIndexes;
+  SmallVector<uint32_t, 0> ShndxIndexes;
 
   // The numbel of symbols written so far.
   unsigned NumWritten;
@@ -121,7 +121,7 @@ struct ELFWriter {
   unsigned SymbolTableIndex = ~0u;
 
   // Sections in the order they are to be output in the section table.
-  std::vector<MCSectionELF *> SectionTable;
+  SmallVector<MCSectionELF *, 0> SectionTable;
   unsigned addToSectionTable(MCSectionELF *Sec);
 
   // TargetObjectWriter wrappers.
@@ -484,8 +484,8 @@ void ELFWriter::computeSymbolTable(const RevGroupMapTy &RevGroupMap) {
   // The first entry is the undefined symbol entry.
   Writer.writeSymbol(0, 0, 0, 0, 0, 0, false);
 
-  std::vector<ELFSymbolData> LocalSymbolData;
-  std::vector<ELFSymbolData> ExternalSymbolData;
+  SmallVector<ELFSymbolData, 0> LocalSymbolData;
+  SmallVector<ELFSymbolData, 0> ExternalSymbolData;
   MutableArrayRef<std::pair<std::string, size_t>> FileNames =
       OWriter.getFileNames();
   for (const std::pair<std::string, size_t> &F : FileNames)
