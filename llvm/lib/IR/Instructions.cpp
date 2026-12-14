@@ -793,7 +793,7 @@ CallInst::CallInst(const CallInst &CI, AllocInfo AllocInfo)
 
 CallInst *CallInst::Create(CallInst *CI, ArrayRef<OperandBundleDef> OpB,
                            InsertPosition InsertPt) {
-  std::vector<Value *> Args(CI->arg_begin(), CI->arg_end());
+  SmallVector<Value *, 8> Args(CI->arg_begin(), CI->arg_end());
 
   auto *NewCI = CallInst::Create(CI->getFunctionType(), CI->getCalledOperand(),
                                  Args, OpB, CI->getName(), InsertPt);
@@ -867,7 +867,7 @@ InvokeInst::InvokeInst(const InvokeInst &II, AllocInfo AllocInfo)
 
 InvokeInst *InvokeInst::Create(InvokeInst *II, ArrayRef<OperandBundleDef> OpB,
                                InsertPosition InsertPt) {
-  std::vector<Value *> Args(II->arg_begin(), II->arg_end());
+  SmallVector<Value *, 8> Args(II->arg_begin(), II->arg_end());
 
   auto *NewII = InvokeInst::Create(
       II->getFunctionType(), II->getCalledOperand(), II->getNormalDest(),
@@ -948,7 +948,7 @@ CallBrInst::CallBrInst(const CallBrInst &CBI, AllocInfo AllocInfo)
 
 CallBrInst *CallBrInst::Create(CallBrInst *CBI, ArrayRef<OperandBundleDef> OpB,
                                InsertPosition InsertPt) {
-  std::vector<Value *> Args(CBI->arg_begin(), CBI->arg_end());
+  SmallVector<Value *, 8> Args(CBI->arg_begin(), CBI->arg_end());
 
   auto *NewCBI = CallBrInst::Create(
       CBI->getFunctionType(), CBI->getCalledOperand(), CBI->getDefaultDest(),

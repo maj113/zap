@@ -20,7 +20,6 @@
 #include "llvm/Analysis/DomTreeUpdater.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Transforms/Utils/PredicateInfo.h"
-#include <vector>
 
 namespace llvm {
 class Argument;
@@ -135,7 +134,7 @@ public:
   // block to the 'To' basic block is currently feasible.
   LLVM_ABI bool isEdgeFeasible(BasicBlock *From, BasicBlock *To) const;
 
-  LLVM_ABI std::vector<ValueLatticeElement>
+  LLVM_ABI SmallVector<ValueLatticeElement, 4>
   getStructLatticeValueFor(Value *V) const;
 
   LLVM_ABI void removeLatticeValueFor(Value *V);

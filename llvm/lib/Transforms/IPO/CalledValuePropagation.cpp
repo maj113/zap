@@ -57,14 +57,14 @@ public:
 
   CVPLatticeVal() = default;
   CVPLatticeVal(CVPLatticeStateTy LatticeState) : LatticeState(LatticeState) {}
-  CVPLatticeVal(std::vector<Function *> &&Functions)
+  CVPLatticeVal(SmallVector<Function *, 4> &&Functions)
       : LatticeState(FunctionSet), Functions(std::move(Functions)) {
     assert(llvm::is_sorted(this->Functions, Compare()));
   }
 
   /// Get a reference to the functions held by this lattice value. The number
   /// of functions will be zero for states other than FunctionSet.
-  const std::vector<Function *> &getFunctions() const {
+  const SmallVector<Function *, 4> &getFunctions() const {
     return Functions;
   }
 
@@ -90,7 +90,7 @@ private:
   /// uninteresting states (i.e., overdefined), CVPLatticeVal objects should be
   /// small and efficiently copyable.
   // FIXME: This could be a TinyPtrVector and/or merge with LatticeState.
-  std::vector<Function *> Functions;
+  SmallVector<Function *, 4> Functions;
 };
 
 /// The custom lattice function used by the generic sparse propagation solver.
@@ -144,7 +144,7 @@ public:
       return getOverdefinedVal();
     if (X == getUndefVal() && Y == getUndefVal())
       return getUndefVal();
-    std::vector<Function *> Union;
+    SmallVector<Function *, 4> Union;
     std::set_union(X.getFunctions().begin(), X.getFunctions().end(),
                    Y.getFunctions().begin(), Y.getFunctions().end(),
                    std::back_inserter(Union), CVPLatticeVal::Compare{});

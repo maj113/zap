@@ -3684,7 +3684,7 @@ Instruction *InstCombinerImpl::visitCallInst(CallInst &CI) {
       CallArgs.push_back(II->getArgOperand(4));
     }
 
-    std::vector<OperandBundleDef> Bundles;
+    SmallVector<OperandBundleDef, 2> Bundles;
     if (DS)
       Bundles.push_back(OperandBundleDef("deactivation-symbol", DS));
 
@@ -5310,7 +5310,7 @@ Instruction *InstCombinerImpl::visitCallBase(CallBase &Call) {
       break;
     // We can reduce the size of gc live bundle.
     DenseMap<Value *, unsigned> Val2Idx;
-    std::vector<Value *> NewLiveGc;
+    SmallVector<Value *, 8> NewLiveGc;
     for (Value *V : Bundle->Inputs) {
       auto [It, Inserted] = Val2Idx.try_emplace(V);
       if (!Inserted)
@@ -5635,8 +5635,8 @@ InstCombinerImpl::transformCallThroughTrampoline(CallBase &Call,
     }
 
     if (NestTy) {
-      std::vector<Value*> NewArgs;
-      std::vector<AttributeSet> NewArgAttrs;
+      SmallVector<Value *, 8> NewArgs;
+      SmallVector<AttributeSet, 8> NewArgAttrs;
       NewArgs.reserve(Call.arg_size() + 1);
       NewArgAttrs.reserve(Call.arg_size());
 
@@ -5672,7 +5672,7 @@ InstCombinerImpl::transformCallThroughTrampoline(CallBase &Call,
       // Handle this by synthesizing a new function type, equal to FTy
       // with the chain parameter inserted.
 
-      std::vector<Type*> NewTypes;
+      SmallVector<Type *, 8> NewTypes;
       NewTypes.reserve(FTy->getNumParams()+1);
 
       // Insert the chain's type into the list of parameter types, which may
