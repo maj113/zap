@@ -123,15 +123,8 @@ public:
   /// Get the semantics of this ConstantFPRange.
   const fltSemantics &getSemantics() const { return Lower.getSemantics(); }
 
-  /// Return true if this set contains all of the elements possible
-  /// for this data-type.
-  LLVM_ABI bool isFullSet() const;
-
   /// Return true if this set contains no members.
   LLVM_ABI bool isEmptySet() const;
-
-  /// Return true if the specified value is in the set.
-  LLVM_ABI bool contains(const APFloat &Val) const;
 
   /// Return true if the other range is a subset of this one.
   LLVM_ABI bool contains(const ConstantFPRange &CR) const;
