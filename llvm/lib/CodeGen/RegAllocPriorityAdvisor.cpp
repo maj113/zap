@@ -6,7 +6,7 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// Implementation of the default priority advisor and of the Analysis pass.
+// Implementation of the priority advisor.
 //
 //===----------------------------------------------------------------------===//
 
@@ -19,47 +19,6 @@
 #include "llvm/Pass.h"
 
 using namespace llvm;
-
-char RegAllocPriorityAdvisorAnalysisLegacy::ID = 0;
-INITIALIZE_PASS(RegAllocPriorityAdvisorAnalysisLegacy, "regalloc-priority",
-                "Regalloc priority policy", false, true)
-
-namespace {
-
-class DefaultPriorityAdvisorProvider final
-    : public RegAllocPriorityAdvisorProvider {
-public:
-  std::unique_ptr<RegAllocPriorityAdvisor>
-  getAdvisor(const MachineFunction &MF, const RAGreedy &RA,
-             SlotIndexes &SI) override {
-    return std::make_unique<DefaultPriorityAdvisor>(MF, RA, &SI);
-  }
-};
-
-class DefaultPriorityAdvisorAnalysisLegacy final
-    : public RegAllocPriorityAdvisorAnalysisLegacy {
-private:
-  void getAnalysisUsage(AnalysisUsage &AU) const override {
-    AU.addRequired<SlotIndexesWrapperPass>();
-    RegAllocPriorityAdvisorAnalysisLegacy::getAnalysisUsage(AU);
-  }
-
-  bool doInitialization(Module &M) override {
-    Provider.reset(new DefaultPriorityAdvisorProvider());
-    return false;
-  }
-};
-
-} // namespace
-
-template <>
-Pass *llvm::callDefaultCtor<RegAllocPriorityAdvisorAnalysisLegacy>() {
-  return new DefaultPriorityAdvisorAnalysisLegacy();
-}
-
-StringRef RegAllocPriorityAdvisorAnalysisLegacy::getPassName() const {
-  return "Default Regalloc Priority Advisor";
-}
 
 RegAllocPriorityAdvisor::RegAllocPriorityAdvisor(const MachineFunction &MF,
                                                  const RAGreedy &RA,

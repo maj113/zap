@@ -136,9 +136,6 @@ struct RAGreedy::RequiredAnalyses {
 
   // Used by InlineSpiller
   LiveStacks *LSS;
-  // Proxies for eviction and priority advisors
-  RegAllocEvictionAdvisorProvider *EvictProvider;
-  RegAllocPriorityAdvisorProvider *PriorityProvider;
 
   RequiredAnalyses() = delete;
   RequiredAnalyses(Pass &P);
@@ -158,8 +155,6 @@ RAGreedy::RAGreedy(RequiredAnalyses &Analyses, const RegAllocFilterFunc F)
   SpillPlacer = Analyses.SpillPlacer;
   DebugVars = Analyses.DebugVars;
   LSS = Analyses.LSS;
-  EvictProvider = Analyses.EvictProvider;
-  PriorityProvider = Analyses.PriorityProvider;
   RegClassInfo = Analyses.RCI;
 }
 
@@ -176,10 +171,6 @@ RAGreedy::RequiredAnalyses::RequiredAnalyses(Pass &P) {
   Bundles = &P.getAnalysis<EdgeBundlesWrapperLegacy>().getEdgeBundles();
   SpillPlacer = &P.getAnalysis<SpillPlacementWrapperLegacy>().getResult();
   DebugVars = &P.getAnalysis<LiveDebugVariablesWrapperLegacy>().getLDV();
-  EvictProvider =
-      &P.getAnalysis<RegAllocEvictionAdvisorAnalysisLegacy>().getProvider();
-  PriorityProvider =
-      &P.getAnalysis<RegAllocPriorityAdvisorAnalysisLegacy>().getProvider();
   RCI = &P.getAnalysis<MachineRegisterClassInfoWrapperPass>().getRCI();
 }
 
@@ -207,8 +198,6 @@ INITIALIZE_PASS_DEPENDENCY(EdgeBundlesWrapperLegacy)
 INITIALIZE_PASS_DEPENDENCY(SpillPlacementWrapperLegacy)
 INITIALIZE_PASS_DEPENDENCY(MachineOptimizationRemarkEmitterPass)
 INITIALIZE_PASS_DEPENDENCY(MachineRegisterClassInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(RegAllocEvictionAdvisorAnalysisLegacy)
-INITIALIZE_PASS_DEPENDENCY(RegAllocPriorityAdvisorAnalysisLegacy)
 INITIALIZE_PASS_END(RAGreedyLegacy, "greedy", "Greedy Register Allocator",
                     false, false)
 
@@ -256,8 +245,6 @@ void RAGreedyLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.addRequired<SpillPlacementWrapperLegacy>();
   AU.addRequired<MachineOptimizationRemarkEmitterPass>();
   AU.addRequired<MachineRegisterClassInfoWrapperPass>();
-  AU.addRequired<RegAllocEvictionAdvisorAnalysisLegacy>();
-  AU.addRequired<RegAllocPriorityAdvisorAnalysisLegacy>();
   MachineFunctionPass::getAnalysisUsage(AU);
 }
 
@@ -334,7 +321,7 @@ void RAGreedy::enqueue(PQueue &CurQueue, const LiveInterval *LI) {
   CurQueue.push(std::make_pair(Ret, ~Reg.id()));
 }
 
-unsigned DefaultPriorityAdvisor::getPriority(const LiveInterval &LI) const {
+unsigned RegAllocPriorityAdvisor::getPriority(const LiveInterval &LI) const {
   const unsigned Size = LI.getSize();
   const Register Reg = LI.reg();
   unsigned Prio;
@@ -2919,8 +2906,8 @@ bool RAGreedy::run(MachineFunction &mf) {
 
   ExtraInfo.emplace();
 
-  EvictAdvisor = EvictProvider->getAdvisor(*MF, *this, MBFI, Loops);
-  PriorityAdvisor = PriorityProvider->getAdvisor(*MF, *this, *Indexes);
+  EvictAdvisor.emplace(*MF, *this);
+  PriorityAdvisor.emplace(*MF, *this, Indexes);
 
   VRAI = std::make_unique<VirtRegAuxInfo>(*MF, *LIS, *VRM, *Loops, *MBFI);
   SpillerInstance.reset(createInlineSpiller({*LIS, *LSS, *DomTree, *MBFI}, *MF,
