@@ -1167,8 +1167,5 @@ StringMap<bool> sys::getHostCPUFeatures() {
 }
 
 std::string sys::getProcessTriple() {
-  std::string TargetTripleString = updateTripleOSVersion(LLVM_HOST_TRIPLE);
-  Triple PT(Triple::normalize(TargetTripleString));
-
-  return PT.str();
+  return Triple(Triple::normalize(LLVM_HOST_TRIPLE)).str();
 }
