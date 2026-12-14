@@ -29,21 +29,3 @@ program llvm CRT llvm/resources/ windows:windows_version_resource.rc llvm/tools/
     LLVMDebugInfoDWARFLowLevel LLVMBinaryFormat LLVMTargetParser LLVMSupport LLVMDemangle windows:ntdll
     windows:kernel32 windows:user32 windows:gdi32 windows:winspool windows:shell32 windows:ole32 windows:oleaut32
     windows:uuid windows:comdlg32 windows:advapi32 instrument:clang_rt.profile
-# utils/zap/jobs.py's test driver, not part of the toolchain (built only when named: build.cmd --out DIR zapjobs):
-# clang's and lld's mains as objects, run job after job in one process (llvm/Support/Job.h)
-if windows
-program zapjobs CRT utils/zap/jobs/ zapjobs DEFINES CLANG_BUILD_STATIC LLVM_BUILD_STATIC OBJECTS lld-objects
-    clang-objects LLVMSupportEntry OUTPUT jobs/zapjobs LIBS lldCommon lldCOFF lldELF lldMachO clangBasic clangCodeGen
-    clangDriver
-    clangFrontend clangFrontendTool clangOptions clangSerialization LLVMDebugInfoPDB LLVMDebugInfoMSF
-    LLVMWindowsManifest LLVMLTO LLVMTextAPI clangCodeGenUtils LLVMABI LLVMFrontendDriver LLVMIRPrinter
-    LLVMWindowsDriver clangEdit clangParse clangSema clangAnalysis clangAST clangLex
-    LLVMX86CodeGen LLVMX86AsmParser LLVMX86Desc LLVMX86Info LLVMAArch64CodeGen LLVMPasses LLVMCoroutines
-    LLVMAsmPrinter LLVMDebugInfoDWARF LLVMDebugInfoCodeView LLVMCFGuard LLVMSelectionDAG LLVMCodeGen LLVMTarget
-    LLVMAArch64AsmParser LLVMAArch64Desc LLVMCodeGenTypes LLVMAArch64Info LLVMAArch64Utils LLVMipo LLVMBitWriter
-    LLVMLinker LLVMInstrumentation LLVMScalarOpts LLVMAggressiveInstCombine LLVMInstCombine LLVMVectorize
-    LLVMTransformUtils LLVMAnalysis LLVMProfileData LLVMObject LLVMIRReader LLVMBitReader LLVMCore
-    LLVMBitstreamReader LLVMMCParser LLVMMC LLVMOption LLVMDebugInfoDWARFLowLevel LLVMBinaryFormat
-    LLVMTargetParser LLVMSupport LLVMDemangle ntdll kernel32 user32 gdi32 winspool shell32 ole32 oleaut32 uuid
-    comdlg32 advapi32 instrument:clang_rt.profile
-end

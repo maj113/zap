@@ -5,8 +5,8 @@ Usage: audit_imports.py PATH...    (an executable, or a directory: its *.exe and
 
 Zap's Windows images import only ntdll.dll, kernel32.dll and kernelbase.dll, the three DLLs Windows maps into every
 process: no other DLL in the import directory, none in the delay-load directory (ZAP.md, Phase 2 rule 1). Its Linux
-images need only libc.so.6, at symbol versions no newer than GLIBC_2.34, so that they run on every distribution the reference app
-supports (glibc 2.34 of Red Hat 9 and its rebuilds, as the reference app's client), and search no RPATH or RUNPATH. Prints
+images need only libc.so.6, at symbol versions no newer than GLIBC_2.34, so that they run on every current distribution
+(glibc 2.34 is Red Hat 9's and its rebuilds'), and search no RPATH or RUNPATH. Prints
 one line per image with its imports; exits 1 naming every image that imports anything else.
 """
 

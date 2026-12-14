@@ -48,11 +48,10 @@ libstdc++ or libc++): the base layer is written on clang's type-trait builtins (
   the locks, the test entry symbols (`name_test_start`, `name_test_main`, `name_program_entry`,
   `name_test_bundle_entry`, `NAME_TEST_ENTRY`) and the build identity marker. `ZAP_POOL=0` turns the
   compile workers off.
-- `python utils/zap/identity.py --zap TOOLCHAIN (--against TOOLCHAIN | --reference DIR)`: makes the
-  reference builds (a Windows, a Linux and an Android image) with each toolchain and compares the
-  images; exit status 1 on any difference. The gate of every change that reaches zap/main.
+- `python utils/zap/smoke/smoke.py --toolchain DIR`: builds and runs small C and C++ programs for
+  x86-64 and AArch64 as COFF, ELF and Mach-O and compares them with `golden.txt`.
 - `python utils/zap/release_check.py --tree DIR --profile FILE`: the release mode between releases
-  (the gate builds only the default mode). In one slot it builds `pgo.py --profile` with
+  (the gate builds only the default mode). It builds `pgo.py --profile` with
   `--option lto_thin` incrementally in the persistent DIR, then runs the import audit, the load
   check and the smoke suite on the result. Run it every few waves.
 
@@ -175,7 +174,7 @@ HTTP, DTLTO, Debuginfod, LineEditor, Testing, Plugins, Telemetry, Extensions, Fu
 | `README.md`, `ZAP.md` | What Zap is; this whitelist. |
 | `.clang-format`, `.clang-tidy`, `.gitattributes`, `.gitignore`, `.clang-format-ignore` | Formatting and checkout settings for the retained sources. |
 | `third-party/siphash` | SipHash for `llvm/Support/SipHash` (pointer-authentication discriminators, stable hashes). |
-| `utils/zap` | `closure.py`, `size.py`, `identity.py` (with `slot.py`, the build slots), the checks `audit_imports.py` and `check_loads.py`, and `release_check.py` (the release mode, audited and smoke-tested). |
+| `utils/zap` | `closure.py`, `size.py`, the checks `audit_imports.py`, `check_loads.py`, `assert_check.py` and `check_forwarded_opts.py`, the smoke suite, the differential test and `release_check.py` (the release mode, audited and smoke-tested). |
 | `utils/zap/build` | The build: the build tool (`build.cpp`, a release's `bin/zap-build`, and the freestanding headers of `include/zap` it includes), its launchers, the bootstrap pin, the rules (libraries, tools, TableGen tables, precompiled headers, the toolchain) and `config/`, the headers CMake's configure wrote for a Windows and a Linux host. No configure step. |
 | `llvm/tools/llvm-ar` | The archiver, one syntax for every format: symbol tables for bitcode archives (full LTO), COFF archives by the inputs' kind or `--format=coff`, COFF import libraries from a `.def` (`--def`, `--machine`). The reference builds run it for every static and import library. The ranlib, lib and dlltool modes are gone. |
 | `llvm/tools/llvm-profdata` | Merges `.profraw` into `.profdata` for PGO (Zap's own optimised build). Only `merge` of instrumentation profiles (`-o`/`--output`, `--sparse`, inputs, `@` response files) with a hand-written argv parser; `show`, `overlap` and `order` are deleted (profile checks use the pinned toolchain's llvm-profdata). |
@@ -353,11 +352,9 @@ error, `report_fatal_error` or lld's `fatal`/`exitLld`, ends the worker; the poo
 One job at a time per process: concurrent jobs need `currentJob()` thread-local and carried into
 the parallel executor's tasks, lld COFF's file-loading futures and the LTO/codegen threads.
 
-The test: `utils/zap/jobs.py BUILD_DIR` runs N reference compiles per image and the three image
-links (COFF full LTO, ELF x86-64, ELF AArch64) R times in one process (`utils/zap/jobs/zapjobs.cpp`,
-not shipped) and compares every file each job writes, and its stdout and stderr, byte for byte with
-a fresh process; it prints private bytes and working set after each job.
-`utils/zap/jobstate_inventory.py` counts the per-job state categories.
+It was tested by running reference compiles and full-LTO, ELF x86-64 and ELF AArch64 links job after
+job in one process and comparing every file each job wrote, and its stdout and stderr, byte for byte
+with a fresh process.
 
 **Worker prerequisites** (the pass 2 queue they came from; items 2–6 are done by the per-job state
 above, except what it lists as process-wide):
