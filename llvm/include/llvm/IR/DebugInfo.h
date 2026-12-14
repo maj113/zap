@@ -91,9 +91,6 @@ public:
   /// Process subprogram.
   LLVM_ABI void processSubprogram(DISubprogram *SP);
 
-  /// Clear all lists.
-  LLVM_ABI void reset();
-
 private:
   void processCompileUnit(DICompileUnit *CU);
   void processGlobalVariableExpression(DIGlobalVariableExpression *GVE);

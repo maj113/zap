@@ -168,16 +168,6 @@ DebugLoc llvm::getDebugValueLoc(DbgVariableRecord *DVR) {
 // DebugInfoFinder implementations.
 //===----------------------------------------------------------------------===//
 
-void DebugInfoFinder::reset() {
-  CUs.clear();
-  SPs.clear();
-  GVs.clear();
-  TYs.clear();
-  Scopes.clear();
-  Macros.clear();
-  NodesSeen.clear();
-}
-
 void DebugInfoFinder::processCompileUnit(DICompileUnit *CU) {
   if (!addCompileUnit(CU))
     return;
