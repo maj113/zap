@@ -103,16 +103,6 @@ public:
   ///@}
 
   ///@{
-  /// Add the specified ID to the set of analyses used by this pass if they are
-  /// available..
-  AnalysisUsage &addUsedIfAvailableID(const void *ID) {
-    pushUnique(Used, ID);
-    return *this;
-  }
-  AnalysisUsage &addUsedIfAvailableID(char &ID) {
-    pushUnique(Used, &ID);
-    return *this;
-  }
   /// Add the specified Pass class to the set of analyses used by this pass.
   template<class PassClass>
   AnalysisUsage &addUsedIfAvailable() {

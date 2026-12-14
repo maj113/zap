@@ -263,11 +263,6 @@ public:
     return getTrailingObjects(NumClasses);
   }
 
-  using const_record_iterator = const Record *const *;
-
-  const_record_iterator classes_begin() const { return getClasses().begin(); }
-  const_record_iterator classes_end() const { return getClasses().end(); }
-
   std::string getAsString() const override;
 
   bool isSubClassOf(const Record *Class) const;
@@ -1099,14 +1094,8 @@ public:
   inline const_case_iterator  arg_begin() const { return getConds().begin(); }
   inline const_case_iterator  arg_end  () const { return getConds().end(); }
 
-  inline size_t              case_size () const { return NumConds; }
-  inline bool                case_empty() const { return NumConds == 0; }
-
   inline const_val_iterator name_begin() const { return getVals().begin();}
   inline const_val_iterator name_end  () const { return getVals().end(); }
-
-  inline size_t              val_size () const { return NumConds; }
-  inline bool                val_empty() const { return NumConds == 0; }
 
   const Init *getBit(unsigned Bit) const override;
 };
@@ -1411,7 +1400,6 @@ public:
   const_iterator args_end() const { return args().end(); }
 
   size_t         args_size () const { return NumArgs; }
-  bool           args_empty() const { return NumArgs == 0; }
 
   ArrayRef<const ArgumentInit *> args() const {
     return getTrailingObjects(NumArgs);

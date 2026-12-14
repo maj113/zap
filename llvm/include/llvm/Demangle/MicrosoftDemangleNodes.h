@@ -263,7 +263,6 @@ enum class NodeKind {
   ThunkSignature,
   FunctionSignatureEnd = ThunkSignature,
 
-  IntrinsicType,
   PointerType,
   PrimitiveType,
   TagType,
@@ -588,15 +587,6 @@ struct DEMANGLE_ABI ArrayTypeNode : public TypeNode {
 
   // The type of array element.
   TypeNode *ElementType = nullptr;
-};
-
-struct IntrinsicNode : public TypeNode {
-  IntrinsicNode() : TypeNode(NodeKind::IntrinsicType) {}
-  void output(OutputBuffer &OB, OutputFlags Flags) const override {}
-
-  static bool classof(const Node *N) {
-    return N->kind() == NodeKind::IntrinsicType;
-  }
 };
 
 struct DEMANGLE_ABI CustomTypeNode : public TypeNode {

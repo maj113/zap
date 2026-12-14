@@ -77,24 +77,6 @@ public:
       : IfGuardEmitterBase(OS, "#if", Condition) {}
 };
 
-// RAII emitter for:
-// #ifdef <Condition>
-// #endif // <Condition>
-class IfDefGuardEmitter : private IfGuardEmitterBase {
-public:
-  IfDefGuardEmitter(raw_ostream &OS, StringRef Condition)
-      : IfGuardEmitterBase(OS, "#ifdef", Condition) {}
-};
-
-// RAII emitter for:
-// #ifndef <Condition>
-// #endif // <Condition>
-class IfNDefGuardEmitter : private IfGuardEmitterBase {
-public:
-  IfNDefGuardEmitter(raw_ostream &OS, StringRef Condition)
-      : IfGuardEmitterBase(OS, "#ifndef", Condition) {}
-};
-
 // Simple RAII helper for emitting header include guard (ifndef-define-endif).
 class IncludeGuardEmitter {
 public:
@@ -147,18 +129,6 @@ private:
   }
 
   std::string Name;
-  raw_ostream &OS;
-};
-
-// Simple RAII helper for emitting anonymous namespace scope.
-class AnonNamespaceEmitter {
-public:
-  AnonNamespaceEmitter(raw_ostream &OS) : OS(OS) { OS << "namespace {\n\n"; }
-  AnonNamespaceEmitter(const AnonNamespaceEmitter &) = delete;
-  AnonNamespaceEmitter &operator=(const AnonNamespaceEmitter &) = delete;
-  ~AnonNamespaceEmitter() { OS << "} // namespace\n"; }
-
-private:
   raw_ostream &OS;
 };
 

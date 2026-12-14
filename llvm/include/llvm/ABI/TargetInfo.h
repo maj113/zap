@@ -74,7 +74,6 @@ public:
   /// Populate FI with the target's ABI-lowering decisions for each argument
   /// and return value.
   virtual void computeInfo(FunctionInfo &FI) const = 0;
-  virtual bool isPassByRef(const Type *Ty) const { return false; }
 
   /// Return this target's ABI compatibility flags. Targets with extra flags
   /// store a derived object and return that as an ABICompatInfo reference.

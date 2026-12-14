@@ -925,11 +925,10 @@ public:
     return RegUnits.size() - 1;
   }
 
-  // Native units are the singular unit of a leaf register. Register aliasing
-  // is completely characterized by native units. Adopted units exist to give
-  // register additional weight but don't affect aliasing.
-  bool isNativeUnit(unsigned RUID) const { return RUID < NumNativeRegUnits; }
-
+  // Native units (the first getNumNativeRegUnits()) are the singular unit of a
+  // leaf register. Register aliasing is completely characterized by native
+  // units. Adopted units exist to give register additional weight but don't
+  // affect aliasing.
   unsigned getNumNativeRegUnits() const { return NumNativeRegUnits; }
 
   RegUnit &getRegUnit(unsigned RUID) { return RegUnits[RUID]; }

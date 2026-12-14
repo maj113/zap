@@ -55,9 +55,6 @@ public:
   /// TODO : Rename
   const void *getTypeInfo() const { return PassID; }
 
-  /// Return true if this PassID implements the specified ID pointer.
-  bool isPassID(const void *IDPtr) const { return PassID == IDPtr; }
-
   bool isAnalysis() const { return IsAnalysis; }
 
   /// isCFGOnlyPass - return true if this pass only looks at the CFG for the
