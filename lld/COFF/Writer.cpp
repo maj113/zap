@@ -217,7 +217,7 @@ private:
   void mergeSections();
   void sortECChunks();
   void prepareX64BranchRelaxation();
-  bool relaxX64Jumps();
+  void relaxX64Jumps();
   void appendECImportTables();
   void removeUnusedSections();
   void layoutSections();
@@ -641,17 +641,7 @@ bool Writer::verifyRanges(const std::vector<Chunk *> chunks) {
 void Writer::finalizeAddresses() {
   assignAddresses();
   if (ctx.config.branchRelax && ctx.config.machine == AMD64) {
-    // relaxX64Jumps finds a jump target's output section by the chunk's
-    // section index; assignOutputSectionIndices renumbers them once empty
-    // sections are gone.
-    uint16_t idx = 0;
-    for (OutputSection *sec : ctx.outputSections) {
-      ++idx;
-      for (Chunk *c : sec->chunks)
-        c->setOutputSectionIdx(idx);
-    }
-    while (relaxX64Jumps())
-      assignAddresses();
+    relaxX64Jumps();
     return;
   }
   if (!isAnyArm64(ctx.config.machine))
@@ -1871,11 +1861,23 @@ void Writer::prepareX64BranchRelaxation() {
 // RIP-relative references, which have no COFF relocation for the linker to
 // update. Removing bytes cannot make an already-shortened jump leave rel8
 // range, so repeated address assignment converges monotonically.
-bool Writer::relaxX64Jumps() {
-  bool changed = false;
+void Writer::relaxX64Jumps() {
+  // Whether a jump can be relaxed at all does not change between passes: the
+  // candidates (a rel32 jump ending a relaxable chunk, not relaxed yet, to a
+  // live chunk of the same output section) are collected once, in section,
+  // chunk and relocation order, and each pass checks only their range.
+  struct Candidate {
+    SectionChunk *source;
+    X64Jump jump;
+  };
+  SmallVector<Candidate, 0> candidates;
   uint16_t secIdx = 0;
   for (OutputSection *sec : ctx.outputSections) {
     ++secIdx;
+    for (Chunk *c : sec->chunks)
+      c->setOutputSectionIdx(secIdx);
+  }
+  for (OutputSection *sec : ctx.outputSections) {
     for (Chunk *chunk : sec->chunks) {
       if (!isRelaxableTextChunk(chunk))
         continue;
@@ -1889,21 +1891,33 @@ bool Writer::relaxX64Jumps() {
             hasJumpRelaxation(source, relocIndex))
           continue;
         std::optional<X64Jump> jump = getX64Jump(source, relocIndex);
-        if (!jump || jump->target->getOutputSectionIdx() != secIdx)
-          continue;
-
-        uint64_t next =
-            source->getRVA() + source->getOutputOffset(jump->offset) + 2;
-        uint64_t target = jump->targetSym->getRVA() + jump->addend;
-        if (!isInt<8>(int64_t(target) - int64_t(next)))
-          continue;
-
-        source->addX64JumpRelaxation({jump->relocIndex, jump->offset, 2});
-        changed = true;
+        if (jump && jump->target->getOutputSectionIdx() ==
+                        source->getOutputSectionIdx())
+          candidates.push_back({source, *jump});
       }
     }
   }
-  return changed;
+
+  // assignOutputSectionIndices renumbers the sections once empty ones are
+  // gone.
+  for (bool changed = true; changed;) {
+    changed = false;
+    size_t kept = 0;
+    for (const Candidate &c : candidates) {
+      uint64_t next =
+          c.source->getRVA() + c.source->getOutputOffset(c.jump.offset) + 2;
+      uint64_t target = c.jump.targetSym->getRVA() + c.jump.addend;
+      if (!isInt<8>(int64_t(target) - int64_t(next))) {
+        candidates[kept++] = c;
+        continue;
+      }
+      c.source->addX64JumpRelaxation({c.jump.relocIndex, c.jump.offset, 2});
+      changed = true;
+    }
+    candidates.truncate(kept);
+    if (changed)
+      assignAddresses();
+  }
 }
 
 // Visits all sections to assign incremental, non-overlapping RVAs and
