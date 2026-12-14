@@ -17,15 +17,10 @@
 #include "llvm/Support/Mutex.h"
 #include "llvm/Support/Threading.h"
 #include <cassert>
-#if !defined(LLVM_THREADING_OWN_PRIMITIVES)
-#include <mutex>
-#include <shared_mutex>
-#endif
 
 namespace llvm {
 namespace sys {
 
-#if defined(LLVM_THREADING_OWN_PRIMITIVES)
 /// As std::shared_mutex, constant-initialized: on an SRW lock (as MSVC's STL)
 /// on Windows, a futex word on Linux.
 class SharedMutex {
@@ -49,17 +44,12 @@ public:
   LLVM_ABI bool try_lock_shared();
   LLVM_ABI void unlock_shared();
 };
-#endif
 
 /// SmartMutex - An R/W mutex with a compile time constant parameter that
 /// indicates whether this mutex should become a no-op when we're not
 /// running in multithreaded mode.
 template <bool mt_only> class SmartRWMutex {
-#if defined(LLVM_THREADING_OWN_PRIMITIVES)
   SharedMutex impl;
-#else
-  std::shared_mutex impl;
-#endif
   unsigned readers = 0;
   unsigned writers = 0;
 
@@ -123,10 +113,6 @@ public:
 using RWMutex = SmartRWMutex<false>;
 
 /// ScopedReader - RAII acquisition of a reader lock
-#if !defined(LLVM_USE_RW_MUTEX_IMPL) && !defined(LLVM_THREADING_OWN_PRIMITIVES)
-template <bool mt_only>
-using SmartScopedReader = const std::shared_lock<SmartRWMutex<mt_only>>;
-#else
 template <bool mt_only> struct SmartScopedReader {
   SmartRWMutex<mt_only> &mutex;
 
@@ -136,17 +122,11 @@ template <bool mt_only> struct SmartScopedReader {
 
   ~SmartScopedReader() { mutex.unlock_shared(); }
 };
-#endif
 using ScopedReader = SmartScopedReader<false>;
 
 /// ScopedWriter - RAII acquisition of a writer lock
-#if defined(LLVM_THREADING_OWN_PRIMITIVES)
 template <bool mt_only>
 using SmartScopedWriter = LockGuard<SmartRWMutex<mt_only>>;
-#else
-template <bool mt_only>
-using SmartScopedWriter = std::lock_guard<SmartRWMutex<mt_only>>;
-#endif
 using ScopedWriter = SmartScopedWriter<false>;
 
 } // end namespace sys
