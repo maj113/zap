@@ -69,12 +69,17 @@ struct DWARFAddressRange {
 
 inline bool operator<(const DWARFAddressRange &LHS,
                       const DWARFAddressRange &RHS) {
-  return std::tie(LHS.SectionIndex, LHS.LowPC, LHS.HighPC) < std::tie(RHS.SectionIndex, RHS.LowPC, RHS.HighPC);
+  if (LHS.SectionIndex != RHS.SectionIndex)
+    return LHS.SectionIndex < RHS.SectionIndex;
+  if (LHS.LowPC != RHS.LowPC)
+    return LHS.LowPC < RHS.LowPC;
+  return LHS.HighPC < RHS.HighPC;
 }
 
 inline bool operator==(const DWARFAddressRange &LHS,
                        const DWARFAddressRange &RHS) {
-  return std::tie(LHS.SectionIndex, LHS.LowPC, LHS.HighPC) == std::tie(RHS.SectionIndex, RHS.LowPC, RHS.HighPC);
+  return LHS.SectionIndex == RHS.SectionIndex && LHS.LowPC == RHS.LowPC &&
+         LHS.HighPC == RHS.HighPC;
 }
 
 /// DWARFAddressRangesVector - represents a set of absolute address ranges.
