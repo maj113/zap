@@ -73,18 +73,6 @@ Builtin::Context::getShardAndInfo(unsigned ID) const {
   llvm_unreachable("Invalid target builtin shard structure!");
 }
 
-/// Return a non-owning StringRef of the builtin's name, reconstructed into Buf.
-static StringRef getBuiltinNameInto(const Builtin::InfosShard &Shard,
-                                    const Builtin::Info &BuiltinInfo,
-                                    SmallVectorImpl<char> &Buf) {
-  StringRef Name = (*Shard.Strings)[BuiltinInfo.Offsets.Name];
-  if (Shard.NamePrefix.empty())
-    return Name;
-  Buf.assign(Shard.NamePrefix.begin(), Shard.NamePrefix.end());
-  Buf.append(Name.begin(), Name.end());
-  return StringRef(Buf.data(), Buf.size());
-}
-
 SmallString<64>
 Builtin::Info::getName(const Builtin::InfosShard &Shard) const {
   SmallString<64> Result(Shard.NamePrefix);
