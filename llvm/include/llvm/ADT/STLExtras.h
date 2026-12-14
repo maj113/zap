@@ -99,17 +99,17 @@ struct function_traits<ReturnType (&)(Args...), false>
 /// traits class for checking whether type T is one of any of the given
 /// types in the variadic list.
 template <typename T, typename... Ts>
-using is_one_of = std::disjunction<std::is_same<T, Ts>...>;
+using is_one_of = std::bool_constant<(__is_same(T, Ts) || ...)>;
 
 /// traits class for checking whether type T is a base class for all
 ///  the given types in the variadic list.
 template <typename T, typename... Ts>
-using are_base_of = std::conjunction<std::is_base_of<T, Ts>...>;
+using are_base_of = std::bool_constant<(__is_base_of(T, Ts) && ...)>;
 
 /// traits class for checking whether type `T` is same as all other types in
 /// `Ts`.
 template <typename T = void, typename... Ts>
-using all_types_equal = std::conjunction<std::is_same<T, Ts>...>;
+using all_types_equal = std::bool_constant<(__is_same(T, Ts) && ...)>;
 template <typename T = void, typename... Ts>
 constexpr bool all_types_equal_v = all_types_equal<T, Ts...>::value;
 
@@ -124,8 +124,8 @@ template <typename... Ts> struct TypesAreDistinct;
 template <> struct TypesAreDistinct<> : std::true_type {};
 template <typename T, typename... Us>
 struct TypesAreDistinct<T, Us...>
-    : std::conjunction<std::negation<is_one_of<T, Us...>>,
-                       TypesAreDistinct<Us...>> {};
+    : std::bool_constant<!(__is_same(T, Us) || ...) &&
+                         TypesAreDistinct<Us...>::value> {};
 
 /// Find the first index where a type appears in a list of types.
 ///
@@ -1061,14 +1061,15 @@ class concat_iterator
   /// Note that something like iterator_range seems nice at first here, but the
   /// range properties are of little benefit and end up getting in the way
   /// because we need to do mutation on the current iterators.
-  std::tuple<IterTs...> Begins;
-  std::tuple<IterTs...> Ends;
+  using Indices = std::index_sequence_for<IterTs...>;
+  detail::IndexedValues<Indices, IterTs...> Begins;
+  detail::IndexedValues<Indices, IterTs...> Ends;
 
   /// Attempts to increment the `Index`-th iterator. If the iterator is already
   /// at end, recurse over iterators in `Others...`.
   template <size_t Index, size_t... Others> void incrementImpl() {
-    auto &Begin = std::get<Index>(Begins);
-    auto &End = std::get<Index>(Ends);
+    auto &Begin = detail::valueAt<Index>(Begins);
+    auto &End = detail::valueAt<Index>(Ends);
     if (Begin == End) {
       if constexpr (sizeof...(Others) != 0)
         return incrementImpl<Others...>();
@@ -1087,8 +1088,8 @@ class concat_iterator
   /// Dereferences the `Index`-th iterator and returns the resulting reference.
   /// If `Index` is at end, recurse over iterators in `Others...`.
   template <size_t Index, size_t... Others> reference_type getImpl() const {
-    auto &Begin = std::get<Index>(Begins);
-    auto &End = std::get<Index>(Ends);
+    auto &Begin = detail::valueAt<Index>(Begins);
+    auto &End = detail::valueAt<Index>(Ends);
     if (Begin == End) {
       if constexpr (sizeof...(Others) != 0)
         return getImpl<Others...>();
@@ -1104,6 +1105,13 @@ class concat_iterator
   /// It is an error to call this with all iterators at the end.
   template <size_t... Ns> reference_type get(std::index_sequence<Ns...>) const {
     return getImpl<Ns...>();
+  }
+
+  template <size_t... Ns>
+  bool equals(const concat_iterator &RHS, std::index_sequence<Ns...>) const {
+    return ((detail::valueAt<Ns>(Begins) == detail::valueAt<Ns>(RHS.Begins)) &&
+            ...) &&
+           ((detail::valueAt<Ns>(Ends) == detail::valueAt<Ns>(RHS.Ends)) && ...);
   }
 
 public:
@@ -1127,7 +1135,7 @@ public:
   }
 
   bool operator==(const concat_iterator &RHS) const {
-    return Begins == RHS.Begins && Ends == RHS.Ends;
+    return equals(RHS, Indices());
   }
 };
 
@@ -1145,22 +1153,22 @@ public:
                       decltype(adl_begin(std::declval<RangeTs &>()))...>;
 
 private:
-  std::tuple<RangeTs...> Ranges;
+  IndexedValues<std::index_sequence_for<RangeTs...>, RangeTs...> Ranges;
 
   template <size_t... Ns> iterator begin_impl(std::index_sequence<Ns...>) {
-    return iterator(std::get<Ns>(Ranges)...);
+    return iterator(valueAt<Ns>(Ranges)...);
   }
   template <size_t... Ns>
   iterator begin_impl(std::index_sequence<Ns...>) const {
-    return iterator(std::get<Ns>(Ranges)...);
+    return iterator(valueAt<Ns>(Ranges)...);
   }
   template <size_t... Ns> iterator end_impl(std::index_sequence<Ns...>) {
-    return iterator(make_range(adl_end(std::get<Ns>(Ranges)),
-                               adl_end(std::get<Ns>(Ranges)))...);
+    return iterator(make_range(adl_end(valueAt<Ns>(Ranges)),
+                               adl_end(valueAt<Ns>(Ranges)))...);
   }
   template <size_t... Ns> iterator end_impl(std::index_sequence<Ns...>) const {
-    return iterator(make_range(adl_end(std::get<Ns>(Ranges)),
-                               adl_end(std::get<Ns>(Ranges)))...);
+    return iterator(make_range(adl_end(valueAt<Ns>(Ranges)),
+                               adl_end(valueAt<Ns>(Ranges)))...);
   }
 
 public:
@@ -1641,12 +1649,17 @@ inline void array_pod_sort(
 }
 
 namespace detail {
-template <typename T>
 // We can use qsort if the iterator type is a pointer and the underlying value
 // is trivially copyable.
-using sort_trivially_copyable = std::conjunction<
-    std::is_pointer<T>,
-    std::is_trivially_copyable<typename detail::IteratorTraits<T>::value_type>>;
+template <typename T> constexpr bool sortTriviallyCopyable() {
+  if constexpr (__is_pointer(T))
+    return __is_trivially_copyable(
+        typename detail::IteratorTraits<T>::value_type);
+  else
+    return false;
+}
+template <typename T>
+using sort_trivially_copyable = std::bool_constant<sortTriviallyCopyable<T>()>;
 } // namespace detail
 
 // Provide wrappers to std::sort which shuffle the elements before sorting
