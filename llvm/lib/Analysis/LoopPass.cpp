@@ -73,9 +73,6 @@ bool LPPassManager::runOnFunction(Function &F) {
   auto &LIWP = getAnalysis<LoopInfoWrapperPass>();
   LI = &LIWP.getLoopInfo();
   Module &M = *F.getParent();
-#ifndef NDEBUG
-  DominatorTree *DT = &getAnalysis<DominatorTreeWrapperPass>().getDomTree();
-#endif
   bool Changed = false;
 
   // Collect inherited analysis from Module level pass manager.
