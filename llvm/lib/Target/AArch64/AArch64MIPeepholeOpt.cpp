@@ -93,10 +93,10 @@ private:
   using OpcodePair = std::pair<unsigned, unsigned>;
   template <typename T>
   using SplitAndOpcFunc =
-      std::function<std::optional<OpcodePair>(T, unsigned, T &, T &)>;
+      function_ref<std::optional<OpcodePair>(T, unsigned, T &, T &)>;
   using BuildMIFunc =
-      std::function<void(MachineInstr &, OpcodePair, unsigned, unsigned,
-                         Register, Register, Register)>;
+      function_ref<void(MachineInstr &, OpcodePair, unsigned, unsigned,
+                        Register, Register, Register)>;
 
   /// For instructions where an immediate operand could be split into two
   /// separate immediate instructions, use the splitTwoPartImm two handle the
