@@ -20,7 +20,6 @@
 #include "clang/Frontend/PreprocessorOutputOptions.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/IntrusiveRefCntPtr.h"
-#include "llvm/Support/VirtualFileSystemFwd.h"
 
 #include <memory>
 #include <string>

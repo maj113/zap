@@ -19,7 +19,7 @@
 #include "clang/Lex/Preprocessor.h"
 #include "llvm/Support/MemoryBufferRef.h"
 #include "llvm/Support/Path.h"
-#include "llvm/Support/VirtualFileSystem.h"
+#include "llvm/Support/FileSystem.h"
 #include <optional>
 
 using namespace clang;

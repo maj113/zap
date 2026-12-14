@@ -39,10 +39,6 @@ template <typename T> class StringMapEntry;
 class StringRef;
 class Twine;
 
-namespace vfs {
-class FileSystem;
-}
-
 namespace SyncScope {
 
 typedef uint8_t ID;
@@ -215,9 +211,6 @@ public:
 
   /// Return if hotness threshold is requested from PSI.
   LLVM_ABI bool isDiagnosticsHotnessThresholdSetFromPSI() const;
-
-  LLVM_ABI IntrusiveRefCntPtr<vfs::FileSystem> getVirtualFileSystemPtr() const;
-  LLVM_ABI void setVirtualFileSystem(IntrusiveRefCntPtr<vfs::FileSystem> FS);
 
   /// Get the prefix that should be printed in front of a diagnostic of
   ///        the given \p Severity

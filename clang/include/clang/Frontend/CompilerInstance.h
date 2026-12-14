@@ -26,7 +26,6 @@
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/LibraryOptionsContext.h"
 #include "llvm/Support/StableArray.h"
-#include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Support/VirtualOutputBackend.h"
 #include <cassert>
 #include <memory>
@@ -78,9 +77,6 @@ enum class DisableValidationForModuleKind;
 class CompilerInstance {
   /// The options used in this compiler instance.
   CompilerInvocation Invocation;
-
-  /// The virtual file system instance.
-  IntrusiveRefCntPtr<llvm::vfs::FileSystem> VFS;
 
   /// The diagnostics engine instance.
   IntrusiveRefCntPtr<DiagnosticsEngine> Diagnostics;
@@ -301,27 +297,6 @@ public:
 
   // Create Target based on current options
   bool createTarget();
-
-  /// @}
-  /// @name Virtual File System
-  /// @{
-
-  bool hasVirtualFileSystem() const { return VFS != nullptr; }
-
-  /// Use \p BaseFS (not null).
-  void createVirtualFileSystem(IntrusiveRefCntPtr<llvm::vfs::FileSystem>
-                                   BaseFS = llvm::vfs::getRealFileSystem());
-
-  /// Use the given file system.
-  void setVirtualFileSystem(IntrusiveRefCntPtr<llvm::vfs::FileSystem> FS) {
-    VFS = std::move(FS);
-  }
-
-  llvm::vfs::FileSystem &getVirtualFileSystem() const { return *VFS; }
-
-  IntrusiveRefCntPtr<llvm::vfs::FileSystem> getVirtualFileSystemPtr() const {
-    return VFS;
-  }
 
   /// @}
   /// @name File Manager

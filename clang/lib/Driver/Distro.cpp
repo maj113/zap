@@ -11,6 +11,7 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/Support/ErrorOr.h"
+#include "llvm/Support/FileSystem.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/TargetParser/Host.h"
 #include "llvm/TargetParser/Triple.h"
@@ -18,11 +19,11 @@
 using namespace clang::driver;
 using namespace clang;
 
-static Distro::DistroType DetectOsRelease(llvm::vfs::FileSystem &VFS) {
+static Distro::DistroType DetectOsRelease() {
   llvm::ErrorOr<std::unique_ptr<llvm::MemoryBuffer>> File =
-      VFS.getBufferForFile("/etc/os-release");
+      llvm::MemoryBuffer::getFile("/etc/os-release");
   if (!File)
-    File = VFS.getBufferForFile("/usr/lib/os-release");
+    File = llvm::MemoryBuffer::getFile("/usr/lib/os-release");
   if (!File)
     return Distro::UnknownDistro;
 
@@ -46,9 +47,9 @@ static Distro::DistroType DetectOsRelease(llvm::vfs::FileSystem &VFS) {
   return Version;
 }
 
-static Distro::DistroType DetectLsbRelease(llvm::vfs::FileSystem &VFS) {
+static Distro::DistroType DetectLsbRelease() {
   llvm::ErrorOr<std::unique_ptr<llvm::MemoryBuffer>> File =
-      VFS.getBufferForFile("/etc/lsb-release");
+      llvm::MemoryBuffer::getFile("/etc/lsb-release");
   if (!File)
     return Distro::UnknownDistro;
 
@@ -93,23 +94,23 @@ static Distro::DistroType DetectLsbRelease(llvm::vfs::FileSystem &VFS) {
   return Version;
 }
 
-static Distro::DistroType DetectDistro(llvm::vfs::FileSystem &VFS) {
+static Distro::DistroType DetectDistro() {
   Distro::DistroType Version = Distro::UnknownDistro;
 
   // Newer freedesktop.org's compilant systemd-based systems
   // should provide /etc/os-release or /usr/lib/os-release.
-  Version = DetectOsRelease(VFS);
+  Version = DetectOsRelease();
   if (Version != Distro::UnknownDistro)
     return Version;
 
   // Older systems might provide /etc/lsb-release.
-  Version = DetectLsbRelease(VFS);
+  Version = DetectLsbRelease();
   if (Version != Distro::UnknownDistro)
     return Version;
 
   // Otherwise try some distro-specific quirks for Red Hat...
   llvm::ErrorOr<std::unique_ptr<llvm::MemoryBuffer>> File =
-      VFS.getBufferForFile("/etc/redhat-release");
+      llvm::MemoryBuffer::getFile("/etc/redhat-release");
 
   if (File) {
     StringRef Data = File.get()->getBuffer();
@@ -132,7 +133,7 @@ static Distro::DistroType DetectDistro(llvm::vfs::FileSystem &VFS) {
   }
 
   // ...for Debian
-  File = VFS.getBufferForFile("/etc/debian_version");
+  File = llvm::MemoryBuffer::getFile("/etc/debian_version");
   if (File) {
     StringRef Data = File.get()->getBuffer();
     // Contents: < major.minor > or < codename/sid >
@@ -172,7 +173,7 @@ static Distro::DistroType DetectDistro(llvm::vfs::FileSystem &VFS) {
   }
 
   // ...for SUSE
-  File = VFS.getBufferForFile("/etc/SuSE-release");
+  File = llvm::MemoryBuffer::getFile("/etc/SuSE-release");
   if (File) {
     StringRef Data = File.get()->getBuffer();
     SmallVector<StringRef, 8> Lines;
@@ -197,40 +198,30 @@ static Distro::DistroType DetectDistro(llvm::vfs::FileSystem &VFS) {
   }
 
   // ...and others.
-  if (VFS.exists("/etc/gentoo-release"))
+  if (llvm::sys::fs::exists("/etc/gentoo-release"))
     return Distro::Gentoo;
 
   return Distro::UnknownDistro;
 }
 
-static Distro::DistroType GetDistro(llvm::vfs::FileSystem &VFS,
-                                    const llvm::Triple &TargetOrHost) {
+static Distro::DistroType GetDistro(const llvm::Triple &TargetOrHost) {
   // If we don't target Linux, no need to check the distro. This saves a few
   // OS calls.
   if (!TargetOrHost.isOSLinux())
     return Distro::UnknownDistro;
 
-  // True if we're backed by a real file system.
-  const bool onRealFS = (llvm::vfs::getRealFileSystem() == &VFS);
-
-  // If the host is not running Linux, and we're backed by a real file
-  // system, no need to check the distro. This is the case where someone
-  // is cross-compiling from BSD or Windows to Linux, and it would be
-  // meaningless to try to figure out the "distro" of the non-Linux host.
+  // If the host is not running Linux, no need to check the distro. This is
+  // the case where someone is cross-compiling from BSD or Windows to Linux,
+  // and it would be meaningless to try to figure out the "distro" of the
+  // non-Linux host.
   llvm::Triple HostTriple(llvm::sys::getProcessTriple());
-  if (!HostTriple.isOSLinux() && onRealFS)
+  if (!HostTriple.isOSLinux())
     return Distro::UnknownDistro;
 
-  if (onRealFS) {
-    // If we're backed by a real file system, perform
-    // the detection only once and save the result.
-    static const Distro::DistroType LinuxDistro = DetectDistro(VFS);
-    return LinuxDistro;
-  }
-  // This is mostly for passing tests which uses llvm::vfs::InMemoryFileSystem,
-  // which is not "real".
-  return DetectDistro(VFS);
+  // Perform the detection only once and save the result.
+  static const Distro::DistroType LinuxDistro = DetectDistro();
+  return LinuxDistro;
 }
 
-Distro::Distro(llvm::vfs::FileSystem &VFS, const llvm::Triple &TargetOrHost)
-    : DistroVal(GetDistro(VFS, TargetOrHost)) {}
+Distro::Distro(const llvm::Triple &TargetOrHost)
+    : DistroVal(GetDistro(TargetOrHost)) {}

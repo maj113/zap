@@ -23,13 +23,13 @@
 #include "llvm/Config/config.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ConvertUTF.h"
+#include "llvm/Support/Errc.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/StringSaver.h"
-#include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Support/raw_ostream.h"
 #include <string>
 using namespace llvm;
@@ -409,7 +409,7 @@ Error ExpansionContext::expandResponseFile(
     StringRef FName, SmallVectorImpl<const char *> &NewArgv) {
   assert(sys::path::is_absolute(FName));
   llvm::ErrorOr<std::unique_ptr<MemoryBuffer>> MemBufOrErr =
-      FS->getBufferForFile(FName);
+      MemoryBuffer::getFile(FName);
   if (!MemBufOrErr) {
     std::error_code EC = MemBufOrErr.getError();
     return llvm::createStringError(EC, Twine("cannot not open file '") + FName +
@@ -530,12 +530,9 @@ Error ExpansionContext::expandResponseFiles(
     SmallString<128> CurrDir;
     if (llvm::sys::path::is_relative(FName)) {
       if (CurrentDir.empty()) {
-        if (auto CWD = FS->getCurrentWorkingDirectory()) {
-          CurrDir = *CWD;
-        } else {
+        if (std::error_code EC = sys::fs::current_path(CurrDir))
           return createStringError(
-              CWD.getError(), Twine("cannot get absolute path for: ") + FName);
-        }
+              EC, Twine("cannot get absolute path for: ") + FName);
       } else {
         CurrDir = CurrentDir;
       }
@@ -543,9 +540,9 @@ Error ExpansionContext::expandResponseFiles(
       FName = CurrDir.c_str();
     }
 
-    ErrorOr<llvm::vfs::Status> Res = FS->status(FName);
-    if (!Res || !Res->exists()) {
-      std::error_code EC = Res.getError();
+    sys::fs::file_status FileStatus;
+    std::error_code EC = sys::fs::status(FName, FileStatus);
+    if (EC || !sys::fs::exists(FileStatus)) {
       if (!InConfigFile) {
         // If the specified file does not exist, leave '@file' unexpanded, as
         // libiberty does.
@@ -559,14 +556,12 @@ Error ExpansionContext::expandResponseFiles(
       return createStringError(EC, Twine("cannot not open file '") + FName +
                                        "': " + EC.message());
     }
-    const llvm::vfs::Status &FileStatus = Res.get();
-
     auto IsEquivalent =
-        [FileStatus, this](const ResponseFileRecord &RFile) -> ErrorOr<bool> {
-      ErrorOr<llvm::vfs::Status> RHS = FS->status(RFile.File);
-      if (!RHS)
-        return RHS.getError();
-      return FileStatus.equivalent(*RHS);
+        [&FileStatus](const ResponseFileRecord &RFile) -> ErrorOr<bool> {
+      sys::fs::file_status RHS;
+      if (std::error_code EC = sys::fs::status(RFile.File, RHS))
+        return EC;
+      return sys::fs::equivalent(FileStatus, RHS);
     };
 
     // Check for recursive response files.
@@ -617,24 +612,24 @@ bool cl::ExpandResponseFiles(StringSaver &Saver, TokenizerCallback Tokenizer,
   return true;
 }
 
-ExpansionContext::ExpansionContext(BumpPtrAllocator &A, TokenizerCallback T,
-                                   vfs::FileSystem *FS)
-    : Saver(A), Tokenizer(T), FS(FS ? FS : vfs::getRealFileSystem().get()) {}
+ExpansionContext::ExpansionContext(BumpPtrAllocator &A, TokenizerCallback T)
+    : Saver(A), Tokenizer(T) {}
 
 bool ExpansionContext::findConfigFile(StringRef FileName,
                                       SmallVectorImpl<char> &FilePath) {
   SmallString<128> CfgFilePath;
-  const auto FileExists = [this](SmallString<128> Path) -> bool {
-    auto Status = FS->status(Path);
-    return Status &&
-           Status->getType() == llvm::sys::fs::file_type::regular_file;
+  const auto FileExists = [](SmallString<128> Path) -> bool {
+    sys::fs::file_status Status;
+    return !sys::fs::status(Path, Status) &&
+           Status.type() == sys::fs::file_type::regular_file;
   };
 
   // If file name contains directory separator, treat it as a path to
   // configuration file.
   if (llvm::sys::path::has_parent_path(FileName)) {
     CfgFilePath = FileName;
-    if (llvm::sys::path::is_relative(FileName) && FS->makeAbsolute(CfgFilePath))
+    if (llvm::sys::path::is_relative(FileName) &&
+        sys::fs::make_absolute(CfgFilePath))
       return false;
     if (!FileExists(CfgFilePath))
       return false;
@@ -663,7 +658,7 @@ Error ExpansionContext::readConfigFile(StringRef CfgFile,
   SmallString<128> AbsPath;
   if (sys::path::is_relative(CfgFile)) {
     AbsPath.assign(CfgFile);
-    if (std::error_code EC = FS->makeAbsolute(AbsPath))
+    if (std::error_code EC = sys::fs::make_absolute(AbsPath))
       return make_error<StringError>(
           EC, Twine("cannot get absolute path for " + CfgFile));
     CfgFile = AbsPath.str();

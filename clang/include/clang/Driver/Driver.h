@@ -28,7 +28,6 @@
 #include "llvm/Option/ArgList.h"
 #include "llvm/Support/Process.h"
 #include "llvm/Support/StringSaver.h"
-#include "llvm/Support/VirtualFileSystemFwd.h"
 
 #include <map>
 #include <set>
@@ -60,8 +59,6 @@ enum LTOKind : int { LTOK_None, LTOK_Full, LTOK_Unknown };
 /// from a set of gcc-driver-like command line arguments.
 class Driver {
   DiagnosticsEngine &Diags;
-
-  IntrusiveRefCntPtr<llvm::vfs::FileSystem> VFS;
 
   enum DriverMode {
     GCCMode,
@@ -272,8 +269,7 @@ private:
 
 public:
   Driver(StringRef DriverExecutable, StringRef TargetTriple,
-         DiagnosticsEngine &Diags, std::string Title = "clang LLVM compiler",
-         IntrusiveRefCntPtr<llvm::vfs::FileSystem> VFS = nullptr);
+         DiagnosticsEngine &Diags, std::string Title = "clang LLVM compiler");
 
   /// @name Accessors
   /// @{
@@ -288,8 +284,6 @@ public:
   const llvm::opt::OptTable &getOpts() const { return getDriverOptTable(); }
 
   DiagnosticsEngine &getDiags() const { return Diags; }
-
-  llvm::vfs::FileSystem &getVFS() const { return *VFS; }
 
   const char *getPrependArg() const { return PrependArg; }
   void setPrependArg(const char *Value) { PrependArg = Value; }
@@ -604,10 +598,8 @@ llvm::StringRef getDriverMode(StringRef ProgName, ArrayRef<const char *> Args);
 ///
 /// \param Args The arguments that will be expanded.
 /// \param Alloc Allocator for new arguments.
-/// \param FS Filesystem to use when expanding files.
 llvm::Error expandResponseFiles(SmallVectorImpl<const char *> &Args,
-                                llvm::BumpPtrAllocator &Alloc,
-                                llvm::vfs::FileSystem *FS = nullptr);
+                                llvm::BumpPtrAllocator &Alloc);
 
 /// Apply a space separated list of edits to the input argument lists.
 /// See applyOneOverrideOption.

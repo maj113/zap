@@ -107,7 +107,6 @@
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/ErrorHandling.h"
-#include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Triple.h"
 #include "llvm/Transforms/Instrumentation/BlockCoverageInference.h"
@@ -1583,7 +1582,7 @@ static void verifyFuncBFI(const InstrumentationOptions &Opts, PGOUseFunc &Func,
 
 static bool annotateAllFunctions(
     const InstrumentationOptions &Opts, Module &M, StringRef ProfileFileName,
-    StringRef ProfileRemappingFileName, vfs::FileSystem &FS,
+    StringRef ProfileRemappingFileName,
     function_ref<TargetLibraryInfo &(Function &)> LookupTLI,
     function_ref<BranchProbabilityInfo *(Function &)> LookupBPI,
     function_ref<BlockFrequencyInfo *(Function &)> LookupBFI,
@@ -1591,8 +1590,8 @@ static bool annotateAllFunctions(
     bool IsCS) {
   auto &Ctx = M.getContext();
   // Read the counter array from file.
-  auto ReaderOrErr = IndexedInstrProfReader::create(ProfileFileName, FS,
-                                                    ProfileRemappingFileName);
+  auto ReaderOrErr =
+      IndexedInstrProfReader::create(ProfileFileName, ProfileRemappingFileName);
   if (Error E = ReaderOrErr.takeError()) {
     handleAllErrors(std::move(E), [&](const ErrorInfoBase &EI) {
       Ctx.diagnose(
@@ -1729,15 +1728,11 @@ static bool annotateAllFunctions(
   return true;
 }
 
-PGOInstrumentationUse::PGOInstrumentationUse(
-    std::string Filename, std::string RemappingFilename, bool IsCS,
-    IntrusiveRefCntPtr<vfs::FileSystem> VFS)
+PGOInstrumentationUse::PGOInstrumentationUse(std::string Filename,
+                                             std::string RemappingFilename,
+                                             bool IsCS)
     : ProfileFileName(std::move(Filename)),
-      ProfileRemappingFileName(std::move(RemappingFilename)), IsCS(IsCS),
-      FS(std::move(VFS)) {
-  if (!FS)
-    FS = vfs::getRealFileSystem();
-}
+      ProfileRemappingFileName(std::move(RemappingFilename)), IsCS(IsCS) {}
 
 PreservedAnalyses PGOInstrumentationUse::run(Module &M,
                                              ModuleAnalysisManager &MAM) {
@@ -1759,8 +1754,8 @@ PreservedAnalyses PGOInstrumentationUse::run(Module &M,
   auto *PSI = &MAM.getResult<ProfileSummaryAnalysis>(M);
   const InstrumentationOptions &Opts = getInstrumentationOptions(M);
   if (!annotateAllFunctions(Opts, M, ProfileFileName, ProfileRemappingFileName,
-                            *FS, LookupTLI,
-                            LookupBPI, LookupBFI, LookupLI, PSI, IsCS))
+                            LookupTLI, LookupBPI, LookupBFI, LookupLI, PSI,
+                            IsCS))
     return PreservedAnalyses::all();
 
   return PreservedAnalyses::none();

@@ -26,7 +26,6 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/StringSaver.h"
-#include "llvm/Support/VirtualFileSystemFwd.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
 #include <climits>
@@ -150,9 +149,6 @@ class ExpansionContext {
   /// Tokenization strategy. Typically Unix or Windows.
   TokenizerCallback Tokenizer;
 
-  /// File system used for all file access when running the expansion.
-  vfs::FileSystem *FS;
-
   /// Path used to resolve relative rsp files. If empty, the file system
   /// current directory is used instead.
   StringRef CurrentDir;
@@ -175,8 +171,7 @@ class ExpansionContext {
                                  SmallVectorImpl<const char *> &NewArgv);
 
 public:
-  LLVM_ABI ExpansionContext(BumpPtrAllocator &A, TokenizerCallback T,
-                            vfs::FileSystem *FS = nullptr);
+  LLVM_ABI ExpansionContext(BumpPtrAllocator &A, TokenizerCallback T);
 
   ExpansionContext &setMarkEOLs(bool X) {
     MarkEOLs = X;
@@ -195,11 +190,6 @@ public:
 
   ExpansionContext &setSearchDirs(ArrayRef<StringRef> X) {
     SearchDirs = X;
-    return *this;
-  }
-
-  ExpansionContext &setVFS(vfs::FileSystem *X) {
-    FS = X;
     return *this;
   }
 

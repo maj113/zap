@@ -32,7 +32,6 @@
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/VersionTuple.h"
-#include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/TargetParser/AArch64TargetParser.h"
 #include "llvm/TargetParser/Triple.h"
 #include <cassert>
@@ -80,8 +79,8 @@ ToolChain::ToolChain(const Driver &D, const llvm::Triple &T,
       CachedRTTIMode(CalculateRTTIMode(Args, Triple, CachedRTTIArg)),
       CachedExceptionsMode(CalculateExceptionsMode(Args)) {
   assert(T.str() == T.normalize() && "triple should be normalized");
-  auto addIfExists = [this](path_list &List, const std::string &Path) {
-    if (getVFS().exists(Path))
+  auto addIfExists = [](path_list &List, const std::string &Path) {
+    if (llvm::sys::fs::exists(Path))
       List.push_back(Path);
   };
 
@@ -108,7 +107,7 @@ bool ToolChain::loadMultilibsFromYAML(const llvm::opt::ArgList &Args,
   if (!MultilibPath)
     return false;
   llvm::ErrorOr<std::unique_ptr<llvm::MemoryBuffer>> MB =
-      D.getVFS().getBufferForFile(*MultilibPath);
+      llvm::MemoryBuffer::getFile(*MultilibPath);
   if (!MB)
     return false;
 
@@ -179,7 +178,7 @@ ToolChain::findMultilibsYAML(const llvm::opt::ArgList &Args, const Driver &D,
                              StringRef FallbackDir) {
   if (Arg *A = Args.getLastArg(options::OPT_multi_lib_config)) {
     SmallString<128> MultilibPath(A->getValue());
-    if (!D.getVFS().exists(MultilibPath)) {
+    if (!llvm::sys::fs::exists(MultilibPath)) {
       D.Diag(clang::diag::err_drv_no_such_file) << MultilibPath.str();
       return std::nullopt;
     }
@@ -194,7 +193,7 @@ ToolChain::findMultilibsYAML(const llvm::opt::ArgList &Args, const Driver &D,
   else
     return std::nullopt;
   llvm::sys::path::append(MultilibPath, "multilib.yaml");
-  if (!D.getVFS().exists(MultilibPath))
+  if (!llvm::sys::fs::exists(MultilibPath))
     return std::nullopt;
   return std::string(MultilibPath);
 }
@@ -206,10 +205,6 @@ void ToolChain::setTripleEnvironment(llvm::Triple::EnvironmentType Env) {
 }
 
 ToolChain::~ToolChain() = default;
-
-llvm::vfs::FileSystem &ToolChain::getVFS() const {
-  return getDriver().getVFS();
-}
 
 bool ToolChain::useIntegratedAs() const {
   return Args.hasFlag(options::OPT_fintegrated_as,
@@ -662,7 +657,7 @@ std::string ToolChain::getCompilerRT(const ArgList &Args, StringRef Component,
   for (const auto &LibPath : getLibraryPaths()) {
     SmallString<128> P(LibPath);
     llvm::sys::path::append(P, CRTBasename);
-    if (getVFS().exists(P))
+    if (llvm::sys::fs::exists(P))
       return std::string(P);
     if (Path.empty())
       Path = P;
@@ -673,7 +668,7 @@ std::string ToolChain::getCompilerRT(const ArgList &Args, StringRef Component,
       buildCompilerRTBasename(Args, Component, Type, /*AddArch=*/true);
   SmallString<128> OldPath(getCompilerRTPath());
   llvm::sys::path::append(OldPath, CRTBasename);
-  if (Path.empty() || getVFS().exists(OldPath))
+  if (Path.empty() || llvm::sys::fs::exists(OldPath))
     return std::string(OldPath);
 
   // If none is found, use a file name from the new layout, which may get
@@ -702,8 +697,8 @@ ToolChain::getFallbackAndroidTargetPath(StringRef BaseDir) const {
   SmallString<32> TripleDir;
   bool UsingUnversionedDir = false;
   std::error_code EC;
-  for (llvm::vfs::directory_iterator LI = getVFS().dir_begin(BaseDir, EC), LE;
-       !EC && LI != LE; LI = LI.increment(EC)) {
+  for (llvm::sys::fs::directory_iterator LI(BaseDir, EC), LE;
+       !EC && LI != LE; LI.increment(EC)) {
     StringRef DirName = llvm::sys::path::filename(LI->path());
     StringRef DirNameSuffix = DirName;
     if (DirNameSuffix.consume_front(TripleWithoutLevelStr)) {
@@ -738,7 +733,7 @@ ToolChain::getTargetSubDirPath(StringRef BaseDir) const {
       [&](const llvm::Triple &Triple) -> std::optional<std::string> {
     SmallString<128> P(BaseDir);
     llvm::sys::path::append(P, Triple.str());
-    if (getVFS().exists(P))
+    if (llvm::sys::fs::exists(P))
       return std::string(P);
     return {};
   };
@@ -1233,8 +1228,8 @@ std::string ToolChain::detectLibcxxVersion(StringRef IncludePath) const {
   std::string MaxVersionString;
   SmallString<128> Path(IncludePath);
   llvm::sys::path::append(Path, "c++");
-  for (llvm::vfs::directory_iterator LI = getVFS().dir_begin(Path, EC), LE;
-       !EC && LI != LE; LI = LI.increment(EC)) {
+  for (llvm::sys::fs::directory_iterator LI(Path, EC), LE;
+       !EC && LI != LE; LI.increment(EC)) {
     StringRef VersionText = llvm::sys::path::filename(LI->path());
     int Version;
     if (VersionText[0] == 'v' &&

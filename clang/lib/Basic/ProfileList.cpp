@@ -15,7 +15,6 @@
 #include "clang/Basic/FileManager.h"
 #include "clang/Basic/SourceManager.h"
 #include "llvm/Support/SpecialCaseList.h"
-#include "llvm/Support/VirtualFileSystem.h"
 
 #include <optional>
 
@@ -26,12 +25,10 @@ namespace clang {
 class ProfileSpecialCaseList : public llvm::SpecialCaseList {
 public:
   static std::unique_ptr<ProfileSpecialCaseList>
-  create(const std::vector<std::string> &Paths, llvm::vfs::FileSystem &VFS,
-         std::string &Error);
+  create(const std::vector<std::string> &Paths, std::string &Error);
 
   static std::unique_ptr<ProfileSpecialCaseList>
-  createOrDie(const std::vector<std::string> &Paths,
-              llvm::vfs::FileSystem &VFS);
+  createOrDie(const std::vector<std::string> &Paths);
 
   bool isEmpty() const { return sections().empty(); }
 
@@ -45,18 +42,17 @@ public:
 
 std::unique_ptr<ProfileSpecialCaseList>
 ProfileSpecialCaseList::create(const std::vector<std::string> &Paths,
-                               llvm::vfs::FileSystem &VFS, std::string &Error) {
+                               std::string &Error) {
   auto PSCL = std::make_unique<ProfileSpecialCaseList>();
-  if (PSCL->createInternal(Paths, VFS, Error))
+  if (PSCL->createInternal(Paths, Error))
     return PSCL;
   return nullptr;
 }
 
 std::unique_ptr<ProfileSpecialCaseList>
-ProfileSpecialCaseList::createOrDie(const std::vector<std::string> &Paths,
-                                    llvm::vfs::FileSystem &VFS) {
+ProfileSpecialCaseList::createOrDie(const std::vector<std::string> &Paths) {
   std::string Error;
-  if (auto PSCL = create(Paths, VFS, Error))
+  if (auto PSCL = create(Paths, Error))
     return PSCL;
   llvm::report_fatal_error(llvm::Twine(Error));
 }
@@ -64,8 +60,7 @@ ProfileSpecialCaseList::createOrDie(const std::vector<std::string> &Paths,
 } // namespace clang
 
 ProfileList::ProfileList(ArrayRef<std::string> Paths, SourceManager &SM)
-    : SCL(ProfileSpecialCaseList::createOrDie(
-          Paths, *llvm::vfs::getRealFileSystem())),
+    : SCL(ProfileSpecialCaseList::createOrDie(Paths)),
       Empty(SCL->isEmpty()), SM(SM) {}
 
 ProfileList::~ProfileList() = default;

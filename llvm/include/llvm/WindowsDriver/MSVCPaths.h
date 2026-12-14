@@ -12,7 +12,6 @@
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/VirtualFileSystemFwd.h"
 #include "llvm/TargetParser/Triple.h"
 #include <optional>
 #include <string>
@@ -61,12 +60,10 @@ LLVM_ABI std::string getSubDirectoryPath(SubDirectoryType Type,
 // specific header files. If not, they are probably shipped with Universal CRT.
 LLVM_ABI bool useUniversalCRT(ToolsetLayout VSLayout,
                               const std::string &VCToolChainPath,
-                              llvm::Triple::ArchType TargetArch,
-                              llvm::vfs::FileSystem &VFS);
+                              llvm::Triple::ArchType TargetArch);
 
 /// Get Windows SDK installation directory.
-LLVM_ABI bool getWindowsSDKDir(vfs::FileSystem &VFS,
-                               std::optional<llvm::StringRef> WinSdkDir,
+LLVM_ABI bool getWindowsSDKDir(std::optional<llvm::StringRef> WinSdkDir,
                                std::optional<llvm::StringRef> WinSdkVersion,
                                std::optional<llvm::StringRef> WinSysRoot,
                                std::string &Path, int &Major,
@@ -74,23 +71,20 @@ LLVM_ABI bool getWindowsSDKDir(vfs::FileSystem &VFS,
                                std::string &WindowsSDKLibVersion);
 
 LLVM_ABI bool
-getUniversalCRTSdkDir(vfs::FileSystem &VFS,
-                      std::optional<llvm::StringRef> WinSdkDir,
+getUniversalCRTSdkDir(std::optional<llvm::StringRef> WinSdkDir,
                       std::optional<llvm::StringRef> WinSdkVersion,
                       std::optional<llvm::StringRef> WinSysRoot,
                       std::string &Path, std::string &UCRTVersion);
 
 // Check command line arguments to try and find a toolchain.
 LLVM_ABI bool
-findVCToolChainViaCommandLine(vfs::FileSystem &VFS,
-                              std::optional<llvm::StringRef> VCToolsDir,
+findVCToolChainViaCommandLine(std::optional<llvm::StringRef> VCToolsDir,
                               std::optional<llvm::StringRef> VCToolsVersion,
                               std::optional<llvm::StringRef> WinSysRoot,
                               std::string &Path, ToolsetLayout &VSLayout);
 
 // Check various environment variables to try and find a toolchain.
-LLVM_ABI bool findVCToolChainViaEnvironment(vfs::FileSystem &VFS,
-                                            std::string &Path,
+LLVM_ABI bool findVCToolChainViaEnvironment(std::string &Path,
                                             ToolsetLayout &VSLayout);
 
 // Read the Visual Studio instances' state (what the Setup Configuration API
@@ -101,8 +95,7 @@ LLVM_ABI bool findVCToolChainViaEnvironment(vfs::FileSystem &VFS,
 // This is the preferred way to discover new Visual Studios, as they're no
 // longer listed in the registry.
 LLVM_ABI bool
-findVCToolChainViaSetupConfig(vfs::FileSystem &VFS,
-                              std::optional<llvm::StringRef> VCToolsVersion,
+findVCToolChainViaSetupConfig(std::optional<llvm::StringRef> VCToolsVersion,
                               std::string &Path, ToolsetLayout &VSLayout);
 
 // Look in the registry for Visual Studio installs, and use that to get

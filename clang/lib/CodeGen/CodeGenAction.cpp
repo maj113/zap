@@ -48,11 +48,10 @@ using namespace llvm;
 namespace clang {
 
 BackendConsumer::BackendConsumer(CompilerInstance &CI, BackendAction Action,
-                                 IntrusiveRefCntPtr<llvm::vfs::FileSystem> VFS,
                                  LLVMContext &C, StringRef InFile,
                                  std::unique_ptr<raw_pwrite_stream> OS)
     : CI(CI), Diags(CI.getDiagnostics()), CodeGenOpts(CI.getCodeGenOpts()),
-      TargetOpts(CI.getTargetOpts()), AsmOutStream(std::move(OS)), FS(VFS),
+      TargetOpts(CI.getTargetOpts()), AsmOutStream(std::move(OS)),
       Action(Action),
       Gen(CreateLLVMCodeGen(CI, InFile, C)), DiagConsumer(Diags, CodeGenOpts) {}
 
@@ -120,7 +119,6 @@ void BackendConsumer::HandleTranslationUnit(ASTContext &C) {
 
   Ctx.setDefaultTargetCPU(TargetOpts.CPU);
   Ctx.setDefaultTargetFeatures(llvm::join(TargetOpts.Features, ","));
-  Ctx.setVirtualFileSystem(CI.getVirtualFileSystemPtr());
 
   if (CodeGenOpts.DiagnosticsWithHotness)
     Ctx.setDiagnosticsHotnessRequested(true);
@@ -155,7 +153,7 @@ void BackendConsumer::HandleTranslationUnit(ASTContext &C) {
 
   EmbedBitcode(getModule(), CodeGenOpts, llvm::MemoryBufferRef());
 
-  emitBackendOutput(CI, CI.getCodeGenOpts(), getModule(), Action, FS,
+  emitBackendOutput(CI, CI.getCodeGenOpts(), getModule(), Action,
                     std::move(AsmOutStream));
 }
 
@@ -247,8 +245,7 @@ CodeGenAction::CreateASTConsumer(CompilerInstance &CI, StringRef InFile) {
     return nullptr;
 
   std::unique_ptr<BackendConsumer> Result(
-      new BackendConsumer(CI, BA, CI.getVirtualFileSystemPtr(), *VMContext,
-                          InFile, std::move(OS)));
+      new BackendConsumer(CI, BA, *VMContext, InFile, std::move(OS)));
   BEConsumer = Result.get();
 
   // Enable generating macro debug info only when debug info is not disabled and
@@ -369,8 +366,7 @@ void CodeGenAction::ExecuteAction() {
 
   // Set clang diagnostic handler. To do this we need to create a fake
   // BackendConsumer.
-  BackendConsumer Result(CI, BA, CI.getVirtualFileSystemPtr(), *VMContext, "",
-                         nullptr);
+  BackendConsumer Result(CI, BA, *VMContext, "", nullptr);
 
   // Textual IR needs value names while parsing; discard new names afterwards.
   Ctx.setDiscardValueNames(CodeGenOpts.DiscardValueNames);
@@ -378,13 +374,11 @@ void CodeGenAction::ExecuteAction() {
 
   Ctx.setDefaultTargetCPU(TargetOpts.CPU);
   Ctx.setDefaultTargetFeatures(llvm::join(TargetOpts.Features, ","));
-  Ctx.setVirtualFileSystem(CI.getVirtualFileSystemPtr());
 
   if (CodeGenOpts.DiagnosticsWithHotness)
     Ctx.setDiagnosticsHotnessRequested(true);
 
   emitBackendOutput(CI, CI.getCodeGenOpts(), TheModule.get(), BA,
-                    CI.getVirtualFileSystemPtr(),
                     std::move(OS));
 }
 
