@@ -1245,14 +1245,6 @@ def err_duplicate_ivar_declaration : Error<
   "instance variable is already declared">;
 
 def note_conv_function_declared_at : Note<"type conversion function declared here">;
-def note_property_attribute : Note<"property %0 is declared "
-  "%select{deprecated|unavailable|partial}1 here">;
-def warn_objc_isa_use : Warning<
-  "direct access to Objective-C's isa is deprecated in favor of "
-  "object_getClass()">, InGroup<DeprecatedObjCIsaUsage>;
-def warn_objc_isa_assign : Warning<
-  "assignment to Objective-C's isa is deprecated in favor of "
-  "object_setClass()">, InGroup<DeprecatedObjCIsaUsage>;
 
 def err_objc_kindof_nonobject : Error<
   "'__kindof' specifier cannot be applied to non-object type %0">;
@@ -1734,7 +1726,6 @@ def select_special_member_kind : TextSubstitution<
   "copy assignment operator|move assignment operator|destructor}0">;
 
 def note_member_declared_at : Note<"member is declared here">;
-def note_ivar_decl : Note<"instance variable is declared here">;
 def note_bitfield_decl : Note<"bit-field is declared here">;
 def note_implicit_param_decl : Note<"%0 is an implicit parameter">;
 def note_member_synthesized_at : Note<
@@ -2797,8 +2788,6 @@ def err_musttail_no_variadic : Error<
 def err_musttail_no_return : Error<
   "%0 attribute may not be used with no-return-attribute functions">;
 
-def err_nsobject_attribute : Error<
-  "'NSObject' attribute is for pointer types only">;
 def err_attributes_are_not_compatible : Error<
   "%0 and %1%select{ attributes|}2 are not compatible">;
 def err_attribute_invalid_argument : Error<
@@ -3237,17 +3226,6 @@ def warn_attribute_void_function_method : Warning<
 def warn_attribute_weak_on_field : Warning<
   "__weak attribute cannot be specified on a field declaration">,
   InGroup<IgnoredAttributes>;
-def warn_nsobject_attribute : Warning<
-  "'NSObject' attribute may be put on a typedef only; attribute is ignored">,
-  InGroup<NSobjectAttribute>;
-def warn_independentclass_attribute : Warning<
-  "'objc_independent_class' attribute may be put on a typedef only; "
-  "attribute is ignored">,
-  InGroup<IndependentClassAttribute>;
-def warn_ptr_independentclass_attribute : Warning<
-  "'objc_independent_class' attribute may be put on Objective-C object "
-  "pointer type only; attribute is ignored">,
-  InGroup<IndependentClassAttribute>;
 def warn_attribute_weak_on_local : Warning<
   "__weak attribute cannot be specified on an automatic variable when ARC "
   "is not enabled">,
@@ -3455,11 +3433,6 @@ def err_regparm_mismatch : Error<"function declared with regparm(%0) "
 def err_function_attribute_mismatch : Error<
   "function declared with %0 attribute "
   "was previously declared without the %0 attribute">;
-def err_objc_precise_lifetime_bad_type : Error<
-  "objc_precise_lifetime only applies to retainable types; type here is %0">;
-def warn_objc_precise_lifetime_meaningless : Error<
-  "objc_precise_lifetime is not meaningful for "
-  "%select{__unsafe_unretained|__autoreleasing}0 objects">;
 def warn_attribute_not_on_decl : Warning<
   "%0 attribute ignored when parsing type">, InGroup<IgnoredAttributes>;
 def err_base_specifier_attribute : Error<
@@ -4186,16 +4159,6 @@ def warn_gcc_requires_variadic_function : Warning<
   InGroup<GccCompat>;
 
 // Clang-Specific Attributes
-def warn_attribute_iboutlet : Warning<
-  "%0 attribute can only be applied to instance variables or properties">,
-  InGroup<IgnoredAttributes>;
-def err_iboutletcollection_type : Error<
-  "invalid type %0 as argument of iboutletcollection attribute">;
-def err_iboutletcollection_builtintype : Error<
-  "type argument of iboutletcollection attribute cannot be a builtin type">;
-def warn_iboutlet_object_type : Warning<
-  "%select{instance variable|property}2 with %0 attribute must "
-  "be an object type (invalid %1)">, InGroup<ObjCInvalidIBOutletProperty>;
 
 def err_attribute_overloadable_mismatch : Error<
   "redeclaration of %0 must %select{not |}1have the 'overloadable' attribute">;
@@ -4233,17 +4196,7 @@ def err_attribute_builtin_alias : Error<
 def err_called_once_attribute_wrong_type : Error<
   "'called_once' attribute only applies to function-like parameters">;
 
-def err_designated_init_attr_non_init : Error<
-  "'objc_designated_initializer' attribute only applies to init methods "
-  "of interface or class extension declarations">;
-
 // objc_bridge attribute diagnostics.
-def err_objc_attr_not_id : Error<
-  "parameter of %0 attribute must be a single name of an Objective-C %select{class|protocol}1">;
-def err_objc_attr_typedef_not_id : Error<
-  "parameter of %0 attribute must be 'id' when used on a typedef">;
-def err_objc_attr_typedef_not_void_pointer : Error<
-  "'objc_bridge(id)' is only allowed on structs and typedefs of void pointers">;
 
 // Swift attributes.
 def warn_attr_swift_name_function
@@ -4562,11 +4515,6 @@ def note_ovl_candidate_bad_conv : Note<
     "; take the address of the argument with &|"
     "; remove *|"
     "; remove &}7">;
-def note_ovl_candidate_bad_arc_conv : Note<
-    "candidate %sub{select_ovl_candidate_kind}0,1,2 not viable: "
-    "cannot implicitly convert argument "
-    "%diff{of type $ to $|type to parameter type}3,4 for "
-    "%select{%ordinal6 argument|object argument}5 under ARC">;
 def note_ovl_candidate_bad_value_category : Note<
     "candidate %sub{select_ovl_candidate_kind}0,1,2 not viable: "
     "expects an %select{lvalue|rvalue}5 for "
@@ -5528,29 +5476,18 @@ def warn_deprecated : Warning<"%0 is deprecated">,
 def warn_deprecated_switch_case : Warning<warn_deprecated.Summary>,
     InGroup<DeprecatedDeclarationsSwitchCase>;
 def note_from_diagnose_if : Note<"from 'diagnose_if' attribute on %0:">;
-def warn_property_method_deprecated :
-    Warning<"property access is using %0 method which is deprecated">,
-    InGroup<DeprecatedDeclarations>;
 def warn_deprecated_message : Warning<"%0 is deprecated: %1">,
     InGroup<DeprecatedDeclarations>;
 def warn_deprecated_anonymous_namespace : Warning<
   "'deprecated' attribute on anonymous namespace ignored">,
   InGroup<IgnoredAttributes>;
-def warn_deprecated_fwdclass_message : Warning<
-    "%0 may be deprecated because the receiver type is unknown">,
-    InGroup<DeprecatedDeclarations>;
 def warn_deprecated_builtin : Warning<
   "builtin %0 is deprecated; use %1 instead">,
   InGroup<DeprecatedBuiltins>;
 def warn_deprecated_builtin_no_suggestion : Warning<"builtin %0 is deprecated">,
   InGroup<DeprecatedBuiltins>;
 def err_unavailable : Error<"%0 is unavailable">;
-def err_property_method_unavailable :
-    Error<"property access is using %0 method which is unavailable">;
 def err_unavailable_message : Error<"%0 is unavailable: %1">;
-def warn_unavailable_fwdclass_message : Warning<
-    "%0 may be unavailable because the receiver type is unknown">,
-    InGroup<UnavailableDeclarations>;
 def note_availability_specified_here : Note<
   "%0 has been explicitly marked "
   "%select{unavailable|deleted|deprecated}1 here">;
@@ -6367,8 +6304,6 @@ def err_arc_weak_disabled : Error<
   "cannot create __weak reference in file using manual reference counting">;
 def err_arc_unsupported_weak_class : Error<
   "class is incompatible with __weak references">;
-def err_arc_weak_unavailable_assign : Error<
-  "assignment of a weak-unavailable object to a __weak object">;
 
 } // end "ARC Weak References" category
 
@@ -6412,14 +6347,6 @@ def warn_excess_precision_not_supported : Warning<
 def warn_arc_object_memaccess : Warning<
   "%select{destination for|source of}0 this %1 call is a pointer to "
   "ownership-qualified type %2">, InGroup<ARCNonPodMemAccess>;
-
-def warn_block_capture_autoreleasing : Warning<
-  "block captures an autoreleasing out-parameter, which may result in "
-  "use-after-free bugs">,
-  InGroup<BlockCaptureAutoReleasing>;
-def note_declare_parameter_strong : Note<
-  "declare the parameter __strong or capture a __block __strong variable to "
-  "keep values alive across autorelease pools">;
 
 def err_arc_atomic_ownership : Error<
   "cannot perform atomic operation on a pointer to type %0: type has "
@@ -6662,14 +6589,6 @@ def warn_sizeof_array_param : Warning<
 def warn_sizeof_array_decay : Warning<
   "sizeof on pointer operation will return size of %0 instead of %1">,
   InGroup<SizeofArrayDecay>;
-
-def err_sizeof_nonfragile_interface : Error<
-  "application of '%select{alignof|sizeof}1' to interface %0 is "
-  "not supported on this architecture and platform">;
-
-def err_arithmetic_nonfragile_interface : Error<
-  "arithmetic on pointer to interface %0, which is not a constant size for "
-  "this architecture and platform">;
 
 def warn_deprecated_comma_subscript : Warning<
   "top-level comma expression in array subscript is deprecated "
@@ -6927,8 +6846,6 @@ def warn_param_mismatched_alignment : Warning<
   "passing %0-byte aligned argument to %1-byte aligned parameter %2%select{| of %4}3 may result in an unaligned pointer access">,
   InGroup<DiagGroup<"align-mismatch">>;
 
-def err_objc_object_assignment : Error<
-  "cannot assign to class object (%0 invalid)">;
 def err_typecheck_invalid_operands : Error<
   "invalid operands to binary expression (%0 and %1)">;
 def note_typecheck_invalid_operands_converted : Note<
@@ -7204,8 +7121,6 @@ def warn_format_nonliteral : Warning<
   InGroup<FormatNonLiteral>, DefaultIgnore;
 def err_format_nonliteral : Error<"format string is not a string literal">;
 
-def err_unexpected_interface : Error<
-  "unexpected interface name %0: expected expression">;
 def err_ref_non_value : Error<"%0 does not refer to a value">;
 def err_ref_vm_type : Error<
   "cannot refer to declaration with a variably modified type inside block">;
@@ -7214,8 +7129,6 @@ def err_ref_flexarray_type : Error<
   "inside block">;
 def err_ref_array_type : Error<
   "cannot refer to declaration with an array type inside block">;
-def note_forward_class : Note<
-  "forward declaration of class here">;
 def ext_gnu_void_ptr : Extension<
   "arithmetic on%select{ a|}0 pointer%select{|s}0 to void is a GNU extension">,
   InGroup<GNUPointerArith>;
@@ -7888,38 +7801,6 @@ def warn_compatible_implicit_pointer_conv : Warning<
   "<CLANG BUG IF YOU SEE THIS>" // casting
   "}2 is not permitted in C++">,
   InGroup<ImplicitVoidPtrCast>, DefaultIgnore;
-def note_incomplete_class_and_qualified_id : Note<
-  "conformance of forward class %0 to protocol %1 cannot be confirmed">;
-def warn_incompatible_qualified_id : Warning<
-  "%select{%diff{assigning to $ from incompatible type $|"
-  "assigning to type from incompatible type}0,1"
-  "|%diff{passing $ to parameter of incompatible type $|"
-  "passing type to parameter of incompatible type}0,1"
-  "|%diff{returning $ from a function with incompatible result type $|"
-  "returning type from a function with incompatible result type}0,1"
-  "|%diff{converting $ to incompatible type $|"
-  "converting type to incompatible type}0,1"
-  "|%diff{initializing $ with an expression of incompatible type $|"
-  "initializing type with an expression of incompatible type}0,1"
-  "|%diff{sending $ to parameter of incompatible type $|"
-  "sending type to parameter of incompatible type}0,1"
-  "|%diff{casting $ to incompatible type $|"
-  "casting type to incompatible type}0,1}2">;
-def err_incompatible_qualified_id : Error<
-  "%select{%diff{assigning to $ from incompatible type $|"
-  "assigning to type from incompatible type}0,1"
-  "|%diff{passing $ to parameter of incompatible type $|"
-  "passing type to parameter of incompatible type}0,1"
-  "|%diff{returning $ from a function with incompatible result type $|"
-  "returning type from a function with incompatible result type}0,1"
-  "|%diff{converting $ to incompatible type $|"
-  "converting type to incompatible type}0,1"
-  "|%diff{initializing $ with an expression of incompatible type $|"
-  "initializing type with an expression of incompatible type}0,1"
-  "|%diff{sending $ to parameter of incompatible type $|"
-  "sending type to parameter of incompatible type}0,1"
-  "|%diff{casting $ to incompatible type $|"
-  "casting type to incompatible type}0,1}2">;
 def err_typecheck_convert_pointer_int : Error<
   "incompatible pointer to integer conversion "
   "%select{%diff{assigning to $ from $|assigning to different types}0,1"
@@ -8473,9 +8354,6 @@ def err_cannot_pass_non_trivial_c_struct_to_vararg : Error<
   "cannot pass non-trivial C object of type %0 by value to variadic "
   "%select{function|block|method|constructor}1">;
 
-def err_cannot_pass_objc_interface_to_vararg : Error<
-  "cannot pass object with interface type %0 by value through variadic "
-  "%select{function|block|method|constructor}1">;
 def warn_cannot_pass_non_pod_arg_to_vararg : Warning<
   "cannot pass object of %select{non-POD|non-trivial}0 type %1 through variadic"
   " %select{function|block|method|constructor}2; call will abort at runtime">,
@@ -10219,8 +10097,6 @@ def err_missing_type_specifier : Error<
   "a type specifier is required for all declarations">;
 def err_decimal_unsupported : Error<
   "GNU decimal type extension not supported">;
-def err_objc_array_of_interfaces : Error<
-  "array of interface %0 is invalid (probably should be an array of pointers)">;
 def ext_c99_array_usage : Extension<
   "%select{qualifier in |static |}0array size %select{||'[*] '}0is a C99 "
   "feature">, InGroup<C99>;
@@ -10229,8 +10105,6 @@ def err_c99_array_usage_cxx : Error<
   "feature, not permitted in C++">;
 def err_type_unsupported : Error<
   "%0 is not supported on this target">;
-def err_nserrordomain_invalid_decl : Error<
-  "domain argument %select{|%1 }0does not refer to global constant">;
 
 // Spell-checking diagnostics
 def err_unknown_typename : Error<
@@ -10283,9 +10157,6 @@ def err_uncasted_use_of_unknown_any : Error<
   "%0 has unknown type; cast it to its declared type to use it">;
 def err_uncasted_call_of_unknown_any : Error<
   "%0 has unknown return type; cast the call to its declared return type">;
-def err_uncasted_send_to_unknown_any_method : Error<
-  "no known method %select{%objcinstance1|%objcclass1}0; cast the "
-  "message send to the method's return type">;
 def err_unsupported_unknown_any_decl : Error<
   "%0 has unknown type, which is not supported for this kind of declaration">;
 def err_unsupported_unknown_any_expr : Error<

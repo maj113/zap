@@ -42,23 +42,11 @@ public:
   RecordDecl *CFError = nullptr;
   bool isCFError(RecordDecl *D);
 
-  IdentifierInfo *getNSErrorIdent();
-
   bool isCFStringType(QualType T);
 
-  void handleIBOutlet(Decl *D, const ParsedAttr &AL);
-  void handleIBOutletCollection(Decl *D, const ParsedAttr &AL);
-  void handleNSObject(Decl *D, const ParsedAttr &AL);
-  void handleIndependentClass(Decl *D, const ParsedAttr &AL);
   void handleBlocksAttr(Decl *D, const ParsedAttr &AL);
   void handleXReturnsXRetainedAttr(Decl *D, const ParsedAttr &AL);
-  void handleNSErrorDomain(Decl *D, const ParsedAttr &Attr);
-  void handleBridgeAttr(Decl *D, const ParsedAttr &AL);
-  void handleBridgeMutableAttr(Decl *D, const ParsedAttr &AL);
-  void handleBridgeRelatedAttr(Decl *D, const ParsedAttr &AL);
-  void handleBoxable(Decl *D, const ParsedAttr &AL);
   void handleOwnershipAttr(Decl *D, const ParsedAttr &AL);
-  void handlePreciseLifetimeAttr(Decl *D, const ParsedAttr &AL);
 
   void AddXConsumedAttr(Decl *D, const AttributeCommonInfo &CI,
                         Sema::RetainOwnershipKind K,
@@ -66,13 +54,9 @@ public:
 
   /// \return whether the parameter is a pointer to OSObject pointer.
   bool isValidOSObjectOutParameter(const Decl *D);
-  bool checkNSReturnsRetainedReturnType(SourceLocation loc, QualType type);
 
   Sema::RetainOwnershipKind
   parsedAttrToRetainOwnershipKind(const ParsedAttr &AL);
-
-private:
-  IdentifierInfo *Ident_NSError = nullptr;
 };
 
 } // namespace clang

@@ -793,12 +793,6 @@ bool Type::isStructureTypeWithFlexibleArrayMember() const {
   return Decl->getDefinitionOrSelf()->hasFlexibleArrayMember();
 }
 
-bool Type::isObjCBoxableRecordType() const {
-  if (const auto *RD = getAsRecordDecl())
-    return RD->hasAttr<ObjCBoxableAttr>();
-  return false;
-}
-
 bool Type::isInterfaceType() const {
   if (const auto *RT = getAsCanonical<RecordType>())
     return RT->getDecl()->isInterface();
@@ -5223,21 +5217,8 @@ bool Type::isObjCARCImplicitlyUnretainedType() const {
   return false;
 }
 
-bool Type::isObjCNSObjectType() const {
-  if (const auto *typedefType = getAs<TypedefType>())
-    return typedefType->getDecl()->hasAttr<ObjCNSObjectAttr>();
-  return false;
-}
-
-bool Type::isObjCIndependentClassType() const {
-  if (const auto *typedefType = getAs<TypedefType>())
-    return typedefType->getDecl()->hasAttr<ObjCIndependentClassAttr>();
-  return false;
-}
-
 bool Type::isObjCRetainableType() const {
-  return isObjCObjectPointerType() || isBlockPointerType() ||
-         isObjCNSObjectType();
+  return isObjCObjectPointerType() || isBlockPointerType();
 }
 
 bool Type::isObjCIndirectLifetimeType() const {

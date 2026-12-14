@@ -62,14 +62,6 @@ bool SemaObjC::CheckObjCString(Expr *Arg) {
   return false;
 }
 
-/// Retrieve the identifier "NSError".
-IdentifierInfo *SemaObjC::getNSErrorIdent() {
-  if (!Ident_NSError)
-    Ident_NSError = SemaRef.PP.getIdentifierInfo("NSError");
-
-  return Ident_NSError;
-}
-
 void SemaObjC::AddCFAuditedAttribute(Decl *D) {
   ASTContext &Context = getASTContext();
   auto IdLoc = SemaRef.PP.getPragmaARCCFCodeAuditedInfo();
@@ -92,21 +84,11 @@ bool SemaObjC::isCFError(RecordDecl *RD) {
   if (CFError)
     return CFError == RD;
 
-  // Check whether this is CFError, which we identify based on its bridge to
-  // NSError. CFErrorRef used to be declared with "objc_bridge" but is now
-  // declared with "objc_bridge_mutable", so look for either one of the two
-  // attributes.
-  if (RD->getTagKind() == TagTypeKind::Struct) {
-    const IdentifierInfo *bridgedType = nullptr;
-    if (auto bridgeAttr = RD->getAttr<ObjCBridgeAttr>())
-      bridgedType = bridgeAttr->getBridgedType();
-    else if (auto bridgeAttr = RD->getAttr<ObjCBridgeMutableAttr>())
-      bridgedType = bridgeAttr->getBridgedType();
-
-    if (bridgedType == getNSErrorIdent()) {
-      CFError = RD;
-      return true;
-    }
+  // CFErrorRef is a pointer to struct __CFError (CoreFoundation's CFError.h).
+  if (RD->getTagKind() == TagTypeKind::Struct &&
+      RD->getIdentifier() == &getASTContext().Idents.get("__CFError")) {
+    CFError = RD;
+    return true;
   }
 
   return false;
@@ -126,123 +108,6 @@ bool SemaObjC::isCFStringType(QualType T) {
     return false;
 
   return RD->getIdentifier() == &getASTContext().Idents.get("__CFString");
-}
-
-static bool checkIBOutletCommon(Sema &S, Decl *D, const ParsedAttr &AL) {
-  // The IBOutlet/IBOutletCollection attributes only apply to instance
-  // variables or properties of Objective-C classes.  The outlet must also
-  // have an object reference type.
-  if (const auto *VD = dyn_cast<ObjCIvarDecl>(D)) {
-    if (!VD->getType()->getAs<ObjCObjectPointerType>()) {
-      S.Diag(AL.getLoc(), diag::warn_iboutlet_object_type)
-          << AL << VD->getType() << 0;
-      return false;
-    }
-  } else if (const auto *PD = dyn_cast<ObjCPropertyDecl>(D)) {
-    if (!PD->getType()->getAs<ObjCObjectPointerType>()) {
-      S.Diag(AL.getLoc(), diag::warn_iboutlet_object_type)
-          << AL << PD->getType() << 1;
-      return false;
-    }
-  } else {
-    S.Diag(AL.getLoc(), diag::warn_attribute_iboutlet) << AL;
-    return false;
-  }
-
-  return true;
-}
-
-void SemaObjC::handleIBOutlet(Decl *D, const ParsedAttr &AL) {
-  if (!checkIBOutletCommon(SemaRef, D, AL))
-    return;
-
-  D->addAttr(::new (getASTContext()) IBOutletAttr(getASTContext(), AL));
-}
-
-void SemaObjC::handleIBOutletCollection(Decl *D, const ParsedAttr &AL) {
-
-  ASTContext &Context = getASTContext();
-  // The iboutletcollection attribute can have zero or one arguments.
-  if (AL.getNumArgs() > 1) {
-    Diag(AL.getLoc(), diag::err_attribute_wrong_number_arguments) << AL << 1;
-    return;
-  }
-
-  if (!checkIBOutletCommon(SemaRef, D, AL))
-    return;
-
-  ParsedType PT;
-
-  if (AL.hasParsedType())
-    PT = AL.getTypeArg();
-  else {
-    PT = SemaRef.getTypeName(
-        Context.Idents.get("NSObject"), AL.getLoc(),
-        SemaRef.getScopeForContext(D->getDeclContext()->getParent()));
-    if (!PT) {
-      Diag(AL.getLoc(), diag::err_iboutletcollection_type) << "NSObject";
-      return;
-    }
-  }
-
-  TypeSourceInfo *QTLoc = nullptr;
-  QualType QT = SemaRef.GetTypeFromParser(PT, &QTLoc);
-  if (!QTLoc)
-    QTLoc = Context.getTrivialTypeSourceInfo(QT, AL.getLoc());
-
-  // Diagnose use of non-object type in iboutletcollection attribute.
-  // FIXME. Gnu attribute extension ignores use of builtin types in
-  // attributes. So, __attribute__((iboutletcollection(char))) will be
-  // treated as __attribute__((iboutletcollection())).
-  if (!QT->isObjCIdType() && !QT->isObjCObjectType()) {
-    Diag(AL.getLoc(), QT->isBuiltinType()
-                          ? diag::err_iboutletcollection_builtintype
-                          : diag::err_iboutletcollection_type)
-        << QT;
-    return;
-  }
-
-  D->addAttr(::new (Context) IBOutletCollectionAttr(Context, AL, QTLoc));
-}
-
-void SemaObjC::handleNSObject(Decl *D, const ParsedAttr &AL) {
-  if (const auto *TD = dyn_cast<TypedefNameDecl>(D)) {
-    QualType T = TD->getUnderlyingType();
-    if (!T->isCARCBridgableType()) {
-      Diag(TD->getLocation(), diag::err_nsobject_attribute);
-      return;
-    }
-  } else if (const auto *PD = dyn_cast<ObjCPropertyDecl>(D)) {
-    QualType T = PD->getType();
-    if (!T->isCARCBridgableType()) {
-      Diag(PD->getLocation(), diag::err_nsobject_attribute);
-      return;
-    }
-  } else {
-    // It is okay to include this attribute on properties, e.g.:
-    //
-    //  @property (retain, nonatomic) struct Bork *Q __attribute__((NSObject));
-    //
-    // In this case it follows tradition and suppresses an error in the above
-    // case.
-    Diag(D->getLocation(), diag::warn_nsobject_attribute);
-  }
-  D->addAttr(::new (getASTContext()) ObjCNSObjectAttr(getASTContext(), AL));
-}
-
-void SemaObjC::handleIndependentClass(Decl *D, const ParsedAttr &AL) {
-  if (const auto *TD = dyn_cast<TypedefNameDecl>(D)) {
-    QualType T = TD->getUnderlyingType();
-    if (!T->isObjCObjectPointerType()) {
-      Diag(TD->getLocation(), diag::warn_ptr_independentclass_attribute);
-      return;
-    }
-  } else {
-    Diag(D->getLocation(), diag::warn_independentclass_attribute);
-    return;
-  }
-  D->addAttr(::new (getASTContext())
-                 ObjCIndependentClassAttr(getASTContext(), AL));
 }
 
 void SemaObjC::handleBlocksAttr(Decl *D, const ParsedAttr &AL) {
@@ -289,18 +154,9 @@ void SemaObjC::handleBlocksAttr(Decl *D, const ParsedAttr &AL) {
   D->addAttr(::new (getASTContext()) BlocksAttr(getASTContext(), AL, type));
 }
 
-static bool isValidSubjectOfNSReturnsRetainedAttribute(QualType QT) {
-  return QT->isDependentType() || QT->isObjCRetainableType();
-}
-
-static bool isValidSubjectOfNSAttribute(QualType QT) {
-  return QT->isDependentType() || QT->isObjCObjectPointerType() ||
-         QT->isObjCNSObjectType();
-}
-
 static bool isValidSubjectOfCFAttribute(QualType QT) {
   return QT->isDependentType() || QT->isPointerType() ||
-         isValidSubjectOfNSAttribute(QT);
+         QT->isObjCObjectPointerType();
 }
 
 static bool isValidSubjectOfOSAttribute(QualType QT) {
@@ -320,17 +176,6 @@ void SemaObjC::AddXConsumedAttr(Decl *D, const AttributeCommonInfo &CI,
         *this, VD, CI, isValidSubjectOfOSAttribute(VD->getType()),
         diag::warn_ns_attribute_wrong_parameter_type,
         /*ExtraArgs=*/CI.getRange(), "os_consumed", /*pointers*/ 1);
-    return;
-  case Sema::RetainOwnershipKind::NS:
-    handleSimpleAttributeOrDiagnose<NSConsumedAttr>(
-        *this, VD, CI, isValidSubjectOfNSAttribute(VD->getType()),
-
-        // These attributes are normally just advisory, but in ARC, ns_consumed
-        // is significant.  Allow non-dependent code to contain inappropriate
-        // attributes even in ARC, but require template instantiations to be
-        // set up correctly.
-        diag::warn_ns_attribute_wrong_parameter_type,
-        /*ExtraArgs=*/CI.getRange(), "ns_consumed", /*objc pointers*/ 0);
     return;
   case Sema::RetainOwnershipKind::CF:
     handleSimpleAttributeOrDiagnose<CFConsumedAttr>(
@@ -355,25 +200,9 @@ SemaObjC::parsedAttrToRetainOwnershipKind(const ParsedAttr &AL) {
   case ParsedAttr::AT_OSReturnsRetainedOnZero:
   case ParsedAttr::AT_OSReturnsRetainedOnNonZero:
     return Sema::RetainOwnershipKind::OS;
-  case ParsedAttr::AT_NSConsumesSelf:
-  case ParsedAttr::AT_NSConsumed:
-  case ParsedAttr::AT_NSReturnsRetained:
-  case ParsedAttr::AT_NSReturnsNotRetained:
-  case ParsedAttr::AT_NSReturnsAutoreleased:
-    return Sema::RetainOwnershipKind::NS;
   default:
     llvm_unreachable("Wrong argument supplied");
   }
-}
-
-bool SemaObjC::checkNSReturnsRetainedReturnType(SourceLocation Loc,
-                                                QualType QT) {
-  if (isValidSubjectOfNSReturnsRetainedAttribute(QT))
-    return false;
-
-  Diag(Loc, diag::warn_ns_attribute_wrong_return_type)
-      << "'ns_returns_retained'" << 0 << 0;
-  return true;
 }
 
 /// \return whether the parameter is a pointer to OSObject pointer.
@@ -415,12 +244,6 @@ void SemaObjC::handleXReturnsXRetainedAttr(Decl *D, const ParsedAttr &AL) {
     switch (AL.getKind()) {
     default:
       llvm_unreachable("invalid ownership attribute");
-    case ParsedAttr::AT_NSReturnsRetained:
-    case ParsedAttr::AT_NSReturnsAutoreleased:
-    case ParsedAttr::AT_NSReturnsNotRetained:
-      ExpectedDeclKind = ExpectedFunctionOrMethod;
-      break;
-
     case ParsedAttr::AT_OSReturnsRetained:
     case ParsedAttr::AT_OSReturnsNotRetained:
     case ParsedAttr::AT_CFReturnsRetained:
@@ -435,32 +258,18 @@ void SemaObjC::handleXReturnsXRetainedAttr(Decl *D, const ParsedAttr &AL) {
   }
 
   bool TypeOK;
-  bool Cf;
   unsigned ParmDiagID = 2; // Pointer-to-CF-pointer
   switch (AL.getKind()) {
   default:
     llvm_unreachable("invalid ownership attribute");
-  case ParsedAttr::AT_NSReturnsRetained:
-    TypeOK = isValidSubjectOfNSReturnsRetainedAttribute(ReturnType);
-    Cf = false;
-    break;
-
-  case ParsedAttr::AT_NSReturnsAutoreleased:
-  case ParsedAttr::AT_NSReturnsNotRetained:
-    TypeOK = isValidSubjectOfNSAttribute(ReturnType);
-    Cf = false;
-    break;
-
   case ParsedAttr::AT_CFReturnsRetained:
   case ParsedAttr::AT_CFReturnsNotRetained:
     TypeOK = isValidSubjectOfCFAttribute(ReturnType);
-    Cf = true;
     break;
 
   case ParsedAttr::AT_OSReturnsRetained:
   case ParsedAttr::AT_OSReturnsNotRetained:
     TypeOK = isValidSubjectOfOSAttribute(ReturnType);
-    Cf = true;
     ParmDiagID = 3; // Pointer-to-OSObject-pointer
     break;
   }
@@ -480,7 +289,7 @@ void SemaObjC::handleXReturnsXRetainedAttr(Decl *D, const ParsedAttr &AL) {
       else if (isa<ObjCPropertyDecl>(D))
         SubjectKind = Property;
       Diag(D->getBeginLoc(), diag::warn_ns_attribute_wrong_return_type)
-          << AL << SubjectKind << Cf << AL.getRange();
+          << AL << SubjectKind << /*CF=*/true << AL.getRange();
     }
     return;
   }
@@ -488,20 +297,11 @@ void SemaObjC::handleXReturnsXRetainedAttr(Decl *D, const ParsedAttr &AL) {
   switch (AL.getKind()) {
   default:
     llvm_unreachable("invalid ownership attribute");
-  case ParsedAttr::AT_NSReturnsAutoreleased:
-    handleSimpleAttribute<NSReturnsAutoreleasedAttr>(*this, D, AL);
-    return;
   case ParsedAttr::AT_CFReturnsNotRetained:
     handleSimpleAttribute<CFReturnsNotRetainedAttr>(*this, D, AL);
     return;
-  case ParsedAttr::AT_NSReturnsNotRetained:
-    handleSimpleAttribute<NSReturnsNotRetainedAttr>(*this, D, AL);
-    return;
   case ParsedAttr::AT_CFReturnsRetained:
     handleSimpleAttribute<CFReturnsRetainedAttr>(*this, D, AL);
-    return;
-  case ParsedAttr::AT_NSReturnsRetained:
-    handleSimpleAttribute<NSReturnsRetainedAttr>(*this, D, AL);
     return;
   case ParsedAttr::AT_OSReturnsRetained:
     handleSimpleAttribute<OSReturnsRetainedAttr>(*this, D, AL);
@@ -512,119 +312,6 @@ void SemaObjC::handleXReturnsXRetainedAttr(Decl *D, const ParsedAttr &AL) {
   };
 }
 
-void SemaObjC::handleNSErrorDomain(Decl *D, const ParsedAttr &Attr) {
-  if (!isa<TagDecl>(D)) {
-    Diag(D->getBeginLoc(), diag::err_nserrordomain_invalid_decl) << 0;
-    return;
-  }
-
-  IdentifierLoc *IdentLoc =
-      Attr.isArgIdent(0) ? Attr.getArgAsIdent(0) : nullptr;
-  if (!IdentLoc || !IdentLoc->getIdentifierInfo()) {
-    // Try to locate the argument directly.
-    SourceLocation Loc = Attr.getLoc();
-    if (Attr.isArgExpr(0) && Attr.getArgAsExpr(0))
-      Loc = Attr.getArgAsExpr(0)->getBeginLoc();
-
-    Diag(Loc, diag::err_nserrordomain_invalid_decl) << 0;
-    return;
-  }
-
-  // Verify that the identifier is a valid decl in the C decl namespace.
-  LookupResult Result(SemaRef, DeclarationName(IdentLoc->getIdentifierInfo()),
-                      SourceLocation(),
-                      Sema::LookupNameKind::LookupOrdinaryName);
-  if (!SemaRef.LookupName(Result, SemaRef.TUScope) ||
-      !Result.getAsSingle<VarDecl>()) {
-    Diag(IdentLoc->getLoc(), diag::err_nserrordomain_invalid_decl)
-        << 1 << IdentLoc->getIdentifierInfo();
-    return;
-  }
-
-  D->addAttr(::new (getASTContext()) NSErrorDomainAttr(
-      getASTContext(), Attr, IdentLoc->getIdentifierInfo()));
-}
-
-void SemaObjC::handleBridgeAttr(Decl *D, const ParsedAttr &AL) {
-  IdentifierLoc *Parm = AL.isArgIdent(0) ? AL.getArgAsIdent(0) : nullptr;
-
-  if (!Parm) {
-    Diag(D->getBeginLoc(), diag::err_objc_attr_not_id) << AL << 0;
-    return;
-  }
-
-  // Typedefs only allow objc_bridge(id) and have some additional checking.
-  if (const auto *TD = dyn_cast<TypedefNameDecl>(D)) {
-    if (!Parm->getIdentifierInfo()->isStr("id")) {
-      Diag(AL.getLoc(), diag::err_objc_attr_typedef_not_id) << AL;
-      return;
-    }
-
-    // Only allow 'cv void *'.
-    QualType T = TD->getUnderlyingType();
-    if (!T->isVoidPointerType()) {
-      Diag(AL.getLoc(), diag::err_objc_attr_typedef_not_void_pointer);
-      return;
-    }
-  }
-
-  D->addAttr(::new (getASTContext()) ObjCBridgeAttr(getASTContext(), AL,
-                                                    Parm->getIdentifierInfo()));
-}
-
-void SemaObjC::handleBridgeMutableAttr(Decl *D, const ParsedAttr &AL) {
-  IdentifierLoc *Parm = AL.isArgIdent(0) ? AL.getArgAsIdent(0) : nullptr;
-
-  if (!Parm) {
-    Diag(D->getBeginLoc(), diag::err_objc_attr_not_id) << AL << 0;
-    return;
-  }
-
-  D->addAttr(::new (getASTContext()) ObjCBridgeMutableAttr(
-      getASTContext(), AL, Parm->getIdentifierInfo()));
-}
-
-void SemaObjC::handleBridgeRelatedAttr(Decl *D, const ParsedAttr &AL) {
-  IdentifierInfo *RelatedClass =
-      AL.isArgIdent(0) ? AL.getArgAsIdent(0)->getIdentifierInfo() : nullptr;
-  if (!RelatedClass) {
-    Diag(D->getBeginLoc(), diag::err_objc_attr_not_id) << AL << 0;
-    return;
-  }
-  IdentifierInfo *ClassMethod =
-      AL.getArgAsIdent(1) ? AL.getArgAsIdent(1)->getIdentifierInfo() : nullptr;
-  IdentifierInfo *InstanceMethod =
-      AL.getArgAsIdent(2) ? AL.getArgAsIdent(2)->getIdentifierInfo() : nullptr;
-  D->addAttr(::new (getASTContext()) ObjCBridgeRelatedAttr(
-      getASTContext(), AL, RelatedClass, ClassMethod, InstanceMethod));
-}
-
-// When a user wants to use objc_boxable with a union or struct
-// but they don't have access to the declaration (legacy/third-party code)
-// then they can 'enable' this feature with a typedef:
-// typedef struct __attribute((objc_boxable)) legacy_struct legacy_struct;
-void SemaObjC::handleBoxable(Decl *D, const ParsedAttr &AL) {
-  bool notify = false;
-
-  auto *RD = dyn_cast<RecordDecl>(D);
-  if (RD && RD->getDefinition()) {
-    RD = RD->getDefinition();
-    notify = true;
-  }
-
-  if (RD) {
-    ObjCBoxableAttr *BoxableAttr =
-        ::new (getASTContext()) ObjCBoxableAttr(getASTContext(), AL);
-    RD->addAttr(BoxableAttr);
-    if (notify) {
-      // we need to notify ASTReader/ASTWriter about
-      // modification of existing declaration
-      if (ASTMutationListener *L = SemaRef.getASTMutationListener())
-        L->AddedAttributeToRecord(BoxableAttr, RD);
-    }
-  }
-}
-
 void SemaObjC::handleOwnershipAttr(Decl *D, const ParsedAttr &AL) {
   if (hasDeclarator(D))
     return;
@@ -632,43 +319,6 @@ void SemaObjC::handleOwnershipAttr(Decl *D, const ParsedAttr &AL) {
   Diag(D->getBeginLoc(), diag::err_attribute_wrong_decl_type)
       << AL.getRange() << AL << AL.isRegularKeywordAttribute()
       << ExpectedVariable;
-}
-
-void SemaObjC::handlePreciseLifetimeAttr(Decl *D, const ParsedAttr &AL) {
-  const auto *VD = cast<ValueDecl>(D);
-  QualType QT = VD->getType();
-
-  if (!QT->isDependentType() && !QT->isObjCLifetimeType()) {
-    Diag(AL.getLoc(), diag::err_objc_precise_lifetime_bad_type) << QT;
-    return;
-  }
-
-  Qualifiers::ObjCLifetime Lifetime = QT.getObjCLifetime();
-
-  // If we have no lifetime yet, check the lifetime we're presumably
-  // going to infer.
-  if (Lifetime == Qualifiers::OCL_None && !QT->isDependentType())
-    Lifetime = QT->getObjCARCImplicitLifetime();
-
-  switch (Lifetime) {
-  case Qualifiers::OCL_None:
-    assert(QT->isDependentType() &&
-           "didn't infer lifetime for non-dependent type?");
-    break;
-
-  case Qualifiers::OCL_Weak:   // meaningful
-  case Qualifiers::OCL_Strong: // meaningful
-    break;
-
-  case Qualifiers::OCL_ExplicitNone:
-  case Qualifiers::OCL_Autoreleasing:
-    Diag(AL.getLoc(), diag::warn_objc_precise_lifetime_meaningless)
-        << (Lifetime == Qualifiers::OCL_Autoreleasing);
-    break;
-  }
-
-  D->addAttr(::new (getASTContext())
-                 ObjCPreciseLifetimeAttr(getASTContext(), AL));
 }
 
 } // namespace clang

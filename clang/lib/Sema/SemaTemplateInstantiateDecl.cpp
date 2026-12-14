@@ -429,8 +429,6 @@ attrToRetainOwnershipKind(const Attr *A) {
     return Sema::RetainOwnershipKind::CF;
   case clang::attr::OSConsumed:
     return Sema::RetainOwnershipKind::OS;
-  case clang::attr::NSConsumed:
-    return Sema::RetainOwnershipKind::NS;
   default:
     llvm_unreachable("Wrong argument supplied");
   }
@@ -531,8 +529,7 @@ void Sema::InstantiateAttrs(const MultiLevelTemplateArgumentList &TemplateArgs,
       continue;
     }
 
-    if (isa<NSConsumedAttr>(TmplAttr) || isa<OSConsumedAttr>(TmplAttr) ||
-        isa<CFConsumedAttr>(TmplAttr)) {
+    if (isa<OSConsumedAttr>(TmplAttr) || isa<CFConsumedAttr>(TmplAttr)) {
       ObjC().AddXConsumedAttr(New, *TmplAttr,
                               attrToRetainOwnershipKind(TmplAttr),
                               /*template instantiation=*/true);

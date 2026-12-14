@@ -2381,9 +2381,6 @@ public:
 
   /// Return true if this is an \c NSObject object with its \c NSObject
   /// attribute set.
-  static bool isObjCNSObjectType(QualType Ty) {
-    return Ty->isObjCNSObjectType();
-  }
 
   //===--------------------------------------------------------------------===//
   //                         Type Sizing and Analysis

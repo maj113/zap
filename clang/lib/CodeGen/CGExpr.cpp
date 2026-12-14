@@ -2489,9 +2489,7 @@ LValue CodeGenFunction::EmitDeclRefLValue(const DeclRefExpr *E) {
       LV.setNonGC(true);
     }
 
-    bool isImpreciseLifetime =
-      (isLocalStorage && !VD->hasAttr<ObjCPreciseLifetimeAttr>());
-    if (isImpreciseLifetime)
+    if (isLocalStorage)
       LV.setARCPreciseLifetime(ARCImpreciseLifetime);
     return LV;
   }
