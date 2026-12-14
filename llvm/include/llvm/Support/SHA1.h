@@ -70,7 +70,6 @@ private:
   } InternalState;
 
   // Helper
-  void writebyte(uint8_t data);
   void hashBlock();
   void addUncounted(uint8_t data);
   void pad();

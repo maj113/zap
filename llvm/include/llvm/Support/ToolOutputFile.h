@@ -58,8 +58,6 @@ public:
   LLVM_ABI ToolOutputFile(StringRef Filename, std::error_code &EC,
                           sys::fs::OpenFlags Flags);
 
-  LLVM_ABI ToolOutputFile(StringRef Filename, int FD);
-
   /// Return the contained raw_fd_ostream.
   raw_fd_ostream &os() { return *OS; }
 

@@ -138,16 +138,10 @@ void llvm::report_fatal_error(const Twine &Reason, bool GenCrashDiag) {
 void llvm::reportFatalInternalError(const char *reason) {
   report_fatal_error(reason, /*GenCrashDiag=*/true);
 }
-void llvm::reportFatalInternalError(StringRef reason) {
-  report_fatal_error(reason, /*GenCrashDiag=*/true);
-}
 void llvm::reportFatalInternalError(const Twine &reason) {
   report_fatal_error(reason, /*GenCrashDiag=*/true);
 }
 void llvm::reportFatalUsageError(const char *reason) {
-  report_fatal_error(reason, /*GenCrashDiag=*/false);
-}
-void llvm::reportFatalUsageError(StringRef reason) {
   report_fatal_error(reason, /*GenCrashDiag=*/false);
 }
 void llvm::reportFatalUsageError(const Twine &reason) {

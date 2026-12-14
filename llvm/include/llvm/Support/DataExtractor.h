@@ -241,31 +241,6 @@ public:
     return getUnsigned(&C.Offset, Size, &C.Err);
   }
 
-  /// Extract an signed integer of size \a byte_size from \a *offset_ptr.
-  ///
-  /// Extract a single signed integer value (sign extending if required)
-  /// and update the offset pointed to by \a offset_ptr. The size of
-  /// the extracted integer is specified by the \a byte_size argument.
-  /// \a byte_size should have a value greater than or equal to one
-  /// and less than or equal to eight since the return value is 64
-  /// bits wide. Any \a byte_size values less than 1 or greater than
-  /// 8 will result in nothing being extracted, and zero being returned.
-  ///
-  /// @param[in,out] offset_ptr
-  ///     A pointer to an offset within the data that will be advanced
-  ///     by the appropriate number of bytes if the value is extracted
-  ///     correctly. If the offset is out of bounds or there are not
-  ///     enough bytes to extract this value, the offset will be left
-  ///     unmodified.
-  ///
-  /// @param[in] size
-  ///     The size in bytes of the integer to extract.
-  ///
-  /// @return
-  ///     The sign extended signed integer value that was extracted,
-  ///     or zero on failure.
-  LLVM_ABI int64_t getSigned(uint64_t *offset_ptr, uint32_t size) const;
-
   /// Extract a uint8_t value from \a *offset_ptr.
   ///
   /// Extract a single uint8_t from the binary data at the offset
@@ -293,32 +268,6 @@ public:
   /// state, zero is returned.
   uint8_t getU8(Cursor &C) const { return getU8(&C.Offset, &C.Err); }
 
-  /// Extract \a count uint8_t values from \a *offset_ptr.
-  ///
-  /// Extract \a count uint8_t values from the binary data at the
-  /// offset pointed to by \a offset_ptr, and advance the offset on
-  /// success. The extracted values are copied into \a dst.
-  ///
-  /// @param[in,out] offset_ptr
-  ///     A pointer to an offset within the data that will be advanced
-  ///     by the appropriate number of bytes if the value is extracted
-  ///     correctly. If the offset is out of bounds or there are not
-  ///     enough bytes to extract this value, the offset will be left
-  ///     unmodified.
-  ///
-  /// @param[out] dst
-  ///     A buffer to copy \a count uint8_t values into. \a dst must
-  ///     be large enough to hold all requested data.
-  ///
-  /// @param[in] count
-  ///     The number of uint8_t values to extract.
-  ///
-  /// @return
-  ///     \a dst if all values were properly extracted and copied,
-  ///     NULL otherise.
-  LLVM_ABI uint8_t *getU8(uint64_t *offset_ptr, uint8_t *dst,
-                          uint32_t count) const;
-
   /// Extract \a Count uint8_t values from the location given by the cursor and
   /// store them into the destination buffer. In case of an extraction error, or
   /// if the cursor is already in an error state, a nullptr is returned and the
@@ -338,18 +287,6 @@ public:
     // buffer if isValidOffsetForDataOfSize(C.Offset, Count) is false.
     getU8(C, Dst.data(), Count);
   }
-
-  /// Extract a int8_t value from \a *OffsetPtr. In case of an extraction error,
-  /// or if error is already set, zero is returned and the offset is left
-  /// unmodified.
-  int8_t getS8(uint64_t *OffsetPtr, Error *Err = nullptr) const {
-    return static_cast<int8_t>(getU8(OffsetPtr, Err));
-  }
-
-  /// Extract a int8_t value from \a *OffsetPtr. In case of an extraction error,
-  /// or if the cursor is already in an error state, zero is returned and the
-  /// offset is left unmodified.
-  int8_t getS8(Cursor &C) const { return static_cast<int8_t>(getU8(C)); }
 
   //------------------------------------------------------------------
   /// Extract a uint16_t value from \a *offset_ptr.
@@ -379,44 +316,6 @@ public:
   /// case of an extraction error, or if the cursor is already in an error
   /// state, zero is returned.
   uint16_t getU16(Cursor &C) const { return getU16(&C.Offset, &C.Err); }
-
-  /// Extract \a count uint16_t values from \a *offset_ptr.
-  ///
-  /// Extract \a count uint16_t values from the binary data at the
-  /// offset pointed to by \a offset_ptr, and advance the offset on
-  /// success. The extracted values are copied into \a dst.
-  ///
-  /// @param[in,out] offset_ptr
-  ///     A pointer to an offset within the data that will be advanced
-  ///     by the appropriate number of bytes if the value is extracted
-  ///     correctly. If the offset is out of bounds or there are not
-  ///     enough bytes to extract this value, the offset will be left
-  ///     unmodified.
-  ///
-  /// @param[out] dst
-  ///     A buffer to copy \a count uint16_t values into. \a dst must
-  ///     be large enough to hold all requested data.
-  ///
-  /// @param[in] count
-  ///     The number of uint16_t values to extract.
-  ///
-  /// @return
-  ///     \a dst if all values were properly extracted and copied,
-  ///     NULL otherise.
-  LLVM_ABI uint16_t *getU16(uint64_t *offset_ptr, uint16_t *dst,
-                            uint32_t count) const;
-
-  /// Extract a int16_t value from \a *OffsetPtr. In case of an extraction
-  /// error, or if error is already set, zero is returned and the offset is left
-  /// unmodified.
-  int16_t getS16(uint64_t *OffsetPtr, Error *Err = nullptr) const {
-    return static_cast<int16_t>(getU16(OffsetPtr, Err));
-  }
-
-  /// Extract a int16_t value from \a *OffsetPtr. In case of an extraction
-  /// error, or if the cursor is already in an error state, zero is returned and
-  /// the offset is left unmodified.
-  int16_t getS16(Cursor &C) const { return static_cast<int16_t>(getU16(C)); }
 
   /// Extract a 24-bit unsigned value from \a *offset_ptr and return it
   /// in a uint32_t.
@@ -473,44 +372,6 @@ public:
   /// state, zero is returned.
   uint32_t getU32(Cursor &C) const { return getU32(&C.Offset, &C.Err); }
 
-  /// Extract \a count uint32_t values from \a *offset_ptr.
-  ///
-  /// Extract \a count uint32_t values from the binary data at the
-  /// offset pointed to by \a offset_ptr, and advance the offset on
-  /// success. The extracted values are copied into \a dst.
-  ///
-  /// @param[in,out] offset_ptr
-  ///     A pointer to an offset within the data that will be advanced
-  ///     by the appropriate number of bytes if the value is extracted
-  ///     correctly. If the offset is out of bounds or there are not
-  ///     enough bytes to extract this value, the offset will be left
-  ///     unmodified.
-  ///
-  /// @param[out] dst
-  ///     A buffer to copy \a count uint32_t values into. \a dst must
-  ///     be large enough to hold all requested data.
-  ///
-  /// @param[in] count
-  ///     The number of uint32_t values to extract.
-  ///
-  /// @return
-  ///     \a dst if all values were properly extracted and copied,
-  ///     NULL otherise.
-  LLVM_ABI uint32_t *getU32(uint64_t *offset_ptr, uint32_t *dst,
-                            uint32_t count) const;
-
-  /// Extract a int32_t value from \a *OffsetPtr. In case of an extraction
-  /// error, or if error is already set, zero is returned and the offset is left
-  /// unmodified.
-  int32_t getS32(uint64_t *OffsetPtr, Error *Err = nullptr) const {
-    return static_cast<int32_t>(getU32(OffsetPtr, Err));
-  }
-
-  /// Extract a int32_t value from \a *OffsetPtr. In case of an extraction
-  /// error, or if the cursor is already in an error state, zero is returned and
-  /// the offset is left unmodified.
-  int32_t getS32(Cursor &C) const { return static_cast<int32_t>(getU32(C)); }
-
   /// Extract a uint64_t value from \a *offset_ptr.
   ///
   /// Extract a single uint64_t from the binary data at the offset
@@ -537,44 +398,6 @@ public:
   /// case of an extraction error, or if the cursor is already in an error
   /// state, zero is returned.
   uint64_t getU64(Cursor &C) const { return getU64(&C.Offset, &C.Err); }
-
-  /// Extract \a count uint64_t values from \a *offset_ptr.
-  ///
-  /// Extract \a count uint64_t values from the binary data at the
-  /// offset pointed to by \a offset_ptr, and advance the offset on
-  /// success. The extracted values are copied into \a dst.
-  ///
-  /// @param[in,out] offset_ptr
-  ///     A pointer to an offset within the data that will be advanced
-  ///     by the appropriate number of bytes if the value is extracted
-  ///     correctly. If the offset is out of bounds or there are not
-  ///     enough bytes to extract this value, the offset will be left
-  ///     unmodified.
-  ///
-  /// @param[out] dst
-  ///     A buffer to copy \a count uint64_t values into. \a dst must
-  ///     be large enough to hold all requested data.
-  ///
-  /// @param[in] count
-  ///     The number of uint64_t values to extract.
-  ///
-  /// @return
-  ///     \a dst if all values were properly extracted and copied,
-  ///     NULL otherise.
-  LLVM_ABI uint64_t *getU64(uint64_t *offset_ptr, uint64_t *dst,
-                            uint32_t count) const;
-
-  /// Extract a int64_t value from \a *OffsetPtr. In case of an extraction
-  /// error, or if error is already set, zero is returned and the offset is left
-  /// unmodified.
-  int64_t getS64(uint64_t *OffsetPtr, Error *Err = nullptr) const {
-    return static_cast<int64_t>(getU64(OffsetPtr, Err));
-  }
-
-  /// Extract a int64_t value from \a *OffsetPtr. In case of an extraction
-  /// error, or if the cursor is already in an error state, zero is returned and
-  /// the offset is left unmodified.
-  int64_t getS64(Cursor &C) const { return static_cast<int64_t>(getU64(C)); }
 
   /// Extract a signed LEB128 value from \a *offset_ptr.
   ///

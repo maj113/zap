@@ -802,20 +802,6 @@ public:
 
   void recalculate(ParentType &Func, ArrayRef<UpdateType> Updates);
 
-  /// Update dominator tree after renumbering blocks.
-  void updateBlockNumbers() {
-    updateBlockNumberEpoch();
-
-    unsigned MaxNumber = GraphTraits<ParentPtr>::getMaxNumber(Parent);
-    DomTreeNodeStorageTy NewVector;
-    NewVector.resize(MaxNumber + IsPostDom); // index 0 is for nullptr
-    for (DomTreeNodeBase<NodeT> *Node : DomTreeNodes) {
-      if (Node)
-        NewVector[getNodeIndex(Node->getBlock())] = Node;
-    }
-    DomTreeNodes = std::move(NewVector);
-  }
-
   /// verify - checks if the tree is correct. There are 3 level of verification:
   ///  - Full --  verifies if the tree is correct by making sure all the
   ///             properties (including the parent and the sibling property)

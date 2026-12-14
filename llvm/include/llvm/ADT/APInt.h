@@ -1270,12 +1270,6 @@ public:
   /// that is greater than the current width.
   LLVM_ABI APInt trunc(unsigned width) const;
 
-  /// Truncate to new width with unsigned saturation.
-  ///
-  /// If the APInt, treated as unsigned integer, can be losslessly truncated to
-  /// the new bitwidth, then return truncated APInt. Else, return max value.
-  LLVM_ABI APInt truncUSat(unsigned width) const;
-
   /// Truncate to new width with signed saturation to signed result.
   ///
   /// If this APInt, treated as signed integer, can be losslessly truncated to
@@ -1473,8 +1467,6 @@ public:
 
   /// Insert the bits from a smaller APInt starting at bitPosition.
   LLVM_ABI void insertBits(const APInt &SubBits, unsigned bitPosition);
-  LLVM_ABI void insertBits(uint64_t SubBits, unsigned bitPosition,
-                           unsigned numBits);
 
   /// Return an APInt with the extracted bits [bitPosition,bitPosition+numBits).
   LLVM_ABI APInt extractBits(unsigned numBits, unsigned bitPosition) const;
@@ -1699,15 +1691,6 @@ public:
   /// \returns the value with the bit representation reversed of this APInt
   /// Value.
   LLVM_ABI APInt reverseBits() const;
-
-  /// Converts this APInt to a double value.
-  LLVM_ABI double roundToDouble(bool isSigned) const;
-
-  /// Converts this unsigned APInt to a double value.
-  double roundToDouble() const { return roundToDouble(false); }
-
-  /// Converts this signed APInt to a double value.
-  double signedRoundToDouble() const { return roundToDouble(true); }
 
   /// Converts APInt bits to a double
   ///
@@ -2275,10 +2258,6 @@ LLVM_ABI APInt mulsExtended(const APInt &C1, const APInt &C2);
 /// Performs (2*N)-bit multiplication on zero-extended operands.
 LLVM_ABI APInt muluExtended(const APInt &C1, const APInt &C2);
 
-/// Compute X^N for N>=0.
-/// 0^0 is supported and returns 1.
-LLVM_ABI APInt pow(const APInt &X, int64_t N);
-
 /// Compute GCD of two APInt values.
 ///
 /// This function returns the greatest common divisor of the two APInt values
@@ -2288,32 +2267,6 @@ LLVM_ABI APInt pow(const APInt &X, int64_t N);
 /// takes the absolute value of the both arguments, and returns the unsigned
 /// greatest common divisor.
 LLVM_ABI APInt GreatestCommonDivisor(APInt A, APInt B, bool IsSigned = false);
-
-/// Converts the given APInt to a double value.
-///
-/// Treats the APInt as an unsigned value for conversion purposes.
-inline double RoundAPIntToDouble(const APInt &APIVal) {
-  return APIVal.roundToDouble();
-}
-
-/// Converts the given APInt to a double value.
-///
-/// Treats the APInt as a signed value for conversion purposes.
-inline double RoundSignedAPIntToDouble(const APInt &APIVal) {
-  return APIVal.signedRoundToDouble();
-}
-
-/// Converts the given APInt to a float value.
-inline float RoundAPIntToFloat(const APInt &APIVal) {
-  return float(RoundAPIntToDouble(APIVal));
-}
-
-/// Converts the given APInt to a float value.
-///
-/// Treats the APInt as a signed value for conversion purposes.
-inline float RoundSignedAPIntToFloat(const APInt &APIVal) {
-  return float(APIVal.signedRoundToDouble());
-}
 
 /// Return A unsign-divided by B, rounded by the given rounding mode.
 LLVM_ABI APInt RoundingUDiv(const APInt &A, const APInt &B, APInt::Rounding RM);
