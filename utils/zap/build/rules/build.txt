@@ -195,7 +195,9 @@ options -I${source}/libc -I${source}/third-party/core-math windows:!selfhost:/fp
 # the PCH, built without the definition)
 options windows:debuginfo:-DLLVM_PE_NO_UNWIND_TABLES=0 FILES llvm/lib/Support/CrashRecoveryContext
 precompile LLVMCodeGen llvm/CodeGen/pch.h TARGETS lldCommon LLVMSelectionDAG LLVMAsmPrinter LLVMX86CodeGen LLVMLTO
-    LLVMAArch64CodeGen clangCodeGenUtils clang clang-objects
+    LLVMAArch64CodeGen clang clang-objects
+# clangCodeGenUtils parses clang's AST in every file: its own PCH of the AST's and IR's
+precompile clangCodeGenUtils pch.h
 precompile clangAST clang/AST/pch.h TARGETS clangAnalysis
 precompile clangSema clang/Sema/pch.h TARGETS clangParse clangSerialization clangFrontend
 precompile clangCodeGen pch.h
