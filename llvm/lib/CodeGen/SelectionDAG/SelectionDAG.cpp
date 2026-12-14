@@ -1042,7 +1042,7 @@ void SelectionDAG::DeallocateNode(SDNode *N) {
 
   // If any of the SDDbgValue nodes refer to this SDNode, invalidate
   // them and forget about that node.
-  DbgInfo->erase(N);
+  DbgInfo.erase(N);
 
   // Invalidate extra info.
   if (!SDEI.empty())
@@ -1281,7 +1281,6 @@ SelectionDAG::SelectionDAG(const TargetMachine &tm, CodeGenOptLevel OL)
                                       getVTList(MVT::Other, MVT::Glue)),
       Root(getEntryNode()) {
   InsertNode(&EntryNode);
-  DbgInfo = new SDDbgInfo();
 }
 
 void SelectionDAG::init(MachineFunction &NewMF,
@@ -1311,7 +1310,6 @@ SelectionDAG::~SelectionDAG() {
   assert(!UpdateListeners && "Dangling registered DAGUpdateListeners");
   allnodes_clear();
   OperandRecycler.clear(OperandAllocator);
-  delete DbgInfo;
 }
 
 bool SelectionDAG::shouldOptForSize() const {
@@ -1403,7 +1401,7 @@ void SelectionDAG::clear() {
   EntryNode.UseList = nullptr;
   InsertNode(&EntryNode);
   Root = getEntryNode();
-  DbgInfo->clear();
+  DbgInfo.clear();
 }
 
 SDValue SelectionDAG::getFPExtendOrRound(SDValue Op, const SDLoc &DL, EVT VT) {
@@ -12132,8 +12130,8 @@ SDDbgValue *SelectionDAG::getDbgValue(DIVariable *Var, DIExpression *Expr,
                                       const DebugLoc &DL, unsigned O) {
   assert(cast<DILocalVariable>(Var)->isValidLocationForIntrinsic(DL) &&
          "Expected inlined-at fields to agree");
-  return new (DbgInfo->getAlloc())
-      SDDbgValue(DbgInfo->getAlloc(), Var, Expr, SDDbgOperand::fromNode(N, R),
+  return new (DbgInfo.getAlloc())
+      SDDbgValue(DbgInfo.getAlloc(), Var, Expr, SDDbgOperand::fromNode(N, R),
                  {}, IsIndirect, DL, O,
                  /*IsVariadic=*/false);
 }
@@ -12145,8 +12143,8 @@ SDDbgValue *SelectionDAG::getConstantDbgValue(DIVariable *Var,
                                               const DebugLoc &DL, unsigned O) {
   assert(cast<DILocalVariable>(Var)->isValidLocationForIntrinsic(DL) &&
          "Expected inlined-at fields to agree");
-  return new (DbgInfo->getAlloc())
-      SDDbgValue(DbgInfo->getAlloc(), Var, Expr, SDDbgOperand::fromConst(C), {},
+  return new (DbgInfo.getAlloc())
+      SDDbgValue(DbgInfo.getAlloc(), Var, Expr, SDDbgOperand::fromConst(C), {},
                  /*IsIndirect=*/false, DL, O,
                  /*IsVariadic=*/false);
 }
@@ -12171,8 +12169,8 @@ SDDbgValue *SelectionDAG::getFrameIndexDbgValue(DIVariable *Var,
                                                 unsigned O) {
   assert(cast<DILocalVariable>(Var)->isValidLocationForIntrinsic(DL) &&
          "Expected inlined-at fields to agree");
-  return new (DbgInfo->getAlloc())
-      SDDbgValue(DbgInfo->getAlloc(), Var, Expr, SDDbgOperand::fromFrameIdx(FI),
+  return new (DbgInfo.getAlloc())
+      SDDbgValue(DbgInfo.getAlloc(), Var, Expr, SDDbgOperand::fromFrameIdx(FI),
                  Dependencies, IsIndirect, DL, O,
                  /*IsVariadic=*/false);
 }
@@ -12183,8 +12181,8 @@ SDDbgValue *SelectionDAG::getVRegDbgValue(DIVariable *Var, DIExpression *Expr,
                                           const DebugLoc &DL, unsigned O) {
   assert(cast<DILocalVariable>(Var)->isValidLocationForIntrinsic(DL) &&
          "Expected inlined-at fields to agree");
-  return new (DbgInfo->getAlloc())
-      SDDbgValue(DbgInfo->getAlloc(), Var, Expr, SDDbgOperand::fromVReg(VReg),
+  return new (DbgInfo.getAlloc())
+      SDDbgValue(DbgInfo.getAlloc(), Var, Expr, SDDbgOperand::fromVReg(VReg),
                  {}, IsIndirect, DL, O,
                  /*IsVariadic=*/false);
 }
@@ -12196,8 +12194,8 @@ SDDbgValue *SelectionDAG::getDbgValueList(DIVariable *Var, DIExpression *Expr,
                                           unsigned O, bool IsVariadic) {
   assert(cast<DILocalVariable>(Var)->isValidLocationForIntrinsic(DL) &&
          "Expected inlined-at fields to agree");
-  return new (DbgInfo->getAlloc())
-      SDDbgValue(DbgInfo->getAlloc(), Var, Expr, Locs, Dependencies, IsIndirect,
+  return new (DbgInfo.getAlloc())
+      SDDbgValue(DbgInfo.getAlloc(), Var, Expr, Locs, Dependencies, IsIndirect,
                  DL, O, IsVariadic);
 }
 
@@ -12421,7 +12419,7 @@ SDDbgLabel *SelectionDAG::getDbgLabel(DILabel *Label,
                                       const DebugLoc &DL, unsigned O) {
   assert(cast<DILabel>(Label)->isValidLocationForIntrinsic(DL) &&
          "Expected inlined-at fields to agree");
-  return new (DbgInfo->getAlloc()) SDDbgLabel(Label, DL, O);
+  return new (DbgInfo.getAlloc()) SDDbgLabel(Label, DL, O);
 }
 
 namespace {
@@ -12801,13 +12799,13 @@ void SelectionDAG::AddDbgValue(SDDbgValue *DB, bool isParameter) {
   for (SDNode *SD : DB->getSDNodes()) {
     if (!SD)
       continue;
-    assert(DbgInfo->getSDDbgValues(SD).empty() || SD->getHasDebugValue());
+    assert(DbgInfo.getSDDbgValues(SD).empty() || SD->getHasDebugValue());
     SD->setHasDebugValue(true);
   }
-  DbgInfo->add(DB, isParameter);
+  DbgInfo.add(DB, isParameter);
 }
 
-void SelectionDAG::AddDbgLabel(SDDbgLabel *DB) { DbgInfo->add(DB); }
+void SelectionDAG::AddDbgLabel(SDDbgLabel *DB) { DbgInfo.add(DB); }
 
 SDValue SelectionDAG::makeEquivalentMemoryOrdering(SDValue OldChain,
                                                    SDValue NewMemOpChain) {
