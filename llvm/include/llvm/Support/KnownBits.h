@@ -16,7 +16,6 @@
 
 #include "llvm/ADT/APInt.h"
 #include "llvm/Support/Compiler.h"
-#include <optional>
 
 namespace llvm {
 
