@@ -1163,13 +1163,12 @@ static bool processDbgDeclare(FunctionLoweringInfo &FuncInfo,
   assert(Var && "Missing variable");
   assert(DbgLoc && "Missing location");
 
-  // Look through casts and constant offset GEPs. These mostly come from
-  // inalloca.
+  // Look through casts and constant offset GEPs.
   APInt Offset(DL.getIndexTypeSizeInBits(Address->getType()), 0);
   Address = Address->stripAndAccumulateInBoundsConstantOffsets(DL, Offset);
 
-  // Check if the variable is a static alloca or a byval or inalloca
-  // argument passed in memory. If it is not, then we will ignore this
+  // Check if the variable is a static alloca or a byval argument passed in
+  // memory. If it is not, then we will ignore this
   // intrinsic and handle this during isel like dbg.value.
   int FI = std::numeric_limits<int>::max();
   if (const auto *AI = dyn_cast<AllocaInst>(Address)) {

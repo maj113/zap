@@ -40,8 +40,6 @@ namespace ISD {
       Nest = 1U << 7,     ///< Nested fn static chain
       Returned = 1U << 8, ///< Always returned
       Split = 1U << 9,
-      InAlloca = 1U << 10,      ///< Passed with inalloca
-      Preallocated = 1U << 11,  ///< ByVal without the copy
       SplitEnd = 1U << 12,      ///< Last part of a split
       SwiftSelf = 1U << 13,     ///< Swift self parameter
       SwiftAsync = 1U << 14,    ///< Swift async context parameter
@@ -102,12 +100,6 @@ namespace ISD {
 
     bool isByRef() const { return FlagVals & ByRef; }
     void setByRef() { setFlag(ByRef); }
-
-    bool isInAlloca() const { return FlagVals & InAlloca; }
-    void setInAlloca() { setFlag(InAlloca); }
-
-    bool isPreallocated() const { return FlagVals & Preallocated; }
-    void setPreallocated() { setFlag(Preallocated); }
 
     bool isSwiftSelf() const { return FlagVals & SwiftSelf; }
     void setSwiftSelf() { setFlag(SwiftSelf); }

@@ -632,9 +632,6 @@ bool X86RegisterInfo::hasBasePointer(const MachineFunction &MF) const {
   if (X86FI->getStackPtrSaveMI() != nullptr)
     return false;
 
-  if (X86FI->hasPreallocatedCall())
-    return true;
-
   const MachineFrameInfo &MFI = MF.getFrameInfo();
 
   // When we need stack realignment, we can't address the stack from the frame

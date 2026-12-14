@@ -111,7 +111,7 @@ std::string SDNode::getOperationName(const SelectionDAG *G) const {
   default:
     // If this assert fails, add/remove the newly added/removed opcode from the
     // switch and update the expected value.
-    static_assert(ISD::BUILTIN_OP_END == 445, "Unexpected number of opcodes");
+    static_assert(ISD::BUILTIN_OP_END == 443, "Unexpected number of opcodes");
     if (getOpcode() < ISD::BUILTIN_OP_END)
       return "<<Unknown DAG Node>>";
     if (isMachineOpcode()) {
@@ -553,10 +553,6 @@ std::string SDNode::getOperationName(const SelectionDAG *G) const {
   case ISD::GC_TRANSITION_END:          return "gc_transition.end";
   case ISD::GET_DYNAMIC_AREA_OFFSET:    return "get.dynamic.area.offset";
   case ISD::FREEZE:                     return "freeze";
-  case ISD::PREALLOCATED_SETUP:
-    return "call_setup";
-  case ISD::PREALLOCATED_ARG:
-    return "call_alloc";
 
   // Floating point environment manipulation
   case ISD::GET_ROUNDING:               return "get_rounding";

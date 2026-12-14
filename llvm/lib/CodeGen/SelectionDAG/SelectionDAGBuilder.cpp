@@ -6473,23 +6473,6 @@ static unsigned FixedPointIntrinsicToOpcode(unsigned Intrinsic) {
   }
 }
 
-/// Given a @llvm.call.preallocated.setup, return the corresponding
-/// preallocated call.
-static const CallBase *FindPreallocatedCall(const Value *PreallocatedSetup) {
-  assert(cast<CallBase>(PreallocatedSetup)
-                 ->getCalledFunction()
-                 ->getIntrinsicID() == Intrinsic::call_preallocated_setup &&
-         "expected call_preallocated_setup Value");
-  for (const auto *U : PreallocatedSetup->users()) {
-    auto *UseCall = cast<CallBase>(U);
-    const Function *Fn = UseCall->getCalledFunction();
-    if (!Fn || Fn->getIntrinsicID() != Intrinsic::call_preallocated_arg) {
-      return UseCall;
-    }
-  }
-  llvm_unreachable("expected corresponding call to preallocated setup/arg");
-}
-
 /// If DI is a debug value with an EntryValue expression, lower it using the
 /// corresponding physical register of the associated Argument value
 /// (guaranteed to exist by the verifier).
@@ -6832,31 +6815,6 @@ void SelectionDAGBuilder::visitIntrinsicCall(const CallInst &I,
     updateDAGForMaybeTailCall(MC);
     return;
   }
-  case Intrinsic::call_preallocated_setup: {
-    const CallBase *PreallocatedCall = FindPreallocatedCall(&I);
-    SDValue SrcValue = DAG.getSrcValue(PreallocatedCall);
-    SDValue Res = DAG.getNode(ISD::PREALLOCATED_SETUP, sdl, MVT::Other,
-                              getRoot(), SrcValue);
-    setValue(&I, Res);
-    DAG.setRoot(Res);
-    return;
-  }
-  case Intrinsic::call_preallocated_arg: {
-    const CallBase *PreallocatedCall = FindPreallocatedCall(I.getOperand(0));
-    SDValue SrcValue = DAG.getSrcValue(PreallocatedCall);
-    SDValue Ops[3];
-    Ops[0] = getRoot();
-    Ops[1] = SrcValue;
-    Ops[2] = DAG.getTargetConstant(*cast<ConstantInt>(I.getArgOperand(1)), sdl,
-                                   MVT::i32); // arg index
-    SDValue Res = DAG.getNode(
-        ISD::PREALLOCATED_ARG, sdl,
-        DAG.getVTList(TLI.getPointerTy(DAG.getDataLayout()), MVT::Other), Ops);
-    setValue(&I, Res);
-    DAG.setRoot(Res.getValue(1));
-    return;
-  }
-
   case Intrinsic::eh_typeid_for: {
     // Find the type id for the given typeinfo.
     GlobalValue *GV = ExtractTypeInfo(I.getArgOperand(0));
@@ -8681,8 +8639,6 @@ void SelectionDAGBuilder::LowerCallTo(const CallBase &CB, SDValue Callee,
       .setCallee(RetTy, FTy, Callee, std::move(Args), CB)
       .setTailCall(isTailCall)
       .setConvergent(CB.isConvergent())
-      .setIsPreallocated(
-          CB.countOperandBundlesOfType(LLVMContext::OB_preallocated) != 0)
       .setConvergenceControlToken(ConvControlToken)
       .setDeactivationSymbol(DeactivationSymbol);
 
@@ -9266,7 +9222,7 @@ void SelectionDAGBuilder::visitCall(const CallInst &I) {
   failForInvalidBundles(
       I, "calls",
       {LLVMContext::OB_funclet, LLVMContext::OB_cfguardtarget,
-       LLVMContext::OB_preallocated, LLVMContext::OB_convergencectrl,
+       LLVMContext::OB_convergencectrl,
        LLVMContext::OB_deactivation_symbol});
 
   SDValue Callee = getValue(I.getCalledOperand());
@@ -10458,9 +10414,6 @@ TargetLowering::LowerCallTo(TargetLowering::CallLoweringInfo &CLI) const {
   SDValue DemoteStackSlot;
   int DemoteStackIdx = -100;
   if (!CanLowerReturn) {
-    // FIXME: equivalent assert?
-    // assert(!CS.hasInAllocaArgument() &&
-    //        "sret demotion is incompatible with inalloca");
     uint64_t TySize = DL.getTypeAllocSize(CLI.RetTy);
     Align Alignment = DL.getPrefTypeAlign(CLI.RetTy);
     MachineFunction &MF = CLI.DAG.getMachineFunction();
@@ -10581,26 +10534,8 @@ TargetLowering::LowerCallTo(TargetLowering::CallLoweringInfo &CLI) const {
         Flags.setByVal();
       if (Args[i].IsByRef)
         Flags.setByRef();
-      if (Args[i].IsPreallocated) {
-        Flags.setPreallocated();
-        // Set the byval flag for CCAssignFn callbacks that don't know about
-        // preallocated.  This way we can know how many bytes we should've
-        // allocated and how many bytes a callee cleanup function will pop.  If
-        // we port preallocated to more targets, we'll have to add custom
-        // preallocated handling in the various CC lowering callbacks.
-        Flags.setByVal();
-      }
-      if (Args[i].IsInAlloca) {
-        Flags.setInAlloca();
-        // Set the byval flag for CCAssignFn callbacks that don't know about
-        // inalloca.  This way we can know how many bytes we should've allocated
-        // and how many bytes a callee cleanup function will pop.  If we port
-        // inalloca to more targets, we'll have to add custom inalloca handling
-        // in the various CC lowering callbacks.
-        Flags.setByVal();
-      }
       Align MemAlign;
-      if (Args[i].IsByVal || Args[i].IsInAlloca || Args[i].IsPreallocated) {
+      if (Args[i].IsByVal) {
         unsigned FrameSize = DL.getTypeAllocSize(Args[i].IndirectType);
         Flags.setByValSize(FrameSize);
 
@@ -11096,32 +11031,12 @@ void SelectionDAGISel::LowerArguments(const Function &F, bool FastISel) {
         Flags.setByVal();
       if (Arg.hasAttribute(Attribute::ByRef))
         Flags.setByRef();
-      if (Arg.hasAttribute(Attribute::InAlloca)) {
-        Flags.setInAlloca();
-        // Set the byval flag for CCAssignFn callbacks that don't know about
-        // inalloca.  This way we can know how many bytes we should've allocated
-        // and how many bytes a callee cleanup function will pop.  If we port
-        // inalloca to more targets, we'll have to add custom inalloca handling
-        // in the various CC lowering callbacks.
-        Flags.setByVal();
-      }
-      if (Arg.hasAttribute(Attribute::Preallocated)) {
-        Flags.setPreallocated();
-        // Set the byval flag for CCAssignFn callbacks that don't know about
-        // preallocated.  This way we can know how many bytes we should've
-        // allocated and how many bytes a callee cleanup function will pop.  If
-        // we port preallocated to more targets, we'll have to add custom
-        // preallocated handling in the various CC lowering callbacks.
-        Flags.setByVal();
-      }
-
       const Align OriginalAlignment(DL.getABITypeAlign(ArgTy));
       Flags.setOrigAlign(OriginalAlignment);
 
       Align MemAlign;
       Type *ArgMemTy = nullptr;
-      if (Flags.isByVal() || Flags.isInAlloca() || Flags.isPreallocated() ||
-          Flags.isByRef()) {
+      if (Flags.isByVal() || Flags.isByRef()) {
         if (!ArgMemTy)
           ArgMemTy = Arg.getPointeeInMemoryValueType();
 

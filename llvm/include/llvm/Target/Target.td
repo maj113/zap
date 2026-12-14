@@ -1372,18 +1372,6 @@ def LOAD_STACK_GUARD : StandardPseudoInstruction {
   let hasSideEffects = false;
   bit isPseudo = true;
 }
-def PREALLOCATED_SETUP : StandardPseudoInstruction {
-  let OutOperandList = (outs);
-  let InOperandList = (ins i32imm:$a);
-  let usesCustomInserter = true;
-  let hasSideEffects = true;
-}
-def PREALLOCATED_ARG : StandardPseudoInstruction {
-  let OutOperandList = (outs ptr_rc:$loc);
-  let InOperandList = (ins i32imm:$a, i32imm:$b);
-  let usesCustomInserter = true;
-  let hasSideEffects = true;
-}
 def LOCAL_ESCAPE : StandardPseudoInstruction {
   // This instruction is really just a label. It has to be part of the chain so
   // that it doesn't get dropped from the DAG, but it produces nothing and has
@@ -1574,7 +1562,6 @@ class TargetSpecializedStandardPseudoInstruction<
 // should be specialized by a target.
 defvar PseudosWithPtrOps = [
   LOAD_STACK_GUARD,
-  PREALLOCATED_ARG,
   PATCHABLE_EVENT_CALL,
   PATCHABLE_TYPED_EVENT_CALL
 ];

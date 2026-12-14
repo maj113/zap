@@ -105,9 +105,6 @@ class X86MachineFunctionInfo : public MachineFunctionInfo {
   /// True if this function has DYN_ALLOCA instructions.
   bool HasDynAlloca = false;
 
-  /// True if this function has any preallocated calls.
-  bool HasPreallocatedCall = false;
-
   /// Whether this function has an extended frame record [Ctx, RBP, Return
   /// addr]. If so, bit 60 of the in-memory frame pointer will be 1 to enable
   /// other tools to detect the extended record.
@@ -124,12 +121,6 @@ class X86MachineFunctionInfo : public MachineFunctionInfo {
   MachineInstr *StackPtrSaveMI = nullptr;
 
   std::optional<int> SwiftAsyncContextFrameIdx;
-
-  // Preallocated fields are only used during isel.
-  // FIXME: Can we find somewhere else to store these?
-  DenseMap<const Value *, size_t> PreallocatedIds;
-  SmallVector<size_t, 0> PreallocatedStackSizes;
-  SmallVector<SmallVector<size_t, 4>, 0> PreallocatedArgOffsets;
 
   // True if a function clobbers FP/BP according to its calling convention.
   bool FPClobberedByCall = false;
@@ -228,9 +219,6 @@ public:
   bool hasDynAlloca() const { return HasDynAlloca; }
   void setHasDynAlloca(bool v) { HasDynAlloca = v; }
 
-  bool hasPreallocatedCall() const { return HasPreallocatedCall; }
-  void setHasPreallocatedCall(bool v) { HasPreallocatedCall = v; }
-
   bool hasSwiftAsyncContext() const { return HasSwiftAsyncContext; }
   void setHasSwiftAsyncContext(bool v) { HasSwiftAsyncContext = v; }
 
@@ -254,33 +242,6 @@ public:
     return SwiftAsyncContextFrameIdx;
   }
   void setSwiftAsyncContextFrameIdx(int v) { SwiftAsyncContextFrameIdx = v; }
-
-  size_t getPreallocatedIdForCallSite(const Value *CS) {
-    auto Insert = PreallocatedIds.insert({CS, PreallocatedIds.size()});
-    if (Insert.second) {
-      PreallocatedStackSizes.push_back(0);
-      PreallocatedArgOffsets.emplace_back();
-    }
-    return Insert.first->second;
-  }
-
-  void setPreallocatedStackSize(size_t Id, size_t StackSize) {
-    PreallocatedStackSizes[Id] = StackSize;
-  }
-
-  size_t getPreallocatedStackSize(const size_t Id) {
-    assert(PreallocatedStackSizes[Id] != 0 && "stack size not set");
-    return PreallocatedStackSizes[Id];
-  }
-
-  void setPreallocatedArgOffsets(size_t Id, ArrayRef<size_t> AO) {
-    PreallocatedArgOffsets[Id].assign(AO.begin(), AO.end());
-  }
-
-  ArrayRef<size_t> getPreallocatedArgOffsets(const size_t Id) {
-    assert(!PreallocatedArgOffsets[Id].empty() && "arg offsets not set");
-    return PreallocatedArgOffsets[Id];
-  }
 
   bool getFPClobberedByCall() const { return FPClobberedByCall; }
   void setFPClobberedByCall(bool C) { FPClobberedByCall = C; }
