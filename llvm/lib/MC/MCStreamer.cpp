@@ -846,9 +846,7 @@ void MCStreamer::emitWinCFIStartProc(const MCSymbol *Symbol, SMLoc Loc) {
   MCSymbol *StartProc = emitCFILabel();
 
   CurrentProcWinFrameInfoStartIndex = WinFrameInfos.size();
-  WinFrameInfos.emplace_back(
-      std::make_unique<WinEH::FrameInfo>(Symbol, StartProc));
-  CurrentWinFrameInfo = WinFrameInfos.back().get();
+  CurrentWinFrameInfo = &WinFrameInfos.emplace_back(Symbol, StartProc);
   CurrentWinFrameInfo->TextSection = getCurrentSectionOnly();
   CurrentWinFrameInfo->FunctionLoc = Loc;
   // Inherit the module-wide default unwind version.
@@ -879,7 +877,7 @@ void MCStreamer::emitWinCFIEndProc(SMLoc Loc) {
 
   for (size_t I = CurrentProcWinFrameInfoStartIndex, E = WinFrameInfos.size();
        I != E; ++I)
-    emitWindowsUnwindTables(WinFrameInfos[I].get());
+    emitWindowsUnwindTables(&WinFrameInfos[I]);
   switchSection(CurFrame->TextSection);
 }
 
@@ -915,9 +913,8 @@ void MCStreamer::emitWinCFISplitChained(SMLoc Loc) {
   WinEH::FrameInfo *ChainedParent =
       CurFrame->ChainedParent ? CurFrame->ChainedParent : CurFrame;
 
-  WinFrameInfos.emplace_back(std::make_unique<WinEH::FrameInfo>(
-      CurFrame->Function, Label, ChainedParent));
-  CurrentWinFrameInfo = WinFrameInfos.back().get();
+  CurrentWinFrameInfo =
+      &WinFrameInfos.emplace_back(CurFrame->Function, Label, ChainedParent);
   CurrentWinFrameInfo->TextSection = getCurrentSectionOnly();
 }
 
@@ -1325,7 +1322,7 @@ void MCStreamer::emitWindowsUnwindTables(WinEH::FrameInfo *Frame) {}
 
 void MCStreamer::finish(SMLoc EndLoc) {
   if (hasUnfinishedDwarfFrameInfo() ||
-      (!WinFrameInfos.empty() && !WinFrameInfos.back()->End)) {
+      (!WinFrameInfos.empty() && !WinFrameInfos.back().End)) {
     getContext().reportError(EndLoc, "Unfinished frame!");
     return;
   }

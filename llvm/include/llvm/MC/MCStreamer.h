@@ -26,6 +26,7 @@
 #include "llvm/Support/Error.h"
 #include "llvm/Support/MD5.h"
 #include "llvm/Support/SMLoc.h"
+#include "llvm/Support/StableArray.h"
 #include "llvm/Support/VersionTuple.h"
 #include <cassert>
 #include <cstdint>
@@ -150,8 +151,8 @@ class LLVM_ABI MCStreamer {
   MCDwarfFrameInfo *getCurrentDwarfFrameInfo();
 
   /// Similar to DwarfFrameInfos, but for SEH unwind info. Chained frames may
-  /// refer to each other, so use std::unique_ptr to provide pointer stability.
-  std::vector<std::unique_ptr<WinEH::FrameInfo>> WinFrameInfos;
+  /// refer to each other; a StableArray never moves its elements.
+  StableArray<WinEH::FrameInfo> WinFrameInfos{1u << 22};
 
   WinEH::FrameInfo *CurrentWinFrameInfo;
   size_t CurrentProcWinFrameInfoStartIndex;
@@ -270,8 +271,9 @@ public:
   bool hasUnfinishedDwarfFrameInfo();
 
   unsigned getNumWinFrameInfos() { return WinFrameInfos.size(); }
-  ArrayRef<std::unique_ptr<WinEH::FrameInfo>> getWinFrameInfos() const {
-    return WinFrameInfos;
+  MutableArrayRef<WinEH::FrameInfo> getWinFrameInfos() {
+    return MutableArrayRef<WinEH::FrameInfo>(WinFrameInfos.data(),
+                                             WinFrameInfos.size());
   }
 
   WinEH::FrameInfo::Epilog *getCurrentWinEpilog() const {

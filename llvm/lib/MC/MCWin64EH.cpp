@@ -1127,17 +1127,17 @@ bool MCUnwindV3EpilogOffsetTargetExpr::evaluateAsRelocatableImpl(
 
 void llvm::Win64EH::UnwindEmitter::Emit(MCStreamer &Streamer) const {
   // Emit the unwind info structs first.
-  for (const auto &CFI : Streamer.getWinFrameInfos()) {
-    MCSection *XData = Streamer.getAssociatedXDataSection(CFI->TextSection);
+  for (WinEH::FrameInfo &CFI : Streamer.getWinFrameInfos()) {
+    MCSection *XData = Streamer.getAssociatedXDataSection(CFI.TextSection);
     Streamer.switchSection(XData);
-    ::EmitUnwindInfo(Streamer, CFI.get());
+    ::EmitUnwindInfo(Streamer, &CFI);
   }
 
   // Now emit RUNTIME_FUNCTION entries.
-  for (const auto &CFI : Streamer.getWinFrameInfos()) {
-    MCSection *PData = Streamer.getAssociatedPDataSection(CFI->TextSection);
+  for (WinEH::FrameInfo &CFI : Streamer.getWinFrameInfos()) {
+    MCSection *PData = Streamer.getAssociatedPDataSection(CFI.TextSection);
     Streamer.switchSection(PData);
-    EmitRuntimeFunction(Streamer, CFI.get());
+    EmitRuntimeFunction(Streamer, &CFI);
   }
 }
 
@@ -2402,24 +2402,24 @@ static void ARM64EmitRuntimeFunction(MCStreamer &streamer,
 
 void llvm::Win64EH::ARM64UnwindEmitter::Emit(MCStreamer &Streamer) const {
   // Emit the unwind info structs first.
-  for (const auto &CFI : Streamer.getWinFrameInfos()) {
-    WinEH::FrameInfo *Info = CFI.get();
+  for (WinEH::FrameInfo &CFI : Streamer.getWinFrameInfos()) {
+    WinEH::FrameInfo *Info = &CFI;
     if (Info->empty())
       continue;
-    MCSection *XData = Streamer.getAssociatedXDataSection(CFI->TextSection);
+    MCSection *XData = Streamer.getAssociatedXDataSection(CFI.TextSection);
     Streamer.switchSection(XData);
     ARM64EmitUnwindInfo(Streamer, Info);
   }
 
   // Now emit RUNTIME_FUNCTION entries.
-  for (const auto &CFI : Streamer.getWinFrameInfos()) {
-    WinEH::FrameInfo *Info = CFI.get();
+  for (WinEH::FrameInfo &CFI : Streamer.getWinFrameInfos()) {
+    WinEH::FrameInfo *Info = &CFI;
     // ARM64EmitUnwindInfo above clears the info struct, so we can't check
     // empty here. But if a Symbol is set, we should create the corresponding
     // pdata entry.
     if (!Info->Symbol)
       continue;
-    MCSection *PData = Streamer.getAssociatedPDataSection(CFI->TextSection);
+    MCSection *PData = Streamer.getAssociatedPDataSection(CFI.TextSection);
     Streamer.switchSection(PData);
     ARM64EmitRuntimeFunction(Streamer, Info);
   }
