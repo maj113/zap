@@ -975,7 +975,23 @@ public:
   /// instruction must be a terminator.
   LLVM_ABI void setSuccessor(unsigned Idx, BasicBlock *BB);
 
-  LLVM_ABI iterator_range<const_succ_iterator> successors() const LLVM_READONLY;
+  /// The successors, inline for the common terminators: an unconditional
+  /// branch's only operand is its successor, a conditional branch's successors
+  /// follow its condition, and returns and unreachables have none.
+  iterator_range<const_succ_iterator> successors() const {
+    switch (getOpcode()) {
+    case UncondBr:
+      return {const_succ_iterator(op_begin()), const_succ_iterator(op_end())};
+    case CondBr:
+      return {const_succ_iterator(op_begin() + 1),
+              const_succ_iterator(op_end())};
+    case Ret:
+    case Unreachable:
+      return {const_succ_iterator(op_end()), const_succ_iterator(op_end())};
+    default:
+      return successorsImpl();
+    }
+  }
   iterator_range<succ_iterator> successors() {
     auto Ops = static_cast<const Instruction *>(this)->successors();
     Use *Begin = const_cast<Use *>(Ops.begin().getUse());
@@ -983,6 +999,11 @@ public:
     return make_range(succ_iterator(Begin), succ_iterator(End));
   }
 
+private:
+  LLVM_ABI iterator_range<const_succ_iterator>
+  successorsImpl() const LLVM_READONLY;
+
+public:
   /// Replace specified successor OldBB to point at the provided block.
   /// This instruction must be a terminator.
   LLVM_ABI void replaceSuccessorWith(BasicBlock *OldBB, BasicBlock *NewBB);
