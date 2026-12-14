@@ -106,11 +106,6 @@ public:
   }
   /// Return the target's register information.
   virtual const TargetRegisterInfo *getRegisterInfo() const = 0;
-  /// getInstrItineraryData - Returns instruction itinerary data for the target
-  /// or specific subtarget.
-  virtual const InstrItineraryData *getInstrItineraryData() const {
-    return nullptr;
-  }
 
   /// Return the number of extra cycles the processor takes to recover from a
   /// branch misprediction. Defaults to the value in the scheduling model.

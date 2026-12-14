@@ -47,8 +47,6 @@ class InstrItineraryData;
   public:
     MachineBasicBlock *BB = nullptr;
     SelectionDAG *DAG = nullptr; // DAG of the current basic block
-    const InstrItineraryData *InstrItins;
-
     /// The schedule. Null SUnit*'s represent noop instructions.
     SmallVector<SUnit *, 0> Sequence;
 
@@ -102,10 +100,7 @@ class InstrItineraryData;
 
     /// computeLatency - Compute node latency.
     ///
-    virtual void computeLatency(SUnit *SU);
-
-    virtual void computeOperandLatency(SDNode *Def, SDNode *Use,
-                                       unsigned OpIdx, SDep& dep) const;
+    void computeLatency(SUnit *SU);
 
     /// Schedule - Order nodes according to selected style, filling
     /// in the Sequence member.
