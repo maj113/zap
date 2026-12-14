@@ -144,9 +144,11 @@ public:
   JobList &getJobs() { return Jobs; }
   const JobList &getJobs() const { return Jobs; }
 
-  void addCommand(std::unique_ptr<Command> Cmd) {
-    Cmd->setBoundArch(CurrentBoundArch);
-    Jobs.addJob(std::move(Cmd));
+  /// Makes a job of type T (Command or a subclass), the last of getJobs().
+  template <typename T, typename... ArgTs> T &addCommand(ArgTs &&...Args) {
+    T &Cmd = Jobs.addJob<T>(std::forward<ArgTs>(Args)...);
+    Cmd.setBoundArch(CurrentBoundArch);
+    return Cmd;
   }
 
   StringRef getCurrentBoundArch() const { return CurrentBoundArch; }

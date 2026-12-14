@@ -387,12 +387,11 @@ void visualstudio::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   if (Linker == "lld-link")
     respellForLLDLink(Args, CmdArgs);
 
-  auto LinkCmd = std::make_unique<Command>(
+  Command &LinkCmd = C.addCommand<Command>(
       JA, *this, ResponseFileSupport::AtFileUTF16(),
       Args.MakeArgString(linkPath), CmdArgs, Inputs, Output);
   if (!Environment.empty())
-    LinkCmd->setEnvironment(Environment);
-  C.addCommand(std::move(LinkCmd));
+    LinkCmd.setEnvironment(Environment);
 }
 
 void tools::ARM64XObjcopy::ConstructJob(Compilation &C, const JobAction &JA,
@@ -416,8 +415,8 @@ void tools::ARM64XObjcopy::ConstructJob(Compilation &C, const JobAction &JA,
   CmdArgs.push_back(Inputs[0].getFilename());
   CmdArgs.push_back(Output.getFilename());
 
-  C.addCommand(std::make_unique<Command>(JA, *this, ResponseFileSupport::None(),
-                                         Exec, CmdArgs, Inputs, Output));
+  C.addCommand<Command>(JA, *this, ResponseFileSupport::None(), Exec, CmdArgs,
+                        Inputs, Output);
 }
 
 MSVCToolChain::MSVCToolChain(const Driver &D, const llvm::Triple &Triple,
