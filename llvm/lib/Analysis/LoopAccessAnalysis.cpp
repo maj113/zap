@@ -2464,17 +2464,6 @@ MemoryDepChecker::getInstructionsForAccess(Value *Ptr, bool IsWrite) const {
   return Insts;
 }
 
-const char *MemoryDepChecker::Dependence::DepName[] = {
-    "NoDep",
-    "Unknown",
-    "IndirectUnsafe",
-    "InvariantUnsafe",
-    "Forward",
-    "ForwardButPreventsForwarding",
-    "Backward",
-    "BackwardVectorizable",
-    "BackwardVectorizableButPreventsForwarding"};
-
 bool LoopAccessInfo::canAnalyzeLoop() {
   // We need to have a loop header.
 

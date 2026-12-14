@@ -43,7 +43,7 @@ class Pass;
 
 #define INITIALIZE_PASS_END(passName, arg, name, cfg, analysis)                \
   PassInfo *PI = new PassInfo(                                                 \
-      name, arg, &passName::ID,                                                \
+      name, &passName::ID,                                                     \
       PassInfo::NormalCtor_t(callDefaultCtor<passName>), cfg, analysis);       \
   Registry.registerPass(*PI, true);                                            \
   }                                                                            \
@@ -73,29 +73,6 @@ template <class PassName> Pass *callDefaultCtor() {
     // `llc -{start|stop}-{before|after}=<passname>`, not via `opt -<passname>`.
     report_fatal_error("target-specific codegen-only pass");
 }
-
-//===---------------------------------------------------------------------------
-/// RegisterPass<t> template - This template class is used to notify the system
-/// that a Pass is available for use, and registers it into the internal
-/// database maintained by the PassManager.  Unless this template is used, opt,
-/// for example will not be able to see the pass and attempts to create the pass
-/// will fail. This template is used in the follow manner (at global scope, in
-/// your .cpp file):
-///
-/// static RegisterPass<YourPassClassName> tmp("passopt", "My Pass Name");
-///
-/// This statement will cause your pass to be created by calling the default
-/// constructor exposed by the pass.
-template <typename passName> struct RegisterPass : public PassInfo {
-  // Register Pass using default constructor...
-  RegisterPass(StringRef PassArg, StringRef Name, bool CFGOnly = false,
-               bool is_analysis = false)
-      : PassInfo(Name, PassArg, &passName::ID,
-                 PassInfo::NormalCtor_t(callDefaultCtor<passName>), CFGOnly,
-                 is_analysis) {
-    PassRegistry::getPassRegistry()->registerPass(*this);
-  }
-};
 
 //===---------------------------------------------------------------------------
 /// PassRegistrationListener class - Derived from by clients that enumerate the
