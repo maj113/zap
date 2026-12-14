@@ -1291,6 +1291,7 @@ void SelectionDAG::init(MachineFunction &NewMF,
                         BlockFrequencyInfo *BFIin,
                         FunctionVarLocs const *VarLocs) {
   MF = &NewMF;
+  DL = &NewMF.getDataLayout();
   TLI = getSubtarget().getTargetLowering();
   TSI = getSubtarget().getSelectionDAGInfo();
   LibInfo = LibraryInfo;
