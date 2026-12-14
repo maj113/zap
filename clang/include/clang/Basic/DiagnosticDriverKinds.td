@@ -25,6 +25,9 @@ def err_drv_unknown_stdin_type : Error<
 def err_drv_unknown_language : Error<"language not recognized: '%0'">;
 def err_drv_invalid_arch_name : Error<
   "invalid arch name '%0'">;
+def err_drv_target_not_supported : Error<
+  "target '%0' is not supported; Zap generates code for x86_64 and aarch64 "
+  "on Windows (MSVC), Linux, Android, macOS and iOS">;
 
 def err_drv_invalid_thread_model_for_target : Error<
   "invalid thread model '%0' in '%1' for this target">;

@@ -3211,7 +3211,9 @@ const ToolChain &Driver::getToolChain(const ArgList &Args,
 
   auto &TC = ToolChains[Target.str()];
   if (!TC) {
-    switch (Target.getOS()) {
+    bool SupportedArch = Target.getArch() == llvm::Triple::x86_64 ||
+                         Target.getArch() == llvm::Triple::aarch64;
+    switch (SupportedArch ? Target.getOS() : llvm::Triple::UnknownOS) {
     case llvm::Triple::Darwin:
     case llvm::Triple::MacOSX:
     case llvm::Triple::IOS:
@@ -3221,30 +3223,18 @@ const ToolChain &Driver::getToolChain(const ArgList &Args,
       TC = std::make_unique<toolchains::Linux>(*this, Target, Args);
       break;
     case llvm::Triple::Win32:
-      switch (Target.getEnvironment()) {
-      default:
-        if (Target.isOSBinFormatELF())
-          TC = std::make_unique<toolchains::Generic_ELF>(*this, Target, Args);
-        else if (Target.isOSBinFormatMachO())
-          TC = std::make_unique<toolchains::MachO>(*this, Target, Args);
-        else
-          TC = std::make_unique<toolchains::Generic_GCC>(*this, Target, Args);
-        break;
-      case llvm::Triple::MSVC:
-      case llvm::Triple::UnknownEnvironment:
+      if (Target.isOSBinFormatCOFF() &&
+          (Target.getEnvironment() == llvm::Triple::MSVC ||
+           Target.getEnvironment() == llvm::Triple::UnknownEnvironment)) {
         TC = std::make_unique<toolchains::MSVCToolChain>(*this, Target, Args);
         break;
       }
-      break;
+      [[fallthrough]];
     default:
-      if (Target.isOSBinFormatELF())
-        TC = std::make_unique<toolchains::Generic_ELF>(*this, Target, Args);
-      else if (Target.isAppleMachO())
-        TC = std::make_unique<toolchains::AppleMachO>(*this, Target, Args);
-      else if (Target.isOSBinFormatMachO())
-        TC = std::make_unique<toolchains::MachO>(*this, Target, Args);
-      else
-        TC = std::make_unique<toolchains::Generic_GCC>(*this, Target, Args);
+      // Diagnose the target and keep a generic toolchain so that argument
+      // processing can finish; no job runs after the error.
+      Diag(diag::err_drv_target_not_supported) << Target.str();
+      TC = std::make_unique<toolchains::Generic_GCC>(*this, Target, Args);
     }
   }
 
