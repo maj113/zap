@@ -141,10 +141,10 @@ public:
   /// the subobject with the given base offset.
   OverriderInfo getOverrider(const CXXMethodDecl *MD,
                              CharUnits BaseOffset) const {
-    assert(OverridersMap.count(std::make_pair(MD, BaseOffset)) &&
+    assert(OverridersMap.count({MD, BaseOffset}) &&
            "Did not find overrider!");
 
-    return OverridersMap.lookup(std::make_pair(MD, BaseOffset));
+    return OverridersMap.lookup({MD, BaseOffset});
   }
 
   /// dump - dump the final overriders.
@@ -184,25 +184,21 @@ FinalOverriders::FinalOverriders(const CXXRecordDecl *MostDerivedClass,
 
     for (const auto &M : Methods) {
       unsigned SubobjectNumber = M.first;
-      assert(SubobjectOffsets.count(std::make_pair(MD->getParent(),
-                                                   SubobjectNumber)) &&
+      assert(SubobjectOffsets.count({MD->getParent(), SubobjectNumber}) &&
              "Did not find subobject offset!");
 
-      CharUnits BaseOffset = SubobjectOffsets[std::make_pair(MD->getParent(),
-                                                            SubobjectNumber)];
+      CharUnits BaseOffset = SubobjectOffsets[{MD->getParent(), SubobjectNumber}];
 
       assert(M.second.size() == 1 && "Final overrider is not unique!");
       const UniqueVirtualMethod &Method = M.second.front();
 
       const CXXRecordDecl *OverriderRD = Method.Method->getParent();
-      assert(SubobjectLayoutClassOffsets.count(
-             std::make_pair(OverriderRD, Method.Subobject))
+      assert(SubobjectLayoutClassOffsets.count({OverriderRD, Method.Subobject})
              && "Did not find subobject offset!");
       CharUnits OverriderOffset =
-        SubobjectLayoutClassOffsets[std::make_pair(OverriderRD,
-                                                   Method.Subobject)];
+        SubobjectLayoutClassOffsets[{OverriderRD, Method.Subobject}];
 
-      OverriderInfo& Overrider = OverridersMap[std::make_pair(MD, BaseOffset)];
+      OverriderInfo& Overrider = OverridersMap[{MD, BaseOffset}];
       assert(!Overrider.Method && "Overrider should not exist yet!");
 
       Overrider.Offset = OverriderOffset;
@@ -336,14 +332,13 @@ FinalOverriders::ComputeBaseOffsets(BaseSubobject Base, bool IsVirtual,
     SubobjectNumber = ++SubobjectCounts[RD];
 
   // Set up the subobject to offset mapping.
-  assert(!SubobjectOffsets.count(std::make_pair(RD, SubobjectNumber))
+  assert(!SubobjectOffsets.count({RD, SubobjectNumber})
          && "Subobject offset already exists!");
-  assert(!SubobjectLayoutClassOffsets.count(std::make_pair(RD, SubobjectNumber))
+  assert(!SubobjectLayoutClassOffsets.count({RD, SubobjectNumber})
          && "Subobject offset already exists!");
 
-  SubobjectOffsets[std::make_pair(RD, SubobjectNumber)] = Base.getBaseOffset();
-  SubobjectLayoutClassOffsets[std::make_pair(RD, SubobjectNumber)] =
-    OffsetInLayoutClass;
+  SubobjectOffsets[{RD, SubobjectNumber}] = Base.getBaseOffset();
+  SubobjectLayoutClassOffsets[{RD, SubobjectNumber}] = OffsetInLayoutClass;
 
   // Traverse our bases.
   for (const auto &B : RD->bases()) {
@@ -353,7 +348,7 @@ FinalOverriders::ComputeBaseOffsets(BaseSubobject Base, bool IsVirtual,
     CharUnits BaseOffsetInLayoutClass;
     if (B.isVirtual()) {
       // Check if we've visited this virtual base before.
-      if (SubobjectOffsets.count(std::make_pair(BaseDecl, 0)))
+      if (SubobjectOffsets.count({BaseDecl, 0}))
         continue;
 
       const ASTRecordLayout &LayoutClassLayout =
@@ -766,8 +761,7 @@ VCallAndVBaseOffsetBuilder::AddVBaseOffsets(const CXXRecordDecl *RD,
              "vbase offset offset already exists!");
 
       CharUnits VBaseOffsetOffset = getCurrentOffsetOffset();
-      VBaseOffsetOffsets.insert(
-          std::make_pair(BaseDecl, VBaseOffsetOffset));
+      VBaseOffsetOffsets.insert({BaseDecl, VBaseOffsetOffset});
 
       Components.push_back(
           VTableComponent::MakeVBaseOffset(Offset));
@@ -1548,7 +1542,7 @@ void ItaniumVTableBuilder::AddMethods(
         assert(!MethodInfoMap.count(MD) &&
                "Should not have method info for this method yet!");
 
-        MethodInfoMap.insert(std::make_pair(MD, MethodInfo));
+        MethodInfoMap.insert({MD, MethodInfo});
         MethodInfoMap.erase(OverriddenMD);
 
         // If the overridden method exists in a virtual base class or a direct
@@ -1621,7 +1615,7 @@ void ItaniumVTableBuilder::AddMethods(
 
     assert(!MethodInfoMap.count(MD) &&
            "Should not have method info for this method yet!");
-    MethodInfoMap.insert(std::make_pair(MD, MethodInfo));
+    MethodInfoMap.insert({MD, MethodInfo});
 
     // Check if this overrider is going to be used.
     const CXXMethodDecl *OverriderMD = Overrider.Method;
@@ -2023,7 +2017,7 @@ ItaniumVTableContext::getVirtualBaseOffsetOffset(const CXXRecordDecl *RD,
     // Insert all types.
     ClassPairTy ClassPair(RD, I.first);
 
-    VirtualBaseClassOffsetOffsets.insert(std::make_pair(ClassPair, I.second));
+    VirtualBaseClassOffsetOffsets.insert({ClassPair, I.second});
   }
 
   I = VirtualBaseClassOffsetOffsets.find(ClassPair);
@@ -2098,14 +2092,14 @@ ItaniumVTableContext::computeVTableRelatedInformation(const CXXRecordDecl *RD) {
   const CXXRecordDecl *VBase =
     RD->vbases_begin()->getType()->getAsCXXRecordDecl();
 
-  if (VirtualBaseClassOffsetOffsets.count(std::make_pair(RD, VBase)))
+  if (VirtualBaseClassOffsetOffsets.count({RD, VBase}))
     return;
 
   for (const auto &I : Builder.getVBaseOffsetOffsets()) {
     // Insert all types.
     ClassPairTy ClassPair(RD, I.first);
 
-    VirtualBaseClassOffsetOffsets.insert(std::make_pair(ClassPair, I.second));
+    VirtualBaseClassOffsetOffsets.insert({ClassPair, I.second});
   }
 }
 
@@ -2789,7 +2783,7 @@ void VFTableBuilder::AddMethods(BaseSubobject Base, unsigned BaseDepth,
 
         assert(!MethodInfoMap.count(MD) &&
                "Should not have method info for this method yet!");
-        MethodInfoMap.insert(std::make_pair(MD, MI));
+        MethodInfoMap.insert({MD, MI});
         continue;
       }
 
@@ -2817,7 +2811,7 @@ void VFTableBuilder::AddMethods(BaseSubobject Base, unsigned BaseDepth,
 
     assert(!MethodInfoMap.count(MD) &&
            "Should not have method info for this method yet!");
-    MethodInfoMap.insert(std::make_pair(MD, MI));
+    MethodInfoMap.insert({MD, MI});
 
     // Check if this overrider needs a return adjustment.
     // We don't want to do this for pure virtual member functions.
