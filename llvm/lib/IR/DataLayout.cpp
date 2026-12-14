@@ -656,23 +656,14 @@ Error DataLayout::parseSpecification(
     case 'e':
       ManglingMode = MM_ELF;
       break;
-    case 'l':
-      ManglingMode = MM_GOFF;
-      break;
     case 'o':
       ManglingMode = MM_MachO;
-      break;
-    case 'm':
-      ManglingMode = MM_Mips;
       break;
     case 'w':
       ManglingMode = MM_WinCOFF;
       break;
     case 'x':
       ManglingMode = MM_WinCOFFX86;
-      break;
-    case 'a':
-      ManglingMode = MM_XCOFF;
       break;
     }
     break;

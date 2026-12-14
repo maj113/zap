@@ -448,9 +448,6 @@ def mempcpy_chk : TargetLibCall<"__mempcpy_chk", Ptr, [Ptr, Ptr, SizeT, SizeT]>;
 /// void *__memset_chk(void *s, int v, size_t n, size_t s1size);
 def memset_chk : TargetLibCall<"__memset_chk", Ptr, [Ptr, Int, SizeT, SizeT]>;
 
-// int __nvvm_reflect(const char *)
-def nvvm_reflect : TargetLibCall<"__nvvm_reflect", Int, [Ptr]>;
-
 /// double __pow_finite(double x, double y);
 def pow_finite : TargetLibCall<"__pow_finite", Dbl, [Dbl, Dbl]>;
 
@@ -1657,18 +1654,6 @@ def utimes : TargetLibCall<"utimes", Int, [Ptr, Ptr]>;
 
 /// void *valloc(size_t size);
 def valloc : TargetLibCall<"valloc", Ptr, [SizeT]>;
-
-/// void *vec_calloc(size_t count, size_t size);
-def vec_calloc : TargetLibCall<"vec_calloc", Ptr, [SizeT, SizeT]>;
-
-/// void vec_free(void *ptr);
-def vec_free : TargetLibCall<"vec_free", Void, [Ptr]>;
-
-/// void *vec_malloc(size_t size);
-def vec_malloc : TargetLibCall<"vec_malloc", Ptr, [SizeT]>;
-
-/// void *vec_realloc(void *ptr, size_t size);
-def vec_realloc : TargetLibCall<"vec_realloc", Ptr, [Ptr, SizeT]>;
 
 /// int vfprintf(FILE *stream, const char *format, va_list ap);
 def vfprintf : TargetLibCall<"vfprintf", Int, [Ptr, Ptr, Ptr]>;

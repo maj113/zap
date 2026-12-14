@@ -492,12 +492,10 @@ bool llvm::inferNonMandatoryLibFuncAttrs(Function &F,
     [[fallthrough]];
   case LibFunc_valloc:
   case LibFunc_malloc:
-  case LibFunc_vec_malloc:
     Changed |= setAllocSize(F, 0, std::nullopt);
     [[fallthrough]];
   case LibFunc_pvalloc:
-    Changed |= setAllocFamily(F, TheLibFunc == LibFunc_vec_malloc ? "vec_malloc"
-                                                                  : "malloc");
+    Changed |= setAllocFamily(F, "malloc");
     Changed |= setAllocKind(F, AllocFnKind::Alloc | AllocFnKind::Uninitialized);
     Changed |= setOnlyAccessesInaccessibleMemOrErrnoMem(F);
     Changed |= setRetAndArgsNoUndef(F);
@@ -600,9 +598,7 @@ bool llvm::inferNonMandatoryLibFuncAttrs(Function &F,
     break;
   case LibFunc_realloc:
   case LibFunc_reallocf:
-  case LibFunc_vec_realloc:
-    Changed |= setAllocFamily(
-        F, TheLibFunc == LibFunc_vec_realloc ? "vec_malloc" : "malloc");
+    Changed |= setAllocFamily(F, "malloc");
     Changed |= setAllocKind(F, AllocFnKind::Realloc);
     Changed |= setAllocatedPointerParam(F, 0);
     Changed |= setAllocSize(F, 1, std::nullopt);
@@ -698,9 +694,7 @@ bool llvm::inferNonMandatoryLibFuncAttrs(Function &F,
     Changed |= setDoesNotSync(F);
     break;
   case LibFunc_calloc:
-  case LibFunc_vec_calloc:
-    Changed |= setAllocFamily(F, TheLibFunc == LibFunc_vec_calloc ? "vec_malloc"
-                                                                  : "malloc");
+    Changed |= setAllocFamily(F, "malloc");
     Changed |= setAllocKind(F, AllocFnKind::Alloc | AllocFnKind::Zeroed);
     Changed |= setAllocSize(F, 0, 1);
     Changed |= setOnlyAccessesInaccessibleMemOrErrnoMem(F);
@@ -762,9 +756,7 @@ bool llvm::inferNonMandatoryLibFuncAttrs(Function &F,
     Changed |= setDoesNotCapture(F, 0);
     break;
   case LibFunc_free:
-  case LibFunc_vec_free:
-    Changed |= setAllocFamily(F, TheLibFunc == LibFunc_vec_free ? "vec_malloc"
-                                                                : "malloc");
+    Changed |= setAllocFamily(F, "malloc");
     Changed |= setAllocKind(F, AllocFnKind::Free);
     Changed |= setAllocatedPointerParam(F, 0);
     Changed |= setOnlyAccessesInaccessibleMemOrArgMem(F);
@@ -1191,12 +1183,6 @@ bool llvm::inferNonMandatoryLibFuncAttrs(Function &F,
     Changed |= setNoReturn(F);
     // Don't add `nofree` on `__cxa_throw`
     return Changed;
-  // int __nvvm_reflect(const char *)
-  case LibFunc_nvvm_reflect:
-    Changed |= setRetAndArgsNoUndef(F);
-    Changed |= setDoesNotAccessMemory(F);
-    Changed |= setDoesNotThrow(F);
-    break;
   case LibFunc_acos:
   case LibFunc_acosf:
   case LibFunc_acosh:

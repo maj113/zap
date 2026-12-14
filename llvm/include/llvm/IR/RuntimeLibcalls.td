@@ -28,7 +28,6 @@ def IsWindowsArm64EC : LibcallPredicate<[{TT.isWindowsArm64EC()}]>;
 def IsAndroid : LibcallPredicate<[{TT.isAndroid()}]>;
 def IsGNUEnv : LibcallPredicate<[{TT.isGNUEnvironment()}]>;
 
-
 def IsAArch64 : LibcallPredicate<[{TT.isAArch64()}]>;
 def IsIsiOS : LibcallPredicate<[{TT.isiOS()}]>;
 def IsIOS : LibcallPredicate<[{TT.getOS() == Triple::IOS}]>;
@@ -47,16 +46,12 @@ class OSVersionAtLeast<int major, int minor>
 def IsLongDoubleX87 : LibcallPredicate<[{LongDoubleFormat == LongDoubleFormat::X87DoubleExtended}]>;
 def IsLongDoubleF128 : LibcallPredicate<[{LongDoubleFormat == LongDoubleFormat::IEEEquad}]>;
 
-
-
-
 def IsX86_64 : LibcallPredicate<[{TT.getArch() == Triple::x86_64}]>;
 def IsX86 : LibcallPredicate<[{TT.isX86()}]>;
 
 def IsArch64Bit : LibcallPredicate<[{TT.isArch64Bit()}]>;
 
 def IsOSCygMing : LibcallPredicate<[{TT.isOSCygMing()}]>;
-
 
 /// Libcall Predicates
 def isOSDarwin : RuntimeLibcallAvailability<(all_of IsOSDarwin)>;
@@ -92,9 +87,6 @@ def isNotOSWindowsOrIsCygwinMinGW
 
 def isWindowsMSVCEnvironment
   : RuntimeLibcallAvailability<(all_of IsWindowsMSVCEnv)>;
-
-
-
 
 // OpenBSD uses __guard_local. AIX uses __ssp_canary_word, MSVC/Windows
 // Itanium uses __security_cookie
@@ -732,17 +724,8 @@ def SECURITY_CHECK_COOKIE : RuntimeLibcall<Void, [Ptr]>;
 // Deoptimization
 def DEOPTIMIZE : RuntimeLibcall<Void, [Ellip]>;
 
-// Return address
-
-// GPU profiling
-def PROFILE_INSTRUMENT_GPU : RuntimeLibcall<Void, [Ptr, Ptr, UInt64]>;
-def PROFILE_SAMPLING_GPU : RuntimeLibcall<Int, [UInt32]>;
-
 // Clear cache
 def CLEAR_CACHE : RuntimeLibcall<Void, [Ptr, Ptr]>;
-
-// Mips16 calls
-
 
 // Produce libcall impls for all float types. If provided, `rtbasename` should
 // contain a `<typesuffix>` that will be replaced with the `f`/`l`/`fX` suffix.
@@ -759,13 +742,6 @@ multiclass LibmLibcallImpls<string libcall_basename = !toupper(NAME),
       : LongDoubleLibcallImpl<libcall_basename,
                               !subst("<typesuffix>", "l", rtbasename)>;
 }
-
-
-// ARM EABI calls
-
-// Hexagon calls
-
-// XCore calls
 
 // Objective-C calls
 def OBJC_AUTORELEASE : RuntimeLibcall<Ptr, [Ptr]>;
@@ -1035,10 +1011,6 @@ def UNSETENV : RuntimeLibcall<Int, [Ptr]>;
 def UTIME : RuntimeLibcall<Int, [Ptr, Ptr]>;
 def UTIMES : RuntimeLibcall<Int, [Ptr, Ptr]>;
 def VALLOC : RuntimeLibcall<Ptr, [SizeT]>;
-def VEC_CALLOC : RuntimeLibcall<Ptr, [SizeT, SizeT]>;
-def VEC_FREE : RuntimeLibcall<Void, [Ptr]>;
-def VEC_MALLOC : RuntimeLibcall<Ptr, [SizeT]>;
-def VEC_REALLOC : RuntimeLibcall<Ptr, [Ptr, SizeT]>;
 def VFPRINTF : RuntimeLibcall<Int, [Ptr, Ptr, Ptr]>;
 def VFSCANF : RuntimeLibcall<Int, [Ptr, Ptr, Ptr]>;
 def VPRINTF : RuntimeLibcall<Int, [Ptr, Ptr]>;
@@ -1788,10 +1760,6 @@ def unsetenv : RuntimeLibcallImpl<UNSETENV>;
 def utime : RuntimeLibcallImpl<UTIME>;
 def utimes : RuntimeLibcallImpl<UTIMES>;
 def valloc : RuntimeLibcallImpl<VALLOC>;
-def vec_calloc : RuntimeLibcallImpl<VEC_CALLOC>;
-def vec_free : RuntimeLibcallImpl<VEC_FREE>;
-def vec_malloc : RuntimeLibcallImpl<VEC_MALLOC>;
-def vec_realloc : RuntimeLibcallImpl<VEC_REALLOC>;
 def vfprintf : RuntimeLibcallImpl<VFPRINTF>;
 def vfscanf : RuntimeLibcallImpl<VFSCANF>;
 def vprintf : RuntimeLibcallImpl<VPRINTF>;
@@ -1864,8 +1832,6 @@ defset list<RuntimeLibcallImpl> SjLjExceptionHandlingLibcalls = {
   def _Unwind_SjLj_Register : RuntimeLibcallImpl<UNWIND_REGISTER>;
   def _Unwind_SjLj_Unregister : RuntimeLibcallImpl<UNWIND_UNREGISTER>;
 }
-
-// Only used on wasm
 
 // Used on OpenBSD
 def __stack_smash_handler : RuntimeLibcallImpl<STACK_SMASH_HANDLER>;
@@ -1983,7 +1949,6 @@ defvar CompilerRtLibgccImpls_f80 =
 
 defvar CompilerRtLibgccImpls_core =
     !listremove(CompilerRtLibgccImpls, CompilerRtLibgccImpls_f80);
-
 
 // TODO: Guessing sincospi added at same time as sincos_stret
 defvar DarwinSinCosStret = LibcallImpls<(add __sincosf_stret, __sincos_stret,
@@ -2322,7 +2287,6 @@ def isWin64NotCygMing : RuntimeLibcallAvailability<
 def WindowsCRTLibcX86 : LibcallLibrary<"libc",
   (add LibcallImpls<(add ___chkstk_ms), isCygwinMinGW64>,
        LibcallImpls<(add __chkstk), isWin64NotCygMing>), isX86>;
-
 
 // Some darwins have an optimized __bzero/bzero function.
 def darwinHas__bzero : RuntimeLibcallAvailability<

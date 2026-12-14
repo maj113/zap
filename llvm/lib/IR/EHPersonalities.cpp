@@ -49,8 +49,6 @@ EHPersonality llvm::classifyEHPersonality(const Value *Pers) {
       .Case("ProcessCLRException", EHPersonality::CoreCLR)
       // Rust mangles its personality function, so we can't test exact equality.
       .EndsWith("rust_eh_personality", EHPersonality::Rust)
-      .Case("__gxx_wasm_personality_v0", EHPersonality::Wasm_CXX)
-      .Case("_d_eh_personality_wasm", EHPersonality::Wasm_D)
       .Default(EHPersonality::Unknown);
 }
 
