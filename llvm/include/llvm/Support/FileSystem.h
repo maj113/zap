@@ -279,39 +279,6 @@ LLVM_ABI std::error_code create_directory(const Twine &path,
                                           bool IgnoreExisting = true,
                                           perms Perms = owner_all | group_all);
 
-/// Create a symbolic link from \a from to \a to.
-///
-/// This may fail on Windows if run without create symbolic link permissions.
-///
-/// On Windows
-///   - slashes in the symlink target are normalized to `\`, and
-///   - if \a to does not exist, it will always create a file symlink.
-///
-/// @param to The path to the symlink target.
-/// @param from The path of the symlink to create.
-/// @returns errc::success if the link was created, otherwise a platform
-/// specific error_code.
-LLVM_ABI std::error_code create_symlink(const Twine &to, const Twine &from);
-
-/// Create a link from \a from to \a to.
-///
-/// Tries to create a symbolic link first, and falls back to a hard link if
-/// that fails. The caller may not assume which type of link is created.
-///
-/// @param to The path to link to.
-/// @param from The path to link from. This is created.
-/// @returns errc::success if the link was created, otherwise a platform
-/// specific error_code.
-LLVM_ABI std::error_code create_link(const Twine &to, const Twine &from);
-
-/// Create a hard link from \a from to \a to, or return an error.
-///
-/// @param to The path to hard link to.
-/// @param from The path to hard link from. This is created.
-/// @returns errc::success if the link was created, otherwise a platform
-/// specific error_code.
-LLVM_ABI std::error_code create_hard_link(const Twine &to, const Twine &from);
-
 /// Collapse all . and .. patterns, resolve all symlinks, and optionally
 ///        expand ~ expressions to the user's home directory.
 ///
