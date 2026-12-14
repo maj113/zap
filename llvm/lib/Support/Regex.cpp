@@ -75,12 +75,6 @@ bool Regex::isValid(std::string &Error) const {
   return false;
 }
 
-/// getNumMatches - In a valid regex, return the number of parenthesized
-/// matches it contains.
-unsigned Regex::getNumMatches() const {
-  return preg->re_nsub;
-}
-
 bool Regex::match(StringRef String, SmallVectorImpl<StringRef> *Matches,
                   std::string *Error) const {
   // Reset error, if given.

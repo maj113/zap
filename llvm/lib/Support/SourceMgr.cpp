@@ -47,10 +47,6 @@ SourceMgr::SourceMgr(SourceMgr &&) = default;
 SourceMgr &SourceMgr::operator=(SourceMgr &&) = default;
 SourceMgr::~SourceMgr() = default;
 
-IntrusiveRefCntPtr<vfs::FileSystem> SourceMgr::getVirtualFileSystem() const {
-  return FS;
-}
-
 void SourceMgr::setVirtualFileSystem(IntrusiveRefCntPtr<vfs::FileSystem> FS) {
   this->FS = std::move(FS);
 }
@@ -340,15 +336,6 @@ void SourceMgr::PrintMessage(SMLoc Loc, SourceMgr::DiagKind Kind,
                              const Twine &Msg, ArrayRef<SMRange> Ranges,
                              ArrayRef<SMFixIt> FixIts, bool ShowColors) const {
   PrintMessage(errs(), Loc, Kind, Msg, Ranges, FixIts, ShowColors);
-}
-
-//===----------------------------------------------------------------------===//
-// SMFixIt Implementation
-//===----------------------------------------------------------------------===//
-
-SMFixIt::SMFixIt(SMRange R, const Twine &Replacement)
-    : Range(R), Text(Replacement.str()) {
-  assert(R.isValid());
 }
 
 //===----------------------------------------------------------------------===//

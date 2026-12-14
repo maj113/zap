@@ -26,7 +26,6 @@ class FileSystem;
 } // namespace vfs
 
 template <> struct LLVM_ABI IntrusiveRefCntPtrInfo<::llvm::vfs::FileSystem> {
-  static unsigned useCount(const ::llvm::vfs::FileSystem *FS);
   static void retain(::llvm::vfs::FileSystem *FS);
   static void release(::llvm::vfs::FileSystem *FS);
 };

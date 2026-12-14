@@ -71,9 +71,6 @@ struct Token;
 /// escaped, but emitted verbatim.
 LLVM_ABI std::string escape(StringRef Input, bool EscapePrintable = true);
 
-/// Parse \p S as a bool according to https://yaml.org/type/bool.html.
-LLVM_ABI std::optional<bool> parseBool(StringRef S);
-
 /// This class represents a YAML stream potentially containing multiple
 ///        documents.
 class Stream {

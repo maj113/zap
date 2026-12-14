@@ -66,16 +66,6 @@ namespace llvm {
     void print(raw_ostream &OS) const override;
   };
 
-  /// PrettyStackTraceFormat - This object prints a string (which may use
-  /// printf-style formatting but should not contain newlines) to the stream
-  /// as the stack trace when a crash occurs.
-  class LLVM_ABI PrettyStackTraceFormat : public PrettyStackTraceEntry {
-    llvm::SmallVector<char, 32> Str;
-  public:
-    PrettyStackTraceFormat(const char *Format, ...);
-    void print(raw_ostream &OS) const override;
-  };
-
   /// PrettyStackTraceProgram - This object prints a specified program arguments
   /// to the stream as the stack trace when a crash occurs.
   class LLVM_ABI PrettyStackTraceProgram : public PrettyStackTraceEntry {

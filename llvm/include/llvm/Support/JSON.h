@@ -139,7 +139,6 @@ public:
   iterator find(StringRef K) { return M.find_as(K); }
   const_iterator find(StringRef K) const { return M.find_as(K); }
   // operator[] acts as if Value was default-constructible as null.
-  LLVM_ABI Value &operator[](const ObjectKey &K);
   LLVM_ABI Value &operator[](ObjectKey &&K);
   // Look up a property, returning nullptr if it doesn't exist.
   LLVM_ABI Value *get(StringRef K);
@@ -147,20 +146,12 @@ public:
   // Typed accessors return std::nullopt/nullptr if
   //   - the property doesn't exist
   //   - or it has the wrong type
-  LLVM_ABI std::optional<double> getNumber(StringRef K) const;
   LLVM_ABI std::optional<int64_t> getInteger(StringRef K) const;
   LLVM_ABI std::optional<llvm::StringRef> getString(StringRef K) const;
   LLVM_ABI const json::Object *getObject(StringRef K) const;
   LLVM_ABI json::Object *getObject(StringRef K);
   LLVM_ABI const json::Array *getArray(StringRef K) const;
-  LLVM_ABI json::Array *getArray(StringRef K);
-
-  friend LLVM_ABI bool operator==(const Object &LHS, const Object &RHS);
 };
-LLVM_ABI bool operator==(const Object &LHS, const Object &RHS);
-inline bool operator!=(const Object &LHS, const Object &RHS) {
-  return !(LHS == RHS);
-}
 
 /// An Array is a JSON array, which contains heterogeneous JSON values.
 /// It simulates std::vector<Value>.
@@ -207,10 +198,7 @@ public:
   template <typename It> iterator insert(const_iterator P, It A, It Z);
   template <typename... Args> iterator emplace(const_iterator P, Args &&...A);
   iterator erase(const_iterator P);
-
-  friend bool operator==(const Array &L, const Array &R);
 };
-inline bool operator!=(const Array &L, const Array &R) { return !(L == R); }
 
 /// A Value is an JSON value of unknown type.
 /// They can be copied, but should generally be moved.
@@ -253,28 +241,9 @@ inline bool operator!=(const Array &L, const Array &R) { return !(L == R); }
 ///       if (std::optional<StringRef> Font = Opts->getString("font"))
 ///         assert(Opts->at("font").kind() == Value::String);
 ///
-/// === Converting JSON values to C++ types ===
+/// === Converting C++ types to JSON values ===
 ///
-/// The convention is to have a deserializer function findable via ADL:
-///     fromJSON(const json::Value&, T&, Path) -> bool
-///
-/// The return value indicates overall success, and Path is used for precise
-/// error reporting. (The Path::Root passed in at the top level fromJSON call
-/// captures any nested error and can render it in context).
-/// If conversion fails, fromJSON calls Path::report() and immediately returns.
-/// This ensures that the first fatal error survives.
-///
-/// Deserializers are provided for:
-///   - bool
-///   - int and int64_t
-///   - double
-///   - std::string
-///   - vector<T>, where T is deserializable
-///   - map<string, T>, where T is deserializable
-///   - std::optional<T>, where T is deserializable
-/// ObjectMapper can help writing fromJSON() functions for object types.
-///
-/// For conversion in the other direction, the serializer function is:
+/// The serializer function is:
 ///    toJSON(const T&) -> json::Value
 /// If this exists, then it also allows constructing Value from T, and can
 /// be used to serialize vector<T>, map<string, T>, and std::optional<T>.
@@ -408,11 +377,6 @@ public:
 
   // Typed accessors return std::nullopt/nullptr if the Value is not of this
   // type.
-  std::optional<std::nullptr_t> getAsNull() const {
-    if (LLVM_LIKELY(Type == T_Null))
-      return nullptr;
-    return std::nullopt;
-  }
   std::optional<bool> getAsBoolean() const {
     if (LLVM_LIKELY(Type == T_Boolean))
       return as<bool>();
@@ -520,11 +484,7 @@ private:
                                       llvm::StringRef, std::string, json::Array,
                                       json::Object>
       Union;
-  LLVM_ABI friend bool operator==(const Value &, const Value &);
 };
-
-LLVM_ABI bool operator==(const Value &, const Value &);
-inline bool operator!=(const Value &L, const Value &R) { return !(L == R); }
 
 // Array Methods
 inline Value &Array::operator[](size_t I) { return V[I]; }
@@ -567,7 +527,6 @@ inline Array::iterator Array::emplace(const_iterator P, Args &&...A) {
   return V.emplace(P, std::forward<Args>(A)...);
 }
 inline Array::iterator Array::erase(const_iterator P) { return V.erase(P); }
-inline bool operator==(const Array &L, const Array &R) { return L.V == R.V; }
 
 /// ObjectKey is a used to capture keys in Object. Like Value but:
 ///   - only strings are allowed
@@ -648,243 +607,10 @@ inline bool Object::erase(StringRef K) {
 LLVM_ABI std::vector<const Object::value_type *>
 sortedElements(const Object &O);
 
-/// A "cursor" marking a position within a Value.
-/// The Value is a tree, and this is the path from the root to the current node.
-/// This is used to associate errors with particular subobjects.
-class Path {
-public:
-  class Root;
-
-  /// Records that the value at the current path is invalid.
-  /// Message is e.g. "expected number" and becomes part of the final error.
-  /// This overwrites any previously written error message in the root.
-  LLVM_ABI void report(llvm::StringLiteral Message);
-
-  /// The root may be treated as a Path.
-  Path(Root &R) : Parent(nullptr), Seg(&R) {}
-  /// Derives a path for an array element: this[Index]
-  Path index(unsigned Index) const { return Path(this, Segment(Index)); }
-  /// Derives a path for an object field: this.Field
-  Path field(StringRef Field) const { return Path(this, Segment(Field)); }
-
-private:
-  /// One element in a JSON path: an object field (.foo) or array index [27].
-  /// Exception: the root Path encodes a pointer to the Path::Root.
-  class Segment {
-    uintptr_t Pointer;
-    unsigned Offset;
-
-  public:
-    Segment() = default;
-    Segment(Root *R) : Pointer(reinterpret_cast<uintptr_t>(R)) {}
-    Segment(llvm::StringRef Field)
-        : Pointer(reinterpret_cast<uintptr_t>(Field.data())),
-          Offset(static_cast<unsigned>(Field.size())) {}
-    Segment(unsigned Index) : Pointer(0), Offset(Index) {}
-
-    bool isField() const { return Pointer != 0; }
-    StringRef field() const {
-      return StringRef(reinterpret_cast<const char *>(Pointer), Offset);
-    }
-    unsigned index() const { return Offset; }
-    Root *root() const { return reinterpret_cast<Root *>(Pointer); }
-  };
-
-  const Path *Parent;
-  Segment Seg;
-
-  Path(const Path *Parent, Segment S) : Parent(Parent), Seg(S) {}
-};
-
-/// The root is the trivial Path to the root value.
-/// It also stores the latest reported error and the path where it occurred.
-class Path::Root {
-  llvm::StringRef Name;
-  llvm::StringLiteral ErrorMessage;
-  std::vector<Path::Segment> ErrorPath; // Only valid in error state. Reversed.
-
-  LLVM_ABI friend void Path::report(llvm::StringLiteral Message);
-
-public:
-  Root(llvm::StringRef Name = "") : Name(Name), ErrorMessage("") {}
-  // No copy/move allowed as there are incoming pointers.
-  Root(Root &&) = delete;
-  Root &operator=(Root &&) = delete;
-  Root(const Root &) = delete;
-  Root &operator=(const Root &) = delete;
-
-  /// Returns the last error reported, or else a generic error.
-  LLVM_ABI Error getError() const;
-};
-
-// Standard deserializers are provided for primitive types.
-// See comments on Value.
-inline bool fromJSON(const Value &E, std::string &Out, Path P) {
-  if (auto S = E.getAsString()) {
-    Out = std::string(*S);
-    return true;
-  }
-  P.report("expected string");
-  return false;
-}
-inline bool fromJSON(const Value &E, int &Out, Path P) {
-  if (auto S = E.getAsInteger()) {
-    Out = *S;
-    return true;
-  }
-  P.report("expected integer");
-  return false;
-}
-inline bool fromJSON(const Value &E, int64_t &Out, Path P) {
-  if (auto S = E.getAsInteger()) {
-    Out = *S;
-    return true;
-  }
-  P.report("expected integer");
-  return false;
-}
-inline bool fromJSON(const Value &E, double &Out, Path P) {
-  if (auto S = E.getAsNumber()) {
-    Out = *S;
-    return true;
-  }
-  P.report("expected number");
-  return false;
-}
-inline bool fromJSON(const Value &E, bool &Out, Path P) {
-  if (auto S = E.getAsBoolean()) {
-    Out = *S;
-    return true;
-  }
-  P.report("expected boolean");
-  return false;
-}
-inline bool fromJSON(const Value &E, unsigned int &Out, Path P) {
-  if (auto S = E.getAsInteger()) {
-    Out = *S;
-    return true;
-  }
-  P.report("expected unsigned integer");
-  return false;
-}
-inline bool fromJSON(const Value &E, uint64_t &Out, Path P) {
-  if (auto S = E.getAsUINT64()) {
-    Out = *S;
-    return true;
-  }
-  P.report("expected uint64_t");
-  return false;
-}
-inline bool fromJSON(const Value &E, std::nullptr_t &Out, Path P) {
-  if (auto S = E.getAsNull()) {
-    Out = *S;
-    return true;
-  }
-  P.report("expected null");
-  return false;
-}
-template <typename T>
-bool fromJSON(const Value &E, std::optional<T> &Out, Path P) {
-  if (E.getAsNull()) {
-    Out = std::nullopt;
-    return true;
-  }
-  T Result{};
-  if (!fromJSON(E, Result, P))
-    return false;
-  Out = std::move(Result);
-  return true;
-}
-template <typename T>
-bool fromJSON(const Value &E, std::vector<T> &Out, Path P) {
-  if (auto *A = E.getAsArray()) {
-    Out.clear();
-    Out.resize(A->size());
-    for (size_t I = 0; I < A->size(); ++I)
-      if (!fromJSON((*A)[I], Out[I], P.index(I)))
-        return false;
-    return true;
-  }
-  P.report("expected array");
-  return false;
-}
-template <typename T>
-bool fromJSON(const Value &E, std::map<std::string, T> &Out, Path P) {
-  if (auto *O = E.getAsObject()) {
-    Out.clear();
-    for (const auto &KV : *O)
-      if (!fromJSON(KV.second, Out[std::string(llvm::StringRef(KV.first))],
-                    P.field(KV.first)))
-        return false;
-    return true;
-  }
-  P.report("expected object");
-  return false;
-}
-
 // Allow serialization of std::optional<T> for supported T.
 template <typename T> Value toJSON(const std::optional<T> &Opt) {
   return Opt ? Value(*Opt) : Value(nullptr);
 }
-
-/// Helper for mapping JSON objects onto protocol structs.
-///
-/// Example:
-/// \code
-///   bool fromJSON(const Value &E, MyStruct &R, Path P) {
-///     ObjectMapper O(E, P);
-///     // When returning false, error details were already reported.
-///     return O && O.map("mandatory_field", R.MandatoryField) &&
-///         O.mapOptional("optional_field", R.OptionalField);
-///   }
-/// \endcode
-class ObjectMapper {
-public:
-  /// If O is not an object, this mapper is invalid and an error is reported.
-  ObjectMapper(const Value &E, Path P) : O(E.getAsObject()), P(P) {
-    if (!O)
-      P.report("expected object");
-  }
-
-  /// True if the expression is an object.
-  /// Must be checked before calling map().
-  operator bool() const { return O; }
-
-  /// Maps a property to a field.
-  /// If the property is missing or invalid, reports an error.
-  template <typename T> bool map(StringLiteral Prop, T &Out) {
-    assert(*this && "Must check this is an object before calling map()");
-    if (const Value *E = O->get(Prop))
-      return fromJSON(*E, Out, P.field(Prop));
-    P.field(Prop).report("missing value");
-    return false;
-  }
-
-  /// Maps a property to a field, if it exists.
-  /// If the property exists and is invalid, reports an error.
-  /// (Optional requires special handling, because missing keys are OK).
-  template <typename T> bool map(StringLiteral Prop, std::optional<T> &Out) {
-    assert(*this && "Must check this is an object before calling map()");
-    if (const Value *E = O->get(Prop))
-      return fromJSON(*E, Out, P.field(Prop));
-    Out = std::nullopt;
-    return true;
-  }
-
-  /// Maps a property to a field, if it exists.
-  /// If the property exists and is invalid, reports an error.
-  /// If the property does not exist, Out is unchanged.
-  template <typename T> bool mapOptional(StringLiteral Prop, T &Out) {
-    assert(*this && "Must check this is an object before calling map()");
-    if (const Value *E = O->get(Prop))
-      return fromJSON(*E, Out, P.field(Prop));
-    return true;
-  }
-
-private:
-  const Object *O;
-  Path P;
-};
 
 /// Parses the provided JSON source, or returns a ParseError.
 /// The returned Value is self-contained and owns its strings (they do not refer
@@ -904,20 +630,6 @@ public:
     return llvm::inconvertibleErrorCode();
   }
 };
-
-/// Version of parse() that converts the parsed value to the type T.
-/// RootName describes the root object and is used in error messages.
-template <typename T>
-Expected<T> parse(const llvm::StringRef &JSON, const char *RootName = "") {
-  auto V = parse(JSON);
-  if (!V)
-    return V.takeError();
-  Path::Root R(RootName);
-  T Result;
-  if (fromJSON(*V, Result, R))
-    return std::move(Result);
-  return R.getError();
-}
 
 /// json::OStream allows writing well-formed JSON without materializing
 /// all structures as json::Value ahead of time.
@@ -1008,21 +720,6 @@ class OStream {
     Contents();
     objectEnd();
   }
-  /// Emit an externally-serialized value.
-  /// The caller must write exactly one valid JSON value to the provided stream.
-  /// No validation or formatting of this value occurs.
-  void rawValue(llvm::function_ref<void(raw_ostream &)> Contents) {
-    rawValueBegin();
-    Contents(OS);
-    rawValueEnd();
-  }
-  void rawValue(llvm::StringRef Contents) {
-    rawValue([&](raw_ostream &OS) { OS << Contents; });
-  }
-  /// Emit a JavaScript comment associated with the next printed value.
-  /// The string must be valid until the next attribute or value is emitted.
-  /// Comments are not part of standard JSON, and many parsers reject them!
-  LLVM_ABI void comment(llvm::StringRef);
 
   // High level functions to output object attributes.
   // Valid only within an object (any number of times).
@@ -1049,8 +746,6 @@ class OStream {
   LLVM_ABI void objectEnd();
   LLVM_ABI void attributeBegin(llvm::StringRef Key);
   LLVM_ABI void attributeEnd();
-  LLVM_ABI raw_ostream &rawValueBegin();
-  LLVM_ABI void rawValueEnd();
 
 private:
   void attributeImpl(llvm::StringRef Key, Block Contents) {
@@ -1060,21 +755,18 @@ private:
   }
 
   LLVM_ABI void valueBegin();
-  LLVM_ABI void flushComment();
   LLVM_ABI void newline();
 
   enum Context {
     Singleton, // Top level, or object attribute.
     Array,
     Object,
-    RawValue, // External code writing a value to OS directly.
   };
   struct State {
     Context Ctx = Singleton;
     bool HasValue = false;
   };
   llvm::SmallVector<State, 16> Stack; // Never empty.
-  llvm::StringRef PendingComment;
   llvm::raw_ostream &OS;
   unsigned IndentSize;
   unsigned Indent = 0;

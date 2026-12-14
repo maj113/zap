@@ -82,22 +82,12 @@ uint8_t DataExtractor::getU8(uint64_t *offset_ptr, llvm::Error *Err) const {
   return getU<uint8_t>(offset_ptr, Err);
 }
 
-uint8_t *DataExtractor::getU8(uint64_t *offset_ptr, uint8_t *dst,
-                              uint32_t count) const {
-  return getUs<uint8_t>(offset_ptr, dst, count, nullptr);
-}
-
 uint8_t *DataExtractor::getU8(Cursor &C, uint8_t *Dst, uint32_t Count) const {
   return getUs<uint8_t>(&C.Offset, Dst, Count, &C.Err);
 }
 
 uint16_t DataExtractor::getU16(uint64_t *offset_ptr, llvm::Error *Err) const {
   return getU<uint16_t>(offset_ptr, Err);
-}
-
-uint16_t *DataExtractor::getU16(uint64_t *offset_ptr, uint16_t *dst,
-                                uint32_t count) const {
-  return getUs<uint16_t>(offset_ptr, dst, count, nullptr);
 }
 
 uint32_t DataExtractor::getU24(uint64_t *OffsetPtr, Error *Err) const {
@@ -110,18 +100,8 @@ uint32_t DataExtractor::getU32(uint64_t *offset_ptr, llvm::Error *Err) const {
   return getU<uint32_t>(offset_ptr, Err);
 }
 
-uint32_t *DataExtractor::getU32(uint64_t *offset_ptr, uint32_t *dst,
-                                uint32_t count) const {
-  return getUs<uint32_t>(offset_ptr, dst, count, nullptr);
-}
-
 uint64_t DataExtractor::getU64(uint64_t *offset_ptr, llvm::Error *Err) const {
   return getU<uint64_t>(offset_ptr, Err);
-}
-
-uint64_t *DataExtractor::getU64(uint64_t *offset_ptr, uint64_t *dst,
-                                uint32_t count) const {
-  return getUs<uint64_t>(offset_ptr, dst, count, nullptr);
 }
 
 uint64_t DataExtractor::getUnsigned(uint64_t *offset_ptr, uint32_t byte_size,
@@ -156,21 +136,6 @@ uint64_t DataExtractor::getUnsigned(uint64_t *offset_ptr, uint32_t byte_size,
 
   *offset_ptr += byte_size;
   return val;
-}
-
-int64_t
-DataExtractor::getSigned(uint64_t *offset_ptr, uint32_t byte_size) const {
-  switch (byte_size) {
-  case 1:
-    return getS8(offset_ptr);
-  case 2:
-    return getS16(offset_ptr);
-  case 4:
-    return getS32(offset_ptr);
-  case 8:
-    return getS64(offset_ptr);
-  }
-  llvm_unreachable("getSigned unhandled case!");
 }
 
 StringRef DataExtractor::getCStrRef(uint64_t *OffsetPtr, Error *Err) const {

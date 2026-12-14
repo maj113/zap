@@ -99,9 +99,6 @@ public:
   /// return failure from RunSafely(). This function does not return.
   [[noreturn]] LLVM_ABI void HandleExit(int RetCode);
 
-  /// Return true if RetCode indicates that a signal or an exception occurred.
-  LLVM_ABI static bool isCrash(int RetCode);
-
   /// In case of a crash, this is the crash identifier.
   int RetCode = 0;
 

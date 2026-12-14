@@ -211,24 +211,14 @@ Error llvm::createFileError(const Twine &F, std::error_code EC) {
   return createFileError(F, errorCodeToError(EC));
 }
 
-Error llvm::createFileError(const Twine &F, size_t Line, std::error_code EC) {
-  return createFileError(F, Line, errorCodeToError(EC));
-}
-
-Error llvm::createFileError(const Twine &F, std::error_code EC,
-                            const Twine &S) {
-  Error E = createStringError(EC, S);
-  return createFileError(F, std::move(E));
-}
-
-Error FileError::build(const Twine &F, bool HasLine, size_t Line, Error E) {
+Error FileError::build(const Twine &F, Error E) {
   ErrorInfoPtr Payload;
   handleAllErrors(std::move(E),
                   [&](std::unique_ptr<ErrorInfoBase> EIB) -> Error {
                     Payload.reset(EIB.release());
                     return Error::success();
                   });
-  return Error(ErrorInfoPtr(new FileError(F, HasLine, Line, std::move(Payload))));
+  return Error(ErrorInfoPtr(new FileError(F, std::move(Payload))));
 }
 
 void llvm::report_fatal_error(Error Err, bool GenCrashDiag) {
@@ -239,12 +229,4 @@ void llvm::report_fatal_error(Error Err, bool GenCrashDiag) {
     logAllUnhandledErrors(std::move(Err), ErrStream);
   }
   report_fatal_error(Twine(ErrMsg), GenCrashDiag);
-}
-
-void llvm::reportFatalInternalError(Error Err) {
-  report_fatal_error(std::move(Err), /*GenCrashDiag=*/true);
-}
-
-void llvm::reportFatalUsageError(Error Err) {
-  report_fatal_error(std::move(Err), /*GenCrashDiag=*/false);
 }

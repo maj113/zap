@@ -551,12 +551,6 @@ public:
   /// Bitwise comparison for equality (QNaNs compare equal, 0!=-0).
   LLVM_ABI bool bitwiseIsEqual(const IEEEFloat &) const;
 
-  /// Write out a hexadecimal representation of the floating point value to DST,
-  /// which must be of sufficient size, in the C99 form [-]0xh.hhhhp[+-]d.
-  /// Return the number of characters written, excluding the terminating NUL.
-  LLVM_ABI unsigned int convertToHexString(char *dst, unsigned int hexDigits,
-                                           bool upperCase, roundingMode) const;
-
   /// \name IEEE-754R 5.7.2 General operations.
   /// @{
 
@@ -725,7 +719,6 @@ private:
   void initialize(const fltSemantics *);
   void shiftSignificandLeft(unsigned int);
   lostFraction shiftSignificandRight(unsigned int);
-  unsigned int significandLSB() const;
   unsigned int significandMSB() const;
   void zeroSignificand();
   unsigned int getNumHighBits() const;
@@ -764,8 +757,6 @@ private:
                                     roundingMode);
   Expected<opStatus> convertFromHexadecimalString(StringRef, roundingMode);
   Expected<opStatus> convertFromDecimalString(StringRef, roundingMode);
-  char *convertNormalToHexString(char *, unsigned int, bool,
-                                 roundingMode) const;
   opStatus roundSignificandWithExponent(const integerPart *, unsigned int, int,
                                         roundingMode);
   ExponentType exponentNaN() const;
@@ -937,10 +928,6 @@ public:
                                      roundingMode RM, bool *IsExact) const;
   LLVM_ABI opStatus convertFromAPInt(const APInt &Input, bool IsSigned,
                                      roundingMode RM);
-  LLVM_ABI unsigned int convertToHexString(char *DST, unsigned int HexDigits,
-                                           bool UpperCase,
-                                           roundingMode RM) const;
-
   LLVM_ABI bool isDenormal() const;
   LLVM_ABI bool isSmallest() const;
   LLVM_ABI bool isSmallestNormalized() const;
@@ -1556,12 +1543,6 @@ public:
     APFloat Tmp(V);
     Tmp.convert(getSemantics(), APFloat::rmNearestTiesToEven, &ignored);
     return bitwiseIsEqual(Tmp);
-  }
-
-  unsigned int convertToHexString(char *DST, unsigned int HexDigits,
-                                  bool UpperCase, roundingMode RM) const {
-    APFLOAT_DISPATCH_ON_SEMANTICS(
-        convertToHexString(DST, HexDigits, UpperCase, RM));
   }
 
   bool isZero() const { return getCategory() == fcZero; }

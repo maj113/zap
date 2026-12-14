@@ -850,12 +850,6 @@ LoopT *LoopInfoBase<BlockT, LoopT>::getSmallestCommonLoop(LoopT *A,
   return A;
 }
 
-template <class BlockT, class LoopT>
-LoopT *LoopInfoBase<BlockT, LoopT>::getSmallestCommonLoop(BlockT *A,
-                                                          BlockT *B) const {
-  return getSmallestCommonLoop(getLoopFor(A), getLoopFor(B));
-}
-
 // Debugging
 template <class BlockT, class LoopT>
 void LoopInfoBase<BlockT, LoopT>::print(raw_ostream &OS) const {

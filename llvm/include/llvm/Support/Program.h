@@ -95,9 +95,7 @@ LLVM_ABI std::error_code ChangeStdoutToBinary();
 /// invoked program will inherit the stdin, stdout, and stderr file
 /// descriptors, the environment and other configuration settings of the
 /// invoking program.
-/// This function waits for the program to finish, so should be avoided in
-/// library functions that aren't expected to block. Consider using
-/// ExecuteNoWait() instead.
+/// This function waits for the program to finish.
 /// \returns an integer result code indicating the status of the program.
 /// A zero or positive value indicates the result code of the program.
 /// -1 indicates failure to execute
@@ -141,22 +139,6 @@ LLVM_ABI int ExecuteAndWait(
     BitVector *AffinityMask = nullptr ///< CPUs or processors the new
                                       /// program shall run on.
 );
-
-/// Similar to \ref ExecuteAndWait, but returns immediately.
-/// \returns The \ref ProcessInfo of the newly launched process.
-/// \note On Microsoft Windows systems, users will need to either call
-/// \ref Wait until the process has finished executing or win32's CloseHandle
-/// API on ProcessInfo.ProcessHandle to avoid memory leaks.
-LLVM_ABI ProcessInfo ExecuteNoWait(
-    StringRef Program, ArrayRef<StringRef> Args,
-    std::optional<ArrayRef<StringRef>> Env,
-    ArrayRef<std::optional<StringRef>> Redirects = {}, unsigned MemoryLimit = 0,
-    std::string *ErrMsg = nullptr, bool *ExecutionFailed = nullptr,
-    BitVector *AffinityMask = nullptr,
-    /// If true the executed program detatches from the controlling
-    /// terminal. I/O streams such as llvm::outs, llvm::errs, and stdin will
-    /// be closed until redirected to another output location
-    bool DetachProcess = false);
 
 /// Return true if the given arguments fit within system-specific
 /// argument length limits.

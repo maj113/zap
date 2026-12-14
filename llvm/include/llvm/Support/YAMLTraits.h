@@ -785,7 +785,6 @@ public:
   }
 
   void *getContext() const;
-  void setContext(void *);
 
   template <typename T> void mapRequired(StringRef Key, T &Val) {
     EmptyContext Ctx;
@@ -1099,12 +1098,6 @@ yamlize(IO &io, T &Seq, bool, Context &Ctx) {
   }
 }
 
-template <> struct ScalarTraits<bool> {
-  LLVM_ABI static void output(const bool &, void *, raw_ostream &);
-  LLVM_ABI static StringRef input(StringRef, void *, bool &);
-  static QuotingType mustQuote(StringRef) { return QuotingType::None; }
-};
-
 template <> struct ScalarTraits<StringRef> {
   LLVM_ABI static void output(const StringRef &, void *, raw_ostream &);
   LLVM_ABI static StringRef input(StringRef, void *, StringRef &);
@@ -1117,63 +1110,9 @@ template <> struct ScalarTraits<std::string> {
   static QuotingType mustQuote(StringRef S) { return needsQuotes(S); }
 };
 
-template <> struct ScalarTraits<uint8_t> {
-  LLVM_ABI static void output(const uint8_t &, void *, raw_ostream &);
-  LLVM_ABI static StringRef input(StringRef, void *, uint8_t &);
-  static QuotingType mustQuote(StringRef) { return QuotingType::None; }
-};
-
-template <> struct ScalarTraits<uint16_t> {
-  LLVM_ABI static void output(const uint16_t &, void *, raw_ostream &);
-  LLVM_ABI static StringRef input(StringRef, void *, uint16_t &);
-  static QuotingType mustQuote(StringRef) { return QuotingType::None; }
-};
-
 template <> struct ScalarTraits<uint32_t> {
   LLVM_ABI static void output(const uint32_t &, void *, raw_ostream &);
   LLVM_ABI static StringRef input(StringRef, void *, uint32_t &);
-  static QuotingType mustQuote(StringRef) { return QuotingType::None; }
-};
-
-template <> struct ScalarTraits<uint64_t> {
-  LLVM_ABI static void output(const uint64_t &, void *, raw_ostream &);
-  LLVM_ABI static StringRef input(StringRef, void *, uint64_t &);
-  static QuotingType mustQuote(StringRef) { return QuotingType::None; }
-};
-
-template <> struct ScalarTraits<int8_t> {
-  LLVM_ABI static void output(const int8_t &, void *, raw_ostream &);
-  LLVM_ABI static StringRef input(StringRef, void *, int8_t &);
-  static QuotingType mustQuote(StringRef) { return QuotingType::None; }
-};
-
-template <> struct ScalarTraits<int16_t> {
-  LLVM_ABI static void output(const int16_t &, void *, raw_ostream &);
-  LLVM_ABI static StringRef input(StringRef, void *, int16_t &);
-  static QuotingType mustQuote(StringRef) { return QuotingType::None; }
-};
-
-template <> struct ScalarTraits<int32_t> {
-  LLVM_ABI static void output(const int32_t &, void *, raw_ostream &);
-  LLVM_ABI static StringRef input(StringRef, void *, int32_t &);
-  static QuotingType mustQuote(StringRef) { return QuotingType::None; }
-};
-
-template <> struct ScalarTraits<int64_t> {
-  LLVM_ABI static void output(const int64_t &, void *, raw_ostream &);
-  LLVM_ABI static StringRef input(StringRef, void *, int64_t &);
-  static QuotingType mustQuote(StringRef) { return QuotingType::None; }
-};
-
-template <> struct ScalarTraits<float> {
-  LLVM_ABI static void output(const float &, void *, raw_ostream &);
-  LLVM_ABI static StringRef input(StringRef, void *, float &);
-  static QuotingType mustQuote(StringRef) { return QuotingType::None; }
-};
-
-template <> struct ScalarTraits<double> {
-  LLVM_ABI static void output(const double &, void *, raw_ostream &);
-  LLVM_ABI static StringRef input(StringRef, void *, double &);
   static QuotingType mustQuote(StringRef) { return QuotingType::None; }
 };
 
@@ -1429,8 +1368,6 @@ private:
   void setError(Node *node, const Twine &message);
   void setError(const SMRange &Range, const Twine &message);
 
-  void reportWarning(HNode *hnode, const Twine &message);
-  void reportWarning(Node *hnode, const Twine &message);
   void reportWarning(const SMRange &Range, const Twine &message);
 
   /// Release memory used by HNodes.
@@ -1526,39 +1463,6 @@ void IO::processKeyWithDefault(StringRef Key, std::optional<T> &Val,
     _base value;                                                               \
     using BaseType = _base;                                                    \
   };
-
-///
-/// Use these types instead of uintXX_t in any mapping to have
-/// its yaml output formatted as hexadecimal.
-///
-LLVM_YAML_STRONG_TYPEDEF(uint8_t, Hex8)
-LLVM_YAML_STRONG_TYPEDEF(uint16_t, Hex16)
-LLVM_YAML_STRONG_TYPEDEF(uint32_t, Hex32)
-LLVM_YAML_STRONG_TYPEDEF(uint64_t, Hex64)
-
-template <> struct ScalarTraits<Hex8> {
-  LLVM_ABI static void output(const Hex8 &, void *, raw_ostream &);
-  LLVM_ABI static StringRef input(StringRef, void *, Hex8 &);
-  static QuotingType mustQuote(StringRef) { return QuotingType::None; }
-};
-
-template <> struct ScalarTraits<Hex16> {
-  LLVM_ABI static void output(const Hex16 &, void *, raw_ostream &);
-  LLVM_ABI static StringRef input(StringRef, void *, Hex16 &);
-  static QuotingType mustQuote(StringRef) { return QuotingType::None; }
-};
-
-template <> struct ScalarTraits<Hex32> {
-  LLVM_ABI static void output(const Hex32 &, void *, raw_ostream &);
-  LLVM_ABI static StringRef input(StringRef, void *, Hex32 &);
-  static QuotingType mustQuote(StringRef) { return QuotingType::None; }
-};
-
-template <> struct ScalarTraits<Hex64> {
-  LLVM_ABI static void output(const Hex64 &, void *, raw_ostream &);
-  LLVM_ABI static StringRef input(StringRef, void *, Hex64 &);
-  static QuotingType mustQuote(StringRef) { return QuotingType::None; }
-};
 
 template <> struct ScalarTraits<VersionTuple> {
   LLVM_ABI static void output(const VersionTuple &Value, void *,
@@ -1835,10 +1739,5 @@ template <typename T> struct StdMapStringCustomMappingTraitsImpl {
       : public StdMapStringCustomMappingTraitsImpl<_type> {};                  \
   }                                                                            \
   }
-
-LLVM_YAML_IS_FLOW_SEQUENCE_VECTOR(llvm::yaml::Hex64)
-LLVM_YAML_IS_FLOW_SEQUENCE_VECTOR(llvm::yaml::Hex32)
-LLVM_YAML_IS_FLOW_SEQUENCE_VECTOR(llvm::yaml::Hex16)
-LLVM_YAML_IS_FLOW_SEQUENCE_VECTOR(llvm::yaml::Hex8)
 
 #endif // LLVM_SUPPORT_YAMLTRAITS_H

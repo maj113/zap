@@ -58,11 +58,6 @@ public:
   constexpr bool getTextWithCRLF() const { return getText() && getCRLF(); }
   constexpr bool getBinary() const { return !getText(); }
 
-  /// Updates Text and CRLF flags based on \a sys::fs::OF_Text and \a
-  /// sys::fs::OF_CRLF in \p Flags. Rejects CRLF without Text (calling
-  /// \a setBinary()).
-  LLVM_ABI OutputConfig &setOpenFlags(const sys::fs::OpenFlags &Flags);
-
   constexpr OutputConfig()
       : EmptyBaseClass()
 #define HANDLE_OUTPUT_CONFIG_FLAG(NAME, DEFAULT) , NAME(DEFAULT)

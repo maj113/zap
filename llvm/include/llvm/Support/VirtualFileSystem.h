@@ -101,9 +101,6 @@ public:
   /// @{
   LLVM_ABI bool equivalent(const Status &Other) const;
   LLVM_ABI bool isDirectory() const;
-  LLVM_ABI bool isRegularFile() const;
-  LLVM_ABI bool isOther() const;
-  LLVM_ABI bool isSymlink() const;
   LLVM_ABI bool isStatusKnown() const;
   LLVM_ABI bool exists() const;
   /// @}
@@ -842,11 +839,6 @@ public:
          SourceMgr::DiagHandlerTy DiagHandler, StringRef YAMLFilePath,
          void *DiagContext, IntrusiveRefCntPtr<FileSystem> ExternalFS);
 
-  /// Redirect each of the remapped files from first to second.
-  static std::unique_ptr<RedirectingFileSystem>
-  create(ArrayRef<std::pair<std::string, std::string>> RemappedFiles,
-         bool UseExternalNames, IntrusiveRefCntPtr<FileSystem> ExternalFS);
-
   ErrorOr<Status> status(const Twine &Path) override;
   bool exists(const Twine &Path) override;
   ErrorOr<std::unique_ptr<File>> openFileForRead(const Twine &Path) override;
@@ -871,14 +863,6 @@ public:
   void setOverlayFileDir(StringRef PrefixDir);
 
   StringRef getOverlayFileDir() const;
-
-  /// Sets the redirection kind to \c Fallthrough if true or \c RedirectOnly
-  /// otherwise. Will removed in the future, use \c setRedirection instead.
-  void setFallthrough(bool Fallthrough);
-
-  void setRedirection(RedirectingFileSystem::RedirectKind Kind);
-
-  std::vector<llvm::StringRef> getRoots() const;
 
   bool hasBeenUsed() const { return HasBeenUsed; };
   void clearHasBeenUsed() { HasBeenUsed = false; }

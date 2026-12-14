@@ -67,11 +67,6 @@ namespace llvm {
     LLVM_ABI bool isValid(std::string &Error) const;
     bool isValid() const { return !error; }
 
-    /// getNumMatches - In a valid regex, return the number of parenthesized
-    /// matches it contains.  The number filled in by match will include this
-    /// many entries plus one for the whole regex (as element 0).
-    LLVM_ABI unsigned getNumMatches() const;
-
     /// matches - Match the regex against a given \p String.
     ///
     /// \param Matches - If given, on a successful match this will be filled in

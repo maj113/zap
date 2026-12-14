@@ -327,33 +327,6 @@ public:
   SectionEntries Entries;
 };
 
-// TODO: Refactor this to return Expected<...>
-std::unique_ptr<SpecialCaseList>
-SpecialCaseList::create(const std::vector<std::string> &Paths,
-                        llvm::vfs::FileSystem &FS, std::string &Error) {
-  std::unique_ptr<SpecialCaseList> SCL(new SpecialCaseList());
-  if (SCL->createInternal(Paths, FS, Error))
-    return SCL;
-  return nullptr;
-}
-
-std::unique_ptr<SpecialCaseList> SpecialCaseList::create(const MemoryBuffer *MB,
-                                                         std::string &Error) {
-  std::unique_ptr<SpecialCaseList> SCL(new SpecialCaseList());
-  if (SCL->createInternal(MB, Error))
-    return SCL;
-  return nullptr;
-}
-
-std::unique_ptr<SpecialCaseList>
-SpecialCaseList::createOrDie(const std::vector<std::string> &Paths,
-                             llvm::vfs::FileSystem &FS) {
-  std::string Error;
-  if (auto SCL = create(Paths, FS, Error))
-    return SCL;
-  report_fatal_error(Twine(Error));
-}
-
 bool SpecialCaseList::createInternal(const std::vector<std::string> &Paths,
                                      vfs::FileSystem &VFS, std::string &Error) {
   for (size_t i = 0; i < Paths.size(); ++i) {
@@ -523,10 +496,6 @@ SpecialCaseList::Section::Section(StringRef Str, unsigned FileIdx,
 SpecialCaseList::Section::Section(Section &&) = default;
 
 SpecialCaseList::Section::~Section() = default;
-
-bool SpecialCaseList::Section::matchName(StringRef Name) const {
-  return Impl->SectionMatcher.matchAny(Name);
-}
 
 const Matcher *
 SpecialCaseList::Section::SectionImpl::findMatcher(StringRef Prefix,

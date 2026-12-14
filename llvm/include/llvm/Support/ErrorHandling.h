@@ -75,7 +75,6 @@ struct ScopedFatalErrorHandler {
 /// and then abort. This will produce a crash trace and *will* ask users to
 /// report an LLVM bug.
 [[noreturn]] LLVM_ABI void reportFatalInternalError(const char *reason);
-[[noreturn]] LLVM_ABI void reportFatalInternalError(StringRef reason);
 [[noreturn]] LLVM_ABI void reportFatalInternalError(const Twine &reason);
 
 /// Report a fatal error that does not indicate a bug in LLVM.
@@ -93,7 +92,6 @@ struct ScopedFatalErrorHandler {
 /// and then exit with code 1. It will not produce a crash trace and will
 /// *not* ask users to report an LLVM bug.
 [[noreturn]] LLVM_ABI void reportFatalUsageError(const char *reason);
-[[noreturn]] LLVM_ABI void reportFatalUsageError(StringRef reason);
 [[noreturn]] LLVM_ABI void reportFatalUsageError(const Twine &reason);
 
 /// Reports a bad alloc error, calling any user defined bad alloc
