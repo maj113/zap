@@ -6746,7 +6746,7 @@ void SelectionDAGBuilder::visitIntrinsicCall(const CallInst &I,
     bool isVol = MCI.isVolatile();
     SDValue Root = isVol ? getRoot() : getMemoryRoot();
     SDValue MC = DAG.getMemcpy(Root, sdl, Dst, Src, Size, DstAlign, SrcAlign,
-                               isVol, MCI.isForceInlined(), &I, std::nullopt,
+                               isVol, MCI.isForceInlined(), &I,
                                MachinePointerInfo(I.getArgOperand(0)),
                                MachinePointerInfo(I.getArgOperand(1)),
                                I.getAAMetadata(), BatchAA);
@@ -6783,7 +6783,6 @@ void SelectionDAGBuilder::visitIntrinsicCall(const CallInst &I,
     SDValue Root = isVol ? getRoot() : getMemoryRoot();
     SDValue MM = DAG.getMemmove(
         Root, sdl, Op1, Op2, Op3, DstAlign, SrcAlign, isVol, &I,
-        /* OverrideTailCall */ std::nullopt,
         MachinePointerInfo(I.getArgOperand(0)),
         MachinePointerInfo(I.getArgOperand(1)), I.getAAMetadata(), BatchAA);
     updateDAGForMaybeTailCall(MM);
@@ -8915,7 +8914,7 @@ bool SelectionDAGBuilder::visitMemPCpyCall(const CallInst &I) {
   SDValue Root = getMemoryRoot();
   SDValue MC = DAG.getMemcpy(
       Root, sdl, Dst, Src, Size, DstAlign, SrcAlign, false, false,
-      /*CI=*/nullptr, std::nullopt, MachinePointerInfo(I.getArgOperand(0)),
+      /*CI=*/nullptr, MachinePointerInfo(I.getArgOperand(0)),
       MachinePointerInfo(I.getArgOperand(1)), I.getAAMetadata());
   assert(MC.getNode() != nullptr &&
          "** memcpy should not be lowered as TailCall in mempcpy context **");

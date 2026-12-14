@@ -26533,7 +26533,7 @@ static SDValue LowerVACOPY(SDValue Op, const X86Subtarget &Subtarget,
 
   return DAG.getMemcpy(Chain, DL, DstPtr, SrcPtr, DAG.getIntPtrConstant(24, DL),
                        Alignment, Alignment, /*isVolatile*/ false, false,
-                       /*CI=*/nullptr, std::nullopt, MachinePointerInfo(DstSV),
+                       /*CI=*/nullptr, MachinePointerInfo(DstSV),
                        MachinePointerInfo(SrcSV));
 }
 
