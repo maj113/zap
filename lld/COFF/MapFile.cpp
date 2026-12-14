@@ -80,7 +80,7 @@ static void writeFormattedTimestamp(raw_ostream &os, time_t tds) {
                time.tm_sec, time.tm_year + 1900);
 }
 
-static void sortUniqueSymbols(std::vector<Defined *> &syms,
+static void sortUniqueSymbols(SmallVectorImpl<Defined *> &syms,
                               uint64_t imageBase) {
   struct SortEntry {
     Defined *sym;
@@ -115,8 +115,8 @@ static void sortUniqueSymbols(std::vector<Defined *> &syms,
 
 // Returns the lists of all symbols that we want to print out.
 static void getSymbols(const COFFLinkerContext &ctx,
-                       std::vector<Defined *> &syms,
-                       std::vector<Defined *> &staticSyms) {
+                       SmallVectorImpl<Defined *> &syms,
+                       SmallVectorImpl<Defined *> &staticSyms) {
 
   for (ObjFile *file : ctx.objFileInstances)
     for (Symbol *b : file->getSymbols()) {
@@ -235,8 +235,8 @@ void lld::coff::writeMapFile(COFFLinkerContext &ctx) {
     Fatal(ctx) << "cannot open " << ctx.config.mapFile << ": " << ec.message();
 
   // Collect symbol info that we want to print out.
-  std::vector<Defined *> syms;
-  std::vector<Defined *> staticSyms;
+  SmallVector<Defined *, 0> syms;
+  SmallVector<Defined *, 0> staticSyms;
   getSymbols(ctx, syms, staticSyms);
 
   SmallVector<SmallString<0>, 0> symLines = getSymbolLines(ctx, syms);
@@ -269,7 +269,7 @@ void lld::coff::writeMapFile(COFFLinkerContext &ctx) {
 
   for (OutputSection *sec : ctx.outputSections) {
     // Merge display of chunks with same sectionName
-    std::vector<std::pair<SectionChunk *, SectionChunk *>> ChunkRanges;
+    SmallVector<std::pair<SectionChunk *, SectionChunk *>, 0> ChunkRanges;
     for (Chunk *c : sec->chunks) {
       auto *sc = dyn_cast<SectionChunk>(c);
       if (!sc)
