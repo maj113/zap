@@ -995,11 +995,16 @@ void ASTStmtReader::VisitMemberExpr(MemberExpr *E) {
   bool HasQualifier = CurrentUnpackingBits->getNextBit();
   bool HasFoundDecl = CurrentUnpackingBits->getNextBit();
   bool HasTemplateInfo = CurrentUnpackingBits->getNextBit();
+  bool HasDNLoc = CurrentUnpackingBits->getNextBit();
   unsigned NumTemplateArgs = Record.readInt();
 
   E->Base = Record.readSubExpr();
   E->MemberDecl = Record.readDeclAs<ValueDecl>();
-  E->MemberDNLoc = Record.readDeclarationNameLoc(E->MemberDecl->getDeclName());
+  DeclarationNameLoc DNLoc =
+      Record.readDeclarationNameLoc(E->MemberDecl->getDeclName());
+  E->MemberExprBits.HasDNLoc = HasDNLoc;
+  if (HasDNLoc)
+    new (E->getTrailingObjects<DeclarationNameLoc>()) DeclarationNameLoc(DNLoc);
   E->MemberLoc = Record.readSourceLocation();
   E->MemberExprBits.IsArrow = CurrentUnpackingBits->getNextBit();
   E->MemberExprBits.HasQualifier = HasQualifier;
@@ -2421,9 +2426,11 @@ Stmt *ASTReader::ReadStmtFromStream(ModuleFile &F) {
       bool HasQualifier = ExprMemberBits.getNextBit();
       bool HasFoundDecl = ExprMemberBits.getNextBit();
       bool HasTemplateInfo = ExprMemberBits.getNextBit();
+      bool HasDNLoc = ExprMemberBits.getNextBit();
       unsigned NumTemplateArgs = Record[ASTStmtReader::NumExprFields + 1];
-      S = MemberExpr::CreateEmpty(Context, HasQualifier, HasFoundDecl,
-                                  HasTemplateInfo, NumTemplateArgs);
+      S = MemberExpr::CreateEmpty(Context, HasDNLoc, HasQualifier,
+                                  HasFoundDecl, HasTemplateInfo,
+                                  NumTemplateArgs);
       break;
     }
 
