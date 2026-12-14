@@ -6205,10 +6205,9 @@ static SDValue coerceStoredValue(SDValue StVal, EVT FirstVT, EVT WidenVT,
   return StVal;
 }
 
-static std::optional<EVT> findMemType(SelectionDAG &DAG,
-                                      const TargetLowering &TLI, unsigned Width,
-                                      EVT WidenVT, unsigned Align,
-                                      unsigned WidenEx);
+static EVT findMemType(SelectionDAG &DAG, const TargetLowering &TLI,
+                       unsigned Width, EVT WidenVT, unsigned Align,
+                       unsigned WidenEx);
 
 SDValue DAGTypeLegalizer::WidenVecRes_ATOMIC_LOAD(AtomicSDNode *LD) {
   EVT WidenVT =
@@ -6225,20 +6224,20 @@ SDValue DAGTypeLegalizer::WidenVecRes_ATOMIC_LOAD(AtomicSDNode *LD) {
   TypeSize WidthDiff = WidenWidth - LdWidth;
 
   // Find the vector type that can load from.
-  std::optional<EVT> FirstVT =
+  EVT FirstVT =
       findMemType(DAG, TLI, LdWidth.getKnownMinValue(), WidenVT, /*LdAlign=*/0,
                   WidthDiff.getKnownMinValue());
 
-  if (!FirstVT)
+  if (FirstVT == EVT())
     return SDValue();
 
-  TypeSize FirstVTWidth = FirstVT->getSizeInBits();
+  TypeSize FirstVTWidth = FirstVT.getSizeInBits();
 
-  SDValue LdOp = DAG.getAtomicLoad(ISD::NON_EXTLOAD, dl, *FirstVT, *FirstVT,
+  SDValue LdOp = DAG.getAtomicLoad(ISD::NON_EXTLOAD, dl, FirstVT, FirstVT,
                                    Chain, BasePtr, LD->getMemOperand());
 
   // Load the element with one instruction.
-  SDValue Result = coerceLoadedValue(LdOp, *FirstVT, WidenVT, LdWidth,
+  SDValue Result = coerceLoadedValue(LdOp, FirstVT, WidenVT, LdWidth,
                                      FirstVTWidth, dl, DAG);
 
   // Modified the chain - switch anything that used the old chain to use
@@ -7762,18 +7761,18 @@ SDValue DAGTypeLegalizer::WidenVecOp_ATOMIC_STORE(AtomicSDNode *ST) {
   // atomic operation. Pass StAlign=0 (like atomic loads); a real align would
   // let findMemType widen the access past the value (e.g. <2 x i8> at align 4
   // implies a 4-byte movl, writing undef bytes past its object).
-  std::optional<EVT> FirstVT =
+  EVT FirstVT =
       findMemType(DAG, TLI, StWidth.getKnownMinValue(), WidenVT, /*StAlign=*/0,
                   WidthDiff.getKnownMinValue());
-  if (!FirstVT)
+  if (FirstVT == EVT())
     return SDValue();
 
-  TypeSize FirstVTWidth = FirstVT->getSizeInBits();
+  TypeSize FirstVTWidth = FirstVT.getSizeInBits();
 
   SDValue StOp =
-      coerceStoredValue(StVal, *FirstVT, WidenVT, FirstVTWidth, dl, DAG);
+      coerceStoredValue(StVal, FirstVT, WidenVT, FirstVTWidth, dl, DAG);
 
-  return DAG.getAtomic(ISD::ATOMIC_STORE, dl, *FirstVT, ST->getChain(), StOp,
+  return DAG.getAtomic(ISD::ATOMIC_STORE, dl, FirstVT, ST->getChain(), StOp,
                        ST->getBasePtr(), ST->getMemOperand());
 }
 
@@ -8138,11 +8137,11 @@ SDValue DAGTypeLegalizer::WidenVecOp_VECTOR_MATCH(SDNode *N, unsigned OpNo) {
 //  WidenVT:   The widen vector type to load to/store from
 //  Align:     If 0, don't allow use of a wider type
 //  WidenEx:   If Align is not 0, the amount additional we can load/store from.
+// Returns EVT() if there is none.
 
-static std::optional<EVT> findMemType(SelectionDAG &DAG,
-                                      const TargetLowering &TLI, unsigned Width,
-                                      EVT WidenVT, unsigned Align = 0,
-                                      unsigned WidenEx = 0) {
+static EVT findMemType(SelectionDAG &DAG, const TargetLowering &TLI,
+                       unsigned Width, EVT WidenVT, unsigned Align = 0,
+                       unsigned WidenEx = 0) {
   EVT WidenEltVT = WidenVT.getVectorElementType();
   const bool Scalable = WidenVT.isScalableVector();
   unsigned WidenWidth = WidenVT.getSizeInBits().getKnownMinValue();
@@ -8200,7 +8199,7 @@ static std::optional<EVT> findMemType(SelectionDAG &DAG,
   // Using element-wise loads and stores for widening operations is not
   // supported for scalable vectors
   if (Scalable)
-    return std::nullopt;
+    return EVT();
 
   return RetVT;
 }
@@ -8264,20 +8263,20 @@ SDValue DAGTypeLegalizer::GenWidenVectorLoads(SmallVectorImpl<SDValue> &LdChain,
       (!LD->isSimple() || LdVT.isScalableVector()) ? 0 : LD->getAlign().value();
 
   // Find the vector type that can load from.
-  std::optional<EVT> FirstVT =
+  EVT FirstVT =
       findMemType(DAG, TLI, LdWidth.getKnownMinValue(), WidenVT, LdAlign,
                   WidthDiff.getKnownMinValue());
 
-  if (!FirstVT)
+  if (FirstVT == EVT())
     return SDValue();
 
   SmallVector<EVT, 8> MemVTs;
-  TypeSize FirstVTWidth = FirstVT->getSizeInBits();
+  TypeSize FirstVTWidth = FirstVT.getSizeInBits();
 
   // Unless we're able to load in one instruction we must work out how to load
   // the remainder.
   if (!TypeSize::isKnownLE(LdWidth, FirstVTWidth)) {
-    std::optional<EVT> NewVT = FirstVT;
+    EVT NewVT = FirstVT;
     TypeSize RemainingWidth = LdWidth;
     TypeSize NewVTWidth = FirstVTWidth;
     do {
@@ -8286,21 +8285,21 @@ SDValue DAGTypeLegalizer::GenWidenVectorLoads(SmallVectorImpl<SDValue> &LdChain,
         // The current type we are using is too large. Find a better size.
         NewVT = findMemType(DAG, TLI, RemainingWidth.getKnownMinValue(),
                             WidenVT, LdAlign, WidthDiff.getKnownMinValue());
-        if (!NewVT)
+        if (NewVT == EVT())
           return SDValue();
-        NewVTWidth = NewVT->getSizeInBits();
+        NewVTWidth = NewVT.getSizeInBits();
       }
-      MemVTs.push_back(*NewVT);
+      MemVTs.push_back(NewVT);
     } while (TypeSize::isKnownGT(RemainingWidth, NewVTWidth));
   }
 
-  SDValue LdOp = DAG.getLoad(*FirstVT, dl, Chain, BasePtr, LD->getPointerInfo(),
+  SDValue LdOp = DAG.getLoad(FirstVT, dl, Chain, BasePtr, LD->getPointerInfo(),
                              LD->getBaseAlign(), MMOFlags, Metadata);
   LdChain.push_back(LdOp.getValue(1));
 
   // Check if we can load the element with one instruction.
   if (MemVTs.empty())
-    return coerceLoadedValue(LdOp, *FirstVT, WidenVT, LdWidth, FirstVTWidth, dl,
+    return coerceLoadedValue(LdOp, FirstVT, WidenVT, LdWidth, FirstVTWidth, dl,
                              DAG);
 
   // Load vector by using multiple loads from largest vector to scalar.
@@ -8311,7 +8310,7 @@ SDValue DAGTypeLegalizer::GenWidenVectorLoads(SmallVectorImpl<SDValue> &LdChain,
   MachinePointerInfo MPI = LD->getPointerInfo();
 
   // First incremement past the first load.
-  IncrementPointer(cast<LoadSDNode>(LdOp), *FirstVT, MPI, BasePtr,
+  IncrementPointer(cast<LoadSDNode>(LdOp), FirstVT, MPI, BasePtr,
                    &ScaledOffset);
 
   for (EVT MemVT : MemVTs) {
@@ -8479,12 +8478,11 @@ bool DAGTypeLegalizer::GenWidenVectorStores(SmallVectorImpl<SDValue> &StChain,
 
   while (StWidth.isNonZero()) {
     // Find the largest vector type we can store with.
-    std::optional<EVT> NewVT =
-        findMemType(DAG, TLI, StWidth.getKnownMinValue(), ValVT);
-    if (!NewVT)
+    EVT NewVT = findMemType(DAG, TLI, StWidth.getKnownMinValue(), ValVT);
+    if (NewVT == EVT())
       return false;
-    MemVTs.push_back({*NewVT, 0});
-    TypeSize NewVTWidth = NewVT->getSizeInBits();
+    MemVTs.push_back({NewVT, 0});
+    TypeSize NewVTWidth = NewVT.getSizeInBits();
 
     do {
       StWidth -= NewVTWidth;
