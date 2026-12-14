@@ -18,7 +18,6 @@
 #include "clang/AST/DynamicRecursiveASTVisitor.h"
 #include "clang/AST/EvaluatedExprVisitor.h"
 #include "clang/AST/ExprCXX.h"
-#include "clang/AST/ExprObjC.h"
 #include "clang/AST/IgnoreExpr.h"
 #include "clang/AST/StmtCXX.h"
 #include "clang/AST/TypeLoc.h"
@@ -1003,7 +1002,7 @@ StmtResult Sema::BuildIfStmt(SourceLocation IfLoc,
     return StmtError();
 
   if (StatementKind != IfStatementKind::Ordinary ||
-      isa<ObjCAvailabilityCheckExpr>(Cond.get().second))
+      isa<AvailabilityCheckExpr>(Cond.get().second))
     setFunctionHasBranchProtectedScope();
 
   return IfStmt::Create(Context, IfLoc, StatementKind, InitStmt,

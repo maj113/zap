@@ -70,9 +70,7 @@
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/ExprConcepts.h"
-#include "clang/AST/ExprObjC.h"
 #include "clang/AST/NestedNameSpecifier.h"
-#include "clang/AST/StmtObjC.h"
 #include "clang/AST/TemplateBase.h"
 #include "clang/AST/TemplateName.h"
 #include "clang/AST/Type.h"
@@ -276,12 +274,6 @@ class StmtComparer {
   bool IsStmtEquivalent(const MemberExpr *E1, const MemberExpr *E2) {
     return IsStructurallyEquivalent(Context, E1->getFoundDecl(),
                                     E2->getFoundDecl());
-  }
-
-  bool IsStmtEquivalent(const ObjCStringLiteral *E1,
-                        const ObjCStringLiteral *E2) {
-    // Just wraps a StringLiteral child.
-    return true;
   }
 
   bool IsStmtEquivalent(const Stmt *S1, const Stmt *S2) { return true; }

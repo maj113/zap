@@ -854,11 +854,6 @@ public:
     Visit(E->getArgumentPack());
   }
 
-  void VisitObjCAtCatchStmt(const ObjCAtCatchStmt *Node) {
-    if (const VarDecl *CatchParam = Node->getCatchParamDecl())
-      Visit(CatchParam);
-  }
-
   void VisitCXXForRangeStmt(const CXXForRangeStmt *Node) {
     if (Traversal == TK_IgnoreUnlessSpelledInSource) {
       Visit(Node->getInit());

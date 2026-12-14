@@ -24,7 +24,6 @@
 #include "clang/AST/CharUnits.h"
 #include "clang/AST/CurrentSourceLocExprScope.h"
 #include "clang/AST/ExprCXX.h"
-#include "clang/AST/ExprObjC.h"
 #include "clang/AST/Type.h"
 #include "clang/Basic/ABI.h"
 #include "clang/Basic/CapturedStmt.h"
@@ -70,11 +69,6 @@ class ObjCImplementationDecl;
 class ObjCPropertyImplDecl;
 class TargetInfo;
 class VarDecl;
-class ObjCForCollectionStmt;
-class ObjCAtTryStmt;
-class ObjCAtThrowStmt;
-class ObjCAtSynchronizedStmt;
-class ObjCAutoreleasePoolStmt;
 class SVETypeFlags;
 
 namespace analyze_os_log {

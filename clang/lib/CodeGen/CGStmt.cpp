@@ -161,15 +161,6 @@ void CodeGenFunction::EmitStmt(const Stmt *S, ArrayRef<const Attr *> Attrs) {
     EmitCapturedStmt(*CS, CS->getCapturedRegionKind());
     }
     break;
-  case Stmt::ObjCAtTryStmtClass:
-  case Stmt::ObjCAtCatchStmtClass:
-  case Stmt::ObjCAtFinallyStmtClass:
-  case Stmt::ObjCAtThrowStmtClass:
-  case Stmt::ObjCAtSynchronizedStmtClass:
-  case Stmt::ObjCForCollectionStmtClass:
-  case Stmt::ObjCAutoreleasePoolStmtClass:
-    llvm_unreachable("Objective-C statements are not supported");
-
   case Stmt::CXXTryStmtClass:
     EmitCXXTryStmt(cast<CXXTryStmt>(*S));
     break;

@@ -312,16 +312,6 @@ public:
   void VisitSizeOfPackExpr(const SizeOfPackExpr *Node);
   void
   VisitCXXDependentScopeMemberExpr(const CXXDependentScopeMemberExpr *Node);
-  void VisitObjCAtCatchStmt(const ObjCAtCatchStmt *Node);
-  void VisitObjCEncodeExpr(const ObjCEncodeExpr *Node);
-  void VisitObjCMessageExpr(const ObjCMessageExpr *Node);
-  void VisitObjCBoxedExpr(const ObjCBoxedExpr *Node);
-  void VisitObjCSelectorExpr(const ObjCSelectorExpr *Node);
-  void VisitObjCProtocolExpr(const ObjCProtocolExpr *Node);
-  void VisitObjCPropertyRefExpr(const ObjCPropertyRefExpr *Node);
-  void VisitObjCSubscriptRefExpr(const ObjCSubscriptRefExpr *Node);
-  void VisitObjCIvarRefExpr(const ObjCIvarRefExpr *Node);
-  void VisitObjCBoolLiteralExpr(const ObjCBoolLiteralExpr *Node);
   void VisitConceptSpecializationExpr(const ConceptSpecializationExpr *Node);
   void VisitRequiresExpr(const RequiresExpr *Node);
 

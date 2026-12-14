@@ -20,12 +20,10 @@
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
-#include "clang/AST/ExprObjC.h"
 #include "clang/AST/NestedNameSpecifier.h"
 #include "clang/AST/PrettyPrinter.h"
 #include "clang/AST/Stmt.h"
 #include "clang/AST/StmtCXX.h"
-#include "clang/AST/StmtObjC.h"
 #include "clang/AST/StmtVisitor.h"
 #include "clang/AST/TemplateBase.h"
 #include "clang/AST/Type.h"
@@ -411,18 +409,6 @@ void StmtPrinter::VisitForStmt(ForStmt *Node) {
   PrintControlledStmt(Node->getBody());
 }
 
-void StmtPrinter::VisitObjCForCollectionStmt(ObjCForCollectionStmt *Node) {
-  Indent() << "for (";
-  if (auto *DS = dyn_cast<DeclStmt>(Node->getElement()))
-    PrintRawDeclStmt(DS);
-  else
-    PrintExpr(cast<Expr>(Node->getElement()));
-  OS << " in ";
-  PrintExpr(Node->getCollection());
-  OS << ")";
-  PrintControlledStmt(Node->getBody());
-}
-
 void StmtPrinter::VisitCXXForRangeStmt(CXXForRangeStmt *Node) {
   Indent() << "for (";
   if (Node->getInit())
@@ -619,66 +605,9 @@ void StmtPrinter::VisitCapturedStmt(CapturedStmt *Node) {
   PrintStmt(Node->getCapturedDecl()->getBody());
 }
 
-void StmtPrinter::VisitObjCAtTryStmt(ObjCAtTryStmt *Node) {
-  Indent() << "@try";
-  if (auto *TS = dyn_cast<CompoundStmt>(Node->getTryBody())) {
-    PrintRawCompoundStmt(TS);
-    OS << NL;
-  }
-
-  for (ObjCAtCatchStmt *catchStmt : Node->catch_stmts()) {
-    Indent() << "@catch(";
-    if (Decl *DS = catchStmt->getCatchParamDecl())
-      PrintRawDecl(DS);
-    OS << ")";
-    if (auto *CS = dyn_cast<CompoundStmt>(catchStmt->getCatchBody())) {
-      PrintRawCompoundStmt(CS);
-      OS << NL;
-    }
-  }
-
-  if (ObjCAtFinallyStmt *FS = Node->getFinallyStmt()) {
-    Indent() << "@finally";
-    if (auto *CS = dyn_cast<CompoundStmt>(FS->getFinallyBody())) {
-      PrintRawCompoundStmt(CS);
-      OS << NL;
-    }
-  }
-}
-
-void StmtPrinter::VisitObjCAtFinallyStmt(ObjCAtFinallyStmt *Node) {
-}
-
-void StmtPrinter::VisitObjCAtCatchStmt (ObjCAtCatchStmt *Node) {
-  Indent() << "@catch (...) { /* todo */ } " << NL;
-}
-
-void StmtPrinter::VisitObjCAtThrowStmt(ObjCAtThrowStmt *Node) {
-  Indent() << "@throw";
-  if (Node->getThrowExpr()) {
-    OS << " ";
-    PrintExpr(Node->getThrowExpr());
-  }
-  OS << ";" << NL;
-}
-
-void StmtPrinter::VisitObjCAvailabilityCheckExpr(
-    ObjCAvailabilityCheckExpr *Node) {
+void StmtPrinter::VisitAvailabilityCheckExpr(
+    AvailabilityCheckExpr *Node) {
   OS << "@available(...)";
-}
-
-void StmtPrinter::VisitObjCAtSynchronizedStmt(ObjCAtSynchronizedStmt *Node) {
-  Indent() << "@synchronized (";
-  PrintExpr(Node->getSynchExpr());
-  OS << ")";
-  PrintRawCompoundStmt(Node->getSynchBody());
-  OS << NL;
-}
-
-void StmtPrinter::VisitObjCAutoreleasePoolStmt(ObjCAutoreleasePoolStmt *Node) {
-  Indent() << "@autoreleasepool";
-  PrintRawCompoundStmt(cast<CompoundStmt>(Node->getSubStmt()));
-  OS << NL;
 }
 
 void StmtPrinter::PrintRawCXXCatchStmt(CXXCatchStmt *Node) {
@@ -861,44 +790,6 @@ static bool isImplicitSelf(const Expr *E) {
     }
   }
   return false;
-}
-
-void StmtPrinter::VisitObjCIvarRefExpr(ObjCIvarRefExpr *Node) {
-  if (Node->getBase()) {
-    if (!Policy.SuppressImplicitBase ||
-        !isImplicitSelf(Node->getBase()->IgnoreImpCasts())) {
-      PrintExpr(Node->getBase());
-      OS << (Node->isArrow() ? "->" : ".");
-    }
-  }
-  OS << *Node->getDecl();
-}
-
-void StmtPrinter::VisitObjCPropertyRefExpr(ObjCPropertyRefExpr *Node) {
-  if (Node->isSuperReceiver())
-    OS << "super.";
-  else if (Node->isObjectReceiver() && Node->getBase()) {
-    PrintExpr(Node->getBase());
-    OS << ".";
-  } else if (Node->isClassReceiver() && Node->getClassReceiver()) {
-    OS << Node->getClassReceiver()->getName() << ".";
-  }
-
-  if (Node->isImplicitProperty()) {
-    if (const auto *Getter = Node->getImplicitPropertyGetter())
-      Getter->getSelector().print(OS);
-    else
-      OS << SelectorTable::getPropertyNameFromSetterSelector(
-          Node->getImplicitPropertySetter()->getSelector());
-  } else
-    OS << Node->getExplicitProperty()->getName();
-}
-
-void StmtPrinter::VisitObjCSubscriptRefExpr(ObjCSubscriptRefExpr *Node) {
-  PrintExpr(Node->getBaseExpr());
-  OS << "[";
-  PrintExpr(Node->getKeyExpr());
-  OS << "]";
 }
 
 void StmtPrinter::VisitPredefinedExpr(PredefinedExpr *Node) {
@@ -1206,11 +1097,6 @@ void StmtPrinter::VisitMemberExpr(MemberExpr *Node) {
     TPL = VTSD->getSpecializedTemplate()->getTemplateParameters();
   if (Node->hasExplicitTemplateArgs())
     printTemplateArgumentList(OS, Node->template_arguments(), Policy, TPL);
-}
-
-void StmtPrinter::VisitObjCIsaExpr(ObjCIsaExpr *Node) {
-  PrintExpr(Node->getBase());
-  OS << (Node->isArrow() ? "->isa" : ".isa");
 }
 
 void StmtPrinter::VisitExtVectorElementExpr(ExtVectorElementExpr *Node) {
@@ -2207,114 +2093,6 @@ void StmtPrinter::VisitCoyieldExpr(CoyieldExpr *S) {
 }
 
 // Obj-C
-
-void StmtPrinter::VisitObjCStringLiteral(ObjCStringLiteral *Node) {
-  OS << "@";
-  VisitStringLiteral(Node->getString());
-}
-
-void StmtPrinter::VisitObjCBoxedExpr(ObjCBoxedExpr *E) {
-  OS << "@";
-  Visit(E->getSubExpr());
-}
-
-void StmtPrinter::VisitObjCArrayLiteral(ObjCArrayLiteral *E) {
-  OS << "@[ ";
-  ObjCArrayLiteral::child_range Ch = E->children();
-  for (auto I = Ch.begin(), E = Ch.end(); I != E; ++I) {
-    if (I != Ch.begin())
-      OS << ", ";
-    Visit(*I);
-  }
-  OS << " ]";
-}
-
-void StmtPrinter::VisitObjCDictionaryLiteral(ObjCDictionaryLiteral *E) {
-  OS << "@{ ";
-  for (unsigned I = 0, N = E->getNumElements(); I != N; ++I) {
-    if (I > 0)
-      OS << ", ";
-
-    ObjCDictionaryElement Element = E->getKeyValueElement(I);
-    Visit(Element.Key);
-    OS << " : ";
-    Visit(Element.Value);
-    if (Element.isPackExpansion())
-      OS << "...";
-  }
-  OS << " }";
-}
-
-void StmtPrinter::VisitObjCEncodeExpr(ObjCEncodeExpr *Node) {
-  OS << "@encode(";
-  Node->getEncodedType().print(OS, Policy);
-  OS << ')';
-}
-
-void StmtPrinter::VisitObjCSelectorExpr(ObjCSelectorExpr *Node) {
-  OS << "@selector(";
-  Node->getSelector().print(OS);
-  OS << ')';
-}
-
-void StmtPrinter::VisitObjCProtocolExpr(ObjCProtocolExpr *Node) {
-  OS << "@protocol(" << *Node->getProtocol() << ')';
-}
-
-void StmtPrinter::VisitObjCMessageExpr(ObjCMessageExpr *Mess) {
-  OS << "[";
-  switch (Mess->getReceiverKind()) {
-  case ObjCMessageExpr::Instance:
-    PrintExpr(Mess->getInstanceReceiver());
-    break;
-
-  case ObjCMessageExpr::Class:
-    Mess->getClassReceiver().print(OS, Policy);
-    break;
-
-  case ObjCMessageExpr::SuperInstance:
-  case ObjCMessageExpr::SuperClass:
-    OS << "Super";
-    break;
-  }
-
-  OS << ' ';
-  Selector selector = Mess->getSelector();
-  if (selector.isUnarySelector()) {
-    OS << selector.getNameForSlot(0);
-  } else {
-    for (unsigned i = 0, e = Mess->getNumArgs(); i != e; ++i) {
-      if (i < selector.getNumArgs()) {
-        if (i > 0) OS << ' ';
-        if (selector.getIdentifierInfoForSlot(i))
-          OS << selector.getIdentifierInfoForSlot(i)->getName() << ':';
-        else
-           OS << ":";
-      }
-      else OS << ", "; // Handle variadic methods.
-
-      PrintExpr(Mess->getArg(i));
-    }
-  }
-  OS << "]";
-}
-
-void StmtPrinter::VisitObjCBoolLiteralExpr(ObjCBoolLiteralExpr *Node) {
-  OS << (Node->getValue() ? "__objc_yes" : "__objc_no");
-}
-
-void
-StmtPrinter::VisitObjCIndirectCopyRestoreExpr(ObjCIndirectCopyRestoreExpr *E) {
-  PrintExpr(E->getSubExpr());
-}
-
-void
-StmtPrinter::VisitObjCBridgedCastExpr(ObjCBridgedCastExpr *E) {
-  OS << '(' << E->getBridgeKindName();
-  E->getType().print(OS, Policy);
-  OS << ')';
-  PrintExpr(E->getSubExpr());
-}
 
 void StmtPrinter::VisitBlockExpr(BlockExpr *Node) {
   BlockDecl *BD = Node->getBlockDecl();

@@ -12,9 +12,7 @@
 
 #include "clang/Sema/SemaObjC.h"
 #include "clang/AST/ASTMutationListener.h"
-#include "clang/AST/ExprObjC.h"
 #include "clang/AST/EvaluatedExprVisitor.h"
-#include "clang/AST/StmtObjC.h"
 #include "clang/Basic/DiagnosticSema.h"
 #include "clang/Basic/TargetInfo.h"
 #include "clang/Lex/Preprocessor.h"

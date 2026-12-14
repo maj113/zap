@@ -1175,9 +1175,6 @@ LValue CodeGenFunction::EmitLValueHelper(const Expr *E,
   switch (E->getStmtClass()) {
   default: return EmitUnsupportedLValue(E, "l-value expression");
 
-  case Expr::ObjCPropertyRefExprClass:
-    llvm_unreachable("cannot emit a property reference directly");
-
   case Expr::BinaryOperatorClass:
     return EmitBinaryOperatorLValue(cast<BinaryOperator>(E));
   case Expr::CompoundAssignOperatorClass: {
@@ -1295,7 +1292,6 @@ LValue CodeGenFunction::EmitLValueHelper(const Expr *E,
   case Expr::CXXDynamicCastExprClass:
   case Expr::CXXReinterpretCastExprClass:
   case Expr::CXXConstCastExprClass:
-  case Expr::ObjCBridgedCastExprClass:
     return EmitCastLValue(cast<CastExpr>(E));
 
   case Expr::MaterializeTemporaryExprClass:

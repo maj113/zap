@@ -26,7 +26,6 @@
 #include "clang/AST/EvaluatedExprVisitor.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
-#include "clang/AST/ExprObjC.h"
 #include "clang/AST/FormatString.h"
 #include "clang/AST/IgnoreExpr.h"
 #include "clang/AST/NonTrivialTypeVisitor.h"
@@ -8982,16 +8981,6 @@ static bool requiresParensToAddCast(const Expr *E) {
   case Stmt::FloatingLiteralClass:
   case Stmt::IntegerLiteralClass:
   case Stmt::MemberExprClass:
-  case Stmt::ObjCArrayLiteralClass:
-  case Stmt::ObjCBoolLiteralExprClass:
-  case Stmt::ObjCBoxedExprClass:
-  case Stmt::ObjCDictionaryLiteralClass:
-  case Stmt::ObjCEncodeExprClass:
-  case Stmt::ObjCIvarRefExprClass:
-  case Stmt::ObjCMessageExprClass:
-  case Stmt::ObjCPropertyRefExprClass:
-  case Stmt::ObjCStringLiteralClass:
-  case Stmt::ObjCSubscriptRefExprClass:
   case Stmt::ParenExprClass:
   case Stmt::StringLiteralClass:
   case Stmt::UnaryOperatorClass:

@@ -15,7 +15,6 @@
 #include "clang/AST/DeclBase.h"
 #include "clang/AST/DeclObjC.h"
 #include "clang/AST/Expr.h"
-#include "clang/AST/ExprObjC.h"
 #include "clang/AST/Stmt.h"
 #include "clang/AST/StmtVisitor.h"
 #include "clang/Basic/IdentifierTable.h"
@@ -99,22 +98,6 @@ public:
   // Include the evaluation of the default initializers in a class.
   void VisitCXXDefaultInitExpr(CXXDefaultInitExpr *E) {
     Visit(E->getExpr());
-  }
-
-  // Adds may-call edges for the ObjC message sends.
-  void VisitObjCMessageExpr(ObjCMessageExpr *ME) {
-    if (ObjCInterfaceDecl *IDecl = ME->getReceiverInterface()) {
-      Selector Sel = ME->getSelector();
-
-      // Find the callee definition within the same translation unit.
-      Decl *D = nullptr;
-      if (ME->isInstanceMessage())
-        D = IDecl->lookupPrivateMethod(Sel);
-      else
-        D = IDecl->lookupPrivateClassMethod(Sel);
-      if (D)
-        addCalledDecl(D, ME);
-    }
   }
 
   void VisitChildren(Stmt *S) {

@@ -21,10 +21,8 @@
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/ExprConcepts.h"
-#include "clang/AST/ExprObjC.h"
 #include "clang/AST/Stmt.h"
 #include "clang/AST/StmtCXX.h"
-#include "clang/AST/StmtObjC.h"
 #include "clang/Basic/DiagnosticParse.h"
 #include "clang/Sema/Designator.h"
 #include "clang/Sema/EnterExpressionEvaluationContext.h"
@@ -7349,51 +7347,6 @@ TreeTransform<Derived>::TransformCoyieldExpr(CoyieldExpr *E) {
 
 // Objective-C Statements.
 
-template<typename Derived>
-StmtResult
-TreeTransform<Derived>::TransformObjCAtTryStmt(ObjCAtTryStmt *S) {
-  llvm_unreachable("Objective-C statements are not supported");
-}
-
-template<typename Derived>
-StmtResult
-TreeTransform<Derived>::TransformObjCAtCatchStmt(ObjCAtCatchStmt *S) {
-  llvm_unreachable("Objective-C statements are not supported");
-}
-
-template<typename Derived>
-StmtResult
-TreeTransform<Derived>::TransformObjCAtFinallyStmt(ObjCAtFinallyStmt *S) {
-  llvm_unreachable("Objective-C statements are not supported");
-}
-
-template<typename Derived>
-StmtResult
-TreeTransform<Derived>::TransformObjCAtThrowStmt(ObjCAtThrowStmt *S) {
-  llvm_unreachable("Objective-C statements are not supported");
-}
-
-template<typename Derived>
-StmtResult
-TreeTransform<Derived>::TransformObjCAtSynchronizedStmt(
-                                                  ObjCAtSynchronizedStmt *S) {
-  llvm_unreachable("Objective-C statements are not supported");
-}
-
-template<typename Derived>
-StmtResult
-TreeTransform<Derived>::TransformObjCAutoreleasePoolStmt(
-                                              ObjCAutoreleasePoolStmt *S) {
-  llvm_unreachable("Objective-C statements are not supported");
-}
-
-template<typename Derived>
-StmtResult
-TreeTransform<Derived>::TransformObjCForCollectionStmt(
-                                                  ObjCForCollectionStmt *S) {
-  llvm_unreachable("Objective-C statements are not supported");
-}
-
 template <typename Derived>
 StmtResult TreeTransform<Derived>::TransformCXXCatchStmt(CXXCatchStmt *S) {
   // Transform the exception declaration, if any.
@@ -11578,101 +11531,10 @@ TreeTransform<Derived>::TransformCXXStdInitializerListExpr(
   return getDerived().TransformExpr(E->getSubExpr());
 }
 
-template<typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformObjCStringLiteral(ObjCStringLiteral *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
-template<typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformObjCBoolLiteralExpr(ObjCBoolLiteralExpr *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
-template<typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformObjCBoxedExpr(ObjCBoxedExpr *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
-template<typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformObjCArrayLiteral(ObjCArrayLiteral *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
-template<typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformObjCDictionaryLiteral(
-                                                    ObjCDictionaryLiteral *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
-template<typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformObjCEncodeExpr(ObjCEncodeExpr *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
-template<typename Derived>
-ExprResult TreeTransform<Derived>::
-TransformObjCIndirectCopyRestoreExpr(ObjCIndirectCopyRestoreExpr *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
-template<typename Derived>
-ExprResult TreeTransform<Derived>::
-TransformObjCBridgedCastExpr(ObjCBridgedCastExpr *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
 template <typename Derived>
-ExprResult TreeTransform<Derived>::TransformObjCAvailabilityCheckExpr(
-    ObjCAvailabilityCheckExpr *E) {
+ExprResult TreeTransform<Derived>::TransformAvailabilityCheckExpr(
+    AvailabilityCheckExpr *E) {
   return E;
-}
-
-template<typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformObjCMessageExpr(ObjCMessageExpr *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
-template<typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformObjCSelectorExpr(ObjCSelectorExpr *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
-template<typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformObjCProtocolExpr(ObjCProtocolExpr *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
-template<typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformObjCIvarRefExpr(ObjCIvarRefExpr *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
-template<typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformObjCPropertyRefExpr(ObjCPropertyRefExpr *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
-template<typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformObjCSubscriptRefExpr(ObjCSubscriptRefExpr *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
-template<typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformObjCIsaExpr(ObjCIsaExpr *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
 }
 
 template<typename Derived>

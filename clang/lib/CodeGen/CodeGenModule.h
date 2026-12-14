@@ -62,7 +62,6 @@ class AtomicType;
 class FunctionDecl;
 class IdentifierInfo;
 class ObjCImplementationDecl;
-class ObjCEncodeExpr;
 class BlockExpr;
 class CharUnits;
 class Decl;

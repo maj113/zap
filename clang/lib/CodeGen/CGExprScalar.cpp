@@ -440,9 +440,6 @@ public:
     return llvm::ConstantInt::get(ConvertType(E->getType()), E->getValue(),
                                   /*IsSigned=*/false, /*ImplicitTrunc=*/true);
   }
-  Value *VisitObjCBoolLiteralExpr(const ObjCBoolLiteralExpr *E) {
-    return llvm::ConstantInt::get(ConvertType(E->getType()), E->getValue());
-  }
   Value *VisitCXXBoolLiteralExpr(const CXXBoolLiteralExpr *E) {
     return llvm::ConstantInt::get(ConvertType(E->getType()), E->getValue());
   }
@@ -488,7 +485,7 @@ public:
     return EmitLoadOfLValue(E);
   }
 
-  Value *VisitObjCAvailabilityCheckExpr(ObjCAvailabilityCheckExpr *E) {
+  Value *VisitAvailabilityCheckExpr(AvailabilityCheckExpr *E) {
     VersionTuple Version = E->getVersion();
 
     // If we're checking for a platform older than our minimum deployment

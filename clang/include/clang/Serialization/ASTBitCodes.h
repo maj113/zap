@@ -44,7 +44,7 @@ namespace serialization {
 /// Version 4 of AST files also requires that the version control branch and
 /// revision match exactly, since there is no backward compatibility of
 /// AST files at this time.
-const unsigned VERSION_MAJOR = 43;
+const unsigned VERSION_MAJOR = 44;
 
 /// AST file minor version number supported by this version of
 /// Clang.
@@ -226,7 +226,6 @@ using unaligned_decl_id_t =
     llvm::support::detail::packed_endian_specific_integral<
         serialization::DeclID, llvm::endianness::native,
         llvm::support::unaligned>;
-
 
 /// Describes the various kinds of blocks that occur within
 /// an AST file.
@@ -1453,71 +1452,8 @@ enum StmtCode {
   /// A RecoveryExpr record.
   EXPR_RECOVERY,
 
-  // Objective-C
-
-  /// An ObjCStringLiteral record.
-  EXPR_OBJC_STRING_LITERAL,
-
-  EXPR_OBJC_BOXED_EXPRESSION,
-  EXPR_OBJC_ARRAY_LITERAL,
-  EXPR_OBJC_DICTIONARY_LITERAL,
-
-  /// An ObjCEncodeExpr record.
-  EXPR_OBJC_ENCODE,
-
-  /// An ObjCSelectorExpr record.
-  EXPR_OBJC_SELECTOR_EXPR,
-
-  /// An ObjCProtocolExpr record.
-  EXPR_OBJC_PROTOCOL_EXPR,
-
-  /// An ObjCIvarRefExpr record.
-  EXPR_OBJC_IVAR_REF_EXPR,
-
-  /// An ObjCPropertyRefExpr record.
-  EXPR_OBJC_PROPERTY_REF_EXPR,
-
-  /// An ObjCSubscriptRefExpr record.
-  EXPR_OBJC_SUBSCRIPT_REF_EXPR,
-
-  /// UNUSED
-  EXPR_OBJC_KVC_REF_EXPR,
-
-  /// An ObjCMessageExpr record.
-  EXPR_OBJC_MESSAGE_EXPR,
-
-  /// An ObjCIsa Expr record.
-  EXPR_OBJC_ISA,
-
-  /// An ObjCIndirectCopyRestoreExpr record.
-  EXPR_OBJC_INDIRECT_COPY_RESTORE,
-
-  /// An ObjCForCollectionStmt record.
-  STMT_OBJC_FOR_COLLECTION,
-
-  /// An ObjCAtCatchStmt record.
-  STMT_OBJC_CATCH,
-
-  /// An ObjCAtFinallyStmt record.
-  STMT_OBJC_FINALLY,
-
-  /// An ObjCAtTryStmt record.
-  STMT_OBJC_AT_TRY,
-
-  /// An ObjCAtSynchronizedStmt record.
-  STMT_OBJC_AT_SYNCHRONIZED,
-
-  /// An ObjCAtThrowStmt record.
-  STMT_OBJC_AT_THROW,
-
-  /// An ObjCAutoreleasePoolStmt record.
-  STMT_OBJC_AUTORELEASE_POOL,
-
-  /// An ObjCBoolLiteralExpr record.
-  EXPR_OBJC_BOOL_LITERAL,
-
-  /// An ObjCAvailabilityCheckExpr record.
-  EXPR_OBJC_AVAILABILITY_CHECK,
+  /// An AvailabilityCheckExpr record.
+  EXPR_AVAILABILITY_CHECK,
 
   // C++
 
@@ -1639,9 +1575,6 @@ enum StmtCode {
   STMT_SEH_EXCEPT,                  // SEHExceptStmt
   STMT_SEH_FINALLY,                 // SEHFinallyStmt
   STMT_SEH_TRY,                     // SEHTryStmt
-
-  // ARC
-  EXPR_OBJC_BRIDGED_CAST, // ObjCBridgedCastExpr
 
   STMT_MS_DEPENDENT_EXISTS, // MSDependentExistsStmt
   EXPR_LAMBDA,              // LambdaExpr

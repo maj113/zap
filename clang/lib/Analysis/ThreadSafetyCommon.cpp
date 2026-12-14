@@ -276,8 +276,6 @@ til::SExpr *SExprBuilder::translate(const Stmt *S, CallingContext *Ctx) {
     return translateCXXThisExpr(cast<CXXThisExpr>(S), Ctx);
   case Stmt::MemberExprClass:
     return translateMemberExpr(cast<MemberExpr>(S), Ctx);
-  case Stmt::ObjCIvarRefExprClass:
-    return translateObjCIVarRefExpr(cast<ObjCIvarRefExpr>(S), Ctx);
   case Stmt::CallExprClass:
     return translateCallExpr(cast<CallExpr>(S), Ctx);
   case Stmt::CXXMemberCallExprClass:
@@ -333,10 +331,6 @@ til::SExpr *SExprBuilder::translate(const Stmt *S, CallingContext *Ctx) {
   }
   case Stmt::StringLiteralClass:
     return new (Arena) til::LiteralT(cast<StringLiteral>(S)->getBytes());
-  case Stmt::ObjCStringLiteralClass:
-    return new (Arena)
-        til::LiteralT(cast<ObjCStringLiteral>(S)->getString()->getBytes());
-
   case Stmt::DeclStmtClass:
     return translateDeclStmt(cast<DeclStmt>(S), Ctx);
   case Stmt::StmtExprClass:
@@ -599,13 +593,6 @@ til::SExpr *SExprBuilder::translateMemberExpr(const MemberExpr *ME,
   if (const auto *VD = dyn_cast<CXXMethodDecl>(D))
     D = getFirstVirtualDecl(VD);
 
-  return translateProject(BE, D);
-}
-
-til::SExpr *SExprBuilder::translateObjCIVarRefExpr(const ObjCIvarRefExpr *IVRE,
-                                                   CallingContext *Ctx) {
-  til::SExpr *BE = translate(IVRE->getBase(), Ctx);
-  const auto *D = cast<ObjCIvarDecl>(IVRE->getDecl()->getCanonicalDecl());
   return translateProject(BE, D);
 }
 
