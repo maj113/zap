@@ -17,7 +17,6 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/CallingConvLower.h"
 #include "llvm/CodeGen/MachineFunction.h"
-#include <set>
 
 namespace llvm {
 
@@ -115,7 +114,7 @@ class X86MachineFunctionInfo : public MachineFunctionInfo {
   bool HasSwiftAsyncContext = false;
 
   /// Candidate registers for push2/pop2
-  std::set<Register> CandidatesForPush2Pop2;
+  SmallVector<Register, 8> CandidatesForPush2Pop2;
 
   /// True if this function has CFI directives that adjust the CFA.
   /// This is used to determine if we should direct the debugger to use
@@ -236,10 +235,10 @@ public:
   void setHasSwiftAsyncContext(bool v) { HasSwiftAsyncContext = v; }
 
   bool isCandidateForPush2Pop2(Register Reg) const {
-    return CandidatesForPush2Pop2.find(Reg) != CandidatesForPush2Pop2.end();
+    return is_contained(CandidatesForPush2Pop2, Reg);
   }
   void addCandidateForPush2Pop2(Register Reg) {
-    CandidatesForPush2Pop2.insert(Reg);
+    CandidatesForPush2Pop2.push_back(Reg);
   }
   size_t getNumCandidatesForPush2Pop2() const {
     return CandidatesForPush2Pop2.size();
