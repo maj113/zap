@@ -198,7 +198,7 @@ unsigned LineTableInfo::getLineTableFilenameID(StringRef Name) {
 void LineTableInfo::AddLineNote(FileID FID, unsigned Offset, unsigned LineNo,
                                 int FilenameID, unsigned EntryExit,
                                 SrcMgr::CharacteristicKind FileKind) {
-  std::vector<LineEntry> &Entries = LineEntries[FID];
+  llvm::SmallVector<LineEntry, 0> &Entries = LineEntries[FID];
 
   assert((Entries.empty() || Entries.back().FileOffset < Offset) &&
          "Adding line entries out of order!");
@@ -234,7 +234,7 @@ void LineTableInfo::AddLineNote(FileID FID, unsigned Offset, unsigned LineNo,
 /// it.  If there is no line entry before Offset in FID, return null.
 const LineEntry *LineTableInfo::FindNearestLineEntry(FileID FID,
                                                      unsigned Offset) {
-  const std::vector<LineEntry> &Entries = LineEntries[FID];
+  const llvm::SmallVector<LineEntry, 0> &Entries = LineEntries[FID];
   assert(!Entries.empty() && "No #line entries for this FID after all!");
 
   // It is very common for the query to be after the last #line, check this
@@ -243,7 +243,7 @@ const LineEntry *LineTableInfo::FindNearestLineEntry(FileID FID,
     return &Entries.back();
 
   // Do a binary search to find the maximal element that is still before Offset.
-  std::vector<LineEntry>::const_iterator I = llvm::upper_bound(Entries, Offset);
+  const LineEntry *I = llvm::upper_bound(Entries, Offset);
   if (I == Entries.begin())
     return nullptr;
   return &*--I;
@@ -251,9 +251,8 @@ const LineEntry *LineTableInfo::FindNearestLineEntry(FileID FID,
 
 /// Add a new line entry that has already been encoded into
 /// the internal representation of the line table.
-void LineTableInfo::AddEntry(FileID FID,
-                             const std::vector<LineEntry> &Entries) {
-  LineEntries[FID] = Entries;
+void LineTableInfo::AddEntry(FileID FID, llvm::ArrayRef<LineEntry> Entries) {
+  LineEntries[FID].assign(Entries.begin(), Entries.end());
 }
 
 /// getLineTableFilenameID - Return the uniqued ID for the specified filename.

@@ -1305,18 +1305,18 @@ void ASTReader::ParseLineTable(ModuleFile &F, const RecordData &Record) {
   unsigned Idx = 0;
   LineTableInfo &LineTable = SourceMgr.getLineTable();
 
-  // Parse the file names
-  std::map<int, int> FileIDs;
-  FileIDs[-1] = -1; // For unspecified filenames.
-  for (unsigned I = 0; Record[Idx]; ++I) {
+  // Parse the file names: FileIDs[I + 1] is the ID of file name I, and
+  // FileIDs[0] stays -1, for unspecified filenames.
+  SmallVector<int, 16> FileIDs{-1};
+  while (Record[Idx]) {
     // Extract the file name
     auto Filename = ReadPath(F, Record, Idx);
-    FileIDs[I] = LineTable.getLineTableFilenameID(Filename);
+    FileIDs.push_back(LineTable.getLineTableFilenameID(Filename));
   }
   ++Idx;
 
   // Parse the line entries
-  std::vector<LineEntry> Entries;
+  SmallVector<LineEntry, 16> Entries;
   while (Idx < Record.size()) {
     FileID FID = ReadFileID(F, Record, Idx);
 
@@ -1328,7 +1328,7 @@ void ASTReader::ParseLineTable(ModuleFile &F, const RecordData &Record) {
     for (unsigned I = 0; I != NumEntries; ++I) {
       unsigned FileOffset = Record[Idx++];
       unsigned LineNo = Record[Idx++];
-      int FilenameID = FileIDs[Record[Idx++]];
+      int FilenameID = FileIDs[int(Record[Idx++]) + 1];
       SrcMgr::CharacteristicKind FileKind
         = (SrcMgr::CharacteristicKind)Record[Idx++];
       unsigned IncludeOffset = Record[Idx++];
