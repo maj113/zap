@@ -2397,22 +2397,10 @@ void MicrosoftCXXNameMangler::manglePassObjectSizeArg(
 void MicrosoftCXXNameMangler::mangleAddressSpaceType(QualType T,
                                                      Qualifiers Quals,
                                                      SourceRange Range) {
-  // Address space is mangled as an unqualified templated type in the __clang
-  // namespace. The demangled version of this is:
-  // In the case of a language specific address space:
-  // __clang::struct _AS[language_addr_space]<Type>
-  // where:
-  //  <language_addr_space> ::= <OpenCL-addrspace> | <SYCL-addrspace>
-  //                          | <CUDA-addrspace>
-  //    <OpenCL-addrspace> ::= "CL" [ "global" | "local" | "constant" |
-  //                                "private"| "generic" | "device" | "host" ]
-  //    <SYCL-addrspace> ::= "SY" [ "global" | "local" | "private" | "generic" |
-  //                                "constant" | "device" | "host" ]
-  //    <CUDA-addrspace> ::= "CU" [ "device" | "constant" | "shared" ]
-  //    Note that the above were chosen to match the Itanium mangling for this.
-  //
-  // In the case of a non-language specific address space:
+  // A target address space is mangled as an unqualified templated type in the
+  // __clang namespace. The demangled version of this is:
   //  __clang::struct _AS<TargetAS, Type>
+  // The pointer-size address spaces are mangled as qualifiers elsewhere.
   assert(Quals.hasAddressSpace() && "Not valid without address space");
   llvm::SmallString<32> ASMangling;
   llvm::raw_svector_ostream Stream(ASMangling);
@@ -2420,71 +2408,11 @@ void MicrosoftCXXNameMangler::mangleAddressSpaceType(QualType T,
   Stream << "?$";
 
   LangAS AS = Quals.getAddressSpace();
-  if (Context.getASTContext().addressSpaceMapManglingFor(AS)) {
-    unsigned TargetAS = Context.getASTContext().getTargetAddressSpace(AS);
-    Extra.mangleSourceName("_AS");
-    Extra.mangleIntegerLiteral(llvm::APSInt::getUnsigned(TargetAS));
-  } else {
-    switch (AS) {
-    default:
-      llvm_unreachable("Not a language specific address space");
-    case LangAS::opencl_global:
-      Extra.mangleSourceName("_ASCLglobal");
-      break;
-    case LangAS::opencl_global_device:
-      Extra.mangleSourceName("_ASCLdevice");
-      break;
-    case LangAS::opencl_global_host:
-      Extra.mangleSourceName("_ASCLhost");
-      break;
-    case LangAS::opencl_local:
-      Extra.mangleSourceName("_ASCLlocal");
-      break;
-    case LangAS::opencl_constant:
-      Extra.mangleSourceName("_ASCLconstant");
-      break;
-    case LangAS::opencl_private:
-      Extra.mangleSourceName("_ASCLprivate");
-      break;
-    case LangAS::opencl_generic:
-      Extra.mangleSourceName("_ASCLgeneric");
-      break;
-    case LangAS::sycl_global:
-      Extra.mangleSourceName("_ASSYglobal");
-      break;
-    case LangAS::sycl_global_device:
-      Extra.mangleSourceName("_ASSYdevice");
-      break;
-    case LangAS::sycl_global_host:
-      Extra.mangleSourceName("_ASSYhost");
-      break;
-    case LangAS::sycl_local:
-      Extra.mangleSourceName("_ASSYlocal");
-      break;
-    case LangAS::sycl_private:
-      Extra.mangleSourceName("_ASSYprivate");
-      break;
-    case LangAS::sycl_generic:
-      Extra.mangleSourceName("_ASSYgeneric");
-      break;
-    case LangAS::sycl_constant:
-      Extra.mangleSourceName("_ASSYconstant");
-      break;
-    case LangAS::cuda_device:
-      Extra.mangleSourceName("_ASCUdevice");
-      break;
-    case LangAS::cuda_constant:
-      Extra.mangleSourceName("_ASCUconstant");
-      break;
-    case LangAS::cuda_shared:
-      Extra.mangleSourceName("_ASCUshared");
-      break;
-    case LangAS::ptr32_sptr:
-    case LangAS::ptr32_uptr:
-    case LangAS::ptr64:
-      llvm_unreachable("don't mangle ptr address spaces with _AS");
-    }
-  }
+  assert(isTargetAddressSpace(AS) &&
+         "don't mangle ptr address spaces with _AS");
+  unsigned TargetAS = Context.getASTContext().getTargetAddressSpace(AS);
+  Extra.mangleSourceName("_AS");
+  Extra.mangleIntegerLiteral(llvm::APSInt::getUnsigned(TargetAS));
 
   Extra.mangleType(T, Range, QMM_Escape);
   mangleQualifiers(Qualifiers(), false);
