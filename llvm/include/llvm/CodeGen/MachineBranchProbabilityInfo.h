@@ -46,13 +46,6 @@ public:
   // A 'Hot' edge is an edge which probability is >= 80%.
   LLVM_ABI bool isEdgeHot(const MachineBasicBlock *Src,
                           const MachineBasicBlock *Dst) const;
-
-  // Print value between 0 (0% probability) and 1 (100% probability),
-  // however the value is never equal to 0, and can be 1 only iff SRC block
-  // has only one successor.
-  LLVM_ABI raw_ostream &
-  printEdgeProbability(raw_ostream &OS, const MachineBasicBlock *Src,
-                       const MachineBasicBlock *Dst) const;
 };
 
 class LLVM_ABI MachineBranchProbabilityInfoWrapperPass : public ImmutablePass {

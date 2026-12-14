@@ -311,10 +311,6 @@ public:
   /// \returns true if the register was allocated as shadow or false otherwise.
   LLVM_ABI bool IsShadowAllocatedReg(MCRegister Reg) const;
 
-  /// AnalyzeCallResult - Same as above except it's specialized for calls which
-  /// produce a single value.
-  LLVM_ABI void AnalyzeCallResult(MVT VT, Type *OrigTy, CCAssignFn Fn);
-
   /// getFirstUnallocated - Return the index of the first unallocated register
   /// in the set, or Regs.size() if they are all allocated.
   unsigned getFirstUnallocated(ArrayRef<MCPhysReg> Regs) const {

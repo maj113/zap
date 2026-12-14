@@ -46,8 +46,6 @@ using namespace llvm;
 
 char SpillPlacementWrapperLegacy::ID = 0;
 
-char &llvm::SpillPlacementID = SpillPlacementWrapperLegacy::ID;
-
 INITIALIZE_PASS_BEGIN(SpillPlacementWrapperLegacy, DEBUG_TYPE,
                       "Spill Code Placement Analysis", true, true)
 INITIALIZE_PASS_DEPENDENCY(EdgeBundlesWrapperLegacy)
@@ -199,7 +197,6 @@ bool SpillPlacementWrapperLegacy::runOnMachineFunction(MachineFunction &MF) {
 
 SpillPlacement::SpillPlacement() = default;
 SpillPlacement::~SpillPlacement() = default;
-SpillPlacement::SpillPlacement(SpillPlacement &&) = default;
 
 void SpillPlacement::releaseMemory() {
   nodes.reset();

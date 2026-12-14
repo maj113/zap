@@ -190,7 +190,6 @@ bool RAGreedyLegacy::runOnMachineFunction(MachineFunction &MF) {
 }
 
 char RAGreedyLegacy::ID = 0;
-char &llvm::RAGreedyLegacyID = RAGreedyLegacy::ID;
 
 INITIALIZE_PASS_BEGIN(RAGreedyLegacy, "greedy", "Greedy Register Allocator",
                       false, false)
