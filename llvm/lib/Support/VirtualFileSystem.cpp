@@ -23,7 +23,6 @@
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Chrono.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/Errc.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/ErrorOr.h"
@@ -120,18 +119,10 @@ std::error_code FileSystem::getRealPath(const Twine &Path,
   return errc::operation_not_permitted;
 }
 
-std::error_code FileSystem::isLocal(const Twine &Path, bool &Result) {
-  return errc::operation_not_permitted;
-}
-
 bool FileSystem::exists(const Twine &Path) {
   auto Status = status(Path);
   return Status && Status->exists();
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void FileSystem::dump() const { print(dbgs(), PrintType::RecursiveContents); }
-#endif
 
 //===-----------------------------------------------------------------------===/
 // RealFileSystem implementation
@@ -220,18 +211,6 @@ namespace {
 /// This would enable the use of openat()-style functions on some platforms.
 class RealFileSystem : public FileSystem {
 public:
-  explicit RealFileSystem(bool LinkCWDToProcess) {
-    if (!LinkCWDToProcess) {
-      SmallString<128> PWD, RealPWD;
-      if (std::error_code EC = llvm::sys::fs::current_path(PWD))
-        WD = std::move(EC);
-      else if (llvm::sys::fs::real_path(PWD, RealPWD))
-        WD = WorkingDirectory{PWD, PWD};
-      else
-        WD = WorkingDirectory{PWD, RealPWD};
-    }
-  }
-
   ErrorOr<Status> status(const Twine &Path) override;
   ErrorOr<std::unique_ptr<File>> openFileForRead(const Twine &Path) override;
   ErrorOr<std::unique_ptr<File>>
@@ -240,18 +219,8 @@ public:
 
   llvm::ErrorOr<std::string> getCurrentWorkingDirectory() const override;
   std::error_code setCurrentWorkingDirectory(const Twine &Path) override;
-  std::error_code isLocal(const Twine &Path, bool &Result) override;
-  void
-  getDirectoryContentRealSources(const Twine &Dir,
-                                 SmallVectorImpl<std::string> &Out) override {
-    Out.push_back(Dir.str());
-  }
   std::error_code getRealPath(const Twine &Path,
                               SmallVectorImpl<char> &Output) override;
-
-protected:
-  void printImpl(raw_ostream &OS, PrintType Type,
-                 unsigned IndentLevel) const override;
 
 private:
   // If this FS has its own working dir, use it to make Path absolute.
@@ -344,13 +313,6 @@ std::error_code RealFileSystem::setCurrentWorkingDirectory(const Twine &Path) {
   return std::error_code();
 }
 
-std::error_code RealFileSystem::isLocal(const Twine &Path, bool &Result) {
-  auto BypassSandbox = sys::sandbox::scopedDisable();
-
-  SmallString<256> Storage;
-  return llvm::sys::fs::is_local(adjustPath(Path, Storage), Result);
-}
-
 std::error_code RealFileSystem::getRealPath(const Twine &Path,
                                             SmallVectorImpl<char> &Output) {
   auto BypassSandbox = sys::sandbox::scopedDisable();
@@ -359,20 +321,9 @@ std::error_code RealFileSystem::getRealPath(const Twine &Path,
   return llvm::sys::fs::real_path(adjustPath(Path, Storage), Output);
 }
 
-void RealFileSystem::printImpl(raw_ostream &OS, PrintType Type,
-                               unsigned IndentLevel) const {
-  printIndent(OS, IndentLevel);
-  OS << "RealFileSystem using ";
-  if (WD)
-    OS << "own";
-  else
-    OS << "process";
-  OS << " CWD\n";
-}
-
 IntrusiveRefCntPtr<FileSystem> vfs::getRealFileSystem() {
   static IntrusiveRefCntPtr<FileSystem> FS =
-      makeIntrusiveRefCnt<RealFileSystem>(true);
+      makeIntrusiveRefCnt<RealFileSystem>();
   sys::sandbox::violationIfEnabled();
 
   return FS;
@@ -429,48 +380,8 @@ directory_iterator RealFileSystem::dir_begin(const Twine &Dir,
 
 llvm::vfs::detail::DirIterImpl::~DirIterImpl() = default;
 
-void ProxyFileSystem::anchor() {}
-
-vfs::recursive_directory_iterator::recursive_directory_iterator(
-    FileSystem &FS_, const Twine &Path, std::error_code &EC)
-    : FS(&FS_) {
-  directory_iterator I = FS->dir_begin(Path, EC);
-  if (I != directory_iterator()) {
-    State = std::make_shared<detail::RecDirIterState>();
-    State->Stack.push_back(I);
-  }
-}
-
-vfs::recursive_directory_iterator &
-recursive_directory_iterator::increment(std::error_code &EC) {
-  assert(FS && State && !State->Stack.empty() && "incrementing past end");
-  assert(!State->Stack.back()->path().empty() && "non-canonical end iterator");
-  vfs::directory_iterator End;
-
-  if (State->HasNoPushRequest)
-    State->HasNoPushRequest = false;
-  else {
-    if (State->Stack.back()->type() == sys::fs::file_type::directory_file) {
-      vfs::directory_iterator I =
-          FS->dir_begin(State->Stack.back()->path(), EC);
-      if (I != End) {
-        State->Stack.push_back(I);
-        return *this;
-      }
-    }
-  }
-
-  while (!State->Stack.empty() && State->Stack.back().increment(EC) == End)
-    State->Stack.pop_back();
-
-  if (State->Stack.empty())
-    State.reset(); // end iterator
-
-  return *this;
-}
-
 const char FileSystem::ID = 0;
-const char ProxyFileSystem::ID = 0;
+const char TracingFileSystem::ID = 0;
 
 void ::llvm::IntrusiveRefCntPtrInfo<FileSystem>::retain(FileSystem *FS) {
   FS->Retain();
