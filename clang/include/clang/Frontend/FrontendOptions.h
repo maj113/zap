@@ -96,10 +96,6 @@ public:
   InputKind getHeader() const {
     return InputKind(getLanguage(), getFormat(), isPreprocessed(), true);
   }
-
-  InputKind withFormat(Format F) const {
-    return InputKind(getLanguage(), F, isPreprocessed(), isHeader());
-  }
 };
 
 /// An input file for the front end.

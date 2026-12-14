@@ -58,7 +58,8 @@ void CompilerInstance::setTarget(TargetInfo *Value) { Target = Value; }
 bool CompilerInstance::createTarget() {
   // Create the target instance.
   setTarget(TargetInfo::CreateTargetInfo(getDiagnostics(),
-                                         getInvocation().getTargetOpts()));
+                                         getInvocation().getTargetOpts(),
+                                         getInvocation().getStrings()));
   if (!hasTarget())
     return false;
 

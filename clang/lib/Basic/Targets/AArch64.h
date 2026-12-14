@@ -186,7 +186,7 @@ public:
   bool hasFeature(StringRef Feature) const override;
   void setFeatureEnabled(llvm::StringMap<bool> &Features, StringRef Name,
                          bool Enabled) const override;
-  bool handleTargetFeatures(std::vector<std::string> &Features,
+  bool handleTargetFeatures(ArrayRef<StringRef> Features,
                             DiagnosticsEngine &Diags) override;
   ParsedTargetAttr parseTargetAttr(StringRef Str) const override;
   bool supportsTargetAttributeTune() const override { return true; }

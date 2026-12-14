@@ -103,13 +103,6 @@ public:
     UNW_Libgcc
   };
 
-  enum CStdlibType {
-    CST_Newlib,
-    CST_Picolibc,
-    CST_LLVMLibC,
-    CST_System,
-  };
-
   enum class UnwindTableLevel {
     None,
     Synchronous,
@@ -177,7 +170,6 @@ private:
   mutable signed char cxxStdlibType = -1;
   mutable signed char runtimeLibType = -1;
   mutable signed char unwindLibType = -1;
-  mutable signed char cStdlibType = -1;
 
 protected:
   MultilibSet Multilibs;
@@ -669,11 +661,6 @@ public:
   // GetUnwindLibType - Determine the unwind library type to use with the
   // given compilation arguments.
   virtual UnwindLibType GetUnwindLibType(const llvm::opt::ArgList &Args) const;
-
-  // Determine the C standard library to use with the given
-  // compilation arguments. Defaults to CST_System when no --cstdlib= flag
-  // is provided.
-  virtual CStdlibType GetCStdlibType(const llvm::opt::ArgList &Args) const;
 
   // Detect the highest available version of libc++ in include path.
   virtual std::string detectLibcxxVersion(StringRef IncludePath) const;

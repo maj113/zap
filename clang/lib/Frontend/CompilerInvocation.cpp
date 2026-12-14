@@ -1236,10 +1236,16 @@ static bool ParseHeaderSearchArgs(HeaderSearchOptions &Opts, ArgList &Args,
     return A->getValue();
   };
 
+  // The paths go in the invocation's string arena.
+  auto AddPath = [&](StringRef Path, frontend::IncludeDirGroup Group,
+                     bool IsFramework, bool IgnoreSysRoot) {
+    Opts.AddPath(Strings.copy(Path), Group, IsFramework, IgnoreSysRoot);
+  };
+
   for (const auto *A : Args.filtered(OPT_I, OPT_F)) {
     bool IsFramework = A->getOption().matches(OPT_F);
-    Opts.AddPath(PrefixHeaderPath(A, IsFramework), frontend::Angled,
-                 IsFramework, /*IgnoreSysroot=*/true);
+    AddPath(PrefixHeaderPath(A, IsFramework), frontend::Angled,
+            IsFramework, /*IgnoreSysroot=*/true);
   }
 
   // Add -iprefix/-iwithprefix/-iwithprefixbefore options.
@@ -1249,35 +1255,35 @@ static bool ParseHeaderSearchArgs(HeaderSearchOptions &Opts, ArgList &Args,
     if (A->getOption().matches(OPT_iprefix))
       Prefix = A->getValue();
     else if (A->getOption().matches(OPT_iwithprefix))
-      Opts.AddPath(Prefix.str() + A->getValue(), frontend::After, false, true);
+      AddPath(Prefix.str() + A->getValue(), frontend::After, false, true);
     else
-      Opts.AddPath(Prefix.str() + A->getValue(), frontend::Angled, false, true);
+      AddPath(Prefix.str() + A->getValue(), frontend::Angled, false, true);
   }
 
   for (const auto *A : Args.filtered(OPT_idirafter))
-    Opts.AddPath(PrefixHeaderPath(A), frontend::After, false, true);
+    AddPath(PrefixHeaderPath(A), frontend::After, false, true);
   for (const auto *A : Args.filtered(OPT_iquote))
-    Opts.AddPath(PrefixHeaderPath(A), frontend::Quoted, false, true);
+    AddPath(PrefixHeaderPath(A), frontend::Quoted, false, true);
 
   for (const auto *A : Args.filtered(OPT_isystem, OPT_iwithsysroot)) {
     if (A->getOption().matches(OPT_iwithsysroot)) {
-      Opts.AddPath(A->getValue(), frontend::System, false,
-                   /*IgnoreSysRoot=*/false);
+      AddPath(A->getValue(), frontend::System, false,
+              /*IgnoreSysRoot=*/false);
       continue;
     }
-    Opts.AddPath(PrefixHeaderPath(A), frontend::System, false, true);
+    AddPath(PrefixHeaderPath(A), frontend::System, false, true);
   }
   for (const auto *A : Args.filtered(OPT_iframework))
-    Opts.AddPath(A->getValue(), frontend::System, true, true);
+    AddPath(A->getValue(), frontend::System, true, true);
   for (const auto *A : Args.filtered(OPT_iframeworkwithsysroot))
-    Opts.AddPath(A->getValue(), frontend::System, /*IsFramework=*/true,
-                 /*IgnoreSysRoot=*/false);
+    AddPath(A->getValue(), frontend::System, /*IsFramework=*/true,
+            /*IgnoreSysRoot=*/false);
 
   // Add the paths for the various language specific isystem flags.
   for (const auto *A : Args.filtered(OPT_c_isystem))
-    Opts.AddPath(A->getValue(), frontend::CSystem, false, true);
+    AddPath(A->getValue(), frontend::CSystem, false, true);
   for (const auto *A : Args.filtered(OPT_cxx_isystem))
-    Opts.AddPath(A->getValue(), frontend::CXXSystem, false, true);
+    AddPath(A->getValue(), frontend::CXXSystem, false, true);
 
   // Add the internal paths from a driver that detects standard include paths.
   for (const auto *A :
@@ -1285,16 +1291,16 @@ static bool ParseHeaderSearchArgs(HeaderSearchOptions &Opts, ArgList &Args,
     frontend::IncludeDirGroup Group = frontend::System;
     if (A->getOption().matches(OPT_internal_externc_isystem))
       Group = frontend::ExternCSystem;
-    Opts.AddPath(A->getValue(), Group, false, true);
+    AddPath(A->getValue(), Group, false, true);
   }
   for (const auto *A : Args.filtered(OPT_internal_iframework))
-    Opts.AddPath(A->getValue(), frontend::System, true, true);
+    AddPath(A->getValue(), frontend::System, true, true);
 
   // Add the path prefixes which are implicitly treated as being system headers.
   for (const auto *A :
        Args.filtered(OPT_system_header_prefix, OPT_no_system_header_prefix))
-    Opts.AddSystemHeaderPrefix(
-        A->getValue(), A->getOption().matches(OPT_system_header_prefix));
+    Opts.AddSystemHeaderPrefix(Strings.copy(A->getValue()),
+                               A->getOption().matches(OPT_system_header_prefix));
 
   return Diags.getNumErrors() == NumErrorsBefore;
 }

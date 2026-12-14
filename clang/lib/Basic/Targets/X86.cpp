@@ -243,9 +243,9 @@ void X86TargetInfo::setFeatureEnabled(llvm::StringMap<bool> &Features,
 
 /// handleTargetFeatures - Perform initialization based on the user
 /// configured set of features.
-bool X86TargetInfo::handleTargetFeatures(std::vector<std::string> &Features,
+bool X86TargetInfo::handleTargetFeatures(ArrayRef<StringRef> Features,
                                          DiagnosticsEngine &Diags) {
-  for (const auto &Feature : Features) {
+  for (StringRef Feature : Features) {
     if (Feature[0] != '+')
       continue;
 

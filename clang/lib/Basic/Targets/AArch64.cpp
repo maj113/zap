@@ -927,9 +927,9 @@ void AArch64TargetInfo::setFeatureEnabled(llvm::StringMap<bool> &Features,
   }
 }
 
-bool AArch64TargetInfo::handleTargetFeatures(std::vector<std::string> &Features,
+bool AArch64TargetInfo::handleTargetFeatures(ArrayRef<StringRef> Features,
                                              DiagnosticsEngine &Diags) {
-  for (const auto &Feature : Features) {
+  for (StringRef Feature : Features) {
     if (Feature == "-fp-armv8")
       HasNoFP = true;
     if (Feature == "-neon")

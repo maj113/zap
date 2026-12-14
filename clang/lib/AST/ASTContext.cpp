@@ -11591,10 +11591,9 @@ void ASTContext::getFunctionFeatureMap(llvm::StringMap<bool> &FeatureMap,
   if (FD)
     getFunctionFeatureMap(FeatureMap, GlobalDecl().getWithDecl(FD));
   else
-    Target->initFeatureMap(
-        FeatureMap, getDiagnostics(), Target->getTargetOpts().CPU,
-        SmallVector<StringRef, 0>(Target->getTargetOpts().Features.begin(),
-                                  Target->getTargetOpts().Features.end()));
+    Target->initFeatureMap(FeatureMap, getDiagnostics(),
+                           Target->getTargetOpts().CPU,
+                           Target->getTargetOpts().Features);
 }
 
 // Fills in the supplied string map with the set of target features for the

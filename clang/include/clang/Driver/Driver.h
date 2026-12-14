@@ -149,9 +149,6 @@ public:
   /// Whether the driver is just the preprocessor.
   bool CCCIsCPP() const { return Mode == CPPMode; }
 
-  /// Whether the driver should follow gcc like behavior.
-  bool CCCIsCC() const { return Mode == GCCMode; }
-
   /// Set CC_PRINT_OPTIONS mode, which is like -v but logs the commands to
   /// CCPrintOptionsFilename or to stderr.
   LLVM_PREFERRED_TYPE(bool)
