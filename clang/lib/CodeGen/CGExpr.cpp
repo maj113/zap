@@ -2497,20 +2497,20 @@ LValue CodeGenFunction::EmitPredefinedLValue(const PredefinedExpr *E) {
   assert(SL != nullptr && "No StringLiteral name in PredefinedExpr");
   StringRef FnName = CurFn->getName();
   FnName.consume_front("\01");
-  StringRef NameItems[] = {
-      PredefinedExpr::getIdentKindName(E->getIdentKind()), FnName};
-  std::string GVName = llvm::join(NameItems, NameItems + 2, ".");
+  SmallString<128> GVName;
+  (PredefinedExpr::getIdentKindName(E->getIdentKind()) + "." + FnName)
+      .toVector(GVName);
   if (auto *BD = dyn_cast_or_null<BlockDecl>(CurCodeDecl)) {
-    std::string Name = std::string(SL->getString());
+    SmallString<64> Name(SL->getString());
     if (!Name.empty()) {
       unsigned Discriminator =
           CGM.getCXXABI().getMangleContext().getBlockId(BD, true);
       if (Discriminator)
-        Name += "_" + Twine(Discriminator + 1).str();
+        (Twine("_") + Twine(Discriminator + 1)).toVector(Name);
       auto C = CGM.GetAddrOfConstantCString(Name, GVName);
       return MakeAddrLValue(C, E->getType(), AlignmentSource::Decl);
     } else {
-      auto C = CGM.GetAddrOfConstantCString(std::string(FnName), GVName);
+      auto C = CGM.GetAddrOfConstantCString(FnName, GVName);
       return MakeAddrLValue(C, E->getType(), AlignmentSource::Decl);
     }
   }
