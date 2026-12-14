@@ -13,7 +13,6 @@
 #include "X86InstrFoldTables.h"
 #include "X86InstrInfo.h"
 #include "llvm/ADT/STLExtras.h"
-#include <atomic>
 #include <vector>
 
 using namespace llvm;
@@ -99,8 +98,8 @@ lookupFoldTableImpl(ArrayRef<X86FoldTableEntry> Table, unsigned RegOp) {
          #TABLE " is not unique");
 
   // Make sure the tables are sorted.
-  static std::atomic<bool> FoldTablesChecked(false);
-  if (!FoldTablesChecked.load(std::memory_order_relaxed)) {
+  static bool FoldTablesChecked = false;
+  if (!__atomic_load_n(&FoldTablesChecked, __ATOMIC_RELAXED)) {
     CHECK_SORTED_UNIQUE(Table2Addr)
     CHECK_SORTED_UNIQUE(Table0)
     CHECK_SORTED_UNIQUE(Table1)
@@ -114,7 +113,7 @@ lookupFoldTableImpl(ArrayRef<X86FoldTableEntry> Table, unsigned RegOp) {
     CHECK_SORTED_UNIQUE(BroadcastSizeTable2)
     CHECK_SORTED_UNIQUE(BroadcastSizeTable3)
     CHECK_SORTED_UNIQUE(MemUnfoldTable)
-    FoldTablesChecked.store(true, std::memory_order_relaxed);
+    __atomic_store_n(&FoldTablesChecked, true, __ATOMIC_RELAXED);
   }
 #endif
 

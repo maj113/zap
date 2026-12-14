@@ -402,10 +402,9 @@ public:
   void SelectPostStoreLane(SDNode *N, unsigned NumVecs, unsigned Opc);
   void SelectPredicatedStore(SDNode *N, unsigned NumVecs, unsigned Scale,
                              unsigned Opc_rr, unsigned Opc_ri);
-  std::tuple<unsigned, SDValue, SDValue>
-  findAddrModeSVELoadStore(SDNode *N, unsigned Opc_rr, unsigned Opc_ri,
-                           const SDValue &OldBase, const SDValue &OldOffset,
-                           unsigned Scale);
+  unsigned findAddrModeSVELoadStore(SDNode *N, unsigned Opc_rr, unsigned Opc_ri,
+                                    SDValue &Base, SDValue &Offset,
+                                    unsigned Scale);
 
   bool tryBitfieldExtractOp(SDNode *N);
   bool tryBitfieldInsertOp(SDNode *N);
@@ -1761,8 +1760,9 @@ void AArch64DAGToDAGISel::SelectTable(SDNode *N, unsigned NumVecs, unsigned Opc,
   ReplaceNode(N, CurDAG->getMachineNode(Opc, dl, VT, Ops));
 }
 
-static std::tuple<SDValue, SDValue>
-extractPtrauthBlendDiscriminators(SDValue Disc, SelectionDAG *DAG) {
+static void extractPtrauthBlendDiscriminators(SDValue Disc, SelectionDAG *DAG,
+                                              SDValue &ConstDiscOut,
+                                              SDValue &AddrDiscOut) {
   SDLoc DL(Disc);
   SDValue AddrDisc;
   SDValue ConstDisc;
@@ -1782,16 +1782,19 @@ extractPtrauthBlendDiscriminators(SDValue Disc, SelectionDAG *DAG) {
   // discriminator value) isn't a 16-bit constant, bail out, and let the
   // discriminator be computed separately.
   auto *ConstDiscN = dyn_cast<ConstantSDNode>(ConstDisc);
-  if (!ConstDiscN || !isUInt<16>(ConstDiscN->getZExtValue()))
-    return std::make_tuple(DAG->getTargetConstant(0, DL, MVT::i64), Disc);
+  if (!ConstDiscN || !isUInt<16>(ConstDiscN->getZExtValue())) {
+    ConstDiscOut = DAG->getTargetConstant(0, DL, MVT::i64);
+    AddrDiscOut = Disc;
+    return;
+  }
 
   // If there's no address discriminator, use XZR directly.
   if (!AddrDisc)
     AddrDisc = DAG->getRegister(AArch64::XZR, MVT::i64);
 
-  return std::make_tuple(
-      DAG->getTargetConstant(ConstDiscN->getZExtValue(), DL, MVT::i64),
-      AddrDisc);
+  ConstDiscOut =
+      DAG->getTargetConstant(ConstDiscN->getZExtValue(), DL, MVT::i64);
+  AddrDiscOut = AddrDisc;
 }
 
 void AArch64DAGToDAGISel::SelectPtrauthAuth(SDNode *N) {
@@ -1805,8 +1808,7 @@ void AArch64DAGToDAGISel::SelectPtrauthAuth(SDNode *N) {
   AUTKey = CurDAG->getTargetConstant(AUTKeyC, DL, MVT::i64);
 
   SDValue AUTAddrDisc, AUTConstDisc;
-  std::tie(AUTConstDisc, AUTAddrDisc) =
-      extractPtrauthBlendDiscriminators(AUTDisc, CurDAG);
+  extractPtrauthBlendDiscriminators(AUTDisc, CurDAG, AUTConstDisc, AUTAddrDisc);
 
   if (!Subtarget->isX16X17Safer()) {
     SmallVector<SDValue, 5> Ops = {Val, AUTKey, AUTConstDisc, AUTAddrDisc};
@@ -1846,12 +1848,10 @@ void AArch64DAGToDAGISel::SelectPtrauthResign(SDNode *N) {
   PACKey = CurDAG->getTargetConstant(PACKeyC, DL, MVT::i64);
 
   SDValue AUTAddrDisc, AUTConstDisc;
-  std::tie(AUTConstDisc, AUTAddrDisc) =
-      extractPtrauthBlendDiscriminators(AUTDisc, CurDAG);
+  extractPtrauthBlendDiscriminators(AUTDisc, CurDAG, AUTConstDisc, AUTAddrDisc);
 
   SDValue PACAddrDisc, PACConstDisc;
-  std::tie(PACConstDisc, PACAddrDisc) =
-      extractPtrauthBlendDiscriminators(PACDisc, CurDAG);
+  extractPtrauthBlendDiscriminators(PACDisc, CurDAG, PACConstDisc, PACAddrDisc);
 
   SDValue X16Copy = CurDAG->getCopyToReg(CurDAG->getEntryNode(), DL,
                                          AArch64::X16, Val, SDValue());
@@ -1891,8 +1891,7 @@ void AArch64DAGToDAGISel::SelectPtrauthResignWithPC(SDNode *N) {
   PACKey = CurDAG->getTargetConstant(PACKeyC, DL, MVT::i64);
 
   SDValue PACAddrDisc, PACConstDisc;
-  std::tie(PACConstDisc, PACAddrDisc) =
-      extractPtrauthBlendDiscriminators(PACDisc, CurDAG);
+  extractPtrauthBlendDiscriminators(PACDisc, CurDAG, PACConstDisc, PACAddrDisc);
 
   SDValue X17Copy = CurDAG->getCopyToReg(CurDAG->getEntryNode(), DL,
                                          AArch64::X17, Val, SDValue());
@@ -2114,28 +2113,24 @@ void AArch64DAGToDAGISel::SelectPostLoad(SDNode *N, unsigned NumVecs,
   CurDAG->RemoveDeadNode(N);
 }
 
-/// Optimize \param OldBase and \param OldOffset selecting the best addressing
-/// mode. Returns a tuple consisting of an Opcode, an SDValue representing the
-/// new Base and an SDValue representing the new offset.
-std::tuple<unsigned, SDValue, SDValue>
+/// Optimize \p Base and \p Offset, selecting the best addressing mode. Returns
+/// the opcode, and replaces Base and Offset with the new base and offset.
+unsigned
 AArch64DAGToDAGISel::findAddrModeSVELoadStore(SDNode *N, unsigned Opc_rr,
-                                              unsigned Opc_ri,
-                                              const SDValue &OldBase,
-                                              const SDValue &OldOffset,
-                                              unsigned Scale) {
-  SDValue NewBase = OldBase;
-  SDValue NewOffset = OldOffset;
+                                              unsigned Opc_ri, SDValue &Base,
+                                              SDValue &Offset, unsigned Scale) {
+  const SDValue OldBase = Base;
   // Detect a possible Reg+Imm addressing mode.
-  const bool IsRegImm = SelectAddrModeIndexedSVE</*Min=*/-8, /*Max=*/7>(
-      N, OldBase, NewBase, NewOffset);
+  const bool IsRegImm =
+      SelectAddrModeIndexedSVE</*Min=*/-8, /*Max=*/7>(N, OldBase, Base, Offset);
 
   // Detect a possible reg+reg addressing mode, but only if we haven't already
   // detected a Reg+Imm one.
   const bool IsRegReg =
-      !IsRegImm && SelectSVERegRegAddrMode(OldBase, Scale, NewBase, NewOffset);
+      !IsRegImm && SelectSVERegRegAddrMode(OldBase, Scale, Base, Offset);
 
   // Select the instruction.
-  return std::make_tuple(IsRegReg ? Opc_rr : Opc_ri, NewBase, NewOffset);
+  return IsRegReg ? Opc_rr : Opc_ri;
 }
 
 enum class SelectTypeKind {
@@ -2284,11 +2279,10 @@ void AArch64DAGToDAGISel::SelectPredicatedLoad(SDNode *N, unsigned NumVecs,
   SDValue Chain = N->getOperand(0);
 
   // Optimize addressing mode.
-  SDValue Base, Offset;
-  unsigned Opc;
-  std::tie(Opc, Base, Offset) = findAddrModeSVELoadStore(
-      N, Opc_rr, Opc_ri, N->getOperand(IsIntr ? 3 : 2),
-      CurDAG->getTargetConstant(0, DL, MVT::i64), Scale);
+  SDValue Base = N->getOperand(IsIntr ? 3 : 2);
+  SDValue Offset = CurDAG->getTargetConstant(0, DL, MVT::i64);
+  unsigned Opc =
+      findAddrModeSVELoadStore(N, Opc_rr, Opc_ri, Base, Offset, Scale);
 
   SDValue Ops[] = {N->getOperand(IsIntr ? 2 : 1), // Predicate
                    Base,                          // Memory operand
@@ -2321,8 +2315,7 @@ void AArch64DAGToDAGISel::SelectContiguousMultiVectorLoad(SDNode *N,
   SDValue PNg = N->getOperand(2);
   SDValue Base = N->getOperand(3);
   SDValue Offset = CurDAG->getTargetConstant(0, DL, MVT::i64);
-  unsigned Opc;
-  std::tie(Opc, Base, Offset) =
+  unsigned Opc =
       findAddrModeSVELoadStore(N, Opc_rr, Opc_ri, Base, Offset, Scale);
 
   SDValue Ops[] = {PNg,            // Predicate-as-counter
@@ -2373,11 +2366,10 @@ void AArch64DAGToDAGISel::SelectPredicatedStore(SDNode *N, unsigned NumVecs,
   SDValue RegSeq = createZTuple(Regs);
 
   // Optimize addressing mode.
-  unsigned Opc;
-  SDValue Offset, Base;
-  std::tie(Opc, Base, Offset) = findAddrModeSVELoadStore(
-      N, Opc_rr, Opc_ri, N->getOperand(NumVecs + 3),
-      CurDAG->getTargetConstant(0, dl, MVT::i64), Scale);
+  SDValue Base = N->getOperand(NumVecs + 3);
+  SDValue Offset = CurDAG->getTargetConstant(0, dl, MVT::i64);
+  unsigned Opc =
+      findAddrModeSVELoadStore(N, Opc_rr, Opc_ri, Base, Offset, Scale);
 
   SDValue Ops[] = {RegSeq, N->getOperand(NumVecs + 2), // predicate
                    Base,                               // address

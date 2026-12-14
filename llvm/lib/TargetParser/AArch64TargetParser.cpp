@@ -224,22 +224,21 @@ void AArch64::PrintSupportedExtensions() {
   }
 }
 
-void
-AArch64::printEnabledExtensions(const std::set<StringRef> &EnabledFeatureNames) {
+void AArch64::printEnabledExtensions(ArrayRef<StringRef> EnabledFeatureNames) {
   outs() << "Extensions enabled for the given AArch64 target\n\n"
          << "    " << left_justify("Architecture Feature(s)", 55)
          << "Description\n";
-  std::vector<ExtensionInfo> EnabledExtensionsInfo;
-  for (const auto &FeatureName : EnabledFeatureNames) {
+  SmallVector<ExtensionInfo, 0> EnabledExtensionsInfo;
+  for (StringRef FeatureName : EnabledFeatureNames) {
     std::string PosFeatureName = '+' + FeatureName.str();
     if (auto ExtInfo = targetFeatureToExtension(PosFeatureName))
       EnabledExtensionsInfo.push_back(*ExtInfo);
   }
 
-  std::sort(EnabledExtensionsInfo.begin(), EnabledExtensionsInfo.end(),
-            [](const ExtensionInfo &Lhs, const ExtensionInfo &Rhs) {
-              return StrTab[Lhs.ArchFeatureName] < StrTab[Rhs.ArchFeatureName];
-            });
+  llvm::sort(EnabledExtensionsInfo,
+             [](const ExtensionInfo &Lhs, const ExtensionInfo &Rhs) {
+               return StrTab[Lhs.ArchFeatureName] < StrTab[Rhs.ArchFeatureName];
+             });
 
   for (const auto &Ext : EnabledExtensionsInfo) {
     // NB: StringTable strings are null-terminated, so the StringRef can be used
@@ -384,8 +383,7 @@ bool AArch64::ExtensionSet::parseModifier(StringRef Modifier,
 }
 
 void AArch64::ExtensionSet::reconstructFromParsedFeatures(
-    const std::vector<std::string> &Features,
-    std::vector<std::string> &NonExtensions) {
+    ArrayRef<std::string> Features, std::vector<std::string> &NonExtensions) {
   assert(Touched.none() && "Bitset already initialized");
   for (auto &F : Features) {
     bool IsNegated = F[0] == '-';

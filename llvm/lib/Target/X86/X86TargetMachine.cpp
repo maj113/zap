@@ -41,7 +41,6 @@
 #include "llvm/Target/TargetOptions.h"
 #include "llvm/TargetParser/Triple.h"
 #include "llvm/Transforms/CFGuard.h"
-#include <atomic>
 #include <memory>
 #include <optional>
 
@@ -190,11 +189,11 @@ struct SubtargetLookup {
 constexpr unsigned NumSubtargetLookups = 4;
 thread_local SubtargetLookup SubtargetLookups[NumSubtargetLookups] = {};
 thread_local unsigned NextSubtargetLookup = 0;
-std::atomic<uint64_t> SubtargetGenerations{0};
+uint64_t SubtargetGenerations = 0;
 } // namespace
 
 uint64_t X86TargetMachine::newSubtargetGeneration() {
-  return ++SubtargetGenerations;
+  return __atomic_add_fetch(&SubtargetGenerations, 1, __ATOMIC_SEQ_CST);
 }
 
 const X86Subtarget *

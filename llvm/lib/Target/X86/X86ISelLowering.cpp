@@ -58,7 +58,6 @@
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Target/TargetOptions.h"
 #include <algorithm>
-#include <list>
 #include <numeric>
 using namespace llvm;
 
@@ -56045,8 +56044,17 @@ SDValue X86TargetLowering::getNegatedExpression(SDValue Op, SelectionDAG &DAG,
       break;
 
     // Because getCheaperNegatedExpression can delete nodes we need a handle to
-    // keep temporary nodes alive.
-    std::list<HandleSDNode> Handles;
+    // keep temporary nodes alive, on the stack.
+    struct NegatedHandles {
+      alignas(HandleSDNode) unsigned char Storage[3][sizeof(HandleSDNode)];
+      unsigned Count = 0;
+
+      ~NegatedHandles() {
+        for (unsigned I = 0; I != Count; ++I)
+          reinterpret_cast<HandleSDNode *>(Storage[I])->~HandleSDNode();
+      }
+      void keep(SDValue V) { new (Storage[Count++]) HandleSDNode(V); }
+    } Handles;
 
     // This is always negatible for free but we might be able to remove some
     // extra operand negations as well.
@@ -56055,7 +56063,7 @@ SDValue X86TargetLowering::getNegatedExpression(SDValue Op, SelectionDAG &DAG,
       NewOps[i] = getCheaperNegatedExpression(
           Op.getOperand(i), DAG, LegalOperations, ForCodeSize, Depth + 1);
       if (!!NewOps[i])
-        Handles.emplace_back(NewOps[i]);
+        Handles.keep(NewOps[i]);
     }
 
     bool NegA = !!NewOps[0];

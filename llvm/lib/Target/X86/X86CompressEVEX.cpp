@@ -53,7 +53,6 @@
 #include "llvm/IR/Analysis.h"
 #include "llvm/MC/MCInstrDesc.h"
 #include "llvm/Pass.h"
-#include <atomic>
 #include <cassert>
 #include <cstdint>
 
@@ -737,11 +736,11 @@ static bool CompressEVEXImpl(MachineInstr &MI, MachineBasicBlock &MBB,
 static bool runOnMF(MachineFunction &MF) {
 #ifndef NDEBUG
   // Make sure the tables are sorted.
-  static std::atomic<bool> TableChecked(false);
-  if (!TableChecked.load(std::memory_order_relaxed)) {
+  static bool TableChecked = false;
+  if (!__atomic_load_n(&TableChecked, __ATOMIC_RELAXED)) {
     assert(llvm::is_sorted(X86CompressEVEXTable) &&
            "X86CompressEVEXTable is not sorted!");
-    TableChecked.store(true, std::memory_order_relaxed);
+    __atomic_store_n(&TableChecked, true, __ATOMIC_RELAXED);
   }
 #endif
   const X86Subtarget &ST = MF.getSubtarget<X86Subtarget>();
