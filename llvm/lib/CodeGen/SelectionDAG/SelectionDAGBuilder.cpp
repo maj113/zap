@@ -1094,7 +1094,7 @@ void SelectionDAGBuilder::init(BatchAAResults *aa, AssumptionCache *ac,
   Context = DAG.getContext();
   LPadToCallSiteMap.clear();
   this->TTI = &TTI;
-  SL->init(DAG.getTargetLoweringInfo(), TM, DAG.getDataLayout());
+  SL.init(DAG.getTargetLoweringInfo(), TM, DAG.getDataLayout());
   AssignmentTrackingEnabled = isAssignmentTrackingEnabled(
       *DAG.getMachineFunction().getFunction().getParent());
   CanDescribeGlobalAddressInLocationList =
@@ -2487,7 +2487,7 @@ SelectionDAGBuilder::EmitBranchForMergedCondition(const Value *Cond,
 
       CaseBlock CB(Condition, BOp->getOperand(0), BOp->getOperand(1), nullptr,
                    TBB, FBB, CurBB, getCurSDLoc(), TProb, FProb);
-      SL->SwitchCases.push_back(CB);
+      SL.SwitchCases.push_back(CB);
       return;
     }
   }
@@ -2496,7 +2496,7 @@ SelectionDAGBuilder::EmitBranchForMergedCondition(const Value *Cond,
   ISD::CondCode Opc = InvertCond ? ISD::SETNE : ISD::SETEQ;
   CaseBlock CB(Opc, Cond, ConstantInt::getTrue(*DAG.getContext()),
                nullptr, TBB, FBB, CurBB, getCurSDLoc(), TProb, FProb);
-  SL->SwitchCases.push_back(CB);
+  SL.SwitchCases.push_back(CB);
 }
 
 // Collect dependencies on V recursively. This is used for the cost analysis in
@@ -2864,27 +2864,27 @@ void SelectionDAGBuilder::visitCondBr(const CondBrInst &I) {
       // If the compares in later blocks need to use values not currently
       // exported from this block, export them now.  This block should always
       // be the first entry.
-      assert(SL->SwitchCases[0].ThisBB == BrMBB && "Unexpected lowering!");
+      assert(SL.SwitchCases[0].ThisBB == BrMBB && "Unexpected lowering!");
 
       // Allow some cases to be rejected.
-      if (ShouldEmitAsBranches(SL->SwitchCases)) {
-        for (unsigned i = 1, e = SL->SwitchCases.size(); i != e; ++i) {
-          ExportFromCurrentBlock(SL->SwitchCases[i].CmpLHS);
-          ExportFromCurrentBlock(SL->SwitchCases[i].CmpRHS);
+      if (ShouldEmitAsBranches(SL.SwitchCases)) {
+        for (unsigned i = 1, e = SL.SwitchCases.size(); i != e; ++i) {
+          ExportFromCurrentBlock(SL.SwitchCases[i].CmpLHS);
+          ExportFromCurrentBlock(SL.SwitchCases[i].CmpRHS);
         }
 
         // Emit the branch for this block.
-        visitSwitchCase(SL->SwitchCases[0], BrMBB);
-        SL->SwitchCases.erase(SL->SwitchCases.begin());
+        visitSwitchCase(SL.SwitchCases[0], BrMBB);
+        SL.SwitchCases.erase(SL.SwitchCases.begin());
         return;
       }
 
       // Okay, we decided not to do this, remove any inserted MBB's and clear
       // SwitchCases.
-      for (unsigned i = 1, e = SL->SwitchCases.size(); i != e; ++i)
-        FuncInfo.MF->erase(SL->SwitchCases[i].ThisBB);
+      for (unsigned i = 1, e = SL.SwitchCases.size(); i != e; ++i)
+        FuncInfo.MF->erase(SL.SwitchCases[i].ThisBB);
 
-      SL->SwitchCases.clear();
+      SL.SwitchCases.clear();
     }
   }
 
@@ -3625,12 +3625,12 @@ void SelectionDAGBuilder::visitLandingPad(const LandingPadInst &LP) {
 void SelectionDAGBuilder::UpdateSplitBlock(MachineBasicBlock *First,
                                            MachineBasicBlock *Last) {
   // Update JTCases.
-  for (JumpTableBlock &JTB : SL->JTCases)
+  for (JumpTableBlock &JTB : SL.JTCases)
     if (JTB.first.HeaderBB == First)
       JTB.first.HeaderBB = Last;
 
   // Update BitTestCases.
-  for (BitTestBlock &BTB : SL->BitTestCases)
+  for (BitTestBlock &BTB : SL.BitTestCases)
     if (BTB.Parent == First)
       BTB.Parent = Last;
 }
@@ -11632,8 +11632,8 @@ void SelectionDAGBuilder::lowerWorkItem(SwitchWorkListItem W, Value *Cond,
     switch (I->Kind) {
       case CC_JumpTable: {
         // FIXME: Optimize away range check based on pivot comparisons.
-        JumpTableHeader *JTH = &SL->JTCases[I->JTCasesIndex].first;
-        SwitchCG::JumpTable *JT = &SL->JTCases[I->JTCasesIndex].second;
+        JumpTableHeader *JTH = &SL.JTCases[I->JTCasesIndex].first;
+        SwitchCG::JumpTable *JT = &SL.JTCases[I->JTCasesIndex].second;
 
         // The jump block hasn't been inserted yet; insert it here.
         MachineBasicBlock *JumpMBB = JT->MBB;
@@ -11699,7 +11699,7 @@ void SelectionDAGBuilder::lowerWorkItem(SwitchWorkListItem W, Value *Cond,
       }
       case CC_BitTests: {
         // FIXME: Optimize away range check based on pivot comparisons.
-        BitTestBlock *BTB = &SL->BitTestCases[I->BTCasesIndex];
+        BitTestBlock *BTB = &SL.BitTestCases[I->BTCasesIndex];
 
         // The bit test blocks haven't been inserted yet; insert them here.
         for (BitTestCase &BTC : BTB->Cases)
@@ -11756,7 +11756,7 @@ void SelectionDAGBuilder::lowerWorkItem(SwitchWorkListItem W, Value *Cond,
         if (CurMBB == SwitchMBB)
           visitSwitchCase(CB, SwitchMBB);
         else
-          SL->SwitchCases.push_back(CB);
+          SL.SwitchCases.push_back(CB);
 
         break;
       }
@@ -11774,7 +11774,7 @@ void SelectionDAGBuilder::splitWorkItem(SwitchWorkList &WorkList,
   assert(W.LastCluster - W.FirstCluster + 1 >= 2 && "Too small to split!");
 
   auto [LastLeft, FirstRight, LeftProb, RightProb] =
-      SL->computeSplitWorkItemInfo(W);
+      SL.computeSplitWorkItemInfo(W);
 
   // Use the first element on the right as pivot since we will make less-than
   // comparisons against it.
@@ -11831,7 +11831,7 @@ void SelectionDAGBuilder::splitWorkItem(SwitchWorkList &WorkList,
   if (W.MBB == SwitchMBB)
     visitSwitchCase(CB, SwitchMBB);
   else
-    SL->SwitchCases.push_back(CB);
+    SL.SwitchCases.push_back(CB);
 }
 
 // Scale CaseProb after peeling a case with the probablity of PeeledCaseProb
@@ -11943,9 +11943,9 @@ void SelectionDAGBuilder::visitSwitch(const SwitchInst &SI) {
     return;
   }
 
-  SL->findJumpTables(Clusters, &SI, getCurSDLoc(), DefaultMBB, DAG.getPSI(),
+  SL.findJumpTables(Clusters, &SI, getCurSDLoc(), DefaultMBB, DAG.getPSI(),
                      DAG.getBFI());
-  SL->findBitTestClusters(Clusters, &SI);
+  SL.findBitTestClusters(Clusters, &SI);
 
   LLVM_DEBUG({
     dbgs() << "Case clusters: ";

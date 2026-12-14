@@ -203,7 +203,7 @@ void FunctionLoweringInfo::set(const Function &fn, MachineFunction &mf,
         if (Call->isInlineAsm()) {
           Register SP = TLI->getStackPointerRegisterToSaveRestore();
           const TargetRegisterInfo *TRI = MF->getSubtarget().getRegisterInfo();
-          std::vector<TargetLowering::AsmOperandInfo> Ops =
+          TargetLowering::AsmOperandInfoVector Ops =
               TLI->ParseConstraints(Fn->getDataLayout(), TRI,
                                     *Call);
           for (TargetLowering::AsmOperandInfo &Op : Ops) {

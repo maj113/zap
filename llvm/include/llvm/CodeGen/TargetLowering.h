@@ -5018,7 +5018,7 @@ public:
     LLVM_ABI unsigned getMatchedOperand() const;
   };
 
-  using AsmOperandInfoVector = std::vector<AsmOperandInfo>;
+  using AsmOperandInfoVector = SmallVector<AsmOperandInfo, 0>;
 
   /// Split up the constraint string from the inline assembly value into the
   /// specific constraints and their prefixes, and also tie in the associated
