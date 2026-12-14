@@ -891,7 +891,7 @@ static void StoreAnyExprIntoOneUnit(CodeGenFunction &CGF, const Expr *Init,
   case TEK_Aggregate: {
     AggValueSlot Slot = AggValueSlot::forAddr(
         NewPtr, AllocType.getQualifiers(), AggValueSlot::IsDestructed,
-        AggValueSlot::DoesNotNeedGCBarriers, AggValueSlot::IsNotAliased,
+        AggValueSlot::IsNotAliased,
         MayOverlap, AggValueSlot::IsNotZeroed);
     CGF.EmitAggExpr(Init, Slot);
     return;
@@ -971,7 +971,7 @@ void CodeGenFunction::EmitNewArrayInitializer(
       // check for that earlier.
       AggValueSlot Slot = AggValueSlot::forAddr(
           CurPtr, ElementType.getQualifiers(), AggValueSlot::IsDestructed,
-          AggValueSlot::DoesNotNeedGCBarriers, AggValueSlot::IsNotAliased,
+          AggValueSlot::IsNotAliased,
           AggValueSlot::DoesNotOverlap, AggValueSlot::IsNotZeroed);
       EmitAggExpr(ILE ? ILE->getInit(0) : Init, Slot);
 

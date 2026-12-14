@@ -1764,7 +1764,6 @@ void CodeGenFunction::EmitAutoVarInit(const AutoVarEmission &emission) {
       }
     }
     LValue lv = MakeAddrLValue(Loc, type);
-    lv.setNonGC(true);
     return EmitExprAsInit(Init, &D, lv, capturedByInit);
   }
 
@@ -1773,7 +1772,6 @@ void CodeGenFunction::EmitAutoVarInit(const AutoVarEmission &emission) {
   if (!emission.ConstantAggregateInitializer) {
     // For simple scalar/complex initialization, store the value directly.
     LValue lv = MakeAddrLValue(Loc, type);
-    lv.setNonGC(true);
     return EmitStoreThroughLValue(RValue::get(constant), lv, true);
   }
 
@@ -1834,7 +1832,6 @@ void CodeGenFunction::EmitExprAsInit(const Expr *init, const ValueDecl *D,
       // TODO: how can we delay here if D is captured by its initializer?
       EmitAggExpr(init,
                   AggValueSlot::forLValue(lvalue, AggValueSlot::IsDestructed,
-                                          AggValueSlot::DoesNotNeedGCBarriers,
                                           AggValueSlot::IsNotAliased, Overlap));
     }
     return;

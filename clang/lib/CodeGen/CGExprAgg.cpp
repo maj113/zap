@@ -284,7 +284,7 @@ void AggExprEmitter::withReturnValueSlot(
                                 ->stripPointerCasts()
                                 ->getType()
                                 ->getPointerAddressSpace() != SRetAS;
-  bool UseTemp = Dest.isPotentiallyAliased() || Dest.requiresGCollection() ||
+  bool UseTemp = Dest.isPotentiallyAliased() ||
                  (RequiresDestruction && Dest.isIgnored()) || DestASMismatch;
 
   Address RetAddr = Address::invalid();
@@ -376,7 +376,7 @@ void AggExprEmitter::EmitFinalDestCopy(
   }
 
   AggValueSlot srcAgg = AggValueSlot::forLValue(
-      src, AggValueSlot::IsDestructed, AggValueSlot::DoesNotNeedGCBarriers,
+      src, AggValueSlot::IsDestructed,
       AggValueSlot::IsAliased, AggValueSlot::MayOverlap);
   EmitCopy(type, Dest, srcAgg);
 }
@@ -803,7 +803,7 @@ void AggExprEmitter::VisitCastExpr(CastExpr *E) {
             CGF.Builder.CreateStructGEP(valueDest.getAddress(), 0);
         valueDest = AggValueSlot::forAddr(
             valueAddr, valueDest.getQualifiers(),
-            valueDest.isExternallyDestructed(), valueDest.requiresGCollection(),
+            valueDest.isExternallyDestructed(),
             valueDest.isPotentiallyAliased(), AggValueSlot::DoesNotOverlap,
             AggValueSlot::IsZeroed);
       }
@@ -1123,7 +1123,6 @@ void AggExprEmitter::VisitBinAssign(const BinaryOperator *E) {
 
     EmitCopy(E->getLHS()->getType(),
              AggValueSlot::forLValue(LHS, AggValueSlot::IsDestructed,
-                                     AggValueSlot::DoesNotNeedGCBarriers,
                                      AggValueSlot::IsAliased,
                                      AggValueSlot::MayOverlap),
              Dest);
@@ -1144,7 +1143,7 @@ void AggExprEmitter::VisitBinAssign(const BinaryOperator *E) {
 
   // Codegen the RHS so that it stores directly into the LHS.
   AggValueSlot LHSSlot = AggValueSlot::forLValue(
-      LHS, AggValueSlot::IsDestructed, AggValueSlot::DoesNotNeedGCBarriers,
+      LHS, AggValueSlot::IsDestructed,
       AggValueSlot::IsAliased, AggValueSlot::MayOverlap);
   // A non-volatile aggregate destination might have volatile member.
   if (!LHSSlot.isVolatile() && CGF.hasVolatileMember(E->getLHS()->getType()))
@@ -1556,7 +1555,7 @@ void AggExprEmitter::VisitCXXParenListOrInitListExpr(
           /*isBaseVirtual*/ false);
       AggValueSlot AggSlot = AggValueSlot::forAddr(
           V, Qualifiers(), AggValueSlot::IsDestructed,
-          AggValueSlot::DoesNotNeedGCBarriers, AggValueSlot::IsNotAliased,
+          AggValueSlot::IsNotAliased,
           CGF.getOverlapForBaseInit(CXXRD, BaseRD, Base.isVirtual()));
       CGF.EmitAggExpr(InitExprs[curInitIndex++], AggSlot);
 
@@ -1638,8 +1637,6 @@ void AggExprEmitter::VisitCXXParenListOrInitListExpr(
                         Layout.getFieldOffset(field->getFieldIndex()), field);
 
     LValue LV = CGF.EmitLValueForFieldInitialization(DestLV, field);
-    // We never generate write-barries for initialized fields.
-    LV.setNonGC(true);
 
     if (curInitIndex < NumInitElements) {
       // Store the initializer into the field.
@@ -1781,7 +1778,7 @@ void AggExprEmitter::VisitArrayInitLoopExpr(const ArrayInitLoopExpr *E,
       // If the subexpression is an ArrayInitLoopExpr, share its cleanup.
       auto elementSlot = AggValueSlot::forLValue(
           elementLV, AggValueSlot::IsDestructed,
-          AggValueSlot::DoesNotNeedGCBarriers, AggValueSlot::IsNotAliased,
+          AggValueSlot::IsNotAliased,
           AggValueSlot::DoesNotOverlap);
       AggExprEmitter(CGF, elementSlot, false)
           .VisitArrayInitLoopExpr(InnerLoop, outerBegin);
@@ -1946,7 +1943,6 @@ LValue CodeGenFunction::EmitAggExprToLValue(const Expr *E) {
   Address Temp = CreateMemTempWithoutCast(E->getType());
   LValue LV = MakeAddrLValue(Temp, E->getType());
   EmitAggExpr(E, AggValueSlot::forLValue(LV, AggValueSlot::IsNotDestructed,
-                                         AggValueSlot::DoesNotNeedGCBarriers,
                                          AggValueSlot::IsNotAliased,
                                          AggValueSlot::DoesNotOverlap));
   return LV;

@@ -132,11 +132,6 @@ public:
   }
 };
 
-/// Does an ARC strong l-value have precise lifetime?
-enum ARCPreciseLifetime_t {
-  ARCImpreciseLifetime, ARCPreciseLifetime
-};
-
 /// The source of the alignment of an l-value; an expression of
 /// confidence in the alignment actually matching the estimate.
 enum class AlignmentSource {
@@ -211,34 +206,12 @@ class LValue {
   // 'const' is unused here
   Qualifiers Quals;
 
-  // objective-c's ivar
-  bool Ivar:1;
-
-  // objective-c's ivar is an array
-  bool ObjIsArray:1;
-
-  // LValue is non-gc'able for any reason, including being a parameter or local
-  // variable.
-  bool NonGC: 1;
-
-  // Lvalue is a global reference of an objective-c object
-  bool GlobalObjCRef : 1;
-
-  // Lvalue is a thread local reference
-  bool ThreadLocalRef : 1;
-
-  // Lvalue has ARC imprecise lifetime.  We store this inverted to try
-  // to make the default bitfield pattern all-zeroes.
-  bool ImpreciseLifetime : 1;
-
   // This flag shows if a nontemporal load/stores should be used when accessing
   // this lvalue.
   bool Nontemporal : 1;
 
   LValueBaseInfo BaseInfo;
   TBAAAccessInfo TBAAInfo;
-
-  Expr *BaseIvarExp;
 
 private:
   void Initialize(QualType Type, Qualifiers Quals, Address Addr,
@@ -257,12 +230,7 @@ private:
     this->BaseInfo = BaseInfo;
     this->TBAAInfo = TBAAInfo;
 
-    // Initialize Objective-C flags.
-    this->Ivar = this->ObjIsArray = this->NonGC = this->GlobalObjCRef = false;
-    this->ImpreciseLifetime = false;
     this->Nontemporal = false;
-    this->ThreadLocalRef = false;
-    this->BaseIvarExp = nullptr;
   }
 
   void initializeSimpleLValue(Address Addr, QualType Type,
@@ -291,47 +259,13 @@ public:
 
   QualType getType() const { return Type; }
 
-  Qualifiers::ObjCLifetime getObjCLifetime() const {
-    return Quals.getObjCLifetime();
-  }
-
-  bool isObjCIvar() const { return Ivar; }
-  void setObjCIvar(bool Value) { Ivar = Value; }
-
-  bool isObjCArray() const { return ObjIsArray; }
-  void setObjCArray(bool Value) { ObjIsArray = Value; }
-
-  bool isNonGC () const { return NonGC; }
-  void setNonGC(bool Value) { NonGC = Value; }
-
-  bool isGlobalObjCRef() const { return GlobalObjCRef; }
-  void setGlobalObjCRef(bool Value) { GlobalObjCRef = Value; }
-
-  bool isThreadLocalRef() const { return ThreadLocalRef; }
-  void setThreadLocalRef(bool Value) { ThreadLocalRef = Value;}
-
-  ARCPreciseLifetime_t isARCPreciseLifetime() const {
-    return ARCPreciseLifetime_t(!ImpreciseLifetime);
-  }
-  void setARCPreciseLifetime(ARCPreciseLifetime_t value) {
-    ImpreciseLifetime = (value == ARCImpreciseLifetime);
-  }
   bool isNontemporal() const { return Nontemporal; }
   void setNontemporal(bool Value) { Nontemporal = Value; }
-
-  bool isObjCWeak() const {
-    return Quals.getObjCGCAttr() == Qualifiers::Weak;
-  }
-  bool isObjCStrong() const {
-    return Quals.getObjCGCAttr() == Qualifiers::Strong;
-  }
 
   bool isVolatile() const {
     return Quals.hasVolatile();
   }
 
-  Expr *getBaseIvarExp() const { return BaseIvarExp; }
-  void setBaseIvarExp(Expr *V) { BaseIvarExp = V; }
 
   TBAAAccessInfo getTBAAInfo() const { return TBAAInfo; }
   void setTBAAInfo(TBAAAccessInfo Info) { TBAAInfo = Info; }
@@ -514,11 +448,6 @@ class AggValueSlot {
   /// the code which constructs it should push the appropriate cleanup.
   bool DestructedFlag : 1;
 
-  /// ObjCGCFlag - This is set to true if writing to the memory in the
-  /// slot might require calling an appropriate Objective-C GC
-  /// barrier.  The exact interaction here is unnecessarily mysterious.
-  bool ObjCGCFlag : 1;
-
   /// ZeroedFlag - This is set to true if the memory in the slot is
   /// known to be zero before the assignment into it.  This means that
   /// zero fields don't need to be set.
@@ -546,24 +475,22 @@ class AggValueSlot {
   bool OverlapFlag : 1;
 
   AggValueSlot(Address Addr, Qualifiers Quals, bool DestructedFlag,
-               bool ObjCGCFlag, bool ZeroedFlag, bool AliasedFlag,
-               bool OverlapFlag)
+               bool ZeroedFlag, bool AliasedFlag, bool OverlapFlag)
       : Addr(Addr), Quals(Quals), DestructedFlag(DestructedFlag),
-        ObjCGCFlag(ObjCGCFlag), ZeroedFlag(ZeroedFlag),
-        AliasedFlag(AliasedFlag), OverlapFlag(OverlapFlag) {}
+        ZeroedFlag(ZeroedFlag), AliasedFlag(AliasedFlag),
+        OverlapFlag(OverlapFlag) {}
 
 public:
   enum IsAliased_t { IsNotAliased, IsAliased };
   enum IsDestructed_t { IsNotDestructed, IsDestructed };
   enum IsZeroed_t { IsNotZeroed, IsZeroed };
   enum Overlap_t { DoesNotOverlap, MayOverlap };
-  enum NeedsGCBarriers_t { DoesNotNeedGCBarriers, NeedsGCBarriers };
 
   /// ignored - Returns an aggregate value slot indicating that the
   /// aggregate value is being ignored.
   static AggValueSlot ignored() {
     return forAddr(Address::invalid(), Qualifiers(), IsNotDestructed,
-                   DoesNotNeedGCBarriers, IsNotAliased, DoesNotOverlap);
+                   IsNotAliased, DoesNotOverlap);
   }
 
   /// forAddr - Make a slot for an aggregate value.
@@ -574,27 +501,24 @@ public:
   ///
   /// \param isDestructed - true if something else is responsible
   ///   for calling destructors on this object
-  /// \param needsGC - true if the slot is potentially located
-  ///   somewhere that ObjC GC calls should be emitted for
   static AggValueSlot forAddr(Address addr,
                               Qualifiers quals,
                               IsDestructed_t isDestructed,
-                              NeedsGCBarriers_t needsGC,
                               IsAliased_t isAliased,
                               Overlap_t mayOverlap,
                               IsZeroed_t isZeroed = IsNotZeroed) {
     if (addr.isValid())
       addr.setKnownNonNull();
-    return AggValueSlot(addr, quals, isDestructed, needsGC, isZeroed, isAliased,
+    return AggValueSlot(addr, quals, isDestructed, isZeroed, isAliased,
                         mayOverlap);
   }
 
   static AggValueSlot
   forLValue(const LValue &LV, IsDestructed_t isDestructed,
-            NeedsGCBarriers_t needsGC, IsAliased_t isAliased,
-            Overlap_t mayOverlap, IsZeroed_t isZeroed = IsNotZeroed) {
-    return forAddr(LV.getAddress(), LV.getQuals(), isDestructed, needsGC,
-                   isAliased, mayOverlap, isZeroed);
+            IsAliased_t isAliased, Overlap_t mayOverlap,
+            IsZeroed_t isZeroed = IsNotZeroed) {
+    return forAddr(LV.getAddress(), LV.getQuals(), isDestructed, isAliased,
+                   mayOverlap, isZeroed);
   }
 
   IsDestructed_t isExternallyDestructed() const {
@@ -615,14 +539,6 @@ public:
       Quals.addVolatile();
     else
       Quals.removeVolatile();
-  }
-
-  Qualifiers::ObjCLifetime getObjCLifetime() const {
-    return Quals.getObjCLifetime();
-  }
-
-  NeedsGCBarriers_t requiresGCollection() const {
-    return NeedsGCBarriers_t(ObjCGCFlag);
   }
 
   llvm::Value *emitRawPointer(CodeGenFunction &CGF) const {
