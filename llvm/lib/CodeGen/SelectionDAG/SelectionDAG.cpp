@@ -6147,11 +6147,7 @@ KnownFPClass SelectionDAG::computeKnownFPClass(SDValue Op,
     break;
   }
   default:
-    if (Opcode >= ISD::BUILTIN_OP_END || Opcode == ISD::INTRINSIC_WO_CHAIN ||
-        Opcode == ISD::INTRINSIC_W_CHAIN || Opcode == ISD::INTRINSIC_VOID) {
-      TLI->computeKnownFPClassForTargetNode(Op, Known, DemandedElts, *this,
-                                            Depth);
-    }
+    // Nothing is known about target nodes: no target describes them.
     break;
   }
 
@@ -6344,11 +6340,10 @@ bool SelectionDAG::isKnownNeverNaN(SDValue Op, const APInt &DemandedElts,
     return isKnownNeverNaN(Op.getOperand(0), DemandedElts, SNaN, Depth + 1);
   }
   default:
+    // No target describes its nodes' NaNs.
     if (Opcode >= ISD::BUILTIN_OP_END || Opcode == ISD::INTRINSIC_WO_CHAIN ||
-        Opcode == ISD::INTRINSIC_W_CHAIN || Opcode == ISD::INTRINSIC_VOID) {
-      return TLI->isKnownNeverNaNForTargetNode(Op, DemandedElts, *this, SNaN,
-                                               Depth);
-    }
+        Opcode == ISD::INTRINSIC_W_CHAIN || Opcode == ISD::INTRINSIC_VOID)
+      return false;
     break;
   }
 
