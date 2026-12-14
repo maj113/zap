@@ -28936,7 +28936,13 @@ bool SLPVectorizerPass::vectorizeStores(
   // stores that we vectorized so that we don't visit the same store twice.
   BoUpSLP::ValueSet VectorizedStores;
   bool Changed = false;
-  SmallVector<std::unique_ptr<StoreChainContext>> AllContexts;
+  // The contexts live in ContextArena; a null entry is a dropped context.
+  BumpPtrAllocator ContextArena;
+  SmallVector<StoreChainContext *> AllContexts;
+  auto DropContext = [](StoreChainContext *&Ctx) {
+    Ctx->~StoreChainContext();
+    Ctx = nullptr;
+  };
   SmallVector<unsigned> RangeSizesByIdx(Stores.size(), 1);
 
   auto ExtendContexts = [&](const RelatedStoreInsts::DistToInstMap &StoreSeq) {
@@ -28989,8 +28995,10 @@ bool SLPVectorizerPass::vectorizeStores(
           SmallVector<StoreChainContext::SizePair> RS = {{Status.StoresIdx, 1},
                                                          {InstIdx, 1}};
           BoUpSLP::ValueList Ops = {Status.FirstStore, Stores[InstIdx]};
-          AllContexts.emplace_back(std::make_unique<StoreChainContext>(
-              *Opts, Ops, RS, RangeSizesByIdx, Status.Stride));
+          AllContexts.push_back(
+              new (ContextArena.Allocate<StoreChainContext>())
+                  StoreChainContext(*Opts, Ops, RS, RangeSizesByIdx,
+                                    Status.Stride));
           Status.AllContextsIdx = AllContexts.size() - 1;
         }
         unsigned Key = GetChainsKey(Status.Stride + Dist);
@@ -29021,14 +29029,13 @@ bool SLPVectorizerPass::vectorizeStores(
       if (CtxPtr->initializeContext(R, *DL, *TTI, Visited))
         GlobalMaxVF = std::max(GlobalMaxVF, CtxPtr->getMaxVF());
       else
-        CtxPtr.reset();
+        DropContext(CtxPtr);
 
     // Prioritize non-strided chains (Stride = 1)
-    llvm::stable_sort(AllContexts,
-                      [](const std::unique_ptr<StoreChainContext> &A,
-                         const std::unique_ptr<StoreChainContext> &B) {
-                        return A && (!B || A->getStride() < B->getStride());
-                      });
+    llvm::stable_sort(AllContexts, [](const StoreChainContext *A,
+                                      const StoreChainContext *B) {
+      return A && (!B || A->getStride() < B->getStride());
+    });
 
     for (unsigned LimitVF = GlobalMaxVF; LimitVF > 0;
          LimitVF = bit_ceil(LimitVF) / 2) {
@@ -29045,7 +29052,7 @@ bool SLPVectorizerPass::vectorizeStores(
                              unsigned MinVF, unsigned &Size) {
                     return vectorizeStoreChain(Chain, R, Idx, MinVF, Size);
                   })) {
-            CtxPtr.reset();
+            DropContext(CtxPtr);
             break;
           }
         }
@@ -29134,6 +29141,9 @@ bool SLPVectorizerPass::vectorizeStores(
     ExtendContexts(StoreSeq.getStores());
 
   ActuallyVectorizeContexts();
+  for (StoreChainContext *Ctx : AllContexts)
+    if (Ctx)
+      Ctx->~StoreChainContext();
 
   // When some stores are still not vectorized, try to lower them together as a
   // single masked store (expand + masked.store).
