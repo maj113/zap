@@ -201,17 +201,6 @@ public:
     return false;
   }
 
-  virtual bool isSafeToSink(MachineInstr &MI, MachineBasicBlock *SuccToSinkTo,
-                            MachineCycleInfo *CI) const {
-    return true;
-  }
-
-  /// For a "cheap" instruction which doesn't enable additional sinking,
-  /// should MachineSink break a critical edge to sink it anyways?
-  virtual bool shouldBreakCriticalEdgeToSink(MachineInstr &MI) const {
-    return false;
-  }
-
 protected:
   /// For instructions with opcodes for which the M_REMATERIALIZABLE flag is
   /// set, this hook lets the target specify whether the instruction is actually
@@ -395,14 +384,6 @@ public:
       const MachineInstr &MI,
       SmallVectorImpl<const MachineMemOperand *> &Accesses) const;
 
-  /// Return true if the specified machine instruction
-  /// is a copy of one stack slot to another and has no other effect.
-  /// Provide the identity of the two frame indices.
-  virtual bool isStackSlotCopy(const MachineInstr &MI, int &DestFrameIndex,
-                               int &SrcFrameIndex) const {
-    return false;
-  }
-
   /// Compute the size in bytes and offset within a stack slot of a spilled
   /// register or subregister.
   ///
@@ -471,27 +452,6 @@ public:
   virtual bool preservesSubRegsOnDef(const MachineInstr &MI,
                                      MCRegister Reg) const {
     return false;
-  }
-
-  /// Return true if the instruction should be sunk by MachineSink.
-  ///
-  /// MachineSink determines on its own whether the instruction is safe to sink;
-  /// this gives the target a hook to override the default behavior with regards
-  /// to which instructions should be sunk.
-  ///
-  /// shouldPostRASink() is used by PostRAMachineSink.
-  virtual bool shouldSink(const MachineInstr &MI) const { return true; }
-  virtual bool shouldPostRASink(const MachineInstr &MI) const { return true; }
-
-  /// Return false if the instruction should not be hoisted by MachineLICM.
-  ///
-  /// MachineLICM determines on its own whether the instruction is safe to
-  /// hoist; this gives the target a hook to extend this assessment and prevent
-  /// an instruction being hoisted from a given loop for target specific
-  /// reasons.
-  virtual bool shouldHoist(const MachineInstr &MI,
-                           const MachineLoop *FromLoop) const {
-    return true;
   }
 
   /// Re-issue the specified 'original' instruction at the
@@ -872,14 +832,6 @@ public:
   /// an unconditional branch to NewDest. This is used by the tail merging pass.
   virtual void ReplaceTailWithBranchTo(MachineBasicBlock::iterator Tail,
                                        MachineBasicBlock *NewDest) const;
-
-  /// Return true if it's legal to split the given basic
-  /// block at the specified instruction (i.e. instruction would be the start
-  /// of a new basic block).
-  virtual bool isLegalToSplitMBBAt(MachineBasicBlock &MBB,
-                                   MachineBasicBlock::iterator MBBI) const {
-    return true;
-  }
 
   /// Describes how the select will be materialized:
   ///   CondCycles        - number of cycles for compare and branch
@@ -1308,9 +1260,6 @@ public:
   getReassociationOpcodes(unsigned Pattern, const MachineInstr &Root,
                           const MachineInstr &Prev) const;
 
-  /// The limit on resource length extension we accept in MachineCombiner Pass.
-  virtual int getExtendResourceLenLimit() const { return 0; }
-
   /// This is an architecture-specific helper function of reassociateOps.
   /// Set special operand attributes for new instructions after reassociation.
   virtual void setSpecialOperandAttr(MachineInstr &OldMI1, MachineInstr &OldMI2,
@@ -1322,10 +1271,6 @@ public:
 
   /// Return a strategy that MachineCombiner must use when creating traces.
   virtual MachineTraceStrategy getMachineCombinerTraceStrategy() const;
-
-  /// Return true if the given SDNode can be copied during scheduling
-  /// even if it has glue.
-  virtual bool canCopyGluedNodeDuringSchedule(SDNode *N) const { return false; }
 
 protected:
   /// Target-dependent implementation for foldMemoryOperand.
@@ -1908,29 +1853,6 @@ public:
     return false;
   }
 
-  /// Return the value to use for the MachineCSE's LookAheadLimit,
-  /// which is a heuristic used for CSE'ing phys reg defs.
-  virtual unsigned getMachineCSELookAheadLimit() const {
-    // The default lookahead is small to prevent unprofitable quadratic
-    // behavior.
-    return 5;
-  }
-
-  /// Return the maximal number of alias checks on memory operands. For
-  /// instructions with more than one memory operands, the alias check on a
-  /// single MachineInstr pair has quadratic overhead and results in
-  /// unacceptable performance in the worst case. The limit here is to clamp
-  /// that maximal checks performed. Usually, that's the product of memory
-  /// operand numbers from that pair of MachineInstr to be checked. For
-  /// instance, with two MachineInstrs with 4 and 5 memory operands
-  /// correspondingly, a total of 20 checks are required. With this limit set to
-  /// 16, their alias check is skipped. We choose to limit the product instead
-  /// of the individual instruction as targets may have special MachineInstrs
-  /// with a considerably high number of memory operands, such as `ldm` in ARM.
-  /// Setting this limit per MachineInstr would result in either too high
-  /// overhead or too rigid restriction.
-  virtual unsigned getMemOperandAACheckLimit() const { return 16; }
-
   /// Return an array that contains the ids of the target indices (used for the
   /// TargetIndex machine operand) and their names.
   ///
@@ -2170,12 +2092,6 @@ public:
   /// not provided.
   virtual unsigned getTailDuplicateSize(CodeGenOptLevel OptLevel) const {
     return OptLevel >= CodeGenOptLevel::Aggressive ? 4 : 2;
-  }
-
-  /// Returns the target-specific default value for tail merging.
-  /// This value will be used if the tail-merge-size argument is not provided.
-  virtual unsigned getTailMergeSize(const MachineFunction &MF) const {
-    return 3;
   }
 
   /// Returns the callee operand from the given \p MI.

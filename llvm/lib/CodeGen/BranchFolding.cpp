@@ -179,7 +179,7 @@ bool BranchFolder::OptimizeFunction(MachineFunction &MF,
   this->MRI = &MRI;
 
   if (MinCommonTailLength == 0)
-    MinCommonTailLength = TII->getTailMergeSize(MF);
+    MinCommonTailLength = 3;
 
   UpdateLiveIns = MRI.tracksLiveness() && TRI->trackLivenessAfterRegAlloc(MF);
   if (!UpdateLiveIns)
@@ -378,9 +378,6 @@ void BranchFolder::replaceTailWithBranchTo(MachineBasicBlock::iterator OldInst,
 MachineBasicBlock *BranchFolder::SplitMBBAt(MachineBasicBlock &CurMBB,
                                             MachineBasicBlock::iterator BBI1,
                                             const BasicBlock *BB) {
-  if (!TII->isLegalToSplitMBBAt(CurMBB, BBI1))
-    return nullptr;
-
   MachineFunction &MF = *CurMBB.getParent();
 
   // Create the fall-through block.

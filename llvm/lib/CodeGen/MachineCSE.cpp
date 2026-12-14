@@ -903,7 +903,8 @@ bool MachineCSEImpl::run(MachineFunction &MF) {
   TII = MF.getSubtarget().getInstrInfo();
   TRI = MF.getSubtarget().getRegisterInfo();
   MRI = &MF.getRegInfo();
-  LookAheadLimit = TII->getMachineCSELookAheadLimit();
+  // Small, to prevent unprofitable quadratic behavior.
+  LookAheadLimit = 5;
   bool ChangedPRE, ChangedCSE;
   ChangedPRE = PerformSimplePRE(DT);
   ChangedCSE = PerformCSE(DT->getRootNode());

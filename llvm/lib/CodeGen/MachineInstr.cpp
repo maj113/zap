@@ -1426,7 +1426,7 @@ bool MachineInstr::mayAlias(BatchAAResults *AA, const MachineInstr &Other,
 
   // Skip if there are too many memory operands.
   auto NumChecks = getNumMemOperands() * Other.getNumMemOperands();
-  if (NumChecks > TII->getMemOperandAACheckLimit())
+  if (NumChecks > 16)
     return true;
 
   // Check each pair of memory operands from both instructions, which can't
