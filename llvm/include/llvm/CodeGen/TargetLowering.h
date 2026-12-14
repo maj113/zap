@@ -1580,9 +1580,8 @@ public:
     // expand.
     if (!AccVT.isSimple() || !InputVT.isSimple())
       return Expand;
-    PartialReduceActionTypes Key = {Opc, AccVT.getSimpleVT().SimpleTy,
-                                    InputVT.getSimpleVT().SimpleTy};
-    auto It = PartialReduceMLAActions.find(Key);
+    auto It = PartialReduceMLAActions.find(partialReduceActionKey(
+        Opc, AccVT.getSimpleVT().SimpleTy, InputVT.getSimpleVT().SimpleTy));
     return It != PartialReduceMLAActions.end() ? It->second : Expand;
   }
 
@@ -1599,8 +1598,8 @@ public:
   LegalizeAction getVectorInterleaveAction(unsigned Opc, unsigned Factor,
                                            EVT VT) const {
     assert((Opc == ISD::VECTOR_INTERLEAVE || Opc == ISD::VECTOR_DEINTERLEAVE));
-    VectorInterleaveActionKey Key = {Opc, Factor, VT.getSimpleVT().SimpleTy};
-    auto It = VectorInterleaveActions.find(Key);
+    auto It = VectorInterleaveActions.find(
+        vectorInterleaveActionKey(Opc, Factor, VT.getSimpleVT().SimpleTy));
     return It != VectorInterleaveActions.end() ? It->second : Expand;
   }
 
@@ -2541,8 +2540,8 @@ protected:
            Opc == ISD::PARTIAL_REDUCE_SUMLA || Opc == ISD::PARTIAL_REDUCE_FMLA);
     assert(AccVT.isValid() && InputVT.isValid() &&
            "setPartialReduceMLAAction types aren't valid");
-    PartialReduceActionTypes Key = {Opc, AccVT.SimpleTy, InputVT.SimpleTy};
-    PartialReduceMLAActions[Key] = Action;
+    PartialReduceMLAActions[partialReduceActionKey(Opc, AccVT.SimpleTy,
+                                                   InputVT.SimpleTy)] = Action;
   }
   void setPartialReduceMLAAction(ArrayRef<unsigned> Opcodes, MVT AccVT,
                                  MVT InputVT, LegalizeAction Action) {
@@ -2555,8 +2554,8 @@ protected:
   void setVectorInterleaveAction(unsigned Opc, unsigned Factor, MVT VT,
                                  LegalizeAction Action) {
     assert((Opc == ISD::VECTOR_INTERLEAVE || Opc == ISD::VECTOR_DEINTERLEAVE));
-    VectorInterleaveActionKey Key = {Opc, Factor, VT.SimpleTy};
-    VectorInterleaveActions[Key] = Action;
+    VectorInterleaveActions[vectorInterleaveActionKey(Opc, Factor,
+                                                      VT.SimpleTy)] = Action;
   }
 
   void setVectorInterleaveAction(ArrayRef<unsigned> Opcodes,
@@ -3419,18 +3418,28 @@ private:
   /// up the MVT::VALUETYPE_SIZE value to the next multiple of 8.
   uint32_t CondCodeActions[ISD::SETCC_INVALID][(MVT::VALUETYPE_SIZE + 7) / 8];
 
-  using PartialReduceActionTypes =
-      std::tuple<unsigned, MVT::SimpleValueType, MVT::SimpleValueType>;
+  /// (opcode, accumulator type, input type) in one integer. The maps below are
+  /// only looked up, never iterated.
+  static uint64_t partialReduceActionKey(unsigned Opc,
+                                         MVT::SimpleValueType AccVT,
+                                         MVT::SimpleValueType InputVT) {
+    return uint64_t(Opc) << 32 | uint64_t(AccVT) << 16 | InputVT;
+  }
+  /// (opcode, interleave factor, fragment type) in one integer.
+  static uint64_t vectorInterleaveActionKey(unsigned Opc, unsigned Factor,
+                                            MVT::SimpleValueType VT) {
+    assert(Factor <= 0xFFFF && "interleave factor out of range");
+    return uint64_t(Opc) << 32 | uint64_t(Factor) << 16 | VT;
+  }
+
   /// For each partial reduce opcode, result type and input type combination,
   /// keep a LegalizeAction which indicates how instruction selection should
   /// deal with this operation.
-  DenseMap<PartialReduceActionTypes, LegalizeAction> PartialReduceMLAActions;
+  DenseMap<uint64_t, LegalizeAction> PartialReduceMLAActions;
 
-  using VectorInterleaveActionKey =
-      std::tuple<unsigned, unsigned, MVT::SimpleValueType>;
   /// For each vector (de)interleave opcode, interleave factor and fragment
   /// type combination, keep the corresponding LegalizeAction.
-  DenseMap<VectorInterleaveActionKey, LegalizeAction> VectorInterleaveActions;
+  DenseMap<uint64_t, LegalizeAction> VectorInterleaveActions;
 
   ValueTypeActionImpl ValueTypeActions;
 
