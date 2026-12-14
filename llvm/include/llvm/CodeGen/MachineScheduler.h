@@ -111,7 +111,6 @@ class MachineFunction;
 class MachineInstr;
 class MachineLoopInfo;
 class RegisterClassInfo;
-class SchedDFSResult;
 class TargetInstrInfo;
 class TargetPassConfig;
 class TargetRegisterInfo;
@@ -154,9 +153,6 @@ struct MachineSchedPolicy {
   // Disable heuristic that tries to fetch nodes from long dependency chains
   // first.
   bool DisableLatencyHeuristic = false;
-
-  // Compute DFSResult for use in scheduling heuristics.
-  bool ComputeDFSResult = false;
 
   // If enabled, some extra cases of physreg defs will be biased towards user.
   bool BiasPRegsExtra = false;
@@ -230,9 +226,6 @@ public:
   /// schedule the node at the top of the unscheduled region. Otherwise it will
   /// be scheduled at the bottom.
   virtual SUnit *pickNode(bool &IsTopNode) = 0;
-
-  /// Scheduler callback to notify that a new subtree is scheduled.
-  virtual void scheduleTree(unsigned SubtreeID) {}
 
   /// Notify MachineSchedStrategy that ScheduleDAGMI has scheduled an
   /// instruction and updated scheduled/remaining flags in the DAG nodes.
@@ -419,11 +412,6 @@ class LLVM_ABI ScheduleDAGMILive : public ScheduleDAGMI {
 protected:
   RegisterClassInfo *RegClassInfo;
 
-  /// Information about DAG subtrees. If DFSResult is NULL, then SchedulerTrees
-  /// will be empty.
-  SchedDFSResult *DFSResult = nullptr;
-  BitVector ScheduledTrees;
-
   MachineBasicBlock::iterator LiveRegionEnd;
 
   /// Maps vregs to the SUnits of their uses in the current scheduling region.
@@ -460,8 +448,6 @@ public:
         RegClassInfo(C->RegClassInfo), RPTracker(RegPressure),
         TopRPTracker(TopPressure), BotRPTracker(BotPressure) {}
 
-  ~ScheduleDAGMILive() override;
-
   /// Return true if this DAG supports VReg liveness and RegPressure.
   bool hasVRegLiveness() const override { return true; }
 
@@ -489,15 +475,6 @@ public:
   const PressureDiff &getPressureDiff(const SUnit *SU) const {
     return SUPressureDiffs[SU->NodeNum];
   }
-
-  /// Compute a DFSResult after DAG building is complete, and before any
-  /// queue comparisons.
-  void computeDFSResult();
-
-  /// Return a non-null DFS result if the scheduling strategy initialized it.
-  const SchedDFSResult *getDFSResult() const { return DFSResult; }
-
-  BitVector &getScheduledTrees() { return ScheduledTrees; }
 
   /// Implement the ScheduleDAGInstrs interface for handling the next scheduling
   /// region. This covers all instructions in a block, while schedule() may only
@@ -1146,10 +1123,6 @@ public:
   SUnit *pickNode(bool &IsTopNode) override;
 
   SUnit *pickNodeBidirectional(bool &IsTopNode);
-
-  void scheduleTree(unsigned SubtreeID) override {
-    llvm_unreachable("PostRA scheduler does not support subtree analysis.");
-  }
 
   void schedNode(SUnit *SU, bool IsTopNode) override;
 

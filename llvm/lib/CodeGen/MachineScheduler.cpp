@@ -36,7 +36,6 @@
 #include "llvm/CodeGen/ScheduleDAG.h"
 #include "llvm/CodeGen/ScheduleDAGInstrs.h"
 #include "llvm/CodeGen/ScheduleDAGMutation.h"
-#include "llvm/CodeGen/ScheduleDFS.h"
 #include "llvm/CodeGen/ScheduleHazardRecognizer.h"
 #include "llvm/CodeGen/SlotIndexes.h"
 #include "llvm/CodeGen/TargetFrameLowering.h"
@@ -91,9 +90,6 @@ static constexpr unsigned ReadyListLimit = 256;
 // The fast cluster algorithm loses some fusion opportunities; it runs above
 // the threshold.
 static constexpr unsigned FastClusterThreshold = 1000;
-
-// DAG subtrees must have at least this many nodes.
-static const unsigned MinSubtreeSize = 8;
 
 // Pin the vtables to this file.
 void MachineSchedStrategy::anchor() {}
@@ -795,7 +791,6 @@ void ScheduleDAGMI::schedule() {
   LLVM_DEBUG(dump());
 
   // Initialize the strategy before modifying the DAG.
-  // This may initialize a DFSResult to be used for queue priority.
   SchedImpl->initialize(this);
 
   // Initialize ready queues now that the DAG and priority data are finalized.
@@ -864,7 +859,7 @@ findRootsAndBiasEdges(SmallVectorImpl<SUnit*> &TopRoots,
   for (SUnit &SU : SUnits) {
     assert(!SU.isBoundaryNode() && "Boundary node should not be in SUnits");
 
-    // Order predecessors so DFSResult follows the critical path.
+    // Order predecessors so the critical-path predecessor comes first.
     SU.biasCriticalPath();
 
     // A SUnit is ready to top schedule if it has no predecessors.
@@ -951,10 +946,6 @@ LLVM_DUMP_METHOD void ScheduleDAGMI::dumpSchedule() const {
 // ScheduleDAGMILive - Base class for MachineInstr scheduling with LiveIntervals
 // preservation.
 //===----------------------------------------------------------------------===//
-
-ScheduleDAGMILive::~ScheduleDAGMILive() {
-  delete DFSResult;
-}
 
 void ScheduleDAGMILive::collectVRegUses(SUnit &SU) {
   const MachineInstr &MI = *SU.getInstr();
@@ -1245,7 +1236,6 @@ void ScheduleDAGMILive::schedule() {
   findRootsAndBiasEdges(TopRoots, BotRoots);
 
   // Initialize the strategy before modifying the DAG.
-  // This may initialize a DFSResult to be used for queue priority.
   SchedImpl->initialize(this);
 
   LLVM_DEBUG(dump());
@@ -1265,15 +1255,6 @@ void ScheduleDAGMILive::schedule() {
     assert(!SU->isScheduled && "Node already scheduled");
 
     scheduleMI(SU, IsTopNode);
-
-    if (DFSResult) {
-      unsigned SubtreeID = DFSResult->getSubtreeID(SU);
-      if (!ScheduledTrees.test(SubtreeID)) {
-        ScheduledTrees.set(SubtreeID);
-        DFSResult->scheduleTree(SubtreeID);
-        SchedImpl->scheduleTree(SubtreeID);
-      }
-    }
 
     // Notify the scheduling strategy after updating the DAG.
     SchedImpl->schedNode(SU, IsTopNode);
@@ -1314,16 +1295,6 @@ void ScheduleDAGMILive::buildDAGWithRegPressure() {
 
   // Initialize top/bottom trackers after computing region pressure.
   initRegPressure();
-}
-
-void ScheduleDAGMILive::computeDFSResult() {
-  if (!DFSResult)
-    DFSResult = new SchedDFSResult(/*BottomU*/true, MinSubtreeSize);
-  DFSResult->clear();
-  ScheduledTrees.clear();
-  DFSResult->resize(SUnits.size());
-  DFSResult->compute(SUnits);
-  ScheduledTrees.resize(DFSResult->getNumSubtrees());
 }
 
 /// Compute the max cyclic critical path through the DAG. The scheduling DAG
@@ -3006,9 +2977,6 @@ void GenericScheduler::initialize(ScheduleDAGMI *dag) {
   DAG = static_cast<ScheduleDAGMILive*>(dag);
   SchedModel = DAG->getSchedModel();
   TRI = DAG->TRI;
-
-  if (RegionPolicy.ComputeDFSResult)
-    DAG->computeDFSResult();
 
   Rem.init(DAG, SchedModel);
   Top.init(DAG, SchedModel, &Rem);
