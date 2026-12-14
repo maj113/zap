@@ -16,12 +16,11 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/StringRef.h"
+#include "llvm/Support/Allocator.h"
 #include "llvm/Option/Option.h"
 #include <cassert>
 #include <iterator>
-#include <map>
 #include <memory>
-#include <optional>
 #include <utility>
 #include <vector>
 
@@ -56,9 +55,14 @@ class Compilation {
   /// own argument translation.
   llvm::opt::DerivedArgList *TranslatedArgs;
 
-  /// The list of actions we've created via MakeAction.  This is not accessible
-  /// to consumers; it's here just to manage ownership.
-  std::vector<std::unique_ptr<Action>> AllActions;
+  /// The actions we've created via MakeAction, in ActionStorage, to destroy
+  /// them. This is not accessible to consumers; it's here just to manage
+  /// ownership.
+  llvm::BumpPtrAllocator ActionStorage;
+  SmallVector<Action *, 0> AllActions;
+
+  /// Destroys the actions MakeAction made.
+  void destroyActions();
 
   /// The list of actions.  This is maintained and modified by consumers, via
   /// getActions().
@@ -68,20 +72,13 @@ class Compilation {
   JobList Jobs;
 
   /// Cache of translated arguments for a particular tool chain and bound
-  /// architecture.
-  struct TCArgsKey final {
-    const ToolChain *TC = nullptr;
+  /// architecture: a compilation has a few.
+  struct TCArgsEntry {
+    const ToolChain *TC;
     StringRef BoundArchitecture;
-
-    TCArgsKey(const ToolChain *TC, StringRef BA)
-        : TC(TC), BoundArchitecture(BA) {}
-
-    bool operator<(const TCArgsKey &K) const {
-      return std::tie(TC, BoundArchitecture) <
-             std::tie(K.TC, K.BoundArchitecture);
-    }
+    llvm::opt::DerivedArgList *Args;
   };
-  std::map<TCArgsKey, llvm::opt::DerivedArgList *> TCArgs;
+  SmallVector<TCArgsEntry, 2> TCArgs;
 
   /// Temporary files which should be removed on exit.
   llvm::opt::ArgStringList TempFiles;
@@ -98,9 +95,9 @@ class Compilation {
   SmallVector<StringRef, 0> Redirects;
 
   /// Callback called after compilation job has been finished.
-  /// Arguments of the callback are the compilation job as an instance of
+  /// Arguments of the callback are the compilation, the job as an instance of
   /// class Command and the exit status of the corresponding child process.
-  std::function<void(const Command &, int)> PostCallback;
+  void (*PostCallback)(const Compilation &, const Command &, int) = nullptr;
 
   /// Whether we're compiling for diagnostic purposes.
   bool ForDiagnostics = false;
@@ -138,8 +135,9 @@ public:
   ///
   /// The new Action is *not* added to the list returned by getActions().
   template <typename T, typename... Args> T *MakeAction(Args &&... Arg) {
-    T *RawPtr = new T(std::forward<Args>(Arg)...);
-    AllActions.push_back(std::unique_ptr<Action>(RawPtr));
+    T *RawPtr =
+        new (ActionStorage.Allocate<T>()) T(std::forward<Args>(Arg)...);
+    AllActions.push_back(RawPtr);
     return RawPtr;
   }
 
@@ -164,10 +162,10 @@ public:
   }
 
   /// Installs a handler that is executed when a compilation job is finished.
-  /// The arguments of the callback specify the compilation job as an instance
-  /// of class Command and the exit status of the child process executed that
-  /// job.
-  void setPostCallback(const std::function<void(const Command &, int)> &CB) {
+  /// The arguments of the callback specify the compilation, the job as an
+  /// instance of class Command and the exit status of the child process
+  /// executed that job.
+  void setPostCallback(void (*CB)(const Compilation &, const Command &, int)) {
     PostCallback = CB;
   }
 

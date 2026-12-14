@@ -60,10 +60,8 @@
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Host.h"
 #include <cstdlib> // ::getenv
-#include <map>
 #include <memory>
 #include <optional>
-#include <set>
 #include <string>
 #include <utility>
 #if LLVM_ON_UNIX
@@ -1449,7 +1447,10 @@ void Driver::setUpResponseFiles(Compilation &C, Command &Cmd) {
     return;
 
   std::string TmpName = GetTemporaryPath("response", "txt");
-  Cmd.setResponseFile(C.addTempFile(C.getArgs().MakeArgString(TmpName)));
+  const char *File = C.addTempFile(C.getArgs().MakeArgString(TmpName));
+  Cmd.setResponseFile(
+      File, C.getArgs().MakeArgString(
+                Twine(Cmd.getResponseFileSupport().ResponseFlag) + File));
 }
 
 int Driver::ExecuteCompilation(
@@ -1850,10 +1851,11 @@ bool Driver::HandleImmediateArgs(Compilation &C) {
   if (C.getArgs().hasArg(options::OPT_print_multi_flags)) {
     Multilib::flags_list ArgFlags = TC.getMultilibFlags(C.getArgs());
     llvm::StringSet<> ExpandedFlags = TC.getMultilibs().expandFlags(ArgFlags);
-    std::set<llvm::StringRef> SortedFlags;
+    SmallVector<StringRef, 0> SortedFlags;
     for (const auto &FlagEntry : ExpandedFlags)
-      SortedFlags.insert(FlagEntry.getKey());
-    for (auto Flag : SortedFlags)
+      SortedFlags.push_back(FlagEntry.getKey());
+    llvm::sort(SortedFlags);
+    for (StringRef Flag : SortedFlags)
       llvm::outs() << Flag << '\n';
     return false;
   }
@@ -2409,6 +2411,69 @@ Action *Driver::ConstructPhaseAction(Compilation &C, const ArgList &Args,
   llvm_unreachable("invalid phase in ConstructPhaseAction");
 }
 
+// Prints a job's process statistics (-fproc-stat-report).
+static void printProcessStatistics(const Compilation &C, const Command &Cmd,
+                                   int) {
+  const Driver &D = C.getDriver();
+  const llvm::sys::ProcessStatistics &ProcStat =
+      Cmd.getProcessStatistics();
+  if (!ProcStat.Valid)
+    return;
+
+  const char *LinkingOutput = nullptr;
+  const Arg *FinalOutput = C.getArgs().getLastArg(options::OPT_o);
+  // BuildJobs ignores -o for a compilation that makes several outputs.
+  if (FinalOutput && llvm::count_if(C.getActions(), [](const Action *A) {
+        return A->getType() != types::TY_Nothing;
+      }) > 1)
+    FinalOutput = nullptr;
+  if (FinalOutput)
+    LinkingOutput = FinalOutput->getValue();
+  else if (!Cmd.getOutputFilenames().empty())
+    LinkingOutput = Cmd.getOutputFilenames().front();
+  else
+    LinkingOutput = D.getDefaultImageName();
+
+  if (D.CCPrintStatReportFilename.empty()) {
+    using namespace llvm;
+    // Human readable output.
+    outs() << sys::path::filename(Cmd.getExecutable()) << ": "
+           << "output=" << LinkingOutput;
+    outs() << ", total="
+           << format("%.3f", ProcStat.TotalTime.count() / 1000.) << " ms"
+           << ", user="
+           << format("%.3f", ProcStat.UserTime.count() / 1000.) << " ms"
+           << ", mem=" << ProcStat.PeakMemory << " Kb\n";
+  } else {
+    // CSV format.
+    std::string Buffer;
+    llvm::raw_string_ostream Out(Buffer);
+    llvm::sys::printArg(Out, llvm::sys::path::filename(Cmd.getExecutable()),
+                        /*Quote*/ true);
+    Out << ',';
+    llvm::sys::printArg(Out, LinkingOutput, true);
+    Out << ',' << ProcStat.TotalTime.count() << ','
+        << ProcStat.UserTime.count() << ',' << ProcStat.PeakMemory
+        << '\n';
+    Out.flush();
+    std::error_code EC;
+    llvm::raw_fd_ostream OS(D.CCPrintStatReportFilename, EC,
+                            llvm::sys::fs::OF_Append |
+                                llvm::sys::fs::OF_Text);
+    if (EC)
+      return;
+    auto L = OS.lock();
+    if (!L) {
+      llvm::errs() << "ERROR: Cannot lock file "
+                   << D.CCPrintStatReportFilename << ": "
+                   << toString(L.takeError()) << "\n";
+      return;
+    }
+    OS << Buffer;
+    OS.flush();
+  }
+}
+
 void Driver::BuildJobs(Compilation &C) const {
   llvm::PrettyStackTraceString CrashInfo("Building compilation jobs");
 
@@ -2439,7 +2504,7 @@ void Driver::BuildJobs(Compilation &C) const {
         ArchNames.insert(A->getValue());
 
   // Set of (Action, canonical ToolChain triple) pairs we've built jobs for.
-  std::map<std::pair<const Action *, std::string>, InputInfoList> CachedResults;
+  JobResults CachedResults;
   for (Action *A : C.getActions()) {
     // If we are linking an image for multiple archs then the linker wants
     // -arch_multiple and -final_output <final image name>. Unfortunately, this
@@ -2470,59 +2535,7 @@ void Driver::BuildJobs(Compilation &C) const {
       J.InProcess = false;
 
   if (CCPrintProcessStats) {
-    C.setPostCallback([=](const Command &Cmd, int Res) {
-      const llvm::sys::ProcessStatistics &ProcStat =
-          Cmd.getProcessStatistics();
-      if (!ProcStat.Valid)
-        return;
-
-      const char *LinkingOutput = nullptr;
-      if (FinalOutput)
-        LinkingOutput = FinalOutput->getValue();
-      else if (!Cmd.getOutputFilenames().empty())
-        LinkingOutput = Cmd.getOutputFilenames().front().c_str();
-      else
-        LinkingOutput = getDefaultImageName();
-
-      if (CCPrintStatReportFilename.empty()) {
-        using namespace llvm;
-        // Human readable output.
-        outs() << sys::path::filename(Cmd.getExecutable()) << ": "
-               << "output=" << LinkingOutput;
-        outs() << ", total="
-               << format("%.3f", ProcStat.TotalTime.count() / 1000.) << " ms"
-               << ", user="
-               << format("%.3f", ProcStat.UserTime.count() / 1000.) << " ms"
-               << ", mem=" << ProcStat.PeakMemory << " Kb\n";
-      } else {
-        // CSV format.
-        std::string Buffer;
-        llvm::raw_string_ostream Out(Buffer);
-        llvm::sys::printArg(Out, llvm::sys::path::filename(Cmd.getExecutable()),
-                            /*Quote*/ true);
-        Out << ',';
-        llvm::sys::printArg(Out, LinkingOutput, true);
-        Out << ',' << ProcStat.TotalTime.count() << ','
-            << ProcStat.UserTime.count() << ',' << ProcStat.PeakMemory
-            << '\n';
-        Out.flush();
-        std::error_code EC;
-        llvm::raw_fd_ostream OS(CCPrintStatReportFilename, EC,
-                                llvm::sys::fs::OF_Append |
-                                    llvm::sys::fs::OF_Text);
-        if (EC)
-          return;
-        auto L = OS.lock();
-        if (!L) {
-          llvm::errs() << "ERROR: Cannot lock file "
-                       << CCPrintStatReportFilename << ": "
-                       << toString(L.takeError()) << "\n";
-          return;
-        }
-        OS << Buffer;
-        OS.flush();
-      }
-    });
+    C.setPostCallback(printProcessStatistics);
   }
 
   // If the user passed -Qunused-arguments or there were errors, don't
@@ -2799,40 +2812,41 @@ public:
 };
 }
 
-/// Return a string that uniquely identifies the result of a job. The bound arch
-/// is not necessarily represented in the toolchain's triple -- for example,
-/// armv7 and armv7s both map to the same triple -- so we need both in our map.
-static std::string GetTriplePlusArchString(const ToolChain *TC, StringRef BA) {
-  std::string TriplePlusArch = TC->getTriple().normalize();
+/// Return a string that uniquely identifies the result of a job, interned in
+/// Results. The bound arch is not necessarily represented in the toolchain's
+/// triple -- for example, armv7 and armv7s both map to the same triple -- so
+/// we need both in our map.
+static const char *GetTriplePlusArchString(JobResults &Results,
+                                           const ToolChain *TC, StringRef BA) {
+  SmallString<64> TriplePlusArch(TC->getTriple().normalize());
   if (!BA.empty()) {
     TriplePlusArch += "-";
     TriplePlusArch += BA;
   }
-  return TriplePlusArch;
+  return Results.TriplePlusArchs.insert(TriplePlusArch).first->getKeyData();
 }
 
-InputInfoList Driver::BuildJobsForAction(
-    Compilation &C, const Action *A, const ToolChain *TC, StringRef BA,
-    bool AtTopLevel, bool MultipleArchs, const char *LinkingOutput,
-    std::map<std::pair<const Action *, std::string>, InputInfoList>
-        &CachedResults) const {
-  std::pair<const Action *, std::string> ActionTC = {
-      A, GetTriplePlusArchString(TC, BA)};
-  auto CachedResult = CachedResults.find(ActionTC);
-  if (CachedResult != CachedResults.end()) {
+InputInfoList Driver::BuildJobsForAction(Compilation &C, const Action *A,
+                                         const ToolChain *TC, StringRef BA,
+                                         bool AtTopLevel, bool MultipleArchs,
+                                         const char *LinkingOutput,
+                                         JobResults &CachedResults) const {
+  std::pair<const Action *, const char *> ActionTC = {
+      A, GetTriplePlusArchString(CachedResults, TC, BA)};
+  auto CachedResult = CachedResults.Results.find(ActionTC);
+  if (CachedResult != CachedResults.Results.end()) {
     return CachedResult->second;
   }
   InputInfoList Result = BuildJobsForActionNoCache(
       C, A, TC, BA, AtTopLevel, MultipleArchs, LinkingOutput, CachedResults);
-  CachedResults[ActionTC] = Result;
+  CachedResults.Results[ActionTC] = Result;
   return Result;
 }
 
 InputInfoList Driver::BuildJobsForActionNoCache(
     Compilation &C, const Action *A, const ToolChain *TC, StringRef BA,
     bool AtTopLevel, bool MultipleArchs, const char *LinkingOutput,
-    std::map<std::pair<const Action *, std::string>, InputInfoList>
-        &CachedResults) const {
+    JobResults &CachedResults) const {
   llvm::PrettyStackTraceString CrashInfo("Building compilation jobs");
 
   // Track the bound arch for commands constructed in this scope so
