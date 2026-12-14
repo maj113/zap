@@ -194,8 +194,8 @@ private:
   /// Name to use when invoking gcc/g++.
   std::string CCCGenericGCCName;
 
-  /// Paths to configuration files used.
-  std::vector<std::string> ConfigFiles;
+  /// Paths to configuration files used (in Saver).
+  SmallVector<StringRef, 0> ConfigFiles;
 
   /// Allocator for string saver.
   llvm::BumpPtrAllocator Alloc;
@@ -240,9 +240,10 @@ private:
   /// Cache of all the ToolChains in use by the driver.
   ///
   /// This maps from the string representation of a triple to a ToolChain
-  /// created targeting that triple. The driver owns all the ToolChain objects
-  /// stored in it, and will clean them up when torn down.
-  mutable llvm::StringMap<std::unique_ptr<ToolChain>> ToolChains;
+  /// created targeting that triple, in ToolChainStorage. The driver owns all
+  /// the ToolChain objects stored in it, and will destroy them when torn down.
+  mutable llvm::StringMap<ToolChain *> ToolChains;
+  mutable llvm::BumpPtrAllocator ToolChainStorage;
 
 private:
   /// TranslateInputArgs - Create a new derived argument list from the input
@@ -279,16 +280,13 @@ private:
 public:
   Driver(StringRef DriverExecutable, StringRef TargetTriple,
          DiagnosticsEngine &Diags, std::string Title = "clang LLVM compiler");
+  ~Driver();
 
   /// @name Accessors
   /// @{
 
   /// Name to use when invoking gcc/g++.
   const std::string &getCCCGenericGCCName() const { return CCCGenericGCCName; }
-
-  llvm::ArrayRef<std::string> getConfigFiles() const {
-    return ConfigFiles;
-  }
 
   const llvm::opt::OptTable &getOpts() const { return getDriverOptTable(); }
 
