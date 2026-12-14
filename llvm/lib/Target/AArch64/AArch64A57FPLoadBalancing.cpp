@@ -30,7 +30,9 @@
 #include "AArch64.h"
 #include "AArch64InstrInfo.h"
 #include "AArch64Subtarget.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/EquivalenceClasses.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstr.h"
@@ -105,10 +107,10 @@ private:
   bool colorChain(Chain *G, Color C, MachineBasicBlock &MBB);
   int scavengeRegister(Chain *G, Color C, MachineBasicBlock &MBB);
   void scanInstruction(MachineInstr *MI, unsigned Idx,
-                       std::map<unsigned, Chain *> &Active,
+                       DenseMap<unsigned, Chain *> &Active,
                        std::vector<std::unique_ptr<Chain>> &AllChains);
   void maybeKillChain(MachineInstr &MI, MachineOperand &MO, unsigned Idx,
-                      std::map<unsigned, Chain *> &RegChains);
+                      DenseMap<unsigned, Chain *> &RegChains);
   Color getColor(unsigned Register);
   Chain *getAndEraseNext(Color PreferredColor, std::vector<Chain *> &L);
 };
@@ -178,7 +180,7 @@ public:
   /// appears. These are stored so we can do quick interval tests.
   unsigned StartInstIdx, LastInstIdx, KillInstIdx;
   /// All instructions in the chain.
-  std::set<MachineInstr*> Insts;
+  SmallPtrSet<MachineInstr *, 8> Insts;
   /// True if KillInst cannot be modified. If this is true,
   /// we cannot change LastInst's outgoing register.
   /// This will be true for tied values and regmasks.
@@ -264,26 +266,6 @@ public:
   bool requiresFixup() const {
     return (getKill() && isKillImmutable()) || !getKill();
   }
-
-  /// Return a simple string representation of the chain.
-  std::string str() const {
-    std::string S;
-    raw_string_ostream OS(S);
-
-    OS << "{";
-    StartInst->print(OS, /* SkipOpers= */true);
-    OS << " -> ";
-    LastInst->print(OS, /* SkipOpers= */true);
-    if (KillInst) {
-      OS << " (kill @ ";
-      KillInst->print(OS, /* SkipOpers= */true);
-      OS << ")";
-    }
-    OS << "}";
-
-    return OS.str();
-  }
-
 };
 
 } // end anonymous namespace
@@ -324,7 +306,7 @@ bool AArch64A57FPLoadBalancingImpl::runOnBasicBlock(MachineBasicBlock &MBB) {
   // The currently "active" chains - chains that can be added to and haven't
   // been killed yet. This is keyed by register - all chains can only have one
   // "link" register between each inst in the chain.
-  std::map<unsigned, Chain*> ActiveChains;
+  DenseMap<unsigned, Chain *> ActiveChains;
   std::vector<std::unique_ptr<Chain>> AllChains;
   unsigned Idx = 0;
   for (auto &MI : MBB)
@@ -516,18 +498,19 @@ bool AArch64A57FPLoadBalancingImpl::colorChain(Chain *G, Color C,
     return false;
   }
 
-  std::map<unsigned, unsigned> Substs;
+  SmallDenseMap<unsigned, unsigned, 4> Substs;
   for (MachineInstr &I : *G) {
     if (!G->contains(I) && (&I != G->getKill() || G->isKillImmutable()))
       continue;
 
     // I is a member of G, or I is a mutable instruction that kills G.
 
-    std::vector<unsigned> ToErase;
+    SmallVector<unsigned, 4> ToErase;
     for (auto &U : I.operands()) {
-      if (U.isReg() && U.isUse() && Substs.find(U.getReg()) != Substs.end()) {
+      auto It = U.isReg() && U.isUse() ? Substs.find(U.getReg()) : Substs.end();
+      if (It != Substs.end()) {
         Register OrigReg = U.getReg();
-        U.setReg(Substs[OrigReg]);
+        U.setReg(It->second);
         if (U.isKill())
           // Don't erase straight away, because there may be other operands
           // that also reference this substitution!
@@ -570,7 +553,7 @@ bool AArch64A57FPLoadBalancingImpl::colorChain(Chain *G, Color C,
 }
 
 void AArch64A57FPLoadBalancingImpl::scanInstruction(
-    MachineInstr *MI, unsigned Idx, std::map<unsigned, Chain *> &ActiveChains,
+    MachineInstr *MI, unsigned Idx, DenseMap<unsigned, Chain *> &ActiveChains,
     std::vector<std::unique_ptr<Chain>> &AllChains) {
   // Inspect "MI", updating ActiveChains and AllChains.
 
@@ -601,7 +584,7 @@ void AArch64A57FPLoadBalancingImpl::scanInstruction(
     if (DestReg != AccumReg)
       maybeKillChain(*MI, MI->getOperand(0), Idx, ActiveChains);
 
-    if (ActiveChains.find(AccumReg) != ActiveChains.end()) {
+    if (Chain *AccumChain = ActiveChains.lookup(AccumReg)) {
 
       // For simplicity we only chain together sequences of MULs/MLAs where the
       // accumulator register is killed on each instruction. This means we don't
@@ -610,11 +593,11 @@ void AArch64A57FPLoadBalancingImpl::scanInstruction(
       // FIXME: We could extend to handle the non-kill cases for more coverage.
       if (MI->getOperand(3).isKill()) {
         // Add to chain.
-        ActiveChains[AccumReg]->add(MI, Idx, getColor(DestReg));
+        AccumChain->add(MI, Idx, getColor(DestReg));
         // Handle cases where the destination is not the same as the accumulator.
         if (DestReg != AccumReg) {
-          ActiveChains[DestReg] = ActiveChains[AccumReg];
           ActiveChains.erase(AccumReg);
+          ActiveChains[DestReg] = AccumChain;
         }
         return;
       }
@@ -639,15 +622,15 @@ void AArch64A57FPLoadBalancingImpl::scanInstruction(
 
 void AArch64A57FPLoadBalancingImpl::maybeKillChain(
     MachineInstr &MI, MachineOperand &MO, unsigned Idx,
-    std::map<unsigned, Chain *> &ActiveChains) {
+    DenseMap<unsigned, Chain *> &ActiveChains) {
   // Given an operand and the set of active chains (keyed by register),
   // determine if a chain should be ended and remove from ActiveChains.
   if (MO.isReg()) {
 
     // If this is a KILL of a current chain, record it.
-    if (MO.isKill() && ActiveChains.find(MO.getReg()) != ActiveChains.end()) {
-      ActiveChains[MO.getReg()]->setKill(&MI, Idx, /*Immutable=*/MO.isTied());
-    }
+    if (MO.isKill())
+      if (Chain *C = ActiveChains.lookup(MO.getReg()))
+        C->setKill(&MI, Idx, /*Immutable=*/MO.isTied());
     ActiveChains.erase(MO.getReg());
 
   } else if (MO.isRegMask()) {

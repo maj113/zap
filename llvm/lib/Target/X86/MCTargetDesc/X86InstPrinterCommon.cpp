@@ -14,6 +14,7 @@
 #include "X86InstPrinterCommon.h"
 #include "X86BaseInfo.h"
 #include "X86MnemonicTables.h"
+#include "llvm/ADT/StringExtras.h"
 #include "llvm/MC/MCAsmInfo.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInst.h"
@@ -68,17 +69,16 @@ void X86InstPrinterCommon::printCondFlags(const MCInst *MI, unsigned Op,
   int64_t Imm = MI->getOperand(Op).getImm();
   assert(Imm >= 0 && Imm < 16 && "Invalid condition flags");
   O << "{dfv=";
-  std::string Flags;
+  ListSeparator LS(",");
   if (Imm & 0x8)
-    Flags += "of,";
+    O << LS << "of";
   if (Imm & 0x4)
-    Flags += "sf,";
+    O << LS << "sf";
   if (Imm & 0x2)
-    Flags += "zf,";
+    O << LS << "zf";
   if (Imm & 0x1)
-    Flags += "cf,";
-  StringRef SimplifiedFlags = StringRef(Flags).rtrim(",");
-  O << SimplifiedFlags << "}";
+    O << LS << "cf";
+  O << "}";
 }
 
 void X86InstPrinterCommon::printSSEAVXCC(const MCInst *MI, unsigned Op,
