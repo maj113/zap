@@ -16,12 +16,13 @@
 
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/SourceManager.h"
+#include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Allocator.h"
 #include <cassert>
-#include <map>
-#include <vector>
 
 namespace clang {
 
@@ -85,11 +86,11 @@ class LineTableInfo {
   /// the mapping from string -> ID, and FilenamesByID holds the mapping of ID
   /// to string.
   llvm::StringMap<unsigned, llvm::BumpPtrAllocator> FilenameIDs;
-  std::vector<llvm::StringMapEntry<unsigned>*> FilenamesByID;
+  llvm::SmallVector<llvm::StringMapEntry<unsigned> *, 0> FilenamesByID;
 
   /// Map from FileIDs to a list of line entries (sorted by the offset
   /// at which they occur in the file).
-  std::map<FileID, std::vector<LineEntry>> LineEntries;
+  llvm::DenseMap<FileID, llvm::SmallVector<LineEntry, 0>> LineEntries;
 
 public:
   void clear() {
@@ -117,15 +118,21 @@ public:
   /// If there is no line entry before \p Offset in \p FID, returns null.
   const LineEntry *FindNearestLineEntry(FileID FID, unsigned Offset);
 
-  // Low-level access
-  using iterator = std::map<FileID, std::vector<LineEntry>>::iterator;
+  // Low-level access, in no particular order.
+  using iterator =
+      llvm::DenseMap<FileID, llvm::SmallVector<LineEntry, 0>>::iterator;
 
   iterator begin() { return LineEntries.begin(); }
   iterator end() { return LineEntries.end(); }
 
+  /// The line entries of \p FID, which has some.
+  llvm::ArrayRef<LineEntry> getEntries(FileID FID) const {
+    return LineEntries.find(FID)->second;
+  }
+
   /// Add a new line entry that has already been encoded into
   /// the internal representation of the line table.
-  void AddEntry(FileID FID, const std::vector<LineEntry> &Entries);
+  void AddEntry(FileID FID, llvm::ArrayRef<LineEntry> Entries);
 };
 
 } // namespace clang

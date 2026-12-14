@@ -87,8 +87,6 @@ class MacroInfo;
 class InMemoryModuleCache;
 class NamedDecl;
 class NamespaceDecl;
-class ObjCCategoryDecl;
-class ObjCInterfaceDecl;
 class Preprocessor;
 class PreprocessorOptions;
 class Sema;

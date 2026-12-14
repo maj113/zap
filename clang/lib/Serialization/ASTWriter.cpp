@@ -1754,13 +1754,18 @@ void ASTWriter::WriteSourceManagerBlock(SourceManager &SourceMgr) {
 
     Record.clear();
 
+    // The local files with line entries, in FileID order.
+    SmallVector<FileID, 16> Files;
+    for (const auto &L : LineTable)
+      if (L.first.ID >= 0)
+        Files.push_back(L.first);
+    llvm::sort(Files);
+
     // Emit the needed file names.
     llvm::DenseMap<int, int> FilenameMap;
     FilenameMap[-1] = -1; // For unspecified filenames.
-    for (const auto &L : LineTable) {
-      if (L.first.ID < 0)
-        continue;
-      for (auto &LE : L.second) {
+    for (FileID FID : Files) {
+      for (const LineEntry &LE : LineTable.getEntries(FID)) {
         if (FilenameMap.insert(std::make_pair(LE.FilenameID,
                                               FilenameMap.size() - 1)).second)
           AddPath(LineTable.getFilename(LE.FilenameID), Record);
@@ -1769,16 +1774,13 @@ void ASTWriter::WriteSourceManagerBlock(SourceManager &SourceMgr) {
     Record.push_back(0);
 
     // Emit the line entries
-    for (const auto &L : LineTable) {
-      // Only emit entries for local files.
-      if (L.first.ID < 0)
-        continue;
-
-      AddFileID(L.first, Record);
+    for (FileID FID : Files) {
+      AddFileID(FID, Record);
 
       // Emit the line entries
-      Record.push_back(L.second.size());
-      for (const auto &LE : L.second) {
+      ArrayRef<LineEntry> Entries = LineTable.getEntries(FID);
+      Record.push_back(Entries.size());
+      for (const LineEntry &LE : Entries) {
         Record.push_back(LE.FileOffset);
         Record.push_back(LE.LineNo);
         Record.push_back(FilenameMap[LE.FilenameID]);
