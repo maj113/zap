@@ -221,10 +221,6 @@ FunctionPass* llvm::createGreedyRegisterAllocator() {
   return new RAGreedyLegacy();
 }
 
-FunctionPass *llvm::createGreedyRegisterAllocator(RegAllocFilterFunc Ftor) {
-  return new RAGreedyLegacy(Ftor);
-}
-
 void RAGreedyLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.setPreservesCFG();
   AU.addRequired<MachineBlockFrequencyInfoWrapperPass>();

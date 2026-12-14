@@ -197,8 +197,6 @@ public:
     return &Matrix[static_cast<MCRegUnit>(0)];
   }
 
-  LLVM_ABI Register getOneVReg(unsigned PhysReg) const;
-
 #ifndef NDEBUG
   /// This checks that each LiveInterval referenced in LiveIntervalUnion
   /// actually exists in LiveIntervals and is not a dangling pointer.

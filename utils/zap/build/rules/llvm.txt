@@ -183,7 +183,7 @@ library LLVMDebugInfoDWARF llvm/lib/DebugInfo/DWARF/ DWARFAbbreviationDeclaratio
     INCLUDES llvm/lib/DebugInfo/DWARF FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
 library LLVMCodeGen llvm/lib/CodeGen/ AllocationOrder Analysis AssignmentTrackingAnalysis
     AtomicExpandPass BasicTargetTransformInfo BranchFolding BranchRelaxation BreakFalseDeps CalcSpillWeights
-    CallingConvLower CFGuardLongjmp CFIFixup CFIInstrInserter CodeGen CodeGenCommonISel CodeGenOptions
+    CallingConvLower CFGuardLongjmp CFIFixup CFIInstrInserter CodeGen CodeGenCommonISel
     CodeGenPrepare ComplexDeinterleavingPass CriticalAntiDepBreaker DeadMachineInstructionElim DetectDeadLanes
     DwarfEHPrepare EarlyIfConversion EdgeBundles EHContGuardTargets ExecutionDomainFix ExpandIRInsts
     ExpandPostRAPseudos ExpandReductions ExpandVectorPredication FEntryInserter FinalizeISel FuncletLayout
@@ -194,7 +194,7 @@ library LLVMCodeGen llvm/lib/CodeGen/ AllocationOrder Analysis AssignmentTrackin
     LiveRegUnits LiveStacks CodeGenTargetMachineImpl LocalStackSlotAllocation LoopTraversal LowLevelTypeUtils
     LowerEmuTLS MachineBasicBlock MachineBlockFrequencyInfo MachineBlockPlacement MachineBranchProbabilityInfo
     MachineCombiner MachineConvergenceVerifier MachineCopyPropagation MachineCSE MachineCycleAnalysis
-    MachineDomTreeUpdater MachineDominanceFrontier MachineDominators MachineFrameInfo MachineFunction
+    MachineDomTreeUpdater MachineDominators MachineFrameInfo MachineFunction
     MachineFunctionPass MachineInstrBundle MachineInstr
     MachineLateInstrsCleanup MachineLICM MachineLoopInfo MachineModuleInfo MachineModuleInfoImpls
     MachineOperand MachineOptimizationRemarkEmitter MachineOutliner MachinePostDominators

@@ -196,29 +196,6 @@ TargetRegisterInfo::getAllocatableClass(const TargetRegisterClass *RC) const {
   return nullptr;
 }
 
-static const TargetRegisterClass *
-getCommonMinimalPhysRegClass(const TargetRegisterInfo *TRI, MCRegister Reg1,
-                             MCRegister Reg2) {
-  assert(Reg1.isPhysical() && Reg2.isPhysical() &&
-         "Reg1/Reg2 must be a physical register");
-
-  // Pick the most specific register class that contains both physregs.
-  const TargetRegisterClass *BestRC = nullptr;
-  for (const TargetRegisterClass &RC : TRI->regclasses()) {
-    if (RC.contains(Reg1, Reg2) && (!BestRC || BestRC->hasSubClass(&RC)))
-      BestRC = &RC;
-  }
-
-  assert(BestRC && "Couldn't find the register class");
-  return BestRC;
-}
-
-const TargetRegisterClass *
-TargetRegisterInfo::getCommonMinimalPhysRegClass(MCRegister Reg1,
-                                                 MCRegister Reg2) const {
-  return ::getCommonMinimalPhysRegClass(this, Reg1, Reg2);
-}
-
 /// getAllocatableSetForRC - Toggle the bits that represent allocatable
 /// registers for the specific register class.
 static void getAllocatableSetForRC(const MachineFunction &MF,
@@ -633,31 +610,6 @@ TargetRegisterInfo::lookThruCopyLike(Register SrcReg,
 
     if (!CopySrcReg.isVirtual())
       return CopySrcReg;
-
-    SrcReg = CopySrcReg;
-  }
-}
-
-Register TargetRegisterInfo::lookThruSingleUseCopyChain(
-    Register SrcReg, const MachineRegisterInfo *MRI) const {
-  while (true) {
-    const MachineInstr *MI = MRI->getVRegDef(SrcReg);
-    // Found the real definition, return it if it has a single use.
-    if (!MI || !MI->isCopyLike())
-      return MRI->hasOneNonDBGUse(SrcReg) ? SrcReg : Register();
-
-    Register CopySrcReg;
-    if (MI->isCopy())
-      CopySrcReg = MI->getOperand(1).getReg();
-    else {
-      assert(MI->isSubregToReg() && "Bad opcode for lookThruCopyLike");
-      CopySrcReg = MI->getOperand(1).getReg();
-    }
-
-    // Continue only if the next definition in the chain is for a virtual
-    // register that has a single use.
-    if (!CopySrcReg.isVirtual() || !MRI->hasOneNonDBGUse(CopySrcReg))
-      return Register();
 
     SrcReg = CopySrcReg;
   }
