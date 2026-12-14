@@ -24,18 +24,10 @@
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/LEB128.h"
 #include "llvm/Support/Parallel.h"
+#include "llvm/Support/SHA256.h"
 #include "llvm/Support/xxhash.h"
 
 #include <limits>
-
-#if defined(__APPLE__)
-#include <sys/mman.h>
-
-#define COMMON_DIGEST_FOR_OPENSSL
-#include <CommonCrypto/CommonDigest.h>
-#else
-#include "llvm/Support/SHA256.h"
-#endif
 
 using namespace llvm;
 using namespace llvm::MachO;
@@ -46,16 +38,10 @@ using namespace lld::macho;
 
 // Reads `len` bytes at data and writes the 32-byte SHA256 checksum to `output`.
 static void sha256(const uint8_t *data, size_t len, uint8_t *output) {
-#if defined(__APPLE__)
-  // FIXME: Make LLVM's SHA256 faster and use it unconditionally. See PR56121
-  // for some notes on this.
-  CC_SHA256(data, len, output);
-#else
   ArrayRef<uint8_t> block(data, len);
   std::array<uint8_t, 32> hash = SHA256::hash(block);
   static_assert(hash.size() == CodeSignatureSection::hashSize);
   memcpy(output, hash.data(), hash.size());
-#endif
 }
 
 LLVM_NO_DESTROY InStruct macho::in;
@@ -1853,19 +1839,6 @@ void CodeSignatureSection::writeHashes(uint8_t *buf) const {
            std::min(static_cast<size_t>(fileOff - i * blockSize), blockSize),
            hashes + i * hashSize);
   });
-#if defined(__APPLE__)
-  // This is macOS-specific work-around and makes no sense for any
-  // other host OS. See https://openradar.appspot.com/FB8914231
-  //
-  // The macOS kernel maintains a signature-verification cache to
-  // quickly validate applications at time of execve(2).  The trouble
-  // is that for the kernel creates the cache entry at the time of the
-  // mmap(2) call, before we have a chance to write either the code to
-  // sign or the signature header+hashes.  The fix is to invalidate
-  // all cached data associated with the output file, thus discarding
-  // the bogus prematurely-cached signature.
-  msync(buf, fileOff + getSize(), MS_INVALIDATE);
-#endif
 }
 
 void CodeSignatureSection::writeTo(uint8_t *buf) const {
