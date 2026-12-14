@@ -571,20 +571,9 @@ namespace llvm {
                          DINode::DIFlags Flags = DINode::FlagZero,
                          unsigned CC = 0);
 
-    /// Create a uniqued clone of \p Ty with FlagArtificial set.
-    LLVM_ABI static DIType *createArtificialType(DIType *Ty);
-
     /// Create a uniqued clone of \p Ty with FlagObjectPointer set.
     /// If \p Implicit is true, also set FlagArtificial.
     LLVM_ABI static DIType *createObjectPointerType(DIType *Ty, bool Implicit);
-
-    /// Create a permanent forward-declared type.
-    LLVM_ABI DICompositeType *
-    createForwardDecl(unsigned Tag, StringRef Name, DIScope *Scope, DIFile *F,
-                      unsigned Line, unsigned RuntimeLang = 0,
-                      uint64_t SizeInBits = 0, uint32_t AlignInBits = 0,
-                      StringRef UniqueIdentifier = "",
-                      std::optional<uint32_t> EnumKind = std::nullopt);
 
     /// Create a temporary forward-declared type.
     LLVM_ABI DICompositeType *createReplaceableCompositeType(

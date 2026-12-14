@@ -162,10 +162,6 @@ static bool shouldZExtBool(const Triple &T) {
   return !T.isAArch64() && !T.isOSDarwin();
 }
 
-void RuntimeLibcallsInfo::initBoolExtensionsForTriple(
-    bool &ShouldZExtBoolParam, bool &ShouldZExtBoolReturn, const Triple &T) {
-  ShouldZExtBoolParam = ShouldZExtBoolReturn = shouldZExtBool(T);
-}
 
 /// TODO: There is really no guarantee that sizeof(size_t) is equal to the index
 /// size of the default address space. This matches TargetLibraryInfo and should
