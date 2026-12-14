@@ -123,8 +123,8 @@ defm call_graph_ordering_file:
 
 def call_graph_profile_sort: JJ<"call-graph-profile-sort=">,
   HelpText<"Reorder input sections with call graph profile using the specified algorithm (default: cdsort)">,
-  MetaVarName<"[none,hfsort,cdsort]">,
-  Values<"none,hfsort,cdsort">, Visibility<ELF_COFF_MACHO>;
+  MetaVarName<"[none,cdsort]">,
+  Values<"none,cdsort">, Visibility<ELF_COFF_MACHO>;
 def : FF<"no-call-graph-profile-sort">, Alias<call_graph_profile_sort>, AliasArgs<["none"]>, Visibility<ELF_COFF_MACHO>,
   Flags<[HelpHidden]>;
 

@@ -1865,8 +1865,11 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
   config->warnDylibInstallName = args.hasFlag(
       OPT_warn_dylib_install_name, OPT_no_warn_dylib_install_name, false);
   config->ignoreOptimizationHints = args.hasArg(OPT_ignore_optimization_hints);
-  config->callGraphProfileSort =
-      args.getLastArgValue(OPT_call_graph_profile_sort) != "none";
+  StringRef callGraphSort =
+      args.getLastArgValue(OPT_call_graph_profile_sort, "cdsort");
+  if (callGraphSort != "cdsort" && callGraphSort != "none")
+    error("--call-graph-profile-sort: unsupported value: " + callGraphSort);
+  config->callGraphProfileSort = callGraphSort == "cdsort";
   config->printSymbolOrder = args.getLastArgValue(OPT_print_symbol_order);
   config->forceExactCpuSubtypeMatch =
       Process::GetEnv("LD_DYLIB_CPU_SUBTYPES_MUST_MATCH").has_value();
