@@ -411,7 +411,6 @@ llvm::Type *CodeGenTypes::ConvertType(QualType T) {
     case BuiltinType::Float:
     case BuiltinType::Double:
     case BuiltinType::Float128:
-    case BuiltinType::Ibm128:
       ResultType = llvm::Type::getFloatingPointTy(
           getLLVMContext(), Context.getFloatTypeSemantics(T));
       break;

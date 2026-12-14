@@ -1088,34 +1088,6 @@ static QualType handleFloatConversion(Sema &S, ExprResult &LHS,
                                     /*ConvertInt=*/!IsCompAssign);
 }
 
-/// Diagnose attempts to convert between __float128, __ibm128 and
-/// long double if there is no support for such conversion.
-/// Helper function of UsualArithmeticConversions().
-static bool unsupportedTypeConversion(const Sema &S, QualType LHSType,
-                                      QualType RHSType) {
-  // No issue if either is not a floating point type.
-  if (!LHSType->isFloatingType() || !RHSType->isFloatingType())
-    return false;
-
-  // No issue if both have the same 128-bit float semantics.
-  auto *LHSComplex = LHSType->getAs<ComplexType>();
-  auto *RHSComplex = RHSType->getAs<ComplexType>();
-
-  QualType LHSElem = LHSComplex ? LHSComplex->getElementType() : LHSType;
-  QualType RHSElem = RHSComplex ? RHSComplex->getElementType() : RHSType;
-
-  const llvm::fltSemantics &LHSSem = S.Context.getFloatTypeSemantics(LHSElem);
-  const llvm::fltSemantics &RHSSem = S.Context.getFloatTypeSemantics(RHSElem);
-
-  if ((&LHSSem != &llvm::APFloat::PPCDoubleDouble() ||
-       &RHSSem != &llvm::APFloat::IEEEquad()) &&
-      (&LHSSem != &llvm::APFloat::IEEEquad() ||
-       &RHSSem != &llvm::APFloat::PPCDoubleDouble()))
-    return false;
-
-  return true;
-}
-
 typedef ExprResult PerformCastFn(Sema &S, Expr *operand, QualType toType);
 
 namespace {
@@ -1560,11 +1532,6 @@ QualType Sema::UsualArithmeticConversions(ExprResult &LHS, ExprResult &RHS,
 
   if ((LHSType->isFixedPointType() && RHSType->isBitIntType()) ||
       (LHSType->isBitIntType() && RHSType->isFixedPointType()))
-    return QualType();
-
-  // Diagnose attempts to convert between __ibm128, __float128 and long double
-  // where such conversions currently can't be handled.
-  if (unsupportedTypeConversion(*this, LHSType, RHSType))
     return QualType();
 
   // Handle complex types first (C99 6.3.1.8p1).
@@ -7994,15 +7961,6 @@ QualType Sema::CheckConditionalOperands(ExprResult &Cond, ExprResult &LHS,
   QualType LHSTy = LHS.get()->getType();
   QualType RHSTy = RHS.get()->getType();
 
-  // Diagnose attempts to convert between __ibm128, __float128 and long double
-  // where such conversions currently can't be handled.
-  if (unsupportedTypeConversion(*this, LHSTy, RHSTy)) {
-    Diag(QuestionLoc,
-         diag::err_typecheck_cond_incompatible_operands) << LHSTy << RHSTy
-      << LHS.get()->getSourceRange() << RHS.get()->getSourceRange();
-    return QualType();
-  }
-
   // If both operands have arithmetic type, do the usual arithmetic conversions
   // to find a common type: C99 6.5.15p3,5.
   if (LHSTy->isArithmeticType() && RHSTy->isArithmeticType()) {
@@ -8797,11 +8755,6 @@ AssignConvertType Sema::CheckAssignmentConstraints(QualType LHSType,
 
     return AssignConvertType::Incompatible;
   }
-
-  // Diagnose attempts to convert between __ibm128, __float128 and long double
-  // where such conversions currently can't be handled.
-  if (unsupportedTypeConversion(*this, LHSType, RHSType))
-    return AssignConvertType::Incompatible;
 
   // Disallow assigning a _Complex to a real type in C++ mode since it simply
   // discards the imaginary part.
