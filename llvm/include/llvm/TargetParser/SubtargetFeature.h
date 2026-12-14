@@ -220,9 +220,6 @@ public:
   /// Returns features as a string.
   LLVM_ABI std::string getString() const;
 
-  /// Adds Features.
-  LLVM_ABI void AddFeature(StringRef String, bool Enable = true);
-
   /// Returns the vector of individual subtarget features.
   const std::vector<std::string> &getFeatures() const { return Features; }
 
