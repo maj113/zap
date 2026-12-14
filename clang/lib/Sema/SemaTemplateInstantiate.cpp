@@ -35,6 +35,7 @@
 #include "clang/Sema/TemplateDeduction.h"
 #include "llvm/ADT/SmallVectorExtras.h"
 #include "llvm/ADT/StringExtras.h"
+#include "llvm/Support/DeferredObject.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/SaveAndRestore.h"
 #include <optional>
@@ -2434,7 +2435,7 @@ QualType TemplateInstantiator::TransformFunctionProtoType(TypeLocBuilder &TLB,
   // have already pushed a scope for this prototype, so don't create
   // a second one.
   LocalInstantiationScope *Current = getSema().CurrentInstantiationScope;
-  std::optional<LocalInstantiationScope> Scope;
+  llvm::DeferredObject<LocalInstantiationScope> Scope;
   if (!Current || !Current->isLambdaOrBlock())
     Scope.emplace(SemaRef, /*CombineWithOuterScope=*/true);
 
@@ -3316,7 +3317,7 @@ bool Sema::SubstDefaultArgument(
   //   default argument expression appears.
   ContextRAII SavedContext(*this, FD);
   {
-    std::optional<LocalInstantiationScope> LIS;
+    llvm::DeferredObject<LocalInstantiationScope> LIS;
 
     if (ForCallExpr) {
       // When instantiating a default argument due to use in a call expression,

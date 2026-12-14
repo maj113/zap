@@ -17,6 +17,7 @@
 #include "clang/AST/ExprCXX.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/Support/DeferredObject.h"
 
 namespace clang {
 
@@ -38,7 +39,7 @@ struct ImplicitAllocationArguments {
 
   const LookupResult &
   updateLookupForMSVCCompatibility(Sema &, const LookupResult &,
-                                   std::optional<LookupResult> &) const;
+                                   llvm::DeferredObject<LookupResult> &) const;
   TypeAwareAllocationMode PassTypeIdentity;
   AlignedAllocationMode PassAlignment;
   bool IsMSVCCompatibilityFallback;

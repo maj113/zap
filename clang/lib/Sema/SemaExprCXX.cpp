@@ -43,6 +43,7 @@
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/StringExtras.h"
+#include "llvm/Support/DeferredObject.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/TypeSize.h"
 #include <optional>
@@ -2680,7 +2681,7 @@ static AllocatorResolveResult resolveAllocationOverload(
     Sema &S, const LookupResult &BaseLookup, SourceRange Range,
     ImplicitAllocationArguments &AllocationArgs, MultiExprArg TrialArguments,
     FunctionDecl *&Operator, OverloadCandidateSet &Candidates, bool Diagnose) {
-  std::optional<LookupResult> MSVCFallback;
+  llvm::DeferredObject<LookupResult> MSVCFallback;
   const LookupResult &LocalLookup =
       AllocationArgs.updateLookupForMSVCCompatibility(S, BaseLookup,
                                                       MSVCFallback);
@@ -2809,7 +2810,7 @@ DiagnoseAllocationLookupFailure(Sema &SemaRef, const LookupResult &R,
     resolveAllocationOverload(SemaRef, R, Range, ArgumentList, Args, Unused,
                               Candidates, /*Diagnose=*/false);
   };
-  std::optional<OverloadCandidateSet> AlignedCandidates;
+  llvm::DeferredObject<OverloadCandidateSet> AlignedCandidates;
   Expr *AlignArg = nullptr;
   if (AlignedArgumentList) {
     AlignedCandidates.emplace(R.getNameLoc(), OverloadCandidateSet::CSK_Normal);
@@ -2867,7 +2868,7 @@ ImplicitAllocationArguments::ImplicitAllocationArguments(
 const LookupResult &
 ImplicitAllocationArguments::updateLookupForMSVCCompatibility(
     Sema &S, const LookupResult &BaseLookup,
-    std::optional<LookupResult> &Buffer) const {
+    llvm::DeferredObject<LookupResult> &Buffer) const {
   if (!IsMSVCCompatibilityFallback)
     return BaseLookup;
   // MSVC will fall back on trying to find a matching global operator new
