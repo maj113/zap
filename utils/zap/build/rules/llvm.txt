@@ -14,8 +14,11 @@ objects LLVMSupportBlake3 llvm/lib/Support/BLAKE3/ blake3.c blake3_dispatch.c bl
     INCLUDES llvm/lib/Support/BLAKE3 DEFINES profile,instrument:BLAKE3_NO_AVX2 profile,instrument:BLAKE3_NO_AVX512
     profile,instrument:BLAKE3_NO_SSE2 profile,instrument:BLAKE3_NO_SSE41 windows:ENABLE_OVERRIDE windows:ENABLE_PRELOAD
     windows:LLVM_INTEGRATED_CRT_ALLOC=\"rpmalloc\"
-# The shipped programs' entry point, exit, abort and errno on Windows (the TableGen programs keep the C runtime's)
-objects LLVMSupportEntry llvm/lib/Support/ windows:Entry
+# The shipped programs' start and runtime (the TableGen programs keep the C runtime's): on Windows the entry point,
+# exit, abort and errno; on Linux _start, the C++ runtime of libstdc++ and compiler-rt's 128-bit division and
+# processor model (libgcc's), so that they link only libc.so.6
+objects LLVMSupportEntry llvm/lib/Support/ Entry linux:LinuxRuntime compiler-rt/lib/builtins/ linux:udivmodti4.c
+    linux:udivti3.c linux:cpu_model/x86.c INCLUDES compiler-rt/lib/builtins
 library LLVMSupport llvm/lib/Support/ ABIBreak APFixedPoint APFloat APInt APSInt AArch64AttributeParser
     AArch64BuildAttributes AllocToken Allocator Arena Base64 BackendOptions BalancedPartitioning BinaryStreamError
     BinaryStreamReader BinaryStreamRef BinaryStreamWriter BlockFrequency BranchProbability BuryPointer
@@ -318,11 +321,11 @@ program llvm-profdata CRT llvm/tools/llvm-profdata/ llvm-profdata ${generated}/l
     llvm_tables OBJECTS LLVMSupportEntry RESOURCE -DRC_FILE_VERSION=\"0\" -DRC_INTERNAL_NAME=\"llvm-profdata\"
     -DRC_PRODUCT_NAME=\"LLVM\"
     -DRC_PRODUCT_VERSION=\"0\" -DRC_VERSION_FIELD_1=24 -DRC_VERSION_FIELD_2=0 -DRC_VERSION_FIELD_3=0
-    -DRC_VERSION_FIELD_4=0 LINK windows:/NODEFAULTLIB
+    -DRC_VERSION_FIELD_4=0 LINK windows:/NODEFAULTLIB linux:-nostdlib linux:-l:libc.so.6
     linux:-Wl,-rpath,$ORIGIN/../lib:$ORIGIN/../lib/x86_64-unknown-linux-gnu: OUTPUT
     toolchain/bin/llvm-profdata LIBS LLVMObject LLVMProfileData LLVMSupport linux:LLVMObject LLVMIRReader
     LLVMBitReader LLVMBitstreamReader LLVMMCParser LLVMMC LLVMDebugInfoDWARFLowLevel LLVMCore LLVMBinaryFormat
-    LLVMOption LLVMTargetParser windows:ntdll linux:LLVMSupport linux:rt linux:dl linux:m LLVMDemangle
+    LLVMOption LLVMTargetParser windows:ntdll linux:LLVMSupport LLVMDemangle
     windows:kernel32 windows:user32 windows:gdi32 windows:winspool windows:shell32 windows:ole32 windows:oleaut32
     windows:uuid windows:comdlg32 windows:advapi32 instrument:clang_rt.profile
 objects LLVMTableGenBasic llvm/utils/TableGen/Basic/ ARMTargetDefEmitter Attributes CodeGenIntrinsics
@@ -342,14 +345,14 @@ program llvm-ar CRT llvm/tools/llvm-ar/ llvm-ar ${generated}/llvm/tools/llvm-ar/
     INCLUDES ${generated}/llvm/tools/llvm-ar llvm/tools/llvm-ar DEPENDS llvm_tables
     x86_tables aarch64_tables OBJECTS LLVMSupportEntry RESOURCE -DRC_FILE_VERSION=\"0\" -DRC_INTERNAL_NAME=\"llvm-ar\"
     -DRC_PRODUCT_NAME=\"LLVM\" -DRC_PRODUCT_VERSION=\"0\" -DRC_VERSION_FIELD_1=24 -DRC_VERSION_FIELD_2=0
-    -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 LINK windows:/NODEFAULTLIB
+    -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 LINK windows:/NODEFAULTLIB linux:-nostdlib linux:-l:libc.so.6
     linux:-Wl,-rpath,$ORIGIN/../lib:$ORIGIN/../lib/x86_64-unknown-linux-gnu: OUTPUT toolchain/bin/llvm-ar LIBS
     LLVMX86AsmParser LLVMAArch64AsmParser LLVMX86Desc LLVMAArch64Desc LLVMX86Info LLVMAArch64Info LLVMBinaryFormat
     LLVMCore LLVMObject LLVMSupport LLVMTargetParser LLVMAArch64Utils LLVMCodeGenTypes LLVMMCParser LLVMMC
     LLVMDebugInfoDWARFLowLevel LLVMIRReader LLVMBitReader linux:LLVMCore linux:LLVMBinaryFormat
     linux:LLVMTargetParser LLVMOption LLVMBitstreamReader linux:LLVMSupport LLVMDemangle windows:ntdll
     windows:kernel32 windows:user32 windows:gdi32 windows:winspool windows:shell32 windows:ole32 windows:oleaut32
-    windows:uuid windows:comdlg32 windows:advapi32 linux:rt linux:dl linux:m instrument:clang_rt.profile
+    windows:uuid windows:comdlg32 windows:advapi32 instrument:clang_rt.profile
 objects LLVMTableGenCommon llvm/utils/TableGen/Common/ AsmWriterInst CodeGenDAGPatterns CodeGenHwModes
     CodeGenInstAlias CodeGenInstruction CodeGenRegisters CodeGenSchedule CodeGenTarget InfoByHwMode
     PredicateExpander SubtargetFeatureInfo Types Utils VarLenCodeEmitterGen
