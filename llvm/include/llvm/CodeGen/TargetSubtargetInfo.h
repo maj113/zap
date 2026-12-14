@@ -77,8 +77,7 @@ protected: // Can only create subclasses...
 public:
   // AntiDepBreakMode - Type of anti-dependence breaking that should
   // be performed before post-RA scheduling.
-  using AntiDepBreakMode = enum { ANTIDEP_NONE, ANTIDEP_CRITICAL, ANTIDEP_ALL };
-  using RegClassVector = SmallVectorImpl<const TargetRegisterClass *>;
+  using AntiDepBreakMode = enum { ANTIDEP_NONE, ANTIDEP_CRITICAL };
 
   TargetSubtargetInfo() = delete;
   TargetSubtargetInfo(const TargetSubtargetInfo &) = delete;
@@ -253,13 +252,6 @@ public:
   // For use with PostRAScheduling: get the anti-dependence breaking that should
   // be performed before post-RA scheduling.
   virtual AntiDepBreakMode getAntiDepBreakMode() const { return ANTIDEP_NONE; }
-
-  // For use with PostRAScheduling: in CriticalPathRCs, return any register
-  // classes that should only be considered for anti-dependence breaking if they
-  // are on the critical path.
-  virtual void getCriticalPathRCs(RegClassVector &CriticalPathRCs) const {
-    return CriticalPathRCs.clear();
-  }
 
   // Provide an ordered list of schedule DAG mutations for the post-RA
   // scheduler.

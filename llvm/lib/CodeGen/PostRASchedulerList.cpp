@@ -120,8 +120,7 @@ public:
   SchedulePostRATDList(
       MachineFunction &MF, MachineLoopInfo &MLI, AliasAnalysis *AA,
       const RegisterClassInfo &,
-      TargetSubtargetInfo::AntiDepBreakMode AntiDepMode,
-      SmallVectorImpl<const TargetRegisterClass *> &CriticalPathRCs);
+      TargetSubtargetInfo::AntiDepBreakMode AntiDepMode);
 
   ~SchedulePostRATDList() override;
 
@@ -181,8 +180,7 @@ INITIALIZE_PASS_END(PostRASchedulerLegacy, DEBUG_TYPE,
 SchedulePostRATDList::SchedulePostRATDList(
     MachineFunction &MF, MachineLoopInfo &MLI, AliasAnalysis *AA,
     const RegisterClassInfo &RCI,
-    TargetSubtargetInfo::AntiDepBreakMode AntiDepMode,
-    SmallVectorImpl<const TargetRegisterClass *> &CriticalPathRCs)
+    TargetSubtargetInfo::AntiDepBreakMode AntiDepMode)
     : ScheduleDAGInstrs(MF, &MLI), AA(AA) {
 
   const InstrItineraryData *InstrItins =
@@ -195,11 +193,9 @@ SchedulePostRATDList::SchedulePostRATDList(
   assert((AntiDepMode == TargetSubtargetInfo::ANTIDEP_NONE ||
           MRI.tracksLiveness()) &&
          "Live-ins must be accurate for anti-dependency breaking");
-  AntiDepBreak = ((AntiDepMode == TargetSubtargetInfo::ANTIDEP_ALL)
-                      ? createAggressiveAntiDepBreaker(MF, RCI, CriticalPathRCs)
-                      : ((AntiDepMode == TargetSubtargetInfo::ANTIDEP_CRITICAL)
-                             ? createCriticalAntiDepBreaker(MF, RCI)
-                             : nullptr));
+  AntiDepBreak = AntiDepMode == TargetSubtargetInfo::ANTIDEP_CRITICAL
+                     ? createCriticalAntiDepBreaker(MF, RCI)
+                     : nullptr;
 }
 
 SchedulePostRATDList::~SchedulePostRATDList() {
@@ -252,13 +248,10 @@ bool PostRAScheduler::run(MachineFunction &MF) {
 
   TargetSubtargetInfo::AntiDepBreakMode AntiDepMode =
       Subtarget.getAntiDepBreakMode();
-  SmallVector<const TargetRegisterClass *, 4> CriticalPathRCs;
-  Subtarget.getCriticalPathRCs(CriticalPathRCs);
 
   LLVM_DEBUG(dbgs() << "PostRAScheduler\n");
 
-  SchedulePostRATDList Scheduler(MF, *MLI, AA, *RegClassInfo, AntiDepMode,
-                                 CriticalPathRCs);
+  SchedulePostRATDList Scheduler(MF, *MLI, AA, *RegClassInfo, AntiDepMode);
 
   // Loop over all of the basic blocks
   for (auto &MBB : MF) {
