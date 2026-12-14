@@ -40,7 +40,6 @@
 #include <array>
 #include <cassert>
 #include <cstdint>
-#include <functional>
 #include <utility>
 
 using namespace llvm;

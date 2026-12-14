@@ -66,7 +66,6 @@
 #include <iterator>
 #include <utility>
 #include <variant>
-#include <vector>
 
 using namespace llvm;
 using namespace llvm::SCEVPatternMatch;

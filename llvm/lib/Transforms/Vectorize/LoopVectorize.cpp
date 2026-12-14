@@ -147,7 +147,6 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
-#include <functional>
 #include <iterator>
 #include <memory>
 #include <string>

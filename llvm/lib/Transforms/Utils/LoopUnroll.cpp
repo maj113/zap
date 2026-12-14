@@ -66,7 +66,6 @@
 #include <assert.h>
 #include <cmath>
 #include <numeric>
-#include <vector>
 
 namespace llvm {
 class DataLayout;

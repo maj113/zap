@@ -126,7 +126,6 @@
 #include <optional>
 #include <tuple>
 #include <utility>
-#include <vector>
 
 using namespace llvm;
 using namespace PatternMatch;

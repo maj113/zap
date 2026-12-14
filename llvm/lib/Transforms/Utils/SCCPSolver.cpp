@@ -34,7 +34,6 @@
 #include "llvm/Transforms/Utils/Local.h"
 #include <cassert>
 #include <utility>
-#include <vector>
 
 using namespace llvm;
 using namespace PatternMatch;
