@@ -626,7 +626,6 @@ public:
   /// initialization purposes.
   TargetLibraryInfoWrapperPass();
 
-  explicit TargetLibraryInfoWrapperPass(const Triple &T);
   explicit TargetLibraryInfoWrapperPass(const TargetLibraryInfoImpl &TLI);
 
   // FIXME: This should be removed when PlaceSafepoints is fixed to not create a
