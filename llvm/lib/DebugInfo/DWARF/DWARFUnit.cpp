@@ -415,8 +415,8 @@ void DWARFUnit::extractDIEsToVector(
   DWARFDataExtractor DebugInfoData = getDebugInfoExtractor();
   // The end offset has been already checked by DWARFUnitHeader::extract.
   assert(DebugInfoData.isValidOffset(NextCUOffset - 1));
-  std::vector<uint32_t> Parents;
-  std::vector<uint32_t> PrevSiblings;
+  SmallVector<uint32_t, 0> Parents;
+  SmallVector<uint32_t, 0> PrevSiblings;
   bool IsCUDie = true;
 
   assert(

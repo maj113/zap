@@ -803,7 +803,7 @@ DILineInfoTable DWARFContext::getLineInfoForAddressRange(
   const DWARFLineTable *LineTable = getLineTableForUnit(CU);
 
   // Get the index of row we're looking for in the line table.
-  std::vector<uint32_t> RowVector;
+  SmallVector<uint32_t, 0> RowVector;
   if (!LineTable->lookupAddressRange({Address.Address, Address.SectionIndex},
                                      Size, RowVector)) {
     return Lines;
@@ -992,7 +992,7 @@ class DWARFObjInMemory final : public DWARFObject {
   uint8_t AddressSize;
   StringRef FileName;
   const object::ObjectFile *Obj = nullptr;
-  std::vector<SectionName> SectionNames;
+  SmallVector<SectionName, 0> SectionNames;
 
   using InfoSectionMap = MapVector<object::SectionRef, DWARFSectionMap,
                                    std::map<object::SectionRef, unsigned>>;
