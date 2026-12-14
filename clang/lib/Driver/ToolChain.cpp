@@ -502,12 +502,12 @@ ToolChain::getDefaultUnwindTableLevel(const ArgList &Args) const {
 
 Tool *ToolChain::getClang() const {
   if (!Clang)
-    Clang.reset(new tools::Clang(*this, useIntegratedBackend()));
-  return Clang.get();
+    Clang = getDriver().makeTool<tools::Clang>(*this, useIntegratedBackend());
+  return Clang;
 }
 
 Tool *ToolChain::buildAssembler() const {
-  return new tools::ClangAs(*this);
+  return getDriver().makeTool<tools::ClangAs>(*this);
 }
 
 Tool *ToolChain::buildLinker() const {
@@ -520,26 +520,26 @@ Tool *ToolChain::buildStaticLibTool() const {
 
 Tool *ToolChain::getAssemble() const {
   if (!Assemble)
-    Assemble.reset(buildAssembler());
-  return Assemble.get();
+    Assemble = buildAssembler();
+  return Assemble;
 }
 
 Tool *ToolChain::getClangAs() const {
   if (!Assemble)
-    Assemble.reset(new tools::ClangAs(*this));
-  return Assemble.get();
+    Assemble = getDriver().makeTool<tools::ClangAs>(*this);
+  return Assemble;
 }
 
 Tool *ToolChain::getLink() const {
   if (!Link)
-    Link.reset(buildLinker());
-  return Link.get();
+    Link = buildLinker();
+  return Link;
 }
 
 Tool *ToolChain::getStaticLibTool() const {
   if (!StaticLibTool)
-    StaticLibTool.reset(buildStaticLibTool());
-  return StaticLibTool.get();
+    StaticLibTool = buildStaticLibTool();
+  return StaticLibTool;
 }
 
 Tool *ToolChain::getTool(Action::ActionClass AC) const {

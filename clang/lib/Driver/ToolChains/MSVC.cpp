@@ -460,20 +460,20 @@ Tool *MSVCToolChain::getTool(Action::ActionClass AC) const {
   switch (AC) {
   case Action::ObjcopyJobClass:
     if (!Objcopy)
-      Objcopy.reset(new tools::ARM64XObjcopy(*this));
-    return Objcopy.get();
+      Objcopy = getDriver().makeTool<tools::ARM64XObjcopy>(*this);
+    return Objcopy;
   default:
     return ToolChain::getTool(AC);
   }
 }
 
 Tool *MSVCToolChain::buildLinker() const {
-  return new tools::visualstudio::Linker(*this);
+  return getDriver().makeTool<tools::visualstudio::Linker>(*this);
 }
 
 Tool *MSVCToolChain::buildAssembler() const {
   if (getTriple().isOSBinFormatMachO())
-    return new tools::darwin::Assembler(*this);
+    return getDriver().makeTool<tools::darwin::Assembler>(*this);
   getDriver().Diag(clang::diag::err_no_external_assembler);
   return nullptr;
 }

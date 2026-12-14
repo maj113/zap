@@ -147,6 +147,8 @@ Driver::Driver(StringRef DriverExecutable, StringRef TargetTriple,
 }
 
 Driver::~Driver() {
+  for (Tool *T : Tools)
+    T->~Tool();
   for (auto &Entry : ToolChains)
     Entry.second->~ToolChain();
 }

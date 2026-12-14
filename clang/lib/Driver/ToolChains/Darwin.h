@@ -148,9 +148,9 @@ protected:
                         StringRef BA) const override;
 
 private:
-  mutable std::unique_ptr<tools::darwin::Lipo> Lipo;
-  mutable std::unique_ptr<tools::darwin::Dsymutil> Dsymutil;
-  mutable std::unique_ptr<tools::darwin::VerifyDebug> VerifyDebug;
+  mutable tools::darwin::Lipo *Lipo = nullptr;
+  mutable tools::darwin::Dsymutil *Dsymutil = nullptr;
+  mutable tools::darwin::VerifyDebug *VerifyDebug = nullptr;
 
   /// The version of the linker known to be available in the tool chain.
   mutable std::optional<VersionTuple> LinkerVersion;
@@ -158,7 +158,6 @@ private:
 public:
   MachO(const Driver &D, const llvm::Triple &Triple,
         const llvm::opt::ArgList &Args);
-  ~MachO() override;
 
   /// @name MachO specific toolchain API
   /// {
