@@ -52,10 +52,8 @@
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/KnownBits.h"
+#include "llvm/Support/MathFunctions.h"
 #include <cassert>
-#include <cerrno>
-#include <cfenv>
-#include <cmath>
 #include <cstdint>
 
 using namespace llvm;
@@ -2091,26 +2089,6 @@ Constant *GetConstantFoldFPValue(double V, Type *Ty) {
   llvm_unreachable("Can only constant fold half/float/double/bfloat");
 }
 
-/// Clear the floating-point exception state.
-inline void llvm_fenv_clearexcept() {
-#if defined(FE_ALL_EXCEPT)
-  feclearexcept(FE_ALL_EXCEPT);
-#endif
-  errno = 0;
-}
-
-/// Test if a floating-point exception was raised.
-inline bool llvm_fenv_testexcept() {
-  int errno_val = errno;
-  if (errno_val == ERANGE || errno_val == EDOM)
-    return true;
-#if defined(FE_ALL_EXCEPT) && defined(FE_INEXACT)
-  if (fetestexcept(FE_ALL_EXCEPT & ~FE_INEXACT))
-    return true;
-#endif
-  return false;
-}
-
 static APFloat FTZPreserveSign(const APFloat &V) {
   if (V.isDenormal())
     return APFloat::getZero(V.getSemantics(), V.isNegative());
@@ -2141,10 +2119,10 @@ static APFloat FlushWithDenormKind(const APFloat &V,
 
 Constant *ConstantFoldBinaryFP(double (*NativeFP)(double, double),
                                const APFloat &V, const APFloat &W, Type *Ty) {
-  llvm_fenv_clearexcept();
+  math::clearErrors();
   double Result = NativeFP(V.convertToDouble(), W.convertToDouble());
-  if (llvm_fenv_testexcept()) {
-    llvm_fenv_clearexcept();
+  if (math::hadErrors()) {
+    math::clearErrors();
     return nullptr;
   }
 
@@ -2584,7 +2562,7 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
           return ConstantFP::getNaN(Ty);
         if (U.isOne())
           return ConstantFP::getZero(Ty);
-        return ConstantFoldFP(log, APF, Ty);
+        return ConstantFoldFP(math::log, APF, Ty);
       case Intrinsic::log2:
         if (U.isZero())
           return ConstantFP::getInfinity(Ty, true);
@@ -2593,7 +2571,7 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
         if (U.isOne())
           return ConstantFP::getZero(Ty);
         // TODO: What about hosts that lack a C99 library?
-        return ConstantFoldFP(log2, APF, Ty);
+        return ConstantFoldFP(math::log2, APF, Ty);
       case Intrinsic::log10:
         if (U.isZero())
           return ConstantFP::getInfinity(Ty, true);
@@ -2602,30 +2580,30 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
         if (U.isOne())
           return ConstantFP::getZero(Ty);
         // TODO: What about hosts that lack a C99 library?
-        return ConstantFoldFP(log10, APF, Ty);
+        return ConstantFoldFP(math::log10, APF, Ty);
       case Intrinsic::exp:
-        return ConstantFoldFP(exp, APF, Ty);
+        return ConstantFoldFP(math::exp, APF, Ty);
       case Intrinsic::exp2:
         // Fold exp2(x) as pow(2, x), in case the host lacks a C99 library.
-        return ConstantFoldBinaryFP(pow, APFloat(2.0), APF, Ty);
+        return ConstantFoldBinaryFP(math::pow, APFloat(2.0), APF, Ty);
       case Intrinsic::exp10:
         // Fold exp10(x) as pow(10, x), in case the host lacks a C99 library.
-        return ConstantFoldBinaryFP(pow, APFloat(10.0), APF, Ty);
+        return ConstantFoldBinaryFP(math::pow, APFloat(10.0), APF, Ty);
       case Intrinsic::sin:
-        return ConstantFoldFP(sin, APF, Ty);
+        return ConstantFoldFP(math::sin, APF, Ty);
       case Intrinsic::cos:
-        return ConstantFoldFP(cos, APF, Ty);
+        return ConstantFoldFP(math::cos, APF, Ty);
       case Intrinsic::sinh:
-        return ConstantFoldFP(sinh, APF, Ty);
+        return ConstantFoldFP(math::sinh, APF, Ty);
       case Intrinsic::cosh:
-        return ConstantFoldFP(cosh, APF, Ty);
+        return ConstantFoldFP(math::cosh, APF, Ty);
       case Intrinsic::atan:
         // Implement optional behavior from C's Annex F for +/-0.0.
         if (U.isZero())
           return ConstantFP::get(Ty, U);
-        return ConstantFoldFP(atan, APF, Ty);
+        return ConstantFoldFP(math::atan, APF, Ty);
       case Intrinsic::sqrt:
-        return ConstantFoldFP(sqrt, APF, Ty);
+        return ConstantFoldFP(math::sqrt, APF, Ty);
       }
 
     if (!TLI)
@@ -2643,14 +2621,14 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
     case LibFunc_acos_finite:
     case LibFunc_acosf_finite:
       if (TLI->has(Func))
-        return ConstantFoldFP(acos, APF, Ty);
+        return ConstantFoldFP(math::acos, APF, Ty);
       break;
     case LibFunc_asin:
     case LibFunc_asinf:
     case LibFunc_asin_finite:
     case LibFunc_asinf_finite:
       if (TLI->has(Func))
-        return ConstantFoldFP(asin, APF, Ty);
+        return ConstantFoldFP(math::asin, APF, Ty);
       break;
     case LibFunc_atan:
     case LibFunc_atanf:
@@ -2658,7 +2636,7 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
       if (U.isZero())
         return ConstantFP::get(Ty, U);
       if (TLI->has(Func))
-        return ConstantFoldFP(atan, APF, Ty);
+        return ConstantFoldFP(math::atan, APF, Ty);
       break;
     case LibFunc_ceil:
     case LibFunc_ceilf:
@@ -2670,21 +2648,21 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
     case LibFunc_cos:
     case LibFunc_cosf:
       if (TLI->has(Func))
-        return ConstantFoldFP(cos, APF, Ty);
+        return ConstantFoldFP(math::cos, APF, Ty);
       break;
     case LibFunc_cosh:
     case LibFunc_coshf:
     case LibFunc_cosh_finite:
     case LibFunc_coshf_finite:
       if (TLI->has(Func))
-        return ConstantFoldFP(cosh, APF, Ty);
+        return ConstantFoldFP(math::cosh, APF, Ty);
       break;
     case LibFunc_exp:
     case LibFunc_expf:
     case LibFunc_exp_finite:
     case LibFunc_expf_finite:
       if (TLI->has(Func))
-        return ConstantFoldFP(exp, APF, Ty);
+        return ConstantFoldFP(math::exp, APF, Ty);
       break;
     case LibFunc_exp2:
     case LibFunc_exp2f:
@@ -2692,7 +2670,7 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
     case LibFunc_exp2f_finite:
       if (TLI->has(Func))
         // Fold exp2(x) as pow(2, x), in case the host lacks a C99 library.
-        return ConstantFoldBinaryFP(pow, APFloat(2.0), APF, Ty);
+        return ConstantFoldBinaryFP(math::pow, APFloat(2.0), APF, Ty);
       break;
     case LibFunc_fabs:
     case LibFunc_fabsf:
@@ -2713,7 +2691,7 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
     case LibFunc_log_finite:
     case LibFunc_logf_finite:
       if (!APF.isNegative() && !APF.isZero() && TLI->has(Func))
-        return ConstantFoldFP(log, APF, Ty);
+        return ConstantFoldFP(math::log, APF, Ty);
       break;
     case LibFunc_log2:
     case LibFunc_log2f:
@@ -2721,7 +2699,7 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
     case LibFunc_log2f_finite:
       if (!APF.isNegative() && !APF.isZero() && TLI->has(Func))
         // TODO: What about hosts that lack a C99 library?
-        return ConstantFoldFP(log2, APF, Ty);
+        return ConstantFoldFP(math::log2, APF, Ty);
       break;
     case LibFunc_log10:
     case LibFunc_log10f:
@@ -2729,7 +2707,7 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
     case LibFunc_log10f_finite:
       if (!APF.isNegative() && !APF.isZero() && TLI->has(Func))
         // TODO: What about hosts that lack a C99 library?
-        return ConstantFoldFP(log10, APF, Ty);
+        return ConstantFoldFP(math::log10, APF, Ty);
       break;
     case LibFunc_ilogb:
     case LibFunc_ilogbf:
@@ -2739,7 +2717,7 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
     case LibFunc_logb:
     case LibFunc_logbf:
       if (!APF.isZero() && TLI->has(Func))
-        return ConstantFoldFP(logb, APF, Ty);
+        return ConstantFoldFP(math::logb, APF, Ty);
       break;
     case LibFunc_log1p:
     case LibFunc_log1pf:
@@ -2747,14 +2725,14 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
       if (U.isZero())
         return ConstantFP::get(Ty, U);
       if (APF > APFloat::getOne(APF.getSemantics(), true) && TLI->has(Func))
-        return ConstantFoldFP(log1p, APF, Ty);
+        return ConstantFoldFP(math::log1p, APF, Ty);
       break;
     case LibFunc_logl:
       return nullptr;
     case LibFunc_erf:
     case LibFunc_erff:
       if (TLI->has(Func))
-        return ConstantFoldFP(erf, APF, Ty);
+        return ConstantFoldFP(math::erf, APF, Ty);
       break;
     case LibFunc_nearbyint:
     case LibFunc_nearbyintf:
@@ -2777,29 +2755,29 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
     case LibFunc_sin:
     case LibFunc_sinf:
       if (TLI->has(Func))
-        return ConstantFoldFP(sin, APF, Ty);
+        return ConstantFoldFP(math::sin, APF, Ty);
       break;
     case LibFunc_sinh:
     case LibFunc_sinhf:
     case LibFunc_sinh_finite:
     case LibFunc_sinhf_finite:
       if (TLI->has(Func))
-        return ConstantFoldFP(sinh, APF, Ty);
+        return ConstantFoldFP(math::sinh, APF, Ty);
       break;
     case LibFunc_sqrt:
     case LibFunc_sqrtf:
       if (!APF.isNegative() && TLI->has(Func))
-        return ConstantFoldFP(sqrt, APF, Ty);
+        return ConstantFoldFP(math::sqrt, APF, Ty);
       break;
     case LibFunc_tan:
     case LibFunc_tanf:
       if (TLI->has(Func))
-        return ConstantFoldFP(tan, APF, Ty);
+        return ConstantFoldFP(math::tan, APF, Ty);
       break;
     case LibFunc_tanh:
     case LibFunc_tanhf:
       if (TLI->has(Func))
-        return ConstantFoldFP(tanh, APF, Ty);
+        return ConstantFoldFP(math::tanh, APF, Ty);
       break;
     case LibFunc_trunc:
     case LibFunc_truncf:
@@ -2952,7 +2930,7 @@ static Constant *ConstantFoldLibCall2(StringRef Name, Type *Ty,
   case LibFunc_pow_finite:
   case LibFunc_powf_finite:
     if (TLI->has(Func))
-      return ConstantFoldBinaryFP(pow, Op1V, Op2V, Ty);
+      return ConstantFoldBinaryFP(math::pow, Op1V, Op2V, Ty);
     break;
   case LibFunc_fmod:
   case LibFunc_fmodf:
@@ -2980,7 +2958,7 @@ static Constant *ConstantFoldLibCall2(StringRef Name, Type *Ty,
   case LibFunc_atan2_finite:
   case LibFunc_atan2f_finite:
     if (TLI->has(Func))
-      return ConstantFoldBinaryFP(atan2, Op1V, Op2V, Ty);
+      return ConstantFoldBinaryFP(math::atan2, Op1V, Op2V, Ty);
     break;
   case LibFunc_nextafter:
   case LibFunc_nextafterf:
@@ -3100,7 +3078,7 @@ static Constant *ConstantFoldIntrinsicCall2(Intrinsic::ID IntrinsicID, Type *Ty,
       default:
         break;
       case Intrinsic::pow:
-        return ConstantFoldBinaryFP(pow, Op1V, Op2V, Ty);
+        return ConstantFoldBinaryFP(math::pow, Op1V, Op2V, Ty);
       }
 
     } else if (auto *Op2C = dyn_cast<ConstantInt>(Operands[1])) {
@@ -3969,11 +3947,11 @@ Constant *llvm::ConstantFoldFP(double (*NativeFP)(double), const APFloat &V,
       DenormMode.Output == DenormalMode::DenormalModeKind::Dynamic)
     return nullptr;
 
-  llvm_fenv_clearexcept();
+  math::clearErrors();
   APFloat Input = FlushWithDenormKind(V, DenormMode.Input);
   double Result = NativeFP(Input.convertToDouble());
-  if (llvm_fenv_testexcept()) {
-    llvm_fenv_clearexcept();
+  if (math::hadErrors()) {
+    math::clearErrors();
     return nullptr;
   }
 
@@ -4110,7 +4088,7 @@ bool llvm::isMathLibCallNoop(const CallBase *Call,
         // FIXME: The computation isn't done in the right precision.
         Type *Ty = OpC->getType();
         if (Ty->isDoubleTy() || Ty->isFloatTy() || Ty->isHalfTy())
-          return ConstantFoldFP(tan, OpC->getValueAPF(), Ty) != nullptr;
+          return ConstantFoldFP(math::tan, OpC->getValueAPF(), Ty) != nullptr;
         break;
       }
 
@@ -4171,7 +4149,7 @@ bool llvm::isMathLibCallNoop(const CallBase *Call,
         Type *Ty = Op0C->getType();
         if (Ty->isDoubleTy() || Ty->isFloatTy() || Ty->isHalfTy()) {
           if (Ty == Op1C->getType())
-            return ConstantFoldBinaryFP(pow, Op0, Op1, Ty) != nullptr;
+            return ConstantFoldBinaryFP(math::pow, Op0, Op1, Ty) != nullptr;
         }
         break;
       }
