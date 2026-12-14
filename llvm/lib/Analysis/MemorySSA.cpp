@@ -912,7 +912,7 @@ void MemorySSA::renameSuccessorPhis(BasicBlock *BB, MemoryAccess *IncomingVal,
     // Rename the phi nodes in our successor block
     if (It == PerBlockAccesses.end() || !isa<MemoryPhi>(It->second->front()))
       continue;
-    AccessList *Accesses = It->second.get();
+    AccessList *Accesses = It->second;
     auto *Phi = cast<MemoryPhi>(&Accesses->front());
     if (RenameAllUses) {
       bool ReplacementDone = false;
@@ -936,7 +936,7 @@ MemoryAccess *MemorySSA::renameBlock(BasicBlock *BB, MemoryAccess *IncomingVal,
   auto It = PerBlockAccesses.find(BB);
   // Skip most processing if the list is empty.
   if (It != PerBlockAccesses.end()) {
-    AccessList *Accesses = It->second.get();
+    AccessList *Accesses = It->second;
     for (MemoryAccess &L : *Accesses) {
       if (MemoryUseOrDef *MUD = dyn_cast<MemoryUseOrDef>(&L)) {
         if (MUD->getDefiningAccess() == nullptr || RenameAllUses)
@@ -1020,7 +1020,7 @@ void MemorySSA::markUnreachableAsLiveOnEntry(BasicBlock *BB) {
     // Rename the phi nodes in our successor block
     if (It == PerBlockAccesses.end() || !isa<MemoryPhi>(It->second->front()))
       continue;
-    AccessList *Accesses = It->second.get();
+    AccessList *Accesses = It->second;
     auto *Phi = cast<MemoryPhi>(&Accesses->front());
     Phi->addIncoming(LiveOnEntryDef.get(), BB);
   }
@@ -1092,16 +1092,20 @@ MemorySSA::AccessList *MemorySSA::getOrCreateAccessList(const BasicBlock *BB) {
   auto Res = PerBlockAccesses.try_emplace(BB);
 
   if (Res.second)
-    Res.first->second = std::make_unique<AccessList>();
-  return Res.first->second.get();
+    Res.first->second = FreeAccessLists.empty()
+                            ? new (AccessListAllocator.Allocate()) AccessList()
+                            : FreeAccessLists.pop_back_val();
+  return Res.first->second;
 }
 
 MemorySSA::DefsList *MemorySSA::getOrCreateDefsList(const BasicBlock *BB) {
   auto Res = PerBlockDefs.try_emplace(BB);
 
   if (Res.second)
-    Res.first->second = std::make_unique<DefsList>();
-  return Res.first->second.get();
+    Res.first->second = FreeDefsLists.empty()
+                            ? new (DefsListAllocator.Allocate()) DefsList()
+                            : FreeDefsLists.pop_back_val();
+  return Res.first->second;
 }
 
 void MemorySSA::placePHINodes(
@@ -1483,16 +1487,18 @@ void MemorySSA::removeFromLists(MemoryAccess *MA, bool ShouldDelete) {
   // first.
   if (!isa<MemoryUse>(MA)) {
     auto DefsIt = PerBlockDefs.find(BB);
-    std::unique_ptr<DefsList> &Defs = DefsIt->second;
+    DefsList *Defs = DefsIt->second;
     Defs->remove(*MA);
-    if (Defs->empty())
+    if (Defs->empty()) {
       PerBlockDefs.erase(DefsIt);
+      FreeDefsLists.push_back(Defs);
+    }
   }
 
   // The erase call here will delete it. If we don't want it deleted, we call
   // remove instead.
   auto AccessIt = PerBlockAccesses.find(BB);
-  std::unique_ptr<AccessList> &Accesses = AccessIt->second;
+  AccessList *Accesses = AccessIt->second;
   if (ShouldDelete)
     Accesses->erase(MA);
   else
@@ -1500,6 +1506,7 @@ void MemorySSA::removeFromLists(MemoryAccess *MA, bool ShouldDelete) {
 
   if (Accesses->empty()) {
     PerBlockAccesses.erase(AccessIt);
+    FreeAccessLists.push_back(Accesses);
     BlockNumberingValid.erase(BB);
   }
 }
