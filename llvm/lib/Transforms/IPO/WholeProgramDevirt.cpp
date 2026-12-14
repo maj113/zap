@@ -116,7 +116,7 @@ wholeprogramdevirt::findLowestOffset(ArrayRef<VirtualCallTarget> Targets,
   //
   // This code produces the slices of A, B and C that appear after the divider
   // at MinByte.
-  std::vector<ArrayRef<uint8_t>> Used;
+  SmallVector<ArrayRef<uint8_t>> Used;
   for (const VirtualCallTarget &Target : Targets) {
     ArrayRef<uint8_t> VTUsed = IsAfter ? Target.TM->Bits->After.BytesUsed
                                        : Target.TM->Bits->Before.BytesUsed;
@@ -271,7 +271,7 @@ struct VirtualCallSite {
 struct CallSiteInfo {
   /// The set of call sites for this slot; we are directly operating on the
   /// call sites at the IR level.
-  std::vector<VirtualCallSite> CallSites;
+  SmallVector<VirtualCallSite> CallSites;
 
   /// Whether all call sites represented by this CallSiteInfo have been
   /// devirtualized. This starts off as true because a default constructed
@@ -289,7 +289,7 @@ struct VTableSlotInfo {
 
   // The set of call sites with all constant integer arguments (excluding
   // "this"), grouped by argument list.
-  std::map<std::vector<uint64_t>, CallSiteInfo> ConstCSInfo;
+  std::map<SmallVector<uint64_t>, CallSiteInfo> ConstCSInfo;
 
   void addCallSite(Value *VTable, CallBase &CB, unsigned *NumUnsafeUses);
 
@@ -298,7 +298,7 @@ private:
 };
 
 CallSiteInfo &VTableSlotInfo::findCallSiteInfo(CallBase &CB) {
-  std::vector<uint64_t> Args;
+  SmallVector<uint64_t> Args;
   auto *CBType = dyn_cast<IntegerType>(CB.getType());
   if (!CBType || CBType->getBitWidth() > 64 || CB.arg_empty())
     return CSInfo;
@@ -376,11 +376,11 @@ struct DevirtModule {
   void scanTypeCheckedLoadUsers(Function *TypeCheckedLoadFunc);
 
   void buildTypeIdentifierMap(
-      std::vector<VTableBits> &Bits,
+      SmallVector<VTableBits> &Bits,
       DenseMap<Metadata *, std::set<TypeMemberInfo>> &TypeIdMap);
 
   bool
-  tryFindVirtualCallTargets(std::vector<VirtualCallTarget> &TargetsForSlot,
+  tryFindVirtualCallTargets(SmallVector<VirtualCallTarget> &TargetsForSlot,
                             const std::set<TypeMemberInfo> &TypeMemberInfos,
                             uint64_t ByteOffset);
 
@@ -540,7 +540,7 @@ void llvm::updatePublicTypeTestCalls(Module &M,
 }
 
 void DevirtModule::buildTypeIdentifierMap(
-    std::vector<VTableBits> &Bits,
+    SmallVector<VTableBits> &Bits,
     DenseMap<Metadata *, std::set<TypeMemberInfo>> &TypeIdMap) {
   DenseMap<GlobalVariable *, VTableBits *> GVToBits;
   Bits.reserve(M.global_size());
@@ -574,7 +574,7 @@ void DevirtModule::buildTypeIdentifierMap(
 }
 
 bool DevirtModule::tryFindVirtualCallTargets(
-    std::vector<VirtualCallTarget> &TargetsForSlot,
+    SmallVector<VirtualCallTarget> &TargetsForSlot,
     const std::set<TypeMemberInfo> &TypeMemberInfos, uint64_t ByteOffset) {
   for (const TypeMemberInfo &TM : TypeMemberInfos) {
     if (!TM.Bits->GV->isConstant())
@@ -732,7 +732,7 @@ void DevirtModule::tryICallBranchFunnel(
   }
   JT->addParamAttr(0, Attribute::Nest);
 
-  std::vector<Value *> JTArgs;
+  SmallVector<Value *> JTArgs;
   JTArgs.push_back(JT->arg_begin());
   for (auto &T : TargetsForSlot) {
     JTArgs.push_back(getMemberAddr(T.TM));
@@ -786,14 +786,14 @@ void DevirtModule::applyICallBranchFunnel(VTableSlotInfo &SlotInfo,
 
       // Pass the address of the vtable in the nest register, which is r10 on
       // x86_64.
-      std::vector<Type *> NewArgs;
+      SmallVector<Type *> NewArgs;
       NewArgs.push_back(Int8PtrTy);
       append_range(NewArgs, CB.getFunctionType()->params());
       FunctionType *NewFT =
           FunctionType::get(CB.getFunctionType()->getReturnType(), NewArgs,
                             CB.getFunctionType()->isVarArg());
       IRBuilder<> IRB(&CB);
-      std::vector<Value *> Args;
+      SmallVector<Value *> Args;
       Args.push_back(VCallSite.VTable);
       llvm::append_range(Args, CB.args());
 
@@ -824,7 +824,7 @@ void DevirtModule::applyICallBranchFunnel(VTableSlotInfo &SlotInfo,
       NewCS->setCallingConv(CB.getCallingConv());
 
       AttributeList Attrs = CB.getAttributes();
-      std::vector<AttributeSet> NewArgAttrs;
+      SmallVector<AttributeSet> NewArgAttrs;
       NewArgAttrs.push_back(AttributeSet::get(
           M.getContext(), ArrayRef<Attribute>{Attribute::get(
                               M.getContext(), Attribute::Nest)}));
@@ -1443,7 +1443,7 @@ bool DevirtModule::run() {
     return false;
 
   // Rebuild type metadata into a map for easy lookup.
-  std::vector<VTableBits> Bits;
+  SmallVector<VTableBits> Bits;
   DenseMap<Metadata *, std::set<TypeMemberInfo>> TypeIdMap;
   buildTypeIdentifierMap(Bits, TypeIdMap);
 
@@ -1466,7 +1466,7 @@ bool DevirtModule::run() {
     // Search each of the members of the type identifier for the virtual
     // function implementation at offset S.first.ByteOffset, and add to
     // TargetsForSlot.
-    std::vector<VirtualCallTarget> TargetsForSlot;
+    SmallVector<VirtualCallTarget> TargetsForSlot;
     const std::set<TypeMemberInfo> &TypeMemberInfos = TypeIdMap[S.first.TypeID];
     if (tryFindVirtualCallTargets(TargetsForSlot, TypeMemberInfos,
                                   S.first.ByteOffset)) {
