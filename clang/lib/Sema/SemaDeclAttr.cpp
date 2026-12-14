@@ -3106,31 +3106,18 @@ static void handleSectionAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   }
 }
 
-static bool isValidCodeModelAttr(llvm::Triple &Triple, StringRef Str) {
-  assert(Triple.getArch() == llvm::Triple::x86_64 && "only x86-64 supported");
-  return Str == "small" || Str == "large";
-}
-
 static void handleCodeModelAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   StringRef Str;
   SourceLocation LiteralLoc;
-  auto IsTripleSupported = [](llvm::Triple &Triple) {
-    return Triple.getArch() == llvm::Triple::ArchType::x86_64;
-  };
 
   // Check that it is a string.
   if (!S.checkStringLiteralArgumentAttr(AL, 0, Str, &LiteralLoc))
     return;
 
-  llvm::Triple Triple = S.Context.getTargetInfo().getTriple();
-  if (!IsTripleSupported(Triple)) {
-    S.Diag(LiteralLoc, diag::warn_unknown_attribute_ignored) << AL;
-    return;
-  }
-
+  // The attribute only exists on x86-64, which accepts "small" and "large".
   llvm::CodeModel::Model CM;
   if (!CodeModelAttr::ConvertStrToModel(Str, CM) ||
-      !isValidCodeModelAttr(Triple, Str)) {
+      (Str != "small" && Str != "large")) {
     S.Diag(LiteralLoc, diag::err_attr_codemodel_arg) << Str;
     return;
   }
@@ -4528,10 +4515,6 @@ static void parseModeAttrArg(Sema &S, StringRef Str, unsigned &DestWidth,
     case 'T':
       ExplicitType = FloatModeKind::LongDouble;
       DestWidth = 128;
-      break;
-    case 'I':
-      ExplicitType = FloatModeKind::Ibm128;
-      DestWidth = Str[1] == 'I' ? 0 : 128;
       break;
     }
     if (Str[1] == 'F') {

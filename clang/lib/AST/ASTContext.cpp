@@ -103,8 +103,7 @@ enum FloatingRank {
   FloatRank,
   DoubleRank,
   LongDoubleRank,
-  Float128Rank,
-  Ibm128Rank
+  Float128Rank
 };
 
 /// \returns The locations that are relevant when searching for Doc comments
@@ -585,19 +584,6 @@ interp::Context &ASTContext::getInterpContext() const {
   return *InterpContext;
 }
 
-static bool isAddrSpaceMapManglingEnabled(const TargetInfo &TI,
-                                          const LangOptions &LangOpts) {
-  switch (LangOpts.getAddressSpaceMapMangling()) {
-  case LangOptions::ASMM_Target:
-    return TI.useAddressSpaceMapMangling();
-  case LangOptions::ASMM_On:
-    return true;
-  case LangOptions::ASMM_Off:
-    return false;
-  }
-  llvm_unreachable("getAddressSpaceMapMangling() doesn't cover anything.");
-}
-
 ASTContext::ASTContext(LangOptions &LOpts, SourceManager &SM,
                        IdentifierTable &idents, Builtin::Context &builtins,
                        TranslationUnitKind TUKind)
@@ -796,7 +782,6 @@ void ASTContext::InitBuiltinTypes(const TargetInfo &Target) {
   this->Target = &Target;
 
   ABI.reset(createCXXABI(Target));
-  AddrSpaceMapMangling = isAddrSpaceMapManglingEnabled(Target, LangOpts);
 
   // C99 6.2.5p19.
   InitBuiltinType(VoidTy,              BuiltinType::Void);
@@ -829,9 +814,6 @@ void ASTContext::InitBuiltinTypes(const TargetInfo &Target) {
 
   // GNU extension, __float128 for IEEE quadruple precision
   InitBuiltinType(Float128Ty,          BuiltinType::Float128);
-
-  // __ibm128 for IBM extended precision
-  InitBuiltinType(Ibm128Ty, BuiltinType::Ibm128);
 
   // C11 extension ISO/IEC TS 18661-3
   InitBuiltinType(Float16Ty,           BuiltinType::Float16);
@@ -1209,8 +1191,6 @@ const llvm::fltSemantics &ASTContext::getFloatTypeSemantics(QualType T) const {
     return Target->getHalfFormat();
   case BuiltinType::Float:      return Target->getFloatFormat();
   case BuiltinType::Double:     return Target->getDoubleFormat();
-  case BuiltinType::Ibm128:
-    return Target->getIbm128Format();
   case BuiltinType::LongDouble:
     return Target->getLongDoubleFormat();
   case BuiltinType::Float128:
@@ -1659,10 +1639,6 @@ TypeInfo ASTContext::getTypeInfoImpl(const Type *T) const {
     case BuiltinType::Double:
       Width = Target->getDoubleWidth();
       Align = Target->getDoubleAlign();
-      break;
-    case BuiltinType::Ibm128:
-      Width = Target->getIbm128Width();
-      Align = Target->getIbm128Align();
       break;
     case BuiltinType::LongDouble:
       Width = Target->getLongDoubleWidth();
@@ -2637,9 +2613,6 @@ static void encodeTypeForFunctionPointerAuth(const ASTContext &Ctx,
       OS << "?";
       return;
 
-    // Don't bother discriminating based on these seldom-used types.
-    case BuiltinType::Ibm128:
-      return;
 #define SVE_TYPE(Name, Id, SingletonId)                                        \
   case BuiltinType::Id:                                                        \
     return;
@@ -6583,7 +6556,6 @@ static FloatingRank getFloatingRank(QualType T) {
   case BuiltinType::LongDouble: return LongDoubleRank;
   case BuiltinType::Float128:   return Float128Rank;
   case BuiltinType::BFloat16:   return BFloat16Rank;
-  case BuiltinType::Ibm128:     return Ibm128Rank;
   }
 }
 
@@ -7235,7 +7207,6 @@ static char getObjCEncodingForPrimitiveType(const ASTContext *C,
     case BuiltinType::BFloat16:
     case BuiltinType::Float16:
     case BuiltinType::Float128:
-    case BuiltinType::Ibm128:
     case BuiltinType::Half:
     case BuiltinType::ShortAccum:
     case BuiltinType::Accum:
@@ -10074,8 +10045,6 @@ QualType ASTContext::getRealTypeForBitwidth(unsigned DestWidth,
     return LongDoubleTy;
   case FloatModeKind::Float128:
     return Float128Ty;
-  case FloatModeKind::Ibm128:
-    return Ibm128Ty;
   case FloatModeKind::NoFloat:
     return {};
   }

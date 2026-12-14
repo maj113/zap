@@ -698,10 +698,6 @@ private:
   std::unique_ptr<CXXABI> ABI;
   CXXABI *createCXXABI(const TargetInfo &T);
 
-  /// Address space map mangling must be used with language specific
-  /// address spaces (e.g. OpenCL/CUDA)
-  bool AddrSpaceMapMangling;
-
   /// For performance, track whether any function effects are in use.
   mutable bool AnyFunctionEffects = false;
 
@@ -1028,7 +1024,7 @@ public:
   CanQualType SignedCharTy, ShortTy, IntTy, LongTy, LongLongTy, Int128Ty;
   CanQualType UnsignedCharTy, UnsignedShortTy, UnsignedIntTy, UnsignedLongTy;
   CanQualType UnsignedLongLongTy, UnsignedInt128Ty;
-  CanQualType FloatTy, DoubleTy, LongDoubleTy, Float128Ty, Ibm128Ty;
+  CanQualType FloatTy, DoubleTy, LongDoubleTy, Float128Ty;
   CanQualType ShortAccumTy, AccumTy,
       LongAccumTy;  // ISO/IEC JTC1 SC22 WG14 N1169 Extension
   CanQualType UnsignedShortAccumTy, UnsignedAccumTy, UnsignedLongAccumTy;
@@ -2572,10 +2568,6 @@ public:
   /// Get target-dependent integer value for null pointer which is used for
   /// constant folding.
   uint64_t getTargetNullPointerValue(QualType QT) const;
-
-  bool addressSpaceMapManglingFor(LangAS AS) const {
-    return AddrSpaceMapMangling || isTargetAddressSpace(AS);
-  }
 
   bool hasAnyFunctionEffects() const { return AnyFunctionEffects; }
 

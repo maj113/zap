@@ -1152,7 +1152,6 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
   case tok::kw___bf16:
   case tok::kw__Float16:
   case tok::kw___float128:
-  case tok::kw___ibm128:
   case tok::kw_void:
   case tok::kw_auto:
   case tok::kw_typename:

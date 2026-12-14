@@ -68,97 +68,11 @@ bool Qualifiers::isStrictSupersetOf(Qualifiers Other) const {
           (hasObjCLifetime() && !Other.hasObjCLifetime()));
 }
 
-// The memory region designated by a SYCL or OpenCL address space. Address
-// spaces that are neither SYCL nor OpenCL map to Unknown.
-enum class MemoryRegion {
-  Global,
-  Local,
-  Private,
-  Generic,
-  Constant,
-  GlobalDevice,
-  GlobalHost,
-  Unknown,
-};
-
-static MemoryRegion getMemoryRegion(LangAS AS) {
-  switch (AS) {
-  case LangAS::sycl_global:
-  case LangAS::opencl_global:
-    return MemoryRegion::Global;
-  case LangAS::sycl_local:
-  case LangAS::opencl_local:
-    return MemoryRegion::Local;
-  case LangAS::sycl_private:
-  case LangAS::opencl_private:
-    return MemoryRegion::Private;
-  case LangAS::sycl_generic:
-  case LangAS::opencl_generic:
-    return MemoryRegion::Generic;
-  case LangAS::sycl_constant:
-  case LangAS::opencl_constant:
-    return MemoryRegion::Constant;
-  case LangAS::sycl_global_device:
-  case LangAS::opencl_global_device:
-    return MemoryRegion::GlobalDevice;
-  case LangAS::sycl_global_host:
-  case LangAS::opencl_global_host:
-    return MemoryRegion::GlobalHost;
-  default:
-    return MemoryRegion::Unknown;
-  }
-}
-
-// When targeting the OpenCL execution environment, the SYCL and OpenCL address
-// spaces are aligned:
-//  - corresponding address spaces (e.g. sycl_global and opencl_global, or
-//    sycl_generic and opencl_generic) are equivalent, and
-//  - the generic address space is a superset of every other SYCL and OpenCL
-//    address space except constant.
-static bool isConvertibleOpenCLSYCLAddressSpace(LangAS To, LangAS From) {
-  MemoryRegion ToRegion = getMemoryRegion(To);
-  MemoryRegion FromRegion = getMemoryRegion(From);
-  if (ToRegion == MemoryRegion::Unknown || FromRegion == MemoryRegion::Unknown)
-    return false;
-
-  if (ToRegion == FromRegion)
-    return true;
-
-  return ToRegion == MemoryRegion::Generic &&
-         FromRegion != MemoryRegion::Constant;
-}
-
 bool Qualifiers::isTargetAddressSpaceSupersetOf(LangAS A, LangAS B,
                                                 const ASTContext &Ctx) {
-
-  // __global is a superset of the global_device and global_host address
-  // spaces, which distinguish global pointers allocated on the host from those
-  // allocated on the device.
-  if (A == LangAS::opencl_global &&
-      (B == LangAS::opencl_global_device || B == LangAS::opencl_global_host))
-    return true;
-  if (A == LangAS::sycl_global &&
-      (B == LangAS::sycl_global_device || B == LangAS::sycl_global_host))
-    return true;
-
   // Pointer size address spaces are equivalent to the default address space.
   if ((isPtrSizeAddressSpace(A) || A == LangAS::Default) &&
       (isPtrSizeAddressSpace(B) || B == LangAS::Default))
-    return true;
-
-  // Default and sycl_generic are supersets of the SYCL address spaces.
-  if ((A == LangAS::Default || A == LangAS::sycl_generic) &&
-      (B == LangAS::sycl_private || B == LangAS::sycl_local ||
-       B == LangAS::sycl_global || B == LangAS::sycl_global_device ||
-       B == LangAS::sycl_global_host))
-    return true;
-
-  // Default and sycl_generic are equivalent.
-  if ((A == LangAS::Default && B == LangAS::sycl_generic) ||
-      (B == LangAS::Default && A == LangAS::sycl_generic))
-    return true;
-
-  if (isConvertibleOpenCLSYCLAddressSpace(A, B))
     return true;
 
   // Conversions from target specific address spaces may be legal depending on
@@ -1688,7 +1602,7 @@ bool Type::isRealFloatingType() const {
 bool Type::isRealType() const {
   if (const auto *BT = dyn_cast<BuiltinType>(CanonicalType))
     return BT->getKind() >= BuiltinType::Bool &&
-           BT->getKind() <= BuiltinType::Ibm128;
+           BT->getKind() <= BuiltinType::Float128;
   if (const auto *ET = dyn_cast<EnumType>(CanonicalType)) {
     const auto *ED = ET->getDecl();
     return !ED->isScoped() && ED->getDefinitionOrSelf()->isComplete();
@@ -1699,7 +1613,7 @@ bool Type::isRealType() const {
 bool Type::isArithmeticType() const {
   if (const auto *BT = dyn_cast<BuiltinType>(CanonicalType))
     return BT->getKind() >= BuiltinType::Bool &&
-           BT->getKind() <= BuiltinType::Ibm128;
+           BT->getKind() <= BuiltinType::Float128;
   if (const auto *ET = dyn_cast<EnumType>(CanonicalType)) {
     // GCC allows forward declaration of enum types (forbid by C99 6.7.2.3p2).
     // If a body isn't seen by the time we get here, return false.
@@ -2721,8 +2635,6 @@ StringRef BuiltinType::getName(const PrintingPolicy &Policy) const {
     return "_Float16";
   case Float128:
     return "__float128";
-  case Ibm128:
-    return "__ibm128";
   case WChar_S:
   case WChar_U:
     return Policy.MSWChar ? "__wchar_t" : "wchar_t";

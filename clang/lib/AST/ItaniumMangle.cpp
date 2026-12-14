@@ -2707,13 +2707,12 @@ void CXXNameMangler::mangleQualifiers(Qualifiers Quals, const DependentAddressSp
     // Address space extension:
     //
     //   <type> ::= U <target-addrspace>
-    //   <type> ::= U <OpenCL-addrspace>
-    //   <type> ::= U <CUDA-addrspace>
+    //   <type> ::= U <ptrsize-addrspace>
 
     SmallString<64> ASString;
     LangAS AS = Quals.getAddressSpace();
 
-    if (Context.getASTContext().addressSpaceMapManglingFor(AS)) {
+    if (isTargetAddressSpace(AS)) {
       //  <target-addrspace> ::= "AS" <address-space-number>
       unsigned TargetAS = Context.getASTContext().getTargetAddressSpace(AS);
       if (TargetAS != 0 ||
@@ -2722,64 +2721,6 @@ void CXXNameMangler::mangleQualifiers(Qualifiers Quals, const DependentAddressSp
     } else {
       switch (AS) {
       default: llvm_unreachable("Not a language specific address space");
-      //  <OpenCL-addrspace> ::= "CL" [ "global" | "local" | "constant" |
-      //                                "private"| "generic" | "device" |
-      //                                "host" ]
-      case LangAS::opencl_global:
-        ASString = "CLglobal";
-        break;
-      case LangAS::opencl_global_device:
-        ASString = "CLdevice";
-        break;
-      case LangAS::opencl_global_host:
-        ASString = "CLhost";
-        break;
-      case LangAS::opencl_local:
-        ASString = "CLlocal";
-        break;
-      case LangAS::opencl_constant:
-        ASString = "CLconstant";
-        break;
-      case LangAS::opencl_private:
-        ASString = "CLprivate";
-        break;
-      case LangAS::opencl_generic:
-        ASString = "CLgeneric";
-        break;
-      //  <SYCL-addrspace> ::= "SY" [ "global" | "local" | "private" |
-      //                              "generic" | "constant" | "device" | "host"
-      //                              ]
-      case LangAS::sycl_global:
-        ASString = "SYglobal";
-        break;
-      case LangAS::sycl_global_device:
-        ASString = "SYdevice";
-        break;
-      case LangAS::sycl_global_host:
-        ASString = "SYhost";
-        break;
-      case LangAS::sycl_local:
-        ASString = "SYlocal";
-        break;
-      case LangAS::sycl_private:
-        ASString = "SYprivate";
-        break;
-      case LangAS::sycl_generic:
-        ASString = "SYgeneric";
-        break;
-      case LangAS::sycl_constant:
-        ASString = "SYconstant";
-        break;
-      //  <CUDA-addrspace> ::= "CU" [ "device" | "constant" | "shared" ]
-      case LangAS::cuda_device:
-        ASString = "CUdevice";
-        break;
-      case LangAS::cuda_constant:
-        ASString = "CUconstant";
-        break;
-      case LangAS::cuda_shared:
-        ASString = "CUshared";
-        break;
       //  <ptrsize-addrspace> ::= [ "ptr32_sptr" | "ptr32_uptr" | "ptr64" ]
       case LangAS::ptr32_sptr:
         ASString = "ptr32_sptr";
@@ -3060,7 +3001,6 @@ void CXXNameMangler::mangleType(const BuiltinType *T) {
   //                 ::= d  # double
   //                 ::= e  # long double, __float80
   //                 ::= g  # __float128
-  //                 ::= g  # __ibm128
   // UNSUPPORTED:    ::= Dd # IEEE 754r decimal floating point (64 bits)
   // UNSUPPORTED:    ::= De # IEEE 754r decimal floating point (128 bits)
   // UNSUPPORTED:    ::= Df # IEEE 754r decimal floating point (32 bits)
@@ -3236,11 +3176,6 @@ void CXXNameMangler::mangleType(const BuiltinType *T) {
   case BuiltinType::BFloat16:
     Out << getASTContext().getTargetInfo().getBFloat16Mangling();
     break;
-  case BuiltinType::Ibm128: {
-    const TargetInfo *TI = &getASTContext().getTargetInfo();
-    Out << TI->getIbm128Mangling();
-    break;
-  }
   case BuiltinType::MetaInfo:
     // https://github.com/itanium-cxx-abi/cxx-abi/issues/208
     Out << "Dm";

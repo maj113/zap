@@ -80,23 +80,10 @@ public:
   /// getABIInfo() - Returns ABI info helper for the target.
   const ABIInfo &getABIInfo() const { return *Info; }
 
-  /// supportsLibCall - Query to whether or not target supports all
-  /// lib calls.
-  virtual bool supportsLibCall() const { return true; }
-
   /// setTargetAttributes - Provides a convenient hook to handle extra
   /// target-specific attributes for the given global.
   virtual void setTargetAttributes(const Decl *D, llvm::GlobalValue *GV,
                                    CodeGen::CodeGenModule &M) const {}
-
-  /// emitTargetMetadata - Provides a convenient hook to handle extra
-  /// target-specific metadata for the given globals.
-  virtual void emitTargetMetadata(
-      CodeGen::CodeGenModule &CGM,
-      const llvm::MapVector<GlobalDecl, StringRef> &MangledDeclNames) const {}
-
-  /// Provides a convenient hook to handle extra target-specific globals.
-  virtual void emitTargetGlobals(CodeGen::CodeGenModule &CGM) const {}
 
   /// Any further codegen related checks that need to be done on a function
   /// signature in a target specific manner.
@@ -111,24 +98,6 @@ public:
                                     const CallArgList &Args,
                                     QualType ReturnType) const {}
 
-  /// Returns true if inlining the function call would produce incorrect code
-  /// for the current target and should be ignored (even with the always_inline
-  /// or flatten attributes).
-  ///
-  /// Note: This probably should be handled in LLVM. However, the LLVM
-  /// `alwaysinline` attribute currently means the inliner will ignore
-  /// mismatched attributes (which sometimes can generate invalid code). So,
-  /// this hook allows targets to avoid adding the LLVM `alwaysinline` attribute
-  /// based on C/C++ attributes or other target-specific reasons.
-  ///
-  /// See previous discussion here:
-  /// https://discourse.llvm.org/t/rfc-avoid-inlining-alwaysinline-functions-when-they-cannot-be-inlined/79528
-  virtual bool
-  wouldInliningViolateFunctionCallABI(const FunctionDecl *Caller,
-                                      const FunctionDecl *Callee) const {
-    return false;
-  }
-
   /// Determines the size of struct _Unwind_Exception on this platform,
   /// in 8-bit units.  The Itanium ABI defines this as:
   ///   struct _Unwind_Exception {
@@ -137,16 +106,7 @@ public:
   ///     uint64 private_1;
   ///     uint64 private_2;
   ///   };
-  virtual unsigned getSizeOfUnwindException() const;
-
-  /// Controls whether __builtin_extend_pointer should sign-extend
-  /// pointers to uint64_t or zero-extend them (the default).  Has
-  /// no effect for targets:
-  ///   - that have 64-bit pointers, or
-  ///   - that cannot address through registers larger than pointers, or
-  ///   - that implicitly ignore/truncate the top bits when addressing
-  ///     through such registers.
-  virtual bool extendPointerWithSExt() const { return false; }
+  unsigned getSizeOfUnwindException() const;
 
   /// Determines the DWARF register number for the stack pointer, for
   /// exception-handling purposes.  Implements __builtin_dwarf_sp_column.
@@ -163,36 +123,6 @@ public:
   virtual bool initDwarfEHRegSizeTable(CodeGen::CodeGenFunction &CGF,
                                        llvm::Value *Address) const {
     return true;
-  }
-
-  /// Performs the code-generation required to convert a return
-  /// address as stored by the system into the actual address of the
-  /// next instruction that will be executed.
-  ///
-  /// Used by __builtin_extract_return_addr().
-  virtual llvm::Value *decodeReturnAddress(CodeGen::CodeGenFunction &CGF,
-                                           llvm::Value *Address) const {
-    return Address;
-  }
-
-  /// Performs the code-generation required to convert the address
-  /// of an instruction into a return address suitable for storage
-  /// by the system in a return slot.
-  ///
-  /// Used by __builtin_frob_return_addr().
-  virtual llvm::Value *encodeReturnAddress(CodeGen::CodeGenFunction &CGF,
-                                           llvm::Value *Address) const {
-    return Address;
-  }
-
-  /// Performs a target specific test of a floating point value for things
-  /// like IsNaN, Infinity, ... Nullptr is returned if no implementation
-  /// exists.
-  virtual llvm::Value *
-  testFPKind(llvm::Value *V, unsigned BuiltinID, CGBuilderTy &Builder,
-             CodeGenModule &CGM) const {
-    assert(V->getType()->isFloatingPointTy() && "V should have an FP type.");
-    return nullptr;
   }
 
   /// Corrects the low-level LLVM type for a given constraint and "usual"
@@ -277,48 +207,19 @@ public:
   /// \param T is the LLVM type of the null pointer.
   /// \param QT is the clang QualType of the null pointer.
   /// \return ConstantPointerNull with the given type \p T.
-  /// Each target can override it to return its own desired constant value.
-  virtual llvm::Constant *getNullPointer(const CodeGen::CodeGenModule &CGM,
-      llvm::PointerType *T, QualType QT) const;
+  llvm::Constant *getNullPointer(const CodeGen::CodeGenModule &CGM,
+                                 llvm::PointerType *T, QualType QT) const;
 
   /// Get target favored AST address space of a global variable.
   /// If \p D is nullptr, returns the default target favored address space
   /// for global variable.
-  virtual LangAS getGlobalVarAddressSpace(CodeGenModule &CGM,
-                                          const VarDecl *D) const;
-
-  /// Get the address space for an indirect (sret) return of the given type.
-  /// The default falls back to the alloca AS.
-  virtual LangAS getSRetAddrSpace(const CXXRecordDecl *RD) const {
-    return LangAS::Default;
-  }
-
-  /// Get the syncscope used in LLVM IR as a string
-  virtual StringRef getLLVMSyncScopeStr(const LangOptions &LangOpts,
-                                        SyncScope Scope,
-                                        llvm::AtomicOrdering Ordering) const;
+  LangAS getGlobalVarAddressSpace(CodeGenModule &CGM, const VarDecl *D) const;
 
   /// Get the syncscope used in LLVM IR as a SyncScope ID.
   llvm::SyncScope::ID getLLVMSyncScopeID(const LangOptions &LangOpts,
                                          SyncScope Scope,
                                          llvm::AtomicOrdering Ordering,
                                          llvm::LLVMContext &Ctx) const;
-
-  /// Allow the target to apply other metadata to an atomic instruction
-  virtual void setTargetAtomicMetadata(CodeGenFunction &CGF,
-                                       llvm::Instruction &AtomicInst,
-                                       const AtomicExpr *Expr = nullptr) const {
-  }
-
-  /// \return true if the target supports alias from the unmangled name to the
-  /// mangled name of functions declared within an extern "C" region and marked
-  /// as 'used', and having internal linkage.
-  virtual bool shouldEmitStaticExternCAliases() const { return true; }
-
-  /// \return true if annonymous zero-sized bitfields should be emitted to
-  /// correctly distinguish between struct types whose memory layout is the
-  /// same, but whose layout may differ when used as argument passed by value
-  virtual bool shouldEmitDWARFBitFieldSeparators() const { return false; }
 
   // Set the Branch Protection Attributes of the Function accordingly to the
   // BPI. Remove attributes that contradict with current BPI.

@@ -796,8 +796,6 @@ static StringRef getComplexMultiplyLibCallName(llvm::Type *Ty) {
     return "__mulsc3";
   case llvm::Type::DoubleTyID:
     return "__muldc3";
-  case llvm::Type::PPC_FP128TyID:
-    return "__multc3";
   case llvm::Type::X86_FP80TyID:
     return "__mulxc3";
   case llvm::Type::FP128TyID:
@@ -1061,8 +1059,6 @@ ComplexPairTy ComplexExprEmitter::EmitBinDiv(const BinOpInfo &Op) {
         return EmitComplexBinOpLibCall("__divsc3", LibCallOp);
       case llvm::Type::DoubleTyID:
         return EmitComplexBinOpLibCall("__divdc3", LibCallOp);
-      case llvm::Type::PPC_FP128TyID:
-        return EmitComplexBinOpLibCall("__divtc3", LibCallOp);
       case llvm::Type::X86_FP80TyID:
         return EmitComplexBinOpLibCall("__divxc3", LibCallOp);
       case llvm::Type::FP128TyID:

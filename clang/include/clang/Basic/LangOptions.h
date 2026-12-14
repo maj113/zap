@@ -123,8 +123,6 @@ public:
     DCC_RegCall
   };
 
-  enum AddrSpaceMapMangling { ASMM_Target, ASMM_On, ASMM_Off };
-
   // Corresponds to _MSC_VER
   enum MSVCMajorVersion {
     MSVC2010 = 1600,

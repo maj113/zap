@@ -288,8 +288,6 @@ static void checkDataLayoutConsistency(const TargetInfo &Target,
         Target.LongDoubleAlign);
   if (Target.hasFloat128Type())
     Check("__float128", llvm::Type::getFP128Ty(Context), Target.Float128Align);
-  if (Target.hasIbm128Type())
-    Check("__ibm128", llvm::Type::getPPC_FP128Ty(Context), Target.Ibm128Align);
 
   Check("void*", llvm::PointerType::getUnqual(Context), Target.PointerAlign);
 
@@ -971,8 +969,6 @@ void CodeGenModule::Release() {
       Format = llvm::LongDoubleFormat::IEEEquad;
     else if (flt == &llvm::APFloat::IEEEdouble())
       Format = llvm::LongDoubleFormat::IEEEdouble;
-    else if (flt == &llvm::APFloat::PPCDoubleDouble())
-      Format = llvm::LongDoubleFormat::PPCDoubleDouble;
     else if (flt == &llvm::APFloat::x87DoubleExtended())
       Format = llvm::LongDoubleFormat::X87DoubleExtended;
     else if (flt == &llvm::APFloat::IEEEsingle())
@@ -1303,10 +1299,6 @@ void CodeGenModule::Release() {
   if (getContext().getTargetInfo().getMaxTLSAlign())
     getModule().addModuleFlag(llvm::Module::Error, "MaxTLSAlign",
                               getContext().getTargetInfo().getMaxTLSAlign());
-
-  getTargetCodeGenInfo().emitTargetGlobals(*this);
-
-  getTargetCodeGenInfo().emitTargetMetadata(*this, MangledDeclNames);
 
   EmitBackendOptionsMetadata(getCodeGenOpts());
 
@@ -6027,8 +6019,6 @@ bool CodeGenModule::CheckAndReplaceExternCIFuncs(llvm::GlobalValue *Elem,
 /// to such functions with an unmangled name from inline assembly within the
 /// same translation unit.
 void CodeGenModule::EmitStaticExternCAliases() {
-  if (!getTargetCodeGenInfo().shouldEmitStaticExternCAliases())
-    return;
   for (auto &I : StaticExternCValues) {
     const IdentifierInfo *Name = I.first;
     llvm::GlobalValue *Val = I.second;

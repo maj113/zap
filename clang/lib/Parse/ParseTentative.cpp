@@ -1161,10 +1161,6 @@ Parser::isCXXDeclarationSpecifier(ImplicitTypenameContext AllowImplicitTypename,
   case tok::kw__Null_unspecified:
     return TPResult::True;
 
-    // WebAssemblyFuncref
-  case tok::kw___funcref:
-    return TPResult::True;
-
     // Borland
   case tok::kw___pascal:
     return TPResult::True;
@@ -1349,7 +1345,6 @@ Parser::isCXXDeclarationSpecifier(ImplicitTypenameContext AllowImplicitTypename,
   case tok::kw___bf16:
   case tok::kw__Float16:
   case tok::kw___float128:
-  case tok::kw___ibm128:
   case tok::kw_void:
   case tok::annot_decltype:
   case tok::kw__Accum:
@@ -1484,7 +1479,6 @@ bool Parser::isCXXDeclarationSpecifierAType() {
   case tok::kw___bf16:
   case tok::kw__Float16:
   case tok::kw___float128:
-  case tok::kw___ibm128:
   case tok::kw_void:
   case tok::kw___unknown_anytype:
   case tok::kw___auto_type:

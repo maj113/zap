@@ -983,13 +983,6 @@ void Parser::ParseMicrosoftTypeAttributes(ParsedAttributes &attrs) {
   }
 }
 
-void Parser::ParseWebAssemblyFuncrefTypeAttribute(ParsedAttributes &attrs) {
-  assert(Tok.is(tok::kw___funcref));
-  SourceLocation StartLoc = Tok.getLocation();
-  ConsumeToken();
-  Diag(StartLoc, diag::err_wasm_funcref_not_wasm);
-}
-
 void Parser::DiagnoseAndSkipExtendedMicrosoftTypeAttributes() {
   SourceLocation StartLoc = Tok.getLocation();
   SourceLocation EndLoc = SkipExtendedMicrosoftTypeAttributes();
@@ -3680,10 +3673,6 @@ void Parser::ParseDeclarationSpecifiers(
       ParseMicrosoftTypeAttributes(DS.getAttributes());
       continue;
 
-    case tok::kw___funcref:
-      ParseWebAssemblyFuncrefTypeAttribute(DS.getAttributes());
-      continue;
-
     // Borland single token adornments.
     case tok::kw___pascal:
       ParseBorlandTypeAttributes(DS.getAttributes());
@@ -3999,10 +3988,6 @@ void Parser::ParseDeclarationSpecifiers(
       break;
     case tok::kw___float128:
       isInvalid = DS.SetTypeSpecType(DeclSpec::TST_float128, Loc, PrevSpec,
-                                     DiagID, Policy);
-      break;
-    case tok::kw___ibm128:
-      isInvalid = DS.SetTypeSpecType(DeclSpec::TST_ibm128, Loc, PrevSpec,
                                      DiagID, Policy);
       break;
     case tok::kw_wchar_t:
@@ -5010,7 +4995,6 @@ bool Parser::isKnownToBeTypeSpecifier(const Token &Tok) const {
   case tok::kw__Fract:
   case tok::kw__Float16:
   case tok::kw___float128:
-  case tok::kw___ibm128:
   case tok::kw_bool:
   case tok::kw__Bool:
   case tok::kw__Decimal32:
@@ -5092,7 +5076,6 @@ bool Parser::isTypeSpecifierQualifier(const Token &Tok) {
   case tok::kw__Fract:
   case tok::kw__Float16:
   case tok::kw___float128:
-  case tok::kw___ibm128:
   case tok::kw_bool:
   case tok::kw__Bool:
   case tok::kw__Decimal32:
@@ -5139,8 +5122,6 @@ bool Parser::isTypeSpecifierQualifier(const Token &Tok) {
   case tok::kw__Nullable:
   case tok::kw__Nullable_result:
   case tok::kw__Null_unspecified:
-
-  case tok::kw___funcref:
     return true;
 
   // C11 _Atomic
@@ -5263,7 +5244,6 @@ bool Parser::isDeclarationSpecifier(
   case tok::kw__Fract:
   case tok::kw__Float16:
   case tok::kw___float128:
-  case tok::kw___ibm128:
   case tok::kw_bool:
   case tok::kw__Bool:
   case tok::kw__Decimal32:
@@ -5378,8 +5358,6 @@ bool Parser::isDeclarationSpecifier(
   case tok::kw__Nullable:
   case tok::kw__Nullable_result:
   case tok::kw__Null_unspecified:
-
-  case tok::kw___funcref:
     return true;
   }
 }
@@ -5628,10 +5606,6 @@ void Parser::ParseTypeQualifierListOpt(
         continue;
       }
       goto DoneWithTypeQuals;
-
-    case tok::kw___funcref:
-      ParseWebAssemblyFuncrefTypeAttribute(DS.getAttributes());
-      continue;
 
     case tok::kw___pascal:
       if (AttrReqs & AR_VendorAttributesParsed) {
