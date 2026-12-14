@@ -148,7 +148,37 @@ struct FirstIndexOfType<T, T, Us...> : std::integral_constant<size_t, 0> {};
 ///
 /// TypeAtIndex<I, Ts...> is the type at index I in Ts.
 template <size_t I, typename... Ts>
-using TypeAtIndex = std::tuple_element_t<I, std::tuple<Ts...>>;
+using TypeAtIndex = __type_pack_element<I, Ts...>;
+
+namespace detail {
+/// One value of an IndexedValues, told apart from the others by its index.
+template <size_t I, typename T> struct IndexedValue {
+  T Value;
+};
+
+/// The values of a pack of types, one member base each: what the zip and
+/// enumerate adaptors keep instead of a std::tuple, whose instantiation costs
+/// more than the iteration it serves. valueAt<I> reads one.
+template <typename Indices, typename... Ts> struct IndexedValues;
+template <size_t... Is, typename... Ts>
+struct IndexedValues<std::index_sequence<Is...>, Ts...>
+    : IndexedValue<Is, Ts>... {
+  template <typename... Us>
+  explicit IndexedValues(Us &&...Values)
+      : IndexedValue<Is, Ts>{static_cast<Us &&>(Values)}... {}
+};
+
+template <size_t I, typename T> T &valueAt(IndexedValue<I, T> &V) {
+  return V.Value;
+}
+template <size_t I, typename T> const T &valueAt(const IndexedValue<I, T> &V) {
+  return V.Value;
+}
+
+/// The type a const IndexedValues hands out for T: T itself for a reference.
+template <typename T>
+using ConstValueRef = std::conditional_t<std::is_reference_v<T>, T, const T &>;
+} // namespace detail
 
 /// Helper which adds two underlying types of enumeration type.
 /// Implicit conversion to a common type is accepted.
@@ -702,8 +732,7 @@ using zip_traits = iterator_facade_base<
         typename detail::IteratorTraits<Iters>::iterator_category...>,
     // ^ TODO: Implement random access methods.
     ReferenceTupleType,
-    typename detail::IteratorTraits<
-        std::tuple_element_t<0, std::tuple<Iters...>>>::difference_type,
+    typename detail::IteratorTraits<TypeAtIndex<0, Iters...>>::difference_type,
     // ^ FIXME: This follows boost::make_zip_iterator's assumption that all
     // inner iterators have the same difference_type. It would fail if, for
     // instance, the second field's difference_type were non-numeric while the
@@ -716,25 +745,25 @@ struct zip_common : zip_traits<ZipType, ReferenceTupleType, Iters...> {
   using IndexSequence = std::index_sequence_for<Iters...>;
   using value_type = typename Base::value_type;
 
-  std::tuple<Iters...> iterators;
+  IndexedValues<IndexSequence, Iters...> iterators;
 
 protected:
   template <size_t... Ns> value_type deref(std::index_sequence<Ns...>) const {
-    return value_type(*std::get<Ns>(iterators)...);
+    return value_type(*valueAt<Ns>(iterators)...);
   }
 
   template <size_t... Ns> void tup_inc(std::index_sequence<Ns...>) {
-    (++std::get<Ns>(iterators), ...);
+    (++valueAt<Ns>(iterators), ...);
   }
 
   template <size_t... Ns> void tup_dec(std::index_sequence<Ns...>) {
-    (--std::get<Ns>(iterators), ...);
+    (--valueAt<Ns>(iterators), ...);
   }
 
   template <size_t... Ns>
   bool test_all_equals(const zip_common &other,
                        std::index_sequence<Ns...>) const {
-    return ((std::get<Ns>(this->iterators) == std::get<Ns>(other.iterators)) &&
+    return ((valueAt<Ns>(this->iterators) == valueAt<Ns>(other.iterators)) &&
             ...);
   }
 
@@ -768,7 +797,7 @@ struct zip_first : zip_common<zip_first<Iters...>,
                    Iters...>::zip_common;
 
   bool operator==(const zip_first &other) const {
-    return std::get<0>(this->iterators) == std::get<0>(other.iterators);
+    return valueAt<0>(this->iterators) == valueAt<0>(other.iterators);
   }
 };
 
@@ -787,45 +816,20 @@ private:
   template <size_t... Ns>
   bool any_iterator_equals(const zip_shortest &other,
                            std::index_sequence<Ns...>) const {
-    return ((std::get<Ns>(this->iterators) == std::get<Ns>(other.iterators)) ||
+    return ((valueAt<Ns>(this->iterators) == valueAt<Ns>(other.iterators)) ||
             ...);
   }
 };
 
-/// Helper to obtain the iterator types for the tuple storage within `zippy`.
-template <template <typename...> class ItType, typename TupleStorageType,
-          typename IndexSequence>
-struct ZippyIteratorTuple;
-
-/// Partial specialization for non-const tuple storage.
-template <template <typename...> class ItType, typename... Args,
-          std::size_t... Ns>
-struct ZippyIteratorTuple<ItType, std::tuple<Args...>,
-                          std::index_sequence<Ns...>> {
-  using type = ItType<decltype(adl_begin(
-      std::get<Ns>(declval<std::tuple<Args...> &>())))...>;
-};
-
-/// Partial specialization for const tuple storage.
-template <template <typename...> class ItType, typename... Args,
-          std::size_t... Ns>
-struct ZippyIteratorTuple<ItType, const std::tuple<Args...>,
-                          std::index_sequence<Ns...>> {
-  using type = ItType<decltype(adl_begin(
-      std::get<Ns>(declval<const std::tuple<Args...> &>())))...>;
-};
-
 template <template <typename...> class ItType, typename... Args> class zippy {
 private:
-  std::tuple<Args...> storage;
   using IndexSequence = std::index_sequence_for<Args...>;
+  IndexedValues<IndexSequence, Args...> storage;
 
 public:
-  using iterator = typename ZippyIteratorTuple<ItType, decltype(storage),
-                                               IndexSequence>::type;
+  using iterator = ItType<decltype(adl_begin(declval<Args &>()))...>;
   using const_iterator =
-      typename ZippyIteratorTuple<ItType, const decltype(storage),
-                                  IndexSequence>::type;
+      ItType<decltype(adl_begin(declval<ConstValueRef<Args>>()))...>;
   using iterator_category = typename iterator::iterator_category;
   using value_type = typename iterator::value_type;
   using difference_type = typename iterator::difference_type;
@@ -843,18 +847,18 @@ public:
 private:
   template <size_t... Ns>
   const_iterator begin_impl(std::index_sequence<Ns...>) const {
-    return const_iterator(adl_begin(std::get<Ns>(storage))...);
+    return const_iterator(adl_begin(valueAt<Ns>(storage))...);
   }
   template <size_t... Ns> iterator begin_impl(std::index_sequence<Ns...>) {
-    return iterator(adl_begin(std::get<Ns>(storage))...);
+    return iterator(adl_begin(valueAt<Ns>(storage))...);
   }
 
   template <size_t... Ns>
   const_iterator end_impl(std::index_sequence<Ns...>) const {
-    return const_iterator(adl_end(std::get<Ns>(storage))...);
+    return const_iterator(adl_end(valueAt<Ns>(storage))...);
   }
   template <size_t... Ns> iterator end_impl(std::index_sequence<Ns...>) {
-    return iterator(adl_end(std::get<Ns>(storage))...);
+    return iterator(adl_end(valueAt<Ns>(storage))...);
   }
 };
 
@@ -2399,7 +2403,7 @@ struct zip_enumerator : zip_common<zip_enumerator<Iters...>,
                    Iters...>::zip_common;
 
   bool operator==(const zip_enumerator &Other) const {
-    return std::get<1>(this->iterators) == std::get<1>(Other.iterators);
+    return valueAt<1>(this->iterators) == valueAt<1>(Other.iterators);
   }
 };
 
@@ -2411,6 +2415,7 @@ template <typename... Refs> struct enumerator_result<std::size_t, Refs...> {
 
   // Tuple type whose element types are references for each `Ref`.
   using range_reference_tuple = std::tuple<Refs...>;
+  using RefIndices = std::index_sequence_for<Refs...>;
   // Tuple type who elements are references to all values, including both
   // the index and `Refs` reference types.
   using value_reference_tuple = std::tuple<std::size_t, Refs...>;
@@ -2426,9 +2431,9 @@ template <typename... Refs> struct enumerator_result<std::size_t, Refs...> {
   /// index.
   decltype(auto) value() const {
     if constexpr (NumRefs == 1)
-      return std::get<0>(Storage);
+      return valueAt<0>(Storage);
     else
-      return Storage;
+      return references(RefIndices{});
   }
 
   /// Returns the value at index `I`. This case covers the index.
@@ -2444,7 +2449,7 @@ template <typename... Refs> struct enumerator_result<std::size_t, Refs...> {
     // Note: This is a separate function from the other `get`, instead of an
     // `if constexpr` case, to work around an MSVC 19.31.31XXX compiler
     // (Visual Studio 2022 17.1) return type deduction bug.
-    return std::get<I - 1>(Result.Storage);
+    return valueAt<I - 1>(Result.Storage);
   }
 
   template <typename... Ts>
@@ -2459,7 +2464,12 @@ template <typename... Refs> struct enumerator_result<std::size_t, Refs...> {
 private:
   template <typename Tuple, std::size_t... Idx>
   bool is_value_equal(const Tuple &Other, std::index_sequence<Idx...>) const {
-    return ((std::get<Idx>(Storage) == std::get<Idx + 1>(Other)) && ...);
+    return ((valueAt<Idx>(Storage) == std::get<Idx + 1>(Other)) && ...);
+  }
+
+  template <std::size_t... Idx>
+  range_reference_tuple references(std::index_sequence<Idx...>) const {
+    return range_reference_tuple(valueAt<Idx>(Storage)...);
   }
 
   std::size_t Idx;
@@ -2470,7 +2480,7 @@ private:
   //  Note that unlike the results of `zip*` functions, `enumerate`'s result are
   //  supposed to be modifiable even when defined as
   // `const`.
-  mutable range_reference_tuple Storage;
+  mutable IndexedValues<RefIndices, Refs...> Storage;
 };
 
 struct index_iterator
@@ -2731,12 +2741,14 @@ struct tuple_size<llvm::detail::enumerator_result<Refs...>>
     : std::integral_constant<std::size_t, sizeof...(Refs)> {};
 
 template <std::size_t I, typename... Refs>
-struct tuple_element<I, llvm::detail::enumerator_result<Refs...>>
-    : std::tuple_element<I, std::tuple<Refs...>> {};
+struct tuple_element<I, llvm::detail::enumerator_result<Refs...>> {
+  using type = llvm::TypeAtIndex<I, Refs...>;
+};
 
 template <std::size_t I, typename... Refs>
-struct tuple_element<I, const llvm::detail::enumerator_result<Refs...>>
-    : std::tuple_element<I, std::tuple<Refs...>> {};
+struct tuple_element<I, const llvm::detail::enumerator_result<Refs...>> {
+  using type = llvm::TypeAtIndex<I, Refs...>;
+};
 
 } // namespace std
 
