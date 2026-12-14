@@ -5783,7 +5783,19 @@ public:
     return T->getTypeClass() == UnaryTransform;
   }
 
-  std::tuple<QualType, QualType, UTTKind> getKey() const {
+  /// The key ASTContext uniques these types by.
+  struct Key {
+    QualType BaseType;
+    QualType UnderlyingType;
+    UTTKind Kind;
+
+    bool operator==(const Key &O) const {
+      return BaseType == O.BaseType && UnderlyingType == O.UnderlyingType &&
+             Kind == O.Kind;
+    }
+    unsigned getHashValue() const;
+  };
+  Key getKey() const {
     return {getBaseType(), getUnderlyingType(), getUTTKind()};
   }
 };
@@ -6137,8 +6149,20 @@ public:
   bool isSugared() const { return false; }
   QualType desugar() const { return QualType(this, 0); }
 
-  std::tuple<unsigned, unsigned, unsigned, TemplateTypeParmDecl *>
-  getKey() const {
+  /// The key ASTContext uniques these types by.
+  struct Key {
+    unsigned Depth;
+    unsigned Index;
+    unsigned ParameterPack;
+    TemplateTypeParmDecl *Decl;
+
+    bool operator==(const Key &O) const {
+      return Depth == O.Depth && Index == O.Index &&
+             ParameterPack == O.ParameterPack && Decl == O.Decl;
+    }
+    unsigned getHashValue() const;
+  };
+  Key getKey() const {
     return {getDepth(), getIndex(), isParameterPack(), getDecl()};
   }
 
@@ -6200,7 +6224,22 @@ public:
   bool isSugared() const { return true; }
   QualType desugar() const { return getReplacementType(); }
 
-  std::tuple<QualType, Decl *, unsigned, unsigned, unsigned> getKey() const {
+  /// The key ASTContext uniques these types by.
+  struct Key {
+    QualType Replacement;
+    Decl *AssociatedDecl;
+    unsigned Index;
+    unsigned PackIndex;
+    unsigned Final;
+
+    bool operator==(const Key &O) const {
+      return Replacement == O.Replacement &&
+             AssociatedDecl == O.AssociatedDecl && Index == O.Index &&
+             PackIndex == O.PackIndex && Final == O.Final;
+    }
+    unsigned getHashValue() const;
+  };
+  Key getKey() const {
     return {getReplacementType(), getAssociatedDecl(), getIndex(),
             SubstTemplateTypeParmTypeBits.PackIndex,
             SubstTemplateTypeParmTypeBits.Final};
