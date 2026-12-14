@@ -127,9 +127,8 @@ LLVM_ABI TargetTransformInfo::UnrollingPreferences gatherUnrollingPreferences(
     Loop *L, ScalarEvolution &SE, const TargetTransformInfo &TTI,
     BlockFrequencyInfo *BFI, ProfileSummaryInfo *PSI,
     llvm::OptimizationRemarkEmitter &ORE, int OptLevel,
-    std::optional<unsigned> UserThreshold, std::optional<bool> UserAllowPartial,
-    std::optional<bool> UserRuntime, std::optional<bool> UserUpperBound,
-    std::optional<unsigned> UserFullUnrollMaxCount);
+    std::optional<bool> UserAllowPartial, std::optional<bool> UserRuntime,
+    std::optional<bool> UserUpperBound);
 
 /// Produce an estimate of the unrolled cost of the specified loop.  This
 /// is used to a) produce a cost estimate for partial unrolling and b) to
