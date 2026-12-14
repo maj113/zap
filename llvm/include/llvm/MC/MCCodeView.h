@@ -65,7 +65,6 @@ public:
   /// Get the Column of this MCCVLoc.
   unsigned getColumn() const { return Column; }
 
-  bool isPrologueEnd() const { return PrologueEnd; }
   bool isStmt() const { return IsStmt; }
 
   void setLabel(const MCSymbol *L) { Label = L; }

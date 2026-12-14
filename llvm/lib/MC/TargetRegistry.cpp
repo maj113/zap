@@ -81,13 +81,8 @@ MCStreamer *Target::createAsmStreamer(MCContext &Ctx,
                                       std::unique_ptr<MCAsmBackend> TAB) const {
   MCInstPrinter *Printer = IP.get();
   formatted_raw_ostream &OSRef = *OS;
-  MCStreamer *S;
-  if (AsmStreamerCtorFn)
-    S = AsmStreamerCtorFn(Ctx, std::move(OS), std::move(IP), std::move(CE),
-                          std::move(TAB));
-  else
-    S = llvm::createAsmStreamer(Ctx, std::move(OS), std::move(IP),
-                                std::move(CE), std::move(TAB));
+  MCStreamer *S = llvm::createAsmStreamer(Ctx, std::move(OS), std::move(IP),
+                                          std::move(CE), std::move(TAB));
 
   createAsmTargetStreamer(*S, OSRef, Printer);
   return S;

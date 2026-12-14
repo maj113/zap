@@ -55,9 +55,6 @@ protected:
   /// True if we are printing colored assembly.
   bool UseColor = false;
 
-  /// True if we prefer aliases (e.g. nop) to raw mnemonics.
-  bool PrintAliases = true;
-
   /// True if we are printing immediates as hex.
   bool PrintImmHex = false;
 
@@ -114,10 +111,6 @@ public:
     bool EnableMarkup;
     bool EnableColor;
   };
-
-  /// Customize the printer according to a command line option.
-  /// @return true if the option is recognized and applied.
-  virtual bool applyTargetSpecificCLOption(StringRef Opt) { return false; }
 
   /// Specify a stream to emit comments to.
   void setCommentStream(raw_ostream &OS) { CommentStream = &OS; }

@@ -21,7 +21,7 @@ MCTargetOptions::MCTargetOptions()
       EmitDwarfUnwind(EmitDwarfUnwindType::Default),
       MCUseDwarfDirectory(DefaultDwarfDirectory),
       EmitCompactUnwindNonCanonical(false), EmitSFrameUnwind(false),
-      PPCUseFullRegisterNames(false), LargeEHEncoding(false) {}
+      LargeEHEncoding(false) {}
 
 std::pair<int, int> MCTargetOptions::parseBinutilsVersion(StringRef Version) {
   if (Version == "none")

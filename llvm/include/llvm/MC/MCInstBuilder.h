@@ -45,18 +45,6 @@ public:
     return *this;
   }
 
-  /// Add a new single floating point immediate operand.
-  MCInstBuilder &addSFPImm(uint32_t Val) {
-    Inst.addOperand(MCOperand::createSFPImm(Val));
-    return *this;
-  }
-
-  /// Add a new floating point immediate operand.
-  MCInstBuilder &addDFPImm(uint64_t Val) {
-    Inst.addOperand(MCOperand::createDFPImm(Val));
-    return *this;
-  }
-
   /// Add a new MCExpr operand.
   MCInstBuilder &addExpr(const MCExpr *Val) {
     Inst.addOperand(MCOperand::createExpr(Val));

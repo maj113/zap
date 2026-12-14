@@ -355,44 +355,9 @@ public:
     return create(Div, LHS, RHS, Ctx);
   }
 
-  static const MCBinaryExpr *createEQ(const MCExpr *LHS, const MCExpr *RHS,
-                                      MCContext &Ctx) {
-    return create(EQ, LHS, RHS, Ctx);
-  }
-
-  static const MCBinaryExpr *createGT(const MCExpr *LHS, const MCExpr *RHS,
-                                      MCContext &Ctx) {
-    return create(GT, LHS, RHS, Ctx);
-  }
-
   static const MCBinaryExpr *createGTE(const MCExpr *LHS, const MCExpr *RHS,
                                        MCContext &Ctx) {
     return create(GTE, LHS, RHS, Ctx);
-  }
-
-  static const MCBinaryExpr *createLAnd(const MCExpr *LHS, const MCExpr *RHS,
-                                        MCContext &Ctx) {
-    return create(LAnd, LHS, RHS, Ctx);
-  }
-
-  static const MCBinaryExpr *createLOr(const MCExpr *LHS, const MCExpr *RHS,
-                                       MCContext &Ctx) {
-    return create(LOr, LHS, RHS, Ctx);
-  }
-
-  static const MCBinaryExpr *createLT(const MCExpr *LHS, const MCExpr *RHS,
-                                      MCContext &Ctx) {
-    return create(LT, LHS, RHS, Ctx);
-  }
-
-  static const MCBinaryExpr *createLTE(const MCExpr *LHS, const MCExpr *RHS,
-                                       MCContext &Ctx) {
-    return create(LTE, LHS, RHS, Ctx);
-  }
-
-  static const MCBinaryExpr *createMod(const MCExpr *LHS, const MCExpr *RHS,
-                                       MCContext &Ctx) {
-    return create(Mod, LHS, RHS, Ctx);
   }
 
   static const MCBinaryExpr *createMul(const MCExpr *LHS, const MCExpr *RHS,
@@ -400,24 +365,9 @@ public:
     return create(Mul, LHS, RHS, Ctx);
   }
 
-  static const MCBinaryExpr *createNE(const MCExpr *LHS, const MCExpr *RHS,
-                                      MCContext &Ctx) {
-    return create(NE, LHS, RHS, Ctx);
-  }
-
   static const MCBinaryExpr *createOr(const MCExpr *LHS, const MCExpr *RHS,
                                       MCContext &Ctx) {
     return create(Or, LHS, RHS, Ctx);
-  }
-
-  static const MCBinaryExpr *createShl(const MCExpr *LHS, const MCExpr *RHS,
-                                       MCContext &Ctx) {
-    return create(Shl, LHS, RHS, Ctx);
-  }
-
-  static const MCBinaryExpr *createAShr(const MCExpr *LHS, const MCExpr *RHS,
-                                       MCContext &Ctx) {
-    return create(AShr, LHS, RHS, Ctx);
   }
 
   static const MCBinaryExpr *createLShr(const MCExpr *LHS, const MCExpr *RHS,
@@ -428,11 +378,6 @@ public:
   static const MCBinaryExpr *createSub(const MCExpr *LHS, const MCExpr *RHS,
                                        MCContext &Ctx) {
     return create(Sub, LHS, RHS, Ctx);
-  }
-
-  static const MCBinaryExpr *createXor(const MCExpr *LHS, const MCExpr *RHS,
-                                       MCContext &Ctx) {
-    return create(Xor, LHS, RHS, Ctx);
   }
 
   /// @}
