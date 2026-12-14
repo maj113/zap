@@ -17,7 +17,6 @@
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/Transforms/Coroutines/SpillUtils.h"
-#include <deque>
 
 using namespace llvm;
 
@@ -47,26 +46,25 @@ struct RematGraph {
   using RematNodeMap =
       SmallMapVector<Instruction *, std::unique_ptr<RematNode>, 8>;
   RematNodeMap Remats;
-  const std::function<bool(Instruction &)> &MaterializableCallback;
   SuspendCrossingInfo &Checker;
 
-  RematGraph(const std::function<bool(Instruction &)> &MaterializableCallback,
-             Instruction *I, SuspendCrossingInfo &Checker)
-      : MaterializableCallback(MaterializableCallback), Checker(Checker) {
+  RematGraph(Instruction *I, SuspendCrossingInfo &Checker) : Checker(Checker) {
     std::unique_ptr<RematNode> FirstNode = std::make_unique<RematNode>(I);
     EntryNode = FirstNode.get();
-    std::deque<std::unique_ptr<RematNode>> WorkList;
-    addNode(std::move(FirstNode), WorkList, cast<User>(I));
-    while (WorkList.size()) {
-      std::unique_ptr<RematNode> N = std::move(WorkList.front());
-      WorkList.pop_front();
-      addNode(std::move(N), WorkList, cast<User>(I));
+    // A FIFO: WorkList keeps every queued node and Next walks it; the nodes
+    // before Next have been moved into Remats.
+    SmallVector<std::unique_ptr<RematNode>, 8> WorkList;
+    size_t Next = 0;
+    addNode(std::move(FirstNode), WorkList, Next, cast<User>(I));
+    while (Next != WorkList.size()) {
+      std::unique_ptr<RematNode> N = std::move(WorkList[Next++]);
+      addNode(std::move(N), WorkList, Next, cast<User>(I));
     }
   }
 
   void addNode(std::unique_ptr<RematNode> NUPtr,
-               std::deque<std::unique_ptr<RematNode>> &WorkList,
-               User *FirstUse) {
+               SmallVectorImpl<std::unique_ptr<RematNode>> &WorkList,
+               size_t Next, User *FirstUse) {
     RematNode *N = NUPtr.get();
     auto [It, Inserted] = Remats.try_emplace(N->Node);
     if (!Inserted)
@@ -76,7 +74,7 @@ struct RematGraph {
     It->second = std::move(NUPtr);
     for (auto &Def : N->Node->operands()) {
       Instruction *D = dyn_cast<Instruction>(Def.get());
-      if (!D || !MaterializableCallback(*D) ||
+      if (!D || !defaultMaterializable(*D) ||
           !Checker.isDefinitionAcrossSuspend(*D, FirstUse))
         continue;
 
@@ -87,10 +85,10 @@ struct RematGraph {
       }
 
       bool NoMatch = true;
-      for (auto &I : WorkList) {
-        if (I->Node == D) {
+      for (size_t K = Next, E = WorkList.size(); K != E; ++K) {
+        if (WorkList[K]->Node == D) {
           NoMatch = false;
-          N->Operands.push_back(I.get());
+          N->Operands.push_back(WorkList[K].get());
           break;
         }
       }
@@ -258,13 +256,7 @@ bool llvm::coro::defaultMaterializable(Instruction &V) {
   return false;
 }
 
-bool llvm::coro::isTriviallyMaterializable(Instruction &V) {
-  return defaultMaterializable(V);
-}
-
-void coro::doRematerializations(
-    Function &F, SuspendCrossingInfo &Checker,
-    std::function<bool(Instruction &)> IsMaterializable) {
+void coro::doRematerializations(Function &F, SuspendCrossingInfo &Checker) {
   if (F.hasOptNone())
     return;
 
@@ -274,7 +266,7 @@ void coro::doRematerializations(
   // We record these as the starting point to also identify materializable
   // defs of uses in these operations
   for (Instruction &I : instructions(F)) {
-    if (!IsMaterializable(I))
+    if (!defaultMaterializable(I))
       continue;
     for (User *U : I.users())
       if (Checker.isDefinitionAcrossSuspend(I, U))
@@ -306,8 +298,7 @@ void coro::doRematerializations(
         continue;
 
       // Constructor creates the whole RematGraph for the given Use
-      auto RematUPtr =
-          std::make_unique<RematGraph>(IsMaterializable, U, Checker);
+      auto RematUPtr = std::make_unique<RematGraph>(U, Checker);
 
       It->second = std::move(RematUPtr);
     }

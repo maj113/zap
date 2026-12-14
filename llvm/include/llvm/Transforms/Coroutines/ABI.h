@@ -30,19 +30,11 @@ namespace coro {
 // This interface/API is to provide an object oriented way to implement ABI
 // functionality. This is intended to replace use of the ABI enum to perform
 // ABI operations. The ABIs (e.g. Switch, Async, Retcon{Once}) are the common
-// ABIs. However, specific users may need to modify the behavior of these. This
-// can be accomplished by inheriting one of the common ABIs and overriding one
-// or more of the methods to create a custom ABI. To use a custom ABI for a
-// given coroutine the coro.begin.custom.abi intrinsic is used in place of the
-// coro.begin intrinsic. This takes an additional i32 arg that specifies the
-// index of an ABI generator for the custom ABI object in a SmallVector passed
-// to CoroSplitPass ctor.
+// ABIs.
 
 class LLVM_ABI BaseABI {
 public:
-  BaseABI(Function &F, coro::Shape &S,
-          std::function<bool(Instruction &)> IsMaterializable)
-      : F(F), Shape(S), IsMaterializable(std::move(IsMaterializable)) {}
+  BaseABI(Function &F, coro::Shape &S) : F(F), Shape(S) {}
   virtual ~BaseABI() = default;
 
   // Initialize the coroutine ABI
@@ -58,17 +50,11 @@ public:
 
   Function &F;
   coro::Shape &Shape;
-
-  // Callback used by coro::BaseABI::buildCoroutineFrame for rematerialization.
-  // It is provided to coro::doMaterializations(..).
-  std::function<bool(Instruction &I)> IsMaterializable;
 };
 
 class LLVM_ABI SwitchABI : public BaseABI {
 public:
-  SwitchABI(Function &F, coro::Shape &S,
-            std::function<bool(Instruction &)> IsMaterializable)
-      : BaseABI(F, S, std::move(IsMaterializable)) {}
+  SwitchABI(Function &F, coro::Shape &S) : BaseABI(F, S) {}
 
   void init() override;
 
@@ -79,9 +65,7 @@ public:
 
 class LLVM_ABI AsyncABI : public BaseABI {
 public:
-  AsyncABI(Function &F, coro::Shape &S,
-           std::function<bool(Instruction &)> IsMaterializable)
-      : BaseABI(F, S, std::move(IsMaterializable)) {}
+  AsyncABI(Function &F, coro::Shape &S) : BaseABI(F, S) {}
 
   void init() override;
 
@@ -92,9 +76,7 @@ public:
 
 class LLVM_ABI AnyRetconABI : public BaseABI {
 public:
-  AnyRetconABI(Function &F, coro::Shape &S,
-               std::function<bool(Instruction &)> IsMaterializable)
-      : BaseABI(F, S, std::move(IsMaterializable)) {}
+  AnyRetconABI(Function &F, coro::Shape &S) : BaseABI(F, S) {}
 
   void init() override;
 
