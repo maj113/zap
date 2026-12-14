@@ -29,9 +29,11 @@
 #define LLVM_OBJECT_WINDOWSRESOURCE_H
 
 #include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/BinaryFormat/COFF.h"
 #include "llvm/Object/Binary.h"
 #include "llvm/Object/Error.h"
+#include "llvm/Support/Allocator.h"
 #include "llvm/Support/BinaryByteStream.h"
 #include "llvm/Support/BinaryStreamReader.h"
 #include "llvm/Support/Compiler.h"
@@ -39,13 +41,11 @@
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/Error.h"
 
-#include <map>
 #include <vector>
 
 namespace llvm {
 
 class raw_ostream;
-class ScopedPrinter;
 
 namespace object {
 
@@ -152,6 +152,9 @@ private:
   BinaryByteStream BBS;
 };
 
+/// Merges the resources of .res files and of .rsrc sections into one directory
+/// tree. It keeps views: the parsed inputs (their buffers and file names) must
+/// outlive it.
 class WindowsResourceParser {
 public:
   class TreeNode;
@@ -160,17 +163,23 @@ public:
                        std::vector<std::string> &Duplicates);
   LLVM_ABI Error parse(ResourceSectionRef &RSR, StringRef Filename,
                        std::vector<std::string> &Duplicates);
-  LLVM_ABI void printTree(raw_ostream &OS) const;
   const TreeNode &getTree() const { return Root; }
-  ArrayRef<std::vector<uint8_t>> getData() const { return Data; }
-  ArrayRef<std::vector<UTF16>> getStringTable() const { return StringTable; }
+  ArrayRef<ArrayRef<uint8_t>> getData() const { return Data; }
+  ArrayRef<ArrayRef<UTF16>> getStringTable() const { return StringTable; }
 
   class TreeNode {
   public:
-    template <typename T>
-    using Children = std::map<T, std::unique_ptr<TreeNode>>;
+    /// A child keyed by an ID; IDChildren are sorted by ID.
+    struct IDChild {
+      uint32_t ID;
+      TreeNode *Node;
+    };
+    /// A child keyed by a name, UTF-8; StringChildren are sorted by it.
+    struct NameChild {
+      StringRef Name;
+      TreeNode *Node;
+    };
 
-    LLVM_ABI void print(ScopedPrinter &Writer, StringRef Name) const;
     LLVM_ABI uint32_t getTreeSize() const;
     uint32_t getStringIndex() const { return StringIndex; }
     uint32_t getDataIndex() const { return DataIndex; }
@@ -178,51 +187,26 @@ public:
     uint16_t getMinorVersion() const { return MinorVersion; }
     uint32_t getCharacteristics() const { return Characteristics; }
     bool checkIsDataNode() const { return IsDataNode; }
-    const Children<uint32_t> &getIDChildren() const { return IDChildren; }
-    const Children<std::string> &getStringChildren() const {
-      return StringChildren;
-    }
+    ArrayRef<IDChild> getIDChildren() const { return IDChildren; }
+    ArrayRef<NameChild> getStringChildren() const { return StringChildren; }
 
   private:
     friend class WindowsResourceParser;
 
-    // Index is the StringTable vector index for this node's name.
-    static std::unique_ptr<TreeNode> createStringNode(uint32_t Index);
-    static std::unique_ptr<TreeNode> createIDNode();
-    // DataIndex is the Data vector index that the data node points at.
-    static std::unique_ptr<TreeNode> createDataNode(uint16_t MajorVersion,
-                                                    uint16_t MinorVersion,
-                                                    uint32_t Characteristics,
-                                                    uint32_t Origin,
-                                                    uint32_t DataIndex);
-
-    explicit TreeNode(uint32_t StringIndex);
+    // Index is the StringTable index for this node's name.
+    explicit TreeNode(uint32_t StringIndex) : StringIndex(StringIndex) {}
+    // DataIndex is the Data index that the data node points at.
     TreeNode(uint16_t MajorVersion, uint16_t MinorVersion,
-             uint32_t Characteristics, uint32_t Origin, uint32_t DataIndex);
-
-    bool addEntry(const ResourceEntryRef &Entry, uint32_t Origin,
-                  std::vector<std::vector<uint8_t>> &Data,
-                  std::vector<std::vector<UTF16>> &StringTable,
-                  TreeNode *&Result);
-    TreeNode &addTypeNode(const ResourceEntryRef &Entry,
-                          std::vector<std::vector<UTF16>> &StringTable);
-    TreeNode &addNameNode(const ResourceEntryRef &Entry,
-                          std::vector<std::vector<UTF16>> &StringTable);
-    bool addLanguageNode(const ResourceEntryRef &Entry, uint32_t Origin,
-                         std::vector<std::vector<uint8_t>> &Data,
-                         TreeNode *&Result);
-    bool addDataChild(uint32_t ID, uint16_t MajorVersion, uint16_t MinorVersion,
-                      uint32_t Characteristics, uint32_t Origin,
-                      uint32_t DataIndex, TreeNode *&Result);
-    TreeNode &addIDChild(uint32_t ID);
-    TreeNode &addNameChild(ArrayRef<UTF16> NameRef,
-                           std::vector<std::vector<UTF16>> &StringTable);
+             uint32_t Characteristics, uint32_t Origin, uint32_t DataIndex)
+        : IsDataNode(true), DataIndex(DataIndex), MajorVersion(MajorVersion),
+          MinorVersion(MinorVersion), Characteristics(Characteristics),
+          Origin(Origin) {}
 
     bool IsDataNode = false;
     uint32_t StringIndex;
     uint32_t DataIndex;
-    Children<uint32_t> IDChildren;
-    Children<std::string> StringChildren;
+    SmallVector<IDChild, 0> IDChildren;
+    SmallVector<NameChild, 0> StringChildren;
     uint16_t MajorVersion = 0;
     uint16_t MinorVersion = 0;
     uint32_t Characteristics = 0;
@@ -244,16 +228,28 @@ public:
 private:
   Error addChildren(TreeNode &Node, ResourceSectionRef &RSR,
                     const coff_resource_dir_table &Table, uint32_t Origin,
-                    std::vector<StringOrID> &Context,
+                    SmallVectorImpl<StringOrID> &Context,
                     std::vector<std::string> &Duplicates);
   bool shouldIgnoreDuplicate(const ResourceEntryRef &Entry) const;
-  bool shouldIgnoreDuplicate(const std::vector<StringOrID> &Context) const;
+  bool shouldIgnoreDuplicate(ArrayRef<StringOrID> Context) const;
 
+  bool addEntry(const ResourceEntryRef &Entry, uint32_t Origin,
+                TreeNode *&Result);
+  TreeNode &addIDChild(TreeNode &Parent, uint32_t ID);
+  TreeNode &addNameChild(TreeNode &Parent, ArrayRef<UTF16> Name);
+  /// Adds a data leaf for Data's next entry, unless \p Parent has a child
+  /// \p ID already; \p Result is the new or the existing child.
+  bool addDataChild(TreeNode &Parent, uint32_t ID, uint16_t MajorVersion,
+                    uint16_t MinorVersion, uint32_t Characteristics,
+                    uint32_t Origin, TreeNode *&Result);
+
+  SpecificBumpPtrAllocator<TreeNode> Nodes;
+  BumpPtrAllocator Names;
   TreeNode Root;
-  std::vector<std::vector<uint8_t>> Data;
-  std::vector<std::vector<UTF16>> StringTable;
+  SmallVector<ArrayRef<uint8_t>, 0> Data;
+  SmallVector<ArrayRef<UTF16>, 0> StringTable;
 
-  std::vector<std::string> InputFilenames;
+  SmallVector<StringRef, 0> InputFilenames;
 
   bool MinGW;
 };

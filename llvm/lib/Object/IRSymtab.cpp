@@ -34,7 +34,6 @@
 #include <cassert>
 #include <string>
 #include <utility>
-#include <vector>
 
 using namespace llvm;
 using namespace irsymtab;
@@ -65,15 +64,15 @@ struct Builder {
   Mangler Mang;
   const Triple &TT;
 
-  std::vector<storage::Comdat> Comdats;
-  std::vector<storage::Module> Mods;
-  std::vector<storage::Symbol> Syms;
-  std::vector<storage::Uncommon> Uncommons;
+  SmallVector<storage::Comdat, 0> Comdats;
+  SmallVector<storage::Module, 0> Mods;
+  SmallVector<storage::Symbol, 0> Syms;
+  SmallVector<storage::Uncommon, 0> Uncommons;
 
   std::string COFFLinkerOpts;
   raw_string_ostream COFFLinkerOptsOS{COFFLinkerOpts};
 
-  std::vector<storage::Str> DependentLibraries;
+  SmallVector<storage::Str, 0> DependentLibraries;
 
   void setStr(storage::Str &S, StringRef Value) {
     S.Offset = StrtabBuilder.add(Value);
@@ -81,10 +80,10 @@ struct Builder {
   }
 
   template <typename T>
-  void writeRange(storage::Range<T> &R, const std::vector<T> &Objs) {
+  void writeRange(storage::Range<T> &R, const SmallVectorImpl<T> &Objs) {
     R.Offset = Symtab.size();
     R.Size = Objs.size();
-    Symtab.insert(Symtab.end(), reinterpret_cast<const char *>(Objs.data()),
+    Symtab.append(reinterpret_cast<const char *>(Objs.data()),
                   reinterpret_cast<const char *>(Objs.data() + Objs.size()));
   }
 
@@ -345,8 +344,8 @@ static Expected<FileContents> upgrade(ArrayRef<BitcodeModule> BMs) {
   FileContents FC;
 
   LLVMContext Ctx;
-  std::vector<Module *> Mods;
-  std::vector<std::unique_ptr<Module>> OwnedMods;
+  SmallVector<Module *, 1> Mods;
+  SmallVector<std::unique_ptr<Module>, 1> OwnedMods;
   for (auto BM : BMs) {
     Expected<std::unique_ptr<Module>> MOrErr =
         BM.getLazyModule(Ctx, /*ShouldLazyLoadMetadata*/ true);

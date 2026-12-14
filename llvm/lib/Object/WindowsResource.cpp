@@ -15,9 +15,7 @@
 #include "llvm/Object/WindowsMachineFlag.h"
 #include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/MathExtras.h"
-#include "llvm/Support/ScopedPrinter.h"
-#include <ctime>
-#include <queue>
+#include "llvm/Support/StringSaver.h"
 
 using namespace llvm;
 using namespace object;
@@ -170,7 +168,7 @@ static bool convertUTF16LEToUTF8String(ArrayRef<UTF16> Src, std::string &Out) {
   if (!sys::IsBigEndianHost)
     return convertUTF16ToUTF8String(Src, Out);
 
-  std::vector<UTF16> EndianCorrectedSrc;
+  SmallVector<UTF16, 0> EndianCorrectedSrc;
   EndianCorrectedSrc.resize(Src.size() + 1);
   llvm::copy(Src, EndianCorrectedSrc.begin() + 1);
   EndianCorrectedSrc[0] = UNI_UTF16_BYTE_ORDER_MARK_SWAPPED;
@@ -225,8 +223,8 @@ static void printStringOrID(const WindowsResourceParser::StringOrID &S,
 }
 
 static std::string makeDuplicateResourceError(
-    const std::vector<WindowsResourceParser::StringOrID> &Context,
-    StringRef File1, StringRef File2) {
+    ArrayRef<WindowsResourceParser::StringOrID> Context, StringRef File1,
+    StringRef File2) {
   std::string Ret;
   raw_string_ostream OS(Ret);
 
@@ -265,7 +263,7 @@ bool WindowsResourceParser::shouldIgnoreDuplicate(
 }
 
 bool WindowsResourceParser::shouldIgnoreDuplicate(
-    const std::vector<StringOrID> &Context) const {
+    ArrayRef<StringOrID> Context) const {
   return MinGW && Context.size() == 3 && !Context[0].IsString &&
          Context[0].ID == /* RT_MANIFEST */ 24 && !Context[1].IsString &&
          Context[1].ID == /* CREATEPROCESS_MANIFEST_RESOURCE_ID */ 1 &&
@@ -292,12 +290,12 @@ Error WindowsResourceParser::parse(WindowsResource *WR,
 
   ResourceEntryRef Entry = EntryOrErr.get();
   uint32_t Origin = InputFilenames.size();
-  InputFilenames.push_back(std::string(WR->getFileName()));
+  InputFilenames.push_back(WR->getFileName());
   bool End = false;
   while (!End) {
 
     TreeNode *Node;
-    bool IsNewNode = Root.addEntry(Entry, Origin, Data, StringTable, Node);
+    bool IsNewNode = addEntry(Entry, Origin, Node);
     if (!IsNewNode) {
       if (!shouldIgnoreDuplicate(Entry))
         Duplicates.push_back(makeDuplicateResourceError(
@@ -314,25 +312,32 @@ Error WindowsResourceParser::parse(ResourceSectionRef &RSR, StringRef Filename,
                                    std::vector<std::string> &Duplicates) {
   UNWRAP_REF_OR_RETURN(BaseTable, RSR.getBaseTable());
   uint32_t Origin = InputFilenames.size();
-  InputFilenames.push_back(std::string(Filename));
-  std::vector<StringOrID> Context;
+  InputFilenames.push_back(Filename);
+  SmallVector<StringOrID, 3> Context;
   return addChildren(Root, RSR, BaseTable, Origin, Context, Duplicates);
 }
 
-bool WindowsResourceParser::TreeNode::addEntry(
-    const ResourceEntryRef &Entry, uint32_t Origin,
-    std::vector<std::vector<uint8_t>> &Data,
-    std::vector<std::vector<UTF16>> &StringTable, TreeNode *&Result) {
-  TreeNode &TypeNode = addTypeNode(Entry, StringTable);
-  TreeNode &NameNode = TypeNode.addNameNode(Entry, StringTable);
-  return NameNode.addLanguageNode(Entry, Origin, Data, Result);
+bool WindowsResourceParser::addEntry(const ResourceEntryRef &Entry,
+                                     uint32_t Origin, TreeNode *&Result) {
+  TreeNode &TypeNode = Entry.checkTypeString()
+                           ? addNameChild(Root, Entry.getTypeString())
+                           : addIDChild(Root, Entry.getTypeID());
+  TreeNode &NameNode = Entry.checkNameString()
+                           ? addNameChild(TypeNode, Entry.getNameString())
+                           : addIDChild(TypeNode, Entry.getNameID());
+  bool Added = addDataChild(NameNode, Entry.getLanguage(),
+                            Entry.getMajorVersion(), Entry.getMinorVersion(),
+                            Entry.getCharacteristics(), Origin, Result);
+  if (Added)
+    Data.push_back(Entry.getData());
+  return Added;
 }
 
 Error WindowsResourceParser::addChildren(TreeNode &Node,
                                          ResourceSectionRef &RSR,
                                          const coff_resource_dir_table &Table,
                                          uint32_t Origin,
-                                         std::vector<StringOrID> &Context,
+                                         SmallVectorImpl<StringOrID> &Context,
                                          std::vector<std::string> &Duplicates) {
 
   for (int i = 0; i < Table.NumberOfNameEntries + Table.NumberOfIDEntries;
@@ -345,10 +350,10 @@ Error WindowsResourceParser::addChildren(TreeNode &Node,
       // Create a new subdirectory and recurse
       if (i < Table.NumberOfNameEntries) {
         UNWRAP_OR_RETURN(NameString, RSR.getEntryNameString(Entry));
-        Child = &Node.addNameChild(NameString, StringTable);
+        Child = &addNameChild(Node, NameString);
         Context.push_back(StringOrID(NameString));
       } else {
-        Child = &Node.addIDChild(Entry.Identifier.ID);
+        Child = &addIDChild(Node, Entry.Identifier.ID);
         Context.push_back(StringOrID(Entry.Identifier.ID));
       }
 
@@ -370,9 +375,9 @@ Error WindowsResourceParser::addChildren(TreeNode &Node,
       UNWRAP_REF_OR_RETURN(DataEntry, RSR.getEntryData(Entry));
       TreeNode *Child;
       Context.push_back(StringOrID(Entry.Identifier.ID));
-      bool Added = Node.addDataChild(Entry.Identifier.ID, Table.MajorVersion,
-                                     Table.MinorVersion, Table.Characteristics,
-                                     Origin, Data.size(), Child);
+      bool Added =
+          addDataChild(Node, Entry.Identifier.ID, Table.MajorVersion,
+                       Table.MinorVersion, Table.Characteristics, Origin, Child);
       if (Added) {
         UNWRAP_OR_RETURN(Contents, RSR.getContents(DataEntry));
         Data.push_back(ArrayRef<uint8_t>(
@@ -390,103 +395,58 @@ Error WindowsResourceParser::addChildren(TreeNode &Node,
   return Error::success();
 }
 
-WindowsResourceParser::TreeNode::TreeNode(uint32_t StringIndex)
-    : StringIndex(StringIndex) {}
-
-WindowsResourceParser::TreeNode::TreeNode(uint16_t MajorVersion,
-                                          uint16_t MinorVersion,
-                                          uint32_t Characteristics,
-                                          uint32_t Origin, uint32_t DataIndex)
-    : IsDataNode(true), DataIndex(DataIndex), MajorVersion(MajorVersion),
-      MinorVersion(MinorVersion), Characteristics(Characteristics),
-      Origin(Origin) {}
-
-std::unique_ptr<WindowsResourceParser::TreeNode>
-WindowsResourceParser::TreeNode::createStringNode(uint32_t Index) {
-  return std::unique_ptr<TreeNode>(new TreeNode(Index));
+static WindowsResourceParser::TreeNode::IDChild *
+findIDChild(MutableArrayRef<WindowsResourceParser::TreeNode::IDChild> Children,
+            uint32_t ID) {
+  return llvm::lower_bound(
+      Children, ID,
+      [](const WindowsResourceParser::TreeNode::IDChild &C, uint32_t V) {
+        return C.ID < V;
+      });
 }
 
-std::unique_ptr<WindowsResourceParser::TreeNode>
-WindowsResourceParser::TreeNode::createIDNode() {
-  return std::unique_ptr<TreeNode>(new TreeNode(0));
+bool WindowsResourceParser::addDataChild(TreeNode &Parent, uint32_t ID,
+                                         uint16_t MajorVersion,
+                                         uint16_t MinorVersion,
+                                         uint32_t Characteristics,
+                                         uint32_t Origin, TreeNode *&Result) {
+  auto *It = findIDChild(Parent.IDChildren, ID);
+  if (It != Parent.IDChildren.end() && It->ID == ID) {
+    Result = It->Node;
+    return false;
+  }
+  Result = new (Nodes.Allocate()) TreeNode(MajorVersion, MinorVersion,
+                                           Characteristics, Origin, Data.size());
+  Parent.IDChildren.insert(It, TreeNode::IDChild{ID, Result});
+  return true;
 }
 
-std::unique_ptr<WindowsResourceParser::TreeNode>
-WindowsResourceParser::TreeNode::createDataNode(uint16_t MajorVersion,
-                                                uint16_t MinorVersion,
-                                                uint32_t Characteristics,
-                                                uint32_t Origin,
-                                                uint32_t DataIndex) {
-  return std::unique_ptr<TreeNode>(new TreeNode(
-      MajorVersion, MinorVersion, Characteristics, Origin, DataIndex));
+WindowsResourceParser::TreeNode &
+WindowsResourceParser::addIDChild(TreeNode &Parent, uint32_t ID) {
+  auto *It = findIDChild(Parent.IDChildren, ID);
+  if (It != Parent.IDChildren.end() && It->ID == ID)
+    return *It->Node;
+  TreeNode *Node = new (Nodes.Allocate()) TreeNode(0);
+  Parent.IDChildren.insert(It, TreeNode::IDChild{ID, Node});
+  return *Node;
 }
 
-WindowsResourceParser::TreeNode &WindowsResourceParser::TreeNode::addTypeNode(
-    const ResourceEntryRef &Entry,
-    std::vector<std::vector<UTF16>> &StringTable) {
-  if (Entry.checkTypeString())
-    return addNameChild(Entry.getTypeString(), StringTable);
-  else
-    return addIDChild(Entry.getTypeID());
-}
-
-WindowsResourceParser::TreeNode &WindowsResourceParser::TreeNode::addNameNode(
-    const ResourceEntryRef &Entry,
-    std::vector<std::vector<UTF16>> &StringTable) {
-  if (Entry.checkNameString())
-    return addNameChild(Entry.getNameString(), StringTable);
-  else
-    return addIDChild(Entry.getNameID());
-}
-
-bool WindowsResourceParser::TreeNode::addLanguageNode(
-    const ResourceEntryRef &Entry, uint32_t Origin,
-    std::vector<std::vector<uint8_t>> &Data, TreeNode *&Result) {
-  bool Added = addDataChild(Entry.getLanguage(), Entry.getMajorVersion(),
-                            Entry.getMinorVersion(), Entry.getCharacteristics(),
-                            Origin, Data.size(), Result);
-  if (Added)
-    Data.push_back(Entry.getData());
-  return Added;
-}
-
-bool WindowsResourceParser::TreeNode::addDataChild(
-    uint32_t ID, uint16_t MajorVersion, uint16_t MinorVersion,
-    uint32_t Characteristics, uint32_t Origin, uint32_t DataIndex,
-    TreeNode *&Result) {
-  auto NewChild = createDataNode(MajorVersion, MinorVersion, Characteristics,
-                                 Origin, DataIndex);
-  auto ElementInserted = IDChildren.emplace(ID, std::move(NewChild));
-  Result = ElementInserted.first->second.get();
-  return ElementInserted.second;
-}
-
-WindowsResourceParser::TreeNode &WindowsResourceParser::TreeNode::addIDChild(
-    uint32_t ID) {
-  auto Child = IDChildren.find(ID);
-  if (Child == IDChildren.end()) {
-    auto NewChild = createIDNode();
-    WindowsResourceParser::TreeNode &Node = *NewChild;
-    IDChildren.emplace(ID, std::move(NewChild));
-    return Node;
-  } else
-    return *(Child->second);
-}
-
-WindowsResourceParser::TreeNode &WindowsResourceParser::TreeNode::addNameChild(
-    ArrayRef<UTF16> NameRef, std::vector<std::vector<UTF16>> &StringTable) {
+WindowsResourceParser::TreeNode &
+WindowsResourceParser::addNameChild(TreeNode &Parent, ArrayRef<UTF16> Name) {
   std::string NameString;
-  convertUTF16LEToUTF8String(NameRef, NameString);
+  convertUTF16LEToUTF8String(Name, NameString);
 
-  auto Child = StringChildren.find(NameString);
-  if (Child == StringChildren.end()) {
-    auto NewChild = createStringNode(StringTable.size());
-    StringTable.push_back(NameRef);
-    WindowsResourceParser::TreeNode &Node = *NewChild;
-    StringChildren.emplace(NameString, std::move(NewChild));
-    return Node;
-  } else
-    return *(Child->second);
+  auto *It = llvm::lower_bound(Parent.StringChildren, NameString,
+                               [](const TreeNode::NameChild &C, StringRef N) {
+                                 return C.Name < N;
+                               });
+  if (It != Parent.StringChildren.end() && It->Name == NameString)
+    return *It->Node;
+  TreeNode *Node = new (Nodes.Allocate()) TreeNode(StringTable.size());
+  StringTable.push_back(Name);
+  Parent.StringChildren.insert(
+      It, TreeNode::NameChild{StringSaver(Names).save(NameString), Node});
+  return *Node;
 }
 
 // This function returns the size of the entire resource tree, including
@@ -506,12 +466,10 @@ uint32_t WindowsResourceParser::TreeNode::getTreeSize() const {
   // to other nodes.
   Size += sizeof(coff_resource_dir_table);
 
-  for (auto const &Child : StringChildren) {
-    Size += Child.second->getTreeSize();
-  }
-  for (auto const &Child : IDChildren) {
-    Size += Child.second->getTreeSize();
-  }
+  for (const NameChild &Child : StringChildren)
+    Size += Child.Node->getTreeSize();
+  for (const IDChild &Child : IDChildren)
+    Size += Child.Node->getTreeSize();
   return Size;
 }
 
@@ -540,7 +498,7 @@ private:
   uint64_t CurrentOffset = 0;
   COFF::MachineTypes MachineType;
   const WindowsResourceParser::TreeNode &Resources;
-  const ArrayRef<std::vector<uint8_t>> Data;
+  const ArrayRef<ArrayRef<uint8_t>> Data;
   uint64_t FileSize;
   uint32_t SymbolTableOffset;
   uint32_t SectionOneSize;
@@ -548,10 +506,10 @@ private:
   uint32_t SectionOneRelocations;
   uint32_t SectionTwoSize;
   uint32_t SectionTwoOffset;
-  const ArrayRef<std::vector<UTF16>> StringTable;
-  std::vector<uint32_t> StringTableOffsets;
-  std::vector<uint32_t> DataOffsets;
-  std::vector<uint32_t> RelocationAddresses;
+  const ArrayRef<ArrayRef<UTF16>> StringTable;
+  SmallVector<uint32_t, 0> StringTableOffsets;
+  SmallVector<uint32_t, 0> DataOffsets;
+  SmallVector<uint32_t, 0> RelocationAddresses;
 };
 
 WindowsResourceCOFFWriter::WindowsResourceCOFFWriter(
@@ -590,7 +548,8 @@ void WindowsResourceCOFFWriter::performSectionOneLayout() {
   SectionOneSize = Resources.getTreeSize();
   uint32_t CurrentStringOffset = SectionOneSize;
   uint32_t TotalStringTableSize = 0;
-  for (auto const &String : StringTable) {
+  StringTableOffsets.reserve(StringTable.size());
+  for (ArrayRef<UTF16> String : StringTable) {
     StringTableOffsets.push_back(CurrentStringOffset);
     uint32_t StringSize = String.size() * sizeof(UTF16) + sizeof(uint16_t);
     CurrentStringOffset += StringSize;
@@ -611,7 +570,8 @@ void WindowsResourceCOFFWriter::performSectionTwoLayout() {
   // alignment.
   SectionTwoOffset = FileSize;
   SectionTwoSize = 0;
-  for (auto const &Entry : Data) {
+  DataOffsets.reserve(Data.size());
+  for (ArrayRef<uint8_t> Entry : Data) {
     DataOffsets.push_back(SectionTwoSize);
     SectionTwoSize += alignTo(Entry.size(), sizeof(uint64_t));
   }
@@ -707,7 +667,7 @@ void WindowsResourceCOFFWriter::writeFirstSection() {
 
 void WindowsResourceCOFFWriter::writeSecondSection() {
   // Now write the .rsrc$02 section.
-  for (auto const &RawDataEntry : Data) {
+  for (ArrayRef<uint8_t> RawDataEntry : Data) {
     llvm::copy(RawDataEntry, BufferStart + CurrentOffset);
     CurrentOffset += alignTo(RawDataEntry.size(), sizeof(uint64_t));
   }
@@ -788,67 +748,69 @@ void WindowsResourceCOFFWriter::writeStringTable() {
 void WindowsResourceCOFFWriter::writeDirectoryTree() {
   // Traverse parsed resource tree breadth-first and write the corresponding
   // COFF objects.
-  std::queue<const WindowsResourceParser::TreeNode *> Queue;
-  Queue.push(&Resources);
+  using TreeNode = WindowsResourceParser::TreeNode;
+  SmallVector<const TreeNode *, 0> Queue;
+  Queue.push_back(&Resources);
   uint32_t NextLevelOffset =
       sizeof(coff_resource_dir_table) + (Resources.getStringChildren().size() +
                                          Resources.getIDChildren().size()) *
                                             sizeof(coff_resource_dir_entry);
-  std::vector<const WindowsResourceParser::TreeNode *> DataEntriesTreeOrder;
+  SmallVector<const TreeNode *, 0> DataEntriesTreeOrder;
   uint32_t CurrentRelativeOffset = 0;
 
-  while (!Queue.empty()) {
-    auto CurrentNode = Queue.front();
-    Queue.pop();
+  // Queue keeps the visited nodes: Next is the front.
+  for (size_t Next = 0; Next != Queue.size(); ++Next) {
+    const TreeNode *CurrentNode = Queue[Next];
     auto *Table = reinterpret_cast<coff_resource_dir_table *>(BufferStart +
                                                               CurrentOffset);
     Table->Characteristics = CurrentNode->getCharacteristics();
     Table->TimeDateStamp = 0;
     Table->MajorVersion = CurrentNode->getMajorVersion();
     Table->MinorVersion = CurrentNode->getMinorVersion();
-    auto &IDChildren = CurrentNode->getIDChildren();
-    auto &StringChildren = CurrentNode->getStringChildren();
+    ArrayRef<TreeNode::IDChild> IDChildren = CurrentNode->getIDChildren();
+    ArrayRef<TreeNode::NameChild> StringChildren =
+        CurrentNode->getStringChildren();
     Table->NumberOfNameEntries = StringChildren.size();
     Table->NumberOfIDEntries = IDChildren.size();
     CurrentOffset += sizeof(coff_resource_dir_table);
     CurrentRelativeOffset += sizeof(coff_resource_dir_table);
 
     // Write the directory entries immediately following each directory table.
-    for (auto const &Child : StringChildren) {
+    for (const TreeNode::NameChild &Child : StringChildren) {
       auto *Entry = reinterpret_cast<coff_resource_dir_entry *>(BufferStart +
                                                                 CurrentOffset);
       Entry->Identifier.setNameOffset(
-          StringTableOffsets[Child.second->getStringIndex()]);
-      if (Child.second->checkIsDataNode()) {
+          StringTableOffsets[Child.Node->getStringIndex()]);
+      if (Child.Node->checkIsDataNode()) {
         Entry->Offset.DataEntryOffset = NextLevelOffset;
         NextLevelOffset += sizeof(coff_resource_data_entry);
-        DataEntriesTreeOrder.push_back(Child.second.get());
+        DataEntriesTreeOrder.push_back(Child.Node);
       } else {
         Entry->Offset.SubdirOffset = NextLevelOffset + (1 << 31);
         NextLevelOffset += sizeof(coff_resource_dir_table) +
-                           (Child.second->getStringChildren().size() +
-                            Child.second->getIDChildren().size()) *
+                           (Child.Node->getStringChildren().size() +
+                            Child.Node->getIDChildren().size()) *
                                sizeof(coff_resource_dir_entry);
-        Queue.push(Child.second.get());
+        Queue.push_back(Child.Node);
       }
       CurrentOffset += sizeof(coff_resource_dir_entry);
       CurrentRelativeOffset += sizeof(coff_resource_dir_entry);
     }
-    for (auto const &Child : IDChildren) {
+    for (const TreeNode::IDChild &Child : IDChildren) {
       auto *Entry = reinterpret_cast<coff_resource_dir_entry *>(BufferStart +
                                                                 CurrentOffset);
-      Entry->Identifier.ID = Child.first;
-      if (Child.second->checkIsDataNode()) {
+      Entry->Identifier.ID = Child.ID;
+      if (Child.Node->checkIsDataNode()) {
         Entry->Offset.DataEntryOffset = NextLevelOffset;
         NextLevelOffset += sizeof(coff_resource_data_entry);
-        DataEntriesTreeOrder.push_back(Child.second.get());
+        DataEntriesTreeOrder.push_back(Child.Node);
       } else {
         Entry->Offset.SubdirOffset = NextLevelOffset + (1 << 31);
         NextLevelOffset += sizeof(coff_resource_dir_table) +
-                           (Child.second->getStringChildren().size() +
-                            Child.second->getIDChildren().size()) *
+                           (Child.Node->getStringChildren().size() +
+                            Child.Node->getIDChildren().size()) *
                                sizeof(coff_resource_dir_entry);
-        Queue.push(Child.second.get());
+        Queue.push_back(Child.Node);
       }
       CurrentOffset += sizeof(coff_resource_dir_entry);
       CurrentRelativeOffset += sizeof(coff_resource_dir_entry);
@@ -873,7 +835,7 @@ void WindowsResourceCOFFWriter::writeDirectoryTree() {
 void WindowsResourceCOFFWriter::writeDirectoryStringTable() {
   // Now write the directory string table for .rsrc$01
   uint32_t TotalStringTableSize = 0;
-  for (auto &String : StringTable) {
+  for (ArrayRef<UTF16> String : StringTable) {
     uint16_t Length = String.size();
     support::endian::write16le(BufferStart + CurrentOffset, Length);
     CurrentOffset += sizeof(uint16_t);
