@@ -673,19 +673,20 @@ int clang_main(int Argc, char **Argv, const llvm::ToolContext &ToolContext) {
                            .Case("-fintegrated-cc1", false)
                            .Default(UseNewCC1Process);
 
-  std::unique_ptr<DiagnosticOptions> DiagOpts = CreateAndPopulateDiagOpts(Args);
+  DiagnosticOptions DiagOpts;
+  PopulateDiagOpts(DiagOpts, Args);
   // Driver's diagnostics don't use suppression mappings, so don't bother
   // parsing them. CC1 still receives full args, so this doesn't impact other
   // actions.
-  DiagOpts->DiagnosticSuppressionMappingsFile.clear();
+  DiagOpts.DiagnosticSuppressionMappingsFile.clear();
 
   TextDiagnosticPrinter *DiagClient =
-      new TextDiagnosticPrinter(llvm::errs(), *DiagOpts);
+      new TextDiagnosticPrinter(llvm::errs(), DiagOpts);
   FixupDiagPrefixExeName(DiagClient, ProgName);
 
-  DiagnosticsEngine Diags(DiagnosticIDs::create(), *DiagOpts, DiagClient);
+  DiagnosticsEngine Diags(DiagnosticIDs::create(), DiagOpts, DiagClient);
 
-  ProcessWarningOptions(Diags, *DiagOpts, /*ReportDiags=*/false);
+  ProcessWarningOptions(Diags, DiagOpts, /*ReportDiags=*/false);
 
   Driver TheDriver(Path, llvm::sys::getDefaultTargetTriple(), Diags,
                    /*Title=*/"clang LLVM compiler");
