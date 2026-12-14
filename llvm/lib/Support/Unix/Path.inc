@@ -527,7 +527,7 @@ static std::error_code fillStatus(int StatRet, const struct stat &Status,
 
   perms Perms = static_cast<perms>(Status.st_mode) & all_perms;
   Result = file_status(typeForMode(Status.st_mode), Perms, Status.st_dev,
-                       Status.st_nlink, Status.st_ino, Status.st_atime,
+                       Status.st_ino, Status.st_atime,
                        atime_nsec, Status.st_mtime, mtime_nsec, Status.st_uid,
                        Status.st_gid, Status.st_size);
 
