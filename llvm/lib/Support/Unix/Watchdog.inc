@@ -12,22 +12,16 @@
 
 #include "llvm/Config/config.h"
 
-#ifdef HAVE_UNISTD_H
 #include <unistd.h>
-#endif
 
 namespace llvm {
 namespace sys {
 Watchdog::Watchdog(unsigned int seconds) {
-#ifdef HAVE_UNISTD_H
   alarm(seconds);
-#endif
 }
 
 Watchdog::~Watchdog() {
-#ifdef HAVE_UNISTD_H
   alarm(0);
-#endif
 }
 } // namespace sys
 } // namespace llvm

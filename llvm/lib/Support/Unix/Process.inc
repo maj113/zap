@@ -22,15 +22,9 @@
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <signal.h>
-#ifdef HAVE_GETAUXVAL
 #include <sys/auxv.h>
-#endif
-#ifdef HAVE_SYS_IOCTL_H
 #include <sys/ioctl.h>
-#endif
-#ifdef __linux__
 #include <sys/random.h>
-#endif
 
 //===----------------------------------------------------------------------===//
 //=== WARNING: Implementation here must contain only generic UNIX code that
@@ -43,15 +37,7 @@ using namespace sys;
 // On Cygwin, getpagesize() returns 64k(AllocationGranularity) and
 // offset in mmap(3) should be aligned to the AllocationGranularity.
 Expected<unsigned> Process::getPageSize() {
-#if defined(HAVE_GETAUXVAL)
   static const int page_size = ::getauxval(AT_PAGESZ);
-#elif defined(HAVE_GETPAGESIZE)
-  static const int page_size = ::getpagesize();
-#elif defined(HAVE_SYSCONF)
-  static long page_size = ::sysconf(_SC_PAGE_SIZE);
-#else
-#error Cannot get the page size on this machine
-#endif
   if (page_size == -1)
     return errorCodeToError(errnoAsErrorCode());
 
@@ -66,7 +52,6 @@ Expected<unsigned> Process::getPageSize() {
 void Process::PreventCoreFiles() {
   struct rlimit rlim;
   getrlimit(RLIMIT_CORE, &rlim);
-#ifdef __linux__
   // On Linux, if the kernel.core_pattern sysctl starts with a '|' (i.e. it
   // is being piped to a coredump handler such as systemd-coredumpd), the
   // kernel ignores RLIMIT_CORE (since we aren't creating a file in the file
@@ -82,9 +67,6 @@ void Process::PreventCoreFiles() {
   // PR_SET_DUMPABLE flag, however that also prevents ptrace(), so makes it
   // impossible to attach a debugger.
   rlim.rlim_cur = std::min<rlim_t>(1, rlim.rlim_max);
-#else
-  rlim.rlim_cur = 0;
-#endif
   setrlimit(RLIMIT_CORE, &rlim);
 
 }
@@ -182,12 +164,7 @@ bool Process::StandardErrIsDisplayed() {
 }
 
 bool Process::FileDescriptorIsDisplayed(int fd) {
-#if HAVE_ISATTY
   return isatty(fd);
-#else
-  // If we don't have isatty, just return false.
-  return false;
-#endif
 }
 
 static unsigned getColumns(int FileID) {
@@ -203,11 +180,9 @@ static unsigned getColumns(int FileID) {
   // instead if it isn't available.
   unsigned Columns = 0;
 
-#if defined(HAVE_SYS_IOCTL_H)
   struct winsize ws;
   if (ioctl(FileID, TIOCGWINSZ, &ws) == 0)
     Columns = ws.ws_col;
-#endif
 
   return Columns;
 }
@@ -270,33 +245,7 @@ const char *Process::OutputReverse() { return "\033[7m"; }
 
 const char *Process::ResetColor() { return "\033[0m"; }
 
-#if !HAVE_DECL_ARC4RANDOM && !defined(__linux__)
-static unsigned GetRandomNumberSeed() {
-  // Attempt to get the initial seed from /dev/urandom, if possible.
-  int urandomFD = open("/dev/urandom", O_RDONLY);
-
-  if (urandomFD != -1) {
-    unsigned seed;
-    // Don't use a buffered read to avoid reading more data
-    // from /dev/urandom than we need.
-    int count = read(urandomFD, (void *)&seed, sizeof(seed));
-
-    close(urandomFD);
-
-    // Return the seed if the read was successful.
-    if (count == sizeof(seed))
-      return seed;
-  }
-
-  // Otherwise, swizzle the current time and the process ID to form a reasonable
-  // seed.
-  const auto Now = std::chrono::high_resolution_clock::now();
-  return hash_combine(Now.time_since_epoch().count(), ::getpid());
-}
-#endif
-
 unsigned llvm::sys::Process::GetRandomNumber() {
-#if defined(__linux__)
   // The kernel's random numbers, as arc4random draws them (getrandom is in
   // glibc 2.25, inside the 2.34 Zap's Linux images may import): unique file
   // names stay apart in processes started at the same moment.
@@ -304,11 +253,6 @@ unsigned llvm::sys::Process::GetRandomNumber() {
   while (::getrandom(&Value, sizeof(Value), 0) != ssize_t(sizeof(Value)))
     ;
   return Value;
-#else
-  static int x = (static_cast<void>(::srand(GetRandomNumberSeed())), 0);
-  (void)x;
-  return ::rand();
-#endif
 }
 
 [[noreturn]] void Process::ExitNoCleanup(int RetCode) { _Exit(RetCode); }
