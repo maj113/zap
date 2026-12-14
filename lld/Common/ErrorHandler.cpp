@@ -62,6 +62,10 @@ raw_ostream &ErrorHandler::errs() {
   return stderrOS ? *stderrOS : llvm::errs();
 }
 
+#ifdef __LLVM_INSTR_PROFILE_GENERATE
+extern "C" int __llvm_profile_write_file(void);
+#endif
+
 void lld::exitLld(int val) {
   if (hasContext()) {
     ErrorHandler &e = errorHandler();
@@ -77,6 +81,13 @@ void lld::exitLld(int val) {
 
   if (hasContext())
     lld::errorHandler().flushStreams();
+
+  // An instrumented lld (Zap's PGO training, utils/zap/build --option
+  // instrument) writes its profile here: the exit below skips the profile
+  // runtime's exit hook.
+#ifdef __LLVM_INSTR_PROFILE_GENERATE
+  __llvm_profile_write_file();
+#endif
 
   // Use _exit(), meaning no cleanup, since we want to avoid further crashes
   // on shutdown.
