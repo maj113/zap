@@ -11166,8 +11166,8 @@ SDValue SelectionDAG::simplifySelect(SDValue Cond, SDValue T, SDValue F) {
 
   // select true, T, F --> T
   // select false, T, F --> F
-  if (auto C = isBoolConstant(Cond))
-    return *C ? T : F;
+  if (BoolOrDefault C = isBoolConstant(Cond); C != BoolOrDefault::Default)
+    return C == BoolOrDefault::True ? T : F;
 
   // select ?, T, T --> T
   if (T == F)
@@ -14178,29 +14178,29 @@ bool SelectionDAG::isConstantFPBuildVectorOrConstantFP(SDValue N) const {
   return false;
 }
 
-std::optional<bool> SelectionDAG::isBoolConstant(SDValue N) const {
+BoolOrDefault SelectionDAG::isBoolConstant(SDValue N) const {
   ConstantSDNode *Const =
       isConstOrConstSplat(N, false, /*AllowTruncation=*/true);
   if (!Const)
-    return std::nullopt;
+    return BoolOrDefault::Default;
 
   EVT VT = N.getValueType();
   const APInt CVal = Const->getAPIntValue().trunc(VT.getScalarSizeInBits());
   switch (TLI->getBooleanContents(VT)) {
   case TargetLowering::ZeroOrOneBooleanContent:
     if (CVal.isOne())
-      return true;
+      return BoolOrDefault::True;
     if (CVal.isZero())
-      return false;
-    return std::nullopt;
+      return BoolOrDefault::False;
+    return BoolOrDefault::Default;
   case TargetLowering::ZeroOrNegativeOneBooleanContent:
     if (CVal.isAllOnes())
-      return true;
+      return BoolOrDefault::True;
     if (CVal.isZero())
-      return false;
-    return std::nullopt;
+      return BoolOrDefault::False;
+    return BoolOrDefault::Default;
   case TargetLowering::UndefinedBooleanContent:
-    return CVal[0];
+    return CVal[0] ? BoolOrDefault::True : BoolOrDefault::False;
   }
   llvm_unreachable("Unknown BooleanContent enum");
 }

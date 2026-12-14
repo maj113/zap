@@ -15,6 +15,7 @@
 #define LLVM_CODEGEN_SELECTIONDAG_H
 
 #include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/BoolOrDefault.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/FoldingSet.h"
@@ -2408,8 +2409,8 @@ public:
   }
 
   /// Check if a value \op N is a constant using the target's BooleanContent for
-  /// its type.
-  LLVM_ABI std::optional<bool> isBoolConstant(SDValue N) const;
+  /// its type: True or False if it is, Default if it is not.
+  LLVM_ABI BoolOrDefault isBoolConstant(SDValue N) const;
 
 private:
   /// The extra info of \p Node, or null.  Most functions have none at all, so
