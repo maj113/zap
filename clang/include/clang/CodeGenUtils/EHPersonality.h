@@ -6,8 +6,8 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file describes the exception personality functions that both classic
-// CodeGen and CIR CodeGen can select for a function.
+// This file describes the exception personality functions that CodeGen can
+// select for a function.
 //
 //===----------------------------------------------------------------------===//
 

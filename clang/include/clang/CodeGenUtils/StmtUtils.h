@@ -7,8 +7,8 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file holds the AST queries about statements that both classic CodeGen
-// and CIR CodeGen need while emitting statements.
+// This file holds the AST queries about statements that CodeGen needs while
+// emitting statements.
 //
 //===----------------------------------------------------------------------===//
 

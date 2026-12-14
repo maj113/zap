@@ -6,8 +6,8 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file holds the queries and checks that both classic CodeGen and CIR
-// CodeGen need while emitting a function body.
+// This file holds the queries and checks that CodeGen needs while emitting a
+// function body.
 //
 //===----------------------------------------------------------------------===//
 

@@ -8,11 +8,10 @@
 //
 // This file declares BackendDiagnosticConsumer, which turns LLVM backend
 // diagnostics (llvm::DiagnosticInfo) into clang::DiagnosticsEngine
-// diagnostics. It is shared between classic CodeGen (BackendConsumer) and
-// CIR (CIRGenConsumer) so that both LLVM-emitting pipelines report backend
-// diagnostics (optimization remarks, inline-asm errors, unsupported
-// features, etc.) through the same clang diagnostics machinery instead of
-// falling back to LLVM's default stderr-printing handler.
+// diagnostics. CodeGen (BackendConsumer) reports backend diagnostics
+// (optimization remarks, inline-asm errors, unsupported features, etc.)
+// through it, through the clang diagnostics machinery instead of falling back
+// to LLVM's default stderr-printing handler.
 //
 //===----------------------------------------------------------------------===//
 

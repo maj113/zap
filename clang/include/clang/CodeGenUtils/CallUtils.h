@@ -6,9 +6,8 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file holds the AST and language option queries that both classic
-// CodeGen and CIR CodeGen need while building a call and its argument and
-// return value attributes.
+// This file holds the AST and language option queries that CodeGen needs while
+// building a call and its argument and return value attributes.
 //
 //===----------------------------------------------------------------------===//
 

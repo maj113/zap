@@ -30,9 +30,7 @@ class BackendConsumer : public ASTConsumer {
 
   std::unique_ptr<CodeGenerator> Gen;
 
-  // Translates LLVM backend diagnostics into clang diagnostics; shared with
-  // CIR so that both LLVM-emitting pipelines report backend diagnostics
-  // through the same mechanism.
+  // Translates LLVM backend diagnostics into clang diagnostics.
   BackendDiagnosticConsumer DiagConsumer;
 
 public:
