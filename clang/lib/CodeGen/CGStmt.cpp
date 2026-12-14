@@ -2092,7 +2092,7 @@ void CodeGenFunction::EmitSwitchStmt(const SwitchStmt &S) {
   CaseRangeBlock = SavedCRBlock;
 }
 
-std::pair<llvm::Value*, llvm::Type *> CodeGenFunction::EmitAsmInputLValue(
+CodeGenFunction::AsmInput CodeGenFunction::EmitAsmInputLValue(
     const TargetInfo::ConstraintInfo &Info, LValue InputValue,
     QualType InputType, std::string &ConstraintStr, SourceLocation Loc) {
   if (Info.allowsRegister() || !Info.allowsMemory()) {
@@ -2114,7 +2114,7 @@ std::pair<llvm::Value*, llvm::Type *> CodeGenFunction::EmitAsmInputLValue(
   ConstraintStr += '*';
   return {InputValue.getPointer(*this), Addr.getElementType()};
 }
-std::pair<llvm::Value *, llvm::Type *>
+CodeGenFunction::AsmInput
 CodeGenFunction::EmitAsmInput(const TargetInfo::ConstraintInfo &Info,
                               const Expr *InputExpr,
                               std::string &ConstraintStr) {
@@ -2550,9 +2550,7 @@ void AsmConstraintsInfo::HandleOutputConstraints() {
     InOutConstraints += ',';
 
     const Expr *InputExpr = S.getOutputExpr(I);
-    llvm::Value *Arg;
-    llvm::Type *ArgElemType;
-    std::tie(Arg, ArgElemType) =
+    auto [Arg, ArgElemType] =
         CGF.EmitAsmInputLValue(Info, Dest, InputExpr->getType(),
                                InOutConstraints, InputExpr->getExprLoc());
 
@@ -2620,9 +2618,7 @@ void AsmConstraintsInfo::HandleInputConstraints() {
         });
 
     std::string ReplaceConstraint(InputConstraint);
-    llvm::Value *Arg;
-    llvm::Type *ArgElemType;
-    std::tie(Arg, ArgElemType) = CGF.EmitAsmInput(Info, InputExpr, Constraints);
+    auto [Arg, ArgElemType] = CGF.EmitAsmInput(Info, InputExpr, Constraints);
 
     // If this input argument is tied to a larger output result, extend the
     // input to be the same size as the output.  The LLVM backend wants to see

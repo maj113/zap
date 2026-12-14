@@ -3796,11 +3796,17 @@ private:
                         SmallVectorImpl<llvm::Value *> &IRCallArgs,
                         unsigned &IRCallArgPos);
 
-  std::pair<llvm::Value *, llvm::Type *>
-  EmitAsmInput(const TargetInfo::ConstraintInfo &Info, const Expr *InputExpr,
-               std::string &ConstraintStr);
+  /// An inline asm input operand: its value, and the element type it points
+  /// to when it is passed in memory (null otherwise).
+  struct AsmInput {
+    llvm::Value *Value;
+    llvm::Type *ElemType;
+  };
 
-  std::pair<llvm::Value *, llvm::Type *>
+  AsmInput EmitAsmInput(const TargetInfo::ConstraintInfo &Info,
+                        const Expr *InputExpr, std::string &ConstraintStr);
+
+  AsmInput
   EmitAsmInputLValue(const TargetInfo::ConstraintInfo &Info, LValue InputValue,
                      QualType InputType, std::string &ConstraintStr,
                      SourceLocation Loc);
