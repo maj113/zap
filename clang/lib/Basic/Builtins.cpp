@@ -281,23 +281,41 @@ void Builtin::Context::initializeBuiltins(IdentifierTable &Table,
   {
     unsigned ID = 0;
     llvm::SmallString<256> NameBuf;
+    // A shard's names share its prefix, which stays at the start of NameBuf
+    // while the shard's builtins are added.
+    auto StartShard = [&NameBuf](const InfosShard &Shard) {
+      NameBuf.assign(Shard.NamePrefix.begin(), Shard.NamePrefix.end());
+    };
+    auto NameOf = [&NameBuf](const InfosShard &Shard,
+                             const Info &I) -> StringRef {
+      StringRef Name = Shard.Strings->getCString(I.Offsets.Name);
+      if (Shard.NamePrefix.empty())
+        return Name;
+      NameBuf.truncate(Shard.NamePrefix.size());
+      NameBuf.append(Name.begin(), Name.end());
+      return NameBuf.str();
+    };
     // Step #1: mark all target-independent builtins with their ID's.
-    for (const auto &Shard : BuiltinShards)
+    for (const auto &Shard : BuiltinShards) {
+      StartShard(Shard);
       for (const auto &I : Shard.Infos) {
         // If this is a real builtin (ID != 0) and is supported, add it.
         if (ID != 0 && builtinIsSupported(*Shard.Strings, I, LangOpts))
-          Table.get(getBuiltinNameInto(Shard, I, NameBuf)).setBuiltinID(ID);
+          Table.get(NameOf(Shard, I)).setBuiltinID(ID);
         ++ID;
       }
+    }
     assert(ID == FirstTSBuiltin && "Should have added all non-target IDs!");
 
     // Step #2: Register target-specific builtins.
-    for (const auto &Shard : TargetShards)
+    for (const auto &Shard : TargetShards) {
+      StartShard(Shard);
       for (const auto &I : Shard.Infos) {
         if (builtinIsSupported(*Shard.Strings, I, LangOpts))
-          Table.get(getBuiltinNameInto(Shard, I, NameBuf)).setBuiltinID(ID);
+          Table.get(NameOf(Shard, I)).setBuiltinID(ID);
         ++ID;
       }
+    }
   }
 
   // Step #4: Unregister any builtins specified by -fno-builtin-foo.
