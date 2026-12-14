@@ -1817,33 +1817,33 @@ HeaderFileInfoTrait::getFile(const internal_key_type &Key) {
 
   auto Resolved =
       ASTReader::ResolveImportedPath(Reader.getPathBuf(), Key.Filename, M);
-  FileMgr.listDirectory(llvm::sys::path::parent_path(*Resolved));
   return FileMgr.getOptionalFileRef(*Resolved);
 }
 
 unsigned HeaderFileInfoTrait::ComputeHash(internal_key_ref ikey) {
-  uint8_t buf[sizeof(ikey.Size) + sizeof(ikey.ModTime)];
-  memcpy(buf, &ikey.Size, sizeof(ikey.Size));
-  memcpy(buf + sizeof(ikey.Size), &ikey.ModTime, sizeof(ikey.ModTime));
-  return llvm::xxh3_64bits(buf);
+  uint64_t buf[2] = {ikey.UID.getDevice(), ikey.UID.getFile()};
+  return llvm::xxh3_64bits(
+      ArrayRef<uint8_t>(reinterpret_cast<const uint8_t *>(buf), sizeof(buf)));
 }
 
 HeaderFileInfoTrait::internal_key_type
 HeaderFileInfoTrait::GetInternalKey(external_key_type ekey) {
-  internal_key_type ikey = {ekey.getSize(),
-                            M.HasTimestamps ? ekey.getModificationTime() : 0,
-                            ekey.getName(), /*Imported*/ false};
+  internal_key_type ikey = {ekey.getUniqueID(), ekey.getName(),
+                            /*Imported*/ false};
   return ikey;
 }
 
 bool HeaderFileInfoTrait::EqualKey(internal_key_ref a, internal_key_ref b) {
-  if (a.Size != b.Size || (a.ModTime && b.ModTime && a.ModTime != b.ModTime))
+  // The file's identity names it, whatever path spelled it. Only a file
+  // without one (a virtual file) is matched by its path.
+  if (a.UID != b.UID)
     return false;
+  if (a.UID != llvm::sys::fs::UniqueID())
+    return true;
 
   if (llvm::sys::path::is_absolute(a.Filename) && a.Filename == b.Filename)
     return true;
 
-  // Determine whether the actual files are equivalent.
   OptionalFileEntryRef FEA = getFile(a);
   OptionalFileEntryRef FEB = getFile(b);
   return FEA && FEA == FEB;
@@ -1859,28 +1859,21 @@ HeaderFileInfoTrait::ReadKey(const unsigned char *d, unsigned) {
   using namespace llvm::support;
 
   internal_key_type ikey;
-  ikey.Size = off_t(endian::readNext<uint64_t, llvm::endianness::little>(d));
-  ikey.ModTime =
-      time_t(endian::readNext<uint64_t, llvm::endianness::little>(d));
+  uint64_t Device = endian::readNext<uint64_t, llvm::endianness::little>(d);
+  uint64_t File = endian::readNext<uint64_t, llvm::endianness::little>(d);
+  ikey.UID = llvm::sys::fs::UniqueID(Device, File);
   ikey.Filename = (const char *)d;
   ikey.Imported = true;
   return ikey;
 }
 
 HeaderFileInfoTrait::data_type
-HeaderFileInfoTrait::ReadData(internal_key_ref key, const unsigned char *d,
-                              unsigned DataLen) {
+HeaderFileInfoTrait::ReadData(internal_key_ref, const unsigned char *d,
+                              unsigned) {
   using namespace llvm::support;
 
   HeaderFileInfo HFI;
   unsigned Flags = *d++;
-
-  bool Included = (Flags >> 6) & 0x01;
-  if (Included)
-    if (OptionalFileEntryRef FE = getFile(key))
-      // Not using \c Preprocessor::markIncluded(), since that would attempt to
-      // deserialize this header file info again.
-      Reader.getPreprocessor().getIncludedFiles().insert(*FE);
 
   // FIXME: Refactor with mergeHeaderFileInfo in HeaderSearch.cpp.
   HFI.isImport |= (Flags >> 5) & 0x01;
@@ -1892,7 +1885,7 @@ HeaderFileInfoTrait::ReadData(internal_key_ref key, const unsigned char *d,
   // This HeaderFileInfo was externally loaded.
   HFI.External = true;
   HFI.IsValid = true;
-  return HFI;
+  return {HFI, bool((Flags >> 6) & 0x01)};
 }
 
 void ASTReader::addPendingMacro(IdentifierInfo *II, ModuleFile *M,
@@ -2195,6 +2188,9 @@ InputFileInfo ASTReader::getInputFileInfo(ModuleFile &F, unsigned ID) {
   }
   R.ContentHash = (static_cast<uint64_t>(Record[1]) << 32) |
                   static_cast<uint64_t>(Record[0]);
+  R.ModTime = static_cast<time_t>(Record[2]);
+  R.UniqueID = llvm::sys::fs::UniqueID(Record[3], Record[4]);
+  R.DirUniqueID = llvm::sys::fs::UniqueID(Record[5], Record[6]);
 
   // Note that we've loaded this input file info.
   F.InputFileInfosLoaded[ID - 1] = R;
@@ -2231,9 +2227,17 @@ InputFile ASTReader::getInputFile(ModuleFile &F, unsigned ID, bool Complain) {
       ResolveImportedPath(PathBuf, FI.UnresolvedImportedFilenameAsRequested, F);
   uint64_t StoredContentHash = FI.ContentHash;
 
-  // A PCH's headers share few directories: one listing per directory answers
-  // for all of its files instead of a file system call per file.
-  FileMgr.listDirectory(llvm::sys::path::parent_path(*Filename));
+  // The PCH recorded what a stat would answer for the file and its
+  // directory, so finding them needs no file system call. The build tool
+  // rebuilds the PCH whenever an input changes, so the inputs are not checked
+  // against the file system (see InputFilesValidation::Disabled).
+  if (!Overridden && !Transient && FI.UniqueID != llvm::sys::fs::UniqueID()) {
+    StringRef Dir = llvm::sys::path::parent_path(*Filename);
+    if (!Dir.empty() && FI.DirUniqueID != llvm::sys::fs::UniqueID())
+      FileMgr.noteKnownStatus(Dir, /*IsDirectory=*/true, FI.DirUniqueID, 0, 0);
+    FileMgr.noteKnownStatus(*Filename, /*IsDirectory=*/false, FI.UniqueID,
+                            uint64_t(StoredSize), FI.ModTime);
+  }
   auto File = FileMgr.getOptionalFileRef(*Filename, /*OpenFile=*/false);
 
   // For an overridden file, create a virtual file with the stored
@@ -2680,8 +2684,6 @@ ASTReader::ReadControlBlock(ModuleFile &F,
       // Relative paths in a relocatable PCH are relative to our sysroot.
       if (F.RelocatablePCH)
         F.BaseDirectory = isysroot.empty() ? "/" : isysroot;
-
-      F.HasTimestamps = Record[5];
 
       const std::string &CurBranch = getClangFullRepositoryVersion();
       StringRef ASTBranch = Blob;
@@ -4347,11 +4349,12 @@ namespace {
 
   /// Visitor used to search for information about a header file.
   class HeaderFileInfoVisitor {
-  FileEntryRef FE;
+    Preprocessor &PP;
+    FileEntryRef FE;
     std::optional<HeaderFileInfo> HFI;
 
   public:
-    explicit HeaderFileInfoVisitor(FileEntryRef FE) : FE(FE) {}
+    HeaderFileInfoVisitor(Preprocessor &PP, FileEntryRef FE) : PP(PP), FE(FE) {}
 
     bool operator()(ModuleFile &M) {
       HeaderFileInfoLookupTable *Table
@@ -4364,7 +4367,13 @@ namespace {
       if (Pos == Table->end())
         return false;
 
-      HFI = *Pos;
+      // The entry is FE's own: its file identity matched.
+      HeaderFileInfoTrait::data_type Data = *Pos;
+      if (Data.Included)
+        // Not using \c Preprocessor::markIncluded(), since that would attempt
+        // to deserialize this header file info again.
+        PP.getIncludedFiles().insert(FE);
+      HFI = Data.HFI;
       return true;
     }
 
@@ -4374,7 +4383,7 @@ namespace {
 } // namespace
 
 HeaderFileInfo ASTReader::GetHeaderFileInfo(FileEntryRef FE) {
-  HeaderFileInfoVisitor Visitor(FE);
+  HeaderFileInfoVisitor Visitor(getPreprocessor(), FE);
   ModuleMgr.visit(Visitor);
   if (std::optional<HeaderFileInfo> HFI = Visitor.getHeaderFileInfo())
       return *HFI;

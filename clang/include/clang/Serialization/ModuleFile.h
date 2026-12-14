@@ -52,6 +52,11 @@ struct InputFileInfo {
   uint64_t ContentHash;
   off_t StoredSize;
   time_t StoredTime;
+  /// The file's modification time, identity and directory's identity when
+  /// the AST file was written; an identity of 0 is unknown.
+  time_t ModTime;
+  llvm::sys::fs::UniqueID UniqueID;
+  llvm::sys::fs::UniqueID DirUniqueID;
   bool Overridden;
   bool Transient;
   bool TopLevel;
@@ -183,9 +188,6 @@ public:
 
   /// Whether this precompiled header is a relocatable PCH file.
   bool RelocatablePCH = false;
-
-  /// Whether timestamps are included in this module file.
-  bool HasTimestamps = false;
 
   /// Size of the module file.
   off_t Size = 0;

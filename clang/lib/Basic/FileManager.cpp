@@ -187,7 +187,8 @@ FileManager::getDirectoryRefImpl(StringRef DirName, bool CacheFailure) {
   // parent; asking for the parent (cached, or answered by its own parent's
   // listing) settles them all with one lookup. A root is no such parent: a
   // network share's (\\server\share) is its server, which no lookup finds.
-  if (CacheFailure) {
+  // A directory with a known status exists: its parent needs no lookup.
+  if (CacheFailure && !KnownStatuses.contains(InterndDirName)) {
     StringRef Parent = llvm::sys::path::parent_path(InterndDirName);
     StringRef Last = llvm::sys::path::filename(InterndDirName);
     if (!Parent.empty() && Last != "." && Last != ".." &&
@@ -600,19 +601,28 @@ void FileManager::readListing(StringRef Dir, DirectoryListing &Listing) {
 }
 #endif
 
-void FileManager::listDirectory(StringRef Dir) {
+void FileManager::noteKnownStatus(StringRef Path, bool IsDirectory,
+                                  llvm::sys::fs::UniqueID UID, uint64_t Size,
+                                  time_t ModTime) {
+  using namespace llvm::sys::fs;
+  file_type Type =
+      IsDirectory ? file_type::directory_file : file_type::regular_file;
+  // A FileEntry takes the type, size, modification time and identity.
 #ifdef _WIN32
-  if (Dir.empty())
-    return;
-  DirectoryListing &Listing = Listings.try_emplace(Dir, Storage).first->second;
-  if (Listing.Usable || Listing.Misses >= 2)
-    return;
-  // Read once: a later miss counts on from here and never reads it again.
-  Listing.Misses = 2;
-  readListing(Dir, Listing);
+  // FILETIME counts 100 ns ticks since 1601; time_t counts seconds since 1970.
+  uint64_t Time = uint64_t(ModTime) * 10000000 + 116444736000000000;
+  file_status Status(Type, perms::all_all, 1, uint32_t(Time >> 32),
+                     uint32_t(Time), uint32_t(Time >> 32), uint32_t(Time),
+                     uint32_t(UID.getDevice()), uint32_t(Size >> 32),
+                     uint32_t(Size), UID.getFile());
 #else
-  (void)Dir;
+  file_status Status(Type, perms::all_all, dev_t(UID.getDevice()), 1,
+                     ino_t(UID.getFile()), ModTime, 0, ModTime, 0, 0, 0,
+                     off_t(Size));
 #endif
+  auto Inserted = KnownStatuses.try_emplace(Path, nullptr);
+  if (Inserted.second)
+    Inserted.first->second = Storage.create<file_status>(Status);
 }
 
 std::error_code FileManager::getStatValue(StringRef Path,
@@ -638,8 +648,14 @@ std::error_code FileManager::getStatValue(StringRef Path,
   // for the one opening the file finds.
   const llvm::sys::fs::file_status *Listed = nullptr;
   SmallString<256> ListedName;
+  // A known status answers only a stat: an open still asks the file system.
+  if (isForDir || !F) {
+    auto Known = KnownStatuses.find(Path);
+    if (Known != KnownStatuses.end())
+      Listed = Known->second;
+  }
 #ifdef _WIN32
-  if (UseListing) {
+  if (UseListing && !Listed) {
     StringRef RealDir;
     const ListedEntry *Entry;
     if (lookUpListing(Path, RealDir, Entry)) {
