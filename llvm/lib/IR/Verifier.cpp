@@ -8490,11 +8490,6 @@ VerifierAnalysis::Result VerifierAnalysis::run(Module &M,
   return Res;
 }
 
-VerifierAnalysis::Result VerifierAnalysis::run(Function &F,
-                                               FunctionAnalysisManager &) {
-  return { llvm::verifyFunction(F, &dbgs()), false };
-}
-
 PreservedAnalyses VerifierPass::run(Module &M, ModuleAnalysisManager &AM) {
   auto Res = AM.getResult<VerifierAnalysis>(M);
   if (FatalErrors && (Res.IRBroken || Res.DebugInfoBroken))

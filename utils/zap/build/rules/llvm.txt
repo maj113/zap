@@ -132,7 +132,7 @@ library LLVMTransformUtils llvm/lib/Transforms/Utils/ AssignGUID BasicBlockUtils
     DemoteRegToStack EntryExitInstrumenter Evaluator GlobalStatus
     InlineFunction InjectTLIMappings Instrumentation IntegerDivision LCSSA LibCallsShrinkWrap Local LoopPeel
     LoopRotationUtils LoopSimplify LoopUnroll LoopUnrollRuntime LoopUtils LoopVersioning LowerAtomic
-    LowerGlobalDtors LowerIFunc LowerInvoke LowerMemIntrinsics LowerVectorIntrinsics Mem2Reg
+    LowerGlobalDtors LowerIFunc LowerMemIntrinsics LowerVectorIntrinsics Mem2Reg
     MisExpect ModuleUtils MoveAutoInit NameAnonGlobals PredicateInfo PromoteMemoryToRegister RelLookupTableConverter
     ScalarEvolutionExpander SCCPSolver SSAUpdater SSAUpdaterBulk SimplifyCFG SimplifyIndVar SimplifyLibCalls
     SizeOpts SplitModule ValueMapper VNCoercion
@@ -162,7 +162,7 @@ library LLVMScalarOpts llvm/lib/Transforms/Scalar/ ADCE AlignmentFromAssumptions
     DivRemPairs DropUnnecessaryAssumes EarlyCSE ExpandMemCmp Float2Int GVN IndVarSimplify InferAlignment
     InstSimplifyPass JumpThreading JumpTableToSwitch LICM LoopSink LoopDeletion LoopDataPrefetch LoopDistribute
     LoopIdiomRecognize LoopInstSimplify LoopInterchange LoopLoadElimination LoopPassManager LoopRotation
-    LoopSimplifyCFG LoopStrengthReduce LoopTermFold LoopUnrollPass LowerConstantIntrinsics LowerExpectIntrinsic
+    LoopSimplifyCFG LoopStrengthReduce LoopUnrollPass LowerConstantIntrinsics LowerExpectIntrinsic
     MemCpyOptimizer MergeICmps MergedLoadStoreMotion PartiallyInlineLibCalls Reassociate SCCP SROA
     ScalarOptions ScalarizeMaskedMemIntrin SimpleLoopUnswitch SimplifyCFGPass
     TailRecursionElimination WarnMissedTransforms

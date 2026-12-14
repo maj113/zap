@@ -250,10 +250,6 @@ public:
   LLVM_ABI DependenceInfo(Function *F, AAResults *AA, ScalarEvolution *SE,
                           LoopInfo *LI);
 
-  /// Handle transitive invalidation when the cached analysis results go away.
-  LLVM_ABI bool invalidate(Function &F, const PreservedAnalyses &PA,
-                           FunctionAnalysisManager::Invalidator &Inv);
-
   /// depends - Tests for a dependence between the Src and Dst instructions.
   /// Returns NULL if no dependence; otherwise, returns a Dependence (or a
   /// FullDependence) with as much information as can be gleaned. By default,
@@ -569,17 +565,6 @@ private:
   bool checkSubscript(const SCEV *Expr, const Loop *LoopNest,
                       SmallBitVector &Loops, bool IsSrc);
 }; // class DependenceInfo
-
-/// AnalysisPass to compute dependence information in a function
-class DependenceAnalysis : public AnalysisInfoMixin<DependenceAnalysis> {
-public:
-  typedef DependenceInfo Result;
-  LLVM_ABI Result run(Function &F, FunctionAnalysisManager &FAM);
-
-private:
-  LLVM_ABI static AnalysisKey Key;
-  friend struct AnalysisInfoMixin<DependenceAnalysis>;
-}; // class DependenceAnalysis
 
 } // namespace llvm
 
