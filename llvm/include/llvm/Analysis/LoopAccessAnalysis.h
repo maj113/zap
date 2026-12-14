@@ -732,13 +732,13 @@ public:
   bool hasAllowPartial() const { return AllowPartial; }
 
   const RuntimePointerChecking *getRuntimePointerChecking() const {
-    return PtrRtChecking.get();
+    return &PtrRtChecking;
   }
 
   /// Number of memchecks required to prove independence of otherwise
   /// may-alias pointers.
   unsigned getNumRuntimePointerChecks() const {
-    return PtrRtChecking->getNumberOfChecks();
+    return PtrRtChecking.getNumberOfChecks();
   }
 
   /// Return true if the block BB needs to be predicated in order for the loop
@@ -757,13 +757,13 @@ public:
 
   /// the Memory Dependence Checker which can determine the
   /// loop-independent and loop-carried dependences between memory accesses.
-  const MemoryDepChecker &getDepChecker() const { return *DepChecker; }
+  const MemoryDepChecker &getDepChecker() const { return DepChecker; }
 
   /// Return the list of instructions that use \p Ptr to read or write
   /// memory.
   SmallVector<Instruction *, 4> getInstructionsForAccess(Value *Ptr,
                                                          bool isWrite) const {
-    return DepChecker->getInstructionsForAccess(Ptr, isWrite);
+    return DepChecker.getInstructionsForAccess(Ptr, isWrite);
   }
 
   /// If an access has a symbolic strides, this maps the pointer value to
@@ -794,7 +794,7 @@ public:
   /// should be re-written (and therefore simplified) according to PSE.
   /// A user of LoopAccessAnalysis will need to emit the runtime checks
   /// associated with this predicate.
-  const PredicatedScalarEvolution &getPSE() const { return *PSE; }
+  const PredicatedScalarEvolution &getPSE() const { return PSE; }
 
 private:
   /// Analyze the loop. Returns true if all memory access in the loop can be
@@ -827,25 +827,29 @@ private:
 
   const AnalysisOptions &Opts;
 
-  std::unique_ptr<PredicatedScalarEvolution> PSE;
-
-  /// We need to check that all of the pointers in this list are disjoint
-  /// at runtime. Using std::unique_ptr to make using move ctor simpler.
-  /// If AllowPartial is true then this list may contain only partial
-  /// information when we've failed to analyze all the memory accesses in the
-  /// loop, in which case HasCompletePtrRtChecking will be false.
-  std::unique_ptr<RuntimePointerChecking> PtrRtChecking;
-
-  /// The Memory Dependence Checker which can determine the
-  /// loop-independent and loop-carried dependences between memory accesses.
-  /// This will be empty if we've failed to analyze all the memory access in the
-  /// loop (i.e. CanVecMem is false).
-  std::unique_ptr<MemoryDepChecker> DepChecker;
+  PredicatedScalarEvolution PSE;
 
   Loop *TheLoop;
 
   /// The loop guards of TheLoop, collected on first use.
   ScalarEvolution::LoopGuards LoopGuards;
+
+  /// If an access has a symbolic strides, this maps the pointer value to
+  /// the stride symbol.
+  SymbolicStrideMap SymbolicStrides;
+
+  /// The Memory Dependence Checker which can determine the
+  /// loop-independent and loop-carried dependences between memory accesses.
+  /// This will be empty if we've failed to analyze all the memory access in the
+  /// loop (i.e. CanVecMem is false).
+  MemoryDepChecker DepChecker;
+
+  /// We need to check that all of the pointers in this list are disjoint
+  /// at runtime.
+  /// If AllowPartial is true then this list may contain only partial
+  /// information when we've failed to analyze all the memory accesses in the
+  /// loop, in which case HasCompletePtrRtChecking will be false.
+  RuntimePointerChecking PtrRtChecking;
 
   /// Determines whether we should generate partial runtime checks when not all
   /// memory accesses could be analyzed.
@@ -869,10 +873,6 @@ private:
   /// The diagnostics report generated for the analysis.  E.g. why we
   /// couldn't analyze the loop.
   std::unique_ptr<OptimizationRemarkAnalysis> Report;
-
-  /// If an access has a symbolic strides, this maps the pointer value to
-  /// the stride symbol.
-  SymbolicStrideMap SymbolicStrides;
 };
 
 /// Return the SCEV corresponding to a pointer with the symbolic stride
