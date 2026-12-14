@@ -56,11 +56,6 @@ private:
   const Function *F = nullptr;
   SlotTracker *Machine = nullptr;
 
-  std::function<void(AbstractSlotTrackerStorage *, const Module *)>
-      ProcessModuleHookFn;
-  std::function<void(AbstractSlotTrackerStorage *, const Function *)>
-      ProcessFunctionHookFn;
-
 protected:
   /// Renumber module metadata and then additional metadata for canonical
   /// assembly output.
@@ -99,11 +94,6 @@ public:
   /// this method.
   /// Return -1 if the value is not in the function's SlotTracker.
   int getLocalSlot(const Value *V);
-
-  void setProcessHook(
-      std::function<void(AbstractSlotTrackerStorage *, const Module *)>);
-  void setProcessHook(
-      std::function<void(AbstractSlotTrackerStorage *, const Function *)>);
 
   /// Return whether a debug location should be printed inline instead of by ID.
   virtual bool shouldPrintDebugLocationInline(const DILocation *) const {

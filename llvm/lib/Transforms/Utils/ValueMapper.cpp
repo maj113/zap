@@ -1262,10 +1262,6 @@ void ValueMapper::remapDbgRecordRange(
   }
 }
 
-void ValueMapper::remapFunction(Function &F) {
-  FlushingMapper(pImpl)->remapFunction(F);
-}
-
 void ValueMapper::remapGlobalObjectMetadata(GlobalObject &GO) {
   FlushingMapper(pImpl)->remapGlobalObjectMetadata(GO);
 }

@@ -763,11 +763,6 @@ private:
   bool FunctionProcessed = false;
   bool ShouldTrackMetadataDefinitions;
 
-  std::function<void(AbstractSlotTrackerStorage *, const Module *)>
-      ProcessModuleHookFn;
-  std::function<void(AbstractSlotTrackerStorage *, const Function *)>
-      ProcessFunctionHookFn;
-
   /// mMap - The slot map for the module level data.
   ValueMap mMap;
   unsigned mNext = 0;
@@ -796,11 +791,6 @@ public:
   SlotTracker &operator=(const SlotTracker &) = delete;
 
   ~SlotTracker() override = default;
-
-  void setProcessHook(
-      std::function<void(AbstractSlotTrackerStorage *, const Module *)>);
-  void setProcessHook(
-      std::function<void(AbstractSlotTrackerStorage *, const Function *)>);
 
   void createMetadataSlot(const MDNode *N) override;
 
@@ -883,10 +873,6 @@ SlotTracker *ModuleSlotTracker::getMachine() {
   ShouldCreateStorage = false;
   MachineStorage = std::make_unique<SlotTracker>(M);
   Machine = MachineStorage.get();
-  if (ProcessModuleHookFn)
-    Machine->setProcessHook(ProcessModuleHookFn);
-  if (ProcessFunctionHookFn)
-    Machine->setProcessHook(ProcessFunctionHookFn);
   return Machine;
 }
 
@@ -907,16 +893,6 @@ void ModuleSlotTracker::incorporateFunction(const Function &F) {
 int ModuleSlotTracker::getLocalSlot(const Value *V) {
   assert(F && "No function incorporated");
   return Machine->getLocalSlot(V);
-}
-
-void ModuleSlotTracker::setProcessHook(
-    std::function<void(AbstractSlotTrackerStorage *, const Module *)> Fn) {
-  ProcessModuleHookFn = std::move(Fn);
-}
-
-void ModuleSlotTracker::setProcessHook(
-    std::function<void(AbstractSlotTrackerStorage *, const Function *)> Fn) {
-  ProcessFunctionHookFn = std::move(Fn);
 }
 
 static SlotTracker *createSlotTracker(const Value *V) {
@@ -1000,9 +976,6 @@ void SlotTracker::processModule() {
     if (FnAttrs.hasAttributes())
       CreateAttributeSetSlot(FnAttrs);
   }
-
-  if (ProcessModuleHookFn)
-    ProcessModuleHookFn(this, TheModule);
 }
 
 // Process the arguments, basic blocks, and instructions  of a function.
@@ -1034,9 +1007,6 @@ void SlotTracker::processFunction() {
       }
     }
   }
-
-  if (ProcessFunctionHookFn)
-    ProcessFunctionHookFn(this, TheFunction);
 
   FunctionProcessed = true;
 }
@@ -1205,16 +1175,6 @@ int SlotTracker::getGlobalSlot(const GlobalValue *V) {
   // Find the value in the module map
   ValueMap::iterator MI = mMap.find(V);
   return MI == mMap.end() ? -1 : (int)MI->second;
-}
-
-void SlotTracker::setProcessHook(
-    std::function<void(AbstractSlotTrackerStorage *, const Module *)> Fn) {
-  ProcessModuleHookFn = std::move(Fn);
-}
-
-void SlotTracker::setProcessHook(
-    std::function<void(AbstractSlotTrackerStorage *, const Function *)> Fn) {
-  ProcessFunctionHookFn = std::move(Fn);
 }
 
 /// getMetadataSlot - Get the slot number of a MDNode.

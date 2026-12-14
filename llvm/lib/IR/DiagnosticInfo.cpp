@@ -88,12 +88,6 @@ DiagnosticInfoRegAllocFailure::DiagnosticInfoRegAllocFailure(
                                      DL.isValid() ? DL : Fn.getSubprogram()),
       MsgStr(MsgStr) {}
 
-DiagnosticInfoRegAllocFailure::DiagnosticInfoRegAllocFailure(
-    const Twine &MsgStr, const Function &Fn, DiagnosticSeverity Severity)
-    : DiagnosticInfoWithLocationBase(DK_RegAllocFailure, Severity, Fn,
-                                     Fn.getSubprogram()),
-      MsgStr(MsgStr) {}
-
 void DiagnosticInfoRegAllocFailure::print(DiagnosticPrinter &DP) const {
   DP << getLocationStr() << ": " << MsgStr << " in function '" << getFunction()
      << '\'';
