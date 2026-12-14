@@ -20,6 +20,7 @@
 #define LIBC_ERRNO_MODE LIBC_ERRNO_MODE_EXTERNAL
 #include "src/__support/FPUtil/FEnvImpl.h"
 #include "src/__support/FPUtil/FMA.h"
+#include "src/__support/FPUtil/NearestIntegerOperations.h"
 #include "src/__support/math/acos.h"
 #include "src/__support/math/asin.h"
 #include "src/__support/math/atan.h"
@@ -96,3 +97,25 @@ bool llvm::math::hadErrors() {
          __llvm_libc::fputil::test_except(FE_DIVBYZERO | FE_INVALID |
                                           FE_OVERFLOW | FE_UNDERFLOW);
 }
+
+#ifndef _WIN32
+// The C library's rounding functions and logl, which Zap's code calls on
+// Linux, where x86-64's baseline has no rounding instruction and no math
+// library is linked: exact, as the C library's.
+extern "C" double floor(double X) { return __llvm_libc::fputil::floor(X); }
+extern "C" double ceil(double X) { return __llvm_libc::fputil::ceil(X); }
+extern "C" double round(double X) { return __llvm_libc::fputil::round(X); }
+extern "C" double trunc(double X) { return __llvm_libc::fputil::trunc(X); }
+extern "C" double rint(double X) {
+  return __llvm_libc::fputil::round_using_current_rounding_mode(X);
+}
+
+/// The x87's ln 2 * log2 X, within an ulp of glibc's logl: its one caller,
+/// libstdc++'s generate_canonical, counts the bits of a random engine's
+/// range with it.
+extern "C" long double logl(long double X) {
+  long double Result;
+  __asm__("fldln2\n\tfxch\n\tfyl2x" : "=t"(Result) : "0"(X));
+  return Result;
+}
+#endif
