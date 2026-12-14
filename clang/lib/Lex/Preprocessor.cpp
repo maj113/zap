@@ -104,7 +104,6 @@ Preprocessor::Preprocessor(const PreprocessorOptions &PPOpts,
   InMacroArgs = false;
   ArgMacro = nullptr;
   InMacroArgPreExpansion = false;
-  NumCachedTokenLexers = 0;
   PragmasEnabled = true;
   ParsingIfOrElifDirective = false;
   PreprocessedOutput = false;
@@ -157,13 +156,24 @@ Preprocessor::Preprocessor(const PreprocessorOptions &PPOpts,
 Preprocessor::~Preprocessor() {
   assert(!isBacktrackEnabled() && "EnableBacktrack/Backtrack imbalance!");
 
-  IncludeMacroStack.clear();
-
-  // Free any cached macro expanders.
-  // This populates MacroArgCache, so all TokenLexers need to be destroyed
+  // Destroy the lexers and macro expanders still alive; their storage is in
+  // BP. This populates MacroArgCache, so all TokenLexers need to be destroyed
   // before the code below that frees up the MacroArgCache list.
-  std::fill(TokenLexerCache, TokenLexerCache + NumCachedTokenLexers, nullptr);
-  CurTokenLexer.reset();
+  for (IncludeStackInfo &Entry : IncludeMacroStack) {
+    if (Entry.TheLexer)
+      Entry.TheLexer->~Lexer();
+    if (Entry.TheTokenLexer)
+      Entry.TheTokenLexer->~TokenLexer();
+  }
+  IncludeMacroStack.clear();
+  for (Lexer *L : PendingDestroyLexers)
+    L->~Lexer();
+  if (CurLexer)
+    CurLexer->~Lexer();
+  if (CurTokenLexer)
+    CurTokenLexer->~TokenLexer();
+  for (TokenLexer *TL : IdleTokenLexers)
+    TL->~TokenLexer();
 
   // Free any cached MacroArgs.
   for (MacroArgs *ArgList = MacroArgCache; ArgList;)
@@ -581,8 +591,11 @@ void Preprocessor::Lex(Token &Result) {
   // Destroy any lexers that were deferred while we were in nested Lex calls.
   // This must happen after decrementing LexLevel but before any other
   // processing that might re-enter Lex.
-  if (LexLevel == 0 && !PendingDestroyLexers.empty())
+  if (LexLevel == 0 && !PendingDestroyLexers.empty()) {
+    for (Lexer *L : PendingDestroyLexers)
+      destroyLexer(L);
     PendingDestroyLexers.clear();
+  }
 
   if ((LexLevel == 0 || PreprocessToken) &&
       !Result.getFlag(Token::IsReinjected)) {

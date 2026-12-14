@@ -158,9 +158,10 @@ public:
   Lexer &operator=(const Lexer &) = delete;
 
   /// Create_PragmaLexer: Lexer constructor - Create a new lexer object for
-  /// _Pragma expansion.  This has a variety of magic semantics that this method
-  /// sets up.
-  static std::unique_ptr<Lexer> Create_PragmaLexer(
+  /// _Pragma expansion in the preprocessor's arena (see
+  /// Preprocessor::createLexer).  This has a variety of magic semantics that
+  /// this method sets up.
+  static Lexer *Create_PragmaLexer(
       SourceLocation SpellingLoc, SourceLocation ExpansionLocStart,
       SourceLocation ExpansionLocEnd, unsigned TokLen, Preprocessor &PP);
 
