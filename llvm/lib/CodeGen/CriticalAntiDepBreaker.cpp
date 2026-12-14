@@ -107,8 +107,7 @@ void CriticalAntiDepBreaker::Observe(MachineInstr &MI, unsigned Count,
   // this kill.
 
   // FIXME: It may be possible to remove the isKill() restriction once PR18663
-  // has been properly fixed. There can be value in processing kills as seen in
-  // the AggressiveAntiDepBreaker class.
+  // has been properly fixed.
   if (MI.isDebugInstr() || MI.isKill())
     return;
   assert(Count < InsertPosIndex && "Instruction index out of expected range!");
@@ -532,8 +531,7 @@ BreakAntiDependencies(const std::vector<SUnit> &SUnits,
     // dominated by this kill.
 
     // FIXME: It may be possible to remove the isKill() restriction once PR18663
-    // has been properly fixed. There can be value in processing kills as seen
-    // in the AggressiveAntiDepBreaker class.
+    // has been properly fixed.
     if (MI.isDebugInstr() || MI.isKill())
       continue;
 

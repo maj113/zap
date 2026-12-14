@@ -686,16 +686,9 @@ AntiDepState::AntiDepState(MachineSchedContext *C,
          "Live-ins must be accurate for anti-dependency breaking");
   assert(C->RegClassInfo &&
          "Register class info is required for anti-dependency breaking");
-  if (AntiDepMode == TargetSubtargetInfo::ANTIDEP_ALL) {
-    SmallVector<const TargetRegisterClass *, 4> CriticalPathRCs;
-    C->MF->getSubtarget().getCriticalPathRCs(CriticalPathRCs);
-    Breaker.reset(createAggressiveAntiDepBreaker(*C->MF, *C->RegClassInfo,
-                                                 CriticalPathRCs));
-  } else {
-    assert(AntiDepMode == TargetSubtargetInfo::ANTIDEP_CRITICAL &&
-           "Unexpected anti-dependency break mode");
-    Breaker.reset(createCriticalAntiDepBreaker(*C->MF, *C->RegClassInfo));
-  }
+  assert(AntiDepMode == TargetSubtargetInfo::ANTIDEP_CRITICAL &&
+         "Unexpected anti-dependency break mode");
+  Breaker.reset(createCriticalAntiDepBreaker(*C->MF, *C->RegClassInfo));
 }
 
 void AntiDepState::scanRangeBackwards(MachineBasicBlock::iterator From,

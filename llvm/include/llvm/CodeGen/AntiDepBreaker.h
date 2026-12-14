@@ -90,10 +90,6 @@ public:
   }
 };
 
-LLVM_ABI AntiDepBreaker *createAggressiveAntiDepBreaker(
-    MachineFunction &MFi, const RegisterClassInfo &RCI,
-    TargetSubtargetInfo::RegClassVector &CriticalPathRCs);
-
 LLVM_ABI AntiDepBreaker *
 createCriticalAntiDepBreaker(MachineFunction &MFi,
                              const RegisterClassInfo &RCI);
