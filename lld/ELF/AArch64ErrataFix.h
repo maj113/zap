@@ -12,7 +12,6 @@
 #include "lld/Common/LLVM.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallVector.h"
-#include <vector>
 
 namespace lld::elf {
 struct Ctx;
@@ -28,22 +27,30 @@ public:
   bool createFixes();
 
 private:
-  std::vector<Patch843419Section *>
-  patchInputSectionDescription(InputSectionDescription &isd);
+  void patchInputSectionDescription(
+      InputSectionDescription &isd,
+      llvm::SmallVectorImpl<Patch843419Section *> &patches);
 
   void insertPatches(InputSectionDescription &isd,
-                     std::vector<Patch843419Section *> &patches);
+                     ArrayRef<Patch843419Section *> patches);
 
   void init();
 
   Ctx &ctx;
-  // A cache mapping InputSections to pairs of section symbols (first) and
-  // the mapping symbols (second) defined by the InputSection sorted in order
-  // of ascending value with redundant symbols removed. These describe the
-  // ranges of code and data in an executable InputSection.
-  llvm::DenseMap<InputSection *,
-                 std::pair<Defined *, SmallVector<Defined *, 0>>>
-      sectionMap;
+  // The InputSections with a section symbol or mapping symbols, sorted by
+  // address of the InputSection object: the section symbol and the range in
+  // mapSyms of the mapping symbols, in order of ascending value with
+  // redundant symbols removed. These describe the ranges of code and data in
+  // an executable InputSection.
+  struct SectionMapping {
+    InputSection *sec;
+    Defined *sectionSym;
+    uint32_t begin, end;
+  };
+  SmallVector<SectionMapping, 0> sectionMap;
+  SmallVector<Defined *, 0> mapSyms;
+  // Section symbols created for executable sections that sectionMap lacks.
+  llvm::DenseMap<InputSection *, Defined *> unmappedSectionSyms;
 
   bool initialized = false;
 };
