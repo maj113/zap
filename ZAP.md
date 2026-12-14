@@ -36,8 +36,10 @@ libstdc++ or libc++): the base layer is written on clang's type-trait builtins (
   `--option lto_thin` is the release mode (ThinLTO, -O3 back ends; on Linux also no stack protector
   and stripped images, as the llvm-pe Linux release).
 - `.github/workflows/zap-release.yml`: a `zap-*` tag (only Main tags) builds both toolchains in the
-  release mode and publishes `zap-x86_64-windows.zip` and `zap-x86_64-linux.tar.xz`; `bin/zap-build
-  --format` must read the checkout's rules format.
+  release mode with PGO (`utils/zap/build/pgo.py`, trained on this checkout) and publishes
+  `zap-x86_64-windows.zip` and `zap-x86_64-linux.tar.xz`; `bin/zap-build --format` must read the
+  checkout's rules format. It fetches the bootstrap from the release that `toolchain.json` names
+  (`repository`, `release`; `tag` is the toolchain's directory in the cache).
 - `bin/zap-build` is a product of its own: any project builds with it. Its launcher (a script of the
   project) fetches a pinned Zap release into the project's toolchain cache and runs `zap-build
   --checkout CHECKOUT --pin PIN [OPTION]... [TARGET]...`; the project's `rules/build.txt` holds the
