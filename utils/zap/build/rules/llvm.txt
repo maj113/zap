@@ -224,7 +224,7 @@ library LLVMVectorize llvm/lib/Transforms/Vectorize/ LoopIdiomVectorize LoopVect
     VPlanUtils
     INCLUDES ${generated}/llvm/lib/Transforms/Vectorize llvm/lib/Transforms/Vectorize FLAGS
     linux:-Werror=global-constructors linux:-Wno-global-constructors DEPENDS llvm_tables
-library LLVMLinker llvm/lib/Linker/ IRMover LinkModules
+library LLVMLinker llvm/lib/Linker/ IRMover
     INCLUDES llvm/lib/Linker FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
 library LLVMInstrumentation llvm/lib/Transforms/Instrumentation/ CGProfile ControlHeightReduction
     BlockCoverageInference IndirectCallPromotion InstrProfiling InstrumentationOptions PGOForceFunctionAttrs

@@ -82,7 +82,6 @@ public:
   LLVM_ABI Error move(std::unique_ptr<Module> Src,
                       ArrayRef<GlobalValue *> ValuesToLink,
                       LazyCallback AddLazyFor);
-  Module &getModule() { return Composite; }
 
 private:
   Module &Composite;
