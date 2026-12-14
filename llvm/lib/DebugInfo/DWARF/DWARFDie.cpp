@@ -107,10 +107,6 @@ DWARFDie::getAttributeValueAsReferencedDie(const DWARFFormValue &V) const {
   return Result;
 }
 
-std::optional<uint64_t> DWARFDie::getRangesBaseAttribute() const {
-  return toSectionOffset(find({DW_AT_rnglists_base, DW_AT_GNU_ranges_base}));
-}
-
 std::optional<uint64_t> DWARFDie::getHighPC(uint64_t LowPC) const {
   uint64_t Tombstone = dwarf::computeTombstoneAddress(U->getAddressByteSize());
   if (LowPC == Tombstone)
@@ -165,30 +161,6 @@ const char *DWARFDie::getShortName() const {
     return nullptr;
 
   return dwarf::toString(findRecursively(dwarf::DW_AT_name), nullptr);
-}
-
-DWARFDie DWARFDie::getParent() const {
-  if (isValid())
-    return U->getParent(Die);
-  return DWARFDie();
-}
-
-DWARFDie DWARFDie::getSibling() const {
-  if (isValid())
-    return U->getSibling(Die);
-  return DWARFDie();
-}
-
-DWARFDie DWARFDie::getFirstChild() const {
-  if (isValid())
-    return U->getFirstChild(Die);
-  return DWARFDie();
-}
-
-DWARFDie DWARFDie::getLastChild() const {
-  if (isValid())
-    return U->getLastChild(Die);
-  return DWARFDie();
 }
 
 bool DWARFAttribute::mayHaveLocationExpr(dwarf::Attribute Attr) {

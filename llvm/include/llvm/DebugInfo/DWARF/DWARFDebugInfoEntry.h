@@ -45,22 +45,6 @@ public:
 
   uint64_t getOffset() const { return Offset; }
 
-  /// Returns index of the parent die.
-  std::optional<uint32_t> getParentIdx() const {
-    if (ParentIdx == UINT32_MAX)
-      return std::nullopt;
-
-    return ParentIdx;
-  }
-
-  /// Returns index of the sibling die.
-  std::optional<uint32_t> getSiblingIdx() const {
-    if (SiblingIdx == 0)
-      return std::nullopt;
-
-    return SiblingIdx;
-  }
-
   /// Set index of sibling.
   void setSiblingIdx(uint32_t Idx) { SiblingIdx = Idx; }
 

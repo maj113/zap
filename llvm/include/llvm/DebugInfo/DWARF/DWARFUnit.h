@@ -262,15 +262,6 @@ protected:
     return &DieArray[Index];
   }
 
-  const DWARFDebugInfoEntry *
-  getParentEntry(const DWARFDebugInfoEntry *Die) const;
-  const DWARFDebugInfoEntry *
-  getSiblingEntry(const DWARFDebugInfoEntry *Die) const;
-  const DWARFDebugInfoEntry *
-  getFirstChildEntry(const DWARFDebugInfoEntry *Die) const;
-  const DWARFDebugInfoEntry *
-  getLastChildEntry(const DWARFDebugInfoEntry *Die) const;
-
   const DWARFUnitHeader &getHeader() const { return Header; }
 
   /// Find the unit's contribution to the string offsets table and determine its
@@ -322,17 +313,6 @@ public:
   StringRef getStringSection() const { return StringSection; }
   const DWARFSection &getStringOffsetSection() const {
     return StringOffsetSection;
-  }
-
-  void setSkeletonUnit(DWARFUnit *SU) { this->SU = SU; }
-  // Returns itself if not using Split DWARF, or if the unit is a skeleton unit
-  // - otherwise returns the split full unit's corresponding skeleton, if
-  // available.
-  DWARFUnit *getLinkedUnit() { return IsDWO ? SU : this; }
-
-  void setAddrOffsetSection(const DWARFSection *AOS, uint64_t Base) {
-    AddrOffsetSection = AOS;
-    AddrOffsetSectionBase = Base;
   }
 
   std::optional<uint64_t> getAddrOffsetSectionBase() const {
@@ -418,22 +398,7 @@ public:
   }
 
 
-  /// Return the split unit this skeleton unit currently owns, or null if its
-  /// DWO context is not open.
-  DWARFUnit *getDWO() const { return DWO.get(); }
-
-  /// Release the DWO context owned by this skeleton unit, freeing the memory
-  /// held by its DWARFContext and parsed unit vector. This is safe to call once
-  /// the split-unit debug info has been fully processed; a subsequent
-  /// parseDWO() will transparently re-open it on demand.
-  void clearDWO() { DWO.reset(); }
-
   const char *getCompilationDir();
-  std::optional<uint64_t> getDWOId() {
-    extractDIEsIfNeeded(/*CUDieOnly*/ true);
-    return getHeader().getDWOId();
-  }
-  void setDWOId(uint64_t NewID) { Header.setDWOId(NewID); }
 
   /// Return a vector of address ranges resulting from a (possibly encoded)
   /// range list starting at a given offset in the appropriate ranges section.
@@ -475,11 +440,6 @@ public:
   DWARFDie getDIEAtIndex(unsigned Index) {
     return DWARFDie(this, getDebugInfoEntry(Index));
   }
-
-  DWARFDie getParent(const DWARFDebugInfoEntry *Die);
-  DWARFDie getSibling(const DWARFDebugInfoEntry *Die);
-  DWARFDie getFirstChild(const DWARFDebugInfoEntry *Die);
-  DWARFDie getLastChild(const DWARFDebugInfoEntry *Die);
 
   /// Return the DIE object for a given offset \p Offset inside the
   /// unit's DIE vector.
@@ -534,13 +494,6 @@ private:
 
   /// clearDIEs - Clear parsed DIEs to keep memory usage low.
   void clearDIEs(bool KeepCUDie);
-
-  /// parseDWO - Parses .dwo file for current compile unit. Returns true if
-  /// it was actually constructed.
-  /// The \p AlternativeLocation specifies an alternative location to get
-  /// the DWARF context for the DWO object; this is the case when it has
-  /// been moved from its original location.
-  bool parseDWO(StringRef AlternativeLocation = {});
 };
 
 inline bool isCompileUnit(const std::unique_ptr<DWARFUnit> &U) {

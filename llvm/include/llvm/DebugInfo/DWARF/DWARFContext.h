@@ -64,8 +64,6 @@ public:
     virtual Expected<const DWARFDebugLine::LineTable *>
         getLineTableForUnit(DWARFUnit *U,
                             function_ref<void(Error)> RecoverableErrHandler) = 0;
-    virtual std::shared_ptr<DWARFContext>
-        getDWOContext(StringRef AbsolutePath) = 0;
     virtual const DenseMap<uint64_t, DWARFTypeUnit *> &
     getTypeUnitMap(bool IsDWO) = 0;
     virtual bool isThreadSafe() const = 0;
@@ -149,13 +147,6 @@ public:
     return NormalUnits;
   }
 
-  /// Get units from .debug_info..dwo in the DWO context.
-  unit_iterator_range dwo_info_section_units() {
-    DWARFUnitVector &DWOUnits = State->getDWOUnits();
-    return unit_iterator_range(DWOUnits.begin(),
-                               DWOUnits.begin() + DWOUnits.getNumInfoUnits());
-  }
-
   const DWARFUnitVector &getDWOUnitsVector() {
     return State->getDWOUnits();
   }
@@ -165,11 +156,6 @@ public:
     DWARFUnitVector &DWOUnits = State->getDWOUnits();
     return unit_iterator_range(DWOUnits.begin() + DWOUnits.getNumInfoUnits(),
                                DWOUnits.end());
-  }
-
-  /// Get compile units in the DWO context.
-  compile_unit_range dwo_compile_units() {
-    return make_filter_range(dwo_info_section_units(), isCompileUnit);
   }
 
   // If you want dwo_type_units(), it'll need to be a concat iterator of a
@@ -212,21 +198,11 @@ public:
     return State->getDWOUnits()[index].get();
   }
 
-  DWARFCompileUnit *getDWOCompileUnitForHash(uint64_t Hash);
   DWARFTypeUnit *getTypeUnitForHash(uint64_t Hash, bool IsDWO);
-
-  /// Return the DWARF unit that includes an offset (relative to .debug_info).
-  DWARFUnit *getUnitForOffset(uint64_t Offset);
 
   unsigned getMaxVersion() {
     // Ensure info units have been parsed to discover MaxVersion
     info_section_units();
-    return MaxVersion;
-  }
-
-  unsigned getMaxDWOVersion() {
-    // Ensure DWO info units have been parsed to discover MaxVersion
-    dwo_info_section_units();
     return MaxVersion;
   }
 
@@ -243,10 +219,6 @@ public:
 
   /// Get a pointer to the parsed dwo abbreviations object.
   const DWARFDebugAbbrev *getDebugAbbrevDWO();
-
-  /// Get a pointer to a parsed line table corresponding to a compile unit.
-  /// Report any parsing issues as warnings on stderr.
-  const DWARFDebugLine::LineTable *getLineTableForUnit(DWARFUnit *U);
 
   /// Get a pointer to a parsed line table corresponding to a compile unit.
   /// Report any recoverable parsing problems using the handler.
@@ -294,8 +266,6 @@ public:
     return make_error<StringError>(Buffer, EC);
   }
 
-  std::shared_ptr<DWARFContext> getDWOContext(StringRef AbsolutePath);
-
   function_ref<void(Error)> getRecoverableErrorHandler() {
     return RecoverableErrorHandler;
   }
@@ -313,10 +283,6 @@ public:
          std::function<void(Error)> WarningHandler =
              WithColor::defaultWarningHandler,
          bool ThreadSafe = false);
-
-  /// Get address size from CUs.
-  /// TODO: refactor compile_units() to make this const.
-  uint8_t getCUAddrSize();
 
   Triple::ArchType getArch() const {
     return getDWARFObj().getFile()->getArch();
