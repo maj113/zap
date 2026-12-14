@@ -27,7 +27,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -562,7 +561,9 @@ public:
   StringRef &operator*() { return Current; }
 
   SplittingIterator &operator++() {
-    std::tie(Current, Next) = Next.split(Separator);
+    auto Split = Next.split(Separator);
+    Current = Split.first;
+    Next = Split.second;
     return *this;
   }
 };
