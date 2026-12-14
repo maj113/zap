@@ -94,7 +94,6 @@ public:
     OB_clang_arc_attachedcall, // "clang.arc.attachedcall"
     OB_ptrauth,                // "ptrauth"
     OB_kcfi,                   // "kcfi"
-    OB_convergencectrl,        // "convergencectrl"
     OB_deactivation_symbol,    // "deactivation-symbol"
     OB_LastBundleID = OB_deactivation_symbol
   };

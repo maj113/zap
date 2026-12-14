@@ -505,16 +505,13 @@ UnrollCostEstimator::UnrollCostEstimator(
     bool PrepareForLTO) {
   CodeMetrics Metrics;
   for (BasicBlock *BB : L->blocks())
-    Metrics.analyzeBasicBlock(BB, TTI, EphValues, PrepareForLTO, L);
+    Metrics.analyzeBasicBlock(BB, TTI, EphValues, PrepareForLTO);
   NumInlineCandidates = Metrics.NumInlineCandidates;
   NotDuplicatable = Metrics.notDuplicatable;
-  Convergence = Metrics.Convergence;
   LoopSize = Metrics.NumInsts;
   // Convergent operations make the remainder prelude unsafe by adding a
   // control-flow dependency.
-  ConvergenceAllowsRuntime =
-      Metrics.Convergence != ConvergenceKind::Uncontrolled &&
-      !getLoopConvergenceHeart(L);
+  ConvergenceAllowsRuntime = !Metrics.convergent;
 
   // Don't allow an estimate of size zero.  This would allows unrolling of loops
   // with huge iteration counts, which is a compile time problem even if it's
@@ -538,10 +535,6 @@ bool UnrollCostEstimator::canUnroll(OptimizationRemarkEmitter *ORE,
       });
   };
 
-  if (Convergence == ConvergenceKind::ExtendedLoop) {
-    ReportCannotUnroll("contains convergent operations");
-    return false;
-  }
   if (!LoopSize.isValid()) {
     ReportCannotUnroll("loop size could not be computed");
     return false;
@@ -1126,7 +1119,6 @@ tryToUnrollLoop(Loop *L, DominatorTree &DT, LoopInfo *LI, ScalarEvolution &SE,
   ULO.UnrollRemainder = UP.UnrollRemainder;
   ULO.Runtime = UP.Runtime;
   ULO.ForgetAllSCEV = ForgetAllSCEV;
-  ULO.Heart = getLoopConvergenceHeart(L);
   ULO.SCEVExpansionBudget = UP.SCEVExpansionBudget;
   ULO.RuntimeUnrollMultiExit = UP.RuntimeUnrollMultiExit;
   ULO.AddAdditionalAccumulators = UP.AddAdditionalAccumulators;

@@ -374,7 +374,7 @@ bool LoopRotate::rotateLoop(Loop *L, bool SimplifiedLatch) {
     if (Metrics.notDuplicatable) {
       return Rotated;
     }
-    if (Metrics.Convergence != ConvergenceKind::None) {
+    if (Metrics.convergent) {
       return Rotated;
     }
     if (!Metrics.NumInsts.isValid()) {

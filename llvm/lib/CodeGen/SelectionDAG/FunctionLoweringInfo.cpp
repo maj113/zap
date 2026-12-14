@@ -423,8 +423,8 @@ Register FunctionLoweringInfo::CreateRegs(const Value *V) {
 }
 
 Register FunctionLoweringInfo::InitializeRegForValue(const Value *V) {
-  // Tokens live in vregs only when used for convergence control.
-  if (V->getType()->isTokenTy() && !isa<ConvergenceControlInst>(V))
+  // Tokens never live in vregs.
+  if (V->getType()->isTokenTy())
     return 0;
   Register &R = ValueMap[V];
   assert(R == Register() && "Already initialized this value register!");

@@ -1140,15 +1140,6 @@ llvm::UnrollLoop(Loop *L, UnrollLoopOptions ULO, LoopInfo *LI,
           VMap[OrigPHI] = InVal;
           NewPHI->eraseFromParent();
         }
-
-        // Eliminate copies of the loop heart intrinsic, if any.
-        if (ULO.Heart) {
-          auto it = VMap.find(ULO.Heart);
-          assert(it != VMap.end());
-          Instruction *heartCopy = cast<Instruction>(it->second);
-          heartCopy->eraseFromParent();
-          VMap.erase(it);
-        }
       }
 
       // Remap source location atom instance. Do this now, rather than

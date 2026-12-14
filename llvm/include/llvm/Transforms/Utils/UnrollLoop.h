@@ -75,7 +75,6 @@ struct UnrollLoopOptions {
   bool AllowExpensiveTripCount;
   bool UnrollRemainder;
   bool ForgetAllSCEV;
-  const Instruction *Heart = nullptr;
   unsigned SCEVExpansionBudget;
   bool RuntimeUnrollMultiExit = false;
   bool AddAdditionalAccumulators = false;
@@ -140,7 +139,6 @@ class UnrollCostEstimator {
 
 public:
   unsigned NumInlineCandidates;
-  ConvergenceKind Convergence;
   bool ConvergenceAllowsRuntime;
 
   /// \param PrepareForLTO If true, consider calls as inline candidates and

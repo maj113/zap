@@ -1575,15 +1575,6 @@ enum NodeType {
   /// Issue a no-op relocation against a given symbol at the current location.
   RELOC_NONE,
 
-  /// The `llvm.experimental.convergence.*` intrinsics.
-  CONVERGENCECTRL_ANCHOR,
-  CONVERGENCECTRL_ENTRY,
-  CONVERGENCECTRL_LOOP,
-  /// This does not correspond to any convergence control intrinsic. It is used
-  /// to glue a convergence control token to a convergent operation in the DAG,
-  /// which is later translated to an implicit use in the MIR.
-  CONVERGENCECTRL_GLUE,
-
   /// Experimental vector histogram intrinsic
   /// Operands: Input Chain, Inc, Mask, Base, Index, Scale, ID
   /// Output: Output Chain

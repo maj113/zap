@@ -1078,8 +1078,6 @@ bool llvm::UnrollRuntimeLoopRemainder(
     ULO.AllowExpensiveTripCount = false;
     ULO.UnrollRemainder = false;
     ULO.ForgetAllSCEV = ForgetAllSCEV;
-    assert(!getLoopConvergenceHeart(L) &&
-           "A loop with a convergence heart does not allow runtime unrolling.");
     UnrollResult = UnrollLoop(remainderLoop, ULO, LI, SE, DT, AC, TTI,
                               /*ORE*/ nullptr, PreserveLCSSA);
   }
