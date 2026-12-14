@@ -7,7 +7,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "Gnu.h"
-#include "clang/Config/config.h" // for GCC_INSTALL_PREFIX
 #include "clang/Driver/CommonArgs.h"
 #include "clang/Driver/Compilation.h"
 #include "clang/Driver/Driver.h"

@@ -7,7 +7,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "Linux.h"
-#include "clang/Config/config.h"
 #include "clang/Driver/CommonArgs.h"
 #include "clang/Driver/Distro.h"
 #include "clang/Driver/Driver.h"

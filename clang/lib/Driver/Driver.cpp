@@ -14,7 +14,6 @@
 #include "ToolChains/MSVC.h"
 #include "clang/Basic/DiagnosticDriver.h"
 #include "clang/Basic/Version.h"
-#include "clang/Config/config.h"
 #include "clang/Driver/Action.h"
 #include "clang/Driver/Compilation.h"
 #include "clang/Driver/InputInfo.h"
