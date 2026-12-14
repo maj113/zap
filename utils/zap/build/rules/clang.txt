@@ -47,13 +47,9 @@ library clangAST clang/lib/AST/ APValue ASTConcept ASTConsumer ASTContext ASTDia
     TextNodeDumper Type TypeLoc TypePrinter VTableBuilder VTTBuilder
     INCLUDES ${generated}/clang/lib/AST clang/lib/AST clang/include ${generated}/clang/include FLAGS linux:-fno-common
     linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
-library clangAnalysisLifetimeSafety clang/lib/Analysis/LifetimeSafety/ Checker Facts FactsGenerator
-    LifetimeAnnotations LifetimeSafety LiveOrigins LifetimeStats Loans LoanPropagation MovedLoans Origins
-    INCLUDES clang/lib/Analysis/LifetimeSafety clang/include ${generated}/clang/include
-    FLAGS linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
 library clangAnalysis clang/lib/Analysis/ AnalysisDeclContext CFG CFGReachabilityAnalysis
-    CallGraph Consumed PostOrderCFGView ReachableCode ThreadSafety
-    ThreadSafetyCommon ThreadSafetyTIL UninitializedValues
+    PostOrderCFGView ReachableCode ThreadSafety ThreadSafetyCommon ThreadSafetyTIL UninitializedValues
+    clang/lib/Analysis/LifetimeSafety/ LifetimeAnnotations
     INCLUDES clang/lib/Analysis clang/include ${generated}/clang/include FLAGS
     linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
 library clangParse clang/lib/Parse/ ParseAST ParseCXXInlineMethods ParseDecl ParseDeclCXX ParseExpr ParseExprCXX
@@ -111,7 +107,7 @@ program clang CRT clang/tools/driver/ driver cc1_main cc1as_main ${generated}/cl
     linux:LLVMAggressiveInstCombine linux:LLVMInstCombine LLVMFrontendDriver linux:LLVMInstrumentation
     linux:LLVMTransformUtils LLVMIRPrinter linux:LLVMAnalysis linux:clangDriver LLVMWindowsDriver
     linux:clangFrontend linux:clangSerialization LLVMProfileData LLVMObject LLVMIRReader LLVMBitReader clangEdit
-    clangParse linux:LLVMMCParser clangSema linux:LLVMMC LLVMDebugInfoDWARFLowLevel clangAnalysisLifetimeSafety
+    clangParse linux:LLVMMCParser clangSema linux:LLVMMC LLVMDebugInfoDWARFLowLevel
     clangAnalysis clangAST linux:LLVMCore LLVMBinaryFormat clangLex LLVMBitstreamReader linux:clangOptions
     linux:LLVMOption linux:clangBasic linux:LLVMTargetParser linux:LLVMSupport LLVMDemangle windows:ntdll
     windows:kernel32 windows:user32 windows:gdi32 windows:winspool windows:shell32 windows:ole32 windows:oleaut32

@@ -19,7 +19,7 @@ program llvm CRT llvm/resources/ windows:windows_version_resource.rc llvm/tools/
     lldCOFF lldELF lldMachO clangBasic clangCodeGen clangDriver clangFrontend clangFrontendTool clangOptions
     clangSerialization LLVMDebugInfoPDB LLVMDebugInfoMSF LLVMWindowsManifest LLVMLTO LLVMTextAPI clangCodeGenUtils
     LLVMABI LLVMFrontendDriver LLVMIRPrinter LLVMWindowsDriver clangEdit clangParse clangSema
-    clangAnalysisLifetimeSafety clangAnalysis clangAST clangLex LLVMX86CodeGen LLVMX86AsmParser LLVMX86Desc
+    clangAnalysis clangAST clangLex LLVMX86CodeGen LLVMX86AsmParser LLVMX86Desc
     LLVMX86Info LLVMAArch64CodeGen LLVMPasses LLVMCoroutines LLVMAsmPrinter LLVMDebugInfoDWARF LLVMDebugInfoCodeView
     LLVMCFGuard LLVMSelectionDAG LLVMCodeGen LLVMTarget LLVMAArch64AsmParser LLVMAArch64Desc LLVMCodeGenTypes
     LLVMAArch64Info LLVMAArch64Utils LLVMipo LLVMBitWriter LLVMLinker LLVMInstrumentation LLVMScalarOpts
@@ -35,7 +35,7 @@ program zapjobs CRT utils/zap/jobs/ zapjobs DEFINES CLANG_BUILD_STATIC LLVM_BUIL
     clang-objects OUTPUT jobs/zapjobs LIBS lldCommon lldCOFF lldELF lldMachO clangBasic clangCodeGen clangDriver
     clangFrontend clangFrontendTool clangOptions clangSerialization LLVMDebugInfoPDB LLVMDebugInfoMSF
     LLVMWindowsManifest LLVMLTO LLVMTextAPI clangCodeGenUtils LLVMABI LLVMFrontendDriver LLVMIRPrinter
-    LLVMWindowsDriver clangEdit clangParse clangSema clangAnalysisLifetimeSafety clangAnalysis clangAST clangLex
+    LLVMWindowsDriver clangEdit clangParse clangSema clangAnalysis clangAST clangLex
     LLVMX86CodeGen LLVMX86AsmParser LLVMX86Desc LLVMX86Info LLVMAArch64CodeGen LLVMPasses LLVMCoroutines
     LLVMAsmPrinter LLVMDebugInfoDWARF LLVMDebugInfoCodeView LLVMCFGuard LLVMSelectionDAG LLVMCodeGen LLVMTarget
     LLVMAArch64AsmParser LLVMAArch64Desc LLVMCodeGenTypes LLVMAArch64Info LLVMAArch64Utils LLVMipo LLVMBitWriter

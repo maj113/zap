@@ -171,7 +171,7 @@ options windows:!selfhost:/fp:except windows:selfhost:-ftrapping-math linux:-ftr
 options windows:debuginfo:-DLLVM_PE_NO_UNWIND_TABLES=0 FILES llvm/lib/Support/CrashRecoveryContext
 precompile LLVMCodeGen llvm/CodeGen/pch.h TARGETS lldCommon LLVMSelectionDAG LLVMAsmPrinter LLVMX86CodeGen LLVMLTO
     LLVMAArch64CodeGen clangCodeGenUtils clang clang-objects
-precompile clangAST clang/AST/pch.h TARGETS clangAnalysisLifetimeSafety clangAnalysis
+precompile clangAST clang/AST/pch.h TARGETS clangAnalysis
 precompile clangSema clang/Sema/pch.h TARGETS clangParse clangSerialization clangFrontend
 precompile clangCodeGen pch.h
 options -mavx512vl FILES llvm/lib/Support/BLAKE3/blake3_avx512_x86-64_unix.S
