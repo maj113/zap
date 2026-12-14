@@ -17,7 +17,6 @@
 #include "clang/AST/AbstractBasicWriter.h"
 #include "clang/Serialization/ASTReader.h"
 #include "clang/Serialization/ASTWriter.h"
-#include "clang/Serialization/SourceLocationEncoding.h"
 
 namespace clang {
 
