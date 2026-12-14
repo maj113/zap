@@ -21,7 +21,6 @@
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/Module.h"
 #include "llvm/Support/raw_ostream.h"
-#include <deque>
 
 using namespace llvm;
 
@@ -282,19 +281,30 @@ std::optional<ConstantRange> Float2IntPass::calcRange(Instruction *I) {
 // Walk forwards down the list of seen instructions, so we visit defs before
 // uses.
 void Float2IntPass::walkForwards() {
-  std::deque<Instruction *> Worklist;
+  // Visited from the back; an instruction to reprocess later goes behind
+  // everything else: to the Deferred queue, taken in the order it was filled
+  // once Worklist is empty.
+  SmallVector<Instruction *, 16> Worklist;
   for (const auto &Pair : SeenInsts)
     if (Pair.second == unknownRange())
       Worklist.push_back(Pair.first);
+  SmallVector<Instruction *, 16> Deferred;
+  size_t DeferredHead = 0;
 
-  while (!Worklist.empty()) {
-    Instruction *I = Worklist.back();
-    Worklist.pop_back();
+  while (!Worklist.empty() || DeferredHead != Deferred.size()) {
+    Instruction *I = !Worklist.empty() ? Worklist.pop_back_val()
+                                       : Deferred[DeferredHead++];
 
     if (std::optional<ConstantRange> Range = calcRange(I))
       seen(I, *Range);
     else
-      Worklist.push_front(I); // Reprocess later.
+      Deferred.push_back(I); // Reprocess later.
+
+    // Drop the consumed front of the queue once it is the larger half.
+    if (DeferredHead >= 64 && DeferredHead * 2 >= Deferred.size()) {
+      Deferred.erase(Deferred.begin(), Deferred.begin() + DeferredHead);
+      DeferredHead = 0;
+    }
   }
 }
 
