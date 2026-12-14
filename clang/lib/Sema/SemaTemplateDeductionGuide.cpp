@@ -43,6 +43,7 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Support/Casting.h"
+#include "llvm/Support/DeferredObject.h"
 #include "llvm/Support/ErrorHandling.h"
 #include <cassert>
 #include <optional>
@@ -60,7 +61,7 @@ class ExtractTypeForDeductionGuide
   llvm::SmallVectorImpl<TypedefNameDecl *> &MaterializedTypedefs;
   ClassTemplateDecl *NestedPattern;
   const MultiLevelTemplateArgumentList *OuterInstantiationArgs;
-  std::optional<TemplateDeclInstantiator> TypedefNameInstantiator;
+  llvm::DeferredObject<TemplateDeclInstantiator> TypedefNameInstantiator;
 
 public:
   typedef TreeTransform<ExtractTypeForDeductionGuide> Base;
