@@ -434,16 +434,6 @@ public:
     return TargetStackID::Default;
   }
 
-  virtual bool isSupportedStackID(TargetStackID::Value ID) const {
-    switch (ID) {
-    default:
-      return false;
-    case TargetStackID::Default:
-    case TargetStackID::NoAlloc:
-      return true;
-    }
-  }
-
   /// Check if given function is safe for not having callee saved registers.
   /// This is used when interprocedural register allocation is enabled.
   static bool isSafeForNoCSROpt(const Function &F);

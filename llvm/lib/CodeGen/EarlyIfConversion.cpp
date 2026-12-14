@@ -95,10 +95,6 @@ public:
   /// The 'false' conditional block as determined by analyzeBranch.
   MachineBasicBlock *FBB;
 
-  /// isTriangle - When there is no 'else' block, either TBB or FBB will be
-  /// equal to Tail.
-  bool isTriangle() const { return TBB == Tail || FBB == Tail; }
-
   /// Returns the Tail predecessor for the True side.
   MachineBasicBlock *getTPred() const { return TBB == Tail ? Head : TBB; }
 

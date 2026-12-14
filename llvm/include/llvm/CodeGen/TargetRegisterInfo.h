@@ -180,13 +180,6 @@ public:
     return &RCVTLists[getRegClassInfo(RC).VTListOffset];
   }
 
-  vt_iterator legalclasstypes_end(const TargetRegisterClass &RC) const {
-    vt_iterator I = legalclasstypes_begin(RC);
-    while (*I != MVT::Other)
-      ++I;
-    return I;
-  }
-
   /// Returns the Register Class of a physical register, picking the smallest
   /// register subclass that contains this physreg.
   virtual const TargetRegisterClass *

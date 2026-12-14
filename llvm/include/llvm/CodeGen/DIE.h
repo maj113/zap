@@ -994,10 +994,6 @@ public:
   const DIE &getUnitDie() const { return Die; }
 };
 
-struct BasicDIEUnit final : DIEUnit {
-  explicit BasicDIEUnit(dwarf::Tag UnitTag) : DIEUnit(UnitTag) {}
-};
-
 //===--------------------------------------------------------------------===//
 /// DIELoc - Represents an expression location.
 //

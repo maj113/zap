@@ -750,16 +750,6 @@ public:
   const_mop_range uses() const {
     return operands_impl().drop_front(getNumExplicitDefs());
   }
-  mop_range explicit_uses() {
-    return operands_impl()
-        .take_front(getNumExplicitOperands())
-        .drop_front(getNumExplicitDefs());
-  }
-  const_mop_range explicit_uses() const {
-    return operands_impl()
-        .take_front(getNumExplicitOperands())
-        .drop_front(getNumExplicitDefs());
-  }
 
   using filtered_mop_range = iterator_range<
       filter_iterator<mop_iterator, bool (*)(const MachineOperand &)>>;
@@ -1433,10 +1423,6 @@ public:
 
   bool isCopy() const {
     return getOpcode() == TargetOpcode::COPY;
-  }
-
-  bool isCopyLaneMask() const {
-    return getOpcode() == TargetOpcode::COPY_LANEMASK;
   }
 
   bool isFullCopy() const {

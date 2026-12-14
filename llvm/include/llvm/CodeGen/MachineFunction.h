@@ -1217,7 +1217,6 @@ public:
   bool hasFakeUses() const { return HasFakeUses; }
   void setHasFakeUses(bool V) { HasFakeUses = V; }
 
-  bool isOutlined() const { return IsOutlined; }
   void setIsOutlined(bool V) { IsOutlined = V; }
 
   /// Find or create an LandingPadInfo for the specified MachineBasicBlock.

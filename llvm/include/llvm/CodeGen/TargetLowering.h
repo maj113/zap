@@ -174,9 +174,6 @@ public:
   }
   bool isMemmove() const { return Kind == MemOpKind::Memmove; }
   bool isMemcpyOrMemmove() const { return isMemcpy() || isMemmove(); }
-  bool isMemcpyOrMemmoveWithFixedDstAlign() const {
-    return isMemcpyOrMemmove() && !DstAlignCanChange;
-  }
   bool isZeroMemset() const { return Kind == MemOpKind::MemsetWithZero; }
   bool isMemcpyStrSrc() const { return Kind == MemOpKind::MemcpyStrSrc; }
   Align getSrcAlign() const {
@@ -4120,12 +4117,6 @@ public:
   /// @param IsAfterLegal true if running after legalization.
   virtual bool isDesirableToCommuteWithShift(const MachineInstr &MI,
                                              bool IsAfterLegal) const {
-    return true;
-  }
-
-  /// GlobalISel - return true if it's profitable to perform the combine:
-  /// shl ([sza]ext x), y => zext (shl x, y)
-  virtual bool isDesirableToPullExtFromShl(const MachineInstr &MI) const {
     return true;
   }
 

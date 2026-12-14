@@ -78,12 +78,6 @@ public:
     /// indirect loads. If this is not an indirect load, it's set to NoDeref.
     int32_t DerefOffset = NoDeref;
 
-    static LocalVarDef emptyValue() {
-      LocalVarDef V;
-      std::memset(&V, 0xff, sizeof(LocalVarDef));
-      return V;
-    }
-
     unsigned hashValue() const {
       uint64_t H = 0;
       std::memcpy(&H, this, sizeof(uint64_t));

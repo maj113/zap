@@ -202,9 +202,6 @@ public:
   /// getNumThroughBlocks - Return the number of through blocks.
   unsigned getNumThroughBlocks() const { return NumThroughBlocks; }
 
-  /// isThroughBlock - Return true if CurLI is live through MBB without uses.
-  bool isThroughBlock(unsigned MBB) const { return ThroughBlocks.test(MBB); }
-
   /// getThroughBlocks - Return the set of through blocks.
   const BitVector &getThroughBlocks() const { return ThroughBlocks; }
 
@@ -460,9 +457,6 @@ public:
   /// Return the interval index, starting from 1. Interval index 0 is the
   /// implicit complement interval.
   unsigned openIntv();
-
-  /// currentIntv - Return the current interval index.
-  unsigned currentIntv() const { return OpenIdx; }
 
   /// selectIntv - Select a previously opened interval index.
   void selectIntv(unsigned Idx);

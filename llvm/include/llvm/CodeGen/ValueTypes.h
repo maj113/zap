@@ -538,17 +538,6 @@ namespace llvm {
         return (intptr_t)(LLVMTy);
     }
 
-    /// A meaningless but well-behaved order, useful for constructing
-    /// containers.
-    struct compareRawBits {
-      bool operator()(EVT L, EVT R) const {
-        if (L.V.SimpleTy == R.V.SimpleTy)
-          return L.LLVMTy < R.LLVMTy;
-        else
-          return L.V.SimpleTy < R.V.SimpleTy;
-      }
-    };
-
     /// Returns an APFloat semantics tag appropriate for the value type. If this
     /// is a vector type, the element semantics are returned.
     LLVM_ABI const fltSemantics &getFltSemantics() const;
