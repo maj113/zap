@@ -636,24 +636,6 @@ def: F<"plugin-opt=save-temps">, Alias<save_temps>, HelpText<"Alias for --save-t
 def plugin_opt_eq_minus: J<"plugin-opt=-">,
   HelpText<"Specify an LLVM option for compatibility with LLVMgold.so">;
 
-// Options listed below are silently ignored for now for compatibility.
-def: Flag<["-"], "d">;
-def: Flag<["-"], "g">;
-def: F<"long-plt">;
-def: FF<"no-add-needed">;
-def: F<"no-copy-dt-needed-entries">;
-def: F<"no-ctors-in-init-array">;
-def: F<"no-keep-memory">;
-def: Separate<["--", "-"], "rpath-link">;
-def: J<"rpath-link=">;
-def: F<"secure-plt">;
-def: F<"sort-common">;
-def: F<"stats">;
-def: F<"warn-execstack">;
-def: F<"warn-once">;
-def: F<"warn-shared-textrel">;
-def: JoinedOrSeparate<["-"], "G">;
-
 // Hidden option, used by clang's -fsanitize=memtag-* option to emit an ELF note
 // to designate what kinds of memory (stack/heap) should be protected using
 // ARM's MTE on armv8.5+. This note is Android-specific and it is used only in
