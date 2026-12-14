@@ -11,9 +11,7 @@
 
 #include "Config.h"
 #include "Relocations.h"
-#include "lld/Common/CommonLinkerContext.h"
 #include "lld/Common/LLVM.h"
-#include "lld/Common/Memory.h"
 #include "llvm/ADT/CachedHashString.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/StringExtras.h"
