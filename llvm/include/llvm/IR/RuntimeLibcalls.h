@@ -252,8 +252,7 @@ private:
   LLVM_ABI static const RTLIB::Libcall ImplToLibcall[RTLIB::NumLibcallImpls];
 
   RTLIB::Libcall selectLongDoubleLibcall(RTLIB::Libcall F80,
-                                         RTLIB::Libcall F128,
-                                         RTLIB::Libcall PPCF128) const;
+                                         RTLIB::Libcall F128) const;
 
   /// Utility function for tablegenerated lookup function. Return a range of
   /// enum values that apply for the function name at \p NameOffsetEntry with

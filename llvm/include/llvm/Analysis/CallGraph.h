@@ -392,8 +392,6 @@ template <> struct GraphTraits<const CallGraphNode *> {
     return N->begin();
   }
   static ChildEdgeIteratorType child_edge_end(NodeRef N) { return N->end(); }
-
-  static NodeRef edge_dest(EdgeRef E) { return E.second; }
 };
 
 template <>

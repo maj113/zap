@@ -34,8 +34,6 @@ static LLT::FpSemantics getFpSemanticsForMVT(MVT VT) {
     return LLT::FpSemantics::S_x87DoubleExtended;
   case MVT::f128:
     return LLT::FpSemantics::S_IEEEquad;
-  case MVT::ppcf128:
-    return LLT::FpSemantics::S_PPCDoubleDouble;
   }
 }
 
@@ -89,8 +87,6 @@ void LLT::print(raw_ostream &OS) const {
     OS << "p" << getAddressSpace();
   } else if (isBFloat16()) {
     OS << "bf16";
-  } else if (isPPCF128()) {
-    OS << "ppcf128";
   } else if (isFloatIEEE()) {
     OS << "f" << getScalarSizeInBits();
   } else if (isInteger()) {

@@ -82,8 +82,7 @@ static Constant *FoldBitCast(Constant *V, Type *DestTy) {
       return ConstantByte::get(DestTy, CI->getValue());
 
     // Make sure dest type is compatible with the folded fp constant.
-    // See note below regarding the PPC_FP128 restriction.
-    if (DestTy->isFPOrFPVectorTy() && !DestTy->isPPC_FP128Ty() &&
+    if (DestTy->isFPOrFPVectorTy() &&
         DestTy->getScalarSizeInBits() == SrcTy->getScalarSizeInBits())
       return ConstantFP::get(
           DestTy,
@@ -105,8 +104,7 @@ static Constant *FoldBitCast(Constant *V, Type *DestTy) {
       return ConstantInt::get(DestTy, CB->getValue());
 
     // Make sure dest type is compatible with the folded fp constant.
-    // See note below regarding the PPC_FP128 restriction.
-    if (DestTy->isFPOrFPVectorTy() && !DestTy->isPPC_FP128Ty() &&
+    if (DestTy->isFPOrFPVectorTy() &&
         DestTy->getScalarSizeInBits() == SrcTy->getScalarSizeInBits())
       return ConstantFP::get(
           DestTy,
@@ -128,15 +126,6 @@ static Constant *FoldBitCast(Constant *V, Type *DestTy) {
     // can only be handled by Analysis/ConstantFolding.cpp).
     if (isa<VectorType>(DestTy) && !isa<VectorType>(SrcTy))
       return ConstantExpr::getBitCast(ConstantVector::get(V), DestTy);
-
-    // PPC_FP128 is really the sum of two consecutive doubles, where the first
-    // double is always stored first in memory, regardless of the target
-    // endianness. The memory layout of i128, however, depends on the target
-    // endianness, and so we can't fold this without target endianness
-    // information. This should instead be handled by
-    // Analysis/ConstantFolding.cpp
-    if (SrcTy->isPPC_FP128Ty())
-      return nullptr;
 
     // Make sure dest type is compatible with the folded integer constant.
     if (DestTy->isIntOrIntVectorTy() &&

@@ -50,8 +50,7 @@ namespace llvm {
     }
 
     /// Returns the EVT that represents a floating-point type with the given
-    /// number of bits. There are two floating-point types with 128 bits - this
-    /// returns f128 rather than ppcf128.
+    /// number of bits.
     static EVT getFloatingPointVT(unsigned BitWidth) {
       return MVT::getFloatingPointVT(BitWidth);
     }

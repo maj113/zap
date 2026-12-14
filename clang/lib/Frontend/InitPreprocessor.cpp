@@ -93,8 +93,7 @@ static void AddImplicitIncludePCH(MacroBuilder &Builder, Preprocessor &PP,
 /// specified FP model.
 template <typename T>
 static T PickFP(const llvm::fltSemantics *Sem, T IEEEHalfVal, T IEEESingleVal,
-                T IEEEDoubleVal, T X87DoubleExtendedVal, T PPCDoubleDoubleVal,
-                T IEEEQuadVal) {
+                T IEEEDoubleVal, T X87DoubleExtendedVal, T IEEEQuadVal) {
   if (Sem == (const llvm::fltSemantics*)&llvm::APFloat::IEEEhalf())
     return IEEEHalfVal;
   if (Sem == (const llvm::fltSemantics*)&llvm::APFloat::IEEEsingle())
@@ -103,8 +102,6 @@ static T PickFP(const llvm::fltSemantics *Sem, T IEEEHalfVal, T IEEESingleVal,
     return IEEEDoubleVal;
   if (Sem == (const llvm::fltSemantics*)&llvm::APFloat::x87DoubleExtended())
     return X87DoubleExtendedVal;
-  if (Sem == (const llvm::fltSemantics*)&llvm::APFloat::PPCDoubleDouble())
-    return PPCDoubleDoubleVal;
   assert(Sem == (const llvm::fltSemantics*)&llvm::APFloat::IEEEquad());
   return IEEEQuadVal;
 }
@@ -114,30 +111,25 @@ static void DefineFloatMacros(MacroBuilder &Builder, StringRef Prefix,
   const char *DenormMin, *NormMax, *Epsilon, *Max, *Min;
   NormMax = PickFP(Sem, "6.5504e+4", "3.40282347e+38",
                    "1.7976931348623157e+308", "1.18973149535723176502e+4932",
-                   "8.98846567431157953864652595394501e+307",
                    "1.18973149535723176508575932662800702e+4932");
   DenormMin = PickFP(Sem, "5.9604644775390625e-8", "1.40129846e-45",
                      "4.9406564584124654e-324", "3.64519953188247460253e-4951",
-                     "4.94065645841246544176568792868221e-324",
                      "6.47517511943802511092443895822764655e-4966");
-  int Digits = PickFP(Sem, 3, 6, 15, 18, 31, 33);
-  int DecimalDigits = PickFP(Sem, 5, 9, 17, 21, 33, 36);
+  int Digits = PickFP(Sem, 3, 6, 15, 18, 33);
+  int DecimalDigits = PickFP(Sem, 5, 9, 17, 21, 36);
   Epsilon = PickFP(Sem, "9.765625e-4", "1.19209290e-7",
                    "2.2204460492503131e-16", "1.08420217248550443401e-19",
-                   "4.94065645841246544176568792868221e-324",
                    "1.92592994438723585305597794258492732e-34");
-  int MantissaDigits = PickFP(Sem, 11, 24, 53, 64, 106, 113);
-  int Min10Exp = PickFP(Sem, -4, -37, -307, -4931, -291, -4931);
-  int Max10Exp = PickFP(Sem, 4, 38, 308, 4932, 308, 4932);
-  int MinExp = PickFP(Sem, -13, -125, -1021, -16381, -968, -16381);
-  int MaxExp = PickFP(Sem, 16, 128, 1024, 16384, 1024, 16384);
+  int MantissaDigits = PickFP(Sem, 11, 24, 53, 64, 113);
+  int Min10Exp = PickFP(Sem, -4, -37, -307, -4931, -4931);
+  int Max10Exp = PickFP(Sem, 4, 38, 308, 4932, 4932);
+  int MinExp = PickFP(Sem, -13, -125, -1021, -16381, -16381);
+  int MaxExp = PickFP(Sem, 16, 128, 1024, 16384, 16384);
   Min = PickFP(Sem, "6.103515625e-5", "1.17549435e-38", "2.2250738585072014e-308",
                "3.36210314311209350626e-4932",
-               "2.00416836000897277799610805135016e-292",
                "3.36210314311209350626267781732175260e-4932");
   Max = PickFP(Sem, "6.5504e+4", "3.40282347e+38", "1.7976931348623157e+308",
                "1.18973149535723176502e+4932",
-               "1.79769313486231580793728971405301e+308",
                "1.18973149535723176508575932662800702e+4932");
 
   SmallString<32> DefPrefix;

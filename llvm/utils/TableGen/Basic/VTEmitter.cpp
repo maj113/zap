@@ -67,7 +67,7 @@ static void vTtoGetLlvmTyString(raw_ostream &OS, const Record *VT) {
       FloatTy = "X86_FP80Ty";
       break;
     case 128:
-      FloatTy = (OutputVTName == "ppcf128") ? "PPC_FP128Ty" : "FP128Ty";
+      FloatTy = "FP128Ty";
       break;
     }
     OS << "Type::get" << FloatTy << "(Context)";

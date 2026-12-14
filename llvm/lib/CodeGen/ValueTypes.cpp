@@ -158,9 +158,6 @@ void EVT::print(raw_ostream &OS) const {
   case MVT::bf16:
     OS << "bf16";
     return;
-  case MVT::ppcf128:
-    OS << "ppcf128";
-    return;
   case MVT::isVoid:
     OS << "isVoid";
     return;
@@ -257,7 +254,6 @@ MVT MVT::getVT(Type *Ty, bool HandleUnknown){
     llvm_unreachable("Unknown target ext type!");
   }
   case Type::FP128TyID:     return MVT(MVT::f128);
-  case Type::PPC_FP128TyID: return MVT(MVT::ppcf128);
   case Type::FixedVectorTyID:
   case Type::ScalableVectorTyID: {
     VectorType *VTy = cast<VectorType>(Ty);
@@ -302,7 +298,6 @@ const fltSemantics &MVT::getFltSemantics() const {
   case MVT::f64:     return APFloat::IEEEdouble();
   case MVT::f80:     return APFloat::x87DoubleExtended();
   case MVT::f128:    return APFloat::IEEEquad();
-  case MVT::ppcf128: return APFloat::PPCDoubleDouble();
   }
 }
 

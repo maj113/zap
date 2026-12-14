@@ -265,15 +265,6 @@ bool FullDependence::isScalar(unsigned Level, bool IsSameSD) const {
   return getDVEntry(Level, IsSameSD).Scalar;
 }
 
-// inSameSDLoops - Returns true if this level is an SameSD level, i.e.,
-// performed across two separate loop nests that have the Same iteration space
-// and Depth.
-bool FullDependence::inSameSDLoops(unsigned Level) const {
-  assert(0 < Level && Level <= static_cast<unsigned>(Levels) + SameSDLevels &&
-         "Level out of range");
-  return Level > Levels;
-}
-
 //===----------------------------------------------------------------------===//
 // DependenceInfo methods
 

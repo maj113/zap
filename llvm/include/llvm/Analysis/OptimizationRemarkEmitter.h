@@ -122,10 +122,6 @@ private:
   /// Similar but use value from \p OptDiag and update hotness there.
   void computeHotness(DiagnosticInfoIROptimization &OptDiag);
 
-  /// Only allow verbose messages if we know we're filtering by hotness
-  /// (BFI is only set in this case).
-  bool shouldEmitVerbose() { return BFI != nullptr; }
-
   OptimizationRemarkEmitter(const OptimizationRemarkEmitter &) = delete;
   void operator=(const OptimizationRemarkEmitter &) = delete;
 };

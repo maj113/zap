@@ -25,13 +25,7 @@
 #include <utility>
 
 #define APFLOAT_DISPATCH_ON_SEMANTICS(METHOD_CALL)                             \
-  do {                                                                         \
-    if (usesLayout<IEEEFloat>(getSemantics()))                                 \
-      return U.IEEE.METHOD_CALL;                                               \
-    if (usesLayout<DoubleAPFloat>(getSemantics()))                             \
-      return U.Double.METHOD_CALL;                                             \
-    llvm_unreachable("Unexpected semantics");                                  \
-  } while (false)
+  return U.IEEE.METHOD_CALL
 
 namespace llvm {
 
@@ -141,7 +135,6 @@ enum lostFraction { // Example of truncated bits:
 
 namespace detail {
 class IEEEFloat;
-class DoubleAPFloat;
 } // namespace detail
 
 // This is the common type definitions shared by APFloat and its internal
@@ -165,41 +158,6 @@ public:
     S_IEEEquad,
     // TODO: Documentation is missing.
     S_x87DoubleExtended,
-    // The IBM double-double semantics. Such a number consists of a pair of
-    // IEEE 64-bit doubles (Hi, Lo), where |Hi| > |Lo|, and if normal,
-    // (double)(Hi + Lo) == Hi. The numeric value it's modeling is Hi + Lo.
-    // Therefore it has two 53-bit mantissa parts that aren't necessarily
-    // adjacent to each other, and two 11-bit exponents.
-    //
-    // Note: we need to make the value different from semBogus as otherwise
-    // an unsafe optimization may collapse both values to a single address,
-    // and we heavily rely on them having distinct addresses.
-    S_PPCDoubleDouble,
-    // These are legacy semantics for the fallback, inaccurate implementation
-    // of IBM double-double, if the accurate semPPCDoubleDouble doesn't handle
-    // the operation. It's equivalent to having an IEEE number with consecutive
-    // 106 bits of mantissa and 11 bits of exponent.
-    //
-    // It's not equivalent to IBM double-double. For example, a legit IBM
-    // double-double, 1 + epsilon:
-    //
-    // 1 + epsilon = 1 + (1 >> 1076)
-    //
-    // is not representable by a consecutive 106 bits of mantissa.
-    //
-    // Currently, these semantics are used in the following way:
-    //
-    //   semPPCDoubleDouble -> (IEEEdouble, IEEEdouble) ->
-    //   (64-bit APInt, 64-bit APInt) -> (128-bit APInt) ->
-    //   semPPCDoubleDoubleLegacy -> IEEE operations
-    //
-    // We use bitcastToAPInt() to get the bit representation (in APInt) of the
-    // underlying IEEEdouble, then use the APInt constructor to construct the
-    // legacy IEEE float.
-    //
-    // TODO: Implement all operations in semPPCDoubleDouble, and delete these
-    // semantics.
-    S_PPCDoubleDoubleLegacy,
     // 8-bit floating point number following IEEE-754 conventions with bit
     // layout S1E5M2 as described in https://arxiv.org/abs/2209.05433.
     S_Float8E5M2,
@@ -277,8 +235,6 @@ private:
   LLVM_ABI static const fltSemantics semIEEEdouble;
   LLVM_ABI static const fltSemantics semIEEEquad;
   LLVM_ABI static const fltSemantics semX87DoubleExtended;
-  LLVM_ABI static const fltSemantics semPPCDoubleDouble;
-  LLVM_ABI static const fltSemantics semPPCDoubleDoubleLegacy;
   LLVM_ABI static const fltSemantics semFloat8E5M2;
   LLVM_ABI static const fltSemantics semFloat8E5M2FNUZ;
   LLVM_ABI static const fltSemantics semFloat8E4M3;
@@ -295,7 +251,6 @@ private:
   LLVM_ABI static const fltSemantics semBogus;
 
   friend class detail::IEEEFloat;
-  friend class detail::DoubleAPFloat;
   friend class APFloat;
 
 public:
@@ -306,10 +261,6 @@ public:
   static const fltSemantics &IEEEquad() { return semIEEEquad; }
   static const fltSemantics &x87DoubleExtended() {
     return semX87DoubleExtended;
-  }
-  static const fltSemantics &PPCDoubleDouble() { return semPPCDoubleDouble; }
-  static const fltSemantics &PPCDoubleDoubleLegacy() {
-    return semPPCDoubleDoubleLegacy;
   }
   static const fltSemantics &Float8E5M2() { return semFloat8E5M2; }
   static const fltSemantics &Float8E5M2FNUZ() { return semFloat8E5M2FNUZ; }
@@ -772,7 +723,6 @@ private:
   APInt convertDoubleAPFloatToAPInt() const;
   APInt convertQuadrupleAPFloatToAPInt() const;
   APInt convertF80LongDoubleAPFloatToAPInt() const;
-  APInt convertPPCDoubleDoubleLegacyAPFloatToAPInt() const;
   APInt convertFloat8E5M2APFloatToAPInt() const;
   APInt convertFloat8E5M2FNUZAPFloatToAPInt() const;
   APInt convertFloat8E4M3APFloatToAPInt() const;
@@ -794,7 +744,6 @@ private:
   void initFromDoubleAPInt(const APInt &api);
   void initFromQuadrupleAPInt(const APInt &api);
   void initFromF80LongDoubleAPInt(const APInt &api);
-  void initFromPPCDoubleDoubleLegacyAPInt(const APInt &api);
   void initFromFloat8E5M2APInt(const APInt &api);
   void initFromFloat8E5M2FNUZAPInt(const APInt &api);
   void initFromFloat8E4M3APInt(const APInt &api);
@@ -844,116 +793,6 @@ LLVM_ABI hash_code hash_value(const IEEEFloat &Arg);
 LLVM_ABI int ilogb(const IEEEFloat &Arg);
 LLVM_ABI IEEEFloat scalbn(IEEEFloat X, int Exp, roundingMode);
 LLVM_ABI IEEEFloat frexp(const IEEEFloat &Val, int &Exp, roundingMode RM);
-
-// This mode implements more precise float in terms of two APFloats.
-// The interface and layout is designed for arbitrary underlying semantics,
-// though currently only PPCDoubleDouble semantics are supported, whose
-// corresponding underlying semantics are IEEEdouble.
-class DoubleAPFloat final {
-  // Note: this must be the first data member.
-  const fltSemantics *Semantics;
-  APFloat *Floats;
-
-  opStatus addImpl(const APFloat &a, const APFloat &aa, const APFloat &c,
-                   const APFloat &cc, roundingMode RM);
-
-  opStatus addWithSpecial(const DoubleAPFloat &LHS, const DoubleAPFloat &RHS,
-                          DoubleAPFloat &Out, roundingMode RM);
-  opStatus convertToSignExtendedInteger(MutableArrayRef<integerPart> Input,
-                                        unsigned int Width, bool IsSigned,
-                                        roundingMode RM, bool *IsExact) const;
-
-  // Convert an unsigned integer Src to a floating point number,
-  // rounding according to RM.  The sign of the floating point number is not
-  // modified.
-  opStatus convertFromUnsignedParts(const integerPart *Src,
-                                    unsigned int SrcCount, roundingMode RM);
-
-  // Handle overflow.  Sign is preserved.  We either become infinity or
-  // the largest finite number.
-  opStatus handleOverflow(roundingMode RM);
-
-public:
-  LLVM_ABI DoubleAPFloat(const fltSemantics &S);
-  LLVM_ABI DoubleAPFloat(const fltSemantics &S, uninitializedTag);
-  LLVM_ABI DoubleAPFloat(const fltSemantics &S, integerPart);
-  LLVM_ABI DoubleAPFloat(const fltSemantics &S, const APInt &I);
-  LLVM_ABI DoubleAPFloat(const fltSemantics &S, APFloat &&First,
-                         APFloat &&Second);
-  LLVM_ABI DoubleAPFloat(const DoubleAPFloat &RHS);
-  LLVM_ABI DoubleAPFloat(DoubleAPFloat &&RHS);
-  ~DoubleAPFloat();
-
-  LLVM_ABI DoubleAPFloat &operator=(const DoubleAPFloat &RHS);
-  inline DoubleAPFloat &operator=(DoubleAPFloat &&RHS);
-
-  bool needsCleanup() const { return Floats != nullptr; }
-
-  inline APFloat &getFirst();
-  inline const APFloat &getFirst() const;
-  inline APFloat &getSecond();
-  inline const APFloat &getSecond() const;
-
-  LLVM_ABI opStatus add(const DoubleAPFloat &RHS, roundingMode RM);
-  LLVM_ABI opStatus subtract(const DoubleAPFloat &RHS, roundingMode RM);
-  LLVM_ABI opStatus multiply(const DoubleAPFloat &RHS, roundingMode RM);
-  LLVM_ABI opStatus divide(const DoubleAPFloat &RHS, roundingMode RM);
-  LLVM_ABI opStatus remainder(const DoubleAPFloat &RHS);
-  LLVM_ABI opStatus mod(const DoubleAPFloat &RHS);
-  LLVM_ABI opStatus fusedMultiplyAdd(const DoubleAPFloat &Multiplicand,
-                                     const DoubleAPFloat &Addend,
-                                     roundingMode RM);
-  LLVM_ABI opStatus roundToIntegral(roundingMode RM);
-  LLVM_ABI void changeSign();
-  LLVM_ABI cmpResult compareAbsoluteValue(const DoubleAPFloat &RHS) const;
-
-  LLVM_ABI fltCategory getCategory() const;
-  LLVM_ABI bool isNegative() const;
-
-  LLVM_ABI void makeInf(bool Neg);
-  LLVM_ABI void makeZero(bool Neg);
-  LLVM_ABI void makeLargest(bool Neg);
-  LLVM_ABI void makeSmallest(bool Neg);
-  LLVM_ABI void makeSmallestNormalized(bool Neg);
-  LLVM_ABI void makeNaN(bool SNaN, bool Neg, const APInt *fill);
-
-  LLVM_ABI cmpResult compare(const DoubleAPFloat &RHS) const;
-  LLVM_ABI bool bitwiseIsEqual(const DoubleAPFloat &RHS) const;
-  LLVM_ABI APInt bitcastToAPInt() const;
-  LLVM_ABI Expected<opStatus> convertFromString(StringRef, roundingMode);
-  LLVM_ABI opStatus next(bool nextDown);
-
-  LLVM_ABI opStatus convertToInteger(MutableArrayRef<integerPart> Input,
-                                     unsigned int Width, bool IsSigned,
-                                     roundingMode RM, bool *IsExact) const;
-  LLVM_ABI opStatus convertFromAPInt(const APInt &Input, bool IsSigned,
-                                     roundingMode RM);
-  LLVM_ABI bool isDenormal() const;
-  LLVM_ABI bool isSmallest() const;
-  LLVM_ABI bool isSmallestNormalized() const;
-  LLVM_ABI bool isLargest() const;
-  LLVM_ABI bool isInteger() const;
-
-  LLVM_ABI APInt getNaNPayload() const;
-
-  LLVM_ABI void toString(SmallVectorImpl<char> &Str, unsigned FormatPrecision,
-                         unsigned FormatMaxPadding,
-                         bool TruncateZero = true) const;
-
-  LLVM_ABI LLVM_READONLY int getExactLog2Abs() const;
-
-  LLVM_ABI friend int ilogb(const DoubleAPFloat &X);
-  LLVM_ABI friend DoubleAPFloat scalbn(const DoubleAPFloat &X, int Exp,
-                                       roundingMode);
-  LLVM_ABI friend DoubleAPFloat frexp(const DoubleAPFloat &X, int &Exp,
-                                      roundingMode);
-  LLVM_ABI friend hash_code hash_value(const DoubleAPFloat &Arg);
-};
-
-LLVM_ABI hash_code hash_value(const DoubleAPFloat &Arg);
-LLVM_ABI DoubleAPFloat scalbn(const DoubleAPFloat &Arg, int Exp,
-                              roundingMode RM);
-LLVM_ABI DoubleAPFloat frexp(const DoubleAPFloat &X, int &Exp, roundingMode);
 
 } // End detail namespace
 
@@ -1057,33 +896,18 @@ struct fltSemantics {
 // detail::IEEEFloat.
 class APFloat : public APFloatBase {
   using IEEEFloat = detail::IEEEFloat;
-  using DoubleAPFloat = detail::DoubleAPFloat;
 
   static_assert(std::is_standard_layout<IEEEFloat>::value);
 
   union Storage {
     const fltSemantics *semantics;
     IEEEFloat IEEE;
-    DoubleAPFloat Double;
 
-    LLVM_ABI explicit Storage(IEEEFloat F, const fltSemantics &S);
-    explicit Storage(DoubleAPFloat F, const fltSemantics &S)
-        : Double(std::move(F)) {
-      assert(&S == &PPCDoubleDouble());
-    }
+    explicit Storage(IEEEFloat F) : IEEE(std::move(F)) {}
 
     template <typename... ArgTypes>
-    Storage(const fltSemantics &Semantics, ArgTypes &&... Args) {
-      if (usesLayout<IEEEFloat>(Semantics)) {
-        new (&IEEE) IEEEFloat(Semantics, std::forward<ArgTypes>(Args)...);
-        return;
-      }
-      if (usesLayout<DoubleAPFloat>(Semantics)) {
-        new (&Double) DoubleAPFloat(Semantics, std::forward<ArgTypes>(Args)...);
-        return;
-      }
-      llvm_unreachable("Unexpected semantics");
-    }
+    Storage(const fltSemantics &Semantics, ArgTypes &&... Args)
+        : IEEE(Semantics, std::forward<ArgTypes>(Args)...) {}
 
     LLVM_ABI ~Storage();
     LLVM_ABI Storage(const Storage &RHS);
@@ -1092,30 +916,9 @@ class APFloat : public APFloatBase {
     LLVM_ABI Storage &operator=(Storage &&RHS);
   } U;
 
-  template <typename T> static bool usesLayout(const fltSemantics &Semantics) {
-    static_assert(std::is_same<T, IEEEFloat>::value ||
-                  std::is_same<T, DoubleAPFloat>::value);
-    if (std::is_same<T, DoubleAPFloat>::value) {
-      return &Semantics == &PPCDoubleDouble();
-    }
-    return &Semantics != &PPCDoubleDouble();
-  }
+  IEEEFloat &getIEEE() { return U.IEEE; }
 
-  IEEEFloat &getIEEE() {
-    if (usesLayout<IEEEFloat>(*U.semantics))
-      return U.IEEE;
-    if (usesLayout<DoubleAPFloat>(*U.semantics))
-      return U.Double.getFirst().U.IEEE;
-    llvm_unreachable("Unexpected semantics");
-  }
-
-  const IEEEFloat &getIEEE() const {
-    if (usesLayout<IEEEFloat>(*U.semantics))
-      return U.IEEE;
-    if (usesLayout<DoubleAPFloat>(*U.semantics))
-      return U.Double.getFirst().U.IEEE;
-    llvm_unreachable("Unexpected semantics");
-  }
+  const IEEEFloat &getIEEE() const { return U.IEEE; }
 
   void makeZero(bool Neg) { APFLOAT_DISPATCH_ON_SEMANTICS(makeZero(Neg)); }
 
@@ -1137,9 +940,7 @@ class APFloat : public APFloatBase {
     APFLOAT_DISPATCH_ON_SEMANTICS(makeSmallestNormalized(Neg));
   }
 
-  explicit APFloat(IEEEFloat F, const fltSemantics &S) : U(std::move(F), S) {}
-  explicit APFloat(DoubleAPFloat F, const fltSemantics &S)
-      : U(std::move(F), S) {}
+  explicit APFloat(IEEEFloat F) : U(std::move(F)) {}
 
 public:
   APFloat(const fltSemantics &Semantics) : U(Semantics) {}
@@ -1152,8 +953,8 @@ public:
   APFloat(const fltSemantics &Semantics, uninitializedTag)
       : U(Semantics, uninitialized) {}
   APFloat(const fltSemantics &Semantics, const APInt &I) : U(Semantics, I) {}
-  explicit APFloat(double d) : U(IEEEFloat(d), IEEEdouble()) {}
-  explicit APFloat(float f) : U(IEEEFloat(f), IEEEsingle()) {}
+  explicit APFloat(double d) : U(IEEEFloat(d)) {}
+  explicit APFloat(float f) : U(IEEEFloat(f)) {}
   APFloat(const APFloat &RHS) = default;
   APFloat(APFloat &&RHS) = default;
 
@@ -1269,56 +1070,32 @@ public:
   opStatus add(const APFloat &RHS, roundingMode RM) {
     assert(&getSemantics() == &RHS.getSemantics() &&
            "Should only call on two APFloats with the same semantics");
-    if (usesLayout<IEEEFloat>(getSemantics()))
-      return U.IEEE.add(RHS.U.IEEE, RM);
-    if (usesLayout<DoubleAPFloat>(getSemantics()))
-      return U.Double.add(RHS.U.Double, RM);
-    llvm_unreachable("Unexpected semantics");
+    return U.IEEE.add(RHS.U.IEEE, RM);
   }
   opStatus subtract(const APFloat &RHS, roundingMode RM) {
     assert(&getSemantics() == &RHS.getSemantics() &&
            "Should only call on two APFloats with the same semantics");
-    if (usesLayout<IEEEFloat>(getSemantics()))
-      return U.IEEE.subtract(RHS.U.IEEE, RM);
-    if (usesLayout<DoubleAPFloat>(getSemantics()))
-      return U.Double.subtract(RHS.U.Double, RM);
-    llvm_unreachable("Unexpected semantics");
+    return U.IEEE.subtract(RHS.U.IEEE, RM);
   }
   opStatus multiply(const APFloat &RHS, roundingMode RM) {
     assert(&getSemantics() == &RHS.getSemantics() &&
            "Should only call on two APFloats with the same semantics");
-    if (usesLayout<IEEEFloat>(getSemantics()))
-      return U.IEEE.multiply(RHS.U.IEEE, RM);
-    if (usesLayout<DoubleAPFloat>(getSemantics()))
-      return U.Double.multiply(RHS.U.Double, RM);
-    llvm_unreachable("Unexpected semantics");
+    return U.IEEE.multiply(RHS.U.IEEE, RM);
   }
   opStatus divide(const APFloat &RHS, roundingMode RM) {
     assert(&getSemantics() == &RHS.getSemantics() &&
            "Should only call on two APFloats with the same semantics");
-    if (usesLayout<IEEEFloat>(getSemantics()))
-      return U.IEEE.divide(RHS.U.IEEE, RM);
-    if (usesLayout<DoubleAPFloat>(getSemantics()))
-      return U.Double.divide(RHS.U.Double, RM);
-    llvm_unreachable("Unexpected semantics");
+    return U.IEEE.divide(RHS.U.IEEE, RM);
   }
   opStatus remainder(const APFloat &RHS) {
     assert(&getSemantics() == &RHS.getSemantics() &&
            "Should only call on two APFloats with the same semantics");
-    if (usesLayout<IEEEFloat>(getSemantics()))
-      return U.IEEE.remainder(RHS.U.IEEE);
-    if (usesLayout<DoubleAPFloat>(getSemantics()))
-      return U.Double.remainder(RHS.U.Double);
-    llvm_unreachable("Unexpected semantics");
+    return U.IEEE.remainder(RHS.U.IEEE);
   }
   opStatus mod(const APFloat &RHS) {
     assert(&getSemantics() == &RHS.getSemantics() &&
            "Should only call on two APFloats with the same semantics");
-    if (usesLayout<IEEEFloat>(getSemantics()))
-      return U.IEEE.mod(RHS.U.IEEE);
-    if (usesLayout<DoubleAPFloat>(getSemantics()))
-      return U.Double.mod(RHS.U.Double);
-    llvm_unreachable("Unexpected semantics");
+    return U.IEEE.mod(RHS.U.IEEE);
   }
   opStatus fusedMultiplyAdd(const APFloat &Multiplicand, const APFloat &Addend,
                             roundingMode RM) {
@@ -1326,12 +1103,7 @@ public:
            "Should only call on APFloats with the same semantics");
     assert(&getSemantics() == &Addend.getSemantics() &&
            "Should only call on APFloats with the same semantics");
-    if (usesLayout<IEEEFloat>(getSemantics()))
-      return U.IEEE.fusedMultiplyAdd(Multiplicand.U.IEEE, Addend.U.IEEE, RM);
-    if (usesLayout<DoubleAPFloat>(getSemantics()))
-      return U.Double.fusedMultiplyAdd(Multiplicand.U.Double, Addend.U.Double,
-                                       RM);
-    llvm_unreachable("Unexpected semantics");
+    return U.IEEE.fusedMultiplyAdd(Multiplicand.U.IEEE, Addend.U.IEEE, RM);
   }
   opStatus roundToIntegral(roundingMode RM) {
     APFLOAT_DISPATCH_ON_SEMANTICS(roundToIntegral(RM));
@@ -1501,11 +1273,7 @@ public:
   cmpResult compare(const APFloat &RHS) const {
     assert(&getSemantics() == &RHS.getSemantics() &&
            "Should only compare APFloats with the same semantics");
-    if (usesLayout<IEEEFloat>(getSemantics()))
-      return U.IEEE.compare(RHS.U.IEEE);
-    if (usesLayout<DoubleAPFloat>(getSemantics()))
-      return U.Double.compare(RHS.U.Double);
-    llvm_unreachable("Unexpected semantics");
+    return U.IEEE.compare(RHS.U.IEEE);
   }
 
   // Compares the absolute value of this APFloat with another.  Both operands
@@ -1513,21 +1281,13 @@ public:
   cmpResult compareAbsoluteValue(const APFloat &RHS) const {
     assert(&getSemantics() == &RHS.getSemantics() &&
            "Should only compare APFloats with the same semantics");
-    if (usesLayout<IEEEFloat>(getSemantics()))
-      return U.IEEE.compareAbsoluteValue(RHS.U.IEEE);
-    if (usesLayout<DoubleAPFloat>(getSemantics()))
-      return U.Double.compareAbsoluteValue(RHS.U.Double);
-    llvm_unreachable("Unexpected semantics");
+    return U.IEEE.compareAbsoluteValue(RHS.U.IEEE);
   }
 
   bool bitwiseIsEqual(const APFloat &RHS) const {
     if (&getSemantics() != &RHS.getSemantics())
       return false;
-    if (usesLayout<IEEEFloat>(getSemantics()))
-      return U.IEEE.bitwiseIsEqual(RHS.U.IEEE);
-    if (usesLayout<DoubleAPFloat>(getSemantics()))
-      return U.Double.bitwiseIsEqual(RHS.U.Double);
-    llvm_unreachable("Unexpected semantics");
+    return U.IEEE.bitwiseIsEqual(RHS.U.IEEE);
   }
 
   /// We don't rely on operator== working on double values, as
@@ -1652,7 +1412,6 @@ public:
   friend APFloat scalbn(APFloat X, int Exp, roundingMode RM);
   friend APFloat frexp(const APFloat &X, int &Exp, roundingMode RM);
   friend IEEEFloat;
-  friend DoubleAPFloat;
 };
 
 static_assert(sizeof(APFloat) == sizeof(detail::IEEEFloat),
@@ -1674,20 +1433,12 @@ LLVM_ABI hash_code hash_value(const APFloat &Arg);
 ///   Inf -> \c IEK_Inf
 ///
 inline int ilogb(const APFloat &Arg) {
-  if (APFloat::usesLayout<detail::IEEEFloat>(Arg.getSemantics()))
-    return ilogb(Arg.U.IEEE);
-  if (APFloat::usesLayout<detail::DoubleAPFloat>(Arg.getSemantics()))
-    return ilogb(Arg.U.Double);
-  llvm_unreachable("Unexpected semantics");
+  return ilogb(Arg.U.IEEE);
 }
 
 /// Returns: X * 2^Exp for integral exponents.
 inline APFloat scalbn(APFloat X, int Exp, APFloat::roundingMode RM) {
-  if (APFloat::usesLayout<detail::IEEEFloat>(X.getSemantics()))
-    return APFloat(scalbn(X.U.IEEE, Exp, RM), X.getSemantics());
-  if (APFloat::usesLayout<detail::DoubleAPFloat>(X.getSemantics()))
-    return APFloat(scalbn(X.U.Double, Exp, RM), X.getSemantics());
-  llvm_unreachable("Unexpected semantics");
+  return APFloat(scalbn(X.U.IEEE, Exp, RM));
 }
 
 /// Equivalent of C standard library function.
@@ -1695,11 +1446,7 @@ inline APFloat scalbn(APFloat X, int Exp, APFloat::roundingMode RM) {
 /// While the C standard says Exp is an unspecified value for infinity and nan,
 /// this returns INT_MAX for infinities, and INT_MIN for NaNs.
 inline APFloat frexp(const APFloat &X, int &Exp, APFloat::roundingMode RM) {
-  if (APFloat::usesLayout<detail::IEEEFloat>(X.getSemantics()))
-    return APFloat(frexp(X.U.IEEE, Exp, RM), X.getSemantics());
-  if (APFloat::usesLayout<detail::DoubleAPFloat>(X.getSemantics()))
-    return APFloat(frexp(X.U.Double, Exp, RM), X.getSemantics());
-  llvm_unreachable("Unexpected semantics");
+  return APFloat(frexp(X.U.IEEE, Exp, RM));
 }
 /// Returns the absolute value of the argument.
 inline APFloat abs(APFloat X) {
@@ -1809,29 +1556,6 @@ inline raw_ostream &operator<<(raw_ostream &OS, const APFloat &V) {
   V.print(OS);
   return OS;
 }
-
-// We want the following functions to be available in the header for inlining.
-// We cannot define them inline in the class definition of `DoubleAPFloat`
-// because doing so would instantiate `std::unique_ptr<APFloat[]>` before
-// `APFloat` is defined, and that would be undefined behavior.
-namespace detail {
-
-DoubleAPFloat &DoubleAPFloat::operator=(DoubleAPFloat &&RHS) {
-  if (this != &RHS) {
-    this->~DoubleAPFloat();
-    new (this) DoubleAPFloat(std::move(RHS));
-  }
-  return *this;
-}
-
-APFloat &DoubleAPFloat::getFirst() { return Floats[0]; }
-const APFloat &DoubleAPFloat::getFirst() const { return Floats[0]; }
-APFloat &DoubleAPFloat::getSecond() { return Floats[1]; }
-const APFloat &DoubleAPFloat::getSecond() const { return Floats[1]; }
-
-inline DoubleAPFloat::~DoubleAPFloat() { delete[] Floats; }
-
-} // namespace detail
 
 } // namespace llvm
 

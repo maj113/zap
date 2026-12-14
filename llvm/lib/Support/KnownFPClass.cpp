@@ -956,15 +956,11 @@ KnownFPClass KnownFPClass::exp(const KnownFPClass &KnownSrc) {
   return Known;
 }
 
-KnownFPClass KnownFPClass::log(const KnownFPClass &KnownSrc_, DenormalMode Mode,
-                               bool IsMultiUnitFPType) {
+KnownFPClass KnownFPClass::log(const KnownFPClass &KnownSrc_,
+                               DenormalMode Mode) {
   KnownFPClass KnownSrc = applyInputDenormalMode(KnownSrc_, Mode);
   KnownFPClass Known;
-
-  // PPCDoubleDouble can represent the exact value of 1.0 + subnormal, and
-  // log(1.0 + subnormal) = subnormal.
-  if (!IsMultiUnitFPType)
-    Known.knownNot(fcNegZero | fcSubnormal);
+  Known.knownNot(fcNegZero | fcSubnormal);
 
   Known.propagateNonSNaN(KnownSrc);
 
@@ -977,7 +973,6 @@ KnownFPClass KnownFPClass::log(const KnownFPClass &KnownSrc_, DenormalMode Mode,
   if (KnownSrc.isKnownNever(fcZero))
     Known.knownNot(fcNegInf);
 
-  // This only matters for PPCDoubleDouble.
   return applyOutputDenormalMode(Known, Mode);
 }
 
@@ -1212,7 +1207,6 @@ static KnownFPClass fpconvert(const KnownFPClass &KnownSrc_,
   };
 
   // Return unknown for types we have not validated.
-  // TODO: Add support for lossless casts to PPCDoubleDouble.
   if (!IsSupported(SrcType) || !IsSupported(DstType))
     return Known;
 
@@ -1311,11 +1305,6 @@ KnownFPClass KnownFPClass::fpext(const KnownFPClass &KnownSrc,
                                  const fltSemantics &DstTy,
                                  const fltSemantics &SrcTy,
                                  DenormalMode DstMode, DenormalMode SrcMode) {
-  // Note that fpext may round for some bizarre type combinations.
-  // Such as ieee_binary256 = fpext(PPCDoubleDouble) if we add support for
-  // ieee_binary256 in the future. PPCDoubleDouble can represent values such as
-  // DBL_MAX + DBL_TRUE_MIN which would normally require 2098 bits of precision
-  // to represent.
   return fpconvert(KnownSrc, DstTy, SrcTy,
                    getConvertDenormalMode(DstMode, SrcMode));
 }
@@ -1330,7 +1319,6 @@ KnownFPClass KnownFPClass::fptrunc(const KnownFPClass &KnownSrc,
 }
 
 KnownFPClass KnownFPClass::roundToIntegral(const KnownFPClass &KnownSrc,
-                                           bool MayBeMultiUnitFPType,
                                            DenormalMode Mode) {
   KnownFPClass Known;
 
@@ -1339,13 +1327,11 @@ KnownFPClass KnownFPClass::roundToIntegral(const KnownFPClass &KnownSrc,
 
   Known.propagateNonNaN(KnownSrc);
 
-  // Pass through infinities, except PPC_FP128 is a special case for intrinsics.
-  if (!MayBeMultiUnitFPType) {
-    if (KnownSrc.isKnownNeverPosInfinity())
-      Known.knownNot(fcPosInf);
-    if (KnownSrc.isKnownNeverNegInfinity())
-      Known.knownNot(fcNegInf);
-  }
+  // Pass through infinities.
+  if (KnownSrc.isKnownNeverPosInfinity())
+    Known.knownNot(fcPosInf);
+  if (KnownSrc.isKnownNeverNegInfinity())
+    Known.knownNot(fcNegInf);
 
   if (KnownSrc.isKnownNever(fcPosNormal | fcPosSubnormal))
     Known.knownNot(fcPosNormal);
@@ -1362,41 +1348,6 @@ KnownFPClass KnownFPClass::roundToIntegral(const KnownFPClass &KnownSrc,
       (KnownSrc.isKnownNever(fcNegSubnormal) ||
        !Mode.inputsMayBePositiveZero()))
     Known.knownNot(fcPosZero);
-
-  return Known;
-}
-
-KnownFPClass KnownFPClass::trunc(const KnownFPClass &KnownSrc,
-                                 DenormalMode Mode) {
-  KnownFPClass Known = roundToIntegral(KnownSrc,
-                                       /*MayBeMultiUnitFPType=*/true, Mode);
-
-  if (KnownSrc.isKnownNeverPosInfinity())
-    Known.knownNot(fcPosInf);
-  if (KnownSrc.isKnownNeverNegInfinity())
-    Known.knownNot(fcNegInf);
-
-  return Known;
-}
-
-KnownFPClass KnownFPClass::floor(const KnownFPClass &KnownSrc,
-                                 bool IsMultiUnitFPType, DenormalMode Mode) {
-  KnownFPClass Known = roundToIntegral(KnownSrc, IsMultiUnitFPType, Mode);
-
-  // Applicable for multi-unit floating point types.
-  if (KnownSrc.isKnownNeverPosInfinity())
-    Known.knownNot(fcPosInf);
-
-  return Known;
-}
-
-KnownFPClass KnownFPClass::ceil(const KnownFPClass &KnownSrc,
-                                bool IsMultiUnitFPType, DenormalMode Mode) {
-  KnownFPClass Known = roundToIntegral(KnownSrc, IsMultiUnitFPType, Mode);
-
-  // Applicable for multi-unit floating point types.
-  if (KnownSrc.isKnownNeverNegInfinity())
-    Known.knownNot(fcNegInf);
 
   return Known;
 }
@@ -1457,13 +1408,10 @@ KnownFPClass KnownFPClass::ldexp(const KnownFPClass &KnownSrc_,
   else if (KnownSrc.cannotBeOrderedGreaterThanZero())
     Known.knownNot(OrderedGreaterThanZeroMask);
 
-  // TODO: determine when it is safe to rule out subnormal for ppcf128.
-  if (&Flt != &APFloat::PPCDoubleDouble()) {
-    unsigned Precision = APFloat::semanticsPrecision(Flt);
-    const int MantissaBits = Precision - 1;
-    if (ConstantRangeExpMin.sge(MantissaBits))
-      Known.knownNot(fcSubnormal);
-  }
+  unsigned Precision = APFloat::semanticsPrecision(Flt);
+  const int MantissaBits = Precision - 1;
+  if (ConstantRangeExpMin.sge(MantissaBits))
+    Known.knownNot(fcSubnormal);
 
   if (ConstantRangeExpMax.isNonPositive()) {
     // If we know the power is <= 0, can't introduce inf

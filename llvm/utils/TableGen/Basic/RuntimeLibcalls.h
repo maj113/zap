@@ -103,7 +103,6 @@ class RuntimeLibcallImpl {
   const RuntimeLibcall *Provides = nullptr;
   const RuntimeLibcall *ProvidesF80 = nullptr;
   const RuntimeLibcall *ProvidesF128 = nullptr;
-  const RuntimeLibcall *ProvidesPPCF128 = nullptr;
   const size_t EnumVal;
 
 public:
@@ -118,8 +117,6 @@ public:
     if (Def->isSubClassOf("LongDoubleLibcallImpl")) {
       ProvidesF80 = ProvideMap.lookup(Def->getValueAsDef("ProvidesF80"));
       ProvidesF128 = ProvideMap.lookup(Def->getValueAsDef("ProvidesF128"));
-      ProvidesPPCF128 =
-          ProvideMap.lookup(Def->getValueAsDef("ProvidesPPCF128"));
     }
   }
 
@@ -137,7 +134,6 @@ public:
 
   const RuntimeLibcall *getProvidesF80() const { return ProvidesF80; }
   const RuntimeLibcall *getProvidesF128() const { return ProvidesF128; }
-  const RuntimeLibcall *getProvidesPPCF128() const { return ProvidesPPCF128; }
 
   StringRef getLibcallFuncName() const {
     return TheDef->getValueAsString("LibCallFuncName");

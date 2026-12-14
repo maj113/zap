@@ -2339,7 +2339,6 @@ static Constant *constantFoldCanonicalize(const Type *Ty, const APFloat &Src,
                                           const Function *CtxF = nullptr) {
   // Zero, positive and negative, is always OK to fold.
   if (Src.isZero()) {
-    // Get a fresh 0, since ppc_fp128 does have non-canonical zeros.
     return ConstantFP::get(
         Ty->getContext(),
         APFloat::getZero(Src.getSemantics(), Src.isNegative()));

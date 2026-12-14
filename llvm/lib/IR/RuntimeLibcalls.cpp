@@ -78,14 +78,12 @@ RuntimeLibcallsInfo::RuntimeLibcallsInfo(const Module &M, StringRef ABIName,
                           VecLib) {}
 
 RTLIB::Libcall RuntimeLibcallsInfo::selectLongDoubleLibcall(
-    RTLIB::Libcall F80, RTLIB::Libcall F128, RTLIB::Libcall PPCF128) const {
+    RTLIB::Libcall F80, RTLIB::Libcall F128) const {
   switch (LongDoubleFmt) {
   case LongDoubleFormat::X87DoubleExtended:
     return F80;
   case LongDoubleFormat::IEEEquad:
     return F128;
-  case LongDoubleFormat::PPCDoubleDouble:
-    return PPCF128;
   case LongDoubleFormat::IEEEsingle:
   case LongDoubleFormat::IEEEdouble:
     // These long double formats aren't properly handled, but we also don't emit
@@ -195,8 +193,6 @@ static Type *getLongDoubleType(LLVMContext &Ctx, LongDoubleFormat Format) {
     return Type::getX86_FP80Ty(Ctx);
   case LongDoubleFormat::IEEEquad:
     return Type::getFP128Ty(Ctx);
-  case LongDoubleFormat::PPCDoubleDouble:
-    return Type::getPPC_FP128Ty(Ctx);
   }
 
   llvm_unreachable("unhandled long double format");
@@ -266,8 +262,6 @@ static Type *convertToIRType(FuncArgTypeID ID, LLVMContext &Ctx,
     return Type::getX86_FP80Ty(Ctx);
   case FP128:
     return Type::getFP128Ty(Ctx);
-  case PPCFP128:
-    return Type::getPPC_FP128Ty(Ctx);
   case Ptr:
     return PointerType::get(Ctx, 0);
   case AllocaPtr:
