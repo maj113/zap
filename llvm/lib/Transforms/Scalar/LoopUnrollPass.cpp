@@ -79,9 +79,8 @@ TargetTransformInfo::UnrollingPreferences llvm::gatherUnrollingPreferences(
     Loop *L, ScalarEvolution &SE, const TargetTransformInfo &TTI,
     BlockFrequencyInfo *BFI, ProfileSummaryInfo *PSI,
     OptimizationRemarkEmitter &ORE, int OptLevel,
-    std::optional<unsigned> UserThreshold, std::optional<bool> UserAllowPartial,
-    std::optional<bool> UserRuntime, std::optional<bool> UserUpperBound,
-    std::optional<unsigned> UserFullUnrollMaxCount) {
+    std::optional<bool> UserAllowPartial, std::optional<bool> UserRuntime,
+    std::optional<bool> UserUpperBound) {
   const ScalarOptions &Opts = getScalarOptions(*L);
   TargetTransformInfo::UnrollingPreferences UP;
 
@@ -127,18 +126,12 @@ TargetTransformInfo::UnrollingPreferences llvm::gatherUnrollingPreferences(
   }
 
   // Apply user values provided by argument
-  if (UserThreshold) {
-    UP.Threshold = *UserThreshold;
-    UP.PartialThreshold = *UserThreshold;
-  }
   if (UserAllowPartial)
     UP.Partial = *UserAllowPartial;
   if (UserRuntime)
     UP.Runtime = *UserRuntime;
   if (UserUpperBound)
     UP.UpperBound = *UserUpperBound;
-  if (UserFullUnrollMaxCount)
-    UP.FullUnrollMaxCount = *UserFullUnrollMaxCount;
 
   return UP;
 }
@@ -931,13 +924,11 @@ tryToUnrollLoop(Loop *L, DominatorTree &DT, LoopInfo *LI, ScalarEvolution &SE,
                 OptimizationRemarkEmitter &ORE, BlockFrequencyInfo *BFI,
                 ProfileSummaryInfo *PSI, bool PreserveLCSSA, int OptLevel,
                 bool OnlyFullUnroll, bool OnlyWhenForced, bool ForgetAllSCEV,
-                bool PrepareForLTO, std::optional<unsigned> ProvidedThreshold,
-                std::optional<bool> ProvidedAllowPartial,
+                bool PrepareForLTO, std::optional<bool> ProvidedAllowPartial,
                 std::optional<bool> ProvidedRuntime,
                 std::optional<bool> ProvidedUpperBound,
                 std::optional<bool> ProvidedAllowPeeling,
                 std::optional<bool> ProvidedAllowProfileBasedPeeling,
-                std::optional<unsigned> ProvidedFullUnrollMaxCount,
                 AAResults *AA = nullptr) {
 
   TransformationMode TM = hasUnrollTransformation(L);
@@ -983,9 +974,8 @@ tryToUnrollLoop(Loop *L, DominatorTree &DT, LoopInfo *LI, ScalarEvolution &SE,
 
   bool OptForSize = L->getHeader()->getParent()->hasOptSize();
   TargetTransformInfo::UnrollingPreferences UP = gatherUnrollingPreferences(
-      L, SE, TTI, BFI, PSI, ORE, OptLevel, ProvidedThreshold,
-      ProvidedAllowPartial, ProvidedRuntime, ProvidedUpperBound,
-      ProvidedFullUnrollMaxCount);
+      L, SE, TTI, BFI, PSI, ORE, OptLevel, ProvidedAllowPartial,
+      ProvidedRuntime, ProvidedUpperBound);
   TargetTransformInfo::PeelingPreferences PP = gatherPeelingPreferences(
       L, SE, TTI, ProvidedAllowPeeling, ProvidedAllowProfileBasedPeeling, true);
 
@@ -1224,11 +1214,9 @@ PreservedAnalyses LoopFullUnrollPass::run(Loop &L, LoopAnalysisManager &AM,
                       /*BFI*/ nullptr, /*PSI*/ nullptr,
                       /*PreserveLCSSA*/ true, OptLevel, /*OnlyFullUnroll*/ true,
                       OnlyWhenForced, ForgetSCEV, PrepareForLTO,
-                      /*Threshold*/ std::nullopt, /*AllowPartial*/ false,
-                      /*Runtime*/ false, /*UpperBound*/ false,
-                      /*AllowPeeling*/ true,
-                      /*AllowProfileBasedPeeling*/ false,
-                      /*FullUnrollMaxCount*/ std::nullopt) !=
+                      /*AllowPartial*/ false, /*Runtime*/ false,
+                      /*UpperBound*/ false, /*AllowPeeling*/ true,
+                      /*AllowProfileBasedPeeling*/ false) !=
       LoopUnrollResult::Unmodified;
   if (!Changed)
     return PreservedAnalyses::all();
@@ -1368,11 +1356,9 @@ PreservedAnalyses LoopUnrollPass::run(Function &F,
                         /*PreserveLCSSA*/ true, UnrollOpts.OptLevel,
                         /*OnlyFullUnroll*/ false, UnrollOpts.OnlyWhenForced,
                         UnrollOpts.ForgetSCEV, /*PrepareForLTO*/ false,
-                        /*Threshold*/ std::nullopt, LocalAllowPartial,
-                        LocalAllowRuntime, /*AllowUpperBound*/ std::nullopt,
-                        LocalAllowPeeling,
-                        /*AllowProfileBasedPeeling*/ std::nullopt,
-                        /*FullUnrollMaxCount*/ std::nullopt, &AA);
+                        LocalAllowPartial, LocalAllowRuntime,
+                        /*AllowUpperBound*/ std::nullopt, LocalAllowPeeling,
+                        /*AllowProfileBasedPeeling*/ std::nullopt, &AA);
     Changed |= Result != LoopUnrollResult::Unmodified;
 
     // The parent must not be damaged by unrolling!

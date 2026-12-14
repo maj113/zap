@@ -3497,7 +3497,7 @@ class DIExpression : public MDNode {
   friend class LLVMContextImpl;
   friend class MDNode;
 
-  std::vector<uint64_t> Elements;
+  SmallVector<uint64_t, 0> Elements;
 
   DIExpression(LLVMContext &C, StorageType Storage, ArrayRef<uint64_t> Elements)
       : MDNode(C, DIExpressionKind, Storage, {}),
