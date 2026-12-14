@@ -10967,7 +10967,7 @@ static void DiagnoseBadDeduction(Sema &S, NamedDecl *Found, Decl *Templated,
       Diag << diag::ExplicitArgMismatchNameKind::Named << ParamD->getDeclName();
     else
       Diag << diag::ExplicitArgMismatchNameKind::Unnamed
-           << (getDepthAndIndex(ParamD).second + 1);
+           << (getDepthAndIndex(ParamD).Index + 1);
     if (PartialDiagnosticAt *PDiag = DeductionFailure.getSFINAEDiagnostic()) {
       SmallString<128> DiagContent;
       PDiag->second.EmitToString(S.getDiagnostics(), DiagContent);
