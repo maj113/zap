@@ -130,10 +130,11 @@ struct SectionSyms {
 };
 
 // Writes a symbol's name, demangled with --demangle, and its version suffix.
-static void writeSymbolName(Ctx &ctx, raw_ostream &os, const Symbol &sym) {
+static void writeSymbolName(Ctx &ctx, raw_ostream &os, const Symbol &sym,
+                            DemangleBuffer &buf) {
   StringRef name = sym.getName();
   if (ctx.arg.demangle)
-    os << demangle(std::string_view(name.data(), name.size()));
+    os << demangle(std::string_view(name.data(), name.size()), buf);
   else
     os << name;
   const char *suffix = sym.getVersionSuffix();
@@ -179,6 +180,7 @@ static SectionSyms getSectionSyms(Ctx &ctx, ArrayRef<Defined *> syms) {
   ret.ends.resize(n);
   parallelFor(0, ret.shards.size(), [&](size_t shard) {
     raw_svector_ostream os(ret.shards[shard]);
+    DemangleBuffer demangled;
     size_t end = std::min(n, (shard + 1) * SectionSyms::shardSize);
     for (size_t i = shard * SectionSyms::shardSize; i != end; ++i) {
       const Entry &e = ret.entries[i];
@@ -186,7 +188,7 @@ static SectionSyms getSectionSyms(Ctx &ctx, ArrayRef<Defined *> syms) {
       uint64_t lma = osec ? osec->getLMA() + e.key[1] - osec->getVA(0) : 0;
       writeHeader(ctx, os, e.key[1], lma, e.sym->getSize(), 1);
       os << indent16;
-      writeSymbolName(ctx, os, *e.sym);
+      writeSymbolName(ctx, os, *e.sym, demangled);
       os << '\n';
       ret.ends[i] = os.tell();
     }
