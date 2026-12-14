@@ -185,7 +185,7 @@ options windows:!selfhost:/fp:except windows:selfhost:-ftrapping-math linux:-ftr
 # MathFunctions.cpp: LLVM libc's math and CORE-MATH's erf, from their directories, with the floating-point exceptions
 # they raise for ConstantFolding
 options -I${source}/libc -I${source}/third-party/core-math windows:!selfhost:/fp:except windows:selfhost:-ftrapping-math
-    linux:-ftrapping-math FILES llvm/lib/Support/MathFunctions
+    linux:-ftrapping-math linux:-Wno-c++20-designator FILES llvm/lib/Support/MathFunctions
 # --option debuginfo's unwind tables (config.h's LLVM_PE_NO_UNWIND_TABLES is 1 unless defined, so the source leaves
 # the PCH, built without the definition)
 options windows:debuginfo:-DLLVM_PE_NO_UNWIND_TABLES=0 FILES llvm/lib/Support/CrashRecoveryContext

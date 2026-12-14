@@ -24,7 +24,7 @@ program lld CRT lld/tools/lld/ lld ${generated}/lld/tools/lld/ lld-driver llvm/r
     x86_tables aarch64_tables lld_tables OBJECTS LLVMSupportEntry RESOURCE -DRC_FILE_VERSION=\"0\"
     -DRC_INTERNAL_NAME=\"lld\"
     -DRC_PRODUCT_NAME=\"LLVM\" -DRC_PRODUCT_VERSION=\"0\" -DRC_VERSION_FIELD_1=24 -DRC_VERSION_FIELD_2=0
-    -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 LINK windows:/NODEFAULTLIB
+    -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 LINK windows:/NODEFAULTLIB linux:-nostdlib linux:-l:libc.so.6
     linux:-Wl,-rpath,$ORIGIN/../lib:$ORIGIN/../lib/x86_64-unknown-linux-gnu: LIBS LLVMSupport LLVMTargetParser
     lldCommon lldCOFF lldELF lldMachO LLVMDebugInfoPDB LLVMDebugInfoMSF LLVMWindowsDriver LLVMWindowsManifest
     linux:lldCommon LLVMX86CodeGen LLVMX86AsmParser LLVMX86Desc LLVMX86Info LLVMAArch64CodeGen LLVMAsmPrinter
@@ -33,6 +33,6 @@ program lld CRT lld/tools/lld/ lld ${generated}/lld/tools/lld/ lld-driver llvm/r
     LLVMipo LLVMBitWriter LLVMScalarOpts LLVMInstrumentation LLVMVectorize LLVMLinker LLVMAggressiveInstCombine
     LLVMInstCombine LLVMTransformUtils LLVMAnalysis LLVMProfileData LLVMObject LLVMMCParser LLVMMC
     LLVMDebugInfoDWARFLowLevel LLVMIRReader LLVMBitReader LLVMCore LLVMOption LLVMBitstreamReader LLVMTextAPI
-    LLVMBinaryFormat windows:ntdll linux:LLVMTargetParser linux:LLVMSupport linux:rt linux:dl linux:m LLVMDemangle
+    LLVMBinaryFormat windows:ntdll linux:LLVMTargetParser linux:LLVMSupport LLVMDemangle
     windows:kernel32 windows:user32 windows:gdi32 windows:winspool windows:shell32 windows:ole32 windows:oleaut32
     windows:uuid windows:comdlg32 windows:advapi32 instrument:clang_rt.profile
