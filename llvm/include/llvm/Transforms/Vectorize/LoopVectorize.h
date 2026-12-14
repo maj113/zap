@@ -57,10 +57,10 @@
 #ifndef LLVM_TRANSFORMS_VECTORIZE_LOOPVECTORIZE_H
 #define LLVM_TRANSFORMS_VECTORIZE_LOOPVECTORIZE_H
 
+#include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/IR/PassManager.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Transforms/Utils/ExtraPassManager.h"
-#include <functional>
 
 namespace llvm {
 
@@ -134,8 +134,9 @@ public:
   LoopInfo *LI;
   TargetTransformInfo *TTI;
   DominatorTree *DT;
-  std::function<BlockFrequencyInfo &()> GetBFI;
-  std::function<const BranchProbabilityInfo &()> GetBPI;
+  /// Valid during run(): they refer to getters local to it.
+  function_ref<BlockFrequencyInfo &()> GetBFI;
+  function_ref<const BranchProbabilityInfo &()> GetBPI;
   TargetLibraryInfo *TLI;
   DemandedBits *DB;
   AssumptionCache *AC;

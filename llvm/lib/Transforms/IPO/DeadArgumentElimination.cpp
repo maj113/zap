@@ -45,7 +45,6 @@
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include <cassert>
 #include <utility>
-#include <vector>
 
 using namespace llvm;
 
