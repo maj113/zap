@@ -25,6 +25,7 @@
 #include "llvm/IR/EHPersonalities.h"
 #include "llvm/IR/PassManager.h"
 #include "llvm/Support/Compiler.h"
+#include "llvm/Support/DeferredObject.h"
 #include <functional>
 #include <optional>
 
@@ -48,7 +49,7 @@ class raw_ostream;
 /// changes.
 class LoopSafetyInfo {
   // Used to update funclet bundle operands.
-  mutable std::optional<DenseMap<BasicBlock *, ColorVector>> BlockColors;
+  mutable DeferredObject<DenseMap<BasicBlock *, ColorVector>> BlockColors;
 
   // Cache whether (the start of) this block is guaranteed to execute if the
   // loop is entered.

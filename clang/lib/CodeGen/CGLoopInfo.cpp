@@ -17,9 +17,13 @@
 #include "llvm/IR/InstrTypes.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Metadata.h"
-#include <optional>
 using namespace clang::CodeGen;
 using namespace llvm;
+
+namespace {
+/// Whether a loop transformation was enabled, disabled or left alone.
+enum class Toggle { Unset, Off, On };
+} // namespace
 
 MDNode *clang::CodeGen::LoopInfo::createFollowupMetadata(
     const char *FollowupName, ArrayRef<llvm::Metadata *> LoopProperties) {
@@ -36,17 +40,17 @@ SmallVector<Metadata *, 4> clang::CodeGen::LoopInfo::createPipeliningMetadata(
     bool &HasUserTransforms) {
   LLVMContext &Ctx = Header->getContext();
 
-  std::optional<bool> Enabled;
+  Toggle Enabled = Toggle::Unset;
   if (Attrs.PipelineDisabled)
-    Enabled = false;
+    Enabled = Toggle::Off;
   else if (Attrs.PipelineInitiationInterval != 0)
-    Enabled = true;
+    Enabled = Toggle::On;
 
   SmallVector<Metadata *, 4> Args;
   Args.append(LoopProperties.begin(), LoopProperties.end());
 
-  if (Enabled != true) {
-    if (Enabled == false) {
+  if (Enabled != Toggle::On) {
+    if (Enabled == Toggle::Off) {
       Args.push_back(
           MDNode::get(Ctx, {MDString::get(Ctx, "llvm.loop.pipeline.disable"),
                             ConstantAsMetadata::get(ConstantInt::get(
@@ -75,16 +79,16 @@ clang::CodeGen::LoopInfo::createPartialUnrollMetadata(
     bool &HasUserTransforms) {
   LLVMContext &Ctx = Header->getContext();
 
-  std::optional<bool> Enabled;
+  Toggle Enabled = Toggle::Unset;
   if (Attrs.UnrollEnable == LoopAttributes::Disable)
-    Enabled = false;
+    Enabled = Toggle::Off;
   else if (Attrs.UnrollEnable == LoopAttributes::Full)
-    Enabled = std::nullopt;
+    Enabled = Toggle::Unset;
   else if (Attrs.UnrollEnable != LoopAttributes::Unspecified ||
            Attrs.UnrollCount != 0)
-    Enabled = true;
+    Enabled = Toggle::On;
 
-  if (Enabled != true) {
+  if (Enabled != Toggle::On) {
     // createFullUnrollMetadata will already have added llvm.loop.unroll.disable
     // if unrolling is disabled.
     return createPipeliningMetadata(Attrs, LoopProperties, HasUserTransforms);
@@ -133,16 +137,16 @@ SmallVector<Metadata *, 4> clang::CodeGen::LoopInfo::createUnrollAndJamMetadata(
     bool &HasUserTransforms) {
   LLVMContext &Ctx = Header->getContext();
 
-  std::optional<bool> Enabled;
+  Toggle Enabled = Toggle::Unset;
   if (Attrs.UnrollAndJamEnable == LoopAttributes::Disable)
-    Enabled = false;
+    Enabled = Toggle::Off;
   else if (Attrs.UnrollAndJamEnable == LoopAttributes::Enable ||
            Attrs.UnrollAndJamCount != 0)
-    Enabled = true;
+    Enabled = Toggle::On;
 
-  if (Enabled != true) {
+  if (Enabled != Toggle::On) {
     SmallVector<Metadata *, 4> NewLoopProperties;
-    if (Enabled == false) {
+    if (Enabled == Toggle::Off) {
       NewLoopProperties.append(LoopProperties.begin(), LoopProperties.end());
       NewLoopProperties.push_back(MDNode::get(
           Ctx, MDString::get(Ctx, "llvm.loop.unroll_and_jam.disable")));
@@ -182,9 +186,9 @@ SmallVector<Metadata *, 4> clang::CodeGen::LoopInfo::createUnrollAndJamMetadata(
     Args.push_back(createFollowupMetadata(
         "llvm.loop.unroll_and_jam.followup_outer", Followup));
 
-  if (UnrollAndJamInnerFollowup.has_value())
+  if (HasUnrollAndJamInnerFollowup)
     Args.push_back(createFollowupMetadata(
-        "llvm.loop.unroll_and_jam.followup_inner", *UnrollAndJamInnerFollowup));
+        "llvm.loop.unroll_and_jam.followup_inner", UnrollAndJamInnerFollowup));
 
   HasUserTransforms = true;
   return Args;
@@ -196,18 +200,18 @@ clang::CodeGen::LoopInfo::createLoopVectorizeMetadata(
     bool &HasUserTransforms) {
   LLVMContext &Ctx = Header->getContext();
 
-  std::optional<bool> Enabled;
+  Toggle Enabled = Toggle::Unset;
   if (Attrs.VectorizeEnable == LoopAttributes::Disable)
-    Enabled = false;
+    Enabled = Toggle::Off;
   else if (Attrs.VectorizeEnable != LoopAttributes::Unspecified ||
            Attrs.VectorizePredicateEnable != LoopAttributes::Unspecified ||
            Attrs.InterleaveCount != 0 || Attrs.VectorizeWidth != 0 ||
            Attrs.VectorizeScalable != LoopAttributes::Unspecified)
-    Enabled = true;
+    Enabled = Toggle::On;
 
-  if (Enabled != true) {
+  if (Enabled != Toggle::On) {
     SmallVector<Metadata *, 4> NewLoopProperties;
-    if (Enabled == false) {
+    if (Enabled == Toggle::Off) {
       NewLoopProperties.append(LoopProperties.begin(), LoopProperties.end());
       NewLoopProperties.push_back(MDNode::get(
           Ctx, {MDString::get(Ctx, "llvm.loop.vectorize.disable")}));
@@ -319,15 +323,15 @@ clang::CodeGen::LoopInfo::createLoopDistributeMetadata(
     bool &HasUserTransforms) {
   LLVMContext &Ctx = Header->getContext();
 
-  std::optional<bool> Enabled;
+  Toggle Enabled = Toggle::Unset;
   if (Attrs.DistributeEnable == LoopAttributes::Disable)
-    Enabled = false;
+    Enabled = Toggle::Off;
   if (Attrs.DistributeEnable == LoopAttributes::Enable)
-    Enabled = true;
+    Enabled = Toggle::On;
 
-  if (Enabled != true) {
+  if (Enabled != Toggle::On) {
     SmallVector<Metadata *, 4> NewLoopProperties;
-    if (Enabled == false) {
+    if (Enabled == Toggle::Off) {
       NewLoopProperties.append(LoopProperties.begin(), LoopProperties.end());
       NewLoopProperties.push_back(MDNode::get(
           Ctx, {MDString::get(Ctx, "llvm.loop.distribute.disable")}));
@@ -360,15 +364,15 @@ SmallVector<Metadata *, 4> clang::CodeGen::LoopInfo::createFullUnrollMetadata(
     bool &HasUserTransforms) {
   LLVMContext &Ctx = Header->getContext();
 
-  std::optional<bool> Enabled;
+  Toggle Enabled = Toggle::Unset;
   if (Attrs.UnrollEnable == LoopAttributes::Disable)
-    Enabled = false;
+    Enabled = Toggle::Off;
   else if (Attrs.UnrollEnable == LoopAttributes::Full)
-    Enabled = true;
+    Enabled = Toggle::On;
 
-  if (Enabled != true) {
+  if (Enabled != Toggle::On) {
     SmallVector<Metadata *, 4> NewLoopProperties;
-    if (Enabled == false) {
+    if (Enabled == Toggle::Off) {
       NewLoopProperties.append(LoopProperties.begin(), LoopProperties.end());
       NewLoopProperties.push_back(
           MDNode::get(Ctx, MDString::get(Ctx, "llvm.loop.unroll.disable")));
@@ -519,7 +523,7 @@ void clang::CodeGen::LoopInfo::finish() {
 
     // Set the inner followup metadata to process by the outer loop. Only
     // consider the first inner loop.
-    if (!Parent->UnrollAndJamInnerFollowup) {
+    if (!Parent->HasUnrollAndJamInnerFollowup) {
       // Splitting the attributes into a BeforeJam and an AfterJam part will
       // stop 'llvm.loop.isvectorized' (generated by vectorization in BeforeJam)
       // to be forwarded to the AfterJam part. We detect the situation here and
@@ -535,8 +539,10 @@ void clang::CodeGen::LoopInfo::finish() {
       bool InnerFollowupHasTransform = false;
       SmallVector<Metadata *, 4> InnerFollowup = createMetadata(
           AfterJam, BeforeLoopProperties, InnerFollowupHasTransform);
-      if (InnerFollowupHasTransform)
+      if (InnerFollowupHasTransform) {
         Parent->UnrollAndJamInnerFollowup = InnerFollowup;
+        Parent->HasUnrollAndJamInnerFollowup = true;
+      }
     }
 
     CurLoopAttr = BeforeJam;

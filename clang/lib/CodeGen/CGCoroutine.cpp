@@ -16,6 +16,7 @@
 #include "clang/AST/StmtCXX.h"
 #include "clang/AST/StmtVisitor.h"
 #include "llvm/ADT/ScopeExit.h"
+#include "llvm/Support/DeferredObject.h"
 
 using namespace clang;
 using namespace CodeGen;
@@ -661,7 +662,7 @@ struct GetReturnObjectManager {
 
   Address GroActiveFlag;
   CodeGenFunction::AutoVarEmission GroEmission;
-  std::unique_ptr<CodeGenFunction::RunCleanupsScope> GroScope;
+  llvm::DeferredObject<CodeGenFunction::RunCleanupsScope> GroScope;
 
   GetReturnObjectManager(CodeGenFunction &CGF, const CoroutineBodyStmt &S)
       : CGF(CGF), Builder(CGF.Builder), S(S), GroActiveFlag(Address::invalid()),
@@ -737,7 +738,7 @@ struct GetReturnObjectManager {
                              llvm::MDNode::get(CGF.CGM.getLLVMContext(), {}));
     }
 
-    GroScope = std::make_unique<CodeGenFunction::RunCleanupsScope>(CGF);
+    GroScope.emplace(CGF);
     // Remember the top of EHStack before emitting the cleanup.
     auto old_top = CGF.EHStack.stable_begin();
     CGF.EmitAutoVarCleanups(GroEmission);

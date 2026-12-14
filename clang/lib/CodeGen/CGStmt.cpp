@@ -32,6 +32,7 @@
 #include "llvm/IR/InlineAsm.h"
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/MDBuilder.h"
+#include "llvm/Support/DeferredObject.h"
 #include "llvm/Support/SaveAndRestore.h"
 #include <optional>
 
@@ -874,7 +875,7 @@ void CodeGenFunction::EmitDoStmt(const DoStmt &S,
 
 void CodeGenFunction::EmitForStmt(const ForStmt &S,
                                   ArrayRef<const Attr *> ForAttrs) {
-  std::optional<LexicalScope> ForScope;
+  llvm::DeferredObject<LexicalScope> ForScope;
   JumpDest LoopExit;
   if (getLangOpts().C99 || getLangOpts().CPlusPlus) {
     LoopExit = getJumpDestInCurrentScope("for.end");
@@ -1224,7 +1225,7 @@ void CodeGenFunction::EmitReturnStmt(const ReturnStmt &S) {
 
   // If we're in a swiftasynccall function, and the return expression is a
   // call to a swiftasynccall function, mark the call as the musttail call.
-  std::optional<llvm::SaveAndRestore<const CallExpr *>> SaveMustTail;
+  llvm::DeferredObject<llvm::SaveAndRestore<const CallExpr *>> SaveMustTail;
   if (RV && CurFnInfo &&
       CurFnInfo->getASTCallingConvention() == CallingConv::CC_SwiftAsync) {
     if (auto CE = dyn_cast<CallExpr>(RV)) {
@@ -1881,11 +1882,13 @@ static bool FindCaseStatementsForValue(const SwitchStmt &S,
          FoundCase;
 }
 
-static std::optional<SmallVector<uint64_t, 16>>
-getLikelihoodWeights(ArrayRef<Stmt::Likelihood> Likelihoods) {
+/// Fills \p Result with branch weights for \p Likelihoods; returns false if
+/// there is nothing to weight.
+static bool getLikelihoodWeights(ArrayRef<Stmt::Likelihood> Likelihoods,
+                                 SmallVectorImpl<uint64_t> &Result) {
   // Are there enough branches to weight them?
   if (Likelihoods.size() <= 1)
-    return std::nullopt;
+    return false;
 
   uint64_t NumUnlikely = 0;
   uint64_t NumNone = 0;
@@ -1906,7 +1909,7 @@ getLikelihoodWeights(ArrayRef<Stmt::Likelihood> Likelihoods) {
 
   // Is there a likelihood attribute used?
   if (NumUnlikely == 0 && NumLikely == 0)
-    return std::nullopt;
+    return false;
 
   // When multiple cases share the same code they can be combined during
   // optimization. In that case the weights of the branch will be the sum of
@@ -1918,7 +1921,6 @@ getLikelihoodWeights(ArrayRef<Stmt::Likelihood> Likelihoods) {
   const uint64_t None = Likely / (NumNone + 1);
   const uint64_t Unlikely = 0;
 
-  SmallVector<uint64_t, 16> Result;
   Result.reserve(Likelihoods.size());
   for (const auto LH : Likelihoods) {
     switch (LH) {
@@ -1934,7 +1936,7 @@ getLikelihoodWeights(ArrayRef<Stmt::Likelihood> Likelihoods) {
     }
   }
 
-  return Result;
+  return true;
 }
 
 void CodeGenFunction::EmitSwitchStmt(const SwitchStmt &S) {
@@ -2020,6 +2022,10 @@ void CodeGenFunction::EmitSwitchStmt(const SwitchStmt &S) {
   SwitchInsn = Builder.CreateSwitch(CondV, DefaultBlock);
   addInstToNewSourceAtom(SwitchInsn, CondV);
 
+  // This switch's case weights or likelihoods; SwitchWeights and
+  // SwitchLikelihood point here while its body is emitted.
+  SmallVector<uint64_t, 16> Weights;
+  SmallVector<Stmt::Likelihood, 16> Likelihoods;
   if (PGO->haveRegionCounts()) {
     // Walk the SwitchCase list to find how many there are.
     uint64_t DefaultCount = 0;
@@ -2031,13 +2037,13 @@ void CodeGenFunction::EmitSwitchStmt(const SwitchStmt &S) {
         DefaultCount = getProfileCount(Case);
       NumCases += 1;
     }
-    SwitchWeights = new SmallVector<uint64_t, 16>();
+    SwitchWeights = &Weights;
     SwitchWeights->reserve(NumCases);
     // The default needs to be first. We store the edge count, so we already
     // know the right weight.
     SwitchWeights->push_back(DefaultCount);
   } else if (CGM.getCodeGenOpts().OptimizationLevel) {
-    SwitchLikelihood = new SmallVector<Stmt::Likelihood, 16>();
+    SwitchLikelihood = &Likelihoods;
     // Initialize the default case.
     SwitchLikelihood->push_back(Stmt::LH_None);
   }
@@ -2116,18 +2122,15 @@ void CodeGenFunction::EmitSwitchStmt(const SwitchStmt &S) {
     if (SwitchWeights->size() > 1)
       SwitchInsn->setMetadata(llvm::LLVMContext::MD_prof,
                               createProfileWeights(*SwitchWeights));
-    delete SwitchWeights;
   } else if (SwitchLikelihood) {
     assert(SwitchLikelihood->size() == 1 + SwitchInsn->getNumCases() &&
            "switch likelihoods do not match switch cases");
-    std::optional<SmallVector<uint64_t, 16>> LHW =
-        getLikelihoodWeights(*SwitchLikelihood);
-    if (LHW) {
+    SmallVector<uint64_t, 16> LHW;
+    if (getLikelihoodWeights(*SwitchLikelihood, LHW)) {
       llvm::MDBuilder MDHelper(CGM.getLLVMContext());
       SwitchInsn->setMetadata(llvm::LLVMContext::MD_prof,
-                              createProfileWeights(*LHW));
+                              createProfileWeights(LHW));
     }
-    delete SwitchLikelihood;
   }
   SwitchInsn = SavedSwitchInsn;
   SwitchWeights = SavedSwitchWeights;

@@ -1715,7 +1715,7 @@ Sema::ConditionResult Parser::ParseCondition(StmtResult *InitStmt,
                                              bool AfterInitStmt) {
   ParenBraceBracketBalancer BalancerRAIIObj(*this);
 
-  std::optional<ExtensionRAIIObject> ExtensionGuard;
+  llvm::DeferredObject<ExtensionRAIIObject> ExtensionGuard;
   SourceLocation ExtLoc;
   if (Tok.is(tok::kw___extension__)) {
     // The first clause of a condition may be a declaration used as an

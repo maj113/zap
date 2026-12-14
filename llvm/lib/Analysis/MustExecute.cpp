@@ -101,7 +101,7 @@ void LoopSafetyInfo::computeBlockColors() const {
   if (Fn->hasPersonalityFn())
     if (Constant *PersonalityFn = Fn->getPersonalityFn())
       if (isScopedEHPersonality(classifyEHPersonality(PersonalityFn)))
-        BlockColors = colorEHFunclets(*Fn);
+        *BlockColors = colorEHFunclets(*Fn);
 }
 
 /// Return true if we can prove that the given ExitBlock is not reached on the

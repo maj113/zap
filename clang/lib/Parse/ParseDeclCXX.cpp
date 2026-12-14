@@ -4006,7 +4006,7 @@ void Parser::ParseTrailingRequiresClause(Declarator &D) {
   ExprResult TrailingRequiresClause;
   Actions.ActOnStartTrailingRequiresClause(getCurScope(), D);
 
-  std::optional<Sema::CXXThisScopeRAII> ThisScope;
+  llvm::DeferredObject<Sema::CXXThisScopeRAII> ThisScope;
   InitCXXThisScopeForDeclaratorIfRelevant(D, D.getDeclSpec(), ThisScope);
 
   TrailingRequiresClause =

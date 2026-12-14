@@ -83,7 +83,7 @@ void BalancedPartitioning::run(std::vector<BPFunctionNode> &Nodes) const {
       dbgs() << format(
           "Partitioning %d nodes using depth %d and %d iterations per split\n",
           Nodes.size(), Config.SplitDepth, Config.IterationsPerSplit));
-  std::optional<BPThreadPool> TP;
+  DeferredObject<BPThreadPool> TP;
 #if LLVM_ENABLE_THREADS
   DefaultThreadPool TheThreadPool;
   if (Config.TaskSplitDepth > 1)
@@ -115,7 +115,7 @@ void BalancedPartitioning::run(std::vector<BPFunctionNode> &Nodes) const {
 void BalancedPartitioning::bisect(const FunctionNodeRange Nodes,
                                   unsigned RecDepth, unsigned RootBucket,
                                   unsigned Offset,
-                                  std::optional<BPThreadPool> &TP) const {
+                                  DeferredObject<BPThreadPool> &TP) const {
   unsigned NumNodes = llvm::size(Nodes);
   if (NumNodes <= 1 || RecDepth >= Config.SplitDepth) {
     // We've reach the lowest level of the recursion tree. Fall back to the

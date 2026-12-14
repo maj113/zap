@@ -85,6 +85,7 @@
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Debug.h"
+#include "llvm/Support/DeferredObject.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/InstructionCost.h"
 #include "llvm/Support/KnownBits.h"
@@ -198,10 +199,11 @@ public:
           LoopInfo *Li, DominatorTree *Dt, AssumptionCache *AC,
           DemandedBits *DB, const DataLayout *DL,
           OptimizationRemarkEmitter *ORE)
-      : Opts(Opts), AA(Aa), BatchAA(std::in_place, *Aa), F(Func), SE(Se),
-        TTI(Tti), TLI(TLi), LI(Li), DT(Dt), AC(AC), DB(DB), DL(DL), ORE(ORE),
+      : Opts(Opts), AA(Aa), F(Func), SE(Se), TTI(Tti), TLI(TLi), LI(Li),
+        DT(Dt), AC(AC), DB(DB), DL(DL), ORE(ORE),
         CostKind(getSLPCostKind(Func)),
         Builder(Se->getModule(), TargetFolder(*DL)) {
+    BatchAA.emplace(*Aa);
     CodeMetrics::collectEphemeralValues(F, AC, EphValues);
     // Use the vector register size specified by the target unless overridden
     // by a command-line option.
@@ -3407,7 +3409,7 @@ private:
   // Cache for pointerMayBeCaptured calls inside AA. Vectorizing a tree can
   // create new captures (e.g. a pointer inserted into a vector of pointers
   // feeding a masked gather), so this is reset after each vectorized tree.
-  std::optional<BatchAAResults> BatchAA;
+  DeferredObject<BatchAAResults> BatchAA;
 
   /// Temporary store for deleted instructions. Instructions will be deleted
   /// eventually when the BoUpSLP is destructed.  The deferral is required to

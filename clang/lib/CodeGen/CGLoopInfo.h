@@ -82,9 +82,9 @@ private:
   LoopInfo *Parent;
   /// If this loop has unroll-and-jam metadata, this can be set by the inner
   /// loop's LoopInfo to set the llvm.loop.unroll_and_jam.followup_inner
-  /// metadata.
-  std::optional<llvm::SmallVector<llvm::Metadata *, 4>>
-      UnrollAndJamInnerFollowup;
+  /// metadata; HasUnrollAndJamInnerFollowup says whether it was set.
+  llvm::SmallVector<llvm::Metadata *, 4> UnrollAndJamInnerFollowup;
+  bool HasUnrollAndJamInnerFollowup = false;
 
   /// Create a followup MDNode that has @p LoopProperties as its attributes.
   llvm::MDNode *
