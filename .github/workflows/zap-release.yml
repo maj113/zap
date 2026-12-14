@@ -1,8 +1,8 @@
 # Zap's release: the x86-64 toolchains, built by Zap's own build tool (utils/zap/build) in its release mode
 # (--option lto_thin: ThinLTO with -O3 back ends, the fork's code generation, rpmalloc and /GS- on Windows; on Linux
 # no stack protector and stripped images), from the bootstrap release of utils/zap/build/toolchain.json.
-#   windows  zap-x86_64-windows.zip: bin/clang.exe, clang++.exe, lld-link.exe, ld.lld.exe, llvm-ar.exe,
-#            llvm-profdata.exe and zap-build.exe, clang's resource headers, the licences.
+#   windows  zap-x86_64-windows.zip: bin/clang.exe, clang++.exe, lld-link.exe, ld.lld.exe, ld64.lld.exe,
+#            llvm-ar.exe, llvm-profdata.exe and zap-build.exe, clang's resource headers, the licences.
 #   linux    zap-x86_64-linux.tar.xz: the same tools without .exe.
 # bin/zap-build is the build tool itself, compiled by the release's clang: the reference app's tools/build.cmd and build.sh run
 # it as their launcher when the pinned toolchain ships one. It reads the rules formats up to the number that
@@ -416,7 +416,7 @@ jobs:
             fi
           done
           notes="Zap x86-64 toolchains built from $GITHUB_REPOSITORY@$GITHUB_SHA by its build tool (utils/zap/build/pgo.py, --option lto_thin with PGO) with clang from $BOOTSTRAP_TAG:
-          - zap-x86_64-windows.zip: clang, clang++, lld-link, ld.lld, llvm-ar, llvm-profdata and zap-build (static MSVC runtime, rpmalloc, /GS-; imports only ntdll and kernel32).
+          - zap-x86_64-windows.zip: clang, clang++, lld-link, ld.lld, ld64.lld, llvm-ar, llvm-profdata and zap-build (static MSVC runtime, rpmalloc, /GS-; imports only ntdll and kernel32).
           - zap-x86_64-linux.tar.xz: the same tools (no stack protector, stripped).
           - zap-x86_64-{windows,linux}.profdata.xz: the profiles they were built with, trained on the reference app's builds (pgo.py --profile rebuilds this release without training).
           bin/zap-build is the build tool the reference app's launchers run; zap-build --format prints the newest rules format it reads."

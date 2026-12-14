@@ -608,12 +608,6 @@ void darwin::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     }
   }
 
-  // Outline from linkonceodr functions by default in LTO, whenever the outliner
-  // is enabled.  Note that the target may enable the machine outliner
-  // independently of -moutline.
-  CmdArgs.push_back("-mllvm");
-  CmdArgs.push_back("-enable-linkonceodr-outlining");
-
   // Set up stack usage file path.
   if (Args.hasArg(options::OPT_fstack_usage)) {
     SmallString<128> StackUsageFile(Output.getFilename());
