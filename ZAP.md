@@ -49,10 +49,12 @@ libstdc++ or libc++): the base layer is written on clang's type-trait builtins (
 | After the project removal 136f6a942c | 140,107 | 43,100,915 |
 | zap/main after Phase 1 | 5,193 | 3,758,050 |
 | zap/main at pass 2 wave 29 (401a74d1ca) | 4,173 | 2,912,017 |
+| zap/main at pass 2 wave 41 (1080c38e4d) | 4,339 | 2,841,635 |
 
-At wave 29: llvm 2,552 files / 1,812,649 lines, clang 1,082 / 1,000,688, lld 182 / 76,734, compiler-rt 269 /
-20,280, everything else 88 / 1,666. Shipped sizes: clang 54,479,872, lld 36,947,968, llvm-ar 7,868,416,
-llvm-profdata 709,632 bytes (Phase 1: 72,975,360 / 44,806,656 / 12,718,592 / 1,171,456).
+At wave 41: llvm 2,518 files / 1,768,384 lines, clang 1,020 / 935,855, lld 182 / 76,718, compiler-rt 261 /
+18,917, everything else 358 / 41,761 (with the 265 LLVM libc headers of Zap's correctly rounded math). Shipped
+sizes: clang 51,823,104, lld 35,794,944, llvm-ar 7,215,104, llvm-profdata 609,792 bytes (wave 29: 54,479,872 /
+36,947,968 / 7,868,416 / 709,632; Phase 1: 72,975,360 / 44,806,656 / 12,718,592 / 1,171,456).
 
 Per project (fork point → zap/main after Phase 1):
 
