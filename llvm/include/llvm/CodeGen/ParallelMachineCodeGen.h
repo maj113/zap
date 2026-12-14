@@ -21,11 +21,11 @@
 #define LLVM_CODEGEN_PARALLELMACHINECODEGEN_H
 
 #include "llvm/ADT/STLFunctionalExtras.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Compiler.h"
 #include <functional>
 #include <memory>
-#include <vector>
 
 namespace llvm {
 
@@ -57,7 +57,7 @@ struct Pipeline {
   WorkerFactory Factory;
   /// The functions in the order in which the serial pipeline compiles them
   /// (bottom-up call graph order with IPRA), filled by the record pass.
-  std::vector<Function *> Order;
+  SmallVector<Function *, 0> Order;
 };
 
 /// The thread count asked for: BackendOpts.MachineCodeGenThreads

@@ -38,6 +38,7 @@
 
 #include "llvm/CodeGen/ParallelMachineCodeGen.h"
 #include "CodeGenOptions.h"
+#include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
@@ -96,12 +97,12 @@ struct Phase {
   std::unique_ptr<std::atomic<uint8_t>[]> State;
   /// The functions predicted to read each function, and how many of its
   /// predicted reads each function still waits for.
-  std::vector<SmallVector<unsigned, 2>> Users;
+  SmallVector<SmallVector<unsigned, 2>, 0> Users;
   std::unique_ptr<std::atomic<unsigned>[]> Missing;
   /// Functions whose predicted reads are compiled, lowest index first.
   std::mutex ReadyMutex;
   std::condition_variable ReadyCV;
-  std::vector<unsigned> Ready;
+  SmallVector<unsigned, 0> Ready;
   std::atomic<unsigned> Completed{0};
   /// Threads waiting in isCompiledBefore.
   std::mutex WaitMutex;
@@ -111,7 +112,7 @@ struct Phase {
   std::function<void(unsigned)> Compile;
   /// Attributes that each function's compilation added, by index; written by
   /// that function's thread before it is Compiled.
-  std::vector<SmallVector<std::string, 1>> Attrs;
+  SmallVector<SmallVector<std::string, 1>, 0> Attrs;
   /// Functions created on first use: the name each gets and what defines its
   /// machine function after the parallel part, by creation; the ones each
   /// function used, in order (written by that function's thread).
@@ -120,12 +121,13 @@ struct Phase {
     std::string Name;
     std::function<void(Function &)> Define;
   };
-  std::vector<CreatedOnUse> Created;
+  SmallVector<CreatedOnUse, 0> Created;
   StringMap<unsigned> CreatedByName;
-  std::vector<SmallVector<unsigned, 2>> Uses;
+  SmallVector<SmallVector<unsigned, 2>, 0> Uses;
   /// The diagnostics of each function's compilation (severity and text), given
   /// to the context's handler afterwards in serial order.
-  std::vector<SmallVector<std::pair<DiagnosticSeverity, std::string>, 0>> Diags;
+  SmallVector<SmallVector<std::pair<DiagnosticSeverity, std::string>, 0>, 0>
+      Diags;
   /// Guards the module's function list and the pipelines being built.
   std::mutex ModuleMutex;
   bool Concurrent = false;
@@ -527,7 +529,7 @@ fillSharedCaches(Module &M, const TargetMachine &TM, ArrayRef<Function *> Fns,
 }
 
 bool IRRunPass::runOnModule(Module &M) {
-  std::vector<Function *> Order;
+  SmallVector<Function *, 0> Order;
   for (Function &F : M)
     if (!F.isDeclaration())
       Order.push_back(&F);
@@ -546,7 +548,7 @@ bool IRRunPass::runOnModule(Module &M) {
   Threads = std::min(Threads, N);
 
   fillSharedCaches(M, TM, Order, getAnalysis<AssumptionCacheTracker>());
-  std::vector<std::unique_ptr<legacy::FunctionPassManager>> Workers;
+  SmallVector<std::unique_ptr<legacy::FunctionPassManager>, 0> Workers;
   for (unsigned W = 0; W != Threads; ++W) {
     Workers.push_back(P->Factory(M, *this, Range));
     Workers.back()->doInitialization();
@@ -557,7 +559,7 @@ bool IRRunPass::runOnModule(Module &M) {
   // come before it in the order are done, so it reads a callee's body as the
   // serial run does, after the callee's passes for a callee before it and
   // before them for a callee after it.
-  std::vector<SmallVector<unsigned, 2>> After(N);
+  SmallVector<SmallVector<unsigned, 2>, 0> After(N);
   if (Threads > 1) {
     DenseMap<const Function *, unsigned> Index;
     Index.reserve(N);
@@ -581,9 +583,9 @@ bool IRRunPass::runOnModule(Module &M) {
   // Which functions are done.
   std::mutex DoneMutex;
   std::condition_variable DoneCV;
-  std::vector<bool> Done(N);
+  BitVector Done(N);
   std::atomic<unsigned> Next{0};
-  std::vector<SmallVector<std::pair<DiagnosticSeverity, std::string>, 0>>
+  SmallVector<SmallVector<std::pair<DiagnosticSeverity, std::string>, 0>, 0>
       Diags(N);
 
   auto WaitFor = [&](ArrayRef<unsigned> Fns) {
@@ -631,7 +633,7 @@ bool IRRunPass::runOnModule(Module &M) {
       assert(CurIdx != ~0u && "diagnostic outside a function's passes");
       Diags[CurIdx].emplace_back(DI.getSeverity(), std::move(Text));
     });
-    std::vector<llvm::thread> Pool;
+    SmallVector<llvm::thread, 0> Pool;
     for (unsigned W = 1; W != Threads; ++W)
       Pool.emplace_back(std::optional<unsigned>(16u << 20), Work, W);
     Work(0);
@@ -654,7 +656,7 @@ bool RunPass::runOnModule(Module &M) {
   PhysicalRegisterUsageInfo &PRUI =
       getAnalysis<PhysicalRegisterUsageInfoWrapperLegacy>().getPRUI();
   const TargetMachine &TM = MMI.getTarget();
-  std::vector<Function *> &Order = P->Order;
+  SmallVectorImpl<Function *> &Order = P->Order;
   unsigned N = Order.size();
   if (!N)
     return false;
@@ -700,7 +702,7 @@ bool RunPass::runOnModule(Module &M) {
 
   // Each thread's pipelines: one per depth of compiling a function that
   // another one read.
-  std::vector<SmallVector<std::unique_ptr<legacy::FunctionPassManager>, 1>>
+  SmallVector<SmallVector<std::unique_ptr<legacy::FunctionPassManager>, 1>, 0>
       Workers(Threads);
   auto PipelineAt = [&](unsigned W,
                         unsigned Depth) -> legacy::FunctionPassManager & {
@@ -754,7 +756,7 @@ bool RunPass::runOnModule(Module &M) {
   if (Threads == 1) {
     Work(0);
   } else {
-    std::vector<llvm::thread> Pool;
+    SmallVector<llvm::thread, 0> Pool;
     for (unsigned W = 1; W != Threads; ++W)
       Pool.emplace_back(std::optional<unsigned>(16u << 20), Work, W);
     Work(0);
@@ -779,7 +781,7 @@ bool RunPass::runOnModule(Module &M) {
       M.getContext().diagnose(DiagnosticInfoGeneric(Text, Severity));
   // The serial pipeline creates (names, appends and defines) each function
   // created on first use at its first use.
-  std::vector<bool> Placed(Ph.Created.size());
+  BitVector Placed(Ph.Created.size());
   for (unsigned I = 0; I != N; ++I)
     for (unsigned C : Ph.Uses[I])
       if (!Placed[C]) {
