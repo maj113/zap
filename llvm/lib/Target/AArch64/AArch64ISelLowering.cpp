@@ -1147,8 +1147,6 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
 
   setStackPointerRegisterToSaveRestore(AArch64::SP);
 
-  setSchedulingPreference(Sched::Hybrid);
-
   EnableExtLdPromotion = true;
 
   // Set required alignment.

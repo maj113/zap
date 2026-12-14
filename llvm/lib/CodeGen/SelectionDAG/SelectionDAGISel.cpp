@@ -187,27 +187,6 @@ namespace llvm {
     }
   };
 
-  //===--------------------------------------------------------------------===//
-  /// createDefaultScheduler - This creates an instruction scheduler appropriate
-  /// for the target.
-  ScheduleDAGSDNodes *createDefaultScheduler(SelectionDAGISel *IS,
-                                             CodeGenOptLevel OptLevel) {
-    const TargetLowering *TLI = IS->TLI;
-    const TargetSubtargetInfo &ST = IS->MF->getSubtarget();
-
-    if (OptLevel == CodeGenOptLevel::None ||
-        ST.enableMachineScheduler() ||
-        TLI->getSchedulingPreference() == Sched::Source)
-      return createSourceListDAGScheduler(IS, OptLevel);
-    if (TLI->getSchedulingPreference() == Sched::RegPressure)
-      return createBURRListDAGScheduler(IS, OptLevel);
-    if (TLI->getSchedulingPreference() == Sched::Hybrid)
-      return createHybridListDAGScheduler(IS, OptLevel);
-    assert(TLI->getSchedulingPreference() == Sched::ILP &&
-           "Unknown sched type!");
-    return createILPListDAGScheduler(IS, OptLevel);
-  }
-
 } // end namespace llvm
 
 MachineBasicBlock *
@@ -1726,12 +1705,10 @@ SelectionDAGISel::FinishBasicBlock() {
   SDB->SL.SwitchCases.clear();
 }
 
-/// Create the scheduler. If a specific scheduler was specified
-/// via the SchedulerRegistry, use it, otherwise select the
-/// one preferred by the target.
-///
+/// Create the scheduler: the source-order list scheduler, since every target
+/// runs the MachineScheduler after instruction selection.
 ScheduleDAGSDNodes *SelectionDAGISel::CreateScheduler() {
-  return createDefaultScheduler(this, OptLevel);
+  return createSourceListDAGScheduler(this);
 }
 
 //===----------------------------------------------------------------------===//

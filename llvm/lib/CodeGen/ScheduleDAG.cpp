@@ -336,7 +336,6 @@ LLVM_DUMP_METHOD void SUnit::dumpAttributes() const {
     dbgs() << "  # weak preds left  : " << WeakPredsLeft << "\n";
   if (WeakSuccsLeft)
     dbgs() << "  # weak succs left  : " << WeakSuccsLeft << "\n";
-  dbgs() << "  # rdefs left       : " << NumRegDefsLeft << "\n";
   dbgs() << "  Latency            : " << Latency << "\n";
   dbgs() << "  Depth              : " << getDepth() << "\n";
   dbgs() << "  Height             : " << getHeight() << "\n";

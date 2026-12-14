@@ -35,11 +35,6 @@ using namespace llvm;
 
 #define DEBUG_TYPE "pre-RA-sched"
 
-// This allows the latency-based scheduler to notice high latency instructions
-// without a target itinerary. The choice of number here has more to do with
-// balancing scheduler heuristics than with the actual machine latency.
-static constexpr int HighLatencyCycles = 10;
-
 ScheduleDAGSDNodes::ScheduleDAGSDNodes(MachineFunction &mf)
     : ScheduleDAG(mf) {}
 
@@ -70,13 +65,6 @@ SUnit *ScheduleDAGSDNodes::newSUnit(SDNode *N) {
          "SUnits reallocated on the fly!");
   SUnits.back().OrigNode = &SUnits.back();
   SUnit *SU = &SUnits.back();
-  const TargetLowering &TLI = DAG->getTargetLoweringInfo();
-  if (!N ||
-      (N->isMachineOpcode() &&
-       N->getMachineOpcode() == TargetOpcode::IMPLICIT_DEF))
-    SU->SchedulingPref = Sched::None;
-  else
-    SU->SchedulingPref = TLI.getSchedulingPreference(N);
   return SU;
 }
 
@@ -93,7 +81,6 @@ SUnit *ScheduleDAGSDNodes::Clone(SUnit *Old) {
   SU->hasPhysRegClobbers = Old->hasPhysRegClobbers;
   SU->isScheduleHigh = Old->isScheduleHigh;
   SU->isScheduleLow = Old->isScheduleLow;
-  SU->SchedulingPref = Old->SchedulingPref;
   Old->isCloned = true;
   return SU;
 }
@@ -406,10 +393,7 @@ void ScheduleDAGSDNodes::BuildSchedUnits() {
     assert(N->getNodeId() == -1 && "Node already inserted!");
     N->setNodeId(NodeSUnit->NodeNum);
 
-    // Compute NumRegDefsLeft. This must be done before AddSchedEdges.
-    InitNumRegDefsLeft(NodeSUnit);
-
-    // Assign the Latency field of NodeSUnit using target-provided information.
+    // Assign the Latency field of NodeSUnit.
     computeLatency(NodeSUnit);
   }
 
@@ -429,11 +413,6 @@ void ScheduleDAGSDNodes::BuildSchedUnits() {
 }
 
 void ScheduleDAGSDNodes::AddSchedEdges() {
-  const TargetSubtargetInfo &ST = MF.getSubtarget();
-
-  // Check to see if the scheduler cares about latencies.
-  bool UnitLatencies = forceUnitLatencies();
-
   // Pass 2: add the preds, succs, etc.
   for (SUnit &SU : SUnits) {
     SDNode *MainNode = SU.getNode();
@@ -472,7 +451,6 @@ void ScheduleDAGSDNodes::AddSchedEdges() {
 
       for (unsigned i = 0, e = N->getNumOperands(); i != e; ++i) {
         SDNode *OpN = N->getOperand(i).getNode();
-        unsigned DefIdx = N->getOperand(i).getResNo();
         if (isPassiveNode(OpN)) continue;   // Not scheduled.
         SUnit *OpSU = &SUnits[OpN->getNodeId()];
         assert(OpSU && "Node has no SUnit!");
@@ -505,20 +483,7 @@ void ScheduleDAGSDNodes::AddSchedEdges() {
         SDep Dep = isChain ? SDep(OpSU, SDep::Barrier)
           : SDep(OpSU, SDep::Data, PhysReg);
         Dep.setLatency(OpLatency);
-        if (!isChain && !UnitLatencies)
-          ST.adjustSchedDependency(OpSU, DefIdx, &SU, i, Dep, nullptr);
-
-        if (!SU.addPred(Dep) && !Dep.isCtrl() && OpSU->NumRegDefsLeft > 1) {
-          // Multiple register uses are combined in the same SUnit. For example,
-          // we could have a set of glued nodes with all their defs consumed by
-          // another set of glued nodes. Register pressure tracking sees this as
-          // a single use, so to keep pressure balanced we reduce the defs.
-          //
-          // We can't tell (without more book-keeping) if this results from
-          // glued nodes or duplicate operands. As long as we don't reduce
-          // NumRegDefsLeft to zero, we handle the common cases well.
-          --OpSU->NumRegDefsLeft;
-        }
+        SU.addPred(Dep);
       }
     }
   }
@@ -537,89 +502,12 @@ void ScheduleDAGSDNodes::BuildSchedGraph() {
   AddSchedEdges();
 }
 
-// Initialize NumNodeDefs for the current Node's opcode.
-void ScheduleDAGSDNodes::RegDefIter::InitNodeNumDefs() {
-  // Check for phys reg copy.
-  if (!Node)
-    return;
-
-  if (!Node->isMachineOpcode()) {
-    if (Node->getOpcode() == ISD::CopyFromReg)
-      NodeNumDefs = 1;
-    else
-      NodeNumDefs = 0;
-    return;
-  }
-  unsigned POpc = Node->getMachineOpcode();
-  if (POpc == TargetOpcode::IMPLICIT_DEF) {
-    // No register need be allocated for this.
-    NodeNumDefs = 0;
-    return;
-  }
-  unsigned NRegDefs = SchedDAG->TII->get(Node->getMachineOpcode()).getNumDefs();
-  // Some instructions define regs that are not represented in the selection DAG
-  // (e.g. unused flags). See tMOVi8. Make sure we don't access past NumValues.
-  NodeNumDefs = std::min(Node->getNumValues(), NRegDefs);
-  DefIdx = 0;
-}
-
-// Construct a RegDefIter for this SUnit and find the first valid value.
-ScheduleDAGSDNodes::RegDefIter::RegDefIter(const SUnit *SU,
-                                           const ScheduleDAGSDNodes *SD)
-    : SchedDAG(SD), Node(SU->getNode()) {
-  InitNodeNumDefs();
-  Advance();
-}
-
-// Advance to the next valid value defined by the SUnit.
-void ScheduleDAGSDNodes::RegDefIter::Advance() {
-  for (;Node;) { // Visit all glued nodes.
-    for (;DefIdx < NodeNumDefs; ++DefIdx) {
-      if (!Node->hasAnyUseOfValue(DefIdx))
-        continue;
-      ValueType = Node->getSimpleValueType(DefIdx);
-      ++DefIdx;
-      return; // Found a normal regdef.
-    }
-    Node = Node->getGluedNode();
-    if (!Node) {
-      return; // No values left to visit.
-    }
-    InitNodeNumDefs();
-  }
-}
-
-void ScheduleDAGSDNodes::InitNumRegDefsLeft(SUnit *SU) {
-  assert(SU->NumRegDefsLeft == 0 && "expect a new node");
-  for (RegDefIter I(SU, this); I.IsValid(); I.Advance()) {
-    assert(SU->NumRegDefsLeft < USHRT_MAX && "overflow is ok but unexpected");
-    ++SU->NumRegDefsLeft;
-  }
-}
-
 void ScheduleDAGSDNodes::computeLatency(SUnit *SU) {
   SDNode *N = SU->getNode();
 
-  // TokenFactor operands are considered zero latency, and some schedulers
-  // (e.g. Top-Down list) may rely on the fact that operand latency is nonzero
-  // whenever node latency is nonzero.
-  if (N && N->getOpcode() == ISD::TokenFactor) {
-    SU->Latency = 0;
-    return;
-  }
-
-  // Check to see if the scheduler cares about latencies.
-  if (forceUnitLatencies()) {
-    SU->Latency = 1;
-    return;
-  }
-
-  // No target has instruction itineraries.
-  if (N && N->isMachineOpcode() &&
-      TII->isHighLatencyDef(N->getMachineOpcode()))
-    SU->Latency = HighLatencyCycles;
-  else
-    SU->Latency = 1;
+  // TokenFactor operands are considered zero latency. The list scheduler uses
+  // unit latencies for everything else.
+  SU->Latency = N && N->getOpcode() == ISD::TokenFactor ? 0 : 1;
 }
 
 void ScheduleDAGSDNodes::dumpNode(const SUnit &SU) const {
