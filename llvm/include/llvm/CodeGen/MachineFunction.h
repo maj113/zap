@@ -38,7 +38,6 @@
 #include <cstdint>
 #include <memory>
 #include <utility>
-#include <variant>
 #include <vector>
 
 namespace llvm {
@@ -411,7 +410,9 @@ public:
   /// * A stack index, which can be negative for fixed stack objects.
   /// * A MCRegister, whose entry value contains the address of the variable.
   class VariableDbgInfo {
-    std::variant<int, MCRegister> Address;
+    /// The stack slot, or the register number of the entry value.
+    int Address;
+    bool InEntryValueRegister;
 
   public:
     const DILocalVariable *Var;
@@ -420,28 +421,32 @@ public:
 
     VariableDbgInfo(const DILocalVariable *Var, const DIExpression *Expr,
                     int Slot, const DILocation *Loc)
-        : Address(Slot), Var(Var), Expr(Expr), Loc(Loc) {}
+        : Address(Slot), InEntryValueRegister(false), Var(Var), Expr(Expr),
+          Loc(Loc) {}
 
     VariableDbgInfo(const DILocalVariable *Var, const DIExpression *Expr,
                     MCRegister EntryValReg, const DILocation *Loc)
-        : Address(EntryValReg), Var(Var), Expr(Expr), Loc(Loc) {}
+        : Address(int(EntryValReg.id())), InEntryValueRegister(true), Var(Var),
+          Expr(Expr), Loc(Loc) {}
 
     /// Return true if this variable is in a stack slot.
-    bool inStackSlot() const { return std::holds_alternative<int>(Address); }
+    bool inStackSlot() const { return !InEntryValueRegister; }
 
     /// Return true if this variable is in the entry value of a register.
-    bool inEntryValueRegister() const {
-      return std::holds_alternative<MCRegister>(Address);
-    }
+    bool inEntryValueRegister() const { return InEntryValueRegister; }
 
     /// Returns the stack slot of this variable, assuming `inStackSlot()` is
     /// true.
-    int getStackSlot() const { return std::get<int>(Address); }
+    int getStackSlot() const {
+      assert(inStackSlot());
+      return Address;
+    }
 
     /// Returns the MCRegister of this variable, assuming
     /// `inEntryValueRegister()` is true.
     MCRegister getEntryValueRegister() const {
-      return std::get<MCRegister>(Address);
+      assert(inEntryValueRegister());
+      return MCRegister(unsigned(Address));
     }
 
     /// Updates the stack slot of this variable, assuming `inStackSlot()` is
