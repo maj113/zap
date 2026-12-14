@@ -328,13 +328,12 @@ ToolChain::getMultilibFlags(const llvm::opt::ArgList &Args) const {
   // ROPI/RWPI) is likely to change whether a particular multilib variant is
   // compatible with a given link. Determine the relocation model of the
   // current link, so as to add appropriate multilib flags.
-  llvm::Reloc::Model RelocationModel;
-  unsigned PICLevel;
-  bool IsPIE;
+  tools::PICArgs PIC;
   {
     RegisterEffectiveTriple TripleRAII(*this, Triple);
-    std::tie(RelocationModel, PICLevel, IsPIE) = ParsePICArgs(*this, Args);
+    PIC = ParsePICArgs(*this, Args);
   }
+  auto [RelocationModel, PICLevel, IsPIE] = PIC;
 
   switch (Triple.getArch()) {
   case llvm::Triple::aarch64:

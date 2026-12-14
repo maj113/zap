@@ -503,12 +503,9 @@ void tools::gnutools::Assembler::ConstructJob(Compilation &C,
 
   ArgStringList CmdArgs;
 
-  llvm::Reloc::Model RelocationModel;
-  unsigned PICLevel;
-  bool IsPIE;
   const char *DefaultAssembler = "as";
-  std::tie(RelocationModel, PICLevel, IsPIE) =
-      ParsePICArgs(getToolChain(), Args);
+  // The PIC options count as used by the assembler job (and are diagnosed).
+  (void)ParsePICArgs(getToolChain(), Args);
 
 
   switch (getToolChain().getArch()) {

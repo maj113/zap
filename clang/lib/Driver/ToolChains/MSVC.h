@@ -144,12 +144,16 @@ private:
   /// searches.
   const std::string &vcToolChainPath() const;
 
-  std::optional<llvm::StringRef> VCToolsDir, VCToolsVersion;
-  std::optional<llvm::StringRef> WinSdkDir, WinSdkVersion, WinSysRoot;
-  mutable std::optional<std::string> VCToolChainPath;
+  /// The -Xmicrosoft options' values; no data when not given.
+  llvm::StringRef VCToolsDir, VCToolsVersion;
+  llvm::StringRef WinSdkDir, WinSdkVersion, WinSysRoot;
+  /// The VC toolchain directory, found once (vcToolChainPath).
+  mutable std::string VCToolChainPath;
+  mutable bool HaveVCToolChainPath = false;
   mutable llvm::ToolsetLayout VSLayout = llvm::ToolsetLayout::OlderVS;
   /// cl.exe's version, read once (getMSVCVersionFromExe).
-  mutable std::optional<VersionTuple> ExeVersion;
+  mutable VersionTuple ExeVersion;
+  mutable bool HaveExeVersion = false;
   mutable std::unique_ptr<tools::ARM64XObjcopy> Objcopy;
 };
 
