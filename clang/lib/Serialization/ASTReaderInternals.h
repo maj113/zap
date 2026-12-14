@@ -16,20 +16,18 @@
 #include "MultiOnDiskHashTable.h"
 #include "clang/AST/DeclarationName.h"
 #include "clang/Basic/LLVM.h"
+#include "clang/Lex/HeaderSearch.h"
 #include "clang/Serialization/ASTBitCodes.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/OnDiskHashTable.h"
-#include <ctime>
 #include <utility>
 
 namespace clang {
 
 class ASTReader;
 class FileEntry;
-struct HeaderFileInfo;
-class HeaderSearch;
 
 namespace serialization {
 
@@ -310,7 +308,11 @@ public:
 
   using internal_key_ref = const internal_key_type &;
 
-  using data_type = HeaderFileInfo;
+  /// The header's info, and whether the PCH's preprocessor included it.
+  struct data_type {
+    HeaderFileInfo HFI;
+    bool Included;
+  };
   using hash_value_type = unsigned;
   using offset_type = unsigned;
 
