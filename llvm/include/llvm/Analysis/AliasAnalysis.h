@@ -505,11 +505,6 @@ public:
   /// the same memory locations.
   LLVM_ABI ModRefInfo getModRefInfo(const Instruction *I, const CallBase *Call);
 
-  /// Return information about whether two instructions may refer to the same
-  /// memory locations.
-  LLVM_ABI ModRefInfo getModRefInfo(const Instruction *I1,
-                                    const Instruction *I2);
-
   /// @}
   //===--------------------------------------------------------------------===//
   /// \name Higher level methods for querying mod/ref information.

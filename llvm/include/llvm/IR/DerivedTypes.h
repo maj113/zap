@@ -312,8 +312,6 @@ public:
   LLVM_ABI static StructType *create(LLVMContext &Context,
                                      ArrayRef<Type *> Elements, StringRef Name,
                                      bool isPacked = false);
-  LLVM_ABI static StructType *create(LLVMContext &Context,
-                                     ArrayRef<Type *> Elements);
   template <class... Tys>
   static std::enable_if_t<are_base_of<Type, Tys...>::value, StructType *>
   create(StringRef Name, Type *elt1, Tys *... elts) {

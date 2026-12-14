@@ -415,11 +415,6 @@ void AliasSetTracker::add(Instruction *I) {
   return addUnknown(I);
 }
 
-void AliasSetTracker::add(BasicBlock &BB) {
-  for (auto &I : BB)
-    add(&I);
-}
-
 AliasSet &AliasSetTracker::mergeAllAliasSets() {
   assert(!AliasAnyAS && (TotalAliasSetSize > SaturationThreshold) &&
          "Full merge should happen once, when the saturation threshold is "

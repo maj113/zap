@@ -637,10 +637,6 @@ StructType *StructType::create(LLVMContext &Context, ArrayRef<Type*> Elements,
   return ST;
 }
 
-StructType *StructType::create(LLVMContext &Context, ArrayRef<Type*> Elements) {
-  return create(Context, Elements, StringRef());
-}
-
 StructType *StructType::create(LLVMContext &Context) {
   return create(Context, StringRef());
 }
