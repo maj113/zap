@@ -149,7 +149,7 @@ class SelectionDAGBuilder {
   }
 
   /// Helper type for DanglingDebugInfoMap.
-  typedef std::vector<DanglingDebugInfo> DanglingDebugInfoVector;
+  typedef SmallVector<DanglingDebugInfo, 1> DanglingDebugInfoVector;
 
   /// Keeps track of dbg_values for which we have not yet seen the referent.
   /// We defer handling these until we do see it.
@@ -246,7 +246,7 @@ public:
 
   // Data related to deferred switch lowerings. Used to construct additional
   // Basic Blocks in SelectionDAGISel::FinishBasicBlock.
-  std::unique_ptr<SDAGSwitchLowering> SL;
+  SDAGSwitchLowering SL;
 
   /// A StackProtectorDescriptor structure used to communicate stack protector
   /// information in between SelectBasicBlock and FinishBasicBlock.
@@ -271,7 +271,7 @@ public:
   SelectionDAGBuilder(SelectionDAG &dag, FunctionLoweringInfo &funcinfo,
                       CodeGenOptLevel ol)
       : SDNodeOrder(LowestSDNodeOrder), TM(dag.getTarget()), DAG(dag),
-        SL(std::make_unique<SDAGSwitchLowering>(this, funcinfo)),
+        SL(this, funcinfo),
         FuncInfo(funcinfo) {}
 
   void init(BatchAAResults *BatchAA, AssumptionCache *AC,
