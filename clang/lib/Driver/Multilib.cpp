@@ -53,27 +53,6 @@ void Multilib::print(raw_ostream &OS) const {
   }
 }
 
-bool Multilib::operator==(const Multilib &Other) const {
-  // Check whether the flags sets match
-  // allowing for the match to be order invariant
-  llvm::StringSet<> MyFlags(llvm::from_range, Flags);
-
-  for (const auto &Flag : Other.Flags)
-    if (!MyFlags.contains(Flag))
-      return false;
-
-  if (osSuffix() != Other.osSuffix())
-    return false;
-
-  if (gccSuffix() != Other.gccSuffix())
-    return false;
-
-  if (includeSuffix() != Other.includeSuffix())
-    return false;
-
-  return true;
-}
-
 raw_ostream &clang::driver::operator<<(raw_ostream &OS, const Multilib &M) {
   M.print(OS);
   return OS;
