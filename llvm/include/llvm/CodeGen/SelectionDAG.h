@@ -313,7 +313,9 @@ class SelectionDAG {
   ArrayRecycler<SDUse> OperandRecycler;
 
   /// Tracks dbg_value and dbg_label information through SDISel.
-  SDDbgInfo *DbgInfo;
+  /// Mutable as the pointer it replaces was: the const iterator accessors
+  /// below hand out mutable iterators.
+  mutable SDDbgInfo DbgInfo;
 
   using CallSiteInfo = MachineFunction::CallSiteInfo;
   using CalledGlobalInfo = MachineFunction::CalledGlobalInfo;
@@ -1779,29 +1781,29 @@ public:
 
   /// Get the debug values which reference the given SDNode.
   ArrayRef<SDDbgValue*> GetDbgValues(const SDNode* SD) const {
-    return DbgInfo->getSDDbgValues(SD);
+    return DbgInfo.getSDDbgValues(SD);
   }
 
 public:
   /// Return true if there are any SDDbgValue nodes associated
   /// with this SelectionDAG.
-  bool hasDebugValues() const { return !DbgInfo->empty(); }
+  bool hasDebugValues() const { return !DbgInfo.empty(); }
 
-  SDDbgInfo::DbgIterator DbgBegin() const { return DbgInfo->DbgBegin(); }
-  SDDbgInfo::DbgIterator DbgEnd() const  { return DbgInfo->DbgEnd(); }
+  SDDbgInfo::DbgIterator DbgBegin() const { return DbgInfo.DbgBegin(); }
+  SDDbgInfo::DbgIterator DbgEnd() const  { return DbgInfo.DbgEnd(); }
 
   SDDbgInfo::DbgIterator ByvalParmDbgBegin() const {
-    return DbgInfo->ByvalParmDbgBegin();
+    return DbgInfo.ByvalParmDbgBegin();
   }
   SDDbgInfo::DbgIterator ByvalParmDbgEnd() const {
-    return DbgInfo->ByvalParmDbgEnd();
+    return DbgInfo.ByvalParmDbgEnd();
   }
 
   SDDbgInfo::DbgLabelIterator DbgLabelBegin() const {
-    return DbgInfo->DbgLabelBegin();
+    return DbgInfo.DbgLabelBegin();
   }
   SDDbgInfo::DbgLabelIterator DbgLabelEnd() const {
-    return DbgInfo->DbgLabelEnd();
+    return DbgInfo.DbgLabelEnd();
   }
 
   /// To be invoked on an SDNode that is slated to be erased. This
