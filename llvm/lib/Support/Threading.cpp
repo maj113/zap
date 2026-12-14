@@ -12,13 +12,13 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Support/Threading.h"
+#include "llvm/ADT/Algorithms.h"
 #include "llvm/Config/config.h"
 #include "llvm/Config/llvm-config.h"
 
 #include <cassert>
 #include <optional>
 #include <stdlib.h>
-#include <vector>
 
 //===----------------------------------------------------------------------===//
 //=== WARNING: Implementation here must contain only TRULY operating system
@@ -65,7 +65,7 @@ unsigned llvm::ThreadPoolStrategy::compute_thread_count() const {
     return MaxThreadCount;
   if (!Limit)
     return ThreadsRequested;
-  return std::min((unsigned)MaxThreadCount, ThreadsRequested);
+  return detail::minOf((unsigned)MaxThreadCount, ThreadsRequested);
 }
 
 #if defined(__APPLE__)
