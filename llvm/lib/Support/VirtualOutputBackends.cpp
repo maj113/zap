@@ -20,7 +20,6 @@
 #include "llvm/Support/DeferredObject.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/IOSandbox.h"
-#include "llvm/Support/LockFileManager.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/Signals.h"
@@ -108,11 +107,6 @@ static sys::fs::OpenFlags generateFlagsFromConfig(OutputConfig Config) {
     OF |= sys::fs::OF_TextWithCRLF;
   else if (Config.getText())
     OF |= sys::fs::OF_Text;
-  // Don't pass OF_Append if writting to temporary since OF_Append is
-  // not Atomic Append
-  if (Config.getAppend() && !Config.getAtomicWrite())
-    OF |= sys::fs::OF_Append;
-
   return OF;
 }
 
@@ -156,10 +150,9 @@ Error OnDiskOutputFile::initializeFile(std::optional<int> &FD) {
   // Write the output in place: the file is deleted when its handle closes
   // unless keep() says otherwise, which gives the temporary file's guarantee
   // (no partial output after a failure, a crash or a kill) without the unique
-  // name, the second file and the rename. Appending and keeping only a
-  // different file need the temporary file.
-  if (Config.getAtomicWrite() && !Config.getAppend() &&
-      !Config.getOnlyIfDifferent()) {
+  // name, the second file and the rename. Keeping only a different file needs
+  // the temporary file.
+  if (Config.getAtomicWrite() && !Config.getOnlyIfDifferent()) {
     bool Direct = false;
     Error E = createDirectoriesOnDemand(OutputPath, Config, [&]() -> Error {
       int NewFD;
@@ -178,26 +171,13 @@ Error OnDiskOutputFile::initializeFile(std::optional<int> &FD) {
   }
 #endif
 
-  // Disable temporary file for other non-regular files, and if we get a status
-  // object, also check if in append mode we can write and disable write-through
-  // buffers if appropriate.
+  // Disable temporary file for other non-regular files. A regular file is
+  // deleted and replaced, so its permission bits are irrelevant.
   if (Config.getAtomicWrite()) {
     sys::fs::file_status Status;
     sys::fs::status(OutputPath, Status);
-    if (sys::fs::exists(Status)) {
-      if (!sys::fs::is_regular_file(Status))
-        Config.setNoAtomicWrite();
-
-      // In append mode, we will open the file for writing which will need write
-      // permission. Fail now if it is already clear that we can't write to the
-      // final destination.
-      // In non-append mode, we will delete and replace the file. Permission
-      // bits of the file itself are irrelevant in this case.
-      if (Config.getAppend() && !sys::fs::can_write(OutputPath))
-        return make_error<OutputError>(
-            OutputPath,
-            std::make_error_code(std::errc::operation_not_permitted));
-    }
+    if (sys::fs::exists(Status) && !sys::fs::is_regular_file(Status))
+      Config.setNoAtomicWrite();
   }
 
   // If (still) using a temporary file, try to create it (and return success if
@@ -367,61 +347,6 @@ Error OnDiskOutputFile::keep() {
 
   if (!TempPath)
     return Error::success();
-
-  // See if we should append instead of move.
-  if (Config.getAppend() && OutputPath != "-") {
-    // Read TempFile for the content to append.
-    auto Content = MemoryBuffer::getFile(*TempPath);
-    if (!Content)
-      return convertToTempFileOutputError(*TempPath, OutputPath,
-                                          Content.getError());
-    while (1) {
-      // Attempt to lock the output file.
-      // Only one process is allowed to append to this file at a time.
-      llvm::LockFileManager Lock(OutputPath);
-      bool Owned;
-      if (Error Err = Lock.tryLock().moveInto(Owned)) {
-        // If we error acquiring a lock, we cannot ensure appends
-        // to the trace file are atomic - cannot ensure output correctness.
-        Lock.unsafeUnlock();
-        return convertToOutputError(
-            OutputPath, std::make_error_code(std::errc::no_lock_available));
-      }
-      if (Owned) {
-        // Lock acquired, perform the write and release the lock.
-        std::error_code EC;
-        llvm::raw_fd_ostream Out(OutputPath, EC, llvm::sys::fs::OF_Append);
-        if (EC)
-          return convertToOutputError(OutputPath, EC);
-        Out << (*Content)->getBuffer();
-        Out.close();
-        Lock.unsafeUnlock();
-        if (Out.has_error())
-          return convertToOutputError(OutputPath, Out.error());
-        // Remove temp file and done.
-        (void)sys::fs::remove(*TempPath);
-        return Error::success();
-      }
-      // Someone else owns the lock on this file, wait.
-      switch (Lock.waitForUnlockFor(std::chrono::seconds(256))) {
-      case WaitForUnlockResult::Success:
-        [[fallthrough]];
-      case WaitForUnlockResult::OwnerDied: {
-        continue; // try again to get the lock.
-      }
-      case WaitForUnlockResult::Timeout: {
-        // We could error on timeout to avoid potentially hanging forever, but
-        // it may be more likely that an interrupted process failed to clear
-        // the lock, causing other waiting processes to time-out. Let's clear
-        // the lock and try again right away. If we do start seeing compiler
-        // hangs in this location, we will need to re-consider.
-        Lock.unsafeUnlock();
-        continue;
-      }
-      }
-      break;
-    }
-  }
 
   if (Config.getOnlyIfDifferent()) {
     auto Result = areFilesDifferent(*TempPath, OutputPath);
