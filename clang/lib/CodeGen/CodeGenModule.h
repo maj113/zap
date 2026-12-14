@@ -889,9 +889,12 @@ public:
 
   uint16_t getPointerAuthDeclDiscriminator(GlobalDecl GD);
 
-  std::optional<CGPointerAuthInfo> getVTablePointerAuthInfo(
-      CodeGenFunction *Context, const CXXRecordDecl *Record,
-      llvm::Value *StorageAddress, bool IsVTTEntry = false);
+  /// Returns true and fills \p Info if vtable pointers of \p Record are signed.
+  bool getVTablePointerAuthInfo(CodeGenFunction *Context,
+                                const CXXRecordDecl *Record,
+                                llvm::Value *StorageAddress,
+                                CGPointerAuthInfo &Info,
+                                bool IsVTTEntry = false);
 
   std::optional<PointerAuthQualifier>
   getVTablePointerAuthentication(const CXXRecordDecl *thisClass,

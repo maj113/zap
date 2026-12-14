@@ -627,12 +627,14 @@ CodeGenModule::getVTablePointerAuthentication(const CXXRecordDecl *Record,
   return Authentication;
 }
 
-std::optional<CGPointerAuthInfo> CodeGenModule::getVTablePointerAuthInfo(
-    CodeGenFunction *CGF, const CXXRecordDecl *Record,
-    llvm::Value *StorageAddress, bool IsVTTEntry) {
+bool CodeGenModule::getVTablePointerAuthInfo(CodeGenFunction *CGF,
+                                             const CXXRecordDecl *Record,
+                                             llvm::Value *StorageAddress,
+                                             CGPointerAuthInfo &Info,
+                                             bool IsVTTEntry) {
   auto Authentication = getVTablePointerAuthentication(Record, IsVTTEntry);
   if (!Authentication)
-    return std::nullopt;
+    return false;
 
   llvm::Value *Discriminator = nullptr;
   if (auto ExtraDiscriminator = Authentication->getExtraDiscriminator())
@@ -648,10 +650,11 @@ std::optional<CGPointerAuthInfo> CodeGenModule::getVTablePointerAuthInfo(
       Discriminator = CGF->Builder.CreatePtrToInt(StorageAddress, IntPtrTy);
   }
 
-  return CGPointerAuthInfo(Authentication->getKey(),
+  Info = CGPointerAuthInfo(Authentication->getKey(),
                            PointerAuthenticationMode::SignAndAuth,
                            /* IsIsaPointer */ false,
                            /* AuthenticatesNullValues */ false, Discriminator);
+  return true;
 }
 
 llvm::Value *CodeGenFunction::authPointerToPointerCast(llvm::Value *ResultPtr,
