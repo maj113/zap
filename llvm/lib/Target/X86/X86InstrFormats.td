@@ -32,8 +32,6 @@ def MRMDestRegCC  : Format<18>;
 def MRMDestMemCC  : Format<19>;
 def MRMDestMem4VOp3CC : Format<20>;
 def MRMr0          : Format<21>;
-def MRMSrcMemFSIB  : Format<22>;
-def MRMDestMemFSIB : Format<23>;
 def MRMDestMem     : Format<24>;
 def MRMSrcMem      : Format<25>;
 def MRMSrcMem4VOp3 : Format<26>;

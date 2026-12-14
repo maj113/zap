@@ -88,21 +88,6 @@ FunctionPass *createX86FlagsCopyLoweringLegacyPass();
 /// Return a pass that expands DynAlloca pseudo-instructions.
 FunctionPass *createX86DynAllocaExpanderLegacyPass();
 
-/// Return a pass that config the tile registers.
-FunctionPass *createX86TileConfigLegacyPass();
-
-/// Return a pass that preconfig the tile registers before fast reg allocation.
-FunctionPass *createX86FastPreTileConfigLegacyPass();
-
-/// Return a pass that config the tile registers after fast reg allocation.
-FunctionPass *createX86FastTileConfigLegacyPass();
-
-/// Return a pass that insert pseudo tile config instruction.
-FunctionPass *createX86PreTileConfigLegacyPass();
-
-/// Return a pass that lower the tile copy instruction.
-FunctionPass *createX86LowerTileCopyLegacyPass();
-
 /// Return a pass that inserts int3 at the end of the function if it ends with a
 /// CALL instruction. The pass does the same for each funclet as well. This
 /// ensures that the open interval of function start and end PCs contains all
@@ -183,10 +168,6 @@ public:
 /// // Analyzes and emits pseudos to support Win x64 Unwind V2.
 FunctionPass *createX86WinEHUnwindV2LegacyPass();
 
-/// The pass transforms load/store <256 x i32> to AMX load/store intrinsics
-/// or split the data to two <128 x i32>.
-FunctionPass *createX86LowerAMXTypeLegacyPass();
-
 // Suppresses APX features for relocations for supporting older linkers.
 FunctionPass *createX86SuppressAPXForRelocationLegacyPass();
 
@@ -225,8 +206,6 @@ void initializeX86DomainReassignmentLegacyPass(PassRegistry &);
 void initializeX86DynAllocaExpanderLegacyPass(PassRegistry &);
 void initializeX86ExpandPseudoLegacyPass(PassRegistry &);
 void initializeX86FPStackifierLegacyPass(PassRegistry &);
-void initializeX86FastPreTileConfigLegacyPass(PassRegistry &);
-void initializeX86FastTileConfigLegacyPass(PassRegistry &);
 void initializeX86FenceNonTemporalStoresLegacyPass(PassRegistry &);
 void initializeX86FixupSetCCLegacyPass(PassRegistry &);
 void initializeX86FlagsCopyLoweringLegacyPass(PassRegistry &);
@@ -234,17 +213,13 @@ void initializeX86IndirectBranchTrackingLegacyPass(PassRegistry &);
 void initializeX86LoadValueInjectionLoadHardeningLegacyPass(PassRegistry &);
 void initializeX86LoadValueInjectionRetHardeningLegacyPass(PassRegistry &);
 void initializeX86InternalCallContractPass(PassRegistry &);
-void initializeX86LowerAMXTypeLegacyPassPass(PassRegistry &);
-void initializeX86LowerTileCopyLegacyPass(PassRegistry &);
 void initializeX86OptimizeLEAsLegacyPass(PassRegistry &);
 void initializeX86PartialReductionLegacyPass(PassRegistry &);
-void initializeX86PreTileConfigLegacyPass(PassRegistry &);
 void initializeX86ReturnThunksLegacyPass(PassRegistry &);
 void initializeX86SpeculativeExecutionSideEffectSuppressionLegacyPass(
     PassRegistry &);
 void initializeX86SpeculativeLoadHardeningLegacyPass(PassRegistry &);
 void initializeX86SuppressAPXForRelocationLegacyPass(PassRegistry &);
-void initializeX86TileConfigLegacyPass(PassRegistry &);
 void initializeX86WinEHUnwindV2LegacyPass(PassRegistry &);
 void initializeX86WinEHUnwindV3Pass(PassRegistry &);
 

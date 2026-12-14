@@ -51,8 +51,6 @@ extern "C" LLVM_C_ABI void LLVMInitializeX86Target() {
   RegisterTargetMachine<X86TargetMachine> Y(getTheX86_64Target());
 
   PassRegistry &PR = *PassRegistry::getPassRegistry();
-  initializeX86LowerAMXTypeLegacyPassPass(PR);
-  initializeX86PreTileConfigLegacyPass(PR);
   initializeX86FixupBWInstLegacyPass(PR);
   initializeCompressEVEXLegacyPass(PR);
   initializeFixupLEAsLegacyPass(PR);
@@ -61,10 +59,6 @@ extern "C" LLVM_C_ABI void LLVMInitializeX86Target() {
   initializeX86FixupSetCCLegacyPass(PR);
   initializeX86CallFrameOptimizationLegacyPass(PR);
   initializeX86CmovConversionLegacyPass(PR);
-  initializeX86TileConfigLegacyPass(PR);
-  initializeX86FastPreTileConfigLegacyPass(PR);
-  initializeX86FastTileConfigLegacyPass(PR);
-  initializeX86LowerTileCopyLegacyPass(PR);
   initializeX86ExpandPseudoLegacyPass(PR);
   initializeX86DomainReassignmentLegacyPass(PR);
   initializeX86AvoidSFBLegacyPass(PR);
@@ -341,12 +335,10 @@ public:
   bool addILPOpts() override;
   void addMachineSSAOptimization() override;
   void addPreRegAlloc() override;
-  bool addRegAssignAndRewriteFast() override;
   void addPostRegAlloc() override;
   void addPreEmitPass() override;
   void addPreEmitPass2() override;
   void addPreSched2() override;
-  bool addRegAssignAndRewriteOptimized() override;
 };
 
 } // end anonymous namespace
@@ -364,8 +356,6 @@ MachineFunctionInfo *X86TargetMachine::createMachineFunctionInfo(
 
 void X86PassConfig::addIRPasses() {
   addPass(createAtomicExpandLegacyPass());
-
-  addPass(createX86LowerAMXTypeLegacyPass());
 
   TargetPassConfig::addIRPasses();
 
@@ -429,17 +419,6 @@ void X86PassConfig::addPreRegAlloc() {
   addPass(createX86SpeculativeLoadHardeningLegacyPass());
   addPass(createX86FlagsCopyLoweringLegacyPass());
   addPass(createX86DynAllocaExpanderLegacyPass());
-
-  if (getOptLevel() != CodeGenOptLevel::None)
-    addPass(createX86PreTileConfigLegacyPass());
-  else
-    addPass(createX86FastPreTileConfigLegacyPass());
-}
-
-bool X86PassConfig::addRegAssignAndRewriteFast() {
-  bool ToReturn = TargetPassConfig::addRegAssignAndRewriteFast();
-  addPass(createX86FastTileConfigLegacyPass());
-  return ToReturn;
 }
 
 void X86PassConfig::addMachineSSAOptimization() {
@@ -448,7 +427,6 @@ void X86PassConfig::addMachineSSAOptimization() {
 }
 
 void X86PassConfig::addPostRegAlloc() {
-  addPass(createX86LowerTileCopyLegacyPass());
   addPass(createX86FPStackifierLegacyPass());
   // When -O0 is enabled, the Load Value Injection Hardening pass will fall back
   // to using the Speculative Execution Side Effect Suppression pass for
@@ -525,18 +503,4 @@ void X86PassConfig::addPreEmitPass2() {
     addPass(createX86WinEHUnwindV2LegacyPass());
     addPass(createX86WinEHUnwindV3Pass());
   }
-}
-
-static bool onlyAllocateTileRegisters(const TargetRegisterInfo &TRI,
-                                      const MachineRegisterInfo &MRI,
-                                      const Register Reg) {
-  const TargetRegisterClass *RC = MRI.getRegClass(Reg);
-  return static_cast<const X86RegisterInfo &>(TRI).isTileRegisterClass(RC);
-}
-
-bool X86PassConfig::addRegAssignAndRewriteOptimized() {
-  // Allocate tile register first.
-  addPass(createGreedyRegisterAllocator(onlyAllocateTileRegisters));
-  addPass(createX86TileConfigLegacyPass());
-  return TargetPassConfig::addRegAssignAndRewriteOptimized();
 }

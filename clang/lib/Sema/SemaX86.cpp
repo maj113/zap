@@ -19,7 +19,6 @@
 #include "clang/Sema/Sema.h"
 #include "llvm/ADT/APSInt.h"
 #include "llvm/TargetParser/Triple.h"
-#include <bitset>
 
 namespace clang {
 
@@ -476,91 +475,6 @@ bool SemaX86::CheckBuiltinGatherScatterScale(unsigned BuiltinID,
          << Arg->getSourceRange();
 }
 
-enum { TileRegLow = 0, TileRegHigh = 7 };
-
-bool SemaX86::CheckBuiltinTileArgumentsRange(CallExpr *TheCall,
-                                             ArrayRef<int> ArgNums) {
-  for (int ArgNum : ArgNums) {
-    if (SemaRef.BuiltinConstantArgRange(TheCall, ArgNum, TileRegLow,
-                                        TileRegHigh))
-      return true;
-  }
-  return false;
-}
-
-bool SemaX86::CheckBuiltinTileDuplicate(CallExpr *TheCall,
-                                        ArrayRef<int> ArgNums) {
-  // Because the max number of tile register is TileRegHigh + 1, so here we use
-  // each bit to represent the usage of them in bitset.
-  std::bitset<TileRegHigh + 1> ArgValues;
-  for (int ArgNum : ArgNums) {
-    Expr *Arg = TheCall->getArg(ArgNum);
-    if (Arg->isTypeDependent() || Arg->isValueDependent())
-      continue;
-
-    llvm::APSInt Result;
-    if (SemaRef.BuiltinConstantArg(TheCall, ArgNum, Result))
-      return true;
-    int ArgExtValue = Result.getExtValue();
-    assert((ArgExtValue >= TileRegLow && ArgExtValue <= TileRegHigh) &&
-           "Incorrect tile register num.");
-    if (ArgValues.test(ArgExtValue))
-      return Diag(TheCall->getBeginLoc(),
-                  diag::err_x86_builtin_tile_arg_duplicate)
-             << TheCall->getArg(ArgNum)->getSourceRange();
-    ArgValues.set(ArgExtValue);
-  }
-  return false;
-}
-
-bool SemaX86::CheckBuiltinTileRangeAndDuplicate(CallExpr *TheCall,
-                                                ArrayRef<int> ArgNums) {
-  return CheckBuiltinTileArgumentsRange(TheCall, ArgNums) ||
-         CheckBuiltinTileDuplicate(TheCall, ArgNums);
-}
-
-bool SemaX86::CheckBuiltinTileArguments(unsigned BuiltinID, CallExpr *TheCall) {
-  switch (BuiltinID) {
-  default:
-    return false;
-  case X86::BI__builtin_ia32_tileloadd64:
-  case X86::BI__builtin_ia32_tileloaddt164:
-  case X86::BI__builtin_ia32_tileloaddrs64:
-  case X86::BI__builtin_ia32_tileloaddrst164:
-  case X86::BI__builtin_ia32_tilestored64:
-  case X86::BI__builtin_ia32_tilezero:
-  case X86::BI__builtin_ia32_tcvtrowps2bf16h:
-  case X86::BI__builtin_ia32_tcvtrowps2bf16l:
-  case X86::BI__builtin_ia32_tcvtrowps2phh:
-  case X86::BI__builtin_ia32_tcvtrowps2phl:
-  case X86::BI__builtin_ia32_tcvtrowd2ps:
-  case X86::BI__builtin_ia32_tilemovrow:
-    return CheckBuiltinTileArgumentsRange(TheCall, 0);
-  case X86::BI__builtin_ia32_tdpbssd:
-  case X86::BI__builtin_ia32_tdpbsud:
-  case X86::BI__builtin_ia32_tdpbusd:
-  case X86::BI__builtin_ia32_tdpbuud:
-  case X86::BI__builtin_ia32_tdpbf16ps:
-  case X86::BI__builtin_ia32_tdpfp16ps:
-  case X86::BI__builtin_ia32_tcmmimfp16ps:
-  case X86::BI__builtin_ia32_tcmmrlfp16ps:
-  case X86::BI__builtin_ia32_tdpbf8ps:
-  case X86::BI__builtin_ia32_tdpbhf8ps:
-  case X86::BI__builtin_ia32_tdphbf8ps:
-  case X86::BI__builtin_ia32_tdphf8ps:
-    return CheckBuiltinTileRangeAndDuplicate(TheCall, {0, 1, 2});
-  case X86::BI__builtin_ia32_tcvtrowps2bf16hi:
-  case X86::BI__builtin_ia32_tcvtrowps2bf16li:
-  case X86::BI__builtin_ia32_tcvtrowps2phhi:
-  case X86::BI__builtin_ia32_tcvtrowps2phli:
-  case X86::BI__builtin_ia32_tcvtrowd2psi:
-  case X86::BI__builtin_ia32_tilemovrowi:
-    return CheckBuiltinTileArgumentsRange(TheCall, 0) ||
-           SemaRef.BuiltinConstantArgRange(TheCall, 1, 0, 255,
-                                           /*RangeIsError=*/false);
-  }
-}
-
 bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
                                        CallExpr *TheCall) {
   // Check for 32-bit only builtins on a 64-bit target.
@@ -575,10 +489,6 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
 
   // If the intrinsic has a gather/scatter scale immediate make sure its valid.
   if (CheckBuiltinGatherScatterScale(BuiltinID, TheCall))
-    return true;
-
-  // If the intrinsic has a tile arguments, make sure they are valid.
-  if (CheckBuiltinTileArguments(BuiltinID, TheCall))
     return true;
 
   // For intrinsics which take an immediate value as part of the instruction,

@@ -749,7 +749,6 @@ bool X86InstrInfo::isReMaterializableImpl(
   case X86::MOV64ri:
   case X86::MOV64ri32:
   case X86::MOV8ri:
-  case X86::PTILEZEROV:
     return true;
 
   case X86::MOV8rm:
@@ -4358,13 +4357,6 @@ static unsigned getLoadStoreRegOpcode(Register Reg,
       return Load ? X86::VMOVAPSZrm : X86::VMOVAPSZmr;
     else
       return Load ? X86::VMOVUPSZrm : X86::VMOVUPSZmr;
-  case 1024:
-    assert(X86::TILERegClass.hasSubClassEq(RC) && "Unknown 1024-byte regclass");
-    assert(STI.hasAMXTILE() && "Using 8*1024-bit register requires AMX-TILE");
-#define GET_EGPR_IF_ENABLED(OPC) (STI.hasEGPR() ? OPC##_EVEX : OPC)
-    return Load ? GET_EGPR_IF_ENABLED(X86::TILELOADD)
-                : GET_EGPR_IF_ENABLED(X86::TILESTORED);
-#undef GET_EGPR_IF_ENABLED
   }
 }
 
@@ -4539,53 +4531,6 @@ static unsigned getLoadRegOpcode(Register DestReg,
   return getLoadStoreRegOpcode(DestReg, RC, IsStackAligned, STI, true);
 }
 
-static bool isAMXOpcode(unsigned Opc) {
-  switch (Opc) {
-  default:
-    return false;
-  case X86::TILELOADD:
-  case X86::TILESTORED:
-  case X86::TILELOADD_EVEX:
-  case X86::TILESTORED_EVEX:
-    return true;
-  }
-}
-
-void X86InstrInfo::loadStoreTileReg(MachineBasicBlock &MBB,
-                                    MachineBasicBlock::iterator MI,
-                                    unsigned Opc, Register Reg, int FrameIdx,
-                                    bool isKill) const {
-  switch (Opc) {
-  default:
-    llvm_unreachable("Unexpected special opcode!");
-  case X86::TILESTORED:
-  case X86::TILESTORED_EVEX: {
-    // tilestored %tmm, (%sp, %idx)
-    MachineRegisterInfo &RegInfo = MBB.getParent()->getRegInfo();
-    Register VirtReg = RegInfo.createVirtualRegister(&X86::GR64_NOSPRegClass);
-    BuildMI(MBB, MI, DebugLoc(), get(X86::MOV64ri), VirtReg).addImm(64);
-    MachineInstr *NewMI =
-        addFrameReference(BuildMI(MBB, MI, DebugLoc(), get(Opc)), FrameIdx)
-            .addReg(Reg, getKillRegState(isKill));
-    MachineOperand &MO = NewMI->getOperand(X86::AddrIndexReg);
-    MO.setReg(VirtReg);
-    break;
-  }
-  case X86::TILELOADD:
-  case X86::TILELOADD_EVEX: {
-    // tileloadd (%sp, %idx), %tmm
-    MachineRegisterInfo &RegInfo = MBB.getParent()->getRegInfo();
-    Register VirtReg = RegInfo.createVirtualRegister(&X86::GR64_NOSPRegClass);
-    BuildMI(MBB, MI, DebugLoc(), get(X86::MOV64ri), VirtReg).addImm(64);
-    MachineInstr *NewMI = addFrameReference(
-        BuildMI(MBB, MI, DebugLoc(), get(Opc), Reg), FrameIdx);
-    MachineOperand &MO = NewMI->getOperand(1 + X86::AddrIndexReg);
-    MO.setReg(VirtReg);
-    break;
-  }
-  }
-}
-
 void X86InstrInfo::storeRegToStackSlot(
     MachineBasicBlock &MBB, MachineBasicBlock::iterator MI, Register SrcReg,
     bool isKill, int FrameIdx, const TargetRegisterClass *RC,
@@ -4602,12 +4547,9 @@ void X86InstrInfo::storeRegToStackSlot(
       (RI.canRealignStack(MF) && !MFI.isFixedObjectIndex(FrameIdx));
 
   unsigned Opc = getStoreRegOpcode(SrcReg, RC, isAligned, Subtarget);
-  if (isAMXOpcode(Opc))
-    loadStoreTileReg(MBB, MI, Opc, SrcReg, FrameIdx, isKill);
-  else
-    addFrameReference(BuildMI(MBB, MI, DebugLoc(), get(Opc)), FrameIdx)
-        .addReg(SrcReg, getKillRegState(isKill))
-        .setMIFlag(Flags);
+  addFrameReference(BuildMI(MBB, MI, DebugLoc(), get(Opc)), FrameIdx)
+      .addReg(SrcReg, getKillRegState(isKill))
+      .setMIFlag(Flags);
 }
 
 void X86InstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
@@ -4626,11 +4568,8 @@ void X86InstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
       (RI.canRealignStack(MF) && !MFI.isFixedObjectIndex(FrameIdx));
 
   unsigned Opc = getLoadRegOpcode(DestReg, RC, isAligned, Subtarget);
-  if (isAMXOpcode(Opc))
-    loadStoreTileReg(MBB, MI, Opc, DestReg, FrameIdx);
-  else
-    addFrameReference(BuildMI(MBB, MI, DebugLoc(), get(Opc), DestReg), FrameIdx)
-        .setMIFlag(Flags);
+  addFrameReference(BuildMI(MBB, MI, DebugLoc(), get(Opc), DestReg), FrameIdx)
+      .setMIFlag(Flags);
 }
 
 bool X86InstrInfo::analyzeCompare(const MachineInstr &MI, Register &SrcReg,
@@ -9049,8 +8988,7 @@ bool X86InstrInfo::isSchedulingBoundary(const MachineInstr &MI,
 
   // ENDBR instructions should not be scheduled around.
   unsigned Opcode = MI.getOpcode();
-  if (Opcode == X86::ENDBR64 || Opcode == X86::ENDBR32 ||
-      Opcode == X86::PLDTILECFGV)
+  if (Opcode == X86::ENDBR64 || Opcode == X86::ENDBR32)
     return true;
 
   // Frame setup and destroy can't be scheduled around.

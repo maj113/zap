@@ -288,15 +288,6 @@ struct X86Operand final : public MCParsedAsmOperand {
     return isImmUnsignedi4Value(CE->getValue());
   }
 
-  bool isImmUnsignedi6() const {
-    if (!isImm()) return false;
-    // If this isn't a constant expr, reject it. The immediate byte is shared
-    // with a register encoding. We can't have it affected by a relocation.
-    const MCConstantExpr *CE = dyn_cast<MCConstantExpr>(getImm());
-    if (!CE) return false;
-    return isImmUnsignedi6Value(CE->getValue());
-  }
-
   bool isImmUnsignedi8() const {
     if (!isImm()) return false;
     // If this isn't a constant expr, just assume it fits and let relaxation
@@ -337,10 +328,6 @@ struct X86Operand final : public MCParsedAsmOperand {
   }
   bool isMem512() const {
     return Kind == Memory && (!Mem.Size || Mem.Size == 512);
-  }
-
-  bool isSibMem() const {
-    return isMem() && Mem.BaseReg != X86::RIP && Mem.BaseReg != X86::EIP;
   }
 
   bool isMemIndexReg(unsigned LowR, unsigned HighR) const {
