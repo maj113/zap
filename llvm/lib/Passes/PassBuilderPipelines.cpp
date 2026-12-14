@@ -753,17 +753,26 @@ PassBuilder::buildModuleSimplificationPipeline(OptimizationLevel Level,
   return MPM;
 }
 
-/// TODO: Should LTO cause any differences to this set of passes?
 void PassBuilder::addVectorPasses(OptimizationLevel Level,
                                   FunctionPassManager &FPM,
                                   ThinOrFullLTOPhase LTOPhase) {
   FPM.addPass(LoopVectorizePass(
       LoopVectorizeOptions(!PTO.LoopInterleaving, !PTO.LoopVectorization)));
 
+  // Before a full LTO link, vectorize only. Vectorizing each function before
+  // the link-time inliner sees it gives smaller code, but the cleanups, the
+  // unroll and LICM below all run again on the merged module, so here they
+  // only cost compile time (and make the images larger).
+  if (isLTOPreLink(LTOPhase)) {
+    if (PTO.SLPVectorization)
+      FPM.addPass(SLPVectorizerPass());
+    FPM.addPass(VectorCombinePass());
+    return;
+  }
+
   // Drop dereferenceable assumes after vectorization, as they are no longer
   // needed and can inhibit further optimization.
-  if (!isLTOPreLink(LTOPhase))
-    FPM.addPass(DropUnnecessaryAssumesPass(/*DropDereferenceable=*/true));
+  FPM.addPass(DropUnnecessaryAssumesPass(/*DropDereferenceable=*/true));
 
   FPM.addPass(InferAlignmentPass());
   if (isLTOPostLink(LTOPhase)) {
