@@ -1124,20 +1124,12 @@ public:
   /// Return true if the builder has the specified attribute.
   LLVM_ABI bool contains(Attribute::AttrKind A) const;
 
-  /// Return true if the builder has the specified target-dependent
-  /// attribute.
-  LLVM_ABI bool contains(StringRef A) const;
-
   /// Return true if the builder has IR-level attributes.
   bool hasAttributes() const { return !Attrs.empty(); }
 
   /// Return Attribute with the given Kind. The returned attribute will be
   /// invalid if the Kind is not present in the builder.
   LLVM_ABI Attribute getAttribute(Attribute::AttrKind Kind) const;
-
-  /// Return Attribute with the given Kind. The returned attribute will be
-  /// invalid if the Kind is not present in the builder.
-  LLVM_ABI Attribute getAttribute(StringRef Kind) const;
 
   /// Retrieve the range if the attribute exists (std::nullopt is returned
   /// otherwise).
