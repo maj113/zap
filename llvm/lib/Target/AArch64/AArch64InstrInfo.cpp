@@ -11078,6 +11078,11 @@ MachineBasicBlock::iterator AArch64InstrInfo::insertOutlinedCall(
   // going to insert.
   MachineInstr *Save;
   MachineInstr *Restore;
+  // LR may be saved where it is dead: in a noreturn function (see
+  // getOutliningCandidateInfo), or when every candidate saves it on the stack.
+  // Then the save reads an undefined LR. The sequence does not read LR, so LR
+  // is dead at its start when it is free from there to the end of the block.
+  const bool LRDead = C.isAvailableAcrossAndOutOfSeq(AArch64::LR, RI);
   // Can we save to a register?
   if (C.CallConstructionID == MachineOutlinerRegSave) {
     // FIXME: This logic should be sunk into a target-specific interface so that
@@ -11086,13 +11091,13 @@ MachineBasicBlock::iterator AArch64InstrInfo::insertOutlinedCall(
     assert(Reg && "No callee-saved register available?");
 
     // LR has to be a live in so that we can save it.
-    if (!MBB.isLiveIn(AArch64::LR))
+    if (!LRDead && !MBB.isLiveIn(AArch64::LR))
       MBB.addLiveIn(AArch64::LR);
 
     // Save and restore LR from Reg.
     Save = BuildMI(MF, DebugLoc(), get(AArch64::ORRXrs), Reg)
                .addReg(AArch64::XZR)
-               .addReg(AArch64::LR)
+               .addReg(AArch64::LR, getUndefRegState(LRDead))
                .addImm(0);
     Restore = BuildMI(MF, DebugLoc(), get(AArch64::ORRXrs), AArch64::LR)
                 .addReg(AArch64::XZR)
@@ -11102,7 +11107,7 @@ MachineBasicBlock::iterator AArch64InstrInfo::insertOutlinedCall(
     // We have the default case. Save and restore from SP.
     Save = BuildMI(MF, DebugLoc(), get(AArch64::STRXpre))
                .addReg(AArch64::SP, RegState::Define)
-               .addReg(AArch64::LR)
+               .addReg(AArch64::LR, getUndefRegState(LRDead))
                .addReg(AArch64::SP)
                .addImm(-16);
     Restore = BuildMI(MF, DebugLoc(), get(AArch64::LDRXpost))
