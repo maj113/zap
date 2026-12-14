@@ -2056,8 +2056,6 @@ AttrBuilder::AttrBuilder(LLVMContext &Ctx, AttributeSet AS) : Ctx(Ctx) {
   assert(is_sorted(Attrs) && "AttributeSet should be sorted");
 }
 
-void AttrBuilder::clear() { Attrs.clear(); }
-
 template <typename K>
 static void addAttributeImpl(SmallVectorImpl<Attribute> &Attrs, K Kind,
                              Attribute Attr) {
@@ -2113,14 +2111,6 @@ AttrBuilder::getRawIntAttr(Attribute::AttrKind Kind) const {
 AttrBuilder &AttrBuilder::addRawIntAttr(Attribute::AttrKind Kind,
                                         uint64_t Value) {
   return addAttribute(Attribute::get(Ctx, Kind, Value));
-}
-
-std::optional<std::pair<unsigned, std::optional<unsigned>>>
-AttrBuilder::getAllocSizeArgs() const {
-  Attribute A = getAttribute(Attribute::AllocSize);
-  if (A.isValid())
-    return A.getAllocSizeArgs();
-  return std::nullopt;
 }
 
 AttrBuilder &AttrBuilder::addAlignmentAttr(MaybeAlign Align) {

@@ -134,11 +134,6 @@ LLVM_ABI Function *getOrInsertDeclaration(Module *M, ID IID, Type *RetTy,
 /// supports non-overloaded intrinsics.
 LLVM_ABI Function *getDeclarationIfExists(const Module *M, ID id);
 
-/// This version supports overloaded intrinsics.
-LLVM_ABI Function *getDeclarationIfExists(Module *M, ID id,
-                                          ArrayRef<Type *> OverloadTys,
-                                          FunctionType *FT = nullptr);
-
 /// Map a Clang builtin name to an intrinsic ID.
 LLVM_ABI ID getIntrinsicForClangBuiltin(StringRef TargetPrefix,
                                         StringRef BuiltinName);
