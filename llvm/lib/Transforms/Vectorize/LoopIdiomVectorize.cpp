@@ -74,6 +74,7 @@
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/MDBuilder.h"
 #include "llvm/IR/PatternMatch.h"
+#include "llvm/Support/DeferredObject.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Vectorize/LoopVectorizationLegality.h"
 
@@ -164,7 +165,7 @@ PreservedAnalyses LoopIdiomVectorizePass::run(Loop &L, LoopAnalysisManager &AM,
   auto &FAMP = AM.getResult<FunctionAnalysisManagerLoopProxy>(L, AR);
   auto *ORE = FAMP.getCachedResult<OptimizationRemarkEmitterAnalysis>(F);
 
-  std::optional<OptimizationRemarkEmitter> ORELocal;
+  DeferredObject<OptimizationRemarkEmitter> ORELocal;
   if (!ORE) {
     ORELocal.emplace(&F);
     ORE = &*ORELocal;
