@@ -1634,9 +1634,6 @@ public:
     return used_iterator_range(usedBegin(), usedEnd());
   }
 
-  iterator compilerUsedBegin() { return CompilerUsed.begin(); }
-  iterator compilerUsedEnd() { return CompilerUsed.end(); }
-
   bool usedCount(GlobalValue *GV) const { return Used.count(GV); }
 
   bool compilerUsedCount(GlobalValue *GV) const {

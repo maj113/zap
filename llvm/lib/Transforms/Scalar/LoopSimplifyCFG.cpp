@@ -133,34 +133,6 @@ private:
   // subloops to avoid complex LI updates.
   SmallVector<BasicBlock *, 8> FoldCandidates;
 
-  void dump() const {
-    dbgs() << "Constant terminator folding for loop " << L << "\n";
-    dbgs() << "After terminator constant-folding, the loop will";
-    if (!DeleteCurrentLoop)
-      dbgs() << " not";
-    dbgs() << " be destroyed\n";
-    auto PrintOutVector = [&](const char *Message,
-                           const SmallVectorImpl<BasicBlock *> &S) {
-      dbgs() << Message << "\n";
-      for (const BasicBlock *BB : S)
-        dbgs() << "\t" << BB->getName() << "\n";
-    };
-    auto PrintOutSet = [&](const char *Message,
-                           const SmallPtrSetImpl<BasicBlock *> &S) {
-      dbgs() << Message << "\n";
-      for (const BasicBlock *BB : S)
-        dbgs() << "\t" << BB->getName() << "\n";
-    };
-    PrintOutVector("Blocks in which we can constant-fold terminator:",
-                   FoldCandidates);
-    PrintOutSet("Live blocks from the original loop:", LiveLoopBlocks);
-    PrintOutVector("Dead blocks from the original loop:", DeadLoopBlocks);
-    PrintOutSet("Live exit blocks:", LiveExitBlocks);
-    PrintOutVector("Dead exit blocks:", DeadExitBlocks);
-    if (!DeleteCurrentLoop)
-      PrintOutSet("The following blocks will still be part of the loop:",
-                  BlocksInLoopAfterFolding);
-  }
 
   /// Whether or not the current loop has irreducible CFG.
   bool hasIrreducibleCFG(LoopBlocksDFS &DFS) {
