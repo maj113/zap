@@ -196,7 +196,7 @@ public:
 
   /// Given operand \p OpIdx of \p MI is a PhysReg use, return if it can be
   /// ignored for the purpose of instruction rematerialization or sinking.
-  virtual bool isIgnorableUse(const MachineInstr &MI, unsigned OpIdx) const {
+  bool isIgnorableUse(const MachineInstr &MI, unsigned OpIdx) const {
     return false;
   }
 
@@ -396,9 +396,9 @@ public:
   ///
   /// Targets with nontrivial bigendian implementations may need to override
   /// this, particularly to support spilled vector registers.
-  virtual bool getStackSlotRange(const TargetRegisterClass *RC, unsigned SubIdx,
-                                 unsigned &Size, unsigned &Offset,
-                                 const MachineFunction &MF) const;
+  bool getStackSlotRange(const TargetRegisterClass *RC, unsigned SubIdx,
+                         unsigned &Size, unsigned &Offset,
+                         const MachineFunction &MF) const;
 
   /// Return true if the given instruction is terminator that is unspillable,
   /// according to isUnspillableTerminatorImpl.
@@ -651,9 +651,8 @@ public:
   /// are deemed identical except for defs. If this function is called when the
   /// IR is still in SSA form, the caller can pass the MachineRegisterInfo for
   /// aggressive checks.
-  virtual bool produceSameValue(const MachineInstr &MI0,
-                                const MachineInstr &MI1,
-                                const MachineRegisterInfo *MRI = nullptr) const;
+  bool produceSameValue(const MachineInstr &MI0, const MachineInstr &MI1,
+                        const MachineRegisterInfo *MRI = nullptr) const;
 
   /// \returns true if a branch from an instruction with opcode \p BranchOpc
   ///  bytes is capable of jumping to a position \p BrOffset bytes away.
@@ -816,8 +815,8 @@ public:
 
   /// Delete the instruction OldInst and everything after it, replacing it with
   /// an unconditional branch to NewDest. This is used by the tail merging pass.
-  virtual void ReplaceTailWithBranchTo(MachineBasicBlock::iterator Tail,
-                                       MachineBasicBlock *NewDest) const;
+  void ReplaceTailWithBranchTo(MachineBasicBlock::iterator Tail,
+                               MachineBasicBlock *NewDest) const;
 
   /// Describes how the select will be materialized:
   ///   CondCycles        - number of cycles for compare and branch
@@ -1243,7 +1242,7 @@ public:
   virtual bool useMachineCombiner() const { return false; }
 
   /// Return a strategy that MachineCombiner must use when creating traces.
-  virtual MachineTraceStrategy getMachineCombinerTraceStrategy() const;
+  MachineTraceStrategy getMachineCombinerTraceStrategy() const;
 
 protected:
   /// Target-dependent implementation for foldMemoryOperand.
@@ -1535,11 +1534,11 @@ public:
   /// instruction that defines FoldAsLoadDefReg, and the function returns
   /// the machine instruction generated due to folding. CopyMI returns the
   /// copy instruction possibly generated due to folding.
-  virtual MachineInstr *optimizeLoadInstr(MachineInstr &MI,
-                                          const MachineRegisterInfo *MRI,
-                                          Register &FoldAsLoadDefReg,
-                                          MachineInstr *&DefMI,
-                                          MachineInstr *&CopyMI) const;
+  MachineInstr *optimizeLoadInstr(MachineInstr &MI,
+                                  const MachineRegisterInfo *MRI,
+                                  Register &FoldAsLoadDefReg,
+                                  MachineInstr *&DefMI,
+                                  MachineInstr *&CopyMI) const;
 
   /// 'Reg' is known to be defined by a move immediate instruction,
   /// try to fold the immediate into the use instruction.
