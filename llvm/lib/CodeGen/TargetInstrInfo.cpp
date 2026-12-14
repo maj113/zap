@@ -1615,38 +1615,6 @@ bool TargetInstrInfo::getMemOperandWithOffset(const MachineInstr &MI,
 }
 
 //===----------------------------------------------------------------------===//
-//  SelectionDAG latency interface.
-//===----------------------------------------------------------------------===//
-
-std::optional<unsigned>
-TargetInstrInfo::getOperandLatency(const InstrItineraryData *ItinData,
-                                   SDNode *DefNode, unsigned DefIdx,
-                                   SDNode *UseNode, unsigned UseIdx) const {
-  if (!ItinData || ItinData->isEmpty())
-    return std::nullopt;
-
-  if (!DefNode->isMachineOpcode())
-    return std::nullopt;
-
-  unsigned DefClass = get(DefNode->getMachineOpcode()).getSchedClass();
-  if (!UseNode->isMachineOpcode())
-    return ItinData->getOperandCycle(DefClass, DefIdx);
-  unsigned UseClass = get(UseNode->getMachineOpcode()).getSchedClass();
-  return ItinData->getOperandLatency(DefClass, DefIdx, UseClass, UseIdx);
-}
-
-unsigned TargetInstrInfo::getInstrLatency(const InstrItineraryData *ItinData,
-                                          SDNode *N) const {
-  if (!ItinData || ItinData->isEmpty())
-    return 1;
-
-  if (!N->isMachineOpcode())
-    return 1;
-
-  return ItinData->getStageLatency(get(N->getMachineOpcode()).getSchedClass());
-}
-
-//===----------------------------------------------------------------------===//
 //  MachineInstr latency interface.
 //===----------------------------------------------------------------------===//
 
@@ -1923,54 +1891,6 @@ bool TargetInstrInfo::getInsertSubregInputs(
   InsertedReg.SubReg = MOInsertedReg.getSubReg();
   InsertedReg.SubIdx = (unsigned)MOSubIdx.getImm();
   return true;
-}
-
-// Returns a MIRPrinter comment for this machine operand.
-std::string TargetInstrInfo::createMIROperandComment(const MachineInstr &MI,
-                                                     const MachineOperand &Op,
-                                                     unsigned OpIdx) const {
-
-  if (!MI.isInlineAsm())
-    return "";
-
-  std::string Flags;
-  raw_string_ostream OS(Flags);
-
-  if (OpIdx == InlineAsm::MIOp_ExtraInfo) {
-    // Print HasSideEffects, MayLoad, MayStore, IsAlignStack
-    unsigned ExtraInfo = Op.getImm();
-    OS << interleaved(InlineAsm::getExtraInfoNames(ExtraInfo), " ");
-    return Flags;
-  }
-
-  int FlagIdx = MI.findInlineAsmFlagIdx(OpIdx);
-  if (FlagIdx < 0 || (unsigned)FlagIdx != OpIdx)
-    return "";
-
-  assert(Op.isImm() && "Expected flag operand to be an immediate");
-  // Pretty print the inline asm operand descriptor.
-  unsigned Flag = Op.getImm();
-  const InlineAsm::Flag F(Flag);
-  OS << F.getKindName();
-
-  unsigned RCID;
-  if (!F.isImmKind() && !F.isMemKind() && F.hasRegClassConstraint(RCID))
-    OS << ':' << TRI.getRegClassName(TRI.getRegClass(RCID));
-
-  if (F.isMemKind()) {
-    InlineAsm::ConstraintCode MCID = F.getMemoryConstraintID();
-    OS << ":" << InlineAsm::getMemConstraintName(MCID);
-  }
-
-  unsigned TiedTo;
-  if (F.isUseOperandTiedToDef(TiedTo))
-    OS << " tiedto:$" << TiedTo;
-
-  if ((F.isRegDefKind() || F.isRegDefEarlyClobberKind() || F.isRegUseKind()) &&
-      F.getRegMayBeFolded())
-    OS << " foldable";
-
-  return Flags;
 }
 
 void TargetInstrInfo::mergeOutliningCandidateAttributes(

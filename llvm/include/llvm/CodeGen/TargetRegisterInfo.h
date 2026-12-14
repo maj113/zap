@@ -416,12 +416,6 @@ public:
     return true;
   }
 
-  /// Returns true if PhysReg cannot be written to in inline asm statements.
-  virtual bool isInlineAsmReadOnlyReg(const MachineFunction &MF,
-                                      MCRegister PhysReg) const {
-    return false;
-  }
-
   /// Returns true if PhysReg is unallocatable and constant throughout the
   /// function.  Used by MachineRegisterInfo::isConstantPhysReg().
   virtual bool isConstantPhysReg(MCRegister PhysReg) const { return false; }
@@ -493,18 +487,6 @@ public:
   findCommonRegClass(const TargetRegisterClass *DefRC, unsigned DefSubReg,
                      const TargetRegisterClass *SrcRC,
                      unsigned SrcSubReg) const;
-
-  // For a copy-like instruction that defines a register of class DefRC with
-  // subreg index DefSubReg, reading from another source with class SrcRC and
-  // subregister SrcSubReg return true if this is a preferable copy
-  // instruction or an earlier use should be used.
-  virtual bool shouldRewriteCopySrc(const TargetRegisterClass *DefRC,
-                                    unsigned DefSubReg,
-                                    const TargetRegisterClass *SrcRC,
-                                    unsigned SrcSubReg) const {
-    // If this source does not incur a cross register bank copy, use it.
-    return findCommonRegClass(DefRC, DefSubReg, SrcRC, SrcSubReg) != nullptr;
-  }
 
   /// Returns the largest legal sub-class of \p RC that supports the
   /// sub-register index \p Idx.
@@ -895,33 +877,10 @@ public:
     return false;
   }
 
-  /// Returns true if the target requires using the RegScavenger directly for
-  /// frame elimination despite using requiresFrameIndexScavenging.
-  virtual bool requiresFrameIndexReplacementScavenging(
-      const MachineFunction &MF) const {
-    return false;
-  }
-
   /// Returns true if the target wants the LocalStackAllocation pass to be run
   /// and virtual base registers used for more efficient stack access.
   virtual bool requiresVirtualBaseRegisters(const MachineFunction &MF) const {
     return false;
-  }
-
-  /// Return true if target has reserved a spill slot in the stack frame of
-  /// the given function for the specified register. e.g. On x86, if the frame
-  /// register is required, the first fixed stack object is reserved as its
-  /// spill slot. This tells PEI not to create a new stack frame
-  /// object for the given register. It should be called only after
-  /// determineCalleeSaves().
-  virtual bool hasReservedSpillSlot(const MachineFunction &MF, Register Reg,
-                                    int &FrameIdx) const {
-    return false;
-  }
-
-  /// Returns true if the live-ins should be tracked after register allocation.
-  virtual bool trackLivenessAfterRegAlloc(const MachineFunction &MF) const {
-    return true;
   }
 
   /// True if the stack can be realigned for the target.
@@ -985,18 +944,6 @@ public:
 
   virtual int64_t getDwarfRegNumForVirtReg(Register RegNum, bool isEH) const {
     llvm_unreachable("getDwarfRegNumForVirtReg does not exist on this target");
-  }
-
-  /// Spill the register so it can be used by the register scavenger.
-  /// Return true if the register was spilled, false otherwise.
-  /// If this function does not spill the register, the scavenger
-  /// will instead spill it to the emergency spill slot.
-  virtual bool saveScavengerRegister(MachineBasicBlock &MBB,
-                                     MachineBasicBlock::iterator I,
-                                     MachineBasicBlock::iterator &UseMI,
-                                     const TargetRegisterClass *RC,
-                                     Register Reg) const {
-    return false;
   }
 
   /// Process frame indices in reverse block order. This changes the behavior of
@@ -1092,33 +1039,6 @@ public:
   /// of the set as well.
   bool checkAllSuperRegsMarked(const BitVector &RegisterSet,
       ArrayRef<MCPhysReg> Exceptions = ArrayRef<MCPhysReg>()) const;
-
-  virtual const TargetRegisterClass *
-  getConstrainedRegClassForReg(Register Reg,
-                               const MachineRegisterInfo &MRI) const {
-    return nullptr;
-  }
-
-  /// Some targets have non-allocatable registers that aren't technically part
-  /// of the explicit callee saved register list, but should be handled as such
-  /// in certain cases.
-  virtual bool isNonallocatableRegisterCalleeSave(MCRegister Reg) const {
-    return false;
-  }
-
-  /// Some targets delay assigning the frame until late and use a placeholder
-  /// to represent it earlier. This method can be used to identify the frame
-  /// register placeholder.
-  virtual bool isVirtualFrameRegister(MCRegister Reg) const { return false; }
-
-  virtual std::optional<uint8_t> getVRegFlagValue(StringRef Name) const {
-    return {};
-  }
-
-  virtual SmallVector<StringLiteral>
-  getVRegFlagsOfReg(Register Reg, const MachineFunction &MF) const {
-    return {};
-  }
 
   // Whether this register should be ignored when generating CodeView debug
   // info, because it's a known there is no mapping available.

@@ -51,7 +51,6 @@ class MachineCombinerImpl {
   MachineTraceMetrics::Ensemble *TraceEnsemble = nullptr;
   MachineBlockFrequencyInfo *MBFI = nullptr;
   ProfileSummaryInfo *PSI = nullptr;
-  RegisterClassInfo *RegClassInfo = nullptr;
 
   TargetSchedModel TSchedModel;
 
@@ -59,7 +58,7 @@ public:
   MachineCombinerImpl() = default;
   bool run(MachineFunction &MF, MachineLoopInfo *MLI,
            MachineTraceMetrics *Traces, ProfileSummaryInfo *PSI,
-           MachineBlockFrequencyInfo *MBFI, RegisterClassInfo *RegClassInfo);
+           MachineBlockFrequencyInfo *MBFI);
 
 private:
   bool combineInstructions(MachineBasicBlock *);
@@ -77,10 +76,6 @@ private:
                                SmallVectorImpl<MachineInstr *> &DelInstrs,
                                DenseMap<Register, unsigned> &InstrIdxForVirtReg,
                                unsigned Pattern, bool SlackIsAccurate);
-  bool reduceRegisterPressure(MachineInstr &Root, MachineBasicBlock *MBB,
-                              SmallVectorImpl<MachineInstr *> &InsInstrs,
-                              SmallVectorImpl<MachineInstr *> &DelInstrs,
-                              unsigned Pattern);
   bool preservesResourceLen(MachineBasicBlock *MBB,
                             MachineTraceMetrics::Trace BlockTrace,
                             SmallVectorImpl<MachineInstr *> &InsInstrs,
@@ -120,6 +115,8 @@ INITIALIZE_PASS_END(MachineCombinerLegacy, DEBUG_TYPE, "Machine InstCombiner",
 void MachineCombinerLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.setPreservesCFG();
   AU.addRequired<MachineLoopInfoWrapperPass>();
+  // Unused here, but computing RegisterClassInfo at this point keeps the
+  // results later passes see unchanged.
   AU.addRequired<MachineRegisterClassInfoWrapperPass>();
   AU.addRequired<MachineTraceMetricsWrapperPass>();
   AU.addPreserved<MachineTraceMetricsWrapperPass>();
@@ -314,17 +311,6 @@ MachineCombinerImpl::getLatenciesForInstrSequences(
   return {NewRootLatency, RootLatency};
 }
 
-bool MachineCombinerImpl::reduceRegisterPressure(
-    MachineInstr &Root, MachineBasicBlock *MBB,
-    SmallVectorImpl<MachineInstr *> &InsInstrs,
-    SmallVectorImpl<MachineInstr *> &DelInstrs, unsigned Pattern) {
-  // FIXME: for now, we don't do any check for the register pressure patterns.
-  // We treat them as always profitable. But we can do better if we make
-  // RegPressureTracker class be aware of TIE attribute. Then we can get an
-  // accurate compare of register pressure with DelInstrs or InsInstrs.
-  return true;
-}
-
 /// The DAGCombine code sequence ends in MI (Machine Instruction) Root.
 /// The new code sequence ends in MI NewRoot. A necessary condition for the new
 /// sequence to replace the old sequence is that it cannot lengthen the critical
@@ -436,14 +422,12 @@ bool MachineCombinerImpl::preservesResourceLen(
                     << ResLenBeforeCombine
                     << " and after: " << ResLenAfterCombine << "\n");
   LLVM_DEBUG(
-      ResLenAfterCombine <=
-              ResLenBeforeCombine + TII->getExtendResourceLenLimit()
+      ResLenAfterCombine <= ResLenBeforeCombine
           ? dbgs() << "\t\t  As result it IMPROVES/PRESERVES Resource Length\n"
           : dbgs() << "\t\t  As result it DOES NOT improve/preserve Resource "
                       "Length\n");
 
-  return ResLenAfterCombine <=
-         ResLenBeforeCombine + TII->getExtendResourceLenLimit();
+  return ResLenAfterCombine <= ResLenBeforeCombine;
 }
 
 /// Inserts InsInstrs and deletes DelInstrs. Incrementally updates instruction
@@ -520,9 +504,6 @@ bool MachineCombinerImpl::combineInstructions(MachineBasicBlock *MBB) {
 
   bool OptForSize = llvm::shouldOptimizeForSize(MBB, PSI, MBFI);
 
-  bool DoRegPressureReduce =
-      TII->shouldReduceRegisterPressure(MBB, RegClassInfo);
-
   while (BlockIter != MBB->end()) {
     auto &MI = *BlockIter++;
     SmallVector<unsigned, 16> Patterns;
@@ -553,7 +534,9 @@ bool MachineCombinerImpl::combineInstructions(MachineBasicBlock *MBB) {
     // machine-combiner-verify-pattern-order is enabled, all patterns are
     // checked to ensure later patterns do not provide better latency savings.
 
-    if (!TII->getMachineCombinerPatterns(MI, Patterns, DoRegPressureReduce))
+    // No target reduces register pressure with combiner patterns.
+    if (!TII->getMachineCombinerPatterns(MI, Patterns,
+                                         /*DoRegPressureReduce=*/false))
       continue;
 
     for (const auto P : Patterns) {
@@ -572,27 +555,6 @@ bool MachineCombinerImpl::combineInstructions(MachineBasicBlock *MBB) {
         // Update depths since the last incremental update.
         TraceEnsemble->updateDepths(LastUpdate, BlockIter, RegUnits);
         LastUpdate = BlockIter;
-      }
-
-      if (DoRegPressureReduce &&
-          getCombinerObjective(P) ==
-              CombinerObjective::MustReduceRegisterPressure) {
-        if (MBB->sizeWithoutDebugLargerThan(inc_threshold)) {
-          // Use incremental depth updates for basic blocks above threshold
-          IncrementalUpdate = true;
-          LastUpdate = BlockIter;
-        }
-        if (reduceRegisterPressure(MI, MBB, InsInstrs, DelInstrs, P)) {
-          // Replace DelInstrs with InsInstrs.
-          insertDeleteInstructions(MBB, MI, InsInstrs, DelInstrs, TraceEnsemble,
-                                   RegUnits, TII, P, IncrementalUpdate);
-          Changed |= true;
-
-          // Go back to previous instruction as it may have ILP reassociation
-          // opportunity.
-          BlockIter--;
-          break;
-        }
       }
 
       if (ML && TII->isThroughputPattern(P)) {
@@ -654,8 +616,7 @@ bool MachineCombinerImpl::combineInstructions(MachineBasicBlock *MBB) {
 bool MachineCombinerImpl::run(MachineFunction &MF, MachineLoopInfo *MLI,
                               MachineTraceMetrics *Traces,
                               ProfileSummaryInfo *PSI,
-                              MachineBlockFrequencyInfo *MBFI,
-                              RegisterClassInfo *RegClassInfo) {
+                              MachineBlockFrequencyInfo *MBFI) {
   STI = &MF.getSubtarget();
   TII = STI->getInstrInfo();
   TRI = STI->getRegisterInfo();
@@ -666,7 +627,6 @@ bool MachineCombinerImpl::run(MachineFunction &MF, MachineLoopInfo *MLI,
   this->Traces = Traces;
   this->PSI = PSI;
   this->MBFI = MBFI;
-  this->RegClassInfo = RegClassInfo;
   TraceEnsemble = nullptr;
 
   LLVM_DEBUG(dbgs() << "Machine InstCombiner: " << MF.getName() << '\n');
@@ -693,8 +653,6 @@ bool MachineCombinerLegacy::runOnMachineFunction(MachineFunction &MF) {
   auto *MBFI = (PSI && PSI->hasProfileSummary())
                    ? &getAnalysis<LazyMachineBlockFrequencyInfoPass>().getBFI()
                    : nullptr;
-  auto &RegClassInfo =
-      getAnalysis<MachineRegisterClassInfoWrapperPass>().getRCI();
-  return MachineCombinerImpl().run(MF, MLI, Traces, PSI, MBFI, &RegClassInfo);
+  return MachineCombinerImpl().run(MF, MLI, Traces, PSI, MBFI);
 }
 

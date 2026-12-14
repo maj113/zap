@@ -28,16 +28,18 @@ class ExecutionDomainFixImpl {
   MachineFunction *MF = nullptr;
   const TargetInstrInfo *TII = nullptr;
   const TargetRegisterInfo *TRI = nullptr;
-  std::vector<SmallVector<int, 1>> AliasMap;
+  /// Physical register P aliases the RC indices
+  /// AliasIdx[AliasBegin[P] .. AliasBegin[P + 1]), in ascending order.
+  SmallVector<unsigned, 0> AliasBegin;
+  SmallVector<int, 0> AliasIdx;
   /// Value currently in each register, or NULL when no value is being tracked.
-  /// This counts as a DomainValue reference.
-  using LiveRegsDVInfo = std::vector<DomainValue *>;
-  LiveRegsDVInfo LiveRegs;
-  /// Keeps domain information for all registers. Note that this
+  /// This counts as a DomainValue reference. Empty outside a block.
+  SmallVector<DomainValue *, 0> LiveRegs;
+  /// Live-out values of each block, one row of RC->getNumRegs() entries per
+  /// block number; a row stays null until its block is left. Note that this
   /// is different from the usual definition notion of liveness. The CPU
   /// doesn't care whether or not we consider a register killed.
-  using OutRegsInfoMap = SmallVector<LiveRegsDVInfo, 4>;
-  OutRegsInfoMap MBBOutRegsInfos;
+  SmallVector<DomainValue *, 0> OutRegs;
 
   ReachingDefInfo *RDI = nullptr;
 
@@ -113,9 +115,9 @@ private:
 
 iterator_range<SmallVectorImpl<int>::const_iterator>
 ExecutionDomainFixImpl::regIndices(MCRegister Reg) const {
-  assert(Reg < AliasMap.size() && "Invalid register");
-  const auto &Entry = AliasMap[Reg.id()];
-  return make_range(Entry.begin(), Entry.end());
+  assert(Reg.id() + 1 < AliasBegin.size() && "Invalid register");
+  return make_range(AliasIdx.begin() + AliasBegin[Reg.id()],
+                    AliasIdx.begin() + AliasBegin[Reg.id() + 1]);
 }
 
 DomainValue *ExecutionDomainFixImpl::alloc(int domain) {
@@ -262,16 +264,15 @@ void ExecutionDomainFixImpl::enterBasicBlock(
   }
 
   // Try to coalesce live-out registers from predecessors.
+  const unsigned NumRegs = RC->getNumRegs();
   for (MachineBasicBlock *pred : MBB->predecessors()) {
-    assert(unsigned(pred->getNumber()) < MBBOutRegsInfos.size() &&
+    assert((unsigned(pred->getNumber()) + 1) * NumRegs <= OutRegs.size() &&
            "Should have pre-allocated MBBInfos for all MBBs");
-    LiveRegsDVInfo &Incoming = MBBOutRegsInfos[pred->getNumber()];
-    // Incoming is null if this is a backedge from a BB
-    // we haven't processed yet
-    if (Incoming.empty())
-      continue;
+    // The row is all null if this is a backedge from a BB we haven't
+    // processed yet.
+    DomainValue **Incoming = OutRegs.data() + pred->getNumber() * NumRegs;
 
-    for (unsigned rx = 0; rx != RC->getNumRegs(); ++rx) {
+    for (unsigned rx = 0; rx != NumRegs; ++rx) {
       DomainValue *pdv = resolve(Incoming[rx]);
       if (!pdv)
         continue;
@@ -304,14 +305,17 @@ void ExecutionDomainFixImpl::enterBasicBlock(
 void ExecutionDomainFixImpl::leaveBasicBlock(
     const LoopTraversal::TraversedMBBInfo &TraversedMBB) {
   assert(!LiveRegs.empty() && "Must enter basic block first.");
+  const unsigned NumRegs = RC->getNumRegs();
   unsigned MBBNumber = TraversedMBB.MBB->getNumber();
-  assert(MBBNumber < MBBOutRegsInfos.size() &&
+  assert((MBBNumber + 1) * NumRegs <= OutRegs.size() &&
          "Unexpected basic block number.");
   // Save register clearances at end of MBB - used by enterBasicBlock().
-  for (DomainValue *OldLiveReg : MBBOutRegsInfos[MBBNumber]) {
-    release(OldLiveReg);
-  }
-  MBBOutRegsInfos[MBBNumber] = LiveRegs;
+  // LiveRegs' references move into the row.
+  DomainValue **Row = OutRegs.data() + MBBNumber * NumRegs;
+  for (unsigned rx = 0; rx != NumRegs; ++rx)
+    release(Row[rx]);
+  for (unsigned rx = 0; rx != NumRegs; ++rx)
+    Row[rx] = LiveRegs[rx];
   LiveRegs.clear();
 }
 
@@ -535,19 +539,29 @@ bool ExecutionDomainFixImpl::runOnMachineFunction(
 
   RDI = GetRDI();
 
-  // Initialize the AliasMap on the first use.
-  if (AliasMap.empty()) {
-    // Given a PhysReg, AliasMap[PhysReg] returns a list of indices into RC and
-    // therefore the LiveRegs array.
-    AliasMap.resize(TRI->getNumRegs());
-    for (unsigned i = 0, e = RC->getNumRegs(); i != e; ++i)
-      for (MCRegAliasIterator AI(RC->getRegister(i), TRI, true); AI.isValid();
-           ++AI)
-        AliasMap[(*AI).id()].push_back(i);
-  }
+  // Given a PhysReg, the alias map gives the indices into RC and therefore
+  // the LiveRegs array: count each register's aliases, then fill them in RC
+  // order.
+  const unsigned NumRegs = RC->getNumRegs();
+  AliasBegin.assign(TRI->getNumRegs() + 1, 0);
+  for (unsigned i = 0; i != NumRegs; ++i)
+    for (MCRegAliasIterator AI(RC->getRegister(i), TRI, true); AI.isValid();
+         ++AI)
+      ++AliasBegin[(*AI).id() + 1];
+  for (unsigned P = 1, E = AliasBegin.size(); P != E; ++P)
+    AliasBegin[P] += AliasBegin[P - 1];
+  AliasIdx.resize_for_overwrite(AliasBegin.back());
+  // AliasBegin[P] serves as P's fill cursor and ends at P's end, which is
+  // P + 1's begin; shift the entries back up by one afterwards.
+  for (unsigned i = 0; i != NumRegs; ++i)
+    for (MCRegAliasIterator AI(RC->getRegister(i), TRI, true); AI.isValid();
+         ++AI)
+      AliasIdx[AliasBegin[(*AI).id()]++] = i;
+  for (unsigned P = AliasBegin.size() - 1; P != 0; --P)
+    AliasBegin[P] = AliasBegin[P - 1];
+  AliasBegin[0] = 0;
 
-  // Initialize the MBBOutRegsInfos
-  MBBOutRegsInfos.resize(mf.getNumBlockIDs());
+  OutRegs.assign(mf.getNumBlockIDs() * NumRegs, nullptr);
 
   // Traverse the basic blocks.
   LoopTraversal Traversal;
@@ -555,12 +569,11 @@ bool ExecutionDomainFixImpl::runOnMachineFunction(
   for (const LoopTraversal::TraversedMBBInfo &TraversedMBB : TraversedMBBOrder)
     processBasicBlock(TraversedMBB);
 
-  for (const LiveRegsDVInfo &OutLiveRegs : MBBOutRegsInfos)
-    for (DomainValue *OutLiveReg : OutLiveRegs)
-      if (OutLiveReg)
-        release(OutLiveReg);
+  for (DomainValue *OutLiveReg : OutRegs)
+    if (OutLiveReg)
+      release(OutLiveReg);
 
-  MBBOutRegsInfos.clear();
+  OutRegs.clear();
   Avail.clear();
   Allocator.DestroyAll();
 

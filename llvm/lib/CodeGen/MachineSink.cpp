@@ -341,10 +341,6 @@ bool MachineSinking::PerformSinkAndFold(MachineInstr &MI,
       MI.getOpcode() == TargetOpcode::REG_SEQUENCE)
     return false;
 
-  // Don't sink instructions that the target prefers not to sink.
-  if (!TII->shouldSink(MI))
-    return false;
-
   // Check if it's safe to move the instruction.
   bool SawStore = true;
   if (!MI.isSafeToMove(SawStore))
@@ -844,9 +840,8 @@ bool MachineSinking::isWorthBreakingCriticalEdge(
     }
   }
 
-  // Let the target decide if it's worth breaking this
-  // critical edge for a "cheap" instruction.
-  return TII->shouldBreakCriticalEdgeToSink(MI);
+  // No target breaks the edge for a "cheap" instruction.
+  return false;
 }
 
 bool MachineSinking::isLegalToBreakCriticalEdge(MachineInstr &MI,
@@ -1232,9 +1227,6 @@ MachineSinking::FindSuccToSinkTo(MachineInstr &MI, MachineBasicBlock *MBB,
   if (SuccToSinkTo && SuccToSinkTo->isInlineAsmBrIndirectTarget())
     return nullptr;
 
-  if (SuccToSinkTo && !TII->isSafeToSink(MI, SuccToSinkTo, CI))
-    return nullptr;
-
   return SuccToSinkTo;
 }
 
@@ -1477,10 +1469,6 @@ bool MachineSinking::hasStoreBetween(MachineBasicBlock *From,
 /// instruction out of its current block into a successor.
 bool MachineSinking::SinkInstruction(MachineInstr &MI, bool &SawStore,
                                      AllSuccsCache &AllSuccessors) {
-  // Don't sink instructions that the target prefers not to sink.
-  if (!TII->shouldSink(MI))
-    return false;
-
   // Check if it's safe to move the instruction.
   if (!MI.isSafeToMove(SawStore))
     return false;
@@ -1919,13 +1907,6 @@ bool PostRAMachineSinkingImpl::tryToSinkCopy(MachineBasicBlock &CurBB,
           SeenDbgInstrs[RegOps.first].emplace_back(&MI,
                                                    std::move(RegOps.second));
       }
-      continue;
-    }
-
-    // Don't postRASink instructions that the target prefers not to sink.
-    if (!TII->shouldPostRASink(MI)) {
-      LiveRegUnits::accumulateUsedDefed(MI, ModifiedRegUnits, UsedRegUnits,
-                                        TRI);
       continue;
     }
 

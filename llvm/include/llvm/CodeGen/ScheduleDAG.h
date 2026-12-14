@@ -733,14 +733,14 @@ class TargetRegisterInfo;
     SmallVector<std::pair<SUnit *, SUnit *>, 16> Updates;
 
     /// Maps topological index to the node number.
-    std::vector<int> Index2Node;
+    SmallVector<int, 0> Index2Node;
     /// Maps the node number to its topological index.
-    std::vector<int> Node2Index;
+    SmallVector<int, 0> Node2Index;
     /// a set of nodes visited during a DFS traversal.
     BitVector Visited;
     /// A worklist for use during traversals. Retained after traversals so must
     /// be cleared before use.
-    std::vector<const SUnit *> WorkList;
+    SmallVector<const SUnit *, 0> WorkList;
     /// Cache of reachability queries. {A, B} -> true if B is reachable from A.
     /// The keys are SUnit NodeNums.
     DenseMap<std::pair<int, int>, bool> Reachable;
@@ -796,15 +796,15 @@ class TargetRegisterInfo;
     /// added.
     void MarkDirty() { Dirty = true; }
 
-    typedef std::vector<int>::iterator iterator;
-    typedef std::vector<int>::const_iterator const_iterator;
+    typedef SmallVectorImpl<int>::iterator iterator;
+    typedef SmallVectorImpl<int>::const_iterator const_iterator;
     iterator begin() { return Index2Node.begin(); }
     const_iterator begin() const { return Index2Node.begin(); }
     iterator end() { return Index2Node.end(); }
     const_iterator end() const { return Index2Node.end(); }
 
-    typedef std::vector<int>::reverse_iterator reverse_iterator;
-    typedef std::vector<int>::const_reverse_iterator const_reverse_iterator;
+    typedef SmallVectorImpl<int>::reverse_iterator reverse_iterator;
+    typedef SmallVectorImpl<int>::const_reverse_iterator const_reverse_iterator;
     reverse_iterator rbegin() { return Index2Node.rbegin(); }
     const_reverse_iterator rbegin() const { return Index2Node.rbegin(); }
     reverse_iterator rend() { return Index2Node.rend(); }

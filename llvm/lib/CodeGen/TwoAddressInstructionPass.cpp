@@ -71,7 +71,6 @@ class TwoAddressInstructionImpl {
   MachineFunction *MF = nullptr;
   const TargetInstrInfo *TII = nullptr;
   const TargetRegisterInfo *TRI = nullptr;
-  const InstrItineraryData *InstrItins = nullptr;
   MachineRegisterInfo *MRI = nullptr;
   LiveIntervals *LIS = nullptr;
   CodeGenOptLevel OptLevel = CodeGenOptLevel::None;
@@ -207,7 +206,6 @@ TwoAddressInstructionImpl::TwoAddressInstructionImpl(MachineFunction &Func,
                                                      MachineFunctionPass *P)
     : MF(&Func), TII(Func.getSubtarget().getInstrInfo()),
       TRI(Func.getSubtarget().getRegisterInfo()),
-      InstrItins(Func.getSubtarget().getInstrItineraryData()),
       MRI(&Func.getRegInfo()), OptLevel(Func.getTarget().getOptLevel()) {
   auto *LISWrapper = P->getAnalysisIfAvailable<LiveIntervalsWrapperPass>();
   LIS = LISWrapper ? &LISWrapper->getLIS() : nullptr;
@@ -894,7 +892,7 @@ bool TwoAddressInstructionImpl::rescheduleMIBelowKill(
   if (!MI->isSafeToMove(SeenStore))
     return false;
 
-  if (TII->getInstrLatency(InstrItins, *MI) > 1)
+  if (TII->getInstrLatency(nullptr, *MI) > 1)
     // FIXME: Needs more sophisticated heuristics.
     return false;
 
@@ -1022,7 +1020,7 @@ bool TwoAddressInstructionImpl::isDefTooClose(Register Reg, unsigned Dist,
       return true;  // Below MI
     unsigned DefDist = DDI->second;
     assert(Dist > DefDist && "Visited def already?");
-    if (TII->getInstrLatency(InstrItins, DefMI) > (Dist - DefDist))
+    if (TII->getInstrLatency(nullptr, DefMI) > (Dist - DefDist))
       return true;
   }
   return false;

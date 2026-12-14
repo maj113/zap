@@ -16,7 +16,6 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseMapInfo.h"
-#include "llvm/ADT/Uniformity.h"
 #include "llvm/CodeGen/MIRFormatter.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineCombinerPattern.h"
@@ -198,17 +197,6 @@ public:
   /// Given operand \p OpIdx of \p MI is a PhysReg use, return if it can be
   /// ignored for the purpose of instruction rematerialization or sinking.
   virtual bool isIgnorableUse(const MachineInstr &MI, unsigned OpIdx) const {
-    return false;
-  }
-
-  virtual bool isSafeToSink(MachineInstr &MI, MachineBasicBlock *SuccToSinkTo,
-                            MachineCycleInfo *CI) const {
-    return true;
-  }
-
-  /// For a "cheap" instruction which doesn't enable additional sinking,
-  /// should MachineSink break a critical edge to sink it anyways?
-  virtual bool shouldBreakCriticalEdgeToSink(MachineInstr &MI) const {
     return false;
   }
 
@@ -395,14 +383,6 @@ public:
       const MachineInstr &MI,
       SmallVectorImpl<const MachineMemOperand *> &Accesses) const;
 
-  /// Return true if the specified machine instruction
-  /// is a copy of one stack slot to another and has no other effect.
-  /// Provide the identity of the two frame indices.
-  virtual bool isStackSlotCopy(const MachineInstr &MI, int &DestFrameIndex,
-                               int &SrcFrameIndex) const {
-    return false;
-  }
-
   /// Compute the size in bytes and offset within a stack slot of a spilled
   /// register or subregister.
   ///
@@ -471,27 +451,6 @@ public:
   virtual bool preservesSubRegsOnDef(const MachineInstr &MI,
                                      MCRegister Reg) const {
     return false;
-  }
-
-  /// Return true if the instruction should be sunk by MachineSink.
-  ///
-  /// MachineSink determines on its own whether the instruction is safe to sink;
-  /// this gives the target a hook to override the default behavior with regards
-  /// to which instructions should be sunk.
-  ///
-  /// shouldPostRASink() is used by PostRAMachineSink.
-  virtual bool shouldSink(const MachineInstr &MI) const { return true; }
-  virtual bool shouldPostRASink(const MachineInstr &MI) const { return true; }
-
-  /// Return false if the instruction should not be hoisted by MachineLICM.
-  ///
-  /// MachineLICM determines on its own whether the instruction is safe to
-  /// hoist; this gives the target a hook to extend this assessment and prevent
-  /// an instruction being hoisted from a given loop for target specific
-  /// reasons.
-  virtual bool shouldHoist(const MachineInstr &MI,
-                           const MachineLoop *FromLoop) const {
-    return true;
   }
 
   /// Re-issue the specified 'original' instruction at the
@@ -855,31 +814,10 @@ public:
     return true;
   }
 
-  /// Generate code to reduce the loop iteration by one and check if the loop
-  /// is finished.  Return the value/register of the new loop count.  We need
-  /// this function when peeling off one or more iterations of a loop. This
-  /// function assumes the nth iteration is peeled first.
-  virtual unsigned reduceLoopCount(MachineBasicBlock &MBB,
-                                   MachineBasicBlock &PreHeader,
-                                   MachineInstr *IndVar, MachineInstr &Cmp,
-                                   SmallVectorImpl<MachineOperand> &Cond,
-                                   SmallVectorImpl<MachineInstr *> &PrevInsts,
-                                   unsigned Iter, unsigned MaxIter) const {
-    llvm_unreachable("Target didn't implement ReduceLoopCount");
-  }
-
   /// Delete the instruction OldInst and everything after it, replacing it with
   /// an unconditional branch to NewDest. This is used by the tail merging pass.
   virtual void ReplaceTailWithBranchTo(MachineBasicBlock::iterator Tail,
                                        MachineBasicBlock *NewDest) const;
-
-  /// Return true if it's legal to split the given basic
-  /// block at the specified instruction (i.e. instruction would be the start
-  /// of a new basic block).
-  virtual bool isLegalToSplitMBBAt(MachineBasicBlock &MBB,
-                                   MachineBasicBlock::iterator MBBI) const {
-    return true;
-  }
 
   /// Describes how the select will be materialized:
   ///   CondCycles        - number of cycles for compare and branch
@@ -1173,14 +1111,6 @@ public:
                                           SmallVectorImpl<unsigned> &Patterns,
                                           bool DoRegPressureReduce) const;
 
-  /// Return true if target supports reassociation of instructions in machine
-  /// combiner pass to reduce register pressure for a given BB.
-  virtual bool
-  shouldReduceRegisterPressure(const MachineBasicBlock *MBB,
-                               const RegisterClassInfo *RegClassInfo) const {
-    return false;
-  }
-
   /// Fix up the placeholder we may add in genAlternativeCodeSequence().
   virtual void
   finalizeInsInstrs(MachineInstr &Root, unsigned &Pattern,
@@ -1308,9 +1238,6 @@ public:
   getReassociationOpcodes(unsigned Pattern, const MachineInstr &Root,
                           const MachineInstr &Prev) const;
 
-  /// The limit on resource length extension we accept in MachineCombiner Pass.
-  virtual int getExtendResourceLenLimit() const { return 0; }
-
   /// This is an architecture-specific helper function of reassociateOps.
   /// Set special operand attributes for new instructions after reassociation.
   virtual void setSpecialOperandAttr(MachineInstr &OldMI1, MachineInstr &OldMI2,
@@ -1322,10 +1249,6 @@ public:
 
   /// Return a strategy that MachineCombiner must use when creating traces.
   virtual MachineTraceStrategy getMachineCombinerTraceStrategy() const;
-
-  /// Return true if the given SDNode can be copied during scheduling
-  /// even if it has glue.
-  virtual bool canCopyGluedNodeDuringSchedule(SDNode *N) const { return false; }
 
 protected:
   /// Target-dependent implementation for foldMemoryOperand.
@@ -1473,15 +1396,6 @@ public:
     return false;
   }
 
-  /// Return true if the instruction contains a base register and offset. If
-  /// true, the function also sets the operand position in the instruction
-  /// for the base register and offset.
-  virtual bool getBaseAndOffsetPosition(const MachineInstr &MI,
-                                        unsigned &BasePos,
-                                        unsigned &OffsetPos) const {
-    return false;
-  }
-
   /// Target dependent implementation to get the values constituting the address
   /// MachineInstr that is accessing memory. These values are returned as a
   /// struct ExtAddrMode which contains all relevant information to make up the
@@ -1518,11 +1432,6 @@ public:
   /// NullValueReg = shl NullValueReg, 63.
   virtual bool preservesZeroValueInReg(const MachineInstr *MI,
                                        const Register NullValueReg) const {
-    return false;
-  }
-
-  /// If the instruction is an increment of a constant value, return the amount.
-  virtual bool getIncrementValue(const MachineInstr &MI, int &Value) const {
     return false;
   }
 
@@ -1570,16 +1479,8 @@ public:
   /// Return the noop instruction to use for a noop.
   virtual MCInst getNop() const;
 
-  /// Return true for post-incremented instructions.
-  virtual bool isPostIncrement(const MachineInstr &MI) const { return false; }
-
   /// Returns true if the instruction is already predicated.
   virtual bool isPredicated(const MachineInstr &MI) const { return false; }
-
-  // Returns a MIRPrinter comment for this machine operand.
-  virtual std::string createMIROperandComment(const MachineInstr &MI,
-                                              const MachineOperand &Op,
-                                              unsigned OpIdx) const;
 
   /// Returns true if the instruction is a
   /// terminator instruction that has not been predicated.
@@ -1719,10 +1620,6 @@ public:
     return Opcode <= TargetOpcode::COPY;
   }
 
-  virtual std::optional<unsigned>
-  getOperandLatency(const InstrItineraryData *ItinData, SDNode *DefNode,
-                    unsigned DefIdx, SDNode *UseNode, unsigned UseIdx) const;
-
   /// Compute and return the use operand latency of a given pair of def and use.
   /// In most cases, the static scheduling itinerary was enough to determine the
   /// operand latency. But it may not be possible for instructions with variable
@@ -1742,9 +1639,6 @@ public:
   virtual unsigned getInstrLatency(const InstrItineraryData *ItinData,
                                    const MachineInstr &MI,
                                    unsigned *PredCost = nullptr) const;
-
-  virtual unsigned getInstrLatency(const InstrItineraryData *ItinData,
-                                   SDNode *Node) const;
 
   /// Return the default expected latency for a def based on its opcode.
   unsigned defaultDefLatency(const TargetSubtargetInfo &STI,
@@ -1915,39 +1809,6 @@ public:
     return false;
   }
 
-  /// Return the value to use for the MachineCSE's LookAheadLimit,
-  /// which is a heuristic used for CSE'ing phys reg defs.
-  virtual unsigned getMachineCSELookAheadLimit() const {
-    // The default lookahead is small to prevent unprofitable quadratic
-    // behavior.
-    return 5;
-  }
-
-  /// Return the maximal number of alias checks on memory operands. For
-  /// instructions with more than one memory operands, the alias check on a
-  /// single MachineInstr pair has quadratic overhead and results in
-  /// unacceptable performance in the worst case. The limit here is to clamp
-  /// that maximal checks performed. Usually, that's the product of memory
-  /// operand numbers from that pair of MachineInstr to be checked. For
-  /// instance, with two MachineInstrs with 4 and 5 memory operands
-  /// correspondingly, a total of 20 checks are required. With this limit set to
-  /// 16, their alias check is skipped. We choose to limit the product instead
-  /// of the individual instruction as targets may have special MachineInstrs
-  /// with a considerably high number of memory operands, such as `ldm` in ARM.
-  /// Setting this limit per MachineInstr would result in either too high
-  /// overhead or too rigid restriction.
-  virtual unsigned getMemOperandAACheckLimit() const { return 16; }
-
-  /// Return an array that contains the ids of the target indices (used for the
-  /// TargetIndex machine operand) and their names.
-  ///
-  /// MIR Serialization is able to serialize only the target indices that are
-  /// defined by this method.
-  virtual ArrayRef<std::pair<int, const char *>>
-  getSerializableTargetIndices() const {
-    return {};
-  }
-
   /// Decompose the machine operand's target flags into two values - the direct
   /// target flag value and any of bit flags that are applied.
   virtual std::pair<unsigned, unsigned>
@@ -2006,28 +1867,6 @@ public:
   virtual unsigned getLiveRangeSplitOpcode(Register Reg,
                                            const MachineFunction &MF) const {
     return TargetOpcode::COPY;
-  }
-
-  /// During PHI eleimination lets target to make necessary checks and
-  /// insert the copy to the PHI destination register in a target specific
-  /// manner.
-  virtual MachineInstr *createPHIDestinationCopy(
-      MachineBasicBlock &MBB, MachineBasicBlock::iterator InsPt,
-      const DebugLoc &DL, Register Src, Register Dst) const {
-    return BuildMI(MBB, InsPt, DL, get(TargetOpcode::COPY), Dst)
-        .addReg(Src);
-  }
-
-  /// During PHI eleimination lets target to make necessary checks and
-  /// insert the copy to the PHI destination register in a target specific
-  /// manner.
-  virtual MachineInstr *createPHISourceCopy(MachineBasicBlock &MBB,
-                                            MachineBasicBlock::iterator InsPt,
-                                            const DebugLoc &DL, Register Src,
-                                            unsigned SrcSubReg,
-                                            Register Dst) const {
-    return BuildMI(MBB, InsPt, DL, get(TargetOpcode::COPY), Dst)
-        .addReg(Src, {}, SrcSubReg);
   }
 
   /// Returns a \p outliner::OutlinedFunction struct containing target-specific
@@ -2179,21 +2018,10 @@ public:
     return OptLevel >= CodeGenOptLevel::Aggressive ? 4 : 2;
   }
 
-  /// Returns the target-specific default value for tail merging.
-  /// This value will be used if the tail-merge-size argument is not provided.
-  virtual unsigned getTailMergeSize(const MachineFunction &MF) const {
-    return 3;
-  }
-
   /// Returns the callee operand from the given \p MI.
   virtual const MachineOperand &getCalleeOperand(const MachineInstr &MI) const {
     assert(MI.isCall());
     return MI.getOperand(0);
-  }
-
-  /// Return the uniformity behavior of the given value.
-  virtual ValueUniformity getValueUniformity(const MachineInstr &MI) const {
-    return ValueUniformity::Default;
   }
 
   // Get the call frame size just before MI.

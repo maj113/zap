@@ -102,7 +102,6 @@ private:
   IntegerType *getCorrespondingIntegerType(Type *T, const DataLayout &DL);
   LoadInst *convertAtomicLoadToIntegerType(LoadInst *LI);
   bool tryExpandAtomicLoad(LoadInst *LI);
-  bool expandAtomicLoadToLL(LoadInst *LI);
   bool expandAtomicLoadToCmpXchg(LoadInst *LI);
   StoreInst *convertAtomicStoreToIntegerType(StoreInst *SI);
   bool tryExpandAtomicStore(StoreInst *SI);
@@ -123,8 +122,6 @@ private:
       AtomicRMWInst *I, TargetLoweringBase::AtomicExpansionKind ExpansionKind);
   AtomicRMWInst *widenPartwordAtomicRMW(AtomicRMWInst *AI);
   bool expandPartwordCmpXchg(AtomicCmpXchgInst *I);
-  void expandAtomicRMWToMaskedIntrinsic(AtomicRMWInst *AI);
-  void expandAtomicCmpXchgToMaskedIntrinsic(AtomicCmpXchgInst *CI);
 
   AtomicCmpXchgInst *convertCmpXchgToIntegerType(AtomicCmpXchgInst *CI);
   Value *insertRMWCmpXchgLoop(
@@ -380,9 +377,9 @@ bool AtomicExpandImpl::processAtomicInstr(Instruction *I) {
       return true;
     }
 
+    // Floating-point atomic loads are done on the same-sized integer.
     bool MadeChange = false;
-    if (TLI->shouldCastAtomicLoadInIR(LI) ==
-        TargetLoweringBase::AtomicExpansionKind::CastToInteger) {
+    if (LI->getType()->isFloatingPointTy()) {
       LI = convertAtomicLoadToIntegerType(LI);
       MadeChange = true;
     }
@@ -404,9 +401,9 @@ bool AtomicExpandImpl::processAtomicInstr(Instruction *I) {
       return true;
     }
 
+    // Floating-point atomic stores are done on the same-sized integer.
     bool MadeChange = false;
-    if (TLI->shouldCastAtomicStoreInIR(SI) ==
-        TargetLoweringBase::AtomicExpansionKind::CastToInteger) {
+    if (SI->getValueOperand()->getType()->isFloatingPointTy()) {
       SI = convertAtomicStoreToIntegerType(SI);
       MadeChange = true;
     }
@@ -434,10 +431,13 @@ bool AtomicExpandImpl::processAtomicInstr(Instruction *I) {
       }
     }
 
+    // Floating-point, pointer and vector exchanges are done on the same-sized
+    // integer.
     bool MadeChange = false;
-    if (!IsElementwiseExpand &&
-        TLI->shouldCastAtomicRMWIInIR(RMWI) ==
-            TargetLoweringBase::AtomicExpansionKind::CastToInteger) {
+    Type *ValTy = RMWI->getValOperand()->getType();
+    if (!IsElementwiseExpand && RMWI->getOperation() == AtomicRMWInst::Xchg &&
+        (ValTy->isFloatingPointTy() || ValTy->isPointerTy() ||
+         ValTy->isVectorTy())) {
       RMWI = convertAtomicXchgToIntegerType(RMWI);
       MadeChange = true;
     }
@@ -507,9 +507,6 @@ bool AtomicExpandImpl::run(Function &F,
   SingleThreaded = F.getParent()->getThreadModel() == ThreadModel::Single;
 
   const auto *Subtarget = TM->getSubtargetImpl(F);
-  // In a single-threaded environment atomics are lowered to non-atomic form
-  if (!SingleThreaded && !Subtarget->enableAtomicExpand())
-    return false;
   TLI = Subtarget->getTargetLowering();
   LibcallLowering = &getLibcallLowering(LibcallResult, *Subtarget);
   DL = &F.getDataLayout();
@@ -725,16 +722,8 @@ bool AtomicExpandImpl::tryExpandAtomicLoad(LoadInst *LI) {
         LI->getOrdering(),
         [](IRBuilderBase &Builder, Value *Loaded) { return Loaded; });
     return true;
-  case TargetLoweringBase::AtomicExpansionKind::LLOnly:
-    return expandAtomicLoadToLL(LI);
   case TargetLoweringBase::AtomicExpansionKind::CmpXChg:
     return expandAtomicLoadToCmpXchg(LI);
-  case TargetLoweringBase::AtomicExpansionKind::NotAtomic:
-    LI->setAtomic(AtomicOrdering::NotAtomic);
-    return true;
-  case TargetLoweringBase::AtomicExpansionKind::CustomExpand:
-    TLI->emitExpandAtomicLoad(LI);
-    return true;
   default:
     llvm_unreachable("Unhandled case in tryExpandAtomicLoad");
   }
@@ -744,34 +733,12 @@ bool AtomicExpandImpl::tryExpandAtomicStore(StoreInst *SI) {
   switch (TLI->shouldExpandAtomicStoreInIR(SI)) {
   case TargetLoweringBase::AtomicExpansionKind::None:
     return false;
-  case TargetLoweringBase::AtomicExpansionKind::CustomExpand:
-    TLI->emitExpandAtomicStore(SI);
-    return true;
   case TargetLoweringBase::AtomicExpansionKind::Expand:
     expandAtomicStoreToXChg(SI);
-    return true;
-  case TargetLoweringBase::AtomicExpansionKind::NotAtomic:
-    SI->setAtomic(AtomicOrdering::NotAtomic);
     return true;
   default:
     llvm_unreachable("Unhandled case in tryExpandAtomicStore");
   }
-}
-
-bool AtomicExpandImpl::expandAtomicLoadToLL(LoadInst *LI) {
-  ReplacementIRBuilder Builder(LI, *DL);
-
-  // On some architectures, load-linked instructions are atomic for larger
-  // sizes than normal loads. For example, the only 64-bit load guaranteed
-  // to be single-copy atomic by ARM is an ldrexd (A3.5.3).
-  Value *Val = TLI->emitLoadLinked(Builder, LI->getType(),
-                                   LI->getPointerOperand(), LI->getOrdering());
-  TLI->emitAtomicCmpXchgNoStoreLLBalance(Builder);
-
-  LI->replaceAllUsesWith(Val);
-  LI->eraseFromParent();
-
-  return true;
 }
 
 bool AtomicExpandImpl::expandAtomicLoadToCmpXchg(LoadInst *LI) {
@@ -953,21 +920,6 @@ bool AtomicExpandImpl::tryExpandAtomicRMW(AtomicRMWInst *AI) {
     }
     return true;
   }
-  case TargetLoweringBase::AtomicExpansionKind::MaskedIntrinsic: {
-    unsigned MinCASSize = TLI->getMinCmpXchgSizeInBits() / 8;
-    unsigned ValueSize = getAtomicOpSize(AI);
-    if (ValueSize < MinCASSize) {
-      AtomicRMWInst::BinOp Op = AI->getOperation();
-      // Widen And/Or/Xor and give the target another chance at expanding it.
-      if (Op == AtomicRMWInst::Or || Op == AtomicRMWInst::Xor ||
-          Op == AtomicRMWInst::And) {
-        tryExpandAtomicRMW(widenPartwordAtomicRMW(AI));
-        return true;
-      }
-    }
-    expandAtomicRMWToMaskedIntrinsic(AI);
-    return true;
-  }
   case TargetLoweringBase::AtomicExpansionKind::BitTestIntrinsic: {
     TLI->emitBitTestAtomicRMWIntrinsic(AI);
     return true;
@@ -982,11 +934,6 @@ bool AtomicExpandImpl::tryExpandAtomicRMW(AtomicRMWInst *AI) {
       return true;
     }
     expandAtomicSubToAdd(AI);
-    return true;
-  case TargetLoweringBase::AtomicExpansionKind::NotAtomic:
-    return lowerAtomicRMWInst(AI);
-  case TargetLoweringBase::AtomicExpansionKind::CustomExpand:
-    TLI->emitExpandAtomicRMW(AI);
     return true;
   default:
     llvm_unreachable("Unhandled case in tryExpandAtomicRMW");
@@ -1460,60 +1407,6 @@ void AtomicExpandImpl::expandAtomicOpToLLSC(
 
   I->replaceAllUsesWith(Loaded);
   I->eraseFromParent();
-}
-
-void AtomicExpandImpl::expandAtomicRMWToMaskedIntrinsic(AtomicRMWInst *AI) {
-  ReplacementIRBuilder Builder(AI, *DL);
-
-  PartwordMaskValues PMV =
-      createMaskInstrs(Builder, AI, AI->getType(), AI->getPointerOperand(),
-                       AI->getAlign(), TLI->getMinCmpXchgSizeInBits() / 8);
-
-  // The value operand must be sign-extended for signed min/max so that the
-  // target's signed comparison instructions can be used. Otherwise, just
-  // zero-ext.
-  Instruction::CastOps CastOp = Instruction::ZExt;
-  AtomicRMWInst::BinOp RMWOp = AI->getOperation();
-  if (RMWOp == AtomicRMWInst::Max || RMWOp == AtomicRMWInst::Min)
-    CastOp = Instruction::SExt;
-
-  Value *ValOperand_Shifted = Builder.CreateShl(
-      Builder.CreateCast(CastOp, AI->getValOperand(), PMV.WordType),
-      PMV.ShiftAmt, "ValOperand_Shifted");
-  Value *OldResult = TLI->emitMaskedAtomicRMWIntrinsic(
-      Builder, AI, PMV.AlignedAddr, ValOperand_Shifted, PMV.Mask, PMV.ShiftAmt,
-      AI->getOrdering());
-  Value *FinalOldResult = extractMaskedValue(Builder, OldResult, PMV);
-  AI->replaceAllUsesWith(FinalOldResult);
-  AI->eraseFromParent();
-}
-
-void AtomicExpandImpl::expandAtomicCmpXchgToMaskedIntrinsic(
-    AtomicCmpXchgInst *CI) {
-  ReplacementIRBuilder Builder(CI, *DL);
-
-  PartwordMaskValues PMV = createMaskInstrs(
-      Builder, CI, CI->getCompareOperand()->getType(), CI->getPointerOperand(),
-      CI->getAlign(), TLI->getMinCmpXchgSizeInBits() / 8);
-
-  Value *CmpVal_Shifted = Builder.CreateShl(
-      Builder.CreateZExt(CI->getCompareOperand(), PMV.WordType), PMV.ShiftAmt,
-      "CmpVal_Shifted");
-  Value *NewVal_Shifted = Builder.CreateShl(
-      Builder.CreateZExt(CI->getNewValOperand(), PMV.WordType), PMV.ShiftAmt,
-      "NewVal_Shifted");
-  Value *OldVal = TLI->emitMaskedAtomicCmpXchgIntrinsic(
-      Builder, CI, PMV.AlignedAddr, CmpVal_Shifted, NewVal_Shifted, PMV.Mask,
-      CI->getMergedOrdering());
-  Value *FinalOldVal = extractMaskedValue(Builder, OldVal, PMV);
-  Value *Res = PoisonValue::get(CI->getType());
-  Res = Builder.CreateInsertValue(Res, FinalOldVal, 0);
-  Value *Success = Builder.CreateICmpEQ(
-      CmpVal_Shifted, Builder.CreateAnd(OldVal, PMV.Mask), "Success");
-  Res = Builder.CreateInsertValue(Res, Success, 1);
-
-  CI->replaceAllUsesWith(Res);
-  CI->eraseFromParent();
 }
 
 Value *AtomicExpandImpl::insertRMWLLSCLoop(
@@ -1992,15 +1885,6 @@ bool AtomicExpandImpl::tryExpandAtomicCmpXchg(AtomicCmpXchgInst *CI) {
     return false;
   case TargetLoweringBase::AtomicExpansionKind::LLSC: {
     return expandAtomicCmpXchg(CI);
-  }
-  case TargetLoweringBase::AtomicExpansionKind::MaskedIntrinsic:
-    expandAtomicCmpXchgToMaskedIntrinsic(CI);
-    return true;
-  case TargetLoweringBase::AtomicExpansionKind::NotAtomic:
-    return lowerAtomicCmpXchgInst(CI);
-  case TargetLoweringBase::AtomicExpansionKind::CustomExpand: {
-    TLI->emitExpandAtomicCmpXchg(CI);
-    return true;
   }
   }
 }

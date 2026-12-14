@@ -41,7 +41,7 @@ using namespace llvm;
 static constexpr int HighLatencyCycles = 10;
 
 ScheduleDAGSDNodes::ScheduleDAGSDNodes(MachineFunction &mf)
-    : ScheduleDAG(mf), InstrItins(mf.getSubtarget().getInstrItineraryData()) {}
+    : ScheduleDAG(mf) {}
 
 /// Run - perform scheduling.
 ///
@@ -505,10 +505,8 @@ void ScheduleDAGSDNodes::AddSchedEdges() {
         SDep Dep = isChain ? SDep(OpSU, SDep::Barrier)
           : SDep(OpSU, SDep::Data, PhysReg);
         Dep.setLatency(OpLatency);
-        if (!isChain && !UnitLatencies) {
-          computeOperandLatency(OpN, N, i, Dep);
+        if (!isChain && !UnitLatencies)
           ST.adjustSchedDependency(OpSU, DefIdx, &SU, i, Dep, nullptr);
-        }
 
         if (!SU.addPred(Dep) && !Dep.isCtrl() && OpSU->NumRegDefsLeft > 1) {
           // Multiple register uses are combined in the same SUnit. For example,
@@ -616,49 +614,12 @@ void ScheduleDAGSDNodes::computeLatency(SUnit *SU) {
     return;
   }
 
-  if (!InstrItins || InstrItins->isEmpty()) {
-    if (N && N->isMachineOpcode() &&
-        TII->isHighLatencyDef(N->getMachineOpcode()))
-      SU->Latency = HighLatencyCycles;
-    else
-      SU->Latency = 1;
-    return;
-  }
-
-  // Compute the latency for the node.  We use the sum of the latencies for
-  // all nodes glued together into this SUnit.
-  SU->Latency = 0;
-  for (SDNode *N = SU->getNode(); N; N = N->getGluedNode())
-    if (N->isMachineOpcode())
-      SU->Latency += TII->getInstrLatency(InstrItins, N);
-}
-
-void ScheduleDAGSDNodes::computeOperandLatency(SDNode *Def, SDNode *Use,
-                                               unsigned OpIdx, SDep& dep) const{
-  // Check to see if the scheduler cares about latencies.
-  if (forceUnitLatencies())
-    return;
-
-  if (dep.getKind() != SDep::Data)
-    return;
-
-  unsigned DefIdx = Use->getOperand(OpIdx).getResNo();
-  if (Use->isMachineOpcode())
-    // Adjust the use operand index by num of defs.
-    OpIdx += TII->get(Use->getMachineOpcode()).getNumDefs();
-  std::optional<unsigned> Latency =
-      TII->getOperandLatency(InstrItins, Def, DefIdx, Use, OpIdx);
-  if (Latency > 1U && Use->getOpcode() == ISD::CopyToReg &&
-      !BB->succ_empty()) {
-    Register Reg = cast<RegisterSDNode>(Use->getOperand(1))->getReg();
-    if (Reg.isVirtual())
-      // This copy is a liveout value. It is likely coalesced, so reduce the
-      // latency so not to penalize the def.
-      // FIXME: need target specific adjustment here?
-      Latency = *Latency - 1;
-  }
-  if (Latency)
-    dep.setLatency(*Latency);
+  // No target has instruction itineraries.
+  if (N && N->isMachineOpcode() &&
+      TII->isHighLatencyDef(N->getMachineOpcode()))
+    SU->Latency = HighLatencyCycles;
+  else
+    SU->Latency = 1;
 }
 
 void ScheduleDAGSDNodes::dumpNode(const SUnit &SU) const {

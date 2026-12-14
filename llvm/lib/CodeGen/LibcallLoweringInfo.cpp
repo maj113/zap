@@ -16,10 +16,7 @@ using namespace llvm;
 const LibcallLoweringInfo &
 llvm::getLibcallLowering(const ModuleLibcallLoweringInfo &ModuleInfo,
                          const TargetSubtargetInfo &Subtarget) {
-  return ModuleInfo.getLibcallLowering(
-      &Subtarget, [&](LibcallLoweringInfo &Info) {
-        Subtarget.initLibcallLoweringInfo(Info);
-      });
+  return ModuleInfo.getLibcallLowering(&Subtarget);
 }
 
 INITIALIZE_PASS_BEGIN(LibcallLoweringInfoWrapper, "libcall-lowering-info",
@@ -34,10 +31,7 @@ LibcallLoweringInfoWrapper::LibcallLoweringInfoWrapper() : ImmutablePass(ID) {}
 
 const LibcallLoweringInfo &LibcallLoweringInfoWrapper::getLibcallLowering(
     const Module &M, const TargetSubtargetInfo &Subtarget) {
-  return getResult(M).getLibcallLowering(
-      &Subtarget, [&](LibcallLoweringInfo &Info) {
-        Subtarget.initLibcallLoweringInfo(Info);
-      });
+  return getResult(M).getLibcallLowering(&Subtarget);
 }
 
 const ModuleLibcallLoweringInfo &

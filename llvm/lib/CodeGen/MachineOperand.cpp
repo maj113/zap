@@ -399,18 +399,6 @@ static void tryToGetTargetInfo(const MachineOperand &MO,
   }
 }
 
-static const char *getTargetIndexName(const MachineFunction &MF, int Index) {
-  const auto *TII = MF.getSubtarget().getInstrInfo();
-  assert(TII && "expected instruction info");
-  auto Indices = TII->getSerializableTargetIndices();
-  auto Found = find_if(Indices, [&](const std::pair<int, const char *> &I) {
-    return I.first == Index;
-  });
-  if (Found != Indices.end())
-    return Found->second;
-  return nullptr;
-}
-
 static const char *getTargetFlagName(const TargetInstrInfo *TII, unsigned TF) {
   auto Flags = TII->getSerializableDirectMachineOperandTargetFlags();
   for (const auto &I : Flags) {
@@ -918,16 +906,11 @@ void MachineOperand::print(raw_ostream &OS, ModuleSlotTracker &MST,
     OS << "%const." << getIndex();
     printOperandOffset(OS, getOffset());
     break;
-  case MachineOperand::MO_TargetIndex: {
-    OS << "target-index(";
-    const char *Name = "<unknown>";
-    if (const MachineFunction *MF = getMFIfAvailable(*this))
-      if (const auto *TargetIndexName = ::getTargetIndexName(*MF, getIndex()))
-        Name = TargetIndexName;
-    OS << Name << ')';
+  case MachineOperand::MO_TargetIndex:
+    // No target names its target indices.
+    OS << "target-index(<unknown>)";
     printOperandOffset(OS, getOffset());
     break;
-  }
   case MachineOperand::MO_JumpTableIndex:
     OS << printJumpTableEntryReference(getIndex());
     break;

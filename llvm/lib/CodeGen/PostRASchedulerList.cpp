@@ -120,8 +120,7 @@ public:
   SchedulePostRATDList(
       MachineFunction &MF, MachineLoopInfo &MLI, AliasAnalysis *AA,
       const RegisterClassInfo &,
-      TargetSubtargetInfo::AntiDepBreakMode AntiDepMode,
-      SmallVectorImpl<const TargetRegisterClass *> &CriticalPathRCs);
+      TargetSubtargetInfo::AntiDepBreakMode AntiDepMode);
 
   ~SchedulePostRATDList() override;
 
@@ -181,25 +180,20 @@ INITIALIZE_PASS_END(PostRASchedulerLegacy, DEBUG_TYPE,
 SchedulePostRATDList::SchedulePostRATDList(
     MachineFunction &MF, MachineLoopInfo &MLI, AliasAnalysis *AA,
     const RegisterClassInfo &RCI,
-    TargetSubtargetInfo::AntiDepBreakMode AntiDepMode,
-    SmallVectorImpl<const TargetRegisterClass *> &CriticalPathRCs)
+    TargetSubtargetInfo::AntiDepBreakMode AntiDepMode)
     : ScheduleDAGInstrs(MF, &MLI), AA(AA) {
 
-  const InstrItineraryData *InstrItins =
-      MF.getSubtarget().getInstrItineraryData();
   HazardRec =
       MF.getSubtarget().getInstrInfo()->CreateTargetPostRAHazardRecognizer(
-          InstrItins, this);
+          nullptr, this);
   MF.getSubtarget().getPostRAMutations(Mutations);
 
   assert((AntiDepMode == TargetSubtargetInfo::ANTIDEP_NONE ||
           MRI.tracksLiveness()) &&
          "Live-ins must be accurate for anti-dependency breaking");
-  AntiDepBreak = ((AntiDepMode == TargetSubtargetInfo::ANTIDEP_ALL)
-                      ? createAggressiveAntiDepBreaker(MF, RCI, CriticalPathRCs)
-                      : ((AntiDepMode == TargetSubtargetInfo::ANTIDEP_CRITICAL)
-                             ? createCriticalAntiDepBreaker(MF, RCI)
-                             : nullptr));
+  AntiDepBreak = AntiDepMode == TargetSubtargetInfo::ANTIDEP_CRITICAL
+                     ? createCriticalAntiDepBreaker(MF, RCI)
+                     : nullptr;
 }
 
 SchedulePostRATDList::~SchedulePostRATDList() {
@@ -240,8 +234,7 @@ LLVM_DUMP_METHOD void SchedulePostRATDList::dumpSchedule() const {
 
 static bool enablePostRAScheduler(const TargetSubtargetInfo &ST,
                                   CodeGenOptLevel OptLevel) {
-  return ST.enablePostRAScheduler() &&
-         OptLevel >= ST.getOptLevelToEnablePostRAScheduler();
+  return ST.enablePostRAScheduler() && OptLevel >= CodeGenOptLevel::Default;
 }
 
 bool PostRAScheduler::run(MachineFunction &MF) {
@@ -252,13 +245,10 @@ bool PostRAScheduler::run(MachineFunction &MF) {
 
   TargetSubtargetInfo::AntiDepBreakMode AntiDepMode =
       Subtarget.getAntiDepBreakMode();
-  SmallVector<const TargetRegisterClass *, 4> CriticalPathRCs;
-  Subtarget.getCriticalPathRCs(CriticalPathRCs);
 
   LLVM_DEBUG(dbgs() << "PostRAScheduler\n");
 
-  SchedulePostRATDList Scheduler(MF, *MLI, AA, *RegClassInfo, AntiDepMode,
-                                 CriticalPathRCs);
+  SchedulePostRATDList Scheduler(MF, *MLI, AA, *RegClassInfo, AntiDepMode);
 
   // Loop over all of the basic blocks
   for (auto &MBB : MF) {

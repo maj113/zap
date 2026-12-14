@@ -30,13 +30,11 @@
 namespace llvm {
 
 class APInt;
-class BitVector;
 class MachineFunction;
 class ScheduleDAGMutation;
 class GlobalValue;
 class InstrItineraryData;
 struct InstrStage;
-class LibcallLoweringInfo;
 class MachineInstr;
 struct MachineSchedPolicy;
 struct MCReadAdvanceEntry;
@@ -77,8 +75,7 @@ protected: // Can only create subclasses...
 public:
   // AntiDepBreakMode - Type of anti-dependence breaking that should
   // be performed before post-RA scheduling.
-  using AntiDepBreakMode = enum { ANTIDEP_NONE, ANTIDEP_CRITICAL, ANTIDEP_ALL };
-  using RegClassVector = SmallVectorImpl<const TargetRegisterClass *>;
+  using AntiDepBreakMode = enum { ANTIDEP_NONE, ANTIDEP_CRITICAL };
 
   TargetSubtargetInfo() = delete;
   TargetSubtargetInfo(const TargetSubtargetInfo &) = delete;
@@ -109,11 +106,6 @@ public:
   }
   /// Return the target's register information.
   virtual const TargetRegisterInfo *getRegisterInfo() const = 0;
-  /// getInstrItineraryData - Returns instruction itinerary data for the target
-  /// or specific subtarget.
-  virtual const InstrItineraryData *getInstrItineraryData() const {
-    return nullptr;
-  }
 
   /// Return the number of extra cycles the processor takes to recover from a
   /// branch misprediction. Defaults to the value in the scheduling model.
@@ -126,12 +118,6 @@ public:
   virtual unsigned getLoadLatency() const {
     return getSchedModel().LoadLatency;
   }
-
-  /// Configure the LibcallLoweringInfo for this subtarget. The libcalls will be
-  /// pre-configured with defaults based on RuntimeLibcallsInfo. This may be
-  /// used to override those decisions, such as disambiguating alternative
-  /// implementations.
-  virtual void initLibcallLoweringInfo(LibcallLoweringInfo &Info) const {}
 
   /// Resolve a SchedClass at runtime, where SchedClass identifies an
   /// MCSchedClassDesc with the isVariant property. This may return the ID of
@@ -188,19 +174,11 @@ public:
   /// TargetLowering preference). It does not yet disable the postRA scheduler.
   virtual bool enableMachineScheduler() const;
 
-  /// True if the machine scheduler should disable the TLI preference
-  /// for preRA scheduling with the source level scheduler.
-  virtual bool enableMachineSchedDefaultSched() const { return true; }
-
   /// True if the subtarget should enable joining global copies.
   ///
   /// By default this is enabled if the machine scheduler is enabled, but
   /// can be overridden.
   virtual bool enableJoinGlobalCopies() const;
-
-  /// Hack to bring up option. This should be unconditionally true, all targets
-  /// should enable it and delete this.
-  virtual bool enableTerminalRule() const { return false; }
 
   /// True if the subtarget should run a scheduler after register allocation.
   ///
@@ -215,9 +193,6 @@ public:
   /// True if the subtarget should run a machine scheduler before PHI
   /// elimination.
   virtual bool enableSSAMachineScheduler() const;
-
-  /// True if the subtarget should run the atomic expansion pass.
-  virtual bool enableAtomicExpand() const;
 
   /// True if the subtarget should run the indirectbr expansion pass.
   virtual bool enableIndirectBrExpand() const;
@@ -254,23 +229,10 @@ public:
   // be performed before post-RA scheduling.
   virtual AntiDepBreakMode getAntiDepBreakMode() const { return ANTIDEP_NONE; }
 
-  // For use with PostRAScheduling: in CriticalPathRCs, return any register
-  // classes that should only be considered for anti-dependence breaking if they
-  // are on the critical path.
-  virtual void getCriticalPathRCs(RegClassVector &CriticalPathRCs) const {
-    return CriticalPathRCs.clear();
-  }
-
   // Provide an ordered list of schedule DAG mutations for the post-RA
   // scheduler.
   virtual void getPostRAMutations(
       std::vector<std::unique_ptr<ScheduleDAGMutation>> &Mutations) const {
-  }
-
-  // For use with PostRAScheduling: get the minimum optimization level needed
-  // to enable post-RA scheduling.
-  virtual CodeGenOptLevel getOptLevelToEnablePostRAScheduler() const {
-    return CodeGenOptLevel::Default;
   }
 
   /// True if the subtarget should run the local reassignment
@@ -297,34 +259,12 @@ public:
   /// possible.
   virtual bool enableSubRegLiveness() const { return false; }
 
-  /// Constructs a Mask of physical registers whose allocation orders should be
-  /// used exactly as written in the TableGen descriptions, rather than
-  /// allocating them later if they are callee-saved. Mask is empty on entry
-  /// and must either remain empty or cover all physical registers.
-  virtual void getCSRAllocationOrderMask(const MachineFunction &MF,
-                                         BitVector &Mask) const {}
-
   /// Classify a global function reference. This mainly used to fetch target
   /// special flags for lowering a function address. For example mark a function
   /// call should be plt or pc-related addressing.
   virtual unsigned char
   classifyGlobalFunctionReference(const GlobalValue *GV) const {
     return 0;
-  }
-
-  /// Enable spillage copy elimination in MachineCopyPropagation pass. This
-  /// helps removing redundant copies generated by register allocator when
-  /// handling complex eviction chains.
-  virtual bool enableSpillageCopyElimination() const { return false; }
-
-  /// Get the list of MacroFusion predicates.
-  virtual std::vector<MacroFusionPredTy> getMacroFusions() const { return {}; };
-
-  /// Whether the target has instructions where an early-clobber result
-  /// operand cannot overlap with an undef input operand.
-  virtual bool requiresDisjointEarlyClobberAndUndef() const {
-    // Conservatively assume such instructions exist by default.
-    return true;
   }
 
   virtual bool isRegisterReservedByUser(Register R) const { return false; }

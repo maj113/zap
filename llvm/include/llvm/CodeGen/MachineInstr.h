@@ -623,15 +623,24 @@ public:
     });
   }
 
+  /// Whether a debug operand is a use of \p Reg.
+  struct DebugOperandUsesReg {
+    Register Reg;
+    bool operator()(const MachineOperand &Op) const {
+      return Op.isReg() && Op.getReg() == Reg;
+    }
+  };
+
   /// Returns a range of all of the operands that correspond to a debug use of
   /// \p Reg.
-  LLVM_ABI iterator_range<filter_iterator<
-      const MachineOperand *, std::function<bool(const MachineOperand &Op)>>>
-  getDebugOperandsForReg(Register Reg) const;
-  LLVM_ABI
-  iterator_range<filter_iterator<MachineOperand *,
-                                 std::function<bool(MachineOperand &Op)>>>
-  getDebugOperandsForReg(Register Reg);
+  iterator_range<filter_iterator<const MachineOperand *, DebugOperandUsesReg>>
+  getDebugOperandsForReg(Register Reg) const {
+    return make_filter_range(debug_operands(), DebugOperandUsesReg{Reg});
+  }
+  iterator_range<filter_iterator<MachineOperand *, DebugOperandUsesReg>>
+  getDebugOperandsForReg(Register Reg) {
+    return make_filter_range(debug_operands(), DebugOperandUsesReg{Reg});
+  }
 
   bool isDebugOperand(const MachineOperand *Op) const {
     return Op >= adl_begin(debug_operands()) && Op <= adl_end(debug_operands());

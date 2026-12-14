@@ -42,7 +42,8 @@ CriticalAntiDepBreaker::CriticalAntiDepBreaker(MachineFunction &MFi,
                                                const RegisterClassInfo &RCI)
     : MF(MFi), MRI(MF.getRegInfo()), TII(MF.getSubtarget().getInstrInfo()),
       TRI(MF.getSubtarget().getRegisterInfo()), RegClassInfo(RCI),
-      Classes(TRI->getNumRegs(), nullptr), KillIndices(TRI->getNumRegs(), 0),
+      Classes(TRI->getNumRegs(), nullptr), RegRefs(TRI->getNumRegs()),
+      KillIndices(TRI->getNumRegs(), 0),
       DefIndices(TRI->getNumRegs(), 0), KeepRegs(TRI->getNumRegs(), false) {}
 
 CriticalAntiDepBreaker::~CriticalAntiDepBreaker() = default;
@@ -94,7 +95,8 @@ void CriticalAntiDepBreaker::StartBlock(MachineBasicBlock *BB) {
 }
 
 void CriticalAntiDepBreaker::FinishBlock() {
-  RegRefs.clear();
+  for (SmallVector<MachineOperand *, 2> &Refs : RegRefs)
+    Refs.clear();
   KeepRegs.reset();
 }
 
@@ -105,8 +107,7 @@ void CriticalAntiDepBreaker::Observe(MachineInstr &MI, unsigned Count,
   // this kill.
 
   // FIXME: It may be possible to remove the isKill() restriction once PR18663
-  // has been properly fixed. There can be value in processing kills as seen in
-  // the AggressiveAntiDepBreaker class.
+  // has been properly fixed.
   if (MI.isDebugInstr() || MI.isKill())
     return;
   assert(Count < InsertPosIndex && "Instruction index out of expected range!");
@@ -210,7 +211,7 @@ void CriticalAntiDepBreaker::PrescanInstruction(MachineInstr &MI) {
 
     // If we're still willing to consider this register, note the reference.
     if (Classes[Reg.id()] != reinterpret_cast<TargetRegisterClass *>(-1))
-      RegRefs.emplace(Reg, &MO);
+      RegRefs[Reg.id()].push_back(&MO);
 
     if (MO.isUse() && Special) {
       if (!KeepRegs.test(Reg.id())) {
@@ -272,7 +273,7 @@ void CriticalAntiDepBreaker::ScanInstruction(MachineInstr &MI, unsigned Count) {
             KillIndices[i] = ~0u;
             KeepRegs.reset(i);
             Classes[i] = nullptr;
-            RegRefs.erase(i);
+            RegRefs[i].clear();
           }
         }
       }
@@ -297,7 +298,7 @@ void CriticalAntiDepBreaker::ScanInstruction(MachineInstr &MI, unsigned Count) {
         DefIndices[SubregReg] = Count;
         KillIndices[SubregReg] = ~0u;
         Classes[SubregReg] = nullptr;
-        RegRefs.erase(SubregReg);
+        RegRefs[SubregReg].clear();
         if (!Keep)
           KeepRegs.reset(SubregReg);
       }
@@ -325,7 +326,7 @@ void CriticalAntiDepBreaker::ScanInstruction(MachineInstr &MI, unsigned Count) {
     else if (!NewRC || Classes[Reg.id()] != NewRC)
       Classes[Reg.id()] = reinterpret_cast<TargetRegisterClass *>(-1);
 
-    RegRefs.emplace(Reg, &MO);
+    RegRefs[Reg.id()].push_back(&MO);
 
     // It wasn't previously live but now it is, this is a kill.
     // Repeat for all aliases.
@@ -350,11 +351,9 @@ void CriticalAntiDepBreaker::ScanInstruction(MachineInstr &MI, unsigned Count) {
 // RegRefs because the def is inserted by PrescanInstruction and not erased
 // during ScanInstruction. So checking for an instruction with definitions of
 // both NewReg and AntiDepReg covers it.
-bool CriticalAntiDepBreaker::isNewRegClobberedByRefs(RegRefIter RegRefBegin,
-                                                     RegRefIter RegRefEnd,
-                                                     MCRegister NewReg) {
-  for (RegRefIter I = RegRefBegin; I != RegRefEnd; ++I ) {
-    MachineOperand *RefOper = I->second;
+bool CriticalAntiDepBreaker::isNewRegClobberedByRefs(
+    ArrayRef<MachineOperand *> Refs, MCRegister NewReg) {
+  for (MachineOperand *RefOper : Refs) {
 
     // Don't allow the instruction defining AntiDepReg to earlyclobber its
     // operands, in case they may be assigned to NewReg. In this case antidep
@@ -392,7 +391,7 @@ bool CriticalAntiDepBreaker::isNewRegClobberedByRefs(RegRefIter RegRefBegin,
 }
 
 MCRegister CriticalAntiDepBreaker::findSuitableFreeRegister(
-    RegRefIter RegRefBegin, RegRefIter RegRefEnd, MCRegister AntiDepReg,
+    ArrayRef<MachineOperand *> Refs, MCRegister AntiDepReg,
     MCRegister LastNewReg, const TargetRegisterClass *RC,
     const SmallVectorImpl<Register> &Forbid) {
   ArrayRef<MCPhysReg> Order = RegClassInfo.getOrder(RC);
@@ -406,7 +405,7 @@ MCRegister CriticalAntiDepBreaker::findSuitableFreeRegister(
     // If any instructions that define AntiDepReg also define the NewReg, it's
     // not suitable.  For example, Instruction with multiple definitions can
     // result in this condition.
-    if (isNewRegClobberedByRefs(RegRefBegin, RegRefEnd, NewReg)) continue;
+    if (isNewRegClobberedByRefs(Refs, NewReg)) continue;
     // If NewReg is dead and NewReg's most recent def is not before
     // AntiDepReg's kill, it's safe to replace AntiDepReg with NewReg.
     assert(((KillIndices[AntiDepReg.id()] == ~0u) !=
@@ -518,7 +517,7 @@ BreakAntiDependencies(const std::vector<SUnit> &SUnits,
   // fix that remaining critical edge too. This is a little more involved,
   // because unlike the most recent register, less recent registers should
   // still be considered, though only if no other registers are available.
-  std::vector<MCRegister> LastNewReg(TRI->getNumRegs(), MCRegister());
+  SmallVector<MCRegister, 0> LastNewReg(TRI->getNumRegs(), MCRegister());
 
   // Attempt to break anti-dependence edges on the critical path. Walk the
   // instructions from the bottom up, tracking information about liveness
@@ -532,8 +531,7 @@ BreakAntiDependencies(const std::vector<SUnit> &SUnits,
     // dominated by this kill.
 
     // FIXME: It may be possible to remove the isKill() restriction once PR18663
-    // has been properly fixed. There can be value in processing kills as seen
-    // in the AggressiveAntiDepBreaker class.
+    // has been properly fixed.
     if (MI.isDebugInstr() || MI.isKill())
       continue;
 
@@ -638,31 +636,24 @@ BreakAntiDependencies(const std::vector<SUnit> &SUnits,
     // TODO: Instead of picking the first free register, consider which might
     // be the best.
     if (AntiDepReg) {
-      std::pair<std::multimap<MCRegister, MachineOperand *>::iterator,
-                std::multimap<MCRegister, MachineOperand *>::iterator>
-          Range = RegRefs.equal_range(AntiDepReg);
+      ArrayRef<MachineOperand *> Refs = RegRefs[AntiDepReg.id()];
       if (MCRegister NewReg = findSuitableFreeRegister(
-              Range.first, Range.second, AntiDepReg,
-              LastNewReg[AntiDepReg.id()], RC, ForbidRegs)) {
+              Refs, AntiDepReg, LastNewReg[AntiDepReg.id()], RC, ForbidRegs)) {
         LLVM_DEBUG(dbgs() << "Breaking anti-dependence edge on "
                           << printReg(AntiDepReg, TRI) << " with "
-                          << RegRefs.count(AntiDepReg) << " references"
+                          << Refs.size() << " references"
                           << " using " << printReg(NewReg, TRI) << "!\n");
 
         // Update the references to the old register to refer to the new
         // register.
-        for (std::multimap<MCRegister, MachineOperand *>::iterator
-                 Q = Range.first,
-                 QE = Range.second;
-             Q != QE; ++Q) {
-          Q->second->setReg(NewReg);
+        for (MachineOperand *Ref : Refs) {
+          Ref->setReg(NewReg);
           // If the SU for the instruction being updated has debug information
           // related to the anti-dependency register, make sure to update that
           // as well.
-          const SUnit *SU = MISUnitMap[Q->second->getParent()];
+          const SUnit *SU = MISUnitMap[Ref->getParent()];
           if (!SU) continue;
-          UpdateDbgValues(DbgValues, Q->second->getParent(),
-                          AntiDepReg, NewReg);
+          UpdateDbgValues(DbgValues, Ref->getParent(), AntiDepReg, NewReg);
         }
 
         // We just went back in time and modified history; the
@@ -682,7 +673,7 @@ BreakAntiDependencies(const std::vector<SUnit> &SUnits,
                 (DefIndices[AntiDepReg.id()] == ~0u)) &&
                "Kill and Def maps aren't consistent for AntiDepReg!");
 
-        RegRefs.erase(AntiDepReg);
+        RegRefs[AntiDepReg.id()].clear();
         LastNewReg[AntiDepReg.id()] = NewReg;
         ++Broken;
       }

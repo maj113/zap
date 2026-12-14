@@ -256,9 +256,7 @@ bool PEIImpl::run(MachineFunction &MF) {
   // and actual offsets.
   if (TFI->needsFrameIndexResolution(MF)) {
     // Allow the target to determine this after knowing the frame size.
-    FrameIndexEliminationScavenging =
-        (RS && !FrameIndexVirtualScavenging) ||
-        TRI->requiresFrameIndexReplacementScavenging(MF);
+    FrameIndexEliminationScavenging = RS && !FrameIndexVirtualScavenging;
 
     if (TRI->eliminateFrameIndicesBackwards())
       replaceFrameIndicesBackward(MF);
@@ -278,7 +276,7 @@ bool PEIImpl::run(MachineFunction &MF) {
   MachineFrameInfo &MFI = MF.getFrameInfo();
   uint64_t StackSize = MFI.getStackSize();
 
-  uint64_t Threshold = TFI->getStackThreshold();
+  uint64_t Threshold = UINT_MAX;
   if (MF.getFunction().hasFnAttribute("warn-stack-size")) {
     bool Failed = MF.getFunction()
                       .getFnAttribute("warn-stack-size")
@@ -326,9 +324,6 @@ bool PEIImpl::run(MachineFunction &MF) {
            << " stack bytes in function '"
            << ore::NV("Function", MF.getFunction().getName()) << "'";
   });
-
-  // Emit any remarks implemented for the target, based on final frame layout.
-  TFI->emitRemarks(MF, ORE);
 
   delete RS;
   SaveBlocks.clear();
@@ -462,10 +457,6 @@ static void assignCalleeSavedSpillSlots(MachineFunction &F,
     if (CSI.empty())
       return; // Early exit if no callee saved registers are modified!
 
-    unsigned NumFixedSpillSlots;
-    const TargetFrameLowering::SpillSlot *FixedSpillSlots =
-        TFI->getCalleeSavedSpillSlots(NumFixedSpillSlots);
-
     // Now that we know which registers need to be saved and restored, allocate
     // stack slots for them.
     for (auto &CS : CSI) {
@@ -477,35 +468,15 @@ static void assignCalleeSavedSpillSlots(MachineFunction &F,
       MCRegister Reg = CS.getReg();
       const TargetRegisterClass *RC = RegInfo->getMinimalPhysRegClass(Reg);
 
-      int FrameIdx;
-      if (RegInfo->hasReservedSpillSlot(F, Reg, FrameIdx)) {
-        CS.setFrameIdx(FrameIdx);
-        continue;
-      }
-
-      // Check to see if this physreg must be spilled to a particular stack slot
-      // on this target.
-      const TargetFrameLowering::SpillSlot *FixedSlot = FixedSpillSlots;
-      while (FixedSlot != FixedSpillSlots + NumFixedSpillSlots &&
-             FixedSlot->Reg != Reg)
-        ++FixedSlot;
-
+      // No target fixes the spill slots of callee-saved registers: spill each
+      // anywhere convenient. We may not be able to satisfy the desired
+      // alignment of the TargetRegisterClass if the stack alignment is
+      // smaller, so use the min.
       unsigned Size = RegInfo->getSpillSize(*RC);
-      if (FixedSlot == FixedSpillSlots + NumFixedSpillSlots) {
-        // Nope, just spill it anywhere convenient.
-        Align Alignment = RegInfo->getSpillAlign(*RC);
-        // We may not be able to satisfy the desired alignment specification of
-        // the TargetRegisterClass if the stack alignment is smaller. Use the
-        // min.
-        Alignment = std::min(Alignment, TFI->getStackAlign());
-        FrameIdx = MFI.CreateStackObject(Size, Alignment, true, nullptr,
-                                         RegInfo->getSpillStackID(*RC));
-        MFI.setIsCalleeSavedObjectIndex(FrameIdx, true);
-      } else {
-        // Spill it to the stack where we must.
-        FrameIdx = MFI.CreateFixedSpillStackObject(Size, FixedSlot->Offset);
-      }
-
+      Align Alignment = std::min(RegInfo->getSpillAlign(*RC), TFI->getStackAlign());
+      int FrameIdx = MFI.CreateStackObject(Size, Alignment, true, nullptr,
+                                           RegInfo->getSpillStackID(*RC));
+      MFI.setIsCalleeSavedObjectIndex(FrameIdx, true);
       CS.setFrameIdx(FrameIdx);
     }
   }
@@ -1078,7 +1049,8 @@ void PEIImpl::calculateFrameObjectOffsets(MachineFunction &MF) {
       AdjustStackOffset(MFI, SFI, StackGrowsDown, Offset, MaxAlign);
   }
 
-  if (!TFI.targetHandlesStackFrameRounding()) {
+  // No target rounds the stack frame itself.
+  {
     // If we have reserved argument space for call sites in the function
     // immediately on entry to the current function, count it as part of the
     // overall stack size.

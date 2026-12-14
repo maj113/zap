@@ -20,7 +20,6 @@ namespace llvm {
 /// to optimize.
 enum class CombinerObjective {
   MustReduceDepth,            // The data dependency chain must be improved.
-  MustReduceRegisterPressure, // The register pressure must be reduced.
   Default                     // The critical path must not be lengthened.
 };
 

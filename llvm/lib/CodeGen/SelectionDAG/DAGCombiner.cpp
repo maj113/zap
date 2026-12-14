@@ -7932,7 +7932,7 @@ SDValue DAGCombiner::visitAND(SDNode *N) {
     // fold (and (any_ext V), c) -> (zero_ext (and V, c)) if profitable, when
     // the zext is free or the anyext costs the same as the zext.
     if (N1C->getAPIntValue().countLeadingZeros() >= (BitWidth - SrcBitWidth) &&
-        (TLI.isZExtFree(SrcVT, VT) || !TLI.isAnyExtFree(SrcVT, VT)) &&
+        (TLI.isZExtFree(SrcVT, VT) || SrcVT.isVector()) &&
         TLI.isTypeDesirableForOp(ISD::AND, SrcVT) &&
         TLI.isNarrowingProfitable(N, VT, SrcVT))
       return DAG.getNode(ISD::ZERO_EXTEND, DL, VT,
@@ -24613,8 +24613,8 @@ SDValue DAGCombiner::visitSTORE(SDNode *N) {
     // TODO: May be able to relax for unordered atomics (see D66309)
     if (((!LegalOperations && ST->isSimple()) ||
          TLI.isOperationLegal(ISD::STORE, SVT)) &&
-        TLI.isStoreBitCastBeneficial(Value.getValueType(), SVT,
-                                     DAG, *ST->getMemOperand())) {
+        TLI.isLoadBitCastBeneficial(Value.getValueType(), SVT,
+                                    DAG, *ST->getMemOperand())) {
       return DAG.getStore(Chain, SDLoc(N), Value.getOperand(0), Ptr,
                           ST->getMemOperand());
     }

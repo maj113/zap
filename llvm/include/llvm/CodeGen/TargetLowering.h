@@ -261,24 +261,14 @@ public:
   /// w.r.t. what they should expand to.
   enum class AtomicExpansionKind {
     None,          // Don't expand the instruction.
-    CastToInteger, // Cast the atomic instruction to another type, e.g. from
-                   // floating-point to integer type.
     LLSC,    // Expand the instruction into loadlinked/storeconditional; used
              // by ARM/AArch64/PowerPC.
-    LLOnly,  // Expand the (load) instruction into just a load-linked, which has
-             // greater atomic guarantees than a normal load.
     CmpXChg, // Expand the instruction into cmpxchg; used by at least X86.
-    MaskedIntrinsic,   // Use a target-specific intrinsic for the LL/SC loop.
     BitTestIntrinsic,  // Use a target-specific intrinsic for special bit
                        // operations; used by X86.
     CmpArithIntrinsic, // Use a target-specific intrinsic for special compare
                        // operations; used by X86.
     Expand,            // Generic expansion in terms of other atomic operations.
-    CustomExpand,      // Custom target-specific expansion using TLI hooks.
-
-    // Rewrite to a non-atomic form for use in a known non-preemptible
-    // environment.
-    NotAtomic
   };
 
   /// Enum that specifies when a multiplication should be expanded.
@@ -646,15 +636,6 @@ public:
   virtual bool isLoadBitCastBeneficial(EVT LoadVT, EVT BitcastVT,
                                        const SelectionDAG &DAG,
                                        const MachineMemOperand &MMO) const;
-
-  /// Return true if the following transform is beneficial:
-  /// (store (y (conv x)), y*)) -> (store x, (x*))
-  virtual bool isStoreBitCastBeneficial(EVT StoreVT, EVT BitcastVT,
-                                        const SelectionDAG &DAG,
-                                        const MachineMemOperand &MMO) const {
-    // Default to the same logic as loads.
-    return isLoadBitCastBeneficial(StoreVT, BitcastVT, DAG, MMO);
-  }
 
   /// Return true if it is expected to be cheaper to do a store of vector
   /// constant with the given size and type for the address space than to
@@ -1423,17 +1404,6 @@ public:
     return isOperationExpand(Op, VT) || getOperationAction(Op, VT) == LibCall;
   }
 
-  /// Returns an alternative action to use when the coarser lookups (configured
-  /// through `setLoadExtAction` and `setAtomicLoadExtAction`) yield
-  /// `LegalizeAction::Custom`. Allows targets to use builtin behaviors (e.g.
-  /// Legal, Promote) specialized by Alignment and AddrSpace, rather than just
-  /// types.
-  virtual LegalizeAction
-  getCustomLoadAction(EVT ValVT, EVT MemVT, Align Alignment, unsigned AddrSpace,
-                      unsigned ExtType, bool Atomic) const {
-    return LegalizeAction::Custom;
-  }
-
   /// Return how this load with extension should be treated: either it is legal,
   /// needs to be promoted to a larger size, needs to be expanded to some other
   /// code sequence, or the target has a custom expander for it.
@@ -1456,11 +1426,6 @@ public:
              "Unsupported atomic load extension action.");
     } else {
       Action = (LegalizeAction)((LoadExtActions[ValI][MemI] >> Shift) & 0xf);
-    }
-
-    if (Action == LegalizeAction::Custom) {
-      return getCustomLoadAction(ValVT, MemVT, Alignment, AddrSpace, ExtType,
-                                 Atomic);
     }
 
     return Action;
@@ -1590,18 +1555,6 @@ public:
   // on this target.
   virtual bool shouldRemoveExtendFromGSIndex(SDValue Extend, EVT DataVT) const {
     return false;
-  }
-
-  // Return true if the target supports a scatter/gather instruction with
-  // indices which are scaled by the particular value.  Note that all targets
-  // must by definition support scale of 1.
-  virtual bool isLegalScaleForGatherScatter(uint64_t Scale,
-                                            uint64_t ElemSize) const {
-    // MGATHER/MSCATTER are only required to support scaling by one or by the
-    // element size.
-    if (Scale != ElemSize && Scale != 1)
-      return false;
-    return true;
   }
 
   /// Return how the condition code should be treated: either it is legal, needs
@@ -2196,43 +2149,6 @@ public:
     llvm_unreachable("Store conditional unimplemented on this target");
   }
 
-  /// Perform a masked atomicrmw using a target-specific intrinsic. This
-  /// represents the core LL/SC loop which will be lowered at a late stage by
-  /// the backend. The target-specific intrinsic returns the loaded value and
-  /// is not responsible for masking and shifting the result.
-  virtual Value *emitMaskedAtomicRMWIntrinsic(IRBuilderBase &Builder,
-                                              AtomicRMWInst *AI,
-                                              Value *AlignedAddr, Value *Incr,
-                                              Value *Mask, Value *ShiftAmt,
-                                              AtomicOrdering Ord) const {
-    llvm_unreachable("Masked atomicrmw expansion unimplemented on this target");
-  }
-
-  /// Perform a atomicrmw expansion using a target-specific way. This is
-  /// expected to be called when masked atomicrmw and bit test atomicrmw don't
-  /// work, and the target supports another way to lower atomicrmw.
-  virtual void emitExpandAtomicRMW(AtomicRMWInst *AI) const {
-    llvm_unreachable(
-        "Generic atomicrmw expansion unimplemented on this target");
-  }
-
-  /// Perform a atomic store using a target-specific way.
-  virtual void emitExpandAtomicStore(StoreInst *SI) const {
-    llvm_unreachable(
-        "Generic atomic store expansion unimplemented on this target");
-  }
-
-  /// Perform a atomic load using a target-specific way.
-  virtual void emitExpandAtomicLoad(LoadInst *LI) const {
-    llvm_unreachable(
-        "Generic atomic load expansion unimplemented on this target");
-  }
-
-  /// Perform a cmpxchg expansion using a target-specific method.
-  virtual void emitExpandAtomicCmpXchg(AtomicCmpXchgInst *CI) const {
-    llvm_unreachable("Generic cmpxchg expansion unimplemented on this target");
-  }
-
   /// Perform a bit test atomicrmw using a target-specific intrinsic. This
   /// represents the combined bit test intrinsic which will be lowered at a late
   /// stage by the backend.
@@ -2247,16 +2163,6 @@ public:
   virtual void emitCmpArithAtomicRMWIntrinsic(AtomicRMWInst *AI) const {
     llvm_unreachable(
         "Compare arith atomicrmw expansion unimplemented on this target");
-  }
-
-  /// Perform a masked cmpxchg using a target-specific intrinsic. This
-  /// represents the core LL/SC loop which will be lowered at a late stage by
-  /// the backend. The target-specific intrinsic returns the loaded value and
-  /// is not responsible for masking and shifting the result.
-  virtual Value *emitMaskedAtomicCmpXchgIntrinsic(
-      IRBuilderBase &Builder, AtomicCmpXchgInst *CI, Value *AlignedAddr,
-      Value *CmpVal, Value *NewVal, Value *Mask, AtomicOrdering Ord) const {
-    llvm_unreachable("Masked cmpxchg expansion unimplemented on this target");
   }
 
   //===--------------------------------------------------------------------===//
@@ -2325,27 +2231,10 @@ public:
     return AtomicExpansionKind::None;
   }
 
-  /// Returns how the given (atomic) load should be cast by the IR-level
-  /// AtomicExpand pass.
-  virtual AtomicExpansionKind shouldCastAtomicLoadInIR(LoadInst *LI) const {
-    if (LI->getType()->isFloatingPointTy())
-      return AtomicExpansionKind::CastToInteger;
-    return AtomicExpansionKind::None;
-  }
-
   /// Returns how the given (atomic) store should be expanded by the IR-level
-  /// AtomicExpand pass into. For instance AtomicExpansionKind::CustomExpand
+  /// AtomicExpand pass into. For instance AtomicExpansionKind::Expand
   /// will try to use an atomicrmw xchg.
   virtual AtomicExpansionKind shouldExpandAtomicStoreInIR(StoreInst *SI) const {
-    return AtomicExpansionKind::None;
-  }
-
-  /// Returns how the given (atomic) store should be cast by the IR-level
-  /// AtomicExpand pass into. For instance AtomicExpansionKind::CastToInteger
-  /// will try to cast the operands to integer values.
-  virtual AtomicExpansionKind shouldCastAtomicStoreInIR(StoreInst *SI) const {
-    if (SI->getValueOperand()->getType()->isFloatingPointTy())
-      return AtomicExpansionKind::CastToInteger;
     return AtomicExpansionKind::None;
   }
 
@@ -2367,19 +2256,6 @@ public:
       return AtomicExpansionKind::CmpXChg;
     if (RMW->getType()->isVectorTy())
       return AtomicExpansionKind::CmpXChg;
-    return AtomicExpansionKind::None;
-  }
-
-  /// Returns how the given atomic atomicrmw should be cast by the IR-level
-  /// AtomicExpand pass.
-  virtual AtomicExpansionKind
-  shouldCastAtomicRMWIInIR(AtomicRMWInst *RMWI) const {
-    Type *ValTy = RMWI->getValOperand()->getType();
-    if (RMWI->getOperation() == AtomicRMWInst::Xchg &&
-        (ValTy->isFloatingPointTy() || ValTy->isPointerTy() ||
-         ValTy->isVectorTy()))
-      return AtomicExpansionKind::CastToInteger;
-
     return AtomicExpansionKind::None;
   }
 
@@ -3090,12 +2966,6 @@ public:
   /// because it's folded such as X86 zero-extending loads).
   virtual bool isZExtFree(SDValue Val, EVT VT2) const {
     return isZExtFree(Val.getValueType(), VT2);
-  }
-
-  /// Return true is an anyext is free from FromTy to ToTy. Usually true for
-  /// scalar types when not trying to pack elements into vector lanes.
-  virtual bool isAnyExtFree(EVT FromTy, EVT ToTy) const {
-    return !FromTy.isVector();
   }
 
   /// Try to optimize extending or truncating conversion instructions (like
@@ -4139,14 +4009,6 @@ public:
   bool SimplifyDemandedVectorElts(SDValue Op, const APInt &DemandedElts,
                                   DAGCombinerInfo &DCI) const;
 
-  /// Return true if the target supports simplifying demanded vector elements by
-  /// converting them to undefs.
-  virtual bool
-  shouldSimplifyDemandedVectorElts(SDValue Op,
-                                   const TargetLoweringOpt &TLO) const {
-    return true;
-  }
-
   /// If only low elements of a vector are demanded, shrink the operation to the
   /// returned size in bits by converting
   /// (op x) to insert_subvector (op (extract_subvector x)).
@@ -4510,23 +4372,6 @@ public:
   // the SelectionDAGBuilder code knows how to lower these.
   //
 
-  /// Target-specific splitting of values into parts that fit a register
-  /// storing a legal type
-  virtual bool splitValueIntoRegisterParts(
-      SelectionDAG & DAG, const SDLoc &DL, SDValue Val, SDValue *Parts,
-      unsigned NumParts, MVT PartVT, std::optional<CallingConv::ID> CC) const {
-    return false;
-  }
-
-  /// Target-specific combining of register parts into its original value
-  virtual SDValue
-  joinRegisterPartsIntoValue(SelectionDAG &DAG, const SDLoc &DL,
-                             const SDValue *Parts, unsigned NumParts,
-                             MVT PartVT, EVT ValueVT,
-                             std::optional<CallingConv::ID> CC) const {
-    return SDValue();
-  }
-
   /// This hook must be implemented to lower the incoming (formal) arguments,
   /// described by the Ins array, into the specified DAG. The implementation
   /// should fill in the InVals array with legal-type argument values, and
@@ -4889,15 +4734,6 @@ public:
                                             bool isVarArg,
                                             const DataLayout &DL) const {
     return false;
-  }
-
-  /// For most targets, an LLVM type must be broken down into multiple
-  /// smaller types. Usually the halves are ordered according to the endianness
-  /// but for some platform that would break. So this method will default to
-  /// matching the endianness but can be overridden.
-  virtual bool
-  shouldSplitFunctionArgumentsAsLittleEndian(const DataLayout &DL) const {
-    return DL.isLittleEndian();
   }
 
   /// Returns a 0 terminated array of rounding control registers that can be

@@ -91,15 +91,6 @@ void RegisterClassInfo::runOnMachineFunction(const MachineFunction &mf,
     Update = true;
   }
 
-  // Even if CSR list is same, we could have had a different allocation order
-  // if the target's CSR allocation-order mask changes.
-  BitVector CSRHintsForAllocOrder;
-  STI.getCSRAllocationOrderMask(mf, CSRHintsForAllocOrder);
-  if (IgnoreCSRForAllocOrder != CSRHintsForAllocOrder) {
-    Update = true;
-    IgnoreCSRForAllocOrder = std::move(CSRHintsForAllocOrder);
-  }
-
   RegCosts = TRI->getRegisterCosts(*MF);
 
   // Different reserved registers?
@@ -208,9 +199,7 @@ void RegisterClassInfo::compute(const TargetRegisterClass *RC) const {
     uint8_t Cost = RegCosts[PhysReg];
     MinCost = std::min(MinCost, Cost);
 
-    if (getLastCalleeSavedAlias(PhysReg) &&
-        (IgnoreCSRForAllocOrder.empty() ||
-         !IgnoreCSRForAllocOrder.test(PhysReg)))
+    if (getLastCalleeSavedAlias(PhysReg))
       // PhysReg aliases a CSR, save it for later.
       CSRAlias.push_back(PhysReg);
     else {

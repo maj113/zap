@@ -89,9 +89,10 @@ LiveIntervalsWrapperPass::LiveIntervalsWrapperPass()
 LiveIntervals::~LiveIntervals() { clear(); }
 
 void LiveIntervals::clear() {
-  // Free the live intervals themselves.
+  // Destroy the live intervals themselves; RangeAllocator frees them below.
   for (unsigned i = 0, e = VirtRegIntervals.size(); i != e; ++i)
-    delete VirtRegIntervals[Register::index2VirtReg(i)];
+    if (LiveInterval *LI = VirtRegIntervals[Register::index2VirtReg(i)])
+      LI->~LiveInterval();
   VirtRegIntervals.clear();
   RegMaskSlots.clear();
   RegMaskBits.clear();
@@ -99,8 +100,12 @@ void LiveIntervals::clear() {
   LiveOutTags.clear();
 
   for (LiveRange *LR : RegUnitRanges)
-    delete LR;
+    if (LR)
+      LR->~LiveRange();
   RegUnitRanges.clear();
+  FreeIntervals.clear();
+  FreeRegUnitRanges.clear();
+  RangeAllocator.Reset();
 
   // Release VNInfo memory regions, VNInfo objects don't need to be dtor'd.
   VNInfoAllocator.Reset();
@@ -177,12 +182,16 @@ LLVM_DUMP_METHOD void LiveIntervals::dump() const { print(dbgs()); }
 
 LiveInterval *LiveIntervals::createInterval(Register reg) {
   float Weight = reg.isPhysical() ? huge_valf : 0.0F;
-  return new LiveInterval(reg, Weight);
+  void *Mem = FreeIntervals.empty() ? RangeAllocator.Allocate<LiveInterval>()
+                                    : FreeIntervals.pop_back_val();
+  return new (Mem) LiveInterval(reg, Weight);
 }
 
 LiveRange *LiveIntervals::createRegUnitRange() {
   // Use segment set to speed-up initial computation of the live range.
-  return new LiveRange(/*UseSegmentSet=*/true);
+  void *Mem = FreeRegUnitRanges.empty() ? RangeAllocator.Allocate<LiveRange>()
+                                        : FreeRegUnitRanges.pop_back_val();
+  return new (Mem) LiveRange(/*UseSegmentSet=*/true);
 }
 
 /// Compute the live interval of a virtual register, based on defs and uses.

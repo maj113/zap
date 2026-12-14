@@ -53,12 +53,6 @@ public:
     StackGrowsDown       // Adding to the stack decreases the stack address
   };
 
-  // Maps a callee saved register to a stack slot with a fixed offset.
-  struct SpillSlot {
-    unsigned Reg;
-    int64_t Offset; // Offset relative to stack pointer on function entry.
-  };
-
   struct DwarfFrameBase {
     // The frame base may be either a register (the default) or the CFA with an
     // offset.
@@ -102,10 +96,6 @@ public:
   /// is the largest alignment for any data object in the target.
   ///
   Align getStackAlign() const { return StackAlignment; }
-
-  /// getStackThreshold - Return the maximum stack size
-  ///
-  virtual uint64_t getStackThreshold() const { return UINT_MAX; }
 
   /// alignSPAdjust - This method aligns the stack adjustment to the correct
   /// alignment.
@@ -160,28 +150,6 @@ public:
   assignCalleeSavedSpillSlots(MachineFunction &MF,
                               const TargetRegisterInfo *TRI,
                               std::vector<CalleeSavedInfo> &CSI) const {
-    return false;
-  }
-
-  /// getCalleeSavedSpillSlots - This method returns a pointer to an array of
-  /// pairs, that contains an entry for each callee saved register that must be
-  /// spilled to a particular stack location if it is spilled.
-  ///
-  /// Each entry in this array contains a <register,offset> pair, indicating the
-  /// fixed offset from the incoming stack pointer that each register should be
-  /// spilled at. If a register is not listed here, the code generator is
-  /// allowed to spill it anywhere it chooses.
-  ///
-  virtual const SpillSlot *
-  getCalleeSavedSpillSlots(unsigned &NumEntries) const {
-    NumEntries = 0;
-    return nullptr;
-  }
-
-  /// targetHandlesStackFrameRounding - Returns true if the target is
-  /// responsible for rounding up the stack frame (probably at emitPrologue
-  /// time).
-  virtual bool targetHandlesStackFrameRounding() const {
     return false;
   }
 
@@ -505,11 +473,6 @@ public:
   /// If frame pointer or base pointer is clobbered by an instruction, we should
   /// spill/restore it around that instruction.
   virtual void spillFPBP(MachineFunction &MF) const {}
-
-  /// This method is called at the end of prolog/epilog code insertion, so
-  /// targets can emit remarks based on the final frame layout.
-  virtual void emitRemarks(const MachineFunction &MF,
-                           MachineOptimizationRemarkEmitter *ORE) const {};
 
 protected:
   virtual bool hasFPImpl(const MachineFunction &MF) const = 0;

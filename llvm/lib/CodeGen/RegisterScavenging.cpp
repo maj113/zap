@@ -264,31 +264,28 @@ RegScavenger::spill(Register Reg, const TargetRegisterClass &RC, int SPAdj,
   // Avoid infinite regress
   Scavenged[SI].Reg = Reg;
 
-  // If the target knows how to save/restore the register, let it do so;
-  // otherwise, use the emergency stack spill slot.
-  if (!TRI->saveScavengerRegister(*MBB, Before, UseMI, &RC, Reg)) {
-    // Spill the scavenged register before \p Before.
-    int FI = Scavenged[SI].FrameIndex;
-    if (FI < FIB || FI >= FIE) {
-      report_fatal_error(Twine("Error while trying to spill ") +
-                         TRI->getName(Reg) + " from class " +
-                         TRI->getRegClassName(&RC) +
-                         ": Cannot scavenge register without an emergency "
-                         "spill slot!");
-    }
-    TII->storeRegToStackSlot(*MBB, Before, Reg, true, FI, &RC, Register());
-    MachineBasicBlock::iterator II = std::prev(Before);
-
-    unsigned FIOperandNum = getFrameIndexOperandNum(*II);
-    TRI->eliminateFrameIndex(II, SPAdj, FIOperandNum, this);
-
-    // Restore the scavenged register before its use (or first terminator).
-    TII->loadRegFromStackSlot(*MBB, UseMI, Reg, FI, &RC, Register());
-    II = std::prev(UseMI);
-
-    FIOperandNum = getFrameIndexOperandNum(*II);
-    TRI->eliminateFrameIndex(II, SPAdj, FIOperandNum, this);
+  // No target saves and restores the register itself: use the emergency stack
+  // spill slot. Spill the scavenged register before \p Before.
+  int FI = Scavenged[SI].FrameIndex;
+  if (FI < FIB || FI >= FIE) {
+    report_fatal_error(Twine("Error while trying to spill ") +
+                       TRI->getName(Reg) + " from class " +
+                       TRI->getRegClassName(&RC) +
+                       ": Cannot scavenge register without an emergency "
+                       "spill slot!");
   }
+  TII->storeRegToStackSlot(*MBB, Before, Reg, true, FI, &RC, Register());
+  MachineBasicBlock::iterator II = std::prev(Before);
+
+  unsigned FIOperandNum = getFrameIndexOperandNum(*II);
+  TRI->eliminateFrameIndex(II, SPAdj, FIOperandNum, this);
+
+  // Restore the scavenged register before its use (or first terminator).
+  TII->loadRegFromStackSlot(*MBB, UseMI, Reg, FI, &RC, Register());
+  II = std::prev(UseMI);
+
+  FIOperandNum = getFrameIndexOperandNum(*II);
+  TRI->eliminateFrameIndex(II, SPAdj, FIOperandNum, this);
   return Scavenged[SI];
 }
 

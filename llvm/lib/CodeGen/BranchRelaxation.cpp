@@ -337,9 +337,8 @@ BranchRelaxation::splitBlockBeforeInstr(MachineInstr &MI,
   // Update the offset of the new block.
   adjustBlockOffsets(*OrigBB, std::next(NewBB->getIterator()));
 
-  // Need to fix live-in lists if we track liveness.
-  if (TRI->trackLivenessAfterRegAlloc(*MF))
-    computeAndAddLiveIns(LiveRegs, *NewBB);
+  // Fix the live-in lists: liveness is tracked after register allocation.
+  computeAndAddLiveIns(LiveRegs, *NewBB);
 
   return NewBB;
 }
@@ -404,9 +403,8 @@ bool BranchRelaxation::fixupConditionalBranch(MachineInstr &MI) {
   auto updateLiveness = [&](MachineBasicBlock *NewBB) {
     assert(NewBB != nullptr && "can't update liveness for nullptr");
 
-    // Need to fix live-in lists if we track liveness.
-    if (TRI->trackLivenessAfterRegAlloc(*MF))
-      computeAndAddLiveIns(LiveRegs, *NewBB);
+    // Fix the live-in lists: liveness is tracked after register allocation.
+    computeAndAddLiveIns(LiveRegs, *NewBB);
   };
 
   bool Fail = TII->analyzeBranch(*MBB, TBB, FBB, Cond);
@@ -665,8 +663,7 @@ bool BranchRelaxation::fixupUnconditionalBranch(MachineInstr &MI) {
     // Update successors and predecessors.
     RestoreBB->addSuccessor(DestBB);
     BranchBB->replaceSuccessor(DestBB, RestoreBB);
-    if (TRI->trackLivenessAfterRegAlloc(*MF))
-      computeAndAddLiveIns(LiveRegs, *RestoreBB);
+    computeAndAddLiveIns(LiveRegs, *RestoreBB);
     // Compute the restore block size.
     BlockInfo[RestoreBB->getNumber()].Size = computeBlockSize(*RestoreBB);
     // Update the estimated offset for the restore block.
@@ -768,8 +765,7 @@ bool BranchRelaxation::run(MachineFunction &mf) {
   TM = &MF->getTarget();
 
   TRI = ST.getRegisterInfo();
-  if (TRI->trackLivenessAfterRegAlloc(*MF))
-    RS.reset(new RegScavenger());
+  RS.reset(new RegScavenger());
 
   // Renumber all of the machine basic blocks in the function, guaranteeing that
   // the numbers agree with the position of the block in the function.
