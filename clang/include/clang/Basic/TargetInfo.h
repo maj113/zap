@@ -393,7 +393,7 @@ public:
   unsigned getTypeWidth(IntType T) const;
 
   /// Return integer type with specified width.
-  virtual IntType getIntTypeByWidth(unsigned BitWidth, bool IsSigned) const;
+  IntType getIntTypeByWidth(unsigned BitWidth, bool IsSigned) const;
 
   /// Return the smallest integer type with at least the specified width.
   virtual IntType getLeastIntTypeByWidth(unsigned BitWidth,
@@ -428,18 +428,18 @@ public:
   }
 
   /// Return the maximum width of pointers on this target.
-  virtual uint64_t getMaxPointerWidth() const {
+  uint64_t getMaxPointerWidth() const {
     return PointerWidth;
   }
 
   /// Get integer value for null pointer.
   /// \param AddrSpace address space of pointee in source language.
-  virtual uint64_t getNullPointerValue(LangAS AddrSpace) const { return 0; }
+  uint64_t getNullPointerValue(LangAS AddrSpace) const { return 0; }
 
   /// Returns true if an address space can be safely converted to another.
   /// \param A address space of target in source language.
   /// \param B address space of source in source language.
-  virtual bool isAddressSpaceSupersetOf(LangAS A, LangAS B) const {
+  bool isAddressSpaceSupersetOf(LangAS A, LangAS B) const {
     return A == B;
   }
 
@@ -604,7 +604,7 @@ public:
                                        : getLongFractScale() + 1;
   }
 
-  virtual bool hasMustTail() const { return HasMustTail; }
+  bool hasMustTail() const { return HasMustTail; }
 
   /// Determine whether the __int128 type is supported on this target.
   virtual bool hasInt128Type() const {
@@ -628,16 +628,16 @@ public:
 
   /// Determine whether the target has fast native support for operations
   /// on half types.
-  virtual bool hasFastHalfType() const { return HasFastHalfType; }
+  bool hasFastHalfType() const { return HasFastHalfType; }
 
   /// Whether half args and returns are supported.
-  virtual bool allowHalfArgsAndReturns() const { return HalfArgsAndReturns; }
+  bool allowHalfArgsAndReturns() const { return HalfArgsAndReturns; }
 
   /// Determine whether the __float128 type is supported on this target.
-  virtual bool hasFloat128Type() const { return HasFloat128; }
+  bool hasFloat128Type() const { return HasFloat128; }
 
   /// Determine whether the _Float16 type is supported on this target.
-  virtual bool hasFloat16Type() const { return HasFloat16; }
+  bool hasFloat16Type() const { return HasFloat16; }
 
   /// Determine whether the _BFloat16 type is supported on this target.
   virtual bool hasBFloat16Type() const {
@@ -646,20 +646,20 @@ public:
 
   /// Determine whether the BFloat type is fully supported on this target, i.e
   /// arithemtic operations.
-  virtual bool hasFullBFloat16Type() const { return HasFullBFloat16; }
+  bool hasFullBFloat16Type() const { return HasFullBFloat16; }
 
   /// Determine whether the __ibm128 type is supported on this target.
-  virtual bool hasIbm128Type() const { return HasIbm128; }
+  bool hasIbm128Type() const { return HasIbm128; }
 
   /// Determine whether the long double type is supported on this target.
-  virtual bool hasLongDoubleType() const { return HasLongDouble; }
+  bool hasLongDoubleType() const { return HasLongDouble; }
 
   /// Determine whether return of a floating point value is supported
   /// on this target.
-  virtual bool hasFPReturn() const { return HasFPReturn; }
+  bool hasFPReturn() const { return HasFPReturn; }
 
   /// Determine whether constrained floating point is supported on this target.
-  virtual bool hasStrictFP() const { return HasStrictFP; }
+  bool hasStrictFP() const { return HasStrictFP; }
 
   /// Return the alignment that is the largest alignment ever used for any
   /// scalar/SIMD data type on the target machine you are compiling for
@@ -748,10 +748,10 @@ public:
   virtual const char *getLongDoubleMangling() const { return "e"; }
 
   /// Return the mangled code of __float128.
-  virtual const char *getFloat128Mangling() const { return "g"; }
+  const char *getFloat128Mangling() const { return "g"; }
 
   /// Return the mangled code of __ibm128.
-  virtual const char *getIbm128Mangling() const {
+  const char *getIbm128Mangling() const {
     llvm_unreachable("ibm128 not implemented on this target");
   }
 
@@ -781,8 +781,8 @@ public:
   virtual void setMaxAtomicWidth() {}
   /// Returns true if the given target supports lock-free atomic
   /// operations at the specified width and alignment.
-  virtual bool hasBuiltinAtomic(uint64_t AtomicSizeInBits,
-                                uint64_t AlignmentInBits) const {
+  bool hasBuiltinAtomic(uint64_t AtomicSizeInBits,
+                        uint64_t AlignmentInBits) const {
     return AtomicSizeInBits <= AlignmentInBits &&
            AtomicSizeInBits <= getMaxAtomicInlineWidth() &&
            (AtomicSizeInBits <= getCharWidth() ||
@@ -969,7 +969,7 @@ public:
   /// according to GCC.
   ///
   /// This is used by Sema for inline asm statements.
-  virtual bool isValidGCCRegisterName(StringRef Name) const;
+  bool isValidGCCRegisterName(StringRef Name) const;
 
   /// Returns the "normalized" GCC register name.
   ///
@@ -1186,7 +1186,7 @@ public:
   /// Returns true if the target's processor is compatible with the processor
   /// named by \p Name, i.e. \p Name names this target's processor or a
   /// compatible processor.
-  virtual bool isProcessorName(StringRef Name) const { return false; }
+  bool isProcessorName(StringRef Name) const { return false; }
 
   const char *getDataLayoutString() const {
     assert(!DataLayoutString.empty() && "Uninitialized DataLayout!");
@@ -1217,7 +1217,7 @@ public:
 
   /// Does this target aim for semantic compatibility with
   /// Microsoft C++ code using dllimport/export attributes?
-  virtual bool shouldDLLImportComdatSymbols() const {
+  bool shouldDLLImportComdatSymbols() const {
     return getTriple().isWindowsMSVCEnvironment();
   }
 
@@ -1631,12 +1631,12 @@ public:
   /// Microsoft and Itanium ABI. In Clang 21 support for ::delete was aligned
   /// with Microsoft ABI, so it will call global operator delete in the deleting
   /// destructor body.
-  virtual bool callGlobalDeleteInDeletingDtor(const LangOptions &) const;
+  bool callGlobalDeleteInDeletingDtor(const LangOptions &) const;
 
   /// Controls whether to emit MSVC vector deleting destructors. The support for
   /// vector deleting affects vtable layout and therefore is an ABI breaking
   /// change. The support was only implemented at Clang 22 timeframe.
-  virtual bool emitVectorDeletingDtors(const LangOptions &) const;
+  bool emitVectorDeletingDtors(const LangOptions &) const;
 
   /// Controls if __builtin_longjmp / __builtin_setjmp can be lowered to
   /// llvm.eh.sjlj.longjmp / llvm.eh.sjlj.setjmp.
@@ -1649,7 +1649,7 @@ public:
   checkCFProtectionBranchSupported(DiagnosticsEngine &Diags) const;
 
   /// Get the target default CFBranchLabelScheme scheme
-  virtual CFBranchLabelSchemeKind getDefaultCFBranchLabelScheme() const;
+  CFBranchLabelSchemeKind getDefaultCFBranchLabelScheme() const;
 
   virtual bool
   checkCFBranchLabelSchemeSupported(const CFBranchLabelSchemeKind Scheme,
@@ -1660,7 +1660,7 @@ public:
   checkCFProtectionReturnSupported(DiagnosticsEngine &Diags) const;
 
   /// Whether target allows to overalign ABI-specified preferred alignment
-  virtual bool allowsLargerPreferedTypeAlignment() const { return true; }
+  bool allowsLargerPreferedTypeAlignment() const { return true; }
 
   /// \returns The version of the SDK which was used during the compilation if
   /// one was specified, or an empty version otherwise.
@@ -1676,7 +1676,7 @@ public:
   bool hasMicrosoftRecordLayout() const { return HasMicrosoftRecordLayout; }
 
   /// Whether target allows debuginfo types for decl only variables/functions.
-  virtual bool allowDebugInfoForExternalRef() const { return false; }
+  bool allowDebugInfoForExternalRef() const { return false; }
 
   /// Returns the darwin target variant triple, the variant of the deployment
   /// target for which the code is being compiled.
@@ -1708,7 +1708,7 @@ protected:
   virtual uint64_t getPointerAlignV(LangAS AddrSpace) const {
     return PointerAlign;
   }
-  virtual enum IntType getPtrDiffTypeV(LangAS AddrSpace) const {
+  enum IntType getPtrDiffTypeV(LangAS AddrSpace) const {
     return PtrDiffType;
   }
   virtual ArrayRef<const char *> getGCCRegNames() const = 0;
