@@ -897,42 +897,6 @@ bool Value::canBeFreed() const {
     if (CB->hasRetAttr(Attribute::NoFreeObj))
       return false;
 
-  const Function *F = nullptr;
-  if (auto *I = dyn_cast<Instruction>(this))
-    F = I->getFunction();
-  if (auto *A = dyn_cast<Argument>(this))
-    F = A->getParent();
-
-  if (!F)
-    return true;
-
-  // With garbage collection, deallocation typically occurs solely at or after
-  // safepoints.  If we're compiling for a collector which uses the
-  // gc.statepoint infrastructure, safepoints aren't explicitly present
-  // in the IR until after lowering from abstract to physical machine model.
-  // The collector could chose to mix explicit deallocation and gc'd objects
-  // which is why we need the explicit opt in on a per collector basis.
-  if (!F->hasGC())
-    return true;
-
-  const auto &GCName = F->getGC();
-  if (GCName == "statepoint-example") {
-    auto *PT = cast<PointerType>(this->getType());
-    if (PT->getAddressSpace() != 1)
-      // For the sake of this example GC, we arbitrarily pick addrspace(1) as
-      // our GC managed heap.  This must match the same check in
-      // RewriteStatepointsForGC (and probably needs better factored.)
-      return true;
-
-    // It is cheaper to scan for a declaration than to scan for a use in this
-    // function.  Note that gc.statepoint is a type overloaded function so the
-    // usual trick of requesting declaration of the intrinsic from the module
-    // doesn't work.
-    for (auto &Fn : *F->getParent())
-      if (Fn.getIntrinsicID() == Intrinsic::experimental_gc_statepoint)
-        return true;
-    return false;
-  }
   return true;
 }
 

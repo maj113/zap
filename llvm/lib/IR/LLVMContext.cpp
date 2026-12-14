@@ -283,18 +283,6 @@ void LLVMContext::getSyncScopeNames(SmallVectorImpl<StringRef> &SSNs) const {
   pImpl->getSyncScopeNames(SSNs);
 }
 
-void LLVMContext::setGC(const Function &Fn, std::string GCName) {
-  pImpl->GCNames[&Fn] = std::move(GCName);
-}
-
-const std::string &LLVMContext::getGC(const Function &Fn) {
-  return pImpl->GCNames[&Fn];
-}
-
-void LLVMContext::deleteGC(const Function &Fn) {
-  pImpl->GCNames.erase(&Fn);
-}
-
 bool LLVMContext::shouldDiscardValueNames() const {
   return pImpl->DiscardValueNames;
 }

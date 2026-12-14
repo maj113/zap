@@ -2067,15 +2067,6 @@ llvm::InlineResult llvm::CanInlineCallSite(const CallBase &CB,
   const BasicBlock *OrigBB = CB.getParent();
   const Function *Caller = OrigBB->getParent();
 
-  // GC poses two hazards to inlining, which only occur when the callee has GC:
-  //  1. If the caller has no GC, then the callee's GC must be propagated to the
-  //     caller.
-  //  2. If the caller has a differing GC, it is invalid to inline.
-  if (CalledFunc->hasGC()) {
-    if (Caller->hasGC() && CalledFunc->getGC() != Caller->getGC())
-      return InlineResult::failure("incompatible GC");
-  }
-
   // The FH4 NoExcept flag represents a language noexcept boundary for the
   // entire function. Inlining into an unmarked caller would either lose that
   // boundary or incorrectly apply it to all of the caller. A scoped IR
@@ -2214,19 +2205,6 @@ void llvm::InlineFunctionImpl(CallBase &CB, InlineFunctionInfo &IFI,
   SmallVector<ReturnInst*, 8> Returns;
   ClonedCodeInfo InlinedFunctionInfo;
   Function::iterator FirstNewBlock;
-
-  // GC poses two hazards to inlining, which only occur when the callee has GC:
-  //  1. If the caller has no GC, then the callee's GC must be propagated to the
-  //     caller.
-  //  2. If the caller has a differing GC, it is invalid to inline.
-  if (CalledFunc->hasGC()) {
-    if (!Caller->hasGC())
-      Caller->setGC(CalledFunc->getGC());
-    else {
-      assert(CalledFunc->getGC() == Caller->getGC() &&
-             "CanInlineCallSite should have verified compatible GCs");
-    }
-  }
 
   if (CalledFunc->hasPersonalityFn()) {
     Constant *CalledPersonality =

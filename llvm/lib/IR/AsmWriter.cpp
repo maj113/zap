@@ -2779,10 +2779,6 @@ private:
   // printInfoComment - Print a little comment after the instruction indicating
   // which slot it occupies.
   void printInfoComment(const Value &V, bool isMaterializable = false);
-
-  // printGCRelocateComment - print comment after call to the gc.relocate
-  // intrinsic indicating base and derived pointer names.
-  void printGCRelocateComment(const GCRelocateInst &Relocate);
 };
 
 } // end anonymous namespace
@@ -3483,8 +3479,6 @@ void AssemblyWriter::printFunction(const Function *F) {
     Out << " align " << A->value();
   if (MaybeAlign A = F->getPreferredAlignment())
     Out << " prefalign(" << A->value() << ')';
-  if (F->hasGC())
-    Out << " gc \"" << F->getGC() << '"';
   if (F->hasPrefixData()) {
     Out << " prefix ";
     writeOperand(F->getPrefixData(), true);
@@ -3594,28 +3588,9 @@ void AssemblyWriter::printInstructionLine(const Instruction &I) {
   Out << '\n';
 }
 
-/// printGCRelocateComment - print comment after call to the gc.relocate
-/// intrinsic indicating base and derived pointer names.
-void AssemblyWriter::printGCRelocateComment(const GCRelocateInst &Relocate) {
-  Out << " ; (";
-  if (Value *BasePtr = Relocate.getBasePtr())
-    writeOperand(BasePtr, false);
-  else
-    Out << "invalid";
-  Out << ", ";
-  if (Value *DerivedPtr = Relocate.getDerivedPtr())
-    writeOperand(DerivedPtr, false);
-  else
-    Out << "invalid";
-  Out << ")";
-}
-
 /// printInfoComment - Print a little comment after the instruction indicating
 /// which slot it occupies.
 void AssemblyWriter::printInfoComment(const Value &V, bool isMaterializable) {
-  if (const auto *Relocate = dyn_cast<GCRelocateInst>(&V))
-    printGCRelocateComment(*Relocate);
-
   if (AnnotationWriter && !isMaterializable)
     AnnotationWriter->printInfoComment(V, Out);
 }

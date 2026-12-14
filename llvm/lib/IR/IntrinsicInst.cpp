@@ -28,7 +28,6 @@
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Operator.h"
 #include "llvm/IR/PatternMatch.h"
-#include "llvm/IR/Statepoint.h"
 #include <optional>
 
 using namespace llvm;
@@ -504,60 +503,3 @@ unsigned BinaryOpIntrinsic::getNoWrapKind() const {
     return OverflowingBinaryOperator::NoUnsignedWrap;
 }
 
-const Value *GCProjectionInst::getStatepoint() const {
-  const Value *Token = getArgOperand(0);
-  if (isa<UndefValue>(Token))
-    return Token;
-
-  // Treat none token as if it was undef here
-  if (isa<ConstantTokenNone>(Token))
-    return UndefValue::get(Token->getType());
-
-  // This takes care both of relocates for call statepoints and relocates
-  // on normal path of invoke statepoint.
-  if (!isa<LandingPadInst>(Token))
-    return cast<GCStatepointInst>(Token);
-
-  // This relocate is on exceptional path of an invoke statepoint
-  const BasicBlock *InvokeBB =
-    cast<Instruction>(Token)->getParent()->getUniquePredecessor();
-
-  assert(InvokeBB && "safepoints should have unique landingpads");
-
-  return cast<GCStatepointInst>(InvokeBB->getTerminator());
-}
-
-Value *GCRelocateInst::getBasePtr() const {
-  auto Statepoint = getStatepoint();
-  if (isa<UndefValue>(Statepoint))
-    return UndefValue::get(Statepoint->getType());
-  // Handle too few (bundle) arguments to avoid crashes when printing invalid
-  // IR, e.g. in the verifier.
-  auto *GCInst = cast<GCStatepointInst>(Statepoint);
-  if (auto Opt = GCInst->getOperandBundle(LLVMContext::OB_gc_live)) {
-    if (getBasePtrIndex() > Opt->Inputs.size())
-      return nullptr;
-    return *(Opt->Inputs.begin() + getBasePtrIndex());
-  }
-  if (getBasePtrIndex() > GCInst->arg_size())
-    return nullptr;
-  return *(GCInst->arg_begin() + getBasePtrIndex());
-}
-
-Value *GCRelocateInst::getDerivedPtr() const {
-  auto *Statepoint = getStatepoint();
-  if (isa<UndefValue>(Statepoint))
-    return UndefValue::get(Statepoint->getType());
-
-  // Handle too few (bundle) arguments to avoid crashes when printing invalid
-  // IR, e.g. in the verifier.
-  auto *GCInst = cast<GCStatepointInst>(Statepoint);
-  if (auto Opt = GCInst->getOperandBundle(LLVMContext::OB_gc_live)) {
-    if (getDerivedPtrIndex() > Opt->Inputs.size())
-      return nullptr;
-    return *(Opt->Inputs.begin() + getDerivedPtrIndex());
-  }
-  if (getDerivedPtrIndex() > GCInst->arg_size())
-    return nullptr;
-  return *(GCInst->arg_begin() + getDerivedPtrIndex());
-}
