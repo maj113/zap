@@ -687,9 +687,6 @@ Error ExpansionContext::readConfigFile(StringRef CfgFile,
 # else
 #  define LLVM_IS_DEBUG_BUILD 0
 # endif
-#else
-// Otherwise, for an unknown compiler, assume this is an optimized build.
-# define LLVM_IS_DEBUG_BUILD 0
 #endif
 
 ArrayRef<StringRef> cl::getCompilerBuildConfig() {
