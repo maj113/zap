@@ -1,0 +1,13 @@
+# ThreadSanitizer suppressions for Zap's parallel LTO (pass with
+# TSAN_OPTIONS=suppressions=utils/zap/tsan.supp).
+#
+# A value handle on a constant shared by the parallel phase sets or clears
+# Value::HasValueHandle under the context guard. That bit shares a byte with
+# SubclassOptionalData, whose IsNullValue bit other threads read unlocked
+# (Constant::isNullValue). The guarded write stores back the same immutable
+# bits. Linking a handle also relinks the neighbouring handle's PrevPair
+# pointer while its owner reads only the immutable kind bits. Both are formal
+# races with no observable effect. See "Parallel LTO: TSan triage" in
+# ZapCodegen.md for the analysis.
+race:llvm::ValueHandleBase::AddToUseList
+race:llvm::ValueHandleBase::RemoveFromUseList
