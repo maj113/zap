@@ -14,7 +14,6 @@
 #define LLVM_CLANG_LEX_DIRECTORYLOOKUP_H
 
 #include "clang/Basic/LLVM.h"
-#include "clang/Basic/FileManager.h"
 #include "clang/Basic/SourceManager.h"
 
 namespace clang {

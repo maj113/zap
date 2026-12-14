@@ -17,7 +17,6 @@
 #include "clang/Basic/OperatorPrecedence.h"
 #include "clang/Lex/Preprocessor.h"
 #include "clang/Sema/Sema.h"
-#include "llvm/ADT/STLForwardCompat.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Support/DeferredObject.h"
 #include "llvm/Support/SaveAndRestore.h"
