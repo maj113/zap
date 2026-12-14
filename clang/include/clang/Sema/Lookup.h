@@ -711,6 +711,7 @@ private:
 
   void addDeclsFromBasePaths(const CXXBasePaths &P);
   void configure();
+  void resolveKindOfMultipleDecls();
 
   bool checkDebugAssumptions() const;
 

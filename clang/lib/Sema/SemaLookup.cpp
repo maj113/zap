@@ -474,6 +474,13 @@ void LookupResult::resolveKind() {
   if (ResultKind == LookupResultKind::Ambiguous)
     return;
 
+  resolveKindOfMultipleDecls();
+}
+
+// Kept out of line so that the common zero- and one-declaration cases of
+// resolveKind do not set up this function's large frame.
+LLVM_ATTRIBUTE_NOINLINE void LookupResult::resolveKindOfMultipleDecls() {
+  unsigned N = Decls.size();
   llvm::SmallDenseMap<const NamedDecl *, unsigned, 16> Unique;
   llvm::SmallDenseMap<QualType, unsigned, 16> UniqueTypes;
 
