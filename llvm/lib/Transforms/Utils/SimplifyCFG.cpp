@@ -82,7 +82,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
-#include <map>
 #include <optional>
 #include <set>
 #include <tuple>
@@ -1223,7 +1222,7 @@ bool SimplifyCFGOpt::performValueComparisonIntoPredecessorFolding(
     // in SI that occur in PSI with a destination of BB will be
     // activated.
     std::set<ConstantInt *, ConstantIntOrdering> PTIHandled;
-    std::map<ConstantInt *, uint64_t> WeightsForHandled;
+    DenseMap<ConstantInt *, uint64_t> WeightsForHandled;
     for (unsigned i = 0, e = PredCases.size(); i != e; ++i)
       if (PredCases[i].Dest == BB) {
         PTIHandled.insert(PredCases[i].Value);
@@ -2039,7 +2038,7 @@ bool SimplifyCFGOpt::hoistSuccIdenticalTerminatorToSwitchOrIf(
   // must agree for all PHI nodes, so we insert select instruction to compute
   // the final result.
   if (BI) {
-    std::map<std::pair<Value *, Value *>, SelectInst *> InsertedSelects;
+    SmallDenseMap<std::pair<Value *, Value *>, SelectInst *, 8> InsertedSelects;
     for (BasicBlock *Succ : successors(BB1)) {
       for (PHINode &PN : Succ->phis()) {
         Value *BB1V = PN.getIncomingValueForBlock(BB1);
