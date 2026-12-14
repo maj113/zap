@@ -6,10 +6,9 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// The start and end of the shipped programs (clang, lld, llvm-ar,
-// llvm-profdata), which link no C runtime start files: Windows/Entry.inc and
-// Unix/Entry.inc. The TableGen programs keep the C runtime's, whose stdio and
-// locales they still use.
+// The start and end of Zap's programs (the shipped clang, lld, llvm-ar and
+// llvm-profdata, and the TableGen programs), which link no C runtime start
+// files: Windows/Entry.inc and Unix/Entry.inc.
 //
 //===----------------------------------------------------------------------===//
 
