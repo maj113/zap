@@ -186,7 +186,8 @@ uint64_t MachineFrameInfo::estimateStackSize(const MachineFunction &MF) const {
 }
 
 void MachineFrameInfo::computeMaxCallFrameSize(
-    MachineFunction &MF, std::vector<MachineBasicBlock::iterator> *FrameSDOps) {
+    MachineFunction &MF,
+    SmallVectorImpl<MachineBasicBlock::iterator> *FrameSDOps) {
   const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
   unsigned FrameSetupOpcode = TII.getCallFrameSetupOpcode();
   unsigned FrameDestroyOpcode = TII.getCallFrameDestroyOpcode();

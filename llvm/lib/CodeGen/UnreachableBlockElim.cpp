@@ -21,6 +21,7 @@
 
 #include "llvm/ADT/DepthFirstIterator.h"
 #include "llvm/ADT/SmallPtrSet.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineBlockFrequencyInfo.h"
 #include "llvm/CodeGen/MachineDominators.h"
@@ -131,7 +132,7 @@ bool UnreachableMachineBlockElim::run(MachineFunction &F) {
 
   // Loop over all dead blocks, remembering them and deleting all instructions
   // in them.
-  std::vector<MachineBasicBlock*> DeadBlocks;
+  SmallVector<MachineBasicBlock *, 8> DeadBlocks;
   for (MachineBasicBlock &BB : F) {
     // Test for deadness.
     if (!Reachable.count(&BB)) {
