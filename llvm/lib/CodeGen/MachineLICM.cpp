@@ -110,13 +110,14 @@ namespace {
       return is_contained(It->second, MBB);
     }
 
-    // Track 'estimated' register pressure.
+    // Track 'estimated' register pressure. One entry per pressure set: X86 has
+    // 34, so the arrays stay inline (the pass object is per function).
     SmallDenseSet<Register> RegSeen;
-    SmallVector<unsigned, 8> RegPressure;
+    SmallVector<unsigned, 40> RegPressure;
 
     // Register pressure "limit" per register pressure set. If the pressure
     // is higher than the limit, then it's considered high.
-    SmallVector<unsigned, 8> RegLimit;
+    SmallVector<unsigned, 40> RegLimit;
 
     // Register pressure on path leading from loop preheader to current BB:
     // one RegPressure-sized frame per block, outermost first.
