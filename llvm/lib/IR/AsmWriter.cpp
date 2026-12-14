@@ -714,8 +714,6 @@ public:
 
   ~SlotTracker() override = default;
 
-  void createMetadataSlot(const MDNode *N) override;
-
   /// Return the slot number of the specified value in it's type
   /// plane.  If something is not in the SlotTracker, return -1.
   int getLocalSlot(const Value *V);
@@ -1098,9 +1096,6 @@ int SlotTracker::getGlobalSlot(const GlobalValue *V) {
   ValueMap::iterator MI = mMap.find(V);
   return MI == mMap.end() ? -1 : (int)MI->second;
 }
-
-/// getMetadataSlot - Get the slot number of a MDNode.
-void SlotTracker::createMetadataSlot(const MDNode *N) { CreateMetadataSlot(N); }
 
 /// getMetadataSlot - Get the slot number of a MDNode.
 int SlotTracker::getMetadataSlot(const MDNode *N) {

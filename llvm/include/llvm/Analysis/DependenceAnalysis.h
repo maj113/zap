@@ -152,11 +152,6 @@ public:
   /// in the vector.
   virtual bool normalize(ScalarEvolution *SE) { return false; }
 
-  /// inSameSDLoops - Returns true if this level is an SameSD level, i.e.,
-  /// performed across two separate loop nests that have the Same Iteration and
-  /// Depth.
-  virtual bool inSameSDLoops(unsigned Level) const { return false; }
-
   /// isScalar - Returns true if a particular regular or SameSD level is
   /// scalar; that is, if no subscript in the source or destination mention
   /// the induction variable associated with the loop at this level.
@@ -225,11 +220,6 @@ public:
   /// Src and Dst, plus reversing the dependence directions and distances
   /// in the vector.
   bool normalize(ScalarEvolution *SE) override;
-
-  /// inSameSDLoops - Returns true if this level is an SameSD level, i.e.,
-  /// performed across two separate loop nests that have the Same Iteration and
-  /// Depth.
-  bool inSameSDLoops(unsigned Level) const override;
 
   /// isScalar - Returns true if a particular regular or SameSD level is
   /// scalar; that is, if no subscript in the source or destination mention

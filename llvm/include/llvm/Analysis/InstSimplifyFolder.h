@@ -115,10 +115,6 @@ public:
     return simplifyShuffleVectorInst(V1, V2, Mask, RetTy, SQ);
   }
 
-  Value *FoldBitInsert(Value *Base, Value *Val, Value *Offset) const override {
-    return simplifyBitInsertInst(Base, Val, Offset, SQ);
-  }
-
   Value *FoldBitExtract(Type *Ty, Value *Src, Value *Offset) const override {
     return simplifyBitExtractInst(Ty, Src, Offset, SQ);
   }
