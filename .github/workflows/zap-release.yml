@@ -9,9 +9,13 @@
 # `zap-build --format` prints; a checkout whose rules say `format N` with a larger N needs a newer release. The
 # Windows build also runs the import audit and the load check of ZAP.md's Phase 2 rule 1 (utils/zap/audit_imports.py,
 # check_loads.py), and fails with them.
-# PGO comes when compiler-rt's profile runtime has rules (ZAP.md, Build): an instrumented build of this commit, a
-# training run that builds the reference app with it, llvm-profdata merge, then this build with --option profile beside
-# --option lto_thin and the merged profile as BUILD/zap.profdata.
+# Both builds are PGO (utils/zap/build/pgo.py): an instrumented build of this commit, a training run that builds the reference app
+# at the commit of utils/zap/build/training.json with it (Windows: the client and libapp.so; Linux: the Linux
+# client), llvm-profdata merge, then the release build with --option lto_thin --option profile. Each job trains on its
+# own host, in this checkout (the profile names functions with internal linkage by their source path). The merged
+# profiles ship beside the toolchains (zap-x86_64-{windows,linux}.profdata.xz): pgo.py --profile rebuilds a release
+# from one without training. The training checkout needs read access to the reference app's repository: the ZAP_TOKEN secret,
+# else the workflow's own token (enough for a public repository).
 # A zap-* tag push publishes both archives and their SHA-256 files as one GitHub release (the publish job, the only one
 # that can write); a manual run only uploads them as workflow artifacts.
 name: Zap release
@@ -44,6 +48,7 @@ jobs:
     timeout-minutes: 360
     env:
       ASSET: zap-x86_64-windows.zip
+      PROFILE_ASSET: zap-x86_64-windows.profdata.xz
       BOOTSTRAP_ASSET: llvm-pe-x86_64-windows.zip
     steps:
       - name: Validate tag
@@ -121,11 +126,30 @@ jobs:
           if ($p.ExitCode -ne 0 -or -not (Test-Path $cdb)) { throw "Debugging Tools install failed ($($p.ExitCode))" }
           Write-Host "cdb: $cdb"
 
-      # The build tool finds Visual Studio and the Windows SDK itself; the build ends with the import audit and the
-      # load check (cdb of the SDK's Debugging Tools).
+      - name: Read the training pin
+        id: training
+        shell: pwsh
+        run: |
+          $pin = Get-Content -Raw 'utils\zap\build\training.json' | ConvertFrom-Json
+          "repository=$($pin.repository)" >> $env:GITHUB_OUTPUT
+          "commit=$($pin.commit)" >> $env:GITHUB_OUTPUT
+
+      - name: Check out the reference app for the training
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.training.outputs.repository }}
+          ref: ${{ steps.training.outputs.commit }}
+          token: ${{ secrets.ZAP_TOKEN || github.token }}
+          path: refapp
+          persist-credentials: false
+          fetch-depth: 1
+
+      # pgo.py: the instrumented build, the training, the merge and the release build. The build tool finds Visual
+      # Studio and the Windows SDK itself; each build ends with the import audit and the load check (cdb of the SDK's
+      # Debugging Tools).
       - name: Build
         shell: cmd
-        run: utils\zap\build\build.cmd --out "%RUNNER_TEMP%\zap" --jobs %NUMBER_OF_PROCESSORS% --option lto_thin --times
+        run: python utils\zap\build\pgo.py --out "%RUNNER_TEMP%\zap" --refapp refapp --jobs %NUMBER_OF_PROCESSORS% --option lto_thin
 
       - name: Package
         shell: pwsh
@@ -181,6 +205,14 @@ jobs:
           [IO.File]::WriteAllText("$zip.sha256", $hash)
           Write-Host "$env:ASSET SHA-256: $hash"
 
+          # The training's profile, as the release built with it.
+          $profile = Join-Path $env:GITHUB_WORKSPACE $env:PROFILE_ASSET
+          7z a -txz -mx=9 $profile (Join-Path $env:RUNNER_TEMP 'zap\zap.profdata')
+          if ($LASTEXITCODE -ne 0) { throw "7z failed with exit code $LASTEXITCODE." }
+          $hash = (Get-FileHash -LiteralPath $profile -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText("$profile.sha256", $hash)
+          Write-Host "$env:PROFILE_ASSET SHA-256: $hash"
+
       - name: Upload the toolchain
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -188,6 +220,8 @@ jobs:
           path: |
             ${{ env.ASSET }}
             ${{ env.ASSET }}.sha256
+            ${{ env.PROFILE_ASSET }}
+            ${{ env.PROFILE_ASSET }}.sha256
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -202,6 +236,7 @@ jobs:
         shell: bash
     env:
       ASSET: zap-x86_64-linux.tar.xz
+      PROFILE_ASSET: zap-x86_64-linux.profdata.xz
       BOOTSTRAP_ASSET: llvm-pe-x86_64-linux.tar.xz
     steps:
       - name: Validate tag
@@ -250,8 +285,25 @@ jobs:
           path: ~/.cache/zap-toolchain/${{ env.BOOTSTRAP_TAG }}
           key: zap-bootstrap-linux-${{ env.BOOTSTRAP_TAG }}-${{ env.BOOTSTRAP_LINUX_SHA256 }}
 
+      - name: Read the training pin
+        id: training
+        run: |
+          echo "repository=$(sed -n 's/.*"repository": *"\([^"]*\)".*/\1/p' utils/zap/build/training.json)" >> "$GITHUB_OUTPUT"
+          echo "commit=$(sed -n 's/.*"commit": *"\([^"]*\)".*/\1/p' utils/zap/build/training.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the reference app for the training
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.training.outputs.repository }}
+          ref: ${{ steps.training.outputs.commit }}
+          token: ${{ secrets.ZAP_TOKEN || github.token }}
+          path: refapp
+          persist-credentials: false
+          fetch-depth: 1
+
+      # pgo.py: the instrumented build, the training on the reference app's Linux client, the merge and the release build.
       - name: Build
-        run: utils/zap/build/build.sh --out "$RUNNER_TEMP/zap" --jobs "$(nproc)" --option lto_thin --times
+        run: python3 utils/zap/build/pgo.py --out "$RUNNER_TEMP/zap" --refapp refapp --jobs "$(nproc)" --option lto_thin
 
       - name: Package
         run: |
@@ -310,6 +362,13 @@ jobs:
           printf '%s' "$hash" > "$archive.sha256"
           echo "$ASSET SHA-256: $hash ($(stat -c %s "$archive") bytes)"
 
+          # The training's profile, as the release built with it.
+          profile="$GITHUB_WORKSPACE/$PROFILE_ASSET"
+          xz -9 -T0 -c "$RUNNER_TEMP/zap/zap.profdata" > "$profile"
+          hash="$(sha256sum "$profile" | cut -d ' ' -f 1)"
+          printf '%s' "$hash" > "$profile.sha256"
+          echo "$PROFILE_ASSET SHA-256: $hash ($(stat -c %s "$profile") bytes)"
+
       - name: Upload the toolchain
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -317,6 +376,8 @@ jobs:
           path: |
             ${{ env.ASSET }}
             ${{ env.ASSET }}.sha256
+            ${{ env.PROFILE_ASSET }}
+            ${{ env.PROFILE_ASSET }}.sha256
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -346,16 +407,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          assets=(zap-x86_64-windows.zip zap-x86_64-linux.tar.xz)
+          assets=(zap-x86_64-windows.zip zap-x86_64-linux.tar.xz zap-x86_64-windows.profdata.xz
+            zap-x86_64-linux.profdata.xz)
           for asset in "${assets[@]}"; do
             if [ "$(sha256sum "$asset" | cut -d ' ' -f 1)" != "$(cat "$asset.sha256")" ]; then
               echo "$asset does not match its SHA-256 file." >&2
               exit 1
             fi
           done
-          notes="Zap x86-64 toolchains built from $GITHUB_REPOSITORY@$GITHUB_SHA by its build tool (utils/zap/build, --option lto_thin) with clang from $BOOTSTRAP_TAG:
+          notes="Zap x86-64 toolchains built from $GITHUB_REPOSITORY@$GITHUB_SHA by its build tool (utils/zap/build/pgo.py, --option lto_thin with PGO) with clang from $BOOTSTRAP_TAG:
           - zap-x86_64-windows.zip: clang, clang++, lld-link, ld.lld, llvm-ar, llvm-profdata and zap-build (static MSVC runtime, rpmalloc, /GS-; imports only ntdll and kernel32).
           - zap-x86_64-linux.tar.xz: the same tools (no stack protector, stripped).
+          - zap-x86_64-{windows,linux}.profdata.xz: the profiles they were built with, trained on the reference app's builds (pgo.py --profile rebuilds this release without training).
           bin/zap-build is the build tool the reference app's launchers run; zap-build --format prints the newest rules format it reads."
           gh release create "$GITHUB_REF_NAME" "${assets[@]}" "${assets[@]/%/.sha256}" \
             --repo "$GITHUB_REPOSITORY" \
