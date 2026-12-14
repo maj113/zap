@@ -415,12 +415,6 @@ public:
     return getPointerTy(DL, DL.getProgramAddressSpace());
   }
 
-  /// Return the type for operands of fence.
-  /// TODO: Let fence operands be of i32 type and remove this.
-  virtual MVT getFenceOperandTy(const DataLayout &DL) const {
-    return getPointerTy(DL);
-  }
-
   /// Return the type to use for a scalar shift opcode, given the shifted amount
   /// type. Targets should return a legal type if the input type is legal.
   /// Targets can return a type that is too small if the input type is illegal.
@@ -674,11 +668,6 @@ public:
     return false;
   }
 
-  /// Return true if ctpop instruction is fast.
-  virtual bool isCtpopFast(EVT VT) const {
-    return isOperationLegal(ISD::CTPOP, VT);
-  }
-
   /// Return true if the heuristic to prefer icmp eq zero should be used in code
   /// gen prepare.
   virtual bool preferZeroCompareBranch() const { return false; }
@@ -701,13 +690,6 @@ public:
   /// \endcode
   virtual bool isMaskAndCmp0FoldingBeneficial(const Instruction &AndI) const {
     return false;
-  }
-
-  /// Return true if it is valid to merge the TargetMMOFlags in two SDNodes.
-  virtual bool
-  areTwoSDNodeTargetMMOFlagsMergeable(const MemSDNode &NodeX,
-                                      const MemSDNode &NodeY) const {
-    return true;
   }
 
   /// Use bitwise logic to make pairs of compares more efficient. For example:
@@ -1753,13 +1735,6 @@ public:
     return getNumRegistersImpl(Context, VT, /*ForCallingConv=*/true);
   }
 
-  /// Certain targets have context sensitive alignment requirements, where one
-  /// type has the alignment requirement of another type.
-  virtual Align getABIAlignmentForCallingConv(Type *ArgTy,
-                                              const DataLayout &DL) const {
-    return DL.getABITypeAlign(ArgTy);
-  }
-
   /// If true, then instruction selection should seek to shrink the FP constant
   /// of the specified type to a smaller type in order to save space and / or
   /// reduce runtime.
@@ -2691,17 +2666,6 @@ public:
   // Addressing mode description hooks (used by LSR etc).
   //
 
-  /// CodeGenPrepare sinks address calculations into the same BB as Load/Store
-  /// instructions reading the address. This allows as much computation as
-  /// possible to be done in the address mode for that operand. This hook lets
-  /// targets also pass back when this should be done on intrinsics which
-  /// load/store.
-  virtual bool getAddrModeArguments(const IntrinsicInst * /*I*/,
-                                    SmallVectorImpl<Value *> & /*Ops*/,
-                                    Type *& /*AccessTy*/) const {
-    return false;
-  }
-
   /// This represents an addressing mode of:
   ///    BaseGV + BaseOffs + BaseReg + Scale*ScaleReg + ScalableOffset*vscale
   /// If BaseGV is null,  there is no BaseGV.
@@ -3124,16 +3088,6 @@ public:
   /// IR version
   virtual bool isFMAFasterThanFMulAndFAdd(const Function &F, Type *) const {
     return false;
-  }
-
-  /// Returns true if be combined with to form an ISD::FMAD. \p N may be an
-  /// ISD::FADD, ISD::FSUB, or an ISD::FMUL which will be distributed into an
-  /// fadd/fsub.
-  virtual bool isFMADLegal(const SelectionDAG &DAG, const SDNode *N) const {
-    assert((N->getOpcode() == ISD::FADD || N->getOpcode() == ISD::FSUB ||
-            N->getOpcode() == ISD::FMUL) &&
-           "unexpected node in FMAD forming combine");
-    return isOperationLegal(ISD::FMAD, N->getValueType(0));
   }
 
   // Return true when the decision to generate FMA's (or FMS, FMLA etc) rather
@@ -3758,10 +3712,6 @@ public:
   /// Return the entry encoding for a jump table in the current function.  The
   /// returned value is a member of the MachineJumpTableInfo::JTEntryKind enum.
   virtual unsigned getJumpTableEncoding() const;
-
-  virtual MVT getJumpTableRegTy(const DataLayout &DL) const {
-    return getPointerTy(DL);
-  }
 
   virtual const MCExpr *
   LowerCustomJumpTableEntry(const MachineJumpTableInfo * /*MJTI*/,
