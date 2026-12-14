@@ -782,22 +782,6 @@ multiclass LibmLibcallImpls<string libcall_basename = !toupper(NAME),
                               !subst("<typesuffix>", "l", rtbasename)>;
 }
 
-// AArch64 calls
-def SC_MEMCPY : RuntimeLibcall<Ptr, [Ptr, Ptr, SizeT]>;
-def SC_MEMMOVE : RuntimeLibcall<Ptr, [Ptr, Ptr, SizeT]>;
-def SC_MEMSET : RuntimeLibcall<Ptr, [Ptr, Int, SizeT]>;
-def SC_MEMCHR : RuntimeLibcall<Ptr, [Ptr, Int, SizeT]>;
-
-// AArch64 SME ABI calls
-def SMEState : StructFuncArgType<[UInt64, UInt64]>;
-def SMEABI_SME_STATE : RuntimeLibcall<SMEState, []>;
-def SMEABI_TPIDR2_SAVE : RuntimeLibcall<Void, []>;
-def SMEABI_ZA_DISABLE : RuntimeLibcall<Void, []>;
-def SMEABI_TPIDR2_RESTORE : RuntimeLibcall<Void, [Ptr]>;
-def SMEABI_GET_CURRENT_VG : RuntimeLibcall<UInt64, []>;
-def SMEABI_SME_STATE_SIZE : RuntimeLibcall<UInt64, []>;
-def SMEABI_SME_SAVE : RuntimeLibcall<Void, [Ptr]>;
-def SMEABI_SME_RESTORE : RuntimeLibcall<Void, [Ptr]>;
 
 // ARM EABI calls
 
@@ -2258,48 +2242,11 @@ defset list<RuntimeLibcallImpl> AArch64LibcallImpls = {
     defm __aarch64_ldeor#MemSize
         : AtomicOrderSizeLibcallImpl<"OUTLINE_ATOMIC_LDEOR"#MemSize>;
   }
-
-  def __arm_sc_memcpy : RuntimeLibcallImpl<SC_MEMCPY>;
-  def __arm_sc_memmove : RuntimeLibcallImpl<SC_MEMMOVE>;
-  def __arm_sc_memset : RuntimeLibcallImpl<SC_MEMSET>;
-  def __arm_sc_memchr : RuntimeLibcallImpl<SC_MEMCHR>;
 } // End AArch64LibcallImpls
-
-def __arm_sme_state : RuntimeLibcallImpl<SMEABI_SME_STATE>;
-def __arm_tpidr2_save : RuntimeLibcallImpl<SMEABI_TPIDR2_SAVE>;
-def __arm_za_disable : RuntimeLibcallImpl<SMEABI_ZA_DISABLE>;
-def __arm_tpidr2_restore : RuntimeLibcallImpl<SMEABI_TPIDR2_RESTORE>;
-def __arm_get_current_vg : RuntimeLibcallImpl<SMEABI_GET_CURRENT_VG>;
-def __arm_sme_state_size : RuntimeLibcallImpl<SMEABI_SME_STATE_SIZE>;
-def __arm_sme_save : RuntimeLibcallImpl<SMEABI_SME_SAVE>;
-def __arm_sme_restore : RuntimeLibcallImpl<SMEABI_SME_RESTORE>;
-
-def SMEABI_LibCalls_PreserveMost_From_X0 : LibcallsWithCC<(add
-  __arm_tpidr2_save,
-  __arm_za_disable,
-  __arm_tpidr2_restore),
-  SMEABI_PreserveMost_From_X0>;
-
-def SMEABI_LibCalls_PreserveMost_From_X1 : LibcallsWithCC<(add
-  __arm_get_current_vg,
-  __arm_sme_state_size,
-  __arm_sme_save,
-  __arm_sme_restore),
-  SMEABI_PreserveMost_From_X1>;
-
-def SMEABI_LibCalls_PreserveMost_From_X2 : LibcallsWithCC<(add
-  __arm_sme_state),
-  SMEABI_PreserveMost_From_X2>;
 
 def isAArch64_ExceptArm64EC
     : RuntimeLibcallAvailability<(all_of IsAArch64, (not IsWindowsArm64EC))>;
 
-// The Arm SME ABI support routines ship in their own runtime, libsme.
-def AArch64SMERuntime : LibcallLibrary<"sme",
-  (add SMEABI_LibCalls_PreserveMost_From_X0,
-       SMEABI_LibCalls_PreserveMost_From_X1,
-       SMEABI_LibCalls_PreserveMost_From_X2),
-  isAArch64_ExceptArm64EC>;
 def isWindowsArm64EC : RuntimeLibcallAvailability<(all_of IsWindowsArm64EC)>;
 
 // frexpl/ldexpl/exp10l are added separately based on the Target Triple.
@@ -2317,14 +2264,13 @@ def AArch64Libm : LibcallLibrary<"libm",
        LibcallImpls<(add exp10l), isLongDoubleF128NotDarwin>),
   isAArch64_ExceptArm64EC>;
 
-// AArch64 outline atomics and streaming-mode mem* helpers.
+// AArch64 outline atomics.
 def AArch64OutlineAtomics : LibcallLibrary<"compiler-rt",
   (add AArch64LibcallImpls),
   isAArch64_ExceptArm64EC>;
 
 def AArch64SystemLibrary : SystemRuntimeLibrary<isAArch64_ExceptArm64EC,
-  ["compiler-rt", "libatomic", "llvm-client-runtime", "libm", "libc", "unwind",
-   "sme"]>;
+  ["compiler-rt", "libatomic", "llvm-client-runtime", "libm", "libc", "unwind"]>;
 
 // The Windows runtime lacks the f32 and f64 powi helpers, and frexpf/ldexpf.
 defvar Arm64ECCompilerRtImpls =
