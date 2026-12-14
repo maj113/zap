@@ -297,30 +297,36 @@ static bool getSymTab(Value *V, ValueSymbolTable *&ST) {
 ValueName *Value::getValueName() const {
   if (!HasName) return nullptr;
 
-  LLVMContext &Ctx = getContext();
-  auto I = Ctx.pImpl->ValueNames.find(this);
-  assert(I != Ctx.pImpl->ValueNames.end() &&
-         "No name entry found!");
-
-  return I->second;
+  LLVMContextImpl &C = *getContext().pImpl;
+  // Passes on other threads may add names (ConcurrentContext.h).
+  bool Concurrent = C.Concurrency.Concurrent;
+  if (Concurrent)
+    C.Concurrency.NamesLock.lock_shared();
+  auto I = C.ValueNames.find(this);
+  assert(I != C.ValueNames.end() && "No name entry found!");
+  ValueName *VN = I->second;
+  if (Concurrent)
+    C.Concurrency.NamesLock.unlock_shared();
+  return VN;
 }
 
 void Value::setValueName(ValueName *VN) {
-  LLVMContext &Ctx = getContext();
-  assert(!Ctx.pImpl->Concurrency.Concurrent && "changed while concurrent");
-
-  assert(HasName == Ctx.pImpl->ValueNames.count(this) &&
-         "HasName bit out of sync!");
+  LLVMContextImpl &C = *getContext().pImpl;
+  bool Concurrent = C.Concurrency.Concurrent;
+  if (Concurrent)
+    C.Concurrency.NamesLock.lock();
+  assert(HasName == C.ValueNames.count(this) && "HasName bit out of sync!");
 
   if (!VN) {
     if (HasName)
-      Ctx.pImpl->ValueNames.erase(this);
+      C.ValueNames.erase(this);
     HasName = false;
-    return;
+  } else {
+    HasName = true;
+    C.ValueNames[this] = VN;
   }
-
-  HasName = true;
-  Ctx.pImpl->ValueNames[this] = VN;
+  if (Concurrent)
+    C.Concurrency.NamesLock.unlock();
 }
 
 StringRef Value::getName() const {

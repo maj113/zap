@@ -534,9 +534,13 @@ Error StructType::setBodyOrError(ArrayRef<Type *> Elements, bool isPacked) {
     setSubclassData(getSubclassData() | SCDB_Packed);
 
   NumContainedTys = Elements.size();
-  ContainedTys = Elements.empty()
-                     ? nullptr
-                     : Elements.copy(getContext().pImpl->Alloc).data();
+  if (Elements.empty()) {
+    ContainedTys = nullptr;
+  } else {
+    // The context's allocator is shared (ConcurrentContext.h).
+    ConcurrentContextGuard Guard(getContext().pImpl->Concurrency);
+    ContainedTys = Elements.copy(getContext().pImpl->Alloc).data();
+  }
 
   return Error::success();
 }
