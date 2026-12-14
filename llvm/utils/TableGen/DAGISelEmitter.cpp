@@ -76,75 +76,53 @@ static unsigned getResultPatternSize(const TreePatternNode &P,
 }
 
 namespace {
-// PatternSortingPredicate - return true if we prefer to match LHS before RHS.
-// In particular, we want to match maximal patterns first and lowest cost within
-// a particular complexity first.
-struct PatternSortingPredicate {
-  PatternSortingPredicate(const CodeGenDAGPatterns &cgp) : CGP(cgp) {}
-  const CodeGenDAGPatterns &CGP;
-
-  bool operator()(const PatternToMatch *LHS, const PatternToMatch *RHS) {
-    const TreePatternNode &LT = LHS->getSrcPattern();
-    const TreePatternNode &RT = RHS->getSrcPattern();
-
-    bool LHSIsVector = false;
-    bool RHSIsVector = false;
-    bool LHSIsFP = false;
-    bool RHSIsFP = false;
-
-    if (LT.getNumTypes() != 0) {
-      for (auto [_, VT] : LT.getType(0)) {
-        LHSIsVector |= VT.isVector();
-        LHSIsFP |= VT.isFloatingPoint();
-      }
-    }
-
-    if (RT.getNumTypes() != 0) {
-      for (auto [_, VT] : RT.getType(0)) {
-        RHSIsVector |= VT.isVector();
-        RHSIsFP |= VT.isFloatingPoint();
-      }
-    }
-
-    if (LHSIsVector != RHSIsVector)
-      return RHSIsVector;
-
-    if (LHSIsFP != RHSIsFP)
-      return RHSIsFP;
-
-    // Otherwise, if the patterns might both match, sort based on complexity,
-    // which means that we prefer to match patterns that cover more nodes in the
-    // input over nodes that cover fewer.
-    int LHSSize = LHS->getPatternComplexity(CGP);
-    int RHSSize = RHS->getPatternComplexity(CGP);
-    if (LHSSize > RHSSize)
-      return true; // LHS -> bigger -> less cost
-    if (LHSSize < RHSSize)
-      return false;
-
-    // If the patterns have equal complexity, compare generated instruction cost
-    unsigned LHSCost = getResultPatternCost(LHS->getDstPattern(), CGP);
-    unsigned RHSCost = getResultPatternCost(RHS->getDstPattern(), CGP);
-    if (LHSCost < RHSCost)
-      return true;
-    if (LHSCost > RHSCost)
-      return false;
-
-    unsigned LHSPatSize = getResultPatternSize(LHS->getDstPattern(), CGP);
-    unsigned RHSPatSize = getResultPatternSize(RHS->getDstPattern(), CGP);
-    if (LHSPatSize < RHSPatSize)
-      return true;
-    if (LHSPatSize > RHSPatSize)
-      return false;
-
-    // Sort based on the UID of the pattern, to reflect source order.
-    // Note that this is not guaranteed to be unique, since a single source
-    // pattern may have been resolved into multiple match patterns due to
-    // alternative fragments.  To ensure deterministic output, always use
-    // std::stable_sort with this predicate.
-    return LHS->getID() < RHS->getID();
-  }
+// The sort key of a pattern, computed once per pattern (the comparison used to
+// recompute the pattern sizes and costs, recursively, in every comparison).
+struct PatternSortKey {
+  const PatternToMatch *Pattern;
+  bool IsVector;
+  bool IsFP;
+  int Complexity;
+  unsigned Cost;
+  unsigned Size;
 };
+
+PatternSortKey makeSortKey(const PatternToMatch &P,
+                           const CodeGenDAGPatterns &CGP) {
+  PatternSortKey K = {&P, false, false, P.getPatternComplexity(CGP),
+                      getResultPatternCost(P.getDstPattern(), CGP),
+                      getResultPatternSize(P.getDstPattern(), CGP)};
+  const TreePatternNode &T = P.getSrcPattern();
+  if (T.getNumTypes() != 0) {
+    for (auto [_, VT] : T.getType(0)) {
+      K.IsVector |= VT.isVector();
+      K.IsFP |= VT.isFloatingPoint();
+    }
+  }
+  return K;
+}
+
+// Return true if we prefer to match LHS before RHS: scalar integer before
+// floating point before vector patterns, then maximal patterns first and the
+// lowest cost within a complexity first.
+bool preferPattern(const PatternSortKey &LHS, const PatternSortKey &RHS) {
+  if (LHS.IsVector != RHS.IsVector)
+    return RHS.IsVector;
+  if (LHS.IsFP != RHS.IsFP)
+    return RHS.IsFP;
+  // Prefer patterns that cover more nodes in the input.
+  if (LHS.Complexity != RHS.Complexity)
+    return LHS.Complexity > RHS.Complexity;
+  // Then the cheaper and the smaller generated instructions.
+  if (LHS.Cost != RHS.Cost)
+    return LHS.Cost < RHS.Cost;
+  if (LHS.Size != RHS.Size)
+    return LHS.Size < RHS.Size;
+  // Then the UID of the pattern, to reflect source order. It is not unique (a
+  // source pattern can resolve into several match patterns through alternative
+  // fragments), so the sort must be stable for deterministic output.
+  return LHS.Pattern->getID() < RHS.Pattern->getID();
+}
 } // End anonymous namespace
 
 void DAGISelEmitter::run(raw_ostream &OS) {
@@ -177,20 +155,19 @@ void DAGISelEmitter::run(raw_ostream &OS) {
                dbgs() << "\n";
              });
 
-  // Add all the patterns to a temporary list so we can sort them.
-  std::vector<const PatternToMatch *> Patterns;
-  for (const PatternToMatch &PTM : CGP.ptms())
-    Patterns.push_back(&PTM);
-
   // We want to process the matches in order of minimal cost.  Sort the patterns
   // so the least cost one is at the start.
-  llvm::stable_sort(Patterns, PatternSortingPredicate(CGP));
+  SmallVector<PatternSortKey, 0> Patterns;
+  Patterns.reserve(llvm::size(CGP.ptms()));
+  for (const PatternToMatch &PTM : CGP.ptms())
+    Patterns.push_back(makeSortKey(PTM, CGP));
+  llvm::stable_sort(Patterns, preferPattern);
 
   // Convert each variant of each pattern into a Matcher.
   SmallVector<MatcherList, 0> PatternMatchers;
-  for (const PatternToMatch *PTM : Patterns) {
+  for (const PatternSortKey &Key : Patterns) {
     for (unsigned Variant = 0;; ++Variant) {
-      MatcherList ML = ConvertPatternToMatcherList(*PTM, Variant, CGP);
+      MatcherList ML = ConvertPatternToMatcherList(*Key.Pattern, Variant, CGP);
       if (ML.empty())
         break;
       PatternMatchers.push_back(std::move(ML));

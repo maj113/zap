@@ -21,9 +21,9 @@
 #include "llvm/Support/Compiler.h"
 #include <cassert>
 #include <limits>
-#include <map>
 #include <string>
 #include <tuple>
+#include <utility>
 
 namespace llvm {
 
@@ -86,8 +86,71 @@ void union_modes(const InfoByHwMode<InfoT> &A, const InfoByHwMode<InfoT> &B,
     Modes.push_back(DefaultMode);
 }
 
+/// The per-mode values of an InfoByHwMode: (mode, value) pairs sorted by mode,
+/// stored inline for the usual single (default) mode. Iteration is in mode
+/// order, as with the std::map it replaces; unlike a node map, an insertion
+/// moves the elements, so references to them do not survive it.
+template <typename InfoT> class ModeMap {
+public:
+  using value_type = std::pair<unsigned, InfoT>;
+  using iterator = value_type *;
+  using const_iterator = const value_type *;
+
+  iterator begin() { return Elements.begin(); }
+  iterator end() { return Elements.end(); }
+  const_iterator begin() const { return Elements.begin(); }
+  const_iterator end() const { return Elements.end(); }
+  size_t size() const { return Elements.size(); }
+  bool empty() const { return Elements.empty(); }
+  void clear() { Elements.clear(); }
+
+  iterator find(unsigned Mode) {
+    iterator I = lowerBound(Mode);
+    return I != end() && I->first == Mode ? I : end();
+  }
+  const_iterator find(unsigned Mode) const {
+    return const_cast<ModeMap *>(this)->find(Mode);
+  }
+  InfoT &at(unsigned Mode) {
+    iterator I = find(Mode);
+    assert(I != end() && "mode not present");
+    return I->second;
+  }
+  const InfoT &at(unsigned Mode) const {
+    return const_cast<ModeMap *>(this)->at(Mode);
+  }
+
+  /// Inserts (Mode, InfoT(Args...)) unless Mode is present. The value is built
+  /// before the insertion, so Args may refer to an element of this map.
+  template <typename... ArgTs>
+  std::pair<iterator, bool> try_emplace(unsigned Mode, ArgTs &&...Args) {
+    iterator I = lowerBound(Mode);
+    if (I != end() && I->first == Mode)
+      return {I, false};
+    InfoT Value(std::forward<ArgTs>(Args)...);
+    size_t Index = I - begin();
+    Elements.insert(Elements.begin() + Index,
+                    value_type(Mode, std::move(Value)));
+    return {begin() + Index, true};
+  }
+  InfoT &operator[](unsigned Mode) { return try_emplace(Mode).first->second; }
+
+  bool operator==(const ModeMap &M) const { return Elements == M.Elements; }
+  bool operator<(const ModeMap &M) const { return Elements < M.Elements; }
+
+private:
+  iterator lowerBound(unsigned Mode) {
+    iterator I = begin(), E = end();
+    while (I != E && I->first < Mode)
+      ++I;
+    return I;
+  }
+
+  SmallVector<value_type, 1> Elements;
+};
+
 template <typename InfoT> struct InfoByHwMode {
-  using MapType = std::map<unsigned, InfoT>;
+  using MapType = ModeMap<InfoT>;
   using PairType = typename MapType::value_type;
   using iterator = typename MapType::iterator;
   using const_iterator = typename MapType::const_iterator;

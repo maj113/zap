@@ -3313,7 +3313,8 @@ void TreePattern::dump() const { print(dbgs()); }
 // CodeGenDAGPatterns implementation
 //
 
-CodeGenDAGPatterns::CodeGenDAGPatterns(const RecordKeeper &R)
+CodeGenDAGPatterns::CodeGenDAGPatterns(const RecordKeeper &R,
+                                       bool WithVariants)
     : Records(R), Target(R), Intrinsics(R),
       LegalVTS(Target.getLegalValueTypes()),
       LegalPtrVTS(ComputeLegalPtrTypes()) {
@@ -3332,7 +3333,8 @@ CodeGenDAGPatterns::CodeGenDAGPatterns(const RecordKeeper &R)
 
   // Generate variants.  For example, commutative patterns can match
   // multiple ways.  Add them to PatternsToMatch as well.
-  GenerateVariants();
+  if (WithVariants)
+    GenerateVariants();
 
   // Infer instruction flags.  For example, we can detect loads,
   // stores, and side effects in many cases by examining an
@@ -4778,6 +4780,22 @@ void CodeGenDAGPatterns::GenerateVariants() {
   // intentionally do not reconsider these.  Any variants of added patterns have
   // already been added.
   //
+  // A variant can only be isomorphic to a pattern whose root has the same
+  // operator (or is a leaf too) and number of children, and it is compared
+  // only with the patterns of its own top-level predicates: index the patterns
+  // by that, instead of scanning all of them for every variant.
+  using RootKey = std::tuple<const ListInit *, const Record *, unsigned>;
+  auto KeyOf = [](const ListInit *Predicates, const TreePatternNode &Root) {
+    return Root.isLeaf() ? RootKey(Predicates, nullptr, 0)
+                         : RootKey(Predicates, Root.getOperator(),
+                                   Root.getNumChildren());
+  };
+  DenseMap<RootKey, SmallVector<unsigned, 1>> PatternsByRoot;
+  for (unsigned p = 0, e = PatternsToMatch.size(); p != e; ++p)
+    PatternsByRoot[KeyOf(PatternsToMatch[p].getPredicates(),
+                         PatternsToMatch[p].getSrcPattern())]
+        .push_back(p);
+
   for (unsigned i = 0, e = PatternsToMatch.size(); i != e; ++i) {
     MultipleUseVarSet DepVars;
     std::vector<TreePatternNodePtr> Variants;
@@ -4801,14 +4819,12 @@ void CodeGenDAGPatterns::GenerateVariants() {
       LLVM_DEBUG(dbgs() << "  VAR#" << v << ": "; Variant->dump();
                  dbgs() << "\n");
 
-      // Scan to see if an instruction or explicit pattern already matches this.
+      // Scan to see if an instruction or explicit pattern (with the same
+      // top-level predicates) already matches this.
+      RootKey Key = KeyOf(PatternsToMatch[i].getPredicates(), *Variant);
+      SmallVector<unsigned, 1> &Candidates = PatternsByRoot[Key];
       bool AlreadyExists = false;
-      for (unsigned p = 0, e = PatternsToMatch.size(); p != e; ++p) {
-        // Skip if the top level predicates do not match.
-        if ((i != p) && (PatternsToMatch[i].getPredicates() !=
-                         PatternsToMatch[p].getPredicates()))
-          continue;
-        // Check to see if this variant already exists.
+      for (unsigned p : Candidates) {
         if (Variant->isIsomorphicTo(PatternsToMatch[p].getSrcPattern(),
                                     DepVars)) {
           LLVM_DEBUG(dbgs() << "  *** ALREADY EXISTS, ignoring variant.\n");
@@ -4821,6 +4837,7 @@ void CodeGenDAGPatterns::GenerateVariants() {
         continue;
 
       // Otherwise, add it to the list of patterns we have.
+      Candidates.push_back(PatternsToMatch.size());
       PatternsToMatch.emplace_back(
           PatternsToMatch[i].getSrcRecord(), PatternsToMatch[i].getPredicates(),
           Variant, PatternsToMatch[i].getDstPatternShared(),
