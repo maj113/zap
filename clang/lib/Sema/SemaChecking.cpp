@@ -1256,7 +1256,7 @@ public:
       assert(Callee && "expected callee");
       return Callee->getName().str();
     }
-    std::string Name = S.getASTContext().BuiltinInfo.getName(ID);
+    SmallString<64> Name = S.getASTContext().BuiltinInfo.getName(ID);
     StringRef Ref = Name;
     // Strip __builtin___*_chk or __builtin_ prefix.
     if (!(Ref.consume_front("__builtin___") && Ref.consume_back("_chk")))
@@ -5613,7 +5613,7 @@ ExprResult Sema::BuiltinAtomicOverloaded(ExprResult TheCallResult) {
   // Get the decl for the concrete builtin from this, we can tell what the
   // concrete integer type we should convert to is.
   unsigned NewBuiltinID = BuiltinIndices[BuiltinIndex][SizeIndex];
-  std::string NewBuiltinName = Context.BuiltinInfo.getName(NewBuiltinID);
+  SmallString<64> NewBuiltinName = Context.BuiltinInfo.getName(NewBuiltinID);
   FunctionDecl *NewBuiltinDecl;
   if (NewBuiltinID == BuiltinID)
     NewBuiltinDecl = FDecl;
@@ -10009,7 +10009,7 @@ static void emitReplacement(Sema &S, SourceLocation Loc, SourceRange Range,
       }
     }
   } else {
-    FunctionName = S.Context.BuiltinInfo.getName(AbsKind);
+    FunctionName = std::string(S.Context.BuiltinInfo.getName(AbsKind));
     HeaderName = S.Context.BuiltinInfo.getHeaderName(AbsKind);
 
     if (HeaderName) {
@@ -10130,8 +10130,11 @@ void Sema::CheckAbsoluteValueFunction(const CallExpr *Call,
   // Unsigned types cannot be negative.  Suggest removing the absolute value
   // function call.
   if (ArgType->isUnsignedIntegerType()) {
-    std::string FunctionName =
-        IsStdAbs ? "std::abs" : Context.BuiltinInfo.getName(AbsKind);
+    SmallString<64> FunctionName;
+    if (IsStdAbs)
+      FunctionName = "std::abs";
+    else
+      FunctionName = Context.BuiltinInfo.getName(AbsKind);
     Diag(Call->getExprLoc(), diag::warn_unsigned_abs) << ArgType << ParamType;
     Diag(Call->getExprLoc(), diag::note_remove_abs)
         << FunctionName

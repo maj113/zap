@@ -81,14 +81,16 @@ static StringRef getBuiltinNameInto(const Builtin::InfosShard &Shard,
   return StringRef(Buf.data(), Buf.size());
 }
 
-std::string Builtin::Info::getName(const Builtin::InfosShard &Shard) const {
-  SmallString<256> Buf;
-  return getBuiltinNameInto(Shard, *this, Buf).str();
+SmallString<64>
+Builtin::Info::getName(const Builtin::InfosShard &Shard) const {
+  SmallString<64> Result(Shard.NamePrefix);
+  Result += (*Shard.Strings)[Offsets.Name];
+  return Result;
 }
 
 /// Return the identifier name for the specified builtin,
 /// e.g. "__builtin_abs".
-std::string Builtin::Context::getName(unsigned ID) const {
+SmallString<64> Builtin::Context::getName(unsigned ID) const {
   const auto &[Shard, I] = getShardAndInfo(ID);
   return I.getName(Shard);
 }

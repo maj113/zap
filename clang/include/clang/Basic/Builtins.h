@@ -89,7 +89,7 @@ struct Info {
   /// Get the name for the builtin represented by this `Info` object.
   ///
   /// Must be provided the `Shard` for this `Info` object.
-  std::string getName(const InfosShard &Shard) const;
+  llvm::SmallString<64> getName(const InfosShard &Shard) const;
 
   // Builtin non-null attribute modes.
   // NonOptimizing: attaches Clang's `_Nonnull` type qualifier to parameters.
@@ -243,7 +243,7 @@ public:
 
   /// Return the identifier name for the specified builtin,
   /// e.g. "__builtin_abs".
-  std::string getName(unsigned ID) const;
+  llvm::SmallString<64> getName(unsigned ID) const;
 
   /// Return the identifier name for the specified builtin inside single quotes
   /// for a diagnostic, e.g. "'__builtin_abs'".
