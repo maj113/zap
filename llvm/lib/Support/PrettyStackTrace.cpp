@@ -31,11 +31,6 @@ static const char *BugReportMsg =
     "PLEASE submit a bug report to " BUG_REPORT_URL
     " and include the crash backtrace and instructions to reproduce the bug.\n";
 
-// If backtrace support is not enabled, compile out support for pretty stack
-// traces.  This has the secondary effect of not requiring thread local storage
-// when backtrace support is disabled.
-#if ENABLE_BACKTRACES
-
 // We need a thread local pointer to manage the stack of our stack trace
 // objects, but we *really* cannot tolerate destructors running and do not want
 // to pay any overhead of synchronizing. As a consequence, we use a raw
@@ -118,8 +113,6 @@ static void printForSigInfoIfNeeded() {
   ThreadLocalSigInfoGenerationCounter = CurrentSigInfoGeneration;
 }
 
-#endif // ENABLE_BACKTRACES
-
 void llvm::setBugReportMsg(const char *Msg) {
   BugReportMsg = Msg;
 }
@@ -129,23 +122,19 @@ const char *llvm::getBugReportMsg() {
 }
 
 PrettyStackTraceEntry::PrettyStackTraceEntry() {
-#if ENABLE_BACKTRACES
   // Handle SIGINFO first, because we haven't finished constructing yet.
   printForSigInfoIfNeeded();
   // Link ourselves.
   NextEntry = PrettyStackTraceHead;
   PrettyStackTraceHead = this;
-#endif
 }
 
 PrettyStackTraceEntry::~PrettyStackTraceEntry() {
-#if ENABLE_BACKTRACES
   assert(PrettyStackTraceHead == this &&
          "Pretty stack trace entry destruction is out of order");
   PrettyStackTraceHead = NextEntry;
   // Handle SIGINFO first, because we already started destructing.
   printForSigInfoIfNeeded();
-#endif
 }
 
 void PrettyStackTraceString::print(raw_ostream &OS) const { OS << Str << "\n"; }
@@ -166,32 +155,22 @@ void PrettyStackTraceProgram::print(raw_ostream &OS) const {
   OS << '\n';
 }
 
-#if ENABLE_BACKTRACES
 static bool RegisterCrashPrinter() {
   sys::AddSignalHandler(CrashHandler, nullptr);
   return false;
 }
-#endif
 
 void llvm::EnablePrettyStackTrace() {
-#if ENABLE_BACKTRACES
   // The first time this is called, we register the crash printer.
   static bool HandlerRegistered = RegisterCrashPrinter();
   (void)HandlerRegistered;
-#endif
 }
 
 const void *llvm::SavePrettyStackState() {
-#if ENABLE_BACKTRACES
   return PrettyStackTraceHead;
-#else
-  return nullptr;
-#endif
 }
 
 void llvm::RestorePrettyStackState(const void *Top) {
-#if ENABLE_BACKTRACES
   PrettyStackTraceHead =
       static_cast<PrettyStackTraceEntry *>(const_cast<void *>(Top));
-#endif
 }

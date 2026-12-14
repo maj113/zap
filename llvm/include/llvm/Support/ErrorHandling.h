@@ -139,14 +139,8 @@ struct ScopedFatalErrorHandler {
   ::llvm::llvm_unreachable_internal(msg, __FILE__, __LINE__)
 #elif !defined(LLVM_BUILTIN_UNREACHABLE)
 #define llvm_unreachable(msg) ::llvm::llvm_unreachable_internal()
-#elif LLVM_UNREACHABLE_OPTIMIZE
-#define llvm_unreachable(msg) LLVM_BUILTIN_UNREACHABLE
 #else
-#define llvm_unreachable(msg)                                                  \
-  do {                                                                         \
-    LLVM_BUILTIN_TRAP;                                                         \
-    LLVM_BUILTIN_UNREACHABLE;                                                  \
-  } while (false)
+#define llvm_unreachable(msg) LLVM_BUILTIN_UNREACHABLE
 #endif
 
 #endif

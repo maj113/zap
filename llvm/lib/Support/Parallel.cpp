@@ -22,8 +22,6 @@ using namespace llvm::parallel;
 
 llvm::ThreadPoolStrategy parallel::strategy;
 
-#if LLVM_ENABLE_THREADS
-
 static thread_local unsigned threadIndex = UINT_MAX;
 
 namespace {
@@ -216,42 +214,32 @@ static ThreadPoolExecutor *getDefaultExecutor() {
 size_t parallel::getThreadCount() {
   return getDefaultExecutor()->getThreadCount();
 }
-#endif
 
 TaskGroup::TaskGroup()
     : Parallel(
-#if LLVM_ENABLE_THREADS
           strategy.ThreadsRequested != 1
-#else
-          false
-#endif
       ) {
 }
 
 TaskGroup::~TaskGroup() {
-#if LLVM_ENABLE_THREADS
   // In a nested TaskGroup (threadIndex != -1u), actively help drain the queue.
   bool IsNested = threadIndex != UINT_MAX;
   if (Parallel && IsNested)
     getDefaultExecutor()->helpSync(L);
-#endif
   L.sync();
 }
 
 void TaskGroup::spawn(std::function<void()> F) {
-#if LLVM_ENABLE_THREADS
   if (Parallel) {
     L.inc();
     getDefaultExecutor()->add(std::move(F), L);
     return;
   }
-#endif
   F();
 }
 
 void llvm::parallelFor(size_t Begin, size_t End,
                        function_ref<void(size_t)> Fn) {
-#if LLVM_ENABLE_THREADS
   if (strategy.ThreadsRequested != 1) {
     size_t NumItems = End - Begin;
     if (NumItems == 0)
@@ -283,7 +271,6 @@ void llvm::parallelFor(size_t Begin, size_t End,
     Worker();
     return;
   }
-#endif
 
   for (; Begin != End; ++Begin)
     Fn(Begin);

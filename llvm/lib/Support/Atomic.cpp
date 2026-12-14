@@ -28,9 +28,6 @@ using namespace llvm;
 #endif
 
 void sys::MemoryFence() {
-#if LLVM_HAS_ATOMICS == 0
-  return;
-#else
 #  if defined(GNU_ATOMICS)
   __sync_synchronize();
 #  elif defined(_MSC_VER)
@@ -38,18 +35,12 @@ void sys::MemoryFence() {
 #  else
 # error No memory fence implementation for your platform!
 #  endif
-#endif
 }
 
 sys::cas_flag sys::CompareAndSwap(volatile sys::cas_flag* ptr,
                                   sys::cas_flag new_value,
                                   sys::cas_flag old_value) {
-#if LLVM_HAS_ATOMICS == 0
-  sys::cas_flag result = *ptr;
-  if (result == old_value)
-    *ptr = new_value;
-  return result;
-#elif defined(GNU_ATOMICS)
+#if defined(GNU_ATOMICS)
   return __sync_val_compare_and_swap(ptr, old_value, new_value);
 #elif defined(_MSC_VER)
   return InterlockedCompareExchange(ptr, new_value, old_value);

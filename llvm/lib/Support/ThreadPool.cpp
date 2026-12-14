@@ -31,8 +31,6 @@ ThreadPoolInterface::~ThreadPoolInterface() = default;
 // queue, and functions called to work only on tasks from one group take that
 // pointer.
 
-#if LLVM_ENABLE_THREADS
-
 StdThreadPool::StdThreadPool(ThreadPoolStrategy S)
     : Strategy(S), MaxThreadCount(S.compute_thread_count()) {}
 
@@ -192,4 +190,3 @@ StdThreadPool::~StdThreadPool() {
     Worker.join();
 }
 
-#endif // LLVM_ENABLE_THREADS Disabled

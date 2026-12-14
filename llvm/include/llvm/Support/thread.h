@@ -28,8 +28,6 @@ typedef void *PVOID;
 typedef PVOID HANDLE;
 #endif
 
-#if LLVM_ENABLE_THREADS
-
 #include <thread>
 
 namespace llvm {
@@ -215,38 +213,5 @@ inline thread::id get_id() { return std::this_thread::get_id(); }
 #endif // LLVM_ON_UNIX || _WIN32
 
 } // namespace llvm
-
-#else // !LLVM_ENABLE_THREADS
-
-#include "llvm/Support/ErrorHandling.h"
-#include <utility>
-
-namespace llvm {
-
-struct thread {
-  thread() {}
-  thread(thread &&other) {}
-  template <class Function, class... Args>
-  explicit thread(std::optional<unsigned> StackSizeInBytes, Function &&f,
-                  Args &&...args) {
-    f(std::forward<Args>(args)...);
-  }
-  template <class Function, class... Args>
-  explicit thread(Function &&f, Args &&...args) {
-    f(std::forward<Args>(args)...);
-  }
-  thread(const thread &) = delete;
-
-  void detach() {
-    report_fatal_error("Detaching from a thread does not make sense with no "
-                       "threading support");
-  }
-  void join() {}
-  static unsigned hardware_concurrency() { return 1; };
-};
-
-} // namespace llvm
-
-#endif // LLVM_ENABLE_THREADS
 
 #endif // LLVM_SUPPORT_THREAD_H
