@@ -34,7 +34,6 @@
 
 #include "llvm/Analysis/LoopAnalysisManager.h"
 #include "llvm/IR/PassManager.h"
-#include <optional>
 
 namespace llvm {
 
@@ -52,12 +51,10 @@ LLVM_ABI unsigned getLicmMssaNoAccForPromotionCap(
     const cl::LibraryOptionsContext &LibraryOptions);
 
 struct LICMOptions {
-  // Unset means the -licm-mssa-* value of the loop's LLVMContext.
-  std::optional<unsigned> MssaOptCap;
-  std::optional<unsigned> MssaNoAccForPromotionCap;
+  // The pipeline always passes the -licm-mssa-* values.
+  unsigned MssaOptCap;
+  unsigned MssaNoAccForPromotionCap;
   bool AllowSpeculation;
-
-  LICMOptions() : AllowSpeculation(true) {}
 
   LICMOptions(unsigned MssaOptCap, unsigned MssaNoAccForPromotionCap,
               bool AllowSpeculation)
