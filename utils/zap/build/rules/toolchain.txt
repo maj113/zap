@@ -1,4 +1,4 @@
-# The toolchain BUILD/toolchain: bin/ with every driver name the reference app and the release use (each driver picks its mode
+# The toolchain BUILD/toolchain: bin/ with every driver name the release ships (each driver picks its mode
 # from its name: clang++ is clang, lld-link, ld.lld and ld64.lld are lld), clang's resource headers (the release's
 # components core, x86, arm-common, aarch64, windows and utility: every header of clang/lib/Headers and the NEON and
 # SVE tables) and the licences. Then the import audit (and on Windows the load check) of ZAP.md's Phase 2 rule 1.
@@ -36,14 +36,18 @@ copy llvm/LICENSE.TXT TO ${out}/toolchain
 copy llvm/LICENSE.TXT TO ${out}/toolchain/licenses/llvm
 copy clang/LICENSE.TXT TO ${out}/toolchain/licenses/clang
 copy lld/LICENSE.TXT TO ${out}/toolchain/licenses/lld
-# The build tool itself, compiled by the new clang: a release ships it as bin/zap-build, and the reference app's launchers run it.
-# It knows the hash of its source (${tool_source}): a checkout with the same tools/build.cpp compiles no tool of its own.
+# The build tool itself, compiled by the new clang: a release ships it as bin/zap-build, which projects' launchers run
+# (build.cpp's head comment). It knows the hash of its source (${tool_source}): with --tool of the same source it
+# compiles no tool of its own. The Windows toolchain also ships its Linux build, bin/zap-build-linux, which runs the
+# cases of a Linux -Test in WSL.
 set tool_options -Oz -std=c++23 -nostdinc -ffreestanding -fno-exceptions -fno-rtti -fno-stack-protector
     -fno-vectorize -fno-slp-vectorize -fno-unroll-loops -Wall -Wextra -fuse-ld=lld -nostdlib -MD -MF $depfile
     -DZAP_BUILD_TOOL_SOURCE=${tool_source} -I ${source}/utils/zap/build/include -o $out $in
 if windows
 generate ${bin}/zap-build.exe FROM utils/zap/build/build.cpp DEPENDS ${bin}/clang.exe ${bin}/lld-link.exe DEPFILE
     $out.d RUN ${bin}/clang.exe ${tool_options} -mno-stack-arg-probe -Wl,--entry=start,--subsystem=console,ntdll.lib,kernel32.lib
+generate ${bin}/zap-build-linux FROM utils/zap/build/build.cpp DEPENDS ${bin}/clang.exe ${bin}/ld.lld.exe DEPFILE
+    $out.d RUN ${bin}/clang.exe ${tool_options} --target=x86_64-unknown-linux-gnu -fms-extensions -static
 end
 if linux
 generate ${bin}/zap-build FROM utils/zap/build/build.cpp DEPENDS ${bin}/clang ${bin}/ld.lld DEPFILE $out.d
@@ -55,18 +59,18 @@ end
 if multicall
 default llvm
 end
-default ${copied} windows:${bin}/zap-build.exe linux:${bin}/zap-build
+default ${copied} windows:${bin}/zap-build.exe windows:${bin}/zap-build-linux linux:${bin}/zap-build
 if windows
 set images ${bin}/clang.exe ${bin}/clang++.exe ${bin}/lld-link.exe ${bin}/ld.lld.exe ${bin}/ld64.lld.exe
     ${bin}/llvm-ar.exe ${bin}/llvm-profdata.exe
-generate ${tree}/imports.checked FROM ${images} ${bin}/zap-build.exe RUN =stamp $out ${python}
+generate ${tree}/imports.checked FROM ${images} ${bin}/zap-build.exe ${bin}/zap-build-linux RUN =stamp $out ${python}
     ${source}/utils/zap/audit_imports.py ${bin}
 generate ${tree}/loads.checked FROM ${images} RUN =stamp $out ${python} ${source}/utils/zap/check_loads.py ${bin}
 # An instrumented build's programs exit through the C runtime, which loads kernel.appcore.dll and msvcrt.dll: no load
 # check for them (they are never shipped)
 default ${tree}/imports.checked !instrument:${tree}/loads.checked
 end
-# On Linux the import audit: only libc.so.6, at versions up to GLIBC_2.34 (the reference app's oldest supported glibc)
+# On Linux the import audit: only libc.so.6, at versions up to GLIBC_2.34 (the oldest glibc the release supports)
 if linux
 if !multicall
 set images ${bin}/clang ${bin}/clang++ ${bin}/lld-link ${bin}/ld.lld ${bin}/ld64.lld ${bin}/llvm-ar

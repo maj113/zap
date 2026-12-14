@@ -1,7 +1,7 @@
 #pragma once
 
 // kernel32: process creation, declared as the SDK declares them; see
-// refapp/sys/sdk.hpp.
+// zap/sys/sdk.hpp.
 
 #include "zap/core/win32_kernel.hpp"
 

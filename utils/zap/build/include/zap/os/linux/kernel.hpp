@@ -9,10 +9,10 @@
 #include "zap/os/linux/srwlock.hpp"
 #include "zap/os/linux/types.hpp"
 
-// What refapp/core/win32_kernel.hpp provides to portable code on Linux: the value vocabulary that keeps its
+// What zap/core/win32_kernel.hpp provides to portable code on Linux: the value vocabulary that keeps its
 // Win32 spelling (Interlocked*, SRW locks, WAIT_* and INFINITE, HANDLE and its invalid value, SecureZeroMemory,
 // the memory-fill macros). Operations that mean different things on the two systems (events, files, threads, time)
-// are in refapp/os instead, under neutral names. Nothing here calls the kernel.
+// are in zap/os instead, under neutral names. Nothing here calls the kernel.
 
 // <winbase.h>
 #define WAIT_FAILED ((DWORD)0xFFFFFFFF)
@@ -46,6 +46,6 @@ inline PVOID RtlSecureZeroMemory(PVOID pointer, SIZE_T bytes) noexcept {
     return pointer;
 }
 
-// <errhandlingapi.h>: the calling thread's last error (refapp/os/linux/error.hpp), under its Win32 names.
+// <errhandlingapi.h>: the calling thread's last error (zap/os/linux/error.hpp), under its Win32 names.
 inline DWORD GetLastError() noexcept { return zap::thread_last_error(); }
 inline void SetLastError(DWORD error) noexcept { zap::set_thread_last_error(error); }

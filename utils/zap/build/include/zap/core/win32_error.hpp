@@ -1,7 +1,7 @@
 #pragma once
 
 // Win32 error codes and HRESULTs, declared as the SDK declares them; see
-// refapp/sys/sdk.hpp.
+// zap/sys/sdk.hpp.
 
 #include "zap/core/base.hpp"
 #include "zap/sys/sdk.hpp"

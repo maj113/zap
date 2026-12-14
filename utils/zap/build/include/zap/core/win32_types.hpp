@@ -1,7 +1,7 @@
 #pragma once
 
 // Win32 scalar types, handles and the records most headers name, declared as the SDK declares them; see
-// refapp/sys/sdk.hpp.
+// zap/sys/sdk.hpp.
 
 #if !defined(_WIN32)
 // Linux keeps the value vocabulary in its own header.

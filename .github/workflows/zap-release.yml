@@ -4,11 +4,11 @@
 #   windows  zap-x86_64-windows.zip: bin/clang.exe, clang++.exe, lld-link.exe, ld.lld.exe, ld64.lld.exe,
 #            llvm-ar.exe, llvm-profdata.exe and zap-build.exe, clang's resource headers, the licences.
 #   linux    zap-x86_64-linux.tar.xz: the same tools without .exe.
-# bin/zap-build is the build tool itself, compiled by the release's clang: the reference app's tools/build.cmd and build.sh run
-# it as their launcher when the pinned toolchain ships one. It reads the rules formats up to the number that
-# `zap-build --format` prints; a checkout whose rules say `format N` with a larger N needs a newer release. The
-# Windows build also runs the import audit and the load check of ZAP.md's Phase 2 rule 1 (utils/zap/audit_imports.py,
-# check_loads.py), and fails with them.
+# bin/zap-build is the build tool itself, compiled by the release's clang (Windows: also bin/zap-build-linux, its Linux
+# build for a Linux -Test's cases in WSL): a project's launcher runs it with the project's rules. It reads the rules
+# formats up to the number that `zap-build --format` prints; rules that say `format N` with a larger N need a newer
+# release. The Windows build also runs the import audit and the load check of ZAP.md's Phase 2 rule 1
+# (utils/zap/audit_imports.py, check_loads.py), and fails with them.
 # Both builds are PGO (utils/zap/build/pgo.py): an instrumented build of this commit, a training run that builds the reference app
 # at the commit of utils/zap/build/training.json with it (Windows: the client and libapp.so; Linux: the Linux
 # client), llvm-profdata merge, then the release build with --option lto_thin --option profile. Each job trains on its
@@ -71,7 +71,7 @@ jobs:
           $pin = (Get-Content -Raw 'utils\zap\build\toolchain.json' | ConvertFrom-Json).tag
           if ($pin -ne $env:BOOTSTRAP_TAG) { throw "toolchain.json pins $pin, this workflow $env:BOOTSTRAP_TAG." }
 
-      # build.cmd finds the bootstrap in %LOCALAPPDATA%\Zap-toolchain\TAG, as the reference app's build.cmd keeps it.
+      # build.cmd finds the bootstrap in %LOCALAPPDATA%\Zap-toolchain\TAG (rules/build.txt: project Zap).
       - name: Restore the bootstrap toolchain
         id: bootstrap
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -96,7 +96,7 @@ jobs:
           }
           $root = Join-Path $env:LOCALAPPDATA "Zap-toolchain\$env:BOOTSTRAP_TAG"
           Expand-Archive -LiteralPath $archive -DestinationPath $root
-          # The drivers under the names that select their modes, as the reference app's build.cmd links them.
+          # The drivers under the names that select their modes (the bootstrap is an llvm-pe release with clang-cl).
           $bin = Join-Path $root 'bin'
           foreach ($link in @(@('clang.exe', 'clang-cl.exe'), @('clang++.exe', 'clang-cl.exe'), @('llvm-ar.exe', 'llvm-lib.exe'))) {
             Copy-Item -LiteralPath (Join-Path $bin $link[1]) -Destination (Join-Path $bin $link[0])
@@ -259,7 +259,7 @@ jobs:
           pin=$(sed -n 's/.*"tag": *"\([^"]*\)".*/\1/p' utils/zap/build/toolchain.json)
           [ "$pin" = "$BOOTSTRAP_TAG" ] || { echo "toolchain.json pins $pin, this workflow $BOOTSTRAP_TAG." >&2; exit 1; }
 
-      # build.sh finds the bootstrap in ~/.cache/zap-toolchain/TAG, as the reference app's build.sh keeps it.
+      # build.sh finds the bootstrap in ~/.cache/zap-toolchain/TAG (rules/build.txt: project Zap).
       - name: Restore the bootstrap toolchain
         id: bootstrap
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -419,7 +419,7 @@ jobs:
           - zap-x86_64-windows.zip: clang, clang++, lld-link, ld.lld, ld64.lld, llvm-ar, llvm-profdata and zap-build (static MSVC runtime, rpmalloc, /GS-; imports only ntdll and kernel32).
           - zap-x86_64-linux.tar.xz: the same tools (no stack protector, stripped).
           - zap-x86_64-{windows,linux}.profdata.xz: the profiles they were built with, trained on the reference app's builds (pgo.py --profile rebuilds this release without training).
-          bin/zap-build is the build tool the reference app's launchers run; zap-build --format prints the newest rules format it reads."
+          bin/zap-build is the build tool projects' launchers run (the Windows archive also ships bin/zap-build-linux, which runs a Linux -Test's cases in WSL); zap-build --format prints the newest rules format it reads."
           gh release create "$GITHUB_REF_NAME" "${assets[@]}" "${assets[@]/%/.sha256}" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \

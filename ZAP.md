@@ -26,16 +26,28 @@ libstdc++ or libc++): the base layer is written on clang's type-trait builtins (
   reports 0 over 5,087 files.
 - `python utils/zap/size.py REV...`: files and lines per directory, as a Markdown table.
 - `utils/zap/build/build.cmd --out BUILD_DIR [--jobs N]` (Linux: `build.sh`): builds Zap with the
-  build tool `utils/zap/build/build.cpp` and the rules in
-  `utils/zap/build/rules` (the llvm-pe release workflow's configuration without ThinLTO; no configure
-  step) into `BUILD_DIR/toolchain`, with `bin/zap-build`, the tool compiled by the new clang, and on
-  Windows the import and load checks. Take a build slot first and pass its jobs (`--jobs 5`).
+  build tool `utils/zap/build/build.cpp` and the rules in `utils/zap/build/rules` (the llvm-pe release
+  workflow's configuration without ThinLTO; no configure step) into `BUILD_DIR/toolchain`, with
+  `bin/zap-build`, the tool compiled by the new clang (Windows: also `bin/zap-build-linux`, its Linux
+  build, which runs a Linux `-Test`'s cases in WSL), and on Windows the import and load checks. The
+  bootstrap toolchain of `toolchain.json` is in `%LOCALAPPDATA%\Zap-toolchain\TAG` (Linux:
+  `${ZAP_TOOLCHAIN_CACHE:-${XDG_CACHE_HOME:-~/.cache}/zap-toolchain}/TAG`). Take a build slot first and
+  pass its jobs (`--jobs 5`).
   `--option lto_thin` is the release mode (ThinLTO, -O3 back ends; on Linux also no stack protector
   and stripped images, as the llvm-pe Linux release).
 - `.github/workflows/zap-release.yml`: a `zap-*` tag (only Main tags) builds both toolchains in the
   release mode and publishes `zap-x86_64-windows.zip` and `zap-x86_64-linux.tar.xz`; `bin/zap-build
-  --format` must read the checkout's rules format. Build launchers may run a pinned toolchain's
-  `bin/zap-build` instead of compiling the build tool.
+  --format` must read the checkout's rules format.
+- `bin/zap-build` is a product of its own: any project builds with it. Its launcher (a script of the
+  project) fetches a pinned Zap release into the project's toolchain cache and runs `zap-build
+  --checkout CHECKOUT --pin PIN [OPTION]... [TARGET]...`; the project's `rules/build.txt` holds the
+  rules (`build.cpp`'s head comment lists the statements) and names the project (`project NAME`, with
+  `format N` first), from which the tool derives the build directory (`../NAME-build/Release`; Linux
+  `$NAME_LINUX_BUILD`, else `~/name-build`), the toolchain cache (`%LOCALAPPDATA%\NAME-toolchain`;
+  Linux `$NAME_TOOLCHAIN_CACHE`, else `~/.cache/name-toolchain`), the LLVM override `NAME_LLVM_BIN`,
+  the locks, the test entry symbols (`name_test_start`, `name_test_main`, `name_program_entry`,
+  `name_test_bundle_entry`, `NAME_TEST_ENTRY`) and the build identity marker. `ZAP_POOL=0` turns the
+  compile workers off.
 - `python utils/zap/identity.py --zap TOOLCHAIN (--against TOOLCHAIN | --reference DIR)`: makes the
   reference builds (a Windows, a Linux and an Android image) with each toolchain and compares the
   images; exit status 1 on any difference. The gate of every change that reaches zap/main.
@@ -164,7 +176,7 @@ HTTP, DTLTO, Debuginfod, LineEditor, Testing, Plugins, Telemetry, Extensions, Fu
 | `.clang-format`, `.clang-tidy`, `.gitattributes`, `.gitignore`, `.clang-format-ignore` | Formatting and checkout settings for the retained sources. |
 | `third-party/siphash` | SipHash for `llvm/Support/SipHash` (pointer-authentication discriminators, stable hashes). |
 | `utils/zap` | `closure.py`, `size.py`, `identity.py` (with `slot.py`, the build slots), the checks `audit_imports.py` and `check_loads.py`, and `release_check.py` (the release mode, audited and smoke-tested). |
-| `utils/zap/build` | The build: the build tool (`build.cpp` and the headers it includes), its launchers, the bootstrap pin, the rules (libraries, tools, TableGen tables, precompiled headers, the toolchain) and `config/`, the headers CMake's configure wrote for a Windows and a Linux host. No configure step. |
+| `utils/zap/build` | The build: the build tool (`build.cpp`, a release's `bin/zap-build`, and the freestanding headers of `include/zap` it includes), its launchers, the bootstrap pin, the rules (libraries, tools, TableGen tables, precompiled headers, the toolchain) and `config/`, the headers CMake's configure wrote for a Windows and a Linux host. No configure step. |
 | `llvm/tools/llvm-ar` | The archiver, one syntax for every format: symbol tables for bitcode archives (full LTO), COFF archives by the inputs' kind or `--format=coff`, COFF import libraries from a `.def` (`--def`, `--machine`). The reference builds run it for every static and import library. The ranlib, lib and dlltool modes are gone. |
 | `llvm/tools/llvm-profdata` | Merges `.profraw` into `.profdata` for PGO (Zap's own optimised build). Only `merge` of instrumentation profiles (`-o`/`--output`, `--sparse`, inputs, `@` response files) with a hand-written argv parser; `show`, `overlap` and `order` are deleted (profile checks use the pinned toolchain's llvm-profdata). |
 | `llvm/tools/llvm-driver` | Optional multicall binary (`build.cmd --option multicall`) that links clang, lld and llvm-ar into one executable: the starting point for Phase 4's single toolchain binary. |
@@ -295,7 +307,7 @@ These apply once Zap's code is its own; Phase 1 only records the blockers below.
 - **`zapb.exe`**: a native-subsystem backend (`/subsystem:native`, imports ntdll only, started with
   `NtCreateUserProcess`) that runs one job and exits, or loops as a worker taking jobs through a shared
   section and two events. Links, the first stage and the fallback after a crash use the one-job form.
-- **The build tool** keeps a pool of workers, one per job slot, in a kill-on-close job object.
+- **The build tool** (`zap-build`) keeps a pool of workers, one per job slot, in a kill-on-close job object.
   A fatal error kills the worker; respawning one costs about 1.2 ms.
 - Measured (ZapExec, all slots held): a per-job native process costs 1.15 ms of CPU against 3.01 ms
   for `CreateProcessW` of a Win32 image; a job through a pooled worker costs 0.02 ms.

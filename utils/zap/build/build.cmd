@@ -1,5 +1,5 @@
 @echo off
-rem Builds Zap with its build tool (build.cpp here, the reference app's tools\build.cpp) and the rules in rules\: build.cmd
+rem Builds Zap with its build tool (build.cpp here, a release's bin\zap-build) and the rules in rules\: build.cmd
 rem --out BUILD_DIR [--jobs N] [--option MODE]... [-KeepIntermediates is implied] [--verbose] [--times] [--dump FILE]
 rem [TARGET...], MODE one of rules\build.txt's: lto_thin, lto_full, profile, instrument, multicall, trace, debuginfo.
 rem The toolchain lands in BUILD_DIR\toolchain, the build tree in BUILD_DIR\tree. The tool of BUILD_DIR, else one

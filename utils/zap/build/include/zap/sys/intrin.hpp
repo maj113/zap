@@ -1,6 +1,6 @@
 #pragma once
 
-// Compiler intrinsics, declared as the SDK declares them; see refapp/sys/sdk.hpp.
+// Compiler intrinsics, declared as the SDK declares them; see zap/sys/sdk.hpp.
 
 #if defined(__linux__)
 // Linux: the MSVC intrinsics shared code names are clang builtins (with the Windows signatures) and the twin's

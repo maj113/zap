@@ -1,7 +1,7 @@
 #pragma once
 
 // std::initializer_list as the compiler's <initializer_list> declares it: the
-// compiler constructs it from a pointer pair; see refapp/sys/sdk.hpp.
+// compiler constructs it from a pointer pair; see zap/sys/sdk.hpp.
 
 #include "zap/sys/sdk.hpp"
 
