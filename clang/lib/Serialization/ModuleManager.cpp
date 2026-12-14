@@ -152,7 +152,6 @@ AddModuleResult ModuleManager::addModule(
       return llvm::errorOrToExpected(
           FileMgr.getBufferForFile(*Entry, /*IsVolatile=*/false,
                                    /*RequiresNullTerminator=*/false,
-                                   /*MaybeLimit=*/std::nullopt,
                                    /*IsText=*/false));
     }();
 
