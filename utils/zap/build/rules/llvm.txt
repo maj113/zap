@@ -195,7 +195,7 @@ library LLVMCodeGen llvm/lib/CodeGen/ AllocationOrder Analysis AssignmentTrackin
     LowerEmuTLS MachineBasicBlock MachineBlockFrequencyInfo MachineBlockPlacement MachineBranchProbabilityInfo
     MachineCombiner MachineConvergenceVerifier MachineCopyPropagation MachineCSE MachineCycleAnalysis
     MachineDomTreeUpdater MachineDominanceFrontier MachineDominators MachineFrameInfo MachineFunction
-    MachineFunctionPass MachineFunctionPrinterPass MachineInstrBundle MachineInstr
+    MachineFunctionPass MachineInstrBundle MachineInstr
     MachineLateInstrsCleanup MachineLICM MachineLoopInfo MachineModuleInfo MachineModuleInfoImpls
     MachineOperand MachineOptimizationRemarkEmitter MachineOutliner MachinePostDominators
     MachineRegisterInfo MachineScheduler MachineSink MachineSizeOpts MachineSSAContext MachineSSAUpdater

@@ -290,13 +290,7 @@ AnalysisID TargetPassConfig::addPass(AnalysisID PassID) {
 }
 
 void TargetPassConfig::printAndVerify(const std::string &Banner) {
-  addPrintPass(Banner);
   addVerifyPass(Banner);
-}
-
-void TargetPassConfig::addPrintPass(const std::string &Banner) {
-  if (Opts.print_after_isel)
-    PM->add(createMachineFunctionPrinterPass(dbgs(), Banner));
 }
 
 void TargetPassConfig::addVerifyPass(const std::string &Banner) {

@@ -128,9 +128,6 @@ defm : OptionalBoolField<"fast-isel",
 // insert a PostRA scheduling pass wherever it wants.
 defm : BoolField<"misched-postra", "false",
   "Run MachineScheduler post regalloc (independent of preRA sched)">;
-// FIXME: remove this after switching to NPM.
-defm : BoolField<"print-after-isel", "false",
-  "Print machine instrs after ISel">;
 defm : BoolField<"print-regusage", "false",
   "Print register usage details collected for IPRA">;
 defm : OptionalBoolField<"regalloc-fast-tied",
