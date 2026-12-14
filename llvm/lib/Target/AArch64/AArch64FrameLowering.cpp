@@ -653,8 +653,7 @@ void AArch64FrameLowering::resetCFIToInitialState(
     CFIBuilder.buildSameValue(AArch64::X18);
 
   // Emit .cfi_same_value for callee-saved registers.
-  const std::vector<CalleeSavedInfo> &CSI =
-      MF.getFrameInfo().getCalleeSavedInfo();
+  ArrayRef<CalleeSavedInfo> CSI = MF.getFrameInfo().getCalleeSavedInfo();
   for (const auto &Info : CSI) {
     MCRegister Reg = Info.getReg();
     if (!TRI.regNeedsCFI(Reg, Reg))
@@ -2460,9 +2459,10 @@ void AArch64FrameLowering::determineCalleeSaves(MachineFunction &MF,
 // e.g: (z4, z5, z6, z7) where z4 is at offset 8 would be legal quad
 // Pairs require a (scaled offset % 2 == 0) && (LowestRegister % 2 == 0).
 // e.g: (z4, z5) where z4 is at offset 6 would be a legal pair
-static void orderZPRCalleeSavesForGroups(MachineFunction &MF,
-                                         const TargetRegisterInfo *RegInfo,
-                                         std::vector<CalleeSavedInfo> &CSI) {
+static void
+orderZPRCalleeSavesForGroups(MachineFunction &MF,
+                             const TargetRegisterInfo *RegInfo,
+                             SmallVectorImpl<CalleeSavedInfo> &CSI) {
   assert(!isTargetWindows(MF) &&
          "ZPR callee-save reordering not supported on Windows");
 
@@ -2568,7 +2568,7 @@ static void orderZPRCalleeSavesForGroups(MachineFunction &MF,
 
 bool AArch64FrameLowering::assignCalleeSavedSpillSlots(
     MachineFunction &MF, const TargetRegisterInfo *RegInfo,
-    std::vector<CalleeSavedInfo> &CSI) const {
+    SmallVectorImpl<CalleeSavedInfo> &CSI) const {
   bool IsWindows = isTargetWindows(MF);
   // To match the canonical windows frame layout, reverse the list of
   // callee saved registers to get them laid out by PrologEpilogInserter
@@ -2628,7 +2628,7 @@ static bool getSVECalleeSaveSlotRange(const MachineFrameInfo &MFI,
   if (!MFI.isCalleeSavedInfoValid())
     return false;
 
-  const std::vector<CalleeSavedInfo> &CSI = MFI.getCalleeSavedInfo();
+  ArrayRef<CalleeSavedInfo> CSI = MFI.getCalleeSavedInfo();
   for (auto &CS : CSI) {
     if (AArch64::ZPRRegClass.contains(CS.getReg()) ||
         AArch64::PPRRegClass.contains(CS.getReg())) {
