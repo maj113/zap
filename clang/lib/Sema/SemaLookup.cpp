@@ -626,12 +626,6 @@ void LookupResult::setAmbiguousBaseSubobjectTypes(CXXBasePaths &P) {
   setAmbiguous(LookupAmbiguityKind::AmbiguousBaseSubobjectTypes);
 }
 
-LLVM_DUMP_METHOD void LookupResult::dump() {
-  llvm::errs() << "lookup results for " << getLookupName() << ":\n";
-  for (NamedDecl *D : *this)
-    D->dump();
-}
-
 bool Sema::LookupBuiltin(LookupResult &R) {
   Sema::LookupNameKind NameKind = R.getLookupKind();
 
@@ -2914,10 +2908,6 @@ public:
     return !VisitedContexts.insert(Ctx).second;
   }
 
-  bool alreadyVisitedContext(DeclContext *Ctx) {
-    return VisitedContexts.count(Ctx);
-  }
-
   /// Determine whether the given declaration is hidden in the
   /// current scope.
   ///
@@ -2999,29 +2989,6 @@ public:
                       bool LoadExternal)
       : Consumer(Consumer), IncludeDependentBases(IncludeDependentBases),
         LoadExternal(LoadExternal) {}
-
-  void lookupVisibleDecls(Sema &SemaRef, Scope *S, Sema::LookupNameKind Kind,
-                          bool IncludeGlobalScope) {
-    // Determine the set of using directives available during
-    // unqualified name lookup.
-    Scope *Initial = S;
-    UnqualUsingDirectiveSet UDirs;
-    if (SemaRef.getLangOpts().CPlusPlus) {
-      // Find the first namespace or translation-unit scope.
-      while (S && !isNamespaceOrTranslationUnitScope(S))
-        S = S->getParent();
-
-      UDirs.visitScopeChain(Initial, S);
-    }
-    UDirs.done();
-
-    // Look for visible declarations.
-    LookupResult Result(SemaRef, DeclarationName(), SourceLocation(), Kind);
-    if (!IncludeGlobalScope)
-      Visited.visitedContext(SemaRef.getASTContext().getTranslationUnitDecl());
-    ShadowContextRAII Shadow(Visited);
-    lookupInScope(Initial, Result, UDirs);
-  }
 
   void lookupVisibleDecls(Sema &SemaRef, DeclContext *Ctx,
                           Sema::LookupNameKind Kind, bool IncludeGlobalScope) {
@@ -3175,77 +3142,6 @@ private:
     }
   }
 
-  void lookupInScope(Scope *S, LookupResult &Result,
-                     UnqualUsingDirectiveSet &UDirs) {
-    // No clients run in this mode and it's not supported. Please add tests and
-    // remove the assertion if you start relying on it.
-    assert(!IncludeDependentBases && "Unsupported flag for lookupInScope");
-
-    if (!S)
-      return;
-
-    if (!S->getEntity() ||
-        (!S->getParent() && !Visited.alreadyVisitedContext(S->getEntity())) ||
-        (S->getEntity())->isFunctionOrMethod()) {
-      FindLocalExternScope FindLocals(Result);
-      // Walk through the declarations in this Scope. The consumer might add new
-      // decls to the scope as part of deserialization, so make a copy first.
-      SmallVector<Decl *, 8> ScopeDecls(S->decls().begin(), S->decls().end());
-      for (Decl *D : ScopeDecls) {
-        if (NamedDecl *ND = dyn_cast<NamedDecl>(D))
-          if ((ND = Result.getAcceptableDecl(ND))) {
-            Consumer.FoundDecl(ND, Visited.checkHidden(ND), nullptr, false);
-            Visited.add(ND);
-          }
-      }
-    }
-
-    DeclContext *Entity = S->getLookupEntity();
-    if (Entity) {
-      // Look into this scope's declaration context, along with any of its
-      // parent lookup contexts (e.g., enclosing classes), up to the point
-      // where we hit the context stored in the next outer scope.
-      DeclContext *OuterCtx = findOuterContext(S);
-
-      for (DeclContext *Ctx = Entity; Ctx && !Ctx->Equals(OuterCtx);
-           Ctx = Ctx->getLookupParent()) {
-        if (Ctx->isFunctionOrMethod())
-          continue;
-
-        lookupInDeclContext(Ctx, Result, /*QualifiedNameLookup=*/false,
-                            /*InBaseClass=*/false);
-      }
-    } else if (!S->getParent()) {
-      // Look into the translation unit scope. We walk through the translation
-      // unit's declaration context, because the Scope itself won't have all of
-      // the declarations if we loaded a precompiled header.
-      // FIXME: We would like the translation unit's Scope object to point to
-      // the translation unit, so we don't need this special "if" branch.
-      // However, doing so would force the normal C++ name-lookup code to look
-      // into the translation unit decl when the IdentifierInfo chains would
-      // suffice. Once we fix that problem (which is part of a more general
-      // "don't look in DeclContexts unless we have to" optimization), we can
-      // eliminate this.
-      Entity = Result.getSema().Context.getTranslationUnitDecl();
-      lookupInDeclContext(Entity, Result, /*QualifiedNameLookup=*/false,
-                          /*InBaseClass=*/false);
-    }
-
-    if (Entity) {
-      // Lookup visible declarations in any namespaces found by using
-      // directives.
-      for (const UnqualUsingEntry &UUE : UDirs.getNamespacesFor(Entity))
-        lookupInDeclContext(
-            const_cast<DeclContext *>(UUE.getNominatedNamespace()), Result,
-            /*QualifiedNameLookup=*/false,
-            /*InBaseClass=*/false);
-    }
-
-    // Lookup names in the parent scope.
-    ShadowContextRAII Shadow(Visited);
-    lookupInScope(S->getParent(), Result, UDirs);
-  }
-
 private:
   VisibleDeclsRecord Visited;
   VisibleDeclConsumer &Consumer;
@@ -3253,14 +3149,6 @@ private:
   bool LoadExternal;
 };
 } // namespace
-
-void Sema::LookupVisibleDecls(Scope *S, LookupNameKind Kind,
-                              VisibleDeclConsumer &Consumer,
-                              bool IncludeGlobalScope, bool LoadExternal) {
-  LookupVisibleHelper H(Consumer, /*IncludeDependentBases=*/false,
-                        LoadExternal);
-  H.lookupVisibleDecls(*this, S, Kind, IncludeGlobalScope);
-}
 
 void Sema::LookupVisibleDecls(DeclContext *Ctx, LookupNameKind Kind,
                               VisibleDeclConsumer &Consumer,
@@ -4405,20 +4293,6 @@ void Sema::diagnoseTypo(const TypoCorrection &Correction,
   // Add any extra diagnostics.
   for (const PartialDiagnostic &PD : Correction.getExtraDiagnostics())
     Diag(Correction.getCorrectionRange().getBegin(), PD);
-}
-
-void Sema::ActOnPragmaDump(Scope *S, SourceLocation IILoc, IdentifierInfo *II) {
-  DeclarationNameInfo Name(II, IILoc);
-  LookupResult R(*this, Name, LookupAnyName,
-                 RedeclarationKind::NotForRedeclaration);
-  R.suppressDiagnostics();
-  R.setHideTags(false);
-  LookupName(R, S);
-  R.dump();
-}
-
-void Sema::ActOnPragmaDump(Expr *E) {
-  E->dump();
 }
 
 RedeclarationKind Sema::forRedeclarationInCurContext() const {
