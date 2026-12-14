@@ -621,10 +621,7 @@ protected:
 
 public:
   /// Unique and persistent id per SDNode in the DAG. Used for debug printing.
-  /// We do not place that under `#if LLVM_ENABLE_ABI_BREAKING_CHECKS`
-  /// intentionally because it adds unneeded complexity without noticeable
-  /// benefits (see discussion with @thakis in D120714). Currently, there are
-  /// two padding bytes after this field.
+  /// Currently, there are two padding bytes after this field.
   uint16_t PersistentId = 0xffff;
 
 private:

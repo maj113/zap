@@ -543,16 +543,6 @@ void AnnotateIgnoreWritesEnd(const char *file, int line);
 #define LLVM_THREAD_LOCAL __thread
 #endif
 
-/// \macro LLVM_ENABLE_EXCEPTIONS
-/// Whether LLVM is built with exception support.
-#if __has_feature(cxx_exceptions)
-#define LLVM_ENABLE_EXCEPTIONS 1
-#elif defined(__GNUC__) && defined(__EXCEPTIONS)
-#define LLVM_ENABLE_EXCEPTIONS 1
-#elif defined(_MSC_VER) && defined(_CPPUNWIND)
-#define LLVM_ENABLE_EXCEPTIONS 1
-#endif
-
 /// \macro LLVM_NO_PROFILE_INSTRUMENT_FUNCTION
 /// Disable the profile instrument for a function.
 #define LLVM_NO_PROFILE_INSTRUMENT_FUNCTION                                    \

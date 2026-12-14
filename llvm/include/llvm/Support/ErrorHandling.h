@@ -119,17 +119,9 @@ struct ScopedFatalErrorHandler {
 
 /// Marks that the current location is not supposed to be reachable.
 /// In !NDEBUG builds, prints the message and location info to stderr.
-/// In NDEBUG builds, if the platform does not support a builtin unreachable
-/// then we call an internal LLVM runtime function. Otherwise the behavior is
-/// controlled by the CMake flag
-///   -DLLVM_UNREACHABLE_OPTIMIZE
-/// * When "ON" (default) llvm_unreachable() becomes an optimizer hint
-///   that the current location is not supposed to be reachable: the hint
-///   turns such code path into undefined behavior.  On compilers that don't
-///   support such hints, prints a reduced message instead and aborts the
-///   program.
-/// * When "OFF", a builtin_trap is emitted instead of an
-//    optimizer hint or printing a reduced message.
+/// In NDEBUG builds, llvm_unreachable() becomes an optimizer hint that the
+/// current location is not supposed to be reachable: the hint turns such code
+/// path into undefined behavior.
 ///
 /// Use this instead of assert(0). It conveys intent more clearly, suppresses
 /// diagnostics for unreachable code paths, and allows compilers to omit
