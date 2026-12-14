@@ -66,17 +66,6 @@ public:
   /// an error state, zero is returned.
   uint64_t getAddress(Cursor &C) const { return getUnsigned(C, AddressSize); }
 
-  /// Test the availability of enough bytes of data for an address from
-  /// \a Offset. The size of an address is \a getAddressSize().
-  ///
-  /// @return
-  ///     \b true if \a Offset is a valid offset and there are enough
-  ///     bytes for an address available at that offset, \b false
-  ///     otherwise.
-  bool isValidOffsetForAddress(uint64_t Offset) const {
-    return isValidOffsetForDataOfSize(Offset, AddressSize);
-  }
-
   /// Extracts a value and returns it as adjusted by the Relocator
   uint64_t getRelocatedValue(uint32_t Size, uint64_t *Off,
                              uint64_t *SectionIndex = nullptr,

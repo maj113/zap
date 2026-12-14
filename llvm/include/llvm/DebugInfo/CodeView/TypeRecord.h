@@ -86,13 +86,6 @@ struct MemberAttributes {
            MP != MethodKind::Static;
   }
 
-  /// Does this member introduce a new virtual method.
-  bool isIntroducedVirtual() const {
-    auto MP = getMethodKind();
-    return MP == MethodKind::IntroducingVirtual ||
-           MP == MethodKind::PureIntroducingVirtual;
-  }
-
   /// Is this method static.
   bool isStatic() const {
     return getMethodKind() == MethodKind::Static;
@@ -438,14 +431,6 @@ public:
 
   bool isNested() const {
     return (Options & ClassOptions::Nested) != ClassOptions::None;
-  }
-
-  bool isForwardRef() const {
-    return (Options & ClassOptions::ForwardReference) != ClassOptions::None;
-  }
-
-  bool containsNestedClass() const {
-    return (Options & ClassOptions::ContainsNestedClass) != ClassOptions::None;
   }
 
   bool isScoped() const {

@@ -84,7 +84,6 @@ public:
   void changeSection(MCSection *Sect, uint32_t Subsection = 0) override;
   void emitLabel(MCSymbol *Symbol, SMLoc Loc = SMLoc()) override;
   void emitAssignment(MCSymbol *Symbol, const MCExpr *Value) override;
-  void emitEHSymAttributes(const MCSymbol *Symbol, MCSymbol *EHSymbol) override;
   void emitSubsectionsViaSymbols() override;
   void emitLinkerOptions(ArrayRef<std::string> Options) override;
   void emitDataRegion(MCDataRegionType Kind) override;
@@ -144,18 +143,6 @@ void MCMachOStreamer::changeSection(MCSection *Section, uint32_t Subsection) {
     if (!Label->isInSection())
       emitLabel(Label);
   }
-}
-
-void MCMachOStreamer::emitEHSymAttributes(const MCSymbol *Symbol,
-                                          MCSymbol *EHSymbol) {
-  auto *Sym = static_cast<const MCSymbolMachO *>(Symbol);
-  getAssembler().registerSymbol(*Symbol);
-  if (Sym->isExternal())
-    emitSymbolAttribute(EHSymbol, MCSA_Global);
-  if (Sym->isWeakDefinition())
-    emitSymbolAttribute(EHSymbol, MCSA_WeakDefinition);
-  if (Sym->isPrivateExtern())
-    emitSymbolAttribute(EHSymbol, MCSA_PrivateExtern);
 }
 
 void MCMachOStreamer::emitLabel(MCSymbol *Symbol, SMLoc Loc) {

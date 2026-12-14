@@ -127,18 +127,8 @@ private:
       MCSection *&AttributeSection, const Twine &Section, unsigned Type,
       SmallVector<AttributeSubSection, 64> &SubSectionVec);
 
-  // GNU attributes that will get emitted at the end of the asm file.
-  SmallVector<AttributeItem, 64> GNUAttributes;
   MCBoundaryAlignFragment *BundleBA = nullptr;
 
-public:
-  void emitGNUAttribute(unsigned Tag, unsigned Value) override {
-    AttributeItem Item = {AttributeItem::NumericAttribute, Tag, Value,
-                          std::string(StringRef(""))};
-    GNUAttributes.push_back(Item);
-  }
-
-private:
   void finalizeCGProfileEntry(const MCSymbolRefExpr *Sym, uint64_t Offset,
                               const MCSymbolRefExpr *&S);
   void finalizeCGProfile();

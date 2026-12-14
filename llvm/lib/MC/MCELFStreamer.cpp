@@ -451,13 +451,6 @@ void MCELFStreamer::finishImpl() {
   if (StackSec && Ctx.getTargetOptions().MCNoExecStack)
     switchSection(StackSec);
 
-  // Emit the .gnu attributes section if any attributes have been added.
-  if (!GNUAttributes.empty()) {
-    MCSection *DummyAttributeSection = nullptr;
-    createAttributesSection("gnu", ".gnu.attributes", ELF::SHT_GNU_ATTRIBUTES,
-                            DummyAttributeSection, GNUAttributes);
-  }
-
   finalizeCGProfile();
   emitFrames();
 

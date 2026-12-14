@@ -160,17 +160,6 @@ public:
     return FromEndOfBlockToStartOfSeq.available(Reg);
   }
 
-  /// \returns True if `isAvailableAcrossAndOutOfSeq` fails for any register
-  /// in \p Regs.
-  bool isAnyUnavailableAcrossOrOutOfSeq(std::initializer_list<Register> Regs,
-                                        const TargetRegisterInfo &TRI) {
-    if (!FromEndOfBlockToStartOfSeqWasSet)
-      initFromEndOfBlockToStartOfSeq(TRI);
-    return any_of(Regs, [&](Register Reg) {
-      return !FromEndOfBlockToStartOfSeq.available(Reg);
-    });
-  }
-
   /// \returns True if \p Reg is available within the sequence itself.
   ///
   /// This query considers the following range:

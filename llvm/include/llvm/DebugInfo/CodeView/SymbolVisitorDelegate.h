@@ -25,7 +25,6 @@ public:
   virtual ~SymbolVisitorDelegate() = default;
 
   virtual uint32_t getRecordOffset(BinaryStreamReader Reader) = 0;
-  virtual StringRef getFileNameForFileOffset(uint32_t FileOffset) = 0;
   virtual DebugStringTableSubsectionRef getStringTable() = 0;
 };
 

@@ -109,8 +109,6 @@ public:
   uint32_t getIndex() const { return Index; }
   void setIndex(uint32_t I) { Index = I; }
   bool isSimple() const { return Index < FirstNonSimpleIndex; }
-  bool isDecoratedItemId() const { return !!(Index & DecoratedItemIdMask); }
-
   bool isNoneType() const { return *this == None(); }
 
   uint32_t toArrayIndex() const {
@@ -120,15 +118,6 @@ public:
 
   static TypeIndex fromArrayIndex(uint32_t Index) {
     return TypeIndex(Index + FirstNonSimpleIndex);
-  }
-
-  static TypeIndex fromDecoratedArrayIndex(bool IsItem, uint32_t Index) {
-    return TypeIndex((Index + FirstNonSimpleIndex) |
-                     (IsItem ? DecoratedItemIdMask : 0));
-  }
-
-  TypeIndex removeDecoration() {
-    return TypeIndex(Index & ~DecoratedItemIdMask);
   }
 
   SimpleTypeKind getSimpleKind() const {
@@ -141,17 +130,8 @@ public:
     return static_cast<SimpleTypeMode>(Index & SimpleModeMask);
   }
 
-  TypeIndex makeDirect() const { return TypeIndex{getSimpleKind()}; }
-
   static TypeIndex None() { return TypeIndex(SimpleTypeKind::None); }
   static TypeIndex Void() { return TypeIndex(SimpleTypeKind::Void); }
-  static TypeIndex VoidPointer32() {
-    return TypeIndex(SimpleTypeKind::Void, SimpleTypeMode::NearPointer32);
-  }
-  static TypeIndex VoidPointer64() {
-    return TypeIndex(SimpleTypeKind::Void, SimpleTypeMode::NearPointer64);
-  }
-
   static TypeIndex NullptrT() {
     // std::nullptr_t uses the pointer mode that doesn't indicate bit-width,
     // presumably because std::nullptr_t is intended to be compatible with any
