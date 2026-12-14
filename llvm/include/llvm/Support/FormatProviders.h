@@ -15,14 +15,12 @@
 #define LLVM_SUPPORT_FORMATPROVIDERS_H
 
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/Support/FormatVariadicDetails.h"
 #include "llvm/Support/NativeFormatting.h"
 
-#include <array>
-#include <optional>
-#include <string>
 #include <type_traits>
 
 namespace llvm {
@@ -53,34 +51,37 @@ struct use_double_formatter : public std::is_floating_point<T> {};
 
 class HelperFunctions {
 protected:
-  static std::optional<size_t> parseNumericPrecision(StringRef Str) {
+  /// The precision \p Str gives, at most 99; \p Default if it gives none.
+  static size_t parseNumericPrecision(StringRef Str, size_t Default) {
     size_t Prec;
-    std::optional<size_t> Result;
     if (Str.empty())
-      Result = std::nullopt;
-    else if (Str.getAsInteger(10, Prec)) {
+      return Default;
+    if (Str.getAsInteger(10, Prec)) {
       assert(false && "Invalid precision specifier");
-      Result = std::nullopt;
-    } else {
-      assert(Prec < 100 && "Precision out of range");
-      Result = std::min<size_t>(99u, Prec);
+      return Default;
     }
-    return Result;
+    assert(Prec < 100 && "Precision out of range");
+    return Prec < 99 ? Prec : 99;
   }
 
-  static std::optional<HexPrintStyle> consumeHexStyle(StringRef &Str) {
+  /// Consumes a hex style from the front of \p Str into \p Style; false if
+  /// \p Str starts with none.
+  static bool consumeHexStyle(StringRef &Str, HexPrintStyle &Style) {
     if (!Str.starts_with_insensitive("x"))
-      return std::nullopt;
+      return false;
 
     if (Str.consume_front("x-"))
-      return HexPrintStyle::Lower;
-    if (Str.consume_front("X-"))
-      return HexPrintStyle::Upper;
-    if (Str.consume_front("x+") || Str.consume_front("x"))
-      return HexPrintStyle::PrefixLower;
-    if (!Str.consume_front("X+"))
-      Str.consume_front("X");
-    return HexPrintStyle::PrefixUpper;
+      Style = HexPrintStyle::Lower;
+    else if (Str.consume_front("X-"))
+      Style = HexPrintStyle::Upper;
+    else if (Str.consume_front("x+") || Str.consume_front("x"))
+      Style = HexPrintStyle::PrefixLower;
+    else {
+      if (!Str.consume_front("X+"))
+        Str.consume_front("X");
+      Style = HexPrintStyle::PrefixUpper;
+    }
+    return true;
   }
 
   static size_t consumeNumHexDigits(StringRef &Str, HexPrintStyle Style,
@@ -128,9 +129,10 @@ private:
 public:
   static void format(const T &V, llvm::raw_ostream &Stream, StringRef Style) {
     size_t Digits = 0;
-    if (std::optional<HexPrintStyle> HS = consumeHexStyle(Style)) {
-      Digits = consumeNumHexDigits(Style, *HS, 0);
-      write_hex(Stream, V, *HS, Digits);
+    HexPrintStyle HS;
+    if (consumeHexStyle(Style, HS)) {
+      Digits = consumeNumHexDigits(Style, HS, 0);
+      write_hex(Stream, V, HS, Digits);
       return;
     }
 
@@ -184,8 +186,7 @@ private:
 public:
   static void format(const T &V, llvm::raw_ostream &Stream, StringRef Style) {
     HexPrintStyle HS = HexPrintStyle::PrefixUpper;
-    if (std::optional<HexPrintStyle> consumed = consumeHexStyle(Style))
-      HS = *consumed;
+    consumeHexStyle(Style, HS);
     size_t Digits = consumeNumHexDigits(Style, HS, sizeof(void *) * 2);
     write_hex(Stream, reinterpret_cast<std::uintptr_t>(V), HS, Digits);
   }
@@ -222,7 +223,8 @@ struct format_provider<
 template <> struct format_provider<Twine> {
   static void format(const Twine &V, llvm::raw_ostream &Stream,
                      StringRef Style) {
-    format_provider<std::string>::format(V.str(), Stream, Style);
+    SmallString<128> Text;
+    format_provider<StringRef>::format(V.toStringRef(Text), Stream, Style);
   }
 };
 
@@ -318,9 +320,8 @@ struct format_provider<
     else
       S = FloatStyle::Fixed;
 
-    std::optional<size_t> Precision = parseNumericPrecision(Style);
     write_double(Stream, static_cast<double>(V), S,
-                 Precision ? *Precision : getDefaultPrecision(S));
+                 parseNumericPrecision(Style, getDefaultPrecision(S)));
   }
 };
 
@@ -348,8 +349,6 @@ struct format_provider<
 ///
 
 template <typename IterT> class format_provider<llvm::iterator_range<IterT>> {
-  using value = typename std::iterator_traits<IterT>::value_type;
-
   static StringRef consumeOneOption(StringRef &Style, char Indicator,
                                     StringRef Default) {
     if (Style.empty())
@@ -362,7 +361,8 @@ template <typename IterT> class format_provider<llvm::iterator_range<IterT>> {
       return Default;
     }
 
-    for (const char *D : std::array<const char *, 3>{"[]", "<>", "()"}) {
+    static constexpr const char *Delimiters[] = {"[]", "<>", "()"};
+    for (const char *D : Delimiters) {
       if (Style.front() != D[0])
         continue;
       size_t End = Style.find_first_of(D[1]);
