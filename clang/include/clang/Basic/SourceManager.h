@@ -659,17 +659,14 @@ class SourceManager : public RefCountedBase<SourceManager> {
   /// Files that were overridden with a memory buffer.
   llvm::DenseSet<const FileEntry *> OverriddenFilesWithBuffer;
 
-  /// Information about various memory buffers that we have read in.
-  ///
-  /// All FileEntry* within the stored ContentCache objects are NULL,
-  /// as they do not refer to a file.
-  std::vector<SrcMgr::ContentCache*> MemBufferInfos;
-
-  /// Per-FileID content caches for aliased file references.
-  ///
-  /// These caches preserve the spelling used for a particular include while
-  /// sharing file contents with the canonical cache in \c FileInfos.
-  std::vector<SrcMgr::ContentCache *> FileIDContentCaches;
+  /// The content caches: of the files (FileInfos), of the memory buffers
+  /// read in (with no file entry), and of the aliased file references, which
+  /// keep the spelling of an include while sharing the contents of the file's
+  /// cache. They live, at fixed addresses, as long as the source manager.
+  llvm::StableArray<SrcMgr::ContentCache> ContentCaches{uint32_t(1) << 24,
+                                                       size_t(16) << 10};
+  /// How many of them are memory buffers'.
+  unsigned NumMemBufferInfos = 0;
 
   /// The table of SLocEntries that are local to this module.
   ///

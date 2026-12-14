@@ -48,9 +48,10 @@ using llvm::MemoryBuffer;
 
 #define DEBUG_TYPE "source-manager"
 
-static SrcMgr::ContentCache *cloneContentCache(llvm::BumpPtrAllocator &Alloc,
-                                               const ContentCache &Other) {
-  auto *Clone = new (Alloc.Allocate<ContentCache>()) ContentCache;
+static SrcMgr::ContentCache *
+cloneContentCache(llvm::StableArray<ContentCache> &Caches,
+                  const ContentCache &Other) {
+  auto *Clone = &Caches.emplace_back();
   Clone->OrigEntry = Other.OrigEntry;
   Clone->ContentsEntry = Other.ContentsEntry;
   Clone->Filename = Other.Filename;
@@ -308,39 +309,9 @@ SourceManager::SourceManager(DiagnosticsEngine &Diag, FileManager &FileMgr,
   Diag.setSourceManager(this);
 }
 
-SourceManager::~SourceManager() {
-  // Delete FileEntry objects corresponding to content caches.  Since the actual
-  // content cache objects are bump pointer allocated, we just have to run the
-  // dtors, but we call the deallocate method for completeness.
-  for (unsigned i = 0, e = MemBufferInfos.size(); i != e; ++i) {
-    if (MemBufferInfos[i]) {
-      MemBufferInfos[i]->~ContentCache();
-      ContentCacheAlloc.Deallocate(MemBufferInfos[i]);
-    }
-  }
-  for (auto I = FileInfos.begin(), E = FileInfos.end(); I != E; ++I) {
-    if (I->second) {
-      I->second->~ContentCache();
-      ContentCacheAlloc.Deallocate(I->second);
-    }
-  }
-  for (unsigned i = 0, e = FileIDContentCaches.size(); i != e; ++i) {
-    if (FileIDContentCaches[i]) {
-      FileIDContentCaches[i]->~ContentCache();
-      ContentCacheAlloc.Deallocate(FileIDContentCaches[i]);
-    }
-  }
-}
+SourceManager::~SourceManager() = default;
 
 void SourceManager::clearIDTables() {
-  for (unsigned i = 0, e = FileIDContentCaches.size(); i != e; ++i) {
-    if (FileIDContentCaches[i]) {
-      FileIDContentCaches[i]->~ContentCache();
-      ContentCacheAlloc.Deallocate(FileIDContentCaches[i]);
-    }
-  }
-  FileIDContentCaches.clear();
-
   MainFileID = FileID();
   LocalSLocEntryTable.clear();
   LocalLocOffsetTable.clear();
@@ -373,9 +344,7 @@ ContentCache &SourceManager::getOrCreateContentCache(FileEntryRef FileEnt,
     return *Entry;
 
   // Nope, create a new Cache entry.
-  Entry = ContentCacheAlloc.Allocate<ContentCache>();
-
-  new (Entry) ContentCache(FileEnt);
+  Entry = &ContentCaches.emplace_back(FileEnt);
 
   Entry->IsFileVolatile = UserFilesAreVolatile && !isSystemFile;
   Entry->IsTransient = FilesAreTransient;
@@ -388,12 +357,10 @@ ContentCache &SourceManager::getOrCreateContentCache(FileEntryRef FileEnt,
 /// This does no caching.
 ContentCache &SourceManager::createMemBufferContentCache(
     std::unique_ptr<llvm::MemoryBuffer> Buffer) {
-  // Add a new ContentCache to the MemBufferInfos list and return it.
-  ContentCache *Entry = ContentCacheAlloc.Allocate<ContentCache>();
-  new (Entry) ContentCache();
-  MemBufferInfos.push_back(Entry);
-  Entry->setBuffer(std::move(Buffer));
-  return *Entry;
+  ContentCache &Entry = ContentCaches.emplace_back();
+  ++NumMemBufferInfos;
+  Entry.setBuffer(std::move(Buffer));
+  return Entry;
 }
 
 const SrcMgr::SLocEntry &SourceManager::loadSLocEntry(unsigned Index,
@@ -512,9 +479,8 @@ FileID SourceManager::createFileID(FileEntryRef SourceFile,
   StringRef Filename = SourceFile.getName();
 
   if (IR.OrigEntry && !IR.OrigEntry->isSameRef(SourceFile)) {
-    Cache = cloneContentCache(ContentCacheAlloc, IR);
+    Cache = cloneContentCache(ContentCaches, IR);
     Cache->OrigEntry = SourceFile;
-    FileIDContentCaches.push_back(Cache);
   }
 
   // If this is a named pipe, immediately load the buffer to ensure subsequent
@@ -1823,7 +1789,7 @@ SourceManager::isInTheSameTranslationUnit(FileIDAndOffset &LOffs,
 
 void SourceManager::PrintStats() const {
   llvm::errs() << "\n*** Source Manager Stats:\n";
-  llvm::errs() << FileInfos.size() << " files mapped, " << MemBufferInfos.size()
+  llvm::errs() << FileInfos.size() << " files mapped, " << NumMemBufferInfos
                << " mem buffers mapped.\n";
   llvm::errs() << LocalSLocEntryTable.size() << " local SLocEntries allocated ("
                << LocalSLocEntryTable.size() * sizeof(SrcMgr::SLocEntry)
