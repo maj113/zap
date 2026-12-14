@@ -42,6 +42,7 @@
 #include "llvm/Option/Arg.h"
 #include "llvm/Option/ArgList.h"
 #include "llvm/Option/OptTable.h"
+#include "llvm/Support/Arena.h"
 #include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -70,6 +71,9 @@ namespace {
 
 /// Helper class for representing a single invocation of the assembler.
 struct AssemblerInvocation {
+  /// The strings the lists below refer to.
+  llvm::Arena Strings{size_t(1) << 26};
+
   /// @name Target Options
   /// @{
 
@@ -82,10 +86,10 @@ struct AssemblerInvocation {
 
   /// The list of target specific features to enable or disable -- this should
   /// be a list of strings starting with '+' or '-'.
-  std::vector<std::string> Features;
+  SmallVector<StringRef, 0> Features;
 
   /// The list of symbol definitions.
-  std::vector<std::string> SymbolDefs;
+  SmallVector<StringRef, 0> SymbolDefs;
 
   /// @}
   /// @name Language Options
@@ -113,7 +117,8 @@ struct AssemblerInvocation {
   /// @{
 
   std::string InputFile;
-  std::vector<std::string> LLVMArgs;
+  /// Null-terminated (Arena::copy).
+  SmallVector<StringRef, 0> LLVMArgs;
   std::string OutputPath;
   enum FileType {
     FT_Asm,  ///< Assembly (.s) output, transliterate mode.
@@ -235,6 +240,17 @@ public:
 
 }
 
+/// Copies every value of \p Opt into \p Strings and appends the copies to
+/// \p Out.
+static void addAllArgValues(const ArgList &Args, OptSpecifier Opt,
+                            llvm::Arena &Strings,
+                            SmallVectorImpl<StringRef> &Out) {
+  SmallVector<const char *, 16> Values;
+  Args.AddAllArgValues(Values, Opt);
+  for (const char *V : Values)
+    Out.push_back(Strings.copy(V));
+}
+
 bool AssemblerInvocation::CreateFromArgs(AssemblerInvocation &Opts,
                                          ArrayRef<const char *> Argv,
                                          DiagnosticsEngine &Diags) {
@@ -283,7 +299,7 @@ bool AssemblerInvocation::CreateFromArgs(AssemblerInvocation &Opts,
   }
 
   Opts.CPU = std::string(Args.getLastArgValue(OPT_target_cpu));
-  Opts.Features = Args.getAllArgValues(OPT_target_feature);
+  addAllArgValues(Args, OPT_target_feature, Opts.Strings, Opts.Features);
 
   // Use the default target triple if unspecified.
   if (Opts.Triple.empty())
@@ -326,7 +342,7 @@ bool AssemblerInvocation::CreateFromArgs(AssemblerInvocation &Opts,
       }
     }
   }
-  Opts.LLVMArgs = Args.getAllArgValues(OPT_mllvm);
+  addAllArgValues(Args, OPT_mllvm, Opts.Strings, Opts.LLVMArgs);
   Opts.OutputPath = std::string(Args.getLastArgValue(OPT_o));
   Opts.SplitDwarfOutput =
       std::string(Args.getLastArgValue(OPT_split_dwarf_output));
@@ -363,7 +379,7 @@ bool AssemblerInvocation::CreateFromArgs(AssemblerInvocation &Opts,
   Opts.TargetABI = std::string(Args.getLastArgValue(OPT_target_abi));
   Opts.IncrementalLinkerCompatible =
       Args.hasArg(OPT_mincremental_linker_compatible);
-  Opts.SymbolDefs = Args.getAllArgValues(OPT_defsym);
+  addAllArgValues(Args, OPT_defsym, Opts.Strings, Opts.SymbolDefs);
 
   // EmbedBitcode Option. If -fembed-bitcode is enabled, set the flag.
   // EmbedBitcode behaves the same for all embed options for assembly files.
@@ -623,8 +639,8 @@ executeAssemblerImpl(const cl::LibraryOptionsContext &LibraryOptions,
     Failed = Diags.Report(diag::err_target_unknown_triple) << Opts.Triple.str();
 
   // Set values for symbols, if any.
-  for (auto &S : Opts.SymbolDefs) {
-    auto Pair = StringRef(S).split('=');
+  for (StringRef S : Opts.SymbolDefs) {
+    auto Pair = S.split('=');
     auto Sym = Pair.first;
     auto Val = Pair.second;
     int64_t Value;
@@ -712,8 +728,8 @@ int cc1as_main(ArrayRef<const char *> Argv, const char *Argv0, void *MainAddr) {
   // FIXME: Remove this, one day.
   cl::LibraryOptionsContext LibraryOptions;
   SmallVector<const char *, 16> LLVMArgs;
-  for (const std::string &Arg : Asm.LLVMArgs)
-    LLVMArgs.push_back(Arg.c_str());
+  for (StringRef Arg : Asm.LLVMArgs)
+    LLVMArgs.push_back(Arg.data());
   if (Error E = parseBackendOptions(LLVMArgs)) {
     errs() << "clang (LLVM option parsing): " << toString(std::move(E))
            << '\n';
