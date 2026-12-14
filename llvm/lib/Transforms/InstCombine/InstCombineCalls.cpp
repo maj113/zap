@@ -72,7 +72,6 @@
 #include <cstdint>
 #include <optional>
 #include <utility>
-#include <vector>
 
 #define DEBUG_TYPE "instcombine"
 #include "llvm/Transforms/Utils/InstructionWorklist.h"

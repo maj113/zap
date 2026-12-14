@@ -44,7 +44,6 @@
 #include "llvm/Support/AtomicOrdering.h"
 #include "llvm/Support/Casting.h"
 #include <cassert>
-#include <functional>
 #include <iterator>
 
 using namespace llvm;
