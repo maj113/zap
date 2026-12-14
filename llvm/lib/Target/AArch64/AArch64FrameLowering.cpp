@@ -56,20 +56,13 @@
 // | async context if needed           |
 // | (a.k.a. "frame record")           |
 // |-----------------------------------| <- fp(=x29)
-//        Default SVE stack layout                 Split SVE objects
-//   (aarch64-split-sve-objects=false)      (aarch64-split-sve-objects=true)
-// |-----------------------------------|  |-----------------------------------|
-// |         <hazard padding>          |  | callee-saved PPR registers        |
-// |-----------------------------------|  |-----------------------------------|
-// |                                   |  |         PPR stack objects         |
-// | callee-saved fp/simd/SVE regs     |  |-----------------------------------|
-// |                                   |  |         <hazard padding>          |
-// |-----------------------------------|  |-----------------------------------|
-// |                                   |  | callee-saved ZPR/FPR registers    |
-// |        SVE stack objects          |  |-----------------------------------|
-// |                                   |  |         ZPR stack objects         |
-// |-----------------------------------|  |-----------------------------------|
-//                                         ^ NB: FPR CSRs are promoted to ZPRs
+// |                                   |
+// | callee-saved fp/simd/SVE regs     |
+// |                                   |
+// |-----------------------------------|
+// |                                   |
+// |        SVE stack objects          |
+// |                                   |
 // |-----------------------------------|
 // |.empty.space.to.make.part.below....|
 // |.aligned.in.case.it.needs.more.than| (size of this area is unknown at
@@ -77,9 +70,6 @@
 // |-----------------------------------|
 // | local variables of fixed size     |
 // | including spill slots             |
-// |   <FPR>                           |
-// |   <hazard padding>                |
-// |   <GPR>                           |
 // |-----------------------------------| <- bp(not defined by ABI,
 // |.variable-sized.local.variables....|       LLVM chooses X19)
 // |.(VLAs)............................| (size of this area is unknown at
@@ -129,21 +119,6 @@
 // make space for the arguments below the VLAs.
 //
 // FIXME: also explain the redzone concept.
-//
-// About stack hazards: Under some SME contexts, a coprocessor with its own
-// separate cache can used for FP operations. This can create hazards if the CPU
-// and the SME unit try to access the same area of memory, including if the
-// access is to an area of the stack. To try to alleviate this we attempt to
-// introduce extra padding into the stack frame between FP and GPR accesses,
-// controlled by the aarch64-stack-hazard-size option. Without changing the
-// layout of the stack frame in the diagram above, a stack object of size
-// aarch64-stack-hazard-size is added between GPR and FPR CSRs. Another is added
-// to the stack objects section, and stack objects are sorted so that FPR >
-// Hazard padding slot > GPRs (where possible). Unfortunately some things are
-// not handled well (VLA area, arguments on the stack, objects with both GPR and
-// FPR accesses), but if those are controlled by the user then the entire stack
-// frame becomes GPR at the start/end with FPR in the middle, surrounded by
-// Hazard padding.
 //
 // An example of the prologue:
 //
@@ -314,8 +289,6 @@ enum class AssignObjectOffsets { No, Yes };
 static SVEStackSizes determineSVEStackSizes(MachineFunction &MF,
                                             AssignObjectOffsets AssignOffsets);
 
-static unsigned getStackHazardSize(const MachineFunction &) { return 0; }
-
 StackOffset
 AArch64FrameLowering::getZPRStackSize(const MachineFunction &MF) const {
   const AArch64FunctionInfo *AFI = MF.getInfo<AArch64FunctionInfo>();
@@ -324,13 +297,8 @@ AArch64FrameLowering::getZPRStackSize(const MachineFunction &MF) const {
 
 StackOffset
 AArch64FrameLowering::getPPRStackSize(const MachineFunction &MF) const {
-  // With split SVE objects, the hazard padding is added to the PPR region,
-  // which places it between the [GPR, PPR] area and the [ZPR, FPR] area. This
-  // avoids hazards between both GPRs and FPRs and ZPRs and PPRs.
   const AArch64FunctionInfo *AFI = MF.getInfo<AArch64FunctionInfo>();
-  return StackOffset::get(AFI->hasSplitSVEObjects() ? getStackHazardSize(MF)
-                                                    : 0,
-                          AFI->getStackSizePPR());
+  return StackOffset::getScalable(AFI->getStackSizePPR());
 }
 
 // Conservatively, returns true if the function is likely to have SVE vectors
@@ -1232,18 +1200,9 @@ AArch64FrameLowering::getFrameIndexReferenceFromSP(const MachineFunction &MF,
   if (MFI.hasScalableStackID(FI)) {
     if (FPAfterSVECalleeSaves &&
         -ObjectOffset <= (int64_t)AFI->getSVECalleeSavedStackSize()) {
-      assert(!AFI->hasSplitSVEObjects() &&
-             "split-sve-objects not supported with FPAfterSVECalleeSaves");
       return StackOffset::getScalable(ObjectOffset);
     }
-    StackOffset AccessOffset{};
-    // The scalable vectors are below (lower address) the scalable predicates
-    // with split SVE objects, so we must subtract the size of the predicates.
-    if (AFI->hasSplitSVEObjects() &&
-        MFI.getStackID(FI) == TargetStackID::ScalableVector)
-      AccessOffset = -PPRStackSize;
-    return AccessOffset +
-           StackOffset::get(-((int64_t)AFI->getCalleeSavedStackSize()),
+    return StackOffset::get(-((int64_t)AFI->getCalleeSavedStackSize()),
                             ObjectOffset);
   }
 
@@ -1417,18 +1376,6 @@ StackOffset AArch64FrameLowering::resolveFrameOffsetReference(
         SVEStackSize +
         StackOffset::get(MFI.getStackSize() - AFI->getCalleeSavedStackSize(),
                          ObjectOffset);
-
-    // With split SVE objects the ObjectOffset is relative to the split area
-    // (i.e. the PPR area or ZPR area respectively).
-    if (AFI->hasSplitSVEObjects() && StackID == TargetStackID::ScalableVector) {
-      // If we're accessing an SVE vector with split SVE objects...
-      // - From the FP we need to move down past the PPR area:
-      FPOffset -= PPRStackSize;
-      // - From the SP we only need to move up to the ZPR area:
-      SPOffset -= PPRStackSize;
-      // Note: `SPOffset = SVEStackSize + ...`, so `-= PPRStackSize` results in
-      // `SPOffset = ZPRStackSize + ...`.
-    }
 
     if (FPAfterSVECalleeSaves) {
       FPOffset += StackOffset::getScalable(AFI->getSVECalleeSavedStackSize());
@@ -1669,7 +1616,6 @@ void computeCalleeSaveRegisterGroups(const AArch64FrameLowering &AFL,
   bool IsWindows = isTargetWindows(MF);
   bool NeedsWinCFI = MF.needsWinCFI();
   AArch64FunctionInfo *AFI = MF.getInfo<AArch64FunctionInfo>();
-  unsigned StackHazardSize = getStackHazardSize(MF);
   MachineFrameInfo &MFI = MF.getFrameInfo();
   CallingConv::ID CC = MF.getFunction().getCallingConv();
   unsigned Count = CSI.size();
@@ -1710,22 +1656,12 @@ void computeCalleeSaveRegisterGroups(const AArch64FrameLowering &AFL,
         return Reg >= AArch64::X0 && Reg <= AArch64::X18;
       });
 
-  int ZPRByteOffset = 0;
-  int PPRByteOffset = 0;
-  bool SplitPPRs = AFI->hasSplitSVEObjects();
-  if (SplitPPRs) {
-    ZPRByteOffset = AFI->getZPRCalleeSavedStackSize();
-    PPRByteOffset = AFI->getPPRCalleeSavedStackSize();
-  } else if (!FPAfterSVECalleeSaves) {
-    ZPRByteOffset =
+  int ScalableByteOffset = 0;
+  if (!FPAfterSVECalleeSaves)
+    ScalableByteOffset =
         AFI->getZPRCalleeSavedStackSize() + AFI->getPPRCalleeSavedStackSize();
-    // Unused: Everything goes in ZPR space.
-    PPRByteOffset = 0;
-  }
 
   bool NeedGapToAlignStack = AFI->hasCalleeSaveStackFreeSpace();
-  Register LastReg = 0;
-  bool HasCSHazardPadding = AFI->hasStackHazardSlotIndex() && !SplitPPRs;
 
   auto AlignOffset = [StackFillDir](int Offset, int Align) {
     if (StackFillDir < 0)
@@ -1757,20 +1693,9 @@ void computeCalleeSaveRegisterGroups(const AArch64FrameLowering &AFL,
       llvm_unreachable("Unsupported register class.");
     }
 
-    int &ScalableByteOffset = RGI.Type == RegGroupInfo::PPR && SplitPPRs
-                                  ? PPRByteOffset
-                                  : ZPRByteOffset;
-
-    // Add the stack hazard size as we transition from GPR->FPR CSRs.
-    if (HasCSHazardPadding &&
-        (!LastReg || !AArch64InstrInfo::isFpOrNEON(LastReg)) &&
-        AArch64InstrInfo::isFpOrNEON(RGI.Reg1))
-      ByteOffset += StackFillDir * StackHazardSize;
-    LastReg = RGI.Reg1;
-
     int Scale = TRI->getSpillSize(*RGI.RC);
     // Add the next reg to the pair if it is in the same register class.
-    if (unsigned(i + RegInc) < Count && !HasCSHazardPadding) {
+    if (unsigned(i + RegInc) < Count) {
       MCRegister NextReg = CSI[i + RegInc].getReg();
       int Aligned = AlignOffset(ByteOffset, Scale);
       int PairOffset = IsWindows ? Aligned : Aligned + StackFillDir * 2 * Scale;
@@ -1954,9 +1879,7 @@ void computeCalleeSaveRegisterGroups(const AArch64FrameLowering &AFL,
       if (RGI.isPaired())
         return IsWindows ? RGI.Reg1 == AArch64::FP && RGI.Reg2 == AArch64::LR
                          : RGI.Reg1 == AArch64::LR && RGI.Reg2 == AArch64::FP;
-      // Otherwise, look for the frame record as two unpaired registers. This is
-      // needed for -aarch64-stack-hazard-size=<val>, which disables register
-      // pairing (as the padding may be too large for the LDP/STP offset). Note:
+      // Otherwise, look for the frame record as two unpaired registers. Note:
       // On Windows, this check works out as current reg == FP, next reg == LR,
       // and on other platforms current reg == FP, previous reg == LR. This
       // works out as the correct pre-increment or post-increment offsets
@@ -2279,165 +2202,6 @@ bool AArch64FrameLowering::restoreCalleeSavedRegisters(
   return true;
 }
 
-// Return the FrameID for a MMO.
-static std::optional<int> getMMOFrameID(MachineMemOperand *MMO,
-                                        const MachineFrameInfo &MFI) {
-  auto *PSV =
-      dyn_cast_or_null<FixedStackPseudoSourceValue>(MMO->getPseudoValue());
-  if (PSV)
-    return std::optional<int>(PSV->getFrameIndex());
-
-  if (MMO->getValue()) {
-    if (auto *Al = dyn_cast<AllocaInst>(getUnderlyingObject(MMO->getValue()))) {
-      for (int FI = MFI.getObjectIndexBegin(); FI < MFI.getObjectIndexEnd();
-           FI++)
-        if (MFI.getObjectAllocation(FI) == Al)
-          return FI;
-    }
-  }
-
-  return std::nullopt;
-}
-
-// Return the FrameID for a Load/Store instruction by looking at the first MMO.
-static std::optional<int> getLdStFrameID(const MachineInstr &MI,
-                                         const MachineFrameInfo &MFI) {
-  if (!MI.mayLoadOrStore() || MI.getNumMemOperands() < 1)
-    return std::nullopt;
-
-  return getMMOFrameID(*MI.memoperands_begin(), MFI);
-}
-
-// Returns true if the LDST MachineInstr \p MI is a PPR access.
-static bool isPPRAccess(const MachineInstr &MI) {
-  return AArch64::PPRRegClass.contains(MI.getOperand(0).getReg());
-}
-
-// Check if a Hazard slot is needed for the current function, and if so create
-// one for it. The index is stored in AArch64FunctionInfo->StackHazardSlotIndex,
-// which can be used to determine if any hazard padding is needed.
-void AArch64FrameLowering::determineStackHazardSlot(
-    MachineFunction &MF, BitVector &SavedRegs) const {
-  unsigned StackHazardSize = getStackHazardSize(MF);
-  auto *AFI = MF.getInfo<AArch64FunctionInfo>();
-  if (StackHazardSize == 0 || StackHazardSize % 16 != 0 ||
-      AFI->hasStackHazardSlotIndex())
-    return;
-
-  MachineFrameInfo &MFI = MF.getFrameInfo();
-
-  // Add a hazard slot if there are any CSR FPR registers, or are any fp-only
-  // stack objects.
-  bool HasFPRCSRs = any_of(SavedRegs.set_bits(), [](unsigned Reg) {
-    return AArch64::FPR64RegClass.contains(Reg) ||
-           AArch64::FPR128RegClass.contains(Reg) ||
-           AArch64::ZPRRegClass.contains(Reg);
-  });
-  bool HasPPRCSRs = any_of(SavedRegs.set_bits(), [](unsigned Reg) {
-    return AArch64::PPRRegClass.contains(Reg);
-  });
-  bool HasFPRStackObjects = false;
-  bool HasPPRStackObjects = false;
-  enum SlotType : uint8_t {
-    Unknown = 0,
-    ZPRorFPR = 1 << 0,
-    PPR = 1 << 1,
-    GPR = 1 << 2,
-    LLVM_MARK_AS_BITMASK_ENUM(GPR)
-  };
-
-  // Find stack slots solely used for one kind of register (ZPR, PPR, etc.),
-  // based on the kinds of accesses used in the function.
-  SmallVector<SlotType> SlotTypes(MFI.getObjectIndexEnd(), SlotType::Unknown);
-  for (auto &MBB : MF) {
-    for (auto &MI : MBB) {
-      std::optional<int> FI = getLdStFrameID(MI, MFI);
-      if (!FI || FI < 0 || FI > int(SlotTypes.size()))
-        continue;
-      if (MFI.hasScalableStackID(*FI)) {
-        SlotTypes[*FI] |=
-            isPPRAccess(MI) ? SlotType::PPR : SlotType::ZPRorFPR;
-      } else {
-        SlotTypes[*FI] |= AArch64InstrInfo::isFpOrNEON(MI)
-                              ? SlotType::ZPRorFPR
-                              : SlotType::GPR;
-      }
-    }
-  }
-
-  for (int FI = 0; FI < int(SlotTypes.size()); ++FI) {
-    HasFPRStackObjects |= SlotTypes[FI] == SlotType::ZPRorFPR;
-    // For SplitSVEObjects remember that this stack slot is a predicate, this
-    // will be needed later when determining the frame layout.
-    if (SlotTypes[FI] == SlotType::PPR) {
-      MFI.setStackID(FI, TargetStackID::ScalablePredicateVector);
-      HasPPRStackObjects = true;
-    }
-  }
-
-  if (HasFPRCSRs || HasFPRStackObjects) {
-    int ID = MFI.CreateStackObject(StackHazardSize, Align(16), false);
-    AFI->setStackHazardSlotIndex(ID);
-  }
-
-  if (!AFI->hasStackHazardSlotIndex())
-    return;
-
-  CallingConv::ID CC = MF.getFunction().getCallingConv();
-  if (AFI->isSVECC() || CC == CallingConv::AArch64_SVE_VectorCall) {
-    AFI->setSplitSVEObjects(true);
-    return;
-  }
-
-  // We only use SplitSVEObjects in non-SVE CC functions if there's a
-  // possibility of a stack hazard between PPRs and ZPRs/FPRs.
-
-  // If another calling convention is explicitly set FPRs can't be promoted to
-  // ZPR callee-saves.
-  if (!is_contained({CallingConv::C, CallingConv::Fast}, CC)) {
-    return;
-  }
-
-  if (!HasPPRCSRs && !HasPPRStackObjects) {
-    return;
-  }
-
-  if (!HasFPRCSRs && !HasFPRStackObjects) {
-    return;
-  }
-
-  [[maybe_unused]] const AArch64Subtarget &Subtarget =
-      MF.getSubtarget<AArch64Subtarget>();
-  assert(Subtarget.hasSVE() && "Expected SVE to be available for PPRs");
-
-  const TargetRegisterInfo *TRI = MF.getSubtarget().getRegisterInfo();
-  // With SplitSVEObjects the CS hazard padding is placed between the
-  // PPRs and ZPRs. If there are any FPR CS there would be a hazard between
-  // them and the CS GRPs. Avoid this by promoting all FPR CS to ZPRs.
-  BitVector FPRZRegs(SavedRegs.size());
-  for (size_t Reg = 0, E = SavedRegs.size(); HasFPRCSRs && Reg < E; ++Reg) {
-    BitVector::reference RegBit = SavedRegs[Reg];
-    if (!RegBit)
-      continue;
-    unsigned SubRegIdx = 0;
-    if (AArch64::FPR64RegClass.contains(Reg))
-      SubRegIdx = AArch64::dsub;
-    else if (AArch64::FPR128RegClass.contains(Reg))
-      SubRegIdx = AArch64::zsub;
-    else
-      continue;
-    // Clear the bit for the FPR save.
-    RegBit = false;
-    // Mark that we should save the corresponding ZPR.
-    Register ZReg =
-        TRI->getMatchingSuperReg(Reg, SubRegIdx, &AArch64::ZPRRegClass);
-    FPRZRegs.set(ZReg);
-  }
-  SavedRegs |= FPRZRegs;
-
-  AFI->setSplitSVEObjects(true);
-}
-
 void AArch64FrameLowering::determineCalleeSaves(MachineFunction &MF,
                                                 BitVector &SavedRegs,
                                                 RegScavenger *RS) const {
@@ -2562,11 +2326,6 @@ void AArch64FrameLowering::determineCalleeSaves(MachineFunction &MF,
     SavedRegs.set(AArch64::X18);
   }
 
-  // Determine if a Hazard slot should be used and where it should go.
-  // If SplitSVEObjects is used, the hazard padding is placed between the PPRs
-  // and ZPRs. Otherwise, it goes in the callee save area.
-  determineStackHazardSlot(MF, SavedRegs);
-
   // Calculates the callee saved stack size.
   unsigned CSStackSize = 0;
   unsigned ZPRCSStackSize = 0;
@@ -2598,10 +2357,6 @@ void AArch64FrameLowering::determineCalleeSaves(MachineFunction &MF,
   // account for any additional 64-bit GPR saves. Note: After this point
   // only 64-bit GPRs can be added to SavedRegs.
   unsigned NumSavedRegs = SavedRegs.count();
-
-  // If we have hazard padding in the CS area add that to the size.
-  if (AFI->isStackHazardIncludedInCalleeSaveArea())
-    CSStackSize += getStackHazardSize(MF);
 
   // The frame record needs to be created by saving the appropriate registers
   uint64_t EstimatedStackSize = MFI.estimateStackSize(MF);
@@ -2725,9 +2480,8 @@ static void orderZPRCalleeSavesForGroups(MachineFunction &MF,
   if (ZPRSaves.size() < 2)
     return;
 
-  int ZPRByteOffset = AFI->getZPRCalleeSavedStackSize();
-  if (!AFI->hasSplitSVEObjects())
-    ZPRByteOffset += AFI->getPPRCalleeSavedStackSize();
+  int ZPRByteOffset =
+      AFI->getZPRCalleeSavedStackSize() + AFI->getPPRCalleeSavedStackSize();
 
   const int Scale = RegInfo->getSpillSize(AArch64::ZPRRegClass);
   const int LowestOffset =
@@ -2816,7 +2570,6 @@ bool AArch64FrameLowering::assignCalleeSavedSpillSlots(
     MachineFunction &MF, const TargetRegisterInfo *RegInfo,
     std::vector<CalleeSavedInfo> &CSI) const {
   bool IsWindows = isTargetWindows(MF);
-  unsigned StackHazardSize = getStackHazardSize(MF);
   // To match the canonical windows frame layout, reverse the list of
   // callee saved registers to get them laid out by PrologEpilogInserter
   // in the right order. (PrologEpilogInserter allocates stack objects top
@@ -2839,22 +2592,9 @@ bool AArch64FrameLowering::assignCalleeSavedSpillSlots(
     // yet.
     orderZPRCalleeSavesForGroups(MF, RegInfo, CSI);
 
-  Register LastReg = 0;
-  int HazardSlotIndex = std::numeric_limits<int>::max();
   for (auto &CS : CSI) {
     MCRegister Reg = CS.getReg();
     const TargetRegisterClass *RC = RegInfo->getMinimalPhysRegClass(Reg);
-
-    // Create a hazard slot as we switch between GPR and FPR CSRs.
-    if (AFI->isStackHazardIncludedInCalleeSaveArea() &&
-        (!LastReg || !AArch64InstrInfo::isFpOrNEON(LastReg)) &&
-        AArch64InstrInfo::isFpOrNEON(Reg)) {
-      assert(HazardSlotIndex == std::numeric_limits<int>::max() &&
-             "Unexpected register order for hazard slot");
-      HazardSlotIndex = MFI.CreateStackObject(StackHazardSize, Align(8), true);
-      AFI->setStackHazardCSRSlotIndex(HazardSlotIndex);
-      MFI.setIsCalleeSavedObjectIndex(HazardSlotIndex, true);
-    }
 
     unsigned Size = RegInfo->getSpillSize(*RC);
     Align Alignment(RegInfo->getSpillAlign(*RC));
@@ -2868,15 +2608,6 @@ bool AArch64FrameLowering::assignCalleeSavedSpillSlots(
       AFI->setSwiftAsyncContextFrameIdx(FrameIdx);
       MFI.setIsCalleeSavedObjectIndex(FrameIdx, true);
     }
-    LastReg = Reg;
-  }
-
-  // Add hazard slot in the case where no FPR CSRs are present.
-  if (AFI->isStackHazardIncludedInCalleeSaveArea() &&
-      HazardSlotIndex == std::numeric_limits<int>::max()) {
-    HazardSlotIndex = MFI.CreateStackObject(StackHazardSize, Align(8), true);
-    AFI->setStackHazardCSRSlotIndex(HazardSlotIndex);
-    MFI.setIsCalleeSavedObjectIndex(HazardSlotIndex, true);
   }
 
   return true;
@@ -2885,10 +2616,6 @@ bool AArch64FrameLowering::assignCalleeSavedSpillSlots(
 bool AArch64FrameLowering::enableStackSlotScavenging(
     const MachineFunction &MF) const {
   const AArch64FunctionInfo *AFI = MF.getInfo<AArch64FunctionInfo>();
-  // Don't allow register salvaging with hazard slots, in case it moves objects
-  // into the wrong place.
-  if (AFI->hasStackHazardSlotIndex())
-    return false;
   return AFI->hasCalleeSaveStackFreeSpace();
 }
 
@@ -2922,12 +2649,9 @@ static SVEStackSizes determineSVEStackSizes(MachineFunction &MF,
 
   SVEStackSizes SVEStack{};
 
-  // With SplitSVEObjects we maintain separate stack offsets for predicates
-  // (PPRs) and SVE vectors (ZPRs). When SplitSVEObjects is disabled predicates
-  // are included in the SVE vector area.
+  // Predicates are included in the SVE vector area.
   uint64_t &ZPRStackTop = SVEStack.ZPRStackSize;
-  uint64_t &PPRStackTop =
-      AFI->hasSplitSVEObjects() ? SVEStack.PPRStackSize : SVEStack.ZPRStackSize;
+  uint64_t &PPRStackTop = SVEStack.ZPRStackSize;
 
 #ifndef NDEBUG
   // First process all fixed stack objects.
@@ -3587,11 +3311,6 @@ struct FrameObject {
   // This object's group (which always contains the object with
   // ObjectFirst==true) should be placed first.
   bool GroupFirst = false;
-
-  // Used to distinguish between FP and GPR accesses. The values are decided so
-  // that they sort FPR < Hazard < GPR and they can be or'd together.
-  unsigned Accesses = 0;
-  enum { AccessFPR = 1, AccessHazard = 2, AccessGPR = 4 };
 };
 
 class GroupBuilder {
@@ -3624,12 +3343,8 @@ bool FrameObjectCompare(const FrameObject &A, const FrameObject &B) {
   // at the end. This also allows us to stop walking when we hit the
   // first invalid item after it's all sorted.
   //
-  // If we want to include a stack hazard region, order FPR accesses < the
-  // hazard object < GPRs accesses in order to create a separation between the
-  // two. For the Accesses field 1 = FPR, 2 = Hazard Object, 4 = GPR.
-  //
-  // Otherwise the "first" object goes first (closest to SP), followed by the
-  // members of the "first" group.
+  // The "first" object goes first (closest to SP), followed by the members of
+  // the "first" group.
   //
   // The rest are sorted by the group index to keep the groups together.
   // Higher numbered groups are more likely to be around longer (i.e. untagged
@@ -3638,10 +3353,10 @@ bool FrameObjectCompare(const FrameObject &A, const FrameObject &B) {
   //
   // If all else equal, sort by the object index to keep the objects in the
   // original order.
-  return std::make_tuple(!A.IsValid, A.Accesses, A.ObjectFirst, A.GroupFirst,
-                         A.GroupIndex, A.ObjectIndex) <
-         std::make_tuple(!B.IsValid, B.Accesses, B.ObjectFirst, B.GroupFirst,
-                         B.GroupIndex, B.ObjectIndex);
+  return std::make_tuple(!A.IsValid, A.ObjectFirst, A.GroupFirst, A.GroupIndex,
+                         A.ObjectIndex) <
+         std::make_tuple(!B.IsValid, B.ObjectFirst, B.GroupFirst, B.GroupIndex,
+                         B.ObjectIndex);
 }
 } // namespace
 
@@ -3659,24 +3374,12 @@ void AArch64FrameLowering::orderFrameObjects(
     FrameObjects[Obj].ObjectIndex = Obj;
   }
 
-  // Identify FPR vs GPR slots for hazards, and stack slots that are tagged at
-  // the same time.
+  // Identify stack slots that are tagged at the same time.
   GroupBuilder GB(FrameObjects);
   for (auto &MBB : MF) {
     for (auto &MI : MBB) {
       if (MI.isDebugInstr())
         continue;
-
-      if (AFI.hasStackHazardSlotIndex()) {
-        std::optional<int> FI = getLdStFrameID(MI, MFI);
-        if (FI && *FI >= 0 && *FI < (int)FrameObjects.size()) {
-          if (MFI.getStackID(*FI) == TargetStackID::ScalableVector ||
-              AArch64InstrInfo::isFpOrNEON(MI))
-            FrameObjects[*FI].Accesses |= FrameObject::AccessFPR;
-          else
-            FrameObjects[*FI].Accesses |= FrameObject::AccessGPR;
-        }
-      }
 
       int OpIndex;
       switch (MI.getOpcode()) {
@@ -3714,16 +3417,6 @@ void AArch64FrameLowering::orderFrameObjects(
     }
     // Groups should never span multiple basic blocks.
     GB.EndCurrentGroup();
-  }
-
-  if (AFI.hasStackHazardSlotIndex()) {
-    FrameObjects[AFI.getStackHazardSlotIndex()].Accesses =
-        FrameObject::AccessHazard;
-    // If a stack object is unknown or both GPR and FPR, sort it into GPR.
-    for (auto &Obj : FrameObjects)
-      if (!Obj.Accesses ||
-          Obj.Accesses == (FrameObject::AccessGPR | FrameObject::AccessFPR))
-        Obj.Accesses = FrameObject::AccessGPR;
   }
 
   // If the function's tagged base pointer is pinned to a stack slot, we want to

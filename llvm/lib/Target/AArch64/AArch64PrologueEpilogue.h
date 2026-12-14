@@ -46,7 +46,6 @@ public:
 
   enum class SVEStackLayout {
     Default,
-    Split,
     CalleeSavesAboveFrameRecord,
   };
 

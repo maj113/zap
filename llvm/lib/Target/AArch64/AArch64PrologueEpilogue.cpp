@@ -68,13 +68,8 @@ AArch64PrologueEpilogueCommon::AArch64PrologueEpilogueCommon(
   HasFP = AFL.hasFP(MF);
   NeedsWinCFI = MF.needsWinCFI();
 
-  if (AFL.hasSVECalleeSavesAboveFrameRecord(MF)) {
-    if (AFI->hasStackHazardSlotIndex())
-      reportFatalUsageError("SME hazard padding is not supported on Windows");
+  if (AFL.hasSVECalleeSavesAboveFrameRecord(MF))
     SVELayout = SVEStackLayout::CalleeSavesAboveFrameRecord;
-  } else if (AFI->hasSplitSVEObjects()) {
-    SVELayout = SVEStackLayout::Split;
-  }
 }
 
 MachineBasicBlock::iterator
@@ -322,10 +317,7 @@ SVEFrameSizes AArch64PrologueEpilogueCommon::getSVEStackFrameSizes() const {
       StackOffset::getScalable(AFI->getZPRCalleeSavedStackSize());
   StackOffset PPRLocalsSize = AFL.getPPRStackSize(MF) - PPRCalleeSavesSize;
   StackOffset ZPRLocalsSize = AFL.getZPRStackSize(MF) - ZPRCalleeSavesSize;
-  if (SVELayout == SVEStackLayout::Split)
-    return {{PPRCalleeSavesSize, PPRLocalsSize},
-            {ZPRCalleeSavesSize, ZPRLocalsSize}};
-  // For simplicity, attribute all locals to ZPRs when split SVE is disabled.
+  // For simplicity, attribute all locals to ZPRs.
   return {{PPRCalleeSavesSize, StackOffset{}},
           {ZPRCalleeSavesSize, PPRLocalsSize + ZPRLocalsSize}};
 }
@@ -335,14 +327,6 @@ SVEStackAllocations AArch64PrologueEpilogueCommon::getSVEStackAllocations(
   StackOffset AfterZPRs = SVE.ZPR.LocalsSize;
   StackOffset BeforePPRs = SVE.ZPR.CalleeSavesSize + SVE.PPR.CalleeSavesSize;
   StackOffset AfterPPRs = {};
-  if (SVELayout == SVEStackLayout::Split) {
-    BeforePPRs = SVE.PPR.CalleeSavesSize;
-    // If there are no ZPR CSRs, place all local allocations after the ZPRs.
-    if (SVE.ZPR.CalleeSavesSize)
-      AfterPPRs += SVE.PPR.LocalsSize + SVE.ZPR.CalleeSavesSize;
-    else
-      AfterZPRs += SVE.PPR.LocalsSize; // Group allocation of locals.
-  }
   return {BeforePPRs, AfterPPRs, AfterZPRs};
 }
 
@@ -1227,7 +1211,6 @@ void AArch64PrologueEmitter::emitCalleeSavedSVELocations(
 
   CFIInstBuilder CFIBuilder(MBB, MBBI, MachineInstr::FrameSetup);
 
-  StackOffset PPRStackSize = AFL.getPPRStackSize(MF);
   for (const auto &Info : CSI) {
     int FI = Info.getFrameIdx();
     if (!MFI.hasScalableStackID(FI))
@@ -1243,12 +1226,6 @@ void AArch64PrologueEmitter::emitCalleeSavedSVELocations(
     StackOffset Offset =
         StackOffset::getScalable(MFI.getObjectOffset(FI)) -
         StackOffset::getFixed(AFI->getCalleeSavedStackSize(MFI));
-
-    // The scalable vectors are below (lower address) the scalable predicates
-    // with split SVE objects, so we must subtract the size of the predicates.
-    if (SVELayout == SVEStackLayout::Split &&
-        MFI.getStackID(FI) == TargetStackID::ScalableVector)
-      Offset -= PPRStackSize;
 
     CFIBuilder.insertCFIInst(createCFAOffset(RegInfo, Reg, Offset));
   }
@@ -1500,33 +1477,21 @@ void AArch64EpilogueEmitter::emitEpilogue() {
         (AFI->isStackRealigned() || MFI.hasVarSizedObjects()) ? AArch64::FP
                                                               : AArch64::SP;
     if (SVECalleeSavesSize && BaseForSVEDealloc == AArch64::FP) {
-      if (ZPR.CalleeSavesSize || SVELayout != SVEStackLayout::Split) {
-        // The offset from the frame-pointer to the start of the ZPR saves.
-        StackOffset FPOffsetZPR =
-            -SVECalleeSavesSize - PPR.LocalsSize -
-            StackOffset::getFixed(AFI->getCalleeSaveBaseToFrameRecordOffset());
-        // Deallocate the stack space space by moving the SP to the start of the
-        // ZPR/PPR callee-save area.
-        moveSPBelowFP(ZPRRange.Begin, FPOffsetZPR);
-      }
-      // With split SVE, the predicates are stored in a separate area above the
-      // ZPR saves, so we must adjust the stack to the start of the PPRs.
-      if (PPR.CalleeSavesSize && SVELayout == SVEStackLayout::Split) {
-        // The offset from the frame-pointer to the start of the PPR saves.
-        StackOffset FPOffsetPPR = -PPR.CalleeSavesSize;
-        // Move to the start of the PPR area.
-        assert(!FPOffsetPPR.getFixed() && "expected only scalable offset");
-        emitFrameOffset(MBB, ZPRRange.End, DL, AArch64::SP, AArch64::FP,
-                        FPOffsetPPR, TII, MachineInstr::FrameDestroy);
-      }
+      // The offset from the frame-pointer to the start of the ZPR saves.
+      StackOffset FPOffsetZPR =
+          -SVECalleeSavesSize - PPR.LocalsSize -
+          StackOffset::getFixed(AFI->getCalleeSaveBaseToFrameRecordOffset());
+      // Deallocate the stack space space by moving the SP to the start of the
+      // ZPR/PPR callee-save area.
+      moveSPBelowFP(ZPRRange.Begin, FPOffsetZPR);
     } else if (BaseForSVEDealloc == AArch64::SP) {
       auto NonSVELocals = StackOffset::getFixed(NumBytes);
       auto CFAOffset = NonSVELocals + StackOffset::getFixed(PrologueSaveSize) +
                        SVEAllocs.totalSize();
 
-      if (SVECalleeSavesSize || SVELayout == SVEStackLayout::Split) {
+      if (SVECalleeSavesSize) {
         // Deallocate non-SVE locals now. This is needed to reach the SVE callee
-        // saves, but may also allow combining stack hazard bumps for split SVE.
+        // saves.
         SVEAllocs.AfterZPRs += NonSVELocals;
         NumBytes -= NonSVELocals.getFixed();
       }
@@ -1550,8 +1515,7 @@ void AArch64EpilogueEmitter::emitEpilogue() {
     }
 
     if (EmitCFI)
-      emitCalleeSavedSVERestores(
-          SVELayout == SVEStackLayout::Split ? ZPRRange.End : PPRRange.End);
+      emitCalleeSavedSVERestores(PPRRange.End);
   }
 
   if (!HasFP) {
