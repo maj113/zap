@@ -291,8 +291,6 @@ public:
 
   }
 
-  bool isThreadSafe() const override { return false; }
-
   const DenseMap<uint64_t, DWARFTypeUnit *> &getNormalTypeUnitMap() {
     if (!NormalTypeUnits) {
       NormalTypeUnits.emplace();
@@ -363,8 +361,6 @@ public:
     std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getLineTableForUnit(U, RecoverableErrorHandler);
   }
-  bool isThreadSafe() const override { return true; }
-
   const DenseMap<uint64_t, DWARFTypeUnit *> &
   getTypeUnitMap(bool IsDWO) override {
     std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
@@ -522,7 +518,6 @@ class DWARFObjInMemory final : public DWARFObject {
   uint8_t AddressSize;
   StringRef FileName;
   const object::ObjectFile *Obj = nullptr;
-  SmallVector<SectionName, 0> SectionNames;
 
   using InfoSectionMap = MapVector<object::SectionRef, DWARFSectionMap,
                                    std::map<object::SectionRef, unsigned>>;
@@ -534,33 +529,24 @@ class DWARFObjInMemory final : public DWARFObject {
 
   DWARFSectionMap LocSection;
   DWARFSectionMap LoclistsSection;
-  DWARFSectionMap LoclistsDWOSection;
   DWARFSectionMap LineSection;
   DWARFSectionMap RangesSection;
   DWARFSectionMap RnglistsSection;
   DWARFSectionMap StrOffsetsSection;
   DWARFSectionMap LineDWOSection;
-  DWARFSectionMap FrameSection;
-  DWARFSectionMap EHFrameSection;
   DWARFSectionMap LocDWOSection;
   DWARFSectionMap StrOffsetsDWOSection;
   DWARFSectionMap RangesDWOSection;
   DWARFSectionMap RnglistsDWOSection;
   DWARFSectionMap AddrSection;
-  DWARFSectionMap PubnamesSection;
-  DWARFSectionMap PubtypesSection;
   DWARFSectionMap GnuPubnamesSection;
   DWARFSectionMap GnuPubtypesSection;
-  DWARFSectionMap MacroSection;
 
   DWARFSectionMap *mapNameToDWARFSection(StringRef Name) {
     return StringSwitch<DWARFSectionMap *>(Name)
         .Case("debug_loc", &LocSection)
         .Case("debug_loclists", &LoclistsSection)
-        .Case("debug_loclists.dwo", &LoclistsDWOSection)
         .Case("debug_line", &LineSection)
-        .Case("debug_frame", &FrameSection)
-        .Case("eh_frame", &EHFrameSection)
         .Case("debug_str_offsets", &StrOffsetsSection)
         .Case("debug_ranges", &RangesSection)
         .Case("debug_rnglists", &RnglistsSection)
@@ -569,24 +555,16 @@ class DWARFObjInMemory final : public DWARFObject {
         .Case("debug_rnglists.dwo", &RnglistsDWOSection)
         .Case("debug_str_offsets.dwo", &StrOffsetsDWOSection)
         .Case("debug_addr", &AddrSection)
-        .Case("debug_pubnames", &PubnamesSection)
-        .Case("debug_pubtypes", &PubtypesSection)
         .Case("debug_gnu_pubnames", &GnuPubnamesSection)
         .Case("debug_gnu_pubtypes", &GnuPubtypesSection)
-        .Case("debug_macro", &MacroSection)
         .Default(nullptr);
   }
 
   StringRef AbbrevSection;
-  StringRef ArangesSection;
   StringRef StrSection;
-  StringRef MacinfoSection;
-  StringRef MacinfoDWOSection;
-  StringRef MacroDWOSection;
   StringRef AbbrevDWOSection;
   StringRef StrDWOSection;
   StringRef CUIndexSection;
-  StringRef GdbIndexSection;
   StringRef TUIndexSection;
   StringRef LineStrSection;
 
@@ -595,16 +573,11 @@ class DWARFObjInMemory final : public DWARFObject {
       return &Sec->Data;
     return StringSwitch<StringRef *>(Name)
         .Case("debug_abbrev", &AbbrevSection)
-        .Case("debug_aranges", &ArangesSection)
         .Case("debug_str", &StrSection)
-        .Case("debug_macinfo", &MacinfoSection)
-        .Case("debug_macinfo.dwo", &MacinfoDWOSection)
-        .Case("debug_macro.dwo", &MacroDWOSection)
         .Case("debug_abbrev.dwo", &AbbrevDWOSection)
         .Case("debug_str.dwo", &StrDWOSection)
         .Case("debug_cu_index", &CUIndexSection)
         .Case("debug_tu_index", &TUIndexSection)
-        .Case("gdb_index", &GdbIndexSection)
         .Case("debug_line_str", &LineStrSection)
         // Any more debug info sections go here.
         .Default(nullptr);
@@ -619,16 +592,12 @@ public:
         AddressSize(Obj.getBytesInAddress()), FileName(Obj.getFileName()),
         Obj(&Obj) {
 
-    StringMap<unsigned> SectionAmountMap;
     for (const SectionRef &Section : Obj.sections()) {
       StringRef Name;
       if (auto NameOrErr = Section.getName())
         Name = *NameOrErr;
       else
         consumeError(NameOrErr.takeError());
-
-      ++SectionAmountMap[Name];
-      SectionNames.push_back({ Name, true });
 
       // Skip BSS and Virtual sections, they aren't interesting.
       if (Section.isBSS() || Section.isVirtual())
@@ -669,9 +638,6 @@ public:
         if (Name == "debug_ranges") {
           // FIXME: Use the other dwo range section when we emit it.
           RangesDWOSection.Data = Data;
-        } else if (Name == "debug_frame" || Name == "eh_frame") {
-          if (DWARFSection *S = mapNameToDWARFSection(Name))
-            S->Address = Section.getAddress();
         }
       } else if (InfoSectionMap *Sections =
                      StringSwitch<InfoSectionMap *>(Name)
@@ -789,10 +755,6 @@ public:
         }
       }
     }
-
-    for (SectionName &S : SectionNames)
-      if (SectionAmountMap[S.Name] > 1)
-        S.IsNameUnique = false;
   }
 
   std::optional<RelocAddrEntry> find(const DWARFSection &S,
@@ -805,10 +767,6 @@ public:
   }
 
   const object::ObjectFile *getFile() const override { return Obj; }
-
-  ArrayRef<SectionName> getSectionNames() const override {
-    return SectionNames;
-  }
 
   bool isLittleEndian() const override { return IsLittleEndian; }
   StringRef getAbbrevDWOSection() const override { return AbbrevDWOSection; }
@@ -828,12 +786,8 @@ public:
   const DWARFSection &getRnglistsDWOSection() const override {
     return RnglistsDWOSection;
   }
-  const DWARFSection &getLoclistsDWOSection() const override {
-    return LoclistsDWOSection;
-  }
   const DWARFSection &getAddrSection() const override { return AddrSection; }
   StringRef getCUIndexSection() const override { return CUIndexSection; }
-  StringRef getGdbIndexSection() const override { return GdbIndexSection; }
   StringRef getTUIndexSection() const override { return TUIndexSection; }
 
   // DWARF v5
@@ -857,25 +811,12 @@ public:
   StringRef getAbbrevSection() const override { return AbbrevSection; }
   const DWARFSection &getLocSection() const override { return LocSection; }
   const DWARFSection &getLoclistsSection() const override { return LoclistsSection; }
-  StringRef getArangesSection() const override { return ArangesSection; }
-  const DWARFSection &getFrameSection() const override {
-    return FrameSection;
-  }
-  const DWARFSection &getEHFrameSection() const override {
-    return EHFrameSection;
-  }
   const DWARFSection &getLineSection() const override { return LineSection; }
   StringRef getStrSection() const override { return StrSection; }
   const DWARFSection &getRangesSection() const override { return RangesSection; }
   const DWARFSection &getRnglistsSection() const override {
     return RnglistsSection;
   }
-  const DWARFSection &getMacroSection() const override { return MacroSection; }
-  StringRef getMacroDWOSection() const override { return MacroDWOSection; }
-  StringRef getMacinfoSection() const override { return MacinfoSection; }
-  StringRef getMacinfoDWOSection() const override { return MacinfoDWOSection; }
-  const DWARFSection &getPubnamesSection() const override { return PubnamesSection; }
-  const DWARFSection &getPubtypesSection() const override { return PubtypesSection; }
   const DWARFSection &getGnuPubnamesSection() const override {
     return GnuPubnamesSection;
   }

@@ -66,7 +66,6 @@ public:
                             function_ref<void(Error)> RecoverableErrHandler) = 0;
     virtual const DenseMap<uint64_t, DWARFTypeUnit *> &
     getTypeUnitMap(bool IsDWO) = 0;
-    virtual bool isThreadSafe() const = 0;
   };
   friend class DWARFContextState;
 
@@ -149,13 +148,6 @@ public:
 
   const DWARFUnitVector &getDWOUnitsVector() {
     return State->getDWOUnits();
-  }
-
-  /// Get units from .debug_types.dwo in the DWO context.
-  unit_iterator_range dwo_types_section_units() {
-    DWARFUnitVector &DWOUnits = State->getDWOUnits();
-    return unit_iterator_range(DWOUnits.begin() + DWOUnits.getNumInfoUnits(),
-                               DWOUnits.end());
   }
 
   // If you want dwo_type_units(), it'll need to be a concat iterator of a

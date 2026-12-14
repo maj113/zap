@@ -670,7 +670,6 @@ private:
   bool parseDirectiveElse(SMLoc DirectiveLoc); // ".else"
   bool parseDirectiveEndIf(SMLoc DirectiveLoc); // .endif
   bool parseEscapedString(std::string &Data) override;
-  bool parseAngleBracketString(std::string &Data) override;
 
   // Macro-like directives
   MCAsmMacro *parseMacroLikeBody(SMLoc DirectiveLoc);
@@ -2999,21 +2998,6 @@ bool AsmParser::parseEscapedString(std::string &Data) {
 
   Lex();
   return false;
-}
-
-bool AsmParser::parseAngleBracketString(std::string &Data) {
-  SMLoc EndLoc, StartLoc = getTok().getLoc();
-  if (isAngleBracketString(StartLoc, EndLoc)) {
-    const char *StartChar = StartLoc.getPointer() + 1;
-    const char *EndChar = EndLoc.getPointer() - 1;
-    jumpToLoc(EndLoc, CurBuffer);
-    /// Eat from '<' to '>'
-    Lex();
-
-    Data = angleBracketString(StringRef(StartChar, EndChar - StartChar));
-    return false;
-  }
-  return true;
 }
 
 /// parseDirectiveAscii:

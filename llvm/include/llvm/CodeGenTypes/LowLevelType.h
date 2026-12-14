@@ -72,19 +72,6 @@ public:
     return Kind::VECTOR_ANY;
   }
 
-  constexpr static Kind toScalar(Kind Ty) {
-    if (Ty == Kind::VECTOR_POINTER)
-      return Kind::POINTER;
-
-    if (Ty == Kind::VECTOR_INTEGER)
-      return Kind::INTEGER;
-
-    if (Ty == Kind::VECTOR_FLOAT)
-      return Kind::FLOAT;
-
-    return Kind::ANY_SCALAR;
-  }
-
   /// Get a low-level scalar or aggregate "bag of bits".
   static constexpr LLT scalar(unsigned SizeInBits) {
     return LLT{Kind::ANY_SCALAR, ElementCount::getFixed(0), SizeInBits};
@@ -181,12 +168,6 @@ public:
                FpSemantics::S_IEEEdouble};
   }
 
-  /// Get a 80-bit X86 floating point value.
-  static constexpr LLT x86fp80() {
-    return LLT{Kind::FLOAT, ElementCount::getFixed(0), 80,
-               FpSemantics::S_x87DoubleExtended};
-  }
-
   /// Get a 128-bit IEEE quad value.
   static constexpr LLT float128() {
     return LLT{Kind::FLOAT, ElementCount::getFixed(0), 128,
@@ -265,7 +246,6 @@ public:
   constexpr bool isInteger() const { return Info == Kind::INTEGER; }
   constexpr bool isFloat() const { return Info == Kind::FLOAT; }
   constexpr bool isPointer() const { return Info == Kind::POINTER; }
-  constexpr bool isAnyVector() const { return Info == Kind::VECTOR_ANY; }
   constexpr bool isIntegerVector() const {
     return Info == Kind::VECTOR_INTEGER;
   }
@@ -276,10 +256,6 @@ public:
   constexpr bool isPointerOrPointerVector() const {
     return isPointer() || isPointerVector();
   }
-  constexpr bool isFloatOrFloatVector() const {
-    return isFloat() || isFloatVector();
-  }
-
   constexpr bool isScalar() const {
     return Info == Kind::ANY_SCALAR || Info == Kind::INTEGER ||
            Info == Kind::FLOAT;
@@ -314,16 +290,6 @@ public:
     if (!getUseExtended())
       return isAnyScalar() && getSizeInBits() == 16;
     return isFloat(APFloatBase::S_IEEEhalf);
-  }
-  bool isFloat32() const {
-    if (!getUseExtended())
-      return isAnyScalar() && getSizeInBits() == 32;
-    return isFloat(APFloatBase::S_IEEEsingle);
-  }
-  bool isFloat64() const {
-    if (!getUseExtended())
-      return isAnyScalar() && getSizeInBits() == 64;
-    return isFloat(APFloatBase::S_IEEEdouble);
   }
   bool isFloat128() const {
     if (!getUseExtended())
@@ -479,17 +445,6 @@ public:
     return scalar(getScalarSizeInBits() / Factor);
   }
 
-  /// Produce a vector type that is \p Factor times bigger, preserving the
-  /// element type. For a scalar or pointer, this will produce a new vector with
-  /// \p Factor elements.
-  LLT multiplyElements(int Factor) const {
-    if (isVector()) {
-      return scalarOrVector(getElementCount() * Factor, getElementType());
-    }
-
-    return fixed_vector(Factor, *this);
-  }
-
   constexpr bool isByteSized() const {
     return getSizeInBits().isKnownMultipleOf(8);
   }
@@ -519,16 +474,6 @@ public:
       return integer(getScalarSizeInBits());
 
     return scalar(getScalarSizeInBits());
-  }
-
-  LLT changeToInteger() const {
-    if (isPointer() || isPointerVector())
-      return *this;
-
-    if (isVector())
-      return vector(getElementCount(), LLT::integer(getScalarSizeInBits()));
-
-    return integer(getSizeInBits());
   }
 
   LLVM_ABI void print(raw_ostream &OS) const;

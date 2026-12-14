@@ -604,7 +604,6 @@ public:
   };
 
   bool hasSpilledUDTMember() const { return Hdr.Flags & IsSubfieldFlag; }
-  uint16_t offsetInParent() const { return Hdr.Flags >> OffsetInParentShift; }
 
   uint32_t getRelocationOffset() const { return RecordOffset + sizeof(DefRangeRegisterRelHeader); }
 
@@ -659,7 +658,6 @@ public:
   };
 
   bool hasSpilledUDTMember() const { return Hdr.Flags & IsSubfieldFlag; }
-  uint16_t offsetInParent() const { return Hdr.Flags >> OffsetInParentShift; }
 
   uint32_t getRelocationOffset() const {
     return RecordOffset + sizeof(DefRangeRegisterRelIndirHeader);

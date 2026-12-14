@@ -19,11 +19,6 @@ class SymbolVisitorCallbacks {
 public:
   virtual ~SymbolVisitorCallbacks() = default;
 
-  /// Action to take on unknown symbols. By default, they are ignored.
-  virtual Error visitUnknownSymbol(CVSymbol &Record) {
-    return Error::success();
-  }
-
   /// Paired begin/end actions for all symbols. Receives all record data,
   /// including the fixed-length record prefix.  visitSymbolBegin() should
   /// return the type of the Symbol, or an error if it cannot be determined.

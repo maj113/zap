@@ -280,8 +280,6 @@ public:
 
   void emitLOHDirective(MCLOHType Kind, const MCLOHArgs &Args) override;
 
-  void emitGNUAttribute(unsigned Tag, unsigned Value) override;
-
   StringRef getMnemonic(const MCInst &MI) const override {
     auto [Ptr, Bits] = InstPrinter->getMnemonic(MI);
     assert((Bits != 0 || Ptr == nullptr) &&
@@ -701,10 +699,6 @@ void MCAsmStreamer::emitLOHDirective(MCLOHType Kind, const MCLOHArgs &Args) {
     Arg->print(OS, MAI);
   }
   EmitEOL();
-}
-
-void MCAsmStreamer::emitGNUAttribute(unsigned Tag, unsigned Value) {
-  OS << "\t.gnu_attribute " << Tag << ", " << Value << "\n";
 }
 
 void MCAsmStreamer::emitSubsectionsViaSymbols() {

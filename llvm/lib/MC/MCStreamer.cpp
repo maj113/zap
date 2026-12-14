@@ -412,10 +412,6 @@ void MCStreamer::emitCVDefRangeDirective(
   emitCVDefRangeDirective(Ranges, BytePrefix);
 }
 
-void MCStreamer::emitEHSymAttributes(const MCSymbol *Symbol,
-                                     MCSymbol *EHSymbol) {
-}
-
 void MCStreamer::initSections(const MCSubtargetInfo &STI) {
   switchSectionNoPrint(getContext().getObjectFileInfo()->getTextSection());
 }

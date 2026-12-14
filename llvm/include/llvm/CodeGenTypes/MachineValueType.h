@@ -165,11 +165,6 @@ namespace llvm {
       return isFixedLengthVector() && getVectorElementType() == EltVT;
     }
 
-    /// Return true if this is a 16-bit vector type.
-    bool is16BitVector() const {
-      return (isFixedLengthVector() && getFixedSizeInBits() == 16);
-    }
-
     /// Return true if this is a 32-bit vector type.
     bool is32BitVector() const {
       return (isFixedLengthVector() && getFixedSizeInBits() == 32);
@@ -193,16 +188,6 @@ namespace llvm {
     /// Return true if this is a 512-bit vector type.
     bool is512BitVector() const {
       return (isFixedLengthVector() && getFixedSizeInBits() == 512);
-    }
-
-    /// Return true if this is a 1024-bit vector type.
-    bool is1024BitVector() const {
-      return (isFixedLengthVector() && getFixedSizeInBits() == 1024);
-    }
-
-    /// Return true if this is a 2048-bit vector type.
-    bool is2048BitVector() const {
-      return (isFixedLengthVector() && getFixedSizeInBits() == 2048);
     }
 
     /// Return true if this is a CHERI capability type.

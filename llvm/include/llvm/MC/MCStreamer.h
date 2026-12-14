@@ -408,8 +408,6 @@ public:
   // add the section we're emitting it to later.
   virtual void emitLabel(MCSymbol *Symbol, SMLoc Loc = SMLoc());
 
-  virtual void emitEHSymAttributes(const MCSymbol *Symbol, MCSymbol *EHSymbol);
-
   /// Emit a .subsection_via_symbols directive.
   virtual void emitSubsectionsViaSymbols();
 
@@ -542,9 +540,6 @@ public:
   /// Emit a Linker Optimization Hint (LOH) directive.
   /// \param Args - Arguments of the LOH.
   virtual void emitLOHDirective(MCLOHType Kind, const MCLOHArgs &Args) {}
-
-  /// Emit a .gnu_attribute directive.
-  virtual void emitGNUAttribute(unsigned Tag, unsigned Value) {}
 
   /// Emit a common symbol.
   ///
