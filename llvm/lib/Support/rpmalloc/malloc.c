@@ -32,9 +32,7 @@ _Static_assert(sizeof(void *) == 4, "Data type size mismatch");
 #endif
 #endif
 
-#if (defined(__GNUC__) || defined(__clang__))
 #pragma GCC visibility push(default)
-#endif
 
 #define USE_IMPLEMENT 1
 #define USE_INTERPOSE 0
@@ -560,26 +558,9 @@ extern void _global_rpmalloc_init(void) {
   rpmalloc_initialize();
 }
 
-#if defined(__clang__) || defined(__GNUC__)
-
 static void __attribute__((constructor)) initializer(void) {
   _global_rpmalloc_init();
 }
-
-#elif defined(_MSC_VER)
-
-static int _global_rpmalloc_xib(void) {
-  _global_rpmalloc_init();
-  return 0;
-}
-
-#pragma section(".CRT$XIB", read)
-__declspec(allocate(".CRT$XIB")) void (*_rpmalloc_module_init)(void) =
-    _global_rpmalloc_xib;
-#pragma comment(linker, "/include:"                                            \
-                        "_rpmalloc_module_init")
-
-#endif
 
 // end !BUILD_DYNAMIC_LINK
 #endif
@@ -680,6 +661,4 @@ void *__libc_pvalloc(size_t size) { return pvalloc(size); }
 
 #endif
 
-#if (defined(__GNUC__) || defined(__clang__))
 #pragma GCC visibility pop
-#endif
