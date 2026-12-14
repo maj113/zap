@@ -742,13 +742,12 @@ bool MCContext::emitCompactUnwindNonCanonical() const {
 void MCContext::setGenDwarfRootFile(StringRef InputFileName, StringRef Buffer) {
   // MCDwarf needs the root file as well as the compilation directory.
   // If we find a '.file 0' directive that will supersede these values.
-  std::optional<MD5::MD5Result> Cksum;
-  if (getDwarfVersion() >= 5) {
+  MD5::MD5Result Sum;
+  const bool HasChecksum = getDwarfVersion() >= 5;
+  if (HasChecksum) {
     MD5 Hash;
-    MD5::MD5Result Sum;
     Hash.update(Buffer);
     Hash.final(Sum);
-    Cksum = Sum;
   }
   // Canonicalize the root filename. It cannot be empty, and should not
   // repeat the compilation dir.
@@ -771,8 +770,8 @@ void MCContext::setGenDwarfRootFile(StringRef InputFileName, StringRef Buffer) {
     if (llvm::sys::path::is_separator(FileName.front()))
       FileName = FileName.drop_front();
   assert(!FileName.empty());
-  setMCLineTableRootFile(
-      /*CUID=*/0, getCompilationDir(), FileName, Cksum, std::nullopt);
+  setMCLineTableRootFile(/*CUID=*/0, getCompilationDir(), FileName,
+                         HasChecksum ? &Sum : nullptr, /*Source=*/nullptr);
 }
 
 /// getDwarfFile - takes a file name and number to place in the dwarf file and
@@ -781,9 +780,8 @@ void MCContext::setGenDwarfRootFile(StringRef InputFileName, StringRef Buffer) {
 /// allocated file number is returned.  The file numbers may be in any order.
 Expected<unsigned>
 MCContext::getDwarfFile(StringRef Directory, StringRef FileName,
-                        unsigned FileNumber,
-                        std::optional<MD5::MD5Result> Checksum,
-                        std::optional<StringRef> Source, unsigned CUID) {
+                        unsigned FileNumber, const MD5::MD5Result *Checksum,
+                        const StringRef *Source, unsigned CUID) {
   MCDwarfLineTable &Table = getMCDwarfLineTable(CUID);
   return Table.tryGetFile(Directory, FileName, Checksum, Source, DwarfVersion,
                           FileNumber);

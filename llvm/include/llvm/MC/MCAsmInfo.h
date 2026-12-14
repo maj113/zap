@@ -490,7 +490,9 @@ public:
   // Return the assembler dialect that output printing should use. Used by
   // createMCInstPrinter.
   unsigned getOutputAssemblerDialect() const {
-    return TargetOptions.OutputAsmVariant.value_or(AssemblerDialect);
+    return TargetOptions.OutputAsmVariant >= 0
+               ? unsigned(TargetOptions.OutputAsmVariant)
+               : AssemblerDialect;
   }
   bool doesAllowAtInName() const { return AllowAtInName; }
   void setAllowAtInName(bool V) { AllowAtInName = V; }

@@ -17,7 +17,6 @@
 
 #include "llvm/MC/MCSchedule.h"
 #include <algorithm>
-#include <optional>
 
 namespace llvm {
 
@@ -163,17 +162,20 @@ public:
     return Latency;
   }
 
-  /// Return the cycle for the given class and operand. Return std::nullopt if
-  /// the information is not available for the operand.
-  std::optional<unsigned> getOperandCycle(unsigned ItinClassIndx,
-                                          unsigned OperandIdx) const {
+  /// Returned by getOperandCycle and getOperandLatency when the information is
+  /// not available for the operand.
+  static constexpr unsigned NoCycle = ~0u;
+
+  /// Return the cycle for the given class and operand, or NoCycle if the
+  /// information is not available for the operand.
+  unsigned getOperandCycle(unsigned ItinClassIndx, unsigned OperandIdx) const {
     if (isEmpty())
-      return std::nullopt;
+      return NoCycle;
 
     unsigned FirstIdx = Itineraries[ItinClassIndx].FirstOperandCycle;
     unsigned LastIdx = Itineraries[ItinClassIndx].LastOperandCycle;
     if ((FirstIdx + OperandIdx) >= LastIdx)
-      return std::nullopt;
+      return NoCycle;
 
     return OperandCycles[FirstIdx + OperandIdx];
   }
@@ -203,27 +205,26 @@ public:
 
   /// Compute and return the use operand latency of a given itinerary
   /// class and operand index if the value is produced by an instruction of the
-  /// specified itinerary class and def operand index. Return std::nullopt if
-  /// the information is not available for the operand.
-  std::optional<unsigned> getOperandLatency(unsigned DefClass, unsigned DefIdx,
-                                            unsigned UseClass,
-                                            unsigned UseIdx) const {
+  /// specified itinerary class and def operand index. Return NoCycle if the
+  /// information is not available for the operand.
+  unsigned getOperandLatency(unsigned DefClass, unsigned DefIdx,
+                             unsigned UseClass, unsigned UseIdx) const {
     if (isEmpty())
-      return std::nullopt;
+      return NoCycle;
 
-    std::optional<unsigned> DefCycle = getOperandCycle(DefClass, DefIdx);
-    std::optional<unsigned> UseCycle = getOperandCycle(UseClass, UseIdx);
-    if (!DefCycle || !UseCycle)
-      return std::nullopt;
+    unsigned DefCycle = getOperandCycle(DefClass, DefIdx);
+    unsigned UseCycle = getOperandCycle(UseClass, UseIdx);
+    if (DefCycle == NoCycle || UseCycle == NoCycle)
+      return NoCycle;
 
-    if (UseCycle > *DefCycle + 1)
-      return std::nullopt;
+    if (UseCycle > DefCycle + 1)
+      return NoCycle;
 
-    UseCycle = *DefCycle - *UseCycle + 1;
+    UseCycle = DefCycle - UseCycle + 1;
     if (UseCycle > 0u &&
         hasPipelineForwarding(DefClass, DefIdx, UseClass, UseIdx))
       // FIXME: This assumes one cycle benefit for every pipeline forwarding.
-      UseCycle = *UseCycle - 1;
+      UseCycle = UseCycle - 1;
     return UseCycle;
   }
 

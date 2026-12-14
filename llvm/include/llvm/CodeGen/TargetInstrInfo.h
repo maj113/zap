@@ -1533,13 +1533,12 @@ public:
   /// operand latency. But it may not be possible for instructions with variable
   /// number of defs / uses.
   ///
-  /// This is a raw interface to the itinerary that may be directly overridden
-  /// by a target. Use computeOperandLatency to get the best estimate of
-  /// latency.
-  std::optional<unsigned>
-  getOperandLatency(const InstrItineraryData *ItinData,
-                    const MachineInstr &DefMI, unsigned DefIdx,
-                    const MachineInstr &UseMI, unsigned UseIdx) const;
+  /// This is a raw interface to the itinerary. Use computeOperandLatency to
+  /// get the best estimate of latency. Returns InstrItineraryData::NoCycle
+  /// when the itinerary has no latency for the operands.
+  unsigned getOperandLatency(const InstrItineraryData *ItinData,
+                             const MachineInstr &DefMI, unsigned DefIdx,
+                             const MachineInstr &UseMI, unsigned UseIdx) const;
 
   /// Compute the instruction latency of a given instruction.
   /// If the instruction has higher cost when predicated, it's returned via

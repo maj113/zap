@@ -756,10 +756,11 @@ public:
 
   /// Associate a filename with a specified logical file number.  This
   /// implements the DWARF2 '.file 4 "foo.c"' assembler directive.
-  unsigned emitDwarfFileDirective(
-      unsigned FileNo, StringRef Directory, StringRef Filename,
-      std::optional<MD5::MD5Result> Checksum = std::nullopt,
-      std::optional<StringRef> Source = std::nullopt, unsigned CUID = 0) {
+  unsigned emitDwarfFileDirective(unsigned FileNo, StringRef Directory,
+                                  StringRef Filename,
+                                  const MD5::MD5Result *Checksum = nullptr,
+                                  const StringRef *Source = nullptr,
+                                  unsigned CUID = 0) {
     return cantFail(
         tryEmitDwarfFileDirective(FileNo, Directory, Filename, Checksum,
                                   Source, CUID));
@@ -769,16 +770,17 @@ public:
   /// Also associate a directory, optional checksum, and optional source
   /// text with the logical file.  This implements the DWARF2
   /// '.file 4 "dir/foo.c"' assembler directive, and the DWARF5
-  /// '.file 4 "dir/foo.c" md5 "..." source "..."' assembler directive.
+  /// '.file 4 "dir/foo.c" md5 "..." source "..."' assembler directive. A null
+  /// Checksum or Source means the file has none.
   virtual Expected<unsigned> tryEmitDwarfFileDirective(
       unsigned FileNo, StringRef Directory, StringRef Filename,
-      std::optional<MD5::MD5Result> Checksum = std::nullopt,
-      std::optional<StringRef> Source = std::nullopt, unsigned CUID = 0);
+      const MD5::MD5Result *Checksum = nullptr,
+      const StringRef *Source = nullptr, unsigned CUID = 0);
 
   /// Specify the "root" file of the compilation, using the ".file 0" extension.
   virtual void emitDwarfFile0Directive(StringRef Directory, StringRef Filename,
-                                       std::optional<MD5::MD5Result> Checksum,
-                                       std::optional<StringRef> Source,
+                                       const MD5::MD5Result *Checksum,
+                                       const StringRef *Source,
                                        unsigned CUID = 0);
 
   virtual void emitCFIBKeyFrame();

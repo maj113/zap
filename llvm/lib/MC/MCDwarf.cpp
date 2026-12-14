@@ -439,17 +439,17 @@ static void emitOneV5FileEntry(MCStreamer *MCOS, const MCDwarfFile &DwarfFile,
   }
   MCOS->emitULEB128IntValue(DwarfFile.DirIndex); // Directory number.
   if (EmitMD5) {
-    const MD5::MD5Result &Cksum = *DwarfFile.Checksum;
+    const MD5::MD5Result &Cksum = DwarfFile.Checksum;
     MCOS->emitBinaryData(
         StringRef(reinterpret_cast<const char *>(Cksum.data()), Cksum.size()));
   }
   if (HasAnySource) {
     // From https://dwarfstd.org/issues/180201.1.html
     // * The value is an empty null-terminated string if no source is available
-    StringRef Source = DwarfFile.Source.value_or(StringRef());
+    StringRef Source = DwarfFile.Source;
     // * If the source is available but is an empty file then the value is a
     // null-terminated single "\n".
-    if (DwarfFile.Source && DwarfFile.Source->empty())
+    if (DwarfFile.HasSource && Source.empty())
       Source = "\n";
     if (LineStr)
       LineStr->emitRef(MCOS, Source);
@@ -614,28 +614,25 @@ void MCDwarfLineTable::emitCU(MCStreamer *MCOS, MCDwarfLineTableParams Params,
   MCOS->emitLabel(LineEndSym);
 }
 
-Expected<unsigned>
-MCDwarfLineTable::tryGetFile(StringRef &Directory, StringRef &FileName,
-                             std::optional<MD5::MD5Result> Checksum,
-                             std::optional<StringRef> Source,
-                             uint16_t DwarfVersion, unsigned FileNumber) {
+Expected<unsigned> MCDwarfLineTable::tryGetFile(
+    StringRef &Directory, StringRef &FileName, const MD5::MD5Result *Checksum,
+    const StringRef *Source, uint16_t DwarfVersion, unsigned FileNumber) {
   return Header.tryGetFile(Directory, FileName, Checksum, Source, DwarfVersion,
                            FileNumber);
 }
 
 static bool isRootFile(const MCDwarfFile &RootFile, StringRef &Directory,
-                       StringRef &FileName,
-                       std::optional<MD5::MD5Result> Checksum) {
+                       StringRef &FileName, const MD5::MD5Result *Checksum) {
   if (RootFile.Name.empty() || StringRef(RootFile.Name) != FileName)
     return false;
-  return RootFile.Checksum == Checksum;
+  if (!Checksum)
+    return !RootFile.HasChecksum;
+  return RootFile.HasChecksum && RootFile.Checksum == *Checksum;
 }
 
-Expected<unsigned>
-MCDwarfLineTableHeader::tryGetFile(StringRef &Directory, StringRef &FileName,
-                                   std::optional<MD5::MD5Result> Checksum,
-                                   std::optional<StringRef> Source,
-                                   uint16_t DwarfVersion, unsigned FileNumber) {
+Expected<unsigned> MCDwarfLineTableHeader::tryGetFile(
+    StringRef &Directory, StringRef &FileName, const MD5::MD5Result *Checksum,
+    const StringRef *Source, uint16_t DwarfVersion, unsigned FileNumber) {
   if (Directory == CompilationDir)
     Directory = "";
   if (FileName.empty()) {
@@ -646,8 +643,8 @@ MCDwarfLineTableHeader::tryGetFile(StringRef &Directory, StringRef &FileName,
   // Keep track of whether any or all files have an MD5 checksum.
   // If any files have embedded source, they all must.
   if (MCDwarfFiles.empty()) {
-    trackMD5Usage(Checksum.has_value());
-    HasAnySource |= Source.has_value();
+    trackMD5Usage(Checksum != nullptr);
+    HasAnySource |= Source != nullptr;
   }
   if (DwarfVersion >= 5 && isRootFile(RootFile, Directory, FileName, Checksum))
     return 0;
@@ -703,10 +700,9 @@ MCDwarfLineTableHeader::tryGetFile(StringRef &Directory, StringRef &FileName,
 
   File.Name = std::string(FileName);
   File.DirIndex = DirIndex;
-  File.Checksum = Checksum;
-  trackMD5Usage(Checksum.has_value());
-  File.Source = Source;
-  if (Source.has_value())
+  File.setChecksumAndSource(Checksum, Source);
+  trackMD5Usage(Checksum != nullptr);
+  if (Source)
     HasAnySource = true;
 
   // return the allocated FileNumber.

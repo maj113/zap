@@ -219,16 +219,15 @@ void MCStreamer::emitZeros(uint64_t NumBytes) { emitFill(NumBytes, 0); }
 
 Expected<unsigned> MCStreamer::tryEmitDwarfFileDirective(
     unsigned FileNo, StringRef Directory, StringRef Filename,
-    std::optional<MD5::MD5Result> Checksum, std::optional<StringRef> Source,
-    unsigned CUID) {
+    const MD5::MD5Result *Checksum, const StringRef *Source, unsigned CUID) {
   return getContext().getDwarfFile(Directory, Filename, FileNo, Checksum,
                                    Source, CUID);
 }
 
 void MCStreamer::emitDwarfFile0Directive(StringRef Directory,
                                          StringRef Filename,
-                                         std::optional<MD5::MD5Result> Checksum,
-                                         std::optional<StringRef> Source,
+                                         const MD5::MD5Result *Checksum,
+                                         const StringRef *Source,
                                          unsigned CUID) {
   getContext().setMCLineTableRootFile(CUID, Directory, Filename, Checksum,
                                       Source);

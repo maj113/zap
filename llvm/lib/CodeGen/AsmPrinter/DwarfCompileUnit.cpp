@@ -106,14 +106,17 @@ unsigned DwarfCompileUnit::getOrCreateSourceID(const DIFile *File) {
   // extend .file to support this.
   unsigned CUID = Asm->OutStreamer->hasRawTextSupport() ? 0 : getUniqueID();
   if (!File)
-    return Asm->OutStreamer->emitDwarfFileDirective(0, "", "", std::nullopt,
-                                                    std::nullopt, CUID);
+    return Asm->OutStreamer->emitDwarfFileDirective(0, "", "", nullptr, nullptr,
+                                                    CUID);
 
   if (LastFile != File) {
     LastFile = File;
+    MD5::MD5Result Sum;
+    StringRef Source;
     LastFileID = Asm->OutStreamer->emitDwarfFileDirective(
-        0, File->getDirectory(), File->getFilename(), DD->getMD5AsBytes(File),
-        File->getSource(), CUID);
+        0, File->getDirectory(), File->getFilename(),
+        DD->getMD5AsBytes(File, Sum), DwarfDebug::getSourceText(File, Source),
+        CUID);
   }
   return LastFileID;
 }

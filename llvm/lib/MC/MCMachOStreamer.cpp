@@ -212,7 +212,13 @@ void MCMachOStreamer::emitSubsectionsViaSymbols() {
 }
 
 void MCMachOStreamer::emitLinkerOptions(ArrayRef<std::string> Options) {
-  getWriter().getLinkerOptions().push_back(Options);
+  MCContext &Ctx = getContext();
+  auto *Copies = static_cast<StringRef *>(
+      Ctx.allocate(sizeof(StringRef) * Options.size(), alignof(StringRef)));
+  for (size_t I = 0, E = Options.size(); I != E; ++I)
+    Copies[I] = Ctx.allocateString(Options[I]);
+  getWriter().getLinkerOptions().push_back(
+      ArrayRef<StringRef>(Copies, Options.size()));
 }
 
 void MCMachOStreamer::emitDataRegion(MCDataRegionType Kind) {
