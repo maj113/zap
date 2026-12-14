@@ -16,7 +16,6 @@
 
 #include "llvm/Support/Compiler.h"
 #include "llvm/Transforms/Utils/SimplifyCFGOptions.h"
-#include <functional>
 
 namespace llvm {
 
@@ -54,9 +53,8 @@ LLVM_ABI Pass *createLoopTermFoldPass();
 // CFGSimplification - Merge basic blocks, eliminate unreachable blocks,
 // simplify terminator instructions, convert switches to lookup tables, etc.
 //
-LLVM_ABI FunctionPass *createCFGSimplificationPass(
-    SimplifyCFGOptions Options = SimplifyCFGOptions(),
-    std::function<bool(const Function &)> Ftor = nullptr);
+LLVM_ABI FunctionPass *
+createCFGSimplificationPass(SimplifyCFGOptions Options = SimplifyCFGOptions());
 
 //===----------------------------------------------------------------------===//
 
