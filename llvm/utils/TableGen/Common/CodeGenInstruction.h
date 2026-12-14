@@ -296,23 +296,6 @@ public:
   static std::string FlattenAsmStringVariants(StringRef AsmString,
                                               unsigned Variant);
 
-  // Is the specified operand in a generic instruction implicitly a pointer.
-  // This can be used on instructions that use typeN or ptypeN to identify
-  // operands that should be considered as pointers even though SelectionDAG
-  // didn't make a distinction between integer and pointers.
-  bool isInOperandAPointer(unsigned i) const {
-    return isOperandImpl("InOperandList", i, "IsPointer");
-  }
-
-  bool isOutOperandAPointer(unsigned i) const {
-    return isOperandImpl("OutOperandList", i, "IsPointer");
-  }
-
-  /// Check if the operand is required to be an immediate.
-  bool isInOperandImmArg(unsigned i) const {
-    return isOperandImpl("InOperandList", i, "IsImmediate");
-  }
-
   /// Return true if the instruction uses a variable length encoding.
   bool isVariableLengthEncoding() const {
     const RecordVal *RV = TheDef->getValue("Inst");
@@ -320,10 +303,6 @@ public:
   }
 
   StringRef getName() const { return TheDef->getName(); }
-
-private:
-  bool isOperandImpl(StringRef OpListName, unsigned i,
-                     StringRef PropertyName) const;
 };
 } // namespace llvm
 

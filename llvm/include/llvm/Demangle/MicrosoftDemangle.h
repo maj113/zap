@@ -154,8 +154,6 @@ public:
   // it is false, call output() to write the formatted name to the given stream.
   DEMANGLE_ABI SymbolNode *parse(std::string_view &MangledName);
 
-  DEMANGLE_ABI TagTypeNode *parseTagUniqueName(std::string_view &MangledName);
-
   // True if an error occurred.
   bool Error = false;
 

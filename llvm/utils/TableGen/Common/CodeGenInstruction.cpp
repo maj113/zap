@@ -559,17 +559,3 @@ std::string CodeGenInstruction::FlattenAsmStringVariants(StringRef Cur,
 
   return Res;
 }
-
-bool CodeGenInstruction::isOperandImpl(StringRef OpListName, unsigned i,
-                                       StringRef PropertyName) const {
-  const DagInit *ConstraintList = TheDef->getValueAsDag(OpListName);
-  if (!ConstraintList || i >= ConstraintList->getNumArgs())
-    return false;
-
-  const DefInit *Constraint = dyn_cast<DefInit>(ConstraintList->getArg(i));
-  if (!Constraint)
-    return false;
-
-  return Constraint->getDef()->isSubClassOf("TypedOperand") &&
-         Constraint->getDef()->getValueAsBit(PropertyName);
-}

@@ -40,16 +40,6 @@ static StringRef removeExpectedNodeNameSuffix(const Record *node,
   return nodeName.drop_back(suffix.size());
 }
 
-// Decl node names don't end in Decl for historical reasons, and it would
-// be somewhat annoying to fix now.  Conveniently, this means the ID matches
-// is exactly the node name, and the class name is simply that plus Decl.
-std::string clang::tblgen::DeclNode::getClassName() const {
-  return (Twine(getName()) + "Decl").str();
-}
-StringRef clang::tblgen::DeclNode::getId() const {
-  return getName();
-}
-
 // Type nodes are all named ending in Type, just like the corresponding
 // C++ class, and the ID just strips this suffix.
 StringRef clang::tblgen::TypeNode::getClassName() const {
@@ -57,18 +47,6 @@ StringRef clang::tblgen::TypeNode::getClassName() const {
 }
 StringRef clang::tblgen::TypeNode::getId() const {
   return removeExpectedNodeNameSuffix(getRecord(), "Type");
-}
-
-// Stmt nodes are named the same as the C++ class, which has no regular
-// naming convention (all the non-expression statements end in Stmt,
-// and *many* expressions end in Expr, but there are also several
-// core expression classes like IntegerLiteral and BinaryOperator with
-// no standard suffix).  The ID adds "Class" for historical reasons.
-StringRef clang::tblgen::StmtNode::getClassName() const {
-  return getName();
-}
-std::string clang::tblgen::StmtNode::getId() const {
-  return (Twine(getName()) + "Class").str();
 }
 
 /// Emit a string spelling out the C++ value type.

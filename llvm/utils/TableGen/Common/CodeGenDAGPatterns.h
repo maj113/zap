@@ -176,8 +176,6 @@ private:
   std::array<WordType, NumWords> Words;
 };
 
-raw_ostream &operator<<(raw_ostream &OS, const MachineValueTypeSet &T);
-
 struct TypeSetByHwMode : public InfoByHwMode<MachineValueTypeSet> {
   using SetType = MachineValueTypeSet;
 
@@ -398,9 +396,6 @@ public:
 
   unsigned getScope() const { return Scope; }
   const std::string &getIdentifier() const { return Identifier; }
-
-  bool operator==(const ScopedName &o) const;
-  bool operator!=(const ScopedName &o) const;
 };
 
 /// SDNodeInfo - One of these records is created for each SDNode instance in
@@ -503,10 +498,6 @@ public:
   /// Get the data type of the argument to getImmediatePredicateCode().
   StringRef getImmType() const;
 
-  /// Get a string that describes the type returned by getImmType() but is
-  /// usable as part of an identifier.
-  StringRef getImmTypeIdentifier() const;
-
   // Predicate code uses the PatFrag's captured operands.
   bool usesOperands() const;
 
@@ -573,12 +564,10 @@ public:
 
   // If true, indicates that GlobalISel-based C++ code was supplied.
   bool hasGISelPredicateCode() const;
-  std::string getGISelPredicateCode() const;
 
   // If true, indicates that GlobalISel-based C++ code was supplied for checking
   // register operands.
   bool hasGISelLeafPredicateCode() const;
-  std::string getGISelLeafPredicateCode() const;
 
 private:
   bool hasPredCode() const;
@@ -738,7 +727,6 @@ public:
     return false;
   }
 
-  bool hasProperTypeByHwMode() const;
   bool hasPossibleType() const;
 
   bool hasAnyPredicate() const { return !PredicateCalls.empty(); }

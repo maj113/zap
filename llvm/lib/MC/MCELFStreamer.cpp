@@ -464,67 +464,6 @@ void MCELFStreamer::finishImpl() {
   this->MCObjectStreamer::finishImpl();
 }
 
-void MCELFStreamer::setAttributeItem(unsigned Attribute, uint64_t Value,
-                                     bool OverwriteExisting) {
-  // Look for existing attribute item
-  if (AttributeItem *Item = getAttributeItem(Attribute)) {
-    if (!OverwriteExisting)
-      return;
-    Item->Type = AttributeItem::NumericAttribute;
-    Item->IntValue = Value;
-    return;
-  }
-
-  // Create new attribute item
-  AttributeItem Item = {AttributeItem::NumericAttribute, Attribute, Value,
-                        std::string(StringRef(""))};
-  Contents.push_back(Item);
-}
-
-void MCELFStreamer::setAttributeItem(unsigned Attribute, StringRef Value,
-                                     bool OverwriteExisting) {
-  // Look for existing attribute item
-  if (AttributeItem *Item = getAttributeItem(Attribute)) {
-    if (!OverwriteExisting)
-      return;
-    Item->Type = AttributeItem::TextAttribute;
-    Item->StringValue = std::string(Value);
-    return;
-  }
-
-  // Create new attribute item
-  AttributeItem Item = {AttributeItem::TextAttribute, Attribute, 0,
-                        std::string(Value)};
-  Contents.push_back(Item);
-}
-
-void MCELFStreamer::setAttributeItems(unsigned Attribute, uint64_t IntValue,
-                                      StringRef StringValue,
-                                      bool OverwriteExisting) {
-  // Look for existing attribute item
-  if (AttributeItem *Item = getAttributeItem(Attribute)) {
-    if (!OverwriteExisting)
-      return;
-    Item->Type = AttributeItem::NumericAndTextAttributes;
-    Item->IntValue = IntValue;
-    Item->StringValue = std::string(StringValue);
-    return;
-  }
-
-  // Create new attribute item
-  AttributeItem Item = {AttributeItem::NumericAndTextAttributes, Attribute,
-                        IntValue, std::string(StringValue)};
-  Contents.push_back(Item);
-}
-
-MCELFStreamer::AttributeItem *
-MCELFStreamer::getAttributeItem(unsigned Attribute) {
-  for (AttributeItem &Item : Contents)
-    if (Item.Tag == Attribute)
-      return &Item;
-  return nullptr;
-}
-
 size_t MCELFStreamer::calculateContentSize(
     SmallVector<AttributeItem, 64> &AttrsVec) const {
   size_t Result = 0;

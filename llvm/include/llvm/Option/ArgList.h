@@ -508,14 +508,6 @@ public:
     append(MakeFlagArg(BaseArg, Opt));
   }
 
-  /// AddPositionalArg - Construct a new Positional arg for the given option
-  /// \p Id, with the provided \p Value and append it to the argument
-  /// list.
-  void AddPositionalArg(const Arg *BaseArg, const Option Opt,
-                        StringRef Value) {
-    append(MakePositionalArg(BaseArg, Opt, Value));
-  }
-
   /// AddSeparateArg - Construct a new Positional arg for the given option
   /// \p Id, with the provided \p Value and append it to the argument
   /// list.
@@ -533,11 +525,6 @@ public:
 
   /// MakeFlagArg - Construct a new FlagArg for the given option \p Id.
   Arg *MakeFlagArg(const Arg *BaseArg, const Option Opt) const;
-
-  /// MakePositionalArg - Construct a new Positional arg for the
-  /// given option \p Id, with the provided \p Value.
-  Arg *MakePositionalArg(const Arg *BaseArg, const Option Opt,
-                          StringRef Value) const;
 
   /// MakeSeparateArg - Construct a new Positional arg for the
   /// given option \p Id, with the provided \p Value.

@@ -241,10 +241,6 @@ bool TypeSetByHwMode::operator==(const TypeSetByHwMode &VTS) const {
   return true;
 }
 
-raw_ostream &llvm::operator<<(raw_ostream &OS, const MachineValueTypeSet &T) {
-  T.writeToStream(OS);
-  return OS;
-}
 raw_ostream &llvm::operator<<(raw_ostream &OS, const TypeSetByHwMode &T) {
   T.writeToStream(OS);
   return OS;
@@ -889,16 +885,6 @@ TypeInfer::ValidateOnExit::~ValidateOnExit() {
 }
 
 //===----------------------------------------------------------------------===//
-// ScopedName Implementation
-//===----------------------------------------------------------------------===//
-
-bool ScopedName::operator==(const ScopedName &o) const {
-  return Scope == o.Scope && Identifier == o.Identifier;
-}
-
-bool ScopedName::operator!=(const ScopedName &o) const { return !(*this == o); }
-
-//===----------------------------------------------------------------------===//
 // TreePredicateFn Implementation
 //===----------------------------------------------------------------------===//
 
@@ -1326,21 +1312,10 @@ bool TreePredicateFn::hasGISelPredicateCode() const {
               .empty();
 }
 
-std::string TreePredicateFn::getGISelPredicateCode() const {
-  return PatFragRec->getRecord()->getValueAsString("GISelPredicateCode").str();
-}
-
 bool TreePredicateFn::hasGISelLeafPredicateCode() const {
   return PatFragRec->getRecord()
       ->getValueAsOptionalString("GISelLeafPredicateCode")
       .has_value();
-}
-
-std::string TreePredicateFn::getGISelLeafPredicateCode() const {
-  return PatFragRec->getRecord()
-      ->getValueAsOptionalString("GISelLeafPredicateCode")
-      .value_or(StringRef())
-      .str();
 }
 
 StringRef TreePredicateFn::getImmType() const {
@@ -1349,14 +1324,6 @@ StringRef TreePredicateFn::getImmType() const {
   if (immCodeUsesAPFloat())
     return "const APFloat &";
   return "int64_t";
-}
-
-StringRef TreePredicateFn::getImmTypeIdentifier() const {
-  if (immCodeUsesAPInt())
-    return "APInt";
-  if (immCodeUsesAPFloat())
-    return "APFloat";
-  return "I64";
 }
 
 /// isAlwaysTrue - Return true if this is a noop predicate.
@@ -1890,16 +1857,6 @@ bool TreePatternNode::ContainsUnresolvedType(TreePattern &TP) const {
       return true;
   for (const TreePatternNode &Child : children())
     if (Child.ContainsUnresolvedType(TP))
-      return true;
-  return false;
-}
-
-bool TreePatternNode::hasProperTypeByHwMode() const {
-  for (const TypeSetByHwMode &S : Types)
-    if (!S.isSimple())
-      return true;
-  for (const TreePatternNodePtr &C : Children)
-    if (C->hasProperTypeByHwMode())
       return true;
   return false;
 }

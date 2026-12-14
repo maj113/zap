@@ -729,18 +729,6 @@ void MCObjectFileInfo::initMCObjectFileInfo(MCContext &MCCtx, bool PIC,
   }
 }
 
-MCSection *MCObjectFileInfo::getDwarfComdatSection(const char *Name,
-                                                   uint64_t Hash) const {
-  switch (Ctx->getTargetTriple().getObjectFormat()) {
-  case Triple::ELF:
-    return Ctx->getELFSection(Name, ELF::SHT_PROGBITS, ELF::SHF_GROUP, 0,
-                              utostr(Hash), /*IsComdat=*/true);
-  default:
-    report_fatal_error("Cannot get DWARF comdat section for this object file "
-                       "format: not implemented.");
-  }
-}
-
 MCSection *
 MCObjectFileInfo::getCallGraphSection(const MCSection &TextSec) const {
   if (Ctx->getObjectFileType() != MCContext::IsELF)
