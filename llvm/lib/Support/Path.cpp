@@ -24,7 +24,7 @@
 #include "llvm/Support/Process.h"
 #include "llvm/Support/Signals.h"
 
-#if !defined(_MSC_VER) && !defined(__MINGW32__)
+#if !defined(_MSC_VER)
 #include <unistd.h>
 #else
 #include <io.h>

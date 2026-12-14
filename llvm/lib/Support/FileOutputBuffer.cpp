@@ -16,7 +16,7 @@
 #include "llvm/Support/Memory.h"
 #include <system_error>
 
-#if !defined(_MSC_VER) && !defined(__MINGW32__)
+#if !defined(_MSC_VER)
 #include <unistd.h>
 #else
 #include <io.h>

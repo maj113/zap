@@ -107,22 +107,14 @@ static const unsigned char BitReverseTable256[256] = {
 
 /// Reverse the bits in \p Val.
 template <typename T> constexpr T reverseBits(T Val) {
-#if __has_builtin(__builtin_bitreverse8)
   if constexpr (is_same_v<T, uint8_t>)
     return __builtin_bitreverse8(Val);
-#endif
-#if __has_builtin(__builtin_bitreverse16)
   if constexpr (is_same_v<T, uint16_t>)
     return __builtin_bitreverse16(Val);
-#endif
-#if __has_builtin(__builtin_bitreverse32)
   if constexpr (is_same_v<T, uint32_t>)
     return __builtin_bitreverse32(Val);
-#endif
-#if __has_builtin(__builtin_bitreverse64)
   if constexpr (is_same_v<T, uint64_t>)
     return __builtin_bitreverse64(Val);
-#endif
 
   unsigned char in[sizeof(Val)];
   unsigned char out[sizeof(Val)];
@@ -705,13 +697,7 @@ AddOverflow(T X, T Y) {
 /// returning true if overflow occurred.
 template <typename T>
 enable_if_t<is_signed_v<T>, bool> AddOverflow(T X, T Y, T &Result) {
-#if __has_builtin(__builtin_add_overflow)
   return __builtin_add_overflow(X, Y, &Result);
-#else
-  auto [Res, Ovf] = AddOverflow(X, Y);
-  Result = Res;
-  return Ovf;
-#endif
 }
 
 /// Subtract two signed integers, computing the two's complement truncated
@@ -742,13 +728,7 @@ SubOverflow(T X, T Y) {
 /// result, returning true if an overflow occurred.
 template <typename T>
 enable_if_t<is_signed_v<T>, bool> SubOverflow(T X, T Y, T &Result) {
-#if __has_builtin(__builtin_sub_overflow)
   return __builtin_sub_overflow(X, Y, &Result);
-#else
-  auto [Res, Ovf] = SubOverflow(X, Y);
-  Result = Res;
-  return Ovf;
-#endif
 }
 
 /// Multiply two signed integers, computing the two's complement truncated
@@ -786,13 +766,7 @@ MulOverflow(T X, T Y) {
 /// result, returning true if an overflow occurred.
 template <typename T>
 enable_if_t<is_signed_v<T>, bool> MulOverflow(T X, T Y, T &Result) {
-#if __has_builtin(__builtin_mul_overflow)
   return __builtin_mul_overflow(X, Y, &Result);
-#else
-  auto [Res, Ovf] = MulOverflow(X, Y);
-  Result = Res;
-  return Ovf;
-#endif
 }
 
 /// Type to force float point values onto the stack, so that x86 doesn't add

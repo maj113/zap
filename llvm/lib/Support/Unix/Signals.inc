@@ -424,10 +424,6 @@ static void SignalHandler(int Sig, siginfo_t *Info, void *Context) {
 #if defined(SI_USER)
   ReraiseSignal |= Info->si_code == SI_USER;
 #endif
-#if defined(SI_LWP)
-  // _lwp_kill() on BSDs, Solaris/illumos, possibly others.
-  ReraiseSignal |= Info->si_code == SI_LWP;
-#endif
 
   // If the signal was explicitly sent, we cannot expect it to trigger again
   // when we return from the signal handler, so we must re-raise it. The common

@@ -86,9 +86,6 @@ public:
   /// requested stack size).
   ///
   /// See RunSafely().
-  ///
-  /// On Darwin, if PRIO_DARWIN_BG is set on the calling thread, it will be
-  /// propagated to the new thread as well.
   LLVM_ABI bool RunSafelyOnThread(function_ref<void()>,
                                   unsigned RequestedStackSize = 0);
 

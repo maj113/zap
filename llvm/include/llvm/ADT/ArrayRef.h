@@ -124,20 +124,10 @@ public:
       : Data(Arr), Length(N) {}
 
   /// Construct an ArrayRef from a std::initializer_list.
-#if LLVM_GNUC_PREREQ(9, 0, 0)
-// Disable gcc's warning in this constructor as it generates an enormous amount
-// of messages. Anyone using ArrayRef should already be aware of the fact that
-// it does not do lifetime extension.
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Winit-list-lifetime"
-#endif
   constexpr /*implicit*/ ArrayRef(
       std::initializer_list<T> Vec LLVM_LIFETIME_BOUND)
       : Data(Vec.begin() == Vec.end() ? (T *)nullptr : Vec.begin()),
         Length(Vec.size()) {}
-#if LLVM_GNUC_PREREQ(9, 0, 0)
-#pragma GCC diagnostic pop
-#endif
 
   /// Construct an ArrayRef<T> from iterator_range<U*>. This uses SFINAE
   /// to ensure that this is only used for iterator ranges over plain pointer
