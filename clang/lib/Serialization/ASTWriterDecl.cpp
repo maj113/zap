@@ -559,7 +559,7 @@ void ASTDeclWriter::VisitDeclaratorDecl(DeclaratorDecl *D) {
 }
 
 void ASTDeclWriter::VisitFunctionDecl(FunctionDecl *D) {
-  static_assert(DeclContext::NumFunctionDeclBits == 42,
+  static_assert(DeclContext::NumFunctionDeclBits == 41,
                 "You need to update the serializer after you change the "
                 "FunctionDeclBits");
 
@@ -1265,7 +1265,7 @@ void ASTDeclWriter::VisitCXXMethodDecl(CXXMethodDecl *D) {
 }
 
 void ASTDeclWriter::VisitCXXConstructorDecl(CXXConstructorDecl *D) {
-  static_assert(DeclContext::NumCXXConstructorDeclBits == 45,
+  static_assert(DeclContext::NumCXXConstructorDeclBits == 44,
                 "You need to update the serializer after you change the "
                 "CXXConstructorDeclBits");
 

@@ -2146,8 +2146,6 @@ private:
     DefaultedOrDeletedFunctionInfo *DefaultedOrDeletedInfo;
   };
 
-  unsigned ODRHash;
-
   /// End part of this FunctionDecl's source range.
   ///
   /// We could compute the full range in getSourceRange(). However, when we're
@@ -2223,10 +2221,7 @@ private:
   bool isDeletedBit() const { return FunctionDeclBits.IsDeleted; }
 
   /// Whether an ODRHash has been stored.
-  bool hasODRHash() const { return FunctionDeclBits.HasODRHash; }
-
-  /// State that an ODRHash has been stored.
-  void setHasODRHash(bool B = true) { FunctionDeclBits.HasODRHash = B; }
+  bool hasODRHash() const;
 
 protected:
   FunctionDecl(Kind DK, ASTContext &C, DeclContext *DC, SourceLocation StartLoc,
