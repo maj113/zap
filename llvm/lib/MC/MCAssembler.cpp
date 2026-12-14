@@ -700,8 +700,8 @@ void MCAssembler::layout() {
   // first relocation's offset starts a new group. Relocation groups are
   // inserted in offset order using the offset of the first relocation, but the
   // source ordering of relocations within the group is preserved.
-  DenseMap<MCFragment *, std::vector<MCFixup>> RelocGroups;
-  auto DrainRelocGroup = [](MCFragment *F, std::vector<MCFixup> &Group) {
+  DenseMap<MCFragment *, SmallVector<MCFixup, 0>> RelocGroups;
+  auto DrainRelocGroup = [](MCFragment *F, SmallVectorImpl<MCFixup> &Group) {
     F->insertRelocFixups(Group);
     Group.clear();
   };

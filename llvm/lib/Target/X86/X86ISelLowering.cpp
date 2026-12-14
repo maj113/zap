@@ -58,7 +58,6 @@
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Target/TargetOptions.h"
 #include <algorithm>
-#include <bitset>
 #include <list>
 #include <numeric>
 using namespace llvm;
@@ -7490,13 +7489,13 @@ static SDValue LowerBuildVectorv4x32(SDValue Op, const SDLoc &DL,
   }
 
   // Find all zeroable elements.
-  std::bitset<4> Zeroable, Undefs;
+  unsigned Zeroable = 0, Undefs = 0; // A bit per element.
   for (int i = 0; i < 4; ++i) {
     SDValue Elt = Op.getOperand(i);
-    Undefs[i] = Elt.isUndef();
-    Zeroable[i] = (Elt.isUndef() || X86::isZeroNode(Elt));
+    Undefs |= unsigned(Elt.isUndef()) << i;
+    Zeroable |= unsigned(Elt.isUndef() || X86::isZeroNode(Elt)) << i;
   }
-  assert(Zeroable.size() - Zeroable.count() > 1 &&
+  assert(4 - llvm::popcount(Zeroable) > 1 &&
          "We expect at least two non-zero elements!");
 
   // We only know how to deal with build_vector nodes where elements are either
@@ -7504,7 +7503,7 @@ static SDValue LowerBuildVectorv4x32(SDValue Op, const SDLoc &DL,
   SDValue FirstNonZero;
   unsigned FirstNonZeroIdx;
   for (unsigned i = 0; i < 4; ++i) {
-    if (Zeroable[i])
+    if (Zeroable >> i & 1)
       continue;
     SDValue Elt = Op.getOperand(i);
     if (Elt.getOpcode() != ISD::EXTRACT_VECTOR_ELT ||
@@ -7529,7 +7528,7 @@ static SDValue LowerBuildVectorv4x32(SDValue Op, const SDLoc &DL,
   unsigned EltMaskIdx, EltIdx;
   int Mask[4];
   for (EltIdx = 0; EltIdx < 4; ++EltIdx) {
-    if (Zeroable[EltIdx]) {
+    if (Zeroable >> EltIdx & 1) {
       // The zero vector will be on the right hand side.
       Mask[EltIdx] = EltIdx+4;
       continue;
@@ -7563,7 +7562,7 @@ static SDValue LowerBuildVectorv4x32(SDValue Op, const SDLoc &DL,
 
   bool CanFold = true;
   for (unsigned i = EltIdx + 1; i < 4 && CanFold; ++i) {
-    if (Zeroable[i])
+    if (Zeroable >> i & 1)
       continue;
 
     SDValue Current = Op->getOperand(i);
@@ -7583,9 +7582,7 @@ static SDValue LowerBuildVectorv4x32(SDValue Op, const SDLoc &DL,
     V2 = DAG.getBitcast(MVT::v4f32, V2);
 
   // Ok, we can emit an INSERTPS instruction.
-  unsigned ZMask = Zeroable.to_ulong();
-
-  unsigned InsertPSMask = EltMaskIdx << 6 | EltIdx << 4 | ZMask;
+  unsigned InsertPSMask = EltMaskIdx << 6 | EltIdx << 4 | Zeroable;
   assert((InsertPSMask & ~0xFFu) == 0 && "Invalid mask!");
   SDValue Result =
       DAG.getNode(X86ISD::INSERTPS, DL, MVT::v4f32, V1, V2,
@@ -15234,8 +15231,8 @@ static SDValue lowerV16I8Shuffle(const SDLoc &DL, ArrayRef<int> Mask,
   // with a pack.
   SDValue V = V1;
 
-  std::array<int, 8> LoBlendMask = {{-1, -1, -1, -1, -1, -1, -1, -1}};
-  std::array<int, 8> HiBlendMask = {{-1, -1, -1, -1, -1, -1, -1, -1}};
+  int LoBlendMask[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
+  int HiBlendMask[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
   for (int i = 0; i < 16; ++i)
     if (Mask[i] >= 0)
       (i < 8 ? LoBlendMask[i] : HiBlendMask[i % 8]) = Mask[i];
@@ -38042,7 +38039,7 @@ X86TargetLowering::EmitSjLjDispatchBlock(MachineInstr &MI,
   }
 
   // Get an ordered list of the machine basic blocks for the jump table.
-  std::vector<MachineBasicBlock *> LPadList;
+  SmallVector<MachineBasicBlock *, 0> LPadList;
   SmallPtrSet<MachineBasicBlock *, 32> InvokeBBs;
   LPadList.reserve(CallSiteNumToLPad.size());
 

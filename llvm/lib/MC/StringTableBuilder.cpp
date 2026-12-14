@@ -140,7 +140,7 @@ void StringTableBuilder::finalizeStringTable(bool Optimize) {
   Finalized = true;
 
   if (Optimize && StringIndexMap.size()) {
-    std::vector<StringPair *> Strings;
+    SmallVector<StringPair *, 0> Strings;
     Strings.reserve(StringIndexMap.size());
     for (StringPair &P : StringIndexMap)
       Strings.push_back(&P);

@@ -86,7 +86,6 @@
 #include "llvm/Target/TargetOptions.h"
 #include "llvm/TargetParser/Triple.h"
 #include <algorithm>
-#include <bitset>
 #include <cassert>
 #include <cstdint>
 #include <cstdlib>
@@ -96,7 +95,6 @@
 #include <optional>
 #include <tuple>
 #include <utility>
-#include <vector>
 
 using namespace llvm;
 
@@ -6898,26 +6896,18 @@ bool AArch64TargetLowering::isVectorLoadExtDesirable(SDValue ExtVal) const {
 
 static unsigned getGatherVecOpcode(bool IsScaled, bool IsSigned,
                                    bool NeedsExtend) {
-  std::map<std::tuple<bool, bool, bool>, unsigned> AddrModes = {
-      {std::make_tuple(/*Scaled*/ false, /*Signed*/ false, /*Extend*/ false),
-       AArch64ISD::GLD1_MERGE_ZERO},
-      {std::make_tuple(/*Scaled*/ false, /*Signed*/ false, /*Extend*/ true),
-       AArch64ISD::GLD1_UXTW_MERGE_ZERO},
-      {std::make_tuple(/*Scaled*/ false, /*Signed*/ true, /*Extend*/ false),
-       AArch64ISD::GLD1_MERGE_ZERO},
-      {std::make_tuple(/*Scaled*/ false, /*Signed*/ true, /*Extend*/ true),
-       AArch64ISD::GLD1_SXTW_MERGE_ZERO},
-      {std::make_tuple(/*Scaled*/ true, /*Signed*/ false, /*Extend*/ false),
-       AArch64ISD::GLD1_SCALED_MERGE_ZERO},
-      {std::make_tuple(/*Scaled*/ true, /*Signed*/ false, /*Extend*/ true),
-       AArch64ISD::GLD1_UXTW_SCALED_MERGE_ZERO},
-      {std::make_tuple(/*Scaled*/ true, /*Signed*/ true, /*Extend*/ false),
-       AArch64ISD::GLD1_SCALED_MERGE_ZERO},
-      {std::make_tuple(/*Scaled*/ true, /*Signed*/ true, /*Extend*/ true),
-       AArch64ISD::GLD1_SXTW_SCALED_MERGE_ZERO},
+  // Indexed by Scaled * 4 + Signed * 2 + Extend.
+  static const unsigned AddrModes[8] = {
+      AArch64ISD::GLD1_MERGE_ZERO,
+      AArch64ISD::GLD1_UXTW_MERGE_ZERO,
+      AArch64ISD::GLD1_MERGE_ZERO,
+      AArch64ISD::GLD1_SXTW_MERGE_ZERO,
+      AArch64ISD::GLD1_SCALED_MERGE_ZERO,
+      AArch64ISD::GLD1_UXTW_SCALED_MERGE_ZERO,
+      AArch64ISD::GLD1_SCALED_MERGE_ZERO,
+      AArch64ISD::GLD1_SXTW_SCALED_MERGE_ZERO,
   };
-  auto Key = std::make_tuple(IsScaled, IsSigned, NeedsExtend);
-  return AddrModes.find(Key)->second;
+  return AddrModes[IsScaled * 4 + IsSigned * 2 + NeedsExtend];
 }
 
 static unsigned getSignExtendedGatherOpcode(unsigned Opcode) {
@@ -10103,7 +10093,7 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
 
   unsigned Opc = IsTailCall ? AArch64ISD::TC_RETURN : AArch64ISD::CALL;
 
-  std::vector<SDValue> Ops;
+  SmallVector<SDValue, 16> Ops;
   Ops.push_back(Chain);
   Ops.push_back(Callee);
 
@@ -23272,37 +23262,37 @@ static SDValue performExtBinopLoadFold(SDNode *N, SelectionDAG &DAG) {
     return SDValue();
 
   // Recreate the tree with the new combined loads.
-  std::function<SDValue(SDValue, SDValue, SelectionDAG &)> GenCombinedTree =
-      [&GenCombinedTree](SDValue Op0, SDValue Op1, SelectionDAG &DAG) {
-        EVT DVT =
-            Op0.getValueType().getDoubleNumVectorElementsVT(*DAG.getContext());
+  auto GenCombinedTree = [](auto &Self, SDValue Op0, SDValue Op1,
+                            SelectionDAG &DAG) -> SDValue {
+    EVT DVT =
+        Op0.getValueType().getDoubleNumVectorElementsVT(*DAG.getContext());
 
-        SmallVector<LoadSDNode *> Loads0, Loads1;
-        if (isLoadOrMultipleLoads(Op0, Loads0) &&
-            isLoadOrMultipleLoads(Op1, Loads1)) {
-          EVT LoadVT = EVT::getVectorVT(
-              *DAG.getContext(), Op0.getValueType().getScalarType(),
-              Op0.getValueType().getVectorNumElements() / Loads0.size());
-          EVT DLoadVT = LoadVT.getDoubleNumVectorElementsVT(*DAG.getContext());
+    SmallVector<LoadSDNode *> Loads0, Loads1;
+    if (isLoadOrMultipleLoads(Op0, Loads0) &&
+        isLoadOrMultipleLoads(Op1, Loads1)) {
+      EVT LoadVT = EVT::getVectorVT(
+          *DAG.getContext(), Op0.getValueType().getScalarType(),
+          Op0.getValueType().getVectorNumElements() / Loads0.size());
+      EVT DLoadVT = LoadVT.getDoubleNumVectorElementsVT(*DAG.getContext());
 
-          SmallVector<SDValue> NewLoads;
-          for (const auto &[L0, L1] : zip(Loads0, Loads1)) {
-            SDValue Load = DAG.getLoad(DLoadVT, SDLoc(L0), L0->getChain(),
-                                       L0->getBasePtr(), L0->getPointerInfo(),
-                                       L0->getBaseAlign());
-            DAG.makeEquivalentMemoryOrdering(L0, Load.getValue(1));
-            DAG.makeEquivalentMemoryOrdering(L1, Load.getValue(1));
-            NewLoads.push_back(Load);
-          }
-          return DAG.getNode(ISD::CONCAT_VECTORS, SDLoc(Op0), DVT, NewLoads);
-        }
+      SmallVector<SDValue> NewLoads;
+      for (const auto &[L0, L1] : zip(Loads0, Loads1)) {
+        SDValue Load =
+            DAG.getLoad(DLoadVT, SDLoc(L0), L0->getChain(), L0->getBasePtr(),
+                        L0->getPointerInfo(), L0->getBaseAlign());
+        DAG.makeEquivalentMemoryOrdering(L0, Load.getValue(1));
+        DAG.makeEquivalentMemoryOrdering(L1, Load.getValue(1));
+        NewLoads.push_back(Load);
+      }
+      return DAG.getNode(ISD::CONCAT_VECTORS, SDLoc(Op0), DVT, NewLoads);
+    }
 
-        SmallVector<SDValue> Ops;
-        for (const auto &[O0, O1] : zip(Op0->op_values(), Op1->op_values()))
-          Ops.push_back(GenCombinedTree(O0, O1, DAG));
-        return DAG.getNode(Op0.getOpcode(), SDLoc(Op0), DVT, Ops);
-      };
-  SDValue NewOp = GenCombinedTree(Op0, Op1, DAG);
+    SmallVector<SDValue> Ops;
+    for (const auto &[O0, O1] : zip(Op0->op_values(), Op1->op_values()))
+      Ops.push_back(Self(Self, O0, O1, DAG));
+    return DAG.getNode(Op0.getOpcode(), SDLoc(Op0), DVT, Ops);
+  };
+  SDValue NewOp = GenCombinedTree(GenCombinedTree, Op0, Op1, DAG);
 
   SmallVector<int> LowMask(NumElts, 0), HighMask(NumElts, 0);
   int Hi = NumSubElts, Lo = 0;
@@ -25393,7 +25383,7 @@ static SDValue replaceSplatVectorStore(SelectionDAG &DAG, StoreSDNode &St) {
   // Check that this is a splat.
   // Make sure that each of the relevant vector element locations are inserted
   // to, i.e. 0 and 1 for v2i64 and 0, 1, 2, 3 for v4i32.
-  std::bitset<4> IndexNotInserted((1 << NumVecElts) - 1);
+  unsigned IndexNotInserted = (1u << NumVecElts) - 1; // A bit per lane.
   SDValue SplatVal;
   for (unsigned I = 0; I < NumVecElts; ++I) {
     // Check for insert vector elements.
@@ -25413,13 +25403,13 @@ static SDValue replaceSplatVectorStore(SelectionDAG &DAG, StoreSDNode &St) {
     uint64_t IndexVal = CIndex->getZExtValue();
     if (IndexVal >= NumVecElts)
       return SDValue();
-    IndexNotInserted.reset(IndexVal);
+    IndexNotInserted &= ~(1u << IndexVal);
 
     StVal = StVal.getOperand(0);
   }
   // Check that all vector element locations were inserted to.
-  if (IndexNotInserted.any())
-      return SDValue();
+  if (IndexNotInserted)
+    return SDValue();
 
   return splitStoreSplat(DAG, St, SplatVal, NumVecElts);
 }
@@ -27564,7 +27554,7 @@ static SDValue performNEONPostLDSTCombine(SDNode *N,
                                            MemInt->getMemOperand());
 
     // Update the uses.
-    std::vector<SDValue> NewResults;
+    SmallVector<SDValue, 8> NewResults;
     for (unsigned i = 0; i < NumResultVecs; ++i) {
       NewResults.push_back(SDValue(UpdN.getNode(), i));
     }

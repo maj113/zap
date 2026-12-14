@@ -1809,7 +1809,7 @@ void AArch64DAGToDAGISel::SelectPtrauthAuth(SDNode *N) {
       extractPtrauthBlendDiscriminators(AUTDisc, CurDAG);
 
   if (!Subtarget->isX16X17Safer()) {
-    std::vector<SDValue> Ops = {Val, AUTKey, AUTConstDisc, AUTAddrDisc};
+    SmallVector<SDValue, 5> Ops = {Val, AUTKey, AUTConstDisc, AUTAddrDisc};
     // Copy deactivation symbol if present.
     if (N->getNumOperands() > 4)
       Ops.push_back(N->getOperand(4));

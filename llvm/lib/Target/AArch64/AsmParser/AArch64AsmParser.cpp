@@ -6444,14 +6444,14 @@ bool AArch64AsmParser::parseDirectiveArch(SMLoc L) {
     return true;
 
   // Get the architecture and extension features.
-  std::vector<StringRef> AArch64Features;
+  SmallVector<StringRef, 32> AArch64Features;
   AArch64Features.push_back(AArch64::StrTab[ArchInfo->ArchFeature]);
   AArch64::getExtensionFeatures(ArchInfo->DefaultExts, AArch64Features);
 
   MCSubtargetInfo &STI = copySTI();
-  std::vector<std::string> ArchFeatures(AArch64Features.begin(), AArch64Features.end());
-  STI.setDefaultFeatures("generic", /*TuneCPU*/ "generic",
-                         join(ArchFeatures.begin(), ArchFeatures.end(), ","));
+  STI.setDefaultFeatures(
+      "generic", /*TuneCPU*/ "generic",
+      join(AArch64Features.begin(), AArch64Features.end(), ","));
 
   SmallVector<StringRef, 4> RequestedExtensions;
   if (!ExtensionString.empty())

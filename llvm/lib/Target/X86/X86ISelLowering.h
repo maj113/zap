@@ -745,7 +745,7 @@ namespace llvm {
     const X86Subtarget &Subtarget;
 
     /// A list of legal FP immediates.
-    std::vector<APFloat> LegalFPImmediates;
+    SmallVector<APFloat, 0> LegalFPImmediates;
 
     /// Indicate that this x86 target can instruction
     /// select the specified FP immediate natively.

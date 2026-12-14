@@ -33,6 +33,7 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/EquivalenceClasses.h"
 #include "llvm/ADT/SmallPtrSet.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstr.h"
@@ -40,6 +41,7 @@
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/RegisterClassInfo.h"
 #include "llvm/InitializePasses.h"
+#include "llvm/Support/StableArray.h"
 #include "llvm/Support/raw_ostream.h"
 using namespace llvm;
 
@@ -92,7 +94,7 @@ class Chain;
 
 class AArch64A57FPLoadBalancingImpl {
 public:
-  explicit AArch64A57FPLoadBalancingImpl(RegisterClassInfo *RCI) : RCI(RCI) {}
+  explicit AArch64A57FPLoadBalancingImpl(RegisterClassInfo *RCI);
 
   bool run(MachineFunction &MF);
 
@@ -100,19 +102,20 @@ private:
   MachineRegisterInfo *MRI;
   const TargetRegisterInfo *TRI;
   RegisterClassInfo *RCI = nullptr;
+  /// The chains of the basic block being balanced, at fixed addresses.
+  StableArray<Chain> AllChains;
 
   bool runOnBasicBlock(MachineBasicBlock &MBB);
-  bool colorChainSet(std::vector<Chain *> GV, MachineBasicBlock &MBB,
+  bool colorChainSet(SmallVector<Chain *, 0> GV, MachineBasicBlock &MBB,
                      int &Balance);
   bool colorChain(Chain *G, Color C, MachineBasicBlock &MBB);
   int scavengeRegister(Chain *G, Color C, MachineBasicBlock &MBB);
   void scanInstruction(MachineInstr *MI, unsigned Idx,
-                       DenseMap<unsigned, Chain *> &Active,
-                       std::vector<std::unique_ptr<Chain>> &AllChains);
+                       DenseMap<unsigned, Chain *> &Active);
   void maybeKillChain(MachineInstr &MI, MachineOperand &MO, unsigned Idx,
                       DenseMap<unsigned, Chain *> &RegChains);
   Color getColor(unsigned Register);
-  Chain *getAndEraseNext(Color PreferredColor, std::vector<Chain *> &L);
+  Chain *getAndEraseNext(Color PreferredColor, SmallVectorImpl<Chain *> &L);
 };
 
 class AArch64A57FPLoadBalancingLegacy : public MachineFunctionPass {
@@ -270,6 +273,10 @@ public:
 
 } // end anonymous namespace
 
+AArch64A57FPLoadBalancingImpl::AArch64A57FPLoadBalancingImpl(
+    RegisterClassInfo *RCI)
+    : RCI(RCI), AllChains(1u << 20) {}
+
 //===----------------------------------------------------------------------===//
 
 bool AArch64A57FPLoadBalancingImpl::run(MachineFunction &MF) {
@@ -307,10 +314,10 @@ bool AArch64A57FPLoadBalancingImpl::runOnBasicBlock(MachineBasicBlock &MBB) {
   // been killed yet. This is keyed by register - all chains can only have one
   // "link" register between each inst in the chain.
   DenseMap<unsigned, Chain *> ActiveChains;
-  std::vector<std::unique_ptr<Chain>> AllChains;
+  AllChains.clear();
   unsigned Idx = 0;
   for (auto &MI : MBB)
-    scanInstruction(&MI, Idx++, ActiveChains, AllChains);
+    scanInstruction(&MI, Idx++, ActiveChains);
 
   // Group the chains into disjoint sets based on their liveness range. This is
   // a poor-man's version of graph coloring. Ideally we'd create an interference
@@ -320,33 +327,33 @@ bool AArch64A57FPLoadBalancingImpl::runOnBasicBlock(MachineBasicBlock &MBB) {
   //       range of chains is quite small and they are clustered between loads
   //       and stores.
   EquivalenceClasses<Chain*> EC;
-  for (auto &I : AllChains)
-    EC.insert(I.get());
+  for (Chain &I : AllChains)
+    EC.insert(&I);
 
-  for (auto &I : AllChains)
-    for (auto &J : AllChains)
-      if (I != J && I->rangeOverlapsWith(*J))
-        EC.unionSets(I.get(), J.get());
+  for (Chain &I : AllChains)
+    for (Chain &J : AllChains)
+      if (&I != &J && I.rangeOverlapsWith(J))
+        EC.unionSets(&I, &J);
 
   // Now we assume that every member of an equivalence class interferes
   // with every other member of that class, and with no members of other classes.
 
   // Convert the EquivalenceClasses to a simpler set of sets.
-  std::vector<std::vector<Chain*> > V;
+  SmallVector<SmallVector<Chain *, 0>, 0> V;
   for (const auto &E : EC) {
     if (!E->isLeader())
       continue;
-    std::vector<Chain *> Cs(EC.member_begin(*E), EC.member_end());
+    SmallVector<Chain *, 0> Cs(EC.member_begin(*E), EC.member_end());
     if (Cs.empty()) continue;
     V.push_back(std::move(Cs));
   }
 
   // Now we have a set of sets, order them by start address so
   // we can iterate over them sequentially.
-  llvm::sort(V,
-             [](const std::vector<Chain *> &A, const std::vector<Chain *> &B) {
-               return A.front()->startsBefore(B.front());
-             });
+  llvm::sort(V, [](const SmallVector<Chain *, 0> &A,
+                   const SmallVector<Chain *, 0> &B) {
+    return A.front()->startsBefore(B.front());
+  });
 
   // As we only have two colors, we can track the global (BB-level) balance of
   // odds versus evens. We aim to keep this near zero to keep both execution
@@ -367,8 +374,9 @@ bool AArch64A57FPLoadBalancingImpl::runOnBasicBlock(MachineBasicBlock &MBB) {
   return Changed;
 }
 
-Chain *AArch64A57FPLoadBalancingImpl::getAndEraseNext(Color PreferredColor,
-                                                      std::vector<Chain *> &L) {
+Chain *
+AArch64A57FPLoadBalancingImpl::getAndEraseNext(Color PreferredColor,
+                                               SmallVectorImpl<Chain *> &L) {
   if (L.empty())
     return nullptr;
 
@@ -403,7 +411,7 @@ Chain *AArch64A57FPLoadBalancingImpl::getAndEraseNext(Color PreferredColor,
   return Ch;
 }
 
-bool AArch64A57FPLoadBalancingImpl::colorChainSet(std::vector<Chain *> GV,
+bool AArch64A57FPLoadBalancingImpl::colorChainSet(SmallVector<Chain *, 0> GV,
                                                   MachineBasicBlock &MBB,
                                                   int &Parity) {
   bool Changed = false;
@@ -553,8 +561,7 @@ bool AArch64A57FPLoadBalancingImpl::colorChain(Chain *G, Color C,
 }
 
 void AArch64A57FPLoadBalancingImpl::scanInstruction(
-    MachineInstr *MI, unsigned Idx, DenseMap<unsigned, Chain *> &ActiveChains,
-    std::vector<std::unique_ptr<Chain>> &AllChains) {
+    MachineInstr *MI, unsigned Idx, DenseMap<unsigned, Chain *> &ActiveChains) {
   // Inspect "MI", updating ActiveChains and AllChains.
 
   if (isMul(MI)) {
@@ -568,9 +575,7 @@ void AArch64A57FPLoadBalancingImpl::scanInstruction(
     // unit.
     Register DestReg = MI->getOperand(0).getReg();
 
-    auto G = std::make_unique<Chain>(MI, Idx, getColor(DestReg));
-    ActiveChains[DestReg] = G.get();
-    AllChains.push_back(std::move(G));
+    ActiveChains[DestReg] = &AllChains.emplace_back(MI, Idx, getColor(DestReg));
 
   } else if (isMla(MI)) {
 
@@ -605,9 +610,7 @@ void AArch64A57FPLoadBalancingImpl::scanInstruction(
       maybeKillChain(*MI, MI->getOperand(3), Idx, ActiveChains);
     }
 
-    auto G = std::make_unique<Chain>(MI, Idx, getColor(DestReg));
-    ActiveChains[DestReg] = G.get();
-    AllChains.push_back(std::move(G));
+    ActiveChains[DestReg] = &AllChains.emplace_back(MI, Idx, getColor(DestReg));
 
   } else {
 
