@@ -1496,7 +1496,6 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
   Opts.Trigraphs =
       Args.hasFlag(OPT_ftrigraphs, OPT_fno_trigraphs, Opts.Trigraphs);
 
-  Opts.ZOSExt = Args.hasFlag(OPT_fzos_extensions, OPT_fno_zos_extensions, false);
 
   Opts.Blocks = Args.hasArg(OPT_fblocks);
 
