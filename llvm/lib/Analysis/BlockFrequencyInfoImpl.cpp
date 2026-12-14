@@ -252,6 +252,7 @@ void BlockFrequencyInfoImplBase::clear() {
   IsIrrLoopHeader.clear();
   std::vector<WorkingData>().swap(Working);
   Loops.clear();
+  LoopAlloc.DestroyAll();
   TopContainsIrreducible = false;
 }
 
@@ -546,7 +547,7 @@ template <> struct GraphTraits<IrreducibleGraph> {
 static void
 createIrreducibleLoop(BlockFrequencyInfoImplBase &BFI,
                       const IrreducibleGraph &G, LoopData *OuterLoop,
-                      std::list<LoopData>::iterator Insert,
+                      BlockFrequencyInfoImplBase::LoopList::iterator Insert,
                       ArrayRef<const IrreducibleGraph::IrrNode *> SCC,
                       const BitVector &IsEntry, const BitVector &Extra) {
   // One representative, not a header set: solving the SCC makes the entries'
@@ -564,7 +565,9 @@ createIrreducibleLoop(BlockFrequencyInfoImplBase &BFI,
   }
   llvm::sort(Members);
 
-  auto Loop = BFI.Loops.emplace(Insert, OuterLoop, std::move(Members));
+  LoopData *NewLoop =
+      new (BFI.LoopAlloc.Allocate()) LoopData(OuterLoop, std::move(Members));
+  auto Loop = BFI.Loops.insert(Insert, *NewLoop);
 
   // Update loop hierarchy.
   for (const auto &N : Loop->Nodes)
@@ -574,10 +577,10 @@ createIrreducibleLoop(BlockFrequencyInfoImplBase &BFI,
       BFI.Working[N.Index].Loop = &*Loop;
 }
 
-iterator_range<std::list<LoopData>::iterator>
+iterator_range<BlockFrequencyInfoImplBase::LoopList::iterator>
 BlockFrequencyInfoImplBase::analyzeIrreducible(
     const IrreducibleGraph &G, LoopData *OuterLoop,
-    std::list<LoopData>::iterator Insert) {
+    LoopList::iterator Insert) {
   assert((OuterLoop == nullptr) == (Insert == Loops.begin()));
   auto Prev = OuterLoop ? std::prev(Insert) : Loops.end();
 

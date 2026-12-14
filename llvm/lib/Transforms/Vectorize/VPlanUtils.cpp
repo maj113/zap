@@ -1361,7 +1361,7 @@ vputils::computeExecutionFrequencies(ArrayRef<VPBasicBlock *> Blocks) {
   // the middle block or to an exit block, exit to a node outside the loop.
   BFIBase BFI;
   BFIBase::BlockNode Header(0), Outside(Blocks.size());
-  BFIBase::LoopData &Loop = BFI.Loops.emplace_back(nullptr, Header);
+  BFIBase::LoopData &Loop = BFI.addLoop(nullptr, Header);
   DenseMap<const VPBlockBase *, BFIBase::BlockNode> Nodes;
   for (auto [Idx, VPBB] : enumerate(Blocks)) {
     Nodes[VPBB] = BFIBase::BlockNode(Idx);
