@@ -1270,10 +1270,6 @@ class ParameterPackValidatorCCC final : public CorrectionCandidateCallback {
     NamedDecl *ND = candidate.getCorrectionDecl();
     return ND && ND->isParameterPack();
   }
-
-  std::unique_ptr<CorrectionCandidateCallback> clone() override {
-    return std::make_unique<ParameterPackValidatorCCC>(*this);
-  }
 };
 
 }

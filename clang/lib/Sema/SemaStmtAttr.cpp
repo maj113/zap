@@ -68,7 +68,7 @@ static Attr *handleSuppressAttr(Sema &S, Stmt *St, const ParsedAttr &A,
     return nullptr;
   }
 
-  std::vector<StringRef> DiagnosticIdentifiers;
+  SmallVector<StringRef, 4> DiagnosticIdentifiers;
   for (unsigned I = 0, E = A.getNumArgs(); I != E; ++I) {
     StringRef RuleName;
 
@@ -204,7 +204,7 @@ static Attr *handleLoopHintAttr(Sema &S, Stmt *St, const ParsedAttr &A,
 namespace {
 class CallExprFinder : public ConstEvaluatedExprVisitor<CallExprFinder> {
   bool FoundAsmStmt = false;
-  std::vector<const CallExpr *> CallExprs;
+  SmallVector<const CallExpr *, 4> CallExprs;
 
 public:
   typedef ConstEvaluatedExprVisitor<CallExprFinder> Inherited;
@@ -212,7 +212,7 @@ public:
   CallExprFinder(Sema &S, const Stmt *St) : Inherited(S.Context) { Visit(St); }
 
   bool foundCallExpr() { return !CallExprs.empty(); }
-  const std::vector<const CallExpr *> &getCallExprs() { return CallExprs; }
+  ArrayRef<const CallExpr *> getCallExprs() { return CallExprs; }
 
   bool foundAsmStmt() { return FoundAsmStmt; }
 

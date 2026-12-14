@@ -44,9 +44,6 @@ private:
   SmallVector<llvm::IntrusiveRefCntPtr<ExternalSemaSource>, 2> Sources;
 
 public:
-  /// Constructs an empty multiplexing external sema source.
-  MultiplexExternalSemaSource();
-
   /// Constructs a new multiplexing external sema source and appends the
   /// given element to it.
   ///
@@ -346,8 +343,7 @@ public:
                              int LookupKind, Scope *S, CXXScopeSpec *SS,
                              CorrectionCandidateCallback &CCC,
                              DeclContext *MemberContext,
-                             bool EnteringContext,
-                             const ObjCObjectPointerType *OPT) override;
+                             bool EnteringContext) override;
 
   /// Produces a diagnostic note if one of the attached sources
   /// contains a complete definition for \p T. Queries the sources in list

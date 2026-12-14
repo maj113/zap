@@ -251,7 +251,6 @@ class ASTContext : public RefCountedBase<ASTContext> {
   mutable llvm::ContextualFoldingSet<ConstantArrayType, ASTContext &>
       ConstantArrayTypes;
   mutable llvm::FoldingSet<IncompleteArrayType> IncompleteArrayTypes;
-  mutable std::vector<VariableArrayType*> VariableArrayTypes;
   mutable llvm::ContextualFoldingSet<DependentSizedArrayType, ASTContext &>
       DependentSizedArrayTypes;
   mutable llvm::ContextualFoldingSet<DependentSizedExtVectorType, ASTContext &>
@@ -965,12 +964,13 @@ public:
 
   /// Attempts to merge two types that may be OverflowBehaviorTypes.
   ///
-  /// \returns A QualType if the types were handled, std::nullopt otherwise.
-  /// A null QualType indicates an incompatible merge.
-  std::optional<QualType>
-  tryMergeOverflowBehaviorTypes(QualType LHS, QualType RHS, bool OfBlockPointer,
-                                bool Unqualified, bool BlockReturnType,
-                                bool IsConditionalOperator);
+  /// \returns true and sets \p Merged if the types were handled. A null
+  /// \p Merged indicates an incompatible merge.
+  bool tryMergeOverflowBehaviorTypes(QualType LHS, QualType RHS,
+                                     bool OfBlockPointer, bool Unqualified,
+                                     bool BlockReturnType,
+                                     bool IsConditionalOperator,
+                                     QualType &Merged);
 
   /// Return parsed documentation comment attached to a given declaration.
   /// Returns nullptr if no comment is attached. Does not look at any
@@ -3478,10 +3478,10 @@ public:
   bool useAbbreviatedThunkName(GlobalDecl VirtualMethodDecl,
                                StringRef MangledName);
 
-  /// Returns a list of PFP fields for the given type, including subfields in
-  /// bases or other fields, except for fields contained within fields of union
-  /// type.
-  std::vector<PFPField> findPFPFields(QualType Ty) const;
+  /// Appends the PFP fields of the given type to \p Fields, including subfields
+  /// in bases or other fields, except for fields contained within fields of
+  /// union type.
+  void findPFPFields(QualType Ty, SmallVectorImpl<PFPField> &Fields) const;
 
   bool hasPFPFields(QualType Ty) const;
   static bool isPFPField(const FieldDecl *Field);

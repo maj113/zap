@@ -167,23 +167,6 @@ static FunctionEffectKindSet getBuiltinFunctionEffects(unsigned BuiltinID) {
   case Builtin::ID::BI_longjmp:
   case Builtin::ID::BIsiglongjmp:
   case Builtin::ID::BI__builtin_longjmp:
-  case Builtin::ID::BIobjc_exception_throw:
-
-  // Objective-C runtime.
-  case Builtin::ID::BIobjc_msgSend:
-  case Builtin::ID::BIobjc_msgSend_fpret:
-  case Builtin::ID::BIobjc_msgSend_fp2ret:
-  case Builtin::ID::BIobjc_msgSend_stret:
-  case Builtin::ID::BIobjc_msgSendSuper:
-  case Builtin::ID::BIobjc_getClass:
-  case Builtin::ID::BIobjc_getMetaClass:
-  case Builtin::ID::BIobjc_enumerationMutation:
-  case Builtin::ID::BIobjc_assign_ivar:
-  case Builtin::ID::BIobjc_assign_global:
-  case Builtin::ID::BIobjc_sync_enter:
-  case Builtin::ID::BIobjc_sync_exit:
-  case Builtin::ID::BINSLog:
-  case Builtin::ID::BINSLogv:
 
   // stdio.h
   case Builtin::ID::BIfread:

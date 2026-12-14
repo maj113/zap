@@ -2245,31 +2245,31 @@ class AsmConstraintsInfo {
   std::string InOutConstraints;
 
   // Keep track of out constraints for tied input operand.
-  std::vector<std::string> OutputConstraints;
+  SmallVector<std::string, 4> OutputConstraints;
 
   // Keep track of argument types.
-  std::vector<llvm::Value *> Args;
-  std::vector<llvm::Type *> ArgTypes;
-  std::vector<llvm::Type *> ArgElemTypes;
+  SmallVector<llvm::Value *, 8> Args;
+  SmallVector<llvm::Type *, 8> ArgTypes;
+  SmallVector<llvm::Type *, 8> ArgElemTypes;
 
   // Keep track of result register constraints.
-  std::vector<LValue> ResultRegDests;
-  std::vector<QualType> ResultRegQualTys;
-  std::vector<llvm::Type *> ResultRegTypes;
-  std::vector<llvm::Type *> ResultTruncRegTypes;
+  SmallVector<LValue, 4> ResultRegDests;
+  SmallVector<QualType, 4> ResultRegQualTys;
+  SmallVector<llvm::Type *, 4> ResultRegTypes;
+  SmallVector<llvm::Type *, 4> ResultTruncRegTypes;
 
   llvm::BitVector ResultTypeRequiresCast;
 
   // Keep track of in/out constraints.
-  std::vector<llvm::Value *> InOutArgs;
-  std::vector<llvm::Type *> InOutArgTypes;
-  std::vector<llvm::Type *> InOutArgElemTypes;
+  SmallVector<llvm::Value *, 4> InOutArgs;
+  SmallVector<llvm::Type *, 4> InOutArgTypes;
+  SmallVector<llvm::Type *, 4> InOutArgElemTypes;
 
   // Destination blocks for 'asm gotos'.
   llvm::BasicBlock *DefaultDest = nullptr;
   SmallVector<llvm::BasicBlock *, 3> IndirectDests;
 
-  std::vector<std::optional<std::pair<unsigned, unsigned>>> ResultBounds;
+  SmallVector<std::optional<std::pair<unsigned, unsigned>>, 4> ResultBounds;
 
   // An inline asm can be marked readonly if it meets the following
   // conditions:
@@ -2291,7 +2291,7 @@ class AsmConstraintsInfo {
   bool HandleClobbers();
   void UpdateAsmCallInst(llvm::CallBase &Result, bool HasSideEffect,
                          bool HasUnwindClobber, bool NoMerge, bool NoConvergent,
-                         std::vector<llvm::Value *> &RegResults);
+                         SmallVectorImpl<llvm::Value *> &RegResults);
   void EmitAsmStores(const llvm::ArrayRef<llvm::Value *> RegResults);
 
   ASTContext &getContext() { return CGF.getContext(); }
@@ -2373,7 +2373,7 @@ void AsmConstraintsInfo::EmitAsmStmt() {
   llvm::InlineAsm *IA = llvm::InlineAsm::get(
       FTy, AsmString, Constraints, HasSideEffect,
       /* IsAlignStack */ false, AsmDialect, HasUnwindClobber);
-  std::vector<llvm::Value *> RegResults;
+  SmallVector<llvm::Value *, 4> RegResults;
   llvm::CallBrInst *CBR;
   llvm::DenseMap<llvm::BasicBlock *, SmallVector<llvm::Value *, 4>>
       CBRRegResults;
@@ -2630,9 +2630,8 @@ void AsmConstraintsInfo::HandleOutputConstraints() {
   }
 }
 
-/// Special handling for Microsoft-style inline assembly blocks. This ensures
-/// that return registers (like EAX:EDX) are correctly mapped to the function's
-/// return value slot when necessary.
+/// Microsoft-style inline assembly blocks in a function returning in registers
+/// mark the function, so its return value is left to the block.
 void AsmConstraintsInfo::HandleMSStyleAsmBlob() {
   if (!isa<MSAsmStmt>(&S))
     return;
@@ -2641,12 +2640,6 @@ void AsmConstraintsInfo::HandleMSStyleAsmBlob() {
   if (!RetAI.isDirect() && !RetAI.isExtend())
     return;
 
-  // Make a fake lvalue for the return value slot.
-  LValue ReturnSlot =
-      CGF.MakeAddrLValueWithoutTBAA(CGF.ReturnValue, CGF.FnRetTy);
-  CGM.getTargetCodeGenInfo().addReturnRegisterOutputs(
-      CGF, ReturnSlot, Constraints, ResultRegTypes, ResultTruncRegTypes,
-      ResultRegDests, AsmString, S.getNumOutputs());
   CGF.SawAsmBlock = true;
 }
 
@@ -2820,7 +2813,8 @@ bool AsmConstraintsInfo::HandleClobbers() {
 
 void AsmConstraintsInfo::UpdateAsmCallInst(
     llvm::CallBase &Result, bool HasSideEffect, bool HasUnwindClobber,
-    bool NoMerge, bool NoConvergent, std::vector<llvm::Value *> &RegResults) {
+    bool NoMerge, bool NoConvergent,
+    SmallVectorImpl<llvm::Value *> &RegResults) {
   if (!HasUnwindClobber)
     Result.addFnAttr(llvm::Attribute::NoUnwind);
 

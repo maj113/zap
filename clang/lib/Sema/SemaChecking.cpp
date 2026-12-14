@@ -4155,8 +4155,6 @@ bool Sema::getFormatStringInfo(const Decl *D, unsigned FormatIdx,
     IsVariadic = cast<FunctionProtoType>(FnTy)->isVariadic();
   else if (const auto *BD = dyn_cast<BlockDecl>(D))
     IsVariadic = BD->isVariadic();
-  else if (const auto *OMD = dyn_cast<ObjCMethodDecl>(D))
-    IsVariadic = OMD->isVariadic();
 
   return getFormatStringInfo(FormatIdx, FirstArg, HasImplicitThisParam,
                              IsVariadic, FSI);
@@ -4272,14 +4270,9 @@ static void CheckNonNullArguments(Sema &S,
     }
   }
 
-  if (FDecl && (isa<FunctionDecl>(FDecl) || isa<ObjCMethodDecl>(FDecl))) {
-    // Handle the nonnull attribute on the parameters of the
-    // function/method.
-    ArrayRef<ParmVarDecl*> parms;
-    if (const FunctionDecl *FD = dyn_cast<FunctionDecl>(FDecl))
-      parms = FD->parameters();
-    else
-      parms = cast<ObjCMethodDecl>(FDecl)->parameters();
+  if (const auto *FD = dyn_cast_if_present<FunctionDecl>(FDecl)) {
+    // Handle the nonnull attribute on the parameters of the function.
+    ArrayRef<ParmVarDecl *> parms = FD->parameters();
 
     unsigned ParamIndex = 0;
     for (ArrayRef<ParmVarDecl*>::iterator I = parms.begin(), E = parms.end();
@@ -4461,8 +4454,6 @@ void Sema::checkCall(NamedDecl *FDecl, const FunctionProtoType *Proto,
     unsigned NumParams = Proto ? Proto->getNumParams()
                          : isa_and_nonnull<FunctionDecl>(FDecl)
                              ? cast<FunctionDecl>(FDecl)->getNumParams()
-                         : isa_and_nonnull<ObjCMethodDecl>(FDecl)
-                             ? cast<ObjCMethodDecl>(FDecl)->param_size()
                              : 0;
 
     for (unsigned ArgIdx = NumParams; ArgIdx < Args.size(); ++ArgIdx) {
@@ -5886,17 +5877,11 @@ ExprResult Sema::BuiltinNontemporalOverloaded(ExprResult TheCallResult) {
   return TheCallResult;
 }
 
-/// CheckObjCString - Checks that the format string argument to the os_log()
-/// and os_trace() functions is correct, and converts it to const char *.
+/// Checks that the format string argument to the os_log() and os_trace()
+/// functions is correct, and converts it to const char *.
 ExprResult Sema::CheckOSLogFormatStringArg(Expr *Arg) {
   Arg = Arg->IgnoreParenCasts();
   auto *Literal = dyn_cast<StringLiteral>(Arg);
-  if (!Literal) {
-    if (auto *ObjcLiteral = dyn_cast<ObjCStringLiteral>(Arg)) {
-      Literal = ObjcLiteral->getString();
-    }
-  }
-
   if (!Literal || (!Literal->isOrdinary() && !Literal->isUTF8())) {
     return ExprError(
         Diag(Arg->getBeginLoc(), diag::err_os_log_format_not_string_constant)
@@ -5961,10 +5946,6 @@ static bool checkVAStartIsInVariadicFunction(Sema &S, Expr *Fn,
   } else if (auto *FD = dyn_cast<FunctionDecl>(Caller)) {
     IsVariadic = FD->isVariadic();
     Params = FD->parameters();
-  } else if (auto *MD = dyn_cast<ObjCMethodDecl>(Caller)) {
-    IsVariadic = MD->isVariadic();
-    // FIXME: This isn't correct for methods (results in bogus warning).
-    Params = MD->parameters();
   } else if (isa<CapturedDecl>(Caller)) {
     // We don't support va_start in a CapturedDecl.
     S.Diag(Fn->getBeginLoc(), diag::err_va_start_captured_stmt);
@@ -7146,10 +7127,6 @@ tryAgain:
       } else if (const PointerType *PT = T->getAs<PointerType>()) {
         isConstant = T.isConstant(S.Context) &&
                      PT->getPointeeType().isConstant(S.Context);
-      } else if (T->isObjCObjectPointerType()) {
-        // In ObjC, there is usually no "const ObjectPointer" type,
-        // so don't check if the pointee type is constant.
-        isConstant = T.isConstant(S.Context);
       }
 
       if (isConstant) {
@@ -7326,43 +7303,8 @@ tryAgain:
                                    IgnoreStringsWithoutSpecifiers);
     return SLCT_NotALiteral;
   }
-  case Stmt::ObjCMessageExprClass: {
-    const auto *ME = cast<ObjCMessageExpr>(E);
-    if (const auto *MD = ME->getMethodDecl()) {
-      if (const auto *FA = MD->getAttr<FormatArgAttr>()) {
-        // As a special case heuristic, if we're using the method -[NSBundle
-        // localizedStringForKey:value:table:], ignore any key strings that lack
-        // format specifiers. The idea is that if the key doesn't have any
-        // format specifiers then its probably just a key to map to the
-        // localized strings. If it does have format specifiers though, then its
-        // likely that the text of the key is the format string in the
-        // programmer's language, and should be checked.
-        const ObjCInterfaceDecl *IFace;
-        if (MD->isInstanceMethod() && (IFace = MD->getClassInterface()) &&
-            IFace->getIdentifier()->isStr("NSBundle") &&
-            MD->getSelector().isKeywordSelector(
-                {"localizedStringForKey", "value", "table"})) {
-          IgnoreStringsWithoutSpecifiers = true;
-        }
-
-        const Expr *Arg = ME->getArg(FA->getFormatIdx().getASTIndex());
-        return checkFormatStringExpr(
-            S, ReferenceFormatString, Arg, Args, APK, format_idx, firstDataArg,
-            Type, CallType, InFunctionCall, CheckedVarArgs, UncoveredArg,
-            Offset, CallerFormatParamIdx, IgnoreStringsWithoutSpecifiers);
-      }
-    }
-
-    return SLCT_NotALiteral;
-  }
-  case Stmt::ObjCStringLiteralClass:
   case Stmt::StringLiteralClass: {
-    const StringLiteral *StrE = nullptr;
-
-    if (const ObjCStringLiteral *ObjCFExpr = dyn_cast<ObjCStringLiteral>(E))
-      StrE = ObjCFExpr->getString();
-    else
-      StrE = cast<StringLiteral>(E);
+    const StringLiteral *StrE = cast<StringLiteral>(E);
 
     if (StrE) {
       if (Offset.isNegative() || Offset > StrE->getLength()) {
@@ -7538,7 +7480,7 @@ static bool CheckMissingFormatAttribute(
     return false;
 
   DeclContext *DC = S->CurContext->getEnclosingNonExpansionStatementContext();
-  if (!isa<ObjCMethodDecl>(DC) && !isa<FunctionDecl>(DC) && !isa<BlockDecl>(DC))
+  if (!isa<FunctionDecl>(DC) && !isa<BlockDecl>(DC))
     return false;
   Decl *Caller = cast<Decl>(DC)->getCanonicalDecl();
 
@@ -7619,12 +7561,7 @@ static bool CheckMissingFormatAttribute(
 
     SourceLocation SL;
     llvm::raw_string_ostream IS(Fixit);
-    // The attribute goes at the start of the declaration in C/C++ functions
-    // and methods, but after the declaration for Objective-C methods.
-    if (isa<ObjCMethodDecl>(Caller)) {
-      IS << ' ';
-      SL = Caller->getEndLoc();
-    }
+    // The attribute goes at the start of the declaration.
     const LangOptions &LO = S->getLangOpts();
     if (LO.C23 || LO.CPlusPlus11)
       IS << "[[gnu::" << Attr << "]]";
@@ -7632,10 +7569,8 @@ static bool CheckMissingFormatAttribute(
       IS << "__attribute__((" << Attr << "))";
     else
       break;
-    if (!isa<ObjCMethodDecl>(Caller)) {
-      IS << ' ';
-      SL = Caller->getBeginLoc();
-    }
+    IS << ' ';
+    SL = Caller->getBeginLoc();
     IS.flush();
 
     DB << FixItHint::CreateInsertion(SL, Fixit);
@@ -7686,10 +7621,6 @@ bool Sema::CheckFormatArguments(ArrayRef<const Expr *> Args,
   // the compiler and thereby (2) can practically remove the source of
   // many format string exploits.
 
-  // Format string can be either ObjC string (e.g. @"%d") or
-  // C string (e.g. "%d")
-  // ObjC string uses the same format specifiers as C string, so we can use
-  // the same format string checking logic for both ObjC and C strings.
   UncoveredArgHandler UncoveredArg;
   std::optional<unsigned> CallerParamIdx;
   StringLiteralCheckType CT = checkFormatStringExpr(
@@ -8030,13 +7961,11 @@ void CheckFormatHandler::HandleZeroPosition(const char *startPos,
 }
 
 void CheckFormatHandler::HandleNullChar(const char *nullCharacter) {
-  if (!isa<ObjCStringLiteral>(OrigFormatExpr)) {
-    // The presence of a null character is likely an error.
-    EmitFormatDiagnostic(
-        S.PDiag(diag::warn_printf_format_string_contains_null_char),
-        getLocationOfByte(nullCharacter), /*IsStringLocation*/ true,
-        getFormatStringRange());
-  }
+  // The presence of a null character is likely an error.
+  EmitFormatDiagnostic(
+      S.PDiag(diag::warn_printf_format_string_contains_null_char),
+      getLocationOfByte(nullCharacter), /*IsStringLocation*/ true,
+      getFormatStringRange());
 }
 
 // Note that this may return NULL if there was an error parsing or building
@@ -9205,17 +9134,6 @@ bool CheckPrintfHandler::checkFormatExpr(
     return true;
   }
 
-  // Diagnose attempts to use '%P' with ObjC object types, which will result in
-  // dumping raw class data (like is-a pointer), not actual data.
-  if (FS.getConversionSpecifier().getKind() == ConversionSpecifier::PArg &&
-      ExprTy->isObjCObjectPointerType()) {
-    const CharSourceRange &CSR =
-        getSpecifierRange(StartSpecifier, SpecifierLen);
-    EmitFormatDiagnostic(S.PDiag(diag::warn_format_P_with_objc_pointer),
-                         E->getExprLoc(), false, CSR);
-    return true;
-  }
-
   if (CheckUnsupportedType(AT, E, StartSpecifier, SpecifierLen))
     return true;
 
@@ -9542,13 +9460,6 @@ bool CheckPrintfHandler::checkFormatExpr(
     case VarArgKind::Invalid:
       if (CallType == VariadicCallType::DoesNotApply)
         EmitTypeMismatch = true;
-      else if (ExprTy->isObjCObjectType())
-        EmitFormatDiagnostic(
-            S.PDiag(diag::err_cannot_pass_objc_interface_to_vararg_format)
-                << S.getLangOpts().CPlusPlus11 << ExprTy << CallType
-                << AT.getRepresentativeTypeName(S.Context) << CSR
-                << E->getSourceRange(),
-            E->getBeginLoc(), /*IsStringLocation*/ false, CSR);
       else
         // FIXME: If this is an initializer list, suggest removing the braces
         // or inserting a cast to the target type.
@@ -11304,15 +11215,14 @@ void Sema::CheckFreeArguments(const CallExpr *E) {
 void
 Sema::CheckReturnValExpr(Expr *RetValExp, QualType lhsType,
                          SourceLocation ReturnLoc,
-                         bool isObjCMethod,
                          const AttrVec *Attrs,
                          const FunctionDecl *FD) {
   // Check if the return value is null but should not be.
   if (((Attrs && hasSpecificAttr<ReturnsNonNullAttr>(*Attrs)) ||
-       (!isObjCMethod && isNonNullType(lhsType))) &&
+       isNonNullType(lhsType)) &&
       CheckNonNullExpr(*this, RetValExp))
     Diag(ReturnLoc, diag::warn_null_ret)
-      << (isObjCMethod ? 1 : 0) << RetValExp->getSourceRange();
+        << /*function*/ 0 << RetValExp->getSourceRange();
 
   // C++11 [basic.stc.dynamic.allocation]p4:
   //   If an allocation function declared with a non-throwing
@@ -12298,9 +12208,6 @@ static bool CheckTautologicalComparison(Sema &S, BinaryOperator *E,
   llvm::raw_svector_ostream OS(PrettySourceValue);
   if (ED) {
     OS << '\'' << *ED << "' (" << Value << ")";
-  } else if (auto *BL = dyn_cast<ObjCBoolLiteralExpr>(
-               Constant->IgnoreParenImpCasts())) {
-    OS << (BL->getValue() ? "YES" : "NO");
   } else {
     OS << Value;
   }
@@ -13080,13 +12987,6 @@ void Sema::CheckImplicitConversion(Expr *E, QualType T, SourceLocation CC,
       // prevented by a check in AnalyzeImplicitConversions().
       return DiagnoseImpCast(*this, E, T, CC,
                              diag::warn_impcast_string_literal_to_bool);
-    if (isa<ObjCStringLiteral>(E) || isa<ObjCArrayLiteral>(E) ||
-        isa<ObjCDictionaryLiteral>(E) || isa<ObjCBoxedExpr>(E)) {
-      // This covers the literal expressions that evaluate to Objective-C
-      // objects.
-      return DiagnoseImpCast(*this, E, T, CC,
-                             diag::warn_impcast_objective_c_literal_to_bool);
-    }
     if (Source->isPointerType() || Source->canDecayToPointerType()) {
       // Warn on pointer to bool conversion that is always true.
       DiagnoseAlwaysNonNullPointer(E, Expr::NPCK_NotNull, /*IsEqual*/ false,
@@ -14164,12 +14064,8 @@ void Sema::CheckForIntOverflow (const Expr *E) {
 
     if (const auto *InitList = dyn_cast<InitListExpr>(OriginalE))
       Exprs.append(InitList->inits().begin(), InitList->inits().end());
-    else if (isa<ObjCBoxedExpr>(OriginalE))
-      E->EvaluateForOverflow(Context);
     else if (const auto *Call = dyn_cast<CallExpr>(E))
       Exprs.append(Call->arg_begin(), Call->arg_end());
-    else if (const auto *Message = dyn_cast<ObjCMessageExpr>(E))
-      Exprs.append(Message->arg_begin(), Message->arg_end());
     else if (const auto *Construct = dyn_cast<CXXConstructExpr>(E))
       Exprs.append(Construct->arg_begin(), Construct->arg_end());
     else if (const auto *Temporary = dyn_cast<CXXBindTemporaryExpr>(E))
@@ -16549,11 +16445,11 @@ bool Sema::PrepareBuiltinElementwiseMathOneArgCall(
 
 bool Sema::BuiltinElementwiseMath(CallExpr *TheCall,
                                   EltwiseBuiltinArgTyRestriction ArgTyRestr) {
-  if (auto Res = BuiltinVectorMath(TheCall, ArgTyRestr); Res.has_value()) {
-    TheCall->setType(*Res);
-    return false;
-  }
-  return true;
+  QualType Res;
+  if (BuiltinVectorMath(TheCall, Res, ArgTyRestr))
+    return true;
+  TheCall->setType(Res);
+  return false;
 }
 
 static bool checkBuiltinVectorMathMixedEnums(Sema &S, Expr *LHS, Expr *RHS,
@@ -16617,22 +16513,21 @@ static bool checkBuiltinVectorMathArgTypes(Sema &SemaRef,
   return false;
 }
 
-std::optional<QualType>
-Sema::BuiltinVectorMath(CallExpr *TheCall,
-                        EltwiseBuiltinArgTyRestriction ArgTyRestr) {
+bool Sema::BuiltinVectorMath(CallExpr *TheCall, QualType &ResultTy,
+                             EltwiseBuiltinArgTyRestriction ArgTyRestr) {
   if (checkArgCount(TheCall, 2))
-    return std::nullopt;
+    return true;
 
   if (checkBuiltinVectorMathMixedEnums(
           *this, TheCall->getArg(0), TheCall->getArg(1), TheCall->getExprLoc()))
-    return std::nullopt;
+    return true;
 
   Expr *Args[2];
   for (int I = 0; I < 2; ++I) {
     ExprResult Converted =
         BuiltinVectorMathConversions(*this, TheCall->getArg(I));
     if (Converted.isInvalid())
-      return std::nullopt;
+      return true;
     Args[I] = Converted.get();
   }
 
@@ -16640,14 +16535,15 @@ Sema::BuiltinVectorMath(CallExpr *TheCall,
   QualType TyA = Args[0]->getType();
 
   if (checkMathBuiltinElementType(*this, LocA, TyA, ArgTyRestr, 1))
-    return std::nullopt;
+    return true;
 
   if (checkBuiltinVectorMathArgTypes(*this, Args))
-    return std::nullopt;
+    return true;
 
   TheCall->setArg(0, Args[0]);
   TheCall->setArg(1, Args[1]);
-  return TyA;
+  ResultTy = TyA;
+  return false;
 }
 
 bool Sema::BuiltinElementwiseTernaryMath(

@@ -1562,23 +1562,8 @@ bool Sema::BuiltinIsBaseOf(SourceLocation RhsTLoc, QualType LhsT,
 
   const RecordType *lhsRecord = LhsT->getAsCanonical<RecordType>();
   const RecordType *rhsRecord = RhsT->getAsCanonical<RecordType>();
-  if (!rhsRecord || !lhsRecord) {
-    const ObjCObjectType *LHSObjTy = LhsT->getAs<ObjCObjectType>();
-    const ObjCObjectType *RHSObjTy = RhsT->getAs<ObjCObjectType>();
-    if (!LHSObjTy || !RHSObjTy)
-      return false;
-
-    ObjCInterfaceDecl *BaseInterface = LHSObjTy->getInterface();
-    ObjCInterfaceDecl *DerivedInterface = RHSObjTy->getInterface();
-    if (!BaseInterface || !DerivedInterface)
-      return false;
-
-    if (RequireCompleteType(RhsTLoc, RhsT,
-                            diag::err_incomplete_type_used_in_type_trait_expr))
-      return false;
-
-    return BaseInterface->isSuperClassOf(DerivedInterface);
-  }
+  if (!rhsRecord || !lhsRecord)
+    return false;
 
   assert(Context.hasSameUnqualifiedType(LhsT, RhsT) ==
          (lhsRecord == rhsRecord));

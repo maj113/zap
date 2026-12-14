@@ -1029,9 +1029,7 @@ public:
 
   IdentifierInfo *getSuperIdentifier() const;
 
-  DeclContext *getCurLexicalContext() const {
-    return OriginalLexicalContext ? OriginalLexicalContext : CurContext;
-  }
+  DeclContext *getCurLexicalContext() const { return CurContext; }
 
   /// Check if the type is allowed to be used for the current target.
   void checkTypeSupport(QualType Ty, SourceLocation Loc,
@@ -1058,13 +1056,8 @@ public:
   /// lambdas are skipped when looking for an enclosing function.
   FunctionDecl *getCurFunctionDecl(bool AllowLambda = false) const;
 
-  /// getCurMethodDecl - If inside of a method body, this returns a pointer to
-  /// the method decl for the method being parsed.  If we're currently
-  /// in a 'block', this returns the containing context.
-  ObjCMethodDecl *getCurMethodDecl();
-
-  /// getCurFunctionOrMethodDecl - Return the Decl for the current ObjC method
-  /// or C function we're in, otherwise return null.  If we're currently
+  /// getCurFunctionOrMethodDecl - Return the Decl for the current
+  /// function we're in, otherwise return null.  If we're currently
   /// in a 'block', this returns the containing context.
   NamedDecl *getCurFunctionOrMethodDecl() const;
 
@@ -1768,8 +1761,9 @@ public:
   /// Sections used with #pragma alloc_text.
   llvm::StringMap<std::tuple<StringRef, SourceLocation>> FunctionToSectionMap;
 
-  /// VisContext - Manages the stack for \#pragma GCC visibility.
-  void *VisContext; // Really a "PragmaVisStack*"
+  /// The stack for \#pragma GCC visibility: a visibility type (or ~0U for a
+  /// namespace with a visibility attribute) and its location.
+  SmallVector<std::pair<unsigned, SourceLocation>, 0> VisStack;
 
   /// This an attribute introduced by \#pragma clang attribute.
   struct PragmaAttributeEntry {
@@ -2045,9 +2039,6 @@ public:
   /// AddPushedVisibilityAttribute - If '\#pragma GCC visibility' was used,
   /// add an appropriate visibility attribute.
   void AddPushedVisibilityAttribute(Decl *RD);
-
-  /// FreeVisContext - Deallocate and null out VisContext.
-  void FreeVisContext();
 
   /// ActOnPragmaVisibility - Called on well formed \#pragma GCC visibility... .
   void ActOnPragmaVisibility(const IdentifierInfo *VisType,
@@ -2443,11 +2434,11 @@ public:
     SignedIntOrFloatTy,
   };
 
-  /// \param FPOnly restricts the arguments to floating-point types.
-  std::optional<QualType>
-  BuiltinVectorMath(CallExpr *TheCall,
-                    EltwiseBuiltinArgTyRestriction ArgTyRestr =
-                        EltwiseBuiltinArgTyRestriction::None);
+  /// Checks a two-argument vector math builtin; on success sets \p ResultTy
+  /// and returns false.
+  bool BuiltinVectorMath(CallExpr *TheCall, QualType &ResultTy,
+                         EltwiseBuiltinArgTyRestriction ArgTyRestr =
+                             EltwiseBuiltinArgTyRestriction::None);
 
   void checkLifetimeCaptureBy(FunctionDecl *FDecl, bool IsMemberFunction,
                               const Expr *ThisArg, ArrayRef<const Expr *> Args);
@@ -2728,7 +2719,7 @@ private:
   void CheckFreeArguments(const CallExpr *E);
 
   void CheckReturnValExpr(Expr *RetValExp, QualType lhsType,
-                          SourceLocation ReturnLoc, bool isObjCMethod = false,
+                          SourceLocation ReturnLoc,
                           const AttrVec *Attrs = nullptr,
                           const FunctionDecl *FD = nullptr);
 
@@ -3238,10 +3229,6 @@ public:
 
   /// All the external declarations encoutered and used in the TU.
   SmallVector<DeclaratorDecl *, 4> ExternalDeclarations;
-
-  /// Generally null except when we temporarily switch decl contexts,
-  /// like in \see SemaObjC::ActOnObjCTemporaryExitContainerContext.
-  DeclContext *OriginalLexicalContext;
 
   DeclGroupPtrTy ConvertDeclToDeclGroup(Decl *Ptr, Decl *OwnedType = nullptr);
 
@@ -7860,7 +7847,7 @@ public:
 
   /// Do an explicit extend of the given block pointer if we're in ARC.
 
-  std::vector<std::pair<QualType, unsigned>> ExcessPrecisionNotSatisfied;
+  SmallVector<std::pair<QualType, unsigned>, 0> ExcessPrecisionNotSatisfied;
   SourceLocation LocationOfExcessPrecisionNotSatisfied;
   void DiagnosePrecisionLossInComplexDivision();
 
@@ -8900,10 +8887,6 @@ public:
     /// Look up a friend of a local class. This lookup does not look
     /// outside the innermost non-class scope. See C++11 [class.friend]p11.
     LookupLocalFriendName,
-    /// Look up the name of an Objective-C protocol.
-    LookupObjCProtocolName,
-    /// Look up implicit 'self' parameter of an objective-c method.
-    LookupObjCImplicitSelfParam,
     /// Look up any declaration with any name.
     LookupAnyName
   };
@@ -8950,7 +8933,6 @@ public:
   /// Lookup a builtin function, when name lookup would otherwise
   /// fail.
   bool LookupBuiltin(LookupResult &R);
-  void LookupNecessaryTypesForBuiltin(Scope *S, unsigned ID);
 
   /// Perform unqualified name lookup starting from a given
   /// scope.
@@ -9154,10 +9136,6 @@ public:
   void ArgumentDependentLookup(DeclarationName Name, SourceLocation Loc,
                                ArrayRef<Expr *> Args, ADLResult &Functions);
 
-  void LookupVisibleDecls(Scope *S, LookupNameKind Kind,
-                          VisibleDeclConsumer &Consumer,
-                          bool IncludeGlobalScope = true,
-                          bool LoadExternal = true);
   void LookupVisibleDecls(DeclContext *Ctx, LookupNameKind Kind,
                           VisibleDeclConsumer &Consumer,
                           bool IncludeGlobalScope = true,
@@ -9188,9 +9166,6 @@ public:
   /// \param EnteringContext whether we're entering the context described by
   /// the nested-name-specifier SS.
   ///
-  /// \param OPT when non-NULL, the search for visible declarations will
-  /// also walk the protocols in the qualified interfaces of \p OPT.
-  ///
   /// \returns a \c TypoCorrection containing the corrected name if the typo
   /// along with information such as the \c NamedDecl where the corrected name
   /// was declared, and any additional \c NestedNameSpecifier needed to access
@@ -9201,14 +9176,7 @@ public:
                              CorrectTypoKind Mode,
                              DeclContext *MemberContext = nullptr,
                              bool EnteringContext = false,
-                             const ObjCObjectPointerType *OPT = nullptr,
                              bool RecordFailure = true);
-
-  /// Called on #pragma clang __debug dump II
-  void ActOnPragmaDump(Scope *S, SourceLocation Loc, IdentifierInfo *II);
-
-  /// Called on #pragma clang __debug dump E
-  void ActOnPragmaDump(Expr *E);
 
 private:
   // The set of known/encountered (unique, canonicalized) NamespaceDecls.
@@ -9229,8 +9197,7 @@ private:
   std::unique_ptr<TypoCorrectionConsumer> makeTypoCorrectionConsumer(
       const DeclarationNameInfo &Typo, Sema::LookupNameKind LookupKind,
       Scope *S, CXXScopeSpec *SS, CorrectionCandidateCallback &CCC,
-      DeclContext *MemberContext, bool EnteringContext,
-      const ObjCObjectPointerType *OPT, bool ErrorRecovery);
+      DeclContext *MemberContext, bool EnteringContext, bool ErrorRecovery);
 
   /// Record the typo correction failure and return an empty correction.
   TypoCorrection FailedCorrection(IdentifierInfo *Typo, SourceLocation TypoLoc,
@@ -12750,14 +12717,11 @@ public:
   public:
     SynthesizedFunctionScope(Sema &S, DeclContext *DC)
         : S(S), SavedContext(S, DC) {
-      auto *FD = dyn_cast<FunctionDecl>(DC);
+      auto *FD = cast<FunctionDecl>(DC);
       S.PushFunctionScope();
       S.PushExpressionEvaluationContextForFunction(
           ExpressionEvaluationContext::PotentiallyEvaluated, FD);
-      if (FD)
-        FD->setWillHaveBody(true);
-      else
-        assert(isa<ObjCMethodDecl>(DC));
+      FD->setWillHaveBody(true);
     }
 
     void addContextNote(SourceLocation UseLoc) {
@@ -14587,29 +14551,6 @@ public:
   // one that came from a typedef.
   bool hasExplicitCallingConv(QualType T);
 
-  /// Check whether a nullability type specifier can be added to the given
-  /// type through some means not written in source (e.g. API notes).
-  ///
-  /// \param Type The type to which the nullability specifier will be
-  /// added. On success, this type will be updated appropriately.
-  ///
-  /// \param Nullability The nullability specifier to add.
-  ///
-  /// \param DiagLoc The location to use for diagnostics.
-  ///
-  /// \param AllowArrayTypes Whether to accept nullability specifiers on an
-  /// array type (e.g., because it will decay to a pointer).
-  ///
-  /// \param OverrideExisting Whether to override an existing, locally-specified
-  /// nullability specifier rather than complaining about the conflict.
-  ///
-  /// \returns true if nullability cannot be applied, false otherwise.
-  bool CheckImplicitNullabilityTypeSpecifier(QualType &Type,
-                                             NullabilityKind Nullability,
-                                             SourceLocation DiagLoc,
-                                             bool AllowArrayTypes,
-                                             bool OverrideExisting);
-
   /// Check whether the given variable declaration has a size that fits within
   /// the address space it is declared in. This issues a diagnostic if not.
   ///
@@ -14976,8 +14917,9 @@ public:
 
   ExprResult BuildCXXExpansionSelectExpr(InitListExpr *Range, Expr *Idx);
 
-  std::optional<uint64_t>
-  ComputeExpansionSize(CXXExpansionStmtPattern *Expansion);
+  /// Computes the number of expansions; returns false if it cannot.
+  bool ComputeExpansionSize(CXXExpansionStmtPattern *Expansion,
+                            uint64_t &Size);
   ///@}
 };
 

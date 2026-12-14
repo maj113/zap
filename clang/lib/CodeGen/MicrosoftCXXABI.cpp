@@ -100,8 +100,8 @@ public:
     return 1;
   }
 
-  std::vector<CharUnits> getVBPtrOffsets(const CXXRecordDecl *RD) override {
-    std::vector<CharUnits> VBPtrOffsets;
+  void getVBPtrOffsets(const CXXRecordDecl *RD,
+                       SmallVectorImpl<CharUnits> &VBPtrOffsets) override {
     const ASTContext &Context = getContext();
     const ASTRecordLayout &Layout = Context.getASTRecordLayout(RD);
 
@@ -116,7 +116,6 @@ public:
       VBPtrOffsets.push_back(Offs);
     }
     llvm::array_pod_sort(VBPtrOffsets.begin(), VBPtrOffsets.end());
-    return VBPtrOffsets;
   }
 
   StringRef GetPureVirtualCallName() override { return "_purecall"; }
@@ -2434,7 +2433,7 @@ void MicrosoftCXXABI::EmitThreadLocalInitFuncs(
     return InitFuncPtr;
   };
 
-  std::vector<llvm::Function *> NonComdatInits;
+  SmallVector<llvm::Function *, 4> NonComdatInits;
   for (size_t I = 0, E = CXXThreadLocalInitVars.size(); I != E; ++I) {
     llvm::GlobalVariable *GV = cast<llvm::GlobalVariable>(
         CGM.GetGlobalValue(CGM.getMangledName(CXXThreadLocalInitVars[I])));

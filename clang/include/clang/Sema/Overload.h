@@ -174,9 +174,6 @@ class Sema;
     /// Transparent Union Conversions
     ICK_TransparentUnionConversion,
 
-    /// Objective-C ARC writeback conversion
-    ICK_Writeback_Conversion,
-
     /// Conversions allowed in C, but not C++
     ICK_C_Only_Conversion,
 
@@ -209,9 +206,6 @@ class Sema;
 
     /// Complex <-> Real conversion
     ICR_Complex_Real_Conversion,
-
-    /// ObjC ARC writeback conversion
-    ICR_Writeback_Conversion,
 
     /// Conversion only allowed in the C standard (e.g. void* to char*).
     ICR_C_Conversion,

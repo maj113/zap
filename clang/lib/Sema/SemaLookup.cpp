@@ -16,7 +16,6 @@
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclLookups.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
@@ -205,7 +204,6 @@ static inline unsigned getIDNS(Sema::LookupNameKind NameKind,
                                bool Redeclaration) {
   unsigned IDNS = 0;
   switch (NameKind) {
-  case Sema::LookupObjCImplicitSelfParam:
   case Sema::LookupOrdinaryName:
   case Sema::LookupRedeclarationWithLinkage:
   case Sema::LookupLocalFriendName:
@@ -266,10 +264,6 @@ static inline unsigned getIDNS(Sema::LookupNameKind NameKind,
     IDNS = Decl::IDNS_Ordinary | Decl::IDNS_Tag | Decl::IDNS_Member |
            Decl::IDNS_Using | Decl::IDNS_TagFriend | Decl::IDNS_OrdinaryFriend |
            Decl::IDNS_LocalExtern;
-    break;
-
-  case Sema::LookupObjCProtocolName:
-    IDNS = Decl::IDNS_ObjCProtocol;
     break;
 
   case Sema::LookupAnyName:
@@ -632,12 +626,6 @@ void LookupResult::setAmbiguousBaseSubobjectTypes(CXXBasePaths &P) {
   setAmbiguous(LookupAmbiguityKind::AmbiguousBaseSubobjectTypes);
 }
 
-LLVM_DUMP_METHOD void LookupResult::dump() {
-  llvm::errs() << "lookup results for " << getLookupName() << ":\n";
-  for (NamedDecl *D : *this)
-    D->dump();
-}
-
 bool Sema::LookupBuiltin(LookupResult &R) {
   Sema::LookupNameKind NameKind = R.getLookupKind();
 
@@ -679,24 +667,6 @@ bool Sema::LookupBuiltin(LookupResult &R) {
   }
 
   return false;
-}
-
-/// Looks up the declaration of "struct objc_super" and
-/// saves it for later use in building builtin declaration of
-/// objc_msgSendSuper and objc_msgSendSuper_stret.
-static void LookupPredefedObjCSuperType(Sema &Sema, Scope *S) {
-  ASTContext &Context = Sema.Context;
-  LookupResult Result(Sema, &Context.Idents.get("objc_super"), SourceLocation(),
-                      Sema::LookupTagName);
-  Sema.LookupName(Result, S);
-  if (Result.getResultKind() == LookupResultKind::Found)
-    if (const TagDecl *TD = Result.getAsSingle<TagDecl>())
-      Context.setObjCSuperType(Context.getCanonicalTagType(TD));
-}
-
-void Sema::LookupNecessaryTypesForBuiltin(Scope *S, unsigned ID) {
-  if (ID == Builtin::BIobjc_msgSendSuper)
-    LookupPredefedObjCSuperType(*this, S);
 }
 
 /// Determine whether we can declare a special member function within
@@ -1091,27 +1061,8 @@ bool Sema::CppLookupName(LookupResult &R, Scope *S) {
         // We do not look directly into function or method contexts,
         // since all of the local variables and parameters of the
         // function/method are present within the Scope.
-        if (Ctx->isFunctionOrMethod()) {
-          // If we have an Objective-C instance method, look for ivars
-          // in the corresponding interface.
-          if (ObjCMethodDecl *Method = dyn_cast<ObjCMethodDecl>(Ctx)) {
-            if (Method->isInstanceMethod() && Name.getAsIdentifierInfo())
-              if (ObjCInterfaceDecl *Class = Method->getClassInterface()) {
-                ObjCInterfaceDecl *ClassDeclared;
-                if (ObjCIvarDecl *Ivar = Class->lookupInstanceVariable(
-                                                 Name.getAsIdentifierInfo(),
-                                                             ClassDeclared)) {
-                  if (NamedDecl *ND = R.getAcceptableDecl(Ivar)) {
-                    R.addDecl(ND);
-                    R.resolveKind();
-                    return true;
-                  }
-                }
-              }
-          }
-
+        if (Ctx->isFunctionOrMethod())
           continue;
-        }
 
         // If this is a file context, we need to perform unqualified name
         // lookup considering using directives.
@@ -1291,9 +1242,6 @@ bool Sema::LookupName(LookupResult &R, Scope *S, bool AllowBuiltinCreation,
             continue;
           }
         }
-        else if (NameKind == LookupObjCImplicitSelfParam &&
-                 !isa<ImplicitParamDecl>(*I))
-          continue;
 
         R.addDecl(D);
 
@@ -1546,7 +1494,6 @@ bool Sema::LookupQualifiedName(LookupResult &R, DeclContext *LookupCtx,
   // We're done for lookups that can never succeed for C++ classes.
   if (R.getLookupKind() == LookupOperatorName ||
       R.getLookupKind() == LookupNamespaceName ||
-      R.getLookupKind() == LookupObjCProtocolName ||
       R.getLookupKind() == LookupLabel)
     return false;
 
@@ -2961,10 +2908,6 @@ public:
     return !VisitedContexts.insert(Ctx).second;
   }
 
-  bool alreadyVisitedContext(DeclContext *Ctx) {
-    return VisitedContexts.count(Ctx);
-  }
-
   /// Determine whether the given declaration is hidden in the
   /// current scope.
   ///
@@ -3046,29 +2989,6 @@ public:
                       bool LoadExternal)
       : Consumer(Consumer), IncludeDependentBases(IncludeDependentBases),
         LoadExternal(LoadExternal) {}
-
-  void lookupVisibleDecls(Sema &SemaRef, Scope *S, Sema::LookupNameKind Kind,
-                          bool IncludeGlobalScope) {
-    // Determine the set of using directives available during
-    // unqualified name lookup.
-    Scope *Initial = S;
-    UnqualUsingDirectiveSet UDirs;
-    if (SemaRef.getLangOpts().CPlusPlus) {
-      // Find the first namespace or translation-unit scope.
-      while (S && !isNamespaceOrTranslationUnitScope(S))
-        S = S->getParent();
-
-      UDirs.visitScopeChain(Initial, S);
-    }
-    UDirs.done();
-
-    // Look for visible declarations.
-    LookupResult Result(SemaRef, DeclarationName(), SourceLocation(), Kind);
-    if (!IncludeGlobalScope)
-      Visited.visitedContext(SemaRef.getASTContext().getTranslationUnitDecl());
-    ShadowContextRAII Shadow(Visited);
-    lookupInScope(Initial, Result, UDirs);
-  }
 
   void lookupVisibleDecls(Sema &SemaRef, DeclContext *Ctx,
                           Sema::LookupNameKind Kind, bool IncludeGlobalScope) {
@@ -3220,147 +3140,6 @@ private:
                             /*InBaseClass=*/true);
       }
     }
-
-    // Traverse the contexts of Objective-C classes.
-    if (ObjCInterfaceDecl *IFace = dyn_cast<ObjCInterfaceDecl>(Ctx)) {
-      // Traverse categories.
-      for (auto *Cat : IFace->visible_categories()) {
-        ShadowContextRAII Shadow(Visited);
-        lookupInDeclContext(Cat, Result, QualifiedNameLookup,
-                            /*InBaseClass=*/false);
-      }
-
-      // Traverse protocols.
-      for (auto *I : IFace->all_referenced_protocols()) {
-        ShadowContextRAII Shadow(Visited);
-        lookupInDeclContext(I, Result, QualifiedNameLookup,
-                            /*InBaseClass=*/false);
-      }
-
-      // Traverse the superclass.
-      if (IFace->getSuperClass()) {
-        ShadowContextRAII Shadow(Visited);
-        lookupInDeclContext(IFace->getSuperClass(), Result, QualifiedNameLookup,
-                            /*InBaseClass=*/true);
-      }
-
-      // If there is an implementation, traverse it. We do this to find
-      // synthesized ivars.
-      if (IFace->getImplementation()) {
-        ShadowContextRAII Shadow(Visited);
-        lookupInDeclContext(IFace->getImplementation(), Result,
-                            QualifiedNameLookup, InBaseClass);
-      }
-    } else if (ObjCProtocolDecl *Protocol = dyn_cast<ObjCProtocolDecl>(Ctx)) {
-      for (auto *I : Protocol->protocols()) {
-        ShadowContextRAII Shadow(Visited);
-        lookupInDeclContext(I, Result, QualifiedNameLookup,
-                            /*InBaseClass=*/false);
-      }
-    } else if (ObjCCategoryDecl *Category = dyn_cast<ObjCCategoryDecl>(Ctx)) {
-      for (auto *I : Category->protocols()) {
-        ShadowContextRAII Shadow(Visited);
-        lookupInDeclContext(I, Result, QualifiedNameLookup,
-                            /*InBaseClass=*/false);
-      }
-
-      // If there is an implementation, traverse it.
-      if (Category->getImplementation()) {
-        ShadowContextRAII Shadow(Visited);
-        lookupInDeclContext(Category->getImplementation(), Result,
-                            QualifiedNameLookup, /*InBaseClass=*/true);
-      }
-    }
-  }
-
-  void lookupInScope(Scope *S, LookupResult &Result,
-                     UnqualUsingDirectiveSet &UDirs) {
-    // No clients run in this mode and it's not supported. Please add tests and
-    // remove the assertion if you start relying on it.
-    assert(!IncludeDependentBases && "Unsupported flag for lookupInScope");
-
-    if (!S)
-      return;
-
-    if (!S->getEntity() ||
-        (!S->getParent() && !Visited.alreadyVisitedContext(S->getEntity())) ||
-        (S->getEntity())->isFunctionOrMethod()) {
-      FindLocalExternScope FindLocals(Result);
-      // Walk through the declarations in this Scope. The consumer might add new
-      // decls to the scope as part of deserialization, so make a copy first.
-      SmallVector<Decl *, 8> ScopeDecls(S->decls().begin(), S->decls().end());
-      for (Decl *D : ScopeDecls) {
-        if (NamedDecl *ND = dyn_cast<NamedDecl>(D))
-          if ((ND = Result.getAcceptableDecl(ND))) {
-            Consumer.FoundDecl(ND, Visited.checkHidden(ND), nullptr, false);
-            Visited.add(ND);
-          }
-      }
-    }
-
-    DeclContext *Entity = S->getLookupEntity();
-    if (Entity) {
-      // Look into this scope's declaration context, along with any of its
-      // parent lookup contexts (e.g., enclosing classes), up to the point
-      // where we hit the context stored in the next outer scope.
-      DeclContext *OuterCtx = findOuterContext(S);
-
-      for (DeclContext *Ctx = Entity; Ctx && !Ctx->Equals(OuterCtx);
-           Ctx = Ctx->getLookupParent()) {
-        if (ObjCMethodDecl *Method = dyn_cast<ObjCMethodDecl>(Ctx)) {
-          if (Method->isInstanceMethod()) {
-            // For instance methods, look for ivars in the method's interface.
-            LookupResult IvarResult(Result.getSema(), Result.getLookupName(),
-                                    Result.getNameLoc(),
-                                    Sema::LookupMemberName);
-            if (ObjCInterfaceDecl *IFace = Method->getClassInterface()) {
-              lookupInDeclContext(IFace, IvarResult,
-                                  /*QualifiedNameLookup=*/false,
-                                  /*InBaseClass=*/false);
-            }
-          }
-
-          // We've already performed all of the name lookup that we need
-          // to for Objective-C methods; the next context will be the
-          // outer scope.
-          break;
-        }
-
-        if (Ctx->isFunctionOrMethod())
-          continue;
-
-        lookupInDeclContext(Ctx, Result, /*QualifiedNameLookup=*/false,
-                            /*InBaseClass=*/false);
-      }
-    } else if (!S->getParent()) {
-      // Look into the translation unit scope. We walk through the translation
-      // unit's declaration context, because the Scope itself won't have all of
-      // the declarations if we loaded a precompiled header.
-      // FIXME: We would like the translation unit's Scope object to point to
-      // the translation unit, so we don't need this special "if" branch.
-      // However, doing so would force the normal C++ name-lookup code to look
-      // into the translation unit decl when the IdentifierInfo chains would
-      // suffice. Once we fix that problem (which is part of a more general
-      // "don't look in DeclContexts unless we have to" optimization), we can
-      // eliminate this.
-      Entity = Result.getSema().Context.getTranslationUnitDecl();
-      lookupInDeclContext(Entity, Result, /*QualifiedNameLookup=*/false,
-                          /*InBaseClass=*/false);
-    }
-
-    if (Entity) {
-      // Lookup visible declarations in any namespaces found by using
-      // directives.
-      for (const UnqualUsingEntry &UUE : UDirs.getNamespacesFor(Entity))
-        lookupInDeclContext(
-            const_cast<DeclContext *>(UUE.getNominatedNamespace()), Result,
-            /*QualifiedNameLookup=*/false,
-            /*InBaseClass=*/false);
-    }
-
-    // Lookup names in the parent scope.
-    ShadowContextRAII Shadow(Visited);
-    lookupInScope(S->getParent(), Result, UDirs);
   }
 
 private:
@@ -3370,14 +3149,6 @@ private:
   bool LoadExternal;
 };
 } // namespace
-
-void Sema::LookupVisibleDecls(Scope *S, LookupNameKind Kind,
-                              VisibleDeclConsumer &Consumer,
-                              bool IncludeGlobalScope, bool LoadExternal) {
-  LookupVisibleHelper H(Consumer, /*IncludeDependentBases=*/false,
-                        LoadExternal);
-  H.lookupVisibleDecls(*this, S, Kind, IncludeGlobalScope);
-}
 
 void Sema::LookupVisibleDecls(DeclContext *Ctx, LookupNameKind Kind,
                               VisibleDeclConsumer &Consumer,
@@ -3465,8 +3236,7 @@ static void LookupPotentialTypoResult(Sema &SemaRef,
                                       IdentifierInfo *Name,
                                       Scope *S, CXXScopeSpec *SS,
                                       DeclContext *MemberContext,
-                                      bool EnteringContext,
-                                      bool isObjCIvarLookup);
+                                      bool EnteringContext);
 
 // Fill the supplied vector with the IdentifierInfo pointers for each piece of
 // the given NestedNameSpecifier (i.e. given a NestedNameSpecifier "foo::bar::",
@@ -3631,7 +3401,7 @@ void TypoCorrectionConsumer::addCorrection(TypoCorrection Correction) {
 
   // If the correction is resolved but is not viable, ignore it.
   if (Correction.isResolved() &&
-      !isCandidateViable(*CorrectionValidator, Correction))
+      !isCandidateViable(CorrectionValidator, Correction))
     return;
 
   TypoResultList &CList =
@@ -3754,8 +3524,7 @@ bool TypoCorrectionConsumer::resolveCorrection(TypoCorrection &Candidate) {
   CXXScopeSpec *TempSS = SS.get();
 retry_lookup:
   LookupPotentialTypoResult(SemaRef, Result, Name, S, TempSS, TempMemberContext,
-                            EnteringContext,
-                            CorrectionValidator->IsObjCIvarLookup);
+                            EnteringContext);
   switch (Result.getResultKind()) {
   case LookupResultKind::NotFound:
   case LookupResultKind::NotFoundInCurrentInstantiation:
@@ -3785,7 +3554,7 @@ retry_lookup:
     // Store all of the Decls for overloaded symbols
     for (auto *TRD : Result)
       Candidate.addCorrectionDecl(TRD);
-    if (!isCandidateViable(*CorrectionValidator, Candidate)) {
+    if (!isCandidateViable(CorrectionValidator, Candidate)) {
       if (SearchNamespaces)
         QualifiedResults.push_back(Candidate);
       break;
@@ -4004,29 +3773,11 @@ static void LookupPotentialTypoResult(Sema &SemaRef,
                                       IdentifierInfo *Name,
                                       Scope *S, CXXScopeSpec *SS,
                                       DeclContext *MemberContext,
-                                      bool EnteringContext,
-                                      bool isObjCIvarLookup) {
+                                      bool EnteringContext) {
   Res.suppressDiagnostics();
   Res.clear();
   Res.setLookupName(Name);
   if (MemberContext) {
-    if (ObjCInterfaceDecl *Class = dyn_cast<ObjCInterfaceDecl>(MemberContext)) {
-      if (isObjCIvarLookup) {
-        if (ObjCIvarDecl *Ivar = Class->lookupInstanceVariable(Name)) {
-          Res.addDecl(Ivar);
-          Res.resolveKind();
-          return;
-        }
-      }
-
-      if (ObjCPropertyDecl *Prop = Class->FindPropertyDeclaration(
-              Name, ObjCPropertyQueryKind::OBJC_PR_query_instance)) {
-        Res.addDecl(Prop);
-        Res.resolveKind();
-        return;
-      }
-    }
-
     SemaRef.LookupQualifiedName(Res, MemberContext);
     return;
   }
@@ -4034,21 +3785,6 @@ static void LookupPotentialTypoResult(Sema &SemaRef,
   SemaRef.LookupParsedName(Res, S, SS,
                            /*ObjectType=*/QualType(),
                            /*AllowBuiltinCreation=*/false, EnteringContext);
-
-  // Fake ivar lookup; this should really be part of
-  // LookupParsedName.
-  if (ObjCMethodDecl *Method = SemaRef.getCurMethodDecl()) {
-    if (Method->isInstanceMethod() && Method->getClassInterface() &&
-        (Res.empty() ||
-         (Res.isSingleResult() &&
-          Res.getFoundDecl()->isDefinedOutsideFunctionOrMethod()))) {
-       if (ObjCIvarDecl *IV
-             = Method->getClassInterface()->lookupInstanceVariable(Name)) {
-         Res.addDecl(IV);
-         Res.resolveKind();
-       }
-     }
-  }
 }
 
 /// Add keywords to the consumer as possible typo corrections.
@@ -4063,9 +3799,6 @@ static void AddKeywordsToConsumer(Sema &SemaRef,
       Consumer.addKeywordResult("operator");
     return;
   }
-
-  if (CCC.WantObjCSuper)
-    Consumer.addKeywordResult("super");
 
   if (CCC.WantTypeSpecifiers) {
     // Add type-specifier keywords to the set of results.
@@ -4206,8 +3939,7 @@ static void AddKeywordsToConsumer(Sema &SemaRef,
 std::unique_ptr<TypoCorrectionConsumer> Sema::makeTypoCorrectionConsumer(
     const DeclarationNameInfo &TypoName, Sema::LookupNameKind LookupKind,
     Scope *S, CXXScopeSpec *SS, CorrectionCandidateCallback &CCC,
-    DeclContext *MemberContext, bool EnteringContext,
-    const ObjCObjectPointerType *OPT, bool ErrorRecovery) {
+    DeclContext *MemberContext, bool EnteringContext, bool ErrorRecovery) {
 
   if (Diags.hasFatalErrorOccurred() || !getLangOpts().SpellChecking ||
       DisableTypoCorrection)
@@ -4252,26 +3984,16 @@ std::unique_ptr<TypoCorrectionConsumer> Sema::makeTypoCorrectionConsumer(
     return nullptr;
   ++TyposCorrected;
 
-  // Extend the lifetime of the callback. We delayed this until here
-  // to avoid allocations in the hot path (which is where no typo correction
-  // occurs). Note that CorrectionCandidateCallback is polymorphic and
-  // initially stack-allocated.
-  std::unique_ptr<CorrectionCandidateCallback> ClonedCCC = CCC.clone();
+  // The consumer lives only inside CorrectTypo, so it validates candidates
+  // with the caller's callback.
   auto Consumer = std::make_unique<TypoCorrectionConsumer>(
-      *this, TypoName, LookupKind, S, SS, std::move(ClonedCCC), MemberContext,
-      EnteringContext);
+      *this, TypoName, LookupKind, S, SS, CCC, MemberContext, EnteringContext);
 
   // Perform name lookup to find visible, similarly-named entities.
   bool IsUnqualifiedLookup = false;
   DeclContext *QualifiedDC = MemberContext;
   if (MemberContext) {
     LookupVisibleDecls(MemberContext, LookupKind, *Consumer);
-
-    // Look in qualified interfaces.
-    if (OPT) {
-      for (auto *I : OPT->quals())
-        LookupVisibleDecls(I, LookupKind, *Consumer);
-    }
   } else if (SS && SS->isSet()) {
     QualifiedDC = computeDeclContext(*SS, EnteringContext);
     if (!QualifiedDC)
@@ -4310,9 +4032,7 @@ std::unique_ptr<TypoCorrectionConsumer> Sema::makeTypoCorrectionConsumer(
     }
   }
 
-  AddKeywordsToConsumer(*this, *Consumer, S,
-                        *Consumer->getCorrectionValidator(),
-                        SS && SS->isNotEmpty());
+  AddKeywordsToConsumer(*this, *Consumer, S, CCC, SS && SS->isNotEmpty());
 
   // Build the NestedNameSpecifiers for the KnownNamespaces, if we're going
   // to search those namespaces.
@@ -4339,26 +4059,19 @@ TypoCorrection Sema::CorrectTypo(const DeclarationNameInfo &TypoName,
                                  CorrectTypoKind Mode,
                                  DeclContext *MemberContext,
                                  bool EnteringContext,
-                                 const ObjCObjectPointerType *OPT,
                                  bool RecordFailure) {
   // Always let the ExternalSource have the first chance at correction, even
   // if we would otherwise have given up.
   if (ExternalSource) {
     if (TypoCorrection Correction =
             ExternalSource->CorrectTypo(TypoName, LookupKind, S, SS, CCC,
-                                        MemberContext, EnteringContext, OPT))
+                                        MemberContext, EnteringContext))
       return Correction;
   }
 
-  // Ugly hack equivalent to CTC == CTC_ObjCMessageReceiver;
-  // WantObjCSuper is only true for CTC_ObjCMessageReceiver and for
-  // some instances of CTC_Unknown, while WantRemainingKeywords is true
-  // for CTC_Unknown but not for CTC_ObjCMessageReceiver.
-  bool ObjCMessageReceiver = CCC.WantObjCSuper && !CCC.WantRemainingKeywords;
-
   IdentifierInfo *Typo = TypoName.getName().getAsIdentifierInfo();
   auto Consumer = makeTypoCorrectionConsumer(
-      TypoName, LookupKind, S, SS, CCC, MemberContext, EnteringContext, OPT,
+      TypoName, LookupKind, S, SS, CCC, MemberContext, EnteringContext,
       Mode == CorrectTypoKind::ErrorRecovery);
 
   if (!Consumer)
@@ -4402,28 +4115,6 @@ TypoCorrection Sema::CorrectTypo(const DeclarationNameInfo &TypoName,
     TypoCorrection TC = Result;
     TC.setCorrectionRange(SS, TypoName);
     return TC;
-  } else if (SecondBestTC && ObjCMessageReceiver) {
-    // Prefer 'super' when we're completing in a message-receiver
-    // context.
-
-    SmallString<16> BestName, SecondBestName;
-    llvm::raw_svector_ostream(BestName) << BestTC.getCorrection();
-    llvm::raw_svector_ostream(SecondBestName) << SecondBestTC.getCorrection();
-    if (BestName.str() != "super") {
-      if (SecondBestName.str() == "super")
-        BestTC = std::move(SecondBestTC);
-      else if ((*Consumer)["super"].front().isKeyword())
-        BestTC = (*Consumer)["super"].front();
-    }
-    // Don't correct to a keyword that's the same as the typo; the keyword
-    // wasn't actually in scope.
-    BestName.clear();
-    llvm::raw_svector_ostream(BestName) << BestTC.getCorrection();
-    if (BestTC.getEditDistance() == 0 || BestName.str() != "super")
-      return FailedCorrection(Typo, TypoName.getLoc(), RecordFailure);
-
-    BestTC.setCorrectionRange(SS, TypoName);
-    return BestTC;
   }
 
   // Record the failure's location if needed and return an empty correction. If
@@ -4457,7 +4148,7 @@ bool CorrectionCandidateCallback::ValidateCandidate(
 
   if (candidate.isKeyword())
     return WantTypeSpecifiers || WantExpressionKeywords || WantCXXNamedCasts ||
-           WantRemainingKeywords || WantObjCSuper;
+           WantRemainingKeywords;
 
   bool HasNonType = false;
   bool HasStaticMethod = false;
@@ -4596,20 +4287,6 @@ void Sema::diagnoseTypo(const TypoCorrection &Correction,
   // Add any extra diagnostics.
   for (const PartialDiagnostic &PD : Correction.getExtraDiagnostics())
     Diag(Correction.getCorrectionRange().getBegin(), PD);
-}
-
-void Sema::ActOnPragmaDump(Scope *S, SourceLocation IILoc, IdentifierInfo *II) {
-  DeclarationNameInfo Name(II, IILoc);
-  LookupResult R(*this, Name, LookupAnyName,
-                 RedeclarationKind::NotForRedeclaration);
-  R.suppressDiagnostics();
-  R.setHideTags(false);
-  LookupName(R, S);
-  R.dump();
-}
-
-void Sema::ActOnPragmaDump(Expr *E) {
-  E->dump();
 }
 
 RedeclarationKind Sema::forRedeclarationInCurContext() const {

@@ -89,13 +89,13 @@ public:
                          const DeclarationNameInfo &TypoName,
                          Sema::LookupNameKind LookupKind,
                          Scope *S, CXXScopeSpec *SS,
-                         std::unique_ptr<CorrectionCandidateCallback> CCC,
+                         CorrectionCandidateCallback &CCC,
                          DeclContext *MemberContext,
                          bool EnteringContext)
       : Typo(TypoName.getName().getAsIdentifierInfo()), CurrentTCIndex(0),
-        SavedTCIndex(0), SemaRef(SemaRef), S(S),
+        SemaRef(SemaRef), S(S),
         SS(SS ? std::make_unique<CXXScopeSpec>(*SS) : nullptr),
-        CorrectionValidator(std::move(CCC)), MemberContext(MemberContext),
+        CorrectionValidator(CCC), MemberContext(MemberContext),
         Result(SemaRef, TypoName, LookupKind),
         Namespaces(SemaRef.Context, SemaRef.CurContext, SS),
         EnteringContext(EnteringContext), SearchNamespaces(false) {
@@ -113,12 +113,6 @@ public:
 
   bool empty() const {
     return CorrectionResults.empty() && ValidatedCorrections.size() == 1;
-  }
-
-  /// Return the list of TypoCorrections for the given identifier from
-  /// the set of corrections that have the closest edit distance, if any.
-  TypoResultList &operator[](StringRef Name) {
-    return CorrectionResults.front().Results[Name];
   }
 
   /// Return the edit distance of the corrections that have the
@@ -144,64 +138,6 @@ public:
   /// empty TypoCorrection is returned once no more viable corrections remain
   /// in the consumer.
   const TypoCorrection &getNextCorrection();
-
-  /// Get the last correction returned by getNextCorrection().
-  const TypoCorrection &getCurrentCorrection() {
-    return CurrentTCIndex < ValidatedCorrections.size()
-               ? ValidatedCorrections[CurrentTCIndex]
-               : ValidatedCorrections[0];  // The empty correction.
-  }
-
-  /// Return the next typo correction like getNextCorrection, but keep
-  /// the internal state pointed to the current correction (i.e. the next time
-  /// getNextCorrection is called, it will return the same correction returned
-  /// by peekNextcorrection).
-  const TypoCorrection &peekNextCorrection() {
-    auto Current = CurrentTCIndex;
-    const TypoCorrection &TC = getNextCorrection();
-    CurrentTCIndex = Current;
-    return TC;
-  }
-
-  /// In the case of deeply invalid expressions, `getNextCorrection()` will
-  /// never be called since the transform never makes progress. If we don't
-  /// detect this we risk trying to correct typos forever.
-  bool hasMadeAnyCorrectionProgress() const { return CurrentTCIndex != 0; }
-
-  /// Reset the consumer's position in the stream of viable corrections
-  /// (i.e. getNextCorrection() will return each of the previously returned
-  /// corrections in order before returning any new corrections).
-  void resetCorrectionStream() {
-    CurrentTCIndex = 0;
-  }
-
-  /// Return whether the end of the stream of corrections has been
-  /// reached.
-  bool finished() {
-    return CorrectionResults.empty() &&
-           CurrentTCIndex >= ValidatedCorrections.size();
-  }
-
-  /// Save the current position in the correction stream (overwriting any
-  /// previously saved position).
-  void saveCurrentPosition() {
-    SavedTCIndex = CurrentTCIndex;
-  }
-
-  /// Restore the saved position in the correction stream.
-  void restoreSavedPosition() {
-    CurrentTCIndex = SavedTCIndex;
-  }
-
-  ASTContext &getContext() const { return SemaRef.Context; }
-  const LookupResult &getLookupResult() const { return Result; }
-
-  bool isAddressOfOperand() const { return CorrectionValidator->IsAddressOfOperand; }
-  const CXXScopeSpec *getSS() const { return SS.get(); }
-  Scope *getScope() const { return S; }
-  CorrectionCandidateCallback *getCorrectionValidator() const {
-    return CorrectionValidator.get();
-  }
 
 private:
   class NamespaceSpecifierSet {
@@ -312,12 +248,11 @@ private:
 
   SmallVector<TypoCorrection, 4> ValidatedCorrections;
   size_t CurrentTCIndex;
-  size_t SavedTCIndex;
 
   Sema &SemaRef;
   Scope *S;
   std::unique_ptr<CXXScopeSpec> SS;
-  std::unique_ptr<CorrectionCandidateCallback> CorrectionValidator;
+  CorrectionCandidateCallback &CorrectionValidator;
   DeclContext *MemberContext;
   LookupResult Result;
   NamespaceSpecifierSet Namespaces;

@@ -18,12 +18,10 @@
 #include "clang/AST/CharUnits.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/EvaluatedExprVisitor.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
-#include "clang/AST/ExprObjC.h"
 #include "clang/AST/MangleNumberingContext.h"
 #include "clang/AST/NonTrivialTypeVisitor.h"
 #include "clang/AST/Randstruct.h"
@@ -96,8 +94,7 @@ class TypeNameValidatorCCC final : public CorrectionCandidateCallback {
       if (getAsTypeTemplateDecl(ND))
         return AllowTemplates;
 
-      bool IsType = isa<TypeDecl>(ND) || isa<ObjCInterfaceDecl>(ND);
-      if (!IsType)
+      if (!isa<TypeDecl>(ND))
         return false;
 
       if (AllowNonTemplates)
@@ -118,10 +115,6 @@ class TypeNameValidatorCCC final : public CorrectionCandidateCallback {
     }
 
     return !WantClassName && candidate.isKeyword();
-  }
-
-  std::unique_ptr<CorrectionCandidateCallback> clone() override {
-    return std::make_unique<TypeNameValidatorCCC>(*this);
   }
 
  private:
@@ -446,8 +439,7 @@ ParsedType Sema::getTypeName(const IdentifierInfo &II, SourceLocation NameLoc,
     for (LookupResult::iterator Res = Result.begin(), ResEnd = Result.end();
          Res != ResEnd; ++Res) {
       NamedDecl *RealRes = (*Res)->getUnderlyingDecl();
-      if (isa<TypeDecl, ObjCInterfaceDecl, UnresolvedUsingIfExistsDecl>(
-              RealRes) ||
+      if (isa<TypeDecl, UnresolvedUsingIfExistsDecl>(RealRes) ||
           (AllowDeducedTemplate && getAsTypeTemplateDecl(RealRes))) {
         if (!IIDecl ||
             // Make the selection of the recovery decl deterministic.
@@ -511,8 +503,7 @@ ParsedType Sema::getTypeName(const IdentifierInfo &II, SourceLocation NameLoc,
       TL.setQualifierLoc(SS ? SS->getWithLocInContext(Context)
                             : NestedNameSpecifierLoc());
       TL.setNameLoc(NameLoc);
-    } else if (auto *TN = dyn_cast<TypedefNameDecl>(TD);
-               TN && !isa<ObjCTypeParamDecl>(TN)) {
+    } else if (auto *TN = dyn_cast<TypedefNameDecl>(TD)) {
       T = Context.getTypedefType(ElaboratedTypeKeyword::None,
                                  SS ? SS->getScopeRep() : std::nullopt, TN);
       if (!WantNontrivialTypeSourceInfo)
@@ -535,28 +526,12 @@ ParsedType Sema::getTypeName(const IdentifierInfo &II, SourceLocation NameLoc,
       T = Context.getTypeDeclType(TD);
       if (!WantNontrivialTypeSourceInfo)
         return ParsedType::make(T);
-      if (isa<ObjCTypeParamType>(T))
-        TLB.push<ObjCTypeParamTypeLoc>(T).setNameLoc(NameLoc);
-      else
-        TLB.pushTypeSpec(T).setNameLoc(NameLoc);
+      TLB.pushTypeSpec(T).setNameLoc(NameLoc);
     }
     return CreateParsedType(T, TLB.getTypeSourceInfo(Context, T));
   }
 
-  if (ObjCInterfaceDecl *IDecl = dyn_cast<ObjCInterfaceDecl>(IIDecl)) {
-    (void)DiagnoseUseOfDecl(IDecl, NameLoc);
-    if (!HasTrailingDot) {
-      // FIXME: Support UsingType for this case.
-      QualType T = Context.getObjCInterfaceType(IDecl);
-      if (!WantNontrivialTypeSourceInfo)
-        return ParsedType::make(T);
-      auto TL = TLB.push<ObjCInterfaceTypeLoc>(T);
-      TL.setNameLoc(NameLoc);
-      // FIXME: Pass in this source location.
-      TL.setNameEndLoc(NameLoc);
-      return CreateParsedType(T, TLB.getTypeSourceInfo(Context, T));
-    }
-  } else if (auto *UD = dyn_cast<UnresolvedUsingIfExistsDecl>(IIDecl)) {
+  if (auto *UD = dyn_cast<UnresolvedUsingIfExistsDecl>(IIDecl)) {
     (void)DiagnoseUseOfDecl(UD, NameLoc);
     // Recover with 'int'
     return ParsedType::make(Context.IntTy);
@@ -972,10 +947,7 @@ Corrected:
             UnderlyingFirstDecl && isa<TemplateDecl>(UnderlyingFirstDecl)) {
           UnqualifiedDiag = diag::err_no_template_suggest;
           QualifiedDiag = diag::err_no_member_template_suggest;
-        } else if (UnderlyingFirstDecl &&
-                   (isa<TypeDecl>(UnderlyingFirstDecl) ||
-                    isa<ObjCInterfaceDecl>(UnderlyingFirstDecl) ||
-                    isa<ObjCCompatibleAliasDecl>(UnderlyingFirstDecl))) {
+        } else if (UnderlyingFirstDecl && isa<TypeDecl>(UnderlyingFirstDecl)) {
           UnqualifiedDiag = diag::err_unknown_typename_suggest;
           QualifiedDiag = diag::err_unknown_nested_typename_suggest;
         }
@@ -1162,28 +1134,6 @@ Corrected:
     DiagnoseUseOfDecl(Type, NameLoc);
     MarkAnyDeclReferenced(Type->getLocation(), Type, /*OdrUse=*/false);
     return BuildTypeFor(Type, *Result.begin());
-  }
-
-  ObjCInterfaceDecl *Class = dyn_cast<ObjCInterfaceDecl>(FirstDecl);
-  if (!Class) {
-    // FIXME: It's unfortunate that we don't have a Type node for handling this.
-    if (ObjCCompatibleAliasDecl *Alias =
-            dyn_cast<ObjCCompatibleAliasDecl>(FirstDecl))
-      Class = Alias->getClassInterface();
-  }
-
-  if (Class) {
-    DiagnoseUseOfDecl(Class, NameLoc);
-
-    if (NextToken.is(tok::period)) {
-      // Interface. <something> is parsed as a property reference expression.
-      // Just return "unknown" as a fall-through for now.
-      Result.suppressDiagnostics();
-      return NameClassification::Unknown();
-    }
-
-    QualType T = Context.getObjCInterfaceType(Class);
-    return ParsedType::make(T);
   }
 
   if (isa<ConceptDecl>(FirstDecl)) {
@@ -1996,18 +1946,6 @@ void Sema::DiagnoseUnusedButSetDecl(const VarDecl *VD,
   if (VD->getType().isVolatileQualified() && VD->isFileVarDecl())
     return;
 
-  // Don't warn about __block Objective-C pointer variables, as they might
-  // be assigned in the block but not used elsewhere for the purpose of lifetime
-  // extension.
-  if (VD->hasAttr<BlocksAttr>() && Ty->isObjCObjectPointerType())
-    return;
-
-  // Don't warn about Objective-C pointer variables with precise lifetime
-  // semantics; they can be used to ensure ARC releases the object at a known
-  // time, which may mean assignment but no other references.
-  if (VD->hasAttr<ObjCPreciseLifetimeAttr>() && Ty->isObjCObjectPointerType())
-    return;
-
   auto iter = RefsMinusAssignments.find(VD->getCanonicalDecl());
   if (iter == RefsMinusAssignments.end())
     return;
@@ -2210,8 +2148,6 @@ FunctionDecl *Sema::CreateBuiltin(IdentifierInfo *II, QualType Type,
 NamedDecl *Sema::LazilyCreateBuiltin(IdentifierInfo *II, unsigned ID,
                                      Scope *S, bool ForRedeclaration,
                                      SourceLocation Loc) {
-  LookupNecessaryTypesForBuiltin(S, ID);
-
   ASTContext::GetBuiltinTypeError Error;
   QualType R = Context.GetBuiltinType(ID, Error);
   if (Error) {
@@ -3134,14 +3070,8 @@ static void mergeParamDeclTypes(ParmVarDecl *NewParam,
     if (auto Newnullability = NewParam->getType()->getNullability()) {
       if (*Oldnullability != *Newnullability) {
         S.Diag(NewParam->getLocation(), diag::warn_mismatched_nullability_attr)
-          << DiagNullabilityKind(
-               *Newnullability,
-               ((NewParam->getObjCDeclQualifier() & Decl::OBJC_TQ_CSNullability)
-                != 0))
-          << DiagNullabilityKind(
-               *Oldnullability,
-               ((OldParam->getObjCDeclQualifier() & Decl::OBJC_TQ_CSNullability)
-                != 0));
+            << DiagNullabilityKind(*Newnullability, false)
+            << DiagNullabilityKind(*Oldnullability, false);
         S.Diag(OldParam->getLocation(), diag::note_previous_declaration);
       }
     } else {
@@ -3673,28 +3603,19 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
     if (!Context.hasSameType(OldDeclaredReturnType, NewDeclaredReturnType) &&
         canFullyTypeCheckRedeclaration(New, Old, NewDeclaredReturnType,
                                        OldDeclaredReturnType)) {
-      QualType ResQT;
-      if (NewDeclaredReturnType->isObjCObjectPointerType() &&
-          OldDeclaredReturnType->isObjCObjectPointerType())
-        // FIXME: This does the wrong thing for a deduced return type.
-        ResQT = Context.mergeObjCGCQualifiers(NewQType, OldQType);
-      if (ResQT.isNull()) {
-        if (New->isCXXClassMember() && New->isOutOfLine())
-          Diag(New->getLocation(), diag::err_member_def_does_not_match_ret_type)
-              << New << New->getReturnTypeSourceRange();
-        else if (Old->isExternC() && New->isExternC() &&
-                 !Old->hasAttr<OverloadableAttr>() &&
-                 !New->hasAttr<OverloadableAttr>())
-          Diag(New->getLocation(), diag::err_conflicting_types) << New;
-        else
-          Diag(New->getLocation(), diag::err_ovl_diff_return_type)
-              << New->getReturnTypeSourceRange();
-        Diag(OldLocation, PrevDiag) << Old << Old->getType()
-                                    << Old->getReturnTypeSourceRange();
-        return true;
-      }
+      if (New->isCXXClassMember() && New->isOutOfLine())
+        Diag(New->getLocation(), diag::err_member_def_does_not_match_ret_type)
+            << New << New->getReturnTypeSourceRange();
+      else if (Old->isExternC() && New->isExternC() &&
+               !Old->hasAttr<OverloadableAttr>() &&
+               !New->hasAttr<OverloadableAttr>())
+        Diag(New->getLocation(), diag::err_conflicting_types) << New;
       else
-        NewQType = ResQT;
+        Diag(New->getLocation(), diag::err_ovl_diff_return_type)
+            << New->getReturnTypeSourceRange();
+      Diag(OldLocation, PrevDiag) << Old << Old->getType()
+                                  << Old->getReturnTypeSourceRange();
+      return true;
     }
 
     QualType OldReturnType = OldType->getReturnType();
@@ -4161,11 +4082,6 @@ void Sema::MergeVarDeclTypes(VarDecl *New, VarDecl *Old,
                                 NewArray->getElementType()))
           MergedT = Old->getType();
       }
-    }
-    else if (New->getType()->isObjCObjectPointerType() &&
-               Old->getType()->isObjCObjectPointerType()) {
-      MergedT = Context.mergeObjCGCQualifiers(New->getType(),
-                                              Old->getType());
     }
   } else {
     // C 6.2.7p2:
@@ -5834,13 +5750,7 @@ void Sema::warnOnReservedIdentifier(const NamedDecl *D) {
 Decl *Sema::ActOnDeclarator(Scope *S, Declarator &D) {
   D.setFunctionDefinitionKind(FunctionDefinitionKind::Declaration);
 
-  Decl *Dcl = HandleDeclarator(S, D, MultiTemplateParamsArg());
-
-  if (OriginalLexicalContext && OriginalLexicalContext->isObjCContainer() &&
-      Dcl && Dcl->getDeclContext()->isFileContext())
-    Dcl->setTopLevelDeclInObjCContainer();
-
-  return Dcl;
+  return HandleDeclarator(S, D, MultiTemplateParamsArg());
 }
 
 bool Sema::DiagnoseClassNameShadow(DeclContext *DC,
@@ -8262,13 +8172,6 @@ void Sema::CheckVariableDeclarationType(VarDecl *NewVD) {
   if (NewVD->hasAttrs())
     CheckAlignasUnderalignment(NewVD);
 
-  if (T->isObjCObjectType()) {
-    Diag(NewVD->getLocation(), diag::err_statically_allocated_object)
-      << FixItHint::CreateInsertion(NewVD->getLocation(), "*");
-    T = Context.getObjCObjectPointerType(T);
-    NewVD->setType(T);
-  }
-
   // Emit an error if an address space was applied to decl with local storage.
   // This includes arrays of objects with address space qualifiers, but not
   // automatic variables that point to other address spaces.
@@ -8503,10 +8406,6 @@ class DifferentNameValidatorCCC final : public CorrectionCandidateCallback {
     }
 
     return false;
-  }
-
-  std::unique_ptr<CorrectionCandidateCallback> clone() override {
-    return std::make_unique<DifferentNameValidatorCCC>(*this);
   }
 
  private:
@@ -8996,9 +8895,6 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
   FunctionDecl *NewFD = CreateNewFunctionDecl(*this, D, DC, R, TInfo, SC,
                                               isVirtualOkay);
   if (!NewFD) return nullptr;
-
-  if (OriginalLexicalContext && OriginalLexicalContext->isObjCContainer())
-    NewFD->setTopLevelDeclInObjCContainer();
 
   // Set the lexical context. If this is a function-scope declaration, or has a
   // C++ scope specifier, or is the object of a friend declaration, the lexical
@@ -9866,7 +9762,6 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
               NewFD->addAttr(BuiltinAttr::CreateImplicit(Context, BuiltinID));
             } else {
               ASTContext::GetBuiltinTypeError Error;
-              LookupNecessaryTypesForBuiltin(S, BuiltinID);
               QualType BuiltinType = Context.GetBuiltinType(BuiltinID, Error);
 
               if (!Error && !BuiltinType.isNull() &&
@@ -11267,8 +11162,7 @@ bool Sema::CheckFunctionDeclaration(Scope *S, FunctionDecl *NewFD,
       if (R->isIncompleteType() && !R->isVoidType())
         Diag(NewFD->getLocation(), diag::warn_return_value_udt_incomplete)
             << NewFD << R;
-      else if (!R.isPODType(Context) && !R->isVoidType() &&
-               !R->isObjCObjectPointerType())
+      else if (!R.isPODType(Context) && !R->isVoidType())
         Diag(NewFD->getLocation(), diag::warn_return_value_udt) << NewFD << R;
     }
 
@@ -11773,8 +11667,6 @@ namespace {
       Inherited::VisitUnaryOperator(E);
     }
 
-    void VisitObjCMessageExpr(ObjCMessageExpr *E) {}
-
     void VisitCXXConstructExpr(CXXConstructExpr *E) {
       if (E->getConstructor()->isCopyConstructor()) {
         Expr *ArgExpr = E->getArg(0);
@@ -11976,18 +11868,6 @@ QualType Sema::deduceVarTypeFromInitializer(VarDecl *VDecl,
     return QualType();
   }
 
-  // Expressions default to 'id' when we're in a debugger.
-  bool DefaultedAnyToId = false;
-  if (getLangOpts().DebuggerCastResultToId &&
-      Init->getType() == Context.UnknownAnyTy && !IsInitCapture) {
-    ExprResult Result = forceUnknownAnyToType(Init, Context.getObjCIdType());
-    if (Result.isInvalid()) {
-      return QualType();
-    }
-    Init = Result.get();
-    DefaultedAnyToId = true;
-  }
-
   // C++ [dcl.decomp]p1:
   //   If the assignment-expression [...] has array type A and no ref-qualifier
   //   is present, e has type cv A
@@ -12018,17 +11898,6 @@ QualType Sema::deduceVarTypeFromInitializer(VarDecl *VDecl,
           << (DeduceInit->getType().isNull() ? TSI->getType()
                                              : DeduceInit->getType())
           << DeduceInit->getSourceRange();
-  }
-
-  // Warn if we deduced 'id'. 'auto' usually implies type-safety, but using
-  // 'id' instead of a specific object type prevents most of our usual
-  // checks.
-  // We only want to warn outside of template instantiations, though:
-  // inside a template, the 'id' could have come from a parameter.
-  if (!inTemplateInstantiation() && !DefaultedAnyToId && !IsInitCapture &&
-      !DeducedType.isNull() && DeducedType->isObjCIdType()) {
-    SourceLocation Loc = TSI->getTypeLoc().getBeginLoc();
-    Diag(Loc, diag::warn_auto_var_is_id) << VN << Range;
   }
 
   return DeducedType;
@@ -12623,18 +12492,6 @@ void Sema::AddInitializerToDecl(Decl *RealDecl, Expr *Init, bool DirectInit) {
   // Get the decls type and save a reference for later, since
   // CheckInitializerTypes may change it.
   QualType DclT = VDecl->getType(), SavT = DclT;
-
-  // Expressions default to 'id' when we're in a debugger
-  // and we are assigning it to a variable of Objective-C pointer type.
-  if (getLangOpts().DebuggerCastResultToId && DclT->isObjCObjectPointerType() &&
-      Init->getType() == Context.UnknownAnyTy) {
-    ExprResult Result = forceUnknownAnyToType(Init, Context.getObjCIdType());
-    if (!Result.isUsable()) {
-      VDecl->setInvalidDecl();
-      return;
-    }
-    Init = Result.get();
-  }
 
   // Perform the initialization.
   bool InitializedFromParenListExpr = false;
@@ -14276,18 +14133,6 @@ ParmVarDecl *Sema::CheckParameter(DeclContext *DC, SourceLocation StartLoc,
                           NonTrivialCUnionContext::FunctionParam,
                           NTCUK_Destruct | NTCUK_Copy);
 
-  // Parameter declarators cannot be interface types. All ObjC objects are
-  // passed by reference.
-  if (T->isObjCObjectType()) {
-    SourceLocation TypeEndLoc =
-        getLocForEndOfToken(TSInfo->getTypeLoc().getEndLoc());
-    Diag(NameLoc,
-         diag::err_object_cannot_be_passed_returned_by_value) << 1 << T
-      << FixItHint::CreateInsertion(TypeEndLoc, "*");
-    T = Context.getObjCObjectPointerType(T);
-    New->setType(T);
-  }
-
   // __ptrauth is forbidden on parameters.
   if (T.getPointerAuth()) {
     Diag(NameLoc, diag::err_ptrauth_qualifier_invalid) << T << 1;
@@ -14752,10 +14597,6 @@ Decl *Sema::ActOnStartOfFunctionDef(Scope *FnBodyScope, Decl *D,
   // We want to attach documentation to original Decl (which might be
   // a function template).
   ActOnDocumentableDecl(D);
-  if (getCurLexicalContext()->isObjCContainer() &&
-      getCurLexicalContext()->getDeclKind() != Decl::ObjCCategoryImpl &&
-      getCurLexicalContext()->getDeclKind() != Decl::ObjCImplementation)
-    Diag(FD->getLocation(), diag::warn_function_def_in_objc_container);
 
   maybeAddDeclWithEffects(FD);
 
@@ -14837,8 +14678,6 @@ Decl *Sema::ActOnSkippedFunctionBody(Decl *Decl) {
     return nullptr;
   if (FunctionDecl *FD = Decl->getAsFunction())
     FD->setHasSkippedBody();
-  else if (ObjCMethodDecl *MD = dyn_cast<ObjCMethodDecl>(Decl))
-    MD->setHasSkippedBody();
   return Decl;
 }
 
@@ -15171,10 +15010,6 @@ Decl *Sema::ActOnFinishFunctionBody(Decl *dcl, Stmt *Body, bool IsInstantiation,
         DiagnoseUnguardedAvailabilityViolations(dcl);
     }
 
-    assert(!FSI->ObjCShouldCallSuper &&
-           "This should only be set for ObjC methods, which should have been "
-           "handled in the block above.");
-
     // Verify and clean out per-function state.
     if (Body && (!FD || !FD->isDefaulted())) {
       // C++ constructors that have function-try-blocks can't have return
@@ -15504,11 +15339,8 @@ void Sema::AddKnownFunctionAttributes(FunctionDecl *FD) {
     if (HasPrototype &&
         Context.BuiltinInfo.isPrintfLike(BuiltinID, FormatIdx, HasVAListArg)) {
       if (!FD->hasAttr<FormatAttr>() && FormatIdx < FD->getNumParams()) {
-        const char *fmt = "printf";
-        if (FD->getParamDecl(FormatIdx)->getType()->isObjCObjectPointerType())
-          fmt = "NSString";
         FD->addAttr(FormatAttr::CreateImplicit(Context,
-                                               &Context.Idents.get(fmt),
+                                               &Context.Idents.get("printf"),
                                                FormatIdx+1,
                                                HasVAListArg ? 0 : FormatIdx+2,
                                                FD->getLocation()));
@@ -16389,20 +16221,9 @@ Sema::ActOnTag(Scope *S, unsigned TagSpec, TagUseKind TUK, SourceLocation KWLoc,
       // with C structs, unions, and enums when looking for a matching
       // tag declaration or definition. See the similar lookup tweak
       // in Sema::LookupName; is there a better way to deal with this?
-      while (isa<RecordDecl, EnumDecl, ObjCContainerDecl>(SearchDC))
-        SearchDC = SearchDC->getParent();
-    } else if (getLangOpts().CPlusPlus) {
-      // Inside ObjCContainer want to keep it as a lexical decl context but go
-      // past it (most often to TranslationUnit) to find the semantic decl
-      // context.
-      while (isa<ObjCContainerDecl>(SearchDC))
+      while (isa<RecordDecl, EnumDecl>(SearchDC))
         SearchDC = SearchDC->getParent();
     }
-  } else if (getLangOpts().CPlusPlus) {
-    // Don't use ObjCContainerDecl as the semantic decl context for anonymous
-    // TagDecl the same way as we skip it for named TagDecl.
-    while (isa<ObjCContainerDecl>(SearchDC))
-      SearchDC = SearchDC->getParent();
   }
 
   if (Previous.isSingleResult() &&
@@ -17198,10 +17019,6 @@ void Sema::ActOnTagFinishDefinition(Scope *S, Decl *TagD,
   // Exit this scope of this tag's definition.
   PopDeclContext();
 
-  if (getCurLexicalContext()->isObjCContainer() &&
-      Tag->getDeclContext()->isFileContext())
-    Tag->setTopLevelDeclInObjCContainer();
-
   // Notify the consumer that we've defined a tag.
   if (!Tag->isInvalidDecl())
     Consumer.HandleTagDeclDefinition(Tag);
@@ -17873,23 +17690,6 @@ void Sema::ActOnFields(Scope *S, SourceLocation RecLoc, Decl *EnclosingDecl,
                        const ParsedAttributesView &Attrs) {
   assert(EnclosingDecl && "missing record or interface decl");
 
-  // If this is an Objective-C @implementation or category and we have
-  // new fields here we should reset the layout of the interface since
-  // it will now change.
-  if (!Fields.empty() && isa<ObjCContainerDecl>(EnclosingDecl)) {
-    ObjCContainerDecl *DC = cast<ObjCContainerDecl>(EnclosingDecl);
-    switch (DC->getKind()) {
-    default: break;
-    case Decl::ObjCCategory:
-      Context.ResetObjCLayout(cast<ObjCCategoryDecl>(DC)->getClassInterface());
-      break;
-    case Decl::ObjCImplementation:
-      Context.
-        ResetObjCLayout(cast<ObjCImplementationDecl>(DC)->getClassInterface());
-      break;
-    }
-  }
-
   RecordDecl *Record = dyn_cast<RecordDecl>(EnclosingDecl);
   CXXRecordDecl *CXXRecord = dyn_cast<CXXRecordDecl>(EnclosingDecl);
 
@@ -17944,65 +17744,58 @@ void Sema::ActOnFields(Scope *S, SourceLocation RecLoc, Decl *EnclosingDecl,
       FD->setInvalidDecl();
       EnclosingDecl->setInvalidDecl();
       continue;
-    } else if (FDTy->isIncompleteArrayType() &&
-               (Record || isa<ObjCContainerDecl>(EnclosingDecl))) {
-      if (Record) {
-        // Flexible array member.
-        // Microsoft and g++ is more permissive regarding flexible array.
-        // It will accept flexible array in union and also
-        // as the sole element of a struct/class.
-        unsigned DiagID = 0;
-        if (!Record->isUnion() && !IsLastField) {
-          Diag(FD->getLocation(), diag::err_flexible_array_not_at_end)
-              << FD->getDeclName() << FD->getType() << Record->getTagKind();
-          Diag((*(i + 1))->getLocation(), diag::note_next_field_declaration);
-          FD->setInvalidDecl();
-          EnclosingDecl->setInvalidDecl();
-          continue;
-        } else if (Record->isUnion())
-          DiagID = getLangOpts().MicrosoftExt
-                       ? diag::ext_flexible_array_union_ms
-                       : diag::ext_flexible_array_union_gnu;
-        else if (NumNamedMembers < 1)
-          DiagID = getLangOpts().MicrosoftExt
-                       ? diag::ext_flexible_array_empty_aggregate_ms
-                       : diag::ext_flexible_array_empty_aggregate_gnu;
+    } else if (FDTy->isIncompleteArrayType() && Record) {
+      // Flexible array member.
+      // Microsoft and g++ is more permissive regarding flexible array.
+      // It will accept flexible array in union and also
+      // as the sole element of a struct/class.
+      unsigned DiagID = 0;
+      if (!Record->isUnion() && !IsLastField) {
+        Diag(FD->getLocation(), diag::err_flexible_array_not_at_end)
+            << FD->getDeclName() << FD->getType() << Record->getTagKind();
+        Diag((*(i + 1))->getLocation(), diag::note_next_field_declaration);
+        FD->setInvalidDecl();
+        EnclosingDecl->setInvalidDecl();
+        continue;
+      } else if (Record->isUnion())
+        DiagID = getLangOpts().MicrosoftExt
+                     ? diag::ext_flexible_array_union_ms
+                     : diag::ext_flexible_array_union_gnu;
+      else if (NumNamedMembers < 1)
+        DiagID = getLangOpts().MicrosoftExt
+                     ? diag::ext_flexible_array_empty_aggregate_ms
+                     : diag::ext_flexible_array_empty_aggregate_gnu;
 
-        if (DiagID)
-          Diag(FD->getLocation(), DiagID)
-              << FD->getDeclName() << Record->getTagKind();
-        // While the layout of types that contain virtual bases is not specified
-        // by the C++ standard, both the Itanium and Microsoft C++ ABIs place
-        // virtual bases after the derived members.  This would make a flexible
-        // array member declared at the end of an object not adjacent to the end
-        // of the type.
-        if (CXXRecord && CXXRecord->getNumVBases() != 0)
-          Diag(FD->getLocation(), diag::err_flexible_array_virtual_base)
-              << FD->getDeclName() << Record->getTagKind();
-        if (!getLangOpts().C99)
-          Diag(FD->getLocation(), diag::ext_c99_flexible_array_member)
-              << FD->getDeclName() << Record->getTagKind();
+      if (DiagID)
+        Diag(FD->getLocation(), DiagID)
+            << FD->getDeclName() << Record->getTagKind();
+      // While the layout of types that contain virtual bases is not specified
+      // by the C++ standard, both the Itanium and Microsoft C++ ABIs place
+      // virtual bases after the derived members.  This would make a flexible
+      // array member declared at the end of an object not adjacent to the end
+      // of the type.
+      if (CXXRecord && CXXRecord->getNumVBases() != 0)
+        Diag(FD->getLocation(), diag::err_flexible_array_virtual_base)
+            << FD->getDeclName() << Record->getTagKind();
+      if (!getLangOpts().C99)
+        Diag(FD->getLocation(), diag::ext_c99_flexible_array_member)
+            << FD->getDeclName() << Record->getTagKind();
 
-        // If the element type has a non-trivial destructor, we would not
-        // implicitly destroy the elements, so disallow it for now.
-        //
-        // FIXME: GCC allows this. We should probably either implicitly delete
-        // the destructor of the containing class, or just allow this.
-        QualType BaseElem = Context.getBaseElementType(FD->getType());
-        if (!BaseElem->isDependentType() && BaseElem.isDestructedType()) {
-          Diag(FD->getLocation(), diag::err_flexible_array_has_nontrivial_dtor)
-            << FD->getDeclName() << FD->getType();
-          FD->setInvalidDecl();
-          EnclosingDecl->setInvalidDecl();
-          continue;
-        }
-        // Okay, we have a legal flexible array member at the end of the struct.
-        Record->setHasFlexibleArrayMember(true);
-      } else {
-        // In ObjCContainerDecl ivars with incomplete array type are accepted,
-        // unless they are followed by another ivar. That check is done
-        // elsewhere, after synthesized ivars are known.
+      // If the element type has a non-trivial destructor, we would not
+      // implicitly destroy the elements, so disallow it for now.
+      //
+      // FIXME: GCC allows this. We should probably either implicitly delete
+      // the destructor of the containing class, or just allow this.
+      QualType BaseElem = Context.getBaseElementType(FD->getType());
+      if (!BaseElem->isDependentType() && BaseElem.isDestructedType()) {
+        Diag(FD->getLocation(), diag::err_flexible_array_has_nontrivial_dtor)
+          << FD->getDeclName() << FD->getType();
+        FD->setInvalidDecl();
+        EnclosingDecl->setInvalidDecl();
+        continue;
       }
+      // Okay, we have a legal flexible array member at the end of the struct.
+      Record->setHasFlexibleArrayMember(true);
     } else if (!FDTy->isDependentType() &&
                RequireCompleteSizedType(
                    FD->getLocation(), FD->getType(),
@@ -18031,23 +17824,10 @@ void Sema::ActOnFields(Scope *S, SourceLocation RecLoc, Decl *EnclosingDecl,
           }
         }
       }
-      if (isa<ObjCContainerDecl>(EnclosingDecl) &&
-          RequireNonAbstractType(FD->getLocation(), FD->getType(),
-                                 diag::err_abstract_type_in_decl,
-                                 AbstractIvarType)) {
-        // Ivars can not have abstract class types
-        FD->setInvalidDecl();
-      }
       if (Record && RD->hasObjectMember())
         Record->setHasObjectMember(true);
       if (Record && RD->hasVolatileMember())
         Record->setHasVolatileMember(true);
-    } else if (FDTy->isObjCObjectType()) {
-      /// A field cannot be an Objective-c object
-      Diag(FD->getLocation(), diag::err_statically_allocated_object)
-        << FixItHint::CreateInsertion(FD->getLocation(), "*");
-      QualType T = Context.getObjCObjectPointerType(FD->getType());
-      FD->setType(T);
     } else if (Record && Record->isUnion() &&
                FD->getType().hasNonTrivialObjCLifetime() &&
                getSourceManager().isInSystemHeader(FD->getLocation()) &&

@@ -194,8 +194,7 @@ public:
                                      int LookupKind, Scope *S, CXXScopeSpec *SS,
                                      CorrectionCandidateCallback &CCC,
                                      DeclContext *MemberContext,
-                                     bool EnteringContext,
-                                     const ObjCObjectPointerType *OPT) {
+                                     bool EnteringContext) {
     return TypoCorrection();
   }
 

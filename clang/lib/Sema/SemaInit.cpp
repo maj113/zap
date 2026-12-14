@@ -75,14 +75,10 @@ static StringInitFailureKind IsStringInit(Expr *Init, const ArrayType *AT,
   if (!isa<ConstantArrayType>(AT) && !isa<IncompleteArrayType>(AT))
     return SIF_Other;
 
-  // See if this is a string literal or @encode.
+  // See if this is a string literal.
   Init = Init->IgnoreParens();
 
-  // Handle @encode, which is a narrow string.
-  if (isa<ObjCEncodeExpr>(Init) && AT->getElementType()->isCharType())
-    return SIF_None;
-
-  // Otherwise we can only handle string literals.
+  // We can only handle string literals.
   StringLiteral *SL = dyn_cast<StringLiteral>(Init);
   if (!SL)
     return SIF_Other;
@@ -175,7 +171,7 @@ static void updateStringLiteralType(Expr *E, QualType Ty) {
   while (true) {
     E->setType(Ty);
     E->setValueKind(VK_PRValue);
-    if (isa<StringLiteral>(E) || isa<ObjCEncodeExpr>(E))
+    if (isa<StringLiteral>(E))
       break;
     E = IgnoreParensSingleStep(E);
   }
@@ -1463,10 +1459,6 @@ void InitListChecker::CheckListElementTypes(const InitializedEntity &Entity,
   } else if (DeclType->isReferenceType()) {
     CheckReferenceType(Entity, IList, DeclType, Index,
                        StructuredList, StructuredIndex);
-  } else if (DeclType->isObjCObjectType()) {
-    if (!VerifyOnly)
-      SemaRef.Diag(IList->getBeginLoc(), diag::err_init_objc_class) << DeclType;
-    hadError = true;
   } else if (DeclType->isSizelessBuiltinType()) {
     // Checks for scalar type are sufficient for these types too.
     CheckScalarType(Entity, IList, DeclType, Index, StructuredList,
@@ -2665,10 +2657,6 @@ class FieldInitializerValidatorCCC final : public CorrectionCandidateCallback {
     return FD && FD->getDeclContext()->getRedeclContext()->Equals(Record);
   }
 
-  std::unique_ptr<CorrectionCandidateCallback> clone() override {
-    return std::make_unique<FieldInitializerValidatorCCC>(*this);
-  }
-
  private:
   const RecordDecl *Record;
 };
@@ -3320,30 +3308,6 @@ InitListChecker::CheckDesignatedInitializer(const InitializedEntity &Entity,
       // the init list.
       for (unsigned i = 0, e = StrLen; i != e; ++i) {
         llvm::APInt CodeUnit(PromotedCharTyWidth, SL->getCodeUnit(i));
-        Expr *Init = new (Context) IntegerLiteral(
-            Context, CodeUnit, PromotedCharTy, SubExpr->getExprLoc());
-        if (CharTy != PromotedCharTy)
-          Init = ImplicitCastExpr::Create(Context, CharTy, CK_IntegralCast,
-                                          Init, nullptr, VK_PRValue,
-                                          FPOptionsOverride());
-        StructuredList->updateInit(Context, i, Init);
-      }
-    } else {
-      ObjCEncodeExpr *E = cast<ObjCEncodeExpr>(SubExpr);
-      std::string Str;
-      Context.getObjCEncodingForType(E->getEncodedType(), Str);
-
-      // Get the length of the string.
-      uint64_t StrLen = Str.size();
-      if (const auto *CAT = dyn_cast<ConstantArrayType>(AT);
-          CAT && CAT->getSize().ult(StrLen))
-        StrLen = CAT->getZExtSize();
-      StructuredList->resizeInits(Context, StrLen);
-
-      // Build a literal for each character in the string, and put them into
-      // the init list.
-      for (unsigned i = 0, e = StrLen; i != e; ++i) {
-        llvm::APInt CodeUnit(PromotedCharTyWidth, Str[i]);
         Expr *Init = new (Context) IntegerLiteral(
             Context, CodeUnit, PromotedCharTy, SubExpr->getExprLoc());
         if (CharTy != PromotedCharTy)
@@ -4046,13 +4010,6 @@ void InitializationSequence::AddStringInitStep(QualType T) {
   Steps.push_back(S);
 }
 
-void InitializationSequence::AddObjCObjectConversionStep(QualType T) {
-  Step S;
-  S.Kind = SK_ObjCObjectConversion;
-  S.Type = T;
-  Steps.push_back(S);
-}
-
 void InitializationSequence::AddArrayInitStep(QualType T, bool IsGNUExtension) {
   Step S;
   S.Kind = IsGNUExtension ? SK_GNUArrayInit : SK_ArrayInit;
@@ -4074,22 +4031,6 @@ void InitializationSequence::AddArrayInitLoopStep(QualType T, QualType EltT) {
 void InitializationSequence::AddParenthesizedArrayInitStep(QualType T) {
   Step S;
   S.Kind = SK_ParenthesizedArrayInit;
-  S.Type = T;
-  Steps.push_back(S);
-}
-
-void InitializationSequence::AddPassByIndirectCopyRestoreStep(QualType type,
-                                                              bool shouldCopy) {
-  Step s;
-  s.Kind = (shouldCopy ? SK_PassByIndirectCopyRestore
-                       : SK_PassByIndirectRestore);
-  s.Type = type;
-  Steps.push_back(s);
-}
-
-void InitializationSequence::AddProduceObjCObjectStep(QualType T) {
-  Step S;
-  S.Kind = SK_ProduceObjCObject;
   S.Type = T;
   Steps.push_back(S);
 }
@@ -6164,88 +6105,6 @@ static void TryUserDefinedConversion(Sema &S,
   }
 }
 
-/// The non-zero enum values here are indexes into diagnostic alternatives.
-enum InvalidICRKind { IIK_okay, IIK_nonlocal, IIK_nonscalar };
-
-/// Determines whether this expression is an acceptable ICR source.
-static InvalidICRKind isInvalidICRSource(ASTContext &C, Expr *e,
-                                         bool isAddressOf, bool &isWeakAccess) {
-  // Skip parens.
-  e = e->IgnoreParens();
-
-  // Skip address-of nodes.
-  if (UnaryOperator *op = dyn_cast<UnaryOperator>(e)) {
-    if (op->getOpcode() == UO_AddrOf)
-      return isInvalidICRSource(C, op->getSubExpr(), /*addressof*/ true,
-                                isWeakAccess);
-
-  // Skip certain casts.
-  } else if (CastExpr *ce = dyn_cast<CastExpr>(e)) {
-    switch (ce->getCastKind()) {
-    case CK_Dependent:
-    case CK_BitCast:
-    case CK_LValueBitCast:
-    case CK_NoOp:
-      return isInvalidICRSource(C, ce->getSubExpr(), isAddressOf, isWeakAccess);
-
-    case CK_ArrayToPointerDecay:
-      return IIK_nonscalar;
-
-    case CK_NullToPointer:
-      return IIK_okay;
-
-    default:
-      break;
-    }
-
-  // If we have a declaration reference, it had better be a local variable.
-  } else if (isa<DeclRefExpr>(e)) {
-    // set isWeakAccess to true, to mean that there will be an implicit
-    // load which requires a cleanup.
-    if (e->getType().getObjCLifetime() == Qualifiers::OCL_Weak)
-      isWeakAccess = true;
-
-    if (!isAddressOf) return IIK_nonlocal;
-
-    VarDecl *var = dyn_cast<VarDecl>(cast<DeclRefExpr>(e)->getDecl());
-    if (!var) return IIK_nonlocal;
-
-    return (var->hasLocalStorage() ? IIK_okay : IIK_nonlocal);
-
-  // If we have a conditional operator, check both sides.
-  } else if (ConditionalOperator *cond = dyn_cast<ConditionalOperator>(e)) {
-    if (InvalidICRKind iik = isInvalidICRSource(C, cond->getLHS(), isAddressOf,
-                                                isWeakAccess))
-      return iik;
-
-    return isInvalidICRSource(C, cond->getRHS(), isAddressOf, isWeakAccess);
-
-  // These are never scalar.
-  } else if (isa<ArraySubscriptExpr>(e)) {
-    return IIK_nonscalar;
-
-  // Otherwise, it needs to be a null pointer constant.
-  } else {
-    return (e->isNullPointerConstant(C, Expr::NPC_ValueDependentIsNull)
-            ? IIK_okay : IIK_nonlocal);
-  }
-
-  return IIK_nonlocal;
-}
-
-/// Check whether the given expression is a valid operand for an
-/// indirect copy/restore.
-static void checkIndirectCopyRestoreSource(Sema &S, Expr *src) {
-  assert(src->isPRValue());
-  bool isWeakAccess = false;
-  InvalidICRKind iik = isInvalidICRSource(S.Context, src, false, isWeakAccess);
-  if (iik == IIK_okay) return;
-
-  S.Diag(src->getExprLoc(), diag::err_arc_nonlocal_writeback)
-    << ((unsigned) iik - 1)  // shift index into diagnostic explanations
-    << src->getSourceRange();
-}
-
 /// Determine whether we have compatible array types for the
 /// purposes of GNU by-copy array initialization.
 static bool hasCompatibleArrayTypes(ASTContext &Context, const ArrayType *Dest,
@@ -6653,29 +6512,7 @@ void InitializationSequence::InitializeFrom(Sema &S,
                               /*InOverloadResolution*/ false,
                               /*CStyle=*/Kind.isCStyleOrFunctionalCast());
 
-  if (ICS.isStandard() &&
-      ICS.Standard.Second == ICK_Writeback_Conversion) {
-    // Objective-C ARC writeback conversion.
-
-    // We should copy unless we're passing to an argument explicitly
-    // marked 'out'.
-    bool ShouldCopy = true;
-    if (ParmVarDecl *Param = cast_or_null<ParmVarDecl>(Entity.getDecl()))
-      ShouldCopy = (Param->getObjCDeclQualifier() != ParmVarDecl::OBJC_TQ_Out);
-
-    // If there was an lvalue adjustment, add it as a separate conversion.
-    if (ICS.Standard.First == ICK_Array_To_Pointer ||
-        ICS.Standard.First == ICK_Lvalue_To_Rvalue) {
-      ImplicitConversionSequence LvalueICS;
-      LvalueICS.setStandard();
-      LvalueICS.Standard.setAsIdentityConversion();
-      LvalueICS.Standard.setAllToTypes(ICS.Standard.getToType(0));
-      LvalueICS.Standard.First = ICS.Standard.First;
-      AddConversionSequenceStep(LvalueICS, ICS.Standard.getToType(0));
-    }
-
-    AddPassByIndirectCopyRestoreStep(DestType, ShouldCopy);
-  } else if (ICS.isBad()) {
+  if (ICS.isBad()) {
     if (DeclAccessPair Found;
         Initializer->getType() == Context.OverloadTy &&
         !S.ResolveAddressOfOverloadedFunction(Initializer, DestType,
@@ -6706,17 +6543,9 @@ static AssignmentAction getAssignmentAction(const InitializedEntity &Entity,
     return AssignmentAction::Initializing;
 
   case InitializedEntity::EK_Parameter:
-    if (Entity.getDecl() &&
-        isa<ObjCMethodDecl>(Entity.getDecl()->getDeclContext()))
-      return AssignmentAction::Sending;
-
     return AssignmentAction::Passing;
 
   case InitializedEntity::EK_Parameter_CF_Audited:
-    if (Entity.getDecl() &&
-      isa<ObjCMethodDecl>(Entity.getDecl()->getDeclContext()))
-      return AssignmentAction::Sending;
-
     return !Diagnose ? AssignmentAction::Passing
                      : AssignmentAction::Passing_CFAudited;
 
@@ -7096,11 +6925,6 @@ void InitializationSequence::PrintInitLocationNote(Sema &S,
     else
       S.Diag(Entity.getDecl()->getLocation(), diag::note_parameter_here);
   }
-  else if (Entity.getKind() == InitializedEntity::EK_RelatedResult &&
-           Entity.getMethodDecl())
-    S.Diag(Entity.getMethodDecl()->getLocation(),
-           diag::note_method_return_type_change)
-      << Entity.getMethodDecl()->getDeclName();
 }
 
 /// Returns true if the parameters describe a constructor initialization of
@@ -7611,15 +7435,11 @@ ExprResult InitializationSequence::Perform(Sema &S,
   case SK_RewrapInitList:
   case SK_CAssignment:
   case SK_StringInit:
-  case SK_ObjCObjectConversion:
   case SK_ArrayLoopIndex:
   case SK_ArrayLoopInit:
   case SK_ArrayInit:
   case SK_GNUArrayInit:
   case SK_ParenthesizedArrayInit:
-  case SK_PassByIndirectCopyRestore:
-  case SK_PassByIndirectRestore:
-  case SK_ProduceObjCObject:
   case SK_StdInitializerList: {
     assert(Args.size() == 1);
     CurInit = Args[0];
@@ -8155,12 +7975,6 @@ ExprResult InitializationSequence::Perform(Sema &S,
       break;
     }
 
-    case SK_ObjCObjectConversion:
-      CurInit = S.ImpCastExprToType(CurInit.get(), Step->Type,
-                          CK_ObjCObjectLValueCast,
-                          CurInit.get()->getValueKind());
-      break;
-
     case SK_ArrayLoopIndex: {
       Expr *Cur = CurInit.get();
       Expr *BaseExpr = new (S.Context)
@@ -8212,20 +8026,6 @@ ExprResult InitializationSequence::Perform(Sema &S,
       // this is a GNU extension.
       S.Diag(Kind.getLocation(), diag::ext_array_init_parens)
         << CurInit.get()->getSourceRange();
-      break;
-
-    case SK_PassByIndirectCopyRestore:
-    case SK_PassByIndirectRestore:
-      checkIndirectCopyRestoreSource(S, CurInit.get());
-      CurInit = new (S.Context) ObjCIndirectCopyRestoreExpr(
-          CurInit.get(), Step->Type,
-          Step->Kind == SK_PassByIndirectCopyRestore);
-      break;
-
-    case SK_ProduceObjCObject:
-      CurInit = ImplicitCastExpr::Create(
-          S.Context, Step->Type, CK_ARCProduceObject, CurInit.get(), nullptr,
-          VK_PRValue, FPOptionsOverride());
       break;
 
     case SK_StdInitializerList: {

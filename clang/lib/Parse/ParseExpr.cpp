@@ -572,10 +572,6 @@ public:
     return false;
   }
 
-  std::unique_ptr<CorrectionCandidateCallback> clone() override {
-    return std::make_unique<CastExpressionIdValidator>(*this);
-  }
-
  private:
   Token NextToken;
   bool AllowNonTypes;

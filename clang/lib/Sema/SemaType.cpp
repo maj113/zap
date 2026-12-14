@@ -6663,16 +6663,6 @@ static bool CheckNullabilityTypeSpecifier(TypeProcessingState &State,
                                        /*overrideExisting*/ false);
 }
 
-bool Sema::CheckImplicitNullabilityTypeSpecifier(QualType &Type,
-                                                 NullabilityKind Nullability,
-                                                 SourceLocation DiagLoc,
-                                                 bool AllowArrayTypes,
-                                                 bool OverrideExisting) {
-  return CheckNullabilityTypeSpecifier(
-      *this, nullptr, nullptr, Type, Nullability, DiagLoc,
-      /*isContextSensitive*/ false, AllowArrayTypes, OverrideExisting);
-}
-
 bool Sema::CheckVarDeclSizeAddressSpace(const VarDecl *VD, LangAS AS) {
   QualType T = VD->getType();
 

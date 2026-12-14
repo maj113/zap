@@ -47,10 +47,6 @@ class CXXMethodDecl;
 class CXXRecordDecl;
 class ImplicitParamDecl;
 class NamedDecl;
-class ObjCIvarRefExpr;
-class ObjCMessageExpr;
-class ObjCPropertyDecl;
-class ObjCPropertyRefExpr;
 class ParmVarDecl;
 class RecordDecl;
 class ReturnStmt;
@@ -280,12 +276,6 @@ public:
     setHasBranchProtectedScope();
     FirstCXXOrObjCTryLoc = TryLoc;
     FirstTryType = TryLocIsCXX;
-  }
-
-  void setHasObjCTry(SourceLocation TryLoc) {
-    setHasBranchProtectedScope();
-    FirstCXXOrObjCTryLoc = TryLoc;
-    FirstTryType = TryLocIsObjC;
   }
 
   void setHasSEHTry(SourceLocation TryLoc) {

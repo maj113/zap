@@ -1335,7 +1335,7 @@ void CodeGenModule::EmitVTableTypeMetadata(const CXXRecordDecl *RD,
       return D < 0 || (D == 0 && Offset < RHS.Offset);
     }
   };
-  std::vector<AddressPoint> AddressPoints;
+  SmallVector<AddressPoint, 8> AddressPoints;
   for (auto &&AP : VTLayout.getAddressPoints()) {
     AddressPoint N{AP.first.getBase(),
                    VTLayout.getVTableOffset(AP.second.VTableIndex) +

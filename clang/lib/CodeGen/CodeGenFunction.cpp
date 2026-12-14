@@ -1772,7 +1772,9 @@ CodeGenFunction::EmitNullInitialization(Address DestPtr, QualType Ty) {
 
   // With the pointer field protection feature, null pointers do not have a bit
   // pattern of zero in memory, so we must initialize them separately.
-  for (auto &Field : getContext().findPFPFields(Ty)) {
+  SmallVector<PFPField, 4> Fields;
+  getContext().findPFPFields(Ty, Fields);
+  for (auto &Field : Fields) {
     auto addr = EmitAddressOfPFPField(DestPtr, Field);
     Builder.CreateStore(llvm::ConstantPointerNull::get(VoidPtrTy), addr);
   }
@@ -2404,7 +2406,7 @@ llvm::Value *CodeGenFunction::emitBoolVecConversion(llvm::Value *SrcVec,
   if (NumElementsSrc == NumElementsDst)
     return SrcVec;
 
-  std::vector<int> ShuffleMask(NumElementsDst, -1);
+  SmallVector<int, 16> ShuffleMask(NumElementsDst, -1);
   for (unsigned MaskIdx = 0;
        MaskIdx < std::min<>(NumElementsDst, NumElementsSrc); ++MaskIdx)
     ShuffleMask[MaskIdx] = MaskIdx;
@@ -2513,7 +2515,9 @@ void CodeGenFunction::addInstToNewSourceAtom(llvm::Instruction *KeyInstruction,
 
 void CodeGenFunction::emitPFPPostCopyUpdates(Address DestPtr, Address SrcPtr,
                                              QualType Ty) {
-  for (auto &Field : getContext().findPFPFields(Ty)) {
+  SmallVector<PFPField, 4> Fields;
+  getContext().findPFPFields(Ty, Fields);
+  for (auto &Field : Fields) {
     if (getContext().arePFPFieldsTriviallyCopyable(Field.Field->getParent()))
       continue;
     auto DestFieldPtr = EmitAddressOfPFPField(DestPtr, Field);

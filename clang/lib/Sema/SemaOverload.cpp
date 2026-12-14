@@ -173,7 +173,6 @@ ImplicitConversionRank clang::GetConversionRank(ImplicitConversionKind Kind) {
       ICR_Complex_Real_Conversion,
       ICR_Conversion,
       ICR_Conversion,
-      ICR_Writeback_Conversion,
       ICR_C_Conversion,
       ICR_C_Conversion_Extension,
       ICR_Conversion,
@@ -5511,7 +5510,6 @@ static bool CheckConvertedConstantConversions(Sema &S,
   case ICK_Complex_Real:
   case ICK_Block_Pointer_Conversion:
   case ICK_TransparentUnionConversion:
-  case ICK_Writeback_Conversion:
   case ICK_C_Only_Conversion:
   case ICK_Incompatible_Pointer_Conversion:
   case ICK_Fixed_Point_Conversion:
@@ -14724,7 +14722,7 @@ ExprResult Sema::BuildCallToMemberFunction(Scope *S, Expr *MemExprE,
   auto BuildRecoveryExpr = [&](QualType Type) {
     if (!AllowRecovery)
       return ExprError();
-    std::vector<Expr *> SubExprs = {MemExprE};
+    SmallVector<Expr *, 8> SubExprs = {MemExprE};
     llvm::append_range(SubExprs, Args);
     return CreateRecoveryExpr(MemExprE->getBeginLoc(), RParenLoc, SubExprs,
                               Type);

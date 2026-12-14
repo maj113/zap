@@ -420,11 +420,8 @@ bool Sema::LookupTemplateName(LookupResult &Found, Scope *S, CXXScopeSpec &SS,
     //
     // ... should be accepted but we will not treat 'Vec' as a template name
     // here. The right thing to do would be to check if the name is a valid
-    // vector component name, and look up a template name if not. And similarly
-    // for lookups into Objective-C class and object types, where the same
-    // problem can arise.
-    if (ObjectType->isObjCObjectOrInterfaceType() ||
-        ObjectType->isVectorType()) {
+    // vector component name, and look up a template name if not.
+    if (ObjectType->isVectorType()) {
       Found.clear();
       return false;
     }
@@ -528,10 +525,6 @@ bool Sema::LookupTemplateName(LookupResult &Found, Scope *S, CXXScopeSpec &SS,
             !ND || !isa<TemplateDecl>(ND))
           return false;
         return QualifiedLookupValidatorCCC::ValidateCandidate(Candidate);
-      }
-
-      std::unique_ptr<CorrectionCandidateCallback> clone() final {
-        return std::make_unique<TemplateNameLookupValidatorCCC>(*this);
       }
     };
 
@@ -717,10 +710,6 @@ void Sema::diagnoseExprIntendedAsTemplateName(Scope *S, ExprResult TemplateName,
       if (auto *ND = Candidate.getCorrectionDecl())
         return S.getAsTemplateNameDecl(ND);
       return Candidate.isKeyword();
-    }
-
-    std::unique_ptr<CorrectionCandidateCallback> clone() override {
-      return std::make_unique<TemplateCandidateFilter>(*this);
     }
   };
 
@@ -3624,9 +3613,6 @@ resolveAssumedTemplateNameAsType(Sema &S, Scope *Scope,
     bool ValidateCandidate(const TypoCorrection &TC) override {
       return TC.getCorrectionDecl() &&
              getAsTypeTemplateDecl(TC.getCorrectionDecl());
-    }
-    std::unique_ptr<CorrectionCandidateCallback> clone() override {
-      return std::make_unique<CandidateCallback>(*this);
     }
   } FilterCCC;
 

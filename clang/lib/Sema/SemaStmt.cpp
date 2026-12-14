@@ -15,14 +15,12 @@
 #include "clang/AST/ASTLambda.h"
 #include "clang/AST/CXXInheritance.h"
 #include "clang/AST/CharUnits.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DynamicRecursiveASTVisitor.h"
 #include "clang/AST/EvaluatedExprVisitor.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/ExprObjC.h"
 #include "clang/AST/IgnoreExpr.h"
 #include "clang/AST/StmtCXX.h"
-#include "clang/AST/StmtObjC.h"
 #include "clang/AST/TypeLoc.h"
 #include "clang/AST/TypeOrdering.h"
 #include "clang/Basic/TargetInfo.h"
@@ -32,7 +30,6 @@
 #include "clang/Sema/Ownership.h"
 #include "clang/Sema/Scope.h"
 #include "clang/Sema/ScopeInfo.h"
-#include "clang/Sema/SemaObjC.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h"
@@ -287,18 +284,7 @@ void DiagnoseUnused(Sema &S, const Expr *E, std::optional<unsigned> DiagID) {
     return;
 
   E = WarnExpr;
-  if (const ObjCMessageExpr *ME = dyn_cast<ObjCMessageExpr>(E)) {
-    auto [OffendingDecl, A] = ME->getUnusedResultAttr(S.Context);
-    if (DiagnoseNoDiscard(S, OffendingDecl, A, Loc, R1, R2,
-                          /*isCtor=*/false))
-      return;
-  } else if (const PseudoObjectExpr *POE = dyn_cast<PseudoObjectExpr>(E)) {
-    const Expr *Source = POE->getSyntacticForm();
-    if (isa<ObjCSubscriptRefExpr>(Source))
-      DiagID = diag::warn_unused_container_subscript_expr;
-    else if (isa<ObjCPropertyRefExpr>(Source))
-      DiagID = diag::warn_unused_property_expr;
-  } else if (const CXXFunctionalCastExpr *FC
+  if (const CXXFunctionalCastExpr *FC
                                        = dyn_cast<CXXFunctionalCastExpr>(E)) {
     const Expr *E = FC->getSubExpr();
     if (const CXXBindTemporaryExpr *TE = dyn_cast<CXXBindTemporaryExpr>(E))
@@ -741,8 +727,6 @@ bool Sema::checkMustTailAttr(const Stmt *St, const Attr &MTA) {
     int ContextType;
     if (isa<BlockDecl>(CurContext))
       ContextType = 0;
-    else if (isa<ObjCMethodDecl>(CurContext))
-      ContextType = 1;
     else
       ContextType = 2;
     Diag(St->getBeginLoc(), diag::err_musttail_forbidden_from_this_context)
@@ -1326,7 +1310,7 @@ Sema::ActOnFinishSwitchStmt(SourceLocation SwitchLoc, Stmt *Switch,
   CaseValsTy CaseVals;
 
   // Keep track of any GNU case ranges we see.  The APSInt is the low value.
-  typedef std::vector<std::pair<llvm::APSInt, CaseStmt*> > CaseRangesTy;
+  typedef SmallVector<std::pair<llvm::APSInt, CaseStmt *>, 0> CaseRangesTy;
   CaseRangesTy CaseRanges;
 
   DefaultStmt *TheDefaultStmt = nullptr;
@@ -1462,7 +1446,7 @@ Sema::ActOnFinishSwitchStmt(SourceLocation SwitchLoc, Stmt *Switch,
       llvm::stable_sort(CaseRanges);
 
       // Scan the ranges, computing the high values and removing empty ranges.
-      std::vector<llvm::APSInt> HiVals;
+      SmallVector<llvm::APSInt, 8> HiVals;
       for (unsigned i = 0, e = CaseRanges.size(); i != e; ++i) {
         llvm::APSInt &LoVal = CaseRanges[i].first;
         CaseStmt *CR = CaseRanges[i].second;
@@ -2164,15 +2148,6 @@ namespace {
         Visit(Begin);
       if (const Stmt *End = S->getEndStmt())
         Visit(End);
-    }
-
-    void VisitObjCForCollectionStmt(const ObjCForCollectionStmt *S) {
-      // Only visit the initialization of a for loop; the body
-      // has a different break/continue scope.
-      if (const Stmt *Element = S->getElement())
-        Visit(Element);
-      if (const Stmt *Collection = S->getCollection())
-        Visit(Collection);
     }
 
     bool ContinueFound() { return ContinueLoc.isValid(); }
@@ -3925,9 +3900,7 @@ StmtResult Sema::BuildReturnStmt(SourceLocation ReturnLoc, Expr *RetValExp,
                                    SupressSimplerImplicitMoves);
 
   QualType FnRetType;
-  QualType RelatedRetType;
   const AttrVec *Attrs = nullptr;
-  bool isObjCMethod = false;
 
   FunctionDecl *FD = getCurFunctionDecl();
   if (FD) {
@@ -3940,18 +3913,6 @@ StmtResult Sema::BuildReturnStmt(SourceLocation ReturnLoc, Expr *RetValExp,
       if (isa<CXXBoolLiteralExpr>(RetValExp))
         Diag(ReturnLoc, diag::warn_main_returns_bool_literal)
             << RetValExp->getSourceRange();
-  } else if (ObjCMethodDecl *MD = getCurMethodDecl()) {
-    FnRetType = MD->getReturnType();
-    isObjCMethod = true;
-    if (MD->hasAttrs())
-      Attrs = &MD->getAttrs();
-    if (MD->hasRelatedResultType() && MD->getClassInterface()) {
-      // In the implementation of a method with a related return type, the
-      // type used to type-check the validity of return statements within the
-      // method body is a pointer to the type of the class being implemented.
-      RelatedRetType = Context.getObjCInterfaceType(MD->getClassInterface());
-      RelatedRetType = Context.getObjCObjectPointerType(RelatedRetType);
-    }
   } else // If we don't have a function/method context, bail.
     return StmtError();
 
@@ -4015,9 +3976,7 @@ StmtResult Sema::BuildReturnStmt(SourceLocation ReturnLoc, Expr *RetValExp,
         // so there's no legacy code to deal with.
         NamedDecl *CurDecl = getCurFunctionOrMethodDecl();
         int FunctionKind = 0;
-        if (isa<ObjCMethodDecl>(CurDecl))
-          FunctionKind = 1;
-        else if (isa<CXXConstructorDecl>(CurDecl))
+        if (isa<CXXConstructorDecl>(CurDecl))
           FunctionKind = 2;
         else if (isa<CXXDestructorDecl>(CurDecl))
           FunctionKind = 3;
@@ -4063,9 +4022,7 @@ StmtResult Sema::BuildReturnStmt(SourceLocation ReturnLoc, Expr *RetValExp,
           NamedDecl *CurDecl = getCurFunctionOrMethodDecl();
 
           int FunctionKind = 0;
-          if (isa<ObjCMethodDecl>(CurDecl))
-            FunctionKind = 1;
-          else if (isa<CXXConstructorDecl>(CurDecl))
+          if (isa<CXXConstructorDecl>(CurDecl))
             FunctionKind = 2;
           else if (isa<CXXDestructorDecl>(CurDecl))
             FunctionKind = 3;
@@ -4099,21 +4056,16 @@ StmtResult Sema::BuildReturnStmt(SourceLocation ReturnLoc, Expr *RetValExp,
       // C90 6.6.6.4p4
       unsigned DiagID = getLangOpts().C99 ? diag::ext_return_missing_expr
                                           : diag::warn_return_missing_expr;
-      // Note that at this point one of getCurFunctionDecl() or
-      // getCurMethodDecl() must be non-null (see above).
-      assert((getCurFunctionDecl() || getCurMethodDecl()) &&
-             "Not in a FunctionDecl or ObjCMethodDecl?");
-      bool IsMethod = FD == nullptr;
-      const NamedDecl *ND =
-          IsMethod ? cast<NamedDecl>(getCurMethodDecl()) : cast<NamedDecl>(FD);
-      Diag(ReturnLoc, DiagID) << ND << IsMethod;
+      // Note that at this point getCurFunctionDecl() is non-null (see above).
+      assert(FD && "Not in a FunctionDecl?");
+      Diag(ReturnLoc, DiagID) << FD << /*IsMethod*/ false;
     }
 
     Result = ReturnStmt::Create(Context, ReturnLoc, /* RetExpr=*/nullptr,
                                 /* NRVOCandidate=*/nullptr);
   } else {
     assert(RetValExp || HasDependentReturnType);
-    QualType RetType = RelatedRetType.isNull() ? FnRetType : RelatedRetType;
+    QualType RetType = FnRetType;
 
     // C99 6.8.6.4p3(136): The return statement is not an assignment. The
     // overlap restriction of subclause 6.5.16.1 does not apply to the case of
@@ -4136,22 +4088,7 @@ StmtResult Sema::BuildReturnStmt(SourceLocation ReturnLoc, Expr *RetValExp,
       }
       RetValExp = Res.getAs<Expr>();
 
-      // If we have a related result type, we need to implicitly
-      // convert back to the formal result type.  We can't pretend to
-      // initialize the result again --- we might end double-retaining
-      // --- so instead we initialize a notional temporary.
-      if (!RelatedRetType.isNull()) {
-        Entity = InitializedEntity::InitializeRelatedResult(getCurMethodDecl(),
-                                                            FnRetType);
-        Res = PerformCopyInitialization(Entity, ReturnLoc, RetValExp);
-        if (Res.isInvalid()) {
-          // FIXME: Clean up temporaries here anyway?
-          return StmtError();
-        }
-        RetValExp = Res.getAs<Expr>();
-      }
-
-      CheckReturnValExpr(RetValExp, FnRetType, ReturnLoc, isObjCMethod, Attrs,
+      CheckReturnValExpr(RetValExp, FnRetType, ReturnLoc, Attrs,
                          getCurFunctionDecl());
     }
 

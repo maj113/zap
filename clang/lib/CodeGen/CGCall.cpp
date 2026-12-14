@@ -1335,7 +1335,8 @@ static llvm::Value *CoerceIntOrPtrToIntOrPtr(llvm::Value *Val, llvm::Type *Ty,
 
 static llvm::Value *CreatePFPCoercedLoad(Address Src, QualType SrcFETy,
                                          llvm::Type *Ty, CodeGenFunction &CGF) {
-  std::vector<PFPField> PFPFields = CGF.getContext().findPFPFields(SrcFETy);
+  SmallVector<PFPField, 4> PFPFields;
+  CGF.getContext().findPFPFields(SrcFETy, PFPFields);
   if (PFPFields.empty())
     return nullptr;
 
@@ -1472,7 +1473,8 @@ static llvm::Value *CreateCoercedLoad(Address Src, QualType SrcFETy,
 
 static bool CreatePFPCoercedStore(llvm::Value *Src, QualType SrcFETy,
                                   Address Dst, CodeGenFunction &CGF) {
-  std::vector<PFPField> PFPFields = CGF.getContext().findPFPFields(SrcFETy);
+  SmallVector<PFPField, 4> PFPFields;
+  CGF.getContext().findPFPFields(SrcFETy, PFPFields);
   if (PFPFields.empty())
     return false;
 
@@ -1776,42 +1778,9 @@ bool CodeGenModule::ReturnTypeUsesSRet(const CGFunctionInfo &FI) {
   return RI.isIndirect() || (RI.isInAlloca() && RI.getInAllocaSRet());
 }
 
-bool CodeGenModule::ReturnTypeHasInReg(const CGFunctionInfo &FI) {
-  const auto &RI = FI.getReturnInfo();
-  return RI.getInReg();
-}
-
 bool CodeGenModule::ReturnSlotInterferesWithArgs(const CGFunctionInfo &FI) {
   return ReturnTypeUsesSRet(FI) &&
          getTargetCodeGenInfo().doesReturnSlotInterfereWithArgs();
-}
-
-bool CodeGenModule::ReturnTypeUsesFPRet(QualType ResultType) {
-  if (const BuiltinType *BT = ResultType->getAs<BuiltinType>()) {
-    switch (BT->getKind()) {
-    default:
-      return false;
-    case BuiltinType::Float:
-      return getTarget().useObjCFPRetForRealType(FloatModeKind::Float);
-    case BuiltinType::Double:
-      return getTarget().useObjCFPRetForRealType(FloatModeKind::Double);
-    case BuiltinType::LongDouble:
-      return getTarget().useObjCFPRetForRealType(FloatModeKind::LongDouble);
-    }
-  }
-
-  return false;
-}
-
-bool CodeGenModule::ReturnTypeUsesFP2Ret(QualType ResultType) {
-  if (const ComplexType *CT = ResultType->getAs<ComplexType>()) {
-    if (const BuiltinType *BT = CT->getElementType()->getAs<BuiltinType>()) {
-      if (BT->getKind() == BuiltinType::LongDouble)
-        return getTarget().useObjCFP2RetForComplexLongDouble();
-    }
-  }
-
-  return false;
 }
 
 llvm::FunctionType *CodeGenTypes::GetFunctionType(GlobalDecl GD) {

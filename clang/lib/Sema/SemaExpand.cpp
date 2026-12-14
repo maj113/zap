@@ -510,8 +510,8 @@ StmtResult Sema::FinishCXXExpansionStmt(Stmt *Exp, Stmt *Body) {
                        /*NewThis=*/false);
 
   // This can fail if this is an iterating expansion statement.
-  std::optional<uint64_t> NumInstantiations = ComputeExpansionSize(Expansion);
-  if (!NumInstantiations)
+  uint64_t NumInstantiations;
+  if (!ComputeExpansionSize(Expansion, NumInstantiations))
     return StmtError();
 
   // Collect preamble statements.
@@ -535,7 +535,7 @@ StmtResult Sema::FinishCXXExpansionStmt(Stmt *Exp, Stmt *Body) {
   }
 
   // Return an empty statement if the range is empty.
-  if (*NumInstantiations == 0) {
+  if (NumInstantiations == 0) {
     Expansion->getDecl()->setInstantiations(
         CXXExpansionStmtInstantiation::Create(Context, Expansion->getDecl(),
                                               /*Instantiations=*/{}, Preamble,
@@ -560,7 +560,7 @@ StmtResult Sema::FinishCXXExpansionStmt(Stmt *Exp, Stmt *Body) {
   QualType PtrDiffT = Context.getPointerDiffType();
   unsigned PtrDiffTWidth = Context.getIntWidth(PtrDiffT);
   bool PtrDiffTIsUnsigned = PtrDiffT->isUnsignedIntegerType();
-  for (uint64_t I = 0; I < *NumInstantiations; ++I) {
+  for (uint64_t I = 0; I < NumInstantiations; ++I) {
     llvm::APInt IVal{PtrDiffTWidth, I};
     TemplateArgument Arg{
         Context, llvm::APSInt{std::move(IVal), PtrDiffTIsUnsigned}, PtrDiffT};
@@ -599,13 +599,15 @@ ExprResult Sema::BuildCXXExpansionSelectExpr(InitListExpr *Range, Expr *Idx) {
   return Range->getInit(I);
 }
 
-std::optional<uint64_t>
-Sema::ComputeExpansionSize(CXXExpansionStmtPattern *Expansion) {
-  if (Expansion->isEnumerating())
-    return cast<CXXExpansionSelectExpr>(
+bool Sema::ComputeExpansionSize(CXXExpansionStmtPattern *Expansion,
+                                uint64_t &Size) {
+  if (Expansion->isEnumerating()) {
+    Size = cast<CXXExpansionSelectExpr>(
                Expansion->getExpansionVariable()->getInit())
-        ->getRangeExpr()
-        ->getNumInits();
+               ->getRangeExpr()
+               ->getNumInits();
+    return true;
+  }
 
   // [stmt.expand]p5.2 (CWG3131): N is the result of evaluating the expression
   //
@@ -623,26 +625,10 @@ Sema::ComputeExpansionSize(CXXExpansionStmtPattern *Expansion) {
 
     // TODO: Build the lambda and evaluate it.
     Diag(Loc, diag::err_iterating_expansion_stmt_unsupported);
-    return std::nullopt;
-
-#if 0 // This will be used once we support iterating expansion statements.
-    Expr::EvalResult ER;
-    SmallVector<PartialDiagnosticAt, 4> Notes;
-    ER.Diag = &Notes;
-    if (!Call.get()->EvaluateAsInt(ER, Context)) {
-      Diag(Loc, diag::err_expansion_size_expr_not_ice);
-      for (const auto &[Location, PDiag] : Notes)
-        Diag(Location, PDiag);
-      return std::nullopt;
-    }
-
-    // It shouldn't be possible for this to be negative since we compute this
-    // via the built-in '++' on a ptrdiff_t.
-    assert(ER.Val.getInt().isNonNegative());
-    return ER.Val.getInt().getZExtValue();
-#endif
+    return false;
   }
 
   assert(Expansion->isDestructuring());
-  return Expansion->getDecompositionDecl()->bindings().size();
+  Size = Expansion->getDecompositionDecl()->bindings().size();
+  return true;
 }

@@ -4333,7 +4333,7 @@ TagType::getTemplateArgs(const ASTContext &Ctx) const {
 }
 
 bool RecordType::hasConstFields() const {
-  std::vector<const RecordType *> RecordTypeList;
+  SmallVector<const RecordType *, 8> RecordTypeList;
   RecordTypeList.push_back(this);
   unsigned NextToCheckIndex = 0;
 

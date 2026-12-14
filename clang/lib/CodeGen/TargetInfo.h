@@ -225,14 +225,6 @@ public:
     return false;
   }
 
-  /// Adds constraints and types for result registers.
-  virtual void addReturnRegisterOutputs(
-      CodeGen::CodeGenFunction &CGF, CodeGen::LValue ReturnValue,
-      std::string &Constraints, std::vector<llvm::Type *> &ResultRegTypes,
-      std::vector<llvm::Type *> &ResultTruncRegTypes,
-      std::vector<CodeGen::LValue> &ResultRegDests, std::string &AsmString,
-      unsigned NumOutputs) const {}
-
   /// doesReturnSlotInterfereWithArgs - Return true if the target uses an
   /// argument slot for an 'sret' type.
   virtual bool doesReturnSlotInterfereWithArgs() const { return true; }

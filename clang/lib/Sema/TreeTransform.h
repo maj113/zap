@@ -3943,16 +3943,16 @@ bool TreeTransform<Derived>::PreparePackForExpansion(TemplateArgumentLoc In,
   // transformation on the pack expansion, producing another pack
   // expansion.
   TemplateArgumentLoc OutPattern;
-  std::optional<Sema::ArgPackSubstIndexRAII> SubstIndex(
-      std::in_place, getSema(), std::nullopt);
-  if (getDerived().TransformTemplateArgument(Pattern, OutPattern, Uneval))
-    return true;
+  {
+    Sema::ArgPackSubstIndexRAII SubstIndex(getSema(), std::nullopt);
+    if (getDerived().TransformTemplateArgument(Pattern, OutPattern, Uneval))
+      return true;
 
-  Out = getDerived().RebuildPackExpansion(OutPattern, Info.Ellipsis,
-                                          Info.NumExpansions);
-  if (Out.getArgument().isNull())
-    return true;
-  SubstIndex.reset();
+    Out = getDerived().RebuildPackExpansion(OutPattern, Info.Ellipsis,
+                                            Info.NumExpansions);
+    if (Out.getArgument().isNull())
+      return true;
+  }
 
   if (!OutPattern.getArgument().containsUnexpandedParameterPack())
     return false;

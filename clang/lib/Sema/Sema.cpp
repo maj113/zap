@@ -34,7 +34,6 @@
 #include "clang/Sema/ExternalSemaSource.h"
 #include "clang/Sema/Initialization.h"
 #include "clang/Sema/MultiplexExternalSemaSource.h"
-#include "clang/Sema/ObjCMethodList.h"
 #include "clang/Sema/Scope.h"
 #include "clang/Sema/ScopeInfo.h"
 #include "clang/Sema/SemaARM.h"
@@ -254,10 +253,10 @@ Sema::Sema(Preprocessor &pp, ASTContext &ctxt, ASTConsumer &consumer,
       AlignPackStack(AlignPackInfo()),
       DataSegStack(nullptr), BSSSegStack(nullptr), ConstSegStack(nullptr),
       CodeSegStack(nullptr), StrictGuardStackCheckStack(false),
-      FpPragmaStack(FPOptionsOverride()), CurInitSeg(), VisContext(nullptr),
+      FpPragmaStack(FPOptionsOverride()), CurInitSeg(),
       PragmaAttributeCurrentTargetDecl(nullptr),
       StdCoroutineTraitsCache(nullptr), IdResolver(pp),
-      OriginalLexicalContext(nullptr), StdInitializerList(nullptr),
+      StdInitializerList(nullptr),
       StdTypeIdentity(nullptr),
       FullyCheckedComparisonCategories(
           static_cast<unsigned>(ComparisonCategoryType::Last) + 1),
@@ -373,8 +372,6 @@ void Sema::Initialize() {
 Sema::~Sema() {
   assert(InstantiatingSpecializations.empty() &&
          "failed to clean up an InstantiatingTemplate?");
-
-  if (VisContext) FreeVisContext();
 
   // Kill all the active scopes.
   for (sema::FunctionScopeInfo *FSI : FunctionScopes)
@@ -1356,18 +1353,8 @@ FunctionDecl *Sema::getCurFunctionDecl(bool AllowLambda) const {
   return dyn_cast<FunctionDecl>(DC);
 }
 
-ObjCMethodDecl *Sema::getCurMethodDecl() {
-  DeclContext *DC = getFunctionLevelDeclContext();
-  while (isa<RecordDecl>(DC))
-    DC = DC->getParent();
-  return dyn_cast<ObjCMethodDecl>(DC);
-}
-
 NamedDecl *Sema::getCurFunctionOrMethodDecl() const {
-  DeclContext *DC = getFunctionLevelDeclContext();
-  if (isa<ObjCMethodDecl>(DC) || isa<FunctionDecl>(DC))
-    return cast<NamedDecl>(DC);
-  return nullptr;
+  return dyn_cast<FunctionDecl>(getFunctionLevelDeclContext());
 }
 
 void Sema::EmitDiagnostic(unsigned DiagID, const DiagnosticBuilder &DB) {

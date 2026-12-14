@@ -267,7 +267,7 @@ private:
   SourceRange CorrectionRange;
   bool ForceSpecifierReplacement = false;
 
-  std::vector<PartialDiagnostic> ExtraDiagnostics;
+  SmallVector<PartialDiagnostic, 0> ExtraDiagnostics;
 };
 
 /// Base class for callback objects used by Sema::CorrectTypo to check
@@ -292,7 +292,7 @@ public:
   /// The default predicate always returns true if the candidate is not a type
   /// name or keyword, true for types if WantTypeSpecifiers is true, and true
   /// for keywords if WantTypeSpecifiers, WantExpressionKeywords,
-  /// WantCXXNamedCasts, WantRemainingKeywords, or WantObjCSuper is true.
+  /// WantCXXNamedCasts or WantRemainingKeywords is true.
   virtual bool ValidateCandidate(const TypoCorrection &candidate);
 
   /// Method used by Sema::CorrectTypo to assign an "edit distance" rank
@@ -307,13 +307,6 @@ public:
                : InvalidDistance;
   }
 
-  /// Clone this CorrectionCandidateCallback. CorrectionCandidateCallbacks are
-  /// initially stack-allocated. However in case where delayed typo-correction
-  /// is done we need to move the callback to storage with a longer lifetime.
-  /// Every class deriving from CorrectionCandidateCallback must implement
-  /// this method.
-  virtual std::unique_ptr<CorrectionCandidateCallback> clone() = 0;
-
   void setTypoName(const IdentifierInfo *II) { Typo = II; }
   void setTypoNNS(NestedNameSpecifier NNS) { TypoNNS = NNS; }
 
@@ -325,10 +318,6 @@ public:
   bool WantCXXNamedCasts = true;
   bool WantFunctionLikeCasts = true;
   bool WantRemainingKeywords = true;
-  bool WantObjCSuper = false;
-  // Temporary hack for the one case where a CorrectTypoContext enum is used
-  // when looking up results.
-  bool IsObjCIvarLookup = false;
   bool IsAddressOfOperand = false;
 
 protected:
@@ -364,10 +353,6 @@ public:
     return CorrectionCandidateCallback::ValidateCandidate(Candidate);
   }
 
-  std::unique_ptr<CorrectionCandidateCallback> clone() override {
-    return std::make_unique<QualifiedLookupValidatorCCC>(*this);
-  }
-
 private:
   bool HasQualifier;
 };
@@ -377,10 +362,6 @@ public:
   explicit DefaultFilterCCC(const IdentifierInfo *Typo = nullptr,
                             NestedNameSpecifier TypoNNS = std::nullopt)
       : CorrectionCandidateCallback(Typo, TypoNNS) {}
-
-  std::unique_ptr<CorrectionCandidateCallback> clone() override {
-    return std::make_unique<DefaultFilterCCC>(*this);
-  }
 };
 
 /// Simple template class for restricting typo correction candidates
@@ -395,9 +376,6 @@ public:
   bool ValidateCandidate(const TypoCorrection &candidate) override {
     return candidate.getCorrectionDeclAs<C>();
   }
-  std::unique_ptr<CorrectionCandidateCallback> clone() override {
-    return std::make_unique<DeclFilterCCC>(*this);
-  }
 };
 
 // Callback class to limit the allowed keywords and to only accept typo
@@ -410,9 +388,6 @@ public:
                         MemberExpr *ME = nullptr);
 
   bool ValidateCandidate(const TypoCorrection &candidate) override;
-  std::unique_ptr<CorrectionCandidateCallback> clone() override {
-    return std::make_unique<FunctionCallFilterCCC>(*this);
-  }
 
 private:
   unsigned NumArgs;
@@ -434,9 +409,6 @@ public:
 
   bool ValidateCandidate(const TypoCorrection &candidate) override {
     return false;
-  }
-  std::unique_ptr<CorrectionCandidateCallback> clone() override {
-    return std::make_unique<NoTypoCorrectionCCC>(*this);
   }
 };
 

@@ -2005,9 +2005,9 @@ llvm::Value *ItaniumCXXABI::getVTableAddressPointInStructorWithVTT(
       CGF.Builder.CreateAlignedLoad(CGF.GlobalsVoidPtrTy, VTT,
                                     CGF.getPointerAlign());
 
-  if (auto PointerAuth = CGM.getVTablePointerAuthInfo(&CGF, VTableClass, VTT,
-                                                      /*IsVTTEntry=*/true))
-    AP = CGF.EmitPointerAuthAuth(*PointerAuth, AP);
+  if (CGPointerAuthInfo PointerAuth; CGM.getVTablePointerAuthInfo(
+          &CGF, VTableClass, VTT, PointerAuth, /*IsVTTEntry=*/true))
+    AP = CGF.EmitPointerAuthAuth(PointerAuth, AP);
 
   return AP;
 }

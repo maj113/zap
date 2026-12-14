@@ -239,7 +239,7 @@ public:
     llvm::Constant *AssociatedData;
   };
 
-  typedef std::vector<Structor> CtorList;
+  typedef SmallVector<Structor, 0> CtorList;
 
 private:
   ASTContext &Context;
@@ -299,7 +299,7 @@ private:
 
   /// This is a list of deferred decls which we have seen that *are* actually
   /// referenced. These get code generated when the module is done.
-  std::vector<GlobalDecl> DeferredDeclsToEmit;
+  SmallVector<GlobalDecl, 0> DeferredDeclsToEmit;
   void addDeferredDeclToEmit(GlobalDecl GD) {
     DeferredDeclsToEmit.emplace_back(GD);
     addEmittedDeferredDecl(GD);
@@ -329,12 +329,12 @@ private:
 
   /// List of alias we have emitted. Used to make sure that what they point to
   /// is defined once we get to the end of the of the translation unit.
-  std::vector<GlobalDecl> Aliases;
+  SmallVector<GlobalDecl, 0> Aliases;
 
   /// List of multiversion functions to be emitted. This list is processed in
   /// conjunction with other deferred symbols and is used to ensure that
   /// multiversion function resolvers and ifuncs are defined and emitted.
-  std::vector<GlobalDecl> MultiVersionFuncs;
+  SmallVector<GlobalDecl, 0> MultiVersionFuncs;
 
   llvm::MapVector<StringRef, llvm::TrackingVH<llvm::Constant>> Replacements;
 
@@ -354,19 +354,19 @@ private:
   llvm::DenseSet<GlobalDecl> DiagnosedConflictingDefinitions;
 
   /// A queue of (optional) vtables to consider emitting.
-  std::vector<const CXXRecordDecl*> DeferredVTables;
+  SmallVector<const CXXRecordDecl *, 0> DeferredVTables;
 
   /// The set of vtable classes whose vtable definitions were emitted.
   llvm::SmallPtrSet<const CXXRecordDecl *, 8> EmittedVTables;
 
   /// A queue of (optional) vtables that may be emitted opportunistically.
-  std::vector<const CXXRecordDecl *> OpportunisticVTables;
+  SmallVector<const CXXRecordDecl *, 0> OpportunisticVTables;
 
   /// List of global values which are required to be present in the object file;
   /// bitcast to i8*. This is used for forcing visibility of symbols which may
   /// otherwise be optimized out.
-  std::vector<llvm::WeakTrackingVH> LLVMUsed;
-  std::vector<llvm::WeakTrackingVH> LLVMCompilerUsed;
+  SmallVector<llvm::WeakTrackingVH, 0> LLVMUsed;
+  SmallVector<llvm::WeakTrackingVH, 0> LLVMCompilerUsed;
 
   /// Store the list of global constructors and their respective priorities to
   /// be emitted when the translation unit is complete.
@@ -381,7 +381,7 @@ private:
   llvm::StringMap<GlobalDecl, llvm::BumpPtrAllocator> Manglings;
 
   /// Global annotations.
-  std::vector<llvm::Constant*> Annotations;
+  SmallVector<llvm::Constant *, 0> Annotations;
 
   // Store deferred function annotations so they can be emitted at the end with
   // most up to date ValueDecl that will have all the inherited annotations.
@@ -415,15 +415,15 @@ private:
   StaticExternCMap StaticExternCValues;
 
   /// thread_local variables defined or used in this TU.
-  std::vector<const VarDecl *> CXXThreadLocals;
+  SmallVector<const VarDecl *, 0> CXXThreadLocals;
 
   /// thread_local variables with initializers that need to run
   /// before any thread_local variable in this TU is odr-used.
-  std::vector<llvm::Function *> CXXThreadLocalInits;
-  std::vector<const VarDecl *> CXXThreadLocalInitVars;
+  SmallVector<llvm::Function *, 0> CXXThreadLocalInits;
+  SmallVector<const VarDecl *, 0> CXXThreadLocalInitVars;
 
   /// Global variables with initializers that need to run before main.
-  std::vector<llvm::Function *> CXXGlobalInits;
+  SmallVector<llvm::Function *, 0> CXXGlobalInits;
 
   /// When a C++ decl with an initializer is deferred, null is
   /// appended to CXXGlobalInits, and the index of that null is placed
@@ -871,8 +871,6 @@ public:
 
   CGPointerAuthInfo getPointerAuthInfoForPointeeType(QualType type);
 
-  CGPointerAuthInfo getPointerAuthInfoForType(QualType type);
-
   bool shouldSignPointer(const PointerAuthSchema &Schema);
   llvm::Constant *getConstantSignedPointer(llvm::Constant *Pointer,
                                            const PointerAuthSchema &Schema,
@@ -891,9 +889,12 @@ public:
 
   uint16_t getPointerAuthDeclDiscriminator(GlobalDecl GD);
 
-  std::optional<CGPointerAuthInfo> getVTablePointerAuthInfo(
-      CodeGenFunction *Context, const CXXRecordDecl *Record,
-      llvm::Value *StorageAddress, bool IsVTTEntry = false);
+  /// Returns true and fills \p Info if vtable pointers of \p Record are signed.
+  bool getVTablePointerAuthInfo(CodeGenFunction *Context,
+                                const CXXRecordDecl *Record,
+                                llvm::Value *StorageAddress,
+                                CGPointerAuthInfo &Info,
+                                bool IsVTTEntry = false);
 
   std::optional<PointerAuthQualifier>
   getVTablePointerAuthentication(const CXXRecordDecl *thisClass,
@@ -1172,18 +1173,9 @@ public:
   /// Return true iff the given type uses 'sret' when used as a return type.
   bool ReturnTypeUsesSRet(const CGFunctionInfo &FI);
 
-  /// Return true iff the given type has `inreg` set.
-  bool ReturnTypeHasInReg(const CGFunctionInfo &FI);
-
   /// Return true iff the given type uses an argument slot when 'sret' is used
   /// as a return type.
   bool ReturnSlotInterferesWithArgs(const CGFunctionInfo &FI);
-
-  /// Return true iff the given type uses 'fpret' when used as a return type.
-  bool ReturnTypeUsesFPRet(QualType ResultType);
-
-  /// Return true iff the given type uses 'fp2ret' when used as a return type.
-  bool ReturnTypeUsesFP2Ret(QualType ResultType);
 
   /// Get the LLVM attributes and calling convention to use for a particular
   /// function type.
