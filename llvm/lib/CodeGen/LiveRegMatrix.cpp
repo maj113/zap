@@ -315,16 +315,6 @@ LaneBitmask LiveRegMatrix::checkInterferenceLanes(SlotIndex Start,
   return InterferingLanes;
 }
 
-Register LiveRegMatrix::getOneVReg(unsigned PhysReg) const {
-  const LiveInterval *VRegInterval = nullptr;
-  for (MCRegUnit Unit : TRI->regunits(PhysReg)) {
-    if ((VRegInterval = Matrix[Unit].getOneVReg()))
-      return VRegInterval->reg();
-  }
-
-  return MCRegister::NoRegister;
-}
-
 #ifndef NDEBUG
 bool LiveRegMatrix::isValid() const {
   // Build set of all valid LiveInterval pointers from LiveIntervals.

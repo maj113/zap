@@ -139,7 +139,6 @@ LLVM_ABI FunctionPass *createFastRegisterAllocator();
 /// allocator for optimized builds.
 ///
 LLVM_ABI FunctionPass *createGreedyRegisterAllocator();
-LLVM_ABI FunctionPass *createGreedyRegisterAllocator(RegAllocFilterFunc F);
 
 /// PrologEpilogCodeInserter - This pass inserts prolog and epilog code,
 /// and eliminates abstract frame references.
