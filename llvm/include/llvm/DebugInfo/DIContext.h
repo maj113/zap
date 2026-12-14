@@ -90,55 +90,6 @@ struct DILineInfo {
   }
 };
 
-using DILineInfoTable = SmallVector<std::pair<uint64_t, DILineInfo>, 16>;
-
-/// A format-neutral container for inlined code description.
-class DIInliningInfo {
-  SmallVector<DILineInfo, 4> Frames;
-
-public:
-  DIInliningInfo() = default;
-
-  /// Returns the frame at `Index`. Frames are stored in bottom-up
-  /// (leaf-to-root) order with increasing index.
-  const DILineInfo &getFrame(unsigned Index) const {
-    assert(Index < Frames.size());
-    return Frames[Index];
-  }
-
-  DILineInfo *getMutableFrame(unsigned Index) {
-    assert(Index < Frames.size());
-    return &Frames[Index];
-  }
-
-  uint32_t getNumberOfFrames() const { return Frames.size(); }
-
-  void addFrame(const DILineInfo &Frame) { Frames.push_back(Frame); }
-
-  void resize(unsigned i) { Frames.resize(i); }
-};
-
-/// Container for description of a global variable.
-struct DIGlobal {
-  std::string Name;
-  uint64_t Start = 0;
-  uint64_t Size = 0;
-  std::string DeclFile;
-  uint64_t DeclLine = 0;
-
-  DIGlobal() : Name(DILineInfo::BadString) {}
-};
-
-struct DILocal {
-  std::string FunctionName;
-  std::string Name;
-  std::string DeclFile;
-  uint64_t DeclLine = 0;
-  std::optional<int64_t> FrameOffset;
-  std::optional<uint64_t> Size;
-  std::optional<uint64_t> TagOffset;
-};
-
 /// A DINameKind is passed to name search methods to specify a
 /// preference regarding the type of name resolution the caller wants.
 enum class DINameKind { None, ShortName, LinkageName };
@@ -171,28 +122,6 @@ struct DILineInfoSpecifier {
   }
 };
 
-/// This is just a helper to programmatically construct DIDumpType.
-enum DIDumpTypeCounter {
-#define HANDLE_DWARF_SECTION(ENUM_NAME, ELF_NAME, CMDLINE_NAME, OPTION)        \
-  DIDT_ID_##ENUM_NAME,
-#include "llvm/BinaryFormat/Dwarf.def"
-#undef HANDLE_DWARF_SECTION
-  DIDT_ID_UUID,
-  DIDT_ID_Count
-};
-static_assert(DIDT_ID_Count <= 32, "section types overflow storage");
-
-/// Selects which debug sections get dumped.
-enum DIDumpType : unsigned {
-  DIDT_Null,
-  DIDT_All = ~0U,
-#define HANDLE_DWARF_SECTION(ENUM_NAME, ELF_NAME, CMDLINE_NAME, OPTION)        \
-  DIDT_##ENUM_NAME = 1U << DIDT_ID_##ENUM_NAME,
-#include "llvm/BinaryFormat/Dwarf.def"
-#undef HANDLE_DWARF_SECTION
-  DIDT_UUID = 1 << DIDT_ID_UUID,
-};
-
 class DIContext {
 public:
   enum DIContextKind { CK_DWARF };
@@ -201,23 +130,6 @@ public:
   virtual ~DIContext() = default;
 
   DIContextKind getKind() const { return Kind; }
-
-  // For getLineInfoForAddress and getLineInfoForDataAddress, std::nullopt is
-  // returned when debug info is missing for the given address.
-  virtual std::optional<DILineInfo> getLineInfoForAddress(
-      object::SectionedAddress Address,
-      DILineInfoSpecifier Specifier = DILineInfoSpecifier()) = 0;
-  virtual std::optional<DILineInfo>
-  getLineInfoForDataAddress(object::SectionedAddress Address) = 0;
-  virtual DILineInfoTable getLineInfoForAddressRange(
-      object::SectionedAddress Address, uint64_t Size,
-      DILineInfoSpecifier Specifier = DILineInfoSpecifier()) = 0;
-  virtual DIInliningInfo getInliningInfoForAddress(
-      object::SectionedAddress Address,
-      DILineInfoSpecifier Specifier = DILineInfoSpecifier()) = 0;
-
-  virtual std::vector<DILocal>
-  getLocalsForAddress(object::SectionedAddress Address) = 0;
 
 private:
   const DIContextKind Kind;

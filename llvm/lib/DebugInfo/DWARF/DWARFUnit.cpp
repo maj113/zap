@@ -15,7 +15,6 @@
 #include "llvm/DebugInfo/DWARF/DWARFContext.h"
 #include "llvm/DebugInfo/DWARF/DWARFDebugAbbrev.h"
 #include "llvm/DebugInfo/DWARF/DWARFDebugInfoEntry.h"
-#include "llvm/DebugInfo/DWARF/DWARFDebugLoc.h"
 #include "llvm/DebugInfo/DWARF/DWARFDebugRangeList.h"
 #include "llvm/DebugInfo/DWARF/DWARFDebugRnglists.h"
 #include "llvm/DebugInfo/DWARF/DWARFDie.h"
@@ -24,7 +23,6 @@
 #include "llvm/DebugInfo/DWARF/DWARFObject.h"
 #include "llvm/DebugInfo/DWARF/DWARFSection.h"
 #include "llvm/DebugInfo/DWARF/DWARFTypeUnit.h"
-#include "llvm/DebugInfo/DWARF/LowLevel/DWARFExpression.h"
 #include "llvm/Object/ObjectFile.h"
 #include "llvm/Support/DataExtractor.h"
 #include "llvm/Support/Errc.h"
@@ -387,11 +385,9 @@ void DWARFUnit::clear() {
   Abbrevs = nullptr;
   BaseAddr.reset();
   RangeSectionBase = 0;
-  LocSectionBase = 0;
   AddrOffsetSectionBase = std::nullopt;
   SU = nullptr;
   clearDIEs(false);
-  AddrDieMap.clear();
   if (DWO)
     DWO->clear();
   DWO.reset();
@@ -403,7 +399,7 @@ const char *DWARFUnit::getCompilationDir() {
 
 void DWARFUnit::extractDIEsToVector(
     bool AppendCUDie, bool AppendNonCUDies,
-    std::vector<DWARFDebugInfoEntry> &Dies) const {
+    SmallVectorImpl<DWARFDebugInfoEntry> &Dies) const {
   if (!AppendCUDie && !AppendNonCUDies)
     return;
 
@@ -487,7 +483,6 @@ void DWARFUnit::extractDIEsToVector(
 
     // Stop when compile unit die is removed from the parents stack.
   } while (Parents.size() > 1);
-  Dies.shrink_to_fit();
 }
 
 void DWARFUnit::extractDIEsIfNeeded(bool CUDieOnly) {
@@ -522,13 +517,11 @@ Error DWARFUnit::tryExtractDIEsIfNeeded(bool CUDieOnly) {
   if (!IsDWO) {
     assert(AddrOffsetSectionBase == std::nullopt);
     assert(RangeSectionBase == 0);
-    assert(LocSectionBase == 0);
     AddrOffsetSectionBase = toSectionOffset(UnitDie.find(DW_AT_addr_base));
     if (!AddrOffsetSectionBase)
       AddrOffsetSectionBase =
           toSectionOffset(UnitDie.find(DW_AT_GNU_addr_base));
     RangeSectionBase = toSectionOffset(UnitDie.find(DW_AT_rnglists_base), 0);
-    LocSectionBase = toSectionOffset(UnitDie.find(DW_AT_loclists_base), 0);
   }
 
   // In general, in DWARF v5 and beyond we derive the start of the unit's
@@ -571,33 +564,6 @@ Error DWARFUnit::tryExtractDIEsIfNeeded(bool CUDieOnly) {
                        toSectionOffset(UnitDie.find(DW_AT_rnglists_base),
                                        DWARFListTableHeader::getHeaderSize(
                                            Header.getFormat())));
-  }
-
-  if (IsDWO) {
-    // If we are reading a package file, we need to adjust the location list
-    // data based on the index entries.
-    StringRef Data = Header.getVersion() >= 5
-                         ? Context.getDWARFObj().getLoclistsDWOSection().Data
-                         : Context.getDWARFObj().getLocDWOSection().Data;
-    if (auto *IndexEntry = Header.getIndexEntry())
-      if (const auto *C = IndexEntry->getContribution(
-              Header.getVersion() >= 5 ? DW_SECT_LOCLISTS : DW_SECT_EXT_LOC))
-        Data = Data.substr(C->getOffset(), C->getLength());
-
-    DWARFDataExtractor DWARFData(Data, IsLittleEndian, getAddressByteSize());
-    LocTable =
-        std::make_unique<DWARFDebugLoclists>(DWARFData, Header.getVersion());
-    LocSectionBase = DWARFListTableHeader::getHeaderSize(Header.getFormat());
-  } else if (getVersion() >= 5) {
-    LocTable = std::make_unique<DWARFDebugLoclists>(
-        DWARFDataExtractor(Context.getDWARFObj(),
-                           Context.getDWARFObj().getLoclistsSection(),
-                           IsLittleEndian, getAddressByteSize()),
-        getVersion());
-  } else {
-    LocTable = std::make_unique<DWARFDebugLoc>(DWARFDataExtractor(
-        Context.getDWARFObj(), Context.getDWARFObj().getLocSection(),
-        IsLittleEndian, getAddressByteSize()));
   }
 
   // Don't fall back to DW_AT_GNU_ranges_base: it should be ignored for
@@ -658,14 +624,11 @@ bool DWARFUnit::parseDWO(StringRef DWOAlternativeLocation) {
 }
 
 void DWARFUnit::clearDIEs(bool KeepCUDie) {
-  // Do not use resize() + shrink_to_fit() to free memory occupied by dies.
-  // shrink_to_fit() is a *non-binding* request to reduce capacity() to size().
-  // It depends on the implementation whether the request is fulfilled.
-  // Create a new vector with a small capacity and assign it to the DieArray to
-  // have previous contents freed.
-  DieArray = (KeepCUDie && !DieArray.empty())
-                 ? std::vector<DWARFDebugInfoEntry>({DieArray[0]})
-                 : std::vector<DWARFDebugInfoEntry>();
+  // Move a new vector into DieArray to free the old buffer.
+  SmallVector<DWARFDebugInfoEntry, 0> Kept;
+  if (KeepCUDie && !DieArray.empty())
+    Kept.push_back(DieArray[0]);
+  DieArray = std::move(Kept);
 }
 
 Expected<DWARFAddressRangesVector>
@@ -708,191 +671,6 @@ Expected<DWARFAddressRangesVector> DWARFUnit::collectAddressRanges() {
                              "decoding address ranges: %s",
                              toString(CUDIERangesOrError.takeError()).c_str());
   return *CUDIERangesOrError;
-}
-
-Expected<DWARFLocationExpressionsVector>
-DWARFUnit::findLoclistFromOffset(uint64_t Offset) {
-  DWARFLocationExpressionsVector Result;
-
-  Error InterpretationError = Error::success();
-
-  Error ParseError = getLocationTable().visitAbsoluteLocationList(
-      Offset, getBaseAddress(),
-      [this](uint32_t Index) { return getAddrOffsetSectionItem(Index); },
-      [&](Expected<DWARFLocationExpression> L) {
-        if (L)
-          Result.push_back(std::move(*L));
-        else
-          InterpretationError =
-              joinErrors(L.takeError(), std::move(InterpretationError));
-        return !InterpretationError;
-      });
-
-  if (ParseError || InterpretationError)
-    return joinErrors(std::move(ParseError), std::move(InterpretationError));
-
-  return Result;
-}
-
-void DWARFUnit::updateAddressDieMap(DWARFDie Die) {
-  if (Die.isSubroutineDIE()) {
-    auto DIERangesOrError = Die.getAddressRanges();
-    if (DIERangesOrError) {
-      for (const auto &R : DIERangesOrError.get()) {
-        // Ignore 0-sized ranges.
-        if (R.LowPC == R.HighPC)
-          continue;
-        auto B = AddrDieMap.upper_bound(R.LowPC);
-        if (B != AddrDieMap.begin() && R.LowPC < (--B)->second.first) {
-          // The range is a sub-range of existing ranges, we need to split the
-          // existing range.
-          if (R.HighPC < B->second.first)
-            AddrDieMap[R.HighPC] = B->second;
-          if (R.LowPC > B->first)
-            AddrDieMap[B->first].first = R.LowPC;
-        }
-        AddrDieMap[R.LowPC] = std::make_pair(R.HighPC, Die);
-      }
-    } else
-      llvm::consumeError(DIERangesOrError.takeError());
-  }
-  // Parent DIEs are added to the AddrDieMap prior to the Children DIEs to
-  // simplify the logic to update AddrDieMap. The child's range will always
-  // be equal or smaller than the parent's range. With this assumption, when
-  // adding one range into the map, it will at most split a range into 3
-  // sub-ranges.
-  for (DWARFDie Child = Die.getFirstChild(); Child; Child = Child.getSibling())
-    updateAddressDieMap(Child);
-}
-
-DWARFDie DWARFUnit::getSubroutineForAddress(uint64_t Address) {
-  extractDIEsIfNeeded(false);
-  if (AddrDieMap.empty())
-    updateAddressDieMap(getUnitDIE());
-  auto R = AddrDieMap.upper_bound(Address);
-  if (R == AddrDieMap.begin())
-    return DWARFDie();
-  // upper_bound's previous item contains Address.
-  --R;
-  if (Address >= R->second.first)
-    return DWARFDie();
-  return R->second.second;
-}
-
-void DWARFUnit::updateVariableDieMap(DWARFDie Die) {
-  for (DWARFDie Child : Die) {
-    if (isType(Child.getTag()))
-      continue;
-    updateVariableDieMap(Child);
-  }
-
-  if (Die.getTag() != DW_TAG_variable)
-    return;
-
-  Expected<DWARFLocationExpressionsVector> Locations =
-      Die.getLocations(DW_AT_location);
-  if (!Locations) {
-    // Missing DW_AT_location is fine here.
-    consumeError(Locations.takeError());
-    return;
-  }
-
-  uint64_t Address = UINT64_MAX;
-
-  for (const DWARFLocationExpression &Location : *Locations) {
-    uint8_t AddressSize = getAddressByteSize();
-    DataExtractor Data(Location.Expr, isLittleEndian());
-    DWARFExpression Expr(Data, AddressSize);
-    auto It = Expr.begin();
-    if (It == Expr.end())
-      continue;
-
-    // Match exactly the main sequence used to describe global variables:
-    // `DW_OP_addr[x] [+ DW_OP_plus_uconst]`. Currently, this is the sequence
-    // that LLVM produces for DILocalVariables and DIGlobalVariables. If, in
-    // future, the DWARF producer (`DwarfCompileUnit::addLocationAttribute()` is
-    // a good starting point) is extended to use further expressions, this code
-    // needs to be updated.
-    uint64_t LocationAddr;
-    if (It->getCode() == dwarf::DW_OP_addr) {
-      LocationAddr = It->getRawOperand(0);
-    } else if (It->getCode() == dwarf::DW_OP_addrx) {
-      uint64_t DebugAddrOffset = It->getRawOperand(0);
-      if (auto Pointer = getAddrOffsetSectionItem(DebugAddrOffset)) {
-        LocationAddr = Pointer->Address;
-      }
-    } else {
-      continue;
-    }
-
-    // Read the optional 2nd operand, a DW_OP_plus_uconst.
-    if (++It != Expr.end()) {
-      if (It->getCode() != dwarf::DW_OP_plus_uconst)
-        continue;
-
-      LocationAddr += It->getRawOperand(0);
-
-      // Probe for a 3rd operand, if it exists, bail.
-      if (++It != Expr.end())
-        continue;
-    }
-
-    Address = LocationAddr;
-    break;
-  }
-
-  // Get the size of the global variable. If all else fails (i.e. the global has
-  // no type), then we use a size of one to still allow symbolization of the
-  // exact address.
-  uint64_t GVSize = 1;
-  if (Die.getAttributeValueAsReferencedDie(DW_AT_type))
-    if (std::optional<uint64_t> Size = Die.getTypeSize(getAddressByteSize()))
-      GVSize = *Size;
-
-  if (Address != UINT64_MAX)
-    VariableDieMap[Address] = {Address + GVSize, Die};
-}
-
-DWARFDie DWARFUnit::getVariableForAddress(uint64_t Address) {
-  extractDIEsIfNeeded(false);
-
-  auto RootDie = getUnitDIE();
-
-  auto RootLookup = RootsParsedForVariables.insert(RootDie.getOffset());
-  if (RootLookup.second)
-    updateVariableDieMap(RootDie);
-
-  auto R = VariableDieMap.upper_bound(Address);
-  if (R == VariableDieMap.begin())
-    return DWARFDie();
-
-  // upper_bound's previous item contains Address.
-  --R;
-  if (Address >= R->second.first)
-    return DWARFDie();
-  return R->second.second;
-}
-
-void
-DWARFUnit::getInlinedChainForAddress(uint64_t Address,
-                                     SmallVectorImpl<DWARFDie> &InlinedChain) {
-  assert(InlinedChain.empty());
-  // Try to look for subprogram DIEs in the DWO file.
-  parseDWO();
-  // First, find the subroutine that contains the given address (the leaf
-  // of inlined chain).
-  DWARFDie SubroutineDIE =
-      (DWO ? *DWO : *this).getSubroutineForAddress(Address);
-
-  while (SubroutineDIE) {
-    if (SubroutineDIE.isSubprogramDIE()) {
-      InlinedChain.push_back(SubroutineDIE);
-      return;
-    }
-    if (SubroutineDIE.getTag() == DW_TAG_inlined_subroutine)
-      InlinedChain.push_back(SubroutineDIE);
-    SubroutineDIE  = SubroutineDIE.getParent();
-  }
 }
 
 const DWARFUnitIndex &llvm::getDWARFUnitIndex(DWARFContext &Context,
@@ -1187,9 +965,3 @@ std::optional<uint64_t> DWARFUnit::getRnglistOffset(uint32_t Index) {
   return std::nullopt;
 }
 
-std::optional<uint64_t> DWARFUnit::getLoclistOffset(uint32_t Index) {
-  if (std::optional<uint64_t> Off = llvm::DWARFListTableHeader::getOffsetEntry(
-          LocTable->getData(), LocSectionBase, getFormat(), Index))
-    return *Off + LocSectionBase;
-  return std::nullopt;
-}

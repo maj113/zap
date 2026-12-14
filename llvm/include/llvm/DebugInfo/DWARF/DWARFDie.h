@@ -17,7 +17,6 @@
 #include "llvm/DebugInfo/DWARF/DWARFAddressRange.h"
 #include "llvm/DebugInfo/DWARF/DWARFAttribute.h"
 #include "llvm/DebugInfo/DWARF/DWARFDebugInfoEntry.h"
-#include "llvm/DebugInfo/DWARF/DWARFLocationExpression.h"
 #include "llvm/Support/Compiler.h"
 #include <cassert>
 #include <cstdint>
@@ -84,12 +83,6 @@ public:
 
   /// Returns true for a valid DIE that terminates a sibling chain.
   bool isNULL() const { return getAbbreviationDeclarationPtr() == nullptr; }
-
-  /// Returns true if DIE represents a subprogram (not inlined).
-  LLVM_ABI bool isSubprogramDIE() const;
-
-  /// Returns true if DIE represents a subprogram or an inlined subroutine.
-  LLVM_ABI bool isSubroutineDIE() const;
 
   /// Get the parent of this DIE object.
   ///
@@ -207,61 +200,10 @@ public:
   /// information is available.
   LLVM_ABI Expected<DWARFAddressRangesVector> getAddressRanges() const;
 
-  LLVM_ABI Expected<DWARFLocationExpressionsVector>
-  getLocations(dwarf::Attribute Attr) const;
-
-  /// If a DIE represents a subprogram (or inlined subroutine), returns its
-  /// mangled name (or short name, if mangled is missing). This name may be
-  /// fetched from specification or abstract origin for this subprogram.
-  /// Returns null if no name is found.
-  LLVM_ABI const char *getSubroutineName(DINameKind Kind) const;
-
-  /// Return the DIE name resolving DW_AT_specification or DW_AT_abstract_origin
-  /// references if necessary. For the LinkageName case it additionaly searches
-  /// for ShortName if LinkageName is not found.
-  /// Returns null if no name is found.
-  LLVM_ABI const char *getName(DINameKind Kind) const;
-
   /// Return the DIE short name resolving DW_AT_specification or
   /// DW_AT_abstract_origin references if necessary. Returns null if no name
   /// is found.
   LLVM_ABI const char *getShortName() const;
-
-  /// Return the DIE linkage name resolving DW_AT_specification or
-  /// DW_AT_abstract_origin references if necessary. Returns null if no name
-  /// is found.
-  LLVM_ABI const char *getLinkageName() const;
-
-  /// Returns the declaration line (start line) for a DIE, assuming it specifies
-  /// a subprogram. This may be fetched from specification or abstract origin
-  /// for this subprogram by resolving DW_AT_sepcification or
-  /// DW_AT_abstract_origin references if necessary.
-  LLVM_ABI uint64_t getDeclLine() const;
-  LLVM_ABI std::string
-  getDeclFile(DILineInfoSpecifier::FileLineInfoKind Kind) const;
-
-  /// Retrieves values of DW_AT_call_file, DW_AT_call_line and DW_AT_call_column
-  /// from DIE (or zeroes if they are missing). This function looks for
-  /// DW_AT_call attributes in this DIE only, it will not resolve the attribute
-  /// values in any DW_AT_specification or DW_AT_abstract_origin DIEs.
-  /// \param CallFile filled in with non-zero if successful, zero if there is no
-  /// DW_AT_call_file attribute in this DIE.
-  /// \param CallLine filled in with non-zero if successful, zero if there is no
-  /// DW_AT_call_line attribute in this DIE.
-  /// \param CallColumn filled in with non-zero if successful, zero if there is
-  /// no DW_AT_call_column attribute in this DIE.
-  /// \param CallDiscriminator filled in with non-zero if successful, zero if
-  /// there is no DW_AT_GNU_discriminator attribute in this DIE.
-  LLVM_ABI void getCallerFrame(uint32_t &CallFile, uint32_t &CallLine,
-                               uint32_t &CallColumn,
-                               uint32_t &CallDiscriminator) const;
-
-  /// Gets the type size (in bytes) for this DIE.
-  ///
-  /// \param PointerSize the pointer size of the containing CU.
-  /// \returns if this is a type DIE, or this DIE contains a DW_AT_type, returns
-  /// the size of the type.
-  LLVM_ABI std::optional<uint64_t> getTypeSize(uint64_t PointerSize);
 
   class iterator;
 
