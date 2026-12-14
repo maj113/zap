@@ -286,9 +286,6 @@ public:
     return Diagnostics;
   }
 
-  /// setDiagnostics - Replace the current diagnostics engine.
-  void setDiagnostics(llvm::IntrusiveRefCntPtr<DiagnosticsEngine> Value);
-
   DiagnosticConsumer &getDiagnosticClient() const {
     assert(Diagnostics && Diagnostics->getClient() &&
            "Compiler instance has no diagnostic client!");
@@ -366,9 +363,6 @@ public:
     return FileMgr;
   }
 
-  /// Replace the current file manager.
-  void setFileManager(IntrusiveRefCntPtr<FileManager> Value);
-
   /// @}
   /// @name Output Manager
   /// @{
@@ -398,9 +392,6 @@ public:
     return SourceMgr;
   }
 
-  /// setSourceManager - Replace the current source manager.
-  void setSourceManager(llvm::IntrusiveRefCntPtr<SourceManager> Value);
-
   /// @}
   /// @name Preprocessor
   /// @{
@@ -412,9 +403,6 @@ public:
     assert(PP && "Compiler instance has no preprocessor!");
     return *PP;
   }
-
-  /// Replace the current preprocessor.
-  void setPreprocessor(std::shared_ptr<Preprocessor> Value);
 
   /// @}
   /// @name ASTContext

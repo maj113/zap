@@ -60,11 +60,6 @@ CompilerInstance::~CompilerInstance() {
   assert(OutputFiles.empty() && "Still output files in flight?");
 }
 
-void CompilerInstance::setDiagnostics(
-    llvm::IntrusiveRefCntPtr<DiagnosticsEngine> Value) {
-  Diagnostics = std::move(Value);
-}
-
 void CompilerInstance::setTarget(TargetInfo *Value) { Target = Value; }
 
 bool CompilerInstance::createTarget() {
@@ -93,21 +88,6 @@ bool CompilerInstance::createTarget() {
   getTarget().adjust(getDiagnostics(), getLangOpts());
 
   return true;
-}
-
-void CompilerInstance::setFileManager(IntrusiveRefCntPtr<FileManager> Value) {
-  assert(Value == nullptr ||
-         getVirtualFileSystemPtr() == Value->getVirtualFileSystemPtr());
-  FileMgr = std::move(Value);
-}
-
-void CompilerInstance::setSourceManager(
-    llvm::IntrusiveRefCntPtr<SourceManager> Value) {
-  SourceMgr = std::move(Value);
-}
-
-void CompilerInstance::setPreprocessor(std::shared_ptr<Preprocessor> Value) {
-  PP = std::move(Value);
 }
 
 void CompilerInstance::setASTContext(

@@ -192,9 +192,6 @@ public:
   /// llvm::vfs::getRealFileSystem().
   FileManager(const FileSystemOptions &FileSystemOpts,
               IntrusiveRefCntPtr<llvm::vfs::FileSystem> FS);
-  /// Construct a file manager over the real file system. Separate from the
-  /// overload above so that callers do not need a complete FileSystem type.
-  explicit FileManager(const FileSystemOptions &FileSystemOpts);
   ~FileManager();
 
   /// Returns the number of unique real file entries cached by the file manager.
