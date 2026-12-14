@@ -121,31 +121,6 @@ private:
   std::unique_ptr<StaticDataProfileInfo> Info;
 };
 
-class LLVM_ABI StaticDataProfileInfoAnalysis
-    : public AnalysisInfoMixin<StaticDataProfileInfoAnalysis> {
-public:
-  static AnalysisKey Key;
-
-  class Result {
-    std::unique_ptr<StaticDataProfileInfo> HeldInfo;
-    Result(std::unique_ptr<StaticDataProfileInfo> &&Info)
-        : HeldInfo(std::move(Info)) {}
-    friend class StaticDataProfileInfoAnalysis;
-
-  public:
-    StaticDataProfileInfo &getStaticDataProfileInfo() {
-      return *HeldInfo;
-    }
-
-    bool invalidate(Module &, const PreservedAnalyses &,
-                    ModuleAnalysisManager::Invalidator &) {
-      return false;
-    }
-  };
-
-  Result run(Module &M, ModuleAnalysisManager &);
-};
-
 } // namespace llvm
 
 #endif // LLVM_ANALYSIS_STATICDATAPROFILEINFO_H

@@ -198,10 +198,3 @@ StaticDataProfileInfoWrapperPass::StaticDataProfileInfoWrapperPass()
     : ImmutablePass(ID) {}
 
 char StaticDataProfileInfoWrapperPass::ID = 0;
-
-StaticDataProfileInfoAnalysis::Result
-StaticDataProfileInfoAnalysis::run(Module &M, ModuleAnalysisManager &) {
-  return StaticDataProfileInfoAnalysis::Result(computeStaticDataProfileInfo(M));
-}
-
-AnalysisKey llvm::StaticDataProfileInfoAnalysis::Key;

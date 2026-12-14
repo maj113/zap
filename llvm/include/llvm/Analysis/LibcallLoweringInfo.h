@@ -129,9 +129,6 @@ public:
 
   operator bool() const { return RTLCI != nullptr; }
 
-  LLVM_ABI bool invalidate(Module &, const PreservedAnalyses &,
-                           ModuleAnalysisManager::Invalidator &);
-
   /// Return the LibcallLoweringInfo for the context identified by \p Key,
   /// creating it (via \p ApplyContextRules) on first request. \p Key should be
   /// TargetSubtargetInfo*.
@@ -153,20 +150,6 @@ private:
     return LoweringMap.try_emplace(Key, *RTLCI, ApplyContextRules)
         .first->second;
   }
-};
-
-class LibcallLoweringModuleAnalysis
-    : public AnalysisInfoMixin<LibcallLoweringModuleAnalysis> {
-private:
-  friend AnalysisInfoMixin<LibcallLoweringModuleAnalysis>;
-  LLVM_ABI static AnalysisKey Key;
-
-  ModuleLibcallLoweringInfo LibcallLoweringMap;
-
-public:
-  using Result = ModuleLibcallLoweringInfo;
-
-  LLVM_ABI Result run(Module &M, ModuleAnalysisManager &);
 };
 
 } // end namespace llvm

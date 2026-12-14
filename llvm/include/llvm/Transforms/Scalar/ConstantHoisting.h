@@ -113,8 +113,6 @@ struct ConstantInfo {
 class ConstantHoistingPass
     : public OptionalPassInfoMixin<ConstantHoistingPass> {
 public:
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
-
   // Glue for old PM.
   LLVM_ABI bool runImpl(Function &F, TargetTransformInfo &TTI,
                         DominatorTree &DT,

@@ -16,22 +16,16 @@
 
 namespace llvm {
 
-class LLVM_ABI RuntimeLibraryAnalysis
-    : public AnalysisInfoMixin<RuntimeLibraryAnalysis> {
+class LLVM_ABI RuntimeLibraryAnalysis {
 public:
-  using Result = RTLIB::RuntimeLibcallsInfo;
-
   RuntimeLibraryAnalysis() = default;
   RuntimeLibraryAnalysis(StringRef ABIName,
                          VectorLibrary VecLib = VectorLibrary::NoLibrary)
       : ABIName(ABIName.str()), VecLib(VecLib) {}
 
-  RTLIB::RuntimeLibcallsInfo run(const Module &M, ModuleAnalysisManager &);
+  RTLIB::RuntimeLibcallsInfo run(const Module &M);
 
 private:
-  friend AnalysisInfoMixin<RuntimeLibraryAnalysis>;
-  static AnalysisKey Key;
-
   // FIXME: These are TargetOptions values that are not yet represented in the
   // IR, copied here so run() can forward them to the RuntimeLibcallsInfo Module
   // constructor. Delete each one as they are migrated to module flags.
@@ -50,10 +44,8 @@ public:
                             VectorLibrary VecLib = VectorLibrary::NoLibrary);
 
   const RTLIB::RuntimeLibcallsInfo &getRTLCI(const Module &M) {
-    if (!RTLCI) {
-      ModuleAnalysisManager DummyMAM;
-      RTLCI = RTLA.run(M, DummyMAM);
-    }
+    if (!RTLCI)
+      RTLCI = RTLA.run(M);
 
     return *RTLCI;
   }
