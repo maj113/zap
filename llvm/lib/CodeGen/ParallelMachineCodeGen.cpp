@@ -645,7 +645,6 @@ bool RunPass::runOnModule(Module &M) {
 
   // Each function's IPRA mask slot: a function stores only its own mask, and
   // the map does not change while the threads run.
-  PRUI.setTargetMachine(TM);
   for (Function *F : Order)
     PRUI.storeUpdateRegUsageInfo(*F, {});
   // The shared caches, and the subtargets' registers' alias lists.

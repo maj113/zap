@@ -187,10 +187,6 @@ TargetPassConfig::TargetPassConfig(TargetMachine &TM, PassManagerBase &PM)
   if (TM.Options.EnableIPRA)
     setRequiresCodeGenSCCOrder();
 
-  if (Opts.regalloc_fast_tied != BoolOrDefault::Default)
-    TM.setEnableTiedFastRegAlloc(Opts.regalloc_fast_tied ==
-                                 BoolOrDefault::True);
-
   VerifyMode =
       computeMachineVerifierMode(valueOr(Opts.verify_machineinstrs, false));
 }
@@ -537,16 +533,11 @@ void TargetPassConfig::addMachinePasses() {
   // Run pre-sched2 passes.
   addPreSched2();
 
-  // Second pass scheduler.
-  // Let Target optionally insert this pass by itself at some other
-  // point.
+  // Second pass scheduler. Targets substitute PostMachineSchedulerID for it, or
+  // insert one themselves at some other point.
   if (getOptLevel() != CodeGenOptLevel::None &&
-      !TM->targetSchedulesPostRAScheduling()) {
-    if (Opts.misched_postra)
-      addPass(&PostMachineSchedulerID);
-    else
-      addPass(&PostRASchedulerID);
-  }
+      !TM->targetSchedulesPostRAScheduling())
+    addPass(&PostRASchedulerID);
 
   // Basic block placement.
   if (getOptLevel() != CodeGenOptLevel::None)
@@ -574,7 +565,7 @@ void TargetPassConfig::addMachinePasses() {
   if (addsMachineOutliner())
     addPass(createMachineOutlinerPass(BackendOpts.EnableMachineOutliner));
 
-  if (Opts.split_static_data || TM->Options.EnableStaticDataPartitioning) {
+  if (TM->Options.EnableStaticDataPartitioning) {
     // The static data splitter pass is a machine function pass. and
     // static data annotator pass is a module-wide pass. See the file comment
     // in StaticDataAnnotator.cpp for the motivation.
@@ -680,12 +671,11 @@ bool TargetPassConfig::addRegAssignAndRewriteOptimized() {
 }
 
 /// Add the minimum set of target-independent passes that are required for
-/// register allocation. No coalescing or scheduling.
+/// register allocation. No coalescing or scheduling. The fast register
+/// allocator lowers tied operands itself, so TwoAddressInstructionPass does not
+/// run.
 void TargetPassConfig::addFastRegAlloc() {
   addPass(&PHIEliminationID);
-  if (!TM->enableTiedFastRegAlloc())
-    addPass(&TwoAddressInstructionPassID);
-
   addRegAssignAndRewriteFast();
 }
 
