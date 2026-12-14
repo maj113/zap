@@ -117,20 +117,6 @@ public:
     return *this;
   }
 
-  StringSwitch &EndsWithLower(StringLiteral S, T Value) {
-    if (!Result && Str.ends_with_insensitive(S))
-      setResult(Value);
-
-    return *this;
-  }
-
-  StringSwitch &StartsWithLower(StringLiteral S, T Value) {
-    if (!Result && Str.starts_with_insensitive(S))
-      setResult(Value);
-
-    return *this;
-  }
-
   StringSwitch &CasesLower(std::initializer_list<StringLiteral> CaseStrings,
                            T Value) {
     // Stop matching after the string is found.

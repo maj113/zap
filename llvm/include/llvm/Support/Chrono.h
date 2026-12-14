@@ -40,12 +40,6 @@ class UtcClock : public std::chrono::system_clock {};
 template <typename D = std::chrono::nanoseconds>
 using UtcTime = std::chrono::time_point<UtcClock, D>;
 
-/// Convert a std::time_t to a UtcTime
-inline UtcTime<std::chrono::seconds> toUtcTime(std::time_t T) {
-  using namespace std::chrono;
-  return UtcTime<seconds>(seconds(T));
-}
-
 /// Convert a TimePoint to std::time_t
 inline std::time_t toTimeT(TimePoint<> TP) {
   using namespace std::chrono;

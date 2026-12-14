@@ -70,14 +70,6 @@ bool operator>(AtomicOrdering, AtomicOrdering) = delete;
 bool operator<=(AtomicOrdering, AtomicOrdering) = delete;
 bool operator>=(AtomicOrdering, AtomicOrdering) = delete;
 
-// Validate an integral value which isn't known to fit within the enum's range
-// is a valid AtomicOrdering.
-template <typename Int> inline bool isValidAtomicOrdering(Int I) {
-  return static_cast<Int>(AtomicOrdering::NotAtomic) <= I &&
-         I <= static_cast<Int>(AtomicOrdering::SequentiallyConsistent) &&
-         I != 3;
-}
-
 /// String used by LLVM IR to represent atomic ordering.
 inline const char *toIRString(AtomicOrdering ao) {
   static const char *names[8] = {"not_atomic", "unordered", "monotonic",

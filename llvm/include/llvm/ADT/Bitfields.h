@@ -226,11 +226,6 @@ struct Bitfield {
     I::update(Packed, static_cast<typename Bitfield::IntegerType>(Value));
   }
 
-  /// Returns whether the two bitfields share common bits.
-  template <typename A, typename B> static constexpr bool isOverlapping() {
-    return A::LastBit >= B::FirstBit && B::LastBit >= A::FirstBit;
-  }
-
   template <typename A> static constexpr bool areContiguous() { return true; }
   template <typename A, typename B, typename... Others>
   static constexpr bool areContiguous() {

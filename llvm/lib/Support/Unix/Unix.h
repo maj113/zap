@@ -76,26 +76,6 @@ inline std::chrono::microseconds toDuration(const struct timeval &TV) {
          std::chrono::microseconds(TV.tv_usec);
 }
 
-/// Convert a time point to struct timespec.
-inline struct timespec toTimeSpec(TimePoint<> TP) {
-  using namespace std::chrono;
-
-  struct timespec RetVal;
-  RetVal.tv_sec = toTimeT(TP);
-  RetVal.tv_nsec = (TP.time_since_epoch() % seconds(1)).count();
-  return RetVal;
-}
-
-/// Convert a time point to struct timeval.
-inline struct timeval toTimeVal(TimePoint<std::chrono::microseconds> TP) {
-  using namespace std::chrono;
-
-  struct timeval RetVal;
-  RetVal.tv_sec = toTimeT(TP);
-  RetVal.tv_usec = (TP.time_since_epoch() % seconds(1)).count();
-  return RetVal;
-}
-
 } // namespace sys
 } // namespace llvm
 

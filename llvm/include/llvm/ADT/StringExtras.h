@@ -236,16 +236,6 @@ inline bool tryGetHexFromNibbles(char MSB, char LSB, uint8_t &Hex) {
   return true;
 }
 
-/// Return the binary representation of the two provided values, \p MSB and
-/// \p LSB, that make up the nibbles of a hexadecimal digit.
-inline uint8_t hexFromNibbles(char MSB, char LSB) {
-  uint8_t Hex = 0;
-  bool GotHex = tryGetHexFromNibbles(MSB, LSB, Hex);
-  (void)GotHex;
-  assert(GotHex && "MSB and/or LSB do not correspond to hex digits");
-  return Hex;
-}
-
 /// Convert hexadecimal string \p Input to its binary representation and store
 /// the result in \p Output. Returns true if the binary representation could be
 /// converted from the hexadecimal string. Returns false if \p Input contains
@@ -422,33 +412,6 @@ StringFor<IteratorT> join_impl(IteratorT Begin, IteratorT End,
   return S;
 }
 
-template <typename String, typename Sep>
-inline void join_items_impl(String &Result, Sep Separator) {}
-
-template <typename String, typename Sep, typename Arg>
-inline void join_items_impl(String &Result, Sep Separator, const Arg &Item) {
-  Result += Item;
-}
-
-template <typename String, typename Sep, typename Arg1, typename... Args>
-inline void join_items_impl(String &Result, Sep Separator, const Arg1 &A1,
-                            Args &&... Items) {
-  Result += A1;
-  Result += Separator;
-  join_items_impl(Result, Separator, std::forward<Args>(Items)...);
-}
-
-inline size_t join_one_item_size(char) { return 1; }
-inline size_t join_one_item_size(const char *S) { return S ? ::strlen(S) : 0; }
-
-template <typename T> inline size_t join_one_item_size(const T &Str) {
-  return Str.size();
-}
-
-template <typename... Args> inline size_t join_items_size(Args &&...Items) {
-  return (0 + ... + join_one_item_size(std::forward<Args>(Items)));
-}
-
 } // end namespace detail
 
 /// Joins the strings in the range [Begin, End), adding Separator between
@@ -464,23 +427,6 @@ detail::StringFor<IteratorT> join(IteratorT Begin, IteratorT End,
 template <typename Range>
 detail::StringFor<Range> join(Range &&R, StringRef Separator) {
   return join(R.begin(), R.end(), Separator);
-}
-
-/// Joins the strings in the parameter pack \p Items, adding \p Separator
-/// between the elements.  All arguments must be implicitly convertible to
-/// std::string, or there should be an overload of std::string::operator+=()
-/// that accepts the argument explicitly.
-template <typename Sep, typename... Args>
-detail::StringFor<Sep> join_items(Sep Separator, Args &&... Items) {
-  detail::StringFor<Sep> Result;
-  if (sizeof...(Items) == 0)
-    return Result;
-
-  size_t NS = detail::join_one_item_size(Separator);
-  size_t NI = detail::join_items_size(std::forward<Args>(Items)...);
-  Result.reserve(NI + (sizeof...(Items) - 1) * NS + 1);
-  detail::join_items_impl(Result, Separator, std::forward<Args>(Items)...);
-  return Result;
 }
 
 /// A helper class to return the specified delimiter string after the first

@@ -111,9 +111,6 @@ public:
 
   bool valid() const { return Stream.valid(); }
 
-  bool isOffsetValid(uint32_t Offset) const { return at(Offset) != end(); }
-
-  uint32_t skew() const { return Skew; }
   Iterator end() const { return Iterator(E); }
 
   bool empty() const { return Stream.getLength() == 0; }

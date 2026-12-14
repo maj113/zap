@@ -313,30 +313,6 @@ public:
     return find_if([F](char c) { return !F(c); }, From);
   }
 
-  /// Search for the last character satisfying the predicate \p F
-  ///
-  /// \returns The index of the last character satisfying \p F before \p End,
-  /// or npos if not found.
-  [[nodiscard]] size_t rfind_if(function_ref<bool(char)> F,
-                                size_t End = npos) const {
-    size_t I = minSize(End, size());
-    while (I) {
-      --I;
-      if (F(data()[I]))
-        return I;
-    }
-    return npos;
-  }
-
-  /// Search for the last character not satisfying the predicate \p F
-  ///
-  /// \returns The index of the last character not satisfying \p F before \p
-  /// End, or npos if not found.
-  [[nodiscard]] size_t rfind_if_not(function_ref<bool(char)> F,
-                                    size_t End = npos) const {
-    return rfind_if([F](char C) { return !F(C); }, End);
-  }
-
   /// Search for the first string \p Str in the string.
   ///
   /// \returns The index of the first occurrence of \p Str, or npos if not
@@ -836,24 +812,6 @@ public:
     return ltrim(Chars).rtrim(Chars);
   }
 
-  /// Detect the line ending style of the string.
-  ///
-  /// If the string contains a line ending, return the line ending character
-  /// sequence that is detected. Otherwise return '\n' for unix line endings.
-  ///
-  /// \return - The line ending character sequence.
-  [[nodiscard]] StringRef detectEOL() const {
-    size_t Pos = find('\r');
-    if (Pos == npos) {
-      // If there is no carriage return, assume unix
-      return "\n";
-    }
-    if (Pos + 1 < size() && data()[Pos + 1] == '\n')
-      return "\r\n"; // Windows
-    if (Pos > 0 && data()[Pos - 1] == '\n')
-      return "\n\r"; // You monster!
-    return "\r";     // Classic Mac
-  }
   /// @}
 };
 

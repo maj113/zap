@@ -251,9 +251,6 @@ public:
 template <class T> auto post_order(const T &G) {
   return PostOrderTraversal<T>(G);
 }
-template <class T, class SetType> auto post_order_ext(const T &G, SetType &S) {
-  return PostOrderExtTraversal<T, SetType>(G, S);
-}
 template <class T, class SetType>
 auto inverse_post_order_ext(const T &G, SetType &S) {
   return PostOrderExtTraversal<Inverse<T>, SetType>(G, S);

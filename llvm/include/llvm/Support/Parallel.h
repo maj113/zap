@@ -77,8 +77,6 @@ public:
 
   // Spawn a task, but does not wait for it to finish.
   LLVM_ABI void spawn(std::function<void()> f);
-
-  bool isParallel() const { return Parallel; }
 };
 
 namespace detail {

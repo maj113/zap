@@ -732,10 +732,6 @@ class OStream {
   void attributeArray(llvm::StringRef Key, Block Contents) {
     attributeImpl(Key, [&] { array(Contents); });
   }
-  /// Emit an attribute whose value is an object with attributes from the Block.
-  void attributeObject(llvm::StringRef Key, Block Contents) {
-    attributeImpl(Key, [&] { object(Contents); });
-  }
 
   // Low-level begin/end functions to output arrays, objects, and attributes.
   // Must be correctly paired. Allowed contexts are as above.

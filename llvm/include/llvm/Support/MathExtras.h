@@ -92,12 +92,6 @@ template <typename T> constexpr T maskTrailingZeros(unsigned N) {
   return maskLeadingOnes<T>(__CHAR_BIT__ * sizeof(T) - N);
 }
 
-/// Create a bitmask with the N left-most bits set to 0, and all other
-/// bits set to 1.  Only unsigned types are allowed.
-template <typename T> constexpr T maskLeadingZeros(unsigned N) {
-  return maskTrailingOnes<T>(__CHAR_BIT__ * sizeof(T) - N);
-}
-
 /// Macro compressed bit reversal table for 256 bits.
 ///
 /// http://graphics.stanford.edu/~seander/bithacks.html#BitReverseTable

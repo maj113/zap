@@ -192,16 +192,6 @@ using once_flag = std::once_flag;
     return S;
   }
 
-  /// Returns an optimal thread strategy to execute specified amount of tasks.
-  /// This strategy should prevent us from creating too many threads if we
-  /// occasionaly have an unexpectedly small amount of tasks.
-  inline ThreadPoolStrategy optimal_concurrency(unsigned TaskCount = 0) {
-    ThreadPoolStrategy S;
-    S.Limit = true;
-    S.ThreadsRequested = TaskCount;
-    return S;
-  }
-
 #ifdef _WIN32
   /// Runs \p Function(\p Argument) on the system's thread pool.
   LLVM_ABI void run_in_background(void (*Function)(void *), void *Argument);

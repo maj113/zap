@@ -281,17 +281,6 @@ public:
     }
   }
 
-  /// Return the index of the highest set bit, or -1 if no bits are set.
-  constexpr int findLastSet() const {
-    for (unsigned I = NumWords; I > 0;) {
-      --I;
-      if (Bits[I] != 0)
-        return I * BitwordBits +
-               (BitwordBits - 1 - countl_zero_constexpr(Bits[I]));
-    }
-    return -1;
-  }
-
   /// Return the number of 64-bit words needed to hold all bits.
   static constexpr unsigned getNumWords64() { return (NumBits + 63) / 64; }
 };

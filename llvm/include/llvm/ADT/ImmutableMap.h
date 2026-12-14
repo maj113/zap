@@ -169,14 +169,6 @@ public:
 
   [[nodiscard]] TreeTy *getRootWithoutRetain() const { return Root.get(); }
 
-  void manualRetain() {
-    if (Root) Root->retain();
-  }
-
-  void manualRelease() {
-    if (Root) Root->release();
-  }
-
   [[nodiscard]] bool isEmpty() const { return !Root; }
 
 public:
