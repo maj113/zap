@@ -906,7 +906,7 @@ void AArch64AsmPrinter::emitJumpTableImpl(const MachineJumpTableInfo &MJTI,
 
   auto AFI = MF->getInfo<AArch64FunctionInfo>();
   for (unsigned JTI : JumpTableIndices) {
-    const std::vector<MachineBasicBlock*> &JTBBs = JT[JTI].MBBs;
+    ArrayRef<MachineBasicBlock *> JTBBs = JT[JTI].MBBs;
 
     // If this jump table was deleted, ignore it.
     if (JTBBs.empty()) continue;
@@ -1140,7 +1140,7 @@ void AArch64AsmPrinter::LowerHardenedBRJumpTable(const MachineInstr &MI) {
   const MachineJumpTableInfo *MJTI = MF->getJumpTableInfo();
   assert(MJTI && "Can't lower jump-table dispatch without JTI");
 
-  const std::vector<MachineJumpTableEntry> &JTs = MJTI->getJumpTables();
+  ArrayRef<MachineJumpTableEntry> JTs = MJTI->getJumpTables();
   assert(!JTs.empty() && "Invalid JT index for jump-table dispatch");
 
   // Emit:
