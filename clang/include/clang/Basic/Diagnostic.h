@@ -1610,24 +1610,13 @@ inline const StreamingDiagnostic &operator<<(const StreamingDiagnostic &DB,
   return DB;
 }
 
-inline const StreamingDiagnostic &
-operator<<(const StreamingDiagnostic &DB,
-           const std::optional<SourceRange> &Opt) {
-  if (Opt)
-    DB << *Opt;
-  return DB;
-}
-
-inline const StreamingDiagnostic &
-operator<<(const StreamingDiagnostic &DB,
-           const std::optional<CharSourceRange> &Opt) {
-  if (Opt)
-    DB << *Opt;
-  return DB;
-}
-
-inline const StreamingDiagnostic &
-operator<<(const StreamingDiagnostic &DB, const std::optional<FixItHint> &Opt) {
+/// An optional range or fix-it, streamed when present. A template: deduction
+/// fails at once for a non-optional argument, where three overloads for
+/// std::optional<SourceRange>, <CharSourceRange> and <FixItHint> made every
+/// streamed type try the optionals' converting constructors.
+template <typename T>
+const StreamingDiagnostic &operator<<(const StreamingDiagnostic &DB,
+                                      const std::optional<T> &Opt) {
   if (Opt)
     DB << *Opt;
   return DB;

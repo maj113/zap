@@ -207,12 +207,6 @@ public:
     diag::Group Group;
     std::string Description;
 
-    auto get_as_tuple() const {
-      return std::tuple(DefaultSeverity, DiagClass, ShowInSystemHeader,
-                        ShowInSystemMacro, HasGroup, Group,
-                        std::string_view{Description});
-    }
-
   public:
     CustomDiagDesc(diag::Severity DefaultSeverity, std::string Description,
                    unsigned Class = CLASS_WARNING,
@@ -239,15 +233,12 @@ public:
     std::string_view GetDescription() const { return Description; }
     bool ShouldShowInSystemHeader() const { return ShowInSystemHeader; }
 
+    /// Compare the flags, the group, then the text, in that order. Defined
+    /// out of line, so that no translation unit including this header
+    /// instantiates the comparisons.
     friend bool operator==(const CustomDiagDesc &lhs,
-                           const CustomDiagDesc &rhs) {
-      return lhs.get_as_tuple() == rhs.get_as_tuple();
-    }
-
-    friend bool operator<(const CustomDiagDesc &lhs,
-                          const CustomDiagDesc &rhs) {
-      return lhs.get_as_tuple() < rhs.get_as_tuple();
-    }
+                           const CustomDiagDesc &rhs);
+    friend bool operator<(const CustomDiagDesc &lhs, const CustomDiagDesc &rhs);
   };
 
   struct GroupInfo {
