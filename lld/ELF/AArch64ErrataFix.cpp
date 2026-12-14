@@ -437,7 +437,14 @@ void AArch64Err843419Patcher::init() {
     return b->getName() == "$d" || b->getName().starts_with("$d.");
   };
 
-  // Collect mapping symbols for every executable InputSection.
+  // Collect section symbols, and mapping symbols for every executable
+  // InputSection, in the order of the files and their symbols.
+  struct Item {
+    InputSection *sec;
+    uint32_t seq;
+    Defined *def;
+  };
+  SmallVector<Item, 0> items;
   for (ELFFileBase *file : ctx.objectFiles) {
     for (Symbol *b : file->getLocalSymbols()) {
       auto *def = dyn_cast<Defined>(b);
@@ -445,32 +452,43 @@ void AArch64Err843419Patcher::init() {
         continue;
       if (!def->isSection() && !isCodeMapSymbol(def) && !isDataMapSymbol(def))
         continue;
-      if (auto *sec = dyn_cast_or_null<InputSection>(def->section)) {
-        if (def->isSection())
-          sectionMap[sec].first = def;
-        else if (sec->flags & SHF_EXECINSTR)
-          sectionMap[sec].second.push_back(def);
-      }
+      auto *sec = dyn_cast_or_null<InputSection>(def->section);
+      if (sec && (def->isSection() || (sec->flags & SHF_EXECINSTR)))
+        items.push_back({sec, uint32_t(items.size()), def});
     }
   }
-  // For each InputSection make sure the mapping symbols are in sorted in
-  // ascending order and free from consecutive runs of mapping symbols with
-  // the same type. For example we must remove the redundant $d.1 from $x.0
-  // $d.0 $d.1 $x.1.
-  for (auto &kv : sectionMap) {
-    auto &mapSyms = kv.second.second;
-    llvm::stable_sort(mapSyms, [](const Defined *a, const Defined *b) {
+  llvm::sort(items, [](const Item &a, const Item &b) {
+    return a.sec != b.sec ? a.sec < b.sec : a.seq < b.seq;
+  });
+
+  // One entry per InputSection: its last section symbol, and its mapping
+  // symbols sorted in ascending order and free from consecutive runs of
+  // mapping symbols with the same type. For example we must remove the
+  // redundant $d.1 from $x.0 $d.0 $d.1 $x.1.
+  for (size_t i = 0, e = items.size(); i != e;) {
+    InputSection *sec = items[i].sec;
+    SectionMapping m{sec, nullptr, uint32_t(mapSyms.size()), 0};
+    for (; i != e && items[i].sec == sec; ++i) {
+      if (items[i].def->isSection())
+        m.sectionSym = items[i].def;
+      else
+        mapSyms.push_back(items[i].def);
+    }
+    auto syms = MutableArrayRef(mapSyms).drop_front(m.begin);
+    llvm::stable_sort(syms, [](const Defined *a, const Defined *b) {
       return a->value < b->value;
     });
-    mapSyms.erase(llvm::unique(mapSyms,
-                               [=](const Defined *a, const Defined *b) {
-                                 return isCodeMapSymbol(a) ==
-                                        isCodeMapSymbol(b);
-                               }),
-                  mapSyms.end());
+    Defined **end = llvm::unique(syms, [=](const Defined *a, const Defined *b) {
+      return isCodeMapSymbol(a) == isCodeMapSymbol(b);
+    });
+    Defined **first = syms.begin();
     // Always start with a Code Mapping Symbol.
-    if (!mapSyms.empty() && !isCodeMapSymbol(mapSyms.front()))
-      mapSyms.erase(mapSyms.begin());
+    if (first != end && !isCodeMapSymbol(*first))
+      ++first;
+    end = std::copy(first, end, syms.begin());
+    mapSyms.truncate(end - mapSyms.data());
+    m.end = mapSyms.size();
+    sectionMap.push_back(m);
   }
   initialized = true;
 }
@@ -481,7 +499,7 @@ void AArch64Err843419Patcher::init() {
 // executable sections, although we may need to insert them earlier if the
 // InputSectionDescription is larger than the maximum branch range.
 void AArch64Err843419Patcher::insertPatches(
-    InputSectionDescription &isd, std::vector<Patch843419Section *> &patches) {
+    InputSectionDescription &isd, ArrayRef<Patch843419Section *> patches) {
   uint64_t isecLimit;
   uint64_t prevIsecLimit = isd.sections.front()->outSecOff;
   uint64_t patchUpperBound =
@@ -532,7 +550,7 @@ void AArch64Err843419Patcher::insertPatches(
 // Patches that we need to insert.
 static void implementPatch(Ctx &ctx, uint64_t adrpAddr, uint64_t patcheeOffset,
                            InputSection *isec,
-                           std::vector<Patch843419Section *> &patches,
+                           SmallVectorImpl<Patch843419Section *> &patches,
                            Defined *patcheeCodeSym) {
   // There may be a relocation at the same offset that we are patching. There
   // are four cases that we need to consider.
@@ -579,10 +597,9 @@ static void implementPatch(Ctx &ctx, uint64_t adrpAddr, uint64_t patcheeOffset,
 // Scan all the instructions in InputSectionDescription, for each instance of
 // the erratum sequence create a Patch843419Section. We return the list of
 // Patch843419Sections that need to be applied to the InputSectionDescription.
-std::vector<Patch843419Section *>
-AArch64Err843419Patcher::patchInputSectionDescription(
-    InputSectionDescription &isd) {
-  std::vector<Patch843419Section *> patches;
+void AArch64Err843419Patcher::patchInputSectionDescription(
+    InputSectionDescription &isd,
+    SmallVectorImpl<Patch843419Section *> &patches) {
   for (InputSection *isec : isd.sections) {
     //  LLD doesn't use the erratum sequence in SyntheticSections.
     if (isa<SyntheticSection>(isec))
@@ -592,34 +609,41 @@ AArch64Err843419Patcher::patchInputSectionDescription(
     // mapping symbols of the same type. Our range of executable instructions to
     // scan is therefore [codeSym->value, dataSym->value) or [codeSym->value,
     // section size).
-    auto [it, inserted] = sectionMap.try_emplace(
-        isec, std::make_pair(nullptr, SmallVector<Defined *, 0>{}));
-    auto &[sectionSym, mapSyms] = it->second;
-    if (inserted || sectionSym == nullptr)
+    SectionMapping *m = llvm::lower_bound(
+        sectionMap, isec,
+        [](const SectionMapping &m, InputSection *s) { return m.sec < s; });
+    Defined **sectionSym;
+    ArrayRef<Defined *> syms;
+    if (m != sectionMap.end() && m->sec == isec) {
+      sectionSym = &m->sectionSym;
+      syms = ArrayRef(mapSyms).slice(m->begin, m->end - m->begin);
+    } else {
+      sectionSym = &unmappedSectionSyms[isec];
+    }
+    if (*sectionSym == nullptr)
       // Use STT_NOTYPE rather than STT_SECTION as we are running after
       // all non OutputSection STT_SECTION symbols have been removed.
-      sectionSym = addSyntheticLocal(ctx, "", STT_NOTYPE, 0, 0, *isec);
+      *sectionSym = addSyntheticLocal(ctx, "", STT_NOTYPE, 0, 0, *isec);
 
-    auto codeSym = mapSyms.begin();
-    while (codeSym != mapSyms.end()) {
+    auto codeSym = syms.begin();
+    while (codeSym != syms.end()) {
       auto dataSym = std::next(codeSym);
       uint64_t off = (*codeSym)->value;
-      uint64_t limit = (dataSym == mapSyms.end()) ? isec->content().size()
-                                                  : (*dataSym)->value;
+      uint64_t limit = (dataSym == syms.end()) ? isec->content().size()
+                                               : (*dataSym)->value;
 
       while (off < limit) {
         uint64_t startAddr = isec->getVA(off);
         if (uint64_t patcheeOffset =
                 scanCortexA53Errata843419(isec, off, limit))
           implementPatch(ctx, startAddr, patcheeOffset, isec, patches,
-                         sectionSym);
+                         *sectionSym);
       }
-      if (dataSym == mapSyms.end())
+      if (dataSym == syms.end())
         break;
       codeSym = std::next(dataSym);
     }
   }
-  return patches;
 }
 
 // For each InputSectionDescription make one pass over the executable sections
@@ -639,13 +663,14 @@ bool AArch64Err843419Patcher::createFixes() {
     init();
 
   bool addressesChanged = false;
+  SmallVector<Patch843419Section *, 0> patches;
   for (OutputSection *os : ctx.outputSections) {
     if (!(os->flags & SHF_ALLOC) || !(os->flags & SHF_EXECINSTR))
       continue;
     for (SectionCommand *cmd : os->commands)
       if (auto *isd = dyn_cast<InputSectionDescription>(cmd)) {
-        std::vector<Patch843419Section *> patches =
-            patchInputSectionDescription(*isd);
+        patches.clear();
+        patchInputSectionDescription(*isd, patches);
         if (!patches.empty()) {
           insertPatches(*isd, patches);
           addressesChanged = true;
