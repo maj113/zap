@@ -25,25 +25,6 @@
 //===          independent code.
 //===----------------------------------------------------------------------===//
 
-#if LLVM_ENABLE_THREADS == 0 ||                                                \
-    (!defined(_WIN32) && !defined(HAVE_PTHREAD_H))
-
-using namespace llvm;
-
-uint32_t llvm::get_max_thread_name_length() { return 0; }
-
-void llvm::set_thread_name(const Twine &Name) {}
-
-unsigned llvm::ThreadPoolStrategy::compute_thread_count() const {
-  // When threads are disabled, ensure clients will loop at least once.
-  return 1;
-}
-
-// Unknown if threading turned off
-int llvm::get_physical_cores() { return -1; }
-
-#else
-
 static int computeHostNumHardwareThreads();
 
 // Include the platform-specific parts of this class.
@@ -69,5 +50,3 @@ unsigned llvm::ThreadPoolStrategy::compute_thread_count() const {
 }
 
 const std::optional<unsigned> llvm::thread::DefaultStackSize;
-
-#endif
