@@ -77,7 +77,8 @@ private:
   /// NeedLatency - True if the scheduler will make use of latency information.
   bool NeedLatency;
 
-  /// AvailableQueue - The priority queue to use for the available SUnits.
+  /// AvailableQueue - The priority queue to use for the available SUnits; a
+  /// member of the derived ScheduleDAGRRListWith.
   SchedulingPriorityQueue *AvailableQueue;
 
   /// PendingQueue - This contains all of the instructions whose operands have
@@ -86,8 +87,10 @@ private:
   /// added to the AvailableQueue.
   SmallVector<SUnit *, 0> PendingQueue;
 
-  /// HazardRec - The hazard recognizer to use.
+  /// HazardRec - The hazard recognizer to use: NoHazards, or the target's
+  /// when latency matters.
   ScheduleHazardRecognizer *HazardRec;
+  ScheduleHazardRecognizer NoHazards;
 
   /// CurCycle - The current scheduler state corresponds to this cycle.
   unsigned CurCycle = 0;
@@ -133,14 +136,14 @@ public:
         AvailableQueue(availqueue), Topo(SUnits, nullptr) {
     const TargetSubtargetInfo &STI = mf.getSubtarget();
     if (!NeedLatency)
-      HazardRec = new ScheduleHazardRecognizer();
+      HazardRec = &NoHazards;
     else
       HazardRec = STI.getInstrInfo()->CreateTargetHazardRecognizer(&STI, this);
   }
 
   ~ScheduleDAGRRList() override {
-    delete HazardRec;
-    delete AvailableQueue;
+    if (HazardRec != &NoHazards)
+      delete HazardRec;
   }
 
   void Schedule() override;
@@ -1800,6 +1803,24 @@ using SrcRegReductionPriorityQueue = RegReductionPriorityQueue<src_ls_rr_sort>;
 using HybridBURRPriorityQueue = RegReductionPriorityQueue<hybrid_ls_rr_sort>;
 using ILPBURRPriorityQueue = RegReductionPriorityQueue<ilp_ls_rr_sort>;
 
+/// A list scheduler and its priority queue in one object. The base only stores
+/// the queue's address while the queue is constructed after it.
+template <class PQ>
+class ScheduleDAGRRListWith final : public ScheduleDAGRRList {
+  PQ Queue;
+
+public:
+  ScheduleDAGRRListWith(SelectionDAGISel *IS, bool NeedLatency, bool TracksRP,
+                        bool SrcOrder, const TargetLowering *TLI,
+                        CodeGenOptLevel OptLevel)
+      : ScheduleDAGRRList(*IS->MF, NeedLatency, &Queue, OptLevel),
+        Queue(*IS->MF, TracksRP, SrcOrder,
+              IS->MF->getSubtarget().getInstrInfo(),
+              IS->MF->getSubtarget().getRegisterInfo(), TLI) {
+    Queue.setScheduleDAG(this);
+  }
+};
+
 } // end anonymous namespace
 
 //===----------------------------------------------------------------------===//
@@ -2827,57 +2848,30 @@ void RegReductionPQBase::PrescheduleNodesWithMultipleUses() {
 
 ScheduleDAGSDNodes *llvm::createBURRListDAGScheduler(SelectionDAGISel *IS,
                                                      CodeGenOptLevel OptLevel) {
-  const TargetSubtargetInfo &STI = IS->MF->getSubtarget();
-  const TargetInstrInfo *TII = STI.getInstrInfo();
-  const TargetRegisterInfo *TRI = STI.getRegisterInfo();
-
-  BURegReductionPriorityQueue *PQ =
-    new BURegReductionPriorityQueue(*IS->MF, false, false, TII, TRI, nullptr);
-  ScheduleDAGRRList *SD = new ScheduleDAGRRList(*IS->MF, false, PQ, OptLevel);
-  PQ->setScheduleDAG(SD);
-  return SD;
+  return new ScheduleDAGRRListWith<BURegReductionPriorityQueue>(
+      IS, /*NeedLatency=*/false, /*TracksRP=*/false, /*SrcOrder=*/false,
+      nullptr, OptLevel);
 }
 
 ScheduleDAGSDNodes *
 llvm::createSourceListDAGScheduler(SelectionDAGISel *IS,
                                    CodeGenOptLevel OptLevel) {
-  const TargetSubtargetInfo &STI = IS->MF->getSubtarget();
-  const TargetInstrInfo *TII = STI.getInstrInfo();
-  const TargetRegisterInfo *TRI = STI.getRegisterInfo();
-
-  SrcRegReductionPriorityQueue *PQ =
-    new SrcRegReductionPriorityQueue(*IS->MF, false, true, TII, TRI, nullptr);
-  ScheduleDAGRRList *SD = new ScheduleDAGRRList(*IS->MF, false, PQ, OptLevel);
-  PQ->setScheduleDAG(SD);
-  return SD;
+  return new ScheduleDAGRRListWith<SrcRegReductionPriorityQueue>(
+      IS, /*NeedLatency=*/false, /*TracksRP=*/false, /*SrcOrder=*/true,
+      nullptr, OptLevel);
 }
 
 ScheduleDAGSDNodes *
 llvm::createHybridListDAGScheduler(SelectionDAGISel *IS,
                                    CodeGenOptLevel OptLevel) {
-  const TargetSubtargetInfo &STI = IS->MF->getSubtarget();
-  const TargetInstrInfo *TII = STI.getInstrInfo();
-  const TargetRegisterInfo *TRI = STI.getRegisterInfo();
-  const TargetLowering *TLI = IS->TLI;
-
-  HybridBURRPriorityQueue *PQ =
-    new HybridBURRPriorityQueue(*IS->MF, true, false, TII, TRI, TLI);
-
-  ScheduleDAGRRList *SD = new ScheduleDAGRRList(*IS->MF, true, PQ, OptLevel);
-  PQ->setScheduleDAG(SD);
-  return SD;
+  return new ScheduleDAGRRListWith<HybridBURRPriorityQueue>(
+      IS, /*NeedLatency=*/true, /*TracksRP=*/true, /*SrcOrder=*/false, IS->TLI,
+      OptLevel);
 }
 
 ScheduleDAGSDNodes *llvm::createILPListDAGScheduler(SelectionDAGISel *IS,
                                                     CodeGenOptLevel OptLevel) {
-  const TargetSubtargetInfo &STI = IS->MF->getSubtarget();
-  const TargetInstrInfo *TII = STI.getInstrInfo();
-  const TargetRegisterInfo *TRI = STI.getRegisterInfo();
-  const TargetLowering *TLI = IS->TLI;
-
-  ILPBURRPriorityQueue *PQ =
-    new ILPBURRPriorityQueue(*IS->MF, true, false, TII, TRI, TLI);
-  ScheduleDAGRRList *SD = new ScheduleDAGRRList(*IS->MF, true, PQ, OptLevel);
-  PQ->setScheduleDAG(SD);
-  return SD;
+  return new ScheduleDAGRRListWith<ILPBURRPriorityQueue>(
+      IS, /*NeedLatency=*/true, /*TracksRP=*/true, /*SrcOrder=*/false, IS->TLI,
+      OptLevel);
 }
