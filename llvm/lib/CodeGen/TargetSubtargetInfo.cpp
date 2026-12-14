@@ -48,24 +48,9 @@ bool TargetSubtargetInfo::enableMachineScheduler() const {
   return false;
 }
 
-bool TargetSubtargetInfo::enableJoinGlobalCopies() const {
-  return enableMachineScheduler();
-}
-
-bool TargetSubtargetInfo::enableRALocalReassignment(
-    CodeGenOptLevel OptLevel) const {
-  return true;
-}
-
 bool TargetSubtargetInfo::enablePostRAScheduler() const {
   return getSchedModel().PostRAScheduler;
 }
-
-bool TargetSubtargetInfo::enablePostRAMachineScheduler() const {
-  return enableMachineScheduler() && enablePostRAScheduler();
-}
-
-bool TargetSubtargetInfo::enableSSAMachineScheduler() const { return false; }
 
 bool TargetSubtargetInfo::useAA() const {
   return false;

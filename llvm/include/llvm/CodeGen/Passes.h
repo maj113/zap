@@ -106,9 +106,6 @@ LLVM_ABI extern char &MachineSchedulerID;
 /// PostMachineScheduler - This pass schedules machine instructions postRA.
 LLVM_ABI extern char &PostMachineSchedulerID;
 
-/// SSAMachineScheduler - This pass schedules machine instructions in SSA.
-LLVM_ABI extern char &SSAMachineSchedulerID;
-
 /// ShrinkWrap pass. Look for the best place to insert save and restore
 // instruction and update the MachineFunctionInfo with that information.
 LLVM_ABI extern char &ShrinkWrapID;

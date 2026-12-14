@@ -725,12 +725,6 @@ void TargetPassConfig::addOptimizedRegAlloc() {
   // after it with -stop-before/-stop-after.
   addPass(&UnreachableMachineBlockElimID);
 
-  // Run SSA machine scheduler runs just before PHI elimination.
-  if (EnableSSAMachineScheduler) {
-    addPass(&LiveIntervalsID);
-    addPass(&SSAMachineSchedulerID);
-  }
-
   addPass(&LiveIntervalsID);
 
   // Edge splitting is smarter with machine loop info.
