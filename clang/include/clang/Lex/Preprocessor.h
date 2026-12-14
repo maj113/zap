@@ -1148,12 +1148,8 @@ public:
       CachedTokens[CachedLexPos-1] = Tok;
   }
 
-  /// Enter an annotation token into the token stream.
-  void EnterAnnotationToken(SourceRange Range, tok::TokenKind Kind,
-                            void *AnnotationVal);
-
   /// Determine whether it's possible for a future call to Lex to produce an
-  /// annotation token created by a previous call to EnterAnnotationToken.
+  /// annotation token created earlier.
   bool mightHavePendingAnnotationTokens() {
     return CurLexerCallback != CLK_Lexer;
   }

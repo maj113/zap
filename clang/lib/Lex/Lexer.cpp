@@ -57,15 +57,6 @@ using namespace clang;
 // Token Class Implementation
 //===----------------------------------------------------------------------===//
 
-/// isObjCAtKeyword - Return true if we have an ObjC keyword identifier.
-bool Token::isObjCAtKeyword(tok::ObjCKeywordKind objcKey) const {
-  if (isAnnotation())
-    return false;
-  if (const IdentifierInfo *II = getIdentifierInfo())
-    return II->getObjCKeywordID() == objcKey;
-  return false;
-}
-
 /// getObjCKeywordID - Return the ObjC keyword kind.
 tok::ObjCKeywordKind Token::getObjCKeywordID() const {
   if (isAnnotation())
