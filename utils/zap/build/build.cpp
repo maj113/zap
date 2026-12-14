@@ -625,10 +625,13 @@ static bool write_bytes(const char* path, const char* data, size_t n) {
     if (fd >= 0) sys_close((int)fd);
     return fd >= 0 && !n;
 }
+/* A copy keeps the source's permissions: a copied program stays executable. */
 static bool copy_file(const char* from, const char* to) {
     size_t n;
+    Statx st;
     char* data = read_file(from, &n);
-    return data && write_bytes(to, data, n);
+    return data && write_bytes(to, data, n) && sys_statx(kAtCurrentDirectory, from, 0, kStatxMode, &st) >= 0 &&
+           sys_chmod(to, st.mode & 07777) >= 0;
 }
 static int processors() {
     uint64_t mask[16] = {};
