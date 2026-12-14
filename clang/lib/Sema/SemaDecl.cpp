@@ -1756,8 +1756,7 @@ static bool ShouldDiagnoseUnusedDecl(const LangOptions &LangOpts,
   if (D->isPlaceholderVar(LangOpts))
     return false;
 
-  if (D->hasAttr<UnusedAttr>() || D->hasAttr<ObjCPreciseLifetimeAttr>() ||
-      D->hasAttr<CleanupAttr>())
+  if (D->hasAttr<UnusedAttr>() || D->hasAttr<CleanupAttr>())
     return false;
 
   if (isa<LabelDecl>(D))

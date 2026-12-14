@@ -2148,27 +2148,6 @@ private:
                                           SourceLocation ScopeLoc,
                                           ParsedAttr::Form Form);
 
-  /// Parse the contents of the "objc_bridge_related" attribute.
-  /// \verbatim
-  /// objc_bridge_related '(' related_class ',' opt-class_method ',' opt-instance_method ')'
-  /// related_class:
-  ///     Identifier
-  ///
-  /// opt-class_method:
-  ///     Identifier: | <empty>
-  ///
-  /// opt-instance_method:
-  ///     Identifier | <empty>
-  /// \endverbatim
-  ///
-  void ParseObjCBridgeRelatedAttribute(IdentifierInfo &ObjCBridgeRelated,
-                                       SourceLocation ObjCBridgeRelatedLoc,
-                                       ParsedAttributes &Attrs,
-                                       SourceLocation *EndLoc,
-                                       IdentifierInfo *ScopeName,
-                                       SourceLocation ScopeLoc,
-                                       ParsedAttr::Form Form);
-
   void ParseSwiftNewTypeAttribute(IdentifierInfo &AttrName,
                                   SourceLocation AttrNameLoc,
                                   ParsedAttributes &Attrs,

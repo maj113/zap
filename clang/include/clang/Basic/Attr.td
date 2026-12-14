@@ -57,10 +57,6 @@ def NonStaticNonConstCXXMethod
                     [{!S->isStatic() && !S->isConst()}],
                     "non-static non-const member functions">;
 
-def ObjCInstanceMethod : SubsetSubject<ObjCMethod,
-                                       [{S->isInstanceMethod()}],
-                                       "Objective-C instance methods">;
-
 def Struct : SubsetSubject<Record,
                            [{!S->isUnion()}], "structs">;
 
@@ -321,7 +317,6 @@ def COnly : LangOpt<"", "!LangOpts.CPlusPlus">;
 def CPlusPlus : LangOpt<"CPlusPlus">;
 def ObjC : LangOpt<"", "false">;
 def BlocksSupported : LangOpt<"Blocks">;
-def ObjCNonFragileRuntime : LangOpt<"", "true">;
 
 // Language option for CMSE extensions
 def Cmse : LangOpt<"Cmse">;
@@ -480,9 +475,7 @@ def SubjectMatcherForObjCImplementation :
   let LangOpts = [ObjC];
 }
 def SubjectMatcherForObjCMethod : AttrSubjectMatcherRule<"objc_method",
-                                                         [ObjCMethod], [
-  AttrSubjectMatcherSubRule<"is_instance", [ObjCInstanceMethod]>
-]> {
+                                                         [ObjCMethod]> {
   let LangOpts = [ObjC];
 }
 def SubjectMatcherForObjCProperty : AttrSubjectMatcherRule<"objc_property",
@@ -1454,26 +1447,6 @@ def Hot : InheritableAttr {
 }
 def : MutualExclusions<[Hot, Cold]>;
 
-def IBAction : InheritableAttr {
-  let Spellings = [Clang<"ibaction">];
-  let Subjects = SubjectList<[ObjCInstanceMethod]>;
-  // An AST node is created for this attribute, but is not used by other parts
-  // of the compiler. However, this node needs to exist in the AST because
-  // external tools rely on it.
-  let SimpleHandler = 1;
-}
-
-def IBOutlet : InheritableAttr {
-  let Spellings = [Clang<"iboutlet">];
-//  let Subjects = [ObjCIvar, ObjCProperty];
-}
-
-def IBOutletCollection : InheritableAttr {
-  let Spellings = [Clang<"iboutletcollection">];
-  let Args = [TypeArgument<"Interface", 1>];
-//  let Subjects = [ObjCIvar, ObjCProperty];
-}
-
 def IFunc : Attr, TargetSpecificAttr<TargetIFuncSupport> {
   let Spellings = [GCC<"ifunc">];
   let Args = [StringArgument<"Resolver">];
@@ -1926,169 +1899,6 @@ def NoUwtable : InheritableAttr {
   let Spellings = [Clang<"nouwtable">];
   let Subjects = SubjectList<[FunctionLike]>;
   let SimpleHandler = 1;
-}
-
-def ObjCBridge : InheritableAttr {
-  let Spellings = [Clang<"objc_bridge">];
-  let Subjects = SubjectList<[Record, TypedefName], ErrorDiag>;
-  let Args = [IdentifierArgument<"BridgedType">];
-}
-
-def ObjCBridgeMutable : InheritableAttr {
-  let Spellings = [Clang<"objc_bridge_mutable">];
-  let Subjects = SubjectList<[Record], ErrorDiag>;
-  let Args = [IdentifierArgument<"BridgedType">];
-}
-
-def ObjCBridgeRelated : InheritableAttr {
-  let Spellings = [Clang<"objc_bridge_related">];
-  let Subjects = SubjectList<[Record], ErrorDiag>;
-  let Args = [IdentifierArgument<"RelatedClass">,
-          IdentifierArgument<"ClassMethod">,
-          IdentifierArgument<"InstanceMethod">];
-  let HasCustomParsing = 1;
-}
-
-def NSErrorDomain : InheritableAttr {
-  let Spellings = [GNU<"ns_error_domain">];
-  let Subjects = SubjectList<[Enum], ErrorDiag>;
-  let Args = [IdentifierArgument<"ErrorDomain">];
-}
-
-def NSReturnsRetained : DeclOrTypeAttr {
-  let Spellings = [Clang<"ns_returns_retained">];
-//  let Subjects = SubjectList<[ObjCMethod, ObjCProperty, Function]>;
-}
-
-def NSReturnsNotRetained : InheritableAttr {
-  let Spellings = [Clang<"ns_returns_not_retained">];
-//  let Subjects = SubjectList<[ObjCMethod, ObjCProperty, Function]>;
-}
-
-def NSReturnsAutoreleased : InheritableAttr {
-  let Spellings = [Clang<"ns_returns_autoreleased">];
-//  let Subjects = SubjectList<[ObjCMethod, ObjCProperty, Function]>;
-}
-
-def NSConsumesSelf : InheritableAttr {
-  let Spellings = [Clang<"ns_consumes_self">];
-  let Subjects = SubjectList<[ObjCMethod]>;
-  let SimpleHandler = 1;
-}
-
-def NSConsumed : InheritableParamAttr {
-  let Spellings = [Clang<"ns_consumed">];
-  let Subjects = SubjectList<[ParmVar]>;
-}
-
-def ObjCException : InheritableAttr {
-  let Spellings = [Clang<"objc_exception">];
-  let Subjects = SubjectList<[ObjCInterface], ErrorDiag>;
-  let SimpleHandler = 1;
-}
-
-def ObjCMethodFamily : InheritableAttr {
-  let Spellings = [Clang<"objc_method_family">];
-  let Subjects = SubjectList<[ObjCMethod], ErrorDiag>;
-  let Args = [EnumArgument<"Family", "FamilyKind", /*is_string=*/false,
-               ["none", "alloc", "copy", "init", "mutableCopy", "new"],
-               ["OMF_None", "OMF_alloc", "OMF_copy", "OMF_init",
-                "OMF_mutableCopy", "OMF_new"]>];
-}
-
-def ObjCNSObject : InheritableAttr {
-  let Spellings = [Clang<"NSObject">];
-}
-
-def ObjCIndependentClass : InheritableAttr {
-  let Spellings = [Clang<"objc_independent_class">];
-}
-
-def ObjCPreciseLifetime : InheritableAttr {
-  let Spellings = [Clang<"objc_precise_lifetime">];
-  let Subjects = SubjectList<[Var], ErrorDiag>;
-}
-
-def ObjCReturnsInnerPointer : InheritableAttr {
-  let Spellings = [Clang<"objc_returns_inner_pointer">];
-  let Subjects = SubjectList<[ObjCMethod, ObjCProperty], ErrorDiag>;
-}
-
-def ObjCRequiresSuper : InheritableAttr {
-  let Spellings = [Clang<"objc_requires_super">];
-  let Subjects = SubjectList<[ObjCMethod], ErrorDiag>;
-}
-
-def ObjCRootClass : InheritableAttr {
-  let Spellings = [Clang<"objc_root_class">];
-  let Subjects = SubjectList<[ObjCInterface], ErrorDiag>;
-  let SimpleHandler = 1;
-}
-
-def ObjCNonLazyClass : Attr {
-  let Spellings = [Clang<"objc_nonlazy_class">];
-  let Subjects = SubjectList<[ObjCInterface, ObjCImpl], ErrorDiag>;
-  let LangOpts = [ObjC];
-  let SimpleHandler = 1;
-}
-
-def ObjCSubclassingRestricted : InheritableAttr {
-  let Spellings = [Clang<"objc_subclassing_restricted">];
-  let Subjects = SubjectList<[ObjCInterface], ErrorDiag>;
-  let SimpleHandler = 1;
-}
-
-def ObjCExplicitProtocolImpl : InheritableAttr {
-  let Spellings = [Clang<"objc_protocol_requires_explicit_implementation">];
-  let Subjects = SubjectList<[ObjCProtocol], ErrorDiag>;
-}
-
-def ObjCDesignatedInitializer : Attr {
-  let Spellings = [Clang<"objc_designated_initializer">];
-  let Subjects = SubjectList<[ObjCMethod], ErrorDiag>;
-}
-
-def ObjCDirect : Attr {
-  let Spellings = [Clang<"objc_direct">];
-  let Subjects = SubjectList<[ObjCMethod], ErrorDiag>;
-  let LangOpts = [ObjC];
-}
-
-def ObjCDirectMembers : Attr {
-  let Spellings = [Clang<"objc_direct_members">];
-  let Subjects = SubjectList<[ObjCImpl, ObjCInterface, ObjCCategory], ErrorDiag>;
-  let LangOpts = [ObjC];
-}
-
-def ObjCNonRuntimeProtocol : Attr {
-  let Spellings = [Clang<"objc_non_runtime_protocol">];
-  let Subjects = SubjectList<[ObjCProtocol], ErrorDiag>;
-  let LangOpts = [ObjC];
-  let SimpleHandler = 1;
-}
-
-def ObjCRuntimeName : Attr {
-  let Spellings = [Clang<"objc_runtime_name">];
-  let Subjects = SubjectList<[ObjCInterface, ObjCProtocol], ErrorDiag>;
-  let Args = [StringArgument<"MetadataName">];
-}
-
-def ObjCRuntimeVisible : Attr {
-  let Spellings = [Clang<"objc_runtime_visible">];
-  let Subjects = SubjectList<[ObjCInterface], ErrorDiag>;
-  let SimpleHandler = 1;
-}
-
-def ObjCClassStub : Attr {
-  let Spellings = [Clang<"objc_class_stub">];
-  let Subjects = SubjectList<[ObjCInterface], ErrorDiag>;
-  let LangOpts = [ObjCNonFragileRuntime];
-  let SimpleHandler = 1;
-}
-
-def ObjCBoxable : Attr {
-  let Spellings = [Clang<"objc_boxable">];
-  let Subjects = SubjectList<[Record], ErrorDiag>;
 }
 
 def OptimizeNone : InheritableAttr {
@@ -2729,12 +2539,6 @@ def ObjCGC : TypeAttr {
 def ObjCOwnership : DeclOrTypeAttr {
   let Spellings = [Clang<"objc_ownership">];
   let Args = [IdentifierArgument<"Kind">];
-}
-
-def ObjCRequiresPropertyDefs : InheritableAttr {
-  let Spellings = [Clang<"objc_requires_property_definitions">];
-  let Subjects = SubjectList<[ObjCInterface], ErrorDiag>;
-  let SimpleHandler = 1;
 }
 
 def PointerAuth : TypeAttr {
@@ -3520,12 +3324,6 @@ def LoaderUninitialized : Attr {
   let Spellings = [Clang<"loader_uninitialized">];
   let Subjects = SubjectList<[GlobalVar]>;
   let SimpleHandler = 1;
-}
-
-def ObjCExternallyRetained : InheritableAttr {
-  let LangOpts = [ObjC];
-  let Spellings = [Clang<"objc_externally_retained">];
-  let Subjects = SubjectList<[NonParmVar, Function, Block, ObjCMethod]>;
 }
 
 def NoBuiltin : Attr {
