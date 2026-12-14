@@ -86,7 +86,6 @@ void llvm::run_in_background(void (*Function)(void *), void *Argument) {
 
 uint32_t llvm::get_max_thread_name_length() { return 0; }
 
-#if defined(_MSC_VER)
 static void SetThreadName(DWORD Id, LPCSTR Name) {
   constexpr DWORD MS_VC_EXCEPTION = 0x406D1388;
 
@@ -111,15 +110,12 @@ static void SetThreadName(DWORD Id, LPCSTR Name) {
   } __except (EXCEPTION_EXECUTE_HANDLER) {
   }
 }
-#endif
 
 void llvm::set_thread_name(const Twine &Name) {
-#if defined(_MSC_VER)
   // Make sure the input is null terminated.
   SmallString<64> Storage;
   StringRef NameStr = Name.toNullTerminatedStringRef(Storage);
   SetThreadName(::GetCurrentThreadId(), NameStr.data());
-#endif
 }
 
 struct ProcessorGroup {
