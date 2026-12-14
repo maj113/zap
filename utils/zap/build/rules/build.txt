@@ -149,7 +149,7 @@ include lld.txt
 include multicall.txt
 # The precompiled headers, each shared by the libraries that include what it holds (Support's Runtime.cpp
 # defines the C library's memory and string functions, so it must not see their declarations in pch.h, and
-# MathFunctions.cpp compiles with ConstantFolding's floating-point options)
+# MathFunctions.cpp builds LLVM libc's math with libc's own headers)
 precompile LLVMSupport llvm/Support/pch.h TARGETS LLVMTargetParser LLVMOption LLVMBinaryFormat
     LLVMDebugInfoDWARFLowLevel LLVMBitstreamReader llvm-profdata LLVMCodeGenTypes LLVMDebugInfoDWARF
     LLVMDebugInfoCodeView LLVMTextAPI LLVMWindowsManifest LLVMWindowsDriver LLVMDebugInfoMSF LLVMDebugInfoPDB lld
@@ -167,7 +167,11 @@ precompile LLVMAnalysis llvm/Analysis/pch.h TARGETS LLVMTransformUtils LLVMTarge
     LLVMAggressiveInstCombine LLVMScalarOpts LLVMVectorize LLVMInstrumentation LLVMipo LLVMCoroutines LLVMPasses
     LLVMCFGuard EXCLUDE llvm/lib/Analysis/ConstantFolding
 options windows:!selfhost:/fp:except windows:selfhost:-ftrapping-math linux:-ftrapping-math FILES
-    llvm/lib/Analysis/ConstantFolding llvm/lib/Support/MathFunctions
+    llvm/lib/Analysis/ConstantFolding
+# MathFunctions.cpp: LLVM libc's math and CORE-MATH's erf, from their directories, with the floating-point exceptions
+# they raise for ConstantFolding
+options -I${source}/libc -I${source}/third-party/core-math windows:!selfhost:/fp:except windows:selfhost:-ftrapping-math
+    linux:-ftrapping-math FILES llvm/lib/Support/MathFunctions
 # --option debuginfo's unwind tables (config.h's LLVM_PE_NO_UNWIND_TABLES is 1 unless defined, so the source leaves
 # the PCH, built without the definition)
 options windows:debuginfo:-DLLVM_PE_NO_UNWIND_TABLES=0 FILES llvm/lib/Support/CrashRecoveryContext

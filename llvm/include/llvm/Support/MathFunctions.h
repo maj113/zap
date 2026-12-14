@@ -7,9 +7,12 @@
 //===----------------------------------------------------------------------===//
 //
 // The C library's math functions that LLVM evaluates while it compiles
-// (constant folding, library call simplification), in one place: the host C
-// library's, which set the floating-point exception flags and errno's EDOM
-// and ERANGE for hadErrors.
+// (constant folding, library call simplification), correctly rounded, so that
+// the results are the same on every host and need no C library: LLVM libc's
+// implementations (libc/src/__support/math) and CORE-MATH's erf
+// (third-party/core-math). Like the C library's, they set the floating-point
+// exception flags, and record domain, pole and range errors (errno's EDOM and
+// ERANGE) for hadErrors.
 //
 //===----------------------------------------------------------------------===//
 

@@ -9,3 +9,6 @@ In particular, due to its non-LLVM license, the Boost.Math third-party dependenc
 can exclusively be used within the libc++ compiled library as discussed in [this RFC](https://discourse.llvm.org/t/rfc-libc-taking-a-dependency-on-boost-math-for-the-c-17-math-special-functions).
 Do not use it in other parts of LLVM without prior discussion with the LLVM Board
 (and update this documentation).
+
+In Zap, core-math holds CORE-MATH's correctly rounded erf (MIT licence, in the file), which
+llvm/lib/Support/MathFunctions.cpp builds for constant folding.
