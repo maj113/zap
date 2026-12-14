@@ -20,9 +20,18 @@
 ///   before the phase in their order. A constant that the phase creates counts
 ///   as created by the first function (in the serial order) that asks for it.
 /// - A question about such a use list (how many uses, how many users) is
-///   answered as the serial run would answer it: once every function before
-///   this one is done, from the changes stamped before this point. Walking
-///   such a use list is not supported in the phase (a fatal error).
+///   answered as the serial run would answer it: once the functions before
+///   this one that can change the list are done, from the changes stamped
+///   before this point. Those are the functions that, when the phase began,
+///   reached the value through their operands: through instructions that use
+///   it, or constants, global variables' initializers or functions that use
+///   it, transitively. For a function declaration, which passes reach by name
+///   to add calls to it, and for a constant with no global value under it,
+///   which any function can build, they are all the functions before. A
+///   function that changes the list without reaching the value so (by name,
+///   from metadata) before a function that asked is a fatal error at the end
+///   of the phase.
+///   Walking such a use list is not supported in the phase (a fatal error).
 /// - Declarations that Module::getOrInsertFunction creates are added to the
 ///   module under a lock, and moved into their serial creation order at the
 ///   end. A lookup by name that finds none, or one the phase created by a
@@ -41,6 +50,7 @@
 #ifndef LLVM_IR_CONCURRENTIRPHASE_H
 #define LLVM_IR_CONCURRENTIRPHASE_H
 
+#include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/Support/Compiler.h"
 #include <functional>
@@ -55,10 +65,11 @@ class Value;
 
 class ConcurrentIRPhase {
 public:
-  /// A phase over \p M. \p WaitForPrefix(I) returns once every function
-  /// before index \p I of the serial order is done.
-  LLVM_ABI ConcurrentIRPhase(Module &M,
-                             std::function<void(unsigned)> WaitForPrefix);
+  /// A phase over \p M whose serial order is \p Order (the functions the
+  /// threads run passes on). \p WaitFor(Indices) returns once the functions
+  /// at those indices of the order are done.
+  LLVM_ABI ConcurrentIRPhase(Module &M, ArrayRef<Function *> Order,
+                             std::function<void(ArrayRef<unsigned>)> WaitFor);
   LLVM_ABI ~ConcurrentIRPhase();
 
   /// Ends the phase once the threads are done: the use lists and the
