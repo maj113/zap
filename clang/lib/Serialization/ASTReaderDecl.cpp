@@ -926,11 +926,11 @@ void ASTDeclReader::VisitFunctionDecl(FunctionDecl *FD) {
 
 void ASTDeclReader::VisitFieldDecl(FieldDecl *FD) {
   VisitDeclaratorDecl(FD);
-  FD->Mutable = Record.readInt();
+  FD->FieldDeclBits.Mutable = Record.readInt();
 
   unsigned Bits = Record.readInt();
-  FD->StorageKind = Bits >> 1;
-  if (FD->StorageKind == FieldDecl::ISK_CapturedVLAType)
+  FD->FieldDeclBits.StorageKind = Bits >> 1;
+  if (FD->FieldDeclBits.StorageKind == FieldDecl::ISK_CapturedVLAType)
     FD->CapturedVLAType =
         cast<VariableArrayType>(Record.readType().getTypePtr());
   else if (Bits & 1)
