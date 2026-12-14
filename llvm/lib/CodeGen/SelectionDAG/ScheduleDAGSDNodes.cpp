@@ -858,9 +858,10 @@ EmitSchedule(MachineBasicBlock::iterator &InsertPos) {
           DAG->getTarget().Options.EmitCallGraphSection)
         MF.addCallSiteInfo(MI, DAG->getCallSiteInfo(Node));
 
-      if (auto CalledGlobal = DAG->getCalledGlobal(Node))
-        if (CalledGlobal->Callee)
-          MF.addCalledGlobal(MI, *CalledGlobal);
+      if (MachineFunction::CalledGlobalInfo CalledGlobal =
+              DAG->getCalledGlobal(Node);
+          CalledGlobal.Callee)
+        MF.addCalledGlobal(MI, CalledGlobal);
     }
 
     if (DAG->getNoMergeSiteInfo(Node)) {

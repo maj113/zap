@@ -2465,10 +2465,11 @@ public:
                        unsigned OpFlags) {
     SDEI[Node].CalledGlobal = {GV, OpFlags};
   }
-  /// Return CalledGlobal associated with Node, or a nullopt if none exists.
-  std::optional<CalledGlobalInfo> getCalledGlobal(const SDNode *Node) {
+  /// Return CalledGlobal associated with Node; its Callee is null if there is
+  /// none.
+  CalledGlobalInfo getCalledGlobal(const SDNode *Node) {
     NodeExtraInfo *I = findExtraInfo(Node);
-    return I ? std::make_optional(std::move(I->CalledGlobal)) : std::nullopt;
+    return I ? I->CalledGlobal : CalledGlobalInfo{};
   }
   /// Set NoMergeSiteInfo to be associated with Node if NoMerge is true.
   void addNoMergeSiteInfo(const SDNode *Node, bool NoMerge) {
