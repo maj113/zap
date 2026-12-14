@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="128" viewBox="0 0 440 128" role="img" aria-label="Zap">
+  <defs>
+    <linearGradient id="bolt" x1="0" y1="0" x2="0.6" y2="1">
+      <stop offset="0" stop-color="#ffd24a"/>
+      <stop offset="1" stop-color="#ff7a1a"/>
+    </linearGradient>
+  </defs>
+  <path d="M70 8 L26 72 H58 L46 120 L98 48 H64 L82 8 Z" fill="url(#bolt)"/>
+  <text x="122" y="86" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="76" font-weight="800" letter-spacing="-2" fill="#11151c">zap</text>
+  <text x="126" y="114" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="500" letter-spacing="2.5" fill="#5b6573">C · C++ · LINKER</text>
+</svg>
