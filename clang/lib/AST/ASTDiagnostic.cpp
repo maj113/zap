@@ -14,7 +14,6 @@
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/ASTLambda.h"
 #include "clang/AST/Attr.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/TemplateBase.h"
@@ -155,13 +154,6 @@ QualType clang::desugarForDiagnostic(ASTContext &Context, QualType QT,
       break;
     }
 
-    // Don't desugar magic Objective-C types.
-    if (QualType(Ty,0) == Context.getObjCIdType() ||
-        QualType(Ty,0) == Context.getObjCClassType() ||
-        QualType(Ty,0) == Context.getObjCSelType() ||
-        QualType(Ty,0) == Context.getObjCProtoType())
-      break;
-
     // Don't desugar va_list.
     if (QualType(Ty, 0) == Context.getBuiltinVaListType() ||
         QualType(Ty, 0) == Context.getBuiltinMSVaListType())
@@ -209,24 +201,12 @@ break; \
   if (const PointerType *Ty = QT->getAs<PointerType>()) {
     QT = Context.getPointerType(
         desugarForDiagnostic(Context, Ty->getPointeeType(), ShouldAKA));
-  } else if (const auto *Ty = QT->getAs<ObjCObjectPointerType>()) {
-    QT = Context.getObjCObjectPointerType(
-        desugarForDiagnostic(Context, Ty->getPointeeType(), ShouldAKA));
   } else if (const LValueReferenceType *Ty = QT->getAs<LValueReferenceType>()) {
     QT = Context.getLValueReferenceType(
         desugarForDiagnostic(Context, Ty->getPointeeType(), ShouldAKA));
   } else if (const RValueReferenceType *Ty = QT->getAs<RValueReferenceType>()) {
     QT = Context.getRValueReferenceType(
         desugarForDiagnostic(Context, Ty->getPointeeType(), ShouldAKA));
-  } else if (const auto *Ty = QT->getAs<ObjCObjectType>()) {
-    if (Ty->getBaseType().getTypePtr() != Ty && !ShouldAKA) {
-      QualType BaseType =
-          desugarForDiagnostic(Context, Ty->getBaseType(), ShouldAKA);
-      QT = Context.getObjCObjectType(
-          BaseType, Ty->getTypeArgsAsWritten(),
-          ArrayRef(Ty->qual_begin(), Ty->getNumProtocols()),
-          Ty->isKindOfTypeAsWritten());
-    }
   }
 
   return QC.apply(Context, QT);
@@ -491,8 +471,6 @@ void clang::FormatASTNodeDiagnosticArgument(
         NamedDecl *ND = cast<NamedDecl>(DC);
         if (isa<NamespaceDecl>(ND))
           OS << "namespace ";
-        else if (isa<ObjCMethodDecl>(ND))
-          OS << "method ";
         else if (isa<FunctionDecl>(ND))
           OS << "function ";
 

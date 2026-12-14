@@ -17,7 +17,6 @@
 #include "CGRecordLayout.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/DeclCXX.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/RecordLayout.h"
 #include "clang/CodeGen/CGFunctionInfo.h"
@@ -356,9 +355,6 @@ llvm::Type *CodeGenTypes::ConvertType(QualType T) {
   case Type::Builtin: {
     switch (cast<BuiltinType>(Ty)->getKind()) {
     case BuiltinType::Void:
-    case BuiltinType::ObjCId:
-    case BuiltinType::ObjCClass:
-    case BuiltinType::ObjCSel:
       // LLVM void type can only be used as the result of a function call.  Just
       // map to the same as char.
       ResultType = llvm::Type::getInt8Ty(getLLVMContext());
@@ -581,25 +577,6 @@ llvm::Type *CodeGenTypes::ConvertType(QualType T) {
   case Type::FunctionProto:
     ResultType = ConvertFunctionTypeInternal(T);
     break;
-  case Type::ObjCObject:
-    ResultType = ConvertType(cast<ObjCObjectType>(Ty)->getBaseType());
-    break;
-
-  case Type::ObjCInterface: {
-    // Objective-C interfaces are always opaque (outside of the
-    // runtime, which can do whatever it likes); we never refine
-    // these.
-    llvm::Type *&T = InterfaceTypes[cast<ObjCInterfaceType>(Ty)];
-    if (!T)
-      T = llvm::StructType::create(getLLVMContext());
-    ResultType = T;
-    break;
-  }
-
-  case Type::ObjCObjectPointer:
-    ResultType = llvm::PointerType::getUnqual(getLLVMContext());
-    break;
-
   case Type::Enum: {
     const auto *ED = Ty->castAsEnumDecl();
     if (ED->isCompleteDefinition() || ED->isFixed())
@@ -745,7 +722,7 @@ CodeGenTypes::getCGRecordLayout(const RecordDecl *RD) {
 }
 
 bool CodeGenTypes::isPointerZeroInitializable(QualType T) {
-  assert((T->isAnyPointerType() || T->isBlockPointerType() ||
+  assert((T->isPointerType() || T->isBlockPointerType() ||
           T->isNullPtrType()) &&
          "Invalid type");
   return isZeroInitializable(T);

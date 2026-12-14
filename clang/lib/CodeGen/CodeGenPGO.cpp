@@ -185,7 +185,6 @@ struct MapRegionCounters : public RecursiveASTVisitor<MapRegionCounters> {
     case Decl::CXXConstructor:
     case Decl::CXXDestructor:
     case Decl::CXXConversion:
-    case Decl::ObjCMethod:
     case Decl::Block:
     case Decl::Captured:
       CounterMap[D->getBody()] = NextCounter++;
@@ -261,7 +260,6 @@ struct MapRegionCounters : public RecursiveASTVisitor<MapRegionCounters> {
   DEFINE_NESTABLE_TRAVERSAL(DoStmt)
   DEFINE_NESTABLE_TRAVERSAL(ForStmt)
   DEFINE_NESTABLE_TRAVERSAL(CXXForRangeStmt)
-  DEFINE_NESTABLE_TRAVERSAL(ObjCForCollectionStmt)
   DEFINE_NESTABLE_TRAVERSAL(CXXTryStmt)
   DEFINE_NESTABLE_TRAVERSAL(CXXCatchStmt)
 
@@ -280,8 +278,6 @@ struct MapRegionCounters : public RecursiveASTVisitor<MapRegionCounters> {
       return PGOHash::ForStmt;
     case Stmt::CXXForRangeStmtClass:
       return PGOHash::CXXForRangeStmt;
-    case Stmt::ObjCForCollectionStmtClass:
-      return PGOHash::ObjCForCollectionStmt;
     case Stmt::SwitchStmtClass:
       return PGOHash::SwitchStmt;
     case Stmt::CaseStmtClass:
@@ -417,13 +413,6 @@ struct ComputeRegionCounts : public ConstStmtVisitor<ComputeRegionCounts> {
 
   void VisitCapturedDecl(const CapturedDecl *D) {
     // Counter tracks entry to the capture body.
-    uint64_t BodyCount = setCount(PGO.getRegionCount(D->getBody()));
-    CountMap[D->getBody()] = BodyCount;
-    Visit(D->getBody());
-  }
-
-  void VisitObjCMethodDecl(const ObjCMethodDecl *D) {
-    // Counter tracks entry to the method body.
     uint64_t BodyCount = setCount(PGO.getRegionCount(D->getBody()));
     CountMap[D->getBody()] = BodyCount;
     Visit(D->getBody());
@@ -594,23 +583,6 @@ struct ComputeRegionCounts : public ConstStmtVisitor<ComputeRegionCounts> {
     CountMap[S->getCond()] = CondCount;
     Visit(S->getCond());
     setCount(BC.BreakCount + CondCount - BodyCount);
-    RecordNextStmtCount = true;
-  }
-
-  void VisitObjCForCollectionStmt(const ObjCForCollectionStmt *S) {
-    RecordStmtCount(S);
-    Visit(S->getElement());
-    uint64_t ParentCount = CurrentCount;
-    BreakContinueStack.push_back(BreakContinue());
-    // Counter tracks the body of the loop.
-    uint64_t BodyCount = setCount(PGO.getRegionCount(S));
-    CountMap[S->getBody()] = BodyCount;
-    Visit(S->getBody());
-    uint64_t BackedgeCount = CurrentCount;
-    BreakContinue BC = BreakContinueStack.pop_back_val();
-
-    setCount(BC.BreakCount + ParentCount + BackedgeCount + BC.ContinueCount -
-             BodyCount);
     RecordNextStmtCount = true;
   }
 
@@ -847,8 +819,6 @@ void CodeGenPGO::mapRegionCounters(const Decl *D) {
   MapRegionCounters Walker(HashVersion, ProfileVersion, *RegionCounterMap);
   if (const FunctionDecl *FD = dyn_cast_or_null<FunctionDecl>(D))
     Walker.TraverseDecl(const_cast<FunctionDecl *>(FD));
-  else if (const ObjCMethodDecl *MD = dyn_cast_or_null<ObjCMethodDecl>(D))
-    Walker.TraverseDecl(const_cast<ObjCMethodDecl *>(MD));
   else if (const BlockDecl *BD = dyn_cast_or_null<BlockDecl>(D))
     Walker.TraverseDecl(const_cast<BlockDecl *>(BD));
   else if (const CapturedDecl *CD = dyn_cast_or_null<CapturedDecl>(D))
@@ -865,8 +835,6 @@ void CodeGenPGO::computeRegionCounts(const Decl *D) {
   ComputeRegionCounts Walker(*StmtCountMap, *this);
   if (const FunctionDecl *FD = dyn_cast_or_null<FunctionDecl>(D))
     Walker.VisitFunctionDecl(FD);
-  else if (const ObjCMethodDecl *MD = dyn_cast_or_null<ObjCMethodDecl>(D))
-    Walker.VisitObjCMethodDecl(MD);
   else if (const BlockDecl *BD = dyn_cast_or_null<BlockDecl>(D))
     Walker.VisitBlockDecl(BD);
   else if (const CapturedDecl *CD = dyn_cast_or_null<CapturedDecl>(D))

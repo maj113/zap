@@ -21,7 +21,6 @@
 #include "ConstantEmitter.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Attr.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/InferAlloc.h"
 #include "clang/AST/MatrixUtils.h"
@@ -943,7 +942,7 @@ static Address emitPointerArithmetic(CodeGenFunction &CGF,
   llvm::Value *index = nullptr;
   // In a subtraction, the LHS is always the pointer.
   // Note: do not change the evaluation order.
-  if (!isSubtraction && !pointerOperand->getType()->isAnyPointerType()) {
+  if (!isSubtraction && !pointerOperand->getType()->isPointerType()) {
     std::swap(pointerOperand, indexOperand);
     index = CGF.EmitScalarExpr(indexOperand);
     BaseAddr = CGF.EmitPointerWithAlignment(pointerOperand, BaseInfo, TBAAInfo,
@@ -971,8 +970,7 @@ static Address EmitPointerWithAlignment(const Expr *E, LValueBaseInfo *BaseInfo,
                                         KnownNonNull_t IsKnownNonNull,
                                         CodeGenFunction &CGF) {
   // We allow this with ObjC object pointers because of fragile ABIs.
-  assert(E->getType()->isPointerType() ||
-         E->getType()->isObjCObjectPointerType());
+  assert(E->getType()->isPointerType());
   E = E->IgnoreParens();
 
   // Casts:
@@ -1175,9 +1173,6 @@ LValue CodeGenFunction::EmitLValueHelper(const Expr *E,
   switch (E->getStmtClass()) {
   default: return EmitUnsupportedLValue(E, "l-value expression");
 
-  case Expr::ObjCPropertyRefExprClass:
-    llvm_unreachable("cannot emit a property reference directly");
-
   case Expr::BinaryOperatorClass:
     return EmitBinaryOperatorLValue(cast<BinaryOperator>(E));
   case Expr::CompoundAssignOperatorClass: {
@@ -1295,7 +1290,6 @@ LValue CodeGenFunction::EmitLValueHelper(const Expr *E,
   case Expr::CXXDynamicCastExprClass:
   case Expr::CXXReinterpretCastExprClass:
   case Expr::CXXConstCastExprClass:
-  case Expr::ObjCBridgedCastExprClass:
     return EmitCastLValue(cast<CastExpr>(E));
 
   case Expr::MaterializeTemporaryExprClass:
@@ -2780,21 +2774,6 @@ static const Expr *isSimpleArrayDecayOperand(const Expr *E) {
   return SubExpr;
 }
 
-static llvm::Value *emitArraySubscriptGEP(CodeGenFunction &CGF,
-                                          llvm::Type *elemType,
-                                          llvm::Value *ptr,
-                                          ArrayRef<llvm::Value*> indices,
-                                          bool inbounds,
-                                          bool signedIndices,
-                                    const llvm::Twine &name = "arrayidx") {
-  if (inbounds) {
-    return CGF.EmitInBoundsGEP(elemType, ptr, indices, signedIndices,
-                               CodeGenFunction::NotSubtraction, name);
-  } else {
-    return CGF.Builder.CreateGEP(elemType, ptr, indices, name);
-  }
-}
-
 static Address emitArraySubscriptGEP(CodeGenFunction &CGF, Address addr,
                                      ArrayRef<llvm::Value *> indices,
                                      llvm::Type *elementType, bool inbounds,
@@ -2934,32 +2913,6 @@ LValue CodeGenFunction::EmitArraySubscriptExpr(const ArraySubscriptExpr *E) {
                                  !getLangOpts().PointerOverflowDefined,
                                  SignedIndices, E->getExprLoc());
 
-  } else if (const ObjCObjectType *OIT = E->getType()->getAs<ObjCObjectType>()){
-    // Indexing over an interface, as in "NSString *P; P[4];"
-
-    // Emit the base pointer.
-    Addr = EmitPointerWithAlignment(E->getBase(), &EltBaseInfo, &EltTBAAInfo);
-    auto *Idx = EmitIdxAfterBase(/*Promote*/true);
-
-    CharUnits InterfaceSize = getContext().getTypeSizeInChars(OIT);
-    llvm::Value *InterfaceSizeVal =
-        llvm::ConstantInt::get(Idx->getType(), InterfaceSize.getQuantity());
-
-    llvm::Value *ScaledIdx = Builder.CreateMul(Idx, InterfaceSizeVal);
-
-    // We don't necessarily build correct LLVM struct types for ObjC
-    // interfaces, so we can't rely on GEP to do this scaling
-    // correctly, so we need to cast to i8*.  FIXME: is this actually
-    // true?  A lot of other things in the fragile ABI would break...
-    llvm::Type *OrigBaseElemTy = Addr.getElementType();
-
-    // Do the GEP.
-    CharUnits EltAlign =
-      getArrayElementAlign(Addr.getAlignment(), Idx, InterfaceSize);
-    llvm::Value *EltPtr =
-        emitArraySubscriptGEP(*this, Int8Ty, Addr.emitRawPointer(*this),
-                              ScaledIdx, false, SignedIndices);
-    Addr = Address(EltPtr, OrigBaseElemTy, EltAlign);
   } else if (const Expr *Array = isSimpleArrayDecayOperand(E->getBase())) {
     // If this is A[i] where A is an array, the frontend will have decayed the
     // base to be a ArrayToPointerDecay implicit cast.  While correct, it is
@@ -3694,10 +3647,6 @@ LValue CodeGenFunction::EmitCastLValue(const CastExpr *E) {
   case CK_MemberPointerToBoolean:
   case CK_ReinterpretMemberPointer:
   case CK_AnyPointerToBlockPointerCast:
-  case CK_ARCProduceObject:
-  case CK_ARCConsumeObject:
-  case CK_ARCReclaimReturnedObject:
-  case CK_ARCExtendBlockObject:
   case CK_CopyAndAutoreleaseBlockObject:
   case CK_FloatingToFixedPoint:
   case CK_FixedPointToFloating:
@@ -3729,8 +3678,6 @@ LValue CodeGenFunction::EmitCastLValue(const CastExpr *E) {
 
   case CK_ConstructorConversion:
   case CK_UserDefinedConversion:
-  case CK_CPointerToObjCPointerCast:
-  case CK_BlockPointerToObjCPointerCast:
   case CK_LValueToRValue:
     return EmitLValue(E->getSubExpr());
 
@@ -3804,12 +3751,6 @@ LValue CodeGenFunction::EmitCastLValue(const CastExpr *E) {
     return MakeAddrLValue(Address(V, ConvertTypeForMem(E->getType()),
                                   LV.getAddress().getAlignment()),
                           E->getType(), LV.getBaseInfo(), LV.getTBAAInfo());
-  }
-  case CK_ObjCObjectLValueCast: {
-    LValue LV = EmitLValue(E->getSubExpr());
-    Address V = LV.getAddress().withElementType(ConvertType(E->getType()));
-    return MakeAddrLValue(V, E->getType(), LV.getBaseInfo(),
-                          CGM.getTBAAInfoForSubobject(LV, E->getType()));
   }
   }
 

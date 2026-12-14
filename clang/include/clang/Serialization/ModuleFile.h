@@ -19,7 +19,6 @@
 #include "clang/Basic/ASTFile.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Serialization/ASTBitCodes.h"
-#include "clang/Serialization/ContinuousRangeMap.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/PointerIntPair.h"
@@ -237,8 +236,8 @@ public:
   /// The first source location in this module.
   SourceLocation FirstLoc;
 
-  /// The module offset map data for this file. If non-empty, the various
-  /// ContinuousRangeMaps described below have not yet been populated.
+  /// The module offset map data for this file. If non-empty,
+  /// TransitiveImports has not yet been populated.
   StringRef ModuleOffsetMap;
 
   // === Input Files ===
@@ -361,28 +360,6 @@ public:
   /// the header files.
   void *HeaderFileInfoTable = nullptr;
 
-  // === Selectors ===
-
-  /// The number of selectors new to this file.
-  ///
-  /// This is the number of entries in SelectorOffsets.
-  unsigned LocalNumSelectors = 0;
-
-  /// Offsets into the selector lookup table's data array
-  /// where each selector resides.
-  const uint32_t *SelectorOffsets = nullptr;
-
-  /// Base selector ID for selectors local to this module.
-  serialization::SelectorID BaseSelectorID = 0;
-
-  /// Remapping table for selector IDs in this module.
-  ContinuousRangeMap<uint32_t, int, 2> SelectorRemap;
-
-  /// A pointer to the character data that comprises the selector table
-  ///
-  /// The SelectorOffsets table refers into this memory.
-  const unsigned char *SelectorLookupTableData = nullptr;
-
   // === Declarations ===
 
   /// DeclsCursor - This is a cursor to the start of the DECLTYPES_BLOCK block.
@@ -406,17 +383,6 @@ public:
   /// Array of file-level DeclIDs sorted by file.
   const serialization::unaligned_decl_id_t *FileSortedDecls = nullptr;
   unsigned NumFileSortedDecls = 0;
-
-  /// Array of category list location information within this
-  /// module file, sorted by the definition ID.
-  const serialization::ObjCCategoriesInfo *ObjCCategoriesMap = nullptr;
-
-  /// The number of redeclaration info entries in ObjCCategoriesMap.
-  unsigned LocalNumObjCCategoriesInMap = 0;
-
-  /// The Objective-C category lists for categories known to this
-  /// module.
-  SmallVector<uint64_t, 1> ObjCCategories;
 
   // === Types ===
 

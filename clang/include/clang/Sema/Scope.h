@@ -90,14 +90,6 @@ public:
     /// set as well.
     FunctionDeclarationScope = 0x200,
 
-    /// This is a scope that corresponds to the Objective-C
-    /// \@catch statement.
-    AtCatchScope = 0x400,
-
-    /// This scope corresponds to an Objective-C method body.
-    /// It always has FnScope and DeclScope set as well.
-    ObjCMethodScope = 0x800,
-
     /// This is a scope that corresponds to a switch statement.
     SwitchScope = 0x1000,
 
@@ -417,28 +409,6 @@ public:
     return false;
   }
 
-  /// isInObjcMethodScope - Return true if this scope is, or is contained in, an
-  /// Objective-C method body.  Note that this method is not constant time.
-  bool isInObjcMethodScope() const {
-    for (const Scope *S = this; S; S = S->getParent()) {
-      // If this scope is an objc method scope, then we succeed.
-      if (S->getFlags() & ObjCMethodScope)
-        return true;
-    }
-    return false;
-  }
-
-  /// isInObjcMethodOuterScope - Return true if this scope is an
-  /// Objective-C method outer most body.
-  bool isInObjcMethodOuterScope() const {
-    if (const Scope *S = this) {
-      // If this scope is an objc method scope, then we succeed.
-      if (S->getFlags() & ObjCMethodScope)
-        return true;
-    }
-    return false;
-  }
-
   /// isTemplateParamScope - Return true if this scope is a C++
   /// template parameter scope.
   bool isTemplateParamScope() const {
@@ -457,11 +427,6 @@ public:
     return getFlags() & Scope::FunctionDeclarationScope;
   }
 
-  /// isAtCatchScope - Return true if this scope is \@catch.
-  bool isAtCatchScope() const {
-    return getFlags() & Scope::AtCatchScope;
-  }
-
   /// isCatchScope - Return true if this scope is a C++ catch statement.
   bool isCatchScope() const { return getFlags() & Scope::CatchScope; }
 
@@ -472,8 +437,7 @@ public:
         return true;
       else if (S->getFlags() & (Scope::FnScope | Scope::ClassScope |
                                 Scope::BlockScope | Scope::TemplateParamScope |
-                                Scope::FunctionPrototypeScope |
-                                Scope::AtCatchScope | Scope::ObjCMethodScope))
+                                Scope::FunctionPrototypeScope))
         return false;
     }
     return false;

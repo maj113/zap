@@ -12,7 +12,6 @@
 
 #include "ASTCommon.h"
 #include "clang/AST/DeclCXX.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/Basic/IdentifierTable.h"
 #include "clang/Serialization/ASTDeserializationListener.h"
 #include "llvm/Support/DJB.h"
@@ -204,15 +203,6 @@ serialization::TypeIdxFromBuiltin(const BuiltinType *BT) {
   case BuiltinType::ARCUnbridgedCast:
     ID = PREDEF_TYPE_ARC_UNBRIDGED_CAST;
     break;
-  case BuiltinType::ObjCId:
-    ID = PREDEF_TYPE_OBJC_ID;
-    break;
-  case BuiltinType::ObjCClass:
-    ID = PREDEF_TYPE_OBJC_CLASS;
-    break;
-  case BuiltinType::ObjCSel:
-    ID = PREDEF_TYPE_OBJC_SEL;
-    break;
 #define SVE_TYPE(Name, Id, SingletonId) \
   case BuiltinType::Id: \
     ID = PREDEF_TYPE_##Id##_ID; \
@@ -233,17 +223,6 @@ serialization::TypeIdxFromBuiltin(const BuiltinType *BT) {
   }
 
   return TypeIdx(0, ID);
-}
-
-unsigned serialization::ComputeHash(Selector Sel) {
-  unsigned N = Sel.getNumArgs();
-  if (N == 0)
-    ++N;
-  unsigned R = 5381;
-  for (unsigned I = 0; I != N; ++I)
-    if (const IdentifierInfo *II = Sel.getIdentifierInfoForSlot(I))
-      R = llvm::djbHash(II->getName(), R);
-  return R;
 }
 
 const DeclContext *
@@ -276,29 +255,15 @@ serialization::getDefinitiveDeclContext(const DeclContext *DC) {
   case Decl::CXXConstructor:
   case Decl::CXXDestructor:
   case Decl::CXXConversion:
-  case Decl::ObjCMethod:
   case Decl::Block:
   case Decl::OutlinedFunction:
   case Decl::Captured:
     // Objective C categories, category implementations, and class
     // implementations can only be defined in one place.
-  case Decl::ObjCCategory:
-  case Decl::ObjCCategoryImpl:
-  case Decl::ObjCImplementation:
     return DC;
-
-  case Decl::ObjCProtocol:
-    if (const ObjCProtocolDecl *Def
-          = cast<ObjCProtocolDecl>(DC)->getDefinition())
-      return Def;
-    return nullptr;
 
   // FIXME: These are defined in one place, but properties in class extensions
   // end up being back-patched into the main interface. See
-  // SemaObjC::HandlePropertyInClassExtension for the offending code.
-  case Decl::ObjCInterface:
-    return nullptr;
-
   default:
     llvm_unreachable("Unhandled DeclContext in AST reader");
   }
@@ -337,8 +302,6 @@ bool serialization::isRedeclarableDeclKind(unsigned Kind) {
   case Decl::ClassTemplate:
   case Decl::VarTemplate:
   case Decl::TypeAliasTemplate:
-  case Decl::ObjCProtocol:
-  case Decl::ObjCInterface:
   case Decl::Empty:
     return true;
 
@@ -356,21 +319,12 @@ bool serialization::isRedeclarableDeclKind(unsigned Kind) {
   case Decl::MSGuid:
   case Decl::UnnamedGlobalConstant:
   case Decl::TemplateParamObject:
-  case Decl::ObjCIvar:
-  case Decl::ObjCAtDefsField:
   case Decl::NonTypeTemplateParm:
   case Decl::TemplateTemplateParm:
   case Decl::Using:
   case Decl::UsingEnum:
   case Decl::UsingPack:
-  case Decl::ObjCMethod:
-  case Decl::ObjCCategory:
-  case Decl::ObjCCategoryImpl:
-  case Decl::ObjCImplementation:
-  case Decl::ObjCProperty:
-  case Decl::ObjCCompatibleAlias:
   case Decl::LinkageSpec:
-  case Decl::ObjCPropertyImpl:
   case Decl::PragmaComment:
   case Decl::PragmaDetectMismatch:
   case Decl::FileScopeAsm:
@@ -397,7 +351,6 @@ bool serialization::isRedeclarableDeclKind(unsigned Kind) {
   // redeclarable.
   case Decl::ImplicitParam:
   case Decl::ParmVar:
-  case Decl::ObjCTypeParam:
     return false;
   }
 

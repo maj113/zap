@@ -5252,9 +5252,6 @@ def funknown_anytype : Flag<["-"], "funknown-anytype">,
 def fdebugger_support : Flag<["-"], "fdebugger-support">,
   HelpText<"Enable special debugger support behavior">,
   MarshallingInfoFlag<LangOpts<"DebuggerSupport">>;
-def fdebugger_cast_result_to_id : Flag<["-"], "fdebugger-cast-result-to-id">,
-  HelpText<"Enable casting unknown expression results to id">,
-  MarshallingInfoFlag<LangOpts<"DebuggerCastResultToId">>;
 defm deprecated_macro : BoolOption<"f", "deprecated-macro",
   LangOpts<"Deprecated">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption], "Defines">,

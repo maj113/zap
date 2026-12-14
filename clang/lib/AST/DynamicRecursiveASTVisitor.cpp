@@ -140,10 +140,6 @@ template <bool Const> struct Impl : RecursiveASTVisitor<Impl<Const>> {
     return Visitor.TraverseTemplateName(Template, TraverseQualifier);
   }
 
-  bool TraverseObjCProtocolLoc(ObjCProtocolLoc ProtocolLoc) {
-    return Visitor.TraverseObjCProtocolLoc(ProtocolLoc);
-  }
-
   bool TraverseTypeConstraint(const TypeConstraint *C) {
     return Visitor.TraverseTypeConstraint(C);
   }
@@ -351,7 +347,6 @@ bool DynamicRecursiveASTVisitorBase<Const>::TraverseTypeLoc(
 }
 
 FORWARD_TO_BASE_EXACT(TraverseTypeConstraint, const TypeConstraint *)
-FORWARD_TO_BASE_EXACT(TraverseObjCProtocolLoc, ObjCProtocolLoc)
 FORWARD_TO_BASE_EXACT(TraverseNestedNameSpecifierLoc, NestedNameSpecifierLoc)
 
 template <bool Const>

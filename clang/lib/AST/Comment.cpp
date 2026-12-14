@@ -9,7 +9,6 @@
 #include "clang/AST/Comment.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Decl.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/Basic/CharInfo.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -249,18 +248,6 @@ void DeclInfo::fill() {
     assert(involvesFunctionType());
     break;
   }
-  case Decl::ObjCMethod: {
-    const ObjCMethodDecl *MD = cast<ObjCMethodDecl>(CommentDecl);
-    Kind = FunctionKind;
-    ParamVars = MD->parameters();
-    ReturnType = MD->getReturnType();
-    IsObjCMethod = true;
-    IsInstanceMethod = MD->isInstanceMethod();
-    IsClassMethod = !IsInstanceMethod;
-    IsVariadic = MD->isVariadic();
-    assert(involvesFunctionType());
-    break;
-  }
   case Decl::FunctionTemplate: {
     const FunctionTemplateDecl *FTD = cast<FunctionTemplateDecl>(CommentDecl);
     Kind = FunctionKind;
@@ -312,13 +299,8 @@ void DeclInfo::fill() {
     [[fallthrough]];
   case Decl::Field:
   case Decl::EnumConstant:
-  case Decl::ObjCIvar:
-  case Decl::ObjCAtDefsField:
-  case Decl::ObjCProperty:
     if (const auto *VD = dyn_cast<DeclaratorDecl>(CommentDecl))
       TSI = VD->getTypeSourceInfo();
-    else if (const auto *PD = dyn_cast<ObjCPropertyDecl>(CommentDecl))
-      TSI = PD->getTypeSourceInfo();
     Kind = VariableKind;
     break;
   case Decl::VarTemplate: {

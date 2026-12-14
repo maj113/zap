@@ -16,7 +16,6 @@
 #include "clang/AST/CharUnits.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
@@ -444,7 +443,6 @@ private:
   void
   mangleTemplateInstantiationName(GlobalDecl GD,
                                   const TemplateArgumentList &TemplateArgs);
-  void mangleObjCMethodName(const ObjCMethodDecl *MD);
 
   void mangleFunctionArgumentType(QualType T, SourceRange Range);
   void manglePassObjectSizeArg(const PassObjectSizeAttr *POSA);
@@ -481,11 +479,8 @@ private:
   void mangleTemplateArgValue(QualType T, const APValue &V, TplArgKind,
                               bool WithScalarType = false);
 
-  void mangleObjCProtocol(const ObjCProtocolDecl *PD);
   void mangleObjCLifetime(const QualType T, Qualifiers Quals,
                           SourceRange Range);
-  void mangleObjCKindOfType(const ObjCObjectType *T, Qualifiers Quals,
-                            SourceRange Range);
 
   void mangleAutoReturnType(const MemberPointerType *T, Qualifiers Quals);
   void mangleAutoReturnType(const PointerType *T, Qualifiers Quals);
@@ -1296,17 +1291,6 @@ void MicrosoftCXXNameMangler::mangleUnqualifiedName(GlobalDecl GD,
       break;
     }
 
-    case DeclarationName::ObjCZeroArgSelector:
-    case DeclarationName::ObjCOneArgSelector:
-    case DeclarationName::ObjCMultiArgSelector: {
-      // This is reachable only when constructing an outlined SEH finally
-      // block.  Nothing depends on this mangling and it's used only with
-      // functinos with internal linkage.
-      llvm::SmallString<64> Name;
-      mangleSourceName(Name.str());
-      break;
-    }
-
     case DeclarationName::CXXConstructorName:
       if (isStructorDecl(ND)) {
         if (StructorType == Ctor_CopyingClosure) {
@@ -1442,8 +1426,6 @@ void MicrosoftCXXNameMangler::mangleNestedName(GlobalDecl GD) {
       if (isa<RecordDecl>(DC))
         break;
       continue;
-    } else if (const ObjCMethodDecl *Method = dyn_cast<ObjCMethodDecl>(DC)) {
-      mangleObjCMethodName(Method);
     } else if (isa<NamedDecl>(DC)) {
       ND = cast<NamedDecl>(DC);
       if (const FunctionDecl *FD = dyn_cast<FunctionDecl>(ND)) {
@@ -1632,10 +1614,6 @@ void MicrosoftCXXNameMangler::mangleSourceName(StringRef Name) {
   } else {
     Out << Found;
   }
-}
-
-void MicrosoftCXXNameMangler::mangleObjCMethodName(const ObjCMethodDecl *MD) {
-  Context.mangleObjCMethodNameAsSourceName(MD, Out);
 }
 
 void MicrosoftCXXNameMangler::mangleTemplateInstantiationName(
@@ -2168,18 +2146,6 @@ void MicrosoftCXXNameMangler::mangleTemplateArgValue(QualType T,
   }
 }
 
-void MicrosoftCXXNameMangler::mangleObjCProtocol(const ObjCProtocolDecl *PD) {
-  llvm::SmallString<64> TemplateMangling;
-  llvm::raw_svector_ostream Stream(TemplateMangling);
-  MicrosoftCXXNameMangler Extra(Context, Stream);
-
-  Stream << "?$";
-  Extra.mangleSourceName("Protocol");
-  Extra.mangleArtificialTagType(TagTypeKind::Struct, PD->getName());
-
-  mangleArtificialTagType(TagTypeKind::Struct, TemplateMangling, {"__ObjC"});
-}
-
 void MicrosoftCXXNameMangler::mangleObjCLifetime(const QualType Type,
                                                  Qualifiers Quals,
                                                  SourceRange Range) {
@@ -2205,23 +2171,6 @@ void MicrosoftCXXNameMangler::mangleObjCLifetime(const QualType Type,
   Extra.manglePointerCVQualifiers(Quals);
   Extra.manglePointerExtQualifiers(Quals, Type);
   Extra.mangleType(Type, Range);
-
-  mangleArtificialTagType(TagTypeKind::Struct, TemplateMangling, {"__ObjC"});
-}
-
-void MicrosoftCXXNameMangler::mangleObjCKindOfType(const ObjCObjectType *T,
-                                                   Qualifiers Quals,
-                                                   SourceRange Range) {
-  llvm::SmallString<64> TemplateMangling;
-  llvm::raw_svector_ostream Stream(TemplateMangling);
-  MicrosoftCXXNameMangler Extra(Context, Stream);
-
-  Stream << "?$";
-  Extra.mangleSourceName("KindOf");
-  Extra.mangleType(QualType(T, 0)
-                       .stripObjCKindOfType(getASTContext())
-                       ->castAs<ObjCObjectType>(),
-                   Quals, Range);
 
   mangleArtificialTagType(TagTypeKind::Struct, TemplateMangling, {"__ObjC"});
 }
@@ -2616,7 +2565,7 @@ void MicrosoftCXXNameMangler::mangleType(QualType T, SourceRange Range,
     return;
   }
 
-  bool IsPointer = T->isAnyPointerType() || T->isMemberPointerType() ||
+  bool IsPointer = T->isPointerType() || T->isMemberPointerType() ||
                    T->isReferenceType() || T->isBlockPointerType();
 
   switch (QMM) {
@@ -2775,16 +2724,6 @@ void MicrosoftCXXNameMangler::mangleType(const BuiltinType *T, Qualifiers,
 #include "clang/AST/BuiltinTypes.def"
   case BuiltinType::Dependent:
     llvm_unreachable("placeholder types shouldn't get to name mangling");
-
-  case BuiltinType::ObjCId:
-    mangleArtificialTagType(TagTypeKind::Struct, "objc_object");
-    break;
-  case BuiltinType::ObjCClass:
-    mangleArtificialTagType(TagTypeKind::Struct, "objc_class");
-    break;
-  case BuiltinType::ObjCSel:
-    mangleArtificialTagType(TagTypeKind::Struct, "objc_selector");
-    break;
 
   case BuiltinType::NullPtr:
     Out << "$$T";
@@ -3580,23 +3519,6 @@ void MicrosoftCXXNameMangler::mangleType(const PointerType *T, Qualifiers Quals,
     mangleAddressSpaceType(PointeeType, PointeeType.getQualifiers(), Range);
 }
 
-void MicrosoftCXXNameMangler::mangleType(const ObjCObjectPointerType *T,
-                                         Qualifiers Quals, SourceRange Range) {
-  QualType PointeeType = T->getPointeeType();
-  switch (Quals.getObjCLifetime()) {
-  case Qualifiers::OCL_None:
-  case Qualifiers::OCL_ExplicitNone:
-    break;
-  case Qualifiers::OCL_Autoreleasing:
-  case Qualifiers::OCL_Strong:
-  case Qualifiers::OCL_Weak:
-    return mangleObjCLifetime(PointeeType, Quals, Range);
-  }
-  manglePointerCVQualifiers(Quals);
-  manglePointerExtQualifiers(Quals, PointeeType);
-  mangleType(PointeeType, Range);
-}
-
 // <type> ::= <reference-type>
 // <reference-type> ::= A E? <cvr-qualifiers> <type>
 //                 # the E is required for 64-bit non-static lvalue references
@@ -3745,57 +3667,6 @@ void MicrosoftCXXNameMangler::mangleType(const DependentSizedMatrixType *T,
 void MicrosoftCXXNameMangler::mangleType(const DependentAddressSpaceType *T,
                                          Qualifiers, SourceRange Range) {
   Error(Range.getBegin(), "dependent address space type") << Range;
-}
-
-void MicrosoftCXXNameMangler::mangleType(const ObjCInterfaceType *T, Qualifiers,
-                                         SourceRange) {
-  // ObjC interfaces have structs underlying them.
-  mangleTagTypeKind(TagTypeKind::Struct);
-  mangleName(T->getDecl());
-}
-
-void MicrosoftCXXNameMangler::mangleType(const ObjCObjectType *T,
-                                         Qualifiers Quals, SourceRange Range) {
-  if (T->isKindOfType())
-    return mangleObjCKindOfType(T, Quals, Range);
-
-  if (T->qual_empty() && !T->isSpecialized())
-    return mangleType(T->getBaseType(), Range, QMM_Drop);
-
-  ArgBackRefMap OuterFunArgsContext;
-  ArgBackRefMap OuterTemplateArgsContext;
-  BackRefVec OuterTemplateContext;
-  size_t OuterBackRefText = BackRefText.size();
-
-  FunArgBackReferences.swap(OuterFunArgsContext);
-  TemplateArgBackReferences.swap(OuterTemplateArgsContext);
-  NameBackReferences.swap(OuterTemplateContext);
-
-  mangleTagTypeKind(TagTypeKind::Struct);
-
-  Out << "?$";
-  if (T->isObjCId())
-    mangleSourceName("objc_object");
-  else if (T->isObjCClass())
-    mangleSourceName("objc_class");
-  else
-    mangleSourceName(T->getInterface()->getName());
-
-  for (const auto &Q : T->quals())
-    mangleObjCProtocol(Q);
-
-  if (T->isSpecialized())
-    for (const auto &TA : T->getTypeArgs())
-      mangleType(TA, Range, QMM_Drop);
-
-  Out << '@';
-
-  Out << '@';
-
-  FunArgBackReferences.swap(OuterFunArgsContext);
-  TemplateArgBackReferences.swap(OuterTemplateArgsContext);
-  NameBackReferences.swap(OuterTemplateContext);
-  BackRefText.truncate(OuterBackRefText);
 }
 
 void MicrosoftCXXNameMangler::mangleType(const BlockPointerType *T,

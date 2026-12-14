@@ -27,10 +27,6 @@ namespace clang {
   class FunctionTemplateDecl;
   class NamedDecl;
   class NamespaceDecl;
-  class ObjCCategoryDecl;
-  class ObjCContainerDecl;
-  class ObjCInterfaceDecl;
-  class ObjCPropertyDecl;
   class ParmVarDecl;
   class QualType;
   class RecordDecl;
@@ -117,10 +113,6 @@ public:
 
   /// A default member initializer was instantiated.
   virtual void DefaultMemberInitializerInstantiated(const FieldDecl *D) {}
-
-  /// A new objc category class was added for an interface.
-  virtual void AddedObjCCategoryToInterface(const ObjCCategoryDecl *CatD,
-                                            const ObjCInterfaceDecl *IFD) {}
 
   /// A declaration is marked used which was not previously marked used.
   ///

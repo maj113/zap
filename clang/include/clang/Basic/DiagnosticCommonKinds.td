@@ -268,9 +268,6 @@ def warn_slh_does_not_support_asm_goto : Warning<
 }
 
 // Sema && Serialization
-def warn_dup_category_def : Warning<
-  "duplicate definition of category %1 on interface %0">,
-  InGroup<DiagGroup<"objc-duplicate-category-definition">>;
 
 // Targets
 

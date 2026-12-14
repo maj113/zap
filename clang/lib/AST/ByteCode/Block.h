@@ -185,8 +185,6 @@ public:
     IsInitialized = false;
   }
 
-  void dump() const { dump(llvm::errs()); }
-  void dump(llvm::raw_ostream &OS) const;
 
 private:
   friend class Pointer;

@@ -57,14 +57,6 @@ using namespace clang;
 // Token Class Implementation
 //===----------------------------------------------------------------------===//
 
-/// getObjCKeywordID - Return the ObjC keyword kind.
-tok::ObjCKeywordKind Token::getObjCKeywordID() const {
-  if (isAnnotation())
-    return tok::objc_not_keyword;
-  const IdentifierInfo *specId = getIdentifierInfo();
-  return specId ? specId->getObjCKeywordID() : tok::objc_not_keyword;
-}
-
 /// Determine whether the token kind starts a simple-type-specifier.
 bool Token::isSimpleTypeSpecifier(const LangOptions &LangOpts) const {
   switch (getKind()) {

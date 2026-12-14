@@ -14,7 +14,6 @@
 #include "clang/AST/CXXInheritance.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
-#include "clang/AST/StmtObjC.h"
 #include "clang/AST/TypeLoc.h"
 #include "clang/Basic/Diagnostic.h"
 #include "clang/Basic/SourceManager.h"
@@ -1247,19 +1246,9 @@ CanThrowResult Sema::canThrow(const Stmt *S) {
 
     // ObjC message sends are like function calls, but never have exception
     // specs.
-  case Expr::ObjCMessageExprClass:
-  case Expr::ObjCPropertyRefExprClass:
-  case Expr::ObjCSubscriptRefExprClass:
-    return CT_Can;
-
     // All the ObjC literals that are implemented as calls are
     // potentially throwing unless we decide to close off that
     // possibility.
-  case Expr::ObjCArrayLiteralClass:
-  case Expr::ObjCDictionaryLiteralClass:
-  case Expr::ObjCBoxedExprClass:
-    return CT_Can;
-
     // Many other things have subexpressions, so we have to test those.
     // Some are simple:
   case Expr::CoawaitExprClass:
@@ -1274,8 +1263,6 @@ CanThrowResult Sema::canThrow(const Stmt *S) {
   case Expr::InitListExprClass:
   case Expr::ArrayInitLoopExprClass:
   case Expr::MemberExprClass:
-  case Expr::ObjCIsaExprClass:
-  case Expr::ObjCIvarRefExprClass:
   case Expr::ParenExprClass:
   case Expr::ParenListExprClass:
   case Expr::ShuffleVectorExprClass:
@@ -1345,11 +1332,7 @@ CanThrowResult Sema::canThrow(const Stmt *S) {
   case Expr::BinaryConditionalOperatorClass:
   case Expr::BlockExprClass:
   case Expr::DeclRefExprClass:
-  case Expr::ObjCBridgedCastExprClass:
-  case Expr::ObjCIndirectCopyRestoreExprClass:
-  case Expr::ObjCProtocolExprClass:
-  case Expr::ObjCSelectorExprClass:
-  case Expr::ObjCAvailabilityCheckExprClass:
+  case Expr::AvailabilityCheckExprClass:
   case Expr::OffsetOfExprClass:
   case Expr::PackExpansionExprClass:
   case Expr::SubstNonTypeTemplateParmExprClass:
@@ -1384,9 +1367,6 @@ CanThrowResult Sema::canThrow(const Stmt *S) {
   case Expr::FixedPointLiteralClass:
   case Expr::ArrayInitIndexExprClass:
   case Expr::NoInitExprClass:
-  case Expr::ObjCEncodeExprClass:
-  case Expr::ObjCStringLiteralClass:
-  case Expr::ObjCBoolLiteralExprClass:
   case Expr::OpaqueValueExprClass:
   case Expr::PredefinedExprClass:
   case Expr::SizeOfPackExprClass:
@@ -1424,11 +1404,6 @@ CanThrowResult Sema::canThrow(const Stmt *S) {
   case Stmt::MSAsmStmtClass:
   case Stmt::MSDependentExistsStmtClass:
   case Stmt::NullStmtClass:
-  case Stmt::ObjCAtCatchStmtClass:
-  case Stmt::ObjCAtFinallyStmtClass:
-  case Stmt::ObjCAtSynchronizedStmtClass:
-  case Stmt::ObjCAutoreleasePoolStmtClass:
-  case Stmt::ObjCForCollectionStmtClass:
   case Stmt::ReturnStmtClass:
   case Stmt::SEHExceptStmtClass:
   case Stmt::SEHFinallyStmtClass:
@@ -1496,29 +1471,6 @@ CanThrowResult Sema::canThrow(const Stmt *S) {
     if (!FinalHandler->getExceptionDecl())
       return canThrow(FinalHandler->getHandlerBlock());
     return canSubStmtsThrow(*this, S);
-  }
-
-  case Stmt::ObjCAtThrowStmtClass:
-    return CT_Can;
-
-  case Stmt::ObjCAtTryStmtClass: {
-    auto *TS = cast<ObjCAtTryStmt>(S);
-
-    // @catch(...) need not be last in Objective-C. Walk backwards until we
-    // see one or hit the @try.
-    CanThrowResult CT = CT_Cannot;
-    if (const Stmt *Finally = TS->getFinallyStmt())
-      CT = mergeCanThrow(CT, canThrow(Finally));
-    for (unsigned I = TS->getNumCatchStmts(); I != 0; --I) {
-      const ObjCAtCatchStmt *Catch = TS->getCatchStmt(I - 1);
-      CT = mergeCanThrow(CT, canThrow(Catch));
-      // If we reach a @catch(...), no earlier exceptions can escape.
-      if (Catch->hasEllipsis())
-        return CT;
-    }
-
-    // Didn't find an @catch(...). Exceptions from the @try body can escape.
-    return mergeCanThrow(CT, canThrow(TS->getTryBody()));
   }
 
   case Stmt::NoStmtClass:

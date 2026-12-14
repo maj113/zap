@@ -149,15 +149,6 @@ namespace clang {
     /// A vector component is an element or range of elements of a vector.
     OK_VectorComponent,
 
-    /// An Objective-C property is a logical field of an Objective-C
-    /// object which is read and written via Objective-C method calls.
-    OK_ObjCProperty,
-
-    /// An Objective-C array/dictionary subscripting which reads an
-    /// object or writes at the subscripted array/dictionary element via
-    /// Objective-C method calls.
-    OK_ObjCSubscript,
-
     /// A matrix component is a single element or range of elements of a matrix.
     OK_MatrixComponent
   };

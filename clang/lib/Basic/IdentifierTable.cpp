@@ -19,9 +19,7 @@
 #include "clang/Basic/Specifiers.h"
 #include "clang/Basic/TargetBuiltins.h"
 #include "clang/Basic/TokenKinds.h"
-#include "llvm/ADT/DenseMapInfo.h"
 #include "llvm/ADT/Enum.h"
-#include "llvm/ADT/FoldingSet.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Allocator.h"
@@ -34,11 +32,11 @@
 
 using namespace clang;
 
-// A check to make sure the ObjCOrBuiltinID has sufficient room to store the
-// largest possible target/aux-target combination. If we exceed this, we likely
-// need to just change the ObjCOrBuiltinIDBits value in IdentifierTable.h.
+// A check to make sure the InterestingIdentifierID has sufficient room to store
+// the largest possible target/aux-target combination. If we exceed this, we
+// likely need to just change InterestingIdentifierBits in IdentifierTable.h.
 static_assert(2 * LargestBuiltinID < (2 << (InterestingIdentifierBits - 1)),
-              "Insufficient ObjCOrBuiltinID Bits");
+              "Insufficient InterestingIdentifierID Bits");
 
 //===----------------------------------------------------------------------===//
 // IdentifierTable Implementation
@@ -127,8 +125,6 @@ static KeywordStatus getKeywordStatusHelper(const LangOptions &LangOpts,
     if (LangOpts.Char8) return KS_Enabled;
     if (LangOpts.CPlusPlus20) return KS_Unknown;
     if (LangOpts.CPlusPlus) return KS_Future;
-    return KS_Unknown;
-  case KEYOBJC:
     return KS_Unknown;
   case KEYCOROUTINES:
     return LangOpts.Coroutines ? KS_Enabled : KS_Unknown;
@@ -435,225 +431,6 @@ void IdentifierTable::PrintStats() const {
 
   // Compute statistics about the memory allocated for identifiers.
   HashTable.getAllocator().PrintStats();
-}
-
-//===----------------------------------------------------------------------===//
-// SelectorTable Implementation
-//===----------------------------------------------------------------------===//
-
-unsigned llvm::DenseMapInfo<clang::Selector>::getHashValue(clang::Selector S) {
-  return DenseMapInfo<void*>::getHashValue(S.getAsOpaquePtr());
-}
-
-bool Selector::isKeywordSelector(ArrayRef<StringRef> Names) const {
-  assert(!Names.empty() && "must have >= 1 selector slots");
-  if (getNumArgs() != Names.size())
-    return false;
-  for (unsigned I = 0, E = Names.size(); I != E; ++I) {
-    if (getNameForSlot(I) != Names[I])
-      return false;
-  }
-  return true;
-}
-
-unsigned Selector::getNumArgs() const {
-  unsigned IIF = getIdentifierInfoFlag();
-  if (IIF <= ZeroArg)
-    return 0;
-  if (IIF == OneArg)
-    return 1;
-  // We point to a MultiKeywordSelector.
-  MultiKeywordSelector *SI = getMultiKeywordSelector();
-  return SI->getNumArgs();
-}
-
-const IdentifierInfo *
-Selector::getIdentifierInfoForSlot(unsigned argIndex) const {
-  if (getIdentifierInfoFlag() < MultiArg) {
-    assert(argIndex == 0 && "illegal keyword index");
-    return getAsIdentifierInfo();
-  }
-
-  // We point to a MultiKeywordSelector.
-  MultiKeywordSelector *SI = getMultiKeywordSelector();
-  return SI->getIdentifierInfoForSlot(argIndex);
-}
-
-StringRef Selector::getNameForSlot(unsigned int argIndex) const {
-  const IdentifierInfo *II = getIdentifierInfoForSlot(argIndex);
-  return II ? II->getName() : StringRef();
-}
-
-std::string MultiKeywordSelector::getName() const {
-  SmallString<256> Str;
-  llvm::raw_svector_ostream OS(Str);
-  for (keyword_iterator I = keyword_begin(), E = keyword_end(); I != E; ++I) {
-    if (*I)
-      OS << (*I)->getName();
-    OS << ':';
-  }
-
-  return std::string(OS.str());
-}
-
-std::string Selector::getAsString() const {
-  if (isNull())
-    return "<null selector>";
-
-  if (getIdentifierInfoFlag() < MultiArg) {
-    const IdentifierInfo *II = getAsIdentifierInfo();
-
-    if (getNumArgs() == 0) {
-      assert(II && "If the number of arguments is 0 then II is guaranteed to "
-                   "not be null.");
-      return std::string(II->getName());
-    }
-
-    if (!II)
-      return ":";
-
-    return II->getName().str() + ":";
-  }
-
-  // We have a multiple keyword selector.
-  return getMultiKeywordSelector()->getName();
-}
-
-void Selector::print(llvm::raw_ostream &OS) const {
-  OS << getAsString();
-}
-
-/// Interpreting the given string using the normal CamelCase
-/// conventions, determine whether the given string starts with the
-/// given "word", which is assumed to end in a lowercase letter.
-static bool startsWithWord(StringRef name, StringRef word) {
-  if (name.size() < word.size()) return false;
-  return ((name.size() == word.size() || !isLowercase(name[word.size()])) &&
-          name.starts_with(word));
-}
-
-ObjCMethodFamily Selector::getMethodFamilyImpl(Selector sel) {
-  const IdentifierInfo *first = sel.getIdentifierInfoForSlot(0);
-  if (!first) return OMF_None;
-
-  StringRef name = first->getName();
-  if (sel.isUnarySelector()) {
-    if (name == "autorelease") return OMF_autorelease;
-    if (name == "dealloc") return OMF_dealloc;
-    if (name == "finalize") return OMF_finalize;
-    if (name == "release") return OMF_release;
-    if (name == "retain") return OMF_retain;
-    if (name == "retainCount") return OMF_retainCount;
-    if (name == "self") return OMF_self;
-    if (name == "initialize") return OMF_initialize;
-  }
-
-  if (name == "performSelector" || name == "performSelectorInBackground" ||
-      name == "performSelectorOnMainThread")
-    return OMF_performSelector;
-
-  // The other method families may begin with a prefix of underscores.
-  name = name.ltrim('_');
-
-  if (name.empty()) return OMF_None;
-  switch (name.front()) {
-  case 'a':
-    if (startsWithWord(name, "alloc")) return OMF_alloc;
-    break;
-  case 'c':
-    if (startsWithWord(name, "copy")) return OMF_copy;
-    break;
-  case 'i':
-    if (startsWithWord(name, "init")) return OMF_init;
-    break;
-  case 'm':
-    if (startsWithWord(name, "mutableCopy")) return OMF_mutableCopy;
-    break;
-  case 'n':
-    if (startsWithWord(name, "new")) return OMF_new;
-    break;
-  default:
-    break;
-  }
-
-  return OMF_None;
-}
-
-ObjCStringFormatFamily Selector::getStringFormatFamilyImpl(Selector sel) {
-  const IdentifierInfo *first = sel.getIdentifierInfoForSlot(0);
-  if (!first) return SFF_None;
-
-  StringRef name = first->getName();
-
-  switch (name.front()) {
-    case 'a':
-      if (name == "appendFormat") return SFF_NSString;
-      break;
-
-    case 'i':
-      if (name == "initWithFormat") return SFF_NSString;
-      break;
-
-    case 'l':
-      if (name == "localizedStringWithFormat") return SFF_NSString;
-      break;
-
-    case 's':
-      if (name == "stringByAppendingFormat" ||
-          name == "stringWithFormat") return SFF_NSString;
-      break;
-  }
-  return SFF_None;
-}
-
-namespace {
-
-struct SelectorTableImpl {
-  llvm::UniquingSet<MultiKeywordSelector> Table;
-  llvm::BumpPtrAllocator Allocator;
-};
-
-} // namespace
-
-static SelectorTableImpl &getSelectorTableImpl(void *P) {
-  return *static_cast<SelectorTableImpl*>(P);
-}
-
-std::string SelectorTable::getPropertyNameFromSetterSelector(Selector Sel) {
-  StringRef Name = Sel.getNameForSlot(0);
-  assert(Name.starts_with("set") && "invalid setter name");
-  return (Twine(toLowercase(Name[3])) + Name.drop_front(4)).str();
-}
-
-Selector SelectorTable::getSelector(unsigned nKeys,
-                                    const IdentifierInfo **IIV) {
-  if (nKeys < 2)
-    return Selector(IIV[0], nKeys);
-
-  SelectorTableImpl &SelTabImpl = getSelectorTableImpl(Impl);
-
-  llvm::FoldingSetInsertToken InsertToken;
-  if (MultiKeywordSelector *SI =
-          SelTabImpl.Table.lookup(ArrayRef(IIV, nKeys), InsertToken))
-    return Selector(SI);
-
-  // MultiKeywordSelector objects are not allocated with new because they have a
-  // variable size array (for parameter types) at the end of them.
-  unsigned Size = sizeof(MultiKeywordSelector) + nKeys*sizeof(IdentifierInfo *);
-  MultiKeywordSelector *SI =
-      (MultiKeywordSelector *)SelTabImpl.Allocator.Allocate(
-          Size, alignof(MultiKeywordSelector));
-  new (SI) MultiKeywordSelector(nKeys, IIV);
-  SelTabImpl.Table.insert(SI, InsertToken);
-  return Selector(SI);
-}
-
-SelectorTable::SelectorTable() {
-  Impl = new SelectorTableImpl();
-}
-
-SelectorTable::~SelectorTable() {
-  delete &getSelectorTableImpl(Impl);
 }
 
 const char *clang::getOperatorSpelling(OverloadedOperatorKind Operator) {

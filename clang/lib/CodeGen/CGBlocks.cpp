@@ -18,7 +18,6 @@
 #include "CodeGenPGO.h"
 #include "ConstantEmitter.h"
 #include "clang/AST/Attr.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/CodeGen/ConstantInitBuilder.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/Module.h"
@@ -687,9 +686,7 @@ llvm::Value *CodeGenFunction::EmitBlockLiteral(const CGBlockInfo &blockInfo) {
           index++;
         };
 
-    addSignedHeaderField(
-        isa, CGM.getCodeGenOpts().PointerAuth.ObjCIsaPointers, GlobalDecl(),
-        QualType(), getPointerSize(), "block.isa");
+    addHeaderField(isa, getPointerSize(), "block.isa");
     addHeaderField(llvm::ConstantInt::get(IntTy, flags.getBitMask()),
                    getIntSize(), "block.flags");
     addHeaderField(llvm::ConstantInt::get(IntTy, 0), getIntSize(),
@@ -1029,9 +1026,7 @@ static llvm::Constant *buildGlobalBlock(CodeGenModule &CGM,
   if (IsWindows)
     fields.addNullPointer(CGM.Int8PtrPtrTy);
   else
-    fields.addSignedPointer(CGM.getNSConcreteGlobalBlock(),
-                            CGOPointerAuth.ObjCIsaPointers, GlobalDecl(),
-                            QualType());
+    fields.add(CGM.getNSConcreteGlobalBlock());
 
   // __flags
   BlockFlags flags = BLOCK_IS_GLOBAL;
@@ -2083,8 +2078,6 @@ CodeGenFunction::buildByrefHelpers(llvm::StructType &byrefType,
   BlockFieldFlags flags;
   if (type->isBlockPointerType()) {
     flags |= BLOCK_FIELD_IS_BLOCK;
-  } else if (type->isObjCObjectPointerType()) {
-    flags |= BLOCK_FIELD_IS_OBJECT;
   } else {
     return nullptr;
   }

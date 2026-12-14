@@ -202,12 +202,6 @@ public:
     AddIdentifierRef(II);
   }
 
-  /// Emit a Selector (which is a smart pointer reference).
-  void AddSelectorRef(Selector S);
-  void writeSelector(Selector sel) {
-    AddSelectorRef(sel);
-  }
-
   /// Emit a CXXTemporary.
   void AddCXXTemporary(const CXXTemporary *Temp);
 

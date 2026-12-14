@@ -25,7 +25,6 @@
 #include "clang/AST/Attr.h"
 #include "clang/AST/CharUnits.h"
 #include "clang/AST/Decl.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/Basic/CodeGenOptions.h"
 #include "clang/Basic/TargetInfo.h"
 #include "clang/CodeGen/CGFunctionInfo.h"
@@ -67,8 +66,6 @@ void CodeGenFunction::EmitDecl(const Decl &D, bool EvaluateConditionDecl) {
   case Decl::Field:
   case Decl::MSProperty:
   case Decl::IndirectField:
-  case Decl::ObjCIvar:
-  case Decl::ObjCAtDefsField:
   case Decl::ParmVar:
   case Decl::ImplicitParam:
   case Decl::ClassTemplate:
@@ -76,19 +73,10 @@ void CodeGenFunction::EmitDecl(const Decl &D, bool EvaluateConditionDecl) {
   case Decl::FunctionTemplate:
   case Decl::TypeAliasTemplate:
   case Decl::TemplateTemplateParm:
-  case Decl::ObjCMethod:
-  case Decl::ObjCCategory:
-  case Decl::ObjCProtocol:
-  case Decl::ObjCInterface:
-  case Decl::ObjCCategoryImpl:
-  case Decl::ObjCImplementation:
-  case Decl::ObjCProperty:
-  case Decl::ObjCCompatibleAlias:
   case Decl::PragmaComment:
   case Decl::PragmaDetectMismatch:
   case Decl::AccessSpec:
   case Decl::LinkageSpec:
-  case Decl::ObjCPropertyImpl:
   case Decl::FileScopeAsm:
   case Decl::TopLevelStmt:
   case Decl::Friend:
@@ -98,7 +86,6 @@ void CodeGenFunction::EmitDecl(const Decl &D, bool EvaluateConditionDecl) {
   case Decl::Captured:
   case Decl::UsingShadow:
   case Decl::ConstructorUsingShadow:
-  case Decl::ObjCTypeParam:
   case Decl::Binding:
   case Decl::UnresolvedUsingIfExists:
     llvm_unreachable("Declaration should not be in declstmts!");
@@ -221,8 +208,6 @@ static std::string getStaticDeclName(CodeGenModule &CGM, const VarDecl &D) {
     ContextName = std::string(CGM.getMangledName(FD));
   else if (const auto *BD = dyn_cast<BlockDecl>(DC))
     ContextName = std::string(CGM.getBlockMangledName(GlobalDecl(), BD));
-  else if (const auto *OMD = dyn_cast<ObjCMethodDecl>(DC))
-    ContextName = OMD->getSelector().getAsString();
   else
     llvm_unreachable("Unknown context for static var decl");
 
@@ -304,13 +289,8 @@ llvm::Constant *CodeGenModule::getOrCreateStaticVarDecl(
     GD = GlobalDecl(CD, Ctor_Base);
   else if (const auto *DD = dyn_cast<CXXDestructorDecl>(DC))
     GD = GlobalDecl(DD, Dtor_Base);
-  else if (const auto *FD = dyn_cast<FunctionDecl>(DC))
-    GD = GlobalDecl(FD);
-  else {
-    // Don't do anything for Obj-C method decls or global closures. We should
-    // never defer them.
-    assert(isa<ObjCMethodDecl>(DC) && "unexpected parent code decl");
-  }
+  else
+    GD = GlobalDecl(cast<FunctionDecl>(DC));
   if (GD.getDecl())
     (void)GetAddrOfGlobal(GD);
 
@@ -850,8 +830,6 @@ Address CodeGenModule::createUnnamedGlobalFrom(const VarDecl &D,
         OS << FD->getDeclName();
       else
         OS << getMangledName(FD);
-    } else if (const auto *OM = dyn_cast<ObjCMethodDecl>(DC)) {
-      OS << OM->getDeclName();
     } else if (isa<BlockDecl>(DC)) {
       OS << "<block>";
     } else if (isa<CapturedDecl>(DC)) {
@@ -1226,9 +1204,7 @@ CodeGenFunction::EmitAutoVarAlloca(const VarDecl &D) {
     // evaluate the performance, update regression tests, and fix a crash with
     // OpenMP.
     if (D.getInit() && (Ty->isArrayType() || Ty->isRecordType()) &&
-        (D.isConstexpr() ||
-         ((Ty.isPODType(getContext()) ||
-           getContext().getBaseElementType(Ty)->isObjCObjectPointerType())))) {
+        (D.isConstexpr() || Ty.isPODType(getContext()))) {
       emission.ConstantAggregateInitializer =
           ConstantEmitter(*this).tryEmitAbstractForInitializer(D);
       if (emission.ConstantAggregateInitializer) {

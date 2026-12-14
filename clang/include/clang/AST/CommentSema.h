@@ -209,8 +209,6 @@ private:
   /// a function pointer.
   bool isFunctionPointerVarDecl();
   bool isFunctionOrMethodVariadic();
-  bool isObjCMethodDecl();
-  bool isObjCPropertyDecl();
   bool isTemplateOrSpecialization();
   bool isExplicitFunctionTemplateInstantiation();
   bool isRecordLikeDecl();
@@ -219,8 +217,6 @@ private:
   /// declares either struct, class or tag typedef.
   bool isClassOrStructOrTagTypedefDecl();
   bool isUnionDecl();
-  bool isObjCInterfaceDecl();
-  bool isObjCProtocolDecl();
   bool isClassTemplateDecl();
   bool isFunctionTemplateDecl();
 

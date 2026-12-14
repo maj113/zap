@@ -15,10 +15,8 @@
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/ASTStructuralEquivalence.h"
 #include "clang/AST/Decl.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/Expr.h"
-#include "clang/AST/ExprObjC.h"
 #include "clang/AST/LocInfoType.h"
 #include "clang/AST/Type.h"
 #include "clang/AST/TypeLoc.h"
@@ -712,9 +710,6 @@ static void distributeTypeAttrsFromDeclarator(TypeProcessingState &state,
 
     NULLABILITY_TYPE_ATTRS_CASELIST:
       // Nullability specifiers cannot go after the declarator-id.
-
-    // Objective-C __kindof does not get distributed.
-    case ParsedAttr::AT_ObjCKindOf:
       continue;
 
     default:
@@ -1493,7 +1488,7 @@ QualType Sema::BuildQualifiedType(QualType T, SourceLocation Loc,
     unsigned DiagID = 0;
     QualType EltTy = Context.getBaseElementType(T);
 
-    if (EltTy->isAnyPointerType() || EltTy->isReferenceType() ||
+    if (EltTy->isPointerType() || EltTy->isReferenceType() ||
         EltTy->isMemberPointerType()) {
 
       if (const auto *PTy = EltTy->getAs<MemberPointerType>())
@@ -6089,21 +6084,6 @@ static bool handleObjCOwnershipTypeAttr(TypeProcessingState &state,
     return true;
   }
 
-  // Forbid __weak for class objects marked as
-  // objc_arc_weak_reference_unavailable
-  if (lifetime == Qualifiers::OCL_Weak) {
-    if (const ObjCObjectPointerType *ObjT =
-          type->getAs<ObjCObjectPointerType>()) {
-      if (ObjCInterfaceDecl *Class = ObjT->getInterfaceDecl()) {
-        if (Class->isArcWeakrefUnavailable()) {
-          S.Diag(AttrLoc, diag::err_arc_unsupported_weak_class);
-          S.Diag(ObjT->getInterfaceDecl()->getLocation(),
-                 diag::note_class_declared);
-        }
-      }
-    }
-  }
-
   return true;
 }
 
@@ -6117,7 +6097,6 @@ static bool handleObjCGCTypeAttr(TypeProcessingState &state, ParsedAttr &attr,
 
   // Delay if this isn't some kind of pointer.
   if (!type->isPointerType() &&
-      !type->isObjCObjectPointerType() &&
       !type->isBlockPointerType())
     return false;
 
@@ -6611,10 +6590,10 @@ static bool CheckNullabilityTypeSpecifier(
     const Type *pointeeType = nullptr;
     if (Desugared->isArrayType())
       pointeeType = Desugared->getArrayElementTypeNoTypeQual();
-    else if (Desugared->isAnyPointerType())
+    else if (Desugared->isPointerType())
       pointeeType = Desugared->getPointeeType().getTypePtr();
 
-    if (pointeeType && (pointeeType->isAnyPointerType() ||
+    if (pointeeType && (pointeeType->isPointerType() ||
                         pointeeType->isMemberPointerType())) {
       S.Diag(NullabilityLoc, diag::err_nullability_cs_multilevel)
           << DiagNullabilityKind(Nullability, true) << QT;
@@ -6667,60 +6646,6 @@ bool Sema::CheckVarDeclSizeAddressSpace(const VarDecl *VD, LangAS AS) {
   }
 
   return true;
-}
-
-/// Check the application of the Objective-C '__kindof' qualifier to
-/// the given type.
-static bool checkObjCKindOfType(TypeProcessingState &state, QualType &type,
-                                ParsedAttr &attr) {
-  Sema &S = state.getSema();
-
-  if (isa<ObjCTypeParamType>(type)) {
-    // Build the attributed type to record where __kindof occurred.
-    type = state.getAttributedType(
-        createSimpleAttr<ObjCKindOfAttr>(S.Context, attr), type, type);
-    return false;
-  }
-
-  // Find out if it's an Objective-C object or object pointer type;
-  const ObjCObjectPointerType *ptrType = type->getAs<ObjCObjectPointerType>();
-  const ObjCObjectType *objType = ptrType ? ptrType->getObjectType()
-                                          : type->getAs<ObjCObjectType>();
-
-  // If not, we can't apply __kindof.
-  if (!objType) {
-    // FIXME: Handle dependent types that aren't yet object types.
-    S.Diag(attr.getLoc(), diag::err_objc_kindof_nonobject)
-      << type;
-    return true;
-  }
-
-  // Rebuild the "equivalent" type, which pushes __kindof down into
-  // the object type.
-  // There is no need to apply kindof on an unqualified id type.
-  QualType equivType = S.Context.getObjCObjectType(
-      objType->getBaseType(), objType->getTypeArgsAsWritten(),
-      objType->getProtocols(),
-      /*isKindOf=*/objType->isObjCUnqualifiedId() ? false : true);
-
-  // If we started with an object pointer type, rebuild it.
-  if (ptrType) {
-    equivType = S.Context.getObjCObjectPointerType(equivType);
-    if (auto nullability = type->getNullability()) {
-      // We create a nullability attribute from the __kindof attribute.
-      // Make sure that will make sense.
-      assert(attr.getAttributeSpellingListIndex() == 0 &&
-             "multiple spellings for __kindof?");
-      Attr *A = createNullabilityAttr(S.Context, attr, *nullability);
-      A->setImplicit(true);
-      equivType = state.getAttributedType(A, equivType, equivType);
-    }
-  }
-
-  // Build the attributed type to record where __kindof occurred.
-  type = state.getAttributedType(
-      createSimpleAttr<ObjCKindOfAttr>(S.Context, attr), type, equivType);
-  return false;
 }
 
 /// Distribute a nullability type attribute that cannot be applied to
@@ -7739,28 +7664,6 @@ static void processTypeAttrs(TypeProcessingState &state, QualType &type,
       }
       break;
 
-    case ParsedAttr::AT_ObjCKindOf:
-      // '__kindof' must be part of the decl-specifiers.
-      switch (TAL) {
-      case TAL_DeclSpec:
-        break;
-
-      case TAL_DeclChunk:
-      case TAL_DeclName:
-        state.getSema().Diag(attr.getLoc(),
-                             diag::err_objc_kindof_wrong_position)
-            << FixItHint::CreateRemoval(attr.getLoc())
-            << FixItHint::CreateInsertion(
-                   state.getDeclarator().getDeclSpec().getBeginLoc(),
-                   "__kindof ");
-        break;
-      }
-
-      // Apply it regardless.
-      if (checkObjCKindOfType(state, type, attr))
-        attr.setInvalid();
-      break;
-
     case ParsedAttr::AT_NoThrow:
     // Exception Specifications aren't generally supported in C mode throughout
     // clang, so revert to attribute-based handling for C.
@@ -8438,7 +8341,7 @@ QualType Sema::BuiltinAddPointer(QualType BaseType, SourceLocation Loc) {
 }
 
 QualType Sema::BuiltinRemovePointer(QualType BaseType, SourceLocation Loc) {
-  if (!BaseType->isAnyPointerType())
+  if (!BaseType->isPointerType())
     return BaseType;
 
   return BaseType->getPointeeType();

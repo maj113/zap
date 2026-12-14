@@ -14,7 +14,6 @@
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/ExprConcepts.h"
-#include "clang/AST/ExprObjC.h"
 #include "clang/Basic/ExceptionSpecificationType.h"
 #include "llvm/ADT/ArrayRef.h"
 
@@ -401,42 +400,6 @@ ExprDependence clang::computeDependence(CoroutineSuspendExpr *E) {
 ExprDependence clang::computeDependence(DependentCoawaitExpr *E) {
   return E->getOperand()->getDependence() |
          ExprDependence::TypeValueInstantiation;
-}
-
-ExprDependence clang::computeDependence(ObjCBoxedExpr *E) {
-  return E->getSubExpr()->getDependence();
-}
-
-ExprDependence clang::computeDependence(ObjCEncodeExpr *E) {
-  return toExprDependenceAsWritten(E->getEncodedType()->getDependence());
-}
-
-ExprDependence clang::computeDependence(ObjCIvarRefExpr *E) {
-  return turnTypeToValueDependence(E->getBase()->getDependence());
-}
-
-ExprDependence clang::computeDependence(ObjCPropertyRefExpr *E) {
-  if (E->isObjectReceiver())
-    return E->getBase()->getDependence() & ~ExprDependence::Type;
-  if (E->isSuperReceiver())
-    return toExprDependenceForImpliedType(
-               E->getSuperReceiverType()->getDependence()) &
-           ~ExprDependence::TypeValue;
-  assert(E->isClassReceiver());
-  return ExprDependence::None;
-}
-
-ExprDependence clang::computeDependence(ObjCSubscriptRefExpr *E) {
-  return E->getBaseExpr()->getDependence() | E->getKeyExpr()->getDependence();
-}
-
-ExprDependence clang::computeDependence(ObjCIsaExpr *E) {
-  return E->getBase()->getDependence() & ~ExprDependence::Type &
-         ~ExprDependence::UnexpandedPack;
-}
-
-ExprDependence clang::computeDependence(ObjCIndirectCopyRestoreExpr *E) {
-  return E->getSubExpr()->getDependence();
 }
 
 /// Compute the type-, value-, and instantiation-dependence of a
@@ -891,37 +854,5 @@ ExprDependence clang::computeDependence(ConceptSpecializationExpr *E,
   if (!ValueDependent && E->getSatisfaction().containsErrors())
     Res |= ExprDependence::Error;
   return Res;
-}
-
-ExprDependence clang::computeDependence(ObjCArrayLiteral *E) {
-  auto D = ExprDependence::None;
-  Expr **Elements = E->getElements();
-  for (unsigned I = 0, N = E->getNumElements(); I != N; ++I)
-    D |= turnTypeToValueDependence(Elements[I]->getDependence());
-  return D;
-}
-
-ExprDependence clang::computeDependence(ObjCDictionaryLiteral *E) {
-  auto Deps = ExprDependence::None;
-  for (unsigned I = 0, N = E->getNumElements(); I < N; ++I) {
-    auto KV = E->getKeyValueElement(I);
-    auto KVDeps = turnTypeToValueDependence(KV.Key->getDependence() |
-                                            KV.Value->getDependence());
-    if (KV.EllipsisLoc.isValid())
-      KVDeps &= ~ExprDependence::UnexpandedPack;
-    Deps |= KVDeps;
-  }
-  return Deps;
-}
-
-ExprDependence clang::computeDependence(ObjCMessageExpr *E) {
-  auto D = ExprDependence::None;
-  if (auto *R = E->getInstanceReceiver())
-    D |= R->getDependence();
-  else
-    D |= toExprDependenceForImpliedType(E->getType()->getDependence());
-  for (auto *A : E->arguments())
-    D |= A->getDependence();
-  return D;
 }
 

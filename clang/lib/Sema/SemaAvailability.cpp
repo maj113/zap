@@ -15,7 +15,6 @@
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/DynamicRecursiveASTVisitor.h"
-#include "clang/AST/ExprObjC.h"
 #include "clang/Basic/DiagnosticSema.h"
 #include "clang/Basic/IdentifierTable.h"
 #include "clang/Basic/LangOptions.h"
@@ -640,7 +639,7 @@ public:
     return true;
   }
 
-  bool VisitObjCAvailabilityCheckExpr(ObjCAvailabilityCheckExpr *E) override {
+  bool VisitAvailabilityCheckExpr(AvailabilityCheckExpr *E) override {
     SemaRef.Diag(E->getBeginLoc(), diag::warn_at_available_unchecked_use)
         << true;
     return true;
@@ -802,7 +801,7 @@ bool DiagnoseUnguardedAvailability::VisitTypeLoc(TypeLoc Ty) {
 }
 
 struct ExtractedAvailabilityExpr {
-  const ObjCAvailabilityCheckExpr *E = nullptr;
+  const AvailabilityCheckExpr *E = nullptr;
   bool isNegated = false;
 };
 
@@ -811,7 +810,7 @@ ExtractedAvailabilityExpr extractAvailabilityExpr(const Expr *IfCond) {
   bool IsNegated = false;
   while (true) {
     E = E->IgnoreParens();
-    if (const auto *AE = dyn_cast<ObjCAvailabilityCheckExpr>(E)) {
+    if (const auto *AE = dyn_cast<AvailabilityCheckExpr>(E)) {
       return ExtractedAvailabilityExpr{AE, IsNegated};
     }
 
@@ -963,6 +962,6 @@ ExprResult Sema::ActOnAvailabilityCheckExpr(
     FSI->HasPotentialAvailabilityViolations = true;
 
   return new (Context)
-      ObjCAvailabilityCheckExpr(Version, AtLoc, RParen, Context.BoolTy);
+      AvailabilityCheckExpr(Version, AtLoc, RParen, Context.BoolTy);
 }
 

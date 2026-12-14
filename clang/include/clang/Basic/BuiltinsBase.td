@@ -134,7 +134,6 @@ class LibBuiltin<string header, string languages = "ALL_LANGUAGES"> : Builtin {
 
 class MSLibBuiltin<string header> : LibBuiltin<header, "ALL_MS_LANGUAGES">;
 class GNULibBuiltin<string header> : LibBuiltin<header, "ALL_GNU_LANGUAGES">;
-class ObjCLibBuiltin<string header> : LibBuiltin<header, "OBJC_LANG">;
 class CxxLibBuiltin<string header> : LibBuiltin<header, "CXX_LANG">;
 
 class LangBuiltin<string languages> : Builtin {

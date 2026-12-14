@@ -45,8 +45,6 @@ enum class DeclUpdateKind {
 
 TypeIdx TypeIdxFromBuiltin(const BuiltinType *BT);
 
-unsigned ComputeHash(Selector Sel);
-
 /// Retrieve the "definitive" declaration that provides all of the
 /// visible entries for the given declaration context, if there is one.
 ///

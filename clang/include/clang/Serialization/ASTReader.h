@@ -87,8 +87,6 @@ class MacroInfo;
 class InMemoryModuleCache;
 class NamedDecl;
 class NamespaceDecl;
-class ObjCCategoryDecl;
-class ObjCInterfaceDecl;
 class PCHContainerReader;
 class Preprocessor;
 class PreprocessorOptions;
@@ -659,20 +657,6 @@ private:
   /// been loaded.
   std::vector<MacroInfo *> MacrosLoaded;
 
-  /// A vector containing selectors that have already been loaded.
-  ///
-  /// This vector is indexed by the Selector ID (-1). NULL selector
-  /// entries indicate that the particular selector ID has not yet
-  /// been loaded.
-  SmallVector<Selector, 16> SelectorsLoaded;
-
-  using GlobalSelectorMapType =
-      ContinuousRangeMap<serialization::SelectorID, ModuleFile *, 4>;
-
-  /// Mapping from global selector IDs to the module in which the
-  /// global selector ID to produce a local ID.
-  GlobalSelectorMapType GlobalSelectorMap;
-
   struct PendingMacroInfo {
     ModuleFile *M;
     /// Offset relative to ModuleFile::MacroOffsetsBase.
@@ -907,23 +891,6 @@ private:
   /// The number of lookups into identifier tables that succeed.
   unsigned NumIdentifierLookupHits = 0;
 
-  /// The number of selectors that have been read.
-  unsigned NumSelectorsRead = 0;
-
-  /// The number of method pool entries that have been read.
-  unsigned NumMethodPoolEntriesRead = 0;
-
-  /// The number of times we have looked up a selector in the method
-  /// pool within a specific module.
-  unsigned NumMethodPoolTableLookups = 0;
-
-  /// The number of times we have looked up a selector in the method
-  /// pool within a specific module and found something.
-  unsigned NumMethodPoolTableHits = 0;
-
-  /// The total number of method pool entries in the selector table.
-  unsigned TotalNumMethodPoolEntries = 0;
-
   /// Number of lexical decl contexts read/total.
   unsigned NumLexicalDeclContextsRead = 0, TotalLexicalDeclContexts = 0;
 
@@ -1003,31 +970,10 @@ private:
   /// been completed.
   std::deque<PendingDeclContextInfo> PendingDeclContextInfos;
 
-  template <typename DeclTy>
-  using DuplicateObjCDecls = std::pair<DeclTy *, DeclTy *>;
-
-  /// When resolving duplicate ivars from Objective-C extensions we don't error
-  /// out immediately but check if can merge identical extensions. Not checking
-  /// extensions for equality immediately because ivar deserialization isn't
-  /// over yet at that point.
-  llvm::SmallMapVector<DuplicateObjCDecls<ObjCCategoryDecl>,
-                       llvm::SmallVector<DuplicateObjCDecls<ObjCIvarDecl>, 4>,
-                       2>
-      PendingObjCExtensionIvarRedeclarations;
-
   /// Members that have been added to classes, for which the class has not yet
   /// been notified. CXXRecordDecl::addedMember will be called for each of
   /// these once recursive deserialization is complete.
   SmallVector<std::pair<CXXRecordDecl*, Decl*>, 4> PendingAddedClassMembers;
-
-  /// The set of Objective-C categories that have been deserialized
-  /// since the last time the declaration chains were linked.
-  llvm::SmallPtrSet<ObjCCategoryDecl *, 16> CategoriesDeserialized;
-
-  /// The set of Objective-C class definitions that have already been
-  /// loaded, for which we will need to check for categories whenever a new
-  /// module is loaded.
-  SmallVector<ObjCInterfaceDecl *, 16> ObjCClassesLoaded;
 
   using KeyDeclsMap = llvm::DenseMap<Decl *, SmallVector<GlobalDeclID, 2>>;
 
@@ -1302,8 +1248,6 @@ private:
   RecordLocation DeclCursorForID(GlobalDeclID ID, SourceLocation &Location);
   void loadDeclUpdateRecords(PendingUpdateRecord &Record);
   void loadPendingDeclChain(Decl *D, uint64_t LocalOffset);
-  void loadObjCCategories(GlobalDeclID ID, ObjCInterfaceDecl *D,
-                          unsigned PreviousGeneration = 0);
 
   RecordLocation getLocalBitOffset(uint64_t GlobalOffset);
   uint64_t getGlobalBitOffset(ModuleFile &M, uint64_t LocalOffset);
@@ -1607,11 +1551,6 @@ public:
   /// Returns the number of declarations found in the chain.
   unsigned getTotalNumDecls() const {
     return static_cast<unsigned>(DeclsLoaded.size());
-  }
-
-  /// Returns the number of selectors found in the chain.
-  unsigned getTotalNumSelectors() const {
-    return static_cast<unsigned>(SelectorsLoaded.size());
   }
 
   /// Resolve a type ID into a type, potentially building a new
@@ -1921,24 +1860,6 @@ public:
   ExtKind hasExternalDefinitions(const Decl *D) override;
 
   bool wasThisDeclarationADefinition(const FunctionDecl *FD) override;
-
-  /// Retrieve a selector from the given module with its local ID
-  /// number.
-  Selector getLocalSelector(ModuleFile &M, unsigned LocalID);
-
-  Selector DecodeSelector(serialization::SelectorID Idx);
-
-  Selector GetExternalSelector(serialization::SelectorID ID) override;
-  uint32_t GetNumExternalSelectors() override;
-
-  Selector ReadSelector(ModuleFile &M, const RecordData &Record, unsigned &Idx) {
-    return getLocalSelector(M, Record[Idx++]);
-  }
-
-  /// Retrieve the global selector ID that corresponds to this
-  /// the local selector ID in a given module.
-  serialization::SelectorID getGlobalSelectorID(ModuleFile &M,
-                                                unsigned LocalID) const;
 
   /// Read the contents of a CXXCtorInitializer array.
   CXXCtorInitializer **GetExternalCXXCtorInitializers(uint64_t Offset) override;

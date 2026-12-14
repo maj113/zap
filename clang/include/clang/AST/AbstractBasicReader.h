@@ -114,7 +114,6 @@ template <class T> inline T *makePointerFromOptional(std::optional<T *> value) {
 ///   readUInt32
 ///   readUInt64
 ///   readIdentifier
-///   readSelector
 ///   readSourceLocation
 ///   readQualType
 ///   readStmtRef

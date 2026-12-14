@@ -17,11 +17,9 @@
 #include "clang/AST/ASTLambda.h"
 #include "clang/AST/CharUnits.h"
 #include "clang/AST/DeclCXX.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DynamicRecursiveASTVisitor.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/ExprConcepts.h"
-#include "clang/AST/ExprObjC.h"
 #include "clang/AST/Type.h"
 #include "clang/AST/TypeLoc.h"
 #include "clang/Basic/AlignedAllocation.h"
@@ -837,7 +835,7 @@ Sema::ActOnCXXThrow(Scope *S, SourceLocation OpLoc, Expr *Ex) {
           // FIXME: Many of the scope checks here seem incorrect.
           if (S->getFlags() &
               (Scope::FnScope | Scope::ClassScope | Scope::BlockScope |
-               Scope::ObjCMethodScope | Scope::TryScope))
+               Scope::TryScope))
             break;
         }
       }
@@ -4763,7 +4761,6 @@ Sema::PerformImplicitConversion(Expr *From, QualType ToType,
     break;
 
   case ICK_Lvalue_To_Rvalue: {
-    assert(From->getObjectKind() != OK_ObjCProperty);
     ExprResult FromRes = DefaultLvalueConversion(From);
     if (FromRes.isInvalid())
       return ExprError();
@@ -5977,9 +5974,9 @@ QualType Sema::FindCompositePointerType(SourceLocation Loc,
 
   //   where at least one is a pointer or pointer to member type or
   //   std::nullptr_t is:
-  bool T1IsPointerLike = T1->isAnyPointerType() || T1->isMemberPointerType() ||
+  bool T1IsPointerLike = T1->isPointerType() || T1->isMemberPointerType() ||
                          T1->isNullPtrType();
-  bool T2IsPointerLike = T2->isAnyPointerType() || T2->isMemberPointerType() ||
+  bool T2IsPointerLike = T2->isPointerType() || T2->isMemberPointerType() ||
                          T2->isNullPtrType();
   if (!T1IsPointerLike && !T2IsPointerLike)
     return QualType();

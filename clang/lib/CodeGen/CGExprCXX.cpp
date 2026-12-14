@@ -952,20 +952,18 @@ void CodeGenFunction::EmitNewArrayInitializer(
   const InitListExpr *ILE = dyn_cast<InitListExpr>(Init);
   const CXXParenListInitExpr *CPLIE = nullptr;
   const StringLiteral *SL = nullptr;
-  const ObjCEncodeExpr *OCEE = nullptr;
   const Expr *IgnoreParen = nullptr;
   if (!ILE) {
     IgnoreParen = Init->IgnoreParenImpCasts();
     CPLIE = dyn_cast<CXXParenListInitExpr>(IgnoreParen);
     SL = dyn_cast<StringLiteral>(IgnoreParen);
-    OCEE = dyn_cast<ObjCEncodeExpr>(IgnoreParen);
   }
 
   // If the initializer is an initializer list, first do the explicit elements.
-  if (ILE || CPLIE || SL || OCEE) {
+  if (ILE || CPLIE || SL) {
     // Initializing from a (braced) string literal is a special case; the init
     // list element does not initialize a (single) array element.
-    if ((ILE && ILE->isStringLiteralInit()) || SL || OCEE) {
+    if ((ILE && ILE->isStringLiteralInit()) || SL) {
       if (!ILE)
         Init = IgnoreParen;
       // Initialize the initial portion of length equal to that of the string
@@ -1503,8 +1501,7 @@ llvm::Value *CodeGenFunction::EmitCXXNewExpr(const CXXNewExpr *E) {
     const InitListExpr *ILE = dyn_cast<InitListExpr>(Init);
     const CXXParenListInitExpr *CPLIE = dyn_cast<CXXParenListInitExpr>(Init);
     const Expr *IgnoreParen = Init->IgnoreParenImpCasts();
-    if ((ILE && ILE->isStringLiteralInit()) ||
-        isa<StringLiteral>(IgnoreParen) || isa<ObjCEncodeExpr>(IgnoreParen)) {
+    if ((ILE && ILE->isStringLiteralInit()) || isa<StringLiteral>(IgnoreParen)) {
       minElements =
           cast<ConstantArrayType>(Init->getType()->getAsArrayTypeUnsafe())
               ->getZExtSize();

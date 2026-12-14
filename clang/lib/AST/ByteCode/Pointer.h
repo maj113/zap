@@ -17,6 +17,7 @@
 #include "Descriptor.h"
 #include "Function.h"
 #include "InitMap.h"
+#include "clang/AST/ASTDumperUtils.h"
 #include "clang/AST/ComparisonCategories.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"

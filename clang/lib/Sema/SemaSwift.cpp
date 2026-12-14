@@ -199,7 +199,7 @@ void SemaSwift::handleError(Decl *D, const ParsedAttr &AL) {
     }
 
     S.Diag(AL.getLoc(), diag::err_attr_swift_error_no_error_parameter)
-        << AL << isa<ObjCMethodDecl>(D);
+        << AL << /*IsMethod=*/false;
     return false;
   };
 
@@ -213,7 +213,7 @@ void SemaSwift::handleError(Decl *D, const ParsedAttr &AL) {
 
     S.Diag(AL.getLoc(), diag::err_attr_swift_error_return_type)
         << AL << AL.getArgAsIdent(0)->getIdentifierInfo()->getName()
-        << isa<ObjCMethodDecl>(D) << /*pointer*/ 1;
+        << /*IsMethod=*/false << /*pointer*/ 1;
     return false;
   };
 
@@ -224,7 +224,7 @@ void SemaSwift::handleError(Decl *D, const ParsedAttr &AL) {
 
     S.Diag(AL.getLoc(), diag::err_attr_swift_error_return_type)
         << AL << AL.getArgAsIdent(0)->getIdentifierInfo()->getName()
-        << isa<ObjCMethodDecl>(D) << /*integral*/ 0;
+        << /*IsMethod=*/false << /*integral*/ 0;
     return false;
   };
 
@@ -273,7 +273,7 @@ static void checkSwiftAsyncErrorBlock(Sema &S, Decl *D,
     if (ErrorAttr->getConvention() != SwiftAsyncErrorAttr::None) {
       S.Diag(AsyncAttr->getLocation(),
              diag::err_swift_async_error_without_swift_async)
-          << AsyncAttr << isa<ObjCMethodDecl>(D);
+          << AsyncAttr << /*IsMethod=*/false;
     }
     return;
   }
@@ -328,7 +328,7 @@ static void checkSwiftAsyncErrorBlock(Sema &S, Decl *D,
     if (!AnyErrorParams) {
       S.Diag(ErrorAttr->getLocation(),
              diag::err_swift_async_error_no_error_parameter)
-          << ErrorAttr << isa<ObjCMethodDecl>(D);
+          << ErrorAttr << /*IsMethod=*/false;
       return;
     }
     break;
@@ -568,32 +568,27 @@ static bool validateSwiftFunctionName(Sema &S, const ParsedAttr &AL,
 
 bool SemaSwift::DiagnoseName(Decl *D, StringRef Name, SourceLocation Loc,
                              const ParsedAttr &AL, bool IsAsync) {
-  if (isa<ObjCMethodDecl>(D) || isa<FunctionDecl>(D)) {
+  if (isa<FunctionDecl>(D)) {
     ArrayRef<ParmVarDecl *> Params;
     unsigned ParamCount;
 
-    if (const auto *Method = dyn_cast<ObjCMethodDecl>(D)) {
-      ParamCount = Method->getSelector().getNumArgs();
-      Params = Method->parameters().slice(0, ParamCount);
-    } else {
-      const auto *F = cast<FunctionDecl>(D);
+    const auto *F = cast<FunctionDecl>(D);
 
-      ParamCount = F->getNumParams();
-      Params = F->parameters();
+    ParamCount = F->getNumParams();
+    Params = F->parameters();
 
-      if (!F->hasWrittenPrototype()) {
-        Diag(Loc, diag::warn_attribute_wrong_decl_type)
-            << AL << AL.isRegularKeywordAttribute()
-            << ExpectedFunctionWithProtoType;
-        return false;
-      }
+    if (!F->hasWrittenPrototype()) {
+      Diag(Loc, diag::warn_attribute_wrong_decl_type)
+          << AL << AL.isRegularKeywordAttribute()
+          << ExpectedFunctionWithProtoType;
+      return false;
     }
 
     // The async name drops the last callback parameter.
     if (IsAsync) {
       if (ParamCount == 0) {
         Diag(Loc, diag::warn_attr_swift_name_decl_missing_params)
-            << AL << isa<ObjCMethodDecl>(D);
+            << AL << /*IsMethod=*/false;
         return false;
       }
       ParamCount -= 1;
@@ -631,8 +626,7 @@ bool SemaSwift::DiagnoseName(Decl *D, StringRef Name, SourceLocation Loc,
           << SwiftParamCount;
       return false;
     }
-  } else if ((isa<EnumConstantDecl>(D) || isa<ObjCProtocolDecl>(D) ||
-              isa<ObjCInterfaceDecl>(D) || isa<ObjCPropertyDecl>(D) ||
+  } else if ((isa<EnumConstantDecl>(D) ||
               isa<VarDecl>(D) || isa<TypedefNameDecl>(D) || isa<TagDecl>(D) ||
               isa<IndirectFieldDecl>(D) || isa<FieldDecl>(D)) &&
              !IsAsync) {

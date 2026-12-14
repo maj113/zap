@@ -15,7 +15,6 @@
 #include "clang/AST/ASTConcept.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/DeclLookups.h"
-#include "clang/AST/JSONNodeDumper.h"
 #include "clang/Basic/Diagnostic.h"
 #include "clang/Basic/SourceManager.h"
 #include "llvm/Support/raw_ostream.h"
@@ -113,21 +112,11 @@ LLVM_DUMP_METHOD void Type::dump(llvm::raw_ostream &OS,
 
 LLVM_DUMP_METHOD void Decl::dump() const { dump(llvm::errs()); }
 
-LLVM_DUMP_METHOD void Decl::dump(raw_ostream &OS, bool Deserialize,
-                                 ASTDumpOutputFormat Format) const {
+LLVM_DUMP_METHOD void Decl::dump(raw_ostream &OS, bool Deserialize) const {
   ASTContext &Ctx = getASTContext();
-  const SourceManager &SM = Ctx.getSourceManager();
-
-  if (ADOF_JSON == Format) {
-    JSONDumper P(OS, SM, Ctx, Ctx.getPrintingPolicy(),
-                 &Ctx.getCommentCommandTraits());
-    (void)Deserialize; // FIXME?
-    P.Visit(this);
-  } else {
-    ASTDumper P(OS, Ctx, showColorsForStream(Ctx, OS));
-    P.setDeserialize(Deserialize);
-    P.Visit(this);
-  }
+  ASTDumper P(OS, Ctx, showColorsForStream(Ctx, OS));
+  P.setDeserialize(Deserialize);
+  P.Visit(this);
 }
 
 LLVM_DUMP_METHOD void Decl::dumpColor() const {

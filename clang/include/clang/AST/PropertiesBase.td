@@ -100,10 +100,6 @@ def DeclRef : RefPropertyType<"Decl"> { let ConstWhenWriting = 1; }
     SubclassPropertyType<"NamespaceDecl", DeclRef>;
   def NamespaceAliasDeclRef :
     SubclassPropertyType<"NamespaceAliasDecl", DeclRef>;
-  def ObjCProtocolDeclRef :
-    SubclassPropertyType<"ObjCProtocolDecl", DeclRef>;
-  def ObjCTypeParamDeclRef :
-    SubclassPropertyType<"ObjCTypeParamDecl", DeclRef>;
   def TagDeclRef :
     SubclassPropertyType<"TagDecl", DeclRef>;
   def TemplateDeclRef :
@@ -144,7 +140,6 @@ def OverloadedOperatorKind : EnumPropertyType;
 def Qualifiers : PropertyType;
 def QualType : DefaultValuePropertyType;
 def RefQualifierKind : EnumPropertyType;
-def Selector : PropertyType;
 def SourceLocation : PropertyType;
 def StmtRef : RefPropertyType<"Stmt"> { let ConstWhenWriting = 1; }
   def ExprRef : SubclassPropertyType<"Expr", StmtRef>;
@@ -649,16 +644,6 @@ let Class = PropertyTypeCase<DeclarationName, "Identifier"> in {
   def : Creator<[{
     return DeclarationName(identifier);
   }]>;
-}
-foreach count = ["Zero", "One", "Multi"] in {
-  let Class = PropertyTypeCase<DeclarationName, "ObjC"#count#"ArgSelector"> in {
-    def : Property<"selector", Selector> {
-      let Read = [{ node.getObjCSelector() }];
-    }
-    def : Creator<[{
-      return DeclarationName(selector);
-    }]>;
-  }
 }
 foreach kind = ["Constructor", "Destructor", "ConversionFunction"] in {
   let Class = PropertyTypeCase<DeclarationName, "CXX"#kind#"Name"> in {

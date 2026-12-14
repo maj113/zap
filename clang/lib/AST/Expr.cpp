@@ -17,7 +17,6 @@
 #include "clang/AST/Attr.h"
 #include "clang/AST/ComputeDependence.h"
 #include "clang/AST/DeclCXX.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/DependenceFlags.h"
 #include "clang/AST/EvaluatedExprVisitor.h"
@@ -194,9 +193,6 @@ bool Expr::isKnownToHaveBooleanValue(bool Semantic) const {
     return CO->getTrueExpr()->isKnownToHaveBooleanValue(Semantic) &&
            CO->getFalseExpr()->isKnownToHaveBooleanValue(Semantic);
 
-  if (isa<ObjCBoolLiteralExpr>(E))
-    return true;
-
   if (const auto *OVE = dyn_cast<OpaqueValueExpr>(E))
     return OVE->getSourceExpr()->isKnownToHaveBooleanValue(Semantic);
 
@@ -219,8 +215,6 @@ bool Expr::isFlexibleArrayMemberLike(
     D = ME->getMemberDecl();
   else if (const auto *DRE = dyn_cast<DeclRefExpr>(E))
     D = DRE->getDecl();
-  else if (const auto *IRE = dyn_cast<ObjCIvarRefExpr>(E))
-    D = IRE->getDecl();
 
   return Decl::isFlexibleArrayMemberLike(Ctx, D, E->getType(),
                                          StrictFlexArraysLevel,
@@ -867,24 +861,6 @@ void PredefinedExpr::printName(raw_ostream &OS, PredefinedIdentKind IK,
         return;
       }
     llvm_unreachable("CapturedDecl not inside a function or method");
-  }
-  if (const ObjCMethodDecl *MD = dyn_cast<ObjCMethodDecl>(CurrentDecl)) {
-    OS << (MD->isInstanceMethod() ? '-' : '+');
-    OS << '[';
-
-    // For incorrect code, there might not be an ObjCInterfaceDecl.  Do
-    // a null check to avoid a crash.
-    if (const ObjCInterfaceDecl *ID = MD->getClassInterface())
-      OS << *ID;
-
-    if (const ObjCCategoryImplDecl *CID =
-        dyn_cast<ObjCCategoryImplDecl>(MD->getDeclContext()))
-      OS << '(' << *CID << ')';
-
-    OS <<  ' ';
-    MD->getSelector().print(OS);
-    OS <<  ']';
-    return;
   }
   if (isa<TranslationUnitDecl>(CurrentDecl) &&
       IK == PredefinedIdentKind::PrettyFunction) {
@@ -1797,16 +1773,6 @@ bool CastExpr::CastConsistency() const {
     assert(!path_empty() && "Cast kind should have a base path!");
     break;
 
-  case CK_CPointerToObjCPointerCast:
-    assert(getType()->isObjCObjectPointerType());
-    assert(getSubExpr()->getType()->isPointerType());
-    goto CheckNoBasePath;
-
-  case CK_BlockPointerToObjCPointerCast:
-    assert(getType()->isObjCObjectPointerType());
-    assert(getSubExpr()->getType()->isBlockPointerType());
-    goto CheckNoBasePath;
-
   case CK_ReinterpretMemberPointer:
     assert(getType()->isMemberPointerType());
     assert(getSubExpr()->getType()->isMemberPointerType());
@@ -1814,11 +1780,9 @@ bool CastExpr::CastConsistency() const {
 
   case CK_BitCast:
     // Arbitrary casts to C pointer types count as bitcasts.
-    // Otherwise, we should only have block and ObjC pointer casts
+    // Otherwise, we should only have block pointer casts
     // here if they stay within the type kind.
     if (!getType()->isPointerType()) {
-      assert(getType()->isObjCObjectPointerType() ==
-             getSubExpr()->getType()->isObjCObjectPointerType());
       assert(getType()->isBlockPointerType() ==
              getSubExpr()->getType()->isBlockPointerType());
     }
@@ -1826,15 +1790,11 @@ bool CastExpr::CastConsistency() const {
 
   case CK_AnyPointerToBlockPointerCast:
     assert(getType()->isBlockPointerType());
-    assert(getSubExpr()->getType()->isAnyPointerType() &&
+    assert(getSubExpr()->getType()->isPointerType() &&
            !getSubExpr()->getType()->isBlockPointerType());
     goto CheckNoBasePath;
 
   case CK_CopyAndAutoreleaseBlockObject:
-    assert(getType()->isBlockPointerType());
-    assert(getSubExpr()->getType()->isBlockPointerType());
-    goto CheckNoBasePath;
-
   case CK_FunctionToPointerDecay:
     assert(getType()->isPointerType());
     assert(getSubExpr()->getType()->isFunctionType());
@@ -1869,7 +1829,6 @@ bool CastExpr::CastConsistency() const {
   case CK_IntegralToFloating:
   case CK_FloatingToIntegral:
   case CK_FloatingCast:
-  case CK_ObjCObjectLValueCast:
   case CK_FloatingRealToComplex:
   case CK_FloatingComplexToReal:
   case CK_FloatingComplexCast:
@@ -1878,10 +1837,6 @@ bool CastExpr::CastConsistency() const {
   case CK_IntegralComplexToReal:
   case CK_IntegralComplexCast:
   case CK_IntegralComplexToFloatingComplex:
-  case CK_ARCProduceObject:
-  case CK_ARCConsumeObject:
-  case CK_ARCReclaimReturnedObject:
-  case CK_ARCExtendBlockObject:
   case CK_FloatingToFixedPoint:
   case CK_FixedPointToFloating:
   case CK_FixedPointCast:
@@ -2432,7 +2387,7 @@ bool InitListExpr::isStringLiteralInit() const {
   if (!Init)
     return false;
   Init = Init->IgnoreParenImpCasts();
-  return isa<StringLiteral>(Init) || isa<ObjCEncodeExpr>(Init);
+  return isa<StringLiteral>(Init);
 }
 
 bool InitListExpr::isTransparent() const {
@@ -2587,14 +2542,6 @@ bool Expr::isReadIfDiscardedInCPlusPlus11() const {
     if (auto *OVE = dyn_cast<OpaqueValueExpr>(BCO->getTrueExpr()))
       return OVE->getSourceExpr()->isReadIfDiscardedInCPlusPlus11() &&
              BCO->getFalseExpr()->isReadIfDiscardedInCPlusPlus11();
-  }
-
-  // Objective-C++ extensions to the rule.
-  if (isa<ObjCIvarRefExpr>(E))
-    return true;
-  if (const auto *POE = dyn_cast<PseudoObjectExpr>(E)) {
-    if (isa<ObjCPropertyRefExpr, ObjCSubscriptRefExpr>(POE->getSyntacticForm()))
-      return true;
   }
 
   return false;
@@ -2809,35 +2756,8 @@ bool Expr::isUnusedResultAWarning(const Expr *&WarnE, SourceLocation &Loc,
     return false;
   }
 
-  case ObjCMessageExprClass: {
-    const ObjCMessageExpr *ME = cast<ObjCMessageExpr>(this);
-    if (ME->hasUnusedResultAttr(Ctx)) {
-      WarnE = this;
-      Loc = getExprLoc();
-      return true;
-    }
-
-    return false;
-  }
-
-  case ObjCPropertyRefExprClass:
-  case ObjCSubscriptRefExprClass:
-    WarnE = this;
-    Loc = getExprLoc();
-    R1 = getSourceRange();
-    return true;
-
   case PseudoObjectExprClass: {
     const auto *POE = cast<PseudoObjectExpr>(this);
-
-    // For some syntactic forms, we should always warn.
-    if (isa<ObjCPropertyRefExpr, ObjCSubscriptRefExpr>(
-            POE->getSyntacticForm())) {
-      WarnE = this;
-      Loc = getExprLoc();
-      R1 = getSourceRange();
-      return true;
-    }
 
     // For others, we should never warn.
     if (auto *BO = dyn_cast<BinaryOperator>(POE->getSyntacticForm()))
@@ -2969,8 +2889,6 @@ bool Expr::isOBJCGCCandidate(ASTContext &Ctx) const {
   switch (E->getStmtClass()) {
   default:
     return false;
-  case ObjCIvarRefExprClass:
-    return true;
   case Expr::UnaryOperatorClass:
     return cast<UnaryOperator>(E)->getSubExpr()->isOBJCGCCandidate(Ctx);
   case ImplicitCastExprClass:
@@ -3217,11 +3135,8 @@ bool Expr::isTemporaryObject(ASTContext &C, const CXXRecordDecl *TempTy) const {
   const Expr *E = skipTemporaryBindingsNoOpCastsAndParens(this);
 
   // Temporaries are by definition pr-values of class type.
-  if (!E->Classify(C).isPRValue()) {
-    // In this context, property reference is a message call and is pr-value.
-    if (!isa<ObjCPropertyRefExpr>(E))
-      return false;
-  }
+  if (!E->Classify(C).isPRValue())
+    return false;
 
   // Black-list a few cases which yield pr-values of class type that don't
   // refer to temporaries of that type:
@@ -3337,7 +3252,6 @@ bool Expr::isConstantInitializer(ASTContext &Ctx, bool IsForRef,
     return cast<ExprWithCleanups>(this)->getSubExpr()->isConstantInitializer(
         Ctx, IsForRef, Culprit);
   case StringLiteralClass:
-  case ObjCEncodeExprClass:
     return true;
   case CXXTemporaryObjectExprClass:
   case CXXConstructExprClass: {
@@ -3465,24 +3379,6 @@ bool Expr::isConstantInitializer(ASTContext &Ctx, bool IsForRef,
       return Exp->getSubExpr()->isConstantInitializer(Ctx, false, Culprit);
     break;
   }
-  case ObjCBoxedExprClass: {
-    const ObjCBoxedExpr *BE = cast<ObjCBoxedExpr>(this);
-    if (Culprit)
-      *Culprit = this;
-    return BE->isExpressibleAsConstantInitializer();
-  }
-  case ObjCArrayLiteralClass: {
-    const ObjCArrayLiteral *ALE = cast<ObjCArrayLiteral>(this);
-    if (Culprit)
-      *Culprit = this;
-    return ALE->isExpressibleAsConstantInitializer();
-  }
-  case ObjCDictionaryLiteralClass: {
-    const ObjCDictionaryLiteral *DLE = cast<ObjCDictionaryLiteral>(this);
-    if (Culprit)
-      *Culprit = this;
-    return DLE->isExpressibleAsConstantInitializer();
-  }
   case PackIndexingExprClass: {
     return cast<PackIndexingExpr>(this)
         ->getSelectedExpr()
@@ -3492,7 +3388,6 @@ bool Expr::isConstantInitializer(ASTContext &Ctx, bool IsForRef,
   case CXXStaticCastExprClass:
   case ImplicitCastExprClass:
   case CStyleCastExprClass:
-  case ObjCBridgedCastExprClass:
   case CXXDynamicCastExprClass:
   case CXXReinterpretCastExprClass:
   case CXXConstCastExprClass: {
@@ -3505,8 +3400,7 @@ bool Expr::isConstantInitializer(ASTContext &Ctx, bool IsForRef,
         CE->getCastKind() == CK_ConstructorConversion ||
         CE->getCastKind() == CK_NonAtomicToAtomic ||
         CE->getCastKind() == CK_AtomicToNonAtomic ||
-        CE->getCastKind() == CK_NullToPointer ||
-        CE->getCastKind() == CK_ARCReclaimReturnedObject)
+        CE->getCastKind() == CK_NullToPointer)
       return CE->getSubExpr()->isConstantInitializer(Ctx, false, Culprit);
 
     break;
@@ -3679,7 +3573,6 @@ bool Expr::HasSideEffects(const ASTContext &Ctx,
     return IncludePossibleEffects;
 
   case DeclRefExprClass:
-  case ObjCIvarRefExprClass:
   case PredefinedExprClass:
   case IntegerLiteralClass:
   case FixedPointLiteralClass:
@@ -3703,10 +3596,7 @@ bool Expr::HasSideEffects(const ASTContext &Ctx,
   case ExpressionTraitExprClass:
   case CXXNoexceptExprClass:
   case SizeOfPackExprClass:
-  case ObjCStringLiteralClass:
-  case ObjCEncodeExprClass:
-  case ObjCBoolLiteralExprClass:
-  case ObjCAvailabilityCheckExprClass:
+  case AvailabilityCheckExprClass:
   case CXXUuidofExprClass:
   case OpaqueValueExprClass:
   case SourceLocExprClass:
@@ -3912,22 +3802,6 @@ bool Expr::HasSideEffects(const ASTContext &Ctx,
     }
     return false;
   }
-
-  case ObjCBoxedExprClass:
-  case ObjCArrayLiteralClass:
-  case ObjCDictionaryLiteralClass:
-  case ObjCSelectorExprClass:
-  case ObjCProtocolExprClass:
-  case ObjCIsaExprClass:
-  case ObjCIndirectCopyRestoreExprClass:
-  case ObjCSubscriptRefExprClass:
-  case ObjCBridgedCastExprClass:
-  case ObjCMessageExprClass:
-  case ObjCPropertyRefExprClass:
-    // FIXME: Classify these cases better.
-    if (IncludePossibleEffects)
-      return true;
-    break;
   }
 
   // Recurse to children.
@@ -4134,45 +4008,6 @@ Expr::isNullPointerConstant(ASTContext &Ctx,
   return NPCK_ZeroExpression;
 }
 
-/// If this expression is an l-value for an Objective C
-/// property, find the underlying property reference expression.
-const ObjCPropertyRefExpr *Expr::getObjCProperty() const {
-  const Expr *E = this;
-  while (true) {
-    assert((E->isLValue() && E->getObjectKind() == OK_ObjCProperty) &&
-           "expression is not a property reference");
-    E = E->IgnoreParenCasts();
-    if (const BinaryOperator *BO = dyn_cast<BinaryOperator>(E)) {
-      if (BO->getOpcode() == BO_Comma) {
-        E = BO->getRHS();
-        continue;
-      }
-    }
-
-    break;
-  }
-
-  return cast<ObjCPropertyRefExpr>(E);
-}
-
-bool Expr::isObjCSelfExpr() const {
-  const Expr *E = IgnoreParenImpCasts();
-
-  const DeclRefExpr *DRE = dyn_cast<DeclRefExpr>(E);
-  if (!DRE)
-    return false;
-
-  const ImplicitParamDecl *Param = dyn_cast<ImplicitParamDecl>(DRE->getDecl());
-  if (!Param)
-    return false;
-
-  const ObjCMethodDecl *M = dyn_cast<ObjCMethodDecl>(Param->getDeclContext());
-  if (!M)
-    return false;
-
-  return M->getSelfDecl() == Param;
-}
-
 FieldDecl *Expr::getSourceBitField() {
   Expr *E = this->IgnoreParens();
 
@@ -4195,12 +4030,6 @@ FieldDecl *Expr::getSourceBitField() {
     if (FieldDecl *Field = dyn_cast<FieldDecl>(MemRef->getMemberDecl()))
       if (Field->isBitField())
         return Field;
-
-  if (ObjCIvarRefExpr *IvarRef = dyn_cast<ObjCIvarRefExpr>(E)) {
-    FieldDecl *Ivar = IvarRef->getDecl();
-    if (Ivar->isBitField())
-      return Ivar;
-  }
 
   if (DeclRefExpr *DeclRef = dyn_cast<DeclRefExpr>(E)) {
     if (FieldDecl *Field = dyn_cast<FieldDecl>(DeclRef->getDecl()))
@@ -4322,13 +4151,6 @@ bool Expr::isSameComparisonOperand(const Expr* E1, const Expr* E2) {
       const auto *DRE2 = dyn_cast<DeclRefExpr>(E2);
       if (DRE1 && DRE2)
         return declaresSameEntity(DRE1->getDecl(), DRE2->getDecl());
-
-      const auto *Ivar1 = dyn_cast<ObjCIvarRefExpr>(E1);
-      const auto *Ivar2 = dyn_cast<ObjCIvarRefExpr>(E2);
-      if (Ivar1 && Ivar2) {
-        return Ivar1->isFreeIvar() && Ivar2->isFreeIvar() &&
-               declaresSameEntity(Ivar1->getDecl(), Ivar2->getDecl());
-      }
 
       const auto *Array1 = dyn_cast<ArraySubscriptExpr>(E1);
       const auto *Array2 = dyn_cast<ArraySubscriptExpr>(E2);

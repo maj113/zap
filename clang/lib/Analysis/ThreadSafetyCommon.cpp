@@ -15,7 +15,6 @@
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclGroup.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/OperationKinds.h"
@@ -276,8 +275,6 @@ til::SExpr *SExprBuilder::translate(const Stmt *S, CallingContext *Ctx) {
     return translateCXXThisExpr(cast<CXXThisExpr>(S), Ctx);
   case Stmt::MemberExprClass:
     return translateMemberExpr(cast<MemberExpr>(S), Ctx);
-  case Stmt::ObjCIvarRefExprClass:
-    return translateObjCIVarRefExpr(cast<ObjCIvarRefExpr>(S), Ctx);
   case Stmt::CallExprClass:
     return translateCallExpr(cast<CallExpr>(S), Ctx);
   case Stmt::CXXMemberCallExprClass:
@@ -333,10 +330,6 @@ til::SExpr *SExprBuilder::translate(const Stmt *S, CallingContext *Ctx) {
   }
   case Stmt::StringLiteralClass:
     return new (Arena) til::LiteralT(cast<StringLiteral>(S)->getBytes());
-  case Stmt::ObjCStringLiteralClass:
-    return new (Arena)
-        til::LiteralT(cast<ObjCStringLiteral>(S)->getString()->getBytes());
-
   case Stmt::DeclStmtClass:
     return translateDeclStmt(cast<DeclStmt>(S), Ctx);
   case Stmt::StmtExprClass:
@@ -356,8 +349,6 @@ til::SExpr *SExprBuilder::translate(const Stmt *S, CallingContext *Ctx) {
 static const ParmVarDecl *getCanonicalParamDecl(const Decl *D, unsigned I) {
   if (const auto *FD = dyn_cast<FunctionDecl>(D))
     return FD->getCanonicalDecl()->getParamDecl(I);
-  if (const auto *MD = dyn_cast<ObjCMethodDecl>(D))
-    return MD->getCanonicalDecl()->getParamDecl(I);
   if (const auto *DD = dyn_cast<DeclaratorDecl>(D)) {
     if (auto *TSI = DD->getTypeSourceInfo()) {
       TypeLoc TL = TSI->getTypeLoc();
@@ -417,7 +408,7 @@ static bool hasAnyPointerType(const til::SExpr *E) {
   if (isa<til::BinaryOp>(E))
     return true;
   QualType T = getSExprType(E);
-  return !T.isNull() && T->isAnyPointerType();
+  return !T.isNull() && T->isPointerType();
 }
 
 til::SExpr *SExprBuilder::translateDeclRefExpr(const DeclRefExpr *DRE,
@@ -433,8 +424,6 @@ til::SExpr *SExprBuilder::translateDeclRefExpr(const DeclRefExpr *DRE,
       bool Match = false;
       if (const auto *FD = dyn_cast<FunctionDecl>(D))
         Match = (FD->getCanonicalDecl() == Canonical);
-      else if (const auto *MD = dyn_cast<ObjCMethodDecl>(D))
-        Match = (MD->getCanonicalDecl() == Canonical);
       else if (getCanonicalParamDecl(Canonical, I) == PV->getCanonicalDecl())
         Match = true;
       else
@@ -517,7 +506,7 @@ til::SExpr *SExprBuilder::translateFieldOwner(const RecordDecl *Owner,
     // objects, left by stripping its decay to a pointer, is its element.
     const Expr *Inner = E->IgnoreParenImpCasts();
     QualType T = Inner->getType();
-    bool Pointer = T->isAnyPointerType();
+    bool Pointer = T->isPointerType();
     if (Pointer)
       T = T->getPointeeType();
     else if (const auto *AT = T->getAsArrayTypeUnsafe())
@@ -599,13 +588,6 @@ til::SExpr *SExprBuilder::translateMemberExpr(const MemberExpr *ME,
   if (const auto *VD = dyn_cast<CXXMethodDecl>(D))
     D = getFirstVirtualDecl(VD);
 
-  return translateProject(BE, D);
-}
-
-til::SExpr *SExprBuilder::translateObjCIVarRefExpr(const ObjCIvarRefExpr *IVRE,
-                                                   CallingContext *Ctx) {
-  til::SExpr *BE = translate(IVRE->getBase(), Ctx);
-  const auto *D = cast<ObjCIvarDecl>(IVRE->getDecl()->getCanonicalDecl());
   return translateProject(BE, D);
 }
 

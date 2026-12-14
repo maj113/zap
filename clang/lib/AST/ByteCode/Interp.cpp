@@ -18,7 +18,6 @@
 #include "State.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/CXXInheritance.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/SemaProxy.h"
@@ -175,11 +174,6 @@ static void diagnoseNonConstVariable(InterpState &S, CodePtr OpPC,
     diagnoseMissingInitializer(S, OpPC, VD);
     return;
   }
-
-  // Rather random, but this is to match the diagnostic output of the current
-  // interpreter.
-  if (isa<ObjCIvarDecl>(VD))
-    return;
 
   if (VD->getType()->isIntegralOrEnumerationType()) {
     SourceInfo Loc = S.Current->getSource(OpPC);

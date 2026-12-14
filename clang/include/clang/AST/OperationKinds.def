@@ -248,22 +248,9 @@ CAST_OPERATION(BooleanToSignedIntegral)
 ///    (float) ld
 CAST_OPERATION(FloatingCast)
 
-/// CK_CPointerToObjCPointerCast - Casting a C pointer kind to an
-/// Objective-C pointer.
-CAST_OPERATION(CPointerToObjCPointerCast)
-
-/// CK_BlockPointerToObjCPointerCast - Casting a block pointer to an
-/// ObjC pointer.
-CAST_OPERATION(BlockPointerToObjCPointerCast)
-
 /// CK_AnyPointerToBlockPointerCast - Casting any non-block pointer
 /// to a block pointer.  Block-to-block casts are bitcasts.
 CAST_OPERATION(AnyPointerToBlockPointerCast)
-
-/// Converting between two Objective-C object types, which
-/// can occur when performing reference binding to an Objective-C
-/// object.
-CAST_OPERATION(ObjCObjectLValueCast)
 
 /// A conversion of a floating point real to a floating point
 /// complex of the original type.  Injects the value as the real
@@ -312,28 +299,6 @@ CAST_OPERATION(IntegralComplexCast)
 /// Converts from an integral complex to a floating complex.
 ///   _Complex unsigned -> _Complex float
 CAST_OPERATION(IntegralComplexToFloatingComplex)
-
-/// [ARC] Produces a retainable object pointer so that it may
-/// be consumed, e.g. by being passed to a consuming parameter.
-/// Calls objc_retain.
-CAST_OPERATION(ARCProduceObject)
-
-/// [ARC] Consumes a retainable object pointer that has just
-/// been produced, e.g. as the return value of a retaining call.
-/// Enters a cleanup to call objc_release at some indefinite time.
-CAST_OPERATION(ARCConsumeObject)
-
-/// [ARC] Reclaim a retainable object pointer object that may
-/// have been produced and autoreleased as part of a function return
-/// sequence.
-CAST_OPERATION(ARCReclaimReturnedObject)
-
-/// [ARC] Causes a value of block type to be copied to the
-/// heap, if it is not already there.  A number of other operations
-/// in ARC cause blocks to be copied; this is for cases where that
-/// would not otherwise be guaranteed, such as when casting to a
-/// non-block pointer type.
-CAST_OPERATION(ARCExtendBlockObject)
 
 /// Converts from _Atomic(T) to T.
 CAST_OPERATION(AtomicToNonAtomic)

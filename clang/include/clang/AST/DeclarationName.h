@@ -137,10 +137,8 @@ public:
 
 /// The name of a declaration. In the common case, this just stores
 /// an IdentifierInfo pointer to a normal name. However, it also provides
-/// encodings for Objective-C selectors (optimizing zero- and one-argument
-/// selectors, which make up 78% percent of all selectors in Cocoa.h),
-/// special C++ names for constructors, destructors, and conversion functions,
-/// and C++ overloaded operators.
+/// encodings for special C++ names for constructors, destructors, and
+/// conversion functions, and C++ overloaded operators.
 class DeclarationName {
   friend class DeclarationNameTable;
   friend class NamedDecl;
@@ -152,8 +150,8 @@ class DeclarationName {
   /// must satisfy the following properties. These properties enable
   /// efficient conversion between the various kinds.
   ///
-  /// * The first seven enumerators of StoredNameKind must have the same
-  ///   numerical value as the first seven enumerators of NameKind.
+  /// * The first five enumerators of StoredNameKind must have the same
+  ///   numerical value as the first five enumerators of NameKind.
   ///   This enable efficient conversion between the two enumerations
   ///   in the usual case.
   ///
@@ -163,23 +161,14 @@ class DeclarationName {
   ///   between DeclarationNameExtra::ExtraKind and NameKind possible with
   ///   a single addition/substraction.
   ///
-  /// * The enumeration values of Selector::IdentifierInfoFlag must correspond
-  ///   to the relevant enumeration values of StoredNameKind.
-  ///   More specifically:
-  ///    * ZeroArg == StoredObjCZeroArgSelector,
-  ///    * OneArg == StoredObjCOneArgSelector,
-  ///    * MultiArg == StoredDeclarationNameExtra
-  ///
   /// * PtrMask must mask the low 3 bits of Ptr.
   enum StoredNameKind {
     StoredIdentifier = 0,
-    StoredObjCZeroArgSelector = Selector::ZeroArg,
-    StoredObjCOneArgSelector = Selector::OneArg,
-    StoredCXXConstructorName = 3,
-    StoredCXXDestructorName = 4,
-    StoredCXXConversionFunctionName = 5,
-    StoredCXXOperatorName = 6,
-    StoredDeclarationNameExtra = Selector::MultiArg,
+    StoredCXXConstructorName = 1,
+    StoredCXXDestructorName = 2,
+    StoredCXXConversionFunctionName = 3,
+    StoredCXXOperatorName = 4,
+    StoredDeclarationNameExtra = 5,
     PtrMask = 7,
     UncommonNameKindOffset = 8
   };
@@ -202,13 +191,11 @@ class DeclarationName {
 
 public:
   /// The kind of the name stored in this DeclarationName.
-  /// The first 7 enumeration values are stored inline and correspond
+  /// The first 5 enumeration values are stored inline and correspond
   /// to frequently used kinds. The rest is stored in DeclarationNameExtra
   /// and correspond to infrequently used kinds.
   enum NameKind {
     Identifier = StoredIdentifier,
-    ObjCZeroArgSelector = StoredObjCZeroArgSelector,
-    ObjCOneArgSelector = StoredObjCOneArgSelector,
     CXXConstructorName = StoredCXXConstructorName,
     CXXDestructorName = StoredCXXDestructorName,
     CXXConversionFunctionName = StoredCXXConversionFunctionName,
@@ -222,9 +209,6 @@ public:
     CXXUsingDirective =
         llvm::addEnumValues(UncommonNameKindOffset,
                             detail::DeclarationNameExtra::CXXUsingDirective),
-    ObjCMultiArgSelector =
-        llvm::addEnumValues(UncommonNameKindOffset,
-                            detail::DeclarationNameExtra::ObjCMultiArgSelector),
   };
 
 private:
@@ -235,14 +219,6 @@ private:
   ///
   ///   StoredIdentifier - The name is a normal identifier, and Ptr is
   ///   a normal IdentifierInfo pointer.
-  ///
-  ///   StoredObjCZeroArgSelector - The name is an Objective-C
-  ///   selector with zero arguments, and Ptr is an IdentifierInfo
-  ///   pointer pointing to the selector name.
-  ///
-  ///   StoredObjCOneArgSelector - The name is an Objective-C selector
-  ///   with one argument, and Ptr is an IdentifierInfo pointer
-  ///   pointing to the selector name.
   ///
   ///   StoredCXXConstructorName - The name of a C++ constructor,
   ///   Ptr points to a CXXSpecialNameExtra.
@@ -258,8 +234,8 @@ private:
   ///
   ///   StoredDeclarationNameExtra - Ptr is actually a pointer to a
   ///   DeclarationNameExtra structure, whose first value will tell us
-  ///   whether this is an Objective-C selector, C++ deduction guide,
-  ///   C++ literal operator, or C++ using directive.
+  ///   whether this is a C++ deduction guide, C++ literal operator, or
+  ///   C++ using directive.
   uintptr_t Ptr = 0;
 
   StoredNameKind getStoredNameKind() const {
@@ -361,10 +337,6 @@ public:
     setPtrAndKind(II, StoredIdentifier);
   }
 
-  /// Construct a declaration name from an Objective-C selector.
-  DeclarationName(Selector Sel)
-      : Ptr(reinterpret_cast<uintptr_t>(Sel.InfoPtr.getOpaqueValue())) {}
-
   /// Returns the name for all C++ using-directives.
   static DeclarationName getUsingDirectiveName() {
     // Single instance of DeclarationNameExtra for using-directive
@@ -383,16 +355,10 @@ public:
 
   /// Predicate functions for querying what type of name this is.
   bool isIdentifier() const { return getStoredNameKind() == StoredIdentifier; }
-  bool isObjCZeroArgSelector() const {
-    return getStoredNameKind() == StoredObjCZeroArgSelector;
-  }
-  bool isObjCOneArgSelector() const {
-    return getStoredNameKind() == StoredObjCOneArgSelector;
-  }
 
   /// Determine what kind of name this is.
   NameKind getNameKind() const {
-    // We rely on the fact that the first 7 NameKind and StoredNameKind
+    // We rely on the fact that the first 5 NameKind and StoredNameKind
     // have the same numerical value. This makes the usual case efficient.
     StoredNameKind StoredKind = getStoredNameKind();
     if (StoredKind != StoredDeclarationNameExtra)
@@ -510,15 +476,6 @@ public:
       return castAsCXXLiteralOperatorIdName()->ID;
     }
     return nullptr;
-  }
-
-  /// Get the Objective-C selector stored in this declaration name.
-  Selector getObjCSelector() const {
-    assert((getNameKind() == ObjCZeroArgSelector ||
-            getNameKind() == ObjCOneArgSelector ||
-            getNameKind() == ObjCMultiArgSelector || !getPtr()) &&
-           "Not a selector!");
-    return Selector(Ptr);
   }
 
   /// Get and set FETokenInfo. The language front-end is allowed to associate
@@ -691,9 +648,6 @@ class DeclarationNameLoc {
   };
 
   // struct {} CXXUsingDirective;
-  // struct {} ObjCZeroArgSelector;
-  // struct {} ObjCOneArgSelector;
-  // struct {} ObjCMultiArgSelector;
   union {
     struct NT NamedType;
     struct CXXOpName CXXOperatorName;

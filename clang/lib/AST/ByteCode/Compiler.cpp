@@ -745,7 +745,6 @@ bool Compiler<Emitter>::VisitCastExpr(const CastExpr *E) {
   case CK_NonAtomicToAtomic:
   case CK_NoOp:
   case CK_UserDefinedConversion:
-  case CK_CPointerToObjCPointerCast:
     return this->delegate(SubExpr);
 
   case CK_AddressSpaceConversion: {
@@ -3064,24 +3063,6 @@ bool Compiler<Emitter>::VisitStringLiteral(const StringLiteral *E) {
 }
 
 template <class Emitter>
-bool Compiler<Emitter>::VisitObjCStringLiteral(const ObjCStringLiteral *E) {
-  if (DiscardResult)
-    return true;
-  return this->emitDummyPtr(E, E);
-}
-
-template <class Emitter>
-bool Compiler<Emitter>::VisitObjCEncodeExpr(const ObjCEncodeExpr *E) {
-  auto &A = Ctx.getASTContext();
-  std::string Str;
-  A.getObjCEncodingForType(E->getEncodedType(), Str);
-  StringLiteral *SL =
-      StringLiteral::Create(A, Str, StringLiteralKind::Ordinary,
-                            /*Pascal=*/false, E->getType(), E->getAtLoc());
-  return this->delegate(SL);
-}
-
-template <class Emitter>
 bool Compiler<Emitter>::VisitCharacterLiteral(const CharacterLiteral *E) {
   if (DiscardResult)
     return true;
@@ -4028,14 +4009,6 @@ bool Compiler<Emitter>::VisitChooseExpr(const ChooseExpr *E) {
 }
 
 template <class Emitter>
-bool Compiler<Emitter>::VisitObjCBoolLiteralExpr(const ObjCBoolLiteralExpr *E) {
-  if (DiscardResult)
-    return true;
-
-  return this->emitConst(E->getValue(), E);
-}
-
-template <class Emitter>
 bool Compiler<Emitter>::VisitCXXInheritedCtorInitExpr(
     const CXXInheritedCtorInitExpr *E) {
   const CXXConstructorDecl *Ctor = E->getConstructor();
@@ -4413,21 +4386,6 @@ bool Compiler<Emitter>::VisitCXXTypeidExpr(const CXXTypeidExpr *E) {
 }
 
 template <class Emitter>
-bool Compiler<Emitter>::VisitObjCDictionaryLiteral(
-    const ObjCDictionaryLiteral *E) {
-  if (E->isExpressibleAsConstantInitializer())
-    return this->emitDummyPtr(E, E);
-  return this->emitError(E);
-}
-
-template <class Emitter>
-bool Compiler<Emitter>::VisitObjCArrayLiteral(const ObjCArrayLiteral *E) {
-  if (E->isExpressibleAsConstantInitializer())
-    return this->emitDummyPtr(E, E);
-  return this->emitError(E);
-}
-
-template <class Emitter>
 bool Compiler<Emitter>::VisitCXXReflectExpr(const CXXReflectExpr *E) {
   if (DiscardResult)
     return true;
@@ -4722,19 +4680,6 @@ bool Compiler<Emitter>::VisitExtVectorElementExpr(
   // Leave the result pointer on the stack.
   assert(!DiscardResult);
   return true;
-}
-
-template <class Emitter>
-bool Compiler<Emitter>::VisitObjCBoxedExpr(const ObjCBoxedExpr *E) {
-  const Expr *SubExpr = E->getSubExpr();
-  if (!E->isExpressibleAsConstantInitializer())
-    return this->discard(SubExpr) && this->emitInvalid(E);
-
-  if (DiscardResult)
-    return true;
-
-  assert(classifyPrim(E) == PT_Ptr);
-  return this->emitDummyPtr(E, E);
 }
 
 template <class Emitter>

@@ -24,7 +24,6 @@
 #include "clang/AST/PrettyPrinter.h"
 #include "clang/AST/Stmt.h"
 #include "clang/AST/StmtCXX.h"
-#include "clang/AST/StmtObjC.h"
 #include "clang/AST/StmtVisitor.h"
 #include "clang/AST/Type.h"
 #include "clang/Analysis/Support/BumpVector.h"
@@ -611,13 +610,6 @@ private:
                                                          CFGBlock *TrueBlock,
                                                          CFGBlock *FalseBlock);
   CFGBlock *VisitMemberExpr(MemberExpr *M, AddStmtChoice asc);
-  CFGBlock *VisitObjCAtCatchStmt(ObjCAtCatchStmt *S);
-  CFGBlock *VisitObjCAtSynchronizedStmt(ObjCAtSynchronizedStmt *S);
-  CFGBlock *VisitObjCAtThrowStmt(ObjCAtThrowStmt *S);
-  CFGBlock *VisitObjCAtTryStmt(ObjCAtTryStmt *S);
-  CFGBlock *VisitObjCAutoreleasePoolStmt(ObjCAutoreleasePoolStmt *S);
-  CFGBlock *VisitObjCForCollectionStmt(ObjCForCollectionStmt *S);
-  CFGBlock *VisitObjCMessageExpr(ObjCMessageExpr *E, AddStmtChoice asc);
   CFGBlock *VisitPseudoObjectExpr(PseudoObjectExpr *E);
   CFGBlock *VisitReturnStmt(Stmt *S);
   CFGBlock *VisitCoroutineSuspendExpr(CoroutineSuspendExpr *S,
@@ -2120,27 +2112,6 @@ CFGBlock *CFGBuilder::Visit(Stmt * S, AddStmtChoice asc,
     case Stmt::NullStmtClass:
       return Block;
 
-    case Stmt::ObjCAtCatchStmtClass:
-      return VisitObjCAtCatchStmt(cast<ObjCAtCatchStmt>(S));
-
-    case Stmt::ObjCAutoreleasePoolStmtClass:
-      return VisitObjCAutoreleasePoolStmt(cast<ObjCAutoreleasePoolStmt>(S));
-
-    case Stmt::ObjCAtSynchronizedStmtClass:
-      return VisitObjCAtSynchronizedStmt(cast<ObjCAtSynchronizedStmt>(S));
-
-    case Stmt::ObjCAtThrowStmtClass:
-      return VisitObjCAtThrowStmt(cast<ObjCAtThrowStmt>(S));
-
-    case Stmt::ObjCAtTryStmtClass:
-      return VisitObjCAtTryStmt(cast<ObjCAtTryStmt>(S));
-
-    case Stmt::ObjCForCollectionStmtClass:
-      return VisitObjCForCollectionStmt(cast<ObjCForCollectionStmt>(S));
-
-    case Stmt::ObjCMessageExprClass:
-      return VisitObjCMessageExpr(cast<ObjCMessageExpr>(S), asc);
-
     case Stmt::OpaqueValueExprClass:
       return Block;
 
@@ -3393,144 +3364,6 @@ CFGBlock *CFGBuilder::VisitMemberExpr(MemberExpr *M, AddStmtChoice asc) {
   return Visit(M->getBase());
 }
 
-CFGBlock *CFGBuilder::VisitObjCForCollectionStmt(ObjCForCollectionStmt *S) {
-  // Objective-C fast enumeration 'for' statements:
-  //  http://developer.apple.com/documentation/Cocoa/Conceptual/ObjectiveC
-  //
-  //  for ( Type newVariable in collection_expression ) { statements }
-  //
-  //  becomes:
-  //
-  //   prologue:
-  //     1. collection_expression
-  //     T. jump to loop_entry
-  //   loop_entry:
-  //     1. side-effects of element expression
-  //     1. ObjCForCollectionStmt [performs binding to newVariable]
-  //     T. ObjCForCollectionStmt  TB, FB  [jumps to TB if newVariable != nil]
-  //   TB:
-  //     statements
-  //     T. jump to loop_entry
-  //   FB:
-  //     what comes after
-  //
-  //  and
-  //
-  //  Type existingItem;
-  //  for ( existingItem in expression ) { statements }
-  //
-  //  becomes:
-  //
-  //   the same with newVariable replaced with existingItem; the binding works
-  //   the same except that for one ObjCForCollectionStmt::getElement() returns
-  //   a DeclStmt and the other returns a DeclRefExpr.
-
-  CFGBlock *LoopSuccessor = nullptr;
-
-  if (Block) {
-    if (badCFG)
-      return nullptr;
-    LoopSuccessor = Block;
-    Block = nullptr;
-  } else
-    LoopSuccessor = Succ;
-
-  // Build the condition blocks.
-  CFGBlock *ExitConditionBlock = createBlock(false);
-
-  // Set the terminator for the "exit" condition block.
-  ExitConditionBlock->setTerminator(S);
-
-  // The last statement in the block should be the ObjCForCollectionStmt, which
-  // performs the actual binding to 'element' and determines if there are any
-  // more items in the collection.
-  appendStmt(ExitConditionBlock, S);
-  Block = ExitConditionBlock;
-
-  // Walk the 'element' expression to see if there are any side-effects.  We
-  // generate new blocks as necessary.  We DON'T add the statement by default to
-  // the CFG unless it contains control-flow.
-  CFGBlock *EntryConditionBlock = Visit(S->getElement(),
-                                        AddStmtChoice::NotAlwaysAdd);
-  if (Block) {
-    if (badCFG)
-      return nullptr;
-    Block = nullptr;
-  }
-
-  // The condition block is the implicit successor for the loop body as well as
-  // any code above the loop.
-  Succ = EntryConditionBlock;
-
-  // Now create the true branch.
-  {
-    // Save the current values for Succ, continue and break targets.
-    SaveAndRestore save_Block(Block), save_Succ(Succ);
-    SaveAndRestore save_continue(ContinueJumpTarget),
-        save_break(BreakJumpTarget);
-
-    // Add an intermediate block between the BodyBlock and the
-    // EntryConditionBlock to represent the "loop back" transition, for looping
-    // back to the head of the loop.
-    CFGBlock *LoopBackBlock = nullptr;
-    Succ = LoopBackBlock = createBlock();
-    LoopBackBlock->setLoopTarget(S);
-
-    BreakJumpTarget = JumpTarget(LoopSuccessor, ScopePos);
-    ContinueJumpTarget = JumpTarget(Succ, ScopePos);
-
-    CFGBlock *BodyBlock = addStmt(S->getBody());
-
-    if (!BodyBlock)
-      BodyBlock = ContinueJumpTarget.block; // can happen for "for (X in Y) ;"
-    else if (Block) {
-      if (badCFG)
-        return nullptr;
-    }
-
-    // This new body block is a successor to our "exit" condition block.
-    addSuccessor(ExitConditionBlock, BodyBlock);
-  }
-
-  // Link up the condition block with the code that follows the loop.
-  // (the false branch).
-  addSuccessor(ExitConditionBlock, LoopSuccessor);
-
-  // Now create a prologue block to contain the collection expression.
-  Block = createBlock();
-  return addStmt(S->getCollection());
-}
-
-CFGBlock *CFGBuilder::VisitObjCAutoreleasePoolStmt(ObjCAutoreleasePoolStmt *S) {
-  // Inline the body.
-  return addStmt(S->getSubStmt());
-  // TODO: consider adding cleanups for the end of @autoreleasepool scope.
-}
-
-CFGBlock *CFGBuilder::VisitObjCAtSynchronizedStmt(ObjCAtSynchronizedStmt *S) {
-  // FIXME: Add locking 'primitives' to CFG for @synchronized.
-
-  // Inline the body.
-  CFGBlock *SyncBlock = addStmt(S->getSynchBody());
-
-  // The sync body starts its own basic block.  This makes it a little easier
-  // for diagnostic clients.
-  if (SyncBlock) {
-    if (badCFG)
-      return nullptr;
-
-    Block = nullptr;
-    Succ = SyncBlock;
-  }
-
-  // Add the @synchronized to the CFG.
-  autoCreateBlock();
-  appendStmt(Block, S);
-
-  // Inline the sync expression.
-  return addStmt(S->getSynchExpr());
-}
-
 CFGBlock *CFGBuilder::VisitPseudoObjectExpr(PseudoObjectExpr *E) {
   autoCreateBlock();
 
@@ -3702,124 +3535,6 @@ CFGBlock *CFGBuilder::VisitArrayInitLoopExpr(ArrayInitLoopExpr *A,
     B = R;
 
   return B;
-}
-
-CFGBlock *CFGBuilder::VisitObjCAtCatchStmt(ObjCAtCatchStmt *CS) {
-  // ObjCAtCatchStmt are treated like labels, so they are the first statement
-  // in a block.
-
-  // Save local scope position because in case of exception variable ScopePos
-  // won't be restored when traversing AST.
-  SaveAndRestore save_scope_pos(ScopePos);
-
-  if (CS->getCatchBody())
-    addStmt(CS->getCatchBody());
-
-  CFGBlock *CatchBlock = Block;
-  if (!CatchBlock)
-    CatchBlock = createBlock();
-
-  appendStmt(CatchBlock, CS);
-
-  // Also add the ObjCAtCatchStmt as a label, like with regular labels.
-  CatchBlock->setLabel(CS);
-
-  // Bail out if the CFG is bad.
-  if (badCFG)
-    return nullptr;
-
-  // We set Block to NULL to allow lazy creation of a new block (if necessary).
-  Block = nullptr;
-
-  return CatchBlock;
-}
-
-CFGBlock *CFGBuilder::VisitObjCAtThrowStmt(ObjCAtThrowStmt *S) {
-  // If we were in the middle of a block we stop processing that block.
-  if (badCFG)
-    return nullptr;
-
-  // Create the new block.
-  Block = createBlock(false);
-
-  if (TryTerminatedBlock)
-    // The current try statement is the only successor.
-    addSuccessor(Block, TryTerminatedBlock);
-  else
-    // otherwise the Exit block is the only successor.
-    addSuccessor(Block, &cfg->getExit());
-
-  // Add the statement to the block.  This may create new blocks if S contains
-  // control-flow (short-circuit operations).
-  return VisitStmt(S, AddStmtChoice::AlwaysAdd);
-}
-
-CFGBlock *CFGBuilder::VisitObjCAtTryStmt(ObjCAtTryStmt *Terminator) {
-  // "@try"/"@catch" is a control-flow statement.  Thus we stop processing the
-  // current block.
-  CFGBlock *TrySuccessor = nullptr;
-
-  if (Block) {
-    if (badCFG)
-      return nullptr;
-    TrySuccessor = Block;
-  } else
-    TrySuccessor = Succ;
-
-  // FIXME: Implement @finally support.
-  if (Terminator->getFinallyStmt())
-    return NYS();
-
-  CFGBlock *PrevTryTerminatedBlock = TryTerminatedBlock;
-
-  // Create a new block that will contain the try statement.
-  CFGBlock *NewTryTerminatedBlock = createBlock(false);
-  // Add the terminator in the try block.
-  NewTryTerminatedBlock->setTerminator(Terminator);
-
-  bool HasCatchAll = false;
-  for (ObjCAtCatchStmt *CS : Terminator->catch_stmts()) {
-    // The code after the try is the implicit successor.
-    Succ = TrySuccessor;
-    if (CS->hasEllipsis()) {
-      HasCatchAll = true;
-    }
-    Block = nullptr;
-    CFGBlock *CatchBlock = VisitObjCAtCatchStmt(CS);
-    if (!CatchBlock)
-      return nullptr;
-    // Add this block to the list of successors for the block with the try
-    // statement.
-    addSuccessor(NewTryTerminatedBlock, CatchBlock);
-  }
-
-  // FIXME: This needs updating when @finally support is added.
-  if (!HasCatchAll) {
-    if (PrevTryTerminatedBlock)
-      addSuccessor(NewTryTerminatedBlock, PrevTryTerminatedBlock);
-    else
-      addSuccessor(NewTryTerminatedBlock, &cfg->getExit());
-  }
-
-  // The code after the try is the implicit successor.
-  Succ = TrySuccessor;
-
-  // Save the current "try" context.
-  SaveAndRestore SaveTry(TryTerminatedBlock, NewTryTerminatedBlock);
-  cfg->addTryDispatchBlock(TryTerminatedBlock);
-
-  assert(Terminator->getTryBody() && "try must contain a non-NULL body");
-  Block = nullptr;
-  return addStmt(Terminator->getTryBody());
-}
-
-CFGBlock *CFGBuilder::VisitObjCMessageExpr(ObjCMessageExpr *ME,
-                                           AddStmtChoice asc) {
-
-  autoCreateBlock();
-  appendStmt(Block, ME);
-
-  return VisitChildren(ME);
 }
 
 CFGBlock *CFGBuilder::VisitCXXThrowExpr(CXXThrowExpr *T) {
@@ -5081,8 +4796,6 @@ const Stmt *CFGBlock::getTerminatorCondition(bool StripParens) const {
       E = cast<BinaryOperator>(Terminator)->getLHS();
       break;
 
-    case Stmt::ObjCForCollectionStmtClass:
-      return Terminator;
   }
 
   if (!StripParens)

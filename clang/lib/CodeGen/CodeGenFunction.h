@@ -24,7 +24,6 @@
 #include "clang/AST/CharUnits.h"
 #include "clang/AST/CurrentSourceLocExprScope.h"
 #include "clang/AST/ExprCXX.h"
-#include "clang/AST/ExprObjC.h"
 #include "clang/AST/Type.h"
 #include "clang/Basic/ABI.h"
 #include "clang/Basic/CapturedStmt.h"
@@ -62,19 +61,8 @@ class LabelDecl;
 class FunctionDecl;
 class FunctionProtoType;
 class LabelStmt;
-class ObjCContainerDecl;
-class ObjCInterfaceDecl;
-class ObjCIvarDecl;
-class ObjCMethodDecl;
-class ObjCImplementationDecl;
-class ObjCPropertyImplDecl;
 class TargetInfo;
 class VarDecl;
-class ObjCForCollectionStmt;
-class ObjCAtTryStmt;
-class ObjCAtThrowStmt;
-class ObjCAtSynchronizedStmt;
-class ObjCAutoreleasePoolStmt;
 class SVETypeFlags;
 
 namespace analyze_os_log {
@@ -515,7 +503,7 @@ public:
     ~CGCapturedStmtRAII() { CGF.CapturedStmtInfo = PrevCapturedStmtInfo; }
   };
 
-  /// An abstract representation of regular/ObjC call/message targets.
+  /// An abstract representation of call targets.
   class AbstractCallee {
     /// The function declaration of the callee.
     const Decl *CalleeDecl;
@@ -523,20 +511,15 @@ public:
   public:
     AbstractCallee() : CalleeDecl(nullptr) {}
     AbstractCallee(const FunctionDecl *FD) : CalleeDecl(FD) {}
-    AbstractCallee(const ObjCMethodDecl *OMD) : CalleeDecl(OMD) {}
     bool hasFunctionDecl() const {
       return isa_and_nonnull<FunctionDecl>(CalleeDecl);
     }
     const Decl *getDecl() const { return CalleeDecl; }
     unsigned getNumParams() const {
-      if (const auto *FD = dyn_cast<FunctionDecl>(CalleeDecl))
-        return FD->getNumParams();
-      return cast<ObjCMethodDecl>(CalleeDecl)->param_size();
+      return cast<FunctionDecl>(CalleeDecl)->getNumParams();
     }
     const ParmVarDecl *getParamDecl(unsigned I) const {
-      if (const auto *FD = dyn_cast<FunctionDecl>(CalleeDecl))
-        return FD->getParamDecl(I);
-      return *(cast<ObjCMethodDecl>(CalleeDecl)->param_begin() + I);
+      return cast<FunctionDecl>(CalleeDecl)->getParamDecl(I);
     }
   };
 

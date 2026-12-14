@@ -164,9 +164,6 @@ public:
 
   bool isBottomFrame() const { return !Caller; }
 
-  void dump() const { dump(llvm::errs(), 0); }
-  void dump(llvm::raw_ostream &OS, unsigned Indent = 0) const;
-
 private:
   static constexpr uint8_t HasRVOFlag = 1u << 0u;
   static constexpr uint8_t HasThisFlag = 1u << 1u;

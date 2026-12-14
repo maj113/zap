@@ -15,7 +15,6 @@
 
 #include "clang/AST/Decl.h"
 #include "clang/AST/ExprCXX.h"
-#include "clang/AST/ExprObjC.h"
 #include "llvm/ADT/SmallVector.h"
 #include <optional>
 
@@ -29,9 +28,6 @@ public:
   enum Kind {
     /// A function, function pointer, or a C++ method call
     Function,
-
-    /// A call to an Objective-C method
-    ObjCMethod,
 
     /// A call to an Objective-C block
     Block,
@@ -77,9 +73,6 @@ public:
       D = nullptr;
   }
 
-  AnyCall(const ObjCMessageExpr *ME)
-      : E(ME), D(ME->getMethodDecl()), K(ObjCMethod) {}
-
   AnyCall(const CXXNewExpr *NE)
       : E(NE), D(NE->getOperatorNew()), K(Allocator) {}
 
@@ -96,8 +89,6 @@ public:
 
   AnyCall(const CXXConstructorDecl *D) : E(nullptr), D(D), K(Constructor) {}
 
-  AnyCall(const ObjCMethodDecl *D) : E(nullptr), D(D), K(ObjCMethod) {}
-
   AnyCall(const FunctionDecl *D) : E(nullptr), D(D) {
     if (isa<CXXConstructorDecl>(D)) {
       K = Constructor;
@@ -109,12 +100,10 @@ public:
 
   }
 
-  /// If @c E is a generic call (to ObjC method /function/block/etc),
-  /// return a constructed @c AnyCall object. Return std::nullopt otherwise.
+  /// If @c E is a generic call (to function/block/etc), return a constructed
+  /// @c AnyCall object. Return std::nullopt otherwise.
   static std::optional<AnyCall> forExpr(const Expr *E) {
-    if (const auto *ME = dyn_cast<ObjCMessageExpr>(E)) {
-      return AnyCall(ME);
-    } else if (const auto *CE = dyn_cast<CallExpr>(E)) {
+    if (const auto *CE = dyn_cast<CallExpr>(E)) {
       return AnyCall(CE);
     } else if (const auto *CXNE = dyn_cast<CXXNewExpr>(E)) {
       return AnyCall(CXNE);
@@ -129,15 +118,12 @@ public:
     }
   }
 
-  /// If @c D is a callable (Objective-C method or a function), return
-  /// a constructed @c AnyCall object. Return std::nullopt otherwise.
+  /// If @c D is a function, return a constructed @c AnyCall object. Return
+  /// std::nullopt otherwise.
   // FIXME: block support.
   static std::optional<AnyCall> forDecl(const Decl *D) {
-    if (const auto *FD = dyn_cast<FunctionDecl>(D)) {
+    if (const auto *FD = dyn_cast<FunctionDecl>(D))
       return AnyCall(FD);
-    } else if (const auto *MD = dyn_cast<ObjCMethodDecl>(D)) {
-      return AnyCall(MD);
-    }
     return std::nullopt;
   }
 
@@ -148,8 +134,6 @@ public:
 
     if (const auto *FD = dyn_cast<FunctionDecl>(D)) {
       return FD->parameters();
-    } else if (const auto *MD = dyn_cast<ObjCMethodDecl>(D)) {
-      return MD->parameters();
     } else if (const auto *BD = dyn_cast<BlockDecl>(D)) {
       return BD->parameters();
     } else {
@@ -191,10 +175,6 @@ public:
       const auto *CE = cast<CallExpr>(E);
       return {CE->arg_begin(), CE->arg_end()};
     }
-    case ObjCMethod: {
-      const auto *ME = cast<ObjCMessageExpr>(E);
-      return {ME->arg_begin(), ME->arg_end()};
-    }
     case Constructor: {
       const auto *CE = cast<CXXConstructExpr>(E);
       return {CE->arg_begin(), CE->arg_end()};
@@ -221,13 +201,9 @@ public:
       if (E)
         return cast<CallExpr>(E)->getCallReturnType(Ctx);
       return cast<FunctionDecl>(D)->getReturnType();
-    case ObjCMethod:
-      if (E)
-        return cast<ObjCMessageExpr>(E)->getCallReturnType(Ctx);
-      return cast<ObjCMethodDecl>(D)->getReturnType();
     case Block:
       // FIXME: BlockDecl does not know its return type,
-      // hence the asymmetry with the function and method cases above.
+      // hence the asymmetry with the function case above.
       return cast<CallExpr>(E)->getCallReturnType(Ctx);
     case Destructor:
     case Constructor:

@@ -33,17 +33,17 @@ library clangEdit clang/lib/Edit/ Commit EditedSource
     INCLUDES clang/lib/Edit clang/include ${generated}/clang/include FLAGS
     linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
 library clangAST clang/lib/AST/ APValue ASTConcept ASTConsumer ASTContext ASTDiagnostic ASTDumper
-    ASTStructuralEquivalence AttrImpl Availability Comment CommentCommandTraits
+    ASTStructuralEquivalence AttrImpl Comment CommentCommandTraits
     CommentLexer CommentParser CommentSema ComparisonCategories ComputeDependence CXXInheritance Decl
-    DeclarationName DeclBase DeclCXX DeclFriend DeclGroup DeclObjC DeclPrinter DeclTemplate
-    DynamicRecursiveASTVisitor Expr ExprClassification ExprConcepts ExprConstant ExprCXX ExprObjC
+    DeclarationName DeclBase DeclCXX DeclFriend DeclGroup DeclPrinter DeclTemplate
+    DynamicRecursiveASTVisitor Expr ExprClassification ExprConcepts ExprConstant ExprCXX
     ExternalASTSource FormatString InferAlloc clang/lib/AST/ByteCode/ BitcastBuffer Block ByteCodeEmitter Compiler
     Context Descriptor Disasm EvalEmitter Function InterpBuiltin InterpBuiltinBitCast InterpBuiltinObjectSize
     Floating EvaluationResult DynamicAllocator InitMap Interp InterpFrame InterpStack InterpState Pointer PrimType
-    Program Record Source State MemberPointer InterpShared clang/lib/AST/ ItaniumCXXABI ItaniumMangle JSONNodeDumper
+    Program Record Source State MemberPointer InterpShared clang/lib/AST/ ItaniumCXXABI ItaniumMangle
     Mangle MicrosoftCXXABI MicrosoftMangle NestedNameSpecifier ODRHash OSLog ParentMap
     PrintfFormatString Randstruct RawCommentList RecordLayout RecordLayoutBuilder ScanfFormatString
-    SelectorLocationsKind Stmt StmtCXX StmtIterator StmtObjC StmtPrinter StmtProfile TemplateBase TemplateName
+    Stmt StmtCXX StmtIterator StmtPrinter StmtProfile TemplateBase TemplateName
     TextNodeDumper Type TypeLoc TypePrinter VTableBuilder VTTBuilder
     INCLUDES ${generated}/clang/lib/AST clang/lib/AST clang/include ${generated}/clang/include FLAGS linux:-fno-common
     linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables

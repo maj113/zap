@@ -12,7 +12,6 @@
 #include "clang/AST/CXXInheritance.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/RecordLayout.h"
 #include "clang/AST/VTableBuilder.h"
@@ -691,7 +690,6 @@ protected:
 
   void Layout(const RecordDecl *D);
   void Layout(const CXXRecordDecl *D);
-  void Layout(const ObjCInterfaceDecl *D);
 
   void LayoutFields(const RecordDecl *D);
   void LayoutField(const FieldDecl *D);
@@ -1366,29 +1364,6 @@ void ItaniumRecordLayoutBuilder::Layout(const CXXRecordDecl *RD) {
     assert(VBases.count(BaseDecl) && "Did not find base offset!");
   }
 #endif
-}
-
-void ItaniumRecordLayoutBuilder::Layout(const ObjCInterfaceDecl *D) {
-  if (ObjCInterfaceDecl *SD = D->getSuperClass()) {
-    const ASTRecordLayout &SL = Context.getASTObjCInterfaceLayout(SD);
-
-    UpdateAlignment(SL.getAlignment());
-
-    // We start laying out ivars not at the end of the superclass
-    // structure, but at the next byte following the last field.
-    setDataSize(SL.getDataSize());
-    setSize(getDataSize());
-  }
-
-  InitializeLayout(D);
-  // Layout each ivar sequentially.
-  for (const ObjCIvarDecl *IVD = D->all_declared_ivar_begin(); IVD;
-       IVD = IVD->getNextIvar())
-    LayoutField(IVD);
-
-  // Finally, round the size of the total struct up to the alignment of the
-  // struct itself.
-  FinishLayout(D);
 }
 
 void ItaniumRecordLayoutBuilder::LayoutFields(const RecordDecl *D) {
@@ -2086,10 +2061,6 @@ static unsigned getPaddingDiagFromTagKind(TagTypeKind Tag) {
 static void CheckFieldPadding(const ASTContext &Context, bool IsUnion,
                               uint64_t Offset, uint64_t UnpaddedOffset,
                               const FieldDecl *D) {
-  // We let objc ivars without warning, objc interfaces generally are not used
-  // for padding tricks.
-  if (isa<ObjCIvarDecl>(D))
-    return;
 
   // Don't warn about structs created without a SourceLocation.  This can
   // be done by clients of the AST, such as codegen.
@@ -3414,59 +3385,3 @@ uint64_t ASTContext::getFieldOffset(const ValueDecl *VD) const {
   return OffsetInBits;
 }
 
-uint64_t ASTContext::lookupFieldBitOffset(const ObjCInterfaceDecl *OID,
-                                          const ObjCIvarDecl *Ivar) const {
-  Ivar = Ivar->getCanonicalDecl();
-  const ObjCInterfaceDecl *Container = Ivar->getContainingInterface();
-  const ASTRecordLayout *RL = &getASTObjCInterfaceLayout(Container);
-
-  // Compute field index.
-  //
-  // FIXME: The index here is closely tied to how ASTContext::getObjCLayout is
-  // implemented. This should be fixed to get the information from the layout
-  // directly.
-  unsigned Index = 0;
-
-  for (const ObjCIvarDecl *IVD = Container->all_declared_ivar_begin();
-       IVD; IVD = IVD->getNextIvar()) {
-    if (Ivar == IVD)
-      break;
-    ++Index;
-  }
-  assert(Index < RL->getFieldCount() && "Ivar is not inside record layout!");
-
-  return RL->getFieldOffset(Index);
-}
-
-/// getObjCLayout - Get or compute information about the layout of the
-/// given interface.
-///
-/// \param Impl - If given, also include the layout of the interface's
-/// implementation. This may differ by including synthesized ivars.
-const ASTRecordLayout &
-ASTContext::getObjCLayout(const ObjCInterfaceDecl *D) const {
-  // Retrieve the definition
-  if (D->hasExternalLexicalStorage() && !D->getDefinition())
-    getExternalSource()->CompleteType(const_cast<ObjCInterfaceDecl*>(D));
-  D = D->getDefinition();
-  assert(D && !D->isInvalidDecl() && D->isThisDeclarationADefinition() &&
-         "Invalid interface decl!");
-
-  // Look up this layout, if already laid out, return what we have.
-  if (const ASTRecordLayout *Entry = ObjCLayouts[D])
-    return *Entry;
-
-  ItaniumRecordLayoutBuilder Builder(*this, /*EmptySubobjects=*/nullptr);
-  Builder.Layout(D);
-
-  const ASTRecordLayout *NewEntry = new (*this) ASTRecordLayout(
-      *this, Builder.getSize(), Builder.Alignment, Builder.PreferredAlignment,
-      Builder.UnadjustedAlignment,
-      /*RequiredAlignment : used by MS-ABI)*/
-      Builder.Alignment, /*PragmaPackResistantAlignment=*/CharUnits::Zero(),
-      Builder.getDataSize(), Builder.FieldOffsets);
-
-  ObjCLayouts[D] = NewEntry;
-
-  return *NewEntry;
-}

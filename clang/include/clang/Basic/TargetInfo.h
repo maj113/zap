@@ -253,10 +253,6 @@ protected:
 
   LLVM_PREFERRED_TYPE(bool)
   unsigned HasAlignMac68kSupport : 1;
-  LLVM_PREFERRED_TYPE(FloatModeKind)
-  unsigned RealTypeUsesObjCFPRetMask : llvm::BitWidth<FloatModeKind>;
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned ComplexLongDoubleUsesFP2Ret : 1;
 
   LLVM_PREFERRED_TYPE(bool)
   unsigned HasBuiltinMSVaList : 1;
@@ -966,18 +962,6 @@ public:
   ///
   /// For example, SignedLong -> "l".
   static const char *getTypeFormatModifier(IntType T);
-
-  /// Check whether the given real type should use the "fpret" flavor of
-  /// Objective-C message passing on this target.
-  bool useObjCFPRetForRealType(FloatModeKind T) const {
-    return (int)((FloatModeKind)RealTypeUsesObjCFPRetMask & T);
-  }
-
-  /// Check whether _Complex long double should use the "fp2ret" flavor
-  /// of Objective-C message passing on this target.
-  bool useObjCFP2RetForComplexLongDouble() const {
-    return ComplexLongDoubleUsesFP2Ret;
-  }
 
   /// Specify if mangling based on address space map should be used or
   /// not for language specific address spaces

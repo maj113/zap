@@ -23,7 +23,6 @@
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclContextInternals.h"
 #include "clang/AST/DeclFriend.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/DeclarationName.h"
 #include "clang/AST/Expr.h"
@@ -58,9 +57,7 @@
 #include "clang/Lex/PreprocessorOptions.h"
 #include "clang/Lex/Token.h"
 #include "clang/Sema/IdentifierResolver.h"
-#include "clang/Sema/ObjCMethodList.h"
 #include "clang/Sema/Sema.h"
-#include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/Weak.h"
 #include "clang/Serialization/ASTBitCodes.h"
 #include "clang/Serialization/ASTReader.h"
@@ -345,15 +342,6 @@ void TypeLocWriter::VisitTypedefTypeLoc(TypedefTypeLoc TL) {
   addSourceLocation(TL.getNameLoc());
 }
 
-void TypeLocWriter::VisitObjCTypeParamTypeLoc(ObjCTypeParamTypeLoc TL) {
-  if (TL.getNumProtocols()) {
-    addSourceLocation(TL.getProtocolLAngleLoc());
-    addSourceLocation(TL.getProtocolRAngleLoc());
-  }
-  for (unsigned i = 0, e = TL.getNumProtocols(); i != e; ++i)
-    addSourceLocation(TL.getProtocolLoc(i));
-}
-
 void TypeLocWriter::VisitTypeOfExprTypeLoc(TypeOfExprTypeLoc TL) {
   addSourceLocation(TL.getTypeofLoc());
   addSourceLocation(TL.getLParenLoc());
@@ -495,27 +483,6 @@ void TypeLocWriter::VisitPackExpansionTypeLoc(PackExpansionTypeLoc TL) {
   addSourceLocation(TL.getEllipsisLoc());
 }
 
-void TypeLocWriter::VisitObjCInterfaceTypeLoc(ObjCInterfaceTypeLoc TL) {
-  addSourceLocation(TL.getNameLoc());
-  addSourceLocation(TL.getNameEndLoc());
-}
-
-void TypeLocWriter::VisitObjCObjectTypeLoc(ObjCObjectTypeLoc TL) {
-  Record.push_back(TL.hasBaseTypeAsWritten());
-  addSourceLocation(TL.getTypeArgsLAngleLoc());
-  addSourceLocation(TL.getTypeArgsRAngleLoc());
-  for (unsigned i = 0, e = TL.getNumTypeArgs(); i != e; ++i)
-    Record.AddTypeSourceInfo(TL.getTypeArgTInfo(i));
-  addSourceLocation(TL.getProtocolLAngleLoc());
-  addSourceLocation(TL.getProtocolRAngleLoc());
-  for (unsigned i = 0, e = TL.getNumProtocols(); i != e; ++i)
-    addSourceLocation(TL.getProtocolLoc(i));
-}
-
-void TypeLocWriter::VisitObjCObjectPointerTypeLoc(ObjCObjectPointerTypeLoc TL) {
-  addSourceLocation(TL.getStarLoc());
-}
-
 void TypeLocWriter::VisitAtomicTypeLoc(AtomicTypeLoc TL) {
   addSourceLocation(TL.getKWLoc());
   addSourceLocation(TL.getLParenLoc());
@@ -638,24 +605,6 @@ static void AddStmtsExprs(llvm::BitstreamWriter &Stream,
   RECORD(EXPR_SHUFFLE_VECTOR);
   RECORD(EXPR_BLOCK);
   RECORD(EXPR_GENERIC_SELECTION);
-  RECORD(EXPR_OBJC_STRING_LITERAL);
-  RECORD(EXPR_OBJC_BOXED_EXPRESSION);
-  RECORD(EXPR_OBJC_ARRAY_LITERAL);
-  RECORD(EXPR_OBJC_DICTIONARY_LITERAL);
-  RECORD(EXPR_OBJC_ENCODE);
-  RECORD(EXPR_OBJC_SELECTOR_EXPR);
-  RECORD(EXPR_OBJC_PROTOCOL_EXPR);
-  RECORD(EXPR_OBJC_IVAR_REF_EXPR);
-  RECORD(EXPR_OBJC_PROPERTY_REF_EXPR);
-  RECORD(EXPR_OBJC_KVC_REF_EXPR);
-  RECORD(EXPR_OBJC_MESSAGE_EXPR);
-  RECORD(STMT_OBJC_FOR_COLLECTION);
-  RECORD(STMT_OBJC_CATCH);
-  RECORD(STMT_OBJC_FINALLY);
-  RECORD(STMT_OBJC_AT_TRY);
-  RECORD(STMT_OBJC_AT_SYNCHRONIZED);
-  RECORD(STMT_OBJC_AT_THROW);
-  RECORD(EXPR_OBJC_BOOL_LITERAL);
   RECORD(STMT_CXX_CATCH);
   RECORD(STMT_CXX_TRY);
   RECORD(STMT_CXX_FOR_RANGE);
@@ -748,14 +697,11 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(SPECIAL_TYPES);
   RECORD(STATISTICS);
   RECORD(TENTATIVE_DEFINITIONS);
-  RECORD(SELECTOR_OFFSETS);
-  RECORD(METHOD_POOL);
   RECORD(PP_COUNTER_VALUE);
   RECORD(SOURCE_LOCATION_OFFSETS);
   RECORD(EXT_VECTOR_DECLS);
   RECORD(UNUSED_FILESCOPED_DECLS);
   RECORD(VTABLE_USES);
-  RECORD(REFERENCED_SELECTOR_POOL);
   RECORD(TU_UPDATE_LEXICAL);
   RECORD(SEMA_DECL_REFS);
   RECORD(WEAK_UNDECLARED_IDENTIFIERS);
@@ -771,9 +717,7 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(KNOWN_NAMESPACES);
   RECORD(MODULE_OFFSET_MAP);
   RECORD(SOURCE_MANAGER_LINE_TABLE);
-  RECORD(OBJC_CATEGORIES_MAP);
   RECORD(FILE_SORTED_DECLS);
-  RECORD(OBJC_CATEGORIES);
   RECORD(MACRO_OFFSET);
   RECORD(UNDEFINED_BUT_USED);
   RECORD(LATE_PARSED_TEMPLATE);
@@ -822,13 +766,10 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(TYPE_TYPEOF);
   RECORD(TYPE_RECORD);
   RECORD(TYPE_ENUM);
-  RECORD(TYPE_OBJC_INTERFACE);
-  RECORD(TYPE_OBJC_OBJECT_POINTER);
   RECORD(TYPE_DECLTYPE);
   RECORD(TYPE_SUBST_TEMPLATE_TYPE_PARM);
   RECORD(TYPE_UNRESOLVED_USING);
   RECORD(TYPE_INJECTED_CLASS_NAME);
-  RECORD(TYPE_OBJC_OBJECT);
   RECORD(TYPE_TEMPLATE_TYPE_PARM);
   RECORD(TYPE_TEMPLATE_SPECIALIZATION);
   RECORD(TYPE_DEPENDENT_NAME);
@@ -844,7 +785,6 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(TYPE_ATOMIC);
   RECORD(TYPE_DECAYED);
   RECORD(TYPE_ADJUSTED);
-  RECORD(TYPE_OBJC_TYPE_PARAM);
   RECORD(LOCAL_REDECLARATIONS);
   RECORD(DECL_TYPEDEF);
   RECORD(DECL_TYPEALIAS);
@@ -852,17 +792,6 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(DECL_RECORD);
   RECORD(DECL_ENUM_CONSTANT);
   RECORD(DECL_FUNCTION);
-  RECORD(DECL_OBJC_METHOD);
-  RECORD(DECL_OBJC_INTERFACE);
-  RECORD(DECL_OBJC_PROTOCOL);
-  RECORD(DECL_OBJC_IVAR);
-  RECORD(DECL_OBJC_AT_DEFS_FIELD);
-  RECORD(DECL_OBJC_CATEGORY);
-  RECORD(DECL_OBJC_CATEGORY_IMPL);
-  RECORD(DECL_OBJC_IMPLEMENTATION);
-  RECORD(DECL_OBJC_COMPATIBLE_ALIAS);
-  RECORD(DECL_OBJC_PROPERTY);
-  RECORD(DECL_OBJC_PROPERTY_IMPL);
   RECORD(DECL_FIELD);
   RECORD(DECL_MS_PROPERTY);
   RECORD(DECL_VAR);
@@ -908,7 +837,6 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(DECL_EXPANDED_NON_TYPE_TEMPLATE_PARM_PACK);
   RECORD(DECL_EXPANDED_TEMPLATE_TEMPLATE_PARM_PACK);
   RECORD(DECL_EMPTY);
-  RECORD(DECL_OBJC_TYPE_PARAM);
   RECORD(DECL_PRAGMA_COMMENT);
   RECORD(DECL_PRAGMA_DETECT_MISMATCH);
 
@@ -2265,202 +2193,6 @@ void ASTWriter::WriteComments(ASTContext &Context) {
 }
 
 //===----------------------------------------------------------------------===//
-// Global Method Pool and Selector Serialization
-//===----------------------------------------------------------------------===//
-
-namespace {
-
-// Trait used for the on-disk hash table used in the method pool.
-class ASTMethodPoolTrait {
-  ASTWriter &Writer;
-
-public:
-  using key_type = Selector;
-  using key_type_ref = key_type;
-
-  struct data_type {
-    SelectorID ID;
-    ObjCMethodList Instance, Factory;
-  };
-  using data_type_ref = const data_type &;
-
-  using hash_value_type = unsigned;
-  using offset_type = unsigned;
-
-  explicit ASTMethodPoolTrait(ASTWriter &Writer) : Writer(Writer) {}
-
-  static hash_value_type ComputeHash(Selector Sel) {
-    return serialization::ComputeHash(Sel);
-  }
-
-  std::pair<unsigned, unsigned>
-    EmitKeyDataLength(raw_ostream& Out, Selector Sel,
-                      data_type_ref Methods) {
-    unsigned KeyLen =
-        2 + (Sel.getNumArgs() ? Sel.getNumArgs() * sizeof(IdentifierID)
-                              : sizeof(IdentifierID));
-    unsigned DataLen = 4 + 2 + 2; // 2 bytes for each of the method counts
-    for (const ObjCMethodList *Method = &Methods.Instance; Method;
-         Method = Method->getNext())
-      if (ShouldWriteMethodListNode(Method))
-        DataLen += sizeof(DeclID);
-    for (const ObjCMethodList *Method = &Methods.Factory; Method;
-         Method = Method->getNext())
-      if (ShouldWriteMethodListNode(Method))
-        DataLen += sizeof(DeclID);
-    return emitULEBKeyDataLength(KeyLen, DataLen, Out);
-  }
-
-  void EmitKey(raw_ostream& Out, Selector Sel, unsigned) {
-    using namespace llvm::support;
-
-    endian::Writer LE(Out, llvm::endianness::little);
-    uint64_t Start = Out.tell();
-    assert((Start >> 32) == 0 && "Selector key offset too large");
-    Writer.SetSelectorOffset(Sel, Start);
-    unsigned N = Sel.getNumArgs();
-    LE.write<uint16_t>(N);
-    if (N == 0)
-      N = 1;
-    for (unsigned I = 0; I != N; ++I)
-      LE.write<IdentifierID>(
-          Writer.getIdentifierRef(Sel.getIdentifierInfoForSlot(I)));
-  }
-
-  void EmitData(raw_ostream& Out, key_type_ref,
-                data_type_ref Methods, unsigned DataLen) {
-    using namespace llvm::support;
-
-    endian::Writer LE(Out, llvm::endianness::little);
-    uint64_t Start = Out.tell(); (void)Start;
-    LE.write<uint32_t>(Methods.ID);
-    unsigned NumInstanceMethods = 0;
-    for (const ObjCMethodList *Method = &Methods.Instance; Method;
-         Method = Method->getNext())
-      if (ShouldWriteMethodListNode(Method))
-        ++NumInstanceMethods;
-
-    unsigned NumFactoryMethods = 0;
-    for (const ObjCMethodList *Method = &Methods.Factory; Method;
-         Method = Method->getNext())
-      if (ShouldWriteMethodListNode(Method))
-        ++NumFactoryMethods;
-
-    unsigned InstanceBits = Methods.Instance.getBits();
-    assert(InstanceBits < 4);
-    unsigned InstanceHasMoreThanOneDeclBit =
-        Methods.Instance.hasMoreThanOneDecl();
-    unsigned FullInstanceBits = (NumInstanceMethods << 3) |
-                                (InstanceHasMoreThanOneDeclBit << 2) |
-                                InstanceBits;
-    unsigned FactoryBits = Methods.Factory.getBits();
-    assert(FactoryBits < 4);
-    unsigned FactoryHasMoreThanOneDeclBit =
-        Methods.Factory.hasMoreThanOneDecl();
-    unsigned FullFactoryBits = (NumFactoryMethods << 3) |
-                               (FactoryHasMoreThanOneDeclBit << 2) |
-                               FactoryBits;
-    LE.write<uint16_t>(FullInstanceBits);
-    LE.write<uint16_t>(FullFactoryBits);
-    for (const ObjCMethodList *Method = &Methods.Instance; Method;
-         Method = Method->getNext())
-      if (ShouldWriteMethodListNode(Method))
-        LE.write<DeclID>((DeclID)Writer.getDeclID(Method->getMethod()));
-    for (const ObjCMethodList *Method = &Methods.Factory; Method;
-         Method = Method->getNext())
-      if (ShouldWriteMethodListNode(Method))
-        LE.write<DeclID>((DeclID)Writer.getDeclID(Method->getMethod()));
-
-    assert(Out.tell() - Start == DataLen && "Data length is wrong");
-  }
-
-private:
-  static bool ShouldWriteMethodListNode(const ObjCMethodList *Node) {
-    return (Node->getMethod() && !Node->getMethod()->isFromASTFile());
-  }
-};
-
-} // namespace
-
-/// Write ObjC data: selectors and the method pool.
-///
-/// The method pool contains both instance and factory methods, stored
-/// in an on-disk hash table indexed by the selector. The hash table also
-/// contains an empty entry for every other selector known to Sema.
-void ASTWriter::WriteSelectors(Sema &SemaRef) {
-  using namespace llvm;
-
-  // Do we have to do anything at all?
-  if (SelectorIDs.empty())
-    return;
-  unsigned NumTableEntries = 0;
-  // Create and write out the blob that contains selectors and the method pool.
-  {
-    llvm::OnDiskChainedHashTableGenerator<ASTMethodPoolTrait> Generator;
-    ASTMethodPoolTrait Trait(*this);
-
-    // Create the on-disk hash table representation. We walk through every
-    // selector we've seen and look it up in the method pool.
-    SelectorOffsets.resize(NextSelectorID - FirstSelectorID);
-    for (auto &SelectorAndID : SelectorIDs) {
-      Selector S = SelectorAndID.first;
-      SelectorID ID = SelectorAndID.second;
-      // Only write this selector if it's not in an existing AST.
-      if (Chain && ID < FirstSelectorID)
-        continue;
-      ASTMethodPoolTrait::data_type Data = {ID, ObjCMethodList(),
-                                            ObjCMethodList()};
-      Generator.insert(S, Data, Trait);
-    }
-
-    // Create the on-disk hash table in a buffer.
-    SmallString<4096> MethodPool;
-    uint32_t BucketOffset;
-    {
-      using namespace llvm::support;
-
-      ASTMethodPoolTrait Trait(*this);
-      llvm::raw_svector_ostream Out(MethodPool);
-      // Make sure that no bucket is at offset 0
-      endian::write<uint32_t>(Out, 0, llvm::endianness::little);
-      BucketOffset = Generator.Emit(Out, Trait);
-    }
-
-    // Create a blob abbreviation
-    auto Abbrev = std::make_shared<BitCodeAbbrev>();
-    Abbrev->Add(BitCodeAbbrevOp(METHOD_POOL));
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 32));
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 32));
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob));
-    unsigned MethodPoolAbbrev = Stream.EmitAbbrev(std::move(Abbrev));
-
-    // Write the method pool
-    {
-      RecordData::value_type Record[] = {METHOD_POOL, BucketOffset,
-                                         NumTableEntries};
-      Stream.EmitRecordWithBlob(MethodPoolAbbrev, Record, MethodPool);
-    }
-
-    // Create a blob abbreviation for the selector table offsets.
-    Abbrev = std::make_shared<BitCodeAbbrev>();
-    Abbrev->Add(BitCodeAbbrevOp(SELECTOR_OFFSETS));
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 32)); // size
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 32)); // first ID
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob));
-    unsigned SelectorOffsetAbbrev = Stream.EmitAbbrev(std::move(Abbrev));
-
-    // Write the selector offsets table.
-    {
-      RecordData::value_type Record[] = {
-          SELECTOR_OFFSETS, SelectorOffsets.size(),
-          FirstSelectorID - NUM_PREDEF_SELECTOR_IDS};
-      Stream.EmitRecordWithBlob(SelectorOffsetAbbrev, Record,
-                                bytes(SelectorOffsets));
-    }
-  }
-}
-
-//===----------------------------------------------------------------------===//
 // Identifier Table Serialization
 //===----------------------------------------------------------------------===//
 
@@ -2469,8 +2201,7 @@ namespace {
 bool IsInterestingIdentifier(const IdentifierInfo *II, uint64_t MacroOffset) {
   bool IsInteresting =
       II->getNotableIdentifierID() != tok::NotableIdentifierKind::not_notable ||
-      II->getBuiltinID() != Builtin::ID::NotBuiltin ||
-      II->getObjCKeywordID() != tok::ObjCKeywordKind::objc_not_keyword;
+      II->getBuiltinID() != Builtin::ID::NotBuiltin;
   if (MacroOffset ||
       (II->hasMacroDefinition() &&
        II->hasFETokenInfoChangedSinceDeserialization()) ||
@@ -2560,8 +2291,9 @@ public:
     }
 
     LE.write<IdentifierID>((ID << 1) | 0x01);
-    uint32_t Bits = (uint32_t)II->getObjCOrBuiltinID();
-    assert((Bits & 0xffff) == Bits && "ObjCOrBuiltinID too big for ASTReader.");
+    uint32_t Bits = (uint32_t)II->getInterestingIdentifierID();
+    assert((Bits & 0xffff) == Bits &&
+           "InterestingIdentifierID too big for ASTReader.");
     LE.write<uint16_t>(Bits);
     Bits = 0;
     bool HasMacroDefinition =
@@ -2727,11 +2459,6 @@ public:
     case DeclarationName::CXXDeductionGuideName:
       KeyLen += sizeof(IdentifierID);
       break;
-    case DeclarationName::ObjCZeroArgSelector:
-    case DeclarationName::ObjCOneArgSelector:
-    case DeclarationName::ObjCMultiArgSelector:
-      KeyLen += 4;
-      break;
     case DeclarationName::CXXOperatorName:
       KeyLen += 1;
       break;
@@ -2758,11 +2485,6 @@ public:
     case DeclarationName::CXXLiteralOperatorName:
     case DeclarationName::CXXDeductionGuideName:
       LE.write<IdentifierID>(Writer.getIdentifierRef(Name.getIdentifier()));
-      return;
-    case DeclarationName::ObjCZeroArgSelector:
-    case DeclarationName::ObjCOneArgSelector:
-    case DeclarationName::ObjCMultiArgSelector:
-      LE.write<uint32_t>(Writer.getSelectorRef(Name.getSelector()));
       return;
     case DeclarationName::CXXOperatorName:
       assert(Name.getOperatorKind() < NUM_OVERLOADED_OPERATORS &&
@@ -3304,61 +3026,6 @@ void ASTWriter::WriteFPPragmaOptions(const FPOptionsOverride &Opts) {
   Stream.EmitRecord(FP_PRAGMA_OPTIONS, Record);
 }
 
-void ASTWriter::WriteObjCCategories() {
-  if (ObjCClassesWithCategories.empty())
-    return;
-
-  SmallVector<ObjCCategoriesInfo, 2> CategoriesMap;
-  RecordData Categories;
-
-  for (unsigned I = 0, N = ObjCClassesWithCategories.size(); I != N; ++I) {
-    unsigned Size = 0;
-    unsigned StartIndex = Categories.size();
-
-    ObjCInterfaceDecl *Class = ObjCClassesWithCategories[I];
-
-    // Allocate space for the size.
-    Categories.push_back(0);
-
-    // Add the categories.
-    for (ObjCInterfaceDecl::known_categories_iterator
-           Cat = Class->known_categories_begin(),
-           CatEnd = Class->known_categories_end();
-         Cat != CatEnd; ++Cat, ++Size) {
-      assert(getDeclID(*Cat).isValid() && "Bogus category");
-      AddDeclRef(*Cat, Categories);
-    }
-
-    // Update the size.
-    Categories[StartIndex] = Size;
-
-    // Record this interface -> category map.
-    ObjCCategoriesInfo CatInfo = { getDeclID(Class), StartIndex };
-    CategoriesMap.push_back(CatInfo);
-  }
-
-  // Sort the categories map by the definition ID, since the reader will be
-  // performing binary searches on this information.
-  llvm::array_pod_sort(CategoriesMap.begin(), CategoriesMap.end());
-
-  // Emit the categories map.
-  using namespace llvm;
-
-  auto Abbrev = std::make_shared<BitCodeAbbrev>();
-  Abbrev->Add(BitCodeAbbrevOp(OBJC_CATEGORIES_MAP));
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // # of entries
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob));
-  unsigned AbbrevID = Stream.EmitAbbrev(std::move(Abbrev));
-
-  RecordData::value_type Record[] = {OBJC_CATEGORIES_MAP, CategoriesMap.size()};
-  Stream.EmitRecordWithBlob(AbbrevID, Record,
-                            reinterpret_cast<char *>(CategoriesMap.data()),
-                            CategoriesMap.size() * sizeof(ObjCCategoriesInfo));
-
-  // Emit the category lists.
-  Stream.EmitRecord(OBJC_CATEGORIES, Categories);
-}
-
 void ASTWriter::WriteLateParsedTemplates(Sema &SemaRef) {
   Sema::LateParsedTemplateMapT &LPTMap = SemaRef.LateParsedTemplateMap;
 
@@ -3597,18 +3264,6 @@ void ASTWriter::SetIdentifierOffset(const IdentifierInfo *II, uint32_t Offset) {
   IdentifierOffsets[ID] = Offset;
 }
 
-/// Note that the selector Sel occurs at the given offset
-/// within the method pool/selector table.
-void ASTWriter::SetSelectorOffset(Selector Sel, uint32_t Offset) {
-  unsigned ID = SelectorIDs[Sel];
-  assert(ID && "Unknown selector");
-  // Don't record offsets for selectors that are also available in a different
-  // file.
-  if (ID < FirstSelectorID)
-    return;
-  SelectorOffsets[ID - FirstSelectorID] = Offset;
-}
-
 ASTWriter::ASTWriter(llvm::BitstreamWriter &Stream,
                      SmallVectorImpl<char> &Buffer,
                      const CodeGenOptions &CodeGenOpts, bool IncludeTimestamps)
@@ -3682,15 +3337,8 @@ void ASTWriter::PrepareWritingSpecialDecls(Sema &SemaRef) {
   };
   RegisterPredefDecl(Context.getTranslationUnitDecl(),
                      PREDEF_DECL_TRANSLATION_UNIT_ID);
-  RegisterPredefDecl(Context.ObjCIdDecl, PREDEF_DECL_OBJC_ID_ID);
-  RegisterPredefDecl(Context.ObjCSelDecl, PREDEF_DECL_OBJC_SEL_ID);
-  RegisterPredefDecl(Context.ObjCClassDecl, PREDEF_DECL_OBJC_CLASS_ID);
-  RegisterPredefDecl(Context.ObjCProtocolClassDecl,
-                     PREDEF_DECL_OBJC_PROTOCOL_ID);
   RegisterPredefDecl(Context.Int128Decl, PREDEF_DECL_INT_128_ID);
   RegisterPredefDecl(Context.UInt128Decl, PREDEF_DECL_UNSIGNED_INT_128_ID);
-  RegisterPredefDecl(Context.ObjCInstanceTypeDecl,
-                     PREDEF_DECL_OBJC_INSTANCETYPE_ID);
   RegisterPredefDecl(Context.BuiltinVaListDecl, PREDEF_DECL_BUILTIN_VA_LIST_ID);
   RegisterPredefDecl(Context.VaListTagDecl, PREDEF_DECL_VA_LIST_TAG);
   RegisterPredefDecl(Context.BuiltinMSVaListDecl,
@@ -3999,9 +3647,6 @@ void ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot) {
     AddTypeRef(Context, Context.getFILEType(), SpecialTypes);
     AddTypeRef(Context, Context.getjmp_bufType(), SpecialTypes);
     AddTypeRef(Context, Context.getsigjmp_bufType(), SpecialTypes);
-    AddTypeRef(Context, Context.ObjCIdRedefinitionType, SpecialTypes);
-    AddTypeRef(Context, Context.ObjCClassRedefinitionType, SpecialTypes);
-    AddTypeRef(Context, Context.ObjCSelRedefinitionType, SpecialTypes);
     AddTypeRef(Context, Context.getucontext_tType(), SpecialTypes);
   }
 
@@ -4029,15 +3674,7 @@ void ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot) {
     // the reader can build the appropriate mapping to its own offset/ID space.
     // The map consists solely of a blob with the following format:
     // *(module-kind:i8
-    //   module-name-len:i16 module-name:len*i8
-    //   source-location-offset:i32
-    //   identifier-id:i32
-    //   preprocessed-entity-id:i32
-    //   macro-definition-id:i32
-    //   selector-id:i32
-    //   declaration-id:i32
-    //   c++-base-specifiers-id:i32
-    //   type-id:i32)
+    //   module-name-len:i16 module-name:len*i8)
     //
     // module-kind is the ModuleKind enum value; module-name is the PCH's file
     // name.
@@ -4060,22 +3697,6 @@ void ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot) {
         StringRef Name = M.FileName.str();
         LE.write<uint16_t>(Name.size());
         Out.write(Name.data(), Name.size());
-
-        // Note: if a base ID was uint max, it would not be possible to load
-        // another module after it or have more than one entity inside it.
-        uint32_t None = std::numeric_limits<uint32_t>::max();
-
-        auto writeBaseIDOrNone = [&](auto BaseID, bool ShouldWrite) {
-          assert(BaseID < std::numeric_limits<uint32_t>::max() && "base id too high");
-          if (ShouldWrite)
-            LE.write<uint32_t>(BaseID);
-          else
-            LE.write<uint32_t>(None);
-        };
-
-        // These values should be unique within a chain, since they will be read
-        // as keys into ContinuousRangeMaps.
-        writeBaseIDOrNone(M.BaseSelectorID, M.LocalNumSelectors);
       }
     }
     RecordData::value_type Record[] = {MODULE_OFFSET_MAP};
@@ -4093,7 +3714,6 @@ void ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot) {
   WritePreprocessor(*PP);
   WriteHeaderSearch(PP->getHeaderSearchInfo());
   if (SemaPtr) {
-    WriteSelectors(*SemaPtr);
     WriteLateParsedTemplates(*SemaPtr);
   }
   WriteIdentifierTable(*PP, SemaPtr ? &SemaPtr->IdResolver : nullptr);
@@ -4116,7 +3736,6 @@ void ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot) {
     Stream.EmitRecord(EXTNAME_UNDECLARED_IDENTIFIERS,
                       ExtnameUndeclaredIdentifiers);
 
-  WriteObjCCategories();
   if (SemaPtr) {
     WriteOptimizePragmaOptions(*SemaPtr);
     WriteMSStructPragmaOptions(*SemaPtr);
@@ -4573,23 +4192,6 @@ uint32_t ASTWriter::getMacroDirectivesOffset(const IdentifierInfo *Name) {
   return IdentMacroDirectivesOffsetMap.lookup(Name);
 }
 
-void ASTRecordWriter::AddSelectorRef(const Selector SelRef) {
-  Record->push_back(Writer->getSelectorRef(SelRef));
-}
-
-SelectorID ASTWriter::getSelectorRef(Selector Sel) {
-  if (Sel.getAsOpaquePtr() == nullptr) {
-    return 0;
-  }
-
-  SelectorID SID = SelectorIDs[Sel];
-  if (SID == 0) {
-    SID = NextSelectorID++;
-    SelectorIDs[Sel] = SID;
-  }
-  return SID;
-}
-
 void ASTRecordWriter::AddCXXTemporary(const CXXTemporary *Temp) {
   AddDeclRef(Temp->getDestructor());
 }
@@ -4849,9 +4451,6 @@ void ASTRecordWriter::AddDeclarationNameLoc(const DeclarationNameLoc &DNLoc,
     break;
 
   case DeclarationName::Identifier:
-  case DeclarationName::ObjCZeroArgSelector:
-  case DeclarationName::ObjCOneArgSelector:
-  case DeclarationName::ObjCMultiArgSelector:
   case DeclarationName::CXXUsingDirective:
   case DeclarationName::CXXDeductionGuideName:
     break;
@@ -5162,13 +4761,9 @@ void ASTWriter::ReaderInitialized(ASTReader *Reader) {
          FirstTypeID == NextTypeID &&
          FirstIdentID == NextIdentID &&
          FirstMacroID == NextMacroID &&
-         FirstSelectorID == NextSelectorID &&
          "Setting chain after writing has started.");
 
   Chain = Reader;
-
-  FirstSelectorID = NUM_PREDEF_SELECTOR_IDS + Chain->getTotalNumSelectors();
-  NextSelectorID = FirstSelectorID;
 }
 
 void ASTWriter::IdentifierRead(IdentifierID ID, IdentifierInfo *II) {
@@ -5227,13 +4822,6 @@ void ASTWriter::PredefinedDeclBuilt(PredefinedDeclIDs ID, const Decl *D) {
   assert(D->isCanonicalDecl() && "predefined decl is not canonical");
   DeclIDs[D] = LocalDeclID(ID);
   PredefinedDecls.insert(D);
-}
-
-void ASTWriter::SelectorRead(SelectorID ID, Selector S) {
-  // Always keep the highest ID. See \p TypeRead() for more information.
-  SelectorID &StoredID = SelectorIDs[S];
-  if (ID > StoredID)
-    StoredID = ID;
 }
 
 void ASTWriter::CompletedTagDefinition(const TagDecl *D) {
@@ -5468,18 +5056,6 @@ void ASTWriter::DefaultMemberInitializerInstantiated(const FieldDecl *D) {
 
   DeclUpdates[D].push_back(
       DeclUpdate(DeclUpdateKind::CXXInstantiatedDefaultMemberInitializer, D));
-}
-
-void ASTWriter::AddedObjCCategoryToInterface(const ObjCCategoryDecl *CatD,
-                                             const ObjCInterfaceDecl *IFD) {
-  if (Chain && Chain->isProcessingUpdateRecords()) return;
-  assert(!WritingAST && "Already writing the AST!");
-  if (!IFD->isFromASTFile())
-    return; // Declaration not imported from PCH.
-
-  assert(IFD->getDefinition() && "Category on a class without a definition?");
-  ObjCClassesWithCategories.insert(
-    const_cast<ObjCInterfaceDecl *>(IFD->getDefinition()));
 }
 
 void ASTWriter::DeclarationMarkedUsed(const Decl *D) {

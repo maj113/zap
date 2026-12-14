@@ -599,7 +599,7 @@ OptPrimType Context::classify(QualType T) const {
   if (const auto *OBT = T->getAs<OverflowBehaviorType>())
     return classify(OBT->getUnderlyingType());
 
-  if (T->isObjCObjectPointerType() || T->isBlockPointerType())
+  if (T->isBlockPointerType())
     return PT_Ptr;
 
   if (T->isFixedPointType())

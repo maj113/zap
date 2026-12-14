@@ -40,15 +40,6 @@ def AsmStmt : StmtNode<Stmt, 1>;
 def GCCAsmStmt : StmtNode<AsmStmt>;
 def MSAsmStmt : StmtNode<AsmStmt>;
 
-// Obj-C statements
-def ObjCAtTryStmt : StmtNode<Stmt>;
-def ObjCAtCatchStmt : StmtNode<Stmt>;
-def ObjCAtFinallyStmt : StmtNode<Stmt>;
-def ObjCAtThrowStmt : StmtNode<Stmt>;
-def ObjCAtSynchronizedStmt : StmtNode<Stmt>;
-def ObjCForCollectionStmt : StmtNode<Stmt>;
-def ObjCAutoreleasePoolStmt : StmtNode<Stmt>;
-
 // C++ statements
 def CXXCatchStmt : StmtNode<Stmt>;
 def CXXTryStmt : StmtNode<Stmt>;
@@ -184,26 +175,8 @@ def CXXReflectExpr : StmtNode<Expr>;
 // C++26 Expansion statement support expressions
 def CXXExpansionSelectExpr : StmtNode<Expr>;
 
-// Obj-C Expressions.
-def ObjCObjectLiteral : StmtNode<Expr, 1>;
-def ObjCStringLiteral : StmtNode<ObjCObjectLiteral>;
-def ObjCBoxedExpr : StmtNode<ObjCObjectLiteral>;
-def ObjCArrayLiteral : StmtNode<ObjCObjectLiteral>;
-def ObjCDictionaryLiteral : StmtNode<ObjCObjectLiteral>;
-def ObjCEncodeExpr : StmtNode<Expr>;
-def ObjCMessageExpr : StmtNode<Expr>;
-def ObjCSelectorExpr : StmtNode<Expr>;
-def ObjCProtocolExpr : StmtNode<Expr>;
-def ObjCIvarRefExpr : StmtNode<Expr>;
-def ObjCPropertyRefExpr : StmtNode<Expr>;
-def ObjCIsaExpr : StmtNode<Expr>;
-def ObjCIndirectCopyRestoreExpr : StmtNode<Expr>;
-def ObjCBoolLiteralExpr : StmtNode<Expr>;
-def ObjCSubscriptRefExpr : StmtNode<Expr>;
-def ObjCAvailabilityCheckExpr : StmtNode<Expr>;
-
-// Obj-C ARC Expressions.
-def ObjCBridgedCastExpr : StmtNode<ExplicitCastExpr>;
+// __builtin_available.
+def AvailabilityCheckExpr : StmtNode<Expr>;
 
 // Clang Extensions.
 def ShuffleVectorExpr : StmtNode<Expr>;

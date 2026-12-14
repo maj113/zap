@@ -35,26 +35,11 @@ enum PredefinedDeclIDs {
   /// The translation unit.
   PREDEF_DECL_TRANSLATION_UNIT_ID,
 
-  /// The Objective-C 'id' type.
-  PREDEF_DECL_OBJC_ID_ID,
-
-  /// The Objective-C 'SEL' type.
-  PREDEF_DECL_OBJC_SEL_ID,
-
-  /// The Objective-C 'Class' type.
-  PREDEF_DECL_OBJC_CLASS_ID,
-
-  /// The Objective-C 'Protocol' type.
-  PREDEF_DECL_OBJC_PROTOCOL_ID,
-
   /// The signed 128-bit integer type.
   PREDEF_DECL_INT_128_ID,
 
   /// The unsigned 128-bit integer type.
   PREDEF_DECL_UNSIGNED_INT_128_ID,
-
-  /// The internal 'instancetype' typedef.
-  PREDEF_DECL_OBJC_INSTANCETYPE_ID,
 
   /// The internal '__builtin_va_list' typedef.
   PREDEF_DECL_BUILTIN_VA_LIST_ID,

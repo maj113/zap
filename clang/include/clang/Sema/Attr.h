@@ -17,7 +17,6 @@
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclBase.h"
 #include "clang/AST/DeclCXX.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/Type.h"
 #include "clang/AST/TypeLoc.h"
 #include "clang/Basic/AttributeCommonInfo.h"
@@ -30,14 +29,13 @@
 namespace clang {
 
 /// isFuncOrMethodForAttrSubject - Return true if the given decl has function
-/// type (function or function-typed variable) or an Objective-C
-/// method.
+/// type (function or function-typed variable).
 inline bool isFuncOrMethodForAttrSubject(const Decl *D) {
-  return (D->getFunctionType() != nullptr) || llvm::isa<ObjCMethodDecl>(D);
+  return D->getFunctionType() != nullptr;
 }
 
 /// Return true if the given decl has function type (function or
-/// function-typed variable) or an Objective-C method or a block.
+/// function-typed variable) or a block.
 inline bool isFunctionOrMethodOrBlockForAttrSubject(const Decl *D) {
   return isFuncOrMethodForAttrSubject(D) || llvm::isa<BlockDecl>(D);
 }
@@ -47,7 +45,7 @@ inline bool isFunctionOrMethodOrBlockForAttrSubject(const Decl *D) {
 inline bool hasDeclarator(const Decl *D) {
   // In some sense, TypedefDecl really *ought* to be a DeclaratorDecl.
   return isa<DeclaratorDecl>(D) || isa<BlockDecl>(D) ||
-         isa<TypedefNameDecl>(D) || isa<ObjCPropertyDecl>(D);
+         isa<TypedefNameDecl>(D);
 }
 
 /// hasFunctionProto - Return true if the given decl has a argument
@@ -56,7 +54,7 @@ inline bool hasDeclarator(const Decl *D) {
 inline bool hasFunctionProto(const Decl *D) {
   if (const FunctionType *FnTy = D->getFunctionType())
     return isa<FunctionProtoType>(FnTy);
-  return isa<ObjCMethodDecl>(D) || isa<BlockDecl>(D);
+  return isa<BlockDecl>(D);
 }
 
 /// getFunctionOrMethodNumParams - Return number of function or method
@@ -71,21 +69,17 @@ inline unsigned getFunctionOrMethodNumParams(const Decl *D,
         return FD->getNumParamsIncludingThis();
     return cast<FunctionProtoType>(FnTy)->getNumParams();
   }
-  if (const auto *BD = dyn_cast<BlockDecl>(D))
-    return BD->getNumParams();
-  return cast<ObjCMethodDecl>(D)->param_size();
+  return cast<BlockDecl>(D)->getNumParams();
 }
 
 /// getFunctionOrMethodParam - Return parameter declaration for the given index
 /// of the passed Decl, which must have a FunctionProtoType. When the Decl is
-/// not a FunctionDecl/ObjCMethodDecl/BlockDecl, do best effort to find
+/// not a FunctionDecl/BlockDecl, do best effort to find
 /// underlying FunctionProtoType using the Decl's TypeSourceInfo.
 inline const ParmVarDecl *getFunctionOrMethodParam(const Decl *D,
                                                    unsigned Idx) {
   if (const auto *FD = dyn_cast<FunctionDecl>(D))
     return FD->getParamDecl(Idx);
-  if (const auto *MD = dyn_cast<ObjCMethodDecl>(D))
-    return MD->getParamDecl(Idx);
   if (const auto *BD = dyn_cast<BlockDecl>(D))
     return BD->getParamDecl(Idx);
 
@@ -121,10 +115,7 @@ inline const ParmVarDecl *getFunctionOrMethodParam(const Decl *D,
 inline QualType getFunctionOrMethodParamType(const Decl *D, unsigned Idx) {
   if (const FunctionType *FnTy = D->getFunctionType())
     return cast<FunctionProtoType>(FnTy)->getParamType(Idx);
-  if (const auto *BD = dyn_cast<BlockDecl>(D))
-    return BD->getParamDecl(Idx)->getType();
-
-  return cast<ObjCMethodDecl>(D)->parameters()[Idx]->getType();
+  return cast<BlockDecl>(D)->getParamDecl(Idx)->getType();
 }
 
 inline SourceRange getFunctionOrMethodParamRange(const Decl *D, unsigned Idx) {
@@ -134,25 +125,19 @@ inline SourceRange getFunctionOrMethodParamRange(const Decl *D, unsigned Idx) {
 }
 
 inline QualType getFunctionOrMethodResultType(const Decl *D) {
-  if (const FunctionType *FnTy = D->getFunctionType())
-    return FnTy->getReturnType();
-  return cast<ObjCMethodDecl>(D)->getReturnType();
+  return D->getFunctionType()->getReturnType();
 }
 
 inline SourceRange getFunctionOrMethodResultSourceRange(const Decl *D) {
   if (const auto *FD = dyn_cast<FunctionDecl>(D))
     return FD->getReturnTypeSourceRange();
-  if (const auto *MD = dyn_cast<ObjCMethodDecl>(D))
-    return MD->getReturnTypeSourceRange();
   return SourceRange();
 }
 
 inline bool isFunctionOrMethodVariadic(const Decl *D) {
   if (const FunctionType *FnTy = D->getFunctionType())
     return cast<FunctionProtoType>(FnTy)->isVariadic();
-  if (const auto *BD = dyn_cast<BlockDecl>(D))
-    return BD->isVariadic();
-  return cast<ObjCMethodDecl>(D)->isVariadic();
+  return cast<BlockDecl>(D)->isVariadic();
 }
 
 inline bool isInstanceMethod(const Decl *D) {

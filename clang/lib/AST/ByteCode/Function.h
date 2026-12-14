@@ -332,12 +332,6 @@ private:
   unsigned Immediate : 1;
   LLVM_PREFERRED_TYPE(bool)
   unsigned Constexpr : 1;
-
-public:
-  /// Dumps the disassembled bytecode to \c llvm::errs().
-  void dump() const { dump({}); }
-  void dump(CodePtr PC) const;
-  void dump(llvm::raw_ostream &OS, CodePtr PC = {}) const;
 };
 
 } // namespace interp

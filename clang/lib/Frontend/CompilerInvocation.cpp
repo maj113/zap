@@ -514,25 +514,6 @@ void CompilerInvocation::setDefaultPointerAuthOptions(
       Opts.BlockDescriptorPointers =
           PointerAuthSchema(Key::ASDA, true, Discrimination::Constant,
                             BlockDescriptorConstantDiscriminator);
-
-    Opts.ObjCMethodListFunctionPointers =
-        PointerAuthSchema(Key::ASIA, true, Discrimination::None);
-    Opts.ObjCMethodListPointer =
-        PointerAuthSchema(Key::ASDA, true, Discrimination::Constant,
-                          MethodListPointerConstantDiscriminator);
-    if (LangOpts.PointerAuthObjcIsa) {
-      Opts.ObjCIsaPointers =
-          PointerAuthSchema(Key::ASDA, true, Discrimination::Constant,
-                            IsaPointerConstantDiscriminator);
-      Opts.ObjCSuperPointers =
-          PointerAuthSchema(Key::ASDA, true, Discrimination::Constant,
-                            SuperPointerConstantDiscriminator);
-    }
-
-    if (LangOpts.PointerAuthObjcClassROPointers)
-      Opts.ObjCClassROPointers =
-          PointerAuthSchema(Key::ASDA, true, Discrimination::Constant,
-                            ClassROConstantDiscriminator);
   }
   Opts.ReturnAddresses = LangOpts.PointerAuthReturns;
   Opts.AuthTraps = LangOpts.PointerAuthAuthTraps;

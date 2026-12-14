@@ -666,14 +666,13 @@ ArgType::matchesType(ASTContext &C, QualType argTy) const {
     if (!Ptr && argTy->isNullPtrType())
       return C.getLangOpts().CPlusPlus ? MatchPromotion : Match;
 
-    if (argTy->isObjCObjectPointerType() || argTy->isBlockPointerType())
+    if (argTy->isBlockPointerType())
       return NoMatchPedantic;
 
     return NoMatch;
 
   case ObjCPointerTy: {
-    if (argTy->getAs<ObjCObjectPointerType>() ||
-        argTy->getAs<BlockPointerType>())
+    if (argTy->getAs<BlockPointerType>())
       return Match;
 
     // Handle implicit toll-free bridging.
@@ -834,8 +833,6 @@ QualType ArgType::getRepresentativeType(ASTContext &C) const {
     Res = C.getPointerType(C.getWideCharType());
     break;
   case ObjCPointerTy:
-    Res = C.ObjCBuiltinIdTy;
-    break;
   case CPointerTy:
     Res = C.VoidPtrTy;
     break;

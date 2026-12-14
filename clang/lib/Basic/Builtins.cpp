@@ -163,9 +163,6 @@ static bool builtinIsSupported(const llvm::StringTable &Strings,
   /* MSMode Unsupported */
   if (!LangOpts.MicrosoftExt && (BuiltinInfo.Langs & MS_LANG))
     return false;
-  /* ObjC Unsupported */
-  if (BuiltinInfo.Langs == OBJC_LANG)
-    return false;
   /* CPlusPlus Unsupported */
   if (!LangOpts.CPlusPlus && BuiltinInfo.Langs == CXX_LANG)
     return false;

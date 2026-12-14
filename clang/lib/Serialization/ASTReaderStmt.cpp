@@ -18,18 +18,15 @@
 #include "clang/AST/DeclAccessPair.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclGroup.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/DeclarationName.h"
 #include "clang/AST/DependenceFlags.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
-#include "clang/AST/ExprObjC.h"
 #include "clang/AST/NestedNameSpecifier.h"
 #include "clang/AST/OperationKinds.h"
 #include "clang/AST/Stmt.h"
 #include "clang/AST/StmtCXX.h"
-#include "clang/AST/StmtObjC.h"
 #include "clang/AST/StmtVisitor.h"
 #include "clang/AST/TemplateBase.h"
 #include "clang/AST/Type.h"
@@ -101,10 +98,6 @@ namespace clang {
     /// The number of record fields required for the Expr class
     /// itself.
     static const unsigned NumExprFields = NumStmtFields + 2;
-
-    /// The number of record fields required for the ObjCObjectLiteral class
-    /// itself (Expr fields + isExpressibleAsConstantInitializer).
-    static const unsigned NumObjCObjectLiteralFields = NumExprFields + 1;
 
     /// The number of bits required for the packing bits for the Expr class.
     static const unsigned NumExprBits = 10;
@@ -1037,28 +1030,6 @@ void ASTStmtReader::VisitMemberExpr(MemberExpr *E) {
         E->getTrailingObjects<TemplateArgumentLoc>(), NumTemplateArgs);
 }
 
-void ASTStmtReader::VisitObjCIsaExpr(ObjCIsaExpr *E) {
-  VisitExpr(E);
-  E->setBase(Record.readSubExpr());
-  E->setIsaMemberLoc(readSourceLocation());
-  E->setOpLoc(readSourceLocation());
-  E->setArrow(Record.readInt());
-}
-
-void ASTStmtReader::
-VisitObjCIndirectCopyRestoreExpr(ObjCIndirectCopyRestoreExpr *E) {
-  VisitExpr(E);
-  E->Operand = Record.readSubExpr();
-  E->setShouldCopy(Record.readInt());
-}
-
-void ASTStmtReader::VisitObjCBridgedCastExpr(ObjCBridgedCastExpr *E) {
-  VisitExplicitCastExpr(E);
-  E->LParenLoc = readSourceLocation();
-  E->BridgeKeywordLoc = readSourceLocation();
-  E->Kind = Record.readInt();
-}
-
 void ASTStmtReader::VisitCastExpr(CastExpr *E) {
   VisitExpr(E);
   unsigned NumBaseSpecs = Record.readInt();
@@ -1410,237 +1381,10 @@ void ASTStmtReader::VisitAtomicExpr(AtomicExpr *E) {
 //===----------------------------------------------------------------------===//
 // Objective-C Expressions and Statements
 
-void ASTStmtReader::VisitObjCObjectLiteral(ObjCObjectLiteral *E) {
-  VisitExpr(E);
-  E->setExpressibleAsConstantInitializer(Record.readInt());
-}
-
-void ASTStmtReader::VisitObjCStringLiteral(ObjCStringLiteral *E) {
-  VisitObjCObjectLiteral(E);
-  E->setString(cast<StringLiteral>(Record.readSubStmt()));
-  E->setAtLoc(readSourceLocation());
-}
-
-void ASTStmtReader::VisitObjCBoxedExpr(ObjCBoxedExpr *E) {
-  VisitObjCObjectLiteral(E);
-  // could be one of several IntegerLiteral, FloatLiteral, etc.
-  E->SubExpr = Record.readSubStmt();
-  E->BoxingMethod = readDeclAs<ObjCMethodDecl>();
-  E->Range = readSourceRange();
-}
-
-void ASTStmtReader::VisitObjCArrayLiteral(ObjCArrayLiteral *E) {
-  VisitObjCObjectLiteral(E);
-  unsigned NumElements = Record.readInt();
-  assert(NumElements == E->getNumElements() && "Wrong number of elements");
-  Expr **Elements = E->getElements();
-  for (unsigned I = 0, N = NumElements; I != N; ++I)
-    Elements[I] = Record.readSubExpr();
-  E->ArrayWithObjectsMethod = readDeclAs<ObjCMethodDecl>();
-  E->Range = readSourceRange();
-}
-
-void ASTStmtReader::VisitObjCDictionaryLiteral(ObjCDictionaryLiteral *E) {
-  VisitObjCObjectLiteral(E);
-  unsigned NumElements = Record.readInt();
-  assert(NumElements == E->getNumElements() && "Wrong number of elements");
-  bool HasPackExpansions = Record.readInt();
-  assert(HasPackExpansions == E->HasPackExpansions &&"Pack expansion mismatch");
-  auto *KeyValues =
-      E->getTrailingObjects<ObjCDictionaryLiteral::KeyValuePair>();
-  auto *Expansions =
-      E->getTrailingObjects<ObjCDictionaryLiteral::ExpansionData>();
-  for (unsigned I = 0; I != NumElements; ++I) {
-    KeyValues[I].Key = Record.readSubExpr();
-    KeyValues[I].Value = Record.readSubExpr();
-    if (HasPackExpansions) {
-      Expansions[I].EllipsisLoc = readSourceLocation();
-      Expansions[I].NumExpansionsPlusOne = Record.readInt();
-    }
-  }
-  E->DictWithObjectsMethod = readDeclAs<ObjCMethodDecl>();
-  E->Range = readSourceRange();
-}
-
-void ASTStmtReader::VisitObjCEncodeExpr(ObjCEncodeExpr *E) {
-  VisitExpr(E);
-  E->setEncodedTypeSourceInfo(readTypeSourceInfo());
-  E->setAtLoc(readSourceLocation());
-  E->setRParenLoc(readSourceLocation());
-}
-
-void ASTStmtReader::VisitObjCSelectorExpr(ObjCSelectorExpr *E) {
-  VisitExpr(E);
-  E->setSelector(Record.readSelector());
-  E->setAtLoc(readSourceLocation());
-  E->setSelectorNameLoc(readSourceLocation());
-  E->setRParenLoc(readSourceLocation());
-}
-
-void ASTStmtReader::VisitObjCProtocolExpr(ObjCProtocolExpr *E) {
-  VisitExpr(E);
-  E->setProtocol(readDeclAs<ObjCProtocolDecl>());
-  E->setAtLoc(readSourceLocation());
-  E->ProtoLoc = readSourceLocation();
-  E->setRParenLoc(readSourceLocation());
-}
-
-void ASTStmtReader::VisitObjCIvarRefExpr(ObjCIvarRefExpr *E) {
-  VisitExpr(E);
-  E->setDecl(readDeclAs<ObjCIvarDecl>());
-  E->setLocation(readSourceLocation());
-  E->setOpLoc(readSourceLocation());
-  E->setBase(Record.readSubExpr());
-  E->setIsArrow(Record.readInt());
-  E->setIsFreeIvar(Record.readInt());
-}
-
-void ASTStmtReader::VisitObjCPropertyRefExpr(ObjCPropertyRefExpr *E) {
-  VisitExpr(E);
-  unsigned MethodRefFlags = Record.readInt();
-  bool Implicit = Record.readInt() != 0;
-  if (Implicit) {
-    auto *Getter = readDeclAs<ObjCMethodDecl>();
-    auto *Setter = readDeclAs<ObjCMethodDecl>();
-    E->setImplicitProperty(Getter, Setter, MethodRefFlags);
-  } else {
-    E->setExplicitProperty(readDeclAs<ObjCPropertyDecl>(), MethodRefFlags);
-  }
-  E->setLocation(readSourceLocation());
-  E->setReceiverLocation(readSourceLocation());
-  switch (Record.readInt()) {
-  case 0:
-    E->setBase(Record.readSubExpr());
-    break;
-  case 1:
-    E->setSuperReceiver(Record.readType());
-    break;
-  case 2:
-    E->setClassReceiver(readDeclAs<ObjCInterfaceDecl>());
-    break;
-  }
-}
-
-void ASTStmtReader::VisitObjCSubscriptRefExpr(ObjCSubscriptRefExpr *E) {
-  VisitExpr(E);
-  E->setRBracket(readSourceLocation());
-  E->setBaseExpr(Record.readSubExpr());
-  E->setKeyExpr(Record.readSubExpr());
-  E->GetAtIndexMethodDecl = readDeclAs<ObjCMethodDecl>();
-  E->SetAtIndexMethodDecl = readDeclAs<ObjCMethodDecl>();
-}
-
-void ASTStmtReader::VisitObjCMessageExpr(ObjCMessageExpr *E) {
-  VisitExpr(E);
-  assert(Record.peekInt() == E->getNumArgs());
-  Record.skipInts(1);
-  unsigned NumStoredSelLocs = Record.readInt();
-  E->SelLocsKind = Record.readInt();
-  E->setDelegateInitCall(Record.readInt());
-  E->IsImplicit = Record.readInt();
-  auto Kind = static_cast<ObjCMessageExpr::ReceiverKind>(Record.readInt());
-  switch (Kind) {
-  case ObjCMessageExpr::Instance:
-    E->setInstanceReceiver(Record.readSubExpr());
-    break;
-
-  case ObjCMessageExpr::Class:
-    E->setClassReceiver(readTypeSourceInfo());
-    break;
-
-  case ObjCMessageExpr::SuperClass:
-  case ObjCMessageExpr::SuperInstance: {
-    QualType T = Record.readType();
-    SourceLocation SuperLoc = readSourceLocation();
-    E->setSuper(SuperLoc, T, Kind == ObjCMessageExpr::SuperInstance);
-    break;
-  }
-  }
-
-  assert(Kind == E->getReceiverKind());
-
-  if (Record.readInt())
-    E->setMethodDecl(readDeclAs<ObjCMethodDecl>());
-  else
-    E->setSelector(Record.readSelector());
-
-  E->LBracLoc = readSourceLocation();
-  E->RBracLoc = readSourceLocation();
-
-  for (unsigned I = 0, N = E->getNumArgs(); I != N; ++I)
-    E->setArg(I, Record.readSubExpr());
-
-  SourceLocation *Locs = E->getStoredSelLocs();
-  for (unsigned I = 0; I != NumStoredSelLocs; ++I)
-    Locs[I] = readSourceLocation();
-}
-
-void ASTStmtReader::VisitObjCForCollectionStmt(ObjCForCollectionStmt *S) {
-  VisitStmt(S);
-  S->setElement(Record.readSubStmt());
-  S->setCollection(Record.readSubExpr());
-  S->setBody(Record.readSubStmt());
-  S->setForLoc(readSourceLocation());
-  S->setRParenLoc(readSourceLocation());
-}
-
-void ASTStmtReader::VisitObjCAtCatchStmt(ObjCAtCatchStmt *S) {
-  VisitStmt(S);
-  S->setCatchBody(Record.readSubStmt());
-  S->setCatchParamDecl(readDeclAs<VarDecl>());
-  S->setAtCatchLoc(readSourceLocation());
-  S->setRParenLoc(readSourceLocation());
-}
-
-void ASTStmtReader::VisitObjCAtFinallyStmt(ObjCAtFinallyStmt *S) {
-  VisitStmt(S);
-  S->setFinallyBody(Record.readSubStmt());
-  S->setAtFinallyLoc(readSourceLocation());
-}
-
-void ASTStmtReader::VisitObjCAutoreleasePoolStmt(ObjCAutoreleasePoolStmt *S) {
-  VisitStmt(S); // FIXME: no test coverage.
-  S->setSubStmt(Record.readSubStmt());
-  S->setAtLoc(readSourceLocation());
-}
-
-void ASTStmtReader::VisitObjCAtTryStmt(ObjCAtTryStmt *S) {
-  VisitStmt(S);
-  assert(Record.peekInt() == S->getNumCatchStmts());
-  Record.skipInts(1);
-  bool HasFinally = Record.readInt();
-  S->setTryBody(Record.readSubStmt());
-  for (unsigned I = 0, N = S->getNumCatchStmts(); I != N; ++I)
-    S->setCatchStmt(I, cast_or_null<ObjCAtCatchStmt>(Record.readSubStmt()));
-
-  if (HasFinally)
-    S->setFinallyStmt(Record.readSubStmt());
-  S->setAtTryLoc(readSourceLocation());
-}
-
-void ASTStmtReader::VisitObjCAtSynchronizedStmt(ObjCAtSynchronizedStmt *S) {
-  VisitStmt(S); // FIXME: no test coverage.
-  S->setSynchExpr(Record.readSubStmt());
-  S->setSynchBody(Record.readSubStmt());
-  S->setAtSynchronizedLoc(readSourceLocation());
-}
-
-void ASTStmtReader::VisitObjCAtThrowStmt(ObjCAtThrowStmt *S) {
-  VisitStmt(S); // FIXME: no test coverage.
-  S->setThrowExpr(Record.readSubStmt());
-  S->setThrowLoc(readSourceLocation());
-}
-
-void ASTStmtReader::VisitObjCBoolLiteralExpr(ObjCBoolLiteralExpr *E) {
-  VisitExpr(E);
-  E->setValue(Record.readInt());
-  E->setLocation(readSourceLocation());
-}
-
-void ASTStmtReader::VisitObjCAvailabilityCheckExpr(ObjCAvailabilityCheckExpr *E) {
+void ASTStmtReader::VisitAvailabilityCheckExpr(AvailabilityCheckExpr *E) {
   VisitExpr(E);
   SourceRange R = Record.readSourceRange();
-  E->AtLoc = R.getBegin();
+  E->BeginLoc = R.getBegin();
   E->RParen = R.getEnd();
   E->VersionToCheck = Record.readVersionTuple();
 }
@@ -2819,106 +2563,8 @@ Stmt *ASTReader::ReadStmtFromStream(ModuleFile &F) {
           /*NumAssocs=*/Record[ASTStmtReader::NumExprFields]);
       break;
 
-    case EXPR_OBJC_STRING_LITERAL:
-      S = new (Context) ObjCStringLiteral(Empty);
-      break;
-
-    case EXPR_OBJC_BOXED_EXPRESSION:
-      S = new (Context) ObjCBoxedExpr(Empty);
-      break;
-
-    case EXPR_OBJC_ARRAY_LITERAL:
-      S = ObjCArrayLiteral::CreateEmpty(
-          Context, Record[ASTStmtReader::NumObjCObjectLiteralFields]);
-      break;
-
-    case EXPR_OBJC_DICTIONARY_LITERAL:
-      S = ObjCDictionaryLiteral::CreateEmpty(
-          Context, Record[ASTStmtReader::NumObjCObjectLiteralFields],
-          Record[ASTStmtReader::NumObjCObjectLiteralFields + 1]);
-      break;
-
-    case EXPR_OBJC_ENCODE:
-      S = new (Context) ObjCEncodeExpr(Empty);
-      break;
-
-    case EXPR_OBJC_SELECTOR_EXPR:
-      S = new (Context) ObjCSelectorExpr(Empty);
-      break;
-
-    case EXPR_OBJC_PROTOCOL_EXPR:
-      S = new (Context) ObjCProtocolExpr(Empty);
-      break;
-
-    case EXPR_OBJC_IVAR_REF_EXPR:
-      S = new (Context) ObjCIvarRefExpr(Empty);
-      break;
-
-    case EXPR_OBJC_PROPERTY_REF_EXPR:
-      S = new (Context) ObjCPropertyRefExpr(Empty);
-      break;
-
-    case EXPR_OBJC_SUBSCRIPT_REF_EXPR:
-      S = new (Context) ObjCSubscriptRefExpr(Empty);
-      break;
-
-    case EXPR_OBJC_KVC_REF_EXPR:
-      llvm_unreachable("mismatching AST file");
-
-    case EXPR_OBJC_MESSAGE_EXPR:
-      S = ObjCMessageExpr::CreateEmpty(Context,
-                                     Record[ASTStmtReader::NumExprFields],
-                                     Record[ASTStmtReader::NumExprFields + 1]);
-      break;
-
-    case EXPR_OBJC_ISA:
-      S = new (Context) ObjCIsaExpr(Empty);
-      break;
-
-    case EXPR_OBJC_INDIRECT_COPY_RESTORE:
-      S = new (Context) ObjCIndirectCopyRestoreExpr(Empty);
-      break;
-
-    case EXPR_OBJC_BRIDGED_CAST:
-      S = new (Context) ObjCBridgedCastExpr(Empty);
-      break;
-
-    case STMT_OBJC_FOR_COLLECTION:
-      S = new (Context) ObjCForCollectionStmt(Empty);
-      break;
-
-    case STMT_OBJC_CATCH:
-      S = new (Context) ObjCAtCatchStmt(Empty);
-      break;
-
-    case STMT_OBJC_FINALLY:
-      S = new (Context) ObjCAtFinallyStmt(Empty);
-      break;
-
-    case STMT_OBJC_AT_TRY:
-      S = ObjCAtTryStmt::CreateEmpty(Context,
-                                     Record[ASTStmtReader::NumStmtFields],
-                                     Record[ASTStmtReader::NumStmtFields + 1]);
-      break;
-
-    case STMT_OBJC_AT_SYNCHRONIZED:
-      S = new (Context) ObjCAtSynchronizedStmt(Empty);
-      break;
-
-    case STMT_OBJC_AT_THROW:
-      S = new (Context) ObjCAtThrowStmt(Empty);
-      break;
-
-    case STMT_OBJC_AUTORELEASE_POOL:
-      S = new (Context) ObjCAutoreleasePoolStmt(Empty);
-      break;
-
-    case EXPR_OBJC_BOOL_LITERAL:
-      S = new (Context) ObjCBoolLiteralExpr(Empty);
-      break;
-
-    case EXPR_OBJC_AVAILABILITY_CHECK:
-      S = new (Context) ObjCAvailabilityCheckExpr(Empty);
+    case EXPR_AVAILABILITY_CHECK:
+      S = new (Context) AvailabilityCheckExpr(Empty);
       break;
 
     case STMT_SEH_LEAVE:

@@ -17,7 +17,6 @@
 #include "clang/AST/Expr.h"
 #include "clang/AST/OperationKinds.h"
 #include "clang/AST/Stmt.h"
-#include "clang/AST/StmtObjC.h"
 #include "clang/AST/StmtVisitor.h"
 #include "clang/AST/Type.h"
 #include "clang/Analysis/AnalysisDeclContext.h"
@@ -403,7 +402,7 @@ void ClassifyRefs::VisitUnaryOperator(const UnaryOperator *UO) {
 }
 
 static bool isPointerToConst(const QualType &QT) {
-  return QT->isAnyPointerType() && QT->getPointeeType().isConstQualified();
+  return QT->isPointerType() && QT->getPointeeType().isConstQualified();
 }
 
 static bool hasTrivialBody(const CallExpr *CE) {
@@ -487,7 +486,6 @@ public:
   void VisitDeclRefExpr(const DeclRefExpr *dr);
   void VisitDeclStmt(const DeclStmt *ds);
   void VisitGCCAsmStmt(const GCCAsmStmt *as);
-  void VisitObjCForCollectionStmt(const ObjCForCollectionStmt *FS);
 
   bool isTrackedVar(const VarDecl *vd) {
     return ::isTrackedVar(vd, cast<DeclContext>(ac.getDecl()));
@@ -670,16 +668,6 @@ void TransferFunctions::reportConstPtrUse(const Expr *ex, const VarDecl *vd) {
     auto use = getUninitUse(ex, vd, v);
     use.setConstPtrUse();
     handler.handleUseOfUninitVariable(vd, use);
-  }
-}
-
-void TransferFunctions::VisitObjCForCollectionStmt(
-    const ObjCForCollectionStmt *FS) {
-  // This represents an initialization of the 'element' value.
-  if (const auto *DS = dyn_cast<DeclStmt>(FS->getElement())) {
-    const auto *VD = cast<VarDecl>(DS->getSingleDecl());
-    if (isTrackedVar(VD))
-      vals[VD] = Initialized;
   }
 }
 

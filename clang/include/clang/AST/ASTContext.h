@@ -108,18 +108,6 @@ class MangleNumberingContext;
 class MemberSpecializationInfo;
 struct MSGuidDeclParts;
 class NestedNameSpecifier;
-class ObjCCategoryDecl;
-class ObjCCategoryImplDecl;
-class ObjCContainerDecl;
-class ObjCImplDecl;
-class ObjCImplementationDecl;
-class ObjCInterfaceDecl;
-class ObjCIvarDecl;
-class ObjCMethodDecl;
-class ObjCPropertyDecl;
-class ObjCPropertyImplDecl;
-class ObjCProtocolDecl;
-class ObjCTypeParamDecl;
 struct ParsedTargetAttr;
 class Preprocessor;
 class ProfileList;
@@ -275,7 +263,6 @@ class ASTContext : public RefCountedBase<ASTContext> {
       DependentPackIndexingTypes;
 
   mutable llvm::UniquingSet<TemplateTypeParmType> TemplateTypeParmTypes;
-  mutable llvm::UniquingSet<ObjCTypeParamType> ObjCTypeParamTypes;
   mutable llvm::UniquingSet<SubstTemplateTypeParmType>
       SubstTemplateTypeParmTypes;
   mutable llvm::FoldingSet<SubstTemplateTypeParmPackType>
@@ -292,8 +279,6 @@ class ASTContext : public RefCountedBase<ASTContext> {
   mutable llvm::FoldingSet<FoldingSetPlaceholder<TypedefType>> TypedefTypes;
   mutable llvm::FoldingSet<DependentNameType> DependentNameTypes;
   mutable llvm::UniquingSet<PackExpansionType> PackExpansionTypes;
-  mutable llvm::FoldingSet<ObjCObjectTypeImpl> ObjCObjectTypes;
-  mutable llvm::UniquingSet<ObjCObjectPointerType> ObjCObjectPointerTypes;
   mutable llvm::UniquingSet<UnaryTransformType> UnaryTransformTypes;
   // An AutoType can have a dependency on another AutoType via its template
   // arguments. Since both dependent and dependency are on the same set,
@@ -346,8 +331,6 @@ class ASTContext : public RefCountedBase<ASTContext> {
   /// This is lazily created.  This is intentionally not serialized.
   mutable llvm::DenseMap<const RecordDecl*, const ASTRecordLayout*>
     ASTRecordLayouts;
-  mutable llvm::DenseMap<const ObjCInterfaceDecl *, const ASTRecordLayout *>
-      ObjCLayouts;
 
   /// A cache from types to size and alignment information.
   using TypeInfoMap = llvm::DenseMap<const Type *, struct TypeInfo>;
@@ -361,13 +344,6 @@ class ASTContext : public RefCountedBase<ASTContext> {
 
   /// A cache mapping from CXXRecordDecls to key functions.
   llvm::DenseMap<const CXXRecordDecl*, LazyDeclPtr> KeyFunctions;
-
-  /// Mapping from ObjCContainers to their ObjCImplementations.
-  llvm::DenseMap<ObjCContainerDecl*, ObjCImplDecl*> ObjCImpls;
-
-  /// Mapping from ObjCMethod to its duplicate declaration in the same
-  /// interface.
-  llvm::DenseMap<const ObjCMethodDecl*,const ObjCMethodDecl*> ObjCMethodRedecls;
 
   /// Mapping from __block VarDecls to BlockVarCopyInit.
   llvm::DenseMap<const VarDecl *, BlockVarCopyInit> BlockVarCopyInits;
@@ -451,49 +427,14 @@ class ASTContext : public RefCountedBase<ASTContext> {
   /// The typedef for the predefined \c __builtin_ms_va_list type.
   mutable TypedefDecl *BuiltinMSVaListDecl = nullptr;
 
-  /// The typedef for the predefined \c id type.
-  mutable TypedefDecl *ObjCIdDecl = nullptr;
-
-  /// The typedef for the predefined \c SEL type.
-  mutable TypedefDecl *ObjCSelDecl = nullptr;
-
-  /// The typedef for the predefined \c Class type.
-  mutable TypedefDecl *ObjCClassDecl = nullptr;
-
-  /// The typedef for the predefined \c Protocol class in Objective-C.
-  mutable ObjCInterfaceDecl *ObjCProtocolClassDecl = nullptr;
-
-  /// The typedef for the predefined 'BOOL' type.
-  mutable TypedefDecl *BOOLDecl = nullptr;
-
-  // Typedefs which may be provided defining the structure of Objective-C
-  // pseudo-builtins
-  QualType ObjCIdRedefinitionType;
-  QualType ObjCClassRedefinitionType;
-  QualType ObjCSelRedefinitionType;
-
   /// The identifier 'bool'.
   mutable IdentifierInfo *BoolName = nullptr;
-
-  /// The identifier 'NSObject'.
-  mutable IdentifierInfo *NSObjectName = nullptr;
-
-  /// The identifier 'NSCopying'.
-  IdentifierInfo *NSCopyingName = nullptr;
 
 #define BuiltinTemplate(BTName) mutable IdentifierInfo *Name##BTName = nullptr;
 #include "clang/Basic/BuiltinTemplates.inc"
 
-  QualType ObjCConstantStringType;
   mutable RecordDecl *CFConstantStringTagDecl = nullptr;
   mutable TypedefDecl *CFConstantStringTypeDecl = nullptr;
-
-  mutable QualType ObjCSuperType;
-
-  QualType ObjCNSStringType;
-
-  /// The typedef declaration for the Objective-C "instancetype" type.
-  TypedefDecl *ObjCInstanceTypeDecl = nullptr;
 
   /// The type for the C FILE type.
   TypeDecl *FILEDecl = nullptr;
@@ -536,11 +477,6 @@ class ASTContext : public RefCountedBase<ASTContext> {
   static constexpr unsigned ConstantArrayTypesLog2InitSize = 8;
   static constexpr unsigned GeneralTypesLog2InitSize = 9;
   static constexpr unsigned FunctionProtoTypesLog2InitSize = 12;
-
-  /// A mapping from an ObjC class to its subclasses.
-  llvm::DenseMap<const ObjCInterfaceDecl *,
-                 SmallVector<const ObjCInterfaceDecl *, 4>>
-      ObjCSubClasses;
 
   // A mapping from Scalable Vector Type keys to their corresponding QualType.
   mutable llvm::DenseMap<llvm::ScalableVecTyKey, QualType> ScalableVecTyMap;
@@ -781,7 +717,6 @@ private:
 
 public:
   IdentifierTable &Idents;
-  SelectorTable &Selectors;
   Builtin::Context &BuiltinInfo;
   const TranslationUnitKind TUKind;
   mutable DeclarationNameTable DeclarationNames;
@@ -1117,8 +1052,6 @@ public:
       UnknownAnyTy;
   CanQualType BuiltinFnTy;
   CanQualType PseudoObjectTy, ARCUnbridgedCastTy;
-  CanQualType ObjCBuiltinIdTy, ObjCBuiltinClassTy, ObjCBuiltinSelTy;
-  CanQualType ObjCBuiltinBoolTy;
   CanQualType IncompleteMatrixIdxTy;
 #define SVE_TYPE(Name, Id, SingletonId) \
   CanQualType SingletonId;
@@ -1145,8 +1078,7 @@ public:
   llvm::DenseMap<const CXXMethodDecl *, CXXCastPath> LambdaCastPaths;
 
   ASTContext(LangOptions &LOpts, SourceManager &SM, IdentifierTable &idents,
-             SelectorTable &sels, Builtin::Context &builtins,
-             TranslationUnitKind TUKind);
+             Builtin::Context &builtins, TranslationUnitKind TUKind);
   ASTContext(const ASTContext &) = delete;
   ASTContext &operator=(const ASTContext &) = delete;
   ~ASTContext();
@@ -1235,14 +1167,6 @@ public:
 
   /// Return the "other" type-specific discriminator for the given type.
   uint16_t getPointerAuthTypeDiscriminator(QualType T);
-
-  /// Apply Objective-C protocol qualifiers to the given type.
-  /// \param allowOnPointerType specifies if we can apply protocol
-  /// qualifiers on ObjCObjectPointerType. It can be set to true when
-  /// constructing the canonical type of a Objective-C type parameter.
-  QualType applyObjCProtocolQualifiers(QualType type,
-      ArrayRef<ObjCProtocolDecl *> protocols, bool &hasError,
-      bool allowOnPointerType = false) const;
 
   /// Return the uniqued reference to the type for an Objective-C
   /// gc-qualified type.
@@ -1734,35 +1658,6 @@ public:
   QualType getPackExpansionType(QualType Pattern, UnsignedOrNone NumExpansions,
                                 bool ExpectPackInType = true) const;
 
-  QualType getObjCInterfaceType(const ObjCInterfaceDecl *Decl,
-                                ObjCInterfaceDecl *PrevDecl = nullptr) const;
-
-  /// Legacy interface: cannot provide type arguments or __kindof.
-  QualType getObjCObjectType(QualType Base,
-                             ObjCProtocolDecl * const *Protocols,
-                             unsigned NumProtocols) const;
-
-  QualType getObjCObjectType(QualType Base,
-                             ArrayRef<QualType> typeArgs,
-                             ArrayRef<ObjCProtocolDecl *> protocols,
-                             bool isKindOf) const;
-
-  QualType getObjCTypeParamType(const ObjCTypeParamDecl *Decl,
-                                ArrayRef<ObjCProtocolDecl *> protocols) const;
-  void adjustObjCTypeParamBoundType(const ObjCTypeParamDecl *Orig,
-                                    ObjCTypeParamDecl *New) const;
-
-  bool ObjCObjectAdoptsQTypeProtocols(QualType QT, ObjCInterfaceDecl *Decl);
-
-  /// QIdProtocolsAdoptObjCObjectProtocols - Checks that protocols in
-  /// QT's qualified-id protocol list adopt all protocols in IDecl's list
-  /// of protocols.
-  bool QIdProtocolsAdoptObjCObjectProtocols(QualType QT,
-                                            ObjCInterfaceDecl *IDecl);
-
-  /// Return a ObjCObjectPointerType type for the given ObjCObjectType.
-  QualType getObjCObjectPointerType(QualType OIT) const;
-
   /// C23 feature and GCC extension.
   QualType getTypeOfExprType(Expr *E, TypeOfKind Kind) const;
   QualType getTypeOfType(QualType QT, TypeOfKind Kind) const;
@@ -1870,10 +1765,6 @@ public:
   /// Return the C structure type used to represent constant CFStrings.
   QualType getCFConstantStringType() const;
 
-  /// Returns the C struct type for objc_super
-  QualType getObjCSuperType() const;
-  void setObjCSuperType(QualType ST) { ObjCSuperType = ST; }
-
   /// Get the structure type used to representation CFStrings, or NULL
   /// if it hasn't yet been built.
   QualType getRawCFConstantStringType() const {
@@ -1886,77 +1777,6 @@ public:
   void setCFConstantStringType(QualType T);
   TypedefDecl *getCFConstantStringDecl() const;
   RecordDecl *getCFConstantStringTagDecl() const;
-
-  // This setter/getter represents the ObjC type for an NSConstantString.
-  void setObjCConstantStringInterface(ObjCInterfaceDecl *Decl);
-  QualType getObjCConstantStringInterface() const {
-    return ObjCConstantStringType;
-  }
-
-  QualType getObjCNSStringType() const {
-    return ObjCNSStringType;
-  }
-
-  void setObjCNSStringType(QualType T) {
-    ObjCNSStringType = T;
-  }
-
-  /// Retrieve the type that \c id has been defined to, which may be
-  /// different from the built-in \c id if \c id has been typedef'd.
-  QualType getObjCIdRedefinitionType() const {
-    if (ObjCIdRedefinitionType.isNull())
-      return getObjCIdType();
-    return ObjCIdRedefinitionType;
-  }
-
-  /// Set the user-written type that redefines \c id.
-  void setObjCIdRedefinitionType(QualType RedefType) {
-    ObjCIdRedefinitionType = RedefType;
-  }
-
-  /// Retrieve the type that \c Class has been defined to, which may be
-  /// different from the built-in \c Class if \c Class has been typedef'd.
-  QualType getObjCClassRedefinitionType() const {
-    if (ObjCClassRedefinitionType.isNull())
-      return getObjCClassType();
-    return ObjCClassRedefinitionType;
-  }
-
-  /// Set the user-written type that redefines 'SEL'.
-  void setObjCClassRedefinitionType(QualType RedefType) {
-    ObjCClassRedefinitionType = RedefType;
-  }
-
-  /// Retrieve the type that 'SEL' has been defined to, which may be
-  /// different from the built-in 'SEL' if 'SEL' has been typedef'd.
-  QualType getObjCSelRedefinitionType() const {
-    if (ObjCSelRedefinitionType.isNull())
-      return getObjCSelType();
-    return ObjCSelRedefinitionType;
-  }
-
-  /// Set the user-written type that redefines 'SEL'.
-  void setObjCSelRedefinitionType(QualType RedefType) {
-    ObjCSelRedefinitionType = RedefType;
-  }
-
-  /// Retrieve the identifier 'NSObject'.
-  IdentifierInfo *getNSObjectName() const {
-    if (!NSObjectName) {
-      NSObjectName = &Idents.get("NSObject");
-    }
-
-    return NSObjectName;
-  }
-
-  /// Retrieve the identifier 'NSCopying'.
-  IdentifierInfo *getNSCopyingName() {
-    if (!NSCopyingName) {
-      NSCopyingName = &Idents.get("NSCopying");
-    }
-
-    return NSCopyingName;
-  }
 
   CanQualType getNSUIntegerType() const;
 
@@ -1976,17 +1796,6 @@ public:
     return Name##BTName;                                                       \
   }
 #include "clang/Basic/BuiltinTemplates.inc"
-
-  /// Retrieve the Objective-C "instancetype" type.
-  QualType getObjCInstanceType() {
-    return getTypedefType(ElaboratedTypeKeyword::None,
-                          /*Qualifier=*/std::nullopt,
-                          getObjCInstanceTypeDecl());
-  }
-
-  /// Retrieve the typedef declaration corresponding to the Objective-C
-  /// "instancetype" type.
-  TypedefDecl *getObjCInstanceTypeDecl();
 
   /// Set the type for the C FILE type.
   void setFILEDecl(TypeDecl *FILEDecl) { this->FILEDecl = FILEDecl; }
@@ -2051,113 +1860,14 @@ public:
                               const FieldDecl *Field=nullptr,
                               QualType *NotEncodedT=nullptr) const;
 
-  /// Emit the Objective-C property type encoding for the given
-  /// type \p T into \p S.
-  void getObjCEncodingForPropertyType(QualType T, std::string &S) const;
-
   void getLegacyIntegralTypeEncoding(QualType &t) const;
-
-  /// Put the string version of the type qualifiers \p QT into \p S.
-  void getObjCEncodingForTypeQualifier(Decl::ObjCDeclQualifier QT,
-                                       std::string &S) const;
-
-  /// Emit the encoded type for the function \p Decl into \p S.
-  ///
-  /// This is in the same format as Objective-C method encodings.
-  ///
-  /// \returns true if an error occurred (e.g., because one of the parameter
-  /// types is incomplete), false otherwise.
-  std::string getObjCEncodingForFunctionDecl(const FunctionDecl *Decl) const;
-
-  /// Emit the encoded type for the method declaration \p Decl into
-  /// \p S.
-  std::string getObjCEncodingForMethodDecl(const ObjCMethodDecl *Decl,
-                                           bool Extended = false) const;
 
   /// Return the encoded type for this block declaration.
   std::string getObjCEncodingForBlock(const BlockExpr *blockExpr) const;
 
-  /// getObjCEncodingForPropertyDecl - Return the encoded type for
-  /// this method declaration. If non-NULL, Container must be either
-  /// an ObjCCategoryImplDecl or ObjCImplementationDecl; it should
-  /// only be NULL when getting encodings for protocol properties.
-  std::string getObjCEncodingForPropertyDecl(const ObjCPropertyDecl *PD,
-                                             const Decl *Container) const;
-
-  bool ProtocolCompatibleWithProtocol(ObjCProtocolDecl *lProto,
-                                      ObjCProtocolDecl *rProto) const;
-
-  ObjCPropertyImplDecl *getObjCPropertyImplDeclForPropertyDecl(
-                                                  const ObjCPropertyDecl *PD,
-                                                  const Decl *Container) const;
-
   /// Return the size of type \p T for Objective-C encoding purpose,
   /// in characters.
   CharUnits getObjCEncodingTypeSize(QualType T) const;
-
-  /// Retrieve the typedef corresponding to the predefined \c id type
-  /// in Objective-C.
-  TypedefDecl *getObjCIdDecl() const;
-
-  /// Represents the Objective-CC \c id type.
-  ///
-  /// This is set up lazily, by Sema.  \c id is always a (typedef for a)
-  /// pointer type, a pointer to a struct.
-  QualType getObjCIdType() const {
-    return getTypedefType(ElaboratedTypeKeyword::None,
-                          /*Qualifier=*/std::nullopt, getObjCIdDecl());
-  }
-
-  /// Retrieve the typedef corresponding to the predefined 'SEL' type
-  /// in Objective-C.
-  TypedefDecl *getObjCSelDecl() const;
-
-  /// Retrieve the type that corresponds to the predefined Objective-C
-  /// 'SEL' type.
-  QualType getObjCSelType() const {
-    return getTypedefType(ElaboratedTypeKeyword::None,
-                          /*Qualifier=*/std::nullopt, getObjCSelDecl());
-  }
-
-  PointerAuthQualifier getObjCMemberSelTypePtrAuth();
-
-  /// Retrieve the typedef declaration corresponding to the predefined
-  /// Objective-C 'Class' type.
-  TypedefDecl *getObjCClassDecl() const;
-
-  /// Represents the Objective-C \c Class type.
-  ///
-  /// This is set up lazily, by Sema.  \c Class is always a (typedef for a)
-  /// pointer type, a pointer to a struct.
-  QualType getObjCClassType() const {
-    return getTypedefType(ElaboratedTypeKeyword::None,
-                          /*Qualifier=*/std::nullopt, getObjCClassDecl());
-  }
-
-  /// Retrieve the Objective-C class declaration corresponding to
-  /// the predefined \c Protocol class.
-  ObjCInterfaceDecl *getObjCProtocolDecl() const;
-
-  /// Retrieve declaration of 'BOOL' typedef
-  TypedefDecl *getBOOLDecl() const {
-    return BOOLDecl;
-  }
-
-  /// Save declaration of 'BOOL' typedef
-  void setBOOLDecl(TypedefDecl *TD) {
-    BOOLDecl = TD;
-  }
-
-  /// type of 'BOOL' type.
-  QualType getBOOLType() const {
-    return getTypedefType(ElaboratedTypeKeyword::None,
-                          /*Qualifier=*/std::nullopt, getBOOLDecl());
-  }
-
-  /// Retrieve the type of the Objective-C \c Protocol class.
-  QualType getObjCProtoType() const {
-    return getObjCInterfaceType(getObjCProtocolDecl());
-  }
 
   /// Retrieve the C type declaration corresponding to the predefined
   /// \c __builtin_va_list type.
@@ -2243,17 +1953,6 @@ public:
     Qualifiers qs;
     qs.addObjCLifetime(lifetime);
     return getQualifiedType(type, qs);
-  }
-
-  /// getUnqualifiedObjCPointerType - Returns version of
-  /// Objective-C pointer type with lifetime qualifier removed.
-  QualType getUnqualifiedObjCPointerType(QualType type) const {
-    if (!type.getTypePtr()->isObjCObjectPointerType() ||
-        !type.getQualifiers().hasObjCLifetime())
-      return type;
-    Qualifiers Qs = type.getQualifiers();
-    Qs.removeObjCLifetime();
-    return getQualifiedType(type.getUnqualifiedType(), Qs);
   }
 
   /// \brief Return a type with the given __ptrauth qualifier.
@@ -2540,11 +2239,6 @@ public:
   /// \pre hasLayout(D)
   const ASTRecordLayout &getASTRecordLayout(const RecordDecl *D) const;
 
-  /// Get or compute information about the layout of the specified
-  /// Objective-C interface.
-  const ASTRecordLayout &getASTObjCInterfaceLayout(const ObjCInterfaceDecl *D)
-    const;
-
   /// Get our current best idea for the key function of the
   /// given record decl, or nullptr if there isn't one.
   ///
@@ -2581,10 +2275,6 @@ public:
   /// Get the offset of a FieldDecl or IndirectFieldDecl, in bits.
   uint64_t getFieldOffset(const ValueDecl *FD) const;
 
-  /// Get the offset of an ObjCIvarDecl in bits.
-  uint64_t lookupFieldBitOffset(const ObjCInterfaceDecl *OID,
-                                const ObjCIvarDecl *Ivar) const;
-
   /// Find the 'this' offset for the member path in a pointer-to-member
   /// APValue.
   CharUnits getMemberPointerPathAdjustment(const APValue &MP) const;
@@ -2595,13 +2285,6 @@ public:
 
   /// If \p T is null pointer, assume the target in ASTContext.
   MangleContext *createMangleContext(const TargetInfo *T = nullptr);
-
-  void DeepCollectObjCIvars(const ObjCInterfaceDecl *OI, bool leafClass,
-                            SmallVectorImpl<const ObjCIvarDecl*> &Ivars) const;
-
-  unsigned CountNonClassIvars(const ObjCInterfaceDecl *OI) const;
-  void CollectInheritedProtocols(const Decl *CDecl,
-                          llvm::SmallPtrSet<ObjCProtocolDecl*, 8> &Protocols);
 
   /// Return true if the specified type has unique object representations
   /// according to (C++17 [meta.unary.prop]p9)
@@ -2700,9 +2383,6 @@ public:
     }
     return true;
   }
-
-  bool ObjCMethodsAreEqual(const ObjCMethodDecl *MethodDecl,
-                           const ObjCMethodDecl *MethodImp);
 
   bool UnwrapSimilarTypes(QualType &T1, QualType &T2,
                           bool AllowPiMismatch = true) const;
@@ -2948,35 +2628,7 @@ public:
   bool typesAreCompatible(QualType T1, QualType T2,
                           bool CompareUnqualified = false); // C99 6.2.7p1
 
-  bool propertyTypesAreCompatible(QualType, QualType);
   bool typesAreBlockPointerCompatible(QualType, QualType);
-
-  bool isObjCIdType(QualType T) const { return T == getObjCIdType(); }
-
-  bool isObjCClassType(QualType T) const { return T == getObjCClassType(); }
-
-  bool isObjCSelType(QualType T) const { return T == getObjCSelType(); }
-
-  bool ObjCQualifiedIdTypesAreCompatible(const ObjCObjectPointerType *LHS,
-                                         const ObjCObjectPointerType *RHS,
-                                         bool ForCompare);
-
-  bool ObjCQualifiedClassTypesAreCompatible(const ObjCObjectPointerType *LHS,
-                                            const ObjCObjectPointerType *RHS);
-
-  // Check the safety of assignment from LHS to RHS
-  bool canAssignObjCInterfaces(const ObjCObjectPointerType *LHSOPT,
-                               const ObjCObjectPointerType *RHSOPT);
-  bool canAssignObjCInterfaces(const ObjCObjectType *LHS,
-                               const ObjCObjectType *RHS);
-  bool canAssignObjCInterfacesInBlockPointer(
-                                          const ObjCObjectPointerType *LHSOPT,
-                                          const ObjCObjectPointerType *RHSOPT,
-                                          bool BlockReturnType);
-  bool areComparableObjCPointerTypes(QualType LHS, QualType RHS);
-  QualType areCommonBaseCompatible(const ObjCObjectPointerType *LHSOPT,
-                                   const ObjCObjectPointerType *RHSOPT);
-  bool canBindObjCObjectType(QualType To, QualType From);
 
   // Functions for calculating composite types
   QualType mergeTypes(QualType, QualType, bool OfBlockPointer = false,
@@ -3019,13 +2671,6 @@ public:
       const FunctionProtoType *SecondFnType,
       bool &CanUseFirst, bool &CanUseSecond,
       SmallVectorImpl<FunctionProtoType::ExtParameterInfo> &NewParamInfos);
-
-  void ResetObjCLayout(const ObjCInterfaceDecl *D);
-
-  void addObjCSubClass(const ObjCInterfaceDecl *D,
-                       const ObjCInterfaceDecl *SubClass) {
-    ObjCSubClasses[D].push_back(SubClass);
-  }
 
   //===--------------------------------------------------------------------===//
   //                    Integer Predicates
@@ -3083,40 +2728,6 @@ public:
   }
 
   bool isSentinelNullExpr(const Expr *E);
-
-  /// Get the implementation of the ObjCInterfaceDecl \p D, or nullptr if
-  /// none exists.
-  ObjCImplementationDecl *getObjCImplementation(ObjCInterfaceDecl *D);
-
-  /// Get the implementation of the ObjCCategoryDecl \p D, or nullptr if
-  /// none exists.
-  ObjCCategoryImplDecl *getObjCImplementation(ObjCCategoryDecl *D);
-
-  /// Return true if there is at least one \@implementation in the TU.
-  bool AnyObjCImplementation() {
-    return !ObjCImpls.empty();
-  }
-
-  /// Set the implementation of ObjCInterfaceDecl.
-  void setObjCImplementation(ObjCInterfaceDecl *IFaceD,
-                             ObjCImplementationDecl *ImplD);
-
-  /// Set the implementation of ObjCCategoryDecl.
-  void setObjCImplementation(ObjCCategoryDecl *CatD,
-                             ObjCCategoryImplDecl *ImplD);
-
-  /// Get the duplicate declaration of a ObjCMethod in the same
-  /// interface, or null if none exists.
-  const ObjCMethodDecl *
-  getObjCMethodRedeclaration(const ObjCMethodDecl *MD) const;
-
-  void setObjCMethodRedeclaration(const ObjCMethodDecl *MD,
-                                  const ObjCMethodDecl *Redecl);
-
-  /// Returns the Objective-C interface that \p ND belongs to if it is
-  /// an Objective-C method/property/ivar etc. that is part of an interface,
-  /// otherwise returns null.
-  const ObjCInterfaceDecl *getObjContainingInterface(const NamedDecl *ND) const;
 
   /// Set the copy initialization expression of a block var decl. \p CanThrow
   /// indicates whether the copy expression can throw or not.
@@ -3383,12 +2994,11 @@ OPT_LIST(V)
                                        bool includeVBases = true,
                                        QualType *NotEncodedT=nullptr) const;
 
-public:
-  // Adds the encoding of a method parameter or return type.
-  void getObjCEncodingForMethodParameter(Decl::ObjCDeclQualifier QT,
-                                         QualType T, std::string& S,
-                                         bool Extended) const;
+  // Adds the extended encoding of a block parameter or return type.
+  void getObjCEncodingForExtendedBlockSigType(QualType T,
+                                              std::string &S) const;
 
+public:
   /// Returns true if this is an inline-initialized static data member
   /// which is treated as a definition for MSVC compatibility.
   bool isMSStaticDataMemberInlineDefinition(const VarDecl *VD) const;
@@ -3418,8 +3028,6 @@ public:
 private:
   friend class DeclarationNameTable;
   friend class DeclContext;
-
-  const ASTRecordLayout &getObjCLayout(const ObjCInterfaceDecl *D) const;
 
   /// A set of deallocations that should be performed when the
   /// ASTContext is destroyed.
@@ -3500,18 +3108,6 @@ private:
 /// Insertion operator for diagnostics.
 const StreamingDiagnostic &operator<<(const StreamingDiagnostic &DB,
                                       const ASTContext::SectionInfo &Section);
-
-/// Utility function for constructing a nullary selector.
-inline Selector GetNullarySelector(StringRef name, ASTContext &Ctx) {
-  const IdentifierInfo *II = &Ctx.Idents.get(name);
-  return Ctx.Selectors.getSelector(0, &II);
-}
-
-/// Utility function for constructing an unary selector.
-inline Selector GetUnarySelector(StringRef name, ASTContext &Ctx) {
-  const IdentifierInfo *II = &Ctx.Idents.get(name);
-  return Ctx.Selectors.getSelector(1, &II);
-}
 
 } // namespace clang
 

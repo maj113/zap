@@ -37,6 +37,7 @@
 #include "llvm/Support/AtomicOrdering.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/TrailingObjects.h"
+#include "llvm/Support/VersionTuple.h"
 #include <optional>
 
 namespace clang {
@@ -52,7 +53,6 @@ class Decl;
 class IdentifierInfo;
 class MaterializeTemporaryExpr;
 class NamedDecl;
-class ObjCPropertyRefExpr;
 class OpaqueValueExpr;
 class ParmVarDecl;
 class SemaProxy;
@@ -293,9 +293,7 @@ public:
     LV_IncompleteVoidType,
     LV_DuplicateVectorComponents,
     LV_InvalidExpression,
-    LV_InvalidMessageExpression,
     LV_MemberFunction,
-    LV_SubObjCPropertySetting,
     LV_ClassTemporary,
     LV_ArrayTemporary
   };
@@ -314,10 +312,7 @@ public:
     MLV_ConstQualifiedField,
     MLV_ConstAddrSpace,
     MLV_ArrayType,
-    MLV_NoSetterProperty,
     MLV_MemberFunction,
-    MLV_SubObjCPropertySetting,
-    MLV_InvalidMessageExpression,
     MLV_ClassTemporary,
     MLV_ArrayTemporary
   };
@@ -346,10 +341,8 @@ public:
       CL_AddressableVoid, // Void expression whose address can be taken in C.
       CL_DuplicateVectorComponents, // A vector shuffle with dupes.
       CL_MemberFunction, // An expression referring to a member function
-      CL_SubObjCPropertySetting,
       CL_ClassTemporary,    // A temporary of class type, or subobject thereof.
       CL_ArrayTemporary,    // A temporary of array type.
-      CL_ObjCMessageRValue, // ObjC message is an rvalue
       CL_PRValue            // A prvalue for any other reason, of any other type
     };
     /// The results of modification testing.
@@ -359,7 +352,6 @@ public:
       CM_RValue, // Not modifiable because it's an rvalue
       CM_Function, // Not modifiable because it's a function; C++ only
       CM_LValueCast, // Same as CM_RValue, but indicates GCC cast-as-lvalue ext
-      CM_NoSetterProperty,// Implicit assignment to ObjC property without setter
       CM_ConstQualified,
       CM_ConstQualifiedField,
       CM_ConstAddrSpace,
@@ -501,12 +493,6 @@ public:
     return const_cast<Expr*>(this)->getReferencedDeclOfCallee();
   }
 
-  /// If this expression is an l-value for an Objective C
-  /// property, find the underlying property reference expression.
-  const ObjCPropertyRefExpr *getObjCProperty() const;
-
-  /// Check if this expression is the ObjC 'self' implicit parameter.
-  bool isObjCSelfExpr() const;
 
   /// Returns whether this expression refers to a vector element.
   bool refersToVectorElement() const;
@@ -6124,7 +6110,6 @@ class GenericSelectionExpr final
     return (int)isTypePredicate();
   }
 
-
   /// The location of the "default" and of the right parenthesis.
   SourceLocation DefaultLoc, RParenLoc;
 
@@ -6981,6 +6966,55 @@ inline const StreamingDiagnostic &operator<<(const StreamingDiagnostic &DB,
 const Expr *findStructFieldAccess(const Expr *E,
                                   const Expr **OutArrayIndex = nullptr,
                                   QualType *OutArrayElementTy = nullptr);
+
+/// A runtime availability query.
+///
+/// \code
+///   __builtin_available(macos 10.10, ios 8, *);
+/// \endcode
+///
+/// Note that we only need to keep track of one \c VersionTuple here, which is
+/// the one that corresponds to the current deployment target. This is meant to
+/// be used in the condition of an \c if, but it is also usable as top level
+/// expressions.
+///
+class AvailabilityCheckExpr : public Expr {
+  friend class ASTStmtReader;
+
+  VersionTuple VersionToCheck;
+  SourceLocation BeginLoc, RParen;
+
+public:
+  AvailabilityCheckExpr(VersionTuple VersionToCheck, SourceLocation BeginLoc,
+                        SourceLocation RParen, QualType Ty)
+      : Expr(AvailabilityCheckExprClass, Ty, VK_PRValue, OK_Ordinary),
+        VersionToCheck(VersionToCheck), BeginLoc(BeginLoc), RParen(RParen) {
+    setDependence(ExprDependence::None);
+  }
+
+  explicit AvailabilityCheckExpr(EmptyShell Shell)
+      : Expr(AvailabilityCheckExprClass, Shell) {}
+
+  SourceLocation getBeginLoc() const { return BeginLoc; }
+  SourceLocation getEndLoc() const { return RParen; }
+  SourceRange getSourceRange() const { return {BeginLoc, RParen}; }
+
+  /// This may be '*', in which case this should fold to true.
+  bool hasVersion() const { return !VersionToCheck.empty(); }
+  VersionTuple getVersion() const { return VersionToCheck; }
+
+  child_range children() {
+    return child_range(child_iterator(), child_iterator());
+  }
+
+  const_child_range children() const {
+    return const_child_range(const_child_iterator(), const_child_iterator());
+  }
+
+  static bool classof(const Stmt *T) {
+    return T->getStmtClass() == AvailabilityCheckExprClass;
+  }
+};
 
 } // end namespace clang
 

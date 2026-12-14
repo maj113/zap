@@ -16,15 +16,12 @@
 #include "CoroutineStmtBuilder.h"
 #include "TypeLocBuilder.h"
 #include "clang/AST/Decl.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/ExprConcepts.h"
-#include "clang/AST/ExprObjC.h"
 #include "clang/AST/Stmt.h"
 #include "clang/AST/StmtCXX.h"
-#include "clang/AST/StmtObjC.h"
 #include "clang/Basic/DiagnosticParse.h"
 #include "clang/Sema/Designator.h"
 #include "clang/Sema/EnterExpressionEvaluationContext.h"
@@ -3294,9 +3291,6 @@ TreeTransform<Derived>
 
   switch (Name.getNameKind()) {
   case DeclarationName::Identifier:
-  case DeclarationName::ObjCZeroArgSelector:
-  case DeclarationName::ObjCOneArgSelector:
-  case DeclarationName::ObjCMultiArgSelector:
   case DeclarationName::CXXOperatorName:
   case DeclarationName::CXXLiteralOperatorName:
   case DeclarationName::CXXUsingDirective:
@@ -4317,17 +4311,6 @@ QualType TreeTransform<Derived>::TransformPointerType(TypeLocBuilder &TLB,
     return QualType();
 
   QualType Result = TL.getType();
-  if (PointeeType->getAs<ObjCObjectType>()) {
-    // A dependent pointer type 'T *' has is being transformed such
-    // that an Objective-C class type is being replaced for 'T'. The
-    // resulting pointer type is an ObjCObjectPointerType, not a
-    // PointerType.
-    Result = SemaRef.Context.getObjCObjectPointerType(PointeeType);
-
-    ObjCObjectPointerTypeLoc NewT = TLB.push<ObjCObjectPointerTypeLoc>(Result);
-    NewT.setStarLoc(TL.getStarLoc());
-    return Result;
-  }
 
   if (getDerived().AlwaysRebuild() ||
       PointeeType != TL.getPointeeLoc().getType()) {
@@ -6474,34 +6457,6 @@ QualType TreeTransform<Derived>::TransformPackExpansionType(TypeLocBuilder &TLB,
   return Result;
 }
 
-template<typename Derived>
-QualType
-TreeTransform<Derived>::TransformObjCInterfaceType(TypeLocBuilder &TLB,
-                                                   ObjCInterfaceTypeLoc TL) {
-  llvm_unreachable("Objective-C types are not supported");
-}
-
-template<typename Derived>
-QualType
-TreeTransform<Derived>::TransformObjCTypeParamType(TypeLocBuilder &TLB,
-                                                   ObjCTypeParamTypeLoc TL) {
-  llvm_unreachable("Objective-C types are not supported");
-}
-
-template<typename Derived>
-QualType
-TreeTransform<Derived>::TransformObjCObjectType(TypeLocBuilder &TLB,
-                                                ObjCObjectTypeLoc TL) {
-  llvm_unreachable("Objective-C types are not supported");
-}
-
-template<typename Derived>
-QualType
-TreeTransform<Derived>::TransformObjCObjectPointerType(TypeLocBuilder &TLB,
-                                               ObjCObjectPointerTypeLoc TL) {
-  llvm_unreachable("Objective-C types are not supported");
-}
-
 //===----------------------------------------------------------------------===//
 // Statement transformation
 //===----------------------------------------------------------------------===//
@@ -7348,51 +7303,6 @@ TreeTransform<Derived>::TransformCoyieldExpr(CoyieldExpr *E) {
 }
 
 // Objective-C Statements.
-
-template<typename Derived>
-StmtResult
-TreeTransform<Derived>::TransformObjCAtTryStmt(ObjCAtTryStmt *S) {
-  llvm_unreachable("Objective-C statements are not supported");
-}
-
-template<typename Derived>
-StmtResult
-TreeTransform<Derived>::TransformObjCAtCatchStmt(ObjCAtCatchStmt *S) {
-  llvm_unreachable("Objective-C statements are not supported");
-}
-
-template<typename Derived>
-StmtResult
-TreeTransform<Derived>::TransformObjCAtFinallyStmt(ObjCAtFinallyStmt *S) {
-  llvm_unreachable("Objective-C statements are not supported");
-}
-
-template<typename Derived>
-StmtResult
-TreeTransform<Derived>::TransformObjCAtThrowStmt(ObjCAtThrowStmt *S) {
-  llvm_unreachable("Objective-C statements are not supported");
-}
-
-template<typename Derived>
-StmtResult
-TreeTransform<Derived>::TransformObjCAtSynchronizedStmt(
-                                                  ObjCAtSynchronizedStmt *S) {
-  llvm_unreachable("Objective-C statements are not supported");
-}
-
-template<typename Derived>
-StmtResult
-TreeTransform<Derived>::TransformObjCAutoreleasePoolStmt(
-                                              ObjCAutoreleasePoolStmt *S) {
-  llvm_unreachable("Objective-C statements are not supported");
-}
-
-template<typename Derived>
-StmtResult
-TreeTransform<Derived>::TransformObjCForCollectionStmt(
-                                                  ObjCForCollectionStmt *S) {
-  llvm_unreachable("Objective-C statements are not supported");
-}
 
 template <typename Derived>
 StmtResult TreeTransform<Derived>::TransformCXXCatchStmt(CXXCatchStmt *S) {
@@ -11578,101 +11488,10 @@ TreeTransform<Derived>::TransformCXXStdInitializerListExpr(
   return getDerived().TransformExpr(E->getSubExpr());
 }
 
-template<typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformObjCStringLiteral(ObjCStringLiteral *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
-template<typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformObjCBoolLiteralExpr(ObjCBoolLiteralExpr *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
-template<typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformObjCBoxedExpr(ObjCBoxedExpr *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
-template<typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformObjCArrayLiteral(ObjCArrayLiteral *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
-template<typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformObjCDictionaryLiteral(
-                                                    ObjCDictionaryLiteral *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
-template<typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformObjCEncodeExpr(ObjCEncodeExpr *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
-template<typename Derived>
-ExprResult TreeTransform<Derived>::
-TransformObjCIndirectCopyRestoreExpr(ObjCIndirectCopyRestoreExpr *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
-template<typename Derived>
-ExprResult TreeTransform<Derived>::
-TransformObjCBridgedCastExpr(ObjCBridgedCastExpr *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
 template <typename Derived>
-ExprResult TreeTransform<Derived>::TransformObjCAvailabilityCheckExpr(
-    ObjCAvailabilityCheckExpr *E) {
+ExprResult TreeTransform<Derived>::TransformAvailabilityCheckExpr(
+    AvailabilityCheckExpr *E) {
   return E;
-}
-
-template<typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformObjCMessageExpr(ObjCMessageExpr *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
-template<typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformObjCSelectorExpr(ObjCSelectorExpr *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
-template<typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformObjCProtocolExpr(ObjCProtocolExpr *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
-template<typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformObjCIvarRefExpr(ObjCIvarRefExpr *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
-template<typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformObjCPropertyRefExpr(ObjCPropertyRefExpr *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
-template<typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformObjCSubscriptRefExpr(ObjCSubscriptRefExpr *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
-}
-
-template<typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformObjCIsaExpr(ObjCIsaExpr *E) {
-  llvm_unreachable("Objective-C expressions are not supported");
 }
 
 template<typename Derived>
@@ -12156,24 +11975,6 @@ ExprResult TreeTransform<Derived>::RebuildCXXOperatorCallExpr(
     bool RequiresADL, const UnresolvedSetImpl &Functions, Expr *First,
     Expr *Second) {
   bool isPostIncDec = Second && (Op == OO_PlusPlus || Op == OO_MinusMinus);
-
-  if (First->getObjectKind() == OK_ObjCProperty) {
-    BinaryOperatorKind Opc = BinaryOperator::getOverloadedOpcode(Op);
-    if (BinaryOperator::isAssignmentOp(Opc))
-      return SemaRef.PseudoObject().checkAssignment(/*Scope=*/nullptr, OpLoc,
-                                                    Opc, First, Second);
-    ExprResult Result = SemaRef.CheckPlaceholderExpr(First);
-    if (Result.isInvalid())
-      return ExprError();
-    First = Result.get();
-  }
-
-  if (Second && Second->getObjectKind() == OK_ObjCProperty) {
-    ExprResult Result = SemaRef.CheckPlaceholderExpr(Second);
-    if (Result.isInvalid())
-      return ExprError();
-    Second = Result.get();
-  }
 
   // Determine whether this should be a builtin operation.
   if (Op == OO_Subscript) {

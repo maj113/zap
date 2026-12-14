@@ -25,7 +25,6 @@
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclFriend.h"
 #include "clang/AST/DeclGroup.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/DeclarationName.h"
 #include "clang/AST/Expr.h"
@@ -66,10 +65,8 @@
 #include "clang/Lex/Preprocessor.h"
 #include "clang/Lex/PreprocessorOptions.h"
 #include "clang/Lex/Token.h"
-#include "clang/Sema/ObjCMethodList.h"
 #include "clang/Sema/Scope.h"
 #include "clang/Sema/Sema.h"
-#include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/Weak.h"
 #include "clang/Serialization/ASTBitCodes.h"
 #include "clang/Serialization/ASTDeserializationListener.h"
@@ -810,27 +807,6 @@ LocalDeclID LocalDeclID::get(ASTReader &Reader, ModuleFile &MF,
   return LocalDeclID::get(Reader, MF, Value);
 }
 
-Selector ASTSelectorLookupTrait::ReadKey(const unsigned char *d, unsigned) {
-  using namespace llvm::support;
-
-  SelectorTable &SelTable = Reader.getContext().Selectors;
-  unsigned N = endian::readNext<uint16_t, llvm::endianness::little>(d);
-  const IdentifierInfo *FirstII = Reader.getLocalIdentifier(
-      F, endian::readNext<IdentifierID, llvm::endianness::little>(d));
-  if (N == 0)
-    return SelTable.getNullarySelector(FirstII);
-  else if (N == 1)
-    return SelTable.getUnarySelector(FirstII);
-
-  SmallVector<const IdentifierInfo *, 16> Args;
-  Args.push_back(FirstII);
-  for (unsigned I = 1; I != N; ++I)
-    Args.push_back(Reader.getLocalIdentifier(
-        F, endian::readNext<IdentifierID, llvm::endianness::little>(d)));
-
-  return SelTable.getSelector(N, Args.data());
-}
-
 unsigned ASTIdentifierLookupTraitBase::ComputeHash(const internal_key_type& a) {
   return llvm::djbHash(a);
 }
@@ -851,8 +827,7 @@ static bool isInterestingIdentifier(ASTReader &Reader, const IdentifierInfo &II,
                                     bool IsModule) {
   bool IsInteresting =
       II.getNotableIdentifierID() != tok::NotableIdentifierKind::not_notable ||
-      II.getBuiltinID() != Builtin::ID::NotBuiltin ||
-      II.getObjCKeywordID() != tok::ObjCKeywordKind::objc_not_keyword;
+      II.getBuiltinID() != Builtin::ID::NotBuiltin;
   return II.hadMacroDefinition() || II.isPoisoned() ||
          (!IsModule && IsInteresting) || II.hasRevertedTokenIDToIdentifier() ||
          (!(IsModule && Reader.getPreprocessor().getLangOpts().CPlusPlus) &&
@@ -913,7 +888,7 @@ IdentifierInfo *ASTIdentifierLookupTrait::ReadData(const internal_key_type& k,
     return II;
   }
 
-  unsigned ObjCOrBuiltinID =
+  unsigned InterestingIdentifierID =
       endian::readNext<uint16_t, llvm::endianness::little>(d);
   unsigned Bits = endian::readNext<uint16_t, llvm::endianness::little>(d);
   bool CPlusPlusOperatorKeyword = readBit(Bits);
@@ -929,7 +904,7 @@ IdentifierInfo *ASTIdentifierLookupTrait::ReadData(const internal_key_type& k,
   // Token IDs are read-only.
   if (HasRevertedTokenIDToIdentifier && II->getTokenID() != tok::identifier)
     II->revertTokenIDToIdentifier();
-  II->setObjCOrBuiltinID(ObjCOrBuiltinID);
+  II->setInterestingIdentifierID(InterestingIdentifierID);
   assert(II->isExtensionToken() == ExtensionToken &&
          "Incorrect extension token flag");
   (void)ExtensionToken;
@@ -975,11 +950,6 @@ DeclarationNameKey::DeclarationNameKey(DeclarationName Name)
   case DeclarationName::Identifier:
     Data = (uint64_t)Name.getAsIdentifierInfo();
     break;
-  case DeclarationName::ObjCZeroArgSelector:
-  case DeclarationName::ObjCOneArgSelector:
-  case DeclarationName::ObjCMultiArgSelector:
-    Data = (uint64_t)Name.getObjCSelector().getAsOpaquePtr();
-    break;
   case DeclarationName::CXXOperatorName:
     Data = Name.getCXXOverloadedOperator();
     break;
@@ -1008,11 +978,6 @@ unsigned DeclarationNameKey::getHash() const {
   case DeclarationName::CXXLiteralOperatorName:
   case DeclarationName::CXXDeductionGuideName:
     ID.AddString(((IdentifierInfo*)Data)->getName());
-    break;
-  case DeclarationName::ObjCZeroArgSelector:
-  case DeclarationName::ObjCOneArgSelector:
-  case DeclarationName::ObjCMultiArgSelector:
-    ID.AddInteger(serialization::ComputeHash(Selector(Data)));
     break;
   case DeclarationName::CXXOperatorName:
     ID.AddInteger((OverloadedOperatorKind)Data);
@@ -1053,14 +1018,6 @@ ASTDeclContextNameLookupTraitBase::ReadKeyBase(const unsigned char *&d) {
   case DeclarationName::CXXDeductionGuideName:
     Data = (uint64_t)Reader.getLocalIdentifier(
         F, endian::readNext<IdentifierID, llvm::endianness::little>(d));
-    break;
-  case DeclarationName::ObjCZeroArgSelector:
-  case DeclarationName::ObjCOneArgSelector:
-  case DeclarationName::ObjCMultiArgSelector:
-    Data = (uint64_t)Reader
-               .getLocalSelector(
-                   F, endian::readNext<uint32_t, llvm::endianness::little>(d))
-               .getAsOpaquePtr();
     break;
   case DeclarationName::CXXOperatorName:
     Data = *d++; // OverloadedOperatorKind
@@ -3163,33 +3120,6 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
       }
       break;
 
-    case SELECTOR_OFFSETS: {
-      F.SelectorOffsets = (const uint32_t *)Blob.data();
-      F.LocalNumSelectors = Record[0];
-      unsigned LocalBaseSelectorID = Record[1];
-      F.BaseSelectorID = getTotalNumSelectors();
-
-      if (F.LocalNumSelectors > 0) {
-        // Introduce the global -> local mapping for selectors within this
-        // module.
-        GlobalSelectorMap.insert(std::make_pair(getTotalNumSelectors()+1, &F));
-
-        // Introduce the local -> global mapping for selectors within this
-        // module.
-        F.SelectorRemap.insertOrReplace(
-          std::make_pair(LocalBaseSelectorID,
-                         F.BaseSelectorID - LocalBaseSelectorID));
-
-        SelectorsLoaded.resize(SelectorsLoaded.size() + F.LocalNumSelectors);
-      }
-      break;
-    }
-
-    case METHOD_POOL:
-      F.SelectorLookupTableData = (const unsigned char *)Blob.data();
-      TotalNumMethodPoolEntries += Record[1];
-      break;
-
     case PP_COUNTER_VALUE:
       if (!Record.empty() && Listener)
         Listener->ReadCounter(F, Record[0]);
@@ -3311,20 +3241,6 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
         for (unsigned II = 0; II < NN; II++)
           RelatedDecls.push_back(ReadDeclID(F, Record, I));
       }
-      break;
-
-    case OBJC_CATEGORIES_MAP:
-      if (F.LocalNumObjCCategoriesInMap != 0)
-        return llvm::createStringError(
-            std::errc::illegal_byte_sequence,
-            "duplicate OBJC_CATEGORIES_MAP record in AST file");
-
-      F.LocalNumObjCCategoriesInMap = Record[0];
-      F.ObjCCategoriesMap = (const ObjCCategoriesInfo *)Blob.data();
-      break;
-
-    case OBJC_CATEGORIES:
-      F.ObjCCategories.swap(Record);
       break;
 
     case HEADER_SEARCH_TABLE:
@@ -3491,9 +3407,6 @@ void ASTReader::ReadModuleOffsetMap(ModuleFile &F) const {
   const unsigned char *DataEnd = Data + F.ModuleOffsetMap.size();
   F.ModuleOffsetMap = StringRef();
 
-  using RemapBuilder = ContinuousRangeMap<uint32_t, int, 2>::Builder;
-  RemapBuilder SelectorRemap(F.SelectorRemap);
-
   auto &ImportedModuleVector = F.TransitiveImports;
   assert(ImportedModuleVector.empty());
 
@@ -3515,19 +3428,6 @@ void ASTReader::ReadModuleOffsetMap(ModuleFile &F) const {
     }
 
     ImportedModuleVector.push_back(OM);
-
-    uint32_t SelectorIDOffset =
-        endian::readNext<uint32_t, llvm::endianness::little>(Data);
-
-    auto mapOffset = [&](uint32_t Offset, uint32_t BaseOffset,
-                         RemapBuilder &Remap) {
-      constexpr uint32_t None = std::numeric_limits<uint32_t>::max();
-      if (Offset != None)
-        Remap.insert(std::make_pair(Offset,
-                                    static_cast<int>(BaseOffset - Offset)));
-    };
-
-    mapOffset(SelectorIDOffset, OM->BaseSelectorID, SelectorRemap);
   }
 }
 
@@ -3590,9 +3490,8 @@ ASTReader::ASTReadResult ASTReader::ReadAST(ModuleFileName FileName,
   Deserializing AnASTFile(this);
 
   // Bump the generation number.
-  unsigned PreviousGeneration = 0;
   if (ContextObj)
-    PreviousGeneration = incrementGeneration(*ContextObj);
+    incrementGeneration(*ContextObj);
 
   unsigned NumModules = ModuleMgr.size();
   SmallVector<ImportedModule, 4> Loaded;
@@ -3673,15 +3572,6 @@ ASTReader::ASTReadResult ASTReader::ReadAST(ModuleFileName FileName,
 
   if (DeserializationListener)
     DeserializationListener->ReaderInitialized(this);
-
-  // For any Objective-C class definitions we have already loaded, make sure
-  // that we load any additional categories.
-  if (ContextObj) {
-    for (unsigned I = 0, N = ObjCClassesLoaded.size(); I != N; ++I) {
-      loadObjCCategories(ObjCClassesLoaded[I]->getGlobalID(),
-                         ObjCClassesLoaded[I], PreviousGeneration);
-    }
-  }
 
   return Success;
 }
@@ -4029,23 +3919,6 @@ void ASTReader::InitializeContext() {
           Context.setsigjmp_bufDecl(Tag->getDecl());
         }
       }
-    }
-
-    if (TypeID ObjCIdRedef = SpecialTypes[SPECIAL_TYPE_OBJC_ID_REDEFINITION]) {
-      if (Context.ObjCIdRedefinitionType.isNull())
-        Context.ObjCIdRedefinitionType = GetType(ObjCIdRedef);
-    }
-
-    if (TypeID ObjCClassRedef =
-            SpecialTypes[SPECIAL_TYPE_OBJC_CLASS_REDEFINITION]) {
-      if (Context.ObjCClassRedefinitionType.isNull())
-        Context.ObjCClassRedefinitionType = GetType(ObjCClassRedef);
-    }
-
-    if (TypeID ObjCSelRedef =
-            SpecialTypes[SPECIAL_TYPE_OBJC_SEL_REDEFINITION]) {
-      if (Context.ObjCSelRedefinitionType.isNull())
-        Context.ObjCSelRedefinitionType = GetType(ObjCSelRedef);
     }
 
     if (TypeID Ucontext_t = SpecialTypes[SPECIAL_TYPE_UCONTEXT_T]) {
@@ -5181,36 +5054,6 @@ void TypeLocReader::VisitPackExpansionTypeLoc(PackExpansionTypeLoc TL) {
   TL.setEllipsisLoc(readSourceLocation());
 }
 
-void TypeLocReader::VisitObjCInterfaceTypeLoc(ObjCInterfaceTypeLoc TL) {
-  TL.setNameLoc(readSourceLocation());
-  TL.setNameEndLoc(readSourceLocation());
-}
-
-void TypeLocReader::VisitObjCTypeParamTypeLoc(ObjCTypeParamTypeLoc TL) {
-  if (TL.getNumProtocols()) {
-    TL.setProtocolLAngleLoc(readSourceLocation());
-    TL.setProtocolRAngleLoc(readSourceLocation());
-  }
-  for (unsigned i = 0, e = TL.getNumProtocols(); i != e; ++i)
-    TL.setProtocolLoc(i, readSourceLocation());
-}
-
-void TypeLocReader::VisitObjCObjectTypeLoc(ObjCObjectTypeLoc TL) {
-  TL.setHasBaseTypeAsWritten(Reader.readBool());
-  TL.setTypeArgsLAngleLoc(readSourceLocation());
-  TL.setTypeArgsRAngleLoc(readSourceLocation());
-  for (unsigned i = 0, e = TL.getNumTypeArgs(); i != e; ++i)
-    TL.setTypeArgTInfo(i, GetTypeSourceInfo());
-  TL.setProtocolLAngleLoc(readSourceLocation());
-  TL.setProtocolRAngleLoc(readSourceLocation());
-  for (unsigned i = 0, e = TL.getNumProtocols(); i != e; ++i)
-    TL.setProtocolLoc(i, readSourceLocation());
-}
-
-void TypeLocReader::VisitObjCObjectPointerTypeLoc(ObjCObjectPointerTypeLoc TL) {
-  TL.setStarLoc(readSourceLocation());
-}
-
 void TypeLocReader::VisitAtomicTypeLoc(AtomicTypeLoc TL) {
   TL.setKWLoc(readSourceLocation());
   TL.setLParenLoc(readSourceLocation());
@@ -5469,15 +5312,6 @@ QualType ASTReader::GetType(TypeID ID) {
       break;
     case PREDEF_TYPE_CHAR32_ID:
       T = Context.Char32Ty;
-      break;
-    case PREDEF_TYPE_OBJC_ID:
-      T = Context.ObjCBuiltinIdTy;
-      break;
-    case PREDEF_TYPE_OBJC_CLASS:
-      T = Context.ObjCBuiltinClassTy;
-      break;
-    case PREDEF_TYPE_OBJC_SEL:
-      T = Context.ObjCBuiltinSelTy;
       break;
     case PREDEF_TYPE_AUTO_DEDUCT:
       T = Context.getAutoDeductType();
@@ -5809,30 +5643,6 @@ Decl *ASTReader::getPredefinedDecl(PredefinedDeclIDs ID) {
   case PREDEF_DECL_TRANSLATION_UNIT_ID:
     return Context.getTranslationUnitDecl();
 
-  case PREDEF_DECL_OBJC_ID_ID:
-    if (Context.ObjCIdDecl)
-      return Context.ObjCIdDecl;
-    NewLoaded = Context.getObjCIdDecl();
-    break;
-
-  case PREDEF_DECL_OBJC_SEL_ID:
-    if (Context.ObjCSelDecl)
-      return Context.ObjCSelDecl;
-    NewLoaded = Context.getObjCSelDecl();
-    break;
-
-  case PREDEF_DECL_OBJC_CLASS_ID:
-    if (Context.ObjCClassDecl)
-      return Context.ObjCClassDecl;
-    NewLoaded = Context.getObjCClassDecl();
-    break;
-
-  case PREDEF_DECL_OBJC_PROTOCOL_ID:
-    if (Context.ObjCProtocolClassDecl)
-      return Context.ObjCProtocolClassDecl;
-    NewLoaded = Context.getObjCProtocolDecl();
-    break;
-
   case PREDEF_DECL_INT_128_ID:
     if (Context.Int128Decl)
       return Context.Int128Decl;
@@ -5843,12 +5653,6 @@ Decl *ASTReader::getPredefinedDecl(PredefinedDeclIDs ID) {
     if (Context.UInt128Decl)
       return Context.UInt128Decl;
     NewLoaded = Context.getUInt128Decl();
-    break;
-
-  case PREDEF_DECL_OBJC_INSTANCETYPE_ID:
-    if (Context.ObjCInstanceTypeDecl)
-      return Context.ObjCInstanceTypeDecl;
-    NewLoaded = Context.getObjCInstanceTypeDecl();
     break;
 
   case PREDEF_DECL_BUILTIN_VA_LIST_ID:
@@ -6213,15 +6017,6 @@ void ASTReader::FindFileRegionDecls(FileID File,
   if (BeginIt != DInfo.Decls.begin())
     --BeginIt;
 
-  // If we are pointing at a top-level decl inside an objc container, we need
-  // to backtrack until we find it otherwise we will fail to report that the
-  // region overlaps with an objc container.
-  while (BeginIt != DInfo.Decls.begin() &&
-         GetDecl(getGlobalDeclID(*DInfo.Mod,
-                                 LocalDeclID::get(*this, *DInfo.Mod, *BeginIt)))
-             ->isTopLevelDeclInObjCContainer())
-    --BeginIt;
-
   ArrayRef<unaligned_decl_id_t>::iterator EndIt =
       llvm::upper_bound(DInfo.Decls, EndLoc, DIDComp);
   if (EndIt != DInfo.Decls.end())
@@ -6334,25 +6129,8 @@ bool ASTReader::haveUnloadedSpecializations(const Decl *D) const {
          SpecializationsLookups.contains(D);
 }
 
-/// Under non-PCH compilation the consumer receives the objc methods
-/// before receiving the implementation, and codegen depends on this.
-/// We simulate this by deserializing and passing to consumer the methods of the
-/// implementation before passing the deserialized implementation decl.
-static void PassObjCImplDeclToConsumer(ObjCImplDecl *ImplD,
-                                       ASTConsumer *Consumer) {
-  assert(ImplD && Consumer);
-
-  for (auto *I : ImplD->methods())
-    Consumer->HandleInterestingDecl(DeclGroupRef(I));
-
-  Consumer->HandleInterestingDecl(DeclGroupRef(ImplD));
-}
-
 void ASTReader::PassInterestingDeclToConsumer(Decl *D) {
-  if (ObjCImplDecl *ImplD = dyn_cast<ObjCImplDecl>(D))
-    PassObjCImplDeclToConsumer(ImplD, Consumer);
-  else
-    Consumer->HandleInterestingDecl(DeclGroupRef(D));
+  Consumer->HandleInterestingDecl(DeclGroupRef(D));
 }
 
 void ASTReader::StartTranslationUnit(ASTConsumer *Consumer) {
@@ -6378,8 +6156,6 @@ void ASTReader::PrintStats() {
       llvm::count(IdentifiersLoaded, (IdentifierInfo *)nullptr);
   unsigned NumMacrosLoaded =
       MacrosLoaded.size() - llvm::count(MacrosLoaded, (MacroInfo *)nullptr);
-  unsigned NumSelectorsLoaded =
-      SelectorsLoaded.size() - llvm::count(SelectorsLoaded, Selector());
 
   if (unsigned TotalNumSLocEntries = getTotalNumSLocs())
     llvm::errs() << llvm::format(
@@ -6406,11 +6182,6 @@ void ASTReader::PrintStats() {
         "  %u/%u macros read (%f%%)\n", NumMacrosLoaded,
         (unsigned)MacrosLoaded.size(),
         ((float)NumMacrosLoaded / MacrosLoaded.size() * 100));
-  if (!SelectorsLoaded.empty())
-    llvm::errs() << llvm::format(
-        "  %u/%u selectors read (%f%%)\n", NumSelectorsLoaded,
-        (unsigned)SelectorsLoaded.size(),
-        ((float)NumSelectorsLoaded / SelectorsLoaded.size() * 100));
   if (TotalNumStatements)
     llvm::errs() << llvm::format(
         "  %u/%u statements read (%f%%)\n", NumStatementsRead,
@@ -6430,16 +6201,6 @@ void ASTReader::PrintStats() {
         "  %u/%u visible declcontexts read (%f%%)\n",
         NumVisibleDeclContextsRead, TotalVisibleDeclContexts,
         ((float)NumVisibleDeclContextsRead / TotalVisibleDeclContexts * 100));
-  if (TotalNumMethodPoolEntries)
-    llvm::errs() << llvm::format(
-        "  %u/%u method pool entries read (%f%%)\n", NumMethodPoolEntriesRead,
-        TotalNumMethodPoolEntries,
-        ((float)NumMethodPoolEntriesRead / TotalNumMethodPoolEntries * 100));
-  if (NumMethodPoolTableLookups)
-    llvm::errs() << llvm::format(
-        "  %u/%u method pool table lookups succeeded (%f%%)\n",
-        NumMethodPoolTableHits, NumMethodPoolTableLookups,
-        ((float)NumMethodPoolTableHits / NumMethodPoolTableLookups * 100.0));
   if (NumIdentifierLookupHits)
     llvm::errs() << llvm::format(
         "  %u / %u identifier table lookups succeeded (%f%%)\n",
@@ -6472,7 +6233,6 @@ LLVM_DUMP_METHOD void ASTReader::dump() {
   llvm::errs() << "*** PCH/ModuleFile Remappings:\n";
   dumpModuleIDMap("Global bit offset map", GlobalBitOffsetsMap);
   dumpModuleIDMap("Global source location entry map", GlobalSLocEntryMap);
-  dumpModuleIDMap("Global selector map", GlobalSelectorMap);
 
   llvm::errs() << "\n*** PCH/Modules Loaded:";
   for (ModuleFile &M : ModuleMgr)
@@ -7122,60 +6882,6 @@ bool ASTReader::wasThisDeclarationADefinition(const FunctionDecl *FD) {
   return ThisDeclarationWasADefinitionSet.contains(FD);
 }
 
-Selector ASTReader::getLocalSelector(ModuleFile &M, unsigned LocalID) {
-  return DecodeSelector(getGlobalSelectorID(M, LocalID));
-}
-
-Selector ASTReader::DecodeSelector(serialization::SelectorID ID) {
-  if (ID == 0)
-    return Selector();
-
-  if (ID > SelectorsLoaded.size()) {
-    Error("selector ID out of range in AST file");
-    return Selector();
-  }
-
-  if (SelectorsLoaded[ID - 1].getAsOpaquePtr() == nullptr) {
-    // Load this selector from the selector table.
-    GlobalSelectorMapType::iterator I = GlobalSelectorMap.find(ID);
-    assert(I != GlobalSelectorMap.end() && "Corrupted global selector map");
-    ModuleFile &M = *I->second;
-    ASTSelectorLookupTrait Trait(*this, M);
-    unsigned Idx = ID - M.BaseSelectorID - NUM_PREDEF_SELECTOR_IDS;
-    SelectorsLoaded[ID - 1] =
-      Trait.ReadKey(M.SelectorLookupTableData + M.SelectorOffsets[Idx], 0);
-    if (DeserializationListener)
-      DeserializationListener->SelectorRead(ID, SelectorsLoaded[ID - 1]);
-  }
-
-  return SelectorsLoaded[ID - 1];
-}
-
-Selector ASTReader::GetExternalSelector(serialization::SelectorID ID) {
-  return DecodeSelector(ID);
-}
-
-uint32_t ASTReader::GetNumExternalSelectors() {
-  // ID 0 (the null selector) is considered an external selector.
-  return getTotalNumSelectors() + 1;
-}
-
-serialization::SelectorID
-ASTReader::getGlobalSelectorID(ModuleFile &M, unsigned LocalID) const {
-  if (LocalID < NUM_PREDEF_SELECTOR_IDS)
-    return LocalID;
-
-  if (!M.ModuleOffsetMap.empty())
-    ReadModuleOffsetMap(M);
-
-  ContinuousRangeMap<uint32_t, int, 2>::iterator I
-    = M.SelectorRemap.find(LocalID - NUM_PREDEF_SELECTOR_IDS);
-  assert(I != M.SelectorRemap.end()
-         && "Invalid index into selector index remap");
-
-  return LocalID + I->second;
-}
-
 DeclarationNameLoc
 ASTRecordReader::readDeclarationNameLoc(DeclarationName Name) {
   switch (Name.getNameKind()) {
@@ -7192,9 +6898,6 @@ ASTRecordReader::readDeclarationNameLoc(DeclarationName Name) {
         readSourceLocation());
 
   case DeclarationName::Identifier:
-  case DeclarationName::ObjCZeroArgSelector:
-  case DeclarationName::ObjCOneArgSelector:
-  case DeclarationName::ObjCMultiArgSelector:
   case DeclarationName::CXXUsingDirective:
   case DeclarationName::CXXDeductionGuideName:
     break;
@@ -7585,8 +7288,7 @@ void ASTReader::finishPendingActions() {
          !PendingDeducedFunctionTypes.empty() ||
          !PendingDeducedVarTypes.empty() || !PendingDeclChains.empty() ||
          !PendingMacroIDs.empty() || !PendingDeclContextInfos.empty() ||
-         !PendingUpdateRecords.empty() ||
-         !PendingObjCExtensionIvarRedeclarations.empty()) {
+         !PendingUpdateRecords.empty()) {
     // If any identifiers with corresponding top-level declarations have
     // been loaded, load those declarations now.
     using TopLevelDeclsMap =
@@ -7676,43 +7378,6 @@ void ASTReader::finishPendingActions() {
       ReadingKindTracker ReadingKind(Read_Decl, *this);
       loadDeclUpdateRecords(Update);
     }
-
-    while (!PendingObjCExtensionIvarRedeclarations.empty()) {
-      auto ExtensionsPair = PendingObjCExtensionIvarRedeclarations.back().first;
-      auto DuplicateIvars =
-          PendingObjCExtensionIvarRedeclarations.back().second;
-      StructuralEquivalenceContext::NonEquivalentDeclSet NonEquivalentDecls;
-      StructuralEquivalenceContext Ctx(
-          ContextObj->getLangOpts(), ExtensionsPair.first->getASTContext(),
-          ExtensionsPair.second->getASTContext(), NonEquivalentDecls,
-          StructuralEquivalenceKind::Default, /*StrictTypeSpelling =*/false,
-          /*Complain =*/false,
-          /*ErrorOnTagTypeMismatch =*/true);
-      if (Ctx.IsEquivalent(ExtensionsPair.first, ExtensionsPair.second)) {
-        // Merge redeclared ivars with their predecessors.
-        for (auto IvarPair : DuplicateIvars) {
-          ObjCIvarDecl *Ivar = IvarPair.first, *PrevIvar = IvarPair.second;
-          // Change semantic DeclContext but keep the lexical one.
-          Ivar->setDeclContextsImpl(PrevIvar->getDeclContext(),
-                                    Ivar->getLexicalDeclContext(),
-                                    getContext());
-          getContext().setPrimaryMergedDecl(Ivar, PrevIvar->getCanonicalDecl());
-        }
-        // Invalidate duplicate extension and the cached ivar list.
-        ExtensionsPair.first->setInvalidDecl();
-        ExtensionsPair.second->getClassInterface()
-            ->getDefinition()
-            ->setIvarList(nullptr);
-      } else {
-        for (auto IvarPair : DuplicateIvars) {
-          Diag(IvarPair.first->getLocation(),
-               diag::err_duplicate_ivar_declaration)
-              << IvarPair.first->getIdentifier();
-          Diag(IvarPair.second->getLocation(), diag::note_previous_definition);
-        }
-      }
-      PendingObjCExtensionIvarRedeclarations.pop_back();
-    }
   }
 
   // At this point, all update records for loaded decls are in place, so any
@@ -7739,24 +7404,6 @@ void ASTReader::finishPendingActions() {
       continue;
     }
 
-    if (auto ID = dyn_cast<ObjCInterfaceDecl>(D)) {
-      // Make sure that the ObjCInterfaceType points at the definition.
-      const_cast<ObjCInterfaceType *>(cast<ObjCInterfaceType>(ID->TypeForDecl))
-        ->Decl = ID;
-
-      for (auto *R = getMostRecentExistingDecl(ID); R; R = R->getPreviousDecl())
-        cast<ObjCInterfaceDecl>(R)->Data = ID->Data;
-
-      continue;
-    }
-
-    if (auto PD = dyn_cast<ObjCProtocolDecl>(D)) {
-      for (auto *R = getMostRecentExistingDecl(PD); R; R = R->getPreviousDecl())
-        cast<ObjCProtocolDecl>(R)->Data = PD->Data;
-
-      continue;
-    }
-
     auto RTD = cast<RedeclarableTemplateDecl>(D)->getCanonicalDecl();
     for (auto *R = getMostRecentExistingDecl(RTD); R; R = R->getPreviousDecl())
       cast<RedeclarableTemplateDecl>(R)->Common = RTD->Common;
@@ -7775,7 +7422,6 @@ void ASTReader::finishPendingActions() {
       continue;
     }
 
-    cast<ObjCMethodDecl>(PB->first)->setLazyBody(PB->second);
   }
   PendingBodies.clear();
 
@@ -7868,8 +7514,6 @@ void ASTReader::finishPendingActions() {
   assert(PendingDeclContextInfos.empty() &&
          "Should be empty at the end of finishPendingActions");
   assert(PendingUpdateRecords.empty() &&
-         "Should be empty at the end of finishPendingActions");
-  assert(PendingObjCExtensionIvarRedeclarations.empty() &&
          "Should be empty at the end of finishPendingActions");
   assert(PendingFakeDefinitionData.empty() &&
          "Should be empty at the end of finishPendingActions");
