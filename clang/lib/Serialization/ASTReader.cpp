@@ -4424,8 +4424,7 @@ void ASTReader::ReadPragmaDiagnosticMappings(DiagnosticsEngine &Diag) {
         return DiagStates[BackrefID - 1];
 
       // A new DiagState was created here.
-      Diag.DiagStates.push_back(BasedOn);
-      DiagState *NewState = &Diag.DiagStates.back();
+      DiagState *NewState = Diag.newDiagState(BasedOn);
       DiagStates.push_back(NewState);
       unsigned Size = Record[Idx++];
       assert(Idx + Size * 2 <= Record.size() &&
@@ -4471,7 +4470,7 @@ void ASTReader::ReadPragmaDiagnosticMappings(DiagnosticsEngine &Diag) {
       // we won't be changing the diagnostic state within imported FileIDs
       // (other than perhaps appending to the main source file, which has no
       // parent).
-      auto &F = Diag.DiagStatesByLoc.Files[FID];
+      auto &F = Diag.DiagStatesByLoc.getOrAddFile(FID);
       F.StateTransitions.reserve(F.StateTransitions.size() + Transitions);
       for (unsigned I = 0; I != Transitions; ++I) {
         unsigned Offset = Record[Idx++];
@@ -4492,7 +4491,7 @@ void ASTReader::ReadPragmaDiagnosticMappings(DiagnosticsEngine &Diag) {
     // Preserve the property that the imaginary root file describes the
     // current state.
     FileID NullFile;
-    auto &T = Diag.DiagStatesByLoc.Files[NullFile].StateTransitions;
+    auto &T = Diag.DiagStatesByLoc.getOrAddFile(NullFile).StateTransitions;
     if (T.empty())
       T.push_back({CurState, 0});
     else

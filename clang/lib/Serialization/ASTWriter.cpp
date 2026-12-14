@@ -1975,17 +1975,24 @@ void ASTWriter::WritePragmaDiagnosticMappings(const DiagnosticsEngine &Diag) {
   Record.emplace_back();
 
   // Emit the state transitions.
+  // In FileID order.
+  SmallVector<std::pair<FileID, const DiagnosticsEngine::DiagStateMap::File *>,
+              32>
+      Files;
+  for (auto &FileIDAndFile : Diag.DiagStatesByLoc.Files)
+    if (FileIDAndFile.first.isValid() &&
+        FileIDAndFile.second->HasLocalTransitions)
+      Files.push_back({FileIDAndFile.first, FileIDAndFile.second});
+  llvm::sort(Files,
+             [](const auto &A, const auto &B) { return A.first < B.first; });
   unsigned NumLocations = 0;
-  for (auto &FileIDAndFile : Diag.DiagStatesByLoc.Files) {
-    if (!FileIDAndFile.first.isValid() ||
-        !FileIDAndFile.second.HasLocalTransitions)
-      continue;
+  for (auto &FileIDAndFile : Files) {
     ++NumLocations;
 
     AddFileID(FileIDAndFile.first, Record);
 
-    Record.push_back(FileIDAndFile.second.StateTransitions.size());
-    for (auto &StatePoint : FileIDAndFile.second.StateTransitions) {
+    Record.push_back(FileIDAndFile.second->StateTransitions.size());
+    for (auto &StatePoint : FileIDAndFile.second->StateTransitions) {
       Record.push_back(StatePoint.Offset);
       AddDiagState(StatePoint.State);
     }

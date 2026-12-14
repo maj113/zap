@@ -131,14 +131,13 @@ void DiagnosticsEngine::Reset(bool soft /*=false*/) {
 
   if (!soft) {
     // Clear state related to #pragma diagnostic.
-    DiagStates.clear();
     DiagStatesByLoc.clear(false);
+    DiagStates.DestroyAll();
     DiagStateOnPushStack.clear();
 
     // Create a DiagState and DiagStatePoint representing diagnostic changes
     // through command-line.
-    DiagStates.emplace_back(*Diags);
-    DiagStatesByLoc.appendFirst(&DiagStates.back());
+    DiagStatesByLoc.appendFirst(newDiagState(*Diags));
   }
 }
 
@@ -225,10 +224,10 @@ DiagnosticsEngine::DiagStateMap::File *
 DiagnosticsEngine::DiagStateMap::getFileUncached(SourceManager &SrcMgr,
                                                  FileID ID) const {
   // Get or insert the File for this ID.
-  auto Range = Files.equal_range(ID);
-  if (Range.first != Range.second)
-    return &Range.first->second;
-  auto &F = Files.insert(Range.first, std::make_pair(ID, File()))->second;
+  auto Found = Files.find(ID);
+  if (Found != Files.end())
+    return Found->second;
+  File &F = getOrAddFile(ID);
 
   // We created a new File; look up the diagnostic state at the start of it and
   // initialize it.
@@ -297,9 +296,9 @@ void DiagnosticsEngine::setSeverity(diag::kind Diag, diag::Severity Map,
   // A diagnostic pragma occurred, create a new DiagState initialized with
   // the current one and a new DiagStatePoint to record at which location
   // the new state became active.
-  DiagStates.push_back(*GetCurDiagState());
-  DiagStates.back().setMapping(Diag, Mapping);
-  PushDiagStatePoint(&DiagStates.back(), L);
+  DiagState *State = newDiagState(*GetCurDiagState());
+  State->setMapping(Diag, Mapping);
+  PushDiagStatePoint(State, L);
 }
 
 bool DiagnosticsEngine::setSeverityForGroup(diag::Flavor Flavor,
