@@ -445,6 +445,8 @@ protected:
     unsigned NonOdrUseReason : 2;
     LLVM_PREFERRED_TYPE(bool)
     unsigned IsImmediateEscalating : 1;
+    LLVM_PREFERRED_TYPE(bool)
+    unsigned HasDNLoc : 1;
 
     /// The location of the declaration name itself.
     SourceLocation Loc;

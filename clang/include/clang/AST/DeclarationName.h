@@ -670,6 +670,12 @@ public:
   // FIXME: this should go away once all DNLocs are properly initialized.
   DeclarationNameLoc() { memset((void*) this, 0, sizeof(*this)); }
 
+  /// Whether this holds no information at all (all zero), as for identifiers.
+  bool isEmpty() const {
+    DeclarationNameLoc Zero;
+    return !memcmp((const void *)this, (const void *)&Zero, sizeof(*this));
+  }
+
   /// Returns the source type info. Assumes that the object stores location
   /// information of a constructor, destructor or conversion operator.
   TypeSourceInfo *getNamedTypeInfo() const { return NamedType.TInfo; }
