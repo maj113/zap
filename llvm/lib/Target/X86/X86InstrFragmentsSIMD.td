@@ -1436,18 +1436,14 @@ class X86upperzero <ValueType vt, RegisterClass rc> : PatLeaf<(vt rc:$src), [{
   unsigned EltBits = Op.getScalarValueSizeInBits();
   APInt UpperMask = APInt::getHighBitsSet(EltBits, EltBits / 2);
   return CurDAG->MaskedValueIsZero(Op, UpperMask);
-}]> {
-  let GISelPredicateCode = [{return false;}]; // TODO
-}
+}]>;
 
 // Match node that has known zeros in every element except the lowest.
 class X86vzelts <ValueType vt, RegisterClass rc> : PatLeaf<(vt rc:$src), [{
   unsigned NumElts = Op.getValueType().getVectorNumElements();
   APInt UpperMask = APInt::getHighBitsSet(NumElts, NumElts - 1);
   return CurDAG->MaskedVectorIsZero(Op, UpperMask);
-}]> {
-  let GISelPredicateCode = [{return false;}]; // TODO
-}
+}]>;
 
 def X86vzload16 : PatFrag<(ops node:$src),
                           (X86vzld node:$src), [{

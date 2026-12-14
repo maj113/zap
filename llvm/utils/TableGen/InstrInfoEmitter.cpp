@@ -1321,8 +1321,6 @@ void InstrInfoEmitter::emitRecord(
   OS << EmittedLists[ImplicitOps] << ",\t0";
 
   // Emit all of the target independent flags...
-  if (Inst.isPreISelOpcode)
-    OS << "|(1ULL<<MCID::PreISelOpcode)";
   if (Inst.isPseudo)
     OS << "|(1ULL<<MCID::Pseudo)";
   if (Inst.isMeta)

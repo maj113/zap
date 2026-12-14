@@ -25,25 +25,6 @@ enum {
 };
 } // end namespace TargetOpcode
 
-/// Check whether the given Opcode is a generic opcode that is not supposed
-/// to appear after ISel.
-inline bool isPreISelGenericOpcode(unsigned Opcode) {
-  return Opcode >= TargetOpcode::PRE_ISEL_GENERIC_OPCODE_START &&
-         Opcode <= TargetOpcode::PRE_ISEL_GENERIC_OPCODE_END;
-}
-
-/// Check whether the given Opcode is a target-specific opcode.
-inline bool isTargetSpecificOpcode(unsigned Opcode) {
-  return Opcode > TargetOpcode::PRE_ISEL_GENERIC_OPCODE_END;
-}
-
-/// \returns true if \p Opcode is an optimization hint opcode which is not
-/// supposed to appear after ISel.
-inline bool isPreISelGenericOptimizationHint(unsigned Opcode) {
-  return Opcode >= TargetOpcode::PRE_ISEL_GENERIC_OPTIMIZATION_HINT_START &&
-         Opcode <= TargetOpcode::PRE_ISEL_GENERIC_OPTIMIZATION_HINT_END;
-}
-
 } // end namespace llvm
 
 #endif

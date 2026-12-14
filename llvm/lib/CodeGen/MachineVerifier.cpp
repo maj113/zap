@@ -54,7 +54,6 @@
 #include "llvm/CodeGen/TargetOpcodes.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/CodeGenTypes/LowLevelType.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/EHPersonalities.h"
@@ -90,20 +89,6 @@ namespace {
 /// Used the by the ReportedErrors class to guarantee only one error is reported
 /// at one time.
 static ManagedStatic<sys::SmartMutex<true>> ReportedErrorsLock;
-
-static bool hasPhysRegClassForType(const TargetRegisterInfo &TRI,
-                                   MCRegister Reg, LLT Ty) {
-  assert(Reg.isPhysical() && "reg must be a physical register");
-  assert(Ty.isValid() && "expected a valid type");
-
-  const TargetRegisterClass *RC = TRI.getMinimalPhysRegClass(Reg);
-  if (TRI.isTypeLegalForClass(*RC, Ty))
-    return true;
-
-  return llvm::any_of(TRI.regclasses(), [&](const TargetRegisterClass &RC) {
-    return RC.contains(Reg) && TRI.isTypeLegalForClass(RC, Ty);
-  });
-}
 
 struct MachineVerifier {
   MachineVerifier(Pass *pass, const char *b, raw_ostream *OS,
@@ -297,8 +282,7 @@ struct MachineVerifier {
   void report(const char *msg, const MachineFunction *MF);
   void report(const char *msg, const MachineBasicBlock *MBB);
   void report(const char *msg, const MachineInstr *MI);
-  void report(const char *msg, const MachineOperand *MO, unsigned MONum,
-              LLT MOVRegType = LLT{});
+  void report(const char *msg, const MachineOperand *MO, unsigned MONum);
   void report(const Twine &Msg, const MachineInstr *MI);
 
   void report_context(const LiveInterval &LI) const;
@@ -550,11 +534,11 @@ void MachineVerifier::report(const char *msg, const MachineInstr *MI) {
 }
 
 void MachineVerifier::report(const char *msg, const MachineOperand *MO,
-                             unsigned MONum, LLT MOVRegType) {
+                             unsigned MONum) {
   assert(MO);
   report(msg, MO->getParent());
   OS << "- operand " << MONum << ":   ";
-  MO->print(OS, MOVRegType, TRI);
+  MO->print(OS, TRI);
   OS << '\n';
 }
 
@@ -870,12 +854,8 @@ void MachineVerifier::visitMachineBundleBefore(const MachineInstr *MI) {
     if (!FirstTerminator)
       FirstTerminator = MI;
   } else if (FirstTerminator) {
-    // For GlobalISel, G_INVOKE_REGION_START is a terminator that we allow to
-    // precede non-terminators.
-    if (FirstTerminator->getOpcode() != TargetOpcode::G_INVOKE_REGION_START) {
-      report("Non-terminator instruction after the first terminator", MI);
-      OS << "First terminator was:\t" << *FirstTerminator;
-    }
+    report("Non-terminator instruction after the first terminator", MI);
+    OS << "First terminator was:\t" << *FirstTerminator;
   }
 }
 
@@ -1042,79 +1022,12 @@ void MachineVerifier::visitMachineInstrBefore(const MachineInstr *MI) {
     }
   }
 
-  unsigned Opc = MCID.getOpcode();
-  if (isPreISelGenericOpcode(Opc) || isPreISelGenericOptimizationHint(Opc)) {
-    report("Unexpected generic instruction", MI);
-    return;
-  }
-
   StringRef ErrorInfo;
   if (!TII->verifyInstruction(*MI, ErrorInfo))
     report(ErrorInfo.data(), MI);
 
   // Verify properties of various specific instruction types
   switch (MI->getOpcode()) {
-  case TargetOpcode::COPY: {
-    const MachineOperand &DstOp = MI->getOperand(0);
-    const MachineOperand &SrcOp = MI->getOperand(1);
-    const Register SrcReg = SrcOp.getReg();
-    const Register DstReg = DstOp.getReg();
-
-    LLT DstTy = MRI->getType(DstReg);
-    LLT SrcTy = MRI->getType(SrcReg);
-    if (SrcTy.isValid() && DstTy.isValid()) {
-      // If both types are valid, check that the types are the same.
-      if (SrcTy != DstTy) {
-        report("Copy Instruction is illegal with mismatching types", MI);
-        OS << "Def = " << DstTy << ", Src = " << SrcTy << '\n';
-      }
-
-      break;
-    }
-
-    if (!SrcTy.isValid() && !DstTy.isValid())
-      break;
-
-    // If we have only one valid type, this is likely a copy between a virtual
-    // and physical register.
-    TypeSize SrcSize = TypeSize::getZero();
-    TypeSize DstSize = TypeSize::getZero();
-    if (SrcReg.isPhysical() && DstTy.isValid()) {
-      if (!hasPhysRegClassForType(*TRI, SrcReg, DstTy))
-        SrcSize = TRI->getRegSizeInBits(SrcReg, *MRI);
-    } else {
-      SrcSize = TRI->getRegSizeInBits(SrcReg, *MRI);
-    }
-
-    if (DstReg.isPhysical() && SrcTy.isValid()) {
-      if (!hasPhysRegClassForType(*TRI, DstReg, SrcTy))
-        DstSize = TRI->getRegSizeInBits(DstReg, *MRI);
-    } else {
-      DstSize = TRI->getRegSizeInBits(DstReg, *MRI);
-    }
-
-    // The next two checks allow COPY between physical and virtual registers,
-    // when the virtual register has a scalable size and the physical register
-    // has a fixed size. These checks allow COPY between *potentially*
-    // mismatched sizes. However, once RegisterBankSelection occurs,
-    // MachineVerifier should be able to resolve a fixed size for the scalable
-    // vector, and at that point this function will know for sure whether the
-    // sizes are mismatched and correctly report a size mismatch.
-    if (SrcReg.isPhysical() && DstReg.isVirtual() && DstSize.isScalable() &&
-        !SrcSize.isScalable())
-      break;
-    if (SrcReg.isVirtual() && DstReg.isPhysical() && SrcSize.isScalable() &&
-        !DstSize.isScalable())
-      break;
-
-    if (SrcSize.isNonZero() && DstSize.isNonZero() && SrcSize != DstSize) {
-      if (!DstOp.getSubReg() && !SrcOp.getSubReg()) {
-        report("Copy Instruction is illegal with mismatching sizes", MI);
-        OS << "Def Size = " << DstSize << ", Src Size = " << SrcSize << '\n';
-      }
-    }
-    break;
-  }
   case TargetOpcode::COPY_LANEMASK: {
     const MachineOperand &DstOp = MI->getOperand(0);
     const MachineOperand &SrcOp = MI->getOperand(1);
@@ -1388,13 +1301,8 @@ MachineVerifier::visitMachineOperand(const MachineOperand *MO, unsigned MONum) {
         // these verifications always apply after this pass.
         if (isFunctionTracksDebugUserValues || !MO->isUse() ||
             !MI->isDebugValue() || !MRI->def_empty(Reg)) {
-          // The gvreg must have a type and it must not have a SubIdx.
-          LLT Ty = MRI->getType(Reg);
-          if (!Ty.isValid()) {
-            report("Generic virtual register must have a valid type", MO,
-                   MONum);
-            return;
-          }
+          report("Generic virtual register must have a valid type", MO, MONum);
+          return;
         }
 
         if (SubIdx)  {
@@ -1406,8 +1314,7 @@ MachineVerifier::visitMachineOperand(const MachineOperand *MO, unsigned MONum) {
         // If this is a target specific instruction and this operand
         // has register class constraint, the virtual register must
         // comply to it.
-        if (!isPreISelGenericOpcode(MCID.getOpcode()) &&
-            MONum < MCID.getNumOperands() && TII->getRegClass(MCID, MONum)) {
+        if (MONum < MCID.getNumOperands() && TII->getRegClass(MCID, MONum)) {
           report("Virtual register does not match instruction constraint", MO,
                  MONum);
           OS << "Expect register class "
