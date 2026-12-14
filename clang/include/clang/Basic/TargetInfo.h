@@ -29,7 +29,8 @@
 #include "llvm/ADT/APSInt.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/IntrusiveRefCntPtr.h"
-#include "llvm/ADT/SmallSet.h"
+#include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSet.h"
@@ -990,7 +991,8 @@ public:
       int Max;
       bool isConstrained;
     } ImmRange;
-    llvm::SmallSet<int, 4> ImmSet;
+    /// The exact values allowed, if any: a few, searched in place.
+    llvm::SmallVector<int, 4> ImmSet;
 
     std::string ConstraintStr;  // constraint: "=rm"
     std::string Name;           // Operand name: [foo] with no []'s.
@@ -1029,7 +1031,8 @@ public:
     }
     bool isValidAsmImmediate(const llvm::APInt &Value) const {
       if (!ImmSet.empty())
-        return Value.isSignedIntN(32) && ImmSet.contains(Value.getZExtValue());
+        return Value.isSignedIntN(32) &&
+               llvm::is_contained(ImmSet, int(Value.getZExtValue()));
       return !ImmRange.isConstrained ||
              (Value.sge(ImmRange.Min) && Value.sle(ImmRange.Max));
     }
@@ -1047,11 +1050,11 @@ public:
     }
     void setRequiresImmediate(llvm::ArrayRef<int> Exacts) {
       Flags |= CI_ImmediateConstant;
-      ImmSet.insert_range(Exacts);
+      ImmSet.append(Exacts.begin(), Exacts.end());
     }
     void setRequiresImmediate(int Exact) {
       Flags |= CI_ImmediateConstant;
-      ImmSet.insert(Exact);
+      ImmSet.push_back(Exact);
     }
     void setRequiresImmediate() {
       Flags |= CI_ImmediateConstant;

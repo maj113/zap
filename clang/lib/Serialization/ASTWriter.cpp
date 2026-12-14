@@ -1178,6 +1178,7 @@ void ASTWriter::WriteInputFiles(SourceManager &SourceMgr) {
   IFHAbbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 32));
   for (unsigned I = 0; I != 5; ++I)
     IFHAbbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 32));
+  IFHAbbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob)); // Real path
   unsigned IFHAbbrevCode = Stream.EmitAbbrev(std::move(IFHAbbrev));
 
   uint64_t InputFilesOffsetBase = Stream.GetCurrentBitNo();
@@ -1306,7 +1307,8 @@ void ASTWriter::WriteInputFiles(SourceManager &SourceMgr) {
           FileID.getFile(),
           Dir->second.getDevice(),
           Dir->second.getFile()};
-      Stream.EmitRecordWithAbbrev(IFHAbbrevCode, Record);
+      Stream.EmitRecordWithBlob(IFHAbbrevCode, Record,
+                                Entry.File.getFileEntry().tryGetRealPathName());
     }
   }
 
@@ -1973,17 +1975,24 @@ void ASTWriter::WritePragmaDiagnosticMappings(const DiagnosticsEngine &Diag) {
   Record.emplace_back();
 
   // Emit the state transitions.
+  // In FileID order.
+  SmallVector<std::pair<FileID, const DiagnosticsEngine::DiagStateMap::File *>,
+              32>
+      Files;
+  for (auto &FileIDAndFile : Diag.DiagStatesByLoc.Files)
+    if (FileIDAndFile.first.isValid() &&
+        FileIDAndFile.second->HasLocalTransitions)
+      Files.push_back({FileIDAndFile.first, FileIDAndFile.second});
+  llvm::sort(Files,
+             [](const auto &A, const auto &B) { return A.first < B.first; });
   unsigned NumLocations = 0;
-  for (auto &FileIDAndFile : Diag.DiagStatesByLoc.Files) {
-    if (!FileIDAndFile.first.isValid() ||
-        !FileIDAndFile.second.HasLocalTransitions)
-      continue;
+  for (auto &FileIDAndFile : Files) {
     ++NumLocations;
 
     AddFileID(FileIDAndFile.first, Record);
 
-    Record.push_back(FileIDAndFile.second.StateTransitions.size());
-    for (auto &StatePoint : FileIDAndFile.second.StateTransitions) {
+    Record.push_back(FileIDAndFile.second->StateTransitions.size());
+    for (auto &StatePoint : FileIDAndFile.second->StateTransitions) {
       Record.push_back(StatePoint.Offset);
       AddDiagState(StatePoint.State);
     }

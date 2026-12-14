@@ -27,13 +27,12 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/iterator_range.h"
+#include "llvm/Support/Allocator.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ConvertUTF.h"
 #include <cassert>
 #include <cstdint>
 #include <limits>
-#include <list>
-#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -422,7 +421,14 @@ private:
   };
 
   /// Keeps and automatically disposes all DiagStates that we create.
-  std::list<DiagState> DiagStates;
+  llvm::SpecificBumpPtrAllocator<DiagState> DiagStates;
+
+  DiagState *newDiagState(DiagnosticIDs &IDs) {
+    return new (DiagStates.Allocate()) DiagState(IDs);
+  }
+  DiagState *newDiagState(const DiagState &BasedOn) {
+    return new (DiagStates.Allocate()) DiagState(BasedOn);
+  }
 
   /// A mapping from files to the diagnostic states for those files. Lazily
   /// built on demand for files in which the diagnostic state has not changed.
@@ -444,6 +450,7 @@ private:
     void clear(bool Soft) {
       // Just clear the cache when in soft mode.
       Files.clear();
+      FileStorage.DestroyAll();
       LastLookupFileID = FileID::getSentinel();
       if (!Soft) {
         FirstDiagState = CurDiagState = nullptr;
@@ -496,8 +503,18 @@ private:
       DiagState *lookup(unsigned Offset) const;
     };
 
-    /// The diagnostic states for each file.
-    mutable std::map<FileID, File> Files;
+    /// The diagnostic states for each file, which stay where they are made
+    /// (Parent and LastLookupFile point at them).
+    mutable llvm::DenseMap<FileID, File *> Files;
+    mutable llvm::SpecificBumpPtrAllocator<File> FileStorage;
+
+    /// The File for \p ID, made empty if there is none.
+    File &getOrAddFile(FileID ID) const {
+      File *&F = Files[ID];
+      if (!F)
+        F = new (FileStorage.Allocate()) File();
+      return *F;
+    }
 
     /// One-entry cache for getFile(): Files gets large, and most
     /// lookups are for the same FileID as the previous one.
@@ -1610,24 +1627,13 @@ inline const StreamingDiagnostic &operator<<(const StreamingDiagnostic &DB,
   return DB;
 }
 
-inline const StreamingDiagnostic &
-operator<<(const StreamingDiagnostic &DB,
-           const std::optional<SourceRange> &Opt) {
-  if (Opt)
-    DB << *Opt;
-  return DB;
-}
-
-inline const StreamingDiagnostic &
-operator<<(const StreamingDiagnostic &DB,
-           const std::optional<CharSourceRange> &Opt) {
-  if (Opt)
-    DB << *Opt;
-  return DB;
-}
-
-inline const StreamingDiagnostic &
-operator<<(const StreamingDiagnostic &DB, const std::optional<FixItHint> &Opt) {
+/// An optional range or fix-it, streamed when present. A template: deduction
+/// fails at once for a non-optional argument, where three overloads for
+/// std::optional<SourceRange>, <CharSourceRange> and <FixItHint> made every
+/// streamed type try the optionals' converting constructors.
+template <typename T>
+const StreamingDiagnostic &operator<<(const StreamingDiagnostic &DB,
+                                      const std::optional<T> &Opt) {
   if (Opt)
     DB << *Opt;
   return DB;

@@ -1061,6 +1061,11 @@ private:
   serialization::InputFile getInputFile(ModuleFile &F, unsigned ID,
                                         bool Complain = true);
 
+  /// Hands the status recorded for each input file of \p F, and for its
+  /// directory, to the FileManager, so that finding them, for the PCH or for
+  /// an #include, needs no file system call.
+  void noteInputFileStatuses(ModuleFile &F);
+
   /// The buffer used as the temporary backing storage for resolved paths.
   SmallString<0> PathBuf;
 
