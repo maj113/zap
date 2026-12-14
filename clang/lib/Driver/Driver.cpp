@@ -107,19 +107,21 @@ Driver::Driver(StringRef DriverExecutable, StringRef TargetTriple,
                DiagnosticsEngine &Diags, std::string Title)
     : Diags(Diags), Mode(GCCMode),
       SaveTemps(SaveTempsNone), BitcodeEmbed(EmbedNone),
-      DriverExecutable(DriverExecutable),
-      SysRoot(DEFAULT_SYSROOT), DriverTitle(Title), CCPrintOptions(false),
-      CCGenDiagnostics(false), CCPrintProcessStats(false),
-      TargetTriple(TargetTriple), Saver(Alloc), PrependArg(nullptr),
-      PreferredLinker(CLANG_DEFAULT_LINKER), SuppressMissingInputWarning(false) {
-  Name = std::string(llvm::sys::path::filename(DriverExecutable));
-  Dir = std::string(llvm::sys::path::parent_path(DriverExecutable));
+      SysRoot(DEFAULT_SYSROOT), CCPrintOptions(false),
+      CCGenDiagnostics(false), CCPrintProcessStats(false), Saver(Alloc),
+      PrependArg(nullptr), PreferredLinker(CLANG_DEFAULT_LINKER),
+      SuppressMissingInputWarning(false) {
+  this->DriverExecutable = Saver.save(DriverExecutable);
+  this->TargetTriple = Saver.save(TargetTriple);
+  DriverTitle = Saver.save(Title);
+  Name = llvm::sys::path::filename(this->DriverExecutable);
+  Dir = Saver.save(llvm::sys::path::parent_path(this->DriverExecutable));
 
   if ((!SysRoot.empty()) && llvm::sys::path::is_relative(SysRoot)) {
     // Prepend InstalledDir if SysRoot is relative
     SmallString<128> P(Dir);
     llvm::sys::path::append(P, SysRoot);
-    SysRoot = std::string(P);
+    SysRoot = Saver.save(P.str());
   }
 
 #if defined(CLANG_CONFIG_FILE_SYSTEM_DIR)
@@ -129,19 +131,19 @@ Driver::Driver(StringRef DriverExecutable, StringRef TargetTriple,
     SmallString<128> configFileDir(Dir);
     llvm::sys::path::append(configFileDir, CLANG_CONFIG_FILE_SYSTEM_DIR);
     llvm::sys::path::remove_dots(configFileDir, true);
-    SystemConfigDir = static_cast<std::string>(configFileDir);
+    SystemConfigDir = Saver.save(configFileDir.str());
   }
 #endif
 #if defined(CLANG_CONFIG_FILE_USER_DIR)
   {
     SmallString<128> P;
     llvm::sys::fs::expand_tilde(CLANG_CONFIG_FILE_USER_DIR, P);
-    UserConfigDir = static_cast<std::string>(P);
+    UserConfigDir = Saver.save(P.str());
   }
 #endif
 
   // Compute the path to the resource directory.
-  ResourceDir = GetResourcesPath(DriverExecutable);
+  ResourceDir = Saver.save(GetResourcesPath(this->DriverExecutable));
 }
 
 Driver::~Driver() {
@@ -562,18 +564,18 @@ bool Driver::loadConfigFiles() {
       CfgDir.append(
           CLOptions->getLastArgValue(options::OPT_config_system_dir_EQ));
       if (CfgDir.empty() || llvm::sys::fs::make_absolute(CfgDir))
-        SystemConfigDir.clear();
+        SystemConfigDir = StringRef();
       else
-        SystemConfigDir = static_cast<std::string>(CfgDir);
+        SystemConfigDir = Saver.save(CfgDir.str());
     }
     if (CLOptions->hasArg(options::OPT_config_user_dir_EQ)) {
       SmallString<128> CfgDir;
       llvm::sys::fs::expand_tilde(
           CLOptions->getLastArgValue(options::OPT_config_user_dir_EQ), CfgDir);
       if (CfgDir.empty() || llvm::sys::fs::make_absolute(CfgDir))
-        UserConfigDir.clear();
+        UserConfigDir = StringRef();
       else
-        UserConfigDir = static_cast<std::string>(CfgDir);
+        UserConfigDir = Saver.save(CfgDir.str());
     }
   }
 
@@ -834,12 +836,12 @@ Compilation *Driver::BuildCompilation(ArrayRef<const char *> ArgList) {
   // options, either by introducing new ones or by overloading gcc ones like -V
   // or -b.
   if (const Arg *A = Args.getLastArg(options::OPT_ccc_gcc_name))
-    CCCGenericGCCName = A->getValue();
+    CCCGenericGCCName = Saver.save(A->getValue());
 
   // Process -fproc-stat-report options.
   if (const Arg *A = Args.getLastArg(options::OPT_fproc_stat_report_EQ)) {
     CCPrintProcessStats = true;
-    CCPrintStatReportFilename = A->getValue();
+    CCPrintStatReportFilename = Saver.save(A->getValue());
   }
   if (Args.hasArg(options::OPT_fproc_stat_report))
     CCPrintProcessStats = true;
@@ -847,12 +849,12 @@ Compilation *Driver::BuildCompilation(ArrayRef<const char *> ArgList) {
   // FIXME: TargetTriple is used by the target-prefixed calls to as/ld
   // and getToolChain is const.
   if (const Arg *A = Args.getLastArg(options::OPT_target))
-    TargetTriple = A->getValue();
+    TargetTriple = Saver.save(A->getValue());
   if (const Arg *A = Args.getLastArg(options::OPT_ccc_install_dir))
-    Dir = A->getValue();
+    Dir = Saver.save(A->getValue());
   for (const Arg *A : Args.filtered(options::OPT_B)) {
     A->claim();
-    PrefixDirs.push_back(A->getValue(0));
+    PrefixDirs.push_back(Saver.save(A->getValue(0)));
   }
   if (std::optional<std::string> CompilerPathValue =
           llvm::sys::Process::GetEnv("COMPILER_PATH")) {
@@ -860,17 +862,17 @@ Compilation *Driver::BuildCompilation(ArrayRef<const char *> ArgList) {
     while (!CompilerPath.empty()) {
       std::pair<StringRef, StringRef> Split =
           CompilerPath.split(llvm::sys::EnvPathSeparator);
-      PrefixDirs.push_back(std::string(Split.first));
+      PrefixDirs.push_back(Saver.save(Split.first));
       CompilerPath = Split.second;
     }
   }
   if (const Arg *A = Args.getLastArg(options::OPT__sysroot_EQ))
-    SysRoot = A->getValue();
+    SysRoot = Saver.save(A->getValue());
   if (const Arg *A = Args.getLastArg(options::OPT__dyld_prefix_EQ))
-    DyldPrefix = A->getValue();
+    DyldPrefix = Saver.save(A->getValue());
 
   if (const Arg *A = Args.getLastArg(options::OPT_resource_dir))
-    ResourceDir = A->getValue();
+    ResourceDir = Saver.save(A->getValue());
 
   if (const Arg *A = Args.getLastArg(options::OPT_save_temps_EQ)) {
     SaveTemps = llvm::StringSwitch<SaveTempsMode>(A->getValue())
@@ -1551,7 +1553,7 @@ void Driver::PrintHelp(bool ShowHidden) const {
   llvm::opt::Visibility VisibilityMask = getOptionVisibilityMask();
 
   std::string Usage = llvm::formatv("{0} [options] file...", Name).str();
-  getOpts().printHelp(llvm::outs(), Usage.c_str(), DriverTitle.c_str(),
+  getOpts().printHelp(llvm::outs(), Usage.c_str(), DriverTitle.data(),
                       ShowHidden, /*ShowAllAliases=*/false,
                       VisibilityMask);
 }
@@ -1740,7 +1742,7 @@ bool Driver::HandleImmediateArgs(Compilation &C) {
     llvm::outs() << "programs: =";
     bool separator = false;
     // Print -B and COMPILER_PATH.
-    for (const std::string &Path : PrefixDirs) {
+    for (StringRef Path : PrefixDirs) {
       if (separator)
         llvm::outs() << llvm::sys::EnvPathSeparator;
       llvm::outs() << Path;
@@ -3130,14 +3132,19 @@ const char *Driver::GetNamedOutputPath(Compilation &C, const JobAction &JA,
 
 std::string Driver::GetFilePath(StringRef Name, const ToolChain &TC) const {
   // Search for Name in a list of paths.
-  auto SearchPaths = [&](const llvm::SmallVectorImpl<std::string> &P)
-      -> std::optional<std::string> {
+  auto SearchPaths = [&](const auto &P) -> std::optional<std::string> {
     // Respect a limited subset of the '-Bprefix' functionality in GCC by
     // attempting to use this prefix when looking for file paths.
-    for (const auto &Dir : P) {
+    for (StringRef Dir : P) {
       if (Dir.empty())
         continue;
-      SmallString<128> P(Dir[0] == '=' ? SysRoot + Dir.substr(1) : Dir);
+      SmallString<128> P;
+      if (Dir[0] == '=') {
+        P = SysRoot;
+        P += Dir.substr(1);
+      } else {
+        P = Dir;
+      }
       llvm::sys::path::append(P, Name);
       if (llvm::sys::fs::exists(Twine(P)))
         return std::string(P);

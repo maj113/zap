@@ -422,7 +422,7 @@ void tools::ARM64XObjcopy::ConstructJob(Compilation &C, const JobAction &JA,
 MSVCToolChain::MSVCToolChain(const Driver &D, const llvm::Triple &Triple,
                              const ArgList &Args)
     : ToolChain(D, Triple, Args) {
-  getProgramPaths().push_back(getDriver().Dir);
+  getProgramPaths().push_back(getDriver().Dir.str());
 
   if (Arg *A = Args.getLastArg(options::OPT_Xmicrosoft_visualc_tools_root))
     VCToolsDir = A->getValue();
@@ -687,7 +687,7 @@ static VersionTuple getMSVCVersionFromExe(const std::string &BinDir) {
 
 void MSVCToolChain::AddSystemIncludeWithSubfolder(
     const ArgList &DriverArgs, ArgStringList &CC1Args,
-    const std::string &folder, const Twine &subfolder1, const Twine &subfolder2,
+    StringRef folder, const Twine &subfolder1, const Twine &subfolder2,
     const Twine &subfolder3) const {
   llvm::SmallString<128> path(folder);
   llvm::sys::path::append(path, subfolder1, subfolder2, subfolder3);

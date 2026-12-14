@@ -139,10 +139,10 @@ void tools::gcc::Common::ConstructJob(Compilation &C, const JobAction &JA,
     }
   }
 
-  const std::string &customGCCName = D.getCCCGenericGCCName();
+  StringRef customGCCName = D.getCCCGenericGCCName();
   const char *GCCName;
   if (!customGCCName.empty())
-    GCCName = customGCCName.c_str();
+    GCCName = customGCCName.data();
   else if (D.CCCIsCXX()) {
     GCCName = "g++";
   } else
@@ -865,12 +865,12 @@ void Generic_GCC::GCCInstallationDetector::init(
   } else {
     // If we have a SysRoot, try that first.
     if (!D.SysRoot.empty()) {
-      Prefixes.push_back(D.SysRoot);
+      Prefixes.push_back(D.SysRoot.str());
       AddDefaultGCCPrefixes(TargetTriple, Prefixes, D.SysRoot);
     }
 
     // Then look for gcc installed alongside clang.
-    Prefixes.push_back(D.Dir + "/..");
+    Prefixes.push_back((D.Dir + "/..").str());
 
     // Next, look for prefix(es) that correspond to distribution-supplied gcc
     // installations.
@@ -1271,7 +1271,7 @@ bool Generic_GCC::GCCInstallationDetector::ScanGentooGccConfig(
 Generic_GCC::Generic_GCC(const Driver &D, const llvm::Triple &Triple,
                          const ArgList &Args)
     : ToolChain(D, Triple, Args), GCCInstallation(D) {
-  getProgramPaths().push_back(getDriver().Dir);
+  getProgramPaths().push_back(getDriver().Dir.str());
 }
 
 Generic_GCC::~Generic_GCC() {}
