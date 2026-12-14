@@ -18,6 +18,7 @@
 #include "llvm/ADT/PostOrderIterator.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
+#include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Analysis/AliasAnalysis.h"
@@ -92,10 +93,7 @@
 #include <iterator>
 #include <limits>
 #include <memory>
-#include <optional>
-#include <string>
 #include <utility>
-#include <vector>
 
 using namespace llvm;
 
@@ -676,14 +674,14 @@ void SelectionDAGISel::ComputeLiveOutVRegInfo() {
 }
 
 void SelectionDAGISel::CodeGenAndEmitDAG() {
-  std::string BlockName;
-
   // Pre-type legalization allow creation of any node types.
   CurDAG->NewNodesMustHaveLegalTypes = false;
 
 #ifndef NDEBUG
-  BlockName =
-      (MF->getName() + ":" + FuncInfo->MBB->getBasicBlock()->getName()).str();
+  // For the dumps, which exist only with assertions.
+  SmallString<128> BlockName;
+  (MF->getName() + ":" + FuncInfo->MBB->getBasicBlock()->getName())
+      .toVector(BlockName);
 #endif
   ISEL_DUMP(dbgs() << "\nInitial selection DAG: "
                    << printMBBReference(*FuncInfo->MBB) << " '" << BlockName
@@ -4006,8 +4004,8 @@ bool SelectionDAGISel::mayRaiseFPException(SDNode *N) const {
 }
 
 void SelectionDAGISel::CannotYetSelect(SDNode *N) {
-  std::string msg;
-  raw_string_ostream Msg(msg);
+  SmallString<256> msg;
+  raw_svector_ostream Msg(msg);
   Msg << "Cannot select: ";
 
   Msg.enable_colors(errs().has_colors());

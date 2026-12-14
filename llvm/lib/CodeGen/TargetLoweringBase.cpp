@@ -12,6 +12,7 @@
 
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringRef.h"
@@ -2036,8 +2037,8 @@ static StringRef getRecipEstimateForFunc(const Function &F) {
 /// This string should match the corresponding option to the front-end's
 /// "-mrecip" flag assuming those strings have been passed through in an
 /// attribute string. For example, "vec-divf" for a division of a vXf32.
-static std::string getReciprocalOpName(bool IsSqrt, EVT VT) {
-  std::string Name = VT.isVector() ? "vec-" : "";
+static SmallString<16> getReciprocalOpName(bool IsSqrt, EVT VT) {
+  SmallString<16> Name(VT.isVector() ? "vec-" : "");
 
   Name += IsSqrt ? "sqrt" : "div";
 
@@ -2114,9 +2115,8 @@ static int getOpEnabled(bool IsSqrt, EVT VT, StringRef Override) {
   }
 
   // The attribute string may omit the size suffix ('f'/'d').
-  std::string VTName = getReciprocalOpName(IsSqrt, VT);
-  std::string VTNameNoSize = VTName;
-  VTNameNoSize.pop_back();
+  const SmallString<16> VTName = getReciprocalOpName(IsSqrt, VT);
+  const StringRef VTNameNoSize = VTName.str().drop_back();
   static const char DisabledPrefix = '!';
 
   for (StringRef RecipType : OverrideVector) {
@@ -2169,9 +2169,8 @@ static int getOpRefinementSteps(bool IsSqrt, EVT VT, StringRef Override) {
   }
 
   // The attribute string may omit the size suffix ('f'/'d').
-  std::string VTName = getReciprocalOpName(IsSqrt, VT);
-  std::string VTNameNoSize = VTName;
-  VTNameNoSize.pop_back();
+  const SmallString<16> VTName = getReciprocalOpName(IsSqrt, VT);
+  const StringRef VTNameNoSize = VTName.str().drop_back();
 
   for (StringRef RecipType : OverrideVector) {
     size_t RefPos;
