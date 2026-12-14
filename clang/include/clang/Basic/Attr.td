@@ -2337,14 +2337,6 @@ def TypeVisibility : InheritableAttr {
   // let Subjects = SubjectList<[Tag, ObjCInterface, Namespace], ErrorDiag>;
 }
 
-def VecReturn : InheritableAttr {
-  // This attribute does not have a C [[]] spelling because it only appertains
-  // to C++ struct/class/union.
-  // FIXME: should this attribute have a CPlusPlus language option?
-  let Spellings = [Clang<"vecreturn", 0>];
-  let Subjects = SubjectList<[CXXRecord], ErrorDiag>;
-}
-
 def WarnUnused : InheritableAttr {
   let Spellings = [GCC<"warn_unused">];
   let Subjects = SubjectList<[Record]>;
