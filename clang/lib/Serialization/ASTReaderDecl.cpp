@@ -3045,19 +3045,15 @@ void ASTReader::PassInterestingDeclsToConsumer() {
 
   auto ConsumingPotentialInterestingDecls = [this]() {
     while (!PotentiallyInterestingDecls.empty()) {
-      Decl *D = PotentiallyInterestingDecls.front();
-      PotentiallyInterestingDecls.pop_front();
+      Decl *D = PotentiallyInterestingDecls.pop_front();
       if (isConsumerInterestedIn(D))
         PassInterestingDeclToConsumer(D);
     }
   };
-  std::deque<Decl *> MaybeInterestingDecls =
-      std::move(PotentiallyInterestingDecls);
-  PotentiallyInterestingDecls.clear();
+  FIFO<Decl *> MaybeInterestingDecls = PotentiallyInterestingDecls.take();
   assert(PotentiallyInterestingDecls.empty());
   while (!MaybeInterestingDecls.empty()) {
-    Decl *D = MaybeInterestingDecls.front();
-    MaybeInterestingDecls.pop_front();
+    Decl *D = MaybeInterestingDecls.pop_front();
     // Since we load the variable's initializers lazily, it'd be problematic
     // if the initializers dependent on each other. So here we try to load the
     // initializers of static variables to make sure they are passed to code
