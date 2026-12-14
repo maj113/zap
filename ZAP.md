@@ -525,7 +525,14 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
 - The MSVC target ABI (mangling, vtables, EH, RTTI) and the Microsoft extensions (`__declspec`,
   calling conventions, `-fms-extensions`, `-fms-compatibility`, `-fms-volatile`,
   `-fms-runtime-lib=`, SEH) stay: programs compiled by Zap use them.
-- Open: the Objective-C/C++, OpenMP, OpenACC, CUDA/HIP, OpenCL, SYCL and HLSL languages (AST nodes,
+- Done: Objective-C: AST nodes (Decl/Stmt/Expr/Type), selectors and SelectorTable, ObjC
+  DeclarationName kinds, @-keywords and KEYOBJC keywords, method pool/selector serialization,
+  ObjC-only attributes (`__kindof`, `called_once`), ObjC pointer-auth schemas, unreferenced ObjC
+  diagnostics; the JSON AST dumper and bytecode disassembler. `__builtin_available` keeps
+  AvailabilityCheckExpr. The ObjC GC/lifetime qualifiers and the `objc_gc`/`objc_ownership` type
+  attributes stay: C code can spell them and they change type identity. Block encoding
+  (`getObjCEncodingForBlock`) also stays.
+- Open: the OpenMP, OpenACC, CUDA/HIP, OpenCL, SYCL and HLSL languages (AST nodes,
   serialization records, Sema, Parse, CodeGen; about 62k lines in Sema alone), the driver offload
   pipeline, code completion and `clang-c/Index.h`, APINotes, ASTUnit/PrecompiledPreamble,
   ASTImporter, InterfaceStubs, ModuleFileExtension, the dependency-directives scanner, Options.td
