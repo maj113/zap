@@ -59,7 +59,9 @@ set images ${bin}/clang.exe ${bin}/clang++.exe ${bin}/lld-link.exe ${bin}/ld.lld
 generate ${tree}/imports.checked FROM ${images} ${bin}/zap-build.exe RUN =stamp $out ${python}
     ${source}/utils/zap/audit_imports.py ${bin}
 generate ${tree}/loads.checked FROM ${images} RUN =stamp $out ${python} ${source}/utils/zap/check_loads.py ${bin}
-default ${tree}/imports.checked ${tree}/loads.checked
+# An instrumented build's programs exit through the C runtime, which loads kernel.appcore.dll and msvcrt.dll: no load
+# check for them (they are never shipped)
+default ${tree}/imports.checked !instrument:${tree}/loads.checked
 end
 # On Linux the import audit: only libc.so.6, at versions up to GLIBC_2.34 (the reference app's oldest supported glibc)
 if linux

@@ -396,8 +396,9 @@ installed, llvm-ar, llvm-lib, llvm-profdata). Report: `android/ZapImports-p2.md`
   the CRT: `atexit` and a static constructor (its registration), `malloc`/`calloc`/`free`/`strdup`,
   stdio (`fopen`, `_fdopen`, `fread`/`fwrite`/`fseek`/`ftell`/`fflush`/`fclose`, `fprintf`,
   `snprintf`), `_open_osfhandle`/`_get_osfhandle`/`_chsize`, `_mkdir`, `getenv`/`_putenv`, `getpid`,
-  `errno`/`strerror`, `atoi` and the string functions; kernel32 for the rest. The instrumented build
-  of a CRT-free Zap needs a small shim of these.
+  `errno`/`strerror`, `atoi` and the string functions; kernel32 for the rest. Decision (ZapRuntime,
+  ZapPgoRT): no shim; an instrumented build links the C runtime (on Windows its shipped programs
+  take the CRT's entry instead of Entry.cpp and drop /NODEFAULTLIB; `!instrument:` in the rules).
 
 ### Standard library
 
