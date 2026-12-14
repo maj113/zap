@@ -14722,7 +14722,7 @@ ExprResult Sema::BuildCallToMemberFunction(Scope *S, Expr *MemExprE,
   auto BuildRecoveryExpr = [&](QualType Type) {
     if (!AllowRecovery)
       return ExprError();
-    std::vector<Expr *> SubExprs = {MemExprE};
+    SmallVector<Expr *, 8> SubExprs = {MemExprE};
     llvm::append_range(SubExprs, Args);
     return CreateRecoveryExpr(MemExprE->getBeginLoc(), RParenLoc, SubExprs,
                               Type);

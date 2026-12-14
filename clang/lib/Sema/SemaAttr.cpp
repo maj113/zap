@@ -1378,11 +1378,10 @@ void Sema::ActOnPragmaExport(IdentifierInfo *IdentId, SourceLocation NameLoc,
                       VisibilityAttr::Default);
 }
 
-typedef std::vector<std::pair<unsigned, SourceLocation> > VisStack;
 enum : unsigned { NoVisibility = ~0U };
 
 void Sema::AddPushedVisibilityAttribute(Decl *D) {
-  if (!VisContext)
+  if (VisStack.empty())
     return;
 
   NamedDecl *ND = dyn_cast<NamedDecl>(D);
@@ -1390,29 +1389,18 @@ void Sema::AddPushedVisibilityAttribute(Decl *D) {
   if (ND && ND->getExplicitVisibility(NamedDecl::VisibilityForValue, Vis))
     return;
 
-  VisStack *Stack = static_cast<VisStack*>(VisContext);
-  unsigned rawType = Stack->back().first;
+  unsigned rawType = VisStack.back().first;
   if (rawType == NoVisibility) return;
 
   VisibilityAttr::VisibilityType type
     = (VisibilityAttr::VisibilityType) rawType;
-  SourceLocation loc = Stack->back().second;
+  SourceLocation loc = VisStack.back().second;
 
   D->addAttr(VisibilityAttr::CreateImplicit(Context, type, loc));
 }
 
-void Sema::FreeVisContext() {
-  delete static_cast<VisStack*>(VisContext);
-  VisContext = nullptr;
-}
-
 static void PushPragmaVisibility(Sema &S, unsigned type, SourceLocation loc) {
-  // Put visibility on stack.
-  if (!S.VisContext)
-    S.VisContext = new VisStack;
-
-  VisStack *Stack = static_cast<VisStack*>(S.VisContext);
-  Stack->push_back(std::make_pair(type, loc));
+  S.VisStack.push_back(std::make_pair(type, loc));
 }
 
 void Sema::ActOnPragmaVisibility(const IdentifierInfo* VisType,
@@ -1539,15 +1527,13 @@ void Sema::PushNamespaceVisibilityAttr(const VisibilityAttr *Attr,
 }
 
 void Sema::PopPragmaVisibility(bool IsNamespaceEnd, SourceLocation EndLoc) {
-  if (!VisContext) {
+  if (VisStack.empty()) {
     Diag(EndLoc, diag::err_pragma_pop_visibility_mismatch);
     return;
   }
 
   // Pop visibility from stack
-  VisStack *Stack = static_cast<VisStack*>(VisContext);
-
-  const std::pair<unsigned, SourceLocation> *Back = &Stack->back();
+  const std::pair<unsigned, SourceLocation> *Back = &VisStack.back();
   bool StartsWithPragma = Back->first != NoVisibility;
   if (StartsWithPragma && IsNamespaceEnd) {
     Diag(Back->second, diag::err_pragma_push_visibility_mismatch);
@@ -1555,8 +1541,8 @@ void Sema::PopPragmaVisibility(bool IsNamespaceEnd, SourceLocation EndLoc) {
 
     // For better error recovery, eat all pushes inside the namespace.
     do {
-      Stack->pop_back();
-      Back = &Stack->back();
+      VisStack.pop_back();
+      Back = &VisStack.back();
       StartsWithPragma = Back->first != NoVisibility;
     } while (StartsWithPragma);
   } else if (!StartsWithPragma && !IsNamespaceEnd) {
@@ -1565,10 +1551,7 @@ void Sema::PopPragmaVisibility(bool IsNamespaceEnd, SourceLocation EndLoc) {
     return;
   }
 
-  Stack->pop_back();
-  // To simplify the implementation, never keep around an empty stack.
-  if (Stack->empty())
-    FreeVisContext();
+  VisStack.pop_back();
 }
 
 // 'Subject' is the entity the attribute appertains to: a Decl, a Stmt, or a

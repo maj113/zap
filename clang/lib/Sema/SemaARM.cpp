@@ -1243,7 +1243,7 @@ void SemaARM::handleNewAttr(Decl *D, const ParsedAttr &AL) {
     return;
   }
 
-  std::vector<StringRef> NewState;
+  SmallVector<StringRef, 4> NewState;
   if (const auto *ExistingAttr = D->getAttr<ArmNewAttr>()) {
     for (StringRef S : ExistingAttr->newArgs())
       NewState.push_back(S);

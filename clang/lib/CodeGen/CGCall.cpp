@@ -1335,7 +1335,8 @@ static llvm::Value *CoerceIntOrPtrToIntOrPtr(llvm::Value *Val, llvm::Type *Ty,
 
 static llvm::Value *CreatePFPCoercedLoad(Address Src, QualType SrcFETy,
                                          llvm::Type *Ty, CodeGenFunction &CGF) {
-  std::vector<PFPField> PFPFields = CGF.getContext().findPFPFields(SrcFETy);
+  SmallVector<PFPField, 4> PFPFields;
+  CGF.getContext().findPFPFields(SrcFETy, PFPFields);
   if (PFPFields.empty())
     return nullptr;
 
@@ -1472,7 +1473,8 @@ static llvm::Value *CreateCoercedLoad(Address Src, QualType SrcFETy,
 
 static bool CreatePFPCoercedStore(llvm::Value *Src, QualType SrcFETy,
                                   Address Dst, CodeGenFunction &CGF) {
-  std::vector<PFPField> PFPFields = CGF.getContext().findPFPFields(SrcFETy);
+  SmallVector<PFPField, 4> PFPFields;
+  CGF.getContext().findPFPFields(SrcFETy, PFPFields);
   if (PFPFields.empty())
     return false;
 

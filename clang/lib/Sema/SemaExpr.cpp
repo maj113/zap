@@ -12795,7 +12795,7 @@ static void DiagnoseRecursiveConstFields(Sema &S, const ValueDecl *VD,
                                          SourceLocation Loc, SourceRange Range,
                                          OriginalExprKind OEK,
                                          bool &DiagnosticEmitted) {
-  std::vector<const RecordType *> RecordTypeList;
+  SmallVector<const RecordType *, 8> RecordTypeList;
   RecordTypeList.push_back(Ty);
   unsigned NextToCheckIndex = 0;
   // We walk the record hierarchy breadth-first to ensure that we print

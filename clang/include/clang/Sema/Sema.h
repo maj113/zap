@@ -1761,8 +1761,9 @@ public:
   /// Sections used with #pragma alloc_text.
   llvm::StringMap<std::tuple<StringRef, SourceLocation>> FunctionToSectionMap;
 
-  /// VisContext - Manages the stack for \#pragma GCC visibility.
-  void *VisContext; // Really a "PragmaVisStack*"
+  /// The stack for \#pragma GCC visibility: a visibility type (or ~0U for a
+  /// namespace with a visibility attribute) and its location.
+  SmallVector<std::pair<unsigned, SourceLocation>, 0> VisStack;
 
   /// This an attribute introduced by \#pragma clang attribute.
   struct PragmaAttributeEntry {
@@ -2038,9 +2039,6 @@ public:
   /// AddPushedVisibilityAttribute - If '\#pragma GCC visibility' was used,
   /// add an appropriate visibility attribute.
   void AddPushedVisibilityAttribute(Decl *RD);
-
-  /// FreeVisContext - Deallocate and null out VisContext.
-  void FreeVisContext();
 
   /// ActOnPragmaVisibility - Called on well formed \#pragma GCC visibility... .
   void ActOnPragmaVisibility(const IdentifierInfo *VisType,
@@ -7849,7 +7847,7 @@ public:
 
   /// Do an explicit extend of the given block pointer if we're in ARC.
 
-  std::vector<std::pair<QualType, unsigned>> ExcessPrecisionNotSatisfied;
+  SmallVector<std::pair<QualType, unsigned>, 0> ExcessPrecisionNotSatisfied;
   SourceLocation LocationOfExcessPrecisionNotSatisfied;
   void DiagnosePrecisionLossInComplexDivision();
 

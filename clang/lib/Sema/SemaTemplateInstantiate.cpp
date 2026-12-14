@@ -1601,7 +1601,7 @@ namespace {
       }
       switch (Arg.getKind()) {
       case TemplateArgument::Pack: {
-        std::vector<TemplateArgument> TArgs;
+        SmallVector<TemplateArgument, 8> TArgs;
         assert(SemaRef.CodeSynthesisContexts.empty() ||
                SemaRef.CodeSynthesisContexts.back().Kind ==
                    Sema::CodeSynthesisContext::BuildingDeductionGuides);
