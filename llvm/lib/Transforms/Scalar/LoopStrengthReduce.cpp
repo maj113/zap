@@ -119,7 +119,6 @@
 #include <cstdint>
 #include <iterator>
 #include <limits>
-#include <map>
 #include <numeric>
 #include <optional>
 #include <utility>
@@ -255,8 +254,8 @@ public:
   }
 };
 
-// This is needed for the Compare type of std::map when Immediate is used
-// as a key. We don't need it to be fully correct against any value of vscale,
+// This orders the per-register offsets when Immediate is used as a sort
+// key. We don't need it to be fully correct against any value of vscale,
 // just to make sure that vscale-related terms in the map are considered against
 // each other rather than being mixed up and potentially missing opportunities.
 struct KeyOrderTargetImmediate {
@@ -4315,7 +4314,18 @@ struct WorkItem {
 /// opportunities between them.
 void LSRInstance::GenerateCrossUseConstantOffsets() {
   // Group the registers by their value without any added constant offset.
-  using ImmMapTy = std::map<Immediate, const SCEV *, KeyOrderTargetImmediate>;
+  // Per register: (offset, original register), sorted by offset with one entry
+  // per offset, the first one seen.
+  struct ImmEntry {
+    Immediate first;
+    const SCEV *second;
+  };
+  using ImmMapTy = SmallVector<ImmEntry, 4>;
+  auto LowerBound = [](const ImmMapTy &Imms, Immediate Key) {
+    return partition_point(Imms, [&](const ImmEntry &E) {
+      return KeyOrderTargetImmediate()(E.first, Key);
+    });
+  };
 
   DenseMap<const SCEV *, ImmMapTy> Map;
   DenseMap<const SCEV *, SmallBitVector> UsedByIndicesMap;
@@ -4327,7 +4337,10 @@ void LSRInstance::GenerateCrossUseConstantOffsets() {
     auto Pair = Map.try_emplace(Reg);
     if (Pair.second)
       Sequence.push_back(Reg);
-    Pair.first->second.insert(std::make_pair(Imm, Use));
+    ImmMapTy &Imms = Pair.first->second;
+    const ImmEntry *Pos = LowerBound(Imms, Imm);
+    if (Pos == Imms.end() || KeyOrderTargetImmediate()(Imm, Pos->first))
+      Imms.insert(Imms.begin() + (Pos - Imms.begin()), ImmEntry{Imm, Use});
     UsedByIndicesMap[Reg] |= RegUses.getUsedByIndices(Use);
   }
 
@@ -4345,8 +4358,7 @@ void LSRInstance::GenerateCrossUseConstantOffsets() {
       continue;
 
     // Examine each offset.
-    for (ImmMapTy::const_iterator J = Imms.begin(), JE = Imms.end();
-         J != JE; ++J) {
+    for (const ImmEntry *J = Imms.begin(), *JE = Imms.end(); J != JE; ++J) {
       const SCEV *OrigReg = J->second;
 
       Immediate JImm = J->first;
@@ -4360,7 +4372,7 @@ void LSRInstance::GenerateCrossUseConstantOffsets() {
       // Conservatively examine offsets between this orig reg a few selected
       // other orig regs.
       Immediate First = Imms.begin()->first;
-      Immediate Last = std::prev(Imms.end())->first;
+      Immediate Last = Imms.back().first;
       if (!First.isCompatibleImmediate(Last)) {
         continue;
       }
@@ -4375,9 +4387,9 @@ void LSRInstance::GenerateCrossUseConstantOffsets() {
       // If the result is negative and FI is odd and LI even (or vice versa),
       // we rounded towards -inf. Add 1 in that case, to round towards 0.
       Avg = Avg + ((FI ^ LI) & ((uint64_t)Avg >> 63));
-      ImmMapTy::const_iterator OtherImms[] = {
-          Imms.begin(), std::prev(Imms.end()),
-          Imms.lower_bound(Immediate::get(Avg, Scalable))};
+      const ImmEntry *OtherImms[] = {
+          Imms.begin(), Imms.end() - 1,
+          LowerBound(Imms, Immediate::get(Avg, Scalable))};
       for (const auto &M : OtherImms) {
         if (M == J || M == JE) continue;
         if (!JImm.isCompatibleImmediate(M->first))

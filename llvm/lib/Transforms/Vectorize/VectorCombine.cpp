@@ -39,7 +39,6 @@
 #include <array>
 #include <numeric>
 #include <optional>
-#include <set>
 
 #include "llvm/Transforms/Utils/InstructionWorklist.h"
 
@@ -5574,7 +5573,8 @@ bool VectorCombine::foldSelectShuffle(Instruction &I, bool FromReduction) {
   // than once, we only account for unique shuffle patterns. This adjustment
   // prevents inflated costs in the cost model for wide vectors split into
   // several register-sized groups.
-  std::set<SmallVector<int, 4>> UniqueShuffles;
+  // Membership only: the groups seen so far.
+  SmallVector<SmallVector<int, 4>, 8> UniqueShuffles;
   auto AddShuffleMaskAdjustedCost = [&](InstructionCost C, ArrayRef<int> Mask) {
     // Compute the cost for performing the shuffle over the full vector.
     auto ShuffleCost =
@@ -5590,8 +5590,10 @@ bool VectorCombine::foldSelectShuffle(Instruction &I, bool FromReduction) {
     for (unsigned I = 0; I < NumFullVectors; ++I) {
       for (unsigned J = 0; J < MaxElementsInVector; ++J)
         SubShuffle[J] = Mask[MaxElementsInVector * I + J];
-      if (UniqueShuffles.insert(SubShuffle).second)
+      if (!is_contained(UniqueShuffles, SubShuffle)) {
+        UniqueShuffles.push_back(SubShuffle);
         NumUniqueGroups += 1;
+      }
     }
     return C + ShuffleCost * NumUniqueGroups / NumGroups;
   };
@@ -5650,10 +5652,15 @@ bool VectorCombine::foldSelectShuffle(Instruction &I, bool FromReduction) {
   UniqueShuffles.clear();
   CostAfter += std::accumulate(ReconstructMasks.begin(), ReconstructMasks.end(),
                                InstructionCost(0), AddShuffleMaskAdjustedCost);
-  std::set<SmallVector<int>> OutputShuffleMasks({V1A, V1B, V2A, V2B});
-  CostAfter +=
-      std::accumulate(OutputShuffleMasks.begin(), OutputShuffleMasks.end(),
-                      InstructionCost(0), AddShuffleMaskCost);
+  // Each distinct output mask is costed once; the sum does not depend on the
+  // order.
+  SmallVector<ArrayRef<int>, 4> OutputShuffleMasks;
+  for (ArrayRef<int> Mask : {ArrayRef<int>(V1A), ArrayRef<int>(V1B),
+                             ArrayRef<int>(V2A), ArrayRef<int>(V2B)})
+    if (!is_contained(OutputShuffleMasks, Mask))
+      OutputShuffleMasks.push_back(Mask);
+  for (ArrayRef<int> Mask : OutputShuffleMasks)
+    CostAfter = AddShuffleMaskCost(CostAfter, Mask);
 
   if (CostBefore < CostAfter ||
       (CostBefore == CostAfter && !feedsIntoVectorReduction(SVI)))

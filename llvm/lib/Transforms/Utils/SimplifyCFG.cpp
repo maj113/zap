@@ -83,7 +83,6 @@
 #include <cstdint>
 #include <iterator>
 #include <optional>
-#include <set>
 #include <tuple>
 #include <utility>
 
@@ -1221,11 +1220,12 @@ bool SimplifyCFGOpt::performValueComparisonIntoPredecessorFolding(
     // If this is not the default destination from PSI, only the edges
     // in SI that occur in PSI with a destination of BB will be
     // activated.
-    std::set<ConstantInt *, ConstantIntOrdering> PTIHandled;
+    // Kept sorted by unsigned value, without duplicates.
+    SmallVector<ConstantInt *, 8> PTIHandled;
     DenseMap<ConstantInt *, uint64_t> WeightsForHandled;
     for (unsigned i = 0, e = PredCases.size(); i != e; ++i)
       if (PredCases[i].Dest == BB) {
-        PTIHandled.insert(PredCases[i].Value);
+        PTIHandled.push_back(PredCases[i].Value);
 
         if (PredHasWeights || SuccHasWeights) {
           WeightsForHandled[PredCases[i].Value] = Weights[i + 1];
@@ -1238,18 +1238,23 @@ bool SimplifyCFGOpt::performValueComparisonIntoPredecessorFolding(
         --i;
         --e;
       }
+    llvm::sort(PTIHandled, ConstantIntOrdering());
+    PTIHandled.erase(llvm::unique(PTIHandled), PTIHandled.end());
 
     // Okay, now we know which constants were sent to BB from the
     // predecessor.  Figure out where they will all go now.
-    for (const ValueEqualityComparisonCase &Case : BBCases)
-      if (PTIHandled.count(Case.Value)) {
+    for (const ValueEqualityComparisonCase &Case : BBCases) {
+      auto *Handled =
+          llvm::lower_bound(PTIHandled, Case.Value, ConstantIntOrdering());
+      if (Handled != PTIHandled.end() && *Handled == Case.Value) {
         // If this is one we are capable of getting...
         if (PredHasWeights || SuccHasWeights)
           Weights.push_back(WeightsForHandled[Case.Value]);
         PredCases.push_back(Case);
         ++NewSuccessors[Case.Dest];
-        PTIHandled.erase(Case.Value); // This constant is taken care of
+        PTIHandled.erase(Handled); // This constant is taken care of
       }
+    }
 
     // If there are any constants vectored to BB that TI doesn't handle,
     // they must go to the default destination of TI.
