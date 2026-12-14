@@ -126,9 +126,6 @@ class CompilerInstance {
   /// at them.
   llvm::StableArray<llvm::vfs::OutputFile> OutputFiles{1u << 12, 4096};
 
-  /// Force an output buffer.
-  std::unique_ptr<llvm::raw_pwrite_stream> OutputStream;
-
   CompilerInstance(const CompilerInstance &) = delete;
   void operator=(const CompilerInstance &) = delete;
 public:
@@ -550,14 +547,6 @@ public:
                                       SourceManager &SourceMgr);
 
   /// @}
-
-  void setOutputStream(std::unique_ptr<llvm::raw_pwrite_stream> OutStream) {
-    OutputStream = std::move(OutStream);
-  }
-
-  std::unique_ptr<llvm::raw_pwrite_stream> takeOutputStream() {
-    return std::move(OutputStream);
-  }
 
   InMemoryModuleCache &getModuleCache() const { return ModCache; }
 };

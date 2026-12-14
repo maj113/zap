@@ -346,7 +346,6 @@ ContentCache &SourceManager::getOrCreateContentCache(FileEntryRef FileEnt,
   Entry = &ContentCaches.emplace_back(FileEnt);
 
   Entry->IsFileVolatile = UserFilesAreVolatile && !isSystemFile;
-  Entry->IsTransient = FilesAreTransient;
   Entry->BufferOverridden |= FileEnt.isNamedPipe();
 
   return *Entry;

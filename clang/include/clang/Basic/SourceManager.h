@@ -651,11 +651,6 @@ class SourceManager : public RefCountedBase<SourceManager> {
   /// (likely to change while trying to use them). Defaults to false.
   bool UserFilesAreVolatile;
 
-  /// True if all files read during this compilation should be treated
-  /// as transient (may not be present in later compilations using a module
-  /// file created from this compilation). Defaults to false.
-  bool FilesAreTransient = false;
-
   /// Files that were overridden with a memory buffer.
   llvm::DenseSet<const FileEntry *> OverriddenFilesWithBuffer;
 
@@ -788,10 +783,6 @@ public:
 
   FileManager &getFileManager() const { return FileMgr; }
 
-  /// True if non-system source files should be treated as volatile
-  /// (likely to change while trying to use them).
-  bool userFilesAreVolatile() const { return UserFilesAreVolatile; }
-
 
   //===--------------------------------------------------------------------===//
   // MainFileID creation and querying methods.
@@ -901,12 +892,6 @@ public:
   /// This should be called before parsing has begun.
   OptionalFileEntryRef bypassFileContentsOverride(FileEntryRef File);
 
-  /// Specify that all files that are read during this compilation are
-  /// transient.
-  void setAllFilesAreTransient(bool Transient) {
-    FilesAreTransient = Transient;
-  }
-
   //===--------------------------------------------------------------------===//
   // FileID manipulation methods.
   //===--------------------------------------------------------------------===//
@@ -975,14 +960,6 @@ public:
   /// \param FID The file ID whose contents will be returned.
   std::optional<StringRef> getBufferDataOrNone(FileID FID) const;
 
-  /// Get the number of FileIDs (files and macros) that were created
-  /// during preprocessing of \p FID, including it.
-  unsigned getNumCreatedFIDsForFileID(FileID FID) const {
-    if (auto *Entry = getSLocEntryForFile(FID))
-      return Entry->getFile().NumCreatedFIDs;
-    return 0;
-  }
-
   /// Set the number of FileIDs (files and macros) that were created
   /// during preprocessing of \p FID, including it.
   void setNumCreatedFIDsForFileID(FileID FID, unsigned NumFIDs,
@@ -1016,15 +993,6 @@ public:
   SourceLocation getLocForStartOfFile(FileID FID) const {
     if (auto *Entry = getSLocEntryForFile(FID))
       return SourceLocation::getFileLoc(Entry->getOffset());
-    return SourceLocation();
-  }
-
-  /// Return the source location corresponding to the last byte of the
-  /// specified file.
-  SourceLocation getLocForEndOfFile(FileID FID) const {
-    if (auto *Entry = getSLocEntryForFile(FID))
-      return SourceLocation::getFileLoc(Entry->getOffset() +
-                                        getFileIDSize(FID));
     return SourceLocation();
   }
 
@@ -1399,11 +1367,6 @@ public:
     return isSystem(getFileCharacteristic(Loc));
   }
 
-  /// Returns if a SourceLocation is in an "extern C" system header.
-  bool isInExternCSystemHeader(SourceLocation Loc) const {
-    return getFileCharacteristic(Loc) == SrcMgr::C_ExternCSystem;
-  }
-
   /// Returns whether \p Loc is expanded from a macro in a system header.
   bool isInSystemMacro(SourceLocation loc) const {
     if (!loc.isMacroID())
@@ -1460,16 +1423,6 @@ public:
 
   /// Retrieve the stored line table.
   LineTableInfo &getLineTable();
-
-  //===--------------------------------------------------------------------===//
-  // Queries for performance analysis.
-  //===--------------------------------------------------------------------===//
-
-  /// Return the total amount of physical memory allocated by the
-  /// ContentCache allocator.
-  size_t getContentCacheSize() const {
-    return ContentCacheAlloc.getTotalMemory();
-  }
 
   //===--------------------------------------------------------------------===//
   // Other miscellaneous methods.
@@ -1537,23 +1490,12 @@ public:
     return LHSLoaded;
   }
 
-  /// Return true if the Point is within Start and End.
-  bool isPointWithin(SourceLocation Location, SourceLocation Start,
-                     SourceLocation End) const {
-    return Location == Start || Location == End ||
-           (isBeforeInTranslationUnit(Start, Location) &&
-            isBeforeInTranslationUnit(Location, End));
-  }
-
   // Iterators over FileInfos.
   using fileinfo_iterator =
       llvm::DenseMap<FileEntryRef, SrcMgr::ContentCache *>::const_iterator;
 
   fileinfo_iterator fileinfo_begin() const { return FileInfos.begin(); }
   fileinfo_iterator fileinfo_end() const { return FileInfos.end(); }
-  bool hasFileInfo(const FileEntry *File) const {
-    return FileInfos.find_as(File) != FileInfos.end();
-  }
 
   /// Print statistics to stderr.
   void PrintStats() const;
@@ -1640,11 +1582,6 @@ public:
   bool isLoadedFileID(FileID FID) const {
     assert(FID.ID != -1 && "Using FileID sentinel value");
     return FID.ID < 0;
-  }
-
-  /// Returns true if \p FID did not come from a PCH/Module.
-  bool isLocalFileID(FileID FID) const {
-    return !isLoadedFileID(FID);
   }
 
   /// Gets the location of the immediate macro caller, one level up the stack
