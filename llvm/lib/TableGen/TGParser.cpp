@@ -354,6 +354,15 @@ bool TGParser::AddParentClass(Record *CurRec, ClassReference &ParentClass) {
     if (AddValue(CurRec, ParentClass.RefRange.Start, Field, SC))
       return true;
 
+  // Only these fields can refer to the template arguments and the implicit
+  // name of SC (both qualified with SC's name), which is all that R resolves.
+  SmallVector<unsigned, 64> Fields;
+  Fields.reserve(SC->getValues().size());
+  for (const RecordVal &Field : SC->getValues())
+    Fields.push_back(CurRec->getValue(Field.getNameInit()) -
+                     CurRec->getValues().data());
+  llvm::sort(Fields);
+
   if (resolveArgumentsOfClass(R, SC, ParentClass.TemplateArgs,
                               ParentClass.RefRange.Start))
     return true;
@@ -372,7 +381,7 @@ bool TGParser::AddParentClass(Record *CurRec, ClassReference &ParentClass) {
     Name = CurRec->getNameInit();
   R.set(QualifiedNameOfImplicitName(*SC), Name);
 
-  CurRec->resolveReferences(R);
+  CurRec->resolveFieldReferences(R, Fields);
 
   // Since everything went well, we can now set the "superclass" list for the
   // current record.

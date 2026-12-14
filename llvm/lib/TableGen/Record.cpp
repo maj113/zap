@@ -521,14 +521,25 @@ const Init *BitsInit::resolveReferences(Resolver &R) const {
   if (isTriviallyResolved())
     return this;
 
+  // Most resolutions change nothing: the new bits are only collected from
+  // the first changed one on.
   bool Changed = false;
-  SmallVector<const Init *, 16> NewBits(getNumBits());
+  SmallVector<const Init *, 64> NewBits;
 
   const Init *CachedBitVarRef = nullptr;
   const Init *CachedBitVarResolved = nullptr;
 
-  for (auto [CurBit, NewBit] : zip_equal(getBits(), NewBits)) {
-    NewBit = CurBit;
+  ArrayRef<const Init *> Bits = getBits();
+  for (unsigned I = 0, E = Bits.size(); I != E; ++I) {
+    const Init *CurBit = Bits[I];
+    const Init *NewBit = CurBit;
+
+    // A literal or unset bit resolves to itself.
+    if (isa<BitInit, UnsetInit>(CurBit)) {
+      if (Changed)
+        NewBits.push_back(CurBit);
+      continue;
+    }
 
     if (const auto *CurBitVar = dyn_cast<VarBitInit>(CurBit)) {
       if (CurBitVar->getBitVar() != CachedBitVarRef) {
@@ -536,7 +547,10 @@ const Init *BitsInit::resolveReferences(Resolver &R) const {
         CachedBitVarResolved = CachedBitVarRef->resolveReferences(R);
       }
       assert(CachedBitVarResolved && "Unresolved bitvar reference");
-      NewBit = CachedBitVarResolved->getBit(CurBitVar->getBitNum());
+      // As in VarBitInit::resolveReferences: an unchanged variable keeps its
+      // bit, without looking the (variable, bit) pair up again.
+      if (CachedBitVarResolved != CachedBitVarRef)
+        NewBit = CachedBitVarResolved->getBit(CurBitVar->getBitNum());
     } else {
       // getBit(0) implicitly converts int and bits<1> values to bit.
       NewBit = CurBit->resolveReferences(R)->getBit(0);
@@ -544,7 +558,14 @@ const Init *BitsInit::resolveReferences(Resolver &R) const {
 
     if (isa<UnsetInit>(NewBit) && R.keepUnsetBits())
       NewBit = CurBit;
-    Changed |= CurBit != NewBit;
+    if (!Changed) {
+      if (CurBit == NewBit)
+        continue;
+      Changed = true;
+      NewBits.reserve(E);
+      NewBits.append(Bits.begin(), Bits.begin() + I);
+    }
+    NewBits.push_back(NewBit);
   }
 
   if (Changed)
@@ -2848,35 +2869,57 @@ void Record::setName(const Init *NewName) {
   // this. See TGParser::ParseDef and TGParser::ParseDefm.
 }
 
-void Record::resolveReferences(Resolver &R, const RecordVal *SkipVal) {
+void Record::resolveValue(Resolver &R, RecordVal &Value) {
+  const Init *VR = Value.getValue()->resolveReferences(R);
+  // An unchanged value was stored by setValue already: it would keep it.
+  if (VR == Value.getValue())
+    return;
+  if (Value.setValue(VR)) {
+    std::string Type;
+    if (const auto *VRT = dyn_cast<TypedInit>(VR))
+      Type = (Twine("of type '") + VRT->getType()->getAsString() + "' ").str();
+    PrintFatalError(getLoc(), Twine("Invalid value ") + Type +
+                                  "found when setting field '" +
+                                  Value.getNameInitAsString() + "' of type '" +
+                                  Value.getType()->getAsString() +
+                                  "' after resolving references: " +
+                                  VR->getAsUnquotedString() + "\n");
+  }
+}
+
+void Record::resolveName(Resolver &R) {
   const Init *OldName = getNameInit();
   const Init *NewName = Name->resolveReferences(R);
   if (NewName != OldName) {
     // Re-register with RecordKeeper.
     setName(NewName);
   }
+}
+
+void Record::resolveReferences(Resolver &R, const RecordVal *SkipVal) {
+  resolveName(R);
 
   // Resolve the template argument and field values. Template arguments come
   // first, as they are declared before any fields.
   for (RecordVal &Value : concat<RecordVal>(TemplateArgs, Values)) {
     if (SkipVal == &Value) // Skip resolve the same field as the given one
       continue;
-    const Init *VR = Value.getValue()->resolveReferences(R);
-    if (Value.setValue(VR)) {
-      std::string Type;
-      if (const auto *VRT = dyn_cast<TypedInit>(VR))
-        Type =
-            (Twine("of type '") + VRT->getType()->getAsString() + "' ").str();
-      PrintFatalError(
-          getLoc(),
-          Twine("Invalid value ") + Type + "found when setting field '" +
-              Value.getNameInitAsString() + "' of type '" +
-              Value.getType()->getAsString() +
-              "' after resolving references: " + VR->getAsUnquotedString() +
-              "\n");
-    }
+    resolveValue(R, Value);
   }
 
+  resolveAssertionsAndDumps(R);
+}
+
+void Record::resolveFieldReferences(Resolver &R, ArrayRef<unsigned> Fields) {
+  resolveName(R);
+  for (RecordVal &Value : TemplateArgs)
+    resolveValue(R, Value);
+  for (unsigned I : Fields)
+    resolveValue(R, Values[I]);
+  resolveAssertionsAndDumps(R);
+}
+
+void Record::resolveAssertionsAndDumps(Resolver &R) {
   // Resolve the assertion expressions.
   for (AssertionInfo &Assertion : Assertions) {
     const Init *Value = Assertion.Condition->resolveReferences(R);

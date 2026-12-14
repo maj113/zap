@@ -1985,6 +1985,16 @@ public:
   /// recursion / infinite loops.
   void resolveReferences(Resolver &R, const RecordVal *SkipVal = nullptr);
 
+  /// resolveReferences(R), but of the fields only those at the positions
+  /// \p Fields (ascending), for a resolver that cannot change the others.
+  void resolveFieldReferences(Resolver &R, ArrayRef<unsigned> Fields);
+
+private:
+  void resolveName(Resolver &R);
+  void resolveValue(Resolver &R, RecordVal &Value);
+  void resolveAssertionsAndDumps(Resolver &R);
+
+public:
   RecordKeeper &getRecords() const {
     return TrackedRecords;
   }
