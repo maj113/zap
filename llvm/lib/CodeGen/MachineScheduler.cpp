@@ -1068,8 +1068,7 @@ void ScheduleDAGMILive::initRegPressure() {
   // Cache the list of excess pressure sets in this region. This will also track
   // the max pressure in the scheduled code for these sets.
   RegionCriticalPSets.clear();
-  const std::vector<unsigned> &RegionPressure =
-    RPTracker.getPressure().MaxSetPressure;
+  ArrayRef<unsigned> RegionPressure = RPTracker.getPressure().MaxSetPressure;
   for (unsigned i = 0, e = RegionPressure.size(); i < e; ++i) {
     unsigned Limit = RegClassInfo->getRegPressureSetLimit(i);
     if (RegionPressure[i] > Limit) {
@@ -1089,8 +1088,7 @@ void ScheduleDAGMILive::initRegPressure() {
 }
 
 void ScheduleDAGMILive::
-updateScheduledPressure(const SUnit *SU,
-                        const std::vector<unsigned> &NewMaxPressure) {
+updateScheduledPressure(const SUnit *SU, ArrayRef<unsigned> NewMaxPressure) {
   const PressureDiff &PDiff = getPressureDiff(SU);
   unsigned CritIdx = 0, CritEnd = RegionCriticalPSets.size();
   for (const PressureChange &PC : PDiff) {

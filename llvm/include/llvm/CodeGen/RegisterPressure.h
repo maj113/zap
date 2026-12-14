@@ -47,7 +47,7 @@ struct VRegMaskOrUnit {
 /// Base class for register pressure results.
 struct RegisterPressure {
   /// Map of max reg pressure indexed by pressure set ID, not class ID.
-  std::vector<unsigned> MaxSetPressure;
+  SmallVector<unsigned, 0> MaxSetPressure;
 
   /// List of live in virtual registers or physical register units.
   SmallVector<VRegMaskOrUnit, 8> LiveInRegs;
@@ -435,7 +435,7 @@ class RegPressureTracker {
   MachineBasicBlock::const_iterator CurrPos;
 
   /// Pressure map indexed by pressure set ID, not class ID.
-  std::vector<unsigned> CurrSetPressure;
+  SmallVector<unsigned, 0> CurrSetPressure;
 
   /// Set of live registers.
   LiveRegSet LiveRegs;
@@ -443,7 +443,7 @@ class RegPressureTracker {
   /// Set of vreg defs that start a live range.
   SparseSet<Register, Register, VirtReg2IndexFunctor> UntiedDefs;
   /// Live-through pressure.
-  std::vector<unsigned> LiveThruPressure;
+  SmallVector<unsigned, 0> LiveThruPressure;
 
 public:
   RegPressureTracker(IntervalPressure &rp) : P(rp), RequireIntervals(true) {}
@@ -512,9 +512,7 @@ public:
 
   /// Get the register set pressure at the current position, which may be less
   /// than the pressure across the traversed region.
-  const std::vector<unsigned> &getRegSetPressureAtPos() const {
-    return CurrSetPressure;
-  }
+  ArrayRef<unsigned> getRegSetPressureAtPos() const { return CurrSetPressure; }
 
   LLVM_ABI bool isTopClosed() const;
   LLVM_ABI bool isBottomClosed() const;
