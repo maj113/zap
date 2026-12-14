@@ -455,7 +455,7 @@ bool Sema::DiagnoseInvalidExplicitObjectParameterInLambda(
 
 void Sema::handleLambdaNumbering(
     CXXRecordDecl *Class, CXXMethodDecl *Method,
-    std::optional<CXXRecordDecl::LambdaNumbering> NumberingOverride) {
+    const CXXRecordDecl::LambdaNumbering *NumberingOverride) {
   ContextRAII ManglingContext(*this, Class->getDeclContext());
 
   auto [MCtx, ContextDecl] =

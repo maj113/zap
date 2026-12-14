@@ -93,7 +93,8 @@ void Scope::Init(Scope *parent, unsigned flags) {
   Entity = nullptr;
   ErrorTrap.reset();
   PrecedingLabel = nullptr;
-  NRVO = std::nullopt;
+  NRVO = nullptr;
+  HasNRVO = false;
 }
 
 bool Scope::containedInPrototypeScope() const {
@@ -159,15 +160,16 @@ void Scope::updateNRVOCandidate(VarDecl *VD) {
   // Consider the variable as NRVO candidate if the return slot is available
   // for it in the current scope, or if it can be available in outer scopes.
   NRVO = CanBePutInReturnSlot ? VD : nullptr;
+  HasNRVO = true;
 }
 
 void Scope::applyNRVO() {
   // There is no NRVO candidate in the current scope.
-  if (!NRVO.has_value())
+  if (!HasNRVO)
     return;
 
-  if (*NRVO && isDeclScope(*NRVO))
-    (*NRVO)->setNRVOVariable(true);
+  if (NRVO && isDeclScope(NRVO))
+    NRVO->setNRVOVariable(true);
 
   // It's necessary to propagate NRVO candidate to the parent scope for cases
   // when the parent scope doesn't contain a return statement.
@@ -188,6 +190,8 @@ void Scope::applyNRVO() {
   //      else
   //        return X(); // NRVO is not allowed
   //    }
-  if (!getEntity())
-    getParent()->NRVO = *NRVO;
+  if (!getEntity()) {
+    getParent()->NRVO = NRVO;
+    getParent()->HasNRVO = true;
+  }
 }

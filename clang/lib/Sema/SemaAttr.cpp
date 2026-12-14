@@ -887,19 +887,17 @@ void Sema::ActOnPragmaMSInitSeg(SourceLocation PragmaLocation,
   }
 }
 
-void Sema::ActOnPragmaMSAllocText(
-    SourceLocation PragmaLocation, StringRef Section,
-    const SmallVector<std::tuple<IdentifierInfo *, SourceLocation>>
-        &Functions) {
+void Sema::ActOnPragmaMSAllocText(SourceLocation PragmaLocation,
+                                  StringRef Section,
+                                  ArrayRef<IdentifierLoc> Functions) {
   if (!CurContext->getRedeclContext()->isFileContext()) {
     Diag(PragmaLocation, diag::err_pragma_expected_file_scope) << "alloc_text";
     return;
   }
 
-  for (auto &Function : Functions) {
-    IdentifierInfo *II;
-    SourceLocation Loc;
-    std::tie(II, Loc) = Function;
+  for (const IdentifierLoc &Function : Functions) {
+    IdentifierInfo *II = Function.getIdentifierInfo();
+    SourceLocation Loc = Function.getLoc();
 
     DeclarationName DN(II);
     NamedDecl *ND = LookupSingleName(TUScope, DN, Loc, LookupOrdinaryName);

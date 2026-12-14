@@ -5222,11 +5222,11 @@ ExprResult Sema::BuildCXXDefaultArgExpr(SourceLocation CallLoc,
 
   bool NestedDefaultChecking = isCheckingDefaultArgumentOrInitializer();
   bool NeedRebuild = needsRebuildOfDefaultArgOrInit();
-  std::optional<ExpressionEvaluationContextRecord::InitializationContext>
+  ExpressionEvaluationContextRecord::InitializationContext
       InitializationContext =
           OutermostDeclarationWithDelayedImmediateInvocations();
-  if (!InitializationContext.has_value())
-    InitializationContext.emplace(CallLoc, Param, CurContext);
+  if (!InitializationContext)
+    InitializationContext = {CallLoc, Param, CurContext};
 
   if (!Init && !Param->hasUnparsedDefaultArg()) {
     // Mark that we are replacing a default argument first.
@@ -5287,8 +5287,8 @@ ExprResult Sema::BuildCXXDefaultArgExpr(SourceLocation CallLoc,
           /*SkipImmediateInvocations=*/NestedDefaultChecking))
     return ExprError();
 
-  return CXXDefaultArgExpr::Create(Context, InitializationContext->Loc, Param,
-                                   Init, InitializationContext->Context);
+  return CXXDefaultArgExpr::Create(Context, InitializationContext.Loc, Param,
+                                   Init, InitializationContext.Context);
 }
 
 static FieldDecl *FindFieldDeclInstantiationPattern(const ASTContext &Ctx,
@@ -5424,7 +5424,7 @@ ExprResult Sema::BuildCXXCtorDefaultInitExpr(SourceLocation Loc,
 
   auto InitContext = OutermostDeclarationWithDelayedImmediateInvocations();
   if (!InitContext)
-    InitContext.emplace(Loc, Field, CurContext);
+    InitContext = {Loc, Field, CurContext};
 
   // [class.temporary]/p7:
   // If such a temporary object would otherwise be destroyed at the end of the
@@ -5448,7 +5448,7 @@ ExprResult Sema::BuildCXXCtorDefaultInitExpr(SourceLocation Loc,
   }
 
   return CXXDefaultInitExpr::Create(
-      Context, InitContext->Loc, Field, InitContext->Context,
+      Context, InitContext.Loc, Field, InitContext.Context,
       Init.get() == Field->getInClassInitializer() ? nullptr : Init.get());
 }
 
@@ -5469,7 +5469,7 @@ Sema::BuildCXXAggregateDefaultInitExpr(SourceLocation Loc, FieldDecl *Field,
 
   auto InitContext = OutermostDeclarationWithDelayedImmediateInvocations();
   if (!InitContext)
-    InitContext.emplace(Loc, Field, CurContext);
+    InitContext = {Loc, Field, CurContext};
 
   // [class.temporary]/p7:
   // If such a temporary object would otherwise be destroyed at the end of the
@@ -5498,7 +5498,7 @@ Sema::BuildCXXAggregateDefaultInitExpr(SourceLocation Loc, FieldDecl *Field,
   // containing full-expression, in reverse construction order.
 
   return CXXDefaultInitExpr::Create(
-      Context, InitContext->Loc, Field, InitContext->Context,
+      Context, InitContext.Loc, Field, InitContext.Context,
       Init.get() == Field->getInClassInitializer() ? nullptr : Init.get());
 }
 
@@ -16239,9 +16239,9 @@ static void EvaluateAndDiagnoseImmediateInvocation(
         << FD << FD->isConsteval();
     if (auto Context =
             SemaRef.InnermostDeclarationWithDelayedImmediateInvocations()) {
-      SemaRef.Diag(Context->Loc, diag::note_invalid_consteval_initializer)
-          << Context->Decl;
-      SemaRef.Diag(Context->Decl->getBeginLoc(), diag::note_declared_at);
+      SemaRef.Diag(Context.Loc, diag::note_invalid_consteval_initializer)
+          << Context.Decl;
+      SemaRef.Diag(Context.Decl->getBeginLoc(), diag::note_declared_at);
     }
     if (!FD->isConsteval())
       SemaRef.DiagnoseImmediateEscalatingReason(FD);
@@ -16461,9 +16461,9 @@ HandleImmediateInvocations(Sema &SemaRef,
         SemaRef.Diag(ND->getLocation(), diag::note_declared_at);
       if (auto Context =
               SemaRef.InnermostDeclarationWithDelayedImmediateInvocations()) {
-        SemaRef.Diag(Context->Loc, diag::note_invalid_consteval_initializer)
-            << Context->Decl;
-        SemaRef.Diag(Context->Decl->getBeginLoc(), diag::note_declared_at);
+        SemaRef.Diag(Context.Loc, diag::note_invalid_consteval_initializer)
+            << Context.Decl;
+        SemaRef.Diag(Context.Decl->getBeginLoc(), diag::note_declared_at);
       }
       if (FD->isImmediateEscalating() && !FD->isConsteval())
         SemaRef.DiagnoseImmediateEscalatingReason(FD);

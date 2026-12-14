@@ -10459,12 +10459,14 @@ TreeTransform<Derived>::TransformLambdaExpr(LambdaExpr *E) {
     // Number the lambda for linkage purposes if necessary.
     Sema::ContextRAII ManglingContext(getSema(), Class->getDeclContext());
 
-    std::optional<CXXRecordDecl::LambdaNumbering> Numbering;
+    CXXRecordDecl::LambdaNumbering Numbering;
+    const CXXRecordDecl::LambdaNumbering *NumberingOverride = nullptr;
     if (getDerived().ReplacingOriginal()) {
       Numbering = OldClass->getLambdaNumbering();
+      NumberingOverride = &Numbering;
     }
 
-    getSema().handleLambdaNumbering(Class, NewCallOperator, Numbering);
+    getSema().handleLambdaNumbering(Class, NewCallOperator, NumberingOverride);
   }
 
   // FIXME: Sema's lambda-building mechanism expects us to push an expression
