@@ -1,5 +1,5 @@
-# Zap's build rules, read by the build tool utils/zap/build/build.cpp (the reference app's tools/build.cpp; the reference app's
-# rules/build.txt describes the statements). utils/zap/build/build.cmd (Windows) and build.sh (Linux) run it: they build
+# Zap's build rules, read by the build tool utils/zap/build/build.cpp (its head comment describes the statements).
+# utils/zap/build/build.cmd (Windows) and build.sh (Linux) run it: they build
 # clang, lld, llvm-ar and llvm-profdata with the bootstrap toolchain of toolchain.json into BUILD/toolchain (bin,
 # clang's resource headers, licences). The host is fixed, so there are no probes: config/ holds the headers CMake's
 # configure wrote for each host. Windows is the llvm-pe release workflow's configuration without ThinLTO: clang-cl,
@@ -7,7 +7,10 @@
 # X86 and AArch64, the fork's code generation options, and the import and load checks of the toolchain. Linux is the
 # same configuration for clang++ but for rpmalloc, the processor and the fork's -mllvm options (as on 12-13 nobody
 # built Zap on Linux with them).
-format 1
+format 2
+# The project: the bootstrap toolchain is in %LOCALAPPDATA%\Zap-toolchain\TAG (Linux:
+# ${ZAP_TOOLCHAIN_CACHE:-${XDG_CACHE_HOME:-~/.cache}/zap-toolchain}/TAG), ZAP_LLVM_BIN replaces it.
+project Zap
 set python windows:python linux:python3
 set config ${source}/utils/zap/build/config
 set version 24

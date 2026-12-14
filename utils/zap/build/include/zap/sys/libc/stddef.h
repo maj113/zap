@@ -1,6 +1,6 @@
 #pragma once
 
-/* <stddef.h> for -nostdinc builds, as the compiler declares it (x64); see refapp/sys/sdk.hpp. */
+/* <stddef.h> for -nostdinc builds, as the compiler declares it (x64); see zap/sys/sdk.hpp. */
 
 #include "zap/sys/sdk.hpp"
 

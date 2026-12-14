@@ -2,7 +2,7 @@
 
 #include "zap/os/linux/interlocked.hpp"
 
-// The MSVC compiler intrinsics shared code calls by name (declared for Windows in refapp/sys/intrin.hpp), on
+// The MSVC compiler intrinsics shared code calls by name (declared for Windows in zap/sys/intrin.hpp), on
 // clang's builtins: the same instructions. The parameter types keep the Windows ones where a width matters: the
 // 32-bit scans take a 32-bit mask (unsigned long is 64 bits wide here), and their index is an unsigned long, which
 // is what the callers declare.

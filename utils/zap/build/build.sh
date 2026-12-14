@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds Zap on Linux with its build tool (build.cpp here, the reference app's tools/build.cpp) and the rules in rules/, as
+# Builds Zap on Linux with its build tool (build.cpp here, a release's bin/zap-build) and the rules in rules/, as
 # build.cmd on Windows: build.sh --out BUILD_DIR [--jobs N] [--verbose] [--times] [--dump FILE] [TARGET...]. The
 # toolchain lands in BUILD_DIR/toolchain, the build tree in BUILD_DIR/tree. The tool of BUILD_DIR, else one compiled
 # here with the bootstrap toolchain of toolchain.json (${ZAP_TOOLCHAIN_CACHE:-${XDG_CACHE_HOME:-~/.cache}/

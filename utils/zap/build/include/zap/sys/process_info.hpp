@@ -1,7 +1,7 @@
 #pragma once
 
 // Process information: PSAPI, the system process list and process queries, and winternl.h's file calls, declared as
-// the SDK declares them; see refapp/sys/sdk.hpp.
+// the SDK declares them; see zap/sys/sdk.hpp.
 
 #include "zap/sys/sdk.hpp"
 #include "zap/core/win32_kernel.hpp"

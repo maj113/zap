@@ -1,7 +1,7 @@
 #pragma once
 
 // Linux kernel ABI types and constants (the uapi headers' values) of x86-64 and, where they differ, of AArch64
-// (Android), declared without libc; see refapp/sys/linux/syscall.hpp. Add what you use.
+// (Android), declared without libc; see zap/sys/linux/syscall.hpp. Add what you use.
 
 #include "zap/core/base.hpp"
 
