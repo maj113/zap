@@ -304,12 +304,6 @@ protected:
   /// The bottom of the unscheduled zone.
   MachineBasicBlock::iterator CurrentBottom;
 
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-  /// The number of instructions scheduled so far. Used to cut off the
-  /// scheduler at the point determined by misched-cutoff.
-  unsigned NumInstrsScheduled = 0;
-#endif
-
 public:
   ScheduleDAGMI(MachineSchedContext *C, std::unique_ptr<MachineSchedStrategy> S,
                 bool RemoveKillFlags)
@@ -395,8 +389,6 @@ protected:
   void dumpSchedule() const;
 
   // Lesser helpers...
-  bool checkSchedLimit();
-
   void findRootsAndBiasEdges(SmallVectorImpl<SUnit*> &TopRoots,
                              SmallVectorImpl<SUnit*> &BotRoots);
 
@@ -707,12 +699,6 @@ private:
 
   // For each PIdx, stores the resource group IDs of its subunits
   SmallVector<APInt, 16> ResourceGroupSubUnitMasks;
-
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-  // Remember the greatest possible stall as an upper bound on the number of
-  // times we should retry the pending queue because of a hazard.
-  unsigned MaxObservedStall;
-#endif
 
 public:
   /// Pending queues extend the ready queues with the same ID and the

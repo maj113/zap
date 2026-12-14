@@ -243,12 +243,6 @@ public:
       SkipCurrentLoop = true;
   }
 
-  void setParentLoop(Loop *L) {
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-    ParentL = L;
-#endif
-  }
-
   /// Loop passes should use this method to indicate they have added new
   /// sibling loops to the current loop.
   ///
@@ -256,12 +250,6 @@ public:
   /// loops within them will be visited in postorder as usual for the loop pass
   /// manager.
   void addSiblingLoops(ArrayRef<Loop *> NewSibLoops) {
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS && !defined(NDEBUG)
-    for (Loop *NewL : NewSibLoops)
-      assert(NewL->getParentLoop() == ParentL &&
-             "All of the new loops must be siblings of the current loop!");
-#endif
-
     if (LoopNestMode)
       Worklist.insert(NewSibLoops);
     else
@@ -307,12 +295,6 @@ private:
   bool SkipCurrentLoop;
   const bool LoopNestMode;
   bool LoopNestChanged;
-
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-  // In debug builds we also track the parent loop to implement asserts even in
-  // the face of loop deletion.
-  Loop *ParentL;
-#endif
 
   LPMUpdater(SmallPriorityWorklist<Loop *, 4> &Worklist,
              LoopAnalysisManager &LAM, bool LoopNestMode = false,
