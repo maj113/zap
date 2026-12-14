@@ -344,4 +344,9 @@ void JobList::Print(raw_ostream &OS, const char *Terminator, bool Quote,
     Job.Print(OS, Terminator, Quote, CrashInfo);
 }
 
-void JobList::clear() { Jobs.clear(); }
+void JobList::clear() {
+  for (Command *J : Jobs)
+    J->~Command();
+  Jobs.clear();
+  Storage.Reset();
+}

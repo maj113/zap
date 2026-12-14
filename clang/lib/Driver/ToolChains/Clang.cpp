@@ -3044,9 +3044,9 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
         II.getInputArg().renderAsInput(Args, CmdArgs);
     }
 
-    C.addCommand(std::make_unique<Command>(
+    C.addCommand<Command>(
         JA, *this, ResponseFileSupport::AtFileUTF8(), D.getDriverProgramPath(),
-        CmdArgs, Inputs, Output, D.getPrependArg()));
+        CmdArgs, Inputs, Output, D.getPrependArg());
     return;
   }
 
@@ -4930,13 +4930,13 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   if (D.CC1Main && !D.CCGenDiagnostics) {
     // Invoke the CC1 directly in this process
-    C.addCommand(std::make_unique<CC1Command>(
+    C.addCommand<CC1Command>(
         JA, *this, ResponseFileSupport::AtFileUTF8(), Exec, CmdArgs, Inputs,
-        Output, D.getPrependArg()));
+        Output, D.getPrependArg());
   } else {
-    C.addCommand(std::make_unique<Command>(
+    C.addCommand<Command>(
         JA, *this, ResponseFileSupport::AtFileUTF8(), Exec, CmdArgs, Inputs,
-        Output, D.getPrependArg()));
+        Output, D.getPrependArg());
   }
 
   if (Arg *A = Args.getLastArg(options::OPT_pg))
@@ -5263,12 +5263,12 @@ void ClangAs::ConstructJob(Compilation &C, const JobAction &JA,
   const char *Exec = getToolChain().getDriver().getDriverProgramPath();
   if (D.CC1Main && !D.CCGenDiagnostics) {
     // Invoke cc1as directly in this process.
-    C.addCommand(std::make_unique<CC1Command>(
+    C.addCommand<CC1Command>(
         JA, *this, ResponseFileSupport::AtFileUTF8(), Exec, CmdArgs, Inputs,
-        Output, D.getPrependArg()));
+        Output, D.getPrependArg());
   } else {
-    C.addCommand(std::make_unique<Command>(
+    C.addCommand<Command>(
         JA, *this, ResponseFileSupport::AtFileUTF8(), Exec, CmdArgs, Inputs,
-        Output, D.getPrependArg()));
+        Output, D.getPrependArg());
   }
 }

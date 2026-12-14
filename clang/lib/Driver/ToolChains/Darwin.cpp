@@ -127,8 +127,8 @@ void darwin::Assembler::ConstructJob(Compilation &C, const JobAction &JA,
   // asm_final spec is empty.
 
   const char *Exec = Args.MakeArgString(getToolChain().GetProgramPath("as"));
-  C.addCommand(std::make_unique<Command>(JA, *this, ResponseFileSupport::None(),
-                                         Exec, CmdArgs, Inputs, Output));
+  C.addCommand<Command>(JA, *this, ResponseFileSupport::None(), Exec, CmdArgs,
+                        Inputs, Output);
 }
 
 void darwin::MachOTool::anchor() {}
@@ -662,10 +662,9 @@ void darwin::Linker::ConstructJob(Compilation &C, const JobAction &JA,
                        "-filelist"};
   }
 
-  std::unique_ptr<Command> Cmd = std::make_unique<Command>(
-      JA, *this, ResponseSupport, Exec, CmdArgs, Inputs, Output);
-  Cmd->setInputFileList(std::move(InputFileList));
-  C.addCommand(std::move(Cmd));
+  Command &Cmd = C.addCommand<Command>(JA, *this, ResponseSupport, Exec,
+                                       CmdArgs, Inputs, Output);
+  Cmd.setInputFileList(std::move(InputFileList));
 }
 
 void darwin::StaticLibTool::ConstructJob(Compilation &C, const JobAction &JA,
@@ -753,9 +752,8 @@ void darwin::StaticLibTool::ConstructJob(Compilation &C, const JobAction &JA,
   }
 
   const char *Exec = Args.MakeArgString(getToolChain().GetStaticLibToolPath());
-  C.addCommand(std::make_unique<Command>(JA, *this,
-                                         ResponseFileSupport::AtFileUTF8(),
-                                         Exec, CmdArgs, Inputs, Output));
+  C.addCommand<Command>(JA, *this, ResponseFileSupport::AtFileUTF8(), Exec,
+                        CmdArgs, Inputs, Output);
 }
 
 void darwin::Lipo::ConstructJob(Compilation &C, const JobAction &JA,
@@ -779,8 +777,8 @@ void darwin::Lipo::ConstructJob(Compilation &C, const JobAction &JA,
   StringRef LipoName = Args.getLastArgValue(options::OPT_fuse_lipo_EQ, "lipo");
   const char *Exec =
       Args.MakeArgString(getToolChain().GetProgramPath(LipoName.data()));
-  C.addCommand(std::make_unique<Command>(JA, *this, ResponseFileSupport::None(),
-                                         Exec, CmdArgs, Inputs, Output));
+  C.addCommand<Command>(JA, *this, ResponseFileSupport::None(), Exec, CmdArgs,
+                        Inputs, Output);
 }
 
 void darwin::Dsymutil::ConstructJob(Compilation &C, const JobAction &JA,
@@ -800,8 +798,8 @@ void darwin::Dsymutil::ConstructJob(Compilation &C, const JobAction &JA,
 
   const char *Exec =
       Args.MakeArgString(getToolChain().GetProgramPath("dsymutil"));
-  C.addCommand(std::make_unique<Command>(JA, *this, ResponseFileSupport::None(),
-                                         Exec, CmdArgs, Inputs, Output));
+  C.addCommand<Command>(JA, *this, ResponseFileSupport::None(), Exec, CmdArgs,
+                        Inputs, Output);
 }
 
 void darwin::VerifyDebug::ConstructJob(Compilation &C, const JobAction &JA,
@@ -824,8 +822,8 @@ void darwin::VerifyDebug::ConstructJob(Compilation &C, const JobAction &JA,
 
   const char *Exec =
       Args.MakeArgString(getToolChain().GetProgramPath("dwarfdump"));
-  C.addCommand(std::make_unique<Command>(JA, *this, ResponseFileSupport::None(),
-                                         Exec, CmdArgs, Inputs, Output));
+  C.addCommand<Command>(JA, *this, ResponseFileSupport::None(), Exec, CmdArgs,
+                        Inputs, Output);
 }
 
 MachO::MachO(const Driver &D, const llvm::Triple &Triple, const ArgList &Args)

@@ -17,6 +17,7 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/iterator.h"
 #include "llvm/Option/Option.h"
+#include "llvm/Support/Allocator.h"
 #include "llvm/Support/Program.h"
 #include <memory>
 #include <string>
@@ -248,31 +249,37 @@ public:
   void setEnvironment(llvm::ArrayRef<const char *> NewEnvironment) override;
 };
 
-/// JobList - A sequence of jobs to perform.
+/// JobList - A sequence of jobs to perform. It makes and owns them.
 class JobList {
+  using list_type = SmallVector<Command *, 4>;
+
 public:
-  using list_type = SmallVector<std::unique_ptr<Command>, 4>;
   using size_type = list_type::size_type;
   using iterator = llvm::pointee_iterator<list_type::iterator>;
   using const_iterator = llvm::pointee_iterator<list_type::const_iterator>;
 
 private:
+  llvm::BumpPtrAllocator Storage;
   list_type Jobs;
 
 public:
+  JobList() = default;
+  JobList(const JobList &) = delete;
+  JobList &operator=(const JobList &) = delete;
+  ~JobList() { clear(); }
+
   void Print(llvm::raw_ostream &OS, const char *Terminator,
              bool Quote, CrashReportInfo *CrashInfo = nullptr) const;
 
-  /// Add a job to the list (taking ownership).
-  void addJob(std::unique_ptr<Command> J) { Jobs.push_back(std::move(J)); }
+  /// Makes a job of type T (Command or a subclass) at the end of the list.
+  template <typename T, typename... ArgTs> T &addJob(ArgTs &&...Args) {
+    T *J = new (Storage.Allocate<T>()) T(std::forward<ArgTs>(Args)...);
+    Jobs.push_back(J);
+    return *J;
+  }
 
   /// Clear the job list.
   void clear();
-
-  const list_type &getJobs() const { return Jobs; }
-
-  // Returns and transfers ownership of all jobs, leaving this list empty.
-  list_type takeJobs() { return std::exchange(Jobs, {}); };
 
   bool empty() const { return Jobs.empty(); }
   size_type size() const { return Jobs.size(); }
