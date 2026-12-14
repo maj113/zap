@@ -40,7 +40,6 @@
 #include "llvm/Support/ErrorHandling.h"
 #include <cassert>
 #include <cstdint>
-#include <functional>
 #include <iterator>
 #include <limits>
 #include <optional>
@@ -912,7 +911,7 @@ AArch64LoadStoreOpt::mergeNarrowZeroStores(MachineBasicBlock::iterator I,
 // visited instructions. Stop after visiting Limit iterations.
 static bool forAllMIsUntilDef(MachineInstr &MI, MCPhysReg DefReg,
                               const TargetRegisterInfo *TRI, unsigned Limit,
-                              std::function<bool(MachineInstr &, bool)> &Fn) {
+                              function_ref<bool(MachineInstr &, bool)> Fn) {
   auto MBB = MI.getParent();
   for (MachineInstr &I :
        instructionsWithoutDebug(MI.getReverseIterator(), MBB->instr_rend())) {
@@ -1008,7 +1007,7 @@ AArch64LoadStoreOpt::mergePairedInsns(MachineBasicBlock::iterator I,
       llvm_unreachable("Should have found matching sub or super register!");
     };
 
-    std::function<bool(MachineInstr &, bool)> UpdateMIs =
+    auto UpdateMIs =
         [this, RegToRename, GetMatchingSubReg, MergeForward](MachineInstr &MI,
                                                              bool IsDef) {
           if (IsDef) {
@@ -1724,8 +1723,7 @@ canRenameUpToDef(MachineInstr &FirstMI, LiveRegUnits &UsedInBetween,
   // we
   // * check if we can rename RegToRename in this instruction
   // * collect the registers used and required register classes for RegToRename.
-  std::function<bool(MachineInstr &, bool)> CheckMIs = [&](MachineInstr &MI,
-                                                           bool IsDef) {
+  auto CheckMIs = [&](MachineInstr &MI, bool IsDef) {
     // Currently we do not try to rename across frame-setup instructions.
     if (MI.getFlag(MachineInstr::FrameSetup)) {
       return false;
