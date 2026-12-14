@@ -762,7 +762,7 @@ SDValue DAGTypeLegalizer::SoftenFloatRes_FFREXP(SDNode *N) {
 }
 
 bool DAGTypeLegalizer::SoftenFloatRes_UnaryWithTwoFPResults(
-    SDNode *N, RTLIB::Libcall LC, std::optional<unsigned> CallRetResNo) {
+    SDNode *N, RTLIB::Libcall LC, unsigned CallRetResNo) {
   assert(!N->isStrictFPOpcode() && "strictfp not implemented");
   EVT VT = N->getValueType(0);
 

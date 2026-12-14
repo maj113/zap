@@ -5377,13 +5377,14 @@ public:
 
   /// Expands a node with multiple results to an FP or vector libcall. The
   /// libcall is expected to take all the operands of the \p Node followed by
-  /// output pointers for each of the results. \p CallRetResNo can be optionally
-  /// set to indicate that one of the results comes from the libcall's return
-  /// value.
+  /// output pointers for each of the results. \p CallRetResNo can be set to
+  /// indicate that one of the results comes from the libcall's return value;
+  /// NoCallRetResult means none does.
+  static constexpr unsigned NoCallRetResult = ~0u;
   bool expandMultipleResultFPLibCall(
       SelectionDAG &DAG, RTLIB::Libcall LC, SDNode *Node,
       SmallVectorImpl<SDValue> &Results,
-      std::optional<unsigned> CallRetResNo = {}) const;
+      unsigned CallRetResNo = NoCallRetResult) const;
 
   /// Legalize a SETCC with given LHS and RHS and condition code CC on the
   /// current target.

@@ -491,7 +491,8 @@ private:
   SDValue SoftenFloatRes_NoLibcall(SDNode *N, EVT NVT);
   SDValue SoftenFloatRes_Unary(SDNode *N, RTLIB::Libcall LC);
   bool SoftenFloatRes_UnaryWithTwoFPResults(
-      SDNode *N, RTLIB::Libcall LC, std::optional<unsigned> CallRetResNo = {});
+      SDNode *N, RTLIB::Libcall LC,
+      unsigned CallRetResNo = TargetLowering::NoCallRetResult);
   SDValue SoftenFloatRes_Binary(SDNode *N, RTLIB::Libcall LC);
   SDValue SoftenFloatRes_MERGE_VALUES(SDNode *N, unsigned ResNo);
   SDValue SoftenFloatRes_ARITH_FENCE(SDNode *N);
