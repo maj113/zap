@@ -20,7 +20,6 @@
 #include "llvm/IR/GlobalVariable.h"
 #include "llvm/Support/Casting.h"
 #include <cassert>
-#include <deque>
 #include <memory>
 
 namespace llvm {
@@ -139,9 +138,9 @@ private:
                               const APInt &Offset);
 
   /// As we compute SSA register values, we store their contents here. The back
-  /// of the deque contains the current function and the stack contains the
+  /// of the stack contains the current function and the rest contains the
   /// values in the calling frames.
-  std::deque<DenseMap<Value*, Constant*>> ValueStack;
+  SmallVector<DenseMap<Value *, Constant *>, 4> ValueStack;
 
   /// This is used to detect recursion.  In pathological situations we could hit
   /// exponential behavior, but at least there is nothing unbounded.
