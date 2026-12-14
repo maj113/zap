@@ -2397,10 +2397,6 @@ public:
   ///                          (3,3,1,0) and index 2 is not used at all.
   LLVM_ABI static bool isOneUseSingleSourceMask(ArrayRef<int> Mask, int VF);
 
-  /// Return true if this shuffle mask is a one-use-single-source("clustered")
-  /// mask.
-  LLVM_ABI bool isOneUseSingleSourceMask(int VF) const;
-
   /// Change values in a shuffle permute mask assuming the two vector operands
   /// of length InVecNumElts have swapped position.
   static void commuteShuffleMask(MutableArrayRef<int> Mask,

@@ -739,12 +739,6 @@ Attribute Function::getParamAttribute(unsigned ArgNo,
   return AttributeSets.getParamAttr(ArgNo, Kind);
 }
 
-void Function::addDereferenceableOrNullParamAttr(unsigned ArgNo,
-                                                 uint64_t Bytes) {
-  AttributeSets = AttributeSets.addDereferenceableOrNullParamAttr(getContext(),
-                                                                  ArgNo, Bytes);
-}
-
 void Function::addRangeRetAttr(const ConstantRange &CR) {
   AttributeSets = AttributeSets.addRangeRetAttr(getContext(), CR);
 }

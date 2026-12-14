@@ -314,44 +314,12 @@ public:
 /// This is the common base class for debug info intrinsics for variables.
 class DbgVariableIntrinsic : public DbgInfoIntrinsic {
 public:
-  LLVM_ABI Value *getVariableLocationOp(unsigned OpIdx) const;
-
-  void setExpression(DIExpression *NewExpr) {
-    setArgOperand(2, MetadataAsValue::get(NewExpr->getContext(), NewExpr));
-  }
-
-  unsigned getNumVariableLocationOps() const {
-    return getWrappedLocation().getNumVariableLocationOps();
-  }
-
-  bool hasArgList() const { return getWrappedLocation().hasArgList(); }
-
-  bool isKillLocation() const {
-    return getWrappedLocation().isKillLocation(getExpression());
-  }
-
   DILocalVariable *getVariable() const {
     return cast<DILocalVariable>(getRawVariable());
   }
 
-  DIExpression *getExpression() const {
-    return cast<DIExpression>(getRawExpression());
-  }
-
-  Metadata *getRawLocation() const {
-    return cast<MetadataAsValue>(getArgOperand(0))->getMetadata();
-  }
-
-  RawLocationWrapper getWrappedLocation() const {
-    return RawLocationWrapper(getRawLocation());
-  }
-
   Metadata *getRawVariable() const {
     return cast<MetadataAsValue>(getArgOperand(1))->getMetadata();
-  }
-
-  Metadata *getRawExpression() const {
-    return cast<MetadataAsValue>(getArgOperand(2))->getMetadata();
   }
 
   /// \name Casting methods
@@ -365,108 +333,6 @@ public:
     default:
       return false;
     }
-  }
-  static bool classof(const Value *V) {
-    return isa<IntrinsicInst>(V) && classof(cast<IntrinsicInst>(V));
-  }
-  /// @}
-protected:
-  void setArgOperand(unsigned i, Value *v) {
-    DbgInfoIntrinsic::setArgOperand(i, v);
-  }
-  void setOperand(unsigned i, Value *v) { DbgInfoIntrinsic::setOperand(i, v); }
-};
-
-/// This represents the llvm.dbg.declare instruction.
-class DbgDeclareInst : public DbgVariableIntrinsic {
-public:
-  Value *getAddress() const {
-    assert(getNumVariableLocationOps() == 1 &&
-           "dbg.declare must have exactly 1 location operand.");
-    return getVariableLocationOp(0);
-  }
-
-  /// \name Casting methods
-  /// @{
-  static bool classof(const IntrinsicInst *I) {
-    return I->getIntrinsicID() == Intrinsic::dbg_declare;
-  }
-  static bool classof(const Value *V) {
-    return isa<IntrinsicInst>(V) && classof(cast<IntrinsicInst>(V));
-  }
-  /// @}
-};
-
-/// This represents the llvm.dbg.value instruction.
-class DbgValueInst : public DbgVariableIntrinsic {
-public:
-  // The default argument should only be used in ISel, and the default option
-  // should be removed once ISel support for multiple location ops is complete.
-  Value *getValue(unsigned OpIdx = 0) const {
-    return getVariableLocationOp(OpIdx);
-  }
-
-  /// \name Casting methods
-  /// @{
-  static bool classof(const IntrinsicInst *I) {
-    return I->getIntrinsicID() == Intrinsic::dbg_value ||
-           I->getIntrinsicID() == Intrinsic::dbg_assign;
-  }
-  static bool classof(const Value *V) {
-    return isa<IntrinsicInst>(V) && classof(cast<IntrinsicInst>(V));
-  }
-  /// @}
-};
-
-/// This represents the llvm.dbg.assign instruction.
-class DbgAssignIntrinsic : public DbgValueInst {
-  enum Operands {
-    OpValue,
-    OpVar,
-    OpExpr,
-    OpAssignID,
-    OpAddress,
-    OpAddressExpr,
-  };
-
-public:
-  Metadata *getRawAddress() const {
-    return cast<MetadataAsValue>(getArgOperand(OpAddress))->getMetadata();
-  }
-  Metadata *getRawAssignID() const {
-    return cast<MetadataAsValue>(getArgOperand(OpAssignID))->getMetadata();
-  }
-  DIAssignID *getAssignID() const { return cast<DIAssignID>(getRawAssignID()); }
-  Metadata *getRawAddressExpression() const {
-    return cast<MetadataAsValue>(getArgOperand(OpAddressExpr))->getMetadata();
-  }
-  DIExpression *getAddressExpression() const {
-    return cast<DIExpression>(getRawAddressExpression());
-  }
-  /// \name Casting methods
-  /// @{
-  static bool classof(const IntrinsicInst *I) {
-    return I->getIntrinsicID() == Intrinsic::dbg_assign;
-  }
-  static bool classof(const Value *V) {
-    return isa<IntrinsicInst>(V) && classof(cast<IntrinsicInst>(V));
-  }
-  /// @}
-};
-
-/// This represents the llvm.dbg.label instruction.
-class DbgLabelInst : public DbgInfoIntrinsic {
-public:
-  DILabel *getLabel() const { return cast<DILabel>(getRawLabel()); }
-
-  Metadata *getRawLabel() const {
-    return cast<MetadataAsValue>(getArgOperand(0))->getMetadata();
-  }
-
-  /// Methods for support type inquiry through isa, cast, and dyn_cast:
-  /// @{
-  static bool classof(const IntrinsicInst *I) {
-    return I->getIntrinsicID() == Intrinsic::dbg_label;
   }
   static bool classof(const Value *V) {
     return isa<IntrinsicInst>(V) && classof(cast<IntrinsicInst>(V));
