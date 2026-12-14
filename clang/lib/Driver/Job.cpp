@@ -132,7 +132,7 @@ void Command::buildArgvForResponseFile(
   // to read the response file.
   if (ResponseSupport.ResponseKind != ResponseFileSupport::RF_FileList) {
     Out.push_back(Executable);
-    Out.push_back(ResponseFileFlag.c_str());
+    Out.push_back(ResponseFileFlag);
     return;
   }
 
@@ -212,10 +212,9 @@ void Command::Print(raw_ostream &OS, const char *Terminator, bool Quote,
   OS << Terminator;
 }
 
-void Command::setResponseFile(const char *FileName) {
+void Command::setResponseFile(const char *FileName, const char *Flag) {
   ResponseFile = FileName;
-  ResponseFileFlag = ResponseSupport.ResponseFlag;
-  ResponseFileFlag += FileName;
+  ResponseFileFlag = Flag;
 }
 
 void Command::setEnvironment(llvm::ArrayRef<const char *> NewEnvironment) {
@@ -259,12 +258,12 @@ int Command::Execute(ArrayRef<StringRef> Redirects, std::string *ErrMsg,
 
   ArrayRef<StringRef> EnvRef;
   const ArrayRef<StringRef> *Env = nullptr;
-  std::vector<StringRef> ArgvVectorStorage;
+  SmallVector<StringRef, 0> EnvStorage;
   if (!Environment.empty()) {
     assert(Environment.back() == nullptr &&
            "Environment vector should be null-terminated by now");
-    ArgvVectorStorage = llvm::toStringRefArray(Environment.data());
-    EnvRef = ArgvVectorStorage;
+    EnvStorage.assign(Environment.begin(), Environment.end() - 1);
+    EnvRef = EnvStorage;
     Env = &EnvRef;
   }
 

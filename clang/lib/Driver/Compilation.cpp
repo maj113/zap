@@ -48,9 +48,18 @@ Compilation::~Compilation() {
   delete Args;
 
   // Free any derived arg lists.
-  for (auto Arg : TCArgs)
-    if (Arg.second != TranslatedArgs)
-      delete Arg.second;
+  for (const TCArgsEntry &Entry : TCArgs)
+    if (Entry.Args != TranslatedArgs)
+      delete Entry.Args;
+
+  destroyActions();
+}
+
+void Compilation::destroyActions() {
+  for (Action *A : AllActions)
+    A->~Action();
+  AllActions.clear();
+  ActionStorage.Reset();
 }
 
 const DerivedArgList &Compilation::getArgsForToolChain(const ToolChain *TC,
@@ -58,7 +67,12 @@ const DerivedArgList &Compilation::getArgsForToolChain(const ToolChain *TC,
   if (!TC)
     TC = &DefaultToolChain;
 
-  DerivedArgList *&Entry = TCArgs[{TC, BA}];
+  auto Found = llvm::find_if(TCArgs, [&](const TCArgsEntry &E) {
+    return E.TC == TC && E.BoundArchitecture == BA;
+  });
+  if (Found == TCArgs.end())
+    Found = &TCArgs.emplace_back(TCArgsEntry{TC, BA, nullptr});
+  DerivedArgList *&Entry = Found->Args;
   if (!Entry) {
     SmallVector<Arg *, 4> AllocatedArgs;
     DerivedArgList *NewDAL =
@@ -173,7 +187,7 @@ int Compilation::ExecuteCommand(const Command &C,
   bool ExecutionFailed;
   int Res = C.Execute(Redirects, &Error, &ExecutionFailed);
   if (PostCallback)
-    PostCallback(C, Res);
+    PostCallback(*this, C, Res);
   if (!Error.empty()) {
     assert(Res && "Error string set with 0 result code!");
     getDriver().Diag(diag::err_drv_command_failure) << Error;
@@ -225,7 +239,7 @@ void Compilation::initCompilationForDiagnostics() {
 
   // Free actions and jobs.
   Actions.clear();
-  AllActions.clear();
+  destroyActions();
   Jobs.clear();
 
   // Remove temporary files.
@@ -251,9 +265,9 @@ void Compilation::initCompilationForDiagnostics() {
 
   // Force re-creation of the toolchain Args, otherwise our modifications just
   // above will have no effect.
-  for (auto Arg : TCArgs)
-    if (Arg.second != TranslatedArgs)
-      delete Arg.second;
+  for (const TCArgsEntry &Entry : TCArgs)
+    if (Entry.Args != TranslatedArgs)
+      delete Entry.Args;
   TCArgs.clear();
 
   // Redirect stdout/stderr to /dev/null.
