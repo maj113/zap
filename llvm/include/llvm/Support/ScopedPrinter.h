@@ -469,52 +469,6 @@ ScopedPrinter::printHex<support::ulittle16_t>(StringRef Label,
   startLine() << Label << ": " << hex(Value) << "\n";
 }
 
-struct DelimitedScope {
-  DelimitedScope(ScopedPrinter &W) : W(&W) {}
-  DelimitedScope() : W(nullptr) {}
-  virtual ~DelimitedScope() = default;
-  virtual void setPrinter(ScopedPrinter &W) = 0;
-  ScopedPrinter *W;
-};
-
-struct DictScope : DelimitedScope {
-  explicit DictScope() = default;
-  explicit DictScope(ScopedPrinter &W) : DelimitedScope(W) { W.objectBegin(); }
-
-  DictScope(ScopedPrinter &W, StringRef N) : DelimitedScope(W) {
-    W.objectBegin(N);
-  }
-
-  void setPrinter(ScopedPrinter &W) override {
-    this->W = &W;
-    W.objectBegin();
-  }
-
-  ~DictScope() override {
-    if (W)
-      W->objectEnd();
-  }
-};
-
-struct ListScope : DelimitedScope {
-  explicit ListScope() = default;
-  explicit ListScope(ScopedPrinter &W) : DelimitedScope(W) { W.arrayBegin(); }
-
-  ListScope(ScopedPrinter &W, StringRef N) : DelimitedScope(W) {
-    W.arrayBegin(N);
-  }
-
-  void setPrinter(ScopedPrinter &W) override {
-    this->W = &W;
-    W.arrayBegin();
-  }
-
-  ~ListScope() override {
-    if (W)
-      W->arrayEnd();
-  }
-};
-
 } // namespace llvm
 
 #endif

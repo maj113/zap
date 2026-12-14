@@ -1204,40 +1204,6 @@ private:
   TFinal &Result;
 };
 
-// Utility for use within MappingTraits<>::mapping() method
-// to [de]normalize an object for use with YAML conversion.
-template <typename TNorm, typename TFinal> struct MappingNormalizationHeap {
-  MappingNormalizationHeap(IO &i_o, TFinal &Obj, BumpPtrAllocator *allocator)
-      : io(i_o), Result(Obj) {
-    if (io.outputting()) {
-      BufPtr = new (&Buffer) TNorm(io, Obj);
-    } else if (allocator) {
-      BufPtr = allocator->Allocate<TNorm>();
-      new (BufPtr) TNorm(io);
-    } else {
-      BufPtr = new TNorm(io);
-    }
-  }
-
-  ~MappingNormalizationHeap() {
-    if (io.outputting()) {
-      BufPtr->~TNorm();
-    } else {
-      Result = BufPtr->denormalize(io);
-    }
-  }
-
-  TNorm *operator->() { return BufPtr; }
-
-private:
-  using Storage = AlignedCharArrayUnion<TNorm>;
-
-  Storage Buffer;
-  IO &io;
-  TNorm *BufPtr = nullptr;
-  TFinal &Result;
-};
-
 ///
 /// The Input class is used to parse a yaml document into in-memory structs
 /// and vectors.

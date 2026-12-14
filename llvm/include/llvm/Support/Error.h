@@ -524,7 +524,6 @@ inline Error joinErrors(Error E1, Error E2) {
 ///  'EXPECT_THAT_EXPECTED' macros in llvm/Testing/Support/Error.h
 
 template <class T> class [[nodiscard]] Expected {
-  template <class T1> friend class ExpectedAsOutParameter;
   template <class OtherT> friend class Expected;
 
   static constexpr bool isRef = std::is_reference_v<T>;
@@ -749,13 +748,6 @@ private:
   const error_type *getErrorStorage() const {
     assert(HasError && "Cannot get error when a value exists!");
     return &ErrorStorage;
-  }
-
-  // Used by ExpectedAsOutParameter to reset the checked flag.
-  void setUnchecked() {
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-    Unchecked = true;
-#endif
   }
 
 #if LLVM_ENABLE_ABI_BREAKING_CHECKS
@@ -1218,27 +1210,6 @@ public:
 
 private:
   Error *Err;
-};
-
-/// Helper for Expected<T>s used as out-parameters.
-///
-/// See ErrorAsOutParameter.
-template <typename T>
-class ExpectedAsOutParameter {
-public:
-  ExpectedAsOutParameter(Expected<T> *ValOrErr)
-    : ValOrErr(ValOrErr) {
-    if (ValOrErr)
-      (void)!!*ValOrErr;
-  }
-
-  ~ExpectedAsOutParameter() {
-    if (ValOrErr)
-      ValOrErr->setUnchecked();
-  }
-
-private:
-  Expected<T> *ValOrErr;
 };
 
 /// This class wraps a std::error_code in a Error.

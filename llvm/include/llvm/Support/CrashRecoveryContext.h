@@ -168,21 +168,6 @@ public:
   }
 };
 
-/// Cleanup handler that reclaims resource by calling destructor on it.
-template <typename T>
-class CrashRecoveryContextDestructorCleanup : public
-  CrashRecoveryContextCleanupBase<CrashRecoveryContextDestructorCleanup<T>, T> {
-public:
-  CrashRecoveryContextDestructorCleanup(CrashRecoveryContext *context,
-                                        T *resource)
-      : CrashRecoveryContextCleanupBase<
-            CrashRecoveryContextDestructorCleanup<T>, T>(context, resource) {}
-
-  void recoverResources() override {
-    this->resource->~T();
-  }
-};
-
 /// Cleanup handler that reclaims resource by calling 'delete' on it.
 template <typename T>
 class CrashRecoveryContextDeleteCleanup : public
@@ -193,19 +178,6 @@ public:
         CrashRecoveryContextDeleteCleanup<T>, T>(context, resource) {}
 
   void recoverResources() override { delete this->resource; }
-};
-
-/// Cleanup handler that reclaims resource by calling its method 'Release'.
-template <typename T>
-class CrashRecoveryContextReleaseRefCleanup : public
-  CrashRecoveryContextCleanupBase<CrashRecoveryContextReleaseRefCleanup<T>, T> {
-public:
-  CrashRecoveryContextReleaseRefCleanup(CrashRecoveryContext *context,
-                                        T *resource)
-    : CrashRecoveryContextCleanupBase<CrashRecoveryContextReleaseRefCleanup<T>,
-          T>(context, resource) {}
-
-  void recoverResources() override { this->resource->Release(); }
 };
 
 /// Helper class for managing resource cleanups.

@@ -68,20 +68,6 @@ protected:
   ArrayRef<uint8_t> Data;
 };
 
-/// An implementation of BinaryStream whose data is backed by an llvm
-/// MemoryBuffer object.  MemoryBufferByteStream owns the MemoryBuffer in
-/// question.  As with BinaryByteStream, reading from a MemoryBufferByteStream
-/// will never cause a copy.
-class MemoryBufferByteStream : public BinaryByteStream {
-public:
-  MemoryBufferByteStream(std::unique_ptr<MemoryBuffer> Buffer,
-                         llvm::endianness Endian)
-      : BinaryByteStream(Buffer->getBuffer(), Endian),
-        MemBuffer(std::move(Buffer)) {}
-
-  std::unique_ptr<MemoryBuffer> MemBuffer;
-};
-
 /// An implementation of BinaryStream which holds its entire data set
 /// in a single contiguous buffer.  As with BinaryByteStream, the mutable
 /// version also guarantees that no read operation will ever incur a copy,
