@@ -123,7 +123,8 @@ class CompilerInstance {
   /// The module provider.
   std::shared_ptr<PCHContainerOperations> ThePCHContainerOperations;
 
-  std::vector<std::shared_ptr<DependencyCollector>> DependencyCollectors;
+  /// The dependency file (-MF), when one is written.
+  DependencyFileGenerator DependencyFile;
 
   /// The list of active output files.
   std::list<llvm::vfs::OutputFile> OutputFiles;
@@ -281,11 +282,6 @@ public:
     return *Diagnostics;
   }
 
-  IntrusiveRefCntPtr<DiagnosticsEngine> getDiagnosticsPtr() const {
-    assert(Diagnostics && "Compiler instance has no diagnostics!");
-    return Diagnostics;
-  }
-
   DiagnosticConsumer &getDiagnosticClient() const {
     assert(Diagnostics && Diagnostics->getClient() &&
            "Compiler instance has no diagnostic client!");
@@ -358,11 +354,6 @@ public:
     return *FileMgr;
   }
 
-  IntrusiveRefCntPtr<FileManager> getFileManagerPtr() const {
-    assert(FileMgr && "Compiler instance has no file manager!");
-    return FileMgr;
-  }
-
   /// @}
   /// @name Output Manager
   /// @{
@@ -385,11 +376,6 @@ public:
   SourceManager &getSourceManager() const {
     assert(SourceMgr && "Compiler instance has no source manager!");
     return *SourceMgr;
-  }
-
-  IntrusiveRefCntPtr<SourceManager> getSourceManagerPtr() const {
-    assert(SourceMgr && "Compiler instance has no source manager!");
-    return SourceMgr;
   }
 
   /// @}
@@ -462,10 +448,6 @@ public:
   /// @}
   /// @name Module Management
   /// @{
-
-  std::shared_ptr<PCHContainerOperations> getPCHContainerOperations() const {
-    return ThePCHContainerOperations;
-  }
 
   /// Return the appropriate PCHContainerWriter depending on the
   /// current CodeGenOptions.
@@ -623,16 +605,6 @@ public:
 
   std::unique_ptr<llvm::raw_pwrite_stream> takeOutputStream() {
     return std::move(OutputStream);
-  }
-
-  void addDependencyCollector(std::shared_ptr<DependencyCollector> Listener) {
-    DependencyCollectors.push_back(std::move(Listener));
-  }
-
-  void clearDependencyCollectors() { DependencyCollectors.clear(); }
-
-  std::vector<std::shared_ptr<DependencyCollector>> &getDependencyCollectors() {
-    return DependencyCollectors;
   }
 
   InMemoryModuleCache &getModuleCache() const { return ModCache; }

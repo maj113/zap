@@ -19,9 +19,11 @@
 #include "clang/Options/OptionUtils.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/IntrusiveRefCntPtr.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSet.h"
+#include "llvm/Support/Arena.h"
 #include "llvm/Support/VirtualFileSystem.h"
 #include <cstdint>
 #include <memory>
@@ -55,79 +57,43 @@ void InitializePreprocessor(Preprocessor &PP, const PreprocessorOptions &PPOpts,
 void DoPrintPreprocessedInput(Preprocessor &PP, raw_ostream *OS,
                               const PreprocessorOutputOptions &Opts);
 
-/// An interface for collecting the dependencies of a compilation. Users should
-/// use \c attachToPreprocessor and \c attachToASTReader to get all of the
-/// dependencies.
-class DependencyCollector {
-public:
-  virtual ~DependencyCollector();
-
-  virtual void attachToPreprocessor(Preprocessor &PP);
-  virtual void attachToASTReader(ASTReader &R);
-  ArrayRef<std::string> getDependencies() const { return Dependencies; }
-
-  /// Called when a new file is seen. Return true if \p Filename should be added
-  /// to the list of dependencies.
-  ///
-  /// The default implementation ignores <built-in> and system files.
-  virtual bool sawDependency(StringRef Filename, bool FromModule, bool IsSystem,
-                             bool IsModuleFile, bool IsDirectModuleImport,
-                             bool IsMissing);
-
-  /// Called when the end of the main file is reached.
-  virtual void finishedMainFile(DiagnosticsEngine &Diags) {}
-
-  /// Return true if system files should be passed to sawDependency().
-  virtual bool needSystemDependencies() { return false; }
-
-  /// Add a dependency \p Filename if it has not been seen before and
-  /// sawDependency() returns true.
-  virtual void maybeAddDependency(StringRef Filename, bool FromModule,
-                                  bool IsSystem, bool IsModuleFile,
-                                  bool IsDirectModuleImport, bool IsMissing);
-
-protected:
-  /// Return true if the filename was added to the list of dependencies, false
-  /// otherwise.
-  bool addDependency(StringRef Filename);
-
-private:
-  llvm::StringSet<> Seen;
-  std::vector<std::string> Dependencies;
-};
-
 /// Builds a dependency file when attached to a Preprocessor (for includes) and
 /// ASTReader (for module imports), and writes it out at the end of processing
-/// a source file.  Users should attach to the ast reader whenever a module is
-/// loaded.
-class DependencyFileGenerator : public DependencyCollector {
+/// a source file.
+class DependencyFileGenerator {
 public:
-  DependencyFileGenerator(const DependencyOutputOptions &Opts);
+  /// Starts collecting for \p Opts (the invocation's, which outlives the
+  /// generator).
+  void start(const DependencyOutputOptions &Opts);
+  bool isActive() const { return Opts; }
 
-  void attachToPreprocessor(Preprocessor &PP) override;
+  void attachToPreprocessor(Preprocessor &PP);
+  void attachToASTReader(ASTReader &R);
 
-  void finishedMainFile(DiagnosticsEngine &Diags) override;
+  /// Add a dependency \p Filename if it has not been seen before and is one
+  /// this file lists.
+  void maybeAddDependency(StringRef Filename, bool FromModule, bool IsSystem,
+                          bool IsModuleFile, bool IsDirectModuleImport,
+                          bool IsMissing);
 
-  bool needSystemDependencies() final { return IncludeSystemHeaders; }
+  /// Called when the end of the main file is reached: writes the file.
+  void finishedMainFile(DiagnosticsEngine &Diags);
 
-  bool sawDependency(StringRef Filename, bool FromModule, bool IsSystem,
-                     bool IsModuleFile, bool IsDirectModuleImport,
-                     bool IsMissing) final;
-
-protected:
-  void outputDependencyFile(llvm::raw_ostream &OS);
+  /// Whether system files are listed.
+  bool needSystemDependencies() const { return Opts->IncludeSystemHeaders; }
 
 private:
-  void outputDependencyFile(DiagnosticsEngine &Diags);
+  /// Whether \p Filename is new: then it is added to the list.
+  bool addDependency(StringRef Filename);
 
-  std::string OutputFile;
-  std::vector<std::string> Targets;
-  bool IncludeSystemHeaders;
-  bool PhonyTarget;
-  bool AddMissingHeaderDeps;
-  bool SeenMissingHeader;
-  DependencyOutputFormat OutputFormat;
-  unsigned InputFileIndex;
+  const DependencyOutputOptions *Opts = nullptr;
+  /// The dependencies in the order seen, and their spellings in Seen's case-
+  /// and separator-insensitive form (on Windows).
+  llvm::Arena Names{size_t(1) << 28};
+  llvm::StringSet<> Seen;
+  SmallVector<StringRef, 0> Dependencies;
+  bool SeenMissingHeader = false;
+  unsigned InputFileIndex = 0;
 };
 
 /// AttachHeaderIncludeGen - Create a header include list generator, and attach

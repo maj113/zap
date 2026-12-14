@@ -201,14 +201,14 @@ void CompilerInstance::createPreprocessor(TranslationUnitKind TUKind) {
   // Handle generating dependencies, if requested.
   const DependencyOutputOptions &DepOpts = getDependencyOutputOpts();
   if (!DepOpts.OutputFile.empty())
-    addDependencyCollector(std::make_shared<DependencyFileGenerator>(DepOpts));
+    DependencyFile.start(DepOpts);
 
   // Modules need an output manager.
   if (!hasOutputManager())
     createOutputManager();
 
-  for (auto &Listener : DependencyCollectors)
-    Listener->attachToPreprocessor(*PP);
+  if (DependencyFile.isActive())
+    DependencyFile.attachToPreprocessor(*PP);
 
   // Handle generating header include information, if requested.
   if (DepOpts.ShowHeaderIncludes)
@@ -265,8 +265,8 @@ void CompilerInstance::createPCHExternalASTSource(
 
   Reader->setDeserializationListener(DeserializationListener);
 
-  for (auto &Listener : DependencyCollectors)
-    Listener->attachToASTReader(*Reader);
+  if (DependencyFile.isActive())
+    DependencyFile.attachToASTReader(*Reader);
 
   switch (Reader->ReadAST(ModuleFileName::makeExplicit(Path),
                           serialization::MK_PCH, SourceLocation(),
