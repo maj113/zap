@@ -43,8 +43,25 @@ using namespace lld;
 using namespace lld::coff;
 
 // Print out the first two columns of a line.
+// printf's " %04x:%08llx".
 static void writeHeader(raw_ostream &os, uint32_t sec, uint64_t addr) {
-  os << format(" %04x:%08llx", sec, addr);
+  char buf[32];
+  char *end = buf + sizeof(buf);
+  char *p = end;
+  auto hex = [&](uint64_t v, int width) {
+    char *last = p;
+    do {
+      *--p = "0123456789abcdef"[v & 15];
+      v >>= 4;
+    } while (v);
+    while (last - p < width)
+      *--p = '0';
+  };
+  hex(addr, 8);
+  *--p = ':';
+  hex(sec, 4);
+  *--p = ' ';
+  os.write(p, end - p);
 }
 
 // Write the time stamp with the format used by link.exe
@@ -65,32 +82,35 @@ static void writeFormattedTimestamp(raw_ostream &os, time_t tds) {
 
 static void sortUniqueSymbols(std::vector<Defined *> &syms,
                               uint64_t imageBase) {
-  // Build helper vector
-  using SortEntry = std::pair<Defined *, size_t>;
-  std::vector<SortEntry> v;
-  v.resize(syms.size());
+  struct SortEntry {
+    Defined *sym;
+    size_t index;
+    uint64_t va;
+  };
+  SmallVector<SortEntry, 0> v(syms.size());
   for (size_t i = 0, e = syms.size(); i < e; ++i)
-    v[i] = SortEntry(syms[i], i);
+    v[i] = {syms[i], i, 0};
 
-  // Remove duplicate symbol pointers
-  parallelSort(v, std::less<SortEntry>());
+  // Remove duplicate symbol pointers, keeping the first occurrence.
+  parallelSort(v, [](const SortEntry &a, const SortEntry &b) {
+    return a.sym < b.sym || (a.sym == b.sym && a.index < b.index);
+  });
   auto end = llvm::unique(v, [](const SortEntry &a, const SortEntry &b) {
-    return a.first == b.first;
+    return a.sym == b.sym;
   });
   v.erase(end, v.end());
 
-  // Sort by RVA then original order
-  parallelSort(v, [imageBase](const SortEntry &a, const SortEntry &b) {
-    // Add config.imageBase to avoid comparing "negative" RVAs.
-    // This can happen with symbols of Absolute kind
-    uint64_t rvaa = imageBase + a.first->getRVA();
-    uint64_t rvab = imageBase + b.first->getRVA();
-    return rvaa < rvab || (rvaa == rvab && a.second < b.second);
+  // Sort by address, then original order. The image base keeps the "negative"
+  // RVAs of absolute symbols from comparing high.
+  parallelFor(0, v.size(),
+              [&](size_t i) { v[i].va = imageBase + v[i].sym->getRVA(); });
+  parallelSort(v, [](const SortEntry &a, const SortEntry &b) {
+    return a.va < b.va || (a.va == b.va && a.index < b.index);
   });
 
   syms.resize(v.size());
   for (size_t i = 0, e = v.size(); i < e; ++i)
-    syms[i] = v[i].first;
+    syms[i] = v[i].sym;
 }
 
 // Returns the lists of all symbols that we want to print out.
@@ -138,65 +158,71 @@ static void getSymbols(const COFFLinkerContext &ctx,
   sortUniqueSymbols(staticSyms, ctx.config.imageBase);
 }
 
-// The map file lines of syms (unique after sortUniqueSymbols), in order.
-static std::vector<std::string>
-getSymbolStrings(const COFFLinkerContext &ctx, ArrayRef<Defined *> syms) {
-  std::vector<std::string> str(syms.size());
-  parallelFor((size_t)0, syms.size(), [&](size_t i) {
-    raw_string_ostream os(str[i]);
-    Defined *sym = syms[i];
+// Writes one line of the symbol tables.
+static void writeSymbolLine(const COFFLinkerContext &ctx, raw_ostream &os,
+                            Defined *sym) {
+  uint16_t sectionIdx = 0;
+  uint64_t address = 0;
+  SmallString<128> fileDescr;
 
-    uint16_t sectionIdx = 0;
-    uint64_t address = 0;
-    SmallString<128> fileDescr;
+  if (auto *absSym = dyn_cast<DefinedAbsolute>(sym)) {
+    address = absSym->getVA();
+    fileDescr = "<absolute>";
+  } else if (isa<DefinedSynthetic>(sym)) {
+    fileDescr = "<linker-defined>";
+  } else if (isa<DefinedCommon>(sym)) {
+    fileDescr = "<common>";
+  } else if (Chunk *chunk = sym->getChunk()) {
+    address = sym->getRVA();
+    if (OutputSection *sec = ctx.getOutputSection(chunk))
+      address -= sec->header.VirtualAddress;
 
-    if (auto *absSym = dyn_cast<DefinedAbsolute>(sym)) {
-      address = absSym->getVA();
-      fileDescr = "<absolute>";
-    } else if (isa<DefinedSynthetic>(sym)) {
-      fileDescr = "<linker-defined>";
-    } else if (isa<DefinedCommon>(sym)) {
-      fileDescr = "<common>";
-    } else if (Chunk *chunk = sym->getChunk()) {
-      address = sym->getRVA();
-      if (OutputSection *sec = ctx.getOutputSection(chunk))
-        address -= sec->header.VirtualAddress;
+    sectionIdx = chunk->getOutputSectionIdx();
 
-      sectionIdx = chunk->getOutputSectionIdx();
+    InputFile *file;
+    if (auto *impSym = dyn_cast<DefinedImportData>(sym))
+      file = impSym->file;
+    else if (auto *thunkSym = dyn_cast<DefinedImportThunk>(sym))
+      file = thunkSym->wrappedSym->file;
+    else
+      file = sym->getFile();
 
-      InputFile *file;
-      if (auto *impSym = dyn_cast<DefinedImportData>(sym))
-        file = impSym->file;
-      else if (auto *thunkSym = dyn_cast<DefinedImportThunk>(sym))
-        file = thunkSym->wrappedSym->file;
-      else
-        file = sym->getFile();
-
-      if (file) {
-        if (!file->parentName.empty()) {
-          fileDescr = sys::path::filename(file->parentName);
-          sys::path::replace_extension(fileDescr, "");
-          fileDescr += ":";
-        }
-        fileDescr += sys::path::filename(file->getName());
+    if (file) {
+      if (!file->parentName.empty()) {
+        fileDescr = sys::path::filename(file->parentName);
+        sys::path::replace_extension(fileDescr, "");
+        fileDescr += ":";
       }
+      fileDescr += sys::path::filename(file->getName());
     }
-    // One allocation for the whole line: header 14, 7 spaces, the name padded
-    // to 26, a space, 16 hex digits, and 5 spaces before the file.
-    str[i].reserve(38 + std::max<size_t>(sym->getName().size(), 26) +
-                   (fileDescr.empty() ? 0 : 5 + fileDescr.size()));
-    writeHeader(os, sectionIdx, address);
-    os << "       ";
-    os << left_justify(sym->getName(), 26);
-    os << " ";
-    os << format_hex_no_prefix((ctx.config.imageBase + sym->getRVA()), 16);
-    if (!fileDescr.empty()) {
-      os << "     "; // FIXME : Handle "f" and "i" flags sometimes generated
-                     // by link.exe in those spaces
-      os << fileDescr;
-    }
+  }
+  writeHeader(os, sectionIdx, address);
+  os << "       ";
+  os << left_justify(sym->getName(), 26);
+  os << " ";
+  os << format_hex_no_prefix((ctx.config.imageBase + sym->getRVA()), 16);
+  if (!fileDescr.empty()) {
+    os << "     "; // FIXME : Handle "f" and "i" flags sometimes generated
+                   // by link.exe in those spaces
+    os << fileDescr;
+  }
+  os << '\n';
+}
+
+// The map file lines of syms (unique after sortUniqueSymbols), in order,
+// formatted in parallel into one buffer per shard of lines.
+static SmallVector<SmallString<0>, 0>
+getSymbolLines(const COFFLinkerContext &ctx, ArrayRef<Defined *> syms) {
+  constexpr size_t shardSize = 1024;
+  SmallVector<SmallString<0>, 0> shards((syms.size() + shardSize - 1) /
+                                        shardSize);
+  parallelFor((size_t)0, shards.size(), [&](size_t shard) {
+    raw_svector_ostream os(shards[shard]);
+    size_t end = std::min(syms.size(), (shard + 1) * shardSize);
+    for (size_t i = shard * shardSize; i != end; ++i)
+      writeSymbolLine(ctx, os, syms[i]);
   });
-  return str;
+  return shards;
 }
 
 void lld::coff::writeMapFile(COFFLinkerContext &ctx) {
@@ -213,8 +239,9 @@ void lld::coff::writeMapFile(COFFLinkerContext &ctx) {
   std::vector<Defined *> staticSyms;
   getSymbols(ctx, syms, staticSyms);
 
-  std::vector<std::string> symStr = getSymbolStrings(ctx, syms);
-  std::vector<std::string> staticSymStr = getSymbolStrings(ctx, staticSyms);
+  SmallVector<SmallString<0>, 0> symLines = getSymbolLines(ctx, syms);
+  SmallVector<SmallString<0>, 0> staticSymLines =
+      getSymbolLines(ctx, staticSyms);
 
   SmallString<128> AppName = sys::path::filename(ctx.config.outputFile);
   sys::path::replace_extension(AppName, "");
@@ -280,8 +307,8 @@ void lld::coff::writeMapFile(COFFLinkerContext &ctx) {
   os << "  Address         Publics by Value              Rva+Base"
         "               Lib:Object\n";
   os << "\n";
-  for (const std::string &line : symStr)
-    os << line << '\n';
+  for (const SmallString<0> &lines : symLines)
+    os << lines;
 
   // Print out the entry point.
   os << "\n";
@@ -306,8 +333,8 @@ void lld::coff::writeMapFile(COFFLinkerContext &ctx) {
   os << "\n";
   os << " Static symbols\n";
   os << "\n";
-  for (const std::string &line : staticSymStr)
-    os << line << '\n';
+  for (const SmallString<0> &lines : staticSymLines)
+    os << lines;
 
   // Print out the exported functions
   if (ctx.config.mapInfo) {
