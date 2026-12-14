@@ -1701,12 +1701,9 @@ public:
 private:
   const Init *Name;
   // Location where record was instantiated, followed by the location of
-  // multiclass prototypes used, and finally by the locations of references to
-  // this record.
+  // multiclass prototypes used.
   SmallVector<SMLoc, 4> Locs;
   SmallVector<SMLoc, 0> ForwardDeclarationLocs;
-  mutable SmallVector<SMRange, 0> ReferenceLocs;
-  mutable DenseMap<const Init *, SmallVector<SMRange, 0>> ValueReferenceLocs;
   // Template arguments, in order.
   SmallVector<RecordVal, 0> TemplateArgs;
   // Fields, including the ones inherited from superclasses.
@@ -1748,8 +1745,8 @@ public:
   // ID number. Don't copy CorrespondingDefInit either, since it's owned by the
   // original record. All other fields can be copied normally.
   Record(const Record &O)
-      : Name(O.Name), Locs(O.Locs), ValueReferenceLocs(O.ValueReferenceLocs),
-        TemplateArgs(O.TemplateArgs), Values(O.Values),
+      : Name(O.Name), Locs(O.Locs), TemplateArgs(O.TemplateArgs),
+        Values(O.Values),
         Assertions(O.Assertions), Dumps(O.Dumps),
         DirectSuperClasses(O.DirectSuperClasses),
         TrackedRecords(O.TrackedRecords), ID(getNewUID(O.getRecords())),
@@ -1774,32 +1771,6 @@ public:
 
   ArrayRef<SMLoc> getForwardDeclarationLocs() const {
     return ForwardDeclarationLocs;
-  }
-
-  /// Add a reference to this record value.
-  void appendReferenceLoc(SMRange Loc) const { ReferenceLocs.push_back(Loc); }
-
-  /// Return the references of this record value.
-  ArrayRef<SMRange> getReferenceLocs() const { return ReferenceLocs; }
-
-  /// Add a reference to the value named \p Name.
-  void appendValueReferenceLoc(const Init *Name, SMRange Loc) const {
-    ValueReferenceLocs[Name].push_back(Loc);
-  }
-
-  /// Add the references to the value named \p Name in \p From.
-  void appendValueReferenceLocs(const Record &From, const Init *Name) const {
-    auto It = From.ValueReferenceLocs.find(Name);
-    if (It != From.ValueReferenceLocs.end())
-      llvm::append_range(ValueReferenceLocs[Name], It->second);
-  }
-
-  /// Return the references to the value named \p Name.
-  ArrayRef<SMRange> getValueReferenceLocs(const Init *Name) const {
-    auto It = ValueReferenceLocs.find(Name);
-    if (It == ValueReferenceLocs.end())
-      return {};
-    return It->second;
   }
 
   // Update a class location when encountering a (re-)definition.
