@@ -28,13 +28,6 @@ using namespace llvm;
 
 TargetFrameLowering::~TargetFrameLowering() = default;
 
-bool TargetFrameLowering::enableCalleeSaveSkip(const MachineFunction &MF) const {
-  assert(MF.getFunction().hasFnAttribute(Attribute::NoReturn) &&
-         MF.getFunction().hasFnAttribute(Attribute::NoUnwind) &&
-         !MF.getFunction().hasFnAttribute(Attribute::UWTable));
-  return false;
-}
-
 bool TargetFrameLowering::enableCFIFixup(const MachineFunction &MF) const {
   return !MF.usesWindowsUnwindInfo() && MF.needsFrameMoves();
 }
@@ -116,19 +109,7 @@ TargetFrameLowering::getMustPreserveRegisters(const MachineFunction &MF) const {
   if (MF.getFunction().hasFnAttribute(Attribute::Naked))
     return nullptr;
 
-  // Noreturn+nounwind functions never restore CSR, so no saves are needed.
-  // Purely noreturn functions may still return through throws, so those must
-  // save CSR for caller exception handlers.
-  //
-  // If the function uses longjmp to break out of its current path of
-  // execution we do not need the CSR spills either: setjmp stores all CSRs
-  // it was called with into the jmp_buf, which longjmp then restores.
-  if (MF.getFunction().hasFnAttribute(Attribute::NoReturn) &&
-        MF.getFunction().hasFnAttribute(Attribute::NoUnwind) &&
-        !MF.getFunction().hasFnAttribute(Attribute::UWTable) &&
-        enableCalleeSaveSkip(MF))
-    return nullptr;
-
+  // No target skips the callee saves of noreturn nounwind functions.
   return CSRegs;
 }
 

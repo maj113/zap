@@ -137,8 +137,8 @@ public:
   ///
   /// If this returns true, the frame indexes used by the RegScavenger will be
   /// allocated closest to the incoming stack pointer.
-  virtual bool allocateScavengingFrameIndexesNearIncomingSP(
-    const MachineFunction &MF) const;
+  bool allocateScavengingFrameIndexesNearIncomingSP(
+      const MachineFunction &MF) const;
 
   /// assignCalleeSavedSpillSlots - Allows target to override spill slot
   /// assignment logic.  If implemented, assignCalleeSavedSpillSlots() should
@@ -164,10 +164,6 @@ public:
   virtual bool enableStackSlotScavenging(const MachineFunction &MF) const {
     return false;
   }
-
-  /// Returns true if the target can safely skip saving callee-saved registers
-  /// for noreturn nounwind functions.
-  virtual bool enableCalleeSaveSkip(const MachineFunction &MF) const;
 
   /// emitProlog/emitEpilog - These methods insert prolog and epilog code into
   /// the function.
