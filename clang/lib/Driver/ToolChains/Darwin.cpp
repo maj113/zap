@@ -8,7 +8,6 @@
 
 #include "Darwin.h"
 #include "clang/Basic/AlignedAllocation.h"
-#include "clang/Config/config.h"
 #include "clang/Driver/CommonArgs.h"
 #include "clang/Driver/Compilation.h"
 #include "clang/Driver/Driver.h"
