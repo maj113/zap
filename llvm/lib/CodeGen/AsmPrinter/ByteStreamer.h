@@ -90,7 +90,7 @@ class HashingByteStreamer final : public ByteStreamer {
 class BufferByteStreamer final : public ByteStreamer {
 private:
   SmallVectorImpl<char> &Buffer;
-  std::vector<std::string> &Comments;
+  SmallVectorImpl<std::string> &Comments;
 
 public:
   /// Only verbose textual output needs comments.  This will be set to
@@ -99,7 +99,8 @@ public:
   const bool GenerateComments;
 
   BufferByteStreamer(SmallVectorImpl<char> &Buffer,
-                     std::vector<std::string> &Comments, bool GenerateComments)
+                     SmallVectorImpl<std::string> &Comments,
+                     bool GenerateComments)
       : Buffer(Buffer), Comments(Comments), GenerateComments(GenerateComments) {
   }
   void emitInt8(uint8_t Byte, const Twine &Comment) override {

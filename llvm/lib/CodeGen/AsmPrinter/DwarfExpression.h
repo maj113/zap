@@ -340,7 +340,7 @@ class DebugLocDwarfExpression final : public DwarfExpression {
 
   struct TempBuffer {
     SmallString<32> Bytes;
-    std::vector<std::string> Comments;
+    SmallVector<std::string, 0> Comments;
     BufferByteStreamer BS;
 
     TempBuffer(bool GenerateComments) : BS(Bytes, Comments, GenerateComments) {}

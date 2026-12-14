@@ -1193,17 +1193,6 @@ bool DWARFDebugLine::LineTable::lookupAddressRangeImpl(
   return true;
 }
 
-std::optional<StringRef>
-DWARFDebugLine::LineTable::getSourceByIndex(uint64_t FileIndex,
-                                            FileLineInfoKind Kind) const {
-  if (Kind == FileLineInfoKind::None || !Prologue.hasFileAtIndex(FileIndex))
-    return std::nullopt;
-  const FileNameEntry &Entry = Prologue.getFileNameEntry(FileIndex);
-  if (auto E = dwarf::toString(Entry.Source))
-    return StringRef(*E);
-  return std::nullopt;
-}
-
 static bool isPathAbsoluteOnWindowsOrPosix(const Twine &Path) {
   // Debug info can contain paths from any OS, not necessarily
   // an OS we're currently running on. Moreover different compilation units can
@@ -1280,7 +1269,6 @@ bool DWARFDebugLine::LineTable::getFileLineInfoForAddress(
   Result.Line = Row.Line;
   Result.Column = Row.Column;
   Result.Discriminator = Row.Discriminator;
-  Result.Source = getSourceByIndex(Row.File, Kind);
   return true;
 }
 

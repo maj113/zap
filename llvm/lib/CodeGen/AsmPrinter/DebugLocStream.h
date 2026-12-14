@@ -47,7 +47,7 @@ private:
   SmallVector<List, 4> Lists;
   SmallVector<Entry, 32> Entries;
   SmallString<256> DWARFBytes;
-  std::vector<std::string> Comments;
+  SmallVector<std::string, 0> Comments;
   MCSymbol *Sym = nullptr;
 
   /// Only verbose textual output needs comments.  This will be set to
