@@ -143,9 +143,9 @@ public:
   }
 
   /// Compares two maps for equality. For a canonicalizing factory, maps with
-  /// equal contents share the same tree, so this is an O(1) pointer comparison
-  /// (like ImmutableList); only maps created by the same factory may be
-  /// compared. Otherwise it is a structural comparison.
+  /// equal contents share the same tree, so this is an O(1) pointer
+  /// comparison; only maps created by the same factory may be compared.
+  /// Otherwise it is a structural comparison.
   [[nodiscard]] bool operator==(const ImmutableMap &RHS) const {
     if constexpr (Canonicalize)
       return Root == RHS.Root;

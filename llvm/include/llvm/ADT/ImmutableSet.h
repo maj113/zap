@@ -1189,9 +1189,9 @@ public:
   }
 
   /// Compares two sets for equality. For a canonicalizing factory, sets with
-  /// equal contents share the same tree, so this is an O(1) pointer comparison
-  /// (like ImmutableList); only sets created by the same factory may be
-  /// compared. Otherwise it is a structural comparison.
+  /// equal contents share the same tree, so this is an O(1) pointer
+  /// comparison; only sets created by the same factory may be compared.
+  /// Otherwise it is a structural comparison.
   bool operator==(const ImmutableSet &RHS) const {
     if constexpr (Canonicalize)
       return Root == RHS.Root;
