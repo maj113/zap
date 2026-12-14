@@ -469,8 +469,13 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
   Zap's own PGO training run (an instrumented build, build.py's `--instrument`, which needs a host
   with that runtime), then a host-triple rule for builtins and profile, verified on both systems.
 - TableGen: decide between build-time `llvm-tblgen`/`clang-tblgen` and checked-in generated tables.
-- `llvm-driver`: evaluate as the single Zap executable (Phase 4); `llvm-ar` and `llvm-profdata` as
-  personalities of it.
+- `llvm-driver`: done as an option: `build.cmd --option multicall` builds `bin/zap.exe` with clang,
+  lld, llvm-ar and llvm-profdata as personalities (identity 3/3 with it); the default stays four
+  binaries until Main switches.
+- Line reduction (pass 2): Support/ADT/MC/TextAPI/Option dead functions, 19 unused `llvm-c`
+  headers, `InMemoryFileSystem`, `OverlayFileSystem`, the YAML VFS writer, `JSONScopedPrinter`,
+  `FileCollector`, compression with the zlib/zstd probes, `LLVM_ENABLE_EXPENSIVE_CHECKS`; ZapDead's
+  third-pass rows of these directories went to ZapPrune.
 - `TargetOpcodes.def`: remove `FAULTING_OP` with ZapCodegen (renumbers every opcode);
   `Support/CodeGen.h` ExceptionHandling values ARM, Wasm, AIX, ZOS and Emscripten.
 - The Phase 2 rules and blockers above (imports, CRT, STL, static constructors, shipped headers).
