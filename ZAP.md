@@ -208,10 +208,9 @@ infrastructure that the retained passes still call (`Debug`, `ManagedStatic`), a
 options (`rpmalloc`). Pass 2 deleted `Timer`, `TimeProfiler`, `Signposts`, `Statistic`,
 `DebugCounter`, `GraphWriter`/`DOTGraphTraits`, `DXILABI`, `DynamicLibrary`, `FileCollector`,
 `Compression`, `Jobserver`, the `VirtualFileSystem` layer, `LockFileManager`/`AdvisoryLock`/
-`ExponentialBackoff`, `ImmutableList` and `Uniformity`.
+`ExponentialBackoff`, `ImmutableList`, `Uniformity` and the never-adopted `TextInterner`.
 A Support header stays only while a retained file outside Support names it;
-`android/zapcore_support.py` recomputes the dead set (at wave 67 it holds only `TextInterner`, which
-the reserved-pages work added and nothing uses yet).
+`android/zapcore_support.py` recomputes the dead set (it is empty on zap/main).
 
 Removed from Support and ADT in Phase 1: libc (APFloat's `exp`), Mustache, PluginLoader,
 SourceMgrDiagnosticVerifier, SystemUtils, raw_socket_stream, raw_sha1_ostream, raw_os_ostream,
