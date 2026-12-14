@@ -488,10 +488,6 @@ public:
     return MSCompatibilityVersion >= MajorVersion * 100000U;
   }
 
-  /// Reset all of the options that are not considered when building a
-  /// module.
-  void resetNonModularOptions();
-
   /// Is this a libc/libm function that is no longer recognized as a
   /// builtin because a -fno-builtin-* option has been specified?
   bool isNoBuiltinFunc(StringRef Name) const;

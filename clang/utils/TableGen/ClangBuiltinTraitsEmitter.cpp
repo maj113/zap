@@ -165,13 +165,7 @@ void emitEnums(const RecordKeeper &Records, raw_ostream &OS) {
 }
 
 template <typename RangeT>
-void emitNamesAndSpellings(raw_ostream &OS, StringRef Name, RangeT Range) {
-  OS << "static constexpr const char *" << Name << "Names[] = {\n";
-  for (const Record *R : Range) {
-    OS << "  \"" << R->getName() << "\",\n";
-  }
-  OS << "};\n\n";
-
+void emitSpellings(raw_ostream &OS, StringRef Name, RangeT Range) {
   OS << "static constexpr const char *" << Name << "Spellings[] = {\n";
   for (const Record *R : Range) {
     OS << "  \"" << R->getValueAsString("Spelling") << "\",\n";
@@ -186,7 +180,7 @@ void emitArrays(const RecordKeeper &Records, raw_ostream &OS) {
   const auto VariadicTraits =
       getAllDerivedDefsInDeclOrder(Records, "VariadicTrait");
 
-  emitNamesAndSpellings(
+  emitSpellings(
       OS, "TypeTrait",
       concat<const Record *const>(UnaryTraits, BinaryTraits, VariadicTraits));
 
@@ -200,14 +194,14 @@ void emitArrays(const RecordKeeper &Records, raw_ostream &OS) {
   interleaveComma(VariadicTraits, OS, [&](auto) { OS << '0'; });
   OS << "\n};\n\n";
 
-  emitNamesAndSpellings(OS, "ArrayTypeTrait",
+  emitSpellings(OS, "ArrayTypeTrait",
                         getAllDerivedDefsInDeclOrder(Records, "ArrayTrait"));
-  emitNamesAndSpellings(
+  emitSpellings(
       OS, "UnaryExprOrTypeTrait",
       concat<const Record *const>(
           getAllDerivedDefsInDeclOrder(Records, "UnaryExprOrTypeTrait"),
           getAllDerivedDefsInDeclOrder(Records, "CXX11UnaryExprOrTypeTrait")));
-  emitNamesAndSpellings(
+  emitSpellings(
       OS, "ExpressionTrait",
       getAllDerivedDefsInDeclOrder(Records, "ExpressionTrait"));
 }

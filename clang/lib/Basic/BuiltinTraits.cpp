@@ -15,37 +15,13 @@
 #include <cstring>
 using namespace clang;
 
-// static constexpr const char *TypeTraitNames[] = {...};
 // static constexpr const char *TypeTraitSpellings[] = {...};
 // static constexpr const unsigned TypeTraitArities[] = {...};
-// static constexpr const char *ArrayTypeTraitNames[] = {...};
 // static constexpr const char *ArrayTypeTraitSpellings[] = {...};
-// static constexpr const char *UnaryExprOrTypeTraitNames[] = {...};
 // static constexpr const char *UnaryExprOrTypeTraitSpellings[] = {...};
-// static constexpr const char *ExpressionTraitNames[] = {...};
 // static constexpr const char *ExpressionTraitSpellings[] = {...};
 #define EMIT_ARRAYS
 #include "clang/Basic/BuiltinTraits.inc"
-
-const char *clang::getTraitName(TypeTrait T) {
-  assert(T <= TT_Last && "invalid enum value!");
-  return TypeTraitNames[T];
-}
-
-const char *clang::getTraitName(ArrayTypeTrait T) {
-  assert(T <= ATT_Last && "invalid enum value!");
-  return ArrayTypeTraitNames[T];
-}
-
-const char *clang::getTraitName(UnaryExprOrTypeTrait T) {
-  assert(T <= UETT_Last && "invalid enum value!");
-  return UnaryExprOrTypeTraitNames[T];
-}
-
-const char *clang::getTraitName(ExpressionTrait T) {
-  assert(T <= ET_Last && "invalid enum value!");
-  return ExpressionTraitNames[T];
-}
 
 const char *clang::getTraitSpelling(TypeTrait T) {
   assert(T <= TT_Last && "invalid enum value!");

@@ -1936,12 +1936,6 @@ bool CompilerInvocation::CreateFromArgs(CompilerInvocation &Res,
   return Diags.getNumErrors() == NumErrorsBefore;
 }
 
-void CompilerInvocation::resetNonModularOptions() {
-  getLangOpts().resetNonModularOptions();
-  getPreprocessorOpts().resetNonModularOptions();
-  getCodeGenOpts().resetNonModularOptions(getHeaderSearchOpts().ModuleFormat);
-}
-
 IntrusiveRefCntPtr<llvm::vfs::FileSystem>
 clang::createVFSFromCompilerInvocation(
     const CompilerInvocation &CI, DiagnosticsEngine &Diags,

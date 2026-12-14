@@ -212,10 +212,6 @@ public:
                                            const LangOptions &LangOpts,
                                            const llvm::Triple &Triple);
 
-  /// Reset all of the options that are not considered when building a
-  /// module.
-  void resetNonModularOptions();
-
 private:
   /// Parse command line options that map to LangOptions.
   static bool ParseLangArgs(LangOptions &Opts, llvm::opt::ArgList &Args,

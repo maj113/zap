@@ -47,12 +47,6 @@ namespace clang {
 #define EMIT_ENUMS
 #include "clang/Basic/BuiltinTraits.inc"
 
-/// Return the internal name of the trait \p T. Never null.
-const char *getTraitName(TypeTrait T) LLVM_READONLY;
-const char *getTraitName(ArrayTypeTrait T) LLVM_READONLY;
-const char *getTraitName(UnaryExprOrTypeTrait T) LLVM_READONLY;
-const char *getTraitName(ExpressionTrait T) LLVM_READONLY;
-
 /// Return the spelling of the trait \p T. Never null.
 const char *getTraitSpelling(TypeTrait T) LLVM_READONLY;
 const char *getTraitSpelling(ArrayTypeTrait T) LLVM_READONLY;

@@ -456,10 +456,6 @@ bool Selector::isKeywordSelector(ArrayRef<StringRef> Names) const {
   return true;
 }
 
-bool Selector::isUnarySelector(StringRef Name) const {
-  return isUnarySelector() && getNameForSlot(0) == Name;
-}
-
 unsigned Selector::getNumArgs() const {
   unsigned IIF = getIdentifierInfoFlag();
   if (IIF <= ZeroArg)
@@ -526,8 +522,6 @@ std::string Selector::getAsString() const {
 void Selector::print(llvm::raw_ostream &OS) const {
   OS << getAsString();
 }
-
-LLVM_DUMP_METHOD void Selector::dump() const { print(llvm::errs()); }
 
 /// Interpreting the given string using the normal CamelCase
 /// conventions, determine whether the given string starts with the
@@ -629,11 +623,6 @@ std::string SelectorTable::getPropertyNameFromSetterSelector(Selector Sel) {
   StringRef Name = Sel.getNameForSlot(0);
   assert(Name.starts_with("set") && "invalid setter name");
   return (Twine(toLowercase(Name[3])) + Name.drop_front(4)).str();
-}
-
-size_t SelectorTable::getTotalMemory() const {
-  SelectorTableImpl &SelTabImpl = getSelectorTableImpl(Impl);
-  return SelTabImpl.Allocator.getTotalMemory();
 }
 
 Selector SelectorTable::getSelector(unsigned nKeys,

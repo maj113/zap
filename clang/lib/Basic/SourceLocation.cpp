@@ -121,18 +121,6 @@ static PresumedLoc PrintDifference(raw_ostream &OS, const SourceManager &SM,
   return PrintedLoc;
 }
 
-void SourceRange::print(raw_ostream &OS, const SourceManager &SM) const {
-
-  OS << '<';
-  auto PrintedLoc = PrintDifference(OS, SM, B, {});
-  if (B != E) {
-    OS << ", ";
-    PrintDifference(OS, SM, E, PrintedLoc);
-  }
-  OS << '>';
-}
-
-
 //===----------------------------------------------------------------------===//
 // FullSourceLoc
 //===----------------------------------------------------------------------===//
@@ -145,10 +133,6 @@ FileID FullSourceLoc::getFileID() const {
 FullSourceLoc FullSourceLoc::getExpansionLoc() const {
   assert(isValid());
   return FullSourceLoc(SrcMgr->getExpansionLoc(*this), *SrcMgr);
-}
-
-FileIDAndOffset FullSourceLoc::getDecomposedExpansionLoc() const {
-  return SrcMgr->getDecomposedExpansionLoc(*this);
 }
 
 FullSourceLoc FullSourceLoc::getSpellingLoc() const {
@@ -168,11 +152,6 @@ PresumedLoc FullSourceLoc::getPresumedLoc(bool UseLineDirectives) const {
   return SrcMgr->getPresumedLoc(*this, UseLineDirectives);
 }
 
-bool FullSourceLoc::isMacroArgExpansion(FullSourceLoc *StartLoc) const {
-  assert(isValid());
-  return SrcMgr->isMacroArgExpansion(*this, StartLoc);
-}
-
 unsigned FullSourceLoc::getFileOffset() const {
   assert(isValid());
   return SrcMgr->getFileOffset(*this);
@@ -188,24 +167,9 @@ unsigned FullSourceLoc::getColumnNumber(bool *Invalid) const {
   return SrcMgr->getColumnNumber(getFileID(), getFileOffset(), Invalid);
 }
 
-const FileEntry *FullSourceLoc::getFileEntry() const {
-  assert(isValid());
-  return SrcMgr->getFileEntryForID(getFileID());
-}
-
 OptionalFileEntryRef FullSourceLoc::getFileEntryRef() const {
   assert(isValid());
   return SrcMgr->getFileEntryRefForID(getFileID());
-}
-
-unsigned FullSourceLoc::getExpansionLineNumber(bool *Invalid) const {
-  assert(isValid());
-  return SrcMgr->getExpansionLineNumber(*this, Invalid);
-}
-
-unsigned FullSourceLoc::getExpansionColumnNumber(bool *Invalid) const {
-  assert(isValid());
-  return SrcMgr->getExpansionColumnNumber(*this, Invalid);
 }
 
 unsigned FullSourceLoc::getSpellingLineNumber(bool *Invalid) const {
