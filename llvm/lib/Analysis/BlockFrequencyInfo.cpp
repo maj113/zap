@@ -132,10 +132,6 @@ const Function *BlockFrequencyInfo::getFunction() const {
   return BFI ? BFI->getFunction() : nullptr;
 }
 
-const BranchProbabilityInfo *BlockFrequencyInfo::getBPI() const {
-  return BFI ? &BFI->getBPI() : nullptr;
-}
-
 BlockFrequency BlockFrequencyInfo::getEntryFreq() const {
   return BFI ? BFI->getEntryFreq() : BlockFrequency(0);
 }

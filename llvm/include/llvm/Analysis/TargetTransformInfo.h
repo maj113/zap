@@ -1210,13 +1210,6 @@ public:
     // size modeling yet.
   };
 
-  /// \return The size of the cache level in bytes, if available.
-  LLVM_ABI std::optional<unsigned> getCacheSize(CacheLevel Level) const;
-
-  /// \return The associativity of the cache level, if available.
-  LLVM_ABI std::optional<unsigned>
-  getCacheAssociativity(CacheLevel Level) const;
-
   /// \return The minimum architectural page size for the target.
   LLVM_ABI std::optional<unsigned> getMinPageSize() const;
 

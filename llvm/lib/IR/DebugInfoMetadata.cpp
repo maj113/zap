@@ -1251,26 +1251,6 @@ DICompileUnit *DICompileUnit::getImpl(
                    Storage);
 }
 
-std::optional<DICompileUnit::DebugEmissionKind>
-DICompileUnit::getEmissionKind(StringRef Str) {
-  return StringSwitch<std::optional<DebugEmissionKind>>(Str)
-      .Case("NoDebug", NoDebug)
-      .Case("FullDebug", FullDebug)
-      .Case("LineTablesOnly", LineTablesOnly)
-      .Case("DebugDirectivesOnly", DebugDirectivesOnly)
-      .Default(std::nullopt);
-}
-
-std::optional<DICompileUnit::DebugNameTableKind>
-DICompileUnit::getNameTableKind(StringRef Str) {
-  return StringSwitch<std::optional<DebugNameTableKind>>(Str)
-      .Case("Default", DebugNameTableKind::Default)
-      .Case("GNU", DebugNameTableKind::GNU)
-      .Case("Apple", DebugNameTableKind::Apple)
-      .Case("None", DebugNameTableKind::None)
-      .Default(std::nullopt);
-}
-
 const char *DICompileUnit::emissionKindString(DebugEmissionKind EK) {
   switch (EK) {
   case NoDebug:

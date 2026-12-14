@@ -115,9 +115,6 @@ public:
   /// isInput - Returns true if this is an input dependence.
   bool isInput() const;
 
-  /// isOutput - Returns true if this is an output dependence.
-  bool isOutput() const;
-
   /// isUnordered - Returns true if dependence is Input
   bool isUnordered() const { return isInput(); }
 

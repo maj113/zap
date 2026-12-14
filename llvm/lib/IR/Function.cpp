@@ -628,14 +628,6 @@ void Function::addParamAttr(unsigned ArgNo, Attribute Attr) {
   AttributeSets = AttributeSets.addParamAttribute(getContext(), ArgNo, Attr);
 }
 
-void Function::removeAttributeAtIndex(unsigned i, Attribute::AttrKind Kind) {
-  AttributeSets = AttributeSets.removeAttributeAtIndex(getContext(), i, Kind);
-}
-
-void Function::removeAttributeAtIndex(unsigned i, StringRef Kind) {
-  AttributeSets = AttributeSets.removeAttributeAtIndex(getContext(), i, Kind);
-}
-
 void Function::removeFnAttr(Attribute::AttrKind Kind) {
   AttributeSets = AttributeSets.removeFnAttribute(getContext(), Kind);
 }
@@ -657,10 +649,6 @@ void Function::removeRetAttrs(const AttributeMask &Attrs) {
 }
 
 void Function::removeParamAttr(unsigned ArgNo, Attribute::AttrKind Kind) {
-  AttributeSets = AttributeSets.removeParamAttribute(getContext(), ArgNo, Kind);
-}
-
-void Function::removeParamAttr(unsigned ArgNo, StringRef Kind) {
   AttributeSets = AttributeSets.removeParamAttribute(getContext(), ArgNo, Kind);
 }
 
@@ -686,16 +674,8 @@ bool Function::hasParamAttribute(unsigned ArgNo,
   return AttributeSets.hasParamAttr(ArgNo, Kind);
 }
 
-bool Function::hasParamAttribute(unsigned ArgNo, StringRef Kind) const {
-  return AttributeSets.hasParamAttr(ArgNo, Kind);
-}
-
 Attribute Function::getAttributeAtIndex(unsigned i,
                                         Attribute::AttrKind Kind) const {
-  return AttributeSets.getAttributeAtIndex(i, Kind);
-}
-
-Attribute Function::getAttributeAtIndex(unsigned i, StringRef Kind) const {
   return AttributeSets.getAttributeAtIndex(i, Kind);
 }
 

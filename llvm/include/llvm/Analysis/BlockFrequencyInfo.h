@@ -54,7 +54,6 @@ public:
                            FunctionAnalysisManager::Invalidator &);
 
   LLVM_ABI const Function *getFunction() const;
-  LLVM_ABI const BranchProbabilityInfo *getBPI() const;
 
   /// getblockFreq - Return block frequency. Return 0 if we don't have the
   /// information. Please note that initial frequency is equal to ENTRY_FREQ. It
