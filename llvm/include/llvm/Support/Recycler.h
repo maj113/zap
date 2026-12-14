@@ -23,12 +23,6 @@
 
 namespace llvm {
 
-/// PrintRecyclingAllocatorStats - Helper for RecyclingAllocator for
-/// printing statistics.
-///
-LLVM_ABI void PrintRecyclerStats(size_t Size, size_t Align,
-                                 size_t FreeListSize);
-
 /// Recycler - This class manages a linked-list of deallocated nodes
 /// and facilitates reusing deallocated memory in place of allocating
 /// new memory.
@@ -107,17 +101,7 @@ public:
   void Deallocate(AllocatorType & /*Allocator*/, SubClass* Element) {
     push(reinterpret_cast<FreeNode *>(Element));
   }
-
-  void PrintStats();
 };
-
-template <class T, size_t Size, size_t Align>
-void Recycler<T, Size, Align>::PrintStats() {
-  size_t S = 0;
-  for (auto *I = FreeList; I; I = I->Next)
-    ++S;
-  PrintRecyclerStats(Size, Align, S);
-}
 
 }
 

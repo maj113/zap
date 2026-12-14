@@ -496,15 +496,6 @@ raw_fd_ostream::raw_fd_ostream(StringRef Filename, std::error_code &EC)
                      sys::fs::OF_None) {}
 
 raw_fd_ostream::raw_fd_ostream(StringRef Filename, std::error_code &EC,
-                               sys::fs::CreationDisposition Disp)
-    : raw_fd_ostream(Filename, EC, Disp, sys::fs::FA_Write, sys::fs::OF_None) {}
-
-raw_fd_ostream::raw_fd_ostream(StringRef Filename, std::error_code &EC,
-                               sys::fs::FileAccess Access)
-    : raw_fd_ostream(Filename, EC, sys::fs::CD_CreateAlways, Access,
-                     sys::fs::OF_None) {}
-
-raw_fd_ostream::raw_fd_ostream(StringRef Filename, std::error_code &EC,
                                sys::fs::OpenFlags Flags)
     : raw_fd_ostream(Filename, EC, sys::fs::CD_CreateAlways, sys::fs::FA_Write,
                      Flags) {}
@@ -835,9 +826,6 @@ raw_fd_stream::raw_fd_stream(StringRef Filename, std::error_code &EC)
     EC = std::make_error_code(std::errc::invalid_argument);
 }
 
-raw_fd_stream::raw_fd_stream(int fd, bool shouldClose)
-    : raw_fd_ostream(fd, shouldClose, false, OStreamKind::OK_FDStream) {}
-
 ssize_t raw_fd_stream::read(char *Ptr, size_t Size) {
   assert(get_fd() >= 0 && "File already closed.");
   std::error_code EC;
@@ -912,18 +900,3 @@ void raw_null_ostream::pwrite_impl(const char *Ptr, size_t Size,
 void raw_pwrite_stream::anchor() {}
 
 void buffer_ostream::anchor() {}
-
-void buffer_unique_ostream::anchor() {}
-
-buffer_unique_ostream::buffer_unique_ostream(std::unique_ptr<raw_ostream> OS)
-    : raw_svector_ostream(Buffer), OS(OS.release()) {
-  // Turn off buffering on OS, which we now own, to avoid allocating a buffer
-  // when the destructor writes only to be immediately flushed again.
-  this->OS->SetUnbuffered();
-}
-
-buffer_unique_ostream::~buffer_unique_ostream() {
-  *OS << str();
-  delete OS;
-}
-

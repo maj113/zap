@@ -102,7 +102,6 @@ public:
   DwarfDirectory MCUseDwarfDirectory;
 
   std::string ABIName;
-  std::string AssemblyLanguage;
   std::string SplitDwarfFile;
   std::string AsSecureLogFile;
 
@@ -148,11 +147,6 @@ public:
   /// textual name of the ABI that we want the backend to use, e.g. o32, or
   /// aapcs-linux.
   LLVM_ABI StringRef getABIName() const;
-
-  /// getAssemblyLanguage - If this returns a non-empty string this represents
-  /// the textual name of the assembly language that we will use for this
-  /// target, e.g. masm.
-  LLVM_ABI StringRef getAssemblyLanguage() const;
 };
 
 } // end namespace llvm

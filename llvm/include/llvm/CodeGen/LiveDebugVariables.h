@@ -39,7 +39,6 @@ public:
   class LDVImpl;
   LLVM_ABI LiveDebugVariables();
   LLVM_ABI ~LiveDebugVariables();
-  LLVM_ABI LiveDebugVariables(LiveDebugVariables &&);
 
   LLVM_ABI void analyze(MachineFunction &MF, LiveIntervals *LIS);
   /// splitRegister - Move any user variables in OldReg to the live ranges in

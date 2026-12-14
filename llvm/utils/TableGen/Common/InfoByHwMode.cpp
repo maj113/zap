@@ -117,11 +117,6 @@ bool RegSizeInfo::isSubClassOf(const RegSizeInfo &I) const {
          I.SpillAlignment % SpillAlignment == 0 && SpillSize <= I.SpillSize;
 }
 
-void RegSizeInfo::writeToStream(raw_ostream &OS) const {
-  OS << "[R=" << RegSize << ",S=" << SpillSize << ",A=" << SpillAlignment
-     << ']';
-}
-
 RegSizeInfoByHwMode::RegSizeInfoByHwMode(const Record *R,
                                          const CodeGenHwModes &CGH)
     : InfoByHwMode<llvm::RegSizeInfo>(R) {
@@ -140,11 +135,6 @@ bool RegSizeInfoByHwMode::operator<(const RegSizeInfoByHwMode &I) const {
   return get(M0) < I.get(M0);
 }
 
-bool RegSizeInfoByHwMode::operator==(const RegSizeInfoByHwMode &I) const {
-  unsigned M0 = Map.begin()->first;
-  return get(M0) == I.get(M0);
-}
-
 bool RegSizeInfoByHwMode::isSubClassOf(const RegSizeInfoByHwMode &I) const {
   unsigned M0 = Map.begin()->first;
   return get(M0).isSubClassOf(I.get(M0));
@@ -157,14 +147,6 @@ bool RegSizeInfoByHwMode::hasStricterSpillThan(
   const RegSizeInfo &B0 = I.get(M0);
   return std::tie(A0.SpillSize, A0.SpillAlignment) >
          std::tie(B0.SpillSize, B0.SpillAlignment);
-}
-
-void RegSizeInfoByHwMode::writeToStream(raw_ostream &OS) const {
-  OS << '{';
-  ListSeparator LS(",");
-  for (const auto &[Mode, Info] : Map)
-    OS << LS << '(' << getModeName(Mode) << ':' << Info << ')';
-  OS << '}';
 }
 
 RegClassByHwMode::RegClassByHwMode(const Record *R,
@@ -253,16 +235,6 @@ void RegisterByHwMode::emitResolverCall(raw_ostream &OS,
 }
 
 raw_ostream &llvm::operator<<(raw_ostream &OS, const ValueTypeByHwMode &T) {
-  T.writeToStream(OS);
-  return OS;
-}
-
-raw_ostream &llvm::operator<<(raw_ostream &OS, const RegSizeInfo &T) {
-  T.writeToStream(OS);
-  return OS;
-}
-
-raw_ostream &llvm::operator<<(raw_ostream &OS, const RegSizeInfoByHwMode &T) {
   T.writeToStream(OS);
   return OS;
 }

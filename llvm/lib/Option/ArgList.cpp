@@ -256,15 +256,6 @@ Arg *DerivedArgList::MakeFlagArg(const Arg *BaseArg, const Option Opt) const {
   return SynthesizedArgs.back().get();
 }
 
-Arg *DerivedArgList::MakePositionalArg(const Arg *BaseArg, const Option Opt,
-                                       StringRef Value) const {
-  unsigned Index = BaseArgs.MakeIndex(Value);
-  SynthesizedArgs.push_back(
-      std::make_unique<Arg>(Opt, MakeArgString(Opt.getPrefix() + Opt.getName()),
-                       Index, BaseArgs.getArgString(Index), BaseArg));
-  return SynthesizedArgs.back().get();
-}
-
 Arg *DerivedArgList::MakeSeparateArg(const Arg *BaseArg, const Option Opt,
                                      StringRef Value) const {
   unsigned Index = BaseArgs.MakeIndex(Opt.getName(), Value);

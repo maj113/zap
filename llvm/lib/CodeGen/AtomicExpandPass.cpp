@@ -205,8 +205,6 @@ struct ReplacementIRBuilder
 
 char AtomicExpandLegacy::ID = 0;
 
-char &llvm::AtomicExpandID = AtomicExpandLegacy::ID;
-
 INITIALIZE_PASS_BEGIN(AtomicExpandLegacy, DEBUG_TYPE,
                       "Expand Atomic instructions", false, false)
 INITIALIZE_PASS_DEPENDENCY(LibcallLoweringInfoWrapper)

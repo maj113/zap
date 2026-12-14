@@ -1497,7 +1497,6 @@ public:
   LLVM_DUMP_METHOD
   void dump_mloc_transfer(const MLocTransferMap &mloc_transfer) const;
 
-  bool isCalleeSaved(LocIdx L) const;
   bool isCalleeSavedReg(Register R) const;
 
   bool hasFoldedStackStore(const MachineInstr &MI) {

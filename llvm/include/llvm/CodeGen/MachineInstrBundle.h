@@ -29,15 +29,6 @@ LLVM_ABI void finalizeBundle(MachineBasicBlock &MBB,
                              MachineBasicBlock::instr_iterator FirstMI,
                              MachineBasicBlock::instr_iterator LastMI);
 
-/// finalizeBundle - Same functionality as the previous finalizeBundle except
-/// the last instruction in the bundle is not provided as an input. This is
-/// used in cases where bundles are pre-determined by marking instructions
-/// with 'InsideBundle' marker. It returns the MBB instruction iterator that
-/// points to the end of the bundle.
-LLVM_ABI MachineBasicBlock::instr_iterator
-finalizeBundle(MachineBasicBlock &MBB,
-               MachineBasicBlock::instr_iterator FirstMI);
-
 /// Returns an iterator to the first instruction in the bundle containing \p I.
 inline MachineBasicBlock::instr_iterator getBundleStart(
     MachineBasicBlock::instr_iterator I) {

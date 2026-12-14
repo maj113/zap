@@ -67,14 +67,6 @@ void InterfaceFile::addTarget(const Target &Target) {
   addEntry(Targets, Target);
 }
 
-InterfaceFile::const_filtered_target_range
-InterfaceFile::targets(ArchitectureSet Archs) const {
-  std::function<bool(const Target &)> fn = [Archs](const Target &Target_) {
-    return Archs.has(Target_.Arch);
-  };
-  return make_filter_range(Targets, fn);
-}
-
 void InterfaceFile::addDocument(std::shared_ptr<InterfaceFile> &&Document) {
   auto Pos = llvm::lower_bound(Documents, Document,
                                [](const std::shared_ptr<InterfaceFile> &LHS,

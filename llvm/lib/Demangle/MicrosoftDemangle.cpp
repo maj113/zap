@@ -901,20 +901,6 @@ SymbolNode *Demangler::parse(std::string_view &MangledName) {
   return demangleDeclarator(MangledName);
 }
 
-TagTypeNode *Demangler::parseTagUniqueName(std::string_view &MangledName) {
-  if (!consumeFront(MangledName, ".?A")) {
-    Error = true;
-    return nullptr;
-  }
-  consumeFront(MangledName, ".?A");
-  if (MangledName.empty()) {
-    Error = true;
-    return nullptr;
-  }
-
-  return demangleClassType(MangledName);
-}
-
 // <type-encoding> ::= <storage-class> <variable-type>
 // <storage-class> ::= 0  # private static member
 //                 ::= 1  # protected static member

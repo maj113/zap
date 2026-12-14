@@ -35,7 +35,3 @@ std::pair<int, int> MCTargetOptions::parseBinutilsVersion(StringRef Version) {
 StringRef MCTargetOptions::getABIName() const {
   return ABIName;
 }
-
-StringRef MCTargetOptions::getAssemblyLanguage() const {
-  return AssemblyLanguage;
-}

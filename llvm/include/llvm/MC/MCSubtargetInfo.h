@@ -206,10 +206,6 @@ public:
   /// appended feature string.
   void setDefaultFeatures(StringRef CPU, StringRef TuneCPU, StringRef FS);
 
-  /// Apply a feature flag and return the re-computed feature bits, including
-  /// all feature bits implied by the flag.
-  const FeatureBitset &ApplyFeatureFlag(StringRef FS);
-
   /// Set/clear additional feature bits, including all other bits they imply.
   const FeatureBitset &SetFeatureBitsTransitively(const FeatureBitset &FB);
   const FeatureBitset &ClearFeatureBitsTransitively(const FeatureBitset &FB);
@@ -273,9 +269,6 @@ public:
     return ArrayRef<MCReadAdvanceEntry>(&ReadAdvanceTable[SC.ReadAdvanceIdx],
                                         SC.NumReadAdvanceEntries);
   }
-
-  /// Get scheduling itinerary of a CPU.
-  InstrItineraryData getInstrItineraryForCPU(StringRef CPU) const;
 
   /// Initialize an InstrItineraryData instance.
   void initInstrItins(InstrItineraryData &InstrItins) const;

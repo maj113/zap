@@ -55,7 +55,7 @@ class MetadataLoader {
 public:
   ~MetadataLoader();
   MetadataLoader(BitstreamCursor &Stream, Module &TheModule,
-                 BitcodeReaderValueList &ValueList, bool IsImporting,
+                 BitcodeReaderValueList &ValueList,
                  MetadataLoaderCallbacks Callbacks);
   MetadataLoader &operator=(MetadataLoader &&);
   MetadataLoader(MetadataLoader &&);

@@ -135,11 +135,6 @@ double llvm::parseDoublePrefix(StringRef S, size_t &Length) {
       0xFFF8000000000000ULL, 0x7FF0000000000001ULL);
 }
 
-float llvm::parseFloatPrefix(StringRef S, size_t &Length) {
-  return parseCNumber<float, uint32_t>(S, Length, APFloat::IEEEsingle(),
-                                       0x7FFFFFFFU, 0xFFC00000U, 0x7F800001U);
-}
-
 /// getToken - This function extracts one token from source, ignoring any
 /// leading characters that appear in the Delimiters string, and ending the
 /// token at any of the characters that appear in the Delimiters string.  If

@@ -29,13 +29,10 @@ class LLVM_ABI BinaryStreamError : public ErrorInfo<BinaryStreamError> {
 public:
   static char ID;
   explicit BinaryStreamError(stream_error_code C);
-  explicit BinaryStreamError(StringRef Context);
   BinaryStreamError(stream_error_code C, StringRef Context);
 
   void log(raw_ostream &OS) const override;
   std::error_code convertToErrorCode() const override;
-
-  StringRef getErrorMessage() const;
 
   stream_error_code getErrorCode() const { return Code; }
 

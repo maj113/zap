@@ -503,10 +503,6 @@ public:
   /// descriptor.
   raw_fd_ostream(StringRef Filename, std::error_code &EC);
   raw_fd_ostream(StringRef Filename, std::error_code &EC,
-                 sys::fs::CreationDisposition Disp);
-  raw_fd_ostream(StringRef Filename, std::error_code &EC,
-                 sys::fs::FileAccess Access);
-  raw_fd_ostream(StringRef Filename, std::error_code &EC,
                  sys::fs::OpenFlags Flags);
   raw_fd_ostream(StringRef Filename, std::error_code &EC,
                  sys::fs::CreationDisposition Disp, sys::fs::FileAccess Access,
@@ -614,8 +610,6 @@ public:
   /// information about the error is put into EC, and the stream should be
   /// immediately destroyed.
   LLVM_ABI raw_fd_stream(StringRef Filename, std::error_code &EC);
-
-  LLVM_ABI raw_fd_stream(int fd, bool shouldClose);
 
   /// This reads the \p Size bytes into a buffer pointed by \p Ptr.
   ///
@@ -732,19 +726,6 @@ class LLVM_ABI buffer_ostream : public raw_svector_ostream {
 public:
   buffer_ostream(raw_ostream &OS) : raw_svector_ostream(Buffer), OS(OS) {}
   ~buffer_ostream() override { OS << str(); }
-};
-
-class LLVM_ABI buffer_unique_ostream : public raw_svector_ostream {
-  /// The stream it owns.
-  raw_ostream *OS;
-  SmallVector<char, 0> Buffer;
-
-  void anchor() override;
-
-public:
-  buffer_unique_ostream(
-      std::unique_ptr<raw_ostream, std::default_delete<raw_ostream>> OS);
-  ~buffer_unique_ostream() override;
 };
 
 // Helper struct to add indentation to raw_ostream. Instead of

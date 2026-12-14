@@ -170,13 +170,6 @@ public:
   using const_target_range = llvm::iterator_range<const_target_iterator>;
   const_target_range targets() const { return {Targets}; }
 
-  using const_filtered_target_iterator =
-      llvm::filter_iterator<const_target_iterator,
-                            std::function<bool(const Target &)>>;
-  using const_filtered_target_range =
-      llvm::iterator_range<const_filtered_target_iterator>;
-  LLVM_ABI const_filtered_target_range targets(ArchitectureSet Archs) const;
-
   /// Set the install name of the library.
   void setInstallName(StringRef InstallName_) {
     InstallName = std::string(InstallName_);
@@ -312,19 +305,6 @@ public:
     return RPaths;
   }
 
-  /// Get symbol if exists in file.
-  ///
-  /// \param Kind The kind of global symbol to record.
-  /// \param Name The name of the symbol.
-  /// \param ObjCIF The ObjCInterface symbol type, if applicable.
-  std::optional<const Symbol *>
-  getSymbol(EncodeKind Kind, StringRef Name,
-            ObjCIFSymbolKind ObjCIF = ObjCIFSymbolKind::None) const {
-    if (auto *Sym = SymbolsSet->findSymbol(Kind, Name, ObjCIF))
-      return Sym;
-    return std::nullopt;
-  }
-
   /// Add a symbol to the symbols list or extend an existing one.
   template <typename RangeT, typename ElT = std::remove_reference_t<
                                  decltype(*std::begin(std::declval<RangeT>()))>>
@@ -342,17 +322,6 @@ public:
   void addSymbol(EncodeKind Kind, StringRef Name, TargetList &&Targets,
                  SymbolFlags Flags = SymbolFlags::None) {
     SymbolsSet->addGlobal(Kind, Name, Flags, Targets);
-  }
-
-  /// Add Symbol with single target.
-  ///
-  /// \param Kind The kind of global symbol to record.
-  /// \param Name The name of the symbol.
-  /// \param Target The target the symbol is defined in.
-  /// \param Flags The properties the symbol holds.
-  void addSymbol(EncodeKind Kind, StringRef Name, Target &Target,
-                 SymbolFlags Flags = SymbolFlags::None) {
-    SymbolsSet->addGlobal(Kind, Name, Flags, Target);
   }
 
   /// Get size of symbol set.

@@ -78,10 +78,6 @@ public:
     assert(NumClasses && "operator[] called before compress()");
     return EC[a];
   }
-
-  /// uncompress - Change back to the uncompressed representation that allows
-  /// editing.
-  LLVM_ABI void uncompress();
 };
 
 } // End llvm namespace

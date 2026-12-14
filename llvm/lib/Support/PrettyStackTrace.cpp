@@ -14,7 +14,6 @@
 #include "llvm/Support/PrettyStackTrace.h"
 #include "llvm/Config/config.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/Printf.h"
 #include "llvm/Support/SaveAndRestore.h"
 #include "llvm/Support/Signals.h"
 #include "llvm/Support/Watchdog.h"
@@ -26,7 +25,6 @@
 
 #include <atomic>
 #include <cassert>
-#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <tuple>
@@ -247,24 +245,6 @@ PrettyStackTraceEntry::~PrettyStackTraceEntry() {
 }
 
 void PrettyStackTraceString::print(raw_ostream &OS) const { OS << Str << "\n"; }
-
-PrettyStackTraceFormat::PrettyStackTraceFormat(const char *Format, ...) {
-  va_list AP;
-  va_start(AP, Format);
-  const int SizeOrError = formatToBufferV(nullptr, 0, Format, AP);
-  va_end(AP);
-  if (SizeOrError < 0) {
-    return;
-  }
-
-  const int Size = SizeOrError + 1; // '\0'
-  Str.resize(Size);
-  va_start(AP, Format);
-  formatToBufferV(Str.data(), Size, Format, AP);
-  va_end(AP);
-}
-
-void PrettyStackTraceFormat::print(raw_ostream &OS) const { OS << Str << "\n"; }
 
 void PrettyStackTraceProgram::print(raw_ostream &OS) const {
   OS << "Program arguments: ";

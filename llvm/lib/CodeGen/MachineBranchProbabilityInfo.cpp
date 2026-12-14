@@ -46,15 +46,3 @@ bool MachineBranchProbabilityInfo::isEdgeHot(
   BranchProbability HotProb(StaticLikelyProb, 100);
   return getEdgeProbability(Src, Dst) > HotProb;
 }
-
-raw_ostream &MachineBranchProbabilityInfo::printEdgeProbability(
-    raw_ostream &OS, const MachineBasicBlock *Src,
-    const MachineBasicBlock *Dst) const {
-
-  const BranchProbability Prob = getEdgeProbability(Src, Dst);
-  OS << "edge " << printMBBReference(*Src) << " -> " << printMBBReference(*Dst)
-     << " probability is " << Prob
-     << (isEdgeHot(Src, Dst) ? " [HOT edge]\n" : "\n");
-
-  return OS;
-}

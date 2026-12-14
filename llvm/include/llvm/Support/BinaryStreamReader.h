@@ -34,7 +34,6 @@ public:
   LLVM_ABI explicit BinaryStreamReader(BinaryStream &Stream);
   LLVM_ABI explicit BinaryStreamReader(ArrayRef<uint8_t> Data,
                                        llvm::endianness Endian);
-  LLVM_ABI explicit BinaryStreamReader(StringRef Data, llvm::endianness Endian);
 
   BinaryStreamReader(const BinaryStreamReader &Other) = default;
 
@@ -88,18 +87,6 @@ public:
     Dest = static_cast<T>(N);
     return Error::success();
   }
-
-  /// Read an unsigned LEB128 encoded value.
-  ///
-  /// \returns a success error code if the data was successfully read, otherwise
-  /// returns an appropriate error code.
-  LLVM_ABI Error readULEB128(uint64_t &Dest);
-
-  /// Read a signed LEB128 encoded value.
-  ///
-  /// \returns a success error code if the data was successfully read, otherwise
-  /// returns an appropriate error code.
-  LLVM_ABI Error readSLEB128(int64_t &Dest);
 
   /// Read a null terminated string from \p Dest.  Whether a copy occurs depends
   /// on the implementation of the underlying stream.  Updates the stream's
@@ -262,9 +249,6 @@ public:
   LLVM_ABI uint8_t peek() const;
 
   LLVM_ABI Error padToAlignment(uint32_t Align);
-
-  LLVM_ABI std::pair<BinaryStreamReader, BinaryStreamReader>
-  split(uint64_t Offset) const;
 
 private:
   BinaryStreamRef Stream;

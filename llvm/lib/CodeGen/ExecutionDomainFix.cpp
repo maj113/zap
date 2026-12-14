@@ -568,11 +568,6 @@ bool ExecutionDomainFixImpl::runOnMachineFunction(
 }
 
 char ExecutionDomainFixLegacy::ID = 0;
-INITIALIZE_PASS_BEGIN(ExecutionDomainFixLegacy, DEBUG_TYPE,
-                      "execution-domain-fix", false, false)
-INITIALIZE_PASS_DEPENDENCY(ReachingDefInfoWrapperPass)
-INITIALIZE_PASS_END(ExecutionDomainFixLegacy, DEBUG_TYPE,
-                    "execution-domain-fix", false, false)
 
 FunctionPass *llvm::createExecutionDomainFixLegacyPass() {
   return new ExecutionDomainFixLegacy();

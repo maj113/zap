@@ -6,50 +6,22 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file implements deterministic random number generation (RNG).
-// The current implementation is NOT cryptographically secure as it uses
-// the C++11 <random> facilities.
+// This file implements getRandomBytes.
 //
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Support/RandomNumberGenerator.h"
 
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/Error.h"
-#include "llvm/Support/raw_ostream.h"
 #ifdef _WIN32
 #include "llvm/Support/Process.h"
+#include <algorithm>
 #include <cstring>
 #else
 #include "Unix/Unix.h"
 #endif
 
 using namespace llvm;
-
-#define DEBUG_TYPE "rng"
-
-RandomNumberGenerator::RandomNumberGenerator(StringRef Salt) {
-  LLVM_DEBUG(dbgs() << "Warning! Using unseeded random number generator.\n");
-
-  // Combine the seed, which is 0, and the salt using std::seed_seq.
-  // Data: Seed-low, Seed-high, Salt
-  // Note: std::seed_seq can only store 32-bit values, even though we
-  // are using a 64-bit RNG. This isn't a problem since the Mersenne
-  // twister constructor copies these correctly into its initial state.
-  std::vector<uint32_t> Data;
-  Data.resize(2 + Salt.size());
-  Data[0] = 0;
-  Data[1] = 0;
-
-  llvm::copy(Salt, Data.begin() + 2);
-
-  std::seed_seq SeedSeq(Data.begin(), Data.end());
-  Generator.seed(SeedSeq);
-}
-
-RandomNumberGenerator::result_type RandomNumberGenerator::operator()() {
-  return Generator();
-}
 
 // Get random vector of specified size
 std::error_code llvm::getRandomBytes(void *Buffer, size_t Size) {

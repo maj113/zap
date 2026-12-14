@@ -166,7 +166,6 @@ public:
                            std::optional<uint64_t> Length);
   LLVM_ABI explicit BinaryStreamRef(ArrayRef<uint8_t> Data,
                                     llvm::endianness Endian);
-  LLVM_ABI explicit BinaryStreamRef(StringRef Data, llvm::endianness Endian);
 
   BinaryStreamRef(const BinaryStreamRef &Other) = default;
   BinaryStreamRef &operator=(const BinaryStreamRef &Other) = default;
@@ -236,9 +235,6 @@ class WritableBinaryStreamRef
 public:
   WritableBinaryStreamRef() = default;
   LLVM_ABI WritableBinaryStreamRef(WritableBinaryStream &Stream);
-  LLVM_ABI WritableBinaryStreamRef(WritableBinaryStream &Stream,
-                                   uint64_t Offset,
-                                   std::optional<uint64_t> Length);
   LLVM_ABI explicit WritableBinaryStreamRef(MutableArrayRef<uint8_t> Data,
                                             llvm::endianness Endian);
   WritableBinaryStreamRef(const WritableBinaryStreamRef &Other) = default;

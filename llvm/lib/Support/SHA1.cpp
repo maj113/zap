@@ -200,11 +200,6 @@ void SHA1::addUncounted(uint8_t Data) {
   }
 }
 
-void SHA1::writebyte(uint8_t Data) {
-  ++InternalState.ByteCount;
-  addUncounted(Data);
-}
-
 void SHA1::update(ArrayRef<uint8_t> Data) {
   InternalState.ByteCount += Data.size();
 

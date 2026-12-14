@@ -89,7 +89,6 @@ public:
 
   VNInfo::Allocator &getVNInfoAllocator() { return VNInfoAllocator; }
 
-  LLVM_ABI void releaseMemory();
   /// init - analysis entry point
   LLVM_ABI void init(MachineFunction &MF);
   LLVM_ABI void print(raw_ostream &O, const Module *M = nullptr) const;

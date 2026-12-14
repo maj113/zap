@@ -51,9 +51,3 @@ ToolOutputFile::ToolOutputFile(StringRef Filename, std::error_code &EC,
   if (EC)
     Installer.Keep = true;
 }
-
-ToolOutputFile::ToolOutputFile(StringRef Filename, int FD)
-    : Installer(Filename) {
-  OSHolder.emplace(FD, true);
-  OS = &*OSHolder;
-}

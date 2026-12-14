@@ -949,7 +949,6 @@ public:
   }
 
   void remove(iterator MBBI) { BasicBlocks.remove(MBBI); }
-  void remove(MachineBasicBlock *MBBI) { BasicBlocks.remove(MBBI); }
   void erase(iterator MBBI) { BasicBlocks.erase(MBBI); }
   void erase(MachineBasicBlock *MBBI) { BasicBlocks.erase(MBBI); }
 
@@ -1022,12 +1021,6 @@ public:
   /// MachineMemOperands are owned by the MachineFunction and need not be
   /// explicitly deallocated.
   MachineMemOperand *getMachineMemOperand(
-      MachinePointerInfo PtrInfo, MachineMemOperand::Flags F, LLT MemTy,
-      Align BaseAlignment, const MMOMetadata &Metadata = MMOMetadata(),
-      SyncScope::ID SSID = SyncScope::System,
-      AtomicOrdering Ordering = AtomicOrdering::NotAtomic,
-      AtomicOrdering FailureOrdering = AtomicOrdering::NotAtomic);
-  MachineMemOperand *getMachineMemOperand(
       MachinePointerInfo PtrInfo, MachineMemOperand::Flags F, LocationSize Size,
       Align BaseAlignment, const MMOMetadata &Metadata = MMOMetadata(),
       SyncScope::ID SSID = SyncScope::System,
@@ -1085,9 +1078,6 @@ public:
   MachineMemOperand *getMachineMemOperand(const MachineMemOperand *MMO,
                                           const MachinePointerInfo &PtrInfo,
                                           LocationSize Size);
-  MachineMemOperand *getMachineMemOperand(const MachineMemOperand *MMO,
-                                          const MachinePointerInfo &PtrInfo,
-                                          LLT Ty);
   MachineMemOperand *getMachineMemOperand(const MachineMemOperand *MMO,
                                           const MachinePointerInfo &PtrInfo,
                                           uint64_t Size) {

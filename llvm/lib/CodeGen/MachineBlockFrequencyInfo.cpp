@@ -42,15 +42,6 @@ MachineBlockFrequencyInfoWrapperPass::MachineBlockFrequencyInfoWrapperPass()
 
 MachineBlockFrequencyInfo::MachineBlockFrequencyInfo() = default;
 
-MachineBlockFrequencyInfo::MachineBlockFrequencyInfo(
-    MachineBlockFrequencyInfo &&) = default;
-
-MachineBlockFrequencyInfo::MachineBlockFrequencyInfo(
-    const MachineFunction &F, const MachineBranchProbabilityInfo &MBPI,
-    const MachineCycleInfo &MCI) {
-  calculate(F, MBPI, MCI);
-}
-
 MachineBlockFrequencyInfo::~MachineBlockFrequencyInfo() = default;
 
 void MachineBlockFrequencyInfoWrapperPass::getAnalysisUsage(
@@ -119,10 +110,6 @@ void MachineBlockFrequencyInfo::onEdgeSplit(
 
 const MachineFunction *MachineBlockFrequencyInfo::getFunction() const {
   return MBFI ? MBFI->getFunction() : nullptr;
-}
-
-const MachineBranchProbabilityInfo *MachineBlockFrequencyInfo::getMBPI() const {
-  return MBFI ? &MBFI->getBPI() : nullptr;
 }
 
 BlockFrequency MachineBlockFrequencyInfo::getEntryFreq() const {

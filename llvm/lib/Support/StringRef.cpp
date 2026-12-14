@@ -49,11 +49,6 @@ bool StringRef::ends_with_insensitive(StringRef Suffix) const {
          ascii_strncasecmp(take_back(Suffix.size()), Suffix) == 0;
 }
 
-size_t StringRef::find_insensitive(char C, size_t From) const {
-  char L = toLower(C);
-  return find_if([L](char D) { return toLower(D) == L; }, From);
-}
-
 /// compare_numeric - Compare strings, handle embedded numbers.
 int StringRef::compare_numeric(StringRef RHS) const {
   for (size_t I = 0, E = std::min(size(), RHS.size()); I != E; ++I) {
@@ -185,17 +180,6 @@ size_t StringRef::find_insensitive(StringRef Str, size_t From) const {
       return From;
     This = This.drop_front();
     ++From;
-  }
-  return npos;
-}
-
-size_t StringRef::rfind_insensitive(char C, size_t From) const {
-  From = std::min(From, size());
-  size_t i = From;
-  while (i != 0) {
-    --i;
-    if (toLower(data()[i]) == toLower(C))
-      return i;
   }
   return npos;
 }

@@ -688,7 +688,6 @@ public:
 
 LiveDebugVariables::LiveDebugVariables() = default;
 LiveDebugVariables::~LiveDebugVariables() = default;
-LiveDebugVariables::LiveDebugVariables(LiveDebugVariables &&) = default;
 
 } // namespace llvm
 

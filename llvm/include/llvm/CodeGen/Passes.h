@@ -73,21 +73,11 @@ LLVM_ABI FunctionPass *createCodeGenPrepareLegacyPass();
 /// handling of complex number arithmetic
 LLVM_ABI FunctionPass *createComplexDeinterleavingPass(const TargetMachine *TM);
 
-/// AtomicExpandID -- Lowers atomic operations in terms of either cmpxchg
-/// load-linked/store-conditional loops.
-LLVM_ABI extern char &AtomicExpandID;
-
 /// MachineLoopInfo - This pass is a loop analysis pass.
 LLVM_ABI extern char &MachineLoopInfoID;
 
 /// MachineDominators - This pass is a machine dominators analysis pass.
 LLVM_ABI extern char &MachineDominatorsID;
-
-/// MachineDominanaceFrontier - This pass is a machine dominators analysis.
-LLVM_ABI extern char &MachineDominanceFrontierID;
-
-/// EdgeBundles analysis - Bundle machine CFG edges.
-LLVM_ABI extern char &EdgeBundlesWrapperLegacyID;
 
 /// PHIElimination - This pass eliminates machine instruction PHI nodes
 /// by inserting copy instructions.  This destroys SSA information, but is the
@@ -98,9 +88,6 @@ LLVM_ABI extern char &PHIEliminationID;
 /// LiveIntervals - This analysis keeps track of the live ranges of virtual
 /// and physical registers.
 LLVM_ABI extern char &LiveIntervalsID;
-
-/// LiveStacks pass. An analysis keeping track of the liveness of stack slots.
-LLVM_ABI extern char &LiveStacksID;
 
 /// TwoAddressInstruction - This pass reduces two-address instructions to
 /// use two operands. This destroys SSA information but it is desired by
@@ -122,10 +109,6 @@ LLVM_ABI extern char &PostMachineSchedulerID;
 /// SSAMachineScheduler - This pass schedules machine instructions in SSA.
 LLVM_ABI extern char &SSAMachineSchedulerID;
 
-/// SpillPlacement analysis. Suggest optimal placement of spill code between
-/// basic blocks.
-LLVM_ABI extern char &SpillPlacementID;
-
 /// ShrinkWrap pass. Look for the best place to insert save and restore
 // instruction and update the MachineFunctionInfo with that information.
 LLVM_ABI extern char &ShrinkWrapID;
@@ -133,9 +116,6 @@ LLVM_ABI extern char &ShrinkWrapID;
 /// LiveRangeShrink pass. Move instruction close to its definition to shrink
 /// the definition's live range.
 LLVM_ABI extern char &LiveRangeShrinkID;
-
-/// Greedy register allocator.
-LLVM_ABI extern char &RAGreedyLegacyID;
 
 /// VirtRegRewriter pass. Rewrite virtual registers to physical registers as
 /// assigned in VirtRegMap.
@@ -193,9 +173,6 @@ LLVM_ABI extern char &BranchFolderPassID;
 /// than is supported by a branch instruction.
 LLVM_ABI extern char &BranchRelaxationPassID;
 
-/// MachineFunctionPrinterPass - This pass prints out MachineInstr's.
-LLVM_ABI extern char &MachineFunctionPrinterPassID;
-
 /// TailDuplicate - Duplicate blocks with unconditional branches
 /// into tails of their predecessors.
 LLVM_ABI extern char &TailDuplicateLegacyID;
@@ -203,10 +180,6 @@ LLVM_ABI extern char &TailDuplicateLegacyID;
 /// Duplicate blocks with unconditional branches into tails of their
 /// predecessors. Variant that works before register allocation.
 LLVM_ABI extern char &EarlyTailDuplicateLegacyID;
-
-/// MachineTraceMetrics - This pass computes critical path and CPU resource
-/// usage in an ensemble of traces.
-LLVM_ABI extern char &MachineTraceMetricsID;
 
 /// EarlyIfConverter - This pass performs if-conversion on SSA form by
 /// inserting cmov instructions.
@@ -299,9 +272,6 @@ LLVM_ABI extern char &LocalStackSlotAllocationID;
 /// This pass expands pseudo-instructions, reserves registers and adjusts
 /// machine frame information.
 LLVM_ABI extern char &FinalizeISelID;
-
-/// UnpackMachineBundles - This pass unpack machine instruction bundles.
-LLVM_ABI extern char &UnpackMachineBundlesID;
 
 LLVM_ABI FunctionPass *createUnpackMachineBundlesLegacy(
     std::function<bool(const MachineFunction &)> Ftor);

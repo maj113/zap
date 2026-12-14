@@ -139,9 +139,6 @@ private:
   /// the first query, then sized to NumCycles.
   mutable SmallVector<SmallVector<BlockT *, 0>, 0> ExitBlocksCaches;
 
-  /// The preorder index of \p C, i.e. its offset in the Cycles array.
-  unsigned getCycleIndex(const CycleT &C) const { return &C - Cycles.get(); }
-
   /// Resolve a handle to its stored cycle. The assert catches deref of an
   /// invalid handle and (partially) of a handle from another CycleInfo.
   CycleT &deref(CycleRef C) {
@@ -152,8 +149,6 @@ private:
     assert(C.Index < NumCycles);
     return Cycles[C.Index];
   }
-  /// The handle for a stored cycle.
-  CycleRef ref(const CycleT &C) const { return CycleRef(getCycleIndex(C)); }
 
   void verifyBlockNumberEpoch(const FunctionT *Fn) const {
     assert(BlockNumberEpoch ==
@@ -194,9 +189,6 @@ public:
   void compute(FunctionT &F);
   void splitCriticalEdge(BlockT *Pred, BlockT *Succ, BlockT *New);
 
-  const FunctionT *getFunction() const { return Context.getFunction(); }
-  const ContextT &getSSAContext() const { return Context; }
-
   /// All cycles in forest preorder.
   auto cycles() const {
     return map_range(seq(0u, NumCycles),
@@ -235,14 +227,6 @@ public:
   bool isEntry(CycleRef C, const BlockT *Block) const {
     return is_contained(getEntries(C), Block);
   }
-  // Append a one-element entry list past the Euler tour; storing Block at
-  // IdxBegin instead would disturb the block order.
-  void setSingleEntry(CycleRef C, BlockT *Block) {
-    CycleT &Cyc = deref(C);
-    Cyc.EntryBegin = BlockLayout.size();
-    BlockLayout.push_back(Block);
-    Cyc.EntrySize = 1;
-  }
   /// Returns true iff \p Outer contains \p Inner. O(1). Non-strict.
   bool contains(CycleRef Outer, CycleRef Inner) const {
     const CycleT &O = deref(Outer);
@@ -277,7 +261,6 @@ public:
   }
 
   CycleRef getSmallestCommonCycle(CycleRef A, CycleRef B) const;
-  CycleRef getSmallestCommonCycle(BlockT *A, BlockT *B) const;
 
   /// \brief Return the depth of the innermost cycle containing \p Block, or 0
   /// if it is not contained in any cycle.
@@ -298,20 +281,6 @@ public:
   /// Return all of the successor blocks of \p C: the blocks outside of \p C
   /// which are branched to from within it.
   void getExitBlocks(CycleRef C, SmallVectorImpl<BlockT *> &TmpStorage) const;
-
-  /// Return all blocks of \p C that have a successor outside of \p C.
-  void getExitingBlocks(CycleRef C,
-                        SmallVectorImpl<BlockT *> &TmpStorage) const;
-
-  /// Return the preheader block for \p C. Pre-header is well-defined for
-  /// reducible cycle in docs/LoopTerminology.md as: the only one entering
-  /// block and its only edge is to the entry block. Return null for
-  /// irreducible cycles.
-  BlockT *getCyclePreheader(CycleRef C) const;
-
-  /// If \p C has exactly one entry with exactly one predecessor, return it,
-  /// otherwise return nullptr.
-  BlockT *getCyclePredecessor(CycleRef C) const;
 
   /// Verify that \p C is actually a well-formed cycle in the CFG.
   ///

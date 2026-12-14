@@ -30,9 +30,6 @@ INITIALIZE_PASS_END(MachineDominanceFrontierWrapperPass, "machine-domfrontier",
 MachineDominanceFrontierWrapperPass::MachineDominanceFrontierWrapperPass()
     : MachineFunctionPass(ID) {}
 
-char &llvm::MachineDominanceFrontierID =
-    MachineDominanceFrontierWrapperPass::ID;
-
 bool MachineDominanceFrontierWrapperPass::runOnMachineFunction(
     MachineFunction &) {
   MDF.releaseMemory();

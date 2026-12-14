@@ -40,29 +40,6 @@ template <> struct DenseMapInfo<SymbolsMapKey> {
   }
 };
 
-template <typename DerivedT, typename KeyInfoT, typename BucketT>
-bool operator==(const DenseMapBase<DerivedT, SymbolsMapKey, MachO::Symbol *,
-                                   KeyInfoT, BucketT> &LHS,
-                const DenseMapBase<DerivedT, SymbolsMapKey, MachO::Symbol *,
-                                   KeyInfoT, BucketT> &RHS) {
-  if (LHS.size() != RHS.size())
-    return false;
-  for (const auto &KV : LHS) {
-    auto I = RHS.find(KV.first);
-    if (I == RHS.end() || *I->second != *KV.second)
-      return false;
-  }
-  return true;
-}
-
-template <typename DerivedT, typename KeyInfoT, typename BucketT>
-bool operator!=(const DenseMapBase<DerivedT, SymbolsMapKey, MachO::Symbol *,
-                                   KeyInfoT, BucketT> &LHS,
-                const DenseMapBase<DerivedT, SymbolsMapKey, MachO::Symbol *,
-                                   KeyInfoT, BucketT> &RHS) {
-  return !(LHS == RHS);
-}
-
 namespace MachO {
 
 class SymbolSet {
@@ -86,8 +63,6 @@ public:
   SymbolSet(const SymbolSet &other) = delete;
   SymbolSet &operator=(const SymbolSet &other) = delete;
   LLVM_ABI ~SymbolSet();
-  LLVM_ABI Symbol *addGlobal(EncodeKind Kind, StringRef Name, SymbolFlags Flags,
-                             const Target &Targ);
   size_t size() const { return Symbols.size(); }
 
   template <typename RangeT, typename ElT = std::remove_reference_t<
@@ -101,10 +76,6 @@ public:
       addGlobal(EncodeKind::ObjectiveCClass, Name, Flags, Targets);
     return Global;
   }
-
-  LLVM_ABI const Symbol *
-  findSymbol(EncodeKind Kind, StringRef Name,
-             ObjCIFSymbolKind ObjCIF = ObjCIFSymbolKind::None) const;
 
   struct const_symbol_iterator
       : public iterator_adaptor_base<
