@@ -151,7 +151,7 @@ bool X86TargetInfo::setFPMath(StringRef Name) {
 
 bool X86TargetInfo::initFeatureMap(
     llvm::StringMap<bool> &Features, DiagnosticsEngine &Diags, StringRef CPU,
-    const std::vector<std::string> &FeaturesVec) const {
+    ArrayRef<StringRef> FeaturesVec) const {
   // FIXME: This *really* should not be here.
   // X86_64 always has SSE2.
   setFeatureEnabled(Features, "sse2", true);
@@ -163,8 +163,9 @@ bool X86TargetInfo::initFeatureMap(
   for (auto &F : CPUFeatures)
     setFeatureEnabled(Features, F, true);
 
-  std::vector<std::string> UpdatedFeaturesVec;
-  for (const auto &Feature : FeaturesVec) {
+  // Views of FeaturesVec's strings and of literals.
+  SmallVector<StringRef, 0> UpdatedFeaturesVec;
+  for (StringRef Feature : FeaturesVec) {
     // Expand general-regs-only to -x86, -mmx and -sse
     if (Feature == "+general-regs-only") {
       UpdatedFeaturesVec.push_back("-x87");
@@ -173,11 +174,16 @@ bool X86TargetInfo::initFeatureMap(
       continue;
     }
 
-    if (Feature == "+apxf" || Feature == "-apxf") {
-      char Sign = Feature[0];
-      for (const char *Sub :
-           {"egpr", "push2pop2", "ppx", "ndd", "ccmp", "nf", "zu", "jmpabs"})
-        UpdatedFeaturesVec.push_back(Sign + std::string(Sub));
+    if (Feature == "+apxf") {
+      for (const char *Sub : {"+egpr", "+push2pop2", "+ppx", "+ndd", "+ccmp",
+                              "+nf", "+zu", "+jmpabs"})
+        UpdatedFeaturesVec.push_back(Sub);
+      continue;
+    }
+    if (Feature == "-apxf") {
+      for (const char *Sub : {"-egpr", "-push2pop2", "-ppx", "-ndd", "-ccmp",
+                              "-nf", "-zu", "-jmpabs"})
+        UpdatedFeaturesVec.push_back(Sub);
       continue;
     }
 

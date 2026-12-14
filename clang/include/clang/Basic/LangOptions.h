@@ -363,9 +363,12 @@ public:
   /// The used language standard.
   LangStandard::Kind LangStd;
 
+  // The string lists below are views into the owner's string arena (an
+  // invocation's, for one job).
+
   /// Paths to special case list files specifying which entities
   /// (files, functions) should or should not be instrumented.
-  std::vector<std::string> ProfileListFiles;
+  SmallVector<StringRef, 0> ProfileListFiles;
 
   /// The name of the handler function to be called when -ftrapv is
   /// specified.
@@ -377,13 +380,13 @@ public:
   /// in addition to the hard-coded list in Module.cpp and the target features.
   ///
   /// This list is sorted.
-  std::vector<std::string> ModuleFeatures;
+  SmallVector<StringRef, 0> ModuleFeatures;
 
   /// Options for parsing comments.
   CommentOptions CommentOpts;
 
   /// A list of all -fno-builtin-* function names (e.g., memset).
-  std::vector<std::string> NoBuiltinFuncs;
+  SmallVector<StringRef, 0> NoBuiltinFuncs;
 
   /// A prefix map for __FILE__, __BASE_FILE__ and __builtin_FILE(), sorted by
   /// descending From (see addMacroPrefixMapping).

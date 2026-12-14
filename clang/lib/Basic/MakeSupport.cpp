@@ -118,7 +118,7 @@ static void printFilename(llvm::raw_ostream &OS, llvm::StringRef Filename,
 }
 
 void clang::printMakeDependencyFile(llvm::raw_ostream &OS,
-                                    llvm::ArrayRef<std::string> Targets,
+                                    llvm::ArrayRef<StringRef> Targets,
                                     llvm::ArrayRef<StringRef> Files,
                                     DependencyOutputFormat Format,
                                     bool PhonyTargets,

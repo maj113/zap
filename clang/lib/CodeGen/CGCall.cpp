@@ -2014,7 +2014,7 @@ static void getTrivialDefaultFunctionAttributes(
       FuncAttrs.addAttribute("no-signed-zeros-fp-math", "true");
 
     // TODO: Reciprocal estimate codegen options should apply to instructions?
-    const std::vector<std::string> &Recips = CodeGenOpts.Reciprocals;
+    ArrayRef<StringRef> Recips = CodeGenOpts.Reciprocals;
     if (!Recips.empty())
       FuncAttrs.addAttribute("reciprocal-estimates", llvm::join(Recips, ","));
 

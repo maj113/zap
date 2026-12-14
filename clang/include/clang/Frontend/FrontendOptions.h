@@ -218,8 +218,9 @@ public:
   frontend::ActionKind ProgramAction = frontend::ParseSyntaxOnly;
 
   /// A list of arguments to forward to LLVM's option processing; this
-  /// should only be used for debugging and experimental features.
-  std::vector<std::string> LLVMArgs;
+  /// should only be used for debugging and experimental features. Views into
+  /// the invocation's string arena, null-terminated.
+  SmallVector<StringRef, 0> LLVMArgs;
 
 public:
   FrontendOptions()

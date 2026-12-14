@@ -25,10 +25,10 @@ namespace clang {
 class ProfileSpecialCaseList : public llvm::SpecialCaseList {
 public:
   static std::unique_ptr<ProfileSpecialCaseList>
-  create(const std::vector<std::string> &Paths, std::string &Error);
+  create(ArrayRef<StringRef> Paths, std::string &Error);
 
   static std::unique_ptr<ProfileSpecialCaseList>
-  createOrDie(const std::vector<std::string> &Paths);
+  createOrDie(ArrayRef<StringRef> Paths);
 
   bool isEmpty() const { return sections().empty(); }
 
@@ -41,7 +41,7 @@ public:
 };
 
 std::unique_ptr<ProfileSpecialCaseList>
-ProfileSpecialCaseList::create(const std::vector<std::string> &Paths,
+ProfileSpecialCaseList::create(ArrayRef<StringRef> Paths,
                                std::string &Error) {
   auto PSCL = std::make_unique<ProfileSpecialCaseList>();
   if (PSCL->createInternal(Paths, Error))
@@ -50,7 +50,7 @@ ProfileSpecialCaseList::create(const std::vector<std::string> &Paths,
 }
 
 std::unique_ptr<ProfileSpecialCaseList>
-ProfileSpecialCaseList::createOrDie(const std::vector<std::string> &Paths) {
+ProfileSpecialCaseList::createOrDie(ArrayRef<StringRef> Paths) {
   std::string Error;
   if (auto PSCL = create(Paths, Error))
     return PSCL;
@@ -59,7 +59,7 @@ ProfileSpecialCaseList::createOrDie(const std::vector<std::string> &Paths) {
 
 } // namespace clang
 
-ProfileList::ProfileList(ArrayRef<std::string> Paths, SourceManager &SM)
+ProfileList::ProfileList(ArrayRef<StringRef> Paths, SourceManager &SM)
     : SCL(ProfileSpecialCaseList::createOrDie(Paths)),
       Empty(SCL->isEmpty()), SM(SM) {}
 

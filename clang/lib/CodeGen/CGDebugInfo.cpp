@@ -3087,7 +3087,7 @@ llvm::DIModule *CGDebugInfo::getOrCreateModuleRef(ASTSourceDescriptor Mod,
     for (auto &M : PPOpts.Macros) {
       if (++I > 1)
         OS << " ";
-      const std::string &Macro = M.Name;
+      StringRef Macro = M.Name;
       bool Undef = M.IsUndef;
       OS << "\"-" << (Undef ? 'U' : 'D');
       for (char c : Macro)

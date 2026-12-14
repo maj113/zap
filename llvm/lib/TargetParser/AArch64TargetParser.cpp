@@ -383,9 +383,9 @@ bool AArch64::ExtensionSet::parseModifier(StringRef Modifier,
 }
 
 void AArch64::ExtensionSet::reconstructFromParsedFeatures(
-    ArrayRef<std::string> Features, std::vector<std::string> &NonExtensions) {
+    ArrayRef<StringRef> Features, std::vector<std::string> &NonExtensions) {
   assert(Touched.none() && "Bitset already initialized");
-  for (auto &F : Features) {
+  for (StringRef F : Features) {
     bool IsNegated = F[0] == '-';
     if (auto AE = targetFeatureToExtension(F)) {
       Touched.set(AE->ID);
@@ -395,7 +395,7 @@ void AArch64::ExtensionSet::reconstructFromParsedFeatures(
         Enabled.set(AE->ID);
       continue;
     }
-    NonExtensions.push_back(F);
+    NonExtensions.push_back(F.str());
   }
 }
 

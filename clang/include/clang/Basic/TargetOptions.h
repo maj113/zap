@@ -50,8 +50,9 @@ public:
   /// If given, the version string of the linker in use.
   std::string LinkerVersion;
 
-  /// The list of target specific features to enable or disable, as written on the command line.
-  std::vector<std::string> FeaturesAsWritten;
+  /// The list of target specific features to enable or disable, as written on
+  /// the command line (views into the owner's string arena).
+  llvm::SmallVector<llvm::StringRef, 0> FeaturesAsWritten;
 
   /// The list of target specific features to enable or disable -- this should
   /// be a list of strings starting with by '+' or '-'.

@@ -445,7 +445,7 @@ void TargetInfo::adjust(DiagnosticsEngine &Diags, LangOptions &Opts) {
 
 bool TargetInfo::initFeatureMap(
     llvm::StringMap<bool> &Features, DiagnosticsEngine &Diags, StringRef CPU,
-    const std::vector<std::string> &FeatureVec) const {
+    ArrayRef<StringRef> FeatureVec) const {
   for (StringRef Name : FeatureVec) {
     if (Name.empty())
       continue;

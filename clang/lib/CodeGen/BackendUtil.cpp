@@ -171,7 +171,7 @@ static bool actionRequiresCodeGen(BackendAction Action) {
          Action != Backend_EmitLL;
 }
 
-static std::string flattenClangCommandLine(ArrayRef<std::string> Args,
+static std::string flattenClangCommandLine(ArrayRef<StringRef> Args,
                                            StringRef MainFilename,
                                            ArrayRef<StringRef> InputFiles) {
   if (Args.empty())

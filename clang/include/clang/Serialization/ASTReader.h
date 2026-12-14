@@ -1900,6 +1900,9 @@ public:
 
   // Read a string
   static std::string ReadString(const RecordDataImpl &Record, unsigned &Idx);
+  /// Reads a string into \p Strings (null-terminated there).
+  static StringRef ReadString(llvm::Arena &Strings,
+                              const RecordDataImpl &Record, unsigned &Idx);
   static StringRef ReadStringBlob(const RecordDataImpl &Record, unsigned &Idx,
                                   StringRef &Blob);
 

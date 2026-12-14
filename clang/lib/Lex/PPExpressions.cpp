@@ -252,11 +252,11 @@ static bool EvaluateValue(PPValue &Result, Token &PeekTok, DefinedTracker &DT,
           const DiagnosticsEngine &DiagEngine = PP.getDiagnostics();
           // If 'Wundef' is enabled, do not emit 'undef-prefix' diagnostics.
           if (DiagEngine.isIgnored(DiagID, PeekTok.getLocation())) {
-            const std::vector<std::string> UndefPrefixes =
+            ArrayRef<StringRef> UndefPrefixes =
                 DiagEngine.getDiagnosticOptions().UndefPrefixes;
             const StringRef IdentifierName = II->getName();
             if (llvm::any_of(UndefPrefixes,
-                             [&IdentifierName](const std::string &Prefix) {
+                             [&IdentifierName](StringRef Prefix) {
                                return IdentifierName.starts_with(Prefix);
                              }))
               PP.Diag(PeekTok, diag::warn_pp_undef_prefix)

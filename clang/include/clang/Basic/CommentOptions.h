@@ -14,6 +14,8 @@
 #ifndef LLVM_CLANG_BASIC_COMMENTOPTIONS_H
 #define LLVM_CLANG_BASIC_COMMENTOPTIONS_H
 
+#include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/StringRef.h"
 #include <string>
 #include <vector>
 
@@ -21,10 +23,10 @@ namespace clang {
 
 /// Options for controlling comment parsing.
 struct CommentOptions {
-  using BlockCommandNamesTy = std::vector<std::string>;
+  using BlockCommandNamesTy = llvm::SmallVector<llvm::StringRef, 0>;
 
-  /// Command names to treat as block commands in comments.
-  /// Should not include the leading backslash.
+  /// Command names to treat as block commands in comments (views into the
+  /// owner's string arena). Should not include the leading backslash.
   BlockCommandNamesTy BlockCommandNames;
 
   /// Treat ordinary comments as documentation comments.
