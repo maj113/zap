@@ -17727,11 +17727,7 @@ public:
       E->copyTemplateArgumentsInto(TemplateArgStorage);
   }
   operator TemplateArgumentListInfo*()
-#ifdef __has_cpp_attribute
-#if __has_cpp_attribute(clang::lifetimebound)
   [[clang::lifetimebound]]
-#endif
-#endif
   {
     return HasArgs ? &TemplateArgStorage : nullptr;
   }
