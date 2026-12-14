@@ -46,10 +46,6 @@ enum Visibility {
   DefaultVisibility
 };
 
-inline Visibility minVisibility(Visibility L, Visibility R) {
-  return L < R ? L : R;
-}
-
 class LinkageInfo {
   LLVM_PREFERRED_TYPE(Linkage)
   uint8_t linkage_    : 3;

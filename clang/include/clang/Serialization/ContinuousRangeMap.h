@@ -72,16 +72,6 @@ public:
     Rep.push_back(Val);
   }
 
-  void insertOrReplace(const value_type &Val) {
-    iterator I = llvm::lower_bound(Rep, Val, Compare());
-    if (I != Rep.end() && I->first == Val.first) {
-      I->second = Val.second;
-      return;
-    }
-
-    Rep.insert(I, Val);
-  }
-
   using iterator = typename Representation::iterator;
   using const_iterator = typename Representation::const_iterator;
 

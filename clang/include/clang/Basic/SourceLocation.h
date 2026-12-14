@@ -185,11 +185,6 @@ public:
     return getFromRawEncoding((SourceLocation::UIntTy)(uintptr_t)Encoding);
   }
 
-  static bool isPairOfFileLocations(SourceLocation Start, SourceLocation End) {
-    return Start.isValid() && Start.isFileID() && End.isValid() &&
-           End.isFileID();
-  }
-
   unsigned getHashValue() const;
   void print(raw_ostream &OS, const SourceManager &SM) const;
   std::string printToString(const SourceManager &SM) const;

@@ -127,7 +127,6 @@ public:
                   IsRegularKeywordAttribute);
     }
     static Form Pragma() { return AS_Pragma; }
-    static Form ContextSensitiveKeyword() { return AS_ContextSensitiveKeyword; }
     static Form Implicit() { return AS_Implicit; }
 
   private:

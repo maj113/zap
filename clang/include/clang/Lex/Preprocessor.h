@@ -619,10 +619,6 @@ public:
     SuppressIncludeNotFoundError = Suppress;
   }
 
-  bool GetSuppressIncludeNotFoundError() {
-    return SuppressIncludeNotFoundError;
-  }
-
   /// Sets whether the preprocessor is responsible for producing output or if
   /// it is producing tokens to be consumed by Parse and Sema.
   void setPreprocessedOutput(bool IsPreprocessedOutput) {
@@ -632,11 +628,6 @@ public:
   /// Returns true if the preprocessor is responsible for generating output,
   /// false if it is producing tokens to be consumed by Parse and Sema.
   bool isPreprocessedOutput() const { return PreprocessedOutput; }
-
-  /// Return true if we are lexing directly from the specified lexer.
-  bool isCurrentLexer(const PreprocessorLexer *L) const {
-    return CurPPLexer == L;
-  }
 
   /// Return the current lexer being lexed from.
   ///
@@ -1115,20 +1106,6 @@ public:
   /// most recent token must to be updated to reflect that.
   void ReplacePreviousCachedToken(ArrayRef<Token> NewToks);
 
-  /// Replace the last token with an annotation token.
-  ///
-  /// Like AnnotateCachedTokens(), this routine replaces an
-  /// already-parsed (and resolved) token with an annotation
-  /// token. However, this routine only replaces the last token with
-  /// the annotation token; it does not affect any other cached
-  /// tokens. This function has no effect if backtracking is not
-  /// enabled.
-  void ReplaceLastTokenWithAnnotation(const Token &Tok) {
-    assert(Tok.isAnnotation() && "Expected annotation token");
-    if (CachedLexPos != 0 && isBacktrackEnabled())
-      CachedTokens[CachedLexPos-1] = Tok;
-  }
-
   /// Determine whether it's possible for a future call to Lex to produce an
   /// annotation token created earlier.
   bool mightHavePendingAnnotationTokens() {
@@ -1149,11 +1126,6 @@ public:
 
   /// Returns true if incremental processing is enabled
   bool isIncrementalProcessingEnabled() const { return IncrementalProcessing; }
-
-  /// Enables the incremental processing
-  void enableIncrementalProcessing(bool value = true) {
-    IncrementalProcessing = value;
-  }
 
   /// The location of the currently-active \#pragma clang
   /// arc_cf_code_audited begin.
@@ -1409,14 +1381,6 @@ public:
 
   /// Display reason for poisoned identifier.
   void HandlePoisonedIdentifier(Token & Identifier);
-
-  void MaybeHandlePoisonedIdentifier(Token & Identifier) {
-    if(IdentifierInfo * II = Identifier.getIdentifierInfo()) {
-      if(II->isPoisoned()) {
-        HandlePoisonedIdentifier(Identifier);
-      }
-    }
-  }
 
   /// isNextPPTokenOneOf - Check whether the next pp-token is one of the
   /// specificed token kind. this method should have no observable side-effect

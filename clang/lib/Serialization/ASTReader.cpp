@@ -833,14 +833,6 @@ static bool readBit(unsigned &Bits) {
   return Value;
 }
 
-IdentifierID ASTIdentifierLookupTrait::ReadIdentifierID(const unsigned char *d) {
-  using namespace llvm::support;
-
-  IdentifierID RawID =
-      endian::readNext<IdentifierID, llvm::endianness::little>(d);
-  return Reader.getGlobalIdentifierID(F, RawID >> 1);
-}
-
 static void markIdentifierFromAST(ASTReader &Reader, IdentifierInfo &II,
                                   bool IsModule) {
   if (!II.isFromAST()) {
@@ -5429,15 +5421,6 @@ GlobalDeclID ASTReader::getGlobalDeclID(ModuleFile &F,
   return GlobalDeclID(NewModuleFileIndex, ID);
 }
 
-bool ASTReader::isDeclIDFromModule(GlobalDeclID ID, ModuleFile &M) const {
-  // Predefined decls aren't from any module.
-  if (ID < NUM_PREDEF_DECL_IDS)
-    return false;
-
-  unsigned ModuleFileIndex = ID.getModuleFileIndex();
-  return M.Index == ModuleFileIndex - 1;
-}
-
 ModuleFile *ASTReader::getOwningModuleFile(GlobalDeclID ID) const {
   // Predefined decls aren't from any module.
   if (ID < NUM_PREDEF_DECL_IDS)
@@ -5606,24 +5589,6 @@ Decl *ASTReader::GetDecl(GlobalDeclID ID) {
   }
 
   return DeclsLoaded[Index];
-}
-
-LocalDeclID ASTReader::mapGlobalIDToModuleFileGlobalID(ModuleFile &M,
-                                                       GlobalDeclID GlobalID) {
-  if (GlobalID < NUM_PREDEF_DECL_IDS)
-    return LocalDeclID::get(*this, M, GlobalID.getRawValue());
-
-
-  ModuleFile *Owner = getOwningModuleFile(GlobalID);
-  DeclID ID = GlobalID.getLocalDeclIndex();
-
-  if (Owner == &M) {
-    ID += NUM_PREDEF_DECL_IDS;
-    return LocalDeclID::get(*this, M, ID);
-  }
-
-  // A PCH refers only to itself.
-  return LocalDeclID();
 }
 
 GlobalDeclID ASTReader::ReadDeclID(ModuleFile &F, const RecordDataImpl &Record,
@@ -6864,18 +6829,6 @@ SourceRange ASTReader::ReadSourceRange(ModuleFile &F, const RecordData &Record,
   return SourceRange(beg, end);
 }
 
-llvm::BitVector ASTReader::ReadBitVector(const RecordData &Record,
-                                         const StringRef Blob) {
-  unsigned Count = Record[0];
-  const char *Byte = Blob.data();
-  llvm::BitVector Ret = llvm::BitVector(Count, false);
-  for (unsigned I = 0; I < Count; ++Byte)
-    for (unsigned Bit = 0; Bit < 8 && I < Count; ++Bit, ++I)
-      if (*Byte & (1 << Bit))
-        Ret[I] = true;
-  return Ret;
-}
-
 /// Read a floating-point value
 llvm::APFloat ASTRecordReader::readAPFloat(const llvm::fltSemantics &Sem) {
   return llvm::APFloat(Sem, readAPInt());
@@ -6900,14 +6853,6 @@ StringRef ASTReader::ReadString(llvm::Arena &Strings,
   return StringRef(Data, Len);
 }
 
-StringRef ASTReader::ReadStringBlob(const RecordDataImpl &Record, unsigned &Idx,
-                                    StringRef &Blob) {
-  unsigned Len = Record[Idx++];
-  StringRef Result = Blob.substr(0, Len);
-  Blob = Blob.substr(Len);
-  return Result;
-}
-
 std::string ASTReader::ReadPath(ModuleFile &F, const RecordData &Record,
                                 unsigned &Idx) {
   return ReadPath(F.BaseDirectory, Record, Idx);
@@ -6916,13 +6861,6 @@ std::string ASTReader::ReadPath(ModuleFile &F, const RecordData &Record,
 std::string ASTReader::ReadPath(StringRef BaseDirectory,
                                 const RecordData &Record, unsigned &Idx) {
   std::string Filename = ReadString(Record, Idx);
-  return ResolveImportedPathAndAllocate(PathBuf, Filename, BaseDirectory);
-}
-
-std::string ASTReader::ReadPathBlob(StringRef BaseDirectory,
-                                    const RecordData &Record, unsigned &Idx,
-                                    StringRef &Blob) {
-  StringRef Filename = ReadStringBlob(Record, Idx, Blob);
   return ResolveImportedPathAndAllocate(PathBuf, Filename, BaseDirectory);
 }
 

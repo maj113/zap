@@ -444,15 +444,9 @@ public:
     return {*this, AngledDirIdx};
   }
 
-  ConstSearchDirIterator system_dir_begin() const {
-    return {*this, SystemDirIdx};
-  }
   ConstSearchDirIterator system_dir_end() const {
     return {*this, NumSearchDirs};
   }
-
-  /// Get the index of the given search directory.
-  unsigned searchDirIdx(const DirectoryLookup &DL) const;
 
   void PrintStats();
 

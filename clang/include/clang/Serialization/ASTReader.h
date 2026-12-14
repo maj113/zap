@@ -239,9 +239,6 @@ public:
                            std::unique_ptr<ASTReaderListener> Second)
       : First(std::move(First)), Second(std::move(Second)) {}
 
-  std::unique_ptr<ASTReaderListener> takeFirst() { return std::move(First); }
-  std::unique_ptr<ASTReaderListener> takeSecond() { return std::move(Second); }
-
   bool ReadFullVersionInformation(StringRef FullVersion) override;
   bool ReadLanguageOptions(const LangOptions &LangOpts,
                            StringRef ModuleFilename, bool Complain,
@@ -1374,11 +1371,6 @@ public:
                         unsigned ClientLoadCapabilities,
                         ModuleFile **NewLoadedModuleFile = nullptr);
 
-  /// Take the AST callbacks listener.
-  std::unique_ptr<ASTReaderListener> takeListener() {
-    return std::move(Listener);
-  }
-
   /// Set the AST callbacks listener.
   void setListener(std::unique_ptr<ASTReaderListener> Listener) {
     this->Listener = std::move(Listener);
@@ -1393,31 +1385,6 @@ public:
                                                       std::move(Listener));
     Listener = std::move(L);
   }
-
-  /// RAII object to temporarily add an AST callback listener.
-  class ListenerScope {
-    ASTReader &Reader;
-    bool Chained = false;
-
-  public:
-    ListenerScope(ASTReader &Reader, std::unique_ptr<ASTReaderListener> L)
-        : Reader(Reader) {
-      auto Old = Reader.takeListener();
-      if (Old) {
-        Chained = true;
-        L = std::make_unique<ChainedASTReaderListener>(std::move(L),
-                                                        std::move(Old));
-      }
-      Reader.setListener(std::move(L));
-    }
-
-    ~ListenerScope() {
-      auto New = Reader.takeListener();
-      if (Chained)
-        Reader.setListener(static_cast<ChainedASTReaderListener *>(New.get())
-                               ->takeSecond());
-    }
-  };
 
 
   /// Initializes the ASTContext
@@ -1524,9 +1491,6 @@ public:
   /// global declaration ID.
   GlobalDeclID getGlobalDeclID(ModuleFile &F, LocalDeclID LocalID) const;
 
-  /// Returns true if global DeclID \p ID originated from module \p M.
-  bool isDeclIDFromModule(GlobalDeclID ID, ModuleFile &M) const;
-
   /// Retrieve the module file that owns the given declaration, or NULL
   /// if the declaration is not from a module file.
   ModuleFile *getOwningModuleFile(const Decl *D) const;
@@ -1548,21 +1512,6 @@ public:
   Decl *GetLocalDecl(ModuleFile &F, LocalDeclID LocalID) {
     return GetDecl(getGlobalDeclID(F, LocalID));
   }
-
-  /// Reads a declaration with the given local ID in the given module.
-  ///
-  /// \returns The requested declaration, casted to the given return type.
-  template <typename T> T *GetLocalDeclAs(ModuleFile &F, LocalDeclID LocalID) {
-    return cast_or_null<T>(GetLocalDecl(F, LocalID));
-  }
-
-  /// Map a global declaration ID into the declaration ID used to
-  /// refer to this declaration within the given module fule.
-  ///
-  /// \returns the global ID of the given declaration as known in the given
-  /// module file.
-  LocalDeclID mapGlobalIDToModuleFileGlobalID(ModuleFile &M,
-                                              GlobalDeclID GlobalID);
 
   /// Reads a macro ID from the given position in a record in the
   /// given module.
@@ -1894,16 +1843,11 @@ public:
   SourceRange ReadSourceRange(ModuleFile &F, const RecordData &Record,
                               unsigned &Idx);
 
-  static llvm::BitVector ReadBitVector(const RecordData &Record,
-                                       const StringRef Blob);
-
   // Read a string
   static std::string ReadString(const RecordDataImpl &Record, unsigned &Idx);
   /// Reads a string into \p Strings (null-terminated there).
   static StringRef ReadString(llvm::Arena &Strings,
                               const RecordDataImpl &Record, unsigned &Idx);
-  static StringRef ReadStringBlob(const RecordDataImpl &Record, unsigned &Idx,
-                                  StringRef &Blob);
 
   // Read a path
   std::string ReadPath(ModuleFile &F, const RecordData &Record, unsigned &Idx);
@@ -1911,8 +1855,6 @@ public:
   // Read a path
   std::string ReadPath(StringRef BaseDirectory, const RecordData &Record,
                        unsigned &Idx);
-  std::string ReadPathBlob(StringRef BaseDirectory, const RecordData &Record,
-                           unsigned &Idx, StringRef &Blob);
 
   /// Read a version tuple.
   static VersionTuple ReadVersionTuple(const RecordData &Record, unsigned &Idx);
