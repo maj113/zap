@@ -56,6 +56,26 @@ public:
   T &push_back(const T &Value) { return emplace_back(Value); }
   T &push_back(T &&Value) { return emplace_back(static_cast<T &&>(Value)); }
 
+  /// Destroys the elements from \p N on, last first; their pages stay committed.
+  void truncate(uint32_t N) {
+    assert(N <= Size && "truncating past the end");
+    if constexpr (!__is_trivially_destructible(T))
+      for (T *I = end(), *E = begin() + N; I != E;)
+        (--I)->~T();
+    Storage.rewind(sizeof(T) * size_t(N));
+    Size = N;
+  }
+
+  /// Truncates to \p N elements, or appends default-constructed ones up to it.
+  void resize(uint32_t N) {
+    if (N <= Size) {
+      truncate(N);
+      return;
+    }
+    while (Size < N)
+      emplace_back();
+  }
+
   /// Destroys the elements; the committed pages stay for the next ones.
   void clear() {
     destroyAll();
