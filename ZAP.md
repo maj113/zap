@@ -342,9 +342,9 @@ above, except what it lists as process-wide):
    Support, each slice for its own).
 6. lld's global thread count (`parallel::strategy`, `--threads`): per job (ZapLld, with Support's
    `Parallel`).
-7. The fast exit (lld's `exitLld`, `Process::Exit` without cleanup) skips the profile runtime's exit
-   hook, so an instrumented lld writes an empty `.profraw` unless `LLD_IN_TEST=1` makes it return from
-   main. When the exit path is rewritten, an instrumented build flushes the profile before it exits.
+7. Done: the fast exit (lld's `exitLld`, `Process::Exit` without cleanup) skips the profile
+   runtime's exit hook, so an instrumented lld (`__LLVM_INSTR_PROFILE_GENERATE`) writes its profile
+   in `exitLld` before it exits.
 
 ## Phase 2 blockers (static inspection of zap/main after Phase 1; no builds)
 
@@ -388,6 +388,12 @@ installed, llvm-ar, llvm-lib, llvm-profdata). Report: `android/ZapImports-p2.md`
   handling of the C++ source language and stay. No retained component sets
   `LLVM_REQUIRES_EH`/`LLVM_REQUIRES_RTTI`. What remains is the C++ runtime's EH personality and
   unwind tables (`LLVM_PE_NO_UNWIND_TABLES` exists from the fork).
+- compiler-rt's profile runtime (`--option instrument` only, never in a release binary) takes from
+  the CRT: `atexit` and a static constructor (its registration), `malloc`/`calloc`/`free`/`strdup`,
+  stdio (`fopen`, `_fdopen`, `fread`/`fwrite`/`fseek`/`ftell`/`fflush`/`fclose`, `fprintf`,
+  `snprintf`), `_open_osfhandle`/`_get_osfhandle`/`_chsize`, `_mkdir`, `getenv`/`_putenv`, `getpid`,
+  `errno`/`strerror`, `atoi` and the string functions; kernel32 for the rest. The instrumented build
+  of a CRT-free Zap needs a small shim of these.
 
 ### Standard library
 
@@ -463,11 +469,10 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
   tools and tables directly, byte-identical to the CMake build it replaced
   (`android/ZapBuildTool.md`). `build.cmd --option NAME` selects build.py's modes: `lto_thin`,
   `lto_full`, `profile` (BUILD/zap.profdata), `multicall` (`llvm-driver` as `bin/zap.exe`), and
-  ZapProfile's `trace` and `debuginfo`. compiler-rt has no rules yet: no Zap build made it (the
-  CMake build configured no runtimes), so its CMake went with the rest and its builtins and profile
-  sources stay. Rules for them come when Zap needs them; the first need is the profile runtime for
-  Zap's own PGO training run (an instrumented build, build.py's `--instrument`, which needs a host
-  with that runtime), then a host-triple rule for builtins and profile, verified on both systems.
+  ZapProfile's `trace` and `debuginfo`. `--option instrument` is the training build of `profile`:
+  every program links compiler-rt's profile runtime (`rules/profile.txt`, Windows and Linux) and
+  writes a `.profraw` per image; `llvm-profdata merge` of a training run gives BUILD/zap.profdata
+  (`android/ZapPgoRT.md`). compiler-rt's builtins have no rules: no Zap build needs them.
 - TableGen: decide between build-time `llvm-tblgen`/`clang-tblgen` and checked-in generated tables.
 - `llvm-driver`: done as an option: `build.cmd --option multicall` builds `bin/zap.exe` with clang,
   lld, llvm-ar and llvm-profdata as personalities (identity 3/3 with it); the default stays four

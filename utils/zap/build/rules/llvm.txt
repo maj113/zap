@@ -5,12 +5,14 @@ library LLVMTargetParser llvm/lib/TargetParser/ AArch64TargetParser ARMTargetPar
     Triple TargetDataLayout X86TargetParser
     INCLUDES llvm/lib/TargetParser FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
 objects LLVMSupportBlake3 llvm/lib/Support/BLAKE3/ blake3.c blake3_dispatch.c blake3_portable.c blake3_neon.c
-    windows:!profile:blake3_sse2_x86-64_windows_msvc.asm windows:!profile:blake3_sse41_x86-64_windows_msvc.asm
-    windows:!profile:blake3_avx2_x86-64_windows_msvc.asm windows:!profile:blake3_avx512_x86-64_windows_msvc.asm
-    linux:!profile:blake3_sse2_x86-64_unix.S linux:!profile:blake3_sse41_x86-64_unix.S
-    linux:!profile:blake3_avx2_x86-64_unix.S linux:!profile:blake3_avx512_x86-64_unix.S
-    INCLUDES llvm/lib/Support/BLAKE3 DEFINES profile:BLAKE3_NO_AVX2 profile:BLAKE3_NO_AVX512 profile:BLAKE3_NO_SSE2
-    profile:BLAKE3_NO_SSE41 windows:ENABLE_OVERRIDE windows:ENABLE_PRELOAD
+    windows:!profile:!instrument:blake3_sse2_x86-64_windows_msvc.asm
+    windows:!profile:!instrument:blake3_sse41_x86-64_windows_msvc.asm
+    windows:!profile:!instrument:blake3_avx2_x86-64_windows_msvc.asm
+    windows:!profile:!instrument:blake3_avx512_x86-64_windows_msvc.asm
+    linux:!profile:!instrument:blake3_sse2_x86-64_unix.S linux:!profile:!instrument:blake3_sse41_x86-64_unix.S
+    linux:!profile:!instrument:blake3_avx2_x86-64_unix.S linux:!profile:!instrument:blake3_avx512_x86-64_unix.S
+    INCLUDES llvm/lib/Support/BLAKE3 DEFINES profile,instrument:BLAKE3_NO_AVX2 profile,instrument:BLAKE3_NO_AVX512
+    profile,instrument:BLAKE3_NO_SSE2 profile,instrument:BLAKE3_NO_SSE41 windows:ENABLE_OVERRIDE windows:ENABLE_PRELOAD
     windows:LLVM_INTEGRATED_CRT_ALLOC=\"rpmalloc\"
 library LLVMSupport llvm/lib/Support/ ABIBreak APFixedPoint APFloat APInt APSInt AArch64AttributeParser
     AArch64BuildAttributes AllocToken Allocator Arena Base64 BackendOptions BalancedPartitioning BinaryStreamError
@@ -318,7 +320,7 @@ program llvm-profdata CRT llvm/tools/llvm-profdata/ llvm-profdata ${generated}/l
     LLVMBitReader LLVMBitstreamReader LLVMMCParser LLVMMC LLVMDebugInfoDWARFLowLevel LLVMCore LLVMBinaryFormat
     LLVMOption LLVMTargetParser windows:ntdll linux:LLVMSupport linux:rt linux:dl linux:m LLVMDemangle
     windows:kernel32 windows:user32 windows:gdi32 windows:winspool windows:shell32 windows:ole32 windows:oleaut32
-    windows:uuid windows:comdlg32 windows:advapi32
+    windows:uuid windows:comdlg32 windows:advapi32 instrument:clang_rt.profile
 objects LLVMTableGenBasic llvm/utils/TableGen/Basic/ ARMTargetDefEmitter Attributes CodeGenIntrinsics
     IntrinsicEmitter OptEmitter OptionParserEmitter PredicateExpanderDag RuntimeLibcallsEmitter RuntimeLibcalls
     SDNodeProperties TableGen TargetFeaturesEmitter TargetLibraryInfoEmitter VTEmitter
@@ -330,7 +332,7 @@ program llvm-min-tblgen CRT llvm/utils/TableGen/ llvm-min-tblgen llvm/resources/
     linux:-Wl,-rpath,$ORIGIN/../lib:$ORIGIN/../lib/x86_64-unknown-linux-gnu LIBS LLVMSupport LLVMTableGen
     windows:ntdll linux:LLVMSupport linux:rt linux:dl linux:m LLVMDemangle windows:kernel32 windows:user32
     windows:gdi32 windows:winspool windows:shell32 windows:ole32 windows:oleaut32 windows:uuid windows:comdlg32
-    windows:advapi32
+    windows:advapi32 instrument:clang_rt.profile
 program llvm-ar CRT llvm/tools/llvm-ar/ llvm-ar ${generated}/llvm/tools/llvm-ar/ llvm-ar-driver llvm/resources/
     windows:windows_version_resource.rc
     INCLUDES ${generated}/llvm/tools/llvm-ar llvm/tools/llvm-ar DEPENDS llvm_tables
@@ -343,7 +345,7 @@ program llvm-ar CRT llvm/tools/llvm-ar/ llvm-ar ${generated}/llvm/tools/llvm-ar/
     LLVMDebugInfoDWARFLowLevel LLVMIRReader LLVMBitReader linux:LLVMCore linux:LLVMBinaryFormat
     linux:LLVMTargetParser LLVMOption LLVMBitstreamReader linux:LLVMSupport LLVMDemangle windows:ntdll
     windows:kernel32 windows:user32 windows:gdi32 windows:winspool windows:shell32 windows:ole32 windows:oleaut32
-    windows:uuid windows:comdlg32 windows:advapi32 linux:rt linux:dl linux:m
+    windows:uuid windows:comdlg32 windows:advapi32 linux:rt linux:dl linux:m instrument:clang_rt.profile
 objects LLVMTableGenCommon llvm/utils/TableGen/Common/ AsmWriterInst CodeGenDAGPatterns CodeGenHwModes
     CodeGenInstAlias CodeGenInstruction CodeGenRegisters CodeGenSchedule CodeGenTarget InfoByHwMode
     PredicateExpander SubtargetFeatureInfo Types Utils VarLenCodeEmitterGen
@@ -361,4 +363,4 @@ program llvm-tblgen CRT llvm/utils/TableGen/ AsmMatcherEmitter AsmWriterEmitter 
     linux:-Wl,-rpath,$ORIGIN/../lib:$ORIGIN/../lib/x86_64-unknown-linux-gnu: LIBS LLVMCodeGenTypes LLVMSupport
     LLVMTableGen windows:ntdll linux:LLVMSupport linux:rt linux:dl linux:m LLVMDemangle windows:kernel32
     windows:user32 windows:gdi32 windows:winspool windows:shell32 windows:ole32 windows:oleaut32 windows:uuid
-    windows:comdlg32 windows:advapi32
+    windows:comdlg32 windows:advapi32 instrument:clang_rt.profile
