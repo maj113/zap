@@ -496,9 +496,6 @@ public:
   /// FileEntry, uniquing them through the 'HeaderMaps' datastructure.
   const HeaderMap *CreateHeaderMap(FileEntryRef FE);
 
-  /// Get filenames for all registered header maps.
-  void getHeaderMapFileNames(SmallVectorImpl<std::string> &Names) const;
-
 private:
   /// Look up the file with the specified name, diagnosing unusual errors.
   OptionalFileEntryRef lookupFileRef(StringRef FileName,
@@ -565,33 +562,6 @@ public:
 
   /// Get the index of the given search directory.
   unsigned searchDirIdx(const DirectoryLookup &DL) const;
-
-  /// Suggest a path by which the specified file could be found, for use in
-  /// diagnostics to suggest a #include. Returned path will only contain forward
-  /// slashes as separators. MainFile is the absolute path of the file that we
-  /// are generating the diagnostics for. It will try to shorten the path using
-  /// MainFile location, if none of the include search directories were prefix
-  /// of File.
-  ///
-  /// \param IsAngled If non-null, filled in to indicate whether the suggested
-  ///        path should be referenced as <Header.h> instead of "Header.h".
-  std::string suggestPathToFileForDiagnostics(FileEntryRef File,
-                                              llvm::StringRef MainFile,
-                                              bool *IsAngled = nullptr) const;
-
-  /// Suggest a path by which the specified file could be found, for use in
-  /// diagnostics to suggest a #include. Returned path will only contain forward
-  /// slashes as separators. MainFile is the absolute path of the file that we
-  /// are generating the diagnostics for. It will try to shorten the path using
-  /// MainFile location, if none of the include search directories were prefix
-  /// of File.
-  ///
-  /// \param WorkingDir If non-empty, this will be prepended to search directory
-  /// paths that are relative.
-  std::string suggestPathToFileForDiagnostics(llvm::StringRef File,
-                                              llvm::StringRef WorkingDir,
-                                              llvm::StringRef MainFile,
-                                              bool *IsAngled = nullptr) const;
 
   void PrintStats();
 

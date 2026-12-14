@@ -31,7 +31,6 @@ struct HMapHeader;
 class HeaderMapImpl {
   std::unique_ptr<const llvm::MemoryBuffer> FileBuffer;
   bool NeedsBSwap;
-  mutable llvm::StringMap<StringRef> ReverseMap;
 
 public:
   HeaderMapImpl(std::unique_ptr<const llvm::MemoryBuffer> File, bool NeedsBSwap)
@@ -61,9 +60,6 @@ public:
   /// Return the filename of the headermap.
   StringRef getFileName() const;
 
-  /// Return key for specifed path.
-  StringRef reverseLookupFilename(StringRef DestPath) const;
-
 private:
   unsigned getEndianAdjustedWord(unsigned X) const;
   const HMapHeader &getHeader() const;
@@ -90,7 +86,6 @@ public:
   using HeaderMapImpl::forEachKey;
   using HeaderMapImpl::getFileName;
   using HeaderMapImpl::lookupFilename;
-  using HeaderMapImpl::reverseLookupFilename;
 };
 
 } // end namespace clang.
