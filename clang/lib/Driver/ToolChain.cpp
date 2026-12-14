@@ -80,7 +80,7 @@ ToolChain::ToolChain(const Driver &D, const llvm::Triple &T,
       CachedExceptionsMode(CalculateExceptionsMode(Args)) {
   assert(T.str() == T.normalize() && "triple should be normalized");
   auto addIfExists = [](path_list &List, const std::string &Path) {
-    if (llvm::sys::fs::exists(Path))
+    if (Driver::installedPathExists(Path))
       List.push_back(Path);
   };
 
@@ -193,7 +193,7 @@ ToolChain::findMultilibsYAML(const llvm::opt::ArgList &Args, const Driver &D,
   else
     return std::nullopt;
   llvm::sys::path::append(MultilibPath, "multilib.yaml");
-  if (!llvm::sys::fs::exists(MultilibPath))
+  if (!Driver::installedPathExists(MultilibPath))
     return std::nullopt;
   return std::string(MultilibPath);
 }
@@ -657,7 +657,7 @@ std::string ToolChain::getCompilerRT(const ArgList &Args, StringRef Component,
   for (const auto &LibPath : getLibraryPaths()) {
     SmallString<128> P(LibPath);
     llvm::sys::path::append(P, CRTBasename);
-    if (llvm::sys::fs::exists(P))
+    if (Driver::installedPathExists(P))
       return std::string(P);
     if (Path.empty())
       Path = P;
@@ -668,7 +668,7 @@ std::string ToolChain::getCompilerRT(const ArgList &Args, StringRef Component,
       buildCompilerRTBasename(Args, Component, Type, /*AddArch=*/true);
   SmallString<128> OldPath(getCompilerRTPath());
   llvm::sys::path::append(OldPath, CRTBasename);
-  if (Path.empty() || llvm::sys::fs::exists(OldPath))
+  if (Path.empty() || Driver::installedPathExists(OldPath))
     return std::string(OldPath);
 
   // If none is found, use a file name from the new layout, which may get
@@ -733,7 +733,7 @@ ToolChain::getTargetSubDirPath(StringRef BaseDir) const {
       [&](const llvm::Triple &Triple) -> std::optional<std::string> {
     SmallString<128> P(BaseDir);
     llvm::sys::path::append(P, Triple.str());
-    if (llvm::sys::fs::exists(P))
+    if (Driver::installedPathExists(P))
       return std::string(P);
     return {};
   };
