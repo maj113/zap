@@ -149,31 +149,6 @@ public:
   virtual ABIArgInfo classifyArgForArm64ECVarArg(QualType Ty,
                                                  bool IsNamedArg) const;
 };
-
-/// Target specific hooks for defining how a type should be passed or returned
-/// from functions with one of the Swift calling conventions.
-class SwiftABIInfo {
-protected:
-  CodeGenTypes &CGT;
-
-  bool occupiesMoreThan(ArrayRef<llvm::Type *> scalarTypes,
-                        unsigned maxAllRegisters) const;
-
-public:
-  explicit SwiftABIInfo(CodeGen::CodeGenTypes &CGT) : CGT(CGT) {}
-
-  virtual ~SwiftABIInfo();
-
-  /// Returns true if an aggregate which expands to the given type sequence
-  /// should be passed / returned indirectly.
-  virtual bool shouldPassIndirectly(ArrayRef<llvm::Type *> ComponentTys,
-                                    bool AsReturnValue) const;
-
-  /// Returns true if the given vector type is legal from Swift's calling
-  /// convention perspective.
-  virtual bool isLegalVectorType(CharUnits VectorSize, llvm::Type *EltTy,
-                                 unsigned NumElts) const;
-};
 } // end namespace CodeGen
 } // end namespace clang
 

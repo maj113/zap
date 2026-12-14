@@ -60,7 +60,6 @@ class ABIInfo;
 class CallArgList;
 class CodeGenFunction;
 class CGBlockInfo;
-class SwiftABIInfo;
 
 /// TargetCodeGenInfo - This class organizes various target-specific
 /// codegeneration issues, like target-specific attributes, builtins and so
@@ -69,11 +68,6 @@ class TargetCodeGenInfo {
   std::unique_ptr<ABIInfo> Info;
 
 protected:
-  // Target hooks supporting Swift calling conventions. The target must
-  // initialize this field if it claims to support these calling conventions
-  // by returning true from TargetInfo::checkCallingConvention for them.
-  std::unique_ptr<SwiftABIInfo> SwiftInfo;
-
   // Returns ABI info helper for the target. This is for use by derived classes.
   template <typename T> const T &getABIInfo() const {
     return static_cast<const T &>(*Info);
@@ -85,12 +79,6 @@ public:
 
   /// getABIInfo() - Returns ABI info helper for the target.
   const ABIInfo &getABIInfo() const { return *Info; }
-
-  /// Returns Swift ABI info helper for the target.
-  const SwiftABIInfo &getSwiftABIInfo() const {
-    assert(SwiftInfo && "Swift ABI info has not been initialized");
-    return *SwiftInfo;
-  }
 
   /// supportsLibCall - Query to whether or not target supports all
   /// lib calls.

@@ -29,7 +29,6 @@
 #include "clang/Basic/DiagnosticFrontend.h"
 #include "clang/Basic/TargetInfo.h"
 #include "clang/CodeGen/CGFunctionInfo.h"
-#include "clang/CodeGen/SwiftCallingConv.h"
 #include "clang/CodeGenUtils/CallUtils.h"
 #include "llvm/ABI/FunctionInfo.h"
 #include "llvm/ABI/IRTypeMapper.h"
@@ -88,10 +87,6 @@ unsigned CodeGenTypes::ClangCallConvToLLVMCallConv(CallingConv CC) {
     return llvm::CallingConv::PreserveMost;
   case CC_PreserveAll:
     return llvm::CallingConv::PreserveAll;
-  case CC_Swift:
-    return llvm::CallingConv::Swift;
-  case CC_SwiftAsync:
-    return llvm::CallingConv::SwiftTail;
   case CC_PreserveNone:
     return llvm::CallingConv::PreserveNone;
   }
@@ -889,9 +884,7 @@ CGFunctionInfo *CodeGenTypes::findOrInsertCGFunctionInfo(
   assert(inserted && "Recursively being processed?");
 
   // Compute ABI information.
-  if (info.getCC() == CC_Swift || info.getCC() == CC_SwiftAsync) {
-    swiftcall::computeABIInfo(CGM, *FI);
-  } else if (CGM.shouldUseLLVMABILowering(CC)) {
+  if (CGM.shouldUseLLVMABILowering(CC)) {
     CGM.computeABIInfoUsingLib(*FI);
   } else {
     CGM.getABIInfo().computeInfo(*FI);
@@ -2610,7 +2603,6 @@ void CodeGenModule::ConstructAttributeList(StringRef Name,
     }
   }
 
-  bool hasUsedSRet = false;
   SmallVector<llvm::AttrBuilder, 4> ArgAttrs;
   for (unsigned I = 0; I < IRFunctionArgs.totalIRArgs(); ++I)
     ArgAttrs.emplace_back(getLLVMContext());
@@ -2621,7 +2613,6 @@ void CodeGenModule::ConstructAttributeList(StringRef Name,
     SRETAttrs.addStructRetAttr(getTypes().ConvertTypeForMem(RetTy));
     SRETAttrs.addAttribute(llvm::Attribute::Writable);
     SRETAttrs.addAttribute(llvm::Attribute::DeadOnUnwind);
-    hasUsedSRet = true;
     if (RetAI.getInReg())
       SRETAttrs.addAttribute(llvm::Attribute::InReg);
     SRETAttrs.addAlignmentAttr(RetAI.getIndirectAlign().getQuantity());
@@ -2831,40 +2822,6 @@ void CodeGenModule::ConstructAttributeList(StringRef Name,
             getNaturalPointeeTypeAlignment(ParamType).getAsAlign();
         Attrs.addAlignmentAttr(Alignment);
       }
-    }
-
-    switch (FI.getExtParameterInfo(ArgNo).getABI()) {
-    case ParameterABI::Ordinary:
-      break;
-
-    case ParameterABI::SwiftIndirectResult: {
-      // Add 'sret' if we haven't already used it for something, but
-      // only if the result is void.
-      if (!hasUsedSRet && RetTy->isVoidType()) {
-        Attrs.addStructRetAttr(getTypes().ConvertTypeForMem(ParamType));
-        hasUsedSRet = true;
-      }
-
-      // Add 'noalias' in either case.
-      Attrs.addAttribute(llvm::Attribute::NoAlias);
-
-      // Add 'dereferenceable' and 'alignment'.
-      auto PTy = ParamType->getPointeeType();
-      if (!PTy->isIncompleteType() && PTy->isConstantSizeType()) {
-        auto info = getContext().getTypeInfoInChars(PTy);
-        Attrs.addDereferenceableAttr(info.Width.getQuantity());
-        Attrs.addAlignmentAttr(info.Align.getAsAlign());
-      }
-      break;
-    }
-
-    case ParameterABI::SwiftContext:
-      Attrs.addAttribute(llvm::Attribute::SwiftSelf);
-      break;
-
-    case ParameterABI::SwiftAsyncContext:
-      Attrs.addAttribute(llvm::Attribute::SwiftAsync);
-      break;
     }
 
     if (FI.getExtParameterInfo(ArgNo).isNoEscape())
@@ -3758,12 +3715,8 @@ void CallArgList::freeArgumentMemory(CodeGenFunction &CGF) const {
 // later, so we can't check it directly.
 static bool hasInAllocaArgs(CodeGenModule &CGM, CallingConv ExplicitCC,
                             ArrayRef<QualType> ArgTypes) {
-  // The Swift calling conventions don't go through the target-specific
-  // argument classification, they never use inalloca.
   // TODO: Consider limiting inalloca use to only calling conventions supported
   // by MSVC.
-  if (ExplicitCC == CC_Swift || ExplicitCC == CC_SwiftAsync)
-    return false;
   if (!CGM.getTarget().getCXXABI().isMicrosoft())
     return false;
   return llvm::any_of(ArgTypes, [&](QualType Ty) {

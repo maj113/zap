@@ -1226,16 +1226,6 @@ def fprofile_selected_function_group :
   Visibility<[ClangOption, CC1Option]>, MetaVarName<"<i>">,
   HelpText<"Partition functions into N groups using -fprofile-function-groups and select only functions in group i to be instrumented. The valid range is 0 to N-1 inclusive">,
   MarshallingInfoInt<CodeGenOpts<"ProfileSelectedFunctionGroup">>;
-def fswift_async_fp_EQ : Joined<["-"], "fswift-async-fp=">,
-    Group<f_Group>,
-    Visibility<[ClangOption, CC1Option, CC1AsOption]>,
-    MetaVarName<"<option>">,
-    HelpText<"Control emission of Swift async extended frame info">,
-    Values<"auto,always,never">,
-    NormalizedValuesScope<"CodeGenOptions::SwiftAsyncFramePointerKind">,
-    NormalizedValues<["Auto", "Always", "Never"]>,
-    MarshallingInfoEnum<CodeGenOpts<"SwiftAsyncFramePointer">, "Always">;
-
 defm bounds_safety : BoolFOption<
   "experimental-bounds-safety",
   LangOpts<"BoundsSafety">, DefaultFalse,
@@ -1338,11 +1328,7 @@ defm complete_member_pointers : BoolOption<"f", "complete-member-pointers",
             " would be significant under the Microsoft ABI">>,
   Group<f_clang_Group>;
 def fcf_runtime_abi_EQ : Joined<["-"], "fcf-runtime-abi=">, Group<f_Group>,
-    Visibility<[ClangOption, CC1Option]>,
-    Values<"unspecified,standalone,objc,swift,swift-5.0,swift-4.2,swift-4.1">,
-    NormalizedValuesScope<"LangOptions::CoreFoundationABI">,
-    NormalizedValues<["ObjectiveC", "ObjectiveC", "ObjectiveC", "Swift5_0", "Swift5_0", "Swift4_2", "Swift4_1"]>,
-    MarshallingInfoEnum<LangOpts<"CFRuntime">, "ObjectiveC">;
+    Values<"standalone,objc">;
 defm constant_cfstrings : BoolFOption<"constant-cfstrings",
   LangOpts<"NoConstantCFStrings">, DefaultFalse,
   NegFlag<SetTrue, [], [ClangOption, CC1Option],

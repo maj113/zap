@@ -42,7 +42,6 @@
 #include "clang/Sema/SemaARM.h"
 #include "clang/Sema/SemaInternal.h"
 #include "clang/Sema/SemaObjC.h"
-#include "clang/Sema/SemaSwift.h"
 #include "clang/Sema/SemaX86.h"
 #include "llvm/ADT/APSInt.h"
 #include "llvm/ADT/STLExtras.h"
@@ -5100,12 +5099,6 @@ bool Sema::CheckCallingConvAttr(const ParsedAttr &Attrs, CallingConv &CC,
   case ParsedAttr::AT_Pascal:
     CC = CC_X86Pascal;
     break;
-  case ParsedAttr::AT_SwiftCall:
-    CC = CC_Swift;
-    break;
-  case ParsedAttr::AT_SwiftAsyncCall:
-    CC = CC_SwiftAsync;
-    break;
   case ParsedAttr::AT_VectorCall:
     CC = CC_X86VectorCall;
     break;
@@ -6771,8 +6764,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_ThisCall:
   case ParsedAttr::AT_Pascal:
   case ParsedAttr::AT_RegCall:
-  case ParsedAttr::AT_SwiftCall:
-  case ParsedAttr::AT_SwiftAsyncCall:
   case ParsedAttr::AT_VectorCall:
   case ParsedAttr::AT_MSABI:
   case ParsedAttr::AT_SysVABI:
@@ -6793,15 +6784,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_Owner:
   case ParsedAttr::AT_Pointer:
     handleLifetimeCategoryAttr(S, D, AL);
-    break;
-  case ParsedAttr::AT_SwiftContext:
-    S.Swift().AddParameterABIAttr(D, AL, ParameterABI::SwiftContext);
-    break;
-  case ParsedAttr::AT_SwiftAsyncContext:
-    S.Swift().AddParameterABIAttr(D, AL, ParameterABI::SwiftAsyncContext);
-    break;
-  case ParsedAttr::AT_SwiftIndirectResult:
-    S.Swift().AddParameterABIAttr(D, AL, ParameterABI::SwiftIndirectResult);
     break;
   case ParsedAttr::AT_InternalLinkage:
     handleInternalLinkageAttr(S, D, AL);
@@ -6939,32 +6921,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
     break;
   case ParsedAttr::AT_TypeTagForDatatype:
     handleTypeTagForDatatypeAttr(S, D, AL);
-    break;
-
-  // Swift attributes.
-  case ParsedAttr::AT_SwiftAsyncName:
-    S.Swift().handleAsyncName(D, AL);
-    break;
-  case ParsedAttr::AT_SwiftAttr:
-    S.Swift().handleAttrAttr(D, AL);
-    break;
-  case ParsedAttr::AT_SwiftBridge:
-    S.Swift().handleBridge(D, AL);
-    break;
-  case ParsedAttr::AT_SwiftError:
-    S.Swift().handleError(D, AL);
-    break;
-  case ParsedAttr::AT_SwiftName:
-    S.Swift().handleName(D, AL);
-    break;
-  case ParsedAttr::AT_SwiftNewType:
-    S.Swift().handleNewType(D, AL);
-    break;
-  case ParsedAttr::AT_SwiftAsync:
-    S.Swift().handleAsyncAttr(D, AL);
-    break;
-  case ParsedAttr::AT_SwiftAsyncError:
-    S.Swift().handleAsyncError(D, AL);
     break;
 
   case ParsedAttr::AT_PatchableFunctionEntry:

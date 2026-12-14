@@ -3384,8 +3384,7 @@ static const AttrClassDescriptor AttrClassDescriptors[] = {
     {"INHERITABLE_ATTR", "InheritableAttr"},
     {"DECL_OR_TYPE_ATTR", "DeclOrTypeAttr"},
     {"INHERITABLE_PARAM_ATTR", "InheritableParamAttr"},
-    {"INHERITABLE_PARAM_OR_STMT_ATTR", "InheritableParamOrStmtAttr"},
-    {"PARAMETER_ABI_ATTR", "ParameterABIAttr"}};
+    {"INHERITABLE_PARAM_OR_STMT_ATTR", "InheritableParamOrStmtAttr"}};
 
 static void emitDefaultDefine(raw_ostream &OS, StringRef name,
                               const char *superName) {
