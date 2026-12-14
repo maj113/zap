@@ -121,8 +121,7 @@ std::string getCPUName(const Driver &D, const llvm::opt::ArgList &Args,
 
 void getTargetFeatures(const Driver &D, const llvm::Triple &Triple,
                        const llvm::opt::ArgList &Args,
-                       llvm::opt::ArgStringList &CmdArgs, bool ForAS,
-                       bool IsAux = false);
+                       llvm::opt::ArgStringList &CmdArgs, bool ForAS);
 
 /// If there are multiple +xxx or -xxx features, keep the last one.
 SmallVector<StringRef> unifyTargetFeatures(ArrayRef<StringRef> Features);

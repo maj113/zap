@@ -697,7 +697,6 @@ def MV : Flag<["-"], "MV">, Group<M_Group>, Visibility<[ClangOption, CC1Option]>
     HelpText<"Use NMake/Jom format for the depfile">,
     MarshallingInfoFlag<DependencyOutputOpts<"OutputFormat">, "DependencyOutputFormat::Make">,
     Normalizer<"makeFlagToValueNormalizer(DependencyOutputFormat::NMake)">;
-def Mach : Flag<["-"], "Mach">, Group<Link_Group>;
 def O0 : Flag<["-"], "O0">, Group<O_Group>, Flags<[HelpHidden]>,
   Visibility<[ClangOption, CC1Option]>;
 def O4 : Flag<["-"], "O4">, Group<O_Group>, Flags<[HelpHidden]>,
@@ -835,7 +834,6 @@ def Xlinker : Separate<["-"], "Xlinker">, Flags<[LinkerInput, RenderAsInput]>,
   Group<Link_Group>;
 def Xpreprocessor : Separate<["-"], "Xpreprocessor">, Group<Preprocessor_Group>,
   HelpText<"Pass <arg> to the preprocessor">, MetaVarName<"<arg>">;
-def X_Flag : Flag<["-"], "X">, Group<Link_Group>;
 // Used by some macOS projects. IgnoredGCCCompat is a misnomer since GCC doesn't allow it.
 def : Flag<["-"], "Xparser">, IgnoredGCCCompat;
 // FIXME -Xcompiler is misused by some ChromeOS packages. Remove it after a while.
@@ -852,7 +850,6 @@ def arch : Separate<["-"], "arch">, Flags<[NoXarchOption,TargetSpecific]>;
 def arch__only : Separate<["-"], "arch_only">;
 
 def autocomplete : Joined<["--"], "autocomplete=">;
-def bind__at__load : Flag<["-"], "bind_at_load">;
 def bundle__loader : Separate<["-"], "bundle_loader">;
 def bundle : Flag<["-"], "bundle">;
 def b : JoinedOrSeparate<["-"], "b">, Flags<[LinkerInput]>,
@@ -962,12 +959,8 @@ def dumpmachine : Flag<["-"], "dumpmachine">,
 def dumpversion : Flag<["-"], "dumpversion">,
   HelpText<"Display the version of the compiler">;
 def dumpspecs : Flag<["-"], "dumpspecs">, Flags<[Unsupported]>;
-def dylib__file : Separate<["-"], "dylib_file">;
-def dylinker__install__name : JoinedOrSeparate<["-"], "dylinker_install_name">;
-def dylinker : Flag<["-"], "dylinker">;
 def dynamiclib : Flag<["-"], "dynamiclib">;
 def dynamic : Flag<["-"], "dynamic">, Flags<[NoArgumentUnused]>;
-def d_Flag : Flag<["-"], "d">, Group<d_Group>;
 def d_Joined : Joined<["-"], "d">, Group<d_Group>;
 def emit_ast : Flag<["-"], "emit-ast">,
   HelpText<"Emit Clang AST files for source inputs">;
@@ -1042,10 +1035,6 @@ def fastcp : Flag<["-"], "fastcp">, Group<f_Group>;
 def fastf : Flag<["-"], "fastf">, Group<f_Group>;
 def fast : Flag<["-"], "fast">, Group<f_Group>;
 def fasynchronous_unwind_tables : Flag<["-"], "fasynchronous-unwind-tables">, Group<f_Group>;
-
-defm double_square_bracket_attributes : BoolFOption<"double-square-bracket-attributes",
-  LangOpts<"DoubleSquareBracketAttributes">, DefaultTrue, PosFlag<SetTrue>,
- NegFlag<SetFalse>>;
 
 defm experimental_late_parse_attributes : BoolFOption<"experimental-late-parse-attributes",
   LangOpts<"ExperimentalLateParseAttributes">, DefaultFalse,
@@ -1148,12 +1137,6 @@ defm debug_record_sysroot : BoolFOption<"debug-record-sysroot",
           "(used by LLDB to locate the SDK for Clang module imports).">,
   NegFlag<SetFalse, [], [ClangOption, CC1Option],
           "Scrub the sysroot path from debug info.">>;
-def fprofile_generate_cold_function_coverage : Flag<["-"], "fprofile-generate-cold-function-coverage">,
-    Group<f_Group>,
-    HelpText<"Generate instrumented code to collect coverage info for cold functions into default.profraw file (overridden by '=' form of option or LLVM_PROFILE_FILE env var)">;
-def fprofile_generate_cold_function_coverage_EQ : Joined<["-"], "fprofile-generate-cold-function-coverage=">,
-    Group<f_Group>, MetaVarName<"<directory>">,
-    HelpText<"Generate instrumented code to collect coverage info for cold functions into <directory>/default.profraw (overridden by LLVM_PROFILE_FILE env var)">;
 def ftemporal_profile : Flag<["-"], "ftemporal-profile">,
     Group<f_Group>,
     HelpText<"Generate instrumented code to collect temporal information">;
@@ -1396,8 +1379,6 @@ defm ms_cxx_eh4: BoolFOption<"ms-cxx-eh4",
           "Use compact __CxxFrameHandler4 metadata for Microsoft C++ exceptions">,
   NegFlag<SetFalse, [], [ClangOption, CC1Option],
           "Use __CxxFrameHandler3 metadata for Microsoft C++ exceptions">>;
-def fdebug_pass_arguments : Flag<["-"], "fdebug-pass-arguments">, Group<f_Group>;
-def fdebug_pass_structure : Flag<["-"], "fdebug-pass-structure">, Group<f_Group>;
 def fdepfile_entry : Joined<["-"], "fdepfile-entry=">,
     Group<f_clang_Group>, Visibility<[ClangOption, CC1Option]>;
 def fdiagnostics_fixit_info : Flag<["-"], "fdiagnostics-fixit-info">, Group<f_clang_Group>;
@@ -2316,7 +2297,6 @@ defm escaping_block_tail_calls : BoolFOption<"escaping-block-tail-calls",
   NegFlag<SetTrue, [], [ClangOption, CC1Option]>,
   PosFlag<SetFalse>>;
 def force__cpusubtype__ALL : Flag<["-"], "force_cpusubtype_ALL">;
-def force__flat__namespace : Flag<["-"], "force_flat_namespace">;
 def force__load : Separate<["-"], "force_load">;
 def force_addr : Joined<["-"], "fforce-addr">, Group<clang_ignored_f_Group>;
 def fpack_struct : Flag<["-"], "fpack-struct">, Group<f_Group>;
@@ -3158,7 +3138,6 @@ def imacros : JoinedOrSeparate<["-", "--"], "imacros">, Group<clang_i_Group>,
   Visibility<[ClangOption, CC1Option]>,
   HelpText<"Include macros from file before parsing">, MetaVarName<"<file>">,
   MarshallingInfoStringVector<PreprocessorOpts<"MacroIncludes">>;
-def image__base : Separate<["-"], "image_base">;
 def include_ : JoinedOrSeparate<["-", "--"], "include">, Group<clang_i_Group>, EnumName<"include">,
     MetaVarName<"<file>">, HelpText<"Include file before parsing">,
     Visibility<[ClangOption, CC1Option]>;
@@ -3170,7 +3149,6 @@ def relocatable_pch : Flag<["-", "--"], "relocatable-pch">,
   Visibility<[ClangOption, CC1Option]>,
   HelpText<"Whether to build a relocatable precompiled header">,
   MarshallingInfoFlag<FrontendOpts<"RelocatablePCH">>;
-def init : Separate<["-"], "init">;
 def install__name : Separate<["-"], "install_name">;
 def iprefix : JoinedOrSeparate<["-"], "iprefix">, Group<clang_i_Group>,
   Visibility<[ClangOption, CC1Option]>,
@@ -3205,7 +3183,6 @@ def vfsoverlay : JoinedOrSeparate<["-", "--"], "vfsoverlay">,
   Flags<[Unsupported]>;
 def imultilib : Separate<["-"], "imultilib">;
 def K : Flag<["-"], "K">, Flags<[LinkerInput]>;
-def keep__private__externs : Flag<["-"], "keep_private_externs">;
 def l : JoinedOrSeparate<["-"], "l">, Flags<[LinkerInput, RenderJoined]>, Group<Link_Group>;
 def lazy__framework : Separate<["-"], "lazy_framework">, Flags<[LinkerInput]>;
 def lazy__library : Separate<["-"], "lazy_library">, Flags<[LinkerInput]>;
@@ -3688,9 +3665,6 @@ def mtune_EQ : Joined<["-"], "mtune=">, Group<m_Group>,
 def multi_lib_config : Joined<["-", "--"], "multi-lib-config=">,
   HelpText<"Path to the YAML configuration file to be used for multilib selection">,
   MetaVarName<"<file>">;
-def multi__module : Flag<["-"], "multi_module">;
-def multiply__defined__unused : Separate<["-"], "multiply_defined_unused">;
-def multiply__defined : Separate<["-"], "multiply_defined">;
 def mwarn_nonportable_cfstrings : Flag<["-"], "mwarn-nonportable-cfstrings">, Group<m_Group>;
 def canonical_prefixes : Flag<["-"], "canonical-prefixes">,
   Flags<[HelpHidden]>,
@@ -3701,7 +3675,6 @@ def no_canonical_prefixes : Flag<["-"], "no-canonical-prefixes">,
 def no_cpp_precomp : Flag<["-"], "no-cpp-precomp">, Group<clang_ignored_f_Group>;
 def no_integrated_cpp : Flag<["-", "--"], "no-integrated-cpp">;
 def no_pedantic : Flag<["-", "--"], "no-pedantic">, Group<pedantic_Group>;
-def no__dead__strip__inits__and__terms : Flag<["-"], "no_dead_strip_inits_and_terms">;
 def nobuiltininc : Flag<["-"], "nobuiltininc">,
   Visibility<[ClangOption, CC1Option]>,
   Group<IncludePath_Group>,
@@ -3710,13 +3683,9 @@ def nobuiltininc : Flag<["-"], "nobuiltininc">,
 
 def nodefaultlibs : Flag<["-"], "nodefaultlibs">;
 def nodefaultrtlibs : Flag<["-"], "nodefaultrtlibs">;
-def nofixprebinding : Flag<["-"], "nofixprebinding">;
 def nolibc : Flag<["-"], "nolibc">;
-def nomultidefs : Flag<["-"], "nomultidefs">;
 def nopie : Flag<["-"], "nopie">, Flags<[TargetSpecific]>; // OpenBSD
-def noprebind : Flag<["-"], "noprebind">;
 def noprofilelib : Flag<["-"], "noprofilelib">;
-def noseglinkedit : Flag<["-"], "noseglinkedit">;
 def nostartfiles : Flag<["-"], "nostartfiles">, Group<Link_Group>;
 def startfiles : Flag<["-"], "startfiles">, Group<Link_Group>;
 def nostdinc : Flag<["-"], "nostdinc">, Group<IncludePath_Group>,
@@ -3759,8 +3728,6 @@ def pg : Flag<["-"], "pg">, HelpText<"Enable mcount instrumentation">,
   MarshallingInfoFlag<CodeGenOpts<"InstrumentForProfiling">>;
 def pipe : Flag<["-", "--"], "pipe">,
   HelpText<"Use pipes between commands, when possible">;
-def prebind__all__twolevel__modules : Flag<["-"], "prebind_all_twolevel_modules">;
-def prebind : Flag<["-"], "prebind">;
 def preload : Flag<["-"], "preload">;
 def print_file_name_EQ : Joined<["-", "--"], "print-file-name=">,
   HelpText<"Print the full library path of <file>">, MetaVarName<"<file>">;
@@ -3799,7 +3766,6 @@ def print_runtime_dir : Flag<["-", "--"], "print-runtime-dir">,
   HelpText<"Print the directory pathname containing Clang's runtime libraries">;
 def print_diagnostic_options : Flag<["-", "--"], "print-diagnostic-options">,
   HelpText<"Print all of Clang's warning options">;
-def private__bundle : Flag<["-"], "private_bundle">;
 def pthreads : Flag<["-"], "pthreads">;
 defm pthread : BoolOption<"", "pthread",
   LangOpts<"POSIXThreads">, DefaultFalse,
@@ -3807,7 +3773,6 @@ defm pthread : BoolOption<"", "pthread",
   NegFlag<SetFalse>,
   BothFlags<[], [ClangOption, CC1Option]>>;
 def static_pie : Flag<["-"], "static-pie">, Group<Link_Group>;
-def read__only__relocs : Separate<["-"], "read_only_relocs">;
 def remap : Flag<["-"], "remap">;
 def rdynamic : Flag<["-"], "rdynamic">, Group<Link_Group>;
 def resource_dir : Separate<["-"], "resource-dir">,
@@ -3851,21 +3816,9 @@ def via_file_asm : Flag<["-", "--"], "via-file-asm">, InternalDebugOpt,
   HelpText<"Write assembly to file for input to assemble jobs">;
 def sectalign : MultiArg<["-"], "sectalign", 3>;
 def sectcreate : MultiArg<["-"], "sectcreate", 3>;
-def sectobjectsymbols : MultiArg<["-"], "sectobjectsymbols", 2>;
-def sectorder : MultiArg<["-"], "sectorder", 3>;
-def seg1addr : JoinedOrSeparate<["-"], "seg1addr">;
-def seg__addr__table__filename : Separate<["-"], "seg_addr_table_filename">;
-def seg__addr__table : Separate<["-"], "seg_addr_table">;
-def segaddr : MultiArg<["-"], "segaddr", 2>;
-def segcreate : MultiArg<["-"], "segcreate", 3>;
-def seglinkedit : Flag<["-"], "seglinkedit">;
 def segprot : MultiArg<["-"], "segprot", 3>;
-def segs__read__only__addr : Separate<["-"], "segs_read_only_addr">;
-def segs__read__write__addr : Separate<["-"], "segs_read_write_addr">;
-def segs__read__ : Joined<["-"], "segs_read_">;
 def shared_libgcc : Flag<["-"], "shared-libgcc">;
 def shared : Flag<["-", "--"], "shared">, Group<Link_Group>;
-def single__module : Flag<["-"], "single_module">;
 def specs_EQ : Joined<["-", "--"], "specs=">, Group<Link_Group>;
 def specs : Separate<["-", "--"], "specs">, Flags<[Unsupported]>;
 def start_no_unused_arguments : Flag<["--"], "start-no-unused-arguments">,
@@ -3959,7 +3912,6 @@ def traditional_cpp : Flag<["-", "--"], "traditional-cpp">,
 def traditional : Flag<["-", "--"], "traditional">;
 def trigraphs : Flag<["-", "--"], "trigraphs">, Alias<ftrigraphs>,
   HelpText<"Process trigraph sequences">;
-def twolevel__namespace__hints : Flag<["-"], "twolevel_namespace_hints">;
 def twolevel__namespace : Flag<["-"], "twolevel_namespace">;
 def t : Flag<["-"], "t">, Group<Link_Group>;
 def umbrella : Separate<["-"], "umbrella">;
@@ -3980,8 +3932,6 @@ def verify_debug_info : Flag<["--"], "verify-debug-info">,
 def weak_l : Joined<["-"], "weak-l">, Flags<[LinkerInput]>;
 def weak__framework : Separate<["-"], "weak_framework">, Flags<[LinkerInput]>;
 def weak__library : Separate<["-"], "weak_library">, Flags<[LinkerInput]>;
-def weak__reference__mismatches : Separate<["-"], "weak_reference_mismatches">;
-def whatsloaded : Flag<["-"], "whatsloaded">;
 def why_load : Flag<["-"], "why_load">;
 def whyload : Flag<["-"], "whyload">, Alias<why_load>;
 def w : Flag<["-"], "w">, HelpText<"Suppress all warnings">,
@@ -3992,7 +3942,6 @@ Flags<[NoXarchOption]>,
   Visibility<[ClangOption, CC1Option]>,
   HelpText<"Treat subsequent input files as having type <language>">,
   MetaVarName<"<language>">;
-def y : Joined<["-"], "y">;
 
 defm integrated_as : BoolFOption<"integrated-as",
   CodeGenOpts<"DisableIntegratedAS">, DefaultFalse,

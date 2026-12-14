@@ -212,8 +212,7 @@ static bool shouldLinkerNotDedup(bool IsLinkerOnlyAction, const ArgList &Args) {
 void darwin::Linker::AddLinkArgs(Compilation &C, const ArgList &Args,
                                  ArgStringList &CmdArgs,
                                  const InputInfoList &Inputs,
-                                 VersionTuple Version, bool LinkerIsLLD,
-                                 bool UsePlatformVersion) const {
+                                 VersionTuple Version, bool LinkerIsLLD) const {
   const Driver &D = getToolChain().getDriver();
   const toolchains::MachO &MachOTC = getMachOToolChain();
 
@@ -290,20 +289,13 @@ void darwin::Linker::AddLinkArgs(Compilation &C, const ArgList &Args,
         (A = Args.getLastArg(options::OPT_install__name)))
       D.Diag(diag::err_drv_argument_only_allowed_with) << A->getAsString(Args)
                                                        << "-dynamiclib";
-
-    Args.AddLastArg(CmdArgs, options::OPT_force__flat__namespace);
-    Args.AddLastArg(CmdArgs, options::OPT_keep__private__externs);
-    Args.AddLastArg(CmdArgs, options::OPT_private__bundle);
   } else {
     CmdArgs.push_back("-dylib");
 
     Arg *A;
     if ((A = Args.getLastArg(options::OPT_bundle)) ||
         (A = Args.getLastArg(options::OPT_bundle__loader)) ||
-        (A = Args.getLastArg(options::OPT_client__name)) ||
-        (A = Args.getLastArg(options::OPT_force__flat__namespace)) ||
-        (A = Args.getLastArg(options::OPT_keep__private__externs)) ||
-        (A = Args.getLastArg(options::OPT_private__bundle)))
+        (A = Args.getLastArg(options::OPT_client__name)))
       D.Diag(diag::err_drv_argument_not_allowed_with) << A->getAsString(Args)
                                                       << "-dynamiclib";
 
@@ -320,31 +312,18 @@ void darwin::Linker::AddLinkArgs(Compilation &C, const ArgList &Args,
 
   Args.AddLastArg(CmdArgs, options::OPT_all__load);
   Args.AddAllArgs(CmdArgs, options::OPT_allowable__client);
-  Args.AddLastArg(CmdArgs, options::OPT_bind__at__load);
   if (MachOTC.isTargetIOSBased())
     Args.AddLastArg(CmdArgs, options::OPT_arch__errors__fatal);
   Args.AddLastArg(CmdArgs, options::OPT_dead__strip);
-  Args.AddLastArg(CmdArgs, options::OPT_no__dead__strip__inits__and__terms);
-  Args.AddAllArgs(CmdArgs, options::OPT_dylib__file);
   Args.AddLastArg(CmdArgs, options::OPT_dynamic);
   Args.AddAllArgs(CmdArgs, options::OPT_exported__symbols__list);
   Args.AddLastArg(CmdArgs, options::OPT_flat__namespace);
   Args.AddAllArgs(CmdArgs, options::OPT_force__load);
   Args.AddAllArgs(CmdArgs, options::OPT_headerpad__max__install__names);
-  Args.AddAllArgs(CmdArgs, options::OPT_image__base);
-  Args.AddAllArgs(CmdArgs, options::OPT_init);
 
-  // Add the deployment target.
-  if (Version >= VersionTuple(520) || LinkerIsLLD || UsePlatformVersion)
-    MachOTC.addPlatformVersionArgs(Args, CmdArgs);
-  else
-    MachOTC.addMinVersionArgs(Args, CmdArgs);
-
-  Args.AddLastArg(CmdArgs, options::OPT_nomultidefs);
-  Args.AddLastArg(CmdArgs, options::OPT_multi__module);
-  Args.AddLastArg(CmdArgs, options::OPT_single__module);
-  Args.AddAllArgs(CmdArgs, options::OPT_multiply__defined);
-  Args.AddAllArgs(CmdArgs, options::OPT_multiply__defined__unused);
+  // Add the deployment target: -platform_version (ld64 520 and ld64.lld; the
+  // older -<os>_version_min options are not ld64.lld's).
+  MachOTC.addPlatformVersionArgs(Args, CmdArgs);
 
   if (const Arg *A =
           Args.getLastArg(options::OPT_fpie, options::OPT_fPIE,
@@ -378,83 +357,41 @@ void darwin::Linker::AddLinkArgs(Compilation &C, const ArgList &Args,
     CmdArgs.push_back("-disable-atexit-based-global-dtor-lowering");
   }
 
-  Args.AddLastArg(CmdArgs, options::OPT_prebind);
-  Args.AddLastArg(CmdArgs, options::OPT_noprebind);
-  Args.AddLastArg(CmdArgs, options::OPT_nofixprebinding);
-  Args.AddLastArg(CmdArgs, options::OPT_prebind__all__twolevel__modules);
-  Args.AddLastArg(CmdArgs, options::OPT_read__only__relocs);
   Args.AddAllArgs(CmdArgs, options::OPT_sectcreate);
-  Args.AddAllArgs(CmdArgs, options::OPT_sectorder);
-  Args.AddAllArgs(CmdArgs, options::OPT_seg1addr);
   Args.AddAllArgs(CmdArgs, options::OPT_segprot);
-  Args.AddAllArgs(CmdArgs, options::OPT_segaddr);
-  Args.AddAllArgs(CmdArgs, options::OPT_segs__read__only__addr);
-  Args.AddAllArgs(CmdArgs, options::OPT_segs__read__write__addr);
-  Args.AddAllArgs(CmdArgs, options::OPT_seg__addr__table);
-  Args.AddAllArgs(CmdArgs, options::OPT_seg__addr__table__filename);
   Args.AddAllArgs(CmdArgs, options::OPT_sub__library);
   Args.AddAllArgs(CmdArgs, options::OPT_sub__umbrella);
 
   AddMachOSysLibRoot(C, Args, CmdArgs);
 
   Args.AddLastArg(CmdArgs, options::OPT_twolevel__namespace);
-  Args.AddLastArg(CmdArgs, options::OPT_twolevel__namespace__hints);
   Args.AddAllArgs(CmdArgs, options::OPT_umbrella);
   Args.AddAllArgs(CmdArgs, options::OPT_undefined);
   Args.AddAllArgs(CmdArgs, options::OPT_unexported__symbols__list);
-  Args.AddAllArgs(CmdArgs, options::OPT_weak__reference__mismatches);
-  Args.AddLastArg(CmdArgs, options::OPT_X_Flag);
-  Args.AddAllArgs(CmdArgs, options::OPT_y);
   Args.AddLastArg(CmdArgs, options::OPT_w);
   Args.AddAllArgs(CmdArgs, options::OPT_pagezero__size);
-  Args.AddAllArgs(CmdArgs, options::OPT_segs__read__);
-  Args.AddLastArg(CmdArgs, options::OPT_seglinkedit);
-  Args.AddLastArg(CmdArgs, options::OPT_noseglinkedit);
   Args.AddAllArgs(CmdArgs, options::OPT_sectalign);
-  Args.AddAllArgs(CmdArgs, options::OPT_sectobjectsymbols);
-  Args.AddAllArgs(CmdArgs, options::OPT_segcreate);
   Args.AddLastArg(CmdArgs, options::OPT_why_load);
-  Args.AddLastArg(CmdArgs, options::OPT_whatsloaded);
-  Args.AddAllArgs(CmdArgs, options::OPT_dylinker__install__name);
-  Args.AddLastArg(CmdArgs, options::OPT_dylinker);
-  Args.AddLastArg(CmdArgs, options::OPT_Mach);
 
   if (Version >= VersionTuple(900))
     Args.AddLastArg(CmdArgs, options::OPT_O_Group);
 
-  if (LinkerIsLLD) {
-    if (auto *CSPGOGenerateArg = getLastCSProfileGenerateArg(Args)) {
-      SmallString<128> Path(CSPGOGenerateArg->getNumValues() == 0
-                                ? ""
-                                : CSPGOGenerateArg->getValue());
-      llvm::sys::path::append(Path, "default_%m.profraw");
-      CmdArgs.push_back("--cs-profile-generate");
-      CmdArgs.push_back(Args.MakeArgString(Twine("--cs-profile-path=") + Path));
-    } else if (auto *ProfileUseArg = getLastProfileUseArg(Args)) {
-      SmallString<128> Path(
-          ProfileUseArg->getNumValues() == 0 ? "" : ProfileUseArg->getValue());
-      if (Path.empty() || llvm::sys::fs::is_directory(Path))
-        llvm::sys::path::append(Path, "default.profdata");
-      CmdArgs.push_back(Args.MakeArgString(Twine("--cs-profile-path=") + Path));
-    }
-  } else {
-    if (auto *CSPGOGenerateArg = getLastCSProfileGenerateArg(Args)) {
-      SmallString<128> Path(CSPGOGenerateArg->getNumValues() == 0
-                                ? ""
-                                : CSPGOGenerateArg->getValue());
-      llvm::sys::path::append(Path, "default_%m.profraw");
-      CmdArgs.push_back("-mllvm");
-      CmdArgs.push_back("-cs-profile-generate");
-      CmdArgs.push_back("-mllvm");
-      CmdArgs.push_back(Args.MakeArgString(Twine("-cs-profile-path=") + Path));
-    } else if (auto *ProfileUseArg = getLastProfileUseArg(Args)) {
-      SmallString<128> Path(
-          ProfileUseArg->getNumValues() == 0 ? "" : ProfileUseArg->getValue());
-      if (Path.empty() || llvm::sys::fs::is_directory(Path))
-        llvm::sys::path::append(Path, "default.profdata");
-      CmdArgs.push_back("-mllvm");
-      CmdArgs.push_back(Args.MakeArgString(Twine("-cs-profile-path=") + Path));
-    }
+  // Context-sensitive PGO in LTO, as ld64.lld's options (respellForLD64LLD).
+  // ld64 took them as the LTO backend's -mllvm options, which Zap's backend
+  // does not have.
+  if (auto *CSPGOGenerateArg = getLastCSProfileGenerateArg(Args)) {
+    SmallString<128> Path(CSPGOGenerateArg->getNumValues() == 0
+                              ? ""
+                              : CSPGOGenerateArg->getValue());
+    llvm::sys::path::append(Path, "default_%m.profraw");
+    CmdArgs.push_back("--cs-profile-generate");
+    CmdArgs.push_back(Args.MakeArgString(Twine("--cs-profile-path=") + Path));
+  } else if (auto *ProfileUseArg = getLastProfileUseArg(Args)) {
+    SmallString<128> Path(
+        ProfileUseArg->getNumValues() == 0 ? "" : ProfileUseArg->getValue());
+    if (Path.empty() || llvm::sys::fs::is_directory(Path))
+      llvm::sys::path::append(Path, "default.profdata");
+    CmdArgs.push_back(Args.MakeArgString(Twine("--cs-profile-path=") + Path));
   }
 }
 
@@ -515,6 +452,7 @@ static void respellForLD64LLD(const ArgList &Args, ArgStringList &CmdArgs) {
                          .Case("-twolevel_namespace", "--twolevel-namespace")
                          .Case("-ObjC", "--objc")
                          .Case("-why_load", "--why-load")
+                         .Case("-arch_errors_fatal", "--arch-errors-fatal")
                          .Case("-arch_multiple", "--arch-multiple")
                          .Case("-Z", "-nostdlib")
                          .Case("--cs-profile-generate",
@@ -588,8 +526,7 @@ void darwin::Linker::ConstructJob(Compilation &C, const JobAction &JA,
 
   // I'm not sure why this particular decomposition exists in gcc, but
   // we follow suite for ease of comparison.
-  AddLinkArgs(C, Args, CmdArgs, Inputs, Version, LinkerIsLLD,
-              /*UsePlatformVersion=*/false);
+  AddLinkArgs(C, Args, CmdArgs, Inputs, Version, LinkerIsLLD);
 
   // Propagate the -moutline flag to the linker in LTO.
   if (Arg *A =
@@ -608,19 +545,10 @@ void darwin::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     }
   }
 
-  // Set up stack usage file path.
-  if (Args.hasArg(options::OPT_fstack_usage)) {
-    SmallString<128> StackUsageFile(Output.getFilename());
-    llvm::sys::path::replace_extension(StackUsageFile, "su");
-    CmdArgs.push_back("-mllvm");
-    CmdArgs.push_back(
-        Args.MakeArgString("-stack-usage-file=" + StackUsageFile));
-  }
-
   // It seems that the 'e' option is completely ignored for dynamic executables
   // (the default), and with static executables, the last one wins, as expected.
-  Args.addAllArgs(CmdArgs, {options::OPT_d_Flag, options::OPT_s, options::OPT_t,
-                            options::OPT_Z_Flag, options::OPT_u_Group});
+  Args.addAllArgs(CmdArgs,
+                  {options::OPT_t, options::OPT_Z_Flag, options::OPT_u_Group});
 
   CmdArgs.push_back("-o");
   CmdArgs.push_back(Output.getFilename());
@@ -2861,46 +2789,6 @@ bool MachO::isPICDefaultForced() const {
 bool MachO::SupportsProfiling() const {
   // Profiling instrumentation is only supported on x86.
   return getTriple().isX86();
-}
-
-void Darwin::addMinVersionArgs(const ArgList &Args,
-                               ArgStringList &CmdArgs) const {
-  VersionTuple TargetVersion = getTripleTargetVersion();
-
-  if (isTargetIOSSimulator())
-    CmdArgs.push_back("-ios_simulator_version_min");
-  else if (isTargetIOSBased())
-    CmdArgs.push_back("-iphoneos_version_min");
-  else if (isTargetMacCatalyst())
-    CmdArgs.push_back("-maccatalyst_version_min");
-  else {
-    assert(isTargetMacOS() && "unexpected target");
-    CmdArgs.push_back("-macosx_version_min");
-  }
-
-  VersionTuple MinTgtVers = getEffectiveTriple().getMinimumSupportedOSVersion();
-  if (!MinTgtVers.empty() && MinTgtVers > TargetVersion)
-    TargetVersion = MinTgtVers;
-  CmdArgs.push_back(Args.MakeArgString(TargetVersion.getAsString()));
-  if (TargetVariantTriple) {
-    assert(isTargetMacOSBased() && "unexpected target");
-    VersionTuple VariantTargetVersion;
-    if (TargetVariantTriple->isMacOSX()) {
-      CmdArgs.push_back("-macosx_version_min");
-      TargetVariantTriple->getMacOSXVersion(VariantTargetVersion);
-    } else {
-      assert(TargetVariantTriple->isiOS() &&
-             TargetVariantTriple->isMacCatalystEnvironment() &&
-             "unexpected target variant triple");
-      CmdArgs.push_back("-maccatalyst_version_min");
-      VariantTargetVersion = TargetVariantTriple->getiOSVersion();
-    }
-    VersionTuple MinTgtVers =
-        TargetVariantTriple->getMinimumSupportedOSVersion();
-    if (MinTgtVers.getMajor() && MinTgtVers > VariantTargetVersion)
-      VariantTargetVersion = MinTgtVers;
-    CmdArgs.push_back(Args.MakeArgString(VariantTargetVersion.getAsString()));
-  }
 }
 
 static const char *getPlatformName(Darwin::DarwinPlatformKind Platform,
