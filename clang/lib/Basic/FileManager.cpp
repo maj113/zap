@@ -25,7 +25,6 @@
 #include "llvm/Support/IOSandbox.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
-#include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
 #include <climits>
@@ -64,23 +63,9 @@ static void normalizeCacheKey(StringRef &Path, SmallVectorImpl<char> &Storage) {
 // Common logic.
 //===----------------------------------------------------------------------===//
 
-FileManager::FileManager(const FileSystemOptions &FSO,
-                         IntrusiveRefCntPtr<llvm::vfs::FileSystem> FS)
-    : FS(std::move(FS)), FileSystemOpts(FSO), SeenDirEntries(64, Storage),
-      SeenFileEntries(64, Storage) {
-  // If the caller doesn't provide a virtual file system, just grab the real
-  // file system.
-  if (!this->FS)
-    this->FS = llvm::vfs::getRealFileSystem();
-#ifdef _WIN32
-  ListsFS = this->FS == llvm::vfs::getRealFileSystem();
-#endif
-}
-
-IntrusiveRefCntPtr<llvm::vfs::FileSystem>
-FileManager::getVirtualFileSystemPtr() const {
-  return FS;
-}
+FileManager::FileManager(const FileSystemOptions &FSO)
+    : FileSystemOpts(FSO), SeenDirEntries(64, Storage),
+      SeenFileEntries(64, Storage) {}
 
 FileManager::~FileManager() = default;
 
@@ -110,8 +95,10 @@ FileManager::getDirectoryFromFile(StringRef Filename, bool CacheFailure) {
   return getDirectoryRefImpl(DirName, CacheFailure);
 }
 
-DirectoryEntry *&FileManager::getRealDirEntry(const llvm::vfs::Status &Status) {
-  assert(Status.isDirectory() && "The directory should exist!");
+DirectoryEntry *&
+FileManager::getRealDirEntry(const llvm::sys::fs::file_status &Status) {
+  assert(llvm::sys::fs::is_directory(Status) &&
+         "The directory should exist!");
   // See if we have already opened a directory with the
   // same inode (this occurs on Unix-like systems when one dir is
   // symlinked to another, for example) or the same path (on
@@ -151,9 +138,8 @@ void FileManager::addAncestorsAsVirtualDirs(StringRef Path) {
     return;
 
   // Check to see if the directory exists.
-  llvm::vfs::Status Status;
-  auto statError =
-      getStatValue(DirName, Status, false, nullptr /*directory lookup*/);
+  llvm::sys::fs::file_status Status;
+  auto statError = getStatValue(DirName, Status, false);
   if (statError) {
     // There's no real directory at the given path.
     // Add the virtual directory to the cache.
@@ -217,10 +203,10 @@ FileManager::getDirectoryRefImpl(StringRef DirName, bool CacheFailure) {
   }
 
   // Check to see if the directory exists.
-  llvm::vfs::Status Status;
+  llvm::sys::fs::file_status Status;
   auto statError = getStatValue(InterndDirName, Status, false,
-                                nullptr /*directory lookup*/, /*IsText=*/true,
-                                /*UseListing=*/CacheFailure);
+                                /*F=*/nullptr, /*RealName=*/nullptr,
+                                /*IsText=*/true, /*UseListing=*/CacheFailure);
   if (statError) {
     // There's no real directory at the given path.
     if (CacheFailure)
@@ -282,10 +268,11 @@ llvm::ErrorOr<FileEntryRef> FileManager::getFileRefImpl(StringRef Filename,
   // FIXME: This will reduce the # syscalls.
 
   // Check to see if the file exists.
-  std::unique_ptr<llvm::vfs::File> F;
-  llvm::vfs::Status Status;
+  llvm::sys::fs::file_t F;
+  llvm::sys::fs::file_status Status;
+  SmallString<256> OpenedName;
   auto statError = getStatValue(InterndFileName, Status, true,
-                                openFile ? &F : nullptr, IsText,
+                                openFile ? &F : nullptr, &OpenedName, IsText,
                                 /*UseListing=*/CacheFailure);
   if (statError) {
     // There's no real file at the given path.
@@ -297,7 +284,7 @@ llvm::ErrorOr<FileEntryRef> FileManager::getFileRefImpl(StringRef Filename,
     return statError;
   }
 
-  assert((openFile || !F) && "undesired open file");
+  assert((openFile || !F.isValid()) && "undesired open file");
 
   // It exists.  See if we have already opened a file with the same inode.
   // This occurs when one dir is symlinked to another, for example.
@@ -310,6 +297,8 @@ llvm::ErrorOr<FileEntryRef> FileManager::getFileRefImpl(StringRef Filename,
 
   FileEntryRef ReturnedRef(*NamedFileEnt);
   if (ReusingEntry) { // Already have an entry with this inode, return it.
+    if (F.isValid())
+      llvm::sys::fs::closeFile(F);
     return ReturnedRef;
   }
 
@@ -318,14 +307,13 @@ llvm::ErrorOr<FileEntryRef> FileManager::getFileRefImpl(StringRef Filename,
   UFE->ModTime = llvm::sys::toTimeT(Status.getLastModificationTime());
   UFE->Dir = &DirInfo.getDirEntry();
   UFE->UniqueID = Status.getUniqueID();
-  UFE->IsNamedPipe = Status.getType() == llvm::sys::fs::file_type::fifo_file;
+  UFE->IsNamedPipe = Status.type() == llvm::sys::fs::file_type::fifo_file;
   UFE->IsDeviceFile =
-      Status.getType() == llvm::sys::fs::file_type::character_file;
-  UFE->File = std::move(F);
+      Status.type() == llvm::sys::fs::file_type::character_file;
+  UFE->File = F;
 
-  if (UFE->File) {
-    if (auto PathName = UFE->File->getName())
-      fillRealPathName(UFE, *PathName);
+  if (UFE->File.isValid()) {
+    fillRealPathName(UFE, OpenedName);
   } else if (!openFile) {
     // We should still fill the path even if we aren't opening the file.
     fillRealPathName(UFE, InterndFileName);
@@ -382,22 +370,15 @@ FileEntryRef FileManager::getVirtualFileRef(StringRef Filename, off_t Size,
          "The directory of a virtual file should already be in the cache.");
 
   // Check to see if the file exists. If so, drop the virtual file
-  llvm::vfs::Status Status;
+  llvm::sys::fs::file_status Status;
   const char *InterndFileName = NamedFileEnt.first().data();
-  if (!getStatValue(InterndFileName, Status, true, nullptr)) {
-    Status = llvm::vfs::Status(
-      Status.getName(), Status.getUniqueID(),
-      llvm::sys::toTimePoint(ModificationTime),
-      Status.getUser(), Status.getGroup(), Size,
-      Status.getType(), Status.getPermissions());
-
+  if (!getStatValue(InterndFileName, Status, true)) {
     auto &RealFE = UniqueRealFiles[Status.getUniqueID()];
     if (RealFE) {
       // If we had already opened this file, close it now so we don't
       // leak the descriptor. We're not going to use the file
       // descriptor anyway, since this is a virtual file.
-      if (RealFE->File)
-        RealFE->closeFile();
+      RealFE->closeFile();
       // If we already have an entry with this inode, return it.
       //
       // FIXME: Surely this should add a reference by the new name, and return
@@ -408,9 +389,11 @@ FileEntryRef FileManager::getVirtualFileRef(StringRef Filename, off_t Size,
     // File exists, but no entry - create it.
     RealFE = &makeFileEntry();
     RealFE->UniqueID = Status.getUniqueID();
-    RealFE->IsNamedPipe =
-        Status.getType() == llvm::sys::fs::file_type::fifo_file;
-    fillRealPathName(RealFE, Status.getName());
+    RealFE->IsNamedPipe = Status.type() == llvm::sys::fs::file_type::fifo_file;
+    // The name stat looked at: relative to the working directory.
+    SmallString<128> StatName(InterndFileName);
+    FixupRelativePath(StatName);
+    fillRealPathName(RealFE, StatName);
 
     UFE = RealFE;
   } else {
@@ -423,14 +406,14 @@ FileEntryRef FileManager::getVirtualFileRef(StringRef Filename, off_t Size,
   UFE->Size    = Size;
   UFE->ModTime = ModificationTime;
   UFE->Dir     = &DirInfo->getDirEntry();
-  UFE->File.reset();
+  UFE->closeFile();
   return FileEntryRef(NamedFileEnt);
 }
 
 OptionalFileEntryRef FileManager::getBypassFile(FileEntryRef VF) {
   // Stat of the file and return nullptr if it doesn't exist.
-  llvm::vfs::Status Status;
-  if (getStatValue(VF.getName(), Status, /*isFile=*/true, /*F=*/nullptr))
+  llvm::sys::fs::file_status Status;
+  if (getStatValue(VF.getName(), Status, /*isFile=*/true))
     return std::nullopt;
 
   // If we've already bypassed just use the existing one.
@@ -469,7 +452,7 @@ bool FileManager::makeAbsolutePath(SmallVectorImpl<char> &Path,
   bool Changed = FixupRelativePath(Path);
 
   if (!llvm::sys::path::is_absolute(StringRef(Path.data(), Path.size()))) {
-    FS->makeAbsolute(Path);
+    llvm::sys::fs::make_absolute(Path);
     Changed = true;
   }
 
@@ -481,7 +464,7 @@ bool FileManager::makeAbsolutePath(SmallVectorImpl<char> &Path,
 
 void FileManager::fillRealPathName(FileEntry *UFE, llvm::StringRef FileName) {
   llvm::SmallString<128> AbsPath(FileName);
-  // This is not the same as `VFS::getRealPath()`, which resolves symlinks
+  // This is not the same as `sys::fs::real_path()`, which resolves symlinks
   // but can be very expensive on real file systems.
   // FIXME: the semantic of RealPathName is unclear, and the name might be
   // misleading. We need to clean up the interface here.
@@ -507,9 +490,9 @@ FileManager::getBufferForFile(FileEntryRef FE, bool isVolatile,
 
   StringRef Filename = FE.getName();
   // If the file is already open, use the open file descriptor.
-  if (Entry->File) {
-    auto Result = Entry->File->getBuffer(Filename, FileSize,
-                                         RequiresNullTerminator, isVolatile);
+  if (Entry->File.isValid()) {
+    auto Result = llvm::MemoryBuffer::getOpenFile(
+        Entry->File, Filename, FileSize, RequiresNullTerminator, isVolatile);
     Entry->closeFile();
     return Result;
   }
@@ -523,14 +506,22 @@ llvm::ErrorOr<std::unique_ptr<llvm::MemoryBuffer>>
 FileManager::getBufferForFileImpl(StringRef Filename, int64_t FileSize,
                                   bool isVolatile, bool RequiresNullTerminator,
                                   bool IsText) const {
-  if (FileSystemOpts.WorkingDir.empty())
-    return FS->getBufferForFile(Filename, FileSize, RequiresNullTerminator,
-                                isVolatile, IsText);
-
-  SmallString<128> FilePath(Filename);
-  FixupRelativePath(FilePath);
-  return FS->getBufferForFile(FilePath, FileSize, RequiresNullTerminator,
-                              isVolatile, IsText);
+  SmallString<128> FilePath;
+  if (!FileSystemOpts.WorkingDir.empty()) {
+    FilePath = Filename;
+    FixupRelativePath(FilePath);
+  }
+  StringRef Path = FilePath.empty() ? Filename : StringRef(FilePath);
+  llvm::Expected<llvm::sys::fs::file_t> FD =
+      llvm::sys::fs::openNativeFileForRead(
+          Path, IsText ? llvm::sys::fs::OF_Text : llvm::sys::fs::OF_None);
+  if (!FD)
+    return llvm::errorToErrorCode(FD.takeError());
+  auto Result = llvm::MemoryBuffer::getOpenFile(*FD, Path, FileSize,
+                                                RequiresNullTerminator,
+                                                isVolatile);
+  llvm::sys::fs::closeFile(*FD);
+  return Result;
 }
 
 #ifdef _WIN32
@@ -606,9 +597,10 @@ void FileManager::noteMissingPath(StringRef Path) {
 #endif
 
 std::error_code FileManager::getStatValue(StringRef Path,
-                                          llvm::vfs::Status &Status,
+                                          llvm::sys::fs::file_status &Status,
                                           bool isFile,
-                                          std::unique_ptr<llvm::vfs::File> *F,
+                                          llvm::sys::fs::file_t *F,
+                                          SmallVectorImpl<char> *RealName,
                                           bool IsText, bool UseListing) {
   SmallString<128> FilePath;
 
@@ -623,13 +615,12 @@ std::error_code FileManager::getStatValue(StringRef Path,
   bool isForDir = !isFile;
   std::error_code RetCode;
 
-  // A listed status stands for status() and fstat(), and the listed real
-  // path for the one opening the file finds: the listing reads the real file
-  // system, not an overlay on it.
+  // A listed status stands for stat() and fstat(), and the listed real path
+  // for the one opening the file finds.
   const llvm::sys::fs::file_status *Listed = nullptr;
-  SmallString<256> RealName;
+  SmallString<256> ListedName;
 #ifdef _WIN32
-  if (UseListing && ListsFS) {
+  if (UseListing) {
     StringRef RealDir;
     const ListedEntry *Entry;
     if (lookUpListing(Path, RealDir, Entry)) {
@@ -637,33 +628,20 @@ std::error_code FileManager::getStatValue(StringRef Path,
         return std::make_error_code(std::errc::no_such_file_or_directory);
       Listed = Entry->Status;
       if (!RealDir.empty()) {
-        RealName = RealDir;
-        llvm::sys::path::append(RealName, Entry->Name);
+        ListedName = RealDir;
+        llvm::sys::path::append(ListedName, Entry->Name);
       }
     }
   }
 #endif
 
   if (Listed && (isForDir || !F)) {
-    Status = llvm::vfs::Status::copyWithNewName(*Listed, Path);
+    Status = *Listed;
   } else if (isForDir || !F) {
     // If this is a directory or a file descriptor is not needed, just go to the
     // file system.
-    llvm::ErrorOr<llvm::vfs::Status> StatusOrErr = FS->status(Path);
-    if (!StatusOrErr) {
-      RetCode = StatusOrErr.getError();
-    } else {
-      Status = *StatusOrErr;
-    }
-  } else if (Listed && !RealName.empty() &&
-             Listed->type() == llvm::sys::fs::file_type::regular_file) {
-    // A listed file: open it, and nothing more.
-    Status = llvm::vfs::Status::copyWithNewName(*Listed, Path);
-    auto OwnedFile = llvm::vfs::openRealFileForRead(RealName, Status, IsText);
-    if (OwnedFile)
-      *F = std::move(*OwnedFile);
-    else
-      RetCode = OwnedFile.getError();
+    ++NumStatCalls;
+    RetCode = llvm::sys::fs::status(Path, Status);
   } else {
     // We can always just use 'stat' here, but (for files) the client is asking
     // whether the file exists because it wants to turn around and *open* it.
@@ -671,38 +649,39 @@ std::error_code FileManager::getStatValue(StringRef Path,
     // "stat+open".
     //
     // Because of this, check to see if the file exists with 'open'.  If the
-    // open succeeds, use fstat to get the stat info.
-    auto OwnedFile =
-        IsText ? FS->openFileForRead(Path) : FS->openFileForReadBinary(Path);
-
-    if (!OwnedFile) {
+    // open succeeds, use fstat to get the stat info. A listed regular file
+    // needs neither its real path nor the fstat.
+    ++NumOpenCalls;
+    bool ListedFile = Listed && !ListedName.empty() &&
+                      Listed->type() == llvm::sys::fs::file_type::regular_file;
+    RealName->clear();
+    llvm::Expected<llvm::sys::fs::file_t> FD =
+        llvm::sys::fs::openNativeFileForRead(
+            Path, IsText ? llvm::sys::fs::OF_Text : llvm::sys::fs::OF_None,
+            ListedFile ? nullptr : RealName);
+    if (!FD) {
       // If the open fails, our "stat" fails.
-      RetCode = OwnedFile.getError();
+      RetCode = llvm::errorToErrorCode(FD.takeError());
+    } else if (Listed) {
+      Status = *Listed;
+      *F = *FD;
+    } else if ((RetCode = llvm::sys::fs::status(*FD, Status))) {
+      // fstat rarely fails.  If it does, claim the initial open didn't
+      // succeed.
+      llvm::sys::fs::closeFile(*FD);
     } else {
-      // Otherwise, the open succeeded.  Do an fstat to get the information
-      // about the file.  We'll end up returning the open file descriptor to the
-      // client to do what they please with it.
-      llvm::ErrorOr<llvm::vfs::Status> StatusOrErr =
-          Listed ? llvm::ErrorOr<llvm::vfs::Status>(
-                       llvm::vfs::Status::copyWithNewName(*Listed, Path))
-                 : (*OwnedFile)->status();
-      if (StatusOrErr) {
-        Status = *StatusOrErr;
-        *F = std::move(*OwnedFile);
-      } else {
-        // fstat rarely fails.  If it does, claim the initial open didn't
-        // succeed.
-        *F = nullptr;
-        RetCode = StatusOrErr.getError();
-      }
+      *F = *FD;
     }
+    if (ListedFile)
+      RealName->assign(ListedName.begin(), ListedName.end());
+    else if (RealName->empty())
+      RealName->assign(Path.begin(), Path.end());
   }
 
   // If the path doesn't exist, return failure.
   if (RetCode) {
 #ifdef _WIN32
-    if (UseListing && ListsFS &&
-        RetCode == std::errc::no_such_file_or_directory)
+    if (UseListing && RetCode == std::errc::no_such_file_or_directory)
       noteMissingPath(Path);
 #endif
     return RetCode;
@@ -710,13 +689,13 @@ std::error_code FileManager::getStatValue(StringRef Path,
 
   // If the path exists, make sure that its "directoryness" matches the clients
   // demands.
-  if (Status.isDirectory() != isForDir) {
+  bool IsDir = llvm::sys::fs::is_directory(Status);
+  if (IsDir != isForDir) {
     // If not, close the file if opened.
-    if (F)
-      *F = nullptr;
-    return std::make_error_code(Status.isDirectory()
-                                    ? std::errc::is_a_directory
-                                    : std::errc::not_a_directory);
+    if (F && F->isValid())
+      llvm::sys::fs::closeFile(*F);
+    return std::make_error_code(IsDir ? std::errc::is_a_directory
+                                      : std::errc::not_a_directory);
   }
 
   return std::error_code();
@@ -740,12 +719,13 @@ StringRef FileManager::getCanonicalName(StringRef &Cache, StringRef Name) {
 
   SmallString<256> AbsPathBuf;
   SmallString<256> RealPathBuf;
-  if (!FS->getRealPath(Name, RealPathBuf)) {
+  ++NumRealPathCalls;
+  if (!llvm::sys::fs::real_path(Name, RealPathBuf)) {
     if (is_style_windows(llvm::sys::path::Style::native)) {
       // For Windows paths, only use the real path if it doesn't resolve
       // a substitute drive, as those are used to avoid MAX_PATH issues.
       AbsPathBuf = Name;
-      if (!FS->makeAbsolute(AbsPathBuf)) {
+      if (!llvm::sys::fs::make_absolute(AbsPathBuf)) {
         if (llvm::sys::path::root_name(RealPathBuf) ==
             llvm::sys::path::root_name(AbsPathBuf)) {
           CanonicalName = Storage.copy(RealPathBuf);
@@ -777,14 +757,10 @@ void FileManager::PrintStats() const {
   llvm::errs() << NumFileLookups << " file lookups, "
                << NumFileCacheMisses << " file cache misses.\n";
 
-  // -print-stats wraps the file system in a TracingFileSystem.
-  if (auto *T = dyn_cast<llvm::vfs::TracingFileSystem>(&getVirtualFileSystem()))
-    llvm::errs() << "\n*** Virtual File System Stats:\n"
-                 << T->NumStatusCalls << " status() calls\n"
-                 << T->NumOpenFileForReadCalls << " openFileForRead() calls\n"
-                 << T->NumDirBeginCalls << " dir_begin() calls\n"
-                 << T->NumGetRealPathCalls << " getRealPath() calls\n"
-                 << T->NumExistsCalls << " exists() calls\n";
+  llvm::errs() << "\n*** File System Stats:\n"
+               << NumStatCalls << " status() calls\n"
+               << NumOpenCalls << " openFileForRead() calls\n"
+               << NumRealPathCalls << " getRealPath() calls\n";
 
   //llvm::errs() << PagesMapped << BytesOfPagesMapped << FSLookups;
 }

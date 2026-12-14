@@ -308,7 +308,7 @@ public:
 
   bool hasVirtualFileSystem() const { return VFS != nullptr; }
 
-  /// Use \p BaseFS (not null), counting its calls under -print-stats.
+  /// Use \p BaseFS (not null).
   void createVirtualFileSystem(IntrusiveRefCntPtr<llvm::vfs::FileSystem>
                                    BaseFS = llvm::vfs::getRealFileSystem());
 

@@ -15,6 +15,7 @@
 #include "clang/Basic/FileManager.h"
 #include "clang/Basic/SourceManager.h"
 #include "llvm/Support/SpecialCaseList.h"
+#include "llvm/Support/VirtualFileSystem.h"
 
 #include <optional>
 
@@ -64,7 +65,7 @@ ProfileSpecialCaseList::createOrDie(const std::vector<std::string> &Paths,
 
 ProfileList::ProfileList(ArrayRef<std::string> Paths, SourceManager &SM)
     : SCL(ProfileSpecialCaseList::createOrDie(
-          Paths, SM.getFileManager().getVirtualFileSystem())),
+          Paths, *llvm::vfs::getRealFileSystem())),
       Empty(SCL->isEmpty()), SM(SM) {}
 
 ProfileList::~ProfileList() = default;

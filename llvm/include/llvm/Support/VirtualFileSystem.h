@@ -272,53 +272,6 @@ LLVM_ABI IntrusiveRefCntPtr<FileSystem> getRealFileSystem();
 LLVM_ABI ErrorOr<std::unique_ptr<File>>
 openRealFileForRead(StringRef RealName, const Status &Known, bool IsText);
 
-/// File system that counts the calls to the underlying file system that
-/// -print-stats reports, passing them all through.
-class LLVM_ABI TracingFileSystem
-    : public RTTIExtends<TracingFileSystem, FileSystem> {
-  IntrusiveRefCntPtr<FileSystem> FS;
-
-public:
-  static const char ID;
-
-  std::size_t NumStatusCalls = 0;
-  std::size_t NumOpenFileForReadCalls = 0;
-  std::size_t NumDirBeginCalls = 0;
-  std::size_t NumGetRealPathCalls = 0;
-  std::size_t NumExistsCalls = 0;
-
-  explicit TracingFileSystem(IntrusiveRefCntPtr<FileSystem> FS)
-      : FS(std::move(FS)) {}
-
-  ErrorOr<Status> status(const Twine &Path) override {
-    ++NumStatusCalls;
-    return FS->status(Path);
-  }
-  ErrorOr<std::unique_ptr<File>> openFileForRead(const Twine &Path) override {
-    ++NumOpenFileForReadCalls;
-    return FS->openFileForRead(Path);
-  }
-  directory_iterator dir_begin(const Twine &Dir, std::error_code &EC) override {
-    ++NumDirBeginCalls;
-    return FS->dir_begin(Dir, EC);
-  }
-  std::error_code getRealPath(const Twine &Path,
-                              SmallVectorImpl<char> &Output) override {
-    ++NumGetRealPathCalls;
-    return FS->getRealPath(Path, Output);
-  }
-  bool exists(const Twine &Path) override {
-    ++NumExistsCalls;
-    return FS->exists(Path);
-  }
-  ErrorOr<std::string> getCurrentWorkingDirectory() const override {
-    return FS->getCurrentWorkingDirectory();
-  }
-  std::error_code setCurrentWorkingDirectory(const Twine &Path) override {
-    return FS->setCurrentWorkingDirectory(Path);
-  }
-};
-
 } // namespace vfs
 } // namespace llvm
 
