@@ -1281,7 +1281,7 @@ MachineBasicBlock::SplitCriticalEdge(MachineBasicBlock *Succ,
       return isLiveOut;
     };
 
-    if (std::vector<SparseBitVector<>> *LiveOutSets = Analyses.LiveOutSets) {
+    if (SmallVectorImpl<SparseBitVector<>> *LiveOutSets = Analyses.LiveOutSets) {
       LiveOutSets->resize(MF->getNumBlockIDs());
       const SparseBitVector<> &LiveOut = (*LiveOutSets)[getNumber()];
       SparseBitVector<> &NewLiveOut = (*LiveOutSets)[NMBB->getNumber()];
