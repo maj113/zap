@@ -32,6 +32,7 @@
 #include "llvm/IR/InlineAsm.h"
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/MDBuilder.h"
+#include "llvm/Support/DeferredObject.h"
 #include "llvm/Support/SaveAndRestore.h"
 #include <optional>
 
@@ -874,7 +875,7 @@ void CodeGenFunction::EmitDoStmt(const DoStmt &S,
 
 void CodeGenFunction::EmitForStmt(const ForStmt &S,
                                   ArrayRef<const Attr *> ForAttrs) {
-  std::optional<LexicalScope> ForScope;
+  llvm::DeferredObject<LexicalScope> ForScope;
   JumpDest LoopExit;
   if (getLangOpts().C99 || getLangOpts().CPlusPlus) {
     LoopExit = getJumpDestInCurrentScope("for.end");
@@ -1224,7 +1225,7 @@ void CodeGenFunction::EmitReturnStmt(const ReturnStmt &S) {
 
   // If we're in a swiftasynccall function, and the return expression is a
   // call to a swiftasynccall function, mark the call as the musttail call.
-  std::optional<llvm::SaveAndRestore<const CallExpr *>> SaveMustTail;
+  llvm::DeferredObject<llvm::SaveAndRestore<const CallExpr *>> SaveMustTail;
   if (RV && CurFnInfo &&
       CurFnInfo->getASTCallingConvention() == CallingConv::CC_SwiftAsync) {
     if (auto CE = dyn_cast<CallExpr>(RV)) {
