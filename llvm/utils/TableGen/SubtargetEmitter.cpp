@@ -146,7 +146,6 @@ class SubtargetEmitter : TargetFeaturesEmitter {
                                  bool OnlyExpandMCInstPredicates = false);
   void emitVariantSchedClassTargets(raw_ostream &OS);
   void emitGenMCSubtargetInfo(raw_ostream &OS);
-  void emitMcInstrAnalysisPredicateFunctions(raw_ostream &OS);
 
   void emitSchedModel(raw_ostream &OS);
   void emitGetMacroFusions(const std::string &ClassName, raw_ostream &OS);
@@ -2010,14 +2009,6 @@ void SubtargetEmitter::emitSchedModelHelpers(const std::string &ClassName,
      << "::clone() const {\n"
      << "  return " << Target << "_MC::cloneSubtargetInfo(*this);\n"
      << "} // " << ClassName << "::clone\n\n";
-
-  STIPredicateExpander PE(Target, /*Indent=*/0);
-  PE.setClassPrefix(ClassName);
-  PE.setExpandDefinition(true);
-  PE.setByRef(false);
-
-  for (const STIPredicateFunction &Fn : SchedModels.getSTIPredicates())
-    PE.expandSTIPredicate(OS, Fn);
 }
 
 void SubtargetEmitter::emitHwModeCheck(const std::string &ClassName,
@@ -2244,25 +2235,6 @@ void SubtargetEmitter::emitGenMCSubtargetInfo(raw_ostream &OS) {
   }
 }
 
-void SubtargetEmitter::emitMcInstrAnalysisPredicateFunctions(raw_ostream &OS) {
-  STIPredicateExpander PE(Target, /*Indent=*/0);
-
-  {
-    IfDefEmitter IfDefDecls(OS, "GET_STIPREDICATE_DECLS_FOR_MC_ANALYSIS");
-    PE.setExpandForMC(true);
-    PE.setByRef(true);
-    for (const STIPredicateFunction &Fn : SchedModels.getSTIPredicates())
-      PE.expandSTIPredicate(OS, Fn);
-  }
-
-  IfDefEmitter IfDefDefs(OS, "GET_STIPREDICATE_DEFS_FOR_MC_ANALYSIS");
-  std::string ClassPrefix = Target + "MCInstrAnalysis";
-  PE.setExpandDefinition(true);
-  PE.setClassPrefix(ClassPrefix);
-  for (const STIPredicateFunction &Fn : SchedModels.getSTIPredicates())
-    PE.expandSTIPredicate(OS, Fn);
-}
-
 FeatureMapTy SubtargetEmitter::emitEnums(raw_ostream &OS) {
   IfDefEmitter IfDef(OS, "GET_SUBTARGETINFO_ENUM");
   NamespaceEmitter NS(OS, "llvm");
@@ -2389,11 +2361,6 @@ void SubtargetEmitter::emitHeader(raw_ostream &OS) {
   OS << "  const FeatureBitset &getInlineIgnoreFeatures() const override;\n";
   OS << "  const FeatureBitset &getInlineInverseFeatures() const override;\n";
   OS << "  const FeatureBitset &getInlineMustMatchFeatures() const override;\n";
-
-  STIPredicateExpander PE(Target);
-  PE.setByRef(false);
-  for (const STIPredicateFunction &Fn : SchedModels.getSTIPredicates())
-    PE.expandSTIPredicate(OS, Fn);
   OS << "};\n";
 }
 
@@ -2476,7 +2443,6 @@ void SubtargetEmitter::run(raw_ostream &OS) {
   emitTargetDesc(OS);
   emitHeader(OS);
   emitCtor(OS, DescInfo);
-  emitMcInstrAnalysisPredicateFunctions(OS);
 }
 
 static TableGen::Emitter::MultiFileOptClass<SubtargetEmitter>

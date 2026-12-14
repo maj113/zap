@@ -94,36 +94,6 @@ public:
   void expandStatement(raw_ostream &OS, const Record *Rec);
 };
 
-// Forward declarations.
-class STIPredicateFunction;
-class OpcodeGroup;
-
-class STIPredicateExpander : public PredicateExpander {
-  StringRef ClassPrefix;
-  bool ExpandDefinition;
-
-  STIPredicateExpander(const PredicateExpander &) = delete;
-  STIPredicateExpander &operator=(const PredicateExpander &) = delete;
-
-  void expandHeader(raw_ostream &OS, const STIPredicateFunction &Fn);
-  void expandPrologue(raw_ostream &OS, const STIPredicateFunction &Fn);
-  void expandOpcodeGroup(raw_ostream &OS, const OpcodeGroup &Group,
-                         bool ShouldUpdateOpcodeMask);
-  void expandBody(raw_ostream &OS, const STIPredicateFunction &Fn);
-  void expandEpilogue(raw_ostream &OS, const STIPredicateFunction &Fn);
-
-public:
-  explicit STIPredicateExpander(StringRef Target, unsigned Indent = 1)
-      : PredicateExpander(Target, Indent), ExpandDefinition(false) {}
-
-  bool shouldExpandDefinition() const { return ExpandDefinition; }
-  StringRef getClassPrefix() const { return ClassPrefix; }
-  void setClassPrefix(StringRef S) { ClassPrefix = S; }
-  void setExpandDefinition(bool Value) { ExpandDefinition = Value; }
-
-  void expandSTIPredicate(raw_ostream &OS, const STIPredicateFunction &Fn);
-};
-
 } // namespace llvm
 
 #endif // LLVM_UTILS_TABLEGEN_COMMON_PREDICATEEXPANDER_H
