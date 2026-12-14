@@ -10,8 +10,14 @@
 #define LLVM_CLANG_BASIC_DIAGNOSTICOPTIONS_H
 
 #include "clang/Basic/LLVM.h"
+#include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/StringRef.h"
 #include <string>
 #include <vector>
+
+namespace llvm {
+class Arena;
+}
 
 namespace llvm {
 namespace opt {
@@ -45,7 +51,8 @@ enum OverloadsShown : unsigned {
 /// Options for controlling the compiler diagnostics engine.
 class DiagnosticOptions {
   friend bool ParseDiagnosticArgs(DiagnosticOptions &, llvm::opt::ArgList &,
-                                  clang::DiagnosticsEngine *, bool);
+                                  llvm::Arena &, clang::DiagnosticsEngine *,
+                                  bool);
 
   friend class CompilerInvocation;
   friend class CompilerInvocationBase;
@@ -81,21 +88,20 @@ public:
   /// Path for the file that defines diagnostic suppression mappings.
   std::string DiagnosticSuppressionMappingsFile;
 
+  // The lists below are views into their owner's string arena (an
+  // invocation's, for one job).
+
   /// The list of -W... options used to alter the diagnostic mappings, with the
   /// prefixes removed.
-  std::vector<std::string> Warnings;
+  SmallVector<StringRef, 0> Warnings;
 
   /// The list of prefixes from -Wundef-prefix=... used to generate warnings
   /// for undefined macros.
-  std::vector<std::string> UndefPrefixes;
+  SmallVector<StringRef, 0> UndefPrefixes;
 
   /// The list of -R... options used to alter the diagnostic mappings, with the
   /// prefixes removed.
-  std::vector<std::string> Remarks;
-
-  /// The list of -Wsystem-headers-in-module=... options used to override
-  /// whether -Wsystem-headers is enabled on a per-module basis.
-  std::vector<std::string> SystemHeaderWarningsModules;
+  SmallVector<StringRef, 0> Remarks;
 
 public:
   // Define accessors/mutators for diagnostic options of enumeration type.

@@ -673,8 +673,9 @@ int clang_main(int Argc, char **Argv, const llvm::ToolContext &ToolContext) {
                            .Case("-fintegrated-cc1", false)
                            .Default(UseNewCC1Process);
 
+  llvm::Arena DiagStrings(size_t(1) << 24);
   DiagnosticOptions DiagOpts;
-  PopulateDiagOpts(DiagOpts, Args);
+  PopulateDiagOpts(DiagOpts, DiagStrings, Args);
   // Driver's diagnostics don't use suppression mappings, so don't bother
   // parsing them. CC1 still receives full args, so this doesn't impact other
   // actions.

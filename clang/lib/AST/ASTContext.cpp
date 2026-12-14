@@ -11591,9 +11591,10 @@ void ASTContext::getFunctionFeatureMap(llvm::StringMap<bool> &FeatureMap,
   if (FD)
     getFunctionFeatureMap(FeatureMap, GlobalDecl().getWithDecl(FD));
   else
-    Target->initFeatureMap(FeatureMap, getDiagnostics(),
-                           Target->getTargetOpts().CPU,
-                           Target->getTargetOpts().Features);
+    Target->initFeatureMap(
+        FeatureMap, getDiagnostics(), Target->getTargetOpts().CPU,
+        SmallVector<StringRef, 0>(Target->getTargetOpts().Features.begin(),
+                                  Target->getTargetOpts().Features.end()));
 }
 
 // Fills in the supplied string map with the set of target features for the
@@ -11622,42 +11623,48 @@ void ASTContext::getFunctionFeatureMap(llvm::StringMap<bool> &FeatureMap,
     // the passed in features (FeaturesAsWritten) along with the new ones from
     // the attribute.
     Target->initFeatureMap(FeatureMap, getDiagnostics(), TargetCPU,
-                           ParsedAttr.Features);
+                           SmallVector<StringRef, 0>(ParsedAttr.Features.begin(),
+                                                     ParsedAttr.Features.end()));
   } else if (const auto *SD = FD->getAttr<CPUSpecificAttr>()) {
     llvm::SmallVector<StringRef, 32> FeaturesTmp;
     Target->getCPUSpecificCPUDispatchFeatures(
         SD->getCPUName(GD.getMultiVersionIndex())->getName(), FeaturesTmp);
-    std::vector<std::string> Features(FeaturesTmp.begin(), FeaturesTmp.end());
-    Features.insert(Features.begin(),
-                    Target->getTargetOpts().FeaturesAsWritten.begin(),
-                    Target->getTargetOpts().FeaturesAsWritten.end());
+    SmallVector<StringRef, 0> Features(
+        Target->getTargetOpts().FeaturesAsWritten.begin(),
+        Target->getTargetOpts().FeaturesAsWritten.end());
+    Features.append(FeaturesTmp.begin(), FeaturesTmp.end());
     Target->initFeatureMap(FeatureMap, getDiagnostics(), TargetCPU, Features);
   } else if (const auto *TC = FD->getAttr<TargetClonesAttr>()) {
     if (Target->getTriple().isAArch64()) {
       llvm::SmallVector<StringRef, 8> Feats;
       TC->getFeatures(Feats, GD.getMultiVersionIndex());
-      std::vector<std::string> Features = getFMVBackendFeaturesFor(Feats);
-      Features.insert(Features.begin(),
-                      Target->getTargetOpts().FeaturesAsWritten.begin(),
-                      Target->getTargetOpts().FeaturesAsWritten.end());
+      std::vector<std::string> FMVFeatures = getFMVBackendFeaturesFor(Feats);
+      SmallVector<StringRef, 0> Features(
+          Target->getTargetOpts().FeaturesAsWritten.begin(),
+          Target->getTargetOpts().FeaturesAsWritten.end());
+      Features.append(FMVFeatures.begin(), FMVFeatures.end());
       Target->initFeatureMap(FeatureMap, getDiagnostics(), TargetCPU, Features);
     } else {
-      std::vector<std::string> Features;
+      std::string Feature;
       StringRef VersionStr = TC->getFeatureStr(GD.getMultiVersionIndex());
       if (VersionStr.starts_with("arch="))
         TargetCPU = VersionStr.drop_front(sizeof("arch=") - 1);
       else if (VersionStr != "default")
-        Features.push_back((StringRef{"+"} + VersionStr).str());
-      Target->initFeatureMap(FeatureMap, getDiagnostics(), TargetCPU, Features);
+        Feature = (StringRef{"+"} + VersionStr).str();
+      StringRef FeatureRef = Feature;
+      Target->initFeatureMap(FeatureMap, getDiagnostics(), TargetCPU,
+                             Feature.empty() ? ArrayRef<StringRef>()
+                                             : ArrayRef<StringRef>(FeatureRef));
     }
   } else if (const auto *TV = FD->getAttr<TargetVersionAttr>()) {
     assert(Target->getTriple().isAArch64());
     llvm::SmallVector<StringRef, 8> Feats;
     TV->getFeatures(Feats);
-    std::vector<std::string> Features = getFMVBackendFeaturesFor(Feats);
-    Features.insert(Features.begin(),
-                    Target->getTargetOpts().FeaturesAsWritten.begin(),
-                    Target->getTargetOpts().FeaturesAsWritten.end());
+    std::vector<std::string> FMVFeatures = getFMVBackendFeaturesFor(Feats);
+    SmallVector<StringRef, 0> Features(
+        Target->getTargetOpts().FeaturesAsWritten.begin(),
+        Target->getTargetOpts().FeaturesAsWritten.end());
+    Features.append(FMVFeatures.begin(), FMVFeatures.end());
     Target->initFeatureMap(FeatureMap, getDiagnostics(), TargetCPU, Features);
   } else {
     FeatureMap = Target->getTargetOpts().FeatureMap;

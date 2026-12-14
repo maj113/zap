@@ -506,8 +506,8 @@ void CompilerInstance::printDiagnosticStats() {
 
 void CompilerInstance::parseLLVMArgs() {
   SmallVector<const char *, 16> Args;
-  for (const std::string &Arg : getFrontendOpts().LLVMArgs)
-    Args.push_back(Arg.c_str());
+  for (StringRef Arg : getFrontendOpts().LLVMArgs)
+    Args.push_back(Arg.data()); // Null-terminated (Arena::copy).
   if (llvm::Error E = llvm::parseBackendOptions(Args)) {
     llvm::errs() << "clang (LLVM option parsing): "
                  << llvm::toString(std::move(E)) << '\n';

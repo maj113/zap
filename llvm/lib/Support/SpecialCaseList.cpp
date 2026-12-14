@@ -327,10 +327,10 @@ public:
   SectionEntries Entries;
 };
 
-bool SpecialCaseList::createInternal(const std::vector<std::string> &Paths,
+bool SpecialCaseList::createInternal(ArrayRef<StringRef> Paths,
                                      std::string &Error) {
   for (size_t i = 0; i < Paths.size(); ++i) {
-    const auto &Path = Paths[i];
+    StringRef Path = Paths[i];
     ErrorOr<std::unique_ptr<MemoryBuffer>> FileOrErr =
         MemoryBuffer::getFile(Path);
     if (std::error_code EC = FileOrErr.getError()) {

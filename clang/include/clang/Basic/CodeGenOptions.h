@@ -292,11 +292,14 @@ public:
   /// function instead of to trap instructions.
   std::string TrapFuncName;
 
+  // The string lists below are views into the owner's string arena (an
+  // invocation's, for one job).
+
   /// A list of dependent libraries.
-  std::vector<std::string> DependentLibraries;
+  SmallVector<StringRef, 0> DependentLibraries;
 
   /// A list of linker options to embed in the object file.
-  std::vector<std::string> LinkerOptions;
+  SmallVector<StringRef, 0> LinkerOptions;
 
   /// Name of the profile file to use as output for -fprofile-instr-generate,
   /// -fprofile-generate, and -fcs-profile-generate.
@@ -376,9 +379,9 @@ public:
   std::vector<uint8_t> CmdArgs;
 
   /// A list of all -fno-builtin-* function names (e.g., memset).
-  std::vector<std::string> NoBuiltinFuncs;
+  SmallVector<StringRef, 0> NoBuiltinFuncs;
 
-  std::vector<std::string> Reciprocals;
+  SmallVector<StringRef, 0> Reciprocals;
 
   /// Configuration for pointer-signing.
   PointerAuthOptions PointerAuth;
@@ -388,7 +391,7 @@ public:
   /// registers.
   std::string PreferVectorWidth;
 
-  std::vector<std::string> DefaultFunctionAttrs;
+  SmallVector<StringRef, 0> DefaultFunctionAttrs;
 
   /// The guard style used for stack protector to get a initial value, this
   /// value usually be gotten from TLS or get from __stack_chk_guard, or some
@@ -412,7 +415,7 @@ public:
   /// Executable and command-line used to create a given CompilerInvocation.
   /// Most of the time this will be the full -cc1 command.
   const char *Argv0 = nullptr;
-  std::vector<std::string> CommandLineArgs;
+  SmallVector<StringRef, 0> CommandLineArgs;
 
   /// The maximum percentage profiling weights can deviate from the expected
   /// values in order to be included in misexpect diagnostics.
@@ -422,7 +425,7 @@ public:
   std::string AsSecureLogFile;
 
   /// A list of functions that are replacable by the loader.
-  std::vector<std::string> LoaderReplaceableFunctionNames;
+  SmallVector<StringRef, 0> LoaderReplaceableFunctionNames;
 
 public:
   // Define accessors/mutators for code generation options of enumeration type.
@@ -434,9 +437,7 @@ public:
 
   CodeGenOptions();
 
-  const std::vector<std::string> &getNoBuiltinFuncs() const {
-    return NoBuiltinFuncs;
-  }
+  ArrayRef<StringRef> getNoBuiltinFuncs() const { return NoBuiltinFuncs; }
 
   bool hasSjLjExceptions() const {
     return getExceptionHandling() == ExceptionHandlingKind::SjLj;

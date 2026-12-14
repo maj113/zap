@@ -90,6 +90,7 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/Bitstream/BitstreamReader.h"
+#include "llvm/Support/Arena.h"
 #include "llvm/Support/Chrono.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/DJB.h"
@@ -382,18 +383,17 @@ static bool checkCodegenOptions(const CodeGenOptions &CGOpts,
   return false;
 }
 
-static std::vector<std::string>
-accumulateFeaturesAsWritten(std::vector<std::string> FeaturesAsWritten) {
-  llvm::erase_if(FeaturesAsWritten, [](const std::string &S) {
+static SmallVector<StringRef, 0>
+accumulateFeaturesAsWritten(SmallVector<StringRef, 0> FeaturesAsWritten) {
+  llvm::erase_if(FeaturesAsWritten, [](StringRef S) {
     return S.empty() || (S[0] != '+' && S[0] != '-');
   });
-  llvm::stable_sort(FeaturesAsWritten,
-                    [](const std::string &A, const std::string &B) {
-                      return A.substr(1) < B.substr(1);
-                    });
+  llvm::stable_sort(FeaturesAsWritten, [](StringRef A, StringRef B) {
+    return A.substr(1) < B.substr(1);
+  });
   auto NewRend =
       std::unique(FeaturesAsWritten.rbegin(), FeaturesAsWritten.rend(),
-                  [](const std::string &A, const std::string &B) {
+                  [](StringRef A, StringRef B) {
                     return A.substr(1) == B.substr(1);
                   });
   // Because we are operating on reverse iterators, the duplicate elements
@@ -439,9 +439,9 @@ static bool checkTargetOptions(const TargetOptions &TargetOpts,
   // Compare feature sets.
   // Alternatively, we could be diffing TargetOpts.Features, but that would
   // clutter the output with implied features.
-  std::vector<std::string> ExistingFeatures =
+  SmallVector<StringRef, 0> ExistingFeatures =
       accumulateFeaturesAsWritten(ExistingTargetOpts.FeaturesAsWritten);
-  std::vector<std::string> ReadFeatures =
+  SmallVector<StringRef, 0> ReadFeatures =
       accumulateFeaturesAsWritten(TargetOpts.FeaturesAsWritten);
 
   // We compute the set difference in both directions explicitly so that we can
@@ -4203,6 +4203,7 @@ bool ASTReader::ParseLanguageOptions(const RecordData &Record,
                                      StringRef ModuleFilename, bool Complain,
                                      ASTReaderListener &Listener,
                                      bool AllowCompatibleDifferences) {
+  llvm::Arena Strings(size_t(1) << 24);
   LangOptions LangOpts;
   unsigned Idx = 0;
   LangOpts.LangStd = static_cast<LangStandard::Kind>(Record[Idx++]);
@@ -4213,12 +4214,12 @@ bool ASTReader::ParseLanguageOptions(const RecordData &Record,
 #include "clang/Basic/LangOptions.def"
 
   for (unsigned N = Record[Idx++]; N; --N)
-    LangOpts.ModuleFeatures.push_back(ReadString(Record, Idx));
+    LangOpts.ModuleFeatures.push_back(ReadString(Strings, Record, Idx));
 
   // Comment options.
   for (unsigned N = Record[Idx++]; N; --N) {
     LangOpts.CommentOpts.BlockCommandNames.push_back(
-      ReadString(Record, Idx));
+        ReadString(Strings, Record, Idx));
   }
   LangOpts.CommentOpts.ParseAllComments = Record[Idx++];
 
@@ -4253,13 +4254,14 @@ bool ASTReader::ParseTargetOptions(const RecordData &Record,
                                    ASTReaderListener &Listener,
                                    bool AllowCompatibleDifferences) {
   unsigned Idx = 0;
+  llvm::Arena Strings(size_t(1) << 24);
   TargetOptions TargetOpts;
   TargetOpts.Triple = ReadString(Record, Idx);
   TargetOpts.CPU = ReadString(Record, Idx);
   TargetOpts.TuneCPU = ReadString(Record, Idx);
   TargetOpts.ABI = ReadString(Record, Idx);
   for (unsigned N = Record[Idx++]; N; --N) {
-    TargetOpts.FeaturesAsWritten.push_back(ReadString(Record, Idx));
+    TargetOpts.FeaturesAsWritten.push_back(ReadString(Strings, Record, Idx));
   }
   for (unsigned N = Record[Idx++]; N; --N) {
     TargetOpts.Features.push_back(ReadString(Record, Idx));
@@ -4272,6 +4274,7 @@ bool ASTReader::ParseTargetOptions(const RecordData &Record,
 bool ASTReader::ParseDiagnosticOptions(const RecordData &Record,
                                        StringRef ModuleFilename, bool Complain,
                                        ASTReaderListener &Listener) {
+  llvm::Arena Strings(size_t(1) << 24);
   DiagnosticOptions DiagOpts;
   unsigned Idx = 0;
 #define DIAGOPT(Name, Bits, Default) DiagOpts.Name = Record[Idx++];
@@ -4280,9 +4283,9 @@ bool ASTReader::ParseDiagnosticOptions(const RecordData &Record,
 #include "clang/Basic/DiagnosticOptions.def"
 
   for (unsigned N = Record[Idx++]; N; --N)
-    DiagOpts.Warnings.push_back(ReadString(Record, Idx));
+    DiagOpts.Warnings.push_back(ReadString(Strings, Record, Idx));
   for (unsigned N = Record[Idx++]; N; --N)
-    DiagOpts.Remarks.push_back(ReadString(Record, Idx));
+    DiagOpts.Remarks.push_back(ReadString(Strings, Record, Idx));
 
   return Listener.ReadDiagnosticOptions(DiagOpts, ModuleFilename, Complain);
 }
@@ -4326,24 +4329,25 @@ bool ASTReader::ParsePreprocessorOptions(const RecordData &Record,
                                          bool Complain,
                                          ASTReaderListener &Listener,
                                          std::string &SuggestedPredefines) {
+  llvm::Arena Strings(size_t(1) << 24);
   PreprocessorOptions PPOpts;
   unsigned Idx = 0;
 
   // Macro definitions/undefs
   for (unsigned N = Record[Idx++]; N; --N) {
-    std::string Macro = ReadString(Record, Idx);
+    StringRef Macro = ReadString(Strings, Record, Idx);
     bool IsUndef = Record[Idx++];
-    PPOpts.Macros.push_back({std::move(Macro), IsUndef});
+    PPOpts.Macros.push_back({Macro, IsUndef});
   }
 
   // Includes
   for (unsigned N = Record[Idx++]; N; --N) {
-    PPOpts.Includes.push_back(ReadString(Record, Idx));
+    PPOpts.Includes.push_back(ReadString(Strings, Record, Idx));
   }
 
   // Macro Includes
   for (unsigned N = Record[Idx++]; N; --N) {
-    PPOpts.MacroIncludes.push_back(ReadString(Record, Idx));
+    PPOpts.MacroIncludes.push_back(ReadString(Strings, Record, Idx));
   }
 
   PPOpts.UsePredefines = Record[Idx++];
@@ -6883,6 +6887,17 @@ std::string ASTReader::ReadString(const RecordDataImpl &Record, unsigned &Idx) {
   std::string Result(Record.data() + Idx, Record.data() + Idx + Len);
   Idx += Len;
   return Result;
+}
+
+StringRef ASTReader::ReadString(llvm::Arena &Strings,
+                                const RecordDataImpl &Record, unsigned &Idx) {
+  unsigned Len = Record[Idx++];
+  char *Data = Strings.allocate<char>(Len + 1);
+  for (unsigned I = 0; I != Len; ++I)
+    Data[I] = static_cast<char>(Record[Idx + I]);
+  Data[Len] = '\0';
+  Idx += Len;
+  return StringRef(Data, Len);
 }
 
 StringRef ASTReader::ReadStringBlob(const RecordDataImpl &Record, unsigned &Idx,
