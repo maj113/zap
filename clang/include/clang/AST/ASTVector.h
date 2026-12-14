@@ -18,7 +18,6 @@
 #define LLVM_CLANG_AST_ASTVECTOR_H
 
 #include "clang/AST/ASTContextAllocate.h"
-#include "llvm/ADT/PointerIntPair.h"
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
@@ -36,28 +35,33 @@ template<typename T>
 class ASTVector {
 private:
   T *Begin = nullptr;
-  T *End = nullptr;
-  llvm::PointerIntPair<T *, 1, bool> Capacity;
+  /// Element counts rather than end and capacity pointers keep the vector at
+  /// 16 bytes.
+  unsigned Size = 0;
+  unsigned Capacity : 31;
+  unsigned Tag : 1;
 
-  void setEnd(T *P) { this->End = P; }
+  void setEnd(T *P) { Size = unsigned(P - Begin); }
 
 protected:
   // Make a tag bit available to users of this class.
   // FIXME: This is a horrible hack.
-  bool getTag() const { return Capacity.getInt(); }
-  void setTag(bool B) { Capacity.setInt(B); }
+  bool getTag() const { return Tag; }
+  void setTag(bool B) { Tag = B; }
 
 public:
   // Default ctor - Initialize to empty.
-  ASTVector() : Capacity(nullptr, false) {}
+  ASTVector() : Capacity(0), Tag(false) {}
 
-  ASTVector(ASTVector &&O) : Begin(O.Begin), End(O.End), Capacity(O.Capacity) {
-    O.Begin = O.End = nullptr;
-    O.Capacity.setPointer(nullptr);
-    O.Capacity.setInt(false);
+  ASTVector(ASTVector &&O)
+      : Begin(O.Begin), Size(O.Size), Capacity(O.Capacity), Tag(O.Tag) {
+    O.Begin = nullptr;
+    O.Size = 0;
+    O.Capacity = 0;
+    O.Tag = false;
   }
 
-  ASTVector(const ASTContext &C, unsigned N) : Capacity(nullptr, false) {
+  ASTVector(const ASTContext &C, unsigned N) : Capacity(0), Tag(false) {
     reserve(C, N);
   }
 
@@ -67,15 +71,19 @@ public:
     using std::swap;
 
     swap(Begin, O.Begin);
-    swap(End, O.End);
-    swap(Capacity, O.Capacity);
+    swap(Size, O.Size);
+    unsigned C = Capacity, Tg = Tag;
+    Capacity = O.Capacity;
+    Tag = O.Tag;
+    O.Capacity = C;
+    O.Tag = Tg;
     return *this;
   }
 
   ~ASTVector() {
     if (std::is_class<T>::value) {
       // Destroy the constructed elements in the vector.
-      destroy_range(Begin, End);
+      destroy_range(Begin, Begin + Size);
     }
   }
 
@@ -96,8 +104,8 @@ public:
   // forward iterator creation methods.
   iterator begin() { return Begin; }
   const_iterator begin() const { return Begin; }
-  iterator end() { return End; }
-  const_iterator end() const { return End; }
+  iterator end() { return Begin + Size; }
+  const_iterator end() const { return Begin + Size; }
 
   // reverse iterator creation methods.
   reverse_iterator rbegin()            { return reverse_iterator(end()); }
@@ -105,15 +113,15 @@ public:
   reverse_iterator rend()              { return reverse_iterator(begin()); }
   const_reverse_iterator rend() const { return const_reverse_iterator(begin());}
 
-  bool empty() const { return Begin == End; }
-  size_type size() const { return End-Begin; }
+  bool empty() const { return Size == 0; }
+  size_type size() const { return Size; }
 
   reference operator[](unsigned idx) {
-    assert(Begin + idx < End);
+    assert(idx < Size);
     return Begin[idx];
   }
   const_reference operator[](unsigned idx) const {
-    assert(Begin + idx < End);
+    assert(idx < Size);
     return Begin[idx];
   }
 
@@ -132,8 +140,8 @@ public:
   }
 
   void pop_back() {
-    --End;
-    End->~T();
+    --Size;
+    Begin[Size].~T();
   }
 
   T pop_back_val() {
@@ -144,9 +152,9 @@ public:
 
   void clear() {
     if (std::is_class<T>::value) {
-      destroy_range(Begin, End);
+      destroy_range(Begin, Begin + Size);
     }
-    End = Begin;
+    Size = 0;
   }
 
   /// data - Return a pointer to the vector's buffer, even if empty().
@@ -160,10 +168,10 @@ public:
   }
 
   void push_back(const_reference Elt, const ASTContext &C) {
-    if (End < this->capacity_ptr()) {
+    if (Size < Capacity) {
     Retry:
-      new (End) T(Elt);
-      ++End;
+      new (Begin + Size) T(Elt);
+      ++Size;
       return;
     }
     grow(C);
@@ -171,13 +179,13 @@ public:
   }
 
   void reserve(const ASTContext &C, unsigned N) {
-    if (unsigned(this->capacity_ptr()-Begin) < N)
+    if (Capacity < N)
       grow(C, N);
   }
 
   /// capacity - Return the total number of elements in the currently allocated
   /// buffer.
-  size_t capacity() const { return this->capacity_ptr() - Begin; }
+  size_t capacity() const { return Capacity; }
 
   /// append - Add the specified range to the end of the SmallVector.
   template<typename in_iter>
@@ -222,7 +230,7 @@ public:
       return this->end()-1;
     }
 
-    if (this->End < this->capacity_ptr()) {
+    if (Size < Capacity) {
     Retry:
       new (this->end()) T(this->back());
       this->setEnd(this->end()+1);
@@ -368,11 +376,9 @@ private:
   }
 
 protected:
-  const_iterator capacity_ptr() const {
-    return (iterator) Capacity.getPointer();
-  }
+  const_iterator capacity_ptr() const { return Begin + Capacity; }
 
-  iterator capacity_ptr() { return (iterator)Capacity.getPointer(); }
+  iterator capacity_ptr() { return Begin + Capacity; }
 };
 
 // Define this out-of-line to dissuade the C++ compiler from inlining it.
@@ -388,11 +394,11 @@ void ASTVector<T>::grow(const ASTContext &C, size_t MinSize) {
   T *NewElts = new (C, alignof(T)) T[NewCapacity];
 
   // Copy the elements over.
-  if (Begin != End) {
+  if (Size != 0) {
     if (std::is_class<T>::value) {
-      std::uninitialized_copy(Begin, End, NewElts);
+      std::uninitialized_copy(Begin, Begin + Size, NewElts);
       // Destroy the original elements.
-      destroy_range(Begin, End);
+      destroy_range(Begin, Begin + Size);
     } else {
       // Use memcpy for PODs (std::uninitialized_copy optimizes to memmove).
       memcpy(NewElts, Begin, CurSize * sizeof(T));
@@ -401,8 +407,8 @@ void ASTVector<T>::grow(const ASTContext &C, size_t MinSize) {
 
   // ASTContext never frees any memory.
   Begin = NewElts;
-  End = NewElts+CurSize;
-  Capacity.setPointer(Begin+NewCapacity);
+  Size = unsigned(CurSize);
+  Capacity = unsigned(NewCapacity);
 }
 
 } // namespace clang
