@@ -139,8 +139,6 @@ public:
   /// delimited list of integer constants or not.
   bool expandEmbedContents() const { return !DumpEmbedDirectives; }
 
-  bool isMinimizeWhitespace() const { return MinimizeWhitespace; }
-
   void setEmittedTokensOnThisLine() { EmittedTokensOnThisLine = true; }
   bool hasEmittedTokensOnThisLine() const { return EmittedTokensOnThisLine; }
 
@@ -231,7 +229,6 @@ public:
   }
   void WriteLineInfo(unsigned LineNo, const char *Extra=nullptr,
                      unsigned ExtraLen=0);
-  bool LineMarkersAreDisabled() const { return DisableLineMarkers; }
   void HandleNewlinesInToken(const char *TokStr, unsigned Len);
 
   /// MacroDefined - This hook is called whenever a macro definition is seen.
@@ -245,8 +242,6 @@ public:
 
   unsigned GetNumToksToSkip() const { return NumToksToSkip; }
   void ResetSkipToks() { NumToksToSkip = 0; }
-
-  const Token &GetPrevToken() const { return PrevTok; }
 };
 }  // end anonymous namespace
 

@@ -1126,31 +1126,6 @@ StringRef ToolChain::GetCXXStdlibName(const ArgList &Args) const {
   llvm_unreachable("unknown C++ standard library type");
 }
 
-ToolChain::CStdlibType ToolChain::GetCStdlibType(const ArgList &Args) const {
-  if (cStdlibType >= 0)
-    return CStdlibType(cStdlibType);
-
-  const Arg *A = Args.getLastArg(options::OPT_cstdlib_EQ);
-  StringRef LibName = A ? A->getValue() : "system";
-
-  if (LibName == "newlib")
-    cStdlibType = ToolChain::CST_Newlib;
-  else if (LibName == "picolibc")
-    cStdlibType = ToolChain::CST_Picolibc;
-  else if (LibName == "llvm-libc")
-    cStdlibType = ToolChain::CST_LLVMLibC;
-  else if (LibName == "system")
-    cStdlibType = ToolChain::CST_System;
-  else {
-    if (A)
-      getDriver().Diag(diag::err_drv_invalid_cstdlib_name)
-          << A->getAsString(Args);
-    cStdlibType = ToolChain::CST_System;
-  }
-
-  return CStdlibType(cStdlibType);
-}
-
 /// Utility function to add a system include directory with extern "C"
 /// semantics to CC1 arguments.
 ///
