@@ -18,4 +18,4 @@ MCELFObjectTargetWriter::MCELFObjectTargetWriter(bool Is64Bit_, uint8_t OSABI_,
       HasRelocationAddend(HasRelocationAddend_), Is64Bit(Is64Bit_) {}
 
 void MCELFObjectTargetWriter::sortRelocs(
-    std::vector<ELFRelocationEntry> &Relocs) {}
+    SmallVectorImpl<ELFRelocationEntry> &Relocs) {}

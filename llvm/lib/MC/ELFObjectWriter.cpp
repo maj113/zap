@@ -700,7 +700,7 @@ static void encodeCrel(ArrayRef<ELFRelocationEntry> Relocs, raw_ostream &OS) {
 }
 
 void ELFWriter::writeRelocations(const MCSectionELF &Sec) {
-  std::vector<ELFRelocationEntry> &Relocs = OWriter.Relocations[&Sec];
+  SmallVector<ELFRelocationEntry, 0> &Relocs = OWriter.Relocations[&Sec];
   const MCTargetOptions &TO = getContext().getTargetOptions();
   const bool Rela = OWriter.usesRela(TO, Sec);
 
