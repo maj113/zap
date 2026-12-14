@@ -153,6 +153,7 @@ template <class Signature> class function;
 template <class T> struct default_delete;
 template <class T, class Deleter> class unique_ptr;
 template <class T, class Alloc> class vector;
+template <class T> struct hash;
 LLVM_STD_END
 
 #undef LLVM_STD_BEGIN
