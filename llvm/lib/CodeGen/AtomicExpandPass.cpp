@@ -509,9 +509,6 @@ bool AtomicExpandImpl::run(Function &F,
   SingleThreaded = F.getParent()->getThreadModel() == ThreadModel::Single;
 
   const auto *Subtarget = TM->getSubtargetImpl(F);
-  // In a single-threaded environment atomics are lowered to non-atomic form
-  if (!SingleThreaded && !Subtarget->enableAtomicExpand())
-    return false;
   TLI = Subtarget->getTargetLowering();
   LibcallLowering = &getLibcallLowering(LibcallResult, *Subtarget);
   DL = &F.getDataLayout();

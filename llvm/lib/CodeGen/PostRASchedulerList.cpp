@@ -236,8 +236,7 @@ LLVM_DUMP_METHOD void SchedulePostRATDList::dumpSchedule() const {
 
 static bool enablePostRAScheduler(const TargetSubtargetInfo &ST,
                                   CodeGenOptLevel OptLevel) {
-  return ST.enablePostRAScheduler() &&
-         OptLevel >= ST.getOptLevelToEnablePostRAScheduler();
+  return ST.enablePostRAScheduler() && OptLevel >= CodeGenOptLevel::Default;
 }
 
 bool PostRAScheduler::run(MachineFunction &MF) {
