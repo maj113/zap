@@ -1071,17 +1071,18 @@ MachineSinking::GetAllSortedSuccessors(MachineInstr &MI, MachineBasicBlock *MBB,
   }
 
   // Sort Successors according to their cycle depth or block frequency info.
+  // The size query depends only on MBB: ask it once, not per comparison.
+  const bool OptForSize = llvm::shouldOptimizeForSize(MBB, PSI, MBFI);
   llvm::stable_sort(
       AllSuccs, [&](const MachineBasicBlock *L, const MachineBasicBlock *R) {
         uint64_t LHSFreq = MBFI ? MBFI->getBlockFreq(L).getFrequency() : 0;
         uint64_t RHSFreq = MBFI ? MBFI->getBlockFreq(R).getFrequency() : 0;
-        if (llvm::shouldOptimizeForSize(MBB, PSI, MBFI) ||
-            (!LHSFreq && !RHSFreq))
+        if (OptForSize || (!LHSFreq && !RHSFreq))
           return CI->getCycleDepth(L) < CI->getCycleDepth(R);
         return LHSFreq < RHSFreq;
       });
 
-  auto it = AllSuccessors.insert(std::make_pair(MBB, AllSuccs));
+  auto it = AllSuccessors.insert(std::make_pair(MBB, std::move(AllSuccs)));
 
   return it.first->second;
 }
