@@ -1,44 +1,175 @@
-# The LLVM Compiler Infrastructure
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/zap-header-dark.svg">
+    <img alt="Zap" src=".github/assets/zap-header-light.svg" width="440" height="128">
+  </picture>
+</p>
 
-[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/llvm/llvm-project/badge)](https://securityscorecards.dev/viewer/?uri=github.com/llvm/llvm-project)
-[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/8273/badge)](https://www.bestpractices.dev/projects/8273)
-[![libc++](https://github.com/llvm/llvm-project/actions/workflows/libcxx-pr-conformance-tests.yaml/badge.svg?branch=main&event=schedule)](https://github.com/llvm/llvm-project/actions/workflows/libcxx-pr-conformance-tests.yaml?query=event%3Aschedule)
+<h3 align="center">A lean, fast C and C++ toolchain. LLVM, cut to what compiles.</h3>
 
-Welcome to the LLVM project!
+<p align="center">clang, lld and the build tool for x86-64 and AArch64, on Windows and Linux, in half the size.</p>
 
-This repository contains the source code for LLVM, a toolkit for the
-construction of highly optimized compilers, optimizers, and run-time
-environments.
+<p align="center">
+  <a href="https://github.com/maj113/zap/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/maj113/zap?style=flat&label=release&labelColor=0d1117&color=ff7a1a"></a>&nbsp;
+  <a href="#install"><img alt="Hosts: Windows x64 · Linux x64" src="https://img.shields.io/badge/hosts-Windows%20x64%20%C2%B7%20Linux%20x64-1f2430?style=flat&labelColor=0d1117"></a>&nbsp;
+  <a href="#targets"><img alt="Targets: x86-64 · AArch64" src="https://img.shields.io/badge/targets-x86--64%20%C2%B7%20AArch64-1f2430?style=flat&labelColor=0d1117"></a>&nbsp;
+  <a href="#license"><img alt="License: Apache-2.0 WITH LLVM-exception" src="https://img.shields.io/badge/license-Apache--2.0%20WITH%20LLVM--exception-1f2430?style=flat&labelColor=0d1117"></a>
+</p>
 
-The LLVM project has multiple components. The core of the project is
-itself called "LLVM". This contains all of the tools, libraries, and header
-files needed to process intermediate representations and convert them into
-object files. Tools include an assembler, disassembler, bitcode analyzer, and
-bitcode optimizer.
+<p align="center">
+  <a href="#install">Install</a> &nbsp;·&nbsp;
+  <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
+  <a href="#why-zap">Why Zap?</a> &nbsp;·&nbsp;
+  <a href="#numbers">Numbers</a> &nbsp;·&nbsp;
+  <a href="#whats-different">What's different</a> &nbsp;·&nbsp;
+  <a href="#building-zap">Building Zap</a>
+</p>
 
-C-like languages use the [Clang](https://clang.llvm.org/) frontend. This
-component compiles C, C++, Objective-C, and Objective-C++ code into LLVM bitcode
--- and from there into object files, using LLVM.
+Zap is a performance-first hard fork of LLVM. It keeps what a C and C++ toolchain needs, a compiler (`clang`), a
+linker for every object format (`lld`), an archiver and the profile merger, for two architectures and three formats,
+and removes everything else. What is left is tuned for speed and memory, and it ships as one small archive with no
+runtime dependencies of its own. LLVM is the donor, not the authority: Zap keeps no LLVM API, ABI, IR or bitcode
+compatibility.
 
-Other components include:
-the [libc++ C++ standard library](https://libcxx.llvm.org),
-the [LLD linker](https://lld.llvm.org), and more.
+## Install
 
-## Getting the Source Code and Building LLVM
+Every release has one archive per host and a SHA-256 file for each:
 
-Consult the
-[Getting Started with LLVM](https://llvm.org/docs/GettingStarted.html#getting-the-source-code-and-building-llvm)
-page for information on building and running LLVM.
+| Host | Archive | Needs |
+|---|---|---|
+| Windows 10/11 x64 | `zap-x86_64-windows.zip` | nothing beyond Windows: the tools import only `kernel32` and `ntdll` |
+| Linux x86-64 | `zap-x86_64-linux.tar.xz` | `libc.so.6`, glibc 2.34 or newer (no libstdc++, libz or libtinfo) |
 
-For information on how to contribute to the LLVM project, please take a look at
-the [Contributing to LLVM](https://llvm.org/docs/Contributing.html) guide.
+**Windows (PowerShell):**
 
-## Getting in touch
+```powershell
+$v = (irm https://api.github.com/repos/maj113/zap/releases/latest).tag_name
+curl.exe -LO "https://github.com/maj113/zap/releases/download/$v/zap-x86_64-windows.zip"
+curl.exe -LO "https://github.com/maj113/zap/releases/download/$v/zap-x86_64-windows.zip.sha256"
+if ((Get-FileHash zap-x86_64-windows.zip).Hash -ne (Get-Content -Raw zap-x86_64-windows.zip.sha256).Trim()) { throw 'bad download' }
+Expand-Archive zap-x86_64-windows.zip $env:LOCALAPPDATA\zap
+$env:Path = "$env:LOCALAPPDATA\zap\bin;$env:Path"
+```
 
-Join the [LLVM Discourse forums](https://discourse.llvm.org/), [Discord
-chat](https://discord.gg/xS7Z362),
-[LLVM Office Hours](https://llvm.org/docs/GettingInvolved.html#office-hours) or
-[Regular sync-ups](https://llvm.org/docs/GettingInvolved.html#online-sync-ups).
+**Linux:**
 
-The LLVM project has adopted a [code of conduct](https://llvm.org/docs/CodeOfConduct.html) for
-participants to all modes of communication within the project.
+```sh
+v=$(curl -fsSL https://api.github.com/repos/maj113/zap/releases/latest | sed -n 's/.*"tag_name": "\(.*\)".*/\1/p')
+curl -fLO "https://github.com/maj113/zap/releases/download/$v/zap-x86_64-linux.tar.xz"
+curl -fLO "https://github.com/maj113/zap/releases/download/$v/zap-x86_64-linux.tar.xz.sha256"
+echo "$(cat zap-x86_64-linux.tar.xz.sha256)  zap-x86_64-linux.tar.xz" | sha256sum -c -
+mkdir -p ~/.local/zap && tar -xJf zap-x86_64-linux.tar.xz -C ~/.local/zap
+export PATH="$HOME/.local/zap/bin:$PATH"
+```
+
+The archive holds `bin/` (`clang`, `clang++`, `lld-link`, `ld.lld`, `ld64.lld`, `llvm-ar`, `llvm-profdata` and
+`zap-build`), clang's resource headers and the licences. Zap brings no C library and no C++ standard library: it
+compiles against the ones you have (the Windows SDK and MSVC's STL on Windows; glibc or musl and libstdc++ or libc++ on
+Linux), or against none, for freestanding code.
+
+## Quick start
+
+```sh
+clang -O2 -c hello.c
+clang++ -std=c++23 -O2 -flto -c app.cpp             # LTO object (full LTO, code generation on every core)
+ld.lld app.o -o app ...                             # ELF; lld-link for COFF, ld64.lld for Mach-O
+clang++ --target=aarch64-linux-gnu -O2 -c kernel.cpp
+```
+
+`lld-link` takes GNU-style options (`--entry=main`, `--subsystem=console`, `-o out.exe`), like the other two linkers.
+
+**zap-build**, the build tool every release ships, builds a project from plain-text rules with no configure step. It
+keeps clang resident in a pool of compile workers and feeds it jobs, so a 1,300-file build starts about a hundred
+processes instead of 1,300, and it knows Zap's precompiled headers, LTO and PGO modes. Zap builds itself with it:
+
+```sh
+zap-build --out build --jobs 8        # builds the project whose rules are in ./rules
+zap-build --format                    # the newest rules format this zap-build reads
+```
+
+## Why Zap?
+
+- **Half the size, two imports.** `clang.exe` is 50 MB and `lld.exe` 35 MB, about half of a stock LLVM build of
+  the same version. On Windows every tool imports `kernel32` and `ntdll` and nothing else: no C runtime, no
+  `advapi32`, no COM. On Linux they need `libc.so.6` alone.
+- **Fast where builds spend their time.** The release toolchain is built with ThinLTO and a profile of real
+  compiles (PGO). A full build of a 1,300-file C++23 project takes **27% fewer cycles** and **41% less wall time**
+  than with the LLVM it forked from, with byte-identical output.
+- **Starts in a blink.** `clang --version` takes 4.2× fewer cycles, a trivial `lld-link` 3.5× fewer, with a third to
+  a half of the memory.
+- **Parallel LTO that stays deterministic.** Full-LTO code generation runs on every core and still writes the
+  same bytes as a serial link; the big links of the benchmark below finish 24–34% sooner.
+- **Precompiled headers that pay.** A PCH instantiates its templates once at build time, and a PCH user resolves the
+  headers inside it without touching the disk.
+- **Small codebase.** About 2.8 million lines, down from 51 million at the fork point: what a C and C++ toolchain
+  for two architectures needs, and the code is being moved off the STL onto arenas, counted arrays and flat tables.
+
+## Numbers
+
+Measured on a Windows 11 x64 workstation, Zap's release toolchain against the LLVM 24 toolchain Zap forked from,
+both release builds. Cycles are summed over every process of the job; each figure is the median of alternating runs.
+
+| Workload | LLVM | Zap | Change |
+|---|---:|---:|---:|
+| Full build, 1,300-file C++23 app (Windows target): cycles | 844 G | 619 G | **−26.6%** |
+| same: wall time | 131 s | 92 s | **−41%** |
+| same: processes started | 1,337 | 97 | |
+| Full build, same app for AArch64 Android: cycles | 945 G | 774 G | **−18.0%** |
+| Full-LTO link, 8 threads: wall time | 36.0 s | 23.6 s | **−34%** |
+| `clang --version`: cycles | 95 M | 22 M | **4.2× fewer** |
+| `clang -c empty.c`: cycles | 140 M | 52 M | **2.7× fewer** |
+| Trivial `lld-link`: peak commit | 78 MB | 16 MB | **−80%** |
+| `clang.exe` | 98.5 MB | 50.0 MB | **−49%** |
+| `lld.exe` | 63.8 MB | 34.9 MB | **−45%** |
+
+The outputs of the two toolchains are byte-identical for that app on all its targets, and every change to Zap is
+checked against it before it lands.
+
+## Targets
+
+| | x86-64 | AArch64 |
+|---|---|---|
+| **PE/COFF** (Windows) | yes | yes |
+| **ELF** (Linux, Android, BSD) | yes | yes |
+| **Mach-O** (macOS, iOS) | yes | yes |
+
+Zap runs on Windows x64 and Linux x86-64 and cross-compiles to every cell of the table. x86-64 keeps SSE through
+AVX-512 and APX; AArch64 keeps NEON, SVE and SVE2.
+
+## What's different
+
+Zap is a C and C++ compiler. Everything that is not on that path is gone:
+
+- **Languages:** C and C++ (through C++26 drafts as clang supports them). No Objective-C, OpenCL, CUDA, HIP, SYCL or
+  HLSL; no matrix types.
+- **Architectures:** x86-64 and AArch64 only. No 32-bit x86 or Arm, no GPUs, no RISC-V, WebAssembly or the others.
+- **Tools:** `clang`, `lld`, `llvm-ar`, `llvm-profdata`, `zap-build`. No JIT, no `llvm-objdump`, `opt`, `llc` or the
+  rest of LLVM's tool zoo, no clang-tidy or clangd.
+- **Removed in the compiler:** GlobalISel, the alternative SelectionDAG schedulers, chained PCH, the virtual file
+  system and header maps, garbage-collection statepoints, SME and AMX, z/OS.
+- **Kept on purpose:** the machine verifier, retpolines and return thunks, speculative load hardening,
+  `-Wthread-safety`, coroutines, blocks, lld linker scripts, debug info for all three formats (DWARF and CodeView).
+- **Changed defaults:** `lld-link` uses GNU-style options; precompiled headers instantiate templates at build time;
+  `ld.lld` writes only `.gnu.hash`; constant folding uses correctly rounded in-tree math, so results never depend on
+  the host's C library.
+
+[`ZAP.md`](ZAP.md) lists every directory Zap keeps and why.
+
+## Building Zap
+
+Zap builds with a previous Zap (or the bootstrap toolchain that `utils/zap/build/toolchain.json` pins) and its own
+build tool; there is no CMake or configure step.
+
+```sh
+utils/zap/build/build.cmd --out ../zap-build --jobs 8     # Windows (Visual Studio's STL and the Windows SDK)
+sh utils/zap/build/build.sh --out ../zap-build --jobs 8   # Linux (libstdc++ or libc++ headers)
+```
+
+The toolchain lands in `../zap-build/toolchain`. `--option lto_thin` is the release mode (ThinLTO, -O3 back ends);
+`utils/zap/build/pgo.py` adds the profile the releases are built with. `python utils/zap/smoke/smoke.py` checks a
+toolchain.
+
+## License
+
+Zap is LLVM, and like LLVM it is under the Apache License v2.0 with LLVM Exceptions. See [`LICENSE.TXT`](LICENSE.TXT)
+and the licences under `llvm/`, `clang/`, `lld/` and `compiler-rt/`.
