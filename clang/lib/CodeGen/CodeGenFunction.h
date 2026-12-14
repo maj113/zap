@@ -2962,16 +2962,13 @@ public:
           llvm::AtomicOrdering::SequentiallyConsistent,
       bool IsWeak = false, AggValueSlot Slot = AggValueSlot::ignored());
 
-  /// Emit an atomicrmw instruction, and applying relevant metadata when
-  /// applicable.
+  /// Emit an atomicrmw instruction.
   llvm::AtomicRMWInst *emitAtomicRMWInst(
       llvm::AtomicRMWInst::BinOp Op, Address Addr, llvm::Value *Val,
       llvm::AtomicOrdering Order = llvm::AtomicOrdering::SequentiallyConsistent,
-      llvm::SyncScope::ID SSID = llvm::SyncScope::System,
-      const AtomicExpr *AE = nullptr);
+      llvm::SyncScope::ID SSID = llvm::SyncScope::System);
 
-  /// Emit a fence instruction, applying relevant target-specific metadata when
-  /// applicable.
+  /// Emit a fence instruction.
   llvm::FenceInst *
   emitAtomicFence(llvm::AtomicOrdering Order,
                   llvm::SyncScope::ID SSID = llvm::SyncScope::System);

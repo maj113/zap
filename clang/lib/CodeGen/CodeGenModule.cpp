@@ -1304,10 +1304,6 @@ void CodeGenModule::Release() {
     getModule().addModuleFlag(llvm::Module::Error, "MaxTLSAlign",
                               getContext().getTargetInfo().getMaxTLSAlign());
 
-  getTargetCodeGenInfo().emitTargetGlobals(*this);
-
-  getTargetCodeGenInfo().emitTargetMetadata(*this, MangledDeclNames);
-
   EmitBackendOptionsMetadata(getCodeGenOpts());
 
   // Set visibility from DLL storage class
@@ -6027,8 +6023,6 @@ bool CodeGenModule::CheckAndReplaceExternCIFuncs(llvm::GlobalValue *Elem,
 /// to such functions with an unmangled name from inline assembly within the
 /// same translation unit.
 void CodeGenModule::EmitStaticExternCAliases() {
-  if (!getTargetCodeGenInfo().shouldEmitStaticExternCAliases())
-    return;
   for (auto &I : StaticExternCValues) {
     const IdentifierInfo *Name = I.first;
     llvm::GlobalValue *Val = I.second;

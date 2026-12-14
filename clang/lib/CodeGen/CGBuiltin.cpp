@@ -41,33 +41,6 @@ using namespace clang;
 using namespace CodeGen;
 using namespace llvm;
 
-/// Some builtins do not have library implementation on some targets and
-/// are instead emitted as LLVM IRs by some target builtin emitters.
-/// FIXME: Remove this when library support is added
-static bool shouldEmitBuiltinAsIR(unsigned BuiltinID,
-                                  const Builtin::Context &BI,
-                                  const CodeGenFunction &CGF) {
-  if (!CGF.CGM.getLangOpts().MathErrno &&
-      CGF.CurFPFeatures.getExceptionMode() ==
-          LangOptions::FPExceptionModeKind::FPE_Ignore &&
-      !CGF.CGM.getTargetCodeGenInfo().supportsLibCall()) {
-    switch (BuiltinID) {
-    default:
-      return false;
-    case Builtin::BIlogbf:
-    case Builtin::BI__builtin_logbf:
-    case Builtin::BIlogb:
-    case Builtin::BI__builtin_logb:
-    case Builtin::BIscalbnf:
-    case Builtin::BI__builtin_scalbnf:
-    case Builtin::BIscalbn:
-    case Builtin::BI__builtin_scalbn:
-      return true;
-    }
-  }
-  return false;
-}
-
 static Value *EmitTargetArchBuiltinExpr(CodeGenFunction *CGF,
                                         unsigned BuiltinID, const CallExpr *E,
                                         ReturnValueSlot ReturnValue,
@@ -2266,17 +2239,6 @@ RValue CodeGenFunction::emitRotate(const CallExpr *E, bool IsRotateRight) {
   return RValue::get(Builder.CreateCall(F, {Src, Src, ShiftAmt}));
 }
 
-static Value *tryUseTestFPKind(CodeGenFunction &CGF, unsigned BuiltinID,
-                               Value *V) {
-  if (CGF.Builder.getIsFPConstrained() &&
-      CGF.Builder.getDefaultConstrainedExcept() != fp::ebIgnore) {
-    if (Value *Result =
-            CGF.getTargetHooks().testFPKind(V, BuiltinID, CGF.Builder, CGF.CGM))
-      return Result;
-  }
-  return nullptr;
-}
-
 // stdc_{leading,trailing}_{zeros,ones} and stdc_count_ones: counts bits using
 // ctlz, cttz, or ctpop (IsPop). InvertArg flips the input to count the
 // opposite bit value.
@@ -3905,8 +3867,6 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
   case Builtin::BI__builtin_isnan: {
     CodeGenFunction::CGFPOptionsRAII FPOptsRAII(*this, E);
     Value *V = EmitScalarExpr(E->getArg(0));
-    if (Value *Result = tryUseTestFPKind(*this, BuiltinID, V))
-      return RValue::get(Result);
     return RValue::get(
         Builder.CreateZExt(Builder.createIsFPClass(V, FPClassTest::fcNan),
                            ConvertType(E->getType())));
@@ -3923,8 +3883,6 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
   case Builtin::BI__builtin_isinf: {
     CodeGenFunction::CGFPOptionsRAII FPOptsRAII(*this, E);
     Value *V = EmitScalarExpr(E->getArg(0));
-    if (Value *Result = tryUseTestFPKind(*this, BuiltinID, V))
-      return RValue::get(Result);
     return RValue::get(
         Builder.CreateZExt(Builder.createIsFPClass(V, FPClassTest::fcInf),
                            ConvertType(E->getType())));
@@ -3939,8 +3897,6 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
   case Builtin::BI__builtin_isfinite: {
     CodeGenFunction::CGFPOptionsRAII FPOptsRAII(*this, E);
     Value *V = EmitScalarExpr(E->getArg(0));
-    if (Value *Result = tryUseTestFPKind(*this, BuiltinID, V))
-      return RValue::get(Result);
     return RValue::get(
         Builder.CreateZExt(Builder.createIsFPClass(V, FPClassTest::fcFinite),
                            ConvertType(E->getType())));
@@ -4748,16 +4704,10 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
     return RValue::get(Builder.CreateCall(
         CGM.getIntrinsic(Intrinsic::stackaddress, AllocaInt8PtrTy)));
   }
-  case Builtin::BI__builtin_extract_return_addr: {
-    Value *Address = EmitScalarExpr(E->getArg(0));
-    Value *Result = getTargetHooks().decodeReturnAddress(*this, Address);
-    return RValue::get(Result);
-  }
-  case Builtin::BI__builtin_frob_return_addr: {
-    Value *Address = EmitScalarExpr(E->getArg(0));
-    Value *Result = getTargetHooks().encodeReturnAddress(*this, Address);
-    return RValue::get(Result);
-  }
+  case Builtin::BI__builtin_extract_return_addr:
+  case Builtin::BI__builtin_frob_return_addr:
+    // Return addresses are stored as-is on the remaining targets.
+    return RValue::get(EmitScalarExpr(E->getArg(0)));
   case Builtin::BI__builtin_dwarf_sp_column: {
     llvm::IntegerType *Ty
       = cast<llvm::IntegerType>(ConvertType(E->getType()));
@@ -4816,11 +4766,8 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
     if (IntPtrTy->getBitWidth() == 64)
       return RValue::get(Result);
 
-    // Otherwise, ask the codegen data what to do.
-    if (getTargetHooks().extendPointerWithSExt())
-      return RValue::get(Builder.CreateSExt(Result, Int64Ty, "extend.sext"));
-    else
-      return RValue::get(Builder.CreateZExt(Result, Int64Ty, "extend.zext"));
+    // Otherwise, zero-extend it.
+    return RValue::get(Builder.CreateZExt(Result, Int64Ty, "extend.zext"));
   }
   case Builtin::BI__builtin_setjmp: {
     // Buffer is a void**.
@@ -5880,8 +5827,7 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
   // the call using the normal call path, but using the unmangled
   // version of the function name.
   const auto &BI = getContext().BuiltinInfo;
-  if (!shouldEmitBuiltinAsIR(BuiltinID, BI, *this) &&
-      BI.isLibFunction(BuiltinID))
+  if (BI.isLibFunction(BuiltinID))
     return emitLibraryCall(*this, FD, E,
                            CGM.getBuiltinLibFunction(FD, BuiltinID));
 
