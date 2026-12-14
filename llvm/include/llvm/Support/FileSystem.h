@@ -205,10 +205,8 @@ class file_status : public basic_file_status {
 
 #if defined(LLVM_ON_UNIX)
   dev_t fs_st_dev = 0;
-  nlink_t fs_st_nlinks = 0;
   ino_t fs_st_ino = 0;
 #elif defined(_WIN32)
-  uint32_t NumLinks = 0;
   uint32_t VolumeSerialNumber = 0;
   uint64_t PathHash = 0;
 #endif
@@ -219,15 +217,15 @@ public:
   explicit file_status(file_type Type) : basic_file_status(Type) {}
 
   #if defined(LLVM_ON_UNIX)
-  file_status(file_type Type, perms Perms, dev_t Dev, nlink_t Links, ino_t Ino,
+  file_status(file_type Type, perms Perms, dev_t Dev, ino_t Ino,
               time_t ATime, uint32_t ATimeNSec,
               time_t MTime, uint32_t MTimeNSec,
               uid_t UID, gid_t GID, off_t Size)
       : basic_file_status(Type, Perms, ATime, ATimeNSec, MTime, MTimeNSec,
                           UID, GID, Size),
-        fs_st_dev(Dev), fs_st_nlinks(Links), fs_st_ino(Ino) {}
+        fs_st_dev(Dev), fs_st_ino(Ino) {}
   #elif defined(_WIN32)
-  file_status(file_type Type, perms Perms, uint32_t LinkCount,
+  file_status(file_type Type, perms Perms,
               uint32_t LastAccessTimeHigh, uint32_t LastAccessTimeLow,
               uint32_t LastWriteTimeHigh, uint32_t LastWriteTimeLow,
               uint32_t VolumeSerialNumber, uint32_t FileSizeHigh,
@@ -235,7 +233,7 @@ public:
       : basic_file_status(Type, Perms, LastAccessTimeHigh, LastAccessTimeLow,
                           LastWriteTimeHigh, LastWriteTimeLow, FileSizeHigh,
                           FileSizeLow),
-        NumLinks(LinkCount), VolumeSerialNumber(VolumeSerialNumber),
+        VolumeSerialNumber(VolumeSerialNumber),
         PathHash(PathHash) {}
   #endif
 
@@ -1115,7 +1113,6 @@ private:
   LLVM_ABI void unmapImpl();
   LLVM_ABI void dontNeedImpl();
   LLVM_ABI void willNeedImpl();
-  LLVM_ABI void randomAccessImpl();
 
   LLVM_ABI std::error_code init(sys::fs::file_t FD, uint64_t Offset,
                                 mapmode Mode, const char *Name);
@@ -1149,7 +1146,6 @@ public:
   }
   void dontNeed() { dontNeedImpl(); }
   void willNeed() { willNeedImpl(); }
-  void randomAccess() { randomAccessImpl(); }
 
   LLVM_ABI size_t size() const;
   LLVM_ABI char *data() const;

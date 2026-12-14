@@ -863,7 +863,7 @@ static std::error_code getStatus(HANDLE FileHandle, file_status &Result) {
 
   Result = file_status(
       file_type_from_attrs(Info.dwFileAttributes),
-      perms_from_attrs(Info.dwFileAttributes), Info.nNumberOfLinks,
+      perms_from_attrs(Info.dwFileAttributes),
       Info.ftLastAccessTime.dwHighDateTime, Info.ftLastAccessTime.dwLowDateTime,
       Info.ftLastWriteTime.dwHighDateTime, Info.ftLastWriteTime.dwLowDateTime,
       Info.dwVolumeSerialNumber, Info.nFileSizeHigh, Info.nFileSizeLow,
@@ -1094,8 +1094,6 @@ void mapped_file_region::unmapImpl() {
 }
 
 void mapped_file_region::dontNeedImpl() {}
-
-void mapped_file_region::randomAccessImpl() {}
 
 void mapped_file_region::willNeedImpl() {
   struct MEMORY_RANGE_ENTRY {
@@ -1506,7 +1504,7 @@ readDirectoryEntries(const Twine &Path, SmallVectorImpl<char> &RealPath,
           uint64_t Write = uint64_t(Info->LastWriteTime.QuadPart);
           uint64_t Size = uint64_t(Info->EndOfFile.QuadPart);
           file_status S(file_type_from_attrs(Info->FileAttributes),
-                        perms_from_attrs(Info->FileAttributes), 1,
+                        perms_from_attrs(Info->FileAttributes),
                         uint32_t(Access >> 32), uint32_t(Access),
                         uint32_t(Write >> 32), uint32_t(Write),
                         DirInfo.dwVolumeSerialNumber, uint32_t(Size >> 32),

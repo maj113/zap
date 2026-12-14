@@ -417,32 +417,6 @@ auto map_range(ContainerTy &&C, FuncTy F) {
   return make_range(map_iterator(adl_begin(C), F), map_iterator(adl_end(C), F));
 }
 
-/// A base type of mapped iterator, that is useful for building derived
-/// iterators that do not need/want to store the map function (as in
-/// mapped_iterator). These iterators must simply provide a `mapElement` method
-/// that defines how to map a value of the iterator to the provided reference
-/// type.
-template <typename DerivedT, typename ItTy, typename ReferenceTy>
-class mapped_iterator_base
-    : public iterator_adaptor_base<
-          DerivedT, ItTy,
-          typename detail::IteratorTraits<ItTy>::iterator_category,
-          std::remove_reference_t<ReferenceTy>,
-          typename detail::IteratorTraits<ItTy>::difference_type,
-          std::remove_reference_t<ReferenceTy> *, ReferenceTy> {
-public:
-  using BaseT = mapped_iterator_base;
-
-  mapped_iterator_base(ItTy U)
-      : mapped_iterator_base::iterator_adaptor_base(std::move(U)) {}
-
-  ItTy getCurrent() { return this->I; }
-
-  ReferenceTy operator*() const {
-    return static_cast<const DerivedT &>(*this).mapElement(*this->I);
-  }
-};
-
 namespace detail {
 template <typename Range>
 using check_has_free_function_rbegin =
@@ -1387,48 +1361,6 @@ bool operator!=(const indexed_accessor_range_base<DerivedT, BaseT, T, PointerT,
   return !(lhs == rhs);
 }
 } // end namespace detail
-
-/// This class provides an implementation of a range of
-/// indexed_accessor_iterators where the base is not indexable. Ranges with
-/// bases that are offsetable should derive from indexed_accessor_range_base
-/// instead. Derived range classes are expected to implement the following
-/// static method:
-///   * ReferenceT dereference(const BaseT &base, ptrdiff_t index)
-///     - Dereference an iterator pointing to a parent base at the given index.
-template <typename DerivedT, typename BaseT, typename T,
-          typename PointerT = T *, typename ReferenceT = T &>
-class indexed_accessor_range
-    : public detail::indexed_accessor_range_base<
-          DerivedT, std::pair<BaseT, ptrdiff_t>, T, PointerT, ReferenceT> {
-public:
-  indexed_accessor_range(BaseT base, ptrdiff_t startIndex, ptrdiff_t count)
-      : detail::indexed_accessor_range_base<
-            DerivedT, std::pair<BaseT, ptrdiff_t>, T, PointerT, ReferenceT>(
-            std::make_pair(base, startIndex), count) {}
-  using detail::indexed_accessor_range_base<
-      DerivedT, std::pair<BaseT, ptrdiff_t>, T, PointerT,
-      ReferenceT>::indexed_accessor_range_base;
-
-  /// Returns the current base of the range.
-  const BaseT &getBase() const { return this->base.first; }
-
-  /// Returns the current start index of the range.
-  ptrdiff_t getStartIndex() const { return this->base.second; }
-
-  /// See `detail::indexed_accessor_range_base` for details.
-  static std::pair<BaseT, ptrdiff_t>
-  offset_base(const std::pair<BaseT, ptrdiff_t> &base, ptrdiff_t index) {
-    // We encode the internal base as a pair of the derived base and a start
-    // index into the derived base.
-    return {base.first, base.second + index};
-  }
-  /// See `detail::indexed_accessor_range_base` for details.
-  static ReferenceT
-  dereference_iterator(const std::pair<BaseT, ptrdiff_t> &base,
-                       ptrdiff_t index) {
-    return DerivedT::dereference(base.first, base.second + index);
-  }
-};
 
 namespace detail {
 /// Return a reference to the first or second member of a reference. Otherwise,

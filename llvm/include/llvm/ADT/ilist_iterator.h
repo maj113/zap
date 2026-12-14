@@ -36,20 +36,6 @@ template <class OptionsT> struct IteratorTraits<OptionsT, true> {
   using node_reference = const ilist_node_impl<OptionsT> &;
 };
 
-template <bool IsReverse> struct IteratorHelper;
-template <> struct IteratorHelper<false> : ilist_detail::NodeAccess {
-  using Access = ilist_detail::NodeAccess;
-
-  template <class T> static void increment(T *&I) { I = Access::getNext(*I); }
-  template <class T> static void decrement(T *&I) { I = Access::getPrev(*I); }
-};
-template <> struct IteratorHelper<true> : ilist_detail::NodeAccess {
-  using Access = ilist_detail::NodeAccess;
-
-  template <class T> static void increment(T *&I) { I = Access::getPrev(*I); }
-  template <class T> static void decrement(T *&I) { I = Access::getNext(*I); }
-};
-
 /// Mixin class used to add a \a getNodeParent() function to iterators iff the
 /// list uses \a ilist_parent, calling through to the node's \a getParent(). For
 /// more details see \a ilist_node.

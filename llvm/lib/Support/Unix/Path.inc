@@ -527,7 +527,7 @@ static std::error_code fillStatus(int StatRet, const struct stat &Status,
 
   perms Perms = static_cast<perms>(Status.st_mode) & all_perms;
   Result = file_status(typeForMode(Status.st_mode), Perms, Status.st_dev,
-                       Status.st_nlink, Status.st_ino, Status.st_atime,
+                       Status.st_ino, Status.st_atime,
                        atime_nsec, Status.st_mtime, mtime_nsec, Status.st_uid,
                        Status.st_gid, Status.st_size);
 
@@ -634,17 +634,6 @@ void mapped_file_region::willNeedImpl() {
   ::posix_madvise(Mapping, Size, POSIX_MADV_WILLNEED);
 #else
   ::madvise(Mapping, Size, MADV_WILLNEED);
-#endif
-}
-
-void mapped_file_region::randomAccessImpl() {
-  assert(Mode == mapped_file_region::readonly);
-  if (!Mapping)
-    return;
-#if defined(POSIX_MADV_RANDOM)
-  ::posix_madvise(Mapping, Size, POSIX_MADV_RANDOM);
-#else
-  ::madvise(Mapping, Size, MADV_RANDOM);
 #endif
 }
 

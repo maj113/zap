@@ -34,9 +34,6 @@
 
 #define BACKTRACE_HEADER <backtrace.h>
 
-/* can use __crashreporter_info__ */
-#define HAVE_CRASHREPORTER_INFO 0
-
 /* Define to 1 if you have the declaration of `arc4random', and to 0 if you
    don't. */
 #define HAVE_DECL_ARC4RANDOM 0
