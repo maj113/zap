@@ -65,9 +65,9 @@ struct FrameInfo {
 
   int LastFrameInst = -1;
   FrameInfo *ChainedParent = nullptr;
-  std::vector<Instruction> Instructions;
+  SmallVector<Instruction, 0> Instructions;
   struct Epilog {
-    std::vector<Instruction> Instructions;
+    SmallVector<Instruction, 0> Instructions;
     unsigned Condition;
     const MCSymbol *Start = nullptr;
     const MCSymbol *End = nullptr;
