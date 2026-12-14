@@ -56,6 +56,19 @@ At wave 41: llvm 2,518 files / 1,768,384 lines, clang 1,020 / 935,855, lld 182 /
 sizes: clang 51,823,104, lld 35,794,944, llvm-ar 7,215,104, llvm-profdata 609,792 bytes (wave 29: 54,479,872 /
 36,947,968 / 7,868,416 / 709,632; Phase 1: 72,975,360 / 44,806,656 / 12,718,592 / 1,171,456).
 
+Shipped sizes per wave since then (bytes; every wave passed build, closure, smoke, identity 3 of 3 and, from wave
+43, the assertions check):
+
+| Wave | zap/main | clang | lld-link | llvm-ar | llvm-profdata | Main change |
+|---|---|---:|---:|---:|---:|---|
+| 45 | bb9f3c2c2e | 50,943,488 | 34,933,760 | 6,532,096 | 606,720 | generated tables narrowed (−750 KB) |
+| 48 | 1a05d867d5 | 50,763,776 | 34,915,328 | 6,532,096 | 606,720 | matrix types, ld64.lld for Mach-O |
+| 51 | 77feabb78a | 50,724,864 | 34,898,944 | 6,515,712 | 594,944 | the VFS layer removed |
+| 53 | 9f83cce11c | 50,732,032 | 34,904,064 | 6,512,128 | 594,944 | parallel-LTO races fixed |
+| 56 | 9316e71ed3 | 50,730,496 | 34,900,480 | 6,512,640 | 594,944 | out-of-order LTO scheduling |
+| 58 | 1771c6dd0b | 50,662,400 | 34,842,112 | 6,476,288 | 594,944 | GlobalISel opcodes removed |
+| 60 | a35da0abb4 | 50,659,840 | 34,861,568 | 6,476,288 | 594,944 | lld-link merges manifests itself |
+
 Per project (fork point → zap/main after Phase 1):
 
 | Project | Files before | Lines before | Files after | Lines after |
