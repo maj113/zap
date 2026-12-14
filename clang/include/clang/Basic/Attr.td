@@ -1184,32 +1184,6 @@ def CPUDispatch : InheritableAttr {
   let Subjects = SubjectList<[Function]>;
 }
 
-def DeviceKernel : InheritableAttr {
-  let Spellings = [Clang<"device_kernel">,
-                   Clang<"nvptx_kernel">, Clang<"amdgpu_kernel">];
-  let AdditionalMembers =
-  [{
-    static inline bool isAMDGPUSpelling(const AttributeCommonInfo& A) {
-      return A.getAttributeSpellingListIndex() == GNU_amdgpu_kernel ||
-             A.getAttributeSpellingListIndex() == CXX11_clang_amdgpu_kernel ||
-             A.getAttributeSpellingListIndex() == C23_clang_amdgpu_kernel;
-    }
-    static inline bool isAMDGPUSpelling(const AttributeCommonInfo* A) {
-      if(!A) return false;
-      return isAMDGPUSpelling(*A);
-    }
-    static inline bool isNVPTXSpelling(const AttributeCommonInfo& A) {
-      return A.getAttributeSpellingListIndex() == GNU_nvptx_kernel ||
-             A.getAttributeSpellingListIndex() == CXX11_clang_nvptx_kernel ||
-             A.getAttributeSpellingListIndex() == C23_clang_nvptx_kernel;
-    }
-    static inline bool isNVPTXSpelling(const AttributeCommonInfo* A) {
-      if(!A) return false;
-      return isNVPTXSpelling(*A);
-    }
-}];
-}
-
 def C11NoReturn : InheritableAttr {
   let Spellings = [CustomKeyword<"_Noreturn">];
   let Subjects = SubjectList<[Function], ErrorDiag>;

@@ -14205,10 +14205,6 @@ ShouldWarnAboutMissingPrototype(const FunctionDecl *FD,
   if (FD->isFunctionTemplateSpecialization())
     return false;
 
-  // Don't warn for device kernels.
-  if (FD->hasAttr<DeviceKernelAttr>())
-    return false;
-
   // Don't warn on explicitly deleted functions.
   if (FD->isDeleted())
     return false;

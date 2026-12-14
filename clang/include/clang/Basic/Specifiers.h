@@ -270,7 +270,6 @@ namespace clang {
     CC_X86_64SysV,         // __attribute__((sysv_abi))
     CC_X86RegCall,         // __attribute__((regcall))
     CC_IntelOclBicc,       // __attribute__((intel_ocl_bicc))
-    CC_DeviceKernel,       // __attribute__((device_kernel))
     CC_PreserveMost,       // __attribute__((preserve_most))
     CC_PreserveAll,        // __attribute__((preserve_all))
     CC_AArch64VectorCall,  // __attribute__((aarch64_vector_pcs))
@@ -288,7 +287,6 @@ namespace clang {
     case CC_X86RegCall:
     case CC_X86Pascal:
     case CC_X86VectorCall:
-    case CC_DeviceKernel:
       return false;
     default:
       return true;

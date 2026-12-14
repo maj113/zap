@@ -4943,26 +4943,6 @@ static void handleCallConvAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
       << AL << AL.isRegularKeywordAttribute() << ExpectedFunctionOrMethod;
 }
 
-static void handleDeviceKernelAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
-  const auto *FD = dyn_cast_or_null<FunctionDecl>(D);
-  bool IsFunctionTemplate = FD && FD->getDescribedFunctionTemplate();
-  if (FD && !FD->isExternallyVisible()) {
-    S.Diag(AL.getLoc(), diag::err_hidden_device_kernel) << FD;
-    AL.setInvalid();
-    return;
-  }
-  if (!FD || IsFunctionTemplate) {
-    S.Diag(AL.getLoc(), diag::err_attribute_wrong_decl_type_str)
-        << AL << AL.isRegularKeywordAttribute() << "functions";
-    AL.setInvalid();
-    return;
-  }
-  handleSimpleAttribute<DeviceKernelAttr>(S, D, AL);
-  S.Diag(AL.getLoc(), diag::warn_cconv_unsupported)
-      << AL << (int)Sema::CallingConventionIgnoredReason::ForThisTarget;
-  AL.setInvalid();
-}
-
 static void handleSuppressAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   if (AL.getAttributeSpellingListIndex() == SuppressAttr::CXX11_gsl_suppress) {
     // Suppression attribute with GSL spelling requires at least 1 argument.
@@ -5129,11 +5109,6 @@ bool Sema::CheckCallingConvAttr(const ParsedAttr &Attrs, CallingConv &CC,
   case ParsedAttr::AT_PreserveNone:
     CC = CC_PreserveNone;
     break;
-  case ParsedAttr::AT_DeviceKernel: {
-    // Validation was handled in handleDeviceKernelAttr.
-    CC = CC_DeviceKernel;
-    break;
-  }
   default: llvm_unreachable("unexpected attribute kind");
   }
 
@@ -6774,9 +6749,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_AArch64SVEPcs:
   case ParsedAttr::AT_PreserveNone:
     handleCallConvAttr(S, D, AL);
-    break;
-  case ParsedAttr::AT_DeviceKernel:
-    handleDeviceKernelAttr(S, D, AL);
     break;
   case ParsedAttr::AT_Suppress:
     handleSuppressAttr(S, D, AL);
