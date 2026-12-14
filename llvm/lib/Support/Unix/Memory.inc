@@ -21,8 +21,6 @@
 #include <sys/mman.h>
 #endif
 
-extern "C" void __clear_cache(void *, void *);
-
 static int getPosixProtectionFlags(unsigned Flags) {
   switch (Flags & llvm::sys::Memory::MF_RWE_MASK) {
   case llvm::sys::Memory::MF_READ:
@@ -37,16 +35,7 @@ static int getPosixProtectionFlags(unsigned Flags) {
       llvm::sys::Memory::MF_EXEC:
     return PROT_READ | PROT_WRITE | PROT_EXEC;
   case llvm::sys::Memory::MF_EXEC:
-#if defined(__powerpc__)
-    // On PowerPC, having an executable page that has no read permission
-    // can have unintended consequences.  The function InvalidateInstruction-
-    // Cache uses instructions dcbf and icbi, both of which are treated by
-    // the processor as loads.  If the page has no read permissions,
-    // executing these instructions will result in a segmentation fault.
-    return PROT_READ | PROT_EXEC;
-#else
     return PROT_EXEC;
-#endif
   default:
     llvm_unreachable("Illegal memory protection flag specified!");
   }
@@ -159,30 +148,10 @@ std::error_code Memory::protectMappedMemory(const MemoryBlock &M,
   uintptr_t End =
       alignAddr((const uint8_t *)M.Address + M.AllocatedSize, PageSize);
 
-  bool InvalidateCache = (Flags & MF_EXEC);
-
-#if defined(__arm__) || defined(__aarch64__)
-  // Certain ARM implementations treat icache clear instruction as a memory
-  // read, and CPU segfaults on trying to clear cache on !PROT_READ page.
-  // Therefore we need to temporarily add PROT_READ for the sake of flushing the
-  // instruction caches.
-  if (InvalidateCache && !(Protect & PROT_READ)) {
-    int Result = ::mprotect((void *)Start, End - Start, Protect | PROT_READ);
-    if (Result != 0)
-      return errnoAsErrorCode();
-
-    Memory::InvalidateInstructionCache(M.Address, M.AllocatedSize);
-    InvalidateCache = false;
-  }
-#endif
-
   int Result = ::mprotect((void *)Start, End - Start, Protect);
 
   if (Result != 0)
     return errnoAsErrorCode();
-
-  if (InvalidateCache)
-    Memory::InvalidateInstructionCache(M.Address, M.AllocatedSize);
 
   return std::error_code();
 }
@@ -190,34 +159,7 @@ std::error_code Memory::protectMappedMemory(const MemoryBlock &M,
 /// InvalidateInstructionCache - Before the JIT can run a block of code
 /// that has been emitted it must invalidate the instruction cache on some
 /// platforms.
-void Memory::InvalidateInstructionCache(const void *Addr, size_t Len) {
-
-// icache invalidation for PPC and ARM.
-
-#if defined(__powerpc__) && defined(__GNUC__)
-  const size_t LineSize = 32;
-
-  const intptr_t Mask = ~(LineSize - 1);
-  const intptr_t StartLine = ((intptr_t)Addr) & Mask;
-  const intptr_t EndLine = ((intptr_t)Addr + Len + LineSize - 1) & Mask;
-
-  for (intptr_t Line = StartLine; Line < EndLine; Line += LineSize)
-    asm volatile("dcbf 0, %0" : : "r"(Line));
-  asm volatile("sync");
-
-  for (intptr_t Line = StartLine; Line < EndLine; Line += LineSize)
-    asm volatile("icbi 0, %0" : : "r"(Line));
-  asm volatile("isync");
-#elif (defined(__arm__) || defined(__aarch64__) || defined(__loongarch__) ||   \
-       defined(__mips__)) &&                                                   \
-    defined(__GNUC__)
-  // FIXME: Can we safely always call this for __GNUC__ everywhere?
-  const char *Start = static_cast<const char *>(Addr);
-  const char *End = Start + Len;
-  __clear_cache(const_cast<char *>(Start), const_cast<char *>(End));
-#endif
-
-}
+void Memory::InvalidateInstructionCache(const void *, size_t) {}
 
 } // namespace sys
 } // namespace llvm

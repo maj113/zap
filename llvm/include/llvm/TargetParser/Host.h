@@ -57,16 +57,6 @@ LLVM_ABI StringRef getHostCPUName();
 LLVM_ABI StringMap<bool, MallocAllocator> getHostCPUFeatures();
 
 namespace detail {
-/// Helper functions to extract HostCPUName from /proc/cpuinfo on linux.
-LLVM_ABI StringRef getHostCPUNameForARM(StringRef ProcCpuinfoContent);
-LLVM_ABI StringRef getHostCPUNameForARM(uint64_t PrimaryCpuInfo,
-                                        ArrayRef<uint64_t> UniqueCpuInfos);
-
-/// Helper function to extract host CPU features from /proc/cpuinfo on ARM and
-/// AArch64 linux.
-LLVM_ABI StringMap<bool, MallocAllocator>
-getHostCPUFeaturesForARM(StringRef ProcCpuinfoContent);
-
 /// Helper functions to extract CPU details from CPUID on x86.
 namespace x86 {
 enum class VendorSignatures {

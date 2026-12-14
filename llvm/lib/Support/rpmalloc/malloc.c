@@ -576,13 +576,8 @@ static int _global_rpmalloc_xib(void) {
 #pragma section(".CRT$XIB", read)
 __declspec(allocate(".CRT$XIB")) void (*_rpmalloc_module_init)(void) =
     _global_rpmalloc_xib;
-#if defined(_M_IX86) || defined(__i386__)
-#pragma comment(linker, "/include:"                                            \
-                        "__rpmalloc_module_init")
-#else
 #pragma comment(linker, "/include:"                                            \
                         "_rpmalloc_module_init")
-#endif
 
 #endif
 

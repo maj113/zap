@@ -244,10 +244,6 @@ static int ExceptionFilter(_EXCEPTION_POINTERS *Except) {
   return EXCEPTION_EXECUTE_HANDLER;
 }
 
-#if defined(__clang__) && defined(_M_IX86)
-// Work around PR44697.
-__attribute__((optnone))
-#endif
 bool CrashRecoveryContext::RunSafely(function_ref<void()> Fn) {
   if (!gCrashRecoveryEnabled) {
     Fn();

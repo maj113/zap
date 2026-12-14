@@ -795,11 +795,7 @@ void AnnotateIgnoreWritesEnd(const char *file, int line);
 
 /// \macro LLVM_IS_X86
 /// Whether the target architecture is x86 / x86-64.
-#if defined(__x86_64__) || defined(__i386__)
 #define LLVM_IS_X86 1
-#else
-#define LLVM_IS_X86 0
-#endif
 
 /// \macro LLVM_TARGET_SSE42
 /// Function attribute to compile a function with SSE4.2 enabled.
