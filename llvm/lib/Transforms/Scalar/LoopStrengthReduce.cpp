@@ -4543,9 +4543,6 @@ void LSRInstance::FilterOutUndesirableDedicatedRegisters() {
   DenseSet<const SCEV *> VisitedRegs;
   SmallPtrSet<const SCEV *, 16> Regs;
   SmallPtrSet<const SCEV *, 16> LoserRegs;
-#ifndef NDEBUG
-  bool ChangedFormulae = false;
-#endif
 
   // Collect the best formula for each unique set of shared registers. This
   // is reset for each use.
@@ -4605,9 +4602,6 @@ void LSRInstance::FilterOutUndesirableDedicatedRegisters() {
         if (CostF.isLess(CostBest))
           std::swap(F, Best);
       }
-#ifndef NDEBUG
-      ChangedFormulae = true;
-#endif
       LU.DeleteFormula(F);
       --FIdx;
       --NumForms;
@@ -4789,9 +4783,6 @@ void LSRInstance::NarrowSearchSpaceByFilterFormulaWithSameScaledReg() {
   using BestFormulaeTy = DenseMap<std::pair<const SCEV *, int64_t>, size_t>;
 
   BestFormulaeTy BestFormulae;
-#ifndef NDEBUG
-  bool ChangedFormulae = false;
-#endif
   DenseSet<const SCEV *> VisitedRegs;
   SmallPtrSet<const SCEV *, 16> Regs;
 
@@ -4841,9 +4832,6 @@ void LSRInstance::NarrowSearchSpaceByFilterFormulaWithSameScaledReg() {
       Formula &Best = LU.Formulae[P.first->second];
       if (IsBetterThan(F, Best))
         std::swap(F, Best);
-#ifndef NDEBUG
-      ChangedFormulae = true;
-#endif
       LU.DeleteFormula(F);
       --FIdx;
       --NumForms;

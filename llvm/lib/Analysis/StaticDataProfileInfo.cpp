@@ -121,11 +121,6 @@ StringRef StaticDataProfileInfo::getConstantSectionPrefix(
     const Constant *C, const ProfileSummaryInfo *PSI) const {
   std::optional<uint64_t> Count = getConstantProfileCount(C);
 
-#ifndef NDEBUG
-  auto DbgPrintPrefix = [](StringRef Prefix) {
-    return Prefix.empty() ? "<empty>" : Prefix;
-  };
-#endif
 
   if (EnableDataAccessProf) {
     // Both data access profiles and PGO counters are available. Use the

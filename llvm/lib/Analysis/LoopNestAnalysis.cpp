@@ -19,9 +19,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "loopnest"
-#ifndef NDEBUG
-static const char *VerboseDebug = DEBUG_TYPE "-verbose";
-#endif
 
 /// Determine whether the loops structure violates basic requirements for
 /// perfect nesting:
