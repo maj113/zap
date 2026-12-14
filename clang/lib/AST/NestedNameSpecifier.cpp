@@ -34,6 +34,13 @@
 
 using namespace clang;
 
+// Hashes like DenseMapInfo of the equivalent std::pair.
+unsigned NamespaceAndPrefixStorage::Key::getHashValue() const {
+  return llvm::detail::combineHashValue(
+      llvm::DenseMapInfo<const NamespaceBaseDecl *>::getHashValue(Namespace),
+      llvm::DenseMapInfo<NestedNameSpecifier>::getHashValue(Prefix));
+}
+
 const NamespaceAndPrefixStorage *
 NestedNameSpecifier::MakeNamespaceAndPrefixStorage(
     const ASTContext &Ctx, const NamespaceBaseDecl *Namespace,

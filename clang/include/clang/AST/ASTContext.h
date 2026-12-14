@@ -220,6 +220,18 @@ struct QualTypeBoolInfo {
   }
 };
 
+/// UniquingSet info for nodes whose getKey() returns a named Key struct that
+/// hashes itself.
+template <typename T> struct NamedKeyInfo {
+  using KeyTy = typename T::Key;
+
+  static KeyTy getKey(const T &N) { return N.getKey(); }
+  static unsigned getHashValue(const KeyTy &Key) { return Key.getHashValue(); }
+  static bool isEqual(const KeyTy &Key, const T &N) {
+    return Key == N.getKey();
+  }
+};
+
 /// Holds long-lived AST nodes (such as types and decls) that can be
 /// referred to throughout the semantic analysis of a file.
 class ASTContext : public RefCountedBase<ASTContext> {
@@ -259,8 +271,11 @@ class ASTContext : public RefCountedBase<ASTContext> {
   mutable llvm::ContextualFoldingSet<PackIndexingType, ASTContext &>
       DependentPackIndexingTypes;
 
-  mutable llvm::UniquingSet<TemplateTypeParmType> TemplateTypeParmTypes;
-  mutable llvm::UniquingSet<SubstTemplateTypeParmType>
+  mutable llvm::UniquingSet<TemplateTypeParmType,
+                            NamedKeyInfo<TemplateTypeParmType>>
+      TemplateTypeParmTypes;
+  mutable llvm::UniquingSet<SubstTemplateTypeParmType,
+                            NamedKeyInfo<SubstTemplateTypeParmType>>
       SubstTemplateTypeParmTypes;
   mutable llvm::FoldingSet<SubstTemplateTypeParmPackType>
     SubstTemplateTypeParmPackTypes;
@@ -276,7 +291,9 @@ class ASTContext : public RefCountedBase<ASTContext> {
   mutable llvm::FoldingSet<FoldingSetPlaceholder<TypedefType>> TypedefTypes;
   mutable llvm::FoldingSet<DependentNameType> DependentNameTypes;
   mutable llvm::UniquingSet<PackExpansionType> PackExpansionTypes;
-  mutable llvm::UniquingSet<UnaryTransformType> UnaryTransformTypes;
+  mutable llvm::UniquingSet<UnaryTransformType,
+                            NamedKeyInfo<UnaryTransformType>>
+      UnaryTransformTypes;
   // An AutoType can have a dependency on another AutoType via its template
   // arguments. Since both dependent and dependency are on the same set,
   // we can end up in an infinite recursion when looking for a node if we used
@@ -320,7 +337,8 @@ class ASTContext : public RefCountedBase<ASTContext> {
   /// Internal storage for NestedNameSpecifiers.
   ///
   /// This set is managed by the NestedNameSpecifier class.
-  mutable llvm::UniquingSet<NamespaceAndPrefixStorage>
+  mutable llvm::UniquingSet<NamespaceAndPrefixStorage,
+                            NamedKeyInfo<NamespaceAndPrefixStorage>>
       NamespaceAndPrefixStorages;
 
   /// A cache mapping from RecordDecls to ASTRecordLayouts.

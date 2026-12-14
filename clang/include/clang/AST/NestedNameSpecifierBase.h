@@ -255,9 +255,18 @@ struct alignas(8) NamespaceAndPrefixStorage : NamespaceAndPrefix,
   NamespaceAndPrefixStorage(const NamespaceBaseDecl *Namespace,
                             NestedNameSpecifier Prefix)
       : NamespaceAndPrefix{Namespace, Prefix} {}
-  std::pair<const NamespaceBaseDecl *, NestedNameSpecifier> getKey() const {
-    return {Namespace, Prefix};
-  }
+
+  /// The key ASTContext uniques these by.
+  struct Key {
+    const NamespaceBaseDecl *Namespace;
+    NestedNameSpecifier Prefix;
+
+    bool operator==(const Key &O) const {
+      return Namespace == O.Namespace && Prefix == O.Prefix;
+    }
+    unsigned getHashValue() const;
+  };
+  Key getKey() const { return {Namespace, Prefix}; }
 };
 
 NamespaceAndPrefix NestedNameSpecifier::getAsNamespaceAndPrefix() const {
