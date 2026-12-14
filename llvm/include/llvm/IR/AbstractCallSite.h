@@ -113,11 +113,6 @@ public:
   /// Return the underlying instruction.
   CallBase *getInstruction() const { return CB; }
 
-  /// Return true if this ACS represents a direct call.
-  bool isDirectCall() const {
-    return !isCallbackCall() && !CB->isIndirectCall();
-  }
-
   /// Return true if this ACS represents an indirect call.
   bool isIndirectCall() const {
     return !isCallbackCall() && CB->isIndirectCall();
