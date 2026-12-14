@@ -11,13 +11,13 @@
 
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/BitVector.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Error.h"
 #include <cstdint>
 #include <utility>
-#include <vector>
 
 namespace llvm {
 class FileBufferByteStream;
@@ -91,7 +91,7 @@ private:
   Error allocateBlocks(uint32_t NumBlocks, MutableArrayRef<uint32_t> Blocks);
   uint32_t computeDirectoryByteSize() const;
 
-  using BlockList = std::vector<uint32_t>;
+  using BlockList = SmallVector<uint32_t, 0>;
 
   BumpPtrAllocator &Allocator;
 
@@ -101,8 +101,8 @@ private:
   uint32_t BlockSize;
   uint32_t BlockMapAddr;
   BitVector FreeBlocks;
-  std::vector<uint32_t> DirectoryBlocks;
-  std::vector<std::pair<uint32_t, BlockList>> StreamData;
+  SmallVector<uint32_t, 0> DirectoryBlocks;
+  SmallVector<std::pair<uint32_t, BlockList>, 0> StreamData;
 };
 
 } // end namespace msf

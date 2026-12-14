@@ -9,6 +9,7 @@
 #ifndef LLVM_DEBUGINFO_PDB_NATIVE_DBISTREAMBUILDER_H
 #define LLVM_DEBUGINFO_PDB_NATIVE_DBISTREAMBUILDER_H
 
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/BinaryFormat/COFF.h"
@@ -115,18 +116,18 @@ private:
 
   const DbiStreamHeader *Header;
 
-  std::vector<std::unique_ptr<DbiModuleDescriptorBuilder>> ModiList;
+  SmallVector<std::unique_ptr<DbiModuleDescriptorBuilder>, 0> ModiList;
 
   std::optional<codeview::DebugFrameDataSubsection> NewFpoData;
-  std::vector<object::FpoData> OldFpoData;
+  SmallVector<object::FpoData, 0> OldFpoData;
 
   StringMap<uint32_t> SourceFileNames;
 
   PDBStringTableBuilder ECNamesBuilder;
   WritableBinaryStreamRef NamesBuffer;
   MutableBinaryByteStream FileInfoBuffer;
-  std::vector<SectionContrib> SectionContribs;
-  std::vector<SecMapEntry> SectionMap;
+  SmallVector<SectionContrib, 0> SectionContribs;
+  SmallVector<SecMapEntry, 0> SectionMap;
   std::array<std::optional<DebugStream>, (int)DbgHeaderType::Max> DbgStreams;
 };
 } // namespace pdb
