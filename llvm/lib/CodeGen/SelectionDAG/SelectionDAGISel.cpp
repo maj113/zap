@@ -397,7 +397,7 @@ bool SelectionDAGISel::runOnMachineFunction(MachineFunction &mf) {
   // Release the function's scheduler, keeping its unit buffer.
   if (Scheduler) {
     Scheduler->SUnits.clear();
-    SpareSUnits.swap(Scheduler->SUnits);
+    SpareSUnits = std::move(Scheduler->SUnits);
     delete Scheduler;
     Scheduler = nullptr;
   }
@@ -794,7 +794,7 @@ void SelectionDAGISel::CodeGenAndEmitDAG() {
   // Schedule machine code.
   if (!Scheduler) {
     Scheduler = CreateScheduler();
-    Scheduler->SUnits.swap(SpareSUnits);
+    Scheduler->SUnits = std::move(SpareSUnits);
   }
   {
     Scheduler->Run(CurDAG, FuncInfo->MBB);

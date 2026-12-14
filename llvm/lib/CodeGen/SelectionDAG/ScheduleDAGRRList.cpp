@@ -1614,7 +1614,7 @@ protected:
   bool SrcOrder;
 
   // SUnits - The SUnits for the current graph.
-  std::vector<SUnit> *SUnits = nullptr;
+  SmallVectorImpl<SUnit> *SUnits = nullptr;
 
   MachineFunction &MF;
   const TargetInstrInfo *TII = nullptr;
@@ -1661,7 +1661,7 @@ public:
     return scheduleDAG->getHazardRec();
   }
 
-  void initNodes(std::vector<SUnit> &sunits) override;
+  void initNodes(SmallVectorImpl<SUnit> &sunits) override;
 
   void addNode(const SUnit *SU) override;
 
@@ -2655,7 +2655,7 @@ bool ilp_ls_rr_sort::operator()(SUnit *left, SUnit *right) const {
   return BURRSort(left, right, SPQ);
 }
 
-void RegReductionPQBase::initNodes(std::vector<SUnit> &sunits) {
+void RegReductionPQBase::initNodes(SmallVectorImpl<SUnit> &sunits) {
   SUnits = &sunits;
   // Reroute edges to nodes with multiple uses.
   if (!TracksRegPressure && !SrcOrder)

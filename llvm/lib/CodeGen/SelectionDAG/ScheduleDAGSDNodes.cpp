@@ -67,7 +67,7 @@ SUnit *ScheduleDAGSDNodes::newSUnit(SDNode *N) {
 #endif
   SUnits.emplace_back(N, (unsigned)SUnits.size());
   assert((Addr == nullptr || Addr == &SUnits[0]) &&
-         "SUnits std::vector reallocated on the fly!");
+         "SUnits reallocated on the fly!");
   SUnits.back().OrigNode = &SUnits.back();
   SUnit *SU = &SUnits.back();
   const TargetLowering &TLI = DAG->getTargetLoweringInfo();
