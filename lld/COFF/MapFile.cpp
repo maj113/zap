@@ -217,8 +217,14 @@ getSymbolLines(const COFFLinkerContext &ctx, ArrayRef<Defined *> syms) {
   SmallVector<SmallString<0>, 0> shards((syms.size() + shardSize - 1) /
                                         shardSize);
   parallelFor((size_t)0, shards.size(), [&](size_t shard) {
-    raw_svector_ostream os(shards[shard]);
     size_t end = std::min(syms.size(), (shard + 1) * shardSize);
+    // A line is 44 bytes, the name padded to 26 and the file's name (about 36
+    // bytes allowed for it).
+    size_t estimate = 0;
+    for (size_t i = shard * shardSize; i != end; ++i)
+      estimate += 80 + std::max<size_t>(syms[i]->getName().size(), 26);
+    shards[shard].reserve(estimate);
+    raw_svector_ostream os(shards[shard]);
     for (size_t i = shard * shardSize; i != end; ++i)
       writeSymbolLine(ctx, os, syms[i]);
   });

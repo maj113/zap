@@ -179,9 +179,16 @@ static SectionSyms getSectionSyms(Ctx &ctx, ArrayRef<Defined *> syms) {
   ret.shards.resize((n + SectionSyms::shardSize - 1) / SectionSyms::shardSize);
   ret.ends.resize(n);
   parallelFor(0, ret.shards.size(), [&](size_t shard) {
+    size_t end = std::min(n, (shard + 1) * SectionSyms::shardSize);
+    // A line is 66 bytes of header, indent and newline plus the name; an
+    // Itanium name demangles to about twice its length (the reference app's Linux
+    // client: 50 bytes mangled, 94 demangled on average).
+    size_t estimate = 0;
+    for (size_t i = shard * SectionSyms::shardSize; i != end; ++i)
+      estimate += 66 + 2 * ret.entries[i].sym->getName().size();
+    ret.shards[shard].reserve(estimate);
     raw_svector_ostream os(ret.shards[shard]);
     DemangleBuffer demangled;
-    size_t end = std::min(n, (shard + 1) * SectionSyms::shardSize);
     for (size_t i = shard * SectionSyms::shardSize; i != end; ++i) {
       const Entry &e = ret.entries[i];
       OutputSection *osec = e.sym->getOutputSection();
