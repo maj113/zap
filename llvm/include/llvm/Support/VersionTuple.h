@@ -19,7 +19,6 @@
 #include "llvm/ADT/bit.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Freestanding.h"
-#include <tuple>
 
 namespace llvm {
 template <typename HasherT, llvm::endianness Endianness> class HashBuilder;
@@ -74,10 +73,6 @@ public:
       : Major(Major), Minor(Minor), HasMinor(true), Subminor(Subminor),
         HasSubminor(true), Build(Build), Subbuild(Subbuild), HasBuild(true),
         HasSubbuild(true) {}
-
-  std::tuple<unsigned, unsigned, unsigned, unsigned, unsigned> asTuple() const {
-    return {Major, Minor, Subminor, Build, Subbuild};
-  }
 
   /// Determine whether this version information is empty
   /// (e.g., all version components are zero).
@@ -149,7 +144,9 @@ public:
   /// Determine if two version numbers are equivalent. If not
   /// provided, minor and subminor version numbers are considered to be zero.
   friend bool operator==(const VersionTuple &X, const VersionTuple &Y) {
-    return X.asTuple() == Y.asTuple();
+    return X.Major == Y.Major && X.Minor == Y.Minor &&
+           X.Subminor == Y.Subminor && X.Build == Y.Build &&
+           X.Subbuild == Y.Subbuild;
   }
 
   /// Determine if two version numbers are not equivalent.
@@ -165,7 +162,15 @@ public:
   /// If not provided, minor and subminor version numbers are considered to be
   /// zero.
   friend bool operator<(const VersionTuple &X, const VersionTuple &Y) {
-    return X.asTuple() < Y.asTuple();
+    if (X.Major != Y.Major)
+      return X.Major < Y.Major;
+    if (X.Minor != Y.Minor)
+      return X.Minor < Y.Minor;
+    if (X.Subminor != Y.Subminor)
+      return X.Subminor < Y.Subminor;
+    if (X.Build != Y.Build)
+      return X.Build < Y.Build;
+    return X.Subbuild < Y.Subbuild;
   }
 
   /// Determine whether one version number follows another.
