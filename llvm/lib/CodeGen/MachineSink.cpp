@@ -92,8 +92,9 @@ class MachineSinking {
   // Required for split critical edge
   MachineLoopInfo *MLI;
 
-  // Remember which edges have been considered for breaking.
-  SmallSet<std::pair<MachineBasicBlock *, MachineBasicBlock *>, 8>
+  // Remember which edges have been considered for breaking (only inserted into
+  // and cleared, so a hash set does: SmallSet's large mode is a std::set).
+  SmallDenseSet<std::pair<MachineBasicBlock *, MachineBasicBlock *>, 8>
       CEBCandidates;
   // Memorize the register that also wanted to sink into the same block along
   // a different critical edge.
