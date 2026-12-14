@@ -10525,46 +10525,51 @@ QualType ASTContext::mergeTagDefinitions(QualType LHS, QualType RHS) {
   return Ctx.IsEquivalent(LHS, RHS) ? LHS : QualType{};
 }
 
-std::optional<QualType> ASTContext::tryMergeOverflowBehaviorTypes(
+bool ASTContext::tryMergeOverflowBehaviorTypes(
     QualType LHS, QualType RHS, bool OfBlockPointer, bool Unqualified,
-    bool BlockReturnType, bool IsConditionalOperator) {
+    bool BlockReturnType, bool IsConditionalOperator, QualType &Merged) {
   const auto *LHSOBT = LHS->getAs<OverflowBehaviorType>();
   const auto *RHSOBT = RHS->getAs<OverflowBehaviorType>();
 
   if (!LHSOBT && !RHSOBT)
-    return std::nullopt;
+    return false;
 
-  if (LHSOBT) {
-    if (RHSOBT) {
-      if (LHSOBT->getBehaviorKind() != RHSOBT->getBehaviorKind())
-        return QualType();
-
-      QualType MergedUnderlying = mergeTypes(
-          LHSOBT->getUnderlyingType(), RHSOBT->getUnderlyingType(),
-          OfBlockPointer, Unqualified, BlockReturnType, IsConditionalOperator);
-
-      if (MergedUnderlying.isNull())
-        return QualType();
-
-      if (getCanonicalType(LHSOBT) == getCanonicalType(RHSOBT)) {
-        if (LHSOBT->getUnderlyingType() == RHSOBT->getUnderlyingType())
-          return getCommonSugaredType(LHS, RHS);
-        return getOverflowBehaviorType(
-            LHSOBT->getBehaviorKind(),
-            getCanonicalType(LHSOBT->getUnderlyingType()));
-      }
-
-      // For different underlying types that successfully merge, wrap the
-      // merged underlying type with the common overflow behavior
-      return getOverflowBehaviorType(LHSOBT->getBehaviorKind(),
-                                     MergedUnderlying);
-    }
-    return mergeTypes(LHSOBT->getUnderlyingType(), RHS, OfBlockPointer,
-                      Unqualified, BlockReturnType, IsConditionalOperator);
+  if (!LHSOBT) {
+    Merged = mergeTypes(LHS, RHSOBT->getUnderlyingType(), OfBlockPointer,
+                        Unqualified, BlockReturnType, IsConditionalOperator);
+    return true;
+  }
+  if (!RHSOBT) {
+    Merged = mergeTypes(LHSOBT->getUnderlyingType(), RHS, OfBlockPointer,
+                        Unqualified, BlockReturnType, IsConditionalOperator);
+    return true;
   }
 
-  return mergeTypes(LHS, RHSOBT->getUnderlyingType(), OfBlockPointer,
-                    Unqualified, BlockReturnType, IsConditionalOperator);
+  Merged = QualType();
+  if (LHSOBT->getBehaviorKind() != RHSOBT->getBehaviorKind())
+    return true;
+
+  QualType MergedUnderlying = mergeTypes(
+      LHSOBT->getUnderlyingType(), RHSOBT->getUnderlyingType(), OfBlockPointer,
+      Unqualified, BlockReturnType, IsConditionalOperator);
+  if (MergedUnderlying.isNull())
+    return true;
+
+  if (getCanonicalType(LHSOBT) == getCanonicalType(RHSOBT)) {
+    if (LHSOBT->getUnderlyingType() == RHSOBT->getUnderlyingType())
+      Merged = getCommonSugaredType(LHS, RHS);
+    else
+      Merged = getOverflowBehaviorType(
+          LHSOBT->getBehaviorKind(),
+          getCanonicalType(LHSOBT->getUnderlyingType()));
+    return true;
+  }
+
+  // For different underlying types that successfully merge, wrap the
+  // merged underlying type with the common overflow behavior
+  Merged =
+      getOverflowBehaviorType(LHSOBT->getBehaviorKind(), MergedUnderlying);
+  return true;
 }
 
 QualType ASTContext::mergeTypes(QualType LHS, QualType RHS, bool OfBlockPointer,
@@ -10574,10 +10579,11 @@ QualType ASTContext::mergeTypes(QualType LHS, QualType RHS, bool OfBlockPointer,
   if (LHS->getAs<ReferenceType>() || RHS->getAs<ReferenceType>())
     return {};
 
-  if (std::optional<QualType> MergedOBT =
-          tryMergeOverflowBehaviorTypes(LHS, RHS, OfBlockPointer, Unqualified,
-                                        BlockReturnType, IsConditionalOperator))
-    return *MergedOBT;
+  if (QualType MergedOBT;
+      tryMergeOverflowBehaviorTypes(LHS, RHS, OfBlockPointer, Unqualified,
+                                    BlockReturnType, IsConditionalOperator,
+                                    MergedOBT))
+    return MergedOBT;
 
   if (Unqualified) {
     LHS = LHS.getUnqualifiedType();
