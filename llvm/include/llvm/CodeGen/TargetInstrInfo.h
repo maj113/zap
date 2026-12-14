@@ -1127,7 +1127,8 @@ public:
   bool isReassociationCandidate(const MachineInstr &Inst, bool &Commuted) const;
 
   /// Return true when \P Inst is both associative and commutative. If \P Invert
-  /// is true, then the inverse of \P Inst operation must be tested.
+  /// is true, then the inverse of \P Inst operation must be tested (no target
+  /// has inverse operations, so the generic code never asks).
   virtual bool isAssociativeAndCommutative(const MachineInstr &Inst,
                                            bool Invert = false) const {
     return false;
@@ -1167,15 +1168,6 @@ public:
                              MachineRegisterInfo &MRI,
                              DenseMap<Register, unsigned> &InstrIdxForVirtReg,
                              Register ResultReg) const;
-
-  /// Return the inverse operation opcode if it exists for \P Opcode (e.g. add
-  /// for sub and vice versa).
-  virtual std::optional<unsigned> getInverseOpcode(unsigned Opcode) const {
-    return std::nullopt;
-  }
-
-  /// Return true when \P Opcode1 or its inversion is equal to \P Opcode2.
-  bool areOpcodesEqualOrInverse(unsigned Opcode1, unsigned Opcode2) const;
 
   /// Return true when \P Inst has reassociable operands in the same \P MBB.
   virtual bool hasReassociableOperands(const MachineInstr &Inst,
@@ -1223,14 +1215,6 @@ public:
                       SmallVectorImpl<MachineInstr *> &DelInstrs,
                       ArrayRef<unsigned> OperandIndices,
                       DenseMap<Register, unsigned> &InstrIdxForVirtReg) const;
-
-  /// Reassociation of some instructions requires inverse operations (e.g.
-  /// (X + A) - Y => (X - Y) + A). This method returns a pair of new opcodes
-  /// (new root opcode, new prev opcode) that must be used to reassociate \P
-  /// Root and \P Prev accoring to \P Pattern.
-  std::pair<unsigned, unsigned>
-  getReassociationOpcodes(unsigned Pattern, const MachineInstr &Root,
-                          const MachineInstr &Prev) const;
 
   /// This is an architecture-specific helper function of reassociateOps.
   /// Set special operand attributes for new instructions after reassociation.
