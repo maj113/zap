@@ -39,7 +39,6 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <iterator>
 #include <limits>
 #include <list>
@@ -988,15 +987,16 @@ template <class BT> void BlockFrequencyInfoImpl<BT>::initializeLoops() {
   };
 
   // Visit loops top down and assign them an index.
-  std::deque<std::pair<CycleRef, LoopData *>> Q;
+  // Breadth-first: Q keeps every visited cycle and Next walks it.
+  SmallVector<std::pair<CycleRef, LoopData *>, 16> Q;
   for (CycleRef C : CI->toplevel_cycles())
     Q.emplace_back(C, nullptr);
   if (Q.empty())
     return; // Early exit if there are no cycles.
-  while (!Q.empty()) {
-    CycleRef Cycle = Q.front().first;
-    LoopData *Parent = Q.front().second;
-    Q.pop_front();
+  for (size_t Next = 0; Next != Q.size();) {
+    CycleRef Cycle = Q[Next].first;
+    LoopData *Parent = Q[Next].second;
+    ++Next;
 
     if (hasLoop(Cycle)) {
       BlockNode Header = getNode(CI->getHeader(Cycle));
