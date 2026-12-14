@@ -53,8 +53,9 @@ private:
     /// The memory buffer for the file.
     std::unique_ptr<MemoryBuffer> Buffer;
 
-    /// Vector of offsets into Buffer at which there are line-endings
-    /// (lazily populated). Once populated, the '\n' that marks the end of
+    /// The offsets into Buffer at which there are line-endings (lazily
+    /// populated, as one block: the count, then the offsets; see
+    /// SourceMgr.cpp). Once populated, the '\n' that marks the end of
     /// line number N from [1..] is at Buffer[OffsetCache[N-1]]. Since
     /// these offsets are in sorted (ascending) order, they can be
     /// binary-searched for the first one after any given offset (eg. an
