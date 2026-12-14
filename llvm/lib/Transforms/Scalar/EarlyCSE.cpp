@@ -50,7 +50,6 @@
 #include "llvm/Transforms/Scalar.h"
 #include "llvm/Transforms/Utils/Local.h"
 #include <cassert>
-#include <deque>
 #include <memory>
 #include <utility>
 
@@ -1571,12 +1570,7 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
 }
 
 bool EarlyCSE::run() {
-  // Note, deque is being used here because there is significant performance
-  // gains over vector when the container becomes very large due to the
-  // specific access patterns. For more information see the mailing list
-  // discussion on this:
-  // http://lists.llvm.org/pipermail/llvm-commits/Week-of-Mon-20120116/135228.html
-  std::deque<StackNode *> nodesToProcess;
+  SmallVector<StackNode *, 16> nodesToProcess;
 
   bool Changed = false;
 

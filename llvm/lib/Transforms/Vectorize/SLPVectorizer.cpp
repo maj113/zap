@@ -33381,8 +33381,10 @@ bool SLPVectorizerPass::vectorizeHorReduction(
   // sub-trees not higher that RecursionMaxDepth were analyzed/vectorized.
   // If a horizintal reduction was not matched or vectorized we collect
   // instructions for possible later attempts for vectorization.
-  std::queue<std::pair<Instruction *, unsigned>> Stack;
-  Stack.emplace(SelectRoot(), 0);
+  // A FIFO: Stack keeps every queued root and Next walks it.
+  SmallVector<std::pair<Instruction *, unsigned>, 16> Stack;
+  Stack.emplace_back(SelectRoot(), 0);
+  size_t Next = 0;
   SmallPtrSet<Value *, 8> VisitedInstrs;
   bool Res = false;
   auto TryToReduce = [this, &R, TTI = TTI](Instruction *Inst,
@@ -33439,11 +33441,10 @@ bool SLPVectorizerPass::vectorizeHorReduction(
     return true;
   };
 
-  while (!Stack.empty()) {
+  while (Next != Stack.size()) {
     Instruction *Inst;
     unsigned Level;
-    std::tie(Inst, Level) = Stack.front();
-    Stack.pop();
+    std::tie(Inst, Level) = Stack[Next++];
     // Do not try to analyze instruction that has already been vectorized.
     // This may happen when we vectorize instruction operands on a previous
     // iteration while stack was populated before that happened.
@@ -33456,7 +33457,7 @@ bool SLPVectorizerPass::vectorizeHorReduction(
       Res = true;
       if (auto *I = dyn_cast<Instruction>(VectorizedV); I && I != Inst) {
         // Try to find another reduction.
-        Stack.emplace(I, Level);
+        Stack.emplace_back(I, Level);
         continue;
       }
       if (R.isDeleted(Inst))
@@ -33464,7 +33465,7 @@ bool SLPVectorizerPass::vectorizeHorReduction(
     } else {
       // We could not vectorize `Inst` so try to use it as a future seed.
       if (!TryAppendToPostponedInsts(Inst)) {
-        assert(Stack.empty() && "Expected empty stack");
+        assert(Next == Stack.size() && "Expected empty stack");
         break;
       }
     }
@@ -33480,7 +33481,7 @@ bool SLPVectorizerPass::vectorizeHorReduction(
           // separately.
           if (!isa<PHINode, CmpInst, InsertElementInst, InsertValueInst>(I) &&
               !R.isDeleted(I) && I->getParent() == BB)
-            Stack.emplace(I, Level);
+            Stack.emplace_back(I, Level);
   }
   return Res;
 }

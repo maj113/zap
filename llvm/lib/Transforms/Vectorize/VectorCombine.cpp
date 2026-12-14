@@ -39,7 +39,6 @@
 #include <array>
 #include <numeric>
 #include <optional>
-#include <queue>
 #include <set>
 
 #include "llvm/Transforms/Utils/InstructionWorklist.h"
@@ -4011,15 +4010,14 @@ bool VectorCombine::foldShuffleFromReductions(Instruction &I) {
   // Find all the inputs when looking through operations that do not alter the
   // lane order (binops, for example). Currently we look for a single shuffle,
   // and can ignore splat values.
-  std::queue<Value *> Worklist;
+  SmallVector<Value *, 16> Worklist;
   SmallPtrSet<Value *, 4> Visited;
   ShuffleVectorInst *Shuffle = nullptr;
   if (auto *Op = dyn_cast<Instruction>(I.getOperand(0)))
-    Worklist.push(Op);
+    Worklist.push_back(Op);
 
-  while (!Worklist.empty()) {
-    Value *CV = Worklist.front();
-    Worklist.pop();
+  for (size_t Next = 0; Next != Worklist.size();) {
+    Value *CV = Worklist[Next++];
     if (Visited.contains(CV))
       continue;
 
@@ -4032,7 +4030,7 @@ bool VectorCombine::foldShuffleFromReductions(Instruction &I) {
     if (auto *CI = dyn_cast<Instruction>(CV)) {
       if (CI->isBinaryOp()) {
         for (auto *Op : CI->operand_values())
-          Worklist.push(Op);
+          Worklist.push_back(Op);
         continue;
       } else if (auto *SV = dyn_cast<ShuffleVectorInst>(CI)) {
         if (Shuffle && Shuffle != SV)
