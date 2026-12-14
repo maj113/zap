@@ -39,7 +39,7 @@ public:
 
   CachedHashStringRef(StringRef S, uint32_t Hash)
       : P(S.data()), Size(S.size()), Hash(Hash) {
-    assert(S.size() <= std::numeric_limits<uint32_t>::max());
+    assert(S.size() <= UINT32_MAX);
   }
 
   StringRef val() const { return StringRef(P, Size); }
