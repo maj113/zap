@@ -206,26 +206,10 @@ private:
   /// The Compile Unit ID that we are currently processing.
   unsigned DwarfCompileUnitID = 0;
 
-  struct COFFSectionKey {
-    std::string SectionName;
-    StringRef GroupName;
-    int SelectionKey;
-    unsigned UniqueID;
-
-    COFFSectionKey(StringRef SectionName, StringRef GroupName, int SelectionKey,
-                   unsigned UniqueID)
-        : SectionName(SectionName), GroupName(GroupName),
-          SelectionKey(SelectionKey), UniqueID(UniqueID) {}
-
-    bool operator<(const COFFSectionKey &Other) const {
-      return std::tie(SectionName, GroupName, SelectionKey, UniqueID) <
-             std::tie(Other.SectionName, Other.GroupName, Other.SelectionKey,
-                      Other.UniqueID);
-    }
-  };
-
   StringMap<MCSectionMachO *> MachOUniquingMap;
-  std::map<COFFSectionKey, MCSectionCOFF *> COFFUniquingMap;
+  /// Keyed by the section name, a NUL, the COMDAT symbol name, a NUL, then the
+  /// selection and the unique ID as raw native-endian words.
+  StringMap<MCSectionCOFF *> COFFUniquingMap;
   StringMap<MCSectionELF *> ELFUniquingMap;
   StringMap<bool> RelSecNames;
 
