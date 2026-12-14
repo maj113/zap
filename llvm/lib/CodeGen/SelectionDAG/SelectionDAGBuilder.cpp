@@ -11050,8 +11050,7 @@ void SelectionDAGISel::LowerArguments(const Function &F, bool FastISel) {
   // flag to ask the target to give us the memory location of that argument if
   // available.
   ArgCopyElisionMapTy ArgCopyElisionCandidates;
-  findArgumentCopyElisionCandidates(DL, FuncInfo.get(),
-                                    ArgCopyElisionCandidates);
+  findArgumentCopyElisionCandidates(DL, FuncInfo, ArgCopyElisionCandidates);
 
   // Set up the incoming argument description vector.
   for (const Argument &Arg : F.args()) {

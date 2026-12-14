@@ -257,18 +257,26 @@ bool SelectionDAGISelLegacy::runOnMachineFunction(MachineFunction &MF) {
   return Selector->runOnMachineFunction(MF);
 }
 
+struct SelectionDAGISel::LoweringState {
+  FunctionLoweringInfo FuncInfo;
+  SelectionDAG DAG;
+  SelectionDAGBuilder SDB;
+
+  LoweringState(TargetMachine &TM, CodeGenOptLevel OL)
+      : DAG(TM, OL), SDB(DAG, FuncInfo, OL) {}
+};
+
 SelectionDAGISel::SelectionDAGISel(TargetMachine &tm, CodeGenOptLevel OL)
-    : TM(tm), FuncInfo(new FunctionLoweringInfo()),
-      CurDAG(new SelectionDAG(tm, OL)),
-      SDB(std::make_unique<SelectionDAGBuilder>(*CurDAG, *FuncInfo, OL)),
-      OptLevel(OL) {
+    : TM(tm), Lowering(new LoweringState(tm, OL)),
+      FuncInfo(&Lowering->FuncInfo), CurDAG(&Lowering->DAG),
+      SDB(&Lowering->SDB), OptLevel(OL) {
   initializeBranchProbabilityInfoWrapperPassPass(
       *PassRegistry::getPassRegistry());
   initializeAAResultsWrapperPassPass(*PassRegistry::getPassRegistry());
   initializeTargetLibraryInfoWrapperPassPass(*PassRegistry::getPassRegistry());
 }
 
-SelectionDAGISel::~SelectionDAGISel() { delete CurDAG; }
+SelectionDAGISel::~SelectionDAGISel() { delete Lowering; }
 
 void SelectionDAGISelLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   CodeGenOptLevel OptLevel = Selector->OptLevel;
@@ -1252,7 +1260,7 @@ void SelectionDAGISel::SelectAllBasicBlocks(const Function &Fn) {
   FuncInfo->MBB = FuncInfo->getMBB(&Fn.getEntryBlock());
   FuncInfo->InsertPt = FuncInfo->MBB->begin();
 
-  CurDAG->setFunctionLoweringInfo(FuncInfo.get());
+  CurDAG->setFunctionLoweringInfo(FuncInfo);
 
   if (!FastIS) {
     LowerArguments(Fn, /*FastISel=*/false);
