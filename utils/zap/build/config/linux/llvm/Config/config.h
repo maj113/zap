@@ -37,7 +37,7 @@
 
 /* Define to 1 if you have the declaration of `arc4random', and to 0 if you
    don't. (glibc has it from 2.36; Zap's Linux images import nothing newer
-   than 2.34.) */
+   than 2.34, and Process::GetRandomNumber calls getrandom instead.) */
 #define HAVE_DECL_ARC4RANDOM 0
 
 /* Define to 1 if you have the declaration of `strerror_s', and to 0 if you

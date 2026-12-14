@@ -28,6 +28,9 @@
 #ifdef HAVE_SYS_IOCTL_H
 #include <sys/ioctl.h>
 #endif
+#ifdef __linux__
+#include <sys/random.h>
+#endif
 
 //===----------------------------------------------------------------------===//
 //=== WARNING: Implementation here must contain only generic UNIX code that
@@ -314,7 +317,7 @@ const char *Process::OutputReverse() { return "\033[7m"; }
 
 const char *Process::ResetColor() { return "\033[0m"; }
 
-#if !HAVE_DECL_ARC4RANDOM
+#if !HAVE_DECL_ARC4RANDOM && !defined(__linux__)
 static unsigned GetRandomNumberSeed() {
   // Attempt to get the initial seed from /dev/urandom, if possible.
   int urandomFD = open("/dev/urandom", O_RDONLY);
@@ -340,7 +343,15 @@ static unsigned GetRandomNumberSeed() {
 #endif
 
 unsigned llvm::sys::Process::GetRandomNumber() {
-#if HAVE_DECL_ARC4RANDOM
+#if defined(__linux__)
+  // The kernel's random numbers, as arc4random draws them (getrandom is in
+  // glibc 2.25, inside the 2.34 Zap's Linux images may import): unique file
+  // names stay apart in processes started at the same moment.
+  unsigned Value;
+  while (::getrandom(&Value, sizeof(Value), 0) != ssize_t(sizeof(Value)))
+    ;
+  return Value;
+#elif HAVE_DECL_ARC4RANDOM
   return arc4random();
 #else
   static int x = (static_cast<void>(::srand(GetRandomNumberSeed())), 0);
