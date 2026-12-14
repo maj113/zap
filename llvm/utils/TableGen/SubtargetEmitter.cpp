@@ -160,7 +160,7 @@ public:
   SubtargetEmitter(const RecordKeeper &R)
       : TargetFeaturesEmitter(R), TGT(R), SchedModels(TGT.getSchedModels()) {}
 
-  void run(raw_ostream &O) override;
+  void run(raw_ostream &O);
 
   // The large sections go to their own files; see splitIfDefSections.
   TableGenOutputFiles run(StringRef FilenamePrefix) {
