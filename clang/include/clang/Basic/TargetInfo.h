@@ -47,6 +47,7 @@
 #include <vector>
 
 namespace llvm {
+class Arena;
 struct fltSemantics;
 }
 
@@ -288,9 +289,11 @@ public:
   ///
   /// \param Opts - The options to use to initialize the target. The target may
   /// modify the options to canonicalize the target feature information to match
-  /// what the backend expects. These must outlive the returned TargetInfo.
+  /// what the backend expects. These must outlive the returned TargetInfo, as
+  /// must \p Strings, which holds the feature strings it adds to them.
   static TargetInfo *CreateTargetInfo(DiagnosticsEngine &Diags,
-                                      TargetOptions &Opts);
+                                      TargetOptions &Opts,
+                                      llvm::Arena &Strings);
 
   virtual ~TargetInfo();
 
@@ -1396,7 +1399,7 @@ public:
   /// to merely a TargetInfo initialization routine.
   ///
   /// \return  False on error.
-  virtual bool handleTargetFeatures(std::vector<std::string> &Features,
+  virtual bool handleTargetFeatures(ArrayRef<StringRef> Features,
                                     DiagnosticsEngine &Diags) {
     return true;
   }

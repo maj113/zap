@@ -326,7 +326,7 @@ public:
 
   bool hasFeature(StringRef Feature) const final;
 
-  bool handleTargetFeatures(std::vector<std::string> &Features,
+  bool handleTargetFeatures(ArrayRef<StringRef> Features,
                             DiagnosticsEngine &Diags) override;
 
   StringRef getABI() const override {
@@ -618,7 +618,7 @@ public:
     resetDataLayout();
   }
 
-  bool handleTargetFeatures(std::vector<std::string> &Features,
+  bool handleTargetFeatures(ArrayRef<StringRef> Features,
                             DiagnosticsEngine &Diags) override {
     if (!DarwinTargetInfo<X86_64TargetInfo>::handleTargetFeatures(Features,
                                                                   Diags))
