@@ -435,8 +435,7 @@ using ClobberedRegUnitSet = SmallSet<MCRegUnit, 16>;
 /// Append the expression \p Addition to \p Original and return the result.
 static const DIExpression *combineDIExpressions(const DIExpression *Original,
                                                 const DIExpression *Addition) {
-  std::vector<uint64_t> Elts(Addition->getElements().begin(),
-                             Addition->getElements().end());
+  SmallVector<uint64_t> Elts(Addition->getElements());
   // Avoid multiple DW_OP_stack_values.
   if (Original->isImplicit() && Addition->isImplicit())
     llvm::erase(Elts, dwarf::DW_OP_stack_value);
@@ -3259,7 +3258,7 @@ emitRangeList(DwarfDebug &DD, AsmPrinter *Asm, MCSymbol *Sym, const Ranges &R,
 
   // Gather all the ranges that apply to the same section so they can share
   // a base address entry.
-  SmallMapVector<const MCSection *, std::vector<decltype(&*R.begin())>, 16>
+  SmallMapVector<const MCSection *, SmallVector<decltype(&*R.begin()), 0>, 16>
       SectionRanges;
 
   for (const auto &Range : R)
@@ -3456,7 +3455,7 @@ void DwarfDebug::emitDebugARanges() {
     }
   }
 
-  DenseMap<DwarfCompileUnit *, std::vector<ArangeSpan>> Spans;
+  DenseMap<DwarfCompileUnit *, SmallVector<ArangeSpan, 0>> Spans;
 
   for (auto &I : SectionMap) {
     MCSection *Section = I.first;
@@ -3504,7 +3503,7 @@ void DwarfDebug::emitDebugARanges() {
   unsigned PtrSize = Asm->MAI.getCodePointerSize();
 
   // Build a list of CUs used.
-  std::vector<DwarfCompileUnit *> CUs;
+  SmallVector<DwarfCompileUnit *> CUs;
   for (const auto &it : Spans) {
     DwarfCompileUnit *CU = it.first;
     CUs.push_back(CU);
@@ -3517,7 +3516,7 @@ void DwarfDebug::emitDebugARanges() {
 
   // Emit an arange table for each CU we used.
   for (DwarfCompileUnit *CU : CUs) {
-    std::vector<ArangeSpan> &List = Spans[CU];
+    SmallVectorImpl<ArangeSpan> &List = Spans[CU];
 
     // Describe the skeleton CU's offset and length, not the dwo file's.
     if (auto *Skel = CU->getSkeleton())

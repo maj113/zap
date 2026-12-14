@@ -213,7 +213,7 @@ public:
     DIE *Die = nullptr;
   };
 
-  std::vector<BaseTypeRef> ExprRefedBaseTypes;
+  SmallVector<BaseTypeRef, 0> ExprRefedBaseTypes;
 
   /// Get or create global variable DIE.
   DIE *

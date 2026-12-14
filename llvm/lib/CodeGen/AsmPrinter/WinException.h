@@ -14,7 +14,7 @@
 #define LLVM_LIB_CODEGEN_ASMPRINTER_WIN64EXCEPTION_H
 
 #include "EHStreamer.h"
-#include <vector>
+#include "llvm/ADT/SmallVector.h"
 
 namespace llvm {
 class GlobalValue;
@@ -46,7 +46,7 @@ class LLVM_LIBRARY_VISIBILITY WinException : public EHStreamer {
   MCSection *CurrentFuncletTextSection = nullptr;
 
   /// The list of symbols to add to the ehcont section
-  std::vector<const MCSymbol *> EHContTargets;
+  SmallVector<const MCSymbol *, 0> EHContTargets;
 
   void emitCSpecificHandlerTable(const MachineFunction *MF);
 

@@ -253,7 +253,7 @@ struct LandingPadInfo {
   SmallVector<MCSymbol *, 1> BeginLabels;  // Labels prior to invoke.
   SmallVector<MCSymbol *, 1> EndLabels;    // Labels after invoke.
   MCSymbol *LandingPadLabel = nullptr;     // Label at beginning of landing pad.
-  std::vector<int> TypeIds;                // List of type ids (filters negative).
+  SmallVector<int, 0> TypeIds;             // List of type ids (filters negative).
 
   explicit LandingPadInfo(MachineBasicBlock *MBB)
       : LandingPadBlock(MBB) {}
@@ -354,17 +354,17 @@ class LLVM_ABI MachineFunction {
 
   /// List of basic blocks immediately following calls to _setjmp. Used to
   /// construct a table of valid longjmp targets for Windows Control Flow Guard.
-  std::vector<MCSymbol *> LongjmpTargets;
+  SmallVector<MCSymbol *, 0> LongjmpTargets;
 
   /// List of basic blocks that are the targets for Windows EH Continuation
   /// Guard.
-  std::vector<MCSymbol *> EHContTargets;
+  SmallVector<MCSymbol *, 0> EHContTargets;
 
   /// \name Exception Handling
   /// \{
 
   /// List of LandingPadInfo describing the landing pad information.
-  std::vector<LandingPadInfo> LandingPads;
+  SmallVector<LandingPadInfo, 0> LandingPads;
 
   /// Map a landing pad's EH symbol to the call site indexes.
   DenseMap<MCSymbol*, SmallVector<unsigned, 4>> LPadToCallSiteMap;
@@ -373,7 +373,7 @@ class LLVM_ABI MachineFunction {
   DenseMap<MCSymbol*, unsigned> CallSiteMap;
 
   /// CodeView label annotations.
-  std::vector<std::pair<MCSymbol *, MDNode *>> CodeViewAnnotations;
+  SmallVector<std::pair<MCSymbol *, MDNode *>, 0> CodeViewAnnotations;
 
   bool CallsEHReturn = false;
   bool CallsUnwindInit = false;
@@ -384,13 +384,13 @@ class LLVM_ABI MachineFunction {
   bool IsOutlined = false;
 
   /// List of C++ TypeInfo used.
-  std::vector<const GlobalValue *> TypeInfos;
+  SmallVector<const GlobalValue *, 0> TypeInfos;
 
   /// List of typeids encoding filters used.
-  std::vector<unsigned> FilterIds;
+  SmallVector<unsigned, 0> FilterIds;
 
   /// List of the indices in FilterIds corresponding to filter terminators.
-  std::vector<unsigned> FilterEnds;
+  SmallVector<unsigned, 0> FilterEnds;
 
   /// \}
 
@@ -1157,9 +1157,7 @@ public:
   /// Returns a reference to a list of symbols immediately following calls to
   /// _setjmp in the function. Used to construct the longjmp target table used
   /// by Windows Control Flow Guard.
-  const std::vector<MCSymbol *> &getLongjmpTargets() const {
-    return LongjmpTargets;
-  }
+  ArrayRef<MCSymbol *> getLongjmpTargets() const { return LongjmpTargets; }
 
   /// Add the specified symbol to the list of valid longjmp targets for Windows
   /// Control Flow Guard.
@@ -1167,9 +1165,7 @@ public:
 
   /// Returns a reference to a list of symbols that are targets for Windows
   /// EH Continuation Guard.
-  const std::vector<MCSymbol *> &getEHContTargets() const {
-    return EHContTargets;
-  }
+  ArrayRef<MCSymbol *> getEHContTargets() const { return EHContTargets; }
 
   /// Add the specified symbol to the list of targets for Windows EH
   /// Continuation Guard.
@@ -1223,9 +1219,7 @@ public:
   LandingPadInfo &getOrCreateLandingPadInfo(MachineBasicBlock *LandingPad);
 
   /// Return a reference to the landing pad info for the current function.
-  const std::vector<LandingPadInfo> &getLandingPads() const {
-    return LandingPads;
-  }
+  ArrayRef<LandingPadInfo> getLandingPads() const { return LandingPads; }
 
   /// Forget the landing pads: a target turned them into ordinary blocks and
   /// there is no exception table to emit.
@@ -1297,15 +1291,11 @@ public:
   }
 
   /// Return a reference to the C++ typeinfo for the current function.
-  const std::vector<const GlobalValue *> &getTypeInfos() const {
-    return TypeInfos;
-  }
+  ArrayRef<const GlobalValue *> getTypeInfos() const { return TypeInfos; }
 
   /// Return a reference to the typeids encoding filters used in the current
   /// function.
-  const std::vector<unsigned> &getFilterIds() const {
-    return FilterIds;
-  }
+  ArrayRef<unsigned> getFilterIds() const { return FilterIds; }
 
   /// \}
 
