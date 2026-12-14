@@ -1477,13 +1477,14 @@ public:
     /// General intent for this predicate is to provide an optimization
     /// for functions that do not need this attribute inference at all
     /// (say, for functions that already have the attribute).
-    std::function<bool(const Function &)> SkipFunction;
+    bool (*SkipFunction)(const Function &);
 
-    /// Returns true if this instruction violates attribute assumptions.
-    std::function<bool(Instruction &)> InstrBreaksAttribute;
+    /// Returns true if this instruction violates attribute assumptions, given
+    /// the functions of the SCC being inferred.
+    bool (*InstrBreaksAttribute)(Instruction &, const SCCNodeSet &);
 
     /// Sets the inferred attribute for this function.
-    std::function<void(Function &)> SetAttribute;
+    void (*SetAttribute)(Function &);
 
     /// Attribute we derive.
     Attribute::AttrKind AKind;
@@ -1493,9 +1494,9 @@ public:
     bool RequiresExactDefinition;
 
     InferenceDescriptor(Attribute::AttrKind AK,
-                        std::function<bool(const Function &)> SkipFunc,
-                        std::function<bool(Instruction &)> InstrScan,
-                        std::function<void(Function &)> SetAttr,
+                        bool (*SkipFunc)(const Function &),
+                        bool (*InstrScan)(Instruction &, const SCCNodeSet &),
+                        void (*SetAttr)(Function &),
                         bool ReqExactDef)
         : SkipFunction(SkipFunc), InstrBreaksAttribute(InstrScan),
           SetAttribute(SetAttr), AKind(AK),
@@ -1551,7 +1552,7 @@ void AttributeInferer::run(const SCCNodeSet &SCCNodes,
     // Start instruction scan.
     for (Instruction &I : instructions(*F)) {
       llvm::erase_if(InferInThisFunc, [&](const InferenceDescriptor &ID) {
-        if (!ID.InstrBreaksAttribute(I))
+        if (!ID.InstrBreaksAttribute(I, SCCNodes))
           return false;
         // Remove attribute from further inference on any other functions
         // because attribute assumptions have just been violated.
@@ -1666,9 +1667,7 @@ static void inferConvergent(const SCCNodeSet &SCCNodes,
       // Skip non-convergent functions.
       [](const Function &F) { return !F.isConvergent(); },
       // Instructions that break non-convergent assumption.
-      [SCCNodes](Instruction &I) {
-        return InstrBreaksNonConvergent(I, SCCNodes);
-      },
+      InstrBreaksNonConvergent,
       [](Function &F) {
         F.setNotConvergent();
       },
@@ -1695,9 +1694,7 @@ static void inferAttrsFromFunctionBodies(const SCCNodeSet &SCCNodes,
       // Skip non-throwing functions.
       [](const Function &F) { return F.doesNotThrow(); },
       // Instructions that break non-throwing assumption.
-      [&SCCNodes](Instruction &I) {
-        return InstrBreaksNonThrowing(I, SCCNodes);
-      },
+      InstrBreaksNonThrowing,
       [](Function &F) {
         F.setDoesNotThrow();
       },
@@ -1714,9 +1711,7 @@ static void inferAttrsFromFunctionBodies(const SCCNodeSet &SCCNodes,
       // Skip functions known not to free memory.
       [](const Function &F) { return F.doesNotFreeMemory(); },
       // Instructions that break non-deallocating assumption.
-      [&SCCNodes](Instruction &I) {
-        return InstrBreaksNoFree(I, SCCNodes);
-      },
+      InstrBreaksNoFree,
       [](Function &F) {
         F.setDoesNotFreeMemory();
       },
@@ -1727,9 +1722,7 @@ static void inferAttrsFromFunctionBodies(const SCCNodeSet &SCCNodes,
       // Skip already marked functions.
       [](const Function &F) { return F.hasNoSync(); },
       // Instructions that break nosync assumption.
-      [&SCCNodes](Instruction &I) {
-        return InstrBreaksNoSync(I, SCCNodes);
-      },
+      InstrBreaksNoSync,
       [](Function &F) {
         F.setNoSync();
       },

@@ -552,7 +552,7 @@ void SCCPSolver::inferArgAttributes() const {
 /// holds all the state.
 class SCCPInstVisitor : public InstVisitor<SCCPInstVisitor> {
   const DataLayout &DL;
-  std::function<const TargetLibraryInfo &(Function &)> GetTLI;
+  function_ref<const TargetLibraryInfo &(Function &)> GetTLI;
   /// Basic blocks that are executable (but may not have been visited yet).
   SmallPtrSet<BasicBlock *, 8> BBExecutable;
   /// Basic blocks that are executable and have been visited at least once.
@@ -894,7 +894,7 @@ public:
   }
 
   SCCPInstVisitor(const DataLayout &DL,
-                  std::function<const TargetLibraryInfo &(Function &)> GetTLI,
+                  function_ref<const TargetLibraryInfo &(Function &)> GetTLI,
                   LLVMContext &Ctx)
       : DL(DL), GetTLI(GetTLI), Ctx(Ctx) {}
 
@@ -2319,9 +2319,9 @@ bool SCCPInstVisitor::resolvedUndefsIn(Function &F) {
 //
 SCCPSolver::SCCPSolver(
     const DataLayout &DL,
-    std::function<const TargetLibraryInfo &(Function &)> GetTLI,
+    function_ref<const TargetLibraryInfo &(Function &)> GetTLI,
     LLVMContext &Ctx)
-    : Visitor(new SCCPInstVisitor(DL, std::move(GetTLI), Ctx)) {}
+    : Visitor(new SCCPInstVisitor(DL, GetTLI, Ctx)) {}
 
 SCCPSolver::~SCCPSolver() = default;
 

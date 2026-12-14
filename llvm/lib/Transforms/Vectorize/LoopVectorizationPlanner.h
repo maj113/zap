@@ -862,7 +862,7 @@ class LoopVectorizationPlanner {
   OptimizationRemarkEmitter *ORE;
 
   /// Lazily fetch BranchProbabilityInfo, independent of BlockFrequencyInfo.
-  std::function<const BranchProbabilityInfo &()> GetBPI;
+  function_ref<const BranchProbabilityInfo &()> GetBPI;
 
   SmallVector<VPlanPtr, 4> VPlans;
 
@@ -897,7 +897,7 @@ public:
       std::unique_ptr<LoopVectorizationCostModel> CM,
       VFSelectionContext &Config, PredicatedScalarEvolution &PSE,
       OptimizationRemarkEmitter *ORE,
-      std::function<const BranchProbabilityInfo &()> GetBPI);
+      function_ref<const BranchProbabilityInfo &()> GetBPI);
 
   ~LoopVectorizationPlanner();
 
@@ -976,7 +976,7 @@ public:
   /// \p Predicate on Range.Start, possibly decreasing Range.End such that the
   /// returned value holds for the entire \p Range.
   static bool
-  getDecisionAndClampRange(const std::function<bool(ElementCount)> &Predicate,
+  getDecisionAndClampRange(function_ref<bool(ElementCount)> Predicate,
                            VFRange &Range);
 
   /// \return A VPlan for the most profitable epilogue vectorization, with its

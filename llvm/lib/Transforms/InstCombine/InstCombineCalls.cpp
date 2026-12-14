@@ -866,7 +866,7 @@ static bool haveSameOperands(const IntrinsicInst &I, const IntrinsicInst &E,
 //   call @llvm.foo.end(i1 0) ; &I
 static bool
 removeTriviallyEmptyRange(IntrinsicInst &EndI, InstCombinerImpl &IC,
-                          std::function<bool(const IntrinsicInst &)> IsStart) {
+                          function_ref<bool(const IntrinsicInst &)> IsStart) {
   // We start from the end intrinsic and scan backwards, so that InstCombine
   // has already processed (and potentially removed) all the instructions
   // before the end intrinsic.

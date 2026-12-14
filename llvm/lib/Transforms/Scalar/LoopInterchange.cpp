@@ -844,8 +844,9 @@ bool LoopInterchangeLegality::isLoopStructureUnderstood() {
   // Return true if V is InnerInduction, or a cast from
   // InnerInduction, or a binary operator that involves
   // InnerInduction and a constant.
-  std::function<bool(Value *)> IsPathToInnerIndVar;
-  IsPathToInnerIndVar = [this, &IsPathToInnerIndVar](const Value *V) -> bool {
+  function_ref<bool(const Value *)> IsPathToInnerIndVar;
+  auto IsPathToInnerIndVarImpl = [this,
+                                  &IsPathToInnerIndVar](const Value *V) -> bool {
     if (llvm::is_contained(InnerLoopInductions, V))
       return true;
     if (isa<Constant>(V))
@@ -860,6 +861,7 @@ bool LoopInterchangeLegality::isLoopStructureUnderstood() {
              IsPathToInnerIndVar(I->getOperand(1));
     return false;
   };
+  IsPathToInnerIndVar = IsPathToInnerIndVarImpl;
 
   // In case of multiple inner loop indvars, it is okay if LHS and RHS
   // are both inner indvar related variables.

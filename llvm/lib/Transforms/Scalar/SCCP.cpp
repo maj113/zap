@@ -44,9 +44,11 @@ using namespace llvm;
 static bool runSCCP(Function &F, const DataLayout &DL,
                     const TargetLibraryInfo *TLI, DominatorTree &DT,
                     AssumptionCache &AC) {
-  SCCPSolver Solver(
-      DL, [TLI](Function &F) -> const TargetLibraryInfo & { return *TLI; },
-      F.getContext());
+  // The solver keeps a function_ref to GetTLI, so it must outlive the solver.
+  auto GetTLI = [TLI](Function &F) -> const TargetLibraryInfo & {
+    return *TLI;
+  };
+  SCCPSolver Solver(DL, GetTLI, F.getContext());
 
   Solver.addPredicateInfo(F, DT, AC);
 

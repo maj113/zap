@@ -15,6 +15,7 @@
 #define LLVM_TRANSFORMS_UTILS_LOCAL_H
 
 #include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/IR/Dominators.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Transforms/Utils/SimplifyCFGOptions.h"
@@ -89,8 +90,7 @@ wouldInstructionBeTriviallyDead(const Instruction *I,
 LLVM_ABI bool RecursivelyDeleteTriviallyDeadInstructions(
     Value *V, const TargetLibraryInfo *TLI = nullptr,
     MemorySSAUpdater *MSSAU = nullptr,
-    std::function<void(Value *)> AboutToDeleteCallback =
-        std::function<void(Value *)>());
+    function_ref<void(Value *)> AboutToDeleteCallback = nullptr);
 
 /// Delete all of the instructions in `DeadInsts`, and all other instructions
 /// that deleting these in turn causes to be trivially dead.
@@ -103,8 +103,7 @@ LLVM_ABI bool RecursivelyDeleteTriviallyDeadInstructions(
 LLVM_ABI void RecursivelyDeleteTriviallyDeadInstructions(
     SmallVectorImpl<WeakTrackingVH> &DeadInsts,
     const TargetLibraryInfo *TLI = nullptr, MemorySSAUpdater *MSSAU = nullptr,
-    std::function<void(Value *)> AboutToDeleteCallback =
-        std::function<void(Value *)>());
+    function_ref<void(Value *)> AboutToDeleteCallback = nullptr);
 
 /// Same functionality as RecursivelyDeleteTriviallyDeadInstructions, but allow
 /// instructions that are not trivially dead. These will be ignored.
@@ -113,8 +112,7 @@ LLVM_ABI void RecursivelyDeleteTriviallyDeadInstructions(
 LLVM_ABI bool RecursivelyDeleteTriviallyDeadInstructionsPermissive(
     SmallVectorImpl<WeakTrackingVH> &DeadInsts,
     const TargetLibraryInfo *TLI = nullptr, MemorySSAUpdater *MSSAU = nullptr,
-    std::function<void(Value *)> AboutToDeleteCallback =
-        std::function<void(Value *)>());
+    function_ref<void(Value *)> AboutToDeleteCallback = nullptr);
 
 /// If the specified value is an effectively dead PHI node, due to being a
 /// def-use chain of single-use nodes that either forms a cycle or is terminated

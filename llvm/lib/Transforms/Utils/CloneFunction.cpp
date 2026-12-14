@@ -67,68 +67,61 @@ static void collectDebugInfoFromInstructions(const Function &F,
     DIFinder.processInstruction(*M, I);
 }
 
-// Create a predicate that matches the metadata that should be identity mapped
-// during function cloning.
-static MetadataPredicate
-createIdentityMDPredicate(const Function &F, CloneFunctionChangeType Changes) {
-  if (Changes >= CloneFunctionChangeType::DifferentModule)
-    return [](const Metadata *MD) { return false; };
-
-  DISubprogram *SPClonedWithinModule = F.getSubprogram();
-
+// Returns true if MD should be identity mapped when cloning a function whose
+// subprogram is SPClonedWithinModule within its own module.
+static bool isIdentityMDWithinModule(const Metadata *MD,
+                                     const DISubprogram *SPClonedWithinModule) {
   // Don't clone inlined subprograms.
   auto ShouldKeep = [SPClonedWithinModule](const DISubprogram *SP) -> bool {
     return SP != SPClonedWithinModule;
   };
 
-  return [=](const Metadata *MD) {
-    // Avoid cloning compile units.
-    if (isa<DICompileUnit>(MD))
-      return true;
+  // Avoid cloning compile units.
+  if (isa<DICompileUnit>(MD))
+    return true;
 
-    if (auto *SP = dyn_cast<DISubprogram>(MD))
-      return ShouldKeep(SP);
+  if (auto *SP = dyn_cast<DISubprogram>(MD))
+    return ShouldKeep(SP);
 
-    // If a subprogram isn't going to be cloned skip its lexical blocks as well.
-    if (auto *LScope = dyn_cast<DILocalScope>(MD))
-      return ShouldKeep(LScope->getSubprogram());
+  // If a subprogram isn't going to be cloned skip its lexical blocks as well.
+  if (auto *LScope = dyn_cast<DILocalScope>(MD))
+    return ShouldKeep(LScope->getSubprogram());
 
-    // Avoid cloning local variables of subprograms that won't be cloned.
-    if (auto *DV = dyn_cast<DILocalVariable>(MD))
-      if (auto *S = dyn_cast_or_null<DILocalScope>(DV->getScope()))
-        return ShouldKeep(S->getSubprogram());
+  // Avoid cloning local variables of subprograms that won't be cloned.
+  if (auto *DV = dyn_cast<DILocalVariable>(MD))
+    if (auto *S = dyn_cast_or_null<DILocalScope>(DV->getScope()))
+      return ShouldKeep(S->getSubprogram());
 
-    // DIGlobalVariableExpression representing static local variable may be
-    // encountered in DISubprogram's retainedNodes list. Do not remap it, and
-    // remove it from retainedNodes after mapping.
-    if (isa<DIGlobalVariableExpression>(MD))
-      return true;
+  // DIGlobalVariableExpression representing static local variable may be
+  // encountered in DISubprogram's retainedNodes list. Do not remap it, and
+  // remove it from retainedNodes after mapping.
+  if (isa<DIGlobalVariableExpression>(MD))
+    return true;
 
-    // Clone types that are local to subprograms being cloned.
-    // Avoid cloning other types.
-    auto *Type = dyn_cast<DIType>(MD);
-    if (!Type)
-      return false;
-
-    // No need to clone types if subprograms are not cloned.
-    if (SPClonedWithinModule == nullptr)
-      return true;
-
-    // Scopeless types may be derived from local types (e.g. pointers to local
-    // types). They may need cloning.
-    if (const DIDerivedType *DTy = dyn_cast_or_null<DIDerivedType>(Type);
-        DTy && !DTy->getScope())
-      return false;
-
-    auto *LScope = dyn_cast_or_null<DILocalScope>(Type->getScope());
-    if (!LScope)
-      return true;
-
-    if (ShouldKeep(LScope->getSubprogram()))
-      return true;
-
+  // Clone types that are local to subprograms being cloned.
+  // Avoid cloning other types.
+  auto *Type = dyn_cast<DIType>(MD);
+  if (!Type)
     return false;
-  };
+
+  // No need to clone types if subprograms are not cloned.
+  if (SPClonedWithinModule == nullptr)
+    return true;
+
+  // Scopeless types may be derived from local types (e.g. pointers to local
+  // types). They may need cloning.
+  if (const DIDerivedType *DTy = dyn_cast_or_null<DIDerivedType>(Type);
+      DTy && !DTy->getScope())
+    return false;
+
+  auto *LScope = dyn_cast_or_null<DILocalScope>(Type->getScope());
+  if (!LScope)
+    return true;
+
+  if (ShouldKeep(LScope->getSubprogram()))
+    return true;
+
+  return false;
 }
 
 /// See comments in Cloning.h.
@@ -332,7 +325,16 @@ void llvm::CloneFunctionInto(Function *NewFunc, const Function *OldFunc,
     }
   }
 
-  MetadataPredicate IdentityMD = createIdentityMDPredicate(*OldFunc, Changes);
+  // The metadata to identity map: none when cloning into a different module.
+  const DISubprogram *SPClonedWithinModule = OldFunc->getSubprogram();
+  auto IsIdentityMDWithinModule = [SPClonedWithinModule](const Metadata *MD) {
+    return isIdentityMDWithinModule(MD, SPClonedWithinModule);
+  };
+  auto IsNeverIdentityMD = [](const Metadata *) { return false; };
+  MetadataPredicate IdentityMD =
+      Changes >= CloneFunctionChangeType::DifferentModule
+          ? MetadataPredicate(IsNeverIdentityMD)
+          : MetadataPredicate(IsIdentityMDWithinModule);
 
   // Cloning is always a Module level operation, since Metadata needs to be
   // cloned.
@@ -396,7 +398,7 @@ void llvm::CloneFunctionInto(Function *NewFunc, const Function *OldFunc,
 ///
 Function *llvm::CloneFunction(Function *F, ValueToValueMapTy &VMap,
                               ClonedCodeInfo *CodeInfo) {
-  std::vector<Type *> ArgTypes;
+  SmallVector<Type *, 8> ArgTypes;
 
   // The user might be deleting arguments to the function by specifying them in
   // the VMap.  If so, we need to not add the arguments to the arg ty vector
@@ -458,7 +460,7 @@ public:
   /// The specified block is found to be reachable, clone it and
   /// anything that it can reach.
   void CloneBlock(const BasicBlock *BB, BasicBlock::const_iterator StartingInst,
-                  std::vector<const BasicBlock *> &ToClone);
+                  SmallVectorImpl<const BasicBlock *> &ToClone);
 };
 } // namespace
 
@@ -514,7 +516,7 @@ PruningFunctionCloner::cloneInstruction(BasicBlock::const_iterator II) {
 /// anything that it can reach.
 void PruningFunctionCloner::CloneBlock(
     const BasicBlock *BB, BasicBlock::const_iterator StartingInst,
-    std::vector<const BasicBlock *> &ToClone) {
+    SmallVectorImpl<const BasicBlock *> &ToClone) {
   WeakTrackingVH &BBEntry = VMap[BB];
 
   // Have we already cloned this block?
@@ -727,7 +729,7 @@ void llvm::CloneAndPruneIntoFromInst(Function *NewFunc, const Function *OldFunc,
   }
 
   // Clone the entry block, and anything recursively reachable from it.
-  std::vector<const BasicBlock *> CloneWorklist;
+  SmallVector<const BasicBlock *, 16> CloneWorklist;
   PFC.CloneBlock(StartingBB, StartingInst->getIterator(), CloneWorklist);
   while (!CloneWorklist.empty()) {
     const BasicBlock *BB = CloneWorklist.back();

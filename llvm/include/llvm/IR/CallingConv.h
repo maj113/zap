@@ -234,12 +234,6 @@ namespace CallingConv {
     /// Used for M68k interrupt routines.
     M68k_INTR = 101,
 
-    /// Preserve X0-X13, X19-X29, SP, Z0-Z31, P0-P15.
-    AArch64_SME_ABI_Support_Routines_PreserveMost_From_X0 = 102,
-
-    /// Preserve X2-X15, X19-X29, SP, Z0-Z31, P0-P15.
-    AArch64_SME_ABI_Support_Routines_PreserveMost_From_X2 = 103,
-
     /// Used on AMDGPUs to give the middle-end more control over argument
     /// placement.
     AMDGPU_CS_Chain = 104,
@@ -266,9 +260,6 @@ namespace CallingConv {
 
     /// Calling convention used for RISC-V V-extension.
     RISCV_VectorCall = 110,
-
-    /// Preserve X1-X15, X19-X29, SP, Z0-Z31, P0-P15.
-    AArch64_SME_ABI_Support_Routines_PreserveMost_From_X1 = 111,
 
     /// Calling convention used for RISC-V V-extension fixed vectors.
     RISCV_VLSCall_32 = 112,

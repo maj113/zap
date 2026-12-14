@@ -956,7 +956,7 @@ bool JumpThreadingPass::processBlock(BasicBlock *BB) {
   if (isa<UndefValue>(Condition) ||
       (FI && isa<UndefValue>(FI->getOperand(0)) && FI->hasOneUse())) {
     unsigned BestSucc = getBestDestForJumpOnUndef(BB);
-    std::vector<DominatorTree::UpdateType> Updates;
+    SmallVector<DominatorTree::UpdateType, 8> Updates;
 
     // Fold the branch/switch.
     Instruction *BBTerm = BB->getTerminator();
@@ -1594,7 +1594,7 @@ bool JumpThreadingPass::processThreadableEdges(Value *Cond, BasicBlock *BB,
   if (OnlyDest && OnlyDest != MultipleDestSentinel) {
     if (BB->hasNPredecessors(PredToDestList.size())) {
       bool SeenFirstBranchToOnlyDest = false;
-      std::vector <DominatorTree::UpdateType> Updates;
+      SmallVector<DominatorTree::UpdateType, 8> Updates;
       Updates.reserve(BB->getTerminator()->getNumSuccessors() - 1);
       for (BasicBlock *SuccBB : successors(BB)) {
         if (SuccBB == OnlyDest && !SeenFirstBranchToOnlyDest) {
@@ -2413,7 +2413,7 @@ BasicBlock *JumpThreadingPass::splitBlockPreds(BasicBlock *BB,
     NewBBs.push_back(SplitBlockPredecessors(BB, Preds, Suffix));
   }
 
-  std::vector<DominatorTree::UpdateType> Updates;
+  SmallVector<DominatorTree::UpdateType, 8> Updates;
   Updates.reserve((2 * Preds.size()) + NewBBs.size());
   for (auto *NewBB : NewBBs) {
     BlockFrequency NewBBFreq(0);
@@ -2561,7 +2561,7 @@ bool JumpThreadingPass::duplicateCondBranchOnPHIIntoPred(
   }
 
   // And finally, do it!  Start by factoring the predecessors if needed.
-  std::vector<DominatorTree::UpdateType> Updates;
+  SmallVector<DominatorTree::UpdateType, 8> Updates;
   BasicBlock *PredBB;
   if (PredBBs.size() == 1)
     PredBB = PredBBs[0];
@@ -2966,7 +2966,7 @@ bool JumpThreadingPass::tryToUnfoldSelectInCurrBB(BasicBlock *BB) {
     }
     SI->eraseFromParent();
     // NewBB and SplitBB are newly created blocks which require insertion.
-    std::vector<DominatorTree::UpdateType> Updates;
+    SmallVector<DominatorTree::UpdateType, 8> Updates;
     Updates.reserve((2 * SplitBB->getTerminator()->getNumSuccessors()) + 3);
     Updates.push_back({DominatorTree::Insert, BB, SplitBB});
     Updates.push_back({DominatorTree::Insert, BB, NewBB});

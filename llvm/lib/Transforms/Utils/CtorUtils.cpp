@@ -57,10 +57,10 @@ static void removeGlobalCtors(GlobalVariable *GCL, const BitVector &CtorsToRemov
 
 /// Given a llvm.global_ctors list that we can understand,
 /// return a list of the functions and null terminator as a vector.
-static std::vector<std::pair<uint32_t, Function *>>
+static SmallVector<std::pair<uint32_t, Function *>, 8>
 parseGlobalCtors(GlobalVariable *GV) {
   ConstantArray *CA = cast<ConstantArray>(GV->getInitializer());
-  std::vector<std::pair<uint32_t, Function *>> Result;
+  SmallVector<std::pair<uint32_t, Function *>, 8> Result;
   Result.reserve(CA->getNumOperands());
   for (auto &V : CA->operands()) {
     ConstantStruct *CS = cast<ConstantStruct>(V);
@@ -110,7 +110,7 @@ bool llvm::optimizeGlobalCtorsList(
   if (!GlobalCtors)
     return false;
 
-  std::vector<std::pair<uint32_t, Function *>> Ctors =
+  SmallVector<std::pair<uint32_t, Function *>, 8> Ctors =
       parseGlobalCtors(GlobalCtors);
   if (Ctors.empty())
     return false;
@@ -118,7 +118,7 @@ bool llvm::optimizeGlobalCtorsList(
   bool MadeChange = false;
   // Loop over global ctors, optimizing them when we can.
   BitVector CtorsToRemove(Ctors.size());
-  std::vector<size_t> CtorsByPriority(Ctors.size());
+  SmallVector<size_t, 8> CtorsByPriority(Ctors.size());
   std::iota(CtorsByPriority.begin(), CtorsByPriority.end(), 0);
   stable_sort(CtorsByPriority, [&](size_t LHS, size_t RHS) {
     return Ctors[LHS].first < Ctors[RHS].first;

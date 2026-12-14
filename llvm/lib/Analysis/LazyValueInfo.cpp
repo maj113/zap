@@ -345,7 +345,7 @@ class LazyValueInfoImpl {
                                            BasicBlock *BB);
   std::optional<ValueLatticeElement> solveBlockValueBinaryOpImpl(
       Instruction *I, BasicBlock *BB,
-      std::function<ConstantRange(const ConstantRange &, const ConstantRange &)>
+      function_ref<ConstantRange(const ConstantRange &, const ConstantRange &)>
           OpFn);
   std::optional<ValueLatticeElement>
   solveBlockValueBinaryOp(BinaryOperator *BBI, BasicBlock *BB);
@@ -916,7 +916,7 @@ LazyValueInfoImpl::solveBlockValueCast(CastInst *CI, BasicBlock *BB) {
 std::optional<ValueLatticeElement>
 LazyValueInfoImpl::solveBlockValueBinaryOpImpl(
     Instruction *I, BasicBlock *BB,
-    std::function<ConstantRange(const ConstantRange &, const ConstantRange &)>
+    function_ref<ConstantRange(const ConstantRange &, const ConstantRange &)>
         OpFn) {
   Value *LHS = I->getOperand(0);
   Value *RHS = I->getOperand(1);
