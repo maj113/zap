@@ -179,6 +179,10 @@ getSymbolStrings(const COFFLinkerContext &ctx, ArrayRef<Defined *> syms) {
         fileDescr += sys::path::filename(file->getName());
       }
     }
+    // One allocation for the whole line: header 14, 7 spaces, the name padded
+    // to 26, a space, 16 hex digits, and 5 spaces before the file.
+    str[i].reserve(38 + std::max<size_t>(sym->getName().size(), 26) +
+                   (fileDescr.empty() ? 0 : 5 + fileDescr.size()));
     writeHeader(os, sectionIdx, address);
     os << "       ";
     os << left_justify(sym->getName(), 26);
