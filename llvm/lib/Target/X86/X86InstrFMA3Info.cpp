@@ -13,7 +13,6 @@
 
 #include "X86InstrFMA3Info.h"
 #include "X86InstrInfo.h"
-#include <atomic>
 #include <cassert>
 #include <cstdint>
 
@@ -140,11 +139,11 @@ static const X86InstrFMA3Group RoundGroups[] = {
 
 static void verifyTables() {
 #ifndef NDEBUG
-  static std::atomic<bool> TableChecked(false);
-  if (!TableChecked.load(std::memory_order_relaxed)) {
+  static bool TableChecked = false;
+  if (!__atomic_load_n(&TableChecked, __ATOMIC_RELAXED)) {
     assert(llvm::is_sorted(Groups) && llvm::is_sorted(RoundGroups) &&
            llvm::is_sorted(BroadcastGroups) && "FMA3 tables not sorted!");
-    TableChecked.store(true, std::memory_order_relaxed);
+    __atomic_store_n(&TableChecked, true, __ATOMIC_RELAXED);
   }
 #endif
 }

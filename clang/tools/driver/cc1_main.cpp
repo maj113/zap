@@ -168,9 +168,9 @@ static int PrintEnabledExtensions(const TargetOptions& TargetOpts) {
   // provided by MCSubtargetInfo, which match the '-target-feature' values.
   const llvm::SmallVector<const llvm::SubtargetFeatureKV *, 0> Features =
       MCInfo.getEnabledProcessorFeatures();
-  std::set<llvm::StringRef> EnabledFeatureNames;
+  llvm::SmallVector<llvm::StringRef, 32> EnabledFeatureNames;
   for (const llvm::SubtargetFeatureKV *feature : Features)
-    EnabledFeatureNames.insert(feature->key());
+    EnabledFeatureNames.push_back(feature->key());
 
   if (MachineTriple.isAArch64())
     llvm::AArch64::printEnabledExtensions(EnabledFeatureNames);

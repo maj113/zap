@@ -594,11 +594,11 @@ static int Lookup(ArrayRef<TableEntry> Table, unsigned Opcode) {
 #else
 #define ASSERT_SORTED(TABLE)                                                   \
   {                                                                            \
-    static std::atomic<bool> TABLE##Checked(false);                            \
-    if (!TABLE##Checked.load(std::memory_order_relaxed)) {                     \
+    static bool TABLE##Checked = false;                                        \
+    if (!__atomic_load_n(&TABLE##Checked, __ATOMIC_RELAXED)) {                 \
       assert(is_sorted(TABLE) &&                                               \
              "All lookup tables must be sorted for efficient access!");        \
-      TABLE##Checked.store(true, std::memory_order_relaxed);                   \
+      __atomic_store_n(&TABLE##Checked, true, __ATOMIC_RELAXED);               \
     }                                                                          \
   }
 #endif

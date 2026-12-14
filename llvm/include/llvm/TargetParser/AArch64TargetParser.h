@@ -26,7 +26,6 @@
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/SubtargetFeature.h"
 #include <optional>
-#include <set>
 #include <vector>
 
 namespace llvm {
@@ -218,12 +217,14 @@ struct ExtensionSet {
   // for reconstructing an ExtensionSet from the output of toLLVMFeatures().
   // Features that are not recognized are pushed back to \p NonExtensions.
   LLVM_ABI void
-  reconstructFromParsedFeatures(const std::vector<std::string> &Features,
+  reconstructFromParsedFeatures(ArrayRef<std::string> Features,
                                 std::vector<std::string> &NonExtensions);
 
   // Convert the set of enabled extension to an LLVM feature list, appending
   // them to Features.
-  template <typename T> void toLLVMFeatureList(std::vector<T> &Features) const {
+  template <typename Container>
+  void toLLVMFeatureList(Container &Features) const {
+    using T = typename Container::value_type;
     if (BaseArch && !StrTab[BaseArch->ArchFeature].empty())
       Features.emplace_back(T(StrTab[BaseArch->ArchFeature]));
 
@@ -291,8 +292,7 @@ LLVM_ABI APInt getCpuSupportsMask(ArrayRef<StringRef> Features);
 
 LLVM_ABI void PrintSupportedExtensions();
 
-LLVM_ABI void
-printEnabledExtensions(const std::set<StringRef> &EnabledFeatureNames);
+LLVM_ABI void printEnabledExtensions(ArrayRef<StringRef> EnabledFeatureNames);
 
 } // namespace AArch64
 } // namespace llvm

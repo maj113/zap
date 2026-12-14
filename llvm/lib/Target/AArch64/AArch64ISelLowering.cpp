@@ -323,8 +323,9 @@ static bool isZeroingInactiveLanes(SDValue Op) {
   }
 }
 
-static std::tuple<SDValue, SDValue>
-extractPtrauthBlendDiscriminators(SDValue Disc, SelectionDAG *DAG) {
+static void extractPtrauthBlendDiscriminators(SDValue Disc, SelectionDAG *DAG,
+                                              SDValue &ConstDiscOut,
+                                              SDValue &AddrDiscOut) {
   SDLoc DL(Disc);
   SDValue AddrDisc;
   SDValue ConstDisc;
@@ -344,17 +345,20 @@ extractPtrauthBlendDiscriminators(SDValue Disc, SelectionDAG *DAG) {
   // discriminator value) isn't a 16-bit constant, bail out, and let the
   // discriminator be computed separately.
   const auto *ConstDiscN = dyn_cast<ConstantSDNode>(ConstDisc);
-  if (!ConstDiscN || !isUInt<16>(ConstDiscN->getZExtValue()))
-    return std::make_tuple(DAG->getTargetConstant(0, DL, MVT::i64), Disc);
+  if (!ConstDiscN || !isUInt<16>(ConstDiscN->getZExtValue())) {
+    ConstDiscOut = DAG->getTargetConstant(0, DL, MVT::i64);
+    AddrDiscOut = Disc;
+    return;
+  }
 
   // If there's no address discriminator, use NoRegister, which we'll later
   // replace with XZR, or directly use a Z variant of the inst. when available.
   if (!AddrDisc)
     AddrDisc = DAG->getRegister(Register(), MVT::i64);
 
-  return std::make_tuple(
-      DAG->getTargetConstant(ConstDiscN->getZExtValue(), DL, MVT::i64),
-      AddrDisc);
+  ConstDiscOut =
+      DAG->getTargetConstant(ConstDiscN->getZExtValue(), DL, MVT::i64);
+  AddrDiscOut = AddrDisc;
 }
 
 AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
@@ -10115,8 +10119,8 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
 
     // Split the discriminator into address/integer components.
     SDValue AddrDisc, IntDisc;
-    std::tie(IntDisc, AddrDisc) =
-        extractPtrauthBlendDiscriminators(CLI.PAI->Discriminator, &DAG);
+    extractPtrauthBlendDiscriminators(CLI.PAI->Discriminator, &DAG, IntDisc,
+                                      AddrDisc);
 
     Opc = IsTailCall ? AArch64ISD::AUTH_TC_RETURN : AArch64ISD::AUTH_CALL;
     Ops.push_back(DAG.getTargetConstant(Key, DL, MVT::i32));

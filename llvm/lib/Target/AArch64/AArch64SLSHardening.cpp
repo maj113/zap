@@ -284,8 +284,10 @@ static SmallString<32> createThunkName(const ThunkKind &Kind, Register Xn,
   return formatv("{0}{1}x{2}_x{3}", CommonNamePrefix, Kind.NameInfix, N, M);
 }
 
-static std::tuple<const ThunkKind &, Register, Register>
-parseThunkName(StringRef ThunkName) {
+/// Returns the thunk kind and sets Xn and Xm (Xm is empty if the kind has no
+/// Xm operand).
+static const ThunkKind &parseThunkName(StringRef ThunkName, Register &Xn,
+                                       Register &Xm) {
   assert(ThunkName.starts_with(CommonNamePrefix) &&
          "Should be filtered out by ThunkInserter");
   // Thunk name suffix, such as "x1" or "aa_x2_x3".
@@ -316,19 +318,17 @@ parseThunkName(StringRef ThunkName) {
   std::tie(XnStr, XmStr) = RegsStr.split('_');
 
   // Parse register operands.
-  Register Xn = ParseRegName(XnStr);
-  Register Xm = Kind.HasXmOperand ? ParseRegName(XmStr) : Register();
+  Xn = ParseRegName(XnStr);
+  Xm = Kind.HasXmOperand ? ParseRegName(XmStr) : Register();
 
-  return std::make_tuple(std::ref(Kind), Xn, Xm);
+  return Kind;
 }
 
 void SLSHardeningInserter::populateThunk(MachineFunction &MF) {
   assert(MF.getFunction().hasComdat() == ComdatThunks &&
          "ComdatThunks value changed since MF creation");
   Register Xn, Xm;
-  auto KindAndRegs = parseThunkName(MF.getName());
-  const ThunkKind &Kind = std::get<0>(KindAndRegs);
-  std::tie(std::ignore, Xn, Xm) = KindAndRegs;
+  const ThunkKind &Kind = parseThunkName(MF.getName(), Xn, Xm);
 
   const TargetInstrInfo *TII =
       MF.getSubtarget<AArch64Subtarget>().getInstrInfo();
