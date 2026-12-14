@@ -234,13 +234,6 @@ static unsigned getHashValueImpl(SimpleValue Val) {
         hash_combine_range(drop_begin(II->operand_values(), 2)));
   }
 
-  // gc.relocate is 'special' call: its second and third operands are
-  // not real values, but indices into statepoint's argument list.
-  // Get values they point to.
-  if (const GCRelocateInst *GCR = dyn_cast<GCRelocateInst>(Inst))
-    return hash_combine(GCR->getOpcode(), GCR->getOperand(0),
-                        GCR->getBasePtr(), GCR->getDerivedPtr());
-
   // Don't CSE convergent calls in different basic blocks, because they
   // implicitly depend on the set of threads that is currently executing.
   if (CallInst *CI = dyn_cast<CallInst>(Inst))
@@ -305,13 +298,6 @@ static bool isEqualImpl(SimpleValue LHS, SimpleValue RHS) {
            LII->hasSameSpecialState(RII, /*IgnoreAlignment=*/false,
                                     /*IntersectAttrs=*/true);
   }
-
-  // See comment above in `getHashValue()`.
-  if (const GCRelocateInst *GCR1 = dyn_cast<GCRelocateInst>(LHSI))
-    if (const GCRelocateInst *GCR2 = dyn_cast<GCRelocateInst>(RHSI))
-      return GCR1->getOperand(0) == GCR2->getOperand(0) &&
-             GCR1->getBasePtr() == GCR2->getBasePtr() &&
-             GCR1->getDerivedPtr() == GCR2->getDerivedPtr();
 
   // Selects can be non-trivially equivalent via inverted conditions and swaps.
   Value *CondL, *CondR, *LHSA, *RHSA, *LHSB, *RHSB;

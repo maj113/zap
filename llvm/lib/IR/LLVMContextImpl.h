@@ -1896,13 +1896,6 @@ public:
   /// scope names are ordered by increasing synchronization scope IDs.
   void getSyncScopeNames(SmallVectorImpl<StringRef> &SSNs) const;
 
-  /// Maintain the GC name for each function.
-  ///
-  /// This saves allocating an additional word in Function for programs which
-  /// do not use GC (i.e., most programs) at the cost of increased overhead for
-  /// clients which do use GC.
-  DenseMap<const Function *, std::string> GCNames;
-
   /// Flag to indicate if Value (other than GlobalValue) retains their name or
   /// not.
   bool DiscardValueNames = false;

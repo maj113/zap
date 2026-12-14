@@ -501,7 +501,6 @@ class BitcodeReader : public BitcodeReaderBase, public GVMaterializer {
   uint64_t VSTOffset = 0;
 
   std::vector<std::string> SectionTable;
-  std::vector<std::string> GCTable;
 
   std::vector<Type *> TypeList;
   /// Track type IDs of contained types. Order is the same as the contained
@@ -3493,11 +3492,6 @@ Error BitcodeReader::parseFunctionRecord(ArrayRef<uint64_t> Record) {
   // auto-upgrade `hidden` and `protected` for old bitcode.
   if (!Func->hasLocalLinkage())
     Func->setVisibility(getDecodedVisibility(Record[7]));
-  if (Record.size() > 8 && Record[8]) {
-    if (Record[8] - 1 >= GCTable.size())
-      return error("Invalid ID");
-    Func->setGC(GCTable[Record[8] - 1]);
-  }
   GlobalValue::UnnamedAddr UnnamedAddr = GlobalValue::UnnamedAddr::None;
   if (Record.size() > 9)
     UnnamedAddr = getDecodedUnnamedAddrType(Record[9]);
@@ -3869,13 +3863,6 @@ Error BitcodeReader::parseModule(uint64_t ResumeBit,
       if (convertToString(Record, 0, S))
         return error("Invalid section name record");
       SectionTable.push_back(S);
-      break;
-    }
-    case bitc::MODULE_CODE_GCNAME: {  // SECTIONNAME: [strchr x N]
-      std::string S;
-      if (convertToString(Record, 0, S))
-        return error("Invalid gcname record");
-      GCTable.push_back(S);
       break;
     }
     case bitc::MODULE_CODE_COMDAT:

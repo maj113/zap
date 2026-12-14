@@ -484,9 +484,6 @@ Function::~Function() {
   // Delete all of the method arguments and unlink from symbol table...
   if (Arguments)
     clearArguments();
-
-  // Remove the function from the on-the-side GC table.
-  clearGC();
 }
 
 void Function::BuildLazyArguments() const {
@@ -733,23 +730,6 @@ DenormalFPEnv Function::getDenormalFPEnv() const {
   return Attr.isValid() ? Attr.getDenormalFPEnv() : DenormalFPEnv::getDefault();
 }
 
-const std::string &Function::getGC() const {
-  assert(hasGC() && "Function has no collector");
-  return getContext().getGC(*this);
-}
-
-void Function::setGC(std::string Str) {
-  setValueSubclassDataBit(14, !Str.empty());
-  getContext().setGC(*this, std::move(Str));
-}
-
-void Function::clearGC() {
-  if (!hasGC())
-    return;
-  getContext().deleteGC(*this);
-  setValueSubclassDataBit(14, false);
-}
-
 bool Function::hasStackProtectorFnAttr() const {
   return hasFnAttribute(Attribute::StackProtect) ||
          hasFnAttribute(Attribute::StackProtectStrong) ||
@@ -762,10 +742,6 @@ void Function::copyAttributesFrom(const Function *Src) {
   GlobalObject::copyAttributesFrom(Src);
   setCallingConv(Src->getCallingConv());
   setAttributes(Src->getAttributes());
-  if (Src->hasGC())
-    setGC(Src->getGC());
-  else
-    clearGC();
   if (Src->hasPersonalityFn())
     setPersonalityFn(Src->getPersonalityFn());
   if (Src->hasPrefixData())

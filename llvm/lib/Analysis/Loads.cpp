@@ -211,12 +211,6 @@ static bool isDereferenceableAndAlignedPointer(
     }
   }
 
-  // For gc.relocate, look through relocations
-  if (const GCRelocateInst *RelocateInst = dyn_cast<GCRelocateInst>(V))
-    return isDereferenceableAndAlignedPointer(RelocateInst->getDerivedPtr(),
-                                              Alignment, Size, SQ, IgnoreFree,
-                                              Visited, MaxDepth);
-
   if (const AddrSpaceCastOperator *ASC = dyn_cast<AddrSpaceCastOperator>(V))
     return isDereferenceableAndAlignedPointer(
         ASC->getOperand(0), Alignment, Size, SQ, IgnoreFree, Visited, MaxDepth);

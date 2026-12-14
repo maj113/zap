@@ -569,17 +569,8 @@ GVNValueTable::Expression GVNValueTable::createExpr(Instruction *I) {
   Expression E;
   E.Ty = I->getType();
   E.Opcode = I->getOpcode();
-  if (const GCRelocateInst *GCR = dyn_cast<GCRelocateInst>(I)) {
-    // gc.relocate is 'special' call: its second and third operands are
-    // not real values, but indices into statepoint's argument list.
-    // Use the refered to values for purposes of identity.
-    E.VarArgs.push_back(lookupOrAdd(GCR->getOperand(0)));
-    E.VarArgs.push_back(lookupOrAdd(GCR->getBasePtr()));
-    E.VarArgs.push_back(lookupOrAdd(GCR->getDerivedPtr()));
-  } else {
-    for (Use &Op : I->operands())
-      E.VarArgs.push_back(lookupOrAdd(Op));
-  }
+  for (Use &Op : I->operands())
+    E.VarArgs.push_back(lookupOrAdd(Op));
   if (I->isCommutative()) {
     // Ensure that commutative instructions that only differ by a permutation
     // of their operands get the same value number by sorting the operand value
