@@ -1075,8 +1075,6 @@ public:
 
   LLVM_ABI AttrBuilder(LLVMContext &Ctx, AttributeSet AS);
 
-  LLVM_ABI void clear();
-
   /// Add an attribute to the builder.
   LLVM_ABI AttrBuilder &addAttribute(Attribute::AttrKind Val);
 
@@ -1179,10 +1177,6 @@ public:
   /// Retrieve the inalloca type.
   Type *getInAllocaType() const { return getTypeAttr(Attribute::InAlloca); }
 
-  /// Retrieve the allocsize args, or std::nullopt if the attribute does not
-  /// exist.
-  LLVM_ABI std::optional<std::pair<unsigned, std::optional<unsigned>>>
-  getAllocSizeArgs() const;
 
   /// Add integer attribute with raw value (packed/encoded if necessary).
   LLVM_ABI AttrBuilder &addRawIntAttr(Attribute::AttrKind Kind, uint64_t Value);
