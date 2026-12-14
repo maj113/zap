@@ -800,7 +800,7 @@ bool MemCpyOptPass::performCallSlotOptzn(Instruction *cpyLoad,
                                          Value *cpySrc, TypeSize cpySize,
                                          Align cpyDestAlign,
                                          BatchAAResults &BAA,
-                                         std::function<CallInst *()> GetC) {
+                                         function_ref<CallInst *()> GetC) {
   // The general transformation to keep in mind is
   //
   //   call @func(..., src, ...)

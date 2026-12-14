@@ -423,8 +423,9 @@ countToEliminateCompares(Loop &L, unsigned MaxPeelCount, ScalarEvolution &SE,
       };
 
   const unsigned MaxDepth = 4;
-  std::function<void(Value *, unsigned)> ComputePeelCount =
-      [&](Value *Condition, unsigned Depth) -> void {
+  // The walk recurses through ComputePeelCount, which refers to the lambda.
+  function_ref<void(Value *, unsigned)> ComputePeelCount;
+  auto ComputePeelCountImpl = [&](Value *Condition, unsigned Depth) -> void {
     if (!Condition->getType()->isIntegerTy() || Depth >= MaxDepth)
       return;
 
@@ -502,6 +503,7 @@ countToEliminateCompares(Loop &L, unsigned MaxPeelCount, ScalarEvolution &SE,
 
     DesiredPeelCount = std::max(DesiredPeelCount, NewPeelCount);
   };
+  ComputePeelCount = ComputePeelCountImpl;
 
   auto ComputePeelCountMinMax = [&](MinMaxIntrinsic *MinMax) {
     if (!MinMax->getType()->isIntegerTy())
