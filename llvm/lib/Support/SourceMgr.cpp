@@ -20,6 +20,7 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/Support/ErrorOr.h"
+#include "llvm/Support/MemAlloc.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/SMLoc.h"
@@ -103,31 +104,42 @@ unsigned SourceMgr::FindBufferContainingLoc(SMLoc Loc) const {
   return 0;
 }
 
+// The offset cache is one block: the newline count, then that many offsets of
+// the narrowest type that holds the buffer size.
+static size_t offsetCacheBytes(size_t BufferSize, size_t Count) {
+  size_t Elem = BufferSize <= std::numeric_limits<uint8_t>::max()    ? 1
+                : BufferSize <= std::numeric_limits<uint16_t>::max() ? 2
+                : BufferSize <= std::numeric_limits<uint32_t>::max() ? 4
+                                                                     : 8;
+  return sizeof(size_t) + Count * Elem;
+}
+
 template <typename T>
-static std::vector<T> &GetOrCreateOffsetCache(void *&OffsetCache,
-                                              MemoryBuffer *Buffer) {
-  if (OffsetCache)
-    return *static_cast<std::vector<T> *>(OffsetCache);
-
-  // Lazily fill in the offset cache.
-  auto *Offsets = new std::vector<T>();
-  size_t Sz = Buffer->getBufferSize();
-  assert(Sz <= std::numeric_limits<T>::max());
-  StringRef S = Buffer->getBuffer();
-  for (size_t N = 0; N < Sz; ++N) {
-    if (S[N] == '\n')
-      Offsets->push_back(static_cast<T>(N));
+static ArrayRef<T> GetOrCreateOffsetCache(void *&OffsetCache,
+                                          MemoryBuffer *Buffer) {
+  if (!OffsetCache) {
+    // Lazily fill in the offset cache, counting the lines first.
+    StringRef S = Buffer->getBuffer();
+    size_t Sz = S.size();
+    assert(Sz <= std::numeric_limits<T>::max());
+    size_t Count = S.count('\n');
+    auto *Block = static_cast<size_t *>(
+        allocate_buffer(offsetCacheBytes(Sz, Count), alignof(size_t)));
+    *Block = Count;
+    T *Offsets = reinterpret_cast<T *>(Block + 1);
+    for (size_t N = 0; N < Sz; ++N)
+      if (S[N] == '\n')
+        *Offsets++ = static_cast<T>(N);
+    OffsetCache = Block;
   }
-
-  OffsetCache = Offsets;
-  return *Offsets;
+  auto *Block = static_cast<const size_t *>(OffsetCache);
+  return ArrayRef<T>(reinterpret_cast<const T *>(Block + 1), *Block);
 }
 
 template <typename T>
 std::pair<unsigned, unsigned>
 SourceMgr::SrcBuffer::getLineAndColumnSpecialized(const char *Ptr) const {
-  std::vector<T> &Offsets =
-      GetOrCreateOffsetCache<T>(OffsetCache, Buffer.get());
+  ArrayRef<T> Offsets = GetOrCreateOffsetCache<T>(OffsetCache, Buffer.get());
 
   const char *BufStart = Buffer->getBufferStart();
   assert(Ptr >= BufStart && Ptr <= Buffer->getBufferEnd());
@@ -170,15 +182,10 @@ SourceMgr::SrcBuffer::SrcBuffer(SourceMgr::SrcBuffer &&Other)
 
 SourceMgr::SrcBuffer::~SrcBuffer() {
   if (OffsetCache) {
-    size_t Sz = Buffer->getBufferSize();
-    if (Sz <= std::numeric_limits<uint8_t>::max())
-      delete static_cast<std::vector<uint8_t> *>(OffsetCache);
-    else if (Sz <= std::numeric_limits<uint16_t>::max())
-      delete static_cast<std::vector<uint16_t> *>(OffsetCache);
-    else if (Sz <= std::numeric_limits<uint32_t>::max())
-      delete static_cast<std::vector<uint32_t> *>(OffsetCache);
-    else
-      delete static_cast<std::vector<uint64_t> *>(OffsetCache);
+    size_t Count = *static_cast<const size_t *>(OffsetCache);
+    deallocate_buffer(OffsetCache,
+                      offsetCacheBytes(Buffer->getBufferSize(), Count),
+                      alignof(size_t));
     OffsetCache = nullptr;
   }
 }
