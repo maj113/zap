@@ -285,9 +285,6 @@ public:
   /// nullptr if the name matches neither a processor nor an alias.
   const SubtargetSubTypeKV *resolveCPU(StringRef CPU) const;
 
-  /// Check whether the CPU string is valid.
-  bool isCPUStringValid(StringRef CPU) const { return resolveCPU(CPU); }
-
   /// Return processor descriptions.
   ArrayRef<SubtargetSubTypeKV> getAllProcessorDescriptions() const {
     return ProcDesc;

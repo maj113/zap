@@ -149,20 +149,6 @@ public:
     return Op;
   }
 
-  static MCOperand createSFPImm(uint32_t Val) {
-    MCOperand Op;
-    Op.Kind = kSFPImmediate;
-    Op.SFPImmVal = Val;
-    return Op;
-  }
-
-  static MCOperand createDFPImm(uint64_t Val) {
-    MCOperand Op;
-    Op.Kind = kDFPImmediate;
-    Op.FPImmVal = Val;
-    return Op;
-  }
-
   static MCOperand createExpr(const MCExpr *Val) {
     MCOperand Op;
     Op.Kind = kExpr;

@@ -68,16 +68,10 @@ public:
     modifyFlags(SF_ThumbFunc, SF_ThumbFunc);
   }
 
-  bool isNoDeadStrip() const {
-    return getFlags() & SF_NoDeadStrip;
-  }
   void setNoDeadStrip() const {
     modifyFlags(SF_NoDeadStrip, SF_NoDeadStrip);
   }
 
-  bool isWeakReference() const {
-    return getFlags() & SF_WeakReference;
-  }
   void setWeakReference() const {
     modifyFlags(SF_WeakReference, SF_WeakReference);
   }
@@ -89,9 +83,6 @@ public:
     modifyFlags(SF_WeakDefinition, SF_WeakDefinition);
   }
 
-  bool isSymbolResolver() const {
-    return getFlags() & SF_SymbolResolver;
-  }
   void setSymbolResolver() const {
     modifyFlags(SF_SymbolResolver, SF_SymbolResolver);
   }

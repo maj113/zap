@@ -71,8 +71,6 @@ void CodeGenTargetMachineImpl::initAsmInfo() {
 
   TmpAsmInfo->setPreserveAsmComments(Options.MCOptions.PreserveAsmComments);
 
-  TmpAsmInfo->setFullRegisterNames(Options.MCOptions.PPCUseFullRegisterNames);
-
   AsmInfo.reset(TmpAsmInfo);
 }
 
