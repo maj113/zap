@@ -18127,23 +18127,18 @@ static bool EvaluateAsStringImpl(Sema &SemaRef, Expr *Message,
     return false;
   }
 
-  auto FindMember = [&](StringRef Member) -> std::optional<LookupResult> {
-    DeclarationName DN = SemaRef.PP.getIdentifierInfo(Member);
-    LookupResult MemberLookup(SemaRef, DN, Loc, Sema::LookupMemberName);
-    SemaRef.LookupQualifiedName(MemberLookup, RD);
-    if (MemberLookup.empty())
-      return std::nullopt;
-    return std::move(MemberLookup);
-  };
-
-  std::optional<LookupResult> SizeMember = FindMember("size");
-  std::optional<LookupResult> DataMember = FindMember("data");
-  if (!SizeMember || !DataMember) {
+  LookupResult SizeMember(SemaRef, SemaRef.PP.getIdentifierInfo("size"), Loc,
+                          Sema::LookupMemberName);
+  SemaRef.LookupQualifiedName(SizeMember, RD);
+  LookupResult DataMember(SemaRef, SemaRef.PP.getIdentifierInfo("data"), Loc,
+                          Sema::LookupMemberName);
+  SemaRef.LookupQualifiedName(DataMember, RD);
+  if (SizeMember.empty() || DataMember.empty()) {
     SemaRef.Diag(Loc, diag::err_user_defined_msg_missing_member_function)
         << EvalContext
-        << ((!SizeMember && !DataMember) ? 2
-            : !SizeMember                ? 0
-                                         : 1);
+        << ((SizeMember.empty() && DataMember.empty()) ? 2
+            : SizeMember.empty()                       ? 0
+                                                       : 1);
     return false;
   }
 
@@ -18162,8 +18157,8 @@ static bool EvaluateAsStringImpl(Sema &SemaRef, Expr *Message,
     return SemaRef.TemporaryMaterializationConversion(Res.get());
   };
 
-  ExprResult SizeE = BuildExpr(*SizeMember);
-  ExprResult DataE = BuildExpr(*DataMember);
+  ExprResult SizeE = BuildExpr(SizeMember);
+  ExprResult DataE = BuildExpr(DataMember);
 
   QualType SizeT = SemaRef.Context.getSizeType();
   QualType ConstCharPtr = SemaRef.Context.getPointerType(
