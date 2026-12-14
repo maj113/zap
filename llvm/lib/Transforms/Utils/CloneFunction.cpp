@@ -396,7 +396,7 @@ void llvm::CloneFunctionInto(Function *NewFunc, const Function *OldFunc,
 ///
 Function *llvm::CloneFunction(Function *F, ValueToValueMapTy &VMap,
                               ClonedCodeInfo *CodeInfo) {
-  std::vector<Type *> ArgTypes;
+  SmallVector<Type *, 8> ArgTypes;
 
   // The user might be deleting arguments to the function by specifying them in
   // the VMap.  If so, we need to not add the arguments to the arg ty vector
@@ -458,7 +458,7 @@ public:
   /// The specified block is found to be reachable, clone it and
   /// anything that it can reach.
   void CloneBlock(const BasicBlock *BB, BasicBlock::const_iterator StartingInst,
-                  std::vector<const BasicBlock *> &ToClone);
+                  SmallVectorImpl<const BasicBlock *> &ToClone);
 };
 } // namespace
 
@@ -514,7 +514,7 @@ PruningFunctionCloner::cloneInstruction(BasicBlock::const_iterator II) {
 /// anything that it can reach.
 void PruningFunctionCloner::CloneBlock(
     const BasicBlock *BB, BasicBlock::const_iterator StartingInst,
-    std::vector<const BasicBlock *> &ToClone) {
+    SmallVectorImpl<const BasicBlock *> &ToClone) {
   WeakTrackingVH &BBEntry = VMap[BB];
 
   // Have we already cloned this block?
@@ -727,7 +727,7 @@ void llvm::CloneAndPruneIntoFromInst(Function *NewFunc, const Function *OldFunc,
   }
 
   // Clone the entry block, and anything recursively reachable from it.
-  std::vector<const BasicBlock *> CloneWorklist;
+  SmallVector<const BasicBlock *, 16> CloneWorklist;
   PFC.CloneBlock(StartingBB, StartingInst->getIterator(), CloneWorklist);
   while (!CloneWorklist.empty()) {
     const BasicBlock *BB = CloneWorklist.back();
