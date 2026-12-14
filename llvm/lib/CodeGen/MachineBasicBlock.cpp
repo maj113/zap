@@ -286,12 +286,6 @@ bool MachineBasicBlock::isLegalToHoistInto() const {
   return true;
 }
 
-bool MachineBasicBlock::hasName() const {
-  if (const BasicBlock *LBB = getBasicBlock())
-    return LBB->hasName();
-  return false;
-}
-
 StringRef MachineBasicBlock::getName() const {
   if (const BasicBlock *LBB = getBasicBlock())
     return LBB->getName();
@@ -979,10 +973,6 @@ bool MachineBasicBlock::isLayoutSuccessor(const MachineBasicBlock *MBB) const {
   return std::next(I) == MachineFunction::const_iterator(MBB);
 }
 
-const MachineBasicBlock *MachineBasicBlock::getSingleSuccessor() const {
-  return Successors.size() == 1 ? Successors[0] : nullptr;
-}
-
 const MachineBasicBlock *MachineBasicBlock::getSinglePredecessor() const {
   return Predecessors.size() == 1 ? Predecessors[0] : nullptr;
 }
@@ -1444,14 +1434,6 @@ MachineBasicBlock::insert(instr_iterator I, MachineInstr *MI) {
     MI->setFlag(MachineInstr::BundledSucc);
   }
   return Insts.insert(I, MI);
-}
-
-/// This method unlinks 'this' from the containing function, and returns it, but
-/// does not delete it.
-MachineBasicBlock *MachineBasicBlock::removeFromParent() {
-  assert(getParent() && "Not embedded in a function!");
-  getParent()->remove(this);
-  return this;
 }
 
 /// This method unlinks 'this' from the containing function, and deletes it.

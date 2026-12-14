@@ -1356,10 +1356,6 @@ MLocTracker::emitLoc(const SmallVectorImpl<ResolvedDbgOp> &DbgOps,
 /// Default construct and initialize the pass.
 InstrRefBasedLDV::InstrRefBasedLDV() = default;
 
-bool InstrRefBasedLDV::isCalleeSaved(LocIdx L) const {
-  unsigned Reg = MTracker->LocIdxToLocID[L];
-  return isCalleeSavedReg(Reg);
-}
 bool InstrRefBasedLDV::isCalleeSavedReg(Register R) const {
   for (MCRegAliasIterator RAI(R, TRI, true); RAI.isValid(); ++RAI)
     if (CalleeSavedRegs.test((*RAI).id()))

@@ -24,8 +24,6 @@ INITIALIZE_PASS(EdgeBundlesWrapperLegacy, "edge-bundles",
                 "Bundle Machine CFG Edges",
                 /* cfg = */ true, /* is_analysis = */ true)
 
-char &llvm::EdgeBundlesWrapperLegacyID = EdgeBundlesWrapperLegacy::ID;
-
 void EdgeBundlesWrapperLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.setPreservesAll();
   MachineFunctionPass::getAnalysisUsage(AU);

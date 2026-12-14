@@ -24,7 +24,6 @@ ReachingDefInfoWrapperPass::ReachingDefInfoWrapperPass()
     : MachineFunctionPass(ID) {}
 
 ReachingDefInfo::ReachingDefInfo() = default;
-ReachingDefInfo::ReachingDefInfo(ReachingDefInfo &&) = default;
 ReachingDefInfo::~ReachingDefInfo() = default;
 
 void ReachingDefInfoWrapperPass::getAnalysisUsage(AnalysisUsage &AU) const {

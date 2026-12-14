@@ -90,7 +90,6 @@ private:
 
 public:
   LLVM_ABI ReachingDefInfo();
-  LLVM_ABI ReachingDefInfo(ReachingDefInfo &&);
   LLVM_ABI ~ReachingDefInfo();
 
   LLVM_ABI void run(MachineFunction &mf);
