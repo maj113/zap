@@ -134,13 +134,6 @@ public:
         StringMapEntry(key.size(), std::forward<InitTy>(initVals)...);
   }
 
-  /// GetStringMapEntryFromKeyData - Given key data that is known to be embedded
-  /// into a StringMapEntry, return the StringMapEntry itself.
-  static StringMapEntry &GetStringMapEntryFromKeyData(const char *keyData) {
-    char *ptr = const_cast<char *>(keyData) - sizeof(StringMapEntry<ValueTy>);
-    return *reinterpret_cast<StringMapEntry *>(ptr);
-  }
-
   /// Destroy - Destroy this StringMapEntry, releasing memory back to the
   /// specified allocator.
   template <typename AllocatorTy> void Destroy(AllocatorTy &allocator) {

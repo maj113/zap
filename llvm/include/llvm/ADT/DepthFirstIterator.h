@@ -200,14 +200,6 @@ public:
     return tmp;
   }
 
-  // nodeVisited - return true if this iterator has already visited the
-  // specified node.  This is public, and will probably be used to iterate over
-  // nodes that a depth first iteration did not find: ie unreachable nodes.
-  //
-  bool nodeVisited(NodeRef Node) const {
-    return this->Visited.contains(Node);
-  }
-
   /// Return the length of the path from the entry node to the current node,
   /// counting both nodes.
   unsigned getPathLength() const { return VisitStack.size(); }

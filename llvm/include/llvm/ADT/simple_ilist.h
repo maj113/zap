@@ -44,8 +44,8 @@ namespace llvm {
 /// \li \c L.clear();
 ///
 /// As a convenience for callers, there are parallel APIs that take a \c
-/// Disposer (such as \c std::default_delete<T>): \a removeAndDispose(), \a
-/// eraseAndDispose(), and \a clearAndDispose().  These have different names
+/// Disposer (such as \c std::default_delete<T>): \a eraseAndDispose() and
+/// \a clearAndDispose().  These have different names
 /// because the extra semantic is otherwise non-obvious.  They are equivalent
 /// to calling \a std::for_each() on the range to be discarded.
 ///
@@ -178,15 +178,7 @@ public:
   /// Remove a node by reference; never deletes.
   ///
   /// \see \a erase() for removing by iterator.
-  /// \see \a removeAndDispose() if the node should be deleted.
   void remove(reference N) { list_base_type::remove(*this->getNodePtr(&N)); }
-
-  /// Remove a node by reference and dispose of it.
-  template <class Disposer>
-  void removeAndDispose(reference N, Disposer dispose) {
-    remove(N);
-    dispose(&N);
-  }
 
   /// Remove a node by iterator; never deletes.
   ///
