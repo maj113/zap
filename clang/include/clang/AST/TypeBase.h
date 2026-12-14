@@ -48,7 +48,6 @@
 #include "llvm/Support/PointerLikeTypeTraits.h"
 #include "llvm/Support/TrailingObjects.h"
 #include "llvm/Support/type_traits.h"
-#include <bitset>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -4600,9 +4599,10 @@ public:
 class FunctionEffectKindSet {
   // For now this only needs to be a bitmap.
   constexpr static size_t EndBitPos = FunctionEffect::KindCount;
-  using KindBitsT = std::bitset<EndBitPos>;
+  using KindBitsT = unsigned;
+  static_assert(EndBitPos <= sizeof(KindBitsT) * 8, "too many effect kinds");
 
-  KindBitsT KindBits{};
+  KindBitsT KindBits = 0;
 
   explicit FunctionEffectKindSet(KindBitsT KB) : KindBits(KB) {}
 
@@ -4625,7 +4625,7 @@ class FunctionEffectKindSet {
     // If Idx does not reference a set bit, advance it until it does,
     // or until it reaches EndBitPos.
     void advanceToNextSetBit() {
-      while (Idx < EndBitPos && !Outer->KindBits.test(Idx))
+      while (Idx < EndBitPos && !(Outer->KindBits >> Idx & 1))
         ++Idx;
     }
 
@@ -4656,16 +4656,18 @@ public:
   iterator begin() const { return iterator(*this, 0); }
   iterator end() const { return iterator(*this, EndBitPos); }
 
-  void insert(FunctionEffect Effect) { KindBits.set(kindToPos(Effect.kind())); }
+  void insert(FunctionEffect Effect) {
+    KindBits |= KindBitsT(1) << kindToPos(Effect.kind());
+  }
   void insert(FunctionEffectsRef FX) {
     for (FunctionEffect Item : FX.effects())
       insert(Item);
   }
   void insert(FunctionEffectKindSet Set) { KindBits |= Set.KindBits; }
 
-  bool empty() const { return KindBits.none(); }
+  bool empty() const { return KindBits == 0; }
   bool contains(const FunctionEffect::Kind EK) const {
-    return KindBits.test(kindToPos(EK));
+    return KindBits >> kindToPos(EK) & 1;
   }
   void dump(llvm::raw_ostream &OS) const;
 
