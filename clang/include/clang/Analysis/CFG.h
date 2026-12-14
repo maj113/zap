@@ -764,11 +764,8 @@ public:
   using const_ref_iterator_range = llvm::iterator_range<const_ref_iterator>;
 
   using reverse_ref_iterator = ElementRefIterator<true, false>;
-  using reverse_ref_iterator_range = llvm::iterator_range<reverse_ref_iterator>;
 
   using const_reverse_ref_iterator = ElementRefIterator<true, true>;
-  using const_reverse_ref_iterator_range =
-      llvm::iterator_range<const_reverse_ref_iterator>;
 
   ref_iterator ref_begin() { return {this, begin()}; }
   ref_iterator ref_end() { return {this, end()}; }
@@ -782,10 +779,6 @@ public:
 
   ref_iterator_range refs() { return {ref_begin(), ref_end()}; }
   const_ref_iterator_range refs() const { return {ref_begin(), ref_end()}; }
-  reverse_ref_iterator_range rrefs() { return {rref_begin(), rref_end()}; }
-  const_reverse_ref_iterator_range rrefs() const {
-    return {rref_begin(), rref_end()};
-  }
 
   unsigned                   size()        const { return Elements.size();    }
   bool                       empty()       const { return Elements.empty();   }
@@ -795,8 +788,6 @@ public:
   // CFG iterators
   using pred_iterator = AdjacentBlocks::iterator;
   using const_pred_iterator = AdjacentBlocks::const_iterator;
-  using pred_reverse_iterator = AdjacentBlocks::reverse_iterator;
-  using const_pred_reverse_iterator = AdjacentBlocks::const_reverse_iterator;
   using pred_range = llvm::iterator_range<pred_iterator>;
   using pred_const_range = llvm::iterator_range<const_pred_iterator>;
 
@@ -811,11 +802,6 @@ public:
   pred_iterator                pred_end()          { return Preds.end();     }
   const_pred_iterator          pred_begin()  const { return Preds.begin();   }
   const_pred_iterator          pred_end()    const { return Preds.end();     }
-
-  pred_reverse_iterator        pred_rbegin()       { return Preds.rbegin();  }
-  pred_reverse_iterator        pred_rend()         { return Preds.rend();    }
-  const_pred_reverse_iterator  pred_rbegin() const { return Preds.rbegin();  }
-  const_pred_reverse_iterator  pred_rend()   const { return Preds.rend();    }
 
   pred_range preds() {
     return pred_range(pred_begin(), pred_end());
@@ -898,15 +884,8 @@ public:
   using filtered_pred_iterator =
       FilteredCFGBlockIterator<const_pred_iterator, true>;
 
-  using filtered_succ_iterator =
-      FilteredCFGBlockIterator<const_succ_iterator, false>;
-
   filtered_pred_iterator filtered_pred_start_end(const FilterOptions &f) const {
     return filtered_pred_iterator(pred_begin(), pred_end(), this, f);
-  }
-
-  filtered_succ_iterator filtered_succ_start_end(const FilterOptions &f) const {
-    return filtered_succ_iterator(succ_begin(), succ_end(), this, f);
   }
 
   // Manipulation of block contents
@@ -1107,9 +1086,6 @@ public:
   iterator nodes_end() { return iterator(Blocks.end()); }
 
   llvm::iterator_range<iterator> nodes() { return {begin(), end()}; }
-  llvm::iterator_range<const_iterator> const_nodes() const {
-    return {begin(), end()};
-  }
 
   const_iterator nodes_begin() const { return const_iterator(Blocks.begin()); }
   const_iterator nodes_end() const { return const_iterator(Blocks.end()); }
@@ -1118,13 +1094,6 @@ public:
   reverse_iterator          rend()                 { return Blocks.rend(); }
   const_reverse_iterator    rbegin()      const    { return Blocks.rbegin(); }
   const_reverse_iterator    rend()        const    { return Blocks.rend(); }
-
-  llvm::iterator_range<reverse_iterator> reverse_nodes() {
-    return {rbegin(), rend()};
-  }
-  llvm::iterator_range<const_reverse_iterator> const_reverse_nodes() const {
-    return {rbegin(), rend()};
-  }
 
   CFGBlock &                getEntry()             { return *Entry; }
   const CFGBlock &          getEntry()    const    { return *Entry; }
@@ -1167,7 +1136,6 @@ public:
 
   using synthetic_stmt_iterator =
       llvm::DenseMap<const DeclStmt *, const DeclStmt *>::const_iterator;
-  using synthetic_stmt_range = llvm::iterator_range<synthetic_stmt_iterator>;
 
   /// Iterates over synthetic DeclStmts in the CFG.
   ///
@@ -1181,11 +1149,6 @@ public:
   /// \sa synthetic_stmt_begin
   synthetic_stmt_iterator synthetic_stmt_end() const {
     return SyntheticDeclStmts.end();
-  }
-
-  /// \sa synthetic_stmt_begin
-  synthetic_stmt_range synthetic_stmts() const {
-    return synthetic_stmt_range(synthetic_stmt_begin(), synthetic_stmt_end());
   }
 
   //===--------------------------------------------------------------------===//

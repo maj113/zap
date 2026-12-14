@@ -61,10 +61,6 @@ public:
   bool compareStrings (StringRef s, StringRef r) { return s == r; }
   bool comparePointers(const void* P, const void* Q) { return P == Q; }
 
-  // TODO -- handle alpha-renaming of variables
-  void enterScope(const Variable *V1, const Variable *V2) {}
-  void leaveScope() {}
-
   bool compareVariableRefs(const Variable *V1, const Variable *V2) {
     return V1 == V2;
   }
@@ -96,10 +92,6 @@ public:
     // otherwise normal equality.
     return Comparator::compare(E1, E2);
   }
-
-  // TODO -- handle alpha-renaming of variables
-  void enterScope(const Variable* V1, const Variable* V2) {}
-  void leaveScope() {}
 
   bool compareVariableRefs(const Variable* V1, const Variable* V2) {
     return V1 == V2;
