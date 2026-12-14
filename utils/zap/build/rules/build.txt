@@ -44,11 +44,12 @@ flags /GS- /clang:-march=haswell /clang:-mno-avx2 /clang:-mno-fma /clang:-ffp-co
 # --option lto_thin (the pin's ThinLTO) or --option lto_full, the LTO back ends at -O3 on 2 threads; --option profile:
 # optimise with the instrumentation profile BUILD/zap.profdata (llvm-profdata merge of a training run's .profraw)
 flags lto_thin:-flto=thin lto_full:-flto=full profile:-fprofile-instr-use=${out}/zap.profdata
-# --option instrument: the training build of --option profile, every program counting into a pool of four .profraw
+# --option instrument: the training build of --option profile, every program counting into a pool of seven .profraw
 # per image (LLVM_PROFILE_FILE, else TREE/profiles: the tablegens' runs during the build; each process merges its
-# counts into one of the pool at exit, under a lock) with compiler-rt's profile runtime (profile.txt); atomic
+# counts at exit, under a lock, into the file of its process id modulo 7: Windows' ids are multiples of 4, so LLVM's
+# usual pool of four puts every process on one file) with compiler-rt's profile runtime (profile.txt); atomic
 # counters, as lld links on several threads
-flags instrument:/clang:-fprofile-instr-generate=${tree}/profiles/%4m.profraw
+flags instrument:/clang:-fprofile-instr-generate=${tree}/profiles/%7m.profraw
     instrument:/clang:-fprofile-update=atomic
 # Measurement modes (utils/zap/profile/variant.py): --option trace, the compiler's -ftime-trace beside each object;
 # --option debuginfo, the binaries a sampling profiler reads: CodeView (/Z7), PDBs, unwind tables (so stacks can be
@@ -87,7 +88,7 @@ flags -fno-stack-protector -march=haswell -mno-avx2 -mno-fma -ffp-contract=off -
     -fms-runtime-lib=static !lto_thin:!lto_full:-mno-incremental-linker-compatible cxx:-fno-exceptions cxx:-fno-rtti
 flags lto_thin:-flto=thin lto_full:-flto=full profile:-fprofile-instr-use=${out}/zap.profdata trace:-ftime-trace
     trace:-ftime-trace-granularity=100 debuginfo:-g debuginfo:-gcodeview
-    instrument:-fprofile-instr-generate=${tree}/profiles/%4m.profraw instrument:-fprofile-update=atomic
+    instrument:-fprofile-instr-generate=${tree}/profiles/%7m.profraw instrument:-fprofile-update=atomic
 link -u malloc --mllvm=-enable-ipra --mllvm=-x86-ipra-nocsr=false --mllvm=-x86-function-alignment=1
     --mllvm=-x86-internal-cc --mllvm=-align-loops=1 !debuginfo:!profile:--branch-relax --subsystem=console
     --stack=10000000 --gc-sections --icf=all !lto_thin:!lto_full:--brepro lto_thin,lto_full:--lto-O3
@@ -121,7 +122,7 @@ flags lto_thin:-flto=thin lto_full:-flto=full lto_thin,lto_full:-fno-stack-prote
     lto_thin,lto_full:-enable-ipra lto_thin,lto_full:-mllvm lto_thin,lto_full:-x86-ipra-nocsr=false
     lto_thin,lto_full:-mllvm lto_thin,lto_full:-x86-function-alignment=1
     profile:-fprofile-instr-use=${out}/zap.profdata
-    instrument:-fprofile-instr-generate=${tree}/profiles/%4m.profraw instrument:-fprofile-update=atomic
+    instrument:-fprofile-instr-generate=${tree}/profiles/%7m.profraw instrument:-fprofile-update=atomic
 link lto_thin:-flto=thin lto_full:-flto=full lto_thin:-Wl,--thinlto-cache-dir=${tree}/lto.cache
     lto_thin,lto_full:-Wl,--strip-all lto_thin,lto_full:-Wl,-mllvm,-enable-ipra
     lto_thin,lto_full:-Wl,-mllvm,-x86-ipra-nocsr=false lto_thin,lto_full:-Wl,-mllvm,-x86-function-alignment=1
