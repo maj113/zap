@@ -2184,61 +2184,6 @@ static void handleAnalyzerNoReturnAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   D->addAttr(::new (S.Context) AnalyzerNoReturnAttr(S.Context, AL));
 }
 
-// PS3 PPU-specific.
-static void handleVecReturnAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
-  /*
-    Returning a Vector Class in Registers
-
-    According to the PPU ABI specifications, a class with a single member of
-    vector type is returned in memory when used as the return value of a
-    function.
-    This results in inefficient code when implementing vector classes. To return
-    the value in a single vector register, add the vecreturn attribute to the
-    class definition. This attribute is also applicable to struct types.
-
-    Example:
-
-    struct Vector
-    {
-      __vector float xyzw;
-    } __attribute__((vecreturn));
-
-    Vector Add(Vector lhs, Vector rhs)
-    {
-      Vector result;
-      result.xyzw = vec_add(lhs.xyzw, rhs.xyzw);
-      return result; // This will be returned in a register
-    }
-  */
-  if (VecReturnAttr *A = D->getAttr<VecReturnAttr>()) {
-    S.Diag(AL.getLoc(), diag::err_repeat_attribute) << A;
-    return;
-  }
-
-  const auto *R = cast<RecordDecl>(D);
-  int count = 0;
-
-  if (!isa<CXXRecordDecl>(R)) {
-    S.Diag(AL.getLoc(), diag::err_attribute_vecreturn_only_vector_member);
-    return;
-  }
-
-  if (!cast<CXXRecordDecl>(R)->isPOD()) {
-    S.Diag(AL.getLoc(), diag::err_attribute_vecreturn_only_pod_record);
-    return;
-  }
-
-  for (const auto *I : R->fields()) {
-    if ((count == 1) || !I->getType()->isVectorType()) {
-      S.Diag(AL.getLoc(), diag::err_attribute_vecreturn_only_vector_member);
-      return;
-    }
-    count++;
-  }
-
-  D->addAttr(::new (S.Context) VecReturnAttr(S.Context, AL));
-}
-
 static void handleUnusedAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   bool IsCXX17Attr = AL.isCXX11Attribute() && !AL.getScopeName();
 
@@ -6627,9 +6572,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_NoThrow:
     if (!AL.isUsedAsTypeAttr())
       handleSimpleAttribute<NoThrowAttr>(S, D, AL);
-    break;
-  case ParsedAttr::AT_VecReturn:
-    handleVecReturnAttr(S, D, AL);
     break;
   case ParsedAttr::AT_ObjCOwnership:
     S.ObjC().handleOwnershipAttr(D, AL);

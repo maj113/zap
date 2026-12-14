@@ -3308,10 +3308,6 @@ def warn_gnu_inline_cplusplus_without_extern : Warning<
   "'gnu_inline' attribute without 'extern' in C++ treated as externally"
   " available, this changed in Clang 10">,
   InGroup<DiagGroup<"gnu-inline-cpp-without-extern">>;
-def err_attribute_vecreturn_only_vector_member : Error<
-  "the vecreturn attribute can only be used on a class or structure with one member, which must be a vector">;
-def err_attribute_vecreturn_only_pod_record : Error<
-  "the vecreturn attribute can only be used on a POD (plain old data) class or structure (i.e. no virtual functions)">;
 def err_attribute_pointer_field_protection_experimental
     : Error<"this attribute is experimental and must be explicitly enabled "
             "with flag -fexperimental-allow-pointer-field-protection-attr">;
