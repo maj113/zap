@@ -6,8 +6,8 @@ Usage: audit_imports.py PATH...    (an executable, or a directory: its *.exe and
 Zap's Windows images import only ntdll.dll, kernel32.dll and kernelbase.dll, the three DLLs Windows maps into every
 process: no other DLL in the import directory, none in the delay-load directory (ZAP.md, Phase 2 rule 1). Its Linux
 images need only libc.so.6, at symbol versions no newer than GLIBC_2.34, so that they run on every distribution the reference app
-supports (glibc 2.34 of Red Hat 9 and its rebuilds, as the reference app's client), and search no RPATH or RUNPATH. Prints one line per image with its imports;
-exits 1 naming every image that imports anything else.
+supports (glibc 2.34 of Red Hat 9 and its rebuilds, as the reference app's client), and search no RPATH or RUNPATH. Prints
+one line per image with its imports; exits 1 naming every image that imports anything else.
 """
 
 import os
@@ -140,12 +140,12 @@ def main(argv=None):
     if not paths:
         print(__doc__.strip(), file=sys.stderr)
         return 2
-    failed, audited = [], 0
+    failed, windows, linux = [], 0, 0
     for path in images(paths):
         with open(path, "rb") as f:
             data = f.read()
         if data[:4] == b"\x7fELF":
-            audited += 1
+            linux += 1
             if not audit_elf(path, data):
                 failed.append(os.path.basename(path))
             continue
@@ -153,22 +153,26 @@ def main(argv=None):
         static = image.names(DIRECTORY_IMPORT, 20, 12)
         delayed = image.names(DIRECTORY_DELAY_IMPORT, 32, 4)
         extra = [name for name in static + delayed if name.lower() not in ALLOWED]
-        audited += 1
+        windows += 1
         print("%s: %s%s%s" % (os.path.basename(path), ", ".join(static) or "no imports",
                               "; delay-load: " + ", ".join(delayed) if delayed else "",
                               "  <- not allowed: " + ", ".join(extra) if extra else ""))
         if extra:
             failed.append(os.path.basename(path))
-    if not audited:
+    if not windows + linux:
         print("audit_imports: no images in %s" % ", ".join(paths), file=sys.stderr)
         return 1
+    rules = []
+    if windows:
+        rules.append("%d Windows images %%s only %s" % (windows, ", ".join(sorted(ALLOWED))))
+    if linux:
+        rules.append("%d Linux images %%s only libc.so.6, at most GLIBC_%d.%d, without a search path"
+                     % ((linux,) + NEWEST_GLIBC))
     if failed:
-        print("audit_imports: FAILED: %s import more than %s (Windows) or libc.so.6 up to GLIBC_%d.%d without a"
-              " search path (Linux)"
-              % ((", ".join(failed), ", ".join(sorted(ALLOWED))) + NEWEST_GLIBC))
+        print("audit_imports: FAILED: %s (the rule: %s)"
+              % (", ".join(failed), "; ".join(rule % "may import" for rule in rules)))
         return 1
-    print("audit_imports: %d images import only %s (Windows) or libc.so.6 up to GLIBC_%d.%d (Linux)"
-          % ((audited, ", ".join(sorted(ALLOWED))) + NEWEST_GLIBC))
+    print("audit_imports: %s" % "; ".join(rule % "import" for rule in rules))
     return 0
 
 
