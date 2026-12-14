@@ -146,12 +146,7 @@ getCopyFromParts(SelectionDAG &DAG, const SDLoc &DL, const SDValue *Parts,
                  SDValue InChain,
                  std::optional<CallingConv::ID> CC = std::nullopt,
                  std::optional<ISD::NodeType> AssertOp = std::nullopt) {
-  // Let the target assemble the parts if it wants to
   const TargetLowering &TLI = DAG.getTargetLoweringInfo();
-  if (SDValue Val = TLI.joinRegisterPartsIntoValue(DAG, DL, Parts, NumParts,
-                                                   PartVT, ValueVT, CC))
-    return Val;
-
   if (ValueVT.isVector())
     return getCopyFromPartsVector(DAG, DL, Parts, NumParts, PartVT, ValueVT, V,
                                   InChain, CC);
@@ -494,11 +489,6 @@ getCopyToParts(SelectionDAG &DAG, const SDLoc &DL, SDValue Val, SDValue *Parts,
                unsigned NumParts, MVT PartVT, const Value *V,
                std::optional<CallingConv::ID> CallConv = std::nullopt,
                ISD::NodeType ExtendKind = ISD::ANY_EXTEND) {
-  // Let the target split the parts if it wants to
-  const TargetLowering &TLI = DAG.getTargetLoweringInfo();
-  if (TLI.splitValueIntoRegisterParts(DAG, DL, Val, Parts, NumParts, PartVT,
-                                      CallConv))
-    return;
   EVT ValueVT = Val.getValueType();
 
   // Handle the vector case separately.
@@ -5007,9 +4997,8 @@ static bool getUniformBase(const Value *Ptr, SDValue &Base, SDValue &Index,
   if (ScaleVal.isScalable())
     return false;
 
-  // Target may not support the required addressing mode.
-  if (ScaleVal != 1 &&
-      !TLI.isLegalScaleForGatherScatter(ScaleVal.getFixedValue(), ElemSize))
+  // MGATHER/MSCATTER only support scaling by one or by the element size.
+  if (ScaleVal != 1 && ScaleVal.getFixedValue() != ElemSize)
     return false;
 
   Base = SDB->getValue(BasePtr);
