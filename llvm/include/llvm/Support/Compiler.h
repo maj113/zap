@@ -19,30 +19,10 @@
 
 #include <stddef.h>
 
-#ifndef __has_feature
-# define __has_feature(x) 0
-#endif
-
-#ifndef __has_extension
-# define __has_extension(x) 0
-#endif
-
-#ifndef __has_attribute
-# define __has_attribute(x) 0
-#endif
-
-#ifndef __has_builtin
-# define __has_builtin(x) 0
-#endif
-
-#ifndef __has_warning
-# define __has_warning(x) 0
-#endif
-
 // Only use __has_cpp_attribute in C++ mode. GCC defines __has_cpp_attribute in
 // C mode, but the :: in __has_cpp_attribute(scoped::attribute) is invalid.
 #ifndef LLVM_HAS_CPP_ATTRIBUTE
-#if defined(__cplusplus) && defined(__has_cpp_attribute)
+#if defined(__cplusplus)
 # define LLVM_HAS_CPP_ATTRIBUTE(x) __has_cpp_attribute(x)
 #else
 # define LLVM_HAS_CPP_ATTRIBUTE(x) 0
@@ -118,12 +98,11 @@
 
 #define LLVM_EXTERNAL_VISIBILITY
 
-#if (!(defined(_WIN32) || defined(__CYGWIN__)) ||                              \
-     ((defined(__MINGW32__) || defined(__CYGWIN__)) && defined(__clang__)))
+#if !(defined(_WIN32) || defined(__CYGWIN__))
 #define LLVM_LIBRARY_VISIBILITY LLVM_ATTRIBUTE_VISIBILITY_HIDDEN
 // Clang compilers older then 15 do not support gnu style attributes on
 // namespaces.
-#if defined(__clang__) && __clang_major__ < 15
+#if __clang_major__ < 15
 #define LLVM_LIBRARY_VISIBILITY_NAMESPACE [[gnu::visibility("hidden")]]
 #else
 #define LLVM_LIBRARY_VISIBILITY_NAMESPACE LLVM_ATTRIBUTE_VISIBILITY_HIDDEN
@@ -185,17 +164,9 @@
 #define LLVM_PREFETCH(addr, rw, locality)
 #endif
 
-#if __has_attribute(uninitialized)
 #define LLVM_ATTRIBUTE_UNINITIALIZED __attribute__((uninitialized))
-#else
-#define LLVM_ATTRIBUTE_UNINITIALIZED
-#endif
 
-#if __has_attribute(used)
 #define LLVM_ATTRIBUTE_USED __attribute__((__used__))
-#else
-#define LLVM_ATTRIBUTE_USED
-#endif
 
 #if LLVM_HAS_CPP_ATTRIBUTE(gnu::warn_unused)
 #define LLVM_ATTRIBUTE_WARN_UNUSED [[gnu::warn_unused]]
@@ -207,11 +178,7 @@
 // See https://gcc.gnu.org/bugzilla/show_bug.cgi?id=99587
 // GCC may produce "warning: 'retain' attribute ignored" (despite
 // __has_attribute(retain) being 1).
-#if defined(__clang__) && __has_attribute(retain)
 #define LLVM_ATTRIBUTE_RETAIN __attribute__((__retain__))
-#else
-#define LLVM_ATTRIBUTE_RETAIN
-#endif
 
 // For deprecations that are not a simple rename, use [[deprecated(MSG)]]
 // instead.
@@ -247,15 +214,10 @@
 // more portable solution:
 //   (void)unused_var_name;
 // Prefer cast-to-void wherever it is sufficient.
-#if __has_attribute(unused)
 #define LLVM_ATTRIBUTE_UNUSED __attribute__((__unused__))
-#else
-#define LLVM_ATTRIBUTE_UNUSED
-#endif
 
 // FIXME: Provide this for PE/COFF targets.
-#if __has_attribute(weak) && !defined(__MINGW32__) && !defined(__CYGWIN__) &&  \
-    !defined(_WIN32)
+#if __has_attribute(weak) && !defined(_WIN32)
 #define LLVM_HAS_ATTRIBUTE_WEAK 1
 #else
 #define LLVM_HAS_ATTRIBUTE_WEAK 0
@@ -271,54 +233,25 @@
 // aka 'CONST' but following LLVM Conventions.
 #define LLVM_READNONE __attribute__((__const__))
 
-#if __has_attribute(pure) || defined(__GNUC__)
 // aka 'PURE' but following LLVM Conventions.
 #define LLVM_READONLY __attribute__((__pure__))
-#else
-#define LLVM_READONLY
-#endif
 
-#if __has_attribute(minsize)
 #define LLVM_ATTRIBUTE_MINSIZE __attribute__((minsize))
-#else
-#define LLVM_ATTRIBUTE_MINSIZE
-#endif
 
-#if __has_builtin(__builtin_expect) || defined(__GNUC__)
 #define LLVM_LIKELY(EXPR) __builtin_expect((bool)(EXPR), true)
 #define LLVM_UNLIKELY(EXPR) __builtin_expect((bool)(EXPR), false)
-#else
-#define LLVM_LIKELY(EXPR) (EXPR)
-#define LLVM_UNLIKELY(EXPR) (EXPR)
-#endif
 
 // Indicate that a branch condition is hard to predict, so that the compiler
 // prefers a conditional move or select over a branch.
-#if __has_builtin(__builtin_unpredictable)
 #define LLVM_UNPREDICTABLE(EXPR) __builtin_unpredictable(EXPR)
-#else
-#define LLVM_UNPREDICTABLE(EXPR) (EXPR)
-#endif
 
 /// LLVM_ATTRIBUTE_NOINLINE - On compilers where we have a directive to do so,
 /// mark a method "not for inlining".
-#if __has_attribute(noinline)
 #define LLVM_ATTRIBUTE_NOINLINE __attribute__((noinline))
-#elif defined(_MSC_VER)
-#define LLVM_ATTRIBUTE_NOINLINE __declspec(noinline)
-#else
-#define LLVM_ATTRIBUTE_NOINLINE
-#endif
 
 /// LLVM_ATTRIBUTE_ALWAYS_INLINE - On compilers where we have a directive to do
 /// so, mark a method "always inline" because it is performance sensitive.
-#if __has_attribute(always_inline)
 #define LLVM_ATTRIBUTE_ALWAYS_INLINE inline __attribute__((always_inline))
-#elif defined(_MSC_VER)
-#define LLVM_ATTRIBUTE_ALWAYS_INLINE __forceinline
-#else
-#define LLVM_ATTRIBUTE_ALWAYS_INLINE inline
-#endif
 
 /// LLVM_ATTRIBUTE_ALWAYS_INLINE_UNLESS_DEBUG - Like
 /// LLVM_ATTRIBUTE_ALWAYS_INLINE but disabled in debug builds to avoid stack
@@ -332,17 +265,9 @@
 /// LLVM_ATTRIBUTE_NO_DEBUG - On compilers where we have a directive to do
 /// so, mark a method "no debug" because debug info makes the debugger
 /// experience worse.
-#if __has_attribute(nodebug)
 #define LLVM_ATTRIBUTE_NODEBUG __attribute__((nodebug))
-#else
-#define LLVM_ATTRIBUTE_NODEBUG
-#endif
 
-#if __has_attribute(returns_nonnull)
 #define LLVM_ATTRIBUTE_RETURNS_NONNULL __attribute__((returns_nonnull))
-#else
-#define LLVM_ATTRIBUTE_RETURNS_NONNULL
-#endif
 
 /// LLVM_ATTRIBUTE_RESTRICT - Annotates a pointer to tell the compiler that
 /// it is not aliased in the current scope.
@@ -440,53 +365,20 @@
 /// '#else' is intentionally left out so that other macro logic (e.g.,
 /// LLVM_ASSUME_ALIGNED and llvm_unreachable()) can detect whether
 /// LLVM_BUILTIN_UNREACHABLE has a definition.
-#if __has_builtin(__builtin_unreachable) || defined(__GNUC__)
 # define LLVM_BUILTIN_UNREACHABLE __builtin_unreachable()
-#elif defined(_MSC_VER)
-# define LLVM_BUILTIN_UNREACHABLE __assume(false)
-#endif
 
 /// LLVM_BUILTIN_TRAP - On compilers which support it, expands to an expression
 /// which causes the program to exit abnormally.
-#if __has_builtin(__builtin_trap) || defined(__GNUC__)
 # define LLVM_BUILTIN_TRAP __builtin_trap()
-#elif defined(_MSC_VER)
-// The __debugbreak intrinsic is supported by MSVC, does not require forward
-// declarations involving platform-specific typedefs (unlike RaiseException),
-// results in a call to vectored exception handlers, and encodes to a short
-// instruction that still causes the trapping behavior we want.
-# define LLVM_BUILTIN_TRAP __debugbreak()
-#else
-# define LLVM_BUILTIN_TRAP *(volatile int*)0x11 = 0
-#endif
 
 /// LLVM_BUILTIN_DEBUGTRAP - On compilers which support it, expands to
 /// an expression which causes the program to break while running
 /// under a debugger.
-#if __has_builtin(__builtin_debugtrap)
 # define LLVM_BUILTIN_DEBUGTRAP __builtin_debugtrap()
-#elif defined(_MSC_VER)
-// The __debugbreak intrinsic is supported by MSVC and breaks while
-// running under the debugger, and also supports invoking a debugger
-// when the OS is configured appropriately.
-# define LLVM_BUILTIN_DEBUGTRAP __debugbreak()
-#else
-// Just continue execution when built with compilers that have no
-// support. This is a debugging aid and not intended to force the
-// program to abort if encountered.
-# define LLVM_BUILTIN_DEBUGTRAP
-#endif
 
 /// \macro LLVM_ASSUME_ALIGNED
 /// Returns a pointer with an assumed alignment.
-#if __has_builtin(__builtin_assume_aligned) || defined(__GNUC__)
 # define LLVM_ASSUME_ALIGNED(p, a) __builtin_assume_aligned(p, a)
-#elif defined(LLVM_BUILTIN_UNREACHABLE)
-# define LLVM_ASSUME_ALIGNED(p, a) \
-           (((uintptr_t(p) % (a)) == 0) ? (p) : (LLVM_BUILTIN_UNREACHABLE, (p)))
-#else
-# define LLVM_ASSUME_ALIGNED(p, a) (p)
-#endif
 
 /// \macro LLVM_PACKED
 /// Used to specify a packed structure.
@@ -606,11 +498,7 @@ void AnnotateIgnoreWritesEnd(const char *file, int line);
 
 /// \macro LLVM_NO_SANITIZE
 /// Disable a particular sanitizer for a function.
-#if __has_attribute(no_sanitize)
 #define LLVM_NO_SANITIZE(KIND) __attribute__((no_sanitize(KIND)))
-#else
-#define LLVM_NO_SANITIZE(KIND)
-#endif
 
 /// Mark debug helper function definitions like dump() that should not be
 /// stripped from debug builds.
@@ -667,20 +555,12 @@ void AnnotateIgnoreWritesEnd(const char *file, int line);
 
 /// \macro LLVM_NO_PROFILE_INSTRUMENT_FUNCTION
 /// Disable the profile instrument for a function.
-#if __has_attribute(no_profile_instrument_function)
 #define LLVM_NO_PROFILE_INSTRUMENT_FUNCTION                                    \
   __attribute__((no_profile_instrument_function))
-#else
-#define LLVM_NO_PROFILE_INSTRUMENT_FUNCTION
-#endif
 
 /// \macro LLVM_PREFERRED_TYPE
 /// Adjust type of bit-field in debug info.
-#if __has_attribute(preferred_type)
 #define LLVM_PREFERRED_TYPE(T) __attribute__((preferred_type(T)))
-#else
-#define LLVM_PREFERRED_TYPE(T)
-#endif
 
 #if LLVM_HAS_CPP_ATTRIBUTE(clang::ptrauth_vtable_pointer) &&                   \
     (defined(__PTRAUTH__) || __has_feature(ptrauth_calls))
@@ -715,14 +595,9 @@ void AnnotateIgnoreWritesEnd(const char *file, int line);
 
 /// \macro LLVM_TARGET_SSE42
 /// Function attribute to compile a function with SSE4.2 enabled.
-#if defined(__has_attribute) && __has_attribute(target)
 #define LLVM_TARGET_SSE42 __attribute__((target("sse4.2")))
-#else
-#define LLVM_TARGET_SSE42
-#endif
 
-#if __has_builtin(__builtin_cpu_supports) &&                                   \
-    (defined(__linux__) || defined(__APPLE__))
+#if defined(__linux__)
 #define LLVM_CPU_SUPPORTS(feature) __builtin_cpu_supports(feature)
 #else
 #define LLVM_CPU_SUPPORTS(feature) 0

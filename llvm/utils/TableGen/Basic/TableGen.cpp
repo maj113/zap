@@ -60,10 +60,6 @@ int tblgen_main(int argc, char **argv) {
   return TableGenMain(argc, argv);
 }
 
-#ifndef __has_feature
-#define __has_feature(x) 0
-#endif
-
 #if __has_feature(address_sanitizer) ||                                        \
     (defined(__SANITIZE_ADDRESS__) && defined(__GNUC__)) ||                    \
     __has_feature(leak_sanitizer)

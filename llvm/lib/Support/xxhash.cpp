@@ -93,25 +93,9 @@ constexpr uint64_t PRIME_MX2 = 0x9FB21C651E98DF25;
 
 // Calculates a 64-bit to 128-bit multiply, then XOR folds it.
 static uint64_t XXH3_mul128_fold64(uint64_t lhs, uint64_t rhs) {
-#if defined(__SIZEOF_INT128__) ||                                              \
-    (defined(_INTEGRAL_MAX_BITS) && _INTEGRAL_MAX_BITS >= 128)
   __uint128_t product = (__uint128_t)lhs * (__uint128_t)rhs;
   return uint64_t(product) ^ uint64_t(product >> 64);
 
-#else
-  /* First calculate all of the cross products. */
-  const uint64_t lo_lo = (lhs & 0xFFFFFFFF) * (rhs & 0xFFFFFFFF);
-  const uint64_t hi_lo = (lhs >> 32) * (rhs & 0xFFFFFFFF);
-  const uint64_t lo_hi = (lhs & 0xFFFFFFFF) * (rhs >> 32);
-  const uint64_t hi_hi = (lhs >> 32) * (rhs >> 32);
-
-  /* Now add the products together. These will never overflow. */
-  const uint64_t cross = (lo_lo >> 32) + (hi_lo & 0xFFFFFFFF) + lo_hi;
-  const uint64_t upper = (hi_lo >> 32) + (cross >> 32) + hi_hi;
-  const uint64_t lower = (cross << 32) | (lo_lo & 0xFFFFFFFF);
-
-  return upper ^ lower;
-#endif
 }
 
 constexpr size_t XXH_STRIPE_LEN = 64;
