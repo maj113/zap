@@ -136,18 +136,6 @@ MDNode *GlobalValue::getGUIDMetadata() const {
   return nullptr;
 }
 
-void GlobalValue::removeFromParent() {
-  switch (getValueID()) {
-#define HANDLE_GLOBAL_VALUE(NAME)                                              \
-  case Value::NAME##Val:                                                       \
-    return static_cast<NAME *>(this)->removeFromParent();
-#include "llvm/IR/Value.def"
-  default:
-    break;
-  }
-  llvm_unreachable("not a global");
-}
-
 void GlobalValue::eraseFromParent() {
   switch (getValueID()) {
 #define HANDLE_GLOBAL_VALUE(NAME)                                              \
@@ -692,8 +680,6 @@ GlobalAlias *GlobalAlias::create(const Twine &Name, GlobalValue *Aliasee) {
   return create(Aliasee->getLinkage(), Name, Aliasee);
 }
 
-void GlobalAlias::removeFromParent() { getParent()->removeAlias(this); }
-
 void GlobalAlias::eraseFromParent() { getParent()->eraseAlias(this); }
 
 void GlobalAlias::setAliasee(Constant *Aliasee) {
@@ -726,8 +712,6 @@ GlobalIFunc *GlobalIFunc::create(Type *Ty, unsigned AddressSpace,
                                  Constant *Resolver, Module *ParentModule) {
   return new GlobalIFunc(Ty, AddressSpace, Link, Name, Resolver, ParentModule);
 }
-
-void GlobalIFunc::removeFromParent() { getParent()->removeIFunc(this); }
 
 void GlobalIFunc::eraseFromParent() { getParent()->eraseIFunc(this); }
 
