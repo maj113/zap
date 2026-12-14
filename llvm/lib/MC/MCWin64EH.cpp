@@ -115,7 +115,7 @@ public:
 
 // NOTE: All relocations generated here are 4-byte image-relative.
 
-static uint8_t CountOfUnwindCodes(std::vector<WinEH::Instruction> &Insns) {
+static uint8_t CountOfUnwindCodes(ArrayRef<WinEH::Instruction> Insns) {
   uint8_t Count = 0;
   for (const auto &I : Insns) {
     switch (static_cast<Win64EH::UnwindOpcodes>(I.Operation)) {
@@ -1568,8 +1568,8 @@ static void ARM64EmitUnwindCode(MCStreamer &streamer,
 // EpilogInstrs - Unwind codes for the current epilog.
 // Epilogs - Epilogs that potentialy match the current epilog.
 static MCSymbol*
-FindMatchingEpilog(const std::vector<WinEH::Instruction>& EpilogInstrs,
-                   const std::vector<MCSymbol *>& Epilogs,
+FindMatchingEpilog(ArrayRef<WinEH::Instruction> EpilogInstrs,
+                   ArrayRef<MCSymbol *> Epilogs,
                    const WinEH::FrameInfo *info) {
   for (auto *EpilogStart : Epilogs) {
     auto InstrsIter = info->EpilogMap.find(EpilogStart);
@@ -1593,8 +1593,9 @@ FindMatchingEpilog(const std::vector<WinEH::Instruction>& EpilogInstrs,
   return nullptr;
 }
 
-static void simplifyARM64Opcodes(std::vector<WinEH::Instruction> &Instructions,
-                                 bool Reverse) {
+static void
+simplifyARM64Opcodes(SmallVectorImpl<WinEH::Instruction> &Instructions,
+                     bool Reverse) {
   unsigned PrevOffset = -1;
   unsigned PrevRegister = -1;
 
@@ -1678,8 +1679,7 @@ static int checkARM64PackedEpilog(MCStreamer &streamer, WinEH::FrameInfo *info,
     return -1;
 
   MCSymbol *Sym = Seg->Epilogs.begin()->first;
-  const std::vector<WinEH::Instruction> &Epilog =
-      info->EpilogMap[Sym].Instructions;
+  ArrayRef<WinEH::Instruction> Epilog = info->EpilogMap[Sym].Instructions;
 
   // Check that the epilog actually is at the very end of the function,
   // otherwise it can't be packed.
@@ -2041,12 +2041,12 @@ static void ARM64ProcessEpilogs(WinEH::FrameInfo *info,
                                 uint32_t &TotalCodeBytes,
                                 MapVector<MCSymbol *, uint32_t> &EpilogInfo) {
 
-  std::vector<MCSymbol *> EpilogStarts;
+  SmallVector<MCSymbol *, 0> EpilogStarts;
   for (auto &I : Seg->Epilogs)
     EpilogStarts.push_back(I.first);
 
   // Epilogs processed so far.
-  std::vector<MCSymbol *> AddedEpilogs;
+  SmallVector<MCSymbol *, 0> AddedEpilogs;
   for (auto *S : EpilogStarts) {
     MCSymbol *EpilogStart = S;
     auto &EpilogInstrs = info->EpilogMap[S].Instructions;
