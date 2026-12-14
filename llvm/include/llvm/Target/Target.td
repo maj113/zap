@@ -1364,15 +1364,6 @@ def PATCHPOINT : StandardPseudoInstruction {
   let mayLoad = true;
   let usesCustomInserter = true;
 }
-def STATEPOINT : StandardPseudoInstruction {
-  let OutOperandList = (outs variable_ops);
-  let InOperandList = (ins variable_ops);
-  let usesCustomInserter = true;
-  let mayLoad = true;
-  let mayStore = true;
-  let hasSideEffects = true;
-  let isCall = true;
-}
 def LOAD_STACK_GUARD : StandardPseudoInstruction {
   let OutOperandList = (outs ptr_rc:$dst);
   let InOperandList = (ins);
