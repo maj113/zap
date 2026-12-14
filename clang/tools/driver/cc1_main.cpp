@@ -202,17 +202,16 @@ int cc1_main(ArrayRef<const char *> Argv, const char *Argv0, void *MainAddr) {
   TextDiagnosticBuffer *DiagsBuffer = new TextDiagnosticBuffer;
   DiagnosticsEngine Diags(DiagID, DiagOpts, DiagsBuffer);
 
-  auto Invocation = std::make_shared<CompilerInvocation>();
+  auto Clang = std::make_unique<CompilerInstance>();
+  CompilerInvocation &Invocation = Clang->getInvocation();
   bool Success =
-      CompilerInvocation::CreateFromArgs(*Invocation, Argv, Diags, Argv0);
+      CompilerInvocation::CreateFromArgs(Invocation, Argv, Diags, Argv0);
   // -disable-free leaks the job's memory for a process that exits after it; a
   // process that runs more jobs (Support/Job.h) frees it.
   if (llvm::sys::jobFreesMemory()) {
-    Invocation->getFrontendOpts().DisableFree = false;
-    Invocation->getCodeGenOpts().DisableFree = false;
+    Invocation.getFrontendOpts().DisableFree = false;
+    Invocation.getCodeGenOpts().DisableFree = false;
   }
-
-  auto Clang = std::make_unique<CompilerInstance>(std::move(Invocation));
 
   // --print-supported-cpus takes priority over the actual compilation.
   if (Clang->getFrontendOpts().PrintSupportedCPUs)

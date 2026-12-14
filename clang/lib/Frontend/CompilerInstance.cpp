@@ -48,13 +48,7 @@
 
 using namespace clang;
 
-CompilerInstance::CompilerInstance(
-    std::shared_ptr<CompilerInvocation> Invocation,
-    std::shared_ptr<PCHContainerOperations> PCHContainerOps)
-    : Invocation(std::move(Invocation)),
-      ThePCHContainerOperations(std::move(PCHContainerOps)) {
-  assert(this->Invocation && "Invocation must not be null");
-}
+CompilerInstance::CompilerInstance() = default;
 
 CompilerInstance::~CompilerInstance() {
   assert(OutputFiles.empty() && "Still output files in flight?");
@@ -168,7 +162,7 @@ void CompilerInstance::createPreprocessor(TranslationUnitKind TUKind) {
   HeaderSearch *HeaderInfo =
       new HeaderSearch(getHeaderSearchOpts(), getSourceManager(),
                        getDiagnostics());
-  PP = std::make_shared<Preprocessor>(Invocation->getPreprocessorOpts(),
+  PP = std::make_unique<Preprocessor>(Invocation.getPreprocessorOpts(),
                                       getDiagnostics(), getLangOpts(),
                                       getSourceManager(), *HeaderInfo,
                                       /*IdentifierInfoLookup=*/nullptr,
@@ -404,8 +398,7 @@ CompilerInstance::createOutputFileImpl(StringRef OutputPath, bool Binary,
     return O.takeError();
 
   O->discardOnDestroy([](llvm::Error E) { consumeError(std::move(E)); });
-  OutputFiles.push_back(std::move(*O));
-  return OutputFiles.back().createProxy();
+  return OutputFiles.push_back(std::move(*O)).createProxy();
 }
 
 // Initialization Utilities
