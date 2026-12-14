@@ -1869,19 +1869,12 @@ HeaderFileInfoTrait::ReadKey(const unsigned char *d, unsigned) {
 }
 
 HeaderFileInfoTrait::data_type
-HeaderFileInfoTrait::ReadData(internal_key_ref key, const unsigned char *d,
-                              unsigned DataLen) {
+HeaderFileInfoTrait::ReadData(internal_key_ref, const unsigned char *d,
+                              unsigned) {
   using namespace llvm::support;
 
   HeaderFileInfo HFI;
   unsigned Flags = *d++;
-
-  bool Included = (Flags >> 6) & 0x01;
-  if (Included)
-    if (OptionalFileEntryRef FE = getFile(key))
-      // Not using \c Preprocessor::markIncluded(), since that would attempt to
-      // deserialize this header file info again.
-      Reader.getPreprocessor().getIncludedFiles().insert(*FE);
 
   // FIXME: Refactor with mergeHeaderFileInfo in HeaderSearch.cpp.
   HFI.isImport |= (Flags >> 5) & 0x01;
@@ -1893,7 +1886,7 @@ HeaderFileInfoTrait::ReadData(internal_key_ref key, const unsigned char *d,
   // This HeaderFileInfo was externally loaded.
   HFI.External = true;
   HFI.IsValid = true;
-  return HFI;
+  return {HFI, bool((Flags >> 6) & 0x01)};
 }
 
 void ASTReader::addPendingMacro(IdentifierInfo *II, ModuleFile *M,
@@ -4346,11 +4339,12 @@ namespace {
 
   /// Visitor used to search for information about a header file.
   class HeaderFileInfoVisitor {
-  FileEntryRef FE;
+    Preprocessor &PP;
+    FileEntryRef FE;
     std::optional<HeaderFileInfo> HFI;
 
   public:
-    explicit HeaderFileInfoVisitor(FileEntryRef FE) : FE(FE) {}
+    HeaderFileInfoVisitor(Preprocessor &PP, FileEntryRef FE) : PP(PP), FE(FE) {}
 
     bool operator()(ModuleFile &M) {
       HeaderFileInfoLookupTable *Table
@@ -4363,7 +4357,13 @@ namespace {
       if (Pos == Table->end())
         return false;
 
-      HFI = *Pos;
+      // The entry is FE's own: its file identity matched.
+      HeaderFileInfoTrait::data_type Data = *Pos;
+      if (Data.Included)
+        // Not using \c Preprocessor::markIncluded(), since that would attempt
+        // to deserialize this header file info again.
+        PP.getIncludedFiles().insert(FE);
+      HFI = Data.HFI;
       return true;
     }
 
@@ -4373,7 +4373,7 @@ namespace {
 } // namespace
 
 HeaderFileInfo ASTReader::GetHeaderFileInfo(FileEntryRef FE) {
-  HeaderFileInfoVisitor Visitor(FE);
+  HeaderFileInfoVisitor Visitor(getPreprocessor(), FE);
   ModuleMgr.visit(Visitor);
   if (std::optional<HeaderFileInfo> HFI = Visitor.getHeaderFileInfo())
       return *HFI;
