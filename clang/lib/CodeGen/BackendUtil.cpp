@@ -126,10 +126,12 @@ public:
 
   ~EmitAssemblyHelper() {
     if (CodeGenOpts.DisableFree)
-      BuryPointer(std::move(TM));
+      BuryPointer(std::move(OwnedTM));
   }
 
-  std::unique_ptr<TargetMachine> TM;
+  /// The target machine: OwnedTM's, or one a compile worker keeps.
+  TargetMachine *TM = nullptr;
+  std::unique_ptr<TargetMachine> OwnedTM;
 
   // Emit output using the new pass manager for the optimization pipeline.
   void emitAssembly(BackendAction Action,
@@ -213,7 +215,7 @@ static std::string flattenClangCommandLine(ArrayRef<std::string> Args,
 
 static bool initTargetOptions(const CompilerInstance &CI,
                               DiagnosticsEngine &Diags,
-                              llvm::TargetOptions &Options) {
+                              llvm::TargetOptions &Options, bool CodeGen) {
   const auto &CodeGenOpts = CI.getCodeGenOpts();
   const auto &TargetOpts = CI.getTargetOpts();
   const auto &LangOpts = CI.getLangOpts();
@@ -285,15 +287,20 @@ static bool initTargetOptions(const CompilerInstance &CI,
       Options.MCOptions.IASSearchPaths.push_back(
           Entry.IgnoreSysRoot ? Entry.Path : HSOpts.Sysroot + Entry.Path);
   Options.MCOptions.Argv0 = CodeGenOpts.Argv0 ? CodeGenOpts.Argv0 : "";
-  // Pass the resolved frontend inputs so flattenClangCommandLine can strip
-  // the cc1 source positional even when the driver received an absolute path
-  // (which won't match CodeGenOpts.MainFileName, that's just the basename).
-  SmallVector<StringRef, 1> InputFiles;
-  for (const auto &Input : CI.getFrontendOpts().Inputs)
-    if (Input.isFile())
-      InputFiles.push_back(Input.getFile());
-  Options.MCOptions.CommandlineArgs = flattenClangCommandLine(
-      CodeGenOpts.CommandLineArgs, CodeGenOpts.MainFileName, InputFiles);
+  // The command line goes into CodeView's build information, which only code
+  // generation emits (bitcode carries no target options).
+  if (CodeGen) {
+    // Pass the resolved frontend inputs so flattenClangCommandLine can strip
+    // the cc1 source positional even when the driver received an absolute
+    // path (which won't match CodeGenOpts.MainFileName, that's just the
+    // basename).
+    SmallVector<StringRef, 1> InputFiles;
+    for (const auto &Input : CI.getFrontendOpts().Inputs)
+      if (Input.isFile())
+        InputFiles.push_back(Input.getFile());
+    Options.MCOptions.CommandlineArgs = flattenClangCommandLine(
+        CodeGenOpts.CommandLineArgs, CodeGenOpts.MainFileName, InputFiles);
+  }
   Options.MCOptions.AsSecureLogFile = CodeGenOpts.AsSecureLogFile;
   Options.MCOptions.PPCUseFullRegisterNames =
       CodeGenOpts.PPCUseFullRegisterNames;
@@ -351,15 +358,35 @@ void EmitAssemblyHelper::CreateTargetMachine(bool MustCreateTM) {
   assert(OptLevelOrNone && "Invalid optimization level!");
   CodeGenOptLevel OptLevel = *OptLevelOrNone;
 
+  // A compile worker's jobs that make no code (bitcode or IR, which carry no
+  // target options) and have the same options get the same target machine:
+  // the worker keeps one per options. Code generation sets state on its
+  // target machine, so a job that generates code gets its own.
+  const std::string &Key = CI.getFrontendOpts().WorkerStateKey;
+  bool Keep = !MustCreateTM && !Key.empty();
+  static llvm::StringMap<TargetMachine *> Kept;
+  if (Keep) {
+    if (auto It = Kept.find(Key); It != Kept.end()) {
+      TM = It->second;
+      TM->Options.MCOptions.LibraryOptions =
+          &TheModule->getContext().getLibraryOptions();
+      return;
+    }
+  }
+
   llvm::TargetOptions Options;
-  if (!initTargetOptions(CI, Diags, Options))
+  if (!initTargetOptions(CI, Diags, Options, MustCreateTM))
     return;
   Options.MCOptions.LibraryOptions =
       &TheModule->getContext().getLibraryOptions();
-  TM.reset(TheTarget->createTargetMachine(Triple, TargetOpts.CPU, FeaturesStr,
-                                          Options, RM, CM, OptLevel));
-  if (TM)
-    TM->setLargeDataThreshold(CodeGenOpts.LargeDataThreshold);
+  OwnedTM.reset(TheTarget->createTargetMachine(
+      Triple, TargetOpts.CPU, FeaturesStr, Options, RM, CM, OptLevel));
+  TM = OwnedTM.get();
+  if (!TM)
+    return;
+  TM->setLargeDataThreshold(CodeGenOpts.LargeDataThreshold);
+  if (Keep && Kept.size() < 4) // A worker serves a build: a few targets.
+    Kept[Key] = OwnedTM.release();
 }
 
 static OptimizationLevel mapToLevel(const CodeGenOptions &Opts) {
@@ -449,7 +476,7 @@ void EmitAssemblyHelper::RunOptimizationPipeline(
   PassInstrumentationCallbacks PIC;
   StandardInstrumentations SI;
   SI.registerCallbacks(PIC);
-  PassBuilder PB(TheModule->getContext(), TM.get(), PTO, PGOOpt, &PIC);
+  PassBuilder PB(TheModule->getContext(), TM, PTO, PGOOpt, &PIC);
 
   // Handle the assignment tracking feature options.
   switch (CodeGenOpts.getAssignmentTrackingMode()) {

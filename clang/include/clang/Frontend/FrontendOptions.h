@@ -209,6 +209,11 @@ public:
   /// The output file, if any.
   std::string OutputFile;
 
+  /// In a compile worker (llvm/Support/Job.h), the invocation's options but
+  /// the ones that name its files: jobs with the same key get the same
+  /// predefined macros, which the worker builds once. Empty otherwise.
+  std::string WorkerStateKey;
+
   /// The frontend action to perform.
   frontend::ActionKind ProgramAction = frontend::ParseSyntaxOnly;
 
