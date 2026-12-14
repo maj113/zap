@@ -425,9 +425,8 @@ void llvm::deleteDeadLoop(Loop *L, DominatorTree *DT, ScalarEvolution *SE,
   auto *Preheader = L->getLoopPreheader();
   assert(Preheader && "Preheader should exist!");
 
-  std::unique_ptr<MemorySSAUpdater> MSSAU;
-  if (MSSA)
-    MSSAU = std::make_unique<MemorySSAUpdater>(MSSA);
+  MemorySSAUpdater MSSAUStorage(MSSA);
+  MemorySSAUpdater *MSSAU = MSSA ? &MSSAUStorage : nullptr;
 
   // Now that we know the removal is safe, remove the loop by changing the
   // branch from the preheader to go to the single exit block.
@@ -656,16 +655,15 @@ void llvm::breakLoopBackedge(Loop *L, DominatorTree &DT, ScalarEvolution &SE,
   SE.forgetLoop(L);
   SE.forgetBlockAndLoopDispositions();
 
-  std::unique_ptr<MemorySSAUpdater> MSSAU;
-  if (MSSA)
-    MSSAU = std::make_unique<MemorySSAUpdater>(MSSA);
+  MemorySSAUpdater MSSAUStorage(MSSA);
+  MemorySSAUpdater *MSSAU = MSSA ? &MSSAUStorage : nullptr;
 
   // Update the CFG and domtree.  We chose to special case a couple of
   // of common cases for code quality and test readability reasons.
   [&]() -> void {
     if (auto *BI = dyn_cast<UncondBrInst>(Latch->getTerminator())) {
       DomTreeUpdater DTU(&DT, DomTreeUpdater::UpdateStrategy::Eager);
-      (void)changeToUnreachable(BI, /*PreserveLCSSA*/ true, &DTU, MSSAU.get());
+      (void)changeToUnreachable(BI, /*PreserveLCSSA*/ true, &DTU, MSSAU);
       return;
     }
     if (auto *BI = dyn_cast<CondBrInst>(Latch->getTerminator())) {
@@ -700,11 +698,11 @@ void llvm::breakLoopBackedge(Loop *L, DominatorTree &DT, ScalarEvolution &SE,
     // General case.  By splitting the backedge, and then explicitly making it
     // unreachable we gracefully handle corner cases such as switch and invoke
     // termiantors.
-    auto *BackedgeBB = SplitEdge(Latch, Header, &DT, &LI, MSSAU.get());
+    auto *BackedgeBB = SplitEdge(Latch, Header, &DT, &LI, MSSAU);
 
     DomTreeUpdater DTU(&DT, DomTreeUpdater::UpdateStrategy::Eager);
     (void)changeToUnreachable(BackedgeBB->getTerminator(),
-                              /*PreserveLCSSA*/ true, &DTU, MSSAU.get());
+                              /*PreserveLCSSA*/ true, &DTU, MSSAU);
   }();
 
   // Erase (and destroy) this loop instance.  Handles relinking sub-loops
