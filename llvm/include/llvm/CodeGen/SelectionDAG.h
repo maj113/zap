@@ -245,7 +245,21 @@ class SelectionDAG {
   /// MF's module data layout, cached at init: asked for on every node built
   /// and matched, and MachineFunction/Function::getDataLayout are out of line.
   const DataLayout *DL = nullptr;
-  LLVMContext *Context;
+  /// shouldOptForSize's answer for OptForSizeBB (null: none cached yet); it
+  /// depends only on the block, and every combiner run of a block asks.
+  mutable const BasicBlock *OptForSizeBB = nullptr;
+  mutable bool OptForSize = false;
+  /// Recent ConstantInt::get answers for integers of at most 64 bits, by
+  /// (value, width) hash: getConstant is called for nearly every node built
+  /// and matched, and the context's map hashes and compares APInts. Valid for
+  /// Context; cleared when init changes it.
+  struct ConstantIntCacheEntry {
+    uint64_t Value;
+    unsigned Width;
+    ConstantInt *CI;
+  };
+  ConstantIntCacheEntry ConstantIntCache[256] = {};
+  LLVMContext *Context = nullptr;
   CodeGenOptLevel OptLevel;
 
   FunctionLoweringInfo * FLI = nullptr;

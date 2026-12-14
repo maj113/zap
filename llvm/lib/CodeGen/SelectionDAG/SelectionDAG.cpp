@@ -1292,11 +1292,16 @@ void SelectionDAG::init(MachineFunction &NewMF,
                         FunctionVarLocs const *VarLocs) {
   MF = &NewMF;
   DL = &NewMF.getDataLayout();
+  OptForSizeBB = nullptr;
   TLI = getSubtarget().getTargetLowering();
   TSI = getSubtarget().getSelectionDAGInfo();
   LibInfo = LibraryInfo;
   Libcalls = LibcallsInfo;
-  Context = &MF->getFunction().getContext();
+  LLVMContext *NewContext = &MF->getFunction().getContext();
+  if (NewContext != Context)
+    for (ConstantIntCacheEntry &E : ConstantIntCache)
+      E.CI = nullptr;
+  Context = NewContext;
   PSI = PSIin;
   BFI = BFIin;
   FnVarLocs = VarLocs;
@@ -1310,7 +1315,12 @@ SelectionDAG::~SelectionDAG() {
 }
 
 bool SelectionDAG::shouldOptForSize() const {
-  return llvm::shouldOptimizeForSize(FLI->MBB->getBasicBlock(), PSI, BFI);
+  const BasicBlock *BB = FLI->MBB->getBasicBlock();
+  if (BB != OptForSizeBB || !BB) {
+    OptForSize = llvm::shouldOptimizeForSize(BB, PSI, BFI);
+    OptForSizeBB = BB;
+  }
+  return OptForSize;
 }
 
 const BasicBlock *SelectionDAG::getBasicBlock() const {
@@ -1517,7 +1527,15 @@ SDValue SelectionDAG::getConstant(uint64_t Val, const SDLoc &DL, EVT VT,
 
 SDValue SelectionDAG::getConstant(const APInt &Val, const SDLoc &DL, EVT VT,
                                   bool isT, bool isO) {
-  return getConstant(*ConstantInt::get(*Context, Val), DL, VT, isT, isO);
+  const unsigned Width = Val.getBitWidth();
+  if (Width > 64)
+    return getConstant(*ConstantInt::get(*Context, Val), DL, VT, isT, isO);
+  const uint64_t V = Val.getZExtValue();
+  ConstantIntCacheEntry &E =
+      ConstantIntCache[((V + Width) * 0x9E3779B97F4A7C15ULL) >> 56];
+  if (!E.CI || E.Value != V || E.Width != Width)
+    E = {V, Width, ConstantInt::get(*Context, Val)};
+  return getConstant(*E.CI, DL, VT, isT, isO);
 }
 
 SDValue SelectionDAG::getConstant(const ConstantInt &Val, const SDLoc &DL,
