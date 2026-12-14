@@ -102,12 +102,11 @@ void DWARFDebugLine::Prologue::clear() {
 }
 
 // Parse v2-v4 directory and file tables.
-static Error
-parseV2DirFileTables(const DWARFDataExtractor &DebugLineData,
-                     uint64_t *OffsetPtr,
-                     DWARFDebugLine::ContentTypeTracker &ContentTypes,
-                     std::vector<DWARFFormValue> &IncludeDirectories,
-                     std::vector<DWARFDebugLine::FileNameEntry> &FileNames) {
+static Error parseV2DirFileTables(
+    const DWARFDataExtractor &DebugLineData, uint64_t *OffsetPtr,
+    DWARFDebugLine::ContentTypeTracker &ContentTypes,
+    SmallVectorImpl<DWARFFormValue> &IncludeDirectories,
+    SmallVectorImpl<DWARFDebugLine::FileNameEntry> &FileNames) {
   while (true) {
     Error Err = Error::success();
     StringRef S = DebugLineData.getCStrRef(OffsetPtr, &Err);
@@ -187,13 +186,12 @@ parseV5EntryFormat(const DWARFDataExtractor &DebugLineData, uint64_t *OffsetPtr,
   return Descriptors;
 }
 
-static Error
-parseV5DirFileTables(const DWARFDataExtractor &DebugLineData,
-                     uint64_t *OffsetPtr, const dwarf::FormParams &FormParams,
-                     const DWARFContext &Ctx, const DWARFUnit *U,
-                     DWARFDebugLine::ContentTypeTracker &ContentTypes,
-                     std::vector<DWARFFormValue> &IncludeDirectories,
-                     std::vector<DWARFDebugLine::FileNameEntry> &FileNames) {
+static Error parseV5DirFileTables(
+    const DWARFDataExtractor &DebugLineData, uint64_t *OffsetPtr,
+    const dwarf::FormParams &FormParams, const DWARFContext &Ctx,
+    const DWARFUnit *U, DWARFDebugLine::ContentTypeTracker &ContentTypes,
+    SmallVectorImpl<DWARFFormValue> &IncludeDirectories,
+    SmallVectorImpl<DWARFDebugLine::FileNameEntry> &FileNames) {
   // Get the directory entry description.
   llvm::Expected<ContentDescriptors> DirDescriptors =
       parseV5EntryFormat(DebugLineData, OffsetPtr, nullptr);
@@ -1015,9 +1013,6 @@ Error DWARFDebugLine::LineTable::parse(
         " is not terminated",
         DebugLineOffset));
 
-  Rows.shrink_to_fit();
-  Sequences.shrink_to_fit();
-
   // Sort all sequences so that address lookup will work faster.
   if (!Sequences.empty()) {
     llvm::stable_sort(Sequences, Sequence::orderByHighPC);
@@ -1112,7 +1107,7 @@ DWARFDebugLine::LineTable::lookupAddressImpl(object::SectionedAddress Address,
 
 bool DWARFDebugLine::LineTable::lookupAddressRange(
     object::SectionedAddress Address, uint64_t Size,
-    std::vector<uint32_t> &Result,
+    SmallVectorImpl<uint32_t> &Result,
     std::optional<uint64_t> StmtSequenceOffset) const {
 
   // Search for relocatable addresses
@@ -1129,7 +1124,7 @@ bool DWARFDebugLine::LineTable::lookupAddressRange(
 
 bool DWARFDebugLine::LineTable::lookupAddressRangeImpl(
     object::SectionedAddress Address, uint64_t Size,
-    std::vector<uint32_t> &Result,
+    SmallVectorImpl<uint32_t> &Result,
     std::optional<uint64_t> StmtSequenceOffset) const {
   if (Sequences.empty())
     return false;

@@ -9,6 +9,7 @@
 #ifndef LLVM_DEBUGINFO_DWARF_DWARFDEBUGLINE_H
 #define LLVM_DEBUGINFO_DWARF_DWARFDEBUGLINE_H
 
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/DebugInfo/DIContext.h"
@@ -89,9 +90,9 @@ public:
     uint8_t OpcodeBase;
     /// This tracks which optional file format content types are present.
     ContentTypeTracker ContentTypes;
-    std::vector<uint8_t> StandardOpcodeLengths;
-    std::vector<DWARFFormValue> IncludeDirectories;
-    std::vector<FileNameEntry> FileNames;
+    SmallVector<uint8_t, 0> StandardOpcodeLengths;
+    SmallVector<DWARFFormValue, 0> IncludeDirectories;
+    SmallVector<FileNameEntry, 0> FileNames;
 
     const dwarf::FormParams getFormParams() const { return FormParams; }
     uint16_t getVersion() const { return FormParams.Version; }
@@ -251,7 +252,7 @@ public:
     /// Returns true if any rows were found.
     LLVM_ABI bool lookupAddressRange(
         object::SectionedAddress Address, uint64_t Size,
-        std::vector<uint32_t> &Result,
+        SmallVectorImpl<uint32_t> &Result,
         std::optional<uint64_t> StmtSequenceOffset = std::nullopt) const;
 
     bool hasFileAtIndex(uint64_t FileIndex) const {
@@ -282,9 +283,9 @@ public:
                          const DWARFContext &Ctx, const DWARFUnit *U,
                          function_ref<void(Error)> RecoverableErrorHandler);
 
-    using RowVector = std::vector<Row>;
+    using RowVector = SmallVector<Row, 0>;
     using RowIter = RowVector::const_iterator;
-    using SequenceVector = std::vector<Sequence>;
+    using SequenceVector = SmallVector<Sequence, 0>;
     using SequenceIter = SequenceVector::const_iterator;
 
     struct Prologue Prologue;
@@ -313,7 +314,7 @@ public:
     /// Returns true if any rows were found.
     bool
     lookupAddressRangeImpl(object::SectionedAddress Address, uint64_t Size,
-                           std::vector<uint32_t> &Result,
+                           SmallVectorImpl<uint32_t> &Result,
                            std::optional<uint64_t> StmtSequenceOffset) const;
   };
 
