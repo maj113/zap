@@ -230,8 +230,6 @@ public:
     return true;
   }
 
-  void addLockByID(FactID ID) { FactIDs.push_back(ID); }
-
   FactID addLock(FactManager &FM, const FactEntry *Entry) {
     FactID F = FM.newFact(Entry);
     FactIDs.push_back(F);
