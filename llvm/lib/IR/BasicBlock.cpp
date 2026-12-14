@@ -166,33 +166,6 @@ const CallInst *BasicBlock::getTerminatingMustTailCall() const {
   return nullptr;
 }
 
-const CallInst *BasicBlock::getTerminatingDeoptimizeCall() const {
-  if (InstList.empty())
-    return nullptr;
-  auto *RI = dyn_cast<ReturnInst>(&InstList.back());
-  if (!RI || RI == &InstList.front())
-    return nullptr;
-
-  if (auto *CI = dyn_cast_or_null<CallInst>(RI->getPrevNode()))
-    if (Function *F = CI->getCalledFunction())
-      if (F->getIntrinsicID() == Intrinsic::experimental_deoptimize)
-        return CI;
-
-  return nullptr;
-}
-
-const CallInst *BasicBlock::getPostdominatingDeoptimizeCall() const {
-  const BasicBlock* BB = this;
-  SmallPtrSet<const BasicBlock *, 8> Visited;
-  Visited.insert(BB);
-  while (auto *Succ = BB->getUniqueSuccessor()) {
-    if (!Visited.insert(Succ).second)
-      return nullptr;
-    BB = Succ;
-  }
-  return BB->getTerminatingDeoptimizeCall();
-}
-
 const Instruction *BasicBlock::getFirstMayFaultInst() const {
   if (InstList.empty())
     return nullptr;

@@ -2298,11 +2298,9 @@ bool CodeGenPrepare::optimizeCallInst(CallInst *CI, ModifyDT &ModifiedDT) {
     case Intrinsic::assume:
       llvm_unreachable("llvm.assume should have been removed already");
     case Intrinsic::allow_runtime_check:
-    case Intrinsic::allow_ubsan_check:
-    case Intrinsic::experimental_widenable_condition: {
-      // Give up on future widening opportunities so that we can fold away dead
-      // paths and merge blocks before going into block-local instruction
-      // selection.
+    case Intrinsic::allow_ubsan_check: {
+      // Fold the check to true so that we can fold away dead paths and merge
+      // blocks before going into block-local instruction selection.
       if (II->use_empty()) {
         II->eraseFromParent();
         return true;

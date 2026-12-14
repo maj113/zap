@@ -23,7 +23,6 @@
 #include "llvm/Analysis/BranchProbabilityInfo.h"
 #include "llvm/Analysis/CFG.h"
 #include "llvm/Analysis/ConstantFolding.h"
-#include "llvm/Analysis/GuardUtils.h"
 #include "llvm/Analysis/InstructionSimplify.h"
 #include "llvm/Analysis/LazyValueInfo.h"
 #include "llvm/Analysis/Loads.h"
@@ -251,10 +250,6 @@ bool JumpThreadingPass::runImpl(Function &F_, FunctionAnalysisManager *FAM_,
   DTU = std::move(DTU_);
   BFI = BFI_;
   BPI = BPI_;
-  auto *GuardDecl = Intrinsic::getDeclarationIfExists(
-      F->getParent(), Intrinsic::experimental_guard);
-  HasGuards = GuardDecl && !GuardDecl->use_empty();
-
   // Reduce the number of instructions duplicated when optimizing strictly for
   // size.
   if (F->hasMinSize())
@@ -908,10 +903,6 @@ bool JumpThreadingPass::processBlock(BasicBlock *BB) {
     return true;
 
   if (tryToUnfoldSelectInCurrBB(BB))
-    return true;
-
-  // Look if we can propagate guards to predecessors.
-  if (HasGuards && processGuards(BB))
     return true;
 
   // What kind of constant we're looking for.
@@ -2974,130 +2965,6 @@ bool JumpThreadingPass::tryToUnfoldSelectInCurrBB(BasicBlock *BB) {
     return true;
   }
   return false;
-}
-
-/// Try to propagate a guard from the current BB into one of its predecessors
-/// in case if another branch of execution implies that the condition of this
-/// guard is always true. Currently we only process the simplest case that
-/// looks like:
-///
-/// Start:
-///   %cond = ...
-///   br i1 %cond, label %T1, label %F1
-/// T1:
-///   br label %Merge
-/// F1:
-///   br label %Merge
-/// Merge:
-///   %condGuard = ...
-///   call void(i1, ...) @llvm.experimental.guard( i1 %condGuard )[ "deopt"() ]
-///
-/// And cond either implies condGuard or !condGuard. In this case all the
-/// instructions before the guard can be duplicated in both branches, and the
-/// guard is then threaded to one of them.
-bool JumpThreadingPass::processGuards(BasicBlock *BB) {
-  using namespace PatternMatch;
-
-  // We only want to deal with two predecessors.
-  BasicBlock *Pred1, *Pred2;
-  auto PI = pred_begin(BB), PE = pred_end(BB);
-  if (PI == PE)
-    return false;
-  Pred1 = *PI++;
-  if (PI == PE)
-    return false;
-  Pred2 = *PI++;
-  if (PI != PE)
-    return false;
-  if (Pred1 == Pred2)
-    return false;
-
-  // Try to thread one of the guards of the block.
-  // TODO: Look up deeper than to immediate predecessor?
-  auto *Parent = Pred1->getSinglePredecessor();
-  if (!Parent || Parent != Pred2->getSinglePredecessor())
-    return false;
-
-  if (auto *BI = dyn_cast<CondBrInst>(Parent->getTerminator()))
-    for (auto &I : *BB)
-      if (isGuard(&I) && threadGuard(BB, cast<IntrinsicInst>(&I), BI))
-        return true;
-
-  return false;
-}
-
-/// Try to propagate the guard from BB which is the lower block of a diamond
-/// to one of its branches, in case if diamond's condition implies guard's
-/// condition.
-bool JumpThreadingPass::threadGuard(BasicBlock *BB, IntrinsicInst *Guard,
-                                    CondBrInst *BI) {
-  Value *GuardCond = Guard->getArgOperand(0);
-  Value *BranchCond = BI->getCondition();
-  BasicBlock *TrueDest = BI->getSuccessor(0);
-  BasicBlock *FalseDest = BI->getSuccessor(1);
-
-  auto &DL = BB->getDataLayout();
-  bool TrueDestIsSafe = false;
-  bool FalseDestIsSafe = false;
-
-  // True dest is safe if BranchCond => GuardCond.
-  auto Impl = isImpliedCondition(BranchCond, GuardCond, DL);
-  if (Impl && *Impl)
-    TrueDestIsSafe = true;
-  else {
-    // False dest is safe if !BranchCond => GuardCond.
-    Impl = isImpliedCondition(BranchCond, GuardCond, DL, /* LHSIsTrue */ false);
-    if (Impl && *Impl)
-      FalseDestIsSafe = true;
-  }
-
-  if (!TrueDestIsSafe && !FalseDestIsSafe)
-    return false;
-
-  BasicBlock *PredUnguardedBlock = TrueDestIsSafe ? TrueDest : FalseDest;
-  BasicBlock *PredGuardedBlock = FalseDestIsSafe ? TrueDest : FalseDest;
-
-  ValueToValueMapTy UnguardedMapping, GuardedMapping;
-  Instruction *AfterGuard = Guard->getNextNode();
-  unsigned Cost =
-      getJumpThreadDuplicationCost(*Opts, TTI, BB, AfterGuard, BBDupThreshold);
-  if (Cost > BBDupThreshold)
-    return false;
-  // Duplicate all instructions before the guard and the guard itself to the
-  // branch where implication is not proved.
-  BasicBlock *GuardedBlock = DuplicateInstructionsInSplitBetween(
-      BB, PredGuardedBlock, AfterGuard, GuardedMapping, *DTU);
-  assert(GuardedBlock && "Could not create the guarded block?");
-  // Duplicate all instructions before the guard in the unguarded branch.
-  // Since we have successfully duplicated the guarded block and this block
-  // has fewer instructions, we expect it to succeed.
-  BasicBlock *UnguardedBlock = DuplicateInstructionsInSplitBetween(
-      BB, PredUnguardedBlock, Guard, UnguardedMapping, *DTU);
-  assert(UnguardedBlock && "Could not create the unguarded block?");
-  // Some instructions before the guard may still have uses. For them, we need
-  // to create Phi nodes merging their copies in both guarded and unguarded
-  // branches. Those instructions that have no uses can be just removed.
-  SmallVector<Instruction *, 4> ToRemove;
-  for (auto BI = BB->begin(); &*BI != AfterGuard; ++BI)
-    if (!isa<PHINode>(&*BI))
-      ToRemove.push_back(&*BI);
-
-  BasicBlock::iterator InsertionPoint = BB->getFirstInsertionPt();
-  assert(InsertionPoint != BB->end() && "Empty block?");
-  // Substitute with Phis & remove.
-  for (auto *Inst : reverse(ToRemove)) {
-    if (!Inst->use_empty()) {
-      PHINode *NewPN = PHINode::Create(Inst->getType(), 2);
-      NewPN->addIncoming(UnguardedMapping[Inst], UnguardedBlock);
-      NewPN->addIncoming(GuardedMapping[Inst], GuardedBlock);
-      NewPN->setDebugLoc(Inst->getDebugLoc());
-      NewPN->insertBefore(InsertionPoint);
-      Inst->replaceAllUsesWith(NewPN);
-    }
-    Inst->dropDbgRecords();
-    Inst->eraseFromParent();
-  }
-  return true;
 }
 
 PreservedAnalyses JumpThreadingPass::getPreservedAnalysis() const {

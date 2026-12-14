@@ -132,10 +132,6 @@ public:
     return false;
   }
 
-  /// Check if the intrinsic might lower into a regular function call in the
-  /// course of IR transformations
-  LLVM_ABI static bool mayLowerToFunctionCall(Intrinsic::ID IID);
-
   /// Methods for support type inquiry through isa, cast, and dyn_cast:
   static bool classof(const CallInst *I) {
     auto *F = dyn_cast_or_null<Function>(I->getCalledOperand());

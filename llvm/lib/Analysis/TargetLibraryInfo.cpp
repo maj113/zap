@@ -587,13 +587,6 @@ static void initializeLibCalls(TargetLibraryInfoImpl &TLI, const Triple &T,
     TLI.setAvailable(LibFunc_fgets_unlocked);
   }
 
-  // nvvm_reflect is NVPTX-only; vec_malloc and friends are AIX-only.
-  TLI.setUnavailable(LibFunc_nvvm_reflect);
-  TLI.setUnavailable(LibFunc_vec_calloc);
-  TLI.setUnavailable(LibFunc_vec_malloc);
-  TLI.setUnavailable(LibFunc_vec_realloc);
-  TLI.setUnavailable(LibFunc_vec_free);
-
   TLI.addVectorizableFunctionsFromVecLib(VecLib, T);
 }
 

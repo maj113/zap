@@ -25,7 +25,6 @@
 #include "llvm/Analysis/CaptureTracking.h"
 #include "llvm/Analysis/ConstantFolding.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
-#include "llvm/Analysis/GuardUtils.h"
 #include "llvm/Analysis/InstructionSimplify.h"
 #include "llvm/Analysis/Loads.h"
 #include "llvm/Analysis/MemorySSA.h"
@@ -1442,12 +1441,6 @@ static bool isSafeToHoistInstr(Instruction *I, unsigned Flags) {
   if ((Flags & SkipImplicitControlFlow) && !isSafeToSpeculativelyExecute(I))
     return false;
 
-  // Hoisting of llvm.deoptimize is only legal together with the next return
-  // instruction, which this pass is not always able to do.
-  if (auto *CB = dyn_cast<CallBase>(I))
-    if (CB->getIntrinsicID() == Intrinsic::experimental_deoptimize)
-      return false;
-
   // It's also unsafe/illegal to hoist an instruction above its instruction
   // operands
   BasicBlock *BB = I->getParent();
@@ -2402,9 +2395,9 @@ static bool sinkCommonCodeFromPredecessors(BasicBlock *BB,
   if (ScanIdx == 0)
     return false;
 
-  bool followedByDeoptOrUnreachable = IsBlockFollowedByDeoptOrUnreachable(BB);
+  bool followedByUnreachable = IsBlockFollowedByUnreachable(BB);
 
-  if (!followedByDeoptOrUnreachable) {
+  if (!followedByUnreachable) {
     // Check whether this is the pointer operand of a load/store.
     auto IsMemOperand = [](Use &U) {
       auto *I = cast<Instruction>(U.getUser());
@@ -2508,7 +2501,7 @@ static bool sinkCommonCodeFromPredecessors(BasicBlock *BB,
   bool Changed = false;
 
   if (HaveNonUnconditionalPredecessors) {
-    if (!followedByDeoptOrUnreachable) {
+    if (!followedByUnreachable) {
       // It is always legal to sink common instructions from unconditional
       // predecessors. However, if not all predecessors are unconditional,
       // this transformation might be pessimizing. So as a rule of thumb,
@@ -4515,62 +4508,6 @@ static bool mergeConditionalStores(CondBrInst *PBI, CondBrInst *QBI,
   return Changed;
 }
 
-/// If the previous block ended with a widenable branch, determine if reusing
-/// the target block is profitable and legal.  This will have the effect of
-/// "widening" PBI, but doesn't require us to reason about hosting safety.
-static bool tryWidenCondBranchToCondBranch(CondBrInst *PBI, CondBrInst *BI,
-                                           DomTreeUpdater *DTU) {
-  // TODO: This can be generalized in two important ways:
-  // 1) We can allow phi nodes in IfFalseBB and simply reuse all the input
-  //    values from the PBI edge.
-  // 2) We can sink side effecting instructions into BI's fallthrough
-  //    successor provided they doesn't contribute to computation of
-  //    BI's condition.
-  BasicBlock *IfTrueBB = PBI->getSuccessor(0);
-  BasicBlock *IfFalseBB = PBI->getSuccessor(1);
-  if (!isWidenableBranch(PBI) || IfTrueBB != BI->getParent() ||
-      !BI->getParent()->getSinglePredecessor())
-    return false;
-  if (!IfFalseBB->phis().empty())
-    return false; // TODO
-  // This helps avoid infinite loop with SimplifyCondBranchToCondBranch which
-  // may undo the transform done here.
-  // TODO: There might be a more fine-grained solution to this.
-  if (!llvm::succ_empty(IfFalseBB))
-    return false;
-  // Use lambda to lazily compute expensive condition after cheap ones.
-  auto NoSideEffects = [](BasicBlock &BB) {
-    return llvm::none_of(BB, [](const Instruction &I) {
-        return I.mayWriteToMemory() || I.mayHaveSideEffects();
-      });
-  };
-  if (BI->getSuccessor(1) != IfFalseBB && // no inf looping
-      BI->getSuccessor(1)->getTerminatingDeoptimizeCall() && // profitability
-      NoSideEffects(*BI->getParent())) {
-    auto *OldSuccessor = BI->getSuccessor(1);
-    OldSuccessor->removePredecessor(BI->getParent());
-    BI->setSuccessor(1, IfFalseBB);
-    if (DTU)
-      DTU->applyUpdates(
-          {{DominatorTree::Insert, BI->getParent(), IfFalseBB},
-           {DominatorTree::Delete, BI->getParent(), OldSuccessor}});
-    return true;
-  }
-  if (BI->getSuccessor(0) != IfFalseBB && // no inf looping
-      BI->getSuccessor(0)->getTerminatingDeoptimizeCall() && // profitability
-      NoSideEffects(*BI->getParent())) {
-    auto *OldSuccessor = BI->getSuccessor(0);
-    OldSuccessor->removePredecessor(BI->getParent());
-    BI->setSuccessor(0, IfFalseBB);
-    if (DTU)
-      DTU->applyUpdates(
-          {{DominatorTree::Insert, BI->getParent(), IfFalseBB},
-           {DominatorTree::Delete, BI->getParent(), OldSuccessor}});
-    return true;
-  }
-  return false;
-}
-
 /// If we have a conditional branch as a predecessor of another block,
 /// this function tries to simplify it.  We know
 /// that PBI and BI are both conditional branches, and BI is in one of the
@@ -4597,12 +4534,6 @@ static bool SimplifyCondBranchToCondBranch(CondBrInst *PBI, CondBrInst *BI,
       return true; // Nuke the branch on constant.
     }
   }
-
-  // If the previous block ended with a widenable branch, determine if reusing
-  // the target block is profitable and legal.  This will have the effect of
-  // "widening" PBI, but doesn't require us to reason about hosting safety.
-  if (tryWidenCondBranchToCondBranch(PBI, BI, DTU))
-    return true;
 
   // If both branches are conditional and both contain stores to the same
   // address, remove the stores from the conditionals and create a conditional

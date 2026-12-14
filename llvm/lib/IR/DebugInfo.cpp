@@ -574,16 +574,10 @@ void Instruction::dropLocation() {
     return;
   }
 
-  // If this isn't a call, drop the location to allow a location from a
-  // preceding instruction to propagate.
-  bool MayLowerToCall = false;
-  if (isa<CallBase>(this)) {
-    auto *II = dyn_cast<IntrinsicInst>(this);
-    MayLowerToCall =
-        !II || IntrinsicInst::mayLowerToFunctionCall(II->getIntrinsicID());
-  }
-
-  if (!MayLowerToCall) {
+  // If this isn't a call, or is an intrinsic call (which never lowers to a
+  // call), drop the location to allow a location from a preceding instruction
+  // to propagate.
+  if (!isa<CallBase>(this) || isa<IntrinsicInst>(this)) {
     setDebugLoc(DebugLoc::getDropped());
     return;
   }

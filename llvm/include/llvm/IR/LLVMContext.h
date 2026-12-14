@@ -86,12 +86,8 @@ public:
   enum : unsigned {
 #define ATTR(Name, Str) OB_##Name,
 #include "llvm/IR/BundleAttributes.def"
-    OB_deopt,                  // "deopt"
     OB_funclet,                // "funclet"
-    OB_gc_transition,          // "gc-transition"
     OB_cfguardtarget,          // "cfguardtarget"
-    OB_gc_live,                // "gc-live"
-    OB_clang_arc_attachedcall, // "clang.arc.attachedcall"
     OB_ptrauth,                // "ptrauth"
     OB_kcfi,                   // "kcfi"
     OB_deactivation_symbol,    // "deactivation-symbol"

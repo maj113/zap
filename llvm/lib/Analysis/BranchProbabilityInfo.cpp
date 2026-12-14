@@ -641,12 +641,7 @@ BPIConstruction::getInitialEstimatedBlockWeight(const BasicBlock *BB) {
   // Important note regarding the order of checks. They are ordered by weight
   // from lowest to highest. Doing that allows to avoid "unstable" results
   // when several conditions heuristics can be applied simultaneously.
-  if (isa<UnreachableInst>(BB->getTerminator()) ||
-      // If this block is terminated by a call to
-      // @llvm.experimental.deoptimize then treat it like an unreachable
-      // since it is expected to practically never execute.
-      // TODO: Should we actually treat as never returning call?
-      BB->getTerminatingDeoptimizeCall())
+  if (isa<UnreachableInst>(BB->getTerminator()))
     return hasNoReturn(BB)
                ? static_cast<uint32_t>(BlockExecWeight::NORETURN)
                : static_cast<uint32_t>(BlockExecWeight::UNREACHABLE);

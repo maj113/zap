@@ -783,9 +783,8 @@ void Function::updateAfterNameChange() {
 /// and llvm.compiler.used variables.
 bool Function::hasAddressTaken(const User **PutOffender,
                                bool IgnoreCallbackUses,
-                               bool IgnoreAssumeLikeCalls, bool IgnoreLLVMUsed,
-                               bool IgnoreARCAttachedCall,
-                               bool IgnoreCastedDirectCall) const {
+                               bool IgnoreAssumeLikeCalls,
+                               bool IgnoreLLVMUsed) const {
   for (const Use &U : uses()) {
     const User *FU = U.getUser();
     if (IgnoreCallbackUses) {
@@ -831,13 +830,7 @@ bool Function::hasAddressTaken(const User **PutOffender,
           continue;
     }
 
-    if (!Call->isCallee(&U) || (!IgnoreCastedDirectCall &&
-                                Call->getFunctionType() != getFunctionType())) {
-      if (IgnoreARCAttachedCall &&
-          Call->isOperandBundleOfType(LLVMContext::OB_clang_arc_attachedcall,
-                                      U.getOperandNo()))
-        continue;
-
+    if (!Call->isCallee(&U) || Call->getFunctionType() != getFunctionType()) {
       if (PutOffender)
         *PutOffender = FU;
       return true;

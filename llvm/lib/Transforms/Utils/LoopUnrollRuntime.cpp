@@ -535,7 +535,7 @@ static bool canProfitablyRuntimeUnrollMultiExitLoop(
 
   // Note: Both the heuristics below are coarse grained. We are essentially
   // enabling unrolling of loops that have a single side exit other than the
-  // normal LatchExit (i.e. exiting into a deoptimize block).
+  // normal LatchExit.
   // The heuristics considered are:
   // 1. low number of branches in the unrolled version.
   // 2. high predictability of these extra branches.
@@ -563,21 +563,12 @@ static bool canProfitablyRuntimeUnrollMultiExitLoop(
         (ExitingBlocks[0] == LatchBB) ? ExitingBlocks[1] : ExitingBlocks[0];
     auto BranchProb =
         llvm::getBranchProbability(NonLatchExitingBlock, OtherExits[0]);
-    // If BranchProbability could not be extracted (returns unknown), then
-    // don't return and do the check for deopt block.
     if (!BranchProb.isUnknown()) {
       auto Threshold = TTI->getPredictableBranchThreshold().getCompl();
       return BranchProb < Threshold;
     }
   }
-
-  // We know that deoptimize blocks are rarely taken, which also implies the
-  // branch leading to the deoptimize block is highly unlikely.
-  return OtherExits[0]->getPostdominatingDeoptimizeCall();
-  // TODO: These can be fine-tuned further to consider code size or deopt states
-  // that are captured by the deoptimize exit block.
-  // Also, we can extend this to support more cases, if we actually
-  // know of kinds of multiexit loops that would benefit from unrolling.
+  return false;
 }
 
 /// Calculate ModVal = (BECount + 1) % Count on the abstract integer domain

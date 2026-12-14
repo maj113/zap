@@ -862,90 +862,6 @@ def int_vacopy  : DefaultAttrsIntrinsic<[],
 def int_vaend   : DefaultAttrsIntrinsic<[],
                                         [llvm_anyptr_ty], [], "llvm.va_end">;
 
-//===------------------- ObjC ARC runtime Intrinsics --------------------===//
-//
-// Note these are to support the Objective-C ARC optimizer which wants to
-// eliminate retain and releases where possible.
-
-def int_objc_autorelease                  : Intrinsic<[llvm_ptr_ty],
-                                                      [llvm_ptr_ty],
-                                                      [Returned<ArgIndex<0>>]>;
-def int_objc_autoreleasePoolPop           : Intrinsic<[], [llvm_ptr_ty]>;
-def int_objc_autoreleasePoolPush          : Intrinsic<[llvm_ptr_ty], []>;
-def int_objc_autoreleaseReturnValue       : Intrinsic<[llvm_ptr_ty],
-                                                      [llvm_ptr_ty],
-                                                      [Returned<ArgIndex<0>>]>;
-def int_objc_copyWeak                     : Intrinsic<[],
-                                                      [llvm_ptr_ty,
-                                                       llvm_ptr_ty]>;
-def int_objc_destroyWeak                  : Intrinsic<[], [llvm_ptr_ty]>;
-def int_objc_initWeak                     : Intrinsic<[llvm_ptr_ty],
-                                                      [llvm_ptr_ty,
-                                                       llvm_ptr_ty]>;
-def int_objc_loadWeak                     : Intrinsic<[llvm_ptr_ty],
-                                                      [llvm_ptr_ty]>;
-def int_objc_loadWeakRetained             : Intrinsic<[llvm_ptr_ty],
-                                                      [llvm_ptr_ty]>;
-def int_objc_moveWeak                     : Intrinsic<[],
-                                                      [llvm_ptr_ty,
-                                                       llvm_ptr_ty]>;
-
-def int_objc_release                      : Intrinsic<[], [llvm_ptr_ty]>;
-def int_objc_retain                       : Intrinsic<[llvm_ptr_ty],
-                                                      [llvm_ptr_ty],
-                                                      [Returned<ArgIndex<0>>]>;
-
-def int_objc_retainAutorelease            : Intrinsic<[llvm_ptr_ty],
-                                                      [llvm_ptr_ty],
-                                                      [Returned<ArgIndex<0>>]>;
-def int_objc_retainAutoreleaseReturnValue : Intrinsic<[llvm_ptr_ty],
-                                                      [llvm_ptr_ty],
-                                                      [Returned<ArgIndex<0>>]>;
-def int_objc_retainAutoreleasedReturnValue  : Intrinsic<[llvm_ptr_ty],
-                                                        [llvm_ptr_ty]>;
-def int_objc_unsafeClaimAutoreleasedReturnValue : Intrinsic<[llvm_ptr_ty],
-                                                            [llvm_ptr_ty]>;
-def int_objc_claimAutoreleasedReturnValue : Intrinsic<[llvm_ptr_ty],
-                                                      [llvm_ptr_ty]>;
-
-def int_objc_retainBlock                  : Intrinsic<[llvm_ptr_ty],
-                                                      [llvm_ptr_ty]>;
-def int_objc_storeStrong                  : Intrinsic<[],
-                                                      [llvm_ptr_ty,
-                                                       llvm_ptr_ty]>;
-def int_objc_storeWeak                    : Intrinsic<[llvm_ptr_ty],
-                                                      [llvm_ptr_ty,
-                                                       llvm_ptr_ty]>;
-def int_objc_clang_arc_use                : Intrinsic<[],
-                                                      [llvm_vararg_ty]>;
-def int_objc_clang_arc_noop_use           : DefaultAttrsIntrinsic<[],
-                                                     [llvm_vararg_ty],
-                                                     [IntrInaccessibleMemOnly]>;
-def int_objc_retainedObject               : Intrinsic<[llvm_ptr_ty],
-                                                      [llvm_ptr_ty]>;
-def int_objc_unretainedObject             : Intrinsic<[llvm_ptr_ty],
-                                                      [llvm_ptr_ty]>;
-def int_objc_unretainedPointer            : Intrinsic<[llvm_ptr_ty],
-                                                      [llvm_ptr_ty]>;
-def int_objc_retain_autorelease           : Intrinsic<[llvm_ptr_ty],
-                                                      [llvm_ptr_ty],
-                                                      [Returned<ArgIndex<0>>]>;
-def int_objc_sync_enter                   : Intrinsic<[llvm_i32_ty],
-                                                      [llvm_ptr_ty]>;
-def int_objc_sync_exit                    : Intrinsic<[llvm_i32_ty],
-                                                      [llvm_ptr_ty]>;
-def int_objc_arc_annotation_topdown_bbstart : Intrinsic<[],
-                                                        [llvm_ptr_ty,
-                                                         llvm_ptr_ty]>;
-def int_objc_arc_annotation_topdown_bbend : Intrinsic<[],
-                                                      [llvm_ptr_ty,
-                                                       llvm_ptr_ty]>;
-def int_objc_arc_annotation_bottomup_bbstart  : Intrinsic<[],
-                                                          [llvm_ptr_ty,
-                                                           llvm_ptr_ty]>;
-def int_objc_arc_annotation_bottomup_bbend  : Intrinsic<[],
-                                                        [llvm_ptr_ty,
-                                                         llvm_ptr_ty]>;
 //===--------------- Swift asynchronous context intrinsics ----------------===//
 
 // Returns the location of the Swift asynchronous context (usually stored just
@@ -2020,20 +1936,6 @@ def int_allow_sanitize_memory
 def int_allow_sanitize_hwaddress
     : DefaultAttrsIntrinsic<[llvm_i1_ty], [],
                             [IntrInaccessibleMemOnly, NoUndef<RetIndex>]>;
-
-// Support for dynamic deoptimization (or de-specialization)
-def int_experimental_deoptimize
-    : Intrinsic<[llvm_any_ty], [llvm_vararg_ty],
-                [Throws, IntrWrite<[InaccessibleMem]>]>;
-
-// Support for speculative runtime guards
-def int_experimental_guard
-    : Intrinsic<[], [llvm_i1_ty, llvm_vararg_ty],
-                [Throws, IntrWrite<[InaccessibleMem]>]>;
-
-// Supports widenable conditions for guards represented as explicit branches.
-def int_experimental_widenable_condition : DefaultAttrsIntrinsic<[llvm_i1_ty],
-        [], [IntrInaccessibleMemOnly, IntrSpeculatable, NoUndef<RetIndex>]>;
 
 // NOP: calls/invokes to this intrinsic are removed by codegen
 def int_donothing : DefaultAttrsIntrinsic<[], [], [IntrNoMem]>;

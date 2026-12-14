@@ -169,15 +169,8 @@ class Verifier : public InstVisitor<Verifier>, VerifierSupport {
   // terminators that indicate the unwind, used to detect cycles therein.
   MapVector<Instruction *, Instruction *> SiblingFuncletInfo;
 
-  /// Cache which blocks are in which funclet, if an EH funclet personality is
-  /// in use. Otherwise empty.
-  DenseMap<BasicBlock *, ColorVector> BlockEHFuncletColors;
-
   /// Cache of constants visited in search of ConstantExprs.
   SmallPtrSet<const Constant *, 32> ConstantExprVisited;
-
-  /// Cache of declarations of the llvm.experimental.deoptimize.<ty> intrinsic.
-  SmallVector<const Function *, 4> DeoptimizeDeclarations;
 
   /// Cache of attribute lists verified.
   SmallPtrSet<const void *, 32> AttributeListsVisited;
@@ -257,11 +250,6 @@ public:
   bool verify() {
     Broken = false;
 
-    // Collect all declarations of the llvm.experimental.deoptimize intrinsic.
-    for (const Function &F : M)
-      if (F.getIntrinsicID() == Intrinsic::experimental_deoptimize)
-        DeoptimizeDeclarations.push_back(&F);
-
     // Now that we've visited every function, verify that we never asked to
     // recover a frame index that wasn't escaped.
     verifyFrameRecoverIndices();
@@ -288,7 +276,6 @@ public:
 
     verifyCompileUnits();
 
-    verifyDeoptimizeCallingConvs();
     DISubprogramAttachments.clear();
     DIScopeChainReachesCycle.clear();
     return !Broken;
@@ -466,13 +453,6 @@ private:
 
   /// Module-level debug info verification...
   void verifyCompileUnits();
-
-  /// Module-level verification that all @llvm.experimental.deoptimize
-  /// declarations share the same calling convention.
-  void verifyDeoptimizeCallingConvs();
-
-  void verifyAttachedCallBundle(const CallBase &Call,
-                                const OperandBundleUse &BU);
 
   /// Verify the llvm.experimental.noalias.scope.decl declarations
   void verifyNoAliasScopeDecl();
@@ -3239,9 +3219,6 @@ void Verifier::visitFunction(const Function &F) {
             F.getParent(), Per, Per->getParent());
   }
 
-  // EH funclet coloring can be expensive, recompute on-demand
-  BlockEHFuncletColors.clear();
-
   if (F.isMaterializable()) {
     // Function has a body somewhere we can't see.
     Check(MDs.empty(), "unmaterialized function cannot have metadata", &F,
@@ -3332,8 +3309,7 @@ void Verifier::visitFunction(const Function &F) {
   bool isMaterialized = F.getParent()->isMaterialized();
   if (F.isIntrinsic() && isMaterialized) {
     const User *U;
-    if (F.hasAddressTaken(&U, false, true, false,
-                          /*IgnoreARCAttachedCall=*/true))
+    if (F.hasAddressTaken(&U, false, true, false))
       Check(false, "Invalid user of intrinsic instruction!", U);
   }
 
@@ -4062,28 +4038,18 @@ void Verifier::visitCallBase(CallBase &Call) {
   if (Intrinsic::ID ID = Call.getIntrinsicID())
     visitIntrinsicCall(ID, Call);
 
-  // Verify that a callsite has at most one "deopt", at most one "funclet", at
-  // most one "gc-transition", at most one "cfguardtarget", and at most one
-  // "ptrauth" operand bundle.
-  bool FoundDeoptBundle = false, FoundFuncletBundle = false,
-       FoundGCTransitionBundle = false, FoundCFGuardTargetBundle = false,
-       FoundGCLiveBundle = false,
-       FoundPtrauthBundle = false, FoundKCFIBundle = false,
-       FoundAttachedCallBundle = false;
+  // Verify that a callsite has at most one "funclet", at most one
+  // "cfguardtarget", at most one "ptrauth" and at most one "kcfi" operand
+  // bundle.
+  bool FoundFuncletBundle = false, FoundCFGuardTargetBundle = false,
+       FoundPtrauthBundle = false, FoundKCFIBundle = false;
   for (unsigned i = 0, e = Call.getNumOperandBundles(); i < e; ++i) {
     OperandBundleUse BU = Call.getOperandBundleAt(i);
     for (const Value *Input : BU.Inputs)
       Check(!Input->getType()->isLabelTy(),
             "Operand bundle operands cannot be labels", Call);
     uint32_t Tag = BU.getTagID();
-    if (Tag == LLVMContext::OB_deopt) {
-      Check(!FoundDeoptBundle, "Multiple deopt operand bundles", Call);
-      FoundDeoptBundle = true;
-    } else if (Tag == LLVMContext::OB_gc_transition) {
-      Check(!FoundGCTransitionBundle, "Multiple gc-transition operand bundles",
-            Call);
-      FoundGCTransitionBundle = true;
-    } else if (Tag == LLVMContext::OB_funclet) {
+    if (Tag == LLVMContext::OB_funclet) {
       Check(!FoundFuncletBundle, "Multiple funclet operand bundles", Call);
       FoundFuncletBundle = true;
       Check(BU.Inputs.size() == 1,
@@ -4115,14 +4081,6 @@ void Verifier::visitCallBase(CallBase &Call) {
       Check(isa<ConstantInt>(BU.Inputs[0]) &&
                 BU.Inputs[0]->getType()->isIntegerTy(32),
             "Kcfi bundle operand must be an i32 constant", Call);
-    } else if (Tag == LLVMContext::OB_gc_live) {
-      Check(!FoundGCLiveBundle, "Multiple gc-live operand bundles", Call);
-      FoundGCLiveBundle = true;
-    } else if (Tag == LLVMContext::OB_clang_arc_attachedcall) {
-      Check(!FoundAttachedCallBundle,
-            "Multiple \"clang.arc.attachedcall\" operand bundles", Call);
-      FoundAttachedCallBundle = true;
-      verifyAttachedCallBundle(Call, BU);
     }
   }
 
@@ -4894,8 +4852,7 @@ void Verifier::visitEHPadPredecessors(Instruction &I) {
             "EH pad must be jumped to via an unwind edge", ToPad, II);
       auto *CalledFn =
           dyn_cast<Function>(II->getCalledOperand()->stripPointerCasts());
-      if (CalledFn && CalledFn->isIntrinsic() && II->doesNotThrow() &&
-          !IntrinsicInst::mayLowerToFunctionCall(CalledFn->getIntrinsicID()))
+      if (CalledFn && CalledFn->isIntrinsic() && II->doesNotThrow())
         continue;
       if (auto Bundle = II->getOperandBundle(LLVMContext::OB_funclet))
         FromPad = Bundle->Inputs[0];
@@ -5777,21 +5734,10 @@ void Verifier::visitInstruction(Instruction &I) {
     }
 
     if (auto *F = dyn_cast<Function>(I.getOperand(i))) {
-      // This code checks whether the function is used as the operand of a
-      // clang_arc_attachedcall operand bundle.
-      auto IsAttachedCallOperand = [](Function *F, const CallBase *CBI,
-                                      int Idx) {
-        return CBI && CBI->isOperandBundleOfType(
-                          LLVMContext::OB_clang_arc_attachedcall, Idx);
-      };
-
       // Check to make sure that the "address of" an intrinsic function is never
-      // taken. Ignore cases where the address of the intrinsic function is used
-      // as the argument of operand bundle "clang.arc.attachedcall" as those
-      // cases are handled in verifyAttachedCallBundle.
+      // taken.
       Check((!F->isIntrinsic() ||
-             (CBI && &CBI->getCalledOperandUse() == &I.getOperandUse(i)) ||
-             IsAttachedCallOperand(F, CBI, i)),
+             (CBI && &CBI->getCalledOperandUse() == &I.getOperandUse(i))),
             "Cannot take the address of an intrinsic!", &I);
       Check(!F->isIntrinsic() || isa<CallInst>(I) || isa<CallBrInst>(I) ||
                 F->getIntrinsicID() == Intrinsic::donothing ||
@@ -5807,10 +5753,9 @@ void Verifier::visitInstruction(Instruction &I) {
                 F->getIntrinsicID() ==
                     Intrinsic::experimental_patchpoint_void ||
                 F->getIntrinsicID() == Intrinsic::experimental_patchpoint ||
-                F->getIntrinsicID() == Intrinsic::fake_use ||
-                IsAttachedCallOperand(F, CBI, i),
+                F->getIntrinsicID() == Intrinsic::fake_use,
             "Cannot invoke an intrinsic other than donothing, patchpoint, "
-            "coro_resume, coro_destroy or clang.arc.attachedcall",
+            "coro_resume or coro_destroy",
             &I);
       Check(F->getParent() == &M, "Referencing function in another module!", &I,
             &M, F, F->getParent());
@@ -6403,36 +6348,6 @@ void Verifier::visitIntrinsicCall(Intrinsic::ID ID, CallBase &Call) {
           "mask.beforefirst element type must be i1", Call);
     break;
   }
-  case Intrinsic::experimental_guard: {
-    Check(isa<CallInst>(Call), "experimental_guard cannot be invoked", Call);
-    Check(Call.countOperandBundlesOfType(LLVMContext::OB_deopt) == 1,
-          "experimental_guard must have exactly one "
-          "\"deopt\" operand bundle");
-    break;
-  }
-
-  case Intrinsic::experimental_deoptimize: {
-    Check(isa<CallInst>(Call), "experimental_deoptimize cannot be invoked",
-          Call);
-    Check(Call.countOperandBundlesOfType(LLVMContext::OB_deopt) == 1,
-          "experimental_deoptimize must have exactly one "
-          "\"deopt\" operand bundle");
-    Check(Call.getType() == Call.getFunction()->getReturnType(),
-          "experimental_deoptimize return type must match caller return type");
-
-    if (isa<CallInst>(Call)) {
-      auto *RI = dyn_cast<ReturnInst>(Call.getNextNode());
-      Check(RI,
-            "calls to experimental_deoptimize must be followed by a return");
-
-      if (!Call.getType()->isVoidTy() && RI)
-        Check(RI->getReturnValue() == &Call,
-              "calls to experimental_deoptimize must be followed by a return "
-              "of the value computed by experimental_deoptimize");
-    }
-
-    break;
-  }
   case Intrinsic::vastart: {
     Check(Call.getFunction()->isVarArg(),
           "va_start called in a non-varargs function");
@@ -6934,45 +6849,6 @@ void Verifier::visitIntrinsicCall(Intrinsic::ID ID, CallBase &Call) {
     break;
   }
   };
-
-  // Verify that there aren't any unmediated control transfers between funclets.
-  if (IntrinsicInst::mayLowerToFunctionCall(ID)) {
-    Function *F = Call.getParent()->getParent();
-    if (F->hasPersonalityFn() &&
-        isScopedEHPersonality(classifyEHPersonality(F->getPersonalityFn()))) {
-      // Run EH funclet coloring on-demand and cache results for other intrinsic
-      // calls in this function
-      if (BlockEHFuncletColors.empty())
-        BlockEHFuncletColors = colorEHFunclets(*F);
-
-      // colorEHFunclets() leaves unreachable blocks colorless. Such a call
-      // is in no funclet and WinEHPrepare will not see it, so there is
-      // nothing to check.
-      BasicBlock *CallBB = Call.getParent();
-      auto ColorsIt = BlockEHFuncletColors.find(CallBB);
-      if (ColorsIt != BlockEHFuncletColors.end()) {
-        // Check for catch-/cleanup-pad in first funclet block
-        bool InEHFunclet = false;
-        const ColorVector &CV = ColorsIt->second;
-        assert(CV.size() > 0 && "Uncolored block");
-        for (BasicBlock *ColorFirstBB : CV)
-          if (auto It = ColorFirstBB->getFirstNonPHIIt();
-              It != ColorFirstBB->end())
-            if (isa_and_nonnull<FuncletPadInst>(&*It))
-              InEHFunclet = true;
-
-        // Check for funclet operand bundle
-        bool HasToken = false;
-        for (unsigned I = 0, E = Call.getNumOperandBundles(); I != E; ++I)
-          if (Call.getOperandBundleAt(I).getTagID() == LLVMContext::OB_funclet)
-            HasToken = true;
-
-        // This would cause silent code truncation in WinEHPrepare
-        if (InEHFunclet)
-          Check(HasToken, "Missing funclet token on intrinsic call", &Call);
-      }
-    }
-  }
 }
 
 /// Carefully grab the subprogram from a local scope.
@@ -7331,52 +7207,6 @@ void Verifier::verifyCompileUnits() {
   for (const auto *CU : CUVisited)
     CheckDI(Listed.count(CU), "DICompileUnit not listed in llvm.dbg.cu", CU);
   CUVisited.clear();
-}
-
-void Verifier::verifyDeoptimizeCallingConvs() {
-  if (DeoptimizeDeclarations.empty())
-    return;
-
-  const Function *First = DeoptimizeDeclarations[0];
-  for (const auto *F : ArrayRef(DeoptimizeDeclarations).slice(1)) {
-    Check(First->getCallingConv() == F->getCallingConv(),
-          "All llvm.experimental.deoptimize declarations must have the same "
-          "calling convention",
-          First, F);
-  }
-}
-
-void Verifier::verifyAttachedCallBundle(const CallBase &Call,
-                                        const OperandBundleUse &BU) {
-  FunctionType *FTy = Call.getFunctionType();
-
-  Check((FTy->getReturnType()->isPointerTy() ||
-         (Call.doesNotReturn() && FTy->getReturnType()->isVoidTy())),
-        "a call with operand bundle \"clang.arc.attachedcall\" must call a "
-        "function returning a pointer or a non-returning function that has a "
-        "void return type",
-        Call);
-
-  Check(BU.Inputs.size() == 1 && isa<Function>(BU.Inputs.front()),
-        "operand bundle \"clang.arc.attachedcall\" requires one function as "
-        "an argument",
-        Call);
-
-  auto *Fn = cast<Function>(BU.Inputs.front());
-  Intrinsic::ID IID = Fn->getIntrinsicID();
-
-  if (IID) {
-    Check((IID == Intrinsic::objc_retainAutoreleasedReturnValue ||
-           IID == Intrinsic::objc_claimAutoreleasedReturnValue ||
-           IID == Intrinsic::objc_unsafeClaimAutoreleasedReturnValue),
-          "invalid function argument", Call);
-  } else {
-    StringRef FnName = Fn->getName();
-    Check((FnName == "objc_retainAutoreleasedReturnValue" ||
-           FnName == "objc_claimAutoreleasedReturnValue" ||
-           FnName == "objc_unsafeClaimAutoreleasedReturnValue"),
-          "invalid function argument", Call);
-  }
 }
 
 void Verifier::verifyNoAliasScopeDecl() {

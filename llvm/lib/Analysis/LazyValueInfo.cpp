@@ -319,10 +319,6 @@ class LazyValueInfoImpl {
   AssumptionCache *AC;  ///< A pointer to the cache of @llvm.assume calls.
   const DataLayout &DL; ///< A mandatory DataLayout
 
-  /// Declaration of the llvm.experimental.guard() intrinsic,
-  /// if it exists in the module.
-  Function *GuardDecl;
-
   std::optional<ValueLatticeElement> getBlockValue(Value *Val, BasicBlock *BB,
                                                    Instruction *CtxI);
   std::optional<ValueLatticeElement> getEdgeValue(Value *V, BasicBlock *F,
@@ -425,9 +421,8 @@ public:
   /// PredBB to OldSucc has been threaded to be from PredBB to NewSucc.
   void threadEdge(BasicBlock *PredBB,BasicBlock *OldSucc,BasicBlock *NewSucc);
 
-  LazyValueInfoImpl(Function *F, AssumptionCache *AC, const DataLayout &DL,
-                    Function *GuardDecl)
-      : TheCache(F), AC(AC), DL(DL), GuardDecl(GuardDecl) {}
+  LazyValueInfoImpl(Function *F, AssumptionCache *AC, const DataLayout &DL)
+      : TheCache(F), AC(AC), DL(DL) {}
 };
 } // namespace llvm
 
@@ -755,19 +750,6 @@ void LazyValueInfoImpl::intersectAssumeOrGuardBlockValueConstantRange(
       BBLV = BBLV.intersect(*getValueFromCondition(Val, I->getArgOperand(0),
                                                    /*IsTrueDest*/ true,
                                                    /*UseBlockValue*/ false));
-    }
-  }
-
-  // If guards are not used in the module, don't spend time looking for them
-  if (GuardDecl && !GuardDecl->use_empty() &&
-      BBI->getIterator() != BB->begin()) {
-    for (Instruction &I :
-         make_range(std::next(BBI->getIterator().getReverse()), BB->rend())) {
-      Value *Cond = nullptr;
-      if (match(&I, m_Intrinsic<Intrinsic::experimental_guard>(m_Value(Cond))))
-        BBLV = BBLV.intersect(*getValueFromCondition(Val, Cond,
-                                                     /*IsTrueDest*/ true,
-                                                     /*UseBlockValue*/ false));
     }
   }
 
@@ -1751,10 +1733,7 @@ void LazyValueInfoImpl::threadEdge(BasicBlock *PredBB, BasicBlock *OldSucc,
 /// This lazily constructs the LazyValueInfoImpl.
 LazyValueInfoImpl &LazyValueInfo::getOrCreateImpl() {
   if (!PImpl) {
-    const DataLayout &DL = F->getDataLayout();
-    Function *GuardDecl = Intrinsic::getDeclarationIfExists(
-        F->getParent(), Intrinsic::experimental_guard);
-    PImpl = new LazyValueInfoImpl(F, AC, DL, GuardDecl);
+    PImpl = new LazyValueInfoImpl(F, AC, F->getDataLayout());
   }
   return *PImpl;
 }

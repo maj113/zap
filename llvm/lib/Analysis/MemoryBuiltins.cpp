@@ -67,7 +67,6 @@ enum class MallocFamily {
   CPPNewArrayAligned, // new[](unsigned long, align_val_t)
   MSVCNew,            // new(unsigned int)
   MSVCArrayNew,       // new[](unsigned int)
-  VecMalloc,
 };
 // clang-format on
 
@@ -87,8 +86,6 @@ static StringRef mangledNameForMallocFamily(const MallocFamily &Family) {
     return "??2@YAPAXI@Z";
   case MallocFamily::MSVCArrayNew:
     return "??_U@YAPAXI@Z";
-  case MallocFamily::VecMalloc:
-    return "vec_malloc";
   }
   llvm_unreachable("missing an alloc family");
 }

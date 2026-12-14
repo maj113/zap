@@ -37,9 +37,7 @@ enum class EHPersonality {
   MSVC_TableSEH,
   MSVC_CXX,
   CoreCLR,
-  Rust,
-  Wasm_CXX,
-  Wasm_D
+  Rust
 };
 
 /// See if the given exception handling personality function is one
@@ -88,8 +86,6 @@ inline bool isScopedEHPersonality(EHPersonality Pers) {
   case EHPersonality::MSVC_X86SEH:
   case EHPersonality::MSVC_TableSEH:
   case EHPersonality::CoreCLR:
-  case EHPersonality::Wasm_CXX:
-  case EHPersonality::Wasm_D:
     return true;
   default:
     return false;

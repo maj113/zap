@@ -28,7 +28,6 @@ def IsWindowsArm64EC : LibcallPredicate<[{TT.isWindowsArm64EC()}]>;
 def IsAndroid : LibcallPredicate<[{TT.isAndroid()}]>;
 def IsGNUEnv : LibcallPredicate<[{TT.isGNUEnvironment()}]>;
 
-
 def IsAArch64 : LibcallPredicate<[{TT.isAArch64()}]>;
 def IsIsiOS : LibcallPredicate<[{TT.isiOS()}]>;
 def IsIOS : LibcallPredicate<[{TT.getOS() == Triple::IOS}]>;
@@ -47,16 +46,12 @@ class OSVersionAtLeast<int major, int minor>
 def IsLongDoubleX87 : LibcallPredicate<[{LongDoubleFormat == LongDoubleFormat::X87DoubleExtended}]>;
 def IsLongDoubleF128 : LibcallPredicate<[{LongDoubleFormat == LongDoubleFormat::IEEEquad}]>;
 
-
-
-
 def IsX86_64 : LibcallPredicate<[{TT.getArch() == Triple::x86_64}]>;
 def IsX86 : LibcallPredicate<[{TT.isX86()}]>;
 
 def IsArch64Bit : LibcallPredicate<[{TT.isArch64Bit()}]>;
 
 def IsOSCygMing : LibcallPredicate<[{TT.isOSCygMing()}]>;
-
 
 /// Libcall Predicates
 def isOSDarwin : RuntimeLibcallAvailability<(all_of IsOSDarwin)>;
@@ -92,9 +87,6 @@ def isNotOSWindowsOrIsCygwinMinGW
 
 def isWindowsMSVCEnvironment
   : RuntimeLibcallAvailability<(all_of IsWindowsMSVCEnv)>;
-
-
-
 
 // OpenBSD uses __guard_local. AIX uses __ssp_canary_word, MSVC/Windows
 // Itanium uses __security_cookie
@@ -729,20 +721,8 @@ def SAFESTACK_UNSAFE_STACK_PTR
 def STACK_PROBE : RuntimeLibcall<Void, []>;
 def SECURITY_CHECK_COOKIE : RuntimeLibcall<Void, [Ptr]>;
 
-// Deoptimization
-def DEOPTIMIZE : RuntimeLibcall<Void, [Ellip]>;
-
-// Return address
-
-// GPU profiling
-def PROFILE_INSTRUMENT_GPU : RuntimeLibcall<Void, [Ptr, Ptr, UInt64]>;
-def PROFILE_SAMPLING_GPU : RuntimeLibcall<Int, [UInt32]>;
-
 // Clear cache
 def CLEAR_CACHE : RuntimeLibcall<Void, [Ptr, Ptr]>;
-
-// Mips16 calls
-
 
 // Produce libcall impls for all float types. If provided, `rtbasename` should
 // contain a `<typesuffix>` that will be replaced with the `f`/`l`/`fX` suffix.
@@ -759,41 +739,6 @@ multiclass LibmLibcallImpls<string libcall_basename = !toupper(NAME),
       : LongDoubleLibcallImpl<libcall_basename,
                               !subst("<typesuffix>", "l", rtbasename)>;
 }
-
-
-// ARM EABI calls
-
-// Hexagon calls
-
-// XCore calls
-
-// Objective-C calls
-def OBJC_AUTORELEASE : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_AUTORELEASEPOOLPOP : RuntimeLibcall<Void, [Ptr]>;
-def OBJC_AUTORELEASEPOOLPUSH : RuntimeLibcall<Ptr, []>;
-def OBJC_AUTORELEASERETURNVALUE : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_COPYWEAK : RuntimeLibcall<Void, [Ptr, Ptr]>;
-def OBJC_DESTROYWEAK : RuntimeLibcall<Void, [Ptr]>;
-def OBJC_INITWEAK : RuntimeLibcall<Ptr, [Ptr, Ptr]>;
-def OBJC_LOADWEAK : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_LOADWEAKRETAINED : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_MOVEWEAK : RuntimeLibcall<Void, [Ptr, Ptr]>;
-def OBJC_RELEASE : RuntimeLibcall<Void, [Ptr]>;
-def OBJC_RETAIN : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_RETAINAUTORELEASE : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_RETAINAUTORELEASERETURNVALUE : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_RETAINAUTORELEASEDRETURNVALUE : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_CLAIMAUTORELEASEDRETURNVALUE : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_RETAINBLOCK : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_STORESTRONG : RuntimeLibcall<Void, [Ptr, Ptr]>;
-def OBJC_STOREWEAK : RuntimeLibcall<Ptr, [Ptr, Ptr]>;
-def OBJC_UNSAFECLAIMAUTORELEASEDRETURNVALUE : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_RETAINEDOBJECT : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_UNRETAINEDOBJECT : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_UNRETAINEDPOINTER : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_RETAIN_AUTORELEASE : RuntimeLibcall<Ptr, [Ptr]>;
-def OBJC_SYNC_ENTER : RuntimeLibcall<Int, [Ptr]>;
-def OBJC_SYNC_EXIT : RuntimeLibcall<Int, [Ptr]>;
 
 def ABORT : RuntimeLibcall<Void, []>;
 def ABS : RuntimeLibcall<Int, [Int]>;
@@ -1035,10 +980,6 @@ def UNSETENV : RuntimeLibcall<Int, [Ptr]>;
 def UTIME : RuntimeLibcall<Int, [Ptr, Ptr]>;
 def UTIMES : RuntimeLibcall<Int, [Ptr, Ptr]>;
 def VALLOC : RuntimeLibcall<Ptr, [SizeT]>;
-def VEC_CALLOC : RuntimeLibcall<Ptr, [SizeT, SizeT]>;
-def VEC_FREE : RuntimeLibcall<Void, [Ptr]>;
-def VEC_MALLOC : RuntimeLibcall<Ptr, [SizeT]>;
-def VEC_REALLOC : RuntimeLibcall<Ptr, [Ptr, SizeT]>;
 def VFPRINTF : RuntimeLibcall<Int, [Ptr, Ptr, Ptr]>;
 def VFSCANF : RuntimeLibcall<Int, [Ptr, Ptr, Ptr]>;
 def VPRINTF : RuntimeLibcall<Int, [Ptr, Ptr]>;
@@ -1342,9 +1283,6 @@ defset list<RuntimeLibcallImpl> LLVMClientRuntimeImpls = {
     def __llvm_memset_element_unordered_atomic_#MemSize : RuntimeLibcallImpl<
       !cast<RuntimeLibcall>("MEMSET_ELEMENT_UNORDERED_ATOMIC_"#MemSize)>;
   }
-
-  // Deoptimization
-  def __llvm_deoptimize : RuntimeLibcallImpl<DEOPTIMIZE>;
 }
 
 //--------------------------------------------------------------------
@@ -1788,10 +1726,6 @@ def unsetenv : RuntimeLibcallImpl<UNSETENV>;
 def utime : RuntimeLibcallImpl<UTIME>;
 def utimes : RuntimeLibcallImpl<UTIMES>;
 def valloc : RuntimeLibcallImpl<VALLOC>;
-def vec_calloc : RuntimeLibcallImpl<VEC_CALLOC>;
-def vec_free : RuntimeLibcallImpl<VEC_FREE>;
-def vec_malloc : RuntimeLibcallImpl<VEC_MALLOC>;
-def vec_realloc : RuntimeLibcallImpl<VEC_REALLOC>;
 def vfprintf : RuntimeLibcallImpl<VFPRINTF>;
 def vfscanf : RuntimeLibcallImpl<VFSCANF>;
 def vprintf : RuntimeLibcallImpl<VPRINTF>;
@@ -1864,8 +1798,6 @@ defset list<RuntimeLibcallImpl> SjLjExceptionHandlingLibcalls = {
   def _Unwind_SjLj_Register : RuntimeLibcallImpl<UNWIND_REGISTER>;
   def _Unwind_SjLj_Unregister : RuntimeLibcallImpl<UNWIND_UNREGISTER>;
 }
-
-// Only used on wasm
 
 // Used on OpenBSD
 def __stack_smash_handler : RuntimeLibcallImpl<STACK_SMASH_HANDLER>;
@@ -1983,7 +1915,6 @@ defvar CompilerRtLibgccImpls_f80 =
 
 defvar CompilerRtLibgccImpls_core =
     !listremove(CompilerRtLibgccImpls, CompilerRtLibgccImpls_f80);
-
 
 // TODO: Guessing sincospi added at same time as sincos_stret
 defvar DarwinSinCosStret = LibcallImpls<(add __sincosf_stret, __sincos_stret,
@@ -2128,37 +2059,6 @@ def DarwinLibc : LibcallLibrary<"libc",
        DarwinMemsetPattern, MacOSUnlockedIO)> {
   let Pred = isOSDarwin;
 }
-
-//===----------------------------------------------------------------------===//
-// Objective-C Runtime Libcalls
-//===----------------------------------------------------------------------===//
-
-def objc_autorelease : RuntimeLibcallImpl<OBJC_AUTORELEASE>;
-def objc_autoreleasePoolPop : RuntimeLibcallImpl<OBJC_AUTORELEASEPOOLPOP>;
-def objc_autoreleasePoolPush : RuntimeLibcallImpl<OBJC_AUTORELEASEPOOLPUSH>;
-def objc_autoreleaseReturnValue : RuntimeLibcallImpl<OBJC_AUTORELEASERETURNVALUE>;
-def objc_copyWeak : RuntimeLibcallImpl<OBJC_COPYWEAK>;
-def objc_destroyWeak : RuntimeLibcallImpl<OBJC_DESTROYWEAK>;
-def objc_initWeak : RuntimeLibcallImpl<OBJC_INITWEAK>;
-def objc_loadWeak : RuntimeLibcallImpl<OBJC_LOADWEAK>;
-def objc_loadWeakRetained : RuntimeLibcallImpl<OBJC_LOADWEAKRETAINED>;
-def objc_moveWeak : RuntimeLibcallImpl<OBJC_MOVEWEAK>;
-def objc_release : RuntimeLibcallImpl<OBJC_RELEASE>;
-def objc_retain : RuntimeLibcallImpl<OBJC_RETAIN>;
-def objc_retainAutorelease : RuntimeLibcallImpl<OBJC_RETAINAUTORELEASE>;
-def objc_retainAutoreleaseReturnValue : RuntimeLibcallImpl<OBJC_RETAINAUTORELEASERETURNVALUE>;
-def objc_retainAutoreleasedReturnValue : RuntimeLibcallImpl<OBJC_RETAINAUTORELEASEDRETURNVALUE>;
-def objc_claimAutoreleasedReturnValue : RuntimeLibcallImpl<OBJC_CLAIMAUTORELEASEDRETURNVALUE>;
-def objc_retainBlock : RuntimeLibcallImpl<OBJC_RETAINBLOCK>;
-def objc_storeStrong : RuntimeLibcallImpl<OBJC_STORESTRONG>;
-def objc_storeWeak : RuntimeLibcallImpl<OBJC_STOREWEAK>;
-def objc_unsafeClaimAutoreleasedReturnValue : RuntimeLibcallImpl<OBJC_UNSAFECLAIMAUTORELEASEDRETURNVALUE>;
-def objc_retainedObject : RuntimeLibcallImpl<OBJC_RETAINEDOBJECT>;
-def objc_unretainedObject : RuntimeLibcallImpl<OBJC_UNRETAINEDOBJECT>;
-def objc_unretainedPointer : RuntimeLibcallImpl<OBJC_UNRETAINEDPOINTER>;
-def objc_retain_autorelease : RuntimeLibcallImpl<OBJC_RETAIN_AUTORELEASE>;
-def objc_sync_enter : RuntimeLibcallImpl<OBJC_SYNC_ENTER>;
-def objc_sync_exit : RuntimeLibcallImpl<OBJC_SYNC_EXIT>;
 
 //===----------------------------------------------------------------------===//
 // AArch64 Runtime Libcalls
@@ -2322,7 +2222,6 @@ def isWin64NotCygMing : RuntimeLibcallAvailability<
 def WindowsCRTLibcX86 : LibcallLibrary<"libc",
   (add LibcallImpls<(add ___chkstk_ms), isCygwinMinGW64>,
        LibcallImpls<(add __chkstk), isWin64NotCygMing>), isX86>;
-
 
 // Some darwins have an optimized __bzero/bzero function.
 def darwinHas__bzero : RuntimeLibcallAvailability<
