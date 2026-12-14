@@ -3102,6 +3102,24 @@ SDValue DAGCombiner::visitADDLike(SDNode *N) {
   return SDValue();
 }
 
+/// Whether some leaf of the ADD tree at \p V, flattened the way
+/// m_ReassociatableAdd flattens it, is a right shift. Gives up (false) past
+/// \p MaxLeaves leaves, where a reassociated match of that many patterns fails
+/// anyway.
+static bool addTreeHasShiftLeaf(SDValue V, unsigned &NumLeaves,
+                                unsigned MaxLeaves) {
+  if (V.getOpcode() == ISD::ADD) {
+    for (SDValue Op : V->op_values())
+      if (NumLeaves > MaxLeaves ||
+          addTreeHasShiftLeaf(Op, NumLeaves, MaxLeaves))
+        return NumLeaves <= MaxLeaves;
+    return false;
+  }
+  if (++NumLeaves > MaxLeaves)
+    return false;
+  return V.getOpcode() == ISD::SRL || V.getOpcode() == ISD::SRA;
+}
+
 // Attempt to form avgfloor(A, B) from (A & B) + ((A ^ B) >> 1)
 // Attempt to form avgfloor(A, B) from ((A >> 1) + (B >> 1)) + (A & B & 1)
 // Attempt to form avgceil(A, B) from ((A >> 1) + (B >> 1)) + ((A | B) & 1)
@@ -3109,6 +3127,16 @@ SDValue DAGCombiner::foldAddToAvg(SDNode *N, const SDLoc &DL) {
   SDValue N0 = N->getOperand(0);
   EVT VT = N0.getValueType();
   SDValue A, B;
+
+  // Every pattern below has a right shift as a direct operand or as one of the
+  // three leaves of the add tree; most adds have neither, so skip the matchers.
+  unsigned NumLeaves = 0;
+  if (!addTreeHasShiftLeaf(SDValue(N, 0), NumLeaves, /*MaxLeaves=*/3)) {
+    SDValue N1 = N->getOperand(1);
+    if (N0.getOpcode() != ISD::SRL && N0.getOpcode() != ISD::SRA &&
+        N1.getOpcode() != ISD::SRL && N1.getOpcode() != ISD::SRA)
+      return SDValue();
+  }
 
   if ((!LegalOperations || hasOperation(ISD::AVGFLOORU, VT)) &&
       (sd_match(N,
