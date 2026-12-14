@@ -32,7 +32,8 @@ namespace llvm {
 
 class raw_ostream;
 
-const unsigned MAX_SUBTARGET_WORDS = 7;
+// The largest target, AArch64, has 343 features (TableGen checks the limit).
+const unsigned MAX_SUBTARGET_WORDS = 6;
 const unsigned MAX_SUBTARGET_FEATURES = MAX_SUBTARGET_WORDS * 64;
 
 /// Container class for subtarget features.
