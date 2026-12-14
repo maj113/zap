@@ -220,68 +220,6 @@ static BlockDtorFn getDtorPrim(PrimType T) {
   llvm_unreachable("Unhandled PrimType");
 }
 
-// NOTE: The following #if-ed out code is for calling constructors of primitive
-// types. It is currently not needed but I'm not sure if it will stay this way
-// forever so I'm leaving it here for now.
-#if 0
-template <typename T> static constexpr bool needsCtor() {
-  return false;
-  if constexpr (std::is_same_v<T, Char<true>> ||
-                std::is_same_v<T, Char<false>> ||
-                std::is_same_v<T, Integral<16, true>> ||
-                std::is_same_v<T, Integral<16, false>> ||
-                std::is_same_v<T, Integral<32, true>> ||
-                std::is_same_v<T, Integral<32, false>> ||
-                std::is_same_v<T, Integral<64, true>> ||
-                std::is_same_v<T, Integral<64, false>> ||
-                std::is_same_v<T, IntegralAP<true>> ||
-                std::is_same_v<T, IntegralAP<false>> ||
-                std::is_same_v<T, Floating> || std::is_same_v<T, Boolean>)
-    return false;
-
-  return true;
-}
-
-
-static BlockCtorFn getCtorArrayPrim(PrimType Type) {
-  TYPE_SWITCH(Type, if constexpr (!needsCtor<T>()) return nullptr;
-              return ctorArrayTy<T>);
-  llvm_unreachable("unknown Expr");
-}
-static BlockCtorFn getCtorPrim(PrimType T) {
-  return nullptr;
-  switch (T) {
-  // case PT_Ptr:
-    // return ctorTy<PrimConv<PT_Ptr>::T>;
-  // case PT_MemberPtr:
-    // return ctorTy<PrimConv<PT_MemberPtr>::T>;
-  default:
-    return nullptr;
-  }
-  llvm_unreachable("Unhandled PrimType");
-}
-
-
-template <typename T>
-static void ctorArrayTy(std::byte *Ptr, bool, bool, bool, bool, bool,
-                        const Descriptor *D) {
-  new (Ptr) InitMapPtr();
-
-  if constexpr (needsCtor<T>()) {
-    Ptr += sizeof(InitMapPtr);
-    for (unsigned I = 0, NE = D->getNumElems(); I < NE; ++I) {
-      new (&reinterpret_cast<T *>(Ptr)[I]) T();
-    }
-  }
-}
-template <typename T>
-static void ctorTy(std::byte *Ptr, bool, bool, bool, bool, bool,
-                   const Descriptor *) {
-  static_assert(needsCtor<T>());
-  new (Ptr) T();
-}
-#endif
-
 static BlockDtorFn getDtorArrayPrim(PrimType Type) {
   TYPE_SWITCH(Type, return dtorArrayTy<T>);
   llvm_unreachable("unknown Expr");

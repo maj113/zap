@@ -205,34 +205,6 @@ static IterableExpansionStmtData TryBuildIterableExpansionStmtInitializer(
   // TODO: Build 'constexpr auto iter = begin + decltype(begin - begin){i};'.
   S.Diag(ColonLoc, diag::err_iterating_expansion_stmt_unsupported);
   return Data;
-
-#if 0 // This will be used once we support iterating expansion statements.
-  // Store it in a variable.
-  // See also Sema::BuildCXXForRangeBeginEndVars().
-  const auto DepthStr = std::to_string(Scope->getDepth() / 2);
-  IdentifierInfo *Name =
-      S.PP.getIdentifierInfo(std::string("__iter") + DepthStr);
-  VarDecl *IterVar = S.BuildForRangeVarDecl(
-      ColonLoc, S.Context.getAutoDeductType(), Name, VarIsConstexpr);
-  S.AddInitializerToDecl(IterVar, BeginPlusI.get(), /*DirectInit=*/false);
-  if (IterVar->isInvalidDecl())
-    return Data;
-
-  StmtResult IterVarStmt =
-      S.ActOnDeclStmt(S.ConvertDeclToDeclGroup(IterVar), ColonLoc, ColonLoc);
-  if (IterVarStmt.isInvalid())
-    return Data;
-
-  // CWG 3149: Apply lifetime extension to iterating expansion statements.
-  S.ApplyForRangeOrExpansionStatementLifetimeExtension(
-      cast<VarDecl>(RangeVar->getSingleDecl()), LifetimeExtendTemps);
-
-  Data.BeginDecl = BeginStmt.getAs<DeclStmt>();
-  Data.RangeDecl = RangeVar;
-  Data.IterDecl = IterVarStmt.getAs<DeclStmt>();
-  Data.TheState = IterableExpansionStmtData::IsIterableResult::Iterable;
-  return Data;
-#endif
 }
 
 static StmtResult BuildDestructuringDecompositionDecl(
