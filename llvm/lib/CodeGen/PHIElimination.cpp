@@ -105,7 +105,7 @@ class PHIEliminationImpl {
 
   // A set of live-out regs for each MBB which is used to update LIS
   // efficiently also with large functions.
-  std::vector<SparseBitVector<>> LiveOutSets;
+  SmallVector<SparseBitVector<>, 0> LiveOutSets;
 
 public:
   PHIEliminationImpl(MachineFunctionPass *P) {
