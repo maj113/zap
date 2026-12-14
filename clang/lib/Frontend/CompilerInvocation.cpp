@@ -100,43 +100,6 @@ static Expected<std::optional<uint32_t>> parseToleranceOption(StringRef Arg) {
 }
 
 //===----------------------------------------------------------------------===//
-// Initialization.
-//===----------------------------------------------------------------------===//
-
-template <class T> std::shared_ptr<T> make_shared_copy(const T &X) {
-  return std::make_shared<T>(X);
-}
-
-CompilerInvocationBase::CompilerInvocationBase()
-    : LangOpts(std::make_shared<LangOptions>()),
-      TargetOpts(std::make_shared<TargetOptions>()),
-      DiagnosticOpts(std::make_shared<DiagnosticOptions>()),
-      HSOpts(std::make_shared<HeaderSearchOptions>()),
-      PPOpts(std::make_shared<PreprocessorOptions>()),
-      CodeGenOpts(std::make_shared<CodeGenOptions>()),
-      FSOpts(std::make_shared<FileSystemOptions>()),
-      FrontendOpts(std::make_shared<FrontendOptions>()),
-      DependencyOutputOpts(std::make_shared<DependencyOutputOptions>()),
-      PreprocessorOutputOpts(std::make_shared<PreprocessorOutputOptions>()) {}
-
-CompilerInvocationBase &
-CompilerInvocationBase::deep_copy_assign(const CompilerInvocationBase &X) {
-  if (this != &X) {
-    LangOpts = make_shared_copy(X.getLangOpts());
-    TargetOpts = make_shared_copy(X.getTargetOpts());
-    DiagnosticOpts = make_shared_copy(X.getDiagnosticOpts());
-    HSOpts = make_shared_copy(X.getHeaderSearchOpts());
-    PPOpts = make_shared_copy(X.getPreprocessorOpts());
-    CodeGenOpts = make_shared_copy(X.getCodeGenOpts());
-    FSOpts = make_shared_copy(X.getFileSystemOpts());
-    FrontendOpts = make_shared_copy(X.getFrontendOpts());
-    DependencyOutputOpts = make_shared_copy(X.getDependencyOutputOpts());
-    PreprocessorOutputOpts = make_shared_copy(X.getPreprocessorOutputOpts());
-  }
-  return *this;
-}
-
-//===----------------------------------------------------------------------===//
 // Normalizers
 //===----------------------------------------------------------------------===//
 
