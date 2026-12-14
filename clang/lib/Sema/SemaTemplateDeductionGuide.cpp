@@ -532,7 +532,7 @@ struct ConvertConstructorToDeductionGuideTransform {
               /*EvaluateConstraint=*/false);
         }
 
-        assert(getDepthAndIndex(NewParam).first == 0 &&
+        assert(getDepthAndIndex(NewParam).Depth == 0 &&
                "Unexpected template parameter depth");
 
         AllParams.push_back(NewParam);
@@ -967,7 +967,7 @@ buildAssociatedConstraints(Sema &SemaRef, FunctionTemplateDecl *F,
     Args.addOuterTemplateArguments(AdjustedAliasTemplateArgs);
     NamedDecl *NewParam = transformTemplateParameter(
         SemaRef, AliasTemplate->getDeclContext(), TP, Args,
-        /*NewIndex=*/N++, getDepthAndIndex(TP).first + AdjustDepth);
+        /*NewIndex=*/N++, getDepthAndIndex(TP).Depth + AdjustDepth);
 
     TemplateArgument NewTemplateArgument =
         Context.getInjectedTemplateArg(NewParam);
@@ -993,7 +993,7 @@ buildAssociatedConstraints(Sema &SemaRef, FunctionTemplateDecl *F,
       // Rebuild the template parameter with updated depth and index.
       NamedDecl *NewParam = transformTemplateParameter(
           SemaRef, F->getDeclContext(), TP, Args,
-          /*NewIndex=*/N++, getDepthAndIndex(TP).first + AdjustDepth);
+          /*NewIndex=*/N++, getDepthAndIndex(TP).Depth + AdjustDepth);
       assert(TemplateArgsForBuildingRC[Index].isNull());
       TemplateArgsForBuildingRC[Index] =
           Context.getInjectedTemplateArg(NewParam);
@@ -1094,7 +1094,7 @@ Expr *buildIsDeducibleConstraint(Sema &SemaRef,
       NamedDecl *NewParam = transformTemplateParameter(
           SemaRef, AliasTemplate->getDeclContext(), TP, Args,
           /*NewIndex=*/TransformedTemplateArgs.size(),
-          getDepthAndIndex(TP).first + AdjustDepth);
+          getDepthAndIndex(TP).Depth + AdjustDepth);
 
       TemplateArgument NewTemplateArgument =
           Context.getInjectedTemplateArg(NewParam);
@@ -1291,7 +1291,7 @@ CXXDeductionGuideDecl *BuildDeductionGuideForTypeAlias(
     Args.addOuterTemplateArguments(TransformedDeducedAliasArgs);
     NamedDecl *NewParam = transformTemplateParameter(
         SemaRef, AliasTemplate->getDeclContext(), TP, Args,
-        /*NewIndex=*/FPrimeTemplateParams.size(), getDepthAndIndex(TP).first);
+        /*NewIndex=*/FPrimeTemplateParams.size(), getDepthAndIndex(TP).Depth);
     FPrimeTemplateParams.push_back(NewParam);
 
     TemplateArgument NewTemplateArgument =
@@ -1367,7 +1367,7 @@ CXXDeductionGuideDecl *BuildDeductionGuideForTypeAlias(
     Args.addOuterTemplateArguments(TemplateArgsForBuildingFPrime);
     NamedDecl *NewParam = transformTemplateParameter(
         SemaRef, F->getDeclContext(), TP, Args, FPrimeTemplateParams.size(),
-        getDepthAndIndex(TP).first);
+        getDepthAndIndex(TP).Depth);
     FPrimeTemplateParams.push_back(NewParam);
 
     assert(TemplateArgsForBuildingFPrime[FTemplateParamIdx].isNull() &&

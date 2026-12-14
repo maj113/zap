@@ -939,19 +939,16 @@ private:
       SmallVector<UnexpandedParameterPack, 2> Unexpanded;
       S.collectUnexpandedParameterPacks(Pattern, Unexpanded);
       for (unsigned I = 0, N = Unexpanded.size(); I != N; ++I) {
-        unsigned Depth, Index;
-
         // Function parameter packs cannot be deduced.
         if (isa_and_present<ParmVarDecl>(
                 dyn_cast<NamedDecl *>(Unexpanded[I].first)))
           continue;
-        if (auto DI = getDepthAndIndex(Unexpanded[I]))
-          std::tie(Depth, Index) = *DI;
-        else
+        DepthAndIndex DI = getDepthAndIndex(Unexpanded[I]);
+        if (!DI.isValid())
           continue;
 
-        if (Depth == Info.getDeducedDepth())
-          AddPack(Index);
+        if (DI.Depth == Info.getDeducedDepth())
+          AddPack(DI.Index);
       }
     };
 
@@ -972,7 +969,7 @@ private:
     // Dig out the partially-substituted pack, if there is one.
     const TemplateArgument *PartialPackArgs = nullptr;
     unsigned NumPartialPackArgs = 0;
-    std::pair<unsigned, unsigned> PartialPackDepthIndex(-1u, -1u);
+    DepthAndIndex PartialPackDepthIndex = {-1u, -1u};
     if (auto *Scope = S.CurrentInstantiationScope)
       if (auto *Partial = Scope->getPartiallySubstitutedPack(
               &PartialPackArgs, &NumPartialPackArgs))
@@ -989,7 +986,7 @@ private:
         break;
       }
       if (PartialPackDepthIndex ==
-            std::make_pair(Info.getDeducedDepth(), Packs[I].Index)) {
+          DepthAndIndex{Info.getDeducedDepth(), Packs[I].Index}) {
         IsPartiallyExpanded = true;
       }
     }
@@ -1011,7 +1008,7 @@ private:
       Info.PendingDeducedPacks[Pack.Index] = &Pack;
 
       if (PartialPackDepthIndex ==
-            std::make_pair(Info.getDeducedDepth(), Pack.Index)) {
+          DepthAndIndex{Info.getDeducedDepth(), Pack.Index}) {
         Pack.New.append(PartialPackArgs, PartialPackArgs + NumPartialPackArgs);
       }
     }

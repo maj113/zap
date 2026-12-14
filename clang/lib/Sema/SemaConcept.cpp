@@ -2557,8 +2557,8 @@ bool FoldExpandedConstraint::AreCompatibleForSubsumption(
                                         BPacks);
 
   for (const UnexpandedParameterPack &APack : APacks) {
-    auto ADI = getDepthAndIndex(APack);
-    if (!ADI)
+    DepthAndIndex ADI = getDepthAndIndex(APack);
+    if (!ADI.isValid())
       continue;
     auto It = llvm::find_if(BPacks, [&](const UnexpandedParameterPack &BPack) {
       return getDepthAndIndex(BPack) == ADI;
