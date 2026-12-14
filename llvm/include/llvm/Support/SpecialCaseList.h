@@ -90,8 +90,7 @@ public:
 
 protected:
   // Parsers for the derived classes' factories.
-  LLVM_ABI bool createInternal(const std::vector<std::string> &Paths,
-                               std::string &Error);
+  LLVM_ABI bool createInternal(ArrayRef<StringRef> Paths, std::string &Error);
   LLVM_ABI bool createInternal(const MemoryBuffer *MB, std::string &Error);
 
   SpecialCaseList() = default;

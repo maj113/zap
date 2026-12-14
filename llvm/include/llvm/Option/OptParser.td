@@ -237,7 +237,7 @@ class MarshallingInfoInt<KeyPathAndMacro kpm, code defaultvalue="0", code type="
 
 // Marshalled option accepting vector of strings.
 class MarshallingInfoStringVector<KeyPathAndMacro kpm>
-  : MarshallingInfo<kpm, "std::vector<std::string>({})"> {
+  : MarshallingInfo<kpm, "llvm::SmallVector<llvm::StringRef>()"> {
   code Normalizer = "normalizeStringVector";
   code Denormalizer = "denormalizeStringVector";
 }

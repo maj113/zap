@@ -23,6 +23,7 @@
 #include "clang/Lex/PreprocessorOptions.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/IntrusiveRefCntPtr.h"
+#include "llvm/Support/Arena.h"
 
 #include <memory>
 #include <string>
@@ -44,8 +45,9 @@ namespace clang {
 class DiagnosticsEngine;
 
 // Fills DiagOpts from the command line, so that the DiagnosticsEngine can be
-// created with them.
-void PopulateDiagOpts(DiagnosticOptions &DiagOpts, ArrayRef<const char *> Argv);
+// created with them; their strings go in Strings.
+void PopulateDiagOpts(DiagnosticOptions &DiagOpts, llvm::Arena &Strings,
+                      ArrayRef<const char *> Argv);
 
 /// Fill out Opts based on the options given in Args.
 ///
@@ -55,6 +57,7 @@ void PopulateDiagOpts(DiagnosticOptions &DiagOpts, ArrayRef<const char *> Argv);
 /// When errors are encountered, return false and, if Diags is non-null,
 /// report the error(s).
 bool ParseDiagnosticArgs(DiagnosticOptions &Opts, llvm::opt::ArgList &Args,
+                         llvm::Arena &Strings,
                          DiagnosticsEngine *Diags = nullptr,
                          bool DefaultDiagColor = true);
 
@@ -67,6 +70,10 @@ unsigned getOptimizationLevelSize(const llvm::opt::ArgList &Args);
 /// long as the invocation (its CompilerInstance's).
 class CompilerInvocationBase {
 protected:
+  /// The option objects' strings: one arena for the invocation (the job),
+  /// which outlives the objects.
+  llvm::Arena Strings{size_t(1) << 30};
+
   /// Options controlling the language variant.
   LangOptions LangOpts;
 
@@ -103,6 +110,9 @@ protected:
   ~CompilerInvocationBase() = default;
 
 public:
+  /// The arena of the option objects' strings.
+  llvm::Arena &getStrings() { return Strings; }
+
   /// Const getters.
   /// @{
   const LangOptions &getLangOpts() const { return LangOpts; }
@@ -194,12 +204,13 @@ public:
 private:
   /// Parse command line options that map to LangOptions.
   static bool ParseLangArgs(LangOptions &Opts, llvm::opt::ArgList &Args,
-                            InputKind IK, const llvm::Triple &T,
-                            DiagnosticsEngine &Diags);
+                            llvm::Arena &Strings, InputKind IK,
+                            const llvm::Triple &T, DiagnosticsEngine &Diags);
 
   /// Parse command line options that map to CodeGenOptions.
   static bool ParseCodeGenArgs(CodeGenOptions &Opts, llvm::opt::ArgList &Args,
-                               InputKind IK, DiagnosticsEngine &Diags,
+                               llvm::Arena &Strings, InputKind IK,
+                               DiagnosticsEngine &Diags,
                                const llvm::Triple &T,
                                const std::string &OutputFile,
                                const LangOptions &LangOptsRef);

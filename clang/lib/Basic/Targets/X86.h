@@ -320,8 +320,7 @@ public:
 
   bool
   initFeatureMap(llvm::StringMap<bool> &Features, DiagnosticsEngine &Diags,
-                 StringRef CPU,
-                 const std::vector<std::string> &FeaturesVec) const override;
+                 StringRef CPU, ArrayRef<StringRef> FeaturesVec) const override;
 
   bool isValidFeatureName(StringRef Name) const override;
 

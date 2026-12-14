@@ -217,7 +217,7 @@ struct ExtensionSet {
   // for reconstructing an ExtensionSet from the output of toLLVMFeatures().
   // Features that are not recognized are pushed back to \p NonExtensions.
   LLVM_ABI void
-  reconstructFromParsedFeatures(ArrayRef<std::string> Features,
+  reconstructFromParsedFeatures(ArrayRef<StringRef> Features,
                                 std::vector<std::string> &NonExtensions);
 
   // Convert the set of enabled extension to an LLVM feature list, appending

@@ -108,11 +108,12 @@ static Expected<uint32_t> parseToleranceOption(StringRef Arg) {
 #undef SIMPLE_ENUM_VALUE_TABLE
 
 // A normalizer reads its option from Args and returns whether the option gives
-// the key path a value, which it stores in its last parameter.
+// the key path a value, which it stores in its last parameter; the strings a
+// value refers to go in Strings, the invocation's string arena.
 
 static bool normalizeSimpleFlag(OptSpecifier Opt, unsigned TableIndex,
                                 const ArgList &Args, DiagnosticsEngine &Diags,
-                                bool &Out) {
+                                llvm::Arena &, bool &Out) {
   if (!Args.hasArg(Opt))
     return false;
   Out = true;
@@ -121,7 +122,8 @@ static bool normalizeSimpleFlag(OptSpecifier Opt, unsigned TableIndex,
 
 static bool normalizeSimpleNegativeFlag(OptSpecifier Opt, unsigned,
                                         const ArgList &Args,
-                                        DiagnosticsEngine &, bool &Out) {
+                                        DiagnosticsEngine &, llvm::Arena &,
+                                        bool &Out) {
   if (!Args.hasArg(Opt))
     return false;
   Out = false;
@@ -136,7 +138,7 @@ template <typename T,
           std::enable_if_t<!is_uint64_t_convertible<T>(), bool> = false>
 static auto makeFlagToValueNormalizer(T Value) {
   return [Value](OptSpecifier Opt, unsigned, const ArgList &Args,
-                 DiagnosticsEngine &, T &Out) {
+                 DiagnosticsEngine &, llvm::Arena &, T &Out) {
     if (!Args.hasArg(Opt))
       return false;
     Out = Value;
@@ -154,7 +156,8 @@ static auto makeBooleanOptionNormalizer(bool Value, bool OtherValue,
                                         OptSpecifier OtherOpt) {
   return [Value, OtherValue, OtherOpt](OptSpecifier Opt, unsigned,
                                        const ArgList &Args,
-                                       DiagnosticsEngine &, bool &Out) {
+                                       DiagnosticsEngine &, llvm::Arena &,
+                                       bool &Out) {
     const Arg *A = Args.getLastArg(Opt, OtherOpt);
     if (!A)
       return false;
@@ -174,7 +177,7 @@ findValueTableByName(const SimpleEnumValueTable &Table, StringRef Name) {
 
 static bool normalizeSimpleEnum(OptSpecifier Opt, unsigned TableIndex,
                                 const ArgList &Args, DiagnosticsEngine &Diags,
-                                unsigned &Out) {
+                                llvm::Arena &, unsigned &Out) {
   assert(TableIndex < SimpleEnumValueTablesSize);
   const SimpleEnumValueTable &Table = SimpleEnumValueTables[TableIndex];
 
@@ -195,7 +198,7 @@ static bool normalizeSimpleEnum(OptSpecifier Opt, unsigned TableIndex,
 
 static bool normalizeString(OptSpecifier Opt, int TableIndex,
                             const ArgList &Args, DiagnosticsEngine &Diags,
-                            std::string &Out) {
+                            llvm::Arena &, std::string &Out) {
   auto *Arg = Args.getLastArg(Opt);
   if (!Arg)
     return false;
@@ -206,7 +209,8 @@ static bool normalizeString(OptSpecifier Opt, int TableIndex,
 template <typename IntTy>
 static bool normalizeStringIntegral(OptSpecifier Opt, int,
                                     const ArgList &Args,
-                                    DiagnosticsEngine &Diags, IntTy &Out) {
+                                    DiagnosticsEngine &Diags, llvm::Arena &,
+                                    IntTy &Out) {
   auto *Arg = Args.getLastArg(Opt);
   if (!Arg)
     return false;
@@ -220,16 +224,27 @@ static bool normalizeStringIntegral(OptSpecifier Opt, int,
   return true;
 }
 
+/// Copies every value of \p Opt (claiming its arguments) into \p Strings and
+/// appends the copies to \p Out.
+static void addAllArgValues(const ArgList &Args, OptSpecifier Opt,
+                            llvm::Arena &Strings,
+                            SmallVectorImpl<StringRef> &Out) {
+  SmallVector<const char *, 16> Values;
+  Args.AddAllArgValues(Values, Opt);
+  for (const char *V : Values)
+    Out.push_back(Strings.copy(V));
+}
+
 static bool normalizeStringVector(OptSpecifier Opt, int, const ArgList &Args,
-                                  DiagnosticsEngine &,
-                                  std::vector<std::string> &Out) {
-  Out = Args.getAllArgValues(Opt);
+                                  DiagnosticsEngine &, llvm::Arena &Strings,
+                                  SmallVector<StringRef, 0> &Out) {
+  addAllArgValues(Args, Opt, Strings, Out);
   return true;
 }
 
 static bool normalizeTriple(OptSpecifier Opt, int TableIndex,
                             const ArgList &Args, DiagnosticsEngine &Diags,
-                            std::string &Out) {
+                            llvm::Arena &, std::string &Out) {
   auto *Arg = Args.getLastArg(Opt);
   if (!Arg)
     return false;
@@ -242,29 +257,29 @@ static bool normalizeTriple(OptSpecifier Opt, int TableIndex,
 template <typename F>
 struct NormalizerValue : NormalizerValue<decltype(&F::operator())> {};
 template <typename R, typename A, typename B, typename C, typename D,
-          typename T>
-struct NormalizerValue<R(A, B, C, D, T &)> {
+          typename E, typename T>
+struct NormalizerValue<R(A, B, C, D, E, T &)> {
   using type = T;
 };
 template <typename R, typename Cls, typename A, typename B, typename C,
-          typename D, typename T>
-struct NormalizerValue<R (Cls::*)(A, B, C, D, T &) const> {
+          typename D, typename E, typename T>
+struct NormalizerValue<R (Cls::*)(A, B, C, D, E, T &) const> {
   using type = T;
 };
 
 #define PARSE_OPTION_WITH_MARSHALLING(                                         \
-    ARGS, DIAGS, PREFIX_TYPE, SPELLING_OFFSET, ID, KIND, GROUP, ALIAS,         \
-    ALIASARGS, FLAGS, VISIBILITY, PARAM, HELPTEXT, HELPTEXTSFORVARIANTS,       \
-    METAVAR, VALUES, SUBCOMMANDIDS_OFFSET, SHOULD_PARSE, ALWAYS_EMIT, KEYPATH, \
-    DEFAULT_VALUE, IMPLIED_CHECK, IMPLIED_VALUE, NORMALIZER, DENORMALIZER,     \
-    TABLE_INDEX)                                                               \
+    ARGS, DIAGS, STRINGS, PREFIX_TYPE, SPELLING_OFFSET, ID, KIND, GROUP,       \
+    ALIAS, ALIASARGS, FLAGS, VISIBILITY, PARAM, HELPTEXT,                      \
+    HELPTEXTSFORVARIANTS, METAVAR, VALUES, SUBCOMMANDIDS_OFFSET, SHOULD_PARSE, \
+    ALWAYS_EMIT, KEYPATH, DEFAULT_VALUE, IMPLIED_CHECK, IMPLIED_VALUE,         \
+    NORMALIZER, DENORMALIZER, TABLE_INDEX)                                     \
   if ((VISIBILITY) & options::CC1Option) {                                     \
     KEYPATH = static_cast<decltype(KEYPATH)>(DEFAULT_VALUE);                   \
     if (IMPLIED_CHECK)                                                         \
       KEYPATH = static_cast<decltype(KEYPATH)>(IMPLIED_VALUE);                 \
     if (SHOULD_PARSE) {                                                        \
       typename NormalizerValue<decltype(NORMALIZER)>::type Value{};            \
-      if (NORMALIZER(OPT_##ID, TABLE_INDEX, ARGS, DIAGS, Value))               \
+      if (NORMALIZER(OPT_##ID, TABLE_INDEX, ARGS, DIAGS, STRINGS, Value))      \
         KEYPATH = static_cast<decltype(KEYPATH)>(std::move(Value));            \
     }                                                                          \
   }
@@ -369,32 +384,37 @@ static bool FixupInvocation(CompilerInvocation &Invocation,
 // Deserialization (from args)
 //===----------------------------------------------------------------------===//
 
+/// Adds the diagnostic names of \p Group's arguments to \p Diagnostics: views
+/// of the option table's names, or values copied into \p Strings.
 static void addDiagnosticArgs(ArgList &Args, OptSpecifier Group,
                               OptSpecifier GroupWithValue,
-                              std::vector<std::string> &Diagnostics) {
+                              llvm::Arena &Strings,
+                              SmallVectorImpl<StringRef> &Diagnostics) {
   for (auto *A : Args.filtered(Group)) {
     if (A->getOption().getKind() == Option::FlagClass) {
       // The argument is a pure flag (such as OPT_Wall or OPT_Wdeprecated). Add
       // its name (minus the "W" or "R" at the beginning) to the diagnostics.
-      Diagnostics.push_back(
-          std::string(A->getOption().getName().drop_front(1)));
+      Diagnostics.push_back(A->getOption().getName().drop_front(1));
     } else if (A->getOption().matches(GroupWithValue)) {
       // This is -Wfoo= or -Rfoo=, where foo is the name of the diagnostic
       // group. Add only the group name to the diagnostics.
-      Diagnostics.push_back(
-          std::string(A->getOption().getName().drop_front(1).rtrim("=-")));
+      Diagnostics.push_back(A->getOption().getName().drop_front(1).rtrim("=-"));
     } else {
       // Otherwise, add its value (for OPT_W_Joined and similar).
-      Diagnostics.push_back(A->getValue());
+      Diagnostics.push_back(Strings.copy(A->getValue()));
     }
   }
 }
 
-static void getAllNoBuiltinFuncValues(ArgList &Args,
-                                      std::vector<std::string> &Funcs) {
-  std::vector<std::string> Values = Args.getAllArgValues(OPT_fno_builtin_);
-  auto BuiltinEnd = llvm::partition(Values, Builtin::Context::isBuiltinFunc);
-  Funcs.insert(Funcs.end(), Values.begin(), BuiltinEnd);
+static void getAllNoBuiltinFuncValues(ArgList &Args, llvm::Arena &Strings,
+                                      SmallVectorImpl<StringRef> &Funcs) {
+  SmallVector<const char *, 16> Values;
+  Args.AddAllArgValues(Values, OPT_fno_builtin_);
+  auto BuiltinEnd = llvm::partition(Values, [](const char *Name) {
+    return Builtin::Context::isBuiltinFunc(Name);
+  });
+  for (auto I = Values.begin(); I != BuiltinEnd; ++I)
+    Funcs.push_back(Strings.copy(*I));
 }
 
 /// Parse a remark command line argument. It may be missing, disabled/enabled by
@@ -524,7 +544,7 @@ static void parsePointerAuthOptions(PointerAuthOptions &Opts,
 }
 
 bool CompilerInvocation::ParseCodeGenArgs(CodeGenOptions &Opts, ArgList &Args,
-                                          InputKind IK,
+                                          llvm::Arena &Strings, InputKind IK,
                                           DiagnosticsEngine &Diags,
                                           const llvm::Triple &T,
                                           const std::string &OutputFile,
@@ -541,7 +561,7 @@ bool CompilerInvocation::ParseCodeGenArgs(CodeGenOptions &Opts, ArgList &Args,
   const LangOptions *LangOpts = &LangOptsRef;
 
 #define CODEGEN_OPTION_WITH_MARSHALLING(...)                                   \
-  PARSE_OPTION_WITH_MARSHALLING(Args, Diags, __VA_ARGS__)
+  PARSE_OPTION_WITH_MARSHALLING(Args, Diags, Strings, __VA_ARGS__)
 #include "clang/Options/Options.inc"
 #undef CODEGEN_OPTION_WITH_MARSHALLING
 
@@ -847,22 +867,25 @@ bool CompilerInvocation::ParseCodeGenArgs(CodeGenOptions &Opts, ArgList &Args,
 }
 
 static bool ParseDependencyOutputArgs(DependencyOutputOptions &Opts,
-                                      ArgList &Args, DiagnosticsEngine &Diags) {
+                                      ArgList &Args, llvm::Arena &Strings,
+                                      DiagnosticsEngine &Diags) {
   unsigned NumErrorsBefore = Diags.getNumErrors();
 
   DependencyOutputOptions &DependencyOutputOpts = Opts;
 #define DEPENDENCY_OUTPUT_OPTION_WITH_MARSHALLING(...)                         \
-  PARSE_OPTION_WITH_MARSHALLING(Args, Diags, __VA_ARGS__)
+  PARSE_OPTION_WITH_MARSHALLING(Args, Diags, Strings, __VA_ARGS__)
 #include "clang/Options/Options.inc"
 #undef DEPENDENCY_OUTPUT_OPTION_WITH_MARSHALLING
 
   // -fprofile-list= dependencies.
-  for (const auto &Filename : Args.getAllArgValues(OPT_fprofile_list_EQ))
+  SmallVector<StringRef, 0> ProfileLists;
+  addAllArgValues(Args, OPT_fprofile_list_EQ, Strings, ProfileLists);
+  for (StringRef Filename : ProfileLists)
     Opts.ExtraDeps.push_back({Filename, EDK_ProfileList});
 
   // Propagate the extra dependencies.
   for (const auto *A : Args.filtered(OPT_fdepfile_entry))
-    Opts.ExtraDeps.push_back({A->getValue(), EDK_DepFileEntry});
+    Opts.ExtraDeps.push_back({Strings.copy(A->getValue()), EDK_DepFileEntry});
 
   // Check for invalid combinations of header-include-format
   // and header-include-filtering.
@@ -917,20 +940,21 @@ static ShowColorsKind parseShowColorsMode(const ArgList &Args,
 }
 
 static bool ParseFileSystemArgs(FileSystemOptions &Opts, const ArgList &Args,
+                                llvm::Arena &Strings,
                                 DiagnosticsEngine &Diags) {
   unsigned NumErrorsBefore = Diags.getNumErrors();
 
   FileSystemOptions &FileSystemOpts = Opts;
 
 #define FILE_SYSTEM_OPTION_WITH_MARSHALLING(...)                               \
-  PARSE_OPTION_WITH_MARSHALLING(Args, Diags, __VA_ARGS__)
+  PARSE_OPTION_WITH_MARSHALLING(Args, Diags, Strings, __VA_ARGS__)
 #include "clang/Options/Options.inc"
 #undef FILE_SYSTEM_OPTION_WITH_MARSHALLING
 
   return Diags.getNumErrors() == NumErrorsBefore;
 }
 
-void clang::PopulateDiagOpts(DiagnosticOptions &DiagOpts,
+void clang::PopulateDiagOpts(DiagnosticOptions &DiagOpts, llvm::Arena &Strings,
                              ArrayRef<const char *> Argv) {
   unsigned MissingArgIndex, MissingArgCount;
   InputArgList Args = getDriverOptTable().ParseArgs(
@@ -948,17 +972,19 @@ void clang::PopulateDiagOpts(DiagnosticOptions &DiagOpts,
   // We ignore MissingArgCount and the return value of ParseDiagnosticArgs.
   // Any errors that would be diagnosed here will also be diagnosed later,
   // when the DiagnosticsEngine actually exists.
-  (void)ParseDiagnosticArgs(DiagOpts, Args, /*Diags=*/nullptr, ShowColors);
+  (void)ParseDiagnosticArgs(DiagOpts, Args, Strings, /*Diags=*/nullptr,
+                            ShowColors);
 }
 
 bool clang::ParseDiagnosticArgs(DiagnosticOptions &Opts, ArgList &Args,
-                                DiagnosticsEngine *Diags,
+                                llvm::Arena &Strings, DiagnosticsEngine *Diags,
                                 bool DefaultDiagColor) {
   if (!Diags) {
     DiagnosticOptions IgnoringDiagOpts;
     DiagnosticsEngine IgnoringDiags(DiagnosticIDs::create(), IgnoringDiagOpts,
                                     new IgnoringDiagConsumer());
-    return ParseDiagnosticArgs(Opts, Args, &IgnoringDiags, DefaultDiagColor);
+    return ParseDiagnosticArgs(Opts, Args, Strings, &IgnoringDiags,
+                               DefaultDiagColor);
   }
 
   unsigned NumErrorsBefore = Diags->getNumErrors();
@@ -968,7 +994,7 @@ bool clang::ParseDiagnosticArgs(DiagnosticOptions &Opts, ArgList &Args,
   DiagnosticOptions *DiagnosticOpts = &Opts;
 
 #define DIAG_OPTION_WITH_MARSHALLING(...)                                      \
-  PARSE_OPTION_WITH_MARSHALLING(Args, *Diags, __VA_ARGS__)
+  PARSE_OPTION_WITH_MARSHALLING(Args, *Diags, Strings, __VA_ARGS__)
 #include "clang/Options/Options.inc"
 #undef DIAG_OPTION_WITH_MARSHALLING
 
@@ -985,8 +1011,10 @@ bool clang::ParseDiagnosticArgs(DiagnosticOptions &Opts, ArgList &Args,
   if (const Arg *A = Args.getLastArg(OPT_warning_suppression_mappings_EQ))
     Opts.DiagnosticSuppressionMappingsFile = A->getValue();
 
-  addDiagnosticArgs(Args, OPT_W_Group, OPT_W_value_Group, Opts.Warnings);
-  addDiagnosticArgs(Args, OPT_R_Group, OPT_R_value_Group, Opts.Remarks);
+  addDiagnosticArgs(Args, OPT_W_Group, OPT_W_value_Group, Strings,
+                    Opts.Warnings);
+  addDiagnosticArgs(Args, OPT_R_Group, OPT_R_value_Group, Strings,
+                    Opts.Remarks);
 
   return Diags->getNumErrors() == NumErrorsBefore;
 }
@@ -1073,13 +1101,14 @@ static frontend::ActionKind getFrontendAction(OptSpecifier &Opt) {
 }
 
 static bool ParseFrontendArgs(FrontendOptions &Opts, ArgList &Args,
-                              DiagnosticsEngine &Diags, bool &IsHeaderFile) {
+                              llvm::Arena &Strings, DiagnosticsEngine &Diags,
+                              bool &IsHeaderFile) {
   unsigned NumErrorsBefore = Diags.getNumErrors();
 
   FrontendOptions &FrontendOpts = Opts;
 
 #define FRONTEND_OPTION_WITH_MARSHALLING(...)                                  \
-  PARSE_OPTION_WITH_MARSHALLING(Args, Diags, __VA_ARGS__)
+  PARSE_OPTION_WITH_MARSHALLING(Args, Diags, Strings, __VA_ARGS__)
 #include "clang/Options/Options.inc"
 #undef FRONTEND_OPTION_WITH_MARSHALLING
 
@@ -1174,13 +1203,14 @@ static bool ParseFrontendArgs(FrontendOptions &Opts, ArgList &Args,
 }
 
 static bool ParseHeaderSearchArgs(HeaderSearchOptions &Opts, ArgList &Args,
+                                  llvm::Arena &Strings,
                                   DiagnosticsEngine &Diags) {
   unsigned NumErrorsBefore = Diags.getNumErrors();
 
   HeaderSearchOptions *HeaderSearchOpts = &Opts;
 
 #define HEADER_SEARCH_OPTION_WITH_MARSHALLING(...)                             \
-  PARSE_OPTION_WITH_MARSHALLING(Args, Diags, __VA_ARGS__)
+  PARSE_OPTION_WITH_MARSHALLING(Args, Diags, Strings, __VA_ARGS__)
 #include "clang/Options/Options.inc"
 #undef HEADER_SEARCH_OPTION_WITH_MARSHALLING
 
@@ -1339,7 +1369,8 @@ static StringRef GetInputKindName(InputKind IK) {
 }
 
 bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
-                                       InputKind IK, const llvm::Triple &T,
+                                       llvm::Arena &Strings, InputKind IK,
+                                       const llvm::Triple &T,
                                        DiagnosticsEngine &Diags) {
   unsigned NumErrorsBefore = Diags.getNumErrors();
 
@@ -1404,7 +1435,7 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
   LangOptions *LangOpts = &Opts;
 
 #define LANG_OPTION_WITH_MARSHALLING(...)                                      \
-  PARSE_OPTION_WITH_MARSHALLING(Args, Diags, __VA_ARGS__)
+  PARSE_OPTION_WITH_MARSHALLING(Args, Diags, Strings, __VA_ARGS__)
 #include "clang/Options/Options.inc"
 #undef LANG_OPTION_WITH_MARSHALLING
 
@@ -1485,7 +1516,7 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
 
   Opts.NoBuiltin = Args.hasArg(OPT_fno_builtin) || Opts.Freestanding;
   if (!Opts.NoBuiltin)
-    getAllNoBuiltinFuncValues(Args, Opts.NoBuiltinFuncs);
+    getAllNoBuiltinFuncValues(Args, Strings, Opts.NoBuiltinFuncs);
   if (Arg *A = Args.getLastArg(options::OPT_LongDouble_Group)) {
     if (A->getOption().matches(options::OPT_mlong_double_64))
       Opts.LongDoubleSize = 64;
@@ -1681,6 +1712,7 @@ static bool isStrictlyPreprocessorAction(frontend::ActionKind Action) {
 }
 
 static bool ParsePreprocessorArgs(PreprocessorOptions &Opts, ArgList &Args,
+                                  llvm::Arena &Strings,
                                   DiagnosticsEngine &Diags,
                                   frontend::ActionKind Action,
                                   const FrontendOptions &FrontendOpts) {
@@ -1689,21 +1721,18 @@ static bool ParsePreprocessorArgs(PreprocessorOptions &Opts, ArgList &Args,
   PreprocessorOptions *PreprocessorOpts = &Opts;
 
 #define PREPROCESSOR_OPTION_WITH_MARSHALLING(...)                              \
-  PARSE_OPTION_WITH_MARSHALLING(Args, Diags, __VA_ARGS__)
+  PARSE_OPTION_WITH_MARSHALLING(Args, Diags, Strings, __VA_ARGS__)
 #include "clang/Options/Options.inc"
 #undef PREPROCESSOR_OPTION_WITH_MARSHALLING
 
   // Add macros from the command line.
-  for (const auto *A : Args.filtered(OPT_D, OPT_U)) {
-    if (A->getOption().matches(OPT_D))
-      Opts.addMacroDef(A->getValue());
-    else
-      Opts.addMacroUndef(A->getValue());
-  }
+  for (const auto *A : Args.filtered(OPT_D, OPT_U))
+    Opts.Macros.push_back(
+        {Strings.copy(A->getValue()), !A->getOption().matches(OPT_D)});
 
   // Add the ordered list of -includes.
   for (const auto *A : Args.filtered(OPT_include))
-    Opts.Includes.emplace_back(A->getValue());
+    Opts.Includes.push_back(Strings.copy(A->getValue()));
 
   if (const Arg *A = Args.getLastArg(OPT_source_date_epoch)) {
     StringRef Epoch = A->getValue();
@@ -1722,8 +1751,7 @@ static bool ParsePreprocessorArgs(PreprocessorOptions &Opts, ArgList &Args,
   }
 
   for (const auto *A : Args.filtered(OPT_embed_dir_EQ)) {
-    StringRef Val = A->getValue();
-    Opts.EmbedEntries.push_back(std::string(Val));
+    Opts.EmbedEntries.push_back(Strings.copy(A->getValue()));
   }
 
   // Always avoid lexing editor placeholders when we're just running the
@@ -1740,14 +1768,15 @@ static bool ParsePreprocessorArgs(PreprocessorOptions &Opts, ArgList &Args,
 }
 
 static bool ParsePreprocessorOutputArgs(PreprocessorOutputOptions &Opts,
-                                        ArgList &Args, DiagnosticsEngine &Diags,
+                                        ArgList &Args, llvm::Arena &Strings,
+                                        DiagnosticsEngine &Diags,
                                         frontend::ActionKind Action) {
   unsigned NumErrorsBefore = Diags.getNumErrors();
 
   PreprocessorOutputOptions &PreprocessorOutputOpts = Opts;
 
 #define PREPROCESSOR_OUTPUT_OPTION_WITH_MARSHALLING(...)                       \
-  PARSE_OPTION_WITH_MARSHALLING(Args, Diags, __VA_ARGS__)
+  PARSE_OPTION_WITH_MARSHALLING(Args, Diags, Strings, __VA_ARGS__)
 #include "clang/Options/Options.inc"
 #undef PREPROCESSOR_OUTPUT_OPTION_WITH_MARSHALLING
 
@@ -1759,13 +1788,13 @@ static bool ParsePreprocessorOutputArgs(PreprocessorOutputOptions &Opts,
 }
 
 static bool ParseTargetArgs(TargetOptions &Opts, ArgList &Args,
-                            DiagnosticsEngine &Diags) {
+                            llvm::Arena &Strings, DiagnosticsEngine &Diags) {
   unsigned NumErrorsBefore = Diags.getNumErrors();
 
   TargetOptions *TargetOpts = &Opts;
 
 #define TARGET_OPTION_WITH_MARSHALLING(...)                                    \
-  PARSE_OPTION_WITH_MARSHALLING(Args, Diags, __VA_ARGS__)
+  PARSE_OPTION_WITH_MARSHALLING(Args, Diags, Strings, __VA_ARGS__)
 #include "clang/Options/Options.inc"
 #undef TARGET_OPTION_WITH_MARSHALLING
 
@@ -1820,17 +1849,19 @@ bool CompilerInvocation::CreateFromArgs(CompilerInvocation &Res,
           << ArgString << Nearest;
   }
 
-  ParseFileSystemArgs(Res.getFileSystemOpts(), Args, Diags);
-  ParseDiagnosticArgs(Res.getDiagnosticOpts(), Args, &Diags);
-  ParseFrontendArgs(Res.getFrontendOpts(), Args, Diags, LangOpts.IsHeaderFile);
+  llvm::Arena &Strings = Res.getStrings();
+  ParseFileSystemArgs(Res.getFileSystemOpts(), Args, Strings, Diags);
+  ParseDiagnosticArgs(Res.getDiagnosticOpts(), Args, Strings, &Diags);
+  ParseFrontendArgs(Res.getFrontendOpts(), Args, Strings, Diags,
+                    LangOpts.IsHeaderFile);
   // FIXME: We shouldn't have to pass the DashX option around here
   InputKind DashX = Res.getFrontendOpts().DashX;
-  ParseTargetArgs(Res.getTargetOpts(), Args, Diags);
+  ParseTargetArgs(Res.getTargetOpts(), Args, Strings, Diags);
   llvm::Triple T(Res.getTargetOpts().Triple);
-  ParseHeaderSearchArgs(Res.getHeaderSearchOpts(), Args, Diags);
+  ParseHeaderSearchArgs(Res.getHeaderSearchOpts(), Args, Strings, Diags);
   ParsePointerAuthArgs(LangOpts, Args, Diags);
 
-  ParseLangArgs(LangOpts, Args, DashX, T, Diags);
+  ParseLangArgs(LangOpts, Args, Strings, DashX, T, Diags);
 
   for (auto Warning : Res.getDiagnosticOpts().Warnings) {
     if (Warning == "misexpect" &&
@@ -1839,16 +1870,18 @@ bool CompilerInvocation::CreateFromArgs(CompilerInvocation &Res,
     }
   }
 
-  ParseCodeGenArgs(Res.getCodeGenOpts(), Args, DashX, Diags, T,
+  ParseCodeGenArgs(Res.getCodeGenOpts(), Args, Strings, DashX, Diags, T,
                    Res.getFrontendOpts().OutputFile, LangOpts);
 
-  ParsePreprocessorArgs(Res.getPreprocessorOpts(), Args, Diags,
+  ParsePreprocessorArgs(Res.getPreprocessorOpts(), Args, Strings, Diags,
                         Res.getFrontendOpts().ProgramAction,
                         Res.getFrontendOpts());
-  ParsePreprocessorOutputArgs(Res.getPreprocessorOutputOpts(), Args, Diags,
+  ParsePreprocessorOutputArgs(Res.getPreprocessorOutputOpts(), Args, Strings,
+                              Diags,
                               Res.getFrontendOpts().ProgramAction);
 
-  ParseDependencyOutputArgs(Res.getDependencyOutputOpts(), Args, Diags);
+  ParseDependencyOutputArgs(Res.getDependencyOutputOpts(), Args, Strings,
+                            Diags);
   if (!Res.getDependencyOutputOpts().OutputFile.empty() &&
       Res.getDependencyOutputOpts().Targets.empty())
     Diags.Report(diag::err_fe_dependency_file_requires_MT);
@@ -1856,7 +1889,8 @@ bool CompilerInvocation::CreateFromArgs(CompilerInvocation &Res,
   // Store the command-line for using in the CodeView backend.
   if (Res.getCodeGenOpts().CodeViewCommandLine) {
     Res.getCodeGenOpts().Argv0 = Argv0;
-    append_range(Res.getCodeGenOpts().CommandLineArgs, CommandLineArgs);
+    for (const char *Arg : CommandLineArgs)
+      Res.getCodeGenOpts().CommandLineArgs.push_back(Strings.copy(Arg));
   }
 
   // In a compile worker: the options but the input's, output's and

@@ -58,14 +58,17 @@ enum class DisableValidationForModuleKind {
 /// used in preprocessor initialization to InitializePreprocessor().
 class PreprocessorOptions {
 public:
+  // The strings below are views into the owner's string arena (an
+  // invocation's, for one job).
+
   /// A -D or -U option.
   struct MacroOpt {
-    std::string Name;
+    StringRef Name;
     bool IsUndef;
   };
   SmallVector<MacroOpt, 0> Macros;
-  std::vector<std::string> Includes;
-  std::vector<std::string> MacroIncludes;
+  SmallVector<StringRef, 0> Includes;
+  SmallVector<StringRef, 0> MacroIncludes;
 
   /// Perform extra checks when loading PCM files for mutable file systems.
   bool ModulesCheckRelocated = true;
@@ -106,7 +109,7 @@ public:
   bool LexEditorPlaceholders = true;
 
   /// User specified embed entries.
-  std::vector<std::string> EmbedEntries;
+  SmallVector<StringRef, 0> EmbedEntries;
 
   /// The UNIX timestamp specified by SOURCE_DATE_EPOCH, or NoSourceDateEpoch.
   static constexpr uint64_t NoSourceDateEpoch = ~uint64_t(0);
@@ -122,13 +125,6 @@ public:
 
 public:
   PreprocessorOptions() = default;
-
-  void addMacroDef(StringRef Name) {
-    Macros.push_back({std::string(Name), false});
-  }
-  void addMacroUndef(StringRef Name) {
-    Macros.push_back({std::string(Name), true});
-  }
 };
 
 } // namespace clang

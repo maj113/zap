@@ -34,7 +34,7 @@ enum class DependencyOutputFormat { Make, NMake };
 /// \param InputFileIndex Index in \p Files of the main input, skipped for
 ///   phony target emission.
 void printMakeDependencyFile(
-    llvm::raw_ostream &OS, llvm::ArrayRef<std::string> Targets,
+    llvm::raw_ostream &OS, llvm::ArrayRef<StringRef> Targets,
     llvm::ArrayRef<StringRef> Files,
     DependencyOutputFormat Format = DependencyOutputFormat::Make,
     bool PhonyTargets = false, unsigned InputFileIndex = 0);

@@ -45,7 +45,7 @@ private:
                                          StringRef Query) const;
 
 public:
-  ProfileList(ArrayRef<std::string> Paths, SourceManager &SM);
+  ProfileList(ArrayRef<StringRef> Paths, SourceManager &SM);
   ~ProfileList();
 
   bool isEmpty() const { return Empty; }

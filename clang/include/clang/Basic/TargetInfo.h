@@ -1217,7 +1217,7 @@ public:
   /// \return False on error (invalid features).
   virtual bool initFeatureMap(llvm::StringMap<bool> &Features,
                               DiagnosticsEngine &Diags, StringRef CPU,
-                              const std::vector<std::string> &FeatureVec) const;
+                              ArrayRef<StringRef> FeatureVec) const;
 
   /// Get the ABI currently in use.
   virtual StringRef getABI() const { return StringRef(); }

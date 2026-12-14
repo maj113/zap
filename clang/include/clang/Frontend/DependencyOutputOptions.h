@@ -11,8 +11,9 @@
 
 #include "clang/Basic/HeaderInclude.h"
 #include "clang/Basic/MakeSupport.h"
+#include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/StringRef.h"
 #include <string>
-#include <vector>
 
 namespace clang {
 
@@ -61,12 +62,13 @@ public:
   std::string HeaderIncludeOutputFile;
 
   /// A list of names to use as the targets in the dependency file; this list
-  /// must contain at least one entry.
-  std::vector<std::string> Targets;
+  /// must contain at least one entry. Views into the invocation's string
+  /// arena, as are the extra dependencies' names.
+  SmallVector<StringRef, 0> Targets;
 
   /// An extra dependency to be used for every target.
   struct ExtraDep {
-    std::string Name;
+    StringRef Name;
     ExtraDepKind Kind;
   };
   SmallVector<ExtraDep, 0> ExtraDeps;
