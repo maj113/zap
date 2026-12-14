@@ -16,9 +16,6 @@
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Unicode.h"
-#include <algorithm>
-#include <iterator>
-#include <vector>
 
 namespace llvm {
 namespace sys {
@@ -26,10 +23,26 @@ namespace unicode {
 
 extern const char *const UnicodeNameToCodepointDict;
 extern const uint8_t *const UnicodeNameToCodepointIndex;
-extern const std::size_t UnicodeNameToCodepointIndexSize;
-extern const std::size_t UnicodeNameToCodepointLargestNameSize;
+extern const size_t UnicodeNameToCodepointIndexSize;
+extern const size_t UnicodeNameToCodepointLargestNameSize;
 
 using BufferType = SmallString<64>;
+
+// No code point: the internal lookups' "not found".
+constexpr char32_t NoCodepoint = 0xFFFFFFFF;
+
+static void reverseInPlace(BufferType &Buffer) {
+  for (size_t I = 0, J = Buffer.size(); I + 1 < J; ++I, --J) {
+    char C = Buffer[I];
+    Buffer[I] = Buffer[J - 1];
+    Buffer[J - 1] = C;
+  }
+}
+
+static void appendReversed(BufferType &Buffer, StringRef Name) {
+  for (size_t I = Name.size(); I--;)
+    Buffer.push_back(Name[I]);
+}
 
 struct Node {
   bool IsRoot = false;
@@ -45,18 +58,17 @@ struct Node {
   }
   constexpr bool hasChildren() const { return ChildrenOffset != 0 || IsRoot; }
 
+  // The names of this node's ancestors and its own, in order.
   std::string fullName() const {
-    std::string S;
-    // Reserve enough space for most unicode code points.
-    // The chosen value represent the 99th percentile of name size as of
-    // Unicode 15.0.
-    S.reserve(46);
-    const Node *N = this;
-    while (N) {
-      std::reverse_copy(N->Name.begin(), N->Name.end(), std::back_inserter(S));
-      N = N->Parent;
+    size_t Len = 0;
+    for (const Node *N = this; N; N = N->Parent)
+      Len += N->Name.size();
+    std::string S(Len, '\0');
+    for (const Node *N = this; N; N = N->Parent) {
+      Len -= N->Name.size();
+      for (size_t I = 0; I != N->Name.size(); ++I)
+        S[Len + I] = N->Name[I];
     }
-    std::reverse(S.begin(), S.end());
     return S;
   }
 };
@@ -82,7 +94,7 @@ static Node readNode(uint32_t Offset, const Node *Parent = nullptr) {
 
   bool LongName = NameInfo & 0x40;
   bool HasValue = NameInfo & 0x80;
-  std::size_t Size = NameInfo & ~0xC0;
+  size_t Size = NameInfo & ~0xC0;
   if (LongName) {
     uint32_t NameOffset = (UnicodeNameToCodepointIndex[Offset++] << 8);
     NameOffset |= UnicodeNameToCodepointIndex[Offset++];
@@ -121,7 +133,7 @@ static Node readNode(uint32_t Offset, const Node *Parent = nullptr) {
 }
 
 static bool startsWith(StringRef Name, StringRef Needle, bool Strict,
-                       std::size_t &Consummed, char &PreviousCharInName,
+                       size_t &Consummed, char &PreviousCharInName,
                        bool IsPrefix = false) {
 
   Consummed = 0;
@@ -142,7 +154,7 @@ static bool startsWith(StringRef Name, StringRef Needle, bool Strict,
   auto IgnoreSpaces = [](auto It, auto End, char &PreviousChar,
                          bool IsPrefix = false) {
     while (It != End) {
-      const auto Next = std::next(It);
+      const auto Next = It + 1;
       // Ignore spaces, underscore, medial hyphens
       // The generator ensures a needle never ends (or starts) by a medial
       // hyphen https://unicode.org/reports/tr44/#UAX44-LM2.
@@ -171,52 +183,49 @@ static bool startsWith(StringRef Name, StringRef Needle, bool Strict,
     NeedlePos++;
     NamePos++;
   }
-  Consummed = std::distance(Name.begin(), NamePos);
+  Consummed = NamePos - Name.begin();
   if (NeedlePos != Needle.end()) {
     PreviousCharInName = PreviousCharInNameOrigin;
   }
   return NeedlePos == Needle.end();
 }
 
-static std::tuple<Node, bool, uint32_t>
-compareNode(uint32_t Offset, StringRef Name, bool Strict,
-            char PreviousCharInName, BufferType &Buffer,
-            const Node *Parent = nullptr) {
+// The node at Offset, and the code point of the name it begins if it matches
+// Name (NoCodepoint if not).
+struct NodeMatch {
+  Node N;
+  bool Matches;
+  uint32_t Value;
+};
+
+static NodeMatch compareNode(uint32_t Offset, StringRef Name, bool Strict,
+                             char PreviousCharInName, BufferType &Buffer,
+                             const Node *Parent = nullptr) {
   Node N = readNode(Offset, Parent);
-  std::size_t Consummed = 0;
+  size_t Consummed = 0;
   bool DoesStartWith = N.IsRoot || startsWith(Name, N.Name, Strict, Consummed,
                                               PreviousCharInName);
   if (!DoesStartWith)
-    return std::make_tuple(N, false, 0);
+    return {N, false, 0};
 
   if (Name.size() - Consummed == 0 && N.Value != 0xFFFFFFFF)
-    return std::make_tuple(N, true, N.Value);
+    return {N, true, N.Value};
 
   if (N.hasChildren()) {
     uint32_t ChildOffset = N.ChildrenOffset;
     for (;;) {
-      Node C;
-      bool Matches;
-      uint32_t Value;
-      std::tie(C, Matches, Value) =
-          compareNode(ChildOffset, Name.substr(Consummed), Strict,
-                      PreviousCharInName, Buffer, &N);
-      if (Matches) {
-        std::reverse_copy(C.Name.begin(), C.Name.end(),
-                          std::back_inserter(Buffer));
-        return std::make_tuple(N, true, Value);
+      NodeMatch C = compareNode(ChildOffset, Name.substr(Consummed), Strict,
+                                PreviousCharInName, Buffer, &N);
+      if (C.Matches) {
+        appendReversed(Buffer, C.N.Name);
+        return {N, true, C.Value};
       }
-      ChildOffset += C.Size;
-      if (!C.HasSibling)
+      ChildOffset += C.N.Size;
+      if (!C.N.HasSibling)
         break;
     }
   }
-  return std::make_tuple(N, false, 0);
-}
-
-static std::tuple<Node, bool, uint32_t>
-compareNode(uint32_t Offset, StringRef Name, bool Strict, BufferType &Buffer) {
-  return compareNode(Offset, Name, Strict, 0, Buffer);
+  return {N, false, 0};
 }
 
 // clang-format off
@@ -259,17 +268,17 @@ constexpr uint32_t LCount = 19;
 constexpr uint32_t VCount = 21;
 constexpr uint32_t TCount = 28;
 
-static std::size_t findSyllable(StringRef Name, bool Strict,
-                                char &PreviousInName, int &Pos, int Column) {
+static size_t findSyllable(StringRef Name, bool Strict, char &PreviousInName,
+                           int &Pos, int Column) {
   assert(Column == 0 || Column == 1 || Column == 2);
-  static std::size_t CountPerColumn[] = {LCount, VCount, TCount};
+  static constexpr size_t CountPerColumn[] = {LCount, VCount, TCount};
   int Len = -1;
   int Prev = PreviousInName;
-  for (std::size_t I = 0; I < CountPerColumn[Column]; I++) {
+  for (size_t I = 0; I < CountPerColumn[Column]; I++) {
     StringRef Syllable(HangulSyllables[I][Column]);
     if (int(Syllable.size()) <= Len)
       continue;
-    std::size_t Consummed = 0;
+    size_t Consummed = 0;
     char PreviousInNameCopy = PreviousInName;
     bool DoesStartWith =
         startsWith(Name, Syllable, Strict, Consummed, PreviousInNameCopy);
@@ -285,16 +294,16 @@ static std::size_t findSyllable(StringRef Name, bool Strict,
   return size_t(Len);
 }
 
-static std::optional<char32_t>
-nameToHangulCodePoint(StringRef Name, bool Strict, BufferType &Buffer) {
+static char32_t nameToHangulCodePoint(StringRef Name, bool Strict,
+                                      BufferType &Buffer) {
   Buffer.clear();
   // Hangul Syllable Decomposition
-  std::size_t Consummed = 0;
+  size_t Consummed = 0;
   char NameStart = 0;
   bool DoesStartWith =
       startsWith(Name, "HANGUL SYLLABLE ", Strict, Consummed, NameStart);
   if (!DoesStartWith)
-    return std::nullopt;
+    return NoCodepoint;
   Name = Name.substr(Consummed);
   int L = -1, V = -1, T = -1;
   Name = Name.substr(findSyllable(Name, Strict, NameStart, L, 0));
@@ -310,11 +319,10 @@ nameToHangulCodePoint(StringRef Name, bool Strict, BufferType &Buffer) {
       if (T != -1)
         Buffer.append(HangulSyllables[T][2]);
     }
-    return SBase + (std::uint32_t(L) * VCount + std::uint32_t(V)) * TCount +
-           std::uint32_t(T);
+    return SBase + (uint32_t(L) * VCount + uint32_t(V)) * TCount + uint32_t(T);
   }
   // Otherwise, it's an illegal syllable name.
-  return std::nullopt;
+  return NoCodepoint;
 }
 
 struct GeneratedNamesData {
@@ -349,11 +357,11 @@ static const GeneratedNamesData GeneratedNamesDataTable[] = {
     {"CJK COMPATIBILITY IDEOGRAPH-", 0x2F800, 0x2FA1D},
 };
 
-static std::optional<char32_t>
-nameToGeneratedCodePoint(StringRef Name, bool Strict, BufferType &Buffer) {
+static char32_t nameToGeneratedCodePoint(StringRef Name, bool Strict,
+                                         BufferType &Buffer) {
   for (auto &&Item : GeneratedNamesDataTable) {
     Buffer.clear();
-    std::size_t Consummed = 0;
+    size_t Consummed = 0;
     char NameStart = 0;
     bool DoesStartWith = startsWith(Name, Item.Prefix, Strict, Consummed,
                                     NameStart, /*IsPrefix=*/true);
@@ -364,7 +372,7 @@ nameToGeneratedCodePoint(StringRef Name, bool Strict, BufferType &Buffer) {
     // Be consistent about mandating upper casing.
     if (Strict &&
         llvm::any_of(Number, [](char C) { return C >= 'a' && C <= 'f'; }))
-      return {};
+      return NoCodepoint;
     if (getAsUnsignedInteger(Number, 16, V) || V < Item.Start || V > Item.End)
       continue;
     if (!Strict) {
@@ -373,27 +381,25 @@ nameToGeneratedCodePoint(StringRef Name, bool Strict, BufferType &Buffer) {
     }
     return V;
   }
-  return std::nullopt;
+  return NoCodepoint;
 }
 
-static std::optional<char32_t> nameToCodepoint(StringRef Name, bool Strict,
-                                               BufferType &Buffer) {
+static char32_t nameToCodepoint(StringRef Name, bool Strict,
+                                BufferType &Buffer) {
   if (Name.empty())
-    return std::nullopt;
+    return NoCodepoint;
 
-  std::optional<char32_t> Res = nameToHangulCodePoint(Name, Strict, Buffer);
-  if (!Res)
+  char32_t Res = nameToHangulCodePoint(Name, Strict, Buffer);
+  if (Res == NoCodepoint)
     Res = nameToGeneratedCodePoint(Name, Strict, Buffer);
-  if (Res)
-    return *Res;
+  if (Res != NoCodepoint)
+    return Res;
 
   Buffer.clear();
-  Node Node;
-  bool Matches;
-  uint32_t Value;
-  std::tie(Node, Matches, Value) = compareNode(0, Name, Strict, Buffer);
-  if (Matches) {
-    std::reverse(Buffer.begin(), Buffer.end());
+  NodeMatch M = compareNode(0, Name, Strict, 0, Buffer);
+  uint32_t Value = M.Value;
+  if (M.Matches) {
+    reverseInPlace(Buffer);
     // UAX44-LM2. Ignore case, whitespace, underscore ('_'), and all medial
     // hyphens except the hyphen in U+1180 HANGUL JUNGSEONG O-E.
     if (!Strict && Value == 0x116c && Name.contains_insensitive("O-E")) {
@@ -402,34 +408,35 @@ static std::optional<char32_t> nameToCodepoint(StringRef Name, bool Strict,
     }
     return Value;
   }
-  return std::nullopt;
+  return NoCodepoint;
 }
 
 std::optional<char32_t> nameToCodepointStrict(StringRef Name) {
-
   BufferType Buffer;
-  auto Opt = nameToCodepoint(Name, true, Buffer);
-  return Opt;
+  char32_t C = nameToCodepoint(Name, true, Buffer);
+  if (C == NoCodepoint)
+    return std::nullopt;
+  return C;
 }
 
 std::optional<LooseMatchingResult>
 nameToCodepointLooseMatching(StringRef Name) {
   BufferType Buffer;
-  auto Opt = nameToCodepoint(Name, false, Buffer);
-  if (!Opt)
+  char32_t C = nameToCodepoint(Name, false, Buffer);
+  if (C == NoCodepoint)
     return std::nullopt;
-  return LooseMatchingResult{*Opt, Buffer};
+  return LooseMatchingResult{C, Buffer};
 }
 
 // Find the unicode character whose editing distance to Pattern
 // is shortest, using the Wagner–Fischer algorithm.
 llvm::SmallVector<MatchForCodepointName>
-nearestMatchesForCodepointName(StringRef Pattern, std::size_t MaxMatchesCount) {
+nearestMatchesForCodepointName(StringRef Pattern, size_t MaxMatchesCount) {
   // We maintain a fixed size vector of matches,
   // sorted by distance
   // The worst match (with the biggest distance) are discarded when new elements
   // are added.
-  std::size_t LargestEditDistance = 0;
+  size_t LargestEditDistance = 0;
   llvm::SmallVector<MatchForCodepointName> Matches;
   Matches.reserve(MaxMatchesCount + 1);
 
@@ -443,7 +450,7 @@ nearestMatchesForCodepointName(StringRef Pattern, std::size_t MaxMatchesCount) {
     // To avoid allocations, the creation of the name is delayed
     // as much as possible.
     std::string Name;
-    auto GetName = [&] {
+    auto GetName = [&]() -> const std::string & {
       if (Name.empty())
         Name = Node.fullName();
       return Name;
@@ -451,7 +458,7 @@ nearestMatchesForCodepointName(StringRef Pattern, std::size_t MaxMatchesCount) {
 
     auto It = llvm::lower_bound(
         Matches, Distance,
-        [&](const MatchForCodepointName &a, std::size_t Distance) {
+        [&](const MatchForCodepointName &a, size_t Distance) {
           if (Distance == a.Distance)
             return a.Name < GetName();
           return a.Distance < Distance;
@@ -468,58 +475,49 @@ nearestMatchesForCodepointName(StringRef Pattern, std::size_t MaxMatchesCount) {
 
   // We ignore case, space, hyphens, etc,
   // in both the search pattern and the prospective names.
-  auto Normalize = [](StringRef Name) {
-    std::string Out;
-    Out.reserve(Name.size());
-    for (char C : Name) {
-      if (isAlnum(C))
-        Out.push_back(toUpper(C));
-    }
-    return Out;
-  };
-  std::string NormalizedName = Normalize(Pattern);
+  SmallString<64> NormalizedName;
+  for (char C : Pattern)
+    if (isAlnum(C))
+      NormalizedName.push_back(toUpper(C));
 
   // Allocate a matrix big enough for longest names.
-  const std::size_t Columns =
-      std::min(NormalizedName.size(), UnicodeNameToCodepointLargestNameSize) +
+  const size_t Columns =
+      llvm::detail::minOf(NormalizedName.size(),
+                          UnicodeNameToCodepointLargestNameSize) +
       1;
 
-  [[maybe_unused]] static std::size_t Rows =
-      UnicodeNameToCodepointLargestNameSize + 1;
-
-  std::vector<char> Distances(
+  SmallVector<char, 0> Distances(
       Columns * (UnicodeNameToCodepointLargestNameSize + 1), 0);
 
-  auto Get = [&Distances, Columns](size_t Column, std::size_t Row) -> char & {
+  auto Get = [&Distances, Columns](size_t Column, size_t Row) -> char & {
     assert(Column < Columns);
-    assert(Row < Rows);
+    assert(Row < UnicodeNameToCodepointLargestNameSize + 1);
     return Distances[Row * Columns + Column];
   };
 
-  for (std::size_t I = 0; I < Columns; I++)
+  for (size_t I = 0; I < Columns; I++)
     Get(I, 0) = I;
 
   // Visit the childrens,
   // Filling (and overriding) the matrix for the name fragment of each node
   // iteratively. CompleteName is used to collect the actual name of potential
   // match, respecting case and spacing.
-  auto VisitNode = [&](const Node &N, std::size_t Row,
-                       auto &VisitNode) -> void {
-    std::size_t J = 0;
+  auto VisitNode = [&](const Node &N, size_t Row, auto &VisitNode) -> void {
+    size_t J = 0;
     for (; J < N.Name.size(); J++) {
       if (!isAlnum(N.Name[J]))
         continue;
 
       Get(0, Row) = Row;
 
-      for (std::size_t I = 1; I < Columns; I++) {
+      for (size_t I = 1; I < Columns; I++) {
         const int Delete = Get(I - 1, Row) + 1;
         const int Insert = Get(I, Row - 1) + 1;
 
         const int Replace =
             Get(I - 1, Row - 1) + (NormalizedName[I - 1] != N.Name[J] ? 1 : 0);
 
-        Get(I, Row) = std::min({Insert, Delete, Replace});
+        Get(I, Row) = llvm::detail::minOf({Insert, Delete, Replace});
       }
 
       Row++;
