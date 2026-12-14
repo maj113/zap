@@ -641,6 +641,15 @@ bool Writer::verifyRanges(const std::vector<Chunk *> chunks) {
 void Writer::finalizeAddresses() {
   assignAddresses();
   if (ctx.config.branchRelax && ctx.config.machine == AMD64) {
+    // relaxX64Jumps finds a jump target's output section by the chunk's
+    // section index; assignOutputSectionIndices renumbers them once empty
+    // sections are gone.
+    uint16_t idx = 0;
+    for (OutputSection *sec : ctx.outputSections) {
+      ++idx;
+      for (Chunk *c : sec->chunks)
+        c->setOutputSectionIdx(idx);
+    }
     while (relaxX64Jumps())
       assignAddresses();
     return;
@@ -1864,18 +1873,23 @@ void Writer::prepareX64BranchRelaxation() {
 // range, so repeated address assignment converges monotonically.
 bool Writer::relaxX64Jumps() {
   bool changed = false;
+  uint16_t secIdx = 0;
   for (OutputSection *sec : ctx.outputSections) {
+    ++secIdx;
     for (Chunk *chunk : sec->chunks) {
       if (!isRelaxableTextChunk(chunk))
         continue;
       auto *source = cast<SectionChunk>(chunk);
-      uint32_t relocCount = source->getRelocs().size();
-      for (uint32_t relocIndex = 0; relocIndex != relocCount; ++relocIndex) {
-        if (hasJumpRelaxation(source, relocIndex))
+      ArrayRef<coff_relocation> relocs = source->getRelocs();
+      size_t size = source->getContents().size();
+      for (uint32_t relocIndex = 0; relocIndex != relocs.size();
+           ++relocIndex) {
+        // Only a jump that ends the chunk: its rel32 is the last four bytes.
+        if (relocs[relocIndex].VirtualAddress + 4 != size ||
+            hasJumpRelaxation(source, relocIndex))
           continue;
         std::optional<X64Jump> jump = getX64Jump(source, relocIndex);
-        if (!jump || jump->offset + 5 != source->getContents().size() ||
-            !llvm::is_contained(sec->chunks, jump->target))
+        if (!jump || jump->target->getOutputSectionIdx() != secIdx)
           continue;
 
         uint64_t next =
