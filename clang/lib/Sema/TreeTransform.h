@@ -35,6 +35,7 @@
 #include "clang/Sema/SemaPseudoObject.h"
 #include "clang/Sema/Template.h"
 #include "llvm/ADT/ArrayRef.h"
+#include "llvm/Support/DeferredObject.h"
 #include "llvm/Support/ErrorHandling.h"
 #include <algorithm>
 #include <optional>
@@ -3790,7 +3791,7 @@ bool TreeTransform<Derived>::TransformTemplateArguments(
 
       // The transform has determined that we should perform an elementwise
       // expansion of the pattern. Do so.
-      std::optional<ForgetSubstitutionRAII> ForgetSubst;
+      llvm::DeferredObject<ForgetSubstitutionRAII> ForgetSubst;
       if (Info.ExpandUnderForgetSubstitions)
         ForgetSubst.emplace(getDerived());
       for (unsigned I = 0; I != *Info.NumExpansions; ++I) {

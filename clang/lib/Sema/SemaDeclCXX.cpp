@@ -49,6 +49,7 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Support/ConvertUTF.h"
+#include "llvm/Support/DeferredObject.h"
 #include "llvm/Support/SaveAndRestore.h"
 #include <map>
 #include <optional>
@@ -15703,9 +15704,9 @@ void Sema::DefineImplicitCopyAssignment(SourceLocation CurrentLocation,
   RefBuilder OtherRef(Other, OtherRefType);
 
   // Builds the function object parameter.
-  std::optional<ThisBuilder> This;
-  std::optional<DerefBuilder> DerefThis;
-  std::optional<RefBuilder> ExplicitObject;
+  llvm::DeferredObject<ThisBuilder> This;
+  llvm::DeferredObject<DerefBuilder> DerefThis;
+  llvm::DeferredObject<RefBuilder> ExplicitObject;
   bool IsArrow = false;
   QualType ObjectType;
   if (CopyAssignOperator->isExplicitObjectMemberFunction()) {
@@ -16095,9 +16096,9 @@ void Sema::DefineImplicitMoveAssignment(SourceLocation CurrentLocation,
   MoveCastBuilder MoveOther(OtherRef);
 
   // Builds the function object parameter.
-  std::optional<ThisBuilder> This;
-  std::optional<DerefBuilder> DerefThis;
-  std::optional<RefBuilder> ExplicitObject;
+  llvm::DeferredObject<ThisBuilder> This;
+  llvm::DeferredObject<DerefBuilder> DerefThis;
+  llvm::DeferredObject<RefBuilder> ExplicitObject;
   QualType ObjectType;
   bool IsArrow = false;
   if (MoveAssignOperator->isExplicitObjectMemberFunction()) {

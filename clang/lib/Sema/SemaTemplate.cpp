@@ -44,6 +44,7 @@
 #include "llvm/ADT/SmallBitVector.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Support/Casting.h"
+#include "llvm/Support/DeferredObject.h"
 #include "llvm/Support/SaveAndRestore.h"
 
 #include <optional>
@@ -3743,7 +3744,7 @@ QualType Sema::CheckTemplateIdType(ElaboratedTypeKeyword Keyword,
     if (Inst.isInvalid())
       return QualType();
 
-    std::optional<ContextRAII> SavedContext;
+    llvm::DeferredObject<ContextRAII> SavedContext;
     if (!AliasTemplate->getDeclContext()->isFileContext())
       SavedContext.emplace(*this, AliasTemplate->getDeclContext());
 
