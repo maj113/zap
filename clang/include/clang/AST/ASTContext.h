@@ -964,12 +964,13 @@ public:
 
   /// Attempts to merge two types that may be OverflowBehaviorTypes.
   ///
-  /// \returns A QualType if the types were handled, std::nullopt otherwise.
-  /// A null QualType indicates an incompatible merge.
-  std::optional<QualType>
-  tryMergeOverflowBehaviorTypes(QualType LHS, QualType RHS, bool OfBlockPointer,
-                                bool Unqualified, bool BlockReturnType,
-                                bool IsConditionalOperator);
+  /// \returns true and sets \p Merged if the types were handled. A null
+  /// \p Merged indicates an incompatible merge.
+  bool tryMergeOverflowBehaviorTypes(QualType LHS, QualType RHS,
+                                     bool OfBlockPointer, bool Unqualified,
+                                     bool BlockReturnType,
+                                     bool IsConditionalOperator,
+                                     QualType &Merged);
 
   /// Return parsed documentation comment attached to a given declaration.
   /// Returns nullptr if no comment is attached. Does not look at any

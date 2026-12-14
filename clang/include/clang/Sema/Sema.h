@@ -2434,11 +2434,11 @@ public:
     SignedIntOrFloatTy,
   };
 
-  /// \param FPOnly restricts the arguments to floating-point types.
-  std::optional<QualType>
-  BuiltinVectorMath(CallExpr *TheCall,
-                    EltwiseBuiltinArgTyRestriction ArgTyRestr =
-                        EltwiseBuiltinArgTyRestriction::None);
+  /// Checks a two-argument vector math builtin; on success sets \p ResultTy
+  /// and returns false.
+  bool BuiltinVectorMath(CallExpr *TheCall, QualType &ResultTy,
+                         EltwiseBuiltinArgTyRestriction ArgTyRestr =
+                             EltwiseBuiltinArgTyRestriction::None);
 
   void checkLifetimeCaptureBy(FunctionDecl *FDecl, bool IsMemberFunction,
                               const Expr *ThisArg, ArrayRef<const Expr *> Args);
@@ -14917,8 +14917,9 @@ public:
 
   ExprResult BuildCXXExpansionSelectExpr(InitListExpr *Range, Expr *Idx);
 
-  std::optional<uint64_t>
-  ComputeExpansionSize(CXXExpansionStmtPattern *Expansion);
+  /// Computes the number of expansions; returns false if it cannot.
+  bool ComputeExpansionSize(CXXExpansionStmtPattern *Expansion,
+                            uint64_t &Size);
   ///@}
 };
 

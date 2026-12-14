@@ -16445,11 +16445,11 @@ bool Sema::PrepareBuiltinElementwiseMathOneArgCall(
 
 bool Sema::BuiltinElementwiseMath(CallExpr *TheCall,
                                   EltwiseBuiltinArgTyRestriction ArgTyRestr) {
-  if (auto Res = BuiltinVectorMath(TheCall, ArgTyRestr); Res.has_value()) {
-    TheCall->setType(*Res);
-    return false;
-  }
-  return true;
+  QualType Res;
+  if (BuiltinVectorMath(TheCall, Res, ArgTyRestr))
+    return true;
+  TheCall->setType(Res);
+  return false;
 }
 
 static bool checkBuiltinVectorMathMixedEnums(Sema &S, Expr *LHS, Expr *RHS,
@@ -16513,22 +16513,21 @@ static bool checkBuiltinVectorMathArgTypes(Sema &SemaRef,
   return false;
 }
 
-std::optional<QualType>
-Sema::BuiltinVectorMath(CallExpr *TheCall,
-                        EltwiseBuiltinArgTyRestriction ArgTyRestr) {
+bool Sema::BuiltinVectorMath(CallExpr *TheCall, QualType &ResultTy,
+                             EltwiseBuiltinArgTyRestriction ArgTyRestr) {
   if (checkArgCount(TheCall, 2))
-    return std::nullopt;
+    return true;
 
   if (checkBuiltinVectorMathMixedEnums(
           *this, TheCall->getArg(0), TheCall->getArg(1), TheCall->getExprLoc()))
-    return std::nullopt;
+    return true;
 
   Expr *Args[2];
   for (int I = 0; I < 2; ++I) {
     ExprResult Converted =
         BuiltinVectorMathConversions(*this, TheCall->getArg(I));
     if (Converted.isInvalid())
-      return std::nullopt;
+      return true;
     Args[I] = Converted.get();
   }
 
@@ -16536,14 +16535,15 @@ Sema::BuiltinVectorMath(CallExpr *TheCall,
   QualType TyA = Args[0]->getType();
 
   if (checkMathBuiltinElementType(*this, LocA, TyA, ArgTyRestr, 1))
-    return std::nullopt;
+    return true;
 
   if (checkBuiltinVectorMathArgTypes(*this, Args))
-    return std::nullopt;
+    return true;
 
   TheCall->setArg(0, Args[0]);
   TheCall->setArg(1, Args[1]);
-  return TyA;
+  ResultTy = TyA;
+  return false;
 }
 
 bool Sema::BuiltinElementwiseTernaryMath(
