@@ -22,6 +22,7 @@
 #include "AArch64InstrInfo.h"
 #include "AArch64Subtarget.h"
 #include "MCTargetDesc/AArch64InstPrinter.h"
+#include "llvm/ADT/SmallString.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstr.h"
@@ -176,10 +177,11 @@ enum FrameHelperType { Prolog, PrologFrame, Epilog, EpilogTail };
 /// Return a frame helper name with the given CSRs and the helper type.
 /// For instance, a prolog helper that saves x19 and x20 is named as
 /// OUTLINED_FUNCTION_PROLOG_x19x20.
-static std::string getFrameHelperName(SmallVectorImpl<unsigned> &Regs,
-                                      FrameHelperType Type, unsigned FpOffset) {
-  std::string Name;
-  raw_string_ostream RegStream(Name);
+static SmallString<64> getFrameHelperName(SmallVectorImpl<unsigned> &Regs,
+                                          FrameHelperType Type,
+                                          unsigned FpOffset) {
+  SmallString<64> Name;
+  raw_svector_ostream RegStream(Name);
   switch (Type) {
   case FrameHelperType::Prolog:
     RegStream << "OUTLINED_FUNCTION_PROLOG_";

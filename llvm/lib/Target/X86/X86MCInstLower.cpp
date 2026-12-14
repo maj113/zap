@@ -826,9 +826,11 @@ static void printShuffleMask(raw_ostream &CS, StringRef Src1Name,
   }
 }
 
-static std::string getShuffleComment(const MachineInstr *MI, unsigned SrcOp1Idx,
-                                     unsigned SrcOp2Idx, ArrayRef<int> Mask) {
-  std::string Comment;
+static SmallString<128> getShuffleComment(const MachineInstr *MI,
+                                          unsigned SrcOp1Idx,
+                                          unsigned SrcOp2Idx,
+                                          ArrayRef<int> Mask) {
+  SmallString<128> Comment;
 
   const MachineOperand &SrcOp1 = MI->getOperand(SrcOp1Idx);
   const MachineOperand &SrcOp2 = MI->getOperand(SrcOp2Idx);
@@ -839,7 +841,7 @@ static std::string getShuffleComment(const MachineInstr *MI, unsigned SrcOp1Idx,
                            ? X86ATTInstPrinter::getRegisterName(SrcOp2.getReg())
                            : "mem";
 
-  raw_string_ostream CS(Comment);
+  raw_svector_ostream CS(Comment);
   printDstRegisterName(CS, MI, SrcOp1Idx);
   CS << " = ";
   printShuffleMask(CS, Src1Name, Src2Name, Mask);
@@ -944,8 +946,8 @@ static void printZeroUpperMove(const MachineInstr *MI, MCStreamer &OutStreamer,
                                const char *ShuffleComment) {
   unsigned SrcIdx = getSrcIdx(MI, 1);
 
-  std::string Comment;
-  raw_string_ostream CS(Comment);
+  SmallString<128> Comment;
+  raw_svector_ostream CS(Comment);
   printDstRegisterName(CS, MI, SrcIdx);
   CS << " = ";
 
@@ -970,8 +972,8 @@ static void printBroadcast(const MachineInstr *MI, MCStreamer &OutStreamer,
                            int Repeats, int BitWidth) {
   unsigned SrcIdx = getSrcIdx(MI, 1);
   if (auto *C = X86::getConstantFromPool(*MI, SrcIdx)) {
-    std::string Comment;
-    raw_string_ostream CS(Comment);
+    SmallString<128> Comment;
+    raw_svector_ostream CS(Comment);
     printDstRegisterName(CS, MI, SrcIdx);
     CS << " = [";
     for (int l = 0; l != Repeats; ++l) {
@@ -987,8 +989,8 @@ static void printBroadcast(const MachineInstr *MI, MCStreamer &OutStreamer,
 static void addConstantComment(const MachineInstr *MI, MCStreamer &OutStreamer,
                                unsigned OpNo, int BitWidth, int Repeats = 1) {
   if (auto *C = X86::getConstantFromPool(*MI, OpNo)) {
-    std::string Comment;
-    raw_string_ostream CS(Comment);
+    SmallString<128> Comment;
+    raw_svector_ostream CS(Comment);
     CS << "[";
     for (int I = 0; I != Repeats; ++I) {
       if (I != 0)
@@ -1007,8 +1009,8 @@ static bool printExtend(const MachineInstr *MI, MCStreamer &OutStreamer,
   if (C && C->getType()->getScalarSizeInBits() == unsigned(SrcEltBits)) {
     if (auto *CDS = dyn_cast<ConstantDataSequential>(C)) {
       int NumElts = CDS->getNumElements();
-      std::string Comment;
-      raw_string_ostream CS(Comment);
+      SmallString<128> Comment;
+      raw_svector_ostream CS(Comment);
       printDstRegisterName(CS, MI, SrcIdx);
       CS << " = [";
       for (int i = 0; i != NumElts; ++i) {
@@ -1039,8 +1041,8 @@ static void printZeroExtend(const MachineInstr *MI, MCStreamer &OutStreamer,
     return;
 
   // We didn't find a constant load, fallback to a shuffle mask decode.
-  std::string Comment;
-  raw_string_ostream CS(Comment);
+  SmallString<128> Comment;
+  raw_svector_ostream CS(Comment);
   printDstRegisterName(CS, MI, getSrcIdx(MI, 1));
   CS << " = ";
 
@@ -1230,8 +1232,8 @@ static void addConstantComments(const MachineInstr *MI,
 
   case X86::MMX_MOVQ64rm: {
     if (auto *C = X86::getConstantFromPool(*MI, 1)) {
-      std::string Comment;
-      raw_string_ostream CS(Comment);
+      SmallString<128> Comment;
+      raw_svector_ostream CS(Comment);
       const MachineOperand &DstOp = MI->getOperand(0);
       CS << X86ATTInstPrinter::getRegisterName(DstOp.getReg()) << " = ";
       if (auto *CF = dyn_cast<ConstantFP>(C)) {
