@@ -1518,8 +1518,6 @@ public:
 };
 
 class IntegerLiteral : public Expr, public APIntStorage {
-  SourceLocation Loc;
-
   /// Construct an empty integer literal.
   explicit IntegerLiteral(EmptyShell Empty)
     : Expr(IntegerLiteralClass, Empty) { }
@@ -1539,13 +1537,13 @@ public:
   /// Returns a new empty integer literal.
   static IntegerLiteral *Create(const ASTContext &C, EmptyShell Empty);
 
-  SourceLocation getBeginLoc() const LLVM_READONLY { return Loc; }
-  SourceLocation getEndLoc() const LLVM_READONLY { return Loc; }
+  SourceLocation getBeginLoc() const LLVM_READONLY { return LiteralLoc; }
+  SourceLocation getEndLoc() const LLVM_READONLY { return LiteralLoc; }
 
   /// Retrieve the location of the literal.
-  SourceLocation getLocation() const { return Loc; }
+  SourceLocation getLocation() const { return LiteralLoc; }
 
-  void setLocation(SourceLocation Location) { Loc = Location; }
+  void setLocation(SourceLocation Location) { LiteralLoc = Location; }
 
   static bool classof(const Stmt *T) {
     return T->getStmtClass() == IntegerLiteralClass;
@@ -1561,7 +1559,6 @@ public:
 };
 
 class FixedPointLiteral : public Expr, public APIntStorage {
-  SourceLocation Loc;
   unsigned Scale;
 
   /// \brief Construct an empty fixed-point literal.
@@ -1584,13 +1581,13 @@ class FixedPointLiteral : public Expr, public APIntStorage {
   /// Returns an internal integer representation of the literal.
   llvm::APInt getValue() const { return APIntStorage::getValue(); }
 
-  SourceLocation getBeginLoc() const LLVM_READONLY { return Loc; }
-  SourceLocation getEndLoc() const LLVM_READONLY { return Loc; }
+  SourceLocation getBeginLoc() const LLVM_READONLY { return LiteralLoc; }
+  SourceLocation getEndLoc() const LLVM_READONLY { return LiteralLoc; }
 
   /// \brief Retrieve the location of the literal.
-  SourceLocation getLocation() const { return Loc; }
+  SourceLocation getLocation() const { return LiteralLoc; }
 
-  void setLocation(SourceLocation Location) { Loc = Location; }
+  void setLocation(SourceLocation Location) { LiteralLoc = Location; }
 
   unsigned getScale() const { return Scale; }
   void setScale(unsigned S) { Scale = S; }
@@ -1660,8 +1657,6 @@ public:
 };
 
 class FloatingLiteral : public Expr, private APFloatStorage {
-  SourceLocation Loc;
-
   FloatingLiteral(const ASTContext &C, const llvm::APFloat &V, bool isexact,
                   QualType Type, SourceLocation L);
 
@@ -1714,11 +1709,11 @@ public:
   /// debugging dumps, etc.
   double getValueAsApproximateDouble() const;
 
-  SourceLocation getLocation() const { return Loc; }
-  void setLocation(SourceLocation L) { Loc = L; }
+  SourceLocation getLocation() const { return LiteralLoc; }
+  void setLocation(SourceLocation L) { LiteralLoc = L; }
 
-  SourceLocation getBeginLoc() const LLVM_READONLY { return Loc; }
-  SourceLocation getEndLoc() const LLVM_READONLY { return Loc; }
+  SourceLocation getBeginLoc() const LLVM_READONLY { return LiteralLoc; }
+  SourceLocation getEndLoc() const LLVM_READONLY { return LiteralLoc; }
 
   static bool classof(const Stmt *T) {
     return T->getStmtClass() == FloatingLiteralClass;
