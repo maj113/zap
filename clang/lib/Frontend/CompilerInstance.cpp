@@ -214,8 +214,7 @@ void CompilerInstance::createASTContext() {
 
 void CompilerInstance::createPCHExternalASTSource(
     StringRef Path, DisableValidationForModuleKind DisableValidation,
-    bool AllowPCHWithCompilerErrors,
-    ASTDeserializationListener *DeserializationListener) {
+    bool AllowPCHWithCompilerErrors) {
   Preprocessor &PP = getPreprocessor();
   ASTContext &Context = getASTContext();
   StringRef Sysroot = getHeaderSearchOpts().Sysroot;
@@ -233,8 +232,6 @@ void CompilerInstance::createPCHExternalASTSource(
   // We need the external source to be set up before we read the AST, because
   // eagerly-deserialized declarations may use it.
   Context.setExternalSource(Reader);
-
-  Reader->setDeserializationListener(DeserializationListener);
 
   if (DependencyFile.isActive())
     DependencyFile.attachToASTReader(*Reader);

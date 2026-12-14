@@ -13,13 +13,9 @@
 #include "ASTCommon.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/Basic/IdentifierTable.h"
-#include "clang/Serialization/ASTDeserializationListener.h"
 #include "llvm/Support/DJB.h"
 
 using namespace clang;
-
-// Give ASTDeserializationListener's VTable a home.
-ASTDeserializationListener::~ASTDeserializationListener() { }
 
 serialization::TypeIdx
 serialization::TypeIdxFromBuiltin(const BuiltinType *BT) {

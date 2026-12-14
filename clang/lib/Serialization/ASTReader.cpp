@@ -69,7 +69,6 @@
 #include "clang/Sema/Sema.h"
 #include "clang/Sema/Weak.h"
 #include "clang/Serialization/ASTBitCodes.h"
-#include "clang/Serialization/ASTDeserializationListener.h"
 #include "clang/Serialization/ASTRecordReader.h"
 #include "clang/Serialization/ContinuousRangeMap.h"
 #include "clang/Serialization/InMemoryModuleCache.h"
@@ -3573,8 +3572,6 @@ ASTReader::ASTReadResult ASTReader::ReadAST(ModuleFileName FileName,
   if (SemaObj)
     UpdateSema();
 
-  if (DeserializationListener)
-    DeserializationListener->ReaderInitialized(this);
 
   return Success;
 }
@@ -3849,10 +3846,6 @@ void ASTReader::InitializeContext() {
   ASTContext &Context = *ContextObj;
 
   // If there's a listener, notify them that we "read" the translation unit.
-  if (DeserializationListener)
-    DeserializationListener->DeclRead(
-        GlobalDeclID(PREDEF_DECL_TRANSLATION_UNIT_ID),
-        Context.getTranslationUnitDecl());
 
   // FIXME: Find a better way to deal with collisions between these
   // built-in types. Right now, we just ignore the problem.
@@ -3944,10 +3937,6 @@ void ASTReader::InitializeContext() {
   }
 
   ReadPragmaDiagnosticMappings(Context.getDiagnostics());
-}
-
-void ASTReader::finalizeForWriting() {
-  // Nothing to do for now.
 }
 
 /// Retrieve the name of the original source file name
@@ -5319,9 +5308,6 @@ QualType ASTReader::GetType(TypeID ID) {
       return QualType();
 
     TypesLoaded[Index]->setFromAST();
-    if (DeserializationListener)
-      DeserializationListener->TypeRead(TypeIdx::fromTypeID(ID),
-                                        TypesLoaded[Index]);
   }
 
   return TypesLoaded[Index].withFastQualifiers(FastQuals);
@@ -5684,8 +5670,6 @@ Decl *ASTReader::getPredefinedDecl(PredefinedDeclIDs ID) {
 
   assert(NewLoaded && "Failed to load predefined decl?");
 
-  if (DeserializationListener)
-    DeserializationListener->PredefinedDeclBuilt(ID, NewLoaded);
 
   return NewLoaded;
 }
@@ -5740,8 +5724,6 @@ Decl *ASTReader::GetDecl(GlobalDeclID ID) {
 
   if (!DeclsLoaded[Index]) {
     ReadDeclRecord(ID);
-    if (DeserializationListener)
-      DeserializationListener->DeclRead(ID, DeclsLoaded[Index]);
   }
 
   return DeclsLoaded[Index];
@@ -6079,27 +6061,6 @@ void ASTReader::completeVisibleDeclsMap(const DeclContext *DC) {
   const_cast<DeclContext *>(DC)->setHasExternalVisibleStorage(false);
 }
 
-const serialization::reader::DeclContextLookupTable *
-ASTReader::getLoadedLookupTables(DeclContext *Primary) const {
-  auto I = Lookups.find(Primary);
-  return I == Lookups.end() ? nullptr : &I->second;
-}
-
-serialization::reader::LazySpecializationInfoLookupTable *
-ASTReader::getLoadedSpecializationsLookupTables(const Decl *D, bool IsPartial) {
-  assert(D->isCanonicalDecl());
-  auto &LookupTable =
-      IsPartial ? PartialSpecializationsLookups : SpecializationsLookups;
-  auto I = LookupTable.find(D);
-  return I == LookupTable.end() ? nullptr : &I->second;
-}
-
-bool ASTReader::haveUnloadedSpecializations(const Decl *D) const {
-  assert(D->isCanonicalDecl());
-  return PartialSpecializationsLookups.contains(D) ||
-         SpecializationsLookups.contains(D);
-}
-
 void ASTReader::PassInterestingDeclToConsumer(Decl *D) {
   Consumer->HandleInterestingDecl(DeclGroupRef(D));
 }
@@ -6110,8 +6071,6 @@ void ASTReader::StartTranslationUnit(ASTConsumer *Consumer) {
   if (Consumer)
     PassInterestingDeclsToConsumer();
 
-  if (DeserializationListener)
-    DeserializationListener->ReaderInitialized(this);
 }
 
 void ASTReader::PrintStats() {
@@ -6629,8 +6588,6 @@ void ASTReader::SetIdentifierInfo(IdentifierID ID, IdentifierInfo *II) {
   unsigned Index = translateIdentifierIDToIndex(ID).second;
   assert(Index < IdentifiersLoaded.size() && "identifier ID out of range");
   IdentifiersLoaded[Index] = II;
-  if (DeserializationListener)
-    DeserializationListener->IdentifierRead(ID, II);
 }
 
 /// Set the globally-visible declarations associated with the given
@@ -6720,8 +6677,6 @@ IdentifierInfo *ASTReader::DecodeIdentifierInfo(IdentifierID ID) {
     auto &II = PP.getIdentifierTable().get(Key);
     IdentifiersLoaded[Index] = &II;
     markIdentifierFromAST(*this, II, /*IsModule=*/false);
-    if (DeserializationListener)
-      DeserializationListener->IdentifierRead(ID, &II);
   }
 
   return IdentifiersLoaded[Index];
@@ -6782,8 +6737,6 @@ MacroInfo *ASTReader::getMacro(MacroID ID) {
     uint64_t DataOffset = M->MacroOffsetsBase + M->MacroOffsets[LocalIndex];
     MacrosLoaded[Index] = ReadMacroRecord(*M, DataOffset);
 
-    if (DeserializationListener)
-      DeserializationListener->MacroRead(ID, MacrosLoaded[Index]);
   }
 
   return MacrosLoaded[Index];
@@ -6815,17 +6768,6 @@ ModuleFile *ASTReader::getLocalModuleFile(ModuleFile &M, unsigned ID) const {
   int IndexFromEnd = static_cast<int>(ID >> 1);
   assert(!(ID & 1) && IndexFromEnd && "got reference to unknown module file");
   return getModuleManager().pch_modules().end()[-IndexFromEnd];
-}
-
-unsigned ASTReader::getModuleFileID(ModuleFile *M) {
-  if (!M)
-    return 1;
-
-  // The number of PCH files loaded beforehand is the same on reload.
-  auto PCHModules = getModuleManager().pch_modules();
-  auto I = llvm::find(PCHModules, M);
-  assert(I != PCHModules.end() && "emitting reference to unknown file");
-  return std::distance(I, PCHModules.end()) << 1;
 }
 
 std::optional<ASTSourceDescriptor> ASTReader::getSourceDescriptor() {
@@ -7528,7 +7470,6 @@ void ASTReader::FinishedDeserializing() {
         auto ESUpdates = std::move(PendingExceptionSpecUpdates);
         PendingExceptionSpecUpdates.clear();
         for (auto Update : ESUpdates) {
-          ProcessingUpdatesRAIIObj ProcessingUpdates(*this);
           auto *FPT = Update.second->getType()->castAs<FunctionProtoType>();
           auto ESI = FPT->getExtProtoInfo().ExceptionSpec;
           if (auto *Listener = getContext().getASTMutationListener())
@@ -7540,7 +7481,6 @@ void ASTReader::FinishedDeserializing() {
         auto DTUpdates = std::move(PendingDeducedTypeUpdates);
         PendingDeducedTypeUpdates.clear();
         for (auto Update : DTUpdates) {
-          ProcessingUpdatesRAIIObj ProcessingUpdates(*this);
           // FIXME: If the return type is already deduced, check that it
           // matches.
           getContext().adjustDeducedFunctionResultType(Update.first,

@@ -27,7 +27,6 @@
 #include "clang/Lex/Preprocessor.h"
 #include "clang/Lex/PreprocessorOptions.h"
 #include "clang/Parse/ParseAST.h"
-#include "clang/Serialization/ASTDeserializationListener.h"
 #include "clang/Serialization/ASTReader.h"
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SmallPtrSet.h"
@@ -254,11 +253,16 @@ bool FrontendAction::BeginSourceFile(CompilerInstance &CI,
 
     if (!CI.getPreprocessorOpts().ImplicitPCHInclude.empty()) {
       assert(hasPCHSupport() && "This action does not have PCH support!");
+      // A PCH is built from sources only: Zap writes no PCH on top of another.
+      if (getTranslationUnitKind() == TU_Prefix) {
+        CI.getDiagnostics().Report(diag::err_fe_chained_pch_not_supported)
+            << CI.getPreprocessorOpts().ImplicitPCHInclude;
+        return false;
+      }
       CI.createPCHExternalASTSource(
           CI.getPreprocessorOpts().ImplicitPCHInclude,
           CI.getPreprocessorOpts().DisablePCHOrModuleValidation,
-          CI.getPreprocessorOpts().AllowPCHWithCompilerErrors,
-          Consumer->GetASTDeserializationListener());
+          CI.getPreprocessorOpts().AllowPCHWithCompilerErrors);
       if (!CI.getASTContext().getExternalSource())
         return false;
     }

@@ -7,14 +7,15 @@
 //===----------------------------------------------------------------------===//
 //
 //  This file defines the MultiplexConsumer class. It also declares and defines
-//  MultiplexASTDeserializationListener and  MultiplexASTMutationListener, which
-//  are implementation details of MultiplexConsumer.
+//  MultiplexASTMutationListener, an implementation detail of
+//  MultiplexConsumer.
 //
 //===----------------------------------------------------------------------===//
 
 #include "clang/Frontend/MultiplexConsumer.h"
 #include "clang/AST/ASTMutationListener.h"
 #include "clang/AST/DeclGroup.h"
+#include "clang/AST/Type.h"
 
 using namespace clang;
 
@@ -22,46 +23,6 @@ namespace clang {
 
 class NamespaceDecl;
 class TranslationUnitDecl;
-
-MultiplexASTDeserializationListener::MultiplexASTDeserializationListener(
-      const std::vector<ASTDeserializationListener*>& L)
-    : Listeners(L) {
-}
-
-void MultiplexASTDeserializationListener::ReaderInitialized(
-    ASTReader *Reader) {
-  for (size_t i = 0, e = Listeners.size(); i != e; ++i)
-    Listeners[i]->ReaderInitialized(Reader);
-}
-
-void MultiplexASTDeserializationListener::IdentifierRead(
-    serialization::IdentifierID ID, IdentifierInfo *II) {
-  for (size_t i = 0, e = Listeners.size(); i != e; ++i)
-    Listeners[i]->IdentifierRead(ID, II);
-}
-
-void MultiplexASTDeserializationListener::MacroRead(
-    serialization::MacroID ID, MacroInfo *MI) {
-  for (auto &Listener : Listeners)
-    Listener->MacroRead(ID, MI);
-}
-
-void MultiplexASTDeserializationListener::TypeRead(
-    serialization::TypeIdx Idx, QualType T) {
-  for (size_t i = 0, e = Listeners.size(); i != e; ++i)
-    Listeners[i]->TypeRead(Idx, T);
-}
-
-void MultiplexASTDeserializationListener::DeclRead(GlobalDeclID ID,
-                                                   const Decl *D) {
-  for (size_t i = 0, e = Listeners.size(); i != e; ++i)
-    Listeners[i]->DeclRead(ID, D);
-}
-
-void MultiplexASTDeserializationListener::PredefinedDeclBuilt(PredefinedDeclIDs ID, const Decl *D) {
-  for (size_t i = 0, e = Listeners.size(); i != e; ++i)
-    Listeners[i]->PredefinedDeclBuilt(ID, D);
-}
 
 // This ASTMutationListener forwards its notifications to a set of
 // child listeners.
@@ -220,24 +181,16 @@ void MultiplexASTMutationListener::AddedAnonymousNamespace(
 MultiplexConsumer::MultiplexConsumer(
     std::vector<std::unique_ptr<ASTConsumer>> C)
     : Consumers(std::move(C)) {
-  // Collect the mutation listeners and deserialization listeners of all
-  // children, and create a multiplex listener each if so.
+  // Collect the mutation listeners of all children, and create a multiplex
+  // listener if so.
   std::vector<ASTMutationListener *> mutationListeners;
-  std::vector<ASTDeserializationListener*> serializationListeners;
   for (auto &Consumer : Consumers) {
     if (auto *mutationListener = Consumer->GetASTMutationListener())
       mutationListeners.push_back(mutationListener);
-    if (auto *serializationListener = Consumer->GetASTDeserializationListener())
-      serializationListeners.push_back(serializationListener);
   }
   if (!mutationListeners.empty()) {
     MutationListener =
         std::make_unique<MultiplexASTMutationListener>(mutationListeners);
-  }
-  if (!serializationListeners.empty()) {
-    DeserializationListener =
-        std::make_unique<MultiplexASTDeserializationListener>(
-            serializationListeners);
   }
 }
 
@@ -312,10 +265,6 @@ void MultiplexConsumer::HandleVTable(CXXRecordDecl *RD) {
 
 ASTMutationListener *MultiplexConsumer::GetASTMutationListener() {
   return MutationListener.get();
-}
-
-ASTDeserializationListener *MultiplexConsumer::GetASTDeserializationListener() {
-  return DeserializationListener.get();
 }
 
 void MultiplexConsumer::PrintStats() {

@@ -64,7 +64,6 @@ namespace clang {
 
 class ASTConsumer;
 class ASTContext;
-class ASTDeserializationListener;
 class ASTReader;
 class ASTRecordReader;
 class CodeGenOptions;
@@ -421,9 +420,6 @@ public:
 private:
   /// The receiver of some callbacks invoked by ASTReader.
   std::unique_ptr<ASTReaderListener> Listener;
-
-  /// The receiver of deserialization events.
-  ASTDeserializationListener *DeserializationListener = nullptr;
 
   SourceManager &SourceMgr;
   FileManager &FileMgr;
@@ -848,9 +844,6 @@ private:
   /// Whether validate headers and module maps using hash based on contents.
   bool ValidateASTInputFilesContent;
 
-  ///Whether we are currently processing update records.
-  bool ProcessingUpdateRecords = false;
-
   using SwitchCaseMapTy = llvm::DenseMap<unsigned, SwitchCase *>;
 
   /// Mapping from switch-case IDs in the chain to switch-case statements
@@ -1021,23 +1014,6 @@ private:
     ~ReadingKindTracker() { Reader.ReadingKind = PrevKind; }
   };
 
-  /// RAII object to mark the start of processing updates.
-  class ProcessingUpdatesRAIIObj {
-    ASTReader &Reader;
-    bool PrevState;
-
-  public:
-    ProcessingUpdatesRAIIObj(ASTReader &reader)
-        : Reader(reader), PrevState(Reader.ProcessingUpdateRecords) {
-      Reader.ProcessingUpdateRecords = true;
-    }
-
-    ProcessingUpdatesRAIIObj(const ProcessingUpdatesRAIIObj &) = delete;
-    ProcessingUpdatesRAIIObj &
-    operator=(const ProcessingUpdatesRAIIObj &) = delete;
-    ~ProcessingUpdatesRAIIObj() { Reader.ProcessingUpdateRecords = PrevState; }
-  };
-
   /// Suggested contents of the predefines buffer, after this
   /// PCH file has been processed.
   ///
@@ -1126,31 +1102,6 @@ public:
   const Decl *getKeyDeclaration(const Decl *D) {
     return getKeyDeclaration(const_cast<Decl*>(D));
   }
-
-  /// Run a callback on each imported key declaration of \p D.
-  template <typename Fn>
-  void forEachImportedKeyDecl(const Decl *D, Fn Visit) {
-    D = D->getCanonicalDecl();
-    if (D->isFromASTFile())
-      Visit(D);
-
-    auto It = KeyDecls.find(const_cast<Decl*>(D));
-    if (It != KeyDecls.end())
-      for (auto ID : It->second)
-        Visit(GetExistingDecl(ID));
-  }
-
-  /// Get the loaded lookup tables for \p Primary, if any.
-  const serialization::reader::DeclContextLookupTable *
-  getLoadedLookupTables(DeclContext *Primary) const;
-
-  /// Get the loaded specializations lookup tables for \p D,
-  /// if any.
-  serialization::reader::LazySpecializationInfoLookupTable *
-  getLoadedSpecializationsLookupTables(const Decl *D, bool IsPartial);
-
-  /// If we have any unloaded specialization for \p D
-  bool haveUnloadedSpecializations(const Decl *D) const;
 
   struct ImportedModule {
     ModuleFile *Mod;
@@ -1447,15 +1398,6 @@ public:
     }
   };
 
-  /// Set the AST deserialization listener.
-  void setDeserializationListener(ASTDeserializationListener *Listener) {
-    DeserializationListener = Listener;
-  }
-
-  /// Get the AST deserialization listener.
-  ASTDeserializationListener *getDeserializationListener() {
-    return DeserializationListener;
-  }
 
   /// Initializes the ASTContext
   void InitializeContext();
@@ -1463,12 +1405,6 @@ public:
   /// Update the state of Sema after loading some additional modules.
   void UpdateSema();
 
-  /// Finalizes the AST reader's state before writing an AST file to
-  /// disk.
-  ///
-  /// This operation may undo temporary state in the AST that should not be
-  /// emitted.
-  void finalizeForWriting();
 
   /// Retrieve the module manager.
   ModuleManager &getModuleManager() { return ModuleMgr; }
@@ -1841,9 +1777,6 @@ public:
   /// ModuleFile.
   ModuleFile *getLocalModuleFile(ModuleFile &M, unsigned ID) const;
 
-  /// Get an ID for the given module file.
-  unsigned getModuleFileID(ModuleFile *M);
-
   /// Return a descriptor for the PCH, if one was loaded.
   std::optional<ASTSourceDescriptor> getSourceDescriptor() override;
 
@@ -2045,8 +1978,6 @@ public:
 
   /// Loads comments ranges.
   void ReadComments() override;
-
-  bool isProcessingUpdateRecords() { return ProcessingUpdateRecords; }
 };
 
 /// A simple helper class to unpack an integer to bits and consuming

@@ -989,41 +989,6 @@ void ASTWriter::WriteControlBlock(Preprocessor &PP, StringRef isysroot) {
     BaseDirectory.assign(CleanedSysroot.begin(), CleanedSysroot.end());
   }
 
-  // Imports
-  if (Chain) {
-    auto Abbrev = std::make_shared<BitCodeAbbrev>();
-    Abbrev->Add(BitCodeAbbrevOp(IMPORT));
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 3)); // Kind
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // ImportLoc
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // File size
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // File timestamp
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // File name raw kind
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // File name len
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob)); // Strings
-    unsigned AbbrevCode = Stream.EmitAbbrev(std::move(Abbrev));
-
-    SmallString<128> Blob;
-
-    for (ModuleFile &M : Chain->getModuleManager()) {
-      // Skip modules that weren't directly imported.
-      if (!M.isDirectlyImported())
-        continue;
-
-      Record.clear();
-      Blob.clear();
-
-      Record.push_back(IMPORT);
-      Record.push_back((unsigned)M.Kind); // FIXME: Stable encoding
-      AddSourceLocation(M.ImportLoc, Record);
-      Record.push_back(M.Size);
-      Record.push_back(getTimestampForOutput(M.ModTime));
-      Record.push_back(M.FileName.getRawKind());
-      AddPathBlob(M.FileName, Record, Blob);
-
-      Stream.EmitRecordWithBlob(AbbrevCode, Record, Blob);
-    }
-  }
-
   // Write the options block.
   Stream.EnterSubblock(OPTIONS_BLOCK_ID, 4);
 
@@ -2413,13 +2378,8 @@ public:
     return std::make_pair(Start, DeclIDs.size());
   }
 
-  void EmitFileRef(raw_ostream &Out, ModuleFile *F) const {
-    assert(Writer.hasChain() &&
-           "have reference to loaded module file but no chain?");
-
-    using namespace llvm::support;
-    endian::write<uint32_t>(Out, Writer.getChain()->getModuleFileID(F),
-                            llvm::endianness::little);
+  void EmitFileRef(raw_ostream &, ModuleFile *) const {
+    llvm_unreachable("a PCH has no PCH below it");
   }
 
   std::pair<unsigned, unsigned> EmitKeyDataLengthBase(raw_ostream &Out,
@@ -2531,24 +2491,8 @@ public:
 
       DeclIDs.push_back(Writer.GetDeclRef(D));
     };
-    ASTReader *Chain = Writer.getChain();
-    for (NamedDecl *D : Decls) {
-      if (Chain && isa<NamespaceDecl>(D) && D->isFromASTFile() &&
-          D == Chain->getKeyDeclaration(D)) {
-        // In ASTReader, we stored only the key declaration of a namespace decl
-        // for this TU. If we have an external namespace decl, this is that
-        // key declaration and we need to re-expand it to write out the first
-        // decl from each module.
-        //
-        // See comment 'ASTReader::FindExternalVisibleDeclsByName' for details.
-        auto Firsts =
-            Writer.CollectFirstDeclFromEachModule(D, /*IncludeLocal=*/false);
-        for (const auto &[_, First] : Firsts)
-          AddDecl(cast<NamedDecl>(const_cast<Decl *>(First)));
-      } else {
-        AddDecl(D);
-      }
-    }
+    for (NamedDecl *D : Decls)
+      AddDecl(D);
     return std::make_pair(Start, DeclIDs.size());
   }
 };
@@ -2574,16 +2518,12 @@ public:
   explicit LazySpecializationInfoLookupTrait(ASTWriter &Writer)
       : Writer(Writer) {}
 
-  template <typename Col, typename Col2>
-  data_type getData(Col &&C, Col2 &ExistingInfo) {
+  template <typename Col> data_type getData(Col &&C) {
     unsigned Start = Specs.size();
     for (auto *D : C) {
       Specs.push_back(GlobalDeclID(
           Writer.GetDeclRef(const_cast<NamedDecl *>(D)).getRawValue()));
     }
-    for (const serialization::reader::LazySpecializationInfo &Info :
-         ExistingInfo)
-      Specs.push_back(Info);
     return std::make_pair(Start, Specs.size());
   }
 
@@ -2599,13 +2539,8 @@ public:
 
   hash_value_type ComputeHash(key_type Name) { return Name; }
 
-  void EmitFileRef(raw_ostream &Out, ModuleFile *F) const {
-    assert(Writer.hasChain() &&
-           "have reference to loaded module file but no chain?");
-
-    using namespace llvm::support;
-    endian::write<uint32_t>(Out, Writer.getChain()->getModuleFileID(F),
-                            llvm::endianness::little);
+  void EmitFileRef(raw_ostream &, ModuleFile *) const {
+    llvm_unreachable("a PCH has no PCH below it");
   }
 
   std::pair<unsigned, unsigned> EmitKeyDataLength(raw_ostream &Out,
@@ -2682,27 +2617,10 @@ void ASTWriter::GenerateSpecializationInfoLookupTable(
     Iter->second.push_back(cast<NamedDecl>(Specialization));
   }
 
-  auto *Lookups =
-      Chain ? Chain->getLoadedSpecializationsLookupTables(D, IsPartial)
-            : nullptr;
+  for (auto &[HashValue, Specs] : SpecializationMaps)
+    Generator.insert(HashValue, Trait.getData(Specs), Trait);
 
-  for (auto &[HashValue, Specs] : SpecializationMaps) {
-    SmallVector<serialization::reader::LazySpecializationInfo, 16>
-        ExisitingSpecs;
-    // We have to merge the lookup table manually here. We can't depend on the
-    // merge mechanism offered by
-    // clang::serialization::MultiOnDiskHashTableGenerator since that generator
-    // assumes the we'll get the same value with the same key.
-    // And also underlying llvm::OnDiskChainedHashTableGenerator assumes that we
-    // won't insert the values with the same key twice. So we have to merge the
-    // lookup table here manually.
-    if (Lookups)
-      ExisitingSpecs = Lookups->Table.find(HashValue);
-
-    Generator.insert(HashValue, Trait.getData(Specs, ExisitingSpecs), Trait);
-  }
-
-  Generator.emit(LookupTable, Trait, Lookups ? &Lookups->Table : nullptr);
+  Generator.emit(LookupTable, Trait, nullptr);
 }
 
 uint64_t ASTWriter::WriteSpecializationInfoLookupTable(
@@ -2863,10 +2781,8 @@ void ASTWriter::GenerateNameLookupTable(
     Generator.insert(ConversionDecls.front()->getDeclName(),
                      Trait.getData(ConversionDecls), Trait);
 
-  // Create the on-disk hash table. Also emit the existing imported and
-  // merged table if there is one.
-  auto *Lookups = Chain ? Chain->getLoadedLookupTables(DC) : nullptr;
-  Generator.emit(LookupTable, Trait, Lookups ? &Lookups->Table : nullptr);
+  // Create the on-disk hash table.
+  Generator.emit(LookupTable, Trait, nullptr);
 }
 
 /// Write the block containing all of the declaration IDs
@@ -2877,61 +2793,6 @@ void ASTWriter::GenerateNameLookupTable(
 void ASTWriter::WriteDeclContextVisibleBlock(
     ASTContext &Context, DeclContext *DC, VisibleLookupBlockOffsets &Offsets) {
   assert(!Offsets);
-
-  // If we imported a key declaration of this namespace, write the visible
-  // lookup results as an update record for it rather than including them
-  // on this declaration. We will only look at key declarations on reload.
-  if (isa<NamespaceDecl>(DC) && Chain &&
-      Chain->getKeyDeclaration(cast<Decl>(DC))->isFromASTFile()) {
-    // Only do this once, for the first local declaration of the namespace.
-    for (auto *Prev = cast<NamespaceDecl>(DC)->getPreviousDecl(); Prev;
-         Prev = Prev->getPreviousDecl())
-      if (!Prev->isFromASTFile())
-        return;
-
-    // Note that we need to emit an update record for the primary context.
-    UpdatedDeclContexts.insert(DC->getPrimaryContext());
-
-    // Make sure all visible decls are written. They will be recorded later. We
-    // do this using a side data structure so we can sort the names into
-    // a deterministic order.
-    StoredDeclsMap *Map = DC->getPrimaryContext()->buildLookup();
-    SmallVector<std::pair<DeclarationName, DeclContext::lookup_result>, 16>
-        LookupResults;
-    if (Map) {
-      LookupResults.reserve(Map->size());
-      for (auto &Entry : *Map)
-        LookupResults.push_back(
-            std::make_pair(Entry.first, Entry.second.getLookupResult()));
-    }
-
-    llvm::sort(LookupResults, llvm::less_first());
-    for (auto &NameAndResult : LookupResults) {
-      DeclarationName Name = NameAndResult.first;
-      DeclContext::lookup_result Result = NameAndResult.second;
-      if (Name.getNameKind() == DeclarationName::CXXConstructorName ||
-          Name.getNameKind() == DeclarationName::CXXConversionFunctionName) {
-        // We have to work around a name lookup bug here where negative lookup
-        // results for these names get cached in namespace lookup tables (these
-        // names should never be looked up in a namespace).
-        assert(Result.empty() && "Cannot have a constructor or conversion "
-                                 "function name in a namespace!");
-        continue;
-      }
-
-      for (NamedDecl *ND : Result) {
-        if (ND->isFromASTFile())
-          continue;
-
-        if (DoneWritingDeclsAndTypes && !wasDeclEmitted(ND))
-          continue;
-
-        GetDeclRef(ND);
-      }
-    }
-
-    return;
-  }
 
   if (DC->getPrimaryContext() != DC)
     return;
@@ -2981,11 +2842,6 @@ void ASTWriter::WriteDeclContextVisibleUpdate(ASTContext &Context,
   // Create the on-disk hash table in a buffer.
   SmallString<4096> LookupTable;
   GenerateNameLookupTable(Context, DC, LookupTable);
-
-  // If we're updating a namespace, select a key declaration as the key for the
-  // update record; those are the only ones that will be checked on reload.
-  if (isa<NamespaceDecl>(DC))
-    DC = cast<DeclContext>(Chain->getKeyDeclaration(cast<Decl>(DC)));
 
   // Write the lookup table
   RecordData::value_type Record[] = {UPDATE_VISIBLE,
@@ -3408,9 +3264,7 @@ void ASTWriter::PrepareWritingSpecialDecls(Sema &SemaRef) {
     llvm::SmallVector<const IdentifierInfo*, 256> IIs;
     for (const auto &ID : SemaRef.PP.getIdentifierTable()) {
       const IdentifierInfo *II = ID.second;
-      if (!Chain || !II->isFromAST() || II->hasChangedSinceDeserialization() ||
-          II->hasFETokenInfoChangedSinceDeserialization())
-        IIs.push_back(II);
+      IIs.push_back(II);
     }
     // Sort the identifiers to visit based on their name.
     llvm::sort(IIs, llvm::deref<std::less<>>());
@@ -3556,10 +3410,6 @@ void ASTWriter::WriteSpecialDeclRecords(Sema &SemaRef) {
 void ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot) {
   using namespace llvm;
 
-  // Make sure that the AST reader knows to finalize itself.
-  if (Chain)
-    Chain->finalizeForWriting();
-
   writeUnhashedControlBlock(*PP);
 
   // Look for any identifiers that were named while processing the
@@ -3639,42 +3489,6 @@ void ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot) {
   {
     RecordData Record = {VERSION_MAJOR};
     Stream.EmitRecord(METADATA_OLD_FORMAT, Record);
-  }
-
-  if (Chain) {
-    // Write the mapping information describing our module dependencies and how
-    // each of those modules were mapped into our own offset/ID space, so that
-    // the reader can build the appropriate mapping to its own offset/ID space.
-    // The map consists solely of a blob with the following format:
-    // *(module-kind:i8
-    //   module-name-len:i16 module-name:len*i8)
-    //
-    // module-kind is the ModuleKind enum value; module-name is the PCH's file
-    // name.
-    auto Abbrev = std::make_shared<BitCodeAbbrev>();
-    Abbrev->Add(BitCodeAbbrevOp(MODULE_OFFSET_MAP));
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob));
-    unsigned ModuleOffsetMapAbbrev = Stream.EmitAbbrev(std::move(Abbrev));
-    SmallString<2048> Buffer;
-    {
-      llvm::raw_svector_ostream Out(Buffer);
-      for (ModuleFile &M : Chain->ModuleMgr) {
-        using namespace llvm::support;
-
-        endian::Writer LE(Out, llvm::endianness::little);
-        LE.write<uint8_t>(static_cast<uint8_t>(M.Kind));
-        // FIXME: Storing a PCH's name (M.FileName) as a string does not handle
-        // relocatable files. We probably should call
-        // `PreparePathForOutput(M.FileName)` to properly support relocatable
-        // PCHs.
-        StringRef Name = M.FileName.str();
-        LE.write<uint16_t>(Name.size());
-        Out.write(Name.data(), Name.size());
-      }
-    }
-    RecordData::value_type Record[] = {MODULE_OFFSET_MAP};
-    Stream.EmitRecordWithBlob(ModuleOffsetMapAbbrev, Record,
-                              Buffer.data(), Buffer.size());
   }
 
   if (SemaPtr)
@@ -4062,25 +3876,13 @@ void ASTWriter::AddFileID(FileID FID, RecordDataImpl &Record) {
 
 SourceLocationEncoding::RawLocEncoding
 ASTWriter::getRawSourceLocationEncoding(SourceLocation Loc) {
-  SourceLocation::UIntTy BaseOffset = 0;
-  unsigned ModuleFileIndex = 0;
-
-  // See SourceLocationEncoding.h for the encoding details.
-  if (PP->getSourceManager().isLoadedSourceLocation(Loc) && Loc.isValid()) {
-    assert(getChain());
-    auto SLocMapI = getChain()->GlobalSLocOffsetMap.find(
-        SourceManager::MaxLoadedOffset - Loc.getOffset() - 1);
-    assert(SLocMapI != getChain()->GlobalSLocOffsetMap.end() &&
-           "Corrupted global sloc offset map");
-    ModuleFile *F = SLocMapI->second;
-    BaseOffset = F->SLocEntryBaseOffset - 2;
-    // 0 means the location is not loaded. So we need to add 1 to the index to
-    // make it clear.
-    ModuleFileIndex = F->Index + 1;
-    assert(&getChain()->getModuleManager()[F->Index] == F);
-  }
-
-  return SourceLocationEncoding::encode(Loc, BaseOffset, ModuleFileIndex);
+  // See SourceLocationEncoding.h for the encoding details. A PCH is built
+  // from sources alone, so no location is loaded.
+  assert((Loc.isInvalid() ||
+          !PP->getSourceManager().isLoadedSourceLocation(Loc)) &&
+         "a PCH has no PCH below it");
+  return SourceLocationEncoding::encode(Loc, /*BaseOffset=*/0,
+                                        /*ModuleFileIndex=*/0);
 }
 
 SourceLocation::UIntTy
@@ -4277,19 +4079,6 @@ TypeID ASTWriter::GetOrCreateTypeID(ASTContext &Context, QualType T) {
     }
     return Idx;
   });
-}
-
-llvm::MapVector<ModuleFile *, const Decl *>
-ASTWriter::CollectFirstDeclFromEachModule(const Decl *D, bool IncludeLocal) {
-  llvm::MapVector<ModuleFile *, const Decl *> Firsts;
-  // FIXME: We can skip entries that we know are implied by others.
-  for (const Decl *R = D->getMostRecentDecl(); R; R = R->getPreviousDecl()) {
-    if (R->isFromASTFile())
-      Firsts[Chain->getOwningModuleFile(R)] = R;
-    else if (IncludeLocal)
-      Firsts[nullptr] = R;
-  }
-  return Firsts;
 }
 
 void ASTWriter::AddLookupOffsets(const LookupBlockOffsets &Offsets,
@@ -4727,78 +4516,7 @@ void ASTRecordWriter::AddVarDeclInit(const VarDecl *VD) {
   writeStmtRef(Init);
 }
 
-void ASTWriter::ReaderInitialized(ASTReader *Reader) {
-  assert(Reader && "Cannot remove chain");
-  assert((!Chain || Chain == Reader) && "Cannot replace chain");
-  assert(FirstDeclID == NextDeclID &&
-         FirstTypeID == NextTypeID &&
-         FirstIdentID == NextIdentID &&
-         FirstMacroID == NextMacroID &&
-         "Setting chain after writing has started.");
-
-  Chain = Reader;
-}
-
-void ASTWriter::IdentifierRead(IdentifierID ID, IdentifierInfo *II) {
-  IdentifierID &StoredID = IdentifierIDs[II];
-  unsigned OriginalModuleFileIndex = StoredID >> 32;
-
-  // Always keep the local identifier ID. See \p TypeRead() for more
-  // information.
-  if (OriginalModuleFileIndex == 0 && StoredID)
-    return;
-
-  // Otherwise, keep the highest ID since the module file comes later has
-  // higher module file indexes.
-  if (ID > StoredID)
-    StoredID = ID;
-}
-
-void ASTWriter::MacroRead(serialization::MacroID ID, MacroInfo *MI) {
-  // Always keep the highest ID. See \p TypeRead() for more information.
-  MacroID &StoredID = MacroIDs[MI];
-  unsigned OriginalModuleFileIndex = StoredID >> 32;
-
-  // Always keep the local macro ID. See \p TypeRead() for more information.
-  if (OriginalModuleFileIndex == 0 && StoredID)
-    return;
-
-  // Otherwise, keep the highest ID since the module file comes later has
-  // higher module file indexes.
-  if (ID > StoredID)
-    StoredID = ID;
-}
-
-void ASTWriter::TypeRead(TypeIdx Idx, QualType T) {
-  // Always take the type index that comes in later module files.
-  // This copes with an interesting
-  // case for chained AST writing where we schedule writing the type and then,
-  // later, deserialize the type from another AST. In this case, we want to
-  // keep the entry from a later module so that we can properly write it out to
-  // the AST file.
-  TypeIdx &StoredIdx = TypeIdxs[T];
-
-  // Ignore it if the type comes from the current being written module file.
-  // Since the current module file being written logically has the highest
-  // index.
-  unsigned ModuleFileIndex = StoredIdx.getModuleFileIndex();
-  if (ModuleFileIndex == 0 && StoredIdx.getValue())
-    return;
-
-  // Otherwise, keep the highest ID since the module file comes later has
-  // higher module file indexes.
-  if (Idx.getModuleFileIndex() >= StoredIdx.getModuleFileIndex())
-    StoredIdx = Idx;
-}
-
-void ASTWriter::PredefinedDeclBuilt(PredefinedDeclIDs ID, const Decl *D) {
-  assert(D->isCanonicalDecl() && "predefined decl is not canonical");
-  DeclIDs[D] = LocalDeclID(ID);
-  PredefinedDecls.insert(D);
-}
-
 void ASTWriter::CompletedTagDefinition(const TagDecl *D) {
-  if (Chain && Chain->isProcessingUpdateRecords()) return;
   assert(D->isCompleteDefinition());
   assert(!WritingAST && "Already writing the AST!");
   if (auto *RD = dyn_cast<CXXRecordDecl>(D)) {
@@ -4815,7 +4533,7 @@ void ASTWriter::CompletedTagDefinition(const TagDecl *D) {
   }
 }
 
-static bool isImportedDeclContext(ASTReader *Chain, const Decl *D) {
+static bool isImportedDeclContext(const Decl *D) {
   if (D->isFromASTFile())
     return true;
 
@@ -4825,7 +4543,6 @@ static bool isImportedDeclContext(ASTReader *Chain, const Decl *D) {
 }
 
 void ASTWriter::AddedVisibleDecl(const DeclContext *DC, const Decl *D) {
-  if (Chain && Chain->isProcessingUpdateRecords()) return;
   assert(DC->isLookupContext() &&
           "Should not add lookup results to non-lookup contexts!");
 
@@ -4843,7 +4560,7 @@ void ASTWriter::AddedVisibleDecl(const DeclContext *DC, const Decl *D) {
 
   // We're only interested in cases where a local declaration is added to an
   // imported context.
-  if (D->isFromASTFile() || !isImportedDeclContext(Chain, cast<Decl>(DC)))
+  if (D->isFromASTFile() || !isImportedDeclContext(cast<Decl>(DC)))
     return;
 
   assert(DC == DC->getPrimaryContext() && "added to non-primary context");
@@ -4859,12 +4576,11 @@ void ASTWriter::AddedVisibleDecl(const DeclContext *DC, const Decl *D) {
 }
 
 void ASTWriter::AddedCXXImplicitMember(const CXXRecordDecl *RD, const Decl *D) {
-  if (Chain && Chain->isProcessingUpdateRecords()) return;
   assert(D->isImplicit());
 
   // We're only interested in cases where a local declaration is added to an
   // imported context.
-  if (D->isFromASTFile() || !isImportedDeclContext(Chain, RD))
+  if (D->isFromASTFile() || !isImportedDeclContext(RD))
     return;
 
   if (!isa<CXXMethodDecl>(D))
@@ -4877,88 +4593,7 @@ void ASTWriter::AddedCXXImplicitMember(const CXXRecordDecl *RD, const Decl *D) {
       DeclUpdate(DeclUpdateKind::CXXAddedImplicitMember, D));
 }
 
-void ASTWriter::ResolvedExceptionSpec(const FunctionDecl *FD) {
-  if (Chain && Chain->isProcessingUpdateRecords()) return;
-  assert(!DoneWritingDeclsAndTypes && "Already done writing updates!");
-  if (!Chain) return;
-  Chain->forEachImportedKeyDecl(FD, [&](const Decl *D) {
-    // If we don't already know the exception specification for this redecl
-    // chain, add an update record for it.
-    if (isUnresolvedExceptionSpec(cast<FunctionDecl>(D)
-                                      ->getType()
-                                      ->castAs<FunctionProtoType>()
-                                      ->getExceptionSpecType()))
-      DeclUpdates[D].push_back(DeclUpdateKind::CXXResolvedExceptionSpec);
-  });
-}
-
-void ASTWriter::DeducedReturnType(const FunctionDecl *FD, QualType ReturnType) {
-  if (Chain && Chain->isProcessingUpdateRecords()) return;
-  assert(!WritingAST && "Already writing the AST!");
-  if (!Chain) return;
-  Chain->forEachImportedKeyDecl(FD, [&](const Decl *D) {
-    DeclUpdates[D].push_back(
-        DeclUpdate(DeclUpdateKind::CXXDeducedReturnType, ReturnType));
-  });
-}
-
-void ASTWriter::ResolvedOperatorDelete(const CXXDestructorDecl *DD,
-                                       const FunctionDecl *Delete,
-                                       Expr *ThisArg) {
-  if (Chain && Chain->isProcessingUpdateRecords()) return;
-  assert(!WritingAST && "Already writing the AST!");
-  assert(Delete && "Not given an operator delete");
-  if (!Chain) return;
-  Chain->forEachImportedKeyDecl(DD, [&](const Decl *D) {
-    DeclUpdates[D].push_back(
-        DeclUpdate(DeclUpdateKind::CXXResolvedDtorDelete, Delete));
-  });
-}
-
-void ASTWriter::ResolvedOperatorGlobDelete(const CXXDestructorDecl *DD,
-                                           const FunctionDecl *GlobDelete) {
-  if (Chain && Chain->isProcessingUpdateRecords())
-    return;
-  assert(!WritingAST && "Already writing the AST!");
-  assert(GlobDelete && "Not given an operator delete");
-  if (!Chain)
-    return;
-  Chain->forEachImportedKeyDecl(DD, [&](const Decl *D) {
-    DeclUpdates[D].push_back(
-        DeclUpdate(DeclUpdateKind::CXXResolvedDtorGlobDelete, GlobDelete));
-  });
-}
-
-void ASTWriter::ResolvedOperatorArrayDelete(const CXXDestructorDecl *DD,
-                                            const FunctionDecl *ArrayDelete) {
-  if (Chain && Chain->isProcessingUpdateRecords())
-    return;
-  assert(!WritingAST && "Already writing the AST!");
-  assert(ArrayDelete && "Not given an operator delete");
-  if (!Chain)
-    return;
-  Chain->forEachImportedKeyDecl(DD, [&](const Decl *D) {
-    DeclUpdates[D].push_back(
-        DeclUpdate(DeclUpdateKind::CXXResolvedDtorArrayDelete, ArrayDelete));
-  });
-}
-
-void ASTWriter::ResolvedOperatorGlobArrayDelete(
-    const CXXDestructorDecl *DD, const FunctionDecl *GlobArrayDelete) {
-  if (Chain && Chain->isProcessingUpdateRecords())
-    return;
-  assert(!WritingAST && "Already writing the AST!");
-  assert(GlobArrayDelete && "Not given an operator delete");
-  if (!Chain)
-    return;
-  Chain->forEachImportedKeyDecl(DD, [&](const Decl *D) {
-    DeclUpdates[D].push_back(DeclUpdate(
-        DeclUpdateKind::CXXResolvedDtorGlobArrayDelete, GlobArrayDelete));
-  });
-}
-
 void ASTWriter::CompletedImplicitDefinition(const FunctionDecl *D) {
-  if (Chain && Chain->isProcessingUpdateRecords()) return;
   assert(!WritingAST && "Already writing the AST!");
   if (!D->isFromASTFile())
     return; // Declaration not imported from PCH.
@@ -4973,7 +4608,6 @@ void ASTWriter::CompletedImplicitDefinition(const FunctionDecl *D) {
 }
 
 void ASTWriter::VariableDefinitionInstantiated(const VarDecl *D) {
-  if (Chain && Chain->isProcessingUpdateRecords()) return;
   assert(!WritingAST && "Already writing the AST!");
   if (!D->isFromASTFile())
     return;
@@ -4982,7 +4616,6 @@ void ASTWriter::VariableDefinitionInstantiated(const VarDecl *D) {
 }
 
 void ASTWriter::FunctionDefinitionInstantiated(const FunctionDecl *D) {
-  if (Chain && Chain->isProcessingUpdateRecords()) return;
   assert(!WritingAST && "Already writing the AST!");
   if (!D->isFromASTFile())
     return;
@@ -4996,7 +4629,6 @@ void ASTWriter::FunctionDefinitionInstantiated(const FunctionDecl *D) {
 }
 
 void ASTWriter::InstantiationRequested(const ValueDecl *D) {
-  if (Chain && Chain->isProcessingUpdateRecords()) return;
   assert(!WritingAST && "Already writing the AST!");
   if (!D->isFromASTFile())
     return;
@@ -5013,7 +4645,6 @@ void ASTWriter::InstantiationRequested(const ValueDecl *D) {
 }
 
 void ASTWriter::DefaultArgumentInstantiated(const ParmVarDecl *D) {
-  if (Chain && Chain->isProcessingUpdateRecords()) return;
   assert(!WritingAST && "Already writing the AST!");
   if (!D->isFromASTFile())
     return;
@@ -5032,7 +4663,6 @@ void ASTWriter::DefaultMemberInitializerInstantiated(const FieldDecl *D) {
 }
 
 void ASTWriter::DeclarationMarkedUsed(const Decl *D) {
-  if (Chain && Chain->isProcessingUpdateRecords()) return;
   assert(!WritingAST && "Already writing the AST!");
 
   // If there is *any* declaration of the entity that's not from an AST file,
@@ -5047,7 +4677,6 @@ void ASTWriter::DeclarationMarkedUsed(const Decl *D) {
 
 void ASTWriter::AddedAttributeToRecord(const Attr *Attr,
                                        const RecordDecl *Record) {
-  if (Chain && Chain->isProcessingUpdateRecords()) return;
   assert(!WritingAST && "Already writing the AST!");
   if (!Record->isFromASTFile())
     return;
@@ -5061,8 +4690,6 @@ void ASTWriter::AddedCXXTemplateSpecialization(
 
   if (!TD->getFirstDecl()->isFromASTFile())
     return;
-  if (Chain && Chain->isProcessingUpdateRecords())
-    return;
 
   DeclsToEmitEvenIfUnreferenced.push_back(D);
 }
@@ -5073,8 +4700,6 @@ void ASTWriter::AddedCXXTemplateSpecialization(
 
   if (!TD->getFirstDecl()->isFromASTFile())
     return;
-  if (Chain && Chain->isProcessingUpdateRecords())
-    return;
 
   DeclsToEmitEvenIfUnreferenced.push_back(D);
 }
@@ -5084,8 +4709,6 @@ void ASTWriter::AddedCXXTemplateSpecialization(const FunctionTemplateDecl *TD,
   assert(!WritingAST && "Already writing the AST!");
 
   if (!TD->getFirstDecl()->isFromASTFile())
-    return;
-  if (Chain && Chain->isProcessingUpdateRecords())
     return;
 
   DeclsToEmitEvenIfUnreferenced.push_back(D);
