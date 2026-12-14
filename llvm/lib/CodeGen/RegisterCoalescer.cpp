@@ -2259,9 +2259,6 @@ RegisterCoalescer::JoinResult RegisterCoalescer::joinCopy(
   // being merged.
   LIS->removeInterval(CP.getSrcReg());
 
-  // Update regalloc hint.
-  TRI->updateRegAllocHint(CP.getSrcReg(), CP.getDstReg(), *MF);
-
   LLVM_DEBUG({
     dbgs() << "\tSuccess: " << printReg(CP.getSrcReg(), TRI, CP.getSrcIdx())
            << " -> " << printReg(CP.getDstReg(), TRI, CP.getDstIdx()) << '\n';
@@ -4309,7 +4306,7 @@ bool RegisterCoalescer::run(MachineFunction &fn) {
   const TargetSubtargetInfo &STI = fn.getSubtarget();
   TRI = STI.getRegisterInfo();
   TII = STI.getInstrInfo();
-  JoinGlobalCopies = STI.enableJoinGlobalCopies();
+  JoinGlobalCopies = STI.enableMachineScheduler();
 
   // If there are PHIs tracked by debug-info, they will need updating during
   // coalescing. Build an index of those PHIs to ease updating.

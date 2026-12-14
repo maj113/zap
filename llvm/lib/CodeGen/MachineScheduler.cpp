@@ -142,32 +142,6 @@ protected:
   ScheduleDAGInstrs *createMachineScheduler();
 };
 
-/// Impl class for SSAMachineScheduler.
-class SSAMachineSchedulerImpl : public MachineSchedulerBase {
-  // These are only for using MF.verify()
-  // remove when verify supports passing in all analyses
-  MachineFunctionPass *P = nullptr;
-
-public:
-  struct RequiredAnalyses {
-    MachineLoopInfo &MLI;
-    AAResults &AA;
-    LiveIntervals &LIS;
-    RegisterClassInfo &RegClassInfo;
-    MachineBlockFrequencyInfo &MBFI;
-  };
-
-  SSAMachineSchedulerImpl() {}
-  // Migration only
-  void setLegacyPass(MachineFunctionPass *P) { this->P = P; }
-
-  bool run(MachineFunction &MF, const TargetMachine &TM,
-           const RequiredAnalyses &Analyses);
-
-protected:
-  ScheduleDAGInstrs *createMachineScheduler();
-};
-
 /// Impl class for PostMachineScheduler.
 class PostMachineSchedulerImpl : public MachineSchedulerBase {
   // These are only for using MF.verify()
@@ -197,7 +171,6 @@ protected:
 using impl_detail::MachineSchedulerBase;
 using impl_detail::MachineSchedulerImpl;
 using impl_detail::PostMachineSchedulerImpl;
-using impl_detail::SSAMachineSchedulerImpl;
 
 namespace {
 /// MachineScheduler runs after coalescing and before register allocation.
@@ -208,18 +181,6 @@ public:
   MachineSchedulerLegacy();
   void getAnalysisUsage(AnalysisUsage &AU) const override;
   bool runOnMachineFunction(MachineFunction&) override;
-
-  static char ID; // Class identification, replacement for typeinfo
-};
-
-/// SSAMachineScheduler runs before PHI elimination.
-class SSAMachineSchedulerLegacy : public MachineFunctionPass {
-  SSAMachineSchedulerImpl Impl;
-
-public:
-  SSAMachineSchedulerLegacy();
-  void getAnalysisUsage(AnalysisUsage &AU) const override;
-  bool runOnMachineFunction(MachineFunction &) override;
 
   static char ID; // Class identification, replacement for typeinfo
 };
@@ -255,38 +216,6 @@ INITIALIZE_PASS_END(MachineSchedulerLegacy, DEBUG_TYPE,
 MachineSchedulerLegacy::MachineSchedulerLegacy() : MachineFunctionPass(ID) {}
 
 void MachineSchedulerLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
-  AU.setPreservesCFG();
-  AU.addRequired<MachineLoopInfoWrapperPass>();
-  AU.addRequired<AAResultsWrapperPass>();
-  AU.addRequired<TargetPassConfig>();
-  AU.addPreserved<SlotIndexesWrapperPass>();
-  AU.addRequired<LiveIntervalsWrapperPass>();
-  AU.addPreserved<LiveIntervalsWrapperPass>();
-  AU.addRequired<MachineRegisterClassInfoWrapperPass>();
-  AU.addRequired<MachineBlockFrequencyInfoWrapperPass>();
-  MachineFunctionPass::getAnalysisUsage(AU);
-}
-
-char SSAMachineSchedulerLegacy::ID = 0;
-
-char &llvm::SSAMachineSchedulerID = SSAMachineSchedulerLegacy::ID;
-
-INITIALIZE_PASS_BEGIN(SSAMachineSchedulerLegacy, "ssa-machine-scheduler",
-                      "SSA Machine Instruction Scheduler", false, false)
-INITIALIZE_PASS_DEPENDENCY(AAResultsWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineLoopInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(SlotIndexesWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(LiveIntervalsWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineBlockFrequencyInfoWrapperPass);
-INITIALIZE_PASS_END(SSAMachineSchedulerLegacy, "ssa-machine-scheduler",
-                    "SSA Machine Instruction Scheduler", false, false)
-
-SSAMachineSchedulerLegacy::SSAMachineSchedulerLegacy()
-    : MachineFunctionPass(ID) {
-  initializeSSAMachineSchedulerLegacyPass(*PassRegistry::getPassRegistry());
-}
-
-void SSAMachineSchedulerLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.setPreservesCFG();
   AU.addRequired<MachineLoopInfoWrapperPass>();
   AU.addRequired<AAResultsWrapperPass>();
@@ -393,39 +322,6 @@ bool MachineSchedulerImpl::run(MachineFunction &Func, const TargetMachine &TM,
   return true;
 }
 
-/// Instantiate a ScheduleDAGInstrs that will be owned by the caller.
-ScheduleDAGInstrs *SSAMachineSchedulerImpl::createMachineScheduler() {
-  // Get the default scheduler set by the target for this function.
-  ScheduleDAGInstrs *Scheduler = TM->createMachineScheduler(this);
-  if (Scheduler)
-    return Scheduler;
-
-  // Default to GenericScheduler.
-  return createSchedLive(this);
-}
-
-bool SSAMachineSchedulerImpl::run(MachineFunction &Func,
-                                  const TargetMachine &TM,
-                                  const RequiredAnalyses &Analyses) {
-  MF = &Func;
-  MLI = &Analyses.MLI;
-  this->TM = &TM;
-  AA = &Analyses.AA;
-  LIS = &Analyses.LIS;
-  RegClassInfo = &Analyses.RegClassInfo;
-  MBFI = &Analyses.MBFI;
-
-  RegClassInfo->runOnMachineFunction(*MF);
-
-  // Instantiate the selected scheduler for this target, function, and
-  // optimization level.
-  std::unique_ptr<ScheduleDAGInstrs> Scheduler(createMachineScheduler());
-  scheduleRegions(*Scheduler, false);
-
-  LLVM_DEBUG(LIS->dump());
-  return true;
-}
-
 /// Instantiate a ScheduleDAGInstrs for PostRA scheduling that will be owned by
 /// the caller. We don't have a command line option to override the postRA
 /// scheduler. The Target must configure it.
@@ -492,30 +388,12 @@ bool MachineSchedulerLegacy::runOnMachineFunction(MachineFunction &MF) {
   return Impl.run(MF, TM, {MLI, AA, LIS, RegClassInfo, MBFI});
 }
 
-bool SSAMachineSchedulerLegacy::runOnMachineFunction(MachineFunction &MF) {
-  if (skipFunction(MF.getFunction()))
-    return false;
-
-  if (!MF.getSubtarget().enableSSAMachineScheduler())
-    return false;
-
-  auto &MLI = getAnalysis<MachineLoopInfoWrapperPass>().getLI();
-  auto &TM = getAnalysis<TargetPassConfig>().getTM<TargetMachine>();
-  auto &AA = getAnalysis<AAResultsWrapperPass>().getAAResults();
-  auto &LIS = getAnalysis<LiveIntervalsWrapperPass>().getLIS();
-  auto &RegClassInfo =
-      getAnalysis<MachineRegisterClassInfoWrapperPass>().getRCI();
-  auto &MBFI = getAnalysis<MachineBlockFrequencyInfoWrapperPass>().getMBFI();
-
-  Impl.setLegacyPass(this);
-  return Impl.run(MF, TM, {MLI, AA, LIS, RegClassInfo, MBFI});
-}
-
 bool PostMachineSchedulerLegacy::runOnMachineFunction(MachineFunction &MF) {
   if (skipFunction(MF.getFunction()))
     return false;
 
-  if (!MF.getSubtarget().enablePostRAMachineScheduler()) {
+  const TargetSubtargetInfo &ST = MF.getSubtarget();
+  if (!ST.enableMachineScheduler() || !ST.enablePostRAScheduler()) {
     LLVM_DEBUG(dbgs() << "Subtarget disables post-MI-sched.\n");
     return false;
   }
@@ -3284,11 +3162,10 @@ bool llvm::tryPressure(const PressureChange &TryP, const PressureChange &CandP,
                    Reason);
   }
 
-  int TryRank = TryP.isValid() ? TRI->getRegPressureSetScore(MF, TryPSet) :
-                                 std::numeric_limits<int>::max();
+  // Every target scores a pressure set by its ID.
+  int TryRank = TryP.isValid() ? TryPSet : std::numeric_limits<int>::max();
 
-  int CandRank = CandP.isValid() ? TRI->getRegPressureSetScore(MF, CandPSet) :
-                                   std::numeric_limits<int>::max();
+  int CandRank = CandP.isValid() ? CandPSet : std::numeric_limits<int>::max();
 
   // If the candidates are decreasing pressure, reverse priority.
   if (TryP.getUnitInc() < 0)
@@ -3805,18 +3682,12 @@ void PostGenericScheduler::initialize(ScheduleDAGMI *Dag) {
 void PostGenericScheduler::initPolicy(MachineBasicBlock::iterator Begin,
                                       MachineBasicBlock::iterator End,
                                       unsigned NumRegionInstrs) {
-  const MachineFunction &MF = *Begin->getMF();
-
   // Default to top-down because it was implemented first and existing targets
   // expect that behavior by default.
   RegionPolicy.OnlyTopDown = true;
   RegionPolicy.OnlyBottomUp = false;
 
-  // Allow the subtarget to override default policy.
-  SchedRegion Region(Begin, End, NumRegionInstrs);
-  MF.getSubtarget().overridePostRASchedPolicy(RegionPolicy, Region);
-
-  // After subtarget overrides, apply command line options.
+  // Apply command line options (no subtarget overrides the post-RA policy).
   if (PostRADirection == MISched::TopDown) {
     RegionPolicy.OnlyTopDown = true;
     RegionPolicy.OnlyBottomUp = false;

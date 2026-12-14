@@ -917,21 +917,6 @@ public:
     llvm_unreachable("Target didn't implement TargetInstrInfo::copyPhysReg!");
   }
 
-  /// Allow targets to tell MachineVerifier whether a specific register
-  /// MachineOperand can be used as part of PC-relative addressing.
-  /// PC-relative addressing modes in many CISC architectures contain
-  /// (non-PC) registers as offsets or scaling values, which inherently
-  /// tags the corresponding MachineOperand with OPERAND_PCREL.
-  ///
-  /// @param MI The instruction containing the operand in question.
-  /// @param OpIdx The index of the operand in question. It should always be a
-  /// register operand.
-  /// @return Whether this operand is allowed to be used PC-relatively.
-  virtual bool isPCRelRegisterOperandLegal(const MachineInstr &MI,
-                                           unsigned OpIdx) const {
-    return false;
-  }
-
   /// Return an index for MachineJumpTableInfo if \p insn is an indirect jump
   /// using a jump table, otherwise -1.
   virtual int getJumpTableIndex(const MachineInstr &MI) const { return -1; }
@@ -1781,13 +1766,6 @@ public:
     return Inst.isReturn() && Inst.isCall();
   }
 
-  /// Allows targets to use appropriate copy instruction while spilitting live
-  /// range of a register in register allocation.
-  virtual unsigned getLiveRangeSplitOpcode(Register Reg,
-                                           const MachineFunction &MF) const {
-    return TargetOpcode::COPY;
-  }
-
   /// Returns a \p outliner::OutlinedFunction struct containing target-specific
   /// information for a set of outlining candidates. Returns std::nullopt if the
   /// candidates are not suitable for outlining. \p MinRepeats is the minimum
@@ -1807,14 +1785,6 @@ public:
   virtual void mergeOutliningCandidateAttributes(
       Function &F, std::vector<outliner::Candidate> &Candidates) const;
 
-  /// Return true if the target supports outlining candidates from multiple
-  /// input sections in one pass.
-  ///
-  /// A target that enables this must not independently reject functions with
-  /// a section marking in isFunctionSafeToOutlineFrom(), otherwise such
-  /// functions never reach the outliner and this hook has no effect.
-  virtual bool supportsSectionAwareOutlining() const { return false; }
-
 protected:
   /// Target-dependent implementation for getOutliningTypeImpl.
   virtual outliner::InstrType
@@ -1833,8 +1803,7 @@ public:
 
   /// Optional target hook that returns true if \p MBB is safe to outline from,
   /// and returns any target-specific information in \p Flags.
-  virtual bool isMBBSafeToOutlineFrom(MachineBasicBlock &MBB,
-                                      unsigned &Flags) const;
+  bool isMBBSafeToOutlineFrom(MachineBasicBlock &MBB, unsigned &Flags) const;
 
   /// Optional target hook which partitions \p MBB into outlinable ranges for
   /// instruction mapping purposes. Each range is defined by two iterators:

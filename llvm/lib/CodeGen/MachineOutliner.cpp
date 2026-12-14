@@ -555,30 +555,6 @@ void MachineOutliner::emitOutlinedFunctionRemark(OutlinedFunction &OF) {
   MORE.emit(R);
 }
 
-static StringRef getCandidateInputSection(const Candidate &C) {
-  const Function &F = C.getMF()->getFunction();
-  return F.hasSection() ? F.getSection() : StringRef();
-}
-
-static SmallVector<std::vector<Candidate>>
-partitionCandidatesByInputSection(std::vector<Candidate> &Candidates) {
-  // Each candidate belongs to exactly one MachineFunction, so the partitions
-  // are disjoint and can be outlined independently.
-  SmallVector<std::vector<Candidate>> Partitions;
-  SmallVector<StringRef> Sections;
-  for (Candidate &C : Candidates) {
-    StringRef Section = getCandidateInputSection(C);
-    auto It = llvm::find(Sections, Section);
-    if (It == Sections.end()) {
-      Sections.push_back(Section);
-      Partitions.emplace_back();
-      It = Sections.end() - 1;
-    }
-    Partitions[std::distance(Sections.begin(), It)].push_back(std::move(C));
-  }
-  return Partitions;
-}
-
 void MachineOutliner::createOutlinedFunctionIfBeneficial(
     std::vector<Candidate> &Candidates, unsigned StringLen, unsigned MinRepeats,
     const TargetInstrInfo &TII,
@@ -692,34 +668,10 @@ void MachineOutliner::findCandidates(
     const TargetInstrInfo *TII =
         CandidatesForRepeatedSeq[0].getMF()->getSubtarget().getInstrInfo();
 
-    // Targets that do not opt in to section aware outlining never map
-    // functions with a section marking, so every candidate would land in a
-    // single partition. Skip partitioning entirely to avoid the allocation.
-    if (!TII->supportsSectionAwareOutlining()) {
-      createOutlinedFunctionIfBeneficial(CandidatesForRepeatedSeq, StringLen,
-                                         MinRepeats, *TII, FunctionList);
-      continue;
-    }
-
-    LLVM_DEBUG(
-        dbgs()
-        << "*** Section Aware Outlining is enabled for the target *** \n");
-
-    SmallVector<std::vector<Candidate>> Partitions =
-        partitionCandidatesByInputSection(CandidatesForRepeatedSeq);
-    LLVM_DEBUG(dbgs() << "    Input section partitions: " << Partitions.size()
-                      << "\n");
-
-    for (std::vector<Candidate> &Partition : Partitions) {
-      LLVM_DEBUG({
-        StringRef Section = getCandidateInputSection(Partition.front());
-        dbgs() << "    .. section '"
-               << (Section.empty() ? StringRef("<none>") : Section)
-               << "': " << Partition.size() << " candidates\n";
-      });
-      createOutlinedFunctionIfBeneficial(Partition, StringLen, MinRepeats, *TII,
-                                         FunctionList);
-    }
+    // No target outlines section-aware: functions with a section marking are
+    // never mapped, so every candidate lands in a single partition.
+    createOutlinedFunctionIfBeneficial(CandidatesForRepeatedSeq, StringLen,
+                                       MinRepeats, *TII, FunctionList);
   }
 }
 
@@ -755,15 +707,6 @@ MachineFunction *MachineOutliner::createOutlinedFunction(
       *FirstCand.getMF()->getSubtarget().getInstrInfo();
 
   TII.mergeOutliningCandidateAttributes(*F, OF.Candidates);
-
-  if (TII.supportsSectionAwareOutlining()) {
-    const Function &ParentFn = FirstCand.getMF()->getFunction();
-    if (ParentFn.hasSection()) {
-      F->setSection(ParentFn.getSection());
-      LLVM_DEBUG(dbgs() << "  INHERITED SECTION: " << ParentFn.getSection()
-                        << "\n");
-    }
-  }
 
   // Set uwtable, so we generate eh_frame.
   UWTableKind UW = std::accumulate(
