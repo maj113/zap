@@ -153,7 +153,8 @@ private:
   mutable tools::darwin::VerifyDebug *VerifyDebug = nullptr;
 
   /// The version of the linker known to be available in the tool chain.
-  mutable std::optional<VersionTuple> LinkerVersion;
+  mutable VersionTuple LinkerVersion;
+  mutable bool HaveLinkerVersion = false;
 
 public:
   MachO(const Driver &D, const llvm::Triple &Triple,
@@ -349,8 +350,8 @@ public:
   /// The information about the darwin SDK that was used.
   mutable std::optional<DarwinSDKInfo> SDKInfo;
 
-  /// The target variant triple that was specified (if any).
-  mutable std::optional<llvm::Triple> TargetVariantTriple;
+  /// The target variant triple that was specified (empty if none).
+  mutable llvm::Triple TargetVariantTriple;
 
 private:
   void AddDeploymentTarget(llvm::opt::DerivedArgList &Args) const;
