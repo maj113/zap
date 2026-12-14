@@ -2993,9 +2993,6 @@ void FunctionProtoType::Profile(llvm::FoldingSetNodeID &ID, QualType Result,
     //
     // This is not only an optimization but avoids an access on uninitialized
     // fields during the profiling.
-    //
-    // See clang/test/Modules/concept-specialization-deserialization.cppm for
-    // an example.
     ID.AddPointer(epi.ExceptionSpec.NoexceptExpr);
   } else if (epi.ExceptionSpec.Type == EST_DependentNoexcept) {
     // getFunctionTypeInternal compares noexcept expressions after the lookup,

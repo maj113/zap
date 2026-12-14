@@ -2112,7 +2112,7 @@ emitPossiblyUnreachableDiags(Sema &S, AnalysisDeclContext &AC,
             const CFGBlock *Block = AC.getBlockForRegisteredExpression(St);
             // FIXME: We should be able to assert that block is non-null, but
             // the CFG analysis can skip potentially-evaluated expressions in
-            // edge cases; see test/Sema/vla-2.c.
+            // edge cases.
             if (Block && Analysis)
               if (!Analysis->isReachable(&AC.getCFG()->getEntry(), Block))
                 return false;

@@ -5305,7 +5305,7 @@ static FieldDecl *FindFieldDeclInstantiationPattern(const ASTContext &Ctx,
       Lookup, [](auto &&L) { return isa<FieldDecl>(*L); });
   if (Rng.empty())
     return nullptr;
-  // FIXME: this breaks clang/test/Modules/pr28812.cpp
+  // FIXME: this assertion breaks modules:
   // assert(std::distance(Rng.begin(), Rng.end()) <= 1
   //       && "Duplicated instantiation pattern for field decl");
   return cast<FieldDecl>(*Rng.begin());
