@@ -488,6 +488,11 @@ template <typename T> constexpr const T &minOf(const T &A, const T &B) {
   return B < A ? B : A;
 }
 
+/// As std::max for two values: \p A unless it is less than \p B.
+template <typename T> constexpr const T &maxOf(const T &A, const T &B) {
+  return A < B ? B : A;
+}
+
 /// As std::fill: memset for single bytes of integral type, and for zero
 /// scalars, as MSVC's STL does.
 template <typename It, typename T>

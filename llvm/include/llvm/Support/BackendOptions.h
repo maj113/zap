@@ -20,7 +20,7 @@
 #include "llvm/ADT/BoolOrDefault.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Compiler.h"
-#include <optional>
+#include "llvm/Support/Freestanding.h"
 
 namespace llvm {
 
@@ -35,6 +35,9 @@ enum class RunOutliner {
 };
 
 struct BackendOptions {
+  /// The value of a numeric option nobody gave.
+  static constexpr uint64_t NotGiven = ~uint64_t(0);
+
   // -enable-machine-outliner[=always|optimistic-pgo|conservative-pgo|never]
   RunOutliner EnableMachineOutliner = RunOutliner::TargetDefault;
   // -machine-outliner-reruns=<n>: runs of the outliner after the first.
@@ -98,12 +101,15 @@ struct BackendOptions {
   // -x86-branches-within-32B-boundaries (-mbranches-within-32B-boundaries):
   // align fused and unconditional branches and conditional jumps to 32 bytes.
   bool X86BranchesWithin32BBoundaries = false;
-  // -x86-align-branch-boundary=<n> (-malign-branch-boundary=).
-  std::optional<unsigned> X86AlignBranchBoundary;
-  // -x86-align-branch=<type+type+...> (-malign-branch=): the branches to align.
-  std::optional<StringRef> X86AlignBranch;
-  // -x86-pad-max-prefix-size=<n> (-mpad-max-prefix-size=).
-  std::optional<unsigned> X86PadMaxPrefixSize;
+  // -x86-align-branch-boundary=<n> (-malign-branch-boundary=), an unsigned;
+  // NotGiven unless given.
+  uint64_t X86AlignBranchBoundary = NotGiven;
+  // -x86-align-branch=<type+type+...> (-malign-branch=): the branches to align;
+  // a null data() unless given.
+  StringRef X86AlignBranch;
+  // -x86-pad-max-prefix-size=<n> (-mpad-max-prefix-size=), an unsigned;
+  // NotGiven unless given.
+  uint64_t X86PadMaxPrefixSize = NotGiven;
   // -pgo-instrument-cold-function-only and -pgo-function-entry-coverage
   // (-fprofile-generate-cold-function-coverage), and
   // -pgo-temporal-instrumentation (-ftemporal-profile).

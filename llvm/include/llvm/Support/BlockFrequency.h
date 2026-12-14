@@ -16,7 +16,6 @@
 #include "llvm/Support/Compiler.h"
 #include <cassert>
 #include <cstdint>
-#include <optional>
 
 namespace llvm {
 

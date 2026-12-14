@@ -27,7 +27,6 @@
 #include <cstdint>
 #include <limits>
 #include <string>
-#include <tuple>
 #include <utility>
 
 namespace llvm {
@@ -610,16 +609,19 @@ public:
   void dump() const { return ScaledNumberBase::dump(Digits, Scale, Width); }
 
   ScaledNumber &operator+=(const ScaledNumber &X) {
-    std::tie(Digits, Scale) =
-        ScaledNumbers::getSum(Digits, Scale, X.Digits, X.Scale);
+    auto Sum = ScaledNumbers::getSum(Digits, Scale, X.Digits, X.Scale);
+    Digits = Sum.first;
+    Scale = Sum.second;
     // Check for exponent past MaxScale.
     if (Scale > ScaledNumbers::MaxScale)
       *this = getLargest();
     return *this;
   }
   ScaledNumber &operator-=(const ScaledNumber &X) {
-    std::tie(Digits, Scale) =
+    auto Difference =
         ScaledNumbers::getDifference(Digits, Scale, X.Digits, X.Scale);
+    Digits = Difference.first;
+    Scale = Difference.second;
     return *this;
   }
   ScaledNumber &operator*=(const ScaledNumber &X);

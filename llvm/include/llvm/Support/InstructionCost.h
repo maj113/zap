@@ -21,7 +21,6 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/Freestanding.h"
-#include <tuple>
 
 namespace llvm {
 
@@ -207,7 +206,9 @@ public:
   /// the states are valid and users can test for validity of the cost
   /// explicitly.
   bool operator<(const InstructionCost &RHS) const {
-    return std::tie(State, Value) < std::tie(RHS.State, RHS.Value);
+    if (State != RHS.State)
+      return State < RHS.State;
+    return Value < RHS.Value;
   }
 
   bool operator==(const InstructionCost &RHS) const {

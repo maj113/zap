@@ -16,8 +16,6 @@
 
 #include "llvm/Support/Windows/WindowsSupport.h"
 
-#include <bitset>
-
 // Windows will at times define MemoryFence.
 #ifdef MemoryFence
 #undef MemoryFence
@@ -132,7 +130,7 @@ struct ProcessorGroup {
   uint64_t Affinity;
 
   unsigned useableCores() const {
-    return std::max(1U, UsableThreads / ThreadsPerCore);
+    return llvm::detail::maxOf(1U, UsableThreads / ThreadsPerCore);
   }
 };
 
@@ -160,25 +158,30 @@ static bool IterateProcInfo(LOGICAL_PROCESSOR_RELATIONSHIP Relationship, F Fn) {
   return true;
 }
 
-static std::optional<std::vector<USHORT>> getActiveGroups() {
+/// The processor groups the process may run on, in \p Groups; false if
+/// Windows can't tell.
+static bool getActiveGroups(llvm::SmallVectorImpl<USHORT> &Groups) {
   USHORT Count = 0;
   if (::GetProcessGroupAffinity(GetCurrentProcess(), &Count, nullptr))
-    return std::nullopt;
+    return false;
 
   if (GetLastError() != ERROR_INSUFFICIENT_BUFFER)
-    return std::nullopt;
+    return false;
 
-  std::vector<USHORT> Groups;
   Groups.resize(Count);
-  if (!::GetProcessGroupAffinity(GetCurrentProcess(), &Count, Groups.data()))
-    return std::nullopt;
-
-  return Groups;
+  return ::GetProcessGroupAffinity(GetCurrentProcess(), &Count, Groups.data());
 }
 
+/// The machine's processor groups, computed once, in storage never freed.
 static llvm::ArrayRef<ProcessorGroup> getProcessorGroups() {
-  auto computeGroups = []() {
+  auto computeGroups = []() -> llvm::ArrayRef<ProcessorGroup> {
     llvm::SmallVector<ProcessorGroup, 4> Groups;
+    auto Keep = [&]() -> llvm::ArrayRef<ProcessorGroup> {
+      auto *Kept = static_cast<ProcessorGroup *>(
+          llvm::safe_malloc(Groups.size() * sizeof(ProcessorGroup)));
+      llvm::copy(Groups, Kept);
+      return llvm::ArrayRef<ProcessorGroup>(Kept, Groups.size());
+    };
 
     auto HandleGroup = [&](SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *ProcInfo) {
       GROUP_RELATIONSHIP &El = ProcInfo->Group;
@@ -194,7 +197,7 @@ static llvm::ArrayRef<ProcessorGroup> getProcessorGroups() {
     };
 
     if (!IterateProcInfo(RelationGroup, HandleGroup))
-      return std::vector<ProcessorGroup>();
+      return {};
 
     auto HandleProc = [&](SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *ProcInfo) {
       PROCESSOR_RELATIONSHIP &El = ProcInfo->Processor;
@@ -202,17 +205,17 @@ static llvm::ArrayRef<ProcessorGroup> getProcessorGroups() {
       unsigned NumHyperThreads = 1;
       // If the flag is set, each core supports more than one hyper-thread.
       if (El.Flags & LTP_PC_SMT)
-        NumHyperThreads = std::bitset<64>(El.GroupMask[0].Mask).count();
+        NumHyperThreads = llvm::popcount(uint64_t(El.GroupMask[0].Mask));
       unsigned I = El.GroupMask[0].Group;
       Groups[I].ThreadsPerCore = NumHyperThreads;
     };
 
     if (!IterateProcInfo(RelationProcessorCore, HandleProc))
-      return std::vector<ProcessorGroup>();
+      return {};
 
-    auto ActiveGroups = getActiveGroups();
-    if (!ActiveGroups)
-      return std::vector<ProcessorGroup>();
+    llvm::SmallVector<USHORT, 4> ActiveGroups;
+    if (!getActiveGroups(ActiveGroups))
+      return {};
 
     // If there's an affinity mask set, assume the user wants to constrain the
     // current process to only a single CPU group. On Windows, it is not
@@ -222,16 +225,16 @@ static llvm::ArrayRef<ProcessorGroup> getProcessorGroups() {
                                  &SystemAffinityMask)) {
 
       if (ProcessAffinityMask != SystemAffinityMask) {
-        if (llvm::RunningWindows11OrGreater() && ActiveGroups->size() > 1) {
+        if (llvm::RunningWindows11OrGreater() && ActiveGroups.size() > 1) {
           // The process affinity mask is spurious, due to an OS bug, ignore it.
-          return std::vector<ProcessorGroup>(Groups.begin(), Groups.end());
+          return Keep();
         }
 
-        assert(ActiveGroups->size() == 1 &&
+        assert(ActiveGroups.size() == 1 &&
                "When an affinity mask is set, the process is expected to be "
                "assigned to a single processor group!");
 
-        unsigned CurrentGroupID = (*ActiveGroups)[0];
+        unsigned CurrentGroupID = ActiveGroups[0];
         ProcessorGroup NewG{Groups[CurrentGroupID]};
         NewG.Affinity = ProcessAffinityMask;
         NewG.UsableThreads = llvm::popcount(ProcessAffinityMask);
@@ -239,10 +242,10 @@ static llvm::ArrayRef<ProcessorGroup> getProcessorGroups() {
         Groups.push_back(NewG);
       }
     }
-    return std::vector<ProcessorGroup>(Groups.begin(), Groups.end());
+    return Keep();
   };
-  static auto Groups = computeGroups();
-  return llvm::ArrayRef<ProcessorGroup>(Groups);
+  static const llvm::ArrayRef<ProcessorGroup> Groups = computeGroups();
+  return Groups;
 }
 
 template <typename R, typename UnaryPredicate>
