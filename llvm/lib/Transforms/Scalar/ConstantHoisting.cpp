@@ -51,7 +51,6 @@
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicInst.h"
-#include "llvm/IR/Operator.h"
 #include "llvm/IR/Value.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
@@ -351,8 +350,7 @@ void ConstantHoistingPass::collectConstantCandidates(
 
   // Ignore cheap integer constants.
   if (Cost > TargetTransformInfo::TCC_Basic) {
-    ConstPtrUnionType Cand = ConstInt;
-    auto [Itr, Inserted] = ConstCandMap.try_emplace(Cand);
+    auto [Itr, Inserted] = ConstCandMap.try_emplace(ConstInt);
     if (Inserted) {
       ConstIntCandVec.push_back(ConstantCandidate(ConstInt));
       Itr->second = ConstIntCandVec.size() - 1;
@@ -514,33 +512,25 @@ void ConstantHoistingPass::findAndMakeBaseConstant(
     return;
 
   ConstantInt *ConstInt = MaxCostItr->ConstInt;
-  ConstantExpr *ConstExpr = MaxCostItr->ConstExpr;
   ConstantInfo ConstInfo;
   ConstInfo.BaseInt = ConstInt;
-  ConstInfo.BaseExpr = ConstExpr;
   Type *Ty = ConstInt->getType();
 
   // Rebase the constants with respect to the base constant.
   for (auto ConstCand = S; ConstCand != E; ++ConstCand) {
     APInt Diff = ConstCand->ConstInt->getValue() - ConstInt->getValue();
     Constant *Offset = Diff == 0 ? nullptr : ConstantInt::get(Ty, Diff);
-    Type *ConstTy =
-        ConstCand->ConstExpr ? ConstCand->ConstExpr->getType() : nullptr;
     ConstInfo.RebasedConstants.push_back(
-      RebasedConstantInfo(std::move(ConstCand->Uses), Offset, ConstTy));
+        RebasedConstantInfo(std::move(ConstCand->Uses), Offset));
   }
   ConstInfoVec.push_back(std::move(ConstInfo));
 }
 
 /// Finds and combines constant candidates that can be easily
 /// rematerialized with an add from a common base constant.
-void ConstantHoistingPass::findBaseConstants(GlobalVariable *BaseGV) {
-  // If BaseGV is nullptr, find base among candidate constant integers;
-  // Otherwise find base among constant GEPs that share the same BaseGV.
-  ConstCandVecType &ConstCandVec = BaseGV ?
-      ConstGEPCandMap[BaseGV] : ConstIntCandVec;
-  ConstInfoVecType &ConstInfoVec = BaseGV ?
-      ConstGEPInfoMap[BaseGV] : ConstIntInfoVec;
+void ConstantHoistingPass::findBaseConstants() {
+  ConstCandVecType &ConstCandVec = ConstIntCandVec;
+  ConstInfoVecType &ConstInfoVec = ConstIntInfoVec;
 
   // Sort the constants by value and type. This invalidates the mapping!
   llvm::stable_sort(ConstCandVec, [](const ConstantCandidate &LHS,
@@ -626,24 +616,9 @@ void ConstantHoistingPass::emitBaseConstants(Instruction *Base,
                                              UserAdjustment *Adj) {
   Instruction *Mat = Base;
 
-  // The same offset can be dereferenced to different types in nested struct.
-  if (!Adj->Offset && Adj->Ty && Adj->Ty != Base->getType())
-    Adj->Offset = ConstantInt::get(Type::getInt32Ty(*Ctx), 0);
-
   if (Adj->Offset) {
-    if (Adj->Ty) {
-      // Constant being rebased is a ConstantExpr.
-      Mat = GetElementPtrInst::Create(Type::getInt8Ty(*Ctx), Base, Adj->Offset,
-                                      "mat_gep", Adj->MatInsertPt);
-      // Hide it behind a bitcast.
-      Mat = new BitCastInst(Mat, Adj->Ty, "mat_bitcast",
-                            Adj->MatInsertPt->getIterator());
-    } else
-      // Constant being rebased is a ConstantInt.
-      Mat =
-          BinaryOperator::Create(Instruction::Add, Base, Adj->Offset,
+    Mat = BinaryOperator::Create(Instruction::Add, Base, Adj->Offset,
                                  "const_mat", Adj->MatInsertPt->getIterator());
-
     Mat->setDebugLoc(Adj->User.Inst->getDebugLoc());
   }
   Value *Opnd = Adj->User.Inst->getOperand(Adj->User.OpndIdx);
@@ -675,13 +650,7 @@ void ConstantHoistingPass::emitBaseConstants(Instruction *Base,
 
   // Visit constant expression.
   if (auto ConstExpr = dyn_cast<ConstantExpr>(Opnd)) {
-    if (isa<GEPOperator>(ConstExpr)) {
-      // Operand is a ConstantGEP, replace it.
-      updateOperand(Adj->User.Inst, Adj->User.OpndIdx, Mat);
-      return;
-    }
-
-    // Aside from constant GEPs, only constant cast expressions are collected.
+    // Only constant cast expressions are collected.
     assert(ConstExpr->isCast() && "ConstExpr should be a cast");
     Instruction *ConstExprInst = ConstExpr->getAsInstruction();
     ConstExprInst->insertBefore(Adj->MatInsertPt);
@@ -701,11 +670,9 @@ void ConstantHoistingPass::emitBaseConstants(Instruction *Base,
 
 /// Hoist and hide the base constant behind a bitcast and emit
 /// materialization code for derived constants.
-bool ConstantHoistingPass::emitBaseConstants(GlobalVariable *BaseGV) {
+bool ConstantHoistingPass::emitBaseConstants() {
   bool MadeChange = false;
-  SmallVectorImpl<consthoist::ConstantInfo> &ConstInfoVec =
-      BaseGV ? ConstGEPInfoMap[BaseGV] : ConstIntInfoVec;
-  for (const consthoist::ConstantInfo &ConstInfo : ConstInfoVec) {
+  for (const consthoist::ConstantInfo &ConstInfo : ConstIntInfoVec) {
     SmallVector<BasicBlock::iterator, 4> MatInsertPts;
     collectMatInsertPts(ConstInfo.RebasedConstants, MatInsertPts);
     SetVector<BasicBlock::iterator> IPSet =
@@ -731,7 +698,7 @@ bool ConstantHoistingPass::emitBaseConstants(GlobalVariable *BaseGV) {
           // generate rebase for U using the Base dominating U.
           if (IPSet.size() == 1 ||
               DT->dominates(IP->getParent(), OrigMatInsertBB))
-            ToBeRebased.emplace_back(RCI.Offset, RCI.Ty, MatInsertPt, U);
+            ToBeRebased.emplace_back(RCI.Offset, MatInsertPt, U);
         }
       }
 
@@ -742,17 +709,9 @@ bool ConstantHoistingPass::emitBaseConstants(GlobalVariable *BaseGV) {
         continue;
       }
 
-      // Emit an instance of the base at this IP.
-      Instruction *Base = nullptr;
-      // Hoist and hide the base constant behind a bitcast.
-      if (ConstInfo.BaseExpr) {
-        assert(BaseGV && "A base constant expression must have an base GV");
-        Type *Ty = ConstInfo.BaseExpr->getType();
-        Base = new BitCastInst(ConstInfo.BaseExpr, Ty, "const", IP);
-      } else {
-        IntegerType *Ty = ConstInfo.BaseInt->getIntegerType();
-        Base = new BitCastInst(ConstInfo.BaseInt, Ty, "const", IP);
-      }
+      // Emit an instance of the base at this IP, hidden behind a bitcast.
+      IntegerType *Ty = ConstInfo.BaseInt->getIntegerType();
+      Instruction *Base = new BitCastInst(ConstInfo.BaseInt, Ty, "const", IP);
 
       Base->setDebugLoc(IP->getDebugLoc());
 
@@ -800,8 +759,6 @@ bool ConstantHoistingPass::runImpl(Function &Fn, TargetTransformInfo &TTI,
   this->TTI = &TTI;
   this->DT = &DT;
   this->BFI = nullptr;
-  this->DL = &Fn.getDataLayout();
-  this->Ctx = &Fn.getContext();
   this->Entry = &Entry;
   this->PSI = PSI;
   this->OptForSize = llvm::shouldOptimizeForSize(
@@ -815,23 +772,15 @@ bool ConstantHoistingPass::runImpl(Function &Fn, TargetTransformInfo &TTI,
   // Combine constants that can be easily materialized with an add from a common
   // base constant.
   if (!ConstIntCandVec.empty())
-    findBaseConstants(nullptr);
-  for (const auto &MapEntry : ConstGEPCandMap)
-    if (!MapEntry.second.empty())
-      findBaseConstants(MapEntry.first);
+    findBaseConstants();
 
   // Finally hoist the base constant and emit materialization code for dependent
   // constants.
   bool MadeChange = false;
   if (!ConstIntInfoVec.empty()) {
     BFI = BFI ? BFI : GetBFI();
-    MadeChange = emitBaseConstants(nullptr);
+    MadeChange = emitBaseConstants();
   }
-  for (const auto &MapEntry : ConstGEPInfoMap)
-    if (!MapEntry.second.empty()) {
-      BFI = BFI ? BFI : GetBFI();
-      MadeChange |= emitBaseConstants(MapEntry.first);
-    }
 
   // Cleanup dead instructions.
   deleteDeadCastInst();
