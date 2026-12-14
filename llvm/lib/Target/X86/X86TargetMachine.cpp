@@ -64,10 +64,7 @@ extern "C" LLVM_C_ABI void LLVMInitializeX86Target() {
   initializeX86AvoidSFBLegacyPass(PR);
   initializeX86AvoidTrailingCallLegacyPassPass(PR);
   initializeX86SpeculativeLoadHardeningLegacyPass(PR);
-  initializeX86SpeculativeExecutionSideEffectSuppressionLegacyPass(PR);
   initializeX86FlagsCopyLoweringLegacyPass(PR);
-  initializeX86LoadValueInjectionLoadHardeningLegacyPass(PR);
-  initializeX86LoadValueInjectionRetHardeningLegacyPass(PR);
   initializeX86InternalCallContractPass(PR);
   initializeX86OptimizeLEAsLegacyPass(PR);
   initializeX86PartialReductionLegacyPass(PR);
@@ -428,12 +425,6 @@ void X86PassConfig::addMachineSSAOptimization() {
 
 void X86PassConfig::addPostRegAlloc() {
   addPass(createX86FPStackifierLegacyPass());
-  // When -O0 is enabled, the Load Value Injection Hardening pass will fall back
-  // to using the Speculative Execution Side Effect Suppression pass for
-  // mitigation. This is to prevent slow downs due to
-  // analyses needed by the LVIHardening pass when compiling at -O0.
-  if (getOptLevel() != CodeGenOptLevel::None)
-    addPass(createX86LoadValueInjectionLoadHardeningLegacyPass());
 }
 
 void X86PassConfig::addPreSched2() {
@@ -464,16 +455,6 @@ void X86PassConfig::addPreEmitPass() {
 void X86PassConfig::addPreEmitPass2() {
   const Triple &TT = TM->getTargetTriple();
 
-  // The X86 Speculative Execution Pass must run after all control
-  // flow graph modifying passes. As a result it was listed to run right before
-  // the X86 Retpoline Thunks pass. The reason it must run after control flow
-  // graph modifications is that the model of LFENCE in LLVM has to be updated
-  // (FIXME: https://bugs.llvm.org/show_bug.cgi?id=45167). Currently the
-  // placement of this pass was hand checked to ensure that the subsequent
-  // passes don't move the code around the LFENCEs in a way that will hurt the
-  // correctness of this pass. This placement has been shown to work based on
-  // hand inspection of the codegen output.
-  addPass(createX86SpeculativeExecutionSideEffectSuppressionLegacyPass());
   addPass(createX86IndirectThunksLegacyPass());
   addPass(createX86ReturnThunksLegacyPass());
 
@@ -495,7 +476,6 @@ void X86PassConfig::addPreEmitPass2() {
     // Identify valid eh continuation targets for Windows EHCont Guard.
     addPass(createEHContGuardTargetsLegacy());
   }
-  addPass(createX86LoadValueInjectionRetHardeningLegacyPass());
 
   // Analyzes and emits pseudos to support Win x64 Unwind V2. This pass must run
   // after all real instructions have been added to the epilog.
