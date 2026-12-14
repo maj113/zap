@@ -624,35 +624,23 @@ defm trunc_masked_scatter_i32 : masked_gather_scatter<trunc_masked_scatter_i32>;
 def top16Zero: PatLeaf<(i32 GPR32:$src), [{
   return Op.getValueType() == MVT::i32 &&
          CurDAG->MaskedValueIsZero(Op, APInt::getHighBitsSet(32, 16));
-  }]> {
-  let GISelLeafPredicateCode = [{
-    return VT && VT->maskedValueIsZero(Reg, APInt::getHighBitsSet(32, 16)); }];
-}
+  }]>;
 
 // top32Zero - answer true if the upper 32 bits of $src are 0, false otherwise
 def top32Zero: PatLeaf<(i64 GPR64:$src), [{
   return Op.getValueType() == MVT::i64 &&
          CurDAG->MaskedValueIsZero(Op, APInt::getHighBitsSet(64, 32));
-  }]> {
-  let GISelLeafPredicateCode = [{ 
-    return VT && VT->maskedValueIsZero(Reg, APInt::getHighBitsSet(64, 32)); }];
-}
+  }]>;
 
 // topbitsallzero - Return true if all bits except the lowest bit are known zero
 def topbitsallzero32: PatLeaf<(i32 GPR32:$src), [{
   return Op.getValueType() == MVT::i32 &&
          CurDAG->MaskedValueIsZero(Op, APInt::getHighBitsSet(32, 31));
-  }]> {
-  let GISelLeafPredicateCode = [{ 
-    return VT && VT->maskedValueIsZero(Reg, APInt::getHighBitsSet(32, 31)); }];
-}
+  }]>;
 def topbitsallzero64: PatLeaf<(i64 GPR64:$src), [{
   return Op.getValueType() == MVT::i64 &&
          CurDAG->MaskedValueIsZero(Op, APInt::getHighBitsSet(64, 63));
-  }]> {
-  let GISelLeafPredicateCode = [{ 
-    return VT && VT->maskedValueIsZero(Reg, APInt::getHighBitsSet(64, 63)); }];
-}
+  }]>;
 
 // Loads and stores with a minimum alignment.
 class load_aligned<int align_bytes> : PatFrag<(ops node:$ptr), (unindexedload node:$ptr)> {
@@ -1204,12 +1192,7 @@ def AArch64gld1q_index_merge_zero
 def smullwithsignbits : PatFrag<(ops node:$l, node:$r), (mul node:$l, node:$r), [{
   return CurDAG->ComputeNumSignBits(N->getOperand(0)) > 32 &&
          CurDAG->ComputeNumSignBits(N->getOperand(1)) > 32;
-}]> {
-  let GISelPredicateCode = [{
-     return VT->computeNumSignBits(MI.getOperand(1).getReg()) > 32 &&
-            VT->computeNumSignBits(MI.getOperand(2).getReg()) > 32;
-  }];
-}
+}]>;
 
 // Match "nnan" flagged calls to fminnum and fmmaxnum. Then semantically equivalent
 // to fmaximum/fminimum.
@@ -2573,9 +2556,6 @@ def trunc_imm : SDNodeXForm<imm, [{
   return CurDAG->getTargetConstant((uint32_t)N->getZExtValue(), SDLoc(N), MVT::i32);
 }]>;
 
-def gi_trunc_imm : GICustomOperandRenderer<"renderTruncImm">,
-  GISDNodeXFormEquiv<trunc_imm>;
-
 def : Pat<(i64 i64imm_32bit:$src),
           (SUBREG_TO_REG (MOVi32imm (trunc_imm imm:$src)), sub_32)>;
 
@@ -2726,7 +2706,6 @@ def : Pat<(add GPR64:$Rn, neg_cheaper_imm64:$imm),
 
 def trunc_isWorthFoldingALU : PatFrag<(ops node:$src), (trunc $src)> {
   let PredicateCode = [{ return isWorthFoldingALU(SDValue(N, 0)); }];
-  let GISelPredicateCode = [{ return isWorthFoldingIntoExtendedReg(MI, MRI, false); }];
 }
 
 // Patterns for (add X, trunc(shift(Y))), for which we can generate 64bit instructions.
@@ -7023,35 +7002,10 @@ def fixedpoint_xform : SDNodeXForm<timm, [{
   (void)N;
   return V;
 }]>;
-def gi_fixedpoint_xform : GICustomOperandRenderer<"renderFixedPointXForm">,
-                              GISDNodeXFormEquiv<fixedpoint_xform>;
 def fixedpoint_recip_xform : SDNodeXForm<timm, [{
   (void)N;
   return V;
 }]>;
-def gi_fixedpoint_recip_xform
-    : GICustomOperandRenderer<"renderFixedPointRecipXForm">,
-      GISDNodeXFormEquiv<fixedpoint_recip_xform>;
-
-def gi_fixedpoint_f16_i32 : GIComplexOperandMatcher<s32, "selectCVTFixedPoint<32>">,
-                            GIComplexPatternEquiv<fixedpoint_f16_i32>;
-def gi_fixedpoint_f16_i64 : GIComplexOperandMatcher<s32, "selectCVTFixedPoint<64>">,
-                            GIComplexPatternEquiv<fixedpoint_f16_i64>;
-def gi_fixedpoint_f32_i32 : GIComplexOperandMatcher<s32, "selectCVTFixedPoint<32>">,
-                            GIComplexPatternEquiv<fixedpoint_f32_i32>;
-def gi_fixedpoint_f32_i64 : GIComplexOperandMatcher<s32, "selectCVTFixedPoint<64>">,
-                            GIComplexPatternEquiv<fixedpoint_f32_i64>;
-def gi_fixedpoint_f64_i32 : GIComplexOperandMatcher<s64, "selectCVTFixedPoint<32>">,
-                            GIComplexPatternEquiv<fixedpoint_f64_i32>;
-def gi_fixedpoint_f64_i64 : GIComplexOperandMatcher<s64, "selectCVTFixedPoint<64>">,
-                            GIComplexPatternEquiv<fixedpoint_f64_i64>;
-
-def gi_fixedpoint_recip_f32_i32
-    : GIComplexOperandMatcher<s32, "selectCVTFixedPosRecipOperand<32>">,
-      GIComplexPatternEquiv<fixedpoint_recip_f32_i32>;
-def gi_fixedpoint_recip_f64_i64
-    : GIComplexOperandMatcher<s64, "selectCVTFixedPosRecipOperand<64>">,
-      GIComplexPatternEquiv<fixedpoint_recip_f64_i64>;
 
 multiclass FPToIntegerFmulPats<SDPatternOperator round, string INST> { 
   let Predicates = [HasFullFP16] in {
@@ -9612,10 +9566,6 @@ def fixedpoint_scalar_xform : SDNodeXForm<timm, [{
   (void)N;
   return V;
 }]>;
-def gi_fixedpoint_scalar_xform
-    : GICustomOperandRenderer<"renderFixedPointScalarXForm">,
-      GISDNodeXFormEquiv<fixedpoint_scalar_xform>;
-
 multiclass IntegerToFPScalarPats<SDPatternOperator OpNode, string INST> {
   def : Pat<(f16 (fdiv (f16 (OpNode (i32 GPR32:$Rn))), fixedpoint_f16_i32:$scale)),
             (!cast<Instruction>(INST # "SWHri") GPR32:$Rn, fixedpoint_f16_i32:$scale)>;
@@ -9832,17 +9782,6 @@ def fixedpoint_v4f32 : fixedpoint_vec_f32<v4f32>;
 def fixedpoint_v4f16 : fixedpoint_vec_f16<v4f16>;
 def fixedpoint_v8f16 : fixedpoint_vec_f16<v8f16>;
 
-def gi_fixedpoint_v2f64 : GIComplexOperandMatcher<v2s64, "selectCVTFixedPointVec">,
-                          GIComplexPatternEquiv<fixedpoint_v2f64>;
-def gi_fixedpoint_v2f32 : GIComplexOperandMatcher<v2s32, "selectCVTFixedPointVec">,
-                          GIComplexPatternEquiv<fixedpoint_v2f32>;
-def gi_fixedpoint_v4f32 : GIComplexOperandMatcher<v4s32, "selectCVTFixedPointVec">,
-                          GIComplexPatternEquiv<fixedpoint_v4f32>;
-def gi_fixedpoint_v4f16 : GIComplexOperandMatcher<v4s16, "selectCVTFixedPointVec">,
-                          GIComplexPatternEquiv<fixedpoint_v4f16>;
-def gi_fixedpoint_v8f16 : GIComplexOperandMatcher<v8s16, "selectCVTFixedPointVec">,
-                          GIComplexPatternEquiv<fixedpoint_v8f16>;
-
 let Predicates = [HasNEON] in {
 def : Pat<(v2f32 (sint_to_fp (v2i32 (AArch64vashr_exact v2i32:$Vn, i32:$shift)))),
           (SCVTFv2i32_shift $Vn, vecshiftR32:$shift)>;
@@ -9906,31 +9845,11 @@ def fixedpoint_recip_vec_xform : SDNodeXForm<timm, [{
   (void)N;
   return V;
 }]>;
-def gi_fixedpoint_recip_vec_xform
-    : GICustomOperandRenderer<"renderFixedPointRecipXForm">,
-      GISDNodeXFormEquiv<fixedpoint_recip_vec_xform>;
-
 def fixedpoint_recip_v2f64 : fixedpoint_recip_vec_f64<v2f64>;
 def fixedpoint_recip_v2f32 : fixedpoint_recip_vec_f32<v2f32>;
 def fixedpoint_recip_v4f32 : fixedpoint_recip_vec_f32<v4f32>;
 def fixedpoint_recip_v4f16 : fixedpoint_recip_vec_f16<v4f16>;
 def fixedpoint_recip_v8f16 : fixedpoint_recip_vec_f16<v8f16>;
-
-def gi_fixedpoint_recip_v2f64
-    : GIComplexOperandMatcher<v2s64, "selectCVTFixedPosRecipOperandVec">,
-      GIComplexPatternEquiv<fixedpoint_recip_v2f64>;
-def gi_fixedpoint_recip_v2f32
-    : GIComplexOperandMatcher<v2s32, "selectCVTFixedPosRecipOperandVec">,
-      GIComplexPatternEquiv<fixedpoint_recip_v2f32>;
-def gi_fixedpoint_recip_v4f32
-    : GIComplexOperandMatcher<v4s32, "selectCVTFixedPosRecipOperandVec">,
-      GIComplexPatternEquiv<fixedpoint_recip_v4f32>;
-def gi_fixedpoint_recip_v4f16
-    : GIComplexOperandMatcher<v4s16, "selectCVTFixedPosRecipOperandVec">,
-      GIComplexPatternEquiv<fixedpoint_recip_v4f16>;
-def gi_fixedpoint_recip_v8f16
-    : GIComplexOperandMatcher<v8s16, "selectCVTFixedPosRecipOperandVec">,
-      GIComplexPatternEquiv<fixedpoint_recip_v8f16>;
 
 multiclass CVTFRecipPat<ValueType FVT, ValueType IVT,
                         RegisterOperand RC, ComplexPattern fixedpoint> {
@@ -10910,9 +10829,6 @@ def : Pat<(debugtrap), (BRK 0xF000)>;
 def ubsan_trap_xform : SDNodeXForm<timm, [{
   return CurDAG->getTargetConstant(N->getZExtValue() | ('U' << 8), SDLoc(N), MVT::i32);
 }]>;
-
-def gi_ubsan_trap_xform : GICustomOperandRenderer<"renderUbsanTrap">,
-  GISDNodeXFormEquiv<ubsan_trap_xform>;
 
 def ubsan_trap_imm : TImmLeaf<i32, [{
   return isUInt<8>(Imm);

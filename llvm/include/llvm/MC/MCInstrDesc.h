@@ -64,22 +64,7 @@ enum OperandType {
   OPERAND_MEMORY = 3,
   OPERAND_PCREL = 4,
 
-  OPERAND_FIRST_GENERIC = 6,
-  OPERAND_GENERIC_0 = 6,
-  OPERAND_GENERIC_1 = 7,
-  OPERAND_GENERIC_2 = 8,
-  OPERAND_GENERIC_3 = 9,
-  OPERAND_GENERIC_4 = 10,
-  OPERAND_GENERIC_5 = 11,
-  OPERAND_LAST_GENERIC = 11,
-
-  OPERAND_FIRST_GENERIC_IMM = 12,
-  OPERAND_GENERIC_IMM_0 = 12,
-  OPERAND_GENERIC_IMM_1 = 13,
-  OPERAND_GENERIC_IMM_2 = 14,
-  OPERAND_LAST_GENERIC_IMM = 14,
-
-  OPERAND_FIRST_TARGET = 15,
+  OPERAND_FIRST_TARGET = 5,
 };
 
 } // namespace MCOI
@@ -118,26 +103,6 @@ public:
 
   /// Set if this operand is a branch target.
   bool isBranchTarget() const { return Flags & (1 << MCOI::BranchTarget); }
-
-  bool isGenericType() const {
-    return OperandType >= MCOI::OPERAND_FIRST_GENERIC &&
-           OperandType <= MCOI::OPERAND_LAST_GENERIC;
-  }
-
-  unsigned getGenericTypeIndex() const {
-    assert(isGenericType() && "non-generic types don't have an index");
-    return OperandType - MCOI::OPERAND_FIRST_GENERIC;
-  }
-
-  bool isGenericImm() const {
-    return OperandType >= MCOI::OPERAND_FIRST_GENERIC_IMM &&
-           OperandType <= MCOI::OPERAND_LAST_GENERIC_IMM;
-  }
-
-  unsigned getGenericImmIndex() const {
-    assert(isGenericImm() && "non-generic immediates don't have an index");
-    return OperandType - MCOI::OPERAND_FIRST_GENERIC_IMM;
-  }
 };
 
 //===----------------------------------------------------------------------===//
@@ -150,8 +115,7 @@ namespace MCID {
 /// not use these directly.  These all correspond to bitfields in the
 /// MCInstrDesc::Flags field.
 enum Flag {
-  PreISelOpcode = 0,
-  Variadic,
+  Variadic = 0,
   HasOptionalDef,
   Pseudo,
   Meta,
@@ -253,10 +217,6 @@ public:
 
   /// Return flags of this instruction.
   uint64_t getFlags() const { return Flags; }
-
-  /// \returns true if this instruction is emitted before instruction selection
-  /// and should be legalized/regbankselected/selected.
-  bool isPreISelOpcode() const { return Flags & (1ULL << MCID::PreISelOpcode); }
 
   /// Return true if this instruction can have a variable number of
   /// operands.  In this case, the variable operands will be after the normal

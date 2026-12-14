@@ -174,8 +174,8 @@ Printable llvm::printRegClassOrBank(Register Reg,
       OS << StringRef(TRI->getRegClassName(RegInfo.getRegClass(Reg))).lower();
     else {
       OS << "_";
-      assert((RegInfo.def_empty(Reg) || RegInfo.getType(Reg).isValid()) &&
-             "Generic registers must have a valid type");
+      assert(RegInfo.def_empty(Reg) &&
+             "Defined virtual registers must have a register class");
     }
   });
 }
@@ -523,11 +523,6 @@ TargetRegisterInfo::getRegSizeInBits(Register Reg,
     assert(RC && "Unable to deduce the register class");
     return getRegSizeInBits(*RC);
   }
-  LLT Ty = MRI.getType(Reg);
-  if (Ty.isValid())
-    return Ty.getSizeInBits();
-
-  // Since Reg is not a generic register, it may have a register class.
   RC = MRI.getRegClass(Reg);
   assert(RC && "Unable to deduce the register class");
   return getRegSizeInBits(*RC);

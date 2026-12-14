@@ -562,13 +562,6 @@ public:
   const ListInit *getAddressSpaces() const;
   int64_t getMinAlignment() const;
 
-  // If true, indicates that GlobalISel-based C++ code was supplied.
-  bool hasGISelPredicateCode() const;
-
-  // If true, indicates that GlobalISel-based C++ code was supplied for checking
-  // register operands.
-  bool hasGISelLeafPredicateCode() const;
-
 private:
   bool hasPredCode() const;
   bool hasImmCode() const;
@@ -625,10 +618,6 @@ class TreePatternNode : public RefCountedBase<TreePatternNode> {
   const Record *TransformFn;
 
   std::vector<TreePatternNodePtr> Children;
-
-  /// If this was instantiated from a PatFrag node, and the PatFrag was derived
-  /// from "GISelFlags": the original Record derived from GISelFlags.
-  const Record *GISelFlags = nullptr;
 
 public:
   TreePatternNode(const Record *Op, std::vector<TreePatternNodePtr> Ch,
@@ -778,9 +767,6 @@ public:
   /// isCommutativeIntrinsic - Return true if the node is an intrinsic which is
   /// marked isCommutative.
   bool isCommutativeIntrinsic(const CodeGenDAGPatterns &CDP) const;
-
-  void setGISelFlagsRecord(const Record *R) { GISelFlags = R; }
-  const Record *getGISelFlagsRecord() const { return GISelFlags; }
 
   void print(raw_ostream &OS) const;
   void dump() const;
@@ -1048,17 +1034,15 @@ class PatternToMatch {
   TreePatternNodePtr DstPattern; // Resulting pattern.
   std::vector<const Record *> Dstregs; // Physical register defs being matched.
   int AddedComplexity;    // Add to matching pattern complexity.
-  bool GISelShouldIgnore; // Should GlobalISel ignore importing this pattern.
   unsigned ID;            // Unique ID for the record.
 
 public:
   PatternToMatch(const Record *srcrecord, const ListInit *preds,
                  TreePatternNodePtr src, TreePatternNodePtr dst,
-                 ArrayRef<const Record *> dstregs, int complexity, unsigned uid,
-                 bool ignore)
+                 ArrayRef<const Record *> dstregs, int complexity, unsigned uid)
       : SrcRecord(srcrecord), Predicates(preds), SrcPattern(src),
         DstPattern(dst), Dstregs(dstregs), AddedComplexity(complexity),
-        GISelShouldIgnore(ignore), ID(uid) {}
+        ID(uid) {}
 
   const Record *getSrcRecord() const { return SrcRecord; }
   const ListInit *getPredicates() const { return Predicates; }
@@ -1068,7 +1052,6 @@ public:
   TreePatternNodePtr getDstPatternShared() const { return DstPattern; }
   ArrayRef<const Record *> getDstRegs() const { return Dstregs; }
   int getAddedComplexity() const { return AddedComplexity; }
-  bool getGISelShouldIgnore() const { return GISelShouldIgnore; }
   unsigned getID() const { return ID; }
 
   std::string getPredicateCheck() const;
@@ -1236,8 +1219,7 @@ private:
 
   void ParseOnePattern(const Record *TheDef, TreePattern &Pattern,
                        TreePattern &Result,
-                       ArrayRef<const Record *> InstImpResults,
-                       bool ShouldIgnore = false);
+                       ArrayRef<const Record *> InstImpResults);
   void AddPatternToMatch(TreePattern *Pattern, PatternToMatch &&PTM);
 
   using InstInputsTy = std::map<StringRef, TreePatternNodePtr>;

@@ -55,7 +55,6 @@ class MachineRegisterInfo;
 class ModuleSlotTracker;
 class raw_ostream;
 template <typename T> class SmallVectorImpl;
-class SmallBitVector;
 class StringRef;
 class TargetInstrInfo;
 class MCRegisterClass;
@@ -919,12 +918,6 @@ public:
     return hasPropertyInBundle(1ULL << MCFlag, Type);
   }
 
-  /// Return true if this is an instruction that should go through the usual
-  /// legalization steps.
-  bool isPreISelOpcode(QueryType Type = IgnoreBundle) const {
-    return hasProperty(MCID::PreISelOpcode, Type);
-  }
-
   /// Return true if this instruction can have a variable number of operands.
   /// In this case, the variable operands will be after the normal
   /// operands but before the implicit definitions and uses (if any are
@@ -1407,10 +1400,7 @@ public:
     return getOpcode() == TargetOpcode::JUMP_TABLE_DEBUG_INFO;
   }
 
-  bool isPHI() const {
-    return getOpcode() == TargetOpcode::PHI ||
-           getOpcode() == TargetOpcode::G_PHI;
-  }
+  bool isPHI() const { return getOpcode() == TargetOpcode::PHI; }
   bool isKill() const { return getOpcode() == TargetOpcode::KILL; }
   bool isImplicitDef() const { return getOpcode()==TargetOpcode::IMPLICIT_DEF; }
   bool isInlineAsm() const {
@@ -1480,7 +1470,6 @@ public:
       return isMetaInstruction();
     // Copy-like instructions are usually eliminated during register allocation.
     case TargetOpcode::PHI:
-    case TargetOpcode::G_PHI:
     case TargetOpcode::COPY:
     case TargetOpcode::COPY_LANEMASK:
     case TargetOpcode::INSERT_SUBREG:
@@ -1850,10 +1839,6 @@ public:
 
   /// Debugging support
   /// @{
-  /// Determine the generic type to be printed (if needed) on uses and defs.
-  LLVM_ABI LLT getTypeToPrint(unsigned OpIdx, SmallBitVector &PrintedTypes,
-                              const MachineRegisterInfo &MRI) const;
-
   /// Return true when an instruction has tied register that can't be determined
   /// by the instruction's descriptor. This is useful for MIR printing, to
   /// determine whether we need to print the ties or not.

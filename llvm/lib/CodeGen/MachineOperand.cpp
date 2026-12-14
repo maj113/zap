@@ -795,21 +795,16 @@ static void printCFI(raw_ostream &OS, const MCCFIInstruction &CFI,
 
 void MachineOperand::print(raw_ostream &OS,
                            const TargetRegisterInfo *TRI) const {
-  print(OS, LLT{}, TRI);
-}
-
-void MachineOperand::print(raw_ostream &OS, LLT TypeToPrint,
-                           const TargetRegisterInfo *TRI) const {
   tryToGetTargetInfo(*this, TRI);
   ModuleSlotTracker DummyMST(nullptr);
-  print(OS, DummyMST, TypeToPrint, std::nullopt, /*PrintDef=*/false,
+  print(OS, DummyMST, std::nullopt, /*PrintDef=*/false,
         /*IsStandalone=*/true,
         /*ShouldPrintRegisterTies=*/true,
         /*TiedOperandIdx=*/0, TRI);
 }
 
 void MachineOperand::print(raw_ostream &OS, ModuleSlotTracker &MST,
-                           LLT TypeToPrint, std::optional<unsigned> OpIdx,
+                           std::optional<unsigned> OpIdx,
                            bool PrintDef, bool IsStandalone,
                            bool ShouldPrintRegisterTies,
                            unsigned TiedOperandIdx,
@@ -866,9 +861,6 @@ void MachineOperand::print(raw_ostream &OS, ModuleSlotTracker &MST,
     // Print ties.
     if (ShouldPrintRegisterTies && isTied() && !isDef())
       OS << "(tied-def " << TiedOperandIdx << ")";
-    // Print types.
-    if (TypeToPrint.isValid())
-      OS << '(' << TypeToPrint << ')';
     break;
   }
   case MachineOperand::MO_Immediate: {

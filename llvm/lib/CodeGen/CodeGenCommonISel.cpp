@@ -79,25 +79,7 @@ static bool MIIsInTerminatorSequence(const MachineInstr &MI) {
     // physical registers if there is debug info associated with the terminator
     // of our mbb. We want to include said debug info in our terminator
     // sequence, so we return true in that case.
-    if (MI.isDebugInstr())
-      return true;
-
-    // For GlobalISel, we may have extension instructions for arguments within
-    // copy sequences. Allow these.
-    switch (MI.getOpcode()) {
-    case TargetOpcode::G_TRUNC:
-    case TargetOpcode::G_ZEXT:
-    case TargetOpcode::G_ANYEXT:
-    case TargetOpcode::G_SEXT:
-    case TargetOpcode::G_MERGE_VALUES:
-    case TargetOpcode::G_UNMERGE_VALUES:
-    case TargetOpcode::G_CONCAT_VECTORS:
-    case TargetOpcode::G_BUILD_VECTOR:
-    case TargetOpcode::G_EXTRACT:
-      return true;
-    default:
-      return false;
-    }
+    return MI.isDebugInstr();
   }
 
   // We have left the terminator sequence if we are not doing one of the

@@ -144,10 +144,6 @@ private:
   /// started.
   BitVector ReservedRegs;
 
-  using VRegToTypeMap = IndexedMap<LLT, VirtReg2IndexFunctor>;
-  /// Map generic virtual registers to their low-level type.
-  VRegToTypeMap VRegToType;
-
   /// Keep track of the physical registers that are live in to the function.
   /// Live in values are typically arguments in registers.  LiveIn values are
   /// allowed to have virtual registers associated with them, stored in the
@@ -706,22 +702,18 @@ public:
   LLVM_ABI Register createVirtualRegister(const TargetRegisterClass *RegClass,
                                           StringRef Name = "");
 
-  /// All attributes (register class and low-level type) a virtual register can
-  /// have.
+  /// The attributes a virtual register can have: its register class.
   struct VRegAttrs {
     const TargetRegisterClass *RC;
-    LLT Ty;
   };
 
-  /// Returns register class and low level type of \p Reg. Always safe to use.
-  /// Special values are returned when \p Reg does not have some of the
-  /// attributes.
+  /// Returns the attributes of \p Reg (a null class if it has none).
   VRegAttrs getVRegAttrs(Register Reg) const {
-    return {getRegClassOrNull(Reg), getType(Reg)};
+    return {getRegClassOrNull(Reg)};
   }
 
   /// Create and return a new virtual register in the function with the
-  /// specified register attributes (register class and low level type).
+  /// specified register attributes.
   LLVM_ABI Register createVirtualRegister(VRegAttrs RegAttr,
                                           StringRef Name = "");
 
@@ -729,22 +721,10 @@ public:
   /// attributes as the given register.
   LLVM_ABI Register cloneVirtualRegister(Register VReg, StringRef Name = "");
 
-  /// Get the low-level type of \p Reg or LLT{} if Reg is not a generic
-  /// (target independent) virtual register.
-  LLT getType(Register Reg) const {
-    if (Reg.isVirtual() && VRegToType.inBounds(Reg))
-      return VRegToType[Reg];
-    return LLT{};
-  }
-
-  /// Set the low-level type of \p VReg to \p Ty.
-  LLVM_ABI void setType(Register VReg, LLT Ty);
-
-  /// Creates a new virtual register that has no register class or size
-  /// assigned yet. This is only allowed to be used temporarily while
-  /// constructing machine instructions. Most operations are undefined on an
-  /// incomplete register until setRegClass() or setType() has been called on
-  /// it.
+  /// Creates a new virtual register that has no register class assigned yet.
+  /// This is only allowed to be used temporarily while constructing machine
+  /// instructions. Most operations are undefined on an incomplete register
+  /// until setRegClass() has been called on it.
   LLVM_ABI Register createIncompleteVirtualRegister(StringRef Name = "");
 
   /// getNumVirtRegs - Return the number of virtual registers created.
@@ -753,7 +733,6 @@ public:
   /// Reserve space for at least \p NumVirtRegs virtual registers.
   void reserveVirtRegs(unsigned NumVirtRegs) {
     VRegInfo.reserve(NumVirtRegs);
-    VRegToType.reserve(NumVirtRegs);
   }
 
   /// clearVirtRegs - Remove all virtual registers (after physreg assignment).

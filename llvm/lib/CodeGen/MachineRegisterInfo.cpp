@@ -82,11 +82,6 @@ bool
 MachineRegisterInfo::constrainRegAttrs(Register Reg,
                                        Register ConstrainingReg,
                                        unsigned MinNumRegs) {
-  const LLT RegTy = getType(Reg);
-  const LLT ConstrainingRegTy = getType(ConstrainingReg);
-  if (RegTy.isValid() && ConstrainingRegTy.isValid() &&
-      RegTy != ConstrainingRegTy)
-    return false;
   if (const TargetRegisterClass *ConstrainingRC =
           getRegClassOrNull(ConstrainingReg)) {
     if (const TargetRegisterClass *RC = getRegClassOrNull(Reg)) {
@@ -96,8 +91,6 @@ MachineRegisterInfo::constrainRegAttrs(Register Reg,
       setRegClass(Reg, ConstrainingRC);
     }
   }
-  if (ConstrainingRegTy.isValid())
-    setType(Reg, ConstrainingRegTy);
   return true;
 }
 
@@ -153,7 +146,6 @@ Register MachineRegisterInfo::createVirtualRegister(VRegAttrs RegAttr,
                                                     StringRef Name) {
   Register Reg = createIncompleteVirtualRegister(Name);
   VRegInfo[Reg].first = RegAttr.RC;
-  setType(Reg, RegAttr.Ty);
   noteNewVirtualRegister(Reg);
   return Reg;
 }
@@ -162,14 +154,8 @@ Register MachineRegisterInfo::cloneVirtualRegister(Register VReg,
                                                    StringRef Name) {
   Register Reg = createIncompleteVirtualRegister(Name);
   VRegInfo[Reg].first = VRegInfo[VReg].first;
-  setType(Reg, getType(VReg));
   noteCloneVirtualRegister(Reg, VReg);
   return Reg;
-}
-
-void MachineRegisterInfo::setType(Register VReg, LLT Ty) {
-  VRegToType.grow(VReg);
-  VRegToType[VReg] = Ty;
 }
 
 /// clearVirtRegs - Remove all virtual registers (after physreg assignment).

@@ -22,7 +22,6 @@
 
 namespace llvm {
 
-class LLT;
 class BlockAddress;
 class Constant;
 class ConstantFP;
@@ -294,8 +293,6 @@ public:
                       const TargetRegisterInfo *TRI = nullptr) const;
 
   /// More complex way of printing a MachineOperand.
-  /// \param TypeToPrint specifies the generic type to be printed on uses and
-  /// defs. It can be determined using MachineInstr::getTypeToPrint.
   /// \param OpIdx - specifies the index of the operand in machine instruction.
   /// This will be used by target dependent MIR formatter. Could be std::nullopt
   /// if the index is unknown, e.g. called by dump().
@@ -313,16 +310,11 @@ public:
   /// \param TRI - provide more target-specific information to the printer.
   /// Unlike the previous function, this one will not try and get the
   /// information from it's parent.
-  LLVM_ABI void print(raw_ostream &os, ModuleSlotTracker &MST, LLT TypeToPrint,
+  LLVM_ABI void print(raw_ostream &os, ModuleSlotTracker &MST,
                       std::optional<unsigned> OpIdx, bool PrintDef,
                       bool IsStandalone, bool ShouldPrintRegisterTies,
                       unsigned TiedOperandIdx,
                       const TargetRegisterInfo *TRI) const;
-
-  /// Same as print(os, TRI), but allows to specify the low-level type to be
-  /// printed the same way the full version of print(...) does it.
-  LLVM_ABI void print(raw_ostream &os, LLT TypeToPrint,
-                      const TargetRegisterInfo *TRI = nullptr) const;
 
   LLVM_ABI void dump() const;
 
