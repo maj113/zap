@@ -976,7 +976,10 @@ static void NTAPI RPMallocTlsOnThreadExit(PVOID module, DWORD reason,
   case DLL_PROCESS_ATTACH:
     break;
   case DLL_PROCESS_DETACH:
-    rpmalloc_finalize();
+    // A non-null reserved means the process is ending, and Windows takes back
+    // its memory: returning every cached span first only costs time at exit.
+    if (!reserved)
+      rpmalloc_finalize();
     break;
   case DLL_THREAD_ATTACH:
     break;
