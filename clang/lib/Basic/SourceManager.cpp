@@ -376,11 +376,10 @@ SrcMgr::SLocEntry &SourceManager::loadSLocEntry(unsigned Index, bool *Invalid) {
     // If the file of the SLocEntry changed we could still have loaded it.
     if (!SLocEntryLoaded[Index]) {
       // Try to recover; create a SLocEntry so the rest of clang can handle it.
-      if (!FakeSLocEntryForRecovery)
-        FakeSLocEntryForRecovery = std::make_unique<SLocEntry>(SLocEntry::get(
-            0, FileInfo::get(SourceLocation(), getFakeContentCacheForRecovery(),
-                             SrcMgr::C_User, "")));
-      return *FakeSLocEntryForRecovery;
+      FakeSLocEntryForRecovery = SLocEntry::get(
+          0, FileInfo::get(SourceLocation(), getFakeContentCacheForRecovery(),
+                           SrcMgr::C_User, ""));
+      return FakeSLocEntryForRecovery;
     }
   }
 
@@ -408,21 +407,15 @@ SourceManager::AllocateLoadedSLocEntries(unsigned NumSLocEntries,
 /// As part of recovering from missing or changed content, produce a
 /// fake, non-empty buffer.
 llvm::MemoryBufferRef SourceManager::getFakeBufferForRecovery() const {
-  if (!FakeBufferForRecovery)
-    FakeBufferForRecovery =
-        llvm::MemoryBuffer::getMemBuffer("<<<INVALID BUFFER>>");
-
-  return *FakeBufferForRecovery;
+  return llvm::MemoryBufferRef("<<<INVALID BUFFER>>", "");
 }
 
 /// As part of recovering from missing or changed content, produce a
 /// fake content cache.
 SrcMgr::ContentCache &SourceManager::getFakeContentCacheForRecovery() const {
-  if (!FakeContentCacheForRecovery) {
-    FakeContentCacheForRecovery = std::make_unique<SrcMgr::ContentCache>();
-    FakeContentCacheForRecovery->setUnownedBuffer(getFakeBufferForRecovery());
-  }
-  return *FakeContentCacheForRecovery;
+  if (!FakeContentCacheForRecovery.getBufferIfLoaded())
+    FakeContentCacheForRecovery.setUnownedBuffer(getFakeBufferForRecovery());
+  return FakeContentCacheForRecovery;
 }
 
 /// Returns the previous in-order FileID or an invalid FileID if there
