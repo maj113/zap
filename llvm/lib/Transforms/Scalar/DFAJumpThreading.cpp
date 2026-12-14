@@ -77,7 +77,6 @@
 #include "llvm/Transforms/Utils/Cloning.h"
 #include "llvm/Transforms/Utils/SSAUpdaterBulk.h"
 #include "llvm/Transforms/Utils/ValueMapper.h"
-#include <deque>
 
 using namespace llvm;
 
@@ -327,7 +326,7 @@ struct ClonedBlock {
 };
 } // namespace
 
-typedef std::deque<BasicBlock *> PathType;
+typedef SmallVector<BasicBlock *, 8> PathType;
 typedef std::vector<PathType> PathsType;
 typedef SmallPtrSet<const BasicBlock *, 8> VisitedBlocks;
 typedef std::vector<ClonedBlock> CloneList;
@@ -366,7 +365,7 @@ struct ThreadingPath {
   const PathType &getPath() const { return Path; }
   void setPath(const PathType &NewPath) { Path = NewPath; }
   void push_back(BasicBlock *BB) { Path.push_back(BB); }
-  void push_front(BasicBlock *BB) { Path.push_front(BB); }
+  void push_front(BasicBlock *BB) { Path.insert(Path.begin(), BB); }
   void appendExcludingFirst(const PathType &OtherPath) {
     llvm::append_range(Path, llvm::drop_begin(OtherPath));
   }
@@ -405,7 +404,8 @@ private:
   ///
   /// Also, collect select instructions to unfold.
   bool isCandidate(const SwitchInst *SI, const ScalarOptions &Opts) {
-    std::deque<std::pair<Value *, BasicBlock *>> Q;
+    // A FIFO: Q keeps every queued value and Next walks it.
+    SmallVector<std::pair<Value *, BasicBlock *>, 16> Q;
     SmallPtrSet<Value *, 16> SeenValues;
     SelectInsts.clear();
 
@@ -420,10 +420,10 @@ private:
 
     addToQueue(SICond, nullptr, Q, SeenValues);
 
-    while (!Q.empty()) {
-      Value *Current = Q.front().first;
-      BasicBlock *CurrentIncomingBB = Q.front().second;
-      Q.pop_front();
+    for (size_t Next = 0; Next != Q.size();) {
+      Value *Current = Q[Next].first;
+      BasicBlock *CurrentIncomingBB = Q[Next].second;
+      ++Next;
 
       if (auto *Phi = dyn_cast<PHINode>(Current)) {
         for (BasicBlock *IncomingBB : Phi->blocks()) {
@@ -461,7 +461,7 @@ private:
   }
 
   void addToQueue(Value *Val, BasicBlock *BB,
-                  std::deque<std::pair<Value *, BasicBlock *>> &Q,
+                  SmallVectorImpl<std::pair<Value *, BasicBlock *>> &Q,
                   SmallPtrSet<Value *, 16> &SeenValues) {
     if (SeenValues.insert(Val).second)
       Q.push_back({Val, BB});
@@ -675,7 +675,7 @@ private:
       PathsType SuccPaths =
           paths(Succ, ToBB, Visited, PathDepth + 1, PathsLimit - Res.size());
       for (PathType &Path : SuccPaths) {
-        Path.push_front(BB);
+        Path.insert(Path.begin(), BB);
         Res.push_back(Path);
       }
     }
@@ -1043,7 +1043,7 @@ private:
 
     // Don't select the placeholder block in front
     if (PathBBs.front() == Determinator)
-      PathBBs.pop_front();
+      PathBBs.erase(PathBBs.begin());
 
     auto DetIt = llvm::find(PathBBs, Determinator);
     // When there is only one BB in PathBBs, the determinator takes itself as a
