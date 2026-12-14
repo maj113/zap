@@ -194,26 +194,28 @@ void CodeGenFunction::EmitVarDecl(const VarDecl &D) {
   return EmitAutoVarDecl(D);
 }
 
-static std::string getStaticDeclName(CodeGenModule &CGM, const VarDecl &D) {
+/// The name of the global for the static local \p D, built in \p Buf when it
+/// is not a mangled name.
+static StringRef getStaticDeclName(CodeGenModule &CGM, const VarDecl &D,
+                                   SmallVectorImpl<char> &Buf) {
   if (CGM.getLangOpts().CPlusPlus)
-    return CGM.getMangledName(&D).str();
+    return CGM.getMangledName(&D);
 
   // If this isn't C++, we don't need a mangled name, just a pretty one.
   assert(!D.isExternallyVisible() && "name shouldn't matter");
-  std::string ContextName;
   const DeclContext *DC = D.getDeclContext();
   if (auto *CD = dyn_cast<CapturedDecl>(DC))
     DC = cast<DeclContext>(CD->getNonClosureContext());
+  llvm::raw_svector_ostream OS(Buf);
   if (const auto *FD = dyn_cast<FunctionDecl>(DC))
-    ContextName = std::string(CGM.getMangledName(FD));
+    OS << CGM.getMangledName(FD);
   else if (const auto *BD = dyn_cast<BlockDecl>(DC))
-    ContextName = std::string(CGM.getBlockMangledName(GlobalDecl(), BD));
+    OS << CGM.getBlockMangledName(GlobalDecl(), BD);
   else
     llvm_unreachable("Unknown context for static var decl");
 
-  ContextName += '.';
-  llvm::raw_string_ostream(ContextName) << D.getDeclName();
-  return ContextName;
+  OS << '.' << D.getDeclName();
+  return OS.str();
 }
 
 llvm::Constant *CodeGenModule::getOrCreateStaticVarDecl(
@@ -229,11 +231,10 @@ llvm::Constant *CodeGenModule::getOrCreateStaticVarDecl(
   assert(Ty->isConstantSizeType() && "VLAs can't be static");
 
   // Use the label if the variable is renamed with the asm-label extension.
-  std::string Name;
-  if (D.hasAttr<AsmLabelAttr>())
-    Name = std::string(getMangledName(&D));
-  else
-    Name = getStaticDeclName(*this, D);
+  SmallString<128> NameBuf;
+  StringRef Name = D.hasAttr<AsmLabelAttr>()
+                       ? getMangledName(&D)
+                       : getStaticDeclName(*this, D, NameBuf);
 
   llvm::Type *LTy = getTypes().ConvertTypeForMem(Ty);
   LangAS AS = GetGlobalVarAddressSpace(&D);

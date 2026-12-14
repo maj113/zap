@@ -106,15 +106,15 @@ DarwinSDKInfo *Sema::getDarwinSDKInfoForAvailabilityChecking() {
 
 IdentifierInfo *Sema::InventAbbreviatedTemplateParameterTypeName(
     const IdentifierInfo *ParamName, unsigned int Index) {
-  std::string InventedName;
-  llvm::raw_string_ostream OS(InventedName);
+  SmallString<32> InventedName;
+  llvm::raw_svector_ostream OS(InventedName);
 
   if (!ParamName)
     OS << "auto:" << Index + 1;
   else
     OS << ParamName->getName() << ":auto";
 
-  return &Context.Idents.get(OS.str());
+  return &Context.Idents.get(InventedName);
 }
 
 PrintingPolicy Sema::getPrintingPolicy(const ASTContext &Context,
