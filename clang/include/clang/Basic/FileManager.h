@@ -222,10 +222,7 @@ public:
 
   /// Lookup, cache, and verify the specified file (real or virtual). Return the
   /// reference to the file entry together with the exact path that was used to
-  /// access a file by a particular call to getFileRef. If the underlying VFS is
-  /// a redirecting VFS that uses external file names, the returned FileEntryRef
-  /// will use the external name instead of the filename that was passed to this
-  /// method.
+  /// access a file by a particular call to getFileRef.
   ///
   /// This returns a \c std::error_code if there was an error loading the file,
   /// or a \c FileEntryRef otherwise.
@@ -269,10 +266,6 @@ public:
   llvm::vfs::FileSystem &getVirtualFileSystem() const { return *FS; }
   llvm::IntrusiveRefCntPtr<llvm::vfs::FileSystem>
   getVirtualFileSystemPtr() const;
-
-  /// Enable or disable tracking of VFS usage. Used to not track full header
-  /// search and implicit modulemap lookup.
-  void trackVFSUsage(bool Active);
 
   /// Retrieve a file entry for a "virtual" file that acts as
   /// if there were a file with the given name on disk.

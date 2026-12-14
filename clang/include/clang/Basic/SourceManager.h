@@ -135,7 +135,7 @@ public:
   /// an imaginary text buffer.
   ///
   /// FIXME: Make non-optional using a virtual file as needed, remove \c
-  /// Filename and use \c OrigEntry.getNameAsRequested() instead.
+  /// Filename and use \c OrigEntry.getName() instead.
   OptionalFileEntryRef OrigEntry;
 
   /// References the file which the contents were actually loaded from.

@@ -114,20 +114,8 @@ std::unique_ptr<Sema> CompilerInstance::takeSema() {
 }
 
 void CompilerInstance::createVirtualFileSystem(
-    IntrusiveRefCntPtr<llvm::vfs::FileSystem> BaseFS, DiagnosticConsumer *DC) {
-  bool ShouldOwnClient = false;
-  if (!DC) {
-    DC = new DiagnosticConsumer;
-    ShouldOwnClient = true;
-  }
-
-  DiagnosticOptions DiagOpts;
-  DiagnosticsEngine Diags(DiagnosticIDs::create(), DiagOpts, DC,
-                          ShouldOwnClient);
-
-  VFS = createVFSFromCompilerInvocation(getInvocation(), Diags,
-                                        std::move(BaseFS));
-  // FIXME: Should this go into createVFSFromCompilerInvocation?
+    IntrusiveRefCntPtr<llvm::vfs::FileSystem> BaseFS) {
+  VFS = std::move(BaseFS);
   if (getFrontendOpts().ShowStats)
     VFS =
         llvm::makeIntrusiveRefCnt<llvm::vfs::TracingFileSystem>(std::move(VFS));

@@ -318,18 +318,9 @@ public:
 
   bool hasVirtualFileSystem() const { return VFS != nullptr; }
 
-  /// Create a virtual file system instance based on the invocation.
-  ///
-  /// @param BaseFS The file system that may be used when configuring the final
-  ///               file system, and act as the underlying file system. Must not
-  ///               be NULL.
-  /// @param DC If non-NULL, the diagnostic consumer to be used in case
-  ///           configuring the file system emits diagnostics. Note that the
-  ///           DiagnosticsEngine using the consumer won't obey the
-  ///           --warning-suppression-mappings= flag.
+  /// Use \p BaseFS (not null), counting its calls under -print-stats.
   void createVirtualFileSystem(IntrusiveRefCntPtr<llvm::vfs::FileSystem>
-                                   BaseFS = llvm::vfs::getRealFileSystem(),
-                               DiagnosticConsumer *DC = nullptr);
+                                   BaseFS = llvm::vfs::getRealFileSystem());
 
   /// Use the given file system.
   void setVirtualFileSystem(IntrusiveRefCntPtr<llvm::vfs::FileSystem> FS) {

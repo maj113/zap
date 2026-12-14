@@ -711,8 +711,6 @@ defm ignore : CEq<"ignore-warning",
   "Silence the warnings LNK4037, LNK4099, LNK4217, longsections or "
   "importeddllmain">;
 defm discard_section : CEq<"discard-section", "Discard input sections by name">;
-defm vfsoverlay : CEq<"vfsoverlay",
-  "Look up --defaultlib libraries through a VFS overlay YAML file">;
 def lldignoreenv : CF<"ignore-lib-env">,
   HelpText<"Do not search %LIB% or the detected MSVC and Windows SDK paths">;
 defm winsysroot : CEq<"winsysroot",

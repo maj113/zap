@@ -167,8 +167,7 @@ public:
   /// Receives the header search paths.
   ///
   /// \param HSOpts The read header search paths. Only the following fields are
-  ///               initialized: UserEntries, SystemHeaderPrefixes,
-  ///               VFSOverlayFiles.
+  ///               initialized: UserEntries and SystemHeaderPrefixes.
   ///
   /// \returns true to indicate the header search paths are invalid, or false
   /// otherwise.

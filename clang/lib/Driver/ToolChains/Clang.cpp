@@ -4836,13 +4836,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   // Forward -fretain-comments to -cc1.
   Args.AddAllArgs(CmdArgs, options::OPT_fretain_comments);
 
-  // Forward --vfsoverlay to -cc1.
-  for (const Arg *A : Args.filtered(options::OPT_vfsoverlay)) {
-    CmdArgs.push_back("--vfsoverlay");
-    CmdArgs.push_back(A->getValue());
-    A->claim();
-  }
-
   Args.addOptInFlag(CmdArgs, options::OPT_fexperimental_late_parse_attributes,
                     options::OPT_fno_experimental_late_parse_attributes);
 
