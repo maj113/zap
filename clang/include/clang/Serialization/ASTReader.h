@@ -53,7 +53,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
-#include <deque>
 #include <memory>
 #include <optional>
 #include <string>
@@ -908,13 +907,40 @@ private:
   /// the last time we loaded information about this identifier.
   llvm::DenseMap<const IdentifierInfo *, unsigned> IdentifierGeneration;
 
+  /// A first-in first-out queue in one growable array: pops advance a head,
+  /// and the array starts over once the queue drains.
+  template <typename T> class FIFO {
+    SmallVector<T, 16> Items;
+    unsigned Head = 0;
+
+  public:
+    bool empty() const { return Head == Items.size(); }
+    void push_back(const T &V) { Items.push_back(V); }
+    T pop_front() {
+      T V = Items[Head++];
+      if (Head == Items.size()) {
+        Items.clear();
+        Head = 0;
+      }
+      return V;
+    }
+    /// Moves the queued items out, leaving this queue empty.
+    FIFO take() {
+      FIFO Taken;
+      Taken.Items.swap(Items);
+      Taken.Head = Head;
+      Head = 0;
+      return Taken;
+    }
+  };
+
   /// Contains declarations and definitions that could be
   /// "interesting" to the ASTConsumer, when we get that AST consumer.
   ///
   /// "Interesting" declarations are those that have data that may
   /// need to be emitted, such as inline function definitions or
   /// Objective-C protocols.
-  std::deque<Decl *> PotentiallyInterestingDecls;
+  FIFO<Decl *> PotentiallyInterestingDecls;
 
   /// The list of deduced function types that we have not yet read, because
   /// they might contain a deduced return type that refers to a local type
@@ -950,7 +976,7 @@ private:
   ///
   /// The DeclContexts for these Decls will be set once recursive loading has
   /// been completed.
-  std::deque<PendingDeclContextInfo> PendingDeclContextInfos;
+  FIFO<PendingDeclContextInfo> PendingDeclContextInfos;
 
   /// Members that have been added to classes, for which the class has not yet
   /// been notified. CXXRecordDecl::addedMember will be called for each of

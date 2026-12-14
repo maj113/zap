@@ -7102,8 +7102,7 @@ void ASTReader::finishPendingActions() {
     // Wire up the DeclContexts for Decls that we delayed setting until
     // recursive loading is completed.
     while (!PendingDeclContextInfos.empty()) {
-      PendingDeclContextInfo Info = PendingDeclContextInfos.front();
-      PendingDeclContextInfos.pop_front();
+      PendingDeclContextInfo Info = PendingDeclContextInfos.pop_front();
       DeclContext *SemaDC = cast<DeclContext>(GetDecl(Info.SemaDC));
       DeclContext *LexicalDC = cast<DeclContext>(GetDecl(Info.LexicalDC));
       Info.D->setDeclContextsImpl(SemaDC, LexicalDC, getContext());
