@@ -91,7 +91,7 @@ using namespace llvm::opt;
 
 // Parse misexpect tolerance argument value.
 // Valid option values are integers in the range [0, 100)
-static Expected<std::optional<uint32_t>> parseToleranceOption(StringRef Arg) {
+static Expected<uint32_t> parseToleranceOption(StringRef Arg) {
   uint32_t Val;
   if (Arg.getAsInteger(10, Val))
     return llvm::createStringError(llvm::inconvertibleErrorCode(),
@@ -107,22 +107,25 @@ static Expected<std::optional<uint32_t>> parseToleranceOption(StringRef Arg) {
 #include "clang/Options/Options.inc"
 #undef SIMPLE_ENUM_VALUE_TABLE
 
-static std::optional<bool> normalizeSimpleFlag(OptSpecifier Opt,
-                                               unsigned TableIndex,
-                                               const ArgList &Args,
-                                               DiagnosticsEngine &Diags) {
-  if (Args.hasArg(Opt))
-    return true;
-  return std::nullopt;
+// A normalizer reads its option from Args and returns whether the option gives
+// the key path a value, which it stores in its last parameter.
+
+static bool normalizeSimpleFlag(OptSpecifier Opt, unsigned TableIndex,
+                                const ArgList &Args, DiagnosticsEngine &Diags,
+                                bool &Out) {
+  if (!Args.hasArg(Opt))
+    return false;
+  Out = true;
+  return true;
 }
 
-static std::optional<bool> normalizeSimpleNegativeFlag(OptSpecifier Opt,
-                                                       unsigned,
-                                                       const ArgList &Args,
-                                                       DiagnosticsEngine &) {
-  if (Args.hasArg(Opt))
+static bool normalizeSimpleNegativeFlag(OptSpecifier Opt, unsigned,
+                                        const ArgList &Args,
+                                        DiagnosticsEngine &, bool &Out) {
+  if (!Args.hasArg(Opt))
     return false;
-  return std::nullopt;
+  Out = false;
+  return true;
 }
 
 template <typename T> static constexpr bool is_uint64_t_convertible() {
@@ -133,10 +136,11 @@ template <typename T,
           std::enable_if_t<!is_uint64_t_convertible<T>(), bool> = false>
 static auto makeFlagToValueNormalizer(T Value) {
   return [Value](OptSpecifier Opt, unsigned, const ArgList &Args,
-                 DiagnosticsEngine &) -> std::optional<T> {
-    if (Args.hasArg(Opt))
-      return Value;
-    return std::nullopt;
+                 DiagnosticsEngine &, T &Out) {
+    if (!Args.hasArg(Opt))
+      return false;
+    Out = Value;
+    return true;
   };
 }
 
@@ -148,86 +152,105 @@ static auto makeFlagToValueNormalizer(T Value) {
 
 static auto makeBooleanOptionNormalizer(bool Value, bool OtherValue,
                                         OptSpecifier OtherOpt) {
-  return [Value, OtherValue,
-          OtherOpt](OptSpecifier Opt, unsigned, const ArgList &Args,
-                    DiagnosticsEngine &) -> std::optional<bool> {
-    if (const Arg *A = Args.getLastArg(Opt, OtherOpt)) {
-      return A->getOption().matches(Opt) ? Value : OtherValue;
-    }
-    return std::nullopt;
+  return [Value, OtherValue, OtherOpt](OptSpecifier Opt, unsigned,
+                                       const ArgList &Args,
+                                       DiagnosticsEngine &, bool &Out) {
+    const Arg *A = Args.getLastArg(Opt, OtherOpt);
+    if (!A)
+      return false;
+    Out = A->getOption().matches(Opt) ? Value : OtherValue;
+    return true;
   };
 }
 
-static std::optional<SimpleEnumValue>
+/// The entry of \p Table named \p Name, or null.
+static const SimpleEnumValue *
 findValueTableByName(const SimpleEnumValueTable &Table, StringRef Name) {
   for (int I = 0, E = Table.Size; I != E; ++I)
     if (Name == Table.Table[I].Name)
-      return Table.Table[I];
-
-  return std::nullopt;
+      return &Table.Table[I];
+  return nullptr;
 }
 
-static std::optional<unsigned> normalizeSimpleEnum(OptSpecifier Opt,
-                                                   unsigned TableIndex,
-                                                   const ArgList &Args,
-                                                   DiagnosticsEngine &Diags) {
+static bool normalizeSimpleEnum(OptSpecifier Opt, unsigned TableIndex,
+                                const ArgList &Args, DiagnosticsEngine &Diags,
+                                unsigned &Out) {
   assert(TableIndex < SimpleEnumValueTablesSize);
   const SimpleEnumValueTable &Table = SimpleEnumValueTables[TableIndex];
 
   auto *Arg = Args.getLastArg(Opt);
   if (!Arg)
-    return std::nullopt;
+    return false;
 
   StringRef ArgValue = Arg->getValue();
-  if (auto MaybeEnumVal = findValueTableByName(Table, ArgValue))
-    return MaybeEnumVal->Value;
+  if (const SimpleEnumValue *EnumVal = findValueTableByName(Table, ArgValue)) {
+    Out = EnumVal->Value;
+    return true;
+  }
 
   Diags.Report(diag::err_drv_invalid_value)
       << Arg->getAsString(Args) << ArgValue;
-  return std::nullopt;
+  return false;
 }
 
-static std::optional<std::string> normalizeString(OptSpecifier Opt,
-                                                  int TableIndex,
-                                                  const ArgList &Args,
-                                                  DiagnosticsEngine &Diags) {
+static bool normalizeString(OptSpecifier Opt, int TableIndex,
+                            const ArgList &Args, DiagnosticsEngine &Diags,
+                            std::string &Out) {
   auto *Arg = Args.getLastArg(Opt);
   if (!Arg)
-    return std::nullopt;
-  return std::string(Arg->getValue());
+    return false;
+  Out = Arg->getValue();
+  return true;
 }
 
 template <typename IntTy>
-static std::optional<IntTy> normalizeStringIntegral(OptSpecifier Opt, int,
-                                                    const ArgList &Args,
-                                                    DiagnosticsEngine &Diags) {
+static bool normalizeStringIntegral(OptSpecifier Opt, int,
+                                    const ArgList &Args,
+                                    DiagnosticsEngine &Diags, IntTy &Out) {
   auto *Arg = Args.getLastArg(Opt);
   if (!Arg)
-    return std::nullopt;
+    return false;
   IntTy Res;
   if (StringRef(Arg->getValue()).getAsInteger(0, Res)) {
     Diags.Report(diag::err_drv_invalid_int_value)
         << Arg->getAsString(Args) << Arg->getValue();
-    return std::nullopt;
+    return false;
   }
-  return Res;
+  Out = Res;
+  return true;
 }
 
-static std::optional<std::vector<std::string>>
-normalizeStringVector(OptSpecifier Opt, int, const ArgList &Args,
-                      DiagnosticsEngine &) {
-  return Args.getAllArgValues(Opt);
+static bool normalizeStringVector(OptSpecifier Opt, int, const ArgList &Args,
+                                  DiagnosticsEngine &,
+                                  std::vector<std::string> &Out) {
+  Out = Args.getAllArgValues(Opt);
+  return true;
 }
 
-static std::optional<std::string> normalizeTriple(OptSpecifier Opt,
-                                                  int TableIndex,
-                                                  const ArgList &Args,
-                                                  DiagnosticsEngine &Diags) {
+static bool normalizeTriple(OptSpecifier Opt, int TableIndex,
+                            const ArgList &Args, DiagnosticsEngine &Diags,
+                            std::string &Out) {
   auto *Arg = Args.getLastArg(Opt);
   if (!Arg)
-    return std::nullopt;
-  return llvm::Triple::normalize(Arg->getValue());
+    return false;
+  Out = llvm::Triple::normalize(Arg->getValue());
+  return true;
 }
+
+/// The type of a normalizer's value: its last parameter's (a function's, or
+/// a normalizer object's call operator's).
+template <typename F>
+struct NormalizerValue : NormalizerValue<decltype(&F::operator())> {};
+template <typename R, typename A, typename B, typename C, typename D,
+          typename T>
+struct NormalizerValue<R(A, B, C, D, T &)> {
+  using type = T;
+};
+template <typename R, typename Cls, typename A, typename B, typename C,
+          typename D, typename T>
+struct NormalizerValue<R (Cls::*)(A, B, C, D, T &) const> {
+  using type = T;
+};
 
 #define PARSE_OPTION_WITH_MARSHALLING(                                         \
     ARGS, DIAGS, PREFIX_TYPE, SPELLING_OFFSET, ID, KIND, GROUP, ALIAS,         \
@@ -239,9 +262,11 @@ static std::optional<std::string> normalizeTriple(OptSpecifier Opt,
     KEYPATH = static_cast<decltype(KEYPATH)>(DEFAULT_VALUE);                   \
     if (IMPLIED_CHECK)                                                         \
       KEYPATH = static_cast<decltype(KEYPATH)>(IMPLIED_VALUE);                 \
-    if (SHOULD_PARSE)                                                          \
-      if (auto MaybeValue = NORMALIZER(OPT_##ID, TABLE_INDEX, ARGS, DIAGS))    \
-        KEYPATH = static_cast<decltype(KEYPATH)>(*MaybeValue);                 \
+    if (SHOULD_PARSE) {                                                        \
+      typename NormalizerValue<decltype(NORMALIZER)>::type Value{};            \
+      if (NORMALIZER(OPT_##ID, TABLE_INDEX, ARGS, DIAGS, Value))               \
+        KEYPATH = static_cast<decltype(KEYPATH)>(std::move(Value));            \
+    }                                                                          \
   }
 
 static StringRef GetInputKindName(InputKind IK);
@@ -782,9 +807,7 @@ bool CompilerInvocation::ParseCodeGenArgs(CodeGenOptions &Opts, ArgList &Args,
           << "-fdiagnostics-misexpect-tolerance=";
     } else {
       Opts.DiagnosticsMisExpectTolerance = *ResultOrErr;
-      if ((!Opts.DiagnosticsMisExpectTolerance ||
-           *Opts.DiagnosticsMisExpectTolerance > 0) &&
-          !UsingProfile)
+      if (*ResultOrErr > 0 && !UsingProfile)
         Diags.Report(diag::warn_drv_diagnostics_misexpect_requires_pgo)
             << "-fdiagnostics-misexpect-tolerance=";
     }
@@ -907,9 +930,8 @@ static bool ParseFileSystemArgs(FileSystemOptions &Opts, const ArgList &Args,
   return Diags.getNumErrors() == NumErrorsBefore;
 }
 
-std::unique_ptr<DiagnosticOptions>
-clang::CreateAndPopulateDiagOpts(ArrayRef<const char *> Argv) {
-  auto DiagOpts = std::make_unique<DiagnosticOptions>();
+void clang::PopulateDiagOpts(DiagnosticOptions &DiagOpts,
+                             ArrayRef<const char *> Argv) {
   unsigned MissingArgIndex, MissingArgCount;
   InputArgList Args = getDriverOptTable().ParseArgs(
       Argv.slice(1), MissingArgIndex, MissingArgCount);
@@ -926,20 +948,17 @@ clang::CreateAndPopulateDiagOpts(ArrayRef<const char *> Argv) {
   // We ignore MissingArgCount and the return value of ParseDiagnosticArgs.
   // Any errors that would be diagnosed here will also be diagnosed later,
   // when the DiagnosticsEngine actually exists.
-  (void)ParseDiagnosticArgs(*DiagOpts, Args, /*Diags=*/nullptr, ShowColors);
-  return DiagOpts;
+  (void)ParseDiagnosticArgs(DiagOpts, Args, /*Diags=*/nullptr, ShowColors);
 }
 
 bool clang::ParseDiagnosticArgs(DiagnosticOptions &Opts, ArgList &Args,
                                 DiagnosticsEngine *Diags,
                                 bool DefaultDiagColor) {
-  std::optional<DiagnosticOptions> IgnoringDiagOpts;
-  std::optional<DiagnosticsEngine> IgnoringDiags;
   if (!Diags) {
-    IgnoringDiagOpts.emplace();
-    IgnoringDiags.emplace(DiagnosticIDs::create(), *IgnoringDiagOpts,
-                          new IgnoringDiagConsumer());
-    Diags = &*IgnoringDiags;
+    DiagnosticOptions IgnoringDiagOpts;
+    DiagnosticsEngine IgnoringDiags(DiagnosticIDs::create(), IgnoringDiagOpts,
+                                    new IgnoringDiagConsumer());
+    return ParseDiagnosticArgs(Opts, Args, &IgnoringDiags, DefaultDiagColor);
   }
 
   unsigned NumErrorsBefore = Diags->getNumErrors();
@@ -1027,7 +1046,11 @@ unsigned clang::getOptimizationLevelSize(const ArgList &Args) {
 /// Return a table that associates command line option specifiers with the
 /// frontend action.
 static const auto &getFrontendActionTable() {
-  static const std::pair<frontend::ActionKind, unsigned> Table[] = {
+  struct ActionOpt {
+    frontend::ActionKind Kind;
+    unsigned OptID;
+  };
+  static const ActionOpt Table[] = {
       {frontend::EmitAssembly, OPT_S},
       {frontend::EmitBC, OPT_emit_llvm_bc},
       {frontend::EmitLLVM, OPT_emit_llvm},
@@ -1041,14 +1064,12 @@ static const auto &getFrontendActionTable() {
   return Table;
 }
 
-/// Maps command line option to frontend action.
-static std::optional<frontend::ActionKind>
-getFrontendAction(OptSpecifier &Opt) {
+/// Maps an option of Action_Group to its frontend action.
+static frontend::ActionKind getFrontendAction(OptSpecifier &Opt) {
   for (const auto &ActionOpt : getFrontendActionTable())
-    if (ActionOpt.second == Opt.getID())
-      return ActionOpt.first;
-
-  return std::nullopt;
+    if (ActionOpt.OptID == Opt.getID())
+      return ActionOpt.Kind;
+  llvm_unreachable("Option specifier not in Action_Group.");
 }
 
 static bool ParseFrontendArgs(FrontendOptions &Opts, ArgList &Args,
@@ -1065,10 +1086,7 @@ static bool ParseFrontendArgs(FrontendOptions &Opts, ArgList &Args,
   Opts.ProgramAction = frontend::ParseSyntaxOnly;
   if (const Arg *A = Args.getLastArg(OPT_Action_Group)) {
     OptSpecifier Opt = OptSpecifier(A->getOption().getID());
-    std::optional<frontend::ActionKind> ProgramAction = getFrontendAction(Opt);
-    assert(ProgramAction && "Option specifier not in Action_Group.");
-
-    Opts.ProgramAction = *ProgramAction;
+    Opts.ProgramAction = getFrontendAction(Opt);
 
     // Catch common mistakes when multiple actions are specified for cc1 (e.g.
     // -S -emit-llvm means -emit-llvm while -emit-llvm -S means -S). However, to
@@ -1522,7 +1540,7 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
              : VerParts.first.size() == Ver.size() || VerParts.second == "0")) {
       // Got a valid version number.
 #define ABI_VER_MAJOR_MINOR(Major_, Minor_)                                    \
-  if (std::tuple(Major, Minor) <= std::tuple(Major_, Minor_))                  \
+  if (Major < Major_ || (Major == Major_ && Minor <= Minor_))                  \
     Opts.setClangABICompat(LangOptions::ClangABI::Ver##Major_##_##Minor_);     \
   else
 #define ABI_VER_MAJOR(Major_)                                                  \

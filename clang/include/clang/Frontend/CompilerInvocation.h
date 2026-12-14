@@ -43,10 +43,9 @@ namespace clang {
 
 class DiagnosticsEngine;
 
-// This lets us create the DiagnosticsEngine with a properly-filled-out
-// DiagnosticOptions instance.
-std::unique_ptr<DiagnosticOptions>
-CreateAndPopulateDiagOpts(ArrayRef<const char *> Argv);
+// Fills DiagOpts from the command line, so that the DiagnosticsEngine can be
+// created with them.
+void PopulateDiagOpts(DiagnosticOptions &DiagOpts, ArrayRef<const char *> Argv);
 
 /// Fill out Opts based on the options given in Args.
 ///
