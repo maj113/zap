@@ -2113,10 +2113,12 @@ static uint64_t command_hash(const Words& args, uint64_t h) {
     for (char* a : args) h = hash(" ", hash(a, h));
     return h;
 }
-/* The generated inputs a target's objects wait for: its generated sources and headers. */
-static void generated_inputs(Target* t, Vec<Node*>* out) {
+/* The generated inputs a target's objects wait for: its generated sources and headers; with headers, only
+   the headers (a library's, which the sources of a target that links it may include). */
+static void generated_inputs(Target* t, Vec<Node*>* out, bool headers = false) {
     for (Source* s : t->sources)
-        if (Node* n = nodes.get(absolute(s->path)); n && n->producer) out->push(n);
+        if (!headers || kind_of(s->path) == HEADER)
+            if (Node* n = nodes.get(absolute(s->path)); n && n->producer) out->push(n);
 }
 /* An edge run in the tree, with its output and its first input. */
 static Edge* tree_edge(const char* output, const char* input, char* label) {
@@ -2170,6 +2172,8 @@ static void plan_target(Target* t) {
         plan_target(target(d));
         generated_inputs(target(d), &order);
     }
+    for (char* name : expand_all(t->libs, 0, -1, 0))
+        if (Target* lib = targets.get(name)) generated_inputs(lib, &order, true);
     /* A program links its OBJECTS targets' objects first (the runtime). A test program starts in
        zap_test_start (${test_objects}), which runs its ENTRY as zap_test_main. */
     char* test_entry = t->traits & TEST && t->kind == PROGRAM && !t->shared ? t->entry : nullptr;
