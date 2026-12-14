@@ -271,7 +271,6 @@ void CodeGenFunction::EmitAnyExprToMem(const Expr *E,
   case TEK_Aggregate: {
     EmitAggExpr(E, AggValueSlot::forAddr(Location, Quals,
                                          AggValueSlot::IsDestructed_t(IsInit),
-                                         AggValueSlot::DoesNotNeedGCBarriers,
                                          AggValueSlot::IsAliased_t(!IsInit),
                                          AggValueSlot::MayOverlap));
     return;
@@ -296,7 +295,6 @@ void CodeGenFunction::EmitInitializationToLValue(
     return;
   case TEK_Aggregate:
     EmitAggExpr(E, AggValueSlot::forLValue(LV, AggValueSlot::IsDestructed,
-                                           AggValueSlot::DoesNotNeedGCBarriers,
                                            AggValueSlot::IsNotAliased,
                                            AggValueSlot::MayOverlap, IsZeroed));
     return;
@@ -444,7 +442,6 @@ EmitMaterializeTemporaryExpr(const MaterializeTemporaryExpr *M) {
       EmitAggExpr(E, AggValueSlot::forAddr(Object,
                                            E->getType().getQualifiers(),
                                            AggValueSlot::IsDestructed,
-                                           AggValueSlot::DoesNotNeedGCBarriers,
                                            AggValueSlot::IsNotAliased,
                                            AggValueSlot::DoesNotOverlap));
       break;
@@ -2478,13 +2475,8 @@ LValue CodeGenFunction::EmitDeclRefLValue(const DeclRefExpr *E) {
     bool NonGCable = isLocalStorage &&
                      !VD->getType()->isReferenceType() &&
                      !isBlockByref;
-    if (NonGCable) {
+    if (NonGCable)
       LV.getQuals().removeObjCGCAttr();
-      LV.setNonGC(true);
-    }
-
-    if (isLocalStorage)
-      LV.setARCPreciseLifetime(ARCImpreciseLifetime);
     return LV;
   }
 

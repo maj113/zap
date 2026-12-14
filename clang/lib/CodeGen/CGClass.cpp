@@ -517,7 +517,7 @@ static void EmitBaseInitializer(CodeGenFunction &CGF,
       ThisPtr, ClassDecl, BaseClassDecl, isBaseVirtual);
   AggValueSlot AggSlot = AggValueSlot::forAddr(
       V, Qualifiers(), AggValueSlot::IsDestructed,
-      AggValueSlot::DoesNotNeedGCBarriers, AggValueSlot::IsNotAliased,
+      AggValueSlot::IsNotAliased,
       CGF.getOverlapForBaseInit(ClassDecl, BaseClassDecl, isBaseVirtual));
 
   CGF.EmitAggExpr(BaseInit->getInit(), AggSlot);
@@ -624,7 +624,7 @@ void CodeGenFunction::EmitInitializerForField(FieldDecl *Field, LValue LHS,
     break;
   case TEK_Aggregate: {
     AggValueSlot Slot = AggValueSlot::forLValue(
-        LHS, AggValueSlot::IsDestructed, AggValueSlot::DoesNotNeedGCBarriers,
+        LHS, AggValueSlot::IsDestructed,
         AggValueSlot::IsNotAliased, getOverlapForFieldInit(Field),
         AggValueSlot::IsNotZeroed);
     EmitAggExpr(Init, Slot);
@@ -1776,7 +1776,7 @@ void CodeGenFunction::EmitCXXAggrConstructorCall(
     }
     auto currAVS = AggValueSlot::forAddr(
         curAddr, type.getQualifiers(), AggValueSlot::IsDestructed,
-        AggValueSlot::DoesNotNeedGCBarriers, AggValueSlot::IsNotAliased,
+        AggValueSlot::IsNotAliased,
         AggValueSlot::DoesNotOverlap, AggValueSlot::IsNotZeroed);
     EmitCXXConstructorCall(ctor, Ctor_Complete, /*ForVirtualBase=*/false,
                            /*Delegating=*/false, currAVS, E);
@@ -2159,7 +2159,7 @@ void CodeGenFunction::EmitDelegatingCXXConstructorCall(
 
   AggValueSlot AggSlot = AggValueSlot::forAddr(
       ThisPtr, Qualifiers(), AggValueSlot::IsDestructed,
-      AggValueSlot::DoesNotNeedGCBarriers, AggValueSlot::IsNotAliased,
+      AggValueSlot::IsNotAliased,
       AggValueSlot::MayOverlap, AggValueSlot::IsNotZeroed);
 
   EmitAggExpr(Ctor->init_begin()[0]->getInit(), AggSlot);
