@@ -194,16 +194,6 @@ void InitHeaderSearch::AddDefaultCIncludePaths(const llvm::Triple &triple,
   if (!HSOpts.UseStandardSystemIncludes)
     return;
 
-  // Add dirs specified via 'configure --with-c-include-dirs'.
-  StringRef CIncludeDirs(C_INCLUDE_DIRS);
-  if (CIncludeDirs != "") {
-    SmallVector<StringRef, 5> dirs;
-    CIncludeDirs.split(dirs, ":");
-    for (StringRef dir : dirs)
-      AddPath(dir, ExternCSystem, false);
-    return;
-  }
-
   AddPath("/usr/include", ExternCSystem, false);
 }
 

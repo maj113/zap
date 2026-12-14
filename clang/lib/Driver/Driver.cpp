@@ -95,22 +95,14 @@ Driver::Driver(StringRef DriverExecutable, StringRef TargetTriple,
                DiagnosticsEngine &Diags, std::string Title)
     : Diags(Diags), Mode(GCCMode),
       SaveTemps(SaveTempsNone), BitcodeEmbed(EmbedNone),
-      SysRoot(DEFAULT_SYSROOT), CCPrintOptions(false),
+      CCPrintOptions(false),
       CCGenDiagnostics(false), CCPrintProcessStats(false), Saver(Alloc),
-      PrependArg(nullptr), PreferredLinker(CLANG_DEFAULT_LINKER),
-      SuppressMissingInputWarning(false) {
+      PrependArg(nullptr), SuppressMissingInputWarning(false) {
   this->DriverExecutable = Saver.save(DriverExecutable);
   this->TargetTriple = Saver.save(TargetTriple);
   DriverTitle = Saver.save(Title);
   Name = llvm::sys::path::filename(this->DriverExecutable);
   Dir = Saver.save(llvm::sys::path::parent_path(this->DriverExecutable));
-
-  if ((!SysRoot.empty()) && llvm::sys::path::is_relative(SysRoot)) {
-    // Prepend InstalledDir if SysRoot is relative
-    SmallString<128> P(Dir);
-    llvm::sys::path::append(P, SysRoot);
-    SysRoot = Saver.save(P.str());
-  }
 
   // Compute the path to the resource directory.
   ResourceDir = Saver.save(GetResourcesPath(this->DriverExecutable));
