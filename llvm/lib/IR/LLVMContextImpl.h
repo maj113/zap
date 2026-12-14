@@ -1661,15 +1661,20 @@ public:
   /// The lock of parallel machine code generation (see
   /// ConcurrentContext.h).
   ConcurrentContextState Concurrency;
-  /// Each thread's copy of the scalar integer and FP constants it got
-  /// while concurrent (the hottest lookups of instruction selection; constants
-  /// live as long as the context). Freed when the concurrent phase ends: no
+  /// Each thread's copy of the scalar integer and FP constants, the i1 true
+  /// and false and the fixed vector types it got while concurrent (the
+  /// hottest lookups of instruction selection; constants and types live as
+  /// long as the context). Freed when the concurrent phase ends: no
   /// thread_local object needs a destructor.
   struct ThreadConstantCache {
     DenseMap<APInt, ConstantInt *> Ints;
     DenseMap<APFloat, ConstantFP *> FPs;
+    ConstantInt *True = nullptr, *False = nullptr;
+    DenseMap<std::pair<Type *, unsigned>, FixedVectorType *> FixedVectors;
   };
   std::vector<std::unique_ptr<ThreadConstantCache>> ThreadConstantCaches;
+  /// This thread's cache while the context is concurrent.
+  ThreadConstantCache &threadCache();
 
   std::unique_ptr<DiagnosticHandler> DiagHandler;
   bool RespectDiagnosticFilters = false;

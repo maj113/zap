@@ -791,12 +791,20 @@ FixedVectorType *FixedVectorType::get(Type *ElementType, unsigned NumElts) {
   auto EC = ElementCount::getFixed(NumElts);
 
   LLVMContextImpl *pImpl = ElementType->getContext().pImpl;
+  LLVMContextImpl::ThreadConstantCache *TC = nullptr;
+  if (pImpl->Concurrency.Concurrent) {
+    TC = &pImpl->threadCache();
+    if (FixedVectorType *Ty = TC->FixedVectors.lookup({ElementType, NumElts}))
+      return Ty;
+  }
   ConcurrentContextGuard Guard(pImpl->Concurrency);
   VectorType *&Entry = ElementType->getContext()
                            .pImpl->VectorTypes[std::make_pair(ElementType, EC)];
 
   if (!Entry)
     Entry = new (pImpl->Alloc) FixedVectorType(ElementType, NumElts);
+  if (TC)
+    TC->FixedVectors[{ElementType, NumElts}] = cast<FixedVectorType>(Entry);
   return cast<FixedVectorType>(Entry);
 }
 
