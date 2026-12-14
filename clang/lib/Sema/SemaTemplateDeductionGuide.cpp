@@ -1334,8 +1334,7 @@ CXXDeductionGuideDecl *BuildDeductionGuideForTypeAlias(
     // CheckTemplateArgument is necessary for NTTP initializations.
     // FIXME: We may want to call CheckTemplateArguments instead, but we cannot
     // match packs as usual, since packs can appear in the middle of the
-    // parameter list of a synthesized CTAD guide. See also the FIXME in
-    // test/SemaCXX/cxx20-ctad-type-alias.cpp:test25.
+    // parameter list of a synthesized CTAD guide.
     Sema::CheckTemplateArgumentInfo CTAI;
     for (auto TA : Output.arguments())
       if (SemaRef.CheckTemplateArgument(

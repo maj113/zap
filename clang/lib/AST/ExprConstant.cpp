@@ -9518,8 +9518,7 @@ LValueExprEvaluator::VisitCompoundLiteralExpr(const CompoundLiteralExpr *E) {
                                              ScopeKind::Block, Result);
   }
   // FIXME: Evaluating in place isn't always right. We should figure out how to
-  // use appropriate evaluation context here, see
-  // clang/test/AST/static-compound-literals-reeval.cpp for a failure.
+  // use appropriate evaluation context here.
   if (!EvaluateInPlace(*Lit, Info, Result, E->getInitializer())) {
     *Lit = APValue();
     return false;
@@ -21825,7 +21824,7 @@ static bool doEvaluateInitializer(const ASTContext &Ctx, SemaProxy *SProxy,
     // So we need to make sure temporary objects are destroyed after having
     // evaluated the expression (per C++23 [class.temporary]/p4).
     //
-    // FIXME: Otherwise this may break test/Modules/pr68702.cpp because the
+    // FIXME: Otherwise this may break modules because the
     // serialization code calls ParmVarDecl::getDefaultArg() which strips the
     // outermost FullExpr, such as ExprWithCleanups.
     FullExpressionRAII Scope(Info);

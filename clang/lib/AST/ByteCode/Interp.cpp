@@ -355,7 +355,6 @@ static bool CheckActive(InterpState &S, CodePtr OpPC, PtrView Ptr,
   PtrView C = Ptr;
   while (!U.isRoot() && !U.isActive()) {
     // A little arbitrary, but this is what the current interpreter does.
-    // See the AnonymousUnion test in test/AST/ByteCode/unions.cpp.
     // GCC's output is more similar to what we would get without
     // this condition.
     if (U.getRecord() && U.getRecord()->isAnonymousUnion())

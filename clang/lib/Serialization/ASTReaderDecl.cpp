@@ -1445,8 +1445,7 @@ void ASTDeclMerger::MergeDefinitionData(
     // not yet loaded the definition. Replace it with the real thing now.
     assert(!DD.IsLambda && "faked up lambda definition?");
 
-    // This is possible for some special loading ordering. See
-    // clang/test/Modules/pr217858.cppm for an example.
+    // This is possible for some special loading ordering.
     //
     // LambdaDefinitionData is larger than DefinitionData, so it cannot replace
     // the fake DefinitionData object in place.

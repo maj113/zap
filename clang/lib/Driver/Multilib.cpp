@@ -265,7 +265,6 @@ MultilibSet::expandFlags(const Multilib::flags_list &InFlags) const {
 
 namespace {
 
-// When updating this also update MULTILIB_VERSION in MultilibTest.cpp
 static const VersionTuple MultilibVersionCurrent(1, 0);
 
 struct MultilibSerialization {

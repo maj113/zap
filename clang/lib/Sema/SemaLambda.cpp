@@ -1062,7 +1062,6 @@ void Sema::ActOnLambdaExpressionAfterIntroducer(LambdaIntroducer &Intro,
   // FIXME: A lambda in the noexcept specifier of an abbreviated function
   // template (e.g. `auto&&`) is not marked dependent when it captures
   // a dependent entity. See:
-  // * clang/unittests/AST/LambdaDependencyTest.cpp
   // * https://github.com/llvm/llvm-project/issues/232874
   // * https://github.com/llvm/llvm-project/issues/233102
   // A temporary guard in PaddingChecker::shouldSkipDecl skips fields of
