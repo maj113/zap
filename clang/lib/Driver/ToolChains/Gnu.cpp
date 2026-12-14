@@ -445,7 +445,8 @@ void tools::gnutools::Linker::ConstructJob(Compilation &C, const JobAction &JA,
                                      options::OPT_fstack_protector_all,
                                      options::OPT_fstack_protector_strong))
           WantsSSP = !A->getOption().matches(options::OPT_fno_stack_protector);
-        if (WantsSSP && ToolChain.GetFilePathIfExists("libssp_nonshared.a"))
+        if (WantsSSP &&
+            !ToolChain.GetFilePathIfExists("libssp_nonshared.a").empty())
           CmdArgs.push_back("-lssp_nonshared");
       }
 
@@ -1478,9 +1479,9 @@ Generic_GCC::addLibCxxIncludePaths(const llvm::opt::ArgList &DriverArgs,
 
     // First add the per-target include path if it exists.
     bool TargetDirExists = false;
-    std::optional<std::string> TargetIncludeDir = getTargetSubDirPath(Path);
-    if (TargetIncludeDir) {
-      SmallString<128> TargetDir(*TargetIncludeDir);
+    std::string TargetIncludeDir = getTargetSubDirPath(Path);
+    if (!TargetIncludeDir.empty()) {
+      SmallString<128> TargetDir(TargetIncludeDir);
       llvm::sys::path::append(TargetDir, "c++", Version);
       if (llvm::sys::fs::exists(TargetDir)) {
         addSystemInclude(DriverArgs, CC1Args, TargetDir);
