@@ -1521,17 +1521,6 @@ static VPSingleDefRecipe *combineRecipe(VPlan &Plan, VPSingleDefRecipe *Def,
       X->getScalarType() != Def->getScalarType())
     return Builder.createWidenCast(Instruction::Trunc, X, Def->getScalarType());
 
-  // For i1 vp.merges produced by AnyOf reductions:
-  // vp.merge true, (or X, Y), X, evl -> vp.merge Y, true, X, evl
-  if (match(Def, m_Intrinsic<Intrinsic::vp_merge>(m_True(), m_VPValue(X),
-                                                  m_VPValue(X), m_VPValue())) &&
-      match(X, m_c_BinaryOr(m_Specific(X), m_VPValue(Y))) &&
-      Def->getScalarType()->isIntegerTy(1)) {
-    Def->setOperand(1, Plan.getTrue());
-    Def->setOperand(0, Y);
-    return Def;
-  }
-
   if (match(Def, m_BuildVector()) && all_equal(Def->operands()))
     return Builder.createNaryOp(VPInstruction::Broadcast, Def->getOperand(0));
 

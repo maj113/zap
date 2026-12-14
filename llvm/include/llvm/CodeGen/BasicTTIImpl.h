@@ -1714,139 +1714,6 @@ public:
     if (Intrinsic::isTargetIntrinsic(IID))
       return TargetTransformInfo::TCC_Basic;
 
-    // VP Intrinsics should have the same cost as their non-vp counterpart.
-    // TODO: Adjust the cost to make the vp intrinsic cheaper than its non-vp
-    // counterpart when the vector length argument is smaller than the maximum
-    // vector length.
-    // TODO: Support other kinds of VPIntrinsics
-    if (VPIntrinsic::isVPIntrinsic(ICA.getID())) {
-      std::optional<unsigned> FOp =
-          VPIntrinsic::getFunctionalOpcodeForVP(ICA.getID());
-      if (FOp) {
-        if (ICA.getID() == Intrinsic::vp_load) {
-          Align Alignment;
-          if (auto *VPI = dyn_cast_or_null<VPIntrinsic>(ICA.getInst()))
-            Alignment = VPI->getPointerAlignment().valueOrOne();
-          unsigned AS = 0;
-          if (ICA.getArgTypes().size() > 1)
-            if (auto *PtrTy = dyn_cast<PointerType>(ICA.getArgTypes()[0]))
-              AS = PtrTy->getAddressSpace();
-          return thisT()->getMemoryOpCost(*FOp, ICA.getReturnType(), Alignment,
-                                          AS, CostKind);
-        }
-        if (ICA.getID() == Intrinsic::vp_store) {
-          Align Alignment;
-          if (auto *VPI = dyn_cast_or_null<VPIntrinsic>(ICA.getInst()))
-            Alignment = VPI->getPointerAlignment().valueOrOne();
-          unsigned AS = 0;
-          if (ICA.getArgTypes().size() >= 2)
-            if (auto *PtrTy = dyn_cast<PointerType>(ICA.getArgTypes()[1]))
-              AS = PtrTy->getAddressSpace();
-          return thisT()->getMemoryOpCost(*FOp, ICA.getArgTypes()[0], Alignment,
-                                          AS, CostKind);
-        }
-        if (ICA.getID() == Intrinsic::vp_udiv ||
-            ICA.getID() == Intrinsic::vp_sdiv ||
-            ICA.getID() == Intrinsic::vp_urem ||
-            ICA.getID() == Intrinsic::vp_srem) {
-          return thisT()->getArithmeticInstrCost(*FOp, ICA.getReturnType(),
-                                                 CostKind);
-        }
-      }
-      if (ICA.getID() == Intrinsic::vp_load_ff) {
-        Type *RetTy = ICA.getReturnType();
-        Type *DataTy = cast<StructType>(RetTy)->getElementType(0);
-        Align Alignment;
-        if (auto *VPI = dyn_cast_or_null<VPIntrinsic>(ICA.getInst()))
-          Alignment = VPI->getPointerAlignment().valueOrOne();
-        return thisT()->getMemIntrinsicInstrCost(
-            MemIntrinsicCostAttributes(ICA.getID(), DataTy, Alignment),
-            CostKind);
-      }
-      if (ICA.getID() == Intrinsic::vp_scatter) {
-        if (ICA.isTypeBasedOnly()) {
-          IntrinsicCostAttributes MaskedScatter(
-              *VPIntrinsic::getFunctionalIntrinsicIDForVP(ICA.getID()),
-              ICA.getReturnType(), ArrayRef(ICA.getArgTypes()).drop_back(1),
-              ICA.getFlags());
-          return getTypeBasedIntrinsicInstrCost(MaskedScatter, CostKind);
-        }
-        Align Alignment;
-        if (auto *VPI = dyn_cast_or_null<VPIntrinsic>(ICA.getInst()))
-          Alignment = VPI->getPointerAlignment().valueOrOne();
-        bool VarMask = isa<Constant>(ICA.getArgs()[2]);
-        return thisT()->getMemIntrinsicInstrCost(
-            MemIntrinsicCostAttributes(Intrinsic::vp_scatter,
-                                       ICA.getArgTypes()[0], ICA.getArgs()[1],
-                                       VarMask, Alignment, nullptr),
-            CostKind);
-      }
-      if (ICA.getID() == Intrinsic::vp_gather) {
-        if (ICA.isTypeBasedOnly()) {
-          IntrinsicCostAttributes MaskedGather(
-              *VPIntrinsic::getFunctionalIntrinsicIDForVP(ICA.getID()),
-              ICA.getReturnType(), ArrayRef(ICA.getArgTypes()).drop_back(1),
-              ICA.getFlags());
-          return getTypeBasedIntrinsicInstrCost(MaskedGather, CostKind);
-        }
-        Align Alignment;
-        if (auto *VPI = dyn_cast_or_null<VPIntrinsic>(ICA.getInst()))
-          Alignment = VPI->getPointerAlignment().valueOrOne();
-        bool VarMask = isa<Constant>(ICA.getArgs()[1]);
-        return thisT()->getMemIntrinsicInstrCost(
-            MemIntrinsicCostAttributes(Intrinsic::vp_gather,
-                                       ICA.getReturnType(), ICA.getArgs()[0],
-                                       VarMask, Alignment, nullptr),
-            CostKind);
-      }
-
-      if (ICA.getID() == Intrinsic::vp_merge) {
-        TTI::OperandValueInfo OpInfoX, OpInfoY;
-        if (!ICA.isTypeBasedOnly()) {
-          OpInfoX = TTI::getOperandInfo(ICA.getArgs()[0]);
-          OpInfoY = TTI::getOperandInfo(ICA.getArgs()[1]);
-        }
-        return getCmpSelInstrCost(
-            Instruction::Select, ICA.getReturnType(), ICA.getArgTypes()[0],
-            CmpInst::BAD_ICMP_PREDICATE, CostKind, OpInfoX, OpInfoY);
-      }
-
-      std::optional<Intrinsic::ID> FID =
-          VPIntrinsic::getFunctionalIntrinsicIDForVP(ICA.getID());
-
-      // Not functionally equivalent but close enough for cost modelling.
-      if (ICA.getID() == Intrinsic::experimental_vp_reverse)
-        FID = Intrinsic::vector_reverse;
-
-      if (FID) {
-        // Non-vp version will have same arg types except mask and vector
-        // length.
-        assert(ICA.getArgTypes().size() >= 2 &&
-               "Expected VPIntrinsic to have Mask and Vector Length args and "
-               "types");
-
-        ArrayRef<const Value *> NewArgs = ArrayRef(ICA.getArgs());
-        if (!ICA.isTypeBasedOnly())
-          NewArgs = NewArgs.drop_back(2);
-        ArrayRef<Type *> NewTys = ArrayRef(ICA.getArgTypes()).drop_back(2);
-
-        // VPReduction intrinsics have a start value argument that their non-vp
-        // counterparts do not have, except for the fadd and fmul non-vp
-        // counterpart.
-        if (VPReductionIntrinsic::isVPReduction(ICA.getID()) &&
-            *FID != Intrinsic::vector_reduce_fadd &&
-            *FID != Intrinsic::vector_reduce_fmul) {
-          if (!ICA.isTypeBasedOnly())
-            NewArgs = NewArgs.drop_front();
-          NewTys = NewTys.drop_front();
-        }
-
-        IntrinsicCostAttributes NewICA(*FID, ICA.getReturnType(), NewArgs,
-                                       NewTys, ICA.getFlags());
-        return thisT()->getIntrinsicInstrCost(NewICA, CostKind);
-      }
-    }
-
     if (ICA.isTypeBasedOnly())
       return getTypeBasedIntrinsicInstrCost(ICA, CostKind);
 
@@ -1931,32 +1798,6 @@ public:
       return thisT()->getMemIntrinsicInstrCost(
           MemIntrinsicCostAttributes(IID, RetTy, !isa<Constant>(Mask),
                                      Alignment, I),
-          CostKind);
-    }
-    case Intrinsic::experimental_vp_strided_store: {
-      const Value *Data = Args[0];
-      const Value *Ptr = Args[1];
-      const Value *Mask = Args[3];
-      const Value *EVL = Args[4];
-      bool VarMask = !isa<Constant>(Mask) || !isa<Constant>(EVL);
-      Type *EltTy = cast<VectorType>(Data->getType())->getElementType();
-      Align Alignment =
-          I->getParamAlign(1).value_or(thisT()->DL.getABITypeAlign(EltTy));
-      return thisT()->getMemIntrinsicInstrCost(
-          MemIntrinsicCostAttributes(IID, Data->getType(), Ptr, VarMask,
-                                     Alignment, I),
-          CostKind);
-    }
-    case Intrinsic::experimental_vp_strided_load: {
-      const Value *Ptr = Args[0];
-      const Value *Mask = Args[2];
-      const Value *EVL = Args[3];
-      bool VarMask = !isa<Constant>(Mask) || !isa<Constant>(EVL);
-      Type *EltTy = cast<VectorType>(RetTy)->getElementType();
-      Align Alignment =
-          I->getParamAlign(0).value_or(thisT()->DL.getABITypeAlign(EltTy));
-      return thisT()->getMemIntrinsicInstrCost(
-          MemIntrinsicCostAttributes(IID, RetTy, Ptr, VarMask, Alignment, I),
           CostKind);
     }
     case Intrinsic::stepvector: {
@@ -2440,24 +2281,6 @@ public:
       unsigned AS = Tys[0]->getPointerAddressSpace();
       return thisT()->getMemIntrinsicInstrCost(
           MemIntrinsicCostAttributes(IID, RetTy, Alignment, AS), CostKind);
-    }
-    case Intrinsic::experimental_vp_strided_store: {
-      auto *Ty = cast<VectorType>(ICA.getArgTypes()[0]);
-      Align Alignment = thisT()->DL.getABITypeAlign(Ty->getElementType());
-      return thisT()->getMemIntrinsicInstrCost(
-          MemIntrinsicCostAttributes(IID, Ty, /*Ptr=*/nullptr,
-                                     /*VariableMask=*/true, Alignment,
-                                     ICA.getInst()),
-          CostKind);
-    }
-    case Intrinsic::experimental_vp_strided_load: {
-      auto *Ty = cast<VectorType>(ICA.getReturnType());
-      Align Alignment = thisT()->DL.getABITypeAlign(Ty->getElementType());
-      return thisT()->getMemIntrinsicInstrCost(
-          MemIntrinsicCostAttributes(IID, Ty, /*Ptr=*/nullptr,
-                                     /*VariableMask=*/true, Alignment,
-                                     ICA.getInst()),
-          CostKind);
     }
     case Intrinsic::vector_reduce_add:
     case Intrinsic::vector_reduce_mul:
@@ -3259,32 +3082,15 @@ public:
     Align Alignment = MICA.getAlignment();
 
     switch (Id) {
-    case Intrinsic::experimental_vp_strided_load:
-    case Intrinsic::experimental_vp_strided_store: {
-      unsigned Opcode = Id == Intrinsic::experimental_vp_strided_load
-                            ? Instruction::Load
-                            : Instruction::Store;
-      // For a target without strided memory operations (or for an illegal
-      // operation type on one which does), assume we lower to a gather/scatter
-      // operation.  (Which may in turn be scalarized.)
-      return getCommonMaskedMemoryOpCost(Opcode, DataTy, Alignment,
-                                         VariableMask, true, CostKind);
-    }
     case Intrinsic::masked_scatter:
-    case Intrinsic::masked_gather:
-    case Intrinsic::vp_scatter:
-    case Intrinsic::vp_gather: {
-      unsigned Opcode = (MICA.getID() == Intrinsic::masked_gather ||
-                         MICA.getID() == Intrinsic::vp_gather)
+    case Intrinsic::masked_gather: {
+      unsigned Opcode = MICA.getID() == Intrinsic::masked_gather
                             ? Instruction::Load
                             : Instruction::Store;
 
       return getCommonMaskedMemoryOpCost(Opcode, DataTy, Alignment,
                                          VariableMask, true, CostKind);
     }
-    case Intrinsic::vp_load:
-    case Intrinsic::vp_store:
-      return InstructionCost::getInvalid();
     case Intrinsic::masked_load:
     case Intrinsic::masked_store: {
       unsigned Opcode =
@@ -3304,8 +3110,6 @@ public:
                                          VariableMask,
                                          /*IsGatherScatter*/ true, CostKind);
     }
-    case Intrinsic::vp_load_ff:
-      return InstructionCost::getInvalid();
     case Intrinsic::speculative_load:
       // Speculative loads are lowered to regular loads of the full type.
       return thisT()->getMemoryOpCost(Instruction::Load, DataTy, Alignment,

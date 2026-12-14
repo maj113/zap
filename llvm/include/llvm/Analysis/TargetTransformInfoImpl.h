@@ -797,8 +797,6 @@ public:
     case Intrinsic::masked_gather:
     case Intrinsic::masked_load:
     case Intrinsic::masked_store:
-    case Intrinsic::vp_scatter:
-    case Intrinsic::vp_gather:
     case Intrinsic::masked_compressstore:
     case Intrinsic::masked_expandload:
     case Intrinsic::speculative_load:
@@ -980,13 +978,6 @@ public:
   }
 
   virtual bool isVectorShiftByScalarCheap(Type *Ty) const { return false; }
-
-  virtual TargetTransformInfo::VPLegalization
-  getVPLegalizationStrategy(const VPIntrinsic &PI) const {
-    return TargetTransformInfo::VPLegalization(
-        /* EVLParamStrategy */ TargetTransformInfo::VPLegalization::Discard,
-        /* OperatorStrategy */ TargetTransformInfo::VPLegalization::Convert);
-  }
 
   virtual APInt getFeatureMask(const Function &F) const {
     return APInt::getZero(32);

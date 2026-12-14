@@ -2101,9 +2101,7 @@ AllocaInst *getUnknownStore(const Instruction &I, const DataLayout &Layout) {
   if (!II)
     return nullptr;
   Intrinsic::ID ID = II->getIntrinsicID();
-  if (ID != Intrinsic::experimental_vp_strided_store &&
-      ID != Intrinsic::masked_store && ID != Intrinsic::vp_scatter &&
-      ID != Intrinsic::masked_scatter && ID != Intrinsic::vp_store &&
+  if (ID != Intrinsic::masked_store && ID != Intrinsic::masked_scatter &&
       ID != Intrinsic::masked_compressstore)
     return nullptr;
   Value *MemOp = II->getArgOperand(1);

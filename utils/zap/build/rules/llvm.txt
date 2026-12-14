@@ -186,7 +186,7 @@ library LLVMCodeGen llvm/lib/CodeGen/ AllocationOrder Analysis AssignmentTrackin
     CallingConvLower CFGuardLongjmp CFIFixup CFIInstrInserter CodeGen CodeGenCommonISel
     CodeGenPrepare ComplexDeinterleavingPass CriticalAntiDepBreaker DeadMachineInstructionElim DetectDeadLanes
     DwarfEHPrepare EarlyIfConversion EdgeBundles EHContGuardTargets ExecutionDomainFix ExpandIRInsts
-    ExpandPostRAPseudos ExpandReductions ExpandVectorPredication FEntryInserter FinalizeISel FuncletLayout
+    ExpandPostRAPseudos ExpandReductions FEntryInserter FinalizeISel FuncletLayout
     GlobalMerge IndirectBrExpandPass InitUndef InlineAsmPrepare InlineSpiller InterferenceCache
     InterleavedAccessPass InterleavedLoadCombinePass LatencyPriorityQueue
     LazyMachineBlockFrequencyInfo LexicalScopes LibcallLoweringInfo LiveDebugVariables LiveIntervals LiveInterval
