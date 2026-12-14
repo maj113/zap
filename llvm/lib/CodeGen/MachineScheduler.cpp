@@ -3162,11 +3162,10 @@ bool llvm::tryPressure(const PressureChange &TryP, const PressureChange &CandP,
                    Reason);
   }
 
-  int TryRank = TryP.isValid() ? TRI->getRegPressureSetScore(MF, TryPSet) :
-                                 std::numeric_limits<int>::max();
+  // Every target scores a pressure set by its ID.
+  int TryRank = TryP.isValid() ? TryPSet : std::numeric_limits<int>::max();
 
-  int CandRank = CandP.isValid() ? TRI->getRegPressureSetScore(MF, CandPSet) :
-                                   std::numeric_limits<int>::max();
+  int CandRank = CandP.isValid() ? CandPSet : std::numeric_limits<int>::max();
 
   // If the candidates are decreasing pressure, reverse priority.
   if (TryP.getUnitInc() < 0)

@@ -2037,9 +2037,6 @@ MCRegister RAGreedy::tryLastChanceRecoloring(
     const LiveInterval &VirtReg, AllocationOrder &Order,
     SmallVectorImpl<Register> &NewVRegs, SmallVirtRegSet &FixedRegisters,
     RecoloringStack &RecolorStack, unsigned Depth) {
-  if (!TRI->shouldUseLastChanceRecoloringForVirtReg(*MF, VirtReg))
-    return ~0u;
-
   LLVM_DEBUG(dbgs() << "Try last chance recoloring for " << VirtReg << '\n');
 
   const ssize_t EntryStackSize = RecolorStack.size();
@@ -2919,8 +2916,6 @@ bool RAGreedy::run(MachineFunction &mf) {
   initializeCSRCost();
 
   RegCosts = TRI->getRegisterCosts(*MF);
-  RegClassPriorityTrumpsGlobalness = TRI->regClassPriorityTrumpsGlobalness(*MF);
-  ReverseLocalAssignment = TRI->reverseLocalAssignment();
 
   ExtraInfo.emplace();
 

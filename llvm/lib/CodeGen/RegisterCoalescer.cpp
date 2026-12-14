@@ -2259,9 +2259,6 @@ RegisterCoalescer::JoinResult RegisterCoalescer::joinCopy(
   // being merged.
   LIS->removeInterval(CP.getSrcReg());
 
-  // Update regalloc hint.
-  TRI->updateRegAllocHint(CP.getSrcReg(), CP.getDstReg(), *MF);
-
   LLVM_DEBUG({
     dbgs() << "\tSuccess: " << printReg(CP.getSrcReg(), TRI, CP.getSrcIdx())
            << " -> " << printReg(CP.getDstReg(), TRI, CP.getDstIdx()) << '\n';
