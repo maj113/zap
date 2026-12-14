@@ -181,8 +181,8 @@ static SectionSyms getSectionSyms(Ctx &ctx, ArrayRef<Defined *> syms) {
   parallelFor(0, ret.shards.size(), [&](size_t shard) {
     size_t end = std::min(n, (shard + 1) * SectionSyms::shardSize);
     // A line is 66 bytes of header, indent and newline plus the name; an
-    // Itanium name demangles to about twice its length (the reference app's Linux
-    // client: 50 bytes mangled, 94 demangled on average).
+    // Itanium name demangles to about twice its length (50 bytes mangled, 94
+    // demangled on average in a large C++ link).
     size_t estimate = 0;
     for (size_t i = shard * SectionSyms::shardSize; i != end; ++i)
       estimate += 66 + 2 * ret.entries[i].sym->getName().size();
