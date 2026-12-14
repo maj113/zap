@@ -8,6 +8,7 @@
 
 #include "llvm/Support/Arena.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/Support/Job.h"
 #include "llvm/Support/Pages.h"
 
 using namespace llvm;
@@ -16,12 +17,70 @@ static size_t alignUp(size_t Value, size_t Alignment) {
   return (Value + Alignment - 1) & ~(Alignment - 1);
 }
 
+// The reservations of arenas released during a job, decommitted, for the next
+// arenas of the same size. A process that runs many jobs makes and drops the
+// same arenas in each, and releasing tens of gigabytes of address space costs
+// ten times what decommitting the pages in use does. A parked reservation
+// holds no memory, and its pages read as zeros once committed again, as a new
+// reservation's do. A process that runs one job (no job context) releases.
+namespace {
+struct SpareReservation {
+  char *Base;
+  size_t Bytes;
+};
+constexpr unsigned MaxSpares = 32;
+SpareReservation Spares[MaxSpares];
+unsigned NumSpares;
+bool SparesLocked; // The jobs' threads take and park concurrently.
+
+void lockSpares() {
+  while (__atomic_test_and_set(&SparesLocked, __ATOMIC_ACQUIRE))
+    while (__atomic_load_n(&SparesLocked, __ATOMIC_RELAXED))
+      ;
+}
+void unlockSpares() { __atomic_clear(&SparesLocked, __ATOMIC_RELEASE); }
+
+// A parked reservation of Bytes, or null.
+char *takeSpare(size_t Bytes) {
+  if (!__atomic_load_n(&NumSpares, __ATOMIC_RELAXED))
+    return nullptr;
+  char *Base = nullptr;
+  lockSpares();
+  unsigned N = NumSpares;
+  for (unsigned I = N; I--;)
+    if (Spares[I].Bytes == Bytes) {
+      Base = Spares[I].Base;
+      Spares[I] = Spares[N - 1];
+      __atomic_store_n(&NumSpares, N - 1, __ATOMIC_RELAXED);
+      break;
+    }
+  unlockSpares();
+  return Base;
+}
+
+// Parks the decommitted reservation at Base, unless MaxSpares are parked.
+bool parkSpare(char *Base, size_t Bytes) {
+  lockSpares();
+  unsigned N = NumSpares;
+  bool Parked = N < MaxSpares;
+  if (Parked) {
+    Spares[N] = {Base, Bytes};
+    __atomic_store_n(&NumSpares, N + 1, __ATOMIC_RELAXED);
+  }
+  unlockSpares();
+  return Parked;
+}
+} // namespace
+
 void *Arena::commitAndPlace(char *StartAddress, size_t Bytes) {
   if (!Base) {
     // Nothing was allocated (StartAddress is null): the page-aligned base
     // meets every alignment up to a page.
     Reserved = alignUp(Reserved, pages::PageSize);
-    Cur = Limit = Base = static_cast<char *>(pages::reserve(Reserved));
+    Base = takeSpare(Reserved);
+    if (!Base)
+      Base = static_cast<char *>(pages::reserve(Reserved));
+    Cur = Limit = Base;
   }
   size_t Start = StartAddress ? StartAddress - Base : 0;
   size_t Committed = Limit - Base;
@@ -51,7 +110,16 @@ void Arena::trim(size_t Mark) {
 }
 
 void Arena::release() {
-  if (Base)
+  if (!Base)
+    return;
+  bool Parked = false;
+  if (sys::currentJob() &&
+      __atomic_load_n(&NumSpares, __ATOMIC_RELAXED) < MaxSpares) {
+    if (Limit != Base)
+      pages::decommit(Base, Limit - Base);
+    Parked = parkSpare(Base, Reserved);
+  }
+  if (!Parked)
     pages::release(Base, Reserved);
   Cur = Limit = Base = nullptr;
 }
