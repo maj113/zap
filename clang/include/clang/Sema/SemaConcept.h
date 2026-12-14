@@ -481,7 +481,8 @@ private:
                                                    MappedAtomicConstraint>>
       AtomicMap;
 
-  llvm::DenseMap<const Expr *, std::vector<FoldExpendedConstraintKey>> FoldMap;
+  llvm::DenseMap<const Expr *, SmallVector<FoldExpendedConstraintKey, 1>>
+      FoldMap;
 
   // A map from a literal to a corresponding associated constraint.
   // We do not have enough bits left for a pointer union here :(

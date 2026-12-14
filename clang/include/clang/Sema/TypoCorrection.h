@@ -267,7 +267,7 @@ private:
   SourceRange CorrectionRange;
   bool ForceSpecifierReplacement = false;
 
-  std::vector<PartialDiagnostic> ExtraDiagnostics;
+  SmallVector<PartialDiagnostic, 0> ExtraDiagnostics;
 };
 
 /// Base class for callback objects used by Sema::CorrectTypo to check
