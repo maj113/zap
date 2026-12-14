@@ -876,17 +876,7 @@ static inline uintptr_t get_thread_id(void) {
   return (uintptr_t)((void *)NtCurrentTeb());
 #elif (defined(__GNUC__) || defined(__clang__)) && !defined(__CYGWIN__)
   uintptr_t tid;
-#if defined(__i386__)
-  __asm__("movl %%gs:0, %0" : "=r"(tid) : :);
-#elif defined(__x86_64__)
   __asm__("movq %%fs:0, %0" : "=r"(tid) : :);
-#elif defined(__arm__)
-  __asm__ volatile("mrc p15, 0, %0, c13, c0, 3" : "=r"(tid));
-#elif defined(__aarch64__)
-  __asm__ volatile("mrs %0, tpidr_el0" : "=r"(tid));
-#else
-#error This platform needs implementation of get_thread_id()
-#endif
   return tid;
 #else
 #error This platform needs implementation of get_thread_id()
@@ -914,23 +904,9 @@ void rpmalloc_set_main_thread(void) {
 
 static void _rpmalloc_spin(void) {
 #if defined(_MSC_VER)
-#if defined(_M_ARM64)
-  __yield();
-#else
   _mm_pause();
-#endif
-#elif defined(__x86_64__) || defined(__i386__)
-  __asm__ volatile("pause" ::: "memory");
-#elif defined(__aarch64__) || (defined(__arm__) && __ARM_ARCH >= 7)
-  __asm__ volatile("yield" ::: "memory");
-#elif defined(__powerpc__) || defined(__powerpc64__)
-  // No idea if ever been compiled in such archs but ... as precaution
-  __asm__ volatile("or 27,27,27");
-#elif defined(__sparc__)
-  __asm__ volatile("rd %ccr, %g0 \n\trd %ccr, %g0 \n\trd %ccr, %g0");
 #else
-  struct timespec ts = {0};
-  nanosleep(&ts, 0);
+  __asm__ volatile("pause" ::: "memory");
 #endif
 }
 

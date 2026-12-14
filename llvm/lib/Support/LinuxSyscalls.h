@@ -22,7 +22,6 @@
 namespace llvm {
 namespace linux {
 
-#if defined(__x86_64__)
 enum : long {
   SysMmap = 9,
   SysMprotect = 10,
@@ -45,34 +44,6 @@ inline long syscall6(long Number, long A, long B, long C, long D, long E,
                    : "rcx", "r11", "memory");
   return Result;
 }
-#elif defined(__aarch64__)
-enum : long {
-  SysMmap = 222,
-  SysMprotect = 226,
-  SysMunmap = 215,
-  SysMadvise = 233,
-  SysGettid = 178,
-  SysFutex = 98,
-};
-
-inline long syscall6(long Number, long A, long B, long C, long D, long E,
-                     long F) {
-  register long X8 __asm__("x8") = Number;
-  register long X0 __asm__("x0") = A;
-  register long X1 __asm__("x1") = B;
-  register long X2 __asm__("x2") = C;
-  register long X3 __asm__("x3") = D;
-  register long X4 __asm__("x4") = E;
-  register long X5 __asm__("x5") = F;
-  __asm__ volatile("svc #0"
-                   : "+r"(X0)
-                   : "r"(X8), "r"(X1), "r"(X2), "r"(X3), "r"(X4), "r"(X5)
-                   : "memory");
-  return X0;
-}
-#else
-#error "Raw system calls for this architecture are not written"
-#endif
 
 inline bool syscallFailed(long Result) {
   return static_cast<unsigned long>(Result) > static_cast<unsigned long>(-4096);

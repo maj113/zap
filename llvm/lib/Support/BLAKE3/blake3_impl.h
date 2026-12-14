@@ -34,19 +34,8 @@ enum blake3_flags {
 #define INLINE static inline __attribute__((always_inline))
 #endif
 
-#if (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
 #define IS_X86
 #define IS_X86_64
-#endif
-
-#if defined(__i386__) || defined(_M_IX86)
-#define IS_X86
-#define IS_X86_32
-#endif
-
-#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
-#define IS_AARCH64
-#endif
 
 #if defined(IS_X86)
 #if defined(_MSC_VER)
@@ -55,23 +44,8 @@ enum blake3_flags {
 #include <immintrin.h>
 #endif
 
-#if !defined(BLAKE3_USE_NEON) 
-  // If BLAKE3_USE_NEON not manually set, autodetect based on AArch64ness
-  #if defined(IS_AARCH64)
-    #if defined(__ARM_BIG_ENDIAN)
-      #define BLAKE3_USE_NEON 0
-    #else
-      #define BLAKE3_USE_NEON 1
-    #endif
-  #else
-    #define BLAKE3_USE_NEON 0
-  #endif
-#endif
-
 #if defined(IS_X86)
 #define MAX_SIMD_DEGREE 16
-#elif BLAKE3_USE_NEON == 1
-#define MAX_SIMD_DEGREE 4
 #else
 #define MAX_SIMD_DEGREE 1
 #endif
@@ -103,16 +77,6 @@ static unsigned int highest_one(uint64_t x) {
   unsigned long index;
   _BitScanReverse64(&index, x);
   return index;
-#elif defined(_MSC_VER) && defined(IS_X86_32)
-  if(x >> 32) {
-    unsigned long index;
-    _BitScanReverse(&index, (unsigned long)(x >> 32));
-    return 32 + index;
-  } else {
-    unsigned long index;
-    _BitScanReverse(&index, (unsigned long)x);
-    return index;
-  }
 #else
   unsigned int c = 0;
   if(x & 0xffffffff00000000ULL) { x >>= 32; c += 32; }
@@ -333,15 +297,5 @@ void blake3_xof_many_avx512(const uint32_t cv[8],
 #endif
 #endif
 #endif
-
-#if BLAKE3_USE_NEON == 1
-LLVM_LIBRARY_VISIBILITY
-void blake3_hash_many_neon(const uint8_t *const *inputs, size_t num_inputs,
-                           size_t blocks, const uint32_t key[8],
-                           uint64_t counter, bool increment_counter,
-                           uint8_t flags, uint8_t flags_start,
-                           uint8_t flags_end, uint8_t *out);
-#endif
-
 
 #endif /* BLAKE3_IMPL_H */

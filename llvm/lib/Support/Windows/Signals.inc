@@ -196,10 +196,8 @@ static void LocalPrintStackTrace(raw_ostream &OS, PCONTEXT C) {
   DWORD64 StackHigh = DWORD64(Tib->StackBase);
 #if defined(_M_X64)
   DWORD64 &PC = Context.Rip, &SP = Context.Rsp;
-#elif defined(_M_ARM64)
-  DWORD64 &PC = Context.Pc, &SP = Context.Sp;
 #else
-#error Zap's Windows hosts are x86-64 and AArch64.
+#error Zap's Windows host is x86-64.
 #endif
 
   bool Scanned = false;

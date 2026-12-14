@@ -30,9 +30,6 @@
 // std::call_once from libc++ is used on all Unix platforms. Other
 // implementations like libstdc++ are known to have problems on PowerPC.
 #define LLVM_THREADING_USE_STD_CALL_ONCE 1
-#elif defined(LLVM_ON_UNIX) &&                                                 \
-    (defined(__powerpc__) && defined(__LITTLE_ENDIAN__))
-#define LLVM_THREADING_USE_STD_CALL_ONCE 1
 #else
 #define LLVM_THREADING_USE_STD_CALL_ONCE 0
 #endif
