@@ -12,10 +12,9 @@
 
 #include "TableGenBackends.h"
 #include "llvm/ADT/StringSet.h"
+#include "llvm/Support/raw_ostream.h"
 #include "llvm/TableGen/Error.h"
 #include "llvm/TableGen/TableGenBackend.h"
-
-#include <sstream>
 
 using namespace llvm;
 
@@ -38,8 +37,8 @@ ParseTemplateParameterList(ParserState &PS,
   llvm::SmallVector<std::string, 4> Params;
   llvm::StringMap<std::string> TemplateNameToParmName;
 
-  std::ostringstream Code;
-  Code << std::boolalpha;
+  std::string CodeText;
+  raw_string_ostream Code(CodeText);
 
   size_t Position = 0;
   for (const Record *Arg : TemplateArgs) {
@@ -61,7 +60,7 @@ ParseTemplateParameterList(ParserState &PS,
               "SourceLocation(), "
            << PS.CurrentDepth << ", " << Position++
            << ", /*Id=*/nullptr, /*Typename=*/false, "
-           << Arg->getValueAsBit("IsVariadic") << ");\n";
+           << (Arg->getValueAsBit("IsVariadic") ? "true" : "false") << ");\n";
     } else if (Arg->isSubClassOf("NTTP")) {
       auto Type = Arg->getValueAsString("TypeName");
 
@@ -75,7 +74,8 @@ ParseTemplateParameterList(ParserState &PS,
            << " = NonTypeTemplateParmDecl::Create(C, DC, SourceLocation(), "
               "SourceLocation(), "
            << PS.CurrentDepth << ", " << Position++ << ", /*Id=*/nullptr, "
-           << TSIName << "->getType(), " << Arg->getValueAsBit("IsVariadic")
+           << TSIName << "->getType(), "
+           << (Arg->getValueAsBit("IsVariadic") ? "true" : "false")
            << ", " << TSIName << ");\n";
     } else if (Arg->isSubClassOf("BuiltinNTTP")) {
       std::string SourceInfo;
@@ -133,7 +133,7 @@ ParseTemplateParameterList(ParserState &PS,
   }
   Code << "}, SourceLocation(), nullptr);\n";
 
-  return {std::move(Code).str(), std::move(TPLName)};
+  return {std::move(CodeText), std::move(TPLName)};
 }
 
 static void

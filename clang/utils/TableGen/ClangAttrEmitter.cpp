@@ -30,7 +30,6 @@
 #include "llvm/TableGen/StringMatcher.h"
 #include "llvm/TableGen/TableGenBackend.h"
 #include <cassert>
-#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -227,8 +226,8 @@ namespace {
         : lowerName(Arg.str()), upperName(lowerName), attrName(Attr),
           isOpt(false), Fake(false) {
       if (!lowerName.empty()) {
-        lowerName[0] = std::tolower(lowerName[0]);
-        upperName[0] = std::toupper(upperName[0]);
+        lowerName[0] = toLower(lowerName[0]);
+        upperName[0] = toUpper(upperName[0]);
       }
       // Work around MinGW's macro definition of 'interface' to 'struct'. We
       // have an attribute argument called 'Interface', so only the lower case
