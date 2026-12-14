@@ -20,16 +20,13 @@
 #include "llvm/ADT/EquivalenceClasses.h"
 #include "llvm/ADT/PointerUnion.h"
 #include "llvm/ADT/STLExtras.h"
-#include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Analysis/ValueTracking.h"
-#include "llvm/BinaryFormat/ELF.h"
 #include "llvm/IR/Attributes.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/Constant.h"
 #include "llvm/IR/Constants.h"
-#include "llvm/IR/DIBuilder.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/Function.h"
@@ -38,7 +35,6 @@
 #include "llvm/IR/GlobalValue.h"
 #include "llvm/IR/GlobalVariable.h"
 #include "llvm/IR/IRBuilder.h"
-#include "llvm/IR/InlineAsm.h"
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicInst.h"
@@ -49,8 +45,6 @@
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Operator.h"
 #include "llvm/IR/PassManager.h"
-#include "llvm/IR/ProfDataUtils.h"
-#include "llvm/IR/ReplaceConstant.h"
 #include "llvm/IR/Type.h"
 #include "llvm/IR/Use.h"
 #include "llvm/IR/User.h"
@@ -182,16 +176,6 @@ void ByteArrayBuilder::allocate(const std::set<uint64_t> &Bits,
     Bytes[AllocByteOffset + B] |= AllocMask;
 }
 
-bool lowertypetests::isJumpTableCanonical(Function *F) {
-  if (F->isDeclarationForLinker())
-    return false;
-  auto *CI = mdconst::extract_or_null<ConstantInt>(
-      F->getParent()->getModuleFlag("CFI Canonical Jump Tables"));
-  if (!CI || !CI->isZero())
-    return true;
-  return F->hasFnAttribute("cfi-canonical-jump-table");
-}
-
 namespace {
 
 struct ByteArrayInfo {
@@ -212,32 +196,19 @@ class GlobalTypeMember final : TrailingObjects<GlobalTypeMember, MDNode *> {
   GlobalObject *GO;
   size_t NTypes;
 
-  // For functions: true if the jump table is canonical. This essentially means
-  // whether the canonical address (i.e. the symbol table entry) of the function
-  // is provided by the local jump table. This is normally the same as whether
-  // the function is defined locally, but if canonical jump tables are disabled
-  // by the user then the jump table never provides a canonical definition.
-  bool IsJumpTableCanonical;
-
 public:
   static GlobalTypeMember *create(BumpPtrAllocator &Alloc, GlobalObject *GO,
-                                  bool IsJumpTableCanonical,
                                   ArrayRef<MDNode *> Types) {
     auto *GTM = static_cast<GlobalTypeMember *>(Alloc.Allocate(
         totalSizeToAlloc<MDNode *>(Types.size()), alignof(GlobalTypeMember)));
     GTM->GO = GO;
     GTM->NTypes = Types.size();
-    GTM->IsJumpTableCanonical = IsJumpTableCanonical;
     llvm::copy(Types, GTM->getTrailingObjects());
     return GTM;
   }
 
   GlobalObject *getGlobal() const {
     return GO;
-  }
-
-  bool isJumpTableCanonical() const {
-    return IsJumpTableCanonical;
   }
 
   ArrayRef<MDNode *> types() const { return getTrailingObjects(NTypes); }
@@ -347,11 +318,6 @@ class LowerTypeTestsModule {
   Module &M;
 
   Triple::ArchType Arch;
-  Triple::OSType OS;
-  Triple::ObjectFormatType ObjectFormat;
-
-  // Cache variable used by hasBranchTargetEnforcement().
-  int HasBranchTargetEnforcement = -1;
 
   IntegerType *Int1Ty = Type::getInt1Ty(M.getContext());
   IntegerType *Int8Ty = Type::getInt8Ty(M.getContext());
@@ -399,15 +365,6 @@ class LowerTypeTestsModule {
 
   std::vector<ByteArrayInfo> ByteArrayInfos;
 
-  Function *WeakInitializerFn = nullptr;
-
-  GlobalVariable *GlobalAnnotation;
-  DenseSet<Value *> FunctionAnnotations;
-
-  // Cross-DSO CFI emits jumptable entries for exported functions as well as
-  // address taken functions in case they are address taken in other modules.
-  bool CrossDsoCfi = M.getModuleFlag("Cross-DSO CFI") != nullptr;
-
   ByteArrayInfo *createByteArray(const BitSetInfo &BSI);
   void allocateByteArrays();
   Value *createBitSetTest(IRBuilder<> &B, const TypeIdLowering &TIL,
@@ -420,43 +377,11 @@ class LowerTypeTestsModule {
 
   void buildBitSetsFromGlobalVariables(ArrayRef<Metadata *> TypeIds,
                                        ArrayRef<GlobalTypeMember *> Globals);
-  bool hasBranchTargetEnforcement();
-  unsigned getJumpTableEntrySize(Triple::ArchType JumpTableArch);
-  InlineAsm *createJumpTableEntryAsm(Triple::ArchType JumpTableArch);
   void verifyTypeMDNode(GlobalObject *GO, MDNode *Type);
-  void buildBitSetsFromFunctions(ArrayRef<Metadata *> TypeIds,
-                                 ArrayRef<GlobalTypeMember *> Functions);
-  void buildBitSetsFromFunctionsNative(ArrayRef<Metadata *> TypeIds,
-                                       ArrayRef<GlobalTypeMember *> Functions);
   void
   buildBitSetsFromDisjointSet(ArrayRef<Metadata *> TypeIds,
                               ArrayRef<GlobalTypeMember *> Globals,
                               ArrayRef<ICallBranchFunnel *> ICallBranchFunnels);
-
-  void replaceWeakDeclarationWithJumpTablePtr(Function *F, Constant *JT,
-                                              bool IsJumpTableCanonical);
-  void moveInitializerToModuleConstructor(GlobalVariable *GV);
-  void findGlobalVariableUsersOf(Constant *C,
-                                 SmallSetVector<GlobalVariable *, 8> &Out);
-
-  void createJumpTable(Function *F, ArrayRef<GlobalTypeMember *> Functions,
-                       Triple::ArchType JumpTableArch);
-
-  /// replaceCfiUses - Go through the uses list for this definition and make
-  /// each use point to "New" instead of "Old" when the use is outside the
-  /// block. 'Old's use list is expected to have at least one element.  Unlike
-  /// replaceAllUsesWith this function skips blockaddr and direct call uses.
-  void replaceCfiUses(Function *Old, Value *New, bool IsJumpTableCanonical);
-
-  /// replaceDirectCalls - Go through the uses list for this definition and
-  /// replace each use, which is a direct function call.
-  void replaceDirectCalls(Value *Old, Value *New);
-
-  bool isFunctionAnnotation(Value *V) const {
-    return FunctionAnnotations.contains(V);
-  }
-
-  void maybeReplaceComdat(Function *F, StringRef OriginalName);
 
 public:
   LowerTypeTestsModule(Module &M, ModuleAnalysisManager &AM);
@@ -772,23 +697,6 @@ void LowerTypeTestsModule::buildBitSetsFromGlobalVariables(
   }
 }
 
-void LowerTypeTestsModule::maybeReplaceComdat(Function *F,
-                                              StringRef OriginalName) {
-  // For COFF we should also rename the comdat if this function also
-  // happens to be the key function. Even if the comdat name changes, this
-  // should still be fine since comdat and symbol resolution happens
-  // before LTO, so all symbols which would prevail have been selected.
-  if (F->hasComdat() && ObjectFormat == Triple::COFF &&
-      F->getComdat()->getName() == OriginalName) {
-    Comdat *OldComdat = F->getComdat();
-    Comdat *NewComdat = M.getOrInsertComdat(F->getName());
-    for (GlobalObject &GO : M.global_objects()) {
-      if (GO.getComdat() == OldComdat)
-        GO.setComdat(NewComdat);
-    }
-  }
-}
-
 static auto
 buildBitSets(ArrayRef<Metadata *> TypeIds,
              const DenseMap<GlobalTypeMember *, uint64_t> &GlobalLayout) {
@@ -885,441 +793,6 @@ void LowerTypeTestsModule::verifyTypeMDNode(GlobalObject *GO, MDNode *Type) {
     report_fatal_error("Type offset must be an integer constant");
 }
 
-static const unsigned kX86JumpTableEntrySize = 8;
-static const unsigned kX86IBTJumpTableEntrySize = 16;
-static const unsigned kAArch64JumpTableEntrySize = 4;
-static const unsigned kAArch64BTIJumpTableEntrySize = 8;
-
-bool LowerTypeTestsModule::hasBranchTargetEnforcement() {
-  if (HasBranchTargetEnforcement == -1) {
-    // First time this query has been called. Find out the answer by checking
-    // the module flags.
-    if (const auto *BTE = mdconst::extract_or_null<ConstantInt>(
-          M.getModuleFlag("branch-target-enforcement")))
-      HasBranchTargetEnforcement = !BTE->isZero();
-    else
-      HasBranchTargetEnforcement = 0;
-  }
-  return HasBranchTargetEnforcement;
-}
-
-unsigned
-LowerTypeTestsModule::getJumpTableEntrySize(Triple::ArchType JumpTableArch) {
-  switch (JumpTableArch) {
-  case Triple::x86_64:
-    if (const auto *MD = mdconst::extract_or_null<ConstantInt>(
-            M.getModuleFlag("cf-protection-branch")))
-      if (MD->getZExtValue())
-        return kX86IBTJumpTableEntrySize;
-    return kX86JumpTableEntrySize;
-  case Triple::aarch64:
-    if (hasBranchTargetEnforcement())
-      return kAArch64BTIJumpTableEntrySize;
-    return kAArch64JumpTableEntrySize;
-  default:
-    report_fatal_error("Unsupported architecture for jump tables");
-  }
-}
-
-// Create an inline asm constant representing a jump table entry for the target.
-// This consists of an instruction sequence containing a relative branch to
-// Dest.
-InlineAsm *
-LowerTypeTestsModule::createJumpTableEntryAsm(Triple::ArchType JumpTableArch) {
-  std::string Asm;
-  raw_string_ostream AsmOS(Asm);
-
-  if (JumpTableArch == Triple::x86_64) {
-    bool Endbr = false;
-    if (const auto *MD = mdconst::extract_or_null<ConstantInt>(
-            M.getModuleFlag("cf-protection-branch")))
-      Endbr = !MD->isZero();
-    if (Endbr)
-      AsmOS << "endbr64\n";
-    AsmOS << "jmp ${0:c}@plt\n";
-    if (Endbr)
-      AsmOS << ".balign 16, 0xcc\n";
-    else
-      AsmOS << "int3\nint3\nint3\n";
-  } else if (JumpTableArch == Triple::aarch64) {
-    if (hasBranchTargetEnforcement())
-      AsmOS << "bti c\n";
-    AsmOS << "b $0\n";
-  } else {
-    report_fatal_error("Unsupported architecture for jump tables");
-  }
-
-  return InlineAsm::get(
-      FunctionType::get(Type::getVoidTy(M.getContext()), PtrTy, false),
-      AsmOS.str(), "s",
-      /*hasSideEffects=*/true);
-}
-
-/// Given a disjoint set of type identifiers and functions, build the bit sets
-/// and lower the llvm.type.test calls, architecture dependently.
-void LowerTypeTestsModule::buildBitSetsFromFunctions(
-    ArrayRef<Metadata *> TypeIds, ArrayRef<GlobalTypeMember *> Functions) {
-  if (Arch == Triple::x86_64 || Arch == Triple::aarch64)
-    buildBitSetsFromFunctionsNative(TypeIds, Functions);
-  else
-    report_fatal_error("Unsupported architecture for jump tables");
-}
-
-void LowerTypeTestsModule::moveInitializerToModuleConstructor(
-    GlobalVariable *GV) {
-  if (WeakInitializerFn == nullptr) {
-    WeakInitializerFn = Function::Create(
-        FunctionType::get(Type::getVoidTy(M.getContext()),
-                          /* IsVarArg */ false),
-        GlobalValue::InternalLinkage,
-        M.getDataLayout().getProgramAddressSpace(),
-        "__cfi_global_var_init", &M);
-    BasicBlock *BB =
-        BasicBlock::Create(M.getContext(), "entry", WeakInitializerFn);
-    ReturnInst::Create(M.getContext(), BB);
-    WeakInitializerFn->setSection(
-        ObjectFormat == Triple::MachO
-            ? "__TEXT,__StaticInit,regular,pure_instructions"
-            : ".text.startup");
-    // This code is equivalent to relocation application, and should run at the
-    // earliest possible time (i.e. with the highest priority).
-    appendToGlobalCtors(M, WeakInitializerFn, /* Priority */ 0);
-  }
-
-  IRBuilder<> IRB(WeakInitializerFn->getEntryBlock().getTerminator());
-  GV->setConstant(false);
-  IRB.CreateAlignedStore(GV->getInitializer(), GV, GV->getAlign());
-  GV->setInitializer(Constant::getNullValue(GV->getValueType()));
-}
-
-void LowerTypeTestsModule::findGlobalVariableUsersOf(
-    Constant *C, SmallSetVector<GlobalVariable *, 8> &Out) {
-  for (auto *U : C->users()){
-    if (auto *GV = dyn_cast<GlobalVariable>(U))
-      Out.insert(GV);
-    else if (auto *C2 = dyn_cast<Constant>(U))
-      findGlobalVariableUsersOf(C2, Out);
-  }
-}
-
-// Replace all uses of F with (F ? JT : 0).
-void LowerTypeTestsModule::replaceWeakDeclarationWithJumpTablePtr(
-    Function *F, Constant *JT, bool IsJumpTableCanonical) {
-  // The target expression can not appear in a constant initializer on most
-  // (all?) targets. Switch to a runtime initializer.
-  SmallSetVector<GlobalVariable *, 8> GlobalVarUsers;
-  findGlobalVariableUsersOf(F, GlobalVarUsers);
-  for (auto *GV : GlobalVarUsers) {
-    if (GV == GlobalAnnotation)
-      continue;
-    moveInitializerToModuleConstructor(GV);
-  }
-
-  // Can not RAUW F with an expression that uses F. Replace with a temporary
-  // placeholder first.
-  Function *PlaceholderFn =
-      Function::Create(F->getFunctionType(), GlobalValue::ExternalWeakLinkage,
-                       F->getAddressSpace(), "", &M);
-  replaceCfiUses(F, PlaceholderFn, IsJumpTableCanonical);
-
-  convertUsersOfConstantsToInstructions(PlaceholderFn);
-  // Don't use range based loop, because use list will be modified.
-  while (!PlaceholderFn->use_empty()) {
-    Use &U = *PlaceholderFn->use_begin();
-    auto *InsertPt = dyn_cast<Instruction>(U.getUser());
-    assert(InsertPt && "Non-instruction users should have been eliminated");
-    auto *PN = dyn_cast<PHINode>(InsertPt);
-    if (PN)
-      InsertPt = PN->getIncomingBlock(U)->getTerminator();
-    IRBuilder Builder(InsertPt);
-    Value *ICmp = Builder.CreateICmp(CmpInst::ICMP_NE, F,
-                                     Constant::getNullValue(F->getType()));
-    Value *Select = Builder.CreateSelect(ICmp, JT,
-                                         Constant::getNullValue(F->getType()));
-
-    if (auto *SI = dyn_cast<SelectInst>(Select))
-      setExplicitlyUnknownBranchWeightsIfProfiled(*SI, DEBUG_TYPE);
-    // For phi nodes, we need to update the incoming value for all operands
-    // with the same predecessor.
-    if (PN)
-      PN->setIncomingValueForBlock(InsertPt->getParent(), Select);
-    else
-      U.set(Select);
-  }
-  PlaceholderFn->eraseFromParent();
-}
-
-// Create location for each function entry which should look like this:
-// frame #0: c::c() (.cfi_jt) at sanitizer/ubsan_interface.h:0:0
-// frame #1: __ubsan_check_cfi_icall_jt at sanitizer/ubsan_interface.h:0
-static SmallVector<DILocation *>
-createJumpTableDebugInfo(Function *F, ArrayRef<GlobalTypeMember *> Functions) {
-  Module &M = *F->getParent();
-  DICompileUnit *CU = nullptr;
-  auto CUs = M.debug_compile_units();
-  if (!CUs.empty())
-    CU = *CUs.begin();
-
-  DIBuilder DIB(M, /*AllowUnresolved=*/true, CU);
-  DIFile *File = DIB.createFile("ubsan_interface.h", "sanitizer");
-  if (!CU) {
-    // Synthetic module (like ld-temp.o), it frequently lacks a DICompileUnit
-    // even if the rest of the program has debug info.
-    CU = DIB.createCompileUnit(
-        DISourceLanguageName(dwarf::DW_LANG_C), File, "llvm", true, "", 0, "",
-        DICompileUnit::DebugEmissionKind::LineTablesOnly);
-  }
-
-  DISubroutineType *DIFnTy = DIB.createSubroutineType(nullptr);
-
-  DISubprogram *UbsanSP = DIB.createFunction(
-      CU, "__ubsan_check_cfi_icall_jt", {}, File, 0, DIFnTy, 0,
-      DINode::FlagArtificial, DISubprogram::SPFlagDefinition);
-
-  F->setSubprogram(UbsanSP);
-
-  DILocation *UbsanLoc = DILocation::get(M.getContext(), 0, 0, UbsanSP);
-
-  SmallVector<DILocation *> Locations;
-  Locations.reserve(Functions.size());
-
-  for (auto *Func : Functions) {
-    StringRef FuncName = Func->getGlobal()->getName();
-    FuncName.consume_back(".cfi");
-    DISubprogram *JumpSP = DIB.createFunction(
-        CU, (FuncName + ".cfi_jt").str(), {}, File, 0, DIFnTy, 0,
-        DINode::FlagArtificial, DISubprogram::SPFlagDefinition);
-
-    DILocation *EntryLoc =
-        DILocation::get(M.getContext(), 0, 0, JumpSP, UbsanLoc);
-
-    Locations.push_back(EntryLoc);
-  }
-
-  DIB.finalize();
-
-  return Locations;
-}
-
-void LowerTypeTestsModule::createJumpTable(
-    Function *F, ArrayRef<GlobalTypeMember *> Functions,
-    Triple::ArchType JumpTableArch) {
-  unsigned JumpTableEntrySize = getJumpTableEntrySize(JumpTableArch);
-  // Give the jumptable section this type in order to enable jumptable
-  // relaxation. Only do this if cross-DSO CFI is disabled because jumptable
-  // relaxation violates cross-DSO CFI's restrictions on the ordering of the
-  // jumptable relative to other sections.
-  if (!CrossDsoCfi)
-    F->setMetadata(LLVMContext::MD_elf_section_properties,
-                   MDNode::get(F->getContext(),
-                               ArrayRef<Metadata *>{
-                                   ConstantAsMetadata::get(ConstantInt::get(
-                                       Int64Ty, ELF::SHT_LLVM_CFI_JUMP_TABLE)),
-                                   ConstantAsMetadata::get(ConstantInt::get(
-                                       Int64Ty, JumpTableEntrySize))}));
-
-  BasicBlock *BB = BasicBlock::Create(M.getContext(), "entry", F);
-  IRBuilder<> IRB(BB);
-
-  SmallVector<DILocation *> Locations;
-  if (M.getDwarfVersion() != 0)
-    Locations = createJumpTableDebugInfo(F, Functions);
-
-  InlineAsm *JumpTableAsm = createJumpTableEntryAsm(JumpTableArch);
-
-  // Check if all entries have the NoUnwind attribute.
-  // If all entries have it, we can safely mark the
-  // cfi.jumptable as NoUnwind, otherwise, direct calls
-  // to the jump table will not handle exceptions properly
-  bool areAllEntriesNounwind = true;
-  assert(Locations.empty() || Functions.size() == Locations.size());
-  for (auto [GTM, Loc] : zip_longest(Functions, Locations)) {
-    if (Loc.has_value())
-      IRB.SetCurrentDebugLocation(*Loc);
-    if (!cast<Function>((*GTM)->getGlobal())
-             ->hasFnAttribute(Attribute::NoUnwind)) {
-      areAllEntriesNounwind = false;
-    }
-    IRB.CreateCall(JumpTableAsm, (*GTM)->getGlobal());
-  }
-  IRB.CreateUnreachable();
-
-  // Align the whole table by entry size.
-  F->setPreferredAlignment(Align(JumpTableEntrySize));
-  F->addFnAttr(Attribute::Naked);
-  // When -mbranch-protection= is used, the inline asm adds a BTI. Suppress BTI
-  // for the function to avoid double BTI. This is a no-op without
-  // -mbranch-protection=.
-  if (JumpTableArch == Triple::aarch64) {
-    if (F->hasFnAttribute("branch-target-enforcement"))
-      F->removeFnAttr("branch-target-enforcement");
-    if (F->hasFnAttribute("sign-return-address"))
-      F->removeFnAttr("sign-return-address");
-  }
-  // When -fcf-protection= is used, the inline asm adds an ENDBR. Suppress ENDBR
-  // for the function to avoid double ENDBR. This is a no-op without
-  // -fcf-protection=.
-  if (JumpTableArch == Triple::x86_64)
-    F->addFnAttr(Attribute::NoCfCheck);
-
-  // Make sure we don't emit .eh_frame for this function if it isn't needed.
-  if (areAllEntriesNounwind)
-    F->addFnAttr(Attribute::NoUnwind);
-
-  // Make sure we do not inline any calls to the cfi.jumptable.
-  F->addFnAttr(Attribute::NoInline);
-}
-
-/// Given a disjoint set of type identifiers and functions, build a jump table
-/// for the functions, build the bit sets and lower the llvm.type.test calls.
-void LowerTypeTestsModule::buildBitSetsFromFunctionsNative(
-    ArrayRef<Metadata *> TypeIds, ArrayRef<GlobalTypeMember *> Functions) {
-  // Unlike the global bitset builder, the function bitset builder cannot
-  // re-arrange functions in a particular order and base its calculations on the
-  // layout of the functions' entry points, as we have no idea how large a
-  // particular function will end up being (the size could even depend on what
-  // this pass does!) Instead, we build a jump table, which is a block of code
-  // consisting of one branch instruction for each of the functions in the bit
-  // set that branches to the target function, and redirect any taken function
-  // addresses to the corresponding jump table entry. In the object file's
-  // symbol table, the symbols for the target functions also refer to the jump
-  // table entries, so that addresses taken outside the module will pass any
-  // verification done inside the module.
-  //
-  // In more concrete terms, suppose we have three functions f, g, h which are
-  // of the same type, and a function foo that returns their addresses:
-  //
-  // f:
-  // mov 0, %eax
-  // ret
-  //
-  // g:
-  // mov 1, %eax
-  // ret
-  //
-  // h:
-  // mov 2, %eax
-  // ret
-  //
-  // foo:
-  // mov f, %eax
-  // mov g, %edx
-  // mov h, %ecx
-  // ret
-  //
-  // We output the jump table as module-level inline asm string. The end result
-  // will (conceptually) look like this:
-  //
-  // f = .cfi.jumptable
-  // g = .cfi.jumptable + 4
-  // h = .cfi.jumptable + 8
-  // .cfi.jumptable:
-  // jmp f.cfi  ; 5 bytes
-  // int3       ; 1 byte
-  // int3       ; 1 byte
-  // int3       ; 1 byte
-  // jmp g.cfi  ; 5 bytes
-  // int3       ; 1 byte
-  // int3       ; 1 byte
-  // int3       ; 1 byte
-  // jmp h.cfi  ; 5 bytes
-  // int3       ; 1 byte
-  // int3       ; 1 byte
-  // int3       ; 1 byte
-  //
-  // f.cfi:
-  // mov 0, %eax
-  // ret
-  //
-  // g.cfi:
-  // mov 1, %eax
-  // ret
-  //
-  // h.cfi:
-  // mov 2, %eax
-  // ret
-  //
-  // foo:
-  // mov f, %eax
-  // mov g, %edx
-  // mov h, %ecx
-  // ret
-  //
-  // Because the addresses of f, g, h are evenly spaced at a power of 2, in the
-  // normal case the check can be carried out using the same kind of simple
-  // arithmetic that we normally use for globals.
-
-  // FIXME: find a better way to represent the jumptable in the IR.
-  assert(!Functions.empty());
-
-  Triple::ArchType JumpTableArch = Arch;
-
-  // Build a simple layout based on the regular layout of jump tables.
-  DenseMap<GlobalTypeMember *, uint64_t> GlobalLayout;
-  unsigned EntrySize = getJumpTableEntrySize(JumpTableArch);
-  for (unsigned I = 0; I != Functions.size(); ++I)
-    GlobalLayout[Functions[I]] = I * EntrySize;
-
-  Function *JumpTableFn =
-      Function::Create(FunctionType::get(Type::getVoidTy(M.getContext()),
-                                         /* IsVarArg */ false),
-                       GlobalValue::PrivateLinkage,
-                       M.getDataLayout().getProgramAddressSpace(),
-                       ".cfi.jumptable", &M);
-  ArrayType *JumpTableEntryType = ArrayType::get(Int8Ty, EntrySize);
-  ArrayType *JumpTableType =
-      ArrayType::get(JumpTableEntryType, Functions.size());
-  auto JumpTable = ConstantExpr::getPointerCast(
-      JumpTableFn, PointerType::getUnqual(M.getContext()));
-
-  lowerTypeTestCalls(TypeIds, JumpTable, GlobalLayout);
-
-  // Build aliases pointing to offsets into the jump table, and replace
-  // references to the original functions with references to the aliases.
-  for (unsigned I = 0; I != Functions.size(); ++I) {
-    Function *F = cast<Function>(Functions[I]->getGlobal());
-    bool IsJumpTableCanonical = Functions[I]->isJumpTableCanonical();
-
-    Constant *CombinedGlobalElemPtr = ConstantExpr::getGetElementPtr(
-        F->getDataLayout(), JumpTableType, JumpTable,
-        {ConstantInt::get(IntPtrTy, 0), ConstantInt::get(IntPtrTy, I)},
-        GEPNoWrapFlags::inBounds());
-
-    if (!IsJumpTableCanonical) {
-      GlobalAlias *JtAlias = GlobalAlias::create(
-          JumpTableEntryType, 0, GlobalValue::InternalLinkage,
-          F->getName() + ".cfi_jt", CombinedGlobalElemPtr, &M);
-      appendToUsed(M, {JtAlias});
-    }
-
-    if (!IsJumpTableCanonical) {
-      if (F->hasExternalWeakLinkage())
-        replaceWeakDeclarationWithJumpTablePtr(F, CombinedGlobalElemPtr,
-                                               IsJumpTableCanonical);
-      else
-        replaceCfiUses(F, CombinedGlobalElemPtr, IsJumpTableCanonical);
-    } else {
-      assert(F->getType()->getAddressSpace() == 0);
-
-      GlobalAlias *FAlias =
-          GlobalAlias::create(JumpTableEntryType, 0, F->getLinkage(), "",
-                              CombinedGlobalElemPtr, &M);
-      FAlias->setVisibility(F->getVisibility());
-      FAlias->setDSOLocal(F->isDSOLocal());
-      FAlias->takeName(F);
-      if (FAlias->hasName()) {
-        F->setName(FAlias->getName() + ".cfi");
-        maybeReplaceComdat(F, FAlias->getName());
-      }
-      replaceCfiUses(F, FAlias, IsJumpTableCanonical);
-      if (!F->hasLocalLinkage())
-        F->setVisibility(GlobalVariable::HiddenVisibility);
-    }
-  }
-
-  createJumpTable(JumpTableFn, Functions, JumpTableArch);
-}
-
 /// Assign a dummy layout using an incrementing counter, tag each function
 /// with its index represented as metadata, and lower each type test to an
 /// integer range comparison. During generation of the indirect function call
@@ -1383,74 +856,17 @@ void LowerTypeTestsModule::buildBitSetsFromDisjointSet(
     *OGTMI++ = Globals[Offset];
   }
 
-  // Build the bitsets from this disjoint set.
-  if (IsGlobalSet)
-    buildBitSetsFromGlobalVariables(TypeIds, OrderedGTMs);
-  else
-    buildBitSetsFromFunctions(TypeIds, OrderedGTMs);
+  // Type tests on functions (CFI jump tables) are not supported: clang emits
+  // type tests only for virtual tables.
+  if (!IsGlobalSet)
+    report_fatal_error("llvm.type.test on functions (CFI) is not supported");
+  buildBitSetsFromGlobalVariables(TypeIds, OrderedGTMs);
 }
 
 /// Lower all type tests in this module.
 LowerTypeTestsModule::LowerTypeTestsModule(Module &M, ModuleAnalysisManager &)
     : M(M) {
-  Triple TargetTriple(M.getTargetTriple());
-  Arch = TargetTriple.getArch();
-  OS = TargetTriple.getOS();
-  ObjectFormat = TargetTriple.getObjectFormat();
-
-  // Function annotation describes or applies to function itself, and
-  // shouldn't be associated with jump table thunk generated for CFI.
-  GlobalAnnotation = M.getGlobalVariable("llvm.global.annotations");
-  if (GlobalAnnotation && GlobalAnnotation->hasInitializer()) {
-    const ConstantArray *CA =
-        cast<ConstantArray>(GlobalAnnotation->getInitializer());
-    FunctionAnnotations.insert_range(CA->operands());
-  }
-}
-
-static bool isDirectCall(Use& U) {
-  auto *Usr = dyn_cast<CallInst>(U.getUser());
-  return Usr && Usr->isCallee(&U);
-}
-
-void LowerTypeTestsModule::replaceCfiUses(Function *Old, Value *New,
-                                          bool IsJumpTableCanonical) {
-  SmallSetVector<Constant *, 4> Constants;
-  for (Use &U : llvm::make_early_inc_range(Old->uses())) {
-    // Skip no_cfi values, which refer to the function body instead of the jump
-    // table.
-    if (isa<NoCFIValue>(U.getUser()))
-      continue;
-
-    // Skip direct calls to externally defined or dso_local functions.
-    if (isDirectCall(U) && (Old->isDSOLocal() || !IsJumpTableCanonical))
-      continue;
-
-    // Skip function annotation.
-    if (isFunctionAnnotation(U.getUser()))
-      continue;
-
-    // Must handle Constants specially, we cannot call replaceUsesOfWith on a
-    // constant because they are uniqued.
-    if (auto *C = dyn_cast<Constant>(U.getUser())) {
-      if (!isa<GlobalValue>(C)) {
-        // Save unique users to avoid processing operand replacement
-        // more than once.
-        Constants.insert(C);
-        continue;
-      }
-    }
-
-    U.set(New);
-  }
-
-  // Process operand replacement of saved constants.
-  for (auto *C : Constants)
-    C->handleOperandChange(Old, New);
-}
-
-void LowerTypeTestsModule::replaceDirectCalls(Value *Old, Value *New) {
-  Old->replaceUsesWithIf(New, isDirectCall);
+  Arch = Triple(M.getTargetTriple()).getArch();
 }
 
 static void dropTypeTests(Module &M, Function &TypeTestFunc) {
@@ -1535,19 +951,12 @@ bool LowerTypeTestsModule::lower() {
     Types.clear();
     GO.getMetadata(LLVMContext::MD_type, Types);
 
-    bool IsJumpTableCanonical = false;
-    if (Function *F = dyn_cast<Function>(&GO)) {
-      IsJumpTableCanonical = isJumpTableCanonical(F);
-      // TODO: The logic here checks only that the function is address taken,
-      // not that the address takers are live.
-      if (!F->hasAddressTaken()) {
-        if (!CrossDsoCfi || !IsJumpTableCanonical || F->hasLocalLinkage())
-          continue;
-      }
-    }
+    // TODO: The logic here checks only that the function is address taken,
+    // not that the address takers are live.
+    if (auto *F = dyn_cast<Function>(&GO); F && !F->hasAddressTaken())
+      continue;
 
-    auto *GTM =
-        GlobalTypeMember::create(Alloc, &GO, IsJumpTableCanonical, Types);
+    auto *GTM = GlobalTypeMember::create(Alloc, &GO, Types);
     GlobalTypeMembers[&GO] = GTM;
     for (MDNode *Type : Types) {
       verifyTypeMDNode(&GO, Type);

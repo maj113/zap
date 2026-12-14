@@ -221,9 +221,6 @@ public:
       case diag::warn_double_lock:
         Override.enableThreadSafetyAnalysis = true;
         break;
-      case diag::warn_use_in_invalid_state:
-        Override.enableConsumedAnalysis = true;
-        break;
       }
     }
   }
@@ -1306,8 +1303,6 @@ void Sema::ActOnEndOfTranslationUnit() {
       }
     }
   }
-
-  AnalysisWarnings.IssueWarnings(Context.getTranslationUnitDecl());
 
   if (Context.hasAnyFunctionEffects())
     performFunctionEffectAnalysis(Context.getTranslationUnitDecl());

@@ -1244,53 +1244,14 @@ defm bounds_safety : BoolFOption<
   BothFlags<[], [CC1Option],
           " experimental bounds safety extension for C">>;
 
-defm debug_run_lifetime_safety : BoolFOption<
-  "debug-run-lifetime-safety",
-  LangOpts<"DebugRunLifetimeSafety">, DefaultFalse,
-  PosFlag<SetTrue, [], [CC1Option], "Enable">,
-  NegFlag<SetFalse, [], [CC1Option], "Disable">,
-  BothFlags<[], [CC1Option], " lifetime safety analysis for C++. Warnings are still controlled by -Wlifetime-safety. Primarily used to surface crashes or compile-time regressions without showing analysis findings.">>;
-
-defm lifetime_safety_c : BoolFOption<
-    "lifetime-safety-c",
-    LangOpts<"EnableLifetimeSafetyInC">, DefaultTrue,
-    NegFlag<SetFalse, [], [ClangOption, CC1Option]>,
-    PosFlag<SetTrue, [], [ClangOption], "Enable lifetime safety analysis for C">>;
-
-def lifetime_safety_max_cfg_blocks
-    : Joined<["-"], "lifetime-safety-max-cfg-blocks=">,
-      Group<m_Group>,
-      Visibility<[ClangOption, CC1Option]>,
-      HelpText<"Skip LifetimeSafety analysis for functions with CFG block "
-               "count exceeding this threshold. Specify 0 for no limit.">,
-      MarshallingInfoInt<LangOpts<"LifetimeSafetyMaxCFGBlocks">>;
-
-def lifetime_safety_lifetimebound_macro
-    : Joined<["-"], "lifetime-safety-lifetimebound-macro=">,
-      Group<m_Group>,
-      Visibility<[ClangOption, CC1Option]>,
-      MetaVarName<"<macro>">,
-      HelpText<"Use the given macro name when suggesting lifetimebound "
-               "attributes">,
-      MarshallingInfoString<LangOpts<"LifetimeSafetyLifetimeBoundMacro">>;
-
-defm lifetime_safety_inference
-    : BoolFOption<"lifetime-safety-inference",
-                  LangOpts<"EnableLifetimeSafetyInference">, DefaultFalse,
-                  PosFlag<SetTrue, [], [CC1Option], "Enable">,
-                  NegFlag<SetFalse, [], [CC1Option], "Disable">,
-                  BothFlags<[], [CC1Option],
-                            " lifetime safety inference for C++">>;
-
-defm lifetime_safety_tu_analysis
-    : BoolFOption<"experimental-lifetime-safety-tu-analysis",
-                  LangOpts<"EnableLifetimeSafetyTUAnalysis">, DefaultFalse,
-                  PosFlag<SetTrue, [], [CC1Option], "Enable">,
-                  NegFlag<SetFalse, [], [CC1Option], "Disable">,
-                  BothFlags<[], [CC1Option],
-                            " run lifetime safety analysis at translation-unit "
-                            "end, analyzing functions in call graph post-order "
-                            "to best propagate inferred annotations">>;
+// The lifetime safety analysis is gone; its driver flags are accepted and
+// ignored so existing command lines keep working.
+def : Flag<["-"], "flifetime-safety-c">, Group<clang_ignored_f_Group>;
+def : Flag<["-"], "fno-lifetime-safety-c">, Group<clang_ignored_f_Group>;
+def : Joined<["-"], "lifetime-safety-max-cfg-blocks=">,
+      Group<clang_ignored_m_Group>;
+def : Joined<["-"], "lifetime-safety-lifetimebound-macro=">,
+      Group<clang_ignored_m_Group>;
 
 defm addrsig : BoolFOption<"addrsig",
   CodeGenOpts<"Addrsig">, DefaultFalse,

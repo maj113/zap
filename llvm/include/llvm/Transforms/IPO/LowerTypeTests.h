@@ -28,7 +28,6 @@
 
 namespace llvm {
 
-class Function;
 class raw_ostream;
 
 namespace lowertypetests {
@@ -189,8 +188,6 @@ struct ByteArrayBuilder {
   LLVM_ABI void allocate(const std::set<uint64_t> &Bits, uint64_t BitSize,
                          uint64_t &AllocByteOffset, uint8_t &AllocMask);
 };
-
-LLVM_ABI bool isJumpTableCanonical(Function *F);
 
 } // end namespace lowertypetests
 

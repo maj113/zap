@@ -14,7 +14,6 @@
 #define LLVM_CLANG_SEMA_ANALYSISBASEDWARNINGS_H
 
 #include "clang/AST/Decl.h"
-#include "clang/Analysis/Analyses/LifetimeSafety/LifetimeStats.h"
 #include "clang/Sema/ScopeInfo.h"
 #include <memory>
 
@@ -45,8 +44,6 @@ public:
     unsigned enableCheckUnreachable : 1;
     LLVM_PREFERRED_TYPE(bool)
     unsigned enableThreadSafetyAnalysis : 1;
-    LLVM_PREFERRED_TYPE(bool)
-    unsigned enableConsumedAnalysis : 1;
   public:
     Policy();
     void disableCheckFallThrough() { enableCheckFallThrough = 0; }
@@ -103,11 +100,6 @@ private:
   /// a single function.
   unsigned MaxUninitAnalysisBlockVisitsPerFunction;
 
-  /// Statistics collected during lifetime safety analysis.
-  /// These are accumulated across all analyzed functions and printed
-  /// when -print-stats is enabled.
-  clang::lifetimes::LifetimeSafetyStats LSStats;
-
   /// @}
 
 public:
@@ -116,14 +108,6 @@ public:
 
   void IssueWarnings(Policy P, FunctionScopeInfo *fscope,
                      const Decl *D, QualType BlockType);
-
-  // Issue warnings that require whole-translation-unit analysis.
-  void IssueWarnings(TranslationUnitDecl *D);
-
-  // Run analysis-based warnings on an implicitly-defined function body (e.g. a
-  // defaulted/implicit default constructor). Such functions never reach the
-  // normal IssueWarnings path.
-  void IssueWarningsForImplicitFunction(const Decl *D);
 
   void registerVarDeclWarning(VarDecl *VD, PossiblyUnreachableDiag PUD);
 

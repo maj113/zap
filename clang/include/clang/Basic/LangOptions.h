@@ -409,9 +409,6 @@ public:
   /// A prefix map for __FILE__, __BASE_FILE__ and __builtin_FILE().
   std::map<std::string, std::string, std::greater<std::string>> MacroPrefixMap;
 
-  /// Macro name to use in lifetimebound fix-it suggestions.
-  std::string LifetimeSafetyLifetimeBoundMacro;
-
   /// C++ ABI to compile with, if specified by the frontend through -fc++-abi=.
   /// This overrides the default ABI used by the target.
   std::optional<TargetCXXABI::Kind> CXXABI;

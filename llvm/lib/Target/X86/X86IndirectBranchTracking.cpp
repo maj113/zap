@@ -69,9 +69,6 @@ static bool addENDBR(MachineBasicBlock &MBB, MachineBasicBlock::iterator I) {
 
 char X86IndirectBranchTrackingLegacy::ID = 0;
 
-INITIALIZE_PASS(X86IndirectBranchTrackingLegacy, DEBUG_TYPE,
-                "X86 Indirect Branch Tracking", false, false)
-
 FunctionPass *llvm::createX86IndirectBranchTrackingLegacyPass() {
   return new X86IndirectBranchTrackingLegacy();
 }

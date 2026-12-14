@@ -559,7 +559,6 @@ LLVM_ABI std::error_code status(file_t F, file_status &Result);
 /// A version for when a file descriptor is already available.
 LLVM_ABI std::error_code status(int FD, file_status &Result);
 
-
 /// Get file size.
 ///
 /// @param Path Input path.

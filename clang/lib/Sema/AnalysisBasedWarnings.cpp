@@ -13,7 +13,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "clang/Sema/AnalysisBasedWarnings.h"
-#include "SemaLifetimeSafety.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclObjC.h"
@@ -28,14 +27,11 @@
 #include "clang/AST/StmtVisitor.h"
 #include "clang/AST/Type.h"
 #include "clang/Analysis/Analyses/CFGReachabilityAnalysis.h"
-#include "clang/Analysis/Analyses/Consumed.h"
-#include "clang/Analysis/Analyses/LifetimeSafety/LifetimeSafety.h"
 #include "clang/Analysis/Analyses/ReachableCode.h"
 #include "clang/Analysis/Analyses/ThreadSafety.h"
 #include "clang/Analysis/Analyses/UninitializedValues.h"
 #include "clang/Analysis/AnalysisDeclContext.h"
 #include "clang/Analysis/CFG.h"
-#include "clang/Analysis/CallGraph.h"
 #include "clang/Analysis/FlowSensitive/DataflowWorklist.h"
 #include "clang/Basic/Diagnostic.h"
 #include "clang/Basic/DiagnosticSema.h"
@@ -47,7 +43,6 @@
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/MapVector.h"
-#include "llvm/ADT/PostOrderIterator.h"
 #include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
@@ -2017,99 +2012,6 @@ class ThreadSafetyReporter : public clang::threadSafety::ThreadSafetyHandler {
 } // namespace clang
 
 //===----------------------------------------------------------------------===//
-// -Wconsumed
-//===----------------------------------------------------------------------===//
-
-namespace clang {
-namespace consumed {
-namespace {
-class ConsumedWarningsHandler : public ConsumedWarningsHandlerBase {
-
-  Sema &S;
-  DiagList Warnings;
-
-public:
-
-  ConsumedWarningsHandler(Sema &S) : S(S) {}
-
-  void emitDiagnostics() override {
-    llvm::stable_sort(Warnings, SortDiagBySourceLocation(S.getSourceManager()));
-    for (const auto &Diag : Warnings) {
-      S.Diag(Diag.first.first, Diag.first.second);
-      for (const auto &Note : Diag.second)
-        S.Diag(Note.first, Note.second);
-    }
-  }
-
-  void warnLoopStateMismatch(SourceLocation Loc,
-                             StringRef VariableName) override {
-    PartialDiagnosticAt Warning(Loc, S.PDiag(diag::warn_loop_state_mismatch) <<
-      VariableName);
-
-    Warnings.emplace_back(std::move(Warning), OptionalNotes());
-  }
-
-  void warnParamReturnTypestateMismatch(SourceLocation Loc,
-                                        StringRef VariableName,
-                                        StringRef ExpectedState,
-                                        StringRef ObservedState) override {
-
-    PartialDiagnosticAt Warning(Loc, S.PDiag(
-      diag::warn_param_return_typestate_mismatch) << VariableName <<
-        ExpectedState << ObservedState);
-
-    Warnings.emplace_back(std::move(Warning), OptionalNotes());
-  }
-
-  void warnParamTypestateMismatch(SourceLocation Loc, StringRef ExpectedState,
-                                  StringRef ObservedState) override {
-
-    PartialDiagnosticAt Warning(Loc, S.PDiag(
-      diag::warn_param_typestate_mismatch) << ExpectedState << ObservedState);
-
-    Warnings.emplace_back(std::move(Warning), OptionalNotes());
-  }
-
-  void warnReturnTypestateForUnconsumableType(SourceLocation Loc,
-                                              StringRef TypeName) override {
-    PartialDiagnosticAt Warning(Loc, S.PDiag(
-      diag::warn_return_typestate_for_unconsumable_type) << TypeName);
-
-    Warnings.emplace_back(std::move(Warning), OptionalNotes());
-  }
-
-  void warnReturnTypestateMismatch(SourceLocation Loc, StringRef ExpectedState,
-                                   StringRef ObservedState) override {
-
-    PartialDiagnosticAt Warning(Loc, S.PDiag(
-      diag::warn_return_typestate_mismatch) << ExpectedState << ObservedState);
-
-    Warnings.emplace_back(std::move(Warning), OptionalNotes());
-  }
-
-  void warnUseOfTempInInvalidState(StringRef MethodName, StringRef State,
-                                   SourceLocation Loc) override {
-
-    PartialDiagnosticAt Warning(Loc, S.PDiag(
-      diag::warn_use_of_temp_in_invalid_state) << MethodName << State);
-
-    Warnings.emplace_back(std::move(Warning), OptionalNotes());
-  }
-
-  void warnUseInInvalidState(StringRef MethodName, StringRef VariableName,
-                             StringRef State, SourceLocation Loc) override {
-
-    PartialDiagnosticAt Warning(Loc, S.PDiag(diag::warn_use_in_invalid_state) <<
-                                MethodName << VariableName << State);
-
-    Warnings.emplace_back(std::move(Warning), OptionalNotes());
-  }
-};
-} // anonymous namespace
-} // namespace consumed
-} // namespace clang
-
-//===----------------------------------------------------------------------===//
 // AnalysisBasedWarnings - Worker object used by Sema to execute analysis-based
 //  warnings on a function, method, or block.
 //===----------------------------------------------------------------------===//
@@ -2118,7 +2020,6 @@ sema::AnalysisBasedWarnings::Policy::Policy() {
   enableCheckFallThrough = 1;
   enableCheckUnreachable = 0;
   enableThreadSafetyAnalysis = 0;
-  enableConsumedAnalysis = 0;
 }
 
 template <typename... Ts>
@@ -2160,7 +2061,6 @@ sema::AnalysisBasedWarnings::getPolicyInEffectAt(SourceLocation Loc) {
       P.enableCheckUnreachable |= PolicyOverrides.enableCheckUnreachable;
       P.enableThreadSafetyAnalysis |=
           PolicyOverrides.enableThreadSafetyAnalysis;
-      P.enableConsumedAnalysis |= PolicyOverrides.enableConsumedAnalysis;
       return P;
     }
   }
@@ -2175,14 +2075,11 @@ sema::AnalysisBasedWarnings::getPolicyInEffectAt(SourceLocation Loc) {
 
   P.enableThreadSafetyAnalysis = areAnyEnabled(D, Loc, warn_double_lock);
 
-  P.enableConsumedAnalysis = areAnyEnabled(D, Loc, warn_use_in_invalid_state);
-
   if (Cacheable)
     PolicyCache[SysIdx][StateKey] = P;
 
   P.enableCheckUnreachable |= PolicyOverrides.enableCheckUnreachable;
   P.enableThreadSafetyAnalysis |= PolicyOverrides.enableThreadSafetyAnalysis;
-  P.enableConsumedAnalysis |= PolicyOverrides.enableConsumedAnalysis;
   return P;
 }
 
@@ -2193,7 +2090,6 @@ void sema::AnalysisBasedWarnings::clearPolicyCache() {
 
 void sema::AnalysisBasedWarnings::clearOverrides() {
   PolicyOverrides.enableCheckUnreachable = false;
-  PolicyOverrides.enableConsumedAnalysis = false;
   PolicyOverrides.enableThreadSafetyAnalysis = false;
 }
 
@@ -2260,16 +2156,6 @@ void sema::AnalysisBasedWarnings::issueWarningsForRegisteredVarDecl(
   emitPossiblyUnreachableDiags(S, AC, Found->second);
 }
 
-// CFG build options for running the lifetime safety analysis on a function.
-static void setLifetimeSafetyCFGBuildOptions(AnalysisDeclContext &AC) {
-  AC.getCFGBuildOptions().PruneTriviallyFalseEdges = true;
-  AC.getCFGBuildOptions().AddLifetime = true;
-  AC.getCFGBuildOptions().AddParameterLifetimes = true;
-  AC.getCFGBuildOptions().AddInitializers = true;
-  AC.getCFGBuildOptions().AddCXXDefaultInitExprInCtors = true;
-  AC.getCFGBuildOptions().setAllAlwaysAdd();
-}
-
 // Returns true when analysis-based warnings should be skipped for D: warnings
 // are ignored, D is in a suppressed system header, or D is in a dependent
 // context (which is handled later at instantiation time).
@@ -2280,83 +2166,6 @@ static bool shouldSkipAnalysisForDecl(Sema &S, const Decl *D) {
        S.SourceMgr.isInSystemHeader(D->getLocation())))
     return true;
   return cast<DeclContext>(D)->isDependentContext();
-}
-
-static void
-LifetimeSafetyTUAnalysis(Sema &S, TranslationUnitDecl *TU,
-                         clang::lifetimes::LifetimeSafetyStats &LSStats) {
-  CallGraph CG;
-  CG.addToCallGraph(TU);
-  lifetimes::LifetimeSafetySemaHelperImpl SemaHelper(S);
-  for (auto *Node : llvm::post_order(&CG)) {
-    const clang::FunctionDecl *CanonicalFD =
-        dyn_cast_or_null<clang::FunctionDecl>(Node->getDecl());
-    if (!CanonicalFD)
-      continue;
-    const FunctionDecl *FD = CanonicalFD->getDefinition();
-    if (!FD)
-      continue;
-    AnalysisDeclContext AC(FD);
-    setLifetimeSafetyCFGBuildOptions(AC);
-    if (AC.getCFG())
-      runLifetimeSafetyAnalysis(AC, &SemaHelper,
-                                lifetimes::GetLifetimeSafetyOpts(S, FD),
-                                LSStats, S.CollectStats);
-  }
-}
-
-void clang::sema::AnalysisBasedWarnings::IssueWarnings(
-     TranslationUnitDecl *TU) {
-  if (!TU)
-    return; // This is unexpected, give up quietly.
-
-  DiagnosticsEngine &Diags = S.getDiagnostics();
-
-  if (S.hasUncompilableErrorOccurred() || Diags.getIgnoreAllWarnings())
-    // exit if having uncompilable errors or ignoring all warnings:
-    return;
-
-  if (lifetimes::IsLifetimeSafetyEnabled(S, TU))
-    LifetimeSafetyTUAnalysis(S, TU, LSStats);
-}
-
-void clang::sema::AnalysisBasedWarnings::IssueWarningsForImplicitFunction(
-    const Decl *D) {
-  // Currently this runs only lifetime safety: a default member initializer
-  // applied by a synthesized constructor can bind a view/pointer member to a
-  // temporary that dies at the end of construction -- a dangling field that
-  // would otherwise be missed.
-  if (!D || !D->getBody())
-    return;
-  // In TU-end mode IsLifetimeSafetyEnabled returns false for non-TU decls, so
-  // such definitions are reached only via the call-graph walk, not here.
-  if (!lifetimes::IsLifetimeSafetyEnabled(S, D))
-    return;
-  if (shouldSkipAnalysisForDecl(S, D) || S.hasUncompilableErrorOccurred())
-    return;
-
-  // A synthesized constructor can only dangle a field through an NSDMI, so skip
-  // classes with no in-class field initializer. We do not narrow by member
-  // type: an NSDMI can bind a borrow nested inside an aggregate member too.
-  if (const auto *Ctor = dyn_cast<CXXConstructorDecl>(D)) {
-    bool HasInClassInit = false;
-    for (const FieldDecl *FD : Ctor->getParent()->fields())
-      if (FD->hasInClassInitializer()) {
-        HasInClassInit = true;
-        break;
-      }
-    if (!HasInClassInit)
-      return;
-  }
-
-  AnalysisDeclContext AC(D);
-  setLifetimeSafetyCFGBuildOptions(AC);
-
-  lifetimes::LifetimeSafetySemaHelperImpl SemaHelper(S);
-  if (AC.getCFG())
-    lifetimes::runLifetimeSafetyAnalysis(AC, &SemaHelper,
-                                         lifetimes::GetLifetimeSafetyOpts(S, D),
-                                         LSStats, S.CollectStats);
 }
 
 void clang::sema::AnalysisBasedWarnings::IssueWarnings(
@@ -2395,16 +2204,13 @@ void clang::sema::AnalysisBasedWarnings::IssueWarnings(
   AC.getCFGBuildOptions().AddTemporaryDtors = true;
   AC.getCFGBuildOptions().AddCXXDefaultInitExprInCtors = true;
 
-  bool EnableLifetimeSafetyAnalysis = lifetimes::IsLifetimeSafetyEnabled(S, D);
-
   // Force that certain expressions appear as CFGElements in the CFG.  This
   // is used to speed up various analyses.
   // FIXME: This isn't the right factoring.  This is here for initial
   // prototyping, but we need a way for analyses to say what expressions they
   // expect to always be CFGElements and then fill in the BuildOptions
   // appropriately.  This is essentially a layering violation.
-  if (P.enableCheckUnreachable || P.enableThreadSafetyAnalysis ||
-      P.enableConsumedAnalysis || EnableLifetimeSafetyAnalysis) {
+  if (P.enableCheckUnreachable || P.enableThreadSafetyAnalysis) {
     // Unreachable code analysis and thread safety require a linearized CFG.
     AC.getCFGBuildOptions().setAllAlwaysAdd();
   } else {
@@ -2417,8 +2223,6 @@ void clang::sema::AnalysisBasedWarnings::IssueWarnings(
       .setAlwaysAdd(Stmt::ImplicitCastExprClass)
       .setAlwaysAdd(Stmt::UnaryOperatorClass);
   }
-  if (EnableLifetimeSafetyAnalysis)
-    AC.getCFGBuildOptions().AddLifetime = true;
 
   // Install the logical handler.
   std::optional<LogicalErrorHandler> LEH;
@@ -2472,13 +2276,6 @@ void clang::sema::AnalysisBasedWarnings::IssueWarnings(
     Reporter.emitDiagnostics();
   }
 
-  // Check for violations of consumed properties.
-  if (P.enableConsumedAnalysis) {
-    consumed::ConsumedWarningsHandler WarningHandler(S);
-    consumed::ConsumedAnalyzer Analyzer(WarningHandler);
-    Analyzer.run(AC);
-  }
-
   if (!Diags.isIgnored(diag::warn_uninit_var, D->getBeginLoc()) ||
       !Diags.isIgnored(diag::warn_sometimes_uninit_var, D->getBeginLoc()) ||
       !Diags.isIgnored(diag::warn_maybe_uninit_var, D->getBeginLoc()) ||
@@ -2505,14 +2302,6 @@ void clang::sema::AnalysisBasedWarnings::IssueWarnings(
     }
   }
 
-  if (EnableLifetimeSafetyAnalysis) {
-    if (AC.getCFG()) {
-      lifetimes::LifetimeSafetySemaHelperImpl LifetimeSafetySemaHelper(S);
-      lifetimes::runLifetimeSafetyAnalysis(
-          AC, &LifetimeSafetySemaHelper, lifetimes::GetLifetimeSafetyOpts(S, D),
-          LSStats, S.CollectStats);
-    }
-  }
   bool FallThroughDiagFull =
       !Diags.isIgnored(diag::warn_unannotated_fallthrough, D->getBeginLoc());
   bool FallThroughDiagPerFunction = !Diags.isIgnored(
@@ -2591,5 +2380,4 @@ void clang::sema::AnalysisBasedWarnings::PrintStats() const {
                << " average block visits per function.\n"
                << "  " << MaxUninitAnalysisBlockVisitsPerFunction
                << " max block visits per function.\n";
-  clang::lifetimes::printStats(LSStats);
 }
