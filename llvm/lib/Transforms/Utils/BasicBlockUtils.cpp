@@ -173,7 +173,7 @@ bool llvm::EliminateUnreachableBlocks(Function &F, DomTreeUpdater *DTU,
     (void)BB/* Mark all reachable blocks */;
 
   // Collect all dead blocks.
-  std::vector<BasicBlock*> DeadBlocks;
+  SmallVector<BasicBlock *, 8> DeadBlocks;
   for (BasicBlock &BB : F)
     if (!Reachable.count(&BB))
       DeadBlocks.push_back(&BB);
@@ -299,7 +299,7 @@ bool llvm::MergeBlockIntoPredecessor(BasicBlock *BB, DomTreeUpdater *DTU,
   }
   // DTU update: Collect all the edges that exit BB.
   // These dominator edges will be redirected from Pred.
-  std::vector<DominatorTree::UpdateType> Updates;
+  SmallVector<DominatorTree::UpdateType, 8> Updates;
   if (DTU) {
     assert(!DT && "cannot use both DT and DTU for updates");
     // To avoid processing the same predecessor more than once.
@@ -910,7 +910,7 @@ static BasicBlock *SplitBlockImpl(BasicBlock *Old, BasicBlock::iterator SplitPt,
   } else if (DT)
     // Old dominates New. New node dominates all other nodes dominated by Old.
     if (DomTreeNode *OldNode = DT->getNode(Old)) {
-      std::vector<DomTreeNode *> Children(OldNode->begin(), OldNode->end());
+      SmallVector<DomTreeNode *, 8> Children(OldNode->begin(), OldNode->end());
 
       DomTreeNode *NewNode = DT->addNewBlock(New, Old);
       for (DomTreeNode *I : Children)

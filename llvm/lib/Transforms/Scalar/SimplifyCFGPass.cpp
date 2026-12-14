@@ -44,7 +44,7 @@ using namespace llvm;
 
 static bool
 performBlockTailMerging(Function &F, ArrayRef<BasicBlock *> BBs,
-                        std::vector<DominatorTree::UpdateType> *Updates) {
+                        SmallVectorImpl<DominatorTree::UpdateType> *Updates) {
   SmallVector<PHINode *, 1> NewOps;
 
   // We don't want to change IR just because we can.
@@ -169,7 +169,7 @@ static bool tailMergeBlocksWithSimilarFunctionTerminators(Function &F,
 
   bool Changed = false;
 
-  std::vector<DominatorTree::UpdateType> Updates;
+  SmallVector<DominatorTree::UpdateType, 8> Updates;
 
   for (ArrayRef<BasicBlock *> BBs : make_second_range(Structure))
     Changed |= performBlockTailMerging(F, BBs, DTU ? &Updates : nullptr);

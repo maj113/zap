@@ -4752,14 +4752,14 @@ class SliceSplitter {
   /// within the slice, and are used to form the start/end offsets of the slices
   /// that we generate, plus the implicit offsets from the start and end of the
   /// slice that's being split.
-  const std::vector<uint64_t> &Splits;
+  ArrayRef<uint64_t> Splits;
 
   /// The size of the slice that's being split.
   unsigned SliceSize;
 
 public:
   SliceSplitter(IRBuilderTy &IRB, const DataLayout &DL,
-                std::vector<uint64_t> &Splits, unsigned SliceSize)
+                ArrayRef<uint64_t> Splits, unsigned SliceSize)
       : IRB(IRB), DL(DL), Splits(Splits), SliceSize(SliceSize) {}
 
   /// An iterator which iterates over the sub-slices that we want to split the
@@ -4921,7 +4921,7 @@ bool SROA::presplitLoadsAndStores(AllocaInst &AI, AllocaSlices &AS) {
   // all the slices that end up split.
   struct SplitOffsets {
     Slice *S;
-    std::vector<uint64_t> Splits;
+    SmallVector<uint64_t, 8> Splits;
   };
   SmallDenseMap<Instruction *, SplitOffsets, 8> SplitOffsetsMap;
 
@@ -5122,8 +5122,8 @@ bool SROA::presplitLoadsAndStores(AllocaInst &AI, AllocaSlices &AS) {
   // First, we rewrite all of the split loads, and just accumulate each split
   // load in a parallel structure. We also build the slices for them and append
   // them to the alloca slices.
-  SmallDenseMap<LoadInst *, std::vector<LoadInst *>, 1> SplitLoadsMap;
-  std::vector<LoadInst *> SplitLoads;
+  SmallDenseMap<LoadInst *, SmallVector<LoadInst *, 4>, 1> SplitLoadsMap;
+  SmallVector<LoadInst *, 4> SplitLoads;
   const DataLayout &DL = AI.getDataLayout();
   for (LoadInst *LI : Loads) {
     SplitLoads.clear();
@@ -5223,7 +5223,7 @@ bool SROA::presplitLoadsAndStores(AllocaInst &AI, AllocaSlices &AS) {
 
     // Check whether we have an already split load.
     auto SplitLoadsMapI = SplitLoadsMap.find(LI);
-    std::vector<LoadInst *> *SplitLoads = nullptr;
+    SmallVector<LoadInst *, 4> *SplitLoads = nullptr;
     if (SplitLoadsMapI != SplitLoadsMap.end()) {
       SplitLoads = &SplitLoadsMapI->second;
       assert(SplitLoads->size() == Offsets.Splits.size() + 1 &&

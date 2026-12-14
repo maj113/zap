@@ -274,7 +274,7 @@ bool llvm::ConstantFoldTerminator(BasicBlock *BB, bool DeleteDeadConditions,
       if (DeleteDeadConditions)
         RecursivelyDeleteTriviallyDeadInstructions(Cond, TLI);
       if (DTU) {
-        std::vector<DominatorTree::UpdateType> Updates;
+        SmallVector<DominatorTree::UpdateType, 8> Updates;
         Updates.reserve(RemovedSuccessors.size());
         for (auto *RemovedSuccessor : RemovedSuccessors)
           Updates.push_back({DominatorTree::Delete, BB, RemovedSuccessor});
@@ -360,7 +360,7 @@ bool llvm::ConstantFoldTerminator(BasicBlock *BB, bool DeleteDeadConditions,
       }
 
       if (DTU) {
-        std::vector<DominatorTree::UpdateType> Updates;
+        SmallVector<DominatorTree::UpdateType, 8> Updates;
         Updates.reserve(RemovedSuccessors.size());
         for (auto *RemovedSuccessor : RemovedSuccessors)
           Updates.push_back({DominatorTree::Delete, BB, RemovedSuccessor});
@@ -2732,7 +2732,7 @@ static bool markAliveBlocks(Function &F, SmallVectorImpl<bool> &Reachable,
           }
         }
         if (DTU) {
-          std::vector<DominatorTree::UpdateType> Updates;
+          SmallVector<DominatorTree::UpdateType, 8> Updates;
           for (const auto &I : NumPerSuccessorCases)
             if (I.second == 0)
               Updates.push_back({DominatorTree::Delete, BB, I.first});

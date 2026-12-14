@@ -60,7 +60,7 @@ namespace {
 /// forward dependency ('<') or not ('*'). The term "forward" aligns with what
 /// is defined in LoopAccessAnalysis.
 // TODO: Check if we can use a sparse matrix here.
-using CharMatrix = std::vector<std::vector<char>>;
+using CharMatrix = SmallVector<SmallVector<char, 8>, 8>;
 
 } // end anonymous namespace
 
@@ -140,7 +140,7 @@ static bool populateDependencyMatrix(const ScalarOptions &Opts,
 
   for (I = MemInstr.begin(), IE = MemInstr.end(); I != IE; ++I) {
     for (J = I, JE = MemInstr.end(); J != JE; ++J) {
-      std::vector<char> Dep;
+      SmallVector<char, 8> Dep;
       Instruction *Src = cast<Instruction>(*I);
       Instruction *Dst = cast<Instruction>(*J);
       // Ignore Input dependencies.
@@ -280,7 +280,7 @@ static bool isLegalToInterChangeLoops(CharMatrix &DepMatrix,
                                       unsigned InnerLoopId,
                                       unsigned OuterLoopId) {
   unsigned NumRows = DepMatrix.size();
-  std::vector<char> Cur;
+  SmallVector<char, 8> Cur;
   // For each row check if it is valid to interchange.
   for (unsigned Row = 0; Row < NumRows; ++Row) {
     // Create temporary DepVector check its lexicographical order
@@ -606,7 +606,7 @@ struct LoopInterchange {
 
   bool processLoop(SmallVectorImpl<Loop *> &LoopList, unsigned InnerLoopId,
                    unsigned OuterLoopId,
-                   std::vector<std::vector<char>> &DependencyMatrix) {
+                   CharMatrix &DependencyMatrix) {
     Loop *OuterLoop = LoopList[OuterLoopId];
     Loop *InnerLoop = LoopList[InnerLoopId];
     LoopInterchangeLegality LIL(OuterLoop, InnerLoop, SE, ORE);
@@ -1797,7 +1797,7 @@ static void swapBBContents(BasicBlock *BB1, BasicBlock *BB2) {
 // \p OldBB  is exactly once in BI's successor list.
 static void updateSuccessor(Instruction *Term, BasicBlock *OldBB,
                             BasicBlock *NewBB,
-                            std::vector<DominatorTree::UpdateType> &DTUpdates,
+                            SmallVectorImpl<DominatorTree::UpdateType> &DTUpdates,
                             bool MustUpdateOnce = true) {
   assert((!MustUpdateOnce || llvm::count(successors(Term), OldBB) == 1) &&
          "BI must jump to OldBB exactly once.");
@@ -1969,7 +1969,7 @@ static void simplifyLCSSAPhis(Loop *OuterLoop, Loop *InnerLoop) {
 }
 
 void LoopInterchangeTransform::adjustLoopBranches() {
-  std::vector<DominatorTree::UpdateType> DTUpdates;
+  SmallVector<DominatorTree::UpdateType, 16> DTUpdates;
 
   BasicBlock *OuterLoopPreHeader = OuterLoop->getLoopPreheader();
   BasicBlock *InnerLoopPreHeader = InnerLoop->getLoopPreheader();

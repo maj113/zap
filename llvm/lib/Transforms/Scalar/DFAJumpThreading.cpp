@@ -112,8 +112,8 @@ private:
     while (!Stack.empty()) {
       SelectInstToUnfold SIToUnfold = Stack.pop_back_val();
 
-      std::vector<SelectInstToUnfold> NewSIsToUnfold;
-      std::vector<BasicBlock *> NewBBs;
+      SmallVector<SelectInstToUnfold, 4> NewSIsToUnfold;
+      SmallVector<BasicBlock *, 4> NewBBs;
       unfold(DTU, LI, SIToUnfold, &NewSIsToUnfold, &NewBBs);
 
       // Put newly discovered select instructions into the work list.
@@ -123,8 +123,8 @@ private:
 
   static void unfold(DomTreeUpdater *DTU, LoopInfo *LI,
                      SelectInstToUnfold SIToUnfold,
-                     std::vector<SelectInstToUnfold> *NewSIsToUnfold,
-                     std::vector<BasicBlock *> *NewBBs);
+                     SmallVectorImpl<SelectInstToUnfold> *NewSIsToUnfold,
+                     SmallVectorImpl<BasicBlock *> *NewBBs);
 
   const ScalarOptions &Opts;
   AssumptionCache *AC;
@@ -144,8 +144,8 @@ private:
 /// TODO: merge it with CodeGenPrepare::optimizeSelectInst() if possible.
 void DFAJumpThreading::unfold(DomTreeUpdater *DTU, LoopInfo *LI,
                               SelectInstToUnfold SIToUnfold,
-                              std::vector<SelectInstToUnfold> *NewSIsToUnfold,
-                              std::vector<BasicBlock *> *NewBBs) {
+                              SmallVectorImpl<SelectInstToUnfold> *NewSIsToUnfold,
+                              SmallVectorImpl<BasicBlock *> *NewBBs) {
   SelectInst *SI = SIToUnfold.getInst();
   PHINode *SIUse = SIToUnfold.getUse();
   assert(SI->hasOneUse());
@@ -325,9 +325,9 @@ struct ClonedBlock {
 } // namespace
 
 typedef SmallVector<BasicBlock *, 8> PathType;
-typedef std::vector<PathType> PathsType;
+typedef SmallVector<PathType, 4> PathsType;
 typedef SmallPtrSet<const BasicBlock *, 8> VisitedBlocks;
-typedef std::vector<ClonedBlock> CloneList;
+typedef SmallVector<ClonedBlock, 2> CloneList;
 
 // This data structure keeps track of all blocks that have been cloned.  If two
 // different ThreadingPaths clone the same block for a certain state it should
@@ -336,7 +336,7 @@ typedef DenseMap<BasicBlock *, CloneList> DuplicateBlockMap;
 
 // This map keeps track of all the new definitions for an instruction. This
 // information is needed when restoring SSA form after cloning blocks.
-typedef MapVector<Instruction *, std::vector<Instruction *>> DefMap;
+typedef MapVector<Instruction *, SmallVector<Instruction *, 2>> DefMap;
 
 namespace {
 /// ThreadingPath is a path in the control flow of a loop that can be threaded
@@ -512,7 +512,7 @@ struct AllSwitchPaths {
         SwitchBlock(Switch->getParent()), ORE(ORE), LI(LI), SwitchOuterLoop(L) {
   }
 
-  std::vector<ThreadingPath> &getThreadingPaths() { return TPaths; }
+  SmallVector<ThreadingPath, 4> &getThreadingPaths() { return TPaths; }
   unsigned getNumThreadingPaths() { return TPaths.size(); }
   SwitchInst *getSwitchInst() { return Switch; }
   BasicBlock *getSwitchBlock() { return SwitchBlock; }
@@ -526,11 +526,11 @@ private:
   // Value: an instruction that defines a switch state;
   // Key: the parent basic block of that instruction.
   typedef DenseMap<const BasicBlock *, const PHINode *> StateDefMap;
-  std::vector<ThreadingPath> getPathsFromStateDefMap(StateDefMap &StateDef,
+  SmallVector<ThreadingPath, 4> getPathsFromStateDefMap(StateDefMap &StateDef,
                                                      PHINode *Phi,
                                                      VisitedBlocks &VB,
                                                      unsigned PathsLimit) {
-    std::vector<ThreadingPath> Res;
+    SmallVector<ThreadingPath, 4> Res;
     auto *PhiBB = Phi->getParent();
     VB.insert(PhiBB);
 
@@ -578,7 +578,7 @@ private:
       // Direct predecessor, just add to the path.
       if (IncomingPhiDefBB == IncomingBB) {
         assert(PathsLimit > Res.size());
-        std::vector<ThreadingPath> PredPaths = getPathsFromStateDefMap(
+        SmallVector<ThreadingPath, 4> PredPaths = getPathsFromStateDefMap(
             StateDef, IncomingPhi, VB, PathsLimit - Res.size());
         for (ThreadingPath &Path : PredPaths) {
           Path.push_back(PhiBB);
@@ -601,7 +601,7 @@ private:
 
       assert(InterPathLimit >= IntermediatePaths.size());
       auto PredPathLimit = InterPathLimit / IntermediatePaths.size();
-      std::vector<ThreadingPath> PredPaths =
+      SmallVector<ThreadingPath, 4> PredPaths =
           getPathsFromStateDefMap(StateDef, IncomingPhi, VB, PredPathLimit);
       for (const ThreadingPath &Path : PredPaths) {
         for (const PathType &IPath : IntermediatePaths) {
@@ -746,7 +746,7 @@ private:
     auto *SwitchPhiDefBB = SwitchPhi->getParent();
     VisitedBlocks VB;
     // Get paths from the determinator BBs to SwitchPhiDefBB
-    std::vector<ThreadingPath> PathsToPhiDef = getPathsFromStateDefMap(
+    SmallVector<ThreadingPath, 4> PathsToPhiDef = getPathsFromStateDefMap(
         StateDef, SwitchPhi, VB, Opts.dfa_max_num_paths);
     if (SwitchPhiDefBB == SwitchBlock || PathsToPhiDef.empty()) {
       TPaths = std::move(PathsToPhiDef);
@@ -762,7 +762,7 @@ private:
     if (PathsToSwitchBB.empty())
       return;
 
-    std::vector<ThreadingPath> TempList;
+    SmallVector<ThreadingPath, 4> TempList;
     for (const ThreadingPath &Path : PathsToPhiDef) {
       SmallPtrSet<BasicBlock *, 32> PathSet(Path.getPath().begin(),
                                             Path.getPath().end());
@@ -815,7 +815,7 @@ private:
   SwitchInst *Switch;
   BasicBlock *SwitchBlock;
   OptimizationRemarkEmitter *ORE;
-  std::vector<ThreadingPath> TPaths;
+  SmallVector<ThreadingPath, 4> TPaths;
   DenseMap<APInt, BasicBlock *> CaseValToDest;
   LoopInfo *LI;
   Loop *SwitchOuterLoop;
@@ -1081,7 +1081,7 @@ private:
     for (const auto &KV : NewDefs) {
       Instruction *I = KV.first;
       BasicBlock *BB = I->getParent();
-      std::vector<Instruction *> Cloned = KV.second;
+      SmallVector<Instruction *, 2> Cloned = KV.second;
 
       // Scan all uses of this instruction to see if it is used outside of its
       // block, and if so, record them in UsesToRename.
@@ -1190,7 +1190,7 @@ private:
   void updateSuccessorPhis(BasicBlock *BB, BasicBlock *ClonedBB,
                            const APInt &NextState, ValueToValueMapTy &VMap,
                            DuplicateBlockMap &DuplicateMap) {
-    std::vector<BasicBlock *> BlocksToUpdate;
+    SmallVector<BasicBlock *, 8> BlocksToUpdate;
 
     // If BB is the last block in the path, we can simply update the one case
     // successor that will be reached.
@@ -1307,7 +1307,7 @@ private:
     SwitchInst *Switch = cast<SwitchInst>(LastBlock->getTerminator());
     BasicBlock *NextCase = getNextCaseSuccessor(Switch, NextState);
 
-    std::vector<DominatorTree::UpdateType> DTUpdates;
+    SmallVector<DominatorTree::UpdateType, 16> DTUpdates;
     SmallPtrSet<BasicBlock *, 4> SuccSet;
     for (BasicBlock *Succ : successors(LastBlock)) {
       if (Succ != NextCase && SuccSet.insert(Succ).second)
@@ -1367,7 +1367,7 @@ private:
   TargetTransformInfo *TTI;
   OptimizationRemarkEmitter *ORE;
   SmallPtrSet<const Value *, 32> EphValues;
-  std::vector<ThreadingPath> TPaths;
+  SmallVector<ThreadingPath, 4> TPaths;
 };
 } // namespace
 
