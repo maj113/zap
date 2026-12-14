@@ -15,6 +15,7 @@
 #include "llvm/ADT/SmallBitVector.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/Analysis/VectorUtils.h"
+#include "llvm/IR/ConcurrentIRPhase.h"
 #include "llvm/IR/GetElementPtrTypeIterator.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/PatternMatch.h"
@@ -2047,7 +2048,10 @@ Value *InstCombinerImpl::SimplifyDemandedVectorElts(Value *V,
         BinaryOperator::BinaryOps Opcode = BO->getOpcode();
         Value *ShufOp = MatchShufAsOp0 ? X : Y;
 
-        for (User *U : OtherOp->users()) {
+        // A match must dominate I, so only users in I's function can match.
+        User *Found = nullptr;
+        forEachUseIn(*OtherOp, *I->getFunction(), [&](const Use &OtherUse) {
+          User *U = OtherUse.getUser();
           ArrayRef<int> Mask;
           auto Shuf = m_Shuffle(m_Specific(ShufOp), m_Value(), m_Mask(Mask));
           if (BO->isCommutative()
@@ -2056,10 +2060,13 @@ Value *InstCombinerImpl::SimplifyDemandedVectorElts(Value *V,
                         ? match(U, m_BinOp(Opcode, Shuf, m_Specific(OtherOp)))
                         : match(U, m_BinOp(Opcode, m_Specific(OtherOp), Shuf)))
             if (match(Mask, m_ZeroMask()) && Mask[0] != PoisonMaskElem)
-              if (DT.dominates(U, I))
-                return U;
-        }
-        return nullptr;
+              if (DT.dominates(U, I)) {
+                Found = U;
+                return false;
+              }
+          return true;
+        });
+        return Found;
       };
 
       User *ShufBO = findShufBO(/* MatchShufAsOp0 */ true);

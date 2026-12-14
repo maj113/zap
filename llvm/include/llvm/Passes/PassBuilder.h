@@ -30,6 +30,7 @@
 namespace llvm {
 class AAManager;
 class LLVMContext;
+class TargetLibraryInfoImpl;
 class TargetMachine;
 struct PassesOptions;
 namespace cl {
@@ -106,6 +107,7 @@ class PassBuilder {
   std::optional<PGOOptions> PGOOpt;
   PassInstrumentationCallbacks *PIC;
   IntrusiveRefCntPtr<vfs::FileSystem> FS;
+  TargetLibraryInfoImpl *TLII = nullptr;
 
 public:
   /// The pipelines read the library options of \p Context, which must outlive
@@ -123,6 +125,10 @@ public:
                                      FunctionAnalysisManager &FAM,
                                      CGSCCAnalysisManager &CGAM,
                                      ModuleAnalysisManager &MAM);
+
+  /// Makes registerFunctionAnalyses register TargetLibraryAnalysis on \p Impl,
+  /// which must outlive the analysis managers and the pipelines built.
+  void setTargetLibraryInfoImpl(TargetLibraryInfoImpl &Impl) { TLII = &Impl; }
 
   /// Register the analyses the default pipelines use. Callers can
   /// pre-register analyses and this will not override those.
@@ -249,6 +255,14 @@ public:
                                                ThinOrFullLTOPhase Phase);
 
 private:
+  /// Adds the function pipeline \p Build makes, run over the module's
+  /// functions: on TargetOptions::MachineCodeGenThreads threads when that is
+  /// above 1, else by the serial ModuleToFunctionPassAdaptor. Each thread
+  /// builds its own pipeline, so \p Build may run several times.
+  void addFunctionPipeline(ModulePassManager &MPM,
+                           std::function<FunctionPassManager()> Build,
+                           bool EagerlyInvalidate = false);
+
   // O1 pass pipeline
   FunctionPassManager
   buildO1FunctionSimplificationPipeline(OptimizationLevel Level,
