@@ -160,20 +160,6 @@ public:
     ArrayRef<unsigned> SubCommandIDs;
   };
 
-public:
-  bool isValidForSubCommand(const Info *CandidateInfo,
-                            StringRef SubCommand) const {
-    assert(!SubCommand.empty() &&
-           "This helper is only for valid registered subcommands.");
-    auto SCIT = llvm::find_if(
-        SubCommands, [&](const auto &C) { return SubCommand == C.Name; });
-    assert(SCIT != SubCommands.end() &&
-           "This helper is only for valid registered subcommands.");
-    auto SubCommandIDs = getSubCommandIDs(*CandidateInfo);
-    unsigned CurrentSubCommandID = SCIT - &SubCommands[0];
-    return llvm::is_contained(SubCommandIDs, CurrentSubCommandID);
-  }
-
 private:
   // A unified string table for these options. Individual strings are stored as
   // null terminated C-strings at offsets within this table.
@@ -292,12 +278,6 @@ public:
     const Info &I = getInfo(id);
     return I.hasNoPrefix() ? StringRef()
                            : I.getPrefix(StrTable, PrefixesTable, 0);
-  }
-
-  void appendOptionPrefixes(OptSpecifier id,
-                            SmallVectorImpl<StringRef> &Prefixes) const {
-    const Info &I = getInfo(id);
-    I.appendPrefixes(StrTable, PrefixesTable, Prefixes);
   }
 
   /// Lookup the prefixed name of the given option.

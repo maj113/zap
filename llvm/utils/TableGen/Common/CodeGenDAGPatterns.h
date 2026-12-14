@@ -668,9 +668,6 @@ public:
   bool hasConcreteType(unsigned ResNo) const {
     return Types[ResNo].isValueTypeByHwMode(false);
   }
-  bool isTypeCompletelyUnknown(unsigned ResNo, TreePattern &TP) const {
-    return Types[ResNo].empty();
-  }
 
   unsigned getNumResults() const { return ResultPerm.size(); }
   unsigned getResultIndex(unsigned ResNo) const { return ResultPerm[ResNo]; }
@@ -1167,8 +1164,6 @@ public:
 
   using pf_iterator = decltype(PatternFragments)::const_iterator;
   pf_iterator pf_begin() const { return PatternFragments.begin(); }
-  pf_iterator pf_end() const { return PatternFragments.end(); }
-  iterator_range<pf_iterator> ptfs() const { return PatternFragments; }
 
   // Patterns to match information.
   using ptm_iterator = std::vector<PatternToMatch>::const_iterator;

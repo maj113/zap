@@ -47,10 +47,6 @@ struct SubtargetFeatureInfo {
     return "Feature_" + TheDef->getName().str() + "Bit";
   }
 
-  bool mustRecomputePerFunction() const {
-    return TheDef->getValueAsBit("RecomputePerFunction");
-  }
-
   void dump() const;
 
   static SubtargetFeaturesInfoVec getAll(const RecordKeeper &Records);
