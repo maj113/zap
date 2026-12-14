@@ -53,7 +53,6 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/Support/Compiler.h"
-#include <functional>
 #include <memory>
 
 namespace llvm {
@@ -67,9 +66,9 @@ class ConcurrentIRPhase {
 public:
   /// A phase over \p M whose serial order is \p Order (the functions the
   /// threads run passes on). \p WaitFor(Indices) returns once the functions
-  /// at those indices of the order are done.
+  /// at those indices of the order are done; it must outlive the phase.
   LLVM_ABI ConcurrentIRPhase(Module &M, ArrayRef<Function *> Order,
-                             std::function<void(ArrayRef<unsigned>)> WaitFor);
+                             function_ref<void(ArrayRef<unsigned>)> WaitFor);
   LLVM_ABI ~ConcurrentIRPhase();
 
   /// Ends the phase once the threads are done: the use lists and the

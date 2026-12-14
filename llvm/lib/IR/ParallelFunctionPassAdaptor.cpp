@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/IR/ParallelFunctionPassAdaptor.h"
+#include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
@@ -25,7 +26,6 @@
 #include <mutex>
 #include <optional>
 #include <string>
-#include <vector>
 
 using namespace llvm;
 
@@ -70,7 +70,7 @@ PreservedAnalyses ParallelModuleToFunctionPassAdaptor::runSerial(
 PreservedAnalyses
 ParallelModuleToFunctionPassAdaptor::run(Module &M,
                                          ModuleAnalysisManager &MAM) {
-  std::vector<Function *> Order;
+  SmallVector<Function *, 0> Order;
   for (Function &F : M)
     if (!F.isDeclaration())
       Order.push_back(&F);
@@ -96,7 +96,7 @@ ParallelModuleToFunctionPassAdaptor::run(Module &M,
   // Formal arguments are built on first use.
   for (Function &F : M)
     (void)F.arg_begin();
-  std::vector<Worker> Workers;
+  SmallVector<Worker, 0> Workers;
   Workers.reserve(T);
   for (unsigned W = 0; W != T; ++W)
     Workers.push_back(MakeWorker(MAM));
@@ -105,7 +105,7 @@ ParallelModuleToFunctionPassAdaptor::run(Module &M,
   // order are done: it reads a callee's body and attributes as the serial run
   // does, after the callee's passes for a callee before it and before them for
   // a callee after it.
-  std::vector<SmallVector<unsigned, 2>> After(N);
+  SmallVector<SmallVector<unsigned, 2>, 0> After(N);
   {
     DenseMap<const Function *, unsigned> Index;
     Index.reserve(N);
@@ -129,20 +129,21 @@ ParallelModuleToFunctionPassAdaptor::run(Module &M,
   // Which functions are done.
   std::mutex DoneMutex;
   std::condition_variable DoneCV;
-  std::vector<bool> Done(N);
+  BitVector Done(N);
   std::atomic<unsigned> Next{0};
-  std::vector<PreservedAnalyses> PassPAs(N, PreservedAnalyses::all());
-  std::vector<SmallVector<std::pair<DiagnosticSeverity, std::string>, 0>>
+  SmallVector<PreservedAnalyses, 0> PassPAs(N, PreservedAnalyses::all());
+  SmallVector<SmallVector<std::pair<DiagnosticSeverity, std::string>, 0>, 0>
       Diags(N);
   // Guards the module's FunctionAnalysisManager.
   std::mutex FAMLock;
 
-  ConcurrentIRPhase Phase(M, Order, [&](ArrayRef<unsigned> Fns) {
+  auto WaitFor = [&](ArrayRef<unsigned> Fns) {
     std::unique_lock<std::mutex> Lock(DoneMutex);
     DoneCV.wait(Lock, [&] {
       return all_of(Fns, [&](unsigned J) { return Done[J]; });
     });
-  });
+  };
+  ConcurrentIRPhase Phase(M, Order, WaitFor);
   auto Work = [&](unsigned W) {
     Worker &Wk = Workers[W];
     for (unsigned I; (I = Next.fetch_add(1)) < N;) {
@@ -190,7 +191,7 @@ ParallelModuleToFunctionPassAdaptor::run(Module &M,
     assert(CurIdx != ~0u && "diagnostic outside a function's passes");
     Diags[CurIdx].emplace_back(DI.getSeverity(), std::move(Text));
   });
-  std::vector<llvm::thread> Pool;
+  SmallVector<llvm::thread, 0> Pool;
   for (unsigned W = 1; W != T; ++W)
     Pool.emplace_back(std::optional<unsigned>(16u << 20), Work, W);
   Work(0);
