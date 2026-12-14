@@ -4882,7 +4882,7 @@ static SDValue simplifySetCCWithCTPOP(const TargetLowering &TLI, EVT VT,
   // (ctpop x) u> 1 -> (x & x-1) != 0
   if (Cond == ISD::SETULT || Cond == ISD::SETUGT) {
     // Keep the CTPOP if it is a cheap vector op.
-    if (CTVT.isVector() && TLI.isCtpopFast(CTVT))
+    if (CTVT.isVector() && TLI.isOperationLegal(ISD::CTPOP, CTVT))
       return SDValue();
 
     if (C1.ugt(1 + (Cond == ISD::SETULT)))
@@ -4905,7 +4905,7 @@ static SDValue simplifySetCCWithCTPOP(const TargetLowering &TLI, EVT VT,
   // Expand a power-of-2 comparison based on ctpop
   if ((Cond == ISD::SETEQ || Cond == ISD::SETNE) && C1 == 1) {
     // Keep the CTPOP if it is cheap.
-    if (TLI.isCtpopFast(CTVT))
+    if (TLI.isOperationLegal(ISD::CTPOP, CTVT))
       return SDValue();
 
     SDValue Zero = DAG.getConstant(0, dl, CTVT);
