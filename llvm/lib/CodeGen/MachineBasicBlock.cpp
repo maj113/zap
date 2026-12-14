@@ -186,11 +186,8 @@ MachineBasicBlock::iterator MachineBasicBlock::getFirstNonPHI() {
 
 MachineBasicBlock::iterator
 MachineBasicBlock::SkipPHIsAndLabels(MachineBasicBlock::iterator I) {
-  const TargetInstrInfo *TII = getParent()->getSubtarget().getInstrInfo();
-
   iterator E = end();
-  while (I != E && (I->isPHI() || I->isPosition() ||
-                    TII->isBasicBlockPrologue(*I)))
+  while (I != E && (I->isPHI() || I->isPosition()))
     ++I;
   // FIXME: This needs to change if we wish to bundle labels
   // inside the bundle.
@@ -202,11 +199,9 @@ MachineBasicBlock::SkipPHIsAndLabels(MachineBasicBlock::iterator I) {
 MachineBasicBlock::iterator
 MachineBasicBlock::SkipPHIsLabelsAndDebug(MachineBasicBlock::iterator I,
                                           Register Reg) {
-  const TargetInstrInfo *TII = getParent()->getSubtarget().getInstrInfo();
-
+  // No target defines block prologue instructions, so Reg does not matter.
   iterator E = end();
-  while (I != E && (I->isPHI() || I->isPosition() || I->isDebugInstr() ||
-                    TII->isBasicBlockPrologue(*I, Reg)))
+  while (I != E && (I->isPHI() || I->isPosition() || I->isDebugInstr()))
     ++I;
   // FIXME: This needs to change if we wish to bundle labels / dbg_values
   // inside the bundle.
