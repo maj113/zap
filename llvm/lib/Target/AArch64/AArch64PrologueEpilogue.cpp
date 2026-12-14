@@ -1186,7 +1186,7 @@ void AArch64PrologueEmitter::emitWindowsStackProbe(
 
 void AArch64PrologueEmitter::emitCalleeSavedGPRLocations(
     MachineBasicBlock::iterator MBBI) const {
-  const std::vector<CalleeSavedInfo> &CSI = MFI.getCalleeSavedInfo();
+  ArrayRef<CalleeSavedInfo> CSI = MFI.getCalleeSavedInfo();
   if (CSI.empty())
     return;
 
@@ -1205,7 +1205,7 @@ void AArch64PrologueEmitter::emitCalleeSavedGPRLocations(
 void AArch64PrologueEmitter::emitCalleeSavedSVELocations(
     MachineBasicBlock::iterator MBBI) const {
   // Add callee saved registers to move list.
-  const std::vector<CalleeSavedInfo> &CSI = MFI.getCalleeSavedInfo();
+  ArrayRef<CalleeSavedInfo> CSI = MFI.getCalleeSavedInfo();
   if (CSI.empty())
     return;
 
@@ -1746,7 +1746,7 @@ void AArch64EpilogueEmitter::emitEarlyReturnAddressAuthentication(
 
 void AArch64EpilogueEmitter::emitCalleeSavedRestores(
     MachineBasicBlock::iterator MBBI, bool SVE) const {
-  const std::vector<CalleeSavedInfo> &CSI = MFI.getCalleeSavedInfo();
+  ArrayRef<CalleeSavedInfo> CSI = MFI.getCalleeSavedInfo();
   if (CSI.empty())
     return;
 

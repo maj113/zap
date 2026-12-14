@@ -149,7 +149,7 @@ public:
   virtual bool
   assignCalleeSavedSpillSlots(MachineFunction &MF,
                               const TargetRegisterInfo *TRI,
-                              std::vector<CalleeSavedInfo> &CSI) const {
+                              SmallVectorImpl<CalleeSavedInfo> &CSI) const {
     return false;
   }
 
