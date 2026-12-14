@@ -742,14 +742,14 @@ public:
   /// Return the list of MemoryAccess's for a given basic block.
   AccessList *getBlockAccesses(const BasicBlock *BB) const {
     auto It = PerBlockAccesses.find(BB);
-    return It == PerBlockAccesses.end() ? nullptr : It->second.get();
+    return It == PerBlockAccesses.end() ? nullptr : It->second;
   }
 
   /// Return the list of MemoryDef's and MemoryPhi's for a given basic
   /// block.
   DefsList *getBlockDefs(const BasicBlock *BB) const {
     auto It = PerBlockDefs.find(BB);
-    return It == PerBlockDefs.end() ? nullptr : It->second.get();
+    return It == PerBlockDefs.end() ? nullptr : It->second;
   }
 
   /// Given two memory accesses in the same basic block, determine
@@ -808,8 +808,8 @@ private:
 
   void prepareForMoveTo(MemoryAccess *, BasicBlock *);
 
-  using AccessMap = DenseMap<const BasicBlock *, std::unique_ptr<AccessList>>;
-  using DefsMap = DenseMap<const BasicBlock *, std::unique_ptr<DefsList>>;
+  using AccessMap = DenseMap<const BasicBlock *, AccessList *>;
+  using DefsMap = DenseMap<const BasicBlock *, DefsList *>;
 
   void markUnreachableAsLiveOnEntry(BasicBlock *BB);
   MemoryPhi *createMemoryPhi(BasicBlock *BB);
@@ -837,6 +837,15 @@ private:
 
   // Memory SSA mappings
   DenseMap<const Value *, MemoryAccess *> ValueToMemoryAccess;
+
+  // Storage for the per-block lists below. A block leaves its map only once
+  // its list is empty, and the empty list is kept for reuse by the next block
+  // that needs one. Destroying AccessListAllocator destroys every list, which
+  // deletes the MemoryAccesses still in them.
+  SpecificBumpPtrAllocator<AccessList> AccessListAllocator;
+  SpecificBumpPtrAllocator<DefsList> DefsListAllocator;
+  SmallVector<AccessList *, 0> FreeAccessLists;
+  SmallVector<DefsList *, 0> FreeDefsLists;
 
   // These two mappings contain the main block to access/def mappings for
   // MemorySSA. The list contained in PerBlockAccesses really owns all the
