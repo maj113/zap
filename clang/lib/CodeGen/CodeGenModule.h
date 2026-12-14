@@ -530,9 +530,10 @@ private:
   MetadataTypeMap CallGraphMetadataIdMap;
 
   // Helps squashing blocks of TopLevelStmtDecl into a single llvm::Function
-  // when used with -fincremental-extensions.
-  std::pair<std::unique_ptr<CodeGenFunction>, const TopLevelStmtDecl *>
-      GlobalTopLevelStmtBlockInFlight;
+  // when used with -fincremental-extensions: the function being built and the
+  // TopLevelStmtDecl that started it.
+  std::unique_ptr<CodeGenFunction> TopLevelStmtBlockCGF;
+  const TopLevelStmtDecl *TopLevelStmtBlockStart = nullptr;
 
   llvm::DenseMap<GlobalDecl, uint16_t> PtrAuthDiscriminatorHashes;
 
