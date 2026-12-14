@@ -103,9 +103,6 @@ public:
     return QualType();
   }
 
-  /// Dump to stderr.
-  void dump() const;
-
   friend class EvalEmitter;
   friend class InterpState;
 };
