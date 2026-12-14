@@ -144,6 +144,11 @@ Driver::Driver(StringRef DriverExecutable, StringRef TargetTriple,
   ResourceDir = GetResourcesPath(DriverExecutable);
 }
 
+Driver::~Driver() {
+  for (auto &Entry : ToolChains)
+    Entry.second->~ToolChain();
+}
+
 void Driver::setDriverMode(StringRef Value) {
   static StringRef OptName =
       getOpts().getOption(options::OPT_driver_mode).getPrefixedName();
@@ -542,7 +547,7 @@ bool Driver::readConfigFile(StringRef FileName,
       appendOneArg(*CfgOptionsTail, Opt);
   }
 
-  ConfigFiles.push_back(std::string(CfgFileName));
+  ConfigFiles.push_back(Saver.save(CfgFileName.str()));
   return false;
 }
 
@@ -3252,27 +3257,36 @@ std::string Driver::GetTemporaryDirectory(StringRef Prefix) const {
   return std::string(Path);
 }
 
+// Makes a T in Storage: the driver destroys its toolchains.
+template <typename T>
+static ToolChain *makeToolChain(llvm::BumpPtrAllocator &Storage,
+                                const Driver &D, const llvm::Triple &Target,
+                                const ArgList &Args) {
+  return new (Storage.Allocate<T>()) T(D, Target, Args);
+}
+
 const ToolChain &Driver::getToolChain(const ArgList &Args,
                                       const llvm::Triple &Target) const {
 
-  auto &TC = ToolChains[Target.str()];
+  ToolChain *&TC = ToolChains[Target.str()];
   if (!TC) {
+    llvm::BumpPtrAllocator &S = ToolChainStorage;
     bool SupportedArch = Target.getArch() == llvm::Triple::x86_64 ||
                          Target.getArch() == llvm::Triple::aarch64;
     switch (SupportedArch ? Target.getOS() : llvm::Triple::UnknownOS) {
     case llvm::Triple::Darwin:
     case llvm::Triple::MacOSX:
     case llvm::Triple::IOS:
-      TC = std::make_unique<toolchains::DarwinClang>(*this, Target, Args);
+      TC = makeToolChain<toolchains::DarwinClang>(S, *this, Target, Args);
       break;
     case llvm::Triple::Linux:
-      TC = std::make_unique<toolchains::Linux>(*this, Target, Args);
+      TC = makeToolChain<toolchains::Linux>(S, *this, Target, Args);
       break;
     case llvm::Triple::Win32:
       if (Target.isOSBinFormatCOFF() &&
           (Target.getEnvironment() == llvm::Triple::MSVC ||
            Target.getEnvironment() == llvm::Triple::UnknownEnvironment)) {
-        TC = std::make_unique<toolchains::MSVCToolChain>(*this, Target, Args);
+        TC = makeToolChain<toolchains::MSVCToolChain>(S, *this, Target, Args);
         break;
       }
       [[fallthrough]];
@@ -3280,7 +3294,7 @@ const ToolChain &Driver::getToolChain(const ArgList &Args,
       // Diagnose the target and keep a generic toolchain so that argument
       // processing can finish; no job runs after the error.
       Diag(diag::err_drv_target_not_supported) << Target.str();
-      TC = std::make_unique<toolchains::Generic_GCC>(*this, Target, Args);
+      TC = makeToolChain<toolchains::Generic_GCC>(S, *this, Target, Args);
     }
   }
 
