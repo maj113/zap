@@ -1592,18 +1592,6 @@ public:
     return false;
   }
 
-  // Return true if the target supports a scatter/gather instruction with
-  // indices which are scaled by the particular value.  Note that all targets
-  // must by definition support scale of 1.
-  virtual bool isLegalScaleForGatherScatter(uint64_t Scale,
-                                            uint64_t ElemSize) const {
-    // MGATHER/MSCATTER are only required to support scaling by one or by the
-    // element size.
-    if (Scale != ElemSize && Scale != 1)
-      return false;
-    return true;
-  }
-
   /// Return how the condition code should be treated: either it is legal, needs
   /// to be expanded to some other code sequence, or the target has a custom
   /// expander for it.
@@ -3092,12 +3080,6 @@ public:
     return isZExtFree(Val.getValueType(), VT2);
   }
 
-  /// Return true is an anyext is free from FromTy to ToTy. Usually true for
-  /// scalar types when not trying to pack elements into vector lanes.
-  virtual bool isAnyExtFree(EVT FromTy, EVT ToTy) const {
-    return !FromTy.isVector();
-  }
-
   /// Try to optimize extending or truncating conversion instructions (like
   /// zext, trunc, fptoui, uitofp) for the target.
   virtual bool
@@ -4509,23 +4491,6 @@ public:
   // Lowering methods - These methods must be implemented by targets so that
   // the SelectionDAGBuilder code knows how to lower these.
   //
-
-  /// Target-specific splitting of values into parts that fit a register
-  /// storing a legal type
-  virtual bool splitValueIntoRegisterParts(
-      SelectionDAG & DAG, const SDLoc &DL, SDValue Val, SDValue *Parts,
-      unsigned NumParts, MVT PartVT, std::optional<CallingConv::ID> CC) const {
-    return false;
-  }
-
-  /// Target-specific combining of register parts into its original value
-  virtual SDValue
-  joinRegisterPartsIntoValue(SelectionDAG &DAG, const SDLoc &DL,
-                             const SDValue *Parts, unsigned NumParts,
-                             MVT PartVT, EVT ValueVT,
-                             std::optional<CallingConv::ID> CC) const {
-    return SDValue();
-  }
 
   /// This hook must be implemented to lower the incoming (formal) arguments,
   /// described by the Ins array, into the specified DAG. The implementation
