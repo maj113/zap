@@ -28,7 +28,6 @@
 #include "llvm/TargetParser/Triple.h"
 #include <cassert>
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <vector>
 
@@ -47,7 +46,6 @@ class symbol_iterator;
 
 using section_iterator = content_iterator<SectionRef>;
 
-typedef std::function<bool(const SectionRef &)> SectionFilterPredicate;
 /// This is a value type class that represents a single relocation in the list
 /// of relocations in the object file.
 class RelocationRef {
@@ -140,14 +138,14 @@ struct SectionedAddress {
 
 inline bool operator<(const SectionedAddress &LHS,
                       const SectionedAddress &RHS) {
-  return std::tie(LHS.SectionIndex, LHS.Address) <
-         std::tie(RHS.SectionIndex, RHS.Address);
+  if (LHS.SectionIndex != RHS.SectionIndex)
+    return LHS.SectionIndex < RHS.SectionIndex;
+  return LHS.Address < RHS.Address;
 }
 
 inline bool operator==(const SectionedAddress &LHS,
                        const SectionedAddress &RHS) {
-  return std::tie(LHS.SectionIndex, LHS.Address) ==
-         std::tie(RHS.SectionIndex, RHS.Address);
+  return LHS.SectionIndex == RHS.SectionIndex && LHS.Address == RHS.Address;
 }
 
 /// This is a value type class that represents a single symbol in the list of
@@ -292,10 +290,6 @@ public:
     return getCommonSymbolSizeImpl(Symb);
   }
 
-  virtual std::vector<SectionRef> dynamic_relocation_sections() const {
-    return std::vector<SectionRef>();
-  }
-
   using symbol_iterator_range = iterator_range<symbol_iterator>;
   symbol_iterator_range symbols() const {
     return symbol_iterator_range(symbol_begin(), symbol_end());
@@ -355,57 +349,6 @@ public:
   createMachOObjectFile(MemoryBufferRef Object, uint32_t UniversalCputype = 0,
                         uint32_t UniversalIndex = 0,
                         size_t MachOFilesetEntryOffset = 0);
-};
-
-/// A filtered iterator for SectionRefs that skips sections based on some given
-/// predicate.
-class SectionFilterIterator {
-public:
-  SectionFilterIterator(SectionFilterPredicate Pred,
-                        const section_iterator &Begin,
-                        const section_iterator &End)
-      : Predicate(std::move(Pred)), Iterator(Begin), End(End) {
-    scanPredicate();
-  }
-  const SectionRef &operator*() const { return *Iterator; }
-  SectionFilterIterator &operator++() {
-    ++Iterator;
-    scanPredicate();
-    return *this;
-  }
-  bool operator!=(const SectionFilterIterator &Other) const {
-    return Iterator != Other.Iterator;
-  }
-
-private:
-  void scanPredicate() {
-    while (Iterator != End && !Predicate(*Iterator)) {
-      ++Iterator;
-    }
-  }
-  SectionFilterPredicate Predicate;
-  section_iterator Iterator;
-  section_iterator End;
-};
-
-/// Creates an iterator range of SectionFilterIterators for a given Object and
-/// predicate.
-class SectionFilter {
-public:
-  SectionFilter(SectionFilterPredicate Pred, const ObjectFile &Obj)
-      : Predicate(std::move(Pred)), Object(Obj) {}
-  SectionFilterIterator begin() {
-    return SectionFilterIterator(Predicate, Object.section_begin(),
-                                 Object.section_end());
-  }
-  SectionFilterIterator end() {
-    return SectionFilterIterator(Predicate, Object.section_end(),
-                                 Object.section_end());
-  }
-
-private:
-  SectionFilterPredicate Predicate;
-  const ObjectFile &Object;
 };
 
 // Inline function definitions.
