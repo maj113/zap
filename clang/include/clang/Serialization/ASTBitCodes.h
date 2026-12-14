@@ -118,13 +118,6 @@ public:
     return ((uint64_t)ModuleFileIndex << 32) | Index;
   }
 
-  static TypeIdx fromTypeID(TypeID ID) {
-    if (ID == TypeID(-1))
-      return TypeIdx(0, -1);
-
-    return TypeIdx(ID >> 32, (ID & llvm::maskTrailingOnes<TypeID>(32)) >>
-                                 Qualifiers::FastWidth);
-  }
 };
 
 static_assert(alignof(TypeIdx) == 4);

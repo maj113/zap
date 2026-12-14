@@ -595,10 +595,6 @@ public:
   void AddLookupOffsets(const LookupBlockOffsets &Offsets,
                         RecordDataImpl &Record);
 
-  /// Emit a reference to a macro.
-  void AddMacroRef(MacroInfo *MI, const IdentifierInfo *Name,
-                   RecordDataImpl &Record);
-
   /// Emit a reference to a declaration.
   void AddDeclRef(const Decl *D, RecordDataImpl &Record);
   // Emit a reference to a declaration if the declaration was emitted.
@@ -623,8 +619,6 @@ public:
 
   /// Add a string to the given record.
   void AddString(StringRef Str, RecordDataImpl &Record);
-  void AddStringBlob(StringRef Str, RecordDataImpl &Record,
-                     SmallVectorImpl<char> &Blob);
 
   /// Convert a path from this build process into one that is appropriate
   /// for emission in the module file.
@@ -632,8 +626,6 @@ public:
 
   /// Add a path to the given record.
   void AddPath(StringRef Path, RecordDataImpl &Record);
-  void AddPathBlob(StringRef Str, RecordDataImpl &Record,
-                   SmallVectorImpl<char> &Blob);
 
   /// Emit the current record with the given path as a blob.
   void EmitRecordWithPath(unsigned Abbrev, RecordDataRef Record,
@@ -701,10 +693,6 @@ public:
   unsigned getCompoundStmtAbbrev() const { return CompoundStmtAbbrev; }
 
   bool getDoneWritingDeclsAndTypes() const { return DoneWritingDeclsAndTypes; }
-
-  bool isDeclPredefined(const Decl *D) const {
-    return PredefinedDecls.count(D);
-  }
 
 
 private:

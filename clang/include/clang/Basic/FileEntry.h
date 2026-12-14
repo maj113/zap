@@ -58,10 +58,6 @@ public:
 
   const FileEntry &getFileEntry() const { return *ME->second->FE; }
 
-  // This function is used if the buffer size needs to be increased
-  // due to potential z/OS EBCDIC -> UTF-8 conversion
-  inline void updateFileEntryBufferSize(unsigned BufferSize);
-
   DirectoryEntryRef getDir() const { return ME->second->Dir; }
 
   inline off_t getSize() const;
@@ -307,10 +303,6 @@ bool FileEntryRef::isDeviceFile() const {
 }
 
 void FileEntryRef::closeFile() const { getFileEntry().closeFile(); }
-
-void FileEntryRef::updateFileEntryBufferSize(unsigned BufferSize) {
-  ME->second->FE->setSize(BufferSize);
-}
 
 } // end namespace clang
 

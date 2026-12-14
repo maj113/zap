@@ -843,9 +843,6 @@ public:
   bool useSignedCharForObjCBool() const {
     return UseSignedCharForObjCBool;
   }
-  void noSignedCharForObjCBool() {
-    UseSignedCharForObjCBool = false;
-  }
 
   /// Check whether the alignment of bit-field types is respected
   /// when laying out structures.
@@ -1168,11 +1165,6 @@ public:
   const llvm::Triple &getTriple() const {
     return Triple;
   }
-
-  /// Returns true if the target's processor is compatible with the processor
-  /// named by \p Name, i.e. \p Name names this target's processor or a
-  /// compatible processor.
-  bool isProcessorName(StringRef Name) const { return false; }
 
   const char *getDataLayoutString() const {
     assert(!DataLayoutString.empty() && "Uninitialized DataLayout!");

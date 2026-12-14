@@ -50,11 +50,6 @@ ModuleManager::makeKey(const ModuleFileName &Name) const {
   return std::nullopt;
 }
 
-ModuleFile *ModuleManager::lookupByFileName(ModuleFileName Name) const {
-  std::optional<ModuleFileKey> Key = makeKey(Name);
-  return Key ? lookup(*Key) : nullptr;
-}
-
 ModuleFile *ModuleManager::lookup(ModuleFileKey Key) const {
   return Modules.lookup(Key);
 }

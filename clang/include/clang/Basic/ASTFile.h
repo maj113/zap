@@ -61,22 +61,6 @@ public:
   /// Creates an empty module file name.
   ModuleFileName() = default;
 
-  /// Creates a file name from the raw kind value.
-  static ModuleFileName makeFromRaw(StringRef Name, unsigned RawKind) {
-    ModuleFileName File;
-    File.Path = Name;
-    File.FileKind = static_cast<Kind>(RawKind);
-    return File;
-  }
-
-  /// Creates a file name for an in-memory module.
-  static ModuleFileName makeInMemory(StringRef Name) {
-    ModuleFileName File;
-    File.Path = Name;
-    File.FileKind = InMemory;
-    return File;
-  }
-
   /// Creates a file name for an explicit module.
   static ModuleFileName makeExplicit(std::string Name) {
     ModuleFileName File;

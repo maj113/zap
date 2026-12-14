@@ -159,19 +159,6 @@ public:
   /// getFileID(), this only works for lexers with attached preprocessors.
   OptionalFileEntryRef getFileEntry() const;
 
-  /// Iterator that traverses the current stack of preprocessor
-  /// conditional directives (\#if/\#ifdef/\#ifndef).
-  using conditional_iterator =
-      SmallVectorImpl<PPConditionalInfo>::const_iterator;
-
-  conditional_iterator conditional_begin() const {
-    return ConditionalStack.begin();
-  }
-
-  conditional_iterator conditional_end() const {
-    return ConditionalStack.end();
-  }
-
   void setConditionalLevels(ArrayRef<PPConditionalInfo> CL) {
     ConditionalStack.clear();
     ConditionalStack.append(CL.begin(), CL.end());

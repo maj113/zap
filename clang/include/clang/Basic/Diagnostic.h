@@ -410,10 +410,6 @@ private:
       DiagMap[Diag] = Info;
     }
 
-    DiagnosticMapping lookupMapping(diag::kind Diag) const {
-      return DiagMap.lookup(Diag);
-    }
-
     DiagnosticMapping &getOrAddMapping(diag::kind Diag);
 
     const_iterator begin() const { return DiagMap.begin(); }
@@ -653,13 +649,6 @@ public:
 
   DiagnosticConsumer *getClient() { return Client; }
   const DiagnosticConsumer *getClient() const { return Client; }
-
-  /// Determine whether this \c DiagnosticsEngine object own its client.
-  bool ownsClient() const { return Owner != nullptr; }
-
-  /// Return the current diagnostic client along with ownership of that
-  /// client.
-  std::unique_ptr<DiagnosticConsumer> takeClient() { return std::move(Owner); }
 
   bool hasSourceManager() const { return SourceMgr != nullptr; }
 
