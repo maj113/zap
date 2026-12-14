@@ -121,5 +121,3 @@ defm : BoolField<"disable-tail-duplicate", "false",
 // disables it at -O0, where it is used by default.
 defm : OptionalBoolField<"fast-isel",
   "Enable the \"fast\" instruction selector">;
-defm : OptionalBoolField<"verify-machineinstrs",
-  "Verify generated machine code">;

@@ -65,6 +65,8 @@ static constexpr Entry Table[] = {
     ENTRY("homogeneous-prolog-epilog", Bool, HomogeneousPrologEpilog),
     ENTRY("aarch64-outliner-ipra-regsave", Bool, AArch64OutlinerIPRARegSave),
     ENTRY("aarch64-ipra-nocsr", Bool, AArch64IPRANoCSR),
+    ENTRY("verify-machineinstrs", Bool, VerifyMachineInstrs),
+    ENTRY("verify-regalloc", Bool, VerifyRegAlloc),
     ENTRY("limit-float-precision", Unsigned, LimitFloatPrecision),
     ENTRY("x86-asm-syntax", AsmSyntax, X86AsmSyntax),
     ENTRY("aarch64-enable-global-merge", BoolOrDefault,

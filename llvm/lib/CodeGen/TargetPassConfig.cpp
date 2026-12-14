@@ -187,8 +187,7 @@ TargetPassConfig::TargetPassConfig(TargetMachine &TM, PassManagerBase &PM)
   if (TM.Options.EnableIPRA)
     setRequiresCodeGenSCCOrder();
 
-  VerifyMode =
-      computeMachineVerifierMode(valueOr(Opts.verify_machineinstrs, false));
+  VerifyMode = computeMachineVerifierMode(BackendOpts.VerifyMachineInstrs);
 }
 
 CodeGenOptLevel TargetPassConfig::getOptLevel() const {
