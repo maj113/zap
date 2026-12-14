@@ -142,70 +142,43 @@ struct FrameworkCacheEntry {
   bool IsUserSpecifiedSystemFramework;
 };
 
-namespace detail {
-template <bool Const, typename T>
-using Qualified = std::conditional_t<Const, const T, T>;
-
 /// Forward iterator over the search directories of \c HeaderSearch.
-template <bool IsConst>
-struct SearchDirIteratorImpl
-    : llvm::iterator_facade_base<SearchDirIteratorImpl<IsConst>,
-                                 std::forward_iterator_tag,
-                                 Qualified<IsConst, DirectoryLookup>> {
-  /// Const -> non-const iterator conversion.
-  template <typename Enable = std::enable_if<IsConst, bool>>
-  SearchDirIteratorImpl(const SearchDirIteratorImpl<false> &Other)
-      : HS(Other.HS), Idx(Other.Idx) {}
-
-  SearchDirIteratorImpl(const SearchDirIteratorImpl &) = default;
-
-  SearchDirIteratorImpl &operator=(const SearchDirIteratorImpl &) = default;
-
-  bool operator==(const SearchDirIteratorImpl &RHS) const {
-    return HS == RHS.HS && Idx == RHS.Idx;
-  }
-
-  SearchDirIteratorImpl &operator++() {
-    assert(*this && "Invalid iterator.");
-    ++Idx;
-    return *this;
-  }
-
-  Qualified<IsConst, DirectoryLookup> &operator*() const {
-    assert(*this && "Invalid iterator.");
-    return HS->SearchDirs[Idx];
-  }
-
-  /// Creates an invalid iterator.
-  SearchDirIteratorImpl(std::nullptr_t) : HS(nullptr), Idx(0) {}
-
-  /// Checks whether the iterator is valid.
-  explicit operator bool() const { return HS != nullptr; }
-
-private:
+class ConstSearchDirIterator
+    : public llvm::iterator_facade_base<ConstSearchDirIterator,
+                                        std::forward_iterator_tag,
+                                        const DirectoryLookup> {
   /// The parent \c HeaderSearch. This is \c nullptr for invalid iterator.
-  Qualified<IsConst, HeaderSearch> *HS;
+  const HeaderSearch *HS;
 
   /// The index of the current element.
   size_t Idx;
 
   /// The constructor that creates a valid iterator.
-  SearchDirIteratorImpl(Qualified<IsConst, HeaderSearch> &HS, size_t Idx)
+  ConstSearchDirIterator(const HeaderSearch &HS, size_t Idx)
       : HS(&HS), Idx(Idx) {}
 
   /// Only HeaderSearch is allowed to instantiate valid iterators.
   friend HeaderSearch;
 
-  /// Enables const -> non-const conversion.
-  friend SearchDirIteratorImpl<!IsConst>;
+public:
+  /// Creates an invalid iterator.
+  ConstSearchDirIterator(std::nullptr_t) : HS(nullptr), Idx(0) {}
+
+  bool operator==(const ConstSearchDirIterator &RHS) const {
+    return HS == RHS.HS && Idx == RHS.Idx;
+  }
+
+  ConstSearchDirIterator &operator++() {
+    assert(*this && "Invalid iterator.");
+    ++Idx;
+    return *this;
+  }
+
+  inline const DirectoryLookup &operator*() const;
+
+  /// Checks whether the iterator is valid.
+  explicit operator bool() const { return HS != nullptr; }
 };
-} // namespace detail
-
-using ConstSearchDirIterator = detail::SearchDirIteratorImpl<true>;
-using SearchDirIterator = detail::SearchDirIteratorImpl<false>;
-
-using ConstSearchDirRange = llvm::iterator_range<ConstSearchDirIterator>;
-using SearchDirRange = llvm::iterator_range<SearchDirIterator>;
 
 /// Encapsulates the information needed to find the file referenced
 /// by a \#include or \#include_next, (sub-)framework lookup, etc.
@@ -213,7 +186,6 @@ class HeaderSearch {
   friend class DirectoryLookup;
 
   friend ConstSearchDirIterator;
-  friend SearchDirIterator;
 
   /// Header-search options used to initialize this header search.
   const HeaderSearchOptions &HSOpts;
@@ -317,11 +289,6 @@ public:
     if (Iter != IncludeAliases.end())
       return Iter->second;
     return {};
-  }
-
-  /// Forget everything we know about headers so far.
-  void ClearFileInfo() {
-    FileInfo.clear();
   }
 
   void SetExternalLookup(ExternalPreprocessorSource *EPS) {
@@ -438,12 +405,6 @@ public:
   /// This routine does not consider the effect of \#import
   bool isFileMultipleIncludeGuarded(FileEntryRef File) const;
 
-  /// Determine whether the given file is known to have ever been \#imported.
-  bool hasFileBeenImported(FileEntryRef File) const {
-    const HeaderFileInfo *FI = getExistingFileInfo(File);
-    return FI && FI->isImport;
-  }
-
 private:
   /// Look up the file with the specified name, diagnosing unusual errors.
   OptionalFileEntryRef lookupFileRef(StringRef FileName,
@@ -475,31 +436,14 @@ public:
   void forEachExistingLocalFileInfo(
       llvm::function_ref<void(FileEntryRef, const HeaderFileInfo &)> Fn) const;
 
-  SearchDirIterator search_dir_begin() { return {*this, 0}; }
-  SearchDirIterator search_dir_end() { return {*this, NumSearchDirs}; }
-  SearchDirRange search_dir_range() {
-    return {search_dir_begin(), search_dir_end()};
-  }
-
   ConstSearchDirIterator search_dir_begin() const { return quoted_dir_begin(); }
-  ConstSearchDirIterator search_dir_nth(size_t n) const {
-    assert(n < NumSearchDirs);
-    return {*this, n};
-  }
   ConstSearchDirIterator search_dir_end() const { return system_dir_end(); }
-  ConstSearchDirRange search_dir_range() const {
-    return {search_dir_begin(), search_dir_end()};
-  }
-
-  unsigned search_dir_size() const { return NumSearchDirs; }
 
   ConstSearchDirIterator quoted_dir_begin() const { return {*this, 0}; }
-  ConstSearchDirIterator quoted_dir_end() const { return angled_dir_begin(); }
 
   ConstSearchDirIterator angled_dir_begin() const {
     return {*this, AngledDirIdx};
   }
-  ConstSearchDirIterator angled_dir_end() const { return system_dir_begin(); }
 
   ConstSearchDirIterator system_dir_begin() const {
     return {*this, SystemDirIdx};
@@ -520,6 +464,11 @@ public:
   unsigned NumFrameworkLookups = 0;
   unsigned NumSubFrameworkLookups = 0;
 };
+
+const DirectoryLookup &ConstSearchDirIterator::operator*() const {
+  assert(*this && "Invalid iterator.");
+  return HS->SearchDirs[Idx];
+}
 
 /// Apply the header search options to get given HeaderSearch object.
 void ApplyHeaderSearchOptions(HeaderSearch &HS,
