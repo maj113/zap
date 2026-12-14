@@ -43,7 +43,6 @@
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include <cassert>
 #include <cstdint>
-#include <vector>
 
 using namespace llvm;
 
@@ -152,7 +151,7 @@ private:
   DominatorTree *DT;
   TargetLibraryInfo &TLI;
   bool Changed;
-  std::vector<MemOp> WorkList;
+  SmallVector<MemOp> WorkList;
   bool perform(MemOp MO);
 };
 
@@ -307,7 +306,7 @@ bool MemOPSizeOpt::perform(MemOp MO) {
                       IPVK_MemOPSize, VDs.size());
   }
 
-  std::vector<DominatorTree::UpdateType> Updates;
+  SmallVector<DominatorTree::UpdateType> Updates;
   if (DT)
     Updates.reserve(2 * SizeIds.size());
 

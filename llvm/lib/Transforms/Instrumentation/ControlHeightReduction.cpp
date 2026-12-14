@@ -945,7 +945,7 @@ static bool shouldSplit(Instruction *InsertPoint,
       const std::set<Value *> &BaseValues = getBaseValues(V, DT, Visited);
       Bases.insert(BaseValues.begin(), BaseValues.end());
     }
-    std::vector<Value *> Intersection;
+    SmallVector<Value *> Intersection;
     std::set_intersection(PrevBases.begin(), PrevBases.end(), Bases.begin(),
                           Bases.end(), std::back_inserter(Intersection));
     if (Intersection.empty()) {
