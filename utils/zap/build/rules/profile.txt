@@ -2,7 +2,8 @@
 # program of an instrumented build links it (LIBS instrument:clang_rt.profile, the name the compiler's objects ask the
 # linker for). The sources are those compiler-rt's CMake built for Windows and Linux (x86-64 and AArch64 alike) with a
 # file system. BARE: without the build's options, so the runtime itself is not instrumented. It runs on the C runtime
-# (malloc, stdio, atexit, getenv; android/ZapPgoRT.md lists what it takes for the no-CRT work).
+# (malloc, stdio, atexit, getenv; android/ZapPgoRT.md lists what it takes), so on Windows an instrumented build's
+# shipped programs link the C runtime's entry and libraries instead of Entry.cpp and /NODEFAULTLIB (llvm.txt).
 if windows
 set profile_flags !selfhost:/O2 !selfhost:/GS- !selfhost:-MT !selfhost:/Brepro selfhost:-O3
     selfhost:-fno-stack-protector selfhost:-fms-runtime-lib=static selfhost:-mno-incremental-linker-compatible
