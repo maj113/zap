@@ -3909,20 +3909,22 @@ static int run_checkout_tool(Words& given) {
 #endif
     char* tool = fmt("%s/launcher%s", config.tree, exe);
 #if defined(_WIN32)
-    remove_file(fmt("%s/launcher.old.exe", config.tree));
+    for (char* name : list_dir(config.tree)) /* the images earlier runs renamed (one still running stays) */
+        if (glob_match("launcher*.old.exe", name)) remove_file(fmt("%s/%s", config.tree, name));
 #endif
     if (!cached) return -1;
     Words args = {};
     args.push(tool);
     args.add(given);
 #if defined(_WIN32)
-    /* A running image cannot be written but can be renamed: the next run deletes it. A launcher that holds
-       these bytes stays, as another build may run it. */
+    /* A running image cannot be written but can be renamed, to a name of its own (the launcher that started
+       this one may still run from launcher.old.exe): the next run deletes it. A launcher that holds these
+       bytes stays, as another build may run it. */
     static Buf image;
     size_t n;
     if (!read_file(cached, &n, &image)) die("cannot read %s", cached);
     if (!holds(tool, image.s, n)) {
-        rename_file(tool, fmt("%s/launcher.old.exe", config.tree));
+        rename_file(tool, fmt("%s/launcher.%u.old.exe", config.tree, (unsigned)now_ms()));
         if (!write_bytes(tool, image.s, n)) die("cannot write %s", tool);
     }
     return run_attached(args);
