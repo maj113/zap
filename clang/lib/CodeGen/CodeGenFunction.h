@@ -3771,11 +3771,6 @@ private:
   llvm::MDNode *getRangeForLoadFromType(QualType Ty);
   void EmitReturnOfRValue(RValue RV, QualType Ty);
 
-  void deferPlaceholderReplacement(llvm::Instruction *Old, llvm::Value *New);
-
-  llvm::SmallVector<std::pair<llvm::WeakTrackingVH, llvm::Value *>, 4>
-      DeferredReplacements;
-
   /// Set the address of a local variable.
   void setAddrOfLocalVar(const VarDecl *VD, Address Addr) {
     assert(!LocalDeclMap.count(VD) && "Decl already exists in LocalDeclMap!");

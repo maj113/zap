@@ -630,8 +630,6 @@ static const char *abiKindToString(ABIArgInfo::Kind K) {
     return "CoerceAndExpand";
   case ABIArgInfo::TargetSpecific:
     return "TargetSpecific";
-  case ABIArgInfo::InAlloca:
-    return "InAlloca";
   }
   llvm_unreachable("Unknown kind");
 }
@@ -936,8 +934,6 @@ CGFunctionInfo *CGFunctionInfo::create(
   FI->HasRegParm = info.getHasRegParm();
   FI->RegParm = info.getRegParm();
   FI->X86ABIAVXLevel = X86ABIAVXLevel;
-  FI->ArgStruct = nullptr;
-  FI->ArgStructAlign = 0;
   FI->NumArgs = argTypes.size();
   FI->HasExtParameterInfos = !paramInfos.empty();
   FI->getArgsBuffer()[0].type = resultType;
@@ -1626,7 +1622,6 @@ namespace {
 /// CGFunctionInfo should be passed to actual LLVM IR function.
 class ClangToLLVMArgMapping {
   static const unsigned InvalidIndex = ~0U;
-  unsigned InallocaArgNo;
   unsigned SRetArgNo;
   unsigned TotalIRArgs;
 
@@ -1648,15 +1643,9 @@ class ClangToLLVMArgMapping {
 public:
   ClangToLLVMArgMapping(const ASTContext &Context, const CGFunctionInfo &FI,
                         bool OnlyRequiredArgs = false)
-      : InallocaArgNo(InvalidIndex), SRetArgNo(InvalidIndex), TotalIRArgs(0),
+      : SRetArgNo(InvalidIndex), TotalIRArgs(0),
         ArgInfo(OnlyRequiredArgs ? FI.getNumRequiredArgs() : FI.arg_size()) {
     construct(Context, FI, OnlyRequiredArgs);
-  }
-
-  bool hasInallocaArg() const { return InallocaArgNo != InvalidIndex; }
-  unsigned getInallocaArgNo() const {
-    assert(hasInallocaArg());
-    return InallocaArgNo;
   }
 
   bool hasSRetArg() const { return SRetArgNo != InvalidIndex; }
@@ -1737,8 +1726,7 @@ void ClangToLLVMArgMapping::construct(const ASTContext &Context,
       IRArgs.NumberOfArgs = 1;
       break;
     case ABIArgInfo::Ignore:
-    case ABIArgInfo::InAlloca:
-      // ignore and inalloca doesn't have matching LLVM parameters.
+      // ignore doesn't have matching LLVM parameters.
       IRArgs.NumberOfArgs = 0;
       break;
     case ABIArgInfo::CoerceAndExpand:
@@ -1761,9 +1749,6 @@ void ClangToLLVMArgMapping::construct(const ASTContext &Context,
   }
   assert(ArgNo == ArgInfo.size());
 
-  if (FI.usesInAlloca())
-    InallocaArgNo = IRArgNo++;
-
   TotalIRArgs = IRArgNo;
 }
 } // namespace
@@ -1772,7 +1757,7 @@ void ClangToLLVMArgMapping::construct(const ASTContext &Context,
 
 bool CodeGenModule::ReturnTypeUsesSRet(const CGFunctionInfo &FI) {
   const auto &RI = FI.getReturnInfo();
-  return RI.isIndirect() || (RI.isInAlloca() && RI.getInAllocaSRet());
+  return RI.isIndirect();
 }
 
 bool CodeGenModule::ReturnSlotInterferesWithArgs(const CGFunctionInfo &FI) {
@@ -1804,17 +1789,6 @@ llvm::FunctionType *CodeGenTypes::GetFunctionType(const CGFunctionInfo &FI) {
     resultType = retAI.getCoerceToType();
     break;
 
-  case ABIArgInfo::InAlloca:
-    if (retAI.getInAllocaSRet()) {
-      // sret things on win32 aren't void, they return the sret pointer.
-      QualType ret = FI.getReturnType();
-      unsigned addressSpace = CGM.getTypes().getTargetAddressSpace(ret);
-      resultType = llvm::PointerType::get(getLLVMContext(), addressSpace);
-    } else {
-      resultType = llvm::Type::getVoidTy(getLLVMContext());
-    }
-    break;
-
   case ABIArgInfo::Indirect:
   case ABIArgInfo::Ignore:
     resultType = llvm::Type::getVoidTy(getLLVMContext());
@@ -1834,11 +1808,6 @@ llvm::FunctionType *CodeGenTypes::GetFunctionType(const CGFunctionInfo &FI) {
         getLLVMContext(), FI.getReturnInfo().getIndirectAddrSpace());
   }
 
-  // Add type for inalloca argument.
-  if (IRFunctionArgs.hasInallocaArg())
-    ArgTypes[IRFunctionArgs.getInallocaArgNo()] =
-        llvm::PointerType::getUnqual(getLLVMContext());
-
   // Add in all of the required arguments.
   unsigned ArgNo = 0;
   CGFunctionInfo::const_arg_iterator it = FI.arg_begin(),
@@ -1855,7 +1824,6 @@ llvm::FunctionType *CodeGenTypes::GetFunctionType(const CGFunctionInfo &FI) {
 
     switch (ArgInfo.getKind()) {
     case ABIArgInfo::Ignore:
-    case ABIArgInfo::InAlloca:
       assert(NumIRArgs == 0);
       break;
 
@@ -2572,9 +2540,8 @@ void CodeGenModule::ConstructAttributeList(StringRef Name,
   case ABIArgInfo::Ignore:
     break;
 
-  case ABIArgInfo::InAlloca:
   case ABIArgInfo::Indirect: {
-    // inalloca and sret disable readnone and readonly
+    // sret disables readnone and readonly
     AddPotentialArgAccess();
     break;
   }
@@ -2620,18 +2587,12 @@ void CodeGenModule::ConstructAttributeList(StringRef Name,
     SRETAttrs.addAlignmentAttr(RetAI.getIndirectAlign().getQuantity());
   }
 
-  // Attach attributes to inalloca argument.
-  if (IRFunctionArgs.hasInallocaArg()) {
-    ArgAttrs[IRFunctionArgs.getInallocaArgNo()].addInAllocaAttr(
-        FI.getArgStruct());
-  }
-
   // Apply `nonnull`, `dereferenceable(N)` and `align N` to the `this` argument,
   // unless this is a thunk function. Add dead_on_return to the `this` argument
   // in base class destructors to aid in DSE.
   // FIXME: fix this properly, https://reviews.llvm.org/D100388
-  if (FI.isInstanceMethod() && !IRFunctionArgs.hasInallocaArg() &&
-      !FI.arg_begin()->type->isVoidPointerType() && !IsThunk) {
+  if (FI.isInstanceMethod() && !FI.arg_begin()->type->isVoidPointerType() &&
+      !IsThunk) {
     auto IRArgs = IRFunctionArgs.getIRArgs(0);
 
     assert(IRArgs.Count == 1 && "Expected only a single `this` pointer.");
@@ -2805,11 +2766,6 @@ void CodeGenModule::ConstructAttributeList(StringRef Name,
     case ABIArgInfo::Expand:
     case ABIArgInfo::CoerceAndExpand:
       break;
-
-    case ABIArgInfo::InAlloca:
-      // inalloca disables readnone and readonly.
-      AddPotentialArgAccess();
-      continue;
     }
 
     if (const auto *RefTy = ParamType->getAs<ReferenceType>()) {
@@ -2952,13 +2908,6 @@ void CodeGenFunction::EmitFunctionProlog(const CGFunctionInfo &FI,
   ClangToLLVMArgMapping IRFunctionArgs(CGM.getContext(), FI);
   assert(Fn->arg_size() == IRFunctionArgs.totalIRArgs());
 
-  // If we're using inalloca, all the memory arguments are GEPs off of the last
-  // parameter, which is a pointer to the complete memory area.
-  Address ArgStruct = Address::invalid();
-  if (IRFunctionArgs.hasInallocaArg())
-    ArgStruct = Address(Fn->getArg(IRFunctionArgs.getInallocaArgNo()),
-                        FI.getArgStruct(), FI.getArgStructAlignment());
-
   // Name the struct return parameter.
   if (IRFunctionArgs.hasSRetArg()) {
     auto AI = Fn->getArg(IRFunctionArgs.getSRetArgNo());
@@ -2966,8 +2915,8 @@ void CodeGenFunction::EmitFunctionProlog(const CGFunctionInfo &FI,
     AI->addAttr(llvm::Attribute::NoAlias);
   }
 
-  // Track if we received the parameter as a pointer (indirect, byval, or
-  // inalloca).  If already have a pointer, EmitParmDecl doesn't need to copy it
+  // Track if we received the parameter as a pointer (indirect or byval).
+  // If already have a pointer, EmitParmDecl doesn't need to copy it
   // into a local alloca for us.
   SmallVector<ParamValue, 16> ArgVals;
   ArgVals.reserve(Args.size());
@@ -2997,18 +2946,6 @@ void CodeGenFunction::EmitFunctionProlog(const CGFunctionInfo &FI,
     auto [FirstIRArg, NumIRArgs] = IRFunctionArgs.getIRArgs(ArgNo);
 
     switch (ArgI.getKind()) {
-    case ABIArgInfo::InAlloca: {
-      assert(NumIRArgs == 0);
-      auto FieldIndex = ArgI.getInAllocaFieldIndex();
-      Address V =
-          Builder.CreateStructGEP(ArgStruct, FieldIndex, Arg->getName());
-      if (ArgI.getInAllocaIndirect())
-        V = Address(Builder.CreateLoad(V), ConvertTypeForMem(Ty),
-                    getContext().getTypeAlignInChars(Ty));
-      ArgVals.push_back(ParamValue::forIndirect(V));
-      break;
-    }
-
     case ABIArgInfo::Indirect:
     case ABIArgInfo::IndirectAliased: {
       assert(NumIRArgs == 1);
@@ -3476,22 +3413,6 @@ void CodeGenFunction::EmitFunctionEpilog(
   const ABIArgInfo &RetAI = FI.getReturnInfo();
 
   switch (RetAI.getKind()) {
-  case ABIArgInfo::InAlloca:
-    // Aggregates get evaluated directly into the destination.  Sometimes we
-    // need to return the sret value in a register, though.
-    assert(hasAggregateEvaluationKind(RetTy));
-    if (RetAI.getInAllocaSRet()) {
-      llvm::Function::arg_iterator EI = CurFn->arg_end();
-      --EI;
-      llvm::Value *ArgStruct = &*EI;
-      llvm::Value *SRet = Builder.CreateStructGEP(
-          FI.getArgStruct(), ArgStruct, RetAI.getInAllocaFieldIndex());
-      llvm::Type *Ty =
-          cast<llvm::GetElementPtrInst>(SRet)->getResultElementType();
-      RV = Builder.CreateAlignedLoad(Ty, SRet, getPointerAlign(), "sret");
-    }
-    break;
-
   case ABIArgInfo::Indirect: {
     auto AI = CurFn->arg_begin();
     if (RetAI.isSRetAfterThis())
@@ -3625,29 +3546,6 @@ void CodeGenFunction::EmitFunctionEpilog(
     addInstToNewSourceAtom(Ret, Backup);
 }
 
-static bool isInAllocaArgument(CGCXXABI &ABI, QualType type) {
-  const CXXRecordDecl *RD = type->getAsCXXRecordDecl();
-  return RD && ABI.getRecordArgABI(RD) == CGCXXABI::RAA_DirectInMemory;
-}
-
-static AggValueSlot createPlaceholderSlot(CodeGenFunction &CGF, QualType Ty) {
-  // FIXME: Generate IR in one pass, rather than going back and fixing up these
-  // placeholders.
-  llvm::Type *IRTy = CGF.ConvertTypeForMem(Ty);
-  llvm::Type *IRPtrTy = llvm::PointerType::getUnqual(CGF.getLLVMContext());
-  llvm::Value *Placeholder = llvm::PoisonValue::get(IRPtrTy);
-
-  // FIXME: When we generate this IR in one pass, we shouldn't need
-  // this win32-specific alignment hack.
-  CharUnits Align = CharUnits::fromQuantity(4);
-  Placeholder = CGF.Builder.CreateAlignedLoad(IRPtrTy, Placeholder, Align);
-
-  return AggValueSlot::forAddr(
-      Address(Placeholder, IRTy, Align), Ty.getQualifiers(),
-      AggValueSlot::IsNotDestructed,
-      AggValueSlot::IsNotAliased, AggValueSlot::DoesNotOverlap);
-}
-
 void CodeGenFunction::EmitDelegateCallArg(CallArgList &args,
                                           const VarDecl *param,
                                           SourceLocation loc) {
@@ -3695,34 +3593,6 @@ static void deactivateArgCleanupsBeforeCall(CodeGenFunction &CGF,
   }
 }
 
-void CallArgList::allocateArgumentMemory(CodeGenFunction &CGF) {
-  assert(!StackBase);
-
-  // Save the stack.
-  StackBase = CGF.Builder.CreateStackSave("inalloca.save");
-}
-
-void CallArgList::freeArgumentMemory(CodeGenFunction &CGF) const {
-  if (StackBase) {
-    // Restore the stack after the call.
-    CGF.Builder.CreateStackRestore(StackBase);
-  }
-}
-
-// Check if the call is going to use the inalloca convention. This needs to
-// agree with CGFunctionInfo::usesInAlloca. The CGFunctionInfo is arranged
-// later, so we can't check it directly.
-static bool hasInAllocaArgs(CodeGenModule &CGM, CallingConv ExplicitCC,
-                            ArrayRef<QualType> ArgTypes) {
-  // TODO: Consider limiting inalloca use to only calling conventions supported
-  // by MSVC.
-  if (!CGM.getTarget().getCXXABI().isMicrosoft())
-    return false;
-  return llvm::any_of(ArgTypes, [&](QualType Ty) {
-    return isInAllocaArgument(CGM.getCXXABI(), Ty);
-  });
-}
-
 /// EmitCallArgs - Emit call arguments for a function.
 void CodeGenFunction::EmitCallArgs(
     CallArgList &Args, const FunctionProtoType *Prototype,
@@ -3733,18 +3603,10 @@ void CodeGenFunction::EmitCallArgs(
   assert((ParamsToSkip == 0 || Prototype) &&
          "Can't skip parameters if type info is not provided");
 
-  // This variable only captures *explicitly* written conventions, not those
-  // applied by default via command line flags or target defaults, such as
-  // thiscall, aapcs, stdcall via -mrtd, etc. Computing that correctly would
-  // require knowing if this is a C++ instance method or being able to see
-  // unprototyped FunctionTypes.
-  CallingConv ExplicitCC = CC_C;
-
   // First, if a prototype was provided, use those argument types.
   bool IsVariadic = false;
   if (Prototype) {
     IsVariadic = Prototype->isVariadic();
-    ExplicitCC = Prototype->getExtInfo().getCC();
     ArgTypes.assign(Prototype->param_type_begin() + ParamsToSkip,
                     Prototype->param_type_end());
 
@@ -3807,10 +3669,6 @@ void CodeGenFunction::EmitCallArgs(
     if (!LeftToRight)
       std::swap(Args.back(), *(&Args.back() - 1));
   };
-
-  // Insert a stack save if we're going to need any inalloca args.
-  if (hasInAllocaArgs(CGM, ExplicitCC, ArgTypes))
-    Args.allocateArgumentMemory(*this);
 
   // Evaluate each argument in the appropriate order.
   size_t CallArgsStart = Args.size();
@@ -3911,11 +3769,7 @@ void CodeGenFunction::EmitCallArg(CallArgList &args, const Expr *E,
   // we make it to the call.
   if (type->isRecordType() &&
       type->castAsRecordDecl()->isParamDestroyedInCallee()) {
-    // If we're using inalloca, use the argument memory.  Otherwise, use a
-    // temporary.
-    AggValueSlot Slot = args.isUsingInAlloca()
-                            ? createPlaceholderSlot(*this, type)
-                            : CreateAggTemp(type, "agg.tmp");
+    AggValueSlot Slot = CreateAggTemp(type, "agg.tmp");
 
     bool DestroyedInCallee = true, NeedsCleanup = true;
     if (const auto *RD = type->getAsCXXRecordDecl())
@@ -4096,12 +3950,6 @@ llvm::CallBase *CodeGenFunction::EmitCallOrInvoke(llvm::FunctionCallee Callee,
   return Inst;
 }
 
-void CodeGenFunction::deferPlaceholderReplacement(llvm::Instruction *Old,
-                                                  llvm::Value *New) {
-  DeferredReplacements.push_back(
-      std::make_pair(llvm::WeakTrackingVH(Old), New));
-}
-
 namespace {
 
 /// Specify given \p NewAlign as the alignment of return value attribute. If
@@ -4260,27 +4108,6 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
 
   // 1. Set up the arguments.
 
-  // If we're using inalloca, insert the allocation after the stack save.
-  // FIXME: Do this earlier rather than hacking it in here!
-  RawAddress ArgMemory = RawAddress::invalid();
-  if (llvm::StructType *ArgStruct = CallInfo.getArgStruct()) {
-    const llvm::DataLayout &DL = CGM.getDataLayout();
-    llvm::Instruction *IP = CallArgs.getStackBase();
-    llvm::AllocaInst *AI;
-    if (IP) {
-      IP = IP->getNextNode();
-      AI = new llvm::AllocaInst(ArgStruct, DL.getAllocaAddrSpace(), "argmem",
-                                IP->getIterator());
-    } else {
-      AI = CreateTempAlloca(ArgStruct, "argmem");
-    }
-    auto Align = CallInfo.getArgStructAlignment();
-    AI->setAlignment(Align.getAsAlign());
-    AI->setUsedWithInAlloca(true);
-    assert(AI->isUsedWithInAlloca() && !AI->isStaticAlloca());
-    ArgMemory = RawAddress(AI, ArgStruct, Align);
-  }
-
   ClangToLLVMArgMapping IRFunctionArgs(CGM.getContext(), CallInfo);
   SmallVector<llvm::Value *, 16> IRCallArgs(IRFunctionArgs.totalIRArgs());
 
@@ -4290,7 +4117,7 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
   // Original alloca for lifetime markers
   Address SRetAlloca = Address::invalid();
   bool NeedSRetLifetimeEnd = false;
-  if (RetAI.isIndirect() || RetAI.isInAlloca() || RetAI.isCoerceAndExpand()) {
+  if (RetAI.isIndirect() || RetAI.isCoerceAndExpand()) {
     // For virtual function pointer thunks and musttail calls, we must always
     // forward an incoming SRet pointer to the callee, because a local alloca
     // would be de-allocated before the call. These cases both guarantee that
@@ -4324,10 +4151,6 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
       }
       IRCallArgs[IRFunctionArgs.getSRetArgNo()] =
           getAsNaturalPointerTo(SRetPtr, RetTy);
-    } else if (RetAI.isInAlloca()) {
-      Address Addr =
-          Builder.CreateStructGEP(ArgMemory, RetAI.getInAllocaFieldIndex());
-      Builder.CreateStore(getAsNaturalPointerTo(SRetPtr, RetTy), Addr);
     }
   }
 
@@ -4356,53 +4179,6 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
         IsArgumentMaybeUndef(TargetDecl, CallInfo.getNumRequiredArgs(), ArgNo);
 
     switch (ArgInfo.getKind()) {
-    case ABIArgInfo::InAlloca: {
-      assert(NumIRArgs == 0);
-      if (I->isAggregate()) {
-        RawAddress Addr = I->hasLValue()
-                              ? I->getKnownLValue().getAddress()
-                              : I->getKnownRValue().getAggregateAddress();
-        llvm::Instruction *Placeholder =
-            cast<llvm::Instruction>(Addr.getPointer());
-
-        if (!ArgInfo.getInAllocaIndirect()) {
-          // Replace the placeholder with the appropriate argument slot GEP.
-          CGBuilderTy::InsertPoint IP = Builder.saveIP();
-          Builder.SetInsertPoint(Placeholder);
-          Addr = Builder.CreateStructGEP(ArgMemory,
-                                         ArgInfo.getInAllocaFieldIndex());
-          Builder.restoreIP(IP);
-        } else {
-          // For indirect things such as overaligned structs, replace the
-          // placeholder with a regular aggregate temporary alloca. Store the
-          // address of this alloca into the struct.
-          Addr =
-              CreateMemTempWithoutCast(info_it->type, "inalloca.indirect.tmp");
-          Address ArgSlot = Builder.CreateStructGEP(
-              ArgMemory, ArgInfo.getInAllocaFieldIndex());
-          Builder.CreateStore(Addr.getPointer(), ArgSlot);
-        }
-        deferPlaceholderReplacement(Placeholder, Addr.getPointer());
-      } else if (ArgInfo.getInAllocaIndirect()) {
-        // Make a temporary alloca and store the address of it into the argument
-        // struct.
-        RawAddress Addr = CreateMemTempWithoutCast(
-            I->Ty, getContext().getTypeAlignInChars(I->Ty),
-            "indirect-arg-temp");
-        I->copyInto(*this, Addr);
-        Address ArgSlot =
-            Builder.CreateStructGEP(ArgMemory, ArgInfo.getInAllocaFieldIndex());
-        Builder.CreateStore(Addr.getPointer(), ArgSlot);
-      } else {
-        // Store the RValue into the argument struct.
-        Address Addr =
-            Builder.CreateStructGEP(ArgMemory, ArgInfo.getInAllocaFieldIndex());
-        Addr = Addr.withElementType(ConvertTypeForMem(I->Ty));
-        I->copyInto(*this, Addr);
-      }
-      break;
-    }
-
     case ABIArgInfo::Indirect:
     case ABIArgInfo::IndirectAliased: {
       assert(NumIRArgs == 1);
@@ -4706,13 +4482,6 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
 
   const CGCallee &ConcreteCallee = Callee.prepareConcreteCallee(*this);
   llvm::Value *CalleePtr = ConcreteCallee.getFunctionPointer();
-
-  // If we're using inalloca, set up that argument.
-  if (ArgMemory.isValid()) {
-    llvm::Value *Arg = ArgMemory.getPointer();
-    assert(IRFunctionArgs.hasInallocaArg());
-    IRCallArgs[IRFunctionArgs.getInallocaArgNo()] = Arg;
-  }
 
   // 2. Prepare the function pointer.
 
@@ -5093,10 +4862,6 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
     return GetUndefRValue(RetTy);
   }
 
-  // The stack cleanup for inalloca arguments has to run out of the normal
-  // lexical order, so deactivate it and run it manually here.
-  CallArgs.freeArgumentMemory(*this);
-
   // Extract the return value.
   RValue Ret;
 
@@ -5131,7 +4896,6 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
         [[fallthrough]];
       }
 
-      case ABIArgInfo::InAlloca:
       case ABIArgInfo::Indirect: {
         RValue ret = convertTempToRValue(SRetPtr, RetTy, SourceLocation());
         if (NeedSRetLifetimeEnd)
