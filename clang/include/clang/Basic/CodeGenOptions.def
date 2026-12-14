@@ -336,12 +336,6 @@ CODEGENOPT(SaveRegParams, 1, 0, Benign)
 /// according to the field declaring type width.
 CODEGENOPT(AAPCSBitfieldWidth, 1, 1, Benign)
 
-
-// Whether to emit Swift Async function extended frame information: auto,
-// never, always.
-ENUM_CODEGENOPT(SwiftAsyncFramePointer, SwiftAsyncFramePointerKind, 2,
-                SwiftAsyncFramePointerKind::Always, Benign)
-
 /// Whether to skip RAX setup when passing variable arguments (x86 only).
 CODEGENOPT(SkipRaxSetup, 1, 0, Benign)
 

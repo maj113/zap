@@ -3249,8 +3249,6 @@ void MicrosoftCXXNameMangler::mangleCallingConvention(CallingConv CC,
   //                      ::= I # __fastcall
   //                      ::= J # __export __fastcall
   //                      ::= Q # __vectorcall
-  //                      ::= S # __attribute__((__swiftcall__)) // Clang-only
-  //                      ::= W # __attribute__((__swiftasynccall__))
   //                      ::= U # __attribute__((__preserve_most__))
   //                      ::= V # __attribute__((__preserve_none__)) //
   //                      Clang-only
@@ -3285,12 +3283,6 @@ void MicrosoftCXXNameMangler::mangleCallingConvention(CallingConv CC,
       return;
     case CC_X86VectorCall:
       Out << 'Q';
-      return;
-    case CC_Swift:
-      Out << 'S';
-      return;
-    case CC_SwiftAsync:
-      Out << 'W';
       return;
     case CC_PreserveMost:
       Out << 'U';

@@ -45,7 +45,6 @@
 #include "clang/Sema/SemaInternal.h"
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/SemaProxy.h"
-#include "clang/Sema/SemaSwift.h"
 #include "clang/Sema/Template.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/STLForwardCompat.h"
@@ -2547,10 +2546,6 @@ static bool mergeDeclAttribute(Sema &S, NamedDecl *D,
                                       &S.Context.Idents.get(AA->getSpelling()));
   else if (const auto *MA = dyn_cast<MinSizeAttr>(Attr))
     NewAttr = S.mergeMinSizeAttr(D, *MA);
-  else if (const auto *SNA = dyn_cast<SwiftNameAttr>(Attr))
-    NewAttr = S.Swift().mergeNameAttr(D, *SNA, SNA->getName());
-  else if (const auto *SAA = dyn_cast<SwiftAttrAttr>(Attr))
-    NewAttr = S.Swift().mergeAttrAttr(D, *SAA);
   else if (const auto *OA = dyn_cast<OptimizeNoneAttr>(Attr))
     NewAttr = S.mergeOptimizeNoneAttr(D, *OA);
   else if (const auto *InternalLinkageA = dyn_cast<InternalLinkageAttr>(Attr))

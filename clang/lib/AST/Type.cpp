@@ -2886,10 +2886,6 @@ StringRef FunctionType::getNameForCallConv(CallingConv CC) {
     return "intel_ocl_bicc";
   case CC_DeviceKernel:
     return "device_kernel";
-  case CC_Swift:
-    return "swiftcall";
-  case CC_SwiftAsync:
-    return "swiftasynccall";
   case CC_PreserveMost:
     return "preserve_most";
   case CC_PreserveAll:
@@ -3675,8 +3671,6 @@ bool AttributedType::isCallingConv() const {
   case attr::StdCall:
   case attr::ThisCall:
   case attr::RegCall:
-  case attr::SwiftCall:
-  case attr::SwiftAsyncCall:
   case attr::VectorCall:
   case attr::AArch64VectorPcs:
   case attr::AArch64SVEPcs:

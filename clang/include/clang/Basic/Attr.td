@@ -652,11 +652,6 @@ class InheritableParamAttr : InheritableAttr;
 /// redeclarations, even when it's written on a parameter.
 class InheritableParamOrStmtAttr : InheritableParamAttr;
 
-/// An attribute which changes the ABI rules for a specific parameter.
-class ParameterABIAttr : InheritableParamAttr {
-  let Subjects = SubjectList<[ParmVar]>;
-}
-
 /// An ignored attribute, which we parse but discard with no checking.
 class IgnoredAttr : Attr {
   let Ignored = 1;
@@ -1934,101 +1929,6 @@ def Regparm : TypeAttr {
   let ASTNode = 0;
 }
 
-// FIXME: The following Swift interop attributes currently only support
-// the GNU __attribute__ syntax and lack a CXX11/C23 [[]] spelling.
-//
-// A Clang vendor namespace spelling (e.g., [[clang::swift_name]]) or a
-// Swift vendor namespace spelling (e.g., [[swift::name]]) were both
-// considered, but it was decided not to commit to either prematurely.
-// Doing so deserves more attention -- among other things, one would
-// want to avoid name stuttering (e.g., [[swift::swift_name]]).
-//
-// See https://github.com/llvm/llvm-project/pull/183484
-
-def SwiftType : Attr {
-  // This attribute has no spellings as it is only ever created implicitly
-  // from API notes.
-  let Spellings = [];
-  let Args = [StringArgument<"TypeString">];
-  let SemaHandler = 0;
-}
-
-def SwiftNullability : Attr {
-  // This attribute has no spellings as it is only ever created implicitly
-  // from API notes.
-  let Spellings = [];
-  let Args = [EnumArgument<"Kind", "Kind", /*is_string=*/false,
-                           ["non_null", "nullable", "unspecified", "nullable_result"],
-                           ["NonNull", "Nullable", "Unspecified", "NullableResult"]>];
-  let SemaHandler = 0;
-}
-
-def SwiftAsyncName : InheritableAttr {
-  let Spellings = [GNU<"swift_async_name">];
-  let Args = [StringArgument<"Name">];
-  let Subjects = SubjectList<[Function], ErrorDiag>;
-}
-
-def SwiftAttr : DeclOrTypeAttr {
-  let Spellings = [GNU<"swift_attr">];
-  let Args = [StringArgument<"Attribute">];
-  let PragmaAttributeSupport = 1;
-}
-
-def SwiftBridge : InheritableAttr {
-  let Spellings = [GNU<"swift_bridge">];
-  let Args = [StringArgument<"SwiftType">];
-  let Subjects = SubjectList<[Tag, TypedefName], ErrorDiag>;
-}
-
-def SwiftBridgedTypedef : InheritableAttr {
-  let Spellings = [GNU<"swift_bridged_typedef">];
-  let Subjects = SubjectList<[TypedefName], ErrorDiag>;
-  let SimpleHandler = 1;
-}
-
-def SwiftError : InheritableAttr {
-  let Spellings = [GNU<"swift_error">];
-  let Args = [
-      EnumArgument<"Convention", "ConventionKind", /*is_string=*/false,
-                   ["none", "nonnull_error", "null_result", "zero_result", "nonzero_result"],
-                   ["None", "NonNullError", "NullResult", "ZeroResult", "NonZeroResult"]>
-  ];
-  let Subjects = SubjectList<[Function], ErrorDiag>;
-}
-
-def SwiftImportAsNonGeneric : InheritableAttr {
-  // This attribute has no spellings as it is only ever created implicitly
-  // from API notes.
-  let Spellings = [];
-  let SemaHandler = 0;
-}
-
-def SwiftImportPropertyAsAccessors : InheritableAttr {
-  // This attribute has no spellings as it is only ever created implicitly
-  // from API notes.
-  let Spellings = [];
-  let SemaHandler = 0;
-}
-
-def SwiftName : InheritableAttr {
-  let Spellings = [GNU<"swift_name">];
-  let Args = [StringArgument<"Name">];
-}
-
-def SwiftNewType : InheritableAttr {
-  let Spellings = [GNU<"swift_newtype">, GNU<"swift_wrapper">];
-  let Args = [EnumArgument<"NewtypeKind", "NewtypeKind", /*is_string=*/false,
-                           ["struct", "enum"], ["NK_Struct", "NK_Enum"]>];
-  let Subjects = SubjectList<[TypedefName], ErrorDiag>;
-  let HasCustomParsing = 1;
-}
-
-def SwiftPrivate : InheritableAttr {
-  let Spellings = [GNU<"swift_private">];
-  let SimpleHandler = 1;
-}
-
 def NoDeref : TypeAttr {
   let Spellings = [Clang<"noderef">];
 }
@@ -2123,45 +2023,6 @@ def StdCall : DeclOrTypeAttr {
   let Spellings = [GCC<"stdcall">, CustomKeyword<"__stdcall">,
                    CustomKeyword<"_stdcall">];
 //  let Subjects = [Function, ObjCMethod];
-}
-
-def SwiftCall : DeclOrTypeAttr {
-  let Spellings = [Clang<"swiftcall">];
-//  let Subjects = SubjectList<[Function]>;
-}
-
-def SwiftAsyncCall : DeclOrTypeAttr {
-  let Spellings = [Clang<"swiftasynccall">];
-}
-
-def SwiftContext : ParameterABIAttr {
-  let Spellings = [Clang<"swift_context">];
-}
-
-def SwiftAsyncContext : ParameterABIAttr {
-  let Spellings = [Clang<"swift_async_context">];
-}
-
-def SwiftIndirectResult : ParameterABIAttr {
-  let Spellings = [Clang<"swift_indirect_result">];
-}
-
-def SwiftAsync : InheritableAttr {
-  let Spellings = [Clang<"swift_async">];
-  let Subjects = SubjectList<[Function]>;
-  let Args = [EnumArgument<"Kind", "Kind", /*is_string=*/false,
-                ["none", "swift_private", "not_swift_private"],
-                ["None", "SwiftPrivate", "NotSwiftPrivate"]>,
-              ParamIdxArgument<"CompletionHandlerIndex", /*opt=*/1>];
-}
-
-def SwiftAsyncError : InheritableAttr {
-  let Spellings = [Clang<"swift_async_error">];
-  let Subjects = SubjectList<[Function]>;
-  let Args = [EnumArgument<"Convention", "ConventionKind", /*is_string=*/false,
-              ["none", "nonnull_error", "zero_argument", "nonzero_argument"],
-              ["None", "NonNullError", "ZeroArgument", "NonZeroArgument"]>,
-              UnsignedArgument<"HandlerParamIdx", /*opt=*/1>];
 }
 
 def Suppress : DeclOrStmtAttr {

@@ -25,7 +25,6 @@
 #include "clang/Sema/Lookup.h"
 #include "clang/Sema/ScopeInfo.h"
 #include "clang/Sema/SemaObjC.h"
-#include "clang/Sema/SemaSwift.h"
 #include "clang/Sema/Template.h"
 #include "llvm/Support/SaveAndRestore.h"
 #include <optional>
@@ -522,11 +521,6 @@ void Sema::InstantiateAttrs(const MultiLevelTemplateArgumentList &TemplateArgs,
       if (New->hasAttr<DLLExportAttr>() || New->hasAttr<DLLImportAttr>()) {
         continue;
       }
-    }
-
-    if (const auto *ABIAttr = dyn_cast<ParameterABIAttr>(TmplAttr)) {
-      Swift().AddParameterABIAttr(New, *ABIAttr, ABIAttr->getABI());
-      continue;
     }
 
     if (isa<OSConsumedAttr>(TmplAttr) || isa<CFConsumedAttr>(TmplAttr)) {

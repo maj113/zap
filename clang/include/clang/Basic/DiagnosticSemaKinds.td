@@ -3021,13 +3021,6 @@ def warn_concatenated_literal_array_init : Warning<
   "suspicious concatenation of string literals in an array initialization; "
   "did you mean to separate the elements with a comma?">,
   InGroup<StringConcatation>, DefaultIgnore;
-def err_swift_param_attr_not_swiftcall : Error<
-  "'%0' parameter can only be used with swiftcall or swiftasynccall calling "
-  "conventions">;
-def err_swift_indirect_result_not_first : Error<
-  "'swift_indirect_result' parameters must be first parameters of function">;
-def err_swift_abi_parameter_wrong_type : Error<
-  "'%0' parameter must have pointer type; type here is %1">;
 
 def err_attr_tlsmodel_arg : Error<"tls_model must be \"global-dynamic\", "
   "\"local-dynamic\", \"initial-exec\" or \"local-exec\"">;
@@ -4084,76 +4077,6 @@ def err_attribute_builtin_alias : Error<
 
 
 // objc_bridge attribute diagnostics.
-
-// Swift attributes.
-def warn_attr_swift_name_function
-  : Warning<"%0 attribute argument must be a string literal specifying a Swift function name">,
-    InGroup<SwiftNameAttribute>;
-def warn_attr_swift_name_invalid_identifier
-  : Warning<"%0 attribute has invalid identifier for the %select{base|context|parameter}1 name">,
-    InGroup<SwiftNameAttribute>;
-def warn_attr_swift_name_decl_kind
-  : Warning<"%0 attribute cannot be applied to this declaration">,
-    InGroup<SwiftNameAttribute>;
-def warn_attr_swift_name_subscript_invalid_parameter
-  : Warning<"%0 attribute for 'subscript' must %select{be a getter or setter|"
-        "have at least one parameter|"
-        "have a 'self:' parameter}1">,
-    InGroup<SwiftNameAttribute>;
-def warn_attr_swift_name_missing_parameters
-  : Warning<"%0 attribute is missing parameter label clause">,
-    InGroup<SwiftNameAttribute>;
-def warn_attr_swift_name_setter_parameters
-  : Warning<"%0 attribute for setter must have one parameter for new value">,
-    InGroup<SwiftNameAttribute>;
-def warn_attr_swift_name_multiple_selfs
-  : Warning<"%0 attribute cannot specify more than one 'self:' parameter">,
-    InGroup<SwiftNameAttribute>;
-def warn_attr_swift_name_getter_parameters
-  : Warning<"%0 attribute for getter must not have any parameters besides 'self:'">,
-    InGroup<SwiftNameAttribute>;
-def warn_attr_swift_name_subscript_setter_no_newValue
-  : Warning<"%0 attribute for 'subscript' setter must have a 'newValue:' parameter">,
-    InGroup<SwiftNameAttribute>;
-def warn_attr_swift_name_subscript_setter_multiple_newValues
-  : Warning<"%0 attribute for 'subscript' setter cannot have multiple 'newValue:' parameters">,
-    InGroup<SwiftNameAttribute>;
-def warn_attr_swift_name_subscript_getter_newValue
-  : Warning<"%0 attribute for 'subscript' getter cannot have a 'newValue:' parameter">,
-    InGroup<SwiftNameAttribute>;
-def warn_attr_swift_name_num_params
-  : Warning<"too %select{few|many}0 parameters in the signature specified by "
-            "the %1 attribute (expected %2; got %3)">,
-    InGroup<SwiftNameAttribute>;
-def warn_attr_swift_name_decl_missing_params
-  : Warning<"%0 attribute cannot be applied to a %select{function|method}1 "
-            "with no parameters">,
-    InGroup<SwiftNameAttribute>;
-
-def err_attr_swift_error_no_error_parameter : Error<
-  "%0 attribute can only be applied to a %select{function|method}1 with an "
-  "error parameter">;
-def err_attr_swift_error_return_type : Error<
-  "%0 attribute with '%1' convention can only be applied to a "
-  "%select{function|method}2 returning %select{an integral type|a pointer}3">;
-
-def err_swift_async_no_access : Error<
-  "first argument to 'swift_async' must be either 'none', 'swift_private', or "
-  "'not_swift_private'">;
-def err_swift_async_bad_block_type : Error<
-  "'swift_async' completion handler parameter must have block type returning"
-  " 'void', type here is %0">;
-
-def err_swift_async_error_without_swift_async : Error<
-  "%0 attribute must be applied to a %select{function|method}1 annotated "
-  "with non-'none' attribute 'swift_async'">;
-def err_swift_async_error_no_error_parameter : Error<
-  "%0 attribute with 'nonnull_error' convention can only be applied to a "
-  "%select{function|method}1 with a completion handler with an error "
-  "parameter">;
-def err_swift_async_error_non_integral : Error<
-  "%0 attribute with '%1' convention must have an integral-typed parameter "
-  "in completion handler at index %2, type here is %3">;
 
 // Function Parameter Semantic Analysis.
 def err_param_with_void_type : Error<"argument may not have 'void' type">;

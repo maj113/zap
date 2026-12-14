@@ -831,20 +831,6 @@ void TypePrinter::printFunctionProtoBefore(const FunctionProtoType *T,
   }
 }
 
-StringRef clang::getParameterABISpelling(ParameterABI ABI) {
-  switch (ABI) {
-  case ParameterABI::Ordinary:
-    llvm_unreachable("asking for spelling of ordinary parameter ABI");
-  case ParameterABI::SwiftContext:
-    return "swift_context";
-  case ParameterABI::SwiftAsyncContext:
-    return "swift_async_context";
-  case ParameterABI::SwiftIndirectResult:
-    return "swift_indirect_result";
-  }
-  llvm_unreachable("bad parameter ABI kind");
-}
-
 void TypePrinter::printFunctionProtoAfter(const FunctionProtoType *T,
                                           raw_ostream &OS) {
   // If needed for precedence reasons, wrap the inner part in grouping parens.
@@ -862,9 +848,6 @@ void TypePrinter::printFunctionProtoAfter(const FunctionProtoType *T,
       if (EPI.isConsumed()) OS << "__attribute__((ns_consumed)) ";
       if (EPI.isNoEscape())
         OS << "__attribute__((noescape)) ";
-      auto ABI = EPI.getABI();
-      if (ABI != ParameterABI::Ordinary)
-        OS << "__attribute__((" << getParameterABISpelling(ABI) << ")) ";
 
       print(T->getParamType(i), OS, StringRef());
     }
@@ -970,12 +953,6 @@ void TypePrinter::printFunctionAfter(const FunctionType::ExtInfo &Info,
       break;
     case CC_X86RegCall:
       OS << " __attribute__((regcall))";
-      break;
-    case CC_Swift:
-      OS << " __attribute__((swiftcall))";
-      break;
-    case CC_SwiftAsync:
-      OS << "__attribute__((swiftasynccall))";
       break;
     case CC_PreserveMost:
       OS << " __attribute__((preserve_most))";
@@ -1724,14 +1701,6 @@ void TypePrinter::printAttributedAfter(const AttributedType *T,
     return;
   }
 
-  if (T->getAttrKind() == attr::SwiftAttr) {
-    if (auto *swiftAttr = dyn_cast_or_null<SwiftAttrAttr>(T->getAttr())) {
-      OS << " __attribute__((swift_attr(\"" << swiftAttr->getAttribute()
-         << "\")))";
-    }
-    return;
-  }
-
   if (T->getAttrKind() == attr::PreserveAll ||
       T->getAttrKind() == attr::PreserveMost ||
       T->getAttrKind() == attr::PreserveNone) {
@@ -1774,7 +1743,6 @@ void TypePrinter::printAttributedAfter(const AttributedType *T,
   case attr::NonAllocating:
   case attr::Blocking:
   case attr::Allocating:
-  case attr::SwiftAttr:
   case attr::PreserveAll:
   case attr::PreserveMost:
   case attr::PreserveNone:
@@ -1788,8 +1756,6 @@ void TypePrinter::printAttributedAfter(const AttributedType *T,
   case attr::FastCall: OS << "fastcall"; break;
   case attr::StdCall: OS << "stdcall"; break;
   case attr::ThisCall: OS << "thiscall"; break;
-  case attr::SwiftCall: OS << "swiftcall"; break;
-  case attr::SwiftAsyncCall: OS << "swiftasynccall"; break;
   case attr::VectorCall: OS << "vectorcall"; break;
   case attr::Pascal: OS << "pascal"; break;
   case attr::MSABI: OS << "ms_abi"; break;

@@ -3920,15 +3920,12 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   if (Args.hasArg(options::OPT_relocatable_pch))
     CmdArgs.push_back("-relocatable-pch");
 
+  // Every accepted CoreFoundation runtime ABI uses the Objective-C layout, so
+  // the option is only validated.
   if (const Arg *A = Args.getLastArg(options::OPT_fcf_runtime_abi_EQ)) {
-    static const char *kCFABIs[] = {
-      "standalone", "objc", "swift", "swift-5.0", "swift-4.2", "swift-4.1",
-    };
-
-    if (!llvm::is_contained(kCFABIs, StringRef(A->getValue())))
-      D.Diag(diag::err_drv_invalid_cf_runtime_abi) << A->getValue();
-    else
-      A->render(Args, CmdArgs);
+    StringRef ABI = A->getValue();
+    if (ABI != "standalone" && ABI != "objc")
+      D.Diag(diag::err_drv_invalid_cf_runtime_abi) << ABI;
   }
 
   if (Arg *A = Args.getLastArg(options::OPT_ftabstop_EQ)) {
@@ -4197,8 +4194,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   RenderSSPOptions(D, TC, Args, CmdArgs, KernelOrKext);
   RenderSCPOptions(TC, Args, CmdArgs);
   RenderTrivialAutoVarInitOptions(D, TC, Args, CmdArgs);
-
-  Args.AddLastArg(CmdArgs, options::OPT_fswift_async_fp_EQ);
 
   Args.addOptInFlag(CmdArgs, options::OPT_mstackrealign,
                     options::OPT_mno_stackrealign);
