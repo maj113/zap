@@ -78,7 +78,6 @@ public:
 
   LLVM_ABI SMLoc getLoc() const;
   LLVM_ABI SMLoc getEndLoc() const;
-  LLVM_ABI SMRange getLocRange() const;
 
   /// Get the contents of a string token (without quotes).
   StringRef getStringContents() const {

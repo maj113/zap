@@ -25,8 +25,6 @@ class PseudoSourceValue;
 class raw_ostream;
 class TargetMachine;
 
-LLVM_ABI raw_ostream &operator<<(raw_ostream &OS, const PseudoSourceValue *PSV);
-
 /// Special value supplied for machine level alias analysis. It indicates that
 /// a memory access references the functions stack frame (e.g., a spill slot),
 /// below the stack frame (e.g., argument space), or constant pool.
@@ -44,8 +42,6 @@ public:
 private:
   unsigned Kind;
   unsigned AddressSpace;
-  LLVM_ABI friend raw_ostream &llvm::operator<<(raw_ostream &OS,
-                                                const PseudoSourceValue *PSV);
 
   friend class MachineMemOperand; // For printCustom().
   friend class MIRFormatter;      // For printCustom().
