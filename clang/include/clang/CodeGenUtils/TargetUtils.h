@@ -6,8 +6,7 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file holds the target-specific AST queries that both classic CodeGen
-// and CIR CodeGen need.
+// This file holds the target-specific AST queries that CodeGen needs.
 //
 //===----------------------------------------------------------------------===//
 

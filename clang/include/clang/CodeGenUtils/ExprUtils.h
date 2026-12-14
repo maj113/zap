@@ -6,9 +6,8 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file holds the AST queries about expressions that both classic CodeGen
-// and CIR CodeGen need while emitting scalar, aggregate and lvalue
-// expressions.
+// This file holds the AST queries about expressions that CodeGen needs while
+// emitting scalar, aggregate and lvalue expressions.
 //
 //===----------------------------------------------------------------------===//
 

@@ -7,8 +7,8 @@
 //===----------------------------------------------------------------------===//
 //
 // This file holds the Itanium C++ ABI type_info flag values, together with
-// the queries that both classic CodeGen and CIR CodeGen need while lowering
-// ABI constructs whose encoding the ABI specifies in terms of the AST.
+// the queries that CodeGen needs while lowering ABI constructs whose encoding
+// the ABI specifies in terms of the AST.
 //
 //===----------------------------------------------------------------------===//
 

@@ -6,9 +6,9 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file holds the AST queries that both classic CodeGen and CIR CodeGen
-// need while deciding how a declaration is emitted at module scope, such as
-// its linkage and whether it belongs in a COMDAT group.
+// This file holds the AST queries that CodeGen needs while deciding how a
+// declaration is emitted at module scope, such as its linkage and whether it
+// belongs in a COMDAT group.
 //
 //===----------------------------------------------------------------------===//
 
