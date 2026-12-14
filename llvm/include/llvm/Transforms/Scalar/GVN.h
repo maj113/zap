@@ -17,48 +17,17 @@
 
 #include "llvm/IR/PassManager.h"
 #include <memory>
-#include <optional>
 
 namespace llvm {
 
 class FunctionPass;
 class GVNPassImpl;
 
-/// A set of parameters to control various transforms performed by GVN pass.
-//  Each of the optional boolean parameters can be set to:
-///      true - enabling the transformation.
-///      false - disabling the transformation.
-///      None - relying on a global default.
-/// Intended use is to create a default object, modify parameters with
-/// additional setters and then pass it to GVN.
-struct GVNOptions {
-  std::optional<bool> AllowScalarPRE;
-  std::optional<bool> AllowLoadPRE;
-  std::optional<bool> AllowLoadInLoopPRE;
-  std::optional<bool> AllowLoadPRESplitBackedge;
-  std::optional<bool> AllowMemDep;
-  std::optional<bool> AllowMemorySSA;
-
-  GVNOptions() = default;
-
-  /// Enables or disables use of MemDepAnalysis.
-  GVNOptions &setMemDep(bool MemDep) {
-    AllowMemDep = MemDep;
-    return *this;
-  }
-
-  /// Enables or disables use of MemorySSA.
-  GVNOptions &setMemorySSA(bool MemSSA) {
-    AllowMemorySSA = MemSSA;
-    return *this;
-  }
-};
-
 class GVNPass : public OptionalPassInfoMixin<GVNPass> {
   std::unique_ptr<GVNPassImpl> Impl;
 
 public:
-  LLVM_ABI GVNPass(GVNOptions Options = {});
+  LLVM_ABI GVNPass();
   LLVM_ABI ~GVNPass();
 
   LLVM_ABI GVNPass(GVNPass &&) noexcept;
