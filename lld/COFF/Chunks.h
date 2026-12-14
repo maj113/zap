@@ -113,7 +113,7 @@ public:
 
   // Windows-specific.
   // Collect all locations that contain absolute addresses for base relocations.
-  void getBaserels(std::vector<Baserel> *res);
+  void getBaserels(llvm::SmallVectorImpl<Baserel> *res);
 
   // Returns a human-readable name of this chunk. Chunks are unnamed chunks of
   // bytes, so this is used only for logging or debugging.
@@ -180,7 +180,7 @@ public:
 
   // Windows-specific.
   // Collect all locations that contain absolute addresses for base relocations.
-  virtual void getBaserels(std::vector<Baserel> *res) {}
+  virtual void getBaserels(llvm::SmallVectorImpl<Baserel> *res) {}
 
   virtual MachineTypes getMachine() const { return IMAGE_FILE_MACHINE_UNKNOWN; }
 
@@ -265,7 +265,7 @@ public:
   StringRef getSectionName() const {
     return StringRef(sectionNameData, sectionNameSize);
   }
-  void getBaserels(std::vector<Baserel> *res);
+  void getBaserels(llvm::SmallVectorImpl<Baserel> *res);
   bool isCOMDAT() const;
   void applyRelocation(uint8_t *off, const coff_relocation &rel) const;
   void applyRelX64(uint8_t *off, uint16_t type, OutputSection *os, uint64_t s,
@@ -440,7 +440,7 @@ inline StringRef Chunk::getSectionName() const {
   return static_cast<const NonSectionChunk *>(this)->getSectionName();
 }
 
-inline void Chunk::getBaserels(std::vector<Baserel> *res) {
+inline void Chunk::getBaserels(llvm::SmallVectorImpl<Baserel> *res) {
   if (isa<SectionChunk>(this))
     static_cast<SectionChunk *>(this)->getBaserels(res);
   else
@@ -652,7 +652,7 @@ class LocalImportChunk : public NonSectionChunk {
 public:
   explicit LocalImportChunk(COFFLinkerContext &ctx, Defined *s);
   size_t getSize() const override;
-  void getBaserels(std::vector<Baserel> *res) override;
+  void getBaserels(llvm::SmallVectorImpl<Baserel> *res) override;
   void writeTo(uint8_t *buf) const override;
 
 private:
@@ -727,34 +727,34 @@ public:
 // of address ranges and their types.
 class ECCodeMapChunk : public NonSectionChunk {
 public:
-  ECCodeMapChunk(std::vector<ECCodeMapEntry> &map) : map(map) {}
+  ECCodeMapChunk(llvm::SmallVectorImpl<ECCodeMapEntry> &map) : map(map) {}
   size_t getSize() const override;
   void writeTo(uint8_t *buf) const override;
 
 private:
-  std::vector<ECCodeMapEntry> &map;
+  llvm::SmallVectorImpl<ECCodeMapEntry> &map;
 };
 
 class CHPECodeRangesChunk : public NonSectionChunk {
 public:
-  CHPECodeRangesChunk(std::vector<std::pair<Chunk *, Defined *>> &exportThunks)
+  CHPECodeRangesChunk(llvm::SmallVectorImpl<std::pair<Chunk *, Defined *>> &exportThunks)
       : exportThunks(exportThunks) {}
   size_t getSize() const override;
   void writeTo(uint8_t *buf) const override;
 
 private:
-  std::vector<std::pair<Chunk *, Defined *>> &exportThunks;
+  llvm::SmallVectorImpl<std::pair<Chunk *, Defined *>> &exportThunks;
 };
 
 class CHPERedirectionChunk : public NonSectionChunk {
 public:
-  CHPERedirectionChunk(std::vector<std::pair<Chunk *, Defined *>> &exportThunks)
+  CHPERedirectionChunk(llvm::SmallVectorImpl<std::pair<Chunk *, Defined *>> &exportThunks)
       : exportThunks(exportThunks) {}
   size_t getSize() const override;
   void writeTo(uint8_t *buf) const override;
 
 private:
-  std::vector<std::pair<Chunk *, Defined *>> &exportThunks;
+  llvm::SmallVectorImpl<std::pair<Chunk *, Defined *>> &exportThunks;
 };
 
 static const uint8_t ECExportThunkCode[] = {
