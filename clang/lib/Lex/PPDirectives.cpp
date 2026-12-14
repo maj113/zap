@@ -2678,11 +2678,12 @@ void Preprocessor::HandleDefineDirective(
   assert(!MI->isUsed());
   // If we need warning for not using the macro, add its location in the
   // warn-because-unused-macro set. If it gets used it will be removed from set.
+  // The cheap tests first: the predefines are hundreds of definitions.
   if (getSourceManager().isInMainFile(MI->getDefinitionLoc()) &&
-      !Diags->isIgnored(diag::pp_macro_not_used, MI->getDefinitionLoc()) &&
       !MacroExpansionInDirectivesOverride &&
       getSourceManager().getFileID(MI->getDefinitionLoc()) !=
-          getPredefinesFileID()) {
+          getPredefinesFileID() &&
+      !Diags->isIgnored(diag::pp_macro_not_used, MI->getDefinitionLoc())) {
     MI->setIsWarnIfUnused(true);
     WarnUnusedMacroLocs.insert(MI->getDefinitionLoc());
   }
