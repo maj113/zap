@@ -765,8 +765,16 @@ MachineFunction *MachineOutliner::createOutlinedFunction(
   MF.getProperties().setTracksLiveness();
   MF.getRegInfo().freezeReservedRegs();
 
-  // Compute live-in set for outlined fn
   const MachineRegisterInfo &MRI = MF.getRegInfo();
+  // A register the caller could rename may be reserved here: FP, when the
+  // caller omits the frame pointer.
+  for (MachineInstr &MI : MBB.instrs())
+    for (MachineOperand &MO : MI.operands())
+      if (MO.isReg() && MO.getReg().isPhysical() && MO.isRenamable() &&
+          MRI.isReserved(MO.getReg()))
+        MO.setIsRenamable(false);
+
+  // Compute live-in set for outlined fn
   const TargetRegisterInfo &TRI = *MRI.getTargetRegisterInfo();
   LivePhysRegs LiveIns(TRI);
   for (auto &Cand : OF.Candidates) {
