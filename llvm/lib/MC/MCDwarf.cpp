@@ -2159,15 +2159,20 @@ void MCDwarfFrameEmitter::emit(MCObjectStreamer &Streamer, bool IsEH) {
   // This isn't technically necessary according to the DWARF standard,
   // but the Android libunwindstack rejects eh_frame sections where
   // an FDE refers to a CIE other than the closest previous CIE.
-  std::vector<MCDwarfFrameInfo> FrameArrayX(FrameArray.begin(), FrameArray.end());
-  llvm::stable_sort(FrameArrayX, [IsEH](const MCDwarfFrameInfo &X,
-                                        const MCDwarfFrameInfo &Y) {
-    return CIEKey(X, IsEH) < CIEKey(Y, IsEH);
+  // Sort pointers: a frame owns its CFI instruction list, so copying the
+  // frames would copy every list.
+  SmallVector<const MCDwarfFrameInfo *, 0> Sorted;
+  Sorted.reserve(FrameArray.size());
+  for (const MCDwarfFrameInfo &Frame : FrameArray)
+    Sorted.push_back(&Frame);
+  llvm::stable_sort(Sorted, [IsEH](const MCDwarfFrameInfo *X,
+                                   const MCDwarfFrameInfo *Y) {
+    return CIEKey(*X, IsEH) < CIEKey(*Y, IsEH);
   });
   CIEKey LastKey;
   const MCSymbol *LastCIEStart = nullptr;
-  for (auto I = FrameArrayX.begin(), E = FrameArrayX.end(); I != E;) {
-    const MCDwarfFrameInfo &Frame = *I;
+  for (auto I = Sorted.begin(), E = Sorted.end(); I != E;) {
+    const MCDwarfFrameInfo &Frame = **I;
     ++I;
     if (CanOmitDwarf && Frame.CompactUnwindEncoding !=
           MOFI->getCompactUnwindDwarfEHFrameOnly() && IsEH)
