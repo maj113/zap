@@ -339,7 +339,12 @@ private:
   DenseMap<MCRegister, int> L2SEHRegs;        // LLVM to SEH regs mapping
   DenseMap<MCRegister, int> L2CVRegs;         // LLVM to CV regs mapping
 
-  mutable std::vector<std::vector<MCPhysReg>> RegAliasesCache;
+  // Every register's aliases, sorted, then the register itself, back to back:
+  // register R's list is AliasList[AliasStart[R], AliasStart[R + 1]). Built
+  // for all registers at the first query.
+  mutable SmallVector<uint32_t, 0> AliasStart;
+  mutable SmallVector<MCPhysReg, 0> AliasList;
+  void computeAliasCaches() const;
   ArrayRef<MCPhysReg> getCachedAliasesOf(MCRegister R) const;
 
   /// Iterator class that can traverse the differentially encoded values in
@@ -461,16 +466,14 @@ public:
     EHDwarf2LRegsSize = 0;
     Dwarf2LRegs = nullptr;
     Dwarf2LRegsSize = 0;
-
-    RegAliasesCache.resize(NumRegs);
   }
 
   /// Fills the lazily computed alias lists of every register, so that
   /// threads that share this object afterwards only read them (parallel
   /// machine code generation).
   void precomputeAliasCaches() const {
-    for (unsigned R = 1, E = RegAliasesCache.size(); R < E; ++R)
-      (void)getCachedAliasesOf(MCRegister(R));
+    if (AliasStart.empty())
+      computeAliasCaches();
   }
 
   /// Used to initialize LLVM register to Dwarf
