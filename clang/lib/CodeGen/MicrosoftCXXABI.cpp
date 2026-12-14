@@ -639,9 +639,16 @@ private:
     return GetVBaseOffsetFromVBPtr(CGF, Base, VBPOffset, VBTOffset, VBPtr);
   }
 
-  std::tuple<Address, llvm::Value *, const CXXRecordDecl *>
-  performBaseAdjustment(CodeGenFunction &CGF, Address Value,
-                        QualType SrcRecordTy);
+  /// A pointer to a polymorphic class adjusted to the subobject holding its
+  /// vfptr: the adjusted address, the offset applied, and that subobject's
+  /// class.
+  struct BaseAdjustment {
+    Address Value;
+    llvm::Value *Offset;
+    const CXXRecordDecl *PolymorphicBase;
+  };
+  BaseAdjustment performBaseAdjustment(CodeGenFunction &CGF, Address Value,
+                                       QualType SrcRecordTy);
 
   /// Performs a full virtual base adjustment.  Used to dereference
   /// pointers to members of virtual bases.
@@ -920,7 +927,7 @@ void MicrosoftCXXABI::emitBeginCatch(CodeGenFunction &CGF,
 /// We need to perform a generic polymorphic operation (like a typeid
 /// or a cast), which requires an object with a vfptr.  Adjust the
 /// address to point to an object with a vfptr.
-std::tuple<Address, llvm::Value *, const CXXRecordDecl *>
+MicrosoftCXXABI::BaseAdjustment
 MicrosoftCXXABI::performBaseAdjustment(CodeGenFunction &CGF, Address Value,
                                        QualType SrcRecordTy) {
   Value = Value.withElementType(CGF.Int8Ty);
@@ -931,8 +938,7 @@ MicrosoftCXXABI::performBaseAdjustment(CodeGenFunction &CGF, Address Value,
   // covers non-virtual base subobjects: a class with its own virtual
   // functions would be a candidate to be a primary base.
   if (Context.getASTRecordLayout(SrcDecl).hasExtendableVFPtr())
-    return std::make_tuple(Value, llvm::ConstantInt::get(CGF.Int32Ty, 0),
-                           SrcDecl);
+    return {Value, llvm::ConstantInt::get(CGF.Int32Ty, 0), SrcDecl};
 
   // Okay, one of the vbases must have a vfptr, or else this isn't
   // actually a polymorphic class.
@@ -952,8 +958,7 @@ MicrosoftCXXABI::performBaseAdjustment(CodeGenFunction &CGF, Address Value,
       Value.getElementType(), Value.emitRawPointer(CGF), Offset);
   CharUnits VBaseAlign =
     CGF.CGM.getVBaseAlignment(Value.getAlignment(), SrcDecl, PolymorphicBase);
-  return std::make_tuple(Address(Ptr, CGF.Int8Ty, VBaseAlign), Offset,
-                         PolymorphicBase);
+  return {Address(Ptr, CGF.Int8Ty, VBaseAlign), Offset, PolymorphicBase};
 }
 
 bool MicrosoftCXXABI::shouldTypeidBeNullChecked(QualType SrcRecordTy) {
@@ -982,8 +987,7 @@ llvm::Value *MicrosoftCXXABI::EmitTypeid(CodeGenFunction &CGF,
                                          QualType SrcRecordTy,
                                          Address ThisPtr,
                                          llvm::Type *StdTypeInfoPtrTy) {
-  std::tie(ThisPtr, std::ignore, std::ignore) =
-      performBaseAdjustment(CGF, ThisPtr, SrcRecordTy);
+  ThisPtr = performBaseAdjustment(CGF, ThisPtr, SrcRecordTy).Value;
   llvm::CallBase *Typeid = emitRTtypeidCall(CGF, ThisPtr.emitRawPointer(CGF));
   return CGF.Builder.CreateBitCast(Typeid, StdTypeInfoPtrTy);
 }
@@ -1003,11 +1007,10 @@ llvm::Value *MicrosoftCXXABI::emitDynamicCastCall(
   llvm::Value *DestRTTI =
       CGF.CGM.GetAddrOfRTTIDescriptor(DestRecordTy.getUnqualifiedType());
 
-  llvm::Value *Offset;
-  std::tie(This, Offset, std::ignore) =
-      performBaseAdjustment(CGF, This, SrcRecordTy);
+  BaseAdjustment Adjusted = performBaseAdjustment(CGF, This, SrcRecordTy);
+  This = Adjusted.Value;
   llvm::Value *ThisPtr = This.emitRawPointer(CGF);
-  Offset = CGF.Builder.CreateTrunc(Offset, CGF.Int32Ty);
+  llvm::Value *Offset = CGF.Builder.CreateTrunc(Adjusted.Offset, CGF.Int32Ty);
 
   // PVOID __RTDynamicCast(
   //   PVOID inptr,
@@ -1029,8 +1032,7 @@ llvm::Value *MicrosoftCXXABI::emitDynamicCastCall(
 llvm::Value *MicrosoftCXXABI::emitDynamicCastToVoid(CodeGenFunction &CGF,
                                                     Address Value,
                                                     QualType SrcRecordTy) {
-  std::tie(Value, std::ignore, std::ignore) =
-      performBaseAdjustment(CGF, Value, SrcRecordTy);
+  Value = performBaseAdjustment(CGF, Value, SrcRecordTy).Value;
 
   // PVOID __RTCastToVoid(
   //   PVOID inptr)
@@ -4489,8 +4491,9 @@ std::pair<llvm::Value *, const CXXRecordDecl *>
 MicrosoftCXXABI::LoadVTablePtr(CodeGenFunction &CGF, Address This,
                                const CXXRecordDecl *RD) {
   CanQualType T = CGF.getContext().getCanonicalTagType(RD);
-  std::tie(This, std::ignore, RD) = performBaseAdjustment(CGF, This, T);
-  return {CGF.GetVTablePtr(This, CGM.Int8PtrTy, RD), RD};
+  BaseAdjustment Adjusted = performBaseAdjustment(CGF, This, T);
+  RD = Adjusted.PolymorphicBase;
+  return {CGF.GetVTablePtr(Adjusted.Value, CGM.Int8PtrTy, RD), RD};
 }
 
 bool MicrosoftCXXABI::isPermittedToBeHomogeneousAggregate(
