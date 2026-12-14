@@ -563,7 +563,6 @@ public:
     case CC_PreserveNone:
     case CC_X86_64SysV:
     case CC_X86RegCall:
-    case CC_DeviceKernel:
       return CCCR_OK;
     default:
       return CCCR_Warning;

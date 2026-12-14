@@ -939,9 +939,6 @@ void TypePrinter::printFunctionAfter(const FunctionType::ExtInfo &Info,
     case CC_AArch64SVEPCS:
       OS << " __attribute__((aarch64_sve_pcs))";
       break;
-    case CC_DeviceKernel:
-      OS << " __attribute__((device_kernel))";
-      break;
     case CC_IntelOclBicc:
       OS << " __attribute__((intel_ocl_bicc))";
       break;

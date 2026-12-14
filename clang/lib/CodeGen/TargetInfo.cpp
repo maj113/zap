@@ -64,14 +64,6 @@ TargetCodeGenInfo::getDependentLibraryOption(llvm::StringRef Lib,
   Opt += Lib;
 }
 
-unsigned TargetCodeGenInfo::getDeviceKernelCallingConv() const {
-  // Device kernels are called via an explicit runtime API with arguments, not
-  // as normal sub-functions.  This uses a modified version of the C calling
-  // convention which simplifies the treatment of non-scalar types.  (The rule
-  // adjustment hapens in CodeGenTypes::arrangeLLVMFunctionInfo.)
-  return llvm::CallingConv::C;
-}
-
 llvm::Constant *TargetCodeGenInfo::getNullPointer(const CodeGen::CodeGenModule &CGM,
     llvm::PointerType *T, QualType QT) const {
   return llvm::ConstantPointerNull::get(T);
