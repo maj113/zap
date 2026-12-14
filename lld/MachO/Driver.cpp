@@ -263,7 +263,6 @@ struct DeferredFile {
 };
 using DeferredFiles = std::vector<DeferredFile>;
 
-#if LLVM_ENABLE_THREADS
 class SerialBackgroundWorkQueue {
   std::deque<std::function<void()>> queue;
   std::thread *running = nullptr;
@@ -357,7 +356,6 @@ static void multiThreadedPageIn(const DeferredFiles &deferred) {
     multiThreadedPageInBackground(files);
   });
 }
-#endif
 
 static InputFile *processFile(std::optional<MemoryBufferRef> buffer,
                               DeferredFiles *archiveContents, StringRef path,
@@ -1352,7 +1350,6 @@ static void createFiles(const InputArgList &args) {
     }
   }
 
-#if LLVM_ENABLE_THREADS
   if (config->readWorkers) {
     multiThreadedPageIn(deferredFiles);
 
@@ -1377,7 +1374,6 @@ static void createFiles(const InputArgList &args) {
 
     getPageInQueue().stopAllWork = true;
   }
-#endif
 }
 
 static void gatherInputSections() {
@@ -1760,7 +1756,6 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
   }
 
   if (auto *arg = args.getLastArg(OPT_read_workers)) {
-#if LLVM_ENABLE_THREADS
     StringRef v(arg->getValue());
     unsigned workers = 0;
     if (!llvm::to_integer(v, workers, 0))
@@ -1768,10 +1763,6 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
             ": expected a non-negative integer, but got '" + arg->getValue() +
             "'");
     config->readWorkers = workers;
-#else
-    warn(arg->getSpelling() +
-         ": option unavailable because lld was not built with thread support");
-#endif
   }
   if (auto *arg = args.getLastArg(OPT_threads)) {
     StringRef v(arg->getValue());
