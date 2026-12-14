@@ -60,14 +60,6 @@ LLVM_ABI DISubprogram *getDISubprogram(const MDNode *Scope);
 /// dbg.value.
 LLVM_ABI DebugLoc getDebugValueLoc(DbgVariableRecord *DVR);
 
-/// Strip debug info in the module if it exists.
-///
-/// To do this, we remove all calls to the debugger intrinsics and any named
-/// metadata for debugging. We also remove debug locations for instructions.
-/// Return true if module is modified.
-LLVM_ABI bool StripDebugInfo(Module &M);
-LLVM_ABI bool stripDebugInfo(Function &F);
-
 /// Update the debug locations contained within the MD_loop metadata attached
 /// to the instruction \p I, if one exists. \p Updater is applied to Metadata
 /// operand in the MD_loop metadata: the returned value is included in the

@@ -591,8 +591,6 @@ class BitcodeReader : public BitcodeReaderBase, public GVMaterializer {
   bool SeenDebugIntrinsic = false;
   bool SeenDebugRecord = false;
 
-  bool StripDebugInfo = false;
-
   std::vector<std::string> BundleTags;
   SmallVector<SyncScope::ID, 8> SSIDs;
 
@@ -619,8 +617,6 @@ public:
 
   /// Materialize any deferred Metadata block.
   Error materializeMetadata() override;
-
-  void setStripDebugInfo() override;
 
 private:
   std::vector<StructType *> IdentifiedStructTypes;
@@ -3165,8 +3161,6 @@ Error BitcodeReader::materializeMetadata() {
   DeferredMetadataInfo.clear();
   return Error::success();
 }
-
-void BitcodeReader::setStripDebugInfo() { StripDebugInfo = true; }
 
 /// When we see the block for a function body, remember where it is and then
 /// skip it.  This lets us lazily deserialize the functions.
@@ -5883,9 +5877,6 @@ Error BitcodeReader::materialize(GlobalValue *GV) {
   if (SeenDebugIntrinsic && SeenDebugRecord)
     return error("Mixed debug intrinsics and debug records in bitcode module!");
 
-  if (StripDebugInfo)
-    stripDebugInfo(*F);
-
   // Calls to a remangled intrinsic (see globalCleanup).
   if (!RemangledIntrinsics.empty())
     for (auto &I : instructions(F))
@@ -6187,16 +6178,6 @@ llvm::getLazyBitcodeModule(MemoryBufferRef Buffer, LLVMContext &Context,
 
   return BM->getLazyModule(Context, ShouldLazyLoadMetadata, IsImporting,
                            Callbacks);
-}
-
-Expected<std::unique_ptr<Module>> llvm::getOwningLazyBitcodeModule(
-    std::unique_ptr<MemoryBuffer> &&Buffer, LLVMContext &Context,
-    bool ShouldLazyLoadMetadata, bool IsImporting, ParserCallbacks Callbacks) {
-  auto MOrErr = getLazyBitcodeModule(*Buffer, Context, ShouldLazyLoadMetadata,
-                                     IsImporting, Callbacks);
-  if (MOrErr)
-    (*MOrErr)->setOwnedMemoryBuffer(std::move(Buffer));
-  return MOrErr;
 }
 
 Expected<std::unique_ptr<Module>>
