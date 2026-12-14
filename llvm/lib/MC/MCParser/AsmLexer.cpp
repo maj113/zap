@@ -33,8 +33,6 @@ SMLoc AsmToken::getEndLoc() const {
   return SMLoc::getFromPointer(Str.data() + Str.size());
 }
 
-SMRange AsmToken::getLocRange() const { return SMRange(getLoc(), getEndLoc()); }
-
 void AsmToken::dump(raw_ostream &OS) const {
   switch (Kind) {
   case AsmToken::Error:

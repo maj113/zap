@@ -954,11 +954,6 @@ void ScheduleDAGInstrs::buildSchedGraph(AAResults *AA,
   Topo.MarkDirty();
 }
 
-raw_ostream &llvm::operator<<(raw_ostream &OS, const PseudoSourceValue* PSV) {
-  PSV->printCustom(OS);
-  return OS;
-}
-
 static void toggleKills(const MachineRegisterInfo &MRI, LiveRegUnits &LiveRegs,
                         MachineInstr &MI, bool addToLiveRegs) {
   for (MachineOperand &MO : MI.operands()) {
