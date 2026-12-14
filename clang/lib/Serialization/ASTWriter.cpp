@@ -1169,11 +1169,15 @@ void ASTWriter::WriteInputFiles(SourceManager &SourceMgr) {
   IFAbbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob)); // Name as req. + name
   unsigned IFAbbrevCode = Stream.EmitAbbrev(std::move(IFAbbrev));
 
-  // Create input file hash abbreviation.
+  // Create input file hash abbreviation: the content hash, then the file's
+  // modification time and identity and its directory's identity, which let
+  // the reader find the file without asking the file system.
   auto IFHAbbrev = std::make_shared<BitCodeAbbrev>();
   IFHAbbrev->Add(BitCodeAbbrevOp(INPUT_FILE_HASH));
   IFHAbbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 32));
   IFHAbbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 32));
+  for (unsigned I = 0; I != 5; ++I)
+    IFHAbbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 32));
   unsigned IFHAbbrevCode = Stream.EmitAbbrev(std::move(IFHAbbrev));
 
   uint64_t InputFilesOffsetBase = Stream.GetCurrentBitNo();
@@ -1243,6 +1247,8 @@ void ASTWriter::WriteInputFiles(SourceManager &SourceMgr) {
                                                   std::move(SystemFiles));
 
   unsigned UserFilesNum = 0;
+  // The identity of each input file's directory, as the reader names it.
+  llvm::DenseMap<const DirectoryEntry *, llvm::sys::fs::UniqueID> DirIDs;
   // Write out all of the input files.
   std::vector<uint64_t> InputFileOffsets;
   for (const auto &Entry : SortedFiles) {
@@ -1279,10 +1285,27 @@ void ASTWriter::WriteInputFiles(SourceManager &SourceMgr) {
       Stream.EmitRecordWithBlob(IFAbbrevCode, Record, Name);
     }
 
-    // Emit content hash for this file.
+    // Emit content hash and identity for this file.
     {
-      RecordData::value_type Record[] = {INPUT_FILE_HASH, Entry.ContentHash[0],
-                                         Entry.ContentHash[1]};
+      auto [Dir, NewDir] =
+          DirIDs.try_emplace(&Entry.File.getDir().getDirEntry());
+      if (NewDir) {
+        llvm::sys::fs::file_status DirStatus;
+        StringRef DirName = llvm::sys::path::parent_path(Entry.File.getName());
+        if (!DirName.empty() && !llvm::sys::fs::status(DirName, DirStatus) &&
+            llvm::sys::fs::is_directory(DirStatus))
+          Dir->second = DirStatus.getUniqueID();
+      }
+      const llvm::sys::fs::UniqueID &FileID = Entry.File.getUniqueID();
+      RecordData::value_type Record[] = {
+          INPUT_FILE_HASH,
+          Entry.ContentHash[0],
+          Entry.ContentHash[1],
+          (uint64_t)Entry.File.getModificationTime(),
+          FileID.getDevice(),
+          FileID.getFile(),
+          Dir->second.getDevice(),
+          Dir->second.getFile()};
       Stream.EmitRecordWithAbbrev(IFHAbbrevCode, Record);
     }
   }

@@ -1817,7 +1817,6 @@ HeaderFileInfoTrait::getFile(const internal_key_type &Key) {
 
   auto Resolved =
       ASTReader::ResolveImportedPath(Reader.getPathBuf(), Key.Filename, M);
-  FileMgr.listDirectory(llvm::sys::path::parent_path(*Resolved));
   return FileMgr.getOptionalFileRef(*Resolved);
 }
 
@@ -2189,6 +2188,9 @@ InputFileInfo ASTReader::getInputFileInfo(ModuleFile &F, unsigned ID) {
   }
   R.ContentHash = (static_cast<uint64_t>(Record[1]) << 32) |
                   static_cast<uint64_t>(Record[0]);
+  R.ModTime = static_cast<time_t>(Record[2]);
+  R.UniqueID = llvm::sys::fs::UniqueID(Record[3], Record[4]);
+  R.DirUniqueID = llvm::sys::fs::UniqueID(Record[5], Record[6]);
 
   // Note that we've loaded this input file info.
   F.InputFileInfosLoaded[ID - 1] = R;
@@ -2225,9 +2227,17 @@ InputFile ASTReader::getInputFile(ModuleFile &F, unsigned ID, bool Complain) {
       ResolveImportedPath(PathBuf, FI.UnresolvedImportedFilenameAsRequested, F);
   uint64_t StoredContentHash = FI.ContentHash;
 
-  // A PCH's headers share few directories: one listing per directory answers
-  // for all of its files instead of a file system call per file.
-  FileMgr.listDirectory(llvm::sys::path::parent_path(*Filename));
+  // The PCH recorded what a stat would answer for the file and its
+  // directory, so finding them needs no file system call. The build tool
+  // rebuilds the PCH whenever an input changes, so the inputs are not checked
+  // against the file system (see InputFilesValidation::Disabled).
+  if (!Overridden && !Transient && FI.UniqueID != llvm::sys::fs::UniqueID()) {
+    StringRef Dir = llvm::sys::path::parent_path(*Filename);
+    if (!Dir.empty() && FI.DirUniqueID != llvm::sys::fs::UniqueID())
+      FileMgr.noteKnownStatus(Dir, /*IsDirectory=*/true, FI.DirUniqueID, 0, 0);
+    FileMgr.noteKnownStatus(*Filename, /*IsDirectory=*/false, FI.UniqueID,
+                            uint64_t(StoredSize), FI.ModTime);
+  }
   auto File = FileMgr.getOptionalFileRef(*Filename, /*OpenFile=*/false);
 
   // For an overridden file, create a virtual file with the stored

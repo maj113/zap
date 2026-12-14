@@ -127,6 +127,10 @@ class FileManager : public RefCountedBase<FileManager> {
                                SmallVectorImpl<char> *RealName = nullptr,
                                bool IsText = true, bool UseListing = false);
 
+  /// The statuses noteKnownStatus recorded, by exact path.
+  llvm::StringMap<const llvm::sys::fs::file_status *, llvm::Arena &>
+      KnownStatuses{Storage};
+
 #ifdef _WIN32
   /// The entries of a directory with their status, read in one pass
   /// (sys::fs::readDirectoryEntries) once two lookups in it have missed;
@@ -190,10 +194,13 @@ public:
   explicit FileManager(const FileSystemOptions &FileSystemOpts);
   ~FileManager();
 
-  /// Reads the entries of directory \p Dir now, if it hasn't been, so later
-  /// lookups of files in it need no file system call (Windows only; a no-op
-  /// elsewhere).
-  void listDirectory(StringRef Dir);
+  /// Records the status a precompiled header stored for its input \p Path (a
+  /// file, or with \p IsDirectory a directory): a later stat-only lookup of
+  /// exactly that path takes it without a file system call. It never makes a
+  /// path absent, and opening the file still asks the file system.
+  void noteKnownStatus(StringRef Path, bool IsDirectory,
+                       llvm::sys::fs::UniqueID UID, uint64_t Size,
+                       time_t ModTime);
 
   /// Lookup, cache, and verify the specified directory (real or virtual), or
   /// get nothing, without doing anything else, if it does not exist.
