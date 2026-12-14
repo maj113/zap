@@ -24,7 +24,6 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -32,62 +31,16 @@ namespace llvm {
 
 /// A format-neutral container for source line information.
 struct DILineInfo {
-  static constexpr const char *const ApproxString = "(approximate)";
-  // DILineInfo contains "<invalid>" for function/filename it cannot fetch.
+  // DILineInfo contains "<invalid>" for a filename it cannot fetch.
   static constexpr const char *const BadString = "<invalid>";
-  // Use "??" instead of "<invalid>" to make our output closer to addr2line.
-  static constexpr const char *const Addr2LineBadString = "??";
-  std::string FileName;
-  std::string FunctionName;
-  std::string StartFileName;
-  // Full source corresponding to `FileName`
-  std::optional<StringRef> Source;
-  // Source code for this particular line
-  // (in case if `Source` is not available)
-  std::optional<StringRef> LineSource;
+  std::string FileName = BadString;
   uint32_t Line = 0;
   uint32_t Column = 0;
-  uint32_t StartLine = 0;
-  std::optional<uint64_t> StartAddress;
 
   // DWARF-specific.
   uint32_t Discriminator = 0;
 
   bool IsApproximateLine = false;
-  DILineInfo()
-      : FileName(BadString), FunctionName(BadString), StartFileName(BadString) {
-  }
-
-  bool operator==(const DILineInfo &RHS) const {
-    return Line == RHS.Line && Column == RHS.Column &&
-           FileName == RHS.FileName && FunctionName == RHS.FunctionName &&
-           StartFileName == RHS.StartFileName && StartLine == RHS.StartLine &&
-           Discriminator == RHS.Discriminator;
-  }
-
-  bool operator!=(const DILineInfo &RHS) const { return !(*this == RHS); }
-
-  bool operator<(const DILineInfo &RHS) const {
-    return std::tie(FileName, FunctionName, StartFileName, Line, Column,
-                    StartLine, Discriminator) <
-           std::tie(RHS.FileName, RHS.FunctionName, RHS.StartFileName, RHS.Line,
-                    RHS.Column, RHS.StartLine, RHS.Discriminator);
-  }
-
-  explicit operator bool() const { return *this != DILineInfo(); }
-
-  void dump(raw_ostream &OS) {
-    OS << "Line info: ";
-    if (FileName != BadString)
-      OS << "file '" << FileName << "', ";
-    if (FunctionName != BadString)
-      OS << "function '" << FunctionName << "', ";
-    OS << "line " << Line << ", ";
-    OS << "column " << Column << ", ";
-    if (StartFileName != BadString)
-      OS << "start file '" << StartFileName << "', ";
-    OS << "start line " << StartLine << '\n';
-  }
 };
 
 /// A DINameKind is passed to name search methods to specify a

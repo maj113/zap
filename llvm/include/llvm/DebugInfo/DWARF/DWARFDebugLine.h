@@ -134,8 +134,9 @@ public:
     LLVM_ABI void reset(bool DefaultIsStmt);
 
     static bool orderByAddress(const Row &LHS, const Row &RHS) {
-      return std::tie(LHS.Address.SectionIndex, LHS.Address.Address) <
-             std::tie(RHS.Address.SectionIndex, RHS.Address.Address);
+      if (LHS.Address.SectionIndex != RHS.Address.SectionIndex)
+        return LHS.Address.SectionIndex < RHS.Address.SectionIndex;
+      return LHS.Address.Address < RHS.Address.Address;
     }
 
     /// The program-counter value corresponding to a machine instruction
@@ -209,8 +210,9 @@ public:
     LLVM_ABI void reset();
 
     static bool orderByHighPC(const Sequence &LHS, const Sequence &RHS) {
-      return std::tie(LHS.SectionIndex, LHS.HighPC) <
-             std::tie(RHS.SectionIndex, RHS.HighPC);
+      if (LHS.SectionIndex != RHS.SectionIndex)
+        return LHS.SectionIndex < RHS.SectionIndex;
+      return LHS.HighPC < RHS.HighPC;
     }
 
     bool isValid() const {
@@ -295,10 +297,6 @@ public:
   private:
     uint32_t findRowInSeq(const DWARFDebugLine::Sequence &Seq,
                           object::SectionedAddress Address) const;
-    std::optional<StringRef>
-    getSourceByIndex(uint64_t FileIndex,
-                     DILineInfoSpecifier::FileLineInfoKind Kind) const;
-
     uint32_t lookupAddressImpl(object::SectionedAddress Address,
                                bool *IsApproximateLine = nullptr) const;
 

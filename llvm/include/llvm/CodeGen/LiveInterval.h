@@ -193,7 +193,11 @@ namespace llvm {
       }
 
       bool operator<(const Segment &Other) const {
-        return std::tie(start, end) < std::tie(Other.start, Other.end);
+        if (start < Other.start)
+          return true;
+        if (Other.start < start)
+          return false;
+        return end < Other.end;
       }
       bool operator==(const Segment &Other) const {
         return start == Other.start && end == Other.end;
@@ -901,7 +905,11 @@ namespace llvm {
     bool operator<(const LiveInterval& other) const {
       const SlotIndex &thisIndex = beginIndex();
       const SlotIndex &otherIndex = other.beginIndex();
-      return std::tie(thisIndex, Reg) < std::tie(otherIndex, other.Reg);
+      if (thisIndex < otherIndex)
+        return true;
+      if (otherIndex < thisIndex)
+        return false;
+      return Reg < other.Reg;
     }
 
     LLVM_ABI void print(raw_ostream &OS) const;
