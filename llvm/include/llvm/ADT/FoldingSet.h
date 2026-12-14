@@ -641,26 +641,6 @@ public:
 };
 
 //===----------------------------------------------------------------------===//
-/// This template class is used to "wrap" arbitrary types in an enclosing object
-/// so that they can be inserted into FoldingSets.
-template <typename T> class FoldingSetNodeWrapper : public FoldingSetNode {
-  T data;
-
-public:
-  template <typename... Ts>
-  explicit FoldingSetNodeWrapper(Ts &&...Args)
-      : data(static_cast<Ts &&>(Args)...) {}
-
-  void Profile(FoldingSetNodeID &ID) { FoldingSetTrait<T>::Profile(data, ID); }
-
-  T &getValue() { return data; }
-  const T &getValue() const { return data; }
-
-  operator T &() { return data; }
-  operator const T &() const { return data; }
-};
-
-//===----------------------------------------------------------------------===//
 /// The default UniquingSet Info: \p T supplies its own key.
 template <typename T> struct UniquingSetInfo {
   using KeyTy = remove_cvref_t<decltype(declval<const T &>().getKey())>;

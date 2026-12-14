@@ -200,8 +200,8 @@ Support keeps the platform layer (`Path`, `Process`, `Program`, `Memory`, `Signa
 `FormatVariadic`, `NativeFormatting`, `Twine`, `StringRef`, `StringExtras`, `ConvertUTF`,
 `Unicode*`, `Regex` and the regex engine, `GlobPattern`, `SpecialCaseList`, `SourceMgr`,
 `WithColor`, `ScopedPrinter`, `LineIterator`), files and buffers (`MemoryBuffer`,
-`FileOutputBuffer`, `ToolOutputFile`, `VirtualOutput*`, `TarWriter` for `--reproduce`,
-`FileUtilities`), hashing and checksums (`xxhash`, `BLAKE3` for lld build IDs and CodeView type
+`FileOutputBuffer`, `ToolOutputFile`, `VirtualOutput*`, `TarWriter` for `--reproduce`), hashing
+and checksums (`xxhash`, `BLAKE3` for lld build IDs and CodeView type
 hashes, `SHA1`, `SHA256`, `MD5`, `CRC`, `DJB`, `SipHash`), binary readers and writers
 (`DataExtractor`, `BinaryStream*`, `LEB128`), parallelism (`Parallel`, `ThreadPool`,
 `RWMutex`), crash and error handling (`Error`, `ErrorHandling`,
