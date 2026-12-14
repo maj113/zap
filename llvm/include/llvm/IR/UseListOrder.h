@@ -14,8 +14,8 @@
 #ifndef LLVM_IR_USELISTORDER_H
 #define LLVM_IR_USELISTORDER_H
 
+#include "llvm/ADT/SmallVector.h"
 #include <cstddef>
-#include <vector>
 
 namespace llvm {
 
@@ -26,7 +26,7 @@ class Value;
 struct UseListOrder {
   const Value *V = nullptr;
   const Function *F = nullptr;
-  std::vector<unsigned> Shuffle;
+  SmallVector<unsigned, 0> Shuffle;
 
   UseListOrder(const Value *V, const Function *F, size_t ShuffleSize)
       : V(V), F(F), Shuffle(ShuffleSize) {}
@@ -36,7 +36,7 @@ struct UseListOrder {
   UseListOrder &operator=(UseListOrder &&) = default;
 };
 
-using UseListOrderStack = std::vector<UseListOrder>;
+using UseListOrderStack = SmallVector<UseListOrder, 0>;
 
 } // end namespace llvm
 
