@@ -70,9 +70,12 @@ enum class EmitDwarfUnwindType;
 class MCContext {
 public:
   using SymbolTable = StringMap<MCSymbolTableValue, BumpPtrAllocator &>;
-  using DiagHandlerTy =
-      std::function<void(const SMDiagnostic &, bool, const SourceMgr &,
-                         std::vector<const MDNode *> &)>;
+  /// Reports a diagnostic. Context is the pointer given to
+  /// setDiagnosticHandler; IsInlineAsm tells whether it comes from inline
+  /// assembly, whose buffers LocInfos maps to their location metadata.
+  using DiagHandlerTy = void (*)(const void *Context, const SMDiagnostic &,
+                                 bool IsInlineAsm, const SourceMgr &,
+                                 ArrayRef<const MDNode *> LocInfos);
   enum Environment { IsMachO, IsELF, IsCOFF };
 
 private:
@@ -86,9 +89,10 @@ private:
 
   /// The SourceMgr for inline assembly, if any.
   std::unique_ptr<SourceMgr> InlineSrcMgr;
-  std::vector<const MDNode *> LocInfos;
+  SmallVector<const MDNode *, 0> LocInfos;
 
   DiagHandlerTy DiagHandler;
+  const void *DiagContext = nullptr;
 
   /// The MCAsmInfo for this target.
   const MCAsmInfo &MAI;
@@ -256,7 +260,7 @@ public:
 
 private:
   void reportCommon(SMLoc Loc,
-                    std::function<void(SMDiagnostic &, const SourceMgr *)>);
+                    function_ref<void(SMDiagnostic &, const SourceMgr *)>);
 
   MCSymbolTableEntry &getSymbolTableEntry(StringRef Name);
 
@@ -313,9 +317,11 @@ public:
 
   LLVM_ABI void initInlineSourceManager();
   SourceMgr *getInlineSourceManager() { return InlineSrcMgr.get(); }
-  std::vector<const MDNode *> &getLocInfos() { return LocInfos; }
-  void setDiagnosticHandler(DiagHandlerTy DiagHandler) {
+  SmallVectorImpl<const MDNode *> &getLocInfos() { return LocInfos; }
+  void setDiagnosticHandler(DiagHandlerTy DiagHandler,
+                            const void *DiagContext) {
     this->DiagHandler = DiagHandler;
+    this->DiagContext = DiagContext;
   }
 
   void setObjectFileInfo(const MCObjectFileInfo *Mofi) { MOFI = Mofi; }

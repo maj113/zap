@@ -45,8 +45,8 @@
 
 using namespace llvm;
 
-static void defaultDiagHandler(const SMDiagnostic &SMD, bool, const SourceMgr &,
-                               std::vector<const MDNode *> &) {
+static void defaultDiagHandler(const void *, const SMDiagnostic &SMD, bool,
+                               const SourceMgr &, ArrayRef<const MDNode *>) {
   SMD.print(nullptr, errs());
 }
 
@@ -831,12 +831,12 @@ void MCContext::diagnose(const SMDiagnostic &SMD) {
     UseInlineSrcMgr = true;
   } else
     llvm_unreachable("Either SourceMgr should be available");
-  DiagHandler(SMD, UseInlineSrcMgr, *SMP, LocInfos);
+  DiagHandler(DiagContext, SMD, UseInlineSrcMgr, *SMP, LocInfos);
 }
 
 void MCContext::reportCommon(
     SMLoc Loc,
-    std::function<void(SMDiagnostic &, const SourceMgr *)> GetMessage) {
+    function_ref<void(SMDiagnostic &, const SourceMgr *)> GetMessage) {
   // * MCContext::SrcMgr is null when the MC layer emits machine code for input
   //   other than assembly file, say, for .c/.cpp/.ll/.bc.
   // * MCContext::InlineSrcMgr is null when the inline asm is not used.
@@ -862,7 +862,7 @@ void MCContext::reportCommon(
 
   SMDiagnostic D;
   GetMessage(D, SMP);
-  DiagHandler(D, UseInlineSrcMgr, *SMP, LocInfos);
+  DiagHandler(DiagContext, D, UseInlineSrcMgr, *SMP, LocInfos);
 }
 
 void MCContext::reportError(SMLoc Loc, const Twine &Msg) {
