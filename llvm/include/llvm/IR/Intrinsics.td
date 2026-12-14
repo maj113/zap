@@ -372,8 +372,6 @@ def IIT_BF16 : IIT_VT<bf16, 40>;
 def IIT_V256 : IIT_Vec<256, 41>;
 def IIT_PPCF128 : IIT_VT<ppcf128, 43>;
 def IIT_V3 : IIT_Vec<3, 44>;
-def IIT_EXTERNREF : IIT_VT<externref, 45>;
-def IIT_FUNCREF : IIT_VT<funcref, 46>;
 def IIT_I2 : IIT_Int<2, 47>;
 def IIT_I4 : IIT_Int<4, 48>;
 def IIT_AARCH64_SVCOUNT : IIT_VT<aarch64svcount, 49>;
@@ -722,9 +720,6 @@ def llvm_v16f64_ty     : LLVMType<v16f64>;      //   16 x double
 
 def llvm_vararg_ty     : LLVMType<isVoid>;   // this means vararg here
 
-def llvm_externref_ty  : LLVMType<externref>;
-def llvm_funcref_ty    : LLVMType<funcref>;
-def llvm_exnref_ty     : LLVMType<exnref>;
 
 //===----------------------------------------------------------------------===//
 
@@ -1108,14 +1103,6 @@ def int_instrprof_mcdc_tvbitmap_update : Intrinsic<[],
 // it's produced then quickly consumed during codegen.
 def int_callbr_landingpad : Intrinsic<[llvm_any_ty], [LLVMMatchType<0>],
                                       [IntrNoMerge]>;
-
-def int_structured_gep
-    : DefaultAttrsIntrinsic<[llvm_anyptr_ty],
-                            [LLVMMatchType<0>, llvm_vararg_ty],
-                            [IntrNoMem, IntrSpeculatable]>;
-
-def int_structured_alloca : DefaultAttrsIntrinsic<[llvm_anyptr_ty], [],
-                                                  [IntrInaccessibleMemOnly]>;
 
 //===------------------- Standard C Library Intrinsics --------------------===//
 //

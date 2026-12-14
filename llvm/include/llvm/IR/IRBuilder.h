@@ -1765,22 +1765,6 @@ public:
         new AtomicRMWInst(Op, Ptr, Val, *Align, Ordering, SSID, Elementwise));
   }
 
-  Value *CreateStructuredGEP(Type *BaseType, Value *PtrBase,
-                             ArrayRef<Value *> Indices,
-                             const Twine &Name = "") {
-    SmallVector<Value *> Args;
-    Args.push_back(PtrBase);
-    llvm::append_range(Args, Indices);
-
-    return CreateIntrinsic(
-        Intrinsic::structured_gep, {PtrBase->getType()}, Args, {}, Name, {},
-        [&](CallInst *Output) {
-          Output->addParamAttr(
-              0,
-              Attribute::get(getContext(), Attribute::ElementType, BaseType));
-        });
-  }
-
   Value *CreateGEP(Type *Ty, Value *Ptr, ArrayRef<Value *> IdxList,
                    const Twine &Name = "",
                    GEPNoWrapFlags NW = GEPNoWrapFlags::none()) {

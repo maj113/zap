@@ -930,20 +930,6 @@ Expected<TargetExtType *> TargetExtType::checkParams(TargetExtType *TTy) {
     return createStringError(
         "target extension type aarch64.svcount should have no parameters");
 
-  // Opaque types in the AMDGPU name space.
-  if (TTy->Name == "amdgcn.named.barrier" &&
-      (TTy->getNumTypeParameters() != 0 || TTy->getNumIntParameters() != 1)) {
-    return createStringError("target extension type amdgcn.named.barrier "
-                             "should have no type parameters "
-                             "and one integer parameter");
-  }
-  if (TTy->Name == "amdgpu.stridemark" &&
-      (TTy->getNumTypeParameters() != 0 || TTy->getNumIntParameters() > 1)) {
-    return createStringError("target extension type amdgpu.stridemark "
-                             "should have no type parameters "
-                             "and at most one integer parameter");
-  }
-
   return TTy;
 }
 
@@ -965,81 +951,11 @@ struct TargetTypeInfo {
 static TargetTypeInfo getTargetTypeInfo(const TargetExtType *Ty) {
   LLVMContext &C = Ty->getContext();
   StringRef Name = Ty->getName();
-  if (Name == "spirv.Image" || Name == "spirv.SignedImage")
-    return TargetTypeInfo(PointerType::get(C, 0), TargetExtType::CanBeGlobal,
-                          TargetExtType::CanBeLocal);
-  if (Name == "spirv.Type") {
-    assert(Ty->getNumIntParameters() == 3 &&
-           "Wrong number of parameters for spirv.Type");
-
-    auto Size = Ty->getIntParameter(1);
-    auto Alignment = Ty->getIntParameter(2);
-
-    llvm::Type *LayoutType = nullptr;
-    if (Size > 0 && Alignment > 0) {
-      LayoutType =
-          ArrayType::get(Type::getIntNTy(C, Alignment), Size * 8 / Alignment);
-    } else {
-      // LLVM expects variables that can be allocated to have an alignment and
-      // size. Default to using a 32-bit int as the layout type if none are
-      // present.
-      LayoutType = Type::getInt32Ty(C);
-    }
-
-    return TargetTypeInfo(LayoutType, TargetExtType::CanBeGlobal,
-                          TargetExtType::CanBeLocal);
-  }
-  if (Name == "spirv.IntegralConstant" || Name == "spirv.Literal")
-    return TargetTypeInfo(Type::getVoidTy(C));
-  if (Name == "spirv.Padding")
-    return TargetTypeInfo(
-        ArrayType::get(Type::getInt8Ty(C), Ty->getIntParameter(0)),
-        TargetExtType::CanBeGlobal);
-  if (Name.starts_with("spirv.")) {
-    if (Name.ends_with("TypedPointerType"))
-      return TargetTypeInfo(PointerType::get(C, 0), TargetExtType::HasZeroInit,
-                            TargetExtType::CanBeGlobal,
-                            TargetExtType::CanBeLocal,
-                            TargetExtType::CanBeVectorElement);
-    return TargetTypeInfo(PointerType::get(C, 0), TargetExtType::HasZeroInit,
-                          TargetExtType::CanBeGlobal,
-                          TargetExtType::CanBeLocal);
-  }
 
   // Opaque types in the AArch64 name space.
   if (Name == "aarch64.svcount")
     return TargetTypeInfo(ScalableVectorType::get(Type::getInt1Ty(C), 16),
                           TargetExtType::HasZeroInit,
-                          TargetExtType::CanBeLocal);
-
-  // DirectX resources
-  if (Name == "dx.Padding")
-    return TargetTypeInfo(
-        ArrayType::get(Type::getInt8Ty(C), Ty->getIntParameter(0)),
-        TargetExtType::CanBeGlobal);
-  if (Name.starts_with("dx."))
-    return TargetTypeInfo(PointerType::get(C, 0), TargetExtType::CanBeGlobal,
-                          TargetExtType::CanBeLocal);
-
-  // Opaque types in the AMDGPU name space.
-  // NOTE: If the size of the type is changed, it must be also updated in
-  // AMDGPUMemoryUtils.h !
-  if (Name == "amdgcn.named.barrier")
-    return TargetTypeInfo(Type::getInt8Ty(C), TargetExtType::CanBeGlobal);
-  if (Name == "amdgpu.stridemark")
-    return TargetTypeInfo(Type::getVoidTy(C), TargetExtType::IsTokenLike);
-
-  // Type used to test vector element target extension property.
-  // Can be removed once a public target extension type uses CanBeVectorElement.
-  if (Name == "llvm.test.vectorelement") {
-    return TargetTypeInfo(Type::getInt32Ty(C), TargetExtType::CanBeLocal,
-                          TargetExtType::CanBeVectorElement);
-  }
-
-  // Opaque types in the WebAssembly name space.
-  if (Name == "wasm.funcref" || Name == "wasm.externref")
-    return TargetTypeInfo(PointerType::getUnqual(C), TargetExtType::HasZeroInit,
-                          TargetExtType::CanBeGlobal,
                           TargetExtType::CanBeLocal);
 
   return TargetTypeInfo(Type::getVoidTy(C));

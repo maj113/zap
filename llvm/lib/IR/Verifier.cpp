@@ -111,7 +111,6 @@
 #include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/ModRef.h"
-#include "llvm/Support/NVVMAttributes.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Triple.h"
 #include "llvm/Transforms/Coroutines/CoroInstr.h"
@@ -2729,8 +2728,6 @@ void Verifier::verifyFunctionAttrs(FunctionType *FT, AttributeList Attrs,
           "\"patchable-function-entry-section\" must not be empty");
   checkUnsignedBaseTenFuncAttr(Attrs, "warn-stack-size", V);
   checkUnsignedBaseTenFuncAttr(Attrs, "unsafe-stack-size", V);
-  for (StringLiteral Attr : NVVMAttr::AbiPreserveAttrs)
-    checkUnsignedBaseTenFuncAttr(Attrs, Attr, V);
 
   if (auto A = Attrs.getFnAttr("sign-return-address"); A.isValid()) {
     StringRef S = A.getValueAsString();
@@ -3190,63 +3187,9 @@ void Verifier::visitFunction(const Function &F) {
           "Calling convention parameter requires byval", &F);
     break;
   }
-  case CallingConv::AMDGPU_KERNEL:
-  case CallingConv::SPIR_KERNEL:
-  case CallingConv::AMDGPU_CS_Chain:
-  case CallingConv::AMDGPU_CS_ChainPreserve:
-    Check(F.getReturnType()->isVoidTy(),
-          "Calling convention requires void return type", &F);
-    [[fallthrough]];
-  case CallingConv::AMDGPU_VS:
-  case CallingConv::AMDGPU_HS:
-  case CallingConv::AMDGPU_GS:
-  case CallingConv::AMDGPU_PS:
-  case CallingConv::AMDGPU_CS:
-    Check(!F.hasStructRetAttr(), "Calling convention does not allow sret", &F);
-    if (F.getCallingConv() != CallingConv::SPIR_KERNEL) {
-      const unsigned StackAS = DL.getAllocaAddrSpace();
-      unsigned i = 0;
-      for (const Argument &Arg : F.args()) {
-        Check(!Attrs.hasParamAttr(i, Attribute::ByVal),
-              "Calling convention disallows byval", &F);
-
-        if (Attrs.hasParamAttr(i, Attribute::ByRef)) {
-          // FIXME: Should also disallow LDS and GDS, but we don't have the enum
-          // value here.
-          Check(Arg.getType()->getPointerAddressSpace() != StackAS,
-                "Calling convention disallows stack byref", &F);
-        }
-
-        ++i;
-      }
-    }
-
-    [[fallthrough]];
   case CallingConv::Fast:
   case CallingConv::Cold:
   case CallingConv::Intel_OCL_BI:
-  case CallingConv::PTX_Device:
-    Check(!F.isVarArg(),
-          "Calling convention does not support varargs or "
-          "perfect forwarding!",
-          &F);
-    break;
-  case CallingConv::PTX_Kernel:
-    // PTX permits the abi_preserve directives only between a .func directive
-    // and its body, so a kernel cannot express them.
-    for (StringLiteral Attr : NVVMAttr::AbiPreserveAttrs)
-      Check(!F.hasFnAttribute(Attr),
-            "'" + Attr + "' is not allowed on kernel functions", &F);
-    Check(!F.isVarArg(),
-          "Calling convention does not support varargs or "
-          "perfect forwarding!",
-          &F);
-    break;
-  case CallingConv::AMDGPU_Gfx_WholeWave:
-    Check(!F.arg_empty() && F.arg_begin()->getType()->isIntegerTy(1),
-          "Calling convention requires first argument to be i1", &F);
-    Check(!F.arg_begin()->hasInRegAttr(),
-          "Calling convention requires first argument to not be inreg", &F);
     Check(!F.isVarArg(),
           "Calling convention does not support varargs or "
           "perfect forwarding!",
@@ -3974,10 +3917,6 @@ void Verifier::visitCallBase(CallBase &Call) {
   if (IsIntrinsic)
     Check(Callee->getFunctionType() == FTy,
           "Intrinsic called with incompatible signature", Call);
-
-  // Verify if the calling convention of the callee is callable.
-  Check(isCallableCC(Call.getCallingConv()),
-        "calling convention does not permit calls", Call);
 
   // Disallow passing/returning values with alignment higher than we can
   // represent.
@@ -6032,28 +5971,6 @@ void Verifier::visitInstruction(Instruction &I) {
   if (MDNode *MD = I.getMetadata(LLVMContext::MD_mem_cache_hint))
     visitMemCacheHintMetadata(I, MD);
 
-  if (MDNode *MD = I.getMetadata("amdgpu.expected.active.lanes")) {
-    Check(MD->getNumOperands() == 1,
-          "!amdgpu.expected.active.lanes must have exactly one operand", &I,
-          MD);
-    ConstantInt *CI =
-        mdconst::dyn_extract_or_null<ConstantInt>(MD->getOperand(0));
-    Check(CI && CI->getType()->isIntegerTy(32),
-          "!amdgpu.expected.active.lanes operand must be an i32 constant", &I,
-          MD);
-  }
-
-  if (MDNode *MD = I.getMetadata("amdgpu.cfs")) {
-    Check(MD->getNumOperands() == 1,
-          "!amdgpu.cfs must have exactly one operand", &I, MD);
-    ConstantInt *CI =
-        mdconst::dyn_extract_or_null<ConstantInt>(MD->getOperand(0));
-    Check(CI && CI->getType()->isIntegerTy(32),
-          "!amdgpu.cfs operand must be an i32 constant", &I, MD);
-    Check(CI->getZExtValue() <= 3,
-          "!amdgpu.cfs operand must be in the range [0, 3]", &I, MD);
-  }
-
   if (MDNode *N = I.getDebugLoc().getAsMDNode()) {
     CheckDI(isa<DILocation>(N), "invalid !dbg metadata attachment", &I, N);
     visitMDNode(*N, AreDebugLocsAllowed::Yes);
@@ -6945,43 +6862,6 @@ void Verifier::visitIntrinsicCall(Intrinsic::ID ID, CallBase &Call) {
           &Call);
     break;
   }
-  case Intrinsic::structured_gep: {
-    // Parser should refuse those 2 cases.
-    assert(Call.arg_size() >= 1);
-    assert(Call.getOperand(0)->getType()->isPointerTy());
-
-    Check(Call.paramHasAttr(0, Attribute::ElementType),
-          "Intrinsic first parameter is missing an ElementType attribute",
-          &Call);
-
-    Type *T = Call.getParamAttr(0, Attribute::ElementType).getValueAsType();
-    for (unsigned I = 1; I < Call.arg_size(); ++I) {
-      Value *Index = Call.getOperand(I);
-      auto *CI = dyn_cast<ConstantInt>(Index);
-      Check(Index->getType()->isIntegerTy(),
-            "Index operand type must be an integer", &Call);
-
-      if (auto *AT = dyn_cast<ArrayType>(T)) {
-        T = AT->getElementType();
-      } else if (auto *ST = dyn_cast<StructType>(T)) {
-        Check(CI, "Indexing into a struct requires a constant int", &Call);
-        Check(CI->getZExtValue() < ST->getNumElements(),
-              "Indexing in a struct should be inbounds", &Call);
-        T = ST->getElementType(CI->getZExtValue());
-      } else if (auto *VT = dyn_cast<VectorType>(T)) {
-        T = VT->getElementType();
-      } else {
-        CheckFailed("Reached a non-composite type with more indices to process",
-                    &Call);
-      }
-    }
-    break;
-  }
-  case Intrinsic::structured_alloca:
-    Check(Call.hasRetAttr(Attribute::ElementType),
-          "@llvm.structured.alloca calls require elementtype attribute.",
-          &Call);
-    break;
   case Intrinsic::ptrmask: {
     Type *Ty0 = Call.getArgOperand(0)->getType();
     Type *Ty1 = Call.getArgOperand(1)->getType();
@@ -7024,9 +6904,7 @@ void Verifier::visitIntrinsicCall(Intrinsic::ID ID, CallBase &Call) {
   case Intrinsic::lifetime_start:
   case Intrinsic::lifetime_end: {
     Value *Ptr = Call.getArgOperand(0);
-    auto *II = dyn_cast<IntrinsicInst>(Ptr);
-    Check(isa<AllocaInst>(Ptr) || isa<PoisonValue>(Ptr) ||
-              (II && II->getIntrinsicID() == Intrinsic::structured_alloca),
+    Check(isa<AllocaInst>(Ptr) || isa<PoisonValue>(Ptr),
           "llvm.lifetime.start/end can only be used on alloca or poison",
           &Call);
     break;
