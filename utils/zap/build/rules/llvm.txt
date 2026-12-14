@@ -171,7 +171,7 @@ library LLVMAggressiveInstCombine llvm/lib/Transforms/AggressiveInstCombine/ Agg
 library LLVMDebugInfoDWARF llvm/lib/DebugInfo/DWARF/ DWARFAbbreviationDeclaration DWARFAcceleratorTable
     DWARFCompileUnit DWARFContext DWARFDebugAbbrev DWARFDebugArangeSet DWARFDebugAranges DWARFDebugInfoEntry
     DWARFDebugLine DWARFDebugLoc DWARFDebugPubTable DWARFDebugRangeList DWARFDebugRnglists DWARFDie DWARFFormValue
-    DWARFListTable DWARFUnitIndex DWARFUnit
+    DWARFUnitIndex DWARFUnit
     INCLUDES llvm/lib/DebugInfo/DWARF FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
 library LLVMCodeGen llvm/lib/CodeGen/ AggressiveAntiDepBreaker AllocationOrder Analysis AssignmentTrackingAnalysis
     AtomicExpandPass BasicTargetTransformInfo BranchFolding BranchRelaxation BreakFalseDeps CalcSpillWeights

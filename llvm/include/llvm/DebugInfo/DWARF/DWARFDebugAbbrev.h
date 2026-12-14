@@ -14,7 +14,6 @@
 #include "llvm/Support/DataExtractor.h"
 #include <cstdint>
 #include <map>
-#include <optional>
 #include <vector>
 
 namespace llvm {
@@ -62,24 +61,13 @@ class DWARFDebugAbbrev {
 
   mutable DWARFAbbreviationDeclarationSetMap AbbrDeclSets;
   mutable DWARFAbbreviationDeclarationSetMap::const_iterator PrevAbbrOffsetPos;
-  mutable std::optional<DataExtractor> Data;
+  DataExtractor Data;
 
 public:
   LLVM_ABI DWARFDebugAbbrev(DataExtractor Data);
 
   LLVM_ABI Expected<const DWARFAbbreviationDeclarationSet *>
   getAbbreviationDeclarationSet(uint64_t CUAbbrOffset) const;
-
-  LLVM_ABI Error parse() const;
-
-  DWARFAbbreviationDeclarationSetMap::const_iterator begin() const {
-    assert(!Data && "Must call parse before iterating over DWARFDebugAbbrev");
-    return AbbrDeclSets.begin();
-  }
-
-  DWARFAbbreviationDeclarationSetMap::const_iterator end() const {
-    return AbbrDeclSets.end();
-  }
 };
 
 } // end namespace llvm

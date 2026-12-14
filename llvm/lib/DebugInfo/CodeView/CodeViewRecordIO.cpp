@@ -148,31 +148,6 @@ Error CodeViewRecordIO::mapInteger(TypeIndex &TypeInd, const Twine &Comment) {
   return Error::success();
 }
 
-Error CodeViewRecordIO::mapEncodedInteger(int64_t &Value,
-                                          const Twine &Comment) {
-  if (isStreaming()) {
-    if (Value >= 0)
-      emitEncodedUnsignedInteger(static_cast<uint64_t>(Value), Comment);
-    else
-      emitEncodedSignedInteger(Value, Comment);
-  } else if (isWriting()) {
-    if (Value >= 0) {
-      if (auto EC = writeEncodedUnsignedInteger(static_cast<uint64_t>(Value)))
-        return EC;
-    } else {
-      if (auto EC = writeEncodedSignedInteger(Value))
-        return EC;
-    }
-  } else {
-    APSInt N;
-    if (auto EC = consume(*Reader, N))
-      return EC;
-    Value = N.getExtValue();
-  }
-
-  return Error::success();
-}
-
 Error CodeViewRecordIO::mapEncodedInteger(uint64_t &Value,
                                           const Twine &Comment) {
   if (isStreaming())

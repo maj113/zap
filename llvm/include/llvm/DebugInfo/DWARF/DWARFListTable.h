@@ -17,7 +17,6 @@
 #include "llvm/Support/Error.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cstdint>
-#include <map>
 #include <vector>
 
 namespace llvm {
@@ -51,54 +50,9 @@ public:
                 StringRef ListStringName);
 };
 
-/// A class representing the header of a list table such as the range list
-/// table in the .debug_rnglists section.
-class DWARFListTableHeader {
-  struct Header {
-    /// The total length of the entries for this table, not including the length
-    /// field itself.
-    uint64_t Length = 0;
-    /// The DWARF version number.
-    uint16_t Version;
-    /// The size in bytes of an address on the target architecture. For
-    /// segmented addressing, this is the size of the offset portion of the
-    /// address.
-    uint8_t AddrSize;
-    /// The size in bytes of a segment selector on the target architecture.
-    /// If the target system uses a flat address space, this value is 0.
-    uint8_t SegSize;
-    /// The number of offsets that follow the header before the range lists.
-    uint32_t OffsetEntryCount;
-  };
-
-  Header HeaderData;
-  /// The table's format, either DWARF32 or DWARF64.
-  dwarf::DwarfFormat Format;
-  /// The offset at which the header (and hence the table) is located within
-  /// its section.
-  uint64_t HeaderOffset;
-  /// The name of the section the list is located in.
-  StringRef SectionName;
-  /// A characterization of the list for dumping purposes, e.g. "range" or
-  /// "location".
-  StringRef ListTypeString;
-
-public:
-  DWARFListTableHeader(StringRef SectionName, StringRef ListTypeString)
-      : SectionName(SectionName), ListTypeString(ListTypeString) {}
-
-  void clear() {
-    HeaderData = {};
-  }
-  uint64_t getHeaderOffset() const { return HeaderOffset; }
-  uint8_t getAddrSize() const { return HeaderData.AddrSize; }
-  uint64_t getLength() const { return HeaderData.Length; }
-  uint16_t getVersion() const { return HeaderData.Version; }
-  uint32_t getOffsetEntryCount() const { return HeaderData.OffsetEntryCount; }
-  StringRef getSectionName() const { return SectionName; }
-  StringRef getListTypeString() const { return ListTypeString; }
-  dwarf::DwarfFormat getFormat() const { return Format; }
-
+/// The layout of a list table header such as the range list table's in the
+/// .debug_rnglists section.
+struct DWARFListTableHeader {
   /// Return the size of the table header including the length but not including
   /// the offsets.
   static uint8_t getHeaderSize(dwarf::DwarfFormat Format) {
@@ -111,14 +65,6 @@ public:
     llvm_unreachable("Invalid DWARF format (expected DWARF32 or DWARF64");
   }
 
-  std::optional<uint64_t> getOffsetEntry(DataExtractor Data,
-                                         uint32_t Index) const {
-    if (Index >= HeaderData.OffsetEntryCount)
-      return std::nullopt;
-
-    return getOffsetEntry(Data, getHeaderOffset() + getHeaderSize(Format), Format, Index);
-  }
-
   static std::optional<uint64_t> getOffsetEntry(DataExtractor Data,
                                                 uint64_t OffsetTableOffset,
                                                 dwarf::DwarfFormat Format,
@@ -128,95 +74,25 @@ public:
     auto R = Data.getUnsigned(&Offset, OffsetByteSize);
     return R;
   }
-
-  /// Extract the table header and the array of offsets.
-  LLVM_ABI Error extract(DWARFDataExtractor Data, uint64_t *OffsetPtr);
-
-  /// Returns the length of the table, including the length field, or 0 if the
-  /// length has not been determined (e.g. because the table has not yet been
-  /// parsed, or there was a problem in parsing).
-  LLVM_ABI uint64_t length() const;
 };
 
-/// A class representing a table of lists as specified in the DWARF v5
-/// standard for location lists and range lists. The table consists of a header
-/// followed by an array of offsets into a DWARF section, followed by zero or
-/// more list entries. The list entries are kept in a map where the keys are
-/// the lists' section offsets.
+/// The lists of a DWARF v5 list table (location lists, range lists), found by
+/// their section offsets (obtained from DW_AT_ranges, for example).
 template <typename DWARFListType> class DWARFListTableBase {
-  DWARFListTableHeader Header;
-  /// A mapping between file offsets and lists. It is used to find a particular
-  /// list based on an offset (obtained from DW_AT_ranges, for example).
-  std::map<uint64_t, DWARFListType> ListMap;
-  /// This string is displayed as a heading before the list is dumped
-  /// (e.g. "ranges:").
-  StringRef HeaderString;
+  /// The name of the section the lists are in.
+  StringRef SectionName;
+  /// What the lists hold, for messages: "range" or "location".
+  StringRef ListTypeString;
 
 protected:
-  DWARFListTableBase(StringRef SectionName, StringRef HeaderString,
-                     StringRef ListTypeString)
-      : Header(SectionName, ListTypeString), HeaderString(HeaderString) {}
+  DWARFListTableBase(StringRef SectionName, StringRef ListTypeString)
+      : SectionName(SectionName), ListTypeString(ListTypeString) {}
 
 public:
-  void clear() {
-    Header.clear();
-    ListMap.clear();
-  }
-  /// Extract the table header and the array of offsets.
-  Error extractHeaderAndOffsets(DWARFDataExtractor Data, uint64_t *OffsetPtr) {
-    return Header.extract(Data, OffsetPtr);
-  }
-  /// Extract an entire table, including all list entries.
-  Error extract(DWARFDataExtractor Data, uint64_t *OffsetPtr);
-  /// Look up a list based on a given offset. Extract it and enter it into the
-  /// list map if necessary.
+  /// Extract the list at \p Offset of the section.
   Expected<DWARFListType> findList(DWARFDataExtractor Data,
                                    uint64_t Offset) const;
-
-  uint64_t getHeaderOffset() const { return Header.getHeaderOffset(); }
-  uint8_t getAddrSize() const { return Header.getAddrSize(); }
-  uint32_t getOffsetEntryCount() const { return Header.getOffsetEntryCount(); }
-  dwarf::DwarfFormat getFormat() const { return Header.getFormat(); }
-
-  /// Return the contents of the offset entry designated by a given index.
-  std::optional<uint64_t> getOffsetEntry(DataExtractor Data,
-                                         uint32_t Index) const {
-    return Header.getOffsetEntry(Data, Index);
-  }
-  /// Return the size of the table header including the length but not including
-  /// the offsets. This is dependent on the table format, which is unambiguously
-  /// derived from parsing the table.
-  uint8_t getHeaderSize() const {
-    return DWARFListTableHeader::getHeaderSize(getFormat());
-  }
-
-  uint64_t length() { return Header.length(); }
 };
-
-template <typename DWARFListType>
-Error DWARFListTableBase<DWARFListType>::extract(DWARFDataExtractor Data,
-                                                 uint64_t *OffsetPtr) {
-  clear();
-  if (Error E = extractHeaderAndOffsets(Data, OffsetPtr))
-    return E;
-
-  Data.setAddressSize(Header.getAddrSize());
-  Data = DWARFDataExtractor(Data, getHeaderOffset() + Header.length());
-  while (Data.isValidOffset(*OffsetPtr)) {
-    DWARFListType CurrentList;
-    uint64_t Off = *OffsetPtr;
-    if (Error E = CurrentList.extract(Data, getHeaderOffset(), OffsetPtr,
-                                      Header.getSectionName(),
-                                      Header.getListTypeString()))
-      return E;
-    ListMap[Off] = CurrentList;
-  }
-
-  assert(*OffsetPtr == Data.size() &&
-         "mismatch between expected length of table and length "
-         "of extracted data");
-  return Error::success();
-}
 
 template <typename ListEntryType>
 Error DWARFListType<ListEntryType>::extract(DWARFDataExtractor Data,
@@ -247,13 +123,8 @@ template <typename DWARFListType>
 Expected<DWARFListType>
 DWARFListTableBase<DWARFListType>::findList(DWARFDataExtractor Data,
                                             uint64_t Offset) const {
-  // Extract the list from the section and enter it into the list map.
   DWARFListType List;
-  if (Header.length())
-    Data = DWARFDataExtractor(Data, getHeaderOffset() + Header.length());
-  if (Error E =
-          List.extract(Data, Header.length() ? getHeaderOffset() : 0, &Offset,
-                       Header.getSectionName(), Header.getListTypeString()))
+  if (Error E = List.extract(Data, 0, &Offset, SectionName, ListTypeString))
     return std::move(E);
   return List;
 }

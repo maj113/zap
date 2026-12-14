@@ -31,11 +31,6 @@ Error DebugFrameDataSubsectionRef::initialize(BinaryStreamReader Reader) {
   return Error::success();
 }
 
-Error DebugFrameDataSubsectionRef::initialize(BinaryStreamRef Section) {
-  BinaryStreamReader Reader(Section);
-  return initialize(Reader);
-}
-
 uint32_t DebugFrameDataSubsection::calculateSerializedSize() const {
   uint32_t Size = sizeof(FrameData) * Frames.size();
   if (IncludeRelocPtr)
