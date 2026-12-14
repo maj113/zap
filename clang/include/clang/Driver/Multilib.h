@@ -91,8 +91,6 @@ public:
   bool isDefault() const
   { return GCCSuffix.empty() && OSSuffix.empty() && IncludeSuffix.empty(); }
 
-  bool operator==(const Multilib &Other) const;
-
   bool isError() const { return Error.has_value(); }
 
   const std::string &getErrorMessage() const { return Error.value(); }
