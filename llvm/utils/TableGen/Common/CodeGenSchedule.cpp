@@ -55,8 +55,19 @@ struct InstRegexOp : public SetTheory::Operator {
   // The instructions matching each pattern. Scheduling models repeat many
   // patterns, so only match each one once.
   StringMap<std::vector<const Record *>> Matches;
+  // The names of the target's pseudo and non-pseudo instructions, parallel to
+  // getTargetPseudoInstructions() and getTargetNonPseudoInstructions() (each
+  // sorted by name), read once instead of once per comparison and match.
+  SmallVector<StringRef, 0> PseudoNames, NonPseudoNames;
 
   InstRegexOp(const CodeGenTarget &t) : Target(t) {}
+
+  static void readNames(ArrayRef<const CodeGenInstruction *> Insts,
+                        SmallVectorImpl<StringRef> &Names) {
+    Names.reserve(Insts.size());
+    for (const CodeGenInstruction *Inst : Insts)
+      Names.push_back(Inst->getName());
+  }
 
   /// Remove any text inside of parentheses from S.
   static std::string removeParens(llvm::StringRef S) {
@@ -87,6 +98,10 @@ struct InstRegexOp : public SetTheory::Operator {
         Target.getTargetPseudoInstructions();
     ArrayRef<const CodeGenInstruction *> NonPseudos =
         Target.getTargetNonPseudoInstructions();
+    if (PseudoNames.empty() && NonPseudoNames.empty()) {
+      readNames(Pseudos, PseudoNames);
+      readNames(NonPseudos, NonPseudoNames);
+    }
 
     for (const Init *Arg : Expr->getArgs()) {
       const StringInit *SI = dyn_cast<StringInit>(Arg);
@@ -152,29 +167,21 @@ struct InstRegexOp : public SetTheory::Operator {
 
       // Target instructions are split into two ranges: pseudo instructions
       // first, then non-pseudos. Each range is in lexicographical order
-      // sorted by name. Find the sub-ranges that start with our prefix.
-      struct Comp {
-        bool operator()(const CodeGenInstruction *LHS, StringRef RHS) {
-          return LHS->getName() < RHS;
-        }
-        bool operator()(StringRef LHS, const CodeGenInstruction *RHS) {
-          return LHS < RHS->getName() && !RHS->getName().starts_with(LHS);
+      // sorted by name. Match the sub-range of each that starts with our
+      // prefix; a regex then checks the rest of the name.
+      const auto MatchRange = [&](ArrayRef<const CodeGenInstruction *> Insts,
+                                  ArrayRef<StringRef> Names) {
+        const StringRef *Begin =
+            std::lower_bound(Names.begin(), Names.end(), Prefix);
+        for (const StringRef *I = Begin; I != Names.end(); ++I) {
+          if (!I->starts_with(Prefix))
+            break;
+          if (!Regexpr || Regexpr->match(I->substr(Prefix.size())))
+            Matched.push_back(Insts[I - Names.begin()]->TheDef);
         }
       };
-      auto Range1 =
-          std::equal_range(Pseudos.begin(), Pseudos.end(), Prefix, Comp());
-      auto Range2 = std::equal_range(NonPseudos.begin(), NonPseudos.end(),
-                                     Prefix, Comp());
-
-      // For these ranges we know that instruction names start with the prefix.
-      // Check if there's a regex that needs to be checked.
-      const auto HandleNonGeneric = [&](const CodeGenInstruction *Inst) {
-        StringRef InstName = Inst->getName();
-        if (!Regexpr || Regexpr->match(InstName.substr(Prefix.size())))
-          Matched.push_back(Inst->TheDef);
-      };
-      std::for_each(Range1.first, Range1.second, HandleNonGeneric);
-      std::for_each(Range2.first, Range2.second, HandleNonGeneric);
+      MatchRange(Pseudos, PseudoNames);
+      MatchRange(NonPseudos, NonPseudoNames);
 
       if (Matched.empty())
         PrintFatalError(Loc, "instregex has no matches: " + Original);
