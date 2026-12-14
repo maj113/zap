@@ -556,20 +556,6 @@ struct VariableGEPIndex {
       return Scale == -Other.Scale;
     return Scale == Other.Scale;
   }
-
-  void dump() const {
-    print(dbgs());
-    dbgs() << "\n";
-  }
-  void print(raw_ostream &OS) const {
-    OS << "(V=" << Val.V->getName()
-       << ", zextbits=" << Val.ZExtBits
-       << ", sextbits=" << Val.SExtBits
-       << ", truncbits=" << Val.TruncBits
-       << ", scale=" << Scale
-       << ", nsw=" << IsNSW
-       << ", negated=" << IsNegated << ")";
-  }
 };
 }
 
@@ -584,23 +570,6 @@ struct BasicAAResult::DecomposedGEP {
   SmallVector<VariableGEPIndex, 4> VarIndices;
   // Nowrap flags common to all GEP operations involved in expression.
   GEPNoWrapFlags NWFlags = GEPNoWrapFlags::all();
-
-  void dump() const {
-    print(dbgs());
-    dbgs() << "\n";
-  }
-  void print(raw_ostream &OS) const {
-    OS << ", inbounds=" << (NWFlags.isInBounds() ? "1" : "0")
-       << ", nuw=" << (NWFlags.hasNoUnsignedWrap() ? "1" : "0")
-       << "(DecomposedGEP Base=" << Base->getName() << ", Offset=" << Offset
-       << ", VarIndices=[";
-    for (size_t i = 0; i < VarIndices.size(); i++) {
-      if (i != 0)
-        OS << ", ";
-      VarIndices[i].print(OS);
-    }
-    OS << "])";
-  }
 };
 
 // Results of analyzing variable GEP indices for offset-based disambiguation.
