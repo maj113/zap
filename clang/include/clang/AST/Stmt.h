@@ -3446,15 +3446,16 @@ public:
 
   private:
     Kind MyKind;
-    std::string Str;
+    /// The text, owned by the ASTContext the string was analyzed with.
+    StringRef Str;
     unsigned OperandNo;
 
     // Source range for operand references.
     CharSourceRange Range;
 
   public:
-    AsmStringPiece(const std::string &S) : MyKind(String), Str(S) {}
-    AsmStringPiece(unsigned OpNo, const std::string &S, SourceLocation Begin,
+    AsmStringPiece(StringRef S) : MyKind(String), Str(S) {}
+    AsmStringPiece(unsigned OpNo, StringRef S, SourceLocation Begin,
                    SourceLocation End)
         : MyKind(Operand), Str(S), OperandNo(OpNo),
           Range(CharSourceRange::getCharRange(Begin, End)) {}
@@ -3462,7 +3463,7 @@ public:
     bool isString() const { return MyKind == String; }
     bool isOperand() const { return MyKind == Operand; }
 
-    const std::string &getString() const { return Str; }
+    StringRef getString() const { return Str; }
 
     unsigned getOperandNo() const {
       assert(isOperand());

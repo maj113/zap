@@ -648,7 +648,7 @@ unsigned GCCAsmStmt::AnalyzeAsmString(SmallVectorImpl<AsmStringPiece>&Pieces,
   // "Simple" inline asms have no constraints or operands, just convert the asm
   // string to escape $'s.
   if (isSimple()) {
-    std::string Result;
+    SmallString<128> Result;
     for (; CurPtr != StrEnd; ++CurPtr) {
       switch (*CurPtr) {
       case '$':
@@ -659,13 +659,13 @@ unsigned GCCAsmStmt::AnalyzeAsmString(SmallVectorImpl<AsmStringPiece>&Pieces,
         break;
       }
     }
-    Pieces.push_back(AsmStringPiece(Result));
+    Pieces.push_back(AsmStringPiece(Result.str().copy(C)));
     return 0;
   }
 
   // CurStringPiece - The current string that we are building up as we scan the
   // asm string.
-  std::string CurStringPiece;
+  SmallString<64> CurStringPiece;
 
   bool HasVariants = !C.getTargetInfo().hasNoAsmVariants();
 
@@ -676,7 +676,7 @@ unsigned GCCAsmStmt::AnalyzeAsmString(SmallVectorImpl<AsmStringPiece>&Pieces,
     // Done with the string?
     if (CurPtr == StrEnd) {
       if (!CurStringPiece.empty())
-        Pieces.push_back(AsmStringPiece(CurStringPiece));
+        Pieces.push_back(AsmStringPiece(CurStringPiece.str().copy(C)));
       return 0;
     }
 
@@ -719,7 +719,7 @@ unsigned GCCAsmStmt::AnalyzeAsmString(SmallVectorImpl<AsmStringPiece>&Pieces,
     // Otherwise, we have an operand.  If we have accumulated a string so far,
     // add it to the Pieces list.
     if (!CurStringPiece.empty()) {
-      Pieces.push_back(AsmStringPiece(CurStringPiece));
+      Pieces.push_back(AsmStringPiece(CurStringPiece.str().copy(C)));
       CurStringPiece.clear();
     }
 
@@ -764,7 +764,7 @@ unsigned GCCAsmStmt::AnalyzeAsmString(SmallVectorImpl<AsmStringPiece>&Pieces,
       }
 
       // Str contains "x4" (Operand without the leading %).
-      std::string Str(Begin, CurPtr - Begin);
+      StringRef Str = StringRef(Begin, CurPtr - Begin).copy(C);
       // (BeginLoc, EndLoc) represents the range of the operand we are currently
       // processing. Unlike Str, the range includes the leading '%'.
       SourceLocation BeginLoc, EndLoc;
@@ -780,7 +780,7 @@ unsigned GCCAsmStmt::AnalyzeAsmString(SmallVectorImpl<AsmStringPiece>&Pieces,
         EndLoc = getAsmStringExpr()->getEndLoc();
       }
 
-      Pieces.emplace_back(N, std::move(Str), BeginLoc, EndLoc);
+      Pieces.emplace_back(N, Str, BeginLoc, EndLoc);
       continue;
     }
 
@@ -805,7 +805,7 @@ unsigned GCCAsmStmt::AnalyzeAsmString(SmallVectorImpl<AsmStringPiece>&Pieces,
       }
 
       // Str contains "x[foo]" (Operand without the leading %).
-      std::string Str(Begin, NameEnd + 1 - Begin);
+      StringRef Str = StringRef(Begin, NameEnd + 1 - Begin).copy(C);
 
       // (BeginLoc, EndLoc) represents the range of the operand we are currently
       // processing. Unlike Str, the range includes the leading '%'.
@@ -822,7 +822,7 @@ unsigned GCCAsmStmt::AnalyzeAsmString(SmallVectorImpl<AsmStringPiece>&Pieces,
         EndLoc = getAsmStringExpr()->getEndLoc();
       }
 
-      Pieces.emplace_back(N, std::move(Str), BeginLoc, EndLoc);
+      Pieces.emplace_back(N, Str, BeginLoc, EndLoc);
 
       CurPtr = NameEnd+1;
       continue;
