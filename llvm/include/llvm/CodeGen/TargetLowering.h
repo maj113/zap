@@ -261,8 +261,6 @@ public:
   /// w.r.t. what they should expand to.
   enum class AtomicExpansionKind {
     None,          // Don't expand the instruction.
-    CastToInteger, // Cast the atomic instruction to another type, e.g. from
-                   // floating-point to integer type.
     LLSC,    // Expand the instruction into loadlinked/storeconditional; used
              // by ARM/AArch64/PowerPC.
     CmpXChg, // Expand the instruction into cmpxchg; used by at least X86.
@@ -638,15 +636,6 @@ public:
   virtual bool isLoadBitCastBeneficial(EVT LoadVT, EVT BitcastVT,
                                        const SelectionDAG &DAG,
                                        const MachineMemOperand &MMO) const;
-
-  /// Return true if the following transform is beneficial:
-  /// (store (y (conv x)), y*)) -> (store x, (x*))
-  virtual bool isStoreBitCastBeneficial(EVT StoreVT, EVT BitcastVT,
-                                        const SelectionDAG &DAG,
-                                        const MachineMemOperand &MMO) const {
-    // Default to the same logic as loads.
-    return isLoadBitCastBeneficial(StoreVT, BitcastVT, DAG, MMO);
-  }
 
   /// Return true if it is expected to be cheaper to do a store of vector
   /// constant with the given size and type for the address space than to
@@ -2242,27 +2231,10 @@ public:
     return AtomicExpansionKind::None;
   }
 
-  /// Returns how the given (atomic) load should be cast by the IR-level
-  /// AtomicExpand pass.
-  virtual AtomicExpansionKind shouldCastAtomicLoadInIR(LoadInst *LI) const {
-    if (LI->getType()->isFloatingPointTy())
-      return AtomicExpansionKind::CastToInteger;
-    return AtomicExpansionKind::None;
-  }
-
   /// Returns how the given (atomic) store should be expanded by the IR-level
   /// AtomicExpand pass into. For instance AtomicExpansionKind::Expand
   /// will try to use an atomicrmw xchg.
   virtual AtomicExpansionKind shouldExpandAtomicStoreInIR(StoreInst *SI) const {
-    return AtomicExpansionKind::None;
-  }
-
-  /// Returns how the given (atomic) store should be cast by the IR-level
-  /// AtomicExpand pass into. For instance AtomicExpansionKind::CastToInteger
-  /// will try to cast the operands to integer values.
-  virtual AtomicExpansionKind shouldCastAtomicStoreInIR(StoreInst *SI) const {
-    if (SI->getValueOperand()->getType()->isFloatingPointTy())
-      return AtomicExpansionKind::CastToInteger;
     return AtomicExpansionKind::None;
   }
 
@@ -2284,19 +2256,6 @@ public:
       return AtomicExpansionKind::CmpXChg;
     if (RMW->getType()->isVectorTy())
       return AtomicExpansionKind::CmpXChg;
-    return AtomicExpansionKind::None;
-  }
-
-  /// Returns how the given atomic atomicrmw should be cast by the IR-level
-  /// AtomicExpand pass.
-  virtual AtomicExpansionKind
-  shouldCastAtomicRMWIInIR(AtomicRMWInst *RMWI) const {
-    Type *ValTy = RMWI->getValOperand()->getType();
-    if (RMWI->getOperation() == AtomicRMWInst::Xchg &&
-        (ValTy->isFloatingPointTy() || ValTy->isPointerTy() ||
-         ValTy->isVectorTy()))
-      return AtomicExpansionKind::CastToInteger;
-
     return AtomicExpansionKind::None;
   }
 

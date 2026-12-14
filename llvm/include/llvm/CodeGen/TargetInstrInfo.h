@@ -1111,14 +1111,6 @@ public:
                                           SmallVectorImpl<unsigned> &Patterns,
                                           bool DoRegPressureReduce) const;
 
-  /// Return true if target supports reassociation of instructions in machine
-  /// combiner pass to reduce register pressure for a given BB.
-  virtual bool
-  shouldReduceRegisterPressure(const MachineBasicBlock *MBB,
-                               const RegisterClassInfo *RegClassInfo) const {
-    return false;
-  }
-
   /// Fix up the placeholder we may add in genAlternativeCodeSequence().
   virtual void
   finalizeInsInstrs(MachineInstr &Root, unsigned &Pattern,
@@ -1490,11 +1482,6 @@ public:
   /// Returns true if the instruction is already predicated.
   virtual bool isPredicated(const MachineInstr &MI) const { return false; }
 
-  // Returns a MIRPrinter comment for this machine operand.
-  virtual std::string createMIROperandComment(const MachineInstr &MI,
-                                              const MachineOperand &Op,
-                                              unsigned OpIdx) const;
-
   /// Returns true if the instruction is a
   /// terminator instruction that has not been predicated.
   bool isUnpredicatedTerminator(const MachineInstr &MI) const;
@@ -1822,16 +1809,6 @@ public:
     return false;
   }
 
-  /// Return an array that contains the ids of the target indices (used for the
-  /// TargetIndex machine operand) and their names.
-  ///
-  /// MIR Serialization is able to serialize only the target indices that are
-  /// defined by this method.
-  virtual ArrayRef<std::pair<int, const char *>>
-  getSerializableTargetIndices() const {
-    return {};
-  }
-
   /// Decompose the machine operand's target flags into two values - the direct
   /// target flag value and any of bit flags that are applied.
   virtual std::pair<unsigned, unsigned>
@@ -1890,28 +1867,6 @@ public:
   virtual unsigned getLiveRangeSplitOpcode(Register Reg,
                                            const MachineFunction &MF) const {
     return TargetOpcode::COPY;
-  }
-
-  /// During PHI eleimination lets target to make necessary checks and
-  /// insert the copy to the PHI destination register in a target specific
-  /// manner.
-  virtual MachineInstr *createPHIDestinationCopy(
-      MachineBasicBlock &MBB, MachineBasicBlock::iterator InsPt,
-      const DebugLoc &DL, Register Src, Register Dst) const {
-    return BuildMI(MBB, InsPt, DL, get(TargetOpcode::COPY), Dst)
-        .addReg(Src);
-  }
-
-  /// During PHI eleimination lets target to make necessary checks and
-  /// insert the copy to the PHI destination register in a target specific
-  /// manner.
-  virtual MachineInstr *createPHISourceCopy(MachineBasicBlock &MBB,
-                                            MachineBasicBlock::iterator InsPt,
-                                            const DebugLoc &DL, Register Src,
-                                            unsigned SrcSubReg,
-                                            Register Dst) const {
-    return BuildMI(MBB, InsPt, DL, get(TargetOpcode::COPY), Dst)
-        .addReg(Src, {}, SrcSubReg);
   }
 
   /// Returns a \p outliner::OutlinedFunction struct containing target-specific
