@@ -10363,17 +10363,12 @@ AArch64InstrInfo::getOutliningCandidateInfo(
           (C.Flags & MachineOutlinerMBBFlags::LRUnavailableSomewhere)
               ? C.isAvailableAcrossAndOutOfSeq(AArch64::LR, TRI)
               : true;
-      // If we have a noreturn caller, then we're going to be conservative and
-      // say that we have to save LR. If we don't have a ret at the end of the
-      // block, then we can't reason about liveness accurately.
-      //
-      // FIXME: We can probably do better than always disabling this in
-      // noreturn functions by fixing up the liveness info.
-      bool IsNoReturn =
-          C.getMF()->getFunction().hasFnAttribute(Attribute::NoReturn);
+      // A noreturn caller needs no exception: LiveRegUnits has its blocks'
+      // live-outs, and where it skips its callee saves (noreturn nounwind), LR
+      // is pristine and so live everywhere, never available.
 
       // Is LR available? If so, we don't need a save.
-      if (LRAvailable && !IsNoReturn) {
+      if (LRAvailable) {
         NumBytesNoStackCalls += 4;
         C.setCallInfo(MachineOutlinerNoLRSave, 4);
         CandidatesWithoutStackFixups.push_back(C);
@@ -11078,10 +11073,10 @@ MachineBasicBlock::iterator AArch64InstrInfo::insertOutlinedCall(
   // going to insert.
   MachineInstr *Save;
   MachineInstr *Restore;
-  // LR may be saved where it is dead: in a noreturn function (see
-  // getOutliningCandidateInfo), or when every candidate saves it on the stack.
-  // Then the save reads an undefined LR. The sequence does not read LR, so LR
-  // is dead at its start when it is free from there to the end of the block.
+  // LR may be saved where it is dead: when every candidate saves it on the
+  // stack (see getOutliningCandidateInfo). Then the save reads an undefined
+  // LR. The sequence does not read LR, so LR is dead at its start when it is
+  // free from there to the end of the block.
   const bool LRDead = C.isAvailableAcrossAndOutOfSeq(AArch64::LR, RI);
   // Can we save to a register?
   if (C.CallConstructionID == MachineOutlinerRegSave) {
