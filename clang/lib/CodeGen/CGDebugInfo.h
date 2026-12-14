@@ -554,9 +554,6 @@ public:
   std::pair<llvm::DIType *, unsigned>
   getOrCreatePreserveAccessInfo(QualType Ty, const FieldDecl *Field);
 
-  /// Emit an Objective-C interface type standalone debug info.
-  llvm::DIType *getOrCreateInterfaceType(QualType Ty, SourceLocation Loc);
-
   /// Emit standalone debug info for a type.
   llvm::DIType *getOrCreateStandaloneType(QualType Ty, SourceLocation Loc);
 
@@ -782,10 +779,6 @@ private:
   /// stored on the side.
   StringRef getFunctionName(const FunctionDecl *FD,
                             bool *NameIsSimplified = nullptr);
-
-  /// Return selector name. This is used for debugging
-  /// info.
-  StringRef getSelectorName(Selector S);
 
   /// Get class name including template argument list.
   StringRef getClassName(const RecordDecl *RD,
