@@ -6167,17 +6167,6 @@ static Expected<BitcodeModule> getSingleModule(MemoryBufferRef Buffer) {
 }
 
 Expected<std::unique_ptr<Module>>
-llvm::getLazyBitcodeModule(MemoryBufferRef Buffer, LLVMContext &Context,
-                           bool ShouldLazyLoadMetadata,
-                           ParserCallbacks Callbacks) {
-  Expected<BitcodeModule> BM = getSingleModule(Buffer);
-  if (!BM)
-    return BM.takeError();
-
-  return BM->getLazyModule(Context, ShouldLazyLoadMetadata, Callbacks);
-}
-
-Expected<std::unique_ptr<Module>>
 BitcodeModule::parseModule(LLVMContext &Context, ParserCallbacks Callbacks) {
   return getModuleImpl(Context, true, false, Callbacks);
   // TODO: Restore the use-lists to the in-memory state when the bitcode was
