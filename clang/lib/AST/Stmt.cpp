@@ -705,11 +705,6 @@ unsigned GCCAsmStmt::AnalyzeAsmString(SmallVectorImpl<AsmStringPiece>&Pieces,
     char EscapedChar = *CurPtr++;
     switch (EscapedChar) {
     default:
-      // Handle target-specific escaped characters.
-      if (auto MaybeReplaceStr = TI.handleAsmEscapedChar(EscapedChar)) {
-        CurStringPiece += *MaybeReplaceStr;
-        continue;
-      }
       break;
     case '%': // %% -> %
     case '{': // %{ -> {

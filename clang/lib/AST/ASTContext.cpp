@@ -7904,12 +7904,6 @@ static TypedefDecl *CreateCharPtrBuiltinVaListDecl(const ASTContext *Context) {
   return CreateCharPtrNamedVaListDecl(Context, "__builtin_va_list");
 }
 
-static TypedefDecl *CreateVoidPtrBuiltinVaListDecl(const ASTContext *Context) {
-  // typedef void* __builtin_va_list;
-  QualType T = Context->getPointerType(Context->VoidTy);
-  return Context->buildImplicitTypedef(T, "__builtin_va_list");
-}
-
 static TypedefDecl *
 CreateAArch64ABIBuiltinVaListDecl(const ASTContext *Context) {
   // struct __va_list
@@ -7973,69 +7967,6 @@ CreateAArch64ABIBuiltinVaListDecl(const ASTContext *Context) {
   return Context->buildImplicitTypedef(VaListTagType, "__builtin_va_list");
 }
 
-static TypedefDecl *CreatePowerABIBuiltinVaListDecl(const ASTContext *Context) {
-  // typedef struct __va_list_tag {
-  RecordDecl *VaListTagDecl;
-
-  VaListTagDecl = Context->buildImplicitRecord("__va_list_tag");
-  VaListTagDecl->startDefinition();
-
-  const size_t NumFields = 5;
-  QualType FieldTypes[NumFields];
-  const char *FieldNames[NumFields];
-
-  //   unsigned char gpr;
-  FieldTypes[0] = Context->UnsignedCharTy;
-  FieldNames[0] = "gpr";
-
-  //   unsigned char fpr;
-  FieldTypes[1] = Context->UnsignedCharTy;
-  FieldNames[1] = "fpr";
-
-  //   unsigned short reserved;
-  FieldTypes[2] = Context->UnsignedShortTy;
-  FieldNames[2] = "reserved";
-
-  //   void* overflow_arg_area;
-  FieldTypes[3] = Context->getPointerType(Context->VoidTy);
-  FieldNames[3] = "overflow_arg_area";
-
-  //   void* reg_save_area;
-  FieldTypes[4] = Context->getPointerType(Context->VoidTy);
-  FieldNames[4] = "reg_save_area";
-
-  // Create fields
-  for (unsigned i = 0; i < NumFields; ++i) {
-    FieldDecl *Field = FieldDecl::Create(*Context, VaListTagDecl,
-                                         SourceLocation(),
-                                         SourceLocation(),
-                                         &Context->Idents.get(FieldNames[i]),
-                                         FieldTypes[i], /*TInfo=*/nullptr,
-                                         /*BitWidth=*/nullptr,
-                                         /*Mutable=*/false,
-                                         ICIS_NoInit);
-    Field->setAccess(AS_public);
-    VaListTagDecl->addDecl(Field);
-  }
-  VaListTagDecl->completeDefinition();
-  Context->VaListTagDecl = VaListTagDecl;
-  CanQualType VaListTagType = Context->getCanonicalTagType(VaListTagDecl);
-
-  // } __va_list_tag;
-  TypedefDecl *VaListTagTypedefDecl =
-      Context->buildImplicitTypedef(VaListTagType, "__va_list_tag");
-
-  QualType VaListTagTypedefType =
-      Context->getTypedefType(ElaboratedTypeKeyword::None,
-                              /*Qualifier=*/std::nullopt, VaListTagTypedefDecl);
-
-  // typedef __va_list_tag __builtin_va_list[1];
-  llvm::APInt Size(Context->getTypeSize(Context->getSizeType()), 1);
-  QualType VaListTagArrayType = Context->getConstantArrayType(
-      VaListTagTypedefType, Size, nullptr, ArraySizeModifier::Normal, 0);
-  return Context->buildImplicitTypedef(VaListTagArrayType, "__builtin_va_list");
-}
-
 static TypedefDecl *
 CreateX86_64ABIBuiltinVaListDecl(const ASTContext *Context) {
   // struct __va_list_tag {
@@ -8090,213 +8021,15 @@ CreateX86_64ABIBuiltinVaListDecl(const ASTContext *Context) {
   return Context->buildImplicitTypedef(VaListTagArrayType, "__builtin_va_list");
 }
 
-static TypedefDecl *
-CreateAAPCSABIBuiltinVaListDecl(const ASTContext *Context) {
-  // struct __va_list
-  RecordDecl *VaListDecl = Context->buildImplicitRecord("__va_list");
-  if (Context->getLangOpts().CPlusPlus) {
-    // namespace std { struct __va_list {
-    NamespaceDecl *NS;
-    NS = NamespaceDecl::Create(const_cast<ASTContext &>(*Context),
-                               Context->getTranslationUnitDecl(),
-                               /*Inline=*/false, SourceLocation(),
-                               SourceLocation(), &Context->Idents.get("std"),
-                               /*PrevDecl=*/nullptr, /*Nested=*/false);
-    NS->setImplicit();
-    VaListDecl->setDeclContext(NS);
-  }
-
-  VaListDecl->startDefinition();
-
-  // void * __ap;
-  FieldDecl *Field = FieldDecl::Create(const_cast<ASTContext &>(*Context),
-                                       VaListDecl,
-                                       SourceLocation(),
-                                       SourceLocation(),
-                                       &Context->Idents.get("__ap"),
-                                       Context->getPointerType(Context->VoidTy),
-                                       /*TInfo=*/nullptr,
-                                       /*BitWidth=*/nullptr,
-                                       /*Mutable=*/false,
-                                       ICIS_NoInit);
-  Field->setAccess(AS_public);
-  VaListDecl->addDecl(Field);
-
-  // };
-  VaListDecl->completeDefinition();
-  Context->VaListTagDecl = VaListDecl;
-
-  // typedef struct __va_list __builtin_va_list;
-  CanQualType T = Context->getCanonicalTagType(VaListDecl);
-  return Context->buildImplicitTypedef(T, "__builtin_va_list");
-}
-
-static TypedefDecl *
-CreateSystemZBuiltinVaListDecl(const ASTContext *Context) {
-  // struct __va_list_tag {
-  RecordDecl *VaListTagDecl;
-  VaListTagDecl = Context->buildImplicitRecord("__va_list_tag");
-  VaListTagDecl->startDefinition();
-
-  const size_t NumFields = 4;
-  QualType FieldTypes[NumFields];
-  const char *FieldNames[NumFields];
-
-  //   long __gpr;
-  FieldTypes[0] = Context->LongTy;
-  FieldNames[0] = "__gpr";
-
-  //   long __fpr;
-  FieldTypes[1] = Context->LongTy;
-  FieldNames[1] = "__fpr";
-
-  //   void *__overflow_arg_area;
-  FieldTypes[2] = Context->getPointerType(Context->VoidTy);
-  FieldNames[2] = "__overflow_arg_area";
-
-  //   void *__reg_save_area;
-  FieldTypes[3] = Context->getPointerType(Context->VoidTy);
-  FieldNames[3] = "__reg_save_area";
-
-  // Create fields
-  for (unsigned i = 0; i < NumFields; ++i) {
-    FieldDecl *Field = FieldDecl::Create(const_cast<ASTContext &>(*Context),
-                                         VaListTagDecl,
-                                         SourceLocation(),
-                                         SourceLocation(),
-                                         &Context->Idents.get(FieldNames[i]),
-                                         FieldTypes[i], /*TInfo=*/nullptr,
-                                         /*BitWidth=*/nullptr,
-                                         /*Mutable=*/false,
-                                         ICIS_NoInit);
-    Field->setAccess(AS_public);
-    VaListTagDecl->addDecl(Field);
-  }
-  VaListTagDecl->completeDefinition();
-  Context->VaListTagDecl = VaListTagDecl;
-  CanQualType VaListTagType = Context->getCanonicalTagType(VaListTagDecl);
-
-  // };
-
-  // typedef __va_list_tag __builtin_va_list[1];
-  llvm::APInt Size(Context->getTypeSize(Context->getSizeType()), 1);
-  QualType VaListTagArrayType = Context->getConstantArrayType(
-      VaListTagType, Size, nullptr, ArraySizeModifier::Normal, 0);
-
-  return Context->buildImplicitTypedef(VaListTagArrayType, "__builtin_va_list");
-}
-
-static TypedefDecl *CreateHexagonBuiltinVaListDecl(const ASTContext *Context) {
-  // typedef struct __va_list_tag {
-  RecordDecl *VaListTagDecl;
-  VaListTagDecl = Context->buildImplicitRecord("__va_list_tag");
-  VaListTagDecl->startDefinition();
-
-  const size_t NumFields = 3;
-  QualType FieldTypes[NumFields];
-  const char *FieldNames[NumFields];
-
-  //   void *CurrentSavedRegisterArea;
-  FieldTypes[0] = Context->getPointerType(Context->VoidTy);
-  FieldNames[0] = "__current_saved_reg_area_pointer";
-
-  //   void *SavedRegAreaEnd;
-  FieldTypes[1] = Context->getPointerType(Context->VoidTy);
-  FieldNames[1] = "__saved_reg_area_end_pointer";
-
-  //   void *OverflowArea;
-  FieldTypes[2] = Context->getPointerType(Context->VoidTy);
-  FieldNames[2] = "__overflow_area_pointer";
-
-  // Create fields
-  for (unsigned i = 0; i < NumFields; ++i) {
-    FieldDecl *Field = FieldDecl::Create(
-        const_cast<ASTContext &>(*Context), VaListTagDecl, SourceLocation(),
-        SourceLocation(), &Context->Idents.get(FieldNames[i]), FieldTypes[i],
-        /*TInfo=*/nullptr,
-        /*BitWidth=*/nullptr,
-        /*Mutable=*/false, ICIS_NoInit);
-    Field->setAccess(AS_public);
-    VaListTagDecl->addDecl(Field);
-  }
-  VaListTagDecl->completeDefinition();
-  Context->VaListTagDecl = VaListTagDecl;
-  CanQualType VaListTagType = Context->getCanonicalTagType(VaListTagDecl);
-
-  // } __va_list_tag;
-  TypedefDecl *VaListTagTypedefDecl =
-      Context->buildImplicitTypedef(VaListTagType, "__va_list_tag");
-
-  QualType VaListTagTypedefType =
-      Context->getTypedefType(ElaboratedTypeKeyword::None,
-                              /*Qualifier=*/std::nullopt, VaListTagTypedefDecl);
-
-  // typedef __va_list_tag __builtin_va_list[1];
-  llvm::APInt Size(Context->getTypeSize(Context->getSizeType()), 1);
-  QualType VaListTagArrayType = Context->getConstantArrayType(
-      VaListTagTypedefType, Size, nullptr, ArraySizeModifier::Normal, 0);
-
-  return Context->buildImplicitTypedef(VaListTagArrayType, "__builtin_va_list");
-}
-
-static TypedefDecl *
-CreateXtensaABIBuiltinVaListDecl(const ASTContext *Context) {
-  // typedef struct __va_list_tag {
-  RecordDecl *VaListTagDecl = Context->buildImplicitRecord("__va_list_tag");
-
-  VaListTagDecl->startDefinition();
-
-  // int* __va_stk;
-  // int* __va_reg;
-  // int __va_ndx;
-  constexpr size_t NumFields = 3;
-  QualType FieldTypes[NumFields] = {Context->getPointerType(Context->IntTy),
-                                    Context->getPointerType(Context->IntTy),
-                                    Context->IntTy};
-  const char *FieldNames[NumFields] = {"__va_stk", "__va_reg", "__va_ndx"};
-
-  // Create fields
-  for (unsigned i = 0; i < NumFields; ++i) {
-    FieldDecl *Field = FieldDecl::Create(
-        *Context, VaListTagDecl, SourceLocation(), SourceLocation(),
-        &Context->Idents.get(FieldNames[i]), FieldTypes[i], /*TInfo=*/nullptr,
-        /*BitWidth=*/nullptr,
-        /*Mutable=*/false, ICIS_NoInit);
-    Field->setAccess(AS_public);
-    VaListTagDecl->addDecl(Field);
-  }
-  VaListTagDecl->completeDefinition();
-  Context->VaListTagDecl = VaListTagDecl;
-  CanQualType VaListTagType = Context->getCanonicalTagType(VaListTagDecl);
-
-  // } __va_list_tag;
-  TypedefDecl *VaListTagTypedefDecl =
-      Context->buildImplicitTypedef(VaListTagType, "__builtin_va_list");
-
-  return VaListTagTypedefDecl;
-}
-
 static TypedefDecl *CreateVaListDecl(const ASTContext *Context,
                                      TargetInfo::BuiltinVaListKind Kind) {
   switch (Kind) {
   case TargetInfo::CharPtrBuiltinVaList:
     return CreateCharPtrBuiltinVaListDecl(Context);
-  case TargetInfo::VoidPtrBuiltinVaList:
-    return CreateVoidPtrBuiltinVaListDecl(Context);
   case TargetInfo::AArch64ABIBuiltinVaList:
     return CreateAArch64ABIBuiltinVaListDecl(Context);
-  case TargetInfo::PowerABIBuiltinVaList:
-    return CreatePowerABIBuiltinVaListDecl(Context);
   case TargetInfo::X86_64ABIBuiltinVaList:
     return CreateX86_64ABIBuiltinVaListDecl(Context);
-  case TargetInfo::AAPCSABIBuiltinVaList:
-    return CreateAAPCSABIBuiltinVaListDecl(Context);
-  case TargetInfo::SystemZBuiltinVaList:
-    return CreateSystemZBuiltinVaListDecl(Context);
-  case TargetInfo::HexagonBuiltinVaList:
-    return CreateHexagonBuiltinVaListDecl(Context);
-  case TargetInfo::XtensaABIBuiltinVaList:
-    return CreateXtensaABIBuiltinVaListDecl(Context);
   }
 
   llvm_unreachable("Unhandled __builtin_va_list type kind");

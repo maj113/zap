@@ -12,13 +12,6 @@
 
 namespace clang::CodeGenUtils {
 
-LangAS getGlobalConstantAddressSpace(const LangOptions &LangOpts,
-                                     const TargetInfo &Target) {
-  if (auto AS = Target.getConstantAddressSpace())
-    return *AS;
-  return LangAS::Default;
-}
-
 bool hasUnwindExceptions(const LangOptions &LangOpts) {
   // If exceptions are completely disabled, obviously this is false.
   if (!LangOpts.Exceptions)

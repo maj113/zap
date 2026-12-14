@@ -372,7 +372,7 @@ static RawAddress createReferenceTemporary(CodeGenFunction &CGF,
         (Ty->isArrayType() || Ty->isRecordType()) &&
         Ty.isConstantStorage(CGF.getContext(), true, false))
       if (auto Init = ConstantEmitter(CGF).tryEmitAbstract(Inner, Ty)) {
-        auto AS = CGF.CGM.GetGlobalConstantAddressSpace();
+        auto AS = LangAS::Default;
         auto *GV = new llvm::GlobalVariable(
             CGF.CGM.getModule(), Init->getType(), /*isConstant=*/true,
             llvm::GlobalValue::PrivateLinkage, Init, ".ref.tmp", nullptr,
@@ -2782,8 +2782,7 @@ static Address emitArraySubscriptGEP(CodeGenFunction &CGF, Address addr,
 static Address emitArraySubscriptGEP(CodeGenFunction &CGF, Address addr,
                                      ArrayRef<llvm::Value *> indices,
                                      QualType eltType, bool inbounds,
-                                     bool signedIndices, SourceLocation loc,
-                                     QualType *arrayType = nullptr,
+                                     bool signedIndices,
                                      const llvm::Twine &name = "arrayidx") {
   // All the indices except that last must be zero.
 #ifndef NDEBUG
@@ -2803,26 +2802,9 @@ static Address emitArraySubscriptGEP(CodeGenFunction &CGF, Address addr,
   CharUnits eltAlign =
       getArrayElementAlign(addr.getAlignment(), indices.back(), eltSize);
 
-  llvm::Value *eltPtr;
-  auto LastIndex = dyn_cast<llvm::ConstantInt>(indices.back());
-  if (!LastIndex ||
-      !CGF.IsInPreservedAIRegion) {
-    addr = emitArraySubscriptGEP(CGF, addr, indices,
-                                 CGF.ConvertTypeForMem(eltType), inbounds,
-                                 signedIndices, eltAlign, name);
-    return addr;
-  } else {
-    // Remember the original array subscript for bpf target
-    unsigned idx = LastIndex->getZExtValue();
-    llvm::DIType *DbgInfo = nullptr;
-    if (arrayType)
-      DbgInfo = CGF.getDebugInfo()->getOrCreateStandaloneType(*arrayType, loc);
-    eltPtr = CGF.Builder.CreatePreserveArrayAccessIndex(
-        addr.getElementType(), addr.emitRawPointer(CGF), indices.size() - 1,
-        idx, DbgInfo);
-  }
-
-  return Address(eltPtr, CGF.ConvertTypeForMem(eltType), eltAlign);
+  return emitArraySubscriptGEP(CGF, addr, indices,
+                               CGF.ConvertTypeForMem(eltType), inbounds,
+                               signedIndices, eltAlign, name);
 }
 
 LValue CodeGenFunction::EmitArraySubscriptExpr(const ArraySubscriptExpr *E) {
@@ -2872,7 +2854,7 @@ LValue CodeGenFunction::EmitArraySubscriptExpr(const ArraySubscriptExpr *E) {
 
     QualType EltType = LV.getType()->castAs<VectorType>()->getElementType();
     Addr = emitArraySubscriptGEP(*this, Addr, Idx, EltType, /*inbounds*/ true,
-                                 SignedIndices, E->getExprLoc());
+                                 SignedIndices);
     return MakeAddrLValue(Addr, EltType, LV.getBaseInfo(),
                           CGM.getTBAAInfoForSubobject(LV, EltType));
   }
@@ -2903,7 +2885,7 @@ LValue CodeGenFunction::EmitArraySubscriptExpr(const ArraySubscriptExpr *E) {
 
     Addr = emitArraySubscriptGEP(*this, Addr, Idx, vla->getElementType(),
                                  !getLangOpts().PointerOverflowDefined,
-                                 SignedIndices, E->getExprLoc());
+                                 SignedIndices);
 
   } else if (const Expr *Array = isSimpleArrayDecayOperand(E->getBase())) {
     // If this is A[i] where A is an array, the frontend will have decayed the
@@ -2916,11 +2898,9 @@ LValue CodeGenFunction::EmitArraySubscriptExpr(const ArraySubscriptExpr *E) {
     auto *Idx = EmitIdxAfterBase(/*Promote*/true);
 
     // Propagate the alignment from the array itself to the result.
-    QualType arrayType = Array->getType();
     Addr = emitArraySubscriptGEP(
         *this, ArrayLV.getAddress(), {CGM.getSize(CharUnits::Zero()), Idx},
-        E->getType(), !getLangOpts().PointerOverflowDefined, SignedIndices,
-        E->getExprLoc(), &arrayType);
+        E->getType(), !getLangOpts().PointerOverflowDefined, SignedIndices);
     EltBaseInfo = ArrayLV.getBaseInfo();
     if (!CGM.getCodeGenOpts().NewStructPathTBAA) {
       // Since CodeGenTBAA::getTypeInfoHelper only handles array types for
@@ -2953,10 +2933,9 @@ LValue CodeGenFunction::EmitArraySubscriptExpr(const ArraySubscriptExpr *E) {
     Address BaseAddr =
         EmitPointerWithAlignment(E->getBase(), &EltBaseInfo, &EltTBAAInfo);
     auto *Idx = EmitIdxAfterBase(/*Promote*/true);
-    QualType ptrType = E->getBase()->getType();
     Addr = emitArraySubscriptGEP(*this, BaseAddr, Idx, E->getType(),
                                  !getLangOpts().PointerOverflowDefined,
-                                 SignedIndices, E->getExprLoc(), &ptrType);
+                                 SignedIndices);
   }
 
   return MakeAddrLValue(Addr, E->getType(), EltBaseInfo, EltTBAAInfo);
@@ -3195,19 +3174,6 @@ static Address emitAddrOfFieldStorage(CodeGenFunction &CGF, Address base,
   return CGF.EmitAddressOfPFPField(base, Addr, field);
 }
 
-static Address emitPreserveStructAccess(CodeGenFunction &CGF, LValue base,
-                                        Address addr, const FieldDecl *field) {
-  const RecordDecl *rec = field->getParent();
-  auto [DbgInfo, DIIndex] =
-      CGF.getDebugInfo()->getOrCreatePreserveAccessInfo(base.getType(), field);
-
-  unsigned idx =
-      CGF.CGM.getTypes().getCGRecordLayout(rec).getLLVMFieldNo(field);
-
-  return CGF.Builder.CreatePreserveStructAccessIndex(addr, idx, DIIndex,
-                                                     DbgInfo);
-}
-
 static bool hasAnyVptr(const QualType Type, const ASTContext &Context) {
   const auto *RD = Type.getTypePtr()->getAsCXXRecordDecl();
   if (!RD)
@@ -3243,22 +3209,12 @@ LValue CodeGenFunction::EmitLValueForField(LValue base, const FieldDecl *field,
                                  .isVolatileQualified();
     Address Addr = base.getAddress();
     unsigned Idx = RL.getLLVMFieldNo(field);
-    const RecordDecl *rec = field->getParent();
-    if (!UseVolatile) {
-      if (!IsInPreservedAIRegion) {
-        if (Idx != 0) {
-          // For structs, we GEP to the field that the record layout suggests.
-          if (!IsInBounds)
-            Addr = Builder.CreateConstGEP2_32(Addr, 0, Idx, field->getName());
-          else
-            Addr = Builder.CreateStructGEP(Addr, Idx, field->getName());
-        }
-      } else {
-        auto [DbgInfo, DIIndex] = getDebugInfo()->getOrCreatePreserveAccessInfo(
-            getContext().getCanonicalTagType(rec), field);
-        Addr = Builder.CreatePreserveStructAccessIndex(Addr, Idx, DIIndex,
-                                                       DbgInfo);
-      }
+    if (!UseVolatile && Idx != 0) {
+      // For structs, we GEP to the field that the record layout suggests.
+      if (!IsInBounds)
+        Addr = Builder.CreateConstGEP2_32(Addr, 0, Idx, field->getName());
+      else
+        Addr = Builder.CreateStructGEP(Addr, Idx, field->getName());
     }
     const unsigned SS =
         UseVolatile ? Info.VolatileStorageSize : Info.StorageSize;
@@ -3327,24 +3283,11 @@ LValue CodeGenFunction::EmitLValueForField(LValue base, const FieldDecl *field,
       // a barrier every time CXXRecord field with vptr is referenced.
       addr = Builder.CreateLaunderInvariantGroup(addr);
 
-    if (IsInPreservedAIRegion) {
-      // Remember the original union field index
-      auto [DbgInfo, DIIndex] =
-          getDebugInfo()->getOrCreatePreserveAccessInfo(base.getType(), field);
-      addr = Address(Builder.CreatePreserveUnionAccessIndex(
-                         addr.emitRawPointer(*this), DIIndex, DbgInfo),
-                     addr.getElementType(), addr.getAlignment());
-    }
-
     if (FieldType->isReferenceType())
       addr = addr.withElementType(CGM.getTypes().ConvertTypeForMem(FieldType));
   } else {
-    if (!IsInPreservedAIRegion)
-      // For structs, we GEP to the field that the record layout suggests.
-      addr = emitAddrOfFieldStorage(*this, addr, field, IsInBounds);
-    else
-      // Remember the original struct field index
-      addr = emitPreserveStructAccess(*this, base, addr, field);
+    // For structs, we GEP to the field that the record layout suggests.
+    addr = emitAddrOfFieldStorage(*this, addr, field, IsInBounds);
   }
 
   // If this is a reference field, load the reference right now.

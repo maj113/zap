@@ -370,7 +370,7 @@ CodeGenModule::CodeGenModule(ASTContext &C,
   ProgramPtrTy =
       llvm::PointerType::get(LLVMContext, DL.getProgramAddressSpace());
   ConstGlobalsPtrTy = llvm::PointerType::get(
-      LLVMContext, C.getTargetAddressSpace(GetGlobalConstantAddressSpace()));
+      LLVMContext, C.getTargetAddressSpace(LangAS::Default));
 
   RuntimeCC = getTargetCodeGenInfo().getABIInfo().getRuntimeCC();
 
@@ -4534,29 +4534,6 @@ LangAS CodeGenModule::GetGlobalVarAddressSpace(const VarDecl *D) {
   return getTargetCodeGenInfo().getGlobalVarAddressSpace(*this, D);
 }
 
-LangAS CodeGenModule::GetGlobalConstantAddressSpace() const {
-  return CodeGenUtils::getGlobalConstantAddressSpace(LangOpts, getTarget());
-}
-
-// In address space agnostic languages, string literals are in default address
-// space in AST. However, certain targets (e.g. amdgpu) request them to be
-// emitted in constant address space in LLVM IR. To be consistent with other
-// parts of AST, string literal global variables in constant address space
-// need to be casted to default address space before being put into address
-// map and referenced by other part of CodeGen.
-static llvm::Constant *
-castStringLiteralToDefaultAddressSpace(CodeGenModule &CGM,
-                                       llvm::GlobalVariable *GV) {
-  llvm::Constant *Cast = GV;
-  auto AS = CGM.GetGlobalConstantAddressSpace();
-  if (AS != LangAS::Default)
-    Cast = CGM.performAddrSpaceCast(
-        GV, llvm::PointerType::get(
-                CGM.getLLVMContext(),
-                CGM.getContext().getTargetAddressSpace(LangAS::Default)));
-  return Cast;
-}
-
 template<typename SomeDecl>
 void CodeGenModule::MaybeHandleStaticInExternC(const SomeDecl *D,
                                                llvm::GlobalValue *GV) {
@@ -5527,8 +5504,8 @@ static llvm::GlobalVariable *
 GenerateStringLiteral(llvm::Constant *C, llvm::GlobalValue::LinkageTypes LT,
                       CodeGenModule &CGM, StringRef GlobalName,
                       CharUnits Alignment) {
-  unsigned AddrSpace = CGM.getContext().getTargetAddressSpace(
-      CGM.GetGlobalConstantAddressSpace());
+  unsigned AddrSpace =
+      CGM.getContext().getTargetAddressSpace(LangAS::Default);
 
   llvm::Module &M = CGM.getModule();
   // Create a global variable for this string
@@ -5566,7 +5543,7 @@ CodeGenModule::GetAddrOfConstantStringFromLiteral(const StringLiteral *S,
     if (auto GV = *Entry) {
       if (Alignment.getAsAlign() > GV->getAlign().valueOrOne())
         GV->setAlignment(Alignment.getAsAlign());
-      return ConstantAddress(castStringLiteralToDefaultAddressSpace(*this, GV),
+      return ConstantAddress(GV,
                              GV->getValueType(), Alignment);
     }
   }
@@ -5598,7 +5575,7 @@ CodeGenModule::GetAddrOfConstantStringFromLiteral(const StringLiteral *S,
   if (Entry)
     *Entry = GV;
 
-  return ConstantAddress(castStringLiteralToDefaultAddressSpace(*this, GV),
+  return ConstantAddress(GV,
                          GV->getValueType(), Alignment);
 }
 
@@ -5621,7 +5598,7 @@ ConstantAddress CodeGenModule::GetAddrOfConstantCString(const std::string &Str,
     if (auto GV = *Entry) {
       if (Alignment.getAsAlign() > GV->getAlign().valueOrOne())
         GV->setAlignment(Alignment.getAsAlign());
-      return ConstantAddress(castStringLiteralToDefaultAddressSpace(*this, GV),
+      return ConstantAddress(GV,
                              GV->getValueType(), Alignment);
     }
   }
@@ -5632,7 +5609,7 @@ ConstantAddress CodeGenModule::GetAddrOfConstantCString(const std::string &Str,
   if (Entry)
     *Entry = GV;
 
-  return ConstantAddress(castStringLiteralToDefaultAddressSpace(*this, GV),
+  return ConstantAddress(GV,
                          GV->getValueType(), Alignment);
 }
 
