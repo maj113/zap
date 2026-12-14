@@ -17,7 +17,6 @@
 #include "clang/Basic/SourceManager.h"
 #include "clang/Lex/DirectoryLookup.h"
 #include "clang/Lex/ExternalPreprocessorSource.h"
-#include "clang/Lex/HeaderMap.h"
 #include "clang/Lex/HeaderSearchOptions.h"
 #include "clang/Lex/LexDiagnostic.h"
 #include "clang/Lex/Preprocessor.h"
@@ -105,52 +104,6 @@ void HeaderSearch::SetSearchPaths(ArrayRef<DirectoryLookup> Dirs,
   }
   AngledDirIdx = angledDirIdx;
   SystemDirIdx = systemDirIdx;
-  indexInitialHeaderMaps();
-}
-
-/// CreateHeaderMap - This method returns a HeaderMap for the specified
-/// FileEntry, uniquing them through the 'HeaderMaps' datastructure.
-const HeaderMap *HeaderSearch::CreateHeaderMap(FileEntryRef FE) {
-  // We expect the number of headermaps to be small, and almost always empty.
-  // If it ever grows, use of a linear search should be re-evaluated.
-  if (!HeaderMaps.empty()) {
-    for (unsigned i = 0, e = HeaderMaps.size(); i != e; ++i)
-      // Pointer equality comparison of FileEntries works because they are
-      // already uniqued by inode.
-      if (HeaderMaps[i].first == FE)
-        return HeaderMaps[i].second.get();
-  }
-
-  if (std::unique_ptr<HeaderMap> HM = HeaderMap::Create(FE, FileMgr)) {
-    HeaderMaps.emplace_back(FE, std::move(HM));
-    return HeaderMaps.back().second.get();
-  }
-
-  return nullptr;
-}
-
-void HeaderSearch::indexInitialHeaderMaps() {
-  llvm::StringMap<unsigned, llvm::BumpPtrAllocator> Index(NumSearchDirs);
-
-  // Iterate over all filename keys and associate them with the index i.
-  for (unsigned i = 0; i != NumSearchDirs; ++i) {
-    auto &Dir = SearchDirs[i];
-
-    // We're concerned with only the initial contiguous run of header
-    // maps within SearchDirs, which can be 99% of SearchDirs when
-    // SearchDirs.size() is ~10000.
-    if (!Dir.isHeaderMap()) {
-      SearchDirHeaderMapIndex = std::move(Index);
-      FirstNonHeaderMapSearchDirIdx = i;
-      break;
-    }
-
-    // Give earlier keys precedence over identical later keys.
-    auto Callback = [&](StringRef Filename) {
-      Index.try_emplace(Filename.lower(), i);
-    };
-    Dir.getHeaderMap()->forEachKey(Callback);
-  }
 }
 
 //===----------------------------------------------------------------------===//
@@ -162,10 +115,8 @@ void HeaderSearch::indexInitialHeaderMaps() {
 StringRef DirectoryLookup::getName() const {
   if (isNormalDir())
     return getDirRef()->getName();
-  if (isFramework())
-    return getFrameworkDirRef()->getName();
-  assert(isHeaderMap() && "Unknown DirectoryLookup");
-  return getHeaderMap()->getFileName();
+  assert(isFramework() && "Unknown DirectoryLookup");
+  return getFrameworkDirRef()->getName();
 }
 
 OptionalFileEntryRef HeaderSearch::lookupFileRef(StringRef FileName,
@@ -194,11 +145,8 @@ OptionalFileEntryRef DirectoryLookup::LookupFile(
     StringRef &Filename, HeaderSearch &HS, SourceLocation IncludeLoc,
     SmallVectorImpl<char> *SearchPath, SmallVectorImpl<char> *RelativePath,
     bool &InUserSpecifiedSystemFramework, bool &IsFrameworkFound,
-    bool &IsInHeaderMap, SmallVectorImpl<char> &MappedName,
     bool OpenFile) const {
   InUserSpecifiedSystemFramework = false;
-  IsInHeaderMap = false;
-  MappedName.clear();
 
   SmallString<1024> TmpDir;
   if (isNormalDir()) {
@@ -218,51 +166,9 @@ OptionalFileEntryRef DirectoryLookup::LookupFile(
     return HS.lookupFileRef(TmpDir, IncludeLoc, OpenFile);
   }
 
-  if (isFramework())
-    return DoFrameworkLookup(Filename, HS, SearchPath, RelativePath,
-                             InUserSpecifiedSystemFramework, IsFrameworkFound);
-
-  assert(isHeaderMap() && "Unknown directory lookup");
-  const HeaderMap *HM = getHeaderMap();
-  SmallString<1024> Path;
-  StringRef Dest = HM->lookupFilename(Filename, Path);
-  if (Dest.empty())
-    return std::nullopt;
-
-  IsInHeaderMap = true;
-
-  auto FixupSearchPath = [&](FileEntryRef File) -> OptionalFileEntryRef {
-    if (SearchPath) {
-      StringRef SearchPathRef(getName());
-      SearchPath->clear();
-      SearchPath->append(SearchPathRef.begin(), SearchPathRef.end());
-    }
-    if (RelativePath) {
-      RelativePath->clear();
-      RelativePath->append(Filename.begin(), Filename.end());
-    }
-    return File;
-  };
-
-  // Check if the headermap maps the filename to a framework include
-  // ("Foo.h" -> "Foo/Foo.h"), in which case continue header lookup using the
-  // framework include.
-  if (llvm::sys::path::is_relative(Dest)) {
-    MappedName.append(Dest.begin(), Dest.end());
-    Filename = StringRef(MappedName.begin(), MappedName.size());
-    Dest = HM->lookupFilename(Filename, Path);
-  }
-
-  if (auto Res = HS.getFileMgr().getOptionalFileRef(Dest, OpenFile)) {
-    return FixupSearchPath(*Res);
-  }
-
-  // Header maps need to be marked as used whenever the filename matches.
-  // The case where the target file **exists** is handled by callee of this
-  // function as part of the regular logic that applies to include search paths.
-  // The case where the target file **does not exist** is handled here:
-  HS.noteLookupUsage(HS.searchDirIdx(*this), IncludeLoc);
-  return std::nullopt;
+  assert(isFramework() && "Unknown directory lookup");
+  return DoFrameworkLookup(Filename, HS, SearchPath, RelativePath,
+                           InUserSpecifiedSystemFramework, IsFrameworkFound);
 }
 
 /// DoFrameworkLookup - Do a lookup of the specified file in the current
@@ -396,14 +302,6 @@ static bool checkMSVCHeaderSearch(DiagnosticsEngine &Diags,
   return false;
 }
 
-static const char *copyString(StringRef Str, llvm::BumpPtrAllocator &Alloc) {
-  assert(!Str.empty());
-  char *CopyStr = Alloc.Allocate<char>(Str.size()+1);
-  std::copy(Str.begin(), Str.end(), CopyStr);
-  CopyStr[Str.size()] = '\0';
-  return CopyStr;
-}
-
 static bool isFrameworkStylePath(StringRef Path, bool &IsPrivateHeader,
                                  SmallVectorImpl<char> &FrameworkName,
                                  SmallVectorImpl<char> &IncludeSpelling) {
@@ -448,8 +346,7 @@ static bool isFrameworkStylePath(StringRef Path, bool &IsPrivateHeader,
 static void
 diagnoseFrameworkInclude(DiagnosticsEngine &Diags, SourceLocation IncludeLoc,
                          StringRef Includer, StringRef IncludeFilename,
-                         FileEntryRef IncludeFE, bool isAngled = false,
-                         bool FoundByHeaderMap = false) {
+                         FileEntryRef IncludeFE, bool isAngled = false) {
   bool IsIncluderPrivateHeader = false;
   SmallString<128> FromFramework, ToFramework;
   SmallString<128> FromIncludeSpelling, ToIncludeSpelling;
@@ -461,7 +358,7 @@ diagnoseFrameworkInclude(DiagnosticsEngine &Diags, SourceLocation IncludeLoc,
       isFrameworkStylePath(IncludeFE.getName(), IsIncludeePrivateHeader,
                            ToFramework, ToIncludeSpelling);
 
-  if (!isAngled && !FoundByHeaderMap) {
+  if (!isAngled) {
     SmallString<128> NewInclude("<");
     if (IsIncludeeInFramework) {
       NewInclude += ToIncludeSpelling;
@@ -553,13 +450,10 @@ OptionalFileEntryRef HeaderSearch::LookupFile(
     ConstSearchDirIterator FromDir, ConstSearchDirIterator *CurDirArg,
     ArrayRef<std::pair<OptionalFileEntryRef, DirectoryEntryRef>> Includers,
     SmallVectorImpl<char> *SearchPath, SmallVectorImpl<char> *RelativePath,
-    bool *IsMapped, bool *IsFrameworkFound, bool SkipCache, bool OpenFile,
+    bool *IsFrameworkFound, bool SkipCache, bool OpenFile,
     bool CacheFailures) {
   ConstSearchDirIterator CurDirLocal = nullptr;
   ConstSearchDirIterator &CurDir = CurDirArg ? *CurDirArg : CurDirLocal;
-
-  if (IsMapped)
-    *IsMapped = false;
 
   if (IsFrameworkFound)
     *IsFrameworkFound = false;
@@ -676,60 +570,25 @@ OptionalFileEntryRef HeaderSearch::LookupFile(
       // HIT: Skip querying potentially lots of directories for this lookup.
       if (CacheLookup.HitIt)
         It = CacheLookup.HitIt;
-      if (CacheLookup.MappedName) {
-        Filename = CacheLookup.MappedName;
-        if (IsMapped)
-          *IsMapped = true;
-      }
     } else {
       // MISS: This is the first query, or the previous query didn't match
       // our search start.  We will fill in our found location below, so prime
       // the start point value.
       CacheLookup.reset(/*NewStartIt=*/NextIt);
-
-      if (It == search_dir_begin() && FirstNonHeaderMapSearchDirIdx > 0) {
-        // Handle cold misses of user includes in the presence of many header
-        // maps.  We avoid searching perhaps thousands of header maps by
-        // jumping directly to the correct one or jumping beyond all of them.
-        auto Iter = SearchDirHeaderMapIndex.find(Filename.lower());
-        if (Iter == SearchDirHeaderMapIndex.end())
-          // Not in index => Skip to first SearchDir after initial header maps
-          It = search_dir_nth(FirstNonHeaderMapSearchDirIdx);
-        else
-          // In index => Start with a specific header map
-          It = search_dir_nth(Iter->second);
-      }
     }
   } else {
     CacheLookup.reset(/*NewStartIt=*/NextIt);
   }
 
-  SmallString<64> MappedName;
-
   // Check each directory in sequence to see if it contains this file.
   for (; It != search_dir_end(); ++It) {
     bool InUserSpecifiedSystemFramework = false;
-    bool IsInHeaderMap = false;
     bool IsFrameworkFoundInDir = false;
     OptionalFileEntryRef File = It->LookupFile(
         Filename, *this, IncludeLoc, SearchPath, RelativePath,
-        InUserSpecifiedSystemFramework, IsFrameworkFoundInDir, IsInHeaderMap,
-        MappedName, OpenFile);
-    if (!MappedName.empty()) {
-      assert(IsInHeaderMap && "MappedName should come from a header map");
-      CacheLookup.MappedName =
-          copyString(MappedName, LookupFileCache.getAllocator());
-    }
-    if (IsMapped)
-      // A filename is mapped when a header map remapped it to a relative path
-      // used in subsequent header search or to an absolute path pointing to an
-      // existing file.
-      *IsMapped |= (!MappedName.empty() || (IsInHeaderMap && File));
+        InUserSpecifiedSystemFramework, IsFrameworkFoundInDir, OpenFile);
     if (IsFrameworkFound)
-      // Because we keep a filename remapped for subsequent search directory
-      // lookups, ignore IsFrameworkFoundInDir after the first remapping and not
-      // just for remapping in a current search directory.
-      *IsFrameworkFound |= (IsFrameworkFoundInDir && !CacheLookup.MappedName);
+      *IsFrameworkFound |= IsFrameworkFoundInDir;
     if (!File)
       continue;
 
@@ -766,11 +625,10 @@ OptionalFileEntryRef HeaderSearch::LookupFile(
     if (checkMSVCHeaderSearch(Diags, MSFE, &File->getFileEntry(), IncludeLoc))
       return MSFE;
 
-    bool FoundByHeaderMap = !IsMapped ? false : *IsMapped;
     if (!Includers.empty())
       diagnoseFrameworkInclude(Diags, IncludeLoc,
                                Includers.front().second.getName(), Filename,
-                               *File, isAngled, FoundByHeaderMap);
+                               *File, isAngled);
 
     // Remember this location for the next lookup we do.
     cacheLookupSuccess(CacheLookup, It, IncludeLoc);

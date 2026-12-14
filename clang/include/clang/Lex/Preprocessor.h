@@ -1599,8 +1599,8 @@ public:
   LookupFile(SourceLocation FilenameLoc, StringRef Filename, bool isAngled,
              ConstSearchDirIterator FromDir, const FileEntry *FromFile,
              ConstSearchDirIterator *CurDir, SmallVectorImpl<char> *SearchPath,
-             SmallVectorImpl<char> *RelativePath, bool *IsMapped,
-             bool *IsFrameworkFound, bool SkipCache = false,
+             SmallVectorImpl<char> *RelativePath, bool *IsFrameworkFound,
+             bool SkipCache = false,
              bool OpenFile = true, bool CacheFailures = true);
 
   /// Given a "Filename" or \<Filename> reference, look up the indicated embed
@@ -1873,7 +1873,7 @@ private:
   OptionalFileEntryRef LookupHeaderIncludeOrImport(
       ConstSearchDirIterator *CurDir, StringRef &Filename,
       SourceLocation FilenameLoc, CharSourceRange FilenameRange,
-      const Token &FilenameTok, bool &IsFrameworkFound, bool &IsMapped,
+      const Token &FilenameTok, bool &IsFrameworkFound,
       ConstSearchDirIterator LookupFrom,
       const FileEntry *LookupFromFile, StringRef &LookupFilename,
       SmallVectorImpl<char> &RelativePath, SmallVectorImpl<char> &SearchPath,
