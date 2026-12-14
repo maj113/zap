@@ -41,6 +41,7 @@
 #include "llvm/Target/TargetOptions.h"
 #include "llvm/TargetParser/Triple.h"
 #include "llvm/Transforms/CFGuard.h"
+#include <atomic>
 #include <memory>
 #include <optional>
 
@@ -150,7 +151,8 @@ X86TargetMachine::X86TargetMachine(const Target &T, const Triple &TT,
     : CodeGenTargetMachineImpl(T, TT, CPU, FS, Options,
                                getEffectiveRelocModel(TT, JIT, RM),
                                getEffectiveX86CodeModel(TT, CM, JIT), OL),
-      TLOF(createTLOF(getTargetTriple())), IsJIT(JIT) {
+      TLOF(createTLOF(getTargetTriple())),
+      SubtargetGeneration(newSubtargetGeneration()), IsJIT(JIT) {
   if (TT.isOSBinFormatMachO()) {
     this->Options.TrapUnreachable = true;
     this->Options.NoTrapAfterNoreturn = true;
@@ -165,6 +167,35 @@ X86TargetMachine::X86TargetMachine(const Target &T, const Triple &TT,
 }
 
 X86TargetMachine::~X86TargetMachine() = default;
+
+namespace {
+/// A thread's recent getSubtargetImpl results. A hit avoids building, hashing
+/// and probing the SubtargetMap key, which for long target-features strings
+/// dominated the lookup. Each entry points at its SubtargetMap key, which
+/// stays valid until reset() renews the generation, and records where each
+/// input sits in that key. Per thread (trivially destructible), so threads
+/// that share a TargetMachine only read its SubtargetMap as before.
+struct SubtargetLookup {
+  uint64_t Generation; // 0: unused
+  const char *Key;
+  uint32_t PreferOff, PreferLen, MinLegalOff, MinLegalLen;
+  uint32_t CPUOff, CPULen, TuneOff, TuneLen, FSOff, FSLen;
+  bool SoftFloat, MinSizeJT;
+  X86Subtarget *Subtarget;
+
+  StringRef part(uint32_t Off, uint32_t Len) const {
+    return StringRef(Key + Off, Len);
+  }
+};
+constexpr unsigned NumSubtargetLookups = 4;
+thread_local SubtargetLookup SubtargetLookups[NumSubtargetLookups] = {};
+thread_local unsigned NextSubtargetLookup = 0;
+std::atomic<uint64_t> SubtargetGenerations{0};
+} // namespace
+
+uint64_t X86TargetMachine::newSubtargetGeneration() {
+  return ++SubtargetGenerations;
+}
 
 const X86Subtarget *
 X86TargetMachine::getSubtargetImpl(const Function &F) const {
@@ -183,34 +214,28 @@ X86TargetMachine::getSubtargetImpl(const Function &F) const {
   StringRef FS =
       FSAttr.isValid() ? FSAttr.getValueAsString() : (StringRef)TargetFS;
 
-  SmallString<512> Key;
-  // The additions here are ordered so that the definitely short strings are
-  // added first so we won't exceed the small size. We append the
-  // much longer FS string at the end so that we only heap allocate at most
-  // one time.
-
   // Extract prefer-vector-width attribute.
   unsigned PreferVectorWidthOverride = 0;
+  StringRef PreferVecWidth;
   Attribute PreferVecWidthAttr = F.getFnAttribute("prefer-vector-width");
   if (PreferVecWidthAttr.isValid()) {
     StringRef Val = PreferVecWidthAttr.getValueAsString();
     unsigned Width;
     if (!Val.getAsInteger(0, Width)) {
-      Key += 'p';
-      Key += Val;
+      PreferVecWidth = Val;
       PreferVectorWidthOverride = Width;
     }
   }
 
   // Extract min-legal-vector-width attribute.
   unsigned RequiredVectorWidth = UINT32_MAX;
+  StringRef MinLegalVecWidth;
   Attribute MinLegalVecWidthAttr = F.getFnAttribute("min-legal-vector-width");
   if (MinLegalVecWidthAttr.isValid()) {
     StringRef Val = MinLegalVecWidthAttr.getValueAsString();
     unsigned Width;
     if (!Val.getAsInteger(0, Width)) {
-      Key += 'm';
-      Key += Val;
+      MinLegalVecWidth = Val;
       RequiredVectorWidth = Width;
     }
   }
@@ -223,17 +248,6 @@ X86TargetMachine::getSubtargetImpl(const Function &F) const {
   const unsigned MinSizeJumpTableEntries =
       BackendOpts.X86MinSizeJumpTableEntries;
   const bool MinSizeJT = MinSizeJumpTableEntries && F.hasMinSize();
-  if (MinSizeJT)
-    Key += 'j';
-
-  // Add CPU to the Key.
-  Key += CPU;
-
-  // Add tune CPU to the Key.
-  Key += TuneCPU;
-
-  // Keep track of the start of the feature portion of the string.
-  unsigned FSStart = Key.size();
 
   // FIXME: This is related to the code below to reset the target options,
   // we need to know whether or not the soft float flag is set on the
@@ -241,26 +255,82 @@ X86TargetMachine::getSubtargetImpl(const Function &F) const {
   // it as a key for the subtarget since that can be the only difference
   // between two functions.
   bool SoftFloat = F.getFnAttribute("use-soft-float").getValueAsBool();
+
+  // The inputs above determine the subtarget, as they determine the key below.
+  for (const SubtargetLookup &L : SubtargetLookups)
+    if (L.Generation == SubtargetGeneration && L.SoftFloat == SoftFloat &&
+        L.MinSizeJT == MinSizeJT && L.part(L.FSOff, L.FSLen) == FS &&
+        L.part(L.CPUOff, L.CPULen) == CPU &&
+        L.part(L.TuneOff, L.TuneLen) == TuneCPU &&
+        L.part(L.PreferOff, L.PreferLen) == PreferVecWidth &&
+        L.part(L.MinLegalOff, L.MinLegalLen) == MinLegalVecWidth)
+      return L.Subtarget;
+
+  SubtargetLookup L = {};
+  SmallString<512> Key;
+  // The additions here are ordered so that the definitely short strings are
+  // added first so we won't exceed the small size. We append the
+  // much longer FS string at the end so that we only heap allocate at most
+  // one time.
+  if (!PreferVecWidth.empty()) {
+    Key += 'p';
+    L.PreferOff = Key.size();
+    L.PreferLen = PreferVecWidth.size();
+    Key += PreferVecWidth;
+  }
+  if (!MinLegalVecWidth.empty()) {
+    Key += 'm';
+    L.MinLegalOff = Key.size();
+    L.MinLegalLen = MinLegalVecWidth.size();
+    Key += MinLegalVecWidth;
+  }
+  if (MinSizeJT)
+    Key += 'j';
+
+  // Add CPU to the Key.
+  L.CPUOff = Key.size();
+  L.CPULen = CPU.size();
+  Key += CPU;
+
+  // Add tune CPU to the Key.
+  L.TuneOff = Key.size();
+  L.TuneLen = TuneCPU.size();
+  Key += TuneCPU;
+
+  // Keep track of the start of the feature portion of the string.
+  unsigned FSStart = Key.size();
+
   // If the soft float attribute is set on the function turn on the soft float
   // subtarget feature.
   if (SoftFloat)
     Key += FS.empty() ? "+soft-float" : "+soft-float,";
 
+  L.FSOff = Key.size();
+  L.FSLen = FS.size();
   Key += FS;
 
   // We may have added +soft-float to the features so move the StringRef to
   // point to the full string in the Key.
-  FS = Key.substr(FSStart);
+  StringRef FullFS = Key.substr(FSStart);
 
-  auto &I = SubtargetMap[Key];
+  auto &Entry = *SubtargetMap.try_emplace(Key).first;
+  auto &I = Entry.second;
   if (!I) {
     I = std::make_unique<X86Subtarget>(
-        TargetTriple, CPU, TuneCPU, FS, *this,
+        TargetTriple, CPU, TuneCPU, FullFS, *this,
         MaybeAlign(F.getParent()->getOverrideStackAlignment()),
         PreferVectorWidthOverride, RequiredVectorWidth);
     if (MinSizeJT)
       I->setMinimumJumpTableEntries(MinSizeJumpTableEntries);
   }
+
+  L.Generation = SubtargetGeneration;
+  L.Key = Entry.getKeyData();
+  L.SoftFloat = SoftFloat;
+  L.MinSizeJT = MinSizeJT;
+  L.Subtarget = I.get();
+  SubtargetLookups[NextSubtargetLookup] = L;
+  NextSubtargetLookup = (NextSubtargetLookup + 1) % NumSubtargetLookups;
   return I.get();
 }
 
@@ -272,7 +342,10 @@ bool X86TargetMachine::isNoopAddrSpaceCast(const DataLayout &DL, unsigned SrcAS,
   return SrcAS < 256 && DestAS < 256;
 }
 
-void X86TargetMachine::reset() { SubtargetMap.clear(); }
+void X86TargetMachine::reset() {
+  SubtargetMap.clear();
+  SubtargetGeneration = newSubtargetGeneration();
+}
 
 ScheduleDAGInstrs *
 X86TargetMachine::createMachineScheduler(MachineSchedContext *C) const {
