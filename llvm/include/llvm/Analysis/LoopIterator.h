@@ -37,8 +37,8 @@ class LoopBlocksTraversal;
 class LoopBlocksDFS {
 public:
   /// Postorder list iterators.
-  typedef std::vector<BasicBlock*>::const_iterator POIterator;
-  typedef std::vector<BasicBlock*>::const_reverse_iterator RPOIterator;
+  typedef SmallVectorImpl<BasicBlock *>::const_iterator POIterator;
+  typedef SmallVectorImpl<BasicBlock *>::const_reverse_iterator RPOIterator;
 
   friend class LoopBlocksTraversal;
 
@@ -49,7 +49,7 @@ private:
   /// preorder visited by DFS. It's postorder number is initially zero and set
   /// to nonzero after it is finished by postorder traversal.
   DenseMap<BasicBlock*, unsigned> PostNumbers;
-  std::vector<BasicBlock*> PostBlocks;
+  SmallVector<BasicBlock *, 0> PostBlocks;
 
 public:
   LoopBlocksDFS(Loop *Container) :

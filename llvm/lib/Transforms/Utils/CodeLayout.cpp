@@ -92,9 +92,9 @@ struct NodeT {
   // The offset of the node in the current chain.
   mutable uint64_t EstimatedAddr{0};
   // Outgoing jumps from the node.
-  std::vector<JumpT *> OutJumps;
+  SmallVector<JumpT *> OutJumps;
   // Incoming jumps to the node.
-  std::vector<JumpT *> InJumps;
+  SmallVector<JumpT *> InJumps;
 };
 
 /// An arc in the graph, typically corresponding to a jump between two nodes.
@@ -155,7 +155,7 @@ struct ChainT {
     Edges.push_back(std::make_pair(Other, Edge));
   }
 
-  void merge(ChainT *Other, std::vector<NodeT *> MergedBlocks) {
+  void merge(ChainT *Other, SmallVector<NodeT *> MergedBlocks) {
     Nodes = std::move(MergedBlocks);
     // Update the chain's data.
     ExecutionCount += Other->ExecutionCount;
@@ -172,9 +172,7 @@ struct ChainT {
 
   void clear() {
     Nodes.clear();
-    Nodes.shrink_to_fit();
     Edges.clear();
-    Edges.shrink_to_fit();
   }
 
   // Unique chain identifier.
@@ -185,9 +183,9 @@ struct ChainT {
   // The total size of the chain.
   uint64_t Size{0};
   // Nodes of the chain.
-  std::vector<NodeT *> Nodes;
+  SmallVector<NodeT *> Nodes;
   // Adjacent chains and corresponding edges (lists of jumps).
-  std::vector<std::pair<ChainT *, ChainEdge *>> Edges;
+  SmallVector<std::pair<ChainT *, ChainEdge *>> Edges;
 };
 
 /// An edge in the graph representing jumps between two chains.
@@ -209,14 +207,13 @@ struct ChainEdge {
 
   bool isSelfEdge() const { return SrcChain == DstChain; }
 
-  const std::vector<JumpT *> &jumps() const { return Jumps; }
+  const SmallVector<JumpT *> &jumps() const { return Jumps; }
 
   void appendJump(JumpT *Jump) { Jumps.push_back(Jump); }
 
   void moveJumps(ChainEdge *Other) {
     llvm::append_range(Jumps, Other->Jumps);
     Other->Jumps.clear();
-    Other->Jumps.shrink_to_fit();
   }
 
   void changeEndpoint(ChainT *From, ChainT *To) {
@@ -238,7 +235,7 @@ private:
   // Destination chain.
   ChainT *DstChain{nullptr};
   // Original jumps in the binary with corresponding execution counts.
-  std::vector<JumpT *> Jumps;
+  SmallVector<JumpT *> Jumps;
   // Cached gain value for merging the pair of chains.
   MergeGainT CachedGain;
 };
@@ -276,7 +273,7 @@ void ChainT::mergeEdges(ChainT *Other) {
   }
 }
 
-using NodeIter = std::vector<NodeT *>::const_iterator;
+using NodeIter = SmallVector<NodeT *>::const_iterator;
 
 /// A wrapper around three concatenated vectors (chains) of nodes; it is used
 /// to avoid extra instantiation of the vectors. An omitted range is a pair of
@@ -297,8 +294,8 @@ struct MergedNodesT {
       Func(*It);
   }
 
-  std::vector<NodeT *> getNodes() const {
-    std::vector<NodeT *> Result;
+  SmallVector<NodeT *> getNodes() const {
+    SmallVector<NodeT *> Result;
     Result.reserve(std::distance(Begin1, End1) + std::distance(Begin2, End2) +
                    std::distance(Begin3, End3));
     Result.insert(Result.end(), Begin1, End1);
@@ -318,8 +315,8 @@ private:
 
 /// A wrapper around two concatenated vectors (chains) of jumps.
 struct MergedJumpsT {
-  MergedJumpsT(const std::vector<JumpT *> *Jumps1,
-               const std::vector<JumpT *> *Jumps2 = nullptr) {
+  MergedJumpsT(const SmallVector<JumpT *> *Jumps1,
+               const SmallVector<JumpT *> *Jumps2 = nullptr) {
     assert(!Jumps1->empty() && "cannot merge empty jump list");
     JumpArray[0] = Jumps1;
     JumpArray[1] = Jumps2;
@@ -333,7 +330,7 @@ struct MergedJumpsT {
   }
 
 private:
-  std::array<const std::vector<JumpT *> *, 2> JumpArray{nullptr, nullptr};
+  std::array<const SmallVector<JumpT *> *, 2> JumpArray{nullptr, nullptr};
 };
 
 /// Merge two chains of nodes respecting a given 'type' and 'offset'.
@@ -341,8 +338,8 @@ private:
 /// If MergeType == 0, then the result is a concatenation of two chains.
 /// Otherwise, the first chain is cut into two sub-chains at the offset,
 /// and merged using all possible ways of concatenating three chains.
-MergedNodesT mergeNodes(const std::vector<NodeT *> &X,
-                        const std::vector<NodeT *> &Y, size_t MergeOffset,
+MergedNodesT mergeNodes(const SmallVector<NodeT *> &X,
+                        const SmallVector<NodeT *> &Y, size_t MergeOffset,
                         MergeTypeT MergeType) {
   // Split the first chain, X, into X1 and X2.
   NodeIter BeginX1 = X.begin();
@@ -547,7 +544,7 @@ private:
 
     /// Given a list of merge types, try to merge two chains and update Gain
     /// with a better alternative.
-    auto tryChainMerging = [&](const std::vector<MergeTypeT> &MergeTypes) {
+    auto tryChainMerging = [&](const SmallVector<MergeTypeT> &MergeTypes) {
       // Apply the merge, compute the corresponding gain, and update the best
       // value, if the merge is beneficial.
       for (const MergeTypeT &MergeType : MergeTypes) {
@@ -666,7 +663,7 @@ private:
   /// Concatenate all chains into the final order.
   std::vector<uint64_t> concatChains() {
     // Collect chains and calculate density stats for their sorting.
-    std::vector<const ChainT *> SortedChains;
+    SmallVector<const ChainT *> SortedChains;
     DenseMap<const ChainT *, double> ChainDensity;
     for (ChainT &Chain : AllChains) {
       if (!Chain.Nodes.empty()) {
@@ -710,22 +707,22 @@ private:
   const size_t NumNodes;
 
   /// Successors of each node.
-  std::vector<std::vector<uint64_t>> SuccNodes;
+  SmallVector<SmallVector<uint64_t>> SuccNodes;
 
   /// Predecessors of each node.
-  std::vector<std::vector<uint64_t>> PredNodes;
+  SmallVector<SmallVector<uint64_t>> PredNodes;
 
   /// All nodes (functions) in the graph.
-  std::vector<NodeT> AllNodes;
+  SmallVector<NodeT> AllNodes;
 
   /// All jumps (function calls) between the nodes.
-  std::vector<JumpT> AllJumps;
+  SmallVector<JumpT> AllJumps;
 
   /// All chains of nodes.
-  std::vector<ChainT> AllChains;
+  SmallVector<ChainT> AllChains;
 
   /// All edges between the chains.
-  std::vector<ChainEdge> AllEdges;
+  SmallVector<ChainEdge> AllEdges;
 
   /// The total number of samples in the graph.
   uint64_t TotalSamples{0};

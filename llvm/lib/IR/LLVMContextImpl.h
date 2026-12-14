@@ -1762,7 +1762,7 @@ public:
   // aren't in the MDNodeSet, but they're still shared between objects, so no
   // one object can destroy them.  Keep track of them here so we can delete
   // them on context teardown.
-  std::vector<MDNode *> DistinctMDNodes;
+  SmallVector<MDNode *, 0> DistinctMDNodes;
 
   // Temporary nodes are caller-owned, but track live ones for persistent
   // metadata print IDs.
@@ -1773,7 +1773,7 @@ public:
   // possible to use SpecificBumpPtrAllocator. Instead, we use normal Alloc
   // for allocation and record all allocated pointers in this vector. In the
   // LLVMContext destructor, call the destuctors of everything in the vector.
-  std::vector<ConstantRangeListAttributeImpl *> ConstantRangeListAttributes;
+  SmallVector<ConstantRangeListAttributeImpl *, 0> ConstantRangeListAttributes;
 
   DenseMap<Type *, std::unique_ptr<ConstantAggregateZero>> CAZConstants;
 

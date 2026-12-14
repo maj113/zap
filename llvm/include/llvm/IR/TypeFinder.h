@@ -14,9 +14,9 @@
 #define LLVM_IR_TYPEFINDER_H
 
 #include "llvm/ADT/DenseSet.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/IR/Attributes.h"
 #include <cstddef>
-#include <vector>
 
 namespace llvm {
 
@@ -36,7 +36,7 @@ class TypeFinder {
   DenseSet<AttributeList> VisitedAttributes;
   DenseSet<Type*> VisitedTypes;
 
-  std::vector<StructType*> StructTypes;
+  SmallVector<StructType *, 0> StructTypes;
   bool OnlyNamed = false;
 
 public:
@@ -44,8 +44,8 @@ public:
 
   LLVM_ABI void run(const Module &M, bool onlyNamed);
 
-  using iterator = std::vector<StructType*>::iterator;
-  using const_iterator = std::vector<StructType*>::const_iterator;
+  using iterator = SmallVectorImpl<StructType *>::iterator;
+  using const_iterator = SmallVectorImpl<StructType *>::const_iterator;
 
   iterator begin() { return StructTypes.begin(); }
   iterator end() { return StructTypes.end(); }

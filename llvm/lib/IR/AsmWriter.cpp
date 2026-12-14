@@ -84,7 +84,6 @@
 #include <string>
 #include <tuple>
 #include <utility>
-#include <vector>
 
 using namespace llvm;
 
@@ -98,7 +97,7 @@ AssemblyAnnotationWriter::~AssemblyAnnotationWriter() = default;
 using OrderMap = MapVector<const Value *, unsigned>;
 
 using UseListOrderMap =
-    DenseMap<const Function *, MapVector<const Value *, std::vector<unsigned>>>;
+    DenseMap<const Function *, MapVector<const Value *, SmallVector<unsigned, 0>>>;
 
 /// Look for a value that might be wrapped as metadata, e.g. a value in a
 /// metadata operand. Returns the input value as-is if it is not wrapped.
@@ -200,7 +199,7 @@ static OrderMap orderModule(const Module *M) {
   return OM;
 }
 
-static std::vector<unsigned>
+static SmallVector<unsigned, 0>
 predictValueUseListOrder(const Value *V, unsigned ID, const OrderMap &OM) {
   // Predict use-list order for this one.
   using Entry = std::pair<const Use *, unsigned>;
@@ -256,7 +255,7 @@ predictValueUseListOrder(const Value *V, unsigned ID, const OrderMap &OM) {
     return {};
 
   // Store the shuffle.
-  std::vector<unsigned> Shuffle(List.size());
+  SmallVector<unsigned, 0> Shuffle(List.size());
   for (size_t I = 0, E = List.size(); I != E; ++I)
     Shuffle[I] = List[I].second;
   return Shuffle;
@@ -270,7 +269,7 @@ static UseListOrderMap predictUseListOrder(const Module *M) {
     if (V->use_empty() || std::next(V->use_begin()) == V->use_end())
       continue;
 
-    std::vector<unsigned> Shuffle =
+    SmallVector<unsigned, 0> Shuffle =
         predictValueUseListOrder(V, Pair.second, OM);
     if (Shuffle.empty())
       continue;
@@ -524,7 +523,7 @@ public:
   TypeFinder &getNamedTypes();
 
   /// The numbered types, number to type mapping.
-  std::vector<StructType *> &getNumberedTypes();
+  SmallVectorImpl<StructType *> &getNumberedTypes();
 
   bool empty();
 
@@ -544,7 +543,7 @@ private:
   // The numbered types, along with their value.
   DenseMap<StructType *, unsigned> Type2Number;
 
-  std::vector<StructType *> NumberedTypes;
+  SmallVector<StructType *, 0> NumberedTypes;
 };
 
 } // end anonymous namespace
@@ -554,7 +553,7 @@ TypeFinder &TypePrinting::getNamedTypes() {
   return NamedTypes;
 }
 
-std::vector<StructType *> &TypePrinting::getNumberedTypes() {
+SmallVectorImpl<StructType *> &TypePrinting::getNumberedTypes() {
   incorporateTypes();
 
   // We know all the numbers that each type is used and we know that it is a
@@ -588,7 +587,7 @@ void TypePrinting::incorporateTypes() {
   // the unnamed ones out to a numbering and remove the anonymous structs.
   unsigned NextNumber = 0;
 
-  std::vector<StructType *>::iterator NextToUse = NamedTypes.begin();
+  TypeFinder::iterator NextToUse = NamedTypes.begin();
   for (StructType *STy : NamedTypes) {
     // Ignore anonymous types.
     if (STy->isLiteral())
@@ -4254,7 +4253,7 @@ void AssemblyWriter::writeAttributeSet(const AttributeSet &AttrSet,
 }
 
 void AssemblyWriter::writeAllAttributeGroups() {
-  std::vector<std::pair<AttributeSet, unsigned>> asVec;
+  SmallVector<std::pair<AttributeSet, unsigned>, 0> asVec;
   asVec.resize(Machine.as_size());
 
   for (auto &I : llvm::make_range(Machine.as_begin(), Machine.as_end()))
