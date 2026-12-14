@@ -290,7 +290,7 @@ PreservedAnalyses GlobalDCEPass::run(Module &M, ModuleAnalysisManager &MAM) {
   //
 
   // The first pass is to drop initializers of global variables which are dead.
-  std::vector<GlobalVariable *> DeadGlobalVars; // Keep track of dead globals
+  SmallVector<GlobalVariable *, 16> DeadGlobalVars; // Keep track of dead globals
   for (GlobalVariable &GV : M.globals())
     if (!AliveGlobals.count(&GV)) {
       DeadGlobalVars.push_back(&GV);         // Keep track of dead globals
@@ -303,7 +303,7 @@ PreservedAnalyses GlobalDCEPass::run(Module &M, ModuleAnalysisManager &MAM) {
     }
 
   // The second pass drops the bodies of functions which are dead...
-  std::vector<Function *> DeadFunctions;
+  SmallVector<Function *, 16> DeadFunctions;
   for (Function &F : M)
     if (!AliveGlobals.count(&F)) {
       DeadFunctions.push_back(&F);         // Keep track of dead globals
@@ -312,7 +312,7 @@ PreservedAnalyses GlobalDCEPass::run(Module &M, ModuleAnalysisManager &MAM) {
     }
 
   // The third pass drops targets of aliases which are dead...
-  std::vector<GlobalAlias*> DeadAliases;
+  SmallVector<GlobalAlias *, 8> DeadAliases;
   for (GlobalAlias &GA : M.aliases())
     if (!AliveGlobals.count(&GA)) {
       DeadAliases.push_back(&GA);
@@ -320,7 +320,7 @@ PreservedAnalyses GlobalDCEPass::run(Module &M, ModuleAnalysisManager &MAM) {
     }
 
   // The fourth pass drops targets of ifuncs which are dead...
-  std::vector<GlobalIFunc*> DeadIFuncs;
+  SmallVector<GlobalIFunc *, 8> DeadIFuncs;
   for (GlobalIFunc &GIF : M.ifuncs())
     if (!AliveGlobals.count(&GIF)) {
       DeadIFuncs.push_back(&GIF);
