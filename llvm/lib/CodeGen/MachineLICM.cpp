@@ -1044,9 +1044,6 @@ bool MachineLICMImpl::IsLICMCandidate(MachineInstr &I, MachineLoop *CurLoop) {
   if (I.isConvergent())
     return false;
 
-  if (!TII->shouldHoist(I, CurLoop))
-    return false;
-
   return true;
 }
 

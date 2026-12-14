@@ -1028,12 +1028,8 @@ SUnit *ScheduleDAGRRList::CopyAndMoveSuccessors(SUnit *SU) {
   LLVM_DEBUG(dbgs() << "Considering duplicating the SU\n");
   LLVM_DEBUG(dumpNode(*SU));
 
-  if (N->getGluedNode() &&
-      !TII->canCopyGluedNodeDuringSchedule(N)) {
-    LLVM_DEBUG(
-        dbgs()
-        << "Giving up because it has incoming glue and the target does not "
-           "want to copy it\n");
+  if (N->getGluedNode()) {
+    LLVM_DEBUG(dbgs() << "Giving up because it has incoming glue\n");
     return nullptr;
   }
 
@@ -1049,10 +1045,8 @@ SUnit *ScheduleDAGRRList::CopyAndMoveSuccessors(SUnit *SU) {
   }
   for (const SDValue &Op : N->op_values()) {
     MVT VT = Op.getNode()->getSimpleValueType(Op.getResNo());
-    if (VT == MVT::Glue && !TII->canCopyGluedNodeDuringSchedule(N)) {
-      LLVM_DEBUG(
-          dbgs() << "Giving up because it one of the operands is glue and "
-                    "the target does not want to copy it\n");
+    if (VT == MVT::Glue) {
+      LLVM_DEBUG(dbgs() << "Giving up because one of the operands is glue\n");
       return nullptr;
     }
   }
