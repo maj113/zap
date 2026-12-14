@@ -1096,6 +1096,15 @@ public:
   /// are stored here.
   llvm::DenseMap<const CXXMethodDecl *, CXXCastPath> LambdaCastPaths;
 
+private:
+  /// The next ASTContext alive in this process. While only one is,
+  /// Decl::getASTContext returns it without walking up to the translation
+  /// unit; see DeclBase.cpp.
+  ASTContext *NextLiveContext = nullptr;
+  void registerLiveContext();
+  void unregisterLiveContext();
+
+public:
   ASTContext(LangOptions &LOpts, SourceManager &SM, IdentifierTable &idents,
              Builtin::Context &builtins, TranslationUnitKind TUKind);
   ASTContext(const ASTContext &) = delete;
