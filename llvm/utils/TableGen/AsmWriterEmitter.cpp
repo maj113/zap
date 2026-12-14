@@ -33,6 +33,7 @@
 #include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/raw_ostream.h"
+#include "llvm/Support/xxhash.h"
 #include "llvm/TableGen/Error.h"
 #include "llvm/TableGen/Record.h"
 #include "llvm/TableGen/TableGenBackend.h"
@@ -1294,18 +1295,33 @@ void AsmWriterEmitter::EmitPrintAliasInstruction(raw_ostream &O) {
       << "                  const MCSubtargetInfo &STI,\n"
       << "                  unsigned PredicateIndex);\n";
 
+  // The opcode index and the conditions do not depend on the syntax variant.
+  // Emit them at file scope, guarded by a name made from their contents, so
+  // that the printers of several variants in one translation unit share them.
+  auto EmitShared = [&](StringRef Type, StringRef Kind, StringRef Body) {
+    std::string Name =
+        formatv("{0}Alias{1}_{2:x-}", Target.getName(), Kind, xxh3_64bits(Body))
+            .str();
+    O << "#ifndef " << Name << "_DEFINED\n"
+      << "#define " << Name << "_DEFINED\n"
+      << "static const " << Type << " " << Name << "[] = {\n"
+      << Body << "};\n"
+      << "#endif\n\n";
+    return Name;
+  };
+  std::string OpToPatternsName =
+      EmitShared("PatternsForOpcode", "OpToPatterns", PatternsForOpcode);
+  std::string CondsName;
+  if (CondCount)
+    CondsName = EmitShared("AliasPatternCond", "Conds", Conds);
+
   O << Header;
-  O.indent(2) << "static const PatternsForOpcode OpToPatterns[] = {\n";
-  O << PatternsForOpcode;
-  O.indent(2) << "};\n\n";
+  O.indent(2) << "const auto &OpToPatterns = " << OpToPatternsName << ";\n";
   O.indent(2) << "static const AliasPattern Patterns[] = {\n";
   O << Patterns;
   O.indent(2) << "};\n\n";
-  if (CondCount) {
-    O.indent(2) << "static const AliasPatternCond Conds[] = {\n";
-    O << Conds;
-    O.indent(2) << "};\n\n";
-  }
+  if (CondCount)
+    O.indent(2) << "const auto &Conds = " << CondsName << ";\n\n";
   O.indent(2) << "static const char AsmStrings[] =\n";
   for (const auto &P : AsmStrings) {
     O.indent(4) << "/* " << P.first << " */ \"" << P.second << "\\0\"\n";
