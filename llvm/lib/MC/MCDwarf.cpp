@@ -296,7 +296,7 @@ void MCDwarfLineTable::endCurrentSeqAndEmitLineStreamLabel(MCStreamer *MCOS,
 void MCDwarfLineTable::emit(MCStreamer *MCOS, MCDwarfLineTableParams Params) {
   MCContext &context = MCOS->getContext();
 
-  auto &LineTables = context.getMCDwarfLineTables();
+  auto LineTables = context.getMCDwarfLineTables();
 
   // Bail out early so we don't switch to the debug_line section needlessly and
   // in doing so create an unnecessary (if empty) section.
@@ -312,9 +312,8 @@ void MCDwarfLineTable::emit(MCStreamer *MCOS, MCDwarfLineTableParams Params) {
   MCOS->switchSection(context.getObjectFileInfo()->getDwarfLineSection());
 
   // Handle the rest of the Compile Units.
-  for (const auto &CUIDTablePair : LineTables) {
-    CUIDTablePair.second.emitCU(MCOS, Params, LineStr);
-  }
+  for (const MCDwarfLineTable *Table : LineTables)
+    Table->emitCU(MCOS, Params, LineStr);
 
   if (LineStr)
     LineStr->emitSection(MCOS);
@@ -1095,7 +1094,7 @@ static void EmitGenDwarfInfo(MCStreamer *MCOS,
   // Third part: the list of label DIEs.
 
   // Loop on saved info for dwarf labels and create the DIEs for them.
-  const std::vector<MCGenDwarfLabelEntry> &Entries =
+  ArrayRef<MCGenDwarfLabelEntry> Entries =
       MCOS->getContext().getMCGenDwarfLabelEntries();
   for (const auto &Entry : Entries) {
     // The DW_TAG_label DIE abbrev (2).
@@ -1958,9 +1957,7 @@ const MCSymbol &FrameEmitterImpl::EmitCIE(const MCDwarfFrameInfo &Frame) {
 
   const MCAsmInfo &MAI = context.getAsmInfo();
   if (!Frame.IsSimple) {
-    const std::vector<MCCFIInstruction> &Instructions =
-        MAI.getInitialFrameState();
-    emitCFIInstructions(Instructions, nullptr);
+    emitCFIInstructions(MAI.getInitialFrameState(), nullptr);
   }
 
   InitialCFAOffset = CFAOffset;

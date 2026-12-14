@@ -89,7 +89,7 @@ struct FrameInfo {
         : Offset(Offset), Length(Length), HasProlog(HasProlog) {}
   };
 
-  std::vector<Segment> Segments;
+  SmallVector<Segment, 0> Segments;
 
   FrameInfo() = default;
   FrameInfo(const MCSymbol *Function, const MCSymbol *BeginFuncEHLabel)
