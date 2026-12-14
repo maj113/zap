@@ -16,6 +16,7 @@
 #define LLVM_TRANSFORMS_SCALAR_GVNVALUETABLE_H
 
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/IR/InstrTypes.h"
 
 namespace llvm {
@@ -52,24 +53,24 @@ private:
   uint32_t NextExprNumber = 0;
 
   std::vector<Expression> Expressions;
-  std::vector<uint32_t> ExprIdx;
+  SmallVector<uint32_t, 0> ExprIdx;
 
   // Value number to PHINode mapping, indexed by value number (null if none).
   // Used for phi-translate in scalarpre.
-  std::vector<PHINode *> NumberingPhi;
+  SmallVector<PHINode *, 0> NumberingPhi;
 
   // Value number to BasicBlock mapping, indexed by value number (null if
   // none). Used for phi-translate across MemoryPhis.
-  std::vector<BasicBlock *> NumberingBB;
+  SmallVector<BasicBlock *, 0> NumberingBB;
 
   template <typename T>
-  static void setNumbering(std::vector<T *> &Map, uint32_t Num, T *V) {
+  static void setNumbering(SmallVectorImpl<T *> &Map, uint32_t Num, T *V) {
     if (Num >= Map.size())
       Map.resize(Num + 1);
     Map[Num] = V;
   }
   template <typename T>
-  static T *getNumbering(const std::vector<T *> &Map, uint32_t Num) {
+  static T *getNumbering(const SmallVectorImpl<T *> &Map, uint32_t Num) {
     return Num < Map.size() ? Map[Num] : nullptr;
   }
 

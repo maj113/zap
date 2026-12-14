@@ -547,7 +547,7 @@ struct IrreducibleGraph {
   };
   BlockNode Start;
   const IrrNode *StartIrr = nullptr;
-  std::vector<IrrNode> Nodes;
+  SmallVector<IrrNode, 0> Nodes;
   SmallDenseMap<uint32_t, IrrNode *, 4> Lookup;
 
   /// The position of \p N in \a Nodes, for indexing side tables.
@@ -751,7 +751,7 @@ template <class BT> class BlockFrequencyInfoImpl : BlockFrequencyInfoImplBase {
   const FunctionT *F = nullptr;
 
   // All blocks in reverse postorder.
-  std::vector<const BlockT *> RPOT;
+  SmallVector<const BlockT *, 0> RPOT;
   /// Map from block number to number on RPOT/Freqs.
   SmallVector<BlockNode, 0> Nodes;
   unsigned BlockNumberEpoch;
