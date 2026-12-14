@@ -437,10 +437,14 @@ void CodeViewContext::emitDefRange(
   // Store `Ranges` and `FixedSizePortion` in the context, returning references,
   // as MCCVDefRangeFragment does not own these objects.
   FixedSizePortion = MCCtx->allocateString(FixedSizePortion);
-  auto &Saved = DefRangeStorage.emplace_back(Ranges.begin(), Ranges.end());
+  using Range = std::pair<const MCSymbol *, const MCSymbol *>;
+  auto *Saved = static_cast<Range *>(
+      MCCtx->allocate(sizeof(Range) * Ranges.size(), alignof(Range)));
+  llvm::copy(Ranges, Saved);
   // Create and insert a fragment into the current section that will be encoded
   // later.
-  OS.newSpecialFragment<MCCVDefRangeFragment>(Saved, FixedSizePortion);
+  OS.newSpecialFragment<MCCVDefRangeFragment>(
+      ArrayRef<Range>(Saved, Ranges.size()), FixedSizePortion);
 }
 
 static unsigned computeLabelDiff(const MCAssembler &Asm, const MCSymbol *Begin,

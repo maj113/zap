@@ -131,7 +131,8 @@ void MCContext::reset() {
   Instances.clear();
   CompilationDir.clear();
   MainFileName.clear();
-  MCDwarfLineTablesCUMap.clear();
+  LineTablesByCU.clear();
+  LineTableStore.clear();
   SectionsForRanges.clear();
   MCGenDwarfLabelEntries.clear();
   DwarfDebugFlags = StringRef();
@@ -711,8 +712,8 @@ void MCContext::RemapDebugPaths() {
 
   // Remap MCDwarfDirs and RootFile.Name in all compilation units.
   SmallString<256> P;
-  for (auto &CUIDTablePair : MCDwarfLineTablesCUMap) {
-    for (auto &Dir : CUIDTablePair.second.getMCDwarfDirs()) {
+  for (MCDwarfLineTable &Table : LineTableStore) {
+    for (auto &Dir : Table.getMCDwarfDirs()) {
       P = Dir;
       remapDebugPath(P);
       Dir = std::string(P);
@@ -720,9 +721,9 @@ void MCContext::RemapDebugPaths() {
 
     // Used by DW_TAG_compile_unit's DT_AT_name and DW_TAG_label's
     // DW_AT_decl_file for DWARF v5 generated for assembly source.
-    P = CUIDTablePair.second.getRootFile().Name;
+    P = Table.getRootFile().Name;
     remapDebugPath(P);
-    CUIDTablePair.second.getRootFile().Name = std::string(P);
+    Table.getRootFile().Name = std::string(P);
   }
 }
 
@@ -783,7 +784,7 @@ MCContext::getDwarfFile(StringRef Directory, StringRef FileName,
                         unsigned FileNumber,
                         std::optional<MD5::MD5Result> Checksum,
                         std::optional<StringRef> Source, unsigned CUID) {
-  MCDwarfLineTable &Table = MCDwarfLineTablesCUMap[CUID];
+  MCDwarfLineTable &Table = getMCDwarfLineTable(CUID);
   return Table.tryGetFile(Directory, FileName, Checksum, Source, DwarfVersion,
                           FileNumber);
 }

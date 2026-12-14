@@ -10,6 +10,7 @@
 #define LLVM_MC_MCCONTEXT_H
 
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringMap.h"
@@ -25,6 +26,7 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/MD5.h"
+#include "llvm/Support/StableArray.h"
 #include "llvm/Support/StringSaver.h"
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
@@ -32,7 +34,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -162,8 +163,10 @@ private:
   /// The dwarf file and directory tables from the dwarf .file directive.
   /// We now emit a line table for each compile unit. To reduce the prologue
   /// size of each line table, the files and directories used by each compile
-  /// unit are separated.
-  std::map<unsigned, MCDwarfLineTable> MCDwarfLineTablesCUMap;
+  /// unit are separated. The tables live at fixed addresses in LineTableStore;
+  /// LineTablesByCU maps a compile unit ID to its table, or null.
+  StableArray<MCDwarfLineTable> LineTableStore{1u << 16};
+  SmallVector<MCDwarfLineTable *, 1> LineTablesByCU;
 
   /// The current dwarf line information from the last dwarf .loc directive.
   MCDwarfLoc CurrentDwarfLoc;
@@ -181,7 +184,7 @@ private:
 
   /// The information gathered from labels that will have dwarf label
   /// entries when generating dwarf assembly source files.
-  std::vector<MCGenDwarfLabelEntry> MCGenDwarfLabelEntries;
+  SmallVector<MCGenDwarfLabelEntry, 0> MCGenDwarfLabelEntries;
 
   /// The string to embed in the debug information for the compile unit, if
   /// non-empty.
@@ -568,18 +571,24 @@ public:
 
   LLVM_ABI bool isValidDwarfFileNumber(unsigned FileNumber, unsigned CUID = 0);
 
-  const std::map<unsigned, MCDwarfLineTable> &getMCDwarfLineTables() const {
-    return MCDwarfLineTablesCUMap;
+  /// The line tables of the compile units that have one, in ID order.
+  auto getMCDwarfLineTables() const {
+    return make_filter_range(LineTablesByCU,
+                             [](const MCDwarfLineTable *T) { return T; });
   }
 
   MCDwarfLineTable &getMCDwarfLineTable(unsigned CUID) {
-    return MCDwarfLineTablesCUMap[CUID];
+    if (CUID >= LineTablesByCU.size())
+      LineTablesByCU.resize(CUID + 1);
+    MCDwarfLineTable *&T = LineTablesByCU[CUID];
+    if (!T)
+      T = &LineTableStore.emplace_back();
+    return *T;
   }
 
   const MCDwarfLineTable &getMCDwarfLineTable(unsigned CUID) const {
-    auto I = MCDwarfLineTablesCUMap.find(CUID);
-    assert(I != MCDwarfLineTablesCUMap.end());
-    return I->second;
+    assert(CUID < LineTablesByCU.size() && LineTablesByCU[CUID]);
+    return *LineTablesByCU[CUID];
   }
 
   const SmallVectorImpl<MCDwarfFile> &getMCDwarfFiles(unsigned CUID = 0) {
@@ -654,7 +663,7 @@ public:
 
   LLVM_ABI void finalizeDwarfSections(MCStreamer &MCOS);
 
-  const std::vector<MCGenDwarfLabelEntry> &getMCGenDwarfLabelEntries() const {
+  ArrayRef<MCGenDwarfLabelEntry> getMCGenDwarfLabelEntries() const {
     return MCGenDwarfLabelEntries;
   }
 
