@@ -144,14 +144,10 @@ struct InfosShard {
 //
 // This relies on a subtle aspect of `_Pragma`: that the *diagnostic* ones don't
 // turn into actual tokens that would disrupt string literal concatenation.
-#ifdef __clang__
 #define CLANG_BUILTIN_DETAIL_STR_TABLE(S)                                      \
   _Pragma("clang diagnostic push")                                             \
       _Pragma("clang diagnostic ignored \"-Woverlength-strings\"")             \
           S _Pragma("clang diagnostic pop")
-#else
-#define CLANG_BUILTIN_DETAIL_STR_TABLE(S) S
-#endif
 
 // We require string tables to start with an empty string so that a `0` offset
 // can always be used to refer to an empty string. To satisfy that when building

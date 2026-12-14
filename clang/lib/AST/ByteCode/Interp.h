@@ -38,13 +38,9 @@
 #include "llvm/Support/Compiler.h"
 #include <type_traits>
 
-// preserve_none causes problems when asan is enabled on both AArch64 and other
-// platforms. Disable it until all the bugs are fixed here.
-//
-// See https://github.com/llvm/llvm-project/issues/177519 for AArch64.
-#if !defined(__aarch64__) && !defined(__i386__) &&                             \
-    !__has_feature(address_sanitizer) &&                                       \
-    __has_cpp_attribute(clang::preserve_none)
+// preserve_none causes problems when asan is enabled. Disable it until all the
+// bugs are fixed here.
+#if !__has_feature(address_sanitizer)
 #define PRESERVE_NONE [[clang::preserve_none]]
 #else
 #define PRESERVE_NONE

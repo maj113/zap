@@ -47,9 +47,7 @@
 #include <optional>
 #include <string>
 
-#if LLVM_IS_X86
 #include <nmmintrin.h>
-#endif
 
 using namespace clang;
 
@@ -1784,7 +1782,6 @@ static const char *fastParseASCIIIdentifierScalar(const char *CurPtr) {
   return CurPtr;
 }
 
-#if LLVM_IS_X86
 // Fast path for lexing ASCII identifiers using SSE4.2 instructions.
 LLVM_TARGET_SSE42 static const char *
 fastParseASCIIIdentifierSSE42(const char *CurPtr, const char *BufferEnd) {
@@ -1811,14 +1808,11 @@ fastParseASCIIIdentifierSSE42(const char *CurPtr, const char *BufferEnd) {
 
   return fastParseASCIIIdentifierScalar(CurPtr);
 }
-#endif
 
 static const char *fastParseASCIIIdentifier(const char *CurPtr,
                                             const char *BufferEnd) {
-#if LLVM_IS_X86
   if (LLVM_LIKELY(LLVM_CPU_SUPPORTS_SSE42))
     return fastParseASCIIIdentifierSSE42(CurPtr, BufferEnd);
-#endif
   return fastParseASCIIIdentifierScalar(CurPtr);
 }
 
@@ -2626,12 +2620,7 @@ static bool isEndOfBlockCommentWithEscapedNewLine(const char *CurPtr, Lexer *L,
   return true;
 }
 
-#ifdef __SSE2__
 #include <emmintrin.h>
-#elif __ALTIVEC__
-#include <altivec.h>
-#undef bool
-#endif
 
 /// We have just read from input the / and * characters that started a comment.
 /// Read until we find the * and / characters that terminate the comment.
@@ -2693,7 +2682,6 @@ bool Lexer::SkipBlockComment(Token &Result, const char *CurPtr) {
       }
       if (C == '/') goto FoundSlash;
 
-#ifdef __SSE2__
       __m128i Slashes = _mm_set1_epi8('/');
       while (CurPtr + 16 < BufferEnd) {
         int Mask = _mm_movemask_epi8(*(const __m128i *)CurPtr);
@@ -2712,41 +2700,6 @@ bool Lexer::SkipBlockComment(Token &Result, const char *CurPtr) {
         }
         CurPtr += 16;
       }
-#elif __ALTIVEC__
-      __vector unsigned char LongUTF = {0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
-                                        0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
-                                        0x80, 0x80, 0x80, 0x80};
-      __vector unsigned char Slashes = {
-        '/', '/', '/', '/',  '/', '/', '/', '/',
-        '/', '/', '/', '/',  '/', '/', '/', '/'
-      };
-      while (CurPtr + 16 < BufferEnd) {
-        if (LLVM_UNLIKELY(
-                vec_any_ge(*(const __vector unsigned char *)CurPtr, LongUTF)))
-          goto MultiByteUTF8;
-        if (vec_any_eq(*(const __vector unsigned char *)CurPtr, Slashes)) {
-          break;
-        }
-        CurPtr += 16;
-      }
-
-#else
-      while (CurPtr + 16 < BufferEnd) {
-        bool HasNonASCII = false;
-        for (unsigned I = 0; I < 16; ++I)
-          HasNonASCII |= !isASCII(CurPtr[I]);
-
-        if (LLVM_UNLIKELY(HasNonASCII))
-          goto MultiByteUTF8;
-
-        bool HasSlash = false;
-        for (unsigned I = 0; I < 16; ++I)
-          HasSlash |= CurPtr[I] == '/';
-        if (HasSlash)
-          break;
-        CurPtr += 16;
-      }
-#endif
 
       // It has to be one of the bytes scanned, increment to it and read one.
       C = *CurPtr++;
