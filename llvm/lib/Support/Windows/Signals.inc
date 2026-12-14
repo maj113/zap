@@ -18,8 +18,6 @@
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/Process.h"
-#include <signal.h>
-#include <stdio.h>
 
 #include "llvm/Support/Format.h"
 #include "llvm/Support/IOSandbox.h"
@@ -27,10 +25,6 @@
 
 // The Windows.h header must be after LLVM and standard headers.
 #include "llvm/Support/Windows/WindowsSupport.h"
-
-#ifdef _MSC_VER
-#include <crtdbg.h>
-#endif
 
 using namespace llvm;
 
@@ -59,28 +53,7 @@ namespace llvm {
 //===          and must not be UNIX code
 //===----------------------------------------------------------------------===//
 
-#ifdef _MSC_VER
-/// Emulates hitting "retry" from an "abort, retry, ignore" CRT debug report
-/// dialog. "retry" raises an exception which ultimately triggers our stack
-/// dumper.
-[[maybe_unused]] static int AvoidMessageBoxHook(int ReportType, char *Message,
-                                                int *Return) {
-  // Set *Return to the retry code for the return value of _CrtDbgReport:
-  // http://msdn.microsoft.com/en-us/library/8hyw4sy7(v=vs.71).aspx
-  // This may also trigger just-in-time debugging via DebugBreak().
-  if (Return)
-    *Return = 1;
-  // Don't call _CrtDbgReport.
-  return TRUE;
-}
-
-#endif
-
-extern "C" void HandleAbort(int Sig) {
-  if (Sig == SIGABRT) {
-    LLVM_BUILTIN_TRAP;
-  }
-}
+static void HandleAbort() { LLVM_BUILTIN_TRAP; }
 
 static void InitializeThreading() {
   if (CriticalSectionInitialized)
@@ -152,21 +125,12 @@ void sys::DontRemoveFileOnSignal(StringRef Filename) {
 }
 
 void sys::DisableSystemDialogsOnCrash() {
-  // Crash to stack trace handler on abort.
-  signal(SIGABRT, HandleAbort);
-
-#ifdef _MSC_VER
-  // We're already handling writing a "something went wrong" message.
-  _set_abort_behavior(0, _WRITE_ABORT_MSG);
-  // Disable Dr. Watson.
-  _set_abort_behavior(0, _CALL_REPORTFAULT);
-  _CrtSetReportHook(AvoidMessageBoxHook);
-#endif
+  // Crash to stack trace handler on abort (no Dr. Watson).
+  windows::setAbortHandler(HandleAbort);
 
   // Disable standard error dialog box.
   SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX |
                SEM_NOOPENFILEERRORBOX);
-  _set_error_mode(_OUT_TO_STDERR);
 }
 
 /// When an error signal (such as SIGABRT or SIGSEGV) is delivered to the
