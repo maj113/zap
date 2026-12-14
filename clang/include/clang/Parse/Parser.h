@@ -19,6 +19,7 @@
 #include "clang/Sema/Sema.h"
 #include "llvm/ADT/STLForwardCompat.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/Support/DeferredObject.h"
 #include "llvm/Support/SaveAndRestore.h"
 #include <optional>
 #include <stack>
@@ -2428,7 +2429,7 @@ private:
                                bool IsAmbiguous, bool RequiresArg = false);
   void InitCXXThisScopeForDeclaratorIfRelevant(
       const Declarator &D, const DeclSpec &DS,
-      std::optional<Sema::CXXThisScopeRAII> &ThisScope);
+      llvm::DeferredObject<Sema::CXXThisScopeRAII> &ThisScope);
 
   /// ParseRefQualifier - Parses a member function ref-qualifier. Returns
   /// true if a ref-qualifier is found.
