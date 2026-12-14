@@ -509,10 +509,457 @@ LinkerDriver::createManifestXmlWithExternalMt(StringRef defaultXml) {
           ->getBuffer());
 }
 
+// mt.exe's merge of the default manifest with the --manifest-input files, for
+// manifests built from the elements below: ASCII, no entities, CDATA or
+// prefixed names, each top-level element in at most one input, and the
+// trustInfo, if an input has one, asking for what the default manifest asks.
+// Anything else goes to mt.exe itself. The rules are what mt.exe 10.0.28000
+// does, compared with it byte for byte over generated inputs:
+// - the output is UTF-8 with a BOM, the XML declaration and CRLF, then the
+//   document without whitespace between elements, every element with an end
+//   tag, attributes double-quoted and in input order, text as written;
+// - the top-level elements come in a fixed order (topOrder), so do the
+//   windowsSettings children (settingsOrder); compatibility lists its
+//   supportedOS before its maxversiontested elements;
+// - the first top-level element outside asm.v1 is written as read (an asm.v3
+//   trustInfo does not count); every later one, with its descendants, gets a
+//   prefix per namespace (ms_asmv3, ms_compatibility, ms_windowsSettingsYYYY)
+//   declared on each element, after which its own xmlns declaration stays.
+namespace {
+constexpr StringLiteral asmV1 = "urn:schemas-microsoft-com:asm.v1";
+constexpr StringLiteral asmV2 = "urn:schemas-microsoft-com:asm.v2";
+constexpr StringLiteral asmV3 = "urn:schemas-microsoft-com:asm.v3";
+constexpr StringLiteral compatV1 = "urn:schemas-microsoft-com:compatibility.v1";
+constexpr StringLiteral settingsPrefix = "http://schemas.microsoft.com/SMI/";
+constexpr StringLiteral settingsSuffix = "/WindowsSettings";
+
+// The windowsSettings elements mt.exe knows, in the order it writes them,
+// with the year of their namespace.
+constexpr struct {
+  StringLiteral name, year;
+} settingsOrder[] = {
+    {"dpiAware", "2005"},
+    {"dpiAwareness", "2016"},
+    {"disableTheming", "2005"},
+    {"printerDriverIsolation", "2011"},
+    {"disableWindowFiltering", "2011"},
+    {"ultraHighResolutionScrollingAware", "2013"},
+    {"highResolutionScrollingAware", "2013"},
+    {"longPathAware", "2016"},
+    {"gdiScaling", "2017"},
+    {"activeCodePage", "2019"},
+    {"heapType", "2020"},
+    {"supportedArchitectures", "2024"},
+};
+
+constexpr StringLiteral identityAttrs[] = {
+    "type", "name", "version", "processorArchitecture", "publicKeyToken",
+    "language"};
+
+constexpr StringLiteral topOrder[] = {"assemblyIdentity", "description",
+                                      "dependency",       "trustInfo",
+                                      "application",      "compatibility"};
+
+struct XmlElem {
+  StringRef name;
+  StringRef ns;    // in scope
+  StringRef xmlns; // the element's own declaration, if hasXmlns
+  StringRef text;  // if hasText
+  bool hasXmlns = false;
+  bool hasText = false;
+  SmallVector<std::pair<StringRef, StringRef>, 4> attrs;
+  SmallVector<XmlElem *, 2> children;
+};
+
+class ManifestReader {
+public:
+  ManifestReader(SpecificBumpPtrAllocator<XmlElem> &alloc) : alloc(alloc) {}
+  // The <assembly> root, or null outside the subset.
+  XmlElem *read(StringRef s);
+
+private:
+  static bool isNameStart(char c) { return isAlpha(c) || c == '_'; }
+  static bool isNameChar(char c) {
+    return isAlnum(c) || c == '_' || c == '.' || c == '-';
+  }
+  bool name(StringRef &out);
+  void skipSpace() {
+    while (pos < s.size() && isSpace(s[pos]))
+      ++pos;
+  }
+
+  SpecificBumpPtrAllocator<XmlElem> &alloc;
+  StringRef s;
+  size_t pos = 0;
+};
+} // namespace
+
+bool ManifestReader::name(StringRef &out) {
+  size_t begin = pos;
+  if (pos == s.size() || !isNameStart(s[pos]))
+    return false;
+  while (pos < s.size() && isNameChar(s[pos]))
+    ++pos;
+  out = s.slice(begin, pos);
+  return true;
+}
+
+XmlElem *ManifestReader::read(StringRef data) {
+  data.consume_front("\xEF\xBB\xBF");
+  s = data;
+  pos = 0;
+  for (char c : s)
+    if ((unsigned char)c >= 0x80 || c == '&')
+      return nullptr;
+  for (size_t i = s.find("<!"); i != StringRef::npos; i = s.find("<!", i + 2))
+    if (!s.substr(i).starts_with("<!--"))
+      return nullptr;
+
+  skipSpace();
+  if (s.substr(pos).starts_with("<?xml")) {
+    size_t end = s.find("?>", pos);
+    if (end == StringRef::npos || s.slice(pos + 2, end).contains('?'))
+      return nullptr;
+    pos = end + 2;
+  } else {
+    pos = 0;
+  }
+
+  SmallVector<XmlElem *, 8> stack;
+  XmlElem *root = nullptr;
+  for (;;) {
+    size_t lt = s.find('<', pos);
+    if (lt == StringRef::npos) {
+      if (!s.substr(pos).trim().empty() || !stack.empty())
+        return nullptr;
+      break;
+    }
+    StringRef text = s.slice(pos, lt);
+    bool hasText = !text.trim().empty();
+    pos = lt;
+    if (s.substr(pos).starts_with("<!--")) {
+      size_t end = s.find("-->", pos + 4);
+      if (end == StringRef::npos || hasText)
+        return nullptr;
+      pos = end + 3;
+      continue;
+    }
+    if (s.substr(pos).starts_with("</")) {
+      pos += 2;
+      StringRef n;
+      if (!name(n))
+        return nullptr;
+      skipSpace();
+      if (pos == s.size() || s[pos] != '>' || stack.empty() ||
+          stack.back()->name != n)
+        return nullptr;
+      ++pos;
+      XmlElem *e = stack.pop_back_val();
+      if (hasText) {
+        if (!e->children.empty() || text.contains('>'))
+          return nullptr;
+        e->text = text;
+        e->hasText = true;
+      }
+      continue;
+    }
+    if (hasText)
+      return nullptr;
+    ++pos;
+    XmlElem *e = new (alloc.Allocate()) XmlElem;
+    if (!name(e->name))
+      return nullptr;
+    for (;;) {
+      size_t before = pos;
+      skipSpace();
+      if (pos < s.size() && (s[pos] == '/' || s[pos] == '>'))
+        break;
+      StringRef an;
+      if (pos == before || !name(an))
+        return nullptr;
+      skipSpace();
+      if (pos == s.size() || s[pos] != '=')
+        return nullptr;
+      ++pos;
+      skipSpace();
+      if (pos == s.size() || (s[pos] != '"' && s[pos] != '\''))
+        return nullptr;
+      char quote = s[pos++];
+      size_t end = s.find(quote, pos);
+      if (end == StringRef::npos)
+        return nullptr;
+      StringRef av = s.slice(pos, end);
+      pos = end + 1;
+      if (av.find_first_of("<>\"\t\r\n") != StringRef::npos)
+        return nullptr;
+      if (an == "xmlns") {
+        e->xmlns = av;
+        e->hasXmlns = true;
+      } else if (an.starts_with("xml")) {
+        return nullptr;
+      } else {
+        e->attrs.push_back({an, av});
+      }
+    }
+    bool empty = s[pos] == '/';
+    if (empty && (++pos == s.size() || s[pos] != '>'))
+      return nullptr;
+    ++pos;
+    e->ns = e->hasXmlns ? e->xmlns : stack.empty() ? StringRef() : stack.back()->ns;
+    if (!stack.empty())
+      stack.back()->children.push_back(e);
+    else if (!root)
+      root = e;
+    else
+      return nullptr;
+    if (!empty)
+      stack.push_back(e);
+  }
+  if (!root || root->name != "assembly" || root->ns != asmV1 ||
+      root->attrs.size() != 1 || root->attrs[0].first != "manifestVersion" ||
+      root->attrs[0].second != "1.0")
+    return nullptr;
+  return root;
+}
+
+static bool isPlain(const XmlElem &e) {
+  return !e.hasXmlns && !e.hasText && e.attrs.empty() && e.children.size() == 1;
+}
+
+static bool checkAssemblyIdentity(const XmlElem &e) {
+  if (e.name != "assemblyIdentity" || e.ns != asmV1 || e.hasXmlns ||
+      e.hasText || !e.children.empty())
+    return false;
+  return llvm::all_of(e.attrs, [](const std::pair<StringRef, StringRef> &a) {
+    return llvm::is_contained(identityAttrs, a.first);
+  });
+}
+
+// The trustInfo/security/requestedPrivileges/requestedExecutionLevel chain, or
+// null.
+static const XmlElem *requestedExecutionLevel(const XmlElem &e) {
+  if (e.hasText || !e.attrs.empty() || e.children.size() != 1)
+    return nullptr;
+  const XmlElem &sec = *e.children[0];
+  if (sec.name != "security" || !isPlain(sec))
+    return nullptr;
+  const XmlElem &rp = *sec.children[0];
+  if (rp.name != "requestedPrivileges" || rp.ns != asmV3 || rp.hasText ||
+      !rp.attrs.empty() || rp.children.size() != 1 ||
+      (rp.hasXmlns && e.ns == asmV3))
+    return nullptr;
+  const XmlElem *rel = rp.children[0];
+  if (rel->name != "requestedExecutionLevel" || rel->ns != asmV3 ||
+      rel->hasXmlns || rel->hasText || !rel->children.empty() ||
+      rel->attrs.size() != 2)
+    return nullptr;
+  StringRef a0 = rel->attrs[0].first, a1 = rel->attrs[1].first;
+  if (!((a0 == "level" && a1 == "uiAccess") ||
+        (a0 == "uiAccess" && a1 == "level")))
+    return nullptr;
+  return rel;
+}
+
+static int settingIndex(const XmlElem &e) {
+  for (auto [i, s] : llvm::enumerate(settingsOrder))
+    if (e.name == s.name && e.ns.size() == settingsPrefix.size() + 4 +
+                                              settingsSuffix.size() &&
+        e.ns.starts_with(settingsPrefix) && e.ns.ends_with(settingsSuffix) &&
+        e.ns.substr(settingsPrefix.size(), 4) == s.year)
+      return i;
+  return -1;
+}
+
+// Checks a top-level element of an input and puts its children in mt.exe's
+// order.
+static bool checkTopLevel(XmlElem &e) {
+  if (e.name == "assemblyIdentity")
+    return checkAssemblyIdentity(e);
+  if (e.name == "description")
+    return e.ns == asmV1 && !e.hasXmlns && e.attrs.empty() &&
+           e.children.empty();
+  if (e.name == "dependency")
+    return e.ns == asmV1 && isPlain(e) &&
+           e.children[0]->name == "dependentAssembly" &&
+           isPlain(*e.children[0]) &&
+           checkAssemblyIdentity(*e.children[0]->children[0]);
+  if (e.name == "trustInfo")
+    return (e.ns == asmV2 || e.ns == asmV3) && requestedExecutionLevel(e);
+  if (e.name == "application") {
+    if (e.ns != asmV3 || e.hasText || !e.attrs.empty() ||
+        e.children.size() != 1)
+      return false;
+    XmlElem &ws = *e.children[0];
+    if (ws.name != "windowsSettings" || ws.ns != asmV3 || ws.hasXmlns ||
+        ws.hasText || !ws.attrs.empty())
+      return false;
+    uint32_t seen = 0;
+    for (XmlElem *c : ws.children) {
+      int i = settingIndex(*c);
+      if (i < 0 || (seen >> i & 1) || !c->hasXmlns || !c->hasText ||
+          !c->attrs.empty() || !c->children.empty())
+        return false;
+      seen |= 1u << i;
+    }
+    llvm::sort(ws.children, [](const XmlElem *a, const XmlElem *b) {
+      return settingIndex(*a) < settingIndex(*b);
+    });
+    return true;
+  }
+  if (e.name == "compatibility") {
+    if (e.ns != compatV1 || e.hasText || !e.attrs.empty() ||
+        e.children.size() != 1)
+      return false;
+    XmlElem &app = *e.children[0];
+    if (app.name != "application" || app.ns != compatV1 || app.hasXmlns ||
+        app.hasText || !app.attrs.empty())
+      return false;
+    for (XmlElem *c : app.children)
+      if ((c->name != "supportedOS" && c->name != "maxversiontested") ||
+          c->ns != compatV1 || c->hasXmlns || c->hasText ||
+          !c->children.empty() || c->attrs.size() != 1 ||
+          c->attrs[0].first != "Id")
+        return false;
+    llvm::stable_sort(app.children, [](const XmlElem *a, const XmlElem *b) {
+      return a->name == "supportedOS" && b->name != "supportedOS";
+    });
+    return true;
+  }
+  return false;
+}
+
+static void writeXmlElem(raw_ostream &os, const XmlElem &e, bool prefixed) {
+  // The prefix of the namespace: ms_asmv3, ms_compatibility or
+  // ms_windowsSettings with the year but for 2005.
+  StringRef year;
+  bool prefix = prefixed && e.ns != asmV1;
+  os << '<';
+  if (prefix) {
+    if (e.ns == asmV3) {
+      os << "ms_asmv3";
+    } else if (e.ns == compatV1) {
+      os << "ms_compatibility";
+    } else {
+      year = e.ns.substr(settingsPrefix.size(), 4);
+      os << "ms_windowsSettings" << (year == "2005" ? "" : year);
+    }
+    os << ':';
+  }
+  os << e.name;
+  if (prefix) {
+    if (e.ns == asmV3)
+      os << " xmlns:ms_asmv3";
+    else if (e.ns == compatV1)
+      os << " xmlns:ms_compatibility";
+    else
+      os << " xmlns:ms_windowsSettings" << (year == "2005" ? "" : year);
+    os << "=\"" << e.ns << '"';
+  }
+  if (e.hasXmlns)
+    os << " xmlns=\"" << e.xmlns << '"';
+  for (const std::pair<StringRef, StringRef> &a : e.attrs)
+    os << ' ' << a.first << "=\"" << a.second << '"';
+  os << '>';
+  if (e.hasText)
+    os << e.text;
+  for (const XmlElem *c : e.children)
+    writeXmlElem(os, *c, prefixed);
+  os << "</";
+  if (prefix) {
+    if (e.ns == asmV3)
+      os << "ms_asmv3:";
+    else if (e.ns == compatV1)
+      os << "ms_compatibility:";
+    else
+      os << "ms_windowsSettings" << (year == "2005" ? "" : year) << ':';
+  }
+  os << e.name << '>';
+}
+
+// mt.exe's output for the default manifest and the inputs, if they are in the
+// subset described above.
+static std::optional<std::string>
+mergeManifestsLikeMt(StringRef defaultXml, ArrayRef<StringRef> inputs) {
+  SpecificBumpPtrAllocator<XmlElem> alloc;
+  ManifestReader reader(alloc);
+  XmlElem *def = reader.read(defaultXml);
+  if (!def || def->children.size() > 1)
+    return std::nullopt;
+  const XmlElem *defTrust = nullptr;
+  if (!def->children.empty()) {
+    defTrust = def->children[0];
+    if (defTrust->name != "trustInfo" || defTrust->ns != asmV3 ||
+        !requestedExecutionLevel(*defTrust))
+      return std::nullopt;
+  }
+
+  XmlElem *top[std::size(topOrder)] = {};
+  for (StringRef input : inputs) {
+    XmlElem *root = reader.read(input);
+    if (!root)
+      return std::nullopt;
+    for (XmlElem *c : root->children) {
+      auto *it = llvm::find(topOrder, c->name);
+      if (it == std::end(topOrder) || top[it - topOrder] || !checkTopLevel(*c))
+        return std::nullopt;
+      top[it - topOrder] = c;
+    }
+  }
+  constexpr size_t trustIdx = 3;
+  if (defTrust && top[trustIdx] &&
+      requestedExecutionLevel(*defTrust)->attrs !=
+          requestedExecutionLevel(*top[trustIdx])->attrs)
+    return std::nullopt; // mt.exe reports the conflict
+
+  std::string out = "\xEF\xBB\xBF<?xml version=\"1.0\" encoding=\"UTF-8\" "
+                    "standalone=\"yes\"?>\r\n<assembly xmlns=\"";
+  raw_string_ostream os(out);
+  os << asmV1 << "\" manifestVersion=\"1.0\">";
+  bool first = true;
+  for (size_t i = 0; i != std::size(topOrder); ++i) {
+    const XmlElem *e = top[i];
+    if (!e) {
+      if (i == trustIdx && defTrust)
+        writeXmlElem(os, *defTrust, false);
+      continue;
+    }
+    if (e->ns == asmV1 || (i == trustIdx && e->ns == asmV3)) {
+      writeXmlElem(os, *e, false);
+    } else {
+      writeXmlElem(os, *e, !first);
+      first = false;
+    }
+  }
+  os << "</assembly>";
+  return out;
+}
+
 std::string LinkerDriver::createManifestXml() {
   std::string defaultXml = createDefaultXml();
   if (ctx.config.manifestInput.empty())
     return defaultXml;
+
+  // Merge the inputs as mt.exe would, without running it, when they are in
+  // the subset mergeManifestsLikeMt knows.
+  SmallVector<std::unique_ptr<MemoryBuffer>, 4> buffers;
+  SmallVector<StringRef, 4> inputs;
+  for (StringRef filename : ctx.config.manifestInput) {
+    ErrorOr<std::unique_ptr<MemoryBuffer>> mb = MemoryBuffer::getFile(filename);
+    if (!mb)
+      break;
+    inputs.push_back((*mb)->getBuffer());
+    buffers.push_back(std::move(*mb));
+  }
+  if (buffers.size() == ctx.config.manifestInput.size()) {
+    if (std::optional<std::string> merged =
+            mergeManifestsLikeMt(defaultXml, inputs)) {
+      // Add the inputs to the /reproduce: tar if needed.
+      if (tar)
+        for (std::unique_ptr<MemoryBuffer> &mb : buffers)
+          takeBuffer(std::move(mb));
+      return std::move(*merged);
+    }
+  }
 
   if (windows_manifest::isAvailable())
     return createManifestXmlWithInternalMt(defaultXml);
