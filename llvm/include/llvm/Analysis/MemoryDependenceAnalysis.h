@@ -541,13 +541,10 @@ class MemoryDependenceAnalysis
 
   static AnalysisKey Key;
 
-  std::optional<unsigned> DefaultBlockScanLimit;
-
 public:
   using Result = MemoryDependenceResults;
 
   LLVM_ABI MemoryDependenceAnalysis();
-  MemoryDependenceAnalysis(unsigned DefaultBlockScanLimit) : DefaultBlockScanLimit(DefaultBlockScanLimit) { }
 
   LLVM_ABI MemoryDependenceResults run(Function &F,
                                        FunctionAnalysisManager &AM);

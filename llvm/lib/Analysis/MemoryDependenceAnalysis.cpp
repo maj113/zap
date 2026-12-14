@@ -1697,10 +1697,8 @@ MemoryDependenceAnalysis::run(Function &F, FunctionAnalysisManager &AM) {
   auto &AC = AM.getResult<AssumptionAnalysis>(F);
   auto &TLI = AM.getResult<TargetLibraryAnalysis>(F);
   auto &DT = AM.getResult<DominatorTreeAnalysis>(F);
-  return MemoryDependenceResults(
-      AA, AC, TLI, DT,
-      DefaultBlockScanLimit.value_or(
-          getAnalysisOptions(F).memdep_block_scan_limit));
+  return MemoryDependenceResults(AA, AC, TLI, DT,
+                                 getAnalysisOptions(F).memdep_block_scan_limit);
 }
 
 MemoryDependenceResults::MemoryDependenceResults(AAResults &AA,
