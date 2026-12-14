@@ -12,6 +12,7 @@
 
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringRef.h"
@@ -57,8 +58,6 @@
 #include <cassert>
 #include <cstdint>
 #include <cstring>
-#include <string>
-#include <tuple>
 #include <utility>
 
 using namespace llvm;
@@ -1480,9 +1479,7 @@ void TargetLoweringBase::computeRegisterProperties(
   // a group of value types. For example, on i386, i8, i16, and i32
   // representative would be GR32; while on x86_64 it's GR64.
   for (unsigned i = 0; i != MVT::VALUETYPE_SIZE; ++i) {
-    const TargetRegisterClass* RRC;
-    uint8_t Cost;
-    std::tie(RRC, Cost) = findRepresentativeClass(TRI, (MVT::SimpleValueType)i);
+    auto [RRC, Cost] = findRepresentativeClass(TRI, (MVT::SimpleValueType)i);
     RepRegClassForVT[i] = RRC;
     RepRegClassCostForVT[i] = Cost;
   }
@@ -1536,7 +1533,9 @@ unsigned TargetLoweringBase::getVectorTypeBreakdownImpl(
 
   unsigned NumVectorRegs = 1;
 
-  auto GetLegalVectorBreakdown = [&]() -> std::optional<unsigned> {
+  // The number of legal vector parts VT breaks into, or 0 if the legal part
+  // is not a vector.
+  auto GetLegalVectorBreakdown = [&]() -> unsigned {
     LegalizeKind LK;
     EVT PartVT = VT;
     do {
@@ -1546,7 +1545,7 @@ unsigned TargetLoweringBase::getVectorTypeBreakdownImpl(
     } while (LK.first != TypeLegal);
 
     if (!PartVT.isVector())
-      return std::nullopt;
+      return 0;
 
     assert(PartVT.isScalableVector() == VT.isScalableVector() &&
            "Vector legalization changed scalability");
@@ -1561,8 +1560,8 @@ unsigned TargetLoweringBase::getVectorTypeBreakdownImpl(
   // Scalable vectors cannot be scalarized, so handle the legalisation of the
   // types like done elsewhere in SelectionDAG.
   if (EltCnt.isScalable()) {
-    if (std::optional<unsigned> NumRegs = GetLegalVectorBreakdown())
-      return *NumRegs;
+    if (unsigned NumRegs = GetLegalVectorBreakdown())
+      return NumRegs;
     report_fatal_error("Don't know how to legalize this scalable vector type");
   }
 
@@ -1573,8 +1572,8 @@ unsigned TargetLoweringBase::getVectorTypeBreakdownImpl(
     unsigned NumElts = EltCnt.getKnownMinValue();
 
     if (!ForCallingConv && preferVectorizedNonPowerOfTwoTypeBreakdown())
-      if (std::optional<unsigned> NumRegs = GetLegalVectorBreakdown())
-        return *NumRegs;
+      if (unsigned NumRegs = GetLegalVectorBreakdown())
+        return NumRegs;
 
     // Fall back to scalars if there is no legal vector decomposition.
     NumVectorRegs = NumElts;
@@ -2036,8 +2035,8 @@ static StringRef getRecipEstimateForFunc(const Function &F) {
 /// This string should match the corresponding option to the front-end's
 /// "-mrecip" flag assuming those strings have been passed through in an
 /// attribute string. For example, "vec-divf" for a division of a vXf32.
-static std::string getReciprocalOpName(bool IsSqrt, EVT VT) {
-  std::string Name = VT.isVector() ? "vec-" : "";
+static SmallString<16> getReciprocalOpName(bool IsSqrt, EVT VT) {
+  SmallString<16> Name(VT.isVector() ? "vec-" : "");
 
   Name += IsSqrt ? "sqrt" : "div";
 
@@ -2114,9 +2113,8 @@ static int getOpEnabled(bool IsSqrt, EVT VT, StringRef Override) {
   }
 
   // The attribute string may omit the size suffix ('f'/'d').
-  std::string VTName = getReciprocalOpName(IsSqrt, VT);
-  std::string VTNameNoSize = VTName;
-  VTNameNoSize.pop_back();
+  const SmallString<16> VTName = getReciprocalOpName(IsSqrt, VT);
+  const StringRef VTNameNoSize = VTName.str().drop_back();
   static const char DisabledPrefix = '!';
 
   for (StringRef RecipType : OverrideVector) {
@@ -2169,9 +2167,8 @@ static int getOpRefinementSteps(bool IsSqrt, EVT VT, StringRef Override) {
   }
 
   // The attribute string may omit the size suffix ('f'/'d').
-  std::string VTName = getReciprocalOpName(IsSqrt, VT);
-  std::string VTNameNoSize = VTName;
-  VTNameNoSize.pop_back();
+  const SmallString<16> VTName = getReciprocalOpName(IsSqrt, VT);
+  const StringRef VTNameNoSize = VTName.str().drop_back();
 
   for (StringRef RecipType : OverrideVector) {
     size_t RefPos;

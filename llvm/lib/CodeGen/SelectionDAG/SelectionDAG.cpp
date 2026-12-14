@@ -1042,7 +1042,7 @@ void SelectionDAG::DeallocateNode(SDNode *N) {
 
   // If any of the SDDbgValue nodes refer to this SDNode, invalidate
   // them and forget about that node.
-  DbgInfo->erase(N);
+  DbgInfo.erase(N);
 
   // Invalidate extra info.
   if (!SDEI.empty())
@@ -1281,7 +1281,6 @@ SelectionDAG::SelectionDAG(const TargetMachine &tm, CodeGenOptLevel OL)
                                       getVTList(MVT::Other, MVT::Glue)),
       Root(getEntryNode()) {
   InsertNode(&EntryNode);
-  DbgInfo = new SDDbgInfo();
 }
 
 void SelectionDAG::init(MachineFunction &NewMF,
@@ -1311,7 +1310,6 @@ SelectionDAG::~SelectionDAG() {
   assert(!UpdateListeners && "Dangling registered DAGUpdateListeners");
   allnodes_clear();
   OperandRecycler.clear(OperandAllocator);
-  delete DbgInfo;
 }
 
 bool SelectionDAG::shouldOptForSize() const {
@@ -1403,7 +1401,7 @@ void SelectionDAG::clear() {
   EntryNode.UseList = nullptr;
   InsertNode(&EntryNode);
   Root = getEntryNode();
-  DbgInfo->clear();
+  DbgInfo.clear();
 }
 
 SDValue SelectionDAG::getFPExtendOrRound(SDValue Op, const SDLoc &DL, EVT VT) {
@@ -3080,9 +3078,9 @@ SelectionDAG::getValidShiftAmountRange(SDValue V, const APInt &DemandedElts,
   return std::nullopt;
 }
 
-std::optional<unsigned>
-SelectionDAG::getValidShiftAmount(SDValue V, const APInt &DemandedElts,
-                                  unsigned Depth) const {
+unsigned SelectionDAG::getValidShiftAmount(SDValue V,
+                                           const APInt &DemandedElts,
+                                           unsigned Depth) const {
   assert((V.getOpcode() == ISD::SHL || V.getOpcode() == ISD::SRL ||
           V.getOpcode() == ISD::SRA) &&
          "Unknown shift node");
@@ -3090,43 +3088,42 @@ SelectionDAG::getValidShiftAmount(SDValue V, const APInt &DemandedElts,
           getValidShiftAmountRange(V, DemandedElts, Depth))
     if (const APInt *ShAmt = AmtRange->getSingleElement())
       return ShAmt->getZExtValue();
-  return std::nullopt;
+  return NoShiftAmount;
 }
 
-std::optional<unsigned>
-SelectionDAG::getValidShiftAmount(SDValue V, unsigned Depth) const {
+unsigned SelectionDAG::getValidShiftAmount(SDValue V, unsigned Depth) const {
   APInt DemandedElts = getDemandAllEltsMask(V);
   return getValidShiftAmount(V, DemandedElts, Depth);
 }
 
-std::optional<unsigned>
-SelectionDAG::getValidMinimumShiftAmount(SDValue V, const APInt &DemandedElts,
-                                         unsigned Depth) const {
+unsigned SelectionDAG::getValidMinimumShiftAmount(SDValue V,
+                                                  const APInt &DemandedElts,
+                                                  unsigned Depth) const {
   assert((V.getOpcode() == ISD::SHL || V.getOpcode() == ISD::SRL ||
           V.getOpcode() == ISD::SRA) &&
          "Unknown shift node");
   if (std::optional<ConstantRange> AmtRange =
           getValidShiftAmountRange(V, DemandedElts, Depth))
     return AmtRange->getUnsignedMin().getZExtValue();
-  return std::nullopt;
+  return NoShiftAmount;
 }
 
-std::optional<unsigned>
-SelectionDAG::getValidMinimumShiftAmount(SDValue V, unsigned Depth) const {
+unsigned SelectionDAG::getValidMinimumShiftAmount(SDValue V,
+                                                  unsigned Depth) const {
   APInt DemandedElts = getDemandAllEltsMask(V);
   return getValidMinimumShiftAmount(V, DemandedElts, Depth);
 }
 
-std::optional<unsigned>
-SelectionDAG::getValidMaximumShiftAmount(SDValue V, const APInt &DemandedElts,
-                                         unsigned Depth) const {
+unsigned SelectionDAG::getValidMaximumShiftAmount(SDValue V,
+                                                  const APInt &DemandedElts,
+                                                  unsigned Depth) const {
   assert((V.getOpcode() == ISD::SHL || V.getOpcode() == ISD::SRL ||
           V.getOpcode() == ISD::SRA) &&
          "Unknown shift node");
   if (std::optional<ConstantRange> AmtRange =
           getValidShiftAmountRange(V, DemandedElts, Depth))
     return AmtRange->getUnsignedMax().getZExtValue();
-  return std::nullopt;
+  return NoShiftAmount;
 }
 
 /// Determine which bits of Op are known to be either zero or one and return
@@ -3646,9 +3643,10 @@ KnownBits SelectionDAG::computeKnownBits(SDValue Op, const APInt &DemandedElts,
     Known = KnownBits::shl(Known, Known2, NUW, NSW, ShAmtNonZero);
 
     // Minimum shift low bits are known zero.
-    if (std::optional<unsigned> ShMinAmt =
-            getValidMinimumShiftAmount(Op, DemandedElts, Depth + 1))
-      Known.Zero.setLowBits(*ShMinAmt);
+    if (unsigned ShMinAmt =
+            getValidMinimumShiftAmount(Op, DemandedElts, Depth + 1);
+        ShMinAmt != NoShiftAmount)
+      Known.Zero.setLowBits(ShMinAmt);
     break;
   }
   case ISD::SRL:
@@ -3658,9 +3656,10 @@ KnownBits SelectionDAG::computeKnownBits(SDValue Op, const APInt &DemandedElts,
                             Op->getFlags().hasExact());
 
     // Minimum shift high bits are known zero.
-    if (std::optional<unsigned> ShMinAmt =
-            getValidMinimumShiftAmount(Op, DemandedElts, Depth + 1))
-      Known.Zero.setHighBits(*ShMinAmt);
+    if (unsigned ShMinAmt =
+            getValidMinimumShiftAmount(Op, DemandedElts, Depth + 1);
+        ShMinAmt != NoShiftAmount)
+      Known.Zero.setHighBits(ShMinAmt);
     break;
   case ISD::SRA:
     Known = computeKnownBits(Op.getOperand(0), DemandedElts, Depth + 1);
@@ -4929,9 +4928,10 @@ unsigned SelectionDAG::ComputeNumSignBits(SDValue Op, const APInt &DemandedElts,
   case ISD::SRA:
     Tmp = ComputeNumSignBits(Op.getOperand(0), DemandedElts, Depth + 1);
     // SRA X, C -> adds C sign bits.
-    if (std::optional<unsigned> ShAmt =
-            getValidMinimumShiftAmount(Op, DemandedElts, Depth + 1))
-      Tmp = std::min(Tmp + *ShAmt, VTBits);
+    if (unsigned ShAmt =
+            getValidMinimumShiftAmount(Op, DemandedElts, Depth + 1);
+        ShAmt != NoShiftAmount)
+      Tmp = std::min(Tmp + ShAmt, VTBits);
     return Tmp;
   case ISD::SHL:
     if (std::optional<ConstantRange> ShAmtRange =
@@ -5905,7 +5905,8 @@ bool SelectionDAG::canCreateUndefOrPoison(SDValue Op, const APInt &DemandedElts,
     // If the max shift amount isn't in range, then the shift can
     // create poison.
     return includesPoison(Kind) &&
-           !getValidMaximumShiftAmount(Op, DemandedElts, Depth + 1);
+           getValidMaximumShiftAmount(Op, DemandedElts, Depth + 1) ==
+               NoShiftAmount;
 
   case ISD::CTTZ_ZERO_POISON:
   case ISD::CTLZ_ZERO_POISON:
@@ -9990,9 +9991,9 @@ static bool isInTailCallPositionWrapper(const CallInst *CI,
 SDValue SelectionDAG::getMemcpy(
     SDValue Chain, const SDLoc &dl, SDValue Dst, SDValue Src, SDValue Size,
     Align DstAlign, Align SrcAlign, bool isVol, bool AlwaysInline,
-    const CallInst *CI, std::optional<bool> OverrideTailCall,
-    MachinePointerInfo DstPtrInfo, MachinePointerInfo SrcPtrInfo,
-    const AAMDNodes &AAInfo, BatchAAResults *BatchAA) {
+    const CallInst *CI, MachinePointerInfo DstPtrInfo,
+    MachinePointerInfo SrcPtrInfo, const AAMDNodes &AAInfo,
+    BatchAAResults *BatchAA) {
   Size = getMemIntrinsicSize(*this, dl, Size, DstPtrInfo.getAddrSpace(),
                              SrcPtrInfo.getAddrSpace());
   // Check to see if we should lower the memcpy to loads and stores first.
@@ -10055,15 +10056,9 @@ SDValue SelectionDAG::getMemcpy(
   Args.emplace_back(Size, getDataLayout().getIntPtrType(*getContext()));
   // FIXME: pass in SDLoc
   TargetLowering::CallLoweringInfo CLI(*this);
-  bool IsTailCall = false;
   RTLIB::LibcallImpl MemCpyImpl = Libcalls->getMemcpyImpl();
-
-  if (OverrideTailCall.has_value()) {
-    IsTailCall = *OverrideTailCall;
-  } else {
-    bool LowersToMemcpy = MemCpyImpl == RTLIB::impl_memcpy;
-    IsTailCall = isInTailCallPositionWrapper(CI, this, LowersToMemcpy);
-  }
+  const bool IsTailCall = isInTailCallPositionWrapper(
+      CI, this, /*AllowReturnsFirstArg=*/MemCpyImpl == RTLIB::impl_memcpy);
 
   CLI.setDebugLoc(dl)
       .setChain(Chain)
@@ -10124,7 +10119,6 @@ SDValue SelectionDAG::getAtomicMemcpy(SDValue Chain, const SDLoc &dl,
 SDValue SelectionDAG::getMemmove(SDValue Chain, const SDLoc &dl, SDValue Dst,
                                  SDValue Src, SDValue Size, Align DstAlign,
                                  Align SrcAlign, bool isVol, const CallInst *CI,
-                                 std::optional<bool> OverrideTailCall,
                                  MachinePointerInfo DstPtrInfo,
                                  MachinePointerInfo SrcPtrInfo,
                                  const AAMDNodes &AAInfo,
@@ -10175,13 +10169,8 @@ SDValue SelectionDAG::getMemmove(SDValue Chain, const SDLoc &dl, SDValue Dst,
 
   RTLIB::LibcallImpl MemmoveImpl = Libcalls->getLibcallImpl(RTLIB::MEMMOVE);
 
-  bool IsTailCall = false;
-  if (OverrideTailCall.has_value()) {
-    IsTailCall = *OverrideTailCall;
-  } else {
-    bool LowersToMemmove = MemmoveImpl == RTLIB::impl_memmove;
-    IsTailCall = isInTailCallPositionWrapper(CI, this, LowersToMemmove);
-  }
+  const bool IsTailCall = isInTailCallPositionWrapper(
+      CI, this, /*AllowReturnsFirstArg=*/MemmoveImpl == RTLIB::impl_memmove);
 
   CLI.setDebugLoc(dl)
       .setChain(Chain)
@@ -11165,8 +11154,8 @@ SDValue SelectionDAG::simplifySelect(SDValue Cond, SDValue T, SDValue F) {
 
   // select true, T, F --> T
   // select false, T, F --> F
-  if (auto C = isBoolConstant(Cond))
-    return *C ? T : F;
+  if (BoolOrDefault C = isBoolConstant(Cond); C != BoolOrDefault::Default)
+    return C == BoolOrDefault::True ? T : F;
 
   // select ?, T, T --> T
   if (T == F)
@@ -12132,8 +12121,8 @@ SDDbgValue *SelectionDAG::getDbgValue(DIVariable *Var, DIExpression *Expr,
                                       const DebugLoc &DL, unsigned O) {
   assert(cast<DILocalVariable>(Var)->isValidLocationForIntrinsic(DL) &&
          "Expected inlined-at fields to agree");
-  return new (DbgInfo->getAlloc())
-      SDDbgValue(DbgInfo->getAlloc(), Var, Expr, SDDbgOperand::fromNode(N, R),
+  return new (DbgInfo.getAlloc())
+      SDDbgValue(DbgInfo.getAlloc(), Var, Expr, SDDbgOperand::fromNode(N, R),
                  {}, IsIndirect, DL, O,
                  /*IsVariadic=*/false);
 }
@@ -12145,8 +12134,8 @@ SDDbgValue *SelectionDAG::getConstantDbgValue(DIVariable *Var,
                                               const DebugLoc &DL, unsigned O) {
   assert(cast<DILocalVariable>(Var)->isValidLocationForIntrinsic(DL) &&
          "Expected inlined-at fields to agree");
-  return new (DbgInfo->getAlloc())
-      SDDbgValue(DbgInfo->getAlloc(), Var, Expr, SDDbgOperand::fromConst(C), {},
+  return new (DbgInfo.getAlloc())
+      SDDbgValue(DbgInfo.getAlloc(), Var, Expr, SDDbgOperand::fromConst(C), {},
                  /*IsIndirect=*/false, DL, O,
                  /*IsVariadic=*/false);
 }
@@ -12171,8 +12160,8 @@ SDDbgValue *SelectionDAG::getFrameIndexDbgValue(DIVariable *Var,
                                                 unsigned O) {
   assert(cast<DILocalVariable>(Var)->isValidLocationForIntrinsic(DL) &&
          "Expected inlined-at fields to agree");
-  return new (DbgInfo->getAlloc())
-      SDDbgValue(DbgInfo->getAlloc(), Var, Expr, SDDbgOperand::fromFrameIdx(FI),
+  return new (DbgInfo.getAlloc())
+      SDDbgValue(DbgInfo.getAlloc(), Var, Expr, SDDbgOperand::fromFrameIdx(FI),
                  Dependencies, IsIndirect, DL, O,
                  /*IsVariadic=*/false);
 }
@@ -12183,8 +12172,8 @@ SDDbgValue *SelectionDAG::getVRegDbgValue(DIVariable *Var, DIExpression *Expr,
                                           const DebugLoc &DL, unsigned O) {
   assert(cast<DILocalVariable>(Var)->isValidLocationForIntrinsic(DL) &&
          "Expected inlined-at fields to agree");
-  return new (DbgInfo->getAlloc())
-      SDDbgValue(DbgInfo->getAlloc(), Var, Expr, SDDbgOperand::fromVReg(VReg),
+  return new (DbgInfo.getAlloc())
+      SDDbgValue(DbgInfo.getAlloc(), Var, Expr, SDDbgOperand::fromVReg(VReg),
                  {}, IsIndirect, DL, O,
                  /*IsVariadic=*/false);
 }
@@ -12196,8 +12185,8 @@ SDDbgValue *SelectionDAG::getDbgValueList(DIVariable *Var, DIExpression *Expr,
                                           unsigned O, bool IsVariadic) {
   assert(cast<DILocalVariable>(Var)->isValidLocationForIntrinsic(DL) &&
          "Expected inlined-at fields to agree");
-  return new (DbgInfo->getAlloc())
-      SDDbgValue(DbgInfo->getAlloc(), Var, Expr, Locs, Dependencies, IsIndirect,
+  return new (DbgInfo.getAlloc())
+      SDDbgValue(DbgInfo.getAlloc(), Var, Expr, Locs, Dependencies, IsIndirect,
                  DL, O, IsVariadic);
 }
 
@@ -12421,7 +12410,7 @@ SDDbgLabel *SelectionDAG::getDbgLabel(DILabel *Label,
                                       const DebugLoc &DL, unsigned O) {
   assert(cast<DILabel>(Label)->isValidLocationForIntrinsic(DL) &&
          "Expected inlined-at fields to agree");
-  return new (DbgInfo->getAlloc()) SDDbgLabel(Label, DL, O);
+  return new (DbgInfo.getAlloc()) SDDbgLabel(Label, DL, O);
 }
 
 namespace {
@@ -12801,13 +12790,13 @@ void SelectionDAG::AddDbgValue(SDDbgValue *DB, bool isParameter) {
   for (SDNode *SD : DB->getSDNodes()) {
     if (!SD)
       continue;
-    assert(DbgInfo->getSDDbgValues(SD).empty() || SD->getHasDebugValue());
+    assert(DbgInfo.getSDDbgValues(SD).empty() || SD->getHasDebugValue());
     SD->setHasDebugValue(true);
   }
-  DbgInfo->add(DB, isParameter);
+  DbgInfo.add(DB, isParameter);
 }
 
-void SelectionDAG::AddDbgLabel(SDDbgLabel *DB) { DbgInfo->add(DB); }
+void SelectionDAG::AddDbgLabel(SDDbgLabel *DB) { DbgInfo.add(DB); }
 
 SDValue SelectionDAG::makeEquivalentMemoryOrdering(SDValue OldChain,
                                                    SDValue NewMemOpChain) {
@@ -14177,29 +14166,29 @@ bool SelectionDAG::isConstantFPBuildVectorOrConstantFP(SDValue N) const {
   return false;
 }
 
-std::optional<bool> SelectionDAG::isBoolConstant(SDValue N) const {
+BoolOrDefault SelectionDAG::isBoolConstant(SDValue N) const {
   ConstantSDNode *Const =
       isConstOrConstSplat(N, false, /*AllowTruncation=*/true);
   if (!Const)
-    return std::nullopt;
+    return BoolOrDefault::Default;
 
   EVT VT = N.getValueType();
   const APInt CVal = Const->getAPIntValue().trunc(VT.getScalarSizeInBits());
   switch (TLI->getBooleanContents(VT)) {
   case TargetLowering::ZeroOrOneBooleanContent:
     if (CVal.isOne())
-      return true;
+      return BoolOrDefault::True;
     if (CVal.isZero())
-      return false;
-    return std::nullopt;
+      return BoolOrDefault::False;
+    return BoolOrDefault::Default;
   case TargetLowering::ZeroOrNegativeOneBooleanContent:
     if (CVal.isAllOnes())
-      return true;
+      return BoolOrDefault::True;
     if (CVal.isZero())
-      return false;
-    return std::nullopt;
+      return BoolOrDefault::False;
+    return BoolOrDefault::Default;
   case TargetLowering::UndefinedBooleanContent:
-    return CVal[0];
+    return CVal[0] ? BoolOrDefault::True : BoolOrDefault::False;
   }
   llvm_unreachable("Unknown BooleanContent enum");
 }

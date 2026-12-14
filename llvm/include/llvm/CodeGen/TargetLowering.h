@@ -1150,10 +1150,6 @@ public:
     // value representing memory location
     PointerUnion<const Value *, const PseudoSourceValue *> ptrVal;
 
-    // Fallback address space for use if ptrVal is nullptr. std::nullopt means
-    // unknown address space.
-    std::optional<unsigned> fallbackAddressSpace;
-
     int          offset = 0;       // offset off of ptrVal
     uint64_t     size = 0;         // the size of the memory location
                                    // (taken from memVT if zero)
@@ -1580,9 +1576,8 @@ public:
     // expand.
     if (!AccVT.isSimple() || !InputVT.isSimple())
       return Expand;
-    PartialReduceActionTypes Key = {Opc, AccVT.getSimpleVT().SimpleTy,
-                                    InputVT.getSimpleVT().SimpleTy};
-    auto It = PartialReduceMLAActions.find(Key);
+    auto It = PartialReduceMLAActions.find(partialReduceActionKey(
+        Opc, AccVT.getSimpleVT().SimpleTy, InputVT.getSimpleVT().SimpleTy));
     return It != PartialReduceMLAActions.end() ? It->second : Expand;
   }
 
@@ -1599,8 +1594,8 @@ public:
   LegalizeAction getVectorInterleaveAction(unsigned Opc, unsigned Factor,
                                            EVT VT) const {
     assert((Opc == ISD::VECTOR_INTERLEAVE || Opc == ISD::VECTOR_DEINTERLEAVE));
-    VectorInterleaveActionKey Key = {Opc, Factor, VT.getSimpleVT().SimpleTy};
-    auto It = VectorInterleaveActions.find(Key);
+    auto It = VectorInterleaveActions.find(
+        vectorInterleaveActionKey(Opc, Factor, VT.getSimpleVT().SimpleTy));
     return It != VectorInterleaveActions.end() ? It->second : Expand;
   }
 
@@ -1708,13 +1703,9 @@ public:
   /// more than one for types (like i64) that are split into pieces.  For types
   /// like i140, which are first promoted then expanded, it is the number of
   /// registers needed to hold all the bits of the original type.  For an i140
-  /// on a 32 bit machine this means 5 registers.
-  ///
-  /// RegisterVT may be passed as a way to override the default settings, for
-  /// instance with i128 inline assembly operands on SystemZ.
-  virtual unsigned
-  getNumRegisters(LLVMContext &Context, EVT VT,
-                  std::optional<MVT> RegisterVT = std::nullopt) const {
+  /// on a 32 bit machine this means 5 registers. (No built target overrides
+  /// it; SystemZ's inline-asm override was the reason it was virtual.)
+  unsigned getNumRegisters(LLVMContext &Context, EVT VT) const {
     return getNumRegistersImpl(Context, VT, /*ForCallingConv=*/false);
   }
 
@@ -2541,8 +2532,8 @@ protected:
            Opc == ISD::PARTIAL_REDUCE_SUMLA || Opc == ISD::PARTIAL_REDUCE_FMLA);
     assert(AccVT.isValid() && InputVT.isValid() &&
            "setPartialReduceMLAAction types aren't valid");
-    PartialReduceActionTypes Key = {Opc, AccVT.SimpleTy, InputVT.SimpleTy};
-    PartialReduceMLAActions[Key] = Action;
+    PartialReduceMLAActions[partialReduceActionKey(Opc, AccVT.SimpleTy,
+                                                   InputVT.SimpleTy)] = Action;
   }
   void setPartialReduceMLAAction(ArrayRef<unsigned> Opcodes, MVT AccVT,
                                  MVT InputVT, LegalizeAction Action) {
@@ -2555,8 +2546,8 @@ protected:
   void setVectorInterleaveAction(unsigned Opc, unsigned Factor, MVT VT,
                                  LegalizeAction Action) {
     assert((Opc == ISD::VECTOR_INTERLEAVE || Opc == ISD::VECTOR_DEINTERLEAVE));
-    VectorInterleaveActionKey Key = {Opc, Factor, VT.SimpleTy};
-    VectorInterleaveActions[Key] = Action;
+    VectorInterleaveActions[vectorInterleaveActionKey(Opc, Factor,
+                                                      VT.SimpleTy)] = Action;
   }
 
   void setVectorInterleaveAction(ArrayRef<unsigned> Opcodes,
@@ -3419,18 +3410,28 @@ private:
   /// up the MVT::VALUETYPE_SIZE value to the next multiple of 8.
   uint32_t CondCodeActions[ISD::SETCC_INVALID][(MVT::VALUETYPE_SIZE + 7) / 8];
 
-  using PartialReduceActionTypes =
-      std::tuple<unsigned, MVT::SimpleValueType, MVT::SimpleValueType>;
+  /// (opcode, accumulator type, input type) in one integer. The maps below are
+  /// only looked up, never iterated.
+  static uint64_t partialReduceActionKey(unsigned Opc,
+                                         MVT::SimpleValueType AccVT,
+                                         MVT::SimpleValueType InputVT) {
+    return uint64_t(Opc) << 32 | uint64_t(AccVT) << 16 | InputVT;
+  }
+  /// (opcode, interleave factor, fragment type) in one integer.
+  static uint64_t vectorInterleaveActionKey(unsigned Opc, unsigned Factor,
+                                            MVT::SimpleValueType VT) {
+    assert(Factor <= 0xFFFF && "interleave factor out of range");
+    return uint64_t(Opc) << 32 | uint64_t(Factor) << 16 | VT;
+  }
+
   /// For each partial reduce opcode, result type and input type combination,
   /// keep a LegalizeAction which indicates how instruction selection should
   /// deal with this operation.
-  DenseMap<PartialReduceActionTypes, LegalizeAction> PartialReduceMLAActions;
+  DenseMap<uint64_t, LegalizeAction> PartialReduceMLAActions;
 
-  using VectorInterleaveActionKey =
-      std::tuple<unsigned, unsigned, MVT::SimpleValueType>;
   /// For each vector (de)interleave opcode, interleave factor and fragment
   /// type combination, keep the corresponding LegalizeAction.
-  DenseMap<VectorInterleaveActionKey, LegalizeAction> VectorInterleaveActions;
+  DenseMap<uint64_t, LegalizeAction> VectorInterleaveActions;
 
   ValueTypeActionImpl ValueTypeActions;
 
@@ -5376,13 +5377,14 @@ public:
 
   /// Expands a node with multiple results to an FP or vector libcall. The
   /// libcall is expected to take all the operands of the \p Node followed by
-  /// output pointers for each of the results. \p CallRetResNo can be optionally
-  /// set to indicate that one of the results comes from the libcall's return
-  /// value.
+  /// output pointers for each of the results. \p CallRetResNo can be set to
+  /// indicate that one of the results comes from the libcall's return value;
+  /// NoCallRetResult means none does.
+  static constexpr unsigned NoCallRetResult = ~0u;
   bool expandMultipleResultFPLibCall(
       SelectionDAG &DAG, RTLIB::Libcall LC, SDNode *Node,
       SmallVectorImpl<SDValue> &Results,
-      std::optional<unsigned> CallRetResNo = {}) const;
+      unsigned CallRetResNo = NoCallRetResult) const;
 
   /// Legalize a SETCC with given LHS and RHS and condition code CC on the
   /// current target.

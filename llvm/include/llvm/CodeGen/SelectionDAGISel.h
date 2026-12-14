@@ -16,11 +16,11 @@
 
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
+#include "llvm/CodeGen/ScheduleDAG.h"
 #include "llvm/CodeGen/SelectionDAG.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/Support/DeferredObject.h"
 #include <memory>
-#include <vector>
 
 namespace llvm {
 class AAResults;
@@ -37,7 +37,6 @@ class TargetLibraryInfo;
 class TargetTransformInfo;
 class FunctionLoweringInfo;
 class ScheduleDAGSDNodes;
-class SUnit;
 
 /// SelectionDAGISel - This is the common base class used for SelectionDAG-based
 /// pattern-matching instruction selectors.
@@ -47,11 +46,15 @@ public:
   const TargetLibraryInfo *LibInfo;
   const LibcallLoweringInfo *LibcallLowering;
 
-  std::unique_ptr<FunctionLoweringInfo> FuncInfo;
+  /// The pass's lowering state in one object; FuncInfo, CurDAG and SDB point
+  /// into it.
+  struct LoweringState;
+  LoweringState *Lowering;
+  FunctionLoweringInfo *FuncInfo;
   MachineFunction *MF;
   MachineRegisterInfo *RegInfo;
   SelectionDAG *CurDAG;
-  std::unique_ptr<SelectionDAGBuilder> SDB;
+  SelectionDAGBuilder *SDB;
   mutable DeferredObject<BatchAAResults> BatchAA;
   AssumptionCache *AC = nullptr;
   SSPLayoutInfo *SP = nullptr;
@@ -540,7 +543,7 @@ private:
 
   /// The scheduling-unit buffer of the last function's scheduler, empty but
   /// with its capacity, handed to the next one.
-  std::vector<SUnit> SpareSUnits;
+  SmallVector<SUnit, 0> SpareSUnits;
 
   /// OpcodeOffset - This is a cache used to dispatch efficiently into isel
   /// state machines that start with a OPC_SwitchOpcode node.

@@ -53,7 +53,6 @@
 #include <cstring>
 #include <iterator>
 #include <string>
-#include <tuple>
 #include <utility>
 
 namespace llvm {
@@ -172,7 +171,7 @@ public:
     return !operator==(O);
   }
   bool operator<(const SDValue &O) const {
-    return std::tie(Node, ResNo) < std::tie(O.Node, O.ResNo);
+    return Node != O.Node ? Node < O.Node : ResNo < O.ResNo;
   }
   explicit operator bool() const {
     return Node != nullptr;

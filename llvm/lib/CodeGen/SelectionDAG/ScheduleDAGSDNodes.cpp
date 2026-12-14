@@ -67,7 +67,7 @@ SUnit *ScheduleDAGSDNodes::newSUnit(SDNode *N) {
 #endif
   SUnits.emplace_back(N, (unsigned)SUnits.size());
   assert((Addr == nullptr || Addr == &SUnits[0]) &&
-         "SUnits std::vector reallocated on the fly!");
+         "SUnits reallocated on the fly!");
   SUnits.back().OrigNode = &SUnits.back();
   SUnit *SU = &SUnits.back();
   const TargetLowering &TLI = DAG->getTargetLoweringInfo();
@@ -858,9 +858,10 @@ EmitSchedule(MachineBasicBlock::iterator &InsertPos) {
           DAG->getTarget().Options.EmitCallGraphSection)
         MF.addCallSiteInfo(MI, DAG->getCallSiteInfo(Node));
 
-      if (auto CalledGlobal = DAG->getCalledGlobal(Node))
-        if (CalledGlobal->Callee)
-          MF.addCalledGlobal(MI, *CalledGlobal);
+      if (MachineFunction::CalledGlobalInfo CalledGlobal =
+              DAG->getCalledGlobal(Node);
+          CalledGlobal.Callee)
+        MF.addCalledGlobal(MI, CalledGlobal);
     }
 
     if (DAG->getNoMergeSiteInfo(Node)) {

@@ -17,6 +17,7 @@
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
+#include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/Twine.h"
@@ -133,7 +134,7 @@ static SDValue getCopyFromPartsVector(SelectionDAG &DAG, const SDLoc &DL,
                                       const SDValue *Parts, unsigned NumParts,
                                       MVT PartVT, EVT ValueVT, const Value *V,
                                       SDValue InChain,
-                                      std::optional<CallingConv::ID> CC);
+                                      CallingConv::ID CC);
 
 /// getCopyFromParts - Create a value that contains the specified legal parts
 /// combined into the value they represent.  If the parts combine to a type
@@ -144,8 +145,8 @@ static SDValue
 getCopyFromParts(SelectionDAG &DAG, const SDLoc &DL, const SDValue *Parts,
                  unsigned NumParts, MVT PartVT, EVT ValueVT, const Value *V,
                  SDValue InChain,
-                 std::optional<CallingConv::ID> CC = std::nullopt,
-                 std::optional<ISD::NodeType> AssertOp = std::nullopt) {
+                 CallingConv::ID CC = NotABICopy,
+                 ISD::NodeType AssertOp = ISD::DELETED_NODE) {
   const TargetLowering &TLI = DAG.getTargetLoweringInfo();
   if (ValueVT.isVector())
     return getCopyFromPartsVector(DAG, DL, Parts, NumParts, PartVT, ValueVT, V,
@@ -249,8 +250,8 @@ getCopyFromParts(SelectionDAG &DAG, const SDLoc &DL, const SDValue *Parts,
       // For a truncate, see if we have any information to
       // indicate whether the truncated bits will always be
       // zero or sign-extension.
-      if (AssertOp)
-        Val = DAG.getNode(*AssertOp, DL, PartEVT, Val,
+      if (AssertOp != ISD::DELETED_NODE)
+        Val = DAG.getNode(AssertOp, DL, PartEVT, Val,
                           DAG.getValueType(ValueVT));
       return DAG.getNode(ISD::TRUNCATE, DL, ValueVT, Val);
     }
@@ -325,10 +326,10 @@ static SDValue getCopyFromPartsVector(SelectionDAG &DAG, const SDLoc &DL,
                                       const SDValue *Parts, unsigned NumParts,
                                       MVT PartVT, EVT ValueVT, const Value *V,
                                       SDValue InChain,
-                                      std::optional<CallingConv::ID> CallConv) {
+                                      CallingConv::ID CallConv) {
   assert(ValueVT.isVector() && "Not a vector value");
   assert(NumParts > 0 && "No parts to assemble!");
-  const bool IsABIRegCopy = CallConv.has_value();
+  const bool IsABIRegCopy = CallConv != NotABICopy;
 
   const TargetLowering &TLI = DAG.getTargetLoweringInfo();
   SDValue Val = Parts[0];
@@ -342,7 +343,7 @@ static SDValue getCopyFromPartsVector(SelectionDAG &DAG, const SDLoc &DL,
 
     if (IsABIRegCopy) {
       NumRegs = TLI.getVectorTypeBreakdownForCallingConv(
-          *DAG.getContext(), *CallConv, ValueVT, IntermediateVT,
+          *DAG.getContext(), CallConv, ValueVT, IntermediateVT,
           NumIntermediates, RegisterVT);
     } else {
       NumRegs =
@@ -479,7 +480,7 @@ static SDValue getCopyFromPartsVector(SelectionDAG &DAG, const SDLoc &DL,
 static void getCopyToPartsVector(SelectionDAG &DAG, const SDLoc &dl,
                                  SDValue Val, SDValue *Parts, unsigned NumParts,
                                  MVT PartVT, const Value *V,
-                                 std::optional<CallingConv::ID> CallConv);
+                                 CallingConv::ID CallConv);
 
 /// getCopyToParts - Create a series of nodes that contain the specified value
 /// split into legal parts.  If the parts contain more bits than Val, then, for
@@ -487,7 +488,7 @@ static void getCopyToPartsVector(SelectionDAG &DAG, const SDLoc &dl,
 static void
 getCopyToParts(SelectionDAG &DAG, const SDLoc &DL, SDValue Val, SDValue *Parts,
                unsigned NumParts, MVT PartVT, const Value *V,
-               std::optional<CallingConv::ID> CallConv = std::nullopt,
+               CallingConv::ID CallConv = NotABICopy,
                ISD::NodeType ExtendKind = ISD::ANY_EXTEND) {
   EVT ValueVT = Val.getValueType();
 
@@ -667,11 +668,11 @@ static SDValue widenVectorToPartType(SelectionDAG &DAG, SDValue Val,
 static void getCopyToPartsVector(SelectionDAG &DAG, const SDLoc &DL,
                                  SDValue Val, SDValue *Parts, unsigned NumParts,
                                  MVT PartVT, const Value *V,
-                                 std::optional<CallingConv::ID> CallConv) {
+                                 CallingConv::ID CallConv) {
   EVT ValueVT = Val.getValueType();
   assert(ValueVT.isVector() && "Not a vector");
   const TargetLowering &TLI = DAG.getTargetLoweringInfo();
-  const bool IsABIRegCopy = CallConv.has_value();
+  const bool IsABIRegCopy = CallConv != NotABICopy;
 
   if (NumParts == 1) {
     EVT PartEVT = PartVT;
@@ -740,7 +741,7 @@ static void getCopyToPartsVector(SelectionDAG &DAG, const SDLoc &DL,
   unsigned NumRegs;
   if (IsABIRegCopy) {
     NumRegs = TLI.getVectorTypeBreakdownForCallingConv(
-        *DAG.getContext(), *CallConv, ValueVT, IntermediateVT, NumIntermediates,
+        *DAG.getContext(), CallConv, ValueVT, IntermediateVT, NumIntermediates,
         RegisterVT);
   } else {
     NumRegs =
@@ -823,8 +824,8 @@ static void failForInvalidBundles(const CallBase &I, StringRef Name,
                                   ArrayRef<uint32_t> AllowedBundles) {
   if (I.hasOperandBundlesOtherThan(AllowedBundles)) {
     ListSeparator LS;
-    std::string Error;
-    raw_string_ostream OS(Error);
+    SmallString<64> Error;
+    raw_svector_ostream OS(Error);
     for (unsigned i = 0, e = I.getNumOperandBundles(); i != e; ++i) {
       OperandBundleUse U = I.getOperandBundleAt(i);
       if (!is_contained(AllowedBundles, U.getTagID()))
@@ -837,13 +838,13 @@ static void failForInvalidBundles(const CallBase &I, StringRef Name,
 }
 
 RegsForValue::RegsForValue(const SmallVector<Register, 4> &regs, MVT regvt,
-                           EVT valuevt, std::optional<CallingConv::ID> CC)
+                           EVT valuevt, CallingConv::ID CC)
     : ValueVTs(1, valuevt), RegVTs(1, regvt), Regs(regs),
       RegCount(1, regs.size()), CallConv(CC) {}
 
 RegsForValue::RegsForValue(LLVMContext &Context, const TargetLowering &TLI,
                            const DataLayout &DL, Register Reg, Type *Ty,
-                           std::optional<CallingConv::ID> CC) {
+                           CallingConv::ID CC) {
   ComputeValueVTs(TLI, DL, Ty, ValueVTs);
 
   CallConv = CC;
@@ -851,11 +852,11 @@ RegsForValue::RegsForValue(LLVMContext &Context, const TargetLowering &TLI,
   for (EVT ValueVT : ValueVTs) {
     unsigned NumRegs =
         isABIMangled()
-            ? TLI.getNumRegistersForCallingConv(Context, *CC, ValueVT)
+            ? TLI.getNumRegistersForCallingConv(Context, CC, ValueVT)
             : TLI.getNumRegisters(Context, ValueVT);
     MVT RegisterVT =
         isABIMangled()
-            ? TLI.getRegisterTypeForCallingConv(Context, *CC, ValueVT)
+            ? TLI.getRegisterTypeForCallingConv(Context, CC, ValueVT)
             : TLI.getRegisterType(Context, ValueVT);
     for (unsigned i = 0; i != NumRegs; ++i)
       Regs.push_back(Reg + i);
@@ -884,7 +885,7 @@ SDValue RegsForValue::getCopyFromRegs(SelectionDAG &DAG,
     unsigned NumRegs = RegCount[Value];
     MVT RegisterVT = isABIMangled()
                          ? TLI.getRegisterTypeForCallingConv(
-                               *DAG.getContext(), *CallConv, RegVTs[Value])
+                               *DAG.getContext(), CallConv, RegVTs[Value])
                          : RegVTs[Value];
 
     Parts.resize(NumRegs);
@@ -966,7 +967,7 @@ void RegsForValue::getCopyToRegs(SDValue Val, SelectionDAG &DAG,
 
     MVT RegisterVT = isABIMangled()
                          ? TLI.getRegisterTypeForCallingConv(
-                               *DAG.getContext(), *CallConv, RegVTs[Value])
+                               *DAG.getContext(), CallConv, RegVTs[Value])
                          : RegVTs[Value];
 
     if (ExtendKind == ISD::ANY_EXTEND)
@@ -1051,8 +1052,7 @@ void RegsForValue::AddInlineAsmOperands(InlineAsm::Kind Code, bool HasMatching,
 
   for (unsigned Value = 0, Reg = 0, e = ValueVTs.size(); Value != e; ++Value) {
     MVT RegisterVT = RegVTs[Value];
-    unsigned NumRegs = TLI.getNumRegisters(*DAG.getContext(), ValueVTs[Value],
-                                           RegisterVT);
+    unsigned NumRegs = TLI.getNumRegisters(*DAG.getContext(), ValueVTs[Value]);
     for (unsigned i = 0; i != NumRegs; ++i) {
       assert(Reg < Regs.size() && "Mismatch in # registers expected");
       Register TheReg = Regs[Reg++];
@@ -1744,7 +1744,7 @@ bool SelectionDAGBuilder::handleDebugValue(ArrayRef<const Value *> Values,
       // If this is a PHI node, it may be split up into several MI PHI nodes
       // (in FunctionLoweringInfo::set).
       RegsForValue RFV(V->getContext(), TLI, DAG.getDataLayout(), Reg,
-                       V->getType(), std::nullopt);
+                       V->getType(), NotABICopy);
       if (RFV.occupiesMultipleRegs()) {
         // FIXME: We could potentially support variadic dbg_values here.
         if (IsVariadic)
@@ -1810,8 +1810,7 @@ SDValue SelectionDAGBuilder::getCopyFromRegs(const Value *V, Type *Ty) {
     Register InReg = It->second;
 
     RegsForValue RFV(*DAG.getContext(), DAG.getTargetLoweringInfo(),
-                     DAG.getDataLayout(), InReg, Ty,
-                     std::nullopt); // This is not an ABI copy.
+                     DAG.getDataLayout(), InReg, Ty, NotABICopy);
     SDValue Chain = DAG.getEntryNode();
     Result = RFV.getCopyFromRegs(DAG, FuncInfo, getCurSDLoc(), Chain, nullptr,
                                  V);
@@ -2048,7 +2047,7 @@ SDValue SelectionDAGBuilder::getValueImpl(const Value *V) {
   if (const Instruction *Inst = dyn_cast<Instruction>(V)) {
     Register InReg = FuncInfo.InitializeRegForValue(Inst);
     RegsForValue RFV(*DAG.getContext(), TLI, DAG.getDataLayout(), InReg,
-                     Inst->getType(), std::nullopt);
+                     Inst->getType(), NotABICopy);
     SDValue Chain = DAG.getEntryNode();
     return RFV.getCopyFromRegs(DAG, FuncInfo, getCurSDLoc(), Chain, nullptr, V);
   }
@@ -5559,8 +5558,6 @@ void SelectionDAGBuilder::visitTargetIntrinsic(const CallInst &I,
       MachinePointerInfo MPI;
       if (Info.ptrVal)
         MPI = MachinePointerInfo(Info.ptrVal, Info.offset);
-      else if (Info.fallbackAddressSpace)
-        MPI = MachinePointerInfo(*Info.fallbackAddressSpace);
       EVT MemVT = Info.memVT;
       LocationSize Size = LocationSize::precise(Info.size);
       if (Size.hasValue() && !Size.getValue())
@@ -6398,7 +6395,7 @@ bool SelectionDAGBuilder::EmitFuncArgumentDbgValue(
     if (VMI != FuncInfo.ValueMap.end()) {
       const auto &TLI = DAG.getTargetLoweringInfo();
       RegsForValue RFV(V->getContext(), TLI, DAG.getDataLayout(), VMI->second,
-                       V->getType(), std::nullopt);
+                       V->getType(), NotABICopy);
       if (RFV.occupiesMultipleRegs())
         return splitMultiRegDbgValue(RFV.getRegsAndSizes());
 
@@ -6746,7 +6743,7 @@ void SelectionDAGBuilder::visitIntrinsicCall(const CallInst &I,
     bool isVol = MCI.isVolatile();
     SDValue Root = isVol ? getRoot() : getMemoryRoot();
     SDValue MC = DAG.getMemcpy(Root, sdl, Dst, Src, Size, DstAlign, SrcAlign,
-                               isVol, MCI.isForceInlined(), &I, std::nullopt,
+                               isVol, MCI.isForceInlined(), &I,
                                MachinePointerInfo(I.getArgOperand(0)),
                                MachinePointerInfo(I.getArgOperand(1)),
                                I.getAAMetadata(), BatchAA);
@@ -6783,7 +6780,6 @@ void SelectionDAGBuilder::visitIntrinsicCall(const CallInst &I,
     SDValue Root = isVol ? getRoot() : getMemoryRoot();
     SDValue MM = DAG.getMemmove(
         Root, sdl, Op1, Op2, Op3, DstAlign, SrcAlign, isVol, &I,
-        /* OverrideTailCall */ std::nullopt,
         MachinePointerInfo(I.getArgOperand(0)),
         MachinePointerInfo(I.getArgOperand(1)), I.getAAMetadata(), BatchAA);
     updateDAGForMaybeTailCall(MM);
@@ -8915,7 +8911,7 @@ bool SelectionDAGBuilder::visitMemPCpyCall(const CallInst &I) {
   SDValue Root = getMemoryRoot();
   SDValue MC = DAG.getMemcpy(
       Root, sdl, Dst, Src, Size, DstAlign, SrcAlign, false, false,
-      /*CI=*/nullptr, std::nullopt, MachinePointerInfo(I.getArgOperand(0)),
+      /*CI=*/nullptr, MachinePointerInfo(I.getArgOperand(0)),
       MachinePointerInfo(I.getArgOperand(1)), I.getAAMetadata());
   assert(MC.getNode() != nullptr &&
          "** memcpy should not be lowered as TailCall in mempcpy context **");
@@ -9516,7 +9512,7 @@ getRegistersForValue(SelectionDAG &DAG, const SDLoc &DL,
   // Initialize NumRegs.
   unsigned NumRegs = 1;
   if (OpInfo.ConstraintVT != MVT::Other)
-    NumRegs = TLI.getNumRegisters(Context, OpInfo.ConstraintVT, RegVT);
+    NumRegs = TLI.getNumRegisters(Context, OpInfo.ConstraintVT);
 
   // If this is a constraint for a specific physical register, like {r17},
   // assign it now.
@@ -10749,7 +10745,7 @@ TargetLowering::LowerCallTo(TargetLowering::CallLoweringInfo &CLI) const {
   } else {
     // Collect the legal value parts into potentially illegal values
     // that correspond to the original function's return values.
-    std::optional<ISD::NodeType> AssertOp;
+    ISD::NodeType AssertOp = ISD::DELETED_NODE;
     if (CLI.RetSExt)
       AssertOp = ISD::AssertSext;
     else if (CLI.RetZExt)
@@ -10825,7 +10821,7 @@ void SelectionDAGBuilder::CopyValueToVirtualRegister(const Value *V,
   // notional registers required by the type.
 
   RegsForValue RFV(V->getContext(), TLI, DAG.getDataLayout(), Reg, V->getType(),
-                   std::nullopt); // This is not an ABI copy.
+                   NotABICopy);
   SDValue Chain = DAG.getEntryNode();
 
   if (ExtendType == ISD::ANY_EXTEND) {
@@ -11050,8 +11046,7 @@ void SelectionDAGISel::LowerArguments(const Function &F, bool FastISel) {
   // flag to ask the target to give us the memory location of that argument if
   // available.
   ArgCopyElisionMapTy ArgCopyElisionCandidates;
-  findArgumentCopyElisionCandidates(DL, FuncInfo.get(),
-                                    ArgCopyElisionCandidates);
+  findArgumentCopyElisionCandidates(DL, FuncInfo, ArgCopyElisionCandidates);
 
   // Set up the incoming argument description vector.
   for (const Argument &Arg : F.args()) {
@@ -11210,10 +11205,9 @@ void SelectionDAGISel::LowerArguments(const Function &F, bool FastISel) {
     // from the sret argument into it.
     MVT VT = TLI->getPointerTy(DL, DL.getAllocaAddrSpace());
     MVT RegVT = TLI->getRegisterType(*CurDAG->getContext(), VT);
-    std::optional<ISD::NodeType> AssertOp;
     SDValue ArgValue =
         getCopyFromParts(DAG, dl, &InVals[0], 1, RegVT, VT, nullptr, NewRoot,
-                         F.getCallingConv(), AssertOp);
+                         F.getCallingConv());
 
     MachineFunction& MF = SDB->DAG.getMachineFunction();
     MachineRegisterInfo& RegInfo = MF.getRegInfo();
@@ -11272,7 +11266,7 @@ void SelectionDAGISel::LowerArguments(const Function &F, bool FastISel) {
           *CurDAG->getContext(), F.getCallingConv(), VT);
 
       if (ArgHasUses) {
-        std::optional<ISD::NodeType> AssertOp;
+        ISD::NodeType AssertOp = ISD::DELETED_NODE;
         if (Arg.hasAttribute(Attribute::SExt))
           AssertOp = ISD::AssertSext;
         else if (Arg.hasAttribute(Attribute::ZExt))

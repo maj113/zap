@@ -18,6 +18,7 @@
 #include "llvm/ADT/PostOrderIterator.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
+#include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Analysis/AliasAnalysis.h"
@@ -91,12 +92,8 @@
 #include <cstdint>
 #include <iterator>
 #include <limits>
-#include <list>
 #include <memory>
-#include <optional>
-#include <string>
 #include <utility>
-#include <vector>
 
 using namespace llvm;
 
@@ -260,18 +257,26 @@ bool SelectionDAGISelLegacy::runOnMachineFunction(MachineFunction &MF) {
   return Selector->runOnMachineFunction(MF);
 }
 
+struct SelectionDAGISel::LoweringState {
+  FunctionLoweringInfo FuncInfo;
+  SelectionDAG DAG;
+  SelectionDAGBuilder SDB;
+
+  LoweringState(TargetMachine &TM, CodeGenOptLevel OL)
+      : DAG(TM, OL), SDB(DAG, FuncInfo, OL) {}
+};
+
 SelectionDAGISel::SelectionDAGISel(TargetMachine &tm, CodeGenOptLevel OL)
-    : TM(tm), FuncInfo(new FunctionLoweringInfo()),
-      CurDAG(new SelectionDAG(tm, OL)),
-      SDB(std::make_unique<SelectionDAGBuilder>(*CurDAG, *FuncInfo, OL)),
-      OptLevel(OL) {
+    : TM(tm), Lowering(new LoweringState(tm, OL)),
+      FuncInfo(&Lowering->FuncInfo), CurDAG(&Lowering->DAG),
+      SDB(&Lowering->SDB), OptLevel(OL) {
   initializeBranchProbabilityInfoWrapperPassPass(
       *PassRegistry::getPassRegistry());
   initializeAAResultsWrapperPassPass(*PassRegistry::getPassRegistry());
   initializeTargetLibraryInfoWrapperPassPass(*PassRegistry::getPassRegistry());
 }
 
-SelectionDAGISel::~SelectionDAGISel() { delete CurDAG; }
+SelectionDAGISel::~SelectionDAGISel() { delete Lowering; }
 
 void SelectionDAGISelLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   CodeGenOptLevel OptLevel = Selector->OptLevel;
@@ -398,7 +403,7 @@ bool SelectionDAGISel::runOnMachineFunction(MachineFunction &mf) {
   // Release the function's scheduler, keeping its unit buffer.
   if (Scheduler) {
     Scheduler->SUnits.clear();
-    SpareSUnits.swap(Scheduler->SUnits);
+    SpareSUnits = std::move(Scheduler->SUnits);
     delete Scheduler;
     Scheduler = nullptr;
   }
@@ -677,14 +682,14 @@ void SelectionDAGISel::ComputeLiveOutVRegInfo() {
 }
 
 void SelectionDAGISel::CodeGenAndEmitDAG() {
-  std::string BlockName;
-
   // Pre-type legalization allow creation of any node types.
   CurDAG->NewNodesMustHaveLegalTypes = false;
 
 #ifndef NDEBUG
-  BlockName =
-      (MF->getName() + ":" + FuncInfo->MBB->getBasicBlock()->getName()).str();
+  // For the dumps, which exist only with assertions.
+  SmallString<128> BlockName;
+  (MF->getName() + ":" + FuncInfo->MBB->getBasicBlock()->getName())
+      .toVector(BlockName);
 #endif
   ISEL_DUMP(dbgs() << "\nInitial selection DAG: "
                    << printMBBReference(*FuncInfo->MBB) << " '" << BlockName
@@ -795,7 +800,7 @@ void SelectionDAGISel::CodeGenAndEmitDAG() {
   // Schedule machine code.
   if (!Scheduler) {
     Scheduler = CreateScheduler();
-    Scheduler->SUnits.swap(SpareSUnits);
+    Scheduler->SUnits = std::move(SpareSUnits);
   }
   {
     Scheduler->Run(CurDAG, FuncInfo->MBB);
@@ -1255,7 +1260,7 @@ void SelectionDAGISel::SelectAllBasicBlocks(const Function &Fn) {
   FuncInfo->MBB = FuncInfo->getMBB(&Fn.getEntryBlock());
   FuncInfo->InsertPt = FuncInfo->MBB->begin();
 
-  CurDAG->setFunctionLoweringInfo(FuncInfo.get());
+  CurDAG->setFunctionLoweringInfo(FuncInfo);
 
   if (!FastIS) {
     LowerArguments(Fn, /*FastISel=*/false);
@@ -1805,16 +1810,19 @@ bool SelectionDAGISel::CheckOrMask(SDValue LHS, ConstantSDNode *RHS,
 /// by tblgen.  Others should not call it.
 void SelectionDAGISel::SelectInlineAsmMemoryOperands(
     SmallVectorImpl<SDValue> &Ops, const SDLoc &DL) {
-  // Change the vector of SDValue into a list of SDNodeHandle for x86 might call
-  // replaceAllUses when matching address.
+  // Hold the operands in SDNode handles, for x86 might call replaceAllUses
+  // when matching an address. A handle is a use of its value, so it needs a
+  // fixed address: they live in an arena for this call.
+  SpecificBumpPtrAllocator<HandleSDNode> HandleArena;
+  SmallVector<HandleSDNode *, 16> Handles;
+  auto AddHandle = [&](SDValue V) {
+    Handles.push_back(new (HandleArena.Allocate()) HandleSDNode(V));
+  };
 
-  std::list<HandleSDNode> Handles;
-
-  Handles.emplace_back(Ops[InlineAsm::Op_InputChain]); // 0
-  Handles.emplace_back(Ops[InlineAsm::Op_AsmString]);  // 1
-  Handles.emplace_back(Ops[InlineAsm::Op_MDNode]);     // 2, !srcloc
-  Handles.emplace_back(
-      Ops[InlineAsm::Op_ExtraInfo]); // 3 (SideEffect, AlignStack)
+  AddHandle(Ops[InlineAsm::Op_InputChain]); // 0
+  AddHandle(Ops[InlineAsm::Op_AsmString]);  // 1
+  AddHandle(Ops[InlineAsm::Op_MDNode]);     // 2, !srcloc
+  AddHandle(Ops[InlineAsm::Op_ExtraInfo]);  // 3 (SideEffect, AlignStack)
 
   unsigned i = InlineAsm::Op_FirstOperand, e = Ops.size();
   if (Ops[e - 1].getValueType() == MVT::Glue)
@@ -1824,9 +1832,8 @@ void SelectionDAGISel::SelectInlineAsmMemoryOperands(
     InlineAsm::Flag Flags(Ops[i]->getAsZExtVal());
     if (!Flags.isMemKind() && !Flags.isFuncKind()) {
       // Just skip over this operand, copying the operands verbatim.
-      Handles.insert(Handles.end(), Ops.begin() + i,
-                     Ops.begin() + i + Flags.getNumOperandRegisters() + 1);
-      i += Flags.getNumOperandRegisters() + 1;
+      for (unsigned E = i + Flags.getNumOperandRegisters() + 1; i != E; ++i)
+        AddHandle(Ops[i]);
     } else {
       assert(Flags.getNumOperandRegisters() == 1 &&
              "Memory operand with multiple values?");
@@ -1855,19 +1862,20 @@ void SelectionDAGISel::SelectInlineAsmMemoryOperands(
                                                 : InlineAsm::Kind::Func,
                               SelOps.size());
       Flags.setMemConstraint(ConstraintID);
-      Handles.emplace_back(CurDAG->getTargetConstant(Flags, DL, MVT::i32));
-      llvm::append_range(Handles, SelOps);
+      AddHandle(CurDAG->getTargetConstant(Flags, DL, MVT::i32));
+      for (SDValue V : SelOps)
+        AddHandle(V);
       i += 2;
     }
   }
 
   // Add the glue input back if present.
   if (e != Ops.size())
-    Handles.emplace_back(Ops.back());
+    AddHandle(Ops.back());
 
   Ops.clear();
-  for (auto &handle : Handles)
-    Ops.push_back(handle.getValue());
+  for (HandleSDNode *H : Handles)
+    Ops.push_back(H->getValue());
 }
 
 /// findNonImmUse - Return true if "Def" is a predecessor of "Root" via a path
@@ -4004,8 +4012,8 @@ bool SelectionDAGISel::mayRaiseFPException(SDNode *N) const {
 }
 
 void SelectionDAGISel::CannotYetSelect(SDNode *N) {
-  std::string msg;
-  raw_string_ostream Msg(msg);
+  SmallString<256> msg;
+  raw_svector_ostream Msg(msg);
   Msg << "Cannot select: ";
 
   Msg.enable_colors(errs().has_colors());

@@ -278,7 +278,7 @@ public:
   void exitRegion(MachineBasicBlock::iterator Begin,
                   MachineBasicBlock::iterator End);
 
-  bool breakAntiDependencies(const std::vector<SUnit> &SUnits,
+  bool breakAntiDependencies(ArrayRef<SUnit> SUnits,
                              MachineBasicBlock::iterator Begin,
                              MachineBasicBlock::iterator End,
                              AntiDepBreaker::DbgValueVector &DbgValues);

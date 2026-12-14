@@ -3496,7 +3496,7 @@ static SDValue extractBooleanFlip(SDValue V, SelectionDAG &DAG,
   if (V.getOpcode() != ISD::XOR)
     return SDValue();
 
-  if (DAG.isBoolConstant(V.getOperand(1)) == true)
+  if (DAG.isBoolConstant(V.getOperand(1)) == BoolOrDefault::True)
     return V.getOperand(0);
   if (Force && isConstOrConstSplat(V.getOperand(1), false))
     return DAG.getLogicalNOT(SDLoc(V), V, V.getValueType());
@@ -17745,10 +17745,11 @@ SDValue DAGCombiner::visitTRUNCATE(SDNode *N) {
     // Check for cases where we shift down an upper element before truncation.
     int EltOffset = 0;
     if (Src.getOpcode() == ISD::SRL && Src.getOperand(0)->hasOneUse()) {
-      if (auto ShAmt = DAG.getValidShiftAmount(Src)) {
-        if ((*ShAmt % TrTy.getSizeInBits()) == 0) {
+      if (unsigned ShAmt = DAG.getValidShiftAmount(Src);
+          ShAmt != SelectionDAG::NoShiftAmount) {
+        if ((ShAmt % TrTy.getSizeInBits()) == 0) {
           Src = Src.getOperand(0);
-          EltOffset = *ShAmt / TrTy.getSizeInBits();
+          EltOffset = ShAmt / TrTy.getSizeInBits();
         }
       }
     }

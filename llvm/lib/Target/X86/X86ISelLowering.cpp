@@ -21471,8 +21471,9 @@ static SDValue matchTruncateWithPACK(unsigned &PackOpcode, EVT DstVT,
   // the truncation then we can use PACKSS by converting the srl to a sra.
   // SimplifyDemandedBits often relaxes sra to srl so we need to reverse it.
   if (In.getOpcode() == ISD::SRL && In->hasOneUse())
-    if (std::optional<unsigned> ShAmt = DAG.getValidShiftAmount(In)) {
-      if (*ShAmt == MinSignBits) {
+    if (unsigned ShAmt = DAG.getValidShiftAmount(In);
+        ShAmt != SelectionDAG::NoShiftAmount) {
+      if (ShAmt == MinSignBits) {
         PackOpcode = X86ISD::PACKSS;
         return DAG.getNode(ISD::SRA, DL, SrcVT, In->ops());
       }
@@ -26532,7 +26533,7 @@ static SDValue LowerVACOPY(SDValue Op, const X86Subtarget &Subtarget,
 
   return DAG.getMemcpy(Chain, DL, DstPtr, SrcPtr, DAG.getIntPtrConstant(24, DL),
                        Alignment, Alignment, /*isVolatile*/ false, false,
-                       /*CI=*/nullptr, std::nullopt, MachinePointerInfo(DstSV),
+                       /*CI=*/nullptr, MachinePointerInfo(DstSV),
                        MachinePointerInfo(SrcSV));
 }
 
@@ -48699,9 +48700,10 @@ static SDValue checkSignTestSetCCCombine(SDValue Cmp, X86::CondCode &CC,
   // If Src came from a SIGN_EXTEND_INREG or SHL (probably from an expanded
   // SIGN_EXTEND_INREG), then peek through and adjust the TEST bit.
   if (Src.getOpcode() == ISD::SHL) {
-    if (std::optional<unsigned> ShiftAmt = DAG.getValidShiftAmount(Src)) {
+    if (unsigned ShiftAmt = DAG.getValidShiftAmount(Src);
+        ShiftAmt != SelectionDAG::NoShiftAmount) {
       Src = Src.getOperand(0);
-      BitMask.lshrInPlace(*ShiftAmt);
+      BitMask.lshrInPlace(ShiftAmt);
     }
   } else if (Src.getOpcode() == ISD::SIGN_EXTEND_INREG) {
     EVT ExtVT = cast<VTSDNode>(Src.getOperand(1))->getVT();
@@ -55332,10 +55334,9 @@ static SDValue combineLRINT_LLRINT(SDNode *N, SelectionDAG &DAG,
 static SDValue combinei64TruncSrlConstant(SDValue N, EVT VT, SelectionDAG &DAG,
                                           const SDLoc &DL) {
   assert(N.getOpcode() == ISD::SRL && "Unknown shift opcode");
-  std::optional<unsigned> ValidSrlConst = DAG.getValidShiftAmount(N);
-  if (!ValidSrlConst)
+  const unsigned SrlConstVal = DAG.getValidShiftAmount(N);
+  if (SrlConstVal == SelectionDAG::NoShiftAmount)
     return SDValue();
-  unsigned SrlConstVal = *ValidSrlConst;
 
   SDValue Op = N.getOperand(0);
   unsigned Opcode = Op.getOpcode();
@@ -58299,8 +58300,9 @@ static SDValue combineGatherScatter(SDNode *N, SelectionDAG &DAG,
           DCI.AddToWorklist(N);
         return SDValue(N, 0);
       }
-      if (auto MinShAmt = DAG.getValidMinimumShiftAmount(Index)) {
-        if (*MinShAmt >= 1 && Log2ScaleAmt < 3 &&
+      if (unsigned MinShAmt = DAG.getValidMinimumShiftAmount(Index);
+          MinShAmt != SelectionDAG::NoShiftAmount) {
+        if (MinShAmt >= 1 && Log2ScaleAmt < 3 &&
             DAG.ComputeNumSignBits(Index.getOperand(0)) > 1) {
           SDValue ShAmt = Index.getOperand(1);
           SDValue NewShAmt =

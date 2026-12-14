@@ -15,6 +15,7 @@
 #define LLVM_CODEGEN_SELECTIONDAG_H
 
 #include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/BoolOrDefault.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/FoldingSet.h"
@@ -313,7 +314,9 @@ class SelectionDAG {
   ArrayRecycler<SDUse> OperandRecycler;
 
   /// Tracks dbg_value and dbg_label information through SDISel.
-  SDDbgInfo *DbgInfo;
+  /// Mutable as the pointer it replaces was: the const iterator accessors
+  /// below hand out mutable iterators.
+  mutable SDDbgInfo DbgInfo;
 
   using CallSiteInfo = MachineFunction::CallSiteInfo;
   using CalledGlobalInfo = MachineFunction::CalledGlobalInfo;
@@ -1186,23 +1189,20 @@ public:
   /// stack arguments from being clobbered.
   LLVM_ABI SDValue getStackArgumentTokenFactor(SDValue Chain);
 
-  /* \p CI if not null is the memset call being lowered.
-   * \p OverrideTailCall is an optional parameter that can be used to override
-   * the tail call optimization decision. */
+  /* \p CI if not null is the memcpy call being lowered; a libcall is a tail
+   * call if CI is in tail call position. */
   LLVM_ABI SDValue getMemcpy(
       SDValue Chain, const SDLoc &dl, SDValue Dst, SDValue Src, SDValue Size,
       Align DstAlign, Align SrcAlign, bool isVol, bool AlwaysInline,
-      const CallInst *CI, std::optional<bool> OverrideTailCall,
-      MachinePointerInfo DstPtrInfo, MachinePointerInfo SrcPtrInfo,
-      const AAMDNodes &AAInfo = AAMDNodes(), BatchAAResults *BatchAA = nullptr);
+      const CallInst *CI, MachinePointerInfo DstPtrInfo,
+      MachinePointerInfo SrcPtrInfo, const AAMDNodes &AAInfo = AAMDNodes(),
+      BatchAAResults *BatchAA = nullptr);
 
-  /* \p CI if not null is the memset call being lowered.
-   * \p OverrideTailCall is an optional parameter that can be used to override
-   * the tail call optimization decision. */
+  /* \p CI if not null is the memmove call being lowered; a libcall is a tail
+   * call if CI is in tail call position. */
   LLVM_ABI SDValue getMemmove(SDValue Chain, const SDLoc &dl, SDValue Dst,
                               SDValue Src, SDValue Size, Align DstAlign,
                               Align SrcAlign, bool isVol, const CallInst *CI,
-                              std::optional<bool> OverrideTailCall,
                               MachinePointerInfo DstPtrInfo,
                               MachinePointerInfo SrcPtrInfo,
                               const AAMDNodes &AAInfo = AAMDNodes(),
@@ -1779,29 +1779,29 @@ public:
 
   /// Get the debug values which reference the given SDNode.
   ArrayRef<SDDbgValue*> GetDbgValues(const SDNode* SD) const {
-    return DbgInfo->getSDDbgValues(SD);
+    return DbgInfo.getSDDbgValues(SD);
   }
 
 public:
   /// Return true if there are any SDDbgValue nodes associated
   /// with this SelectionDAG.
-  bool hasDebugValues() const { return !DbgInfo->empty(); }
+  bool hasDebugValues() const { return !DbgInfo.empty(); }
 
-  SDDbgInfo::DbgIterator DbgBegin() const { return DbgInfo->DbgBegin(); }
-  SDDbgInfo::DbgIterator DbgEnd() const  { return DbgInfo->DbgEnd(); }
+  SDDbgInfo::DbgIterator DbgBegin() const { return DbgInfo.DbgBegin(); }
+  SDDbgInfo::DbgIterator DbgEnd() const  { return DbgInfo.DbgEnd(); }
 
   SDDbgInfo::DbgIterator ByvalParmDbgBegin() const {
-    return DbgInfo->ByvalParmDbgBegin();
+    return DbgInfo.ByvalParmDbgBegin();
   }
   SDDbgInfo::DbgIterator ByvalParmDbgEnd() const {
-    return DbgInfo->ByvalParmDbgEnd();
+    return DbgInfo.ByvalParmDbgEnd();
   }
 
   SDDbgInfo::DbgLabelIterator DbgLabelBegin() const {
-    return DbgInfo->DbgLabelBegin();
+    return DbgInfo.DbgLabelBegin();
   }
   SDDbgInfo::DbgLabelIterator DbgLabelEnd() const {
-    return DbgInfo->DbgLabelEnd();
+    return DbgInfo.DbgLabelEnd();
   }
 
   /// To be invoked on an SDNode that is slated to be erased. This
@@ -2264,33 +2264,35 @@ public:
   getValidShiftAmountRange(SDValue V, const APInt &DemandedElts,
                            unsigned Depth) const;
 
-  /// If a SHL/SRA/SRL node \p V has a uniform shift amount
-  /// that is less than the element bit-width of the shift node, return it.
-  LLVM_ABI std::optional<unsigned>
-  getValidShiftAmount(SDValue V, const APInt &DemandedElts,
-                      unsigned Depth = 0) const;
+  /// What the getValid*ShiftAmount functions return when there is no valid
+  /// amount; a valid one is less than the element bit-width.
+  static constexpr unsigned NoShiftAmount = ~0u;
 
   /// If a SHL/SRA/SRL node \p V has a uniform shift amount
   /// that is less than the element bit-width of the shift node, return it.
-  LLVM_ABI std::optional<unsigned>
-  getValidShiftAmount(SDValue V, unsigned Depth = 0) const;
+  LLVM_ABI unsigned getValidShiftAmount(SDValue V, const APInt &DemandedElts,
+                                        unsigned Depth = 0) const;
+
+  /// If a SHL/SRA/SRL node \p V has a uniform shift amount
+  /// that is less than the element bit-width of the shift node, return it.
+  LLVM_ABI unsigned getValidShiftAmount(SDValue V, unsigned Depth = 0) const;
 
   /// If a SHL/SRA/SRL node \p V has shift amounts that are all less than the
   /// element bit-width of the shift node, return the minimum possible value.
-  LLVM_ABI std::optional<unsigned>
-  getValidMinimumShiftAmount(SDValue V, const APInt &DemandedElts,
-                             unsigned Depth = 0) const;
+  LLVM_ABI unsigned getValidMinimumShiftAmount(SDValue V,
+                                               const APInt &DemandedElts,
+                                               unsigned Depth = 0) const;
 
   /// If a SHL/SRA/SRL node \p V has shift amounts that are all less than the
   /// element bit-width of the shift node, return the minimum possible value.
-  LLVM_ABI std::optional<unsigned>
-  getValidMinimumShiftAmount(SDValue V, unsigned Depth = 0) const;
+  LLVM_ABI unsigned getValidMinimumShiftAmount(SDValue V,
+                                               unsigned Depth = 0) const;
 
   /// If a SHL/SRA/SRL node \p V has shift amounts that are all less than the
   /// element bit-width of the shift node, return the maximum possible value.
-  LLVM_ABI std::optional<unsigned>
-  getValidMaximumShiftAmount(SDValue V, const APInt &DemandedElts,
-                             unsigned Depth = 0) const;
+  LLVM_ABI unsigned getValidMaximumShiftAmount(SDValue V,
+                                               const APInt &DemandedElts,
+                                               unsigned Depth = 0) const;
 
   /// Match a binop + shuffle pyramid that represents a horizontal reduction
   /// over the elements of a vector starting from the EXTRACT_VECTOR_ELT node /p
@@ -2362,8 +2364,7 @@ public:
 
   /// Split the vector with EXTRACT_SUBVECTOR and return the low/high part.
   std::pair<SDValue, SDValue> SplitVector(const SDValue &N, const SDLoc &DL) {
-    EVT LoVT, HiVT;
-    std::tie(LoVT, HiVT) = GetSplitDestVTs(N.getValueType());
+    auto [LoVT, HiVT] = GetSplitDestVTs(N.getValueType());
     return SplitVector(N, DL, LoVT, HiVT);
   }
 
@@ -2405,8 +2406,8 @@ public:
   }
 
   /// Check if a value \op N is a constant using the target's BooleanContent for
-  /// its type.
-  LLVM_ABI std::optional<bool> isBoolConstant(SDValue N) const;
+  /// its type: True or False if it is, Default if it is not.
+  LLVM_ABI BoolOrDefault isBoolConstant(SDValue N) const;
 
 private:
   /// The extra info of \p Node, or null.  Most functions have none at all, so
@@ -2464,10 +2465,11 @@ public:
                        unsigned OpFlags) {
     SDEI[Node].CalledGlobal = {GV, OpFlags};
   }
-  /// Return CalledGlobal associated with Node, or a nullopt if none exists.
-  std::optional<CalledGlobalInfo> getCalledGlobal(const SDNode *Node) {
+  /// Return CalledGlobal associated with Node; its Callee is null if there is
+  /// none.
+  CalledGlobalInfo getCalledGlobal(const SDNode *Node) {
     NodeExtraInfo *I = findExtraInfo(Node);
-    return I ? std::make_optional(std::move(I->CalledGlobal)) : std::nullopt;
+    return I ? I->CalledGlobal : CalledGlobalInfo{};
   }
   /// Set NoMergeSiteInfo to be associated with Node if NoMerge is true.
   void addNoMergeSiteInfo(const SDNode *Node, bool NoMerge) {

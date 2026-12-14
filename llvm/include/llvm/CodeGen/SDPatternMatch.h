@@ -1413,8 +1413,8 @@ template <bool Expected> struct Bool_match {
   Bool_match(const SelectionDAG &DAG) : DAG(DAG) {}
 
   bool match(SDValue N) {
-    auto Res = DAG.isBoolConstant(N);
-    return Res && *Res == Expected;
+    return DAG.isBoolConstant(N) ==
+           (Expected ? BoolOrDefault::True : BoolOrDefault::False);
   }
 };
 

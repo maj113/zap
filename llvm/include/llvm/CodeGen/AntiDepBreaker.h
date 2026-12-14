@@ -14,6 +14,7 @@
 #ifndef LLVM_CODEGEN_ANTIDEPBREAKER_H
 #define LLVM_CODEGEN_ANTIDEPBREAKER_H
 
+#include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineInstr.h"
@@ -40,7 +41,7 @@ public:
 
   /// Identifiy anti-dependencies within a basic-block region and break them by
   /// renaming registers. Return the number of anti-dependencies broken.
-  virtual unsigned BreakAntiDependencies(const std::vector<SUnit> &SUnits,
+  virtual unsigned BreakAntiDependencies(ArrayRef<SUnit> SUnits,
                                          MachineBasicBlock::iterator Begin,
                                          MachineBasicBlock::iterator End,
                                          unsigned InsertPosIndex,
