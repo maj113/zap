@@ -3833,12 +3833,14 @@ static int run_checkout_tool(Words& given) {
        format statement checks that it reads them) */
     if (!file_time(config.tool ? config.tool : fmt("%s/tools/build.cpp", config.source))) return -1;
 #if defined(_WIN32)
+    /* The host's lld-link spelling, whatever the --system (gnu_toolchain() answers for Windows images) */
     const char* exe = ".exe";
     char* cached = compile_tool(
         fmt("-Oz -std=c++23 -nostdinc -ffreestanding -fno-exceptions -fno-rtti -fno-stack-protector "
             "-mno-stack-arg-probe -fno-vectorize -fno-slp-vectorize -fno-unroll-loops -Wall -Wextra "
             "-fuse-ld=lld -nostdlib -Wl,%s,ntdll.lib,kernel32.lib",
-            gnu_toolchain() ? "--entry=start,--subsystem=console" : "/entry:start,/subsystem:console"),
+            file_time(fmt("%s/llvm-lib.exe", config.llvm)) ? "/entry:start,/subsystem:console"
+                                                           : "--entry=start,--subsystem=console"),
         exe);
 #else
     const char* exe = "";
