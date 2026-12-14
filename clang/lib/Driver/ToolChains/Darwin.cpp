@@ -881,14 +881,14 @@ StringRef MachO::getMachOArchName(const ArgList &Args) const {
 }
 
 VersionTuple MachO::getLinkerVersion(const llvm::opt::ArgList &Args) const {
-  if (LinkerVersion) {
+  if (HaveLinkerVersion) {
 #ifndef NDEBUG
     VersionTuple NewLinkerVersion;
     if (Arg *A = Args.getLastArg(options::OPT_mlinker_version_EQ))
       (void)NewLinkerVersion.tryParse(A->getValue());
     assert(NewLinkerVersion == LinkerVersion);
 #endif
-    return *LinkerVersion;
+    return LinkerVersion;
   }
 
   VersionTuple NewLinkerVersion;
@@ -902,7 +902,8 @@ VersionTuple MachO::getLinkerVersion(const llvm::opt::ArgList &Args) const {
   }
 
   LinkerVersion = NewLinkerVersion;
-  return *LinkerVersion;
+  HaveLinkerVersion = true;
+  return LinkerVersion;
 }
 
 Darwin::~Darwin() {}
@@ -1314,11 +1315,18 @@ struct DarwinPlatform {
     /// The OS was inferred from the SDK.
     InferredFromSDK,
     /// The OS was inferred from the -arch.
-    InferredFromArch
+    InferredFromArch,
+    /// No source gave the OS (a default-constructed DarwinPlatform).
+    NoPlatform
   };
 
   using DarwinPlatformKind = Darwin::DarwinPlatformKind;
   using DarwinEnvironmentKind = Darwin::DarwinEnvironmentKind;
+
+  DarwinPlatform() : Kind(NoPlatform), Platform(DarwinPlatformKind::MacOS) {}
+
+  /// Whether some source gave the OS.
+  bool isSet() const { return Kind != NoPlatform; }
 
   DarwinPlatformKind getPlatform() const { return Platform; }
 
@@ -1329,15 +1337,13 @@ struct DarwinPlatform {
     InferSimulatorFromArch = false;
   }
 
-  const VersionTuple getOSVersion() const {
-    return UnderlyingOSVersion.value_or(VersionTuple());
-  }
+  const VersionTuple getOSVersion() const { return UnderlyingOSVersion; }
 
   VersionTuple takeOSVersion() {
-    assert(UnderlyingOSVersion.has_value() &&
-           "attempting to get an unset OS version");
-    VersionTuple Result = *UnderlyingOSVersion;
-    UnderlyingOSVersion.reset();
+    assert(HasOSVersion && "attempting to get an unset OS version");
+    VersionTuple Result = UnderlyingOSVersion;
+    UnderlyingOSVersion = VersionTuple();
+    HasOSVersion = false;
     return Result;
   }
   bool isValidOSVersion() const {
@@ -1352,9 +1358,10 @@ struct DarwinPlatform {
 
   void setOSVersion(const VersionTuple &Version) {
     UnderlyingOSVersion = Version;
+    HasOSVersion = true;
   }
 
-  bool hasOSVersion() const { return UnderlyingOSVersion.has_value(); }
+  bool hasOSVersion() const { return HasOSVersion; }
 
   VersionTuple getZipperedOSVersion() const {
     assert(Environment == DarwinEnvironmentKind::MacCatalyst &&
@@ -1368,14 +1375,14 @@ struct DarwinPlatform {
   /// Returns true if the simulator environment can be inferred from the arch.
   bool canInferSimulatorFromArch() const { return InferSimulatorFromArch; }
 
-  const std::optional<llvm::Triple> &getTargetVariantTriple() const {
+  /// The target variant triple; empty if there is none.
+  const llvm::Triple &getTargetVariantTriple() const {
     return TargetVariantTriple;
   }
 
   /// Adds the -m<os>-version-min argument to the compiler invocation.
   void addOSVersionMinArgument(DerivedArgList &Args, const OptTable &Opts) {
-    auto &[Arg, OSVersionStr] = Arguments;
-    if (Arg)
+    if (Argument)
       return;
     assert(Kind != TargetArg && Kind != MTargetOSArg && Kind != OSVersionArg &&
            "Invalid kind");
@@ -1388,25 +1395,26 @@ struct DarwinPlatform {
       Opt = options::OPT_mios_version_min_EQ;
       break;
     }
-    Arg = Args.MakeJoinedArg(nullptr, Opts.getOption(Opt), OSVersionStr);
-    Args.append(Arg);
+    Argument = Args.MakeJoinedArg(nullptr, Opts.getOption(Opt), OSVersionStr);
+    Args.append(Argument);
   }
 
   /// Returns the OS version with the argument / environment variable that
   /// specified it.
   std::string getAsString(DerivedArgList &Args, const OptTable &Opts) {
-    auto &[Arg, OSVersionStr] = Arguments;
     switch (Kind) {
     case TargetArg:
     case MTargetOSArg:
     case OSVersionArg:
-      assert(Arg && "OS version argument not yet inferred");
-      return Arg->getAsString(Args);
+      assert(Argument && "OS version argument not yet inferred");
+      return Argument->getAsString(Args);
     case DeploymentTargetEnv:
       return (llvm::Twine(EnvVarName) + "=" + OSVersionStr).str();
     case InferredFromSDK:
     case InferredFromArch:
       llvm_unreachable("Cannot print arguments for inferred OS version");
+    case NoPlatform:
+      break;
     }
     llvm_unreachable("Unsupported Darwin Source Kind");
   }
@@ -1440,8 +1448,8 @@ struct DarwinPlatform {
       // In a zippered build, we could be building for a macOS target that's
       // lower than the version that's implied by the OS version. In that case
       // we need to use the minimum version as the native target version.
-      if (TargetVariantTriple) {
-        auto TargetVariantVersion = TargetVariantTriple->getOSVersion();
+      if (!TargetVariantTriple.empty()) {
+        auto TargetVariantVersion = TargetVariantTriple.getOSVersion();
         if (TargetVariantVersion.getMajor()) {
           if (TargetVariantVersion < ZipperedOSVersion)
             ZipperedOSVersion = std::move(TargetVariantVersion);
@@ -1456,12 +1464,12 @@ struct DarwinPlatform {
 
   static DarwinPlatform
   createFromTarget(const llvm::Triple &TT, Arg *A,
-                   std::optional<llvm::Triple> TargetVariantTriple,
+                   const llvm::Triple &TargetVariantTriple,
                    const std::optional<DarwinSDKInfo> &SDKInfo) {
     DarwinPlatform Result(TargetArg, getPlatformFromOS(TT.getOS()),
                           TT.getOSVersion(), A);
     VersionTuple OsVersion = TT.getOSVersion();
-    Result.TargetVariantTriple = std::move(TargetVariantTriple);
+    Result.TargetVariantTriple = TargetVariantTriple;
     Result.setEnvironment(TT.getEnvironment(), OsVersion, SDKInfo);
     return Result;
   }
@@ -1539,15 +1547,14 @@ struct DarwinPlatform {
   }
 
 private:
-  DarwinPlatform(SourceKind Kind, DarwinPlatformKind Platform, Arg *Argument)
-      : Kind(Kind), Platform(Platform),
-        Arguments({Argument, VersionTuple().getAsString()}) {}
   DarwinPlatform(SourceKind Kind, DarwinPlatformKind Platform,
-                 VersionTuple Value, Arg *Argument = nullptr)
-      : Kind(Kind), Platform(Platform),
-        Arguments({Argument, Value.getAsString()}) {
-    if (!Value.empty())
+                 VersionTuple Value, Arg *A = nullptr)
+      : Kind(Kind), Platform(Platform), Argument(A),
+        OSVersionStr(Value.getAsString()) {
+    if (!Value.empty()) {
       UnderlyingOSVersion = Value;
+      HasOSVersion = true;
+    }
   }
 
   static VersionTuple getVersionFromString(const StringRef Input) {
@@ -1645,21 +1652,25 @@ private:
   // version used for compilation. When set, UnderlyingOSVersion represents
   // the intended version to match the platform information computed from
   // arguments.
-  std::optional<VersionTuple> UnderlyingOSVersion;
+  VersionTuple UnderlyingOSVersion;
+  bool HasOSVersion = false;
   bool InferSimulatorFromArch = true;
-  std::pair<Arg *, std::string> Arguments;
+  // The argument that gave the OS version (or the one made for it by
+  // addOSVersionMinArgument), and the version as a string.
+  Arg *Argument = nullptr;
+  std::string OSVersionStr;
   StringRef EnvVarName;
   // If the DarwinPlatform information is derived from an inferred source, this
   // captures what that source input was for error reporting.
   StringRef InferredSource;
   // When compiling for a zippered target, this value represents the target
-  // triple encoded in the target variant.
-  std::optional<llvm::Triple> TargetVariantTriple;
+  // triple encoded in the target variant; empty otherwise.
+  llvm::Triple TargetVariantTriple;
 };
 
 /// Returns the deployment target that's specified using the -m<os>-version-min
 /// argument.
-std::optional<DarwinPlatform>
+DarwinPlatform
 getDeploymentTargetFromOSVersionArg(DerivedArgList &Args,
                                     const Driver &TheDriver) {
   Arg *macOSVersion = Args.getLastArg(options::OPT_mmacos_version_min_EQ);
@@ -1668,11 +1679,11 @@ getDeploymentTargetFromOSVersionArg(DerivedArgList &Args,
 
   auto GetDarwinPlatform =
       [&](DarwinPlatform::DarwinPlatformKind Platform, Arg *VersionArg,
-          bool IsSimulator) -> std::optional<DarwinPlatform> {
+          bool IsSimulator) -> DarwinPlatform {
     if (StringRef(VersionArg->getValue()).empty()) {
       TheDriver.Diag(diag::err_drv_missing_version_number)
           << VersionArg->getAsString(Args);
-      return std::nullopt;
+      return {};
     }
     return DarwinPlatform::createOSVersionArg(Platform, VersionArg,
                                               /*IsSimulator=*/IsSimulator);
@@ -1691,12 +1702,12 @@ getDeploymentTargetFromOSVersionArg(DerivedArgList &Args,
                              iOSVersion->getOption().getID() ==
                                  options::OPT_mios_simulator_version_min_EQ);
   }
-  return std::nullopt;
+  return {};
 }
 
 /// Returns the deployment target that's specified using the
 /// OS_DEPLOYMENT_TARGET environment variable.
-std::optional<DarwinPlatform>
+DarwinPlatform
 getDeploymentTargetFromEnvironmentVariables(const Driver &TheDriver,
                                             const llvm::Triple &Triple) {
   const char *EnvVars[] = {
@@ -1736,25 +1747,25 @@ getDeploymentTargetFromEnvironmentVariables(const Driver &TheDriver,
           (Darwin::DarwinPlatformKind)Target.index(), EnvVars[Target.index()],
           Target.value());
   }
-  return std::nullopt;
+  return {};
 }
 
 /// Tries to infer the deployment target from the SDK specified by -isysroot
 /// (or SDKROOT). Uses the version specified in the SDKSettings.json file if
 /// it's available.
-std::optional<DarwinPlatform>
+DarwinPlatform
 inferDeploymentTargetFromSDK(DerivedArgList &Args,
                              const std::optional<DarwinSDKInfo> &SDKInfo) {
   const Arg *A = Args.getLastArg(options::OPT_isysroot);
   if (!A)
-    return std::nullopt;
+    return {};
   StringRef isysroot = A->getValue();
   if (SDKInfo)
     return DarwinPlatform::createFromSDKInfo(isysroot, *SDKInfo);
 
   StringRef SDK = Darwin::getSDKName(isysroot);
   if (!SDK.size())
-    return std::nullopt;
+    return {};
 
   std::string Version;
   // Slice the version number out.
@@ -1764,7 +1775,7 @@ inferDeploymentTargetFromSDK(DerivedArgList &Args,
   if (StartVer != StringRef::npos && EndVer > StartVer)
     Version = std::string(SDK.slice(StartVer, EndVer + 1));
   if (Version.empty())
-    return std::nullopt;
+    return {};
 
   if (SDK.starts_with("iPhoneOS") || SDK.starts_with("iPhoneSimulator"))
     return DarwinPlatform::createFromSDK(
@@ -1773,7 +1784,7 @@ inferDeploymentTargetFromSDK(DerivedArgList &Args,
   else if (SDK.starts_with("MacOSX"))
     return DarwinPlatform::createFromSDK(isysroot, Darwin::MacOS,
                                          getSystemOrSDKMacOSVersion(Version));
-  return std::nullopt;
+  return {};
 }
 
 // Compute & get the OS Version when the target triple omitted one.
@@ -1810,29 +1821,29 @@ VersionTuple getInferredOSVersion(llvm::Triple::OSType OS,
 }
 
 /// Tries to infer the target OS from the -arch.
-std::optional<DarwinPlatform>
+DarwinPlatform
 inferDeploymentTargetFromArch(DerivedArgList &Args, const Darwin &Toolchain,
                               const llvm::Triple &Triple,
                               const Driver &TheDriver) {
   // arm64_32 only ran on watchOS, which Zap does not support.
   StringRef MachOArchName = Toolchain.getMachOArchName(Args);
   if (MachOArchName == "arm64_32")
-    return std::nullopt;
+    return {};
   llvm::Triple::OSType OSTy = llvm::Triple::MacOSX;
   return DarwinPlatform::createFromArch(
       MachOArchName, OSTy, getInferredOSVersion(OSTy, Triple, TheDriver));
 }
 
 /// Returns the deployment target that's specified using the -target option.
-std::optional<DarwinPlatform> getDeploymentTargetFromTargetArg(
+DarwinPlatform getDeploymentTargetFromTargetArg(
     DerivedArgList &Args, const llvm::Triple &Triple, const Driver &TheDriver,
     const std::optional<DarwinSDKInfo> &SDKInfo) {
   if (!Args.hasArg(options::OPT_target))
-    return std::nullopt;
+    return {};
   if (Triple.getOS() == llvm::Triple::Darwin ||
       Triple.getOS() == llvm::Triple::UnknownOS)
-    return std::nullopt;
-  std::optional<llvm::Triple> TargetVariantTriple;
+    return {};
+  llvm::Triple TargetVariantTriple;
   for (const Arg *A : Args.filtered(options::OPT_darwin_target_variant)) {
     llvm::Triple TVT(A->getValue());
     // Find a matching <arch>-<vendor> target variant triple that can be used.
@@ -1841,7 +1852,7 @@ std::optional<DarwinPlatform> getDeploymentTargetFromTargetArg(
         TVT.getArch() == Triple.getArch() &&
         TVT.getSubArch() == Triple.getSubArch() &&
         TVT.getVendor() == Triple.getVendor()) {
-      if (TargetVariantTriple)
+      if (!TargetVariantTriple.empty())
         continue;
       A->claim();
       // Accept a -target-variant triple when compiling code that may run on
@@ -1865,12 +1876,12 @@ std::optional<DarwinPlatform> getDeploymentTargetFromTargetArg(
 }
 
 /// Returns the deployment target that's specified using the -mtargetos option.
-std::optional<DarwinPlatform> getDeploymentTargetFromMTargetOSArg(
+DarwinPlatform getDeploymentTargetFromMTargetOSArg(
     DerivedArgList &Args, const Driver &TheDriver,
     const std::optional<DarwinSDKInfo> &SDKInfo) {
   auto *A = Args.getLastArg(options::OPT_mtargetos_EQ);
   if (!A)
-    return std::nullopt;
+    return {};
   llvm::Triple TT(llvm::Twine("unknown-apple-") + A->getValue());
   switch (TT.getOS()) {
   case llvm::Triple::MacOSX:
@@ -1879,14 +1890,14 @@ std::optional<DarwinPlatform> getDeploymentTargetFromMTargetOSArg(
   default:
     TheDriver.Diag(diag::err_drv_invalid_os_in_arg)
         << TT.getOSName() << A->getAsString(Args);
-    return std::nullopt;
+    return {};
   }
 
   VersionTuple Version = TT.getOSVersion();
   if (!Version.getMajor()) {
     TheDriver.Diag(diag::err_drv_invalid_version_number)
         << A->getAsString(Args);
-    return std::nullopt;
+    return {};
   }
   return DarwinPlatform::createFromMTargetOS(TT.getOS(), Version,
                                              TT.getEnvironment(), A, SDKInfo);
@@ -1946,68 +1957,69 @@ void Darwin::AddDeploymentTarget(DerivedArgList &Args) const {
   // doesn't end in .sdk).
 
   // The OS and the version can be specified using the -target argument.
-  std::optional<DarwinPlatform> PlatformAndVersion =
+  DarwinPlatform PlatformAndVersion =
       getDeploymentTargetFromTargetArg(Args, getTriple(), getDriver(), SDKInfo);
-  if (PlatformAndVersion) {
+  if (PlatformAndVersion.isSet()) {
     // Disallow mixing -target and -mtargetos=.
     if (const auto *MTargetOSArg = Args.getLastArg(options::OPT_mtargetos_EQ)) {
-      std::string TargetArgStr = PlatformAndVersion->getAsString(Args, Opts);
+      std::string TargetArgStr = PlatformAndVersion.getAsString(Args, Opts);
       std::string MTargetOSArgStr = MTargetOSArg->getAsString(Args);
       getDriver().Diag(diag::err_drv_cannot_mix_options)
           << TargetArgStr << MTargetOSArgStr;
     }
     // Implicitly allow resolving the OS version when it wasn't explicitly set.
-    bool TripleProvidedOSVersion = PlatformAndVersion->hasOSVersion();
+    bool TripleProvidedOSVersion = PlatformAndVersion.hasOSVersion();
     if (!TripleProvidedOSVersion)
-      PlatformAndVersion->setOSVersion(
+      PlatformAndVersion.setOSVersion(
           getInferredOSVersion(getTriple().getOS(), getTriple(), getDriver()));
 
-    std::optional<DarwinPlatform> PlatformAndVersionFromOSVersionArg =
+    DarwinPlatform PlatformAndVersionFromOSVersionArg =
         getDeploymentTargetFromOSVersionArg(Args, getDriver());
-    if (PlatformAndVersionFromOSVersionArg) {
+    if (PlatformAndVersionFromOSVersionArg.isSet()) {
       unsigned TargetMajor, TargetMinor, TargetMicro;
       bool TargetExtra;
       unsigned ArgMajor, ArgMinor, ArgMicro;
       bool ArgExtra;
-      if (PlatformAndVersion->getPlatform() !=
-              PlatformAndVersionFromOSVersionArg->getPlatform() ||
+      if (PlatformAndVersion.getPlatform() !=
+              PlatformAndVersionFromOSVersionArg.getPlatform() ||
           (Driver::GetReleaseVersion(
-               PlatformAndVersion->getOSVersion().getAsString(), TargetMajor,
+               PlatformAndVersion.getOSVersion().getAsString(), TargetMajor,
                TargetMinor, TargetMicro, TargetExtra) &&
            Driver::GetReleaseVersion(
-               PlatformAndVersionFromOSVersionArg->getOSVersion().getAsString(),
+               PlatformAndVersionFromOSVersionArg.getOSVersion().getAsString(),
                ArgMajor, ArgMinor, ArgMicro, ArgExtra) &&
            (VersionTuple(TargetMajor, TargetMinor, TargetMicro) !=
                 VersionTuple(ArgMajor, ArgMinor, ArgMicro) ||
             TargetExtra != ArgExtra))) {
         // Select the OS version from the -m<os>-version-min argument when
         // the -target does not include an OS version.
-        if (PlatformAndVersion->getPlatform() ==
-                PlatformAndVersionFromOSVersionArg->getPlatform() &&
+        if (PlatformAndVersion.getPlatform() ==
+                PlatformAndVersionFromOSVersionArg.getPlatform() &&
             !TripleProvidedOSVersion) {
-          PlatformAndVersion->setOSVersion(
-              PlatformAndVersionFromOSVersionArg->getOSVersion());
+          PlatformAndVersion.setOSVersion(
+              PlatformAndVersionFromOSVersionArg.getOSVersion());
         } else {
           // Warn about -m<os>-version-min that doesn't match the OS version
           // that's specified in the target.
           std::string OSVersionArg =
-              PlatformAndVersionFromOSVersionArg->getAsString(Args, Opts);
-          std::string TargetArg = PlatformAndVersion->getAsString(Args, Opts);
+              PlatformAndVersionFromOSVersionArg.getAsString(Args, Opts);
+          std::string TargetArg = PlatformAndVersion.getAsString(Args, Opts);
           getDriver().Diag(clang::diag::warn_drv_overriding_option)
               << OSVersionArg << TargetArg;
         }
       }
     }
   } else if ((PlatformAndVersion = getDeploymentTargetFromMTargetOSArg(
-                  Args, getDriver(), SDKInfo))) {
+                  Args, getDriver(), SDKInfo))
+                 .isSet()) {
     // The OS target can be specified using the -mtargetos= argument.
     // Disallow mixing -mtargetos= and -m<os>version-min=.
-    std::optional<DarwinPlatform> PlatformAndVersionFromOSVersionArg =
+    DarwinPlatform PlatformAndVersionFromOSVersionArg =
         getDeploymentTargetFromOSVersionArg(Args, getDriver());
-    if (PlatformAndVersionFromOSVersionArg) {
-      std::string MTargetOSArgStr = PlatformAndVersion->getAsString(Args, Opts);
+    if (PlatformAndVersionFromOSVersionArg.isSet()) {
+      std::string MTargetOSArgStr = PlatformAndVersion.getAsString(Args, Opts);
       std::string OSVersionArgStr =
-          PlatformAndVersionFromOSVersionArg->getAsString(Args, Opts);
+          PlatformAndVersionFromOSVersionArg.getAsString(Args, Opts);
       getDriver().Diag(diag::err_drv_cannot_mix_options)
           << MTargetOSArgStr << OSVersionArgStr;
     }
@@ -2016,63 +2028,63 @@ void Darwin::AddDeploymentTarget(DerivedArgList &Args) const {
     PlatformAndVersion = getDeploymentTargetFromOSVersionArg(Args, getDriver());
     // If no deployment target was specified on the command line, check for
     // environment defines.
-    if (!PlatformAndVersion) {
+    if (!PlatformAndVersion.isSet()) {
       PlatformAndVersion =
           getDeploymentTargetFromEnvironmentVariables(getDriver(), getTriple());
-      if (PlatformAndVersion) {
+      if (PlatformAndVersion.isSet()) {
         // Don't infer simulator from the arch when the SDK is also specified.
-        std::optional<DarwinPlatform> SDKTarget =
+        DarwinPlatform SDKTarget =
             inferDeploymentTargetFromSDK(Args, SDKInfo);
-        if (SDKTarget)
-          PlatformAndVersion->setEnvironment(SDKTarget->getEnvironment());
+        if (SDKTarget.isSet())
+          PlatformAndVersion.setEnvironment(SDKTarget.getEnvironment());
       }
     }
     // If there is no command-line argument to specify the Target version and
     // no environment variable defined, see if we can set the default based
     // on -isysroot using SDKSettings.json if it exists.
-    if (!PlatformAndVersion) {
+    if (!PlatformAndVersion.isSet()) {
       PlatformAndVersion = inferDeploymentTargetFromSDK(Args, SDKInfo);
       /// If the target was successfully constructed from the SDK path, try to
       /// infer the SDK info if the SDK doesn't have it.
-      if (PlatformAndVersion && !SDKInfo)
-        SDKInfo = PlatformAndVersion->inferSDKInfo();
+      if (PlatformAndVersion.isSet() && !SDKInfo)
+        SDKInfo = PlatformAndVersion.inferSDKInfo();
     }
     // If no OS targets have been specified, try to guess platform from -target
     // or arch name and compute the version from the triple.
-    if (!PlatformAndVersion)
+    if (!PlatformAndVersion.isSet())
       PlatformAndVersion =
           inferDeploymentTargetFromArch(Args, *this, getTriple(), getDriver());
   }
 
-  assert(PlatformAndVersion && "Unable to infer Darwin variant");
-  if (!PlatformAndVersion->isValidOSVersion()) {
-    if (PlatformAndVersion->isExplicitlySpecified())
+  assert(PlatformAndVersion.isSet() && "Unable to infer Darwin variant");
+  if (!PlatformAndVersion.isValidOSVersion()) {
+    if (PlatformAndVersion.isExplicitlySpecified())
       getDriver().Diag(diag::err_drv_invalid_version_number)
-          << PlatformAndVersion->getAsString(Args, Opts);
+          << PlatformAndVersion.getAsString(Args, Opts);
     else
       getDriver().Diag(diag::err_drv_invalid_version_number_inferred)
-          << PlatformAndVersion->getOSVersion().getAsString()
-          << PlatformAndVersion->getInferredSource();
+          << PlatformAndVersion.getOSVersion().getAsString()
+          << PlatformAndVersion.getInferredSource();
   }
   // After the deployment OS version has been resolved, set it to the canonical
   // version before further error detection and converting to a proper target
   // triple.
-  VersionTuple CanonicalVersion = PlatformAndVersion->getCanonicalOSVersion();
-  if (CanonicalVersion != PlatformAndVersion->getOSVersion()) {
+  VersionTuple CanonicalVersion = PlatformAndVersion.getCanonicalOSVersion();
+  if (CanonicalVersion != PlatformAndVersion.getOSVersion()) {
     getDriver().Diag(diag::warn_drv_overriding_deployment_version)
-        << PlatformAndVersion->getOSVersion().getAsString()
+        << PlatformAndVersion.getOSVersion().getAsString()
         << CanonicalVersion.getAsString();
-    PlatformAndVersion->setOSVersion(CanonicalVersion);
+    PlatformAndVersion.setOSVersion(CanonicalVersion);
   }
 
-  PlatformAndVersion->addOSVersionMinArgument(Args, Opts);
-  DarwinPlatformKind Platform = PlatformAndVersion->getPlatform();
+  PlatformAndVersion.addOSVersionMinArgument(Args, Opts);
+  DarwinPlatformKind Platform = PlatformAndVersion.getPlatform();
 
   unsigned Major, Minor, Micro;
   bool HadExtra;
   // The major version should not be over this number.
   const unsigned MajorVersionLimit = 1000;
-  const VersionTuple OSVersion = PlatformAndVersion->takeOSVersion();
+  const VersionTuple OSVersion = PlatformAndVersion.takeOSVersion();
   const std::string OSVersionStr = OSVersion.getAsString();
   // Set the tool chain target information.
   if (Platform == MacOS) {
@@ -2093,41 +2105,41 @@ void Darwin::AddDeploymentTarget(DerivedArgList &Args) const {
         HadExtra || Major < 10 || Major >= MajorVersionLimit || Minor >= 100 ||
         Micro >= 100)
       getDriver().Diag(diag::err_drv_invalid_version_number)
-          << PlatformAndVersion->getAsString(Args, Opts);
+          << PlatformAndVersion.getAsString(Args, Opts);
   } else {
     assert(Platform == IPhoneOS && "unexpected Darwin platform");
     if (!Driver::GetReleaseVersion(OSVersionStr, Major, Minor, Micro,
                                    HadExtra) ||
         HadExtra || Major >= MajorVersionLimit || Minor >= 100 || Micro >= 100)
       getDriver().Diag(diag::err_drv_invalid_version_number)
-          << PlatformAndVersion->getAsString(Args, Opts);
+          << PlatformAndVersion.getAsString(Args, Opts);
     ;
-    if (PlatformAndVersion->getEnvironment() == MacCatalyst &&
+    if (PlatformAndVersion.getEnvironment() == MacCatalyst &&
         (Major < 13 || (Major == 13 && Minor < 1))) {
       getDriver().Diag(diag::err_drv_invalid_version_number)
-          << PlatformAndVersion->getAsString(Args, Opts);
+          << PlatformAndVersion.getAsString(Args, Opts);
       Major = 13;
       Minor = 1;
       Micro = 0;
     }
   }
 
-  DarwinEnvironmentKind Environment = PlatformAndVersion->getEnvironment();
+  DarwinEnvironmentKind Environment = PlatformAndVersion.getEnvironment();
   // Recognize iOS targets with an x86 architecture as the iOS simulator.
   if (Environment == NativeEnvironment && Platform != MacOS &&
-      PlatformAndVersion->canInferSimulatorFromArch() && getTriple().isX86())
+      PlatformAndVersion.canInferSimulatorFromArch() && getTriple().isX86())
     Environment = Simulator;
 
   VersionTuple ZipperedOSVersion;
   if (Environment == MacCatalyst)
-    ZipperedOSVersion = PlatformAndVersion->getZipperedOSVersion();
+    ZipperedOSVersion = PlatformAndVersion.getZipperedOSVersion();
   setTarget(Platform, Environment, Major, Minor, Micro, ZipperedOSVersion);
-  TargetVariantTriple = PlatformAndVersion->getTargetVariantTriple();
-  if (TargetVariantTriple &&
-      !llvm::Triple::isValidVersionForOS(TargetVariantTriple->getOS(),
-                                         TargetVariantTriple->getOSVersion())) {
+  TargetVariantTriple = PlatformAndVersion.getTargetVariantTriple();
+  if (!TargetVariantTriple.empty() &&
+      !llvm::Triple::isValidVersionForOS(TargetVariantTriple.getOS(),
+                                         TargetVariantTriple.getOSVersion())) {
     getDriver().Diag(diag::err_drv_invalid_version_number)
-        << TargetVariantTriple->str();
+        << TargetVariantTriple.str();
   }
 }
 
@@ -2645,9 +2657,9 @@ void Darwin::addClangTargetOptions(const llvm::opt::ArgList &DriverArgs,
 
 void Darwin::addClangCC1ASTargetOptions(
     const llvm::opt::ArgList &Args, llvm::opt::ArgStringList &CC1ASArgs) const {
-  if (TargetVariantTriple) {
+  if (!TargetVariantTriple.empty()) {
     CC1ASArgs.push_back("-darwin-target-variant-triple");
-    CC1ASArgs.push_back(Args.MakeArgString(TargetVariantTriple->getTriple()));
+    CC1ASArgs.push_back(Args.MakeArgString(TargetVariantTriple.getTriple()));
   }
 
   if (SDKInfo) {
@@ -2675,7 +2687,7 @@ void Darwin::addClangCC1ASTargetOptions(
 
     /// Pass the target variant SDK version to the compiler when the SDK
     /// information is available and is required for target variant.
-    if (TargetVariantTriple) {
+    if (!TargetVariantTriple.empty()) {
       if (isTargetMacCatalyst()) {
         std::string Arg;
         llvm::raw_string_ostream OS(Arg);
@@ -2867,25 +2879,25 @@ void Darwin::addPlatformVersionArgs(const llvm::opt::ArgList &Args,
       };
   EmitPlatformVersionArg(getTripleTargetVersion(), TargetPlatform,
                          TargetEnvironment, getEffectiveTriple());
-  if (!TargetVariantTriple)
+  if (TargetVariantTriple.empty())
     return;
   Darwin::DarwinPlatformKind Platform;
   Darwin::DarwinEnvironmentKind Environment;
   VersionTuple TargetVariantVersion;
-  if (TargetVariantTriple->isMacOSX()) {
-    TargetVariantTriple->getMacOSXVersion(TargetVariantVersion);
+  if (TargetVariantTriple.isMacOSX()) {
+    TargetVariantTriple.getMacOSXVersion(TargetVariantVersion);
     Platform = Darwin::MacOS;
     Environment = Darwin::NativeEnvironment;
   } else {
-    assert(TargetVariantTriple->isiOS() &&
-           TargetVariantTriple->isMacCatalystEnvironment() &&
+    assert(TargetVariantTriple.isiOS() &&
+           TargetVariantTriple.isMacCatalystEnvironment() &&
            "unexpected target variant triple");
-    TargetVariantVersion = TargetVariantTriple->getiOSVersion();
+    TargetVariantVersion = TargetVariantTriple.getiOSVersion();
     Platform = Darwin::IPhoneOS;
     Environment = Darwin::MacCatalyst;
   }
   EmitPlatformVersionArg(TargetVariantVersion, Platform, Environment,
-                         *TargetVariantTriple);
+                         TargetVariantTriple);
 }
 
 // Add additional link args for the -dynamiclib option.
