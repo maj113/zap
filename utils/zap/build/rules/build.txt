@@ -173,8 +173,9 @@ precompile LLVMSupport llvm/Support/pch.h TARGETS LLVMTargetParser LLVMOption LL
 precompile clangBasic clang/Basic/pch.h TARGETS clangLex clangOptions clangFrontendTool clangDriver clangEdit
 precompile LLVMMC llvm/MC/pch.h TARGETS LLVMMCParser LLVMX86Info LLVMX86Desc LLVMX86AsmParser LLVMAArch64Utils
     LLVMAArch64Info LLVMAArch64Desc LLVMAArch64AsmParser
-precompile LLVMTableGen llvm/TableGen/pch.h TARGETS LLVMTableGenBasic LLVMTableGenCommon llvm-min-tblgen llvm-tblgen
-    clang-tblgen
+precompile LLVMTableGen llvm/TableGen/pch.h TARGETS LLVMTableGenBasic llvm-min-tblgen clang-tblgen
+# llvm-tblgen's backends parse the code generator model (CodeGenTarget, CodeGenDAGPatterns...) in nearly every file
+precompile LLVMTableGenCommon Common/pch.h TARGETS llvm-tblgen
 precompile LLVMCore llvm/IR/pch.h TARGETS LLVMBitReader LLVMIRReader LLVMObject LLVMProfileData llvm-ar LLVMBitWriter
     LLVMLinker LLVMIRPrinter LLVMFrontendDriver LLVMABI llvm-ar-objects
 # lld's own headers, one PCH per format (they hold the format's private headers)
