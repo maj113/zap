@@ -3452,10 +3452,6 @@ def mstrict_align : Flag<["-"], "mstrict-align">, Group<m_Group>,
   HelpText<"Force all memory accesses to be aligned (AArch64/LoongArch/RISC-V only)">;
 def mno_strict_align : Flag<["-"], "mno-strict-align">, Group<m_Group>,
   HelpText<"Allow memory accesses to be unaligned (AArch64/LoongArch/RISC-V only)">;
-def mrestrict_it: Flag<["-"], "mrestrict-it">, Group<m_arm_Features_Group>,
-  HelpText<"Disallow generation of complex IT blocks. It is off by default.">;
-def mno_restrict_it: Flag<["-"], "mno-restrict-it">, Group<m_arm_Features_Group>,
-  HelpText<"Allow generation of complex IT blocks.">;
 def ffixed_r9 : Flag<["-"], "ffixed-r9">, Group<m_Group>,
   HelpText<"Reserve the r9 register (ARM/Hexagon/x86_64 only)">;
 def mcrc : Flag<["-"], "mcrc">, Group<m_Group>,
