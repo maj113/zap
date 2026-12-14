@@ -17,9 +17,8 @@
 /// Each block is walked backwards: a use is the first reference reached and
 /// acquires a register, a def is the last and releases one.
 ///
-/// Where the target enables it, TwoAddressInstructionPass is left out of the
-/// pipeline: this pass lowers tied operands and expands REG_SEQUENCE and
-/// INSERT_SUBREG itself.
+/// TwoAddressInstructionPass is left out of the -O0 pipeline: this pass lowers
+/// tied operands and expands REG_SEQUENCE and INSERT_SUBREG itself.
 //
 //===----------------------------------------------------------------------===//
 
@@ -182,10 +181,6 @@ private:
   const TargetRegisterInfo *TRI = nullptr;
   const TargetInstrInfo *TII = nullptr;
   RegisterClassInfo *RegClassInfo = nullptr;
-
-  /// Tied operands reach this pass unrewritten (TwoAddressInstructionPass was
-  /// left out of the pipeline): lower them here.
-  bool LowerTiedOps = false;
 
   /// Basic block currently being allocated.
   MachineBasicBlock *MBB = nullptr;
@@ -938,7 +933,7 @@ Register RegAllocFastImpl::traceCopyChain(Register Reg) const {
     }
     // A two-address instruction's def and tied use end up in the same
     // register, so the tie continues the chain.
-    Reg = LowerTiedOps ? getTiedUseReg(*Def, *DefMO) : Register();
+    Reg = getTiedUseReg(*Def, *DefMO);
     if (!Reg)
       return Register();
   }
@@ -956,7 +951,7 @@ Register RegAllocFastImpl::traceCopies(Register VirtReg) const {
     Register Reg;
     if (isCoalescable(MI))
       Reg = MI.getOperand(1).getReg();
-    else if (LowerTiedOps)
+    else
       Reg = getTiedUseReg(MI, DefMO);
     if (Reg) {
       Reg = traceCopyChain(Reg);
@@ -1296,7 +1291,7 @@ void RegAllocFastImpl::useVirtReg(MachineInstr &MI, MachineOperand &MO,
     assert((!MO.isKill() || LRI->LastUse == &MI) && "Invalid kill flag");
   }
 
-  if (LowerTiedOps && MO.isTied() && lowerTiedUse(MI, MO, *LRI))
+  if (MO.isTied() && lowerTiedUse(MI, MO, *LRI))
     return;
 
   // If necessary allocate a register.
@@ -1627,7 +1622,7 @@ void RegAllocFastImpl::allocateInstruction(MachineInstr &MI) {
           HasVRegDef = true;
           if (MO.isEarlyClobber())
             HasEarlyClobber = true;
-          if (LowerTiedOps && MO.isTied())
+          if (MO.isTied())
             HasTiedDef = true;
           if (isLiveThroughDef(MI, MO))
             NeedToAssignLiveThroughs = true;
@@ -2032,16 +2027,12 @@ bool RegAllocFastImpl::runOnMachineFunction(MachineFunction &MF,
   InstrGen = 0;
   UsedInInstr.assign(NumRegUnits, 0);
 
-  // MIR that already went through TwoAddressInstructionPass carries
-  // TiedOpsRewritten, so partial pipelines (-run-pass, -start-before) follow
-  // the input they are given.
-  LowerTiedOps = !MF.getProperties().hasTiedOpsRewritten();
-  if (LowerTiedOps) {
-    for (MachineBasicBlock &MBB : MF)
-      for (MachineInstr &MI : make_early_inc_range(MBB))
-        if (MI.isRegSequence() || MI.isInsertSubreg())
-          expandSubregPseudo(MI);
-  }
+  // TwoAddressInstructionPass does not run before this allocator: lower the
+  // subregister pseudos it would have expanded, and tied operands below.
+  for (MachineBasicBlock &MBB : MF)
+    for (MachineInstr &MI : make_early_inc_range(MBB))
+      if (MI.isRegSequence() || MI.isInsertSubreg())
+        expandSubregPseudo(MI);
 
   // initialize the virtual->physical register map to have a 'null'
   // mapping for all virtual registers

@@ -14,7 +14,6 @@
 #include "llvm/ADT/StableHashing.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Analysis/Loads.h"
-#include "llvm/CodeGen/MIRFormatter.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineJumpTableInfo.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
@@ -582,8 +581,9 @@ void MachineOperand::printIRSlotNumber(raw_ostream &OS, int Slot) {
     OS << Slot;
 }
 
-void MIRFormatter::printIRValue(raw_ostream &OS, const Value &V,
-                                ModuleSlotTracker &MST) {
+/// Print the IR value a memory operand accesses.
+static void printIRValue(raw_ostream &OS, const Value &V,
+                         ModuleSlotTracker &MST) {
   if (isa<GlobalValue>(V)) {
     V.printAsOperand(OS, /*PrintType=*/false, MST);
     return;
@@ -863,19 +863,9 @@ void MachineOperand::print(raw_ostream &OS, ModuleSlotTracker &MST,
       OS << "(tied-def " << TiedOperandIdx << ")";
     break;
   }
-  case MachineOperand::MO_Immediate: {
-    const MIRFormatter *Formatter = nullptr;
-    if (const MachineFunction *MF = getMFIfAvailable(*this)) {
-      const auto *TII = MF->getSubtarget().getInstrInfo();
-      assert(TII && "expected instruction info");
-      Formatter = TII->getMIRFormatter();
-    }
-    if (Formatter)
-      Formatter->printImm(OS, *getParent(), OpIdx, getImm());
-    else
-      OS << getImm();
+  case MachineOperand::MO_Immediate:
+    OS << getImm();
     break;
-  }
   case MachineOperand::MO_CImmediate:
     getCImm()->printAsOperand(OS, /*PrintType=*/true, MST);
     break;
@@ -1221,7 +1211,7 @@ void MachineMemOperand::print(raw_ostream &OS, ModuleSlotTracker &MST,
 
   if (const Value *Val = getValue()) {
     OS << ((isLoad() && isStore()) ? " on " : isLoad() ? " from " : " into ");
-    MIRFormatter::printIRValue(OS, *Val, MST);
+    printIRValue(OS, *Val, MST);
   } else if (const PseudoSourceValue *PVal = getPseudoValue()) {
     OS << ((isLoad() && isStore()) ? " on " : isLoad() ? " from " : " into ");
     assert(PVal && "Expected a pseudo source value");
@@ -1250,12 +1240,7 @@ void MachineMemOperand::print(raw_ostream &OS, ModuleSlotTracker &MST,
       // MIR printing to work on a target with custom pseudo source
       // values.
       OS << "custom \"";
-      if (TII) {
-        const MIRFormatter *Formatter = TII->getMIRFormatter();
-        Formatter->printCustomPseudoSourceValue(OS, MST, *PVal);
-      } else {
-        PVal->printCustom(OS);
-      }
+      PVal->printCustom(OS);
       OS << '\"';
       break;
     }

@@ -181,18 +181,14 @@ private:
   SpillPlacement *SpillPlacer = nullptr;
   LiveDebugVariables *DebugVars = nullptr;
   LiveStacks *LSS = nullptr; // Used by InlineSpiller
-  // Proxy for the advisors
-  RegAllocEvictionAdvisorProvider *EvictProvider = nullptr;
-  RegAllocPriorityAdvisorProvider *PriorityProvider = nullptr;
 
   // state
   std::unique_ptr<Spiller> SpillerInstance;
   PQueue Queue;
   std::unique_ptr<VirtRegAuxInfo> VRAI;
   DeferredObject<ExtraRegInfo> ExtraInfo;
-  std::unique_ptr<RegAllocEvictionAdvisor> EvictAdvisor;
-
-  std::unique_ptr<RegAllocPriorityAdvisor> PriorityAdvisor;
+  DeferredObject<RegAllocEvictionAdvisor> EvictAdvisor;
+  DeferredObject<RegAllocPriorityAdvisor> PriorityAdvisor;
 
   // Enum CutOffStage to keep a track whether the register allocation failed
   // because of the cutoffs encountered in last chance recoloring.

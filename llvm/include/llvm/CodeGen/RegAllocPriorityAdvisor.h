@@ -21,23 +21,20 @@ class MachineFunction;
 class VirtRegMap;
 class RAGreedy;
 
-/// Interface to the priority advisor, which is responsible for prioritizing
-/// live ranges.
+/// The priority advisor, which is responsible for prioritizing live ranges.
 class RegAllocPriorityAdvisor {
 public:
   RegAllocPriorityAdvisor(const RegAllocPriorityAdvisor &) = delete;
   RegAllocPriorityAdvisor(RegAllocPriorityAdvisor &&) = delete;
-  virtual ~RegAllocPriorityAdvisor() = default;
 
-  /// Find the priority value for a live range. A float value is used since ML
-  /// prefers it.
-  virtual unsigned getPriority(const LiveInterval &LI) const = 0;
+  /// Find the priority value for a live range.
+  LLVM_ABI unsigned getPriority(const LiveInterval &LI) const;
 
   LLVM_ABI RegAllocPriorityAdvisor(const MachineFunction &MF,
                                    const RAGreedy &RA,
                                    SlotIndexes *const Indexes);
 
-protected:
+private:
   const RAGreedy &RA;
   LiveIntervals *const LIS;
   VirtRegMap *const VRM;
@@ -48,55 +45,6 @@ protected:
   const bool RegClassPriorityTrumpsGlobalness;
   const bool ReverseLocalAssignment;
 };
-
-class LLVM_ABI DefaultPriorityAdvisor : public RegAllocPriorityAdvisor {
-public:
-  DefaultPriorityAdvisor(const MachineFunction &MF, const RAGreedy &RA,
-                         SlotIndexes *const Indexes)
-      : RegAllocPriorityAdvisor(MF, RA, Indexes) {}
-
-private:
-  unsigned getPriority(const LiveInterval &LI) const override;
-};
-
-/// Common provider for getting the priority advisor.
-/// Legacy analysis forwards all calls to this provider.
-/// New analysis serves the provider as the analysis result.
-/// TODO: Remove once legacy PM support is dropped.
-class RegAllocPriorityAdvisorProvider {
-public:
-  virtual ~RegAllocPriorityAdvisorProvider() = default;
-
-  virtual std::unique_ptr<RegAllocPriorityAdvisor>
-  getAdvisor(const MachineFunction &MF, const RAGreedy &RA,
-             SlotIndexes &SI) = 0;
-};
-
-class LLVM_ABI RegAllocPriorityAdvisorAnalysisLegacy : public ImmutablePass {
-public:
-  RegAllocPriorityAdvisorAnalysisLegacy() : ImmutablePass(ID) {}
-  static char ID;
-
-  /// Get an advisor for the given context (i.e. machine function, etc)
-  RegAllocPriorityAdvisorProvider &getProvider() { return *Provider; }
-
-protected:
-  // This analysis preserves everything, and subclasses may have additional
-  // requirements.
-  void getAnalysisUsage(AnalysisUsage &AU) const override {
-    AU.setPreservesAll();
-  }
-
-  std::unique_ptr<RegAllocPriorityAdvisorProvider> Provider;
-
-private:
-  StringRef getPassName() const override;
-};
-
-/// Specialization for the API used by the analysis infrastructure to create
-/// an instance of the priority advisor.
-template <>
-LLVM_ABI Pass *callDefaultCtor<RegAllocPriorityAdvisorAnalysisLegacy>();
 
 } // namespace llvm
 

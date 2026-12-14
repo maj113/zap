@@ -311,7 +311,6 @@ class TargetRegisterInfo;
     bool isCloned         : 1;         ///< True if this node has been cloned.
     bool isUnbuffered     : 1;         ///< Uses an unbuffered resource.
     bool hasReservedResource : 1;      ///< Uses a reserved resource.
-    unsigned short NumRegDefsLeft = 0; ///< # of reg defs with no scheduled use.
     unsigned short Latency = 0;        ///< Node latency.
 
   private:
@@ -321,10 +320,6 @@ class TargetRegisterInfo;
     bool isInst : 1; ///< True if the representative is a MachineInstr
 
   public:
-    Sched::Preference SchedulingPref : 4; ///< Scheduling preference.
-    static_assert(Sched::Preference::Last <= (1 << 4),
-                  "not enough bits in bitfield");
-
     /// Constructs an SUnit for pre-regalloc scheduling to represent an
     /// SDNode and any nodes flagged to it.
     SUnit(SDNode *node, unsigned nodenum)
@@ -335,7 +330,7 @@ class TargetRegisterInfo;
           isScheduled(false), isScheduleHigh(false), isScheduleLow(false),
           isCloned(false), isUnbuffered(false), hasReservedResource(false),
           isDepthCurrent(false), isHeightCurrent(false), isNode(true),
-          isInst(false), SchedulingPref(Sched::None) {}
+          isInst(false) {}
 
     /// Constructs an SUnit for post-regalloc scheduling to represent a
     /// MachineInstr.
@@ -347,7 +342,7 @@ class TargetRegisterInfo;
           isScheduled(false), isScheduleHigh(false), isScheduleLow(false),
           isCloned(false), isUnbuffered(false), hasReservedResource(false),
           isDepthCurrent(false), isHeightCurrent(false), isNode(false),
-          isInst(true), SchedulingPref(Sched::None) {}
+          isInst(true) {}
 
     /// Constructs a placeholder SUnit.
     SUnit()
@@ -357,8 +352,7 @@ class TargetRegisterInfo;
           isAvailable(false), isScheduled(false), isScheduleHigh(false),
           isScheduleLow(false), isCloned(false), isUnbuffered(false),
           hasReservedResource(false), isDepthCurrent(false),
-          isHeightCurrent(false), isNode(false), isInst(false),
-          SchedulingPref(Sched::None) {}
+          isHeightCurrent(false), isNode(false), isInst(false) {}
 
     /// Boundary nodes are placeholders for the boundary of the
     /// scheduling region.
@@ -550,8 +544,6 @@ class TargetRegisterInfo;
     virtual bool empty() const = 0;
 
     bool hasReadyFilter() const { return HasReadyFilter; }
-
-    virtual bool tracksRegPressure() const { return false; }
 
     virtual bool isReady(SUnit *) const {
       assert(!HasReadyFilter && "The ready filter must override isReady()");

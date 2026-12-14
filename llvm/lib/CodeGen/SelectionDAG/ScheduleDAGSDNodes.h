@@ -94,10 +94,6 @@ class InstrItineraryData;
     /// flagged together nodes with a single SUnit.
     void BuildSchedGraph();
 
-    /// InitNumRegDefsLeft - Determine the # of regs defined by this node.
-    ///
-    void InitNumRegDefsLeft(SUnit *SU);
-
     /// computeLatency - Compute node latency.
     ///
     void computeLatency(SUnit *SU);
@@ -120,46 +116,6 @@ class InstrItineraryData;
     void dumpNode(const SUnit &SU) const override;
     void dump() const override;
     void dumpSchedule() const;
-
-    /// RegDefIter - In place iteration over the values defined by an
-    /// SUnit. This does not need copies of the iterator or any other STLisms.
-    /// The iterator creates itself, rather than being provided by the SchedDAG.
-    class RegDefIter {
-      const ScheduleDAGSDNodes *SchedDAG;
-      const SDNode *Node;
-      unsigned DefIdx = 0;
-      unsigned NodeNumDefs = 0;
-      MVT ValueType;
-
-    public:
-      RegDefIter(const SUnit *SU, const ScheduleDAGSDNodes *SD);
-
-      bool IsValid() const { return Node != nullptr; }
-
-      MVT GetValue() const {
-        assert(IsValid() && "bad iterator");
-        return ValueType;
-      }
-
-      const SDNode *GetNode() const {
-        return Node;
-      }
-
-      unsigned GetIdx() const {
-        return DefIdx-1;
-      }
-
-      void Advance();
-
-    private:
-      void InitNodeNumDefs();
-    };
-
-  protected:
-    /// ForceUnitLatencies - Return true if all scheduling edges should be given
-    /// a latency value of one.  The default is to return false; schedulers may
-    /// override this as needed.
-    virtual bool forceUnitLatencies() const { return false; }
 
   private:
     /// ClusterNeighboringLoads - Cluster loads from "near" addresses into

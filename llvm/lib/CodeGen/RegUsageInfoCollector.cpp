@@ -87,7 +87,6 @@ bool RegUsageInfoCollectorLegacy::runOnMachineFunction(MachineFunction &MF) {
 bool RegUsageInfoCollector::run(MachineFunction &MF) {
   MachineRegisterInfo *MRI = &MF.getRegInfo();
   const TargetRegisterInfo *TRI = MF.getSubtarget().getRegisterInfo();
-  const TargetMachine &TM = MF.getTarget();
 
   LLVM_DEBUG(
       dbgs()
@@ -110,8 +109,6 @@ bool RegUsageInfoCollector::run(MachineFunction &MF) {
   RegMask.resize(RegMaskSize, ~((uint32_t)0));
 
   const Function &F = MF.getFunction();
-
-  PRUI.setTargetMachine(TM);
 
   LLVM_DEBUG(dbgs() << "Clobbered Registers: ");
 

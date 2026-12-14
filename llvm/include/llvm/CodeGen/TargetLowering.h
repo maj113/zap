@@ -98,22 +98,6 @@ class TargetRegisterInfo;
 class TargetTransformInfo;
 class Value;
 
-namespace Sched {
-
-enum Preference : uint8_t {
-  None,            // No preference
-  Source,          // Follow source order.
-  RegPressure,     // Scheduling for lowest register pressure.
-  Hybrid,          // Scheduling for both latency and register pressure.
-  ILP,             // Scheduling for ILP in low register pressure mode.
-  VLIW,            // Scheduling for VLIW targets.
-  Fast,            // Fast suboptimal list scheduling
-  Linearize,       // Linearize DAG, no scheduling
-  Last = Linearize // Marker for the last Sched::Preference
-};
-
-} // end namespace Sched
-
 // MemOp models a memory operation, either memset or memcpy/memmove.
 struct MemOp {
 private:
@@ -939,18 +923,6 @@ public:
         getSetCCResultType(DAG.getDataLayout(), *DAG.getContext(), ValVT);
     ISD::NodeType ExtendCode = getExtendForContent(getBooleanContents(ValVT));
     return DAG.getNode(ExtendCode, dl, BoolVT, Bool);
-  }
-
-  /// Return target scheduling preference.
-  Sched::Preference getSchedulingPreference() const {
-    return SchedPreferenceInfo;
-  }
-
-  /// Some scheduler, e.g. hybrid, can switch to different scheduling heuristics
-  /// for different nodes. This function returns the preference (or none) for
-  /// the given node.
-  Sched::Preference getSchedulingPreference(SDNode *) const {
-    return Sched::None;
   }
 
   /// Return the register class that should be used for the specified value
@@ -2330,11 +2302,6 @@ protected:
     BooleanVectorContents = Ty;
   }
 
-  /// Specify the target scheduling preference.
-  void setSchedulingPreference(Sched::Preference Pref) {
-    SchedPreferenceInfo = Pref;
-  }
-
   /// Indicate the maximum number of entries in jump tables.
   /// Set to zero to generate unlimited jump tables.
   void setMaximumJumpTableSize(unsigned);
@@ -3295,10 +3262,6 @@ private:
   /// Information about the contents of the high-bits in boolean vector values
   /// when the element type is wider than i1. See getBooleanContents.
   BooleanContent BooleanVectorContents;
-
-  /// The target scheduling preference: shortest possible total cycles or lowest
-  /// register usage.
-  Sched::Preference SchedPreferenceInfo;
 
   /// The minimum alignment that any argument on the stack needs to have.
   Align MinStackArgumentAlignment;

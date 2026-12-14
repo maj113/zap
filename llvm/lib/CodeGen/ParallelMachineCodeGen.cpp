@@ -271,11 +271,10 @@ void TargetPassConfig::setParallelMachineCodeGen(
 /// order. The whole pipeline is serial instead when its passes' output is
 /// observed in their order: without the outliner the serial pipeline prints
 /// the functions in call graph order, which the main pipeline's module-order
-/// printer would not keep; IR and MIR printing and debug output come out per
-/// pass as functions are compiled.
+/// printer would not keep; debug output comes out per pass as functions are
+/// compiled.
 void TargetPassConfig::beginIRRegion() {
-  if (Role == PCGRole::Main &&
-      (!addsMachineOutliner() || Opts.print_after_isel || DebugFlag)) {
+  if (Role == PCGRole::Main && (!addsMachineOutliner() || DebugFlag)) {
     Role = PCGRole::Serial;
     PCG.reset();
   }
@@ -646,7 +645,6 @@ bool RunPass::runOnModule(Module &M) {
 
   // Each function's IPRA mask slot: a function stores only its own mask, and
   // the map does not change while the threads run.
-  PRUI.setTargetMachine(TM);
   for (Function *F : Order)
     PRUI.storeUpdateRegUsageInfo(*F, {});
   // The shared caches, and the subtargets' registers' alias lists.

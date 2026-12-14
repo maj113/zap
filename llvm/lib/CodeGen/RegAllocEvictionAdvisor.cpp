@@ -6,7 +6,7 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// Implementation of the default eviction advisor and of the Analysis pass.
+// Implementation of the eviction advisor.
 //
 //===----------------------------------------------------------------------===//
 #include "llvm/CodeGen/RegAllocEvictionAdvisor.h"
@@ -32,40 +32,6 @@ using namespace llvm;
 static constexpr unsigned EvictInterferenceCutoff = 10;
 
 #define DEBUG_TYPE "regalloc"
-
-char RegAllocEvictionAdvisorAnalysisLegacy::ID = 0;
-INITIALIZE_PASS(RegAllocEvictionAdvisorAnalysisLegacy, "regalloc-evict",
-                "Regalloc eviction policy", false, true)
-
-namespace {
-class DefaultEvictionAdvisorProvider final
-    : public RegAllocEvictionAdvisorProvider {
-public:
-  std::unique_ptr<RegAllocEvictionAdvisor>
-  getAdvisor(const MachineFunction &MF, const RAGreedy &RA,
-             MachineBlockFrequencyInfo *, MachineLoopInfo *) override {
-    return std::make_unique<DefaultEvictionAdvisor>(MF, RA);
-  }
-};
-
-class DefaultEvictionAdvisorAnalysisLegacy final
-    : public RegAllocEvictionAdvisorAnalysisLegacy {
-public:
-  bool doInitialization(Module &M) override {
-    Provider.reset(new DefaultEvictionAdvisorProvider());
-    return false;
-  }
-};
-} // namespace
-
-template <>
-Pass *llvm::callDefaultCtor<RegAllocEvictionAdvisorAnalysisLegacy>() {
-  return new DefaultEvictionAdvisorAnalysisLegacy();
-}
-
-StringRef RegAllocEvictionAdvisorAnalysisLegacy::getPassName() const {
-  return "Default Regalloc Eviction Advisor";
-}
 
 RegAllocEvictionAdvisor::RegAllocEvictionAdvisor(const MachineFunction &MF,
                                                  const RAGreedy &RA)
@@ -102,7 +68,7 @@ bool RegAllocEvictionAdvisor::isUrgentEviction(const LiveInterval &VirtReg,
 ///                   register.
 /// @param B          The live range to be evicted.
 /// @param BreaksHint True when B is already assigned to its preferred register.
-bool DefaultEvictionAdvisor::shouldEvict(const LiveInterval &A, bool IsHint,
+bool RegAllocEvictionAdvisor::shouldEvict(const LiveInterval &A, bool IsHint,
                                          const LiveInterval &B,
                                          bool BreaksHint) const {
   bool CanSplit = RA.getExtraInfo().getStage(B) < RS_Spill;
@@ -121,7 +87,7 @@ bool DefaultEvictionAdvisor::shouldEvict(const LiveInterval &A, bool IsHint,
 
 /// canEvictHintInterference - return true if the interference for VirtReg
 /// on the PhysReg, which is VirtReg's hint, can be evicted in favor of VirtReg.
-bool DefaultEvictionAdvisor::canEvictHintInterference(
+bool RegAllocEvictionAdvisor::canEvictHintInterference(
     const LiveInterval &VirtReg, MCRegister PhysReg,
     const SmallVirtRegSet &FixedRegisters) const {
   EvictionCost MaxCost;
@@ -139,7 +105,7 @@ bool DefaultEvictionAdvisor::canEvictHintInterference(
 /// @param MaxCost Only look for cheaper candidates and update with new cost
 ///                when returning true.
 /// @returns True when interference can be evicted cheaper than MaxCost.
-bool DefaultEvictionAdvisor::canEvictInterferenceBasedOnCost(
+bool RegAllocEvictionAdvisor::canEvictInterferenceBasedOnCost(
     const LiveInterval &VirtReg, MCRegister PhysReg, bool IsHint,
     EvictionCost &MaxCost, const SmallVirtRegSet &FixedRegisters) const {
   // It is only possible to evict virtual register interference.
@@ -221,7 +187,7 @@ bool DefaultEvictionAdvisor::canEvictInterferenceBasedOnCost(
   return true;
 }
 
-MCRegister DefaultEvictionAdvisor::tryFindEvictionCandidate(
+MCRegister RegAllocEvictionAdvisor::tryFindEvictionCandidate(
     const LiveInterval &VirtReg, const AllocationOrder &Order,
     uint8_t CostPerUseLimit, const SmallVirtRegSet &FixedRegisters) const {
   // Keep track of the cheapest interference seen so far.

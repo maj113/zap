@@ -95,27 +95,30 @@ struct EvictionCost {
   bool operator>=(const EvictionCost &O) const { return !(*this < O); }
 };
 
-/// Interface to the eviction advisor, which is responsible for making a
-/// decision as to which live ranges should be evicted (if any).
+/// The eviction advisor, which is responsible for making a decision as to
+/// which live ranges should be evicted (if any).
 class RAGreedy;
 class RegAllocEvictionAdvisor {
 public:
+  LLVM_ABI RegAllocEvictionAdvisor(const MachineFunction &MF,
+                                   const RAGreedy &RA);
   RegAllocEvictionAdvisor(const RegAllocEvictionAdvisor &) = delete;
   RegAllocEvictionAdvisor(RegAllocEvictionAdvisor &&) = delete;
-  virtual ~RegAllocEvictionAdvisor() = default;
 
   /// Find a physical register that can be freed by evicting the FixedRegisters,
   /// or return NoRegister. The eviction decision is assumed to be correct (i.e.
   /// no fixed live ranges are evicted) and profitable.
-  virtual MCRegister tryFindEvictionCandidate(
-      const LiveInterval &VirtReg, const AllocationOrder &Order,
-      uint8_t CostPerUseLimit, const SmallVirtRegSet &FixedRegisters) const = 0;
+  LLVM_ABI MCRegister
+  tryFindEvictionCandidate(const LiveInterval &VirtReg,
+                           const AllocationOrder &Order,
+                           uint8_t CostPerUseLimit,
+                           const SmallVirtRegSet &FixedRegisters) const;
 
   /// Find out if we can evict the live ranges occupying the given PhysReg,
   /// which is a hint (preferred register) for VirtReg.
-  virtual bool
+  LLVM_ABI bool
   canEvictHintInterference(const LiveInterval &VirtReg, MCRegister PhysReg,
-                           const SmallVirtRegSet &FixedRegisters) const = 0;
+                           const SmallVirtRegSet &FixedRegisters) const;
 
   /// Return an unused callee-saved register that would be used by assigning
   /// \p VirtReg to \p PhysReg, or NoRegister if there is none.
@@ -126,10 +129,7 @@ public:
   LLVM_ABI bool isUrgentEviction(const LiveInterval &VirtReg,
                                  const LiveInterval &Intf) const;
 
-protected:
-  LLVM_ABI RegAllocEvictionAdvisor(const MachineFunction &MF,
-                                   const RAGreedy &RA);
-
+private:
   LLVM_ABI bool canReassign(const LiveInterval &VirtReg,
                             MCRegister FromReg) const;
 
@@ -146,6 +146,12 @@ protected:
                                    unsigned CostPerUseLimit,
                                    MCRegister PhysReg) const;
 
+  bool canEvictInterferenceBasedOnCost(const LiveInterval &, MCRegister, bool,
+                                       EvictionCost &,
+                                       const SmallVirtRegSet &) const;
+  bool shouldEvict(const LiveInterval &A, bool, const LiveInterval &B,
+                   bool) const;
+
   const MachineFunction &MF;
   const RAGreedy &RA;
   LiveRegMatrix *const Matrix;
@@ -155,62 +161,6 @@ protected:
   const TargetRegisterInfo *const TRI;
   const RegisterClassInfo &RegClassInfo;
   const ArrayRef<uint8_t> RegCosts;
-};
-
-/// Common provider for legacy and new pass managers.
-/// TODO: Coalesce this with the NPM analysis when legacy PM is removed.
-class RegAllocEvictionAdvisorProvider {
-public:
-  virtual ~RegAllocEvictionAdvisorProvider() = default;
-
-  virtual std::unique_ptr<RegAllocEvictionAdvisor>
-  getAdvisor(const MachineFunction &MF, const RAGreedy &RA,
-             MachineBlockFrequencyInfo *MBFI, MachineLoopInfo *Loops) = 0;
-};
-
-/// ImmutableAnalysis abstraction for fetching the Eviction Advisor.
-class LLVM_ABI RegAllocEvictionAdvisorAnalysisLegacy : public ImmutablePass {
-public:
-  RegAllocEvictionAdvisorAnalysisLegacy() : ImmutablePass(ID) {}
-  static char ID;
-
-  /// Get an advisor for the given context (i.e. machine function, etc)
-  RegAllocEvictionAdvisorProvider &getProvider() { return *Provider; }
-
-protected:
-  // This analysis preserves everything.
-  void getAnalysisUsage(AnalysisUsage &AU) const override {
-    AU.setPreservesAll();
-  }
-  std::unique_ptr<RegAllocEvictionAdvisorProvider> Provider;
-
-private:
-  StringRef getPassName() const override;
-};
-
-/// Specialization for the API used by the analysis infrastructure to create
-/// an instance of the eviction advisor.
-template <>
-LLVM_ABI Pass *callDefaultCtor<RegAllocEvictionAdvisorAnalysisLegacy>();
-
-// TODO: move to RegAllocEvictionAdvisor.cpp when we move implementation
-// out of RegAllocGreedy.cpp
-class LLVM_ABI DefaultEvictionAdvisor : public RegAllocEvictionAdvisor {
-public:
-  DefaultEvictionAdvisor(const MachineFunction &MF, const RAGreedy &RA)
-      : RegAllocEvictionAdvisor(MF, RA) {}
-
-private:
-  MCRegister tryFindEvictionCandidate(const LiveInterval &,
-                                      const AllocationOrder &, uint8_t,
-                                      const SmallVirtRegSet &) const override;
-  bool canEvictHintInterference(const LiveInterval &, MCRegister,
-                                const SmallVirtRegSet &) const override;
-  bool canEvictInterferenceBasedOnCost(const LiveInterval &, MCRegister, bool,
-                                       EvictionCost &,
-                                       const SmallVirtRegSet &) const;
-  bool shouldEvict(const LiveInterval &A, bool, const LiveInterval &B,
-                   bool) const;
 };
 } // namespace llvm
 
