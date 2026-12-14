@@ -89,8 +89,10 @@ ErrorOr<std::string> sys::findProgramByName(StringRef Name,
   return errc::no_such_file_or_directory;
 }
 
-static bool RedirectIO(std::optional<StringRef> Path, int FD, std::string *ErrMsg) {
-  if (!Path) {
+/// Redirects FD to Path: the null device for "", nothing (in a job, the
+/// job's stream) for a null-data Path.
+static bool RedirectIO(StringRef Path, int FD, std::string *ErrMsg) {
+  if (!Path.data()) {
     // Inside a job, the job's output and error streams; otherwise a no-op.
     JobContext *Job = currentJob();
     int JobFD = !Job ? -1 : FD == 1 ? Job->OutFD : FD == 2 ? Job->ErrFD : -1;
@@ -99,11 +101,11 @@ static bool RedirectIO(std::optional<StringRef> Path, int FD, std::string *ErrMs
     return false;
   }
   std::string File;
-  if (Path->empty())
+  if (Path.empty())
     // Redirect empty paths to /dev/null
     File = "/dev/null";
   else
-    File = std::string(*Path);
+    File = std::string(Path);
 
   // Open the file
   int InFD = open(File.c_str(), FD == 0 ? O_RDONLY : O_WRONLY | O_CREAT, 0666);
@@ -170,9 +172,8 @@ toNullTerminatedCStringArray(ArrayRef<StringRef> Strings, StringSaver &Saver) {
 }
 
 static bool Execute(ProcessInfo &PI, StringRef Program,
-                    ArrayRef<StringRef> Args,
-                    std::optional<ArrayRef<StringRef>> Env,
-                    ArrayRef<std::optional<StringRef>> Redirects,
+                    ArrayRef<StringRef> Args, const ArrayRef<StringRef> *Env,
+                    ArrayRef<StringRef> Redirects,
                     unsigned MemoryLimit, std::string *ErrMsg,
                     BitVector *AffinityMask, bool DetachProcess) {
   assert(!AffinityMask && "Starting a process with an affinity mask is "
@@ -213,8 +214,8 @@ static bool Execute(ProcessInfo &PI, StringRef Program,
       assert(Redirects.size() == 3);
       std::string *RedirectsStr[3] = {nullptr, nullptr, nullptr};
       for (int I = 0; I < 3; ++I) {
-        if (Redirects[I]) {
-          RedirectsStorage[I] = std::string(*Redirects[I]);
+        if (Redirects[I].data()) {
+          RedirectsStorage[I] = std::string(Redirects[I]);
           RedirectsStr[I] = &RedirectsStorage[I];
         }
       }
@@ -226,7 +227,8 @@ static bool Execute(ProcessInfo &PI, StringRef Program,
       if (RedirectIO_PS(RedirectsStr[0], 0, ErrMsg, FileActions) ||
           RedirectIO_PS(RedirectsStr[1], 1, ErrMsg, FileActions))
         return false;
-      if (!Redirects[1] || !Redirects[2] || *Redirects[1] != *Redirects[2]) {
+      if (!Redirects[1].data() || !Redirects[2].data() ||
+          Redirects[1] != Redirects[2]) {
         // Just redirect stderr
         if (RedirectIO_PS(RedirectsStr[2], 2, ErrMsg, FileActions))
           return false;
@@ -283,8 +285,8 @@ static bool Execute(ProcessInfo &PI, StringRef Program,
     if (Job) {
       if (JobCwd && chdir(JobCwd) == -1)
         _exit(127);
-      if (Redirects.empty() && (RedirectIO(std::nullopt, 1, ErrMsg) ||
-                                RedirectIO(std::nullopt, 2, ErrMsg)))
+      if (Redirects.empty() && (RedirectIO(StringRef(), 1, ErrMsg) ||
+                                RedirectIO(StringRef(), 2, ErrMsg)))
         _exit(127);
     }
     // Redirect file descriptors...
@@ -297,7 +299,8 @@ static bool Execute(ProcessInfo &PI, StringRef Program,
       if (RedirectIO(Redirects[1], 1, ErrMsg)) {
         return false;
       }
-      if (Redirects[1] && Redirects[2] && *Redirects[1] == *Redirects[2]) {
+      if (Redirects[1].data() && Redirects[2].data() &&
+          Redirects[1] == Redirects[2]) {
         // If stdout and stderr should go to the same place, redirect stderr
         // to the FD already open for stdout.
         if (-1 == dup2(1, 2)) {
@@ -360,10 +363,8 @@ using ::wait4;
 } // namespace sys
 } // namespace llvm
 
-ProcessInfo llvm::sys::Wait(const ProcessInfo &PI,
-                            std::optional<unsigned> SecondsToWait,
-                            std::string *ErrMsg,
-                            std::optional<ProcessStatistics> *ProcStat,
+ProcessInfo llvm::sys::Wait(const ProcessInfo &PI, unsigned SecondsToWait,
+                            std::string *ErrMsg, ProcessStatistics *ProcStat,
                             bool Polling) {
   struct sigaction Act, Old;
   assert(PI.Pid && "invalid pid to wait on, process not started?");
@@ -371,10 +372,10 @@ ProcessInfo llvm::sys::Wait(const ProcessInfo &PI,
   int WaitPidOptions = 0;
   pid_t ChildPid = PI.Pid;
   bool WaitUntilTerminates = false;
-  if (!SecondsToWait) {
+  if (SecondsToWait == WaitForever) {
     WaitUntilTerminates = true;
   } else {
-    if (*SecondsToWait == 0)
+    if (SecondsToWait == 0)
       WaitPidOptions = WNOHANG;
 
     // Install a timeout handler.  The handler itself does nothing, but the
@@ -385,7 +386,7 @@ ProcessInfo llvm::sys::Wait(const ProcessInfo &PI,
     sigemptyset(&Act.sa_mask);
     sigaction(SIGALRM, &Act, &Old);
     // FIXME The alarm signal may be delivered to another thread.
-    alarm(*SecondsToWait);
+    alarm(SecondsToWait);
   }
 
   // Parent process: Wait for the child process to terminate.
@@ -393,7 +394,7 @@ ProcessInfo llvm::sys::Wait(const ProcessInfo &PI,
   ProcessInfo WaitResult;
   rusage Info;
   if (ProcStat)
-    ProcStat->reset();
+    ProcStat->Valid = false;
 
   do {
     WaitResult.Pid = sys::wait4(ChildPid, &status, WaitPidOptions, &Info);
@@ -404,7 +405,7 @@ ProcessInfo llvm::sys::Wait(const ProcessInfo &PI,
       // Non-blocking wait.
       return WaitResult;
     } else {
-      if (SecondsToWait && errno == EINTR && !Polling) {
+      if (SecondsToWait != WaitForever && errno == EINTR && !Polling) {
         // Kill the child.
         kill(PI.Pid, SIGKILL);
 
@@ -431,7 +432,7 @@ ProcessInfo llvm::sys::Wait(const ProcessInfo &PI,
   }
 
   // We exited normally without timeout, so turn off the timer.
-  if (SecondsToWait && !WaitUntilTerminates) {
+  if (!WaitUntilTerminates) {
     alarm(0);
     sigaction(SIGALRM, &Old, nullptr);
   }
@@ -440,7 +441,7 @@ ProcessInfo llvm::sys::Wait(const ProcessInfo &PI,
     std::chrono::microseconds UserT = toDuration(Info.ru_utime);
     std::chrono::microseconds KernelT = toDuration(Info.ru_stime);
     uint64_t PeakMemory = static_cast<uint64_t>(Info.ru_maxrss);
-    *ProcStat = ProcessStatistics{UserT + KernelT, UserT, PeakMemory};
+    *ProcStat = ProcessStatistics{UserT + KernelT, UserT, PeakMemory, true};
   }
 
   // Return the proper exit status. Detect error conditions

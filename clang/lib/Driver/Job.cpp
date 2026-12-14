@@ -224,8 +224,8 @@ void Command::setEnvironment(llvm::ArrayRef<const char *> NewEnvironment) {
   Environment.push_back(nullptr);
 }
 
-int Command::Execute(ArrayRef<std::optional<StringRef>> Redirects,
-                     std::string *ErrMsg, bool *ExecutionFailed) const {
+int Command::Execute(ArrayRef<StringRef> Redirects, std::string *ErrMsg,
+                     bool *ExecutionFailed) const {
 
   SmallVector<const char *, 128> Argv;
   if (ResponseFile == nullptr) {
@@ -257,13 +257,15 @@ int Command::Execute(ArrayRef<std::optional<StringRef>> Redirects,
     }
   }
 
-  std::optional<ArrayRef<StringRef>> Env;
+  ArrayRef<StringRef> EnvRef;
+  const ArrayRef<StringRef> *Env = nullptr;
   std::vector<StringRef> ArgvVectorStorage;
   if (!Environment.empty()) {
     assert(Environment.back() == nullptr &&
            "Environment vector should be null-terminated by now");
     ArgvVectorStorage = llvm::toStringRefArray(Environment.data());
-    Env = ArrayRef(ArgvVectorStorage);
+    EnvRef = ArgvVectorStorage;
+    Env = &EnvRef;
   }
 
   auto Args = llvm::toStringRefArray(Argv.data());
@@ -291,8 +293,8 @@ void CC1Command::Print(raw_ostream &OS, const char *Terminator, bool Quote,
   Command::Print(OS, Terminator, Quote, CrashInfo);
 }
 
-int CC1Command::Execute(ArrayRef<std::optional<StringRef>> Redirects,
-                        std::string *ErrMsg, bool *ExecutionFailed) const {
+int CC1Command::Execute(ArrayRef<StringRef> Redirects, std::string *ErrMsg,
+                        bool *ExecutionFailed) const {
   // FIXME: Currently, if there're more than one job, we disable
   // -fintegrate-cc1. If we're no longer a integrated-cc1 job, fallback to
   // out-of-process execution. See discussion in https://reviews.llvm.org/D74447
