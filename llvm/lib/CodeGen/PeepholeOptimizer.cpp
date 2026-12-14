@@ -1678,27 +1678,35 @@ bool PeepholeOptimizer::run(MachineFunction &MF) {
 
   bool Changed = false;
 
+  // Per-block state, emptied at the start of each block; kept across blocks
+  // so their storage is allocated once per function, not once per block.
+  //
+  // During this forward scan, at some point it needs to answer the question
+  // "given a pointer to an MI in the current BB, is it located before or
+  // after the current instruction".
+  // To perform this, the following set keeps track of the MIs already seen
+  // during the scan, if a MI is not in the set, it is assumed to be located
+  // after. Newly created MIs have to be inserted in the set as well.
+  SmallPtrSet<MachineInstr *, 16> LocalMIs;
+  SmallSet<Register, 4> ImmDefRegs;
+  DenseMap<Register, MachineInstr *> ImmDefMIs;
+  SmallSet<Register, 16> FoldAsLoadDefCandidates;
+
+  // Track when a non-allocatable physical register is copied to a virtual
+  // register so that useless moves can be removed.
+  //
+  // $physreg is the map index; MI is the last valid `%vreg = COPY $physreg`
+  // without any intervening re-definition of $physreg.
+  DenseMap<Register, MachineInstr *> NAPhysToVirtMIs;
+
   for (MachineBasicBlock &MBB : MF) {
     bool SeenMoveImm = false;
 
-    // During this forward scan, at some point it needs to answer the question
-    // "given a pointer to an MI in the current BB, is it located before or
-    // after the current instruction".
-    // To perform this, the following set keeps track of the MIs already seen
-    // during the scan, if a MI is not in the set, it is assumed to be located
-    // after. Newly created MIs have to be inserted in the set as well.
-    SmallPtrSet<MachineInstr *, 16> LocalMIs;
-    SmallSet<Register, 4> ImmDefRegs;
-    DenseMap<Register, MachineInstr *> ImmDefMIs;
-    SmallSet<Register, 16> FoldAsLoadDefCandidates;
-
-    // Track when a non-allocatable physical register is copied to a virtual
-    // register so that useless moves can be removed.
-    //
-    // $physreg is the map index; MI is the last valid `%vreg = COPY $physreg`
-    // without any intervening re-definition of $physreg.
-    DenseMap<Register, MachineInstr *> NAPhysToVirtMIs;
-
+    LocalMIs.clear();
+    ImmDefRegs.clear();
+    ImmDefMIs.clear();
+    FoldAsLoadDefCandidates.clear();
+    NAPhysToVirtMIs.clear();
     CopySrcMIs.clear();
 
     bool IsLoopHeader = MLI->isLoopHeader(&MBB);
