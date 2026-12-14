@@ -213,7 +213,6 @@ protected:
   /// Create a success value. Prefer using 'Error::success()' for readability
   Error() {
     setPtr(nullptr);
-    setChecked(false);
   }
 
 public:
@@ -223,11 +222,8 @@ public:
   // Errors are not copy-constructable.
   Error(const Error &Other) = delete;
 
-  /// Move-construct an error value. The newly constructed error is considered
-  /// unchecked, even if the source error had been checked. The original error
-  /// becomes a checked Success value, regardless of its original state.
+  /// Move-construct an error value. The original error becomes a success value.
   Error(Error &&Other) {
-    setChecked(true);
     *this = std::move(Other);
   }
 
@@ -238,49 +234,34 @@ public:
             typename = enable_if_t<detail::IsErrorInfoOwner<UniquePtr>>>
   Error(UniquePtr Payload) {
     setPtr(Payload.release());
-    setChecked(false);
   }
 
   /// Create an error value that owns \p Payload.
   Error(ErrorInfoPtr Payload) {
     setPtr(Payload.release());
-    setChecked(false);
   }
 
   // Errors are not copy-assignable.
   Error &operator=(const Error &Other) = delete;
 
-  /// Move-assign an error value. The current error must represent success, you
-  /// you cannot overwrite an unhandled error. The current error is then
-  /// considered unchecked. The source error becomes a checked success value,
-  /// regardless of its original state.
+  /// Move-assign an error value. The source error becomes a success value.
   Error &operator=(Error &&Other) {
-    // Don't allow overwriting of unchecked values.
-    assertIsChecked();
     setPtr(Other.getPtr());
 
-    // This Error is unchecked, even if the source error was checked.
-    setChecked(false);
-
-    // Null out Other's payload and set its checked bit.
+    // Null out Other's payload.
     Other.setPtr(nullptr);
-    Other.setChecked(true);
 
     return *this;
   }
 
-  /// Destroy a Error. Fails with a call to abort() if the error is
-  /// unchecked.
+  /// Destroy an Error and its payload.
   ~Error() {
-    assertIsChecked();
     delete getPtr();
   }
 
   /// Bool conversion. Returns true if this Error is in a failure state,
-  /// and false if it is in an accept state. If the error is in a Success state
-  /// it will be considered checked.
+  /// and false if it is in an accept state.
   explicit operator bool() {
-    setChecked(getPtr() == nullptr);
     return getPtr() != nullptr;
   }
 
@@ -298,64 +279,17 @@ public:
   }
 
 private:
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-  // assertIsChecked() happens very frequently, but under normal circumstances
-  // is supposed to be a no-op.  So we want it to be inlined, but having a bunch
-  // of debug prints can cause the function to be too large for inlining.  So
-  // it's important that we define this function out of line so that it can't be
-  // inlined.
-  [[noreturn]] LLVM_ABI void fatalUncheckedError() const;
-#endif
-
-  void assertIsChecked() {
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-    if (LLVM_UNLIKELY(!getChecked() || getPtr()))
-      fatalUncheckedError();
-#endif
-  }
-
   ErrorInfoBase *getPtr() const {
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-    return reinterpret_cast<ErrorInfoBase*>(
-             reinterpret_cast<uintptr_t>(Payload) &
-             ~static_cast<uintptr_t>(0x1));
-#else
     return Payload;
-#endif
   }
 
   void setPtr(ErrorInfoBase *EI) {
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-    Payload = reinterpret_cast<ErrorInfoBase*>(
-                (reinterpret_cast<uintptr_t>(EI) &
-                 ~static_cast<uintptr_t>(0x1)) |
-                (reinterpret_cast<uintptr_t>(Payload) & 0x1));
-#else
     Payload = EI;
-#endif
-  }
-
-  bool getChecked() const {
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-    return (reinterpret_cast<uintptr_t>(Payload) & 0x1) == 0;
-#else
-    return true;
-#endif
-  }
-
-  void setChecked(bool V) {
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-    Payload = reinterpret_cast<ErrorInfoBase*>(
-                (reinterpret_cast<uintptr_t>(Payload) &
-                  ~static_cast<uintptr_t>(0x1)) |
-                  (V ? 0 : 1));
-#endif
   }
 
   ErrorInfoPtr takePayload() {
     ErrorInfoPtr Tmp(getPtr());
     setPtr(nullptr);
-    setChecked(true);
     return Tmp;
   }
 
@@ -553,10 +487,6 @@ public:
   /// Create an Expected<T> error value from the given Error.
   Expected(Error &&Err)
       : HasError(true)
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-        // Expected is unchecked upon construction in Debug builds.
-        , Unchecked(true)
-#endif
   {
     assert(Err && "Cannot create Expected<T> from Error success value.");
     new (getErrorStorage()) error_type(Err.takePayload());
@@ -573,11 +503,6 @@ public:
   Expected(OtherT &&Val,
            std::enable_if_t<std::is_convertible_v<OtherT, T>> * = nullptr)
       : HasError(false)
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-        // Expected is unchecked upon construction in Debug builds.
-        ,
-        Unchecked(true)
-#endif
   {
     new (getStorage()) storage_type(std::forward<OtherT>(Val));
   }
@@ -610,7 +535,6 @@ public:
 
   /// Destroy an Expected<T>.
   ~Expected() {
-    assertIsChecked();
     if (!HasError)
       getStorage()->~storage_type();
     else
@@ -619,21 +543,16 @@ public:
 
   /// Return false if there is an error.
   explicit operator bool() {
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-    Unchecked = HasError;
-#endif
     return !HasError;
   }
 
   /// Returns a reference to the stored T value.
   reference get() {
-    assertIsChecked();
     return *getStorage();
   }
 
   /// Returns a const reference to the stored T value.
   const_reference get() const {
-    assertIsChecked();
     return const_cast<Expected<T> *>(this)->get();
   }
 
@@ -652,33 +571,26 @@ public:
   /// only be safely destructed. No further calls (beside the destructor) should
   /// be made on the Expected<T> value.
   Error takeError() {
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-    Unchecked = false;
-#endif
     return HasError ? Error(std::move(*getErrorStorage())) : Error::success();
   }
 
   /// Returns a pointer to the stored T value.
   pointer operator->() {
-    assertIsChecked();
     return toPointer(getStorage());
   }
 
   /// Returns a const pointer to the stored T value.
   const_pointer operator->() const {
-    assertIsChecked();
     return toPointer(getStorage());
   }
 
   /// Returns a reference to the stored T value.
   reference operator*() {
-    assertIsChecked();
     return *getStorage();
   }
 
   /// Returns a const reference to the stored T value.
   const_reference operator*() const {
-    assertIsChecked();
     return *getStorage();
   }
 
@@ -695,10 +607,6 @@ private:
 
   template <class OtherT> void moveConstruct(Expected<OtherT> &&Other) {
     HasError = Other.HasError;
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-    Unchecked = true;
-    Other.Unchecked = false;
-#endif
 
     if (!HasError)
       new (getStorage()) storage_type(std::move(*Other.getStorage()));
@@ -707,7 +615,6 @@ private:
   }
 
   template <class OtherT> void moveAssign(Expected<OtherT> &&Other) {
-    assertIsChecked();
 
     if (compareThisIfSameType(*this, Other))
       return;
@@ -744,36 +651,11 @@ private:
     return &ErrorStorage;
   }
 
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-  [[noreturn]] LLVM_ATTRIBUTE_NOINLINE void fatalUncheckedExpected() const {
-    dbgs() << "Expected<T> must be checked before access or destruction.\n";
-    if (HasError) {
-      dbgs() << "Unchecked Expected<T> contained error:\n";
-      (*getErrorStorage())->log(dbgs());
-    } else {
-      dbgs() << "Expected<T> value was in success state. (Note: Expected<T> "
-                "values in success mode must still be checked prior to being "
-                "destroyed).\n";
-    }
-    abort();
-  }
-#endif
-
-  void assertIsChecked() const {
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-    if (LLVM_UNLIKELY(Unchecked))
-      fatalUncheckedExpected();
-#endif
-  }
-
   union {
     storage_type TStorage;
     error_type ErrorStorage;
   };
   bool HasError : 1;
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-  bool Unchecked : 1;
-#endif
 };
 
 /// @deprecated Use reportFatalInternalError() or reportFatalUsageError()
