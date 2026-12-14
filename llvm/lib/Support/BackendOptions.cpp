@@ -29,9 +29,8 @@ enum class Kind : uint8_t {
   Outliner,      // -<name>[=<mode>]
   SymbolList,    // -<name>=<a,b,...> or -<name> <a,b,...>
   AsmSyntax,     // -<name>=<att|intel> or -<name> <att|intel>
-  OptUnsigned,   // -<name>=<n> or -<name> <n>, into a std::optional
+  OptUnsigned,   // -<name>=<n> or -<name> <n>, into a uint64_t (or NotGiven)
   String,        // -<name>=<s> or -<name> <s>
-  OptString,     // -<name>=<s> or -<name> <s>, into a std::optional
   DebuggerTune,  // -<name>=<gdb|lldb|dbx|sce> or -<name> <...>
   VectorLibrary, // -<name>=<library> or -<name> <library>
   DebugFlag,     // -debug[=<bool>]: DebugFlag
@@ -78,7 +77,7 @@ static constexpr Entry Table[] = {
     ENTRY("x86-branches-within-32B-boundaries", Bool,
           X86BranchesWithin32BBoundaries),
     ENTRY("x86-align-branch-boundary", OptUnsigned, X86AlignBranchBoundary),
-    ENTRY("x86-align-branch", OptString, X86AlignBranch),
+    ENTRY("x86-align-branch", String, X86AlignBranch),
     ENTRY("x86-pad-max-prefix-size", OptUnsigned, X86PadMaxPrefixSize),
     ENTRY("pgo-instrument-cold-function-only", Bool,
           PGOInstrumentColdFunctionOnly),
@@ -241,14 +240,11 @@ Error llvm::parseBackendOption(ArrayRef<const char *> Args,
     unsigned N;
     if (Value.getAsInteger(0, N))
       break;
-    *static_cast<std::optional<unsigned> *>(Member) = N;
+    *static_cast<uint64_t *>(Member) = N;
     return Error::success();
   }
   case Kind::String:
     *static_cast<StringRef *>(Member) = copyString(Value);
-    return Error::success();
-  case Kind::OptString:
-    *static_cast<std::optional<StringRef> *>(Member) = copyString(Value);
     return Error::success();
   case Kind::DebuggerTune:
     if (!parseChoice(Value, DebuggerTunings, *static_cast<StringRef *>(Member)))
