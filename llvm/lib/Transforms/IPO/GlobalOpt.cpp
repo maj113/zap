@@ -1312,99 +1312,6 @@ static bool hasChangeableCC(Function *F,
   return Res.first->second;
 }
 
-static bool hasMustTailCallers(Function *F) {
-  for (User *U : F->users()) {
-    CallBase *CB = cast<CallBase>(U);
-    if (CB->isMustTailCall())
-      return true;
-  }
-  return false;
-}
-
-static bool hasInvokeCallers(Function *F) {
-  for (User *U : F->users())
-    if (isa<InvokeInst>(U))
-      return true;
-  return false;
-}
-
-static void RemovePreallocated(Function *F) {
-  RemoveAttribute(F, Attribute::Preallocated);
-
-  auto *M = F->getParent();
-
-  IRBuilder<> Builder(*M);
-
-  // Cannot modify users() while iterating over it, so make a copy.
-  SmallVector<User *, 4> PreallocatedCalls(F->users());
-  for (CallBase *CB : make_isa_range<CallBase>(PreallocatedCalls)) {
-    assert(
-        !CB->isMustTailCall() &&
-        "Shouldn't call RemotePreallocated() on a musttail preallocated call");
-    // Create copy of call without "preallocated" operand bundle.
-    SmallVector<OperandBundleDef, 1> OpBundles;
-    CB->getOperandBundlesAsDefs(OpBundles);
-    CallBase *PreallocatedSetup = nullptr;
-    for (auto *It = OpBundles.begin(); It != OpBundles.end(); ++It) {
-      if (It->getTag() == "preallocated") {
-        PreallocatedSetup = cast<CallBase>(*It->input_begin());
-        OpBundles.erase(It);
-        break;
-      }
-    }
-    assert(PreallocatedSetup && "Did not find preallocated bundle");
-    uint64_t ArgCount =
-        cast<ConstantInt>(PreallocatedSetup->getArgOperand(0))->getZExtValue();
-
-    assert((isa<CallInst>(CB) || isa<InvokeInst>(CB)) &&
-           "Unknown indirect call type");
-    CallBase *NewCB = CallBase::Create(CB, OpBundles, CB->getIterator());
-    CB->replaceAllUsesWith(NewCB);
-    NewCB->takeName(CB);
-    CB->eraseFromParent();
-
-    Builder.SetInsertPoint(PreallocatedSetup);
-    auto *StackSave = Builder.CreateStackSave();
-    Builder.SetInsertPoint(NewCB->getNextNode());
-    Builder.CreateStackRestore(StackSave);
-
-    // Replace @llvm.call.preallocated.arg() with alloca.
-    // Cannot modify users() while iterating over it, so make a copy.
-    // @llvm.call.preallocated.arg() can be called with the same index multiple
-    // times. So for each @llvm.call.preallocated.arg(), we see if we have
-    // already created a Value* for the index, and if not, create an alloca and
-    // bitcast right after the @llvm.call.preallocated.setup() so that it
-    // dominates all uses.
-    SmallVector<Value *, 2> ArgAllocas(ArgCount);
-    SmallVector<User *, 2> PreallocatedArgs(PreallocatedSetup->users());
-    for (auto *User : PreallocatedArgs) {
-      auto *UseCall = cast<CallBase>(User);
-      assert(UseCall->getCalledFunction()->getIntrinsicID() ==
-                 Intrinsic::call_preallocated_arg &&
-             "preallocated token use was not a llvm.call.preallocated.arg");
-      uint64_t AllocArgIndex =
-          cast<ConstantInt>(UseCall->getArgOperand(1))->getZExtValue();
-      Value *AllocaReplacement = ArgAllocas[AllocArgIndex];
-      if (!AllocaReplacement) {
-        auto AddressSpace = UseCall->getType()->getPointerAddressSpace();
-        auto *ArgType =
-            UseCall->getFnAttr(Attribute::Preallocated).getValueAsType();
-        auto *InsertBefore = PreallocatedSetup->getNextNode();
-        Builder.SetInsertPoint(InsertBefore);
-        auto *Alloca =
-            Builder.CreateAlloca(ArgType, AddressSpace, nullptr, "paarg");
-        ArgAllocas[AllocArgIndex] = Alloca;
-        AllocaReplacement = Alloca;
-      }
-
-      UseCall->replaceAllUsesWith(AllocaReplacement);
-      UseCall->eraseFromParent();
-    }
-    // Remove @llvm.call.preallocated.setup().
-    cast<Instruction>(PreallocatedSetup)->eraseFromParent();
-  }
-}
-
 static bool
 OptimizeFunctions(Module &M,
                   function_ref<TargetLibraryInfo &(Function &)> GetTLI,
@@ -1457,28 +1364,6 @@ OptimizeFunctions(Module &M,
     // Ensure function definition is available for interprocedural analysis.
     if (!F.isDefinitionExact())
       continue;
-
-    // If we have an inalloca parameter that we can safely remove the
-    // inalloca attribute from, do so. This unlocks optimizations that
-    // wouldn't be safe in the presence of inalloca.
-    // FIXME: We should also hoist alloca affected by this to the entry
-    // block if possible.
-    if (F.getAttributes().hasAttrSomewhere(Attribute::InAlloca) &&
-        !F.hasAddressTaken() && !hasMustTailCallers(&F) && !F.isVarArg()) {
-      RemoveAttribute(&F, Attribute::InAlloca);
-      Changed = true;
-    }
-
-    // FIXME: handle invokes
-    // FIXME: handle musttail
-    if (F.getAttributes().hasAttrSomewhere(Attribute::Preallocated)) {
-      if (!F.hasAddressTaken() && !hasMustTailCallers(&F) &&
-          !hasInvokeCallers(&F)) {
-        RemovePreallocated(&F);
-        Changed = true;
-      }
-      continue;
-    }
 
     if (hasChangeableCC(&F, ChangeableCCCache)) {
       // If this function has a calling convention worth changing, is not a

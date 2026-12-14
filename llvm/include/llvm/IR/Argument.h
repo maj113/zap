@@ -87,17 +87,16 @@ public:
   /// Return true if this argument has the swifterror attribute.
   LLVM_ABI bool hasSwiftErrorAttr() const;
 
-  /// Return true if this argument has the byval, inalloca, or preallocated
-  /// attribute. These attributes represent arguments being passed by value,
-  /// with an associated copy between the caller and callee
+  /// Return true if this argument has the byval attribute, which represents
+  /// an argument passed by value with an associated copy between the caller
+  /// and callee.
   LLVM_ABI bool hasPassPointeeByValueCopyAttr() const;
 
   /// If this argument satisfies has hasPassPointeeByValueAttr, return the
   /// in-memory ABI size copied to the stack for the call. Otherwise, return 0.
   LLVM_ABI uint64_t getPassPointeeByValueCopySize(const DataLayout &DL) const;
 
-  /// Return true if this argument has the byval, sret, inalloca, preallocated,
-  /// or byref attribute. These attributes represent arguments being passed by
+  /// Return true if this argument has the byval, sret or byref attribute. These attributes represent arguments being passed by
   /// value (which may or may not involve a stack copy)
   LLVM_ABI bool hasPointeeInMemoryValueAttr() const;
 
@@ -105,7 +104,7 @@ public:
   /// returned. Otherwise, nullptr.
   LLVM_ABI Type *getPointeeInMemoryValueType() const;
 
-  /// If this is a byval or inalloca argument, return its alignment.
+  /// If this is a byval argument, return its alignment.
   LLVM_ABI MaybeAlign getParamAlign() const;
 
   LLVM_ABI MaybeAlign getParamStackAlign() const;
@@ -139,12 +138,6 @@ public:
 
   /// Return true if this argument has the readonly or readnone attribute.
   LLVM_ABI bool onlyReadsMemory() const;
-
-  /// Return true if this argument has the inalloca attribute.
-  LLVM_ABI bool hasInAllocaAttr() const;
-
-  /// Return true if this argument has the preallocated attribute.
-  LLVM_ABI bool hasPreallocatedAttr() const;
 
   /// Return true if this argument has the zext attribute.
   LLVM_ABI bool hasZExtAttr() const;

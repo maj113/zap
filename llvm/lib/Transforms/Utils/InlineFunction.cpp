@@ -1687,10 +1687,9 @@ static Value *HandleByValArgument(Type *ByValType, Value *Arg,
 }
 
 /// Return the result of AI->isStaticAlloca() if AI were moved to the entry
-/// block. Allocas used in inalloca calls and allocas of dynamic array size
-/// cannot be static.
+/// block. Allocas of dynamic array size cannot be static.
 static bool allocaWouldBeStaticInEntry(const AllocaInst *AI ) {
-  return isa<Constant>(AI->getArraySize()) && !AI->isUsedWithInAlloca();
+  return isa<Constant>(AI->getArraySize());
 }
 
 /// Returns a DebugLoc for a new DILocation which is a clone of \p OrigDL

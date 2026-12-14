@@ -791,7 +791,7 @@ private:
     return *TargetTriple;
   }
 
-  /// Upgrades old-style typeless byval/sret/inalloca attributes by adding the
+  /// Upgrades old-style typeless byval/sret attributes by adding the
   /// corresponding argument's pointee type. Also upgrades intrinsics that now
   /// require an elementtype attribute.
 
@@ -1600,8 +1600,6 @@ static Attribute::AttrKind getAttrFromCode(uint64_t Code) {
     return Attribute::Builtin;
   case bitc::ATTR_KIND_BY_VAL:
     return Attribute::ByVal;
-  case bitc::ATTR_KIND_IN_ALLOCA:
-    return Attribute::InAlloca;
   case bitc::ATTR_KIND_COLD:
     return Attribute::Cold;
   case bitc::ATTR_KIND_CONVERGENT:
@@ -1768,8 +1766,6 @@ static Attribute::AttrKind getAttrFromCode(uint64_t Code) {
     return Attribute::ImmArg;
   case bitc::ATTR_KIND_SANITIZE_MEMTAG:
     return Attribute::SanitizeMemTag;
-  case bitc::ATTR_KIND_PREALLOCATED:
-    return Attribute::Preallocated;
   case bitc::ATTR_KIND_NOUNDEF:
     return Attribute::NoUndef;
   case bitc::ATTR_KIND_BYREF:
@@ -5155,7 +5151,6 @@ Error BitcodeReader::parseFunctionBody(Function *F) {
         return error("Invalid alloca record");
       using APV = AllocaPackedValues;
       const uint64_t Rec = Record[3];
-      const bool InAlloca = Bitfield::get<APV::UsedWithInAlloca>(Rec);
       const bool SwiftError = Bitfield::get<APV::SwiftError>(Rec);
       unsigned TyID = Record[0];
       Type *Ty = getTypeByID(TyID);
@@ -5190,7 +5185,6 @@ Error BitcodeReader::parseFunctionBody(Function *F) {
         return error("alloca element count must have integer type");
 
       AllocaInst *AI = new AllocaInst(Ty, AS, Size, *Align);
-      AI->setUsedWithInAlloca(InAlloca);
       AI->setSwiftError(SwiftError);
       I = AI;
       ResTypeID = getVirtualTypeID(AI->getType(), TyID);

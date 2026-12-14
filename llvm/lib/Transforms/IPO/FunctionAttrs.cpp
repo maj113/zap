@@ -139,11 +139,6 @@ checkFunctionMemoryAccess(Function &F, bool ThisBody, AAResults &AAR,
     ME |= MemoryEffects::argMemOnly(OtherMR);
   };
 
-  // Inalloca and preallocated arguments are always clobbered by the call.
-  if (F.getAttributes().hasAttrSomewhere(Attribute::InAlloca) ||
-      F.getAttributes().hasAttrSomewhere(Attribute::Preallocated))
-    ME |= MemoryEffects::argMemOnly(ModRefInfo::ModRef);
-
   // Scan the function body for instructions that may read or write memory.
   for (Instruction &I : instructions(F)) {
     // Some instructions can be ignored even if they read or write memory.
@@ -616,10 +611,6 @@ determinePointerAccessAttrs(Argument *A,
                             const SmallPtrSet<Argument *, 8> &SCCNodes) {
   SmallVector<Use *, 32> Worklist;
   SmallPtrSet<Use *, 32> Visited;
-
-  // inalloca arguments are always clobbered by the call.
-  if (A->hasInAllocaAttr() || A->hasPreallocatedAttr())
-    return ArgAccessProperties::all();
 
   ArgAccessProperties Props;
 

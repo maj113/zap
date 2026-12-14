@@ -418,19 +418,9 @@ public:
     return AttributeSets.getParamStructRetType(ArgNo);
   }
 
-  /// Extract the inalloca type for a parameter.
-  Type *getParamInAllocaType(unsigned ArgNo) const {
-    return AttributeSets.getParamInAllocaType(ArgNo);
-  }
-
   /// Extract the byref type for a parameter.
   Type *getParamByRefType(unsigned ArgNo) const {
     return AttributeSets.getParamByRefType(ArgNo);
-  }
-
-  /// Extract the preallocated type for a parameter.
-  Type *getParamPreallocatedType(unsigned ArgNo) const {
-    return AttributeSets.getParamPreallocatedType(ArgNo);
   }
 
   /// Extract the number of dereferenceable bytes for a parameter.

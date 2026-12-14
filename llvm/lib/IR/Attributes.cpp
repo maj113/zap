@@ -1184,14 +1184,6 @@ Type *AttributeSet::getStructRetType() const {
   return SetNode ? SetNode->getAttributeType(Attribute::StructRet) : nullptr;
 }
 
-Type *AttributeSet::getPreallocatedType() const {
-  return SetNode ? SetNode->getAttributeType(Attribute::Preallocated) : nullptr;
-}
-
-Type *AttributeSet::getInAllocaType() const {
-  return SetNode ? SetNode->getAttributeType(Attribute::InAlloca) : nullptr;
-}
-
 Type *AttributeSet::getElementType() const {
   return SetNode ? SetNode->getAttributeType(Attribute::ElementType) : nullptr;
 }
@@ -1925,14 +1917,6 @@ Type *AttributeList::getParamByRefType(unsigned Index) const {
   return getAttributes(Index + FirstArgIndex).getByRefType();
 }
 
-Type *AttributeList::getParamPreallocatedType(unsigned Index) const {
-  return getAttributes(Index + FirstArgIndex).getPreallocatedType();
-}
-
-Type *AttributeList::getParamInAllocaType(unsigned Index) const {
-  return getAttributes(Index + FirstArgIndex).getInAllocaType();
-}
-
 Type *AttributeList::getParamElementType(unsigned Index) const {
   return getAttributes(Index + FirstArgIndex).getElementType();
 }
@@ -2221,10 +2205,6 @@ AttrBuilder &AttrBuilder::addByRefAttr(Type *Ty) {
   return addTypeAttr(Attribute::ByRef, Ty);
 }
 
-AttrBuilder &AttrBuilder::addInAllocaAttr(Type *Ty) {
-  return addTypeAttr(Attribute::InAlloca, Ty);
-}
-
 AttrBuilder &AttrBuilder::addConstantRangeAttr(Attribute::AttrKind Kind,
                                                const ConstantRange &CR) {
   if (CR.isFullSet())
@@ -2383,8 +2363,6 @@ AttributeMask AttributeFuncs::typeIncompatible(Type *Ty, AttributeSet AS,
     if (ASK & ASK_UNSAFE_TO_DROP)
       Incompatible.addAttribute(Attribute::Nest)
           .addAttribute(Attribute::SwiftError)
-          .addAttribute(Attribute::Preallocated)
-          .addAttribute(Attribute::InAlloca)
           .addAttribute(Attribute::ByVal)
           .addAttribute(Attribute::StructRet)
           .addAttribute(Attribute::ByRef)

@@ -1415,8 +1415,8 @@ static unsigned skippedInstrFlags(Instruction *I) {
   unsigned Flags = 0;
   if (I->mayReadFromMemory())
     Flags |= SkipReadMem;
-  // We can't arbitrarily move around allocas, e.g. moving allocas (especially
-  // inalloca) across stacksave/stackrestore boundaries.
+  // We can't arbitrarily move around allocas, e.g. moving allocas across
+  // stacksave/stackrestore boundaries.
   if (I->mayHaveSideEffects() || isa<AllocaInst>(I))
     Flags |= SkipSideEffect;
   if (!isGuaranteedToTransferExecutionToSuccessor(I))

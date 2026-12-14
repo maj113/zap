@@ -3965,8 +3965,6 @@ void AssemblyWriter::printInstruction(const Instruction &I) {
     Out << ']';
   } else if (const auto *AI = dyn_cast<AllocaInst>(&I)) {
     Out << ' ';
-    if (AI->isUsedWithInAlloca())
-      Out << "inalloca ";
     if (AI->isSwiftError())
       Out << "swifterror ";
     TypePrinter.print(AI->getAllocatedType(), Out);
