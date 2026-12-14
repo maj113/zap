@@ -37,10 +37,6 @@ class MachineBlockFrequencyInfo {
 
 public:
   LLVM_ABI MachineBlockFrequencyInfo(); // Legacy pass manager only.
-  LLVM_ABI explicit MachineBlockFrequencyInfo(
-      const MachineFunction &F, const MachineBranchProbabilityInfo &MBPI,
-      const MachineCycleInfo &MCI);
-  LLVM_ABI MachineBlockFrequencyInfo(MachineBlockFrequencyInfo &&);
   LLVM_ABI ~MachineBlockFrequencyInfo();
 
 
@@ -83,7 +79,6 @@ public:
                             const MachineBranchProbabilityInfo &MBPI);
 
   LLVM_ABI const MachineFunction *getFunction() const;
-  LLVM_ABI const MachineBranchProbabilityInfo *getMBPI() const;
 
   /// Divide a block's BlockFrequency::getFrequency() value by this value to
   /// obtain the entry block - relative frequency of said block.

@@ -153,8 +153,6 @@ public:
     return BlockFrequencies[Number];
   }
 
-
-  LLVM_ABI SpillPlacement(SpillPlacement &&);
   LLVM_ABI ~SpillPlacement();
 
 private:

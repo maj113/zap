@@ -28,20 +28,11 @@ INITIALIZE_PASS_DEPENDENCY(SlotIndexesWrapperPass)
 INITIALIZE_PASS_END(LiveStacksWrapperLegacy, DEBUG_TYPE,
                     "Live Stack Slot Analysis", false, true)
 
-char &llvm::LiveStacksID = LiveStacksWrapperLegacy::ID;
-
 void LiveStacksWrapperLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.setPreservesAll();
   AU.addPreserved<SlotIndexesWrapperPass>();
   AU.addRequiredTransitive<SlotIndexesWrapperPass>();
   MachineFunctionPass::getAnalysisUsage(AU);
-}
-
-void LiveStacks::releaseMemory() {
-  // Release VNInfo memory regions, VNInfo objects don't need to be dtor'd.
-  VNInfoAllocator.Reset();
-  S2IMap.clear();
-  S2RCMap.clear();
 }
 
 void LiveStacks::init(MachineFunction &MF) {

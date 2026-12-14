@@ -39,8 +39,6 @@ using namespace llvm;
 
 char MachineTraceMetricsWrapperPass::ID = 0;
 
-char &llvm::MachineTraceMetricsID = MachineTraceMetricsWrapperPass::ID;
-
 INITIALIZE_PASS_BEGIN(MachineTraceMetricsWrapperPass, DEBUG_TYPE,
                       "Machine Trace Metrics", false, true)
 INITIALIZE_PASS_DEPENDENCY(MachineLoopInfoWrapperPass)

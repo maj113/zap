@@ -47,21 +47,10 @@ Verify<MBBPostDomTree>(const MBBPostDomTree &DT,
 /// used to compute the post-dominator tree for MachineFunctions.
 ///
 class MachinePostDominatorTree : public PostDomTreeBase<MachineBasicBlock> {
-  using Base = PostDomTreeBase<MachineBasicBlock>;
-
 public:
   MachinePostDominatorTree() = default;
 
   explicit MachinePostDominatorTree(MachineFunction &MF) { recalculate(MF); }
-
-
-  /// Make findNearestCommonDominator(const NodeT *A, const NodeT *B) available.
-  using Base::findNearestCommonDominator;
-
-  /// Returns the nearest common dominator of the given blocks.
-  /// If that tree node is a virtual root, a nullptr will be returned.
-  LLVM_ABI MachineBasicBlock *
-  findNearestCommonDominator(ArrayRef<MachineBasicBlock *> Blocks) const;
 };
 
 class LLVM_ABI MachinePostDominatorTreeWrapperPass

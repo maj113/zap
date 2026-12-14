@@ -756,11 +756,6 @@ SlotIndex SplitEditor::enterIntvAtEnd(MachineBasicBlock &MBB) {
   return VNI->def;
 }
 
-/// useIntv - indicate that all instructions in MBB should use OpenLI.
-void SplitEditor::useIntv(const MachineBasicBlock &MBB) {
-  useIntv(LIS.getMBBStartIdx(&MBB), LIS.getMBBEndIdx(&MBB));
-}
-
 void SplitEditor::useIntv(SlotIndex Start, SlotIndex End) {
   assert(OpenIdx && "openIntv not called before useIntv");
   LLVM_DEBUG(dbgs() << "    useIntv [" << Start << ';' << End << "):");

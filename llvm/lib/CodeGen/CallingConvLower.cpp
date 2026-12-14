@@ -175,17 +175,6 @@ void CCState::AnalyzeCallResult(const SmallVectorImpl<ISD::InputArg> &Ins,
   }
 }
 
-/// Same as above except it's specialized for calls that produce a single value.
-void CCState::AnalyzeCallResult(MVT VT, Type *OrigTy, CCAssignFn Fn) {
-  if (Fn(0, VT, VT, CCValAssign::Full, ISD::ArgFlagsTy(), OrigTy, *this)) {
-#ifndef NDEBUG
-    dbgs() << "Call result has unhandled type "
-           << VT << '\n';
-#endif
-    llvm_unreachable(nullptr);
-  }
-}
-
 void CCState::ensureMaxAlignment(Align Alignment) {
   if (!AnalyzingMustTailForwardedRegs)
     MF.getFrameInfo().ensureMaxAlignment(Alignment);

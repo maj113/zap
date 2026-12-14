@@ -251,9 +251,6 @@ public:
     BB = nullptr;
   }
 
-  /// Check if there is a name of corresponding LLVM basic block.
-  LLVM_ABI bool hasName() const;
-
   /// Return the name of the corresponding LLVM basic block, or an empty string.
   LLVM_ABI StringRef getName() const;
 
@@ -844,15 +841,6 @@ public:
   /// other block.
   LLVM_ABI bool isLayoutSuccessor(const MachineBasicBlock *MBB) const;
 
-  /// Return the successor of this block if it has a single successor.
-  /// Otherwise return a null pointer.
-  ///
-  LLVM_ABI const MachineBasicBlock *getSingleSuccessor() const;
-  MachineBasicBlock *getSingleSuccessor() {
-    return const_cast<MachineBasicBlock *>(
-        static_cast<const MachineBasicBlock *>(this)->getSingleSuccessor());
-  }
-
   /// Return the predecessor of this block if it has a single predecessor.
   /// Otherwise return a null pointer.
   ///
@@ -1111,10 +1099,6 @@ public:
     Insts.splice(Where.getInstrIterator(), Other->Insts,
                  From.getInstrIterator(), To.getInstrIterator());
   }
-
-  /// This method unlinks 'this' from the containing function, and returns it,
-  /// but does not delete it.
-  LLVM_ABI MachineBasicBlock *removeFromParent();
 
   /// This method unlinks 'this' from the containing function and deletes it.
   LLVM_ABI void eraseFromParent();

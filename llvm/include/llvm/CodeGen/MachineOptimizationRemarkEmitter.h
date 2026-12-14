@@ -38,12 +38,6 @@ public:
                                        MBB->getParent()->getFunction(), Loc),
         MBB(MBB) {}
 
-  /// MI-specific kinds of diagnostic Arguments.
-  struct MachineArgument : public DiagnosticInfoOptimizationBase::Argument {
-    /// Print an entire MachineInstr.
-    LLVM_ABI MachineArgument(StringRef Key, const MachineInstr &MI);
-  };
-
   static bool classof(const DiagnosticInfo *DI) {
     return DI->getKind() >= DK_FirstMachineRemark &&
            DI->getKind() <= DK_LastMachineRemark;
@@ -138,11 +132,6 @@ public:
     return Ctx.getDiagHandlerPtr()->isAnalysisRemarkEnabled(getPassName());
   }
 };
-
-/// Extend llvm::ore:: with MI-specific helper names.
-namespace ore {
-using MNV = DiagnosticInfoMIROptimization::MachineArgument;
-}
 
 /// The optimization diagnostic interface.
 ///
