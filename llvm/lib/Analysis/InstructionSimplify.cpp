@@ -6783,8 +6783,6 @@ static Value *simplifyUnaryIntrinsic(Intrinsic::ID IID, Value *Op0,
     if (isSplatValue(Op0))
       return Op0;
     break;
-  case Intrinsic::structured_gep:
-    return Op0;
   default:
     break;
   }
