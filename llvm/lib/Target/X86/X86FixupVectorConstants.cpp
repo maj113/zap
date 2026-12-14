@@ -357,8 +357,8 @@ bool X86FixupVectorConstantsImpl::processInstruction(MachineFunction &MF,
     int Op;
     int NumCstElts;
     int MemBitWidth;
-    std::function<Constant *(const Constant *, unsigned, unsigned, unsigned)>
-        RebuildConstant;
+    Constant *(*RebuildConstant)(const Constant *, unsigned, unsigned,
+                                 unsigned);
   };
 
   auto NewOpcPreferable = [&](const FixupEntry &Fixup,

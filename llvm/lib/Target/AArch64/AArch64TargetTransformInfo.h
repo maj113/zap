@@ -488,7 +488,7 @@ public:
   std::optional<InstructionCost> getFP16BF16PromoteCost(
       Type *Ty, TTI::TargetCostKind CostKind, TTI::OperandValueInfo Op1Info,
       TTI::OperandValueInfo Op2Info, bool IncludeTrunc, bool CanUseSVE,
-      std::function<InstructionCost(Type *)> InstCost) const;
+      function_ref<InstructionCost(Type *)> InstCost) const;
 
   InstructionCost
   getArithmeticReductionCost(unsigned Opcode, VectorType *Ty,

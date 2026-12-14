@@ -18,6 +18,7 @@
 #include "X86MCAsmInfo.h"
 #include "llvm-c/Visibility.h"
 #include "llvm/ADT/APInt.h"
+#include "llvm/ADT/SmallString.h"
 #include "llvm/DebugInfo/CodeView/CodeView.h"
 #include "llvm/MC/MCDwarf.h"
 #include "llvm/MC/MCInstrInfo.h"
@@ -40,12 +41,6 @@ using namespace llvm;
 
 #define GET_SUBTARGETINFO_MC_DESC
 #include "X86GenSubtargetInfo.inc"
-
-std::string X86_MC::ParseX86Triple(const Triple &TT) {
-  // SSE2 should default to enabled in 64-bit mode, but can be turned off
-  // explicitly.
-  return "+sse2";
-}
 
 static bool isMemOperand(const MCInst &MI, unsigned Op, unsigned RegClassID) {
   const MCOperand &Base = MI.getOperand(Op + X86::AddrBaseReg);
@@ -403,10 +398,12 @@ void X86_MC::initLLVMToSEHAndCVRegMapping(MCRegisterInfo *MRI) {
 
 MCSubtargetInfo *X86_MC::createX86MCSubtargetInfo(const Triple &TT,
                                                   StringRef CPU, StringRef FS) {
-  std::string ArchFS = X86_MC::ParseX86Triple(TT);
-  assert(!ArchFS.empty() && "Failed to parse X86 triple");
-  if (!FS.empty())
-    ArchFS = (Twine(ArchFS) + "," + FS).str();
+  // SSE2 is on by default in 64-bit mode, but can be turned off explicitly.
+  SmallString<256> ArchFS("+sse2");
+  if (!FS.empty()) {
+    ArchFS += ',';
+    ArchFS += FS;
+  }
 
   if (CPU.empty())
     CPU = "generic";

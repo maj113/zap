@@ -6283,7 +6283,7 @@ static void appendReadRegExpr(SmallVectorImpl<char> &Expr, unsigned RegNum) {
 
 // Convenience function to create a comment for
 //  (+/-) NumBytes (* RegScale)?
-static void appendOffsetComment(int NumBytes, llvm::raw_string_ostream &Comment,
+static void appendOffsetComment(int NumBytes, raw_ostream &Comment,
                                 StringRef RegScale = {}) {
   if (NumBytes) {
     Comment << (NumBytes < 0 ? " - " : " + ") << std::abs(NumBytes);
@@ -6300,8 +6300,8 @@ static MCCFIInstruction createDefCFAExpression(const TargetRegisterInfo &TRI,
   int64_t NumBytes, NumVGScaledBytes;
   AArch64InstrInfo::decomposeStackOffsetForDwarfOffsets(Offset, NumBytes,
                                                         NumVGScaledBytes);
-  std::string CommentBuffer;
-  llvm::raw_string_ostream Comment(CommentBuffer);
+  SmallString<64> CommentBuffer;
+  raw_svector_ostream Comment(CommentBuffer);
 
   if (Reg == AArch64::SP)
     Comment << "sp";
@@ -6362,8 +6362,8 @@ MCCFIInstruction llvm::createCFAOffset(const TargetRegisterInfo &TRI,
   if (!NumVGScaledBytes)
     return MCCFIInstruction::createOffset(nullptr, DwarfReg, NumBytes);
 
-  std::string CommentBuffer;
-  llvm::raw_string_ostream Comment(CommentBuffer);
+  SmallString<64> CommentBuffer;
+  raw_svector_ostream Comment(CommentBuffer);
   Comment << printReg(Reg, &TRI) << "  @ cfa";
 
   // Build up expression (CFA + VG * NumVGScaledBytes + NumBytes)
