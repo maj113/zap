@@ -374,10 +374,6 @@ public:
   /// when concatenating might cause undefined behavior or stack corruptions
   Twine &operator=(const Twine &) = delete;
 
-  /// Create a 'null' string, which is an empty string that always
-  /// concatenates to form another empty string.
-  static Twine createNull() { return Twine(NullKind); }
-
   /// @}
   /// @name Numeric Conversions
   /// @{
@@ -397,11 +393,6 @@ public:
   /// Check if this twine is trivially empty; a false return value does not
   /// necessarily mean the twine is empty.
   bool isTriviallyEmpty() const { return isNullary(); }
-
-  /// Check if this twine is guaranteed to refer to single string literal.
-  bool isSingleStringLiteral() const {
-    return isUnary() && getLHSKind() == StringLiteralKind;
-  }
 
   /// Return true if this twine can be dynamically accessed as a single
   /// StringRef value with getSingleStringRef().

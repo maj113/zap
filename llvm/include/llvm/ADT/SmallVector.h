@@ -345,7 +345,6 @@ public:
   reverse_iterator rend()              { return reverse_iterator(begin()); }
   const_reverse_iterator rend() const { return const_reverse_iterator(begin());}
 
-  size_type size_in_bytes() const { return size() * sizeof(T); }
   size_type max_size() const {
     return this->SizeTypeMax() < size_type(-1) / sizeof(T)
                ? this->SizeTypeMax()

@@ -342,12 +342,6 @@ public:
   /// Returns the index of the last unset bit, -1 if all of the bits are set.
   int find_last_unset() const { return find_last_unset_in(0, Size); }
 
-  /// Returns the index of the first unset bit that precedes the bit at
-  /// \p PriorTo. Returns -1 if all previous bits are set.
-  int find_prev_unset(unsigned PriorTo) const {
-    return find_last_unset_in(0, PriorTo);
-  }
-
   /// Removes all bits from the bitvector.
   void clear() {
     Size = 0;

@@ -227,16 +227,6 @@ template <class DigitsT> int32_t getLgFloor(DigitsT Digits, int16_t Scale) {
   return Lg.first - (Lg.second > 0);
 }
 
-/// Get the lg ceiling of a scaled number.
-///
-/// Get the ceiling of the lg of \c Digits*2^Scale.
-///
-/// Returns \c INT32_MIN when \c Digits is zero.
-template <class DigitsT> int32_t getLgCeiling(DigitsT Digits, int16_t Scale) {
-  auto Lg = getLgImpl(Digits, Scale);
-  return Lg.first + (Lg.second < 0);
-}
-
 /// Implementation for comparing scaled numbers.
 ///
 /// Compare two 64-bit numbers with different scales.  Given that the scale of
@@ -554,18 +544,6 @@ public:
   ///
   /// Get the lg of the scalar.  lg 0 is defined to be INT32_MIN.
   int32_t lg() const { return ScaledNumbers::getLg(Digits, Scale); }
-
-  /// The log base 2, rounded towards INT32_MIN.
-  ///
-  /// Get the lg floor.  lg 0 is defined to be INT32_MIN.
-  int32_t lgFloor() const { return ScaledNumbers::getLgFloor(Digits, Scale); }
-
-  /// The log base 2, rounded towards INT32_MAX.
-  ///
-  /// Get the lg ceiling.  lg 0 is defined to be INT32_MIN.
-  int32_t lgCeiling() const {
-    return ScaledNumbers::getLgCeiling(Digits, Scale);
-  }
 
   bool operator==(const ScaledNumber &X) const { return compare(X) == 0; }
   bool operator<(const ScaledNumber &X) const { return compare(X) < 0; }

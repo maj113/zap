@@ -155,11 +155,6 @@ public:
     return MemoryEffectsBase(Location::ErrnoMem, MR);
   }
 
-  /// Create MemoryEffectsBase that can only access other memory.
-  static MemoryEffectsBase otherMemOnly(ModRefInfo MR = ModRefInfo::ModRef) {
-    return MemoryEffectsBase(Location::Other, MR);
-  }
-
   /// Create MemoryEffectsBase that can only access inaccessible or argument
   /// memory.
   static MemoryEffectsBase
@@ -293,11 +288,6 @@ public:
         return false;
     }
     return true;
-  }
-
-  /// Whether this function only (at most) accesses errno memory.
-  bool onlyAccessesErrnoMem() const {
-    return getWithoutLoc(Location::ErrnoMem).doesNotAccessMemory();
   }
 
   /// Whether this function only (at most) accesses argument and inaccessible
@@ -434,9 +424,6 @@ public:
   retOnly(CaptureComponents RetComponents = CaptureComponents::All) {
     return CaptureInfo(CaptureComponents::None, RetComponents);
   }
-
-  /// Whether the pointer is only captured via the return value.
-  bool isRetOnly() const { return capturesNothing(OtherComponents); }
 
   /// Get components potentially captured by the return value.
   CaptureComponents getRetComponents() const { return RetComponents; }

@@ -41,37 +41,6 @@ public:
   }
 };
 
-template <typename T> class PadAdapter final : public FormatAdapter<T> {
-  size_t Left;
-  size_t Right;
-
-public:
-  PadAdapter(T &&Item, size_t Left, size_t Right)
-      : FormatAdapter<T>(std::forward<T>(Item)), Left(Left), Right(Right) {}
-
-  void format(llvm::raw_ostream &Stream, StringRef Style) {
-    auto Adapter = detail::FormatFunctor(std::forward<T>(this->Item));
-    Stream.indent(Left);
-    Adapter(Stream, Style);
-    Stream.indent(Right);
-  }
-};
-
-template <typename T> class RepeatAdapter final : public FormatAdapter<T> {
-  size_t Count;
-
-public:
-  RepeatAdapter(T &&Item, size_t Count)
-      : FormatAdapter<T>(std::forward<T>(Item)), Count(Count) {}
-
-  void format(llvm::raw_ostream &Stream, StringRef Style) {
-    auto Adapter = detail::FormatFunctor(std::forward<T>(this->Item));
-    for (size_t I = 0; I < Count; ++I) {
-      Adapter(Stream, Style);
-    }
-  }
-};
-
 class ErrorAdapter : public FormatAdapter<Error> {
 public:
   ErrorAdapter(Error &&Item) : FormatAdapter(std::move(Item)) {}
@@ -87,16 +56,6 @@ support::detail::AlignAdapter<T> fmt_align(T &&Item, AlignStyle Where,
                                            size_t Amount, char Fill = ' ') {
   return support::detail::AlignAdapter<T>(std::forward<T>(Item), Where, Amount,
                                           Fill);
-}
-
-template <typename T>
-support::detail::PadAdapter<T> fmt_pad(T &&Item, size_t Left, size_t Right) {
-  return support::detail::PadAdapter<T>(std::forward<T>(Item), Left, Right);
-}
-
-template <typename T>
-support::detail::RepeatAdapter<T> fmt_repeat(T &&Item, size_t Count) {
-  return support::detail::RepeatAdapter<T>(std::forward<T>(Item), Count);
 }
 
 // llvm::Error values must be consumed before being destroyed.
