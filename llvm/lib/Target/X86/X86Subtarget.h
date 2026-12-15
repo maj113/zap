@@ -193,7 +193,6 @@ public:
     // cache level OR if we have prfchw.
     return hasSSE1() || hasPRFCHW() || hasPREFETCHI();
   }
-  bool canUseLAHFSAHF() const { return hasLAHFSAHF64(); }
   bool useIndirectThunkCalls() const { return useRetpolineIndirectCalls(); }
   bool useIndirectThunkBranches() const {
     return useRetpolineIndirectBranches();
@@ -258,14 +257,6 @@ public:
 
   bool isTargetWindowsMSVC() const {
     return TargetTriple.isWindowsMSVCEnvironment();
-  }
-
-  bool isTargetWindowsGNU() const {
-    return TargetTriple.isWindowsGNUEnvironment();
-  }
-
-  bool isTargetWindowsItanium() const {
-    return TargetTriple.isWindowsItaniumEnvironment();
   }
 
   bool isTargetCygMing() const { return TargetTriple.isOSCygMing(); }

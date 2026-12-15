@@ -501,13 +501,6 @@ struct AuxiliarySectionDefinition {
   char unused;
 };
 
-struct AuxiliaryCLRToken {
-  uint8_t AuxType;
-  uint8_t unused1;
-  uint32_t SymbolTableIndex;
-  char unused2[12];
-};
-
 union Auxiliary {
   AuxiliaryFunctionDefinition FunctionDefinition;
   AuxiliarybfAndefSymbol bfAndefSymbol;
@@ -524,65 +517,6 @@ struct ImportDirectoryTableEntry {
   uint32_t ForwarderChain;
   uint32_t NameRVA;
   uint32_t ImportAddressTableRVA;
-};
-
-/// The PE32 Import Lookup Table.
-///
-/// There is an array of these for each imported DLL. It represents either
-/// the ordinal to import from the target DLL, or a name to lookup and import
-/// from the target DLL.
-///
-/// This also happens to be the same format used by the Import Address Table
-/// when it is initially written out to the image.
-struct ImportLookupTableEntry32 {
-  uint32_t data;
-
-  /// Is this entry specified by ordinal, or name?
-  bool isOrdinal() const { return data & 0x80000000; }
-
-  /// Get the ordinal value of this entry. isOrdinal must be true.
-  uint16_t getOrdinal() const {
-    assert(isOrdinal() && "ILT entry is not an ordinal!");
-    return data & 0xFFFF;
-  }
-
-  /// Set the ordinal value and set isOrdinal to true.
-  void setOrdinal(uint16_t o) {
-    data = o;
-    data |= 0x80000000;
-  }
-
-  /// Get the Hint/Name entry RVA. isOrdinal must be false.
-  uint32_t getHintNameRVA() const {
-    assert(!isOrdinal() && "ILT entry is not a Hint/Name RVA!");
-    return data;
-  }
-
-  /// Set the Hint/Name entry RVA and set isOrdinal to false.
-  void setHintNameRVA(uint32_t rva) { data = rva; }
-};
-
-/// The DOS compatible header at the front of all PEs.
-struct DOSHeader {
-  uint16_t Magic;
-  uint16_t UsedBytesInTheLastPage;
-  uint16_t FileSizeInPages;
-  uint16_t NumberOfRelocationItems;
-  uint16_t HeaderSizeInParagraphs;
-  uint16_t MinimumExtraParagraphs;
-  uint16_t MaximumExtraParagraphs;
-  uint16_t InitialRelativeSS;
-  uint16_t InitialSP;
-  uint16_t Checksum;
-  uint16_t InitialIP;
-  uint16_t InitialRelativeCS;
-  uint16_t AddressOfRelocationTable;
-  uint16_t OverlayNumber;
-  uint16_t Reserved[4];
-  uint16_t OEMid;
-  uint16_t OEMinfo;
-  uint16_t Reserved2[10];
-  uint32_t AddressOfNewExeHeader;
 };
 
 struct PE32Header {
@@ -816,23 +750,6 @@ enum class GuardFlags : uint32_t {
   CF_FUNCTION_TABLE_SIZE_17BYTES = 0xD0000000,
   CF_FUNCTION_TABLE_SIZE_18BYTES = 0xE0000000,
   CF_FUNCTION_TABLE_SIZE_19BYTES = 0xF0000000,
-};
-
-struct ImportHeader {
-  uint16_t Sig1; ///< Must be IMAGE_FILE_MACHINE_UNKNOWN (0).
-  uint16_t Sig2; ///< Must be 0xFFFF.
-  uint16_t Version;
-  uint16_t Machine;
-  uint32_t TimeDateStamp;
-  uint32_t SizeOfData;
-  uint16_t OrdinalHint;
-  uint16_t TypeInfo;
-
-  ImportType getType() const { return static_cast<ImportType>(TypeInfo & 0x3); }
-
-  ImportNameType getNameType() const {
-    return static_cast<ImportNameType>((TypeInfo & 0x1C) >> 2);
-  }
 };
 
 enum CodeViewIdentifiers {

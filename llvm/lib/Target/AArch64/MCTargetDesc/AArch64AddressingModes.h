@@ -301,28 +301,6 @@ static inline uint64_t decodeLogicalImmediate(uint64_t val, unsigned regSize) {
   return pattern;
 }
 
-/// isValidDecodeLogicalImmediate - Check to see if the logical immediate value
-/// in the form "N:immr:imms" (where the immr and imms fields are each 6 bits)
-/// is a valid encoding for an integer value with regSize bits.
-static inline bool isValidDecodeLogicalImmediate(uint64_t val,
-                                                 unsigned regSize) {
-  // Extract the N and imms fields needed for checking.
-  unsigned N = (val >> 12) & 1;
-  unsigned imms = val & 0x3f;
-
-  if (regSize == 32 && N != 0) // undefined logical immediate encoding
-    return false;
-  int len = 31 - llvm::countl_zero((N << 6) | (~imms & 0x3f));
-  if (len < 0) // undefined logical immediate encoding
-    return false;
-  unsigned size = (1 << len);
-  unsigned S = imms & (size - 1);
-  if (S == size - 1) // undefined logical immediate encoding
-    return false;
-
-  return true;
-}
-
 /// isLegalArithImmed - \returns true if \p C is a legal immediate operand for
 /// an arithmetic instruction.
 constexpr bool isLegalArithImmed(const uint64_t C) {
@@ -465,11 +443,6 @@ static inline uint8_t encodeAdvSIMDModImmType1(uint64_t Imm) {
   return (Imm & 0xffULL);
 }
 
-static inline uint64_t decodeAdvSIMDModImmType1(uint8_t Imm) {
-  uint64_t EncVal = Imm;
-  return (EncVal << 32) | EncVal;
-}
-
 // 0x00 0x00 abcdefgh 0x00 0x00 0x00 abcdefgh 0x00
 static inline bool isAdvSIMDModImmType2(uint64_t Imm) {
   return ((Imm >> 32) == (Imm & 0xffffffffULL)) &&
@@ -478,11 +451,6 @@ static inline bool isAdvSIMDModImmType2(uint64_t Imm) {
 
 static inline uint8_t encodeAdvSIMDModImmType2(uint64_t Imm) {
   return (Imm & 0xff00ULL) >> 8;
-}
-
-static inline uint64_t decodeAdvSIMDModImmType2(uint8_t Imm) {
-  uint64_t EncVal = Imm;
-  return (EncVal << 40) | (EncVal << 8);
 }
 
 // 0x00 abcdefgh 0x00 0x00 0x00 abcdefgh 0x00 0x00
@@ -495,11 +463,6 @@ static inline uint8_t encodeAdvSIMDModImmType3(uint64_t Imm) {
   return (Imm & 0xff0000ULL) >> 16;
 }
 
-static inline uint64_t decodeAdvSIMDModImmType3(uint8_t Imm) {
-  uint64_t EncVal = Imm;
-  return (EncVal << 48) | (EncVal << 16);
-}
-
 // abcdefgh 0x00 0x00 0x00 abcdefgh 0x00 0x00 0x00
 static inline bool isAdvSIMDModImmType4(uint64_t Imm) {
   return ((Imm >> 32) == (Imm & 0xffffffffULL)) &&
@@ -508,11 +471,6 @@ static inline bool isAdvSIMDModImmType4(uint64_t Imm) {
 
 static inline uint8_t encodeAdvSIMDModImmType4(uint64_t Imm) {
   return (Imm & 0xff000000ULL) >> 24;
-}
-
-static inline uint64_t decodeAdvSIMDModImmType4(uint8_t Imm) {
-  uint64_t EncVal = Imm;
-  return (EncVal << 56) | (EncVal << 24);
 }
 
 // 0x00 abcdefgh 0x00 abcdefgh 0x00 abcdefgh 0x00 abcdefgh
@@ -526,11 +484,6 @@ static inline uint8_t encodeAdvSIMDModImmType5(uint64_t Imm) {
   return (Imm & 0xffULL);
 }
 
-static inline uint64_t decodeAdvSIMDModImmType5(uint8_t Imm) {
-  uint64_t EncVal = Imm;
-  return (EncVal << 48) | (EncVal << 32) | (EncVal << 16) | EncVal;
-}
-
 // abcdefgh 0x00 abcdefgh 0x00 abcdefgh 0x00 abcdefgh 0x00
 static inline bool isAdvSIMDModImmType6(uint64_t Imm) {
   return ((Imm >> 32) == (Imm & 0xffffffffULL)) &&
@@ -540,11 +493,6 @@ static inline bool isAdvSIMDModImmType6(uint64_t Imm) {
 
 static inline uint8_t encodeAdvSIMDModImmType6(uint64_t Imm) {
   return (Imm & 0xff00ULL) >> 8;
-}
-
-static inline uint64_t decodeAdvSIMDModImmType6(uint8_t Imm) {
-  uint64_t EncVal = Imm;
-  return (EncVal << 56) | (EncVal << 40) | (EncVal << 24) | (EncVal << 8);
 }
 
 // 0x00 0x00 abcdefgh 0xFF 0x00 0x00 abcdefgh 0xFF
@@ -557,20 +505,10 @@ static inline uint8_t encodeAdvSIMDModImmType7(uint64_t Imm) {
   return (Imm & 0xff00ULL) >> 8;
 }
 
-static inline uint64_t decodeAdvSIMDModImmType7(uint8_t Imm) {
-  uint64_t EncVal = Imm;
-  return (EncVal << 40) | (EncVal << 8) | 0x000000ff000000ffULL;
-}
-
 // 0x00 abcdefgh 0xFF 0xFF 0x00 abcdefgh 0xFF 0xFF
 static inline bool isAdvSIMDModImmType8(uint64_t Imm) {
   return ((Imm >> 32) == (Imm & 0xffffffffULL)) &&
          ((Imm & 0xff00ffffff00ffffULL) == 0x0000ffff0000ffffULL);
-}
-
-static inline uint64_t decodeAdvSIMDModImmType8(uint8_t Imm) {
-  uint64_t EncVal = Imm;
-  return (EncVal << 48) | (EncVal << 16) | 0x0000ffff0000ffffULL;
 }
 
 static inline uint8_t encodeAdvSIMDModImmType8(uint64_t Imm) {
@@ -586,14 +524,6 @@ static inline bool isAdvSIMDModImmType9(uint64_t Imm) {
 
 static inline uint8_t encodeAdvSIMDModImmType9(uint64_t Imm) {
   return (Imm & 0xffULL);
-}
-
-static inline uint64_t decodeAdvSIMDModImmType9(uint8_t Imm) {
-  uint64_t EncVal = Imm;
-  EncVal |= (EncVal << 8);
-  EncVal |= (EncVal << 16);
-  EncVal |= (EncVal << 32);
-  return EncVal;
 }
 
 // aaaaaaaa bbbbbbbb cccccccc dddddddd eeeeeeee ffffffff gggggggg hhhhhhhh

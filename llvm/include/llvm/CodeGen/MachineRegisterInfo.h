@@ -104,12 +104,6 @@ private:
              VirtReg2IndexFunctor>
       RegAllocHints;
 
-  /// AntiHintRegs - This vector records register anti-hints for
-  /// virtual registers. For each virtual register, it keeps a vector of virtual
-  /// registers that should NOT be allocated to the same or overlapping physical
-  /// registers.
-  IndexedMap<SmallVector<Register, 4>, VirtReg2IndexFunctor> AntiHintRegs;
-
   /// PhysRegUseDefLists - This is an array of the head of the use/def list for
   /// physical registers.
   std::unique_ptr<MachineOperand *[]> PhysRegUseDefLists;
@@ -406,17 +400,6 @@ public:
     return make_range(def_instr_begin(Reg), def_instr_end());
   }
 
-  /// def_bundle_iterator/def_bundle_begin/def_bundle_end - Walk all defs of the
-  /// specified register, stepping by bundle.
-  using def_bundle_iterator =
-      defusechain_instr_iterator<false, true, false, /*ByInstr=*/false>;
-  def_bundle_iterator def_bundle_begin(Register RegNo) const {
-    return def_bundle_iterator(getRegUseDefListHead(RegNo));
-  }
-  static def_bundle_iterator def_bundle_end() {
-    return def_bundle_iterator(nullptr);
-  }
-
   /// def_empty - Return true if there are no instructions defining the
   /// specified register (it may be live-in).
   bool def_empty(Register RegNo) const { return def_begin(RegNo) == def_end(); }
@@ -479,17 +462,6 @@ public:
   inline iterator_range<use_instr_iterator>
   use_instructions(Register Reg) const {
     return make_range(use_instr_begin(Reg), use_instr_end());
-  }
-
-  /// use_bundle_iterator/use_bundle_begin/use_bundle_end - Walk all uses of the
-  /// specified register, stepping by bundle.
-  using use_bundle_iterator =
-      defusechain_instr_iterator<true, false, false, /*ByInstr=*/false>;
-  use_bundle_iterator use_bundle_begin(Register RegNo) const {
-    return use_bundle_iterator(getRegUseDefListHead(RegNo));
-  }
-  static use_bundle_iterator use_bundle_end() {
-    return use_bundle_iterator(nullptr);
   }
 
   /// use_empty - Return true if there are no instructions using the specified
@@ -781,44 +753,6 @@ public:
   getRegAllocationHints(Register VReg) const {
     assert(VReg.isVirtual());
     return RegAllocHints.inBounds(VReg) ? &RegAllocHints[VReg] : nullptr;
-  }
-
-  /// Add a register allocation anti-hint for the specified virtual register.
-  /// This tells the allocator to avoid allocating VReg to the same physical
-  /// register as AntiHintVReg (or overlapping ones).
-  void addRegAllocationAntiHint(Register VReg, Register AntiHintVReg) {
-    assert(VReg.isVirtual() && AntiHintVReg.isVirtual() &&
-           "Anti-hints and anti-hint targets are only for virtual registers");
-    AntiHintRegs.grow(VReg);
-    SmallVector<Register, 4> &AntiHints = AntiHintRegs[VReg];
-    // Avoid duplicates.
-    if (!is_contained(AntiHints, AntiHintVReg))
-      AntiHints.push_back(AntiHintVReg);
-  }
-
-  /// Clear all anti-hints for a register.
-  void clearRegAllocationAntiHints(Register VReg) {
-    assert(VReg.isVirtual() && "Anti-hints are only for virtual registers");
-    if (AntiHintRegs.inBounds(VReg))
-      AntiHintRegs[VReg].clear();
-  }
-
-  /// Return the vector of anti-hints for VReg.
-  ArrayRef<Register> getRegAllocationAntiHints(Register VReg) const {
-    assert(VReg.isVirtual() && "Anti-hints are only for virtual registers");
-    if (!AntiHintRegs.inBounds(VReg))
-      return ArrayRef<Register>();
-    return AntiHintRegs[VReg];
-  }
-
-  /// Check if VReg has AntiHintVReg as an anti-hint.
-  bool hasRegAllocationAntiHint(Register VReg, Register AntiHintVReg) const {
-    assert(VReg.isVirtual() && AntiHintVReg.isVirtual() &&
-           "Anti-hints and anti-hint targets are only for virtual registers");
-    if (!AntiHintRegs.inBounds(VReg))
-      return false;
-    const SmallVector<Register, 4> &AntiHints = AntiHintRegs[VReg];
-    return is_contained(AntiHints, AntiHintVReg);
   }
 
   /// markUsesInDebugValueAsUndef - Mark every DBG_VALUE referencing the

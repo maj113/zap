@@ -522,17 +522,6 @@ class DwarfRegAlias<Register reg> {
       Register DwarfAlias = reg;
 }
 
-/// Specifies a Subtarget feature that this instruction is deprecated on.
-class Deprecated<SubtargetFeature dep> {
-  SubtargetFeature DeprecatedFeatureMask = dep;
-}
-
-/// A custom predicate used to determine if an instruction is
-/// deprecated or not.
-class ComplexDeprecationPredicate<string dep> {
-  string ComplexDeprecationPredicate = dep;
-}
-
 class InstructionEncoding {
   // Size of encoded instruction in bytes.
   int Size;

@@ -205,11 +205,6 @@ struct export_directory_table_entry {
   support::ulittle32_t OrdinalTableRVA;
 };
 
-union export_address_table_entry {
-  support::ulittle32_t ExportRVA;
-  support::ulittle32_t ForwarderRVA;
-};
-
 using export_name_pointer_table_entry = support::ulittle32_t;
 using export_ordinal_table_entry = support::ulittle16_t;
 
@@ -374,10 +369,6 @@ public:
            !COFF::isReservedSectionNumber(getSectionNumber());
   }
 
-  bool isFunctionLineInfo() const {
-    return getStorageClass() == COFF::IMAGE_SYM_CLASS_FUNCTION;
-  }
-
   bool isAnyUndefined() const {
     return isUndefined() || isWeakExternal();
   }
@@ -400,10 +391,6 @@ public:
     if (!getNumberOfAuxSymbols())
       return false;
     return isAppdomainGlobal || isOrdinarySection;
-  }
-
-  bool isCLRToken() const {
-    return getStorageClass() == COFF::IMAGE_SYM_CLASS_CLR_TOKEN;
   }
 
 private:
@@ -743,12 +730,6 @@ struct chpe_code_range_entry {
 struct chpe_redirection_entry {
   support::ulittle32_t Source;
   support::ulittle32_t Destination;
-};
-
-struct coff_runtime_function_x64 {
-  support::ulittle32_t BeginAddress;
-  support::ulittle32_t EndAddress;
-  support::ulittle32_t UnwindInformation;
 };
 
 struct coff_base_reloc_block_header {
@@ -1240,9 +1221,6 @@ struct FpoData {
 
   // fHasSEH: true if seh is func
   bool hasSEH() const { return (Attributes >> 9) & 1; }
-
-  // fUseBP: true if EBP has been allocated
-  bool useBP() const { return (Attributes >> 10) & 1; }
 
   // cbFrame: frame pointer
   frame_type getFP() const { return static_cast<frame_type>(Attributes >> 14); }

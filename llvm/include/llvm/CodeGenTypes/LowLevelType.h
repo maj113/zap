@@ -174,20 +174,6 @@ public:
                FpSemantics::S_IEEEquad};
   }
 
-  /// Get a low-level fixed-width vector of some number of elements and element
-  /// width.
-  static constexpr LLT fixed_vector(unsigned NumElements,
-                                    unsigned ScalarSizeInBits) {
-    return vector(ElementCount::getFixed(NumElements),
-                  LLT::scalar(ScalarSizeInBits));
-  }
-
-  /// Get a low-level fixed-width vector of some number of elements and element
-  /// type.
-  static constexpr LLT fixed_vector(unsigned NumElements, LLT ScalarTy) {
-    return vector(ElementCount::getFixed(NumElements), ScalarTy);
-  }
-
   /// Get a low-level scalable vector of some number of elements and element
   /// width.
   static constexpr LLT scalable_vector(unsigned MinNumElements,

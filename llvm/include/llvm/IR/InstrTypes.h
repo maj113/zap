@@ -1191,14 +1191,6 @@ public:
                                    ArrayRef<OperandBundleDef> Bundles,
                                    InsertPosition InsertPt = nullptr);
 
-  /// Create a clone of \p CB with the operand bundle with the tag matching
-  /// \p Bundle's tag replaced with Bundle, and insert it before \p InsertPt.
-  ///
-  /// The returned call instruction is identical \p CI in every way except that
-  /// the specified operand bundle has been replaced.
-  LLVM_ABI static CallBase *Create(CallBase *CB, OperandBundleDef Bundle,
-                                   InsertPosition InsertPt = nullptr);
-
   /// Create a clone of \p CB with operand bundle \p OB added.
   LLVM_ABI static CallBase *addOperandBundle(CallBase *CB, uint32_t ID,
                                              OperandBundleDef OB,
@@ -1515,12 +1507,6 @@ public:
   void addParamAttr(unsigned ArgNo, Attribute Attr) {
     assert(ArgNo < arg_size() && "Out of bounds");
     Attrs = Attrs.addParamAttribute(getContext(), ArgNo, Attr);
-  }
-
-  /// Adds attributes to the indicated argument
-  void addParamAttrs(unsigned ArgNo, const AttrBuilder &B) {
-    assert(ArgNo < arg_size() && "Out of bounds");
-    Attrs = Attrs.addParamAttributes(getContext(), ArgNo, B);
   }
 
   /// removes the attribute from the list of attributes.
@@ -1962,13 +1948,6 @@ public:
   bool isBundleOperand(unsigned Idx) const {
     return hasOperandBundles() && Idx >= getBundleOperandsStartIndex() &&
            Idx < getBundleOperandsEndIndex();
-  }
-
-  /// Return true if the operand at index \p Idx is a bundle operand that has
-  /// tag ID \p ID.
-  bool isOperandBundleOfType(uint32_t ID, unsigned Idx) const {
-    return isBundleOperand(Idx) &&
-           getOperandBundleForOperand(Idx).getTagID() == ID;
   }
 
   /// Returns true if the use is a bundle operand.

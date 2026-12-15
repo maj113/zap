@@ -1001,16 +1001,6 @@ void InstrInfoEmitter::run(raw_ostream &OS) {
   ArrayRef<const Record *> RegClassByHwMode = Target.getAllRegClassByHwMode();
   unsigned NumClassesByHwMode = RegClassByHwMode.size();
 
-  bool HasDeprecationFeatures =
-      llvm::any_of(NumberedInstructions, [](const CodeGenInstruction *Inst) {
-        return !Inst->HasComplexDeprecationPredicate &&
-               !Inst->DeprecatedReason.empty();
-      });
-  bool HasComplexDeprecationInfos =
-      llvm::any_of(NumberedInstructions, [](const CodeGenInstruction *Inst) {
-        return Inst->HasComplexDeprecationPredicate;
-      });
-
   {
     IfDefEmitter IfDef(OS, "GET_INSTRINFO_MC_DESC");
     NamespaceEmitter LlvmNS(OS, "llvm");
@@ -1076,37 +1066,6 @@ void InstrInfoEmitter::run(raw_ostream &OS) {
     }
     OS << "\n};\n\n";
 
-    if (HasDeprecationFeatures) {
-      OS << "extern const uint8_t " << TargetName
-         << "InstrDeprecationFeatures[] = {";
-      Num = 0;
-      for (const CodeGenInstruction *Inst : NumberedInstructions) {
-        if (Num % 8 == 0)
-          OS << "\n    ";
-        if (!Inst->HasComplexDeprecationPredicate &&
-            !Inst->DeprecatedReason.empty())
-          OS << Target.getInstNamespace() << "::" << Inst->DeprecatedReason
-             << ", ";
-        else
-          OS << "uint8_t(-1), ";
-        ++Num;
-      }
-      OS << "\n};\n\n";
-    }
-
-    if (HasComplexDeprecationInfos) {
-      OS << "bool " << TargetName << "InstrComplexDeprecationInfo("
-         << "MCInst &Inst, const MCSubtargetInfo &STI, std::string &Info) {\n"
-         << "  switch (Inst.getOpcode()) {\n";
-      for (const CodeGenInstruction *Inst : NumberedInstructions) {
-        if (!Inst->HasComplexDeprecationPredicate)
-          continue;
-        OS << "  case " << getQualifiedName(Inst->TheDef) << ": return get"
-           << Inst->DeprecatedReason << "DeprecationInfo(Inst, STI, Info);\n";
-      }
-      OS << "  }\n  return false;\n}\n\n";
-    }
-
     // MCInstrInfo initialization routine.
 
     if (NumClassesByHwMode != 0) {
@@ -1147,14 +1106,6 @@ void InstrInfoEmitter::run(raw_ostream &OS) {
        << "MCInstrInfo(MCInstrInfo *II) {\n";
     OS << "  II->InitMCInstrInfo(" << TargetName << "Descs.Insts, "
        << TargetName << "InstrNameIndices, " << TargetName << "InstrNameData, ";
-    if (HasDeprecationFeatures)
-      OS << TargetName << "InstrDeprecationFeatures, ";
-    else
-      OS << "nullptr, ";
-    if (HasComplexDeprecationInfos)
-      OS << TargetName << "InstrComplexDeprecationInfo, ";
-    else
-      OS << "nullptr, ";
     OS << NumberedInstructions.size() << ", ";
 
     if (NumClassesByHwMode != 0) {
@@ -1223,12 +1174,6 @@ void InstrInfoEmitter::run(raw_ostream &OS) {
     OS << "extern const unsigned " << TargetName << "InstrNameIndices[];\n";
     OS << "extern const char " << TargetName << "InstrNameData[];\n";
 
-    if (HasDeprecationFeatures)
-      OS << "extern const uint8_t " << TargetName
-         << "InstrDeprecationFeatures[];\n";
-    if (HasComplexDeprecationInfos)
-      OS << "bool " << TargetName << "InstrComplexDeprecationInfo("
-         << "MCInst &Inst, const MCSubtargetInfo &STI, std::string &Info);\n";
     Twine ClassName = TargetName + "GenInstrInfo";
     OS << ClassName << "::" << ClassName
        << "(const TargetSubtargetInfo &STI, const TargetRegisterInfo &TRI, "
@@ -1245,14 +1190,6 @@ void InstrInfoEmitter::run(raw_ostream &OS) {
     OS << ") {\n"
        << "  InitMCInstrInfo(" << TargetName << "Descs.Insts, " << TargetName
        << "InstrNameIndices, " << TargetName << "InstrNameData, ";
-    if (HasDeprecationFeatures)
-      OS << TargetName << "InstrDeprecationFeatures, ";
-    else
-      OS << "nullptr, ";
-    if (HasComplexDeprecationInfos)
-      OS << TargetName << "InstrComplexDeprecationInfo, ";
-    else
-      OS << "nullptr, ";
     OS << NumberedInstructions.size();
 
     if (NumClassesByHwMode != 0) {

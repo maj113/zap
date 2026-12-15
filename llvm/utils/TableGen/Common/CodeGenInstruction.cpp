@@ -477,20 +477,6 @@ CodeGenInstruction::CodeGenInstruction(const Record *R)
 
   // Parse Constraints.
   ParseConstraints(R->getValueAsString("Constraints"), Operands, R);
-
-  // First check for a ComplexDeprecationPredicate.
-  if (R->getValue("ComplexDeprecationPredicate")) {
-    HasComplexDeprecationPredicate = true;
-    DeprecatedReason = R->getValueAsString("ComplexDeprecationPredicate").str();
-  } else if (const RecordVal *Dep = R->getValue("DeprecatedFeatureMask")) {
-    // Check if we have a Subtarget feature mask.
-    HasComplexDeprecationPredicate = false;
-    DeprecatedReason = Dep->getValue()->getAsString();
-  } else {
-    // This instruction isn't deprecated.
-    HasComplexDeprecationPredicate = false;
-    DeprecatedReason = "";
-  }
 }
 
 /// HasOneImplicitDefWithKnownVT - If the instruction has at least one

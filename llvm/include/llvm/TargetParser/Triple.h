@@ -275,28 +275,14 @@ public:
     return getOSVersion() < VersionTuple(Major, Minor, Micro);
   }
 
-  bool isOSVersionGE(unsigned Major, unsigned Minor = 0,
-                     unsigned Micro = 0) const {
-    return !isOSVersionLT(Major, Minor, Micro);
-  }
-
   bool isOSVersionLT(const Triple &Other) const {
     return getOSVersion() < Other.getOSVersion();
-  }
-
-  bool isOSVersionGE(const Triple &Other) const {
-    return getOSVersion() >= Other.getOSVersion();
   }
 
   /// Comparison function for checking OS X version compatibility, which handles
   /// supporting skewed version numbering schemes used by the "darwin" triples.
   LLVM_ABI bool isMacOSXVersionLT(unsigned Major, unsigned Minor = 0,
                                   unsigned Micro = 0) const;
-
-  bool isMacOSXVersionGE(unsigned Major, unsigned Minor = 0,
-                         unsigned Micro = 0) const {
-    return !isMacOSXVersionLT(Major, Minor, Micro);
-  }
 
   /// Is this a Mac OS X triple. For legacy reasons, we support both "darwin"
   /// and "osx" as OS X triples.
@@ -425,21 +411,11 @@ public:
            getSubArch() == Triple::AArch64SubArch_arm64e_x1;
   }
 
-  /// Tests whether MSVC linker targets.
-  /// Used to default to -mincremental-linker-compatible if we are
-  /// targeting the MSVC linker.
-  bool isDefaultIncrementalLinkerCompatibleByDefault() const {
-    return isWindowsMSVCEnvironment();
-  }
-
   /// Returns the default floating-point ABI for this target triple, i.e. the
   /// ABI the code generator will resolve FloatABI::Default to. \p ABIName, if
   /// given, is the effective target ABI (e.g. "aapcs16" can force hard float on
   /// ARM even when the ordinary default is soft).
   LLVM_ABI FloatABI::ABIType getDefaultFloatABI(StringRef ABIName = "") const;
-
-  /// Tests if the target's default floating-point ABI is hard float.
-  bool isHardFloatABI() const { return getDefaultFloatABI() == FloatABI::Hard; }
 
   /// Returns the default threading model for this target triple, i.e. the model
   /// used when the "thread-model" module flag is absent.

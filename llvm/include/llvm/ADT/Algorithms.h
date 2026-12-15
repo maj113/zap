@@ -54,17 +54,11 @@ struct NotEqualTo {
     return L != R;
   }
 };
-/// std::plus<> and std::multiplies<>.
+/// std::plus<>.
 struct Plus {
   template <typename A, typename B>
   constexpr decltype(auto) operator()(A &&L, B &&R) const {
     return static_cast<A &&>(L) + static_cast<B &&>(R);
-  }
-};
-struct Multiplies {
-  template <typename A, typename B>
-  constexpr decltype(auto) operator()(A &&L, B &&R) const {
-    return static_cast<A &&>(L) * static_cast<B &&>(R);
   }
 };
 

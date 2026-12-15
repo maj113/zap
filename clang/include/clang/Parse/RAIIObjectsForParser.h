@@ -151,12 +151,6 @@ namespace clang {
       pop(D);
     }
 
-    /// Unregister this object from Sema, but remember all the
-    /// diagnostics that were emitted into it.
-    void abortAndRemember() {
-      pop(nullptr);
-    }
-
   private:
     void push() {
       State = Actions.PushParsingDeclaration(DiagnosticPool);

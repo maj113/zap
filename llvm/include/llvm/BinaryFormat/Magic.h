@@ -49,8 +49,6 @@ struct file_magic {
     tapi_file,                 ///< Text-based Dynamic Library Stub file
   };
 
-  bool is_object() const { return V != unknown; }
-
   file_magic() = default;
   file_magic(Impl V) : V(V) {}
   operator Impl() const { return V; }

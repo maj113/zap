@@ -108,9 +108,6 @@ public:
   using MCAsmInfoCtorFnTy = MCAsmInfo *(*)(const MCRegisterInfo &MRI,
                                            const Triple &TT,
                                            const MCTargetOptions &Options);
-  using MCObjectFileInfoCtorFnTy = MCObjectFileInfo *(*)(MCContext &Ctx,
-                                                         bool PIC,
-                                                         bool LargeCodeModel);
   using MCInstrInfoCtorFnTy = MCInstrInfo *(*)();
   using MCRegInfoCtorFnTy = MCRegisterInfo *(*)(const Triple &TT);
   using MCSubtargetInfoCtorFnTy = MCSubtargetInfo *(*)(const Triple &TT,
@@ -184,9 +181,6 @@ private:
   /// MCAsmInfoCtorFn - Constructor function for this target's MCAsmInfo, if
   /// registered.
   MCAsmInfoCtorFnTy MCAsmInfoCtorFn;
-
-  /// Constructor function for this target's MCObjectFileInfo, if registered.
-  MCObjectFileInfoCtorFnTy MCObjectFileInfoCtorFn;
 
   /// MCInstrInfoCtorFn - Constructor function for this target's MCInstrInfo,
   /// if registered.
@@ -298,12 +292,9 @@ public:
   ///
   MCObjectFileInfo *createMCObjectFileInfo(MCContext &Ctx, bool PIC,
                                            bool LargeCodeModel = false) const {
-    if (!MCObjectFileInfoCtorFn) {
-      MCObjectFileInfo *MOFI = new MCObjectFileInfo();
-      MOFI->initMCObjectFileInfo(Ctx, PIC, LargeCodeModel);
-      return MOFI;
-    }
-    return MCObjectFileInfoCtorFn(Ctx, PIC, LargeCodeModel);
+    MCObjectFileInfo *MOFI = new MCObjectFileInfo();
+    MOFI->initMCObjectFileInfo(Ctx, PIC, LargeCodeModel);
+    return MOFI;
   }
 
   /// createMCInstrInfo - Create a MCInstrInfo implementation.
@@ -564,19 +555,6 @@ struct TargetRegistry {
     T.MCAsmInfoCtorFn = Fn;
   }
 
-  /// Register a MCObjectFileInfo implementation for the given target.
-  ///
-  /// Clients are responsible for ensuring that registration doesn't occur
-  /// while another thread is attempting to access the registry. Typically
-  /// this is done by initializing all targets at program startup.
-  ///
-  /// @param T - The target being registered.
-  /// @param Fn - A function to construct a MCObjectFileInfo for the target.
-  static void RegisterMCObjectFileInfo(Target &T,
-                                       Target::MCObjectFileInfoCtorFnTy Fn) {
-    T.MCObjectFileInfoCtorFn = Fn;
-  }
-
   /// RegisterMCInstrInfo - Register a MCInstrInfo implementation for the
   /// given target.
   ///
@@ -785,26 +763,6 @@ private:
 struct RegisterMCAsmInfoFn {
   RegisterMCAsmInfoFn(Target &T, Target::MCAsmInfoCtorFnTy Fn) {
     TargetRegistry::RegisterMCAsmInfo(T, Fn);
-  }
-};
-
-/// Helper template for registering a target object file info implementation.
-/// This invokes the static "Create" method on the class to actually do the
-/// construction.  Usage:
-///
-/// extern "C" void LLVMInitializeFooTarget() {
-///   extern Target TheFooTarget;
-///   RegisterMCObjectFileInfo<FooMCObjectFileInfo> X(TheFooTarget);
-/// }
-template <class MCObjectFileInfoImpl> struct RegisterMCObjectFileInfo {
-  RegisterMCObjectFileInfo(Target &T) {
-    TargetRegistry::RegisterMCObjectFileInfo(T, &Allocator);
-  }
-
-private:
-  static MCObjectFileInfo *Allocator(MCContext &Ctx, bool PIC,
-                                     bool LargeCodeModel = false) {
-    return new MCObjectFileInfoImpl(Ctx, PIC, LargeCodeModel);
   }
 };
 

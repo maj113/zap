@@ -84,12 +84,6 @@ public:
   template <unsigned ShiftWidth>
   bool SelectShiftMask(SDValue N, SDValue &ShAmt);
 
-  bool SelectAddrModeIndexed7S8(SDValue N, SDValue &Base, SDValue &OffImm) {
-    return SelectAddrModeIndexed7S(N, 1, Base, OffImm);
-  }
-  bool SelectAddrModeIndexed7S16(SDValue N, SDValue &Base, SDValue &OffImm) {
-    return SelectAddrModeIndexed7S(N, 2, Base, OffImm);
-  }
   bool SelectAddrModeIndexed7S32(SDValue N, SDValue &Base, SDValue &OffImm) {
     return SelectAddrModeIndexed7S(N, 4, Base, OffImm);
   }

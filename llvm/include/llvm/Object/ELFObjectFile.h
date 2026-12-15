@@ -49,7 +49,6 @@ class elf_symbol_iterator;
 
 class LLVM_ABI ELFObjectFileBase : public ObjectFile {
   friend class ELFRelocationRef;
-  friend class ELFSectionRef;
   friend class ELFSymbolRef;
 
 protected:
@@ -59,10 +58,6 @@ protected:
   virtual uint8_t getSymbolBinding(DataRefImpl Symb) const = 0;
   virtual uint8_t getSymbolOther(DataRefImpl Symb) const = 0;
   virtual uint8_t getSymbolELFType(DataRefImpl Symb) const = 0;
-
-  virtual uint32_t getSectionType(DataRefImpl Sec) const = 0;
-  virtual uint64_t getSectionFlags(DataRefImpl Sec) const = 0;
-  virtual uint64_t getSectionOffset(DataRefImpl Sec) const = 0;
 
   virtual Expected<int64_t> getRelocationAddend(DataRefImpl Rel) const = 0;
 
@@ -80,44 +75,6 @@ public:
   virtual uint16_t getEMachine() const = 0;
 
   StringRef getCrelDecodeProblem(SectionRef Sec) const;
-};
-
-class ELFSectionRef : public SectionRef {
-public:
-  ELFSectionRef(const SectionRef &B) : SectionRef(B) {
-    assert(isa<ELFObjectFileBase>(SectionRef::getObject()));
-  }
-
-  const ELFObjectFileBase *getObject() const {
-    return cast<ELFObjectFileBase>(SectionRef::getObject());
-  }
-
-  uint32_t getType() const {
-    return getObject()->getSectionType(getRawDataRefImpl());
-  }
-
-  uint64_t getFlags() const {
-    return getObject()->getSectionFlags(getRawDataRefImpl());
-  }
-
-  uint64_t getOffset() const {
-    return getObject()->getSectionOffset(getRawDataRefImpl());
-  }
-};
-
-class elf_section_iterator : public section_iterator {
-public:
-  elf_section_iterator(const section_iterator &B) : section_iterator(B) {
-    assert(isa<ELFObjectFileBase>(B->getObject()));
-  }
-
-  const ELFSectionRef *operator->() const {
-    return static_cast<const ELFSectionRef *>(section_iterator::operator->());
-  }
-
-  const ELFSectionRef &operator*() const {
-    return static_cast<const ELFSectionRef &>(section_iterator::operator*());
-  }
 };
 
 class ELFSymbolRef : public SymbolRef {
@@ -189,23 +146,6 @@ public:
   }
 };
 
-class elf_relocation_iterator : public relocation_iterator {
-public:
-  elf_relocation_iterator(const relocation_iterator &B)
-      : relocation_iterator(RelocationRef(
-            B->getRawDataRefImpl(), cast<ELFObjectFileBase>(B->getObject()))) {}
-
-  const ELFRelocationRef *operator->() const {
-    return static_cast<const ELFRelocationRef *>(
-        relocation_iterator::operator->());
-  }
-
-  const ELFRelocationRef &operator*() const {
-    return static_cast<const ELFRelocationRef &>(
-        relocation_iterator::operator*());
-  }
-};
-
 inline ELFObjectFileBase::elf_symbol_iterator_range
 ELFObjectFileBase::symbols() const {
   return elf_symbol_iterator_range(symbol_begin(), symbol_end());
@@ -218,22 +158,10 @@ template <class ELFT> class ELFObjectFile : public ELFObjectFileBase {
 public:
   LLVM_ELF_IMPORT_TYPES_ELFT(ELFT)
 
-  SectionRef toSectionRef(const Elf_Shdr *Sec) const {
-    return SectionRef(toDRI(Sec), this);
-  }
-
-  ELFSymbolRef toSymbolRef(const Elf_Shdr *SymTable, unsigned SymbolNum) const {
-    return ELFSymbolRef({toDRI(SymTable, SymbolNum), this});
-  }
-
-  bool IsContentValid() const { return ContentValid; }
-
 private:
   ELFObjectFile(MemoryBufferRef Object, ELFFile<ELFT> EF,
                 const Elf_Shdr *DotDynSymSec, const Elf_Shdr *DotSymtabSec,
                 const Elf_Shdr *DotSymtabShndxSec);
-
-  bool ContentValid = false;
 
 protected:
   ELFFile<ELFT> EF;
@@ -288,9 +216,6 @@ protected:
   void getRelocationTypeName(DataRefImpl Rel,
                              SmallVectorImpl<char> &Result) const override;
 
-  uint32_t getSectionType(DataRefImpl Sec) const override;
-  uint64_t getSectionFlags(DataRefImpl Sec) const override;
-  uint64_t getSectionOffset(DataRefImpl Sec) const override;
   StringRef getRelocationTypeName(uint32_t Type) const;
 
   DataRefImpl toDRI(const Elf_Shdr *SymTable, unsigned SymbolNum) const {
@@ -318,19 +243,9 @@ protected:
     return DRI;
   }
 
-  const Elf_Shdr *toELFShdrIter(DataRefImpl Sec) const {
-    return reinterpret_cast<const Elf_Shdr *>(Sec.p);
-  }
-
   DataRefImpl toDRI(const Elf_Shdr *Sec) const {
     DataRefImpl DRI;
     DRI.p = reinterpret_cast<uintptr_t>(Sec);
-    return DRI;
-  }
-
-  DataRefImpl toDRI(const Elf_Dyn *Dyn) const {
-    DataRefImpl DRI;
-    DRI.p = reinterpret_cast<uintptr_t>(Dyn);
     return DRI;
   }
 
@@ -346,11 +261,6 @@ protected:
          Binding == ELF::STB_GNU_UNIQUE) &&
         (Visibility == ELF::STV_DEFAULT || Visibility == ELF::STV_PROTECTED));
   }
-
-  // This flag is used for classof, to distinguish ELFObjectFile from
-  // its subclass. If more subclasses will be created, this flag will
-  // have to become an enum.
-  bool isDyldELFObject = false;
 
 public:
   ELFObjectFile(ELFObjectFile<ELFT> &&Other);
@@ -383,9 +293,6 @@ public:
 
   bool is64Bit() const override { return getBytesInAddress() == 8; }
 
-  elf_symbol_iterator dynamic_symbol_begin() const;
-  elf_symbol_iterator dynamic_symbol_end() const;
-
   section_iterator section_begin() const override;
   section_iterator section_end() const override;
 
@@ -396,7 +303,6 @@ public:
   Triple::ArchType getArch() const override;
   Triple::OSType getOS() const override;
 
-  bool isDyldType() const { return isDyldELFObject; }
   static bool classof(const Binary *v) {
     return v->getType() ==
            getELFType(ELFT::Endianness == llvm::endianness::little,
@@ -441,7 +347,6 @@ template <class ELFT> Error ELFObjectFile<ELFT>::initContent() {
     }
   }
 
-  ContentValid = true;
   return Error::success();
 }
 
@@ -473,21 +378,6 @@ Expected<StringRef> ELFObjectFile<ELFT>::getSymbolName(DataRefImpl Sym) const {
     return SecOrErr.takeError();
   }
   return Name;
-}
-
-template <class ELFT>
-uint64_t ELFObjectFile<ELFT>::getSectionFlags(DataRefImpl Sec) const {
-  return getSection(Sec)->sh_flags;
-}
-
-template <class ELFT>
-uint32_t ELFObjectFile<ELFT>::getSectionType(DataRefImpl Sec) const {
-  return getSection(Sec)->sh_type;
-}
-
-template <class ELFT>
-uint64_t ELFObjectFile<ELFT>::getSectionOffset(DataRefImpl Sec) const {
-  return getSection(Sec)->sh_offset;
 }
 
 template <class ELFT>
@@ -1030,25 +920,6 @@ basic_symbol_iterator ELFObjectFile<ELFT>::symbol_end() const {
   const Elf_Shdr *SymTab = DotSymtabSec;
   if (!SymTab)
     return symbol_begin();
-  DataRefImpl Sym = toDRI(SymTab, SymTab->sh_size / sizeof(Elf_Sym));
-  return basic_symbol_iterator(SymbolRef(Sym, this));
-}
-
-template <class ELFT>
-elf_symbol_iterator ELFObjectFile<ELFT>::dynamic_symbol_begin() const {
-  if (!DotDynSymSec || DotDynSymSec->sh_size < sizeof(Elf_Sym))
-    // Ignore errors here where the dynsym is empty or sh_size less than the
-    // size of one symbol. These should be handled elsewhere.
-    return symbol_iterator(SymbolRef(toDRI(DotDynSymSec, 0), this));
-  // Skip 0-index NULL symbol.
-  return symbol_iterator(SymbolRef(toDRI(DotDynSymSec, 1), this));
-}
-
-template <class ELFT>
-elf_symbol_iterator ELFObjectFile<ELFT>::dynamic_symbol_end() const {
-  const Elf_Shdr *SymTab = DotDynSymSec;
-  if (!SymTab)
-    return dynamic_symbol_begin();
   DataRefImpl Sym = toDRI(SymTab, SymTab->sh_size / sizeof(Elf_Sym));
   return basic_symbol_iterator(SymbolRef(Sym, this));
 }

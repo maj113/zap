@@ -104,12 +104,6 @@ public:
     SmallVector<AttributeItem, 64> Content;
   };
 
-  // Attributes that are added and managed entirely by target.
-  SmallVector<AttributeItem, 64> Contents;
-  void emitAttributesSection(StringRef Vendor, const Twine &Section,
-                             unsigned Type, MCSection *&AttributeSection) {
-    createAttributesSection(Vendor, Section, Type, AttributeSection, Contents);
-  }
   void
   emitAttributesSection(MCSection *&AttributeSection, const Twine &Section,
                         unsigned Type,
@@ -120,9 +114,6 @@ public:
 
 private:
   size_t calculateContentSize(SmallVector<AttributeItem, 64> &AttrsVec) const;
-  void createAttributesSection(StringRef Vendor, const Twine &Section,
-                               unsigned Type, MCSection *&AttributeSection,
-                               SmallVector<AttributeItem, 64> &AttrsVec);
   void createAttributesWithSubsection(
       MCSection *&AttributeSection, const Twine &Section, unsigned Type,
       SmallVector<AttributeSubSection, 64> &SubSectionVec);

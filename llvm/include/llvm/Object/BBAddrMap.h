@@ -204,55 +204,6 @@ struct BBAddrMap {
   }
 };
 
-/// A feature extension of BBAddrMap that holds information relevant to PGO.
-struct PGOAnalysisMap {
-  /// Extra basic block data with fields for block frequency and branch
-  /// probability.
-  struct PGOBBEntry {
-    /// Single successor of a given basic block that contains the tag and branch
-    /// probability associated with it.
-    struct SuccessorEntry {
-      /// Unique ID of this successor basic block.
-      uint32_t ID = 0;
-      /// Branch Probability of the edge to this successor taken from MBPI.
-      BranchProbability Prob;
-      /// Raw edge count from the post link profile (e.g., from bolt or
-      /// propeller).
-      uint64_t PostLinkFreq = 0;
-
-      bool operator==(const SuccessorEntry &Other) const {
-        return ID == Other.ID && Prob == Other.Prob &&
-               PostLinkFreq == Other.PostLinkFreq;
-      }
-    };
-
-    /// Block frequency taken from MBFI
-    BlockFrequency BlockFreq;
-    /// Raw block count taken from the post link profile (e.g., from bolt or
-    /// propeller).
-    uint64_t PostLinkBlockFreq = 0;
-    /// List of successors of the current block
-    llvm::SmallVector<SuccessorEntry, 2> Successors;
-
-    bool operator==(const PGOBBEntry &Other) const {
-      return BlockFreq == Other.BlockFreq &&
-             PostLinkBlockFreq == Other.PostLinkBlockFreq &&
-             Successors == Other.Successors;
-    }
-  };
-
-  uint64_t FuncEntryCount;           // Prof count from IR function
-  std::vector<PGOBBEntry> BBEntries; // Extended basic block entries
-
-  // Flags to indicate if each PGO related info was enabled in this function
-  BBAddrMap::Features FeatEnable;
-
-  bool operator==(const PGOAnalysisMap &Other) const {
-    return FuncEntryCount == Other.FuncEntryCount &&
-           BBEntries == Other.BBEntries && FeatEnable == Other.FeatEnable;
-  }
-};
-
 } // end namespace object.
 } // end namespace llvm.
 
