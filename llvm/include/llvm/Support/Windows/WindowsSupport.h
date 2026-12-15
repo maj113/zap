@@ -192,6 +192,13 @@ inline TimePoint<> toTimePoint(FILETIME Time) {
 }
 
 namespace windows {
+/// The command line in the process parameters of the PEB (the string
+/// GetCommandLineW returns), counted, not always null-terminated.
+inline const UNICODE_STRING &commandLine() {
+  return NtCurrentTeb()
+      ->ProcessEnvironmentBlock->ProcessParameters->CommandLine;
+}
+
 // Returns command line arguments. Unlike arguments given to main(),
 // this function guarantees that the returned arguments are encoded in
 // UTF-8 regardless of the current code page setting.
