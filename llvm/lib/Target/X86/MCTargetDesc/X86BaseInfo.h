@@ -653,7 +653,6 @@ enum : uint64_t {
   AdSizeShift = OpSizeShift + 2,
   AdSizeMask = 0x3 << AdSizeShift,
   AdSizeX = 0 << AdSizeShift,
-  AdSize16 = 1 << AdSizeShift,
   AdSize32 = 2 << AdSizeShift,
   AdSize64 = 3 << AdSizeShift,
   //===------------------------------------------------------------------===//

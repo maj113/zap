@@ -188,7 +188,6 @@ class AddressSize<bits<2> val> {
   bits<2> Value = val;
 }
 def AdSizeX  : AddressSize<0>; // Address size determined using addr operand.
-def AdSize16 : AddressSize<1>; // Encodes a 16-bit address.
 def AdSize32 : AddressSize<2>; // Encodes a 32-bit address.
 def AdSize64 : AddressSize<3>; // Encodes a 64-bit address.
 
