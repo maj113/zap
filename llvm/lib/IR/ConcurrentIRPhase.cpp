@@ -236,20 +236,47 @@ class ConcurrentIRPhase {
 public:
   Module &M;
   Schedule Sched;
+  ArrayRef<Function *> Order;
   /// Each function's index in the serial order.
   DenseMap<const Function *, unsigned> Index;
+  /// The two records below are split by pointer into one shard per thread:
+  /// the threads read their parts of the functions and fill the shards in
+  /// parallel when the phase begins.
+  unsigned NumShards;
+  unsigned shardOf(const void *P) const {
+    uint64_t H = uint64_t(uintptr_t(P)) * 0x9E3779B97F4A7C15ull;
+    return unsigned(((H >> 32) * NumShards) >> 32);
+  }
   /// For each shared value, the functions (indices in the order, ascending)
   /// whose instructions used it when the phase began, and how many uses each
   /// had.
   struct FnUses {
     unsigned Fn, Uses;
   };
-  DenseMap<const Value *, SmallVector<FnUses, 2>> InstUserFns;
+  SmallVector<DenseMap<const Value *, SmallVector<FnUses, 2>>, 0> InstUserFns;
+  const SmallVector<FnUses, 2> *instUserFns(const Value &V) const {
+    const auto &Shard = InstUserFns[shardOf(&V)];
+    auto It = Shard.find(&V);
+    return It == Shard.end() ? nullptr : &It->second;
+  }
   /// The function (index in the order) of each instruction in a shared
   /// value's use list: an instruction's block is its own thread's to change,
   /// so other threads must not read it. Noted when the phase begins and when
   /// the phase adds a use; under UseLock from then on.
-  DenseMap<const User *, unsigned> InstFns;
+  SmallVector<DenseMap<const User *, unsigned>, 0> InstFns;
+  DenseMap<const User *, unsigned> &instFns(const User *U) {
+    return InstFns[shardOf(U)];
+  }
+  /// What each thread read from its part of the functions when the phase
+  /// began: the calls between two functions (the lower and the higher index),
+  /// and by shard, the instructions with shared operands and each function's
+  /// uses of each shared value.
+  struct ScanPart {
+    SmallVector<std::pair<unsigned, unsigned>, 0> Calls;
+    SmallVector<SmallVector<std::pair<const User *, unsigned>, 0>, 0> Insts;
+    SmallVector<SmallVector<std::pair<const Value *, FnUses>, 0>, 0> Uses;
+  };
+  SmallVector<ScanPart, 0> Parts;
   /// Guards the use lists of shared values and the records below.
   std::mutex UseLock;
   /// Guards the module's symbol table and global lists.
@@ -325,37 +352,80 @@ public:
   };
   DenseMap<const Value *, SmallVector<Reliance, 1>> Relied;
 
+  /// A phase on \p Threads threads; each runs scan(), then fill(), then
+  /// thread 0 runs orderCalls(), before any function's passes run.
   ConcurrentIRPhase(Module &M, ArrayRef<Function *> Order, unsigned Threads)
-      : M(M), Sched(Order.size(), Threads),
+      : M(M), Sched(Order.size(), Threads), Order(Order), NumShards(Threads),
+        InstUserFns(Threads), InstFns(Threads), Parts(Threads),
         StartLastUnique(M.getValueSymbolTable().LastUnique) {
     unsigned N = Order.size();
     Index.reserve(N);
     for (unsigned I = 0; I != N; ++I)
       Index[Order[I]] = I;
-    // Read now, while no thread changes the functions: once the phase runs,
-    // an instruction's block and function are its own thread's to change.
-    // Passes read the bodies and attributes of direct callees: a call orders
-    // its two functions.
-    SmallVector<std::pair<unsigned, unsigned>, 0> Calls;
-    for (unsigned I = 0; I != N; ++I)
+    for (ScanPart &P : Parts) {
+      P.Insts.resize(Threads);
+      P.Uses.resize(Threads);
+    }
+  }
+
+  /// Reads part \p Part of the functions, in order, now that no thread
+  /// changes them: once the phase runs, an instruction's block and function
+  /// are its own thread's to change. Passes read the bodies and attributes of
+  /// direct callees: a call orders its two functions.
+  void scan(unsigned Part) {
+    ScanPart &P = Parts[Part];
+    unsigned N = Order.size();
+    SmallDenseMap<const Value *, unsigned, 16> FnValues;
+    for (unsigned I = uint64_t(N) * Part / NumShards,
+                  E = uint64_t(N) * (Part + 1) / NumShards;
+         I != E; ++I) {
       for (const BasicBlock &BB : *Order[I])
         for (const Instruction &Inst : BB) {
           if (const auto *CB = dyn_cast<CallBase>(&Inst)) {
             auto It = Index.find(dyn_cast<Function>(
                 CB->getCalledOperand()->stripPointerCasts()));
             if (It != Index.end() && It->second != I)
-              Calls.push_back({std::min(I, It->second),
-                               std::max(I, It->second)});
+              P.Calls.push_back(
+                  {std::min(I, It->second), std::max(I, It->second)});
           }
+          bool Noted = false;
           for (const Use &Op : Inst.operands())
             if (isShared(*Op.get())) {
-              SmallVector<FnUses, 2> &Fns = InstUserFns[Op.get()];
-              if (Fns.empty() || Fns.back().Fn != I)
-                Fns.push_back({I, 0});
-              ++Fns.back().Uses;
-              InstFns[&Inst] = I;
+              ++FnValues[Op.get()];
+              if (!Noted)
+                P.Insts[shardOf(&Inst)].push_back({&Inst, I});
+              Noted = true;
             }
         }
+      for (auto [V, Uses] : FnValues)
+        P.Uses[shardOf(V)].push_back({V, {I, Uses}});
+      FnValues.clear();
+    }
+  }
+
+  /// Fills shard \p Shard of the records from every part.
+  void fill(unsigned Shard) {
+    size_t NumInsts = 0;
+    for (const ScanPart &P : Parts)
+      NumInsts += P.Insts[Shard].size();
+    DenseMap<const User *, unsigned> &Fns = InstFns[Shard];
+    Fns.reserve(NumInsts);
+    DenseMap<const Value *, SmallVector<FnUses, 2>> &Users =
+        InstUserFns[Shard];
+    // Part by part: each value's functions stay ascending.
+    for (const ScanPart &P : Parts) {
+      for (auto [Inst, Fn] : P.Insts[Shard])
+        Fns[Inst] = Fn;
+      for (auto [V, FU] : P.Uses[Shard])
+        Users[V].push_back(FU);
+    }
+  }
+
+  /// Orders the functions after the calls that scan() found.
+  void orderCalls() {
+    SmallVector<std::pair<unsigned, unsigned>, 0> Calls;
+    for (const ScanPart &P : Parts)
+      Calls.append(P.Calls.begin(), P.Calls.end());
     Sched.setCalls(Calls);
   }
 
@@ -561,7 +631,7 @@ void ConcurrentIRAccess::addUse(Value &V, Use &U) {
   // The thread that adds an instruction's use runs its function's passes; an
   // instruction at the address of a deleted one gets its own function here.
   if (isa<Instruction>(U.getUser()))
-    I.InstFns[U.getUser()] = CurFn;
+    I.instFns(U.getUser())[U.getUser()] = CurFn;
   U.addToList(&V.UseList);
 }
 
@@ -596,9 +666,9 @@ void ConcurrentIRAccess::swapUses(Use &A, Use &B) {
   A.swapLinks(B);
   // Each user moves into the other's list.
   if (SharedA && isa<Instruction>(B.getUser()))
-    I.InstFns[B.getUser()] = CurFn;
+    I.instFns(B.getUser())[B.getUser()] = CurFn;
   if (SharedB && isa<Instruction>(A.getUser()))
-    I.InstFns[A.getUser()] = CurFn;
+    I.instFns(A.getUser())[A.getUser()] = CurFn;
   auto KA = I.UseKeys.find(&A), KB = I.UseKeys.find(&B);
   std::optional<uint64_t> KeyA, KeyB;
   if (KA != I.UseKeys.end())
@@ -662,8 +732,8 @@ void ConcurrentIRPhase::lowerBound(const Value &V, unsigned &Uses,
   Uses = 0;
   Users = 0;
   int Own = 0;
-  if (auto It = InstUserFns.find(&V); It != InstUserFns.end())
-    for (FnUses FU : It->second) {
+  if (const SmallVector<FnUses, 2> *Fns = instUserFns(V))
+    for (FnUses FU : *Fns) {
       if (FU.Fn > Asker) {
         Uses += FU.Uses;
         ++Users;
@@ -715,8 +785,8 @@ ConcurrentIRPhase::holders(const Value &V) {
   while (!Work.empty()) {
     const Value *X = Work.pop_back_val();
     const ValueState &S = state(*X);
-    if (auto Fns = InstUserFns.find(X); Fns != InstUserFns.end())
-      for (FnUses FU : Fns->second)
+    if (const SmallVector<FnUses, 2> *Fns = instUserFns(*X))
+      for (FnUses FU : *Fns)
         H->Fns.push_back(FU.Fn);
     for (const User *Usr : S.ConstUsers)
       if (Seen.insert(Usr).second) {
@@ -897,8 +967,9 @@ void llvm::forEachUseIn(const Value &V, const Function &F,
   std::lock_guard<std::mutex> Lock(I.UseLock);
   for (const Use *U = ConcurrentIRAccess::firstUse(V); U;
        U = ConcurrentIRAccess::nextUse(*U)) {
-    auto It = I.InstFns.find(U->getUser());
-    if (It == I.InstFns.end() || It->second != FnIdx)
+    DenseMap<const User *, unsigned> &Fns = I.instFns(U->getUser());
+    auto It = Fns.find(U->getUser());
+    if (It == Fns.end() || It->second != FnIdx)
       continue;
     auto *Inst = cast<Instruction>(U->getUser());
     if (Inst->getParent() && Inst->getParent()->getParent() == &F && !Fn(*U))
@@ -1102,6 +1173,29 @@ static void keepDiagnostic(void *Diags, const DiagnosticInfo &DI) {
       DI.getSeverity(), std::move(Text));
 }
 
+namespace {
+/// Holds each of a fixed number of threads until all of them arrive.
+struct Barrier {
+  std::mutex Lock;
+  std::condition_variable Arrived;
+  unsigned Threads, Waiting = 0, Round = 0;
+
+  explicit Barrier(unsigned Threads) : Threads(Threads) {}
+
+  void wait() {
+    std::unique_lock<std::mutex> L(Lock);
+    if (++Waiting == Threads) {
+      Waiting = 0;
+      ++Round;
+      Arrived.notify_all();
+      return;
+    }
+    unsigned R = Round;
+    Arrived.wait(L, [&] { return Round != R; });
+  }
+};
+} // end anonymous namespace
+
 void llvm::runConcurrentIRPhase(
     Module &M, ArrayRef<Function *> Order, unsigned Threads,
     function_ref<void(unsigned Worker, unsigned Index)> Run) {
@@ -1109,7 +1203,17 @@ void llvm::runConcurrentIRPhase(
   PhaseDiagnostics Diags(Order.size());
   LLVMContext &Ctx = M.getContext();
   Ctx.setConcurrent(true, keepDiagnostic, &Diags);
+  Barrier Ready(Threads);
   auto Work = [&](unsigned W) {
+    // The threads read the functions before any of them changes one.
+    Phase.scan(W);
+    Ready.wait();
+    Phase.fill(W);
+    if (W == 0)
+      Phase.orderCalls();
+    Ready.wait();
+    if (W == 0)
+      Phase.Parts.clear();
     for (unsigned I; (I = Phase.Sched.take()) != ~0u;) {
       Phase.setFunction(I, Order[I]);
       Run(W, I);
