@@ -38,14 +38,6 @@
 #include "llvm/Support/Compiler.h"
 #include <type_traits>
 
-// preserve_none causes problems when asan is enabled. Disable it until all the
-// bugs are fixed here.
-#if !__has_feature(address_sanitizer)
-#define PRESERVE_NONE [[clang::preserve_none]]
-#else
-#define PRESERVE_NONE
-#endif
-
 namespace clang {
 namespace interp {
 
@@ -269,7 +261,7 @@ enum class ArithOp { Add, Sub };
 void cleanupAfterFunctionCall(InterpState &S, const Function *Func);
 
 template <PrimType Name, class T = typename PrimConv<Name>::T>
-PRESERVE_NONE bool Ret(InterpState &S) {
+bool Ret(InterpState &S) {
   const T &Ret = S.Stk.pop<T>();
 
   assert(S.Current);
@@ -287,7 +279,7 @@ PRESERVE_NONE bool Ret(InterpState &S) {
   return true;
 }
 
-PRESERVE_NONE inline bool RetVoid(InterpState &S) {
+inline bool RetVoid(InterpState &S) {
   assert(S.Current);
 #ifndef NDEBUG
   assert(S.Current->getFrameOffset() == S.Stk.size() && "Invalid frame");
@@ -3377,7 +3369,7 @@ static inline bool ShiftFixedPoint(InterpState &S, CodePtr OpPC, bool Left) {
 //===----------------------------------------------------------------------===//
 // NoRet
 //===----------------------------------------------------------------------===//
-PRESERVE_NONE inline bool NoRet(InterpState &S) {
+inline bool NoRet(InterpState &S) {
   SourceLocation EndLoc = S.Current->getCallee()->getEndLoc();
   S.FFDiag(EndLoc, diag::note_constexpr_no_return);
   return false;
@@ -3689,7 +3681,7 @@ inline bool EndInit(InterpState &S) {
 // This is special-cased in the tablegen opcode emitter.
 // Its dispatch function will NOT call InterpNext
 // and instead simply return true.
-PRESERVE_NONE inline bool EndSpeculation(InterpState &S) {
+inline bool EndSpeculation(InterpState &S) {
 #ifndef NDEBUG
   assert(S.SpeculationDepth != 0);
   --S.SpeculationDepth;
