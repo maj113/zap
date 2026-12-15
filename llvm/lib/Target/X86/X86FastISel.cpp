@@ -3849,12 +3849,10 @@ Register X86FastISel::X86MaterializeFP(const ConstantFP *CFP, MVT VT) {
   // MachineConstantPool wants an explicit alignment.
   Align Alignment = DL.getPrefTypeAlign(CFP->getType());
 
-  // x86-32 PIC requires a PIC base register for constant pools.
+  // The large code model's PIC addresses constant pools from the GOT.
   Register PICBase;
   unsigned char OpFlag = Subtarget->classifyLocalReference(nullptr);
-  if (OpFlag == X86II::MO_PIC_BASE_OFFSET)
-    PICBase = getInstrInfo()->getGlobalBaseReg(FuncInfo.MF);
-  else if (OpFlag == X86II::MO_GOTOFF)
+  if (OpFlag == X86II::MO_GOTOFF)
     PICBase = getInstrInfo()->getGlobalBaseReg(FuncInfo.MF);
   else if (TM.getCodeModel() != CodeModel::Large)
     PICBase = X86::RIP;

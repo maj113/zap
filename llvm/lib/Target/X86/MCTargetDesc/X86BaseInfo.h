@@ -354,10 +354,6 @@ enum TOF {
   //
   /// MO_NO_FLAG - No flag for the operand
   MO_NO_FLAG,
-  /// MO_GOT_ABSOLUTE_ADDRESS - On a symbol operand, this represents a
-  /// relocation of:
-  ///    SYMBOL_LABEL + [. - PICBASELABEL]
-  MO_GOT_ABSOLUTE_ADDRESS,
   /// MO_PIC_BASE_OFFSET - On a symbol operand this indicates that the
   /// immediate should get the value of the symbol minus the PIC base label:
   ///    SYMBOL_LABEL - PICBASELABEL
@@ -402,27 +398,12 @@ enum TOF {
   /// See 'ELF Handling for Thread-Local Storage' for more details.
   ///    SYMBOL_LABEL @TLSLD
   MO_TLSLD,
-  /// MO_TLSLDM - On a symbol operand this indicates that the immediate is
-  /// the offset of the GOT entry with the TLS index for the module that
-  /// contains the symbol. When this index is passed to a call to
-  /// ___tls_get_addr, the function will return the base address of the TLS
-  /// block for the symbol. Used in the IA32 local dynamic TLS access model.
-  /// See 'ELF Handling for Thread-Local Storage' for more details.
-  ///    SYMBOL_LABEL @TLSLDM
-  MO_TLSLDM,
   /// MO_GOTTPOFF - On a symbol operand this indicates that the immediate is
   /// the offset of the GOT entry with the thread-pointer offset for the
   /// symbol. Used in the x86-64 initial exec TLS access model.
   /// See 'ELF Handling for Thread-Local Storage' for more details.
   ///    SYMBOL_LABEL @GOTTPOFF
   MO_GOTTPOFF,
-  /// MO_INDNTPOFF - On a symbol operand this indicates that the immediate is
-  /// the absolute address of the GOT entry with the negative thread-pointer
-  /// offset for the symbol. Used in the non-PIC IA32 initial exec TLS access
-  /// model.
-  /// See 'ELF Handling for Thread-Local Storage' for more details.
-  ///    SYMBOL_LABEL @INDNTPOFF
-  MO_INDNTPOFF,
   /// MO_TPOFF - On a symbol operand this indicates that the immediate is
   /// the thread-pointer offset for the symbol. Used in the x86-64 local
   /// exec TLS access model.
@@ -435,38 +416,14 @@ enum TOF {
   /// See 'ELF Handling for Thread-Local Storage' for more details.
   ///    SYMBOL_LABEL @DTPOFF
   MO_DTPOFF,
-  /// MO_NTPOFF - On a symbol operand this indicates that the immediate is
-  /// the negative thread-pointer offset for the symbol. Used in the IA32
-  /// local exec TLS access model.
-  /// See 'ELF Handling for Thread-Local Storage' for more details.
-  ///    SYMBOL_LABEL @NTPOFF
-  MO_NTPOFF,
-  /// MO_GOTNTPOFF - On a symbol operand this indicates that the immediate is
-  /// the offset of the GOT entry with the negative thread-pointer offset for
-  /// the symbol. Used in the PIC IA32 initial exec TLS access model.
-  /// See 'ELF Handling for Thread-Local Storage' for more details.
-  ///    SYMBOL_LABEL @GOTNTPOFF
-  MO_GOTNTPOFF,
   /// MO_DLLIMPORT - On a symbol operand "FOO", this indicates that the
   /// reference is actually to the "__imp_FOO" symbol.  This is used for
   /// dllimport linkage on windows.
   MO_DLLIMPORT,
-  /// MO_DARWIN_NONLAZY - On a symbol operand "FOO", this indicates that the
-  /// reference is actually to the "FOO$non_lazy_ptr" symbol, which is a
-  /// non-PIC-base-relative reference to a non-hidden dyld lazy pointer stub.
-  MO_DARWIN_NONLAZY,
-  /// MO_DARWIN_NONLAZY_PIC_BASE - On a symbol operand "FOO", this indicates
-  /// that the reference is actually to "FOO$non_lazy_ptr - PICBASE", which is
-  /// a PIC-base-relative reference to a non-hidden dyld lazy pointer stub.
-  MO_DARWIN_NONLAZY_PIC_BASE,
   /// MO_TLVP - On a symbol operand this indicates that the immediate is
   /// some TLS offset.
   /// This is the TLS offset for the Darwin TLS mechanism.
   MO_TLVP,
-  /// MO_TLVP_PIC_BASE - On a symbol operand this indicates that the immediate
-  /// is some TLS offset from the picbase.
-  /// This is the 32-bit TLS offset for Darwin TLS in PIC mode.
-  MO_TLVP_PIC_BASE,
   /// MO_SECREL - On a symbol operand this indicates that the immediate is
   /// the offset from beginning of section.
   /// This is the TLS offset for the COFF/Windows TLS mechanism.
