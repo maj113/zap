@@ -5401,12 +5401,15 @@ CodeGenModule::GetConstantArrayFromStringLiteral(const StringLiteral *E) {
   // Don't emit it as the address of the string, emit the string data itself
   // as an inline array.
   if (E->getCharByteWidth() == 1) {
-    SmallString<64> Str(E->getString());
-
     // Resize the string to the right size, which is indicated by its type.
     const ConstantArrayType *CAT = Context.getAsConstantArrayType(E->getType());
     assert(CAT && "String literal not of constant array type!");
-    Str.resize(CAT->getZExtSize());
+    uint64_t Size = CAT->getZExtSize();
+    if (E->getString().size() == Size)
+      return llvm::ConstantDataArray::getString(VMContext, E->getString(),
+                                                false);
+    SmallString<64> Str(E->getString().take_front(Size));
+    Str.resize(Size);
     return llvm::ConstantDataArray::getString(VMContext, Str, false);
   }
 
