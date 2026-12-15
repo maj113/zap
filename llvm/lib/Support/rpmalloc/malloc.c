@@ -24,11 +24,17 @@ _Static_assert(sizeof(void *) == 8, "Data type size mismatch");
 
 #pragma GCC visibility push(default)
 
+#ifdef _WIN32
 #pragma warning(disable : 4100)
+#endif
 #undef malloc
 #undef free
 #undef calloc
+#ifdef _WIN32
 #define RPMALLOC_RESTRICT __declspec(restrict)
+#else
+#define RPMALLOC_RESTRICT
+#endif
 
 typedef struct rp_nothrow_t {
   int __dummy;

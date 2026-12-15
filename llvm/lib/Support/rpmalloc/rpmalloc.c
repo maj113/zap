@@ -105,6 +105,7 @@
 #ifndef FORCEINLINE
 #define FORCEINLINE inline __attribute__((__always_inline__))
 #endif
+#ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -119,8 +120,15 @@
 
 #include <fibersapi.h>
 static DWORD fls_key;
-
+#else
+// Linux: the heap of Zap's static images (LinuxThreads.cpp ends each
+// thread's heap when the thread ends).
 #include <errno.h>
+#include <stdint.h>
+#include <string.h>
+#include <sys/auxv.h>
+#include <sys/mman.h>
+#endif
 
 #if ENABLE_ASSERTS
 #undef NDEBUG
@@ -680,8 +688,12 @@ static int32_t _huge_pages_peak;
 //////
 
 //! Current thread heap
+#ifdef _WIN32
 #define _Thread_local __declspec(thread)
 #define TLS_MODEL
+#else
+#define TLS_MODEL __attribute__((tls_model("initial-exec")))
+#endif
 static _Thread_local heap_t *_memory_thread_heap TLS_MODEL;
 
 static inline heap_t *get_thread_heap_raw(void) {
@@ -699,7 +711,13 @@ static inline heap_t *get_thread_heap(void) {
 
 //! Fast thread ID
 static inline uintptr_t get_thread_id(void) {
+#ifdef _WIN32
   return (uintptr_t)((void *)NtCurrentTeb());
+#else
+  uintptr_t tid; // the thread pointer
+  __asm__("mov %%fs:0, %0" : "=r"(tid));
+  return tid;
+#endif
 }
 
 //! Set the current thread heap
@@ -710,9 +728,10 @@ static void set_thread_heap(heap_t *heap) {
 }
 
 static void _rpmalloc_spin(void) {
-  _mm_pause();
+  __builtin_ia32_pause();
 }
 
+#ifdef _WIN32
 // Exported by ntdll.dll: whether the process is ending (ExitProcess has begun).
 __declspec(dllimport) BOOLEAN NTAPI RtlDllShutdownInProgress(void);
 
@@ -759,6 +778,7 @@ static void NTAPI _rpmalloc_thread_destructor(void *value) {
   if (value)
     rpmalloc_thread_finalize(1);
 }
+#endif
 
 ////////////
 ///
@@ -815,12 +835,19 @@ static void *_rpmalloc_mmap_os(size_t size, size_t *offset) {
                        ? _memory_span_size
                        : 0;
   rpmalloc_assert(size >= _memory_page_size, "Invalid mmap size");
+#ifdef _WIN32
   // Ok to MEM_COMMIT - according to MSDN, "actual physical pages are not
   // allocated unless/until the virtual addresses are actually accessed"
   void *ptr = VirtualAlloc(0, size + padding,
                            (_memory_huge_pages ? MEM_LARGE_PAGES : 0) |
                                MEM_RESERVE | MEM_COMMIT,
                            PAGE_READWRITE);
+#else
+  void *ptr = mmap(0, size + padding, PROT_READ | PROT_WRITE,
+                   MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+  if (ptr == MAP_FAILED)
+    ptr = 0;
+#endif
   if (!ptr) {
     if (_memory_config.map_fail_callback) {
       if (_memory_config.map_fail_callback(size + padding))
@@ -864,10 +891,22 @@ static void _rpmalloc_unmap_os(void *address, size_t size, size_t offset,
     }
   }
 #if !DISABLE_UNMAP
+#ifdef _WIN32
   if (!VirtualFree(address, release ? 0 : size,
                    release ? MEM_RELEASE : MEM_DECOMMIT)) {
     rpmalloc_assert(0, "Failed to unmap virtual memory block");
   }
+#else
+  // Releasing unmaps; otherwise the pages stay mapped and the kernel may take
+  // them back (MADV_FREE, else MADV_DONTNEED before Linux 4.5).
+  if (release) {
+    if (munmap(address, release))
+      rpmalloc_assert(0, "Failed to unmap virtual memory block");
+  } else if (madvise(address, size, MADV_FREE) &&
+             madvise(address, size, MADV_DONTNEED)) {
+    rpmalloc_assert(0, "Failed to madvise virtual memory block");
+  }
+#endif
 #endif
   if (release)
     _rpmalloc_stat_sub(&_mapped_pages_os, release >> _memory_page_size_shift);
@@ -2768,10 +2807,16 @@ int rpmalloc_initialize_config(const rpmalloc_config_t *config) {
     _memory_config.memory_unmap = _rpmalloc_unmap_os;
   }
 
+#ifdef _WIN32
   SYSTEM_INFO system_info;
   memset(&system_info, 0, sizeof(system_info));
   GetSystemInfo(&system_info);
   _memory_map_granularity = system_info.dwAllocationGranularity;
+  size_t system_page_size = system_info.dwPageSize;
+#else
+  size_t system_page_size = getauxval(AT_PAGESZ);
+  _memory_map_granularity = system_page_size;
+#endif
 
 #if RPMALLOC_CONFIGURABLE
   _memory_page_size = _memory_config.page_size;
@@ -2780,7 +2825,7 @@ int rpmalloc_initialize_config(const rpmalloc_config_t *config) {
 #endif
   _memory_huge_pages = 0;
   if (!_memory_page_size) {
-    _memory_page_size = system_info.dwPageSize;
+    _memory_page_size = system_page_size;
   } else {
     if (_memory_config.enable_huge_pages)
       _memory_huge_pages = 1;
@@ -2841,7 +2886,9 @@ int rpmalloc_initialize_config(const rpmalloc_config_t *config) {
   _memory_config.span_map_count = _memory_span_map_count;
   _memory_config.enable_huge_pages = _memory_huge_pages;
 
+#ifdef _WIN32
   fls_key = FlsAlloc(&_rpmalloc_thread_destructor);
+#endif
 
   // Setup all small and medium size classes
   size_t iclass = 0;
@@ -2923,8 +2970,10 @@ void rpmalloc_finalize(void) {
     _rpmalloc_global_cache_finalize(&_memory_span_cache[iclass]);
 #endif
 
+#ifdef _WIN32
   FlsFree(fls_key);
   fls_key = 0;
+#endif
 #if ENABLE_STATISTICS
   // If you hit these asserts you probably have memory leaks (perhaps global
   // scope data doing dynamic allocations) or double frees in your code
@@ -2943,7 +2992,9 @@ extern inline void rpmalloc_thread_initialize(void) {
     if (heap) {
       _rpmalloc_stat_inc(&_memory_active_heaps);
       set_thread_heap(heap);
+#ifdef _WIN32
       FlsSetValue(fls_key, heap);
+#endif
     }
   }
 }
@@ -2954,7 +3005,9 @@ void rpmalloc_thread_finalize(int release_caches) {
   if (heap)
     _rpmalloc_heap_release_raw(heap, release_caches);
   set_thread_heap(0);
+#ifdef _WIN32
   FlsSetValue(fls_key, 0);
+#endif
 }
 
 int rpmalloc_is_thread_initialized(void) {
