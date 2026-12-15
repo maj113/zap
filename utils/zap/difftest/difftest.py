@@ -5,7 +5,7 @@ with and without LTO; every build of a program must print the same checksum.
 Usage: difftest.py --zap TOOLCHAIN --pin TOOLCHAIN --seeds FIRST-LAST --scratch DIR [--jobs N]
                    [--linux-seeds FIRST-LAST] [--out RESULTS.json]
 
-TOOLCHAIN is a directory with bin/clang.exe (utils/zap/build's BUILD_DIR/toolchain, or the pinned llvm-pe
+TOOLCHAIN is a directory with bin/clang.exe (utils/zap/build's BUILD_DIR/toolchain, or a Zap
 release). Each seed is built for x86-64 Windows with the MSVC runtime at -O0, -O2 and -Oz, each with and without
 -flto, by both toolchains (12 programs), and run here. The seeds of --linux-seeds are also built for x86-64 and
 AArch64 Linux, without a C library (runtime.h's system calls), into SCRATCH/linux/<target>/<seed>/; the script

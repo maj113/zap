@@ -3,10 +3,11 @@
 
 Usage: release_check.py --tree DIR --profile FILE [--jobs N] [--wsl]
 
-The release builds each toolchain with pgo.py: a profile build with --option lto_thin (ThinLTO, -O3 back ends). The
-identity gate builds only the default mode, so a change that breaks only the release mode (a symbol that LTO drops,
-an option that only ThinLTO passes) shows first in the release workflow. This script builds that mode into DIR, a
-persistent tree: each run is an incremental build of the checkout, with the tree's object files and ThinLTO cache.
+The release builds each toolchain with pgo.py: a profile build with --option lto_full (full LTO, -O3 back ends,
+parallel code generation). The identity gate builds only the default mode, so a change that breaks only the release
+mode (a symbol that LTO drops, an option that only LTO passes) shows first in the release workflow. This script
+builds that mode into DIR, a persistent tree: each run is an incremental build of the checkout, with the tree's
+object files.
 
 FILE is a profile of this host, as pgo.py's training writes it (BUILD/zap.profdata) or the release publishes it
 (zap-x86_64-<host>.profdata.xz, unpacked). It goes to DIR/zap.profdata only when its bytes differ, because the build
@@ -14,7 +15,7 @@ recompiles every source when that file changes. A profile of an older commit sti
 since then are optimised without their counts. Train a new one with pgo.py when the release does.
 
 Steps, stopping at the first failure:
-1. build     pgo.py --out DIR --profile DIR/zap.profdata --option lto_thin (build.cmd, or build.sh on Linux).
+1. build     pgo.py --out DIR --profile DIR/zap.profdata --option lto_full (build.cmd, or build.sh on Linux).
 2. imports   audit_imports.py DIR/toolchain/bin: only ntdll, kernel32 and kernelbase (Linux: static images, no
              library).
 3. loads     check_loads.py DIR/toolchain/bin (Windows): the same DLLs at run time.
@@ -61,7 +62,7 @@ def main():
     bin_dir = os.path.join(tree, "toolchain", "bin")
     python = sys.executable
     steps = [("build", [python, "-u", os.path.join(HERE, "build", "pgo.py"), "--out", tree, "--profile", profile,
-                        "--jobs", str(args.jobs), "--option", "lto_thin"]),
+                        "--jobs", str(args.jobs), "--option", "lto_full"]),
              ("imports", [python, os.path.join(HERE, "audit_imports.py"), bin_dir])]
     if WINDOWS:
         steps.append(("loads", [python, os.path.join(HERE, "check_loads.py"), bin_dir]))

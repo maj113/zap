@@ -3,25 +3,24 @@ library lldMachO lld/MachO/Arch/ ARM64 ARM64Common X86_64 lld/MachO/ ConcatOutpu
     EhFrame ExportTrie ICF InputFiles InputSection LinkerOptimizationHints LTO MapFile MarkLive ObjC OutputSection
     OutputSegment Relocations BPSectionOrderer SectionPriorities Sections StripSwiftForceLoad SymbolTable Symbols
     SyntheticSections Target UnwindInfoSection Writer
-    INCLUDES ${generated}/lld/MachO lld/MachO lld/include ${generated}/lld/include FLAGS windows:!selfhost:-wd4530
-    windows:!selfhost:-wd4062 DEPENDS llvm_tables x86_tables aarch64_tables lld_tables
+    INCLUDES ${generated}/lld/MachO lld/MachO lld/include ${generated}/lld/include DEPENDS llvm_tables x86_tables
+    aarch64_tables lld_tables
 library lldCommon lld/Common/ Args CommonLinkerContext DWARF ErrorHandler Filesystem Reproduce Strings
     TargetOptionsCommandFlags Utils Version
-    INCLUDES lld/Common lld/include ${generated}/lld/include FLAGS windows:!selfhost:-wd4530
-    windows:!selfhost:-wd4062 DEPENDS llvm_tables lld_tables
+    INCLUDES lld/Common lld/include ${generated}/lld/include DEPENDS llvm_tables lld_tables
 library lldELF lld/ELF/ AArch64ErrataFix lld/ELF/Arch/ AArch64 X86_64 lld/ELF/ BPSectionOrderer CallGraphSort DWARF
     Driver DriverUtils EhFrame ICF InputFiles InputSection LTO LinkerScript MapFile MarkLive OutputSections
     Relocations ScriptLexer ScriptParser SymbolTable Symbols SyntheticSections Target Thunks Writer INCLUDES
-    ${generated}/lld/ELF lld/ELF lld/include ${generated}/lld/include FLAGS windows:!selfhost:-wd4530
-    windows:!selfhost:-wd4062 DEPENDS llvm_tables x86_tables aarch64_tables lld_tables
+    ${generated}/lld/ELF lld/ELF lld/include ${generated}/lld/include DEPENDS llvm_tables x86_tables aarch64_tables
+    lld_tables
 library lldCOFF lld/COFF/ CallGraphSort Chunks COFFLinkerContext DebugTypes Directives DLL Driver DriverUtils ICF
     InputFiles LTO MapFile MarkLive PDB SymbolTable Symbols Writer
-    INCLUDES ${generated}/lld/COFF lld/COFF lld/include ${generated}/lld/include FLAGS windows:!selfhost:-wd4530
-    windows:!selfhost:-wd4062 DEPENDS llvm_tables x86_tables aarch64_tables lld_tables
+    INCLUDES ${generated}/lld/COFF lld/COFF lld/include ${generated}/lld/include DEPENDS llvm_tables x86_tables
+    aarch64_tables lld_tables
 program lld CRT lld/tools/lld/ lld ${generated}/lld/tools/lld/ lld-driver llvm/resources/
     windows:windows_version_resource.rc INCLUDES ${generated}/lld/tools/lld lld/tools/lld lld/include
-    ${generated}/lld/include FLAGS windows:!selfhost:-wd4530 windows:!selfhost:-wd4062 DEPENDS llvm_tables
-    x86_tables aarch64_tables lld_tables OBJECTS LLVMSupportEntry RESOURCE -DRC_FILE_VERSION=\"0\"
+    ${generated}/lld/include DEPENDS llvm_tables x86_tables aarch64_tables lld_tables OBJECTS LLVMSupportEntry
+    RESOURCE -DRC_FILE_VERSION=\"0\"
     -DRC_INTERNAL_NAME=\"lld\"
     -DRC_PRODUCT_NAME=\"LLVM\" -DRC_PRODUCT_VERSION=\"0\" -DRC_VERSION_FIELD_1=24 -DRC_VERSION_FIELD_2=0
     -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 LINK windows:!instrument:${nodefaultlib}

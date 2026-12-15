@@ -142,14 +142,14 @@ def cmd_steps(args):
         rows, _ = procs.read(args.monitor)
         print("\n### Processes (zapprof.exe run)\n")
         print(procs.summary(args.monitor))
-        links = [r for r in rows if r["image"] == "lld-link.exe" and re.search(r"/out:\S+\.exe", r["cmdline"],
+        links = [r for r in rows if r["image"] == "lld-link.exe" and re.search(r"\s-o\s+\S+\.exe", r["cmdline"],
                                                                                re.I)]
         print("\n### Links of executables\n")
         print(table(["Binary", "Wall s", "CPU s", "Peak commit MB", "Peak working set MB"],
-                    [(re.search(r"/out:(\S+\.exe)", r["cmdline"], re.I).group(1), "%.2f" % (r["wall_ms"] / 1000),
+                    [(re.search(r"\s-o\s+(\S+\.exe)", r["cmdline"], re.I).group(1), "%.2f" % (r["wall_ms"] / 1000),
                       "%.2f" % ((r["user_ms"] + r["kernel_ms"]) / 1000), "%.0f" % (r["peak_commit_kb"] / 1024),
                       "%.0f" % (r["peak_ws_kb"] / 1024)) for r in sorted(links, key=lambda r: -r["wall_ms"])]))
-        compiles = [r for r in rows if r["image"] == "clang-cl.exe"]
+        compiles = [r for r in rows if r["image"] in ("clang.exe", "clang++.exe")]
         if compiles:
             mem = sorted(r["peak_commit_kb"] for r in compiles)
             print("\nCompiler processes: %d, peak commit median %.0f MB, p90 %.0f MB, max %.0f MB (%s)." % (
@@ -337,16 +337,16 @@ def preprocess(job):
         if skip:
             skip = False
             continue
-        la = a.lower()
-        # The build tool's depfile options would make /P rewrite the build's own depfiles: drop them too.
-        if la in ("/c", "-c", "/z7", "/zi", "-clang:-md") or la.startswith("/fo") or la.startswith("/fd") or \
-                la.startswith("-clang:-mf") or "time-trace" in la or la.startswith("/showincludes"):
+        # The object, and the build tool's depfile options, which would make -E rewrite the build's own depfiles
+        if a in ("-o", "-MF"):
+            skip = True
+            continue
+        if a in ("-c", "-MD", "-g") or "time-trace" in a:
             continue
         out.append(a.strip('"'))
     fd, tmp = tempfile.mkstemp(suffix=".i", dir=os.environ.get("ZAP_PROFILE_TMP"))
     os.close(fd)
-    at = out.index("--") if "--" in out else len(out)  # CMake ends the options with "--" before the source
-    out[at:at] = ["/P", "/Fi" + tmp]
+    out += ["-E", "-o", tmp]
     lines = collections.Counter()
     try:
         r = subprocess.run(out, cwd=entry["directory"], capture_output=True)
@@ -399,7 +399,7 @@ def cmd_fanout(args):
     own = sum(o for _, o, _ in per_tu)
     per_tu.sort(reverse=True)
     n = len(per_tu)
-    print("## Zap's own build: header fan-out (clang-cl /P, non-blank preprocessed lines)\n")
+    print("## Zap's own build: header fan-out (clang -E, non-blank preprocessed lines)\n")
     print("%d TUs (%d failed to preprocess): %.1f M preprocessed lines, %.1f M of them in the TUs' own .cpp "
           "files (%s); median TU %d lines, p90 %d, max %d.\n" % (
               n, failed, grand / 1e6, own / 1e6, pct(own, grand), sorted(t for t, _, _ in per_tu)[n // 2],

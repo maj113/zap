@@ -170,15 +170,16 @@ Zap is a C and C++ compiler. Everything that is not on that path is gone:
 
 ## Building Zap
 
-Zap builds with a previous Zap (or the bootstrap toolchain that `utils/zap/build/toolchain.json` pins) and its own
-build tool; there is no CMake or configure step.
+Zap builds itself: the build scripts fetch the Zap release that `utils/zap/build/toolchain.json` pins and start its
+build tool; there is no CMake or configure step. Starting from a stock LLVM instead (`ZAP_LLVM_BIN`) takes two stages;
+[`ZAP.md`](ZAP.md) describes them.
 
 ```sh
 utils/zap/build/build.cmd --out ../zap-build --jobs 8     # Windows (Visual Studio's STL and the Windows SDK)
 sh utils/zap/build/build.sh --out ../zap-build --jobs 8   # Linux (libstdc++ or libc++ headers)
 ```
 
-The toolchain lands in `../zap-build/toolchain`. `--option lto_thin` is the release mode (ThinLTO, -O3 back ends);
+The toolchain lands in `../zap-build/toolchain`. `--option lto_full` is the release mode (full LTO, -O3 back ends);
 `utils/zap/build/pgo.py` adds the profile the releases are built with. `python utils/zap/smoke/smoke.py` checks a
 toolchain.
 
