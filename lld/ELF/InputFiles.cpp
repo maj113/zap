@@ -1609,21 +1609,24 @@ static uint16_t getBitcodeMachineKind(Ctx &ctx, StringRef path,
   }
 }
 
+StringRef BitcodeFile::uniqueName(Ctx &ctx, MemoryBufferRef mb,
+                                  StringRef archiveName,
+                                  uint64_t offsetInArchive) {
+  // Give every bitcode module a unique name. If two archives define two
+  // members with the same name, append the file offset to tell them apart.
+  StringRef path = mb.getBufferIdentifier();
+  StringSaver &ss = ctx.saver;
+  return archiveName.empty()
+             ? ss.save(path)
+             : ss.save(archiveName + "(" + path::filename(path) + " at " +
+                       utostr(offsetInArchive) + ")");
+}
+
 BitcodeFile::BitcodeFile(Ctx &ctx, MemoryBufferRef mb, StringRef archiveName,
-                         uint64_t offsetInArchive, bool lazy)
+                         StringRef name, bool lazy)
     : InputFile(ctx, BitcodeKind, mb) {
   this->archiveName = archiveName;
   this->lazy = lazy;
-
-  StringRef path = mb.getBufferIdentifier();
-
-  // Give every bitcode module a unique name. If two archives define two
-  // members with the same name, append the file offset to tell them apart.
-  StringSaver &ss = ctx.saver;
-  StringRef name = archiveName.empty()
-                       ? ss.save(path)
-                       : ss.save(archiveName + "(" + path::filename(path) +
-                                 " at " + utostr(offsetInArchive) + ")");
 
   MemoryBufferRef mbref(mb.getBuffer(), name);
 
