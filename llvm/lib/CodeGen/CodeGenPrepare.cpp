@@ -47,6 +47,7 @@
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/CFG.h"
 #include "llvm/IR/Constant.h"
+#include "llvm/IR/ConcurrentIRPhase.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/CycleInfo.h"
 #include "llvm/IR/DataLayout.h"
@@ -2308,21 +2309,21 @@ bool CodeGenPrepare::optimizeCallInst(CallInst *CI, ModifyDT &ModifiedDT) {
 
   if (Callee->hasExactDefinition()) {
     if (GlobalVariable *RV = GetUniformReturnValue(Callee)) {
-      bool MadeChange = false;
-      for (Use &U : make_early_inc_range(RV->uses())) {
-        auto *I = dyn_cast<Instruction>(U.getUser());
-        if (!I || I->getParent() != CI->getParent()) {
-          // Limit to the same basic block to avoid extending the call-site live
-          // range, which otherwise could increase register pressure.
-          continue;
-        }
-        if (CI->comesBefore(I)) {
-          U.set(CI);
-          MadeChange = true;
-        }
-      }
-
-      return MadeChange;
+      // The global is used by other functions too: take the uses in the call's
+      // block, in use-list order, first (a parallel IR phase walks only the
+      // function's own uses), then replace them.
+      SmallVector<Use *, 8> After;
+      forEachUseIn(*RV, *CI->getFunction(), [&](const Use &U) {
+        // Limit to the same basic block to avoid extending the call-site live
+        // range, which otherwise could increase register pressure.
+        auto *I = cast<Instruction>(U.getUser());
+        if (I->getParent() == CI->getParent() && CI->comesBefore(I))
+          After.push_back(const_cast<Use *>(&U));
+        return true;
+      });
+      for (Use *U : After)
+        U->set(CI);
+      return !After.empty();
     }
   }
 
