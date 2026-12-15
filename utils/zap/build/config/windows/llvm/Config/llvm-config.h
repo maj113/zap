@@ -21,9 +21,6 @@
 /* Doesn't use `cmakedefine` because it is allowed to be empty. */
 #define LLVM_DEFAULT_TARGET_TRIPLE "x86_64-pc-windows-msvc"
 
-/* Define if threads enabled */
-#define LLVM_ENABLE_THREADS 1
-
 /* Host triple LLVM will be executed on */
 #define LLVM_HOST_TRIPLE "x86_64-pc-windows-msvc"
 

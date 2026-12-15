@@ -26,10 +26,6 @@
 namespace llvm {
 class Twine;
 
-/// Returns true if LLVM is compiled with support for multi-threading, and
-/// false otherwise.
-constexpr bool llvm_is_multithreaded() { return LLVM_ENABLE_THREADS; }
-
   /// As std::once_flag, constant-initialized: an INIT_ONCE on Windows, a
   /// futex word on Linux.
   struct once_flag {

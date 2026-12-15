@@ -45,89 +45,19 @@ public:
   LLVM_ABI void unlock_shared();
 };
 
-/// SmartMutex - An R/W mutex with a compile time constant parameter that
-/// indicates whether this mutex should become a no-op when we're not
-/// running in multithreaded mode.
-template <bool mt_only> class SmartRWMutex {
-  SharedMutex impl;
-  unsigned readers = 0;
-  unsigned writers = 0;
-
-public:
-  bool lock_shared() {
-    if (!mt_only || llvm_is_multithreaded()) {
-      impl.lock_shared();
-      return true;
-    }
-
-    // Single-threaded debugging code.  This would be racy in multithreaded
-    // mode, but provides not basic checks in single threaded mode.
-    ++readers;
-    return true;
-  }
-
-  bool unlock_shared() {
-    if (!mt_only || llvm_is_multithreaded()) {
-      impl.unlock_shared();
-      return true;
-    }
-
-    // Single-threaded debugging code.  This would be racy in multithreaded
-    // mode, but provides not basic checks in single threaded mode.
-    assert(readers > 0 && "Reader lock not acquired before release!");
-    --readers;
-    return true;
-  }
-
-  bool try_lock_shared() { return impl.try_lock_shared(); }
-
-  bool lock() {
-    if (!mt_only || llvm_is_multithreaded()) {
-      impl.lock();
-      return true;
-    }
-
-    // Single-threaded debugging code.  This would be racy in multithreaded
-    // mode, but provides not basic checks in single threaded mode.
-    assert(writers == 0 && "Writer lock already acquired!");
-    ++writers;
-    return true;
-  }
-
-  bool unlock() {
-    if (!mt_only || llvm_is_multithreaded()) {
-      impl.unlock();
-      return true;
-    }
-
-    // Single-threaded debugging code.  This would be racy in multithreaded
-    // mode, but provides not basic checks in single threaded mode.
-    assert(writers == 1 && "Writer lock not acquired before release!");
-    --writers;
-    return true;
-  }
-
-  bool try_lock() { return impl.try_lock(); }
-};
-
-using RWMutex = SmartRWMutex<false>;
+using RWMutex = SharedMutex;
 
 /// ScopedReader - RAII acquisition of a reader lock
-template <bool mt_only> struct SmartScopedReader {
-  SmartRWMutex<mt_only> &mutex;
+struct ScopedReader {
+  RWMutex &mutex;
 
-  explicit SmartScopedReader(SmartRWMutex<mt_only> &m) : mutex(m) {
-    mutex.lock_shared();
-  }
+  explicit ScopedReader(RWMutex &m) : mutex(m) { mutex.lock_shared(); }
 
-  ~SmartScopedReader() { mutex.unlock_shared(); }
+  ~ScopedReader() { mutex.unlock_shared(); }
 };
-using ScopedReader = SmartScopedReader<false>;
 
 /// ScopedWriter - RAII acquisition of a writer lock
-template <bool mt_only>
-using SmartScopedWriter = LockGuard<SmartRWMutex<mt_only>>;
-using ScopedWriter = SmartScopedWriter<false>;
+using ScopedWriter = LockGuard<RWMutex>;
 
 } // end namespace sys
 } // end namespace llvm
