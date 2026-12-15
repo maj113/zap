@@ -1875,31 +1875,6 @@ bool InitThisBitField(InterpState &S, CodePtr OpPC, uint32_t FieldOffset,
   return true;
 }
 
-template <PrimType Name, class T = typename PrimConv<Name>::T>
-bool InitThisBitFieldActivate(InterpState &S, CodePtr OpPC,
-                              uint32_t FieldOffset, uint32_t FieldBitWidth) {
-  if (S.checkingPotentialConstantExpression() && S.Current->isBottomFrame())
-    return false;
-  if (!CheckThis(S, OpPC))
-    return false;
-  const Pointer &This = S.Current->getThis();
-  if (!This.isDereferencable())
-    return false;
-
-  const Pointer &Field = This.atField(FieldOffset);
-  const auto &Value = S.Stk.pop<T>();
-
-  if constexpr (isIntegralOrPointer<T>()) {
-    if (!Value.isNumber())
-      return false;
-  }
-
-  Field.deref<T>() = Value.truncate(FieldBitWidth);
-  Field.initialize();
-  Field.activate();
-  return true;
-}
-
 /// 1) Pops the value from the stack
 /// 2) Peeks a pointer from the stack
 /// 3) Pushes the value to field I of the pointer on the stack

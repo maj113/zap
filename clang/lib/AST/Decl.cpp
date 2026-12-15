@@ -2781,17 +2781,6 @@ SourceRange ParmVarDecl::getSourceRange() const {
   return DeclaratorDecl::getSourceRange();
 }
 
-bool ParmVarDecl::isDestroyedInCallee() const {
-  // FIXME: isParamDestroyedInCallee() should probably imply
-  // isDestructedType()
-  const auto *RT = getType()->getAsCanonical<RecordType>();
-  if (RT && RT->getDecl()->getDefinitionOrSelf()->isParamDestroyedInCallee() &&
-      getType().isDestructedType())
-    return true;
-
-  return false;
-}
-
 Expr *ParmVarDecl::getDefaultArg() {
   assert(!hasUnparsedDefaultArg() && "Default argument is not yet parsed!");
   assert(!hasUninstantiatedDefaultArg() &&
@@ -5106,10 +5095,6 @@ unsigned RecordDecl::getNumFields() const {
   return std::distance(field_begin(), field_end());
 }
 
-RecordDecl::field_iterator RecordDecl::noload_field_begin() const {
-  return field_iterator(decl_iterator(getDefinitionOrSelf()->FirstDecl));
-}
-
 /// completeDefinition - Notes that the definition of this type is now
 /// complete.
 void RecordDecl::completeDefinition() {
@@ -5524,28 +5509,6 @@ TagDecl *TypedefNameDecl::getAnonDeclWithTypedefName(bool AnyRedecl) const {
   }
 
   return nullptr;
-}
-
-bool TypedefNameDecl::isTransparentTagSlow() const {
-  auto determineIsTransparent = [&]() {
-    if (auto *TT = getUnderlyingType()->getAs<TagType>()) {
-      if (auto *TD = TT->getDecl()) {
-        if (TD->getName() != getName())
-          return false;
-        SourceLocation TTLoc = getLocation();
-        SourceLocation TDLoc = TD->getLocation();
-        if (!TTLoc.isMacroID() || !TDLoc.isMacroID())
-          return false;
-        SourceManager &SM = getASTContext().getSourceManager();
-        return SM.getSpellingLoc(TTLoc) == SM.getSpellingLoc(TDLoc);
-      }
-    }
-    return false;
-  };
-
-  bool isTransparent = determineIsTransparent();
-  MaybeModedTInfo.setInt((isTransparent << 1) | 1);
-  return isTransparent;
 }
 
 TypedefDecl *TypedefDecl::CreateDeserialized(ASTContext &C, GlobalDeclID ID) {

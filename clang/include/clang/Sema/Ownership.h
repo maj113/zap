@@ -272,16 +272,6 @@ inline StmtResult StmtError(const StreamingDiagnostic &) { return StmtError(); }
 inline ExprResult ExprEmpty() { return ExprResult(false); }
 inline StmtResult StmtEmpty() { return StmtResult(false); }
 
-inline Expr *AssertSuccess(ExprResult R) {
-  assert(!R.isInvalid() && "operation was asserted to never fail!");
-  return R.get();
-}
-
-inline Stmt *AssertSuccess(StmtResult R) {
-  assert(!R.isInvalid() && "operation was asserted to never fail!");
-  return R.get();
-}
-
 } // namespace clang
 
 #endif // LLVM_CLANG_SEMA_OWNERSHIP_H

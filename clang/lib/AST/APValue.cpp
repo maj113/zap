@@ -247,17 +247,6 @@ llvm::hash_code hash_value(const APValue::LValueBase &Base) {
 }
 }
 
-unsigned llvm::DenseMapInfo<clang::APValue::LValueBase>::getHashValue(
-    const clang::APValue::LValueBase &Base) {
-  return hash_value(Base);
-}
-
-bool llvm::DenseMapInfo<clang::APValue::LValueBase>::isEqual(
-    const clang::APValue::LValueBase &LHS,
-    const clang::APValue::LValueBase &RHS) {
-  return LHS == RHS;
-}
-
 struct APValue::LV : LVBase {
   static const unsigned InlinePathSpace =
       (DataSize - sizeof(LVBase)) / sizeof(LValuePathEntry);

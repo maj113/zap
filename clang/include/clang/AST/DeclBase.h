@@ -197,7 +197,6 @@ private:
   llvm::PointerUnion<DeclContext*, MultipleDC*> DeclCtx;
 
   bool isInSemaDC() const { return isa<DeclContext *>(DeclCtx); }
-  bool isOutOfSemaDC() const { return isa<MultipleDC *>(DeclCtx); }
 
   MultipleDC *getMultipleDC() const { return cast<MultipleDC *>(DeclCtx); }
 
@@ -2034,82 +2033,6 @@ public:
 
     friend bool operator!=(const specific_decl_iterator& x,
                            const specific_decl_iterator& y) {
-      return x.Current != y.Current;
-    }
-  };
-
-  /// Iterates over a filtered subrange of declarations stored
-  /// in a DeclContext.
-  ///
-  /// This iterator visits only those declarations that are of type
-  /// SpecificDecl (or a class derived from it) and that meet some
-  /// additional run-time criteria. This iterator is used, for
-  /// example, to provide access to the instance methods within an
-  /// Objective-C interface (with SpecificDecl = ObjCMethodDecl and
-  /// Acceptable = ObjCMethodDecl::isInstanceMethod).
-  template<typename SpecificDecl, bool (SpecificDecl::*Acceptable)() const>
-  class filtered_decl_iterator {
-    /// Current - The current, underlying declaration iterator, which
-    /// will either be NULL or will point to a declaration of
-    /// type SpecificDecl.
-    DeclContext::decl_iterator Current;
-
-    /// SkipToNextDecl - Advances the current position up to the next
-    /// declaration of type SpecificDecl that also meets the criteria
-    /// required by Acceptable.
-    void SkipToNextDecl() {
-      while (*Current &&
-             (!isa<SpecificDecl>(*Current) ||
-              (Acceptable && !(cast<SpecificDecl>(*Current)->*Acceptable)())))
-        ++Current;
-    }
-
-  public:
-    using value_type = SpecificDecl *;
-    // TODO: Add reference and pointer types (with some appropriate proxy type)
-    // if we ever have a need for them.
-    using reference = void;
-    using pointer = void;
-    using difference_type =
-        std::iterator_traits<DeclContext::decl_iterator>::difference_type;
-    using iterator_category = std::forward_iterator_tag;
-
-    filtered_decl_iterator() = default;
-
-    /// filtered_decl_iterator - Construct a new iterator over a
-    /// subset of the declarations the range [C,
-    /// end-of-declarations). If A is non-NULL, it is a pointer to a
-    /// member function of SpecificDecl that should return true for
-    /// all of the SpecificDecl instances that will be in the subset
-    /// of iterators. For example, if you want Objective-C instance
-    /// methods, SpecificDecl will be ObjCMethodDecl and A will be
-    /// &ObjCMethodDecl::isInstanceMethod.
-    explicit filtered_decl_iterator(DeclContext::decl_iterator C) : Current(C) {
-      SkipToNextDecl();
-    }
-
-    value_type operator*() const { return cast<SpecificDecl>(*Current); }
-    value_type operator->() const { return cast<SpecificDecl>(*Current); }
-
-    filtered_decl_iterator& operator++() {
-      ++Current;
-      SkipToNextDecl();
-      return *this;
-    }
-
-    filtered_decl_iterator operator++(int) {
-      filtered_decl_iterator tmp(*this);
-      ++(*this);
-      return tmp;
-    }
-
-    friend bool operator==(const filtered_decl_iterator& x,
-                           const filtered_decl_iterator& y) {
-      return x.Current == y.Current;
-    }
-
-    friend bool operator!=(const filtered_decl_iterator& x,
-                           const filtered_decl_iterator& y) {
       return x.Current != y.Current;
     }
   };

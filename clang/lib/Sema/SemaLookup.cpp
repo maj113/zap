@@ -4334,10 +4334,6 @@ void Sema::diagnoseTypo(const TypoCorrection &Correction,
   if (PrevNote.getDiagID() && ChosenDecl)
     Diag(ChosenDecl->getLocation(), PrevNote)
       << CorrectedQuotedStr << (ErrorRecovery ? FixItHint() : FixTypo);
-
-  // Add any extra diagnostics.
-  for (const PartialDiagnostic &PD : Correction.getExtraDiagnostics())
-    Diag(Correction.getCorrectionRange().getBegin(), PD);
 }
 
 RedeclarationKind Sema::forRedeclarationInCurContext() const {

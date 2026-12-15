@@ -479,9 +479,6 @@ private:
   void mangleTemplateArgValue(QualType T, const APValue &V, TplArgKind,
                               bool WithScalarType = false);
 
-  void mangleObjCLifetime(const QualType T, Qualifiers Quals,
-                          SourceRange Range);
-
   void mangleAutoReturnType(const MemberPointerType *T, Qualifiers Quals);
   void mangleAutoReturnType(const PointerType *T, Qualifiers Quals);
   void mangleAutoReturnType(const LValueReferenceType *T, Qualifiers Quals);
@@ -2139,35 +2136,6 @@ void MicrosoftCXXNameMangler::mangleTemplateArgValue(QualType T,
     return;
   }
   }
-}
-
-void MicrosoftCXXNameMangler::mangleObjCLifetime(const QualType Type,
-                                                 Qualifiers Quals,
-                                                 SourceRange Range) {
-  llvm::SmallString<64> TemplateMangling;
-  llvm::raw_svector_ostream Stream(TemplateMangling);
-  MicrosoftCXXNameMangler Extra(Context, Stream);
-
-  Stream << "?$";
-  switch (Quals.getObjCLifetime()) {
-  case Qualifiers::OCL_None:
-  case Qualifiers::OCL_ExplicitNone:
-    break;
-  case Qualifiers::OCL_Autoreleasing:
-    Extra.mangleSourceName("Autoreleasing");
-    break;
-  case Qualifiers::OCL_Strong:
-    Extra.mangleSourceName("Strong");
-    break;
-  case Qualifiers::OCL_Weak:
-    Extra.mangleSourceName("Weak");
-    break;
-  }
-  Extra.manglePointerCVQualifiers(Quals);
-  Extra.manglePointerExtQualifiers(Quals, Type);
-  Extra.mangleType(Type, Range);
-
-  mangleArtificialTagType(TagTypeKind::Struct, TemplateMangling, {"__ObjC"});
 }
 
 void MicrosoftCXXNameMangler::mangleQualifiers(Qualifiers Quals,

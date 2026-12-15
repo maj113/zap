@@ -135,7 +135,6 @@ public:
   bool isMinusOne() const { return getValue().isMinusOne(); }
   bool isNan() const { return getValue().isNaN(); }
   bool isSignaling() const { return getValue().isSignaling(); }
-  bool isInf() const { return getValue().isInfinity(); }
   bool isFinite() const { return getValue().isFinite(); }
   bool isNormal() const { return getValue().isNormal(); }
   bool isDenormal() const { return getValue().isDenormal(); }

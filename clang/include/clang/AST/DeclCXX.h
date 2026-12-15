@@ -1028,10 +1028,6 @@ public:
   /// if this is a closure type.
   CXXMethodDecl *getLambdaCallOperator() const;
 
-  /// Retrieve the dependent lambda call operator of the closure type
-  /// if this is a templated closure type.
-  FunctionTemplateDecl *getDependentLambdaCallOperator() const;
-
   /// Retrieve the lambda static invoker, the address of which
   /// is returned by the conversion operator, and the body of which
   /// is forwarded to the lambda call operator. The version that does not
@@ -2712,20 +2708,6 @@ public:
   using init_reverse_iterator = std::reverse_iterator<init_iterator>;
   using init_const_reverse_iterator =
       std::reverse_iterator<init_const_iterator>;
-
-  init_reverse_iterator init_rbegin() {
-    return init_reverse_iterator(init_end());
-  }
-  init_const_reverse_iterator init_rbegin() const {
-    return init_const_reverse_iterator(init_end());
-  }
-
-  init_reverse_iterator init_rend() {
-    return init_reverse_iterator(init_begin());
-  }
-  init_const_reverse_iterator init_rend() const {
-    return init_const_reverse_iterator(init_begin());
-  }
 
   /// Determine the number of arguments used to initialize the member
   /// or base.

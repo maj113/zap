@@ -12171,10 +12171,6 @@ private:
     return true;
   }
 
-  bool isTargetTypeAFunction() const {
-    return TargetFunctionType->isFunctionType();
-  }
-
   // [ToType]     [Return]
 
   // R (*)(A) --> R (A), IsNonStaticMemberFunction = false
@@ -12435,11 +12431,6 @@ public:
     S.Diag(OvlExpr->getBeginLoc(),
            diag::err_invalid_form_pointer_member_function)
         << OvlExpr->getSourceRange();
-  }
-
-  void ComplainOfInvalidConversion() const {
-    S.Diag(OvlExpr->getBeginLoc(), diag::err_addr_ovl_not_func_ptrref)
-        << OvlExpr->getName() << TargetType;
   }
 
   void ComplainMultipleMatchesFound() const {

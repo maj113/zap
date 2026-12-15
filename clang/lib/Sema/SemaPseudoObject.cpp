@@ -186,7 +186,6 @@ namespace {
     virtual ExprResult complete(Expr *syntacticForm);
 
     OpaqueValueExpr *capture(Expr *op);
-    OpaqueValueExpr *captureValueAsResult(Expr *op);
 
     void setResultToLastSemantic() {
       assert(ResultIndex == PseudoObjectExpr::NoResult);
@@ -266,37 +265,6 @@ OpaqueValueExpr *PseudoOpBuilder::capture(Expr *e) {
   // Make sure we bind that in the semantics.
   addSemanticExpr(captured);
   return captured;
-}
-
-/// Capture the given expression as the result of this pseudo-object
-/// operation.  This routine is safe against expressions which may
-/// already be captured.
-///
-/// \returns the captured expression, which will be the
-///   same as the input if the input was already captured
-OpaqueValueExpr *PseudoOpBuilder::captureValueAsResult(Expr *e) {
-  assert(ResultIndex == PseudoObjectExpr::NoResult);
-
-  // If the expression hasn't already been captured, just capture it
-  // and set the new semantic
-  if (!isa<OpaqueValueExpr>(e)) {
-    OpaqueValueExpr *cap = capture(e);
-    setResultToLastSemantic();
-    return cap;
-  }
-
-  // Otherwise, it must already be one of our semantic expressions;
-  // set ResultIndex to its index.
-  unsigned index = 0;
-  for (;; ++index) {
-    assert(index < Semantics.size() &&
-           "captured expression not found in semantics!");
-    if (e == Semantics[index]) break;
-  }
-  ResultIndex = index;
-  // An OVE is not unique if it is used as the result expression.
-  cast<OpaqueValueExpr>(e)->setIsUnique(false);
-  return cast<OpaqueValueExpr>(e);
 }
 
 /// The routine which creates the final PseudoObjectExpr.

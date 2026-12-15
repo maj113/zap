@@ -327,10 +327,6 @@ public:
 
   bool isCoroutine() const { return CurCoro.Data != nullptr; }
 
-  bool inSuspendBlock() const {
-    return isCoroutine() && CurCoro.InSuspendBlock;
-  }
-
   // Holds FramePtr for await_suspend wrapper generation,
   // so that __builtin_coro_frame call can be lowered
   // directly to value of its second argument
@@ -1642,15 +1638,10 @@ public:
   llvm::LLVMContext &getLLVMContext() { return CGM.getLLVMContext(); }
 
   /// Accessors for LocalDeclMap.
-  DeclMapTy::iterator findLocalDecl(const Decl *D) {
-    return LocalDeclMap.find(D);
-  }
-  DeclMapTy::iterator localDeclMapEnd() { return LocalDeclMap.end(); }
   std::pair<DeclMapTy::iterator, bool> insertLocalDecl(const Decl *D,
                                                        Address Addr) {
     return LocalDeclMap.insert({D, Addr});
   }
-  void eraseLocalDecl(const Decl *D) { LocalDeclMap.erase(D); }
   const TargetCodeGenInfo &getTargetHooks() const {
     return CGM.getTargetCodeGenInfo();
   }
@@ -3187,8 +3178,6 @@ public:
   void checkTargetFeatures(const CallExpr *E, const FunctionDecl *TargetDecl);
   void checkTargetFeatures(SourceLocation Loc, const FunctionDecl *TargetDecl);
 
-  llvm::CallInst *EmitRuntimeCall(llvm::FunctionCallee callee,
-                                  const Twine &name = "");
   llvm::CallInst *EmitRuntimeCall(llvm::FunctionCallee callee,
                                   ArrayRef<llvm::Value *> args,
                                   const Twine &name = "",

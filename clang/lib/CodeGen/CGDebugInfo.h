@@ -529,9 +529,6 @@ public:
   /// Emit C++ namespace alias.
   llvm::DIImportedEntity *EmitNamespaceAlias(const NamespaceAliasDecl &NA);
 
-  /// Emit standalone debug info for a type.
-  llvm::DIType *getOrCreateStandaloneType(QualType Ty, SourceLocation Loc);
-
   /// Add heapallocsite metadata for MSAllocator calls.
   void addHeapAllocSiteMetadata(llvm::CallBase *CallSite, QualType AllocatedTy,
                                 SourceLocation Loc);

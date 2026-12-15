@@ -383,7 +383,6 @@ public:
     bool isGLValue() const { return Kind <= CL_XValue; }
     bool isPRValue() const { return Kind >= CL_Function; }
     bool isRValue() const { return Kind >= CL_XValue; }
-    bool isModifiable() const { return getModifiable() == CM_Modifiable; }
 
     /// Create a simple, modifiable lvalue
     static Classification makeSimpleLValue() {
@@ -864,10 +863,6 @@ public:
   NullPointerConstantKind isNullPointerConstant(
       ASTContext &Ctx,
       NullPointerConstantValueDependence NPC) const;
-
-  /// isOBJCGCCandidate - Return true if this expression may be used in a read/
-  /// write barrier.
-  bool isOBJCGCCandidate(ASTContext &Ctx) const;
 
   /// Returns true if this expression is a bound member function.
   bool isBoundMemberFunction(ASTContext &Ctx) const;
@@ -1952,17 +1947,6 @@ public:
   bool isUnevaluated() const { return getKind() == StringLiteralKind::Unevaluated; }
   bool isPascal() const { return StringLiteralBits.IsPascal; }
 
-  /// Scans the string contents for any non-ascii characters.
-  ///
-  /// \pre isUnevaluated() || getCharByteWidth() == 1
-  /// \returns \c true if a non-ascii character was found, \c false otherwise.
-  bool containsNonAscii() const {
-    for (auto c : getString())
-      if (!isASCII(c))
-        return true;
-    return false;
-  }
-
   /// Scans the string contents for any non-ascii or null characters.
   ///
   /// \pre isUnevaluated() || getCharByteWidth() == 1
@@ -2245,18 +2229,6 @@ public:
   /// can overflow.
   bool canOverflow() const { return UnaryOperatorBits.CanOverflow; }
   void setCanOverflow(bool C) { UnaryOperatorBits.CanOverflow = C; }
-
-  /// Get the FP contractibility status of this operator. Only meaningful for
-  /// operations on floating point types.
-  bool isFPContractableWithinStatement(const LangOptions &LO) const {
-    return getFPFeaturesInEffect(LO).allowFPContractWithinStatement();
-  }
-
-  /// Get the FENV_ACCESS status of this operator. Only meaningful for
-  /// operations on floating point types.
-  bool isFEnvAccessOn(const LangOptions &LO) const {
-    return getFPFeaturesInEffect(LO).getAllowFEnvAccess();
-  }
 
   /// isPostfix - Return true if this is a postfix operation, like x++.
   static bool isPostfix(Opcode Op) {
@@ -3950,33 +3922,6 @@ public:
   static bool isCommaOp(Opcode Opc) { return Opc == BO_Comma; }
   bool isCommaOp() const { return isCommaOp(getOpcode()); }
 
-  static Opcode negateComparisonOp(Opcode Opc) {
-    switch (Opc) {
-    default:
-      llvm_unreachable("Not a comparison operator.");
-    case BO_LT: return BO_GE;
-    case BO_GT: return BO_LE;
-    case BO_LE: return BO_GT;
-    case BO_GE: return BO_LT;
-    case BO_EQ: return BO_NE;
-    case BO_NE: return BO_EQ;
-    }
-  }
-
-  static Opcode reverseComparisonOp(Opcode Opc) {
-    switch (Opc) {
-    default:
-      llvm_unreachable("Not a comparison operator.");
-    case BO_LT: return BO_GT;
-    case BO_GT: return BO_LT;
-    case BO_LE: return BO_GE;
-    case BO_GE: return BO_LE;
-    case BO_EQ:
-    case BO_NE:
-      return Opc;
-    }
-  }
-
   static bool isLogicalOp(Opcode Opc) { return Opc == BO_LAnd || Opc==BO_LOr; }
   bool isLogicalOp() const { return isLogicalOp(getOpcode()); }
 
@@ -4059,18 +4004,6 @@ public:
     if (BinaryOperatorBits.HasFPFeatures)
       return getStoredFPFeatures();
     return FPOptionsOverride();
-  }
-
-  /// Get the FP contractibility status of this operator. Only meaningful for
-  /// operations on floating point types.
-  bool isFPContractableWithinStatement(const LangOptions &LO) const {
-    return getFPFeaturesInEffect(LO).allowFPContractWithinStatement();
-  }
-
-  /// Get the FENV_ACCESS status of this operator. Only meaningful for
-  /// operations on floating point types.
-  bool isFEnvAccessOn(const LangOptions &LO) const {
-    return getFPFeaturesInEffect(LO).getAllowFEnvAccess();
   }
 
 protected:
@@ -4566,12 +4499,6 @@ public:
                                    SourceLocation BuiltinLoc,
                                    SourceLocation RParenLoc,
                                    FPOptionsOverride FPFeatures);
-
-  /// Get the FP contractibility status of this operator. Only meaningful for
-  /// operations on floating point types.
-  bool isFPContractableWithinStatement(const LangOptions &LO) const {
-    return getFPFeaturesInEffect(LO).allowFPContractWithinStatement();
-  }
 
   /// Is FPFeatures in Trailing Storage?
   bool hasStoredFPFeatures() const {

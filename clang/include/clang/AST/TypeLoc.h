@@ -892,10 +892,6 @@ public:
     return getTypePtr()->getAttrKind();
   }
 
-  bool isQualifier() const {
-    return getTypePtr()->isQualifier();
-  }
-
   /// The modified type, which is generally canonically different from
   /// the attribute type.
   ///    int main(int, char**) __attribute__((noreturn))

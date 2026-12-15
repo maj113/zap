@@ -5146,10 +5146,8 @@ Parser::DeclGroupPtrTy Parser::ParseTopLevelStmtDecl() {
     TLSD->setStmt(R.get());
   }
 
-  if (Tok.is(tok::eof) && Tok.getEofData()) {
+  if (Tok.is(tok::eof) && Tok.getEofData())
     ConsumeToken();
-    TLSD->setSemiMissing();
-  }
 
   SmallVector<Decl *, 2> DeclsInGroup;
   DeclsInGroup.push_back(TLSD);

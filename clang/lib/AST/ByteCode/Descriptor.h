@@ -214,10 +214,6 @@ public:
     return dyn_cast_if_present<FieldDecl>(asDecl());
   }
 
-  const RecordDecl *asRecordDecl() const {
-    return dyn_cast_if_present<RecordDecl>(asDecl());
-  }
-
   template <typename T> const T *getAs() const {
     return dyn_cast_if_present<T>(asDecl());
   }

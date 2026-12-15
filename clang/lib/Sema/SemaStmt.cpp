@@ -2164,9 +2164,6 @@ namespace {
     }
 
     bool ContinueFound() { return ContinueLoc.isValid(); }
-    bool BreakFound() { return BreakLoc.isValid(); }
-    SourceLocation GetContinueLoc() { return ContinueLoc; }
-    SourceLocation GetBreakLoc() { return BreakLoc; }
 
   };  // end class BreakContinueFinder
 

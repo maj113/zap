@@ -862,12 +862,4 @@ private:
 
 } // end namespace clang.
 
-namespace llvm {
-template<> struct DenseMapInfo<clang::APValue::LValueBase> {
-  static unsigned getHashValue(const clang::APValue::LValueBase &Base);
-  static bool isEqual(const clang::APValue::LValueBase &LHS,
-                      const clang::APValue::LValueBase &RHS);
-};
-}
-
 #endif

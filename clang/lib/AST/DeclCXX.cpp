@@ -1646,11 +1646,6 @@ static NamedDecl* getLambdaCallOperatorHelper(const CXXRecordDecl &RD) {
   return Calls.front();
 }
 
-FunctionTemplateDecl* CXXRecordDecl::getDependentLambdaCallOperator() const {
-  NamedDecl *CallOp = getLambdaCallOperatorHelper(*this);
-  return  dyn_cast_or_null<FunctionTemplateDecl>(CallOp);
-}
-
 CXXMethodDecl *CXXRecordDecl::getLambdaCallOperator() const {
   NamedDecl *CallOp = getLambdaCallOperatorHelper(*this);
 

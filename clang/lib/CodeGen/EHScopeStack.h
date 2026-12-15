@@ -184,12 +184,7 @@ public:
       bool isForNormalCleanup() const { return !isForEHCleanup(); }
       void setIsForEHCleanup() { flags |= F_IsForEH; }
 
-      bool isNormalCleanupKind() const { return flags & F_IsNormalCleanupKind; }
       void setIsNormalCleanupKind() { flags |= F_IsNormalCleanupKind; }
-
-      /// isEHCleanupKind - true if the cleanup was pushed as an EH
-      /// cleanup.
-      bool isEHCleanupKind() const { return flags & F_IsEHCleanupKind; }
       void setIsEHCleanupKind() { flags |= F_IsEHCleanupKind; }
 
       bool hasExitSwitch() const { return flags & F_HasExitSwitch; }

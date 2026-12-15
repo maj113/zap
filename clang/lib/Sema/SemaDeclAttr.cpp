@@ -3007,47 +3007,6 @@ static void handleWeakImportAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   D->addAttr(::new (S.Context) WeakImportAttr(S.Context, AL));
 }
 
-// Checks whether an argument of launch_bounds-like attribute is
-// acceptable, performs implicit conversion to Rvalue, and returns
-// non-nullptr Expr result on success. Otherwise, it returns nullptr
-// and may output an error.
-template <class Attribute>
-static Expr *makeAttributeArgExpr(Sema &S, Expr *E, const Attribute &Attr,
-                                  const unsigned Idx) {
-  if (S.DiagnoseUnexpandedParameterPack(E))
-    return nullptr;
-
-  // Accept template arguments for now as they depend on something else.
-  // We'll get to check them when they eventually get instantiated.
-  if (E->isValueDependent())
-    return E;
-
-  llvm::APSInt I(64);
-  if (!E->getIntegerConstantExpr(I, S.Context)) {
-    S.Diag(E->getExprLoc(), diag::err_attribute_argument_n_type)
-        << &Attr << Idx << AANT_ArgumentIntegerConstant << E->getSourceRange();
-    return nullptr;
-  }
-  // Make sure we can fit it in 32 bits.
-  if (!I.isIntN(32)) {
-    S.Diag(E->getExprLoc(), diag::err_ice_too_large)
-        << toString(I, 10, false) << 32 << /* Unsigned */ 1;
-    return nullptr;
-  }
-  if (I < 0)
-    S.Diag(E->getExprLoc(), diag::err_attribute_requires_positive_integer)
-        << &Attr << /*non-negative*/ 1 << E->getSourceRange();
-
-  // We may need to perform implicit conversion of the argument.
-  InitializedEntity Entity = InitializedEntity::InitializeParameter(
-      S.Context, S.Context.getConstType(S.Context.IntTy), /*consume*/ false);
-  ExprResult ValArg = S.PerformCopyInitialization(Entity, SourceLocation(), E);
-  assert(!ValArg.isInvalid() &&
-         "Unexpected PerformCopyInitialization() failure.");
-
-  return ValArg.getAs<Expr>();
-}
-
 SectionAttr *Sema::mergeSectionAttr(Decl *D, const AttributeCommonInfo &CI,
                                     StringRef Name) {
   // Explicit or partial specializations do not inherit

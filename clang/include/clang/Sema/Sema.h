@@ -1027,8 +1027,6 @@ public:
   /// template substitution or instantiation.
   Scope *getCurScope() const { return CurScope; }
 
-  IdentifierInfo *getSuperIdentifier() const;
-
   DeclContext *getCurLexicalContext() const { return CurContext; }
 
   /// Check if the type is allowed to be used for the current target.
@@ -1141,10 +1139,6 @@ public:
   bool tryToRecoverWithCall(ExprResult &E, const PartialDiagnostic &PD,
                             bool ForceComplain = false,
                             bool (*IsPlausibleResult)(QualType) = nullptr);
-
-  // Adds implicit lifetime bound attribute for implicit this to its
-  // TypeSourceInfo.
-  void addLifetimeBoundToImplicitThis(CXXMethodDecl *MD);
 
   /// Figure out if an expression could be turned into a call.
   ///
@@ -1334,8 +1328,6 @@ private:
   ///
   /// The parser maintains this state here.
   Scope *CurScope;
-
-  mutable IdentifierInfo *Ident_super;
 
   SemaARM ARMSema;
   std::unique_ptr<SemaObjC> ObjCPtr;
@@ -7426,10 +7418,6 @@ public:
                                  Expr *CastExpr, CastKind &CastKind,
                                  ExprValueKind &VK, CXXCastPath &Path);
 
-  /// Force an expression with unknown-type to an expression of the
-  /// given type.
-  ExprResult forceUnknownAnyToType(Expr *E, QualType ToType);
-
   /// Type-check an expression that's being passed to an
   /// __unknown_anytype parameter.
   ExprResult checkUnknownAnyArg(SourceLocation callLoc, Expr *result,
@@ -12725,23 +12713,6 @@ public:
     SynthesizedFunctionScope(const SynthesizedFunctionScope &) = delete;
     SynthesizedFunctionScope &
     operator=(const SynthesizedFunctionScope &) = delete;
-  };
-
-  /// RAII object to ensure that a code synthesis context is popped on scope
-  /// exit.
-  class ScopedCodeSynthesisContext {
-    Sema &S;
-
-  public:
-    ScopedCodeSynthesisContext(Sema &S, const CodeSynthesisContext &Ctx)
-        : S(S) {
-      S.pushCodeSynthesisContext(Ctx);
-    }
-
-    ~ScopedCodeSynthesisContext() { S.popCodeSynthesisContext(); }
-    ScopedCodeSynthesisContext(const ScopedCodeSynthesisContext &) = delete;
-    ScopedCodeSynthesisContext &
-    operator=(const ScopedCodeSynthesisContext &) = delete;
   };
 
   /// List of active code synthesis contexts.

@@ -55,10 +55,6 @@ public:
     return Kind == RCK_Invalid;
   }
 
-  bool isMerged() const LLVM_READONLY {
-    return Kind == RCK_Merged;
-  }
-
   /// Is this comment attached to any declaration?
   bool isAttached() const LLVM_READONLY {
     return IsAttached;
