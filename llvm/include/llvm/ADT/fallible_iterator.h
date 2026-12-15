@@ -214,20 +214,6 @@ private:
   mutable PointerIntPair<Error *, 1> ErrState;
 };
 
-/// Convenience wrapper to make a fallible_iterator value from an instance
-/// of an underlying iterator and an Error reference.
-template <typename Underlying>
-fallible_iterator<Underlying> make_fallible_itr(Underlying I, Error &Err) {
-  return fallible_iterator<Underlying>::itr(std::move(I), Err);
-}
-
-/// Convenience wrapper to make a fallible_iterator end value from an instance
-/// of an underlying iterator.
-template <typename Underlying>
-fallible_iterator<Underlying> make_fallible_end(Underlying E) {
-  return fallible_iterator<Underlying>::end(std::move(E));
-}
-
 } // end namespace llvm
 
 #endif // LLVM_ADT_FALLIBLE_ITERATOR_H
