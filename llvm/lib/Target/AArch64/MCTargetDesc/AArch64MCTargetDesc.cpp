@@ -314,10 +314,9 @@ static MCInstPrinter *createAArch64MCInstPrinter(const Triple &T,
                                                  const MCAsmInfo &MAI,
                                                  const MCInstrInfo &MII,
                                                  const MCRegisterInfo &MRI) {
-  if (SyntaxVariant == 0)
+  // Variant 1 (Apple targets' dialect) prints in the generic syntax too.
+  if (SyntaxVariant <= 1)
     return new AArch64InstPrinter(MAI, MII, MRI);
-  if (SyntaxVariant == 1)
-    return new AArch64AppleInstPrinter(MAI, MII, MRI);
 
   return nullptr;
 }

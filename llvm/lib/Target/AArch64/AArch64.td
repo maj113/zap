@@ -119,13 +119,6 @@ def GenericAsmWriter : AsmWriter {
   bit isMCAsmWriter = 1;
 }
 
-def AppleAsmWriter : AsmWriter {
-  let AsmWriterClassName = "AppleInstPrinter";
-  int PassSubtarget = 1;
-  int Variant = 1;
-  int isMCAsmWriter = 1;
-}
-
 //===----------------------------------------------------------------------===//
 // Target Declaration
 //===----------------------------------------------------------------------===//
@@ -133,6 +126,6 @@ def AppleAsmWriter : AsmWriter {
 def AArch64 : Target {
   let InstructionSet = AArch64InstrInfo;
   let AssemblyParserVariants = [GenericAsmParserVariant, AppleAsmParserVariant];
-  let AssemblyWriters = [GenericAsmWriter, AppleAsmWriter];
+  let AssemblyWriters = [GenericAsmWriter];
   let AllowRegisterRenaming = 1;
 }
