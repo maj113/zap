@@ -3544,14 +3544,6 @@ bool X86FastISel::fastLowerCall(CallLoweringInfo &CLI) {
     }
   }
 
-  // ELF / PIC requires GOT in the EBX register before function calls via PLT
-  // GOT pointer.
-  if (Subtarget->isPICStyleGOT()) {
-    Register Base = getInstrInfo()->getGlobalBaseReg(FuncInfo.MF);
-    BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD,
-            TII.get(TargetOpcode::COPY), X86::EBX).addReg(Base);
-  }
-
   if (IsVarArg && !IsWin64) {
     // From AMD64 ABI document:
     // For calls that may call functions that use varargs or stdargs
@@ -3623,10 +3615,6 @@ bool X86FastISel::fastLowerCall(CallLoweringInfo &CLI) {
   // Add a register mask operand representing the call-preserved registers.
   // Proper defs for return values will be added by setPhysRegsDeadExcept().
   MIB.addRegMask(TRI.getCallPreservedMask(*FuncInfo.MF, CC));
-
-  // Add an implicit use GOT pointer in EBX.
-  if (Subtarget->isPICStyleGOT())
-    MIB.addReg(X86::EBX, RegState::Implicit);
 
   if (IsVarArg && !IsWin64)
     MIB.addReg(X86::AL, RegState::Implicit);
