@@ -494,16 +494,26 @@ int pthread_mutex_unlock(pthread_mutex_t *Mutex) noexcept {
 int pthread_mutex_destroy(pthread_mutex_t *) noexcept { return 0; }
 
 // Condition variables: the first word counts the signals; a waiter sleeps
-// while it holds the value it read before it released the mutex.
+// while it holds the value it read before it released the mutex. The second
+// word counts the waiters, so that a signal with none (a static guard's
+// release, mostly) makes no system call: a waiter counts itself before it
+// reads the first word, a signal bumps that word before it reads the count,
+// so either the signal sees the waiter or the waiter sees the signal.
 
 static volatile int *sequence(pthread_cond_t *Condition) {
   return reinterpret_cast<volatile int *>(Condition);
 }
 
+static volatile int *waiters(pthread_cond_t *Condition) {
+  return reinterpret_cast<volatile int *>(Condition) + 1;
+}
+
 int pthread_cond_wait(pthread_cond_t *Condition, pthread_mutex_t *Mutex) {
-  int Seen = __atomic_load_n(sequence(Condition), __ATOMIC_RELAXED);
+  __atomic_fetch_add(waiters(Condition), 1, __ATOMIC_SEQ_CST);
+  int Seen = __atomic_load_n(sequence(Condition), __ATOMIC_SEQ_CST);
   pthread_mutex_unlock(Mutex);
   futexWait(sequence(Condition), Seen);
+  __atomic_fetch_sub(waiters(Condition), 1, __ATOMIC_RELAXED);
   // Taken as contended: other waiters woken by a broadcast may sleep on it.
   volatile int *Word = &Mutex->__data.__lock;
   while (__atomic_exchange_n(Word, 2, __ATOMIC_ACQUIRE) != 0)
@@ -512,14 +522,16 @@ int pthread_cond_wait(pthread_cond_t *Condition, pthread_mutex_t *Mutex) {
 }
 
 int pthread_cond_signal(pthread_cond_t *Condition) noexcept {
-  __atomic_fetch_add(sequence(Condition), 1, __ATOMIC_RELEASE);
-  futexWake(sequence(Condition), 1);
+  __atomic_fetch_add(sequence(Condition), 1, __ATOMIC_SEQ_CST);
+  if (__atomic_load_n(waiters(Condition), __ATOMIC_SEQ_CST))
+    futexWake(sequence(Condition), 1);
   return 0;
 }
 
 int pthread_cond_broadcast(pthread_cond_t *Condition) noexcept {
-  __atomic_fetch_add(sequence(Condition), 1, __ATOMIC_RELEASE);
-  futexWake(sequence(Condition), INT_MAX);
+  __atomic_fetch_add(sequence(Condition), 1, __ATOMIC_SEQ_CST);
+  if (__atomic_load_n(waiters(Condition), __ATOMIC_SEQ_CST))
+    futexWake(sequence(Condition), INT_MAX);
   return 0;
 }
 
