@@ -74,8 +74,14 @@
 //! Default number of spans to map in call to map more virtual memory (default
 //! values yield 512KiB here). Windows commits what it maps, and every thread
 //! heap maps on its first allocation: 64 spans (4MiB) per thread made most of
-//! a multithreaded lld link's peak commit.
+//! a multithreaded lld link's peak commit. Linux maps without a commit
+//! (MAP_NORESERVE) and takes the process's mmap lock for each mapping, which
+//! stalls the page faults of the other threads: 64 spans there.
+#ifdef _WIN32
 #define DEFAULT_SPAN_MAP_COUNT 8
+#else
+#define DEFAULT_SPAN_MAP_COUNT 64
+#endif
 #endif
 #ifndef GLOBAL_CACHE_MULTIPLIER
 //! Multiplier for global cache
