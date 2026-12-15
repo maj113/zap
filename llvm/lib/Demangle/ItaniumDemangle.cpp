@@ -124,7 +124,13 @@ size_t itanium_demangle::formatHexLongDouble(long double Value, char *Out) {
   char *P = Out;
   if (SignExponent >> 15)
     *P++ = '-';
+  // Without the integer bit, an encoding with a nonzero exponent is invalid
+  // on x87 (an unnormal, a pseudo-infinity or a pseudo-NaN): glibc's isnan
+  // finds it unordered, so printf writes "nan".
   int Exponent = SignExponent & 0x7FFF;
+  bool IntegerBit = Mantissa >> 63;
+  if (Exponent && !IntegerBit)
+    return size_t(putText(P, "nan") - Out);
   if (Exponent == 0x7FFF)
     return size_t(putText(P, Mantissa << 1 ? "nan" : "inf") - Out);
   // The leading hex digit takes the integer bit and three fraction bits.
