@@ -111,8 +111,7 @@ program clang CRT clang/tools/driver/ driver cc1_main cc1as_main ${generated}/cl
     clangParse linux:LLVMMCParser clangSema linux:LLVMMC LLVMDebugInfoDWARFLowLevel
     clangAnalysis clangAST linux:LLVMCore LLVMBinaryFormat clangLex LLVMBitstreamReader linux:clangOptions
     linux:LLVMOption linux:clangBasic linux:LLVMTargetParser linux:LLVMSupport LLVMDemangle windows:ntdll
-    windows:kernel32 windows:user32 windows:gdi32 windows:winspool windows:shell32 windows:ole32 windows:oleaut32
-    windows:uuid windows:comdlg32 windows:advapi32 instrument:clang_rt.profile
+    windows:kernel32 instrument:clang_rt.profile
 program clang-tblgen CRT clang/utils/TableGen/ ASTTableGen ClangASTNodesEmitter ClangASTPropertiesEmitter
     ClangAttrEmitter ClangBuiltinsEmitter ClangBuiltinTemplatesEmitter ClangBuiltinTraitsEmitter
     ClangCommentCommandInfoEmitter ClangCommentHTMLNamedCharacterReferenceEmitter ClangCommentHTMLTagsEmitter
@@ -124,5 +123,4 @@ program clang-tblgen CRT clang/utils/TableGen/ ASTTableGen ClangASTNodesEmitter 
     -DRC_VERSION_FIELD_1=24 -DRC_VERSION_FIELD_2=0 -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 OBJECTS
     LLVMSupportEntry LINK windows:!instrument:${nodefaultlib} linux:!instrument:-nostdlib
     linux:!instrument:-static LIBS LLVMSupport LLVMTableGen windows:ntdll linux:LLVMSupport LLVMDemangle
-    windows:kernel32 windows:user32 windows:gdi32 windows:winspool windows:shell32 windows:ole32 windows:oleaut32
-    windows:uuid windows:comdlg32 windows:advapi32 instrument:clang_rt.profile
+    windows:kernel32 instrument:clang_rt.profile
