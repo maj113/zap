@@ -36,6 +36,8 @@ void *pages::tryMap(size_t Bytes) {
   return VirtualAlloc(nullptr, Bytes, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
 }
 
+size_t pages::addressSpaceLimit() { return ~size_t(0); }
+
 void pages::decommit(void *Address, size_t Bytes) {
   VirtualFree(Address, Bytes, MEM_DECOMMIT);
 }
@@ -60,6 +62,21 @@ void *pages::tryMap(size_t Bytes) {
   long Base =
       sysMmap(nullptr, Bytes, ProtRead | ProtWrite, MapPrivate | MapAnonymous);
   return syscallFailed(Base) ? nullptr : reinterpret_cast<void *>(Base);
+}
+
+// Read once: every arena asks at its first allocation.
+size_t pages::addressSpaceLimit() {
+  static size_t Cached; // 0 before the first call.
+  size_t Limit = __atomic_load_n(&Cached, __ATOMIC_RELAXED);
+  if (!Limit) {
+    unsigned long Values[2]; // struct rlimit: the soft and the hard limit.
+    Limit = syscallFailed(syscall6(97 /*getrlimit*/, 9 /*RLIMIT_AS*/,
+                                   reinterpret_cast<long>(Values), 0, 0, 0, 0))
+                ? ~size_t(0)
+                : Values[0];
+    __atomic_store_n(&Cached, Limit, __ATOMIC_RELAXED);
+  }
+  return Limit;
 }
 
 // The pages stay read-write (DecommitKeepsAccess): taking the access away
