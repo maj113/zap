@@ -1422,14 +1422,6 @@ public:
   /// evaluated.
   const APValue *getEvaluatedValue() const;
 
-  /// Evaluate the destruction of this variable to determine if it constitutes
-  /// constant destruction.
-  ///
-  /// \pre hasConstantInitialization()
-  /// \return \c true if this variable has constant destruction, \c false if
-  ///         not.
-  bool evaluateDestruction(SmallVectorImpl<PartialDiagnosticAt> &Notes) const;
-
   /// Evaluate the destruction of a variable that is required by the language to
   /// have constant destruction.
   ///
@@ -1821,9 +1813,6 @@ public:
 
     setParameterIndex(parameterIndex);
   }
-
-  /// Determines whether this parameter is destroyed in the callee function.
-  bool isDestroyedInCallee() const;
 
   unsigned getFunctionScopeDepth() const { return ParmVarDeclBits.ScopeDepth; }
 
@@ -3670,11 +3659,7 @@ class TypedefNameDecl : public TypeDecl, public Redeclarable<TypedefNameDecl> {
     QualType second;
   };
 
-  /// If int part is 0, we have not computed IsTransparentTag.
-  /// Otherwise, IsTransparentTag is (getInt() >> 1).
-  mutable llvm::PointerIntPair<
-      llvm::PointerUnion<TypeSourceInfo *, ModedTInfo *>, 2>
-      MaybeModedTInfo;
+  llvm::PointerUnion<TypeSourceInfo *, ModedTInfo *> MaybeModedTInfo;
 
   void anchor() override;
 
@@ -3683,7 +3668,7 @@ protected:
                   SourceLocation StartLoc, SourceLocation IdLoc,
                   const IdentifierInfo *Id, TypeSourceInfo *TInfo)
       : TypeDecl(DK, DC, IdLoc, Id, StartLoc), redeclarable_base(C),
-        MaybeModedTInfo(TInfo, 0) {}
+        MaybeModedTInfo(TInfo) {}
 
   using redeclarable_base = Redeclarable<TypedefNameDecl>;
 
@@ -3711,27 +3696,24 @@ public:
   using redeclarable_base::isFirstDecl;
 
   bool isModed() const {
-    return isa<ModedTInfo *>(MaybeModedTInfo.getPointer());
+    return isa<ModedTInfo *>(MaybeModedTInfo);
   }
 
   TypeSourceInfo *getTypeSourceInfo() const {
-    return isModed() ? cast<ModedTInfo *>(MaybeModedTInfo.getPointer())->first
-                     : cast<TypeSourceInfo *>(MaybeModedTInfo.getPointer());
+    return isModed() ? cast<ModedTInfo *>(MaybeModedTInfo)->first
+                     : cast<TypeSourceInfo *>(MaybeModedTInfo);
   }
 
   QualType getUnderlyingType() const {
-    return isModed() ? cast<ModedTInfo *>(MaybeModedTInfo.getPointer())->second
-                     : cast<TypeSourceInfo *>(MaybeModedTInfo.getPointer())
-                           ->getType();
+    return isModed() ? cast<ModedTInfo *>(MaybeModedTInfo)->second
+                     : cast<TypeSourceInfo *>(MaybeModedTInfo)->getType();
   }
 
-  void setTypeSourceInfo(TypeSourceInfo *newType) {
-    MaybeModedTInfo.setPointer(newType);
-  }
+  void setTypeSourceInfo(TypeSourceInfo *newType) { MaybeModedTInfo = newType; }
 
   void setModedTypeSourceInfo(TypeSourceInfo *unmodedTSI, QualType modedTy) {
-    MaybeModedTInfo.setPointer(new (getASTContext(), 8)
-                                   ModedTInfo({unmodedTSI, modedTy}));
+    MaybeModedTInfo =
+        new (getASTContext(), 8) ModedTInfo({unmodedTSI, modedTy});
   }
 
   /// Retrieves the canonical declaration of this typedef-name.
@@ -3745,14 +3727,6 @@ public:
   /// this typedef declaration.
   TagDecl *getAnonDeclWithTypedefName(bool AnyRedecl = false) const;
 
-  /// Determines if this typedef shares a name and spelling location with its
-  /// underlying tag type, as is the case with the NS_ENUM macro.
-  bool isTransparentTag() const {
-    if (MaybeModedTInfo.getInt())
-      return MaybeModedTInfo.getInt() & 0x2;
-    return isTransparentTagSlow();
-  }
-
   // These types are created lazily, use the ASTContext methods to obtain them.
   const Type *getTypeForDecl() const = delete;
   void setTypeForDecl(const Type *TD) = delete;
@@ -3762,9 +3736,6 @@ public:
   static bool classofKind(Kind K) {
     return K >= firstTypedefName && K <= lastTypedefName;
   }
-
-private:
-  bool isTransparentTagSlow() const;
 };
 
 /// Represents the declaration of a typedef-name via the 'typedef'
@@ -4626,23 +4597,6 @@ public:
 
   /// Returns the number of fields (non-static data members) in this record.
   unsigned getNumFields() const;
-
-  /// noload_fields - Iterate over the fields stored in this record
-  /// that are currently loaded; don't attempt to retrieve anything
-  /// from an external source.
-  field_range noload_fields() const {
-    return field_range(noload_field_begin(), noload_field_end());
-  }
-
-  field_iterator noload_field_begin() const;
-  field_iterator noload_field_end() const {
-    return field_iterator(decl_iterator());
-  }
-
-  // Whether there are any fields (non-static data members) in this record.
-  bool noload_field_empty() const {
-    return noload_field_begin() == noload_field_end();
-  }
 
   /// Note that the definition of this type is now complete.
   virtual void completeDefinition();

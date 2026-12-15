@@ -2537,7 +2537,6 @@ public:
   bool isDependentAddressSpaceType() const;     // value-dependent address space qualifier
   bool isObjCRetainableType() const;            // ObjC object or block pointer
   bool isObjCLifetimeType() const;              // (array of)* retainable type
-  bool isObjCIndirectLifetimeType() const;      // (pointer to)* lifetime type
   bool isDecltypeType() const;
   /// Was this type written with the special inert-in-ARC __unsafe_unretained
   /// qualifier?
@@ -2548,8 +2547,6 @@ public:
   bool isObjCInertUnsafeUnretainedType() const {
     return hasAttr(attr::ObjCInertUnsafeUnretained);
   }
-
-bool isCARCBridgableType() const;
   bool isTemplateTypeParmType() const;          // C++ template type parameter
   bool isNullPtrType() const;                   // C++11 std::nullptr_t or
                                                 // C23   nullptr_t
@@ -2562,9 +2559,6 @@ bool isCARCBridgableType() const;
   bool isTypedefNameType() const;               // typedef or alias template
   bool isMetaInfoType() const;                  // C++26 std::meta::info
   bool isBitIntType() const;                    // Bit-precise integer type
-
-/// Return the implicit lifetime for this type, which must not be dependent.
-  Qualifiers::ObjCLifetime getObjCARCImplicitLifetime() const;
 
   enum ScalarTypeKind {
     STK_CPointer,
@@ -2873,10 +2867,6 @@ bool isCARCBridgableType() const;
 
   /// Determine the linkage and visibility of this type.
   LinkageInfo getLinkageAndVisibility() const;
-
-  /// True if the computed linkage is valid. Used for consistency
-  /// checking. Should always return true.
-  bool isLinkageValid() const;
 
   /// Determine the nullability of the given type.
   ///
@@ -5981,9 +5971,6 @@ private:
                  QualType equivalent)
       : AttributedType(canon, attrKind, nullptr, modified, equivalent) {}
 
-  AttributedType(QualType canon, const Attr *attr, QualType modified,
-                 QualType equivalent);
-
 private:
   AttributedType(QualType canon, attr::Kind attrKind, const Attr *attr,
                  QualType modified, QualType equivalent);
@@ -6000,23 +5987,6 @@ public:
 
   bool isSugared() const { return true; }
   QualType desugar() const { return getEquivalentType(); }
-
-  /// Does this attribute behave like a type qualifier?
-  ///
-  /// A type qualifier adjusts a type to provide specialized rules for
-  /// a specific object, like the standard const and volatile qualifiers.
-  /// This includes attributes controlling things like nullability,
-  /// address spaces, and ARC ownership.  The value of the object is still
-  /// largely described by the modified type.
-  ///
-  /// In contrast, many type attributes "rewrite" their modified type to
-  /// produce a fundamentally different type, not necessarily related in any
-  /// formalizable way to the original type.  For example, calling convention
-  /// and vector attributes are not simple type qualifiers.
-  ///
-  /// Type qualifiers are often, but not always, reflected in the canonical
-  /// type.
-  bool isQualifier() const;
 
   bool isMSTypeSpec() const;
 
@@ -7050,10 +7020,6 @@ inline FunctionType::ExtInfo getFunctionExtInfo(const Type &t) {
     return FT->getExtInfo();
 
   return FunctionType::ExtInfo();
-}
-
-inline FunctionType::ExtInfo getFunctionExtInfo(QualType t) {
-  return getFunctionExtInfo(*t);
 }
 
 /// Determine whether this type is more

@@ -4596,22 +4596,6 @@ QualType ASTContext::getBTFTagAttributedType(const BTFTypeTagAttr *BTFAttr,
   return QualType(Ty, 0);
 }
 
-QualType ASTContext::getOverflowBehaviorType(const OverflowBehaviorAttr *Attr,
-                                             QualType Underlying) const {
-  const IdentifierInfo *II = Attr->getBehaviorKind();
-  StringRef IdentName = II->getName();
-  OverflowBehaviorType::OverflowBehaviorKind Kind;
-  if (IdentName == "wrap") {
-    Kind = OverflowBehaviorType::OverflowBehaviorKind::Wrap;
-  } else if (IdentName == "trap") {
-    Kind = OverflowBehaviorType::OverflowBehaviorKind::Trap;
-  } else {
-    return Underlying;
-  }
-
-  return getOverflowBehaviorType(Kind, Underlying);
-}
-
 QualType ASTContext::getOverflowBehaviorType(
     OverflowBehaviorType::OverflowBehaviorKind Kind,
     QualType Underlying) const {
@@ -8898,72 +8882,6 @@ bool ASTContext::mergeExtParameterInfo(
   return true;
 }
 
-/// mergeObjCGCQualifiers - This routine merges ObjC's GC attribute of 'LHS' and
-/// 'RHS' attributes and returns the merged version; including for function
-/// return types.
-QualType ASTContext::mergeObjCGCQualifiers(QualType LHS, QualType RHS) {
-  QualType LHSCan = getCanonicalType(LHS),
-  RHSCan = getCanonicalType(RHS);
-  // If two types are identical, they are compatible.
-  if (LHSCan == RHSCan)
-    return LHS;
-  if (RHSCan->isFunctionType()) {
-    if (!LHSCan->isFunctionType())
-      return {};
-    QualType OldReturnType =
-        cast<FunctionType>(RHSCan.getTypePtr())->getReturnType();
-    QualType NewReturnType =
-        cast<FunctionType>(LHSCan.getTypePtr())->getReturnType();
-    QualType ResReturnType =
-      mergeObjCGCQualifiers(NewReturnType, OldReturnType);
-    if (ResReturnType.isNull())
-      return {};
-    if (ResReturnType == NewReturnType || ResReturnType == OldReturnType) {
-      // id foo(); ... __strong id foo(); or: __strong id foo(); ... id foo();
-      // In either case, use OldReturnType to build the new function type.
-      const auto *F = LHS->castAs<FunctionType>();
-      if (const auto *FPT = cast<FunctionProtoType>(F)) {
-        FunctionProtoType::ExtProtoInfo EPI = FPT->getExtProtoInfo();
-        EPI.ExtInfo = getFunctionExtInfo(LHS);
-        QualType ResultType =
-            getFunctionType(OldReturnType, FPT->getParamTypes(), EPI);
-        return ResultType;
-      }
-    }
-    return {};
-  }
-
-  // If the qualifiers are different, the types can still be merged.
-  Qualifiers LQuals = LHSCan.getLocalQualifiers();
-  Qualifiers RQuals = RHSCan.getLocalQualifiers();
-
-  if (LQuals.withoutObjCGCAttr() != RQuals.withoutObjCGCAttr()) {
-    // Reject immediately, if anything but the GC qualifiers is different.
-    return {};
-  }
-
-  if (LQuals != RQuals) {
-    // Exactly one GC qualifier difference is allowed: __strong is
-    // okay if the other type has no GC qualifier but is an Objective
-    // C object pointer (i.e. implicitly strong by default).  We fix
-    // this by pretending that the unqualified type was actually
-    // qualified __strong.
-    Qualifiers::GC GC_L = LQuals.getObjCGCAttr();
-    Qualifiers::GC GC_R = RQuals.getObjCGCAttr();
-    assert((GC_L != GC_R) && "unequal qualifier sets had only equal elements");
-
-    if (GC_L == Qualifiers::Weak || GC_R == Qualifiers::Weak)
-      return {};
-
-    if (GC_L == Qualifiers::Strong)
-      return LHS;
-    if (GC_R == Qualifiers::Strong)
-      return RHS;
-    return {};
-  }
-  return {};
-}
-
 //===----------------------------------------------------------------------===//
 //                         Integer Predicates
 //===----------------------------------------------------------------------===//
@@ -9522,18 +9440,6 @@ static QualType DecodeTypeFromStr(const char *&Str, const ASTContext &Context,
          "Integer constant 'I' type must be an integer");
 
   return Type;
-}
-
-// On some targets such as PowerPC, some of the builtins are defined with custom
-// type descriptors for target-dependent types. These descriptors are decoded in
-// other functions, but it may be useful to be able to fall back to default
-// descriptor decoding to define builtins mixing target-dependent and target-
-// independent types. This function allows decoding one type descriptor with
-// default decoding.
-QualType ASTContext::DecodeTypeStr(const char *&Str, const ASTContext &Context,
-                                   GetBuiltinTypeError &Error, bool &RequireICE,
-                                   bool AllowTypeModifiers) const {
-  return DecodeTypeFromStr(Str, Context, Error, RequireICE, AllowTypeModifiers);
 }
 
 /// GetBuiltinType - Return the type for the specified builtin.

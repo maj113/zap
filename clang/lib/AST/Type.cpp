@@ -3455,10 +3455,6 @@ InjectedClassNameType::InjectedClassNameType(ElaboratedTypeKeyword Keyword,
     : TagType(TypeClass::InjectedClassName, Keyword, Qualifier, TD,
               /*OwnsTag=*/false, IsInjected, CanonicalType) {}
 
-AttributedType::AttributedType(QualType canon, const Attr *attr,
-                               QualType modified, QualType equivalent)
-    : AttributedType(canon, attr->getKind(), attr, modified, equivalent) {}
-
 AttributedType::AttributedType(QualType canon, attr::Kind attrKind,
                                const Attr *attr, QualType modified,
                                QualType equivalent)
@@ -3466,30 +3462,6 @@ AttributedType::AttributedType(QualType canon, attr::Kind attrKind,
       ModifiedType(modified), EquivalentType(equivalent) {
   AttributedTypeBits.AttrKind = attrKind;
   assert(!attr || attr->getKind() == attrKind);
-}
-
-bool AttributedType::isQualifier() const {
-  // FIXME: Generate this with TableGen.
-  switch (getAttrKind()) {
-  // These are type qualifiers in the traditional C sense: they annotate
-  // something about a specific value/variable of a type.  (They aren't
-  // always part of the canonical type, though.)
-  case attr::ObjCGC:
-  case attr::ObjCOwnership:
-  case attr::ObjCInertUnsafeUnretained:
-  case attr::TypeNonNull:
-  case attr::TypeNullable:
-  case attr::TypeNullableResult:
-  case attr::TypeNullUnspecified:
-  case attr::LifetimeBound:
-  case attr::AddressSpace:
-    return true;
-
-  // All other type attributes aren't qualifiers; they rewrite the modified
-  // type to be a semantically different type.
-  default:
-    return false;
-  }
 }
 
 bool AttributedType::isMSTypeSpec() const {
@@ -4032,16 +4004,6 @@ LinkageInfo LinkageComputer::computeTypeLinkageInfo(const Type *T) {
   llvm_unreachable("unhandled type class");
 }
 
-bool Type::isLinkageValid() const {
-  if (!TypeBits.isCacheValid())
-    return true;
-
-  Linkage L = LinkageComputer{}
-                  .computeTypeLinkageInfo(getCanonicalTypeInternal())
-                  .getLinkage();
-  return L == TypeBits.getLinkage();
-}
-
 LinkageInfo LinkageComputer::getTypeLinkageAndVisibility(const Type *T) {
   if (!T->isCanonicalUnqualified())
     return computeTypeLinkageInfo(T->getCanonicalTypeInternal());
@@ -4230,24 +4192,8 @@ bool Type::isSignableIntegerType(const ASTContext &Ctx) const {
   return Ctx.getTypeSize(this) == Ctx.getTypeSize(Ctx.VoidPtrTy);
 }
 
-Qualifiers::ObjCLifetime Type::getObjCARCImplicitLifetime() const {
-  return Qualifiers::OCL_Strong;
-}
-
 bool Type::isObjCRetainableType() const {
   return isBlockPointerType();
-}
-
-bool Type::isObjCIndirectLifetimeType() const {
-  if (isObjCLifetimeType())
-    return true;
-  if (const auto *OPT = getAs<PointerType>())
-    return OPT->getPointeeType()->isObjCIndirectLifetimeType();
-  if (const auto *Ref = getAs<ReferenceType>())
-    return Ref->getPointeeType()->isObjCIndirectLifetimeType();
-  if (const auto *MemPtr = getAs<MemberPointerType>())
-    return MemPtr->getPointeeType()->isObjCIndirectLifetimeType();
-  return false;
 }
 
 /// Returns true if objects of this type have lifetime semantics under
@@ -4257,16 +4203,6 @@ bool Type::isObjCLifetimeType() const {
   while (const ArrayType *array = type->getAsArrayTypeUnsafe())
     type = array->getElementType().getTypePtr();
   return type->isObjCRetainableType();
-}
-
-/// Determine whether the given type T is a "bridgeable" C type.
-bool Type::isCARCBridgableType() const {
-  const auto *Pointer = getAsCanonical<PointerType>();
-  if (!Pointer)
-    return false;
-
-  QualType Pointee = Pointer->getPointeeType();
-  return Pointee->isVoidType() || Pointee->isRecordType();
 }
 
 bool Type::hasSizedVLAType() const {

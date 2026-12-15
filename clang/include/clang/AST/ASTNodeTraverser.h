@@ -278,10 +278,6 @@ public:
     });
   }
 
-  void Visit(const ConceptReference *R) {
-    getNodeDelegate().AddChild([=] { getNodeDelegate().Visit(R); });
-  }
-
   void Visit(const APValue &Value, QualType Ty) {
     getNodeDelegate().AddChild([=] { getNodeDelegate().Visit(Value, Ty); });
   }

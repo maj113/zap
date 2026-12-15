@@ -238,7 +238,7 @@ Sema::Sema(Preprocessor &pp, ASTContext &ctxt, ASTConsumer &consumer,
       AnalysisWarnings(*this), ThreadSafetyDeclCache(nullptr),
       LateTemplateParser(nullptr), OpaqueParser(nullptr), CurContext(nullptr),
       ExternalSource(nullptr), StackHandler(Diags), CurScope(nullptr),
-      Ident_super(nullptr), ARMSema(*this),
+      ARMSema(*this),
       ObjCPtr(std::make_unique<SemaObjC>(*this)), PseudoObjectSema(*this),
       X86Sema(*this),
       MSPointerToMemberRepresentationMethod(
@@ -2152,12 +2152,6 @@ bool Sema::tryToRecoverWithCall(ExprResult &E, const PartialDiagnostic &PD,
     notePlausibleOverloads(*this, Loc, Overloads, IsPlausibleResult);
   E = ExprError();
   return true;
-}
-
-IdentifierInfo *Sema::getSuperIdentifier() const {
-  if (!Ident_super)
-    Ident_super = &Context.Idents.get("super");
-  return Ident_super;
 }
 
 void Sema::PushCapturedRegionScope(Scope *S, CapturedDecl *CD, RecordDecl *RD,

@@ -84,9 +84,6 @@ class ASTConstraintSatisfaction final
   ASTConstraintSatisfaction(const ASTContext &C,
                             const ConstraintSatisfaction &Satisfaction);
 
-  ASTConstraintSatisfaction(const ASTContext &C,
-                            const ASTConstraintSatisfaction &Satisfaction);
-
 public:
   const UnsatisfiedConstraintRecord *begin() const {
     return getTrailingObjects();
@@ -108,9 +105,6 @@ public:
 
   static ASTConstraintSatisfaction *
   Create(const ASTContext &C, const ConstraintSatisfaction &Satisfaction);
-
-  static ASTConstraintSatisfaction *
-  Rebuild(const ASTContext &C, const ASTConstraintSatisfaction &Satisfaction);
 };
 
 /// A reference to a concept and its template args, as it appears in the code.

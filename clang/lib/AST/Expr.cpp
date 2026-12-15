@@ -2893,44 +2893,6 @@ bool Expr::isUnusedResultAWarning(const Expr *&WarnE, SourceLocation &Loc,
   }
 }
 
-/// isOBJCGCCandidate - Check if an expression is objc gc'able.
-/// returns true, if it is; false otherwise.
-bool Expr::isOBJCGCCandidate(ASTContext &Ctx) const {
-  const Expr *E = IgnoreParens();
-  switch (E->getStmtClass()) {
-  default:
-    return false;
-  case Expr::UnaryOperatorClass:
-    return cast<UnaryOperator>(E)->getSubExpr()->isOBJCGCCandidate(Ctx);
-  case ImplicitCastExprClass:
-    return cast<ImplicitCastExpr>(E)->getSubExpr()->isOBJCGCCandidate(Ctx);
-  case MaterializeTemporaryExprClass:
-    return cast<MaterializeTemporaryExpr>(E)->getSubExpr()->isOBJCGCCandidate(
-        Ctx);
-  case CStyleCastExprClass:
-    return cast<CStyleCastExpr>(E)->getSubExpr()->isOBJCGCCandidate(Ctx);
-  case DeclRefExprClass: {
-    const Decl *D = cast<DeclRefExpr>(E)->getDecl();
-
-    if (const VarDecl *VD = dyn_cast<VarDecl>(D)) {
-      if (VD->hasGlobalStorage())
-        return true;
-      QualType T = VD->getType();
-      // dereferencing to a  pointer is always a gc'able candidate,
-      // unless it is __weak.
-      return T->isPointerType();
-    }
-    return false;
-  }
-  case MemberExprClass: {
-    const MemberExpr *M = cast<MemberExpr>(E);
-    return M->getBase()->isOBJCGCCandidate(Ctx);
-  }
-  case ArraySubscriptExprClass:
-    return cast<ArraySubscriptExpr>(E)->getBase()->isOBJCGCCandidate(Ctx);
-  }
-}
-
 bool Expr::isBoundMemberFunction(ASTContext &Ctx) const {
   if (isTypeDependent())
     return false;

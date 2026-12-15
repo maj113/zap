@@ -19314,10 +19314,6 @@ ExprResult Sema::checkUnknownAnyCast(SourceRange TypeRange, QualType CastType,
   return CastExpr;
 }
 
-ExprResult Sema::forceUnknownAnyToType(Expr *E, QualType ToType) {
-  return RebuildUnknownAnyExpr(*this, ToType).Visit(E);
-}
-
 ExprResult Sema::checkUnknownAnyArg(SourceLocation callLoc,
                                     Expr *arg, QualType &paramType) {
   // If the syntactic form of the argument is not an explicit cast of
