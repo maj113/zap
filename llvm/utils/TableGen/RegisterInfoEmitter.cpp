@@ -705,6 +705,93 @@ static void printStorageOffset(raw_ostream &OS, StringRef TargetName,
      << DataIdx << "]) - " << ClassIdx << " * sizeof(MCRegisterClass)";
 }
 
+// Emits the tables and the lookup of a map from (register class, sub-register
+// index) to a register class, as the body of a function with the parameters RC
+// and Idx. Entries holds NumIdx entries per class: the EnumValue of the class
+// for index I + 1, or -1 for none. Most entries are empty, so each class has a
+// bit mask over the indices, and the classes of the set bits follow each other
+// in one array, found by the rank of the bit. With SelfID, an entry that is the
+// class itself (getSubClassWithSubReg) is only a bit in a second mask.
+static void emitSubRegClassLookup(raw_ostream &OS, ArrayRef<StringRef> Names,
+                                  ArrayRef<int> Entries, size_t NumIdx,
+                                  bool SelfID) {
+  const size_t NumClasses = Names.size();
+  const size_t Words = (NumIdx + 63) / 64;
+  std::vector<uint64_t> Self(NumClasses * Words), Mask(NumClasses * Words);
+  std::vector<unsigned> Start(NumClasses), Value;
+  bool AnySelf = false;
+  for (size_t C = 0; C != NumClasses; ++C) {
+    Start[C] = Value.size();
+    for (size_t I = 0; I != NumIdx; ++I) {
+      int E = Entries[C * NumIdx + I];
+      if (E < 0)
+        continue;
+      uint64_t Bit = uint64_t(1) << (I % 64);
+      if (SelfID && (size_t)E == C) {
+        Self[C * Words + I / 64] |= Bit;
+        AnySelf = true;
+      } else {
+        Mask[C * Words + I / 64] |= Bit;
+        Value.push_back(E);
+      }
+    }
+  }
+  auto EmitMasks = [&](StringRef Name, ArrayRef<uint64_t> Bits) {
+    OS << formatv("  static constexpr uint64_t {}[{}][{}] = {{\n", Name,
+                  NumClasses, Words);
+    for (size_t C = 0; C != NumClasses; ++C) {
+      OS << "    {";
+      for (size_t W = 0; W != Words; ++W)
+        OS << (W ? ", " : "") << format_hex(Bits[C * Words + W], 18);
+      OS << "},\t// " << Names[C] << '\n';
+    }
+    OS << "  };\n";
+  };
+  if (AnySelf) {
+    OS << "  // Bit Idx - 1 of a class's row: the class itself has index Idx\n";
+    EmitMasks("Self", Self);
+  }
+  if (!Value.empty()) {
+    OS << "  // Bit Idx - 1 of a class's row: Classes[Start[class] + the bit's "
+          "rank]\n";
+    EmitMasks("Mask", Mask);
+    OS << formatv("  static constexpr {} Start[{}] = {{",
+                  getMinimalTypeForRange(Value.size()), NumClasses);
+    for (size_t C = 0; C != NumClasses; ++C)
+      OS << (C % 16 ? " " : "\n    ") << Start[C] << ',';
+    OS << formatv("\n  };\n  static constexpr {} Classes[{}] = {{",
+                  getMinimalTypeForRange(NumClasses), Value.size());
+    for (size_t V = 0; V != Value.size(); ++V)
+      OS << (V % 16 ? " " : "\n    ") << Value[V] << ',';
+    OS << "\n  };\n";
+  }
+  OS << formatv(R"(  assert(RC && "Missing regclass");
+  if (!Idx) return RC;
+  --Idx;
+  assert(Idx < {} && "Bad subreg");
+)",
+                NumIdx);
+  if (!AnySelf && Value.empty()) {
+    OS << "  return nullptr;\n}\n\n";
+    return;
+  }
+  OS << "  unsigned ID = RC->getID(), W = Idx / 64;\n"
+        "  uint64_t Bit = uint64_t(1) << (Idx % 64);\n";
+  if (AnySelf)
+    OS << "  if (Self[ID][W] & Bit)\n    return RC;\n";
+  if (Value.empty()) {
+    OS << "  return nullptr;\n}\n\n";
+    return;
+  }
+  OS << "  const uint64_t *Row = Mask[ID];\n"
+        "  if (!(Row[W] & Bit))\n    return nullptr;\n"
+        "  unsigned I = Start[ID] + llvm::popcount(Row[W] & (Bit - 1));\n";
+  if (Words > 1)
+    OS << "  for (unsigned P = 0; P != W; ++P)\n"
+          "    I += llvm::popcount(Row[P]);\n";
+  OS << "  return getRegClass(Classes[I]);\n}\n\n";
+}
+
 // Try to combine Idx's compose map into Vec if it is compatible.
 // Return false if it's not possible.
 static bool combine(const CodeGenSubRegIndex *Idx,
@@ -1731,75 +1818,37 @@ void RegisterInfoEmitter::runTargetDesc(raw_ostream &OS, raw_ostream &MainOS,
   }
 
   if (!SubRegIndices.empty()) {
+    std::vector<StringRef> Names;
+    for (const auto &RC : RegisterClasses)
+      Names.push_back(RC.getName());
+    std::vector<int> Entries;
+    Entries.reserve(Names.size() * SubRegIndicesSize);
+
     // Emit getSubClassWithSubReg.
     OS << "const TargetRegisterClass *" << ClassName
        << "::getSubClassWithSubReg(const TargetRegisterClass *RC, unsigned Idx)"
        << " const {\n";
-    // Use the smallest type that can hold a regclass ID with room for a
-    // sentinel.
-    const size_t NumRegClasses = RegisterClasses.size();
-    const char *RegClassTy = getMinimalTypeForRange(NumRegClasses + 1);
-    auto EmitTableLookup = [&]() {
-      OS << formatv(R"(
-  };
-  assert(RC && "Missing regclass");
-  if (!Idx) return RC;
-  --Idx;
-  assert(Idx < {} && "Bad subreg");
-  unsigned TV = Table[RC->getID()][Idx];
-  return TV ? getRegClass(TV - 1) : nullptr;
-})",
-                    SubRegIndicesSize);
-    };
-
-    OS << formatv("  static constexpr {} Table[{}][{}] = {{\n", RegClassTy,
-                  NumRegClasses, SubRegIndicesSize);
-    for (const auto &RC : RegisterClasses) {
-      OS << "    {\t// " << RC.getName() << "\n";
+    for (const auto &RC : RegisterClasses)
       for (auto &Idx : SubRegIndices) {
-        if (CodeGenRegisterClass *SRC = RC.getSubClassWithSubReg(&Idx))
-          OS << "      " << SRC->EnumValue + 1 << ",\t// " << Idx.getName()
-             << " -> " << SRC->getName() << "\n";
-        else
-          OS << "      0,\t// " << Idx.getName() << "\n";
+        CodeGenRegisterClass *SRC = RC.getSubClassWithSubReg(&Idx);
+        Entries.push_back(SRC ? (int)SRC->EnumValue : -1);
       }
-      OS << "    },\n";
-    }
-    EmitTableLookup();
+    emitSubRegClassLookup(OS, Names, Entries, SubRegIndicesSize, true);
 
     // Emit getSubRegisterClass.
     OS << "const TargetRegisterClass *" << ClassName
        << "::getSubRegisterClass(const TargetRegisterClass *RC, unsigned Idx)"
        << " const {\n";
-
-    OS << formatv("  static constexpr {} Table[{}][{}] = {{\n", RegClassTy,
-                  NumRegClasses, SubRegIndicesSize);
-    for (const auto &RC : RegisterClasses) {
-      OS << "    {\t// " << RC.getName() << '\n';
+    Entries.clear();
+    for (const auto &RC : RegisterClasses)
       for (auto &Idx : SubRegIndices) {
         std::optional<std::pair<CodeGenRegisterClass *, CodeGenRegisterClass *>>
             MatchingSubClass = RC.getMatchingSubClassWithSubRegs(RegBank, &Idx);
-
-        unsigned EnumValue = 0;
-        if (MatchingSubClass) {
-          CodeGenRegisterClass *SubRegClass = MatchingSubClass->second;
-          EnumValue = SubRegClass->EnumValue + 1;
-        }
-
-        OS << "      " << EnumValue << ",\t// " << RC.getName() << ':'
-           << Idx.getName();
-
-        if (MatchingSubClass) {
-          CodeGenRegisterClass *SubRegClass = MatchingSubClass->second;
-          OS << " -> " << SubRegClass->getName();
-        }
-
-        OS << '\n';
+        Entries.push_back(MatchingSubClass
+                              ? (int)MatchingSubClass->second->EnumValue
+                              : -1);
       }
-
-      OS << "    },\n";
-    }
-    EmitTableLookup();
+    emitSubRegClassLookup(OS, Names, Entries, SubRegIndicesSize, false);
   }
 
   EmitRegUnitPressure(OS, ClassName);
