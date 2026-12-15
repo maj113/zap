@@ -18,7 +18,6 @@
 #include "CodeGenFunction.h"
 #include "CodeGenPGO.h"
 #include "ConstantEmitter.h"
-#include "QualTypeMapper.h"
 #include "TargetInfo.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/CharUnits.h"
@@ -38,8 +37,6 @@
 #include "clang/CodeGen/ConstantInitBuilder.h"
 #include "clang/CodeGenUtils/ModuleUtils.h"
 #include "clang/Lex/Preprocessor.h"
-#include "llvm/ABI/IRTypeMapper.h"
-#include "llvm/ABI/TargetInfo.h"
 #include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/StringExtras.h"
@@ -130,115 +127,6 @@ const TargetCodeGenInfo &CodeGenModule::getTargetCodeGenInfo() {
   return *TheTargetCodeGenInfo;
 }
 
-bool CodeGenModule::shouldUseLLVMABILowering(unsigned CallingConv) const {
-  if (!CodeGenOpts.ExperimentalABILowering)
-    return false;
-
-  const llvm::Triple &T = getTriple();
-  if (T.getArch() == llvm::Triple::aarch64)
-    return true;
-
-  if (T.getArch() == llvm::Triple::x86_64 && !T.isOSWindows() &&
-      !T.isOSDarwin()) {
-    switch (CallingConv) {
-    case llvm::CallingConv::Win64:
-    case llvm::CallingConv::X86_RegCall:
-    case llvm::CallingConv::X86_FastCall:
-    case llvm::CallingConv::X86_VectorCall:
-    case llvm::CallingConv::X86_StdCall:
-    case llvm::CallingConv::X86_ThisCall:
-    // These conventions are not yet handled by X86_64TargetInfo::computeInfo,
-    // so they must fall back to Clang's classic ABIInfo rather than hit its
-    // unreachable.
-    case llvm::CallingConv::Intel_OCL_BI:
-    case llvm::CallingConv::PreserveMost:
-    case llvm::CallingConv::PreserveAll:
-    case llvm::CallingConv::PreserveNone:
-      return false;
-    default:
-      return true;
-    }
-  }
-  return false;
-}
-
-static void initializeCommonABICompatInfo(llvm::abi::ABICompatInfo &CompatInfo,
-                                          const LangOptions::ClangABI Compat) {
-  CompatInfo.IsMatrixHA = Compat > LangOptions::ClangABI::Ver23;
-}
-
-static void initializeX86ABICompatInfo(llvm::abi::X86ABICompatInfo &CompatInfo,
-                                       const llvm::Triple &T,
-                                       const LangOptions::ClangABI Compat) {
-  initializeCommonABICompatInfo(CompatInfo, Compat);
-  CompatInfo.ClassifyIntegerMMXAsSSE =
-      Compat > LangOptions::ClangABI::Ver3_8 && !T.isOSDarwin();
-  CompatInfo.HonorsRevision98 = !T.isOSDarwin();
-  CompatInfo.PassInt128VectorsInMem =
-      Compat > LangOptions::ClangABI::Ver9 && T.isOSLinux();
-  // Clang <= 20.0 did not do this.
-  CompatInfo.ReturnCXXRecordGreaterThan128InMem =
-      Compat > LangOptions::ClangABI::Ver20;
-  CompatInfo.Clang11Compat = Compat <= LangOptions::ClangABI::Ver11;
-  CompatInfo.ClassifyUnnamedBitFields = Compat > LangOptions::ClangABI::Ver23;
-}
-
-const llvm::abi::TargetInfo &
-CodeGenModule::getLLVMABITargetInfo(llvm::abi::TypeBuilder &TB) {
-  if (TheLLVMABITargetInfo)
-    return *TheLLVMABITargetInfo;
-
-  const llvm::Triple &T = getTriple();
-
-  switch (T.getArch()) {
-  default:
-    llvm_unreachable("LLVMABI lowering requested for an unsupported target");
-
-  case llvm::Triple::aarch64: {
-    llvm::abi::AArch64ABIOptions Opts;
-    StringRef ABI = getTarget().getABI();
-    if (ABI == "darwinpcs")
-      Opts.Kind = llvm::abi::AArch64ABIKind::DarwinPCS;
-    else if (T.isOSWindows())
-      Opts.Kind = llvm::abi::AArch64ABIKind::Win64;
-    else if (ABI == "aapcs-soft")
-      Opts.Kind = llvm::abi::AArch64ABIKind::AAPCSSoft;
-    else
-      Opts.Kind = llvm::abi::AArch64ABIKind::AAPCS;
-
-    Opts.IsCXX = getLangOpts().CPlusPlus;
-    Opts.IsMachO = T.isOSBinFormatMachO();
-    Opts.IsAndroidOrOHOS = T.isAndroid();
-    Opts.IsWindowsArm64EC = T.isWindowsArm64EC();
-    Opts.IsMicrosoftCXXABI = getTarget().getCXXABI().isMicrosoft();
-
-    initializeCommonABICompatInfo(Opts.CompatInfo,
-                                  getLangOpts().getClangABICompat());
-
-    TheLLVMABITargetInfo = llvm::abi::createAArch64TargetInfo(TB, Opts);
-    return *TheLLVMABITargetInfo;
-  }
-
-  case llvm::Triple::x86_64: {
-    StringRef ABI = getTarget().getABI();
-    llvm::abi::X86AVXABILevel AVXLevel =
-        ABI == "avx512" ? llvm::abi::X86AVXABILevel::AVX512
-        : ABI == "avx"  ? llvm::abi::X86AVXABILevel::AVX
-                        : llvm::abi::X86AVXABILevel::None;
-
-    llvm::abi::X86ABICompatInfo CompatInfo;
-    initializeX86ABICompatInfo(CompatInfo, T,
-                               getLangOpts().getClangABICompat());
-
-    bool Has64BitPointers = getTarget().getPointerWidth(LangAS::Default) == 64;
-
-    TheLLVMABITargetInfo = llvm::abi::createX86_64TargetInfo(
-        TB, AVXLevel, Has64BitPointers, CompatInfo);
-    return *TheLLVMABITargetInfo;
-  }
-  }
-}
-
 static void checkDataLayoutConsistency(const TargetInfo &Target,
                                        llvm::LLVMContext &Context,
                                        const LangOptions &Opts) {
@@ -326,10 +214,6 @@ CodeGenModule::CodeGenModule(ASTContext &C, const HeaderSearchOptions &HSO,
       Target(C.getTargetInfo()), ABI(createCXXABI(*this)),
       VMContext(M.getContext()), VTables(*this), StackHandler(diags),
       AtomicOpts(Target.getAtomicOpts()) {
-
-  AbiMapper = std::make_unique<QualTypeMapper>(C, M.getDataLayout(), AbiAlloc);
-  AbiReverseMapper = std::make_unique<llvm::abi::IRTypeMapper>(
-      M.getContext(), M.getDataLayout());
 
   // Initialize the type cache.
   Types.reset(new CodeGenTypes(*this));

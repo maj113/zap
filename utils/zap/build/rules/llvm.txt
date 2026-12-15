@@ -317,9 +317,6 @@ library LLVMIRPrinter llvm/lib/IRPrinter/ IRPrintingPasses
     INCLUDES llvm/lib/IRPrinter FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
 library LLVMFrontendDriver llvm/lib/Frontend/Driver/ CodeGenOptions
     INCLUDES llvm/lib/Frontend/Driver FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
-library LLVMABI llvm/lib/ABI/ Types FunctionInfo TargetInfo IRTypeMapper llvm/lib/ABI/Targets/
-    AArch64 X86
-    INCLUDES llvm/lib/ABI FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
 program llvm-profdata CRT llvm/tools/llvm-profdata/ llvm-profdata ${generated}/llvm/tools/llvm-profdata/
     llvm-profdata-driver llvm/resources/ windows:windows_version_resource.rc
     INCLUDES ${generated}/llvm/tools/llvm-profdata llvm/tools/llvm-profdata DEPENDS

@@ -167,7 +167,7 @@ precompile LLVMTableGen llvm/TableGen/pch.h TARGETS LLVMTableGenBasic llvm-min-t
 # llvm-tblgen's backends parse the code generator model (CodeGenTarget, CodeGenDAGPatterns...) in nearly every file
 precompile LLVMTableGenCommon Common/pch.h TARGETS llvm-tblgen
 precompile LLVMCore llvm/IR/pch.h TARGETS LLVMBitReader LLVMIRReader LLVMObject LLVMProfileData llvm-ar LLVMBitWriter
-    LLVMLinker LLVMIRPrinter LLVMFrontendDriver LLVMABI llvm-ar-objects
+    LLVMLinker LLVMIRPrinter LLVMFrontendDriver llvm-ar-objects
 # lld's own headers, one PCH per format (they hold the format's private headers)
 precompile lldELF pch.h
 precompile lldCOFF pch.h
