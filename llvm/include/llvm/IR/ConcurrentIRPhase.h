@@ -30,7 +30,10 @@
 ///   which any function can build, they are all the functions before. A
 ///   function that changes the list without reaching the value so (by name,
 ///   from metadata) before a function that asked is a fatal error at the end
-///   of the phase.
+///   of the phase. A question that the uses no function before can change
+///   already answer (a function changes only its own uses: those of the
+///   functions after this one and this one's own) is answered at once: one
+///   use too many for "exactly N uses", N for "at least N".
 ///   Walking such a use list is not supported in the phase (a fatal error).
 /// - Declarations that Module::getOrInsertFunction creates are added to the
 ///   module under a lock, and moved into their serial creation order at the

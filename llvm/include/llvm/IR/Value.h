@@ -354,10 +354,10 @@ public:
   }
 
   bool materialized_use_empty() const {
-    unsigned Uses, Users;
+    bool Result;
     if (LLVM_UNLIKELY(ActiveIRPhase) &&
-        ConcurrentIRAccess::countUses(*this, Uses, Users))
-      return Uses == 0;
+        ConcurrentIRAccess::hasNUses(*this, 0, Result))
+      return Result;
     return UseList == nullptr;
   }
 
@@ -456,10 +456,10 @@ public:
   /// This is specialized because it is a common request and does not require
   /// traversing the whole use list.
   bool hasOneUse() const {
-    unsigned Uses, Users;
+    bool Result;
     if (LLVM_UNLIKELY(ActiveIRPhase) &&
-        ConcurrentIRAccess::countUses(*this, Uses, Users))
-      return Uses == 1;
+        ConcurrentIRAccess::hasNUses(*this, 1, Result))
+      return Result;
     return UseList && UseList->getNext() == nullptr;
   }
 

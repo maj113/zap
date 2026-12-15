@@ -139,10 +139,10 @@ void Value::destroyValueName() {
 }
 
 bool Value::hasNUses(unsigned N) const {
-  unsigned Uses, Users;
+  bool Result;
   if (LLVM_UNLIKELY(ActiveIRPhase) &&
-      ConcurrentIRAccess::countUses(*this, Uses, Users))
-    return Uses == N;
+      ConcurrentIRAccess::hasNUses(*this, N, Result))
+    return Result;
   if (!UseList)
     return N == 0;
 
@@ -151,10 +151,10 @@ bool Value::hasNUses(unsigned N) const {
 }
 
 bool Value::hasNUsesOrMore(unsigned N) const {
-  unsigned Uses, Users;
+  bool Result;
   if (LLVM_UNLIKELY(ActiveIRPhase) &&
-      ConcurrentIRAccess::countUses(*this, Uses, Users))
-    return Uses >= N;
+      ConcurrentIRAccess::hasNUsesOrMore(*this, N, Result))
+    return Result;
   // TODO: Disallow for ConstantData and remove !UseList check?
   if (!UseList)
     return N == 0;
