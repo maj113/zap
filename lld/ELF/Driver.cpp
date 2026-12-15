@@ -1671,25 +1671,30 @@ static bool isFormatBinary(Ctx &ctx, StringRef s) {
 // createFiles() (parallel), or immediately from addFile() for late additions
 // like dependent libraries (single job, runs inline).
 void LinkerDriver::loadFiles() {
-  // BitcodeFile / fatLTO constructors call ctx.saver which is not thread-safe.
-  // SharedFile and ObjFile constructors are safe without the mutex.
+  // ctx.saver is not thread-safe: the bitcode module names are saved under
+  // the mutex. Reading the bitcode (which rebuilds the symbol table of a file
+  // from another revision) and the SharedFile and ObjFile constructors run
+  // without it.
   std::mutex mu;
+  auto makeBitcodeFile = [&](MemoryBufferRef mb, StringRef arPath,
+                             uint64_t offset, bool lazy) {
+    StringRef name;
+    {
+      std::lock_guard<std::mutex> lk(mu);
+      name = BitcodeFile::uniqueName(ctx, mb, arPath, offset);
+    }
+    return std::make_unique<BitcodeFile>(ctx, mb, arPath, name, lazy);
+  };
   auto makeFile = [&](MemoryBufferRef mb, file_magic magic, StringRef arPath,
                       uint64_t offset,
                       bool lazy) -> std::unique_ptr<InputFile> {
-    if (magic == file_magic::bitcode) {
-      std::lock_guard<std::mutex> lk(mu);
-      return std::make_unique<BitcodeFile>(ctx, mb, arPath, offset, lazy);
-    }
+    if (magic == file_magic::bitcode)
+      return makeBitcodeFile(mb, arPath, offset, lazy);
     if (ctx.arg.fatLTOObjects) {
       Expected<MemoryBufferRef> fatLTOData =
           IRObjectFile::findBitcodeInMemBuffer(mb);
-      if (!errorToBool(fatLTOData.takeError())) {
-        std::lock_guard<std::mutex> lk(mu);
-        auto f = std::make_unique<BitcodeFile>(ctx, *fatLTOData, arPath, offset,
-                                               lazy);
-        return f;
-      }
+      if (!errorToBool(fatLTOData.takeError()))
+        return makeBitcodeFile(*fatLTOData, arPath, offset, lazy);
     }
     return createObjFile(ctx, mb, arPath, lazy);
   };

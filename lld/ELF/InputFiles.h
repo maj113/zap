@@ -297,8 +297,13 @@ private:
 
 class BitcodeFile : public InputFile {
 public:
-  BitcodeFile(Ctx &, MemoryBufferRef m, StringRef archiveName,
-              uint64_t offsetInArchive, bool lazy);
+  // name: the module's unique name, from uniqueName.
+  BitcodeFile(Ctx &, MemoryBufferRef m, StringRef archiveName, StringRef name,
+              bool lazy);
+  // A name for the module of m in ctx.saver: the path, or the archive, member
+  // and offset. Not thread-safe (ctx.saver).
+  static StringRef uniqueName(Ctx &, MemoryBufferRef m, StringRef archiveName,
+                              uint64_t offsetInArchive);
   static bool classof(const InputFile *f) { return f->kind() == BitcodeKind; }
   void parse();
   void parseLazy();
