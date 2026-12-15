@@ -57,6 +57,11 @@ inline long sys_link(const char* existing, const char* created) noexcept {
                     reinterpret_cast<long>(created), 0);
 }
 
+inline long sys_symlink(const char* target, const char* created) noexcept {
+    return syscall3(kSysSymlinkat, reinterpret_cast<long>(target), kAtCurrentDirectory,
+                    reinterpret_cast<long>(created));
+}
+
 inline long sys_chmod(const char* path, u32 mode) noexcept {
 #if defined(__aarch64__)
     return syscall3(kSysFchmodat, kAtCurrentDirectory, reinterpret_cast<long>(path), static_cast<long>(mode));
