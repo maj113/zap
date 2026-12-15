@@ -464,8 +464,9 @@ static int ar_main(int argc, char **argv) {
 int llvm_ar_main(int argc, char **argv, const llvm::ToolContext &) {
   ToolName = argv[0];
 
+  // Only the symbol tables of bitcode with module asm use the targets.
   llvm::InitializeAllTargetInfos();
-  llvm::InitializeAllTargetMCs();
+  llvm::InitializeAllTargetMCsForAsmParsing();
   llvm::InitializeAllAsmParsers();
 
   Stem = sys::path::stem(ToolName);
