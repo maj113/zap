@@ -6,17 +6,18 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// The functions of the C library that only wrap a Linux system call, for
-// Zap's programs on x86-64 Linux (Unix/Entry.inc), so that they import fewer
-// functions from libc.so.6: each does what glibc 2.34's does, on the same
-// structures (x86-64's struct stat, dirent and rlimit are the kernel's). A
-// failure sets errno and returns -1 (the pthread and posix_ functions return
-// the error number instead). The image's own definitions take precedence
-// over libc.so.6's; libc's own functions keep calling theirs.
+// The functions of the C library that wrap a Linux system call or need no
+// state of the library, for Zap's programs on x86-64 Linux (Unix/Entry.inc),
+// so that they import fewer functions from libc.so.6: each does what glibc
+// 2.34's does, on the same structures (x86-64's struct stat, dirent and
+// rlimit are the kernel's), with glibc's texts for errors and signals and
+// glibc's stable merge sort for qsort. A failure sets errno and returns -1
+// (the pthread and posix_ functions return the error number instead). The
+// image's own definitions take precedence over libc.so.6's; libc's own
+// functions keep calling theirs.
 //
 // The C library still gives the threads, thread-local storage, the heap,
-// process creation, the signal handlers, the time zone and the user
-// database, and errno.
+// exit, process creation, the time zone and the user database, and errno.
 //
 //===----------------------------------------------------------------------===//
 
@@ -26,12 +27,14 @@
 #include <cerrno>
 #include <csignal>
 #include <cstdarg>
+#include <cstddef>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <dirent.h>
 #include <fcntl.h>
 #include <sched.h>
+#include <setjmp.h>
 #include <sys/auxv.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
@@ -472,6 +475,407 @@ int raise(int Signal) noexcept {
   return int(result(Result));
 }
 
+/// The kernel's struct sigaction. Its handlers return through the restorer
+/// (zapRestoreSignalFrame below).
+constexpr unsigned long SaRestorer = 0x04000000; // the kernel's SA_RESTORER
+struct KernelSigaction {
+  void (*Handler)(int);
+  unsigned long Flags;
+  void (*Restorer)();
+  unsigned long Mask;
+};
+__attribute__((visibility("hidden"))) void zapRestoreSignalFrame();
+
+int sigaction(int Signal, const struct sigaction *Action,
+              struct sigaction *Old) noexcept {
+  if (Signal <= 0 || Signal > 64 || Signal == SigCancel ||
+      Signal == SigSetxid) {
+    errno = EINVAL;
+    return -1;
+  }
+  KernelSigaction New, Previous;
+  if (Action) {
+    New.Handler = Action->sa_handler;
+    New.Flags = unsigned(Action->sa_flags) | SaRestorer;
+    New.Restorer = zapRestoreSignalFrame;
+    New.Mask = kernelSet(const_cast<sigset_t *>(&Action->sa_mask));
+  }
+  long Result = sys(SYS_rt_sigaction, Signal, Action ? arg(&New) : 0,
+                    Old ? arg(&Previous) : 0, KernelSigsetSize);
+  if (Old && !syscallFailed(Result)) {
+    Old->sa_handler = Previous.Handler;
+    kernelSet(&Old->sa_mask) = Previous.Mask;
+    Old->sa_flags = int(Previous.Flags);
+    Old->sa_restorer = Previous.Restorer;
+  }
+  return int(result(Result));
+}
+
+// The environment, errors and signals as text.
+
+char *getenv(const char *Name) noexcept {
+  if (!environ || !*Name)
+    return nullptr;
+  size_t Length = strlen(Name);
+  for (char **Variable = environ; *Variable; ++Variable)
+    if (!strncmp(*Variable, Name, Length) && (*Variable)[Length] == '=')
+      return *Variable + Length + 1;
+  return nullptr;
+}
+
+/// glibc's messages of the errno values, by value; null for the values
+/// that name no error.
+static const char *const ErrorMessages[] = {
+    "Success",
+    "Operation not permitted",
+    "No such file or directory",
+    "No such process",
+    "Interrupted system call",
+    "Input/output error",
+    "No such device or address",
+    "Argument list too long",
+    "Exec format error",
+    "Bad file descriptor",
+    "No child processes",
+    "Resource temporarily unavailable",
+    "Cannot allocate memory",
+    "Permission denied",
+    "Bad address",
+    "Block device required",
+    "Device or resource busy",
+    "File exists",
+    "Invalid cross-device link",
+    "No such device",
+    "Not a directory",
+    "Is a directory",
+    "Invalid argument",
+    "Too many open files in system",
+    "Too many open files",
+    "Inappropriate ioctl for device",
+    "Text file busy",
+    "File too large",
+    "No space left on device",
+    "Illegal seek",
+    "Read-only file system",
+    "Too many links",
+    "Broken pipe",
+    "Numerical argument out of domain",
+    "Numerical result out of range",
+    "Resource deadlock avoided",
+    "File name too long",
+    "No locks available",
+    "Function not implemented",
+    "Directory not empty",
+    "Too many levels of symbolic links",
+    nullptr,
+    "No message of desired type",
+    "Identifier removed",
+    "Channel number out of range",
+    "Level 2 not synchronized",
+    "Level 3 halted",
+    "Level 3 reset",
+    "Link number out of range",
+    "Protocol driver not attached",
+    "No CSI structure available",
+    "Level 2 halted",
+    "Invalid exchange",
+    "Invalid request descriptor",
+    "Exchange full",
+    "No anode",
+    "Invalid request code",
+    "Invalid slot",
+    nullptr,
+    "Bad font file format",
+    "Device not a stream",
+    "No data available",
+    "Timer expired",
+    "Out of streams resources",
+    "Machine is not on the network",
+    "Package not installed",
+    "Object is remote",
+    "Link has been severed",
+    "Advertise error",
+    "Srmount error",
+    "Communication error on send",
+    "Protocol error",
+    "Multihop attempted",
+    "RFS specific error",
+    "Bad message",
+    "Value too large for defined data type",
+    "Name not unique on network",
+    "File descriptor in bad state",
+    "Remote address changed",
+    "Can not access a needed shared library",
+    "Accessing a corrupted shared library",
+    ".lib section in a.out corrupted",
+    "Attempting to link in too many shared libraries",
+    "Cannot exec a shared library directly",
+    "Invalid or incomplete multibyte or wide character",
+    "Interrupted system call should be restarted",
+    "Streams pipe error",
+    "Too many users",
+    "Socket operation on non-socket",
+    "Destination address required",
+    "Message too long",
+    "Protocol wrong type for socket",
+    "Protocol not available",
+    "Protocol not supported",
+    "Socket type not supported",
+    "Operation not supported",
+    "Protocol family not supported",
+    "Address family not supported by protocol",
+    "Address already in use",
+    "Cannot assign requested address",
+    "Network is down",
+    "Network is unreachable",
+    "Network dropped connection on reset",
+    "Software caused connection abort",
+    "Connection reset by peer",
+    "No buffer space available",
+    "Transport endpoint is already connected",
+    "Transport endpoint is not connected",
+    "Cannot send after transport endpoint shutdown",
+    "Too many references: cannot splice",
+    "Connection timed out",
+    "Connection refused",
+    "Host is down",
+    "No route to host",
+    "Operation already in progress",
+    "Operation now in progress",
+    "Stale file handle",
+    "Structure needs cleaning",
+    "Not a XENIX named type file",
+    "No XENIX semaphores available",
+    "Is a named type file",
+    "Remote I/O error",
+    "Disk quota exceeded",
+    "No medium found",
+    "Wrong medium type",
+    "Operation canceled",
+    "Required key not available",
+    "Key has expired",
+    "Key has been revoked",
+    "Key was rejected by service",
+    "Owner died",
+    "State not recoverable",
+    "Operation not possible due to RF-kill",
+    "Memory page has hardware error",
+};
+
+/// Writes Prefix and the decimal Value into Buffer (Size bytes, at least
+/// one), truncated as snprintf truncates.
+static char *formatNumber(char *Buffer, size_t Size, const char *Prefix,
+                          int Value) {
+  char Text[48];
+  size_t Length = strlen(Prefix);
+  memcpy(Text, Prefix, Length);
+  unsigned long Magnitude =
+      Value < 0 ? 0ul - (unsigned long)Value : (unsigned long)Value;
+  char Digits[16];
+  size_t Count = 0;
+  do
+    Digits[Count++] = char('0' + Magnitude % 10);
+  while (Magnitude /= 10);
+  if (Value < 0)
+    Text[Length++] = '-';
+  while (Count)
+    Text[Length++] = Digits[--Count];
+  if (Length >= Size)
+    Length = Size - 1;
+  memcpy(Buffer, Text, Length);
+  Buffer[Length] = '\0';
+  return Buffer;
+}
+
+/// The GNU strerror_r: glibc's message, else "Unknown error N" in Buffer.
+char *strerror_r(int Error, char *Buffer, size_t Size) noexcept {
+  if (Error >= 0 &&
+      size_t(Error) < sizeof ErrorMessages / sizeof *ErrorMessages &&
+      ErrorMessages[Error])
+    return const_cast<char *>(ErrorMessages[Error]);
+  if (!Size)
+    return Buffer;
+  return formatNumber(Buffer, Size, "Unknown error ", Error);
+}
+
+/// glibc's descriptions of the signals.
+static const char *const SignalDescriptions[] = {
+    nullptr,
+    "Hangup",
+    "Interrupt",
+    "Quit",
+    "Illegal instruction",
+    "Trace/breakpoint trap",
+    "Aborted",
+    "Bus error",
+    "Floating point exception",
+    "Killed",
+    "User defined signal 1",
+    "Segmentation fault",
+    "User defined signal 2",
+    "Broken pipe",
+    "Alarm clock",
+    "Terminated",
+    "Stack fault",
+    "Child exited",
+    "Continued",
+    "Stopped (signal)",
+    "Stopped",
+    "Stopped (tty input)",
+    "Stopped (tty output)",
+    "Urgent I/O condition",
+    "CPU time limit exceeded",
+    "File size limit exceeded",
+    "Virtual timer expired",
+    "Profiling timer expired",
+    "Window changed",
+    "I/O possible",
+    "Power failure",
+    "Bad system call",
+};
+
+/// glibc's description; the real-time signals (34-64, glibc keeping 32
+/// and 33) and others are numbered in a per-thread buffer.
+char *strsignal(int Signal) noexcept {
+  if (Signal > 0 && Signal < 32)
+    return const_cast<char *>(SignalDescriptions[Signal]);
+  static thread_local char Buffer[32];
+  if (Signal >= 34 && Signal <= 64)
+    return formatNumber(Buffer, sizeof Buffer, "Real-time signal ",
+                        Signal - 34);
+  return formatNumber(Buffer, sizeof Buffer, "Unknown signal ", Signal);
+}
+
+// Sorting.
+
+using Comparison = int (*)(const void *, const void *);
+
+/// glibc's merge sort (msort_with_tmp): the first half is the smaller one,
+/// and the merge takes the left element unless it compares greater, so the
+/// comparisons, and the order of equal elements, are glibc's.
+static void mergeSort(char *Base, size_t Count, size_t Size, Comparison Compare,
+                      char *Temporary) {
+  if (Count <= 1)
+    return;
+  size_t LeftCount = Count / 2, RightCount = Count - LeftCount;
+  char *Left = Base, *Right = Base + LeftCount * Size;
+  mergeSort(Left, LeftCount, Size, Compare, Temporary);
+  mergeSort(Right, RightCount, Size, Compare, Temporary);
+  char *Out = Temporary;
+  while (LeftCount && RightCount) {
+    if (Compare(Left, Right) <= 0) {
+      memcpy(Out, Left, Size);
+      Left += Size;
+      --LeftCount;
+    } else {
+      memcpy(Out, Right, Size);
+      Right += Size;
+      --RightCount;
+    }
+    Out += Size;
+  }
+  if (LeftCount)
+    memcpy(Out, Left, LeftCount * Size);
+  memcpy(Base, Temporary, (Count - RightCount) * Size);
+}
+
+/// qsort as glibc's (2.34-2.36, 2.39 and later): a stable merge sort
+/// through a buffer on the stack or the heap. Without heap memory, an
+/// insertion sort, which leaves equal elements in the same order.
+void qsort(void *Base, size_t Count, size_t Size, Comparison Compare) {
+  size_t Bytes = Count * Size;
+  char Small[1024];
+  char *Temporary = Bytes < sizeof Small ? Small
+                                         : static_cast<char *>(malloc(Bytes));
+  auto *Elements = static_cast<char *>(Base);
+  if (Temporary) {
+    mergeSort(Elements, Count, Size, Compare, Temporary);
+    if (Temporary != Small)
+      free(Temporary);
+    return;
+  }
+  char Element[256];
+  for (size_t I = 1; I < Count; ++I)
+    for (size_t J = I; J && Compare(Elements + (J - 1) * Size,
+                                    Elements + J * Size) > 0;
+         --J)
+      for (size_t Offset = 0; Offset < Size; Offset += sizeof Element) {
+        size_t Part = Size - Offset < sizeof Element ? Size - Offset
+                                                     : sizeof Element;
+        char *A = Elements + (J - 1) * Size + Offset;
+        char *B = Elements + J * Size + Offset;
+        memcpy(Element, A, Part);
+        memcpy(A, B, Part);
+        memcpy(B, Element, Part);
+      }
+}
+
+// Non-local jumps: _setjmp saves the registers a call preserves, the stack
+// pointer and the return address in the jmp_buf's __jmpbuf; longjmp
+// restores the signal mask if a sigsetjmp saved it, then them.
+
+[[noreturn]] __attribute__((visibility("hidden"))) void
+zapJump(const long *Registers, int Value);
+
+void longjmp(struct __jmp_buf_tag Buffer[1], int Value) noexcept {
+  if (Buffer->__mask_was_saved)
+    sys(SYS_rt_sigprocmask, SIG_SETMASK, arg(&Buffer->__saved_mask), 0,
+        KernelSigsetSize);
+  zapJump(Buffer->__jmpbuf, Value ? Value : 1);
+}
+
+void _longjmp(struct __jmp_buf_tag Buffer[1], int Value) noexcept {
+  longjmp(Buffer, Value);
+}
+
 } // extern "C"
+
+static_assert(offsetof(struct __jmp_buf_tag, __mask_was_saved) == 64,
+              "the jmp_buf of _setjmp below");
+
+__asm__(".text\n"
+        ".globl _setjmp\n"
+        ".type _setjmp,@function\n"
+        "_setjmp:\n"
+        "  mov %rbx, 0(%rdi)\n"
+        "  mov %rbp, 8(%rdi)\n"
+        "  mov %r12, 16(%rdi)\n"
+        "  mov %r13, 24(%rdi)\n"
+        "  mov %r14, 32(%rdi)\n"
+        "  mov %r15, 40(%rdi)\n"
+        "  lea 8(%rsp), %rdx\n"
+        "  mov %rdx, 48(%rdi)\n"
+        "  mov (%rsp), %rdx\n"
+        "  mov %rdx, 56(%rdi)\n"
+        "  movl $0, 64(%rdi)\n"
+        "  xor %eax, %eax\n"
+        "  ret\n"
+        ".size _setjmp, .-_setjmp\n"
+        ".globl zapJump\n"
+        ".hidden zapJump\n"
+        ".type zapJump,@function\n"
+        "zapJump:\n"
+        "  mov %esi, %eax\n"
+        "  mov 0(%rdi), %rbx\n"
+        "  mov 8(%rdi), %rbp\n"
+        "  mov 16(%rdi), %r12\n"
+        "  mov 24(%rdi), %r13\n"
+        "  mov 32(%rdi), %r14\n"
+        "  mov 40(%rdi), %r15\n"
+        "  mov 48(%rdi), %rsp\n"
+        "  jmp *56(%rdi)\n"
+        ".size zapJump, .-zapJump\n"
+        // The return of a signal handler, byte for byte glibc's
+        // __restore_rt (mov $15, %rax; syscall), which unwinders recognize
+        // as a signal frame.
+        ".globl zapRestoreSignalFrame\n"
+        ".hidden zapRestoreSignalFrame\n"
+        ".type zapRestoreSignalFrame,@function\n"
+        ".align 16\n"
+        "  nop\n"
+        "zapRestoreSignalFrame:\n"
+        "  movq $15, %rax\n"
+        "  syscall\n"
+        ".size zapRestoreSignalFrame, .-zapRestoreSignalFrame\n");
 
 #endif
