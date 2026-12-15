@@ -639,13 +639,6 @@ protected:
     return RCInfos[getNumRegClasses() * HwMode + RC.getID()];
   }
 
-  /// Custom reordering of the allocation order.
-  void filterAndSortForAntiHintedRegs(
-      Register VirtReg, MutableArrayRef<MCPhysReg> CustomOrder,
-      const BitVector &AntiHintedRegUnits, const MachineFunction &MF,
-      const LiveRegMatrix *Matrix = nullptr,
-      const RegisterClassInfo *RegClassInfo = nullptr) const;
-
 public:
   /// Returns the register class associated with the enumeration value.
   /// See class MCOperandInfo.
@@ -768,18 +761,6 @@ public:
                         const MachineFunction &MF,
                         const VirtRegMap *VRM = nullptr,
                         const LiveRegMatrix *Matrix = nullptr) const;
-
-  /// Return true if Reg overlaps one of the anti-hinted register units.
-  bool isAntiHintedReg(MCPhysReg Reg,
-                       const BitVector &AntiHintedRegUnits) const;
-
-  /// Apply anti-hints to the allocation order.
-  void applyRegAllocationAntiHints(
-      Register VirtReg, ArrayRef<MCPhysReg> Order,
-      SmallVectorImpl<MCPhysReg> &HintsAndCustomOrder, unsigned NumHints,
-      const BitVector &AntiHintedRegUnits, const MachineFunction &MF,
-      const LiveRegMatrix *Matrix = nullptr,
-      const RegisterClassInfo *RegClassInfo = nullptr) const;
 
   /// Allow the target to override the cost of using a callee-saved register for
   /// the first time. Default value of 0 means we will use a callee-saved
