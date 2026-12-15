@@ -13,9 +13,9 @@
 // archive members, which the linker no longer pulls in once these resolve the
 // names first. STLRuntime.cpp does the same for the Microsoft STL's library.
 //
-// operator new and delete are the fallback for code not yet in arenas, on the
-// allocator of Zap's malloc and free (rpmalloc). Startup.cpp
-// holds what the C runtime's startup gave a Windows image.
+// operator new and delete are the fallback for code not yet in arenas, on
+// Zap's malloc and free (ZapAlloc.cpp). Startup.cpp holds what the C
+// runtime's startup gave a Windows image.
 //
 // The string functions are plain loops; their bodies must not become calls to
 // themselves, so the file is compiled without the builtins of the names it
@@ -32,24 +32,15 @@
 #include <climits>
 #endif
 
-// The allocator Zap's malloc and free already are: rpmalloc on reserved pages
-// (on Windows, and in the static Linux images; instrumented Linux builds use
-// the C library's).
+// The heap: ZapAlloc (on Windows, and in the static Linux images; instrumented
+// Linux builds use the C library's).
 extern "C" void *malloc(size_t);
 extern "C" void free(void *);
-#ifdef _WIN32
-extern "C" void *rpaligned_alloc(size_t Alignment, size_t Bytes);
-#else
 extern "C" void *aligned_alloc(size_t Alignment, size_t Bytes);
-#endif
 
 static void *heapAllocate(size_t Bytes) { return malloc(Bytes ? Bytes : 1); }
 static void *heapAllocateAligned(size_t Bytes, size_t Alignment) {
-#ifdef _WIN32
-  return rpaligned_alloc(Alignment, Bytes ? Bytes : 1);
-#else
   return aligned_alloc(Alignment, (Bytes + Alignment - 1) & ~(Alignment - 1));
-#endif
 }
 static void heapFree(void *Block) { free(Block); }
 

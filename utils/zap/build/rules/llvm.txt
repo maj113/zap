@@ -12,15 +12,14 @@ objects LLVMSupportBlake3 llvm/lib/Support/BLAKE3/ blake3.c blake3_dispatch.c bl
     linux:!profile:!instrument:blake3_sse2_x86-64_unix.S linux:!profile:!instrument:blake3_sse41_x86-64_unix.S
     linux:!profile:!instrument:blake3_avx2_x86-64_unix.S linux:!profile:!instrument:blake3_avx512_x86-64_unix.S
     INCLUDES llvm/lib/Support/BLAKE3 DEFINES profile,instrument:BLAKE3_NO_AVX2 profile,instrument:BLAKE3_NO_AVX512
-    profile,instrument:BLAKE3_NO_SSE2 profile,instrument:BLAKE3_NO_SSE41 windows:ENABLE_OVERRIDE windows:ENABLE_PRELOAD
-    windows:LLVM_INTEGRATED_CRT_ALLOC=\"rpmalloc\"
+    profile,instrument:BLAKE3_NO_SSE2 profile,instrument:BLAKE3_NO_SSE41
 # Every program's start and runtime: on Windows the entry point, exit, abort and errno; on Linux, where they are static
-# images, _start, the C library (system calls, threads and TLS, time zones, rpmalloc), the C++ runtime of libstdc++
+# images, _start, the C library (system calls, threads and TLS, time zones, the heap), the C++ runtime of libstdc++
 # and compiler-rt's 128-bit division and processor model (libgcc's); an instrumented build links the C runtime, which
 # compiler-rt's profile runtime needs (profile.txt)
 objects LLVMSupportEntry llvm/lib/Support/ !instrument:Entry linux:!instrument:LinuxRuntime
-    linux:!instrument:LinuxLibc linux:!instrument:LinuxThreads linux:!instrument:LinuxTime llvm/lib/Support/rpmalloc/
-    linux:!instrument:rpmalloc.c compiler-rt/lib/builtins/ linux:!instrument:udivmodti4.c
+    linux:!instrument:LinuxLibc linux:!instrument:LinuxThreads linux:!instrument:LinuxTime linux:!instrument:ZapAlloc
+    compiler-rt/lib/builtins/ linux:!instrument:udivmodti4.c
     linux:!instrument:udivti3.c linux:!instrument:cpu_model/x86.c
     INCLUDES compiler-rt/lib/builtins
 library LLVMSupport llvm/lib/Support/ APFixedPoint APFloat APInt APSInt AArch64AttributeParser
@@ -38,10 +37,9 @@ library LLVMSupport llvm/lib/Support/ APFixedPoint APFloat APInt APSInt AArch64A
     UnicodeCharSetsGenerated UnicodeNameToCodepoint UnicodeNameToCodepointGenerated VersionTuple
     VirtualOutputBackend VirtualOutputBackends VirtualOutputConfig VirtualOutputError VirtualOutputFile WithColor
     YAMLParser YAMLTraits raw_ostream raw_ostream_proxy regcomp.c regerror.c regexec.c regfree.c regstrlcpy.c xxhash
-    llvm/lib/Support/rpmalloc/ windows:rpmalloc.c llvm/lib/Support/ Errno Memory Path Process Program
-    ProgramStack Signals Threading Watchdog
-    INCLUDES llvm/lib/Support third-party/siphash/include DEFINES windows:ENABLE_OVERRIDE windows:ENABLE_PRELOAD
-    windows:LLVM_INTEGRATED_CRT_ALLOC=\"rpmalloc\" FLAGS linux:cxx:-Werror=global-constructors -Wno-c99-extensions
+    windows:ZapAlloc Errno Memory Path Process Program ProgramStack Signals Threading Watchdog
+    INCLUDES llvm/lib/Support third-party/siphash/include FLAGS linux:cxx:-Werror=global-constructors
+    -Wno-c99-extensions
     OBJECTS LLVMSupportBlake3
 library LLVMDemangle llvm/lib/Demangle/ Demangle ItaniumDemangle MicrosoftDemangle MicrosoftDemangleNodes
     RustDemangle DLangDemangle

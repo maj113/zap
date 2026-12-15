@@ -8,21 +8,23 @@
 //
 // What the C runtime's startup gave a Zap image on Windows, Zap's own: the
 // image's thread-local storage directory and the runner of thread_local
-// destructors, the thread-safe initialization of statics and abort's handler.
+// destructors (which then ends the thread's heap), the thread-safe
+// initialization of statics and abort's handler.
 // Entry.cpp, linked into the shipped programs only, holds the rest.
 //
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/Windows/WindowsSupport.h"
+#include "llvm/Support/ZapAlloc.h"
 
 extern "C" {
 
 // Thread-local storage: the image's TLS directory, which the linker finds by
 // the name _tls_used. The template of the thread-local variables lies
 // between _tls_start (.tls) and _tls_end (.tls$ZZZ); the callbacks between
-// __xl_a and __xl_z (.CRT$XLA-XLZ), where rpmalloc and the destructor runner
-// below put theirs.
+// __xl_a and __xl_z (.CRT$XLA-XLZ), where the destructor runner below puts
+// its.
 #pragma section(".tls", read, write)
 #pragma section(".tls$ZZZ", read, write)
 #pragma section(".CRT$XLA", long, read)
@@ -73,6 +75,8 @@ extern "C" {
 static void NTAPI runThreadDestructorsAtDetach(void *, DWORD Reason, void *) {
   if (Reason == DLL_PROCESS_DETACH || Reason == DLL_THREAD_DETACH)
     llvm::sys::windows::runThreadDestructors();
+  if (Reason == DLL_THREAD_DETACH)
+    llvm::zapalloc::threadExit();
 }
 __declspec(allocate(".CRT$XLD")) PIMAGE_TLS_CALLBACK RunThreadDestructors =
     runThreadDestructorsAtDetach;

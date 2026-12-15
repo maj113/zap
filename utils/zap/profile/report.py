@@ -87,12 +87,11 @@ PASS_GROUP_RX = [(label, re.compile(f)) for label, f in PASS_GROUPS]
 CONCEPT_RX = re.compile(r"^llvm::detail::(Analysis)?Pass(Concept|Model)<")
 LEGACY_RX = re.compile(r"^(.*)::runOn(MachineFunction|Function|Module|Loop|SCC)$")
 NOT_PASS_RX = re.compile(r"PassManager|^llvm::MachineFunctionPass::|^llvm::(Function|Module)Pass::")
-ALLOC_RX = re.compile(r"^(rpmalloc\w*|_rpmalloc\w*|rpfree|rprealloc|rpcalloc|rpaligned_alloc|_rpmalloc_\w+|"
-                      r"malloc|free|realloc|calloc|_malloc_base|_free_base|_realloc_base|operator new.*|"
-                      r"operator delete.*|RtlAllocateHeap|RtlFreeHeap|RtlReAllocateHeap|"
-                      r"(Nt|Zw)(Allocate|Free)VirtualMemory|VirtualAlloc\w*|VirtualFree\w*|"
-                      r"_memory_\w+|span_\w+|heap_\w+|free_list_pop|llvm::allocate_buffer|"
-                      r"llvm::deallocate_buffer|llvm::safe_malloc|llvm::safe_realloc)$")
+ALLOC_RX = re.compile(r"^(malloc|free|realloc|calloc|aligned_alloc|_malloc_base|_free_base|_realloc_base|"
+                      r"llvm::zapalloc::.*|operator new.*|operator delete.*|RtlAllocateHeap|RtlFreeHeap|"
+                      r"RtlReAllocateHeap|(Nt|Zw)(Allocate|Free)VirtualMemory|VirtualAlloc\w*|VirtualFree\w*|"
+                      r"llvm::pages::.*|llvm::allocate_buffer|llvm::deallocate_buffer|llvm::safe_malloc|"
+                      r"llvm::safe_realloc)$")
 KERNEL_RX = re.compile(r"^(Nt|Zw)\w+$")
 
 
@@ -317,7 +316,7 @@ def main():
     print("### Phases (see PHASES in report.py)\n")
     tbl(["Phase", "Share"], [(k, pct(v)) for k, v in phase.most_common()])
     print("\nCross-cutting (already inside the phases above): allocator inclusive (malloc/free/new/delete/"
-          "rpmalloc/heap/VirtualAlloc) %s; kernel calls (self in Nt*/Zw* stubs) %s.\n" % (pct(alloc_incl),
+          "ZapAlloc/pages/VirtualAlloc) %s; kernel calls (self in Nt*/Zw* stubs) %s.\n" % (pct(alloc_incl),
                                                                                           pct(kernel_self)))
     if unmatched:
         print("Samples outside every rule (%s), by leaf function: %s\n" % (
