@@ -26,20 +26,29 @@ libstdc++ or libc++): the base layer is written on clang's type-trait builtins (
   dangles. zap/main reports 0 over 5,087 files.
 - `python utils/zap/size.py REV...`: files and lines per directory, as a Markdown table.
 - `utils/zap/build/build.cmd --out BUILD_DIR [--jobs N]` (Linux: `build.sh`): builds Zap with the
-  build tool `utils/zap/build/build.cpp` and the rules in `utils/zap/build/rules` (the llvm-pe release
-  workflow's configuration without ThinLTO; no configure step) into `BUILD_DIR/toolchain`, with
-  `bin/zap-build`, the tool compiled by the new clang (Windows: also `bin/zap-build-linux`, its Linux
-  build, which runs a Linux `-Test`'s cases in WSL), and on Windows the import and load checks. The
-  bootstrap toolchain of `toolchain.json` is in `%LOCALAPPDATA%\Zap-toolchain\TAG` (Linux:
-  `${ZAP_TOOLCHAIN_CACHE:-${XDG_CACHE_HOME:-~/.cache}/zap-toolchain}/TAG`). Take a build slot first and
+  build tool `utils/zap/build/build.cpp` and the rules in `utils/zap/build/rules` (no configure step)
+  into `BUILD_DIR/toolchain`, with `bin/zap-build`, the tool compiled by the new clang (Windows: also
+  `bin/zap-build-linux`, its Linux build, which runs a Linux `-Test`'s cases in WSL), and on Windows
+  the import and load checks. Zap builds itself: the bootstrap is the Zap release that
+  `toolchain.json` pins (`repository`, `tag`, and each host's `asset` and `sha256`), which the
+  launchers fetch into `%LOCALAPPDATA%\Zap-toolchain\TAG` (Linux:
+  `${ZAP_TOOLCHAIN_CACHE:-${XDG_CACHE_HOME:-~/.cache}/zap-toolchain}/TAG`) when it is missing, and whose
+  `bin/zap-build` starts the build; `ZAP_LLVM_BIN` names another toolchain. Take a build slot first and
   pass its jobs (`--jobs 5`).
-  `--option lto_thin` is the release mode (ThinLTO, -O3 back ends; on Linux also no stack protector
-  and stripped images, as the llvm-pe Linux release).
+  `--option lto_full` is the release mode (full LTO, -O3 back ends, the code generation on
+  `ZAP_LTO_THREADS` threads, default 4; on Linux also no stack protector and stripped images).
+- Bootstrapping from a stock LLVM (no Zap release at hand): an LLVM release's clang, lld and llvm-ar
+  build the default mode, then that toolchain builds Zap as the release does.
+  Windows: `set ZAP_LLVM_BIN=C:\LLVM\bin` and `build.cmd --out C:\zap-stage1 --option stock`
+  (`stock`: no fork code generation options; a stock lld-link and llvm-lib take MSVC's options),
+  then `set ZAP_LLVM_BIN=C:\zap-stage1\toolchain\bin` and `build.cmd --out C:\zap-build` with any
+  mode (`pgo.py` too). Linux: the same with `ZAP_LLVM_BIN=/usr/lib/llvm-N/bin build.sh --out
+  ~/zap-stage1` (no option), then `ZAP_LLVM_BIN=~/zap-stage1/toolchain/bin`.
 - `.github/workflows/zap-release.yml`: a `zap-*` tag (only Main tags) builds both toolchains in the
   release mode with PGO (`utils/zap/build/pgo.py`, trained on this checkout) and publishes
   `zap-x86_64-windows.zip` and `zap-x86_64-linux.tar.xz`; `bin/zap-build --format` must read the
-  checkout's rules format. It fetches the bootstrap from the release that `toolchain.json` names
-  (`repository`, `release`; `tag` is the toolchain's directory in the cache).
+  checkout's rules format. The launchers fetch the bootstrap; the workflow caches it under the pin's
+  hash.
 - `bin/zap-build` is a product of its own: any project builds with it. Its launcher (a script of the
   project) fetches a pinned Zap release into the project's toolchain cache and runs `zap-build
   --checkout CHECKOUT --pin PIN [OPTION]... [TARGET]...`; the project's `rules/build.txt` holds the
@@ -54,7 +63,7 @@ libstdc++ or libc++): the base layer is written on clang's type-trait builtins (
   x86-64 and AArch64 as COFF, ELF and Mach-O and compares them with `golden.txt`.
 - `python utils/zap/release_check.py --tree DIR --profile FILE`: the release mode between releases
   (the gate builds only the default mode). It builds `pgo.py --profile` with
-  `--option lto_thin` incrementally in the persistent DIR, then runs the import audit, the load
+  `--option lto_full` incrementally in the persistent DIR, then runs the import audit, the load
   check and the smoke suite on the result. Run it every few waves.
 
 ## Size
@@ -516,17 +525,18 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
   deleted (TableGen's directive emitter with them).
 - Build: done (ZapBuildTool): CMake and `build.py` are gone; `utils/zap/build` builds the libraries,
   tools and tables directly, byte-identical to the CMake build it replaced
-  (`android/ZapBuildTool.md`). `build.cmd --option NAME` selects build.py's modes: `lto_thin`,
-  `lto_full`, `profile` (BUILD/zap.profdata), `multicall` (`llvm-driver` as `bin/zap.exe`), and
-  ZapProfile's `trace` and `debuginfo`. `--option instrument` is the training build of `profile`:
+  (`android/ZapBuildTool.md`). `build.cmd --option NAME` selects the modes: `lto_full` (the
+  release's full LTO; Zap has no ThinLTO), `profile` (BUILD/zap.profdata), `multicall`
+  (`llvm-driver` as `bin/zap.exe`), ZapProfile's `trace` and `debuginfo`, and `stock` (a stock
+  LLVM's first stage). `--option instrument` is the training build of `profile`:
   every program links compiler-rt's profile runtime (`rules/profile.txt`, Windows and Linux) and
   writes a `.profraw` per image; `llvm-profdata merge` of a training run gives BUILD/zap.profdata
   (`android/ZapPgoRT.md`). `utils/zap/build/pgo.py` runs the chain (instrumented build, training on
   this checkout alone with `utils/zap/build/training.py`, merge, profile build), and the release
   workflow builds both toolchains with it and publishes their profiles. The training: Zap's build
-  tool builds a full-LTO slice of Zap with the instrumented drivers (`--option selfhost` on
-  Windows), AArch64 code for ELF, COFF and Mach-O (compiler-rt's builtins, for COFF also LLVM
-  libc's math), and the freestanding build tool with full LTO. compiler-rt's builtins have no
+  tool builds a full-LTO slice of Zap with the instrumented drivers, AArch64 code for ELF, COFF
+  and Mach-O (compiler-rt's builtins, for COFF also LLVM libc's math), and the freestanding
+  build tool with full LTO. compiler-rt's builtins have no
   rules: no Zap build links them; the training compiles them as C.
 - TableGen: decide between build-time `llvm-tblgen`/`clang-tblgen` and checked-in generated tables.
 - `llvm-driver`: done as an option: `build.cmd --option multicall` builds `bin/zap.exe` with clang,

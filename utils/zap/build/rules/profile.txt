@@ -5,8 +5,7 @@
 # (malloc, stdio, atexit, getenv; android/ZapPgoRT.md lists what it takes), so on Windows an instrumented build's
 # programs link the C runtime's entry and libraries instead of Entry.cpp and /NODEFAULTLIB (llvm.txt).
 if windows
-set profile_flags !selfhost:/O2 !selfhost:/GS- !selfhost:-MT !selfhost:/Brepro selfhost:-O3
-    selfhost:-fno-stack-protector selfhost:-fms-runtime-lib=static selfhost:-mno-incremental-linker-compatible
+set profile_flags -O3 -fno-stack-protector -fms-runtime-lib=static -mno-incremental-linker-compatible
 end
 if linux
 set profile_flags -O3 -fPIC

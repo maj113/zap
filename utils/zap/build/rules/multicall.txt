@@ -4,8 +4,8 @@
 objects clang-objects clang/tools/driver/ driver cc1_main cc1as_main
     INCLUDES ${generated}/clang/tools/driver clang/tools/driver clang/include ${generated}/clang/include DEPENDS
     llvm_tables x86_tables aarch64_tables clang_tables
-objects lld-objects lld/tools/lld/ lld INCLUDES lld/tools/lld lld/include FLAGS windows:!selfhost:-wd4530
-    windows:!selfhost:-wd4062 DEPENDS llvm_tables x86_tables aarch64_tables lld_tables
+objects lld-objects lld/tools/lld/ lld INCLUDES lld/tools/lld lld/include DEPENDS llvm_tables x86_tables
+    aarch64_tables lld_tables
 objects llvm-ar-objects llvm/tools/llvm-ar/ llvm-ar
     INCLUDES llvm/tools/llvm-ar DEPENDS llvm_tables x86_tables aarch64_tables
 objects llvm-profdata-objects llvm/tools/llvm-profdata/ llvm-profdata

@@ -1,19 +1,25 @@
 # Zap's build rules, read by the build tool utils/zap/build/build.cpp (its head comment describes the statements).
 # utils/zap/build/build.cmd (Windows) and build.sh (Linux) run it: they build
-# clang, lld, llvm-ar and llvm-profdata with the bootstrap toolchain of toolchain.json into BUILD/toolchain (bin,
-# clang's resource headers, licences). The host is fixed, so there are no probes: config/ holds the headers CMake's
-# configure wrote for each host. Windows is the llvm-pe release workflow's configuration without ThinLTO: clang-cl,
-# Release, the static runtime, rpmalloc, /GS-, -O3, Haswell without AVX2 and FMA, no FP contraction, no unwind tables,
-# X86 and AArch64, the fork's code generation options, and the import and load checks of the toolchain. Linux is the
-# same configuration for clang++ but for rpmalloc, the processor and the fork's -mllvm options (as on 12-13 nobody
-# built Zap on Linux with them).
+# clang, lld, llvm-ar and llvm-profdata with the bootstrap toolchain of toolchain.json (a Zap release) into
+# BUILD/toolchain (bin, clang's resource headers, licences). The host is fixed, so there are no probes: config/ holds
+# the headers CMake's configure wrote for each host. Windows: clang's GNU driver with MSVC's STL, Release, the static
+# runtime, rpmalloc, no stack protector, -O3, Haswell without AVX2 and FMA, no FP contraction, no unwind tables, X86
+# and AArch64, the fork's code generation options, lld-link's GNU command line, and the import and load checks of the
+# toolchain. Linux is the same configuration for clang++ but for rpmalloc, the processor and the fork's -mllvm options
+# (as on 12-13 nobody built Zap on Linux with them).
+# A stock LLVM (ZAP_LLVM_BIN, no Zap release at hand) builds the default mode, the first stage of a bootstrap from
+# scratch: on Windows with --option stock (no fork options; its lld-link and llvm-lib take MSVC's options), on Linux as
+# it is. The toolchain of that stage then builds Zap in every mode (ZAP.md, "Bootstrapping from a stock LLVM").
 format 2
 # The project: the bootstrap toolchain is in %LOCALAPPDATA%\Zap-toolchain\TAG (Linux:
-# ${ZAP_TOOLCHAIN_CACHE:-${XDG_CACHE_HOME:-~/.cache}/zap-toolchain}/TAG), ZAP_LLVM_BIN replaces it.
+# ${ZAP_TOOLCHAIN_CACHE:-${XDG_CACHE_HOME:-~/.cache}/zap-toolchain}/TAG), where the launchers fetch it; ZAP_LLVM_BIN
+# replaces it.
 project Zap
 set python windows:python linux:python3
 set config ${source}/utils/zap/build/config
 set version 24
+# The LTO links' code generation threads (--option lto_full): ZAP_LTO_THREADS, else the release runners' processors
+environment lto_threads ZAP_LTO_THREADS 4
 includes ${generated}/llvm/include llvm/include
 if windows
 set host ${config}/windows
@@ -25,28 +31,25 @@ set asm ${msvc}/bin/Hostx64/x64/ml64.exe /nologo -c -Fo$out $in
 defines UNICODE _UNICODE _CRT_NONSTDC_NO_DEPRECATE _CRT_NONSTDC_NO_WARNINGS _CRT_SECURE_NO_DEPRECATE
     _CRT_SECURE_NO_WARNINGS _HAS_EXCEPTIONS=0 _HAS_STATIC_RTTI=0 _SCL_SECURE_NO_DEPRECATE _SCL_SECURE_NO_WARNINGS
     __STDC_CONSTANT_MACROS __STDC_FORMAT_MACROS __STDC_LIMIT_MACROS _USE_STD_VECTOR_ALGORITHMS=0
-if !selfhost
-# The compiles: clang-cl's options, C++17, the depfile, object and source spellings and the precompiled headers
-set cxx ${llvm}/clang-cl.exe /nologo
-set cc ${llvm}/clang-cl.exe /nologo
-set std -std:c++17
-set compile_tail -clang:-MD -clang:-MF$depfile /Fo$out -c -- $in
-set precompile_create /Yc$header /Fp$pch /FI$header
-set precompile_use /Yu$header /Fp$pch /FI$header
-# The processor, the fork's code generation (interprocedural register allocation, its no-callee-saved convention,
-# unaligned functions, the internal call convention), then LLVM's warnings and the release options
-flags /GS- /clang:-march=haswell /clang:-mno-avx2 /clang:-mno-fma /clang:-ffp-contract=off -mllvm -enable-ipra -mllvm
-    -x86-ipra-nocsr=false -mllvm -x86-function-alignment=1 -mllvm -x86-internal-cc /DWIN32 /D_WINDOWS /Zc:inline
-    cxx:/Zc:__cplusplus /Oi cxx:/bigobj /permissive- -Werror=unguarded-availability-new /W4 -Wextra
-    -Wno-unused-parameter -Wwrite-strings -Wcast-qual -Wmissing-field-initializers -Wimplicit-fallthrough
-    -Wcovered-switch-default cxx:-Wno-noexcept-type cxx:-Wnon-virtual-dtor cxx:-Wdelete-non-virtual-dtor
-    cxx:-Wsuggest-override -Wstring-conversion cxx:-Wno-pass-failed -Wmisleading-indentation -Wctad-maybe-unsupported
-    /Gw cxx:-Xclang cxx:-fno-pch-timestamp !debuginfo:/clang:-fno-asynchronous-unwind-tables
-    !debuginfo:/clang:-fno-unwind-tables /O2 /Ob2 /clang:-O3 /DNDEBUG -MT !lto_thin:!lto_full:/Brepro cxx:/EHs-c- cxx:/GR-
-# Release mode, for comparisons with the pin (its build directory keeps the mode: a new one, or the same one emptied):
-# --option lto_thin (the pin's ThinLTO) or --option lto_full, the LTO back ends at -O3 on 2 threads; --option profile:
-# optimise with the instrumentation profile BUILD/zap.profdata (llvm-profdata merge of a training run's .profraw)
-flags lto_thin:-flto=thin lto_full:-flto=full profile:-fprofile-instr-use=${out}/zap.profdata
+# The compiles: clang's GNU driver with the same options as on Linux where they apply (the tool's own depfile,
+# object and source spelling) and the precompiled headers
+set cxx ${llvm}/clang++.exe
+set cc ${llvm}/clang.exe
+set std -std=c++17
+set precompile_create -Winvalid-pch -fpch-instantiate-templates -Xclang -emit-pch -Xclang -include -Xclang $header
+    -x c++-header
+set precompile_use -Winvalid-pch -Xclang -include-pch -Xclang $pch -Xclang -include -Xclang $header
+# The processor, then LLVM's warnings and the release options
+flags -fno-stack-protector -march=haswell -mno-avx2 -mno-fma -ffp-contract=off -DWIN32 -D_WINDOWS
+    -Werror=unguarded-availability-new -Wall -Wextra -Wno-unused-parameter -Wwrite-strings -Wcast-qual
+    -Wmissing-field-initializers -Wimplicit-fallthrough -Wcovered-switch-default cxx:-Wno-noexcept-type
+    cxx:-Wnon-virtual-dtor cxx:-Wdelete-non-virtual-dtor cxx:-Wsuggest-override -Wstring-conversion cxx:-Wno-pass-failed
+    -Wmisleading-indentation -Wctad-maybe-unsupported -ffunction-sections -fdata-sections cxx:-Xclang
+    cxx:-fno-pch-timestamp !debuginfo:-fno-asynchronous-unwind-tables !debuginfo:-fno-unwind-tables -O3 -DNDEBUG
+    -fms-runtime-lib=static !lto_full:-mno-incremental-linker-compatible cxx:-fno-exceptions cxx:-fno-rtti
+# Release mode (its build directory keeps the mode: a new one, or the same one emptied): --option lto_full, full LTO
+# with -O3 back ends and the code generation on ${lto_threads} threads (ZAP_LTO_THREADS); --option profile: optimise
+# with the instrumentation profile BUILD/zap.profdata (llvm-profdata merge of a training run's .profraw).
 # --option instrument: the training build of --option profile, every program counting into a pool of seven .profraw
 # per image (LLVM_PROFILE_FILE, else TREE/profiles: the tablegens' runs during the build; each process merges its
 # counts at exit, under a lock, into the file of its process id modulo 7: Windows' ids are multiples of 4, so LLVM's
@@ -54,52 +57,35 @@ flags lto_thin:-flto=thin lto_full:-flto=full profile:-fprofile-instr-use=${out}
 # counters: the training runs each tool on one thread (clang is single-threaded; --option training links with lld
 # --threads=1 --lto-cg-threads=1), so no counter is updated concurrently and the counts are exact. Atomic counters
 # made the instrumented programs ten times slower than the release ones.
-flags instrument:/clang:-fprofile-instr-generate=${tree}/profiles/%7m.profraw
 # Measurement modes (utils/zap/profile/variant.py): --option trace, the compiler's -ftime-trace beside each object;
-# --option debuginfo, the binaries a sampling profiler reads: CodeView (/Z7), PDBs, unwind tables (so stacks can be
-# walked, and crash recovery unwinds again) and the release's section folding, without the branch relaxation (lld-link
-# refuses it with /DEBUG)
-flags trace:/clang:-ftime-trace trace:/clang:-ftime-trace-granularity=100 debuginfo:/Z7
-# The links (every program is CRT: the entry mainCRTStartup, Entry.cpp's, linked with /NODEFAULTLIB, so no C runtime
-# library is searched; an instrumented build's the C runtime's, profile.txt): rpmalloc replaces the allocator
-# (-INCLUDE:malloc), the fork's code generation and lld's branch relaxation, a 10 MB stack. --option profile links
-# without the relaxation, as the PGO releases since toolchain-2026.12.10 do: lld-link orders the functions by the
-# profile's call graph, and refuses the relaxation with an explicit function order.
-link -INCLUDE:malloc /mllvm:-enable-ipra /mllvm:-x86-ipra-nocsr=false /mllvm:-x86-function-alignment=1
-    /mllvm:-x86-internal-cc /mllvm:-align-loops=1 !debuginfo:!profile:/OPT:LLDBRANCHRELAX /INCREMENTAL:NO
-    /subsystem:console /STACK:10000000 !lto_thin:!lto_full:/Brepro lto_thin:/opt:lldlto=3 lto_full:/opt:lldlto=3
-    lto_thin:/opt:lldltojobs=2 lto_full:/opt:lldltojobs=2 lto_thin:/lldltocache:${tree}/lto.cache debuginfo:/DEBUG
-    debuginfo:/OPT:REF debuginfo:/OPT:ICF
-# The programs' LINK spelling of "no default libraries"
-set nodefaultlib /NODEFAULTLIB
-end
-if selfhost
-# Self-hosting, a Zap toolchain building Zap (--option selfhost --llvm DIR): clang's GNU driver, which a Zap
-# toolchain ships instead of clang-cl, with the same options (the tool's own depfile, object and source spelling);
-# lld-link's GNU command line (the tool picks it for a toolchain without llvm-lib.exe), whose section collection and
-# folding are off unless asked for
-set cxx ${llvm}/clang++.exe
-set cc ${llvm}/clang.exe
-set std -std=c++17
-set precompile_create -Winvalid-pch -fpch-instantiate-templates -Xclang -emit-pch -Xclang -include -Xclang $header
-    -x c++-header
-set precompile_use -Winvalid-pch -Xclang -include-pch -Xclang $pch -Xclang -include -Xclang $header
-flags -fno-stack-protector -march=haswell -mno-avx2 -mno-fma -ffp-contract=off -mllvm -enable-ipra -mllvm
-    -x86-ipra-nocsr=false -mllvm -x86-function-alignment=1 -mllvm -x86-internal-cc -DWIN32 -D_WINDOWS
-    -Werror=unguarded-availability-new -Wall -Wextra -Wno-unused-parameter -Wwrite-strings -Wcast-qual
-    -Wmissing-field-initializers -Wimplicit-fallthrough -Wcovered-switch-default cxx:-Wno-noexcept-type
-    cxx:-Wnon-virtual-dtor cxx:-Wdelete-non-virtual-dtor cxx:-Wsuggest-override -Wstring-conversion cxx:-Wno-pass-failed
-    -Wmisleading-indentation -Wctad-maybe-unsupported -ffunction-sections -fdata-sections cxx:-Xclang
-    cxx:-fno-pch-timestamp !debuginfo:-fno-asynchronous-unwind-tables !debuginfo:-fno-unwind-tables -O3 -DNDEBUG
-    -fms-runtime-lib=static !lto_thin:!lto_full:-mno-incremental-linker-compatible cxx:-fno-exceptions cxx:-fno-rtti
-flags lto_thin:-flto=thin lto_full:-flto=full profile:-fprofile-instr-use=${out}/zap.profdata trace:-ftime-trace
+# --option debuginfo, the binaries a sampling profiler reads: CodeView, PDBs, unwind tables (so stacks can be walked,
+# and crash recovery unwinds again) and the release's section folding, without the branch relaxation (lld-link refuses
+# it with --debug)
+flags lto_full:-flto=full profile:-fprofile-instr-use=${out}/zap.profdata trace:-ftime-trace
     trace:-ftime-trace-granularity=100 debuginfo:-g debuginfo:-gcodeview
     instrument:-fprofile-instr-generate=${tree}/profiles/%7m.profraw
+if !stock
+# The fork's code generation: interprocedural register allocation, its no-callee-saved convention, unaligned
+# functions, the internal call convention
+flags -mllvm -enable-ipra -mllvm -x86-ipra-nocsr=false -mllvm -x86-function-alignment=1 -mllvm -x86-internal-cc
+# The links (every program is CRT: the entry mainCRTStartup, Entry.cpp's, linked with --nodefaultlib, so no C runtime
+# library is searched; an instrumented build's the C runtime's, profile.txt), lld-link's GNU command line, whose
+# section collection and folding are off unless asked for: rpmalloc replaces the allocator (-u malloc), the fork's
+# code generation and lld's branch relaxation, a 10 MB stack. --option profile links without the relaxation, as the
+# PGO releases since toolchain-2026.12.10 do: lld-link orders the functions by the profile's call graph, and refuses
+# the relaxation with an explicit function order.
 link -u malloc --mllvm=-enable-ipra --mllvm=-x86-ipra-nocsr=false --mllvm=-x86-function-alignment=1
     --mllvm=-x86-internal-cc --mllvm=-align-loops=1 !debuginfo:!profile:--branch-relax --subsystem=console
-    --stack=10000000 --gc-sections --icf=all !lto_thin:!lto_full:--brepro lto_thin,lto_full:--lto-O3
-    !training:lto_thin,lto_full:--threads=2 training:--threads=1 training:--lto-cg-threads=1 debuginfo:--debug
+    --stack=10000000 --gc-sections --icf=all !lto_full:--brepro lto_full:--lto-O3 !training:lto_full:--threads=2
+    !training:lto_full:--lto-cg-threads=${lto_threads} training:--threads=1 training:--lto-cg-threads=1
+    debuginfo:--debug
+# The programs' spelling of "no default libraries"
 set nodefaultlib --nodefaultlib
+end
+if stock
+# A stock lld-link: MSVC's options, with section collection and folding on by default
+link -INCLUDE:malloc /INCREMENTAL:NO /subsystem:console /STACK:10000000 /Brepro
+set nodefaultlib /NODEFAULTLIB
 end
 end
 if linux
@@ -122,18 +108,15 @@ flags -fPIC -fno-semantic-interposition cxx:-fvisibility-inlines-hidden -Werror=
     -fno-asynchronous-unwind-tables -fno-unwind-tables -O3 -DNDEBUG cxx:-fno-exceptions cxx:-fno-unwind-tables
     cxx:-fno-asynchronous-unwind-tables cxx:-fno-rtti
 link -fuse-ld=lld -Wl,-z,pack-relative-relocs -Wl,--color-diagnostics -Xlinker --gc-sections
-# Release mode (--option lto_thin, the llvm-pe Linux release's configuration, or lto_full): LTO, and as that release no
-# stack protector, the fork's code generation in every compile and LTO back end, and no symbol tables; --option profile
-# as on Windows
-flags lto_thin:-flto=thin lto_full:-flto=full lto_thin,lto_full:-fno-stack-protector lto_thin,lto_full:-mllvm
-    lto_thin,lto_full:-enable-ipra lto_thin,lto_full:-mllvm lto_thin,lto_full:-x86-ipra-nocsr=false
-    lto_thin,lto_full:-mllvm lto_thin,lto_full:-x86-function-alignment=1
+# Release mode (--option lto_full): full LTO, the code generation on ${lto_threads} threads, no stack protector, the
+# fork's code generation in every compile and LTO back end, and no symbol tables; --option profile as on Windows
+flags lto_full:-flto=full lto_full:-fno-stack-protector lto_full:-mllvm lto_full:-enable-ipra lto_full:-mllvm
+    lto_full:-x86-ipra-nocsr=false lto_full:-mllvm lto_full:-x86-function-alignment=1
     profile:-fprofile-instr-use=${out}/zap.profdata
     instrument:-fprofile-instr-generate=${tree}/profiles/%7m.profraw
-link lto_thin:-flto=thin lto_full:-flto=full lto_thin:-Wl,--thinlto-cache-dir=${tree}/lto.cache
-    lto_thin,lto_full:-Wl,--strip-all lto_thin,lto_full:-Wl,-mllvm,-enable-ipra
-    lto_thin,lto_full:-Wl,-mllvm,-x86-ipra-nocsr=false lto_thin,lto_full:-Wl,-mllvm,-x86-function-alignment=1
-    training:-Wl,--threads=1 training:-Wl,--lto-cg-threads=1
+link lto_full:-flto=full lto_full:-Wl,--strip-all lto_full:-Wl,-mllvm,-enable-ipra
+    lto_full:-Wl,-mllvm,-x86-ipra-nocsr=false lto_full:-Wl,-mllvm,-x86-function-alignment=1
+    !training:lto_full:-Wl,--lto-cg-threads=${lto_threads} training:-Wl,--threads=1 training:-Wl,--lto-cg-threads=1
 # The profile runtime's registration (the compiler's driver passes it with -fprofile-instr-generate)
 link instrument:-Wl,-u,__llvm_profile_runtime
 end
@@ -193,18 +176,17 @@ precompile lldMachO pch.h
 precompile LLVMAnalysis llvm/Analysis/pch.h TARGETS LLVMTransformUtils LLVMTarget LLVMInstCombine
     LLVMAggressiveInstCombine LLVMScalarOpts LLVMVectorize LLVMInstrumentation LLVMipo LLVMCoroutines LLVMPasses
     LLVMCFGuard EXCLUDE llvm/lib/Analysis/ConstantFolding
-options windows:!selfhost:/fp:except windows:selfhost:-ftrapping-math linux:-ftrapping-math FILES
-    llvm/lib/Analysis/ConstantFolding
+options -ftrapping-math FILES llvm/lib/Analysis/ConstantFolding
 # MathFunctions.cpp: LLVM libc's math and CORE-MATH's erf, from their directories, with the floating-point exceptions
 # they raise for ConstantFolding
-options -I${source}/libc -I${source}/third-party/core-math windows:!selfhost:/fp:except windows:selfhost:-ftrapping-math
-    linux:-ftrapping-math linux:-Wno-c++20-designator FILES llvm/lib/Support/MathFunctions
+options -I${source}/libc -I${source}/third-party/core-math -ftrapping-math linux:-Wno-c++20-designator FILES
+    llvm/lib/Support/MathFunctions
 # --option debuginfo's unwind tables (config.h's LLVM_PE_NO_UNWIND_TABLES is 1 unless defined, so the source leaves
 # the PCH, built without the definition)
 options windows:debuginfo:-DLLVM_PE_NO_UNWIND_TABLES=0 FILES llvm/lib/Support/CrashRecoveryContext
 # Startup.cpp defines the image's TLS directory (_tls_used, _tls_index), which only the linker and the code generator's
 # thread-local sequences name: as bitcode, LTO would drop it. Machine code, as the C runtime's own tlssup.obj
-options windows:lto_thin,lto_full:-fno-lto FILES llvm/lib/Support/Startup
+options windows:lto_full:-fno-lto FILES llvm/lib/Support/Startup
 precompile LLVMCodeGen llvm/CodeGen/pch.h TARGETS lldCommon LLVMSelectionDAG LLVMAsmPrinter LLVMX86CodeGen LLVMLTO
     LLVMAArch64CodeGen clang clang-objects
 # clangCodeGenUtils parses clang's AST in every file: its own PCH of the AST's and IR's

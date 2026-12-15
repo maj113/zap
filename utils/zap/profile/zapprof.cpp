@@ -15,7 +15,7 @@
 //         S <cycles> <samples> <image> <pid> <id,...>      one unique stack of one process, root first
 //       plus "#" lines with the sampler's own cost (time each thread spent suspended per sample).
 //
-// Build (host clang-cl): clang-cl /O2 /EHsc /std:c++20 zapprof.cpp /link dbghelp.lib ntdll.lib
+// Build (build_zapprof.py): clang++ -O2 -std=c++20 -fms-runtime-lib=static zapprof.cpp -fuse-ld=lld -ldbghelp -lntdll
 // The modules need unwind tables (Zap's debuginfo variant): the release recipe builds without them.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX

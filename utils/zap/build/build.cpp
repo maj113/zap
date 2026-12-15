@@ -2234,8 +2234,8 @@ static void plan_bundle(Target* t) {
     configure_file(first("bundle_template"), path);
     t->sources.push(source(path));
 }
-/* A Zap toolchain on Windows (no llvm-lib.exe): its lld-link and llvm-ar take GNU options; an llvm-pe release's
-   take MSVC's (/out:) */
+/* A Zap toolchain on Windows (no llvm-lib.exe): its lld-link and llvm-ar take GNU options; a stock LLVM's take
+   MSVC's (/out:) */
 static bool gnu_toolchain() {
     static int gnu = -1;
     if (gnu < 0) gnu = !elf() && !file_time(fmt("%s/llvm-lib.exe", config.llvm));

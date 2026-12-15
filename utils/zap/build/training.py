@@ -6,12 +6,11 @@ Usage: training.py --toolchain DIR --out DIR [--run RUN,...] [--jobs N] [--keep]
 Each run starts from an empty OUT/RUN and needs nothing beyond this checkout and the host's own toolchain setup (on
 Windows Visual Studio and the Windows SDK, on Linux the system's C++ library and headers):
   slice    Zap's build tool (the toolchain's bin/zap-build) builds a slice of this checkout with the toolchain's own
-           drivers (--llvm DIR/bin; on Windows --option selfhost: clang's GNU driver and lld-link's GNU command line)
-           with full LTO (--option lto_full; Zap has no ThinLTO) for the host: the TableGen programs, clang's Sema and
-           CodeGen, LLVM's InstCombine and llvm-profdata. Front-end-heavy C++ on the host's standard library with
-           precompiled headers, the C of LLVM's Support (BLAKE3, regex), -O3 bitcode compiles, llvm-ar's bitcode
-           archives, and four full-LTO links with -O3 back ends (the three TableGen programs, llvm-profdata) by lld in
-           the host's format, on one thread each (--option training).
+           drivers (--llvm DIR/bin) with full LTO (--option lto_full, the release mode) for the host: the TableGen
+           programs, clang's Sema and CodeGen, LLVM's InstCombine and llvm-profdata. Front-end-heavy C++ on the host's
+           standard library with precompiled headers, the C of LLVM's Support (BLAKE3, regex), -O3 bitcode compiles,
+           llvm-ar's bitcode archives, and four full-LTO links with -O3 back ends (the three TableGen programs,
+           llvm-profdata) by lld in the host's format, on one thread each (--option training).
   aarch64  AArch64 code generation without a sysroot, at -O3: compiler-rt's builtins (C) for Linux (ELF), Windows
            (COFF) and macOS (Mach-O), and for Windows also LLVM libc's correctly rounded math
            (llvm/lib/Support/MathFunctions.cpp, freestanding C++ that elsewhere needs the system's headers), each set
@@ -78,8 +77,6 @@ def slice_build(bin_dir, out, jobs, env, keep):
                os.path.join(HERE, "build.cpp"), "--pin", os.path.join(HERE, "toolchain.json"), "--rules",
                os.path.join(HERE, "rules"), "--out", out, "--llvm", bin_dir, "--jobs", str(jobs), "--option",
                "lto_full", "--option", "training"]
-    if WINDOWS:
-        command += ["--option", "selfhost"]
     if keep:
         command.append("-KeepIntermediates")
     call(command + SLICE, env)
