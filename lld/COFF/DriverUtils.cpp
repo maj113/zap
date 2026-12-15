@@ -1127,9 +1127,11 @@ void LinkerDriver::checkFailIfMismatch(StringRef arg, InputFile *source) {
     Fatal(ctx) << "--failifmismatch: invalid argument: " << arg;
   std::pair<StringRef, InputFile *> existing = ctx.config.mustMatch[k];
   if (!existing.first.empty() && v != existing.first) {
-    std::string sourceStr = source ? toString(source) : "cmd-line";
-    std::string existingStr =
-        existing.second ? toString(existing.second) : "cmd-line";
+    SmallString<128> sourceStr =
+        source ? toString(source) : SmallString<128>("cmd-line");
+    SmallString<128> existingStr = existing.second
+                                       ? toString(existing.second)
+                                       : SmallString<128>("cmd-line");
     Fatal(ctx) << "--failifmismatch: mismatch detected for '" << k << "':\n>>> "
                << existingStr << " has value " << existing.first << "\n>>> "
                << sourceStr << " has value " << v;

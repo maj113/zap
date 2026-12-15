@@ -1487,7 +1487,9 @@ void PDBLinker::addImportFilesToPDB() {
       firstMod.setFirstSectionContrib(sc);
 
       // The second module is where the import stream goes.
-      mod = &exitOnErr(dbiBuilder.addModuleInfo("Import:" + file->dllName));
+      SmallString<64> modName("Import:");
+      modName += file->dllName;
+      mod = &exitOnErr(dbiBuilder.addModuleInfo(modName));
       mod->setObjFileName(libPath);
     }
 

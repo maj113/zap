@@ -290,7 +290,7 @@ InputFile *LinkerDriver::addObjectFile(COFFLinkerContext &ctx,
                                        MemoryBufferRef mb,
                                        StringRef archiveName,
                                        uint64_t offsetInArchive, bool lazy) {
-  std::unique_ptr<COFFObjectFile> coffObj = ObjFile::createCOFFObject(ctx, mb);
+  COFFObjectFile *coffObj = ObjFile::createCOFFObject(ctx, mb);
   InputFile *obj = nullptr;
 
   // On ARM64EC, check for a hybrid object section and use it for the EC object.
@@ -300,8 +300,10 @@ InputFile *LinkerDriver::addObjectFile(COFFLinkerContext &ctx,
       InputFile *hybridObj =
           addObjectFile(ctx, *hybridSec, archiveName, offsetInArchive, lazy);
       // For the ARM64X target, continue processing the native file.
-      if (ctx.config.machine != ARM64X)
+      if (ctx.config.machine != ARM64X) {
+        delete coffObj;
         return hybridObj;
+      }
     }
   }
 
@@ -316,7 +318,9 @@ InputFile *LinkerDriver::addObjectFile(COFFLinkerContext &ctx,
   }
 
   if (!obj)
-    obj = ObjFile::create(ctx, coffObj.release(), lazy);
+    obj = ObjFile::create(ctx, coffObj, lazy);
+  else
+    delete coffObj;
   obj->parentName = archiveName;
   addFile(obj);
   return obj;
@@ -344,8 +348,8 @@ void LinkerDriver::addBuffer(std::unique_ptr<MemoryBuffer> mb,
     // Work around this limitation by lazily parsing all thin archive members
     // instead of relying on the archive symbol table.
     if (wholeArchive || (ctx.symtab.isEC() && file->isThin())) {
-      Archive *archive = file.get();
-      make<std::unique_ptr<Archive>>(std::move(file)); // take ownership
+      // Kept until the process ends, as the members' buffers point into it.
+      Archive *archive = file.release();
 
       int memberIndex = 0;
       for (MemoryBufferRef m : getArchiveMembers(ctx, archive)) {
@@ -358,7 +362,7 @@ void LinkerDriver::addBuffer(std::unique_ptr<MemoryBuffer> mb,
 
       return;
     }
-    addFile(make<ArchiveFile>(ctx, mbref, file));
+    addFile(make<ArchiveFile>(ctx, mbref, file.release()));
     break;
   }
   case file_magic::bitcode:
@@ -1261,7 +1265,8 @@ void LinkerDriver::convertResources() {
   if (resourceObjFiles.size() > 1 ||
       (resourceObjFiles.size() == 1 && !resources.empty())) {
     Err(ctx) << (!resources.empty()
-                     ? "internal .obj file created from .res files"
+                     ? SmallString<128>(
+                           "internal .obj file created from .res files")
                      : toString(resourceObjFiles[1]))
              << ": more than one resource obj file not allowed, already got "
              << resourceObjFiles.front();

@@ -14,14 +14,13 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
+#include "llvm/ADT/SmallString.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/BinaryFormat/Magic.h"
 #include "llvm/Object/Archive.h"
 #include "llvm/Object/COFF.h"
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/StringSaver.h"
-#include <memory>
-#include <set>
-#include <vector>
 
 namespace llvm {
 struct DILineInfo;
@@ -42,8 +41,8 @@ class COFFLinkerContext;
 
 const COFFSyncStream &operator<<(const COFFSyncStream &, const InputFile *);
 
-std::vector<MemoryBufferRef> getArchiveMembers(COFFLinkerContext &,
-                                               llvm::object::Archive *file);
+llvm::SmallVector<MemoryBufferRef, 0>
+getArchiveMembers(COFFLinkerContext &, llvm::object::Archive *file);
 
 using llvm::COFF::IMAGE_FILE_MACHINE_UNKNOWN;
 using llvm::COFF::MachineTypes;
@@ -117,8 +116,8 @@ public:
 // .lib or .a file.
 class ArchiveFile : public InputFile {
 public:
-  explicit ArchiveFile(COFFLinkerContext &ctx, MemoryBufferRef mb,
-                       std::unique_ptr<Archive> &f);
+  /// The file owns f.
+  explicit ArchiveFile(COFFLinkerContext &ctx, MemoryBufferRef mb, Archive *f);
   static bool classof(const InputFile *f) { return f->kind() == ArchiveKind; }
   void parse() override;
 
@@ -128,7 +127,7 @@ public:
   void addMember(const Archive::Symbol &sym);
 
 private:
-  std::unique_ptr<Archive> file;
+  Archive *file;
   llvm::DenseSet<uint64_t> seen;
 };
 
@@ -139,13 +138,13 @@ public:
                          bool lazy = false);
   static ObjFile *create(COFFLinkerContext &ctx, MemoryBufferRef mb,
                          bool lazy = false) {
-    return ObjFile::create(ctx, ObjFile::createCOFFObject(ctx, mb).release(),
-                           lazy);
+    return ObjFile::create(ctx, ObjFile::createCOFFObject(ctx, mb), lazy);
   }
   explicit ObjFile(SymbolTable &symtab, COFFObjectFile *coffObj, bool lazy);
 
-  static std::unique_ptr<COFFObjectFile>
-  createCOFFObject(COFFLinkerContext &ctx, MemoryBufferRef mb);
+  /// The COFF object of mb, owned by the caller.
+  static COFFObjectFile *createCOFFObject(COFFLinkerContext &ctx,
+                                          MemoryBufferRef mb);
 
   static bool classof(const InputFile *f) { return f->kind() == ObjectKind; }
   void parse() override;
@@ -170,7 +169,7 @@ public:
   }
 
   // Returns the underlying COFF file.
-  COFFObjectFile *getCOFFObj() { return coffObj.get(); }
+  COFFObjectFile *getCOFFObj() { return coffObj; }
 
   // Add a symbol for a range extension thunk. Return the new symbol table
   // index. This index can be used to modify a relocation.
@@ -265,45 +264,46 @@ private:
 
   std::optional<Symbol *>
   createDefined(COFFSymbolRef sym,
-                std::vector<const llvm::object::coff_aux_section_definition *>
-                    &comdatDefs,
+                llvm::SmallVectorImpl<
+                    const llvm::object::coff_aux_section_definition *> &comdatDefs,
                 bool &prevailingComdat);
   Symbol *createRegular(COFFSymbolRef sym);
   Symbol *createUndefined(COFFSymbolRef sym, bool overrideLazy);
 
-  std::unique_ptr<COFFObjectFile> coffObj;
+  /// Owned.
+  COFFObjectFile *coffObj;
 
   // List of all chunks defined by this file. This includes both section
   // chunks and non-section chunks for common symbols.
-  std::vector<Chunk *> chunks;
+  llvm::SmallVector<Chunk *, 0> chunks;
 
-  std::vector<SectionChunk *> resourceChunks;
+  llvm::SmallVector<SectionChunk *, 0> resourceChunks;
 
   // CodeView debug info sections.
-  std::vector<SectionChunk *> debugChunks;
+  llvm::SmallVector<SectionChunk *, 0> debugChunks;
 
   // Chunks containing symbol table indices of address taken symbols, address
   // taken IAT entries, longjmp and ehcont targets. These are not linked into
   // the final binary when /guard:cf is set.
-  std::vector<SectionChunk *> guardFidChunks;
-  std::vector<SectionChunk *> guardIATChunks;
-  std::vector<SectionChunk *> guardLJmpChunks;
-  std::vector<SectionChunk *> guardEHContChunks;
+  llvm::SmallVector<SectionChunk *, 0> guardFidChunks;
+  llvm::SmallVector<SectionChunk *, 0> guardIATChunks;
+  llvm::SmallVector<SectionChunk *, 0> guardLJmpChunks;
+  llvm::SmallVector<SectionChunk *, 0> guardEHContChunks;
 
-  std::vector<SectionChunk *> hybmpChunks;
+  llvm::SmallVector<SectionChunk *, 0> hybmpChunks;
 
   // This vector contains a list of all symbols defined or referenced by this
   // file. They are indexed such that you can get a Symbol by symbol
   // index. Nonexistent indices (which are occupied by auxiliary
   // symbols in the real symbol table) are filled with null pointers.
-  std::vector<Symbol *> symbols;
+  llvm::SmallVector<Symbol *, 0> symbols;
 
   // This vector contains the same chunks as Chunks, but they are
   // indexed such that you can get a SectionChunk by section index.
   // Nonexistent section indices are filled with null pointers.
   // (Because section number is 1-based, the first slot is always a
   // null pointer.) This vector is only valid during initialization.
-  std::vector<SectionChunk *> sparseChunks;
+  llvm::SmallVector<SectionChunk *, 0> sparseChunks;
 
   DWARFCache *dwarf = nullptr;
 };
@@ -314,7 +314,6 @@ private:
 class PDBInputFile : public InputFile {
 public:
   explicit PDBInputFile(COFFLinkerContext &ctx, MemoryBufferRef m);
-  ~PDBInputFile();
   static bool classof(const InputFile *f) { return f->kind() == PDBKind; }
   void parse() override;
 
@@ -322,12 +321,12 @@ public:
                                           StringRef path, ObjFile *fromFile);
 
   // Record possible errors while opening the PDB file
-  std::optional<std::string> loadErrorStr;
+  std::optional<StringRef> loadErrorStr; // in pdbAlloc
 
   // This is the actual interface to the PDB (if it was opened successfully).
   // pdbAlloc backs pdbFile and so must outlive it.
   llvm::BumpPtrAllocator pdbAlloc;
-  std::unique_ptr<llvm::pdb::PDBFile> pdbFile;
+  llvm::pdb::PDBFile *pdbFile = nullptr; // owned
 
   // If the PDB has a .debug$T stream, this tells how it will be handled.
   TpiSource *debugTypesObj = nullptr;
@@ -350,7 +349,7 @@ public:
   Defined *thunkSym = nullptr;
   ImportThunkChunkARM64EC *impchkThunk = nullptr;
   ImportFile *hybridFile = nullptr;
-  std::string dllName;
+  StringRef dllName;
 
 private:
   void parse() override;
@@ -381,8 +380,7 @@ public:
 class BitcodeFile : public InputFile {
 public:
   explicit BitcodeFile(SymbolTable &symtab, MemoryBufferRef mb,
-                       std::unique_ptr<llvm::lto::InputFile> &obj, bool lazy);
-  ~BitcodeFile();
+                       llvm::lto::InputFile *obj, bool lazy);
 
   static BitcodeFile *create(COFFLinkerContext &ctx, MemoryBufferRef mb,
                              StringRef archiveName, uint64_t offsetInArchive,
@@ -390,16 +388,17 @@ public:
   static bool classof(const InputFile *f) { return f->kind() == BitcodeKind; }
   ArrayRef<Symbol *> getSymbols() { return symbols; }
   MachineTypes getMachineType() const override {
-    return getMachineType(obj.get());
+    return getMachineType(obj);
   }
   static MachineTypes getMachineType(const llvm::lto::InputFile *obj);
   void parseLazy();
-  std::unique_ptr<llvm::lto::InputFile> obj;
+  /// Owned until BitcodeCompiler::add hands it to the LTO object.
+  llvm::lto::InputFile *obj;
 
 private:
   void parse() override;
 
-  std::vector<Symbol *> symbols;
+  llvm::SmallVector<Symbol *, 0> symbols;
 };
 
 inline bool isBitcode(MemoryBufferRef mb) {
@@ -407,7 +406,7 @@ inline bool isBitcode(MemoryBufferRef mb) {
 }
 } // namespace coff
 
-std::string toString(const coff::InputFile *file);
+llvm::SmallString<128> toString(const coff::InputFile *file);
 } // namespace lld
 
 #endif

@@ -119,7 +119,8 @@ void BitcodeCompiler::add(BitcodeFile &f) {
     if (r.Prevailing)
       undefine(sym);
   }
-  checkError(ltoObj->add(std::move(f.obj), resols));
+  checkError(ltoObj->add(std::unique_ptr<lto::InputFile>(f.obj), resols));
+  f.obj = nullptr;
 }
 
 // Merge all the bitcode files we have seen, codegen the result
