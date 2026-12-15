@@ -1517,12 +1517,6 @@ public:
     Attrs = Attrs.addParamAttribute(getContext(), ArgNo, Attr);
   }
 
-  /// Adds attributes to the indicated argument
-  void addParamAttrs(unsigned ArgNo, const AttrBuilder &B) {
-    assert(ArgNo < arg_size() && "Out of bounds");
-    Attrs = Attrs.addParamAttributes(getContext(), ArgNo, B);
-  }
-
   /// removes the attribute from the list of attributes.
   void removeAttributeAtIndex(unsigned i, Attribute::AttrKind Kind) {
     Attrs = Attrs.removeAttributeAtIndex(getContext(), i, Kind);
@@ -1962,13 +1956,6 @@ public:
   bool isBundleOperand(unsigned Idx) const {
     return hasOperandBundles() && Idx >= getBundleOperandsStartIndex() &&
            Idx < getBundleOperandsEndIndex();
-  }
-
-  /// Return true if the operand at index \p Idx is a bundle operand that has
-  /// tag ID \p ID.
-  bool isOperandBundleOfType(uint32_t ID, unsigned Idx) const {
-    return isBundleOperand(Idx) &&
-           getOperandBundleForOperand(Idx).getTagID() == ID;
   }
 
   /// Returns true if the use is a bundle operand.

@@ -505,20 +505,6 @@ m_c_TernaryOp(unsigned Opc, const T0_P &Op0, const T1_P &Op1, const T2_P &Op2) {
   return TernaryOpc_match<T0_P, T1_P, T2_P, true>(Opc, Op0, Op1, Op2);
 }
 
-/// Match a SELECT_CC with any condition code.
-template <typename LTy, typename RTy, typename TTy, typename FTy>
-inline auto m_SelectCC(const LTy &L, const RTy &R, const TTy &T, const FTy &F) {
-  return m_Node(ISD::SELECT_CC, L, R, T, F, m_CondCode());
-}
-
-/// Match a SELECT_CC with any condition code and bind the condition code to
-/// CC.
-template <typename LTy, typename RTy, typename TTy, typename FTy>
-inline auto m_SelectCC(ISD::CondCode &CC, const LTy &L, const RTy &R,
-                       const TTy &T, const FTy &F) {
-  return m_Node(ISD::SELECT_CC, L, R, T, F, m_CondCode(CC));
-}
-
 /// Match a SELECT_CC with a specific condition code.
 template <typename LTy, typename RTy, typename TTy, typename FTy>
 inline auto m_SpecificSelectCC(ISD::CondCode CC, const LTy &L, const RTy &R,

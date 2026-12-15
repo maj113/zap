@@ -763,19 +763,10 @@ public:
   using const_ref_iterator = ElementRefIterator<false, true>;
   using const_ref_iterator_range = llvm::iterator_range<const_ref_iterator>;
 
-  using reverse_ref_iterator = ElementRefIterator<true, false>;
-
-  using const_reverse_ref_iterator = ElementRefIterator<true, true>;
-
   ref_iterator ref_begin() { return {this, begin()}; }
   ref_iterator ref_end() { return {this, end()}; }
   const_ref_iterator ref_begin() const { return {this, begin()}; }
   const_ref_iterator ref_end() const { return {this, end()}; }
-
-  reverse_ref_iterator rref_begin() { return {this, rbegin()}; }
-  reverse_ref_iterator rref_end() { return {this, rend()}; }
-  const_reverse_ref_iterator rref_begin() const { return {this, rbegin()}; }
-  const_reverse_ref_iterator rref_end() const { return {this, rend()}; }
 
   ref_iterator_range refs() { return {ref_begin(), ref_end()}; }
   const_ref_iterator_range refs() const { return {ref_begin(), ref_end()}; }
@@ -1122,35 +1113,6 @@ public:
     TryDispatchBlocks.push_back(block);
   }
 
-  /// Records a synthetic DeclStmt and the DeclStmt it was constructed from.
-  ///
-  /// The CFG uses synthetic DeclStmts when a single AST DeclStmt contains
-  /// multiple decls.
-  void addSyntheticDeclStmt(const DeclStmt *Synthetic,
-                            const DeclStmt *Source) {
-    assert(Synthetic->isSingleDecl() && "Can handle single declarations only");
-    assert(Synthetic != Source && "Don't include original DeclStmts in map");
-    assert(!SyntheticDeclStmts.count(Synthetic) && "Already in map");
-    SyntheticDeclStmts[Synthetic] = Source;
-  }
-
-  using synthetic_stmt_iterator =
-      llvm::DenseMap<const DeclStmt *, const DeclStmt *>::const_iterator;
-
-  /// Iterates over synthetic DeclStmts in the CFG.
-  ///
-  /// Each element is a (synthetic statement, source statement) pair.
-  ///
-  /// \sa addSyntheticDeclStmt
-  synthetic_stmt_iterator synthetic_stmt_begin() const {
-    return SyntheticDeclStmts.begin();
-  }
-
-  /// \sa synthetic_stmt_begin
-  synthetic_stmt_iterator synthetic_stmt_end() const {
-    return SyntheticDeclStmts.end();
-  }
-
   //===--------------------------------------------------------------------===//
   // Member templates useful for various batch operations over CFGs.
   //===--------------------------------------------------------------------===//
@@ -1205,10 +1167,6 @@ private:
   /// C++ 'try' statements are modeled with an indirect dispatch block.
   /// This is the collection of such blocks present in the CFG.
   std::vector<const CFGBlock *> TryDispatchBlocks;
-
-  /// Collects DeclStmts synthesized for this CFG and maps each one back to its
-  /// source DeclStmt.
-  llvm::DenseMap<const DeclStmt *, const DeclStmt *> SyntheticDeclStmts;
 };
 
 //===----------------------------------------------------------------------===//

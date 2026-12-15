@@ -266,13 +266,6 @@ struct CastIsPossible<To, From, enable_if_t<is_base_of_v<To, From>>> {
 /// `isPossible/castFailed/doCast/doCastIfPossible`. A cast trait can also
 /// provide a subset of those functions.
 
-/// This cast trait just provides castFailed for the specified `To` type to make
-/// CastInfo specializations more declarative. In order to use this, the target
-/// result type must be `To` and `To` must be constructible from `nullptr`.
-template <typename To> struct NullableValueCastFailed {
-  static To castFailed() { return To(nullptr); }
-};
-
 /// This cast trait just provides the default implementation of doCastIfPossible
 /// to make CastInfo specializations more declarative. The `Derived` template
 /// parameter *must* be provided for forwarding castFailed and doCast.
@@ -292,19 +285,6 @@ template <typename OptionalDerived, typename Default>
 using SelfType = conditional_t<is_same_v<OptionalDerived, void>,
                                     Default, OptionalDerived>;
 } // namespace detail
-
-/// This cast trait provides casting for the specific case of casting to a
-/// value-typed object from a pointer-typed object. Note that `To` must be
-/// nullable/constructible from a pointer to `From` to use this cast.
-template <typename To, typename From, typename Derived = void>
-struct ValueFromPointerCast
-    : public CastIsPossible<To, From *>,
-      public NullableValueCastFailed<To>,
-      public DefaultDoCastIfPossible<
-          To, From *,
-          detail::SelfType<Derived, ValueFromPointerCast<To, From>>> {
-  static inline To doCast(From *f) { return To(f); }
-};
 
 /// Provides a cast trait that strips `const` from types to make it easier to
 /// implement a const-version of a non-const cast. It just removes boilerplate
