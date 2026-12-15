@@ -992,24 +992,6 @@ struct fvmfile_command {
   uint32_t header_addr;
 };
 
-struct tlv_descriptor_32 {
-  uint32_t thunk;
-  uint32_t key;
-  uint32_t offset;
-};
-
-struct tlv_descriptor_64 {
-  uint64_t thunk;
-  uint64_t key;
-  uint64_t offset;
-};
-
-struct tlv_descriptor {
-  uintptr_t thunk;
-  uintptr_t key;
-  uintptr_t offset;
-};
-
 struct entry_point_command {
   uint32_t cmd;
   uint32_t cmdsize;
@@ -1045,17 +1027,6 @@ struct relocation_info {
   int32_t r_address;
   uint32_t r_symbolnum : 24, r_pcrel : 1, r_length : 2, r_extern : 1,
       r_type : 4;
-};
-
-struct scattered_relocation_info {
-#if defined(BYTE_ORDER) && defined(BIG_ENDIAN) && (BYTE_ORDER == BIG_ENDIAN)
-  uint32_t r_scattered : 1, r_pcrel : 1, r_length : 2, r_type : 4,
-      r_address : 24;
-#else
-  uint32_t r_address : 24, r_type : 4, r_length : 2, r_pcrel : 1,
-      r_scattered : 1;
-#endif
-  int32_t r_value;
 };
 
 // Structs NOT from <mach-o/reloc.h>, but that make LLVM's life easier
@@ -1602,10 +1573,6 @@ inline uint8_t GET_COMM_ALIGN(uint16_t n_desc) {
   return (n_desc >> 8u) & 0x0fu;
 }
 
-inline void SET_COMM_ALIGN(uint16_t &n_desc, uint8_t align) {
-  n_desc = ((n_desc & 0xf0ffu) | ((align & 0x0fu) << 8u));
-}
-
 // Enums from <mach/machine.h>
 enum : uint32_t {
   // Capability bits used in the definition of cpu_type.
@@ -1670,14 +1637,6 @@ enum CPUSubTypeX86 {
   CPU_SUBTYPE_X86_ARCH1 = 4,
   CPU_SUBTYPE_X86_64_H = 8
 };
-inline int CPU_SUBTYPE_INTEL(int Family, int Model) {
-  return Family | (Model << 4);
-}
-inline int CPU_SUBTYPE_INTEL_FAMILY(CPUSubTypeX86 ST) {
-  return ((int)ST) & 0x0f;
-}
-inline int CPU_SUBTYPE_INTEL_MODEL(CPUSubTypeX86 ST) { return ((int)ST) >> 4; }
-enum { CPU_SUBTYPE_INTEL_FAMILY_MAX = 15, CPU_SUBTYPE_INTEL_MODEL_ALL = 0 };
 
 enum CPUSubTypeARM {
   CPU_SUBTYPE_ARM_ALL = 0,
@@ -1713,10 +1672,6 @@ enum CPUSubTypeARM64 : uint32_t {
   CPU_SUBTYPE_ARM64E_PTRAUTH_MASK = 0x0f000000U,
 };
 
-inline unsigned CPU_SUBTYPE_ARM64E_PTRAUTH_VERSION(uint32_t ST) {
-  return (ST & CPU_SUBTYPE_ARM64E_PTRAUTH_MASK) >> 24;
-}
-
 inline uint32_t
 CPU_SUBTYPE_ARM64E_WITH_PTRAUTH_VERSION(unsigned PtrAuthABIVersion,
                                         bool PtrAuthKernelABIVersion) {
@@ -1727,14 +1682,6 @@ CPU_SUBTYPE_ARM64E_WITH_PTRAUTH_VERSION(unsigned PtrAuthABIVersion,
               ? (uint32_t)CPU_SUBTYPE_ARM64E_KERNEL_PTRAUTH_ABI_MASK
               : 0) |
          (PtrAuthABIVersion << 24);
-}
-
-inline bool CPU_SUBTYPE_ARM64E_IS_VERSIONED_PTRAUTH_ABI(uint32_t ST) {
-  return ST & CPU_SUBTYPE_ARM64E_VERSIONED_PTRAUTH_ABI_MASK;
-}
-
-inline bool CPU_SUBTYPE_ARM64E_IS_KERNEL_PTRAUTH_ABI(uint32_t ST) {
-  return ST & CPU_SUBTYPE_ARM64E_KERNEL_PTRAUTH_ABI_MASK;
 }
 
 enum CPUSubTypeARM64_32 { CPU_SUBTYPE_ARM64_32_V8 = 1 };
@@ -2239,15 +2186,6 @@ inline void swapStruct(ppc_thread_state_t &x) {
 
 const uint32_t PPC_THREAD_STATE_COUNT =
     sizeof(ppc_thread_state32_t) / sizeof(uint32_t);
-
-// Define a union of all load command structs
-#define LOAD_COMMAND_STRUCT(LCStruct) LCStruct LCStruct##_data;
-
-LLVM_PACKED_START
-union alignas(4) macho_load_command {
-#include "llvm/BinaryFormat/MachO.def"
-};
-LLVM_PACKED_END
 
 /* code signing attributes of a process */
 
