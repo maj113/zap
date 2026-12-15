@@ -234,7 +234,7 @@ hashes, `SHA1`, `SHA256`, `MD5`, `CRC`, `DJB`, `SipHash`), binary readers and wr
 `RWMutex`), crash and error handling (`Error`, `ErrorHandling`,
 `CrashRecoveryContext`, `PrettyStackTrace`, `Signals`, `Watchdog`, `BuryPointer`), target and
 format helpers that the two targets and three formats use (`AArch64AttributeParser`,
-`AArch64BuildAttributes`, `ARMBuildAttributes`, `ELFAttributes`, `ELFAttrParserExtended`,
+`AArch64BuildAttributes`, `ELFAttributes`, `ELFAttrParserExtended`,
 `Win64EH`), the driver glue (`CommandLine`, `InitLLVM`, `Driver`,
 `PGOOptions`, `OptionStrCmp`, `VersionTuple`, `Chrono`, `Locale`, `Base64`, `JSON` for SARIF and
 Darwin SDK settings, `YAMLParser`/`YAMLTraits` for TextAPI, APINotes and clang multilib), the tool
