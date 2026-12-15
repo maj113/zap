@@ -742,11 +742,14 @@ std::error_code openFileForRead(const Twine &Name, int &ResultFD,
 }
 
 Expected<file_t> openNativeFileForRead(const Twine &Name, OpenFlags Flags,
-                                       SmallVectorImpl<char> *RealPath) {
+                                       SmallVectorImpl<char> *RealPath,
+                                       file_status *Status) {
   sandbox::violationIfEnabled();
 
   int ResultFD;
   std::error_code EC = openFileForRead(Name, ResultFD, Flags, RealPath);
+  if (!EC && Status && (EC = status(ResultFD, *Status)))
+    ::close(ResultFD);
   if (EC)
     return errorCodeToError(EC);
   return ResultFD;

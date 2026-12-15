@@ -992,11 +992,15 @@ openFileForRead(const Twine &Name, int &ResultFD, OpenFlags Flags = OF_None,
 /// @param RealPath If nonnull, extra work is done to determine the real path
 ///                 of the opened file, and that path is stored in this
 ///                 location.
+/// @param Status If nonnull, receives what status() of the opened file
+///               reports, from fewer system calls where the platform can; if
+///               that fails, the file is closed and the error returned.
 /// @returns a platform-specific file descriptor if \a Name has been opened,
 ///          otherwise an error object.
 LLVM_ABI Expected<file_t>
 openNativeFileForRead(const Twine &Name, OpenFlags Flags = OF_None,
-                      SmallVectorImpl<char> *RealPath = nullptr);
+                      SmallVectorImpl<char> *RealPath = nullptr,
+                      file_status *Status = nullptr);
 
 /// An enumeration for the lock kind.
 enum class LockKind {

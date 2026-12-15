@@ -411,91 +411,206 @@ extern "C" NTSYSAPI NTSTATUS NTAPI NtQueryInformationFile(
     HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock, PVOID FileInformation,
     ULONG Length, ULONG FileInformationClass);
 
+/// FILE_FS_VOLUME_INFORMATION (FileFsVolumeInformation, 1), with room for the
+/// longest label (32 characters).
+struct VolumeInformation {
+  LARGE_INTEGER CreationTime;
+  ULONG Serial;
+  ULONG LabelLength;
+  BOOLEAN SupportsObjects;
+  WCHAR Label[34];
+};
+
+/// How a volume names a file it opened (FileNameInformation, 9) against the
+/// file's normalized name (FileNormalizedNameInformation, 48).
+enum class OpenedNames : unsigned char {
+  /// Not known to agree.
+  Unknown,
+  /// Each component as its directory spells it, whatever case the open used,
+  /// but a component opened by its short (8.3) name stays short.
+  ShortNames,
+  /// Each component as its directory spells it: ReFS, which has no short
+  /// names.
+  Normalized,
+};
+
 /// GetFinalPathNameByHandleW(FILE_NAME_NORMALIZED | VOLUME_NAME_DOS) asks the
 /// mount manager for the volume's DOS name on every call (about 100 us). The
 /// result is that name followed by the file's normalized volume-relative path,
 /// which NtQueryInformationFile gives in a few microseconds: the first file of
 /// a volume takes the slow call and leaves its prefix here, keyed by the volume
 /// serial number; later files of the volume reuse it.
+struct VolumePrefix {
+  DWORD Serial;
+  unsigned Length;
+  OpenedNames Names;
+  wchar_t Prefix[64];
+};
+static VolumePrefix Prefixes[8];
+static unsigned PrefixCount;
+static SRWLOCK PrefixLock = SRWLOCK_INIT;
+
+/// Whether \p Name, the opened name of a file on a volume that names files as
+/// \p Names tells, is the file's normalized name. A short name is upper case
+/// and at most 12 characters long (8.3): a component with a lower-case letter,
+/// or a longer one, is a long name.
+static bool isNormalizedName(OpenedNames Names, ArrayRef<wchar_t> Name) {
+  if (Names != OpenedNames::ShortNames)
+    return Names == OpenedNames::Normalized;
+  size_t Length = 0;
+  bool Lower = false;
+  for (wchar_t C : Name) {
+    if (C >= 0x80)
+      return false;
+    if (C == L'\\') {
+      if (Length && !Lower && Length <= 12)
+        return false;
+      Length = 0;
+      Lower = false;
+      continue;
+    }
+    ++Length;
+    Lower |= C >= L'a' && C <= L'z';
+  }
+  return !Length || Lower || Length > 12;
+}
+
+/// Sets \p Buffer to the real path of the file with the volume-relative name
+/// \p Name on the volume \p Serial: the volume's prefix, then the name. Fails
+/// if the prefix isn't known yet, or if \p Name is an opened name
+/// (!\p Normalized) that may not be the normalized one.
+static bool realPathFromName(ULONG Serial, ArrayRef<wchar_t> Name,
+                             bool Normalized,
+                             SmallVectorImpl<wchar_t> &Buffer) {
+  bool Found = false;
+  ::AcquireSRWLockShared(&PrefixLock);
+  for (unsigned I = 0; I < PrefixCount; ++I) {
+    const VolumePrefix &P = Prefixes[I];
+    if (P.Serial != Serial)
+      continue;
+    Found = Normalized || isNormalizedName(P.Names, Name);
+    if (Found) {
+      Buffer.assign(P.Prefix, P.Prefix + P.Length);
+      Buffer.append(Name.begin(), Name.end());
+    }
+    break;
+  }
+  ::ReleaseSRWLockShared(&PrefixLock);
+  return Found;
+}
+
+/// How the volume of \p H names the files it opens. A local volume names them
+/// as their directories spell them if an open of the normalized path
+/// \p Prefix, \p Name with the case of each letter turned gets \p Name back as
+/// its opened name; ReFS has no short names.
+static OpenedNames openedNames(HANDLE H, ArrayRef<wchar_t> Prefix,
+                               ArrayRef<wchar_t> Name) {
+  IO_STATUS_BLOCK IoStatus;
+  FILE_FS_DEVICE_INFORMATION Device;
+  if (NtQueryVolumeInformationFile(H, &IoStatus, &Device, sizeof(Device),
+                                   FileFsDeviceInformation) < 0 ||
+      (Device.DeviceType != FILE_DEVICE_DISK &&
+       Device.DeviceType != FILE_DEVICE_DISK_FILE_SYSTEM) ||
+      (Device.Characteristics & FILE_REMOTE_DEVICE))
+    return OpenedNames::Unknown;
+
+  SmallVector<wchar_t, MAX_PATH> Turned(Prefix.begin(), Prefix.end());
+  bool Changed = false;
+  for (wchar_t C : Name) {
+    if ((C >= L'a' && C <= L'z') || (C >= L'A' && C <= L'Z')) {
+      C = wchar_t(C ^ 0x20);
+      Changed = true;
+    }
+    Turned.push_back(C);
+  }
+  Turned.push_back(0);
+  if (!Changed)
+    return OpenedNames::Unknown;
+  HANDLE Other = ::CreateFileW(
+      Turned.data(), FILE_READ_ATTRIBUTES,
+      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+      OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  if (Other == INVALID_HANDLE_VALUE)
+    return OpenedNames::Unknown;
+  alignas(8) char Opened[2 * MAX_PATH + 8];
+  bool Same =
+      NtQueryInformationFile(Other, &IoStatus, Opened, sizeof(Opened), 9) >=
+          0 &&
+      *reinterpret_cast<ULONG *>(Opened) == Name.size() * sizeof(wchar_t) &&
+      std::equal(Name.begin(), Name.end(),
+                 reinterpret_cast<const wchar_t *>(Opened + 4));
+  ::CloseHandle(Other);
+  if (!Same)
+    return OpenedNames::Unknown;
+
+  // FILE_FS_ATTRIBUTE_INFORMATION (FileFsAttributeInformation, 5).
+  struct {
+    ULONG Attributes;
+    LONG MaximumComponentNameLength;
+    ULONG NameLength;
+    WCHAR Name[16];
+  } FileSystem;
+  if (NtQueryVolumeInformationFile(H, &IoStatus, &FileSystem,
+                                   sizeof(FileSystem),
+                                   FS_INFORMATION_CLASS(5)) >= 0 &&
+      FileSystem.NameLength == 8 &&
+      std::equal(FileSystem.Name, FileSystem.Name + 4, L"ReFS"))
+    return OpenedNames::Normalized;
+  return OpenedNames::ShortNames;
+}
+
 static std::error_code realPathFromHandle(HANDLE H,
                                           SmallVectorImpl<wchar_t> &Buffer,
                                           DWORD flags = VOLUME_NAME_DOS) {
   if (flags != VOLUME_NAME_DOS)
     return finalPathFromHandle(H, Buffer, flags);
 
-  struct VolumePrefix {
-    DWORD Serial;
-    unsigned Length;
-    wchar_t Prefix[64];
-  };
-  static VolumePrefix Prefixes[8];
-  static unsigned PrefixCount;
-  static SRWLOCK Lock = SRWLOCK_INIT;
-
-  // FILE_FS_VOLUME_INFORMATION's serial number, then FILE_NAME_INFORMATION
-  // for FileNormalizedNameInformation (48).
-  struct {
-    LARGE_INTEGER CreationTime;
-    ULONG Serial;
-    ULONG LabelLength;
-    BOOLEAN SupportsObjects;
-    WCHAR Label[34];
-  } Volume;
+  // FILE_NAME_INFORMATION for FileNormalizedNameInformation (48).
+  VolumeInformation Volume;
   IO_STATUS_BLOCK IoStatus;
   alignas(8) char Name[2 * MAX_PATH + 8];
-  ULONG &NameLength = *reinterpret_cast<ULONG *>(Name);
-  const wchar_t *NameChars = reinterpret_cast<const wchar_t *>(Name + 4);
   bool Fast = NtQueryVolumeInformationFile(H, &IoStatus, &Volume,
                                            sizeof(Volume),
                                            FS_INFORMATION_CLASS(1)) >= 0 &&
               NtQueryInformationFile(H, &IoStatus, Name, sizeof(Name), 48) >= 0;
+  ArrayRef<wchar_t> Normalized;
   if (Fast) {
-    size_t Chars = NameLength / sizeof(wchar_t);
-    ::AcquireSRWLockShared(&Lock);
-    for (unsigned I = 0; I < PrefixCount; ++I) {
-      const VolumePrefix &P = Prefixes[I];
-      if (P.Serial != Volume.Serial)
-        continue;
-      Buffer.assign(P.Prefix, P.Prefix + P.Length);
-      Buffer.append(NameChars, NameChars + Chars);
-      ::ReleaseSRWLockShared(&Lock);
+    Normalized = ArrayRef(reinterpret_cast<const wchar_t *>(Name + 4),
+                          *reinterpret_cast<ULONG *>(Name) / sizeof(wchar_t));
+    if (realPathFromName(Volume.Serial, Normalized, /*Normalized=*/true,
+                         Buffer))
       return std::error_code();
-    }
-    ::ReleaseSRWLockShared(&Lock);
   }
 
   if (std::error_code EC = finalPathFromHandle(H, Buffer, flags))
     return EC;
   // Learn the volume's prefix: what precedes the normalized name.
-  if (Fast) {
-    size_t Chars = NameLength / sizeof(wchar_t);
-    size_t PrefixLength = Buffer.size() - Chars;
-    if (Buffer.size() > Chars && PrefixLength < 64 &&
-        std::equal(NameChars, NameChars + Chars,
-                   Buffer.begin() + PrefixLength)) {
-      ::AcquireSRWLockExclusive(&Lock);
-      bool Known = false;
-      for (unsigned I = 0; I < PrefixCount; ++I)
-        Known |= Prefixes[I].Serial == Volume.Serial;
-      if (!Known && PrefixCount < std::size(Prefixes)) {
-        VolumePrefix &P = Prefixes[PrefixCount++];
-        P.Serial = Volume.Serial;
-        P.Length = PrefixLength;
-        std::copy(Buffer.begin(), Buffer.begin() + PrefixLength, P.Prefix);
-      }
-      ::ReleaseSRWLockExclusive(&Lock);
-    }
+  size_t Chars = Normalized.size();
+  if (!Fast || Buffer.size() <= Chars || Buffer.size() - Chars >= 64 ||
+      !std::equal(Normalized.begin(), Normalized.end(),
+                  Buffer.end() - Chars))
+    return std::error_code();
+  size_t PrefixLength = Buffer.size() - Chars;
+  OpenedNames Names = openedNames(
+      H, ArrayRef(Buffer.begin(), PrefixLength), Normalized);
+  ::AcquireSRWLockExclusive(&PrefixLock);
+  bool Known = false;
+  for (unsigned I = 0; I < PrefixCount; ++I)
+    Known |= Prefixes[I].Serial == Volume.Serial;
+  if (!Known && PrefixCount < std::size(Prefixes)) {
+    VolumePrefix &P = Prefixes[PrefixCount++];
+    P.Serial = Volume.Serial;
+    P.Length = PrefixLength;
+    P.Names = Names;
+    std::copy(Buffer.begin(), Buffer.begin() + PrefixLength, P.Prefix);
   }
+  ::ReleaseSRWLockExclusive(&PrefixLock);
   return std::error_code();
 }
 
-static std::error_code realPathFromHandle(HANDLE H,
-                                          SmallVectorImpl<char> &RealPath) {
-  RealPath.clear();
-  SmallVector<wchar_t, MAX_PATH> Buffer;
-  if (std::error_code EC = realPathFromHandle(H, Buffer))
-    return EC;
-
+/// Converts \p Buffer, a real path realPathFromHandle gives, to \p RealPath.
+static std::error_code realPathToUTF8(SmallVectorImpl<wchar_t> &Buffer,
+                                      SmallVectorImpl<char> &RealPath) {
   // Strip the \\?\ prefix. We don't want it ending up in output, and such
   // paths don't get canonicalized by file APIs.
   wchar_t *Data = Buffer.data();
@@ -508,6 +623,15 @@ static std::error_code realPathFromHandle(HANDLE H,
 
   llvm::sys::path::make_preferred(RealPath);
   return std::error_code();
+}
+
+static std::error_code realPathFromHandle(HANDLE H,
+                                          SmallVectorImpl<char> &RealPath) {
+  RealPath.clear();
+  SmallVector<wchar_t, MAX_PATH> Buffer;
+  if (std::error_code EC = realPathFromHandle(H, Buffer))
+    return EC;
+  return realPathToUTF8(Buffer, RealPath);
 }
 
 static std::error_code is_local_internal(HANDLE Handle, bool &Result) {
@@ -1544,16 +1668,93 @@ std::error_code openFileForRead(const Twine &Name, int &ResultFD,
   return nativeFileToFd(std::move(NativeFile), ResultFD, OF_None);
 }
 
+/// status() of the open file \p H, and with \p RealPath its real path as
+/// realPathFromHandle() finds it, in fewer system calls: FileAllInformation
+/// holds what GetFileInformationByHandle reports and the opened name, which
+/// stands for the normalized name where the volume spells them alike
+/// (isNormalizedName).
+static std::error_code openFileStatus(HANDLE H, file_status &Result,
+                                      SmallVectorImpl<char> *RealPath) {
+  // FILE_ALL_INFORMATION, with room for a name of MAX_PATH characters.
+  struct {
+    LARGE_INTEGER CreationTime;
+    LARGE_INTEGER LastAccessTime;
+    LARGE_INTEGER LastWriteTime;
+    LARGE_INTEGER ChangeTime;
+    ULONG FileAttributes;
+    LARGE_INTEGER AllocationSize;
+    LARGE_INTEGER EndOfFile;
+    ULONG NumberOfLinks;
+    BOOLEAN DeletePending;
+    BOOLEAN Directory;
+    LARGE_INTEGER IndexNumber;
+    ULONG EaSize;
+    ACCESS_MASK AccessFlags;
+    LARGE_INTEGER CurrentByteOffset;
+    ULONG Mode;
+    ULONG AlignmentRequirement;
+    ULONG FileNameLength;
+    WCHAR FileName[MAX_PATH];
+  } All;
+  static_assert(offsetof(decltype(All), FileNameLength) == 96,
+                "FILE_ALL_INFORMATION layout");
+  VolumeInformation Volume;
+  IO_STATUS_BLOCK IoStatus;
+  // A pipe, a device, a name too long for All, or a file system without file
+  // indexes (status() then hashes the file's path) takes the usual calls.
+  if (::GetFileType(H) != FILE_TYPE_DISK ||
+      NtQueryVolumeInformationFile(H, &IoStatus, &Volume, sizeof(Volume),
+                                   FS_INFORMATION_CLASS(1)) < 0 ||
+      NtQueryInformationFile(H, &IoStatus, &All, sizeof(All), 18) < 0 ||
+      !All.IndexNumber.QuadPart) {
+    if (RealPath)
+      realPathFromHandle(H, *RealPath);
+    return getStatus(H, Result);
+  }
+
+  uint64_t Access = uint64_t(All.LastAccessTime.QuadPart);
+  uint64_t Write = uint64_t(All.LastWriteTime.QuadPart);
+  uint64_t Size = uint64_t(All.EndOfFile.QuadPart);
+  Result = file_status(file_type_from_attrs(All.FileAttributes),
+                       perms_from_attrs(All.FileAttributes),
+                       uint32_t(Access >> 32), uint32_t(Access),
+                       uint32_t(Write >> 32), uint32_t(Write), Volume.Serial,
+                       uint32_t(Size >> 32), uint32_t(Size),
+                       uint64_t(All.IndexNumber.QuadPart));
+  if (RealPath) {
+    SmallVector<wchar_t, MAX_PATH> Buffer;
+    if (realPathFromName(Volume.Serial,
+                         ArrayRef(All.FileName,
+                                  All.FileNameLength / sizeof(wchar_t)),
+                         /*Normalized=*/false, Buffer)) {
+      RealPath->clear();
+      realPathToUTF8(Buffer, *RealPath);
+    } else {
+      realPathFromHandle(H, *RealPath);
+    }
+  }
+  return std::error_code();
+}
+
 Expected<file_t> openNativeFileForRead(const Twine &Name, OpenFlags Flags,
-                                       SmallVectorImpl<char> *RealPath) {
+                                       SmallVectorImpl<char> *RealPath,
+                                       file_status *Status) {
   sandbox::violationIfEnabled();
 
   Expected<file_t> Result =
       openNativeFile(Name, CD_OpenExisting, FA_Read, Flags);
+  if (!Result)
+    return Result;
 
-  // Fetch the real name of the file, if the user asked
-  if (Result && RealPath)
+  if (Status) {
+    if (std::error_code EC = openFileStatus(Result->get(), *Status, RealPath)) {
+      ::CloseHandle(Result->get());
+      return errorCodeToError(EC);
+    }
+  } else if (RealPath) {
+    // Fetch the real name of the file, if the user asked
     realPathFromHandle(Result->get(), *RealPath);
+  }
 
   return Result;
 }
