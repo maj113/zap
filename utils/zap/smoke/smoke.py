@@ -8,7 +8,7 @@ header read by its user, and static and shared linking with lld for each format.
 the Windows x64 programs run here and
 the Linux x86-64 ones run with --wsl (one wsl call for all). Each output file and each program's output is
 compared with golden.txt, recorded from the current toolchain with --record. The outputs are deterministic: no
-identification, no time stamps, no build paths, and the hashes ignore the compiler revision in debug info.
+identification, no time stamps, no build paths, and the hashes ignore the compiler's repository and revision.
 Programs without a C library here use cases/smoke.h's runtime (raw system calls; Windows AArch64 bare).
 
 Usage: smoke.py --toolchain DIR [--record] [--wsl] [--jobs N] [--scratch DIR] [--only SUBSTRING]
@@ -83,12 +83,13 @@ C_CASES = [
 ]
 
 
-def sha(path, revision):
-    """The hash of path's contents, with the compiler's revision (in debug info producers) zeroed."""
+def sha(path, version):
+    """The hash of path's contents, with the compiler's "REPOSITORY REVISION" (in debug info producers and the
+    linker's .comment) zeroed."""
     with open(path, "rb") as f:
         data = f.read()
-    if revision:
-        data = data.replace(revision, b"0" * len(revision))
+    if version:
+        data = data.replace(version, b"0" * len(version))
     return hashlib.sha256(data).hexdigest()[:16]
 
 
@@ -108,10 +109,11 @@ class Runner:
                 data = f.read().replace(b"\r\n", b"\n")
             with open(os.path.join(self.cases, name), "wb") as f:
                 f.write(data)
-        # "clang version X (REPOSITORY REVISION)": debug info names it; the hashes ignore REVISION.
+        # "clang version X (REPOSITORY REVISION)": debug info and lld's .comment name it; the hashes ignore
+        # "REPOSITORY REVISION", so they don't depend on the clone's remote URL.
         version = subprocess.run([self.clang, "--version"], capture_output=True, text=True).stdout
         first = version.splitlines()[0] if version else ""
-        self.revision = first.rstrip(")").split()[-1].encode() if first.endswith(")") else b""
+        self.version = first[first.rfind("(") + 1:-1].encode() if first.endswith(")") else b""
 
     def call(self, cmd, cwd, log):
         log.append(" ".join(cmd))
@@ -305,7 +307,7 @@ def main():
             cwd, outputs, exe = runner.build(plat, case, log)
             for out in outputs:
                 path = os.path.join(cwd, out)
-                results[key + ":" + out] = "%d %s" % (os.path.getsize(path), sha(path, runner.revision))
+                results[key + ":" + out] = "%d %s" % (os.path.getsize(path), sha(path, runner.version))
             if exe and plat in RUNS_HERE:
                 code, stdout = runner.execute(cwd, exe)
                 results[key + ":run"] = "%d %s" % (code, escape(stdout))
