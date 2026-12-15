@@ -76,11 +76,11 @@ coff::computeCallGraphProfileOrder(COFFLinkerContext &ctx) {
     orderMap[sections[secIdx]] = curOrder++;
 
   if (!ctx.config.printSymbolOrder.empty()) {
-    std::error_code ec;
-    raw_fd_ostream os(ctx.config.printSymbolOrder, ec, sys::fs::OF_None);
-    if (ec) {
+    Error err = Error::success();
+    raw_fd_ostream os(ctx.config.printSymbolOrder, err, sys::fs::OF_None);
+    if (err) {
       Err(ctx) << "cannot open " << ctx.config.printSymbolOrder << ": "
-               << ec.message();
+               << std::move(err);
       return orderMap;
     }
     // The COMDAT symbols (not section symbols) of each section, in order.

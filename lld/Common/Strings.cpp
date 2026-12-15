@@ -70,9 +70,10 @@ bool lld::isValidCIdentifier(StringRef s) {
 
 // Write the contents of the a buffer to a file
 void lld::saveBuffer(StringRef buffer, const Twine &path) {
-  std::error_code ec;
-  raw_fd_ostream os(path.str(), ec, sys::fs::OpenFlags::OF_None);
-  if (ec)
-    error("cannot create " + path + ": " + ec.message());
+  SmallString<128> buf;
+  Error err = Error::success();
+  raw_fd_ostream os(path.toStringRef(buf), err, sys::fs::OpenFlags::OF_None);
+  if (err)
+    error("cannot create " + path + ": " + llvm::toString(std::move(err)));
   os << buffer;
 }
