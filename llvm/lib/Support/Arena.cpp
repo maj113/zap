@@ -78,9 +78,13 @@ void *Arena::commitAndPlace(char *StartAddress, size_t Bytes) {
     // meets every alignment up to a page.
     Reserved = alignUp(Reserved, pages::PageSize);
     Base = takeSpare(Reserved);
-    // Under an address-space limit (ulimit -v) a smaller reservation, halving
-    // down to what the first allocation needs.
+    // Under an address-space limit (ulimit -v) a sixteenth of it at most, so
+    // that the heap and the other arenas fit too, and less while the system
+    // refuses, down to what the first allocation needs.
     size_t Least = alignUp(Bytes, pages::PageSize);
+    size_t Share = pages::addressSpaceLimit() / 16;
+    if (!Base && Reserved > Share)
+      Reserved = alignUp(Share > Least ? Share : Least, pages::PageSize);
     while (!Base && !(Base = static_cast<char *>(pages::tryReserve(Reserved))))
       if (Reserved / 2 < Least)
         report_bad_alloc_error("Cannot reserve address space");

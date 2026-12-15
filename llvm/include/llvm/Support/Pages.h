@@ -41,6 +41,10 @@ inline constexpr bool DecommitKeepsAccess = true;
 /// Reserves \p Bytes of address space without access, null when the system
 /// refuses (an address-space limit on Linux: callers try smaller sizes).
 LLVM_ABI void *tryReserve(size_t Bytes);
+/// The process's address-space limit (Linux: RLIMIT_AS, which counts
+/// reservations), the largest size_t when there is none. Reservations take a
+/// share of it so that the others still fit.
+LLVM_ABI size_t addressSpaceLimit();
 /// Commits [Address, Address + Bytes) of a reservation: zero pages.
 LLVM_ABI void commit(void *Address, size_t Bytes);
 /// As commit, false when the system refuses.
