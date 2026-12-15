@@ -8,6 +8,7 @@
 //
 // This tablegen backend is responsible for emitting tables that group
 // instructions by their mnemonic name wrt AsmWriter Variant (e.g. isADD, etc).
+// It emits a predicate only for the mnemonics the X86 backend asks about.
 //
 //===----------------------------------------------------------------------===//
 
@@ -15,12 +16,33 @@
 #include "Common/CodeGenTarget.h"
 #include "X86RecognizableInstr.h"
 #include "llvm/TableGen/CodeGenHelpers.h"
+#include "llvm/TableGen/Error.h"
 #include "llvm/TableGen/Record.h"
 #include "llvm/TableGen/TableGenBackend.h"
 
 using namespace llvm;
 
 namespace {
+
+// The mnemonics whose is<Mnemonic> predicate the X86 backend calls.
+const char *const UsedMnemonics[] = {
+    "ADC",        "ADD",        "AND",        "ANDN",       "BEXTR",
+    "BLCFILL",    "BLCI",       "BLCIC",      "BLCMSK",     "BLCS",
+    "BLENDVPD",   "BLENDVPS",   "BLSFILL",    "BLSI",       "BLSIC",
+    "BLSMSK",     "BLSR",       "BSF",        "BSR",        "BZHI",
+    "CCMPCC",     "CFCMOVCC",   "CMOVCC",     "CMP",        "CTESTCC",
+    "DEC",        "IMUL",       "INC",        "JCC",        "LEA",
+    "LZCNT",      "MOV",        "MOVSX",      "MOVSXD",     "MOVZX",
+    "NEG",        "NOT",        "OR",         "PBLENDVB",   "POPCNT",
+    "RCL",        "RCR",        "ROL",        "ROR",        "RORX",
+    "SAR",        "SARX",       "SBB",        "SETCC",      "SETZUCC",
+    "SHL",        "SHLD",       "SHLX",       "SHR",        "SHRD",
+    "SHRX",       "SUB",        "TEST",       "TZCNT",      "TZMSK",
+    "V4FMADDPS",  "V4FMADDSS",  "V4FNMADDPS", "V4FNMADDSS", "VFCMADDCPH",
+    "VFCMADDCSH", "VFCMULCPH",  "VFCMULCSH",  "VFMADDCPH",  "VFMADDCSH",
+    "VFMULCPH",   "VFMULCSH",   "VGATHERDPD", "VGATHERDPS", "VGATHERQPD",
+    "VGATHERQPS", "VP4DPWSSD",  "VP4DPWSSDS", "VPGATHERDD", "VPGATHERDQ",
+    "VPGATHERQD", "VPGATHERQQ", "XOR"};
 
 class X86MnemonicTablesEmitter {
   const CodeGenTarget Target;
@@ -58,17 +80,21 @@ void X86MnemonicTablesEmitter::run(raw_ostream &OS) {
     MnemonicToCGInstrMap[Mnemonic].push_back(I);
   }
 
+  for (StringRef Mnemonic : UsedMnemonics)
+    if (!MnemonicToCGInstrMap.contains(Mnemonic))
+      PrintFatalError("no X86 instruction has the mnemonic " + Mnemonic);
+
   {
     IfDefEmitter IfDef(OS, "GET_X86_MNEMONIC_TABLES_H");
     NamespaceEmitter NS(OS, "llvm::X86");
-    for (StringRef Mnemonic : MnemonicToCGInstrMap.keys())
+    for (StringRef Mnemonic : UsedMnemonics)
       OS << "bool is" << Mnemonic << "(unsigned Opcode);\n";
   }
 
   {
     IfDefEmitter IfDef(OS, "GET_X86_MNEMONIC_TABLES_CPP");
     NamespaceEmitter NS(OS, "llvm::X86");
-    for (StringRef Mnemonic : MnemonicToCGInstrMap.keys()) {
+    for (StringRef Mnemonic : UsedMnemonics) {
       OS << "bool is" << Mnemonic << "(unsigned Opcode) {\n";
       const auto &Mnemonics = MnemonicToCGInstrMap[Mnemonic];
       if (Mnemonics.size() == 1) {
