@@ -284,8 +284,7 @@ unsigned OptTable::internalFindNearest(
       RHS = Value;
       if (Option.find(Last) == NormalizedName.size())
         NormalizedName += Last;
-    } else if (CandidateInfo.Kind == opt::Option::FlagOrEqClass ||
-               CandidateInfo.Kind == opt::Option::SeparateOrEqClass) {
+    } else if (CandidateInfo.Kind == opt::Option::SeparateOrEqClass) {
       NormalizedName = Option.split('=').first;
       RHS = Option.drop_front(NormalizedName.size());
     } else
@@ -562,7 +561,6 @@ static std::string getOptionHelpName(const OptTable &Opts, OptSpecifier Id) {
     break;
 
   case Option::FlagClass:
-  case Option::FlagOrEqClass:
     break;
 
   case Option::SeparateOrEqClass:

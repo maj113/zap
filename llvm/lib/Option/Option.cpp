@@ -46,7 +46,6 @@ void Option::print(raw_ostream &O, bool AddNewLine) const {
     P(InputClass);
     P(UnknownClass);
     P(FlagClass);
-    P(FlagOrEqClass);
     P(JoinedClass);
     P(ValuesClass);
     P(SeparateClass);
@@ -218,15 +217,12 @@ std::unique_ptr<Arg> Option::acceptInternal(const ArgList &Args,
       A->getValues().push_back(Args.getArgString(Index++));
     return A;
   }
-  case FlagOrEqClass:
   case SeparateOrEqClass: {
     const char *Rest = Args.getArgString(Index) + SpellingSize;
     if (*Rest == '=')
       return std::make_unique<Arg>(*this, CurArg, Index++, Rest + 1);
     if (*Rest)
       return nullptr;
-    if (getKind() == FlagOrEqClass)
-      return std::make_unique<Arg>(*this, CurArg, Index++);
 
     Index += 2;
     if (Index > Args.getNumInputArgStrings() ||
