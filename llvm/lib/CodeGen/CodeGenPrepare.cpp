@@ -12,7 +12,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "CodeGenOptions.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
@@ -139,7 +138,6 @@ class TypePromotionTransaction;
 
 class CodeGenPrepare {
   friend class CodeGenPrepareLegacyPass;
-  const CodeGenOptions &Opts;
   const TargetMachine *TM = nullptr;
   const TargetSubtargetInfo *SubtargetInfo = nullptr;
   const TargetLowering *TLI = nullptr;
@@ -199,10 +197,7 @@ class CodeGenPrepare {
   const DataLayout *DL = nullptr;
 
 public:
-  CodeGenPrepare(const TargetMachine *TM)
-      : Opts(cl::LibraryOptionsContext::get<CodeGenOptions>(
-            TM->Options.MCOptions.LibraryOptions)),
-        TM(TM) {}
+  CodeGenPrepare(const TargetMachine *TM) : TM(TM) {}
   /// If encounter huge function, we need to limit the build time.
   bool IsHugeFunc = false;
 
@@ -299,7 +294,6 @@ private:
   bool combineToUSubWithOverflow(CmpInst *Cmp, ModifyDT &ModifiedDT);
   bool combineToUAddWithOverflow(CmpInst *Cmp, ModifyDT &ModifiedDT);
   bool unfoldPowerOf2Test(CmpInst *Cmp);
-  void verifyBFIUpdates(Function &F);
   bool _run(Function &F);
 };
 
@@ -372,23 +366,18 @@ bool CodeGenPrepare::_run(Function &F) {
   bool EverMadeChange = false;
 
   OptSize = F.hasOptSize();
-  if (Opts.profile_guided_section_prefix) {
-    // The hot attribute overwrites profile count based hotness while profile
-    // counts based hotness overwrite the cold attribute.
-    // This is a conservative behabvior.
-    if (F.hasFnAttribute(Attribute::Hot) ||
-        PSI->isFunctionHotInCallGraph(&F, *BFI))
-      (void)F.setSectionPrefix("hot");
-    // If PSI shows this function is not hot, we will placed the function
-    // into unlikely section if (1) PSI shows this is a cold function, or
-    // (2) the function has a attribute of cold.
-    else if (PSI->isFunctionColdInCallGraph(&F, *BFI) ||
-             F.hasFnAttribute(Attribute::Cold))
-      (void)F.setSectionPrefix("unlikely");
-    else if (Opts.profile_unknown_in_special_section &&
-             PSI->hasPartialSampleProfile() && PSI->isFunctionHotnessUnknown(F))
-      (void)F.setSectionPrefix("unknown");
-  }
+  // The hot attribute overwrites profile count based hotness while profile
+  // counts based hotness overwrite the cold attribute.
+  // This is a conservative behabvior.
+  if (F.hasFnAttribute(Attribute::Hot) ||
+      PSI->isFunctionHotInCallGraph(&F, *BFI))
+    (void)F.setSectionPrefix("hot");
+  // If PSI shows this function is not hot, we will placed the function
+  // into unlikely section if (1) PSI shows this is a cold function, or
+  // (2) the function has a attribute of cold.
+  else if (PSI->isFunctionColdInCallGraph(&F, *BFI) ||
+           F.hasFnAttribute(Attribute::Cold))
+    (void)F.setSectionPrefix("unlikely");
 
   /// This optimization identifies DIV instructions that can be
   /// profitably bypassed and carried out with a shorter, faster divide.
@@ -423,8 +412,7 @@ bool CodeGenPrepare::_run(Function &F) {
   if (ResetLI)
     resetLoopInfo();
 
-  if (Opts.cgp_branch_opts)
-    EverMadeChange |= splitBranchCondition(F);
+  EverMadeChange |= splitBranchCondition(F);
 
   // Split some critical edges where one of the sources is an indirect branch,
   // to help generate sane code for PHIs involving such edges.
@@ -434,13 +422,9 @@ bool CodeGenPrepare::_run(Function &F) {
   if (Split)
     resetLoopInfo();
 
-#ifndef NDEBUG
-
-#endif
-
   // If we are optimzing huge function, we need to consider the build time.
   // Because the basic algorithm's complex is near O(N!).
-  IsHugeFunc = F.size() > Opts.cgp_huge_func;
+  IsHugeFunc = F.size() > 10000;
 
   bool MadeChange = true;
   bool FuncIterated = false;
@@ -484,7 +468,7 @@ bool CodeGenPrepare::_run(Function &F) {
     // We have iterated all the BB in the (only work for huge) function.
     FuncIterated = IsHugeFunc;
 
-    if (Opts.cgp_type_promotion_merge && !ValToSExtendedUses.empty())
+    if (!ValToSExtendedUses.empty())
       MadeChange |= mergeSExts(F);
     if (!LargeOffsetGEPMap.empty())
       MadeChange |= splitLargeGEPOffsets();
@@ -515,7 +499,7 @@ bool CodeGenPrepare::_run(Function &F) {
   // LoopInfo is not needed anymore and ConstantFoldTerminator can break it.
   LI = nullptr;
 
-  if (Opts.cgp_branch_opts) {
+  {
     MadeChange = false;
     // Use a set vector to get deterministic iteration order. The order the
     // blocks are removed may affect whether or not PHI nodes in successors
@@ -559,11 +543,6 @@ bool CodeGenPrepare::_run(Function &F) {
   // Do this last to clean up use-before-def scenarios introduced by other
   // preparatory transforms.
   EverMadeChange |= placeDbgValues(F);
-
-#ifndef NDEBUG
-  if (Opts.cgp_verify_bfi_updates)
-    verifyBFIUpdates(F);
-#endif
 
   return EverMadeChange;
 }
@@ -609,16 +588,6 @@ void CodeGenPrepare::removeAllAssertingVHReferences(Value *V) {
 
   if (GEPVector.empty())
     LargeOffsetGEPMap.erase(VecI);
-}
-
-// Verify BFI has been updated correctly by recomputing BFI and comparing them.
-[[maybe_unused]] void CodeGenPrepare::verifyBFIUpdates(Function &F) {
-  DominatorTree NewDT(F);
-  CycleInfo NewCI;
-  NewCI.compute(F);
-  BranchProbabilityInfo NewBPI(F, NewCI, TLInfo);
-  BlockFrequencyInfo NewBFI(F, NewBPI, NewCI);
-  NewBFI.verifyMatch(*BFI);
 }
 
 /// Merge basic blocks which are connected by a single edge, where one of the
@@ -712,8 +681,7 @@ bool CodeGenPrepare::eliminateMostlyEmptyBlocks(Function &F, bool &ResetLI) {
   // Note that this intentionally skips the entry block.
   for (auto &Block : llvm::drop_begin(F)) {
     // Delete phi nodes that could block deleting other empty blocks.
-    if (Opts.cgp_delete_phis)
-      MadeChange |= DeleteDeadPHIs(&Block, TLInfo, nullptr, &KnownNonDeadPHIs);
+    MadeChange |= DeleteDeadPHIs(&Block, TLInfo, nullptr, &KnownNonDeadPHIs);
   }
 
   for (auto &Block : llvm::drop_begin(F)) {
@@ -738,9 +706,8 @@ bool CodeGenPrepare::isMergingEmptyBlockProfitable(BasicBlock *BB,
   // Loop preheaders can be good locations to spill registers. If the
   // preheader is deleted and we create a critical edge, registers may be
   // spilled in the loop body instead.
-  if (Opts.cgp_preheader_prot && isPreheader &&
-      !(BB->getSinglePredecessor() &&
-        BB->getSinglePredecessor()->getSingleSuccessor()))
+  if (isPreheader && !(BB->getSinglePredecessor() &&
+                       BB->getSinglePredecessor()->getSingleSuccessor()))
     return false;
 
   // Skip merging if the block's successor is also a successor to any callbr
@@ -811,8 +778,7 @@ bool CodeGenPrepare::isMergingEmptyBlockProfitable(BasicBlock *BB,
         DestBB == findDestBlockOfMergeableEmptyBlock(SameValueBB))
       BBFreq += BFI->getBlockFreq(SameValueBB);
 
-  std::optional<BlockFrequency> Limit =
-      BBFreq.mul(Opts.cgp_freq_ratio_to_skip_merge);
+  std::optional<BlockFrequency> Limit = BBFreq.mul(2);
   return !Limit || PredFreq <= *Limit;
 }
 
@@ -1555,92 +1521,6 @@ static bool sinkCmpExpression(CmpInst *Cmp, const TargetLowering &TLI,
   return MadeChange;
 }
 
-/// For pattern like:
-///
-///   DomCond = icmp sgt/slt CmpOp0, CmpOp1 (might not be in DomBB)
-///   ...
-/// DomBB:
-///   ...
-///   br DomCond, TrueBB, CmpBB
-/// CmpBB: (with DomBB being the single predecessor)
-///   ...
-///   Cmp = icmp eq CmpOp0, CmpOp1
-///   ...
-///
-/// It would use two comparison on targets that lowering of icmp sgt/slt is
-/// different from lowering of icmp eq (PowerPC). This function try to convert
-/// 'Cmp = icmp eq CmpOp0, CmpOp1' to ' Cmp = icmp slt/sgt CmpOp0, CmpOp1'.
-/// After that, DomCond and Cmp can use the same comparison so reduce one
-/// comparison.
-///
-/// Return true if any changes are made.
-static bool foldICmpWithDominatingICmp(CmpInst *Cmp, const TargetLowering &TLI,
-                                       bool EnableICmpEqToICmpSt) {
-  if (!EnableICmpEqToICmpSt)
-    return false;
-
-  ICmpInst::Predicate Pred = Cmp->getPredicate();
-  if (Pred != ICmpInst::ICMP_EQ)
-    return false;
-
-  // If icmp eq has users other than CondBrInst and SelectInst, converting it to
-  // icmp slt/sgt would introduce more redundant LLVM IR.
-  for (User *U : Cmp->users()) {
-    if (isa<CondBrInst>(U))
-      continue;
-    if (isa<SelectInst>(U) && cast<SelectInst>(U)->getCondition() == Cmp)
-      continue;
-    return false;
-  }
-
-  // This is a cheap/incomplete check for dominance - just match a single
-  // predecessor with a conditional branch.
-  BasicBlock *CmpBB = Cmp->getParent();
-  BasicBlock *DomBB = CmpBB->getSinglePredecessor();
-  if (!DomBB)
-    return false;
-
-  // We want to ensure that the only way control gets to the comparison of
-  // interest is that a less/greater than comparison on the same operands is
-  // false.
-  Value *DomCond;
-  BasicBlock *TrueBB, *FalseBB;
-  if (!match(DomBB->getTerminator(), m_Br(m_Value(DomCond), TrueBB, FalseBB)))
-    return false;
-  if (CmpBB != FalseBB)
-    return false;
-
-  Value *CmpOp0 = Cmp->getOperand(0), *CmpOp1 = Cmp->getOperand(1);
-  CmpPredicate DomPred;
-  if (!match(DomCond, m_ICmp(DomPred, m_Specific(CmpOp0), m_Specific(CmpOp1))))
-    return false;
-  if (DomPred != ICmpInst::ICMP_SGT && DomPred != ICmpInst::ICMP_SLT)
-    return false;
-
-  // Convert the equality comparison to the opposite of the dominating
-  // comparison and swap the direction for all branch/select users.
-  // We have conceptually converted:
-  // Res = (a < b) ? <LT_RES> : (a == b) ? <EQ_RES> : <GT_RES>;
-  // to
-  // Res = (a < b) ? <LT_RES> : (a > b)  ? <GT_RES> : <EQ_RES>;
-  // And similarly for branches.
-  for (User *U : Cmp->users()) {
-    if (auto *BI = dyn_cast<CondBrInst>(U)) {
-      BI->swapSuccessors();
-      continue;
-    }
-    if (auto *SI = dyn_cast<SelectInst>(U)) {
-      // Swap operands
-      SI->swapValues();
-      SI->swapProfMetadata();
-      continue;
-    }
-    llvm_unreachable("Must be a branch or a select");
-  }
-  Cmp->setPredicate(CmpInst::getSwappedPredicate(DomPred));
-  return true;
-}
-
 /// Many architectures use the same instruction for both subtract and cmp. Try
 /// to swap cmp operands to match subtract operations to allow for CSE.
 static bool swapICmpOperandsToExposeCSEOpportunities(CmpInst *Cmp) {
@@ -1871,9 +1751,6 @@ bool CodeGenPrepare::optimizeCmp(CmpInst *Cmp, ModifyDT &ModifiedDT) {
     return true;
 
   if (unfoldPowerOf2Test(Cmp))
-    return true;
-
-  if (foldICmpWithDominatingICmp(Cmp, *TLI, Opts.cgp_icmp_eq2icmp_st))
     return true;
 
   if (swapICmpOperandsToExposeCSEOpportunities(Cmp))
@@ -2651,8 +2528,6 @@ bool CodeGenPrepare::dupRetToEnableTailCallOpts(BasicBlock *BB,
 
     // Duplicate the return into TailCallBB.
     (void)FoldReturnIntoUncondBranch(RetI, BB, TailCallBB, DTU);
-    assert(!Opts.cgp_verify_bfi_updates ||
-           BFI->getBlockFreq(BB) >= BFI->getBlockFreq(TailCallBB));
     BFI->setBlockFreq(BB,
                       (BFI->getBlockFreq(BB) - BFI->getBlockFreq(TailCallBB)));
     ModifiedDT = ModifyDT::ModifyBBDT;
@@ -3377,7 +3252,6 @@ class AddressingModeMatcher {
 
   ProfileSummaryInfo *PSI;
   BlockFrequencyInfo *BFI;
-  const CodeGenOptions &Opts;
 
   AddressingModeMatcher(
       SmallVectorImpl<Instruction *> &AMI, const TargetLowering &TLI,
@@ -3387,13 +3261,12 @@ class AddressingModeMatcher {
       const SetOfInstrs &InsertedInsts, InstrToOrigTy &PromotedInsts,
       TypePromotionTransaction &TPT,
       std::pair<AssertingVH<GetElementPtrInst>, int64_t> &LargeOffsetGEP,
-      bool OptSize, ProfileSummaryInfo *PSI, BlockFrequencyInfo *BFI,
-      const CodeGenOptions &Opts)
+      bool OptSize, ProfileSummaryInfo *PSI, BlockFrequencyInfo *BFI)
       : AddrModeInsts(AMI), TLI(TLI), TRI(TRI), DL(MI->getDataLayout()), LI(LI),
         getDTFn(getDTFn), AccessTy(AT), AddrSpace(AS), MemoryInst(MI),
         AddrMode(AM), InsertedInsts(InsertedInsts),
         PromotedInsts(PromotedInsts), TPT(TPT), LargeOffsetGEP(LargeOffsetGEP),
-        OptSize(OptSize), PSI(PSI), BFI(BFI), Opts(Opts) {
+        OptSize(OptSize), PSI(PSI), BFI(BFI) {
     IgnoreProfitability = false;
   }
 
@@ -3413,14 +3286,13 @@ public:
         const TargetRegisterInfo &TRI, const SetOfInstrs &InsertedInsts,
         InstrToOrigTy &PromotedInsts, TypePromotionTransaction &TPT,
         std::pair<AssertingVH<GetElementPtrInst>, int64_t> &LargeOffsetGEP,
-        bool OptSize, ProfileSummaryInfo *PSI, BlockFrequencyInfo *BFI,
-        const CodeGenOptions &Opts) {
+        bool OptSize, ProfileSummaryInfo *PSI, BlockFrequencyInfo *BFI) {
     ExtAddrMode Result;
 
-    bool Success = AddressingModeMatcher(
-                       AddrModeInsts, TLI, TRI, LI, getDTFn, AccessTy, AS,
-                       MemoryInst, Result, InsertedInsts, PromotedInsts, TPT,
-                       LargeOffsetGEP, OptSize, PSI, BFI, Opts)
+    bool Success = AddressingModeMatcher(AddrModeInsts, TLI, TRI, LI, getDTFn,
+                                         AccessTy, AS, MemoryInst, Result,
+                                         InsertedInsts, PromotedInsts, TPT,
+                                         LargeOffsetGEP, OptSize, PSI, BFI)
                        .matchAddr(V, 0);
     (void)Success;
     assert(Success && "Couldn't select *anything*?");
@@ -3621,8 +3493,6 @@ public:
 
   void insertNewSelect(SelectInst *SI) { AllSelectNodes.insert(SI); }
 
-  unsigned countNewSelectNodes() const { return AllSelectNodes.size(); }
-
   void destroyNewNodes(Type *CommonType) {
     // For safe erasing, replace the uses with dummy value first.
     auto *Dummy = PoisonValue::get(CommonType);
@@ -3658,7 +3528,6 @@ private:
   Type *CommonType = nullptr;
 
   const DataLayout &DL;
-  const CodeGenOptions &Opts;
 
   /// Original Address.
   Value *Original;
@@ -3667,9 +3536,8 @@ private:
   Value *CommonValue = nullptr;
 
 public:
-  AddressingModeCombiner(const DataLayout &DL, const CodeGenOptions &Opts,
-                         Value *OriginalValue)
-      : DL(DL), Opts(Opts), Original(OriginalValue) {}
+  AddressingModeCombiner(const DataLayout &DL, Value *OriginalValue)
+      : DL(DL), Original(OriginalValue) {}
 
   ~AddressingModeCombiner() { eraseCommonValueIfDead(); }
 
@@ -3841,14 +3709,8 @@ private:
     // Second Step, fill new nodes by merged values and simplify if possible.
     FillPlaceholders(Map, TraverseOrder, ST);
 
-    if (!Opts.cgp_addr_sink_new_select && ST.countNewSelectNodes() > 0) {
-      ST.destroyNewNodes(CommonType);
-      return nullptr;
-    }
-
     // Now we'd like to match New Phi nodes to existed ones.
-    unsigned PhiNotMatchedCount = 0;
-    if (!MatchPhiSet(ST, Opts.cgp_addr_sink_new_phis, PhiNotMatchedCount)) {
+    if (!MatchPhiSet(ST)) {
       ST.destroyNewNodes(CommonType);
       return nullptr;
     }
@@ -3910,21 +3772,15 @@ private:
 
   /// For the given set of PHI nodes (in the SimplificationTracker) try
   /// to find their equivalents.
-  /// Returns false if this matching fails and creation of new Phi is disabled.
-  bool MatchPhiSet(SimplificationTracker &ST, bool AllowNewPhiNodes,
-                   unsigned &PhiNotMatchedCount) {
+  /// Returns false if this matching fails.
+  bool MatchPhiSet(SimplificationTracker &ST) {
     // Matched and PhiNodesToMatch iterate their elements in a deterministic
     // order, so the replacements (ReplacePhi) are also done in a deterministic
     // order.
     SmallSetVector<PHIPair, 8> Matched;
-    SmallPtrSet<PHINode *, 8> WillNotMatch;
     PhiNodeSet &PhiNodesToMatch = ST.newPhiNodes();
     while (PhiNodesToMatch.size()) {
       PHINode *PHI = *PhiNodesToMatch.begin();
-
-      // Add us, if no Phi nodes in the basic block we do not match.
-      WillNotMatch.clear();
-      WillNotMatch.insert(PHI);
 
       // Traverse all Phis until we found equivalent or fail to do that.
       bool IsMatched = false;
@@ -3934,26 +3790,14 @@ private:
           continue;
         if ((IsMatched = MatchPhiNode(PHI, &P, Matched, PhiNodesToMatch)))
           break;
-        // If it does not match, collect all Phi nodes from matcher.
-        // if we end up with no match, them all these Phi nodes will not match
-        // later.
-        WillNotMatch.insert_range(llvm::make_first_range(Matched));
         Matched.clear();
       }
-      if (IsMatched) {
-        // Replace all matched values and erase them.
-        for (auto MV : Matched)
-          ST.ReplacePhi(MV.first, MV.second);
-        Matched.clear();
-        continue;
-      }
-      // If we are not allowed to create new nodes then bail out.
-      if (!AllowNewPhiNodes)
+      if (!IsMatched)
         return false;
-      // Just remove all seen values in matcher. They will not match anything.
-      PhiNotMatchedCount += WillNotMatch.size();
-      for (auto *P : WillNotMatch)
-        PhiNodesToMatch.erase(P);
+      // Replace all matched values and erase them.
+      for (auto MV : Matched)
+        ST.ReplacePhi(MV.first, MV.second);
+      Matched.clear();
     }
     return true;
   }
@@ -4036,19 +3880,14 @@ private:
   }
 
   bool addrModeCombiningAllowed() {
-    if (!Opts.cgp_complex_addr_modes)
-      return false;
     switch (DifferentField) {
     default:
       return false;
     case ExtAddrMode::BaseRegField:
-      return Opts.cgp_addr_sink_combine_base_reg;
     case ExtAddrMode::BaseGVField:
-      return Opts.cgp_addr_sink_combine_base_gv;
     case ExtAddrMode::BaseOffsField:
-      return Opts.cgp_addr_sink_combine_base_offs;
     case ExtAddrMode::ScaledRegField:
-      return Opts.cgp_addr_sink_combine_scaled_reg;
+      return true;
     }
   }
 };
@@ -4819,7 +4658,7 @@ bool AddressingModeMatcher::matchOperationAddr(User *AddrInst, unsigned Opcode,
       }
       AddrMode.BaseOffs -= ConstantOffset;
 
-      if (Opts.cgp_split_large_offset_gep && isa<GetElementPtrInst>(AddrInst) &&
+      if (isa<GetElementPtrInst>(AddrInst) &&
           TLI.shouldConsiderGEPOffsetSplit() && Depth == 0 &&
           ConstantOffset != 0) {
         // Record GEPs with non-zero offsets as candidates for splitting in
@@ -5247,7 +5086,7 @@ bool AddressingModeMatcher::isProfitableToFoldIntoAddressingMode(
   // the use is just a particularly nice way of sinking it.
   SmallVector<std::pair<Use *, Type *>, 16> MemoryUses;
   if (FindAllMemoryUses(I, MemoryUses, TLI, TRI, OptSize, PSI, BFI,
-                        Opts.cgp_max_address_users_to_scan))
+                        /*MaxMemoryUsesToScan=*/100))
     return false; // Has a non-memory, non-foldable use!
 
   // Now that we know that all uses of this instruction are part of a chain of
@@ -5277,7 +5116,7 @@ bool AddressingModeMatcher::isProfitableToFoldIntoAddressingMode(
     AddressingModeMatcher Matcher(MatchedAddrModeInsts, TLI, TRI, LI, getDTFn,
                                   AddressAccessTy, AS, UserI, Result,
                                   InsertedInsts, PromotedInsts, TPT,
-                                  LargeOffsetGEP, OptSize, PSI, BFI, Opts);
+                                  LargeOffsetGEP, OptSize, PSI, BFI);
     Matcher.IgnoreProfitability = true;
     bool Success = Matcher.matchAddr(Address, 0);
     (void)Success;
@@ -5369,7 +5208,7 @@ bool CodeGenPrepare::optimizeMemoryInst(Instruction *MemoryInst, Value *Addr,
   // the graph are compatible.
   bool PhiOrSelectSeen = false;
   SmallVector<Instruction *, 16> AddrModeInsts;
-  AddressingModeCombiner AddrModes(*DL, Opts, Addr);
+  AddressingModeCombiner AddrModes(*DL, Addr);
   TypePromotionTransaction TPT(RemovedInsts);
   TypePromotionTransaction::ConstRestorationPt LastKnownGood =
       TPT.getRestorationPoint();
@@ -5415,7 +5254,7 @@ bool CodeGenPrepare::optimizeMemoryInst(Instruction *MemoryInst, Value *Addr,
     ExtAddrMode NewAddrMode = AddressingModeMatcher::Match(
         V, AccessTy, AddrSpace, MemoryInst, AddrModeInsts, *TLI, *LI, getDTFn,
         *TRI, InsertedInsts, PromotedInsts, TPT, LargeOffsetGEP, OptSize, PSI,
-        BFI, Opts);
+        BFI);
 
     GetElementPtrInst *GEP = LargeOffsetGEP.first;
     if (GEP && !NewGEPBases.count(GEP)) {
@@ -5500,11 +5339,9 @@ bool CodeGenPrepare::optimizeMemoryInst(Instruction *MemoryInst, Value *Addr,
       } else
         SunkAddr = Builder.CreatePointerCast(SunkAddr, Addr->getType());
     }
-  } else if (valueOr(Opts.cgp_addr_sink_using_gep, true) ||
-             (Opts.cgp_addr_sink_using_gep == BoolOrDefault::Default &&
-              SubtargetInfo->addrSinkUsingGEPs())) {
-    // By default, we use the GEP-based method when AA is used later. This
-    // prevents new inttoptr/ptrtoint pairs from degrading AA capabilities.
+  } else {
+    // Use the GEP-based method: it keeps new inttoptr/ptrtoint pairs from
+    // degrading AA capabilities.
     LLVM_DEBUG(dbgs() << "CGP: SINKING nonlocal addrmode: " << AddrMode
                       << " for " << *MemoryInst << "\n");
     Value *ResultPtr = nullptr, *ResultIndex = nullptr;
@@ -5656,98 +5493,6 @@ bool CodeGenPrepare::optimizeMemoryInst(Instruction *MemoryInst, Value *Addr,
           SunkAddr = Builder.CreatePointerCast(SunkAddr, Addr->getType());
       }
     }
-  } else {
-    // We'd require a ptrtoint/inttoptr down the line, which we can't do for
-    // non-integral pointers, so in that case bail out now.
-    Type *BaseTy = AddrMode.BaseReg ? AddrMode.BaseReg->getType() : nullptr;
-    Type *ScaleTy = AddrMode.Scale ? AddrMode.ScaledReg->getType() : nullptr;
-    PointerType *BasePtrTy = dyn_cast_or_null<PointerType>(BaseTy);
-    PointerType *ScalePtrTy = dyn_cast_or_null<PointerType>(ScaleTy);
-    if (DL->isNonIntegralPointerType(Addr->getType()) ||
-        (BasePtrTy && DL->isNonIntegralPointerType(BasePtrTy)) ||
-        (ScalePtrTy && DL->isNonIntegralPointerType(ScalePtrTy)) ||
-        (AddrMode.BaseGV &&
-         DL->isNonIntegralPointerType(AddrMode.BaseGV->getType())))
-      return Modified;
-
-    LLVM_DEBUG(dbgs() << "CGP: SINKING nonlocal addrmode: " << AddrMode
-                      << " for " << *MemoryInst << "\n");
-    Type *IntPtrTy = DL->getIntPtrType(Addr->getType());
-    Value *Result = nullptr;
-
-    // Start with the base register. Do this first so that subsequent address
-    // matching finds it last, which will prevent it from trying to match it
-    // as the scaled value in case it happens to be a mul. That would be
-    // problematic if we've sunk a different mul for the scale, because then
-    // we'd end up sinking both muls.
-    if (AddrMode.BaseReg) {
-      Value *V = AddrMode.BaseReg;
-      if (V->getType()->isPointerTy())
-        V = Builder.CreatePtrToInt(V, IntPtrTy, "sunkaddr");
-      if (V->getType() != IntPtrTy)
-        V = Builder.CreateIntCast(V, IntPtrTy, /*isSigned=*/true, "sunkaddr");
-      Result = V;
-    }
-
-    // Add the scale value.
-    if (AddrMode.Scale) {
-      Value *V = AddrMode.ScaledReg;
-      if (V->getType() == IntPtrTy) {
-        // done.
-      } else if (V->getType()->isPointerTy()) {
-        V = Builder.CreatePtrToInt(V, IntPtrTy, "sunkaddr");
-      } else if (cast<IntegerType>(IntPtrTy)->getBitWidth() <
-                 cast<IntegerType>(V->getType())->getBitWidth()) {
-        V = Builder.CreateTrunc(V, IntPtrTy, "sunkaddr");
-      } else {
-        // It is only safe to sign extend the BaseReg if we know that the math
-        // required to create it did not overflow before we extend it. Since
-        // the original IR value was tossed in favor of a constant back when
-        // the AddrMode was created we need to bail out gracefully if widths
-        // do not match instead of extending it.
-        Instruction *I = dyn_cast_or_null<Instruction>(Result);
-        if (I && (Result != AddrMode.BaseReg))
-          I->eraseFromParent();
-        return Modified;
-      }
-      if (AddrMode.Scale != 1)
-        V = Builder.CreateMul(
-            V, ConstantInt::getSigned(IntPtrTy, AddrMode.Scale), "sunkaddr");
-      if (Result)
-        Result = Builder.CreateAdd(Result, V, "sunkaddr");
-      else
-        Result = V;
-    }
-
-    // Add in the BaseGV if present.
-    GlobalValue *BaseGV = AddrMode.BaseGV;
-    if (BaseGV != nullptr) {
-      Value *BaseGVPtr;
-      if (BaseGV->isThreadLocal()) {
-        BaseGVPtr = Builder.CreateThreadLocalAddress(BaseGV);
-      } else {
-        BaseGVPtr = BaseGV;
-      }
-      Value *V = Builder.CreatePtrToInt(BaseGVPtr, IntPtrTy, "sunkaddr");
-      if (Result)
-        Result = Builder.CreateAdd(Result, V, "sunkaddr");
-      else
-        Result = V;
-    }
-
-    // Add in the Base Offset if present.
-    if (AddrMode.BaseOffs) {
-      Value *V = ConstantInt::getSigned(IntPtrTy, AddrMode.BaseOffs);
-      if (Result)
-        Result = Builder.CreateAdd(Result, V, "sunkaddr");
-      else
-        Result = V;
-    }
-
-    if (!Result)
-      SunkAddr = Constant::getNullValue(Addr->getType());
-    else
-      SunkAddr = Builder.CreateIntToPtr(Result, Addr->getType(), "sunkaddr");
   }
 
   MemoryInst->replaceUsesOfWith(Repl, SunkAddr);
@@ -6199,7 +5944,7 @@ bool CodeGenPrepare::tryToPromoteExts(
     // this check inside the for loop is to catch the case where an extension
     // is directly fed by a load because in such case the extension can be moved
     // up without any promotion on its operands.
-    if (!TLI->enableExtLdPromotion() || !Opts.cgp_ext_ld_promotion)
+    if (!TLI->enableExtLdPromotion())
       return false;
 
     // Get the action to perform the promotion.
@@ -6237,10 +5982,9 @@ bool CodeGenPrepare::tryToPromoteExts(
     // conservatively ceiling it to 0.
     TotalCreatedInstsCost =
         std::max((long long)0, (TotalCreatedInstsCost - ExtCost));
-    if (!Opts.cgp_stress_ext_ld_promotion &&
-        (TotalCreatedInstsCost > 1 ||
-         !isPromotedInstructionLegal(*TLI, *DL, PromotedVal) ||
-         (ExtCost == 0 && NewExts.size() > 1))) {
+    if (TotalCreatedInstsCost > 1 ||
+        !isPromotedInstructionLegal(*TLI, *DL, PromotedVal) ||
+        (ExtCost == 0 && NewExts.size() > 1)) {
       // This promotion is not profitable, rollback to the previous state, and
       // save the current extension in ProfitablyMovedExts as the latest
       // speculative promotion turned out to be unprofitable.
@@ -6258,8 +6002,7 @@ bool CodeGenPrepare::tryToPromoteExts(
       // If we have reached to a load, we need this extra profitability check
       // as it could potentially be merged into an ext(load).
       if (isa<LoadInst>(ExtOperand) &&
-          !(Opts.cgp_stress_ext_ld_promotion ||
-            NewCreatedInstsCost <= ExtCost ||
+          !(NewCreatedInstsCost <= ExtCost ||
             (ExtOperand->hasOneUse() || hasSameExtUse(ExtOperand, *TLI))))
         continue;
 
@@ -6622,9 +6365,6 @@ bool CodeGenPrepare::optimizePhiType(
 }
 
 bool CodeGenPrepare::optimizePhiTypes(Function &F) {
-  if (!Opts.cgp_optimize_phi_types)
-    return false;
-
   bool Changed = false;
   SmallPtrSet<PHINode *, 4> Visited;
   SmallPtrSet<Instruction *, 4> DeletedInstrs;
@@ -7222,13 +6962,6 @@ bool CodeGenPrepare::optimizeFunnelShift(IntrinsicInst *Fsh) {
 /// If we have a SelectInst that will likely profit from branch prediction,
 /// turn it into a branch.
 bool CodeGenPrepare::optimizeSelectInst(SelectInst *SI) {
-  if (!Opts.cgp_select2branch)
-    return false;
-
-  // If the SelectOptimize pass is enabled, selects have already been optimized.
-  if (!Opts.disable_select_optimize)
-    return false;
-
   // Find all consecutive select instructions that share the same condition.
   SmallVector<SelectInst *, 2> ASI;
   ASI.push_back(SI);
@@ -7634,8 +7367,6 @@ class VectorPromoteHelper {
   /// Cost of combining a store and an extract.
   unsigned StoreExtractCombineCost;
 
-  bool StressStoreExtract;
-
   /// Instruction that will be combined with the transition.
   Instruction *CombineInst = nullptr;
 
@@ -7801,10 +7532,9 @@ class VectorPromoteHelper {
 public:
   VectorPromoteHelper(const DataLayout &DL, const TargetLowering &TLI,
                       const TargetTransformInfo &TTI, Instruction *Transition,
-                      unsigned CombineCost, bool StressStoreExtract)
+                      unsigned CombineCost)
       : DL(DL), TLI(TLI), TTI(TTI), Transition(Transition),
-        StoreExtractCombineCost(CombineCost),
-        StressStoreExtract(StressStoreExtract) {
+        StoreExtractCombineCost(CombineCost) {
     assert(Transition && "Do not know how to promote null");
   }
 
@@ -7834,9 +7564,8 @@ public:
     int ISDOpcode = TLI.InstructionOpcodeToISD(ToBePromoted->getOpcode());
     if (!ISDOpcode)
       return false;
-    return StressStoreExtract ||
-           TLI.isOperationLegalOrCustom(
-               ISDOpcode, TLI.getValueType(DL, getTransitionType(), true));
+    return TLI.isOperationLegalOrCustom(
+        ISDOpcode, TLI.getValueType(DL, getTransitionType(), true));
   }
 
   /// Check whether or not \p Use can be combined
@@ -7866,7 +7595,7 @@ public:
       return false;
 
     // Check cost.
-    if (!StressStoreExtract && !isProfitableToPromote())
+    if (!isProfitableToPromote())
       return false;
 
     // Promote.
@@ -7925,10 +7654,8 @@ void VectorPromoteHelper::promoteImpl(Instruction *ToBePromoted) {
 /// has this feature and this is profitable.
 bool CodeGenPrepare::optimizeExtractElementInst(Instruction *Inst) {
   unsigned CombineCost = std::numeric_limits<unsigned>::max();
-  if (!Opts.cgp_store_extract ||
-      (!Opts.cgp_stress_store_extract &&
-       !TLI->canCombineStoreAndExtract(Inst->getOperand(0)->getType(),
-                                       Inst->getOperand(1), CombineCost)))
+  if (!TLI->canCombineStoreAndExtract(Inst->getOperand(0)->getType(),
+                                      Inst->getOperand(1), CombineCost))
     return false;
 
   // At this point we know that Inst is a vector to scalar transition.
@@ -7940,8 +7667,7 @@ bool CodeGenPrepare::optimizeExtractElementInst(Instruction *Inst) {
   //      we do not do that for now.
   BasicBlock *Parent = Inst->getParent();
   LLVM_DEBUG(dbgs() << "Found an interesting transition: " << *Inst << '\n');
-  VectorPromoteHelper VPH(*DL, *TLI, *TTI, Inst, CombineCost,
-                          Opts.cgp_stress_store_extract);
+  VectorPromoteHelper VPH(*DL, *TLI, *TTI, Inst, CombineCost);
   // If the transition has more than one use, assume this is not going to be
   // beneficial.
   while (Inst->hasOneUse()) {
@@ -8008,8 +7734,7 @@ bool CodeGenPrepare::optimizeExtractElementInst(Instruction *Inst) {
 /// multiple BBs. The logic in DAG Combine is kept to catch case generated
 /// during code expansion.
 static bool splitMergedValStore(StoreInst &SI, const DataLayout &DL,
-                                const TargetLowering &TLI,
-                                bool ForceSplitStore) {
+                                const TargetLowering &TLI) {
   // Handle simple but common cases only.
   Type *StoreType = SI.getValueOperand()->getType();
 
@@ -8063,7 +7788,7 @@ static bool splitMergedValStore(StoreInst &SI, const DataLayout &DL,
                   : EVT::getEVT(LValue->getType());
   EVT HighTy = HBC ? EVT::getEVT(HBC->getOperand(0)->getType())
                    : EVT::getEVT(HValue->getType());
-  if (!ForceSplitStore && !TLI.isMultiStoresCheaperThanBitsMerge(LowTy, HighTy))
+  if (!TLI.isMultiStoresCheaperThanBitsMerge(LowTy, HighTy))
     return false;
 
   // Start to split store.
@@ -8563,7 +8288,7 @@ bool CodeGenPrepare::optimizeInst(Instruction *I, ModifyDT &ModifiedDT) {
   }
 
   if (StoreInst *SI = dyn_cast<StoreInst>(I)) {
-    if (splitMergedValStore(*SI, *DL, *TLI, Opts.cgp_force_split_store))
+    if (splitMergedValStore(*SI, *DL, *TLI))
       return true;
     bool Modified = tryToSinkFreeOperands(I);
     SI->setMetadata(LLVMContext::MD_invariant_group, nullptr);
@@ -8587,7 +8312,6 @@ bool CodeGenPrepare::optimizeInst(Instruction *I, ModifyDT &ModifiedDT) {
   BinaryOperator *BinOp = dyn_cast<BinaryOperator>(I);
 
   if (BinOp && BinOp->getOpcode() == Instruction::And &&
-      Opts.cgp_andcmp_sinking &&
       sinkAndCmp0Expression(BinOp, *TLI, InsertedInsts))
     return true;
 

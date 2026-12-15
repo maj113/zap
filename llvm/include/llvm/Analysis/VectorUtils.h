@@ -120,7 +120,6 @@ public:
   /// @}
 };
 
-struct AnalysisOptions;
 template <typename T> class ArrayRef;
 class DemandedBits;
 template <typename InstTy> class InterleaveGroup;
@@ -728,8 +727,6 @@ public:
   bool hasGroups() const { return !InterleaveGroups.empty(); }
 
 private:
-  const AnalysisOptions &Opts;
-
   /// A wrapper around ScalarEvolution, used to add runtime SCEV checks.
   /// Simplifies SCEV expressions in the context of existing SCEV assumptions.
   /// The interleaved access analysis can also add new predicates (for example

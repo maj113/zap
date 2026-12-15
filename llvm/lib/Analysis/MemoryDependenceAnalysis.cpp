@@ -1098,7 +1098,7 @@ bool MemoryDependenceResults::getNonLocalPointerDepFromBB(
   }
 
   // If the size of this cache has surpassed the global limit, stop here.
-  if (Cache->size() > Opts.memdep_cache_global_limit)
+  if (Cache->size() > AnalysisOptions::memdep_cache_global_limit)
     return false;
 
   // Otherwise, either this is a new block, a block with an invalid cache
@@ -1127,7 +1127,7 @@ bool MemoryDependenceResults::getNonLocalPointerDepFromBB(
   // won't get any reuse from currently inserted values, because we don't
   // revisit blocks after we insert info for them.
   unsigned NumSortedEntries = Cache->size();
-  unsigned WorklistEntries = Opts.memdep_block_number_limit;
+  unsigned WorklistEntries = AnalysisOptions::memdep_block_number_limit;
   bool GotWorklistLimit = false;
 
   BatchAAResults BatchAA(AA, &EEA);
@@ -1698,7 +1698,7 @@ MemoryDependenceAnalysis::run(Function &F, FunctionAnalysisManager &AM) {
   auto &TLI = AM.getResult<TargetLibraryAnalysis>(F);
   auto &DT = AM.getResult<DominatorTreeAnalysis>(F);
   return MemoryDependenceResults(AA, AC, TLI, DT,
-                                 getAnalysisOptions(F).memdep_block_scan_limit);
+                                 AnalysisOptions::memdep_block_scan_limit);
 }
 
 MemoryDependenceResults::MemoryDependenceResults(AAResults &AA,
@@ -1706,8 +1706,8 @@ MemoryDependenceResults::MemoryDependenceResults(AAResults &AA,
                                                  const TargetLibraryInfo &TLI,
                                                  DominatorTree &DT,
                                                  unsigned DefaultBlockScanLimit)
-    : Opts(getAnalysisOptions(*DT.getRoot()->getParent())), AA(AA), AC(AC),
-      TLI(TLI), DT(DT), EEA(DT), DefaultBlockScanLimit(DefaultBlockScanLimit) {}
+    : AA(AA), AC(AC), TLI(TLI), DT(DT), EEA(DT),
+      DefaultBlockScanLimit(DefaultBlockScanLimit) {}
 
 bool MemoryDependenceResults::invalidate(Function &F, const PreservedAnalyses &PA,
                                FunctionAnalysisManager::Invalidator &Inv) {

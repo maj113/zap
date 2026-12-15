@@ -229,100 +229,6 @@ static MarshallingInfo createMarshallingInfo(const Record &R) {
   return Ret;
 }
 
-// -foo-bar becomes foo_bar, or bar if Prefix is "foo-".
-static std::string getSpellingIdentifier(const Record &R, StringRef Prefix) {
-  StringRef Spelling = R.getValueAsString("Name");
-  Spelling.consume_front(Prefix);
-  std::string ID = Spelling.str();
-  llvm::replace(ID, '-', '_');
-  if (ID.empty() || isDigit(ID[0]) ||
-      !all_of(ID, [](char C) { return isAlnum(C) || C == '_'; }))
-    PrintFatalError(R.getLoc(), "the spelling is not an identifier; name the "
-                                "defm");
-  return ID;
-}
-
-// `defm : BoolField<"foo-bar", ...>` declares member foo_bar, and a named defm
-// names it.
-static std::string getMemberName(const Record &R, StringRef Prefix) {
-  StringRef Name = R.getValueAsString("FieldName");
-  return Name.starts_with("anonymous_") ? getSpellingIdentifier(R, Prefix)
-                                        : Name.str();
-}
-
-// The preprocessor expression of R's Condition, or "" if it has none.
-static StringRef getCondition(const Record &R) {
-  const RecordVal *V = R.getValue("Condition");
-  const auto *DI = V ? dyn_cast<DefInit>(V->getValue()) : nullptr;
-  return DI ? DI->getDef()->getValueAsString("Expr") : "";
-}
-
-namespace {
-// Wraps what is emitted during its lifetime in `#if Condition` where R has one.
-class ConditionScope {
-  raw_ostream &OS;
-  StringRef Condition;
-
-public:
-  ConditionScope(raw_ostream &OS, const Record &R)
-      : OS(OS), Condition(getCondition(R)) {
-    if (!Condition.empty())
-      OS << "#if " << Condition << '\n';
-  }
-  ~ConditionScope() {
-    if (!Condition.empty())
-      OS << "#endif\n";
-  }
-};
-} // namespace
-
-// Emits under OPTIONS_STRUCT_DECL the struct an OptionsStruct def declares.
-// Nothing sets library options, so each member is a constant of its default.
-static void emitOptionsStruct(const Record &Struct,
-                              ArrayRef<const Record *> Opts, raw_ostream &OS) {
-  // Members in declaration order.
-  std::vector<const Record *> Fields;
-  for (const Record *R : Opts)
-    if (R->getValue("FieldName"))
-      Fields.push_back(R);
-  llvm::sort(Fields, [](const Record *A, const Record *B) {
-    return A->getID() < B->getID();
-  });
-  StringRef Prefix = Struct.getValueAsString("MemberPrefix");
-  StringMap<StringRef> MemberSpelling;
-  std::vector<std::string> Members;
-  for (const Record *R : Fields) {
-    std::string Name = getMemberName(*R, Prefix);
-    StringRef Spelling = R->getValueAsString("Name");
-    auto [It, Inserted] = MemberSpelling.try_emplace(Name, Spelling);
-    if (!Inserted)
-      PrintFatalError(R->getLoc(),
-                      "member '" + Name + "' is also set by -" + It->second);
-    Members.push_back(std::move(Name));
-  }
-
-  StringRef Name = Struct.getName();
-  OS << "\n#ifdef OPTIONS_STRUCT_DECL\n#undef OPTIONS_STRUCT_DECL\n";
-  OS << "#include \"llvm/ADT/ArrayRef.h\"\n";
-  OS << "#include \"llvm/ADT/BoolOrDefault.h\"\n";
-  OS << "#include \"llvm/ADT/StringRef.h\"\n";
-  if (Struct.getValueAsBit("PerContext"))
-    OS << "#include \"llvm/Support/LibraryOptionsContext.h\"\n";
-  OS << "\n";
-  StringRef Namespace = Struct.getValueAsString("Namespace");
-  OS << "namespace " << Namespace << " {\n";
-  OS << "struct " << Name << " {\n";
-  if (Namespace != "llvm")
-    OS << "  using StringRef = llvm::StringRef;\n";
-  for (auto [R, Member] : llvm::zip_equal(Fields, Members)) {
-    ConditionScope CS(OS, *R);
-    OS << "  static constexpr " << R->getValueAsString("FieldType") << " "
-       << Member << "{" << R->getValueAsString("FieldDefault") << "};\n";
-  }
-  OS << "};\n} // namespace " << Namespace << "\n";
-  OS << "#endif // OPTIONS_STRUCT_DECL\n";
-}
-
 /// OptionParserEmitter - This tablegen backend takes an input .td file
 /// describing a list of options and emits a data structure for parsing and
 /// working with those options when given an input command line.
@@ -336,18 +242,7 @@ static void emitOptionParser(const RecordKeeper &Records, raw_ostream &OS) {
   std::vector<const Record *> SubCommands =
       Records.getAllDerivedDefinitions("SubCommand");
 
-  ArrayRef<const Record *> Structs =
-      Records.getAllDerivedDefinitionsIfDefined("OptionsStruct");
-  if (Structs.size() > 1)
-    PrintFatalError(Structs[1]->getLoc(), "only one OptionsStruct is allowed");
-
   emitSourceFileHeader("Option Parsing Definitions", OS);
-
-  // An OptionsStruct needs no option table: its members are constants.
-  if (!Structs.empty()) {
-    emitOptionsStruct(*Structs[0], Opts, OS);
-    return;
-  }
 
   // Generate prefix groups.
   using PrefixKeyT = SmallVector<SmallString<2>, 2>;

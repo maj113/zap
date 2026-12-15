@@ -44,8 +44,5 @@ TargetLibraryInfoImpl *createTLII(const llvm::Triple &TargetTriple,
       TargetTriple, convertDriverVectorLibraryToVectorLibrary(Veclib));
 }
 
-std::string
-getDefaultProfileGenName(const cl::LibraryOptionsContext &LibraryOptions) {
-  return "default_%m.profraw";
-}
+std::string getDefaultProfileGenName() { return "default_%m.profraw"; }
 } // namespace llvm::driver

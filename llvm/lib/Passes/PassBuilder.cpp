@@ -58,10 +58,9 @@ PassBuilder::PassBuilder(LLVMContext &Context, TargetMachine *TM,
                          std::optional<PipelineTuningOptions> PTO,
                          std::optional<PGOOptions> PGOOpt,
                          PassInstrumentationCallbacks *PIC)
-    : Context(Context), Opts(getPassesOptions(Context)), TM(TM),
-      PTO(PTO.value_or(PipelineTuningOptions())
-              .resolve(Context.getLibraryOptions())),
-      PGOOpt(PGOOpt), PIC(PIC) {
+    : Context(Context), TM(TM),
+      PTO(PTO.value_or(PipelineTuningOptions()).resolve()), PGOOpt(PGOOpt),
+      PIC(PIC) {
   if (TM)
     TM->registerPassBuilderCallbacks(*this);
 }

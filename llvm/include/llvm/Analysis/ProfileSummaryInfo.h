@@ -26,7 +26,6 @@
 #include <optional>
 
 namespace llvm {
-struct AnalysisOptions;
 class BlockFrequencyInfo;
 class MachineFunction;
 
@@ -42,7 +41,6 @@ class MachineFunction;
 // units. This would require making this depend on BFI.
 class ProfileSummaryInfo {
 private:
-  const AnalysisOptions &Opts;
   const Module *M;
   std::unique_ptr<ProfileSummary> Summary;
   void computeThresholds();
@@ -177,8 +175,6 @@ public:
         return false;
     return true;
   }
-  /// Returns true if the hotness of \p F is unknown.
-  LLVM_ABI bool isFunctionHotnessUnknown(const Function &F) const;
   /// Returns true if \p F contains hot code with regard to a given hot
   /// percentile cutoff value.
   template <typename FuncT, typename BFIT>

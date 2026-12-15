@@ -319,7 +319,6 @@ void VTableSlotInfo::addCallSite(Value *VTable, CallBase &CB,
 }
 
 struct DevirtModule {
-  const IPOOptions &Opts;
   Module &M;
   ModuleAnalysisManager &MAM;
   FunctionAnalysisManager &FAM;
@@ -359,14 +358,13 @@ struct DevirtModule {
   std::map<CallInst *, unsigned> NumUnsafeUsesForTypeTest;
 
   DevirtModule(Module &M, ModuleAnalysisManager &MAM)
-      : Opts(getIPOOptions(M)), M(M), MAM(MAM),
+      : M(M), MAM(MAM),
         FAM(MAM.getResult<FunctionAnalysisManagerModuleProxy>(M).getManager()),
         Int8Ty(Type::getInt8Ty(M.getContext())),
         Int8PtrTy(PointerType::getUnqual(M.getContext())),
         Int32Ty(Type::getInt32Ty(M.getContext())),
         Int64Ty(Type::getInt64Ty(M.getContext())),
-        RemarksEnabled(areRemarksEnabled()),
-        OREGetter{FAM} {}
+        RemarksEnabled(areRemarksEnabled()), OREGetter{FAM} {}
 
   bool areRemarksEnabled();
 
@@ -687,7 +685,8 @@ void DevirtModule::tryICallBranchFunnel(
   if (T.getArch() != Triple::x86_64)
     return;
 
-  if (TargetsForSlot.size() > Opts.wholeprogramdevirt_branch_funnel_threshold)
+  if (TargetsForSlot.size() >
+      IPOOptions::wholeprogramdevirt_branch_funnel_threshold)
     return;
 
   bool HasNonDevirt = !SlotInfo.CSInfo.AllCallSitesDevirted;

@@ -19,7 +19,6 @@
 #include "llvm/ADT/StringSet.h"
 #include "llvm/BinaryFormat/MachO.h"
 #include "llvm/Support/GlobPattern.h"
-#include "llvm/Support/LibraryOptionsContext.h"
 #include "llvm/Support/VersionTuple.h"
 #include "llvm/TextAPI/Architecture.h"
 #include "llvm/TextAPI/Target.h"
@@ -238,7 +237,6 @@ struct Configuration {
 
   SymtabPresence localSymbolsPresence = SymtabPresence::All;
   SymbolPatterns localSymbolPatterns;
-  llvm::cl::LibraryOptionsContext libraryOptions;
 
   bool zeroModTime = true;
   bool generateUuid = true;

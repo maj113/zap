@@ -1274,12 +1274,11 @@ InterleavedAccessInfo::InterleavedAccessInfo(PredicatedScalarEvolution &PSE,
                                              LoopInfo *LI,
                                              const LoopAccessInfo *LAI,
                                              bool OptForSize)
-    : Opts(getAnalysisOptions(*L)), PSE(PSE), TheLoop(L), DT(DT), LI(LI),
-      LAI(LAI), OptForSize(OptForSize) {}
+    : PSE(PSE), TheLoop(L), DT(DT), LI(LI), LAI(LAI), OptForSize(OptForSize) {}
 
 bool InterleavedAccessInfo::isStrided(int Stride) const {
   unsigned Factor = std::abs(Stride);
-  return Factor >= 2 && Factor <= Opts.max_interleave_group_factor;
+  return Factor >= 2 && Factor <= AnalysisOptions::max_interleave_group_factor;
 }
 
 void InterleavedAccessInfo::collectConstStrideAccesses(

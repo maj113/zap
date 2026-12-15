@@ -90,14 +90,12 @@ class LPMUpdater;
 
 #define DEBUG_TYPE "licm"
 
-unsigned
-llvm::getLicmMssaOptCap(const cl::LibraryOptionsContext &LibraryOptions) {
-  return LibraryOptions.get<ScalarOptions>().licm_mssa_optimization_cap;
+unsigned llvm::getLicmMssaOptCap() {
+  return ScalarOptions::licm_mssa_optimization_cap;
 }
 
-unsigned llvm::getLicmMssaNoAccForPromotionCap(
-    const cl::LibraryOptionsContext &LibraryOptions) {
-  return LibraryOptions.get<ScalarOptions>().licm_mssa_max_acc_promotion;
+unsigned llvm::getLicmMssaNoAccForPromotionCap() {
+  return ScalarOptions::licm_mssa_max_acc_promotion;
 }
 
 static bool inSubLoop(BasicBlock *BB, Loop *CurLoop, LoopInfo *LI);
@@ -127,7 +125,7 @@ static bool pointerInvalidatedByLoop(const SinkAndHoistDependencies &Deps,
 static bool pointerInvalidatedByBlock(BasicBlock &BB, MemorySSA &MSSA,
                                       MemoryUse &MU);
 /// Aggregates various functions for hoisting computations out of loop.
-static bool hoistArithmetics(const ScalarOptions &Opts, Instruction &I, Loop &L,
+static bool hoistArithmetics(Instruction &I, Loop &L,
                              const LICMDependencies &Deps);
 static bool hoistInsertPastInsert(InsertElementInst *Ins, Loop *CurLoop,
                                   DominatorTree *DT, BasicBlock *HoistDest,
@@ -207,9 +205,9 @@ void LICMPass::printPipeline(
 
 llvm::SinkAndHoistLICMFlags::SinkAndHoistLICMFlags(bool IsSink, Loop &L,
                                                    MemorySSA &MSSA)
-    : SinkAndHoistLICMFlags(getScalarOptions(L).licm_mssa_optimization_cap,
-                            getScalarOptions(L).licm_mssa_max_acc_promotion,
-                            IsSink, L, MSSA) {}
+    : SinkAndHoistLICMFlags(ScalarOptions::licm_mssa_optimization_cap,
+                            ScalarOptions::licm_mssa_max_acc_promotion, IsSink,
+                            L, MSSA) {}
 
 llvm::SinkAndHoistLICMFlags::SinkAndHoistLICMFlags(
     unsigned LicmMssaOptCap, unsigned LicmMssaNoAccForPromotionCap, bool IsSink,
@@ -444,7 +442,6 @@ bool llvm::hoistRegion(DomTreeNode *N, const LICMDependencies &Deps,
   assert(N != nullptr && CurLoop != nullptr &&
          "Unexpected input to hoistRegion.");
 
-  const ScalarOptions &Opts = getScalarOptions(*CurLoop);
   LoopBlocksRPO Worklist(CurLoop);
   Worklist.perform(&Deps.LI);
   bool Changed = false;
@@ -525,7 +522,7 @@ bool llvm::hoistRegion(DomTreeNode *N, const LICMDependencies &Deps,
 
       // Try to reassociate instructions so that part of computations can be
       // done out of loop.
-      if (hoistArithmetics(Opts, I, *CurLoop, Deps)) {
+      if (hoistArithmetics(I, *CurLoop, Deps)) {
         Changed = true;
         continue;
       }
@@ -636,13 +633,12 @@ static bool isLoadInvariantInLoop(LoadInst *LI, DominatorTree *DT,
   if (isa<Constant>(Addr))
     return false;
 
-  const ScalarOptions &Opts = getScalarOptions(*LI->getFunction());
   unsigned UsesVisited = 0;
   // Traverse all uses of the load operand value, to see if invariant.start is
   // one of the uses, and whether it dominates the load instruction.
   for (auto *U : Addr->users()) {
     // Avoid traversing for Load operand with high number of users.
-    if (++UsesVisited > Opts.licm_max_num_uses_traversed)
+    if (++UsesVisited > ScalarOptions::licm_max_num_uses_traversed)
       return false;
     IntrinsicInst *II = dyn_cast<IntrinsicInst>(U);
     // If there are escaping uses of invariant.start instruction, the load maybe
@@ -2337,8 +2333,8 @@ static bool isReassociableOp(Instruction *I, unsigned IntOpcode,
 /// ((A1 * C * B1) + (A2 * C * B2) + ...) and hoist the (A1 * C), (A2 * C), ...
 /// invariant expressions. This functions returns true only if any hoisting has
 /// actually occurred.
-static bool hoistMulAddAssociation(const ScalarOptions &Opts, Instruction &I,
-                                   Loop &L, const LICMDependencies &Deps) {
+static bool hoistMulAddAssociation(Instruction &I, Loop &L,
+                                   const LICMDependencies &Deps) {
   if (!isReassociableOp(&I, Instruction::Mul, Instruction::FMul))
     return false;
   Value *VariantOp = I.getOperand(0);
@@ -2379,8 +2375,8 @@ static bool hoistMulAddAssociation(const ScalarOptions &Opts, Instruction &I,
     else
       return false;
     unsigned Limit = I.getType()->isIntOrIntVectorTy()
-                         ? Opts.licm_max_num_int_reassociations
-                         : Opts.licm_max_num_fp_reassociations;
+                         ? ScalarOptions::licm_max_num_int_reassociations
+                         : ScalarOptions::licm_max_num_fp_reassociations;
     if (Changes.size() > Limit)
       return false;
   }
@@ -2600,7 +2596,7 @@ static bool hoistSubAddAssociation(Instruction &I, Loop &L,
   return true;
 }
 
-static bool hoistArithmetics(const ScalarOptions &Opts, Instruction &I, Loop &L,
+static bool hoistArithmetics(Instruction &I, Loop &L,
                              const LICMDependencies &Deps) {
   // Optimize complex patterns, such as (x < INV1 && x < INV2), turning them
   // into (x < min(INV1, INV2)), and hoisting the invariant part of this
@@ -2619,7 +2615,7 @@ static bool hoistArithmetics(const ScalarOptions &Opts, Instruction &I, Loop &L,
     return true;
   }
 
-  if (hoistMulAddAssociation(Opts, I, L, Deps)) {
+  if (hoistMulAddAssociation(I, L, Deps)) {
     return true;
   }
 

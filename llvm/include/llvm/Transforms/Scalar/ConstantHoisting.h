@@ -56,7 +56,6 @@ class DominatorTree;
 class Function;
 class Instruction;
 class ProfileSummaryInfo;
-struct ScalarOptions;
 class TargetTransformInfo;
 
 /// A private "module" namespace for types and utilities used by
@@ -128,7 +127,6 @@ public:
 private:
   using ConstCandMapType = DenseMap<ConstantInt *, unsigned>;
 
-  const ScalarOptions *Opts = nullptr;
   const TargetTransformInfo *TTI;
   DominatorTree *DT;
   BlockFrequencyInfo *BFI;

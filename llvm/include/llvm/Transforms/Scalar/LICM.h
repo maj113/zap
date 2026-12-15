@@ -39,16 +39,11 @@ namespace llvm {
 
 class LPMUpdater;
 class Loop;
-namespace cl {
-class LibraryOptionsContext;
-} // namespace cl
 
 /// Return -licm-mssa-optimization-cap.
-LLVM_ABI unsigned
-getLicmMssaOptCap(const cl::LibraryOptionsContext &LibraryOptions);
+LLVM_ABI unsigned getLicmMssaOptCap();
 /// Return -licm-mssa-max-acc-promotion.
-LLVM_ABI unsigned getLicmMssaNoAccForPromotionCap(
-    const cl::LibraryOptionsContext &LibraryOptions);
+LLVM_ABI unsigned getLicmMssaNoAccForPromotionCap();
 
 struct LICMOptions {
   // The pipeline always passes the -licm-mssa-* values.

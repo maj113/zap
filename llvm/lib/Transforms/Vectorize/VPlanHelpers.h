@@ -40,7 +40,6 @@ class VPBasicBlock;
 class VPRegionBlock;
 class VPlan;
 class Value;
-struct VectorizeOptions;
 
 namespace Intrinsic {
 typedef unsigned ID;
@@ -302,7 +301,6 @@ struct VPTransformState {
 
 /// Struct to hold various analysis needed for cost computations.
 struct VPCostContext {
-  const VectorizeOptions &Opts;
   const TargetTransformInfo &TTI;
   const TargetLibraryInfo &TLI;
   LLVMContext &LLVMCtx;
@@ -364,7 +362,6 @@ struct VPCostContext {
   /// Returns true if \p ID is a pseudo intrinsic that is dropped via
   /// scalarization rather than widened.
   static bool isFreeScalarIntrinsic(Intrinsic::ID ID);
-
 };
 
 /// Check if a constant \p CI can be safely treated as having been extended

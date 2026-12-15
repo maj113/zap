@@ -84,7 +84,6 @@ class CallAnalyzer : public InstVisitor<CallAnalyzer, bool> {
 
 protected:
   virtual ~CallAnalyzer() = default;
-  const AnalysisOptions &Opts;
 
   /// The TargetTransformInfo available for this compilation.
   const TargetTransformInfo &TTI;
@@ -180,9 +179,6 @@ protected:
   /// Called to account for any other instruction not specifically accounted
   /// for.
   virtual void onMissedSimplification() {}
-
-  /// Account for inline assembly instructions.
-  virtual void onInlineAsm(const InlineAsm &Arg) {}
 
   /// Start accounting potential benefits due to SROA for the given alloca.
   virtual void onInitializeSROAArg(AllocaInst *Arg) {}
@@ -351,9 +347,8 @@ public:
       OptimizationRemarkEmitter *ORE = nullptr,
       function_ref<EphemeralValuesCache &(Function &)> GetEphValuesCache =
           nullptr)
-      : Opts(getAnalysisOptions(Callee)), TTI(TTI),
-        GetAssumptionCache(GetAssumptionCache), GetBFI(GetBFI), GetTLI(GetTLI),
-        PSI(PSI), F(Callee), DL(F.getDataLayout()), ORE(ORE),
+      : TTI(TTI), GetAssumptionCache(GetAssumptionCache), GetBFI(GetBFI),
+        GetTLI(GetTLI), PSI(PSI), F(Callee), DL(F.getDataLayout()), ORE(ORE),
         CandidateCall(Call), GetEphValuesCache(GetEphValuesCache) {}
 
   InlineResult analyze();
@@ -514,23 +509,27 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
     return true;
   }
 
-  void onCallPenalty() override { addCost(Opts.inline_call_penalty); }
+  void onCallPenalty() override {
+    addCost(AnalysisOptions::inline_call_penalty);
+  }
 
-  void onMemAccess() override { addCost(Opts.inline_memaccess_cost); }
+  void onMemAccess() override {
+    addCost(AnalysisOptions::inline_memaccess_cost);
+  }
 
   void onCallArgumentSetup(const CallBase &Call) override {
     // Pay the price of the argument setup. We account for the average 1
     // instruction per call argument setup here.
-    addCost(Call.arg_size() * Opts.inline_instr_cost);
+    addCost(Call.arg_size() * AnalysisOptions::inline_instr_cost);
   }
   void onLoadRelativeIntrinsic() override {
     // This is normally lowered to 4 LLVM instructions.
-    addCost(3 * Opts.inline_instr_cost);
+    addCost(3 * AnalysisOptions::inline_instr_cost);
   }
   void onLoweredCall(Function *F, CallBase &Call,
                      bool IsIndirectCall) override {
     // We account for the average 1 instruction per call argument setup here.
-    addCost(Call.arg_size() * Opts.inline_instr_cost);
+    addCost(Call.arg_size() * AnalysisOptions::inline_instr_cost);
 
     // If we have a constant that we are calling as a function, we can peer
     // through it and see the function target. This happens not infrequently
@@ -554,7 +553,7 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
     } else
       // Otherwise simply add the cost for merely making the call.
       addCost(TTI.getInlineCallPenalty(CandidateCall.getCaller(), Call,
-                                       Opts.inline_call_penalty));
+                                       AnalysisOptions::inline_call_penalty));
   }
 
   void onFinalizeSwitch(unsigned JumpTableSize, unsigned NumCaseCluster,
@@ -566,11 +565,11 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
       // Suppose a default branch includes one compare and one conditional
       // branch if it's reachable.
       if (!DefaultDestUnreachable)
-        addCost(2 * Opts.inline_instr_cost);
+        addCost(2 * AnalysisOptions::inline_instr_cost);
       // Suppose a jump table requires one load and one jump instruction.
-      int64_t JTCost =
-          static_cast<int64_t>(JumpTableSize) * Opts.inline_instr_cost +
-          2 * Opts.inline_instr_cost;
+      int64_t JTCost = static_cast<int64_t>(JumpTableSize) *
+                           AnalysisOptions::inline_instr_cost +
+                       2 * AnalysisOptions::inline_instr_cost;
       addCost(JTCost);
       return;
     }
@@ -580,58 +579,21 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
       // We can reduce a set of instructions if the default branch is
       // undefined.
       addCost((NumCaseCluster - DefaultDestUnreachable) * 2 *
-              Opts.inline_instr_cost);
+              AnalysisOptions::inline_instr_cost);
       return;
     }
 
     int64_t ExpectedNumberOfCompare =
         getExpectedNumberOfCompare(NumCaseCluster);
-    int64_t SwitchCost = ExpectedNumberOfCompare * 2 * Opts.inline_instr_cost;
+    int64_t SwitchCost =
+        ExpectedNumberOfCompare * 2 * AnalysisOptions::inline_instr_cost;
 
     addCost(SwitchCost);
   }
 
-  // Parses the inline assembly argument to account for its cost. Inline
-  // assembly instructions incur higher costs for inlining since they cannot be
-  // analyzed and optimized.
-  void onInlineAsm(const InlineAsm &Arg) override {
-    if (!Opts.inline_asm_instr_cost)
-      return;
-    SmallVector<StringRef, 4> AsmStrs;
-    Arg.collectAsmStrs(AsmStrs);
-    int SectionLevel = 0;
-    int InlineAsmInstrCount = 0;
-    for (StringRef AsmStr : AsmStrs) {
-      // Trim whitespaces and comments.
-      StringRef Trimmed = AsmStr.trim();
-      size_t hashPos = Trimmed.find('#');
-      if (hashPos != StringRef::npos)
-        Trimmed = Trimmed.substr(0, hashPos);
-      // Ignore comments.
-      if (Trimmed.empty())
-        continue;
-      // Filter out the outlined assembly instructions from the cost by keeping
-      // track of the section level and only accounting for instructions at
-      // section level of zero. Note there will be duplication in outlined
-      // sections too, but is not accounted in the inlining cost model.
-      if (Trimmed.starts_with(".pushsection")) {
-        ++SectionLevel;
-        continue;
-      }
-      if (Trimmed.starts_with(".popsection")) {
-        --SectionLevel;
-        continue;
-      }
-      // Ignore directives and labels.
-      if (Trimmed.starts_with(".") || Trimmed.contains(":"))
-        continue;
-      if (SectionLevel == 0)
-        ++InlineAsmInstrCount;
-    }
-    addCost(InlineAsmInstrCount * Opts.inline_asm_instr_cost);
+  void onMissedSimplification() override {
+    addCost(AnalysisOptions::inline_instr_cost);
   }
-
-  void onMissedSimplification() override { addCost(Opts.inline_instr_cost); }
 
   void onInitializeSROAArg(AllocaInst *Arg) override {
     assert(Arg != nullptr &&
@@ -643,7 +605,7 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
     auto CostIt = SROAArgCosts.find(SROAArg);
     assert(CostIt != SROAArgCosts.end() &&
            "expected this argument to have a cost");
-    CostIt->second += Opts.inline_instr_cost;
+    CostIt->second += AnalysisOptions::inline_instr_cost;
   }
 
   void onBlockStart(const BasicBlock *BB) override { CostAtBBStart = Cost; }
@@ -755,13 +717,13 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
         if (CondBrInst *BI = dyn_cast<CondBrInst>(&I)) {
           // Count a conditional branch as savings if it becomes unconditional.
           if (getSimplifiedValue<ConstantInt>(BI->getCondition()))
-            CurrentSavings += Opts.inline_instr_cost;
+            CurrentSavings += AnalysisOptions::inline_instr_cost;
         } else if (SwitchInst *SI = dyn_cast<SwitchInst>(&I)) {
           if (getSimplifiedValue<ConstantInt>(SI->getCondition()))
-            CurrentSavings += Opts.inline_instr_cost;
+            CurrentSavings += AnalysisOptions::inline_instr_cost;
         } else if (SimplifiedValues.count(&I)) {
           // Count an instruction as savings if we can fold it.
-          CurrentSavings += Opts.inline_instr_cost;
+          CurrentSavings += AnalysisOptions::inline_instr_cost;
         }
       }
 
@@ -789,8 +751,9 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
 
     // Allow tiny callees to be inlined regardless of whether they meet the
     // savings threshold.
-    Size = Size > Opts.inline_size_allowance ? Size - Opts.inline_size_allowance
-                                             : 1;
+    Size = Size > AnalysisOptions::inline_size_allowance
+               ? Size - AnalysisOptions::inline_size_allowance
+               : 1;
 
     OverrideCycleSavingsAndSizeForTesting(CycleSavings, Size);
     CostBenefit.emplace(APInt(128, Size), CycleSavings);
@@ -904,7 +867,7 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
   }
 
   void onLoadEliminationOpportunity() override {
-    LoadEliminationCost += Opts.inline_instr_cost;
+    LoadEliminationCost += AnalysisOptions::inline_instr_cost;
   }
 
   InlineResult onAnalysisStart() override {
@@ -1527,7 +1490,8 @@ bool InlineCostCallAnalyzer::isColdCallSite(CallBase &Call,
   // potentially cache the computation of scaled entry frequency, but the added
   // complexity is not worth it unless this scaling shows up high in the
   // profiles.
-  const BranchProbability ColdProb(Opts.cold_callsite_rel_freq, 100);
+  const BranchProbability ColdProb(AnalysisOptions::cold_callsite_rel_freq,
+                                   100);
   auto CallSiteBB = Call.getParent();
   auto CallSiteFreq = CallerBFI->getBlockFreq(CallSiteBB);
   auto CallerEntryFreq =
@@ -1557,7 +1521,7 @@ InlineCostCallAnalyzer::getHotCallSiteThreshold(CallBase &Call,
   BlockFrequency CallSiteFreq = CallerBFI->getBlockFreq(CallSiteBB);
   BlockFrequency CallerEntryFreq = CallerBFI->getEntryFreq();
   std::optional<BlockFrequency> Limit =
-      CallerEntryFreq.mul(Opts.hot_callsite_rel_freq);
+      CallerEntryFreq.mul(AnalysisOptions::hot_callsite_rel_freq);
   if (Limit && CallSiteFreq >= *Limit)
     return Params.LocallyHotCallSiteThreshold;
 
@@ -1969,9 +1933,6 @@ bool CallAnalyzer::visitCallBase(CallBase &Call) {
   if (isa<CallInst>(Call) && cast<CallInst>(Call).cannotDuplicate())
     ContainsNoDuplicateCall = true;
 
-  if (InlineAsm *InlineAsmOp = dyn_cast<InlineAsm>(Call.getCalledOperand()))
-    onInlineAsm(*InlineAsmOp);
-
   Function *F = Call.getCalledFunction();
   bool IsIndirectCall = !F;
   if (IsIndirectCall) {
@@ -2284,7 +2245,7 @@ CallAnalyzer::analyzeBlock(BasicBlock *BB,
     // functions which allocate a lot of stack space because it would increase
     // the caller stack usage dramatically.
     if (IsCallerRecursive &&
-        AllocatedSize > Opts.recursive_inline_max_stacksize) {
+        AllocatedSize > AnalysisOptions::recursive_inline_max_stacksize) {
       auto IR =
           InlineResult::failure("recursive and allocates too much stack space");
       if (ORE)
@@ -2544,7 +2505,6 @@ static bool functionsHaveCompatibleAttributes(
 
 int llvm::getCallsiteCost(const TargetTransformInfo &TTI, const CallBase &Call,
                           const DataLayout &DL) {
-  const AnalysisOptions &Opts = getAnalysisOptions(Call.getContext());
   int64_t Cost = 0;
   for (unsigned I = 0, E = Call.arg_size(); I != E; ++I) {
     if (Call.isByValArgument(I)) {
@@ -2565,17 +2525,17 @@ int llvm::getCallsiteCost(const TargetTransformInfo &TTI, const CallBase &Call,
       // DataLayout.
       NumStores = std::min(NumStores, 8U);
 
-      Cost += 2 * NumStores * Opts.inline_instr_cost;
+      Cost += 2 * NumStores * AnalysisOptions::inline_instr_cost;
     } else {
       // For non-byval arguments subtract off one instruction per call
       // argument.
-      Cost += Opts.inline_instr_cost;
+      Cost += AnalysisOptions::inline_instr_cost;
     }
   }
   // The call instruction also disappears after inlining.
-  Cost += Opts.inline_instr_cost;
+  Cost += AnalysisOptions::inline_instr_cost;
   Cost += TTI.getInlineCallPenalty(Call.getCaller(), Call,
-                                   Opts.inline_call_penalty);
+                                   AnalysisOptions::inline_call_penalty);
 
   return std::min<int64_t>(Cost, INT_MAX);
 }
@@ -2767,7 +2727,6 @@ InlineResult llvm::isInlineViable(Function &F) {
 // parameters.
 
 InlineParams llvm::getInlineParams(const LLVMContext &C, int Threshold) {
-  const AnalysisOptions &Opts = getAnalysisOptions(C);
   InlineParams Params;
 
   // This field is the threshold to use for a callee by default. This is
@@ -2776,16 +2735,17 @@ InlineParams llvm::getInlineParams(const LLVMContext &C, int Threshold) {
   Params.DefaultThreshold = Threshold;
 
   // Set the HintThreshold knob from the -inlinehint-threshold.
-  Params.HintThreshold = Opts.inlinehint_threshold;
+  Params.HintThreshold = AnalysisOptions::inlinehint_threshold;
   // Use same threshold for optsize by default.
-  Params.OptSizeHintThreshold = Opts.inlinehint_threshold;
+  Params.OptSizeHintThreshold = AnalysisOptions::inlinehint_threshold;
 
   // Set the HotCallSiteThreshold knob from the -hot-callsite-threshold.
-  Params.HotCallSiteThreshold = Opts.hot_callsite_threshold;
+  Params.HotCallSiteThreshold = AnalysisOptions::hot_callsite_threshold;
 
   // Set the ColdCallSiteThreshold knob from the
   // -inline-cold-callsite-threshold.
-  Params.ColdCallSiteThreshold = Opts.inline_cold_callsite_threshold;
+  Params.ColdCallSiteThreshold =
+      AnalysisOptions::inline_cold_callsite_threshold;
 
   Params.OptMinSizeThreshold = InlineConstants::OptMinSizeThreshold;
   Params.OptSizeThreshold = InlineConstants::OptSizeThreshold;
@@ -2794,7 +2754,7 @@ InlineParams llvm::getInlineParams(const LLVMContext &C, int Threshold) {
 }
 
 InlineParams llvm::getInlineParams(const LLVMContext &C) {
-  return getInlineParams(C, getAnalysisOptions(C).inlinedefault_threshold);
+  return getInlineParams(C, AnalysisOptions::inlinedefault_threshold);
 }
 
 InlineParams llvm::getInlineParamsFromOptLevel(const LLVMContext &C,

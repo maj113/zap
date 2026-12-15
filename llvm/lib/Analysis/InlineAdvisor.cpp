@@ -212,7 +212,7 @@ shouldBeDeferred(Function *Caller, TargetTransformInfo &CallerTTI,
 
   // If InlineDeferralScale is negative, then ignore the cost of primary
   // inlining -- IC.getCost() multiplied by the number of callers to Caller.
-  int InlineDeferralScale = getAnalysisOptions(*Caller).inline_deferral_scale;
+  int InlineDeferralScale = AnalysisOptions::inline_deferral_scale;
   if (InlineDeferralScale < 0)
     return TotalSecondaryCost < IC.getCost();
 

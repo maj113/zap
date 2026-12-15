@@ -96,10 +96,9 @@ public:
 
 class DFAJumpThreading {
 public:
-  DFAJumpThreading(const ScalarOptions &Opts, AssumptionCache *AC,
-                   DomTreeUpdater *DTU, LoopInfo *LI, TargetTransformInfo *TTI,
-                   OptimizationRemarkEmitter *ORE)
-      : Opts(Opts), AC(AC), DTU(DTU), LI(LI), TTI(TTI), ORE(ORE) {}
+  DFAJumpThreading(AssumptionCache *AC, DomTreeUpdater *DTU, LoopInfo *LI,
+                   TargetTransformInfo *TTI, OptimizationRemarkEmitter *ORE)
+      : AC(AC), DTU(DTU), LI(LI), TTI(TTI), ORE(ORE) {}
 
   bool run(Function &F);
   bool LoopInfoBroken;
@@ -126,7 +125,6 @@ private:
                      SmallVectorImpl<SelectInstToUnfold> *NewSIsToUnfold,
                      SmallVectorImpl<BasicBlock *> *NewBBs);
 
-  const ScalarOptions &Opts;
   AssumptionCache *AC;
   DomTreeUpdater *DTU;
   LoopInfo *LI;
@@ -375,10 +373,9 @@ private:
 };
 
 struct MainSwitch {
-  MainSwitch(const ScalarOptions &Opts, SwitchInst *SI, LoopInfo *LI,
-             OptimizationRemarkEmitter *ORE)
+  MainSwitch(SwitchInst *SI, LoopInfo *LI, OptimizationRemarkEmitter *ORE)
       : LI(LI) {
-    if (isCandidate(SI, Opts)) {
+    if (isCandidate(SI)) {
       Instr = SI;
     } else {
       ORE->emit([&]() {
@@ -400,7 +397,7 @@ private:
   /// \p SI is a potential condidate.
   ///
   /// Also, collect select instructions to unfold.
-  bool isCandidate(const SwitchInst *SI, const ScalarOptions &Opts) {
+  bool isCandidate(const SwitchInst *SI) {
     // A FIFO: Q keeps every queued value and Next walks it.
     SmallVector<std::pair<Value *, BasicBlock *>, 16> Q;
     SmallPtrSet<Value *, 16> SeenValues;
@@ -506,11 +503,10 @@ private:
 };
 
 struct AllSwitchPaths {
-  AllSwitchPaths(const ScalarOptions &Opts, const MainSwitch *MSwitch,
-                 OptimizationRemarkEmitter *ORE, LoopInfo *LI, Loop *L)
-      : Opts(Opts), Switch(MSwitch->getInstr()),
-        SwitchBlock(Switch->getParent()), ORE(ORE), LI(LI), SwitchOuterLoop(L) {
-  }
+  AllSwitchPaths(const MainSwitch *MSwitch, OptimizationRemarkEmitter *ORE,
+                 LoopInfo *LI, Loop *L)
+      : Switch(MSwitch->getInstr()), SwitchBlock(Switch->getParent()), ORE(ORE),
+        LI(LI), SwitchOuterLoop(L) {}
 
   SmallVector<ThreadingPath, 4> &getThreadingPaths() { return TPaths; }
   unsigned getNumThreadingPaths() { return TPaths.size(); }
@@ -621,19 +617,19 @@ private:
     PathsType Res;
 
     // Stop exploring paths after visiting MaxPathLength blocks
-    if (PathDepth > Opts.dfa_max_path_length) {
+    if (PathDepth > ScalarOptions::dfa_max_path_length) {
       ORE->emit([&]() {
         return OptimizationRemarkAnalysis(DEBUG_TYPE, "MaxPathLengthReached",
                                           Switch)
                << "Exploration stopped after visiting MaxPathLength="
-               << ore::NV("MaxPathLength", Opts.dfa_max_path_length)
+               << ore::NV("MaxPathLength", ScalarOptions::dfa_max_path_length)
                << " blocks.";
       });
       return Res;
     }
 
     Visited.insert(BB);
-    if (++NumVisited > Opts.dfa_max_num_visited_paths)
+    if (++NumVisited > ScalarOptions::dfa_max_num_visited_paths)
       return Res;
 
     // Stop if we have reached the BB out of loop, since its successors have no
@@ -747,15 +743,15 @@ private:
     VisitedBlocks VB;
     // Get paths from the determinator BBs to SwitchPhiDefBB
     SmallVector<ThreadingPath, 4> PathsToPhiDef = getPathsFromStateDefMap(
-        StateDef, SwitchPhi, VB, Opts.dfa_max_num_paths);
+        StateDef, SwitchPhi, VB, ScalarOptions::dfa_max_num_paths);
     if (SwitchPhiDefBB == SwitchBlock || PathsToPhiDef.empty()) {
       TPaths = std::move(PathsToPhiDef);
       return;
     }
 
-    assert(Opts.dfa_max_num_paths >= PathsToPhiDef.size() &&
+    assert(ScalarOptions::dfa_max_num_paths >= PathsToPhiDef.size() &&
            !PathsToPhiDef.empty());
-    auto PathsLimit = Opts.dfa_max_num_paths / PathsToPhiDef.size();
+    auto PathsLimit = ScalarOptions::dfa_max_num_paths / PathsToPhiDef.size();
     // Find and append paths from SwitchPhiDefBB to SwitchBlock.
     PathsType PathsToSwitchBB =
         paths(SwitchPhiDefBB, SwitchBlock, VB, /* PathDepth = */ 1, PathsLimit);
@@ -810,7 +806,6 @@ private:
     }
   }
 
-  const ScalarOptions &Opts;
   unsigned NumVisited = 0;
   SwitchInst *Switch;
   BasicBlock *SwitchBlock;
@@ -822,12 +817,12 @@ private:
 };
 
 struct TransformDFA {
-  TransformDFA(const ScalarOptions &Opts, AllSwitchPaths *SwitchPaths,
-               DomTreeUpdater *DTU, AssumptionCache *AC,
-               TargetTransformInfo *TTI, OptimizationRemarkEmitter *ORE,
+  TransformDFA(AllSwitchPaths *SwitchPaths, DomTreeUpdater *DTU,
+               AssumptionCache *AC, TargetTransformInfo *TTI,
+               OptimizationRemarkEmitter *ORE,
                SmallPtrSet<const Value *, 32> EphValues)
-      : Opts(Opts), SwitchPaths(SwitchPaths), DTU(DTU), AC(AC), TTI(TTI),
-        ORE(ORE), EphValues(EphValues) {}
+      : SwitchPaths(SwitchPaths), DTU(DTU), AC(AC), TTI(TTI), ORE(ORE),
+        EphValues(EphValues) {}
 
   bool run() {
     if (isLegalAndProfitableToTransform()) {
@@ -927,7 +922,7 @@ private:
     }
 
     if (double(NumClonedInst) / double(NumOrigInst) >
-        Opts.dfa_max_cloned_rate) {
+        ScalarOptions::dfa_max_cloned_rate) {
       ORE->emit([&]() {
         return OptimizationRemarkMissed(DEBUG_TYPE, "NotProfitable", Switch)
                << "Too much instructions will be cloned.";
@@ -939,7 +934,7 @@ private:
     // insertions of phi nodes for duplicated definitions. TODO: Drop this
     // threshold if we come up with another way to reduce the number of inserted
     // phi nodes.
-    if (NumOuterUseBlock > Opts.dfa_max_out_use_blocks) {
+    if (NumOuterUseBlock > ScalarOptions::dfa_max_out_use_blocks) {
       ORE->emit([&]() {
         return OptimizationRemarkMissed(DEBUG_TYPE, "NotProfitable", Switch)
                << "Too much blocks with outer uses.";
@@ -971,12 +966,13 @@ private:
       DuplicationCost = Metrics.NumInsts / JumpTableSize;
     }
 
-    if (DuplicationCost > Opts.dfa_cost_threshold) {
+    if (DuplicationCost > ScalarOptions::dfa_cost_threshold) {
       ORE->emit([&]() {
         return OptimizationRemarkMissed(DEBUG_TYPE, "NotProfitable", Switch)
                << "Duplication cost exceeds the cost threshold (cost="
                << ore::NV("Cost", DuplicationCost) << ", threshold="
-               << ore::NV("Threshold", Opts.dfa_cost_threshold) << ").";
+               << ore::NV("Threshold", ScalarOptions::dfa_cost_threshold)
+               << ").";
       });
       return false;
     }
@@ -1359,7 +1355,6 @@ private:
     return llvm::is_contained(predecessors(BB), IncomingBB);
   }
 
-  const ScalarOptions &Opts;
   AllSwitchPaths *SwitchPaths;
   DomTreeUpdater *DTU;
   AssumptionCache *AC;
@@ -1384,7 +1379,7 @@ bool DFAJumpThreading::run(Function &F) {
     if (!SI)
       continue;
 
-    MainSwitch Switch(Opts, SI, LI, ORE);
+    MainSwitch Switch(SI, LI, ORE);
 
     if (!Switch.getInstr()) {
       continue;
@@ -1394,7 +1389,7 @@ bool DFAJumpThreading::run(Function &F) {
     if (!Switch.getSelectInsts().empty())
       MadeChanges = true;
 
-    AllSwitchPaths SwitchPaths(Opts, &Switch, ORE, LI,
+    AllSwitchPaths SwitchPaths(&Switch, ORE, LI,
                                LI->getLoopFor(&BB)->getOutermostLoop());
     SwitchPaths.run();
 
@@ -1420,7 +1415,7 @@ bool DFAJumpThreading::run(Function &F) {
     CodeMetrics::collectEphemeralValues(&F, AC, EphValues);
 
   for (AllSwitchPaths SwitchPaths : ThreadableLoops) {
-    TransformDFA Transform(Opts, &SwitchPaths, DTU, AC, TTI, ORE, EphValues);
+    TransformDFA Transform(&SwitchPaths, DTU, AC, TTI, ORE, EphValues);
     if (Transform.run())
       MadeChanges = LoopInfoBroken = true;
   }
@@ -1440,8 +1435,7 @@ PreservedAnalyses DFAJumpThreadingPass::run(Function &F,
   OptimizationRemarkEmitter ORE(&F);
 
   DomTreeUpdater DTU(DT, DomTreeUpdater::UpdateStrategy::Lazy);
-  const ScalarOptions &Opts = getScalarOptions(F);
-  DFAJumpThreading ThreadImpl(Opts, &AC, &DTU, &LI, &TTI, &ORE);
+  DFAJumpThreading ThreadImpl(&AC, &DTU, &LI, &TTI, &ORE);
   if (!ThreadImpl.run(F))
     return PreservedAnalyses::all();
 

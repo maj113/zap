@@ -49,14 +49,13 @@ void LoopRotatePass::printPipeline(
 PreservedAnalyses LoopRotatePass::run(Loop &L, LoopAnalysisManager &AM,
                                       LoopStandardAnalysisResults &AR,
                                       LPMUpdater &) {
-  const ScalarOptions &Opts = getScalarOptions(L);
   // Vectorization requires loop-rotation. Use default threshold for loops the
   // user explicitly marked for vectorization, even when header duplication is
   // disabled.
   int Threshold = EnableHeaderDuplication &&
                           (!L.getHeader()->getParent()->hasMinSize() ||
                            hasVectorizeTransformation(&L) == TM_ForcedByUser)
-                      ? Opts.rotation_max_header_size
+                      ? ScalarOptions::rotation_max_header_size
                       : 0;
   const DataLayout &DL = L.getHeader()->getDataLayout();
   const SimplifyQuery SQ = getBestSimplifyQuery(AR, DL);

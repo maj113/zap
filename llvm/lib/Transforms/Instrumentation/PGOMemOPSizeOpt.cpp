@@ -110,11 +110,10 @@ struct MemOp {
 
 class MemOPSizeOpt : public InstVisitor<MemOPSizeOpt> {
 public:
-  MemOPSizeOpt(const InstrumentationOptions &Opts, Function &Func,
-               BlockFrequencyInfo &BFI, OptimizationRemarkEmitter &ORE,
-               DominatorTree *DT, TargetLibraryInfo &TLI)
-      : Opts(Opts), Func(Func), BFI(BFI), ORE(ORE), DT(DT), TLI(TLI),
-        Changed(false) {}
+  MemOPSizeOpt(Function &Func, BlockFrequencyInfo &BFI,
+               OptimizationRemarkEmitter &ORE, DominatorTree *DT,
+               TargetLibraryInfo &TLI)
+      : Func(Func), BFI(BFI), ORE(ORE), DT(DT), TLI(TLI), Changed(false) {}
   bool isChanged() const { return Changed; }
   void perform() {
     WorkList.clear();
@@ -144,7 +143,6 @@ public:
   }
 
 private:
-  const InstrumentationOptions &Opts;
   Function &Func;
   BlockFrequencyInfo &BFI;
   OptimizationRemarkEmitter &ORE;
@@ -155,12 +153,12 @@ private:
   bool perform(MemOp MO);
 };
 
-static bool isProfitable(const InstrumentationOptions &Opts, uint64_t Count,
-                         uint64_t TotalCount) {
+static bool isProfitable(uint64_t Count, uint64_t TotalCount) {
   assert(Count <= TotalCount);
-  if (Count < Opts.pgo_memop_count_threshold)
+  if (Count < InstrumentationOptions::pgo_memop_count_threshold)
     return false;
-  if (Count < TotalCount * Opts.pgo_memop_percent_threshold / 100)
+  if (Count <
+      TotalCount * InstrumentationOptions::pgo_memop_percent_threshold / 100)
     return false;
   return true;
 }
@@ -190,7 +188,7 @@ bool MemOPSizeOpt::perform(MemOp MO) {
     return false;
   uint64_t ActualCount = *BBEdgeCount;
 
-  if (ActualCount < Opts.pgo_memop_count_threshold)
+  if (ActualCount < InstrumentationOptions::pgo_memop_count_threshold)
     return false;
   // Skip if the total value profiled count is 0, in which case we can't
   // scale up the counts properly (and there is no profitable transformation).
@@ -215,14 +213,14 @@ bool MemOPSizeOpt::perform(MemOp MO) {
     uint64_t C = getScaledCount(VD.Count, ActualCount, SavedTotalCount);
 
     if (!InstrProfIsSingleValRange(V) ||
-        V > Opts.memop_value_prof_max_opt_size) {
+        V > InstrumentationOptions::memop_value_prof_max_opt_size) {
       RemainingVDs.push_back(VD);
       continue;
     }
 
     // ValueCounts are sorted on the count. Break at the first un-profitable
     // value.
-    if (!isProfitable(Opts, C, RemainCount)) {
+    if (!isProfitable(C, RemainCount)) {
       RemainingVDs.insert(RemainingVDs.end(), I, E);
       break;
     }
@@ -237,8 +235,8 @@ bool MemOPSizeOpt::perform(MemOp MO) {
     assert(SavedRemainCount >= VD.Count);
     SavedRemainCount -= VD.Count;
 
-    if (++Version >= Opts.pgo_memop_max_version &&
-        Opts.pgo_memop_max_version != 0) {
+    if (++Version >= InstrumentationOptions::pgo_memop_max_version &&
+        InstrumentationOptions::pgo_memop_max_version != 0) {
       RemainingVDs.insert(RemainingVDs.end(), I + 1, E);
       break;
     }
@@ -348,13 +346,12 @@ bool MemOPSizeOpt::perform(MemOp MO) {
 }
 } // namespace
 
-static bool pgoMemOPSizeOptImpl(const InstrumentationOptions &Opts, Function &F,
-                                BlockFrequencyInfo &BFI,
+static bool pgoMemOPSizeOptImpl(Function &F, BlockFrequencyInfo &BFI,
                                 OptimizationRemarkEmitter &ORE,
                                 DominatorTree *DT, TargetLibraryInfo &TLI) {
   if (F.hasOptSize())
     return false;
-  MemOPSizeOpt MemOPSizeOpt(Opts, F, BFI, ORE, DT, TLI);
+  MemOPSizeOpt MemOPSizeOpt(F, BFI, ORE, DT, TLI);
   MemOPSizeOpt.perform();
   return MemOPSizeOpt.isChanged();
 }
@@ -365,8 +362,7 @@ PreservedAnalyses PGOMemOPSizeOpt::run(Function &F,
   auto &ORE = FAM.getResult<OptimizationRemarkEmitterAnalysis>(F);
   auto *DT = FAM.getCachedResult<DominatorTreeAnalysis>(F);
   auto &TLI = FAM.getResult<TargetLibraryAnalysis>(F);
-  const InstrumentationOptions &Opts = getInstrumentationOptions(F);
-  bool Changed = pgoMemOPSizeOptImpl(Opts, F, BFI, ORE, DT, TLI);
+  bool Changed = pgoMemOPSizeOptImpl(F, BFI, ORE, DT, TLI);
   if (!Changed)
     return PreservedAnalyses::all();
   auto PA = PreservedAnalyses();

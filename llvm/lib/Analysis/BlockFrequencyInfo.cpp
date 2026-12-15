@@ -11,7 +11,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Analysis/BlockFrequencyInfo.h"
-#include "AnalysisOptions.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/iterator.h"
 #include "llvm/Analysis/BlockFrequencyInfoImpl.h"
@@ -141,11 +140,6 @@ void BlockFrequencyInfo::releaseMemory() { BFI.reset(); }
 void BlockFrequencyInfo::print(raw_ostream &OS) const {
   if (BFI)
     BFI->print(OS);
-}
-
-void BlockFrequencyInfo::verifyMatch(BlockFrequencyInfo &Other) const {
-  if (BFI)
-    BFI->verifyMatch(*Other.BFI);
 }
 
 INITIALIZE_PASS_BEGIN(BlockFrequencyInfoWrapperPass, "block-freq",

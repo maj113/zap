@@ -100,14 +100,12 @@ private:
 /// that change as a result of executing instructions.
 class CVPLatticeFunc
     : public AbstractLatticeFunction<CVPLatticeKey, CVPLatticeVal> {
-  const IPOOptions &Opts;
 
 public:
-  explicit CVPLatticeFunc(const IPOOptions &Opts)
+  CVPLatticeFunc()
       : AbstractLatticeFunction(CVPLatticeVal(CVPLatticeVal::Undefined),
                                 CVPLatticeVal(CVPLatticeVal::Overdefined),
-                                CVPLatticeVal(CVPLatticeVal::Untracked)),
-        Opts(Opts) {}
+                                CVPLatticeVal(CVPLatticeVal::Untracked)) {}
 
   /// Compute and return a CVPLatticeVal for the given CVPLatticeKey.
   CVPLatticeVal ComputeLatticeVal(CVPLatticeKey Key) override {
@@ -148,7 +146,7 @@ public:
     std::set_union(X.getFunctions().begin(), X.getFunctions().end(),
                    Y.getFunctions().begin(), Y.getFunctions().end(),
                    std::back_inserter(Union), CVPLatticeVal::Compare{});
-    if (Union.size() > Opts.cvp_max_functions_per_value)
+    if (Union.size() > IPOOptions::cvp_max_functions_per_value)
       return getOverdefinedVal();
     return CVPLatticeVal(std::move(Union));
   }
@@ -363,7 +361,7 @@ template <> struct LatticeKeyInfo<CVPLatticeKey> {
 
 static bool runCVP(Module &M) {
   // Our custom lattice function and generic sparse propagation solver.
-  CVPLatticeFunc Lattice(getIPOOptions(M));
+  CVPLatticeFunc Lattice;
   SparseSolver<CVPLatticeKey, CVPLatticeVal> Solver(&Lattice);
 
   // For each function in the module, if we can't track its arguments, let the

@@ -41,7 +41,6 @@
 #include "llvm/IR/Value.h"
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/LibraryOptionsContext.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/StringSaver.h"
 #include <algorithm>
@@ -1933,8 +1932,6 @@ public:
 
   std::string DefaultTargetCPU;
   std::string DefaultTargetFeatures;
-
-  cl::LibraryOptionsContext LibraryOptions;
 
   /// The next available source atom group number. The front end is responsible
   /// for assigning source atom numbers, but certain optimisations need to

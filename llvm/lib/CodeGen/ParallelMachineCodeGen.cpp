@@ -37,7 +37,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/CodeGen/ParallelMachineCodeGen.h"
-#include "CodeGenOptions.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h"
