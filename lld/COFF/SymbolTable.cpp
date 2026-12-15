@@ -1084,16 +1084,16 @@ void SymbolTable::assignExportOrdinals() {
 }
 
 void SymbolTable::parseModuleDefs(StringRef path) {
-  std::unique_ptr<MemoryBuffer> mb =
-      CHECK(MemoryBuffer::getFile(path, /*IsText=*/false,
-                                  /*RequiresNullTerminator=*/false,
-                                  /*IsVolatile=*/true),
+  MemoryBuffer *mb =
+      CHECK(MemoryBuffer::readFile(path, /*IsText=*/false,
+                                   /*RequiresNullTerminator=*/false,
+                                   /*IsVolatile=*/true),
             "could not open " + path);
   COFFModuleDefinition m =
       check(parseCOFFModuleDefinition(mb->getMemBufferRef(), machine));
 
   // Include in /reproduce: output if applicable.
-  ctx.driver.takeBuffer(std::move(mb));
+  ctx.driver.takeBuffer(mb);
 
   if (ctx.config.outputFile.empty())
     ctx.config.outputFile = saver().save(m.OutputFile);

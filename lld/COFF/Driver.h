@@ -14,6 +14,8 @@
 #include "lld/Common/LLVM.h"
 #include "lld/Common/Reproduce.h"
 #include "llvm/ADT/DenseSet.h"
+#include "llvm/ADT/FunctionExtras.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSet.h"
 #include "llvm/Object/Archive.h"
@@ -23,9 +25,7 @@
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/TarWriter.h"
 #include "llvm/WindowsDriver/MSVCPaths.h"
-#include <memory>
 #include <optional>
-#include <vector>
 
 namespace lld::coff {
 
@@ -53,8 +53,8 @@ public:
 // one memory allocation per argument, and that is prohibitively slow for
 // parsing directives.
 struct ParsedDirectives {
-  std::vector<StringRef> exports;
-  std::vector<StringRef> includes;
+  llvm::SmallVector<StringRef, 0> exports;
+  llvm::SmallVector<StringRef, 0> includes;
   llvm::opt::InputArgList args;
 };
 
@@ -77,6 +77,8 @@ private:
 class LinkerDriver {
 public:
   LinkerDriver(COFFLinkerContext &ctx) : ctx(ctx) {}
+  LinkerDriver(const LinkerDriver &) = delete;
+  ~LinkerDriver() { delete tar; }
 
   void linkerMain(llvm::ArrayRef<const char *> args);
 
@@ -91,15 +93,16 @@ public:
   enum class InputOpt { None, DefaultLib, WholeArchive };
   void enqueuePDB(StringRef Path) { enqueuePath(Path, false); }
 
-  MemoryBufferRef takeBuffer(std::unique_ptr<MemoryBuffer> mb);
+  // Keeps mb until the process ends.
+  MemoryBufferRef takeBuffer(MemoryBuffer *mb);
 
   void enqueuePath(StringRef path, bool lazy,
                    InputOpt inputOpt = InputOpt::None);
 
   // Returns a list of chunks of selected symbols.
-  std::vector<Chunk *> getChunks() const;
+  llvm::SmallVector<Chunk *, 0> getChunks() const;
 
-  std::unique_ptr<llvm::TarWriter> tar; // for /linkrepro
+  llvm::TarWriter *tar = nullptr; // for /linkrepro, owned
 
   void pullArm64ECIcallHelper();
 
@@ -158,7 +161,7 @@ private:
   void addLibSearchPaths();
 
   // Library search path. The first element is always "" (current directory).
-  std::vector<StringRef> searchPaths;
+  llvm::SmallVector<StringRef, 0> searchPaths;
 
   // Convert resource files and potentially merge input resource object
   // trees into one resource tree.
@@ -170,19 +173,19 @@ private:
 
   llvm::StringSet<> visitedLibs;
 
-  void addBuffer(std::unique_ptr<MemoryBuffer> mb, bool wholeArchive,
-                 bool lazy);
+  // Takes mb.
+  void addBuffer(MemoryBuffer *mb, bool wholeArchive, bool lazy);
   void addArchiveBuffer(MemoryBufferRef mbref, StringRef symName,
                         StringRef parentName, uint64_t offsetInArchive,
                         bool lazy);
   void addThinArchiveBuffer(MemoryBufferRef mbref, StringRef symName,
                             bool lazy);
 
-  void enqueueTask(std::function<void()> task);
+  void enqueueTask(llvm::unique_function<void()> task);
   bool run();
 
-  std::vector<std::function<void()>> taskQueue;
-  std::vector<MemoryBufferRef> resources;
+  llvm::SmallVector<llvm::unique_function<void()>, 0> taskQueue;
+  llvm::SmallVector<MemoryBufferRef, 0> resources;
 
   COFFLinkerContext &ctx;
 
@@ -239,15 +242,16 @@ private:
   // Parses a string in the form of "cd|net[,(cd|net)]*"
   void parseSwaprun(StringRef arg);
 
-  // Create a resource file containing a manifest XML.
-  std::unique_ptr<MemoryBuffer> createManifestRes();
+  // Create a resource file containing a manifest XML. The caller owns it.
+  MemoryBuffer *createManifestRes();
   void createSideBySideManifest();
   std::string createDefaultXml();
   std::string createManifestXmlWithInternalMt(StringRef defaultXml);
   std::string createManifestXmlWithExternalMt(StringRef defaultXml);
   std::string createManifestXml();
 
-  std::unique_ptr<llvm::WritableMemoryBuffer>
+  // The caller owns the buffer.
+  llvm::WritableMemoryBuffer *
   createMemoryBufferForManifestRes(size_t manifestRes);
 
   // Used for dllexported symbols.

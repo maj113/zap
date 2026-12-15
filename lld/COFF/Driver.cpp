@@ -116,11 +116,6 @@ static std::string getOutputPath(StringRef path, bool isDll, bool isDriver) {
   return (sys::path::stem(path) + ext).str();
 }
 
-// FIXME: We could open the file in createFutureForFile and avoid needing to
-// return an error here, but for the moment that would cost us a file descriptor
-// (a limited resource on Windows) for the duration that the open is pending.
-using MBErrPair = std::pair<std::unique_ptr<MemoryBuffer>, std::error_code>;
-
 namespace {
 // A file opened and mapped using the best strategy for the host platform: on
 // 64-bit Windows, where file I/O is relatively slow, in the background on the
@@ -128,31 +123,32 @@ namespace {
 // threads); elsewhere when get() first needs it.
 class FileFuture {
 public:
-  FileFuture(std::string path, bool prefetchInputs)
-      : path(std::move(path)), prefetchInputs(prefetchInputs) {}
+  FileFuture(StringRef path, bool prefetchInputs)
+      : path(path), prefetchInputs(prefetchInputs) {}
 
-  MBErrPair get() {
+  // The file's buffer, which the caller owns, or the error that opening the
+  // file gave.
+  // FIXME: We could open the file in createFutureForFile and avoid needing to
+  // return an error here, but for the moment that would cost us a file
+  // descriptor (a limited resource on Windows) for the duration that the open
+  // is pending.
+  Expected<MemoryBuffer *> get() {
 #if _WIN64
     std::unique_lock<std::mutex> lock(mutex);
     opened.wait(lock, [&] { return done; });
 #else
     open();
 #endif
-    return std::move(result);
+    return std::move(*result);
   }
 
   void open() {
-    auto mbOrErr = MemoryBuffer::getFile(path, /*IsText=*/false,
-                                         /*RequiresNullTerminator=*/false);
-    if (!mbOrErr) {
-      result = {nullptr, mbOrErr.getError()};
-    } else {
-      // Prefetch memory pages in the background as we will need them soon
-      // enough.
-      if (prefetchInputs)
-        (*mbOrErr)->willNeedIfMmap();
-      result = {std::move(*mbOrErr), std::error_code()};
-    }
+    result.emplace(MemoryBuffer::readFile(path, /*IsText=*/false,
+                                          /*RequiresNullTerminator=*/false));
+    // Prefetch memory pages in the background as we will need them soon
+    // enough.
+    if (*result && prefetchInputs)
+      (**result)->willNeedIfMmap();
 #if _WIN64
     std::lock_guard<std::mutex> lock(mutex);
     done = true;
@@ -161,9 +157,9 @@ public:
   }
 
 private:
-  std::string path;
+  SmallString<128> path;
   bool prefetchInputs;
-  MBErrPair result;
+  std::optional<Expected<MemoryBuffer *>> result;
 #if _WIN64
   std::mutex mutex;
   std::condition_variable opened;
@@ -172,9 +168,9 @@ private:
 };
 } // namespace
 
-static std::shared_ptr<FileFuture> createFutureForFile(std::string path,
+static std::shared_ptr<FileFuture> createFutureForFile(StringRef path,
                                                        bool prefetchInputs) {
-  auto future = std::make_shared<FileFuture>(std::move(path), prefetchInputs);
+  auto future = std::make_shared<FileFuture>(path, prefetchInputs);
 #if _WIN64
   // The background call holds a reference until it has opened the file.
   llvm::run_in_background(
@@ -192,8 +188,8 @@ llvm::Triple::ArchType LinkerDriver::getArch() {
   return getMachineArchType(ctx.config.machine);
 }
 
-std::vector<Chunk *> LinkerDriver::getChunks() const {
-  std::vector<Chunk *> res;
+SmallVector<Chunk *, 0> LinkerDriver::getChunks() const {
+  SmallVector<Chunk *, 0> res;
   for (ObjFile *file : ctx.objFileInstances) {
     ArrayRef<Chunk *> v = file->getChunks();
     res.insert(res.end(), v.begin(), v.end());
@@ -276,9 +272,8 @@ void LinkerDriver::addFile(InputFile *file) {
   parseDirectives(file);
 }
 
-MemoryBufferRef LinkerDriver::takeBuffer(std::unique_ptr<MemoryBuffer> mb) {
+MemoryBufferRef LinkerDriver::takeBuffer(MemoryBuffer *mb) {
   MemoryBufferRef mbref = *mb;
-  make<std::unique_ptr<MemoryBuffer>>(std::move(mb)); // take ownership
 
   if (ctx.driver.tar)
     ctx.driver.tar->append(relativeToRoot(mbref.getBufferIdentifier()),
@@ -326,11 +321,10 @@ InputFile *LinkerDriver::addObjectFile(COFFLinkerContext &ctx,
   return obj;
 }
 
-void LinkerDriver::addBuffer(std::unique_ptr<MemoryBuffer> mb,
-                             bool wholeArchive, bool lazy) {
+void LinkerDriver::addBuffer(MemoryBuffer *mb, bool wholeArchive, bool lazy) {
   StringRef filename = mb->getBufferIdentifier();
 
-  MemoryBufferRef mbref = takeBuffer(std::move(mb));
+  MemoryBufferRef mbref = takeBuffer(mb);
 
   // File type is detected by contents, not by file extension.
   switch (identify_magic(mbref.getBuffer())) {
@@ -398,22 +392,21 @@ void LinkerDriver::addBuffer(std::unique_ptr<MemoryBuffer> mb,
 
 void LinkerDriver::enqueuePath(StringRef path, bool lazy, InputOpt inputOpt) {
   std::shared_ptr<FileFuture> future =
-      createFutureForFile(std::string(path), ctx.config.prefetchInputs);
-  std::string pathStr = std::string(path);
+      createFutureForFile(path, ctx.config.prefetchInputs);
+  SmallString<128> pathStr(path);
   enqueueTask([=]() {
-    auto [mb, ec] = future->get();
-    if (ec) {
+    Expected<MemoryBuffer *> mb = future->get();
+    if (!mb) {
+      consumeError(mb.takeError());
       // Retry reading pathStr directly before consulting findFileIfNew: if the
       // file already existed when findFileIfNew/findLibIfNew ran prior to
       // enqueuePath, its UniqueID is already in visitedFiles, so findFileIfNew
       // would return std::nullopt and silently drop the input file on error.
-      auto retryMb = MemoryBuffer::getFile(pathStr, /*IsText=*/false,
-                                           /*RequiresNullTerminator=*/false);
-      ec = retryMb.getError();
-      if (!ec) {
-        mb = std::move(*retryMb);
+      mb = MemoryBuffer::readFile(pathStr, /*IsText=*/false,
+                                  /*RequiresNullTerminator=*/false);
+      if (mb) {
         if (ctx.config.prefetchInputs)
-          mb->willNeedIfMmap();
+          (*mb)->willNeedIfMmap();
       } else if (findFile(pathStr) != pathStr) {
         // Retry reading the file (synchronously) now that we may have added
         // winsysroot search paths from SymbolTable::addFile().
@@ -423,27 +416,24 @@ void LinkerDriver::enqueuePath(StringRef path, bool lazy, InputOpt inputOpt) {
         // before something we can find with an architecture, we won't find the
         // winsysroot file.
         if (std::optional<StringRef> retryPath = findFileIfNew(pathStr)) {
-          retryMb = MemoryBuffer::getFile(*retryPath, /*IsText=*/false,
-                                          /*RequiresNullTerminator=*/false);
-          ec = retryMb.getError();
-          if (!ec) {
-            mb = std::move(*retryMb);
-            // Prefetch memory pages in the background as we will need them soon
-            // enough.
-            if (ctx.config.prefetchInputs)
-              mb->willNeedIfMmap();
-          }
+          consumeError(mb.takeError());
+          mb = MemoryBuffer::readFile(*retryPath, /*IsText=*/false,
+                                      /*RequiresNullTerminator=*/false);
+          // Prefetch memory pages in the background as we will need them soon
+          // enough.
+          if (mb && ctx.config.prefetchInputs)
+            (*mb)->willNeedIfMmap();
         } else {
           // We've already handled this file.
+          consumeError(mb.takeError());
           return;
         }
       }
     }
-    if (ec)
-      Err(ctx) << "could not open '" << pathStr << "': " << ec.message();
+    if (!mb)
+      Err(ctx) << "could not open '" << pathStr << "': " << mb.takeError();
     else
-      ctx.driver.addBuffer(std::move(mb), inputOpt == InputOpt::WholeArchive,
-                           lazy);
+      ctx.driver.addBuffer(*mb, inputOpt == InputOpt::WholeArchive, lazy);
   });
 }
 
@@ -516,10 +506,10 @@ void LinkerDriver::enqueueArchiveMember(const Archive::Child &c,
   std::shared_ptr<FileFuture> future =
       createFutureForFile(childName, ctx.config.prefetchInputs);
   enqueueTask([=]() {
-    auto mbOrErr = future->get();
-    if (mbOrErr.second)
-      reportBufferError(errorCodeToError(mbOrErr.second));
-    ctx.driver.addThinArchiveBuffer(takeBuffer(std::move(mbOrErr.first)),
+    Expected<MemoryBuffer *> mbOrErr = future->get();
+    if (!mbOrErr)
+      reportBufferError(mbOrErr.takeError());
+    ctx.driver.addThinArchiveBuffer(takeBuffer(*mbOrErr),
                                     toCOFFString(ctx, sym), false);
   });
 }
@@ -1028,7 +1018,7 @@ void LinkerDriver::createImportLibrary(bool asLib) {
                                 /*MinGW=*/false, nativeExports));
 }
 
-void LinkerDriver::enqueueTask(std::function<void()> task) {
+void LinkerDriver::enqueueTask(unique_function<void()> task) {
   taskQueue.push_back(std::move(task));
 }
 
@@ -1036,7 +1026,7 @@ bool LinkerDriver::run() {
   bool didWork = !taskQueue.empty();
   // A task may enqueue more; move each out before it runs.
   for (size_t i = 0; i != taskQueue.size(); ++i)
-    std::function<void()>(std::move(taskQueue[i]))();
+    unique_function<void()>(std::move(taskQueue[i]))();
   taskQueue.clear();
   return didWork;
 }
@@ -1053,10 +1043,10 @@ void LinkerDriver::parseOrderFile(StringRef path) {
         set.insert(sec->sym->getName());
 
   // Open a file.
-  std::unique_ptr<MemoryBuffer> mb =
-      CHECK(MemoryBuffer::getFile(path, /*IsText=*/false,
-                                  /*RequiresNullTerminator=*/false,
-                                  /*IsVolatile=*/true),
+  MemoryBuffer *mb =
+      CHECK(MemoryBuffer::readFile(path, /*IsText=*/false,
+                                   /*RequiresNullTerminator=*/false,
+                                   /*IsVolatile=*/true),
             "could not open " + path);
 
   // Parse a file. An order file contains one symbol per line.
@@ -1064,24 +1054,23 @@ void LinkerDriver::parseOrderFile(StringRef path) {
   // considered to have the lowest priority 0 and are placed at
   // end of an output section.
   for (StringRef arg : args::getLines(mb->getMemBufferRef())) {
-    std::string s(arg);
-    if (!set.contains(s)) {
+    if (!set.contains(arg)) {
       if (ctx.config.warnMissingOrderSymbol)
         Warn(ctx) << "--symbol-ordering-file: " << arg
-                  << ": missing symbol: " << s << " [LNK4037]";
+                  << ": missing symbol: " << arg << " [LNK4037]";
     } else
-      ctx.config.order[s] = INT_MIN + ctx.config.order.size();
+      ctx.config.order[arg] = INT_MIN + ctx.config.order.size();
   }
 
   // Include in /reproduce: output if applicable.
-  ctx.driver.takeBuffer(std::move(mb));
+  ctx.driver.takeBuffer(mb);
 }
 
 void LinkerDriver::parseCallGraphFile(StringRef path) {
-  std::unique_ptr<MemoryBuffer> mb =
-      CHECK(MemoryBuffer::getFile(path, /*IsText=*/false,
-                                  /*RequiresNullTerminator=*/false,
-                                  /*IsVolatile=*/true),
+  MemoryBuffer *mb =
+      CHECK(MemoryBuffer::readFile(path, /*IsText=*/false,
+                                   /*RequiresNullTerminator=*/false,
+                                   /*IsVolatile=*/true),
             "could not open " + path);
 
   // Build a map from symbol name to section.
@@ -1111,6 +1100,7 @@ void LinkerDriver::parseCallGraphFile(StringRef path) {
 
     if (fields.size() != 3 || !to_integer(fields[2], count)) {
       Err(ctx) << path << ": parse error";
+      delete mb;
       return;
     }
 
@@ -1120,7 +1110,7 @@ void LinkerDriver::parseCallGraphFile(StringRef path) {
   }
 
   // Include in /reproduce: output if applicable.
-  ctx.driver.takeBuffer(std::move(mb));
+  ctx.driver.takeBuffer(mb);
 }
 
 static void readCallGraphsFromObjectFiles(COFFLinkerContext &ctx) {
@@ -1436,7 +1426,7 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
           TarWriter::create(*path, sys::path::stem(*path));
 
       if (errOrWriter) {
-        tar = std::move(*errOrWriter);
+        tar = errOrWriter->release();
       } else {
         Err(ctx) << "--reproduce: failed to open " << *path << ": "
                  << toString(errOrWriter.takeError());
