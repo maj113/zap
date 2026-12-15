@@ -702,6 +702,15 @@ public:
     assert(isArray() && "Invalid accessor");
     return ((const Arr *)(const void *)&Data)->ElemBits;
   }
+  /// Element \p I (below getArraySize()) of an array whose
+  /// getArrayCodeUnits() is not null, made without making the others.
+  APValue getArrayCodeUnitElt(unsigned I) const {
+    const Arr *A = (const Arr *)(const void *)&Data;
+    APSInt Value(A->ElemBits, A->ElemUnsigned);
+    if (I < A->NumElts)
+      Value = getArrayCodeUnit(I);
+    return APValue(std::move(Value));
+  }
   /// Code unit I of an array whose getArrayCodeUnits() is not null.
   uint64_t getArrayCodeUnit(unsigned I) const {
     const Arr *A = (const Arr *)(const void *)&Data;
