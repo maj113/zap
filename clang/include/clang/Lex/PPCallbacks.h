@@ -133,18 +133,6 @@ public:
   /// \param File The actual file that may be included by this inclusion
   /// directive.
   ///
-  /// \param SearchPath Contains the search path which was used to find the file
-  /// in the file system. If the file was found via an absolute include path,
-  /// SearchPath will be empty. For framework includes, the SearchPath and
-  /// RelativePath will be split up. For example, if an include of "Some/Some.h"
-  /// is found via the framework path
-  /// "path/to/Frameworks/Some.framework/Headers/Some.h", SearchPath will be
-  /// "path/to/Frameworks/Some.framework/Headers" and RelativePath will be
-  /// "Some.h".
-  ///
-  /// \param RelativePath The path relative to SearchPath, at which the include
-  /// file was found. This is equal to FileName except for framework includes.
-  ///
   /// \param FileType The characteristic kind, indicates whether a file or
   /// directory holds normal user code, system code, or system code which is
   /// implicitly 'extern "C"' in C++ mode.
@@ -153,7 +141,6 @@ public:
                                   const Token &IncludeTok, StringRef FileName,
                                   bool IsAngled, CharSourceRange FilenameRange,
                                   OptionalFileEntryRef File,
-                                  StringRef SearchPath, StringRef RelativePath,
                                   SrcMgr::CharacteristicKind FileType) {}
 
   /// Callback invoked when the end of the main file is reached.
@@ -326,15 +313,12 @@ public:
   void InclusionDirective(SourceLocation HashLoc, const Token &IncludeTok,
                           StringRef FileName, bool IsAngled,
                           CharSourceRange FilenameRange,
-                          OptionalFileEntryRef File, StringRef SearchPath,
-                          StringRef RelativePath,
+                          OptionalFileEntryRef File,
                           SrcMgr::CharacteristicKind FileType) override {
     First->InclusionDirective(HashLoc, IncludeTok, FileName, IsAngled,
-                              FilenameRange, File, SearchPath, RelativePath,
-                              FileType);
+                              FilenameRange, File, FileType);
     Second->InclusionDirective(HashLoc, IncludeTok, FileName, IsAngled,
-                               FilenameRange, File, SearchPath, RelativePath,
-                               FileType);
+                               FilenameRange, File, FileType);
   }
 
   void EndOfMainFile() override {

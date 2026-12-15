@@ -847,9 +847,8 @@ void Preprocessor::SkipExcludedConditionalBlock(SourceLocation IfTokenLoc,
 OptionalFileEntryRef Preprocessor::LookupFile(
     SourceLocation FilenameLoc, StringRef Filename, bool isAngled,
     ConstSearchDirIterator FromDir, const FileEntry *FromFile,
-    ConstSearchDirIterator *CurDirArg, SmallVectorImpl<char> *SearchPath,
-    SmallVectorImpl<char> *RelativePath, bool *IsFrameworkFound,
-    bool SkipCache, bool OpenFile, bool CacheFailures) {
+    ConstSearchDirIterator *CurDirArg, bool *IsFrameworkFound, bool SkipCache,
+    bool OpenFile, bool CacheFailures) {
   ConstSearchDirIterator CurDirLocal = nullptr;
   ConstSearchDirIterator &CurDir = CurDirArg ? *CurDirArg : CurDirLocal;
 
@@ -905,8 +904,7 @@ OptionalFileEntryRef Preprocessor::LookupFile(
     ConstSearchDirIterator TmpFromDir = nullptr;
     while (OptionalFileEntryRef FE = HeaderInfo.LookupFile(
                Filename, FilenameLoc, isAngled, TmpFromDir, &TmpCurDir,
-               Includers, SearchPath, RelativePath,
-               /*IsFrameworkFound=*/nullptr, SkipCache)) {
+               Includers, /*IsFrameworkFound=*/nullptr, SkipCache)) {
       // Keep looking as if this file did a #include_next.
       TmpFromDir = TmpCurDir;
       ++TmpFromDir;
@@ -921,8 +919,8 @@ OptionalFileEntryRef Preprocessor::LookupFile(
 
   // Do a standard file entry lookup.
   OptionalFileEntryRef FE = HeaderInfo.LookupFile(
-      Filename, FilenameLoc, isAngled, FromDir, &CurDir, Includers, SearchPath,
-      RelativePath, IsFrameworkFound, SkipCache, OpenFile, CacheFailures);
+      Filename, FilenameLoc, isAngled, FromDir, &CurDir, Includers,
+      IsFrameworkFound, SkipCache, OpenFile, CacheFailures);
   if (FE)
     return FE;
 
@@ -932,20 +930,18 @@ OptionalFileEntryRef Preprocessor::LookupFile(
   // headers on the #include stack and pass them to HeaderInfo.
   if (IsFileLexer()) {
     if ((CurFileEnt = CurPPLexer->getFileEntry())) {
-      if (OptionalFileEntryRef FE = HeaderInfo.LookupSubframeworkHeader(
-              Filename, *CurFileEnt, SearchPath, RelativePath)) {
+      if (OptionalFileEntryRef FE =
+              HeaderInfo.LookupSubframeworkHeader(Filename, *CurFileEnt))
         return FE;
-      }
     }
   }
 
   for (IncludeStackInfo &ISEntry : llvm::reverse(IncludeMacroStack)) {
     if (IsFileLexer(ISEntry)) {
       if ((CurFileEnt = ISEntry.ThePPLexer->getFileEntry())) {
-        if (OptionalFileEntryRef FE = HeaderInfo.LookupSubframeworkHeader(
-                Filename, *CurFileEnt, SearchPath, RelativePath)) {
+        if (OptionalFileEntryRef FE =
+                HeaderInfo.LookupSubframeworkHeader(Filename, *CurFileEnt))
           return FE;
-        }
       }
     }
   }
@@ -1750,12 +1746,10 @@ OptionalFileEntryRef Preprocessor::LookupHeaderIncludeOrImport(
     SourceLocation FilenameLoc, CharSourceRange FilenameRange,
     const Token &FilenameTok, bool &IsFrameworkFound,
     ConstSearchDirIterator LookupFrom, const FileEntry *LookupFromFile,
-    StringRef &LookupFilename, SmallVectorImpl<char> &RelativePath,
-    SmallVectorImpl<char> &SearchPath, bool isAngled) {
-  OptionalFileEntryRef File = LookupFile(
-      FilenameLoc, LookupFilename, isAngled, LookupFrom, LookupFromFile, CurDir,
-      Callbacks ? &SearchPath : nullptr, Callbacks ? &RelativePath : nullptr,
-      &IsFrameworkFound);
+    StringRef &LookupFilename, bool isAngled) {
+  OptionalFileEntryRef File =
+      LookupFile(FilenameLoc, LookupFilename, isAngled, LookupFrom,
+                 LookupFromFile, CurDir, &IsFrameworkFound);
   if (File)
     return File;
 
@@ -1766,10 +1760,9 @@ OptionalFileEntryRef Preprocessor::LookupHeaderIncludeOrImport(
   // brackets, we can attempt a lookup as though it were a quoted path to
   // provide the user with a possible fixit.
   if (isAngled) {
-    OptionalFileEntryRef File = LookupFile(
-        FilenameLoc, LookupFilename, false, LookupFrom, LookupFromFile, CurDir,
-        Callbacks ? &SearchPath : nullptr, Callbacks ? &RelativePath : nullptr,
-        /*IsFrameworkFound=*/nullptr);
+    OptionalFileEntryRef File =
+        LookupFile(FilenameLoc, LookupFilename, false, LookupFrom,
+                   LookupFromFile, CurDir, /*IsFrameworkFound=*/nullptr);
     if (File) {
       Diag(FilenameTok, diag::err_pp_file_not_found_angled_include_not_fatal)
           << Filename << 0
@@ -1795,10 +1788,9 @@ OptionalFileEntryRef Preprocessor::LookupHeaderIncludeOrImport(
     StringRef TypoCorrectionName = CorrectTypoFilename(Filename);
     StringRef TypoCorrectionLookupName = CorrectTypoFilename(LookupFilename);
 
-    OptionalFileEntryRef File = LookupFile(
-        FilenameLoc, TypoCorrectionLookupName, isAngled, LookupFrom,
-        LookupFromFile, CurDir, Callbacks ? &SearchPath : nullptr,
-        Callbacks ? &RelativePath : nullptr, /*IsFrameworkFound=*/nullptr);
+    OptionalFileEntryRef File =
+        LookupFile(FilenameLoc, TypoCorrectionLookupName, isAngled, LookupFrom,
+                   LookupFromFile, CurDir, /*IsFrameworkFound=*/nullptr);
     if (File) {
       auto Hint =
           isAngled ? FixItHint::CreateReplacement(
@@ -1899,8 +1891,6 @@ bool Preprocessor::HandleHeaderIncludeOrImport(
   // Search include directories.
   bool IsFrameworkFound = false;
   ConstSearchDirIterator CurDir = nullptr;
-  SmallString<1024> SearchPath;
-  SmallString<1024> RelativePath;
   SourceLocation FilenameLoc = FilenameTok.getLocation();
   StringRef LookupFilename = Filename;
 
@@ -1917,8 +1907,7 @@ bool Preprocessor::HandleHeaderIncludeOrImport(
 
   OptionalFileEntryRef File = LookupHeaderIncludeOrImport(
       &CurDir, Filename, FilenameLoc, FilenameRange, FilenameTok,
-      IsFrameworkFound, LookupFrom, LookupFromFile,
-      LookupFilename, RelativePath, SearchPath, isAngled);
+      IsFrameworkFound, LookupFrom, LookupFromFile, LookupFilename, isAngled);
 
   // Should we enter the source file? Set to Skip if the source file is known
   // to have no effect, e.g. if it's got an include guard that is already
@@ -1955,9 +1944,8 @@ bool Preprocessor::HandleHeaderIncludeOrImport(
   if (Callbacks) {
     // Notify the callback object that we've seen an inclusion directive.
     // FIXME: Use a different callback for a pp-import?
-    Callbacks->InclusionDirective(
-        HashLoc, IncludeTok, LookupFilename, isAngled, FilenameRange, File,
-        SearchPath, RelativePath, FileCharacter);
+    Callbacks->InclusionDirective(HashLoc, IncludeTok, LookupFilename, isAngled,
+                                  FilenameRange, File, FileCharacter);
     if (Action == Skip && File)
       Callbacks->FileSkipped(*File, FilenameTok, FileCharacter);
   }

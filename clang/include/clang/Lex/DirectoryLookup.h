@@ -106,13 +106,6 @@ public:
   /// \param IncludeLoc the source location of the #include or #import
   /// directive.
   ///
-  /// \param SearchPath If not NULL, will be set to the search path relative
-  /// to which the file was found.
-  ///
-  /// \param RelativePath If not NULL, will be set to the path relative to
-  /// SearchPath at which the file was found. This only differs from the
-  /// Filename for framework includes.
-  ///
   /// \param [out] InUserSpecifiedSystemFramework If the file is found,
   /// set to true if the file is located in a framework that has been
   /// user-specified to be treated as a system framework.
@@ -121,16 +114,13 @@ public:
   /// specified '.framework' directory is found.
   OptionalFileEntryRef
   LookupFile(StringRef &Filename, HeaderSearch &HS, SourceLocation IncludeLoc,
-             SmallVectorImpl<char> *SearchPath,
-             SmallVectorImpl<char> *RelativePath,
              bool &InUserSpecifiedSystemFramework, bool &IsFrameworkFound,
              bool OpenFile = true) const;
 
 private:
-  OptionalFileEntryRef DoFrameworkLookup(
-      StringRef Filename, HeaderSearch &HS, SmallVectorImpl<char> *SearchPath,
-      SmallVectorImpl<char> *RelativePath, bool &InUserSpecifiedSystemFramework,
-      bool &IsFrameworkFound) const;
+  OptionalFileEntryRef DoFrameworkLookup(StringRef Filename, HeaderSearch &HS,
+                                         bool &InUserSpecifiedSystemFramework,
+                                         bool &IsFrameworkFound) const;
 };
 
 }  // end namespace clang
