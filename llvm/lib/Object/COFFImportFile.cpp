@@ -753,7 +753,9 @@ Error writeImportLibrary(StringRef ImportName, StringRef Path,
   return writeArchive(Path, Members, SymtabWritingMode::NormalSymtab,
                       object::Archive::K_COFF,
                       /*Deterministic*/ true, /*Thin*/ false,
-                      /*OldArchiveBuf*/ nullptr, isArm64EC(Machine));
+                      /*OldArchiveBuf*/ nullptr,
+                      isArm64EC(Machine) ? BoolOrDefault::True
+                                         : BoolOrDefault::False);
 }
 
 } // namespace object

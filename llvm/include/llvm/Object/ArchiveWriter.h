@@ -13,22 +13,38 @@
 #ifndef LLVM_OBJECT_ARCHIVEWRITER_H
 #define LLVM_OBJECT_ARCHIVEWRITER_H
 
+#include "llvm/ADT/BoolOrDefault.h"
+#include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/Object/Archive.h"
-#include "llvm/Support/Chrono.h"
 #include "llvm/Support/Compiler.h"
-#include <memory>
-#include <optional>
 
 namespace llvm {
 
 struct NewArchiveMember {
-  std::unique_ptr<MemoryBuffer> Buf;
+  /// The member's contents, owned by the member.
+  MemoryBuffer *Buf = nullptr;
   StringRef MemberName;
-  sys::TimePoint<std::chrono::seconds> ModTime;
+  /// The modification time in seconds since 1970.
+  int64_t ModTime = 0;
   unsigned UID = 0, GID = 0, Perms = 0644;
 
   NewArchiveMember() = default;
   LLVM_ABI NewArchiveMember(MemoryBufferRef BufRef);
+  NewArchiveMember(NewArchiveMember &&Other) { *this = std::move(Other); }
+  NewArchiveMember &operator=(NewArchiveMember &&Other) {
+    if (this != &Other) {
+      delete Buf;
+      Buf = Other.Buf;
+      Other.Buf = nullptr;
+      MemberName = Other.MemberName;
+      ModTime = Other.ModTime;
+      UID = Other.UID;
+      GID = Other.GID;
+      Perms = Other.Perms;
+    }
+    return *this;
+  }
+  ~NewArchiveMember() { delete Buf; }
 
   // Detect the archive format from the object or bitcode file. This helps
   // assume the archive format when creating or editing archives in the case
@@ -49,19 +65,23 @@ enum class SymtabWritingMode {
 
 LLVM_ABI void warnToStderr(Error Err);
 
-// Write an archive directly to an output stream.
+// Write an archive directly to an output stream. IsEC: whether a COFF archive
+// has the ARM64EC symbol map (by default when it holds both ARM64EC and native
+// ARM64 objects).
 LLVM_ABI Error writeArchiveToStream(
     raw_ostream &Out, ArrayRef<NewArchiveMember> NewMembers,
     SymtabWritingMode WriteSymtab, object::Archive::Kind Kind,
-    bool Deterministic, bool Thin, std::optional<bool> IsEC = std::nullopt,
+    bool Deterministic, bool Thin, BoolOrDefault IsEC = BoolOrDefault::Default,
     function_ref<void(Error)> Warn = warnToStderr);
 
+// Write an archive file. OldArchiveBuf, the buffer of the archive the new one
+// replaces, is owned by the call: it is released before the file is replaced.
 LLVM_ABI Error
 writeArchive(StringRef ArcName, ArrayRef<NewArchiveMember> NewMembers,
              SymtabWritingMode WriteSymtab, object::Archive::Kind Kind,
              bool Deterministic, bool Thin,
-             std::unique_ptr<MemoryBuffer> OldArchiveBuf = nullptr,
-             std::optional<bool> IsEC = std::nullopt,
+             MemoryBuffer *OldArchiveBuf = nullptr,
+             BoolOrDefault IsEC = BoolOrDefault::Default,
              function_ref<void(Error)> Warn = warnToStderr);
 
 }

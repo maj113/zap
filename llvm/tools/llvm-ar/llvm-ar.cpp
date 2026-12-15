@@ -315,7 +315,7 @@ static void performWriteOperation(ArchiveOperation Operation,
   failIfError(writeArchive(ArchiveName, NewMembers,
                            SymtabWritingMode::NormalSymtab, Kind,
                            /*Deterministic=*/true, /*Thin=*/false,
-                           std::move(OldArchiveBuf)),
+                           OldArchiveBuf.release()),
               ArchiveName);
 }
 
