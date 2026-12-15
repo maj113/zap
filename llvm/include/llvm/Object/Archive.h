@@ -13,22 +13,19 @@
 #ifndef LLVM_OBJECT_ARCHIVE_H
 #define LLVM_OBJECT_ARCHIVE_H
 
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/fallible_iterator.h"
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/Object/Binary.h"
-#include "llvm/Support/Chrono.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Error.h"
-#include "llvm/Support/FileSystem.h"
 #include "llvm/Support/MemoryBuffer.h"
-#include <cassert>
-#include <cstdint>
-#include <memory>
-#include <string>
-#include <vector>
 
 namespace llvm {
+
+class Triple;
+
 namespace object {
 
 const char ArchiveMagic[] = "!<arch>\n";
@@ -69,8 +66,10 @@ public:
   Expected<const char *> getNextChildLoc() const;
   Expected<bool> isThin() const;
 
-  Expected<sys::fs::perms> getAccessMode() const;
-  Expected<sys::TimePoint<std::chrono::seconds>> getLastModified() const;
+  /// The permission bits (a sys::fs::perms).
+  Expected<unsigned> getAccessMode() const;
+  /// The modification time in seconds since 1970.
+  Expected<uint64_t> getLastModified() const;
   Expected<unsigned> getUID() const;
   Expected<unsigned> getGID() const;
 
@@ -113,7 +112,7 @@ public:
     LLVM_ABI Expected<std::string> getFullName() const;
     Expected<StringRef> getRawName() const { return Header.getRawName(); }
 
-    Expected<sys::TimePoint<std::chrono::seconds>> getLastModified() const {
+    Expected<uint64_t> getLastModified() const {
       return Header.getLastModified();
     }
 
@@ -122,9 +121,7 @@ public:
     Expected<unsigned> getUID() const { return Header.getUID(); }
     Expected<unsigned> getGID() const { return Header.getGID(); }
 
-    Expected<sys::fs::perms> getAccessMode() const {
-      return Header.getAccessMode();
-    }
+    Expected<unsigned> getAccessMode() const { return Header.getAccessMode(); }
 
     /// \return the size of the archive member without the header or padding.
     LLVM_ABI Expected<uint64_t> getSize() const;
@@ -213,7 +210,9 @@ public:
   };
 
   Archive(MemoryBufferRef Source, Error &Err);
-  static Expected<std::unique_ptr<Archive>> create(MemoryBufferRef Source);
+  ~Archive() override;
+  static Expected<std::unique_ptr<Archive, std::default_delete<Archive>>>
+  create(MemoryBufferRef Source);
 
   // Explicitly non-copyable.
   Archive(Archive const &) = delete;
@@ -261,7 +260,8 @@ public:
   uint32_t getNumberOfECSymbols() const;
   uint64_t getFirstChildOffset() const { return getArchiveMagicLen(); }
 
-  std::vector<std::unique_ptr<MemoryBuffer>> takeThinBuffers() {
+  /// The buffers of the thin members read so far; the caller owns them.
+  SmallVector<MemoryBuffer *, 0> takeThinBuffers() {
     return std::move(ThinBuffers);
   }
 
@@ -279,7 +279,8 @@ private:
 
   unsigned Format : 3;
   unsigned IsThin : 1;
-  mutable std::vector<std::unique_ptr<MemoryBuffer>> ThinBuffers;
+  /// The buffers of the thin members read so far, owned.
+  mutable SmallVector<MemoryBuffer *, 0> ThinBuffers;
 };
 
 } // end namespace object

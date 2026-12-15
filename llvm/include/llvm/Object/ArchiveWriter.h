@@ -14,7 +14,10 @@
 #define LLVM_OBJECT_ARCHIVEWRITER_H
 
 #include "llvm/Object/Archive.h"
+#include "llvm/Support/Chrono.h"
 #include "llvm/Support/Compiler.h"
+#include <memory>
+#include <optional>
 
 namespace llvm {
 

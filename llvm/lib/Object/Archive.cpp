@@ -27,6 +27,7 @@
 #include "llvm/Support/Path.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Host.h"
+#include "llvm/TargetParser/Triple.h"
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -293,7 +294,7 @@ Expected<uint64_t> ArchiveMemberHeader::getSize() const {
                                   Parent, this);
 }
 
-Expected<sys::fs::perms> ArchiveMemberHeader::getAccessMode() const {
+Expected<unsigned> ArchiveMemberHeader::getAccessMode() const {
   Expected<uint64_t> AccessModeOrErr =
       getArchiveMemberOctField("AccessMode", getRawAccessMode(), Parent, this);
   if (!AccessModeOrErr)
@@ -301,15 +302,9 @@ Expected<sys::fs::perms> ArchiveMemberHeader::getAccessMode() const {
   return static_cast<sys::fs::perms>(*AccessModeOrErr);
 }
 
-Expected<sys::TimePoint<std::chrono::seconds>>
-ArchiveMemberHeader::getLastModified() const {
-  Expected<uint64_t> SecondsOrErr = getArchiveMemberDecField(
-      "LastModified", getRawLastModified(), Parent, this);
-
-  if (!SecondsOrErr)
-    return SecondsOrErr.takeError();
-
-  return sys::toTimePoint(*SecondsOrErr);
+Expected<uint64_t> ArchiveMemberHeader::getLastModified() const {
+  return getArchiveMemberDecField("LastModified", getRawLastModified(), Parent,
+                                  this);
 }
 
 Expected<unsigned> ArchiveMemberHeader::getUID() const {
@@ -502,7 +497,7 @@ Expected<StringRef> Archive::Child::getBuffer() const {
       MemoryBuffer::getFile(FullName, false, /*RequiresNullTerminator=*/false);
   if (std::error_code EC = Buf.getError())
     return errorCodeToError(EC);
-  Parent->ThinBuffers.push_back(std::move(*Buf));
+  Parent->ThinBuffers.push_back(Buf->release());
   return Parent->ThinBuffers.back()->getBuffer();
 }
 
@@ -581,6 +576,11 @@ uint64_t Archive::getArchiveMagicLen() const {
 void Archive::setFirstRegular(const Child &C) {
   FirstRegularData = C.Data;
   FirstRegularStartOfFile = C.StartOfFile;
+}
+
+Archive::~Archive() {
+  for (MemoryBuffer *Buf : ThinBuffers)
+    delete Buf;
 }
 
 Archive::Archive(MemoryBufferRef Source, Error &Err)

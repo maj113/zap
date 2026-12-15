@@ -13,7 +13,8 @@
 #include "llvm/Object/Error.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/Support/ErrorHandling.h"
-#include <memory>
+#include <string>
+#include <system_error>
 
 using namespace llvm;
 using namespace object;
@@ -59,16 +60,30 @@ std::string _object_error_category::message(int EV) const {
                    "defined.");
 }
 
+std::error_code object::make_error_code(object_error e) {
+  return std::error_code(static_cast<int>(e), object_category());
+}
+
 void BinaryError::anchor() {}
 char BinaryError::ID = 0;
 char GenericBinaryError::ID = 0;
 
-GenericBinaryError::GenericBinaryError(const Twine &Msg) : Msg(Msg.str()) {}
+BinaryError::BinaryError() {
+  setErrorCode(make_error_code(object_error::parse_failed));
+}
+
+GenericBinaryError::GenericBinaryError(const Twine &Msg) {
+  Msg.toVector(this->Msg);
+}
 
 GenericBinaryError::GenericBinaryError(const Twine &Msg,
-                                       object_error ECOverride)
-    : Msg(Msg.str()) {
+                                       object_error ECOverride) {
+  Msg.toVector(this->Msg);
   setErrorCode(make_error_code(ECOverride));
+}
+
+Error object::createError(const Twine &Err) {
+  return make_error<StringError>(Err, object_error::parse_failed);
 }
 
 void GenericBinaryError::log(raw_ostream &OS) const {
