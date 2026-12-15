@@ -1838,8 +1838,12 @@ _rpmalloc_heap_extract_new_span(heap_t *heap,
   return span;
 }
 
-static void _rpmalloc_heap_initialize(heap_t *heap) {
-  _rpmalloc_memset_const(heap, 0, sizeof(heap_t));
+//! Initialize a heap; memory fresh from the OS (zeroed) is not cleared again:
+//! a heap is 56 KiB, mostly span caches, and clearing 16 of them would touch
+//! every page of the mapping.
+static void _rpmalloc_heap_initialize(heap_t *heap, int zeroed) {
+  if (!zeroed)
+    _rpmalloc_memset_const(heap, 0, sizeof(heap_t));
   // Get a new heap ID
   heap->id = 1 + atomic_incr32(&_memory_heap_id);
 
@@ -1877,6 +1881,7 @@ static heap_t *_rpmalloc_heap_allocate_new(void) {
   size_t block_size = _memory_span_size * heap_span_count;
   size_t span_count = heap_span_count;
   span_t *span = 0;
+  int zeroed = 0;
   // If there are global reserved spans, use these first
   if (_memory_global_reserve_count >= heap_span_count) {
     span = _rpmalloc_global_get_reserved_spans(heap_span_count);
@@ -1902,6 +1907,7 @@ static heap_t *_rpmalloc_heap_allocate_new(void) {
     span = (span_t *)_rpmalloc_mmap(block_size, &align_offset);
     if (!span)
       return 0;
+    zeroed = 1;
 
     // Master span will contain the heaps
     _rpmalloc_stat_inc(&_master_spans);
@@ -1910,7 +1916,7 @@ static heap_t *_rpmalloc_heap_allocate_new(void) {
 
   size_t remain_size = _memory_span_size - sizeof(span_t);
   heap_t *heap = (heap_t *)pointer_offset(span, sizeof(span_t));
-  _rpmalloc_heap_initialize(heap);
+  _rpmalloc_heap_initialize(heap, zeroed);
 
   // Put extra heaps as orphans
   size_t num_heaps = remain_size / aligned_heap_size;
@@ -1919,7 +1925,7 @@ static heap_t *_rpmalloc_heap_allocate_new(void) {
   atomic_store32(&heap->child_count, (int32_t)num_heaps - 1);
   heap_t *extra_heap = (heap_t *)pointer_offset(heap, aligned_heap_size);
   while (num_heaps > 1) {
-    _rpmalloc_heap_initialize(extra_heap);
+    _rpmalloc_heap_initialize(extra_heap, zeroed);
     extra_heap->master_heap = heap;
     _rpmalloc_heap_orphan(extra_heap, 1);
     extra_heap = (heap_t *)pointer_offset(extra_heap, aligned_heap_size);
