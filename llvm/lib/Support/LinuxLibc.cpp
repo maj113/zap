@@ -25,6 +25,7 @@
 
 #include "LinuxSyscalls.h"
 #include <cerrno>
+#include <climits>
 #include <csignal>
 #include <cstdarg>
 #include <cstddef>
@@ -32,6 +33,7 @@
 #include <cstring>
 #include <ctime>
 #include <dirent.h>
+#include <elf.h>
 #include <fcntl.h>
 #include <sched.h>
 #include <setjmp.h>
@@ -42,6 +44,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/sysinfo.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -239,6 +242,133 @@ char *getcwd(char *Buffer, size_t Size) noexcept {
   return static_cast<char *>(memcpy(Copy, Path, size_t(Result)));
 }
 
+namespace {
+/// Whether the rest of a path after a component that is not a symbolic link
+/// needs that component to be a directory: a trailing slash, "/." or "/..".
+bool suffixNeedsDirectory(const char *End) {
+  while (*End == '/') {
+    do
+      ++End;
+    while (*End == '/');
+    switch (*End++) {
+    default:
+      return false;
+    case '\0':
+      return true;
+    case '.':
+      break;
+    }
+    if (!*End || (*End == '.' && (!End[1] || End[1] == '/')))
+      return true;
+  }
+  return false;
+}
+} // namespace
+
+/// The canonical absolute path, as glibc's realpath resolves it: component
+/// by component, each symbolic link replaced by its target (at most 40),
+/// "." and ".." removed. A null Resolved asks for the result on the heap.
+char *realpath(const char *Path, char *Resolved) noexcept {
+  if (!Path) {
+    errno = EINVAL;
+    return nullptr;
+  }
+  if (!*Path) {
+    errno = ENOENT;
+    return nullptr;
+  }
+  constexpr size_t Capacity = 2 * PATH_MAX;
+  char Result[Capacity];
+  char Rest[Capacity];
+  char Link[PATH_MAX];
+  char *Dest;
+  if (*Path != '/') {
+    if (!getcwd(Result, PATH_MAX))
+      return nullptr;
+    Dest = Result + strlen(Result);
+  } else {
+    Result[0] = '/';
+    Dest = Result + 1;
+  }
+  int Links = 0;
+  bool Failed = true;
+  for (const char *Start = Path, *End; *Start; Start = End) {
+    while (*Start == '/')
+      ++Start;
+    for (End = Start; *End && *End != '/'; ++End)
+      ;
+    size_t Length = size_t(End - Start);
+    if (Length == 0)
+      break;
+    if (Length == 1 && Start[0] == '.')
+      continue;
+    if (Length == 2 && Start[0] == '.' && Start[1] == '.') {
+      if (Dest > Result + 1)
+        for (--Dest; Dest > Result && Dest[-1] != '/'; --Dest)
+          ;
+      continue;
+    }
+    if (Dest[-1] != '/')
+      *Dest++ = '/';
+    if (size_t(Dest - Result) + Length >= Capacity) {
+      errno = ENAMETOOLONG;
+      goto Done;
+    }
+    memcpy(Dest, Start, Length);
+    Dest += Length;
+    *Dest = '\0';
+    long Count = sys(SYS_readlink, arg(Result), arg(Link), sizeof Link - 1);
+    if (Count >= 0) {
+      if (++Links > 40) {
+        errno = ELOOP;
+        goto Done;
+      }
+      size_t RestLength = strlen(End);
+      if (size_t(Count) + RestLength >= Capacity) {
+        errno = ENAMETOOLONG;
+        goto Done;
+      }
+      // The target, then what followed the link (End may point into Rest).
+      memmove(Rest + Count, End, RestLength + 1);
+      memcpy(Rest, Link, size_t(Count));
+      End = Rest;
+      if (Link[0] == '/')
+        Dest = Result + 1;
+      else if (Dest > Result + 1)
+        for (--Dest; Dest > Result && Dest[-1] != '/'; --Dest)
+          ;
+    } else if (suffixNeedsDirectory(End)) {
+      Dest[0] = '/';
+      Dest[1] = '\0';
+      long Access = sys(SYS_access, arg(Result), F_OK);
+      Dest[0] = '\0';
+      if (result(Access) != 0)
+        goto Done;
+    } else if (Count != -EINVAL) {
+      errno = int(-Count);
+      goto Done;
+    }
+  }
+  if (Dest > Result + 1 && Dest[-1] == '/')
+    --Dest;
+  Failed = false;
+Done:
+  *Dest++ = '\0';
+  size_t Size = size_t(Dest - Result);
+  if (Resolved && Size <= PATH_MAX) {
+    memcpy(Resolved, Result, Size);
+    return Failed ? nullptr : Resolved;
+  }
+  if (Failed)
+    return nullptr;
+  auto *Copy = static_cast<char *>(malloc(Size));
+  if (!Copy) {
+    errno = ENOMEM;
+    return nullptr;
+  }
+  return static_cast<char *>(memcpy(Copy, Result, Size));
+}
+
 DIR *opendir(const char *Path) {
   long Fd = sys(SYS_openat, AT_FDCWD, arg(Path),
                 O_RDONLY | O_NONBLOCK | O_DIRECTORY | O_CLOEXEC);
@@ -390,6 +520,16 @@ pid_t wait4(pid_t Process, int *Status, int Options,
 
 pid_t wait(int *Status) { return wait4(-1, Status, 0, nullptr); }
 
+int execve(const char *Path, char *const Arguments[],
+           char *const Environment[]) noexcept {
+  return int(
+      result(sys(SYS_execve, arg(Path), arg(Arguments), arg(Environment))));
+}
+
+int execv(const char *Path, char *const Arguments[]) noexcept {
+  return execve(Path, Arguments, environ);
+}
+
 unsigned alarm(unsigned Seconds) noexcept {
   return unsigned(sys(SYS_alarm, Seconds));
 }
@@ -402,6 +542,143 @@ void _exit(int Status) {
 }
 
 void _Exit(int Status) noexcept { _exit(Status); }
+
+} // extern "C"
+
+namespace {
+using ClockFunction = int (*)(clockid_t, timespec *);
+
+/// The kernel's clock_gettime in the vDSO (the image the auxiliary vector's
+/// AT_SYSINFO_EHDR points to, which needs no system call for most clocks),
+/// found by name in its dynamic symbol table; null without one.
+ClockFunction findVdsoClock() {
+  auto Base = getauxval(AT_SYSINFO_EHDR);
+  if (!Base)
+    return nullptr;
+  const auto *Header = reinterpret_cast<const Elf64_Ehdr *>(Base);
+  const auto *Segments =
+      reinterpret_cast<const Elf64_Phdr *>(Base + Header->e_phoff);
+  long Bias = 0;
+  bool HaveBias = false;
+  const Elf64_Dyn *Dynamic = nullptr;
+  for (unsigned I = 0; I < Header->e_phnum; ++I) {
+    if (Segments[I].p_type == PT_LOAD && !HaveBias) {
+      Bias = long(Base + Segments[I].p_offset - Segments[I].p_vaddr);
+      HaveBias = true;
+    } else if (Segments[I].p_type == PT_DYNAMIC) {
+      Dynamic = reinterpret_cast<const Elf64_Dyn *>(Base +
+                                                    Segments[I].p_offset);
+    }
+  }
+  if (!HaveBias || !Dynamic)
+    return nullptr;
+  const Elf64_Sym *Symbols = nullptr;
+  const char *Strings = nullptr;
+  const Elf32_Word *Hash = nullptr;
+  for (const Elf64_Dyn *Entry = Dynamic; Entry->d_tag != DT_NULL; ++Entry) {
+    auto Address = Entry->d_un.d_ptr + Bias;
+    if (Entry->d_tag == DT_SYMTAB)
+      Symbols = reinterpret_cast<const Elf64_Sym *>(Address);
+    else if (Entry->d_tag == DT_STRTAB)
+      Strings = reinterpret_cast<const char *>(Address);
+    else if (Entry->d_tag == DT_HASH)
+      Hash = reinterpret_cast<const Elf32_Word *>(Address);
+  }
+  if (!Symbols || !Strings || !Hash)
+    return nullptr;
+  for (Elf32_Word I = 0; I < Hash[1]; ++I) // Hash[1]: the symbol count
+    if (Symbols[I].st_shndx != SHN_UNDEF &&
+        ELF64_ST_TYPE(Symbols[I].st_info) == STT_FUNC &&
+        !strcmp(Strings + Symbols[I].st_name, "__vdso_clock_gettime"))
+      return reinterpret_cast<ClockFunction>(Symbols[I].st_value + Bias);
+  return nullptr;
+}
+
+/// The vDSO's clock_gettime, else the system call; found at the first use.
+int clockCall(clockid_t Clock, timespec *Time) {
+  static ClockFunction Function = findVdsoClock();
+  if (Function)
+    return Function(Clock, Time);
+  return int(sys(SYS_clock_gettime, Clock, arg(Time)));
+}
+
+/// The CPUs a list such as "0-3,8,10-11\n" names; 0 when it names none.
+int countCpuList(const char *List) {
+  int Count = 0;
+  while (*List >= '0' && *List <= '9') {
+    long First = 0, Last;
+    while (*List >= '0' && *List <= '9')
+      First = First * 10 + (*List++ - '0');
+    Last = First;
+    if (*List == '-') {
+      ++List;
+      Last = 0;
+      while (*List >= '0' && *List <= '9')
+        Last = Last * 10 + (*List++ - '0');
+    }
+    if (Last >= First)
+      Count += int(Last - First + 1);
+    if (*List != ',')
+      break;
+    ++List;
+  }
+  return Count;
+}
+
+/// Up to Size - 1 bytes of a file, null-terminated; false if it cannot be
+/// read.
+bool readSmallFile(const char *Path, char *Buffer, size_t Size) {
+  long Fd = sys(SYS_openat, AT_FDCWD, arg(Path), O_RDONLY | O_CLOEXEC);
+  if (syscallFailed(Fd))
+    return false;
+  size_t Total = 0;
+  for (long Got; Total + 1 < Size &&
+                 (Got = sys(SYS_read, Fd, arg(Buffer + Total),
+                            long(Size - 1 - Total))) > 0;)
+    Total += size_t(Got);
+  sys(SYS_close, Fd);
+  Buffer[Total] = '\0';
+  return true;
+}
+} // namespace
+
+extern "C" {
+
+int clock_gettime(clockid_t Clock, timespec *Time) noexcept {
+  return int(result(clockCall(Clock, Time)));
+}
+
+/// The CPUs online, as glibc 2.35 and later count them: the kernel's list
+/// in /sys, else the cpuN lines of /proc/stat, else the CPUs the process
+/// may run on, else 2.
+int get_nprocs() noexcept {
+  char Text[8192];
+  if (readSmallFile("/sys/devices/system/cpu/online", Text, sizeof Text))
+    if (int Count = countCpuList(Text))
+      return Count;
+  if (readSmallFile("/proc/stat", Text, sizeof Text)) {
+    int Count = 0;
+    for (const char *Line = Text; *Line;) {
+      if (!strncmp(Line, "cpu", 3) && Line[3] >= '0' && Line[3] <= '9')
+        ++Count;
+      const char *Next = strchr(Line, '\n');
+      if (!Next)
+        break;
+      Line = Next + 1;
+    }
+    if (Count)
+      return Count;
+  }
+  unsigned long Set[16] = {};
+  long Bytes = sys(SYS_sched_getaffinity, 0, sizeof Set, arg(Set));
+  if (Bytes > 0) {
+    int Count = 0;
+    for (long I = 0; I < Bytes / long(sizeof(unsigned long)); ++I)
+      Count += __builtin_popcountl(Set[I]);
+    return Count;
+  }
+  return 2;
+}
 
 time_t time(time_t *Time) noexcept {
   time_t Now = sys(SYS_time, 0);
