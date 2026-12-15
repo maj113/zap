@@ -32,7 +32,7 @@ PassRegistry *PassRegistry::getPassRegistry() {
 PassRegistry::~PassRegistry() = default;
 
 const PassInfo *PassRegistry::getPassInfo(const void *TI) const {
-  sys::SmartScopedReader<true> Guard(Lock);
+  sys::ScopedReader Guard(Lock);
   return PassInfoMap.lookup(TI);
 }
 
@@ -41,7 +41,7 @@ const PassInfo *PassRegistry::getPassInfo(const void *TI) const {
 //
 
 void PassRegistry::registerPass(const PassInfo &PI, bool ShouldFree) {
-  sys::SmartScopedWriter<true> Guard(Lock);
+  sys::ScopedWriter Guard(Lock);
   bool Inserted =
       PassInfoMap.insert(std::make_pair(PI.getTypeInfo(), &PI)).second;
   assert(Inserted && "Pass registered multiple times!");
@@ -52,7 +52,7 @@ void PassRegistry::registerPass(const PassInfo &PI, bool ShouldFree) {
 }
 
 void PassRegistry::enumerateWith(PassRegistrationListener *L) {
-  sys::SmartScopedReader<true> Guard(Lock);
+  sys::ScopedReader Guard(Lock);
   for (auto PassInfoPair : PassInfoMap)
     L->passEnumerate(PassInfoPair.second);
 }
