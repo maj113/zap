@@ -58,7 +58,6 @@ class DefinedImportData;
 class DefinedImportThunk;
 class DefinedRegular;
 class ImportThunkChunk;
-class ImportThunkChunkARM64EC;
 class SectionChunk;
 class Symbol;
 class SymbolTable;
@@ -235,7 +234,6 @@ private:
   void initializeSymbols();
   void initializeFlags();
   void initializeDependencies();
-  void initializeECThunks();
 
   SectionChunk *
   readSection(uint32_t sectionNumber,
@@ -290,8 +288,6 @@ private:
   llvm::SmallVector<SectionChunk *, 0> guardLJmpChunks;
   llvm::SmallVector<SectionChunk *, 0> guardEHContChunks;
 
-  llvm::SmallVector<SectionChunk *, 0> hybmpChunks;
-
   // This vector contains a list of all symbols defined or referenced by this
   // file. They are indexed such that you can get a Symbol by symbol
   // index. Nonexistent indices (which are occupied by auxiliary
@@ -343,12 +339,9 @@ public:
   MachineTypes getMachineType() const override { return getMachineType(mb); }
   static MachineTypes getMachineType(MemoryBufferRef m);
   bool isSameImport(const ImportFile *other) const;
-  bool isEC() const { return impECSym != nullptr; }
 
   DefinedImportData *impSym = nullptr;
   Defined *thunkSym = nullptr;
-  ImportThunkChunkARM64EC *impchkThunk = nullptr;
-  ImportFile *hybridFile = nullptr;
   StringRef dllName;
 
 private:
@@ -359,13 +352,6 @@ public:
   StringRef externalName;
   const coff_import_header *hdr;
   Chunk *location = nullptr;
-
-  // Auxiliary IAT symbols and chunks on ARM64EC.
-  DefinedImportData *impECSym = nullptr;
-  Chunk *auxLocation = nullptr;
-  Defined *auxThunkSym = nullptr;
-  DefinedImportData *auxImpCopySym = nullptr;
-  Chunk *auxCopyLocation = nullptr;
 
   // We want to eliminate dllimported symbols if no one actually refers to them.
   // These "Live" bits are used to keep track of which import library members

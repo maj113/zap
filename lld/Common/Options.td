@@ -668,9 +668,6 @@ defm aligncomm : CEq<"aligncomm", "Set the alignment of a common symbol">,
 defm alternatename : CEq<"alternatename",
   "Make <from> a weak alias of <to> if <from> stays undefined">,
   MetaVarName<"<from>=<to>">;
-defm arm64xsameaddress : CEq<"arm64x-same-address",
-  "Generate a thunk for the symbol with the same address in both native and "
-  "EC views on ARM64X">;
 defm defaultlib : CEq<"defaultlib", "Add a library after the other inputs">;
 def nodefaultlib_all : CF<"nodefaultlib">,
   HelpText<"Ignore the default libraries named by the inputs">;
@@ -679,9 +676,6 @@ def nodefaultlib : CJ<"nodefaultlib=">,
 defm export : CEq<"export", "Export a symbol">,
   MetaVarName<"<name>[=<internal>][,@<ordinal>[,NONAME]][,DATA][,PRIVATE]">;
 defm deffile : CEq<"def", "Read exports from a module-definition file">;
-defm defarm64native : CEq<"def-arm64-native",
-  "Read the native view's exports of a hybrid image from a module-definition "
-  "file">;
 defm failifmismatch : CEq<"failifmismatch",
   "Report an error if another input sets <key> to a different value">,
   MetaVarName<"<key>=<value>">;

@@ -200,25 +200,18 @@ SmallVector<Chunk *, 0> LinkerDriver::getChunks() const {
   return res;
 }
 
-// lld-link writes x64 and ARM64 (including ARM64EC and ARM64X) images only.
-static bool isSupportedMachine(MachineTypes mt) {
-  return mt == AMD64 || isAnyArm64(mt);
+// lld-link writes x64 and ARM64 images only. An ARM64 image also takes ARM64X
+// inputs.
+static bool isSupportedMachine(COFFLinkerContext &ctx, MachineTypes mt) {
+  return mt == AMD64 || mt == ARM64 ||
+         (mt == ARM64X && ctx.config.machine == ARM64);
 }
 
 static bool compatibleMachineType(COFFLinkerContext &ctx, MachineTypes mt) {
-  if (mt == IMAGE_FILE_MACHINE_UNKNOWN)
-    return true;
-  switch (ctx.config.machine) {
-  case ARM64:
-    return mt == ARM64 || mt == ARM64X;
-  case ARM64EC:
-  case ARM64X:
-    return isAnyArm64(mt) || mt == AMD64;
-  case IMAGE_FILE_MACHINE_UNKNOWN:
-    return true;
-  default:
-    return ctx.config.machine == mt;
-  }
+  return mt == IMAGE_FILE_MACHINE_UNKNOWN ||
+         ctx.config.machine == IMAGE_FILE_MACHINE_UNKNOWN ||
+         ctx.config.machine == mt ||
+         (ctx.config.machine == ARM64 && mt == ARM64X);
 }
 
 void LinkerDriver::addFile(InputFile *file) {
@@ -246,17 +239,7 @@ void LinkerDriver::addFile(InputFile *file) {
   }
 
   MachineTypes mt = file->getMachineType();
-  // The ARM64EC target must be explicitly specified and cannot be inferred.
-  if (mt == ARM64EC &&
-      (ctx.config.machine == IMAGE_FILE_MACHINE_UNKNOWN ||
-       (ctx.config.machineInferred &&
-        (ctx.config.machine == ARM64 || ctx.config.machine == AMD64)))) {
-    Err(ctx) << toString(file)
-             << ": machine type arm64ec is ambiguous and cannot be "
-                "inferred, use -m arm64ecpe or -m arm64xpe";
-    return;
-  }
-  if (mt != IMAGE_FILE_MACHINE_UNKNOWN && !isSupportedMachine(mt)) {
+  if (mt != IMAGE_FILE_MACHINE_UNKNOWN && !isSupportedMachine(ctx, mt)) {
     Err(ctx) << toString(file) << ": unsupported machine type "
              << machineToStr(mt);
     return;
@@ -291,20 +274,6 @@ InputFile *LinkerDriver::addObjectFile(COFFLinkerContext &ctx,
   COFFObjectFile *coffObj = ObjFile::createCOFFObject(ctx, mb);
   InputFile *obj = nullptr;
 
-  // On ARM64EC, check for a hybrid object section and use it for the EC object.
-  if (ctx.symtab.isEC()) {
-    if (std::optional<MemoryBufferRef> hybridSec =
-            coffObj->findHybridObjectSection()) {
-      InputFile *hybridObj =
-          addObjectFile(ctx, *hybridSec, archiveName, offsetInArchive, lazy);
-      // For the ARM64X target, continue processing the native file.
-      if (ctx.config.machine != ARM64X) {
-        delete coffObj;
-        return hybridObj;
-      }
-    }
-  }
-
   if (ctx.config.fatLTOObjects) {
     Expected<MemoryBufferRef> fatLTOData =
         IRObjectFile::findBitcodeInObject(*coffObj);
@@ -338,13 +307,7 @@ void LinkerDriver::addBuffer(MemoryBuffer *mb, bool wholeArchive, bool lazy) {
     std::unique_ptr<Archive> file =
         CHECK(Archive::create(mbref), filename + ": failed to parse archive");
 
-    // On ARM64EC/ARM64X, the archive may contain both, potentially conflicting,
-    // native and EC symbols in the symbol table. Regular archives handle this
-    // using the extended archive format, which stores the EC symbol table in a
-    // separate section, but it is not available for thin archives.
-    // Work around this limitation by lazily parsing all thin archive members
-    // instead of relying on the archive symbol table.
-    if (wholeArchive || (ctx.symtab.isEC() && file->isThin())) {
+    if (wholeArchive) {
       // Kept until the process ends, as the members' buffers point into it.
       Archive *archive = file.release();
 
@@ -557,14 +520,6 @@ void LinkerDriver::parseDirectives(InputFile *file) {
     case DIR_alternatename:
       file->symtab.parseAlternateName(arg->getValue());
       break;
-    case DIR_arm64xsameaddress:
-      if (file->symtab.isEC())
-        parseSameAddress(arg->getValue());
-      else
-        Warn(ctx) << arg->getSpelling()
-                  << " is not allowed in non-ARM64EC files (" << toString(file)
-                  << ")";
-      break;
     case DIR_defaultlib:
       if (std::optional<StringRef> path = findLibIfNew(arg->getValue()))
         enqueuePath(*path, false, InputOpt::DefaultLib);
@@ -572,9 +527,7 @@ void LinkerDriver::parseDirectives(InputFile *file) {
     case DIR_entry:
       if (!arg->getValue()[0])
         Fatal(ctx) << "missing entry point symbol name";
-      ctx.forEachActiveSymtab([&](SymbolTable &symtab) {
-        symtab.entry = symtab.addGCRoot(arg->getValue(), true);
-      });
+      ctx.symtab.entry = ctx.symtab.addGCRoot(arg->getValue());
       break;
     case DIR_failifmismatch:
       checkFailIfMismatch(arg->getValue(), file);
@@ -705,18 +658,7 @@ std::optional<StringRef> LinkerDriver::findLibIfNew(StringRef filename) {
 
 void LinkerDriver::setMachine(MachineTypes machine) {
   ctx.config.machine = machine;
-
-  if (!isArm64EC(machine)) {
-    ctx.symtab.machine = machine;
-  } else {
-    // Set up a hybrid symbol table on ARM64EC/ARM64X. This is primarily useful
-    // on ARM64X, where both the native and EC symbol tables are meaningful.
-    // However, since ARM64EC can include native object files, we also need to
-    // support a hybrid symbol table there.
-    ctx.symtab.machine = ARM64EC;
-    ctx.hybridSymtab.emplace(ctx, ARM64);
-  }
-
+  ctx.symtab.machine = machine;
   addWinSysRootLibSearchPaths();
 }
 
@@ -989,35 +931,27 @@ SmallString<128> LinkerDriver::getImportName(bool asLib) {
 }
 
 void LinkerDriver::createImportLibrary(bool asLib) {
-  SmallVector<COFFShortExport, 0> exports, nativeExports;
-
-  auto getExports = [](SymbolTable &symtab,
-                       SmallVectorImpl<COFFShortExport> &exports) {
-    for (Export &e1 : symtab.exports) {
-      COFFShortExport e2;
-      e2.Name = e1.name;
-      e2.SymbolName = e1.symbolName;
-      e2.ExtName = e1.extName;
-      e2.ExportAs = e1.exportAs;
-      e2.ImportName = e1.importName;
-      e2.Ordinal = e1.ordinal;
-      e2.Noname = e1.noname;
-      e2.Data = e1.data;
-      e2.Private = e1.isPrivate;
-      e2.Constant = e1.constant;
-      exports.push_back(e2);
-    }
-  };
-
-  getExports(ctx.symtab, exports);
-  if (ctx.config.machine == ARM64X)
-    getExports(*ctx.hybridSymtab, nativeExports);
+  SmallVector<COFFShortExport, 0> exports;
+  for (Export &e1 : ctx.symtab.exports) {
+    COFFShortExport e2;
+    e2.Name = e1.name;
+    e2.SymbolName = e1.symbolName;
+    e2.ExtName = e1.extName;
+    e2.ExportAs = e1.exportAs;
+    e2.ImportName = e1.importName;
+    e2.Ordinal = e1.ordinal;
+    e2.Noname = e1.noname;
+    e2.Data = e1.data;
+    e2.Private = e1.isPrivate;
+    e2.Constant = e1.constant;
+    exports.push_back(e2);
+  }
 
   SmallString<128> libName = getImportName(asLib);
   SmallString<128> path = getImplibPath();
 
   checkError(writeImportLibrary(libName, path, exports, ctx.config.machine,
-                                /*MinGW=*/false, nativeExports));
+                                /*MinGW=*/false));
 }
 
 void LinkerDriver::enqueueTask(unique_function<void()> task) {
@@ -1153,10 +1087,8 @@ static void markAddrsig(Symbol *s) {
 static void findKeepUniqueSections(COFFLinkerContext &ctx) {
   // Exported symbols could be address-significant in other executables or DSOs,
   // so we conservatively mark them as address-significant.
-  ctx.forEachSymtab([](SymbolTable &symtab) {
-    for (Export &r : symtab.exports)
-      markAddrsig(r.sym);
-  });
+  for (Export &r : ctx.symtab.exports)
+    markAddrsig(r.sym);
 
   // Visit the address-significance table in each object file and mark each
   // referenced symbol as address-significant.
@@ -1276,69 +1208,6 @@ void LinkerDriver::convertResources() {
       ObjFile::create(ctx, convertResToCOFF(resources, resourceObjFiles));
   addFile(f);
   f->includeResourceChunks();
-}
-
-void LinkerDriver::maybeCreateECExportThunk(StringRef name, Symbol *&sym) {
-  if (!sym)
-    return;
-  Defined *def = sym->getDefined();
-  if (!def)
-    return;
-
-  if (def->getChunk()->getArm64ECRangeType() != chpe_range_type::Arm64EC)
-    return;
-  StringRef expName;
-  if (auto mangledName = getArm64ECMangledFunctionName(name))
-    expName = saver().save("EXP+" + *mangledName);
-  else
-    expName = saver().save("EXP+" + name);
-  sym = ctx.symtab.addGCRoot(expName);
-  if (auto undef = dyn_cast<Undefined>(sym)) {
-    if (!undef->getWeakAlias()) {
-      auto thunk = make<ECExportThunkChunk>(def);
-      replaceSymbol<DefinedSynthetic>(undef, undef->getName(), thunk);
-    }
-  }
-}
-
-void LinkerDriver::createECExportThunks() {
-  // Check if EXP+ symbols have corresponding $hp_target symbols and use them
-  // to create export thunks when available.
-  for (Symbol *s : ctx.symtab.expSymbols) {
-    if (!s->isUsedInRegularObj)
-      continue;
-    SmallString<128> targetName(s->getName().substr(strlen("EXP+")));
-    targetName += "$hp_target";
-    Symbol *sym = ctx.symtab.find(targetName);
-    if (!sym)
-      continue;
-    Defined *targetSym = sym->getDefined();
-    if (!targetSym)
-      continue;
-
-    auto *undef = dyn_cast<Undefined>(s);
-    if (undef && !undef->getWeakAlias()) {
-      auto thunk = make<ECExportThunkChunk>(targetSym);
-      replaceSymbol<DefinedSynthetic>(undef, undef->getName(), thunk);
-    }
-    if (!targetSym->isGCRoot) {
-      targetSym->isGCRoot = true;
-      ctx.config.gcroot.push_back(targetSym);
-    }
-  }
-
-  if (ctx.symtab.entry)
-    maybeCreateECExportThunk(ctx.symtab.entry->getName(), ctx.symtab.entry);
-  for (Export &e : ctx.symtab.exports) {
-    if (!e.data)
-      maybeCreateECExportThunk(e.extName.empty() ? e.name : e.extName, e.sym);
-  }
-}
-
-void LinkerDriver::pullArm64ECIcallHelper() {
-  if (!ctx.config.arm64ECIcallHelper)
-    ctx.config.arm64ECIcallHelper =
-        ctx.symtab.addGCRoot("__icall_helper_arm64ec");
 }
 
 // lld has a feature to create a tar file containing all input files as well as
@@ -1640,12 +1509,10 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     MachineTypes machine = StringSwitch<MachineTypes>(arg->getValue())
                                .Case("i386pep", AMD64)
                                .Case("arm64pe", ARM64)
-                               .Case("arm64ecpe", ARM64EC)
-                               .Case("arm64xpe", ARM64X)
                                .Default(IMAGE_FILE_MACHINE_UNKNOWN);
     if (machine == IMAGE_FILE_MACHINE_UNKNOWN)
       Fatal(ctx) << "unknown emulation: " << arg->getValue()
-                 << " (expected i386pep, arm64pe, arm64ecpe or arm64xpe)";
+                 << " (expected i386pep or arm64pe)";
     setMachine(machine);
   }
 
@@ -1814,9 +1681,6 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   parseMerge(".xdata=.rdata");
   parseMerge(".00cfg=.rdata");
   parseMerge(".bss=.data");
-
-  if (isArm64EC(config->machine))
-    parseMerge(".wowthk=.text");
 
   // Handle --section
   for (auto *arg : args.filtered(OPT_section))
@@ -2013,13 +1877,6 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
        args.filtered(OPT_dependentloadflag, OPT_dependentloadflag_opt))
     parseDependentLoadFlags(arg);
 
-  for (auto *arg : args.filtered(OPT_arm64xsameaddress)) {
-    if (ctx.hybridSymtab)
-      parseSameAddress(arg->getValue());
-    else
-      Warn(ctx) << arg->getSpelling() << " is allowed only on EC targets";
-  }
-
   if (tar) {
     tar->append(
         "response.txt",
@@ -2037,7 +1894,7 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   // Handle --no-debug-dir-merge
   config->mergeDebugDirectory = !args.hasArg(OPT_nodbgdirmerge);
 
-  if (!config->dynamicBase && isAnyArm64(config->machine))
+  if (!config->dynamicBase && config->machine == ARM64)
     Err(ctx) << "--no-dynamicbase is not compatible with "
              << machineToStr(config->machine);
 
@@ -2053,17 +1910,11 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   if (auto *arg = args.getLastArg(OPT_deffile)) {
     // parseModuleDefs mutates Config object.
     ctx.symtab.parseModuleDefs(arg->getValue());
-    if (ctx.config.machine == ARM64X) {
-      // Like MSVC, ignore --def-arm64-native on non-ARM64X targets and
-      // without --def.
-      if (auto *arg = args.getLastArg(OPT_defarm64native))
-        ctx.hybridSymtab->parseModuleDefs(arg->getValue());
-    }
   }
 
   // Handle generation of import library from a def file.
   if (!args.hasArg(OPT_INPUT, OPT_library)) {
-    ctx.forEachSymtab([](SymbolTable &symtab) { symtab.fixupExports(); });
+    ctx.symtab.fixupExports();
     if (!config->noimplib)
       createImportLibrary(/*asLib=*/true);
     return;
@@ -2079,36 +1930,33 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   }
 
   // Handle -e and -shared
-  ctx.forEachActiveSymtab([&](SymbolTable &symtab) {
-    if (auto *arg = args.getLastArg(OPT_entry)) {
-      if (!arg->getValue()[0])
-        Fatal(ctx) << "missing entry point symbol name";
-      symtab.entry = symtab.addGCRoot(arg->getValue(), true);
-    } else if (!symtab.entry && !config->noEntry) {
-      if (args.hasArg(OPT_shared)) {
-        symtab.entry = symtab.addGCRoot("_DllMainCRTStartup", true);
-      } else if (config->driverWdm) {
-        // --driver=wdm implies -e _NtProcessStartup
-        symtab.entry = symtab.addGCRoot("_NtProcessStartup", true);
-      } else {
-        // Windows specific -- If entry point name is not given, we need to
-        // infer that from user-defined entry name.
-        StringRef s = symtab.findDefaultEntry();
-        if (s.empty())
-          Fatal(ctx) << "entry point must be defined";
-        symtab.entry = symtab.addGCRoot(s, true);
-        Log(ctx) << "Entry name inferred: " << s;
-      }
+  SymbolTable &symtab = ctx.symtab;
+  if (auto *arg = args.getLastArg(OPT_entry)) {
+    if (!arg->getValue()[0])
+      Fatal(ctx) << "missing entry point symbol name";
+    symtab.entry = symtab.addGCRoot(arg->getValue());
+  } else if (!symtab.entry && !config->noEntry) {
+    if (args.hasArg(OPT_shared)) {
+      symtab.entry = symtab.addGCRoot("_DllMainCRTStartup");
+    } else if (config->driverWdm) {
+      // --driver=wdm implies -e _NtProcessStartup
+      symtab.entry = symtab.addGCRoot("_NtProcessStartup");
+    } else {
+      // Windows specific -- If entry point name is not given, we need to
+      // infer that from user-defined entry name.
+      StringRef s = symtab.findDefaultEntry();
+      if (s.empty())
+        Fatal(ctx) << "entry point must be defined";
+      symtab.entry = symtab.addGCRoot(s);
+      Log(ctx) << "Entry name inferred: " << s;
     }
-  });
+  }
 
   // Handle --delayload
   {
     for (auto *arg : args.filtered(OPT_delayload)) {
       config->delayLoads.insert(StringRef(arg->getValue()).lower());
-      ctx.forEachActiveSymtab([&](SymbolTable &symtab) {
-        symtab.delayLoadHelper = symtab.addGCRoot("__delayLoadHelper2", true);
-      });
+      symtab.delayLoadHelper = symtab.addGCRoot("__delayLoadHelper2");
     }
   }
 
@@ -2174,127 +2022,91 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   if (config->imageBase == uint64_t(-1))
     config->imageBase = getDefaultImageBase();
 
-  ctx.forEachSymtab([&](SymbolTable &symtab) {
-    symtab.addSynthetic("__ImageBase", nullptr);
+  symtab.addSynthetic("__ImageBase", nullptr);
 
-    symtab.addAbsolute("__guard_fids_count", 0);
-    symtab.addAbsolute("__guard_fids_table", 0);
-    symtab.addAbsolute("__guard_flags", 0);
-    symtab.addAbsolute("__guard_iat_count", 0);
-    symtab.addAbsolute("__guard_iat_table", 0);
-    symtab.addAbsolute("__guard_longjmp_count", 0);
-    symtab.addAbsolute("__guard_longjmp_table", 0);
-    // Needed for MSVC 2017 15.5 CRT.
-    symtab.addAbsolute("__enclave_config", 0);
-    // Needed for MSVC 2019 16.8 CRT.
-    symtab.addAbsolute("__guard_eh_cont_count", 0);
-    symtab.addAbsolute("__guard_eh_cont_table", 0);
+  symtab.addAbsolute("__guard_fids_count", 0);
+  symtab.addAbsolute("__guard_fids_table", 0);
+  symtab.addAbsolute("__guard_flags", 0);
+  symtab.addAbsolute("__guard_iat_count", 0);
+  symtab.addAbsolute("__guard_iat_table", 0);
+  symtab.addAbsolute("__guard_longjmp_count", 0);
+  symtab.addAbsolute("__guard_longjmp_table", 0);
+  // Needed for MSVC 2017 15.5 CRT.
+  symtab.addAbsolute("__enclave_config", 0);
+  // Needed for MSVC 2019 16.8 CRT.
+  symtab.addAbsolute("__guard_eh_cont_count", 0);
+  symtab.addAbsolute("__guard_eh_cont_table", 0);
 
-    if (symtab.isEC()) {
-      symtab.addAbsolute("__arm64x_extra_rfe_table", 0);
-      symtab.addAbsolute("__arm64x_extra_rfe_table_size", 0);
-      symtab.addAbsolute("__arm64x_redirection_metadata", 0);
-      symtab.addAbsolute("__arm64x_redirection_metadata_count", 0);
-      symtab.addAbsolute("__hybrid_auxiliary_delayload_iat_copy", 0);
-      symtab.addAbsolute("__hybrid_auxiliary_delayload_iat", 0);
-      symtab.addAbsolute("__hybrid_auxiliary_iat", 0);
-      symtab.addAbsolute("__hybrid_auxiliary_iat_copy", 0);
-      symtab.addAbsolute("__hybrid_code_map", 0);
-      symtab.addAbsolute("__hybrid_code_map_count", 0);
-      symtab.addAbsolute("__hybrid_image_info_bitfield", 0);
-      symtab.addAbsolute("__x64_code_ranges_to_entry_points", 0);
-      symtab.addAbsolute("__x64_code_ranges_to_entry_points_count", 0);
-      symtab.addSynthetic("__guard_check_icall_a64n_fptr", nullptr);
-      symtab.addSynthetic("__arm64x_native_entrypoint", nullptr);
-    }
-
-    if (config->debug || config->buildIDHash != BuildIDHash::None)
-      if (symtab.find("__buildid"))
-        symtab.addUndefined("__buildid");
-  });
+  if (config->debug || config->buildIDHash != BuildIDHash::None)
+    if (symtab.find("__buildid"))
+      symtab.addUndefined("__buildid");
 
   // This code may add new undefined symbols to the link, which may enqueue more
   // symbol resolution tasks, so we need to continue executing tasks until we
   // converge.
-  {
-    do {
-      ctx.forEachSymtab([&](SymbolTable &symtab) {
-        // Windows specific -- if entry point is not found,
-        // search for its mangled names.
-        if (symtab.entry)
-          symtab.mangleMaybe(symtab.entry);
+  do {
+    // Windows specific -- if entry point is not found,
+    // search for its mangled names.
+    if (symtab.entry)
+      symtab.mangleMaybe(symtab.entry);
 
-        // Windows specific -- Make sure we resolve all dllexported symbols.
-        for (Export &e : symtab.exports) {
-          if (!e.forwardTo.empty())
-            continue;
-          e.sym = symtab.addGCRoot(e.name, !e.data);
-          if (e.source != ExportSource::Directives)
-            e.symbolName = symtab.mangleMaybe(e.sym);
-        }
+    // Windows specific -- Make sure we resolve all dllexported symbols.
+    for (Export &e : symtab.exports) {
+      if (!e.forwardTo.empty())
+        continue;
+      e.sym = symtab.addGCRoot(e.name);
+      if (e.source != ExportSource::Directives)
+        e.symbolName = symtab.mangleMaybe(e.sym);
+    }
 
-        symtab.resolveAlternateNames();
-      });
+    symtab.resolveAlternateNames();
 
-      ctx.forEachActiveSymtab([&](SymbolTable &symtab) {
-        // If any inputs are bitcode files, the LTO code generator may create
-        // references to library functions that are not explicit in the bitcode
-        // file's symbol table. If any of those library functions are defined in
-        // a bitcode file in an archive member, we need to arrange to use LTO to
-        // compile those archive members by adding them to the link beforehand.
-        if (!symtab.bitcodeFileInstances.empty()) {
-          llvm::Triple TT(
-              symtab.bitcodeFileInstances.front()->obj->getTargetTriple());
-          for (auto *s : lto::LTO::getRuntimeLibcallSymbols(TT))
-            symtab.addLibcall(s);
-        }
+    // If any inputs are bitcode files, the LTO code generator may create
+    // references to library functions that are not explicit in the bitcode
+    // file's symbol table. If any of those library functions are defined in
+    // a bitcode file in an archive member, we need to arrange to use LTO to
+    // compile those archive members by adding them to the link beforehand.
+    if (!symtab.bitcodeFileInstances.empty()) {
+      llvm::Triple TT(
+          symtab.bitcodeFileInstances.front()->obj->getTargetTriple());
+      for (auto *s : lto::LTO::getRuntimeLibcallSymbols(TT))
+        symtab.addLibcall(s);
+    }
 
-        // Windows specific -- if __load_config_used can be resolved, resolve
-        // it.
-        if (symtab.find("_load_config_used"))
-          symtab.addGCRoot("_load_config_used");
+    // Windows specific -- if __load_config_used can be resolved, resolve it.
+    if (symtab.find("_load_config_used"))
+      symtab.addGCRoot("_load_config_used");
 
-        if (args.hasArg(OPT_include_optional)) {
-          // Handle --include-optional
-          for (auto *arg : args.filtered(OPT_include_optional))
-            if (isa_and_nonnull<LazyArchive>(symtab.find(arg->getValue())))
-              symtab.addGCRoot(arg->getValue());
-        }
-      });
-    } while (run());
-  }
+    if (args.hasArg(OPT_include_optional)) {
+      // Handle --include-optional
+      for (auto *arg : args.filtered(OPT_include_optional))
+        if (isa_and_nonnull<LazyArchive>(symtab.find(arg->getValue())))
+          symtab.addGCRoot(arg->getValue());
+    }
+  } while (run());
 
   // Handle --undefined-glob
   for (StringRef pat : args::getStrings(args, OPT_undefined_glob))
-    ctx.forEachActiveSymtab(
-        [&](SymbolTable &symtab) { symtab.addUndefinedGlob(pat); });
+    symtab.addUndefinedGlob(pat);
 
   // At this point, we should not have any symbols that cannot be resolved.
   // If we are going to do codegen for link-time optimization, check for
   // unresolvable symbols first, so we don't spend time generating code that
   // will fail to link anyway.
-  if (!config->forceUnresolved)
-    ctx.forEachSymtab([](SymbolTable &symtab) {
-      if (!symtab.bitcodeFileInstances.empty())
-        symtab.reportUnresolvable();
-    });
+  if (!config->forceUnresolved && !symtab.bitcodeFileInstances.empty())
+    symtab.reportUnresolvable();
   if (errorCount())
     return;
 
-  ctx.forEachSymtab([](SymbolTable &symtab) {
-    symtab.hadExplicitExports = !symtab.exports.empty();
-  });
+  symtab.hadExplicitExports = !symtab.exports.empty();
 
   // Do LTO by compiling bitcode input files to a set of native COFF files then
   // link those files.
   ltoCompilationDone = true;
-  ctx.forEachSymtab([](SymbolTable &symtab) { symtab.compileBitcodeFiles(); });
+  symtab.compileBitcodeFiles();
 
-  ctx.forEachSymtab([&](SymbolTable &symtab) {
-    if (Defined *d =
-            dyn_cast_or_null<Defined>(symtab.find("_tls_used")))
-      config->gcroot.push_back(d);
-  });
+  if (Defined *d = dyn_cast_or_null<Defined>(symtab.find("_tls_used")))
+    config->gcroot.push_back(d);
 
   // Don't emit object files for /lldemit options other than obj.
   if (config->emit != EmitKind::Obj)
@@ -2304,80 +2116,52 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   // references to the symbols we use from them.
   run();
 
-  if (isArm64EC(config->machine))
-    createECExportThunks();
-
   // Resolve remaining undefined symbols and warn about imported locals.
   SmallVector<Undefined *, 0> aliases;
-  ctx.forEachSymtab(
-      [&](SymbolTable &symtab) { symtab.resolveRemainingUndefines(aliases); });
+  symtab.resolveRemainingUndefines(aliases);
 
   if (errorCount())
     return;
 
-  if (ctx.hybridSymtab) {
-    // On ARM64X, merge tls chunks, there may be only one true _tls_start and
-    // _tls_end chunk.
-    auto maybeReplaceWithNative = [&](StringRef name) {
-      auto nativeSym = dyn_cast_or_null<DefinedRegular>(
-          ctx.hybridSymtab->find(name));
-      if (!nativeSym)
-        return;
-      if (auto ecSym =
-              dyn_cast_or_null<DefinedRegular>(ctx.symtab.find(name)))
-        nativeSym->getChunk()->replace(ecSym->getChunk());
-    };
-    maybeReplaceWithNative("_tls_start");
-    maybeReplaceWithNative("_tls_end");
-  }
-
-  ctx.forEachActiveSymtab([](SymbolTable &symtab) {
-    symtab.initializeECThunks();
-    symtab.initializeLoadConfig();
-  });
+  symtab.initializeLoadConfig();
 
   // Identify unreferenced COMDAT sections.
   if (config->doGC)
     markLive(ctx);
 
-  ctx.symtab.initializeSameAddressThunks();
   for (auto alias : aliases) {
     alias->resolveWeakAlias();
   }
 
   // Windows specific -- when we are creating a .dll file, we also
   // need to create a .lib file.
-  if (config->dll || !ctx.symtab.exports.empty() ||
-      (ctx.config.machine == ARM64X && !ctx.hybridSymtab->exports.empty())) {
-    ctx.forEachActiveSymtab([](SymbolTable &symtab) { symtab.fixupExports(); });
+  if (config->dll || !symtab.exports.empty()) {
+    symtab.fixupExports();
     if (!config->noimplib)
       createImportLibrary(/*asLib=*/false);
-    ctx.forEachActiveSymtab(
-        [](SymbolTable &symtab) { symtab.assignExportOrdinals(); });
+    symtab.assignExportOrdinals();
   }
 
   // Set extra alignment for .comm symbols
-  ctx.forEachSymtab([&](SymbolTable &symtab) {
-    for (auto &pair : symtab.alignComm) {
-      StringRef name = pair.getKey();
-      uint32_t alignment = pair.getValue();
+  for (auto &pair : symtab.alignComm) {
+    StringRef name = pair.getKey();
+    uint32_t alignment = pair.getValue();
 
-      Symbol *sym = symtab.find(name);
-      if (!sym) {
-        Warn(ctx) << "/aligncomm symbol " << name << " not found";
-        continue;
-      }
-
-      // If the symbol isn't common, it must have been replaced with a regular
-      // symbol, which will carry its own alignment.
-      auto *dc = dyn_cast<DefinedCommon>(sym);
-      if (!dc)
-        continue;
-
-      CommonChunk *c = dc->getChunk();
-      c->setAlignment(std::max(c->getAlignment(), alignment));
+    Symbol *sym = symtab.find(name);
+    if (!sym) {
+      Warn(ctx) << "/aligncomm symbol " << name << " not found";
+      continue;
     }
-  });
+
+    // If the symbol isn't common, it must have been replaced with a regular
+    // symbol, which will carry its own alignment.
+    auto *dc = dyn_cast<DefinedCommon>(sym);
+    if (!dc)
+      continue;
+
+    CommonChunk *c = dc->getChunk();
+    c->setAlignment(std::max(c->getAlignment(), alignment));
+  }
 
   // Windows specific -- Create an embedded or side-by-side manifest.
   // /manifestdependency: enables /manifest unless an explicit /manifest:no is
@@ -2426,7 +2210,7 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   writeResult(ctx);
 
   // Wait for LTO cleanup to complete.
-  ctx.forEachSymtab([](SymbolTable &symtab) { symtab.waitForLTOCleanup(); });
+  symtab.waitForLTOCleanup();
 }
 
 } // namespace lld::coff
