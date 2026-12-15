@@ -12,6 +12,7 @@
 #include "lld/Common/LLVM.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/DebugInfo/CodeView/TypeIndexDiscovery.h"
 #include "llvm/DebugInfo/CodeView/TypeRecord.h"
 #include "llvm/Support/Error.h"
@@ -139,7 +140,7 @@ public:
 
   /// When ghashing is used, record the mapping from LF_[M]FUNC_ID to function
   /// type index here. Both indices are PDB indices, not object type indexes.
-  std::vector<std::pair<TypeIndex, TypeIndex>> funcIdToType;
+  llvm::SmallVector<std::pair<TypeIndex, TypeIndex>, 0> funcIdToType;
 
   /// Indicates if a type record is an item index or a type index.
   llvm::BitVector isItemIndex;
@@ -147,12 +148,12 @@ public:
   /// A list of all "unique" type indices which must be merged into the final
   /// PDB. GHash type deduplication produces this list, and it should be
   /// considerably smaller than the input.
-  std::vector<uint32_t> uniqueTypes;
+  llvm::SmallVector<uint32_t, 0> uniqueTypes;
 
   struct MergedInfo {
-    std::vector<uint8_t> recs;
-    std::vector<uint16_t> recSizes;
-    std::vector<uint32_t> recHashes;
+    llvm::SmallVector<uint8_t, 0> recs;
+    llvm::SmallVector<uint16_t, 0> recSizes;
+    llvm::SmallVector<uint32_t, 0> recHashes;
   };
 
   MergedInfo mergedTpi;

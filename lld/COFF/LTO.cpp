@@ -85,10 +85,10 @@ lto::Config BitcodeCompiler::createConfig() {
 }
 
 BitcodeCompiler::BitcodeCompiler(COFFLinkerContext &c) : ctx(c) {
-  ltoObj = std::make_unique<lto::LTO>(createConfig(), ctx.config.ltoPartitions);
+  ltoObj = new lto::LTO(createConfig(), ctx.config.ltoPartitions);
 }
 
-BitcodeCompiler::~BitcodeCompiler() = default;
+BitcodeCompiler::~BitcodeCompiler() { delete ltoObj; }
 
 void BitcodeCompiler::waitForLTOCleanup() {
   if (ltoObj)
@@ -100,8 +100,8 @@ static void undefine(Symbol *s) { replaceSymbol<Undefined>(s, s->getName()); }
 void BitcodeCompiler::add(BitcodeFile &f) {
   lto::InputFile &obj = *f.obj;
   unsigned symNum = 0;
-  std::vector<Symbol *> symBodies = f.getSymbols();
-  std::vector<lto::SymbolResolution> resols(symBodies.size());
+  ArrayRef<Symbol *> symBodies = f.getSymbols();
+  SmallVector<lto::SymbolResolution, 0> resols(symBodies.size());
 
   // Provide a resolution to the LTO API for each symbol.
   for (const lto::InputFile::Symbol &objSym : obj.symbols()) {
@@ -125,17 +125,18 @@ void BitcodeCompiler::add(BitcodeFile &f) {
 
 // Merge all the bitcode files we have seen, codegen the result
 // and return the resulting objects.
-std::vector<InputFile *> BitcodeCompiler::compile() {
+SmallVector<InputFile *, 0> BitcodeCompiler::compile() {
   unsigned maxTasks = ltoObj->getMaxTasks();
   buf.resize(maxTasks);
 
   checkError(ltoObj->run([&](size_t task, const Twine &moduleName) {
-    buf[task].first = moduleName.str();
+    buf[task].first.clear();
+    moduleName.toVector(buf[task].first);
     return std::make_unique<CachedFileStream>(
         std::make_unique<raw_svector_ostream>(buf[task].second));
   }));
 
-  std::vector<InputFile *> ret;
+  SmallVector<InputFile *, 0> ret;
   bool emitASM = ctx.config.emit == EmitKind::ASM;
   const char *Ext = emitASM ? ".s" : ".obj";
   for (unsigned i = 0; i != maxTasks; ++i) {
