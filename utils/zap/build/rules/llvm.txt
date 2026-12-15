@@ -262,7 +262,7 @@ library LLVMSelectionDAG llvm/lib/CodeGen/SelectionDAG/ DAGCombiner FastISel Fun
     DEPENDS llvm_tables
 library LLVMPasses llvm/lib/Passes/ ParallelFunctionPipeline PassBuilder PassBuilderPipelines RunCodeGen
     StandardInstrumentations
-    INCLUDES ${generated}/llvm/lib/Passes llvm/lib/Passes FLAGS linux:-Werror=global-constructors
+    INCLUDES llvm/lib/Passes FLAGS linux:-Werror=global-constructors
     linux:-Wno-global-constructors DEPENDS llvm_tables
 library LLVMCoroutines llvm/lib/Transforms/Coroutines/ Coroutines CoroAnnotationElide CoroCleanup
     CoroConditionalWrapper CoroEarly CoroElide CoroFrame CoroSplit SuspendCrossingInfo SpillUtils
