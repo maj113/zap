@@ -21,9 +21,9 @@ libstdc++ or libc++): the base layer is written on clang's type-trait builtins (
 - `python utils/zap/closure.py [--owner SLICE] [--rev REV] [--all]`: the include and reference
   closure. It reports every `#include`, TableGen `include`, CMake path, module, command, target,
   library and LLVM component reference, and every pass initializer, pass-registry class, target
-  initializer or lld driver registration that the fork point (8473b96175) could resolve and the
-  checked tree cannot. Output is grouped by owning slice; exit status 1 if anything dangles. zap/main
-  reports 0 over 5,087 files.
+  initializer or lld driver registration that the fork's first commit (the repository's root) could
+  resolve and the checked tree cannot. Output is grouped by owning slice; exit status 1 if anything
+  dangles. zap/main reports 0 over 5,087 files.
 - `python utils/zap/size.py REV...`: files and lines per directory, as a Markdown table.
 - `utils/zap/build/build.cmd --out BUILD_DIR [--jobs N]` (Linux: `build.sh`): builds Zap with the
   build tool `utils/zap/build/build.cpp` and the rules in `utils/zap/build/rules` (the llvm-pe release

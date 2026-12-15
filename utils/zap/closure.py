@@ -11,8 +11,8 @@ Reports, grouped by the slice that owns the referencing file:
             registry or CMake target list still names but the tree no longer
             defines
 
-"Deleted" is judged against a base commit (default: the fork point
-8473b96175), so system headers and other external names never count: a
+"Deleted" is judged against a base commit (default: the fork's first commit,
+the repository's root), so system headers and other external names never count: a
 reference is dangling only when the base tree could resolve it and the
 working tree cannot. Base-derived facts are cached in the git common dir.
 
@@ -34,8 +34,6 @@ import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
-
-DEFAULT_BASE = "8473b96175"
 
 # Slice ownership: first matching rule wins.
 OWNERS = [
@@ -400,18 +398,19 @@ def read_blobs(root, rev, paths):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--root", default=os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")))
-    ap.add_argument("--base", default=DEFAULT_BASE)
+    ap.add_argument("--base", help="the base commit (default: the repository's root commit)")
     ap.add_argument("--owner", help="only report this slice")
     ap.add_argument("--all", action="store_true", help="also scan test/unittest/benchmark dirs")
     ap.add_argument("--rev", help="check this commit instead of the working tree")
     opt = ap.parse_args()
     root = opt.root
+    base = opt.base or git(root, "rev-list", "--max-parents=0", "HEAD").decode().split()[0]
 
     if opt.rev:
         files = {f for f in git(root, "ls-tree", "-r", "-z", "--name-only", opt.rev).decode().split("\0") if f}
     else:
         files = tree_files(root)
-    base_files, bfacts = base_facts(root, opt.base)
+    base_files, bfacts = base_facts(root, base)
     dirs = dirs_of(files)
     base_dirs = dirs_of(base_files)
     present = files | dirs
