@@ -21,7 +21,6 @@
 #include "llvm/Object/COFF.h"
 #include "llvm/Object/WindowsMachineFlag.h"
 #include <utility>
-#include <vector>
 
 namespace lld::coff {
 using llvm::COFF::ImportDirectoryTableEntry;
@@ -499,7 +498,7 @@ public:
   size_t getSize() const override;
   void writeTo(uint8_t *buf) const override;
 
-  std::vector<SectionChunk *> sections;
+  llvm::SmallVector<SectionChunk *, 0> sections;
 
 private:
   llvm::StringTableBuilder builder;
@@ -701,7 +700,7 @@ public:
   void writeTo(uint8_t *buf) const override;
 
 private:
-  std::vector<uint8_t> data;
+  llvm::SmallVector<uint8_t, 0> data;
 };
 
 class Baserel {
@@ -829,7 +828,7 @@ public:
   void set(Arm64XRelocVal offset, Arm64XRelocVal value);
 
 private:
-  std::vector<Arm64XDynamicRelocEntry> arm64xRelocs;
+  llvm::SmallVector<Arm64XDynamicRelocEntry, 0> arm64xRelocs;
   size_t size;
 };
 
