@@ -10,7 +10,6 @@
 #include "clang/Basic/Diagnostic.h"
 #include "clang/Basic/DiagnosticDriver.h"
 #include "clang/Basic/Version.h"
-#include "clang/Config/config.h"
 #include "clang/Options/Options.h"
 #include "llvm/Option/ArgList.h"
 #include "llvm/Support/FileSystem.h"
@@ -208,8 +207,7 @@ std::string clang::GetResourcesPath(StringRef BinaryPath) {
   P = llvm::sys::path::parent_path(Dir);
   // This search path is also created in the COFF driver of lld, so any
   // changes here also needs to happen in lld/COFF/Driver.cpp
-  llvm::sys::path::append(P, CLANG_INSTALL_LIBDIR_BASENAME, "clang",
-                          CLANG_VERSION_MAJOR_STRING);
+  llvm::sys::path::append(P, "lib", "clang", CLANG_VERSION_MAJOR_STRING);
 
   return std::string(P);
 }

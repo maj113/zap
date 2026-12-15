@@ -666,7 +666,7 @@ int clang_main(int Argc, char **Argv, const llvm::ToolContext &ToolContext) {
   // should spawn a new clang subprocess (old behavior).
   // Not having an additional process saves some execution time of Windows,
   // and makes debugging and profiling easier.
-  bool UseNewCC1Process = CLANG_SPAWN_CC1;
+  bool UseNewCC1Process = false;
   for (const char *Arg : Args)
     UseNewCC1Process = llvm::StringSwitch<bool>(Arg)
                            .Case("-fno-integrated-cc1", true)
@@ -811,9 +811,9 @@ int clang_main(int Argc, char **Argv, const llvm::ToolContext &ToolContext) {
     Diags.getClient()->~DiagnosticConsumer();
     raise(CommandRes - 128);
   }
-  // When cc1 runs out-of-process (CLANG_SPAWN_CC1), ExecuteAndWait returns -2
-  // if the child was killed by a signal. The signal number is not preserved,
-  // so resignal with SIGABRT to ensure the driver exits via signal.
+  // When cc1 runs out-of-process (-fno-integrated-cc1), ExecuteAndWait
+  // returns -2 if the child was killed by a signal. The signal number is not
+  // preserved, so resignal with SIGABRT to ensure the driver exits via signal.
   if (CommandRes == -2) {
     llvm::sys::unregisterHandlers();
     // DiagnosticConsumer must be always destroyed.
