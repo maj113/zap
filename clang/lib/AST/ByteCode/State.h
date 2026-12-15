@@ -75,7 +75,6 @@ enum class EvaluationMode {
 
 namespace interp {
 class Frame;
-class SourceInfo;
 
 /// Interface for the VM to interact with the AST walker's context.
 class State {
@@ -141,11 +140,6 @@ public:
          diag::kind DiagId = diag::note_invalid_subexpr_in_const_expr,
          unsigned ExtraNotes = 0);
 
-  OptionalDiagnostic
-  FFDiag(SourceInfo SI,
-         diag::kind DiagId = diag::note_invalid_subexpr_in_const_expr,
-         unsigned ExtraNotes = 0);
-
   /// Diagnose that the evaluation does not produce a C++11 core constant
   /// expression.
   ///
@@ -161,14 +155,8 @@ public:
           diag::kind DiagId = diag::note_invalid_subexpr_in_const_expr,
           unsigned ExtraNotes = 0);
 
-  OptionalDiagnostic
-  CCEDiag(SourceInfo SI,
-          diag::kind DiagId = diag::note_invalid_subexpr_in_const_expr,
-          unsigned ExtraNotes = 0);
-
   /// Add a note to a prior diagnostic.
   OptionalDiagnostic Note(SourceLocation Loc, diag::kind DiagId);
-  OptionalDiagnostic Note(SourceInfo Loc, diag::kind DiagId);
 
   /// Directly reports a diagnostic message.
   DiagnosticBuilder report(SourceLocation Loc, diag::kind DiagId);

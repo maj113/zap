@@ -61,7 +61,6 @@ enum ActionType {
   GenClangTypeNodes,
   GenClangTypeReader,
   GenClangTypeWriter,
-  GenClangOpcodes,
   GenClangCommentHTMLTags,
   GenClangCommentHTMLTagsProperties,
   GenClangCommentHTMLNamedCharacterReferences,
@@ -127,7 +126,6 @@ const struct {
         {"gen-clang-type-nodes", GenClangTypeNodes},
         {"gen-clang-type-reader", GenClangTypeReader},
         {"gen-clang-type-writer", GenClangTypeWriter},
-        {"gen-clang-opcodes", GenClangOpcodes},
         {"gen-clang-comment-html-tags", GenClangCommentHTMLTags},
         {"gen-clang-comment-html-tags-properties", GenClangCommentHTMLTagsProperties},
         {"gen-clang-comment-html-named-character-references", GenClangCommentHTMLNamedCharacterReferences},
@@ -281,9 +279,6 @@ bool ClangTableGenMain(raw_ostream &OS, const RecordKeeper &Records) {
     break;
   case GenClangBasicWriter:
     EmitClangBasicWriter(Records, OS);
-    break;
-  case GenClangOpcodes:
-    EmitClangOpcodes(Records, OS);
     break;
   case GenClangCommentHTMLTags:
     EmitClangCommentHTMLTags(Records, OS);

@@ -72,10 +72,6 @@
 /* Policy to use for xcselect */
 /* #undef CLANG_XCSELECT_HOST_SDK_POLICY */
 
-
-/* Enable the experimental new constant interpreter by default */
-#define CLANG_USE_EXPERIMENTAL_CONST_INTERP 0
-
 /* Define if __emutls_get_address is available in the compiler runtime */
 #define CLANG_HAVE_EMUTLS_GET_ADDRESS 1
 
