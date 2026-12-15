@@ -36,7 +36,6 @@
  */
 
 #include "regex_impl.h"
-#include <ctype.h>
 #include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -541,7 +540,7 @@ static void p_ere_exp(struct parse *p) {
       MUSTEAT('{', REG_BADRPT);
 
       backrefnum = 0;
-      while (MORE() && isdigit((uch)PEEK())) {
+      while (MORE() && reg_isdigit((uch)PEEK())) {
         c = GETNEXT();
         backrefnum = backrefnum * 10 + c - '0';
       }
@@ -594,7 +593,7 @@ static void p_ere_exp(struct parse *p) {
     p->g->backrefs = 1;
     break;
   case '{': /* okay as ordinary except if digit follows */
-    REQUIRE(!MORE() || !isdigit((uch)PEEK()), REG_BADRPT);
+    REQUIRE(!MORE() || !reg_isdigit((uch)PEEK()), REG_BADRPT);
     LLVM_FALLTHROUGH;
   default:
     ordinary(p, c);
@@ -606,7 +605,7 @@ static void p_ere_exp(struct parse *p) {
   c = PEEK();
   /* we call { a repetition if followed by a digit */
   if (!(c == '*' || c == '+' || c == '?' ||
-        (c == '{' && MORE2() && isdigit((uch)PEEK2()))))
+        (c == '{' && MORE2() && reg_isdigit((uch)PEEK2()))))
     return; /* no repetition, we're done */
   NEXT();
 
@@ -635,7 +634,7 @@ static void p_ere_exp(struct parse *p) {
   case '{':
     count = p_count(p);
     if (EAT(',')) {
-      if (isdigit((uch)PEEK())) {
+      if (reg_isdigit((uch)PEEK())) {
         count2 = p_count(p);
         REQUIRE(count <= count2, REG_BADBR);
       } else /* single number with comma */
@@ -656,7 +655,7 @@ static void p_ere_exp(struct parse *p) {
     return;
   c = PEEK();
   if (!(c == '*' || c == '+' || c == '?' ||
-        (c == '{' && MORE2() && isdigit((uch)PEEK2()))))
+        (c == '{' && MORE2() && reg_isdigit((uch)PEEK2()))))
     return;
   SETERROR(REG_BADRPT);
 }
@@ -803,7 +802,7 @@ p_simp_re(struct parse *p,
   } else if (EATTWO('\\', '{')) {
     count = p_count(p);
     if (EAT(',')) {
-      if (MORE() && isdigit((uch)PEEK())) {
+      if (MORE() && reg_isdigit((uch)PEEK())) {
         count2 = p_count(p);
         REQUIRE(count <= count2, REG_BADBR);
       } else /* single number with comma */
@@ -831,7 +830,7 @@ p_count(struct parse *p) {
   int count = 0;
   int ndigits = 0;
 
-  while (MORE() && isdigit((uch)PEEK()) && count <= DUPMAX) {
+  while (MORE() && reg_isdigit((uch)PEEK()) && count <= DUPMAX) {
     count = count * 10 + (GETNEXT() - '0');
     ndigits++;
   }

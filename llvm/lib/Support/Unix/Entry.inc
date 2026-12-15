@@ -18,9 +18,16 @@
 //
 //===----------------------------------------------------------------------===//
 
+#include "../LinuxSyscalls.h"
 #include <cstdlib>
 
+const unsigned long *llvm::linux::AuxiliaryVector = nullptr;
+
 extern "C" {
+
+/// The environment, the one the kernel passed (libc.so.6 keeps its own
+/// pointer to the same array).
+char **environ = nullptr;
 
 /// The program's main, by another name: C++ code cannot refer to main.
 int programMain(int, char **) __asm__("main");
@@ -43,6 +50,12 @@ extern void (*__init_array_end[])(int, char **, char **)
   int Argc = int(Stack[0]);
   char **Argv = reinterpret_cast<char **>(Stack + 1);
   char **Environment = Argv + Argc + 1;
+  environ = Environment;
+  char **Variable = Environment;
+  while (*Variable)
+    ++Variable;
+  llvm::linux::AuxiliaryVector =
+      reinterpret_cast<const unsigned long *>(Variable + 1);
   if (Finalizer)
     __cxa_atexit(reinterpret_cast<void (*)(void *)>(Finalizer), nullptr,
                  nullptr);

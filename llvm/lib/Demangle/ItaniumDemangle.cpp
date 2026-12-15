@@ -63,6 +63,82 @@ size_t itanium_demangle::formatHexDouble(double Value, char *Out) {
     *P++ = Digits[--N];
   return size_t(P - Out);
 }
+#elif defined(__x86_64__)
+namespace {
+/// glibc's %a after the sign: "inf" or "nan" for those, else "0x", the
+/// leading digit, the fraction's \p Nibbles hex digits without trailing
+/// zeros (after a '.', none if all are zero), and the binary exponent.
+char *putHexFloat(char *P, char Leading, uint64_t Fraction, int Nibbles,
+                  int Exponent) {
+  *P++ = '0';
+  *P++ = 'x';
+  *P++ = Leading;
+  if (Fraction) {
+    *P++ = '.';
+    for (int Shift = 4 * (Nibbles - 1); Fraction; Shift -= 4) {
+      *P++ = "0123456789abcdef"[Fraction >> Shift & 15];
+      Fraction &= (uint64_t(1) << Shift) - 1;
+    }
+  }
+  *P++ = 'p';
+  *P++ = Exponent < 0 ? '-' : '+';
+  unsigned Magnitude = unsigned(Exponent < 0 ? -Exponent : Exponent);
+  char Digits[8];
+  int N = 0;
+  do
+    Digits[N++] = char('0' + Magnitude % 10);
+  while (Magnitude /= 10);
+  while (N)
+    *P++ = Digits[--N];
+  return P;
+}
+
+char *putText(char *P, const char *Text) {
+  while (*Text)
+    *P++ = *Text++;
+  return P;
+}
+} // namespace
+
+size_t itanium_demangle::formatHexDouble(double Value, char *Out) {
+  uint64_t Bits;
+  std::memcpy(&Bits, &Value, sizeof(Bits));
+  char *P = Out;
+  if (Bits >> 63)
+    *P++ = '-';
+  int Exponent = int(Bits >> 52 & 0x7FF);
+  uint64_t Mantissa = Bits & ((uint64_t(1) << 52) - 1);
+  if (Exponent == 0x7FF)
+    return size_t(putText(P, Mantissa ? "nan" : "inf") - Out);
+  int Binary = Exponent ? Exponent - 1023 : Mantissa ? -1022 : 0;
+  return size_t(putHexFloat(P, Exponent ? '1' : '0', Mantissa, 13, Binary) -
+                Out);
+}
+
+size_t itanium_demangle::formatHexLongDouble(long double Value, char *Out) {
+  uint64_t Mantissa; // the integer bit and 63 bits of fraction
+  uint16_t SignExponent;
+  std::memcpy(&Mantissa, &Value, sizeof(Mantissa));
+  std::memcpy(&SignExponent, reinterpret_cast<const char *>(&Value) + 8,
+              sizeof(SignExponent));
+  char *P = Out;
+  if (SignExponent >> 15)
+    *P++ = '-';
+  // Without the integer bit, an encoding with a nonzero exponent is invalid
+  // on x87 (an unnormal, a pseudo-infinity or a pseudo-NaN): glibc's isnan
+  // finds it unordered, so printf writes "nan".
+  int Exponent = SignExponent & 0x7FFF;
+  bool IntegerBit = Mantissa >> 63;
+  if (Exponent && !IntegerBit)
+    return size_t(putText(P, "nan") - Out);
+  if (Exponent == 0x7FFF)
+    return size_t(putText(P, Mantissa << 1 ? "nan" : "inf") - Out);
+  // The leading hex digit takes the integer bit and three fraction bits.
+  int Binary = Exponent ? Exponent - 16386 : Mantissa ? -16385 : 0;
+  return size_t(putHexFloat(P, "0123456789abcdef"[Mantissa >> 60],
+                            Mantissa & ((uint64_t(1) << 60) - 1), 15, Binary) -
+                Out);
+}
 #endif
 
 // <discriminator> := _ <non-negative number>      # when number < 10

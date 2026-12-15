@@ -8,7 +8,7 @@
 //
 // The rest of the C runtime's startup on Windows, Zap's own, for the shipped
 // programs (clang, lld, llvm-ar, llvm-profdata), which link no C runtime: the
-// entry point (initializers, the narrow argv, main), exit and atexit, abort,
+// entry point (initializers, the UTF-8 argv, main), exit and atexit, abort,
 // errno and the exception handler of __try/__except, each as the Universal C
 // runtime and the Visual C++ runtime do it.
 //
@@ -187,12 +187,12 @@ EXCEPTION_DISPOSITION __cdecl __C_specific_handler(
 /// name up to a space or tab outside quotes (quotes dropped), then arguments
 /// split at spaces and tabs outside quotes, where 2n backslashes before a
 /// quote are n and the quote toggles quoting (or, doubled in quotes, is a
-/// quote), 2n+1 are n and a quote, and others are themselves. A lead byte of
-/// a double-byte code page takes its trail byte along. Writes Argv (Count
-/// entries and a null) and Text when given, and counts.
+/// quote), 2n+1 are n and a quote, and others are themselves. The line is
+/// UTF-8, whose multibyte sequences hold none of these bytes, so the split is
+/// the one of the UTF-16 line (wmain's argv). Writes Argv (Count entries and a
+/// null) and Text when given, and counts.
 static void splitCommandLine(const char *Line, char **Argv, char *Text,
                              size_t &Count, size_t &Characters) {
-  auto LeadByte = [](char C) { return ::IsDBCSLeadByte(BYTE(C)) != 0; };
   Characters = 0;
   Count = 1;
   const char *P = Line;
@@ -210,12 +210,6 @@ static void splitCommandLine(const char *Line, char **Argv, char *Text,
     if (Text)
       *Text++ = *P;
     C = *P++;
-    if (LeadByte(C)) {
-      ++Characters;
-      if (Text)
-        *Text++ = *P;
-      ++P;
-    }
   } while (C != '\0' && (Quoted || (C != ' ' && C != '\t')));
   if (C == '\0')
     --P;
@@ -260,12 +254,6 @@ static void splitCommandLine(const char *Line, char **Argv, char *Text,
       if (Copy) {
         if (Text)
           *Text++ = *P;
-        if (LeadByte(*P)) {
-          ++P;
-          ++Characters;
-          if (Text)
-            *Text++ = *P;
-        }
         ++Characters;
       }
       ++P;
@@ -280,7 +268,8 @@ static void splitCommandLine(const char *Line, char **Argv, char *Text,
 }
 
 /// The entry point of a console program: the initializers, then main with
-/// the C runtime's narrow argv of the command line, then exit.
+/// the argv of the command line in the process parameters, in UTF-8 (as
+/// LLVM's file and stream functions take text), then exit.
 void mainCRTStartup() {
   for (const CInitializer *I = &CInitializersBegin + 1; I < &CInitializersEnd;
        ++I)
@@ -288,7 +277,17 @@ void mainCRTStartup() {
       ::ExitProcess(255);
   runAll(&InitializersBegin, &InitializersEnd);
 
-  const char *Line = ::GetCommandLineA();
+  // An unpaired surrogate becomes U+FFFD, as in InitLLVM's UTF-8 argv.
+  const UNICODE_STRING &Wide = llvm::sys::windows::commandLine();
+  int WideLength = int(Wide.Length / sizeof(wchar_t));
+  int Bytes = ::WideCharToMultiByte(CP_UTF8, 0, Wide.Buffer, WideLength,
+                                    nullptr, 0, nullptr, nullptr);
+  auto *Line = static_cast<char *>(std::malloc(size_t(Bytes) + 1));
+  if (!Line)
+    llvm::report_bad_alloc_error("Allocation failed");
+  ::WideCharToMultiByte(CP_UTF8, 0, Wide.Buffer, WideLength, Line, Bytes,
+                        nullptr, nullptr);
+  Line[Bytes] = '\0';
   size_t Count, Characters;
   splitCommandLine(Line, nullptr, nullptr, Count, Characters);
   auto **Argv = static_cast<char **>(
@@ -297,6 +296,7 @@ void mainCRTStartup() {
     llvm::report_bad_alloc_error("Allocation failed");
   splitCommandLine(Line, Argv, reinterpret_cast<char *>(Argv + Count), Count,
                    Characters);
+  std::free(Line);
   exit(main(int(Count - 1), Argv));
 }
 

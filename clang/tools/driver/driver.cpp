@@ -514,7 +514,7 @@ static uint64_t residentBytes() {
       StringRef(Text, size_t(Got)).split(' ').second.split(' ').first
           .getAsInteger(10, Pages))
     return 0;
-  return Pages * uint64_t(sysconf(_SC_PAGESIZE));
+  return Pages * uint64_t(llvm::sys::Process::getPageSizeEstimate());
 }
 
 // Reads or writes all of Bytes; false at the end of the stream or an error.

@@ -50,11 +50,13 @@ static int test_dir(char ret[PATH_MAX], const char *dir, const char *bin) {
   struct stat sb;
   char fullpath[PATH_MAX];
 
-  int chars = snprintf(fullpath, PATH_MAX, "%s/%s", dir, bin);
-  // We cannot write PATH_MAX characters because the string will be terminated
-  // with a null character. Fail if truncation happened.
-  if (chars >= PATH_MAX)
+  // dir/bin and its null must fit in PATH_MAX characters.
+  size_t DirLength = strlen(dir), BinLength = strlen(bin);
+  if (DirLength + 1 + BinLength >= PATH_MAX)
     return 1;
+  memcpy(fullpath, dir, DirLength);
+  fullpath[DirLength] = '/';
+  memcpy(fullpath + DirLength + 1, bin, BinLength + 1);
   if (!realpath(fullpath, ret))
     return 1;
   if (stat(fullpath, &sb) != 0)
@@ -84,22 +86,17 @@ static char *getprogpath(char ret[PATH_MAX], const char *bin) {
     return nullptr;
   }
 
-  /* Third approach: $PATH */
-  char *pv;
-  if ((pv = getenv("PATH")) == nullptr)
+  /* Third approach: $PATH, its directories between colons (empty ones
+     skipped) */
+  const char *pv = getenv("PATH");
+  if (pv == nullptr)
     return nullptr;
-  char *s = strdup(pv);
-  if (!s)
-    return nullptr;
-  char *state;
-  for (char *t = strtok_r(s, ":", &state); t != nullptr;
-       t = strtok_r(nullptr, ":", &state)) {
-    if (test_dir(ret, t, bin) == 0) {
-      free(s);
+  for (StringRef Rest = pv; !Rest.empty();) {
+    auto [Dir, Next] = Rest.split(':');
+    Rest = Next;
+    if (!Dir.empty() && test_dir(ret, SmallString<256>(Dir).c_str(), bin) == 0)
       return ret;
-    }
   }
-  free(s);
   return nullptr;
 }
 
@@ -402,15 +399,13 @@ static void expandTildeExpr(SmallVectorImpl<char> &Path) {
 
   // This is a string of the form ~username/, look up this user's entry in the
   // password database.
-  std::unique_ptr<char[]> Buf;
-  long BufSize = sysconf(_SC_GETPW_R_SIZE_MAX);
-  if (BufSize <= 0)
-    BufSize = 16384;
-  Buf = std::make_unique<char[]>(BufSize);
+  // glibc's sysconf(_SC_GETPW_R_SIZE_MAX).
+  constexpr long BufSize = NSS_BUFLEN_PASSWD;
+  char Buf[BufSize];
   struct passwd Pwd;
   std::string User = Expr.str();
   struct passwd *Entry = nullptr;
-  getpwnam_r(User.c_str(), &Pwd, Buf.get(), BufSize, &Entry);
+  getpwnam_r(User.c_str(), &Pwd, Buf, BufSize, &Entry);
 
   if (!Entry || !Entry->pw_dir) {
     // Unable to look up the entry, just return back the original path.
@@ -727,9 +722,12 @@ std::error_code openFileForRead(const Twine &Name, int &ResultFD,
   RealPath->clear();
   char Buffer[PATH_MAX];
   if (hasProcSelfFD()) {
-    char ProcPath[64];
-    snprintf(ProcPath, sizeof(ProcPath), "/proc/self/fd/%d", ResultFD);
-    ssize_t CharCount = ::readlink(ProcPath, Buffer, sizeof(Buffer));
+    SmallString<64> ProcPath;
+    ssize_t CharCount = ::readlink(
+        (Twine("/proc/self/fd/") + Twine(ResultFD))
+            .toNullTerminatedStringRef(ProcPath)
+            .data(),
+        Buffer, sizeof(Buffer));
     if (CharCount > 0)
       RealPath->append(Buffer, Buffer + CharCount);
   } else {
@@ -884,17 +882,15 @@ std::error_code real_path(const Twine &path, SmallVectorImpl<char> &dest,
 namespace path {
 
 bool home_directory(SmallVectorImpl<char> &result) {
-  std::unique_ptr<char[]> Buf;
+  // glibc's sysconf(_SC_GETPW_R_SIZE_MAX).
+  constexpr long BufSize = NSS_BUFLEN_PASSWD;
+  char Buf[BufSize];
   std::optional<std::string> Home = Process::GetEnv("HOME");
   const char *RequestedDir = Home ? Home->c_str() : nullptr;
   if (!RequestedDir) {
-    long BufSize = sysconf(_SC_GETPW_R_SIZE_MAX);
-    if (BufSize <= 0)
-      BufSize = 16384;
-    Buf = std::make_unique<char[]>(BufSize);
     struct passwd Pwd;
     struct passwd *pw = nullptr;
-    getpwuid_r(getuid(), &Pwd, Buf.get(), BufSize, &pw);
+    getpwuid_r(getuid(), &Pwd, Buf, BufSize, &pw);
     if (pw && pw->pw_dir)
       RequestedDir = pw->pw_dir;
   }

@@ -493,7 +493,16 @@ llvm::sys::writeFileWithEncoding(StringRef FileName, StringRef Contents,
 
 bool llvm::sys::commandLineFitsWithinSystemLimits(StringRef Program,
                                                   ArrayRef<StringRef> Args) {
-  static long ArgMax = sysconf(_SC_ARG_MAX);
+  // glibc's sysconf(_SC_ARG_MAX): a quarter of the stack limit, at least
+  // the old ARG_MAX of 128 KiB.
+  static long ArgMax = [] {
+    long Legacy = 131072;
+    struct rlimit Stack;
+    if (getrlimit(RLIMIT_STACK, &Stack) != 0)
+      return Legacy;
+    long Quarter = long(Stack.rlim_cur / 4);
+    return Quarter > Legacy ? Quarter : Legacy;
+  }();
   // POSIX requires that _POSIX_ARG_MAX is 4096, which is the lowest possible
   // value for ARG_MAX on a POSIX compliant system.
   static long ArgMin = _POSIX_ARG_MAX;

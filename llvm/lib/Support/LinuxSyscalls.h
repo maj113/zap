@@ -45,6 +45,10 @@ inline long syscall6(long Number, long A, long B, long C, long D, long E,
   return Result;
 }
 
+/// The auxiliary vector the kernel passed the program (type and value pairs
+/// up to AT_NULL), which _start records (Unix/Entry.inc), else null.
+extern const unsigned long *AuxiliaryVector;
+
 inline bool syscallFailed(long Result) {
   return static_cast<unsigned long>(Result) > static_cast<unsigned long>(-4096);
 }

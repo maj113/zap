@@ -2597,10 +2597,17 @@ public:
 
 template <class Float> struct FloatData;
 
-#ifdef _WIN32
+#if defined(_WIN32)
 /// \p Value as the Microsoft C runtime's printf("%a") writes it (long double
 /// is double there), into \p Out (24 bytes); returns its length.
 DEMANGLE_ABI size_t formatHexDouble(double Value, char *Out);
+#elif defined(__x86_64__)
+/// \p Value as glibc's printf("%a") writes it, into \p Out (24 bytes);
+/// returns its length.
+DEMANGLE_ABI size_t formatHexDouble(double Value, char *Out);
+/// \p Value (x87's 80 bits) as glibc's printf("%La") writes it, into \p Out
+/// (32 bytes); returns its length.
+DEMANGLE_ABI size_t formatHexLongDouble(long double Value, char *Out);
 #endif
 
 namespace float_literal_impl {
@@ -2649,8 +2656,14 @@ public:
       std::reverse(buf, e);
 #endif
       char num[FloatData<Float>::max_demangled_size] = {0};
-#ifdef _WIN32
+#if defined(_WIN32)
       OB += std::string_view(num, formatHexDouble(double(value), num));
+      OB += std::strchr(FloatData<Float>::spec, 'a') + 1; // f, L or nothing
+#elif defined(__x86_64__)
+      if constexpr (std::is_same_v<Float, long double>)
+        OB += std::string_view(num, formatHexLongDouble(value, num));
+      else
+        OB += std::string_view(num, formatHexDouble(double(value), num));
       OB += std::strchr(FloatData<Float>::spec, 'a') + 1; // f, L or nothing
 #else
       int n = snprintf(num, sizeof(num), FloatData<Float>::spec, value);
