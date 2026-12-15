@@ -123,7 +123,6 @@ end
 # The host's configuration and the version, written into the tree before anything runs (only when they change)
 configure ${host}/llvm/Config/config.h ${generated}/llvm/include/llvm/Config/config.h
 configure ${host}/llvm/Config/llvm-config.h ${generated}/llvm/include/llvm/Config/llvm-config.h
-configure ${config}/llvm/Config/abi-breaking.h ${generated}/llvm/include/llvm/Config/abi-breaking.h
 configure ${config}/llvm/Config/Targets.def ${generated}/llvm/include/llvm/Config/Targets.def
 configure ${config}/llvm/Config/AsmParsers.def ${generated}/llvm/include/llvm/Config/AsmParsers.def
 configure ${config}/llvm/Config/AsmPrinters.def ${generated}/llvm/include/llvm/Config/AsmPrinters.def
