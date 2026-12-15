@@ -77,6 +77,7 @@ set images ${bin}/clang ${bin}/clang++ ${bin}/lld-link ${bin}/ld.lld ${bin}/ld64
     ${bin}/llvm-profdata
 generate ${tree}/imports.checked FROM ${images} ${bin}/zap-build RUN =stamp $out ${python}
     ${source}/utils/zap/audit_imports.py ${bin}
-default ${tree}/imports.checked
+# An instrumented build links the C and C++ runtimes for the profile runtime: no audit for it (it is never shipped)
+default !instrument:${tree}/imports.checked
 end
 end
