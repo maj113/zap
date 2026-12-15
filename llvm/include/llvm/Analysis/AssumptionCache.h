@@ -225,6 +225,10 @@ class LLVM_ABI AssumptionCacheTracker : public ImmutablePass {
   FunctionCallsMap AssumptionCaches;
   /// The tracker whose caches this one hands out, or null.
   AssumptionCacheTracker *Main = nullptr;
+  /// Set while other threads use the caches (parallel machine code generation
+  /// that emits in order, while the main pass manager runs on): its frees of
+  /// dead analyses keep them.
+  bool Kept = false;
 
 public:
   /// Get the cached assumptions for a function.
@@ -240,7 +244,11 @@ public:
   explicit AssumptionCacheTracker(AssumptionCacheTracker &Main);
   ~AssumptionCacheTracker() override;
 
-  void releaseMemory() override { AssumptionCaches.shrink_and_clear(); }
+  void releaseMemory() override {
+    if (!Kept)
+      AssumptionCaches.shrink_and_clear();
+  }
+  void setKept(bool K) { Kept = K; }
 
   static char ID; // Pass identification, replacement for typeid
 };

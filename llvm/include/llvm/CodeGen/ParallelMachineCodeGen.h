@@ -14,7 +14,11 @@
 /// sees the code generation results of another function (its IPRA register
 /// mask, attributes that code generation adds) exactly when the serial
 /// pipeline compiles that function first, after waiting for it. Everything
-/// from the outliner on (and so all emission) stays serial.
+/// from the outliner on stays serial. Without the outliner the serial pipeline
+/// emits each function right after its machine passes: the main thread then
+/// emits the functions in that order, each once it is compiled, while the
+/// worker threads compile the functions after it (at most a window ahead of
+/// the emission).
 //===----------------------------------------------------------------------===//
 
 #ifndef LLVM_CODEGEN_PARALLELMACHINECODEGEN_H
@@ -29,9 +33,12 @@
 
 namespace llvm {
 
+class AssumptionCacheTracker;
 class Function;
+class MachineModuleInfo;
 class Module;
-class Pass;
+class PhysicalRegisterUsageInfo;
+class TargetLibraryInfo;
 class TargetMachine;
 class TargetOptions;
 
@@ -41,14 +48,24 @@ class FunctionPassManager;
 
 namespace pcg {
 
+/// The main pipeline's analyses that the worker pipelines share (those that
+/// keep state across functions: MachineModuleInfo, IPRA register masks,
+/// assumption caches) and its library info, looked up once on the main thread:
+/// with emission in order the main pipeline runs other passes while worker
+/// threads build pipelines, and its pass manager's lookups are not safe then.
+/// The machine code range only: MMI and PRUI.
+struct MainAnalyses {
+  MachineModuleInfo *MMI = nullptr;
+  PhysicalRegisterUsageInfo *PRUI = nullptr;
+  AssumptionCacheTracker *ACT = nullptr;
+  const TargetLibraryInfo *TLI = nullptr;
+};
+
 /// Builds one thread's copy of the parallel range \p Range of the pipeline
 /// (TargetPassConfig: 0 is the machine code range, 1 and up the ranges of IR
-/// passes): its own pass instances, sharing the analyses of the main
-/// pipeline's run pass \p Main that keep state across functions
-/// (MachineModuleInfo, IPRA register masks, assumption caches) and configured
-/// with its library info.
+/// passes): its own pass instances, sharing the main pipeline's analyses.
 using WorkerFactory = std::function<std::unique_ptr<legacy::FunctionPassManager>(
-    Module &, Pass &Main, unsigned Range)>;
+    Module &, const MainAnalyses &, unsigned Range)>;
 
 /// The parallel part of one code generation pipeline.
 struct Pipeline {
@@ -56,8 +73,11 @@ struct Pipeline {
   const TargetMachine *TM = nullptr;
   WorkerFactory Factory;
   /// The functions in the order in which the serial pipeline compiles them
-  /// (bottom-up call graph order with IPRA), filled by the record pass.
+  /// (bottom-up call graph order with IPRA), filled by the record pass, or
+  /// with emission in order by the order pass before the first function.
   SmallVector<Function *, 0> Order;
+  /// No outliner: emission in order (TargetPassConfig::beginIRRegion).
+  bool EmitInOrder = false;
 };
 
 /// The thread count asked for: BackendOpts.MachineCodeGenThreads
