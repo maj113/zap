@@ -19,16 +19,6 @@
 
 namespace clang {
 
-/// Preprocessor extension embed parameter "clang::offset"
-/// `clang::offset( constant-expression )`
-class PPEmbedParameterOffset : public PPDirectiveParameter {
-public:
-  size_t Offset;
-
-  PPEmbedParameterOffset(size_t Offset, SourceRange R)
-      : PPDirectiveParameter(R), Offset(Offset) {}
-};
-
 /// Preprocessor standard embed parameter "limit"
 /// `limit( constant-expression )`
 class PPEmbedParameterLimit : public PPDirectiveParameter {
@@ -71,7 +61,6 @@ public:
 
 struct LexEmbedParametersResult {
   std::optional<PPEmbedParameterLimit> MaybeLimitParam;
-  std::optional<PPEmbedParameterOffset> MaybeOffsetParam;
   std::optional<PPEmbedParameterIfEmpty> MaybeIfEmptyParam;
   std::optional<PPEmbedParameterPrefix> MaybePrefixParam;
   std::optional<PPEmbedParameterSuffix> MaybeSuffixParam;

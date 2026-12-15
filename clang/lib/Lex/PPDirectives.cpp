@@ -3187,15 +3187,6 @@ Preprocessor::LexEmbedParameters(Token &CurTok, bool ForHasEmbed) {
         return std::nullopt;
       Result.MaybeLimitParam =
           PPEmbedParameterLimit{*Limit, {ParamStartLoc, CurTok.getLocation()}};
-    } else if (Parameter == "clang::offset") {
-      if (Result.MaybeOffsetParam)
-        Diag(CurTok, diag::err_pp_embed_dup_params) << Parameter;
-
-      std::optional<size_t> Offset = LexParenthesizedIntegerExpr();
-      if (!Offset)
-        return std::nullopt;
-      Result.MaybeOffsetParam = PPEmbedParameterOffset{
-          *Offset, {ParamStartLoc, CurTok.getLocation()}};
     } else if (Parameter == "prefix") {
       if (Result.MaybePrefixParam)
         Diag(CurTok, diag::err_pp_embed_dup_params) << Parameter;
@@ -3368,21 +3359,9 @@ void Preprocessor::HandleEmbedDirective(SourceLocation HashLoc,
     return;
   }
 
-  // The order is important between 'offset' and 'limit'; we want to offset
-  // first and then limit second; otherwise we may reduce the notional resource
-  // size to something too small to offset into.
-  if (Params->MaybeOffsetParam) {
-    // FIXME: just like with the limit() and if_empty() parameters, this loses
-    // source fidelity in the AST; it has no idea that there was an offset
-    // involved.
-    // offsets all the way to the end of the file make for an empty file.
-    BinaryContents = BinaryContents.substr(Params->MaybeOffsetParam->Offset);
-  }
-
   if (Params->MaybeLimitParam) {
-    // FIXME: just like with the clang::offset() and if_empty() parameters,
-    // this loses source fidelity in the AST; it has no idea there was a limit
-    // involved.
+    // FIXME: just like with the if_empty() parameter, this loses source
+    // fidelity in the AST; it has no idea there was a limit involved.
     BinaryContents = BinaryContents.substr(0, Params->MaybeLimitParam->Limit);
   }
 
