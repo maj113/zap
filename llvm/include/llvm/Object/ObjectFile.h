@@ -320,13 +320,6 @@ public:
   /// True if this is a relocatable object (.o/.obj).
   virtual bool isRelocatableObject() const = 0;
 
-  /// @returns Pointer to ObjectFile subclass to handle this type of object.
-  /// @param ObjectPath The path to the object file. ObjectPath.isObject must
-  ///        return true.
-  /// Create ObjectFile from path.
-  static Expected<OwningBinary<ObjectFile>>
-  createObjectFile(StringRef ObjectPath);
-
   static Expected<std::unique_ptr<ObjectFile>>
   createObjectFile(MemoryBufferRef Object, llvm::file_magic Type,
                    bool InitContent = true);

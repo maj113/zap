@@ -1139,13 +1139,6 @@ void ToolChain::addExternCSystemInclude(const ArgList &DriverArgs,
   CC1Args.push_back(DriverArgs.MakeArgString(Path));
 }
 
-void ToolChain::addExternCSystemIncludeIfExists(const ArgList &DriverArgs,
-                                                ArgStringList &CC1Args,
-                                                const Twine &Path) {
-  if (llvm::sys::fs::exists(Path))
-    addExternCSystemInclude(DriverArgs, CC1Args, Path);
-}
-
 /// Utility function to add a system include directory to CC1 arguments.
 /*static*/ void ToolChain::addSystemInclude(const ArgList &DriverArgs,
                                             ArgStringList &CC1Args,
