@@ -106,14 +106,17 @@ bool link(ArrayRef<const char *> args, llvm::raw_ostream &stdoutOS,
 
 // Drop directory components and replace extension with
 // ".exe", ".dll" or ".sys".
-static std::string getOutputPath(StringRef path, bool isDll, bool isDriver) {
+static SmallString<128> getOutputPath(StringRef path, bool isDll,
+                                      bool isDriver) {
   StringRef ext = ".exe";
   if (isDll)
     ext = ".dll";
   else if (isDriver)
     ext = ".sys";
 
-  return (sys::path::stem(path) + ext).str();
+  SmallString<128> out(sys::path::stem(path));
+  out += ext;
+  return out;
 }
 
 namespace {
@@ -786,9 +789,8 @@ void LinkerDriver::detectWinSysRoot(const opt::InputArgList &Args) {
   }
 }
 
-void LinkerDriver::addClangLibSearchPaths(const std::string &argv0) {
-  std::string lldBinary = sys::fs::getMainExecutable(argv0.c_str(), nullptr);
-  SmallString<128> binDir(lldBinary);
+void LinkerDriver::addClangLibSearchPaths(const char *argv0) {
+  SmallString<128> binDir(sys::fs::getMainExecutable(argv0, nullptr));
   sys::path::remove_filename(binDir);                 // remove lld-link.exe
   StringRef rootDir = sys::path::parent_path(binDir); // remove 'bin'
 
@@ -797,8 +799,8 @@ void LinkerDriver::addClangLibSearchPaths(const std::string &argv0) {
 
   // Add the resource dir library path
   SmallString<128> runtimeLibDir(rootDir);
-  sys::path::append(runtimeLibDir, "lib", "clang",
-                    std::to_string(LLVM_VERSION_MAJOR), "lib");
+  sys::path::append(runtimeLibDir, "lib", "clang", Twine(LLVM_VERSION_MAJOR),
+                    "lib");
   // Resource dir + osname, which is hardcoded to windows since we are in the
   // COFF driver.
   SmallString<128> runtimeLibDirWithOS(runtimeLibDir);
@@ -863,15 +865,17 @@ static std::string rewritePath(StringRef s) {
 }
 
 // Returns "--name=" for an option given as "--name=value" or "--name value".
-static std::string eqSpelling(const opt::Arg &arg) {
-  StringRef name = arg.getOption().getPrefixedName();
-  return name.ends_with("=") ? name.str() : (name + "=").str();
+static SmallString<64> eqSpelling(const opt::Arg &arg) {
+  SmallString<64> name(arg.getOption().getPrefixedName());
+  if (!name.ends_with("="))
+    name += '=';
+  return name;
 }
 
 // Reconstructs command line arguments so that so that you can re-run
 // the same command with the same inputs. This is for --reproduce.
-static std::string createResponseFile(const opt::InputArgList &args,
-                                      ArrayRef<StringRef> searchPaths) {
+static SmallString<0> createResponseFile(const opt::InputArgList &args,
+                                         ArrayRef<StringRef> searchPaths) {
   SmallString<0> data;
   raw_svector_ostream os(data);
 
@@ -912,12 +916,10 @@ static std::string createResponseFile(const opt::InputArgList &args,
     }
   }
 
-  for (StringRef path : searchPaths) {
-    std::string relPath = relativeToRoot(path);
-    os << "-L" << quote(relPath) << "\n";
-  }
+  for (StringRef path : searchPaths)
+    os << "-L" << quote(relativeToRoot(path)) << "\n";
 
-  return std::string(data);
+  return data;
 }
 
 static unsigned parseDebugTypes(COFFLinkerContext &ctx,
@@ -954,12 +956,12 @@ static unsigned parseDebugTypes(COFFLinkerContext &ctx,
   return debugTypes;
 }
 
-std::string LinkerDriver::getImplibPath() {
+SmallString<128> LinkerDriver::getImplibPath() {
   if (!ctx.config.implib.empty())
-    return std::string(ctx.config.implib);
+    return SmallString<128>(ctx.config.implib);
   SmallString<128> out = StringRef(ctx.config.outputFile);
   sys::path::replace_extension(out, ".lib");
-  return std::string(out);
+  return out;
 }
 
 // The import name is calculated as follows:
@@ -969,7 +971,7 @@ std::string LinkerDriver::getImplibPath() {
 //   LINK | {value}        | {value}.{.dll/.exe} | {output name}
 //    LIB | {value}        | {value}.dll         | {output name}.dll
 //
-std::string LinkerDriver::getImportName(bool asLib) {
+SmallString<128> LinkerDriver::getImportName(bool asLib) {
   SmallString<128> out;
 
   if (ctx.config.importName.empty()) {
@@ -983,14 +985,14 @@ std::string LinkerDriver::getImportName(bool asLib) {
                                    (ctx.config.dll || asLib) ? ".dll" : ".exe");
   }
 
-  return std::string(out);
+  return out;
 }
 
 void LinkerDriver::createImportLibrary(bool asLib) {
-  std::vector<COFFShortExport> exports, nativeExports;
+  SmallVector<COFFShortExport, 0> exports, nativeExports;
 
   auto getExports = [](SymbolTable &symtab,
-                       std::vector<COFFShortExport> &exports) {
+                       SmallVectorImpl<COFFShortExport> &exports) {
     for (Export &e1 : symtab.exports) {
       COFFShortExport e2;
       e2.Name = e1.name;
@@ -1011,8 +1013,8 @@ void LinkerDriver::createImportLibrary(bool asLib) {
   if (ctx.config.machine == ARM64X)
     getExports(*ctx.hybridSymtab, nativeExports);
 
-  std::string libName = getImportName(asLib);
-  std::string path = getImplibPath();
+  SmallString<128> libName = getImportName(asLib);
+  SmallString<128> path = getImplibPath();
 
   checkError(writeImportLibrary(libName, path, exports, ctx.config.machine,
                                 /*MinGW=*/false, nativeExports));
@@ -1245,7 +1247,7 @@ void LinkerDriver::parsePDBAltPath() {
 /// trees into one resource tree.
 /// Call after ObjFile::Instances is complete.
 void LinkerDriver::convertResources() {
-  std::vector<ObjFile *> resourceObjFiles;
+  SmallVector<ObjFile *, 0> resourceObjFiles;
 
   for (ObjFile *f : ctx.objFileInstances) {
     if (f->isResourceObjFile())
@@ -1305,8 +1307,8 @@ void LinkerDriver::createECExportThunks() {
   for (Symbol *s : ctx.symtab.expSymbols) {
     if (!s->isUsedInRegularObj)
       continue;
-    std::string targetName =
-        (s->getName().substr(strlen("EXP+")) + "$hp_target").str();
+    SmallString<128> targetName(s->getName().substr(strlen("EXP+")));
+    targetName += "$hp_target";
     Symbol *sym = ctx.symtab.find(targetName);
     if (!sym)
       continue;
@@ -1376,7 +1378,7 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   opt::InputArgList args = parser.parse(argsArr);
 
   // Parse and evaluate -mllvm options.
-  std::vector<const char *> v;
+  SmallVector<const char *, 0> v;
   for (const auto *arg : args.filtered(OPT_mllvm))
     v.push_back(arg->getValue());
   resetBackendOptions();
@@ -2112,9 +2114,11 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
 
   // Set default image name if neither -o or --def set it.
   if (config->outputFile.empty()) {
-    config->outputFile = saver().save(getOutputPath(
-        (*args.filtered(OPT_INPUT, OPT_library).begin())->getValue(),
-        config->dll, config->driver));
+    config->outputFile = saver().save(
+        getOutputPath(
+            (*args.filtered(OPT_INPUT, OPT_library).begin())->getValue(),
+            config->dll, config->driver)
+            .str());
   }
 
   // Fail early if an output file is not writable.

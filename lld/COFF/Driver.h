@@ -15,6 +15,7 @@
 #include "lld/Common/Reproduce.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/FunctionExtras.h"
+#include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSet.h"
@@ -84,7 +85,7 @@ public:
 
   void addFile(InputFile *file);
 
-  void addClangLibSearchPaths(const std::string &argv0);
+  void addClangLibSearchPaths(const char *argv0);
 
   // Used by ArchiveFile to enqueue members.
   void enqueueArchiveMember(const Archive::Child &c, const Archive::Symbol &sym,
@@ -131,7 +132,7 @@ private:
 
 
 
-  std::string getImplibPath();
+  llvm::SmallString<128> getImplibPath();
 
   // The import name is calculated as follows:
   //
@@ -140,7 +141,7 @@ private:
   //   LINK | {value}        | {value}.{.dll/.exe} | {output name}
   //    LIB | {value}        | {value}.dll         | {output name}.dll
   //
-  std::string getImportName(bool asLib);
+  llvm::SmallString<128> getImportName(bool asLib);
 
 
 
@@ -245,10 +246,10 @@ private:
   // Create a resource file containing a manifest XML. The caller owns it.
   MemoryBuffer *createManifestRes();
   void createSideBySideManifest();
-  std::string createDefaultXml();
-  std::string createManifestXmlWithInternalMt(StringRef defaultXml);
-  std::string createManifestXmlWithExternalMt(StringRef defaultXml);
-  std::string createManifestXml();
+  llvm::SmallString<0> createDefaultXml();
+  llvm::SmallString<0> createManifestXmlWithInternalMt(StringRef defaultXml);
+  llvm::SmallString<0> createManifestXmlWithExternalMt(StringRef defaultXml);
+  llvm::SmallString<0> createManifestXml();
 
   // The caller owns the buffer.
   llvm::WritableMemoryBuffer *
