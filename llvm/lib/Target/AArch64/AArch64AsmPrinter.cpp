@@ -44,7 +44,6 @@
 #include "llvm/IR/Analysis.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/DebugInfoMetadata.h"
-#include "llvm/IR/Mangler.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/PassManager.h"
 #include "llvm/MC/MCAsmInfo.h"
@@ -327,7 +326,6 @@ private:
 
   void emitFunctionBodyEnd() override;
   void emitBasicBlockEnd(const MachineBasicBlock &MBB) override;
-  void emitGlobalAlias(const Module &M, const GlobalAlias &GA) override;
 
   MCSymbol *GetCPISymbol(unsigned CPID) const override;
   void emitEndOfAsmFile(Module &M) override;
@@ -976,41 +974,6 @@ void AArch64AsmPrinter::emitFunctionEntryLabel() {
   }
 
   AsmPrinter::emitFunctionEntryLabel();
-
-  if (TT.isWindowsArm64EC() && !MF->getFunction().hasLocalLinkage()) {
-    // For ARM64EC targets, a function definition's name is mangled differently
-    // from the normal symbol, emit required aliases here.
-    auto emitFunctionAlias = [&](MCSymbol *Src, MCSymbol *Dst) {
-      OutStreamer->emitSymbolAttribute(Src, MCSA_WeakAntiDep);
-      OutStreamer->emitAssignment(
-          Src, MCSymbolRefExpr::create(Dst, MMI->getContext()));
-    };
-
-    auto getSymbolFromMetadata = [&](StringRef Name) {
-      MCSymbol *Sym = nullptr;
-      if (MDNode *Node = MF->getFunction().getMetadata(Name)) {
-        StringRef NameStr = cast<MDString>(Node->getOperand(0))->getString();
-        Sym = MMI->getContext().getOrCreateSymbol(NameStr);
-      }
-      return Sym;
-    };
-
-    SmallVector<MDNode *> UnmangledNames;
-    MF->getFunction().getMetadata("arm64ec_unmangled_name", UnmangledNames);
-    for (MDNode *Node : UnmangledNames) {
-      StringRef NameStr = cast<MDString>(Node->getOperand(0))->getString();
-      MCSymbol *UnmangledSym = MMI->getContext().getOrCreateSymbol(NameStr);
-      if (std::optional<std::string> MangledName =
-              getArm64ECMangledFunctionName(UnmangledSym->getName())) {
-        MCSymbol *ECMangledSym =
-            MMI->getContext().getOrCreateSymbol(*MangledName);
-        emitFunctionAlias(UnmangledSym, ECMangledSym);
-      }
-    }
-    if (MCSymbol *ECMangledSym =
-            getSymbolFromMetadata("arm64ec_ecmangled_name"))
-      emitFunctionAlias(ECMangledSym, CurrentFnSym);
-  }
 }
 
 void AArch64AsmPrinter::emitXXStructor(const DataLayout &DL,
@@ -1041,38 +1004,6 @@ void AArch64AsmPrinter::emitXXStructor(const DataLayout &DL,
 
   // Signed pointers will be lowered by AArch64AsmPrinter::lowerConstantPtrAuth.
   AsmPrinter::emitXXStructor(DL, CV);
-}
-
-void AArch64AsmPrinter::emitGlobalAlias(const Module &M,
-                                        const GlobalAlias &GA) {
-  if (auto F = dyn_cast_or_null<Function>(GA.getAliasee())) {
-    // Global aliases must point to a definition, but unmangled patchable
-    // symbols are special and need to point to an undefined symbol with "EXP+"
-    // prefix. Such undefined symbol is resolved by the linker by creating
-    // x86 thunk that jumps back to the actual EC target.
-    if (MDNode *Node = F->getMetadata("arm64ec_exp_name")) {
-      StringRef ExpStr = cast<MDString>(Node->getOperand(0))->getString();
-      MCSymbol *ExpSym = MMI->getContext().getOrCreateSymbol(ExpStr);
-      MCSymbol *Sym = MMI->getContext().getOrCreateSymbol(GA.getName());
-
-      OutStreamer->beginCOFFSymbolDef(ExpSym);
-      OutStreamer->emitCOFFSymbolStorageClass(COFF::IMAGE_SYM_CLASS_EXTERNAL);
-      OutStreamer->emitCOFFSymbolType(COFF::IMAGE_SYM_DTYPE_FUNCTION
-                                      << COFF::SCT_COMPLEX_TYPE_SHIFT);
-      OutStreamer->endCOFFSymbolDef();
-
-      OutStreamer->beginCOFFSymbolDef(Sym);
-      OutStreamer->emitCOFFSymbolStorageClass(COFF::IMAGE_SYM_CLASS_EXTERNAL);
-      OutStreamer->emitCOFFSymbolType(COFF::IMAGE_SYM_DTYPE_FUNCTION
-                                      << COFF::SCT_COMPLEX_TYPE_SHIFT);
-      OutStreamer->endCOFFSymbolDef();
-      OutStreamer->emitSymbolAttribute(Sym, MCSA_Weak);
-      OutStreamer->emitAssignment(
-          Sym, MCSymbolRefExpr::create(ExpSym, MMI->getContext()));
-      return;
-    }
-  }
-  AsmPrinter::emitGlobalAlias(M, GA);
 }
 
 /// Small jump tables contain an unsigned byte or half, representing the offset

@@ -65,10 +65,9 @@ public:
     DsymutilJobClass,
     VerifyDebugInfoJobClass,
     StaticLibJobClass,
-    ObjcopyJobClass,
 
     JobClassFirst = PreprocessJobClass,
-    JobClassLast = ObjcopyJobClass
+    JobClassLast = StaticLibJobClass
   };
 
 private:
@@ -272,17 +271,6 @@ public:
 
   static bool classof(const Action *A) {
     return A->getKind() == StaticLibJobClass;
-  }
-};
-
-class ObjcopyJobAction : public JobAction {
-  void anchor() override;
-
-public:
-  ObjcopyJobAction(ActionList &Inputs, types::ID Type);
-
-  static bool classof(const Action *A) {
-    return A->getKind() == ObjcopyJobClass;
   }
 };
 

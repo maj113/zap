@@ -9761,7 +9761,6 @@ AArch64InstrInfo::getSerializableBitmaskMachineOperandTargetFlags() const {
       {MO_DLLIMPORT, "aarch64-dllimport"},
       {MO_PREL, "aarch64-prel"},
       {MO_TAGGED, "aarch64-tagged"},
-      {MO_ARM64EC_CALLMANGLE, "aarch64-arm64ec-callmangle"},
   };
   return ArrayRef(TargetFlags);
 }

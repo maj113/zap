@@ -95,8 +95,3 @@ void StaticLibJobAction::anchor() {}
 
 StaticLibJobAction::StaticLibJobAction(ActionList &Inputs, types::ID Type)
     : JobAction(StaticLibJobClass, Inputs, Type) {}
-
-void ObjcopyJobAction::anchor() {}
-
-ObjcopyJobAction::ObjcopyJobAction(ActionList &Inputs, types::ID Type)
-    : JobAction(ObjcopyJobClass, Inputs, Type) {}

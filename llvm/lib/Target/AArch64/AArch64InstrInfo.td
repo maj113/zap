@@ -701,12 +701,6 @@ def AArch64call_bti      : SDNode<"AArch64ISD::CALL_BTI",
                                 [SDNPHasChain, SDNPOptInGlue, SDNPOutGlue,
                                  SDNPVariadic]>;
 
-// A call with the callee in x16, i.e. "blr x16".
-def AArch64call_arm64ec_to_x64 : SDNode<"AArch64ISD::CALL_ARM64EC_TO_X64",
-                                      SDTypeProfile<0, -1, [SDTCisPtrTy<0>]>,
-                                      [SDNPHasChain, SDNPOptInGlue, SDNPOutGlue,
-                                       SDNPVariadic]>;
-
 // Function call, authenticating the callee value first:
 // AUTH_CALL chain, callee, auth key #, int disc, addr disc, operands.
 def AArch64authcall : SDNode<"AArch64ISD::AUTH_CALL",
@@ -3524,10 +3518,6 @@ let isCall = 1, Defs = [LR], Uses = [SP] in {
                 PseudoInstExpansion<(BLR GPR64:$Rn)>;
   def BLR_BTI : Pseudo<(outs), (ins variable_ops), []>,
                 Sched<[WriteBrReg]>;
-  let Uses = [X16, SP] in
-  def BLR_X16 : Pseudo<(outs), (ins), [(AArch64call_arm64ec_to_x64 X16)]>,
-                Sched<[WriteBrReg]>,
-                PseudoInstExpansion<(BLR X16)>;
 } // isCall
 
 def : Pat<(AArch64call GPR64:$Rn),

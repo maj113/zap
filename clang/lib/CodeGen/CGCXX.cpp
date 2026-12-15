@@ -37,11 +37,6 @@ bool CodeGenModule::TryEmitBaseDestructorAsAlias(const CXXDestructorDecl *D) {
   if (getCodeGenOpts().OptimizationLevel == 0)
     return true;
 
-  // Disable this optimization for ARM64EC.  FIXME: This probably should work,
-  // but getting the symbol table correct is complicated.
-  if (getTarget().getTriple().isWindowsArm64EC())
-    return true;
-
   // If the destructor doesn't have a trivial body, we have to emit it
   // separately.
   if (!D->hasTrivialBody())

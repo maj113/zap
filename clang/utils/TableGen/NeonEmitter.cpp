@@ -2285,7 +2285,7 @@ static void emitNeonTypeDefs(const std::string& types, raw_ostream &OS) {
       InIfdef = false;
     }
     if (!InIfdef && IsA64) {
-      OS << "#if defined(__aarch64__) || defined(__arm64ec__)\n";
+      OS << "#if defined(__aarch64__)\n";
       InIfdef = true;
     }
 
@@ -2318,7 +2318,7 @@ static void emitNeonTypeDefs(const std::string& types, raw_ostream &OS) {
         InIfdef = false;
       }
       if (!InIfdef && IsA64) {
-        OS << "#if defined(__aarch64__) || defined(__arm64ec__)\n";
+        OS << "#if defined(__aarch64__)\n";
         InIfdef = true;
       }
 
@@ -2384,8 +2384,7 @@ void NeonEmitter::run(raw_ostream &OS) {
   OS << "#ifndef __ARM_NEON_H\n";
   OS << "#define __ARM_NEON_H\n\n";
 
-  OS << "#if !defined(__arm__) && !defined(__aarch64__) && "
-        "!defined(__arm64ec__)\n";
+  OS << "#if !defined(__arm__) && !defined(__aarch64__)\n";
   OS << "#error \"<arm_neon.h> is intended only for ARM and AArch64 "
         "targets\"\n";
   OS << "#elif !defined(__ARM_FP)\n";
@@ -2400,7 +2399,7 @@ void NeonEmitter::run(raw_ostream &OS) {
   OS << "#include <arm_vector_types.h>\n";
 
   // For now, signedness of polynomial types depends on target
-  OS << "#if defined(__aarch64__) || defined(__arm64ec__)\n";
+  OS << "#if defined(__aarch64__)\n";
   OS << "typedef uint8_t poly8_t;\n";
   OS << "typedef uint16_t poly16_t;\n";
   OS << "typedef uint64_t poly64_t;\n";
@@ -2421,7 +2420,7 @@ void NeonEmitter::run(raw_ostream &OS) {
   // vector. The naming convention here is __lane_reverse_<n>_<m>, where <n> is
   // the length of the vector in bits, and <m> is length of each lane in bits.
   OS << "#if !defined(__LITTLE_ENDIAN__)\n";
-  OS << "#if defined(__aarch64__) || defined(__arm64ec__)\n";
+  OS << "#if defined(__aarch64__)\n";
   OS << "#define __lane_reverse_64_32 1,0\n";
   OS << "#define __lane_reverse_64_16 3,2,1,0\n";
   OS << "#define __lane_reverse_64_8 7,6,5,4,3,2,1,0\n";
@@ -2623,7 +2622,7 @@ void NeonEmitter::runVectorTypes(raw_ostream &OS) {
   OS << "typedef float float32_t;\n";
   OS << "typedef __fp16 float16_t;\n";
 
-  OS << "#if defined(__aarch64__) || defined(__arm64ec__)\n";
+  OS << "#if defined(__aarch64__)\n";
   OS << "typedef __mfp8 mfloat8_t;\n";
   OS << "typedef double float64_t;\n";
   OS << "#endif\n\n";
