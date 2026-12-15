@@ -1167,11 +1167,12 @@ ModulePassManager PassBuilder::buildLTODefaultPipeline(OptimizationLevel Level) 
   MPM.addPass(GlobalOptPass());
 
   // Promote any localized globals to SSA registers.
-  addFunctionPipeline(MPM, [] {
-    FunctionPassManager FPM;
-    FPM.addPass(PromotePass());
-    return FPM;
-  });
+  addFunctionPipeline(
+      MPM,
+      [](PassBuilder &, OptimizationLevel, FunctionPassManager &FPM) {
+        FPM.addPass(PromotePass());
+      },
+      Level);
 
   // Linking modules together can lead to duplicate global constant, only
   // keep one copy of each constant.
@@ -1186,14 +1187,12 @@ ModulePassManager PassBuilder::buildLTODefaultPipeline(OptimizationLevel Level) 
   // calls, etc, so let instcombine do this.
   addFunctionPipeline(
       MPM,
-      [Level] {
-        FunctionPassManager PeepholeFPM;
+      [](PassBuilder &, OptimizationLevel L, FunctionPassManager &PeepholeFPM) {
         PeepholeFPM.addPass(InstCombinePass());
-        if (Level >= OptimizationLevel::O2)
+        if (L >= OptimizationLevel::O2)
           PeepholeFPM.addPass(AggressiveInstCombinePass());
-        return PeepholeFPM;
       },
-      *PTO.EagerlyInvalidateAnalyses);
+      Level, *PTO.EagerlyInvalidateAnalyses);
 
   // Note: historically, the PruneEH pass was run first to deduce nounwind and
   // generally clean up exception handling overhead. It isn't clear this is
@@ -1234,8 +1233,7 @@ ModulePassManager PassBuilder::buildLTODefaultPipeline(OptimizationLevel Level) 
   // Run a few AA driver optimizations here and now to cleanup the code.
   addFunctionPipeline(
       MPM,
-      [this] {
-        FunctionPassManager FPM;
+      [](PassBuilder &PB, OptimizationLevel, FunctionPassManager &FPM) {
         // The IPO Passes may leave cruft around. Clean up after them.
         FPM.addPass(InstCombinePass());
 
@@ -1249,10 +1247,9 @@ ModulePassManager PassBuilder::buildLTODefaultPipeline(OptimizationLevel Level) 
         // LTO provides additional opportunities for tailcall elimination due
         // to link-time inlining, and visibility of nocapture attribute.
         FPM.addPass(TailCallElimPass(
-            /*UpdateFunctionEntryCount=*/isInstrumentedPGOUse()));
-        return FPM;
+            /*UpdateFunctionEntryCount=*/PB.isInstrumentedPGOUse()));
       },
-      *PTO.EagerlyInvalidateAnalyses);
+      Level, *PTO.EagerlyInvalidateAnalyses);
 
   MPM.addPass(
       createModuleToPostOrderCGSCCPassAdaptor(PostOrderFunctionAttrsPass()));
@@ -1267,10 +1264,10 @@ ModulePassManager PassBuilder::buildLTODefaultPipeline(OptimizationLevel Level) 
 
   addFunctionPipeline(
       MPM,
-      [this, Level] {
-        FunctionPassManager MainFPM;
+      [](PassBuilder &PB, OptimizationLevel L, FunctionPassManager &MainFPM) {
         MainFPM.addPass(createFunctionToLoopPassAdaptor(
-            LICMPass(*PTO.LicmMssaOptCap, *PTO.LicmMssaNoAccForPromotionCap,
+            LICMPass(*PB.PTO.LicmMssaOptCap,
+                     *PB.PTO.LicmMssaNoAccForPromotionCap,
                      /*AllowSpeculation=*/true),
             /*USeMemorySSA=*/true));
 
@@ -1301,12 +1298,11 @@ ModulePassManager PassBuilder::buildLTODefaultPipeline(OptimizationLevel Level) 
 
         MainFPM.addPass(LoopDistributePass());
 
-        addVectorPasses(Level, MainFPM, ThinOrFullLTOPhase::FullLTOPostLink);
+        PB.addVectorPasses(L, MainFPM, ThinOrFullLTOPhase::FullLTOPostLink);
 
         MainFPM.addPass(JumpThreadingPass());
-        return MainFPM;
       },
-      *PTO.EagerlyInvalidateAnalyses);
+      Level, *PTO.EagerlyInvalidateAnalyses);
 
   // Lower type metadata and the type.test intrinsic.
   MPM.addPass(LowerTypeTestsPass());
@@ -1315,33 +1311,34 @@ ModulePassManager PassBuilder::buildLTODefaultPipeline(OptimizationLevel Level) 
   MPM.addPass(DropTypeTestsPass());
 
   // Add late LTO optimization passes.
-  addFunctionPipeline(MPM, [] {
-    FunctionPassManager LateFPM;
+  addFunctionPipeline(
+      MPM,
+      [](PassBuilder &, OptimizationLevel, FunctionPassManager &LateFPM) {
+        // LoopSink pass sinks instructions hoisted by LICM, which serves as a
+        // canonicalization pass that enables other optimizations. As a
+        // result, LoopSink pass needs to be a very late IR pass to avoid
+        // undoing LICM result too early.
+        LateFPM.addPass(LoopSinkPass());
 
-    // LoopSink pass sinks instructions hoisted by LICM, which serves as a
-    // canonicalization pass that enables other optimizations. As a result,
-    // LoopSink pass needs to be a very late IR pass to avoid undoing LICM
-    // result too early.
-    LateFPM.addPass(LoopSinkPass());
+        // This hoists/decomposes div/rem ops. It should run after other
+        // sink/hoist passes to avoid re-sinking, but before SimplifyCFG
+        // because it can allow flattening of blocks.
+        LateFPM.addPass(DivRemPairsPass());
 
-    // This hoists/decomposes div/rem ops. It should run after other sink/hoist
-    // passes to avoid re-sinking, but before SimplifyCFG because it can allow
-    // flattening of blocks.
-    LateFPM.addPass(DivRemPairsPass());
+        // Merge adjacent icmps into memcmp, then expand memcmp to
+        // loads/compares.
+        // TODO: move this further up so that it can be optimized by GVN, etc.
+        LateFPM.addPass(MergeICmpsPass());
+        LateFPM.addPass(ExpandMemCmpPass());
 
-    // Merge adjacent icmps into memcmp, then expand memcmp to loads/compares.
-    // TODO: move this further up so that it can be optimized by GVN, etc.
-    LateFPM.addPass(MergeICmpsPass());
-    LateFPM.addPass(ExpandMemCmpPass());
-
-    // Delete basic blocks, which optimization passes may have killed.
-    LateFPM.addPass(SimplifyCFGPass(SimplifyCFGOptions()
-                                        .convertSwitchRangeToICmp(true)
-                                        .convertSwitchToArithmetic(true)
-                                        .hoistCommonInsts(true)
-                                        .speculateUnpredictables(true)));
-    return LateFPM;
-  });
+        // Delete basic blocks, which optimization passes may have killed.
+        LateFPM.addPass(SimplifyCFGPass(SimplifyCFGOptions()
+                                            .convertSwitchRangeToICmp(true)
+                                            .convertSwitchToArithmetic(true)
+                                            .hoistCommonInsts(true)
+                                            .speculateUnpredictables(true)));
+      },
+      Level);
 
   // Drop bodies of available eternally objects to improve GlobalDCE.
   MPM.addPass(EliminateAvailableExternallyPass());
