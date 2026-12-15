@@ -48,6 +48,12 @@ struct ConcurrentIRAccess {
   /// and \p Users are its uses and distinct users in the serial order.
   LLVM_ABI static bool countUses(const Value &V, unsigned &Uses,
                                  unsigned &Users);
+  /// Whether the functions of the phase share \p V's use list; then
+  /// \p Result is whether V has exactly \p N uses (at least \p N uses) in the
+  /// serial order.
+  LLVM_ABI static bool hasNUses(const Value &V, unsigned N, bool &Result);
+  LLVM_ABI static bool hasNUsesOrMore(const Value &V, unsigned N,
+                                      bool &Result);
   /// A fatal error if the functions of the phase share \p V's use list.
   LLVM_ABI static void walkUses(const Value &V);
   LLVM_ABI static void valueDestroyed(const Value &V);

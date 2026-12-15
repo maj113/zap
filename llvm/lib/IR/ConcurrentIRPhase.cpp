@@ -238,9 +238,13 @@ public:
   Schedule Sched;
   /// Each function's index in the serial order.
   DenseMap<const Function *, unsigned> Index;
-  /// For each shared value, the functions (indices in the order) whose
-  /// instructions used it when the phase began.
-  DenseMap<const Value *, SmallVector<unsigned, 2>> InstUserFns;
+  /// For each shared value, the functions (indices in the order, ascending)
+  /// whose instructions used it when the phase began, and how many uses each
+  /// had.
+  struct FnUses {
+    unsigned Fn, Uses;
+  };
+  DenseMap<const Value *, SmallVector<FnUses, 2>> InstUserFns;
   /// The function (index in the order) of each instruction in a shared
   /// value's use list: an instruction's block is its own thread's to change,
   /// so other threads must not read it. Noted when the phase begins and when
@@ -256,6 +260,8 @@ public:
     const User *Usr;
     const Use *U;
     bool Add;
+    /// Whether the user is an instruction (noted at the change).
+    bool Inst = false;
   };
   /// A shared value the phase changed or asked about: its uses and users
   /// when first seen, and its use list's changes since.
@@ -268,7 +274,8 @@ public:
     /// deleted since.
     SmallPtrSet<const User *, 4> ConstUsers;
 
-    void push(const Event &E) {
+    void push(Event E) {
+      E.Inst = isa<Instruction>(E.Usr);
       Events.push_back(E);
       if (isa<Constant>(E.Usr))
         ConstUsers.insert(E.Usr);
@@ -342,9 +349,10 @@ public:
           }
           for (const Use &Op : Inst.operands())
             if (isShared(*Op.get())) {
-              SmallVector<unsigned, 2> &Fns = InstUserFns[Op.get()];
-              if (Fns.empty() || Fns.back() != I)
-                Fns.push_back(I);
+              SmallVector<FnUses, 2> &Fns = InstUserFns[Op.get()];
+              if (Fns.empty() || Fns.back().Fn != I)
+                Fns.push_back({I, 0});
+              ++Fns.back().Uses;
               InstFns[&Inst] = I;
             }
         }
@@ -359,6 +367,11 @@ public:
   /// of the serial order, from now on (~0u: on none, outside the phase).
   void setFunction(unsigned Index, const Function *F);
 
+  /// Lower bounds on V's uses and users in the serial order at this point,
+  /// without waiting: the uses by instructions of the functions after the
+  /// calling one, which the serial run has not changed yet, and of the
+  /// calling function now. Other functions change only their own uses.
+  void lowerBound(const Value &V, unsigned &Uses, unsigned &Users);
   /// V's holder set. The caller holds UseLock.
   const Holders &holders(const Value &V);
   /// Waits for the functions before the calling one that can change V's use
@@ -643,6 +656,34 @@ void ConcurrentIRPhase::serialView(const Value &V, unsigned &Uses,
   }
 }
 
+void ConcurrentIRPhase::lowerBound(const Value &V, unsigned &Uses,
+                                   unsigned &Users) {
+  unsigned Asker = unsigned(currentKey() >> 32);
+  Uses = 0;
+  Users = 0;
+  int Own = 0;
+  if (auto It = InstUserFns.find(&V); It != InstUserFns.end())
+    for (FnUses FU : It->second) {
+      if (FU.Fn > Asker) {
+        Uses += FU.Uses;
+        ++Users;
+      } else if (FU.Fn == Asker) {
+        Own = int(FU.Uses);
+      }
+    }
+  {
+    std::lock_guard<std::mutex> Lock(UseLock);
+    if (auto It = Values.find(&V); It != Values.end())
+      for (const Event &E : It->second.Events)
+        if (E.Inst && unsigned(E.Key >> 32) == Asker)
+          Own += E.Add ? 1 : -1;
+  }
+  if (Own > 0) {
+    Uses += unsigned(Own);
+    ++Users;
+  }
+}
+
 const ConcurrentIRPhase::Holders &
 ConcurrentIRPhase::holders(const Value &V) {
   auto Found = HolderSets.find(&V);
@@ -675,7 +716,8 @@ ConcurrentIRPhase::holders(const Value &V) {
     const Value *X = Work.pop_back_val();
     const ValueState &S = state(*X);
     if (auto Fns = InstUserFns.find(X); Fns != InstUserFns.end())
-      H->Fns.insert(H->Fns.end(), Fns->second.begin(), Fns->second.end());
+      for (FnUses FU : Fns->second)
+        H->Fns.push_back(FU.Fn);
     for (const User *Usr : S.ConstUsers)
       if (Seen.insert(Usr).second) {
         H->Consts.push_back(Usr);
@@ -740,6 +782,13 @@ bool ConcurrentIRAccess::hasNLiveUses(const Value &V, unsigned N,
   ConcurrentIRPhase &I = impl();
   if (!I.isShared(V))
     return false;
+  // Uses by instructions are live.
+  unsigned AtLeast, AtLeastUsers;
+  I.lowerBound(V, AtLeast, AtLeastUsers);
+  if (AtLeast > N) {
+    Result = false;
+    return true;
+  }
   uint64_t Now = currentKey();
   I.waitForHolders(V, /*Lists=*/true);
   std::lock_guard<std::mutex> Lock(I.UseLock);
@@ -780,6 +829,35 @@ bool ConcurrentIRAccess::countUses(const Value &V, unsigned &Uses,
     return false;
   I.waitForHolders(V, /*Lists=*/false);
   I.serialView(V, Uses, Users);
+  return true;
+}
+
+bool ConcurrentIRAccess::hasNUses(const Value &V, unsigned N, bool &Result) {
+  ConcurrentIRPhase &I = impl();
+  if (!I.isShared(V))
+    return false;
+  unsigned Uses, Users;
+  I.lowerBound(V, Uses, Users);
+  if (Uses <= N) {
+    I.waitForHolders(V, /*Lists=*/false);
+    I.serialView(V, Uses, Users);
+  }
+  Result = Uses == N;
+  return true;
+}
+
+bool ConcurrentIRAccess::hasNUsesOrMore(const Value &V, unsigned N,
+                                        bool &Result) {
+  ConcurrentIRPhase &I = impl();
+  if (!I.isShared(V))
+    return false;
+  unsigned Uses, Users;
+  I.lowerBound(V, Uses, Users);
+  if (Uses < N) {
+    I.waitForHolders(V, /*Lists=*/false);
+    I.serialView(V, Uses, Users);
+  }
+  Result = Uses >= N;
   return true;
 }
 
