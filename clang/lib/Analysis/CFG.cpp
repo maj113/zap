@@ -2656,7 +2656,6 @@ CFGBlock *CFGBuilder::VisitDeclStmt(DeclStmt *DS) {
     DeclGroupRef DG(*I);
     Decl *D = *I;
     DeclStmt *DSNew = new (Context) DeclStmt(DG, D->getLocation(), GetEndLoc(D));
-    cfg->addSyntheticDeclStmt(DSNew, DS);
 
     // Append the fake DeclStmt to block.
     B = VisitDeclSubExpr(DSNew);
@@ -2724,7 +2723,6 @@ CFGBlock *CFGBuilder::VisitDeclSubExpr(DeclStmt *DS) {
         DeclGroupRef DG(VD);
         DeclStmt *DSNew =
             new (Context) DeclStmt(DG, VD->getLocation(), GetEndLoc(VD));
-        cfg->addSyntheticDeclStmt(DSNew, DS);
         Block = VisitDeclSubExpr(DSNew);
       }
     }

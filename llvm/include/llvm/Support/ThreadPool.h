@@ -68,9 +68,6 @@ public:
   /// not to waste the thread.
   virtual void wait(ThreadPoolTaskGroup &Group) = 0;
 
-  /// Returns the maximum number of worker this pool can eventually grow to.
-  virtual unsigned getMaxConcurrency() const = 0;
-
   /// Asynchronous submission of a task to the pool; wait() waits for it, and
   /// its result, if any, is dropped.
   template <typename Function, typename... Args>
@@ -120,10 +117,6 @@ public:
   /// worker thread, the call may process pending tasks while waiting in order
   /// not to waste the thread.
   void wait(ThreadPoolTaskGroup &Group) override;
-
-  /// Returns the maximum number of worker threads in the pool, not the current
-  /// number of threads!
-  unsigned getMaxConcurrency() const override { return MaxThreadCount; }
 
   /// Returns true if the current thread is a worker thread of this thread pool.
   bool isWorkerThread() const;

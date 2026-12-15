@@ -11,8 +11,6 @@
 // ```c++
 //    ArrayRef<Type> Types = ...;
 //    OS << "Types: " << interleaved(Types); // ==> "Types: i32, f16, i8"
-//    ArrayRef<int> Values = ...;
-//    OS << "Values: " << interleaved_array(Values); // ==> "Values: [1, 2, 3]"
 // ```
 //
 //===----------------------------------------------------------------------===//
@@ -74,21 +72,6 @@ InterleavedRange<Range> interleaved(const Range &R, StringRef Separator = ", ",
                                     StringRef Prefix = "",
                                     StringRef Suffix = "") {
   return {R, Separator, Prefix, Suffix};
-}
-
-/// Output range `R` as an array of interleaved elements. Requires the range
-/// element type to be printable using `raw_ostream& operator<<`. The
-/// `Separator` can be customized. Examples:
-/// ```c++
-///   SmallVector<int> Vals = {1, 2, 3};
-///   OS << interleaved_array(Vals);       // ==> "[1, 2, 3]"
-///   OS << interleaved_array(Vals, ";");  // ==> "[1;2;3]"
-///   OS << interleaved_array(Vals, " ");  // ==> "[1 2 3]"
-/// ```
-template <typename Range>
-InterleavedRange<Range> interleaved_array(const Range &R,
-                                          StringRef Separator = ", ") {
-  return {R, Separator, "[", "]"};
 }
 
 } // end namespace llvm

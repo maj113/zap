@@ -2026,13 +2026,6 @@ void ASTReader::markIdentifierUpToDate(const IdentifierInfo *II) {
   const_cast<IdentifierInfo *>(II)->setOutOfDate(false);
 }
 
-MacroID ASTReader::ReadMacroID(ModuleFile &F, const RecordDataImpl &Record,
-                               unsigned &Idx) {
-  uint64_t ModuleFileIndex = Record[Idx++] << 32;
-  uint64_t LocalIndex = Record[Idx++];
-  return getGlobalMacroID(F, (ModuleFileIndex | LocalIndex));
-}
-
 void ASTReader::resolvePendingMacro(IdentifierInfo *II,
                                     const PendingMacroInfo &PMInfo) {
   ModuleFile &M = *PMInfo.M;

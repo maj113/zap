@@ -400,17 +400,6 @@ public:
     return make_range(def_instr_begin(Reg), def_instr_end());
   }
 
-  /// def_bundle_iterator/def_bundle_begin/def_bundle_end - Walk all defs of the
-  /// specified register, stepping by bundle.
-  using def_bundle_iterator =
-      defusechain_instr_iterator<false, true, false, /*ByInstr=*/false>;
-  def_bundle_iterator def_bundle_begin(Register RegNo) const {
-    return def_bundle_iterator(getRegUseDefListHead(RegNo));
-  }
-  static def_bundle_iterator def_bundle_end() {
-    return def_bundle_iterator(nullptr);
-  }
-
   /// def_empty - Return true if there are no instructions defining the
   /// specified register (it may be live-in).
   bool def_empty(Register RegNo) const { return def_begin(RegNo) == def_end(); }
@@ -473,17 +462,6 @@ public:
   inline iterator_range<use_instr_iterator>
   use_instructions(Register Reg) const {
     return make_range(use_instr_begin(Reg), use_instr_end());
-  }
-
-  /// use_bundle_iterator/use_bundle_begin/use_bundle_end - Walk all uses of the
-  /// specified register, stepping by bundle.
-  using use_bundle_iterator =
-      defusechain_instr_iterator<true, false, false, /*ByInstr=*/false>;
-  use_bundle_iterator use_bundle_begin(Register RegNo) const {
-    return use_bundle_iterator(getRegUseDefListHead(RegNo));
-  }
-  static use_bundle_iterator use_bundle_end() {
-    return use_bundle_iterator(nullptr);
   }
 
   /// use_empty - Return true if there are no instructions using the specified

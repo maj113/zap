@@ -1513,14 +1513,6 @@ public:
     return GetDecl(getGlobalDeclID(F, LocalID));
   }
 
-  /// Reads a macro ID from the given position in a record in the
-  /// given module.
-  ///
-  /// \returns The declaration ID read from the record, adjusted to a global
-  /// Macro ID.
-  serialization::MacroID
-  ReadMacroID(ModuleFile &F, const RecordDataImpl &Record, unsigned &Idx);
-
   /// Reads a declaration ID from the given position in a record in the
   /// given module.
   ///

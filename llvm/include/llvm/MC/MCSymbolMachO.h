@@ -76,9 +76,6 @@ public:
     modifyFlags(SF_WeakReference, SF_WeakReference);
   }
 
-  bool isWeakDefinition() const {
-    return getFlags() & SF_WeakDefinition;
-  }
   void setWeakDefinition() const {
     modifyFlags(SF_WeakDefinition, SF_WeakDefinition);
   }
