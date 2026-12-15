@@ -1168,6 +1168,82 @@ EmitArrayConstant(CodeGenModule &CGM, llvm::ArrayType *DesiredType,
   return llvm::ConstantStruct::get(SType, Elements);
 }
 
+/// The array of \p ArrayBound integers of \p ElemBits bits whose first
+/// \p Count elements are the code units at \p Units (\p UnitBytes wide,
+/// truncated to the element width) and whose other elements are zero. It is
+/// the constant EmitArrayConstant makes of one ConstantInt per element, made
+/// from the data directly. Null when that layout has single elements in it.
+static llvm::Constant *
+EmitCodeUnitArrayConstant(CodeGenModule &CGM, llvm::ArrayType *DesiredType,
+                          unsigned ElemBits, const char *Units,
+                          unsigned UnitBytes, uint64_t Count,
+                          uint64_t ArrayBound) {
+  if (ElemBits != 8 && ElemBits != 16 && ElemBits != 32 && ElemBits != 64)
+    return nullptr;
+  auto Unit = [&](uint64_t I) -> uint64_t {
+    switch (UnitBytes) {
+    case 1:
+      return static_cast<unsigned char>(Units[I]);
+    case 2:
+      return reinterpret_cast<const uint16_t *>(Units)[I];
+    default:
+      return reinterpret_cast<const uint32_t *>(Units)[I];
+    }
+  };
+  uint64_t Mask = ElemBits == 64 ? ~0ull : (1ull << ElemBits) - 1;
+  uint64_t NonzeroLength = Count;
+  while (NonzeroLength && !(Unit(NonzeroLength - 1) & Mask))
+    --NonzeroLength;
+  if (!NonzeroLength)
+    return llvm::ConstantAggregateZero::get(DesiredType);
+
+  // EmitArrayConstant splits off 8 or more trailing zeroes as a
+  // zeroinitializer after the nonzero prefix, or keeps the whole array.
+  uint64_t TrailingZeroes = ArrayBound - NonzeroLength;
+  uint64_t Length = TrailingZeroes >= 8 ? NonzeroLength : ArrayBound;
+  if (TrailingZeroes >= 8 && NonzeroLength < 8)
+    return nullptr;
+  llvm::Type *ElemTy = llvm::IntegerType::get(CGM.getLLVMContext(), ElemBits);
+  unsigned ElemBytes = ElemBits / 8;
+  SmallVector<char, 0> Buffer;
+  StringRef Data;
+  if (UnitBytes == ElemBytes && Length <= Count) {
+    Data = StringRef(Units, Length * ElemBytes);
+  } else {
+    Buffer.resize(Length * ElemBytes);
+    for (uint64_t I = 0, N = std::min(Length, Count); I != N; ++I) {
+      uint64_t V = Unit(I);
+      switch (ElemBytes) {
+      case 1:
+        Buffer[I] = static_cast<char>(V);
+        break;
+      case 2: {
+        uint16_t E = static_cast<uint16_t>(V);
+        memcpy(&Buffer[I * 2], &E, 2);
+        break;
+      }
+      case 4: {
+        uint32_t E = static_cast<uint32_t>(V);
+        memcpy(&Buffer[I * 4], &E, 4);
+        break;
+      }
+      default:
+        memcpy(&Buffer[I * 8], &V, 8);
+      }
+    }
+    Data = StringRef(Buffer.data(), Buffer.size());
+  }
+  llvm::Constant *Array = llvm::ConstantDataArray::getRaw(Data, Length, ElemTy);
+  if (Length == ArrayBound)
+    return Array;
+  llvm::Constant *Parts[] = {
+      Array, llvm::ConstantAggregateZero::get(
+                 llvm::ArrayType::get(ElemTy, TrailingZeroes))};
+  llvm::Type *Types[] = {Parts[0]->getType(), Parts[1]->getType()};
+  return llvm::ConstantStruct::get(
+      llvm::StructType::get(CGM.getLLVMContext(), Types, true), Parts);
+}
+
 // This class only needs to handle arrays, structs and unions. Outside C++11
 // mode, we don't currently constant fold those types.  All other types are
 // handled by constant folding.
@@ -1438,6 +1514,26 @@ public:
       fillC = Emitter.tryEmitAbstractForMemory(filler, EltType);
       if (!fillC)
         return nullptr;
+    }
+
+    // An array of integers that one #embed initializes, the rest zero: make
+    // the constant from the embedded data.
+    if (ILE->getNumInits() == 1 && (!fillC || fillC->isNullValue())) {
+      const auto *EmbedS =
+          dyn_cast<EmbedExpr>(ILE->getInit(0)->IgnoreParenImpCasts());
+      const auto *BT = EltType->getAs<BuiltinType>();
+      if (EmbedS && BT && BT->isInteger() && !BT->isBooleanType()) {
+        const StringLiteral *SL = EmbedS->getDataStringLiteral();
+        if (llvm::Constant *C = EmitCodeUnitArrayConstant(
+                CGM,
+                cast<llvm::ArrayType>(
+                    CGM.getTypes().ConvertType(ILE->getType())),
+                CGM.getContext().getTypeSize(EltType),
+                SL->getBytes().data() +
+                    EmbedS->getStartingElementPos() * SL->getCharByteWidth(),
+                SL->getCharByteWidth(), NumInitableElts, NumElements))
+          return C;
+      }
     }
 
     // Copy initializer elements.
@@ -2531,6 +2627,20 @@ ConstantEmitter::tryEmitPrivate(const APValue &Value, QualType DestType,
     const ArrayType *ArrayTy = CGM.getContext().getAsArrayType(DestType);
     unsigned NumElements = Value.getArraySize();
     unsigned NumInitElts = Value.getArrayInitializedElts();
+
+    // An array of code units: make the constant from the units.
+    const auto *BT = ArrayTy->getElementType()->getAs<BuiltinType>();
+    if (const char *Units = Value.getArrayCodeUnits();
+        Units && BT && BT->isInteger() && !BT->isBooleanType()) {
+      auto *Desired =
+          cast<llvm::ArrayType>(CGM.getTypes().ConvertType(DestType));
+      if (DestType->isIncompleteArrayType() && NumInitElts)
+        Desired = llvm::ArrayType::get(Desired->getElementType(), NumInitElts);
+      if (llvm::Constant *C = EmitCodeUnitArrayConstant(
+              CGM, Desired, Value.getArrayElementBits(), Units,
+              Value.getArrayCodeUnitBytes(), NumInitElts, NumElements))
+        return C;
+    }
 
     // Emit array filler, if there is one.
     llvm::Constant *Filler = nullptr;
