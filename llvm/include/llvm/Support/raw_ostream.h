@@ -26,6 +26,7 @@ namespace llvm {
 class formatv_object_base;
 class FormattedString;
 class FormattedNumber;
+class [[nodiscard]] Error;
 template <class T> class [[nodiscard]] Expected;
 
 namespace sys {
@@ -489,6 +490,10 @@ public:
   raw_fd_ostream(StringRef Filename, std::error_code &EC,
                  sys::fs::CreationDisposition Disp, sys::fs::FileAccess Access,
                  sys::fs::OpenFlags Flags);
+  /// Opens the file as the std::error_code constructor does, for callers
+  /// without the standard library: a failure is an Error with that error code
+  /// in Err.
+  raw_fd_ostream(StringRef Filename, Error &Err, sys::fs::OpenFlags Flags);
 
   /// FD is the file descriptor that this writes to.  If ShouldClose is true,
   /// this closes the file when the stream is destroyed. If FD is for stdout or

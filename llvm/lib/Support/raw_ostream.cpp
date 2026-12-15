@@ -14,6 +14,7 @@
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Config/config.h"
 #include "llvm/Support/Compiler.h"
+#include "llvm/Support/Error.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/Format.h"
@@ -500,6 +501,19 @@ raw_fd_ostream::raw_fd_ostream(StringRef Filename, std::error_code &EC,
                                sys::fs::FileAccess Access,
                                sys::fs::OpenFlags Flags)
     : raw_fd_ostream(getFD(Filename, EC, Disp, Access, Flags), true) {}
+
+static int getFD(StringRef Filename, Error &Err, sys::fs::OpenFlags Flags) {
+  ErrorAsOutParameter ErrAsOutParam(&Err);
+  std::error_code EC;
+  int FD = getFD(Filename, EC, sys::fs::CD_CreateAlways, sys::fs::FA_Write,
+                 Flags);
+  Err = errorCodeToError(EC);
+  return FD;
+}
+
+raw_fd_ostream::raw_fd_ostream(StringRef Filename, Error &Err,
+                               sys::fs::OpenFlags Flags)
+    : raw_fd_ostream(getFD(Filename, Err, Flags), true) {}
 
 /// FD is the file descriptor that this writes to.  If ShouldClose is true, this
 /// closes the file when the stream is destroyed.
