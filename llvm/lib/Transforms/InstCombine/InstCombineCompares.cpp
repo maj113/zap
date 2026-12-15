@@ -473,14 +473,17 @@ static bool canRewriteGEPAsOffset(Value *Start, Value *Base, GEPNoWrapFlags &NW,
   // Make sure that we can do this. Since we can't insert GEPs in a basic
   // block before a PHI node, we can't easily do this transformation if
   // we have PHI node users of transformed instructions.
+  // Only instructions get rewritten: the base, which can be a global other
+  // functions use, is not walked.
   for (Value *Val : Explored) {
+    auto *Inst = dyn_cast<Instruction>(Val);
+    if (!Inst || Inst == Base)
+      continue;
     for (Value *Use : Val->uses()) {
 
       auto *PHI = dyn_cast<PHINode>(Use);
-      auto *Inst = dyn_cast<Instruction>(Val);
 
-      if (Inst == Base || Inst == PHI || !Inst || !PHI ||
-          !Explored.contains(PHI))
+      if (Inst == PHI || !PHI || !Explored.contains(PHI))
         continue;
 
       if (PHI->getParent() == Inst->getParent())
