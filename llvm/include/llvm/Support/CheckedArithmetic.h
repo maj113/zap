@@ -59,26 +59,6 @@ std::enable_if_t<std::is_signed_v<T>, std::optional<T>> checkedSub(T LHS,
   return detail::checkedOp(LHS, RHS, &llvm::APInt::ssub_ov);
 }
 
-/// Multiply two signed integers \p LHS and \p RHS.
-/// \return Optional of product if no signed overflow occurred,
-/// \c std::nullopt otherwise.
-template <typename T>
-std::enable_if_t<std::is_signed_v<T>, std::optional<T>> checkedMul(T LHS,
-                                                                   T RHS) {
-  return detail::checkedOp(LHS, RHS, &llvm::APInt::smul_ov);
-}
-
-/// Multiply A and B, and add C to the resulting product.
-/// \return Optional of result if no signed overflow occurred,
-/// \c std::nullopt otherwise.
-template <typename T>
-std::enable_if_t<std::is_signed_v<T>, std::optional<T>> checkedMulAdd(T A, T B,
-                                                                      T C) {
-  if (auto Product = checkedMul(A, B))
-    return checkedAdd(*Product, C);
-  return std::nullopt;
-}
-
 /// Add two unsigned integers \p LHS and \p RHS.
 /// \return Optional of sum if no unsigned overflow occurred,
 /// \c std::nullopt otherwise.
@@ -95,17 +75,6 @@ template <typename T>
 std::enable_if_t<std::is_unsigned_v<T>, std::optional<T>>
 checkedMulUnsigned(T LHS, T RHS) {
   return detail::checkedOp(LHS, RHS, &llvm::APInt::umul_ov, /*Signed=*/false);
-}
-
-/// Multiply unsigned integers A and B, and add C to the resulting product.
-/// \return Optional of result if no unsigned overflow occurred,
-/// \c std::nullopt otherwise.
-template <typename T>
-std::enable_if_t<std::is_unsigned_v<T>, std::optional<T>>
-checkedMulAddUnsigned(T A, T B, T C) {
-  if (auto Product = checkedMulUnsigned(A, B))
-    return checkedAddUnsigned(*Product, C);
-  return std::nullopt;
 }
 
 } // End llvm namespace

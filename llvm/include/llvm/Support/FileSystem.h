@@ -1281,7 +1281,6 @@ namespace detail {
   struct RecDirIterState {
     std::vector<directory_iterator> Stack;
     uint16_t Level = 0;
-    bool HasNoPushRequest = false;
   };
 
 } // end namespace detail
@@ -1307,26 +1306,22 @@ public:
   recursive_directory_iterator &increment(std::error_code &ec) {
     const directory_iterator end_itr = {};
 
-    if (State->HasNoPushRequest)
-      State->HasNoPushRequest = false;
-    else {
-      file_type type = State->Stack.back()->type();
-      if (type == file_type::symlink_file && Follow) {
-        // Resolve the symlink: is it a directory to recurse into?
-        ErrorOr<basic_file_status> status = State->Stack.back()->status();
-        if (status)
-          type = status->type();
-        // Otherwise broken symlink, and we'll continue.
+    file_type type = State->Stack.back()->type();
+    if (type == file_type::symlink_file && Follow) {
+      // Resolve the symlink: is it a directory to recurse into?
+      ErrorOr<basic_file_status> status = State->Stack.back()->status();
+      if (status)
+        type = status->type();
+      // Otherwise broken symlink, and we'll continue.
+    }
+    if (type == file_type::directory_file) {
+      State->Stack.push_back(
+          directory_iterator(*State->Stack.back(), ec, Follow));
+      if (State->Stack.back() != end_itr) {
+        ++State->Level;
+        return *this;
       }
-      if (type == file_type::directory_file) {
-        State->Stack.push_back(
-            directory_iterator(*State->Stack.back(), ec, Follow));
-        if (State->Stack.back() != end_itr) {
-          ++State->Level;
-          return *this;
-        }
-        State->Stack.pop_back();
-      }
+      State->Stack.pop_back();
     }
 
     while (!State->Stack.empty()
@@ -1369,9 +1364,6 @@ public:
     if (State->Stack.empty())
       State.reset();
   }
-
-  /// Does not go down into the current directory_entry.
-  void no_push() { State->HasNoPushRequest = true; }
 
   bool operator==(const recursive_directory_iterator &RHS) const {
     return State == RHS.State;

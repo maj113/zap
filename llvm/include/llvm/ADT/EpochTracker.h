@@ -38,7 +38,6 @@ public:
     explicit HandleBase(const DebugEpochBase *) {}
     bool isHandleInSync() const { return true; }
     bool isComparableWith(const HandleBase &) const { return true; }
-    const void *getEpochAddress() const { return nullptr; }
   };
 };
 

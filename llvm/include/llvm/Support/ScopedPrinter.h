@@ -110,10 +110,6 @@ public:
     IndentLevel = IndentLevel > Levels ? IndentLevel - Levels : 0;
   }
 
-  void resetIndent() { IndentLevel = 0; }
-
-  int getIndentLevel() { return IndentLevel; }
-
   void setPrefix(StringRef P) { Prefix = P; }
 
   void printIndent() {
@@ -123,15 +119,6 @@ public:
   }
 
   template <typename T> HexNumber hex(T Value) { return HexNumber(Value); }
-
-  template <typename T, typename TEnum, unsigned NumStrs>
-  void printEnum(StringRef Label, T Value,
-                 EnumStrings<TEnum, NumStrs> EnumValues) {
-    if (StringRef Name = EnumValues.toString(Value); !Name.empty())
-      printHex(Label, Name, Value);
-    else
-      printHex(Label, Value);
-  }
 
   template <typename T, typename TFlag, unsigned NumStrs>
   void printFlags(StringRef Label, T Value, EnumStrings<TFlag, NumStrs> Flags,
@@ -242,18 +229,6 @@ public:
     printNumberImpl(Label, Str, to_string(Value));
   }
 
-  virtual void printBoolean(StringRef Label, bool Value) {
-    startLine() << Label << ": " << (Value ? "Yes" : "No") << '\n';
-  }
-
-  template <typename T, typename... TArgs>
-  void printVersion(StringRef Label, T MajorVersion, TArgs... MinorVersions) {
-    startLine() << Label << ": ";
-    getOStream() << MajorVersion;
-    ((getOStream() << '.' << MinorVersions), ...);
-    getOStream() << "\n";
-  }
-
   template <typename T>
   void printList(StringRef Label, const ArrayRef<T> List) {
     SmallVector<std::string, 10> StringList;
@@ -323,13 +298,6 @@ public:
     OS << "]\n";
   }
 
-  template <typename T> void printHexList(StringRef Label, const T &List) {
-    SmallVector<HexNumber> HexList;
-    for (const auto &Item : List)
-      HexList.emplace_back(Item);
-    printHexListImpl(Label, HexList);
-  }
-
   template <typename T> void printHex(StringRef Label, T Value) {
     printHexImpl(Label, hex(Value));
   }
@@ -338,23 +306,10 @@ public:
     printHexImpl(Label, Str, hex(Value));
   }
 
-  template <typename T>
-  void printSymbolOffset(StringRef Label, StringRef Symbol, T Value) {
-    printSymbolOffsetImpl(Label, Symbol, hex(Value));
-  }
-
   virtual void printString(StringRef Value) { startLine() << Value << "\n"; }
 
   virtual void printString(StringRef Label, StringRef Value) {
     startLine() << Label << ": " << Value << "\n";
-  }
-
-  void printStringEscaped(StringRef Label, StringRef Value) {
-    printStringEscapedImpl(Label, Value);
-  }
-
-  template <typename T> void printObject(StringRef Label, const T &Value) {
-    printString(Label, to_string(Value));
   }
 
   virtual void objectBegin() { scopedBegin('{'); }
@@ -405,15 +360,6 @@ private:
     OS << "]\n";
   }
 
-  virtual void printHexListImpl(StringRef Label,
-                                const ArrayRef<HexNumber> List) {
-    startLine() << Label << ": [";
-    ListSeparator LS;
-    for (const auto &Item : List)
-      OS << LS << hex(Item);
-    OS << "]\n";
-  }
-
   virtual void printHexImpl(StringRef Label, HexNumber Value) {
     startLine() << Label << ": " << Value << "\n";
   }
@@ -422,20 +368,9 @@ private:
     startLine() << Label << ": " << Str << " (" << Value << ")\n";
   }
 
-  virtual void printSymbolOffsetImpl(StringRef Label, StringRef Symbol,
-                                     HexNumber Value) {
-    startLine() << Label << ": " << Symbol << '+' << Value << '\n';
-  }
-
   virtual void printNumberImpl(StringRef Label, StringRef Str,
                                StringRef Value) {
     startLine() << Label << ": " << Str << " (" << Value << ")\n";
-  }
-
-  virtual void printStringEscapedImpl(StringRef Label, StringRef Value) {
-    startLine() << Label << ": ";
-    OS.write_escaped(Value);
-    OS << '\n';
   }
 
   void scopedBegin(char Symbol) {

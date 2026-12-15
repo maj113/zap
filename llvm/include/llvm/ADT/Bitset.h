@@ -263,26 +263,6 @@ public:
     Result >>= N;
     return Result;
   }
-
-  /// Return the I-th 64-bit word of the bitset, from least significant to most.
-  ///
-  /// All words other than the last contain exactly 64 stored bits. The last
-  /// word (\p I == \c getNumWords64() - 1) may cover fewer than 64 stored bits
-  /// when \c NumBits is not a multiple of 64; in that case the unused high bits
-  /// are reported as 0.
-  constexpr uint64_t getWord64(unsigned I) const {
-    assert(I < getNumWords64() && "Word index out of range");
-    if constexpr (BitwordBits == 64) {
-      return Bits[I];
-    } else {
-      uint64_t Lo = Bits[2 * I];
-      uint64_t Hi = (2 * I + 1 < NumWords) ? Bits[2 * I + 1] : 0;
-      return Lo | (Hi << 32);
-    }
-  }
-
-  /// Return the number of 64-bit words needed to hold all bits.
-  static constexpr unsigned getNumWords64() { return (NumBits + 63) / 64; }
 };
 
 } // end namespace llvm

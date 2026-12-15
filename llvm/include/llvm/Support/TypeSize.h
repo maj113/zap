@@ -156,11 +156,6 @@ public:
 
   explicit operator bool() const { return isNonZero(); }
 
-  /// Add \p RHS to the underlying quantity.
-  constexpr LeafTy getWithIncrement(ScalarTy RHS) const {
-    return LeafTy::get(Quantity + RHS, Scalable);
-  }
-
   /// Returns the minimum value this quantity can represent.
   constexpr ScalarTy getKnownMinValue() const { return Quantity; }
 

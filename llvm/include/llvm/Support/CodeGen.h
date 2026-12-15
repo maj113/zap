@@ -234,21 +234,6 @@ namespace llvm {
     DBX      ///< Tune debug info for dbx.
   };
 
-  /// Parse the string spelling used by the "debugger-tuning" IR module flag
-  /// into a DebuggerKind.
-  template <typename Optional = std::optional<DebuggerKind>>
-  inline Optional parseDebuggerTuning(StringRef S) {
-    if (S == "gdb")
-      return DebuggerKind::GDB;
-    if (S == "lldb")
-      return DebuggerKind::LLDB;
-    if (S == "sce")
-      return DebuggerKind::SCE;
-    if (S == "dbx")
-      return DebuggerKind::DBX;
-    return Optional();
-  }
-
   /// Returns the string spelling used by the "debugger-tuning" IR module flag
   /// for a DebuggerKind.
   inline StringRef getDebuggerTuningName(DebuggerKind Tuning) {

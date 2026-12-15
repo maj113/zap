@@ -385,15 +385,6 @@ public:
   /// Returns true if this set contains an element identified by Key.
   bool contains(const KeyT &Key) const { return find(Key) != end(); }
 
-  /// Return the head and tail of the subset's list, otherwise returns end().
-  iterator getHead(const KeyT &Key) { return find(Key); }
-  iterator getTail(const KeyT &Key) {
-    iterator I = find(Key);
-    if (I != end())
-      I = iterator(this, I.Prev(), KeyIndexOf(Key));
-    return I;
-  }
-
   /// The bounds of the range of items sharing Key K. First member is the head
   /// of the list, and the second member is a decrementable end iterator for
   /// that key.
