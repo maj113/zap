@@ -45,6 +45,7 @@
 #include <string>
 #include BACKTRACE_HEADER // For backtrace().
 #include <signal.h>
+#include <sys/auxv.h>
 #include <sys/stat.h>
 #include <dlfcn.h>
 
@@ -260,7 +261,11 @@ static stack_t OldAltStack;
 LLVM_ATTRIBUTE_USED static void *NewAltStackPointer;
 
 static void CreateSigAltStack() {
-  const size_t AltStackSize = MINSIGSTKSZ + 64 * 1024;
+  // glibc's MINSIGSTKSZ: the kernel's AT_MINSIGSTKSZ (Linux 5.14 and later),
+  // at least the old constant 2048.
+  size_t MinimumSize = getauxval(AT_MINSIGSTKSZ);
+  const size_t AltStackSize =
+      (MinimumSize > 2048 ? MinimumSize : 2048) + 64 * 1024;
 
   // If we're executing on the alternate stack, or we already have an alternate
   // signal stack that we're happy with, there's nothing for us to do. Don't
