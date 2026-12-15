@@ -1039,15 +1039,29 @@ bool ConcurrentIRAccess::lookup(const Module &M, StringRef Name,
   auto It = Result ? I.Created.find(Result) : I.Created.end();
   if (Result && It == I.Created.end())
     return true;
-  // None, or a global the phase created: the serial run's answer is the same
-  // unless a function before this one creates the global, which end()
-  // rejects.
+  // A global the phase created for this function or one before it: the
+  // serial run sees it too (creation keys only move earlier). Else the answer
+  // is none, which is the serial run's unless a function before this one
+  // creates the global, which end() rejects.
   uint64_t Now = currentKey();
+  if (Result && It->second < Now)
+    return true;
   uint64_t &Latest = I.LookedUp[Name];
   Latest = std::max(Latest, Now);
-  if (Result && It->second >= Now)
-    Result = nullptr;
+  Result = nullptr;
   return true;
+}
+
+GlobalValue *llvm::getNamedValueNow(const Module &M, StringRef Name,
+                                    bool &CreatedInPhase) {
+  CreatedInPhase = false;
+  ConcurrentIRPhase *Phase = ActiveIRPhase;
+  if (!Phase || &M != &Phase->M)
+    return M.getNamedValue(Name);
+  std::lock_guard<std::recursive_mutex> Lock(Phase->ModuleLock);
+  auto *GV = cast_or_null<GlobalValue>(M.getValueSymbolTable().lookup(Name));
+  CreatedInPhase = GV && Phase->Created.count(GV);
+  return GV;
 }
 
 bool ConcurrentIRAccess::getOrInsertFunction(Module &M, StringRef Name,
