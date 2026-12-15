@@ -92,13 +92,35 @@ MachineFunction &MachineModuleInfo::getOrCreateMachineFunction(Function &F) {
   return *MF;
 }
 
+void MachineModuleInfo::setConcurrent(bool C) {
+  Concurrent = C;
+  if (C)
+    return;
+  for (const Function *F : FreedWhileConcurrent)
+    MachineFunctions.erase(F);
+  FreedWhileConcurrent.clear();
+}
+
 void MachineModuleInfo::deleteMachineFunctionFor(Function &F) {
   FinalizedMFs.insert(&F);
   LastRequest = nullptr;
   LastResult = nullptr;
+  // While other threads look up their MachineFunctions, the map's entries
+  // stay: only the MachineFunction goes.
+  auto Free = [this](const Function *Member) {
+    if (!Concurrent) {
+      MachineFunctions.erase(Member);
+      return;
+    }
+    auto I = MachineFunctions.find(Member);
+    if (I != MachineFunctions.end()) {
+      I->second.reset();
+      FreedWhileConcurrent.push_back(Member);
+    }
+  };
   auto Leader = MFDeletionGrouping.findLeader(&F);
   if (Leader == MFDeletionGrouping.member_end()) {
-    MachineFunctions.erase(&F);
+    Free(&F);
     return;
   }
 
@@ -108,9 +130,8 @@ void MachineModuleInfo::deleteMachineFunctionFor(Function &F) {
                    })) {
     // All functions in the same deletion grouping have been finalized,
     // so delete all of them.
-    for (const Function *Member : MFDeletionGrouping.members(*Leader)) {
-      MachineFunctions.erase(Member);
-    }
+    for (const Function *Member : MFDeletionGrouping.members(*Leader))
+      Free(Member);
   }
 }
 

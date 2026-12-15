@@ -118,6 +118,9 @@ private:
   void endIRRange();
   void beginPCGRange();
   void endPCGRange();
+  /// With emission in order: computes the order, before the call graph order
+  /// starts.
+  void addPCGOrderPass();
   /// Adds \p P outside every parallel range (it needs the whole module).
   void addSerialPass(Pass *P);
   /// Whether addMachinePasses adds the machine outliner.
