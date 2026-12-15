@@ -9,12 +9,12 @@
 # formats up to the number that `zap-build --format` prints; rules that say `format N` with a larger N need a newer
 # release. The Windows build also runs the import audit and the load check of ZAP.md's Phase 2 rule 1
 # (utils/zap/audit_imports.py, check_loads.py), and fails with them.
-# Both builds are PGO (utils/zap/build/pgo.py): an instrumented build of this commit, a training run that builds the reference app
-# at the commit of utils/zap/build/training.json with it (Windows: the client and libapp.so; Linux: the Linux
-# client), llvm-profdata merge, then the release build with --option lto_thin --option profile. Each job trains on its
-# own host, in this checkout (the profile names functions with internal linkage by their source path). The merged
-# profiles ship beside the toolchains (zap-x86_64-{windows,linux}.profdata.xz): pgo.py --profile rebuilds a release
-# from one without training. the reference app's repository is public: the training checkout needs no secret.
+# Both builds are PGO (utils/zap/build/pgo.py): an instrumented build of this commit, a training run with it on this
+# checkout alone (utils/zap/build/training.py: a full-LTO slice of Zap built by its build tool, AArch64 code for Linux,
+# Windows and macOS, the freestanding build tool with full LTO), llvm-profdata merge, then the release build with
+# --option lto_thin --option profile. Each job trains on its own host, in this checkout (the profile names functions
+# with internal linkage by their source path). The merged profiles ship beside the toolchains
+# (zap-x86_64-{windows,linux}.profdata.xz): pgo.py --profile rebuilds a release from one without training.
 # A zap-* tag push publishes both archives and their SHA-256 files as one GitHub release (the publish job, the only one
 # that can write); a manual run only uploads them as workflow artifacts.
 name: Zap release
@@ -33,8 +33,10 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # The bootstrap: the llvm-pe release that utils/zap/build/toolchain.json pins (each job checks they agree), and the
-  # SHA-256 of its assets.
+  # The bootstrap that utils/zap/build/toolchain.json pins (each job checks they agree): the toolchain (its tag, the
+  # directory the build tools find it in), the repository and release that publish its assets, and their SHA-256.
+  BOOTSTRAP_REPO: maj113/zap
+  BOOTSTRAP_RELEASE: bootstrap-2026.11.30.2
   BOOTSTRAP_TAG: toolchain-2026.11.30.2
   BOOTSTRAP_SHA256: 38a8aa53ddd6b6533ba99ff1ce0c0e0a64056e25f8c247143da692319117a1d3
   BOOTSTRAP_LINUX_SHA256: f4bec7b0fff85f874a2852575e3588e131b778b63dd343d39a35904095586974
@@ -42,7 +44,7 @@ env:
 jobs:
   windows:
     name: Windows x86-64
-    if: github.repository == 'maj113/llvm-pe'
+    if: github.repository == 'maj113/zap'
     runs-on: windows-2022
     timeout-minutes: 360
     env:
@@ -68,8 +70,12 @@ jobs:
       - name: Check the bootstrap pin
         shell: pwsh
         run: |
-          $pin = (Get-Content -Raw 'utils\zap\build\toolchain.json' | ConvertFrom-Json).tag
-          if ($pin -ne $env:BOOTSTRAP_TAG) { throw "toolchain.json pins $pin, this workflow $env:BOOTSTRAP_TAG." }
+          $pin = Get-Content -Raw 'utils\zap\build\toolchain.json' | ConvertFrom-Json
+          if ($pin.repository -ne $env:BOOTSTRAP_REPO -or $pin.release -ne $env:BOOTSTRAP_RELEASE -or
+              $pin.tag -ne $env:BOOTSTRAP_TAG) {
+            throw ("toolchain.json pins $($pin.repository) $($pin.release) $($pin.tag), this workflow " +
+              "$env:BOOTSTRAP_REPO $env:BOOTSTRAP_RELEASE $env:BOOTSTRAP_TAG.")
+          }
 
       # build.cmd finds the bootstrap in %LOCALAPPDATA%\Zap-toolchain\TAG (rules/build.txt: project Zap).
       - name: Restore the bootstrap toolchain
@@ -87,12 +93,12 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $download = Join-Path $env:RUNNER_TEMP 'bootstrap-download'
-          gh release download $env:BOOTSTRAP_TAG --repo $env:GITHUB_REPOSITORY --pattern $env:BOOTSTRAP_ASSET --dir $download
+          gh release download $env:BOOTSTRAP_RELEASE --repo $env:BOOTSTRAP_REPO --pattern $env:BOOTSTRAP_ASSET --dir $download
           if ($LASTEXITCODE -ne 0) { throw "gh release download failed with exit code $LASTEXITCODE." }
           $archive = Join-Path $download $env:BOOTSTRAP_ASSET
           $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
           if ($hash -ne $env:BOOTSTRAP_SHA256.ToUpperInvariant()) {
-            throw "$env:BOOTSTRAP_ASSET from $env:BOOTSTRAP_TAG hashes to $hash, not $env:BOOTSTRAP_SHA256."
+            throw "$env:BOOTSTRAP_ASSET from $env:BOOTSTRAP_RELEASE hashes to $hash, not $env:BOOTSTRAP_SHA256."
           }
           $root = Join-Path $env:LOCALAPPDATA "Zap-toolchain\$env:BOOTSTRAP_TAG"
           Expand-Archive -LiteralPath $archive -DestinationPath $root
@@ -125,31 +131,14 @@ jobs:
           if ($p.ExitCode -ne 0 -or -not (Test-Path $cdb)) { throw "Debugging Tools install failed ($($p.ExitCode))" }
           Write-Host "cdb: $cdb"
 
-      - name: Read the training pin
-        id: training
-        shell: pwsh
-        run: |
-          $pin = Get-Content -Raw 'utils\zap\build\training.json' | ConvertFrom-Json
-          "repository=$($pin.repository)" >> $env:GITHUB_OUTPUT
-          "commit=$($pin.commit)" >> $env:GITHUB_OUTPUT
-
-      - name: Check out the reference app for the training
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ steps.training.outputs.repository }}
-          ref: ${{ steps.training.outputs.commit }}
-          path: refapp
-          persist-credentials: false
-          fetch-depth: 1
-
       # pgo.py: the instrumented build, the training, the merge and the release build. The build tool finds Visual
       # Studio and the Windows SDK itself; each build ends with the import audit and the load check (cdb of the SDK's
       # Debugging Tools).
       - name: Build
         shell: pwsh
         run: |
-          python utils\zap\build\pgo.py --out (Join-Path $env:RUNNER_TEMP 'zap') --refapp refapp `
-            --jobs $env:NUMBER_OF_PROCESSORS --option lto_thin
+          python utils\zap\build\pgo.py --out (Join-Path $env:RUNNER_TEMP 'zap') --jobs $env:NUMBER_OF_PROCESSORS `
+            --option lto_thin
           if ($LASTEXITCODE -ne 0) { throw "pgo.py failed with exit code $LASTEXITCODE." }
 
       - name: Package
@@ -167,7 +156,7 @@ jobs:
           if ($format -lt $rules) { throw "zap-build.exe reads rules format $format, the rules need $rules." }
 
           # The packaged tools compile against the SDK headers, archive, link and run; and an AArch64 ELF shared
-          # object for the reference app's Android build.
+          # object for Android.
           $smoke = New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP 'smoke')
           Set-Content -LiteralPath "$smoke\smoke.c" -Value @(
             '#include <intrin.h>',
@@ -229,7 +218,7 @@ jobs:
 
   linux:
     name: Linux x86-64
-    if: github.repository == 'maj113/llvm-pe'
+    if: github.repository == 'maj113/zap'
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     defaults:
@@ -256,8 +245,13 @@ jobs:
 
       - name: Check the bootstrap pin
         run: |
+          repo=$(sed -n 's/.*"repository": *"\([^"]*\)".*/\1/p' utils/zap/build/toolchain.json)
+          release=$(sed -n 's/.*"release": *"\([^"]*\)".*/\1/p' utils/zap/build/toolchain.json)
           pin=$(sed -n 's/.*"tag": *"\([^"]*\)".*/\1/p' utils/zap/build/toolchain.json)
-          [ "$pin" = "$BOOTSTRAP_TAG" ] || { echo "toolchain.json pins $pin, this workflow $BOOTSTRAP_TAG." >&2; exit 1; }
+          if [ "$repo" != "$BOOTSTRAP_REPO" ] || [ "$release" != "$BOOTSTRAP_RELEASE" ] || [ "$pin" != "$BOOTSTRAP_TAG" ]; then
+            echo "toolchain.json pins $repo $release $pin, this workflow $BOOTSTRAP_REPO $BOOTSTRAP_RELEASE $BOOTSTRAP_TAG." >&2
+            exit 1
+          fi
 
       # build.sh finds the bootstrap in ~/.cache/zap-toolchain/TAG (rules/build.txt: project Zap).
       - name: Restore the bootstrap toolchain
@@ -273,7 +267,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           download="$RUNNER_TEMP/bootstrap-download"
-          gh release download "$BOOTSTRAP_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$BOOTSTRAP_ASSET" --dir "$download"
+          gh release download "$BOOTSTRAP_RELEASE" --repo "$BOOTSTRAP_REPO" --pattern "$BOOTSTRAP_ASSET" --dir "$download"
           echo "$BOOTSTRAP_LINUX_SHA256  $download/$BOOTSTRAP_ASSET" | sha256sum -c -
           root="$HOME/.cache/zap-toolchain/$BOOTSTRAP_TAG"
           mkdir -p "$root"
@@ -286,24 +280,9 @@ jobs:
           path: ~/.cache/zap-toolchain/${{ env.BOOTSTRAP_TAG }}
           key: zap-bootstrap-linux-${{ env.BOOTSTRAP_TAG }}-${{ env.BOOTSTRAP_LINUX_SHA256 }}
 
-      - name: Read the training pin
-        id: training
-        run: |
-          echo "repository=$(sed -n 's/.*"repository": *"\([^"]*\)".*/\1/p' utils/zap/build/training.json)" >> "$GITHUB_OUTPUT"
-          echo "commit=$(sed -n 's/.*"commit": *"\([^"]*\)".*/\1/p' utils/zap/build/training.json)" >> "$GITHUB_OUTPUT"
-
-      - name: Check out the reference app for the training
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ steps.training.outputs.repository }}
-          ref: ${{ steps.training.outputs.commit }}
-          path: refapp
-          persist-credentials: false
-          fetch-depth: 1
-
-      # pgo.py: the instrumented build, the training on the reference app's Linux client, the merge and the release build.
+      # pgo.py: the instrumented build, the training, the merge and the release build.
       - name: Build
-        run: python3 utils/zap/build/pgo.py --out "$RUNNER_TEMP/zap" --refapp refapp --jobs "$(nproc)" --option lto_thin
+        run: python3 utils/zap/build/pgo.py --out "$RUNNER_TEMP/zap" --jobs "$(nproc)" --option lto_thin
 
       - name: Package
         run: |
@@ -320,8 +299,8 @@ jobs:
           smoke="$RUNNER_TEMP/smoke"
           mkdir -p "$smoke"
           "$bin/clang" --version
-          # A freestanding image linked as the reference app links one: -nostdinc, LTO, an llvm-ar archive, and ld.lld with
-          # -nostdlib -pie and the image's own _start, which exits with 42.
+          # A freestanding image: -nostdinc, LTO, an llvm-ar archive, and ld.lld with -nostdlib -pie and the image's
+          # own _start, which exits with 42.
           cat > "$smoke/start.cpp" <<'EOF'
           static long answer(long x) { return x * 6; }
           extern "C" [[noreturn]] void _start() {
@@ -388,7 +367,7 @@ jobs:
     name: Publish release
     needs: [windows, linux]
     if: >-
-      github.repository == 'maj113/llvm-pe' && github.event_name == 'push' &&
+      github.repository == 'maj113/zap' && github.event_name == 'push' &&
       startsWith(github.ref, 'refs/tags/zap-')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -418,7 +397,7 @@ jobs:
           notes="Zap x86-64 toolchains built from $GITHUB_REPOSITORY@$GITHUB_SHA by its build tool (utils/zap/build/pgo.py, --option lto_thin with PGO) with clang from $BOOTSTRAP_TAG:
           - zap-x86_64-windows.zip: clang, clang++, lld-link, ld.lld, ld64.lld, llvm-ar, llvm-profdata and zap-build (static MSVC runtime, rpmalloc, /GS-; imports only ntdll and kernel32).
           - zap-x86_64-linux.tar.xz: the same tools (no stack protector, stripped).
-          - zap-x86_64-{windows,linux}.profdata.xz: the profiles they were built with, trained on the reference app's builds (pgo.py --profile rebuilds this release without training).
+          - zap-x86_64-{windows,linux}.profdata.xz: the profiles they were built with, trained on Zap's own sources (pgo.py --profile rebuilds this release without training).
           bin/zap-build is the build tool projects' launchers run (the Windows archive also ships bin/zap-build-linux, which runs a Linux -Test's cases in WSL); zap-build --format prints the newest rules format it reads."
           gh release create "$GITHUB_REF_NAME" "${assets[@]}" "${assets[@]/%/.sha256}" \
             --repo "$GITHUB_REPOSITORY" \

@@ -50,10 +50,11 @@ flags lto_thin:-flto=thin lto_full:-flto=full profile:-fprofile-instr-use=${out}
 # --option instrument: the training build of --option profile, every program counting into a pool of seven .profraw
 # per image (LLVM_PROFILE_FILE, else TREE/profiles: the tablegens' runs during the build; each process merges its
 # counts at exit, under a lock, into the file of its process id modulo 7: Windows' ids are multiples of 4, so LLVM's
-# usual pool of four puts every process on one file) with compiler-rt's profile runtime (profile.txt); atomic
-# counters, as lld links on several threads
+# usual pool of four puts every process on one file) with compiler-rt's profile runtime (profile.txt). Single
+# counters: the training runs each tool on one thread (clang is single-threaded; --option training links with lld
+# --threads=1 --lto-cg-threads=1), so no counter is updated concurrently and the counts are exact. Atomic counters
+# made the instrumented programs ten times slower than the release ones.
 flags instrument:/clang:-fprofile-instr-generate=${tree}/profiles/%7m.profraw
-    instrument:/clang:-fprofile-update=atomic
 # Measurement modes (utils/zap/profile/variant.py): --option trace, the compiler's -ftime-trace beside each object;
 # --option debuginfo, the binaries a sampling profiler reads: CodeView (/Z7), PDBs, unwind tables (so stacks can be
 # walked, and crash recovery unwinds again) and the release's section folding, without the branch relaxation (lld-link
@@ -69,6 +70,8 @@ link -INCLUDE:malloc /mllvm:-enable-ipra /mllvm:-x86-ipra-nocsr=false /mllvm:-x8
     /subsystem:console /STACK:10000000 !lto_thin:!lto_full:/Brepro lto_thin:/opt:lldlto=3 lto_full:/opt:lldlto=3
     lto_thin:/opt:lldltojobs=2 lto_full:/opt:lldltojobs=2 lto_thin:/lldltocache:${tree}/lto.cache debuginfo:/DEBUG
     debuginfo:/OPT:REF debuginfo:/OPT:ICF
+# The programs' LINK spelling of "no default libraries"
+set nodefaultlib /NODEFAULTLIB
 end
 if selfhost
 # Self-hosting, a Zap toolchain building Zap (--option selfhost --llvm DIR): clang's GNU driver, which a Zap
@@ -91,11 +94,12 @@ flags -fno-stack-protector -march=haswell -mno-avx2 -mno-fma -ffp-contract=off -
     -fms-runtime-lib=static !lto_thin:!lto_full:-mno-incremental-linker-compatible cxx:-fno-exceptions cxx:-fno-rtti
 flags lto_thin:-flto=thin lto_full:-flto=full profile:-fprofile-instr-use=${out}/zap.profdata trace:-ftime-trace
     trace:-ftime-trace-granularity=100 debuginfo:-g debuginfo:-gcodeview
-    instrument:-fprofile-instr-generate=${tree}/profiles/%7m.profraw instrument:-fprofile-update=atomic
+    instrument:-fprofile-instr-generate=${tree}/profiles/%7m.profraw
 link -u malloc --mllvm=-enable-ipra --mllvm=-x86-ipra-nocsr=false --mllvm=-x86-function-alignment=1
     --mllvm=-x86-internal-cc --mllvm=-align-loops=1 !debuginfo:!profile:--branch-relax --subsystem=console
     --stack=10000000 --gc-sections --icf=all !lto_thin:!lto_full:--brepro lto_thin,lto_full:--lto-O3
-    lto_thin,lto_full:--threads=2 debuginfo:--debug
+    !training:lto_thin,lto_full:--threads=2 training:--threads=1 training:--lto-cg-threads=1 debuginfo:--debug
+set nodefaultlib --nodefaultlib
 end
 end
 if linux
@@ -125,10 +129,11 @@ flags lto_thin:-flto=thin lto_full:-flto=full lto_thin,lto_full:-fno-stack-prote
     lto_thin,lto_full:-enable-ipra lto_thin,lto_full:-mllvm lto_thin,lto_full:-x86-ipra-nocsr=false
     lto_thin,lto_full:-mllvm lto_thin,lto_full:-x86-function-alignment=1
     profile:-fprofile-instr-use=${out}/zap.profdata
-    instrument:-fprofile-instr-generate=${tree}/profiles/%7m.profraw instrument:-fprofile-update=atomic
+    instrument:-fprofile-instr-generate=${tree}/profiles/%7m.profraw
 link lto_thin:-flto=thin lto_full:-flto=full lto_thin:-Wl,--thinlto-cache-dir=${tree}/lto.cache
     lto_thin,lto_full:-Wl,--strip-all lto_thin,lto_full:-Wl,-mllvm,-enable-ipra
     lto_thin,lto_full:-Wl,-mllvm,-x86-ipra-nocsr=false lto_thin,lto_full:-Wl,-mllvm,-x86-function-alignment=1
+    training:-Wl,--threads=1 training:-Wl,--lto-cg-threads=1
 # The profile runtime's registration (the compiler's driver passes it with -fprofile-instr-generate)
 link instrument:-Wl,-u,__llvm_profile_runtime
 end

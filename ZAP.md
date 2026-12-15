@@ -36,8 +36,10 @@ libstdc++ or libc++): the base layer is written on clang's type-trait builtins (
   `--option lto_thin` is the release mode (ThinLTO, -O3 back ends; on Linux also no stack protector
   and stripped images, as the llvm-pe Linux release).
 - `.github/workflows/zap-release.yml`: a `zap-*` tag (only Main tags) builds both toolchains in the
-  release mode and publishes `zap-x86_64-windows.zip` and `zap-x86_64-linux.tar.xz`; `bin/zap-build
-  --format` must read the checkout's rules format.
+  release mode with PGO (`utils/zap/build/pgo.py`, trained on this checkout) and publishes
+  `zap-x86_64-windows.zip` and `zap-x86_64-linux.tar.xz`; `bin/zap-build --format` must read the
+  checkout's rules format. It fetches the bootstrap from the release that `toolchain.json` names
+  (`repository`, `release`; `tag` is the toolchain's directory in the cache).
 - `bin/zap-build` is a product of its own: any project builds with it. Its launcher (a script of the
   project) fetches a pinned Zap release into the project's toolchain cache and runs `zap-build
   --checkout CHECKOUT --pin PIN [OPTION]... [TARGET]...`; the project's `rules/build.txt` holds the
@@ -517,9 +519,12 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
   every program links compiler-rt's profile runtime (`rules/profile.txt`, Windows and Linux) and
   writes a `.profraw` per image; `llvm-profdata merge` of a training run gives BUILD/zap.profdata
   (`android/ZapPgoRT.md`). `utils/zap/build/pgo.py` runs the chain (instrumented build, training on
-  the reference project at `training.json`'s commit, merge, profile build), and the release workflow builds both
-  toolchains with it and publishes their profiles. compiler-rt's builtins have no rules: no Zap
-  build needs them.
+  this checkout alone with `utils/zap/build/training.py`, merge, profile build), and the release
+  workflow builds both toolchains with it and publishes their profiles. The training: Zap's build
+  tool builds a full-LTO slice of Zap with the instrumented drivers (`--option selfhost` on
+  Windows), AArch64 code for ELF, COFF and Mach-O (compiler-rt's builtins, for COFF also LLVM
+  libc's math), and the freestanding build tool with full LTO. compiler-rt's builtins have no
+  rules: no Zap build links them; the training compiles them as C.
 - TableGen: decide between build-time `llvm-tblgen`/`clang-tblgen` and checked-in generated tables.
 - `llvm-driver`: done as an option: `build.cmd --option multicall` builds `bin/zap.exe` with clang,
   lld, llvm-ar and llvm-profdata as personalities (identity 3/3 with it); the default stays four
