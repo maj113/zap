@@ -672,7 +672,7 @@ Error writeImportLibrary(StringRef ImportName, StringRef Path,
         NameType = IMPORT_ORDINAL;
       } else if (!E.ExportAs.empty()) {
         NameType = IMPORT_NAME_EXPORTAS;
-        ExportName = E.ExportAs;
+        ExportName = E.ExportAs.str();
       } else if (!E.ImportName.empty()) {
         // If we need to import from a specific ImportName, we may need to use
         // a weak alias (which needs another import to point at). But if we can
@@ -686,7 +686,7 @@ Error writeImportLibrary(StringRef ImportName, StringRef Path,
           NameType = IMPORT_NAME_NOPREFIX;
         else if (isArm64EC(M)) {
           NameType = IMPORT_NAME_EXPORTAS;
-          ExportName = E.ImportName;
+          ExportName = E.ImportName.str();
         } else if (Name == E.ImportName)
           NameType = IMPORT_NAME;
         else {
@@ -753,7 +753,9 @@ Error writeImportLibrary(StringRef ImportName, StringRef Path,
   return writeArchive(Path, Members, SymtabWritingMode::NormalSymtab,
                       object::Archive::K_COFF,
                       /*Deterministic*/ true, /*Thin*/ false,
-                      /*OldArchiveBuf*/ nullptr, isArm64EC(Machine));
+                      /*OldArchiveBuf*/ nullptr,
+                      isArm64EC(Machine) ? BoolOrDefault::True
+                                         : BoolOrDefault::False);
 }
 
 } // namespace object

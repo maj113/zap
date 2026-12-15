@@ -11,25 +11,20 @@
 //
 //===----------------------------------------------------------------------===//
 
+#include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/Object/Archive.h"
 #include "llvm/Object/ArchiveWriter.h"
-#include "llvm/Object/COFFImportFile.h"
 #include "llvm/Object/COFFModuleDefinition.h"
-#include "llvm/Object/WindowsMachineFlag.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Driver.h"
-#include "llvm/Support/Errc.h"
+#include "llvm/Support/Error.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/StringSaver.h"
 #include "llvm/Support/TargetSelect.h"
 #include "llvm/Support/WithColor.h"
 #include "llvm/Support/raw_ostream.h"
-
-#ifdef _WIN32
-#include "llvm/Support/Windows/WindowsSupport.h"
-#endif
 
 using namespace llvm;
 using namespace llvm::object;
@@ -92,25 +87,18 @@ static void printHelpMessage() { printArHelp(Stem); }
   exit(1);
 }
 
-static void failIfError(std::error_code EC, Twine Context = "") {
-  if (!EC)
-    return;
-
-  std::string ContextStr = Context.str();
-  if (ContextStr.empty())
-    fail(EC.message());
-  fail(Context + ": " + EC.message());
-}
-
 static void failIfError(Error E, Twine Context = "") {
   if (!E)
     return;
 
   handleAllErrors(std::move(E), [&](const llvm::ErrorInfoBase &EIB) {
-    std::string ContextStr = Context.str();
+    SmallString<128> ContextStr, Message;
+    Context.toVector(ContextStr);
+    raw_svector_ostream OS(Message);
+    EIB.log(OS);
     if (ContextStr.empty())
-      fail(EIB.message());
-    fail(Context + ": " + EIB.message());
+      fail(Message);
+    fail(ContextStr + ": " + Message);
   });
 }
 
@@ -131,7 +119,7 @@ enum Format {
 
 static Format FormatType = Default;
 
-LLVM_NO_DESTROY static std::string Options;
+LLVM_NO_DESTROY static SmallString<16> Options;
 
 // This enumeration delineates the kinds of operations on an archive
 // that are permitted.
@@ -149,7 +137,7 @@ static StringRef ArchiveName;
 
 // This variable holds the list of member files to proecess, as given
 // on the command line.
-LLVM_NO_DESTROY static std::vector<StringRef> Members;
+LLVM_NO_DESTROY static SmallVector<StringRef, 0> Members;
 
 // Static buffer to hold StringRefs.
 LLVM_NO_DESTROY static BumpPtrAllocator Alloc;
@@ -190,7 +178,7 @@ static ArchiveOperation parseCommandLine() {
       printHelpMessage();
       exit(0);
     default:
-      badUsage(std::string("unknown option ") + Option);
+      badUsage("unknown option " + Twine(Option));
     }
   }
 
@@ -222,18 +210,9 @@ static ArchiveOperation parseCommandLine() {
 // Whether two member names name the same file: their file names, compared
 // case-insensitively on Windows as its file system does.
 static bool comparePaths(StringRef Path1, StringRef Path2) {
-#ifdef _WIN32
-  SmallVector<wchar_t, 128> WPath1, WPath2;
-  failIfError(
-      sys::windows::UTF8ToUTF16(sys::path::filename(Path1), WPath1));
-  failIfError(
-      sys::windows::UTF8ToUTF16(sys::path::filename(Path2), WPath2));
-
-  return CompareStringOrdinal(WPath1.data(), WPath1.size(), WPath2.data(),
-                              WPath2.size(), true) == CSTR_EQUAL;
-#else
-  return sys::path::filename(Path1) == sys::path::filename(Path2);
-#endif
+  Expected<bool> Same = sys::path::same_filename(Path1, Path2);
+  failIfError(Same.takeError());
+  return *Same;
 }
 
 static NewArchiveMember getArchiveMember(StringRef FileName) {
@@ -277,9 +256,11 @@ computeNewArchiveMembers(ArchiveOperation Operation,
   return Ret;
 }
 
+// Writes the archive; OldArchiveBuf, the buffer of OldArchive, goes to
+// writeArchive.
 static void performWriteOperation(ArchiveOperation Operation,
                                   object::Archive *OldArchive,
-                                  std::unique_ptr<MemoryBuffer> OldArchiveBuf) {
+                                  MemoryBuffer *OldArchiveBuf) {
   SmallVector<NewArchiveMember, 0> NewMembers =
       computeNewArchiveMembers(Operation, OldArchive);
 
@@ -288,16 +269,17 @@ static void performWriteOperation(ArchiveOperation Operation,
   case Default:
     if (OldArchive) {
       Kind = OldArchive->kind();
-      std::optional<object::Archive::Kind> AltKind;
+      // The other kind the old archive may be, as its members tell.
+      object::Archive::Kind AltKind = Kind;
       if (Kind == object::Archive::K_BSD)
         AltKind = object::Archive::K_DARWIN;
       else if (Kind == object::Archive::K_GNU && !OldArchive->hasSymbolTable())
         // If there is no symbol table, we can't tell GNU from COFF format
         // from the old archive type.
         AltKind = object::Archive::K_COFF;
-      if (AltKind && !NewMembers.empty() &&
+      if (AltKind != Kind && !NewMembers.empty() &&
           NewMembers.front().detectKindFromObject() == AltKind)
-        Kind = *AltKind;
+        Kind = AltKind;
     } else
       Kind = !NewMembers.empty() ? NewMembers.front().detectKindFromObject()
                                  : object::Archive::getDefaultKind();
@@ -315,34 +297,35 @@ static void performWriteOperation(ArchiveOperation Operation,
   failIfError(writeArchive(ArchiveName, NewMembers,
                            SymtabWritingMode::NormalSymtab, Kind,
                            /*Deterministic=*/true, /*Thin=*/false,
-                           std::move(OldArchiveBuf)),
+                           OldArchiveBuf),
               ArchiveName);
 }
 
 static int performOperation(ArchiveOperation Operation) {
   // Create or open the archive object.
-  ErrorOr<std::unique_ptr<MemoryBuffer>> Buf = MemoryBuffer::getFile(
+  Expected<MemoryBuffer *> BufOrErr = MemoryBuffer::readFile(
       ArchiveName, /*IsText=*/false, /*RequiresNullTerminator=*/false);
-  std::error_code EC = Buf.getError();
-  if (EC && EC != errc::no_such_file_or_directory)
-    fail("unable to open '" + ArchiveName + "': " + EC.message());
-
-  if (!EC) {
-    Expected<std::unique_ptr<object::Archive>> ArchiveOrError =
-        object::Archive::create(Buf.get()->getMemBufferRef());
-    if (!ArchiveOrError)
-      failIfError(ArchiveOrError.takeError(),
-                  "unable to load '" + ArchiveName + "'");
-    object::Archive &Archive = **ArchiveOrError;
+  if (BufOrErr) {
+    MemoryBuffer *Buf = *BufOrErr;
+    Error Err = Error::success();
+    object::Archive Archive(Buf->getMemBufferRef(), Err);
+    failIfError(std::move(Err), "unable to load '" + ArchiveName + "'");
     // 's' alone only adds a missing symbol table (what ranlib-minded build
     // systems ask of every archive).
     if (Operation != CreateSymTab || !Archive.hasSymbolTable())
-      performWriteOperation(Operation, &Archive, std::move(Buf.get()));
+      performWriteOperation(Operation, &Archive, Buf);
+    else
+      delete Buf;
     return 0;
   }
 
-  if (Operation == CreateSymTab)
-    failIfError(EC, Twine("unable to load '") + ArchiveName + "'");
+  Error E = BufOrErr.takeError();
+  if (!isNoSuchFileOrDirectory(E))
+    failIfError(std::move(E), "unable to open '" + ArchiveName + "'");
+  else if (Operation == CreateSymTab)
+    failIfError(std::move(E), Twine("unable to load '") + ArchiveName + "'");
+  else
+    consumeError(std::move(E));
   if (!Create)
     warn("creating " + ArchiveName);
   performWriteOperation(Operation, nullptr, nullptr);
@@ -371,7 +354,7 @@ static const char *matchFlagWithArg(StringRef Expected,
   size_t len = Expected.size();
   if (Arg == Expected) {
     if (++ArgIt == Args.end())
-      fail(std::string(Expected) + " requires an argument");
+      fail(Expected + " requires an argument");
 
     return *ArgIt;
   }
@@ -385,23 +368,27 @@ static const char *matchFlagWithArg(StringRef Expected,
 // OutputPath, as lib.exe /def did.
 static int writeDefImportLibrary(StringRef DefPath, StringRef MachineName,
                                  StringRef OutputPath) {
-  // lib.exe's names of the two machines.
-  COFF::MachineTypes Machine = getMachineType(
-      MachineName == "x86-64" ? "x64" : MachineName == "arm64" ? "arm64" : "");
+  COFF::MachineTypes Machine = MachineName == "x86-64"
+                                   ? COFF::IMAGE_FILE_MACHINE_AMD64
+                               : MachineName == "arm64"
+                                   ? COFF::IMAGE_FILE_MACHINE_ARM64
+                                   : COFF::IMAGE_FILE_MACHINE_UNKNOWN;
   if (!Machine)
     fail("--def needs --machine=x86-64 or --machine=arm64");
-  ErrorOr<std::unique_ptr<MemoryBuffer>> MB =
-      MemoryBuffer::getFile(DefPath, /*IsText=*/true);
-  failIfError(MB.getError(), DefPath);
-  if (!(*MB)->getBufferSize())
+  Expected<MemoryBuffer *> MB = MemoryBuffer::readFile(DefPath, /*IsText=*/true);
+  failIfError(MB.takeError(), DefPath);
+  MemoryBuffer *Buf = *MB;
+  if (!Buf->getBufferSize())
     fail(DefPath + ": definition file empty");
+  // The definition's names point into Buf.
   Expected<COFFModuleDefinition> Def =
-      parseCOFFModuleDefinition(**MB, Machine, /*MingwDef=*/false);
+      parseCOFFModuleDefinition(*Buf, Machine, /*MingwDef=*/false);
   if (!Def)
     failIfError(Def.takeError(), DefPath);
   failIfError(writeImportLibrary(Def->OutputFile, OutputPath, Def->Exports,
                                  Machine, /*MinGW=*/false),
               OutputPath);
+  delete Buf;
   return 0;
 }
 
@@ -424,7 +411,7 @@ static int ar_main(int argc, char **argv) {
 
     if (handleGenericOption(*ArgIt))
       return 0;
-    if (strcmp(*ArgIt, "--") == 0) {
+    if (StringRef(*ArgIt) == "--") {
       ++ArgIt;
       for (; ArgIt != Argv.end(); ++ArgIt)
         PositionalArgs.push_back(*ArgIt);
@@ -447,7 +434,7 @@ static int ar_main(int argc, char **argv) {
                        .Case("coff", COFFArchive)
                        .Default(Unknown);
       if (FormatType == Unknown)
-        fail(std::string("Invalid format ") + Match);
+        fail(Twine("Invalid format ") + Match);
       continue;
     }
 

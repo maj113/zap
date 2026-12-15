@@ -27,6 +27,7 @@
 #include "llvm/Support/Path.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Host.h"
+#include "llvm/TargetParser/Triple.h"
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -47,7 +48,7 @@ static Error malformedError(Twine Msg) {
 }
 
 static Error
-createMemberHeaderParseError(const AbstractArchiveMemberHeader *ArMemHeader,
+createMemberHeaderParseError(const ArchiveMemberHeader *ArMemHeader,
                              const char *RawHeaderPtr, uint64_t Size) {
   StringRef Msg("remaining size of archive too small for next archive "
                 "member header ");
@@ -66,35 +67,31 @@ StringRef getFieldRawString(const T (&Field)[N]) {
   return StringRef(Field, N).rtrim(" ");
 }
 
-template <class T>
-StringRef CommonArchiveMemberHeader<T>::getRawAccessMode() const {
+StringRef ArchiveMemberHeader::getRawAccessMode() const {
   return getFieldRawString(ArMemHdr->AccessMode);
 }
 
-template <class T>
-StringRef CommonArchiveMemberHeader<T>::getRawLastModified() const {
+StringRef ArchiveMemberHeader::getRawLastModified() const {
   return getFieldRawString(ArMemHdr->LastModified);
 }
 
-template <class T> StringRef CommonArchiveMemberHeader<T>::getRawUID() const {
+StringRef ArchiveMemberHeader::getRawUID() const {
   return getFieldRawString(ArMemHdr->UID);
 }
 
-template <class T> StringRef CommonArchiveMemberHeader<T>::getRawGID() const {
+StringRef ArchiveMemberHeader::getRawGID() const {
   return getFieldRawString(ArMemHdr->GID);
 }
 
-template <class T> uint64_t CommonArchiveMemberHeader<T>::getOffset() const {
+uint64_t ArchiveMemberHeader::getOffset() const {
   return reinterpret_cast<const char *>(ArMemHdr) - Parent->getData().data();
 }
-
-template class object::CommonArchiveMemberHeader<UnixArMemHdrType>;
 
 ArchiveMemberHeader::ArchiveMemberHeader(const Archive *Parent,
                                          const char *RawHeaderPtr,
                                          uint64_t Size, Error *Err)
-    : CommonArchiveMemberHeader<UnixArMemHdrType>(
-          Parent, reinterpret_cast<const UnixArMemHdrType *>(RawHeaderPtr)) {
+    : Parent(Parent),
+      ArMemHdr(reinterpret_cast<const UnixArMemHdrType *>(RawHeaderPtr)) {
   if (RawHeaderPtr == nullptr)
     return;
   ErrorAsOutParameter ErrAsOutParam(Err);
@@ -153,7 +150,7 @@ Expected<StringRef> ArchiveMemberHeader::getRawName() const {
 Expected<uint64_t>
 getArchiveMemberDecField(Twine FieldName, const StringRef RawField,
                          const Archive *Parent,
-                         const AbstractArchiveMemberHeader *MemHeader) {
+                         const ArchiveMemberHeader *MemHeader) {
   uint64_t Value;
   if (RawField.getAsInteger(10, Value)) {
     uint64_t Offset = MemHeader->getOffset();
@@ -171,7 +168,7 @@ getArchiveMemberDecField(Twine FieldName, const StringRef RawField,
 Expected<uint64_t>
 getArchiveMemberOctField(Twine FieldName, const StringRef RawField,
                          const Archive *Parent,
-                         const AbstractArchiveMemberHeader *MemHeader) {
+                         const ArchiveMemberHeader *MemHeader) {
   uint64_t Value;
   if (RawField.getAsInteger(8, Value)) {
     uint64_t Offset = MemHeader->getOffset();
@@ -297,7 +294,7 @@ Expected<uint64_t> ArchiveMemberHeader::getSize() const {
                                   Parent, this);
 }
 
-Expected<sys::fs::perms> AbstractArchiveMemberHeader::getAccessMode() const {
+Expected<unsigned> ArchiveMemberHeader::getAccessMode() const {
   Expected<uint64_t> AccessModeOrErr =
       getArchiveMemberOctField("AccessMode", getRawAccessMode(), Parent, this);
   if (!AccessModeOrErr)
@@ -305,25 +302,19 @@ Expected<sys::fs::perms> AbstractArchiveMemberHeader::getAccessMode() const {
   return static_cast<sys::fs::perms>(*AccessModeOrErr);
 }
 
-Expected<sys::TimePoint<std::chrono::seconds>>
-AbstractArchiveMemberHeader::getLastModified() const {
-  Expected<uint64_t> SecondsOrErr = getArchiveMemberDecField(
-      "LastModified", getRawLastModified(), Parent, this);
-
-  if (!SecondsOrErr)
-    return SecondsOrErr.takeError();
-
-  return sys::toTimePoint(*SecondsOrErr);
+Expected<uint64_t> ArchiveMemberHeader::getLastModified() const {
+  return getArchiveMemberDecField("LastModified", getRawLastModified(), Parent,
+                                  this);
 }
 
-Expected<unsigned> AbstractArchiveMemberHeader::getUID() const {
+Expected<unsigned> ArchiveMemberHeader::getUID() const {
   StringRef User = getRawUID();
   if (User.empty())
     return 0;
   return getArchiveMemberDecField("UID", User, Parent, this);
 }
 
-Expected<unsigned> AbstractArchiveMemberHeader::getGID() const {
+Expected<unsigned> ArchiveMemberHeader::getGID() const {
   StringRef Group = getRawGID();
   if (Group.empty())
     return 0;
@@ -385,21 +376,20 @@ Expected<const char *> ArchiveMemberHeader::getNextChildLoc() const {
 
 Archive::Child::Child(const Archive *Parent, StringRef Data,
                       uint16_t StartOfFile)
-    : Parent(Parent), Data(Data), StartOfFile(StartOfFile) {
-  Header = Parent->createArchiveMemberHeader(Data.data(), Data.size(), nullptr);
-}
+    : Parent(Parent), Header(Parent, Data.data(), Data.size(), nullptr),
+      Data(Data), StartOfFile(StartOfFile) {}
 
 Archive::Child::Child(const Archive *Parent, const char *Start, Error *Err)
-    : Parent(Parent) {
+    : Parent(Parent),
+      Header(Parent, Start,
+             Start ? Parent->getData().size() -
+                         (Start - Parent->getData().data())
+                   : 0,
+             Err) {
   if (!Start) {
-    Header = nullptr;
     StartOfFile = -1;
     return;
   }
-
-  Header = Parent->createArchiveMemberHeader(
-      Start, Parent->getData().size() - (Start - Parent->getData().data()),
-      Err);
 
   // If we are pointed to real data, Start is not a nullptr, then there must be
   // a non-null Err pointer available to report malformed data on.  Only in
@@ -414,7 +404,7 @@ Archive::Child::Child(const Archive *Parent, const char *Start, Error *Err)
   if (*Err)
     return;
 
-  uint64_t Size = Header->getSizeOf();
+  uint64_t Size = Header.getSizeOf();
   Data = StringRef(Start, Size);
   Expected<bool> isThinOrErr = isThinMember();
   if (!isThinOrErr) {
@@ -433,7 +423,7 @@ Archive::Child::Child(const Archive *Parent, const char *Start, Error *Err)
   }
 
   // Setup StartOfFile and PaddingBytes.
-  StartOfFile = Header->getSizeOf();
+  StartOfFile = Header.getSizeOf();
   // Don't include attached name.
   Expected<StringRef> NameOrErr = getRawName();
   if (!NameOrErr) {
@@ -460,15 +450,15 @@ Archive::Child::Child(const Archive *Parent, const char *Start, Error *Err)
 
 Expected<uint64_t> Archive::Child::getSize() const {
   if (Parent->IsThin)
-    return Header->getSize();
+    return Header.getSize();
   return Data.size() - StartOfFile;
 }
 
 Expected<uint64_t> Archive::Child::getRawSize() const {
-  return Header->getSize();
+  return Header.getSize();
 }
 
-Expected<bool> Archive::Child::isThinMember() const { return Header->isThin(); }
+Expected<bool> Archive::Child::isThinMember() const { return Header.isThin(); }
 
 Expected<std::string> Archive::Child::getFullName() const {
   Expected<bool> isThin = isThinMember();
@@ -507,12 +497,12 @@ Expected<StringRef> Archive::Child::getBuffer() const {
       MemoryBuffer::getFile(FullName, false, /*RequiresNullTerminator=*/false);
   if (std::error_code EC = Buf.getError())
     return errorCodeToError(EC);
-  Parent->ThinBuffers.push_back(std::move(*Buf));
+  Parent->ThinBuffers.push_back(Buf->release());
   return Parent->ThinBuffers.back()->getBuffer();
 }
 
 Expected<Archive::Child> Archive::Child::getNext() const {
-  Expected<const char *> NextLocOrErr = Header->getNextChildLoc();
+  Expected<const char *> NextLocOrErr = Header.getNextChildLoc();
   if (!NextLocOrErr)
     return NextLocOrErr.takeError();
 
@@ -549,7 +539,7 @@ Expected<StringRef> Archive::Child::getName() const {
     return RawSizeOrErr.takeError();
   uint64_t RawSize = RawSizeOrErr.get();
   Expected<StringRef> NameOrErr =
-      Header->getName(Header->getSizeOf() + RawSize);
+      Header.getName(Header.getSizeOf() + RawSize);
   if (!NameOrErr)
     return NameOrErr.takeError();
   StringRef Name = NameOrErr.get();
@@ -576,14 +566,6 @@ Expected<std::unique_ptr<Archive>> Archive::create(MemoryBufferRef Source) {
   return std::move(Ret);
 }
 
-std::unique_ptr<AbstractArchiveMemberHeader>
-Archive::createArchiveMemberHeader(const char *RawHeaderPtr, uint64_t Size,
-                                   Error *Err) const {
-  ErrorAsOutParameter ErrAsOutParam(Err);
-
-  return std::make_unique<ArchiveMemberHeader>(this, RawHeaderPtr, Size, Err);
-}
-
 uint64_t Archive::getArchiveMagicLen() const {
   if (isThin())
     return sizeof(ThinArchiveMagic) - 1;
@@ -594,6 +576,11 @@ uint64_t Archive::getArchiveMagicLen() const {
 void Archive::setFirstRegular(const Child &C) {
   FirstRegularData = C.Data;
   FirstRegularStartOfFile = C.StartOfFile;
+}
+
+Archive::~Archive() {
+  for (MemoryBuffer *Buf : ThinBuffers)
+    delete Buf;
 }
 
 Archive::Archive(MemoryBufferRef Source, Error &Err)
