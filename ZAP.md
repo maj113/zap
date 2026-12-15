@@ -162,7 +162,6 @@ Retained source directories (fork point → zap/main; tests, docs and the like a
 | llvm/lib/TextAPI | 20 | 5,072 | 20 | 5,072 |
 | compiler-rt/lib/profile | 31 | 9,038 | 22 | 4,980 |
 | llvm/lib/ProfileData | 27 | 18,005 | 7 | 4,713 |
-| llvm/lib/ABI | 11 | 3,435 | 8 | 2,984 |
 | llvm/tools (llvm-ar, llvm-profdata, llvm-driver) | 730 | 187,726 | 7 | 3,103 |
 | llvm/lib/Remarks | 14 | 2,552 | 14 | 2,552 |
 | clang/lib/CodeGenUtils | 13 | 2,526 | 13 | 2,526 |
@@ -177,7 +176,7 @@ Retained source directories (fork point → zap/main; tests, docs and the like a
 | llvm/cmake (all) | 55 | 12,684 | 39 | 9,839 |
 | other retained llvm/lib libraries (WindowsDriver, WindowsManifest, Bitstream, IRReader, CodeGenTypes, IRPrinter; ToolDrivers deleted in pass 2) | 21 | 3,509 | 18 | 2,997 |
 
-Every removed library of llvm/lib: ExecutionEngine (203 files / 66,494 lines), DWARFLinker, ObjectYAML,
+Every removed library of llvm/lib: ExecutionEngine (203 files / 66,494 lines), ABI, DWARFLinker, ObjectYAML,
 AsmParser, ObjCopy, CAS, MCA, SandboxIR, FileCheck, XRay, FuzzMutate, CGData, DWP, InterfaceStub,
 HTTP, DTLTO, Debuginfod, LineEditor, Testing, Plugins, Telemetry, Extensions, Fuzzer.
 
@@ -235,7 +234,7 @@ hashes, `SHA1`, `SHA256`, `MD5`, `CRC`, `DJB`, `SipHash`), binary readers and wr
 `RWMutex`), crash and error handling (`Error`, `ErrorHandling`,
 `CrashRecoveryContext`, `PrettyStackTrace`, `Signals`, `Watchdog`, `BuryPointer`), target and
 format helpers that the two targets and three formats use (`AArch64AttributeParser`,
-`AArch64BuildAttributes`, `ARMBuildAttributes`, `ELFAttributes`, `ELFAttrParserExtended`,
+`AArch64BuildAttributes`, `ELFAttributes`, `ELFAttrParserExtended`,
 `Win64EH`), the driver glue (`CommandLine`, `InitLLVM`, `Driver`,
 `PGOOptions`, `OptionStrCmp`, `VersionTuple`, `Chrono`, `Locale`, `Base64`, `JSON` for SARIF and
 Darwin SDK settings, `YAMLParser`/`YAMLTraits` for TextAPI, APINotes and clang multilib), the tool

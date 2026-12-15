@@ -23,7 +23,6 @@ using namespace RTLIB;
 #define GET_RUNTIME_LIBCALL_MASKED_VECTOR_LIBCALL_MAPPING
 #define GET_SET_TARGET_RUNTIME_LIBCALL_SETS
 #define DEFINE_GET_LOOKUP_LIBCALL_IMPL_NAME
-#define GET_RUNTIME_LIBCALL_INTRINSIC_TO_LIBCALL
 #include "llvm/IR/RuntimeLibcalls.inc"
 
 static RuntimeLibrary getVectorRuntimeLibrary(VectorLibrary VecLib) {
@@ -207,7 +206,6 @@ static Type *getInt128Type(LLVMContext &Ctx, const Triple &TT) {
 static Type *convertToIRType(FuncArgTypeID ID, LLVMContext &Ctx,
                              const Triple &TT, const DataLayout &DL,
                              LongDoubleFormat LdblFormat) {
-  // FIXME: Use the llvm/ABI library to get accurate IR types and attributes.
   switch (ID) {
   case Void:
     return Type::getVoidTy(Ctx);

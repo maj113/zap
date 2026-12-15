@@ -127,13 +127,6 @@ public:
   /// Return the libcall provided by \p Impl
   LLVM_ABI RTLIB::Libcall getLibcallFromImpl(RTLIB::LibcallImpl Impl) const;
 
-  /// Return the runtime libcall that the floating-point math intrinsic \p ID
-  /// may be lowered to, or RTLIB::UNKNOWN_LIBCALL if there is no such mapping.
-  ///
-  /// \p FTy must be the intrinsic's call signature.
-  LLVM_ABI static RTLIB::Libcall getLibcallForIntrinsic(Intrinsic::ID ID,
-                                                        FunctionType *FTy);
-
   /// Return the runtime libraries enabled by default for \p TT.
   LLVM_ABI static ArrayRef<RTLIB::RuntimeLibrary>
   getDefaultRuntimeLibraries(const Triple &TT);

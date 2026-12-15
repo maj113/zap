@@ -55,12 +55,10 @@ namespace {
 /// A floating-point libcall family parsed from a RuntimeLibcallFamily record.
 struct FPLibcallFamily {
   StringRef Base;
-  std::vector<StringRef> Intrinsics;
   std::vector<StringRef> VectorSuffixes;
 
   explicit FPLibcallFamily(const Record *R)
       : Base(R->getValueAsString("LibcallBase")),
-        Intrinsics(R->getValueAsListOfStrings("Intrinsics")),
         VectorSuffixes(R->getValueAsListOfStrings("VectorSuffixes")) {}
 };
 } // namespace
@@ -173,11 +171,6 @@ private:
   void emitFPLibcallSelectors(raw_ostream &OS,
                               ArrayRef<FPLibcallFamily> Families,
                               const DenseSet<StringRef> &LibcallNames) const;
-
-  void
-  emitGetLibcallForIntrinsic(raw_ostream &OS,
-                             ArrayRef<FPLibcallFamily> Families,
-                             const DenseSet<StringRef> &LibcallNames) const;
 
 public:
   RuntimeLibcallEmitter(const RecordKeeper &R) : Records(R), Libcalls(R) {}
@@ -1361,21 +1354,6 @@ DenseSet<StringRef> RuntimeLibcallEmitter::collectLibcallNames() const {
 void RuntimeLibcallEmitter::checkFPLibcallFamilies(
     ArrayRef<FPLibcallFamily> Families,
     const DenseSet<StringRef> &LibcallNames) const {
-  std::vector<std::pair<StringRef, StringRef>> IntrinsicToBase;
-  for (const FPLibcallFamily &Family : Families)
-    for (StringRef Intrinsic : Family.Intrinsics)
-      IntrinsicToBase.emplace_back(Intrinsic, Family.Base);
-  llvm::sort(IntrinsicToBase);
-
-  for (size_t I = 1, E = IntrinsicToBase.size(); I < E; ++I) {
-    if (IntrinsicToBase[I].first == IntrinsicToBase[I - 1].first)
-      PrintFatalError(
-          "intrinsic '" + IntrinsicToBase[I].first +
-          "' is mapped by multiple RuntimeLibcallFamily records ('" +
-          IntrinsicToBase[I - 1].second + "' and '" +
-          IntrinsicToBase[I].second + "')");
-  }
-
   for (const FPLibcallFamily &Family : Families) {
     bool AnyScalarLibcall = any_of(
         ScalarFPSuffixes, [&](const std::pair<StringRef, StringRef> &Entry) {
@@ -1435,60 +1413,6 @@ void RuntimeLibcallEmitter::emitFPLibcallSelectors(
   }
 }
 
-/// Emit the mapping from floating-point math intrinsics to the runtime libcall
-/// they may lower to, keyed by intrinsic ID and floating-point type. This is
-/// the IR-level counterpart to the backend's RTLIB::getXXX(EVT) selectors.
-void RuntimeLibcallEmitter::emitGetLibcallForIntrinsic(
-    raw_ostream &OS, ArrayRef<FPLibcallFamily> Families,
-    const DenseSet<StringRef> &LibcallNames) const {
-  IfDefEmitter IfDef(OS, "GET_RUNTIME_LIBCALL_INTRINSIC_TO_LIBCALL");
-
-  std::vector<std::pair<StringRef, StringRef>> IntrinsicToBase;
-  for (const FPLibcallFamily &Family : Families)
-    for (StringRef Intrinsic : Family.Intrinsics)
-      IntrinsicToBase.emplace_back(Intrinsic, Family.Base);
-  llvm::sort(IntrinsicToBase);
-
-  MapVector<StringRef, SmallVector<StringRef, 2>> BaseToIntrinsics;
-  for (auto [Intrinsic, Base] : IntrinsicToBase)
-    BaseToIntrinsics[Base].push_back(Intrinsic);
-
-  OS << "RTLIB::Libcall "
-        "llvm::RTLIB::RuntimeLibcallsInfo::getLibcallForIntrinsic("
-        "Intrinsic::ID ID, FunctionType *FTy) {\n"
-        "  Type *Ty = FTy->getReturnType();\n"
-        "  if (!Ty->isFloatingPointTy()) {\n"
-        "    for (Type *ParamTy : FTy->params()) {\n"
-        "      if (ParamTy->isFloatingPointTy()) {\n"
-        "        Ty = ParamTy;\n"
-        "        break;\n"
-        "      }\n"
-        "    }\n"
-        "  }\n"
-        "  if (!Ty->isFloatingPointTy())\n"
-        "    return RTLIB::UNKNOWN_LIBCALL;\n"
-        "  switch (ID) {\n";
-
-  for (const auto &[Base, Intrinsics] : BaseToIntrinsics) {
-    SmallVector<std::pair<StringRef, StringRef>, 5> Arms;
-    for (auto [Suffix, Pred] : ScalarFPSuffixes)
-      if (LibcallNames.contains((Base + "_" + Suffix).str()))
-        Arms.emplace_back(Suffix, Pred);
-
-    for (StringRef Intrinsic : Intrinsics)
-      OS << "  case Intrinsic::" << Intrinsic << ":\n";
-    for (auto [Suffix, Pred] : Arms)
-      OS << "    if (Ty->" << Pred << ")\n      return RTLIB::" << Base << "_"
-         << Suffix << ";\n";
-    OS << "    return RTLIB::UNKNOWN_LIBCALL;\n";
-  }
-
-  OS << "  default:\n"
-        "    return RTLIB::UNKNOWN_LIBCALL;\n"
-        "  }\n"
-        "}\n";
-}
-
 void RuntimeLibcallEmitter::run(raw_ostream &OS) {
   emitSourceFileHeader("Runtime LibCalls Source Fragment", OS, Records);
   emitGetRuntimeLibcallEnum(OS);
@@ -1512,7 +1436,6 @@ void RuntimeLibcallEmitter::run(raw_ostream &OS) {
   checkFPLibcallFamilies(FPFamilies, LibcallNames);
   emitFPLibcallSelectorDecls(OS, FPFamilies);
   emitFPLibcallSelectors(OS, FPFamilies, LibcallNames);
-  emitGetLibcallForIntrinsic(OS, FPFamilies, LibcallNames);
 }
 
 static TableGen::Emitter::OptClass<RuntimeLibcallEmitter>

@@ -2076,10 +2076,6 @@ defm declspec : BoolOption<"f", "declspec",
   BothFlags<[], [ClangOption, CC1Option],
           " __declspec as a keyword">>, Group<f_clang_Group>;
 
-def fexperimental_abi_lowering : Flag<["-"], "fexperimental-abi-lowering">,
-  Group<f_Group>, Visibility<[CC1Option]>,
-  MarshallingInfoFlag<CodeGenOpts<"ExperimentalABILowering">>;
-
 defm module_local_hints : BoolFOption<"module-local-hints",
   CodeGenOpts<"ModuleLocalHints">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
