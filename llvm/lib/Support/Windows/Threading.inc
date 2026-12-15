@@ -22,10 +22,13 @@ llvm_execute_on_thread_impl(unsigned(__stdcall *ThreadFunc)(void *), void *Arg,
                             std::optional<unsigned> StackSizeInBytes) {
   // Not _beginthreadex: the UCRT's thread start asks for the app-model thread
   // initialization policy, which loads kernel.appcore.dll. The UCRT sets up a
-  // CreateThread thread's state on first use and frees it at thread exit.
-  HANDLE hThread =
-      ::CreateThread(NULL, StackSizeInBytes.value_or(0),
-                     (LPTHREAD_START_ROUTINE)(void *)ThreadFunc, Arg, 0, NULL);
+  // CreateThread thread's state on first use and frees it at thread exit. The
+  // size reserves the stack: without STACK_SIZE_PARAM_IS_A_RESERVATION it
+  // would be committed at once (16 MB for each code generation thread).
+  HANDLE hThread = ::CreateThread(
+      NULL, StackSizeInBytes.value_or(0),
+      (LPTHREAD_START_ROUTINE)(void *)ThreadFunc, Arg,
+      StackSizeInBytes ? STACK_SIZE_PARAM_IS_A_RESERVATION : 0, NULL);
 
   if (!hThread)
     ReportLastErrorFatal("CreateThread failed");
