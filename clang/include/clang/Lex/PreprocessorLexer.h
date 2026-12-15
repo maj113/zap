@@ -132,17 +132,8 @@ public:
   /// Lex a token, producing a header-name token if possible.
   void LexIncludeFilename(Token &FilenameTok);
 
-  /// Inform the lexer whether or not we are currently lexing a
-  /// preprocessor directive.
-  void setParsingPreprocessorDirective(bool f) {
-    ParsingPreprocessorDirective = f;
-  }
-
   /// Return true if this lexer is in raw mode or not.
   bool isLexingRawMode() const { return LexingRawMode; }
-
-  /// Return the preprocessor object for this lexer.
-  Preprocessor *getPP() const { return PP; }
 
   FileID getFileID() const {
     assert(PP &&
@@ -158,11 +149,6 @@ public:
   /// getFileEntry - Return the FileEntry corresponding to this FileID.  Like
   /// getFileID(), this only works for lexers with attached preprocessors.
   OptionalFileEntryRef getFileEntry() const;
-
-  void setConditionalLevels(ArrayRef<PPConditionalInfo> CL) {
-    ConditionalStack.clear();
-    ConditionalStack.append(CL.begin(), CL.end());
-  }
 };
 
 } // namespace clang
