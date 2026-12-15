@@ -19,6 +19,7 @@
 #include "llvm/Support/ConvertUTF.h"
 #include "llvm/Support/IOSandbox.h"
 #include "llvm/Support/Job.h"
+#include "llvm/Support/MemAlloc.h"
 #include "llvm/Support/WindowsError.h"
 #include <atomic>
 #include <sys/stat.h>
@@ -1560,16 +1561,27 @@ Expected<file_t> openNativeFileForRead(const Twine &Name, OpenFlags Flags,
 // Zap's file descriptors, in the C runtime's place: a descriptor is its
 // handle's value (a multiple of 4, so never 0, 1 or 2), 0, 1 and 2 are the
 // standard handles. Text mode descriptors write '\n' as "\r\n", as the C
-// runtime's do; 0, 1 and 2 start in it, as its standard descriptors.
+// runtime's do; 0, 1 and 2 start in it, as its standard descriptors. The
+// other text descriptors are an unordered array on the heap, constant-
+// initialized (no initializer or destructor runs).
 static std::atomic<unsigned> StandardText{7};
 static SRWLOCK TextLock = SRWLOCK_INIT;
-static SmallVector<int, 4> TextFDs;
+static int *TextFDs = nullptr;
+static unsigned TextFDCount = 0;
+static unsigned TextFDCapacity = 0;
+
+static int *findTextFD(int FD) {
+  for (unsigned I = 0; I < TextFDCount; ++I)
+    if (TextFDs[I] == FD)
+      return &TextFDs[I];
+  return nullptr;
+}
 
 static bool isTextFD(int FD) {
   if (FD >= 0 && FD <= 2)
     return StandardText.load(std::memory_order_relaxed) >> FD & 1;
   ::AcquireSRWLockShared(&TextLock);
-  bool Text = is_contained(TextFDs, FD);
+  bool Text = findTextFD(FD) != nullptr;
   ::ReleaseSRWLockShared(&TextLock);
   return Text;
 }
@@ -1583,11 +1595,17 @@ void setFDTextMode(int FD, bool Text) {
     return;
   }
   ::AcquireSRWLockExclusive(&TextLock);
-  auto It = find(TextFDs, FD);
-  if (Text && It == TextFDs.end())
-    TextFDs.push_back(FD);
-  else if (!Text && It != TextFDs.end())
-    TextFDs.erase(It);
+  int *Found = findTextFD(FD);
+  if (Text && !Found) {
+    if (TextFDCount == TextFDCapacity) {
+      TextFDCapacity = TextFDCapacity ? 2 * TextFDCapacity : 4;
+      TextFDs = static_cast<int *>(
+          safe_realloc(TextFDs, TextFDCapacity * sizeof(int)));
+    }
+    TextFDs[TextFDCount++] = FD;
+  } else if (!Text && Found) {
+    *Found = TextFDs[--TextFDCount];
+  }
   ::ReleaseSRWLockExclusive(&TextLock);
 }
 
