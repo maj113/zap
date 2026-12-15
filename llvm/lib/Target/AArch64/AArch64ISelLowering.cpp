@@ -7824,20 +7824,7 @@ SDValue AArch64TargetLowering::LowerINIT_TRAMPOLINE(SDValue Op,
   // .fptr: .qword fptr
   SDValue OutChains[5];
 
-  const Function *Func =
-      cast<Function>(cast<SrcValueSDNode>(Op.getOperand(5))->getValue());
-  CallingConv::ID CC = Func->getCallingConv();
-  unsigned NestReg;
-
-  switch (CC) {
-  default:
-    NestReg = 0x0f; // X15
-    break;
-  case CallingConv::ARM64EC_Thunk_X64:
-    // Must be kept in sync with AArch64CallingConv.td
-    NestReg = 0x04; // X4
-    break;
-  }
+  const unsigned NestReg = 0x0f; // X15
 
   const char FptrReg = 0x11; // X17
 
@@ -8693,52 +8680,26 @@ CCAssignFn *AArch64TargetLowering::CCAssignFnForCall(CallingConv::ID CC,
   case CallingConv::SwiftTail:
   case CallingConv::Tail:
   case CallingConv::GRAAL:
-    if (Subtarget->isTargetWindows()) {
-      if (IsVarArg) {
-        if (Subtarget->isWindowsArm64EC())
-          return CC_AArch64_Arm64EC_VarArg;
-        return CC_AArch64_Win64_VarArg;
-      }
-      return CC_AArch64_Win64PCS;
-    }
+    if (Subtarget->isTargetWindows())
+      return IsVarArg ? CC_AArch64_Win64_VarArg : CC_AArch64_Win64PCS;
     if (!Subtarget->isTargetDarwin())
       return CC_AArch64_AAPCS;
     if (!IsVarArg)
       return CC_AArch64_DarwinPCS;
     return CC_AArch64_DarwinPCS_VarArg;
   case CallingConv::Win64:
-    if (IsVarArg) {
-      if (Subtarget->isWindowsArm64EC())
-        return CC_AArch64_Arm64EC_VarArg;
-      return CC_AArch64_Win64_VarArg;
-    }
-    return CC_AArch64_Win64PCS;
+    return IsVarArg ? CC_AArch64_Win64_VarArg : CC_AArch64_Win64PCS;
   case CallingConv::CFGuard_Check:
-    if (Subtarget->isWindowsArm64EC())
-      return CC_AArch64_Arm64EC_CFGuard_Check;
     return CC_AArch64_Win64_CFGuard_Check;
   case CallingConv::AArch64_VectorCall:
   case CallingConv::AArch64_SVE_VectorCall:
     return CC_AArch64_AAPCS;
-  case CallingConv::ARM64EC_Thunk_X64:
-    return CC_AArch64_Arm64EC_Thunk;
-  case CallingConv::ARM64EC_Thunk_Native:
-    return CC_AArch64_Arm64EC_Thunk_Native;
   }
 }
 
 CCAssignFn *
 AArch64TargetLowering::CCAssignFnForReturn(CallingConv::ID CC) const {
-  switch (CC) {
-  default:
-    return RetCC_AArch64_AAPCS;
-  case CallingConv::ARM64EC_Thunk_X64:
-    return RetCC_AArch64_Arm64EC_Thunk;
-  case CallingConv::CFGuard_Check:
-    if (Subtarget->isWindowsArm64EC())
-      return RetCC_AArch64_Arm64EC_CFGuard_Check;
-    return RetCC_AArch64_AAPCS;
-  }
+  return RetCC_AArch64_AAPCS;
 }
 
 SDValue AArch64TargetLowering::LowerFormalArguments(
@@ -8750,8 +8711,6 @@ SDValue AArch64TargetLowering::LowerFormalArguments(
   MachineFrameInfo &MFI = MF.getFrameInfo();
   bool IsWin64 =
       Subtarget->isCallingConvWin64(F.getCallingConv(), F.isVarArg());
-  bool StackViaX4 = CallConv == CallingConv::ARM64EC_Thunk_X64 ||
-                    (isVarArg && Subtarget->isWindowsArm64EC());
   AArch64FunctionInfo *FuncInfo = MF.getInfo<AArch64FunctionInfo>();
 
   SmallVector<ISD::OutputArg, 4> Outs;
@@ -8865,9 +8824,8 @@ SDValue AArch64TargetLowering::LowerFormalArguments(
       case CCValAssign::Full:
         break;
       case CCValAssign::Indirect:
-        assert(
-            (VA.getValVT().isScalableVT() || Subtarget->isWindowsArm64EC()) &&
-            "Indirect arguments should be scalable on most subtargets");
+        assert(VA.getValVT().isScalableVT() &&
+               "Indirect arguments should be scalable");
         break;
       case CCValAssign::BCvt:
         ArgValue = DAG.getNode(ISD::BITCAST, DL, VA.getValVT(), ArgValue);
@@ -8889,28 +8847,11 @@ SDValue AArch64TargetLowering::LowerFormalArguments(
                               ? VA.getLocVT().getSizeInBits()
                               : VA.getValVT().getSizeInBits()) / 8;
 
-      SDValue FIN;
-      MachinePointerInfo PtrInfo;
-      if (StackViaX4) {
-        // In both the ARM64EC varargs convention and the thunk convention,
-        // arguments on the stack are accessed relative to x4, not sp. In
-        // the thunk convention, there's an additional offset of 32 bytes
-        // to account for the shadow store.
-        unsigned ObjOffset = ArgOffset;
-        if (CallConv == CallingConv::ARM64EC_Thunk_X64)
-          ObjOffset += 32;
-        Register VReg = MF.addLiveIn(AArch64::X4, &AArch64::GPR64RegClass);
-        SDValue Val = DAG.getCopyFromReg(Chain, DL, VReg, MVT::i64);
-        FIN = DAG.getNode(ISD::ADD, DL, MVT::i64, Val,
-                          DAG.getConstant(ObjOffset, DL, MVT::i64));
-        PtrInfo = MachinePointerInfo::getUnknownStack(MF);
-      } else {
-        int FI = MFI.CreateFixedObject(ArgSize, ArgOffset, true);
+      int FI = MFI.CreateFixedObject(ArgSize, ArgOffset, true);
 
-        // Create load nodes to retrieve arguments from the stack.
-        FIN = DAG.getFrameIndex(FI, getPointerTy(DAG.getDataLayout()));
-        PtrInfo = MachinePointerInfo::getFixedStack(MF, FI);
-      }
+      // Create load nodes to retrieve arguments from the stack.
+      SDValue FIN = DAG.getFrameIndex(FI, getPointerTy(DAG.getDataLayout()));
+      MachinePointerInfo PtrInfo = MachinePointerInfo::getFixedStack(MF, FI);
 
       // For NON_EXTLOAD, generic code in getLoad assert(ValVT == MemVT)
       ISD::LoadExtType ExtType = ISD::NON_EXTLOAD;
@@ -8924,9 +8865,8 @@ SDValue AArch64TargetLowering::LowerFormalArguments(
         MemVT = VA.getLocVT();
         break;
       case CCValAssign::Indirect:
-        assert(
-            (VA.getValVT().isScalableVT() || Subtarget->isWindowsArm64EC()) &&
-            "Indirect arguments should be scalable on most subtargets");
+        assert(VA.getValVT().isScalableVT() &&
+               "Indirect arguments should be scalable");
         MemVT = VA.getLocVT();
         break;
       case CCValAssign::SExt:
@@ -8945,9 +8885,8 @@ SDValue AArch64TargetLowering::LowerFormalArguments(
     }
 
     if (VA.getLocInfo() == CCValAssign::Indirect) {
-      assert((VA.getValVT().isScalableVT() ||
-              Subtarget->isWindowsArm64EC()) &&
-             "Indirect arguments should be scalable on most subtargets");
+      assert(VA.getValVT().isScalableVT() &&
+             "Indirect arguments should be scalable");
 
       TypeSize PartSize = VA.getValVT().getStoreSize();
       unsigned NumParts = 1;
@@ -9034,11 +8973,9 @@ SDValue AArch64TargetLowering::LowerFormalArguments(
   // On Windows, InReg pointers must be returned, so record the pointer in a
   // virtual register at the start of the function so it can be returned in the
   // epilogue.
-  if (IsWin64 || F.getCallingConv() == CallingConv::ARM64EC_Thunk_X64) {
+  if (IsWin64) {
     for (unsigned I = 0, E = Ins.size(); I != E; ++I) {
-      if ((F.getCallingConv() == CallingConv::ARM64EC_Thunk_X64 ||
-           Ins[I].Flags.isInReg()) &&
-          Ins[I].Flags.isSRet()) {
+      if (Ins[I].Flags.isInReg() && Ins[I].Flags.isSRet()) {
         assert(!FuncInfo->getSRetReturnReg());
 
         MVT PtrTy = getPointerTy(DAG.getDataLayout());
@@ -9108,11 +9045,6 @@ void AArch64TargetLowering::saveVarArgRegisters(CCState &CCInfo,
 
   auto GPRArgRegs = AArch64::getGPRArgRegs();
   unsigned NumGPRArgRegs = GPRArgRegs.size();
-  if (Subtarget->isWindowsArm64EC()) {
-    // In the ARM64EC ABI, only x0-x3 are used to pass arguments to varargs
-    // functions.
-    NumGPRArgRegs = 4;
-  }
   unsigned FirstVariadicGPR = CCInfo.getFirstUnallocated(GPRArgRegs);
 
   unsigned GPRSaveSize = 8 * (NumGPRArgRegs - FirstVariadicGPR);
@@ -9126,19 +9058,7 @@ void AArch64TargetLowering::saveVarArgRegisters(CCState &CCInfo,
     } else
       GPRIdx = MFI.CreateStackObject(GPRSaveSize, Align(8), false);
 
-    SDValue FIN;
-    if (Subtarget->isWindowsArm64EC()) {
-      // With the Arm64EC ABI, we reserve the save area as usual, but we
-      // compute its address relative to x4.  For a normal AArch64->AArch64
-      // call, x4 == sp on entry, but calls from an entry thunk can pass in a
-      // different address.
-      Register VReg = MF.addLiveIn(AArch64::X4, &AArch64::GPR64RegClass);
-      SDValue Val = DAG.getCopyFromReg(Chain, DL, VReg, MVT::i64);
-      FIN = DAG.getNode(ISD::SUB, DL, MVT::i64, Val,
-                        DAG.getConstant(GPRSaveSize, DL, MVT::i64));
-    } else {
-      FIN = DAG.getFrameIndex(GPRIdx, PtrVT);
-    }
+    SDValue FIN = DAG.getFrameIndex(GPRIdx, PtrVT);
 
     for (unsigned i = FirstVariadicGPR; i < NumGPRArgRegs; ++i) {
       Register VReg = MF.addLiveIn(GPRArgRegs[i], &AArch64::GPR64RegClass);
@@ -9297,25 +9217,7 @@ static void analyzeCallOperands(const AArch64TargetLowering &TLI,
   const SmallVector<ISD::OutputArg, 32> &Outs = CLI.Outs;
   bool IsCalleeWin64 = Subtarget->isCallingConvWin64(CalleeCC, IsVarArg);
 
-  // For Arm64EC thunks, allocate 32 extra bytes at the bottom of the stack
-  // for the shadow store.
-  if (CalleeCC == CallingConv::ARM64EC_Thunk_X64)
-    CCInfo.AllocateStack(32, Align(16));
-
   unsigned NumArgs = Outs.size();
-
-  // IsVarArg is only set on an ARM64EC_Thunk_X64 for exit thunks, so if set
-  // we know we have a vararg exit thunk where x4 and x5 must be consumed in
-  // this lowering (copying the data to the stack).
-  bool IsArm64ECVarArgExitThunk = CalleeCC == CallingConv::ARM64EC_Thunk_X64 &&
-                                  IsVarArg &&
-                                  !(CLI.CB && CLI.CB->isMustTailCall());
-  if (IsArm64ECVarArgExitThunk) {
-    if (NumArgs < 2)
-      report_fatal_error("variadic arm64ec_thunk_x64 call is missing the "
-                         "x4/x5 (pointer/length) arguments");
-    NumArgs -= 2;
-  }
 
   // On Windows, the fixed arguments in a vararg call are passed in GPRs too, so
   // use the vararg CC to force them to integer registers.
@@ -9485,8 +9387,7 @@ bool AArch64TargetLowering::isEligibleForTailCallOptimization(
   // the call cannot be a tailcall.
   if (llvm::any_of(ArgLocs, [&](CCValAssign &A) {
         assert((A.getLocInfo() != CCValAssign::Indirect ||
-                A.getValVT().isScalableVector() ||
-                Subtarget->isWindowsArm64EC()) &&
+                A.getValVT().isScalableVector()) &&
                "Expected value to be scalable");
         return A.getLocInfo() == CCValAssign::Indirect;
       }))
@@ -9729,48 +9630,6 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
   }
 
   auto PtrVT = getPointerTy(DAG.getDataLayout());
-  MachineFrameInfo &MFI = MF.getFrameInfo();
-  // If we have a variadic Arm64EC exit thunk, we must lower the x4/x5
-  // parameters (address and length of additional arguments) into an outgoing
-  // stack area.
-  bool IsArm64ECVarArgExitThunk = CallConv == CallingConv::ARM64EC_Thunk_X64 &&
-                                  IsVarArg &&
-                                  !(CLI.CB && CLI.CB->isMustTailCall());
-  if (IsArm64ECVarArgExitThunk) {
-    // Materialize an aligned outgoing stack area now
-    // so the args described by x4 (pointer) and x5 (length) can be copied
-    // into a real x64-style stack layout.
-    if (Outs.size() < 2)
-      report_fatal_error("variadic arm64ec_thunk_x64 call is missing the "
-                         "x4/x5 (pointer/length) arguments");
-    if (IsTailCall)
-      report_fatal_error("tail calls are not supported for variadic "
-                         "arm64ec_thunk_x64 calls");
-
-    SDValue ThunkVarArgSrc = OutVals[Outs.size() - 2];
-    SDValue ThunkVarArgSize =
-        DAG.getZExtOrTrunc(OutVals[Outs.size() - 1], DL, PtrVT);
-    SDValue RoundedThunkVarArgSize = DAG.getNode(
-        ISD::ADD, DL, PtrVT, ThunkVarArgSize, DAG.getConstant(15, DL, PtrVT));
-    RoundedThunkVarArgSize =
-        DAG.getNode(ISD::AND, DL, PtrVT, RoundedThunkVarArgSize,
-                    DAG.getSignedConstant(-16, DL, PtrVT));
-    SDValue ThunkVarArgDst = DAG.getNode(
-        ISD::DYNAMIC_STACKALLOC, DL, DAG.getVTList(PtrVT, MVT::Other),
-        {Chain, RoundedThunkVarArgSize, DAG.getConstant(0, DL, PtrVT)});
-    Chain = ThunkVarArgDst.getValue(1);
-    MFI.CreateVariableSizedObject(Align(16), nullptr);
-
-    // The x64 shadow store for the final thunk call is allocated by the normal
-    // CALLSEQ_START below. Copy the variadic stack arguments before that call
-    // sequence starts so lowering the memcpy libcall cannot create nested
-    // ADJCALLSTACKDOWN/ADJCALLSTACKUP pairs.
-    Chain = DAG.getMemcpy(
-        Chain, DL, ThunkVarArgDst, ThunkVarArgSrc, ThunkVarArgSize, Align(16),
-        Align(1), /*isVol=*/false, /*AlwaysInline=*/false,
-        /*CI=*/nullptr, MachinePointerInfo::getUnknownStack(MF),
-        MachinePointerInfo());
-  }
 
   // Adjust the stack pointer for the new arguments...
   // These operations are automatically eliminated by the prolog/epilog pass
@@ -9794,8 +9653,7 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
 
   // Walk the register/memloc assignments, inserting copies/loads.
   unsigned ExtraArgLocs = 0;
-  unsigned NumThunkVarArgOperands = IsArm64ECVarArgExitThunk ? 2 : 0;
-  for (unsigned i = 0, e = Outs.size() - NumThunkVarArgOperands; i != e; ++i) {
+  for (unsigned i = 0, e = Outs.size(); i != e; ++i) {
     CCValAssign &VA = ArgLocs[i - ExtraArgLocs];
     SDValue Arg = OutVals[i];
     ISD::ArgFlagsTy Flags = Outs[i].Flags;
@@ -9851,8 +9709,7 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
       break;
     case CCValAssign::Indirect:
       bool isScalable = VA.getValVT().isScalableVT();
-      assert((isScalable || Subtarget->isWindowsArm64EC()) &&
-             "Indirect arguments should be scalable on most subtargets");
+      assert(isScalable && "Indirect arguments should be scalable");
 
       TypeSize StoreSize = VA.getValVT().getStoreSize();
       TypeSize PartSize = StoreSize;
@@ -9936,27 +9793,6 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
         const TargetOptions &Options = DAG.getTarget().Options;
         if (Options.EmitCallSiteInfo)
           CSInfo.ArgRegPairs.emplace_back(VA.getLocReg(), i);
-        if (IsArm64ECVarArgExitThunk) {
-          Register FPReg;
-          switch (VA.getLocReg()) {
-          case AArch64::X0:
-            FPReg = AArch64::D0;
-            break;
-          case AArch64::X1:
-            FPReg = AArch64::D1;
-            break;
-          case AArch64::X2:
-            FPReg = AArch64::D2;
-            break;
-          case AArch64::X3:
-            FPReg = AArch64::D3;
-            break;
-          }
-          if (FPReg) {
-            RegsToPass.emplace_back(FPReg, Arg);
-            RegsUsed.insert(FPReg);
-          }
-        }
       }
     } else {
       assert(VA.isMemLoc());
@@ -10023,25 +9859,6 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
     }
   }
 
-  if (IsVarArg && Subtarget->isWindowsArm64EC() &&
-      !(CLI.CB && CLI.CB->isMustTailCall()) && !IsArm64ECVarArgExitThunk) {
-    SDValue ParamPtr = StackPtr;
-    if (IsTailCall) {
-      // Create a dummy object at the top of the stack that can be used to get
-      // the SP after the epilogue
-      int FI = MF.getFrameInfo().CreateFixedObject(1, FPDiff, true);
-      ParamPtr = DAG.getFrameIndex(FI, PtrVT);
-    }
-
-    // For vararg calls, the Arm64EC ABI requires values in x4 and x5
-    // describing the argument list.  x4 contains the address of the
-    // first stack parameter. x5 contains the size in bytes of all parameters
-    // passed on the stack.
-    RegsToPass.emplace_back(AArch64::X4, ParamPtr);
-    RegsToPass.emplace_back(AArch64::X5,
-                            DAG.getConstant(NumBytes, DL, MVT::i64));
-  }
-
   if (!MemOpChains.empty())
     Chain = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, MemOpChains);
 
@@ -10099,11 +9916,8 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
   Ops.push_back(Chain);
   Ops.push_back(Callee);
 
-  if (CallConv == CallingConv::ARM64EC_Thunk_X64) {
-    Opc = AArch64ISD::CALL_ARM64EC_TO_X64;
-  } else if (GuardWithBTI) {
+  if (GuardWithBTI)
     Opc = AArch64ISD::CALL_BTI;
-  }
 
   if (IsTailCall) {
     // Each tail call may have to adjust the stack by a different amount, so
@@ -10311,8 +10125,6 @@ AArch64TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
                                      getPointerTy(MF.getDataLayout()));
 
     unsigned RetValReg = AArch64::X0;
-    if (CallConv == CallingConv::ARM64EC_Thunk_X64)
-      RetValReg = AArch64::X8;
     Chain = DAG.getCopyToReg(Chain, DL, RetValReg, Val, Glue);
     Glue = Chain.getValue(1);
 
@@ -10337,21 +10149,6 @@ AArch64TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
   // Add the glue if we have it.
   if (Glue.getNode())
     RetOps.push_back(Glue);
-
-  if (CallConv == CallingConv::ARM64EC_Thunk_X64) {
-    // ARM64EC entry thunks use a special return sequence: instead of a regular
-    // "ret" instruction, they need to explicitly call the emulator.
-    EVT PtrVT = getPointerTy(DAG.getDataLayout());
-    SDValue Arm64ECRetDest =
-        DAG.getExternalSymbol("__os_arm64x_dispatch_ret", PtrVT);
-    Arm64ECRetDest =
-        getAddr(cast<ExternalSymbolSDNode>(Arm64ECRetDest), DAG, 0);
-    Arm64ECRetDest = DAG.getLoad(PtrVT, DL, DAG.getEntryNode(), Arm64ECRetDest,
-                                 MachinePointerInfo());
-    RetOps.insert(RetOps.begin() + 1, Arm64ECRetDest);
-    RetOps.insert(RetOps.begin() + 2, DAG.getTargetConstant(0, DL, MVT::i32));
-    return DAG.getNode(AArch64ISD::TC_RETURN, DL, MVT::Other, RetOps);
-  }
 
   return DAG.getNode(AArch64ISD::RET_GLUE, DL, MVT::Other, RetOps);
 }
@@ -12551,26 +12348,10 @@ SDValue AArch64TargetLowering::LowerWin64_VASTART(SDValue Op,
   AArch64FunctionInfo *FuncInfo = MF.getInfo<AArch64FunctionInfo>();
 
   SDLoc DL(Op);
-  SDValue FR;
-  if (Subtarget->isWindowsArm64EC()) {
-    // With the Arm64EC ABI, we compute the address of the varargs save area
-    // relative to x4. For a normal AArch64->AArch64 call, x4 == sp on entry,
-    // but calls from an entry thunk can pass in a different address.
-    Register VReg = MF.addLiveIn(AArch64::X4, &AArch64::GPR64RegClass);
-    SDValue Val = DAG.getCopyFromReg(DAG.getEntryNode(), DL, VReg, MVT::i64);
-    uint64_t StackOffset;
-    if (FuncInfo->getVarArgsGPRSize() > 0)
-      StackOffset = -(uint64_t)FuncInfo->getVarArgsGPRSize();
-    else
-      StackOffset = FuncInfo->getVarArgsStackOffset();
-    FR = DAG.getNode(ISD::ADD, DL, MVT::i64, Val,
-                     DAG.getConstant(StackOffset, DL, MVT::i64));
-  } else {
-    FR = DAG.getFrameIndex(FuncInfo->getVarArgsGPRSize() > 0
-                               ? FuncInfo->getVarArgsGPRIndex()
-                               : FuncInfo->getVarArgsStackIndex(),
-                           getPointerTy(DAG.getDataLayout()));
-  }
+  SDValue FR = DAG.getFrameIndex(FuncInfo->getVarArgsGPRSize() > 0
+                                     ? FuncInfo->getVarArgsGPRIndex()
+                                     : FuncInfo->getVarArgsStackIndex(),
+                                 getPointerTy(DAG.getDataLayout()));
   const Value *SV = cast<SrcValueSDNode>(Op.getOperand(2))->getValue();
   return DAG.getStore(Op.getOperand(0), DL, FR, Op.getOperand(1),
                       MachinePointerInfo(SV));

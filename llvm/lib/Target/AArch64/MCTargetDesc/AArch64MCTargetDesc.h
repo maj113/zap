@@ -50,7 +50,7 @@ std::unique_ptr<MCObjectTargetWriter>
 createAArch64MachObjectWriter(uint32_t CPUType, uint32_t CPUSubtype);
 
 std::unique_ptr<MCObjectTargetWriter>
-createAArch64WinCOFFObjectWriter(const Triple &TheTriple);
+createAArch64WinCOFFObjectWriter();
 
 MCTargetStreamer *createAArch64AsmTargetStreamer(MCStreamer &S,
                                                  formatted_raw_ostream &OS,

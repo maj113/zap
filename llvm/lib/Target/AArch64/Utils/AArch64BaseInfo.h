@@ -960,12 +960,6 @@ enum TOF {
   /// SP-relative load or store instruction (which do not check tags), or to
   /// an LDG instruction to obtain the tag value.
   MO_TAGGED = 0x400,
-
-  /// MO_ARM64EC_CALLMANGLE - Operand refers to the Arm64EC-mangled version
-  /// of a symbol, not the original. For dllimport symbols, this means it
-  /// uses "__imp_aux".  For other symbols, this means it uses the mangled
-  /// ("#" prefix for C) name.
-  MO_ARM64EC_CALLMANGLE = 0x800,
 };
 } // end namespace AArch64II
 

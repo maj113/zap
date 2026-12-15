@@ -2352,17 +2352,6 @@ Action *Driver::ConstructPhaseAction(Compilation &C, const ArgList &Args,
     return C.MakeAction<BackendJobAction>(Input, types::TY_PP_Asm);
   }
   case phases::Assemble:
-    // When -marm64x is used, construct jobs for the EC and native targets and
-    // merge them into an archive with llvm-objcopy.
-    const llvm::Triple Target(llvm::Triple::normalize(TargetTriple));
-    if (Target.isOSWindows() && Args.hasArg(options::OPT_marm64x)) {
-      Action *Act =
-          C.MakeAction<AssembleJobAction>(std::move(Input), types::TY_Object);
-      ActionList Inputs;
-      Inputs.push_back(C.MakeAction<BindArchAction>(Act, StringRef("aarch64")));
-      Inputs.push_back(C.MakeAction<BindArchAction>(Act, StringRef("arm64ec")));
-      return C.MakeAction<ObjcopyJobAction>(Inputs, types::TY_Object);
-    }
     return C.MakeAction<AssembleJobAction>(std::move(Input), types::TY_Object);
   }
 
@@ -2481,8 +2470,7 @@ void Driver::BuildJobs(Compilation &C) const {
     BuildJobsForAction(C, A, &C.getDefaultToolChain(),
                        /*BA=*/{},
                        /*AtTopLevel*/ true,
-                       /*MultipleArchs*/ ArchNames.size() > 1 ||
-                           C.getArgs().hasArgNoClaim(options::OPT_marm64x),
+                       /*MultipleArchs*/ ArchNames.size() > 1,
                        /*LinkingOutput*/ LinkingOutput, CachedResults);
   }
 

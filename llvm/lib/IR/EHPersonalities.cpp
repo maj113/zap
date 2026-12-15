@@ -25,14 +25,7 @@ EHPersonality llvm::classifyEHPersonality(const Value *Pers) {
   if (!F || !F->getValueType() || !F->getValueType()->isFunctionTy())
     return EHPersonality::Unknown;
 
-  StringRef Name = F->getName();
-  if (F->getParent()->getTargetTriple().isWindowsArm64EC()) {
-    // ARM64EC function symbols are mangled by prefixing them with "#".
-    // Demangle them by skipping this prefix.
-    Name.consume_front("#");
-  }
-
-  return StringSwitch<EHPersonality>(Name)
+  return StringSwitch<EHPersonality>(F->getName())
       .Case("__gnat_eh_personality", EHPersonality::GNU_Ada)
       .Case("__gxx_personality_v0", EHPersonality::GNU_CXX)
       .Case("__gxx_personality_seh0", EHPersonality::GNU_CXX)
@@ -57,10 +50,7 @@ bool llvm::isMSVCXXEH4Personality(const Value *Pers) {
       Pers ? dyn_cast<GlobalValue>(Pers->stripPointerCasts()) : nullptr;
   if (!F || !F->getValueType() || !F->getValueType()->isFunctionTy())
     return false;
-  StringRef Name = F->getName();
-  if (F->getParent()->getTargetTriple().isWindowsArm64EC())
-    Name.consume_front("#");
-  return Name == "__CxxFrameHandler4";
+  return F->getName() == "__CxxFrameHandler4";
 }
 
 bool llvm::canSimplifyInvokeNoUnwind(const Function *F) {

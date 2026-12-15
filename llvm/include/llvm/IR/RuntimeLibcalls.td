@@ -8,13 +8,6 @@
 
 include "llvm/IR/RuntimeLibcallsImpl.td"
 
-//--------------------------------------------------------------------
-// Utility classes
-//--------------------------------------------------------------------
-
-class DuplicateLibcallImplWithPrefix<RuntimeLibcallImpl Impl, string prefix>
-    : RuntimeLibcallImpl<Impl.Provides, prefix#Impl.LibCallFuncName>;
-
 def IsOSDarwin : LibcallPredicate<[{TT.isOSDarwin()}]>;
 def IsOSWindows : LibcallPredicate<[{TT.isOSWindows()}]>;
 def IsOSMSVCRT : LibcallPredicate<[{TT.isOSMSVCRT()}]>;
@@ -23,7 +16,6 @@ def IsMacOSX : LibcallPredicate<[{TT.isMacOSX()}]>;
 def IsWindowsMSVCEnv : LibcallPredicate<[{TT.isWindowsMSVCEnvironment()}]>;
 def IsWindowsItaniumEnv
   : LibcallPredicate<[{TT.isWindowsItaniumEnvironment()}]>;
-def IsWindowsArm64EC : LibcallPredicate<[{TT.isWindowsArm64EC()}]>;
 
 def IsAndroid : LibcallPredicate<[{TT.isAndroid()}]>;
 def IsGNUEnv : LibcallPredicate<[{TT.isGNUEnvironment()}]>;
@@ -1799,11 +1791,8 @@ def __stack_smash_handler : RuntimeLibcallImpl<STACK_SMASH_HANDLER>;
 
 def __chkstk : RuntimeLibcallImpl<STACK_PROBE>;
 def ___chkstk_ms : RuntimeLibcallImpl<STACK_PROBE>;
-def __chkstk_arm64ec : RuntimeLibcallImpl<STACK_PROBE, "#__chkstk_arm64ec">;
 
 def __security_check_cookie : RuntimeLibcallImpl<SECURITY_CHECK_COOKIE>;
-def __security_check_cookie_arm64ec : RuntimeLibcallImpl<SECURITY_CHECK_COOKIE,
-  "#__security_check_cookie_arm64ec">;
 
 // Safe stack.
 def __safestack_pointer_address : RuntimeLibcallImpl<SAFESTACK_POINTER_ADDRESS>;
@@ -1931,11 +1920,11 @@ defvar SecurityCheckCookieIfWinMSVC =
                  isWindowsMSVCOrItaniumEnvironment>;
 
 // The Windows CRT security cookie and stack probes are part of libc.
-def isWindowsAArch64NotArm64EC : RuntimeLibcallAvailability<
-  (all_of IsOSWindows, IsAArch64, (not IsWindowsArm64EC))>;
+def isWindowsAArch64 : RuntimeLibcallAvailability<
+  (all_of IsOSWindows, IsAArch64)>;
 def WindowsCRTLibc : LibcallLibrary<"libc", (add SecurityCheckCookieIfWinMSVC)>;
 def WindowsCRTLibcAArch64 : LibcallLibrary<"libc",
-  (add __chkstk), isWindowsAArch64NotArm64EC>;
+  (add __chkstk), isWindowsAArch64>;
 
 defvar LibmHasSincoslF128 =
     LibcallImpls<(add sincosl), isLongDoubleF128AndHasSinCos>;
@@ -2079,11 +2068,6 @@ defset list<RuntimeLibcallImpl> AArch64LibcallImpls = {
   }
 } // End AArch64LibcallImpls
 
-def isAArch64_ExceptArm64EC
-    : RuntimeLibcallAvailability<(all_of IsAArch64, (not IsWindowsArm64EC))>;
-
-def isWindowsArm64EC : RuntimeLibcallAvailability<(all_of IsWindowsArm64EC)>;
-
 // frexpl/ldexpl/exp10l are added separately based on the Target Triple.
 defvar AArch64LongDoubleF128Body =
     !listremove(LibmCoreImpls_ldbl, [frexpl, ldexpl, exp10l]);
@@ -2097,107 +2081,15 @@ def AArch64Libm : LibcallLibrary<"libm",
        LibmHasExp10F32, LibmHasExp10F64,
        // exp10l is fp128 only when long double is.
        LibcallImpls<(add exp10l), isLongDoubleF128NotDarwin>),
-  isAArch64_ExceptArm64EC>;
+  isAArch64>;
 
 // AArch64 outline atomics.
 def AArch64OutlineAtomics : LibcallLibrary<"compiler-rt",
   (add AArch64LibcallImpls),
-  isAArch64_ExceptArm64EC>;
+  isAArch64>;
 
-def AArch64SystemLibrary : SystemRuntimeLibrary<isAArch64_ExceptArm64EC,
+def AArch64SystemLibrary : SystemRuntimeLibrary<isAArch64,
   ["compiler-rt", "libatomic", "llvm-client-runtime", "libm", "libc", "unwind"]>;
-
-// The Windows runtime lacks the f32 and f64 powi helpers, and frexpf/ldexpf.
-defvar Arm64ECCompilerRtImpls =
-    !listremove(CompilerRtLibgccImpls_core,
-                !listremove(PowiLibcallImpls, [__powitf2_f128]));
-defvar Arm64ECLibmImpls = !listremove(LibmCoreImpls_core, LibmFrexpLdexpF32);
-
-// Prepend a # to every name
-defset list<RuntimeLibcallImpl> WinArm64ECDefaultRuntimeLibcallImpls = {
-  foreach libcall = !listconcat(Arm64ECCompilerRtImpls, Arm64ECLibmImpls,
-                                LibcCoreImpls) in {
-    def arm64ec_#libcall : DuplicateLibcallImplWithPrefix<libcall, "#">;
-  }
-
-  foreach libcall = AArch64LibcallImpls in {
-    def arm64ec_#libcall : DuplicateLibcallImplWithPrefix<libcall, "#">;
-  }
-}
-
-defset list<RuntimeLibcallImpl> WinArm64ECLibatomicImpls = {
-  foreach libcall = LibatomicImpls in {
-    def arm64ec_#libcall : DuplicateLibcallImplWithPrefix<libcall, "#">;
-  }
-}
-
-defset list<RuntimeLibcallImpl> WinArm64ECLLVMClientRuntimeImpls = {
-  foreach libcall = LLVMClientRuntimeImpls in {
-    def arm64ec_#libcall : DuplicateLibcallImplWithPrefix<libcall, "#">;
-  }
-}
-
-def arm64ec___stack_chk_fail : DuplicateLibcallImplWithPrefix<__stack_chk_fail, "#">;
-
-defset list<RuntimeLibcallImpl> WinArm64ECDefaultExceptionHandlingLibcalls = {
-  foreach libcall = DefaultExceptionHandlingLibcalls in {
-    def arm64ec_#libcall : DuplicateLibcallImplWithPrefix<libcall, "#">;
-  }
-}
-
-defset list<RuntimeLibcallImpl> WinArm64ECSjLjExceptionHandlingLibcalls = {
-  foreach libcall = SjLjExceptionHandlingLibcalls in {
-    def arm64ec_#libcall : DuplicateLibcallImplWithPrefix<libcall, "#">;
-  }
-}
-
-defvar ExceptionModelCallsArm64EC = (add
-  LibcallImpls<(add arm64ec___cxa_end_cleanup),
-               ExceptionModelIsNotNone>,
-  LibcallImpls<(add arm64ec__Unwind_Resume, arm64ec__Unwind_RaiseException),
-               ExceptionModelHasUnwindResume>,
-  LibcallImpls<(add WinArm64ECSjLjExceptionHandlingLibcalls),
-               ExceptionModelIsSjLj>
-);
-
-// arm64ec uses '#'-prefixed variants of the libc and unwind symbols.
-def Arm64ECLibc : LibcallLibrary<"libc",
-  (add AvailableIf<arm64ec___stack_chk_fail, hasStackChkFail>,
-       AvailableIf<__stack_chk_guard, hasStackChkFail>,
-       LibcallImpls<(add __security_check_cookie_arm64ec, __security_cookie),
-                    isWindowsMSVCEnvironment>,
-       __chkstk_arm64ec),
-  isWindowsArm64EC> {
-  // Isolated to save space, rather than merging with the generic libc
-  // and excluding all of its normal unprefixed symbols.
-  let Isolated = true;
-}
-
-def Arm64ECExceptionRuntime : LibcallLibrary<"unwind",
-  ExceptionModelCallsArm64EC, isWindowsArm64EC> {
-  let Isolated = true;
-}
-
-// '#'-prefixed compiler-rt builtins and AArch64 outline atomics.
-def Arm64ECRuntime : LibcallLibrary<"compiler-rt",
-  (add WinArm64ECDefaultRuntimeLibcallImpls), isWindowsArm64EC> {
-  let Isolated = true;
-}
-
-def Arm64ECLibatomic : LibcallLibrary<"libatomic",
-  (add WinArm64ECLibatomicImpls), isWindowsArm64EC> {
-  let Isolated = true;
-}
-
-def Arm64ECLLVMClientRuntime : LibcallLibrary<"llvm-client-runtime",
-  (add WinArm64ECLLVMClientRuntimeImpls), isWindowsArm64EC> {
-  let Isolated = true;
-}
-
-def WindowsARM64ECSystemLibrary
-    : SystemRuntimeLibrary<isWindowsArm64EC,
-                           ["compiler-rt", "libatomic", "llvm-client-runtime",
-                            "libc", "unwind"]>;
 
 //===----------------------------------------------------------------------===//
 // Windows Runtime Libcalls

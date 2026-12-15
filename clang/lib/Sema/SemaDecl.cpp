@@ -6558,14 +6558,6 @@ static void checkSelectAnyAttr(Sema &S, NamedDecl &ND) {
   }
 }
 
-static void checkHybridPatchableAttr(Sema &S, NamedDecl &ND) {
-  if (HybridPatchableAttr *Attr = ND.getAttr<HybridPatchableAttr>()) {
-    if (!ND.isExternallyVisible())
-      S.Diag(Attr->getLocation(),
-             diag::warn_attribute_hybrid_patchable_non_extern);
-  }
-}
-
 static void checkInheritableAttr(Sema &S, NamedDecl &ND) {
   if (const InheritableAttr *Attr = getDLLAttr(&ND)) {
     auto *VD = dyn_cast<VarDecl>(&ND);
@@ -6660,7 +6652,6 @@ static void checkAttributesAfterMerging(Sema &S, NamedDecl &ND) {
   checkWeakRefAttr(S, ND);
   checkAliasAttr(S, ND);
   checkSelectAnyAttr(S, ND);
-  checkHybridPatchableAttr(S, ND);
   checkInheritableAttr(S, ND);
   checkLifetimeBoundAttr(S, ND);
 }

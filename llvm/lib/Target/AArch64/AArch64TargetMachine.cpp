@@ -84,7 +84,6 @@ LLVMInitializeAArch64Target() {
   initializeAArch64DefineFrameHelpersLegacyPass(PR);
   initializeAArch64DAGToDAGISelLegacyPass(PR);
   initializeAArch64CondBrTuningPass(PR);
-  initializeAArch64Arm64ECCallLoweringPass(PR);
   initializeSVEShuffleOptsPass(PR);
 }
 
@@ -402,12 +401,8 @@ void AArch64PassConfig::addIRPasses() {
   }
 
   // Add Control Flow Guard checks.
-  if (TM->getTargetTriple().isOSWindows()) {
-    if (TM->getTargetTriple().isWindowsArm64EC())
-      addPass(createAArch64Arm64ECCallLoweringPass());
-    else
-      addPass(createCFGuardPass());
-  }
+  if (TM->getTargetTriple().isOSWindows())
+    addPass(createCFGuardPass());
 }
 
 // Pass Pipeline Configuration

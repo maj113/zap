@@ -408,17 +408,7 @@ void AArch64TargetInfo::getTargetDefines(const LangOptions &Opts,
                                          MacroBuilder &Builder) const {
   const llvm::Triple &T = getTriple();
   // Target identification.
-  if (T.isWindowsArm64EC()) {
-    // Define the same set of macros as would be defined on x86_64 to ensure that
-    // ARM64EC datatype layouts match those of x86_64 compiled code
-    Builder.defineMacro("__amd64__");
-    Builder.defineMacro("__amd64");
-    Builder.defineMacro("__x86_64");
-    Builder.defineMacro("__x86_64__");
-    Builder.defineMacro("__arm64ec__");
-  } else {
-    Builder.defineMacro("__aarch64__");
-  }
+  Builder.defineMacro("__aarch64__");
 
   // For bare-metal none-elf.
   if (T.getOS() == llvm::Triple::UnknownOS &&
@@ -1650,9 +1640,6 @@ TargetInfo::CallingConvCheckResult
 WindowsARM64TargetInfo::checkCallingConvention(CallingConv CC) const {
   switch (CC) {
   case CC_X86VectorCall:
-    if (getTriple().isWindowsArm64EC())
-      return CCCR_OK;
-    return CCCR_Ignore;
   case CC_X86StdCall:
   case CC_X86ThisCall:
   case CC_X86FastCall:
@@ -1677,13 +1664,7 @@ MicrosoftARM64TargetInfo::MicrosoftARM64TargetInfo(const llvm::Triple &Triple,
 void MicrosoftARM64TargetInfo::getTargetDefines(const LangOptions &Opts,
                                                 MacroBuilder &Builder) const {
   WindowsARM64TargetInfo::getTargetDefines(Opts, Builder);
-  if (getTriple().isWindowsArm64EC()) {
-    Builder.defineMacro("_M_X64", "100");
-    Builder.defineMacro("_M_AMD64", "100");
-    Builder.defineMacro("_M_ARM64EC", "1");
-  } else {
-    Builder.defineMacro("_M_ARM64", "1");
-  }
+  Builder.defineMacro("_M_ARM64", "1");
 }
 
 TargetInfo::CallingConvKind

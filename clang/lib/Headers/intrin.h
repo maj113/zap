@@ -18,11 +18,11 @@
 #include <intrin0.h>
 
 /* First include the standard intrinsics. */
-#if defined(__i386__) || (defined(__x86_64__) && !defined(__arm64ec__))
+#if defined(__i386__) || defined(__x86_64__)
 #include <x86intrin.h>
 #endif
 
-#if defined(__aarch64__) || defined(__arm64ec__)
+#if defined(__aarch64__)
 #include <arm64intr.h>
 #endif
 
@@ -167,7 +167,7 @@ void _StorePointer_HLERelease(void *volatile *, void *);
 void _WriteBarrier(void);
 
 /* These additional intrinsics are turned on in x64/amd64/x86_64 mode. */
-#if defined(__x86_64__) && !defined(__arm64ec__)
+#if defined(__x86_64__)
 void __addgsbyte(unsigned long, unsigned char);
 void __addgsdword(unsigned long, unsigned long);
 void __addgsqword(unsigned long, unsigned __int64);
@@ -238,7 +238,7 @@ __int64 _mul128(__int64, __int64, __int64 *);
 |* movs, stos
 \*----------------------------------------------------------------------------*/
 
-#if defined(__i386__) || (defined(__x86_64__) && !defined(__arm64ec__))
+#if defined(__i386__) || defined(__x86_64__)
 static __inline__ void __DEFAULT_FN_ATTRS __movsb(unsigned char *__dst,
                                                   unsigned char const *__src,
                                                   size_t __n) {
@@ -307,7 +307,7 @@ static __inline__ void __DEFAULT_FN_ATTRS __stosw(unsigned short *__dst,
                        : "memory");
 }
 #endif
-#if defined(__x86_64__) && !defined(__arm64ec__)
+#if defined(__x86_64__)
 static __inline__ void __DEFAULT_FN_ATTRS __movsq(
     unsigned long long *__dst, unsigned long long const *__src, size_t __n) {
   __asm__ __volatile__("rep movsq"
@@ -326,7 +326,7 @@ static __inline__ void __DEFAULT_FN_ATTRS __stosq(unsigned __int64 *__dst,
 /*----------------------------------------------------------------------------*\
 |* Misc
 \*----------------------------------------------------------------------------*/
-#if defined(__i386__) || (defined(__x86_64__) && !defined(__arm64ec__))
+#if defined(__i386__) || defined(__x86_64__)
 static __inline__ void __DEFAULT_FN_ATTRS __halt(void) {
   __asm__ volatile("hlt");
 }
@@ -371,7 +371,7 @@ static __inline__ void __DEFAULT_FN_ATTRS __nop(void) {
 /*----------------------------------------------------------------------------*\
 |* MS AArch64 specific
 \*----------------------------------------------------------------------------*/
-#if defined(__aarch64__) || defined(__arm64ec__)
+#if defined(__aarch64__)
 unsigned __int64 __getReg(int);
 double __getRegFp(int _Reg);
 void __setReg(int, unsigned __int64);
@@ -455,7 +455,7 @@ void __cdecl __prefetch2(const void *, unsigned char);
 /*----------------------------------------------------------------------------*\
 |* Privileged intrinsics
 \*----------------------------------------------------------------------------*/
-#if defined(__i386__) || (defined(__x86_64__) && !defined(__arm64ec__))
+#if defined(__i386__) || defined(__x86_64__)
 static __inline__ unsigned __int64 __DEFAULT_FN_ATTRS
 __readmsr(unsigned long __register) {
   // Loads the contents of a 64-bit model specific register (MSR) specified in

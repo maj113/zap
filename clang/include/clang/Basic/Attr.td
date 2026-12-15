@@ -377,9 +377,6 @@ def TargetELFOrMachO : TargetSpec {
 def TargetIFuncSupport : TargetSpec {
   let CustomCode = [{ Target.supportsIFunc() }];
 }
-def TargetWindowsArm64EC : TargetSpec {
-  let CustomCode = [{ Target.getTriple().isWindowsArm64EC() }];
-}
 
 class TargetSpecificSpelling<TargetSpec target, list<Spelling> spellings> {
   TargetSpec Target = target;
@@ -2816,11 +2813,6 @@ def DLLImportStaticLocal : InheritableAttr, TargetSpecificAttr<TargetHasDLLImpor
 def SelectAny : InheritableAttr {
   let Spellings = [Declspec<"selectany">, GCC<"selectany">];
   let SimpleHandler = 1;
-}
-
-def HybridPatchable : InheritableAttr, TargetSpecificAttr<TargetWindowsArm64EC> {
-  let Spellings = [Declspec<"hybrid_patchable">, Clang<"hybrid_patchable">];
-  let Subjects = SubjectList<[Function]>;
 }
 
 def Thread : Attr {
