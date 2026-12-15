@@ -3941,6 +3941,10 @@ static QualType getSubobjectType(QualType ObjType, QualType SubobjType,
   return SubobjType;
 }
 
+namespace {
+struct ExtractSubobjectHandler;
+}
+
 /// Find the designated sub-object of an rvalue.
 template <typename SubobjectHandler>
 static typename SubobjectHandler::result_type
@@ -3963,8 +3967,6 @@ findSubobject(EvalInfo &Info, const Expr *E, const CompleteObject &Obj,
   APValue *O = Obj.Value;
   QualType ObjType = Obj.Type;
   const FieldDecl *LastField = nullptr;
-  // The element a read takes from an array of code units.
-  APValue CodeUnitElt;
   const FieldDecl *VolatileField = nullptr;
 
   // Walk the designator's path to find the subobject.
@@ -4083,13 +4085,15 @@ findSubobject(EvalInfo &Info, const Expr *E, const CompleteObject &Obj,
       ObjType = AT->getElementType();
 
       // A read of one element of an array of code units makes that element
-      // only.
-      if (O->getArrayCodeUnits() && I + 1 == N &&
-          (handler.AccessKind == AK_Read ||
-           handler.AccessKind == AK_ReadObjectRepresentation)) {
-        CodeUnitElt = O->getArrayCodeUnitElt(Index);
-        O = &CodeUnitElt;
-      } else if (O->getArrayInitializedElts() > Index)
+      // only (an integer: the checks of the last step don't apply).
+      if constexpr (std::is_same_v<SubobjectHandler, ExtractSubobjectHandler>) {
+        if (O->getArrayCodeUnits() && I + 1 == N &&
+            !ObjType.isVolatileQualified()) {
+          APValue Elt = O->getArrayCodeUnitElt(Index);
+          return handler.found(Elt, ObjType, Obj.Base);
+        }
+      }
+      if (O->getArrayInitializedElts() > Index)
         O = &O->getArrayInitializedElt(Index);
       else if (!isRead(handler.AccessKind)) {
         if (const auto *CAT = dyn_cast<ConstantArrayType>(AT);

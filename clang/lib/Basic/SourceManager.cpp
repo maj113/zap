@@ -305,7 +305,10 @@ SourceManager::SourceManager(DiagnosticsEngine &Diag, FileManager &FileMgr,
   Diag.setSourceManager(this);
 }
 
-SourceManager::~SourceManager() = default;
+SourceManager::~SourceManager() {
+  for (EmbedBuffer *E = EmbedBuffers; E; E = E->Next)
+    E->Buffer.reset();
+}
 
 void SourceManager::clearIDTables() {
   MainFileID = FileID();
@@ -607,26 +610,24 @@ SourceManager::createExpansionLocImpl(const ExpansionInfo &Info,
   return SourceLocation::getMacroLoc(NextLocalOffset - (Length + 1));
 }
 
-llvm::ErrorOr<llvm::MemoryBufferRef>
+std::optional<llvm::MemoryBufferRef>
 SourceManager::getEmbedBuffer(FileEntryRef File) {
   auto Info = FileInfos.find(File);
   if (Info != FileInfos.end())
     if (std::optional<llvm::MemoryBufferRef> Buffer =
             Info->second->getBufferIfLoaded())
       return *Buffer;
-  std::unique_ptr<llvm::MemoryBuffer> &Embed =
-      EmbedBuffers[&File.getFileEntry()];
-  if (!Embed) {
-    auto BufferOrError = getFileManager().getBufferForFile(
-        File, /*isVolatile=*/false, /*RequiresNullTerminator=*/false,
-        /*IsText=*/false);
-    if (!BufferOrError) {
-      EmbedBuffers.erase(&File.getFileEntry());
-      return BufferOrError.getError();
-    }
-    Embed = std::move(*BufferOrError);
-  }
-  return Embed->getMemBufferRef();
+  for (EmbedBuffer *E = EmbedBuffers; E; E = E->Next)
+    if (E->File == &File.getFileEntry())
+      return E->Buffer->getMemBufferRef();
+  auto BufferOrError = getFileManager().getBufferForFile(
+      File, /*isVolatile=*/false, /*RequiresNullTerminator=*/false,
+      /*IsText=*/false);
+  if (!BufferOrError)
+    return std::nullopt;
+  EmbedBuffers = new (ContentCacheAlloc) EmbedBuffer{
+      &File.getFileEntry(), std::move(*BufferOrError), EmbedBuffers};
+  return EmbedBuffers->Buffer->getMemBufferRef();
 }
 
 void SourceManager::overrideFileContents(

@@ -657,7 +657,7 @@ public:
     assert(isArray() && "Invalid accessor");
     assert(I < getArrayInitializedElts() && "Index out of range");
     Arr *A = (Arr *)(char *)&Data;
-    if (A->Units)
+    if (LLVM_UNLIKELY(A->Units))
       expandArrayCodeUnits();
     return A->Elts[I];
   }
@@ -671,7 +671,7 @@ public:
     assert(isArray() && "Invalid accessor");
     assert(hasArrayFiller() && "No array filler");
     Arr *A = (Arr *)(char *)&Data;
-    if (A->Units)
+    if (LLVM_UNLIKELY(A->Units))
       expandArrayCodeUnits();
     return A->Elts[getArrayInitializedElts()];
   }
@@ -704,26 +704,7 @@ public:
   }
   /// Element \p I (below getArraySize()) of an array whose
   /// getArrayCodeUnits() is not null, made without making the others.
-  APValue getArrayCodeUnitElt(unsigned I) const {
-    const Arr *A = (const Arr *)(const void *)&Data;
-    APSInt Value(A->ElemBits, A->ElemUnsigned);
-    if (I < A->NumElts)
-      Value = getArrayCodeUnit(I);
-    return APValue(std::move(Value));
-  }
-  /// Code unit I of an array whose getArrayCodeUnits() is not null.
-  uint64_t getArrayCodeUnit(unsigned I) const {
-    const Arr *A = (const Arr *)(const void *)&Data;
-    assert(A->Units && I < A->NumElts && "Invalid accessor");
-    switch (A->UnitBytes) {
-    case 1:
-      return static_cast<unsigned char>(A->Units[I]);
-    case 2:
-      return reinterpret_cast<const uint16_t *>(A->Units)[I];
-    default:
-      return reinterpret_cast<const uint32_t *>(A->Units)[I];
-    }
-  }
+  APValue getArrayCodeUnitElt(unsigned I) const;
 
   unsigned getStructNumBases() const {
     assert(isStruct() && "Invalid accessor");
@@ -890,8 +871,9 @@ private:
   void MakeArray(unsigned InitElts, unsigned Size);
   void MakeArray(const char *Units, unsigned UnitBytes, unsigned InitElts,
                  unsigned Size, unsigned ElemBits, bool ElemUnsigned);
-  /// Turns the code units of a code-unit array into element values.
-  void expandArrayCodeUnits();
+  /// Turns the code units of a code-unit array into element values. Cold and
+  /// out of line: the accessors that call it are inlined everywhere.
+  LLVM_ATTRIBUTE_NOINLINE void expandArrayCodeUnits();
   void MakeStruct(unsigned B, unsigned M, unsigned V) {
     assert(isAbsent() && "Bad state change");
     new ((void *)(char *)&Data) StructData(B, M, V);

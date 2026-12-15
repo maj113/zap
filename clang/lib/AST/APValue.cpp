@@ -1196,6 +1196,27 @@ void APValue::MakeArray(const char *Units, unsigned UnitBytes,
   Kind = Array;
 }
 
+/// Code unit \p I of the code units \p Units, \p UnitBytes wide.
+static uint64_t codeUnit(const char *Units, unsigned UnitBytes, unsigned I) {
+  switch (UnitBytes) {
+  case 1:
+    return static_cast<unsigned char>(Units[I]);
+  case 2:
+    return reinterpret_cast<const uint16_t *>(Units)[I];
+  default:
+    return reinterpret_cast<const uint32_t *>(Units)[I];
+  }
+}
+
+APValue APValue::getArrayCodeUnitElt(unsigned I) const {
+  const Arr *A = (const Arr *)(const void *)&Data;
+  assert(A->Units && I < A->ArrSize && "Invalid accessor");
+  APSInt Value(A->ElemBits, A->ElemUnsigned);
+  if (I < A->NumElts)
+    Value = codeUnit(A->Units, A->UnitBytes, I);
+  return APValue(std::move(Value));
+}
+
 void APValue::expandArrayCodeUnits() {
   Arr *A = (Arr *)(char *)&Data;
   unsigned N = A->NumElts;
@@ -1204,7 +1225,7 @@ void APValue::expandArrayCodeUnits() {
   if (N != A->ArrSize)
     Elts[N] = APValue(Value);
   for (unsigned I = 0; I != N; ++I) {
-    Value = getArrayCodeUnit(I);
+    Value = codeUnit(A->Units, A->UnitBytes, I);
     Elts[I] = APValue(Value);
   }
   A->Elts = Elts;
