@@ -45,7 +45,7 @@ jobs:
   windows:
     name: Windows x86-64
     if: github.repository == 'maj113/zap'
-    runs-on: windows-2022
+    runs-on: windows-2025
     timeout-minutes: 360
     env:
       ASSET: zap-x86_64-windows.zip
@@ -115,7 +115,7 @@ jobs:
           path: ~\AppData\Local\Zap-toolchain\${{ env.BOOTSTRAP_TAG }}
           key: zap-bootstrap-${{ env.BOOTSTRAP_TAG }}-${{ env.BOOTSTRAP_SHA256 }}
 
-      # The load check runs the tools under cdb. windows-2022's image list names no Debugging Tools for Windows, so
+      # The load check runs the tools under cdb. windows-2025's image list names no Debugging Tools for Windows, so
       # this adds the feature to the newest installed Windows SDK when cdb is missing (actions/runner-images#13465).
       - name: Install the Debugging Tools for Windows
         shell: pwsh
