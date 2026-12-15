@@ -10,10 +10,6 @@
 /* Bug report URL. */
 #define BUG_REPORT_URL "https://github.com/maj113/zap/issues/"
 
-/* Define to 1 to prefer forward slashes on Windows, and to 0 prefer
-   backslashes. */
-#define LLVM_WINDOWS_PREFER_FORWARD_SLASH 0
-
 /* llvm-pe: define to 1 if LLVM is built without unwind tables, and to 0
    otherwise. */
 #define LLVM_PE_NO_UNWIND_TABLES 1
