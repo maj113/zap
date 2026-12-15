@@ -44,7 +44,6 @@
 #define LLVM_ADT_HASHING_H
 
 #include "llvm/ADT/ADL.h"
-#include "llvm/Config/abi-breaking.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/Freestanding.h"
 #include "llvm/Support/type_traits.h"

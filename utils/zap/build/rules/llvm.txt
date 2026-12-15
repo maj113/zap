@@ -23,7 +23,7 @@ objects LLVMSupportEntry llvm/lib/Support/ !instrument:Entry linux:!instrument:L
     linux:!instrument:rpmalloc.c compiler-rt/lib/builtins/ linux:!instrument:udivmodti4.c
     linux:!instrument:udivti3.c linux:!instrument:cpu_model/x86.c
     INCLUDES compiler-rt/lib/builtins
-library LLVMSupport llvm/lib/Support/ ABIBreak APFixedPoint APFloat APInt APSInt AArch64AttributeParser
+library LLVMSupport llvm/lib/Support/ APFixedPoint APFloat APInt APSInt AArch64AttributeParser
     AArch64BuildAttributes AllocToken Allocator Arena Base64 BackendOptions BalancedPartitioning BinaryStreamError
     BinaryStreamReader BinaryStreamRef BinaryStreamWriter BlockFrequency BranchProbability BuryPointer
     circular_raw_ostream Chrono CommandLine CRC ConvertUTF ConvertEBCDIC ConvertUTFWrapper CrashRecoveryContext

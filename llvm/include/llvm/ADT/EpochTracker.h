@@ -16,8 +16,6 @@
 #ifndef LLVM_ADT_EPOCHTRACKER_H
 #define LLVM_ADT_EPOCHTRACKER_H
 
-#include "llvm/Config/abi-breaking.h"
-
 #include "llvm/Support/Freestanding.h"
 
 namespace llvm {
