@@ -1348,13 +1348,6 @@ let isCodeGenOnly = 1, ForceDisassemble = 1, hasSideEffects = 0, mayLoad = 1 in
                                      EVEX_CD8<32, CD8VT1>,
                                      Sched<[WriteVecLoad]>;
 
-let isCodeGenOnly = 1, ForceDisassemble = 1, hasSideEffects = 0, mayStore = 1 in
-  def VMOVZPDILo2PDIZmr : AVX512PDI<0xD6, MRMDestMem, (outs),
-                                    (ins i32mem:$dst, VR128X:$src),
-                                    "vmovd\t{$src, $dst|$dst, $src}", []>, EVEX,
-                                    EVEX_CD8<32, CD8VT1>,
-                                    Sched<[WriteVecStore]>;
-
 let isCodeGenOnly = 1, ForceDisassemble = 1, hasSideEffects = 0 in
   def VMOVZPDILo2PDIZrr2 : AVX512PDI<0xD6, MRMSrcReg, (outs VR128X:$dst),
                                      (ins VR128X:$src),
@@ -1376,13 +1369,6 @@ let isCodeGenOnly = 1, ForceDisassemble = 1, hasSideEffects = 0, mayLoad = 1 in
                                     "vmovw\t{$src, $dst|$dst, $src}", []>, EVEX,
                                     EVEX_CD8<16, CD8VT1>, T_MAP5,
                                     Sched<[WriteVecLoad]>;
-
-let isCodeGenOnly = 1, ForceDisassemble = 1, hasSideEffects = 0, mayStore = 1 in
-  def VMOVZPWILo2PWIZmr : AVX512XSI<0x7E, MRMDestMem, (outs),
-                                    (ins i32mem:$dst, VR128X:$src),
-                                    "vmovw\t{$src, $dst|$dst, $src}", []>, EVEX,
-                                    EVEX_CD8<16, CD8VT1>, T_MAP5,
-                                    Sched<[WriteVecStore]>;
 
 let isCodeGenOnly = 1, ForceDisassemble = 1, hasSideEffects = 0 in
   def VMOVZPWILo2PWIZrr2 : AVX512XSI<0x7E, MRMSrcReg, (outs VR128X:$dst),

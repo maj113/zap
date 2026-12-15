@@ -11607,12 +11607,6 @@ multiclass avx512_extract_elt_w<string OpcodeStr, X86VectorVTInfo _> {
                         (X86pextrw (_.VT _.RC:$src1), timm:$src2))]>,
                   EVEX, TB, PD, Sched<[WriteVecExtract]>;
 
-    let hasSideEffects = 0, isCodeGenOnly = 1, ForceDisassemble = 1 in
-    def rri_REV : AVX512Ii8<0x15, MRMDestReg, (outs GR32orGR64:$dst),
-                   (ins _.RC:$src1, u8imm:$src2),
-                   OpcodeStr#"\t{$src2, $src1, $dst|$dst, $src1, $src2}", []>,
-                   EVEX, TA, PD, Sched<[WriteVecExtract]>;
-
     defm NAME : avx512_extract_elt_bw_m<0x15, OpcodeStr, X86pextrw, _>, TA, PD;
   }
 }
