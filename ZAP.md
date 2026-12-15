@@ -281,6 +281,7 @@ Each slice's report lists its retained files with reasons; the summaries:
 | Targets other than X86 and AArch64; object formats other than COFF, ELF and Mach-O; OSes other than Windows, Linux, Android and Darwin (ZapTargets) | Out of scope. |
 | Languages and features of clang, the optimiser, codegen and lld listed in the slice reports | Out of scope or unused by the retained pipelines. |
 | X86 Load Value Injection hardening (`-mlvi-hardening`, `-mlvi-cfi` and their `-mno-` forms) and speculative execution side-effect suppression (`-mseses`, `-mno-seses`), with the RDF dataflow framework only they used | SGX-enclave niche mitigations. The options are gone: the driver rejects them as unknown arguments. Retpoline, the return thunks and speculative load hardening stay. |
+| The bytecode constant interpreter (`clang/lib/AST/ByteCode`, about 41,000 lines, 2 MB of clang) and its TableGen opcode backend | A second constant evaluator beside the tree-walking one. On ordinary code it gave the same compile time; it rejected valid code that the tree-walker accepts (a lambda that captures a reference parameter by reference, in Zap's own sources). `-fexperimental-new-constant-interpreter` and `-fno-experimental-new-constant-interpreter` are accepted and ignored, so build scripts that pass them keep working. |
 | `#embed`'s `clang::offset` parameter and `-E -dE` (print `#embed` directives instead of the data) | Extensions outside C23 and C++26 that no build uses. `clang::offset(N)` is now an unknown parameter: `#embed` rejects it and `__has_embed` gives 0 for it. The driver ignores `-dE` with an "argument unused" warning, and `-E` prints the data. |
 | Virtual file system overlays: clang's `-ivfsoverlay` and `--vfsoverlay`, the linker's `--vfsoverlay`, `RedirectingFileSystem` and `getVFSFromYAML`; header maps (`.hmap` files as include paths) (ZapImports) | Their users were Xcode-style builds, which Zap stopped supporting with modules and Objective-C. clang rejects both overlay options as unsupported, and the linker reports its option as unknown. An include path that is a header map (a file named `*.hmap` or carrying the header-map magic number) is an error ("header map '...' is not supported in Zap"), so a build that relies on one fails loudly instead of missing headers. |
 
@@ -581,10 +582,9 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
   every `/`-option, `CL`/`_CL_`, `/showIncludes`, `/Yc`/`/Yu` and the `#pragma hdrstop` PCH
   machinery). The MSVC SDK path options stay as GNU options
   (`-Xmicrosoft-windows-sys-root` and the four others).
-- The bytecode constant interpreter (`lib/AST/ByteCode`, `-fexperimental-new-constant-interpreter`)
-  stays (owner's decision): a reference-build unit of static_asserts uses it deliberately; they
-  evaluate in a tenth of the classic evaluator's time, and that unit gates a link. Its
-  removal (ZapClang's 16f7a68027) was reverted in wave 3.
+- Done: the bytecode constant interpreter (`lib/AST/ByteCode`, owner's decision of 12-16). The
+  tree-walking evaluator (`ExprConstant.cpp`) is the only one; the driver accepts
+  `-fexperimental-new-constant-interpreter` and its `-fno-` form and ignores them.
 - The MSVC target ABI (mangling, vtables, EH, RTTI) and the Microsoft extensions (`__declspec`,
   calling conventions, `-fms-extensions`, `-fms-compatibility`, `-fms-volatile`,
   `-fms-runtime-lib=`, SEH) stay: programs compiled by Zap use them.

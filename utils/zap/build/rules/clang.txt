@@ -37,15 +37,12 @@ library clangAST clang/lib/AST/ APValue ASTConcept ASTConsumer ASTContext ASTDia
     CommentLexer CommentParser CommentSema ComparisonCategories ComputeDependence CXXInheritance Decl
     DeclarationName DeclBase DeclCXX DeclFriend DeclGroup DeclPrinter DeclTemplate
     DynamicRecursiveASTVisitor Expr ExprClassification ExprConcepts ExprConstant ExprCXX
-    ExternalASTSource FormatString InferAlloc clang/lib/AST/ByteCode/ BitcastBuffer Block ByteCodeEmitter Compiler
-    Context Descriptor Disasm EvalEmitter Function InterpBuiltin InterpBuiltinBitCast InterpBuiltinObjectSize
-    Floating EvaluationResult DynamicAllocator InitMap Interp InterpFrame InterpStack InterpState Pointer PrimType
-    Program Record Source State MemberPointer InterpShared clang/lib/AST/ ItaniumCXXABI ItaniumMangle
+    ExternalASTSource FormatString InferAlloc clang/lib/AST/ByteCode/ State clang/lib/AST/ ItaniumCXXABI ItaniumMangle
     Mangle MicrosoftCXXABI MicrosoftMangle NestedNameSpecifier ODRHash OSLog ParentMap
     PrintfFormatString Randstruct RawCommentList RecordLayout RecordLayoutBuilder ScanfFormatString
     Stmt StmtCXX StmtIterator StmtPrinter StmtProfile TemplateBase TemplateName
     TextNodeDumper Type TypeLoc TypePrinter VTableBuilder VTTBuilder
-    INCLUDES ${generated}/clang/lib/AST clang/lib/AST clang/include ${generated}/clang/include FLAGS linux:-fno-common
+    INCLUDES clang/lib/AST clang/include ${generated}/clang/include FLAGS linux:-fno-common
     linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
 library clangAnalysis clang/lib/Analysis/ AnalysisDeclContext CFG CFGReachabilityAnalysis
     PostOrderCFGView ReachableCode ThreadSafety ThreadSafetyCommon ThreadSafetyTIL UninitializedValues
@@ -114,7 +111,7 @@ program clang CRT clang/tools/driver/ driver cc1_main cc1as_main ${generated}/cl
 program clang-tblgen CRT clang/utils/TableGen/ ASTTableGen ClangASTNodesEmitter ClangASTPropertiesEmitter
     ClangAttrEmitter ClangBuiltinsEmitter ClangBuiltinTemplatesEmitter ClangBuiltinTraitsEmitter
     ClangCommentCommandInfoEmitter ClangCommentHTMLNamedCharacterReferenceEmitter ClangCommentHTMLTagsEmitter
-    ClangDiagnosticsEmitter ClangOpcodesEmitter ClangTypeNodesEmitter NeonEmitter SveEmitter TableGen
+    ClangDiagnosticsEmitter ClangTypeNodesEmitter NeonEmitter SveEmitter TableGen
     llvm/resources/ windows:windows_version_resource.rc
     INCLUDES clang/utils/TableGen clang/include ${generated}/clang/include FLAGS
     linux:-fno-common linux:-Wno-nested-anon-types RESOURCE -DRC_FILE_VERSION=\"0\"

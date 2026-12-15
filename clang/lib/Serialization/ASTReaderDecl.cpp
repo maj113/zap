@@ -11,7 +11,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "../AST/ByteCode/Context.h"
 #include "ASTCommon.h"
 #include "ASTReaderInternals.h"
 #include "clang/AST/ASTConcept.h"
@@ -1085,14 +1084,6 @@ void ASTDeclReader::ReadVarDeclInit(VarDecl *VD) {
       Eval->Evaluated = Record.readAPValue();
       if (Eval->Evaluated.needsCleanup())
         Context.addDestruction(&Eval->Evaluated);
-
-      // The bytecode interpreter has its own internal representation of global
-      // variables. Notify it that we just deserialized one and what its value
-      // is. This is important because this declaration might initialize a
-      // previously declared global (e.g. because that one is extern).
-      if (Context.getLangOpts().EnableNewConstInterp &&
-          !VD->getType().isNull() && VD->getPreviousDecl() != nullptr)
-        Context.getInterpContext().registerRedecl(VD, Eval->Evaluated);
     }
 
     // Store the offset of the initializer. Don't deserialize it yet: it might
