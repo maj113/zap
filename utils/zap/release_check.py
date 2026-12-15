@@ -15,8 +15,8 @@ since then are optimised without their counts. Train a new one with pgo.py when 
 
 Steps, stopping at the first failure:
 1. build     pgo.py --out DIR --profile DIR/zap.profdata --option lto_thin (build.cmd, or build.sh on Linux).
-2. imports   audit_imports.py DIR/toolchain/bin: only ntdll, kernel32 and kernelbase (Linux: libc.so.6 up to
-             GLIBC_2.34).
+2. imports   audit_imports.py DIR/toolchain/bin: only ntdll, kernel32 and kernelbase (Linux: static images, no
+             library).
 3. loads     check_loads.py DIR/toolchain/bin (Windows): the same DLLs at run time.
 4. smoke     smoke/smoke.py --toolchain DIR/toolchain against golden.txt (--wsl: also the Linux x86-64 programs).
 Prints each step's time and the toolchain's image sizes. Exit status 0 when every step passes.

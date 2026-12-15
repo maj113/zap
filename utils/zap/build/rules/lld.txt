@@ -25,7 +25,7 @@ program lld CRT lld/tools/lld/ lld ${generated}/lld/tools/lld/ lld-driver llvm/r
     -DRC_INTERNAL_NAME=\"lld\"
     -DRC_PRODUCT_NAME=\"LLVM\" -DRC_PRODUCT_VERSION=\"0\" -DRC_VERSION_FIELD_1=24 -DRC_VERSION_FIELD_2=0
     -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 LINK windows:!instrument:${nodefaultlib}
-    linux:!instrument:-nostdlib linux:!instrument:-l:libc.so.6 LIBS LLVMSupport LLVMTargetParser
+    linux:!instrument:-nostdlib linux:!instrument:-static LIBS LLVMSupport LLVMTargetParser
     lldCommon lldCOFF lldELF lldMachO LLVMDebugInfoPDB LLVMDebugInfoMSF LLVMWindowsDriver LLVMWindowsManifest
     linux:lldCommon LLVMX86CodeGen LLVMX86AsmParser LLVMX86Desc LLVMX86Info LLVMAArch64CodeGen LLVMAsmPrinter
     LLVMDebugInfoDWARF LLVMDebugInfoCodeView LLVMCFGuard LLVMSelectionDAG LLVMAArch64AsmParser LLVMAArch64Desc
