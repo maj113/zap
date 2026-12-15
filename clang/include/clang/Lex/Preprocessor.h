@@ -1514,8 +1514,7 @@ public:
   OptionalFileEntryRef
   LookupFile(SourceLocation FilenameLoc, StringRef Filename, bool isAngled,
              ConstSearchDirIterator FromDir, const FileEntry *FromFile,
-             ConstSearchDirIterator *CurDir, SmallVectorImpl<char> *SearchPath,
-             SmallVectorImpl<char> *RelativePath, bool *IsFrameworkFound,
+             ConstSearchDirIterator *CurDir, bool *IsFrameworkFound,
              bool SkipCache = false,
              bool OpenFile = true, bool CacheFailures = true);
 
@@ -1797,7 +1796,6 @@ private:
       const Token &FilenameTok, bool &IsFrameworkFound,
       ConstSearchDirIterator LookupFrom,
       const FileEntry *LookupFromFile, StringRef &LookupFilename,
-      SmallVectorImpl<char> &RelativePath, SmallVectorImpl<char> &SearchPath,
       bool isAngled);
   // Binary data inclusion
   void HandleEmbedDirective(SourceLocation HashLoc, Token &Tok);
