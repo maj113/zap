@@ -710,6 +710,17 @@ std::error_code FileManager::getStatValue(StringRef Path,
     // file system.
     ++NumStatCalls;
     RetCode = llvm::sys::fs::status(Path, Status);
+    // Another spelling of the directory (other separators, "." components)
+    // takes this status as a known one, without a file system call.
+    if (!RetCode && isForDir && llvm::sys::fs::is_directory(Status) &&
+        llvm::sys::path::is_absolute(Path)) {
+      SmallString<256> Key(Path);
+      llvm::sys::path::remove_dots(Key);
+      auto Inserted = KnownStatuses.try_emplace(Key, nullptr);
+      if (Inserted.second)
+        Inserted.first->second =
+            Storage.create<KnownStatus>(KnownStatus{Status, StringRef()});
+    }
   } else {
     // We can always just use 'stat' here, but (for files) the client is asking
     // whether the file exists because it wants to turn around and *open* it.
