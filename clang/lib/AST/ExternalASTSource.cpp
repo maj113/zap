@@ -129,7 +129,14 @@ uint32_t ExternalASTSource::incrementGeneration(ASTContext &C) {
 
 LazyGenerationalDeclPtr::ValueType
 LazyGenerationalDeclPtr::makeValue(const ASTContext &Ctx, Decl *Value) {
-  if (auto *Source = Ctx.getExternalSource())
-    return new (Ctx) LazyData(Source, Value);
-  return Value;
+  ExternalASTSource *Source = Ctx.getExternalSource();
+  if (!Source)
+    return Value;
+  auto *Lazy = new (Ctx) LazyData(Source, Value);
+  // A declaration parsed in this translation unit came after everything the
+  // source has loaded so far: lookup found its loaded redeclarations when it
+  // was declared. Only a later generation can add to its chain.
+  if (Value && !Value->isFromASTFile())
+    Lazy->LastGeneration = Source->getGeneration();
+  return Lazy;
 }
