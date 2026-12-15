@@ -3893,7 +3893,7 @@ Instruction *InstCombinerImpl::visitAllocSite(Instruction &MI) {
 
   auto Removable =
       isAllocSiteRemovable(&MI, RawUsers, TLI, KnowInitZero | KnowInitUndef,
-                           CLOpts.max_allocsite_removable_users);
+                           InstCombineCLOptions::max_allocsite_removable_users);
   if (Removable) {
     SmallVector<WeakTrackingVH, 64> Users(RawUsers.begin(), RawUsers.end());
     for (WeakTrackingVH &User : Users) {
@@ -5811,7 +5811,7 @@ bool InstCombinerImpl::run() {
             continue;
         }
 
-        if (NumUsers > CLOpts.max_sink_users)
+        if (NumUsers > InstCombineCLOptions::max_sink_users)
           return std::nullopt;
 
         Instruction *UserInst = cast<Instruction>(User);
@@ -6189,7 +6189,6 @@ static bool combineInstructionsOverFunction(
 
   // Lower dbg.declare intrinsics otherwise their value may be clobbered
   // by instcombiner.
-  const auto &CLOpts = getInstCombineCLOptions(F);
   bool MadeIRChange = LowerDbgDeclare(F);
 
   // Iterate while there is work to do.
@@ -6202,7 +6201,7 @@ static bool combineInstructionsOverFunction(
     ++Iteration;
 
     InstCombinerImpl IC(Worklist, F, AA, AC, TLI, TTI, DT, ORE, BFI, BPI, PSI,
-                        DL, RPOT, CLOpts);
+                        DL, RPOT);
     bool MadeChangeInThisIteration = IC.prepareWorklist(F);
     MadeChangeInThisIteration |= IC.run();
     if (!MadeChangeInThisIteration)

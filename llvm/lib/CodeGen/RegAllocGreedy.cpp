@@ -43,10 +43,10 @@
 #include "llvm/CodeGen/MachineOperand.h"
 #include "llvm/CodeGen/MachineOptimizationRemarkEmitter.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
-#include "llvm/CodeGen/RegAllocEvictionAdvisor.h"
-#include "llvm/CodeGen/RegAllocPriorityAdvisor.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/RegAllocCommon.h"
+#include "llvm/CodeGen/RegAllocEvictionAdvisor.h"
+#include "llvm/CodeGen/RegAllocPriorityAdvisor.h"
 #include "llvm/CodeGen/RegisterClassInfo.h"
 #include "llvm/CodeGen/SlotIndexes.h"
 #include "llvm/CodeGen/SpillPlacement.h"
@@ -60,7 +60,6 @@
 #include "llvm/IR/Function.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/Pass.h"
-#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/BlockFrequency.h"
 #include "llvm/Support/BranchProbability.h"
 #include "llvm/Support/Debug.h"
@@ -1088,10 +1087,6 @@ void RAGreedy::splitAroundRegion(LiveRangeEdit &LREdit,
     // Other intervals are treated as new. This includes local intervals created
     // for blocks with multiple uses, and anything created by DCE.
   }
-
-  if (BackendOpts.VerifyRegAlloc)
-    MF->verify(LIS, Indexes, "After splitting live range around region",
-               &errs());
 }
 
 MCRegister RAGreedy::tryRegionSplit(const LiveInterval &VirtReg,
@@ -1389,10 +1384,6 @@ MCRegister RAGreedy::tryBlockSplit(const LiveInterval &VirtReg,
     if (ExtraInfo->getOrInitStage(LI.reg()) == RS_New && IntvMap[I] == 0)
       ExtraInfo->setStage(LI, RS_Spill);
   }
-
-  if (BackendOpts.VerifyRegAlloc)
-    MF->verify(LIS, Indexes, "After splitting live range around basic blocks",
-               &errs());
   return MCRegister();
 }
 
@@ -2696,9 +2687,6 @@ MCRegister RAGreedy::selectOrSplitImpl(const LiveInterval &VirtReg,
   for (Register r : spiller().getReplacedRegs())
     DebugVars->splitRegister(r, LRE.regs(), *LIS);
 
-  if (BackendOpts.VerifyRegAlloc)
-    MF->verify(LIS, Indexes, "After spilling", &errs());
-
   // The live virtual register requesting allocation was spilled, so tell
   // the caller not to allocate anything during this round.
   return MCRegister();
@@ -2866,9 +2854,6 @@ bool RAGreedy::run(MachineFunction &mf) {
   MF = &mf;
   TII = MF->getSubtarget().getInstrInfo();
 
-  if (BackendOpts.VerifyRegAlloc)
-    MF->verify(LIS, Indexes, "Before greedy register allocator", &errs());
-
   RegAllocBase::init(*this->VRM, *this->LIS, *this->Matrix,
                      *this->RegClassInfo);
 
@@ -2921,8 +2906,6 @@ bool RAGreedy::run(MachineFunction &mf) {
   allocatePhysRegs();
   tryHintsRecoloring();
 
-  if (BackendOpts.VerifyRegAlloc)
-    MF->verify(LIS, Indexes, "Before post optimization", &errs());
   postOptimization();
   reportStats();
 

@@ -5,31 +5,20 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //
 //===----------------------------------------------------------------------===//
+//
+// The IPO passes' tuning limits, named after the options they replace.
+//
+//===----------------------------------------------------------------------===//
 
 #ifndef LLVM_LIB_TRANSFORMS_IPO_IPOOPTIONS_H
 #define LLVM_LIB_TRANSFORMS_IPO_IPOOPTIONS_H
 
-#include "llvm/IR/Function.h"
-#include "llvm/IR/LLVMContext.h"
-#include "llvm/IR/Module.h"
-
-#define OPTIONS_STRUCT_DECL
-#include "IPOOptions.inc"
-
 namespace llvm {
-
-inline const IPOOptions &getIPOOptions(const LLVMContext &C) {
-  return C.getLibraryOptions().get<IPOOptions>();
-}
-
-inline const IPOOptions &getIPOOptions(const Function &F) {
-  return getIPOOptions(F.getContext());
-}
-
-inline const IPOOptions &getIPOOptions(const Module &M) {
-  return getIPOOptions(M.getContext());
-}
-
+struct IPOOptions {
+  static constexpr unsigned cvp_max_functions_per_value = 4;
+  static constexpr unsigned max_ifunc_versions = 5;
+  static constexpr unsigned wholeprogramdevirt_branch_funnel_threshold = 10;
+};
 } // namespace llvm
 
 #endif // LLVM_LIB_TRANSFORMS_IPO_IPOOPTIONS_H

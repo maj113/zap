@@ -146,9 +146,6 @@ void X86CmovConversionLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
 
 bool X86CmovConversionImpl::runOnMachineFunction(MachineFunction &MF) {
   STI = &MF.getSubtarget<X86Subtarget>();
-  // If the SelectOptimize pass is enabled, cmovs have already been optimized.
-  if (isSelectOptimizeEnabled(MF.getTarget()))
-    return false;
 
   bool Changed = false;
   MRI = &MF.getRegInfo();

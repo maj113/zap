@@ -95,9 +95,6 @@ public:
   LLVM_ABI BlockFrequency getEntryFreq() const;
   LLVM_ABI void releaseMemory();
   LLVM_ABI void print(raw_ostream &OS) const;
-
-  // Compare to the other BFI and verify they match.
-  LLVM_ABI void verifyMatch(BlockFrequencyInfo &Other) const;
 };
 
 /// Analysis pass which computes \c BlockFrequencyInfo.

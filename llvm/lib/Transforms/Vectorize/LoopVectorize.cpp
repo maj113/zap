@@ -219,9 +219,8 @@ static unsigned getMaxTCFromNonZeroRange(PredicatedScalarEvolution &PSE,
 ///      if \p CanUseConstantMax and \p CanExcludeZeroTrips.
 ///   5) Returns std::nullopt if all of the above failed.
 static std::optional<ElementCount> getSmallBestKnownTC(
-    const VectorizeOptions &Opts, PredicatedScalarEvolution &PSE, Loop *L,
-    bool CanUseConstantMax = true, bool CanExcludeZeroTrips = false,
-    bool ComputeUpperBoundOnly = false) {
+    PredicatedScalarEvolution &PSE, Loop *L, bool CanUseConstantMax = true,
+    bool CanExcludeZeroTrips = false, bool ComputeUpperBoundOnly = false) {
   // Check if exact trip count is known.
   if (auto ExpectedTC = getSmallConstantTripCount(PSE.getSE(), L))
     return ExpectedTC;
@@ -334,9 +333,9 @@ public:
                              function_ref<BlockFrequencyInfo &()> GetBFI,
                              const Function *F, InterleavedAccessInfo &IAI,
                              VFSelectionContext &Config)
-      : Opts(Config.getOpts()), Config(Config), EpilogueLoweringStatus(SEL),
-        TheLoop(L), PSE(PSE), LI(LI), Legal(Legal), TTI(TTI), TLI(TLI), AC(AC),
-        ORE(ORE), GetBFI(GetBFI), TheFunction(F), InterleaveInfo(IAI) {}
+      : Config(Config), EpilogueLoweringStatus(SEL), TheLoop(L), PSE(PSE),
+        LI(LI), Legal(Legal), TTI(TTI), TLI(TLI), AC(AC), ORE(ORE),
+        GetBFI(GetBFI), TheFunction(F), InterleaveInfo(IAI) {}
 
   /// \return An upper bound for the vectorization factors (both fixed and
   /// scalable). If the factors are 0, vectorization and interleaving should be
@@ -714,8 +713,6 @@ public:
   }
 
 private:
-  const VectorizeOptions &Opts;
-
   unsigned NumPredStores = 0;
 
   /// VF selection state independent of cost-modeling decisions.
@@ -904,7 +901,6 @@ namespace {
 /// vectorize, the checks are attached to VPlan as IR or recipes. If deciding
 /// not to vectorize, the temporary blocks are completely removed.
 class GeneratedRTChecks {
-  const VectorizeOptions &Opts;
 
   /// Basic block which contains the generated SCEV checks, if any.
   BasicBlock *SCEVCheckBlock = nullptr;
@@ -941,11 +937,10 @@ class GeneratedRTChecks {
   TTI::TargetCostKind CostKind;
 
 public:
-  GeneratedRTChecks(const VectorizeOptions &Opts,
-                    PredicatedScalarEvolution &PSE, DominatorTree *DT,
+  GeneratedRTChecks(PredicatedScalarEvolution &PSE, DominatorTree *DT,
                     LoopInfo *LI, TargetTransformInfo *TTI,
                     TTI::TargetCostKind CostKind)
-      : Opts(Opts), DT(DT), LI(LI), TTI(TTI),
+      : DT(DT), LI(LI), TTI(TTI),
         SCEVExp(*PSE.getSE(), "scev.check", /*PreserveLCSSA=*/false),
         MemCheckExp(*PSE.getSE(), "scev.check", /*PreserveLCSSA=*/false),
         PSE(PSE), CostKind(CostKind) {}
@@ -1110,7 +1105,7 @@ public:
 
           // Get the best known TC estimate.
           if (auto EstimatedTC = getSmallBestKnownTC(
-                  Opts, PSE, OuterLoop, /* CanUseConstantMax = */ false))
+                  PSE, OuterLoop, /* CanUseConstantMax = */ false))
             if (EstimatedTC->isFixed())
               BestTripCount = EstimatedTC->getFixedValue();
 
@@ -1197,8 +1192,8 @@ static bool useActiveLaneMask(TailFoldingStyle Style) {
 static bool useActiveLaneMaskForControlFlow(TailFoldingStyle Style) {
   return Style == TailFoldingStyle::DataAndControlFlow;
 }
-static void collectSupportedLoops(const VectorizeOptions &Opts, Loop &L,
-                                  LoopInfo *LI, OptimizationRemarkEmitter *ORE,
+static void collectSupportedLoops(Loop &L, LoopInfo *LI,
+                                  OptimizationRemarkEmitter *ORE,
                                   SmallVectorImpl<Loop *> &V) {
   // Collect inner loops and outer loops without irreducible control flow. For
   // now, only collect outer loops that have explicit vectorization hints. If we
@@ -1218,7 +1213,7 @@ static void collectSupportedLoops(const VectorizeOptions &Opts, Loop &L,
     }
   }
   for (Loop *InnerL : L)
-    collectSupportedLoops(Opts, *InnerL, LI, ORE, V);
+    collectSupportedLoops(*InnerL, LI, ORE, V);
 }
 
 //===----------------------------------------------------------------------===//
@@ -1229,9 +1224,10 @@ static void collectSupportedLoops(const VectorizeOptions &Opts, Loop &L,
 /// whether the induction variable might overflow in the vectorized loop. If not,
 /// then we know a runtime overflow check always evaluates to false and can be
 /// removed.
-static bool isIndvarOverflowCheckKnownFalse(
-    const VectorizeOptions &Opts, const LoopVectorizationCostModel *Cost,
-    ElementCount VF, std::optional<unsigned> UF = std::nullopt) {
+static bool
+isIndvarOverflowCheckKnownFalse(const LoopVectorizationCostModel *Cost,
+                                ElementCount VF,
+                                std::optional<unsigned> UF = std::nullopt) {
   // Always be conservative if we don't know the exact unroll factor.
   uint64_t MaxUF = UF ? *UF
                       : std::max(Cost->TTI.getMaxInterleaveFactor(VF, false),
@@ -1244,7 +1240,7 @@ static bool isIndvarOverflowCheckKnownFalse(
   // is known and (max) trip-count + (VF * UF) does not overflow in the type of
   // the vector loop induction variable.
   if (std::optional<ElementCount> TC = getSmallBestKnownTC(
-          Opts, Cost->PSE, Cost->TheLoop,
+          Cost->PSE, Cost->TheLoop,
           /*CanUseConstantMax=*/true, /*CanExcludeZeroTrips=*/false,
           /*ComputeUpperBoundOnly=*/true)) {
     // Compute the maximum runtime values of VF and the trip count.
@@ -1269,8 +1265,7 @@ static bool isIndvarOverflowCheckKnownFalse(
 // Return whether we allow using masked interleave-groups (for dealing with
 // strided loads/stores that reside in predicated blocks, or for dealing
 // with gaps).
-static bool useMaskedInterleavedAccesses(const VectorizeOptions &Opts,
-                                         const TargetTransformInfo &TTI) {
+static bool useMaskedInterleavedAccesses(const TargetTransformInfo &TTI) {
   // If an override option has been passed in for interleaved accesses, use it.
   return TTI.enableMaskedInterleavedAccessVectorization();
 }
@@ -1900,7 +1895,7 @@ bool LoopVectorizationCostModel::interleavedAccessCanBeWidened(
   // If masked interleaving is required, we expect that the user/target had
   // enabled it, because otherwise it either wouldn't have been created or
   // it should have been invalidated by the CostModel.
-  assert(useMaskedInterleavedAccesses(Opts, TTI) &&
+  assert(useMaskedInterleavedAccesses(TTI) &&
          "Masked interleave-groups for predicated accesses are not enabled.");
 
   if (Group->isReverse())
@@ -2260,7 +2255,7 @@ LoopVectorizationCostModel::computeMaxVF(ElementCount UserVF, unsigned UserIC) {
 
   // Invalidate interleave groups that require an epilogue if we can't mask
   // the interleave-group.
-  if (!useMaskedInterleavedAccesses(Opts, TTI)) {
+  if (!useMaskedInterleavedAccesses(TTI)) {
     // Note: There is no need to invalidate any cost modeling decisions here, as
     // none were taken so far (see assertion above).
     InterleaveInfo.invalidateGroupsRequiringScalarEpilogue();
@@ -2317,7 +2312,7 @@ LoopVectorizationCostModel::computeMaxVF(ElementCount UserVF, unsigned UserIC) {
     }
   }
 
-  auto ExpectedTC = getSmallBestKnownTC(Opts, PSE, TheLoop);
+  auto ExpectedTC = getSmallBestKnownTC(PSE, TheLoop);
   if (ExpectedTC && ExpectedTC->isFixed() &&
       ExpectedTC->getFixedValue() <=
           TTI.getMinTripCountTailFoldingThreshold()) {
@@ -2351,7 +2346,8 @@ LoopVectorizationCostModel::computeMaxVF(ElementCount UserVF, unsigned UserIC) {
           llvm::map_range(TheLoop->blocks(),
                           [](BasicBlock *BB) { return BB->size(); }),
           unsigned(0));
-      if (NumOfInstructions > Opts.low_trip_count_loop_body_size_limit) {
+      if (NumOfInstructions >
+          VectorizeOptions::low_trip_count_loop_body_size_limit) {
         unsigned VF = MaxVFForTC / EffectiveIC;
         MaxFactors.FixedVF = ElementCount::getFixed(VF);
         MaxFactors.ScalableVF = ElementCount::getScalable(0);
@@ -2895,7 +2891,7 @@ LoopVectorizationPlanner::selectInterleaveCount(VPlan &Plan, ElementCount VF,
   // Try to get the exact trip count, or an estimate based on profiling data or
   // ConstantMax from PSE, failing that.
   auto BestKnownTC =
-      getSmallBestKnownTC(Opts, PSE, OrigLoop,
+      getSmallBestKnownTC(PSE, OrigLoop,
                           /*CanUseConstantMax=*/true,
                           /*CanExcludeZeroTrips=*/CM->isEpilogueAllowed());
 
@@ -2990,13 +2986,13 @@ LoopVectorizationPlanner::selectInterleaveCount(VPlan &Plan, ElementCount VF,
       TTI.enableAggressiveInterleaving(HasReductions);
   if (!ScalarInterleavingRequiresRuntimePointerCheck &&
       !ScalarInterleavingRequiresPredication &&
-      LoopCost < Opts.small_loop_cost) {
+      LoopCost < VectorizeOptions::small_loop_cost) {
     // We assume that the cost overhead is 1 and we use the cost model
     // to estimate the cost of the loop and interleave until the cost of the
     // loop overhead is about 5% of the cost of the loop.
-    unsigned SmallIC =
-        std::min(IC, (unsigned)llvm::bit_floor<uint64_t>(Opts.small_loop_cost /
-                                                         LoopCost.getValue()));
+    unsigned SmallIC = std::min(
+        IC, (unsigned)llvm::bit_floor<uint64_t>(
+                VectorizeOptions::small_loop_cost / LoopCost.getValue()));
 
     // Interleave until store/load ports (estimated by max interleave count) are
     // saturated.
@@ -3063,7 +3059,7 @@ LoopVectorizationPlanner::selectInterleaveCount(VPlan &Plan, ElementCount VF,
         return 1;
       }
 
-      unsigned F = Opts.max_nested_scalar_reduction_interleave;
+      unsigned F = VectorizeOptions::max_nested_scalar_reduction_interleave;
       SmallIC = std::min(SmallIC, F);
       StoresIC = std::min(StoresIC, F);
       LoadsIC = std::min(LoadsIC, F);
@@ -3106,7 +3102,8 @@ bool LoopVectorizationCostModel::useEmulatedMaskMemRefHack(
   assert((isPredicatedInst(I)) &&
          "Expecting a scalar emulated instruction");
   return isa<LoadInst>(I) ||
-         (isa<StoreInst>(I) && NumPredStores > Opts.vectorize_num_stores_pred);
+         (isa<StoreInst>(I) &&
+          NumPredStores > VectorizeOptions::vectorize_num_stores_pred);
 }
 
 void LoopVectorizationCostModel::collectInstsToScalarize(ElementCount VF) {
@@ -4403,7 +4400,7 @@ void LoopVectorizationPlanner::plan(ElementCount UserVF, unsigned UserIC) {
 
   // Invalidate interleave groups if all blocks of loop will be predicated.
   if (CM->blockNeedsPredicationForAnyReason(OrigLoop->getHeader()) &&
-      !useMaskedInterleavedAccesses(Opts, TTI)) {
+      !useMaskedInterleavedAccesses(TTI)) {
     if (CM->InterleaveInfo.invalidateGroups())
       // Invalidating interleave groups also requires invalidating all decisions
       // based on them, which includes widening decisions and uniform and scalar
@@ -4464,10 +4461,9 @@ VPCostContext::VPCostContext(const TargetLibraryInfo &TLI, const VPlan &Plan,
                              LoopVectorizationCostModel &CM,
                              VFSelectionContext &Config,
                              bool ReusePrintingSlotTracker)
-    : Opts(Config.getOpts()), TTI(Config.getTTI()), TLI(TLI),
-      LLVMCtx(Plan.getContext()), CM(CM), Config(Config),
-      CostKind(Config.CostKind), PSE(Config.getPSE()), L(Config.getLoop()) {
-}
+    : TTI(Config.getTTI()), TLI(TLI), LLVMCtx(Plan.getContext()), CM(CM),
+      Config(Config), CostKind(Config.CostKind), PSE(Config.getPSE()),
+      L(Config.getLoop()) {}
 
 InstructionCost VPCostContext::getLegacyCost(Instruction *UI,
                                              ElementCount VF) const {
@@ -4701,9 +4697,8 @@ LoopVectorizationPlanner::LoopVectorizationPlanner(
     std::unique_ptr<LoopVectorizationCostModel> CM, VFSelectionContext &Config,
     PredicatedScalarEvolution &PSE, OptimizationRemarkEmitter *ORE,
     function_ref<const BranchProbabilityInfo &()> GetBPI)
-    : Opts(Config.getOpts()), OrigLoop(L), LI(LI), DT(DT), TLI(TLI), TTI(TTI),
-      Legal(Legal), CM(std::move(CM)), Config(Config), PSE(PSE), ORE(ORE),
-      GetBPI(GetBPI) {}
+    : OrigLoop(L), LI(LI), DT(DT), TLI(TLI), TTI(TTI), Legal(Legal),
+      CM(std::move(CM)), Config(Config), PSE(PSE), ORE(ORE), GetBPI(GetBPI) {}
 
 LoopVectorizationPlanner::~LoopVectorizationPlanner() = default;
 
@@ -5329,9 +5324,10 @@ LoopVectorizationPlanner::tryToBuildVPlan1(LoopVectorizationCostModel &PlanCM) {
       Config.getHints().getForce() == LoopVectorizeHints::FK_Enabled;
   bool OptForSize = !ForceVectorization && PlanCM.EpilogueLoweringStatus ==
                                                CM_EpilogueNotAllowedOptSize;
-  unsigned SCEVCheckThreshold = ForceVectorization
-                                    ? Opts.pragma_vectorize_scev_check_threshold
-                                    : Opts.vectorize_scev_check_threshold;
+  unsigned SCEVCheckThreshold =
+      ForceVectorization
+          ? VectorizeOptions::pragma_vectorize_scev_check_threshold
+          : VectorizeOptions::vectorize_scev_check_threshold;
   if (!RUN_VPLAN_PASS(VPlanTransforms::finalizeSCEVPredicates, *VPlan0, PSE,
                       OptForSize, SCEVCheckThreshold, ORE, OrigLoop))
     return nullptr;
@@ -5437,7 +5433,7 @@ LoopVectorizationPlanner::tryToBuildVPlan(VPlanPtr Plan, VFRange &Range,
   // TODO: Consider using getDecisionAndClampRange here to split up VPlans.
   bool IVUpdateMayOverflow = false;
   for (ElementCount VF : Range)
-    IVUpdateMayOverflow |= !isIndvarOverflowCheckKnownFalse(Opts, &PlanCM, VF);
+    IVUpdateMayOverflow |= !isIndvarOverflowCheckKnownFalse(&PlanCM, VF);
 
   TailFoldingStyle Style = PlanCM.getTailFoldingStyle();
   // Use NUW for the induction increment if we proved that it won't overflow in
@@ -5902,10 +5898,9 @@ void LoopVectorizationPlanner::addMinimumIterationCheck(
 // epilogue lowering for the tail-folded epilogue path will be handled
 // separately in getEpilogueTailLowering.
 static EpilogueLowering
-getEpilogueLowering(const VectorizeOptions &Opts, Function *F, Loop *L,
-                    LoopVectorizeHints &Hints, bool OptForSize,
-                    TargetTransformInfo *TTI, TargetLibraryInfo *TLI,
-                    LoopVectorizationLegality &LVL,
+getEpilogueLowering(Function *F, Loop *L, LoopVectorizeHints &Hints,
+                    bool OptForSize, TargetTransformInfo *TTI,
+                    TargetLibraryInfo *TLI, LoopVectorizationLegality &LVL,
                     InterleavedAccessInfo *IAI) {
   // 1) OptSize takes precedence over all other options, i.e. if this is set,
   // don't look at hints or options, and don't request an epilogue.
@@ -6093,7 +6088,7 @@ static bool isOutsideLoopWorkProfitable(GeneratedRTChecks &Checks,
 
   // Skip vectorization if the expected trip count is less than the minimum
   // required trip count.
-  if (auto ExpectedTC = getSmallBestKnownTC(CostCtx.Opts, PSE, L)) {
+  if (auto ExpectedTC = getSmallBestKnownTC(PSE, L)) {
     if (ElementCount::isKnownLT(*ExpectedTC, VF.MinProfitableTripCount)) {
       return false;
     }
@@ -6431,12 +6426,10 @@ static void preparePlanForEpilogueVectorLoop(
 }
 
 bool LoopVectorizePass::processLoop(Loop *L) {
-  const VectorizeOptions &Opts = getVectorizeOptions(*L);
   assert(L->isInnermost() &&
          "VPlan-native path is not enabled. Only process inner loops.");
 
-  LoopVectorizeHints Hints(
-      Opts, L, InterleaveOnlyWhenForced, *ORE, TTI);
+  LoopVectorizeHints Hints(L, InterleaveOnlyWhenForced, *ORE, TTI);
 
   // Function containing loop
   Function *F = L->getHeader()->getParent();
@@ -6465,7 +6458,7 @@ bool LoopVectorizePass::processLoop(Loop *L) {
 
   // Check if it is legal to vectorize the loop.
   LoopVectorizationRequirements Requirements;
-  LoopVectorizationLegality LVL(Opts, L, PSE, DT, TTI, TLI, F, *LAIs, LI, ORE,
+  LoopVectorizationLegality LVL(L, PSE, DT, TTI, TLI, F, *LAIs, LI, ORE,
                                 &Requirements, &Hints, DB, AC,
                                 /*AllowRuntimeSCEVChecks=*/!OptForSize, AA);
   if (!LVL.canVectorize()) {
@@ -6487,7 +6480,7 @@ bool LoopVectorizePass::processLoop(Loop *L) {
 
   // Analyze interleaved memory accesses.
   if (UseInterleaved) {
-    IAI.analyzeInterleaving(useMaskedInterleavedAccesses(Opts, *TTI));
+    IAI.analyzeInterleaving(useMaskedInterleavedAccesses(*TTI));
     // If the loop exits from a block other than the latch, the scalar
     // iteration reserved for the exit may leave the loop before reaching the
     // grouped accesses.
@@ -6510,13 +6503,14 @@ bool LoopVectorizePass::processLoop(Loop *L) {
   // Check the function attributes and profiles to find out if this function
   // should be optimized for size.
   EpilogueLowering SEL =
-      getEpilogueLowering(Opts, F, L, Hints, OptForSize, TTI, TLI, LVL, &IAI);
+      getEpilogueLowering(F, L, Hints, OptForSize, TTI, TLI, LVL, &IAI);
 
   // Check the loop for a trip count threshold: vectorize loops with a tiny trip
   // count by optimizing for size, to minimize overheads.
-  auto ExpectedTC = getSmallBestKnownTC(Opts, PSE, L);
+  auto ExpectedTC = getSmallBestKnownTC(PSE, L);
   if (ExpectedTC && ExpectedTC->isFixed() &&
-      ExpectedTC->getFixedValue() < Opts.vectorizer_min_trip_count &&
+      ExpectedTC->getFixedValue() <
+          VectorizeOptions::vectorizer_min_trip_count &&
       Hints.getForce() != LoopVectorizeHints::FK_Enabled) {
     // For loops with very small trip counts, require that no scalar epilogue
     // is needed. Tail-folded loops are still allowed since they avoid
@@ -6567,7 +6561,7 @@ bool LoopVectorizePass::processLoop(Loop *L) {
   }
 
   // Use the cost model.
-  VFSelectionContext Config(Opts, *TTI, &LVL, L, *F, PSE, DB, ORE, &Hints,
+  VFSelectionContext Config(*TTI, &LVL, L, *F, PSE, DB, ORE, &Hints,
                             OptForSize);
   // Use the planner for vectorization.
   LoopVectorizationPlanner LVP(
@@ -6590,7 +6584,7 @@ bool LoopVectorizePass::processLoop(Loop *L) {
   if (ORE->allowExtraAnalysis(LV_NAME))
     LVP.emitInvalidCostRemarks(ORE);
 
-  GeneratedRTChecks Checks(Opts, PSE, DT, LI, TTI, Config.CostKind);
+  GeneratedRTChecks Checks(PSE, DT, LI, TTI, Config.CostKind);
   if (LVP.hasPlanWithVF(VF.Width)) {
     // Select the interleave count.
     IC = LVP.selectInterleaveCount(*BestPlanPtr, VF.Width, VF.Cost);
@@ -6866,9 +6860,8 @@ LoopVectorizeResult LoopVectorizePass::runImpl(Function &F) {
   // and can invalidate iterators across the loops.
   SmallVector<Loop *, 8> Worklist;
 
-  const VectorizeOptions &Opts = getVectorizeOptions(F);
   for (Loop *L : *LI)
-    collectSupportedLoops(Opts, *L, LI, ORE, Worklist);
+    collectSupportedLoops(*L, LI, ORE, Worklist);
 
   // Now walk the identified inner loops.
   while (!Worklist.empty()) {

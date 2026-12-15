@@ -19,8 +19,7 @@
 namespace lld {
 // The target options of LTO code generation: .init_array, those the -mllvm
 // (-plugin-opt=-) options of llvm::BackendOptions set, and the MC options.
-llvm::TargetOptions
-getTargetOptions(const llvm::cl::LibraryOptionsContext &libraryOptions);
+llvm::TargetOptions getTargetOptions();
 // The CPU of LTO code generation, which -mllvm -mcpu= (-plugin-opt=mcpu=)
 // names.
 std::string getCPUStr();

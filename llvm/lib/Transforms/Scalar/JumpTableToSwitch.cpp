@@ -32,18 +32,16 @@ struct JumpTable {
 };
 } // anonymous namespace
 
-static Function *getExpandableCallee(const ScalarOptions &Opts, Value *V,
-                                     FunctionType *CallFTy) {
+static Function *getExpandableCallee(Value *V, FunctionType *CallFTy) {
   auto *Func = dyn_cast<Function>(V);
   if (!Func || Func->isDeclaration() || Func->getFunctionType() != CallFTy ||
       Func->getInstructionCount() >
-          Opts.jump_table_to_switch_function_size_threshold)
+          ScalarOptions::jump_table_to_switch_function_size_threshold)
     return nullptr;
   return Func;
 }
 
-static std::optional<JumpTable> parseJumpTable(const ScalarOptions &Opts,
-                                               GetElementPtrInst *GEP,
+static std::optional<JumpTable> parseJumpTable(GetElementPtrInst *GEP,
                                                PointerType *PtrTy,
                                                FunctionType *CallFTy) {
   Constant *Ptr = dyn_cast<Constant>(GEP->getPointerOperand());
@@ -72,7 +70,7 @@ static std::optional<JumpTable> parseJumpTable(const ScalarOptions &Opts,
   if (JumpTableSizeBytes % StrideBytes.getZExtValue() != 0)
     return std::nullopt;
   const uint64_t N = JumpTableSizeBytes / StrideBytes.getZExtValue();
-  if (N > Opts.jump_table_to_switch_size_threshold)
+  if (N > ScalarOptions::jump_table_to_switch_size_threshold)
     return std::nullopt;
 
   JumpTable JT;
@@ -89,7 +87,7 @@ static std::optional<JumpTable> parseJumpTable(const ScalarOptions &Opts,
          !NullPointerIsDefined(&F, PtrTy->getAddressSpace())) ||
         isa<UndefValue>(C))
       continue;
-    Function *Func = getExpandableCallee(Opts, C, CallFTy);
+    Function *Func = getExpandableCallee(C, CallFTy);
     if (!Func)
       return std::nullopt;
     JT.Funcs.push_back({Index, Func});
@@ -214,7 +212,6 @@ PreservedAnalyses JumpTableToSwitchPass::run(Function &F,
   DominatorTree *DT = AM.getCachedResult<DominatorTreeAnalysis>(F);
   PostDominatorTree *PDT = AM.getCachedResult<PostDominatorTreeAnalysis>(F);
   DomTreeUpdater DTU(DT, PDT, DomTreeUpdater::UpdateStrategy::Lazy);
-  const ScalarOptions &Opts = getScalarOptions(F);
   bool Changed = false;
   auto FuncToGuid = [&](const Function &Fct) {
     if (const auto MaybeGUID = Fct.getGUIDIfAssigned(); MaybeGUID)
@@ -234,12 +231,12 @@ PreservedAnalyses JumpTableToSwitchPass::run(Function &F,
           continue;
         std::optional<JumpTable> JT;
         if (auto *S = dyn_cast<SelectInst>(Call->getCalledOperand())) {
-          Function *F0 = getExpandableCallee(Opts, S->getFalseValue(),
-                                             Call->getFunctionType());
+          Function *F0 =
+              getExpandableCallee(S->getFalseValue(), Call->getFunctionType());
           if (!F0)
             continue;
-          Function *F1 = getExpandableCallee(Opts, S->getTrueValue(),
-                                             Call->getFunctionType());
+          Function *F1 =
+              getExpandableCallee(S->getTrueValue(), Call->getFunctionType());
           if (!F1)
             continue;
           JT = JumpTable();
@@ -256,7 +253,7 @@ PreservedAnalyses JumpTableToSwitchPass::run(Function &F,
             continue;
           auto *PtrTy = dyn_cast<PointerType>(L->getType());
           assert(PtrTy && "call operand must be a pointer");
-          JT = parseJumpTable(Opts, GEP, PtrTy, Call->getFunctionType());
+          JT = parseJumpTable(GEP, PtrTy, Call->getFunctionType());
         }
         if (!JT)
           continue;

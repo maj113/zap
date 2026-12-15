@@ -21,7 +21,6 @@
 #include "llvm/Passes/PassBuilder.h"
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/LibraryOptionsContext.h"
 #include "llvm/Target/TargetOptions.h"
 
 #include <functional>
@@ -37,9 +36,6 @@ namespace lto {
 /// LTO configuration. A linker can configure LTO by setting fields in this data
 /// structure and passing it to the lto::LTO constructor.
 struct Config {
-  // The library options of every LLVMContext that LTO creates.
-  // TODO: Make it non-null once every client sets it. Null means the defaults.
-  const cl::LibraryOptionsContext *LibraryOptions = nullptr;
   std::string CPU;
   TargetOptions Options;
   std::optional<Reloc::Model> RelocModel = Reloc::PIC_;

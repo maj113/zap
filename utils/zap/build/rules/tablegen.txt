@@ -4,7 +4,6 @@
 set td_out windows:--long-string-literals=0 $in --write-if-changed -o $out -d $depfile
 set td_llvm_targetparser -I${source}/llvm/include/llvm/TargetParser -I${source}/llvm/lib/Target/AArch64
     -I${generated}/llvm/include -I${source}/llvm/include
-set td_llvm_lib_mc -I${source}/llvm/lib/MC -I${generated}/llvm/include -I${source}/llvm/include
 set td_llvm_ir -I${source}/llvm/include/llvm/IR -I${generated}/llvm/include -I${source}/llvm/include
 set td_llvm_analysis -I${source}/llvm/include/llvm/Analysis -I${generated}/llvm/include -I${source}/llvm/include
 set td_llvm_codegen -I${source}/llvm/include/llvm/CodeGen -I${generated}/llvm/include -I${source}/llvm/include
@@ -14,19 +13,6 @@ set td_llvm_lib_target_aarch64 -I${source}/llvm/lib/Target/AArch64 -I${generated
     -I${source}/llvm/include -I${source}/llvm/lib/Target
 set td_lld_macho -I${source}/lld/MachO -I${source}/lld/include -I${generated}/lld/include
     -I${generated}/llvm/include -I${source}/llvm/include
-set td_llvm_lib_analysis -I${source}/llvm/lib/Analysis -I${generated}/llvm/include -I${source}/llvm/include
-set td_llvm_lib_transforms_scalar -I${source}/llvm/lib/Transforms/Scalar -I${generated}/llvm/include
-    -I${source}/llvm/include
-set td_llvm_lib_transforms_instcombine -I${source}/llvm/lib/Transforms/InstCombine -I${generated}/llvm/include
-    -I${source}/llvm/include
-set td_llvm_lib_codegen -I${source}/llvm/lib/CodeGen -I${generated}/llvm/include -I${source}/llvm/include
-set td_llvm_lib_transforms_ipo -I${source}/llvm/lib/Transforms/IPO -I${generated}/llvm/include
-    -I${source}/llvm/include
-set td_llvm_lib_transforms_vectorize -I${source}/llvm/lib/Transforms/Vectorize -I${generated}/llvm/include
-    -I${source}/llvm/include
-set td_llvm_lib_transforms_instrumentation -I${source}/llvm/lib/Transforms/Instrumentation
-    -I${generated}/llvm/include -I${source}/llvm/include
-set td_llvm_lib_passes -I${source}/llvm/lib/Passes -I${generated}/llvm/include -I${source}/llvm/include
 set td_lld_elf -I${source}/lld/ELF -I${source}/lld/include -I${generated}/lld/include -I${generated}/llvm/include
     -I${source}/llvm/include
 set td_lld_coff -I${source}/lld/COFF -I${source}/lld/include -I${generated}/lld/include -I${generated}/llvm/include
@@ -52,10 +38,6 @@ set td_clang_lib_ast -I${source}/clang/lib/AST -I${source}/clang/include -I${gen
 generate ${generated}/llvm/include/llvm/TargetParser/AArch64TargetParserDef.inc FROM
     llvm/lib/Target/AArch64/AArch64TargetParserDef.td DEPFILE $out.d TOOL llvm-min-tblgen RUN -gen-arm-target-def
     ${td_llvm_targetparser} ${td_out}
-generate ${generated}/llvm/lib/MC/MCCLOptions.inc FROM llvm/lib/MC/MCCLOptions.td DEPFILE $out.d TOOL
-    llvm-min-tblgen RUN -gen-opt-parser-defs ${td_llvm_lib_mc} ${td_out}
-generate ${generated}/llvm/lib/MC/MCToolOptions.inc FROM llvm/lib/MC/MCToolOptions.td DEPFILE $out.d TOOL
-    llvm-min-tblgen RUN -gen-opt-parser-defs ${td_llvm_lib_mc} ${td_out}
 generate ${generated}/llvm/include/llvm/IR/RuntimeLibcalls.inc FROM llvm/include/llvm/IR/RuntimeLibcalls.td DEPFILE
     $out.d TOOL llvm-min-tblgen RUN -gen-runtime-libcalls ${td_llvm_ir} ${td_out}
 generate ${generated}/llvm/include/llvm/IR/IntrinsicsX86.h FROM llvm/include/llvm/IR/Intrinsics.td DEPFILE $out.d
@@ -127,25 +109,6 @@ generate ${generated}/llvm/lib/Target/AArch64/AArch64GenAsmMatcher.inc FROM llvm
     DEPFILE $out.d TOOL llvm-tblgen RUN -gen-asm-matcher ${td_llvm_lib_target_aarch64} ${td_out}
 generate ${generated}/lld/MachO/Options.inc FROM lld/Common/Options.td DEPFILE $out.d TOOL llvm-tblgen RUN
     -gen-opt-parser-defs ${td_lld_macho} ${td_out}
-generate ${generated}/llvm/lib/Analysis/AnalysisOptions.inc FROM llvm/lib/Analysis/AnalysisOptions.td DEPFILE $out.d
-    TOOL llvm-min-tblgen RUN -gen-opt-parser-defs ${td_llvm_lib_analysis} ${td_out}
-generate ${generated}/llvm/lib/Transforms/Scalar/ScalarOptions.inc FROM llvm/lib/Transforms/Scalar/ScalarOptions.td
-    DEPFILE $out.d TOOL llvm-min-tblgen RUN -gen-opt-parser-defs ${td_llvm_lib_transforms_scalar} ${td_out}
-generate ${generated}/llvm/lib/Transforms/InstCombine/InstCombineCLOptions.inc FROM
-    llvm/lib/Transforms/InstCombine/InstCombineCLOptions.td DEPFILE $out.d TOOL llvm-min-tblgen RUN
-    -gen-opt-parser-defs ${td_llvm_lib_transforms_instcombine} ${td_out}
-generate ${generated}/llvm/lib/CodeGen/CodeGenOptions.inc FROM llvm/lib/CodeGen/CodeGenOptions.td DEPFILE $out.d
-    TOOL llvm-min-tblgen RUN -gen-opt-parser-defs ${td_llvm_lib_codegen} ${td_out}
-generate ${generated}/llvm/lib/Transforms/IPO/IPOOptions.inc FROM llvm/lib/Transforms/IPO/IPOOptions.td DEPFILE
-    $out.d TOOL llvm-min-tblgen RUN -gen-opt-parser-defs ${td_llvm_lib_transforms_ipo} ${td_out}
-generate ${generated}/llvm/lib/Transforms/Vectorize/VectorizeOptions.inc FROM
-    llvm/lib/Transforms/Vectorize/VectorizeOptions.td DEPFILE $out.d TOOL llvm-min-tblgen RUN -gen-opt-parser-defs
-    ${td_llvm_lib_transforms_vectorize} ${td_out}
-generate ${generated}/llvm/lib/Transforms/Instrumentation/InstrumentationOptions.inc FROM
-    llvm/lib/Transforms/Instrumentation/InstrumentationOptions.td DEPFILE $out.d TOOL llvm-min-tblgen RUN
-    -gen-opt-parser-defs ${td_llvm_lib_transforms_instrumentation} ${td_out}
-generate ${generated}/llvm/lib/Passes/PassesOptions.inc FROM llvm/lib/Passes/PassesOptions.td DEPFILE $out.d TOOL
-    llvm-min-tblgen RUN -gen-opt-parser-defs ${td_llvm_lib_passes} ${td_out}
 generate ${generated}/lld/ELF/Options.inc FROM lld/Common/Options.td DEPFILE $out.d TOOL llvm-tblgen RUN
     -gen-opt-parser-defs ${td_lld_elf} ${td_out}
 generate ${generated}/lld/COFF/Options.inc FROM lld/Common/Options.td DEPFILE $out.d TOOL llvm-tblgen RUN
@@ -394,13 +357,7 @@ generate ${generated}/clang/lib/AST/Opcodes.inc FROM clang/lib/AST/ByteCode/Opco
 objects llvm_tables ${generated}/llvm/include/llvm/Analysis/ TargetLibraryInfo.inc
     ${generated}/llvm/include/llvm/CodeGen/ GenVT.inc ${generated}/llvm/include/llvm/IR/ Attributes.inc
     IntrinsicEnums.inc IntrinsicImpl.inc IntrinsicsAArch64.h IntrinsicsX86.h RuntimeLibcalls.inc
-    ${generated}/llvm/include/llvm/TargetParser/ AArch64TargetParserDef.inc ${generated}/llvm/lib/Analysis/
-    AnalysisOptions.inc ${generated}/llvm/lib/CodeGen/ CodeGenOptions.inc ${generated}/llvm/lib/MC/ MCCLOptions.inc
-    MCToolOptions.inc ${generated}/llvm/lib/Passes/ PassesOptions.inc ${generated}/llvm/lib/Transforms/IPO/
-    IPOOptions.inc ${generated}/llvm/lib/Transforms/InstCombine/ InstCombineCLOptions.inc
-    ${generated}/llvm/lib/Transforms/Instrumentation/ InstrumentationOptions.inc
-    ${generated}/llvm/lib/Transforms/Scalar/ ScalarOptions.inc ${generated}/llvm/lib/Transforms/Vectorize/
-    VectorizeOptions.inc
+    ${generated}/llvm/include/llvm/TargetParser/ AArch64TargetParserDef.inc
 objects x86_tables ${generated}/llvm/lib/Target/X86/ X86GenAsmMatcher.inc X86GenAsmWriter.inc X86GenAsmWriter1.inc
     X86GenCallingConv.inc X86GenDAGISel.inc X86GenFastISel.inc X86GenFoldTables.inc X86GenInstrInfo.inc
     X86GenInstrMapping.inc X86GenMnemonicTables.inc X86GenRegisterInfo.inc X86GenSDNodeInfo.inc

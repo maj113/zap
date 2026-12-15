@@ -20,30 +20,31 @@
 using namespace llvm;
 
 unsigned llvm::getMaxNumVTableAnnotations(const LLVMContext &C) {
-  return getAnalysisOptions(C).icp_max_num_vtables;
+  return AnalysisOptions::icp_max_num_vtables;
 }
 
-bool ICallPromotionAnalysis::isPromotionProfitable(const AnalysisOptions &Opts,
-                                                   uint64_t Count,
+bool ICallPromotionAnalysis::isPromotionProfitable(uint64_t Count,
                                                    uint64_t TotalCount,
                                                    uint64_t RemainingCount) {
-  return Count >= Opts.icp_minimum_count_threshold &&
-         Count * 100 >= Opts.icp_remaining_percent_threshold * RemainingCount &&
-         Count * 100 >= Opts.icp_total_percent_threshold * TotalCount;
+  return Count >= AnalysisOptions::icp_minimum_count_threshold &&
+         Count * 100 >= AnalysisOptions::icp_remaining_percent_threshold *
+                            RemainingCount &&
+         Count * 100 >=
+             AnalysisOptions::icp_total_percent_threshold * TotalCount;
 }
 
 // Indirect-call promotion heuristic. The direct targets are sorted based on
 // the count. Stop at the first target that is not promoted. Returns the
 // number of candidates deemed profitable.
 uint32_t ICallPromotionAnalysis::getProfitablePromotionCandidates(
-    const AnalysisOptions &Opts, const Instruction *Inst, uint64_t TotalCount) {
+    const Instruction *Inst, uint64_t TotalCount) {
   uint32_t I = 0;
   uint64_t RemainingCount = TotalCount;
-  for (; I < Opts.icp_max_prom && I < ValueDataArray.size(); I++) {
+  for (; I < AnalysisOptions::icp_max_prom && I < ValueDataArray.size(); I++) {
     uint64_t Count = ValueDataArray[I].Count;
     assert(Count <= RemainingCount);
 
-    if (!isPromotionProfitable(Opts, Count, TotalCount, RemainingCount)) {
+    if (!isPromotionProfitable(Count, TotalCount, RemainingCount)) {
       return I;
     }
     RemainingCount -= Count;
@@ -55,17 +56,16 @@ MutableArrayRef<InstrProfValueData>
 ICallPromotionAnalysis::getPromotionCandidatesForInstruction(
     const Instruction *I, uint64_t &TotalCount, uint32_t &NumCandidates,
     unsigned MaxNumValueData) {
-  const AnalysisOptions &Opts = getAnalysisOptions(*I->getFunction());
   // Use the max of the values specified by -icp-max-prom and the provided
   // MaxNumValueData parameter.
-  if (Opts.icp_max_prom > MaxNumValueData)
-    MaxNumValueData = Opts.icp_max_prom;
+  if (AnalysisOptions::icp_max_prom > MaxNumValueData)
+    MaxNumValueData = AnalysisOptions::icp_max_prom;
   ValueDataArray = getValueProfDataFromInst(*I, IPVK_IndirectCallTarget,
                                             MaxNumValueData, TotalCount);
   if (ValueDataArray.empty()) {
     NumCandidates = 0;
     return MutableArrayRef<InstrProfValueData>();
   }
-  NumCandidates = getProfitablePromotionCandidates(Opts, I, TotalCount);
+  NumCandidates = getProfitablePromotionCandidates(I, TotalCount);
   return ValueDataArray;
 }

@@ -895,8 +895,6 @@ public:
   raw_ostream &print(raw_ostream &OS) const override;
 
   using BlockFrequencyInfoImplBase::dump;
-
-  void verifyMatch(BlockFrequencyInfoImpl<BT> &Other) const;
 };
 
 template <class BT>
@@ -1288,60 +1286,6 @@ raw_ostream &BlockFrequencyInfoImpl<BT>::print(raw_ostream &OS) const {
   // Add an extra newline for readability.
   OS << "\n";
   return OS;
-}
-
-template <class BT>
-void BlockFrequencyInfoImpl<BT>::verifyMatch(
-    BlockFrequencyInfoImpl<BT> &Other) const {
-  bool Match = true;
-  // Gather blocks for numbers so that we can print names and determine whether
-  // they still exist.
-  SmallVector<const BlockT *> Blocks;
-  Blocks.resize(GraphTraits<const FunctionT *>::getMaxNumber(F));
-  for (const auto &BB : *F)
-    Blocks[GraphTraits<const BlockT *>::getNumber(&BB)] = &BB;
-
-  size_t MinSize = std::min(Nodes.size(), Other.Nodes.size());
-  for (size_t i = 0; i < MinSize; ++i) {
-    if (!Blocks[i])
-      continue; // Block got deleted in the mean time, ignore.
-    if (Nodes[i].isValid() != Other.Nodes[i].isValid()) {
-      Match = false;
-      dbgs() << "Block " << bfi_detail::getBlockName(Blocks[i])
-             << " existence mismatch.\n";
-    } else if (Nodes[i].isValid()) {
-      const auto &Freq = Freqs[Nodes[i].Index];
-      const auto &OtherFreq = Other.Freqs[Other.Nodes[i].Index];
-      if (Freq.Integer != OtherFreq.Integer) {
-        Match = false;
-        dbgs() << "Freq mismatch: " << bfi_detail::getBlockName(Blocks[i])
-               << " " << Freq.Integer << " vs " << OtherFreq.Integer << "\n";
-      }
-    }
-  }
-  // Block with higher numbers must not exist in either state.
-  for (size_t i = MinSize; i < Nodes.size(); ++i) {
-    if (Nodes[i].isValid()) {
-      Match = false;
-      dbgs() << "Block " << bfi_detail::getBlockName(Blocks[i])
-             << " existence mismatch.\n";
-    }
-  }
-  for (size_t i = MinSize; i < Other.Nodes.size(); ++i) {
-    if (Other.Nodes[i].isValid()) {
-      Match = false;
-      dbgs() << "Block " << bfi_detail::getBlockName(Blocks[i])
-             << " existence mismatch.\n";
-    }
-  }
-
-  if (!Match) {
-    dbgs() << "This\n";
-    print(dbgs());
-    dbgs() << "Other\n";
-    Other.print(dbgs());
-  }
-  assert(Match && "BFI mismatch");
 }
 
 } // end namespace llvm

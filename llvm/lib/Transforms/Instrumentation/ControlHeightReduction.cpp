@@ -217,11 +217,10 @@ class CHRScope {
 
 class CHR {
 public:
-  CHR(const InstrumentationOptions &Opts, Function &Fin,
-      BlockFrequencyInfo &BFIin, DominatorTree &DTin, ProfileSummaryInfo &PSIin,
-      RegionInfo &RIin, OptimizationRemarkEmitter &OREin)
-      : Opts(Opts), F(Fin), BFI(BFIin), DT(DTin), PSI(PSIin), RI(RIin),
-        ORE(OREin) {}
+  CHR(Function &Fin, BlockFrequencyInfo &BFIin, DominatorTree &DTin,
+      ProfileSummaryInfo &PSIin, RegionInfo &RIin,
+      OptimizationRemarkEmitter &OREin)
+      : F(Fin), BFI(BFIin), DT(DTin), PSI(PSIin), RI(RIin), ORE(OREin) {}
 
   ~CHR() {
     for (CHRScope *Scope : Scopes) {
@@ -301,7 +300,6 @@ public:
     return Count;
   }
 
-  const InstrumentationOptions &Opts;
   Function &F;
   BlockFrequencyInfo &BFI;
   DominatorTree &DT;
@@ -511,10 +509,11 @@ static bool extractBranchProbabilities(Instruction *I,
   return true;
 }
 
-static BranchProbability
-getCHRBiasThreshold(const InstrumentationOptions &Opts) {
+static BranchProbability getCHRBiasThreshold() {
   return BranchProbability::getBranchProbability(
-      static_cast<uint64_t>(Opts.chr_bias_threshold * 1000000), 1000000);
+      static_cast<uint64_t>(InstrumentationOptions::chr_bias_threshold *
+                            1000000),
+      1000000);
 }
 
 // A helper for CheckBiasedBranch and CheckBiasedSelect. If TrueProb >=
@@ -522,10 +521,10 @@ getCHRBiasThreshold(const InstrumentationOptions &Opts) {
 // -chr-bias-threshold, put Key into FalseSet and return true. Otherwise, return
 // false.
 template <typename K, typename S, typename M>
-static bool checkBias(const InstrumentationOptions &Opts, K *Key,
-                      BranchProbability TrueProb, BranchProbability FalseProb,
-                      S &TrueSet, S &FalseSet, M &BiasMap) {
-  BranchProbability Threshold = getCHRBiasThreshold(Opts);
+static bool checkBias(K *Key, BranchProbability TrueProb,
+                      BranchProbability FalseProb, S &TrueSet, S &FalseSet,
+                      M &BiasMap) {
+  BranchProbability Threshold = getCHRBiasThreshold();
   if (TrueProb >= Threshold) {
     TrueSet.insert(Key);
     BiasMap[Key] = TrueProb;
@@ -541,7 +540,7 @@ static bool checkBias(const InstrumentationOptions &Opts, K *Key,
 // Returns true and insert a region into the right biased set and the map if the
 // branch of the region is biased.
 static bool
-checkBiasedBranch(const InstrumentationOptions &Opts, CondBrInst *BI, Region *R,
+checkBiasedBranch(CondBrInst *BI, Region *R,
                   DenseSet<Region *> &TrueBiasedRegionsGlobal,
                   DenseSet<Region *> &FalseBiasedRegionsGlobal,
                   DenseMap<Region *, BranchProbability> &BranchBiasMap) {
@@ -559,21 +558,21 @@ checkBiasedBranch(const InstrumentationOptions &Opts, CondBrInst *BI, Region *R,
     std::swap(IfThen, IfElse);
     std::swap(ThenProb, ElseProb);
   }
-  return checkBias(Opts, R, ThenProb, ElseProb, TrueBiasedRegionsGlobal,
+  return checkBias(R, ThenProb, ElseProb, TrueBiasedRegionsGlobal,
                    FalseBiasedRegionsGlobal, BranchBiasMap);
 }
 
 // Returns true and insert a select into the right biased set and the map if the
 // select is biased.
 static bool
-checkBiasedSelect(const InstrumentationOptions &Opts, SelectInst *SI, Region *R,
+checkBiasedSelect(SelectInst *SI, Region *R,
                   DenseSet<SelectInst *> &TrueBiasedSelectsGlobal,
                   DenseSet<SelectInst *> &FalseBiasedSelectsGlobal,
                   DenseMap<SelectInst *, BranchProbability> &SelectBiasMap) {
   BranchProbability TrueProb, FalseProb;
   if (!extractBranchProbabilities(SI, TrueProb, FalseProb))
     return false;
-  return checkBias(Opts, SI, TrueProb, FalseProb, TrueBiasedSelectsGlobal,
+  return checkBias(SI, TrueProb, FalseProb, TrueBiasedSelectsGlobal,
                    FalseBiasedSelectsGlobal, SelectBiasMap);
 }
 
@@ -679,7 +678,7 @@ CHRScope * CHR::findScope(Region *R) {
       if (S0 != S1 && (S0 == Exit || S1 == Exit)) {
         RegInfo RI(R);
         RI.HasBranch =
-            checkBiasedBranch(Opts, BI, R, TrueBiasedRegionsGlobal,
+            checkBiasedBranch(BI, R, TrueBiasedRegionsGlobal,
                               FalseBiasedRegionsGlobal, BranchBiasMap);
         Result = new CHRScope(RI);
         Scopes.insert(Result);
@@ -725,7 +724,7 @@ CHRScope * CHR::findScope(Region *R) {
     if (Selects.size() > 0) {
       auto AddSelects = [&](RegInfo &RI) {
         for (auto *SI : Selects)
-          if (checkBiasedSelect(Opts, SI, RI.R, TrueBiasedSelectsGlobal,
+          if (checkBiasedSelect(SI, RI.R, TrueBiasedSelectsGlobal,
                                 FalseBiasedSelectsGlobal, SelectBiasMap))
             RI.Selects.push_back(SI);
           else
@@ -1127,26 +1126,26 @@ void CHR::classifyBiasedScopes(CHRScope *Scope, CHRScope *OutermostScope) {
   }
 }
 
-static bool hasAtLeastTwoBiasedBranches(const InstrumentationOptions &Opts,
-                                        CHRScope *Scope) {
+static bool hasAtLeastTwoBiasedBranches(CHRScope *Scope) {
   unsigned NumBiased = Scope->TrueBiasedRegions.size() +
                        Scope->FalseBiasedRegions.size() +
                        Scope->TrueBiasedSelects.size() +
                        Scope->FalseBiasedSelects.size();
-  return NumBiased >= Opts.chr_merge_threshold;
+  return NumBiased >= InstrumentationOptions::chr_merge_threshold;
 }
 
 void CHR::filterScopes(SmallVectorImpl<CHRScope *> &Input,
                        SmallVectorImpl<CHRScope *> &Output) {
   for (CHRScope *Scope : Input) {
     // Filter out the ones with only one region and no subs.
-    if (!hasAtLeastTwoBiasedBranches(Opts, Scope)) {
+    if (!hasAtLeastTwoBiasedBranches(Scope)) {
       ORE.emit([&]() {
         return OptimizationRemarkMissed(
                    DEBUG_TYPE, "DropScopeWithOneBranchOrSelect",
                    Scope->RegInfos[0].R->getEntry()->getTerminator())
                << "Drop scope with < "
-               << ore::NV("CHRMergeThreshold", Opts.chr_merge_threshold)
+               << ore::NV("CHRMergeThreshold",
+                          InstrumentationOptions::chr_merge_threshold)
                << " biased branch(es) or select(s)";
       });
       continue;
@@ -1472,7 +1471,7 @@ void CHR::transformScopes(CHRScope *Scope, DenseSet<PHINode *> &TrivialPHIs) {
   for (RegInfo &RI : Scope->RegInfos) {
     const Region *R = RI.R;
     unsigned Duplication = getRegionDuplicationCount(R);
-    if (Duplication >= Opts.chr_dup_threshold) {
+    if (Duplication >= InstrumentationOptions::chr_dup_threshold) {
       ORE.emit([&]() {
         return OptimizationRemarkMissed(DEBUG_TYPE, "DupThresholdReached",
                                         R->getEntry()->getTerminator())
@@ -1691,7 +1690,7 @@ void CHR::fixupBranch(Region *R, CHRScope *Scope,
   auto *BI = cast<CondBrInst>(R->getEntry()->getTerminator());
   assert(BranchBiasMap.contains(R) && "Must be in the bias map");
   BranchProbability Bias = BranchBiasMap[R];
-  assert(Bias >= getCHRBiasThreshold(Opts) && "Must be highly biased");
+  assert(Bias >= getCHRBiasThreshold() && "Must be highly biased");
   // Take the min.
   if (CHRBranchBias > Bias)
     CHRBranchBias = Bias;
@@ -1731,7 +1730,7 @@ void CHR::fixupSelect(SelectInst *SI, CHRScope *Scope,
           Scope->FalseBiasedSelects.count(SI)) && "Must be biased");
   assert(SelectBiasMap.contains(SI) && "Must be in the bias map");
   BranchProbability Bias = SelectBiasMap[SI];
-  assert(Bias >= getCHRBiasThreshold(Opts) && "Must be highly biased");
+  assert(Bias >= getCHRBiasThreshold() && "Must be highly biased");
   // Take the min.
   if (CHRBranchBias > Bias)
     CHRBranchBias = Bias;
@@ -1859,8 +1858,7 @@ PreservedAnalyses ControlHeightReductionPass::run(
   auto &DT = FAM.getResult<DominatorTreeAnalysis>(F);
   auto &RI = FAM.getResult<RegionInfoAnalysis>(F);
   auto &ORE = FAM.getResult<OptimizationRemarkEmitterAnalysis>(F);
-  const InstrumentationOptions &Opts = getInstrumentationOptions(F);
-  bool Changed = CHR(Opts, F, BFI, DT, PSI, RI, ORE).run();
+  bool Changed = CHR(F, BFI, DT, PSI, RI, ORE).run();
   if (!Changed)
     return PreservedAnalyses::all();
   return PreservedAnalyses::none();

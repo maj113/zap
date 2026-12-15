@@ -429,8 +429,7 @@ std::pair<const SCEV *, const SCEV *> llvm::getStartAndEndForAccess(
 RuntimePointerChecking::RuntimePointerChecking(
     MemoryDepChecker &DC, ScalarEvolution *SE,
     ScalarEvolution::LoopGuards &LoopGuards)
-    : Opts(getAnalysisOptions(*DC.getInnermostLoop())), DC(DC), SE(SE),
-      LoopGuards(LoopGuards) {}
+    : DC(DC), SE(SE), LoopGuards(LoopGuards) {}
 
 /// Calculate Start and End points of memory access using
 /// getStartAndEndForAccess.
@@ -721,7 +720,7 @@ void RuntimePointerChecking::groupChecks(
           // This should limit the cost of grouping the pointers to something
           // reasonable.  If we do end up hitting this threshold, the algorithm
           // will create separate groups for all remaining pointers.
-          if (TotalComparisons > Opts.memory_check_merge_threshold)
+          if (TotalComparisons > AnalysisOptions::memory_check_merge_threshold)
             break;
 
           TotalComparisons++;
@@ -781,14 +780,12 @@ public:
   using MemAccessInfo =
       PointerIntPair<Value * /* AccessPtr */, 1, bool /* IsWrite */>;
 
-  AccessAnalysis(const AnalysisOptions &Opts, const Loop *TheLoop,
-                 AAResults *AA, const LoopInfo *LI, DominatorTree &DT,
-                 MemoryDepChecker::DepCandidates &DA,
+  AccessAnalysis(const Loop *TheLoop, AAResults *AA, const LoopInfo *LI,
+                 DominatorTree &DT, MemoryDepChecker::DepCandidates &DA,
                  PredicatedScalarEvolution &PSE,
                  SmallPtrSetImpl<MDNode *> &LoopAliasScopes)
-      : Opts(Opts), TheLoop(TheLoop), EEA(DT, LI), BAA(*AA, &EEA), AST(BAA),
-        LI(LI), DT(DT), DepCands(DA), PSE(PSE),
-        LoopAliasScopes(LoopAliasScopes) {
+      : TheLoop(TheLoop), EEA(DT, LI), BAA(*AA, &EEA), AST(BAA), LI(LI), DT(DT),
+        DepCands(DA), PSE(PSE), LoopAliasScopes(LoopAliasScopes) {
     // We're analyzing dependences across loop iterations.
     BAA.enableCrossIterationMode();
   }
@@ -886,8 +883,6 @@ private:
 
     return ScopeList;
   }
-
-  const AnalysisOptions &Opts;
 
   /// Map of all accesses. Values are the types used to access memory pointed to
   /// by the pointer.
@@ -1239,7 +1234,8 @@ bool AccessAnalysis::createCheckForAccess(RuntimePointerChecking &RtCheck,
   assert(SE->isSCEVable(Ptr->getType()) && "Value is not SCEVable!");
 
   SmallVector<PointerIntPair<const SCEV *, 1, bool>> RTCheckPtrs;
-  findForkedSCEVs(SE, TheLoop, Ptr, RTCheckPtrs, Opts.max_forked_scev_depth);
+  findForkedSCEVs(SE, TheLoop, Ptr, RTCheckPtrs,
+                  AnalysisOptions::max_forked_scev_depth);
   assert(!RTCheckPtrs.empty() &&
          "Must have some runtime-check pointer candidates");
 
@@ -1811,7 +1807,7 @@ MemoryDepChecker::MemoryDepChecker(PredicatedScalarEvolution &PSE,
                                    const SymbolicStrideMap &SymbolicStrides,
                                    unsigned MaxTargetVectorWidthInBits,
                                    ScalarEvolution::LoopGuards &LoopGuards)
-    : Opts(getAnalysisOptions(*L)), PSE(PSE), AC(AC), DT(DT), InnermostLoop(L),
+    : PSE(PSE), AC(AC), DT(DT), InnermostLoop(L),
       SymbolicStrides(SymbolicStrides),
       MaxTargetVectorWidthInBits(MaxTargetVectorWidthInBits),
       LoopGuards(LoopGuards) {}
@@ -2445,7 +2441,7 @@ bool MemoryDepChecker::areDepsSafe(const DepCandidates &DepCands,
               if (Type != Dependence::NoDep)
                 Dependences.emplace_back(A.second, B.second, Type);
 
-              if (Dependences.size() >= Opts.max_dependences) {
+              if (Dependences.size() >= AnalysisOptions::max_dependences) {
                 RecordDependences = false;
                 Dependences.clear();
               }
@@ -2649,8 +2645,7 @@ bool LoopAccessInfo::analyzeLoop(AAResults *AA, const LoopInfo *LI,
   }
 
   MemoryDepChecker::DepCandidates DepCands;
-  AccessAnalysis Accesses(Opts, TheLoop, AA, LI, *DT, DepCands, PSE,
-                          LoopAliasScopes);
+  AccessAnalysis Accesses(TheLoop, AA, LI, *DT, DepCands, PSE, LoopAliasScopes);
 
   // Holds the analyzed pointers. We don't want to call getUnderlyingObjects
   // multiple times on the same object. If the ptr is accessed twice, once
@@ -3075,7 +3070,7 @@ LoopAccessInfo::LoopAccessInfo(Loop *L, ScalarEvolution *SE,
                                const TargetLibraryInfo *TLI, AAResults *AA,
                                DominatorTree *DT, LoopInfo *LI,
                                AssumptionCache *AC, bool AllowPartial)
-    : Opts(getAnalysisOptions(*L)), PSE(*SE, *L), TheLoop(L),
+    : PSE(*SE, *L), TheLoop(L),
       LoopGuards(ScalarEvolution::LoopGuards::collectOnDemand(L, *SE)),
       DepChecker(PSE, AC, DT, L, SymbolicStrides,
                  getMaxTargetVectorWidthInBits(TTI), LoopGuards),

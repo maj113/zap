@@ -69,9 +69,9 @@ library LLVMMC llvm/lib/MC/ ConstantPools ELFObjectWriter MCAsmBackend MCAsmInfo
     MCELFObjectTargetWriter MCELFStreamer MCExpr MCFragment MCInst MCInstPrinter MCInstrDesc
     MCLinkerOptimizationHint MCMachOStreamer MCMachObjectTargetWriter MCNullStreamer MCObjectFileInfo
     MCObjectStreamer MCObjectWriter MCRegisterInfo MCSchedule MCSection MCSectionMachO MCStreamer MCSFrame
-    MCSubtargetInfo MCSymbol MCSymbolELF MCTargetOptions MCTargetOptionsCommandFlags MCValue MCWin64EH
+    MCSubtargetInfo MCSymbol MCSymbolELF MCTargetOptions MCValue MCWin64EH
     MCWinCOFFStreamer MCWinEH MachObjectWriter StringTableBuilder TargetRegistry WinCOFFObjectWriter
-    INCLUDES ${generated}/llvm/lib/MC llvm/lib/MC FLAGS linux:-Werror=global-constructors
+    INCLUDES llvm/lib/MC FLAGS linux:-Werror=global-constructors
     linux:-Wno-global-constructors DEPENDS llvm_tables
 library LLVMDebugInfoDWARFLowLevel llvm/lib/DebugInfo/DWARF/LowLevel/ DWARFCFIProgram DWARFExpression
     INCLUDES llvm/lib/DebugInfo/DWARF/LowLevel FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
@@ -139,7 +139,7 @@ library LLVMTransformUtils llvm/lib/Transforms/Utils/ AssignGUID BasicBlockUtils
     SizeOpts SplitModule ValueMapper VNCoercion
     INCLUDES llvm/lib/Transforms/Utils FLAGS linux:-Werror=global-constructors linux:-Wno-global-constructors
     DEPENDS llvm_tables
-library LLVMAnalysis llvm/lib/Analysis/ AliasAnalysis AliasSetTracker AnalysisOptions AssumeBundleQueries
+library LLVMAnalysis llvm/lib/Analysis/ AliasAnalysis AliasSetTracker AssumeBundleQueries
     AssumptionCache BasicAliasAnalysis BlockFrequencyInfo BlockFrequencyInfoImpl BranchProbabilityInfo CFG
     CGSCCPassManager CallGraph CallGraphSCCPass CaptureTracking CmpInstAnalysis CodeMetrics ConstantFolding
     CycleAnalysis ConstraintSystem Delinearization DemandedBits DependenceAnalysis DomConditionCache DomTreeUpdater
@@ -153,7 +153,7 @@ library LLVMAnalysis llvm/lib/Analysis/ AliasAnalysis AliasSetTracker AnalysisOp
     ScalarEvolutionDivision ScalarEvolutionNormalization StaticDataProfileInfo
     StackLifetime TargetLibraryInfo TargetTransformInfo TypeBasedAliasAnalysis TypeMetadataUtils
     ScopedNoAliasAA ValueLattice ValueLatticeUtils ValueTracking VectorUtils
-    INCLUDES ${generated}/llvm/lib/Analysis llvm/lib/Analysis FLAGS linux:-Werror=global-constructors
+    INCLUDES llvm/lib/Analysis FLAGS linux:-Werror=global-constructors
     linux:-Wno-global-constructors DEPENDS llvm_tables
 library LLVMTarget llvm/lib/Target/ TargetLoweringObjectFile TargetMachine
     INCLUDES ${generated}/llvm/lib/Target llvm/lib/Target FLAGS linux:-Werror=global-constructors
@@ -165,15 +165,15 @@ library LLVMScalarOpts llvm/lib/Transforms/Scalar/ ADCE AlignmentFromAssumptions
     LoopIdiomRecognize LoopInstSimplify LoopInterchange LoopLoadElimination LoopPassManager LoopRotation
     LoopSimplifyCFG LoopStrengthReduce LoopUnrollPass LowerConstantIntrinsics LowerExpectIntrinsic
     MemCpyOptimizer MergeICmps MergedLoadStoreMotion PartiallyInlineLibCalls Reassociate SCCP SROA
-    ScalarOptions ScalarizeMaskedMemIntrin SimpleLoopUnswitch SimplifyCFGPass
+    ScalarizeMaskedMemIntrin SimpleLoopUnswitch SimplifyCFGPass
     TailRecursionElimination WarnMissedTransforms
-    INCLUDES ${generated}/llvm/lib/Transforms/Scalar llvm/lib/Transforms/Scalar FLAGS
+    INCLUDES llvm/lib/Transforms/Scalar FLAGS
     linux:-Werror=global-constructors linux:-Wno-global-constructors DEPENDS llvm_tables
 library LLVMInstCombine llvm/lib/Transforms/InstCombine/ InstructionCombining InstCombineAddSub InstCombineAtomicRMW
-    InstCombineAndOrXor InstCombineCalls InstCombineCasts InstCombineCLOptions InstCombineCompares
+    InstCombineAndOrXor InstCombineCalls InstCombineCasts InstCombineCompares
     InstCombineLoadStoreAlloca InstCombineMulDivRem InstCombineNegator InstCombinePHI InstCombineSelect
     InstCombineShifts InstCombineSimplifyDemanded InstCombineVectorOps
-    INCLUDES ${generated}/llvm/lib/Transforms/InstCombine llvm/lib/Transforms/InstCombine FLAGS
+    INCLUDES llvm/lib/Transforms/InstCombine FLAGS
     linux:-Werror=global-constructors linux:-Wno-global-constructors DEPENDS llvm_tables
 library LLVMAggressiveInstCombine llvm/lib/Transforms/AggressiveInstCombine/ AggressiveInstCombine TruncInstCombine
     INCLUDES llvm/lib/Transforms/AggressiveInstCombine FLAGS linux:-Werror=global-constructors
@@ -214,7 +214,7 @@ library LLVMCodeGen llvm/lib/CodeGen/ AllocationOrder Analysis AssignmentTrackin
     TargetLoweringObjectFileImpl TargetPassConfig TargetRegisterInfo TargetSchedule TargetSubtargetInfo
     TwoAddressInstructionPass TypePromotion UnreachableBlockElim ValueTypes VirtRegMap WinEHPrepare
     llvm/lib/CodeGen/LiveDebugValues/ LiveDebugValues VarLocBasedImpl InstrRefBasedImpl
-    INCLUDES ${generated}/llvm/lib/CodeGen llvm/lib/CodeGen FLAGS linux:-Werror=global-constructors
+    INCLUDES llvm/lib/CodeGen FLAGS linux:-Werror=global-constructors
     linux:-Wno-global-constructors DEPENDS llvm_tables
 library LLVMBitWriter llvm/lib/Bitcode/Writer/ BitcodeWriter BitcodeWriterPass ValueEnumerator
     INCLUDES llvm/lib/Bitcode/Writer FLAGS linux:-Werror=global-constructors linux:-Wno-global-constructors DEPENDS
@@ -222,22 +222,22 @@ library LLVMBitWriter llvm/lib/Bitcode/Writer/ BitcodeWriter BitcodeWriterPass V
 library LLVMipo llvm/lib/Transforms/IPO/ AlwaysInliner ArgumentPromotion CalledValuePropagation ConstantMerge
     DeadArgumentElimination ElimAvailExtern FunctionAttrs FunctionSpecialization GlobalDCE GlobalOpt GlobalSplit
     InferFunctionAttrs Inliner LowerTypeTests SCCP WholeProgramDevirt
-    INCLUDES ${generated}/llvm/lib/Transforms/IPO llvm/lib/Transforms/IPO FLAGS linux:-Werror=global-constructors
+    INCLUDES llvm/lib/Transforms/IPO FLAGS linux:-Werror=global-constructors
     linux:-Wno-global-constructors DEPENDS llvm_tables
 library LLVMVectorize llvm/lib/Transforms/Vectorize/ LoopIdiomVectorize LoopVectorizationLegality
     LoopVectorizationPlanner LoopVectorize llvm/lib/Transforms/Vectorize/SLPVectorizer/ SLPCompatibilityAnalysis
     SLPCostAnalysis SLPMemoryUtils SLPReductionUtils SLPTypeUtils SLPUtils llvm/lib/Transforms/Vectorize/
-    SLPVectorizer VectorCombine VectorizeOptions VPlan VPlanAnalysis VPlanConstruction VPlanDominatorTree
+    SLPVectorizer VectorCombine VPlan VPlanAnalysis VPlanConstruction VPlanDominatorTree
     VPlanLowering VPlanPredicator VPlanRecipes VPlanTransforms VPlanUnroll
     VPlanUtils
-    INCLUDES ${generated}/llvm/lib/Transforms/Vectorize llvm/lib/Transforms/Vectorize FLAGS
+    INCLUDES llvm/lib/Transforms/Vectorize FLAGS
     linux:-Werror=global-constructors linux:-Wno-global-constructors DEPENDS llvm_tables
 library LLVMLinker llvm/lib/Linker/ IRMover
     INCLUDES llvm/lib/Linker FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
 library LLVMInstrumentation llvm/lib/Transforms/Instrumentation/ CGProfile ControlHeightReduction
-    BlockCoverageInference IndirectCallPromotion InstrProfiling InstrumentationOptions PGOForceFunctionAttrs
+    BlockCoverageInference IndirectCallPromotion InstrProfiling PGOForceFunctionAttrs
     PGOInstrumentation PGOMemOPSizeOpt ValueProfileCollector
-    INCLUDES ${generated}/llvm/lib/Transforms/Instrumentation llvm/lib/Transforms/Instrumentation FLAGS
+    INCLUDES llvm/lib/Transforms/Instrumentation FLAGS
     linux:-Werror=global-constructors linux:-Wno-global-constructors DEPENDS llvm_tables
 library LLVMX86CodeGen llvm/lib/Target/X86/ X86ArgumentStackSlotRebase X86AsmPrinter X86AvoidTrailingCall
     X86CallFrameOptimization X86CallingConv X86CleanupLocalDynamicTLS X86CmovConversion X86DomainReassignment
@@ -260,7 +260,7 @@ library LLVMSelectionDAG llvm/lib/CodeGen/SelectionDAG/ DAGCombiner FastISel Fun
     INCLUDES llvm/lib/CodeGen/SelectionDAG FLAGS linux:-Werror=global-constructors linux:-Wno-global-constructors
     DEPENDS llvm_tables
 library LLVMPasses llvm/lib/Passes/ PassBuilder PassBuilderPipelines RunCodeGen StandardInstrumentations
-    INCLUDES ${generated}/llvm/lib/Passes llvm/lib/Passes FLAGS linux:-Werror=global-constructors
+    INCLUDES llvm/lib/Passes FLAGS linux:-Werror=global-constructors
     linux:-Wno-global-constructors DEPENDS llvm_tables
 library LLVMCoroutines llvm/lib/Transforms/Coroutines/ Coroutines CoroAnnotationElide CoroCleanup
     CoroConditionalWrapper CoroEarly CoroElide CoroFrame CoroSplit SuspendCrossingInfo SpillUtils

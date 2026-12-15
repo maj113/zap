@@ -31,19 +31,13 @@ class AAManager;
 class LLVMContext;
 class TargetLibraryInfoImpl;
 class TargetMachine;
-struct PassesOptions;
-namespace cl {
-class LibraryOptionsContext;
-} // namespace cl
 
 /// Tunable parameters for passes in the default pipelines. An unset optional
-/// member takes the value of its library option in the PassBuilder's
-/// LLVMContext.
+/// member takes the default of its library.
 class PipelineTuningOptions {
 public:
-  /// Return a copy whose unset members are set from \p LibraryOptions.
-  [[nodiscard]] LLVM_ABI PipelineTuningOptions
-  resolve(const cl::LibraryOptionsContext &LibraryOptions) const;
+  /// Return a copy whose unset members are set to their defaults.
+  [[nodiscard]] LLVM_ABI PipelineTuningOptions resolve() const;
 
   /// Tuning option to set loop interleaving on/off, set based on opt level.
   bool LoopInterleaving = true;
@@ -100,7 +94,6 @@ public:
 /// pipelines use.
 class PassBuilder {
   LLVMContext &Context;
-  const PassesOptions &Opts;
   TargetMachine *TM;
   PipelineTuningOptions PTO;
   std::optional<PGOOptions> PGOOpt;

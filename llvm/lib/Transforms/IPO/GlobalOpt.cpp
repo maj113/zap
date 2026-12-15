@@ -1861,7 +1861,6 @@ collectVersions(Value *V, SmallVectorImpl<Function *> &Versions,
 // https://www.youtube.com/watch?v=k54MFimPz-A&t=867s
 static bool OptimizeNonTrivialIFuncs(
     Module &M, function_ref<TargetTransformInfo &(Function &)> GetTTI) {
-  const IPOOptions &Opts = getIPOOptions(M);
   bool Changed = false;
 
   // Map containing the feature bits for a given function.
@@ -1963,9 +1962,9 @@ static bool OptimizeNonTrivialIFuncs(
     auto staticallyResolveCalls = [&](ArrayRef<Function *> Callers,
                                       ArrayRef<Function *> Callees,
                                       bool CallerIsFMV) {
-      bool AllowExpensiveChecks = CallerIsFMV &&
-                                  Callers.size() <= Opts.max_ifunc_versions &&
-                                  Callees.size() <= Opts.max_ifunc_versions;
+      bool AllowExpensiveChecks =
+          CallerIsFMV && Callers.size() <= IPOOptions::max_ifunc_versions &&
+          Callees.size() <= IPOOptions::max_ifunc_versions;
       // Index to the highest callee candidate.
       unsigned J = 0;
 

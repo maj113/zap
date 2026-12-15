@@ -228,9 +228,9 @@ static bool areLoopExitPHIsTrivial(const Loop &L, const BasicBlock &ExitingBB,
 /// Direction is false, the \p Invariants form a conjunction and the branch
 /// exits on the "false" case.
 static void buildPartialUnswitchConditionalBranch(
-    const ScalarOptions &Opts, BasicBlock &BB, ArrayRef<Value *> Invariants,
-    bool Direction, BasicBlock &UnswitchedSucc, BasicBlock &NormalSucc,
-    const Instruction *I, AssumptionCache *AC, const DominatorTree &DT,
+    BasicBlock &BB, ArrayRef<Value *> Invariants, bool Direction,
+    BasicBlock &UnswitchedSucc, BasicBlock &NormalSucc, const Instruction *I,
+    AssumptionCache *AC, const DominatorTree &DT,
     const CondBrInst &ComputeProfFrom) {
 
   SmallVector<uint32_t> BranchWeights;
@@ -500,8 +500,7 @@ static Loop *getTopMostExitingLoop(const BasicBlock *ExitBB,
 ///
 /// If `SE` is not null, it will be updated based on the potential loop SCEVs
 /// invalidated by this.
-static bool unswitchTrivialBranch(const ScalarOptions &Opts, Loop &L,
-                                  CondBrInst &BI, DominatorTree &DT,
+static bool unswitchTrivialBranch(Loop &L, CondBrInst &BI, DominatorTree &DT,
                                   LoopInfo &LI, ScalarEvolution *SE,
                                   MemorySSAUpdater *MSSAU) {
   // The loop invariant values that we want to unswitch.
@@ -676,7 +675,7 @@ static bool unswitchTrivialBranch(const ScalarOptions &Opts, Loop &L,
              "Must have an `and` of `i1`s or `select i1 X, Y, false`s for the"
              " condition!");
     buildPartialUnswitchConditionalBranch(
-        Opts, *OldPH, Invariants, ExitDirection, *UnswitchedBB, *NewPH,
+        *OldPH, Invariants, ExitDirection, *UnswitchedBB, *NewPH,
         OldPH->getTerminatorOrNull(), nullptr, DT, BI);
   }
 
@@ -1057,9 +1056,8 @@ static bool unswitchTrivialSwitch(Loop &L, SwitchInst &SI, DominatorTree &DT,
 ///
 /// If `SE` is not null, it will be updated based on the potential loop SCEVs
 /// invalidated by this.
-static bool unswitchAllTrivialConditions(const ScalarOptions &Opts, Loop &L,
-                                         DominatorTree &DT, LoopInfo &LI,
-                                         ScalarEvolution *SE,
+static bool unswitchAllTrivialConditions(Loop &L, DominatorTree &DT,
+                                         LoopInfo &LI, ScalarEvolution *SE,
                                          MemorySSAUpdater *MSSAU) {
   bool Changed = false;
 
@@ -1134,7 +1132,7 @@ static bool unswitchAllTrivialConditions(const ScalarOptions &Opts, Loop &L,
 
     // Found a trivial condition candidate: non-foldable conditional branch. If
     // we fail to unswitch this, we can't do anything else that is trivial.
-    if (!unswitchTrivialBranch(Opts, L, *BI, DT, LI, SE, MSSAU))
+    if (!unswitchTrivialBranch(L, *BI, DT, LI, SE, MSSAU))
       return Changed;
 
     // Mark that we managed to unswitch something.
@@ -1889,11 +1887,10 @@ void postUnswitch(Loop &L, LPMUpdater &U, bool CurrentLoopValid,
 }
 
 static void unswitchNontrivialInvariants(
-    const ScalarOptions &Opts, Loop &L, Instruction &TI,
-    ArrayRef<Value *> Invariants, IVConditionInfo &PartialIVInfo,
-    DominatorTree &DT, LoopInfo &LI, AssumptionCache &AC, ScalarEvolution *SE,
-    MemorySSAUpdater *MSSAU, LPMUpdater &LoopUpdater, bool InsertFreeze,
-    bool InjectedCondition) {
+    Loop &L, Instruction &TI, ArrayRef<Value *> Invariants,
+    IVConditionInfo &PartialIVInfo, DominatorTree &DT, LoopInfo &LI,
+    AssumptionCache &AC, ScalarEvolution *SE, MemorySSAUpdater *MSSAU,
+    LPMUpdater &LoopUpdater, bool InsertFreeze, bool InjectedCondition) {
   auto *ParentBB = TI.getParent();
   CondBrInst *BI = dyn_cast<CondBrInst>(&TI);
   SwitchInst *SI = BI ? nullptr : cast<SwitchInst>(&TI);
@@ -2169,9 +2166,9 @@ static void unswitchNontrivialInvariants(
       buildPartialInvariantUnswitchConditionalBranch(
           *SplitBB, Invariants, Direction, *ClonedPH, *LoopPH, L, MSSAU, *BI);
     else {
-      buildPartialUnswitchConditionalBranch(Opts, *SplitBB, Invariants,
-                                            Direction, *ClonedPH, *LoopPH, BI,
-                                            &AC, DT, *BI);
+      buildPartialUnswitchConditionalBranch(*SplitBB, Invariants, Direction,
+                                            *ClonedPH, *LoopPH, BI, &AC, DT,
+                                            *BI);
     }
     DTUpdates.push_back({DominatorTree::Insert, SplitBB, ClonedPH});
 
@@ -2325,7 +2322,6 @@ static void unswitchNontrivialInvariants(
       SibLoops.push_back(UpdatedL);
   postUnswitch(L, LoopUpdater, IsStillLoop, PartiallyInvariant,
                InjectedCondition, SibLoops);
-
 }
 
 /// Recursively compute the cost of a dominator subtree based on the per-block
@@ -2424,8 +2420,8 @@ static CondBrInst *turnSelectIntoBranch(SelectInst *SI, DominatorTree &DT,
 /// That requires knowing not just the number of "remaining" candidates but
 /// also costs of unswitching for each of these candidates.
 static int calculateUnswitchCostMultiplier(
-    const ScalarOptions &Opts, const Instruction &TI, const Loop &L,
-    const LoopInfo &LI, const DominatorTree &DT,
+    const Instruction &TI, const Loop &L, const LoopInfo &LI,
+    const DominatorTree &DT,
     ArrayRef<NonTrivialUnswitchCandidate> UnswitchCandidates) {
 
   // Exiting conditions do not contribute to exponential
@@ -2452,7 +2448,7 @@ static int calculateUnswitchCostMultiplier(
   int ParentLoopSizeMultiplier = 1;
   if (ParentL)
     ParentLoopSizeMultiplier = std::max<int>(
-        ParentL->getNumBlocks() / Opts.unswitch_parent_blocks_div, 1);
+        ParentL->getNumBlocks() / ScalarOptions::unswitch_parent_blocks_div, 1);
 
   int SiblingsCount =
       (ParentL ? ParentL->getSubLoops().size() : llvm::size(LI));
@@ -2481,30 +2477,31 @@ static int calculateUnswitchCostMultiplier(
   // with this control is to allow a small number of unswitches to happen
   // and rely more on siblings multiplier (see below) when the number
   // of candidates is small.
-  unsigned ClonesPower = std::max(
-      UnswitchedClones - Opts.unswitch_num_initial_unscaled_candidates, 0);
+  unsigned ClonesPower =
+      std::max(UnswitchedClones -
+                   ScalarOptions::unswitch_num_initial_unscaled_candidates,
+               0);
 
   // Allowing top-level loops to spread a bit more than nested ones.
-  int SiblingsMultiplier =
-      std::max((ParentL ? SiblingsCount
-                        : SiblingsCount / Opts.unswitch_siblings_toplevel_div),
-               1);
+  int SiblingsMultiplier = std::max(
+      (ParentL ? SiblingsCount
+               : SiblingsCount / ScalarOptions::unswitch_siblings_toplevel_div),
+      1);
   // Compute the cost multiplier in a way that won't overflow by saturating
   // at an upper bound.
   int CostMultiplier;
-  if (ClonesPower > Log2_32(Opts.unswitch_threshold) ||
-      SiblingsMultiplier > Opts.unswitch_threshold ||
-      ParentLoopSizeMultiplier > Opts.unswitch_threshold)
-    CostMultiplier = Opts.unswitch_threshold;
+  if (ClonesPower > Log2_32(ScalarOptions::unswitch_threshold) ||
+      SiblingsMultiplier > ScalarOptions::unswitch_threshold ||
+      ParentLoopSizeMultiplier > ScalarOptions::unswitch_threshold)
+    CostMultiplier = ScalarOptions::unswitch_threshold;
   else
     CostMultiplier = std::min(SiblingsMultiplier * (1 << ClonesPower),
-                              Opts.unswitch_threshold);
+                              ScalarOptions::unswitch_threshold);
 
   return CostMultiplier;
 }
 
 static bool collectUnswitchCandidates(
-    const ScalarOptions &Opts,
     SmallVectorImpl<NonTrivialUnswitchCandidate> &UnswitchCandidates,
     IVConditionInfo &PartialIVInfo, Instruction *&PartialIVCondBranch,
     const Loop &L, const LoopInfo &LI, AAResults &AA,
@@ -2569,7 +2566,8 @@ static bool collectUnswitchCandidates(
       })) {
     MemorySSA *MSSA = MSSAU->getMemorySSA();
     if (auto Info = hasPartialIVCondition(
-            L, Opts.simple_loop_unswitch_memoryssa_threshold, *MSSA, AA)) {
+            L, ScalarOptions::simple_loop_unswitch_memoryssa_threshold, *MSSA,
+            AA)) {
       PartialIVInfo = *Info;
       PartialIVCondBranch = Header->getTerminator();
       TinyPtrVector<Value *> ValsToDuplicate;
@@ -2638,14 +2636,13 @@ static bool shouldTryInjectInvariantCondition(
 /// TakenSucc via injection of invariant conditions. The branch should be not
 /// enough and not previously unswitched, the information about this comes from
 /// the metadata.
-bool shouldTryInjectBasingOnMetadata(const ScalarOptions &Opts,
-                                     const CondBrInst *BI,
+bool shouldTryInjectBasingOnMetadata(const CondBrInst *BI,
                                      const BasicBlock *TakenSucc) {
   SmallVector<uint32_t> Weights;
   if (!extractBranchWeights(*BI, Weights))
     return false;
-  unsigned T =
-      Opts.simple_loop_unswitch_inject_invariant_condition_hotness_threshold;
+  unsigned T = ScalarOptions::
+      simple_loop_unswitch_inject_invariant_condition_hotness_threshold;
   BranchProbability LikelyTaken(T - 1, T);
 
   assert(Weights.size() == 2 && "Unexpected profile data!");
@@ -2815,7 +2812,6 @@ static bool insertCandidatesWithPendingInjections(
 /// C2" automatically implies "x <u C2", so we can get rid of one of
 /// loop-variant checks in unswitched loop version.
 static bool collectUnswitchCandidatesWithInjections(
-    const ScalarOptions &Opts,
     SmallVectorImpl<NonTrivialUnswitchCandidate> &UnswitchCandidates,
     IVConditionInfo &PartialIVInfo, Instruction *&PartialIVCondBranch, Loop &L,
     const DominatorTree &DT, const LoopInfo &LI, AAResults &AA,
@@ -2850,7 +2846,7 @@ static bool collectUnswitchCandidatesWithInjections(
                                                L);
     if (!shouldTryInjectInvariantCondition(Pred, LHS, RHS, IfTrue, IfFalse, L))
       continue;
-    if (!shouldTryInjectBasingOnMetadata(Opts, cast<CondBrInst>(Term), IfTrue))
+    if (!shouldTryInjectBasingOnMetadata(cast<CondBrInst>(Term), IfTrue))
       continue;
     // Strip ZEXT for unsigned predicate.
     // TODO: once signed predicates are supported, also strip SEXT.
@@ -2900,7 +2896,6 @@ static bool isSafeForNoNTrivialUnswitching(const DominatorTree &DT, Loop &L,
 }
 
 static NonTrivialUnswitchCandidate findBestNonTrivialUnswitchCandidate(
-    const ScalarOptions &Opts,
     ArrayRef<NonTrivialUnswitchCandidate> UnswitchCandidates, const Loop &L,
     const DominatorTree &DT, const LoopInfo &LI, AssumptionCache &AC,
     const TargetTransformInfo &TTI, const IVConditionInfo &PartialIVInfo) {
@@ -3024,9 +3019,10 @@ static NonTrivialUnswitchCandidate findBestNonTrivialUnswitchCandidate(
     InstructionCost CandidateCost = ComputeUnswitchedCost(TI, FullUnswitch);
     // Calculate cost multiplier which is a tool to limit potentially
     // exponential behavior of loop-unswitch.
-    int CostMultiplier = calculateUnswitchCostMultiplier(Opts, TI, L, LI, DT,
-                                                         UnswitchCandidates);
-    assert((CostMultiplier > 0 && CostMultiplier <= Opts.unswitch_threshold) &&
+    int CostMultiplier =
+        calculateUnswitchCostMultiplier(TI, L, LI, DT, UnswitchCandidates);
+    assert((CostMultiplier > 0 &&
+            CostMultiplier <= ScalarOptions::unswitch_threshold) &&
            "cost multiplier needs to be in the range of 1..UnswitchThreshold");
     CandidateCost *= CostMultiplier;
 
@@ -3045,8 +3041,7 @@ static NonTrivialUnswitchCandidate findBestNonTrivialUnswitchCandidate(
 // not execute and could cause UB, it would always cause UB if it is hoisted outside
 // of the loop. Insert a freeze to prevent this case.
 // 3. The branch condition may be poison or undef
-static bool shouldInsertFreeze(const ScalarOptions &Opts, Loop &L,
-                               Instruction &TI, DominatorTree &DT,
+static bool shouldInsertFreeze(Loop &L, Instruction &TI, DominatorTree &DT,
                                AssumptionCache &AC) {
   assert(isa<CondBrInst>(TI) || isa<SwitchInst>(TI));
 
@@ -3063,8 +3058,7 @@ static bool shouldInsertFreeze(const ScalarOptions &Opts, Loop &L,
       Cond, &AC, L.getLoopPreheader()->getTerminator(), &DT);
 }
 
-static bool unswitchBestCondition(const ScalarOptions &Opts, Loop &L,
-                                  DominatorTree &DT, LoopInfo &LI,
+static bool unswitchBestCondition(Loop &L, DominatorTree &DT, LoopInfo &LI,
                                   AssumptionCache &AC, AAResults &AA,
                                   TargetTransformInfo &TTI, ScalarEvolution *SE,
                                   MemorySSAUpdater *MSSAU,
@@ -3074,23 +3068,23 @@ static bool unswitchBestCondition(const ScalarOptions &Opts, Loop &L,
   SmallVector<NonTrivialUnswitchCandidate, 4> UnswitchCandidates;
   IVConditionInfo PartialIVInfo;
   Instruction *PartialIVCondBranch = nullptr;
-  collectUnswitchCandidates(Opts, UnswitchCandidates, PartialIVInfo,
+  collectUnswitchCandidates(UnswitchCandidates, PartialIVInfo,
                             PartialIVCondBranch, L, LI, AA, MSSAU);
   if (!findOptionMDForLoop(&L, "llvm.loop.unswitch.injection.disable"))
-    collectUnswitchCandidatesWithInjections(Opts, UnswitchCandidates,
-                                            PartialIVInfo, PartialIVCondBranch,
-                                            L, DT, LI, AA, MSSAU);
+    collectUnswitchCandidatesWithInjections(UnswitchCandidates, PartialIVInfo,
+                                            PartialIVCondBranch, L, DT, LI, AA,
+                                            MSSAU);
   // If we didn't find any candidates, we're done.
   if (UnswitchCandidates.empty())
     return false;
 
   NonTrivialUnswitchCandidate Best = findBestNonTrivialUnswitchCandidate(
-      Opts, UnswitchCandidates, L, DT, LI, AC, TTI, PartialIVInfo);
+      UnswitchCandidates, L, DT, LI, AC, TTI, PartialIVInfo);
 
   assert(Best.TI && "Failed to find loop unswitch candidate");
   assert(Best.Cost && "Failed to compute cost");
 
-  if (*Best.Cost >= Opts.unswitch_threshold) {
+  if (*Best.Cost >= ScalarOptions::unswitch_threshold) {
     return false;
   }
 
@@ -3115,12 +3109,12 @@ static bool unswitchBestCondition(const ScalarOptions &Opts, Loop &L,
         SI->getCondition(), &AC, L.getLoopPreheader()->getTerminator(), &DT);
     Best.TI = turnSelectIntoBranch(SI, DT, LI, MSSAU, &AC);
   } else {
-    InsertFreeze = shouldInsertFreeze(Opts, L, *Best.TI, DT, AC);
+    InsertFreeze = shouldInsertFreeze(L, *Best.TI, DT, AC);
   }
 
-  unswitchNontrivialInvariants(Opts, L, *Best.TI, Best.Invariants,
-                               PartialIVInfo, DT, LI, AC, SE, MSSAU,
-                               LoopUpdater, InsertFreeze, InjectedCondition);
+  unswitchNontrivialInvariants(L, *Best.TI, Best.Invariants, PartialIVInfo, DT,
+                               LI, AC, SE, MSSAU, LoopUpdater, InsertFreeze,
+                               InjectedCondition);
   return true;
 }
 
@@ -3150,7 +3144,6 @@ static bool unswitchLoop(Loop &L, DominatorTree &DT, LoopInfo &LI,
                          TargetTransformInfo &TTI, bool Trivial,
                          bool NonTrivial, ScalarEvolution *SE,
                          MemorySSAUpdater *MSSAU, LPMUpdater &LoopUpdater) {
-  const ScalarOptions &Opts = getScalarOptions(L);
   assert(L.isRecursivelyLCSSAForm(DT, LI) &&
          "Loops must be in LCSSA form before unswitching.");
 
@@ -3159,7 +3152,7 @@ static bool unswitchLoop(Loop &L, DominatorTree &DT, LoopInfo &LI,
     return false;
 
   // Try trivial unswitch first before loop over other basic blocks in the loop.
-  if (Trivial && unswitchAllTrivialConditions(Opts, L, DT, LI, SE, MSSAU)) {
+  if (Trivial && unswitchAllTrivialConditions(L, DT, LI, SE, MSSAU)) {
     // If we unswitched successfully we will want to clean up the loop before
     // processing it further so just mark it as unswitched and return.
     postUnswitch(L, LoopUpdater, /*CurrentLoopValid*/ true,
@@ -3189,8 +3182,7 @@ static bool unswitchLoop(Loop &L, DominatorTree &DT, LoopInfo &LI,
 
   // Try to unswitch the best invariant condition. We prefer this full unswitch to
   // a partial unswitch when possible below the threshold.
-  if (unswitchBestCondition(Opts, L, DT, LI, AC, AA, TTI, SE, MSSAU,
-                            LoopUpdater))
+  if (unswitchBestCondition(L, DT, LI, AC, AA, TTI, SE, MSSAU, LoopUpdater))
     return true;
 
   // No other opportunities to unswitch.

@@ -288,10 +288,6 @@ void LLVMContext::setDiscardValueNames(bool Discard) {
   pImpl->DiscardValueNames = Discard;
 }
 
-cl::LibraryOptionsContext &LLVMContext::getLibraryOptions() const {
-  return pImpl->LibraryOptions;
-}
-
 const DiagnosticHandler *LLVMContext::getDiagHandlerPtr() const {
   return pImpl->DiagHandler.get();
 }

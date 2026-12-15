@@ -85,8 +85,7 @@ static bool inThisOrder(const Instruction *Src, const Instruction *Dst) {
 }
 #endif
 
-static bool populateDependencyMatrix(const ScalarOptions &Opts,
-                                     CharMatrix &DepMatrix, unsigned Level,
+static bool populateDependencyMatrix(CharMatrix &DepMatrix, unsigned Level,
                                      Loop *L, DependenceInfo *DI,
                                      ScalarEvolution *SE,
                                      OptimizationRemarkEmitter *ORE) {
@@ -120,7 +119,8 @@ static bool populateDependencyMatrix(const ScalarOptions &Opts,
   // not small, but the loop is large (i.e., it contains many non-memory
   // instructions), the analysis can still be affordable.
   unsigned NumMemInstr = MemInstr.size();
-  if (static_cast<uint64_t>(Opts.loop_interchange_max_mem_instr_ratio) *
+  if (static_cast<uint64_t>(
+          ScalarOptions::loop_interchange_max_mem_instr_ratio) *
           NumInsts <
       static_cast<uint64_t>(NumMemInstr) * NumMemInstr) {
     ORE->emit([&]() {
@@ -304,21 +304,22 @@ static bool isLegalToInterChangeLoops(CharMatrix &DepMatrix,
   return true;
 }
 
-static bool hasSupportedLoopDepth(const ScalarOptions &Opts,
-                                  ArrayRef<Loop *> LoopList,
+static bool hasSupportedLoopDepth(ArrayRef<Loop *> LoopList,
                                   OptimizationRemarkEmitter &ORE) {
   unsigned LoopNestDepth = LoopList.size();
-  if (LoopNestDepth < Opts.loop_interchange_min_loop_nest_depth ||
-      LoopNestDepth > Opts.loop_interchange_max_loop_nest_depth) {
+  if (LoopNestDepth < ScalarOptions::loop_interchange_min_loop_nest_depth ||
+      LoopNestDepth > ScalarOptions::loop_interchange_max_loop_nest_depth) {
     Loop *OuterLoop = LoopList.front();
     ORE.emit([&]() {
       return OptimizationRemarkMissed(DEBUG_TYPE, "UnsupportedLoopNestDepth",
                                       OuterLoop->getStartLoc(),
                                       OuterLoop->getHeader())
              << "Unsupported depth of loop nest, the supported range is ["
-             << std::to_string(Opts.loop_interchange_min_loop_nest_depth)
+             << std::to_string(
+                    ScalarOptions::loop_interchange_min_loop_nest_depth)
              << ", "
-             << std::to_string(Opts.loop_interchange_max_loop_nest_depth)
+             << std::to_string(
+                    ScalarOptions::loop_interchange_max_loop_nest_depth)
              << "].\n";
     });
     return false;
@@ -421,10 +422,9 @@ private:
 /// loop.
 class LoopInterchangeProfitability {
 public:
-  LoopInterchangeProfitability(const ScalarOptions &Opts, Loop *Outer,
-                               Loop *Inner, ScalarEvolution *SE,
+  LoopInterchangeProfitability(Loop *Outer, Loop *Inner, ScalarEvolution *SE,
                                OptimizationRemarkEmitter *ORE)
-      : Opts(Opts), OuterLoop(Outer), InnerLoop(Inner), SE(SE), ORE(ORE) {}
+      : OuterLoop(Outer), InnerLoop(Inner), SE(SE), ORE(ORE) {}
 
   /// Check if the loop interchange is profitable.
   bool isProfitable(const Loop *InnerLoop, const Loop *OuterLoop,
@@ -437,7 +437,6 @@ private:
   std::optional<bool> isProfitableForVectorization(unsigned InnerLoopId,
                                                    unsigned OuterLoopId,
                                                    CharMatrix &DepMatrix);
-  const ScalarOptions &Opts;
   Loop *OuterLoop;
   Loop *InnerLoop;
 
@@ -480,7 +479,6 @@ private:
 };
 
 struct LoopInterchange {
-  const ScalarOptions &Opts;
   ScalarEvolution *SE = nullptr;
   LoopInfo *LI = nullptr;
   DependenceInfo *DI = nullptr;
@@ -490,11 +488,10 @@ struct LoopInterchange {
   /// Interface to emit optimization remarks.
   OptimizationRemarkEmitter *ORE;
 
-  LoopInterchange(const ScalarOptions &Opts, ScalarEvolution *SE, LoopInfo *LI,
-                  DependenceInfo *DI, DominatorTree *DT,
-                  LoopStandardAnalysisResults *AR,
+  LoopInterchange(ScalarEvolution *SE, LoopInfo *LI, DependenceInfo *DI,
+                  DominatorTree *DT, LoopStandardAnalysisResults *AR,
                   OptimizationRemarkEmitter *ORE)
-      : Opts(Opts), SE(SE), LI(LI), DI(DI), DT(DT), AR(AR), ORE(ORE) {}
+      : SE(SE), LI(LI), DI(DI), DT(DT), AR(AR), ORE(ORE) {}
 
   /// Consider below kernel:
   /// for(int i=0; i<n; i++){  // Loop 1
@@ -543,7 +540,7 @@ struct LoopInterchange {
     bool Changed = false;
     for (SmallVector<Loop *, 8> &LoopList : LoopLists) {
       // Ensure minimum depth of the loop nest to do the interchange.
-      if (!hasSupportedLoopDepth(Opts, LoopList, *ORE))
+      if (!hasSupportedLoopDepth(LoopList, *ORE))
         continue;
       // Ensure computable loop nest.
       if (!isComputableLoopNest(&AR->SE, LoopList)) {
@@ -564,14 +561,14 @@ struct LoopInterchange {
     bool Changed = false;
 
     // Ensure proper loop nest depth.
-    assert(hasSupportedLoopDepth(Opts, LoopList, *ORE) &&
+    assert(hasSupportedLoopDepth(LoopList, *ORE) &&
            "Unsupported depth of loop nest.");
 
     unsigned LoopNestDepth = LoopList.size();
 
     CharMatrix DependencyMatrix;
     Loop *OuterMostLoop = *(LoopList.begin());
-    if (!populateDependencyMatrix(Opts, DependencyMatrix, LoopNestDepth,
+    if (!populateDependencyMatrix(DependencyMatrix, LoopNestDepth,
                                   OuterMostLoop, DI, SE, ORE)) {
       return false;
     }
@@ -612,7 +609,7 @@ struct LoopInterchange {
     if (!LIL.canInterchangeLoops(InnerLoopId, OuterLoopId, DependencyMatrix)) {
       return false;
     }
-    LoopInterchangeProfitability LIP(Opts, OuterLoop, InnerLoop, SE, ORE);
+    LoopInterchangeProfitability LIP(OuterLoop, InnerLoop, SE, ORE);
     if (!LIP.isProfitable(InnerLoop, OuterLoop, InnerLoopId, OuterLoopId,
                           DependencyMatrix)) {
       return false;
@@ -1472,7 +1469,7 @@ LoopInterchangeProfitability::isProfitablePerInstrOrderCost() {
   // good and bad order of induction variables in the instruction and allows
   // reordering if number of bad orders is more than good.
   int Cost = getInstrOrderCost();
-  if (Cost < 0 && Cost < Opts.loop_interchange_threshold)
+  if (Cost < 0 && Cost < ScalarOptions::loop_interchange_threshold)
     return std::optional<bool>(true);
 
   return std::nullopt;
@@ -2145,8 +2142,7 @@ PreservedAnalyses LoopInterchangePass::run(LoopNest &LN,
   });
 
   DependenceInfo DI(&F, &AR.AA, &AR.SE, &AR.LI);
-  const ScalarOptions &Opts = getScalarOptions(F);
-  if (!LoopInterchange(Opts, &AR.SE, &AR.LI, &DI, &AR.DT, &AR, &ORE).run(LN))
+  if (!LoopInterchange(&AR.SE, &AR.LI, &DI, &AR.DT, &AR, &ORE).run(LN))
     return PreservedAnalyses::all();
   U.markLoopNestChanged(true);
   return getLoopPassPreservedAnalyses();

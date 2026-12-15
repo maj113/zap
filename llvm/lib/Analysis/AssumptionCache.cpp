@@ -39,7 +39,7 @@ using namespace llvm;
 using namespace llvm::PatternMatch;
 
 AssumptionCache::AssumptionCache(Function &F, TargetTransformInfo *TTI)
-    : Opts(getAnalysisOptions(F)), F(F), TTI(TTI) {}
+    : F(F), TTI(TTI) {}
 
 SmallVector<AssumptionCache::ResultElem, 1> &
 AssumptionCache::getOrInsertAffectedValues(Value *V) {
@@ -112,7 +112,7 @@ void AssumptionCache::updateAffectedValues(AssumeInst *CI) {
     // Callers walk every entry cached for a value, including the ones left
     // behind by erased assumptions, so cache no more of them than an analysis
     // should walk.
-    if (AVV.size() >= Opts.max_assumes_per_value)
+    if (AVV.size() >= AnalysisOptions::max_assumes_per_value)
       continue;
 
     if (llvm::none_of(AVV, [&](ResultElem &Elem) {
@@ -173,7 +173,7 @@ void AssumptionCache::transferAffectedValuesInCache(Value *OV, Value *NV) {
     return;
 
   for (auto &A : AVI->second) {
-    if (NAVV.size() >= Opts.max_assumes_per_value)
+    if (NAVV.size() >= AnalysisOptions::max_assumes_per_value)
       break;
     if (!llvm::is_contained(NAVV, A))
       NAVV.push_back(A);

@@ -492,16 +492,18 @@ Pass 2 so far: `CommandLine`'s option registry is deleted (wave 12). The options
 retained clang or lld driver flag sets live in one explicit table, `llvm/Support/BackendOptions.h`
 (a process-wide struct with constant defaults, no registration), which clang's `-mllvm` and cc1as,
 and lld's `-mllvm`, `/mllvm:` and `-plugin-opt=` parse by name (`parseBackendOptions`; an unknown
-name is an error). Every other `cl::opt` and TableGen'd library option is a constant (the
-`OptionsStruct` members are `static constexpr`); `CommandLine` keeps the tokenizers, response and
-configuration files and the version message. `-mllvm -help`, `-version` and `-print-options` are
+name is an error). Every other former `cl::opt` is a constant: the numeric thresholds are
+`static constexpr` members of a per-library header (for example `ScalarOptions.h`), and the
+switches are folded to their defaults with the code only another value ran (the TableGen'd
+`*Options.td` structs, `LibraryOptionsContext` and `-verify-regalloc` are gone). `CommandLine`
+keeps the tokenizers, response and configuration files and the version message. `-mllvm -help`,
+`-version` and `-print-options` are
 gone with the registry. Removed: the host code of AIX, z/OS (with `AutoConvert`),
 Solaris, the BSDs, Haiku, Fuchsia, Hurd, Emscripten and Cygwin in Support and the CMake modules;
 Xcode signposts; the LLVM remark streamers; `-color`; TableGen's phase timers and the backends no
 build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-rst).
 
-- Support tool infrastructure still called by retained code: none of the option machinery (the
-  `LibraryOptionsContext` plumbing, now stateless, can go with its readers). (`Timer` with
+- Support tool infrastructure still called by retained code: none of the option machinery. (`Timer` with
   `-ftime-report`/`-time-passes`, `TimeProfiler`, `Statistic` with clang's
   `-save-stats`/`-stats-file`, `DebugCounter`, `Remarks`, `ToolDrivers/llvm-lib` and
   `GraphWriter` with every GraphViz viewer are deleted.)

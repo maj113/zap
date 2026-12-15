@@ -17,7 +17,6 @@
 
 namespace llvm {
 
-struct AnalysisOptions;
 class Instruction;
 class LLVMContext;
 
@@ -35,13 +34,12 @@ private:
   // TotalCount is the total call count for the indirect-call callsite.
   // RemainingCount is the TotalCount minus promoted-direct-call count.
   // Return true we should promote this indirect-call target.
-  bool isPromotionProfitable(const AnalysisOptions &Opts, uint64_t Count,
-                             uint64_t TotalCount, uint64_t RemainingCount);
+  bool isPromotionProfitable(uint64_t Count, uint64_t TotalCount,
+                             uint64_t RemainingCount);
 
   // Returns the number of profitable candidates to promote for the
   // current ValueDataArray and the given \p Inst.
-  uint32_t getProfitablePromotionCandidates(const AnalysisOptions &Opts,
-                                            const Instruction *Inst,
+  uint32_t getProfitablePromotionCandidates(const Instruction *Inst,
                                             uint64_t TotalCount);
 
   // Noncopyable

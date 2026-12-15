@@ -191,16 +191,12 @@ public:
   using ExtraValueToDebugLocsMap = SmallDenseSet<Value *, 4>;
   using OrdersType = SmallVector<unsigned, 4>;
 
-  const VectorizeOptions &Opts;
-
-  BoUpSLP(const VectorizeOptions &Opts, Function *Func, ScalarEvolution *Se,
-          TargetTransformInfo *Tti, TargetLibraryInfo *TLi, AAResults *Aa,
-          LoopInfo *Li, DominatorTree *Dt, AssumptionCache *AC,
-          DemandedBits *DB, const DataLayout *DL,
-          OptimizationRemarkEmitter *ORE)
-      : Opts(Opts), AA(Aa), F(Func), SE(Se), TTI(Tti), TLI(TLi), LI(Li),
-        DT(Dt), AC(AC), DB(DB), DL(DL), ORE(ORE),
-        CostKind(getSLPCostKind(Func)),
+  BoUpSLP(Function *Func, ScalarEvolution *Se, TargetTransformInfo *Tti,
+          TargetLibraryInfo *TLi, AAResults *Aa, LoopInfo *Li,
+          DominatorTree *Dt, AssumptionCache *AC, DemandedBits *DB,
+          const DataLayout *DL, OptimizationRemarkEmitter *ORE)
+      : AA(Aa), F(Func), SE(Se), TTI(Tti), TLI(TLi), LI(Li), DT(Dt), AC(AC),
+        DB(DB), DL(DL), ORE(ORE), CostKind(getSLPCostKind(Func)),
         Builder(Se->getModule(), TargetFolder(*DL)) {
     BatchAA.emplace(*Aa);
     CodeMetrics::collectEphemeralValues(F, AC, EphValues);
@@ -1309,7 +1305,7 @@ public:
                           int Lane, unsigned OpIdx, unsigned Idx,
                           bool &IsUsed, const SmallBitVector &UsedLanes) {
       LookAheadHeuristics LookAhead(TLI, DL, SE, R, getNumLanes(),
-                                    R.Opts.slp_max_look_ahead_depth);
+                                    VectorizeOptions::slp_max_look_ahead_depth);
       // Keep track of the instruction stack as we recurse into the operands
       // during the look-ahead score exploration.
       int Score =
@@ -1922,8 +1918,9 @@ public:
   std::pair<std::optional<int>, int>
   findBestRootPair(ArrayRef<std::pair<Value *, Value *>> Candidates,
                    int Limit = LookAheadHeuristics::ScoreFail) const {
-    LookAheadHeuristics LookAhead(*TLI, *DL, *SE, *this, /*NumLanes=*/2,
-                                  Opts.slp_max_root_look_ahead_depth);
+    LookAheadHeuristics LookAhead(
+        *TLI, *DL, *SE, *this, /*NumLanes=*/2,
+        VectorizeOptions::slp_max_root_look_ahead_depth);
     int BestScore = Limit;
     std::optional<int> Index;
     for (int I : seq<int>(0, Candidates.size())) {
@@ -5543,8 +5540,9 @@ BoUpSLP::LoadsState BoUpSLP::canVectorizeLoads(
     if (!all_of(PointerOps,
                 [&](Value *P) {
                   return P->getType() == PtrTy &&
-                         arePointersCompatible(P, FrontPtr, *TLI,
-                                               Opts.slp_recursion_max_depth);
+                         arePointersCompatible(
+                             P, FrontPtr, *TLI,
+                             VectorizeOptions::slp_recursion_max_depth);
                 }) &&
         !isCopyableGEPAddressVector(PointerOps))
       return LoadsState::Gather;
@@ -5833,7 +5831,8 @@ BoUpSLP::findPartiallyOrderedLoads(const BoUpSLP::TreeEntry &TE) {
   BoUpSLP::OrdersType Order;
   if (!LoadEntriesToVectorize.contains(TE.Idx) &&
       clusterSortPtrAccesses(Ptrs, BBs, ScalarTy, *DL, *SE,
-                             Opts.slp_recursion_max_depth, Order, Cache))
+                             VectorizeOptions::slp_recursion_max_depth, Order,
+                             Cache))
     return std::move(Order);
   return std::nullopt;
 }
@@ -6443,7 +6442,7 @@ void BoUpSLP::reorderTopToBottom() {
       // rotate the scalars for the whole graph.
       unsigned Cnt = 0;
       const TreeEntry *UserTE = TE;
-      while (UserTE && Cnt < Opts.slp_recursion_max_depth) {
+      while (UserTE && Cnt < VectorizeOptions::slp_recursion_max_depth) {
         if (!UserTE->UserTreeIndex)
           break;
         if (UserTE->UserTreeIndex.UserTE->State == TreeEntry::Vectorize &&
@@ -7379,8 +7378,8 @@ BoUpSLP::collectUserStores(const BoUpSLP::TreeEntry *TE) const {
       if (isVectorized(U))
         continue;
 
-      Value *Ptr = getUnderlyingObject(SI->getPointerOperand(),
-                                       Opts.slp_recursion_max_depth);
+      Value *Ptr = getUnderlyingObject(
+          SI->getPointerOperand(), VectorizeOptions::slp_recursion_max_depth);
       auto &StoresVec = PtrToStoresMap[{SI->getParent(),
                                         SI->getValueOperand()->getType(), Ptr}];
       // For now just keep one store per pointer object per lane.
@@ -7533,14 +7532,15 @@ static void gatherPossiblyVectorizableLoads(
       continue;
     bool IsFound = false;
     for (auto [Map, Data] : zip(ClusteredDistToLoad, ClusteredLoads)) {
-      assert(LI->getParent() == Data.front().first->getParent() &&
-             LI->getType() == Data.front().first->getType() &&
-             getUnderlyingObject(LI->getPointerOperand(),
-                                 R.Opts.slp_recursion_max_depth) ==
-                 getUnderlyingObject(Data.front().first->getPointerOperand(),
-                                     R.Opts.slp_recursion_max_depth) &&
-             "Expected loads with the same type, same parent and same "
-             "underlying pointer.");
+      assert(
+          LI->getParent() == Data.front().first->getParent() &&
+          LI->getType() == Data.front().first->getType() &&
+          getUnderlyingObject(LI->getPointerOperand(),
+                              VectorizeOptions::slp_recursion_max_depth) ==
+              getUnderlyingObject(Data.front().first->getPointerOperand(),
+                                  VectorizeOptions::slp_recursion_max_depth) &&
+          "Expected loads with the same type, same parent and same "
+          "underlying pointer.");
       std::optional<int64_t> Dist = R.getPointersDiff(
           LI->getType(), LI->getPointerOperand(), Data.front().first->getType(),
           Data.front().first->getPointerOperand(), DL, SE,
@@ -8251,7 +8251,7 @@ static SeedGroupKey getSeedGroupKey(const Instruction *I,
 /// Get the loop nest for the given loop.
 ArrayRef<const Loop *> BoUpSLP::getLoopNest(const Loop *L) {
   assert(L && "Expected valid loop");
-  if (Opts.slp_cost_loop_trip_count == 0)
+  if (VectorizeOptions::slp_cost_loop_trip_count == 0)
     return {};
   SmallVector<const Loop *> &Res =
       LoopToLoopNest.try_emplace(L).first->getSecond();
@@ -8782,8 +8782,7 @@ public:
 ///
 /// \returns false if \p VL could not be uniquified, in which case \p VL is
 /// unchanged and \p ReuseShuffleIndices is empty.
-static bool tryToFindDuplicates(const VectorizeOptions &Opts,
-                                SmallVectorImpl<Value *> &VL,
+static bool tryToFindDuplicates(SmallVectorImpl<Value *> &VL,
                                 SmallVectorImpl<int> &ReuseShuffleIndices,
                                 const TargetTransformInfo &TTI,
                                 const TargetLibraryInfo &TLI,
@@ -10660,7 +10659,7 @@ BoUpSLP::getScalarsVectorizationLegality(ArrayRef<Value *> VL, unsigned Depth,
     unsigned NumIncomingValues =
         cast<PHINode>(S.getMainOp())->getNumIncomingValues();
     if (static_cast<uint64_t>(VL.size()) * NumIncomingValues >
-        Opts.slp_phi_vectorization_budget) {
+        VectorizeOptions::slp_phi_vectorization_budget) {
       return ScalarsVectorizationLegality(S, /*IsLegal=*/false);
     }
   }
@@ -10704,7 +10703,7 @@ BoUpSLP::getScalarsVectorizationLegality(ArrayRef<Value *> VL, unsigned Depth,
   // Gather if we hit the RecursionMaxDepth, unless this is a load (or z/sext of
   // a load), in which case peek through to include it in the tree, without
   // ballooning over-budget.
-  if (Depth >= Opts.slp_recursion_max_depth &&
+  if (Depth >= VectorizeOptions::slp_recursion_max_depth &&
       (S.isAltShuffle() || VL.size() < 4 ||
        !(match(S.getMainOp(), m_Load(m_Value())) ||
          all_of(VL, [&S](const Value *I) {
@@ -11121,7 +11120,7 @@ void BoUpSLP::buildTreeRec(ArrayRef<Value *> VLRef, unsigned Depth,
         return;
     }
     if (Legality.tryToFindDuplicates())
-      (void)tryToFindDuplicates(Opts, VL, ReuseShuffleIndices, *TTI, *TLI, S,
+      (void)tryToFindDuplicates(VL, ReuseShuffleIndices, *TTI, *TLI, S,
                                 UserTreeIdx, *this);
 
     newGatherTreeEntry(VL, S, UserTreeIdx, ReuseShuffleIndices);
@@ -11162,8 +11161,8 @@ void BoUpSLP::buildTreeRec(ArrayRef<Value *> VLRef, unsigned Depth,
   }
 
   // Check that every instruction appears once in this bundle.
-  if (!tryToFindDuplicates(Opts, VL, ReuseShuffleIndices, *TTI, *TLI, S,
-                           UserTreeIdx, *this, /*BuildGatherOnly=*/false)) {
+  if (!tryToFindDuplicates(VL, ReuseShuffleIndices, *TTI, *TLI, S, UserTreeIdx,
+                           *this, /*BuildGatherOnly=*/false)) {
     newGatherTreeEntry(VL, S, UserTreeIdx, ReuseShuffleIndices);
     return;
   }
@@ -11293,7 +11292,8 @@ void BoUpSLP::buildTreeRec(ArrayRef<Value *> VLRef, unsigned Depth,
   BasicBlock *BB = VL0->getParent();
   auto &BSRef = BlocksSchedules[BB];
   if (!BSRef)
-    BSRef = std::make_unique<BlockScheduling>(BB, Opts.slp_schedule_budget);
+    BSRef = std::make_unique<BlockScheduling>(
+        BB, VectorizeOptions::slp_schedule_budget);
 
   BlockScheduling &BS = *BSRef;
   TreeBlocksSchedules.insert(&BS);
@@ -11697,7 +11697,8 @@ void BoUpSLP::buildTreeRec(ArrayRef<Value *> VLRef, unsigned Depth,
         // groups the vectorizable columns. The polish swaps values between
         // columns per lane, which must not mix added and subtracted leaves in
         // one column, so signed nodes polish each sign group separately.
-        if (Operands.size() <= Opts.slp_reassociate_reorder_limit) {
+        if (Operands.size() <=
+            VectorizeOptions::slp_reassociate_reorder_limit) {
           SmallVector<ValueList> Reordered = ReassocAlignedOperands;
           SmallVector<unsigned> GroupIds[2];
           for (unsigned I : seq<unsigned>(NegatedColumns.size()))
@@ -12455,7 +12456,7 @@ void BoUpSLP::reorderGatherNode(TreeEntry &TE) {
   auto GenerateLoadsSubkey = [&](size_t Key, LoadInst *LI) {
     Key = hash_combine(hash_value(LI->getParent()->getNumber()), Key);
     Value *Ptr = getUnderlyingObject(LI->getPointerOperand(),
-                                     Opts.slp_recursion_max_depth);
+                                     VectorizeOptions::slp_recursion_max_depth);
     if (LoadKeyUsed.contains(Key)) {
       auto LIt = LoadsMap.find(std::make_pair(Key, Ptr));
       if (LIt != LoadsMap.end()) {
@@ -12466,9 +12467,9 @@ void BoUpSLP::reorderGatherNode(TreeEntry &TE) {
             return hash_value(RLI->getPointerOperand());
         }
         for (LoadInst *RLI : LIt->second) {
-          if (arePointersCompatible(RLI->getPointerOperand(),
-                                    LI->getPointerOperand(), *TLI,
-                                    Opts.slp_recursion_max_depth)) {
+          if (arePointersCompatible(
+                  RLI->getPointerOperand(), LI->getPointerOperand(), *TLI,
+                  VectorizeOptions::slp_recursion_max_depth)) {
             hash_code SubKey = hash_value(RLI->getPointerOperand());
             return SubKey;
           }
@@ -13874,7 +13875,7 @@ void BoUpSLP::transformNodes() {
             GatheredLoads[std::make_tuple(
                 BB,
                 getUnderlyingObject(LI->getPointerOperand(),
-                                    Opts.slp_recursion_max_depth),
+                                    VectorizeOptions::slp_recursion_max_depth),
                 LI->getType())]);
       }
     }
@@ -15061,7 +15062,7 @@ uint64_t BoUpSLP::getScaleToLoopIterations(const TreeEntry &TE, Value *Scalar,
 }
 
 uint64_t BoUpSLP::getLoopNestScale(const Loop *L) {
-  if (!L || Opts.slp_cost_loop_trip_count == 0)
+  if (!L || VectorizeOptions::slp_cost_loop_trip_count == 0)
     return 1;
   if (auto It = LoopNestScaleCache.find(L); It != LoopNestScaleCache.end())
     return It->second;
@@ -15083,7 +15084,8 @@ uint64_t BoUpSLP::getLoopNestScale(const Loop *L) {
   // rather than wrapping around.
   for (const Loop *Cur : reverse(Chain)) {
     uint64_t TC = std::max<uint64_t>(
-        1, getLoopTripCount(Cur, *SE, Opts.slp_cost_loop_trip_count));
+        1,
+        getLoopTripCount(Cur, *SE, VectorizeOptions::slp_cost_loop_trip_count));
     Scale = SaturatingMultiply(Scale, TC);
     LoopNestScaleCache.try_emplace(Cur, std::max<uint64_t>(1, Scale));
   }
@@ -15099,7 +15101,7 @@ uint64_t BoUpSLP::getGatherNodeEffectiveScale(const TreeEntry &TE,
          "Expected gather/split tree entry.");
 
   uint64_t BaseScale = getScaleToLoopIterations(TE, nullptr, U);
-  if (Opts.slp_cost_loop_trip_count == 0 || BaseScale <= 1)
+  if (VectorizeOptions::slp_cost_loop_trip_count == 0 || BaseScale <= 1)
     return BaseScale;
 
   // Average the per-lane execution scales: for each lane, reuse the same
@@ -16952,7 +16954,7 @@ bool BoUpSLP::isTreeTinyAndNotFullyVectorizable(bool ForReduction) const {
       if (any_of(Front.Scalars, IsaPred<Instruction>))
         return true;
     }
-    if (TreeSize <= Opts.slp_min_tree_size &&
+    if (TreeSize <= VectorizeOptions::slp_min_tree_size &&
         all_of(VectorizableTree, [](TreeEntry *TE) {
           return TE->isGather() || TE->State == TreeEntry::SplitVectorize;
         }))
@@ -17155,7 +17157,7 @@ bool BoUpSLP::isTreeTinyAndNotFullyVectorizable(bool ForReduction) const {
 
   // We can vectorize the tree if its size is greater than or equal to the
   // minimum size specified by the MinTreeSize command line option.
-  if (TreeSize >= Opts.slp_min_tree_size)
+  if (TreeSize >= VectorizeOptions::slp_min_tree_size)
     return false;
 
   // If we have a tiny tree (a tree whose size is less than MinTreeSize), we
@@ -17309,7 +17311,7 @@ InstructionCost BoUpSLP::getSpillCost() {
       CheckedInstructions;
   unsigned Budget = 0;
   const unsigned BudgetLimit =
-      Opts.slp_schedule_budget / VectorizableTree.size();
+      VectorizeOptions::slp_schedule_budget / VectorizableTree.size();
   auto CheckForNonVecCallsInSameBlock = [&](Instruction *First,
                                             const Instruction *Last) {
     assert(First->getParent() == Last->getParent() &&
@@ -17522,7 +17524,8 @@ InstructionCost BoUpSLP::getSpillCost() {
         continue;
       }
       unsigned BlockSize = BB->size();
-      if (BlockSize > static_cast<unsigned>(Opts.slp_schedule_budget))
+      if (BlockSize >
+          static_cast<unsigned>(VectorizeOptions::slp_schedule_budget))
         continue;
       Budget += BlockSize;
       if (Budget > BudgetLimit)
@@ -18510,7 +18513,7 @@ BoUpSLP::calculateTreeCostAndTrimNonProfitable(ArrayRef<Value *> VectorizedVals,
       (!SplatGatheredScalarsRoots.empty() || !GatheredLoadsNodes.empty()) &&
       CostKind != TTI::TCK_CodeSize && getRootNode().getVectorFactor() == 2;
   const Loop *InstCountLoop = nullptr;
-  if (ApplyInstCountVeto && Opts.slp_cost_loop_trip_count != 0 &&
+  if (ApplyInstCountVeto && VectorizeOptions::slp_cost_loop_trip_count != 0 &&
       getRootNode().hasState())
     InstCountLoop = LI->getLoopFor(getRootNode().getMainOp()->getParent());
   auto TrimAuxSubtreesForInstCount = [&](InstructionCost &Cost,
@@ -18763,7 +18766,8 @@ InstructionCost BoUpSLP::getTreeCost(InstructionCost TreeCost,
     // Loop containing the tree root; null for flat code or disabled
     // loop-aware modeling. Shared by both calls below.
     const Loop *TreeLoop = nullptr;
-    if (Opts.slp_cost_loop_trip_count != 0 && getRootNode().hasState())
+    if (VectorizeOptions::slp_cost_loop_trip_count != 0 &&
+        getRootNode().hasState())
       TreeLoop = LI->getLoopFor(getRootNode().getMainOp()->getParent());
     uint64_t NumScalar = getNumScalarInsts(TreeLoop);
     uint64_t NumVector = getNumVectorInsts(TreeLoop);
@@ -18775,8 +18779,8 @@ InstructionCost BoUpSLP::getTreeCost(InstructionCost TreeCost,
           getNumVectorInsts(TreeLoop, /*CountExtracts=*/false);
       Instruction *Root = getRootNode().getMainOp();
       if (NumNoExtracts <= NumScalar &&
-          hasHighRegisterPressure(Opts.slp_schedule_budget, *Root->getParent(),
-                                  getValueType(Root), *TTI))
+          hasHighRegisterPressure(VectorizeOptions::slp_schedule_budget,
+                                  *Root->getParent(), getValueType(Root), *TTI))
         NumVector = NumNoExtracts;
     }
     if (NumVector > NumScalar && !bypassesInstCountCheck(TreeCost)) {
@@ -24071,8 +24075,7 @@ bool BoUpSLP::isCoveredByExistingVersionCheck(BasicBlock *BB,
 
 /// Returns true if \p BB's body already contains vector instructions, e.g.
 /// from an earlier SLP vectorization in the same pass.
-static bool blockBodyHasVectorInstructions(const VectorizeOptions &Opts,
-                                           BasicBlock *BB) {
+static bool blockBodyHasVectorInstructions(BasicBlock *BB) {
   // A vector-producing instruction (vector load, binop, shuffle, etc.) has a
   // vector result type.
   return any_of(*BB, [&](Instruction &I) {
@@ -24138,7 +24141,7 @@ bool BoUpSLP::canVersionBlockForRuntimeChecks(BasicBlock *BB) const {
     return false;
   // The scalar fallback must be a faithful copy of the original scalar body.
   // Reject blocks that were already partially vectorized earlier in this pass.
-  if (blockBodyHasVectorInstructions(Opts, BB))
+  if (blockBodyHasVectorInstructions(BB))
     return false;
   // Versioning duplicates the original block body into a scalar fallback.
   // Calls that cannot be duplicated or whose semantics depend on the call being
@@ -24161,7 +24164,8 @@ bool BoUpSLP::canVersionBlockForRuntimeChecks(BasicBlock *BB) const {
 bool BoUpSLP::canVersionForRuntimeChecks() {
   if (RTChecks.BasePairs.empty() || !RTChecks.BB)
     return false;
-  if (RTChecks.BasePairs.size() > Opts.slp_max_runtime_alias_checks)
+  if (RTChecks.BasePairs.size() >
+      VectorizeOptions::slp_max_runtime_alias_checks)
     return false;
   BasicBlock *BB = RTChecks.BB;
   // Block-level preconditions (loop/optsize/duplicability/...) are the same
@@ -24304,8 +24308,8 @@ bool BoUpSLP::canVersionForRuntimeChecks() {
   const Loop *L = LI->getLoopFor(BB);
   unsigned MaxPercent =
       L && getBooleanLoopAttribute(L, "llvm.loop.isvectorized")
-          ? Opts.slp_vec_loop_rt_checks_cost_percent
-          : Opts.slp_runtime_alias_checks_max_scalar_cost_percent;
+          ? VectorizeOptions::slp_vec_loop_rt_checks_cost_percent
+          : VectorizeOptions::slp_runtime_alias_checks_max_scalar_cost_percent;
   if (CheckCost * 100 > ScalarCost * MaxPercent)
     return false;
 
@@ -27064,7 +27068,7 @@ unsigned BoUpSLP::getVectorElementSize(Value *V) {
       continue;
     if (Ty != Builder.getInt1Ty() && !FirstNonBool)
       FirstNonBool = I;
-    if (Level > Opts.slp_recursion_max_depth)
+    if (Level > VectorizeOptions::slp_recursion_max_depth)
       continue;
 
     // Can we propagate widths through a call instruction
@@ -28020,7 +28024,6 @@ bool SLPVectorizerPass::runImpl(Function &F, ScalarEvolution *SE_,
                                 LoopInfo *LI_, DominatorTree *DT_,
                                 AssumptionCache *AC_, DemandedBits *DB_,
                                 OptimizationRemarkEmitter *ORE_) {
-  Opts = &getVectorizeOptions(F);
   if (!BackendOpts.VectorizeSLP)
     return false;
   SE = SE_;
@@ -28049,7 +28052,7 @@ bool SLPVectorizerPass::runImpl(Function &F, ScalarEvolution *SE_,
 
   // Use the bottom up slp vectorizer to construct chains that start with
   // store instructions.
-  BoUpSLP R(*Opts, &F, SE, TTI, TLI, AA, LI, DT, AC, DB, DL, ORE_);
+  BoUpSLP R(&F, SE, TTI, TLI, AA, LI, DT, AC, DB, DL, ORE_);
 
   // A general note: the vectorizer must use BoUpSLP::eraseInstruction() to
   // delete instructions.
@@ -28381,12 +28384,11 @@ class StoreChainContext {
 public:
   using SizePair = std::pair<unsigned, unsigned>;
 
-  explicit StoreChainContext(const VectorizeOptions &Opts,
-                             ArrayRef<Value *> Ops,
+  explicit StoreChainContext(ArrayRef<Value *> Ops,
                              ArrayRef<SizePair> RangeSizes,
                              SmallVector<unsigned> &RangeSizesByIdx,
                              unsigned Stride)
-      : Opts(Opts), Operands(Ops), RangeSizesStorage(RangeSizes),
+      : Operands(Ops), RangeSizesStorage(RangeSizes),
         RangeSizesByIdx(RangeSizesByIdx), Stride(Stride) {}
 
   /// Set up initial values using the already set Operands
@@ -28473,7 +28475,6 @@ private:
   /// The VFs, starting from this number of stores, are not tried
   static constexpr unsigned StoresLimit = 64;
 
-  const VectorizeOptions &Opts;
   /// For the StoreTy/Stride in the given group, what is the smallest VF
   /// that can be used
   unsigned MinVF = 0;
@@ -28586,7 +28587,7 @@ bool StoreChainContext::initializeContext(
   MinVF /= getNumElements(StoreTy);
   MinVF = std::max<unsigned>(2, MinVF);
   if (Stride > 1)
-    MinVF = std::max(MinVF, Opts.slp_min_strided_stores);
+    MinVF = std::max(MinVF, VectorizeOptions::slp_min_strided_stores);
 
   if (MaxVF < MinVF) {
     return false;
@@ -29002,7 +29003,8 @@ bool SLPVectorizerPass::vectorizeStores(
 
       // Track which stride lengths we found existing chains for
       // Don't have to add new entries for these
-      SmallVector<bool> FoundStrides(Opts->slp_max_stride + 1, false);
+      SmallVector<bool> FoundStrides(VectorizeOptions::slp_max_stride + 1,
+                                     false);
       for (auto &Status : Chains[GetChainsKey(Dist)]) {
         if (Status.AddedToAllContexts) {
           // Chain already in AllContexts()
@@ -29015,8 +29017,7 @@ bool SLPVectorizerPass::vectorizeStores(
           BoUpSLP::ValueList Ops = {Status.FirstStore, Stores[InstIdx]};
           AllContexts.push_back(
               new (ContextArena.Allocate<StoreChainContext>())
-                  StoreChainContext(*Opts, Ops, RS, RangeSizesByIdx,
-                                    Status.Stride));
+                  StoreChainContext(Ops, RS, RangeSizesByIdx, Status.Stride));
           Status.AllContextsIdx = AllContexts.size() - 1;
         }
         unsigned Key = GetChainsKey(Status.Stride + Dist);
@@ -29324,7 +29325,7 @@ bool SLPVectorizerPass::tryToVectorizeList(ArrayRef<Value *> VL, BoUpSLP &R,
   // overlapping windows of a long list rebuild almost the same large trees.
   // Limit total size to avoid compile time blow up.
   const unsigned RejectedTreesBudget =
-      isa<PHINode>(I0) ? Opts->slp_phi_list_budget
+      isa<PHINode>(I0) ? VectorizeOptions::slp_phi_list_budget
                        : std::numeric_limits<unsigned>::max();
   unsigned RejectedTreesSize = 0;
 
@@ -29500,7 +29501,6 @@ namespace {
 class HorizontalReduction {
   using ReductionOpsType = SmallVector<Value *, 16>;
   using ReductionOpsListType = SmallVector<ReductionOpsType, 2>;
-  const VectorizeOptions &Opts;
   ReductionOpsListType ReductionOps;
   /// List of possibly reduced values.
   SmallVector<SmallVector<Value *>> ReducedVals;
@@ -29820,10 +29820,9 @@ private:
   }
 
 public:
-  explicit HorizontalReduction(const VectorizeOptions &Opts) : Opts(Opts) {}
-  HorizontalReduction(const VectorizeOptions &Opts, Instruction *I,
-                      ArrayRef<Value *> Ops)
-      : Opts(Opts), ReductionRoot(I), ReductionLimit(2) {
+  HorizontalReduction() = default;
+  HorizontalReduction(Instruction *I, ArrayRef<Value *> Ops)
+      : ReductionRoot(I), ReductionLimit(2) {
     RdxKind = getRdxKind(I);
     ReductionOps.emplace_back().push_back(I);
     ReducedVals.emplace_back().assign(Ops.begin(), Ops.end());
@@ -29907,7 +29906,7 @@ public:
     constexpr unsigned MaxReducedVals = 1024;
     Instruction *PendingCast = nullptr;
     while (TreeN) {
-      if (Depth++ > Opts.slp_recursion_max_depth)
+      if (Depth++ > VectorizeOptions::slp_recursion_max_depth)
         break;
       if (ReducedVals.back().size() >= MaxReducedVals)
         break;
@@ -30057,8 +30056,8 @@ public:
       SmallSet<size_t, 2> LoadKeyUsed;
       auto GenerateLoadsSubkey = [&](size_t Key, LoadInst *LI) {
         Key = hash_combine(hash_value(LI->getParent()->getNumber()), Key);
-        Value *Ptr = getUnderlyingObject(LI->getPointerOperand(),
-                                         Opts.slp_recursion_max_depth);
+        Value *Ptr = getUnderlyingObject(
+            LI->getPointerOperand(), VectorizeOptions::slp_recursion_max_depth);
         if (!LoadKeyUsed.insert(Key).second) {
           auto LIt = LoadsMap.find(std::make_pair(Key, Ptr));
           if (LIt != LoadsMap.end()) {
@@ -30069,9 +30068,9 @@ public:
                 return hash_value(RLI->getPointerOperand());
             }
             for (LoadInst *RLI : LIt->second) {
-              if (arePointersCompatible(RLI->getPointerOperand(),
-                                        LI->getPointerOperand(), TLI,
-                                        Opts.slp_recursion_max_depth)) {
+              if (arePointersCompatible(
+                      RLI->getPointerOperand(), LI->getPointerOperand(), TLI,
+                      VectorizeOptions::slp_recursion_max_depth)) {
                 hash_code SubKey = hash_value(RLI->getPointerOperand());
                 return SubKey;
               }
@@ -30145,10 +30144,11 @@ public:
               // the main reduction opcode or has too many uses - possible
               // reduced value. Also, do not try to reduce const values, if
               // the operation is not foldable.
-              bool IsReducedVal = !EdgeInst ||
-                                  Level > Opts.slp_recursion_max_depth ||
-                                  !IsChainLink(EdgeInst) ||
-                                  IsCmpSelMinMax != isCmpSelMinMax(EdgeInst);
+              bool IsReducedVal =
+                  !EdgeInst ||
+                  Level > VectorizeOptions::slp_recursion_max_depth ||
+                  !IsChainLink(EdgeInst) ||
+                  IsCmpSelMinMax != isCmpSelMinMax(EdgeInst);
               ReductionOrdering CurrentRK =
                   IsReducedVal ? ReductionOrdering::None
                                : isVectorizable(RdxKind, EdgeInst);
@@ -30273,9 +30273,9 @@ public:
         SmallPtrSet<Value *, 8> UniqueLeaves;
         for (Value *Cand : ReducedValsCandidates) {
           SmallVector<NarrowedLeafInfo> &Leaves = AllLeaves.emplace_back();
-          collectNarrowedLeaves(Cand, RecurrenceDescriptor::getOpcode(RdxKind),
-                                WideBW, Opts.slp_recursion_max_depth, Leaves,
-                                ChainInsts);
+          collectNarrowedLeaves(
+              Cand, RecurrenceDescriptor::getOpcode(RdxKind), WideBW,
+              VectorizeOptions::slp_recursion_max_depth, Leaves, ChainInsts);
           for (const NarrowedLeafInfo &L : Leaves) {
             if (isa<Constant>(L.V) || !L.V->getType()->isIntegerTy() ||
                 (NarrowTy && L.V->getType() != NarrowTy) ||
@@ -31586,7 +31586,7 @@ public:
       // widths get only the minimal size for the rejected trees. The budget
       // limits only the series of the rejected trees, the vectorized tree
       // starts a new series.
-      unsigned ReductionBudget = Opts.slp_reduction_budget;
+      unsigned ReductionBudget = VectorizeOptions::slp_reduction_budget;
       unsigned LastRejectedTreeSize = 1;
       unsigned NonPowerOf2RejectedSize = 0;
       auto RejectTree = [&]() {
@@ -31788,7 +31788,7 @@ public:
           continue;
         }
 
-        ReductionBudget = Opts.slp_reduction_budget;
+        ReductionBudget = VectorizeOptions::slp_reduction_budget;
         LastRejectedTreeSize = 1;
         NonPowerOf2RejectedSize = 0;
         V.getORE()->emit([&]() {
@@ -33482,7 +33482,7 @@ bool SLPVectorizerPass::vectorizeHorReduction(
       return nullptr;
     if (!isReductionCandidate(Inst))
       return nullptr;
-    HorizontalReduction HorRdx(*Opts);
+    HorizontalReduction HorRdx;
     Value *Res = nullptr;
     if (HorRdx.matchAssociativeReduction(R, Inst, *SE, *DT, *DL, *TTI, *TLI)) {
       Value *Red =
@@ -33491,7 +33491,7 @@ bool SLPVectorizerPass::vectorizeHorReduction(
       // retry with the fsub/fneg links as leaves, they may be vectorizable on
       // their own.
       if (!Red && HorRdx.hasFlattenedNegations()) {
-        HorizontalReduction UnflattenedHorRdx(*Opts);
+        HorizontalReduction UnflattenedHorRdx;
         if (UnflattenedHorRdx.matchAssociativeReduction(
                 R, Inst, *SE, *DT, *DL, *TTI, *TLI, /*FlattenNegations=*/false))
           Red = UnflattenedHorRdx.tryToReduce(R, *DL, TTI, *TLI, AC, *DT, *LI,
@@ -33562,7 +33562,7 @@ bool SLPVectorizerPass::vectorizeHorReduction(
     // Try to vectorize operands.
     // Continue analysis for the instruction from the same basic block only to
     // save compile time.
-    if (++Level < Opts->slp_recursion_max_depth)
+    if (++Level < VectorizeOptions::slp_recursion_max_depth)
       for (auto *Op : Inst->operand_values())
         if (auto *I = dyn_cast<Instruction>(Op);
             I && VisitedInstrs.insert(I).second)
@@ -33600,8 +33600,8 @@ bool SLPVectorizerPass::vectorizeSeedReductions(ArrayRef<Value *> Vals,
         return R.isDeleted(I) || !isReductionCandidate(I) ||
                getRdxKind(I) != Kind ||
                !isReductionOfConsecutiveAccumulators(
-                   I, *LI, *DL, *SE, Opts->slp_recursion_max_depth, Shape,
-                   Accs);
+                   I, *LI, *DL, *SE, VectorizeOptions::slp_recursion_max_depth,
+                   Shape, Accs);
       }))
     return false;
   // The other accumulators of the loop, vectorized across the reductions, mix
@@ -33613,7 +33613,7 @@ bool SLPVectorizerPass::vectorizeSeedReductions(ArrayRef<Value *> Vals,
   for (Instruction *I : Roots) {
     if (R.isDeleted(I))
       continue;
-    HorizontalReduction HorRdx(*Opts);
+    HorizontalReduction HorRdx;
     if (HorRdx.matchAssociativeReduction(R, I, *SE, *DT, *DL, *TTI, *TLI))
       Res |= HorRdx.tryToReduce(R, *DL, TTI, *TLI, AC, *DT, *LI) != nullptr;
   }
@@ -33693,7 +33693,7 @@ bool SLPVectorizerPass::tryToVectorize(
     Type *Ty = Inst->getType();
     if (!isValidElementType(Ty) || Ty->isPointerTy())
       return false;
-    HorizontalReduction HorRdx(*Opts, Inst, Ops);
+    HorizontalReduction HorRdx(Inst, Ops);
     if (!HorRdx.matchReductionForOperands())
       return false;
     // Check the cost of operations.
@@ -33813,7 +33813,8 @@ static bool vectorizePackedAggregate(InsertValueInst *IVI, BoUpSLP &R,
   for (Value *Pack : Packs) {
     auto *Root = dyn_cast<Instruction>(Pack);
     if (!Root || Root->getParent() != BB ||
-        !matchPackedFields(Root, R.Opts.slp_recursion_max_depth, Fields, Chain))
+        !matchPackedFields(Root, VectorizeOptions::slp_recursion_max_depth,
+                           Fields, Chain))
       return false;
   }
   // The pack instructions are dropped, so they must be used by the packs only.
@@ -33961,8 +33962,7 @@ bool SLPVectorizerPass::vectorizeInsertElementInst(InsertElementInst *IEI,
 
 template <typename T>
 static bool tryToVectorizeSequence(
-    const VectorizeOptions &Opts, SmallVectorImpl<T *> &Incoming,
-    function_ref<bool(T *, T *)> Comparator,
+    SmallVectorImpl<T *> &Incoming, function_ref<bool(T *, T *)> Comparator,
     function_ref<bool(ArrayRef<T *>, T *)> AreCompatible,
     function_ref<bool(ArrayRef<T *>, bool)> TryToVectorizeHelper,
     bool MaxVFOnly, BoUpSLP &R,
@@ -34081,8 +34081,8 @@ static bool tryToVectorizeSequence(
 /// predicate of the second or the operands IDs are less than the operands IDs
 /// of the second cmp instruction.
 template <bool IsCompatibility>
-static bool compareCmp(const VectorizeOptions &Opts, Value *V, Value *V2,
-                       TargetLibraryInfo &TLI, const DominatorTree &DT) {
+static bool compareCmp(Value *V, Value *V2, TargetLibraryInfo &TLI,
+                       const DominatorTree &DT) {
   assert(isValidElementType(V->getType()) &&
          isValidElementType(V2->getType()) &&
          "Expected valid element types only.");
@@ -34179,13 +34179,13 @@ bool SLPVectorizerPass::vectorizeCmpInsts(
   auto CompareSorter = [&](Value *V, Value *V2) {
     if (V == V2)
       return false;
-    return compareCmp<false>(*Opts, V, V2, *TLI, *DT);
+    return compareCmp<false>(V, V2, *TLI, *DT);
   };
 
   auto AreCompatibleCompares = [&](ArrayRef<Value *> VL, Value *V1) {
     if (VL.empty() || VL.back() == V1)
       return true;
-    return compareCmp<true>(*Opts, V1, VL.back(), *TLI, *DT);
+    return compareCmp<true>(V1, VL.back(), *TLI, *DT);
   };
 
   SmallVector<Value *> Vals;
@@ -34197,7 +34197,7 @@ bool SLPVectorizerPass::vectorizeCmpInsts(
   if (Vals.size() <= 1)
     return Changed;
   Changed |= tryToVectorizeSequence<Value>(
-      *Opts, Vals, CompareSorter, AreCompatibleCompares,
+      Vals, CompareSorter, AreCompatibleCompares,
       [this, &R](ArrayRef<Value *> Candidates, bool MaxVFOnly) {
         // Exclude possible reductions from other blocks.
         bool ArePossiblyReducedInOtherBlock = any_of(Candidates, [](Value *V) {
@@ -34218,8 +34218,7 @@ bool SLPVectorizerPass::vectorizeCmpInsts(
 /// Returns true if \p I is an instruction whose result the SLP vectorizer
 /// cannot turn into a vector instruction directly, but whose operand chains
 /// may still be worth vectorizing as bundle seeds.
-static bool isNonVectorizableInst(const VectorizeOptions &Opts,
-                                  const Instruction *I,
+static bool isNonVectorizableInst(const Instruction *I,
                                   const TargetLibraryInfo *TLI) {
   if (const auto *CB = dyn_cast<CallBase>(I)) {
     if (CB->isInlineAsm())
@@ -34273,8 +34272,7 @@ static bool isNonVectorizableInst(const VectorizeOptions &Opts,
 /// Visits the value operands of \p I that are candidates for operand-chain
 /// vectorization.
 template <typename Func>
-static void forEachOperandChainCandidate(const VectorizeOptions &Opts,
-                                         Instruction *I, Func F,
+static void forEachOperandChainCandidate(Instruction *I, Func F,
                                          bool ForReduction) {
   if (auto *CB = dyn_cast<CallBase>(I)) {
     if (ForReduction && CB->arg_size() > 1)
@@ -34328,7 +34326,7 @@ bool SLPVectorizerPass::vectorizeNonVectorizableInsts(
            Insts, [&](Instruction *I) { return !R.isDeleted(I); })) {
     bool RootDeleted = false;
     forEachOperandChainCandidate(
-        *Opts, I,
+        I,
         [&](Value *Op, unsigned /*Position*/) {
           if (RootDeleted)
             return;
@@ -34447,7 +34445,7 @@ bool SLPVectorizerPass::vectorizeNonVectorizableInsts(
   for (Instruction *I : make_filter_range(
            Insts, [&](Instruction *I) { return !R.isDeleted(I); })) {
     forEachOperandChainCandidate(
-        *Opts, I,
+        I,
         [&](Value *Op, unsigned Position) {
           auto *OpI = dyn_cast<Instruction>(Op);
           if (!OpI || OpI->getParent() != BB || R.isDeleted(OpI) ||
@@ -34465,7 +34463,7 @@ bool SLPVectorizerPass::vectorizeNonVectorizableInsts(
   if (Operands.size() <= 1)
     return Changed;
   Changed |= tryToVectorizeSequence<Value>(
-      *Opts, Operands, OperandSorter, AreCompatibleOperands,
+      Operands, OperandSorter, AreCompatibleOperands,
       [this, &R](ArrayRef<Value *> Candidates, bool MaxVFOnly) {
         constexpr unsigned Limit = 32;
         // Limit to StandaloneSeeds if !MaxVFOnly to avoid quadratic scan for
@@ -34751,7 +34749,7 @@ bool SLPVectorizerPass::vectorizeChainsInBlock(
     }
 
     HaveVectorizedPhiNodes = tryToVectorizeSequence<Value>(
-        *Opts, Incoming, PHICompare, AreCompatiblePHIs,
+        Incoming, PHICompare, AreCompatiblePHIs,
         [this, &R, &PHICompare,
          &AreCompatiblePHIs](ArrayRef<Value *> Candidates, bool MaxVFOnly) {
           if (vectorizeSeedReductions(Candidates, R))
@@ -34958,7 +34956,7 @@ bool SLPVectorizerPass::vectorizeChainsInBlock(
                SI && !SI->getValueOperand()->getType()->isVectorTy() &&
                isa<Instruction>(SI->getValueOperand()))
       PostProcessStores.insert(SI);
-    else if (isNonVectorizableInst(*Opts, &*It, TLI))
+    else if (isNonVectorizableInst(&*It, TLI))
       PostProcessInsts.insert(&*It);
     else if (isPoorThroughputOp(&*It, *TTI, *TLI,
                                 PoorThroughputCache, R.getCostKind(),
@@ -35050,10 +35048,9 @@ bool SLPVectorizerPass::vectorizeSplitStorePoorThroughputSeeds(BasicBlock *BB,
   };
   auto IsCandidate = [&](Instruction &I, PoorThroughputOpCache &Cache) {
     return !R.isDeleted(&I) && !isAssumeLikeIntrinsic(&I) &&
-           !R.isEphemeralValue(&I) &&
-           !isNonVectorizableInst(*Opts, &I, TLI) &&
-           isPoorThroughputOp(&I, *TTI, *TLI, Cache,
-                              R.getCostKind(), R.getMaxVecRegSize());
+           !R.isEphemeralValue(&I) && !isNonVectorizableInst(&I, TLI) &&
+           isPoorThroughputOp(&I, *TTI, *TLI, Cache, R.getCostKind(),
+                              R.getMaxVecRegSize());
   };
   // The groups without the stored scalars are rejected, so the block is
   // skipped if no stored scalar is a candidate. The stored scalars are checked
@@ -35110,7 +35107,7 @@ bool SLPVectorizerPass::vectorizeSeeds(
            !IsLessGroup(VL.back(), V) && !IsLessGroup(V, VL.back());
   };
   return tryToVectorizeSequence<Value>(
-      *Opts, Seeds, SeedSorter, AreCompatibleSeeds,
+      Seeds, SeedSorter, AreCompatibleSeeds,
       [this, &R](ArrayRef<Value *> Candidates, bool MaxVFOnly) {
         // The same list may be retried for the different groups of the same
         // type, the earlier rejection is still valid for the block.
@@ -35136,10 +35133,9 @@ bool SLPVectorizerPass::vectorizeOnceUsedSeeds(BasicBlock *BB, BoUpSLP &R) {
   PoorThroughputOpCache PoorThroughputCache;
   for (Instruction &I : make_filter_range(*BB, [&](Instruction &I) {
          return I.hasOneUse() && !R.isDeleted(&I) &&
-                isValidElementType(getValueType(&I)) &&
-                isOnceUsedSeed(&I) && !R.isEphemeralValue(&I) &&
-                !R.isVectorized(&I) && !R.isAnalyzedScalar(&I) &&
-                !isNonVectorizableInst(*Opts, &I, TLI) &&
+                isValidElementType(getValueType(&I)) && isOnceUsedSeed(&I) &&
+                !R.isEphemeralValue(&I) && !R.isVectorized(&I) &&
+                !R.isAnalyzedScalar(&I) && !isNonVectorizableInst(&I, TLI) &&
                 !R.hasResolvedUser(&I);
        })) {
     // The poor-throughput ops are seeded on their own, with the different
@@ -35447,7 +35443,7 @@ bool SLPVectorizerPass::vectorizeStoreChains(BoUpSLP &R) {
     SmallVector<StoreInst *> ReversedStores(Pair.second.rbegin(),
                                             Pair.second.rend());
     return tryToVectorizeSequence<StoreInst>(
-        *Opts, ReversedStores, StoreSorter, AreCompatibleStores,
+        ReversedStores, StoreSorter, AreCompatibleStores,
         [&](ArrayRef<StoreInst *> Candidates, bool) {
           SmallVector<Value *> Vals(map_range(
               Candidates, [](StoreInst *SI) { return SI->getValueOperand(); }));

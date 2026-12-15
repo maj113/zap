@@ -83,7 +83,6 @@ using namespace PatternMatch;
 
 namespace {
 class LoopIdiomVectorize {
-  const VectorizeOptions &Opts;
   unsigned ByteCompareVF;
   Loop *CurLoop = nullptr;
   DominatorTree *DT;
@@ -102,12 +101,10 @@ class LoopIdiomVectorize {
   BasicBlock *VectorLoopIncBlock = nullptr;
 
 public:
-  LoopIdiomVectorize(const VectorizeOptions &Opts, unsigned VF,
-                     DominatorTree *DT, LoopInfo *LI,
+  LoopIdiomVectorize(unsigned VF, DominatorTree *DT, LoopInfo *LI,
                      const TargetTransformInfo *TTI, const DataLayout *DL,
                      OptimizationRemarkEmitter &ORE)
-      : Opts(Opts), ByteCompareVF(VF), DT(DT), LI(LI),
-        TTI(TTI), DL(DL), ORE(ORE) {}
+      : ByteCompareVF(VF), DT(DT), LI(LI), TTI(TTI), DL(DL), ORE(ORE) {}
 
   bool run(Loop *L);
 
@@ -153,7 +150,6 @@ private:
 PreservedAnalyses LoopIdiomVectorizePass::run(Loop &L, LoopAnalysisManager &AM,
                                               LoopStandardAnalysisResults &AR,
                                               LPMUpdater &) {
-  const VectorizeOptions &Opts = getVectorizeOptions(L);
   const auto *DL = &L.getHeader()->getDataLayout();
 
   Function &F = *L.getHeader()->getParent();
@@ -166,8 +162,7 @@ PreservedAnalyses LoopIdiomVectorizePass::run(Loop &L, LoopAnalysisManager &AM,
     ORE = &*ORELocal;
   }
 
-  LoopIdiomVectorize LIV(Opts, ByteCompareVF, &AR.DT, &AR.LI, &AR.TTI, DL,
-                         *ORE);
+  LoopIdiomVectorize LIV(ByteCompareVF, &AR.DT, &AR.LI, &AR.TTI, DL, *ORE);
   if (!LIV.run(&L))
     return PreservedAnalyses::all();
 
@@ -188,7 +183,7 @@ bool LoopIdiomVectorize::run(Loop *L) {
     return false;
 
   // Bail if vectorization is disabled on loop.
-  LoopVectorizeHints Hints(Opts, L, /*InterleaveOnlyWhenForced=*/true, ORE);
+  LoopVectorizeHints Hints(L, /*InterleaveOnlyWhenForced=*/true, ORE);
   if (!Hints.allowVectorization(L, /*VectorizeOnlyWhenForced=*/false)) {
     return false;
   }
@@ -848,8 +843,7 @@ bool LoopIdiomVectorize::recognizeFindFirstByte() {
   auto *InnerLoop = CurLoop->getSubLoops().front();
 
   // Bail if vectorization is disabled on inner loop.
-  LoopVectorizeHints Hints(Opts, InnerLoop, /*InterleaveOnlyWhenForced=*/true,
-                           ORE);
+  LoopVectorizeHints Hints(InnerLoop, /*InterleaveOnlyWhenForced=*/true, ORE);
   if (!Hints.allowVectorization(InnerLoop, /*VectorizeOnlyWhenForced=*/false)) {
     return false;
   }

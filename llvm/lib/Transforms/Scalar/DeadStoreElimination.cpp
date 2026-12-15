@@ -814,7 +814,6 @@ getIntersectedInitRangeList(ArrayRef<ArgumentInitInfo> Args,
 namespace {
 
 struct DSEState {
-  const ScalarOptions &Opts;
   Function &F;
   AliasAnalysis &AA;
   EarliestEscapeAnalysis EA;
@@ -871,9 +870,9 @@ struct DSEState {
   SmallVector<Instruction *> ToRemove;
 
   // Class contains self-reference, make sure it's not copied/moved.
-  DSEState(const ScalarOptions &Opts, Function &F, AliasAnalysis &AA,
-           MemorySSA &MSSA, DominatorTree &DT, PostDominatorTree &PDT,
-           const TargetLibraryInfo &TLI, const CycleInfo &CI);
+  DSEState(Function &F, AliasAnalysis &AA, MemorySSA &MSSA, DominatorTree &DT,
+           PostDominatorTree &PDT, const TargetLibraryInfo &TLI,
+           const CycleInfo &CI);
   DSEState(const DSEState &) = delete;
   DSEState &operator=(const DSEState &) = delete;
 
@@ -1048,11 +1047,11 @@ static bool isFuncLocalAndNotCaptured(Value *Arg, const CallBase *CB,
                                               /*ReturnCaptures=*/false));
 }
 
-DSEState::DSEState(const ScalarOptions &Opts, Function &F, AliasAnalysis &AA,
-                   MemorySSA &MSSA, DominatorTree &DT, PostDominatorTree &PDT,
+DSEState::DSEState(Function &F, AliasAnalysis &AA, MemorySSA &MSSA,
+                   DominatorTree &DT, PostDominatorTree &PDT,
                    const TargetLibraryInfo &TLI, const CycleInfo &CI)
-    : Opts(Opts), F(F), AA(AA), EA(DT, nullptr, &CI), BatchAA(AA, &EA),
-      MSSA(MSSA), DT(DT), PDT(PDT), TLI(TLI), DL(F.getDataLayout()), CI(CI) {
+    : F(F), AA(AA), EA(DT, nullptr, &CI), BatchAA(AA, &EA), MSSA(MSSA), DT(DT),
+      PDT(PDT), TLI(TLI), DL(F.getDataLayout()), CI(CI) {
   // Collect blocks with throwing instructions not modeled in MemorySSA and
   // alloc-like objects.
   unsigned PO = 0;
@@ -1068,7 +1067,8 @@ DSEState::DSEState(const ScalarOptions &Opts, Function &F, AliasAnalysis &AA,
       }
 
       auto *MD = dyn_cast_or_null<MemoryDef>(MA);
-      if (MD && MemDefs.size() < Opts.dse_memoryssa_defs_per_block_limit &&
+      if (MD &&
+          MemDefs.size() < ScalarOptions::dse_memoryssa_defs_per_block_limit &&
           (getLocForWrite(&I) || isMemTerminatorInst(&I) ||
            hasInitializesAttr(&I)))
         MemDefs.push_back(MD);
@@ -1395,7 +1395,7 @@ bool DSEState::isWriteAtEndOfFunction(MemoryDef *Def,
 
   pushMemUses(Def, WorkList, Visited);
   for (unsigned I = 0; I < WorkList.size(); I++) {
-    if (WorkList.size() >= Opts.dse_memoryssa_scanlimit) {
+    if (WorkList.size() >= ScalarOptions::dse_memoryssa_scanlimit) {
       return false;
     }
 
@@ -1549,8 +1549,8 @@ std::optional<MemoryAccess *> DSEState::getDomMemoryDef(
     // Cost of a step. Accesses in the same block are more likely to be valid
     // candidates for elimination, hence consider them cheaper.
     unsigned StepCost = KillingDef->getBlock() == Current->getBlock()
-                            ? Opts.dse_memoryssa_samebb_cost
-                            : Opts.dse_memoryssa_otherbb_cost;
+                            ? ScalarOptions::dse_memoryssa_samebb_cost
+                            : ScalarOptions::dse_memoryssa_otherbb_cost;
     if (WalkerStepLimit <= StepCost) {
       return std::nullopt;
     }
@@ -1843,7 +1843,7 @@ std::optional<MemoryAccess *> DSEState::getDomMemoryDef(
 
       WorkList.insert_range(predecessors(Current));
 
-      if (WorkList.size() >= Opts.dse_memoryssa_path_check_limit)
+      if (WorkList.size() >= ScalarOptions::dse_memoryssa_path_check_limit)
         return std::nullopt;
     }
   }
@@ -2035,7 +2035,7 @@ bool DSEState::eliminateRedundantStoresViaDominatingConditions() {
   };
 
   auto VisitNode = [&](DomTreeNode *Node, unsigned Depth, auto &Self) -> void {
-    if (Depth > Opts.dse_max_dom_cond_depth)
+    if (Depth > ScalarOptions::dse_max_dom_cond_depth)
       return;
 
     BasicBlock *BB = Node->getBlock();
@@ -2435,9 +2435,9 @@ std::pair<bool, bool>
 DSEState::eliminateDeadDefs(const MemoryLocationWrapper &KillingLocWrapper) {
   bool Changed = false;
   bool DeletedKillingLoc = false;
-  unsigned ScanLimit = Opts.dse_memoryssa_scanlimit;
-  unsigned WalkerStepLimit = Opts.dse_memoryssa_walklimit;
-  unsigned PartialLimit = Opts.dse_memoryssa_partial_store_limit;
+  unsigned ScanLimit = ScalarOptions::dse_memoryssa_scanlimit;
+  unsigned WalkerStepLimit = ScalarOptions::dse_memoryssa_walklimit;
+  unsigned PartialLimit = ScalarOptions::dse_memoryssa_partial_store_limit;
   // Worklist of MemoryAccesses that may be killed by
   // "KillingLocWrapper.MemDef".
   SmallSetVector<MemoryAccess *, 8> ToCheck;
@@ -2585,9 +2585,8 @@ static bool eliminateDeadStores(Function &F, AliasAnalysis &AA, MemorySSA &MSSA,
                                 DominatorTree &DT, PostDominatorTree &PDT,
                                 const TargetLibraryInfo &TLI,
                                 const CycleInfo &CI) {
-  const ScalarOptions &Opts = getScalarOptions(F);
   bool MadeChange = false;
-  DSEState State(Opts, F, AA, MSSA, DT, PDT, TLI, CI);
+  DSEState State(F, AA, MSSA, DT, PDT, TLI, CI);
   // For each store:
   for (unsigned I = 0; I < State.MemDefs.size(); I++) {
     MemoryDef *KillingDef = State.MemDefs[I];

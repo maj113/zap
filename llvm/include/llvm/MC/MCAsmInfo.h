@@ -370,7 +370,8 @@ public:
 
   const MCTargetOptions &getTargetOptions() const { return TargetOptions; }
 
-  unsigned getAsmMacroMaxNestingDepth() const;
+  /// The maximum nesting depth of assembly macros.
+  unsigned getAsmMacroMaxNestingDepth() const { return 100; }
 
   /// Get the code pointer size in bytes.
   unsigned getCodePointerSize() const { return CodePointerSize; }

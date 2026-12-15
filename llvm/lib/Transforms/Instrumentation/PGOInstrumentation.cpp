@@ -136,7 +136,6 @@ bool NoPGOWarnMismatch = false;
 
 namespace {
 class FunctionInstrumenter final {
-  const InstrumentationOptions &Opts;
   Module &M;
   Function &F;
   TargetLibraryInfo &TLI;
@@ -148,11 +147,11 @@ class FunctionInstrumenter final {
 
 public:
   FunctionInstrumenter(
-      const InstrumentationOptions &Opts, Module &M, Function &F,
-      TargetLibraryInfo &TLI, BranchProbabilityInfo *BPI = nullptr,
-      BlockFrequencyInfo *BFI = nullptr, LoopInfo *LI = nullptr,
+      Module &M, Function &F, TargetLibraryInfo &TLI,
+      BranchProbabilityInfo *BPI = nullptr, BlockFrequencyInfo *BFI = nullptr,
+      LoopInfo *LI = nullptr,
       PGOInstrumentationType InstrumentationType = PGOInstrumentationType::FDO)
-      : Opts(Opts), M(M), F(F), TLI(TLI), BPI(BPI), BFI(BFI), LI(LI),
+      : M(M), F(F), TLI(TLI), BPI(BPI), BFI(BFI), LI(LI),
         InstrumentationType(InstrumentationType) {}
 
   void instrument();
@@ -167,7 +166,7 @@ static const char *ValueProfKindDescr[] = {
 // Create a COMDAT variable INSTR_PROF_RAW_VERSION_VAR to make the runtime
 // aware this is an ir_level profile so it can set the version flag.
 static GlobalVariable *
-createIRLevelProfileFlagVar(const InstrumentationOptions &Opts, Module &M,
+createIRLevelProfileFlagVar(Module &M,
                             PGOInstrumentationType InstrumentationType) {
   const StringRef VarName(INSTR_PROF_QUOTE(INSTR_PROF_RAW_VERSION_VAR));
   Type *IntTy64 = Type::getInt64Ty(M.getContext());
@@ -203,7 +202,6 @@ class PGOUseFunc;
 
 /// Instruction Visitor class to visit select instructions.
 struct SelectInstVisitor : public InstVisitor<SelectInstVisitor> {
-  const InstrumentationOptions &Opts;
   Function &F;
   unsigned NSIs = 0;             // Number of select instructions instrumented.
   VisitMode Mode = VM_counting;  // Visiting mode.
@@ -214,9 +212,8 @@ struct SelectInstVisitor : public InstVisitor<SelectInstVisitor> {
   PGOUseFunc *UseFunc = nullptr;
   bool HasSingleByteCoverage;
 
-  SelectInstVisitor(const InstrumentationOptions &Opts, Function &Func,
-                    bool HasSingleByteCoverage)
-      : Opts(Opts), F(Func), HasSingleByteCoverage(HasSingleByteCoverage) {}
+  SelectInstVisitor(Function &Func, bool HasSingleByteCoverage)
+      : F(Func), HasSingleByteCoverage(HasSingleByteCoverage) {}
 
   void countSelects() {
     NSIs = 0;
@@ -285,7 +282,6 @@ struct PGOBBInfo {
 // This class implements the CFG edges. Note the CFG can be a multi-graph.
 template <class Edge, class BBInfo> class FuncPGOInstrumentation {
 private:
-  const InstrumentationOptions &Opts;
   Function &F;
 
   // Is this is context-sensitive instrumentation.
@@ -333,16 +329,16 @@ public:
   // Return the auxiliary BB information if available.
   BBInfo *findBBInfo(const BasicBlock *BB) const { return MST.findBBInfo(BB); }
 
-  FuncPGOInstrumentation(
-      const InstrumentationOptions &Opts, Function &Func,
-      TargetLibraryInfo &TLI, bool CreateGlobalVar = false,
-      BranchProbabilityInfo *BPI = nullptr,
-      BlockFrequencyInfo *BFI = nullptr, LoopInfo *LI = nullptr,
-      bool IsCS = false, bool InstrumentFuncEntry = true,
-      bool InstrumentLoopEntries = false, bool HasSingleByteCoverage = false)
-      : Opts(Opts), F(Func), IsCS(IsCS), VPC(Func, TLI), TLI(TLI),
-        ValueSites(IPVK_Last + 1),
-        SIVisitor(Opts, Func, HasSingleByteCoverage),
+  FuncPGOInstrumentation(Function &Func, TargetLibraryInfo &TLI,
+                         bool CreateGlobalVar = false,
+                         BranchProbabilityInfo *BPI = nullptr,
+                         BlockFrequencyInfo *BFI = nullptr,
+                         LoopInfo *LI = nullptr, bool IsCS = false,
+                         bool InstrumentFuncEntry = true,
+                         bool InstrumentLoopEntries = false,
+                         bool HasSingleByteCoverage = false)
+      : F(Func), IsCS(IsCS), VPC(Func, TLI), TLI(TLI),
+        ValueSites(IPVK_Last + 1), SIVisitor(Func, HasSingleByteCoverage),
         MST(F, InstrumentFuncEntry, InstrumentLoopEntries, BPI, BFI, LI),
         BCI(constructBCI(Func, HasSingleByteCoverage, InstrumentFuncEntry)) {
     // This should be done before CFG hash computation.
@@ -526,7 +522,7 @@ void FunctionInstrumenter::instrument() {
   SplitIndirectBrCriticalEdges(F, /*IgnoreBlocksWithoutPHI=*/false, BPI, BFI);
 
   FuncPGOInstrumentation<PGOEdge, PGOBBInfo> FuncInfo(
-      Opts, F, TLI, /*CreateGlobalVar=*/true, BPI, BFI, LI,
+      F, TLI, /*CreateGlobalVar=*/true, BPI, BFI, LI,
       InstrumentationType == PGOInstrumentationType::CSFDO,
       /*InstrumentFuncEntry=*/false, /*InstrumentLoopEntries=*/false,
       /*HasSingleByteCoverage=*/false);
@@ -682,16 +678,14 @@ namespace {
 
 class PGOUseFunc {
 public:
-  PGOUseFunc(const InstrumentationOptions &Opts, Function &Func, Module *Modu,
-             TargetLibraryInfo &TLI, BranchProbabilityInfo *BPI,
-             BlockFrequencyInfo *BFIin,
+  PGOUseFunc(Function &Func, Module *Modu, TargetLibraryInfo &TLI,
+             BranchProbabilityInfo *BPI, BlockFrequencyInfo *BFIin,
              LoopInfo *LI, ProfileSummaryInfo *PSI, bool IsCS,
              bool InstrumentFuncEntry, bool InstrumentLoopEntries,
              bool HasSingleByteCoverage)
-      : Opts(Opts), F(Func), M(Modu), BFI(BFIin), PSI(PSI),
-        FuncInfo(Opts, Func, TLI, false, BPI, BFIin, LI, IsCS,
-                 InstrumentFuncEntry, InstrumentLoopEntries,
-                 HasSingleByteCoverage),
+      : F(Func), M(Modu), BFI(BFIin), PSI(PSI),
+        FuncInfo(Func, TLI, false, BPI, BFIin, LI, IsCS, InstrumentFuncEntry,
+                 InstrumentLoopEntries, HasSingleByteCoverage),
         FreqAttr(FFA_Normal), IsCS(IsCS), VPC(Func, TLI) {}
 
   void handleInstrProfError(Error Err, uint64_t MismatchedFuncSum);
@@ -750,7 +744,6 @@ public:
   uint64_t getProgramMaxCount() const { return ProgramMaxCount; }
 
 private:
-  const InstrumentationOptions &Opts;
   Function &F;
   Module *M;
   BlockFrequencyInfo *BFI;
@@ -1314,14 +1307,13 @@ void SelectInstVisitor::visitSelectInst(SelectInst &SI) {
   llvm_unreachable("Unknown visiting mode");
 }
 
-static uint32_t getMaxNumAnnotations(const InstrumentationOptions &Opts,
-                                     const LLVMContext &C,
+static uint32_t getMaxNumAnnotations(const LLVMContext &C,
                                      InstrProfValueKind ValueProfKind) {
   if (ValueProfKind == IPVK_MemOPSize)
-    return Opts.memop_max_annotations;
+    return InstrumentationOptions::memop_max_annotations;
   if (ValueProfKind == llvm::IPVK_VTableTarget)
     return getMaxNumVTableAnnotations(C);
-  return Opts.icp_max_annotations;
+  return InstrumentationOptions::icp_max_annotations;
 }
 
 // Traverse all valuesites and annotate the instructions for all value kind.
@@ -1367,14 +1359,14 @@ void PGOUseFunc::annotateValueSites(uint32_t Kind) {
     annotateValueSite(
         *M, *I.AnnotatedInst, ProfileRecord,
         static_cast<InstrProfValueKind>(Kind), ValueSiteIndex,
-        getMaxNumAnnotations(Opts, M->getContext(),
+        getMaxNumAnnotations(M->getContext(),
                              static_cast<InstrProfValueKind>(Kind)));
     ValueSiteIndex++;
   }
 }
 
 // Return true if we should not find instrumentation data for this function
-static bool skipPGOUse(const InstrumentationOptions &Opts, const Function &F) {
+static bool skipPGOUse(const Function &F) {
   if (F.isDeclaration())
     return true;
   // If there are too many critical edges, PGO might cause
@@ -1388,15 +1380,15 @@ static bool skipPGOUse(const InstrumentationOptions &Opts, const Function &F) {
         NumCriticalEdges++;
     }
   }
-  if (NumCriticalEdges > Opts.pgo_critical_edge_threshold) {
+  if (NumCriticalEdges > InstrumentationOptions::pgo_critical_edge_threshold) {
     return true;
   }
   return false;
 }
 
 // Return true if we should not instrument this function
-static bool skipPGOGen(const InstrumentationOptions &Opts, const Function &F) {
-  if (skipPGOUse(Opts, F))
+static bool skipPGOGen(const Function &F) {
+  if (skipPGOUse(F))
     return true;
   if (F.hasFnAttribute(llvm::Attribute::Naked))
     return true;
@@ -1404,19 +1396,20 @@ static bool skipPGOGen(const InstrumentationOptions &Opts, const Function &F) {
     return true;
   if (F.hasFnAttribute(llvm::Attribute::SkipProfile))
     return true;
-  if (F.getInstructionCount() < Opts.pgo_function_size_threshold)
+  if (F.getInstructionCount() <
+      InstrumentationOptions::pgo_function_size_threshold)
     return true;
   if (BackendOpts.PGOInstrumentColdFunctionOnly) {
     if (auto EntryCount = F.getEntryCount())
-      return *EntryCount > Opts.pgo_cold_instrument_entry_threshold;
+      return *EntryCount >
+             InstrumentationOptions::pgo_cold_instrument_entry_threshold;
     return true;
   }
   return false;
 }
 
 static bool instrumentAllFunctions(
-    const InstrumentationOptions &Opts, Module &M,
-    function_ref<TargetLibraryInfo &(Function &)> LookupTLI,
+    Module &M, function_ref<TargetLibraryInfo &(Function &)> LookupTLI,
     function_ref<BranchProbabilityInfo *(Function &)> LookupBPI,
     function_ref<BlockFrequencyInfo *(Function &)> LookupBFI,
     function_ref<LoopInfo *(Function &)> LookupLI,
@@ -1424,16 +1417,16 @@ static bool instrumentAllFunctions(
   // For the context-sensitive instrumentation, we should have a separated pass
   // (before LTO/ThinLTO linking) to create these variables.
   if (InstrumentationType == PGOInstrumentationType::FDO)
-    createIRLevelProfileFlagVar(Opts, M, InstrumentationType);
+    createIRLevelProfileFlagVar(M, InstrumentationType);
 
   for (auto &F : M) {
-    if (skipPGOGen(Opts, F))
+    if (skipPGOGen(F))
       continue;
     TargetLibraryInfo &TLI = LookupTLI(F);
     BranchProbabilityInfo *BPI = LookupBPI(F);
     BlockFrequencyInfo *BFI = LookupBFI(F);
     LoopInfo *LI = LookupLI(F);
-    FunctionInstrumenter FI(Opts, M, F, TLI, BPI, BFI, LI, InstrumentationType);
+    FunctionInstrumenter FI(M, F, TLI, BPI, BFI, LI, InstrumentationType);
     FI.instrument();
   }
   return true;
@@ -1442,11 +1435,10 @@ static bool instrumentAllFunctions(
 PreservedAnalyses
 PGOInstrumentationGenCreateVar::run(Module &M, ModuleAnalysisManager &MAM) {
   createProfileFileNameVar(M, CSInstrName);
-  const InstrumentationOptions &Opts = getInstrumentationOptions(M);
   // The variable in a comdat may be discarded by LTO. Ensure the declaration
   // will be retained.
   appendToCompilerUsed(
-      M, createIRLevelProfileFlagVar(Opts, M, PGOInstrumentationType::CSFDO));
+      M, createIRLevelProfileFlagVar(M, PGOInstrumentationType::CSFDO));
   if (ProfileSampling)
     createProfileSamplingVar(M);
   PreservedAnalyses PA;
@@ -1471,9 +1463,8 @@ PreservedAnalyses PGOInstrumentationGen::run(Module &M,
     return &FAM.getResult<LoopAnalysis>(F);
   };
 
-  const InstrumentationOptions &Opts = getInstrumentationOptions(M);
-  if (!instrumentAllFunctions(Opts, M, LookupTLI, LookupBPI, LookupBFI,
-                              LookupLI, InstrumentationType))
+  if (!instrumentAllFunctions(M, LookupTLI, LookupBPI, LookupBFI, LookupLI,
+                              InstrumentationType))
     return PreservedAnalyses::all();
 
   return PreservedAnalyses::none();
@@ -1524,8 +1515,8 @@ static void fixFuncEntryCount(PGOUseFunc &Func, CycleInfo &CI,
 
 // Compare the profile count values with BFI count values, and print out
 // the non-matching ones.
-static void verifyFuncBFI(const InstrumentationOptions &Opts, PGOUseFunc &Func,
-                          CycleInfo &CI, BranchProbabilityInfo &NBPI) {
+static void verifyFuncBFI(PGOUseFunc &Func, CycleInfo &CI,
+                          BranchProbabilityInfo &NBPI) {
   Function &F = Func.getFunc();
   BlockFrequencyInfo NBFI(F, NBPI, CI);
   StringRef Msg;
@@ -1547,13 +1538,13 @@ static void verifyFuncBFI(const InstrumentationOptions &Opts, PGOUseFunc &Func,
     if (BFICount)
       BFICountValue = *BFICount;
 
-    if ((CountValue < Opts.pgo_verify_bfi_cutoff) &&
-        (BFICountValue < Opts.pgo_verify_bfi_cutoff))
+    if ((CountValue < InstrumentationOptions::pgo_verify_bfi_cutoff) &&
+        (BFICountValue < InstrumentationOptions::pgo_verify_bfi_cutoff))
       continue;
     uint64_t Diff = (BFICountValue >= CountValue)
                         ? BFICountValue - CountValue
                         : CountValue - BFICountValue;
-    if (Diff <= CountValue / 100 * Opts.pgo_verify_bfi_ratio)
+    if (Diff <= CountValue / 100 * InstrumentationOptions::pgo_verify_bfi_ratio)
       continue;
     BBMisMatchNum++;
 
@@ -1580,8 +1571,7 @@ static void verifyFuncBFI(const InstrumentationOptions &Opts, PGOUseFunc &Func,
 }
 
 static bool annotateAllFunctions(
-    const InstrumentationOptions &Opts, Module &M, StringRef ProfileFileName,
-    StringRef ProfileRemappingFileName,
+    Module &M, StringRef ProfileFileName, StringRef ProfileRemappingFileName,
     function_ref<TargetLibraryInfo &(Function &)> LookupTLI,
     function_ref<BranchProbabilityInfo *(Function &)> LookupBPI,
     function_ref<BlockFrequencyInfo *(Function &)> LookupBFI,
@@ -1640,7 +1630,7 @@ static bool annotateAllFunctions(
 
   bool HasSingleByteCoverage = PGOReader->hasSingleByteCoverage();
   for (auto &F : M) {
-    if (skipPGOUse(Opts, F))
+    if (skipPGOUse(F))
       continue;
     TargetLibraryInfo &TLI = LookupTLI(F);
     BranchProbabilityInfo *BPI = LookupBPI(F);
@@ -1652,9 +1642,8 @@ static bool annotateAllFunctions(
       SplitIndirectBrCriticalEdges(F, /*IgnoreBlocksWithoutPHI=*/false, BPI,
                                    BFI);
     }
-    PGOUseFunc Func(Opts, F, &M, TLI, BPI, BFI, LI, PSI, IsCS,
-                    InstrumentFuncEntry, InstrumentLoopEntries,
-                    HasSingleByteCoverage);
+    PGOUseFunc Func(F, &M, TLI, BPI, BFI, LI, PSI, IsCS, InstrumentFuncEntry,
+                    InstrumentLoopEntries, HasSingleByteCoverage);
     if (!Func.getRecord(PGOReader.get()))
       continue;
     if (HasSingleByteCoverage) {
@@ -1700,7 +1689,7 @@ static bool annotateAllFunctions(
     // Fix func entry count.
     fixFuncEntryCount(Func, CI, NBPI);
     // Verify BlockFrequency information.
-    verifyFuncBFI(Opts, Func, CI, NBPI);
+    verifyFuncBFI(Func, CI, NBPI);
   }
 
   // Set function hotness attribute from the profile.
@@ -1751,8 +1740,7 @@ PreservedAnalyses PGOInstrumentationUse::run(Module &M,
   };
 
   auto *PSI = &MAM.getResult<ProfileSummaryAnalysis>(M);
-  const InstrumentationOptions &Opts = getInstrumentationOptions(M);
-  if (!annotateAllFunctions(Opts, M, ProfileFileName, ProfileRemappingFileName,
+  if (!annotateAllFunctions(M, ProfileFileName, ProfileRemappingFileName,
                             LookupTLI, LookupBPI, LookupBFI, LookupLI, PSI,
                             IsCS))
     return PreservedAnalyses::all();

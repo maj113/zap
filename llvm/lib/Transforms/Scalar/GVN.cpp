@@ -214,7 +214,6 @@ public:
 /// FIXME: We should have a good summary of the GVN algorithm implemented by
 /// this particular pass here.
 class llvm::GVNPassImpl {
-  const ScalarOptions *Opts = nullptr;
 
 public:
   struct AvailableValue;
@@ -1105,7 +1104,6 @@ PreservedAnalyses GVNPass::run(Function &F, FunctionAnalysisManager &AM) {
   // significant! Re-ordering these variables will cause GVN when run alone to
   // be less effective! We should fix memdep and basic-aa to not exhibit this
   // behavior, but until then don't change the order here.
-  Impl->Opts = &getScalarOptions(F);
   auto &AC = AM.getResult<AssumptionAnalysis>(F);
   auto &DT = AM.getResult<DominatorTreeAnalysis>(F);
   auto &TLI = AM.getResult<TargetLibraryAnalysis>(F);
@@ -1169,7 +1167,7 @@ enum class AvailabilityState : char {
 ///   2) we do not know whether the block is fully available or not, but we are
 ///      currently speculating that it will be.
 static bool isValueFullyAvailableInBlock(
-    const ScalarOptions &Opts, BasicBlock *BB,
+    BasicBlock *BB,
     DenseMap<BasicBlock *, AvailabilityState> &FullyAvailableBlocks) {
   SmallVector<BasicBlock *, 32> Worklist;
   std::optional<BasicBlock *> UnavailableBB;
@@ -1208,8 +1206,8 @@ static bool isValueFullyAvailableInBlock(
 
     // No entry found for block.
     ++NumNewNewSpeculativelyAvailableBBs;
-    bool OutOfBudget =
-        NumNewNewSpeculativelyAvailableBBs > Opts.gvn_max_block_speculations;
+    bool OutOfBudget = NumNewNewSpeculativelyAvailableBBs >
+                       ScalarOptions::gvn_max_block_speculations;
 
     // If we have exhausted our budget, mark this block as unavailable.
     // Also, if this block has no predecessors, the value isn't live-in here.
@@ -1492,8 +1490,7 @@ static void reportMayClobberedLoad(LoadInst *Load, Instruction *DepInst,
 // Find a dominating value for Loc memory location in the extended basic block
 // (chain of basic blocks with single predecessors) starting From instruction.
 // Returns the value from a matching load or a simple store to the same pointer.
-static Value *findDominatingValue(const ScalarOptions &Opts,
-                                  const MemoryLocation &Loc, Type *LoadTy,
+static Value *findDominatingValue(const MemoryLocation &Loc, Type *LoadTy,
                                   Instruction *From, AAResults *AA) {
   uint32_t NumVisitedInsts = 0;
   BasicBlock *FromBB = From->getParent();
@@ -1502,7 +1499,7 @@ static Value *findDominatingValue(const ScalarOptions &Opts,
     for (auto *Inst = BB == FromBB ? From : BB->getTerminator();
          Inst != nullptr; Inst = Inst->getPrevNode()) {
       // Stop the search if limit is reached.
-      if (++NumVisitedInsts > Opts.gvn_max_num_visited_insts)
+      if (++NumVisitedInsts > ScalarOptions::gvn_max_num_visited_insts)
         return nullptr;
       if (isModSet(BatchAA.getModRefInfo(Inst, Loc))) {
         // A simple store to the exact location can forward its value.
@@ -1531,12 +1528,12 @@ GVNPassImpl::analyzeSelectAvailability(LoadInst *Load, SelectInst *Sel,
   // loaded values only if both sides have a dominating, non-clobbered value of
   // the right type in the extended basic block ending at From.
   auto Loc = MemoryLocation::get(Load);
-  Value *V1 = findDominatingValue(*Opts, Loc.getWithNewPtr(TrueAddr),
-                                  Load->getType(), From, getAliasAnalysis());
+  Value *V1 = findDominatingValue(Loc.getWithNewPtr(TrueAddr), Load->getType(),
+                                  From, getAliasAnalysis());
   if (!V1)
     return std::nullopt;
-  Value *V2 = findDominatingValue(*Opts, Loc.getWithNewPtr(FalseAddr),
-                                  Load->getType(), From, getAliasAnalysis());
+  Value *V2 = findDominatingValue(Loc.getWithNewPtr(FalseAddr), Load->getType(),
+                                  From, getAliasAnalysis());
   if (!V2)
     return std::nullopt;
   return AvailableValue::getSelect(Sel, V1, V2);
@@ -1765,7 +1762,7 @@ LoadInst *GVNPassImpl::findLoadToHoistIntoPred(BasicBlock *Pred,
   if (!SuccBB->getSinglePredecessor())
     return nullptr;
 
-  unsigned int NumInsts = Opts->gvn_max_num_insns;
+  unsigned int NumInsts = ScalarOptions::gvn_max_num_insns;
   for (Instruction &Inst : *SuccBB) {
     if (--NumInsts == 0)
       return nullptr;
@@ -1969,7 +1966,7 @@ bool GVNPassImpl::performLoadPRE(LoadInst *Load,
       return false;
     }
 
-    if (isValueFullyAvailableInBlock(*Opts, Pred, FullyAvailableBlocks)) {
+    if (isValueFullyAvailableInBlock(Pred, FullyAvailableBlocks)) {
       continue;
     }
 
@@ -2229,7 +2226,7 @@ bool GVNPassImpl::processNonLocalLoad(LoadInst *Load) {
   // dependencies, this load isn't worth worrying about.  Optimizing
   // it will be too expensive.
   unsigned NumDeps = Deps.size();
-  if (NumDeps > Opts->gvn_max_num_deps)
+  if (NumDeps > ScalarOptions::gvn_max_num_deps)
     return false;
 
   SmallVector<ReachingMemVal, 64> MemVals;
@@ -2516,7 +2513,7 @@ std::optional<GVNPassImpl::ReachingMemVal> GVNPassImpl::scanMemoryAccessesUsers(
   for (MemoryAccess *MA : ClobbersList) {
     unsigned Scanned = 0;
     for (User *U : MA->users()) {
-      if (++Scanned >= Opts->gvn_scan_users_limit)
+      if (++Scanned >= ScalarOptions::gvn_scan_users_limit)
         return ReachingMemVal::getUnknown(BB, Loc.Ptr);
 
       auto *UseOrDef = dyn_cast<MemoryUseOrDef>(U);
@@ -2608,7 +2605,7 @@ std::optional<GVNPassImpl::ReachingMemVal> GVNPassImpl::accessMayModifyLocation(
     // the latter unchanged.
     if (auto *SI = dyn_cast<StoreInst>(ClobberI))
       if (isStorePreservingMemoryLocation(SI, Loc, LoadAlign, AA,
-                                          Opts->gvn_max_num_insns))
+                                          ScalarOptions::gvn_max_num_insns))
         return std::nullopt;
 
     if (AR == AliasResult::MayAlias ||
@@ -2841,7 +2838,7 @@ bool GVNPassImpl::findReachingValuesForLoad(
   auto Worklist = InitialWorklist;
   while (!Worklist.empty()) {
     // Match MemDep's cutoff for expensive non-local queries.
-    if (Blocks.size() > Opts->gvn_max_num_reaching_blocks)
+    if (Blocks.size() > ScalarOptions::gvn_max_num_reaching_blocks)
       return false;
     auto *BB = Worklist.pop_back_val();
     DependencyBlockInfo &Info = Blocks.find(BB)->second;

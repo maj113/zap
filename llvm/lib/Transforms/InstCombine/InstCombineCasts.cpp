@@ -525,7 +525,7 @@ bool TypeEvaluationHelper::canNotEvaluateInType(Value *V, Type *Ty) {
 bool TypeEvaluationHelper::canEvaluateTruncated(Value *V, Type *Ty,
                                                 InstCombinerImpl &IC,
                                                 Instruction *CtxI) {
-  TypeEvaluationHelper TYH(IC.CLOpts.max_type_eval_depth);
+  TypeEvaluationHelper TYH(InstCombineCLOptions::max_type_eval_depth);
   return TYH.canEvaluateTruncatedImpl(V, Ty, IC, CtxI) &&
          // We need to check whether we visited all users of multi-user values,
          // and we have to do it at the very end, outside of the recursion.
@@ -1494,7 +1494,7 @@ bool TypeEvaluationHelper::canEvaluateZExtd(Value *V, Type *Ty,
                                             unsigned &BitsToClear,
                                             InstCombinerImpl &IC,
                                             Instruction *CtxI) {
-  TypeEvaluationHelper TYH(IC.CLOpts.max_type_eval_depth);
+  TypeEvaluationHelper TYH(InstCombineCLOptions::max_type_eval_depth);
   return TYH.canEvaluateZExtdImpl(V, Ty, BitsToClear, IC, CtxI);
 }
 bool TypeEvaluationHelper::canEvaluateZExtdImpl(Value *V, Type *Ty,
@@ -1648,8 +1648,9 @@ Instruction *InstCombinerImpl::visitZExt(ZExtInst &Zext) {
   // the final result should be enough that we avoid having to clear the high
   // bits.
   bool EvaluateAsSigned =
-      Zext.hasNonNeg() && TypeEvaluationHelper::canEvaluateSExtd(
-                              Src, DestTy, CLOpts.max_type_eval_depth);
+      Zext.hasNonNeg() &&
+      TypeEvaluationHelper::canEvaluateSExtd(
+          Src, DestTy, InstCombineCLOptions::max_type_eval_depth);
 
   // Try to extend the entire expression tree to the wide destination type.
   unsigned BitsToClear = 0;
@@ -2008,8 +2009,8 @@ Instruction *InstCombinerImpl::visitSExt(SExtInst &Sext) {
     if (TruncSrc->getType()->getScalarSizeInBits() > DestBitSize)
       ShouldExtendExpression = false;
   if (ShouldExtendExpression && shouldChangeType(SrcTy, DestTy) &&
-      TypeEvaluationHelper::canEvaluateSExtd(Src, DestTy,
-                                             CLOpts.max_type_eval_depth)) {
+      TypeEvaluationHelper::canEvaluateSExtd(
+          Src, DestTy, InstCombineCLOptions::max_type_eval_depth)) {
     // Okay, we can transform this!  Insert the new expression now.
     Value *Res = EvaluateInDifferentType(Src, DestTy, true);
     assert(Res->getType() == DestTy);

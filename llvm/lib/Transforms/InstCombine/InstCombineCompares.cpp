@@ -161,7 +161,7 @@ Instruction *InstCombinerImpl::foldCmpLoadFromIndexedGlobal(
   uint64_t ArrayElementCount =
       divideCeil((GlobalSize.getFixedValue() - ConstOffset.getZExtValue()),
                  Stride.getZExtValue());
-  if (ArrayElementCount > CLOpts.maxarray_size)
+  if (ArrayElementCount > InstCombineCLOptions::maxarray_size)
     return nullptr;
 
   enum { Overdefined = -3, Undefined = -2 };

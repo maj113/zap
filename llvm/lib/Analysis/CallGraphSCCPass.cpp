@@ -36,9 +36,8 @@
 
 using namespace llvm;
 
-unsigned
-llvm::getMaxDevirtIterations(const cl::LibraryOptionsContext &LibraryOptions) {
-  return LibraryOptions.get<AnalysisOptions>().max_devirt_iterations;
+unsigned llvm::getMaxDevirtIterations() {
+  return AnalysisOptions::max_devirt_iterations;
 }
 
 //===----------------------------------------------------------------------===//
@@ -421,8 +420,7 @@ bool CGPassManager::RunAllPassesOnSCC(CallGraphSCC &CurSCC, CallGraph &CG,
 /// Execute all of the passes scheduled for execution.  Keep track of
 /// whether any of the passes modifies the module, and if so, return true.
 bool CGPassManager::runOnModule(Module &M) {
-  const unsigned MaxDevirtIterations =
-      getAnalysisOptions(M).max_devirt_iterations;
+  const unsigned MaxDevirtIterations = AnalysisOptions::max_devirt_iterations;
   CallGraph &CG = getAnalysis<CallGraphWrapperPass>().getCallGraph();
   bool Changed = doInitialization(CG);
 

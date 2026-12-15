@@ -241,8 +241,6 @@ public:
 
   bool useAA() const override { return true; }
 
-  bool addrSinkUsingGEPs() const override { return true; }
-
   bool useSmallAddressing() const {
     switch (TLInfo.getTargetMachine().getCodeModel()) {
       case CodeModel::Kernel:

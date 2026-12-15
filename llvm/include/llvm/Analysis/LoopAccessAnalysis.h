@@ -25,7 +25,6 @@
 namespace llvm {
 
 class AAResults;
-struct AnalysisOptions;
 class DataLayout;
 class Loop;
 class raw_ostream;
@@ -326,8 +325,6 @@ public:
   }
 
 private:
-  const AnalysisOptions &Opts;
-
   /// A wrapper around ScalarEvolution, used to add runtime SCEV checks, and
   /// applies dynamic knowledge to simplify SCEV expressions and convert them
   /// to a more usable form. We need this in case assumptions about SCEV
@@ -663,8 +660,6 @@ private:
   bool tryToCreateDiffCheck(const RuntimeCheckingPtrGroup &CGI,
                             const RuntimeCheckingPtrGroup &CGJ);
 
-  const AnalysisOptions &Opts;
-
   MemoryDepChecker &DC;
 
   /// Holds a pointer to the ScalarEvolution analysis.
@@ -826,8 +821,6 @@ private:
   // Emits nothing if there are no unsafe dependences
   // or if the dependences were not recorded.
   void emitUnsafeDependenceRemark();
-
-  const AnalysisOptions &Opts;
 
   PredicatedScalarEvolution PSE;
 

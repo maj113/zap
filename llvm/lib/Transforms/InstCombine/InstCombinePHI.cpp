@@ -216,7 +216,7 @@ bool InstCombinerImpl::foldIntegerTypedPHI(PHINode &PN) {
   unsigned NumPhis = 0;
   for (PHINode &PtrPHI : BB->phis()) {
     // FIXME: consider handling this in AggressiveInstCombine
-    if (NumPhis++ > CLOpts.max_num_phis)
+    if (NumPhis++ > InstCombineCLOptions::max_num_phis)
       return false;
     if (&PtrPHI == &PN || PtrPHI.getType() != IntToPtr->getType())
       continue;
