@@ -928,6 +928,10 @@ LLVM_ABI std::error_code openOutputForWrite(const Twine &Name, int &ResultFD,
 /// Keeps the file of \a FD, opened by openOutputForWrite, when it closes.
 LLVM_ABI std::error_code keepOnClose(int FD);
 
+/// Whether \a FD is a console, whatever access its handle has; NUL and the
+/// other character devices are not.
+LLVM_ABI bool isConsole(int FD);
+
 /// Calls \a Fn with the UTF-16 name of each entry of the directory \a Path
 /// but "." and "..", read in large batches (NtQueryDirectoryFile), and with
 /// what status() would report for the entry, or null where the listing can't

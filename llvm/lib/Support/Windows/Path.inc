@@ -1419,6 +1419,20 @@ std::error_code keepOnClose(int FD) {
   return std::error_code();
 }
 
+bool isConsole(int FD) {
+  HANDLE H = handleOf(FD);
+  if (::GetFileType(H) != FILE_TYPE_CHAR)
+    return false;
+  // A console's device is FILE_DEVICE_CONSOLE (0x50) since Windows 8; the
+  // query fails on an earlier console's handle. GetConsoleMode would fail on
+  // a console handle without read access, such as "CON" opened for writing.
+  IO_STATUS_BLOCK IoStatus;
+  FILE_FS_DEVICE_INFORMATION Device;
+  return NtQueryVolumeInformationFile(H, &IoStatus, &Device, sizeof(Device),
+                                      FileFsDeviceInformation) < 0 ||
+         Device.DeviceType == 0x50;
+}
+
 // ntdll's directory enumeration (ntifs.h); FileIdFullDirectoryInformation (38)
 // returns FILE_ID_FULL_DIR_INFORMATION records.
 extern "C" NTSYSAPI NTSTATUS NTAPI NtQueryDirectoryFile(

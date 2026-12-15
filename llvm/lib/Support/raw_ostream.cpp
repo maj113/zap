@@ -526,9 +526,9 @@ raw_fd_ostream::raw_fd_ostream(int fd, bool shouldClose, bool unbuffered,
     ShouldClose = false;
 
 #ifdef _WIN32
-  // Check if this is a console device. This is not equivalent to isatty.
-  IsWindowsConsole =
-      ::GetFileType(sys::fs::convertFDToNativeFile(fd).get()) == FILE_TYPE_CHAR;
+  // Check if this is a console device. This is not equivalent to isatty. NUL
+  // and the other character devices are written through a buffer, as files.
+  IsWindowsConsole = sys::fs::isConsole(fd);
 #endif
 
   // Get the starting position.
