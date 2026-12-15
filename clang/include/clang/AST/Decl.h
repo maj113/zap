@@ -1261,14 +1261,6 @@ public:
     return isLocalVarDecl() || getKind() == Decl::ParmVar;
   }
 
-  /// Similar to isLocalVarDecl, but excludes variables declared in blocks.
-  bool isFunctionOrMethodVarDecl() const {
-    if (getKind() != Decl::Var && getKind() != Decl::Decomposition)
-      return false;
-    const DeclContext *DC = getLexicalDeclContext()->getRedeclContext();
-    return DC->isFunctionOrMethod() && DC->getDeclKind() != Decl::Block;
-  }
-
   /// Determines whether this is a static data member.
   ///
   /// This will only be true in C++, and applies to, e.g., the
@@ -3393,18 +3385,6 @@ public:
     FieldDeclBits.BitField = true;
   }
 
-  /// Remove the bit-field width from this member.
-  // Note: used by some clients (i.e., do not remove it).
-  void removeBitWidth() {
-    assert(isBitField() && "no bitfield width to remove");
-    if (hasInClassInitializer()) {
-      // Read the old initializer before we change the active union member.
-      auto ExistingInit = InitAndBitWidth->Init;
-      Init = ExistingInit;
-    }
-    FieldDeclBits.BitField = false;
-  }
-
   /// Is this a zero-length bit-field? Such bit-fields aren't really bit-fields
   /// at all and instead act as a separator between contiguous runs of other
   /// bit-fields.
@@ -4664,7 +4644,6 @@ class TopLevelStmtDecl : public Decl, public DeclContext {
   friend class ASTDeclWriter;
 
   Stmt *Statement = nullptr;
-  bool IsSemiMissing = false;
   /// Position among all top-level statements of the session, in parse order.
   unsigned Ordinal = 0;
 
@@ -4681,8 +4660,6 @@ public:
   Stmt *getStmt() { return Statement; }
   const Stmt *getStmt() const { return Statement; }
   void setStmt(Stmt *S);
-  bool isSemiMissing() const { return IsSemiMissing; }
-  void setSemiMissing(bool Missing = true) { IsSemiMissing = Missing; }
   unsigned getOrdinal() const { return Ordinal; }
 
   static bool classof(const Decl *D) { return classofKind(D->getKind()); }

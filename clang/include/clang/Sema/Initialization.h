@@ -486,13 +486,6 @@ public:
     return isParameterKind() || getKind() == EK_TemplateParameter;
   }
 
-  /// Determine whether this initialization consumes the
-  /// parameter.
-  bool isParameterConsumed() const {
-    assert(isParameterKind() && "Not a parameter");
-    return Parameter.getInt();
-  }
-
   /// Retrieve the base specifier.
   const CXXBaseSpecifier *getBaseSpecifier() const {
     assert(getKind() == EK_Base && "Not a base specifier");

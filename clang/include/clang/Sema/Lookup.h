@@ -278,18 +278,6 @@ public:
     return Redecl;
   }
 
-  /// True if this lookup is just looking for an existing declaration to link
-  /// against a declaration with external linkage.
-  bool isForExternalRedeclaration() const {
-    return ExternalRedecl;
-  }
-
-  RedeclarationKind redeclarationKind() const {
-    return ExternalRedecl ? RedeclarationKind::ForExternalRedeclaration
-           : Redecl       ? RedeclarationKind::ForVisibleRedeclaration
-                          : RedeclarationKind::NotForRedeclaration;
-  }
-
   /// Sets whether tag declarations should be hidden by non-tag
   /// declarations during resolution.  The default is true.
   void setHideTags(bool Hide) {
@@ -574,9 +562,6 @@ public:
   /// Suppress the diagnostics that would normally fire because of this
   /// lookup due to access control violations.
   void suppressAccessDiagnostics() { DiagnoseAccess = false; }
-
-  /// Determines whether this lookup is suppressing access control diagnostics.
-  bool isSuppressingAccessDiagnostics() const { return !DiagnoseAccess; }
 
   /// Determines whether this lookup is suppressing ambiguous lookup
   /// diagnostics.

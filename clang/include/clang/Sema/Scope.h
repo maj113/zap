@@ -242,9 +242,6 @@ public:
   /// Get the label that precedes this scope.
   LabelDecl *getPrecedingLabel() const { return PrecedingLabel; }
 
-  /// isBlockScope - Return true if this scope correspond to a closure.
-  bool isBlockScope() const { return Flags & BlockScope; }
-
   /// getParent - Return the scope that this is nested in.
   const Scope *getParent() const { return AnyParent; }
   Scope *getParent() { return AnyParent; }
@@ -382,22 +379,6 @@ public:
   /// isClassScope - Return true if this scope is a class/struct/union scope.
   bool isClassScope() const { return getFlags() & Scope::ClassScope; }
 
-  /// Determines whether this scope is between inheritance colon and the real
-  /// class/struct definition.
-  bool isClassInheritanceScope() const {
-    return getFlags() & Scope::ClassInheritanceScope;
-  }
-
-  /// isInCXXInlineMethodScope - Return true if this scope is a C++ inline
-  /// method scope or is inside one.
-  bool isInCXXInlineMethodScope() const {
-    if (const Scope *FnS = getFnParent()) {
-      assert(FnS->getParent() && "TUScope not created?");
-      return FnS->getParent()->isClassScope();
-    }
-    return false;
-  }
-
   /// isInObjcMethodScope - Return true if this scope is, or is contained, in an
   /// C function body.
   bool isInCFunctionScope() const {
@@ -443,14 +424,6 @@ public:
     return false;
   }
 
-  /// Return true if this scope is a loop.
-  bool isLoopScope() const {
-    // 'switch' is the only loop that is not a 'break' scope as well, so we can
-    // just check BreakScope and not SwitchScope.
-    return (getFlags() & Scope::BreakScope) &&
-           !(getFlags() & Scope::SwitchScope);
-  }
-
   /// Determine whether this scope is a while/do/for statement, which can have
   /// continue statements embedded into it.
   bool isContinueScope() const {
@@ -462,9 +435,6 @@ public:
   bool isBreakOrContinueScope() const {
     return getFlags() & (ContinueScope | BreakScope);
   }
-
-  /// Determine whether this scope is a C++ 'try' block.
-  bool isTryScope() const { return getFlags() & Scope::TryScope; }
 
   /// Determine whether this scope is a function-level C++ try or catch scope.
   bool isFnTryCatchScope() const {

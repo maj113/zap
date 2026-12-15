@@ -849,9 +849,6 @@ public:
            isa<FunctionParmPackExpr>(CapturingVarExpr));
     return NonODRUsedCapturingExprs.count(CapturingVarExpr);
   }
-  void removePotentialCapture(Expr *E) {
-    llvm::erase(PotentiallyCapturingExprs, E);
-  }
   void clearPotentialCaptures() {
     PotentiallyCapturingExprs.clear();
     PotentialThisCaptureLocation = SourceLocation();

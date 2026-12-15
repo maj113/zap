@@ -193,57 +193,11 @@ public:
     add(llvm::ConstantPointerNull::get(ptrTy));
   }
 
-  /// Add a bunch of new values to this initializer.
-  void addAll(llvm::ArrayRef<llvm::Constant *> values) {
-    assert(!Finished && "cannot add more values after finishing builder");
-    assert(!Frozen && "cannot add values while subbuilder is active");
-    Builder.Buffer.append(values.begin(), values.end());
-  }
-
   /// Add a relative offset to the target address, relative to an element in
   /// this aggregate, identified by its index.
   void addRelativeOffsetToPosition(llvm::IntegerType *type,
                                    llvm::Constant *target, size_t position) {
     add(getRelativeOffsetToPosition(type, target, position));
-  }
-
-  /// An opaque class to hold the abstract position of a placeholder.
-  class PlaceholderPosition {
-    size_t Index;
-    friend class ConstantAggregateBuilderBase;
-    PlaceholderPosition(size_t index) : Index(index) {}
-  };
-
-  /// Add a placeholder value to the structure.  The returned position
-  /// can be used to set the value later; it will not be invalidated by
-  /// any intermediate operations except (1) filling the same position or
-  /// (2) finishing the entire builder.
-  ///
-  /// This is useful for emitting certain kinds of structure which
-  /// contain some sort of summary field, generally a count, before any
-  /// of the data.  By emitting a placeholder first, the structure can
-  /// be emitted eagerly.
-  PlaceholderPosition addPlaceholder() {
-    assert(!Finished && "cannot add more values after finishing builder");
-    assert(!Frozen && "cannot add values while subbuilder is active");
-    Builder.Buffer.push_back(nullptr);
-    return Builder.Buffer.size() - 1;
-  }
-
-  /// Fill a previously-added placeholder.
-  void fillPlaceholderWithInt(PlaceholderPosition position,
-                              llvm::IntegerType *type, uint64_t value,
-                              bool isSigned = false) {
-    fillPlaceholder(position, llvm::ConstantInt::get(type, value, isSigned));
-  }
-
-  /// Fill a previously-added placeholder.
-  void fillPlaceholder(PlaceholderPosition position, llvm::Constant *value) {
-    assert(!Finished && "cannot change values after finishing builder");
-    assert(!Frozen && "cannot add values while subbuilder is active");
-    llvm::Constant *&slot = Builder.Buffer[position.Index];
-    assert(slot == nullptr && "placeholder already filled");
-    slot = value;
   }
 
   /// Produce an address which will eventually point to the next
@@ -404,14 +358,6 @@ protected:
 public:
   void setPacked(bool packed) {
     this->Packed = packed;
-  }
-
-  /// Use the given type for the struct if its element count is correct.
-  /// Don't add more elements after calling this.
-  void suggestType(llvm::StructType *structTy) {
-    if (this->size() == structTy->getNumElements()) {
-      StructTy = structTy;
-    }
   }
 
 private:

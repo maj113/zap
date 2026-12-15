@@ -87,25 +87,6 @@ public:
   ~DefaultTemplateArgsPolicyRAII() { Policy.SuppressDefaultTemplateArgs = Old; }
 };
 
-class ElaboratedTypePolicyRAII {
-  PrintingPolicy &Policy;
-  bool SuppressTagKeyword;
-  bool SuppressScope;
-
-public:
-  explicit ElaboratedTypePolicyRAII(PrintingPolicy &Policy) : Policy(Policy) {
-    SuppressTagKeyword = Policy.SuppressTagKeyword;
-    SuppressScope = Policy.SuppressScope;
-    Policy.SuppressTagKeyword = true;
-    Policy.SuppressScope = true;
-  }
-
-  ~ElaboratedTypePolicyRAII() {
-    Policy.SuppressTagKeyword = SuppressTagKeyword;
-    Policy.SuppressScope = SuppressScope;
-  }
-};
-
 class TypePrinter {
   PrintingPolicy Policy;
   unsigned Indentation;
