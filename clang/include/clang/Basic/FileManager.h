@@ -127,8 +127,9 @@ class FileManager : public RefCountedBase<FileManager> {
                                SmallVectorImpl<char> *RealName = nullptr,
                                bool IsText = true, bool UseListing = false);
 
-  /// The statuses noteKnownStatus recorded, by absolute path with its "."
-  /// components removed and native separators (ASTWriter's spelling).
+  /// The statuses noteKnownStatus recorded, and those of the directories
+  /// getStatValue found, by absolute path with its "." components removed and
+  /// native separators (ASTWriter's spelling).
   struct KnownStatus;
   llvm::StringMap<const KnownStatus *, llvm::Arena &> KnownStatuses{Storage};
   /// The known status of \p Path, spelled any way that canonicalizes to it.
