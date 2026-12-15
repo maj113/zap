@@ -8723,11 +8723,25 @@ static NarrowingKind getNarrowingKindWithEmbedExpanded(
   const auto *Embed = dyn_cast<EmbedExpr>(Init->IgnoreParenImpCasts());
   if (!Embed || Embed->getDataElementCount() <= 1)
     return SCS.getNarrowingKind(S.Context, Init, ConstantValue, ConstantType);
-  for (const IntegerLiteral *Elt : Embed->underlying_data_elements())
+  // Whether a byte narrows depends on its value alone: check each value once,
+  // at its first element.
+  const StringLiteral *Data = Embed->getDataStringLiteral();
+  uint64_t Checked[4] = {};
+  unsigned I = Embed->getStartingElementPos();
+  for (auto It = Embed->underlying_data_elements().begin(),
+            End = Embed->underlying_data_elements().end();
+       It != End; ++It, ++I) {
+    uint32_t Value = Data->getCodeUnit(I);
+    bool Byte = Value < 256;
+    if (Byte && (Checked[Value / 64] >> (Value % 64) & 1))
+      continue;
     if (NarrowingKind NK =
-            SCS.getNarrowingKind(S.Context, Elt, ConstantValue, ConstantType);
+            SCS.getNarrowingKind(S.Context, *It, ConstantValue, ConstantType);
         NK != NK_Not_Narrowing)
       return NK;
+    if (Byte)
+      Checked[Value / 64] |= uint64_t(1) << (Value % 64);
+  }
   return NK_Not_Narrowing;
 }
 
