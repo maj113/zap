@@ -93,6 +93,7 @@ linux-x64/eh:classes0.o	8696 8ead5842c964796c
 linux-x64/lto:run	0 sum 11393\npoly 6625555501703533133\npair.a 1024\npair.b -11\npair.d*1000 44750\nfnv%1000003 657090\ndiv -301\n
 linux-x64/lto:smoke	7704 e2dd19ac78481c9a
 linux-x64/pch:pch0.o	4256 3bcf2cd7df1ae270
+linux-x64/pch:run	0 twice 42\npair 9\nholder 709\nadd 42\nderived 13\nenum 8\nheader 11\n
 linux-x64/pch:smoke	3888 dfb27dd5a889b2d6
 linux-x64/shared:lib.o	912 0e88458cb58fb17c
 linux-x64/shared:libsmoke.so	2264 7e6e72b3a5830ee8
