@@ -74,9 +74,6 @@ struct X86InstrFMA3Group {
     return (Attributes & KMergeMasked) != 0;
   }
 
-  /// Returns true iff the group of FMA opcodes holds k-zero-masked opcodes.
-  bool isKZeroMasked() const { return (Attributes &KZeroMasked) != 0; }
-
   /// Returns true iff the group of FMA opcodes holds any of k-masked opcodes.
   bool isKMasked() const {
     return (Attributes & (KMergeMasked | KZeroMasked)) != 0;

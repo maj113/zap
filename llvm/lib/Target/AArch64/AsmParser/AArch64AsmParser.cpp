@@ -1360,9 +1360,6 @@ public:
 
   bool isToken() const override { return Kind == k_Token; }
 
-  bool isTokenEqual(StringRef Str) const {
-    return Kind == k_Token && getToken() == Str;
-  }
   bool isSysCR() const { return Kind == k_SysCR; }
   bool isPrefetch() const { return Kind == k_Prefetch; }
   bool isTIndexHint() const { return Kind == k_TIndexHint; }
@@ -1663,12 +1660,6 @@ public:
     if (Reg >= AArch64::PN0 && Reg <= AArch64::PN15)
       Reg = Reg - AArch64::PN0 + AArch64::P0;
     Inst.addOperand(MCOperand::createReg(Reg));
-  }
-
-  void addPNRasPPRRegOperands(MCInst &Inst, unsigned N) const {
-    assert(N == 1 && "Invalid number of operands!");
-    Inst.addOperand(
-        MCOperand::createReg((getReg() - AArch64::PN0) + AArch64::P0));
   }
 
   void addVectorReg64Operands(MCInst &Inst, unsigned N) const {

@@ -68,12 +68,6 @@ bool X86_MC::is32BitMemOperand(const MCInst &MI, unsigned Op) {
   return isMemOperand(MI, Op, X86::GR32RegClassID);
 }
 
-#ifndef NDEBUG
-bool X86_MC::is64BitMemOperand(const MCInst &MI, unsigned Op) {
-  return isMemOperand(MI, Op, X86::GR64RegClassID);
-}
-#endif
-
 bool X86_MC::needsAddressSizeOverride(const MCInst &MI,
                                       const MCSubtargetInfo &STI,
                                       int MemoryOperand, uint64_t TSFlags) {
