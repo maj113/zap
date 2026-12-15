@@ -296,7 +296,7 @@ private:
   //===----------------------------------------------------===//
 
   /// Clears the mutable flag for a tree.  After this happens,
-  /// it is an error to call setLeft(), setRight(), and setHeight().
+  /// it is an error to call setLeft() and setRight().
   void markImmutable() {
     assert(isMutable() && "Mutable flag already removed.");
     IsMutable = false;
@@ -306,12 +306,6 @@ private:
   void markedCachedDigest() {
     assert(!hasCachedDigest() && "NoCachedDigest flag already removed.");
     IsDigestCached = true;
-  }
-
-  /// Changes the height of the tree.  Used internally by ImutAVLFactory.
-  void setHeight(unsigned h) {
-    assert(isMutable() && "Only a mutable tree can have its height changed.");
-    height = h;
   }
 
   static uint32_t computeDigest(ImutAVLTree *L, ImutAVLTree *R,
