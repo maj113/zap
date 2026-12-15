@@ -606,7 +606,9 @@ llvm::DIFile *CGDebugInfo::createFile(
   return F;
 }
 
-std::string CGDebugInfo::remapDIPath(StringRef Path) const {
+// Out of line: each of its many callers would inline the separator loop.
+LLVM_ATTRIBUTE_NOINLINE std::string
+CGDebugInfo::remapDIPath(StringRef Path) const {
   std::string Remapped = CGM.getCodeGenOpts().remapDebugPathPrefix(Path);
   // With target path separators (-ffile-reproducible, implied by the prefix
   // maps), a Windows host's backslashes in the paths of a POSIX target become
