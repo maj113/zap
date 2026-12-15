@@ -768,10 +768,6 @@ public:
   void SetPackIndexingExpr(SourceLocation EllipsisLoc, Expr *Pack);
 
   bool SetTypeSpecError();
-  void UpdateDeclRep(Decl *Rep) {
-    assert(isDeclRep((TST) TypeSpecType));
-    DeclRep = Rep;
-  }
   void UpdateTypeRep(ParsedType Rep) {
     assert(isTypeRep((TST) TypeSpecType));
     TypeRep = Rep;

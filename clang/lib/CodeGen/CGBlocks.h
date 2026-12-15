@@ -109,10 +109,6 @@ public:
   uint32_t getBitMask() const { return flags; }
   bool empty() const { return flags == 0; }
 
-  /// Answers whether the flags indicate that this field is an object
-  /// or block pointer that requires _Block_object_assign/dispose.
-  bool isSpecialPointer() const { return flags & BLOCK_FIELD_IS_OBJECT; }
-
   friend BlockFieldFlags operator|(BlockFieldFlags l, BlockFieldFlags r) {
     return BlockFieldFlags(l.flags | r.flags);
   }

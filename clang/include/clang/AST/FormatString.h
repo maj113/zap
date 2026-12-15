@@ -446,7 +446,6 @@ public:
     return amt + 1;
   }
 
-  bool usesDotPrefix() const { return UsesDotPrefix; }
   void setUsesDotPrefix() { UsesDotPrefix = true; }
 
 private:

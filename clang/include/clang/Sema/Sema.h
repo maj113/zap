@@ -12715,23 +12715,6 @@ public:
     operator=(const SynthesizedFunctionScope &) = delete;
   };
 
-  /// RAII object to ensure that a code synthesis context is popped on scope
-  /// exit.
-  class ScopedCodeSynthesisContext {
-    Sema &S;
-
-  public:
-    ScopedCodeSynthesisContext(Sema &S, const CodeSynthesisContext &Ctx)
-        : S(S) {
-      S.pushCodeSynthesisContext(Ctx);
-    }
-
-    ~ScopedCodeSynthesisContext() { S.popCodeSynthesisContext(); }
-    ScopedCodeSynthesisContext(const ScopedCodeSynthesisContext &) = delete;
-    ScopedCodeSynthesisContext &
-    operator=(const ScopedCodeSynthesisContext &) = delete;
-  };
-
   /// List of active code synthesis contexts.
   ///
   /// This vector is treated as a stack. As synthesis of one entity requires

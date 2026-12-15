@@ -507,7 +507,6 @@ public:
     Mask = (Mask & ~UMask) | (flag ? UMask : 0);
   }
   void removeUnaligned() { Mask &= ~UMask; }
-  void addUnaligned() { Mask |= UMask; }
 
   bool hasObjCGCAttr() const { return Mask & GCAttrMask; }
   GC getObjCGCAttr() const { return GC((Mask & GCAttrMask) >> GCAttrShift); }
@@ -1176,12 +1175,6 @@ public:
     QualType T = *this;
     T.addFastQualifiers(TQs);
     return T;
-  }
-
-  // Creates a type with exactly the given fast qualifiers, removing
-  // any existing fast qualifiers.
-  QualType withExactLocalFastQualifiers(unsigned TQs) const {
-    return withoutLocalFastQualifiers().withFastQualifiers(TQs);
   }
 
   // Removes fast qualifiers, but leaves any extended qualifiers in place.
@@ -2478,11 +2471,9 @@ public:
   bool isFloatingType() const;     // C99 6.2.5p11 (real floating + complex)
   bool isHalfType() const;         // OpenCL 6.1.1.1, NEON (IEEE 754-2008 half)
   bool isFloat16Type() const;      // C11 extension ISO/IEC TS 18661
-  bool isFloat32Type() const;
   bool isDoubleType() const;
   bool isBFloat16Type() const;
   bool isMFloat8Type() const;
-  bool isFloat128Type() const;
   bool isRealType() const;         // C99 6.2.5p17 (real floating + integer)
   bool isArithmeticType() const;   // C99 6.2.5p18 (integer + floating)
   bool isVoidType() const;         // C99 6.2.5p19
@@ -4056,14 +4047,6 @@ public:
     /// Is this parameter considered "consumed" by Objective-C ARC?
     /// Consumed parameters must have retainable object type.
     bool isConsumed() const { return (Data & IsConsumed); }
-    ExtParameterInfo withIsConsumed(bool consumed) const {
-      ExtParameterInfo copy = *this;
-      if (consumed)
-        copy.Data |= IsConsumed;
-      else
-        copy.Data &= ~IsConsumed;
-      return copy;
-    }
 
     bool hasPassObjectSize() const { return Data & HasPassObjSize; }
     ExtParameterInfo withHasPassObjectSize() const {
@@ -4201,13 +4184,6 @@ public:
         return ExtInfo(Bits | ProducesResultMask);
       else
         return ExtInfo(Bits & ~ProducesResultMask);
-    }
-
-    ExtInfo withCmseNSCall(bool cmseNSCall) const {
-      if (cmseNSCall)
-        return ExtInfo(Bits | CmseNSCallMask);
-      else
-        return ExtInfo(Bits & ~CmseNSCallMask);
     }
 
     ExtInfo withNoCallerSavedRegs(bool noCallerSavedRegs) const {
@@ -4881,17 +4857,6 @@ private:
 
   unsigned numTrailingObjects(OverloadToken<FunctionEffect>) const {
     return getNumFunctionEffects();
-  }
-
-  /// Determine whether there are any argument types that
-  /// contain an unexpanded parameter pack.
-  static bool containsAnyUnexpandedParameterPack(const QualType *ArgArray,
-                                                 unsigned numArgs) {
-    for (unsigned Idx = 0; Idx < numArgs; ++Idx)
-      if (ArgArray[Idx]->containsUnexpandedParameterPack())
-        return true;
-
-    return false;
   }
 
   FunctionProtoType(QualType result, ArrayRef<QualType> params,
@@ -7318,10 +7283,6 @@ inline bool Type::isFloat16Type() const {
   return isSpecificBuiltinType(BuiltinType::Float16);
 }
 
-inline bool Type::isFloat32Type() const {
-  return isSpecificBuiltinType(BuiltinType::Float);
-}
-
 inline bool Type::isDoubleType() const {
   return isSpecificBuiltinType(BuiltinType::Double);
 }
@@ -7332,10 +7293,6 @@ inline bool Type::isBFloat16Type() const {
 
 inline bool Type::isMFloat8Type() const {
   return isSpecificBuiltinType(BuiltinType::MFloat8);
-}
-
-inline bool Type::isFloat128Type() const {
-  return isSpecificBuiltinType(BuiltinType::Float128);
 }
 
 inline bool Type::isNullPtrType() const {

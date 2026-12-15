@@ -63,8 +63,6 @@ public:
 
   RecordArgABI getRecordArgABI(const CXXRecordDecl *RD) const override;
 
-  bool isSRetParameterAfterThis() const override { return true; }
-
   bool isThisCompleteObject(GlobalDecl GD) const override {
     // The Microsoft ABI doesn't use separate complete-object vs.
     // base-object variants of constructors, but it does of destructors.

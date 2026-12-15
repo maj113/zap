@@ -240,18 +240,6 @@ public:
 
   const_decl_iterator end() const { return CorrectionDecls.end(); }
 
-  /// Returns whether this typo correction is correcting to a
-  /// declaration that was declared in a module that has not been imported.
-
-  /// Extra diagnostics are printed after the first diagnostic for the typo.
-  /// This can be used to attach external notes to the diag.
-  void addExtraDiagnostic(PartialDiagnostic PD) {
-    ExtraDiagnostics.push_back(std::move(PD));
-  }
-  ArrayRef<PartialDiagnostic> getExtraDiagnostics() const {
-    return ExtraDiagnostics;
-  }
-
 private:
   bool hasCorrectionDecl() const {
     return (!isKeyword() && !CorrectionDecls.empty());
@@ -266,8 +254,6 @@ private:
   unsigned CallbackDistance = 0;
   SourceRange CorrectionRange;
   bool ForceSpecifierReplacement = false;
-
-  SmallVector<PartialDiagnostic, 0> ExtraDiagnostics;
 };
 
 /// Base class for callback objects used by Sema::CorrectTypo to check

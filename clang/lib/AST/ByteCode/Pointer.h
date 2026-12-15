@@ -922,8 +922,6 @@ public:
     }
     return false;
   }
-  /// Checks if the storage is a static temporary.
-  bool isStaticTemporary() const { return isStatic() && isTemporary(); }
 
   /// Checks if the field is mutable.
   bool isMutable() const {

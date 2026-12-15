@@ -27,7 +27,6 @@ struct DeclOrExpr {
 
   bool isExpr() const { return isa_and_nonnull<const Expr *>(V); }
   bool isDecl() const { return isa_and_nonnull<const Decl *>(V); }
-  bool isValueDecl() const { return isa_and_nonnull<ValueDecl>(asDecl()); }
   bool isVarDecl() const { return isa_and_nonnull<VarDecl>(asDecl()); }
 
   const Expr *asExpr() const { return dyn_cast<const Expr *>(V); }
