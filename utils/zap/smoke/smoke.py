@@ -5,10 +5,11 @@ Builds small C and C++ programs (cases/) for x86-64 and AArch64 as COFF (Windows
 Mach-O (macOS): -O0 and -O2, -g, -flto, thread-local storage, varargs, atomics, vector intrinsics, inline
 assembly, C++ static initialization, virtual dispatch and exceptions (MSVC and Itanium), SEH, a C++ precompiled
 header read by its user, and static and shared linking with lld for each format. Every case compiles and links;
-the Windows x64 programs run here and
-the Linux x86-64 ones run with --wsl (one wsl call for all). Each output file and each program's output is
-compared with golden.txt, recorded from the current toolchain with --record. The outputs are deterministic: no
-identification, no time stamps, no build paths, and the hashes ignore the compiler's repository and revision.
+the Windows x64 programs run here and the Linux x86-64 ones run with --wsl (one wsl call for all). On a Linux
+host the cases that need the MSVC and Windows SDK headers and libraries are skipped and the Linux x86-64 programs
+run there. Each output file and each program's output is compared with golden.txt, recorded from the current
+toolchain with --record. The outputs are deterministic: no identification, no time stamps, no build paths, and
+the hashes ignore the compiler's repository and revision.
 Programs without a C library here use cases/smoke.h's runtime (raw system calls; Windows AArch64 bare).
 
 Usage: smoke.py --toolchain DIR [--record] [--wsl] [--jobs N] [--scratch DIR] [--only SUBSTRING]
@@ -39,7 +40,10 @@ PLATFORMS = {
     "mac-x64": ("x86_64-apple-macos13", "darwin"),
     "mac-arm64": ("arm64-apple-macos13", "darwin"),
 }
-RUNS_HERE = {"win-x64"}
+# The programs that run on this host: Windows x64 here, Linux x86-64 on a Linux x86-64 host (else with --wsl).
+WINDOWS_HOST = os.name == "nt"
+RUNS_HERE = {"win-x64"} if WINDOWS_HOST else \
+    {"linux-x64"} if sys.platform == "linux" and os.uname().machine == "x86_64" else set()
 RUNS_WSL = {"linux-x64"}
 
 DETERMINISTIC = ["-fno-ident", "-fdebug-compilation-dir=.", "-gno-codeview-command-line"]
@@ -49,13 +53,19 @@ class Case:
     """A program: its sources (each with extra compile options), how it links, and whether it runs."""
 
     def __init__(self, name, sources, opt="-O2", link="exe", flags=(), platforms=None, run=True,
-                 runtime=False, pch=None):
+                 runtime=False, pch=None, sdk=False):
         self.name, self.sources, self.opt, self.link = name, sources, opt, link
         # A C++ header the sources read as a precompiled header (-include-pch), built first with their options.
         self.pch = pch
         self.flags, self.platforms, self.run = list(flags), platforms, run
         # Needs the target's runtime to link (TLS, SEH): only an object where there is none here.
         self.runtime = runtime
+        # Includes the Windows SDK's headers (windows.h) on every platform.
+        self.sdk = sdk
+
+    def needs_sdk(self, plat):
+        """Whether the case needs the MSVC and Windows SDK headers and libraries, which only a Windows host has."""
+        return PLATFORMS[plat][1] == "hosted" or self.sdk
 
 
 C_CASES = [
@@ -77,7 +87,7 @@ C_CASES = [
     Case("classes", ["classes.cpp"]),
     Case("pch", ["pch.cpp"], pch="pch.h"),
     Case("eh", ["classes.cpp"], flags=["-DSMOKE_EXCEPTIONS"], link="obj-unless-hosted"),
-    Case("seh", ["seh.c"], "-O1", platforms=["win-x64", "win-arm64"], runtime=True),
+    Case("seh", ["seh.c"], "-O1", platforms=["win-x64", "win-arm64"], runtime=True, sdk=True),
     Case("static", ["libmain.c", "lib.c"], link="static"),
     Case("shared", ["libmain.c", "lib.c"], link="shared"),
 ]
@@ -296,6 +306,9 @@ def main():
     work = [(plat, case) for case in C_CASES for plat in PLATFORMS
             if (case.platforms is None or plat in case.platforms)
             and (not args.only or args.only in plat + "/" + case.name)]
+    # Without the Windows SDK (any host but Windows) its cases are skipped; --record keeps their golden results.
+    skipped = set() if WINDOWS_HOST else {plat + "/" + case.name for plat, case in work if case.needs_sdk(plat)}
+    work = [(plat, case) for plat, case in work if plat + "/" + case.name not in skipped]
 
     linux_programs = {}
 
@@ -345,13 +358,15 @@ def main():
         if args.wsl is False:  # keep the WSL results recorded by an earlier --wsl run
             recorded.update({k: v for k, v in golden.items() if k.endswith(":run") and k.startswith("linux-")
                              and k not in recorded})
+        recorded.update({k: v for k, v in golden.items() if k.partition(":")[0] in skipped})
         with open(GOLDEN, "w", encoding="utf-8", newline="\n") as f:
             f.write("# Recorded by smoke.py --record: <platform>/<case>:<output>\\t<size> <sha256/16>, or\n"
                     "# <platform>/<case>:run\\t<exit status> <standard output>.\n")
             for name in sorted(recorded):
                 f.write("%s\t%s\n" % (name, recorded[name]))
         print("smoke: recorded %d results in %s" % (len(recorded), GOLDEN))
-    print("smoke: %d cases, %d failures" % (len(done), failures))
+    print("smoke: %d cases, %d failures%s" % (len(done), failures, ", %d skipped (no Windows SDK on this host)" %
+                                             len(skipped) if skipped else ""))
     return 1 if failures else 0
 
 
