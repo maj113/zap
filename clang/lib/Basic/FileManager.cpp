@@ -716,9 +716,9 @@ std::error_code FileManager::getStatValue(StringRef Path,
     // It is more efficient to do "open+fstat" on success than it is to do
     // "stat+open".
     //
-    // Because of this, check to see if the file exists with 'open'.  If the
-    // open succeeds, use fstat to get the stat info. A listed regular file
-    // needs neither its real path nor the fstat.
+    // Because of this, check to see if the file exists with 'open', which
+    // gets the stat info too. A listed regular file needs neither its real
+    // path nor the stat info.
     ++NumOpenCalls;
     bool ListedFile = Listed && !ListedName.empty() &&
                       Listed->type() == llvm::sys::fs::file_type::regular_file;
@@ -726,18 +726,13 @@ std::error_code FileManager::getStatValue(StringRef Path,
     llvm::Expected<llvm::sys::fs::file_t> FD =
         llvm::sys::fs::openNativeFileForRead(
             Path, IsText ? llvm::sys::fs::OF_Text : llvm::sys::fs::OF_None,
-            ListedFile ? nullptr : RealName);
+            ListedFile ? nullptr : RealName, Listed ? nullptr : &Status);
     if (!FD) {
-      // If the open fails, our "stat" fails.
+      // If the open fails, or (rarely) its stat info, our "stat" fails.
       RetCode = llvm::errorToErrorCode(FD.takeError());
-    } else if (Listed) {
-      Status = *Listed;
-      *F = *FD;
-    } else if ((RetCode = llvm::sys::fs::status(*FD, Status))) {
-      // fstat rarely fails.  If it does, claim the initial open didn't
-      // succeed.
-      llvm::sys::fs::closeFile(*FD);
     } else {
+      if (Listed)
+        Status = *Listed;
       *F = *FD;
     }
     if (ListedFile)
