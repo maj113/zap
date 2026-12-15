@@ -60,7 +60,6 @@ public:
     InputClass,
     UnknownClass,
     FlagClass,
-    FlagOrEqClass,
     JoinedClass,
     ValuesClass,
     SeparateClass,
@@ -157,7 +156,6 @@ public:
     case JoinedClass:
     case JoinedAndSeparateClass:
       return RenderJoinedStyle;
-    case FlagOrEqClass:
     case SeparateOrEqClass:
       return RenderEqStyle;
     case CommaJoinedClass:
