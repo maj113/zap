@@ -265,21 +265,13 @@ template <> struct simplify_type<const WeakTrackingVH> {
   }
 };
 
-/// Value handle that asserts if the Value is deleted.
+/// Value handle that stands for a pointer to a Value that must not be deleted
+/// while the handle is live.
 ///
-/// This is a Value Handle that points to a value and asserts out if the value
-/// is destroyed while the handle is still live.  This is very useful for
-/// catching dangling pointer bugs and other things which can be non-obvious.
-/// One particularly useful place to use this is as the Key of a map.  Dangling
-/// pointer bugs often lead to really subtle bugs that only occur if another
-/// object happens to get allocated to the same address as the old one.  Using
-/// an AssertingVH ensures that an assert is triggered as soon as the bad
-/// delete occurs.
-///
-/// Note that an AssertingVH handle does *not* follow values across RAUW
-/// operations.  This means that RAUW's need to explicitly update the
-/// AssertingVH's as it moves.  This is required because in non-assert mode this
-/// class turns into a trivial wrapper around a pointer.
+/// Zap builds without the ABI-breaking checks, so this class is a trivial
+/// wrapper around a pointer: it neither asserts on deletion nor follows
+/// values across RAUW.  RAUW's need to explicitly update the AssertingVH's as
+/// it moves.
 template <typename ValueTy>
 class AssertingVH {
   friend struct DenseMapInfo<AssertingVH<ValueTy>>;
@@ -437,24 +429,12 @@ public:
   virtual void allUsesReplacedWith(Value *) {}
 };
 
-/// Value handle that poisons itself if the Value is deleted.
+/// Value handle for a pointer to a Value that may outlive the value.
 ///
-/// This is a Value Handle that points to a value and poisons itself if the
-/// value is destroyed while the handle is still live.  This is very useful for
-/// catching dangling pointer bugs where an \c AssertingVH cannot be used
-/// because the dangling handle needs to outlive the value without ever being
-/// used.
-///
-/// One particularly useful place to use this is as the Key of a map. Dangling
-/// pointer bugs often lead to really subtle bugs that only occur if another
-/// object happens to get allocated to the same address as the old one. Using
-/// a PoisoningVH ensures that an assert is triggered if looking up a new value
-/// in the map finds a handle from the old value.
-///
-/// Note that a PoisoningVH handle does *not* follow values across RAUW
-/// operations. This means that RAUW's need to explicitly update the
-/// PoisoningVH's as it moves. This is required because in non-assert mode this
-/// class turns into a trivial wrapper around a pointer.
+/// Zap builds without the ABI-breaking checks, so this class is a trivial
+/// wrapper around a pointer: it does not poison itself on deletion and does
+/// not follow values across RAUW.  RAUW's need to explicitly update the
+/// PoisoningVH's as it moves.
 template <typename ValueTy>
 class PoisoningVH final {
   friend struct DenseMapInfo<PoisoningVH<ValueTy>>;

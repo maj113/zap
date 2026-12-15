@@ -52,11 +52,7 @@
 #endif
 #include <sys/types.h>
 
-#if defined(_WIN64)
 typedef signed __int64 ssize_t;
-#else
-typedef signed int ssize_t;
-#endif /* _WIN64 */
 
 #endif /* _MSC_VER */
 

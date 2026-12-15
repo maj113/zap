@@ -112,12 +112,7 @@ static
     cpuid(regs, 0);
     const int max_id = *eax;
     cpuid(regs, 1);
-#if defined(__amd64__) || defined(_M_X64)
     features |= SSE2;
-#else
-    if (*edx & (1UL << 26))
-      features |= SSE2;
-#endif
     if (*ecx & (1UL << 9))
       features |= SSSE3;
     if (*ecx & (1UL << 19))

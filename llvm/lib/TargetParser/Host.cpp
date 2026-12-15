@@ -48,7 +48,7 @@ static bool getX86CpuIDAndInfo(unsigned value, unsigned *rEAX, unsigned *rEBX,
                                unsigned *rECX, unsigned *rEDX) {
 #if !defined(_MSC_VER)
   return !__get_cpuid(value, rEAX, rEBX, rECX, rEDX);
-#elif defined(_MSC_VER)
+#else
   // The MSVC intrinsic is portable across x86 and x64.
   int registers[4];
   __cpuid(registers, value);
@@ -57,8 +57,6 @@ static bool getX86CpuIDAndInfo(unsigned value, unsigned *rEAX, unsigned *rEBX,
   *rECX = registers[2];
   *rEDX = registers[3];
   return false;
-#else
-  return true;
 #endif
 }
 
@@ -105,13 +103,9 @@ using namespace llvm::sys::detail::x86;
 static bool getX86CpuIDAndInfoEx(unsigned value, unsigned subleaf,
                                  unsigned *rEAX, unsigned *rEBX, unsigned *rECX,
                                  unsigned *rEDX) {
-  // TODO(boomanaiden154): When the minimum toolchain versions for gcc and clang
-  // are such that __cpuidex is defined within cpuid.h for both, we can remove
-  // the __get_cpuid_count function and share the MSVC implementation between
-  // all three.
 #if !defined(_MSC_VER)
   return !__get_cpuid_count(value, subleaf, rEAX, rEBX, rECX, rEDX);
-#elif defined(_MSC_VER)
+#else
   int registers[4];
   __cpuidex(registers, value, subleaf);
   *rEAX = registers[0];
@@ -119,8 +113,6 @@ static bool getX86CpuIDAndInfoEx(unsigned value, unsigned subleaf,
   *rECX = registers[2];
   *rEDX = registers[3];
   return false;
-#else
-  return true;
 #endif
 }
 

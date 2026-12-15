@@ -163,20 +163,12 @@ static bool isReturnAddress(DWORD64 Address) {
   if (!Module || Address - DWORD64(Module) < 8)
     return false;
   const uint8_t *A = reinterpret_cast<const uint8_t *>(Address);
-#if defined(_M_X64)
   // call rel32; call [rip+disp32]; call reg (with or without REX.B);
   // call [reg+disp8]; call [reg+disp32].
   return A[-5] == 0xE8 || (A[-6] == 0xFF && A[-5] == 0x15) ||
          (A[-2] == 0xFF && (A[-1] & 0xF8) == 0xD0) ||
          (A[-3] == 0xFF && (A[-2] & 0xF8) == 0x50) ||
          (A[-6] == 0xFF && (A[-5] & 0xF8) == 0x90);
-#else
-  // BL imm26; BLR Xn.
-  uint32_t Instruction;
-  memcpy(&Instruction, A - 4, 4);
-  return (Instruction & 0xFC000000) == 0x94000000 ||
-         (Instruction & 0xFFFFFC1F) == 0xD63F0000;
-#endif
 }
 
 /// Prints the frames of C (the caller's when null), innermost first, as
@@ -194,11 +186,7 @@ static void LocalPrintStackTrace(raw_ostream &OS, PCONTEXT C) {
   NT_TIB *Tib = reinterpret_cast<NT_TIB *>(NtCurrentTeb());
   DWORD64 StackLow = DWORD64(Tib->StackLimit);
   DWORD64 StackHigh = DWORD64(Tib->StackBase);
-#if defined(_M_X64)
   DWORD64 &PC = Context.Rip, &SP = Context.Rsp;
-#else
-#error Zap's Windows host is x86-64.
-#endif
 
   bool Scanned = false;
   for (unsigned Frame = 0; Frame < 256 && PC; ++Frame) {
