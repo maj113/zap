@@ -24,7 +24,6 @@
 #include "llvm/Support/RWMutex.h"
 #include <atomic>
 #include <cstdint>
-#include <functional>
 #include <mutex>
 
 namespace llvm {
@@ -38,7 +37,8 @@ struct ConcurrentContextState {
   sys::RWMutex NamesLock;
   bool Concurrent = false;
   /// Takes the diagnostics while concurrent (LLVMContext::setConcurrent).
-  std::function<void(const DiagnosticInfo &)> DiagnosticSink;
+  void (*DiagnosticSink)(void *SinkCtx, const DiagnosticInfo &DI) = nullptr;
+  void *DiagnosticSinkCtx = nullptr;
   /// The current concurrent phase's number, unique in the process (across
   /// contexts too): per-thread caches of a phase start empty, and a thread's
   /// cache never outlives its context's phase.

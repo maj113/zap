@@ -137,11 +137,12 @@ public:
 
   /// While set, several threads run machine code generation on a
   /// module of this context (llvm/CodeGen/ParallelMachineCodeGen.h): its
-  /// uniquing tables and value handles take a lock, and \p DiagnosticSink
+  /// uniquing tables and value handles take a lock, and \p Sink(SinkCtx, DI)
   /// takes the diagnostics (under the lock) in place of the handler.
-  LLVM_ABI void
-  setConcurrent(bool Concurrent,
-                std::function<void(const DiagnosticInfo &)> DiagnosticSink = {});
+  LLVM_ABI void setConcurrent(bool Concurrent,
+                              void (*Sink)(void *SinkCtx,
+                                           const DiagnosticInfo &DI) = nullptr,
+                              void *SinkCtx = nullptr);
 
   /// Whether several threads currently work on a module of this context.
   LLVM_ABI bool isConcurrent() const;

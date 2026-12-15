@@ -553,54 +553,20 @@ bool IRRunPass::runOnModule(Module &M) {
   }
 
   // Passes read the bodies of direct callees (CodeGenPrepare: a callee that
-  // returns one global); the schedule orders a function after them.
-  ConcurrentIRSchedule Schedule(Order, Threads);
-  SmallVector<SmallVector<std::pair<DiagnosticSeverity, std::string>, 0>, 0>
-      Diags(N);
-
-  auto WaitFor = [&](ArrayRef<unsigned> Fns) { Schedule.waitFor(Fns); };
-  ConcurrentIRPhase Phase(M, Order, WaitFor);
-  auto Work = [&](unsigned W) {
-    InIRPhase = Threads > 1;
-    for (unsigned I; (I = Schedule.take()) != ~0u;) {
-      CurIdx = I;
-      if (Threads > 1)
-        Phase.setFunction(I, Order[I]);
-      Workers[W]->run(*Order[I]);
-      if (Threads > 1)
-        Phase.setFunction(~0u, nullptr);
-      CurIdx = ~0u;
-      Schedule.finish(I);
-    }
-    InIRPhase = false;
-  };
-
+  // returns one global); the phase orders a function after them.
   if (Threads == 1) {
-    Work(0);
+    for (Function *F : Order)
+      Workers[0]->run(*F);
   } else {
-    M.getContext().setConcurrent(true, [&Diags](const DiagnosticInfo &DI) {
-      std::string Text;
-      raw_string_ostream OS(Text);
-      DiagnosticPrinterRawOStream DP(OS);
-      DI.print(DP);
-      assert(CurIdx != ~0u && "diagnostic outside a function's passes");
-      Diags[CurIdx].emplace_back(DI.getSeverity(), std::move(Text));
+    runConcurrentIRPhase(M, Order, Threads, [&](unsigned W, unsigned I) {
+      InIRPhase = true;
+      Workers[W]->run(*Order[I]);
+      InIRPhase = false;
     });
-    SmallVector<llvm::thread, 0> Pool;
-    for (unsigned W = 1; W != Threads; ++W)
-      Pool.emplace_back(std::optional<unsigned>(16u << 20), Work, W);
-    Work(0);
-    for (llvm::thread &T : Pool)
-      T.join();
-    Phase.end();
-    M.getContext().setConcurrent(false);
   }
 
   for (std::unique_ptr<legacy::FunctionPassManager> &FPM : Workers)
     FPM->doFinalization();
-  for (unsigned I = 0; I != N; ++I)
-    for (auto &[Severity, Text] : Diags[I])
-      M.getContext().diagnose(DiagnosticInfoGeneric(Text, Severity));
   return true;
 }
 
@@ -694,7 +660,7 @@ bool RunPass::runOnModule(Module &M) {
 
   Ph.Concurrent = Threads > 1;
   if (Ph.Concurrent) {
-    M.getContext().setConcurrent(true, [](const DiagnosticInfo &DI) {
+    M.getContext().setConcurrent(true, [](void *, const DiagnosticInfo &DI) {
       std::string Text;
       raw_string_ostream OS(Text);
       DiagnosticPrinterRawOStream DP(OS);

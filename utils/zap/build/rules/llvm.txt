@@ -86,7 +86,7 @@ library LLVMCore llvm/lib/IR/ AbstractCallSite AsmWriter Attributes BasicBlock
     DebugProgramInstruction DebugLoc DiagnosticHandler DiagnosticInfo DiagnosticPrinter Dominators EHPersonalities
     FPEnv Function GVMaterializer Globals Intrinsics IRBuilder SSAContext InlineAsm
     Instruction Instructions IntrinsicInst LLVMContext LLVMContextImpl LegacyPassManager MDBuilder
-    MemoryModelRelaxationAnnotations Mangler Metadata Module Operator PatternMatch ParallelFunctionPassAdaptor Pass
+    MemoryModelRelaxationAnnotations Mangler Metadata Module Operator PatternMatch Pass
     PassInstrumentation PassManager PassRegistry ProfDataUtils ProfileSummary Type
     TypeFinder Use User Value ValueSymbolTable VectorTypeUtils Verifier VFABIDemangler
     RuntimeLibcalls
@@ -260,8 +260,9 @@ library LLVMSelectionDAG llvm/lib/CodeGen/SelectionDAG/ DAGCombiner FastISel Fun
     SelectionDAGAddressAnalysis SelectionDAGDumper SelectionDAGISel SelectionDAGTargetInfo TargetLowering
     INCLUDES llvm/lib/CodeGen/SelectionDAG FLAGS linux:-Werror=global-constructors linux:-Wno-global-constructors
     DEPENDS llvm_tables
-library LLVMPasses llvm/lib/Passes/ PassBuilder PassBuilderPipelines RunCodeGen StandardInstrumentations
-    INCLUDES llvm/lib/Passes FLAGS linux:-Werror=global-constructors
+library LLVMPasses llvm/lib/Passes/ ParallelFunctionPipeline PassBuilder PassBuilderPipelines RunCodeGen
+    StandardInstrumentations
+    INCLUDES ${generated}/llvm/lib/Passes llvm/lib/Passes FLAGS linux:-Werror=global-constructors
     linux:-Wno-global-constructors DEPENDS llvm_tables
 library LLVMCoroutines llvm/lib/Transforms/Coroutines/ Coroutines CoroAnnotationElide CoroCleanup
     CoroConditionalWrapper CoroEarly CoroElide CoroFrame CoroSplit SuspendCrossingInfo SpillUtils
