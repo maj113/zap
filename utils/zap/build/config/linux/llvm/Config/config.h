@@ -8,7 +8,7 @@
 #include "llvm/Config/llvm-config.h"
 
 /* Bug report URL. */
-#define BUG_REPORT_URL "https://github.com/llvm/llvm-project/issues/"
+#define BUG_REPORT_URL "https://github.com/maj113/zap/issues/"
 
 /* Define to 1 to enable backtraces, and to 0 otherwise. */
 #define ENABLE_BACKTRACES 1
@@ -214,7 +214,7 @@
 /* #undef LLVM_ENABLE_LIBXML2 */
 
 /* Define to the address where bug reports for this package should be sent. */
-#define PACKAGE_BUGREPORT "https://github.com/llvm/llvm-project/issues/"
+#define PACKAGE_BUGREPORT "https://github.com/maj113/zap/issues/"
 
 /* Define to the full name of this package. */
 #define PACKAGE_NAME "LLVM"
