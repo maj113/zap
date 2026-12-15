@@ -37,7 +37,8 @@
  *   generate OUTPUT... FROM INPUT... [DEPFILE file] [TOOL program] RUN COMMAND...    (define_generator)
  *   precompile TARGET HEADER [TARGETS user...] [EXCLUDE pattern...]   a precompiled header (${precompile_create},
  *       ${precompile_use}: $header, $pch); revision: ${revision} and ${repository} of the source's git
- *   copy FILE... TO DIR [OUTPUT name]; configure IN OUT; check TARGET RUN COMMAND...; pch TARGET HEADER
+ *   copy FILE... TO DIR [OUTPUT name]; alias FILE TO DIR OUTPUT name (a hard link on Windows, a symbolic link
+ *       on Linux); configure IN OUT; check TARGET RUN COMMAND...; pch TARGET HEADER
  *   identity COMMAND...             the release identity (identity); default TARGET-OR-FILE...
  * Variables the tool reads: ${python}, ${cxx}, ${cc}, ${ar}, ${rc}, ${std}, ${compile_tail} ($depfile, $out,
  * $in), ${asm} (.asm and .S: $out, $in, $flags), ${test_objects}, ${bundle_template}, ${test_runner},
@@ -574,6 +575,26 @@ static bool copy_file(const char* from, const char* to) {
     static Buf data;
     return read_file(from, nullptr, &data) && write_bytes(to, data.s, data.n);
 }
+/* A hard link TO of FROM (FILE_LINK_INFORMATION: ReplaceIfExists, RootDirectory, FileNameLength, FileName) */
+static bool alias_file(const char* from, const char* to) {
+    static wchar_t name[32768];
+    UNICODE_STRING target = nt_name(to, name);
+    static struct {
+        BOOLEAN replace;
+        HANDLE root;
+        ULONG bytes;
+        WCHAR name[32768];
+    } link;
+    link.replace = TRUE;
+    link.root = nullptr;
+    link.bytes = target.Length;
+    memcpy(link.name, target.Buffer, target.Length);
+    HANDLE h = open_file(object_of(from), 0x100 /* FILE_WRITE_ATTRIBUTES */, FILE_OPEN, FILE_NON_DIRECTORY_FILE);
+    IO_STATUS_BLOCK io;
+    bool ok = h && NtSetInformationFile(h, &io, &link, sizeof link, 11 /* FileLinkInformation */) >= 0;
+    if (h) NtClose(h);
+    return ok;
+}
 static int processors() {
     /* Ninja's default count, capped at one per free GiB of commit past the first:
        SYSTEM_BASIC_INFORMATION's page size (+8) and CPUs (+56), SYSTEM_PERFORMANCE_INFORMATION's commit
@@ -677,6 +698,11 @@ static bool copy_file(const char* from, const char* to) {
     char* data = read_file(from, &n);
     return data && write_bytes(to, data, n) && sys_statx(kAtCurrentDirectory, from, 0, kStatxMode, &st) >= 0 &&
            sys_chmod(to, st.mode & 07777) >= 0;
+}
+/* A symbolic link TO of FROM, by FROM's name: both are in one directory */
+static bool alias_file(const char* from, const char* to) {
+    sys_unlink(to);
+    return sys_symlink(find_last(from, '/') ? find_last(from, '/') + 1 : from, to) >= 0;
 }
 static int processors() {
     uint64_t mask[16] = {};
@@ -2472,8 +2498,10 @@ static void define_generator(const Words& words) {
     e->cwd = config.source;
     e->label = e->outputs.v[0]->path;
 }
-/* copy FILE... TO DIR [OUTPUT name]: copies each file into DIR; the copies are ${copied}. */
-static void define_copy(const Words& words) {
+/* copy FILE... TO DIR [OUTPUT name]: copies each file into DIR; the copies are ${copied}. alias FILE TO DIR
+   OUTPUT name: the same as a hard link (Windows) or a symbolic link (Linux) in FILE's directory, for a
+   program's other names; also in ${copied}. */
+static void define_copy(const Words& words, bool alias = false) {
     Parts p = split(words);
     Words*& copied = variables.at("copied");
     if (!copied) copied = make<Words>();
@@ -2487,7 +2515,7 @@ static void define_copy(const Words& words) {
             Edge* e = new_edge();
             add_output(e, to);
             e->inputs.push(node(from));
-            add_words(&e->args, "=copy", from, to, nullptr);
+            add_words(&e->args, alias ? "=alias" : "=copy", from, to, nullptr);
             e->label = from;
             copied->push(to);
         }
@@ -2690,6 +2718,11 @@ static int copy_builtin(const Words& args, Buf* out) {
     out->put(fmt("cannot copy %s\n", args.v[1]));
     return 1;
 }
+static int alias_builtin(const Words& args, Buf* out) {
+    if (alias_file(args.v[1], args.v[2])) return 0;
+    out->put(fmt("cannot link %s to %s\n", args.v[2], args.v[1]));
+    return 1;
+}
 /* =stamp_identity IMAGE VERSION [COMMIT] STAMP writes the build identity (${identity_number},
    ${identity_commit}) after the marker "PROJECT build identity:" and its NUL in the linked image, so a new
    commit relinks nothing: the version (u64, little-endian), then the commit's 40 hex digits or 40 zero bytes.
@@ -2870,6 +2903,7 @@ static const struct {
 } builtins[] = {
     {"=stamp", stamp_builtin},
     {"=copy", copy_builtin},
+    {"=alias", alias_builtin},
     {"=stamp_identity", stamp_identity_builtin},
     {"=application_state_sources", application_state_sources_builtin},
     {"=wait_for", wait_for_builtin},
@@ -3362,7 +3396,7 @@ static void define_test(const Words& words) {
 }
 
 /* The format of the rules this tool reads: rules that need a newer tool say so (format N) */
-static const int kRulesFormat = 2;
+static const int kRulesFormat = 3;
 static void define_precompiled(const Words& words) {
     Parts p = split(words);
     Precompiled* c = make<Precompiled>();
@@ -3440,6 +3474,7 @@ static void evaluate() {
         else if (same(word, "options")) apply_options(words);
         else if (same(word, "generate")) define_generator(words);
         else if (same(word, "copy")) define_copy(words);
+        else if (same(word, "alias")) define_copy(words, true);
         else if (same(word, "stubs")) define_stubs(words);
         else if (same(word, "configure")) configure_file(words.v[0], words.v[1]);
         else if (same(word, "identity")) identity(words);
