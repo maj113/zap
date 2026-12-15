@@ -17,9 +17,6 @@
 
 #ifdef _WIN32
 #include "llvm/Support/Windows/WindowsSupport.h"
-#else
-#include <cerrno>
-#include <climits>
 #endif
 
 using namespace llvm;
@@ -316,50 +313,8 @@ bool sys::localCalendarTime(std::time_t T, std::tm &Result) {
 #else
 std::time_t sys::currentTime() { return ::time(nullptr); }
 
-/// gmtime_r as glibc's: any time whose year fits in an int (else false and
-/// EOVERFLOW), the zone GMT. The date from the days since 1970 is the
-/// proleptic Gregorian calendar's (Howard Hinnant's civil_from_days).
 bool sys::utcCalendarTime(std::time_t T, std::tm &Result) {
-  constexpr int64_t DaySeconds = 24 * 60 * 60;
-  int64_t Days = T / DaySeconds, Rest = T % DaySeconds;
-  if (Rest < 0) {
-    Rest += DaySeconds;
-    --Days;
-  }
-  // The years of 400 (146,097 days) from 0000-03-01.
-  int64_t Shifted = Days + 719468;
-  int64_t Era = (Shifted >= 0 ? Shifted : Shifted - 146096) / 146097;
-  int64_t DayOfEra = Shifted - Era * 146097;
-  int64_t YearOfEra =
-      (DayOfEra - DayOfEra / 1460 + DayOfEra / 36524 - DayOfEra / 146096) /
-      365;
-  int64_t DayOfYear =
-      DayOfEra - (365 * YearOfEra + YearOfEra / 4 - YearOfEra / 100);
-  int64_t MonthFromMarch = (5 * DayOfYear + 2) / 153;
-  int Month = int(MonthFromMarch < 10 ? MonthFromMarch + 2
-                                      : MonthFromMarch - 10); // 0-11
-  int64_t Year = YearOfEra + Era * 400 + (Month < 2) - 1900;
-  if (Year < INT_MIN || Year > INT_MAX) {
-    errno = EOVERFLOW;
-    return false;
-  }
-  static constexpr int DaysBefore[] = {0,   31,  59,  90,  120, 151,
-                                       181, 212, 243, 273, 304, 334};
-  int64_t FullYear = Year + 1900;
-  bool Leap =
-      FullYear % 4 == 0 && (FullYear % 100 != 0 || FullYear % 400 == 0);
-  Result.tm_year = int(Year);
-  Result.tm_mon = Month;
-  Result.tm_mday = int(DayOfYear - (153 * MonthFromMarch + 2) / 5 + 1);
-  Result.tm_yday = DaysBefore[Month] + (Leap && Month > 1) + Result.tm_mday - 1;
-  Result.tm_wday = int((Days % 7 + 11) % 7); // 1970-01-01: Thursday
-  Result.tm_hour = int(Rest / 3600);
-  Result.tm_min = int(Rest / 60 % 60);
-  Result.tm_sec = int(Rest % 60);
-  Result.tm_isdst = 0;
-  Result.tm_gmtoff = 0;
-  Result.tm_zone = "GMT";
-  return true;
+  return ::gmtime_r(&T, &Result);
 }
 
 bool sys::localCalendarTime(std::time_t T, std::tm &Result) {

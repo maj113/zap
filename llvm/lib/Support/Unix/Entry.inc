@@ -6,15 +6,14 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// The entry point of the shipped programs on Linux, which link no C runtime
-// start files and no C++, math or compiler support library (only libc.so.6).
-// glibc's dynamic loader has loaded libc, relocated the image, set up libc
-// and the main thread's thread-local storage and run .preinit_array before it
-// jumps to _start, so libc's functions work although __libc_start_main never
-// runs. _start does what that function does for a program: it registers the
-// loader's finalizer (which runs .fini_array), runs .init_array, calls main
-// and leaves through libc's exit (the __cxa_atexit functions, the
-// finalizers, stdio's buffers).
+// The entry point of the shipped programs on Linux, static images that link
+// no C library, C++ library or compiler support library. The kernel jumps
+// to _start with argc, argv, the environment and the auxiliary vector on the
+// stack and no dynamic loader before it, so _start does what the loader and
+// __libc_start_main would: it sets up the main thread's thread-local storage
+// (LinuxThreads.cpp), runs .preinit_array and .init_array, calls main and
+// leaves through exit (LinuxThreads.cpp: thread_local destructors, the
+// atexit functions, .fini_array).
 //
 //===----------------------------------------------------------------------===//
 
@@ -25,28 +24,28 @@ const unsigned long *llvm::linux::AuxiliaryVector = nullptr;
 
 extern "C" {
 
-/// The environment, the one the kernel passed (libc.so.6 keeps its own
-/// pointer to the same array).
+/// The environment the kernel passed.
 char **environ = nullptr;
 
 /// The program's main, by another name: C++ code cannot refer to main.
 int programMain(int, char **) __asm__("main");
 
-int __cxa_atexit(void (*)(void *), void *, void *);
-
 /// The image's handle for __cxa_atexit (crtbegin.o's in a C runtime link).
 __attribute__((visibility("hidden"))) void *__dso_handle = &__dso_handle;
 
-/// The bounds of .init_array, which the linker defines.
-extern void (*__init_array_start[])(int, char **, char **)
+/// The bounds of .preinit_array and .init_array, which the linker defines.
+using Initializer = void (*)(int, char **, char **);
+extern Initializer __preinit_array_start[]
     __attribute__((visibility("hidden")));
-extern void (*__init_array_end[])(int, char **, char **)
+extern Initializer __preinit_array_end[]
     __attribute__((visibility("hidden")));
+extern Initializer __init_array_start[] __attribute__((visibility("hidden")));
+extern Initializer __init_array_end[] __attribute__((visibility("hidden")));
 
 /// \p Stack is the stack pointer at _start: argc, argv's entries, a null,
-/// the environment, a null, the auxiliary vector. \p Finalizer is the
-/// loader's, from rdx.
-[[noreturn, gnu::used]] void zapStart(long *Stack, void (*Finalizer)()) {
+/// the environment, a null, the auxiliary vector. Nothing here may read a
+/// thread-local variable (errno included) before startMainThread.
+[[noreturn, gnu::used]] void zapStart(long *Stack) {
   int Argc = int(Stack[0]);
   char **Argv = reinterpret_cast<char **>(Stack + 1);
   char **Environment = Argv + Argc + 1;
@@ -56,12 +55,11 @@ extern void (*__init_array_end[])(int, char **, char **)
     ++Variable;
   llvm::linux::AuxiliaryVector =
       reinterpret_cast<const unsigned long *>(Variable + 1);
-  if (Finalizer)
-    __cxa_atexit(reinterpret_cast<void (*)(void *)>(Finalizer), nullptr,
-                 nullptr);
-  for (auto *Initializer = __init_array_start;
-       Initializer != __init_array_end; ++Initializer)
-    (*Initializer)(Argc, Argv, Environment);
+  llvm::linux::startMainThread(llvm::linux::AuxiliaryVector);
+  for (Initializer *I = __preinit_array_start; I != __preinit_array_end; ++I)
+    (*I)(Argc, Argv, Environment);
+  for (Initializer *I = __init_array_start; I != __init_array_end; ++I)
+    (*I)(Argc, Argv, Environment);
   exit(programMain(Argc, Argv));
 }
 
@@ -74,7 +72,6 @@ __asm__(".text\n"
         "_start:\n"
         "  xor %ebp, %ebp\n"
         "  mov %rsp, %rdi\n"
-        "  mov %rdx, %rsi\n"
         "  and $-16, %rsp\n"
         "  call zapStart\n"
         "  ud2\n"

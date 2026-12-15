@@ -14,12 +14,13 @@ objects LLVMSupportBlake3 llvm/lib/Support/BLAKE3/ blake3.c blake3_dispatch.c bl
     INCLUDES llvm/lib/Support/BLAKE3 DEFINES profile,instrument:BLAKE3_NO_AVX2 profile,instrument:BLAKE3_NO_AVX512
     profile,instrument:BLAKE3_NO_SSE2 profile,instrument:BLAKE3_NO_SSE41 windows:ENABLE_OVERRIDE windows:ENABLE_PRELOAD
     windows:LLVM_INTEGRATED_CRT_ALLOC=\"rpmalloc\"
-# Every program's start and runtime: on Windows the entry point, exit, abort and errno; on Linux _start, the C++
-# runtime of libstdc++, the C library's system call wrappers and compiler-rt's 128-bit division and processor model
-# (libgcc's), so that they link only libc.so.6; an instrumented build links the C runtime, which compiler-rt's profile
-# runtime needs (profile.txt)
+# Every program's start and runtime: on Windows the entry point, exit, abort and errno; on Linux, where they are static
+# images, _start, the C library (system calls, threads and TLS, time zones, rpmalloc), the C++ runtime of libstdc++
+# and compiler-rt's 128-bit division and processor model (libgcc's); an instrumented build links the C runtime, which
+# compiler-rt's profile runtime needs (profile.txt)
 objects LLVMSupportEntry llvm/lib/Support/ !instrument:Entry linux:!instrument:LinuxRuntime
-    linux:!instrument:LinuxLibc compiler-rt/lib/builtins/ linux:!instrument:udivmodti4.c
+    linux:!instrument:LinuxLibc linux:!instrument:LinuxThreads linux:!instrument:LinuxTime llvm/lib/Support/rpmalloc/
+    linux:!instrument:rpmalloc.c compiler-rt/lib/builtins/ linux:!instrument:udivmodti4.c
     linux:!instrument:udivti3.c linux:!instrument:cpu_model/x86.c
     INCLUDES compiler-rt/lib/builtins
 library LLVMSupport llvm/lib/Support/ ABIBreak APFixedPoint APFloat APInt APSInt AArch64AttributeParser
@@ -325,7 +326,7 @@ program llvm-profdata CRT llvm/tools/llvm-profdata/ llvm-profdata ${generated}/l
     -DRC_PRODUCT_NAME=\"LLVM\"
     -DRC_PRODUCT_VERSION=\"0\" -DRC_VERSION_FIELD_1=24 -DRC_VERSION_FIELD_2=0 -DRC_VERSION_FIELD_3=0
     -DRC_VERSION_FIELD_4=0 LINK windows:!instrument:${nodefaultlib}
-    linux:!instrument:-nostdlib linux:!instrument:-l:libc.so.6 OUTPUT
+    linux:!instrument:-nostdlib linux:!instrument:-static OUTPUT
     toolchain/bin/llvm-profdata LIBS LLVMObject LLVMProfileData LLVMSupport linux:LLVMObject LLVMIRReader
     LLVMBitReader LLVMBitstreamReader LLVMMCParser LLVMMC LLVMDebugInfoDWARFLowLevel LLVMCore LLVMBinaryFormat
     LLVMOption LLVMTargetParser windows:ntdll linux:LLVMSupport LLVMDemangle
@@ -339,7 +340,7 @@ program llvm-min-tblgen CRT llvm/utils/TableGen/ llvm-min-tblgen llvm/resources/
     INCLUDES llvm/utils/TableGen OBJECTS LLVMTableGenBasic LLVMSupportEntry RESOURCE
     -DRC_FILE_VERSION=\"0\" -DRC_INTERNAL_NAME=\"llvm-tblgen\" -DRC_PRODUCT_NAME=\"LLVM\" -DRC_PRODUCT_VERSION=\"0\"
     -DRC_VERSION_FIELD_1=24 -DRC_VERSION_FIELD_2=0 -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 LINK
-    windows:!instrument:${nodefaultlib} linux:!instrument:-nostdlib linux:!instrument:-l:libc.so.6 LIBS LLVMSupport
+    windows:!instrument:${nodefaultlib} linux:!instrument:-nostdlib linux:!instrument:-static LIBS LLVMSupport
     LLVMTableGen
     windows:ntdll linux:LLVMSupport LLVMDemangle windows:kernel32 windows:user32
     windows:gdi32 windows:winspool windows:shell32 windows:ole32 windows:oleaut32 windows:uuid windows:comdlg32
@@ -350,7 +351,7 @@ program llvm-ar CRT llvm/tools/llvm-ar/ llvm-ar ${generated}/llvm/tools/llvm-ar/
     x86_tables aarch64_tables OBJECTS LLVMSupportEntry RESOURCE -DRC_FILE_VERSION=\"0\" -DRC_INTERNAL_NAME=\"llvm-ar\"
     -DRC_PRODUCT_NAME=\"LLVM\" -DRC_PRODUCT_VERSION=\"0\" -DRC_VERSION_FIELD_1=24 -DRC_VERSION_FIELD_2=0
     -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 LINK windows:!instrument:${nodefaultlib}
-    linux:!instrument:-nostdlib linux:!instrument:-l:libc.so.6 OUTPUT toolchain/bin/llvm-ar LIBS
+    linux:!instrument:-nostdlib linux:!instrument:-static OUTPUT toolchain/bin/llvm-ar LIBS
     LLVMX86AsmParser LLVMAArch64AsmParser LLVMX86Desc LLVMAArch64Desc LLVMX86Info LLVMAArch64Info LLVMBinaryFormat
     LLVMCore LLVMObject LLVMSupport LLVMTargetParser LLVMAArch64Utils LLVMCodeGenTypes LLVMMCParser LLVMMC
     LLVMDebugInfoDWARFLowLevel LLVMIRReader LLVMBitReader linux:LLVMCore linux:LLVMBinaryFormat
@@ -371,7 +372,7 @@ program llvm-tblgen CRT llvm/utils/TableGen/ AsmMatcherEmitter AsmWriterEmitter 
     LLVMTableGenCommon LLVMSupportEntry RESOURCE -DRC_FILE_VERSION=\"0\" -DRC_INTERNAL_NAME=\"llvm-tblgen\"
     -DRC_PRODUCT_NAME=\"LLVM\" -DRC_PRODUCT_VERSION=\"0\" -DRC_VERSION_FIELD_1=24 -DRC_VERSION_FIELD_2=0
     -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 LINK windows:!instrument:${nodefaultlib}
-    linux:!instrument:-nostdlib linux:!instrument:-l:libc.so.6 LIBS LLVMCodeGenTypes LLVMSupport LLVMTableGen
+    linux:!instrument:-nostdlib linux:!instrument:-static LIBS LLVMCodeGenTypes LLVMSupport LLVMTableGen
     windows:ntdll linux:LLVMSupport LLVMDemangle windows:kernel32
     windows:user32 windows:gdi32 windows:winspool windows:shell32 windows:ole32 windows:oleaut32 windows:uuid
     windows:comdlg32 windows:advapi32 instrument:clang_rt.profile

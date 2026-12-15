@@ -14,7 +14,7 @@
 // names first. STLRuntime.cpp does the same for the Microsoft STL's library.
 //
 // operator new and delete are the fallback for code not yet in arenas, on the
-// allocator of Zap's malloc and free (rpmalloc on Windows). Startup.cpp
+// allocator of Zap's malloc and free (rpmalloc). Startup.cpp
 // holds what the C runtime's startup gave a Windows image.
 //
 // The string functions are plain loops; their bodies must not become calls to
@@ -33,8 +33,8 @@
 #endif
 
 // The allocator Zap's malloc and free already are: rpmalloc on reserved pages
-// on Windows (LLVM_ENABLE_RPMALLOC), the C library's on Linux until Zap's own
-// replaces it.
+// (on Windows, and in the static Linux images; instrumented Linux builds use
+// the C library's).
 extern "C" void *malloc(size_t);
 extern "C" void free(void *);
 #ifdef _WIN32
@@ -131,6 +131,32 @@ NO_BUILTIN("memcmp") int memcmp(const void *L, const void *R, size_t Bytes) {
       return *A < *B ? -1 : 1;
   return 0;
 }
+
+#ifndef _WIN32
+/// Whether two blocks differ (clang calls bcmp for a memcmp compared with
+/// 0): eight bytes at a time, the last eight overlapping.
+NO_BUILTIN("bcmp", "memcmp") int bcmp(const void *L, const void *R,
+                                      size_t Bytes) {
+  const unsigned char *A = static_cast<const unsigned char *>(L);
+  const unsigned char *B = static_cast<const unsigned char *>(R);
+  if (Bytes < 8) {
+    for (; Bytes; --Bytes)
+      if (*A++ != *B++)
+        return 1;
+    return 0;
+  }
+  uint64_t X, Y;
+  for (; Bytes > 8; Bytes -= 8, A += 8, B += 8) {
+    __builtin_memcpy(&X, A, 8);
+    __builtin_memcpy(&Y, B, 8);
+    if (X != Y)
+      return 1;
+  }
+  __builtin_memcpy(&X, A + Bytes - 8, 8);
+  __builtin_memcpy(&Y, B + Bytes - 8, 8);
+  return X != Y;
+}
+#endif
 
 NO_BUILTIN("memchr") void *memchr(const void *Data, int C, size_t Bytes) {
   const unsigned char *P = static_cast<const unsigned char *>(Data);
@@ -254,8 +280,7 @@ NO_BUILTIN("strdup") char *strdup(const char *String) {
 
 #ifndef _WIN32
 // strtol as glibc 2.38's headers name it for C23 (atoi's inline body calls
-// it), which an image for glibc 2.34 cannot import: C23's strtol in the C
-// locale, the 0b prefix included.
+// it): C23's strtol in the C locale, the 0b prefix included.
 long __isoc23_strtol(const char *String, char **End, int Base) {
   const char *P = String;
   while (*P == ' ' || (*P >= '\t' && *P <= '\r'))
