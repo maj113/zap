@@ -2122,9 +2122,9 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   }
 
   // Fail early if an output file is not writable.
-  if (auto e = tryCreateFile(config->outputFile)) {
+  if (Error e = tryCreateFile(config->outputFile)) {
     Err(ctx) << "cannot open output file " << config->outputFile << ": "
-             << e.message();
+             << std::move(e);
     return;
   }
 

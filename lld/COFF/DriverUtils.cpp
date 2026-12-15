@@ -390,10 +390,10 @@ public:
     path = s;
 
     if (!contents.empty()) {
-      std::error_code ec;
-      raw_fd_ostream os(path, ec, sys::fs::OF_None);
-      if (ec)
-        Fatal(ctx) << "failed to open " << path << ": " << ec.message();
+      Error err = Error::success();
+      raw_fd_ostream os(path, err, sys::fs::OF_None);
+      if (err)
+        Fatal(ctx) << "failed to open " << path << ": " << std::move(err);
       os << contents;
     }
   }
@@ -469,10 +469,10 @@ SmallString<0>
 LinkerDriver::createManifestXmlWithExternalMt(StringRef defaultXml) {
   // Create the default manifest file as a temporary file.
   TemporaryFile Default(ctx, "defaultxml", "manifest");
-  std::error_code ec;
-  raw_fd_ostream os(Default.path, ec, sys::fs::OF_TextWithCRLF);
-  if (ec)
-    Fatal(ctx) << "failed to open " << Default.path << ": " << ec.message();
+  Error err = Error::success();
+  raw_fd_ostream os(Default.path, err, sys::fs::OF_TextWithCRLF);
+  if (err)
+    Fatal(ctx) << "failed to open " << Default.path << ": " << std::move(err);
   os << defaultXml;
   os.close();
 
@@ -1036,10 +1036,10 @@ void LinkerDriver::createSideBySideManifest() {
   SmallString<128> path(ctx.config.manifestFile);
   if (path.empty())
     (ctx.config.outputFile + ".manifest").toVector(path);
-  std::error_code ec;
-  raw_fd_ostream out(path, ec, sys::fs::OF_TextWithCRLF);
-  if (ec)
-    Fatal(ctx) << "failed to create manifest: " << ec.message();
+  Error err = Error::success();
+  raw_fd_ostream out(path, err, sys::fs::OF_TextWithCRLF);
+  if (err)
+    Fatal(ctx) << "failed to create manifest: " << std::move(err);
   out << createManifestXml();
 }
 

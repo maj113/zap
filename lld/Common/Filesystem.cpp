@@ -122,12 +122,13 @@ void lld::unlinkAsync(StringRef path) {
 // FileOutputBuffer doesn't touch a destination file until commit()
 // is called. We use that class without calling commit() to predict
 // if the given file is writable.
-std::error_code lld::tryCreateFile(StringRef path) {
+Error lld::tryCreateFile(StringRef path) {
   if (path.empty())
-    return std::error_code();
+    return Error::success();
   if (path == "-")
-    return std::error_code();
-  return errorToErrorCode(FileOutputBuffer::create(path, 1).takeError());
+    return Error::success();
+  return errorCodeToError(
+      errorToErrorCode(FileOutputBuffer::create(path, 1).takeError()));
 }
 
 // Creates an empty file to and returns a raw_fd_ostream to write to it.
