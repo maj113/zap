@@ -502,8 +502,11 @@ int __sched_cpucount(size_t Size, const cpu_set_t *Set) noexcept {
 }
 
 /// The value of an auxiliary vector entry the kernel passed at the start;
-/// 0 and ENOENT when there is none.
+/// 0 and ENOENT when there is none. AT_HWCAP is glibc's own value on x86-64,
+/// HWCAP_X86_64.
 unsigned long getauxval(unsigned long Type) noexcept {
+  if (Type == AT_HWCAP)
+    return 2;
   if (const unsigned long *Entry = llvm::linux::AuxiliaryVector)
     for (; Entry[0] != AT_NULL; Entry += 2)
       if (Entry[0] == Type)
@@ -708,14 +711,14 @@ long syscall(long Number, ...) noexcept {
 
 // Signals.
 
+// The set functions touch only the kernel's 64 bits of sigset_t, as glibc's.
 int sigemptyset(sigset_t *Set) noexcept {
-  memset(Set, 0, sizeof *Set);
+  kernelSet(Set) = 0;
   return 0;
 }
 
 int sigfillset(sigset_t *Set) noexcept {
-  memset(Set, 0xff, sizeof *Set);
-  kernelSet(Set) &= ~InternalSignals;
+  kernelSet(Set) = ~InternalSignals;
   return 0;
 }
 
