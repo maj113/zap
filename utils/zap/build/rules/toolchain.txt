@@ -1,32 +1,33 @@
 # The toolchain BUILD/toolchain: bin/ with every driver name the release ships (each driver picks its mode
-# from its name: clang++ is clang, lld-link, ld.lld and ld64.lld are lld), clang's resource headers (the release's
+# from its name: clang++ is clang, lld-link, ld.lld and ld64.lld are lld; the second names are links, hard on Windows
+# and symbolic on Linux, so an archive of bin/ holds each image once), clang's resource headers (the release's
 # components core, x86, arm-common, aarch64, windows and utility: every header of clang/lib/Headers and the NEON and
 # SVE tables) and the licences. Then the import audit (and on Windows the load check) of ZAP.md's Phase 2 rule 1.
 set bin ${out}/toolchain/bin
 set headers ${out}/toolchain/lib/clang/${version}/include
 if windows
 if !multicall
-copy ${bin}/clang.exe TO ${bin} OUTPUT clang++.exe
+alias ${bin}/clang.exe TO ${bin} OUTPUT clang++.exe
 copy ${out}/lld.exe TO ${bin} OUTPUT lld-link.exe
-copy ${out}/lld.exe TO ${bin} OUTPUT ld.lld.exe
-copy ${out}/lld.exe TO ${bin} OUTPUT ld64.lld.exe
+alias ${bin}/lld-link.exe TO ${bin} OUTPUT ld.lld.exe
+alias ${bin}/lld-link.exe TO ${bin} OUTPUT ld64.lld.exe
 end
-# --option multicall: every name is a copy of zap.exe
+# --option multicall: every name is a link to zap.exe
 if multicall
-copy ${bin}/zap.exe TO ${bin} OUTPUT clang.exe
-copy ${bin}/zap.exe TO ${bin} OUTPUT clang++.exe
-copy ${bin}/zap.exe TO ${bin} OUTPUT lld-link.exe
-copy ${bin}/zap.exe TO ${bin} OUTPUT ld.lld.exe
-copy ${bin}/zap.exe TO ${bin} OUTPUT ld64.lld.exe
-copy ${bin}/zap.exe TO ${bin} OUTPUT llvm-ar.exe
-copy ${bin}/zap.exe TO ${bin} OUTPUT llvm-profdata.exe
+alias ${bin}/zap.exe TO ${bin} OUTPUT clang.exe
+alias ${bin}/zap.exe TO ${bin} OUTPUT clang++.exe
+alias ${bin}/zap.exe TO ${bin} OUTPUT lld-link.exe
+alias ${bin}/zap.exe TO ${bin} OUTPUT ld.lld.exe
+alias ${bin}/zap.exe TO ${bin} OUTPUT ld64.lld.exe
+alias ${bin}/zap.exe TO ${bin} OUTPUT llvm-ar.exe
+alias ${bin}/zap.exe TO ${bin} OUTPUT llvm-profdata.exe
 end
 end
 if linux
-copy ${bin}/clang TO ${bin} OUTPUT clang++
+alias ${bin}/clang TO ${bin} OUTPUT clang++
 copy ${out}/lld TO ${bin} OUTPUT lld-link
-copy ${out}/lld TO ${bin} OUTPUT ld.lld
-copy ${out}/lld TO ${bin} OUTPUT ld64.lld
+alias ${bin}/lld-link TO ${bin} OUTPUT ld.lld
+alias ${bin}/lld-link TO ${bin} OUTPUT ld64.lld
 end
 copy clang/lib/Headers/*.h clang/lib/Headers/meta clang/lib/Headers/module.modulemap
     ${generated}/clang/lib/Headers/arm_bf16.h ${generated}/clang/lib/Headers/arm_fp16.h

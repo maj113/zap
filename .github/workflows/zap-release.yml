@@ -2,9 +2,12 @@
 # (--option lto_full: full LTO with -O3 back ends and parallel code generation, the fork's code generation, rpmalloc,
 # no stack protector; on Linux stripped images), bootstrapped by the Zap release that utils/zap/build/toolchain.json
 # pins (the launchers fetch it and check its SHA-256; this workflow caches it).
-#   windows  zap-x86_64-windows.zip: bin/clang.exe, clang++.exe, lld-link.exe, ld.lld.exe, ld64.lld.exe,
-#            llvm-ar.exe, llvm-profdata.exe and zap-build.exe, clang's resource headers, the licences.
-#   linux    zap-x86_64-linux.tar.xz: the same tools without .exe.
+#   windows  zap-x86_64-windows.zip: bin/clang.exe, lld-link.exe, llvm-ar.exe, llvm-profdata.exe and
+#            zap-build.exe, clang's resource headers, the licences. A zip holds no links, so it leaves out the
+#            build's hard links clang++.exe, ld.lld.exe and ld64.lld.exe: the launchers and the README's install
+#            steps make them after unpacking.
+#   linux    zap-x86_64-linux.tar.xz: the same tools without .exe, with clang++, ld.lld and ld64.lld as the
+#            build's symbolic links.
 # bin/zap-build is the build tool itself, compiled by the release's clang (Windows: also bin/zap-build-linux, its Linux
 # build for a Linux -Test's cases in WSL): a project's launcher runs it with the project's rules. It reads the rules
 # formats up to the number that `zap-build --format` prints; rules that say `format N` with a larger N need a newer
@@ -154,8 +157,9 @@ jobs:
             throw 'ld.lld did not write an AArch64 shared object.'
           }
 
+          # Each image once: the hard links stay out of the zip.
           $zip = Join-Path $env:GITHUB_WORKSPACE $env:ASSET
-          7z a -tzip -mx=9 $zip (Join-Path $stage '*')
+          7z a -tzip -mx=9 $zip (Join-Path $stage '*') '-xr!clang++.exe' '-xr!ld.lld.exe' '-xr!ld64.lld.exe'
           if ($LASTEXITCODE -ne 0) { throw "7z failed with exit code $LASTEXITCODE." }
           $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           [IO.File]::WriteAllText("$zip.sha256", $hash)
@@ -344,8 +348,8 @@ jobs:
             fi
           done
           notes="Zap x86-64 toolchains built from $GITHUB_REPOSITORY@$GITHUB_SHA by its build tool (utils/zap/build/pgo.py, --option lto_full with PGO) with the Zap release that utils/zap/build/toolchain.json pins:
-          - zap-x86_64-windows.zip: clang, clang++, lld-link, ld.lld, ld64.lld, llvm-ar, llvm-profdata and zap-build (static MSVC runtime, rpmalloc, no stack protector; imports only ntdll and kernel32).
-          - zap-x86_64-linux.tar.xz: the same tools (no stack protector, stripped).
+          - zap-x86_64-windows.zip: clang, lld-link, llvm-ar, llvm-profdata and zap-build (static MSVC runtime, rpmalloc, no stack protector; imports only ntdll and kernel32). Each image is in it once: make clang++.exe a hard link to clang.exe, and ld.lld.exe and ld64.lld.exe hard links to lld-link.exe, after unpacking (the README's install steps do).
+          - zap-x86_64-linux.tar.xz: the same tools (no stack protector, stripped), with clang++, ld.lld and ld64.lld as symbolic links.
           - zap-x86_64-{windows,linux}.profdata.xz: the profiles they were built with, trained on Zap's own sources (pgo.py --profile rebuilds this release without training).
           bin/zap-build is the build tool projects' launchers run (the Windows archive also ships bin/zap-build-linux, which runs a Linux -Test's cases in WSL); zap-build --format prints the newest rules format it reads."
           gh release create "$GITHUB_REF_NAME" "${assets[@]}" "${assets[@]/%/.sha256}" \

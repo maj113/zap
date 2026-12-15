@@ -10,7 +10,7 @@
 # A stock LLVM (ZAP_LLVM_BIN, no Zap release at hand) builds the default mode, the first stage of a bootstrap from
 # scratch: on Windows with --option stock (no fork options; its lld-link and llvm-lib take MSVC's options), on Linux as
 # it is. The toolchain of that stage then builds Zap in every mode (ZAP.md, "Bootstrapping from a stock LLVM").
-format 2
+format 3
 # The project: the bootstrap toolchain is in %LOCALAPPDATA%\Zap-toolchain\TAG (Linux:
 # ${ZAP_TOOLCHAIN_CACHE:-${XDG_CACHE_HOME:-~/.cache}/zap-toolchain}/TAG), where the launchers fetch it; ZAP_LLVM_BIN
 # replaces it.
