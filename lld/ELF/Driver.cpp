@@ -180,7 +180,8 @@ std::vector<std::pair<MemoryBufferRef, uint64_t>> static getArchiveMembers(
                << ": Archive::children failed: " << std::move(err);
 
   // Take ownership of memory buffers created for members of thin archives.
-  job.thinBufs = file->takeThinBuffers();
+  for (MemoryBuffer *buf : file->takeThinBuffers())
+    job.thinBufs.emplace_back(buf);
 
   return v;
 }

@@ -28,9 +28,11 @@
 #include "llvm/Object/ObjectFile.h"
 #include "llvm/Object/SymbolicFile.h"
 #include "llvm/Support/Alignment.h"
+#include "llvm/Support/Chrono.h"
 #include "llvm/Support/EndianStream.h"
 #include "llvm/Support/Errc.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/Support/FileSystem.h"
 #include "llvm/Support/Format.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/Path.h"
@@ -39,6 +41,9 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <memory>
+#include <optional>
+#include <string>
 
 #if !defined(_MSC_VER)
 #include <unistd.h>
@@ -119,10 +124,10 @@ NewArchiveMember::getOldMember(const object::Archive::Child &OldMember,
   M.Buf = MemoryBuffer::getMemBuffer(*BufOrErr, false);
   M.MemberName = M.Buf->getBufferIdentifier();
   if (!Deterministic) {
-    auto ModTimeOrErr = OldMember.getLastModified();
+    Expected<uint64_t> ModTimeOrErr = OldMember.getLastModified();
     if (!ModTimeOrErr)
       return ModTimeOrErr.takeError();
-    M.ModTime = ModTimeOrErr.get();
+    M.ModTime = sys::toTimePoint(*ModTimeOrErr);
     Expected<unsigned> UIDOrErr = OldMember.getUID();
     if (!UIDOrErr)
       return UIDOrErr.takeError();
@@ -131,7 +136,7 @@ NewArchiveMember::getOldMember(const object::Archive::Child &OldMember,
     if (!GIDOrErr)
       return GIDOrErr.takeError();
     M.GID = GIDOrErr.get();
-    Expected<sys::fs::perms> AccessModeOrErr = OldMember.getAccessMode();
+    Expected<unsigned> AccessModeOrErr = OldMember.getAccessMode();
     if (!AccessModeOrErr)
       return AccessModeOrErr.takeError();
     M.Perms = AccessModeOrErr.get();

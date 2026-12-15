@@ -11,6 +11,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Object/Binary.h"
+#include <system_error>
 
 using namespace llvm;
 using namespace object;
@@ -25,3 +26,7 @@ StringRef Binary::getData() const { return Data.getBuffer(); }
 StringRef Binary::getFileName() const { return Data.getBufferIdentifier(); }
 
 MemoryBufferRef Binary::getMemoryBufferRef() const { return Data; }
+
+Error Binary::unexpectedEOF() {
+  return errorCodeToError(object_error::unexpected_eof);
+}

@@ -2411,11 +2411,11 @@ ArchiveFile::childToObjectFile(const llvm::object::Archive::Child &c,
   if (!mb)
     return mb.takeError();
 
-  Expected<TimePoint<std::chrono::seconds>> modTime = c.getLastModified();
+  Expected<uint64_t> modTime = c.getLastModified();
   if (!modTime)
     return modTime.takeError();
 
-  return loadArchiveMember(*mb, toTimeT(*modTime), getName(),
+  return loadArchiveMember(*mb, *modTime, getName(),
                            c.getChildOffset(), forceHidden, compatArch, lazy);
 }
 

@@ -17,9 +17,6 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/MemoryBuffer.h"
-#include "llvm/TargetParser/Triple.h"
-#include <memory>
-#include <utility>
 
 namespace llvm {
 
@@ -132,84 +129,26 @@ public:
 
   bool isWinRes() const { return TypeID == ID_WinRes; }
 
-  Triple::ObjectFormatType getTripleObjectFormat() const {
-    if (isCOFF())
-      return Triple::COFF;
-    if (isMachO())
-      return Triple::MachO;
-    if (isELF())
-      return Triple::ELF;
-    return Triple::UnknownObjectFormat;
-  }
-
   static Error checkOffset(MemoryBufferRef M, uintptr_t Addr,
                            const uint64_t Size) {
     if (Addr + Size < Addr || Addr + Size < Size ||
         Addr + Size > reinterpret_cast<uintptr_t>(M.getBufferEnd()) ||
         Addr < reinterpret_cast<uintptr_t>(M.getBufferStart())) {
-      return errorCodeToError(object_error::unexpected_eof);
+      return unexpectedEOF();
     }
     return Error::success();
   }
+
+private:
+  /// The error of checkOffset: object_error::unexpected_eof.
+  static Error unexpectedEOF();
 };
 
 /// Create a Binary from Source, autodetecting the file type.
 ///
 /// @param Source The data to create the Binary from.
-LLVM_ABI Expected<std::unique_ptr<Binary>>
+LLVM_ABI Expected<std::unique_ptr<Binary, std::default_delete<Binary>>>
 createBinary(MemoryBufferRef Source, LLVMContext *Context = nullptr,
-             bool InitContent = true);
-
-template <typename T> class OwningBinary {
-  std::unique_ptr<T> Bin;
-  std::unique_ptr<MemoryBuffer> Buf;
-
-public:
-  OwningBinary();
-  OwningBinary(std::unique_ptr<T> Bin, std::unique_ptr<MemoryBuffer> Buf);
-  OwningBinary(OwningBinary<T>&& Other);
-  OwningBinary<T> &operator=(OwningBinary<T> &&Other);
-
-  std::pair<std::unique_ptr<T>, std::unique_ptr<MemoryBuffer>> takeBinary();
-
-  T* getBinary();
-  const T* getBinary() const;
-};
-
-template <typename T>
-OwningBinary<T>::OwningBinary(std::unique_ptr<T> Bin,
-                              std::unique_ptr<MemoryBuffer> Buf)
-    : Bin(std::move(Bin)), Buf(std::move(Buf)) {}
-
-template <typename T> OwningBinary<T>::OwningBinary() = default;
-
-template <typename T>
-OwningBinary<T>::OwningBinary(OwningBinary &&Other)
-    : Bin(std::move(Other.Bin)), Buf(std::move(Other.Buf)) {}
-
-template <typename T>
-OwningBinary<T> &OwningBinary<T>::operator=(OwningBinary &&Other) {
-  Bin = std::move(Other.Bin);
-  Buf = std::move(Other.Buf);
-  return *this;
-}
-
-template <typename T>
-std::pair<std::unique_ptr<T>, std::unique_ptr<MemoryBuffer>>
-OwningBinary<T>::takeBinary() {
-  return std::make_pair(std::move(Bin), std::move(Buf));
-}
-
-template <typename T> T* OwningBinary<T>::getBinary() {
-  return Bin.get();
-}
-
-template <typename T> const T* OwningBinary<T>::getBinary() const {
-  return Bin.get();
-}
-
-LLVM_ABI Expected<OwningBinary<Binary>>
-createBinary(StringRef Path, LLVMContext *Context = nullptr,
              bool InitContent = true);
 
 } // end namespace object

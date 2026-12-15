@@ -13,9 +13,9 @@
 #ifndef LLVM_OBJECT_ERROR_H
 #define LLVM_OBJECT_ERROR_H
 
+#include "llvm/ADT/SmallString.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Error.h"
-#include <system_error>
 
 namespace llvm {
 
@@ -38,9 +38,7 @@ enum class object_error {
   section_stripped,
 };
 
-inline std::error_code make_error_code(object_error e) {
-  return std::error_code(static_cast<int>(e), object_category());
-}
+LLVM_ABI std::error_code make_error_code(object_error e);
 
 /// Base class for all errors indicating malformed binary files.
 ///
@@ -54,10 +52,8 @@ class LLVM_ABI BinaryError : public ErrorInfo<BinaryError, ECError> {
   void anchor() override;
 public:
   static char ID;
-  BinaryError() {
-    // Default to parse_failed, can be overridden with setErrorCode.
-    setErrorCode(make_error_code(object_error::parse_failed));
-  }
+  /// Defaults to parse_failed, which setErrorCode can override.
+  BinaryError();
 };
 
 /// Generic binary error.
@@ -70,15 +66,13 @@ public:
   static char ID;
   GenericBinaryError(const Twine &Msg);
   GenericBinaryError(const Twine &Msg, object_error ECOverride);
-  const std::string &getMessage() const { return Msg; }
   void log(raw_ostream &OS) const override;
 private:
-  std::string Msg;
+  SmallString<0> Msg;
 };
 
-inline Error createError(const Twine &Err) {
-  return make_error<StringError>(Err, object_error::parse_failed);
-}
+/// A StringError of Err with parse_failed.
+LLVM_ABI Error createError(const Twine &Err);
 
 } // end namespace object.
 
@@ -87,6 +81,6 @@ inline Error createError(const Twine &Err) {
 namespace std {
 template <>
 struct is_error_code_enum<llvm::object::object_error> : std::true_type {};
-}
+} // namespace std
 
 #endif
