@@ -59,12 +59,11 @@ ToolSession::ToolSession(int &Argc, char **&Argv, ArrayRef<CallableTool> Tools,
                          bool InstallPipeSignalExitHandler,
                          bool NeedsPOSIXUtilitySignalHandling) {
   assert(Argc > 0 && Argv && Argv[0] && "ToolSession requires a valid argv[0]");
-  PImpl =
-      std::make_unique<Impl>(Argc, Argv, Tools, InstallPipeSignalExitHandler,
-                             NeedsPOSIXUtilitySignalHandling);
+  PImpl = new Impl(Argc, Argv, Tools, InstallPipeSignalExitHandler,
+                   NeedsPOSIXUtilitySignalHandling);
 }
 
-ToolSession::~ToolSession() = default;
+ToolSession::~ToolSession() { delete PImpl; }
 
 ErrorOr<CallableTool> ToolSession::findTool(StringRef Name) const {
   StringRef Stem = sys::path::stem(Name);

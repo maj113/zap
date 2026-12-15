@@ -57,6 +57,8 @@
 #include <cmath>
 #include <map>
 #include <memory>
+#include <optional>
+#include <string>
 #include <system_error>
 #include <vector>
 

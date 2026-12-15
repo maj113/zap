@@ -53,7 +53,7 @@ InitLLVM::InitLLVM(int &Argc, const char **&Argv,
     sys::SetOneShotPipeSignalFunction(sys::DefaultOneShotPipeSignalHandler);
   // Initialize the stack printer after installing the one-shot pipe signal
   // handler, so we can perform a sigaction() for SIGPIPE on Unix if requested.
-  StackPrinter.emplace(Argc, Argv);
+  new (StackPrinter, PlacementNew) PrettyStackTraceProgram(Argc, Argv);
   sys::PrintStackTraceOnErrorSignal(Argv[0]);
 
 #ifdef _WIN32
@@ -83,4 +83,6 @@ InitLLVM::InitLLVM(int &Argc, const char **&Argv,
 InitLLVM::~InitLLVM() {
   CleanupStdHandles(nullptr);
   llvm_shutdown();
+  reinterpret_cast<PrettyStackTraceProgram *>(StackPrinter)
+      ->~PrettyStackTraceProgram();
 }

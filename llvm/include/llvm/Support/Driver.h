@@ -14,22 +14,19 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ErrorOr.h"
 
-#include <functional>
-#include <memory>
-
 namespace llvm {
 
 class ToolSession;
 class ToolContext;
 
-using ToolMainFn = std::function<int(int, char **, const ToolContext &)>;
+using ToolMainFn = int (*)(int, char **, const ToolContext &);
 
 /// An LLVM command-line tool that can be invoked without creating a process.
 struct CallableTool {
   StringRef Name;
   ToolMainFn Main;
 
-  explicit operator bool() const { return static_cast<bool>(Main); }
+  explicit operator bool() const { return Main != nullptr; }
 };
 
 /// Describes how a tool was invoked and provides access to its host session.
@@ -83,7 +80,8 @@ public:
 
 private:
   struct Impl;
-  std::unique_ptr<Impl> PImpl;
+  /// Owned.
+  Impl *PImpl;
 
   ErrorOr<CallableTool> findTool(StringRef Name) const;
   ToolContext makeContext(StringRef RegisteredName, const char *PrependArg);
