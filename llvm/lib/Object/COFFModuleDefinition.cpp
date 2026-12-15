@@ -17,10 +17,10 @@
 #include "llvm/Object/COFFModuleDefinition.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSwitch.h"
-#include "llvm/Object/COFFImportFile.h"
 #include "llvm/Object/Error.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/StringSaver.h"
 
 using namespace llvm::COFF;
 using namespace llvm;
@@ -139,7 +139,8 @@ private:
 class Parser {
 public:
   explicit Parser(StringRef S, MachineTypes M, bool B, bool AU)
-      : Lex(S), Machine(M), MingwDef(B), AddUnderscores(AU) {
+      : Lex(S), Machine(M), Saver(Info.Alloc), MingwDef(B),
+        AddUnderscores(AU) {
     if (Machine != IMAGE_FILE_MACHINE_I386)
       AddUnderscores = false;
   }
@@ -149,7 +150,7 @@ public:
       if (Error Err = parseOne())
         return std::move(Err);
     } while (Tok.K != Eof);
-    return Info;
+    return std::move(Info);
   }
 
 private:
@@ -200,7 +201,7 @@ private:
     case KwLibrary:
     case KwName: {
       bool IsDll = Tok.K == KwLibrary; // Check before parseName.
-      std::string Name;
+      StringRef Name;
       if (Error Err = parseName(&Name, &Info.ImageBase))
         return Err;
 
@@ -211,7 +212,7 @@ private:
         Info.OutputFile = Name;
         // Append the appropriate file extension if not already present.
         if (!sys::path::has_extension(Name))
-          Info.OutputFile += IsDll ? ".dll" : ".exe";
+          Info.OutputFile = Saver.save(Name + (IsDll ? ".dll" : ".exe"));
       }
 
       return Error::success();
@@ -225,14 +226,14 @@ private:
 
   Error parseExport() {
     COFFShortExport E;
-    E.Name = std::string(Tok.Value);
+    E.Name = Tok.Value;
     read();
     if (Tok.K == Equal) {
       read();
       if (Tok.K != Identifier)
         return createError("identifier expected, but got " + Tok.Value);
       E.ExtName = E.Name;
-      E.Name = std::string(Tok.Value);
+      E.Name = Tok.Value;
     } else {
       unget();
     }
@@ -241,10 +242,10 @@ private:
       // Don't add underscore if the name is already mangled or if it's a
       // forward target.
       if (!isDecorated(E.Name, MingwDef) &&
-          (E.ExtName.empty() || !StringRef(E.Name).contains(".")))
-        E.Name = (std::string("_").append(E.Name));
+          (E.ExtName.empty() || !E.Name.contains(".")))
+        E.Name = Saver.save("_" + E.Name);
       if (!E.ExtName.empty() && !isDecorated(E.ExtName, MingwDef))
-        E.ExtName = (std::string("_").append(E.ExtName));
+        E.ExtName = Saver.save("_" + E.ExtName);
     }
 
     for (;;) {
@@ -284,7 +285,7 @@ private:
       }
       if (Tok.K == EqualEqual) {
         read();
-        E.ImportName = std::string(Tok.Value);
+        E.ImportName = Tok.Value;
         continue;
       }
       // EXPORTAS must be at the end of export definition
@@ -293,7 +294,7 @@ private:
         if (Tok.K == Eof)
           return createError(
               "unexpected end of file, EXPORTAS identifier expected");
-        E.ExportAs = std::string(Tok.Value);
+        E.ExportAs = Tok.Value;
       } else {
         unget();
       }
@@ -318,10 +319,10 @@ private:
   }
 
   // NAME outputPath [BASE=address]
-  Error parseName(std::string *Out, uint64_t *Baseaddr) {
+  Error parseName(StringRef *Out, uint64_t *Baseaddr) {
     read();
     if (Tok.K == Identifier) {
-      *Out = std::string(Tok.Value);
+      *Out = Tok.Value;
     } else {
       *Out = "";
       unget();
@@ -361,6 +362,7 @@ private:
   SmallVector<Token, 2> Stack;
   MachineTypes Machine;
   COFFModuleDefinition Info;
+  StringSaver Saver;
   bool MingwDef;
   bool AddUnderscores;
 };

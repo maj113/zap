@@ -999,11 +999,11 @@ void LinkerDriver::createImportLibrary(bool asLib) {
                        std::vector<COFFShortExport> &exports) {
     for (Export &e1 : symtab.exports) {
       COFFShortExport e2;
-      e2.Name = std::string(e1.name);
-      e2.SymbolName = std::string(e1.symbolName);
-      e2.ExtName = std::string(e1.extName);
-      e2.ExportAs = std::string(e1.exportAs);
-      e2.ImportName = std::string(e1.importName);
+      e2.Name = e1.name;
+      e2.SymbolName = e1.symbolName;
+      e2.ExtName = e1.extName;
+      e2.ExportAs = e1.exportAs;
+      e2.ImportName = e1.importName;
       e2.Ordinal = e1.ordinal;
       e2.Noname = e1.noname;
       e2.Data = e1.data;
