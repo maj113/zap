@@ -64,10 +64,6 @@ public:
     return IsPostDominators;
   }
 
-  void releaseMemory() {
-    Frontiers.clear();
-  }
-
   // Accessor interface:
   using iterator = typename DomSetMapType::iterator;
   using const_iterator = typename DomSetMapType::const_iterator;

@@ -114,23 +114,6 @@ ObjectFile::createObjectFile(MemoryBufferRef Object, file_magic Type,
   llvm_unreachable("Unexpected Object File Type");
 }
 
-Expected<OwningBinary<ObjectFile>>
-ObjectFile::createObjectFile(StringRef ObjectPath) {
-  ErrorOr<std::unique_ptr<MemoryBuffer>> FileOrErr =
-      MemoryBuffer::getFile(ObjectPath);
-  if (std::error_code EC = FileOrErr.getError())
-    return errorCodeToError(EC);
-  std::unique_ptr<MemoryBuffer> Buffer = std::move(FileOrErr.get());
-
-  Expected<std::unique_ptr<ObjectFile>> ObjOrErr =
-      createObjectFile(Buffer->getMemBufferRef());
-  if (Error Err = ObjOrErr.takeError())
-    return std::move(Err);
-  std::unique_ptr<ObjectFile> Obj = std::move(ObjOrErr.get());
-
-  return OwningBinary<ObjectFile>(std::move(Obj), std::move(Buffer));
-}
-
 Expected<std::unique_ptr<SymbolicFile>>
 SymbolicFile::createSymbolicFile(MemoryBufferRef Object, file_magic Type,
                                  LLVMContext *Context, bool InitContent) {

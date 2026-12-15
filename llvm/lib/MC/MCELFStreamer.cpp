@@ -31,7 +31,6 @@
 #include "llvm/MC/MCSymbolELF.h"
 #include "llvm/MC/MCTargetOptions.h"
 #include "llvm/MC/TargetRegistry.h"
-#include "llvm/Support/ARMBuildAttributes.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/LEB128.h"
 #include <cassert>
@@ -480,68 +479,6 @@ size_t MCELFStreamer::calculateContentSize(
     }
   }
   return Result;
-}
-
-void MCELFStreamer::createAttributesSection(
-    StringRef Vendor, const Twine &Section, unsigned Type,
-    MCSection *&AttributeSection, SmallVector<AttributeItem, 64> &AttrsVec) {
-  // <format-version>
-  // [ <section-length> "vendor-name"
-  // [ <file-tag> <size> <attribute>*
-  //   | <section-tag> <size> <section-number>* 0 <attribute>*
-  //   | <symbol-tag> <size> <symbol-number>* 0 <attribute>*
-  //   ]+
-  // ]*
-
-  // Switch section to AttributeSection or get/create the section.
-  if (AttributeSection) {
-    switchSection(AttributeSection);
-  } else {
-    AttributeSection = getContext().getELFSection(Section, Type, 0);
-    switchSection(AttributeSection);
-
-    // Format version
-    emitInt8(0x41);
-  }
-
-  // Vendor size + Vendor name + '\0'
-  const size_t VendorHeaderSize = 4 + Vendor.size() + 1;
-
-  // Tag + Tag Size
-  const size_t TagHeaderSize = 1 + 4;
-
-  const size_t ContentsSize = calculateContentSize(AttrsVec);
-
-  emitInt32(VendorHeaderSize + TagHeaderSize + ContentsSize);
-  emitBytes(Vendor);
-  emitInt8(0); // '\0'
-
-  emitInt8(ARMBuildAttrs::File);
-  emitInt32(TagHeaderSize + ContentsSize);
-
-  // Size should have been accounted for already, now
-  // emit each field as its type (ULEB or String)
-  for (const AttributeItem &Item : AttrsVec) {
-    emitULEB128IntValue(Item.Tag);
-    switch (Item.Type) {
-    default:
-      llvm_unreachable("Invalid attribute type");
-    case AttributeItem::NumericAttribute:
-      emitULEB128IntValue(Item.IntValue);
-      break;
-    case AttributeItem::TextAttribute:
-      emitBytes(Item.StringValue);
-      emitInt8(0); // '\0'
-      break;
-    case AttributeItem::NumericAndTextAttributes:
-      emitULEB128IntValue(Item.IntValue);
-      emitBytes(Item.StringValue);
-      emitInt8(0); // '\0'
-      break;
-    }
-  }
-
-  AttrsVec.clear();
 }
 
 void MCELFStreamer::createAttributesWithSubsection(
