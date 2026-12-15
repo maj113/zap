@@ -27,7 +27,35 @@
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cstdio>
+#include <cstring>
 using namespace clang;
+
+namespace {
+/// The decimal text of each byte value followed by ", ", as -E prints the
+/// data of an #embed.
+struct ByteTexts {
+  char Text[256][8];
+  unsigned char Length[256];
+};
+
+constexpr ByteTexts makeByteTexts() {
+  ByteTexts T{};
+  for (unsigned B = 0; B != 256; ++B) {
+    unsigned char N = 0;
+    if (B >= 100)
+      T.Text[B][N++] = static_cast<char>('0' + B / 100);
+    if (B >= 10)
+      T.Text[B][N++] = static_cast<char>('0' + B / 10 % 10);
+    T.Text[B][N++] = static_cast<char>('0' + B % 10);
+    T.Text[B][N++] = ',';
+    T.Text[B][N++] = ' ';
+    T.Length[B] = N;
+  }
+  return T;
+}
+
+constexpr ByteTexts EmbedByteTexts = makeByteTexts();
+} // namespace
 
 /// PrintMacroDefinition - Print a macro definition in a form that will be
 /// properly accepted back as a definition. If 'II' is nullptr, only the
@@ -898,15 +926,23 @@ static void PrintPreprocessedTokens(Preprocessor &PP, Token &Tok,
       auto *Data =
           reinterpret_cast<EmbedAnnotationData *>(Tok.getAnnotationValue());
 
-      // Loop over the contents and print them as a comma-delimited list of
-      // values.
-      bool PrintComma = false;
+      // Print the contents as a comma-delimited list of values, formatted a
+      // block at a time from the text of each byte value and its ", ".
+      static constexpr size_t BlockSize = 16 << 10;
+      char Block[BlockSize + sizeof(EmbedByteTexts.Text[0])];
+      size_t Length = 0;
       for (unsigned char Byte : Data->BinaryData.bytes()) {
-        if (PrintComma)
-          *Callbacks->OS << ", ";
-        *Callbacks->OS << static_cast<int>(Byte);
-        PrintComma = true;
+        if (Length >= BlockSize) {
+          Callbacks->OS->write(Block, Length);
+          Length = 0;
+        }
+        memcpy(Block + Length, EmbedByteTexts.Text[Byte],
+               sizeof(EmbedByteTexts.Text[0]));
+        Length += EmbedByteTexts.Length[Byte];
       }
+      // The data is not empty, so the last value is in the block: drop its
+      // ", ".
+      Callbacks->OS->write(Block, Length - 2);
     } else if (Tok.isAnnotation()) {
       // Ignore annotation tokens created by pragmas - the pragmas themselves
       // will be reproduced in the preprocessed output.
