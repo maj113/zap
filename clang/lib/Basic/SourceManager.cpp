@@ -607,10 +607,26 @@ SourceManager::createExpansionLocImpl(const ExpansionInfo &Info,
   return SourceLocation::getMacroLoc(NextLocalOffset - (Length + 1));
 }
 
-std::optional<llvm::MemoryBufferRef>
-SourceManager::getMemoryBufferForFileOrNone(FileEntryRef File) {
-  SrcMgr::ContentCache &IR = getOrCreateContentCache(File);
-  return IR.getBufferOrNone(Diag, getFileManager(), SourceLocation());
+llvm::ErrorOr<llvm::MemoryBufferRef>
+SourceManager::getEmbedBuffer(FileEntryRef File) {
+  auto Info = FileInfos.find(File);
+  if (Info != FileInfos.end())
+    if (std::optional<llvm::MemoryBufferRef> Buffer =
+            Info->second->getBufferIfLoaded())
+      return *Buffer;
+  std::unique_ptr<llvm::MemoryBuffer> &Embed =
+      EmbedBuffers[&File.getFileEntry()];
+  if (!Embed) {
+    auto BufferOrError = getFileManager().getBufferForFile(
+        File, /*isVolatile=*/false, /*RequiresNullTerminator=*/false,
+        /*IsText=*/false);
+    if (!BufferOrError) {
+      EmbedBuffers.erase(&File.getFileEntry());
+      return BufferOrError.getError();
+    }
+    Embed = std::move(*BufferOrError);
+  }
+  return Embed->getMemBufferRef();
 }
 
 void SourceManager::overrideFileContents(

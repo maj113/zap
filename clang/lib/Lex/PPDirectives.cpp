@@ -3354,15 +3354,19 @@ void Preprocessor::HandleEmbedDirective(SourceLocation HashLoc,
     return;
   }
 
-  std::optional<llvm::MemoryBufferRef> MaybeFile =
-      getSourceManager().getMemoryBufferForFileOrNone(*MaybeFileRef);
+  llvm::ErrorOr<llvm::MemoryBufferRef> MaybeFile =
+      getSourceManager().getEmbedBuffer(*MaybeFileRef);
   if (!MaybeFile) {
-    // could not find file
     Diag(FilenameTok, diag::err_cannot_open_file)
-        << Filename << "a buffer to the contents could not be created";
+        << Filename << MaybeFile.getError().message();
     return;
   }
   StringRef BinaryContents = MaybeFile->getBuffer();
+  // Clang counts lengths and offsets in 'unsigned'.
+  if (BinaryContents.size() >= std::numeric_limits<unsigned>::max()) {
+    Diag(FilenameTok, diag::err_file_too_large) << Filename;
+    return;
+  }
 
   // The order is important between 'offset' and 'limit'; we want to offset
   // first and then limit second; otherwise we may reduce the notional resource

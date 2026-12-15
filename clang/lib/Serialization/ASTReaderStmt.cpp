@@ -696,7 +696,13 @@ void ASTStmtReader::VisitStringLiteral(StringLiteral *E) {
   for (unsigned I = 0; I < NumConcatenated; ++I)
     E->setStrTokenLoc(I, readSourceLocation());
 
-  // Deserialize the trailing array of char holding the string data.
+  // The data of a Binary literal (an #embed) is the record's blob: refer to it
+  // in the AST file. Other literals hold their data.
+  if (E->getKind() == StringLiteralKind::Binary) {
+    assert(Record.getBlob().size() == Length && "Wrong binary data length!");
+    E->setBinaryData(Record.getBlob().data());
+    return;
+  }
   char *StrData = E->getStrDataAsChar();
   for (unsigned I = 0; I < Length * CharByteWidth; ++I)
     StrData[I] = Record.readInt();
@@ -2368,7 +2374,10 @@ Stmt *ASTReader::ReadStmtFromStream(ModuleFile &F) {
           Context,
           /* NumConcatenated=*/Record[ASTStmtReader::NumExprFields],
           /* Length=*/Record[ASTStmtReader::NumExprFields + 1],
-          /* CharByteWidth=*/Record[ASTStmtReader::NumExprFields + 2]);
+          /* CharByteWidth=*/Record[ASTStmtReader::NumExprFields + 2],
+          /* Kind=*/
+          static_cast<StringLiteralKind>(
+              Record[ASTStmtReader::NumExprFields + 3]));
       break;
 
     case EXPR_CHARACTER_LITERAL:

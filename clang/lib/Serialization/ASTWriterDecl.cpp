@@ -2216,6 +2216,25 @@ void ASTWriter::WriteDeclAbbrevs() {
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 3)); // getKind
   CharacterLiteralAbbrev = Stream.EmitAbbrev(std::move(Abv));
 
+  // Abbreviation for the EXPR_STRING_LITERAL of an #embed's data (Binary): the
+  // data is a blob.
+  Abv = std::make_shared<BitCodeAbbrev>();
+  Abv->Add(BitCodeAbbrevOp(serialization::EXPR_STRING_LITERAL));
+  // Stmt
+  // Expr
+  // DependenceKind, ValueKind, ObjectKind
+  Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 10));
+  Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Type
+  // StringLiteral
+  Abv->Add(BitCodeAbbrevOp(1));                       // NumConcatenated
+  Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Length
+  Abv->Add(BitCodeAbbrevOp(1));                       // CharByteWidth
+  Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Kind
+  Abv->Add(BitCodeAbbrevOp(0));                       // IsPascal
+  Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Location
+  Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob));   // Data
+  BinaryStringLiteralAbbrev = Stream.EmitAbbrev(std::move(Abv));
+
   // Abbreviation for EXPR_IMPLICIT_CAST
   Abv = std::make_shared<BitCodeAbbrev>();
   Abv->Add(BitCodeAbbrevOp(serialization::EXPR_IMPLICIT_CAST));

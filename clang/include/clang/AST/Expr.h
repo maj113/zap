@@ -1822,7 +1822,9 @@ class StringLiteral final
   /// * An array of getNumConcatenated() SourceLocation, one for each of the
   ///   token this string is made of.
   ///
-  /// * An array of getByteLength() char used to store the string data.
+  /// * An array of getByteLength() char used to store the string data, or for
+  ///   a Binary literal (the data of an #embed) the address of the data,
+  ///   which lives as long as the AST: the embedded file or the AST file.
 
   unsigned numTrailingObjects(OverloadToken<unsigned>) const { return 1; }
   unsigned numTrailingObjects(OverloadToken<SourceLocation>) const {
@@ -1830,11 +1832,25 @@ class StringLiteral final
   }
 
   unsigned numTrailingObjects(OverloadToken<char>) const {
-    return getByteLength();
+    return getKind() == StringLiteralKind::Binary ? sizeof(const char *)
+                                                  : getByteLength();
   }
 
-  char *getStrDataAsChar() { return getTrailingObjects<char>(); }
-  const char *getStrDataAsChar() const { return getTrailingObjects<char>(); }
+  char *getStrDataAsChar() {
+    assert(getKind() != StringLiteralKind::Binary && "data is not inline");
+    return getTrailingObjects<char>();
+  }
+  const char *getStrDataAsChar() const {
+    if (getKind() != StringLiteralKind::Binary)
+      return getTrailingObjects<char>();
+    const char *Data;
+    memcpy(&Data, getTrailingObjects<char>(), sizeof(const char *));
+    return Data;
+  }
+  void setBinaryData(const char *Data) {
+    assert(getKind() == StringLiteralKind::Binary && "data is inline");
+    memcpy(getTrailingObjects<char>(), &Data, sizeof(Data));
+  }
 
   const uint16_t *getStrDataAsUInt16() const {
     return reinterpret_cast<const uint16_t *>(getTrailingObjects<char>());
@@ -1850,7 +1866,7 @@ class StringLiteral final
 
   /// Build an empty string literal.
   StringLiteral(EmptyShell Empty, unsigned NumConcatenated, unsigned Length,
-                unsigned CharByteWidth);
+                unsigned CharByteWidth, StringLiteralKind Kind);
 
   /// Map a target and string kind to the appropriate character width.
   static unsigned mapCharByteWidth(TargetInfo const &Target,
@@ -1864,7 +1880,8 @@ class StringLiteral final
 
 public:
   /// This is the "fully general" constructor that allows representation of
-  /// strings formed from one or more concatenated tokens.
+  /// strings formed from one or more concatenated tokens. A Binary literal
+  /// refers to \p Str, which must live as long as the AST.
   static StringLiteral *Create(const ASTContext &Ctx, StringRef Str,
                                StringLiteralKind Kind, bool Pascal, QualType Ty,
                                ArrayRef<SourceLocation> Locs);
@@ -1872,7 +1889,8 @@ public:
   /// Construct an empty string literal.
   static StringLiteral *CreateEmpty(const ASTContext &Ctx,
                                     unsigned NumConcatenated, unsigned Length,
-                                    unsigned CharByteWidth);
+                                    unsigned CharByteWidth,
+                                    StringLiteralKind Kind);
 
   StringRef getString() const {
     assert((isUnevaluated() || getCharByteWidth() == 1) &&
