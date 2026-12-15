@@ -191,11 +191,10 @@ static std::error_code GetExecutableName(SmallVectorImpl<char> &Filename) {
 std::error_code
 windows::GetCommandLineArguments(SmallVectorImpl<const char *> &Args,
                                  BumpPtrAllocator &Alloc) {
-  const wchar_t *CmdW = GetCommandLineW();
-  assert(CmdW);
+  const UNICODE_STRING &CmdW = windows::commandLine();
   std::error_code EC;
   SmallString<MAX_PATH> Cmd;
-  EC = windows::UTF16ToUTF8(CmdW, wcslen(CmdW), Cmd);
+  EC = windows::UTF16ToUTF8(CmdW.Buffer, CmdW.Length / sizeof(wchar_t), Cmd);
   if (EC)
     return EC;
 
