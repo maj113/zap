@@ -233,9 +233,6 @@ bool Preprocessor::HandleMacroExpandedIdentifier(Token &Identifier,
 
   // If this is a builtin macro, like __LINE__ or _Pragma, handle it specially.
   if (MI->isBuiltinMacro()) {
-    if (Callbacks)
-      Callbacks->MacroExpands(Identifier, M, Identifier.getLocation(),
-                              /*Args=*/nullptr);
     ExpandBuiltinMacro(Identifier);
     return true;
   }
@@ -276,28 +273,6 @@ bool Preprocessor::HandleMacroExpandedIdentifier(Token &Identifier,
 
   // Remember where the token is expanded.
   SourceLocation ExpandLoc = Identifier.getLocation();
-  SourceRange ExpansionRange(ExpandLoc, ExpansionEnd);
-
-  if (Callbacks) {
-    if (InMacroArgs) {
-      // We can have macro expansion inside a conditional directive while
-      // reading the function macro arguments. To ensure, in that case, that
-      // MacroExpands callbacks still happen in source order, queue this
-      // callback to have it happen after the function macro callback.
-      DelayedMacroExpandsCallbacks.push_back(
-          MacroExpandsInfo(Identifier, M, ExpansionRange));
-    } else {
-      Callbacks->MacroExpands(Identifier, M, ExpansionRange, Args);
-      if (!DelayedMacroExpandsCallbacks.empty()) {
-        for (const MacroExpandsInfo &Info : DelayedMacroExpandsCallbacks) {
-          // FIXME: We lose macro args info with delayed callback.
-          Callbacks->MacroExpands(Info.Tok, Info.MD, Info.Range,
-                                  /*Args=*/nullptr);
-        }
-        DelayedMacroExpandsCallbacks.clear();
-      }
-    }
-  }
 
   // If we started lexing a macro, enter the macro expansion body.
 

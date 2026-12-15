@@ -158,9 +158,6 @@ struct TokenCollector {
 /// HandlePragmaDirective - The "\#pragma" directive has been parsed.  Lex the
 /// rest of the pragma, passing it to the registered pragma handlers.
 void Preprocessor::HandlePragmaDirective(PragmaIntroducer Introducer) {
-  if (Callbacks)
-    Callbacks->PragmaDirective(Introducer.Loc, Introducer.Kind);
-
   if (!PragmasEnabled)
     return;
 
@@ -422,13 +419,9 @@ void Preprocessor::HandlePragmaOnce(Token &OnceTok) {
   HeaderInfo.MarkFileIncludeOnce(*getCurrentFileLexer()->getFileEntry());
 }
 
-void Preprocessor::HandlePragmaMark(Token &MarkTok) {
+void Preprocessor::HandlePragmaMark() {
   assert(CurPPLexer && "No current lexer?");
-
-  SmallString<64> Buffer;
-  CurLexer->ReadToEndOfLine(&Buffer);
-  if (Callbacks)
-    Callbacks->PragmaMark(MarkTok.getLocation(), Buffer);
+  CurLexer->ReadToEndOfLine();
 }
 
 /// HandlePragmaPoison - Handle \#pragma GCC poison.  PoisonTok is the 'poison'.
@@ -931,7 +924,7 @@ struct PragmaMarkHandler : public PragmaHandler {
 
   void HandlePragma(Preprocessor &PP, PragmaIntroducer Introducer,
                     Token &MarkTok) override {
-    PP.HandlePragmaMark(MarkTok);
+    PP.HandlePragmaMark();
   }
 };
 

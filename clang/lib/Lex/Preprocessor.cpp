@@ -597,13 +597,8 @@ void Preprocessor::Lex(Token &Result) {
     PendingDestroyLexers.clear();
   }
 
-  if ((LexLevel == 0 || PreprocessToken) &&
-      !Result.getFlag(Token::IsReinjected)) {
-    if (LexLevel == 0)
-      ++TokenCount;
-    if (OnToken)
-      OnToken(Result);
-  }
+  if (LexLevel == 0 && !Result.getFlag(Token::IsReinjected))
+    ++TokenCount;
 }
 
 void Preprocessor::LexTokensUntilEOF(std::vector<Token> *Tokens) {
