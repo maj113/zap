@@ -1184,12 +1184,12 @@ MemoryBufferRef LinkerDriver::convertResToCOFF(ArrayRef<MemoryBufferRef> mbs,
   return *e->release();
 }
 
-// Create OptTable
-
 #define OPTTABLE_CODE
-#include "Options.inc"
+#include "Directives.inc"
 
-COFFOptTable::COFFOptTable() : OptTable(optionTables()) {}
+// link.exe accepts directives in any case.
+DirectivesOptTable::DirectivesOptTable()
+    : OptTable(optionTables(), /*IgnoreCase=*/true) {}
 
 static const Visibility coffOptions(COFFOption);
 
