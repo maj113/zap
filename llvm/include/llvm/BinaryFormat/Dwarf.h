@@ -544,10 +544,6 @@ LLVM_ABI unsigned FormVersion(Form F);
 LLVM_ABI unsigned FormVendor(Form F);
 /// @}
 
-inline bool isTlsAddressOp(uint8_t O) {
-  return O == DW_OP_form_tls_address || O == DW_OP_GNU_push_tls_address;
-}
-
 /// The size of a reference determined by the DWARF 32/64-bit format.
 inline uint8_t getDwarfOffsetByteSize(DwarfFormat Format) {
   switch (Format) {

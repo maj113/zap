@@ -264,14 +264,6 @@ struct Elf_Sym_Impl : Elf_Sym_Base<ELFT> {
 
   bool isDefined() const { return !isUndefined(); }
 
-  bool isProcessorSpecific() const {
-    return st_shndx >= ELF::SHN_LOPROC && st_shndx <= ELF::SHN_HIPROC;
-  }
-
-  bool isOSSpecific() const {
-    return st_shndx >= ELF::SHN_LOOS && st_shndx <= ELF::SHN_HIOS;
-  }
-
   bool isReserved() const {
     // ELF::SHN_HIRESERVE is 0xffff so st_shndx <= ELF::SHN_HIRESERVE is always
     // true and some compilers warn about it.
@@ -526,10 +518,6 @@ struct Elf_Ehdr_Impl {
   Elf_Half e_shnum;     // Number of entries in the section header table
   Elf_Half e_shstrndx;  // Section header table index of section name
                         // string table
-
-  bool checkMagic() const {
-    return (memcmp(e_ident, ELF::ElfMagic, strlen(ELF::ElfMagic))) == 0;
-  }
 
   unsigned char getFileClass() const { return e_ident[ELF::EI_CLASS]; }
 };
