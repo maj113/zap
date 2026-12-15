@@ -17,13 +17,6 @@
 
 using namespace llvm;
 
-void *pages::reserve(size_t Bytes) {
-  void *Base = tryReserve(Bytes);
-  if (!Base)
-    report_bad_alloc_error("Cannot reserve address space");
-  return Base;
-}
-
 void pages::commit(void *Address, size_t Bytes) {
   if (!tryCommit(Address, Bytes))
     report_bad_alloc_error("Cannot commit memory");

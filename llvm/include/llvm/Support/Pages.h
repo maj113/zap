@@ -38,16 +38,16 @@ inline constexpr bool DecommitKeepsAccess = false;
 inline constexpr bool DecommitKeepsAccess = true;
 #endif
 
-/// Reserves \p Bytes of address space without access.
-LLVM_ABI void *reserve(size_t Bytes);
+/// Reserves \p Bytes of address space without access, null when the system
+/// refuses (an address-space limit on Linux: callers try smaller sizes).
+LLVM_ABI void *tryReserve(size_t Bytes);
 /// Commits [Address, Address + Bytes) of a reservation: zero pages.
 LLVM_ABI void commit(void *Address, size_t Bytes);
+/// As commit, false when the system refuses.
+LLVM_ABI bool tryCommit(void *Address, size_t Bytes);
 /// Returns the pages to the system; they stay reserved, a later commit gives
 /// zero pages.
 LLVM_ABI void decommit(void *Address, size_t Bytes);
-/// reserve and commit, null or false when the system refuses.
-LLVM_ABI void *tryReserve(size_t Bytes);
-LLVM_ABI bool tryCommit(void *Address, size_t Bytes);
 /// Reserves and commits \p Bytes in one call (zero pages), null when the
 /// system refuses. Windows reserves in steps of 64 KiB, so the mapping starts
 /// at a multiple of 64 KiB there.

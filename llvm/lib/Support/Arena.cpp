@@ -78,8 +78,14 @@ void *Arena::commitAndPlace(char *StartAddress, size_t Bytes) {
     // meets every alignment up to a page.
     Reserved = alignUp(Reserved, pages::PageSize);
     Base = takeSpare(Reserved);
-    if (!Base)
-      Base = static_cast<char *>(pages::reserve(Reserved));
+    // Under an address-space limit (ulimit -v) a smaller reservation, halving
+    // down to what the first allocation needs.
+    size_t Least = alignUp(Bytes, pages::PageSize);
+    while (!Base && !(Base = static_cast<char *>(pages::tryReserve(Reserved))))
+      if (Reserved / 2 < Least)
+        report_bad_alloc_error("Cannot reserve address space");
+      else
+        Reserved = alignUp(Reserved / 2, pages::PageSize);
     Cur = Limit = Base;
   }
   size_t Start = StartAddress ? StartAddress - Base : 0;

@@ -223,7 +223,18 @@ char *unitAddress(const Span *S) {
 
 /// Reserves the region and its table. Under RegionLock.
 bool reserveRegion() {
-  for (size_t Bytes = MaxRegion; Bytes >= MinRegion; Bytes /= 2) {
+  size_t First = MaxRegion;
+#ifndef _WIN32
+  // Under an address-space limit, half of it at most: the arenas, the large
+  // blocks, the stacks and the mapped files need the rest.
+  unsigned long Limit[2]; // struct rlimit: the soft and the hard limit.
+  if (!linux::syscallFailed(linux::syscall6(97 /*getrlimit*/, 9 /*RLIMIT_AS*/,
+                                            long(Limit), 0, 0, 0, 0)) &&
+      Limit[0] != ~0ul)
+    while (First > MinRegion && First > Limit[0] / 2)
+      First /= 2;
+#endif
+  for (size_t Bytes = First; Bytes >= MinRegion; Bytes /= 2) {
     size_t Units = Bytes >> UnitShift;
     size_t TableBytes = alignUp(Units * sizeof(Span), UnitSize);
     // A unit more, to align the first unit to its size.
