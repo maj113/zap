@@ -300,7 +300,7 @@ library LLVMAArch64CodeGen llvm/lib/Target/AArch64/ AArch64A57FPLoadBalancing AA
     AArch64PromoteConstant AArch64PTrueCoalescing AArch64RegisterInfo
     AArch64SLSHardening AArch64SelectionDAGInfo AArch64SpeculationHardening AArch64StorePairSuppress
     AArch64Subtarget AArch64TargetMachine AArch64TargetObjectFile AArch64TargetTransformInfo
-    SVEShuffleOpts AArch64SRLTDefineSuperRegs AArch64SIMDInstrOpt AArch64PrologueEpilogue
+    SVEShuffleOpts AArch64SRLTDefineSuperRegs AArch64PrologueEpilogue
     INCLUDES ${generated}/llvm/lib/Target/AArch64 llvm/lib/Target/AArch64 FLAGS linux:-Werror=global-constructors
     linux:-fvisibility=hidden linux:-Wno-global-constructors DEPENDS llvm_tables aarch64_tables
 library LLVMWindowsManifest llvm/lib/WindowsManifest/ WindowsManifestMerger

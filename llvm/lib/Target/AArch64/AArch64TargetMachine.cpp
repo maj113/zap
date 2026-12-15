@@ -69,7 +69,6 @@ LLVMInitializeAArch64Target() {
   initializeAArch64LoadStoreOptLegacyPass(PR);
   initializeAArch64MIPeepholeOptLegacyPass(PR);
   initializeAArch64PTrueCoalescingLegacyPass(PR);
-  initializeAArch64SIMDInstrOptLegacyPass(PR);
   initializeAArch64PointerAuthLegacyPass(PR);
   initializeAArch64PromoteConstantPass(PR);
   initializeAArch64RedundantCopyEliminationLegacyPass(PR);
@@ -460,7 +459,6 @@ bool AArch64PassConfig::addILPOpts() {
   addPass(createAArch64CondBrTuning());
   addPass(&EarlyIfConverterLegacyID);
   addPass(createAArch64StorePairSuppressPass());
-  addPass(createAArch64SIMDInstrOptPass());
   return true;
 }
 
