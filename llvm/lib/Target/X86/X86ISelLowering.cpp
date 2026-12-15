@@ -4184,35 +4184,19 @@ bool X86::isZeroNode(SDValue Elt) {
 
 // Build a vector of constants.
 // Use an UNDEF node if MaskElt == -1.
-// Split 64-bit constants in the 32-bit mode.
 static SDValue getConstVector(ArrayRef<int> Values, MVT VT, SelectionDAG &DAG,
                               const SDLoc &dl, bool IsMask = false) {
 
   SmallVector<SDValue, 32>  Ops;
-  bool Split = false;
-
-  MVT ConstVecVT = VT;
   unsigned NumElts = VT.getVectorNumElements();
-  bool In64BitMode = DAG.getTargetLoweringInfo().isTypeLegal(MVT::i64);
-  if (!In64BitMode && VT.getVectorElementType() == MVT::i64) {
-    ConstVecVT = MVT::getVectorVT(MVT::i32, NumElts * 2);
-    Split = true;
-  }
-
-  MVT EltVT = ConstVecVT.getVectorElementType();
+  MVT EltVT = VT.getVectorElementType();
   for (unsigned i = 0; i < NumElts; ++i) {
     bool IsUndef = Values[i] < 0 && IsMask;
     SDValue OpNode = IsUndef ? DAG.getUNDEF(EltVT) :
       DAG.getConstant(Values[i], dl, EltVT);
     Ops.push_back(OpNode);
-    if (Split)
-      Ops.push_back(IsUndef ? DAG.getUNDEF(EltVT) :
-                    DAG.getConstant(0, dl, EltVT));
   }
-  SDValue ConstsNode = DAG.getBuildVector(ConstVecVT, dl, Ops);
-  if (Split)
-    ConstsNode = DAG.getBitcast(VT, ConstsNode);
-  return ConstsNode;
+  return DAG.getBuildVector(VT, dl, Ops);
 }
 
 static SDValue getConstVector(ArrayRef<APInt> Bits, const APInt &Undefs,
@@ -4220,35 +4204,18 @@ static SDValue getConstVector(ArrayRef<APInt> Bits, const APInt &Undefs,
   assert(Bits.size() == Undefs.getBitWidth() &&
          "Unequal constant and undef arrays");
   SmallVector<SDValue, 32> Ops;
-  bool Split = false;
-
-  MVT ConstVecVT = VT;
-  unsigned NumElts = VT.getVectorNumElements();
-  bool In64BitMode = DAG.getTargetLoweringInfo().isTypeLegal(MVT::i64);
-  if (!In64BitMode && VT.getVectorElementType() == MVT::i64) {
-    ConstVecVT = MVT::getVectorVT(MVT::i32, NumElts * 2);
-    Split = true;
-  }
-
-  MVT EltVT = ConstVecVT.getVectorElementType();
+  MVT EltVT = VT.getVectorElementType();
   MVT EltIntVT = EltVT.changeTypeToInteger();
   for (unsigned i = 0, e = Bits.size(); i != e; ++i) {
     if (Undefs[i]) {
-      Ops.append(Split ? 2 : 1, DAG.getUNDEF(EltVT));
+      Ops.push_back(DAG.getUNDEF(EltVT));
       continue;
     }
     const APInt &V = Bits[i];
     assert(V.getBitWidth() == VT.getScalarSizeInBits() && "Unexpected sizes");
-    if (Split) {
-      Ops.push_back(DAG.getConstant(V.extractBits(32, 0), dl, EltVT));
-      Ops.push_back(DAG.getConstant(V.extractBits(32, 32), dl, EltVT));
-    } else {
-      Ops.push_back(DAG.getBitcast(EltVT, DAG.getConstant(V, dl, EltIntVT)));
-    }
+    Ops.push_back(DAG.getBitcast(EltVT, DAG.getConstant(V, dl, EltIntVT)));
   }
-
-  SDValue ConstsNode = DAG.getBuildVector(ConstVecVT, dl, Ops);
-  return DAG.getBitcast(VT, ConstsNode);
+  return DAG.getBuildVector(VT, dl, Ops);
 }
 
 static SDValue getConstVector(ArrayRef<APInt> Bits, MVT VT,
@@ -7990,10 +7957,9 @@ static SDValue EltsFromConsecutiveLoads(EVT VT, ArrayRef<SDValue> Elts,
       if (!Match)
         continue;
 
-      EVT RepeatVT =
-          VT.isInteger() && (RepeatSize != 64 || TLI.isTypeLegal(MVT::i64))
-              ? EVT::getIntegerVT(*DAG.getContext(), ScalarSize)
-              : EVT::getFloatingPointVT(ScalarSize);
+      EVT RepeatVT = VT.isInteger()
+                         ? EVT::getIntegerVT(*DAG.getContext(), ScalarSize)
+                         : EVT::getFloatingPointVT(ScalarSize);
       if (RepeatSize > ScalarSize)
         RepeatVT = EVT::getVectorVT(*DAG.getContext(), RepeatVT,
                                     RepeatSize / ScalarSize);
@@ -33158,8 +33124,7 @@ static SDValue LowerCTPOP(SDValue N, const X86Subtarget &Subtarget,
     }
 
     // i4 CTPOP - perform LUT into i64 integer.
-    if (ShiftedActiveBits <= 4 &&
-        DAG.getTargetLoweringInfo().isTypeLegal(MVT::i64)) {
+    if (ShiftedActiveBits <= 4) {
       SDValue LUT = DAG.getConstant(0x4332322132212110ULL, DL, MVT::i64);
       if (ActiveBits > 4)
         Op = DAG.getNode(ISD::SRL, DL, VT, Op,
@@ -33391,7 +33356,6 @@ static SDValue LowerCLMUL(SDValue Op, const X86Subtarget &Subtarget,
   if (VT.isVector())
     return DAG.UnrollVectorOp(Op.getNode());
 
-  // On 64-bit, use i64/v2i64. On 32-bit, i64 is not legal, use i32/v4i32.
   MVT ScalarVT = MVT::i64;
   MVT VecVT = MVT::v2i64;
 
@@ -34822,62 +34786,31 @@ void X86TargetLowering::ReplaceNodeResults(SDNode *N,
     return;
   }
   case ISD::CTPOP: {
+    // Fold i256/i512 CTPOP patterns, attempt to lower as
+    // vec_reduce_add(ctpop(vXi64 bitcast(src)))
     SDValue N0 = N->getOperand(0);
     EVT VT = N->getValueType(0);
-
-    if (VT == MVT::i256 || VT == MVT::i512) {
-      // Fold i256/i512 CTPOP patterns, attempt to lower as
-      // vec_reduce_add(ctpop(vXi64 bitcast(src)))
-      assert(Subtarget.hasVPOPCNTDQ() && "AVX512VPOPCNTDQ required");
-      if (!mayFoldIntoVector(N0, DAG, Subtarget))
-        return;
-
-      unsigned SizeInBits = VT.getSizeInBits();
-      MVT VecVT = MVT::getVectorVT(MVT::i64, SizeInBits / 64);
-      SDValue Vec = DAG.getBitcast(VecVT, N0);
-
-      // Without VLX, (zero) widen to v8i64 - the upper results will be zero and
-      // won't affect the final value.
-      if (SizeInBits == 256 && !Subtarget.hasVLX())
-        Vec = widenSubVector(Vec, /*ZeroNewElements=*/true, Subtarget, DAG, dl,
-                             512);
-
-      SDValue Cnt = DAG.getNode(ISD::CTPOP, dl, Vec.getValueType(), Vec);
-      Cnt = DAG.getNode(X86ISD::VTRUNC, dl, MVT::v16i8, Cnt);
-      Cnt = DAG.getNode(X86ISD::PSADBW, dl, MVT::v2i64, Cnt,
-                        getZeroVector(MVT::v16i8, Subtarget, DAG, dl));
-      Cnt = DAG.getExtractVectorElt(dl, MVT::i64, Cnt, 0);
-      Results.push_back(DAG.getNode(ISD::ZERO_EXTEND, dl, VT, Cnt));
+    assert((VT == MVT::i256 || VT == MVT::i512) && "Unexpected VT!");
+    assert(Subtarget.hasVPOPCNTDQ() && "AVX512VPOPCNTDQ required");
+    if (!mayFoldIntoVector(N0, DAG, Subtarget))
       return;
-    }
 
-    assert(VT == MVT::i64 && "Unexpected VT!");
-    // If we have at most 32 active bits, then perform as i32 CTPOP.
-    // TODO: Perform this in generic legalizer?
-    KnownBits Known = DAG.computeKnownBits(N0);
-    unsigned LZ = Known.countMinLeadingZeros();
-    unsigned TZ = Known.countMinTrailingZeros();
-    if ((LZ + TZ) >= 32) {
-      SDValue Op = DAG.getNode(ISD::SRL, dl, MVT::i64, N0,
-                               DAG.getShiftAmountConstant(TZ, MVT::i64, dl));
-      Op = DAG.getNode(ISD::TRUNCATE, dl, MVT::i32, Op);
-      Op = DAG.getNode(ISD::CTPOP, dl, MVT::i32, Op);
-      Op = DAG.getNode(ISD::ZERO_EXTEND, dl, MVT::i64, Op);
-      Results.push_back(Op);
-      return;
-    }
-    // Use a v2i64 if possible.
-    if (isTypeLegal(MVT::v2i64) && !NoImplicitFloatOps) {
-      SDValue Wide = DAG.getNode(ISD::SCALAR_TO_VECTOR, dl, MVT::v2i64, N0);
-      Wide = DAG.getNode(ISD::CTPOP, dl, MVT::v2i64, Wide);
-      // Bit count should fit in 32-bits, extract it as that and then zero
-      // extend to i64. Otherwise we end up extracting bits 63:32 separately.
-      Wide = DAG.getNode(ISD::BITCAST, dl, MVT::v4i32, Wide);
-      Wide = DAG.getNode(ISD::EXTRACT_VECTOR_ELT, dl, MVT::i32, Wide,
-                         DAG.getVectorIdxConstant(0, dl));
-      Wide = DAG.getNode(ISD::ZERO_EXTEND, dl, MVT::i64, Wide);
-      Results.push_back(Wide);
-    }
+    unsigned SizeInBits = VT.getSizeInBits();
+    MVT VecVT = MVT::getVectorVT(MVT::i64, SizeInBits / 64);
+    SDValue Vec = DAG.getBitcast(VecVT, N0);
+
+    // Without VLX, (zero) widen to v8i64 - the upper results will be zero and
+    // won't affect the final value.
+    if (SizeInBits == 256 && !Subtarget.hasVLX())
+      Vec = widenSubVector(Vec, /*ZeroNewElements=*/true, Subtarget, DAG, dl,
+                           512);
+
+    SDValue Cnt = DAG.getNode(ISD::CTPOP, dl, Vec.getValueType(), Vec);
+    Cnt = DAG.getNode(X86ISD::VTRUNC, dl, MVT::v16i8, Cnt);
+    Cnt = DAG.getNode(X86ISD::PSADBW, dl, MVT::v2i64, Cnt,
+                      getZeroVector(MVT::v16i8, Subtarget, DAG, dl));
+    Cnt = DAG.getExtractVectorElt(dl, MVT::i64, Cnt, 0);
+    Results.push_back(DAG.getNode(ISD::ZERO_EXTEND, dl, VT, Cnt));
     return;
   }
   case ISD::CTLZ:
@@ -35725,55 +35658,23 @@ void X86TargetLowering::ReplaceNodeResults(SDNode *N,
       Results.push_back(V.getValue(1));
     return;
   }
-  case ISD::INTRINSIC_W_CHAIN: {
-    unsigned IntNo = N->getConstantOperandVal(1);
-    switch (IntNo) {
-    default : llvm_unreachable("Do not know how to custom type "
-                               "legalize this intrinsic operation!");
-    case Intrinsic::x86_rdtsc:
-      return getReadTimeStampCounter(N, dl, X86::RDTSC, DAG, Subtarget,
-                                     Results);
-    case Intrinsic::x86_rdtscp:
-      return getReadTimeStampCounter(N, dl, X86::RDTSCP, DAG, Subtarget,
-                                     Results);
-    case Intrinsic::x86_rdpmc:
-      expandIntrinsicWChainHelper(N, dl, DAG, X86::RDPMC, X86::ECX, Subtarget,
-                                  Results);
-      return;
-    case Intrinsic::x86_rdpru:
-      expandIntrinsicWChainHelper(N, dl, DAG, X86::RDPRU, X86::ECX, Subtarget,
-        Results);
-      return;
-    case Intrinsic::x86_xgetbv:
-      expandIntrinsicWChainHelper(N, dl, DAG, X86::XGETBV, X86::ECX, Subtarget,
-                                  Results);
-      return;
-    }
-  }
-  case ISD::READCYCLECOUNTER: {
-    return getReadTimeStampCounter(N, dl, X86::RDTSC, DAG, Subtarget, Results);
-  }
   case ISD::ATOMIC_CMP_SWAP_WITH_SUCCESS: {
     EVT T = N->getValueType(0);
-    assert((T == MVT::i64 || T == MVT::i128) && "can only expand cmpxchg pair");
-    bool Regs64bit = T == MVT::i128;
-    assert((!Regs64bit || Subtarget.canUseCMPXCHG16B()) &&
+    assert(T == MVT::i128 && "can only expand cmpxchg pair");
+    assert(Subtarget.canUseCMPXCHG16B() &&
            "64-bit ATOMIC_CMP_SWAP_WITH_SUCCESS requires CMPXCHG16B");
-    MVT HalfT = Regs64bit ? MVT::i64 : MVT::i32;
+    MVT HalfT = MVT::i64;
     SDValue cpInL, cpInH;
     std::tie(cpInL, cpInH) =
         DAG.SplitScalar(N->getOperand(2), dl, HalfT, HalfT);
-    cpInL = DAG.getCopyToReg(N->getOperand(0), dl,
-                             Regs64bit ? X86::RAX : X86::EAX, cpInL, SDValue());
-    cpInH =
-        DAG.getCopyToReg(cpInL.getValue(0), dl, Regs64bit ? X86::RDX : X86::EDX,
-                         cpInH, cpInL.getValue(1));
+    cpInL = DAG.getCopyToReg(N->getOperand(0), dl, X86::RAX, cpInL, SDValue());
+    cpInH = DAG.getCopyToReg(cpInL.getValue(0), dl, X86::RDX, cpInH,
+                             cpInL.getValue(1));
     SDValue swapInL, swapInH;
     std::tie(swapInL, swapInH) =
         DAG.SplitScalar(N->getOperand(3), dl, HalfT, HalfT);
-    swapInH =
-        DAG.getCopyToReg(cpInH.getValue(0), dl, Regs64bit ? X86::RCX : X86::ECX,
-                         swapInH, cpInH.getValue(1));
+    swapInH = DAG.getCopyToReg(cpInH.getValue(0), dl, X86::RCX, swapInH,
+                               cpInH.getValue(1));
 
     // In 64-bit mode we might need the base pointer in RBX, but we can't know
     // until later. So we keep the RBX input in a vreg and use a custom
@@ -35781,29 +35682,17 @@ void X86TargetLowering::ReplaceNodeResults(SDNode *N,
     // Since RBX will be a reserved register the register allocator will not
     // make sure its value will be properly saved and restored around this
     // live-range.
-    SDValue Result;
     SDVTList Tys = DAG.getVTList(MVT::Other, MVT::Glue);
     MachineMemOperand *MMO = cast<AtomicSDNode>(N)->getMemOperand();
-    if (Regs64bit) {
-      SDValue Ops[] = {swapInH.getValue(0), N->getOperand(1), swapInL,
-                       swapInH.getValue(1)};
-      Result =
-          DAG.getMemIntrinsicNode(X86ISD::LCMPXCHG16_DAG, dl, Tys, Ops, T, MMO);
-    } else {
-      swapInL = DAG.getCopyToReg(swapInH.getValue(0), dl, X86::EBX, swapInL,
-                                 swapInH.getValue(1));
-      SDValue Ops[] = {swapInL.getValue(0), N->getOperand(1),
-                       swapInL.getValue(1)};
-      Result =
-          DAG.getMemIntrinsicNode(X86ISD::LCMPXCHG8_DAG, dl, Tys, Ops, T, MMO);
-    }
+    SDValue Ops[] = {swapInH.getValue(0), N->getOperand(1), swapInL,
+                     swapInH.getValue(1)};
+    SDValue Result =
+        DAG.getMemIntrinsicNode(X86ISD::LCMPXCHG16_DAG, dl, Tys, Ops, T, MMO);
 
-    SDValue cpOutL = DAG.getCopyFromReg(Result.getValue(0), dl,
-                                        Regs64bit ? X86::RAX : X86::EAX,
-                                        HalfT, Result.getValue(1));
-    SDValue cpOutH = DAG.getCopyFromReg(cpOutL.getValue(1), dl,
-                                        Regs64bit ? X86::RDX : X86::EDX,
-                                        HalfT, cpOutL.getValue(2));
+    SDValue cpOutL = DAG.getCopyFromReg(Result.getValue(0), dl, X86::RAX, HalfT,
+                                        Result.getValue(1));
+    SDValue cpOutH = DAG.getCopyFromReg(cpOutL.getValue(1), dl, X86::RDX, HalfT,
+                                        cpOutL.getValue(2));
     SDValue OpsF[] = { cpOutL.getValue(0), cpOutH.getValue(0)};
     Results.push_back(DAG.getNode(ISD::BUILD_PAIR, dl, T, OpsF));
 
@@ -35823,85 +35712,21 @@ void X86TargetLowering::ReplaceNodeResults(SDNode *N,
     return;
   }
   case ISD::ATOMIC_LOAD: {
-    assert(
-        (N->getValueType(0) == MVT::i64 || N->getValueType(0) == MVT::i128) &&
-        "Unexpected VT!");
-    if (!Subtarget.useSoftFloat() && !NoImplicitFloatOps) {
+    assert(N->getValueType(0) == MVT::i128 && "Unexpected VT!");
+    if (!Subtarget.useSoftFloat() && !NoImplicitFloatOps &&
+        Subtarget.hasAVX()) {
       auto *Node = cast<AtomicSDNode>(N);
-
-      if (N->getValueType(0) == MVT::i128) {
-        if (Subtarget.hasAVX()) {
-          SDValue Ld = DAG.getLoad(MVT::v2i64, dl, Node->getChain(),
-                                   Node->getBasePtr(), Node->getMemOperand());
-          SDValue ResL = DAG.getNode(ISD::EXTRACT_VECTOR_ELT, dl, MVT::i64, Ld,
-                                     DAG.getVectorIdxConstant(0, dl));
-          SDValue ResH = DAG.getNode(ISD::EXTRACT_VECTOR_ELT, dl, MVT::i64, Ld,
-                                     DAG.getVectorIdxConstant(1, dl));
-          Results.push_back(DAG.getNode(ISD::BUILD_PAIR, dl, N->getValueType(0),
-                                        {ResL, ResH}));
-          Results.push_back(Ld.getValue(1));
-          return;
-        }
-        break;
-      }
-      if (Subtarget.hasSSE1()) {
-        // Use a VZEXT_LOAD which will be selected as MOVQ or XORPS+MOVLPS.
-        // Then extract the lower 64-bits.
-        MVT LdVT = Subtarget.hasSSE2() ? MVT::v2i64 : MVT::v4f32;
-        SDVTList Tys = DAG.getVTList(LdVT, MVT::Other);
-        SDValue Ops[] = { Node->getChain(), Node->getBasePtr() };
-        SDValue Ld = DAG.getMemIntrinsicNode(X86ISD::VZEXT_LOAD, dl, Tys, Ops,
-                                             MVT::i64, Node->getMemOperand());
-        if (Subtarget.hasSSE2()) {
-          SDValue Res = DAG.getNode(ISD::EXTRACT_VECTOR_ELT, dl, MVT::i64, Ld,
-                                    DAG.getVectorIdxConstant(0, dl));
-          Results.push_back(Res);
-          Results.push_back(Ld.getValue(1));
-          return;
-        }
-        // We use an alternative sequence for SSE1 that extracts as v2f32 and
-        // then casts to i64. This avoids a 128-bit stack temporary being
-        // created by type legalization if we were to cast v4f32->v2i64.
-        SDValue Res = DAG.getNode(ISD::EXTRACT_SUBVECTOR, dl, MVT::v2f32, Ld,
-                                  DAG.getVectorIdxConstant(0, dl));
-        Res = DAG.getBitcast(MVT::i64, Res);
-        Results.push_back(Res);
-        Results.push_back(Ld.getValue(1));
-        return;
-      }
-      if (Subtarget.hasX87()) {
-        // First load this into an 80-bit X87 register. This will put the whole
-        // integer into the significand.
-        SDVTList Tys = DAG.getVTList(MVT::f80, MVT::Other);
-        SDValue Ops[] = { Node->getChain(), Node->getBasePtr() };
-        SDValue Result = DAG.getMemIntrinsicNode(X86ISD::FILD,
-                                                 dl, Tys, Ops, MVT::i64,
-                                                 Node->getMemOperand());
-        SDValue Chain = Result.getValue(1);
-
-        // Now store the X87 register to a stack temporary and convert to i64.
-        // This store is not atomic and doesn't need to be.
-        // FIXME: We don't need a stack temporary if the result of the load
-        // is already being stored. We could just directly store there.
-        SDValue StackPtr = DAG.CreateStackTemporary(MVT::i64);
-        int SPFI = cast<FrameIndexSDNode>(StackPtr.getNode())->getIndex();
-        MachinePointerInfo MPI =
-            MachinePointerInfo::getFixedStack(DAG.getMachineFunction(), SPFI);
-        SDValue StoreOps[] = { Chain, Result, StackPtr };
-        Chain = DAG.getMemIntrinsicNode(
-            X86ISD::FIST, dl, DAG.getVTList(MVT::Other), StoreOps, MVT::i64,
-            MPI, std::nullopt /*Align*/, MachineMemOperand::MOStore);
-
-        // Finally load the value back from the stack temporary and return it.
-        // This load is not atomic and doesn't need to be.
-        // This load will be further type legalized.
-        Result = DAG.getLoad(MVT::i64, dl, Chain, StackPtr, MPI);
-        Results.push_back(Result);
-        Results.push_back(Result.getValue(1));
-        return;
-      }
+      SDValue Ld = DAG.getLoad(MVT::v2i64, dl, Node->getChain(),
+                               Node->getBasePtr(), Node->getMemOperand());
+      SDValue ResL = DAG.getNode(ISD::EXTRACT_VECTOR_ELT, dl, MVT::i64, Ld,
+                                 DAG.getVectorIdxConstant(0, dl));
+      SDValue ResH = DAG.getNode(ISD::EXTRACT_VECTOR_ELT, dl, MVT::i64, Ld,
+                                 DAG.getVectorIdxConstant(1, dl));
+      Results.push_back(
+          DAG.getNode(ISD::BUILD_PAIR, dl, N->getValueType(0), {ResL, ResH}));
+      Results.push_back(Ld.getValue(1));
+      return;
     }
-    // TODO: Use MOVLPS when SSE1 is available?
     // Delegate to generic TypeLegalization. Situations we can really handle
     // should have already been dealt with by AtomicExpandPass.cpp.
     break;
@@ -36009,21 +35834,8 @@ void X86TargetLowering::ReplaceNodeResults(SDNode *N,
     Results.push_back(Res.getValue(1));
     return;
   }
-  case ISD::ADDRSPACECAST: {
-    SDValue V = LowerADDRSPACECAST(SDValue(N,0), DAG);
-    Results.push_back(V);
-    return;
-  }
   case ISD::BITREVERSE: {
     EVT VT = N->getValueType(0);
-    if (VT == MVT::i64) {
-      assert((Subtarget.hasXOP() || Subtarget.hasGFNI()) &&
-             "Expected XOP/GFNI");
-      // We can use VPPERM/GF2P8AFFINEQB by copying to a vector register and
-      // back. We'll need to move the scalar in two i32 pieces.
-      Results.push_back(LowerBITREVERSE(SDValue(N, 0), Subtarget, DAG));
-      return;
-    }
     assert((VT == MVT::i128 || VT == MVT::i256 || VT == MVT::i512) &&
            "Unexpected VT!");
 
@@ -38415,9 +38227,6 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   case X86::Int_eh_sjlj_setup_dispatch:
     return EmitSjLjDispatchBlock(MI, BB);
 
-  case X86::LCMPXCHG8B:
-    // Only i686 needed to precompute the address for the base pointer.
-    return BB;
   case X86::LCMPXCHG16B_NO_RBX: {
     const X86RegisterInfo *TRI = Subtarget.getRegisterInfo();
     Register BasePtr = TRI->getBaseRegister();
@@ -54613,9 +54422,7 @@ static SDValue combineStore(SDNode *N, SelectionDAG &DAG,
     // XMM nt-stores - scalarize this to f64 nt-stores on SSE4A, else i32/i64
     // to use MOVNTI.
     if (VT.is128BitVector() && Subtarget.hasSSE2()) {
-      MVT NTVT = Subtarget.hasSSE4A()
-                     ? MVT::v2f64
-                     : (TLI.isTypeLegal(MVT::i64) ? MVT::v2i64 : MVT::v4i32);
+      MVT NTVT = Subtarget.hasSSE4A() ? MVT::v2f64 : MVT::v2i64;
       return scalarizeVectorStore(St, NTVT, DAG);
     }
   }
@@ -54782,15 +54589,6 @@ static SDValue combineStore(SDNode *N, SelectionDAG &DAG,
                           St->getBasePtr(), St->getPointerInfo(),
                           St->getBaseAlign(), St->getMemOperand()->getFlags());
   }
-
-  // Turn load->store of MMX types into GPR load/stores.  This avoids clobbering
-  // the FP state in cases where an emms may be missing.
-  // A preferable solution to the general problem is to figure out the right
-  // places to insert EMMS.  This qualifies as a quick hack.
-
-  // Similarly, turn load->store of i64 into double load/stores in 32-bit mode.
-  if (VT.getSizeInBits() != 64)
-    return SDValue();
 
   return SDValue();
 }
