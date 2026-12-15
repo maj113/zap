@@ -33,10 +33,14 @@
 #include <cstring>
 #include <ctime>
 #include <dirent.h>
+#include <dlfcn.h>
 #include <elf.h>
+#include <execinfo.h>
 #include <fcntl.h>
+#include <pwd.h>
 #include <sched.h>
 #include <setjmp.h>
+#include <spawn.h>
 #include <sys/auxv.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
@@ -1108,6 +1112,342 @@ void _longjmp(struct __jmp_buf_tag Buffer[1], int Value) noexcept {
   longjmp(Buffer, Value);
 }
 
+// Processes: posix_spawn as glibc's __spawni, a child that shares the
+// parent's memory (CLONE_VM | CLONE_VFORK) on its own stack, the parent
+// waiting until it has called execve or ended.
+
+/// Returns from the clone system call in the parent; the child, on Stack,
+/// calls Function(Argument) and ends the thread with its result
+/// (LinuxThreads.cpp starts its threads with it too).
+long zapClone(unsigned long Flags, void *Stack, volatile int *ParentTid,
+              volatile int *ChildTid, void *Tls, int (*Function)(void *),
+              void *Argument) __attribute__((visibility("hidden")));
+
+/// The file actions' storage: __actions points to __used of these.
+struct SpawnAction {
+  enum : int { Open, Dup2, Close } Kind;
+  int Fd, NewFd, Flags;
+  mode_t Mode;
+  char *Path;
+};
+
+int posix_spawn_file_actions_init(posix_spawn_file_actions_t *Actions) noexcept {
+  memset(Actions, 0, sizeof *Actions);
+  return 0;
+}
+
+int posix_spawn_file_actions_destroy(
+    posix_spawn_file_actions_t *Actions) noexcept {
+  auto *List = reinterpret_cast<SpawnAction *>(Actions->__actions);
+  for (int I = 0; I < Actions->__used; ++I)
+    free(List[I].Path);
+  free(List);
+  return 0;
+}
+
+static SpawnAction *addAction(posix_spawn_file_actions_t *Actions) {
+  auto *List = reinterpret_cast<SpawnAction *>(Actions->__actions);
+  if (Actions->__used == Actions->__allocated) {
+    int Capacity = Actions->__allocated ? 2 * Actions->__allocated : 8;
+    List = static_cast<SpawnAction *>(
+        realloc(List, size_t(Capacity) * sizeof(SpawnAction)));
+    if (!List)
+      return nullptr;
+    Actions->__actions = reinterpret_cast<struct __spawn_action *>(List);
+    Actions->__allocated = Capacity;
+  }
+  return &List[Actions->__used++];
+}
+
+int posix_spawn_file_actions_addopen(posix_spawn_file_actions_t *Actions,
+                                     int Fd, const char *Path, int Flags,
+                                     mode_t Mode) noexcept {
+  if (Fd < 0)
+    return EBADF;
+  char *Copy = strdup(Path);
+  if (!Copy)
+    return ENOMEM;
+  SpawnAction *A = addAction(Actions);
+  if (!A) {
+    free(Copy);
+    return ENOMEM;
+  }
+  *A = {SpawnAction::Open, Fd, 0, Flags, Mode, Copy};
+  return 0;
+}
+
+int posix_spawn_file_actions_adddup2(posix_spawn_file_actions_t *Actions,
+                                     int Fd, int NewFd) noexcept {
+  if (Fd < 0 || NewFd < 0)
+    return EBADF;
+  SpawnAction *A = addAction(Actions);
+  if (!A)
+    return ENOMEM;
+  *A = {SpawnAction::Dup2, Fd, NewFd, 0, 0, nullptr};
+  return 0;
+}
+
+int posix_spawn_file_actions_addclose(posix_spawn_file_actions_t *Actions,
+                                      int Fd) noexcept {
+  if (Fd < 0)
+    return EBADF;
+  SpawnAction *A = addAction(Actions);
+  if (!A)
+    return ENOMEM;
+  *A = {SpawnAction::Close, Fd, 0, 0, 0, nullptr};
+  return 0;
+}
+
+namespace {
+struct SpawnArguments {
+  const char *Path;
+  const posix_spawn_file_actions_t *Actions;
+  char *const *Argv;
+  char *const *Envp;
+  unsigned long OldMask;
+  int Error;
+};
+
+/// The child: no signal handlers (they would run in the parent's memory),
+/// the file actions in order, the parent's signal mask, then execve; any
+/// failure ends it with 127 after storing errno for the parent.
+int spawnChild(void *Argument) {
+  auto *A = static_cast<SpawnArguments *>(Argument);
+  for (int Signal = 1; Signal <= 64; ++Signal) {
+    KernelSigaction Action;
+    if (Signal == SigCancel || Signal == SigSetxid) {
+      Action = {SIG_IGN, SaRestorer, zapRestoreSignalFrame, 0};
+    } else {
+      if (syscallFailed(sys(SYS_rt_sigaction, Signal, 0, arg(&Action),
+                            KernelSigsetSize)) ||
+          Action.Handler == SIG_IGN || Action.Handler == SIG_DFL)
+        continue;
+      Action = {SIG_DFL, SaRestorer, zapRestoreSignalFrame, 0};
+    }
+    sys(SYS_rt_sigaction, Signal, arg(&Action), 0, KernelSigsetSize);
+  }
+  long Result = 0;
+  if (A->Actions) {
+    const auto *List =
+        reinterpret_cast<const SpawnAction *>(A->Actions->__actions);
+    for (int I = 0; I < A->Actions->__used && !syscallFailed(Result); ++I) {
+      const SpawnAction &Action = List[I];
+      switch (Action.Kind) {
+      case SpawnAction::Open:
+        sys(SYS_close, Action.Fd);
+        Result = sys(SYS_openat, AT_FDCWD, arg(Action.Path), Action.Flags,
+                     Action.Mode);
+        if (!syscallFailed(Result) && Result != Action.Fd) {
+          long Fd = Result;
+          Result = sys(SYS_dup2, Fd, Action.Fd);
+          if (!syscallFailed(Result))
+            Result = sys(SYS_close, Fd);
+        }
+        break;
+      case SpawnAction::Dup2:
+        if (Action.Fd == Action.NewFd) {
+          // The same descriptor: only its close-on-exec flag goes.
+          Result = sys(SYS_fcntl, Action.Fd, F_GETFD);
+          if (!syscallFailed(Result))
+            Result = sys(SYS_fcntl, Action.Fd, F_SETFD,
+                         Result & ~long(FD_CLOEXEC));
+        } else {
+          Result = sys(SYS_dup2, Action.Fd, Action.NewFd);
+        }
+        break;
+      case SpawnAction::Close:
+        Result = sys(SYS_close, Action.Fd);
+        if (Result == -EBADF)
+          Result = 0;
+        break;
+      }
+    }
+  }
+  if (!syscallFailed(Result)) {
+    sys(SYS_rt_sigprocmask, SIG_SETMASK, arg(&A->OldMask), 0,
+        KernelSigsetSize);
+    Result = sys(SYS_execve, arg(A->Path), arg(A->Argv), arg(A->Envp));
+  }
+  A->Error = int(-Result);
+  sys(SYS_exit_group, 127);
+  return 127;
+}
+} // namespace
+
+int posix_spawn(pid_t *Pid, const char *Path,
+                const posix_spawn_file_actions_t *Actions,
+                const posix_spawnattr_t *, char *const Argv[],
+                char *const Envp[]) {
+  constexpr size_t StackSize = 64 * 1024;
+  long Stack = sys(SYS_mmap, 0, StackSize, PROT_READ | PROT_WRITE,
+                   MAP_PRIVATE | MAP_ANONYMOUS | MAP_STACK, -1, 0);
+  if (syscallFailed(Stack))
+    return int(-Stack);
+  SpawnArguments A = {Path, Actions, Argv, Envp, 0, 0};
+  unsigned long All = ~0ul;
+  sys(SYS_rt_sigprocmask, SIG_SETMASK, arg(&All), arg(&A.OldMask),
+      KernelSigsetSize);
+  long Child = zapClone(CLONE_VM | CLONE_VFORK | SIGCHLD,
+                        reinterpret_cast<char *>(Stack) + StackSize, nullptr,
+                        nullptr, nullptr, spawnChild, &A);
+  int Error;
+  if (syscallFailed(Child)) {
+    Error = int(-Child);
+  } else {
+    Error = A.Error;
+    if (Error)
+      sys(SYS_wait4, Child, 0, 0, 0);
+  }
+  sys(SYS_munmap, Stack, StackSize);
+  if (!Error && Pid)
+    *Pid = pid_t(Child);
+  sys(SYS_rt_sigprocmask, SIG_SETMASK, arg(&A.OldMask), 0, KernelSigsetSize);
+  return Error;
+}
+
+// The user database: /etc/passwd only (glibc's "files" source; the other
+// NSS sources need glibc's modules).
+
+namespace {
+/// A decimal id that fits in 32 bits, the whole field.
+bool parseId(const char *Text, unsigned long &Value) {
+  Value = 0;
+  if (!*Text)
+    return false;
+  for (; *Text; ++Text) {
+    if (*Text < '0' || *Text > '9' || Value > 0xffffffffu / 10)
+      return false;
+    Value = Value * 10 + unsigned(*Text - '0');
+  }
+  return Value <= 0xffffffffu;
+}
+
+/// Finds the entry with Name (if not null) or Uid in /etc/passwd and copies
+/// it into Entry and Buffer; glibc's results: 0 with *Result null when there
+/// is none, ERANGE when Buffer is too small.
+int findUser(const char *Name, uid_t Uid, struct passwd *Entry, char *Buffer,
+             size_t Size, struct passwd **Result) {
+  *Result = nullptr;
+  long Fd = sys(SYS_openat, AT_FDCWD, arg("/etc/passwd"), O_RDONLY | O_CLOEXEC);
+  if (syscallFailed(Fd))
+    return int(-Fd) == ENOENT ? 0 : int(-Fd);
+  size_t Capacity = 65536, Length = 0;
+  char *Text = static_cast<char *>(malloc(Capacity + 1));
+  for (long Got; Text;) {
+    if (Length == Capacity) {
+      Capacity *= 2;
+      char *Grown = static_cast<char *>(realloc(Text, Capacity + 1));
+      if (!Grown) {
+        free(Text);
+        Text = nullptr;
+        break;
+      }
+      Text = Grown;
+    }
+    Got = sys(SYS_read, Fd, arg(Text + Length), long(Capacity - Length));
+    if (Got <= 0)
+      break;
+    Length += size_t(Got);
+  }
+  sys(SYS_close, Fd);
+  if (!Text)
+    return ENOMEM;
+  Text[Length] = '\0';
+  int Status = 0;
+  for (char *Line = Text; *Line;) {
+    char *End = strchr(Line, '\n');
+    if (End)
+      *End = '\0';
+    char *Fields[7];
+    int Count = 0;
+    for (char *P = Line; Count < 7; ++P) {
+      Fields[Count++] = P;
+      P = strchr(P, ':');
+      if (!P)
+        break;
+      *P = '\0';
+    }
+    char *Next = End ? End + 1 : Line + strlen(Line);
+    if (Count < 7 || *Line == '#' || !*Line) {
+      Line = Next;
+      continue;
+    }
+    unsigned long EntryUid, EntryGid;
+    bool Numbers = parseId(Fields[2], EntryUid) && parseId(Fields[3], EntryGid);
+    bool Match = Name ? !strcmp(Fields[0], Name) : EntryUid == Uid;
+    if (!Numbers || !Match) {
+      Line = Next;
+      continue;
+    }
+    size_t Needed = 0;
+    static constexpr int Strings[] = {0, 1, 4, 5, 6};
+    for (int I : Strings)
+      Needed += strlen(Fields[I]) + 1;
+    if (Needed > Size) {
+      Status = ERANGE;
+      break;
+    }
+    char *Out = Buffer;
+    auto copy = [&](int I) {
+      size_t N = strlen(Fields[I]) + 1;
+      char *Start = static_cast<char *>(memcpy(Out, Fields[I], N));
+      Out += N;
+      return Start;
+    };
+    Entry->pw_name = copy(0);
+    Entry->pw_passwd = copy(1);
+    Entry->pw_uid = uid_t(EntryUid);
+    Entry->pw_gid = gid_t(EntryGid);
+    Entry->pw_gecos = copy(4);
+    Entry->pw_dir = copy(5);
+    Entry->pw_shell = copy(6);
+    *Result = Entry;
+    break;
+  }
+  free(Text);
+  return Status;
+}
+} // namespace
+
+int getpwnam_r(const char *Name, struct passwd *Entry, char *Buffer,
+               size_t Size, struct passwd **Result) {
+  return findUser(Name, 0, Entry, Buffer, Size, Result);
+}
+
+int getpwuid_r(uid_t Uid, struct passwd *Entry, char *Buffer, size_t Size,
+               struct passwd **Result) {
+  return findUser(nullptr, Uid, Entry, Buffer, Size, Result);
+}
+
+// Stack traces. Zap's Linux images are built without unwind tables, so
+// glibc's backtrace (libgcc's unwinder, which needs them) finds only the
+// frame of backtrace itself: its caller's return address. dladdr names only
+// the image (a static image has no dynamic symbols).
+
+/// The return address into the caller, glibc's whole result for an image
+/// without call frame information.
+int backtrace(void **Buffer, int Size) {
+  if (Size <= 0)
+    return 0;
+  Buffer[0] = __builtin_return_address(0);
+  return 1;
+}
+
+extern char __ehdr_start __attribute__((visibility("hidden")));
+extern char _end __attribute__((visibility("hidden")));
+
+/// The module of an address: the image, whose name the dynamic loader would
+/// give as "" (the main program), and no symbol.
+int dladdr(const void *Address, Dl_info *Info) noexcept {
+  if (Address < &__ehdr_start || Address >= &_end)
+    return 0;
+  Info->dli_fname = "";
+  Info->dli_fbase = &__ehdr_start;
+  Info->dli_sname = nullptr;
+  Info->dli_saddr = nullptr;
+  return 1;
+}
+
 } // extern "C"
 
 static_assert(offsetof(struct __jmp_buf_tag, __mask_was_saved) == 64,
@@ -1156,6 +1496,31 @@ __asm__(".text\n"
         "zapRestoreSignalFrame:\n"
         "  movq $15, %rax\n"
         "  syscall\n"
-        ".size zapRestoreSignalFrame, .-zapRestoreSignalFrame\n");
+        ".size zapRestoreSignalFrame, .-zapRestoreSignalFrame\n"
+        ".globl zapClone\n"
+        ".hidden zapClone\n"
+        ".type zapClone,@function\n"
+        "zapClone:\n"
+        "  and $-16, %rsi\n"
+        "  sub $16, %rsi\n"
+        "  mov 8(%rsp), %rax\n"
+        "  mov %rax, 8(%rsi)\n"
+        "  mov %r9, 0(%rsi)\n"
+        "  mov %rcx, %r10\n"
+        "  mov $56, %eax\n" // clone(flags, stack, ptid, ctid, tls)
+        "  syscall\n"
+        "  test %rax, %rax\n"
+        "  jnz 1f\n"
+        "  xor %ebp, %ebp\n"
+        "  pop %rax\n"
+        "  pop %rdi\n"
+        "  call *%rax\n"
+        "  mov %eax, %edi\n"
+        "  mov $60, %eax\n" // exit: this thread only
+        "  syscall\n"
+        "  hlt\n"
+        "1:\n"
+        "  ret\n"
+        ".size zapClone, .-zapClone\n");
 
 #endif
