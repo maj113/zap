@@ -224,8 +224,8 @@ void LinkerDriver::parseSection(StringRef s) {
 void LinkerDriver::parseSectionLayout(StringRef path) {
   if (path.starts_with("@"))
     path = path.substr(1);
-  std::unique_ptr<MemoryBuffer> layoutFile =
-      CHECK(MemoryBuffer::getFile(path), "could not open " + path);
+  MemoryBuffer *layoutFile =
+      CHECK(MemoryBuffer::readFile(path), "could not open " + path);
   StringRef content = layoutFile->getBuffer();
   int index = 0;
 
@@ -254,11 +254,12 @@ void LinkerDriver::parseSectionLayout(StringRef path) {
     }
     ++index;
   }
+  delete layoutFile;
 }
 
 void LinkerDriver::parseDosStub(StringRef path) {
-  std::unique_ptr<MemoryBuffer> stub =
-      CHECK(MemoryBuffer::getFile(path), "could not open " + path);
+  MemoryBuffer *stub =
+      CHECK(MemoryBuffer::readFile(path), "could not open " + path);
   size_t bufferSize = stub->getBufferSize();
   const char *bufferStart = stub->getBufferStart();
   // MS link.exe compatibility:
@@ -270,7 +271,7 @@ void LinkerDriver::parseDosStub(StringRef path) {
   if (bufferStart[0] != 'M' || bufferStart[1] != 'Z')
     Err(ctx) << "--dos-stub: invalid DOS signature: " << path;
   delete ctx.config.dosStub;
-  ctx.config.dosStub = stub.release();
+  ctx.config.dosStub = stub;
 }
 
 // Parses /functionpadmin option argument.
@@ -408,18 +409,6 @@ public:
       Fatal(ctx) << "failed to remove " << path;
   }
 
-  // Returns a memory buffer of this temporary file.
-  // Note that this function does not leave the file open,
-  // so it is safe to remove the file immediately after this function
-  // is called (you cannot remove an opened file on Windows.)
-  std::unique_ptr<MemoryBuffer> getMemoryBuffer() {
-    // IsVolatile=true forces MemoryBuffer to not use mmap().
-    return CHECK(MemoryBuffer::getFile(path, /*IsText=*/false,
-                                       /*RequiresNullTerminator=*/false,
-                                       /*IsVolatile=*/true),
-                 "could not open " + path);
-  }
-
   COFFLinkerContext &ctx;
   std::string path;
 };
@@ -466,10 +455,9 @@ LinkerDriver::createManifestXmlWithInternalMt(StringRef defaultXml) {
                << toString(std::move(e));
 
   for (StringRef filename : ctx.config.manifestInput) {
-    std::unique_ptr<MemoryBuffer> manifest =
-        check(MemoryBuffer::getFile(filename));
+    MemoryBuffer *manifest = check(MemoryBuffer::readFile(filename));
     // Call takeBuffer to include in /reproduce: output if applicable.
-    if (auto e = merger.merge(takeBuffer(std::move(manifest))))
+    if (auto e = merger.merge(takeBuffer(manifest)))
       Fatal(ctx) << "internal manifest tool failed on file " << filename << ": "
                  << toString(std::move(e));
   }
@@ -500,9 +488,12 @@ LinkerDriver::createManifestXmlWithExternalMt(StringRef defaultXml) {
     e.add(filename);
 
     // Manually add the file to the /reproduce: tar if needed.
-    if (tar)
-      if (auto mbOrErr = MemoryBuffer::getFile(filename))
-        takeBuffer(std::move(*mbOrErr));
+    if (tar) {
+      if (Expected<MemoryBuffer *> mbOrErr = MemoryBuffer::readFile(filename))
+        takeBuffer(*mbOrErr);
+      else
+        consumeError(mbOrErr.takeError());
+    }
   }
   e.add("/nologo");
   e.add("/out:" + StringRef(user.path));
@@ -946,25 +937,32 @@ std::string LinkerDriver::createManifestXml() {
 
   // Merge the inputs as mt.exe would, without running it, when they are in
   // the subset mergeManifestsLikeMt knows.
-  SmallVector<std::unique_ptr<MemoryBuffer>, 4> buffers;
+  SmallVector<MemoryBuffer *, 4> buffers;
   SmallVector<StringRef, 4> inputs;
   for (StringRef filename : ctx.config.manifestInput) {
-    ErrorOr<std::unique_ptr<MemoryBuffer>> mb = MemoryBuffer::getFile(filename);
-    if (!mb)
+    Expected<MemoryBuffer *> mb = MemoryBuffer::readFile(filename);
+    if (!mb) {
+      consumeError(mb.takeError());
       break;
+    }
     inputs.push_back((*mb)->getBuffer());
-    buffers.push_back(std::move(*mb));
+    buffers.push_back(*mb);
   }
   if (buffers.size() == ctx.config.manifestInput.size()) {
     if (std::optional<std::string> merged =
             mergeManifestsLikeMt(defaultXml, inputs)) {
       // Add the inputs to the /reproduce: tar if needed.
-      if (tar)
-        for (std::unique_ptr<MemoryBuffer> &mb : buffers)
-          takeBuffer(std::move(mb));
+      for (MemoryBuffer *mb : buffers) {
+        if (tar)
+          takeBuffer(mb);
+        else
+          delete mb;
+      }
       return std::move(*merged);
     }
   }
+  for (MemoryBuffer *mb : buffers)
+    delete mb;
 
   if (windows_manifest::isAvailable())
     return createManifestXmlWithInternalMt(defaultXml);
@@ -972,7 +970,7 @@ std::string LinkerDriver::createManifestXml() {
   return createManifestXmlWithExternalMt(defaultXml);
 }
 
-std::unique_ptr<WritableMemoryBuffer>
+WritableMemoryBuffer *
 LinkerDriver::createMemoryBufferForManifestRes(size_t manifestSize) {
   size_t resSize = alignTo(
       object::WIN_RES_MAGIC_SIZE + object::WIN_RES_NULL_ENTRY_SIZE +
@@ -980,7 +978,8 @@ LinkerDriver::createMemoryBufferForManifestRes(size_t manifestSize) {
           sizeof(object::WinResHeaderSuffix) + manifestSize,
       object::WIN_RES_DATA_ALIGNMENT);
   return WritableMemoryBuffer::getNewMemBuffer(resSize, ctx.config.outputFile +
-                                                            ".manifest.res");
+                                                            ".manifest.res")
+      .release();
 }
 
 static void writeResFileHeader(char *&buf) {
@@ -1017,11 +1016,10 @@ static void writeResEntryHeader(char *&buf, size_t manifestSize,
 }
 
 // Create a resource file containing a manifest XML.
-std::unique_ptr<MemoryBuffer> LinkerDriver::createManifestRes() {
+MemoryBuffer *LinkerDriver::createManifestRes() {
   std::string manifest = createManifestXml();
 
-  std::unique_ptr<WritableMemoryBuffer> res =
-      createMemoryBufferForManifestRes(manifest.size());
+  WritableMemoryBuffer *res = createMemoryBufferForManifestRes(manifest.size());
 
   char *buf = res->getBufferStart();
   writeResFileHeader(buf);
@@ -1029,7 +1027,7 @@ std::unique_ptr<MemoryBuffer> LinkerDriver::createManifestRes() {
 
   // Copy the manifest data into the .res file.
   std::copy(manifest.begin(), manifest.end(), buf);
-  return std::move(res);
+  return res;
 }
 
 void LinkerDriver::createSideBySideManifest() {
@@ -1180,9 +1178,8 @@ MemoryBufferRef LinkerDriver::convertResToCOFF(ArrayRef<MemoryBufferRef> mbs,
   if (!e)
     Fatal(ctx) << "failed to write .res to COFF: " << toString(e.takeError());
 
-  MemoryBufferRef mbref = **e;
-  make<std::unique_ptr<MemoryBuffer>>(std::move(*e)); // take ownership
-  return mbref;
+  // Kept until the process ends.
+  return *e->release();
 }
 
 // Create OptTable

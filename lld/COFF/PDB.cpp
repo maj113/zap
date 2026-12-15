@@ -1287,15 +1287,15 @@ void PDBLinker::addNamedStreams() {
   ExitOnError exitOnErr;
   for (const auto &streamFile : ctx.config.namedStreams) {
     const StringRef stream = streamFile.getKey(), file = streamFile.getValue();
-    ErrorOr<std::unique_ptr<MemoryBuffer>> dataOrErr =
-        MemoryBuffer::getFile(file);
+    Expected<MemoryBuffer *> dataOrErr = MemoryBuffer::readFile(file);
     if (!dataOrErr) {
+      consumeError(dataOrErr.takeError());
       Warn(ctx) << "Cannot open input file: " << file;
       continue;
     }
-    std::unique_ptr<MemoryBuffer> data = std::move(*dataOrErr);
+    MemoryBuffer *data = *dataOrErr;
     exitOnErr(builder.addNamedStream(stream, data->getBuffer()));
-    ctx.driver.takeBuffer(std::move(data));
+    ctx.driver.takeBuffer(data);
   }
 }
 
