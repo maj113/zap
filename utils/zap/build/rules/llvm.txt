@@ -66,7 +66,7 @@ library LLVMMCParser llvm/lib/MC/MCParser/ AsmLexer AsmParser COFFAsmParser Darw
     llvm_tables
 library LLVMMC llvm/lib/MC/ ConstantPools ELFObjectWriter MCAsmBackend MCAsmInfo MCAsmInfoCOFF MCAsmInfoDarwin
     MCAsmInfoELF MCAsmMacro MCAsmStreamer MCAssembler MCCodeEmitter MCCodeView MCContext MCDwarf
-    MCELFObjectTargetWriter MCELFStreamer MCExpr MCFragment MCInst MCInstPrinter MCInstrDesc MCInstrInfo
+    MCELFObjectTargetWriter MCELFStreamer MCExpr MCFragment MCInst MCInstPrinter MCInstrDesc
     MCLinkerOptimizationHint MCMachOStreamer MCMachObjectTargetWriter MCNullStreamer MCObjectFileInfo
     MCObjectStreamer MCObjectWriter MCRegisterInfo MCSchedule MCSection MCSectionMachO MCStreamer MCSFrame
     MCSubtargetInfo MCSymbol MCSymbolELF MCTargetOptions MCTargetOptionsCommandFlags MCValue MCWin64EH
