@@ -30,25 +30,22 @@
 using namespace clang;
 
 namespace {
-/// The decimal text of each byte value followed by ", ", as -E prints the
-/// data of an #embed.
+/// The decimal digits of each byte value, as -E prints the data of an #embed:
+/// up to 3 digits, then their count.
 struct ByteTexts {
-  char Text[256][8];
-  unsigned char Length[256];
+  char Text[256][4];
 };
 
 constexpr ByteTexts makeByteTexts() {
   ByteTexts T{};
   for (unsigned B = 0; B != 256; ++B) {
-    unsigned char N = 0;
+    unsigned N = 0;
     if (B >= 100)
       T.Text[B][N++] = static_cast<char>('0' + B / 100);
     if (B >= 10)
       T.Text[B][N++] = static_cast<char>('0' + B / 10 % 10);
     T.Text[B][N++] = static_cast<char>('0' + B % 10);
-    T.Text[B][N++] = ',';
-    T.Text[B][N++] = ' ';
-    T.Length[B] = N;
+    T.Text[B][3] = static_cast<char>(N);
   }
   return T;
 }
@@ -838,18 +835,20 @@ static void PrintPreprocessedTokens(Preprocessor &PP, Token &Tok,
           reinterpret_cast<EmbedAnnotationData *>(Tok.getAnnotationValue());
 
       // Print the contents as a comma-delimited list of values, formatted a
-      // block at a time from the text of each byte value and its ", ".
+      // block at a time from the digits of each byte value and a ", ".
       static constexpr size_t BlockSize = 16 << 10;
-      char Block[BlockSize + sizeof(EmbedByteTexts.Text[0])];
+      char Block[BlockSize + 8];
       size_t Length = 0;
       for (unsigned char Byte : Data->BinaryData.bytes()) {
         if (Length >= BlockSize) {
           Callbacks->OS->write(Block, Length);
           Length = 0;
         }
-        memcpy(Block + Length, EmbedByteTexts.Text[Byte],
-               sizeof(EmbedByteTexts.Text[0]));
-        Length += EmbedByteTexts.Length[Byte];
+        const char *Text = EmbedByteTexts.Text[Byte];
+        size_t Digits = Text[3];
+        memcpy(Block + Length, Text, 4);
+        memcpy(Block + Length + Digits, ", ", 2);
+        Length += Digits + 2;
       }
       // The data is not empty, so the last value is in the block: drop its
       // ", ".

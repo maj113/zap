@@ -32,6 +32,7 @@
 #include "llvm/IR/Function.h"
 #include "llvm/IR/GlobalVariable.h"
 #include "llvm/Support/SipHash.h"
+#include "llvm/Support/SwapByteOrder.h"
 #include <optional>
 using namespace clang;
 using namespace CodeGen;
@@ -1169,31 +1170,26 @@ EmitArrayConstant(CodeGenModule &CGM, llvm::ArrayType *DesiredType,
 }
 
 /// The array of \p ArrayBound integers of \p ElemBits bits whose first
-/// \p Count elements are the code units at \p Units (\p UnitBytes wide,
-/// truncated to the element width) and whose other elements are zero. It is
-/// the constant EmitArrayConstant makes of one ConstantInt per element, made
-/// from the data directly. Null when that layout has single elements in it.
+/// \p Count elements are the code units at \p Units (\p UnitBytes wide) and
+/// whose other elements are zero. It is the constant EmitArrayConstant makes
+/// of one ConstantInt per element, made from the data directly. Null when that
+/// layout has single elements in it, and for units other than bytes that are
+/// not as wide as the elements.
 static llvm::Constant *
 EmitCodeUnitArrayConstant(CodeGenModule &CGM, llvm::ArrayType *DesiredType,
                           unsigned ElemBits, const char *Units,
                           unsigned UnitBytes, uint64_t Count,
                           uint64_t ArrayBound) {
-  if (ElemBits != 8 && ElemBits != 16 && ElemBits != 32 && ElemBits != 64)
+  unsigned ElemBytes = ElemBits / 8;
+  if ((ElemBits != 8 && ElemBits != 16 && ElemBits != 32 && ElemBits != 64) ||
+      (UnitBytes != ElemBytes && UnitBytes != 1))
     return nullptr;
-  auto Unit = [&](uint64_t I) -> uint64_t {
-    switch (UnitBytes) {
-    case 1:
-      return static_cast<unsigned char>(Units[I]);
-    case 2:
-      return reinterpret_cast<const uint16_t *>(Units)[I];
-    default:
-      return reinterpret_cast<const uint32_t *>(Units)[I];
-    }
-  };
-  uint64_t Mask = ElemBits == 64 ? ~0ull : (1ull << ElemBits) - 1;
-  uint64_t NonzeroLength = Count;
-  while (NonzeroLength && !(Unit(NonzeroLength - 1) & Mask))
-    --NonzeroLength;
+  // No unit is wider than an element, so an element is zero when its unit's
+  // bytes are.
+  uint64_t Bytes = Count * UnitBytes;
+  while (Bytes && !Units[Bytes - 1])
+    --Bytes;
+  uint64_t NonzeroLength = (Bytes + UnitBytes - 1) / UnitBytes;
   if (!NonzeroLength)
     return llvm::ConstantAggregateZero::get(DesiredType);
 
@@ -1204,32 +1200,21 @@ EmitCodeUnitArrayConstant(CodeGenModule &CGM, llvm::ArrayType *DesiredType,
   if (TrailingZeroes >= 8 && NonzeroLength < 8)
     return nullptr;
   llvm::Type *ElemTy = llvm::IntegerType::get(CGM.getLLVMContext(), ElemBits);
-  unsigned ElemBytes = ElemBits / 8;
   SmallVector<char, 0> Buffer;
   StringRef Data;
   if (UnitBytes == ElemBytes && Length <= Count) {
     Data = StringRef(Units, Length * ElemBytes);
   } else {
+    // Pad the units with zeroes, or widen the bytes: each byte goes to the
+    // low end of its element, in the host's byte order.
     Buffer.resize(Length * ElemBytes);
-    for (uint64_t I = 0, N = std::min(Length, Count); I != N; ++I) {
-      uint64_t V = Unit(I);
-      switch (ElemBytes) {
-      case 1:
-        Buffer[I] = static_cast<char>(V);
-        break;
-      case 2: {
-        uint16_t E = static_cast<uint16_t>(V);
-        memcpy(&Buffer[I * 2], &E, 2);
-        break;
-      }
-      case 4: {
-        uint32_t E = static_cast<uint32_t>(V);
-        memcpy(&Buffer[I * 4], &E, 4);
-        break;
-      }
-      default:
-        memcpy(&Buffer[I * 8], &V, 8);
-      }
+    uint64_t N = std::min(Length, Count);
+    if (UnitBytes == ElemBytes) {
+      memcpy(Buffer.data(), Units, N * UnitBytes);
+    } else {
+      unsigned Low = llvm::sys::IsBigEndianHost ? ElemBytes - 1 : 0;
+      for (uint64_t I = 0; I != N; ++I)
+        Buffer[I * ElemBytes + Low] = Units[I];
     }
     Data = StringRef(Buffer.data(), Buffer.size());
   }

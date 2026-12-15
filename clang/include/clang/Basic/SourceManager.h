@@ -654,9 +654,14 @@ class SourceManager : public RefCountedBase<SourceManager> {
   /// Files that were overridden with a memory buffer.
   llvm::DenseSet<const FileEntry *> OverriddenFilesWithBuffer;
 
-  /// The contents of the files #embed read (getEmbedBuffer).
-  llvm::DenseMap<const FileEntry *, std::unique_ptr<llvm::MemoryBuffer>>
-      EmbedBuffers;
+  /// The contents of a file #embed read (getEmbedBuffer), in a list in
+  /// ContentCacheAlloc. A translation unit embeds few files.
+  struct EmbedBuffer {
+    const FileEntry *File;
+    std::unique_ptr<llvm::MemoryBuffer> Buffer;
+    EmbedBuffer *Next;
+  };
+  EmbedBuffer *EmbedBuffers = nullptr;
 
   /// The content caches: of the files (FileInfos), of the memory buffers
   /// read in (with no file entry), and of the aliased file references, which
@@ -859,8 +864,9 @@ public:
   /// The contents of \p File for #embed, as they are in the file: with no null
   /// terminator, so a large file is mapped rather than read. They stay as long
   /// as the source manager. A file whose contents the source manager already
-  /// holds (read as a source file, or overridden) is not read again.
-  llvm::ErrorOr<llvm::MemoryBufferRef> getEmbedBuffer(FileEntryRef File);
+  /// holds (read as a source file, or overridden) is not read again. None if
+  /// the file can't be read.
+  std::optional<llvm::MemoryBufferRef> getEmbedBuffer(FileEntryRef File);
 
   /// Override the contents of the given source file by providing an
   /// already-allocated buffer.

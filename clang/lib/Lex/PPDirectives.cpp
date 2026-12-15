@@ -3345,11 +3345,11 @@ void Preprocessor::HandleEmbedDirective(SourceLocation HashLoc,
     return;
   }
 
-  llvm::ErrorOr<llvm::MemoryBufferRef> MaybeFile =
+  std::optional<llvm::MemoryBufferRef> MaybeFile =
       getSourceManager().getEmbedBuffer(*MaybeFileRef);
   if (!MaybeFile) {
     Diag(FilenameTok, diag::err_cannot_open_file)
-        << Filename << MaybeFile.getError().message();
+        << Filename << "a buffer to the contents could not be created";
     return;
   }
   StringRef BinaryContents = MaybeFile->getBuffer();
