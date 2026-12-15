@@ -184,17 +184,16 @@ template <class T> T &check(Expected<T &> e) {
   return *e;
 }
 
-template <class T>
-T check2(ErrorOr<T> e, llvm::function_ref<std::string()> prefix) {
+// prefix returns what a Twine holds: a std::string, a SmallString.
+template <class T, class Prefix> T check2(ErrorOr<T> e, Prefix prefix) {
   if (auto ec = e.getError())
-    fatal(prefix() + ": " + ec.message());
+    fatal(Twine(prefix()) + ": " + ec.message());
   return std::move(*e);
 }
 
-template <class T>
-T check2(Expected<T> e, llvm::function_ref<std::string()> prefix) {
+template <class T, class Prefix> T check2(Expected<T> e, Prefix prefix) {
   if (!e)
-    fatal(prefix() + ": " + toString(e.takeError()));
+    fatal(Twine(prefix()) + ": " + toString(e.takeError()));
   return std::move(*e);
 }
 

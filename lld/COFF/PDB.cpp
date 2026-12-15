@@ -122,7 +122,7 @@ public:
   void writeSymbolRecord(SectionChunk *debugChunk,
                          ArrayRef<uint8_t> sectionContents, CVSymbol sym,
                          size_t alignedSize, uint32_t &nextRelocIndex,
-                         std::vector<uint8_t> &storage);
+                         SmallVectorImpl<uint8_t> &storage);
 
   /// Add the section map and section contributions to the PDB.
   void addSections(ArrayRef<uint8_t> sectionTable);
@@ -187,7 +187,7 @@ class DebugSHandler {
   /// contain string table references which need to be re-written, so we
   /// collect them all here and re-write them after all subsections have been
   /// discovered and processed.
-  std::vector<UnrelocatedFpoData> frameDataSubsecs;
+  SmallVector<UnrelocatedFpoData, 0> frameDataSubsecs;
 
   /// List of string table references in symbol records. Later they will be
   /// applied to the symbols during PDB writing.
@@ -396,14 +396,14 @@ static ScopeRecord *getSymbolScopeFields(void *sym) {
 // To open a scope, push the offset of the current symbol record onto the
 // stack.
 static void scopeStackOpen(SmallVectorImpl<uint32_t> &stack,
-                           std::vector<uint8_t> &storage) {
+                           SmallVectorImpl<uint8_t> &storage) {
   stack.push_back(storage.size());
 }
 
 // To close a scope, update the record that opened the scope.
 static void scopeStackClose(COFFLinkerContext &ctx,
                             SmallVectorImpl<uint32_t> &stack,
-                            std::vector<uint8_t> &storage,
+                            SmallVectorImpl<uint8_t> &storage,
                             uint32_t storageBaseOffset, ObjFile *file) {
   if (stack.empty()) {
     Warn(ctx) << "symbol scopes are not balanced in " << file->getName();
@@ -472,7 +472,7 @@ static bool symbolGoesInGlobalsStream(const CVSymbol &sym,
 
 static void addGlobalSymbol(pdb::GSIStreamBuilder &builder, uint16_t modIndex,
                             unsigned symOffset,
-                            std::vector<uint8_t> &symStorage) {
+                            SmallVectorImpl<uint8_t> &symStorage) {
   CVSymbol sym{ArrayRef(symStorage)};
   switch (sym.kind()) {
   case SymbolKind::S_CONSTANT:
@@ -538,7 +538,7 @@ void PDBLinker::writeSymbolRecord(SectionChunk *debugChunk,
                                   ArrayRef<uint8_t> sectionContents,
                                   CVSymbol sym, size_t alignedSize,
                                   uint32_t &nextRelocIndex,
-                                  std::vector<uint8_t> &storage) {
+                                  SmallVectorImpl<uint8_t> &storage) {
   // Allocate space for the new record at the end of the storage.
   storage.resize(storage.size() + alignedSize);
   auto recordBytes = MutableArrayRef<uint8_t>(storage).take_back(alignedSize);
@@ -569,7 +569,7 @@ void PDBLinker::analyzeSymbolSubsection(
   uint32_t moduleSymStart = moduleSymOffset;
 
   uint32_t scopeLevel = 0;
-  std::vector<uint8_t> storage;
+  SmallVector<uint8_t, 0> storage;
   ArrayRef<uint8_t> sectionContents = debugChunk->getContents();
 
   ArrayRef<uint8_t> symsBuffer;
@@ -630,7 +630,7 @@ void PDBLinker::analyzeSymbolSubsection(
 Error PDBLinker::writeAllModuleSymbolRecords(ObjFile *file,
                                              BinaryStreamWriter &writer) {
   ExitOnError exitOnErr;
-  std::vector<uint8_t> storage;
+  SmallVector<uint8_t, 0> storage;
   SmallVector<uint32_t, 4> scopes;
 
   // Visit all live .debug$S sections a second time, and write them to the PDB.
@@ -840,7 +840,7 @@ public:
 } // namespace
 
 Error UnrelocatedDebugSubsection::commit(BinaryStreamWriter &writer) const {
-  std::vector<uint8_t> relocatedBytes(subsec.size());
+  SmallVector<uint8_t, 0> relocatedBytes(subsec.size());
   uint32_t tmpRelocIndex = relocIndex;
   debugChunk->writeAndRelocateSubsection(debugChunk->getContents(), subsec,
                                          tmpRelocIndex, relocatedBytes.data());
@@ -1287,15 +1287,15 @@ void PDBLinker::addNamedStreams() {
   ExitOnError exitOnErr;
   for (const auto &streamFile : ctx.config.namedStreams) {
     const StringRef stream = streamFile.getKey(), file = streamFile.getValue();
-    ErrorOr<std::unique_ptr<MemoryBuffer>> dataOrErr =
-        MemoryBuffer::getFile(file);
+    Expected<MemoryBuffer *> dataOrErr = MemoryBuffer::readFile(file);
     if (!dataOrErr) {
+      consumeError(dataOrErr.takeError());
       Warn(ctx) << "Cannot open input file: " << file;
       continue;
     }
-    std::unique_ptr<MemoryBuffer> data = std::move(*dataOrErr);
+    MemoryBuffer *data = *dataOrErr;
     exitOnErr(builder.addNamedStream(stream, data->getBuffer()));
-    ctx.driver.takeBuffer(std::move(data));
+    ctx.driver.takeBuffer(data);
   }
 }
 
@@ -1317,9 +1317,8 @@ static codeview::CPUType toCodeViewMachine(COFF::MachineTypes machine) {
 // Mimic MSVC which surrounds arguments containing whitespace with quotes.
 // Double double-quotes are handled, so that the resulting string can be
 // executed again on the cmd-line.
-static std::string quote(ArrayRef<StringRef> args) {
-  std::string r;
-  r.reserve(256);
+static SmallString<256> quote(ArrayRef<StringRef> args) {
+  SmallString<256> r;
   for (StringRef a : args) {
     if (!r.empty())
       r.push_back(' ');
@@ -1327,12 +1326,11 @@ static std::string quote(ArrayRef<StringRef> args) {
     bool hasQ = a.contains('"');
     if (hasWS || hasQ)
       r.push_back('"');
-    if (hasQ) {
-      SmallVector<StringRef, 4> s;
-      a.split(s, '"');
-      r.append(join(s, "\"\""));
-    } else {
-      r.append(std::string(a));
+    // Double each double quote.
+    for (char c : a) {
+      r.push_back(c);
+      if (c == '"')
+        r.push_back('"');
     }
     if (hasWS || hasQ)
       r.push_back('"');
@@ -1383,7 +1381,7 @@ void PDBLinker::addCommonLinkerModuleSymbols(
   ons.Signature = 0;
 
   ArrayRef<StringRef> args = ArrayRef(ctx.config.argv).drop_front();
-  std::string argStr = quote(args);
+  SmallString<256> argStr = quote(args);
   ebs.Fields.push_back("cwd");
   SmallString<64> cwd;
   if (ctx.config.pdbSourcePath.empty())
@@ -1487,7 +1485,9 @@ void PDBLinker::addImportFilesToPDB() {
       firstMod.setFirstSectionContrib(sc);
 
       // The second module is where the import stream goes.
-      mod = &exitOnErr(dbiBuilder.addModuleInfo("Import:" + file->dllName));
+      SmallString<64> modName("Import:");
+      modName += file->dllName;
+      mod = &exitOnErr(dbiBuilder.addModuleInfo(modName));
       mod->setObjFileName(libPath);
     }
 

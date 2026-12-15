@@ -34,6 +34,11 @@ using namespace llvm::codeview;
 using namespace lld;
 using namespace lld::coff;
 
+// The key of a GUID in typeServerSourceMappings: its 16 bytes.
+static StringRef guidKey(const codeview::GUID &guid) {
+  return StringRef(reinterpret_cast<const char *>(guid.Guid), sizeof(guid.Guid));
+}
+
 namespace {
 class TypeServerIpiSource;
 
@@ -55,7 +60,7 @@ public:
     if (!expectedInfo)
       return;
     Guid = expectedInfo->getGuid();
-    auto it = ctx.typeServerSourceMappings.emplace(Guid, this);
+    auto it = ctx.typeServerSourceMappings.try_emplace(guidKey(Guid), this);
     if (!it.second) {
       // If we hit here we have collision on Guid's in two PDB files.
       // This can happen if the PDB Guid is invalid or if we are really
@@ -410,7 +415,7 @@ Expected<TypeServerSource *> UseTypeServerSource::getTypeServerSource() {
   StringRef tsPath = typeServerDependency.getName();
 
   TypeServerSource *tsSrc = nullptr;
-  auto it = ctx.typeServerSourceMappings.find(tsId);
+  auto it = ctx.typeServerSourceMappings.find(guidKey(tsId));
   if (it != ctx.typeServerSourceMappings.end()) {
     tsSrc = (TypeServerSource *)it->second;
   }
@@ -464,17 +469,24 @@ static bool equalsPath(StringRef path1, StringRef path2) {
 #endif
 }
 
-// Find by name an OBJ provided on the command line
+// Find by name an OBJ provided on the command line: of those with the name, the
+// one with the lowest signature.
 PrecompSource *UsePrecompSource::findObjByName(StringRef fileNameOnly) {
+  TpiSource *found = nullptr;
+  uint64_t foundSignature = 0;
   for (auto kv : ctx.precompSourceMappings) {
+    if (found && kv.first >= foundSignature)
+      continue;
     StringRef currentFileName = sys::path::filename(kv.second->file->getName(),
                                                     sys::path::Style::windows);
 
     // Compare based solely on the file name (link.exe behavior)
-    if (equalsPath(currentFileName, fileNameOnly))
-      return (PrecompSource *)kv.second;
+    if (equalsPath(currentFileName, fileNameOnly)) {
+      found = kv.second;
+      foundSignature = kv.first;
+    }
   }
-  return nullptr;
+  return (PrecompSource *)found;
 }
 
 PrecompSource *UsePrecompSource::findPrecompSource(ObjFile *file,
@@ -561,7 +573,7 @@ void PrecompSource::registerMapping() {
   if (registered)
     return;
   if (file->pchSignature && *file->pchSignature) {
-    auto it = ctx.precompSourceMappings.emplace(*file->pchSignature, this);
+    auto it = ctx.precompSourceMappings.try_emplace(*file->pchSignature, this);
     if (!it.second)
       Fatal(ctx)
           << "a PCH object with the same signature has already been provided ("
@@ -1158,8 +1170,8 @@ void TypeMerger::mergeTypesWithGHash() {
 
 void TypeMerger::sortDependencies() {
   // Order dependencies first, but preserve the existing order.
-  std::vector<TpiSource *> deps;
-  std::vector<TpiSource *> objs;
+  SmallVector<TpiSource *, 0> deps;
+  SmallVector<TpiSource *, 0> objs;
   for (TpiSource *s : ctx.tpiSourceList)
     (s->isDependency() ? deps : objs).push_back(s);
   uint32_t numDeps = deps.size();

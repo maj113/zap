@@ -14,11 +14,9 @@
 #include "lld/Common/LLVM.h"
 #include "lld/Common/Memory.h"
 #include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/SmallString.h"
 #include "llvm/Object/Archive.h"
 #include "llvm/Object/COFF.h"
-#include <atomic>
-#include <memory>
-#include <vector>
 
 namespace lld {
 namespace coff {
@@ -503,13 +501,14 @@ void replaceSymbol(Symbol *s, ArgT &&... arg) {
 }
 } // namespace coff
 
-std::string toString(const coff::COFFLinkerContext &ctx, coff::Symbol &b);
-std::string toCOFFString(const coff::COFFLinkerContext &ctx,
-                         const llvm::object::Archive::Symbol &b);
+llvm::SmallString<128> toString(const coff::COFFLinkerContext &ctx,
+                                coff::Symbol &b);
+llvm::SmallString<128> toCOFFString(const coff::COFFLinkerContext &ctx,
+                                    const llvm::object::Archive::Symbol &b);
 
 // Returns a symbol name for an error message.
-std::string maybeDemangleSymbol(const coff::COFFLinkerContext &ctx,
-                                StringRef symName);
+llvm::SmallString<128> maybeDemangleSymbol(const coff::COFFLinkerContext &ctx,
+                                           StringRef symName);
 
 } // namespace lld
 

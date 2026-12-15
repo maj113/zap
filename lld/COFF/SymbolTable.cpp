@@ -86,13 +86,17 @@ static Symbol *getSymbol(SectionChunk *sc, uint32_t addr) {
   return candidate;
 }
 
-static std::vector<std::string> getSymbolLocations(BitcodeFile *file) {
-  std::string res("\n>>> referenced by ");
+static SmallVector<SmallString<0>, 0> getSymbolLocations(BitcodeFile *file) {
+  SmallVector<SmallString<0>, 0> v(1);
+  SmallString<0> &res = v[0];
+  res = "\n>>> referenced by ";
   StringRef source = file->obj->getSourceFileName();
-  if (!source.empty())
-    res += source.str() + "\n>>>               ";
+  if (!source.empty()) {
+    res += source;
+    res += "\n>>>               ";
+  }
   res += toString(file);
-  return {res};
+  return v;
 }
 
 // Given a file and the index of a symbol in that file, returns a description
@@ -101,13 +105,13 @@ static std::vector<std::string> getSymbolLocations(BitcodeFile *file) {
 // reference as described in the debug info.
 // Returns up to maxStrings string descriptions, along with the total number of
 // locations found.
-static std::pair<std::vector<std::string>, size_t>
+static std::pair<SmallVector<SmallString<0>, 0>, size_t>
 getSymbolLocations(ObjFile *file, uint32_t symIndex, size_t maxStrings) {
   struct Location {
     Symbol *sym;
     std::pair<StringRef, uint32_t> fileLine;
   };
-  std::vector<Location> locations;
+  SmallVector<Location, 0> locations;
   size_t numLocations = 0;
 
   for (Chunk *c : file->getChunks()) {
@@ -131,17 +135,20 @@ getSymbolLocations(ObjFile *file, uint32_t symIndex, size_t maxStrings) {
     }
   }
 
+  SmallVector<SmallString<0>, 0> symbolLocations;
   if (maxStrings == 0)
-    return std::make_pair(std::vector<std::string>(), numLocations);
+    return std::make_pair(std::move(symbolLocations), numLocations);
 
-  if (numLocations == 0)
-    return std::make_pair(
-        std::vector<std::string>{"\n>>> referenced by " + toString(file)}, 1);
+  if (numLocations == 0) {
+    symbolLocations.emplace_back("\n>>> referenced by ");
+    symbolLocations[0] += toString(file);
+    return std::make_pair(std::move(symbolLocations), (size_t)1);
+  }
 
-  std::vector<std::string> symbolLocations(locations.size());
+  symbolLocations.resize(locations.size());
   size_t i = 0;
   for (Location loc : locations) {
-    llvm::raw_string_ostream os(symbolLocations[i++]);
+    raw_svector_ostream os(symbolLocations[i++]);
     os << "\n>>> referenced by ";
     if (!loc.fileLine.first.empty())
       os << loc.fileLine.first << ":" << loc.fileLine.second
@@ -150,26 +157,26 @@ getSymbolLocations(ObjFile *file, uint32_t symIndex, size_t maxStrings) {
     if (loc.sym)
       os << ":(" << toString(file->symtab.ctx, *loc.sym) << ')';
   }
-  return std::make_pair(symbolLocations, numLocations);
+  return std::make_pair(std::move(symbolLocations), numLocations);
 }
 
-std::vector<std::string> getSymbolLocations(ObjFile *file, uint32_t symIndex) {
+SmallVector<SmallString<0>, 0> getSymbolLocations(ObjFile *file,
+                                                  uint32_t symIndex) {
   return getSymbolLocations(file, symIndex, SIZE_MAX).first;
 }
 
-static std::pair<std::vector<std::string>, size_t>
+static std::pair<SmallVector<SmallString<0>, 0>, size_t>
 getSymbolLocations(InputFile *file, uint32_t symIndex, size_t maxStrings) {
   if (auto *o = dyn_cast<ObjFile>(file))
     return getSymbolLocations(o, symIndex, maxStrings);
   if (auto *b = dyn_cast<BitcodeFile>(file)) {
-    std::vector<std::string> symbolLocations = getSymbolLocations(b);
+    SmallVector<SmallString<0>, 0> symbolLocations = getSymbolLocations(b);
     size_t numLocations = symbolLocations.size();
     if (symbolLocations.size() > maxStrings)
       symbolLocations.resize(maxStrings);
-    return std::make_pair(symbolLocations, numLocations);
+    return std::make_pair(std::move(symbolLocations), numLocations);
   }
   llvm_unreachable("unsupported file type passed to getSymbolLocations");
-  return std::make_pair(std::vector<std::string>(), (size_t)0);
 }
 
 // For an undefined symbol, stores all files referencing it and the index of
@@ -180,7 +187,7 @@ struct UndefinedDiag {
     InputFile *file;
     uint32_t symIndex;
   };
-  std::vector<File> files;
+  SmallVector<File, 0> files;
 };
 
 void SymbolTable::reportUndefinedSymbol(const UndefinedDiag &undefDiag) {
@@ -195,7 +202,7 @@ void SymbolTable::reportUndefinedSymbol(const UndefinedDiag &undefDiag) {
 
     numRefs += totalLocations;
     numDisplayedRefs += symbolLocations.size();
-    for (const std::string &s : symbolLocations)
+    for (StringRef s : symbolLocations)
       diag << s;
   }
   if (numDisplayedRefs < numRefs)
@@ -237,7 +244,7 @@ void SymbolTable::reportProblemSymbols(
                   << toString(imp->getFile()) << ") [LNK4217]";
   }
 
-  std::vector<UndefinedDiag> undefDiags;
+  SmallVector<UndefinedDiag, 0> undefDiags;
   DenseMap<Symbol *, int> firstDiag;
 
   auto processFile = [&](InputFile *file, ArrayRef<Symbol *> symbols) {
@@ -297,7 +304,8 @@ void SymbolTable::reportUnresolvable() {
   reportProblemSymbols(undefs, /*localImports=*/nullptr, true);
 }
 
-void SymbolTable::resolveRemainingUndefines(std::vector<Undefined *> &aliases) {
+void SymbolTable::resolveRemainingUndefines(
+    SmallVectorImpl<Undefined *> &aliases) {
   SmallPtrSet<Symbol *, 8> undefs;
   DenseMap<Symbol *, Symbol *> localImports;
 
@@ -636,25 +644,27 @@ void SymbolTable::addLazyObject(InputFile *f, StringRef n) {
   ctx.driver.addFile(f);
 }
 
-static std::string getSourceLocationBitcode(BitcodeFile *file) {
-  std::string res("\n>>> defined at ");
+static SmallString<0> getSourceLocationBitcode(BitcodeFile *file) {
+  SmallString<0> res("\n>>> defined at ");
   StringRef source = file->obj->getSourceFileName();
-  if (!source.empty())
-    res += source.str() + "\n>>>            ";
+  if (!source.empty()) {
+    res += source;
+    res += "\n>>>            ";
+  }
   res += toString(file);
   return res;
 }
 
-static std::string getSourceLocationObj(ObjFile *file, SectionChunk *sc,
-                                        uint32_t offset, StringRef name) {
+static SmallString<0> getSourceLocationObj(ObjFile *file, SectionChunk *sc,
+                                           uint32_t offset, StringRef name) {
   std::optional<std::pair<StringRef, uint32_t>> fileLine;
   if (sc)
     fileLine = getFileLineCodeView(sc, offset);
   if (!fileLine)
     fileLine = file->getVariableLocation(name);
 
-  std::string res;
-  llvm::raw_string_ostream os(res);
+  SmallString<0> res;
+  raw_svector_ostream os(res);
   os << "\n>>> defined at ";
   if (fileLine)
     os << fileLine->first << ":" << fileLine->second << "\n>>>            ";
@@ -662,15 +672,17 @@ static std::string getSourceLocationObj(ObjFile *file, SectionChunk *sc,
   return res;
 }
 
-static std::string getSourceLocation(InputFile *file, SectionChunk *sc,
-                                     uint32_t offset, StringRef name) {
+static SmallString<0> getSourceLocation(InputFile *file, SectionChunk *sc,
+                                        uint32_t offset, StringRef name) {
   if (!file)
-    return "";
+    return SmallString<0>();
   if (auto *o = dyn_cast<ObjFile>(file))
     return getSourceLocationObj(o, sc, offset, name);
   if (auto *b = dyn_cast<BitcodeFile>(file))
     return getSourceLocationBitcode(b);
-  return "\n>>> defined at " + toString(file);
+  SmallString<0> res("\n>>> defined at ");
+  res += toString(file);
+  return res;
 }
 
 // Construct and print an error message in the form of:
@@ -819,8 +831,8 @@ Symbol *SymbolTable::find(StringRef name) const {
 
 // Return all symbols that start with Prefix, possibly ignoring the first
 // character of Prefix or the first character symbol.
-std::vector<Symbol *> SymbolTable::getSymsWithPrefix(StringRef prefix) {
-  std::vector<Symbol *> syms;
+SmallVector<Symbol *, 0> SymbolTable::getSymsWithPrefix(StringRef prefix) {
+  SmallVector<Symbol *, 0> syms;
   for (auto pair : symMap) {
     StringRef name = pair.first.val();
     if (name.starts_with(prefix) || name.starts_with(prefix.drop_front()) ||
@@ -849,9 +861,10 @@ Symbol *SymbolTable::findMangle(StringRef name) {
   // the symbol table once and collect all possibly matching symbols into this
   // vector. Then compare each possibly matching symbol with each possible
   // mangling.
-  std::vector<Symbol *> syms = getSymsWithPrefix(name);
+  SmallVector<Symbol *, 0> syms = getSymsWithPrefix(name);
   auto findByPrefix = [&syms](const Twine &t) -> Symbol * {
-    std::string prefix = t.str();
+    SmallString<128> buf;
+    StringRef prefix = t.toStringRef(buf);
     for (auto *s : syms)
       if (s->getName().starts_with(prefix))
         return s;
@@ -1008,7 +1021,7 @@ void SymbolTable::fixupExports() {
 
   // Uniquefy by name.
   DenseMap<StringRef, std::pair<Export *, unsigned>> map(exports.size());
-  std::vector<Export> v;
+  SmallVector<Export, 0> v;
   for (Export &e : exports) {
     auto pair = map.insert(std::make_pair(e.exportName, std::make_pair(&e, 0)));
     bool inserted = pair.second;
@@ -1071,16 +1084,16 @@ void SymbolTable::assignExportOrdinals() {
 }
 
 void SymbolTable::parseModuleDefs(StringRef path) {
-  std::unique_ptr<MemoryBuffer> mb =
-      CHECK(MemoryBuffer::getFile(path, /*IsText=*/false,
-                                  /*RequiresNullTerminator=*/false,
-                                  /*IsVolatile=*/true),
+  MemoryBuffer *mb =
+      CHECK(MemoryBuffer::readFile(path, /*IsText=*/false,
+                                   /*RequiresNullTerminator=*/false,
+                                   /*IsVolatile=*/true),
             "could not open " + path);
   COFFModuleDefinition m =
       check(parseCOFFModuleDefinition(mb->getMemBufferRef(), machine));
 
   // Include in /reproduce: output if applicable.
-  ctx.driver.takeBuffer(std::move(mb));
+  ctx.driver.takeBuffer(mb);
 
   if (ctx.config.outputFile.empty())
     ctx.config.outputFile = saver().save(m.OutputFile);
@@ -1135,18 +1148,30 @@ void SymbolTable::parseAlternateName(StringRef s) {
   auto [from, to] = s.split('=');
   if (from.empty() || to.empty())
     Fatal(ctx) << "--alternatename: invalid argument: " << s;
-  auto it = alternateNames.find(from);
-  if (it != alternateNames.end() && it->second != to)
-    Fatal(ctx) << "--alternatename: conflicts: " << s;
+  auto it = llvm::lower_bound(alternateNames, from,
+                              [](const auto &p, StringRef from) {
+                                return p.first < from;
+                              });
+  if (it != alternateNames.end() && it->first == from) {
+    if (it->second != to)
+      Fatal(ctx) << "--alternatename: conflicts: " << s;
+    return;
+  }
   alternateNames.insert(it, std::make_pair(from, to));
 }
 
 void SymbolTable::resolveAlternateNames() {
   // Add weak aliases. Weak aliases is a mechanism to give remaining
   // undefined symbols final chance to be resolved successfully.
-  for (auto pair : alternateNames) {
-    StringRef from = pair.first;
-    StringRef to = pair.second;
+  // Loading a lazy file can add alternate names. Each step continues with the
+  // first name after the current one, so the loop also visits the new names
+  // that sort after it.
+  StringRef from, to;
+  auto after = [](StringRef from, const auto &p) { return from < p.first; };
+  for (size_t i = 0; i < alternateNames.size();
+       i = llvm::upper_bound(alternateNames, from, after) -
+           alternateNames.begin()) {
+    std::tie(from, to) = alternateNames[i];
     Symbol *sym = find(from);
     if (!sym)
       continue;
@@ -1199,10 +1224,10 @@ Symbol *SymbolTable::addUndefined(StringRef name) {
   return addUndefined(name, nullptr, false);
 }
 
-std::string SymbolTable::printSymbol(Symbol *sym) const {
-  std::string name = maybeDemangleSymbol(ctx, sym->getName());
+SmallString<128> SymbolTable::printSymbol(Symbol *sym) const {
+  SmallString<128> name = maybeDemangleSymbol(ctx, sym->getName());
   if (ctx.hybridSymtab)
-    return name + (isEC() ? " (EC symbol)" : " (native symbol)");
+    name += isEC() ? " (EC symbol)" : " (native symbol)";
   return name;
 }
 
@@ -1232,7 +1257,8 @@ void SymbolTable::compileBitcodeFiles() {
     }
   }
 
-  lto.reset(new BitcodeCompiler(ctx));
+  delete lto;
+  lto = new BitcodeCompiler(ctx);
   lto->setBitcodeLibFuncs(bitcodeLibFuncs);
   {
     for (BitcodeFile *f : bitcodeFileInstances)

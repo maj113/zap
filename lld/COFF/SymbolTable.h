@@ -14,6 +14,8 @@
 #include "llvm/ADT/CachedHashString.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallPtrSet.h"
+#include "llvm/ADT/SmallString.h"
+#include "llvm/ADT/SmallVector.h"
 
 namespace llvm {
 struct LTOCodeGenerator;
@@ -52,6 +54,8 @@ public:
   SymbolTable(COFFLinkerContext &c,
               llvm::COFF::MachineTypes machine = IMAGE_FILE_MACHINE_UNKNOWN)
       : ctx(c), machine(machine) {}
+  SymbolTable(const SymbolTable &) = delete;
+  ~SymbolTable() { delete lto; }
 
   // Emit errors for symbols that cannot be resolved.
   void reportUnresolvable();
@@ -59,7 +63,7 @@ public:
   // Try to resolve any undefined symbols and update the symbol table
   // accordingly, then print an error message for any remaining undefined
   // symbols and warn about imported local symbols.
-  void resolveRemainingUndefines(std::vector<Undefined *> &aliases);
+  void resolveRemainingUndefines(llvm::SmallVectorImpl<Undefined *> &aliases);
 
   // Try to resolve undefined symbols with alternate names.
   void resolveAlternateNames();
@@ -139,15 +143,15 @@ public:
   Symbol *entry = nullptr;
 
   // A list of chunks which to be added to .rdata.
-  std::vector<Chunk *> localImportChunks;
+  llvm::SmallVector<Chunk *, 0> localImportChunks;
 
   // A list of EC EXP+ symbols.
-  std::vector<Symbol *> expSymbols;
+  llvm::SmallVector<Symbol *, 0> expSymbols;
 
-  std::vector<SameAddressThunkARM64EC *> sameAddressThunks;
+  llvm::SmallVector<SameAddressThunkARM64EC *, 0> sameAddressThunks;
 
   // A list of DLL exports.
-  std::vector<Export> exports;
+  llvm::SmallVector<Export, 0> exports;
   llvm::DenseSet<StringRef> directivesExports;
   bool hadExplicitExports;
 
@@ -157,8 +161,8 @@ public:
   Symbol *delayLoadHelper = nullptr;
   Chunk *tailMergeUnwindInfoChunk = nullptr;
 
-  // Used for /alternatename.
-  std::map<StringRef, StringRef> alternateNames;
+  // Used for /alternatename. Sorted by the first name.
+  llvm::SmallVector<std::pair<StringRef, StringRef>, 0> alternateNames;
 
   // Used for /aligncomm.
   llvm::StringMap<int> alignComm;
@@ -175,13 +179,13 @@ public:
       callback(pair.second);
   }
 
-  std::vector<BitcodeFile *> bitcodeFileInstances;
+  llvm::SmallVector<BitcodeFile *, 0> bitcodeFileInstances;
 
   DefinedRegular *loadConfigSym = nullptr;
   uint32_t loadConfigSize = 0;
   void initializeLoadConfig();
 
-  std::string printSymbol(Symbol *sym) const;
+  llvm::SmallString<128> printSymbol(Symbol *sym) const;
 
 private:
   /// Inserts symbol if not already present.
@@ -190,11 +194,11 @@ private:
   std::pair<Symbol *, bool> insert(StringRef name, InputFile *f);
 
   bool hasDefinedMangle(StringRef sym);
-  std::vector<Symbol *> getSymsWithPrefix(StringRef prefix);
+  llvm::SmallVector<Symbol *, 0> getSymsWithPrefix(StringRef prefix);
 
   llvm::DenseMap<llvm::CachedHashStringRef, Symbol *> symMap;
-  std::unique_ptr<BitcodeCompiler> lto;
-  std::vector<std::pair<Symbol *, Symbol *>> entryThunks;
+  BitcodeCompiler *lto = nullptr;
+  llvm::SmallVector<std::pair<Symbol *, Symbol *>, 0> entryThunks;
   llvm::DenseMap<Symbol *, Symbol *> exitThunks;
 
   void
@@ -204,7 +208,8 @@ private:
   void reportUndefinedSymbol(const UndefinedDiag &undefDiag);
 };
 
-std::vector<std::string> getSymbolLocations(ObjFile *file, uint32_t symIndex);
+llvm::SmallVector<llvm::SmallString<0>, 0> getSymbolLocations(ObjFile *file,
+                                                       uint32_t symIndex);
 
 StringRef ltrim1(StringRef s, const char *chars);
 

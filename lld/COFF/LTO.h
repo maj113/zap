@@ -22,8 +22,7 @@
 
 #include "lld/Common/LLVM.h"
 #include "llvm/ADT/SmallString.h"
-#include <memory>
-#include <vector>
+#include "llvm/ADT/SmallVector.h"
 
 namespace llvm::lto {
 struct Config;
@@ -42,13 +41,13 @@ public:
   ~BitcodeCompiler();
 
   void add(BitcodeFile &f);
-  std::vector<InputFile *> compile();
+  llvm::SmallVector<InputFile *, 0> compile();
   void setBitcodeLibFuncs(ArrayRef<StringRef> bitcodeLibFuncs);
   void waitForLTOCleanup();
 
 private:
-  std::unique_ptr<llvm::lto::LTO> ltoObj;
-  std::vector<std::pair<std::string, SmallString<0>>> buf;
+  llvm::lto::LTO *ltoObj; // owned
+  llvm::SmallVector<std::pair<SmallString<0>, SmallString<0>>, 0> buf;
 
   llvm::lto::Config createConfig();
 

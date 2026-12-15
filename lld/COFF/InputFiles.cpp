@@ -57,15 +57,16 @@ static StringRef getBasename(StringRef path) {
 }
 
 // Returns a string in the format of "foo.obj" or "foo.obj(bar.lib)".
-std::string lld::toString(const coff::InputFile *file) {
+SmallString<128> lld::toString(const coff::InputFile *file) {
   if (!file)
-    return "<internal>";
+    return SmallString<128>("<internal>");
   if (file->parentName.empty())
-    return std::string(file->getName());
+    return SmallString<128>(file->getName());
 
-  return (getBasename(file->parentName) + "(" + getBasename(file->getName()) +
-          ")")
-      .str();
+  SmallString<128> s;
+  (getBasename(file->parentName) + "(" + getBasename(file->getName()) + ")")
+      .toVector(s);
+  return s;
 }
 
 const COFFSyncStream &coff::operator<<(const COFFSyncStream &s,
@@ -134,11 +135,8 @@ static bool fixupDllMain(COFFLinkerContext &ctx, llvm::object::Archive *file,
   return false;
 }
 
-ArchiveFile::ArchiveFile(COFFLinkerContext &ctx, MemoryBufferRef m,
-                         std::unique_ptr<Archive> &f)
-    : InputFile(ctx.symtab, ArchiveKind, m) {
-  file.swap(f);
-}
+ArchiveFile::ArchiveFile(COFFLinkerContext &ctx, MemoryBufferRef m, Archive *f)
+    : InputFile(ctx.symtab, ArchiveKind, m), file(f) {}
 
 void ArchiveFile::parse() {
   COFFLinkerContext &ctx = symtab.ctx;
@@ -212,7 +210,7 @@ void ArchiveFile::parse() {
     // we should be using our own DllMain, not another DLL's DllMain.
     if (!mangledDllMain.empty() && (sym.getName() == mangledDllMain ||
                                     sym.getName() == impMangledDllMain)) {
-      if (skipDllMain || fixupDllMain(ctx, file.get(), sym, skipDllMain))
+      if (skipDllMain || fixupDllMain(ctx, file, sym, skipDllMain))
         continue;
     }
     archiveSymtab->addLazyArchive(this, sym);
@@ -234,9 +232,9 @@ void ArchiveFile::addMember(const Archive::Symbol &sym) {
   symtab.ctx.driver.enqueueArchiveMember(c, sym, getName());
 }
 
-std::vector<MemoryBufferRef>
+SmallVector<MemoryBufferRef, 0>
 lld::coff::getArchiveMembers(COFFLinkerContext &ctx, Archive *file) {
-  std::vector<MemoryBufferRef> v;
+  SmallVector<MemoryBufferRef, 0> v;
   Error err = Error::success();
 
   // Thin archives refer to .o files, so --reproduces needs the .o files too.
@@ -263,17 +261,17 @@ ObjFile::ObjFile(SymbolTable &symtab, COFFObjectFile *coffObj, bool lazy)
     : InputFile(symtab, ObjectKind, coffObj->getMemoryBufferRef(), lazy),
       coffObj(coffObj) {}
 
-std::unique_ptr<COFFObjectFile>
-ObjFile::createCOFFObject(COFFLinkerContext &ctx, MemoryBufferRef m) {
+COFFObjectFile *ObjFile::createCOFFObject(COFFLinkerContext &ctx,
+                                          MemoryBufferRef m) {
   // Parse a memory buffer as a COFF file.
   Expected<std::unique_ptr<Binary>> bin = createBinary(m);
   if (!bin)
     Fatal(ctx) << "Could not parse " << m.getBufferIdentifier();
 
-  std::unique_ptr<COFFObjectFile> obj(dyn_cast<COFFObjectFile>(bin->release()));
-  if (!obj.get())
+  auto *obj = dyn_cast<COFFObjectFile>(bin->get());
+  if (!obj)
     Fatal(ctx) << m.getBufferIdentifier() << " is not a COFF file";
-
+  bin->release();
   return obj;
 }
 
@@ -534,10 +532,10 @@ void ObjFile::initializeSymbols() {
 
   SmallVector<std::pair<Symbol *, const coff_aux_weak_external *>, 8>
       weakAliases;
-  std::vector<uint32_t> pendingIndexes;
+  SmallVector<uint32_t, 0> pendingIndexes;
   pendingIndexes.reserve(numSymbols);
 
-  std::vector<const coff_aux_section_definition *> comdatDefs(
+  SmallVector<const coff_aux_section_definition *, 0> comdatDefs(
       coffObj->getNumberOfSections() + 1);
   COFFLinkerContext &ctx = symtab.ctx;
 
@@ -739,7 +737,7 @@ void ObjFile::handleComdatSelection(
 
 std::optional<Symbol *> ObjFile::createDefined(
     COFFSymbolRef sym,
-    std::vector<const coff_aux_section_definition *> &comdatDefs,
+    SmallVectorImpl<const coff_aux_section_definition *> &comdatDefs,
     bool &prevailing) {
   prevailing = false;
   auto getName = [&]() { return check(coffObj->getSymbolName(sym)); };
@@ -837,7 +835,7 @@ std::optional<Symbol *> ObjFile::createDefined(
         // doesn't understand IMAGE_COMDAT_SELECT_NEWEST either.
         def->Selection > (int)IMAGE_COMDAT_SELECT_LARGEST) {
       Fatal(ctx) << "unknown comdat type "
-                 << std::to_string((int)def->Selection) << " for " << getName()
+                 << (int)def->Selection << " for " << getName()
                  << " in " << toString(this);
     }
     COMDATType selection = (COMDATType)def->Selection;
@@ -1007,23 +1005,24 @@ void ObjFile::initializeDependencies() {
 // The casing of the PDB path stamped in the OBJ can differ from the actual path
 // on disk. With this, we ensure to always use lowercase as a key for the
 // pdbInputFileInstances map, at least on Windows.
-static std::string normalizePdbPath(StringRef path) {
+static bool normalizePdbPath(StringRef path, SmallVectorImpl<char> &out) {
+  out.assign(path.begin(), path.end());
 #if defined(_WIN32)
-  return path.lower();
-#else // LINUX
-  return std::string(path);
+  for (char &c : out)
+    c = toLower(c);
 #endif
+  return true;
 }
 
-// If existing, return the actual PDB path on disk.
-static std::optional<std::string>
-findPdbPath(StringRef pdbPath, ObjFile *dependentFile, StringRef outputPath) {
+// If existing, the actual PDB path on disk into out.
+static bool findPdbPath(StringRef pdbPath, ObjFile *dependentFile,
+                        StringRef outputPath, SmallVectorImpl<char> &out) {
   // Ensure the file exists before anything else. In some cases, if the path
   // points to a removable device, Driver::enqueuePath() would fail with an
   // error (EAGAIN, "resource unavailable try again") which we want to skip
   // silently.
   if (llvm::sys::fs::exists(pdbPath))
-    return normalizePdbPath(pdbPath);
+    return normalizePdbPath(pdbPath, out);
 
   StringRef objPath = !dependentFile->parentName.empty()
                           ? dependentFile->parentName
@@ -1037,29 +1036,28 @@ findPdbPath(StringRef pdbPath, ObjFile *dependentFile, StringRef outputPath) {
   SmallString<128> path;
   sys::path::append(path, sys::path::parent_path(objPath), pdbName);
   if (llvm::sys::fs::exists(path))
-    return normalizePdbPath(path);
+    return normalizePdbPath(path, out);
 
   // Check if the PDB is in the output folder.
   path.clear();
   sys::path::append(path, sys::path::parent_path(outputPath), pdbName);
   if (llvm::sys::fs::exists(path))
-    return normalizePdbPath(path);
+    return normalizePdbPath(path, out);
 
-  return std::nullopt;
+  return false;
 }
 
 PDBInputFile::PDBInputFile(COFFLinkerContext &ctx, MemoryBufferRef m)
     : InputFile(ctx.symtab, PDBKind, m) {}
 
-PDBInputFile::~PDBInputFile() = default;
 
 PDBInputFile *PDBInputFile::findFromRecordPath(const COFFLinkerContext &ctx,
                                                StringRef path,
                                                ObjFile *fromFile) {
-  auto p = findPdbPath(path.str(), fromFile, ctx.config.outputFile);
-  if (!p)
+  SmallString<128> p;
+  if (!findPdbPath(path, fromFile, ctx.config.outputFile, p))
     return nullptr;
-  auto it = ctx.pdbInputFileInstances.find(*p);
+  auto it = ctx.pdbInputFileInstances.find(p);
   if (it != ctx.pdbInputFileInstances.end())
     return it->second;
   return nullptr;
@@ -1078,16 +1076,16 @@ void PDBInputFile::parse() {
   if (!E)
     E = pdb->parseStreamData();
   if (E) {
-    loadErrorStr.emplace(toString(std::move(E)));
+    loadErrorStr = StringSaver(pdbAlloc).save(toString(std::move(E)));
     return; // fail silently at this point - the error will be handled later,
             // when merging the debug type stream
   }
-  pdbFile = std::move(pdb);
+  pdbFile = pdb.release();
 
   auto expectedInfo = pdbFile->getPDBInfoStream();
   // All PDB Files should have an Info stream.
   if (!expectedInfo) {
-    loadErrorStr.emplace(toString(expectedInfo.takeError()));
+    loadErrorStr = StringSaver(pdbAlloc).save(toString(expectedInfo.takeError()));
     return;
   }
   debugTypesObj = makeTypeServerSource(symtab.ctx, this);
@@ -1111,13 +1109,13 @@ ObjFile::getVariableLocation(StringRef var) {
 }
 
 void ObjFile::enqueuePdbFile(StringRef path, ObjFile *fromFile) {
-  auto p = findPdbPath(path.str(), fromFile, symtab.ctx.config.outputFile);
-  if (!p)
+  SmallString<128> p;
+  if (!findPdbPath(path, fromFile, symtab.ctx.config.outputFile, p))
     return;
-  auto it = symtab.ctx.pdbInputFileInstances.try_emplace(*p, nullptr);
+  auto it = symtab.ctx.pdbInputFileInstances.try_emplace(p, nullptr);
   if (!it.second)
     return; // already scheduled for load
-  symtab.ctx.driver.enqueuePDB(*p);
+  symtab.ctx.driver.enqueuePDB(p);
 }
 
 ImportFile::ImportFile(COFFLinkerContext &ctx, MemoryBufferRef m)
@@ -1256,10 +1254,8 @@ void ImportFile::parse() {
 }
 
 BitcodeFile::BitcodeFile(SymbolTable &symtab, MemoryBufferRef mb,
-                         std::unique_ptr<lto::InputFile> &o, bool lazy)
-    : InputFile(symtab, BitcodeKind, mb, lazy) {
-  obj.swap(o);
-}
+                         lto::InputFile *o, bool lazy)
+    : InputFile(symtab, BitcodeKind, mb, lazy), obj(o) {}
 
 BitcodeFile *BitcodeFile::create(COFFLinkerContext &ctx, MemoryBufferRef mb,
                                  StringRef archiveName,
@@ -1277,16 +1273,14 @@ BitcodeFile *BitcodeFile::create(COFFLinkerContext &ctx, MemoryBufferRef mb,
 
   std::unique_ptr<lto::InputFile> obj = check(lto::InputFile::create(mbref));
   obj->setArchivePathAndName(archiveName, mb.getBufferIdentifier());
-  return make<BitcodeFile>(ctx.getSymtab(getMachineType(obj.get())), mb, obj,
-                           lazy);
+  SymbolTable &symtab = ctx.getSymtab(getMachineType(obj.get()));
+  return make<BitcodeFile>(symtab, mb, obj.release(), lazy);
 }
-
-BitcodeFile::~BitcodeFile() = default;
 
 void BitcodeFile::parse() {
   llvm::StringSaver &saver = lld::saver();
 
-  std::vector<std::pair<Symbol *, bool>> comdat(obj->getComdatTable().size());
+  SmallVector<std::pair<Symbol *, bool>, 0> comdat(obj->getComdatTable().size());
   for (size_t i = 0; i != obj->getComdatTable().size(); ++i)
     // FIXME: Check nodeduplicate
     comdat[i] =
@@ -1322,8 +1316,8 @@ void BitcodeFile::parse() {
     } else if (objSym.isWeak() && objSym.isIndirect()) {
       // Weak external.
       sym = symtab.addUndefined(symName, this, true);
-      std::string fallback = std::string(objSym.getCOFFWeakExternalFallback());
-      Symbol *alias = symtab.addUndefined(saver.save(fallback));
+      Symbol *alias =
+          symtab.addUndefined(saver.save(objSym.getCOFFWeakExternalFallback()));
       checkAndSetWeakAlias(symtab, this, sym, alias, false);
     } else if (comdatIndex != -1) {
       if (symName == obj->getComdatTable()[comdatIndex].first) {

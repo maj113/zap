@@ -52,7 +52,6 @@ class Executor {
 public:
   explicit Executor(StringRef s) : prog(saver().save(s)) {}
   void add(StringRef s) { args.push_back(saver().save(s)); }
-  void add(std::string &s) { args.push_back(saver().save(s)); }
   void add(Twine s) { args.push_back(saver().save(s)); }
   void add(const char *s) { args.push_back(saver().save(s)); }
 
@@ -70,7 +69,7 @@ public:
 
 private:
   StringRef prog;
-  std::vector<StringRef> args;
+  SmallVector<StringRef, 0> args;
 };
 
 } // anonymous namespace
@@ -120,22 +119,23 @@ void LinkerDriver::parseSubsystem(StringRef arg, char sep,
                                   WindowsSubsystem *sys, uint32_t *major,
                                   uint32_t *minor, bool *gotVersion) {
   auto [sysStr, ver] = arg.split(sep);
-  std::string sysStrLower = sysStr.lower();
-  *sys = StringSwitch<WindowsSubsystem>(sysStrLower)
-             .Case("boot_application", IMAGE_SUBSYSTEM_WINDOWS_BOOT_APPLICATION)
-             .Case("console", IMAGE_SUBSYSTEM_WINDOWS_CUI)
-             .Case("default", IMAGE_SUBSYSTEM_UNKNOWN)
-             .Case("efi_application", IMAGE_SUBSYSTEM_EFI_APPLICATION)
-             .Case("efi_boot_service_driver",
-                   IMAGE_SUBSYSTEM_EFI_BOOT_SERVICE_DRIVER)
-             .Case("efi_rom", IMAGE_SUBSYSTEM_EFI_ROM)
-             .Case("efi_runtime_driver", IMAGE_SUBSYSTEM_EFI_RUNTIME_DRIVER)
-             .Case("native", IMAGE_SUBSYSTEM_NATIVE)
-             .Case("posix", IMAGE_SUBSYSTEM_POSIX_CUI)
-             .Case("windows", IMAGE_SUBSYSTEM_WINDOWS_GUI)
-             .Case("xbox", IMAGE_SUBSYSTEM_XBOX)
-             .Default(IMAGE_SUBSYSTEM_UNKNOWN);
-  if (*sys == IMAGE_SUBSYSTEM_UNKNOWN && sysStrLower != "default")
+  *sys =
+      StringSwitch<WindowsSubsystem>(sysStr)
+          .CaseLower("boot_application",
+                     IMAGE_SUBSYSTEM_WINDOWS_BOOT_APPLICATION)
+          .CaseLower("console", IMAGE_SUBSYSTEM_WINDOWS_CUI)
+          .CaseLower("default", IMAGE_SUBSYSTEM_UNKNOWN)
+          .CaseLower("efi_application", IMAGE_SUBSYSTEM_EFI_APPLICATION)
+          .CaseLower("efi_boot_service_driver",
+                     IMAGE_SUBSYSTEM_EFI_BOOT_SERVICE_DRIVER)
+          .CaseLower("efi_rom", IMAGE_SUBSYSTEM_EFI_ROM)
+          .CaseLower("efi_runtime_driver", IMAGE_SUBSYSTEM_EFI_RUNTIME_DRIVER)
+          .CaseLower("native", IMAGE_SUBSYSTEM_NATIVE)
+          .CaseLower("posix", IMAGE_SUBSYSTEM_POSIX_CUI)
+          .CaseLower("windows", IMAGE_SUBSYSTEM_WINDOWS_GUI)
+          .CaseLower("xbox", IMAGE_SUBSYSTEM_XBOX)
+          .Default(IMAGE_SUBSYSTEM_UNKNOWN);
+  if (*sys == IMAGE_SUBSYSTEM_UNKNOWN && !sysStr.equals_insensitive("default"))
     Fatal(ctx) << "unknown subsystem: " << sysStr;
   if (!ver.empty())
     parseVersion(ver, major, minor);
@@ -153,13 +153,17 @@ void LinkerDriver::parseMerge(StringRef s) {
     Fatal(ctx) << "--merge: cannot merge any section into '.rsrc'";
   if (from == ".reloc" || to == ".reloc")
     Fatal(ctx) << "--merge: cannot merge '.reloc' with any section";
-  auto pair = ctx.config.merge.insert(std::make_pair(from, to));
-  bool inserted = pair.second;
-  if (!inserted) {
-    StringRef existing = pair.first->second;
-    if (existing != to)
-      Warn(ctx) << s << ": already merged into " << existing;
+  auto &merge = ctx.config.merge;
+  auto it = llvm::lower_bound(merge, from, [](const auto &p, StringRef from) {
+    return p.first < from;
+  });
+  if (it == merge.end() || it->first != from) {
+    merge.insert(it, {from, to});
+    return;
   }
+  StringRef existing = it->second;
+  if (existing != to)
+    Warn(ctx) << s << ": already merged into " << existing;
 }
 
 void LinkerDriver::parsePDBPageSize(StringRef s) {
@@ -220,8 +224,8 @@ void LinkerDriver::parseSection(StringRef s) {
 void LinkerDriver::parseSectionLayout(StringRef path) {
   if (path.starts_with("@"))
     path = path.substr(1);
-  std::unique_ptr<MemoryBuffer> layoutFile =
-      CHECK(MemoryBuffer::getFile(path), "could not open " + path);
+  MemoryBuffer *layoutFile =
+      CHECK(MemoryBuffer::readFile(path), "could not open " + path);
   StringRef content = layoutFile->getBuffer();
   int index = 0;
 
@@ -250,11 +254,12 @@ void LinkerDriver::parseSectionLayout(StringRef path) {
     }
     ++index;
   }
+  delete layoutFile;
 }
 
 void LinkerDriver::parseDosStub(StringRef path) {
-  std::unique_ptr<MemoryBuffer> stub =
-      CHECK(MemoryBuffer::getFile(path), "could not open " + path);
+  MemoryBuffer *stub =
+      CHECK(MemoryBuffer::readFile(path), "could not open " + path);
   size_t bufferSize = stub->getBufferSize();
   const char *bufferStart = stub->getBufferStart();
   // MS link.exe compatibility:
@@ -265,7 +270,8 @@ void LinkerDriver::parseDosStub(StringRef path) {
              << path;
   if (bufferStart[0] != 'M' || bufferStart[1] != 'Z')
     Err(ctx) << "--dos-stub: invalid DOS signature: " << path;
-  ctx.config.dosStub = std::move(stub);
+  delete ctx.config.dosStub;
+  ctx.config.dosStub = stub;
 }
 
 // Parses /functionpadmin option argument.
@@ -381,13 +387,13 @@ public:
     SmallString<128> s;
     if (auto ec = sys::fs::createTemporaryFile("lld-" + prefix, extn, s))
       Fatal(ctx) << "cannot create a temporary file: " << ec.message();
-    path = std::string(s);
+    path = s;
 
     if (!contents.empty()) {
-      std::error_code ec;
-      raw_fd_ostream os(path, ec, sys::fs::OF_None);
-      if (ec)
-        Fatal(ctx) << "failed to open " << path << ": " << ec.message();
+      Error err = Error::success();
+      raw_fd_ostream os(path, err, sys::fs::OF_None);
+      if (err)
+        Fatal(ctx) << "failed to open " << path << ": " << std::move(err);
       os << contents;
     }
   }
@@ -403,26 +409,14 @@ public:
       Fatal(ctx) << "failed to remove " << path;
   }
 
-  // Returns a memory buffer of this temporary file.
-  // Note that this function does not leave the file open,
-  // so it is safe to remove the file immediately after this function
-  // is called (you cannot remove an opened file on Windows.)
-  std::unique_ptr<MemoryBuffer> getMemoryBuffer() {
-    // IsVolatile=true forces MemoryBuffer to not use mmap().
-    return CHECK(MemoryBuffer::getFile(path, /*IsText=*/false,
-                                       /*RequiresNullTerminator=*/false,
-                                       /*IsVolatile=*/true),
-                 "could not open " + path);
-  }
-
   COFFLinkerContext &ctx;
-  std::string path;
+  SmallString<128> path;
 };
 }
 
-std::string LinkerDriver::createDefaultXml() {
-  std::string ret;
-  raw_string_ostream os(ret);
+SmallString<0> LinkerDriver::createDefaultXml() {
+  SmallString<0> ret;
+  raw_svector_ostream os(ret);
 
   // Emit the XML. Note that we do *not* verify that the XML attributes are
   // syntactically correct. This is intentional for link.exe compatibility.
@@ -450,7 +444,7 @@ std::string LinkerDriver::createDefaultXml() {
   return ret;
 }
 
-std::string
+SmallString<0>
 LinkerDriver::createManifestXmlWithInternalMt(StringRef defaultXml) {
   std::unique_ptr<MemoryBuffer> defaultXmlCopy =
       MemoryBuffer::getMemBufferCopy(defaultXml);
@@ -461,25 +455,24 @@ LinkerDriver::createManifestXmlWithInternalMt(StringRef defaultXml) {
                << toString(std::move(e));
 
   for (StringRef filename : ctx.config.manifestInput) {
-    std::unique_ptr<MemoryBuffer> manifest =
-        check(MemoryBuffer::getFile(filename));
+    MemoryBuffer *manifest = check(MemoryBuffer::readFile(filename));
     // Call takeBuffer to include in /reproduce: output if applicable.
-    if (auto e = merger.merge(takeBuffer(std::move(manifest))))
+    if (auto e = merger.merge(takeBuffer(manifest)))
       Fatal(ctx) << "internal manifest tool failed on file " << filename << ": "
                  << toString(std::move(e));
   }
 
-  return std::string(merger.getMergedManifest()->getBuffer());
+  return SmallString<0>(merger.getMergedManifest()->getBuffer());
 }
 
-std::string
+SmallString<0>
 LinkerDriver::createManifestXmlWithExternalMt(StringRef defaultXml) {
   // Create the default manifest file as a temporary file.
   TemporaryFile Default(ctx, "defaultxml", "manifest");
-  std::error_code ec;
-  raw_fd_ostream os(Default.path, ec, sys::fs::OF_TextWithCRLF);
-  if (ec)
-    Fatal(ctx) << "failed to open " << Default.path << ": " << ec.message();
+  Error err = Error::success();
+  raw_fd_ostream os(Default.path, err, sys::fs::OF_TextWithCRLF);
+  if (err)
+    Fatal(ctx) << "failed to open " << Default.path << ": " << std::move(err);
   os << defaultXml;
   os.close();
 
@@ -489,24 +482,28 @@ LinkerDriver::createManifestXmlWithExternalMt(StringRef defaultXml) {
 
   Executor e("mt.exe");
   e.add("/manifest");
-  e.add(Default.path);
+  e.add(Default.path.str());
   for (StringRef filename : ctx.config.manifestInput) {
     e.add("/manifest");
     e.add(filename);
 
     // Manually add the file to the /reproduce: tar if needed.
-    if (tar)
-      if (auto mbOrErr = MemoryBuffer::getFile(filename))
-        takeBuffer(std::move(*mbOrErr));
+    if (tar) {
+      if (Expected<MemoryBuffer *> mbOrErr = MemoryBuffer::readFile(filename))
+        takeBuffer(*mbOrErr);
+      else
+        consumeError(mbOrErr.takeError());
+    }
   }
   e.add("/nologo");
   e.add("/out:" + StringRef(user.path));
   e.run();
 
-  return std::string(
-      CHECK(MemoryBuffer::getFile(user.path), "could not open " + user.path)
-          .get()
-          ->getBuffer());
+  MemoryBuffer *mb =
+      CHECK(MemoryBuffer::readFile(user.path), "could not open " + user.path);
+  SmallString<0> out(mb->getBuffer());
+  delete mb;
+  return out;
 }
 
 // mt.exe's merge of the default manifest with the --manifest-input files, for
@@ -876,32 +873,33 @@ static void writeXmlElem(raw_ostream &os, const XmlElem &e, bool prefixed) {
   os << e.name << '>';
 }
 
-// mt.exe's output for the default manifest and the inputs, if they are in the
-// subset described above.
-static std::optional<std::string>
-mergeManifestsLikeMt(StringRef defaultXml, ArrayRef<StringRef> inputs) {
+// mt.exe's output for the default manifest and the inputs into out, if they are
+// in the subset described above.
+static bool mergeManifestsLikeMt(StringRef defaultXml,
+                                 ArrayRef<StringRef> inputs,
+                                 SmallVectorImpl<char> &out) {
   SpecificBumpPtrAllocator<XmlElem> alloc;
   ManifestReader reader(alloc);
   XmlElem *def = reader.read(defaultXml);
   if (!def || def->children.size() > 1)
-    return std::nullopt;
+    return false;
   const XmlElem *defTrust = nullptr;
   if (!def->children.empty()) {
     defTrust = def->children[0];
     if (defTrust->name != "trustInfo" || defTrust->ns != asmV3 ||
         !requestedExecutionLevel(*defTrust))
-      return std::nullopt;
+      return false;
   }
 
   XmlElem *top[std::size(topOrder)] = {};
   for (StringRef input : inputs) {
     XmlElem *root = reader.read(input);
     if (!root)
-      return std::nullopt;
+      return false;
     for (XmlElem *c : root->children) {
       auto *it = llvm::find(topOrder, c->name);
       if (it == std::end(topOrder) || top[it - topOrder] || !checkTopLevel(*c))
-        return std::nullopt;
+        return false;
       top[it - topOrder] = c;
     }
   }
@@ -909,11 +907,11 @@ mergeManifestsLikeMt(StringRef defaultXml, ArrayRef<StringRef> inputs) {
   if (defTrust && top[trustIdx] &&
       requestedExecutionLevel(*defTrust)->attrs !=
           requestedExecutionLevel(*top[trustIdx])->attrs)
-    return std::nullopt; // mt.exe reports the conflict
+    return false; // mt.exe reports the conflict
 
-  std::string out = "\xEF\xBB\xBF<?xml version=\"1.0\" encoding=\"UTF-8\" "
-                    "standalone=\"yes\"?>\r\n<assembly xmlns=\"";
-  raw_string_ostream os(out);
+  raw_svector_ostream os(out);
+  os << "\xEF\xBB\xBF<?xml version=\"1.0\" encoding=\"UTF-8\" "
+        "standalone=\"yes\"?>\r\n<assembly xmlns=\"";
   os << asmV1 << "\" manifestVersion=\"1.0\">";
   bool first = true;
   for (size_t i = 0; i != std::size(topOrder); ++i) {
@@ -931,35 +929,42 @@ mergeManifestsLikeMt(StringRef defaultXml, ArrayRef<StringRef> inputs) {
     }
   }
   os << "</assembly>";
-  return out;
+  return true;
 }
 
-std::string LinkerDriver::createManifestXml() {
-  std::string defaultXml = createDefaultXml();
+SmallString<0> LinkerDriver::createManifestXml() {
+  SmallString<0> defaultXml = createDefaultXml();
   if (ctx.config.manifestInput.empty())
     return defaultXml;
 
   // Merge the inputs as mt.exe would, without running it, when they are in
   // the subset mergeManifestsLikeMt knows.
-  SmallVector<std::unique_ptr<MemoryBuffer>, 4> buffers;
+  SmallVector<MemoryBuffer *, 4> buffers;
   SmallVector<StringRef, 4> inputs;
   for (StringRef filename : ctx.config.manifestInput) {
-    ErrorOr<std::unique_ptr<MemoryBuffer>> mb = MemoryBuffer::getFile(filename);
-    if (!mb)
+    Expected<MemoryBuffer *> mb = MemoryBuffer::readFile(filename);
+    if (!mb) {
+      consumeError(mb.takeError());
       break;
+    }
     inputs.push_back((*mb)->getBuffer());
-    buffers.push_back(std::move(*mb));
+    buffers.push_back(*mb);
   }
   if (buffers.size() == ctx.config.manifestInput.size()) {
-    if (std::optional<std::string> merged =
-            mergeManifestsLikeMt(defaultXml, inputs)) {
+    SmallString<0> merged;
+    if (mergeManifestsLikeMt(defaultXml, inputs, merged)) {
       // Add the inputs to the /reproduce: tar if needed.
-      if (tar)
-        for (std::unique_ptr<MemoryBuffer> &mb : buffers)
-          takeBuffer(std::move(mb));
-      return std::move(*merged);
+      for (MemoryBuffer *mb : buffers) {
+        if (tar)
+          takeBuffer(mb);
+        else
+          delete mb;
+      }
+      return merged;
     }
   }
+  for (MemoryBuffer *mb : buffers)
+    delete mb;
 
   if (windows_manifest::isAvailable())
     return createManifestXmlWithInternalMt(defaultXml);
@@ -967,7 +972,7 @@ std::string LinkerDriver::createManifestXml() {
   return createManifestXmlWithExternalMt(defaultXml);
 }
 
-std::unique_ptr<WritableMemoryBuffer>
+WritableMemoryBuffer *
 LinkerDriver::createMemoryBufferForManifestRes(size_t manifestSize) {
   size_t resSize = alignTo(
       object::WIN_RES_MAGIC_SIZE + object::WIN_RES_NULL_ENTRY_SIZE +
@@ -975,7 +980,8 @@ LinkerDriver::createMemoryBufferForManifestRes(size_t manifestSize) {
           sizeof(object::WinResHeaderSuffix) + manifestSize,
       object::WIN_RES_DATA_ALIGNMENT);
   return WritableMemoryBuffer::getNewMemBuffer(resSize, ctx.config.outputFile +
-                                                            ".manifest.res");
+                                                            ".manifest.res")
+      .release();
 }
 
 static void writeResFileHeader(char *&buf) {
@@ -1012,11 +1018,10 @@ static void writeResEntryHeader(char *&buf, size_t manifestSize,
 }
 
 // Create a resource file containing a manifest XML.
-std::unique_ptr<MemoryBuffer> LinkerDriver::createManifestRes() {
-  std::string manifest = createManifestXml();
+MemoryBuffer *LinkerDriver::createManifestRes() {
+  SmallString<0> manifest = createManifestXml();
 
-  std::unique_ptr<WritableMemoryBuffer> res =
-      createMemoryBufferForManifestRes(manifest.size());
+  WritableMemoryBuffer *res = createMemoryBufferForManifestRes(manifest.size());
 
   char *buf = res->getBufferStart();
   writeResFileHeader(buf);
@@ -1024,17 +1029,17 @@ std::unique_ptr<MemoryBuffer> LinkerDriver::createManifestRes() {
 
   // Copy the manifest data into the .res file.
   std::copy(manifest.begin(), manifest.end(), buf);
-  return std::move(res);
+  return res;
 }
 
 void LinkerDriver::createSideBySideManifest() {
-  std::string path = std::string(ctx.config.manifestFile);
-  if (path == "")
-    path = (ctx.config.outputFile + ".manifest").str();
-  std::error_code ec;
-  raw_fd_ostream out(path, ec, sys::fs::OF_TextWithCRLF);
-  if (ec)
-    Fatal(ctx) << "failed to create manifest: " << ec.message();
+  SmallString<128> path(ctx.config.manifestFile);
+  if (path.empty())
+    (ctx.config.outputFile + ".manifest").toVector(path);
+  Error err = Error::success();
+  raw_fd_ostream out(path, err, sys::fs::OF_TextWithCRLF);
+  if (err)
+    Fatal(ctx) << "failed to create manifest: " << std::move(err);
   out << createManifestXml();
 }
 
@@ -1122,9 +1127,11 @@ void LinkerDriver::checkFailIfMismatch(StringRef arg, InputFile *source) {
     Fatal(ctx) << "--failifmismatch: invalid argument: " << arg;
   std::pair<StringRef, InputFile *> existing = ctx.config.mustMatch[k];
   if (!existing.first.empty() && v != existing.first) {
-    std::string sourceStr = source ? toString(source) : "cmd-line";
-    std::string existingStr =
-        existing.second ? toString(existing.second) : "cmd-line";
+    SmallString<128> sourceStr =
+        source ? toString(source) : SmallString<128>("cmd-line");
+    SmallString<128> existingStr = existing.second
+                                       ? toString(existing.second)
+                                       : SmallString<128>("cmd-line");
     Fatal(ctx) << "--failifmismatch: mismatch detected for '" << k << "':\n>>> "
                << existingStr << " has value " << existing.first << "\n>>> "
                << sourceStr << " has value " << v;
@@ -1173,9 +1180,8 @@ MemoryBufferRef LinkerDriver::convertResToCOFF(ArrayRef<MemoryBufferRef> mbs,
   if (!e)
     Fatal(ctx) << "failed to write .res to COFF: " << toString(e.takeError());
 
-  MemoryBufferRef mbref = **e;
-  make<std::unique_ptr<MemoryBuffer>>(std::move(*e)); // take ownership
-  return mbref;
+  // Kept until the process ends.
+  return *e->release();
 }
 
 // Create OptTable
@@ -1242,9 +1248,11 @@ opt::InputArgList ArgParser::parse(ArrayRef<const char *> argv) {
 
   // Print the real command line if response files are expanded.
   if (args.hasArg(OPT_verbose) && argv.size() != expandedArgv.size()) {
-    std::string msg = "Command line:";
-    for (const char *s : expandedArgv)
-      msg += " " + std::string(s);
+    SmallString<0> msg("Command line:");
+    for (const char *s : expandedArgv) {
+      msg += ' ';
+      msg += s;
+    }
     Msg(ctx) << msg;
   }
 
@@ -1318,9 +1326,10 @@ ParsedDirectives ArgParser::parseDirectives(StringRef s) {
 }
 
 void LinkerDriver::printHelp(const char *argv0) {
-  ctx.optTable.printHelp(ctx.e.outs(),
-                         (std::string(argv0) + " [options] file...").c_str(),
-                         "LLVM Linker", /*ShowHidden=*/false,
+  SmallString<128> usage(argv0);
+  usage += " [options] file...";
+  ctx.optTable.printHelp(ctx.e.outs(), usage.c_str(), "LLVM Linker",
+                         /*ShowHidden=*/false,
                          /*ShowAllAliases=*/true, coffOptions);
 }
 

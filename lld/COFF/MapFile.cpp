@@ -235,10 +235,11 @@ void lld::coff::writeMapFile(COFFLinkerContext &ctx) {
   if (ctx.config.mapFile.empty())
     return;
 
-  std::error_code ec;
-  raw_fd_ostream os(ctx.config.mapFile, ec, sys::fs::OF_None);
-  if (ec)
-    Fatal(ctx) << "cannot open " << ctx.config.mapFile << ": " << ec.message();
+  Error err = Error::success();
+  raw_fd_ostream os(ctx.config.mapFile, err, sys::fs::OF_None);
+  if (err)
+    Fatal(ctx) << "cannot open " << ctx.config.mapFile << ": "
+               << std::move(err);
 
   // Collect symbol info that we want to print out.
   SmallVector<Defined *, 0> syms;

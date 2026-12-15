@@ -253,9 +253,10 @@ MemoryBuffer::getFile(const Twine &Filename, bool IsText,
 
 Expected<MemoryBuffer *> MemoryBuffer::readFile(const Twine &Filename,
                                                 bool IsText,
-                                                bool RequiresNullTerminator) {
+                                                bool RequiresNullTerminator,
+                                                bool IsVolatile) {
   ErrorOr<std::unique_ptr<MemoryBuffer>> Buf =
-      getFile(Filename, IsText, RequiresNullTerminator);
+      getFile(Filename, IsText, RequiresNullTerminator, IsVolatile);
   if (!Buf)
     return errorCodeToError(Buf.getError());
   return Buf->release();

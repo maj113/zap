@@ -311,7 +311,7 @@ static void maybeReportRelocationToDiscarded(const SectionChunk *fromChunk,
   // Get the name of the symbol. If it's null, it was discarded early, so we
   // have to go back to the object file.
   ObjFile *file = fromChunk->file;
-  std::string name;
+  SmallString<128> name;
   if (sym) {
     name = toString(file->symtab.ctx, *sym);
   } else {
@@ -321,13 +321,13 @@ static void maybeReportRelocationToDiscarded(const SectionChunk *fromChunk,
         file->symtab.ctx, check(file->getCOFFObj()->getSymbolName(coffSym)));
   }
 
-  std::vector<std::string> symbolLocations =
+  SmallVector<SmallString<0>, 0> symbolLocations =
       getSymbolLocations(file, rel.SymbolTableIndex);
 
-  std::string out;
-  llvm::raw_string_ostream os(out);
-  os << "relocation against symbol in discarded section: " + name;
-  for (const std::string &s : symbolLocations)
+  SmallString<0> out;
+  raw_svector_ostream os(out);
+  os << "relocation against symbol in discarded section: " << name;
+  for (StringRef s : symbolLocations)
     os << s;
   error(out);
 }
