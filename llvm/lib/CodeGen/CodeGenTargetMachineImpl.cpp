@@ -15,7 +15,6 @@
 #include "llvm/Analysis/RuntimeLibcallInfo.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/CodeGen/AsmPrinter.h"
-#include "llvm/CodeGen/BasicTTIImpl.h"
 #include "llvm/CodeGen/MachineModuleInfo.h"
 #include "llvm/CodeGen/ParallelMachineCodeGen.h"
 #include "llvm/CodeGen/Passes.h"
@@ -83,11 +82,6 @@ CodeGenTargetMachineImpl::CodeGenTargetMachineImpl(
   this->RM = RM;
   this->CMModel = CM;
   this->OptLevel = OL;
-}
-
-TargetTransformInfo
-CodeGenTargetMachineImpl::getTargetTransformInfo(const Function &F) const {
-  return TargetTransformInfo(std::make_unique<BasicTTIImpl>(this, F));
 }
 
 /// One thread's copy of the parallel range of the pipeline (see
