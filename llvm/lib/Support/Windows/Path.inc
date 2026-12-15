@@ -2005,6 +2005,16 @@ void system_temp_directory(bool ErasedOnReboot, SmallVectorImpl<char> &Result) {
   Result.append(DefaultResult, DefaultResult + strlen(DefaultResult));
   llvm::sys::path::make_preferred(Result);
 }
+
+Expected<bool> same_filename(StringRef path1, StringRef path2) {
+  SmallVector<wchar_t, 128> Name1, Name2;
+  if (std::error_code EC = windows::UTF8ToUTF16(filename(path1), Name1))
+    return errorCodeToError(EC);
+  if (std::error_code EC = windows::UTF8ToUTF16(filename(path2), Name2))
+    return errorCodeToError(EC);
+  return ::CompareStringOrdinal(Name1.data(), Name1.size(), Name2.data(),
+                                Name2.size(), TRUE) == CSTR_EQUAL;
+}
 } // end namespace path
 
 namespace windows {

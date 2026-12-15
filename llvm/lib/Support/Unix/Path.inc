@@ -940,6 +940,10 @@ void system_temp_directory(bool ErasedOnReboot, SmallVectorImpl<char> &Result) {
   Result.append(RequestedDir, RequestedDir + strlen(RequestedDir));
 }
 
+Expected<bool> same_filename(StringRef path1, StringRef path2) {
+  return filename(path1) == filename(path2);
+}
+
 } // end namespace path
 
 namespace fs {

@@ -28,6 +28,8 @@
 
 namespace llvm {
 
+template <class T> class [[nodiscard]] Expected;
+
 /// This interface provides simple read-only access to a block of memory, and
 /// provides simple methods for reading files and standard input into a memory
 /// buffer.  In addition to basic access to the characters in the file, this
@@ -93,6 +95,13 @@ public:
   getFile(const Twine &Filename, bool IsText = false,
           bool RequiresNullTerminator = true, bool IsVolatile = false,
           MaybeAlign Alignment = MaybeAlign());
+
+  /// Reads the specified file as getFile does, for callers without the
+  /// standard library: the buffer is the caller's (delete it), a failure is an
+  /// Error with getFile's error code.
+  static Expected<MemoryBuffer *> readFile(const Twine &Filename,
+                                           bool IsText = false,
+                                           bool RequiresNullTerminator = true);
 
   /// Read all of the specified file into a MemoryBuffer as a stream
   /// (i.e. until EOF reached). This is useful for special files that

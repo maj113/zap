@@ -251,6 +251,16 @@ MemoryBuffer::getFile(const Twine &Filename, bool IsText,
                                   Alignment);
 }
 
+Expected<MemoryBuffer *> MemoryBuffer::readFile(const Twine &Filename,
+                                                bool IsText,
+                                                bool RequiresNullTerminator) {
+  ErrorOr<std::unique_ptr<MemoryBuffer>> Buf =
+      getFile(Filename, IsText, RequiresNullTerminator);
+  if (!Buf)
+    return errorCodeToError(Buf.getError());
+  return Buf->release();
+}
+
 template <typename MB>
 static ErrorOr<std::unique_ptr<MB>>
 getOpenFileImpl(sys::fs::file_t FD, const Twine &Filename, uint64_t FileSize,
