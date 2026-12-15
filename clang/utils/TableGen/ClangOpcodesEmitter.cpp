@@ -112,9 +112,9 @@ void ClangOpcodesEmitter::EmitEnum(raw_ostream &OS, StringRef N,
 void ClangOpcodesEmitter::EmitInterpFnDispatchers(raw_ostream &OS, StringRef N,
                                                   const Record *R) {
   OS << "#ifdef GET_INTERPFN_DISPATCHERS\n";
-  // PRESERVE NONE static bool Interp_* (InterpState &S, CodePtr &PC) {
+  // static bool Interp_* (InterpState &S) {
   Enumerate(R, N, [&](ArrayRef<const Record *> TS, const Twine &ID) {
-    OS << "PRESERVE_NONE\nstatic bool Interp_" << ID << "(InterpState &S) {\n";
+    OS << "static bool Interp_" << ID << "(InterpState &S) {\n";
 
     if (ID.str() == "EndSpeculation") {
       OS << "    MUSTTAIL return EndSpeculation(S);\n";

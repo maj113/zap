@@ -16,6 +16,7 @@
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/IR/Argument.h"
 #include "llvm/IR/CallingConv.h"
+#include "llvm/IR/ConcurrentIRPhase.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/DerivedTypes.h"
@@ -1456,6 +1457,17 @@ FunctionCallee llvm::getOrInsertLibFunc(Module *M, const TargetLibraryInfo &TLI,
   assert(TLI.has(TheLibFunc) &&
          "Creating call to non-existing library function.");
   StringRef Name = TLI.getName(TheLibFunc);
+  // isLibFuncEmittable answers for a declaration that a parallel IR phase
+  // creates as for one with the library function's prototype.
+  bool CreatedInPhase;
+  if (ConcurrentIRAccess::currentFunction() &&
+      !getNamedValueNow(*M, Name, CreatedInPhase) &&
+      !TLI.isValidProtoForLibFunc(*T, TheLibFunc, *M))
+    report_fatal_error(Twine("parallel IR phase: a pass declares the library "
+                             "function '") +
+                       Name +
+                       "' with another prototype; it cannot run on several "
+                       "threads");
   FunctionCallee C = M->getOrInsertFunction(Name, T, AttributeList);
 
   // Make sure any mandatory argument attributes are added.
@@ -1555,13 +1567,24 @@ bool llvm::isLibFuncEmittable(const Module *M, const TargetLibraryInfo *TLI,
 
   // Check if the Module already has a GlobalValue with the same name, in
   // which case it must be a Function with the expected type.
-  if (GlobalValue *GV = M->getNamedValue(FuncName)) {
-    if (auto *F = dyn_cast<Function>(GV))
-      return TLI->isValidProtoForLibFunc(*F->getFunctionType(), TheLibFunc, *M);
-    return false;
-  }
-
-  return true;
+  auto IsValid = [&](const GlobalValue *GV) {
+    auto *F = dyn_cast<Function>(GV);
+    return F &&
+           TLI->isValidProtoForLibFunc(*F->getFunctionType(), TheLibFunc, *M);
+  };
+  // In a parallel IR phase, whether another function's passes created the
+  // declaration yet depends on the threads' timing. A declaration the phase
+  // created with the library function's prototype gives the answer its
+  // absence gives (getOrInsertLibFunc creates no other), so neither depends
+  // on that timing. Only one with another prototype needs the serial-order
+  // lookup.
+  bool CreatedInPhase;
+  GlobalValue *GV = getNamedValueNow(*M, FuncName, CreatedInPhase);
+  if (GV && CreatedInPhase && !IsValid(GV))
+    GV = M->getNamedValue(FuncName);
+  else if (CreatedInPhase)
+    return true;
+  return !GV || IsValid(GV);
 }
 
 bool llvm::isLibFuncEmittable(const Module *M, const TargetLibraryInfo *TLI,

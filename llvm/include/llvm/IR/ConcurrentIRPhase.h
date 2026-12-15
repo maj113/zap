@@ -66,11 +66,13 @@
 
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/STLFunctionalExtras.h"
+#include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Compiler.h"
 
 namespace llvm {
 
 class Function;
+class GlobalValue;
 class Module;
 class Use;
 class Value;
@@ -90,6 +92,14 @@ runConcurrentIRPhase(Module &M, ArrayRef<Function *> Order, unsigned Threads,
 /// order the serial run gives them. \p Fn must not change the IR.
 LLVM_ABI void forEachUseIn(const Value &V, const Function &F,
                            function_ref<bool(const Use &)> Fn);
+
+/// The global named \p Name of \p M as it is now: Module::getNamedValue
+/// without a parallel phase's serial-order bookkeeping, and \p CreatedInPhase
+/// whether a running phase created it (for any function). Only for a caller
+/// whose answer is the same whether or not such a declaration exists yet
+/// (isLibFuncEmittable).
+LLVM_ABI GlobalValue *getNamedValueNow(const Module &M, StringRef Name,
+                                       bool &CreatedInPhase);
 
 } // end namespace llvm
 

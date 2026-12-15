@@ -50,7 +50,7 @@ static bool validType(QualType T) {
          !T->isIncompleteType();
 }
 
-PRESERVE_NONE static bool RetValue(InterpState &S) {
+static bool RetValue(InterpState &S) {
   llvm::report_fatal_error("Interpreter cannot return values");
 }
 
@@ -258,8 +258,7 @@ static bool CheckTemporary(InterpState &S, CodePtr OpPC, const Pointer &Ptr,
   return CheckTemporary(S, OpPC, Ptr.block(), AK);
 }
 
-PRESERVE_NONE static bool BCP(InterpState &S, CodePtr OpPC, int32_t Offset,
-                              PrimType PT);
+static bool BCP(InterpState &S, CodePtr OpPC, int32_t Offset, PrimType PT);
 
 bool diagnoseShiftFailure(InterpState &S, CodePtr OpPC, ShiftFailure Failure,
                           const APSInt *Value, unsigned Bits) {
@@ -3771,7 +3770,7 @@ bool TrivialCopy(InterpState &S, CodePtr OpPC, bool Activate,
 }
 
 #if USE_TAILCALLS
-PRESERVE_NONE static bool InterpNext(InterpState &S);
+static bool InterpNext(InterpState &S);
 #endif
 
 // The dispatcher functions read the opcode arguments from the
@@ -3780,7 +3779,7 @@ PRESERVE_NONE static bool InterpNext(InterpState &S);
 #include "Opcodes.inc"
 #undef GET_INTERPFN_DISPATCHERS
 
-using InterpFn = bool (*)(InterpState &) PRESERVE_NONE;
+using InterpFn = bool (*)(InterpState &);
 // Array of the dispatcher functions defined above.
 const InterpFn InterpFunctions[] = {
 #define GET_INTERPFN_LIST
@@ -3790,7 +3789,7 @@ const InterpFn InterpFunctions[] = {
 
 #if USE_TAILCALLS
 // Read the next opcode and call the dispatcher function.
-PRESERVE_NONE static bool InterpNext(InterpState &S) {
+static bool InterpNext(InterpState &S) {
   auto Op = S.PC.read<Opcode>();
   auto Fn = InterpFunctions[Op];
   MUSTTAIL return Fn(S);
@@ -3828,8 +3827,7 @@ bool Interpret(InterpState &S) {
 /// This way, we return back to this function when we see an EndSpeculation,
 /// OR (of course), when we encounter an error and one of the opcodes
 /// returns false.
-PRESERVE_NONE static bool BCP(InterpState &S, CodePtr OpPC, int32_t Offset,
-                              PrimType PT) {
+static bool BCP(InterpState &S, CodePtr OpPC, int32_t Offset, PrimType PT) {
   // PC after reading the BCP opcode and both Offset/PT arguments.
   [[maybe_unused]] CodePtr PCBefore = S.PC;
   size_t StackSizeBefore = S.Stk.size();
