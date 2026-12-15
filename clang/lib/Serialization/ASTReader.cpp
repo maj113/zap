@@ -7354,6 +7354,7 @@ Expected<unsigned> ASTRecordReader::readRecord(llvm::BitstreamCursor &Cursor,
                                                unsigned AbbrevID) {
   Idx = 0;
   Record.clear();
-  return Cursor.readRecord(AbbrevID, Record);
+  Blob = StringRef();
+  return Cursor.readRecord(AbbrevID, Record, &Blob);
 }
 

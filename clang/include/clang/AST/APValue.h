@@ -310,9 +310,19 @@ private:
     ~Vec() { delete[] Elts; }
   };
   struct Arr {
+    /// The NumElts element values and the filler; null while the elements
+    /// are still the code units at Units.
     APValue *Elts;
+    /// The code units of a string literal or an #embed that the elements are
+    /// made of, UnitBytes wide, read as ElemBits-bit integers (the filler is
+    /// zero). The array refers to them: they live as long as the AST.
+    const char *Units = nullptr;
     unsigned NumElts, ArrSize;
+    unsigned char UnitBytes = 0, ElemBits = 0;
+    bool ElemUnsigned = false;
     Arr(unsigned NumElts, unsigned ArrSize);
+    Arr(const char *Units, unsigned UnitBytes, unsigned NumElts,
+        unsigned ArrSize, unsigned ElemBits, bool ElemUnsigned);
     Arr(const Arr &) = delete;
     Arr &operator=(const Arr &) = delete;
     ~Arr();
@@ -441,6 +451,18 @@ public:
   APValue(UninitArray, unsigned InitElts, unsigned Size)
       : Kind(None), AllowConstexprUnknown(false) {
     MakeArray(InitElts, Size);
+  }
+
+  /// Creates an array of \p Size integers of \p ElemBits bits whose first
+  /// \p InitElts elements are the code units at \p Units, each \p UnitBytes
+  /// wide, and whose other elements are zero. The value refers to the code
+  /// units, which must outlive it, and makes the element values only when
+  /// something asks for one.
+  APValue(UninitArray, const char *Units, unsigned UnitBytes,
+          unsigned InitElts, unsigned Size, unsigned ElemBits,
+          bool ElemUnsigned)
+      : Kind(None), AllowConstexprUnknown(false) {
+    MakeArray(Units, UnitBytes, InitElts, Size, ElemBits, ElemUnsigned);
   }
 
   /// Creates a new Reflection APValue.
@@ -634,7 +656,10 @@ public:
   APValue &getArrayInitializedElt(unsigned I) {
     assert(isArray() && "Invalid accessor");
     assert(I < getArrayInitializedElts() && "Index out of range");
-    return ((Arr *)(char *)&Data)->Elts[I];
+    Arr *A = (Arr *)(char *)&Data;
+    if (LLVM_UNLIKELY(A->Units))
+      expandArrayCodeUnits();
+    return A->Elts[I];
   }
   const APValue &getArrayInitializedElt(unsigned I) const {
     return const_cast<APValue*>(this)->getArrayInitializedElt(I);
@@ -645,7 +670,10 @@ public:
   APValue &getArrayFiller() {
     assert(isArray() && "Invalid accessor");
     assert(hasArrayFiller() && "No array filler");
-    return ((Arr *)(char *)&Data)->Elts[getArrayInitializedElts()];
+    Arr *A = (Arr *)(char *)&Data;
+    if (LLVM_UNLIKELY(A->Units))
+      expandArrayCodeUnits();
+    return A->Elts[getArrayInitializedElts()];
   }
   const APValue &getArrayFiller() const {
     return const_cast<APValue*>(this)->getArrayFiller();
@@ -658,6 +686,25 @@ public:
     assert(isArray() && "Invalid accessor");
     return ((const Arr *)(const void *)&Data)->ArrSize;
   }
+  /// The code units of an array of integers made from a string literal or an
+  /// #embed, or null once its elements are values. Element I (below
+  /// getArrayInitializedElts()) is code unit I, getArrayCodeUnitBytes() wide,
+  /// truncated to getArrayElementBits(); the filler is zero.
+  const char *getArrayCodeUnits() const {
+    assert(isArray() && "Invalid accessor");
+    return ((const Arr *)(const void *)&Data)->Units;
+  }
+  unsigned getArrayCodeUnitBytes() const {
+    assert(isArray() && "Invalid accessor");
+    return ((const Arr *)(const void *)&Data)->UnitBytes;
+  }
+  unsigned getArrayElementBits() const {
+    assert(isArray() && "Invalid accessor");
+    return ((const Arr *)(const void *)&Data)->ElemBits;
+  }
+  /// Element \p I (below getArraySize()) of an array whose
+  /// getArrayCodeUnits() is not null, made without making the others.
+  APValue getArrayCodeUnitElt(unsigned I) const;
 
   unsigned getStructNumBases() const {
     assert(isStruct() && "Invalid accessor");
@@ -822,6 +869,11 @@ private:
   }
   void MakeLValue();
   void MakeArray(unsigned InitElts, unsigned Size);
+  void MakeArray(const char *Units, unsigned UnitBytes, unsigned InitElts,
+                 unsigned Size, unsigned ElemBits, bool ElemUnsigned);
+  /// Turns the code units of a code-unit array into element values. Cold and
+  /// out of line: the accessors that call it are inlined everywhere.
+  LLVM_ATTRIBUTE_NOINLINE void expandArrayCodeUnits();
   void MakeStruct(unsigned B, unsigned M, unsigned V) {
     assert(isAbsent() && "Bad state change");
     new ((void *)(char *)&Data) StructData(B, M, V);

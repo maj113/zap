@@ -2493,6 +2493,9 @@ static bool CheckEvaluationResult(CheckEvaluationResultKind CERK,
   // each subobject of its value shall have been initialized by a constant
   // expression.
   if (Value.isArray()) {
+    // An array of code units holds initialized integers only.
+    if (Value.getArrayCodeUnits())
+      return true;
     QualType EltTy = Type->castAsArrayTypeUnsafe()->getElementType();
     for (unsigned I = 0, N = Value.getArrayInitializedElts(); I != N; ++I) {
       if (!CheckEvaluationResult(CERK, Info, DiagLoc, EltTy,
@@ -3655,13 +3658,11 @@ static APSInt extractStringLiteralCharacter(EvalInfo &Info, const Expr *Lit,
   return Value;
 }
 
-// Expand a string literal into an array of characters.
-//
-// FIXME: This is inefficient; we should probably introduce something similar
-// to the LLVM ConstantDataArray to make this cheaper.
-static void expandStringLiteral(EvalInfo &Info, const StringLiteral *S,
-                                APValue &Result,
-                                QualType AllocType = QualType()) {
+// Make the array of characters a string literal initializes. The value refers
+// to the literal's code units instead of holding one value per character.
+static void makeStringLiteralArray(EvalInfo &Info, const StringLiteral *S,
+                                   APValue &Result,
+                                   QualType AllocType = QualType()) {
   const ConstantArrayType *CAT = Info.Ctx.getAsConstantArrayType(
       AllocType.isNull() ? S->getType() : AllocType);
   assert(CAT && "string literal isn't an array");
@@ -3669,16 +3670,10 @@ static void expandStringLiteral(EvalInfo &Info, const StringLiteral *S,
   assert(CharType->isIntegerType() && "unexpected character type");
 
   unsigned Elts = CAT->getZExtSize();
-  Result = APValue(APValue::UninitArray(),
-                   std::min(S->getLength(), Elts), Elts);
-  APSInt Value(Info.Ctx.getTypeSize(CharType),
-               CharType->isUnsignedIntegerType());
-  if (Result.hasArrayFiller())
-    Result.getArrayFiller() = APValue(Value);
-  for (unsigned I = 0, N = Result.getArrayInitializedElts(); I != N; ++I) {
-    Value = S->getCodeUnit(I);
-    Result.getArrayInitializedElt(I) = APValue(Value);
-  }
+  Result = APValue(APValue::UninitArray(), S->getBytes().data(),
+                   S->getCharByteWidth(), std::min(S->getLength(), Elts), Elts,
+                   Info.Ctx.getTypeSize(CharType),
+                   CharType->isUnsignedIntegerType());
 }
 
 // Expand an array so that it has more than Index filled elements.
@@ -3946,6 +3941,10 @@ static QualType getSubobjectType(QualType ObjType, QualType SubobjType,
   return SubobjType;
 }
 
+namespace {
+struct ExtractSubobjectHandler;
+}
+
 /// Find the designated sub-object of an rvalue.
 template <typename SubobjectHandler>
 static typename SubobjectHandler::result_type
@@ -4085,6 +4084,15 @@ findSubobject(EvalInfo &Info, const Expr *E, const CompleteObject &Obj,
 
       ObjType = AT->getElementType();
 
+      // A read of one element of an array of code units makes that element
+      // only (an integer: the checks of the last step don't apply).
+      if constexpr (std::is_same_v<SubobjectHandler, ExtractSubobjectHandler>) {
+        if (O->getArrayCodeUnits() && I + 1 == N &&
+            !ObjType.isVolatileQualified()) {
+          APValue Elt = O->getArrayCodeUnitElt(Index);
+          return handler.found(Elt, ObjType, Obj.Base);
+        }
+      }
       if (O->getArrayInitializedElts() > Index)
         O = &O->getArrayInitializedElt(Index);
       else if (!isRead(handler.AccessKind)) {
@@ -15146,7 +15154,7 @@ namespace {
                                APValue *Value, QualType Type);
     bool VisitStringLiteral(const StringLiteral *E,
                             QualType AllocType = QualType()) {
-      expandStringLiteral(Info, E, Result, AllocType);
+      makeStringLiteralArray(Info, E, Result, AllocType);
       return true;
     }
     bool VisitCXXParenListInitExpr(const CXXParenListInitExpr *E);
@@ -15265,6 +15273,28 @@ bool ArrayExprEvaluator::VisitCXXParenListOrInitListExpr(
   LLVM_DEBUG(llvm::dbgs() << "The number of elements to initialize: "
                           << NumEltsToInit << ".\n");
 
+  QualType DestTy = CAT->getElementType();
+
+  // An array of integers that one #embed initializes, the rest zero: refer to
+  // the embedded data instead of making one value per element.
+  if (Args.size() == 1 && !Result.hasValue() &&
+      (NumEltsToInit == NumElts ||
+       isa_and_nonnull<ImplicitValueInitExpr>(ArrayFiller))) {
+    const auto *EmbedS = dyn_cast<EmbedExpr>(Args[0]->IgnoreParenImpCasts());
+    const auto *BT = DestTy->getAs<BuiltinType>();
+    if (EmbedS && BT && BT->isInteger() && !BT->isBooleanType() &&
+        Info.Ctx.getTypeSize(DestTy) <= 64) {
+      const StringLiteral *SL = EmbedS->getDataStringLiteral();
+      Result = APValue(APValue::UninitArray(),
+                       SL->getBytes().data() + EmbedS->getStartingElementPos() *
+                                                   SL->getCharByteWidth(),
+                       SL->getCharByteWidth(), NumEltsToInit, NumElts,
+                       Info.Ctx.getTypeSize(DestTy),
+                       DestTy->isUnsignedIntegerType());
+      return true;
+    }
+  }
+
   if (!Result.hasValue()) {
     Result = APValue(APValue::UninitArray(), NumEltsToInit, NumElts);
   } else if (Result.getArrayInitializedElts() != NumEltsToInit) {
@@ -15315,7 +15345,6 @@ bool ArrayExprEvaluator::VisitCXXParenListOrInitListExpr(
     return true;
   };
   unsigned ArrayIndex = 0;
-  QualType DestTy = CAT->getElementType();
   APSInt Value(Info.Ctx.getTypeSize(DestTy), DestTy->isUnsignedIntegerType());
   for (unsigned Index = 0; Index != NumEltsToInit; ++Index) {
     const Expr *Init = Index < Args.size() ? Args[Index] : ArrayFiller;

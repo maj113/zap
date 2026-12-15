@@ -483,6 +483,7 @@ private:
   unsigned DeclRefExprAbbrev = 0;
   unsigned CharacterLiteralAbbrev = 0;
   unsigned IntegerLiteralAbbrev = 0;
+  unsigned BinaryStringLiteralAbbrev = 0;
   unsigned ExprImplicitCastAbbrev = 0;
   unsigned BinaryOperatorAbbrev = 0;
   unsigned CompoundAssignOperatorAbbrev = 0;
@@ -681,6 +682,9 @@ public:
   unsigned getDeclRefExprAbbrev() const { return DeclRefExprAbbrev; }
   unsigned getCharacterLiteralAbbrev() const { return CharacterLiteralAbbrev; }
   unsigned getIntegerLiteralAbbrev() const { return IntegerLiteralAbbrev; }
+  unsigned getBinaryStringLiteralAbbrev() const {
+    return BinaryStringLiteralAbbrev;
+  }
   unsigned getExprImplicitCastAbbrev() const { return ExprImplicitCastAbbrev; }
   unsigned getBinaryOperatorAbbrev() const { return BinaryOperatorAbbrev; }
   unsigned getCompoundAssignOperatorAbbrev() const {
