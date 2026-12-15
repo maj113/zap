@@ -2043,6 +2043,10 @@ static Precompiled* precompiled_for(Target* t, Source* s, int lang) {
     Precompiled* p = lang == CXX ? precompiled.get(t->name) : nullptr;
     return p && (s == p->stub || !glob_any(p->exclude, s->path)) ? p : nullptr;
 }
+/* A PCH records the version of the compiler that wrote it, and another compiler refuses it. So the command
+   that writes one also reads the compiler image (its first word, an absolute path): a compiler rebuilt at the
+   same path writes the PCH again, and through it every compile that uses it. */
+static void reads_compiler(Edge* e) { e->inputs.push(node(e->args.v[0])); }
 /* The word with each $name of names (not followed by a letter, digit or _) replaced by the value of the
  * same index */
 static char* fill(const char* word, const char* const* names, const char* const* values, int n) {
@@ -2304,11 +2308,12 @@ static void plan_target(Target* t) {
         if (!e) {
             e = tree_edge(object, absolute(s->path), s->path);
             if (char* pch = pch_of(t, s)) e->inputs.push(node(pch));
+            e->args = args;
             if (Precompiled* p = precompiled_for(t, s, kind)) {
                 if (s == p->stub && p->object) add_output(e, p->pch);
                 else if (s != p->stub) e->inputs.push(node(p->pch));
+                if (s == p->stub) reads_compiler(e);
             }
-            e->args = args;
             e->depfile = config.keep ? fmt("%s.d", object) : nullptr;
             e->compile = e->scratch = true;
         }
@@ -2583,6 +2588,7 @@ static void plan_pch(const Words& names, const char* header, char* scan, bool ex
         add_words(&stub->flags, "-x", "c++-header", nullptr);
         Edge* e = tree_edge(pch, stub->path, stub->path);
         e->args = compile_command(t, stub, pch);
+        reads_compiler(e);
         e->depfile = config.keep ? fmt("%s.d", pch) : nullptr;
         e->compile = e->scratch = true;
     }
