@@ -25,10 +25,13 @@
 #include "llvm/IR/Constant.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/DerivedTypes.h"
+#include "llvm/IR/DiagnosticInfo.h"
+#include "llvm/IR/DiagnosticPrinter.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/InlineAsm.h"
 #include "llvm/IR/InstrTypes.h"
 #include "llvm/IR/Instruction.h"
+#include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Metadata.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Use.h"
@@ -37,6 +40,8 @@
 #include "llvm/IR/ValueSymbolTable.h"
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/Support/raw_ostream.h"
+#include "llvm/Support/thread.h"
 #include <algorithm>
 #include <condition_variable>
 #include <cstdint>
@@ -69,19 +74,209 @@ uint64_t nextKey() {
 
 } // end anonymous namespace
 
-struct ConcurrentIRPhase::Impl {
+namespace {
+
+/// Hands the functions of a phase to its threads (see the file comment of
+/// llvm/IR/ConcurrentIRPhase.h).
+struct Schedule {
+  std::mutex Lock;
+  /// Threads waiting in take() for a function that can start, and in
+  /// waitFor() for functions to be done. A function's thread calls take()
+  /// right after finish(), so finish() wakes no taker: a taker that starts a
+  /// function wakes the next one when another can start too.
+  std::condition_variable TakeCV, DoneCV;
+  unsigned TakeWaiters = 0, DoneWaiters = 0;
+  unsigned Size;
+  /// The most functions that run ahead of one that has not started.
+  unsigned MaxAhead;
+  BitVector Done;
+  /// The functions that run ahead.
+  BitVector Ahead;
+  unsigned AheadRunning = 0;
+  /// For each function, how many of the functions it starts after are not
+  /// done, and the functions that start after it: those of function I are
+  /// Blocked[BlockedBegin[I]] up to Blocked[BlockedBegin[I + 1]].
+  SmallVector<unsigned, 0> Blockers;
+  SmallVector<unsigned, 0> BlockedBegin;
+  SmallVector<unsigned, 0> Blocked;
+  /// The functions from here on have not been looked at.
+  unsigned NextNew = 0;
+  /// The functions looked at that have not started, ascending.
+  SmallVector<unsigned, 0> Skipped;
+
+  /// The functions looked at ahead of the lowest that has not started.
+  static constexpr unsigned MaxSkipped = 64;
+  /// The returns of tryStart when no function can start now.
+  static constexpr unsigned Wait = ~0u - 1;
+
+  Schedule(unsigned Size, unsigned Threads)
+      : Size(Size), MaxAhead(Threads - 1), Done(Size), Ahead(Size),
+        Blockers(Size) {}
+
+  /// Orders the functions after the direct callers and callees before them:
+  /// \p Calls holds, for each call between two functions, the lower and the
+  /// higher index.
+  void setCalls(ArrayRef<std::pair<unsigned, unsigned>> Calls) {
+    BlockedBegin.assign(Size + 1, 0);
+    for (auto [Lo, Hi] : Calls) {
+      ++Blockers[Hi];
+      ++BlockedBegin[Lo + 1];
+    }
+    for (unsigned I = 0; I != Size; ++I)
+      BlockedBegin[I + 1] += BlockedBegin[I];
+    Blocked.resize_for_overwrite(Calls.size());
+    SmallVector<unsigned, 0> Fill(BlockedBegin.begin(),
+                                  BlockedBegin.end() - 1);
+    for (auto [Lo, Hi] : Calls)
+      Blocked[Fill[Lo]++] = Hi;
+  }
+
+  unsigned start(unsigned I, bool IsAhead) {
+    if (IsAhead) {
+      Ahead.set(I);
+      ++AheadRunning;
+    }
+    return I;
+  }
+
+  /// The function to start: the lowest skipped function that can start (one
+  /// after the first of them runs ahead of it), else the next new one; ~0u
+  /// once every function has been handed out, Wait when none can start now.
+  unsigned tryStart() {
+    for (unsigned K = 0, E = Skipped.size(); K != E; ++K) {
+      unsigned I = Skipped[K];
+      if (Blockers[I])
+        continue;
+      if (K && AheadRunning == MaxAhead)
+        break;
+      Skipped.erase(Skipped.begin() + K);
+      return start(I, K != 0);
+    }
+    while (NextNew != Size && Skipped.size() < MaxSkipped) {
+      unsigned I = NextNew++;
+      bool IsAhead = !Skipped.empty();
+      if (Blockers[I] || (IsAhead && AheadRunning == MaxAhead)) {
+        Skipped.push_back(I);
+        if (!Blockers[I])
+          break;
+        continue;
+      }
+      return start(I, IsAhead);
+    }
+    return NextNew == Size && Skipped.empty() ? ~0u : Wait;
+  }
+
+  /// Whether tryStart may find a function to start (never false when it
+  /// would).
+  bool mayStart() const {
+    for (unsigned K = 0, E = Skipped.size(); K != E; ++K) {
+      if (Blockers[Skipped[K]])
+        continue;
+      return !K || AheadRunning != MaxAhead;
+    }
+    return NextNew != Size && Skipped.size() < MaxSkipped &&
+           (Skipped.empty() || AheadRunning != MaxAhead);
+  }
+
+  /// The index of the function the calling thread runs passes on next, or
+  /// ~0u once every function has been handed out.
+  unsigned take() {
+    std::unique_lock<std::mutex> L(Lock);
+    for (;;) {
+      unsigned I = tryStart();
+      if (I == Wait) {
+        ++TakeWaiters;
+        TakeCV.wait(L);
+        --TakeWaiters;
+        continue;
+      }
+      if (I == ~0u)
+        TakeCV.notify_all();
+      else if (TakeWaiters && mayStart())
+        TakeCV.notify_one();
+      return I;
+    }
+  }
+
+  /// The function at index \p I, which take() returned, is done. The calling
+  /// thread calls take() next: finish() wakes no thread waiting in take().
+  void finish(unsigned I) {
+    bool WakeDone;
+    {
+      std::lock_guard<std::mutex> L(Lock);
+      Done.set(I);
+      for (unsigned K = BlockedBegin[I], E = BlockedBegin[I + 1]; K != E; ++K)
+        --Blockers[Blocked[K]];
+      if (Ahead.test(I))
+        --AheadRunning;
+      WakeDone = DoneWaiters != 0;
+    }
+    if (WakeDone)
+      DoneCV.notify_all();
+  }
+
+  /// Returns once the functions at \p Indices are done.
+  void waitFor(ArrayRef<unsigned> Indices) {
+    std::unique_lock<std::mutex> L(Lock);
+    ++DoneWaiters;
+    DoneCV.wait(L, [&] {
+      return all_of(Indices, [&](unsigned J) { return Done[J]; });
+    });
+    --DoneWaiters;
+  }
+};
+
+} // end anonymous namespace
+
+namespace llvm {
+
+/// The state of a phase; ActiveIRPhase points to it on the threads that run
+/// its functions' passes.
+class ConcurrentIRPhase {
+public:
   Module &M;
-  function_ref<void(ArrayRef<unsigned>)> WaitFor;
+  Schedule Sched;
+  ArrayRef<Function *> Order;
   /// Each function's index in the serial order.
   DenseMap<const Function *, unsigned> Index;
-  /// For each shared value, the functions (indices in the order) whose
-  /// instructions used it when the phase began.
-  DenseMap<const Value *, SmallVector<unsigned, 2>> InstUserFns;
+  /// The two records below are split by pointer into one shard per thread:
+  /// the threads read their parts of the functions and fill the shards in
+  /// parallel when the phase begins.
+  unsigned NumShards;
+  unsigned shardOf(const void *P) const {
+    uint64_t H = uint64_t(uintptr_t(P)) * 0x9E3779B97F4A7C15ull;
+    return unsigned(((H >> 32) * NumShards) >> 32);
+  }
+  /// For each shared value, the functions (indices in the order, ascending)
+  /// whose instructions used it when the phase began, and how many uses each
+  /// had.
+  struct FnUses {
+    unsigned Fn, Uses;
+  };
+  SmallVector<DenseMap<const Value *, SmallVector<FnUses, 2>>, 0> InstUserFns;
+  const SmallVector<FnUses, 2> *instUserFns(const Value &V) const {
+    const auto &Shard = InstUserFns[shardOf(&V)];
+    auto It = Shard.find(&V);
+    return It == Shard.end() ? nullptr : &It->second;
+  }
   /// The function (index in the order) of each instruction in a shared
   /// value's use list: an instruction's block is its own thread's to change,
   /// so other threads must not read it. Noted when the phase begins and when
   /// the phase adds a use; under UseLock from then on.
-  DenseMap<const User *, unsigned> InstFns;
+  SmallVector<DenseMap<const User *, unsigned>, 0> InstFns;
+  DenseMap<const User *, unsigned> &instFns(const User *U) {
+    return InstFns[shardOf(U)];
+  }
+  /// What each thread read from its part of the functions when the phase
+  /// began: the calls between two functions (the lower and the higher index),
+  /// and by shard, the instructions with shared operands and each function's
+  /// uses of each shared value.
+  struct ScanPart {
+    SmallVector<std::pair<unsigned, unsigned>, 0> Calls;
+    SmallVector<SmallVector<std::pair<const User *, unsigned>, 0>, 0> Insts;
+    SmallVector<SmallVector<std::pair<const Value *, FnUses>, 0>, 0> Uses;
+  };
+  SmallVector<ScanPart, 0> Parts;
   /// Guards the use lists of shared values and the records below.
   std::mutex UseLock;
   /// Guards the module's symbol table and global lists.
@@ -92,6 +287,8 @@ struct ConcurrentIRPhase::Impl {
     const User *Usr;
     const Use *U;
     bool Add;
+    /// Whether the user is an instruction (noted at the change).
+    bool Inst = false;
   };
   /// A shared value the phase changed or asked about: its uses and users
   /// when first seen, and its use list's changes since.
@@ -104,7 +301,8 @@ struct ConcurrentIRPhase::Impl {
     /// deleted since.
     SmallPtrSet<const User *, 4> ConstUsers;
 
-    void push(const Event &E) {
+    void push(Event E) {
+      E.Inst = isa<Instruction>(E.Usr);
       Events.push_back(E);
       if (isa<Constant>(E.Usr))
         ConstUsers.insert(E.Usr);
@@ -154,26 +352,96 @@ struct ConcurrentIRPhase::Impl {
   };
   DenseMap<const Value *, SmallVector<Reliance, 1>> Relied;
 
-  Impl(Module &M, ArrayRef<Function *> Order,
-       function_ref<void(ArrayRef<unsigned>)> WaitFor)
-      : M(M), WaitFor(WaitFor) {
-    Index.reserve(Order.size());
-    for (unsigned I = 0, E = Order.size(); I != E; ++I)
+  /// A phase on \p Threads threads; each runs scan(), then fill(), then
+  /// thread 0 runs orderCalls(), before any function's passes run.
+  ConcurrentIRPhase(Module &M, ArrayRef<Function *> Order, unsigned Threads)
+      : M(M), Sched(Order.size(), Threads), Order(Order), NumShards(Threads),
+        InstUserFns(Threads), InstFns(Threads), Parts(Threads),
+        StartLastUnique(M.getValueSymbolTable().LastUnique) {
+    unsigned N = Order.size();
+    Index.reserve(N);
+    for (unsigned I = 0; I != N; ++I)
       Index[Order[I]] = I;
-    // Read now, while no thread changes the functions: once the phase runs,
-    // an instruction's block and function are its own thread's to change.
-    for (unsigned I = 0, E = Order.size(); I != E; ++I)
-      for (const BasicBlock &BB : *Order[I])
-        for (const Instruction &Inst : BB)
-          for (const Use &Op : Inst.operands())
-            if (isShared(*Op.get())) {
-              SmallVector<unsigned, 2> &Fns = InstUserFns[Op.get()];
-              if (Fns.empty() || Fns.back() != I)
-                Fns.push_back(I);
-              InstFns[&Inst] = I;
-            }
+    for (ScanPart &P : Parts) {
+      P.Insts.resize(Threads);
+      P.Uses.resize(Threads);
+    }
   }
 
+  /// Reads part \p Part of the functions, in order, now that no thread
+  /// changes them: once the phase runs, an instruction's block and function
+  /// are its own thread's to change. Passes read the bodies and attributes of
+  /// direct callees: a call orders its two functions.
+  void scan(unsigned Part) {
+    ScanPart &P = Parts[Part];
+    unsigned N = Order.size();
+    SmallDenseMap<const Value *, unsigned, 16> FnValues;
+    for (unsigned I = uint64_t(N) * Part / NumShards,
+                  E = uint64_t(N) * (Part + 1) / NumShards;
+         I != E; ++I) {
+      for (const BasicBlock &BB : *Order[I])
+        for (const Instruction &Inst : BB) {
+          if (const auto *CB = dyn_cast<CallBase>(&Inst)) {
+            auto It = Index.find(dyn_cast<Function>(
+                CB->getCalledOperand()->stripPointerCasts()));
+            if (It != Index.end() && It->second != I)
+              P.Calls.push_back(
+                  {std::min(I, It->second), std::max(I, It->second)});
+          }
+          bool Noted = false;
+          for (const Use &Op : Inst.operands())
+            if (isShared(*Op.get())) {
+              ++FnValues[Op.get()];
+              if (!Noted)
+                P.Insts[shardOf(&Inst)].push_back({&Inst, I});
+              Noted = true;
+            }
+        }
+      for (auto [V, Uses] : FnValues)
+        P.Uses[shardOf(V)].push_back({V, {I, Uses}});
+      FnValues.clear();
+    }
+  }
+
+  /// Fills shard \p Shard of the records from every part.
+  void fill(unsigned Shard) {
+    size_t NumInsts = 0;
+    for (const ScanPart &P : Parts)
+      NumInsts += P.Insts[Shard].size();
+    DenseMap<const User *, unsigned> &Fns = InstFns[Shard];
+    Fns.reserve(NumInsts);
+    DenseMap<const Value *, SmallVector<FnUses, 2>> &Users =
+        InstUserFns[Shard];
+    // Part by part: each value's functions stay ascending.
+    for (const ScanPart &P : Parts) {
+      for (auto [Inst, Fn] : P.Insts[Shard])
+        Fns[Inst] = Fn;
+      for (auto [V, FU] : P.Uses[Shard])
+        Users[V].push_back(FU);
+    }
+  }
+
+  /// Orders the functions after the calls that scan() found.
+  void orderCalls() {
+    SmallVector<std::pair<unsigned, unsigned>, 0> Calls;
+    for (const ScanPart &P : Parts)
+      Calls.append(P.Calls.begin(), P.Calls.end());
+    Sched.setCalls(Calls);
+  }
+
+  /// Ends the phase once the threads are done: the use lists and the
+  /// declarations the phase created get their serial order.
+  void end();
+
+  /// The calling thread runs passes on \p F, the function at index \p Index
+  /// of the serial order, from now on (~0u: on none, outside the phase).
+  void setFunction(unsigned Index, const Function *F);
+
+  /// Lower bounds on V's uses and users in the serial order at this point,
+  /// without waiting: the uses by instructions of the functions after the
+  /// calling one, which the serial run has not changed yet, and of the
+  /// calling function now. Other functions change only their own uses.
+  void lowerBound(const Value &V, unsigned &Uses, unsigned &Users);
   /// V's holder set. The caller holds UseLock.
   const Holders &holders(const Value &V);
   /// Waits for the functions before the calling one that can change V's use
@@ -204,8 +472,9 @@ struct ConcurrentIRPhase::Impl {
   void serialView(const Value &V, unsigned &Uses, unsigned &Users);
 };
 
-ConcurrentIRPhase::Impl::ValueState &
-ConcurrentIRPhase::Impl::state(const Value &V) {
+} // end namespace llvm
+
+ConcurrentIRPhase::ValueState &ConcurrentIRPhase::state(const Value &V) {
   auto [It, New] = Values.try_emplace(&V);
   if (New) {
     // The first change or question: what the list holds now is what it held
@@ -241,15 +510,6 @@ void ConcurrentIRAccess::relinkUses(Value &V, Use *const *Order, unsigned N) {
 // ConcurrentIRPhase
 //===----------------------------------------------------------------------===//
 
-ConcurrentIRPhase::ConcurrentIRPhase(
-    Module &M, ArrayRef<Function *> Order,
-    function_ref<void(ArrayRef<unsigned>)> WaitFor)
-    : P(std::make_unique<Impl>(M, Order, WaitFor)) {
-  P->StartLastUnique = M.getValueSymbolTable().LastUnique;
-}
-
-ConcurrentIRPhase::~ConcurrentIRPhase() = default;
-
 void ConcurrentIRPhase::setFunction(unsigned Index, const Function *F) {
   ActiveIRPhase = Index == ~0u ? nullptr : this;
   CurFn = Index;
@@ -259,15 +519,15 @@ void ConcurrentIRPhase::setFunction(unsigned Index, const Function *F) {
 
 void ConcurrentIRPhase::end() {
   assert(!ActiveIRPhase && "a thread still runs passes in the phase");
-  Impl &I = *P;
+  ConcurrentIRPhase &I = *this;
 
   // An answer about a use list waited only for the functions that reached
   // the value through their operands; a change by another function before
   // the asker means the answer may differ from the serial run's.
   for (const auto &[X, Rs] : I.Relied)
-    for (const Impl::Event &E : I.state(*X).Events) {
+    for (const Event &E : I.state(*X).Events) {
       unsigned Fn = unsigned(E.Key >> 32);
-      for (const Impl::Reliance &R : Rs)
+      for (const Reliance &R : Rs)
         if (Fn < R.Asker && !std::binary_search(R.Set->Fns.begin(),
                                                 R.Set->Fns.end(), Fn))
           report_fatal_error(
@@ -353,30 +613,30 @@ void ConcurrentIRPhase::end() {
   }
 }
 
-static ConcurrentIRPhase::Impl &impl() { return ActiveIRPhase->impl(); }
+static ConcurrentIRPhase &impl() { return *ActiveIRPhase; }
 
 //===----------------------------------------------------------------------===//
 // Use lists
 //===----------------------------------------------------------------------===//
 
 void ConcurrentIRAccess::addUse(Value &V, Use &U) {
-  ConcurrentIRPhase::Impl &I = impl();
+  ConcurrentIRPhase &I = impl();
   if (!I.isShared(V))
     return U.addToList(&V.UseList);
   std::lock_guard<std::mutex> Lock(I.UseLock);
-  ConcurrentIRPhase::Impl::ValueState &S = I.state(V);
+  ConcurrentIRPhase::ValueState &S = I.state(V);
   uint64_t Key = nextKey();
   S.push({Key, U.getUser(), &U, true});
   I.UseKeys[&U] = Key;
   // The thread that adds an instruction's use runs its function's passes; an
   // instruction at the address of a deleted one gets its own function here.
   if (isa<Instruction>(U.getUser()))
-    I.InstFns[U.getUser()] = CurFn;
+    I.instFns(U.getUser())[U.getUser()] = CurFn;
   U.addToList(&V.UseList);
 }
 
 void ConcurrentIRAccess::removeUse(Use &U) {
-  ConcurrentIRPhase::Impl &I = impl();
+  ConcurrentIRPhase &I = impl();
   Value &V = *U.Val;
   if (!I.isShared(V)) {
     if (U.Prev)
@@ -386,14 +646,14 @@ void ConcurrentIRAccess::removeUse(Use &U) {
   std::lock_guard<std::mutex> Lock(I.UseLock);
   if (!U.Prev)
     return;
-  ConcurrentIRPhase::Impl::ValueState &S = I.state(V);
+  ConcurrentIRPhase::ValueState &S = I.state(V);
   S.push({nextKey(), U.getUser(), &U, false});
   I.UseKeys.erase(&U);
   U.unlinkFromList();
 }
 
 void ConcurrentIRAccess::swapUses(Use &A, Use &B) {
-  ConcurrentIRPhase::Impl &I = impl();
+  ConcurrentIRPhase &I = impl();
   bool SharedA = A.Val && I.isShared(*A.Val);
   bool SharedB = B.Val && I.isShared(*B.Val);
   if (!SharedA && !SharedB)
@@ -406,9 +666,9 @@ void ConcurrentIRAccess::swapUses(Use &A, Use &B) {
   A.swapLinks(B);
   // Each user moves into the other's list.
   if (SharedA && isa<Instruction>(B.getUser()))
-    I.InstFns[B.getUser()] = CurFn;
+    I.instFns(B.getUser())[B.getUser()] = CurFn;
   if (SharedB && isa<Instruction>(A.getUser()))
-    I.InstFns[A.getUser()] = CurFn;
+    I.instFns(A.getUser())[A.getUser()] = CurFn;
   auto KA = I.UseKeys.find(&A), KB = I.UseKeys.find(&B);
   std::optional<uint64_t> KeyA, KeyB;
   if (KA != I.UseKeys.end())
@@ -436,7 +696,7 @@ void ConcurrentIRAccess::swapUses(Use &A, Use &B) {
   }
 }
 
-void ConcurrentIRPhase::Impl::serialUsers(
+void ConcurrentIRPhase::serialUsers(
     const Value &V, uint64_t Now,
     SmallDenseMap<const User *, unsigned, 4> &UserUses) {
   ValueState &S = state(V);
@@ -450,8 +710,8 @@ void ConcurrentIRPhase::Impl::serialUsers(
     }
 }
 
-void ConcurrentIRPhase::Impl::serialView(const Value &V, unsigned &Uses,
-                                         unsigned &Users) {
+void ConcurrentIRPhase::serialView(const Value &V, unsigned &Uses,
+                                   unsigned &Users) {
   // Every change before this point of the serial order is made: the
   // functions before this one are done.
   uint64_t Now = currentKey();
@@ -466,8 +726,36 @@ void ConcurrentIRPhase::Impl::serialView(const Value &V, unsigned &Uses,
   }
 }
 
-const ConcurrentIRPhase::Impl::Holders &
-ConcurrentIRPhase::Impl::holders(const Value &V) {
+void ConcurrentIRPhase::lowerBound(const Value &V, unsigned &Uses,
+                                   unsigned &Users) {
+  unsigned Asker = unsigned(currentKey() >> 32);
+  Uses = 0;
+  Users = 0;
+  int Own = 0;
+  if (const SmallVector<FnUses, 2> *Fns = instUserFns(V))
+    for (FnUses FU : *Fns) {
+      if (FU.Fn > Asker) {
+        Uses += FU.Uses;
+        ++Users;
+      } else if (FU.Fn == Asker) {
+        Own = int(FU.Uses);
+      }
+    }
+  {
+    std::lock_guard<std::mutex> Lock(UseLock);
+    if (auto It = Values.find(&V); It != Values.end())
+      for (const Event &E : It->second.Events)
+        if (E.Inst && unsigned(E.Key >> 32) == Asker)
+          Own += E.Add ? 1 : -1;
+  }
+  if (Own > 0) {
+    Uses += unsigned(Own);
+    ++Users;
+  }
+}
+
+const ConcurrentIRPhase::Holders &
+ConcurrentIRPhase::holders(const Value &V) {
   auto Found = HolderSets.find(&V);
   if (Found != HolderSets.end())
     return *Found->second;
@@ -497,8 +785,9 @@ ConcurrentIRPhase::Impl::holders(const Value &V) {
   while (!Work.empty()) {
     const Value *X = Work.pop_back_val();
     const ValueState &S = state(*X);
-    if (auto Fns = InstUserFns.find(X); Fns != InstUserFns.end())
-      H->Fns.insert(H->Fns.end(), Fns->second.begin(), Fns->second.end());
+    if (const SmallVector<FnUses, 2> *Fns = instUserFns(*X))
+      for (FnUses FU : *Fns)
+        H->Fns.push_back(FU.Fn);
     for (const User *Usr : S.ConstUsers)
       if (Seen.insert(Usr).second) {
         H->Consts.push_back(Usr);
@@ -510,7 +799,7 @@ ConcurrentIRPhase::Impl::holders(const Value &V) {
   return *(HolderSets[&V] = H);
 }
 
-void ConcurrentIRPhase::Impl::waitForHolders(const Value &V, bool Lists) {
+void ConcurrentIRPhase::waitForHolders(const Value &V, bool Lists) {
   unsigned Asker = unsigned(currentKey() >> 32);
   SmallVector<unsigned, 16> Before;
   auto WaitForAll = [&] {
@@ -518,7 +807,7 @@ void ConcurrentIRPhase::Impl::waitForHolders(const Value &V, bool Lists) {
     for (unsigned J = 0; J != Asker; ++J)
       Before[J] = J;
     if (!Before.empty())
-      WaitFor(Before);
+      Sched.waitFor(Before);
   };
   // A declaration (a library function, an intrinsic) is what passes reach by
   // name to add calls to it: any function before may change its uses.
@@ -555,14 +844,21 @@ void ConcurrentIRPhase::Impl::waitForHolders(const Value &V, bool Lists) {
   if (Anyone)
     return WaitForAll();
   if (!Before.empty())
-    WaitFor(Before);
+    Sched.waitFor(Before);
 }
 
 bool ConcurrentIRAccess::hasNLiveUses(const Value &V, unsigned N,
                                       bool &Result) {
-  ConcurrentIRPhase::Impl &I = impl();
+  ConcurrentIRPhase &I = impl();
   if (!I.isShared(V))
     return false;
+  // Uses by instructions are live.
+  unsigned AtLeast, AtLeastUsers;
+  I.lowerBound(V, AtLeast, AtLeastUsers);
+  if (AtLeast > N) {
+    Result = false;
+    return true;
+  }
   uint64_t Now = currentKey();
   I.waitForHolders(V, /*Lists=*/true);
   std::lock_guard<std::mutex> Lock(I.UseLock);
@@ -598,11 +894,40 @@ const Function *ConcurrentIRAccess::currentFunction() {
 
 bool ConcurrentIRAccess::countUses(const Value &V, unsigned &Uses,
                                    unsigned &Users) {
-  ConcurrentIRPhase::Impl &I = impl();
+  ConcurrentIRPhase &I = impl();
   if (!I.isShared(V))
     return false;
   I.waitForHolders(V, /*Lists=*/false);
   I.serialView(V, Uses, Users);
+  return true;
+}
+
+bool ConcurrentIRAccess::hasNUses(const Value &V, unsigned N, bool &Result) {
+  ConcurrentIRPhase &I = impl();
+  if (!I.isShared(V))
+    return false;
+  unsigned Uses, Users;
+  I.lowerBound(V, Uses, Users);
+  if (Uses <= N) {
+    I.waitForHolders(V, /*Lists=*/false);
+    I.serialView(V, Uses, Users);
+  }
+  Result = Uses == N;
+  return true;
+}
+
+bool ConcurrentIRAccess::hasNUsesOrMore(const Value &V, unsigned N,
+                                        bool &Result) {
+  ConcurrentIRPhase &I = impl();
+  if (!I.isShared(V))
+    return false;
+  unsigned Uses, Users;
+  I.lowerBound(V, Uses, Users);
+  if (Uses < N) {
+    I.waitForHolders(V, /*Lists=*/false);
+    I.serialView(V, Uses, Users);
+  }
+  Result = Uses >= N;
   return true;
 }
 
@@ -617,7 +942,7 @@ void ConcurrentIRAccess::walkUses(const Value &V) {
 void llvm::forEachUseIn(const Value &V, const Function &F,
                         function_ref<bool(const Use &)> Fn) {
   ConcurrentIRPhase *Phase = ActiveIRPhase;
-  if (!Phase || !Phase->impl().isShared(V)) {
+  if (!Phase || !Phase->isShared(V)) {
     // Outside a phase, or a value of the calling thread's own function.
     for (const Use *U = ConcurrentIRAccess::firstUse(V); U;
          U = ConcurrentIRAccess::nextUse(*U)) {
@@ -634,7 +959,7 @@ void llvm::forEachUseIn(const Value &V, const Function &F,
   // does not count, as outside a phase). A user another thread deletes keeps
   // its memory and its use in the list until that use is unlinked, which
   // waits for the lock held below.
-  ConcurrentIRPhase::Impl &I = Phase->impl();
+  ConcurrentIRPhase &I = *Phase;
   auto FI = I.Index.find(&F);
   if (FI == I.Index.end())
     return;
@@ -642,8 +967,9 @@ void llvm::forEachUseIn(const Value &V, const Function &F,
   std::lock_guard<std::mutex> Lock(I.UseLock);
   for (const Use *U = ConcurrentIRAccess::firstUse(V); U;
        U = ConcurrentIRAccess::nextUse(*U)) {
-    auto It = I.InstFns.find(U->getUser());
-    if (It == I.InstFns.end() || It->second != FnIdx)
+    DenseMap<const User *, unsigned> &Fns = I.instFns(U->getUser());
+    auto It = Fns.find(U->getUser());
+    if (It == Fns.end() || It->second != FnIdx)
       continue;
     auto *Inst = cast<Instruction>(U->getUser());
     if (Inst->getParent() && Inst->getParent()->getParent() == &F && !Fn(*U))
@@ -652,7 +978,7 @@ void llvm::forEachUseIn(const Value &V, const Function &F,
 }
 
 void ConcurrentIRAccess::valueDestroyed(const Value &V) {
-  ConcurrentIRPhase::Impl &I = impl();
+  ConcurrentIRPhase &I = impl();
   if (!I.covers(V))
     return;
   std::lock_guard<std::mutex> Lock(I.UseLock);
@@ -661,7 +987,7 @@ void ConcurrentIRAccess::valueDestroyed(const Value &V) {
 }
 
 void ConcurrentIRAccess::constantRequested(Value &C, bool Created) {
-  ConcurrentIRPhase::Impl &I = impl();
+  ConcurrentIRPhase &I = impl();
   if (!I.covers(C))
     return;
   std::lock_guard<std::mutex> Lock(I.UseLock);
@@ -703,7 +1029,7 @@ void ConcurrentIRAccess::constantRequested(Value &C, bool Created) {
 
 bool ConcurrentIRAccess::lookup(const Module &M, StringRef Name,
                                 GlobalValue *&Result) {
-  ConcurrentIRPhase::Impl &I = impl();
+  ConcurrentIRPhase &I = impl();
   if (&M != &I.M)
     return false;
   std::lock_guard<std::recursive_mutex> Lock(I.ModuleLock);
@@ -728,7 +1054,7 @@ bool ConcurrentIRAccess::getOrInsertFunction(Module &M, StringRef Name,
                                              FunctionType *Ty,
                                              AttributeList Attrs,
                                              FunctionCallee &Result) {
-  ConcurrentIRPhase::Impl &I = impl();
+  ConcurrentIRPhase &I = impl();
   if (&M != &I.M)
     return false;
   std::lock_guard<std::recursive_mutex> Lock(I.ModuleLock);
@@ -769,7 +1095,7 @@ bool ConcurrentIRAccess::getOrInsertFunction(Module &M, StringRef Name,
 }
 
 void ConcurrentIRAccess::moduleListChanged(const Module &M) {
-  ConcurrentIRPhase::Impl &I = impl();
+  ConcurrentIRPhase &I = impl();
   if (&M == &I.M && !InModuleInsert)
     report_fatal_error("parallel IR phase: a pass changes the module's globals "
                        "other than by Module::getOrInsertFunction or by "
@@ -780,7 +1106,7 @@ void ConcurrentIRAccess::moduleListChanged(const Module &M) {
 ConcurrentIRAccess::GlobalListChange::GlobalListChange(const Module &M,
                                                        GlobalVariable &GV,
                                                        Kind Op) {
-  ConcurrentIRPhase::Impl &I = impl();
+  ConcurrentIRPhase &I = impl();
   if (&M != &I.M)
     return;
   I.ModuleLock.lock();
@@ -829,118 +1155,81 @@ void ConcurrentIRAccess::globalRenamed(const Value &V) {
 }
 
 //===----------------------------------------------------------------------===//
-// Schedule
+// Running a phase
 //===----------------------------------------------------------------------===//
 
-struct ConcurrentIRSchedule::Impl {
+/// Each function's diagnostics (severity and text), given to the context's
+/// handler after a phase in the serial order.
+using PhaseDiagnostics =
+    SmallVector<SmallVector<std::pair<DiagnosticSeverity, std::string>, 0>, 0>;
+
+static void keepDiagnostic(void *Diags, const DiagnosticInfo &DI) {
+  std::string Text;
+  raw_string_ostream OS(Text);
+  DiagnosticPrinterRawOStream DP(OS);
+  DI.print(DP);
+  assert(CurFn != ~0u && "diagnostic outside a function's passes");
+  (*static_cast<PhaseDiagnostics *>(Diags))[CurFn].emplace_back(
+      DI.getSeverity(), std::move(Text));
+}
+
+namespace {
+/// Holds each of a fixed number of threads until all of them arrive.
+struct Barrier {
   std::mutex Lock;
-  std::condition_variable Changed;
-  unsigned Size;
-  /// The most functions that run ahead of one that has not started.
-  unsigned MaxAhead;
-  BitVector Done;
-  /// The functions that run ahead.
-  BitVector Ahead;
-  unsigned AheadRunning = 0;
-  /// For each function, how many of the functions it starts after are not
-  /// done, and the functions that start after it.
-  SmallVector<unsigned, 0> Blockers;
-  SmallVector<SmallVector<unsigned, 2>, 0> Blocks;
-  /// The functions from here on have not been looked at.
-  unsigned NextNew = 0;
-  /// The functions looked at that have not started, ascending.
-  SmallVector<unsigned, 0> Skipped;
+  std::condition_variable Arrived;
+  unsigned Threads, Waiting = 0, Round = 0;
 
-  Impl(ArrayRef<Function *> Order, unsigned Threads)
-      : Size(Order.size()), MaxAhead(Threads - 1), Done(Size), Ahead(Size),
-        Blockers(Size), Blocks(Size) {
-    if (Threads <= 1)
+  explicit Barrier(unsigned Threads) : Threads(Threads) {}
+
+  void wait() {
+    std::unique_lock<std::mutex> L(Lock);
+    if (++Waiting == Threads) {
+      Waiting = 0;
+      ++Round;
+      Arrived.notify_all();
       return;
-    DenseMap<const Function *, unsigned> Index;
-    Index.reserve(Size);
-    for (unsigned I = 0; I != Size; ++I)
-      Index[Order[I]] = I;
-    for (unsigned I = 0; I != Size; ++I)
-      for (const BasicBlock &BB : *Order[I])
-        for (const Instruction &Inst : BB)
-          if (const auto *CB = dyn_cast<CallBase>(&Inst)) {
-            auto It = Index.find(dyn_cast<Function>(
-                CB->getCalledOperand()->stripPointerCasts()));
-            if (It == Index.end() || It->second == I)
-              continue;
-            unsigned Lo = std::min(I, It->second), Hi = std::max(I, It->second);
-            ++Blockers[Hi];
-            Blocks[Lo].push_back(Hi);
-          }
-  }
-
-  unsigned start(unsigned I, bool IsAhead) {
-    if (IsAhead) {
-      Ahead.set(I);
-      ++AheadRunning;
     }
-    return I;
+    unsigned R = Round;
+    Arrived.wait(L, [&] { return Round != R; });
   }
 };
+} // end anonymous namespace
 
-/// The functions looked at ahead of the lowest that has not started.
-static constexpr unsigned MaxSkipped = 64;
-
-ConcurrentIRSchedule::ConcurrentIRSchedule(ArrayRef<Function *> Order,
-                                           unsigned Threads)
-    : P(std::make_unique<Impl>(Order, Threads)) {}
-
-ConcurrentIRSchedule::~ConcurrentIRSchedule() = default;
-
-unsigned ConcurrentIRSchedule::take() {
-  Impl &S = *P;
-  std::unique_lock<std::mutex> Lock(S.Lock);
-  for (;;) {
-    // The lowest skipped function that can start; one after the first of
-    // them runs ahead of it.
-    for (unsigned K = 0, E = S.Skipped.size(); K != E; ++K) {
-      unsigned I = S.Skipped[K];
-      if (S.Blockers[I])
-        continue;
-      if (K && S.AheadRunning == S.MaxAhead)
-        break;
-      S.Skipped.erase(S.Skipped.begin() + K);
-      return S.start(I, K != 0);
+void llvm::runConcurrentIRPhase(
+    Module &M, ArrayRef<Function *> Order, unsigned Threads,
+    function_ref<void(unsigned Worker, unsigned Index)> Run) {
+  ConcurrentIRPhase Phase(M, Order, Threads);
+  PhaseDiagnostics Diags(Order.size());
+  LLVMContext &Ctx = M.getContext();
+  Ctx.setConcurrent(true, keepDiagnostic, &Diags);
+  Barrier Ready(Threads);
+  auto Work = [&](unsigned W) {
+    // The threads read the functions before any of them changes one.
+    Phase.scan(W);
+    Ready.wait();
+    Phase.fill(W);
+    if (W == 0)
+      Phase.orderCalls();
+    Ready.wait();
+    if (W == 0)
+      Phase.Parts.clear();
+    for (unsigned I; (I = Phase.Sched.take()) != ~0u;) {
+      Phase.setFunction(I, Order[I]);
+      Run(W, I);
+      Phase.setFunction(~0u, nullptr);
+      Phase.Sched.finish(I);
     }
-    while (S.NextNew != S.Size && S.Skipped.size() < MaxSkipped) {
-      unsigned I = S.NextNew++;
-      bool IsAhead = !S.Skipped.empty();
-      if (S.Blockers[I] || (IsAhead && S.AheadRunning == S.MaxAhead)) {
-        S.Skipped.push_back(I);
-        if (!S.Blockers[I])
-          break;
-        continue;
-      }
-      return S.start(I, IsAhead);
-    }
-    if (S.NextNew == S.Size && S.Skipped.empty())
-      return ~0u;
-    S.Changed.wait(Lock);
-  }
-}
-
-void ConcurrentIRSchedule::finish(unsigned I) {
-  Impl &S = *P;
-  {
-    std::lock_guard<std::mutex> Lock(S.Lock);
-    S.Done.set(I);
-    for (unsigned J : S.Blocks[I])
-      --S.Blockers[J];
-    if (S.Ahead.test(I))
-      --S.AheadRunning;
-  }
-  S.Changed.notify_all();
-}
-
-void ConcurrentIRSchedule::waitFor(ArrayRef<unsigned> Indices) {
-  Impl &S = *P;
-  std::unique_lock<std::mutex> Lock(S.Lock);
-  S.Changed.wait(Lock, [&] {
-    return all_of(Indices, [&](unsigned J) { return S.Done[J]; });
-  });
+  };
+  SmallVector<llvm::thread, 0> Pool;
+  for (unsigned W = 1; W != Threads; ++W)
+    Pool.emplace_back(std::optional<unsigned>(16u << 20), Work, W);
+  Work(0);
+  for (llvm::thread &T : Pool)
+    T.join();
+  Phase.end();
+  Ctx.setConcurrent(false);
+  for (auto &FnDiags : Diags)
+    for (auto &[Severity, Text] : FnDiags)
+      Ctx.diagnose(DiagnosticInfoGeneric(Text, Severity));
 }

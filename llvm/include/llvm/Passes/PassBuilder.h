@@ -239,13 +239,20 @@ public:
                                                OptimizationLevel Level,
                                                ThinOrFullLTOPhase Phase);
 
+  /// Adds the passes of one function pipeline at \p Level to \p FPM.
+  using FunctionPipelineBuilder = void (*)(PassBuilder &PB,
+                                           OptimizationLevel Level,
+                                           FunctionPassManager &FPM);
+
 private:
   /// Adds the function pipeline \p Build makes, run over the module's
   /// functions: on TargetOptions::MachineCodeGenThreads threads when that is
-  /// above 1, else by the serial ModuleToFunctionPassAdaptor. Each thread
-  /// builds its own pipeline, so \p Build may run several times.
+  /// above 1 (llvm/lib/Passes/ParallelFunctionPipeline.cpp), else by the
+  /// serial ModuleToFunctionPassAdaptor. Each thread builds its own pipeline,
+  /// so \p Build may run several times.
   void addFunctionPipeline(ModulePassManager &MPM,
-                           std::function<FunctionPassManager()> Build,
+                           FunctionPipelineBuilder Build,
+                           OptimizationLevel Level,
                            bool EagerlyInvalidate = false);
 
   // O1 pass pipeline

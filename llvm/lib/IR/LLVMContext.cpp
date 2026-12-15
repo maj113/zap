@@ -99,9 +99,12 @@ void LLVMContext::removeModule(Module *M) {
 
 std::atomic<unsigned> llvm::ConcurrentContextCount{0};
 
-void LLVMContext::setConcurrent(
-    bool Concurrent, std::function<void(const DiagnosticInfo &)> DiagnosticSink) {
-  pImpl->Concurrency.DiagnosticSink = std::move(DiagnosticSink);
+void LLVMContext::setConcurrent(bool Concurrent,
+                                void (*Sink)(void *SinkCtx,
+                                             const DiagnosticInfo &DI),
+                                void *SinkCtx) {
+  pImpl->Concurrency.DiagnosticSink = Sink;
+  pImpl->Concurrency.DiagnosticSinkCtx = SinkCtx;
   if (Concurrent == pImpl->Concurrency.Concurrent)
     return;
   if (Concurrent) {
@@ -210,7 +213,8 @@ void LLVMContext::diagnose(const DiagnosticInfo &DI) {
     if (!isDiagnosticEnabled(DI) &&
         (!pImpl->DiagHandler || pImpl->RespectDiagnosticFilters))
       return;
-    return pImpl->Concurrency.DiagnosticSink(DI);
+    return pImpl->Concurrency.DiagnosticSink(
+        pImpl->Concurrency.DiagnosticSinkCtx, DI);
   }
 
   // If there is a report handler, use it.

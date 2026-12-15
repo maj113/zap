@@ -904,17 +904,33 @@ ConstantInt::ConstantInt(Type *Ty, const APInt &V)
 
 ConstantInt *ConstantInt::getTrue(LLVMContext &Context) {
   LLVMContextImpl *pImpl = Context.pImpl;
+  LLVMContextImpl::ThreadConstantCache *TC = nullptr;
+  if (pImpl->Concurrency.Concurrent) {
+    TC = &pImpl->threadCache();
+    if (TC->True)
+      return TC->True;
+  }
   ConcurrentContextGuard Guard(pImpl->Concurrency);
   if (!pImpl->TheTrueVal)
     pImpl->TheTrueVal = ConstantInt::get(Type::getInt1Ty(Context), 1);
+  if (TC)
+    TC->True = pImpl->TheTrueVal;
   return pImpl->TheTrueVal;
 }
 
 ConstantInt *ConstantInt::getFalse(LLVMContext &Context) {
   LLVMContextImpl *pImpl = Context.pImpl;
+  LLVMContextImpl::ThreadConstantCache *TC = nullptr;
+  if (pImpl->Concurrency.Concurrent) {
+    TC = &pImpl->threadCache();
+    if (TC->False)
+      return TC->False;
+  }
   ConcurrentContextGuard Guard(pImpl->Concurrency);
   if (!pImpl->TheFalseVal)
     pImpl->TheFalseVal = ConstantInt::get(Type::getInt1Ty(Context), 0);
+  if (TC)
+    TC->False = pImpl->TheFalseVal;
   return pImpl->TheFalseVal;
 }
 
@@ -942,20 +958,16 @@ Constant *ConstantInt::getBool(Type *Ty, bool V) {
   return V ? getTrue(Ty) : getFalse(Ty);
 }
 
-/// This thread's cache of scalar constants while \p C is concurrent
-/// (LLVMContextImpl::ThreadConstantCache).
-static LLVMContextImpl::ThreadConstantCache &
-threadConstants(LLVMContextImpl *C) {
+LLVMContextImpl::ThreadConstantCache &LLVMContextImpl::threadCache() {
   // The epoch names one context's phase: a context at the address of a
   // destroyed one does not reuse that one's cache.
   static thread_local uint64_t CacheEpoch = 0;
-  static thread_local LLVMContextImpl::ThreadConstantCache *Cache = nullptr;
-  if (CacheEpoch != C->Concurrency.Epoch) {
-    ConcurrentContextGuard Guard(C->Concurrency);
-    C->ThreadConstantCaches.push_back(
-        std::make_unique<LLVMContextImpl::ThreadConstantCache>());
-    Cache = C->ThreadConstantCaches.back().get();
-    CacheEpoch = C->Concurrency.Epoch;
+  static thread_local ThreadConstantCache *Cache = nullptr;
+  if (CacheEpoch != Concurrency.Epoch) {
+    ConcurrentContextGuard Guard(Concurrency);
+    ThreadConstantCaches.push_back(std::make_unique<ThreadConstantCache>());
+    Cache = ThreadConstantCaches.back().get();
+    CacheEpoch = Concurrency.Epoch;
   }
   return *Cache;
 }
@@ -988,7 +1000,7 @@ ConstantInt *ConstantInt::get(LLVMContext &Context, const APInt &V) {
 
   LLVMContextImpl::ThreadConstantCache *TC = nullptr;
   if (pImpl->Concurrency.Concurrent) {
-    TC = &threadConstants(pImpl);
+    TC = &pImpl->threadCache();
     if (ConstantInt *CI = TC->Ints.lookup(V))
       return CI;
   }
@@ -1211,7 +1223,7 @@ ConstantFP* ConstantFP::get(LLVMContext &Context, const APFloat& V) {
   LLVMContextImpl* pImpl = Context.pImpl;
   LLVMContextImpl::ThreadConstantCache *TC = nullptr;
   if (pImpl->Concurrency.Concurrent) {
-    TC = &threadConstants(pImpl);
+    TC = &pImpl->threadCache();
     if (ConstantFP *CF = TC->FPs.lookup(V))
       return CF;
   }
