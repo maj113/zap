@@ -1,120 +1,120 @@
 # Recorded by smoke.py --record: <platform>/<case>:<output>\t<size> <sha256/16>, or
 # <platform>/<case>:run\t<exit status> <standard output>.
 android-arm64/asm:asm0.o	3512 5deb8725fce48de1
-android-arm64/asm:smoke	3336 269e427993eda10c
+android-arm64/asm:smoke	3336 61b90c7a527df74c
 android-arm64/atomics:atomics0.o	3840 67625329e6adc79f
-android-arm64/atomics:smoke	3456 a72f52c6c240c60e
+android-arm64/atomics:smoke	3456 abee09829dcf077f
 android-arm64/basic-O0:basic0.o	5224 35e769300ebf54c8
-android-arm64/basic-O0:smoke	4352 332f6f551b7373c5
+android-arm64/basic-O0:smoke	4352 f62b6437dc46a4ae
 android-arm64/basic-O2:basic0.o	4776 5eaf741bb08cf96b
-android-arm64/basic-O2:smoke	4200 278b0cd79baeec54
+android-arm64/basic-O2:smoke	4200 ba24f4072b08f49b
 android-arm64/classes:classes0.o	4184 3e0f3ac370201398
-android-arm64/classes:smoke	3816 06dea067eebdbcee
+android-arm64/classes:smoke	3816 605eb232764bb6a0
 android-arm64/debug-O0:basic0.o	13008 a5266c7572b27d88
-android-arm64/debug-O0:smoke	8536 238c2c535934cd8d
-android-arm64/debug-O2:smoke	10672 640156edfeb8ee31
+android-arm64/debug-O0:smoke	8528 f68ce230de98f098
+android-arm64/debug-O2:smoke	10672 8e29121502b4cb8b
 android-arm64/debug-O2:varargs0.o	14992 59f72d327ecde129
 android-arm64/eh:classes0.o	7192 d2c89812a90ee02d
-android-arm64/lto:smoke	4312 110183d1f04ad63b
+android-arm64/lto:smoke	4312 88169d050a4b00b0
 android-arm64/pch:pch0.o	4264 c5de40f3656415db
-android-arm64/pch:smoke	3736 2b1962d8c6dcee27
+android-arm64/pch:smoke	3736 d0cf505aa73a92cb
 android-arm64/shared:lib.o	1248 c13feb57d7fabeab
-android-arm64/shared:libsmoke.so	2632 3146bb7bb8d40a94
+android-arm64/shared:libsmoke.so	2624 a10f9b2797c92fb5
 android-arm64/shared:main.o	3888 9a9596ab072bed14
-android-arm64/shared:smoke	5080 fcb7cb33afc4d5d3
+android-arm64/shared:smoke	5080 50193ea4cabe669d
 android-arm64/simd:simd0.o	3704 b260cfc598cb75b0
-android-arm64/simd:smoke	3456 89d784dda20672b1
+android-arm64/simd:smoke	3456 1a689282653c3872
 android-arm64/static:lib.o	1248 c13feb57d7fabeab
 android-arm64/static:libsmoke.a	1424 452a71d076bc9bee
 android-arm64/static:main.o	3888 9a9596ab072bed14
-android-arm64/static:smoke	4608 94854c509f8c5174
+android-arm64/static:smoke	4600 c9da75e438147a65
 android-arm64/tls-pic:tls0.o	4728 7a60a82224ff9aed
-android-arm64/tls:smoke	3960 aadd8efbc6143b94
+android-arm64/tls:smoke	3960 86c749a4a8116a14
 android-arm64/tls:tls0.o	4472 5bbd61a540f7045d
-android-arm64/varargs:smoke	4112 18fa1798127610ea
+android-arm64/varargs:smoke	4112 19cf7ce9610482d9
 android-arm64/varargs:varargs0.o	4576 34ac4d877750b53f
 linux-arm64/asm:asm0.o	3288 aa6e6043f8b47c48
-linux-arm64/asm:smoke	3064 1017722d834eef51
+linux-arm64/asm:smoke	3064 48022b7986415eee
 linux-arm64/atomics:atomics0.o	3632 eb0b2ae78129e024
-linux-arm64/atomics:smoke	3176 627dd6bb3448ad41
+linux-arm64/atomics:smoke	3176 4195e90ed34d40e4
 linux-arm64/basic-O0:basic0.o	4984 ff9ba0de615b01de
-linux-arm64/basic-O0:smoke	4080 43e67801ea3594d9
+linux-arm64/basic-O0:smoke	4080 68d8461e9eaa13eb
 linux-arm64/basic-O2:basic0.o	4560 0cd855e7ee75a3e9
-linux-arm64/basic-O2:smoke	3928 31b268a0022152a6
+linux-arm64/basic-O2:smoke	3928 f99cbd17b8f2c5e6
 linux-arm64/classes:classes0.o	3952 9fb11218619f4293
-linux-arm64/classes:smoke	3528 71d4cadf54eb92ca
+linux-arm64/classes:smoke	3528 e753a828bd71e1a8
 linux-arm64/debug-O0:basic0.o	13016 944c443384361740
-linux-arm64/debug-O0:smoke	8688 b59b50b9e4d79025
-linux-arm64/debug-O2:smoke	9640 495675350a1f7ccf
+linux-arm64/debug-O0:smoke	8680 77a5c71517c4aa4a
+linux-arm64/debug-O2:smoke	9640 db1167c87bac8695
 linux-arm64/debug-O2:varargs0.o	13472 fa2a678ae8035b2e
 linux-arm64/eh:classes0.o	6952 58c9a9a5d6195e57
-linux-arm64/lto:smoke	3976 e4cf8340986e41c7
+linux-arm64/lto:smoke	3976 ca28dfb39a963a79
 linux-arm64/pch:pch0.o	4048 626f018ba66745f1
-linux-arm64/pch:smoke	3472 ccd7606ecfabb261
+linux-arm64/pch:smoke	3472 692702828c4da841
 linux-arm64/shared:lib.o	1032 3d9de86e3ae3347c
-linux-arm64/shared:libsmoke.so	2328 0b9c450f6eb4c9ef
+linux-arm64/shared:libsmoke.so	2320 e3d415d390cc9cb7
 linux-arm64/shared:main.o	3672 45ba45807f92f033
-linux-arm64/shared:smoke	4688 4ea70d0d32574330
+linux-arm64/shared:smoke	4688 8b531a47cda3fb1c
 linux-arm64/simd:simd0.o	3480 415f8fa5ebe6dc09
-linux-arm64/simd:smoke	3184 284d9fd3b141bb4b
+linux-arm64/simd:smoke	3184 3862b5a9e6477fbb
 linux-arm64/static:lib.o	1032 3d9de86e3ae3347c
 linux-arm64/static:libsmoke.a	1208 830886d8eb9719b2
 linux-arm64/static:main.o	3672 45ba45807f92f033
-linux-arm64/static:smoke	4360 65bab314c5e7b2ad
+linux-arm64/static:smoke	4352 51de0226d988174e
 linux-arm64/tls-pic:tls0.o	4504 fef51497f8a090b4
-linux-arm64/tls-pie:smoke	4616 22ed79900121a040
+linux-arm64/tls-pie:smoke	4616 6152451184e43924
 linux-arm64/tls-pie:tls0.o	4248 8379642cce983ad7
-linux-arm64/tls:smoke	3688 b0ad963de7c3f49e
+linux-arm64/tls:smoke	3688 3da02d0fc1aa2c46
 linux-arm64/tls:tls0.o	4248 8379642cce983ad7
-linux-arm64/varargs:smoke	3840 7595692ed455672a
+linux-arm64/varargs:smoke	3840 997add982a970181
 linux-arm64/varargs:varargs0.o	4360 aedef8304030cca9
 linux-x64/asm:asm0.o	3856 a185759b66432f98
 linux-x64/asm:run	0 scaled 136\nbump 35\n
-linux-x64/asm:smoke	3792 0cc726846573a8bb
+linux-x64/asm:smoke	3792 37e642c83709a561
 linux-x64/atomics:atomics0.o	6104 538dcda88c8f7f7e
 linux-x64/atomics:run	0 cas 1\ncounter 1\nflag 7\nold 80\nplain 3\n
-linux-x64/atomics:smoke	5176 5711960ebe1206a6
+linux-x64/atomics:smoke	5176 9359d1c894eb6ad0
 linux-x64/basic-O0:basic0.o	4664 8b16d6024ffb983a
 linux-x64/basic-O0:run	0 sum 11393\npoly 6625555501703533133\npair.a 1024\npair.b -11\npair.d*1000 44750\nfnv%1000003 657090\ndiv -301\n
-linux-x64/basic-O0:smoke	3760 c56476c36468a600
+linux-x64/basic-O0:smoke	3760 75d8330ebc149b55
 linux-x64/basic-O2:basic0.o	9728 15e6ca46a926f45b
 linux-x64/basic-O2:run	0 sum 11393\npoly 6625555501703533133\npair.a 1024\npair.b -11\npair.d*1000 44750\nfnv%1000003 657090\ndiv -301\n
-linux-x64/basic-O2:smoke	7824 d5d4b342ea78db8b
+linux-x64/basic-O2:smoke	7824 19fc7dd686b50363
 linux-x64/classes:classes0.o	3880 f786a7eb77e5d779
 linux-x64/classes:run	0 ctors 254\nareas 38\nring 510\n
-linux-x64/classes:smoke	3816 983527fd1d114429
+linux-x64/classes:smoke	3816 976a8735d6ca3ba9
 linux-x64/debug-O0:basic0.o	12392 56639106d9617cd3
 linux-x64/debug-O0:run	0 sum 11393\npoly 6625555501703533133\npair.a 1024\npair.b -11\npair.d*1000 44750\nfnv%1000003 657090\ndiv -301\n
-linux-x64/debug-O0:smoke	8112 edbeec00430d4017
+linux-x64/debug-O0:smoke	8112 93fe71f311cce99f
 linux-x64/debug-O2:run	0 sum 123\ncount 4\n
-linux-x64/debug-O2:smoke	10896 33314d23da4745f4
+linux-x64/debug-O2:smoke	10888 7cbf38f612434b6f
 linux-x64/debug-O2:varargs0.o	14592 7684abb00ccbaaed
 linux-x64/eh:classes0.o	8696 8ead5842c964796c
 linux-x64/lto:run	0 sum 11393\npoly 6625555501703533133\npair.a 1024\npair.b -11\npair.d*1000 44750\nfnv%1000003 657090\ndiv -301\n
-linux-x64/lto:smoke	7704 354564e240d94399
+linux-x64/lto:smoke	7704 e2dd19ac78481c9a
 linux-x64/pch:pch0.o	4256 3bcf2cd7df1ae270
-linux-x64/pch:smoke	3888 9ea2fadfc0594237
+linux-x64/pch:smoke	3888 dfb27dd5a889b2d6
 linux-x64/shared:lib.o	912 0e88458cb58fb17c
-linux-x64/shared:libsmoke.so	2272 de5284d75639f60f
+linux-x64/shared:libsmoke.so	2264 7e6e72b3a5830ee8
 linux-x64/shared:main.o	4992 807fea0f6a873db8
 linux-x64/shared:run	0 scale 121\ntwist 256\ncounter 102\n
-linux-x64/shared:smoke	6136 11959f2b8e1bb507
+linux-x64/shared:smoke	6136 746f6f90cab51e7a
 linux-x64/simd:run	0 dot -13872\nvec 191015\n
 linux-x64/simd:simd0.o	4584 d21ed73877561b5d
-linux-x64/simd:smoke	3832 b9406e4ca59cdd0c
+linux-x64/simd:smoke	3832 2b9bd2826d059d84
 linux-x64/static:lib.o	912 0e88458cb58fb17c
 linux-x64/static:libsmoke.a	1088 bd97ef08d58ece87
 linux-x64/static:main.o	4992 807fea0f6a873db8
 linux-x64/static:run	0 scale 121\ntwist 256\ncounter 102\n
-linux-x64/static:smoke	5720 a8995e50530123b7
+linux-x64/static:smoke	5712 82b675f207f3f448
 linux-x64/tls-pic:tls0.o	5904 6af604a0a763746d
 linux-x64/tls-pie:run	0 counter 7\nzeroed 7\narr 50\nthread -1\n
-linux-x64/tls-pie:smoke	6120 12e8f036eb9b2f8b
+linux-x64/tls-pie:smoke	6120 91874dfa923e4f70
 linux-x64/tls-pie:tls0.o	5760 e31bf8efd30b0e32
-linux-x64/tls:smoke	5200 e8ee6748b37a7afb
+linux-x64/tls:smoke	5200 7b0638b45d5d8bd3
 linux-x64/tls:tls0.o	5760 e31bf8efd30b0e32
 linux-x64/varargs:run	0 sum 123\ncount 4\n
-linux-x64/varargs:smoke	4600 cd8f6c2d6cc67612
+linux-x64/varargs:smoke	4600 ec50cf0eac2a3044
 linux-x64/varargs:varargs0.o	5144 e2a4f69f629c4876
 mac-arm64/asm:asm0.o	2480 67513a078ff58ffc
 mac-arm64/asm:smoke	17072 d5bc6a4bf039e2ee

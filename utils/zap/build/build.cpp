@@ -3209,6 +3209,18 @@ static char* git_config(char* text, const char* section, const char* key) {
     }
     return nullptr;
 }
+/* A remote's URL in its https form without a trailing ".git", so every clone of a repository names it alike:
+   git@host:owner/repo and ssh://user@host/owner/repo become https://host/owner/repo. */
+static char* canonical_url(char* url) {
+    char *at = find_char(url, '@'), *colon;
+    if (starts(url, "ssh://")) {
+        char* slash = find_char(url + 6, '/');
+        url = fmt("https://%s", at && (!slash || at < slash) ? at + 1 : url + 6);
+    } else if (!find(url, "://") && at && (colon = find_char(at, ':')))
+        url = fmt("https://%.*s/%s", (int)(colon - at - 1), at + 1, colon + 1);
+    if (ends(url, ".git")) url[len(url) - 4] = 0;
+    return url;
+}
 /* revision: ${revision} and ${repository}, the source's commit (HEAD) and the URL of the remote of its
    branch's upstream, else origin's (LLVM's VCS headers), read from .git without starting git. */
 static void revision() {
@@ -3229,7 +3241,7 @@ static void revision() {
     }
     if (config_text) url = git_config(config_text, fmt("[remote \"%s\"", remote), "url");
     set_word("revision", commit ? commit : "");
-    set_word("repository", url ? url : "");
+    set_word("repository", url ? canonical_url(url) : "");
 }
 /* The names and modification times of the files under dir. */
 static uint64_t files_key(const char* dir, uint64_t h) {
