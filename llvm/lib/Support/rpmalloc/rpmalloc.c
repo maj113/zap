@@ -709,13 +709,6 @@ static void set_thread_heap(heap_t *heap) {
     heap->owner_thread = get_thread_id();
 }
 
-//! Set main thread ID
-extern void rpmalloc_set_main_thread(void);
-
-void rpmalloc_set_main_thread(void) {
-  _rpmalloc_main_thread_id = get_thread_id();
-}
-
 static void _rpmalloc_spin(void) {
   _mm_pause();
 }
@@ -2761,6 +2754,9 @@ int rpmalloc_initialize_config(const rpmalloc_config_t *config) {
     return 0;
   }
   _rpmalloc_initialized = 1;
+  // The first allocation comes from the main thread: the process's start
+  // allocates before any thread is created.
+  _rpmalloc_main_thread_id = get_thread_id();
 
   if (config)
     memcpy(&_memory_config, config, sizeof(rpmalloc_config_t));
