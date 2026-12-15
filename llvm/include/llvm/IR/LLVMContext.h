@@ -31,9 +31,6 @@ class Function;
 class Instruction;
 class LLVMContextImpl;
 class Module;
-namespace cl {
-class LibraryOptionsContext;
-} // namespace cl
 template <typename T> class SmallVectorImpl;
 template <typename T> class StringMapEntry;
 class StringRef;
@@ -224,10 +221,6 @@ public:
   /// implicitly prefixed with "error: " and should not end with a ".".
   LLVM_ABI void emitError(const Instruction *I, const Twine &ErrorStr);
   LLVM_ABI void emitError(const Twine &ErrorStr);
-
-  /// The library options this context reads in place of their process-wide
-  /// values.
-  LLVM_ABI cl::LibraryOptionsContext &getLibraryOptions() const;
 
   /// Get or set the current "default" target CPU (target-cpu function
   /// attribute). The intent is that compiler frontends will set this to a value

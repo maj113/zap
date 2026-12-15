@@ -118,16 +118,15 @@
 
 using namespace llvm;
 
-PipelineTuningOptions PipelineTuningOptions::resolve(
-    const cl::LibraryOptionsContext &LibraryOptions) const {
+PipelineTuningOptions PipelineTuningOptions::resolve() const {
   PipelineTuningOptions R = *this;
   R.LoopInterchange = LoopInterchange.value_or(true);
   R.ForgetAllSCEVInLoopUnroll = ForgetAllSCEVInLoopUnroll.value_or(false);
-  R.LicmMssaOptCap = LicmMssaOptCap.value_or(getLicmMssaOptCap(LibraryOptions));
-  R.LicmMssaNoAccForPromotionCap = LicmMssaNoAccForPromotionCap.value_or(
-      getLicmMssaNoAccForPromotionCap(LibraryOptions));
+  R.LicmMssaOptCap = LicmMssaOptCap.value_or(getLicmMssaOptCap());
+  R.LicmMssaNoAccForPromotionCap =
+      LicmMssaNoAccForPromotionCap.value_or(getLicmMssaNoAccForPromotionCap());
   R.MaxDevirtIterations =
-      MaxDevirtIterations.value_or(getMaxDevirtIterations(LibraryOptions));
+      MaxDevirtIterations.value_or(getMaxDevirtIterations());
   R.EagerlyInvalidateAnalyses =
       EagerlyInvalidateAnalyses.value_or(true);
   return R;
@@ -487,14 +486,14 @@ void PassBuilder::addPreInlinerPasses(ModulePassManager &MPM,
   assert(Level != OptimizationLevel::O0 && "Not expecting O0 here!");
   InlineParams IP;
 
-  IP.DefaultThreshold = Opts.preinline_threshold;
+  IP.DefaultThreshold = PassesOptions::preinline_threshold;
 
   // FIXME: The hint threshold has the same value used by the regular inliner
   // when not optimzing for size. This should probably be lowered after
   // performance testing.
   // FIXME: this comment is cargo culted from the old pass manager, revisit).
   IP.HintThreshold = 325;
-  IP.OptSizeHintThreshold = Opts.preinline_threshold;
+  IP.OptSizeHintThreshold = PassesOptions::preinline_threshold;
   ModuleInlinerWrapperPass MIWP(IP, /* MandatoryFirst */ true);
   CGSCCPassManager &CGPipeline = MIWP.getPM();
 

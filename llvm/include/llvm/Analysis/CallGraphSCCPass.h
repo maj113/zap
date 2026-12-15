@@ -31,11 +31,8 @@ class CallGraph;
 class CallGraphNode;
 class CallGraphSCC;
 class PMStack;
-namespace cl {
-class LibraryOptionsContext;
-} // namespace cl
 
-LLVM_ABI unsigned getMaxDevirtIterations(const cl::LibraryOptionsContext &);
+LLVM_ABI unsigned getMaxDevirtIterations();
 
 class LLVM_ABI CallGraphSCCPass : public Pass {
 public:

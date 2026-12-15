@@ -784,8 +784,7 @@ static const SCEV *getExactSDiv(const SCEV *LHS, const SCEV *RHS,
 /// Extracts an immediate operand from \p Ops and replaces the operand with
 /// zero. If \p PreferScalable is true and \p Ops contains both a scalable and
 /// non-scalable offsets, the scalable offset will be extracted.
-static Immediate extractImmediateOperand(const ScalarOptions &Opts,
-                                         MutableArrayRef<SCEVUse> Ops,
+static Immediate extractImmediateOperand(MutableArrayRef<SCEVUse> Ops,
                                          ScalarEvolution &SE,
                                          bool PreferScalable) {
   const APInt *C;
@@ -829,29 +828,26 @@ static Immediate extractImmediateOperand(const ScalarOptions &Opts,
 
 /// If S involves the addition of a constant integer value, return that integer
 /// value, and mutate S to point to a new SCEV with that value excluded.
-static Immediate extractImmediate(const ScalarOptions &Opts, SCEVUse &S,
-                                  ScalarEvolution &SE,
+static Immediate extractImmediate(SCEVUse &S, ScalarEvolution &SE,
                                   bool PreferScalable = false) {
   if (const SCEVAddExpr *Add = dyn_cast<SCEVAddExpr>(S)) {
     SmallVector<SCEVUse, 8> NewOps(Add->operands());
-    Immediate Result =
-        extractImmediateOperand(Opts, NewOps, SE, PreferScalable);
+    Immediate Result = extractImmediateOperand(NewOps, SE, PreferScalable);
     if (Result.isZero())
-      Result = extractImmediate(Opts, NewOps.front(), SE, PreferScalable);
+      Result = extractImmediate(NewOps.front(), SE, PreferScalable);
     if (Result.isNonZero())
       S = SE.getAddExpr(NewOps);
     return Result;
   } else if (const SCEVAddRecExpr *AR = dyn_cast<SCEVAddRecExpr>(S)) {
     SmallVector<SCEVUse, 8> NewOps(AR->operands());
-    Immediate Result =
-        extractImmediate(Opts, NewOps.front(), SE, PreferScalable);
+    Immediate Result = extractImmediate(NewOps.front(), SE, PreferScalable);
     if (Result.isNonZero())
       S = SE.getAddRecExpr(NewOps, AR->getLoop(),
                            // FIXME: AR->getNoWrapFlags(SCEV::FlagNW)
                            SCEV::FlagNone);
     return Result;
   }
-  return extractImmediateOperand(Opts, {S}, SE, PreferScalable);
+  return extractImmediateOperand({S}, SE, PreferScalable);
 }
 
 /// If S involves the addition of a GlobalValue address, return that symbol, and
@@ -1090,7 +1086,6 @@ namespace {
 
 /// This class is used to measure and compare candidate formulae.
 class Cost {
-  const ScalarOptions *Opts = nullptr;
   const Loop *L = nullptr;
   ScalarEvolution *SE = nullptr;
   const TargetTransformInfo *TTI = nullptr;
@@ -1099,9 +1094,9 @@ class Cost {
 
 public:
   Cost() = delete;
-  Cost(const ScalarOptions &Opts, const Loop *L, ScalarEvolution &SE,
-       const TargetTransformInfo &TTI, TTI::AddressingModeKind AMK)
-      : Opts(&Opts), L(L), SE(&SE), TTI(&TTI), AMK(AMK) {
+  Cost(const Loop *L, ScalarEvolution &SE, const TargetTransformInfo &TTI,
+       TTI::AddressingModeKind AMK)
+      : L(L), SE(&SE), TTI(&TTI), AMK(AMK) {
     C.Insns = 0;
     C.NumRegs = 0;
     C.AddRecCost = 0;
@@ -1357,7 +1352,8 @@ void Cost::RateRegister(const Formula &F, const SCEV *Reg,
 
   // Rough heuristic; favor registers which don't require extra setup
   // instructions in the preheader.
-  C.SetupCost += getSetupCost(Reg, Opts->lsr_setupcost_depth_limit, *TTI);
+  C.SetupCost +=
+      getSetupCost(Reg, ScalarOptions::lsr_setupcost_depth_limit, *TTI);
   // Ensure we don't, even with the recusion limit, produce invalid costs.
   C.SetupCost = std::min<unsigned>(C.SetupCost, 1 << 16);
 
@@ -1782,8 +1778,7 @@ static InstructionCost getScalingFactorCost(const TargetTransformInfo &TTI,
   llvm_unreachable("Invalid LSRUse Kind!");
 }
 
-static bool isAlwaysFoldable(const ScalarOptions &Opts,
-                             const TargetTransformInfo &TTI,
+static bool isAlwaysFoldable(const TargetTransformInfo &TTI,
                              LSRUse::KindType Kind, MemAccessTy AccessTy,
                              GlobalValue *BaseGV, Immediate BaseOffset,
                              bool HasBaseReg) {
@@ -1815,8 +1810,7 @@ static bool isAlwaysFoldable(const ScalarOptions &Opts,
                               HasBaseReg, Scale);
 }
 
-static bool isAlwaysFoldable(const ScalarOptions &Opts,
-                             const TargetTransformInfo &TTI,
+static bool isAlwaysFoldable(const TargetTransformInfo &TTI,
                              ScalarEvolution &SE, Immediate MinOffset,
                              Immediate MaxOffset, LSRUse::KindType Kind,
                              MemAccessTy AccessTy, const SCEV *S,
@@ -1827,7 +1821,7 @@ static bool isAlwaysFoldable(const ScalarOptions &Opts,
   // Conservatively, create an address with an immediate and a
   // base and a scale.
   SCEVUse SCopy = S;
-  Immediate BaseOffset = extractImmediate(Opts, SCopy, SE);
+  Immediate BaseOffset = extractImmediate(SCopy, SE);
   GlobalValue *BaseGV = ExtractSymbol(SCopy, SE);
 
   // If there's anything else involved, it's not foldable.
@@ -1915,7 +1909,6 @@ struct ChainUsers {
 
 /// This class holds state for the main loop strength reduction logic.
 class LSRInstance {
-  const ScalarOptions &Opts;
   IVUsers &IU;
   ScalarEvolution &SE;
   DominatorTree &DT;
@@ -2080,16 +2073,15 @@ public:
   // experimentation with the NewPM which requires LCSSA preservation while
   // some of the details are worked out in LSR. Eventually it should be set
   // to true and removed.
-  LSRInstance(const ScalarOptions &Opts, Loop *L, IVUsers &IU,
-              ScalarEvolution &SE, DominatorTree &DT, LoopInfo &LI,
-              const TargetTransformInfo &TTI, TargetLibraryInfo &TLI,
-              MemorySSAUpdater *MSSAU, bool PreserveLCSSA);
+  LSRInstance(Loop *L, IVUsers &IU, ScalarEvolution &SE, DominatorTree &DT,
+              LoopInfo &LI, const TargetTransformInfo &TTI,
+              TargetLibraryInfo &TLI, MemorySSAUpdater *MSSAU,
+              bool PreserveLCSSA);
 
   bool getChanged() const { return Changed; }
   const SmallVectorImpl<WeakVH> &getScalarEvolutionIVs() const {
     return ScalarEvolutionIVs;
   }
-
 };
 
 } // end anonymous namespace
@@ -2634,12 +2626,12 @@ bool LSRInstance::reconcileNewOffset(LSRUse &LU, Immediate NewOffset,
 
   // Conservatively assume HasBaseReg is true for now.
   if (Immediate::isKnownLT(NewOffset, LU.MinOffset)) {
-    if (!isAlwaysFoldable(Opts, TTI, Kind, NewAccessTy, /*BaseGV=*/nullptr,
+    if (!isAlwaysFoldable(TTI, Kind, NewAccessTy, /*BaseGV=*/nullptr,
                           LU.MaxOffset - NewOffset, HasBaseReg))
       return false;
     NewMinOffset = NewOffset;
   } else if (Immediate::isKnownGT(NewOffset, LU.MaxOffset)) {
-    if (!isAlwaysFoldable(Opts, TTI, Kind, NewAccessTy, /*BaseGV=*/nullptr,
+    if (!isAlwaysFoldable(TTI, Kind, NewAccessTy, /*BaseGV=*/nullptr,
                           NewOffset - LU.MinOffset, HasBaseReg))
       return false;
     NewMaxOffset = NewOffset;
@@ -2668,11 +2660,11 @@ std::pair<size_t, Immediate> LSRInstance::getUse(const SCEV *&Expr,
   const SCEV *Copy = Expr;
   SCEVUse ExprUse = Expr;
   Immediate Offset = extractImmediate(
-      Opts, ExprUse, SE, AccessTy.MemTy && AccessTy.MemTy->isScalableTy());
+      ExprUse, SE, AccessTy.MemTy && AccessTy.MemTy->isScalableTy());
   Expr = ExprUse;
 
   // Basic uses can't accept any offset, for example.
-  if (!isAlwaysFoldable(Opts, TTI, Kind, AccessTy, /*BaseGV=*/nullptr, Offset,
+  if (!isAlwaysFoldable(TTI, Kind, AccessTy, /*BaseGV=*/nullptr, Offset,
                         /*HasBaseReg=*/true)) {
     Expr = Copy;
     Offset = Immediate::getFixed(0);
@@ -3188,9 +3180,8 @@ void LSRInstance::FinalizeChain(IVChain &Chain) {
 }
 
 /// Return true if the IVInc can be folded into an addressing mode.
-static bool canFoldIVIncExpr(const ScalarOptions &Opts, const SCEV *IncExpr,
-                             Instruction *UserInst, Value *Operand,
-                             const TargetTransformInfo &TTI) {
+static bool canFoldIVIncExpr(const SCEV *IncExpr, Instruction *UserInst,
+                             Value *Operand, const TargetTransformInfo &TTI) {
   const SCEVConstant *IncConst = dyn_cast<SCEVConstant>(IncExpr);
   Immediate IncOffset = Immediate::getZero();
   if (IncConst) {
@@ -3210,7 +3201,7 @@ static bool canFoldIVIncExpr(const ScalarOptions &Opts, const SCEV *IncExpr,
     return false;
 
   MemAccessTy AccessTy = getAccessType(TTI, UserInst, Operand);
-  if (!isAlwaysFoldable(Opts, TTI, LSRUse::Address, AccessTy,
+  if (!isAlwaysFoldable(TTI, LSRUse::Address, AccessTy,
                         /*BaseGV=*/nullptr, IncOffset, /*HasBaseReg=*/false))
     return false;
 
@@ -3281,7 +3272,7 @@ void LSRInstance::GenerateIVChain(const IVChain &Chain,
     bool FoundBase = false;
     for (auto [MapScev, MapIVOper] : reverse(Bases)) {
       const SCEV *Remainder = SE.getMinusSCEV(Accum, MapScev);
-      if (canFoldIVIncExpr(Opts, Remainder, Inc.UserInst, Inc.IVOperand, TTI)) {
+      if (canFoldIVIncExpr(Remainder, Inc.UserInst, Inc.IVOperand, TTI)) {
         if (!Remainder->isZero()) {
           Rewriter.clearPostInc();
           Value *IncV = Rewriter.expandCodeFor(Remainder, IntTy, InsertPt);
@@ -3305,8 +3296,7 @@ void LSRInstance::GenerateIVChain(const IVChain &Chain,
       IVOper = Rewriter.expandCodeFor(IVOperExpr, IVTy, InsertPt);
 
       // If an IV increment can't be folded, use it as the next IV value.
-      if (!canFoldIVIncExpr(Opts, LeftOverExpr, Inc.UserInst, Inc.IVOperand,
-                            TTI)) {
+      if (!canFoldIVIncExpr(LeftOverExpr, Inc.UserInst, Inc.IVOperand, TTI)) {
         assert(IVTy == IVOper->getType() && "inconsistent IV increment type");
         Bases.emplace_back(Accum, IVOper);
         IVSrc = IVOper;
@@ -3761,7 +3751,7 @@ void LSRInstance::GenerateReassociationsImpl(LSRUse &LU, unsigned LUIdx,
 
     // Don't pull a constant into a register if the constant could be folded
     // into an immediate field.
-    if (isAlwaysFoldable(Opts, TTI, SE, LU.MinOffset, LU.MaxOffset, LU.Kind,
+    if (isAlwaysFoldable(TTI, SE, LU.MinOffset, LU.MaxOffset, LU.Kind,
                          LU.AccessTy, *J, Base.getNumRegs() > 1))
       continue;
 
@@ -3772,7 +3762,7 @@ void LSRInstance::GenerateReassociationsImpl(LSRUse &LU, unsigned LUIdx,
     // Don't leave just a constant behind in a register if the constant could
     // be folded into an immediate field.
     if (InnerAddOps.size() == 1 &&
-        isAlwaysFoldable(Opts, TTI, SE, LU.MinOffset, LU.MaxOffset, LU.Kind,
+        isAlwaysFoldable(TTI, SE, LU.MinOffset, LU.MaxOffset, LU.Kind,
                          LU.AccessTy, InnerAddOps[0], Base.getNumRegs() > 1))
       continue;
 
@@ -4003,7 +3993,7 @@ void LSRInstance::GenerateConstantOffsetsImpl(
   // TODO: It likely makes sense to extract the immediate corresponding to the
   // access type (i.e., set PreferScalable to AccessTy.MemTy &&
   // AccessTy.MemTy->isScalableTy()).
-  Immediate Imm = extractImmediate(Opts, G, SE, /*PreferScalable=*/false);
+  Immediate Imm = extractImmediate(G, SE, /*PreferScalable=*/false);
   if (G->isZero() || Imm.isZero() ||
       !Base.BaseOffset.isCompatibleImmediate(Imm))
     return;
@@ -4333,7 +4323,7 @@ void LSRInstance::GenerateCrossUseConstantOffsets() {
   for (const SCEV *Use : RegUses) {
     SCEVUse Reg = Use; // Make a copy for extractImmediate to modify.
     // TODO: Extract both scalable and fixed immediates (if present)?
-    Immediate Imm = extractImmediate(Opts, Reg, SE);
+    Immediate Imm = extractImmediate(Reg, SE);
     auto Pair = Map.try_emplace(Reg);
     if (Pair.second)
       Sequence.push_back(Reg);
@@ -4577,7 +4567,7 @@ void LSRInstance::FilterOutUndesirableDedicatedRegisters() {
       // avoids the need to recompute this information across formulae using the
       // same bad AddRec. Passing LoserRegs is also essential unless we remove
       // the corresponding bad register from the Regs set.
-      Cost CostF(Opts, L, SE, TTI, AMK);
+      Cost CostF(L, SE, TTI, AMK);
       Regs.clear();
       CostF.RateFormula(F, Regs, VisitedRegs, LU, &LoserRegs);
       if (CostF.isLoser()) {
@@ -4608,7 +4598,7 @@ void LSRInstance::FilterOutUndesirableDedicatedRegisters() {
 
         Formula &Best = LU.Formulae[P.first->second];
 
-        Cost CostBest(Opts, L, SE, TTI, AMK);
+        Cost CostBest(L, SE, TTI, AMK);
         Regs.clear();
         CostBest.RateFormula(Best, Regs, VisitedRegs, LU);
         if (CostF.isLess(CostBest))
@@ -4636,12 +4626,12 @@ size_t LSRInstance::EstimateSearchSpaceComplexity() const {
   size_t Power = 1;
   for (const LSRUse &LU : Uses) {
     size_t FSize = LU.Formulae.size();
-    if (FSize >= Opts.lsr_complexity_limit) {
-      Power = Opts.lsr_complexity_limit;
+    if (FSize >= ScalarOptions::lsr_complexity_limit) {
+      Power = ScalarOptions::lsr_complexity_limit;
       break;
     }
     Power *= FSize;
-    if (Power >= Opts.lsr_complexity_limit)
+    if (Power >= ScalarOptions::lsr_complexity_limit)
       break;
   }
   return Power;
@@ -4651,7 +4641,7 @@ size_t LSRInstance::EstimateSearchSpaceComplexity() const {
 /// won't help reduce register pressure (though it may not necessarily hurt
 /// register pressure); remove it to simplify the system.
 void LSRInstance::NarrowSearchSpaceByDetectingSupersets() {
-  if (EstimateSearchSpaceComplexity() >= Opts.lsr_complexity_limit) {
+  if (EstimateSearchSpaceComplexity() >= ScalarOptions::lsr_complexity_limit) {
     for (size_t LUIdx = 0, NumUses = Uses.size(); LUIdx != NumUses; ++LUIdx) {
       LSRUse &LU = Uses[LUIdx];
       bool Any = false;
@@ -4707,7 +4697,7 @@ void LSRInstance::NarrowSearchSpaceByDetectingSupersets() {
 /// When there are many registers for expressions like A, A+1, A+2, etc.,
 /// allocate a single register for them.
 void LSRInstance::NarrowSearchSpaceByCollapsingUnrolledCode() {
-  if (EstimateSearchSpaceComplexity() < Opts.lsr_complexity_limit)
+  if (EstimateSearchSpaceComplexity() < ScalarOptions::lsr_complexity_limit)
     return;
 
   // This is especially useful for unrolled loops.
@@ -4773,7 +4763,7 @@ void LSRInstance::NarrowSearchSpaceByCollapsingUnrolledCode() {
 /// we've done more filtering, as it may be able to find more formulae to
 /// eliminate.
 void LSRInstance::NarrowSearchSpaceByRefilteringUndesirableDedicatedRegisters(){
-  if (EstimateSearchSpaceComplexity() >= Opts.lsr_complexity_limit) {
+  if (EstimateSearchSpaceComplexity() >= ScalarOptions::lsr_complexity_limit) {
     FilterOutUndesirableDedicatedRegisters();
   }
 }
@@ -4788,7 +4778,7 @@ void LSRInstance::NarrowSearchSpaceByRefilteringUndesirableDedicatedRegisters(){
 /// reg heuristic will often keep the formulae with the same Scale and
 /// ScaledReg and filter others, and we want to avoid that if possible.
 void LSRInstance::NarrowSearchSpaceByFilterFormulaWithSameScaledReg() {
-  if (EstimateSearchSpaceComplexity() < Opts.lsr_complexity_limit)
+  if (EstimateSearchSpaceComplexity() < ScalarOptions::lsr_complexity_limit)
     return;
 
   // Map the "Scale * ScaledReg" pair to the best formula of current LSRUse.
@@ -4822,8 +4812,8 @@ void LSRInstance::NarrowSearchSpaceByFilterFormulaWithSameScaledReg() {
 
       // If the new register numbers are the same, choose the Formula with
       // less Cost.
-      Cost CostFA(Opts, L, SE, TTI, AMK);
-      Cost CostFB(Opts, L, SE, TTI, AMK);
+      Cost CostFA(L, SE, TTI, AMK);
+      Cost CostFB(L, SE, TTI, AMK);
       Regs.clear();
       CostFA.RateFormula(FA, Regs, VisitedRegs, LU);
       Regs.clear();
@@ -4862,7 +4852,7 @@ void LSRInstance::NarrowSearchSpaceByFilterFormulaWithSameScaledReg() {
 void LSRInstance::NarrowSearchSpaceByFilterPostInc() {
   if (AMK != TTI::AMK_PostIndexed)
     return;
-  if (EstimateSearchSpaceComplexity() < Opts.lsr_complexity_limit)
+  if (EstimateSearchSpaceComplexity() < ScalarOptions::lsr_complexity_limit)
     return;
 
   for (size_t LUIdx = 0, NumUses = Uses.size(); LUIdx != NumUses; ++LUIdx) {
@@ -4892,13 +4882,13 @@ void LSRInstance::NarrowSearchSpaceByFilterPostInc() {
     if (Any)
       LU.RecomputeRegs(LUIdx, RegUses);
 
-    if (EstimateSearchSpaceComplexity() < Opts.lsr_complexity_limit)
+    if (EstimateSearchSpaceComplexity() < ScalarOptions::lsr_complexity_limit)
       break;
   }
 }
 
 void LSRInstance::NarrowSearchSpaceByMergingUsesOutsideLoop() {
-  if (EstimateSearchSpaceComplexity() < Opts.lsr_complexity_limit)
+  if (EstimateSearchSpaceComplexity() < ScalarOptions::lsr_complexity_limit)
     return;
 
   for (size_t LUIdx = 0, NumUses = Uses.size(); LUIdx != NumUses; ++LUIdx) {
@@ -4990,7 +4980,8 @@ void LSRInstance::NarrowSearchSpaceByPickingWinnerRegs() {
   // With all other options exhausted, loop until the system is simple
   // enough to handle.
   SmallPtrSet<const SCEV *, 4> Taken;
-  while (EstimateSearchSpaceComplexity() >= Opts.lsr_complexity_limit) {
+  while (EstimateSearchSpaceComplexity() >=
+         ScalarOptions::lsr_complexity_limit) {
     // Ok, we have too many of formulae on our hands to conveniently handle.
     // Use a rough heuristic to thin out the list.
 
@@ -5097,7 +5088,7 @@ void LSRInstance::SolveRecurse(SmallVectorImpl<const Formula *> &Solution,
       ReqRegs.insert(S);
 
   SmallPtrSet<const SCEV *, 16> NewRegs;
-  Cost NewCost(Opts, L, SE, TTI, AMK);
+  Cost NewCost(L, SE, TTI, AMK);
   for (const Formula &F : LU.Formulae) {
     // Ignore formulae which may not be ideal in terms of register reuse of
     // ReqRegs.  The formula should use all required registers before
@@ -5147,9 +5138,9 @@ void LSRInstance::SolveRecurse(SmallVectorImpl<const Formula *> &Solution,
 /// vector.
 void LSRInstance::Solve(SmallVectorImpl<const Formula *> &Solution) const {
   SmallVector<const Formula *, 8> Workspace;
-  Cost SolutionCost(Opts, L, SE, TTI, AMK);
+  Cost SolutionCost(L, SE, TTI, AMK);
   SolutionCost.Lose();
-  Cost CurCost(Opts, L, SE, TTI, AMK);
+  Cost CurCost(L, SE, TTI, AMK);
   SmallPtrSet<const SCEV *, 16> CurRegs;
   DenseSet<const SCEV *> VisitedRegs;
   Workspace.reserve(Uses.size());
@@ -5772,14 +5763,14 @@ void LSRInstance::ImplementSolution(
 
 }
 
-LSRInstance::LSRInstance(const ScalarOptions &Opts, Loop *L, IVUsers &IU,
-                         ScalarEvolution &SE, DominatorTree &DT, LoopInfo &LI,
+LSRInstance::LSRInstance(Loop *L, IVUsers &IU, ScalarEvolution &SE,
+                         DominatorTree &DT, LoopInfo &LI,
                          const TargetTransformInfo &TTI, TargetLibraryInfo &TLI,
                          MemorySSAUpdater *MSSAU, bool PreserveLCSSA)
-    : Opts(Opts), IU(IU), SE(SE), DT(DT), LI(LI), TLI(TLI), TTI(TTI),
-      L(L), MSSAU(MSSAU), AMK(TTI.getPreferredAddressingMode(L, &SE)),
+    : IU(IU), SE(SE), DT(DT), LI(LI), TLI(TLI), TTI(TTI), L(L), MSSAU(MSSAU),
+      AMK(TTI.getPreferredAddressingMode(L, &SE)),
       Rewriter(SE, "lsr", PreserveLCSSA), ShouldPreserveLCSSA(PreserveLCSSA),
-      BaselineCost(Opts, L, SE, TTI, AMK) {
+      BaselineCost(L, SE, TTI, AMK) {
   // If LoopSimplify form is not available, stay out of trouble.
   if (!L->isLoopSimplifyForm())
     return;
@@ -6545,7 +6536,6 @@ static bool ReduceLoopStrength(Loop *L, IVUsers &IU, ScalarEvolution &SE,
                                const TargetTransformInfo &TTI,
                                TargetLibraryInfo &TLI, MemorySSA *MSSA,
                                bool PreserveLCSSA) {
-  const ScalarOptions &Opts = getScalarOptions(*L);
 
   // Debug preservation - before we start removing anything identify which DVI
   // meet the salvageable criteria and store their DIExpression and SCEVs.
@@ -6557,8 +6547,8 @@ static bool ReduceLoopStrength(Loop *L, IVUsers &IU, ScalarEvolution &SE,
   MemorySSAUpdater *MSSAU = MSSA ? &MSSAUStorage : nullptr;
 
   // Run the main LSR transformation.
-  const LSRInstance &Reducer = LSRInstance(Opts, L, IU, SE, DT, LI, TTI, TLI,
-                                           MSSAU, PreserveLCSSA);
+  const LSRInstance &Reducer =
+      LSRInstance(L, IU, SE, DT, LI, TTI, TLI, MSSAU, PreserveLCSSA);
   Changed |= Reducer.getChanged();
 
   // Remove any extra phis created by processing inner loops.

@@ -597,7 +597,7 @@ bool LoopVectorizationPlanner::isMoreProfitable(const VectorizationFactor &A,
     if (B.Width.isFixed())
       std::swap(FixedCost, ScalableCost);
 
-    ScalableCost *= Opts.scalable_epilogue_vf_cost_scale_factor;
+    ScalableCost *= VectorizeOptions::scalable_epilogue_vf_cost_scale_factor;
 
     if (FixedCost <= ScalableCost)
       return A.Width.isFixed();

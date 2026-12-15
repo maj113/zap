@@ -55,13 +55,10 @@ using namespace clang;
 using namespace llvm;
 
 // Path and name of file used for profile generation
-static std::string
-getProfileGenName(const cl::LibraryOptionsContext &LibraryOptions,
-                  const CodeGenOptions &CodeGenOpts) {
-  std::string FileName =
-      CodeGenOpts.InstrProfileOutput.empty()
-          ? llvm::driver::getDefaultProfileGenName(LibraryOptions)
-          : CodeGenOpts.InstrProfileOutput;
+static std::string getProfileGenName(const CodeGenOptions &CodeGenOpts) {
+  std::string FileName = CodeGenOpts.InstrProfileOutput.empty()
+                             ? llvm::driver::getDefaultProfileGenName()
+                             : CodeGenOpts.InstrProfileOutput;
   if (CodeGenOpts.ContinuousProfileSync)
     FileName = "%c" + FileName;
   return FileName;
@@ -365,8 +362,6 @@ void EmitAssemblyHelper::CreateTargetMachine(bool MustCreateTM) {
   if (Keep) {
     if (auto It = Kept.find(Key); It != Kept.end()) {
       TM = It->second;
-      TM->Options.MCOptions.LibraryOptions =
-          &TheModule->getContext().getLibraryOptions();
       return;
     }
   }
@@ -374,8 +369,6 @@ void EmitAssemblyHelper::CreateTargetMachine(bool MustCreateTM) {
   llvm::TargetOptions Options;
   if (!initTargetOptions(CI, Diags, Options, MustCreateTM))
     return;
-  Options.MCOptions.LibraryOptions =
-      &TheModule->getContext().getLibraryOptions();
   OwnedTM.reset(TheTarget->createTargetMachine(
       Triple, TargetOpts.CPU, FeaturesStr, Options, RM, CM, OptLevel));
   TM = OwnedTM.get();
@@ -407,18 +400,15 @@ static OptimizationLevel mapToLevel(const CodeGenOptions &Opts) {
 
 void EmitAssemblyHelper::RunOptimizationPipeline(
     BackendAction Action, std::unique_ptr<raw_pwrite_stream> &OS) {
-  const cl::LibraryOptionsContext &LibraryOptions =
-      TheModule->getContext().getLibraryOptions();
   std::optional<PGOOptions> PGOOpt;
 
   if (CodeGenOpts.hasProfileIRInstr())
     // -fprofile-generate.
-    PGOOpt = PGOOptions(getProfileGenName(LibraryOptions, CodeGenOpts), "", "",
-                        /*MemoryProfile=*/"", PGOOptions::IRInstr,
-                        PGOOptions::NoCSAction, PGOOptions::ColdFuncOpt::Default,
-                        CodeGenOpts.DebugInfoForProfiling,
-                        /*PseudoProbeForProfiling=*/false,
-                        CodeGenOpts.AtomicProfileUpdate);
+    PGOOpt = PGOOptions(
+        getProfileGenName(CodeGenOpts), "", "",
+        /*MemoryProfile=*/"", PGOOptions::IRInstr, PGOOptions::NoCSAction,
+        PGOOptions::ColdFuncOpt::Default, CodeGenOpts.DebugInfoForProfiling,
+        /*PseudoProbeForProfiling=*/false, CodeGenOpts.AtomicProfileUpdate);
   else if (CodeGenOpts.hasProfileIRUse()) {
     // -fprofile-use.
     auto CSAction = CodeGenOpts.hasProfileCSIRUse() ? PGOOptions::CSIRUse
@@ -442,11 +432,11 @@ void EmitAssemblyHelper::RunOptimizationPipeline(
     if (PGOOpt) {
       assert(PGOOpt->Action != PGOOptions::IRInstr &&
              "Cannot run CSProfileGen pass with ProfileGen pass");
-      PGOOpt->CSProfileGenFile = getProfileGenName(LibraryOptions, CodeGenOpts);
+      PGOOpt->CSProfileGenFile = getProfileGenName(CodeGenOpts);
       PGOOpt->CSAction = PGOOptions::CSIRInstr;
     } else
       PGOOpt = PGOOptions(
-          "", getProfileGenName(LibraryOptions, CodeGenOpts), "",
+          "", getProfileGenName(CodeGenOpts), "",
           /*MemoryProfile=*/"", PGOOptions::NoAction, PGOOptions::CSIRInstr,
           PGOOptions::ColdFuncOpt::Default, CodeGenOpts.DebugInfoForProfiling);
   }

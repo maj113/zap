@@ -29,7 +29,6 @@
 
 namespace llvm {
 
-struct AnalysisOptions;
 class AssumptionCache;
 class DominatorTree;
 class PHITransAddr;
@@ -289,7 +288,6 @@ public:
 /// must-alias'd pointers instead of all pointers interacts well with the
 /// internal caching mechanism.
 class MemoryDependenceResults {
-  const AnalysisOptions &Opts;
 
   // A map from instructions to their dependency.
   using LocalDepMapType = DenseMap<Instruction *, MemDepResult>;

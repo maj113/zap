@@ -39,8 +39,7 @@ using namespace lld::coff;
 
 lto::Config BitcodeCompiler::createConfig() {
   lto::Config c;
-  c.LibraryOptions = &ctx.config.libraryOptions;
-  c.Options = getTargetOptions(ctx.config.libraryOptions);
+  c.Options = getTargetOptions();
   c.Options.EmitAddrsig = true;
   c.Options.MachineCodeGenThreads = ctx.config.ltoCGThreads;
 

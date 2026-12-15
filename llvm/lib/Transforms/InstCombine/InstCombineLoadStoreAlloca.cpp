@@ -537,7 +537,8 @@ Instruction *InstCombinerImpl::visitAllocaInst(AllocaInst &AI) {
   // is only subsequently read.
   SmallVector<Instruction *, 4> ToDelete;
   if (MemTransferInst *Copy = isOnlyCopiedFromConstantMemory(
-          AA, &AI, ToDelete, CLOpts.max_copied_from_constant_users)) {
+          AA, &AI, ToDelete,
+          InstCombineCLOptions::max_copied_from_constant_users)) {
     Value *TheSrc = Copy->getSource();
     Align AllocaAlign = AI.getAlign();
     Align SourceAlign = getOrEnforceKnownAlignment(
@@ -779,7 +780,7 @@ static Instruction *unpackLoadToAggregate(InstCombinerImpl &IC, LoadInst &LI) {
     // arrays of arbitrary size but this has a terrible impact on compile time.
     // The threshold here is chosen arbitrarily, maybe needs a little bit of
     // tuning.
-    if (NumElements > IC.CLOpts.maxarray_size)
+    if (NumElements > InstCombineCLOptions::maxarray_size)
       return nullptr;
 
     const DataLayout &DL = IC.getDataLayout();
@@ -1424,7 +1425,7 @@ static bool unpackStoreToAggregate(InstCombinerImpl &IC, StoreInst &SI) {
     // arrays of arbitrary size but this has a terrible impact on compile time.
     // The threshold here is chosen arbitrarily, maybe needs a little bit of
     // tuning.
-    if (NumElements > IC.CLOpts.maxarray_size)
+    if (NumElements > InstCombineCLOptions::maxarray_size)
       return false;
 
     const DataLayout &DL = IC.getDataLayout();

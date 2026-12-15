@@ -81,16 +81,15 @@ TargetTransformInfo::UnrollingPreferences llvm::gatherUnrollingPreferences(
     OptimizationRemarkEmitter &ORE, int OptLevel,
     std::optional<bool> UserAllowPartial, std::optional<bool> UserRuntime,
     std::optional<bool> UserUpperBound) {
-  const ScalarOptions &Opts = getScalarOptions(*L);
   TargetTransformInfo::UnrollingPreferences UP;
 
   // Set up the defaults
-  UP.Threshold = OptLevel > 2 ? Opts.unroll_threshold_aggressive
-                              : Opts.unroll_threshold_default;
+  UP.Threshold = OptLevel > 2 ? ScalarOptions::unroll_threshold_aggressive
+                              : ScalarOptions::unroll_threshold_default;
   UP.MaxPercentThresholdBoost = 400;
-  UP.OptSizeThreshold = Opts.unroll_optsize_threshold;
+  UP.OptSizeThreshold = ScalarOptions::unroll_optsize_threshold;
   UP.PartialThreshold = 150;
-  UP.PartialOptSizeThreshold = Opts.unroll_optsize_threshold;
+  UP.PartialOptSizeThreshold = ScalarOptions::unroll_optsize_threshold;
   UP.DefaultUnrollRuntimeCount = 8;
   UP.MaxCount = std::numeric_limits<unsigned>::max();
   UP.MaxUpperBound = 8;
@@ -610,10 +609,9 @@ static unsigned getFullUnrollBoostingFactor(const EstimatedUnrollCost &Cost,
 }
 
 static std::optional<unsigned>
-shouldPragmaUnroll(const ScalarOptions &Opts, Loop *L,
-                   const UnrollPragmaInfo &PInfo, const unsigned TripMultiple,
-                   const unsigned TripCount, unsigned MaxTripCount,
-                   const UnrollCostEstimator UCE,
+shouldPragmaUnroll(Loop *L, const UnrollPragmaInfo &PInfo,
+                   const unsigned TripMultiple, const unsigned TripCount,
+                   unsigned MaxTripCount, const UnrollCostEstimator UCE,
                    const TargetTransformInfo::UnrollingPreferences &UP,
                    OptimizationRemarkEmitter *ORE) {
 
@@ -638,14 +636,15 @@ shouldPragmaUnroll(const ScalarOptions &Opts, Loop *L,
       // Certain cases with UBSAN can cause trip count to be calculated as
       // INT_MAX, Block full unrolling at a reasonable limit so that the
       // compiler doesn't hang trying to unroll the loop. See PR77842
-      if (TripCount > Opts.pragma_unroll_full_max_iterations) {
+      if (TripCount > ScalarOptions::pragma_unroll_full_max_iterations) {
         ORE->emit([&]() {
           return OptimizationRemarkAnalysis(DEBUG_TYPE,
                                             "PragmaFullUnrollTripCountTooLarge",
                                             L->getStartLoc(), L->getHeader())
                  << "may be unable to fully unroll loop: trip count "
                  << ore::NV("TripCount", TripCount) << " exceeds limit "
-                 << ore::NV("Limit", Opts.pragma_unroll_full_max_iterations);
+                 << ore::NV("Limit",
+                            ScalarOptions::pragma_unroll_full_max_iterations);
         });
         return std::nullopt;
       }
@@ -755,7 +754,7 @@ shouldPartialUnroll(const unsigned LoopSize, const unsigned TripCount,
 static unsigned
 shouldRuntimeUnroll(Loop *L, unsigned MaxTripCount, unsigned TripMultiple,
                     const UnrollCostEstimator &UCE,
-                    const UnrollPragmaInfo &PInfo, const ScalarOptions &Opts,
+                    const UnrollPragmaInfo &PInfo,
                     TargetTransformInfo::UnrollingPreferences &UP) {
   // Don't unroll a runtime trip count loop when it is disabled.
   if (PInfo.PragmaRuntimeUnrollDisable) {
@@ -770,7 +769,7 @@ shouldRuntimeUnroll(Loop *L, unsigned MaxTripCount, unsigned TripMultiple,
   // Check if the runtime trip count is too small when profile is available.
   if (L->getHeader()->getParent()->hasProfileData()) {
     if (auto ProfileTripCount = getLoopEstimatedTripCount(L)) {
-      if (*ProfileTripCount < Opts.flat_loop_tripcount_threshold)
+      if (*ProfileTripCount < ScalarOptions::flat_loop_tripcount_threshold)
         return 0;
       else
         UP.AllowExpensiveTripCount = true;
@@ -819,7 +818,6 @@ unsigned llvm::computeUnrollCount(
     const unsigned TripMultiple, const UnrollCostEstimator &UCE,
     TargetTransformInfo::UnrollingPreferences &UP,
     TargetTransformInfo::PeelingPreferences &PP) {
-  const ScalarOptions &Opts = getScalarOptions(*L);
 
   unsigned LoopSize = UCE.getRolledLoopSize();
 
@@ -841,9 +839,8 @@ unsigned llvm::computeUnrollCount(
 
   // Check for an explicit unroll count.
   // Unroll count set by pragma.
-  if (auto UnrollFactor =
-          shouldPragmaUnroll(Opts, L, PInfo, TripMultiple, TripCount,
-                             MaxTripCount, UCE, UP, ORE)) {
+  if (auto UnrollFactor = shouldPragmaUnroll(L, PInfo, TripMultiple, TripCount,
+                                             MaxTripCount, UCE, UP, ORE)) {
     if (PInfo.PragmaCount > 0) {
       UP.AllowExpensiveTripCount = true;
       UP.Force = true;
@@ -854,9 +851,10 @@ unsigned llvm::computeUnrollCount(
       // If the loop has an unrolling pragma, we want to be more aggressive with
       // unrolling limits. Set thresholds to at least the PragmaUnrollThreshold
       // value which is larger than the default limits.
-      UP.Threshold = std::max(UP.Threshold, Opts.pragma_unroll_threshold);
+      UP.Threshold =
+          std::max(UP.Threshold, ScalarOptions::pragma_unroll_threshold);
       UP.PartialThreshold =
-          std::max(UP.PartialThreshold, Opts.pragma_unroll_threshold);
+          std::max(UP.PartialThreshold, ScalarOptions::pragma_unroll_threshold);
     }
   }
 
@@ -907,8 +905,7 @@ unsigned llvm::computeUnrollCount(
          "All cases when TripCount is constant should be covered here.");
 
   // 7th priority is runtime unrolling.
-  return shouldRuntimeUnroll(L, MaxTripCount, TripMultiple, UCE, PInfo, Opts,
-                             UP);
+  return shouldRuntimeUnroll(L, MaxTripCount, TripMultiple, UCE, PInfo, UP);
 }
 
 static LoopUnrollResult
@@ -1302,7 +1299,7 @@ PreservedAnalyses LoopUnrollPass::run(Function &F,
 
   // Cache the number of loops in each top-level nest. The gated transforms
   // never add loops to the worklist, so the counts stay a safe upper bound.
-  const unsigned MaxNestLoops = getScalarOptions(F).unroll_max_nest_loops;
+  const unsigned MaxNestLoops = ScalarOptions::unroll_max_nest_loops;
   DenseMap<const Loop *, unsigned> TopLevelNestSize;
   if (MaxNestLoops)
     for (const Loop *TopL : LI)

@@ -73,11 +73,10 @@ struct SampledInstrumentationConfig {
   bool IsFastSampling;
 };
 
-static SampledInstrumentationConfig
-getSampledInstrumentationConfig(const InstrumentationOptions &Opts) {
+static SampledInstrumentationConfig getSampledInstrumentationConfig() {
   SampledInstrumentationConfig config;
-  config.BurstDuration = Opts.sampled_instr_burst_duration;
-  config.Period = Opts.sampled_instr_period;
+  config.BurstDuration = InstrumentationOptions::sampled_instr_burst_duration;
+  config.Period = InstrumentationOptions::sampled_instr_period;
   if (config.BurstDuration > config.Period)
     report_fatal_error(
         "SampledBurstDuration must be less than or equal to SampledPeriod");
@@ -130,17 +129,15 @@ static bool profDataReferencedByCode(const Module &M) {
 
 class InstrLowerer final {
 public:
-  InstrLowerer(const InstrumentationOptions &Opts, Module &M,
-               const InstrProfOptions &Options,
+  InstrLowerer(Module &M, const InstrProfOptions &Options,
                function_ref<const TargetLibraryInfo &(Function &F)> GetTLI,
                bool IsCS)
-      : Opts(Opts), M(M), Options(Options), TT(M.getTargetTriple()), IsCS(IsCS),
+      : M(M), Options(Options), TT(M.getTargetTriple()), IsCS(IsCS),
         GetTLI(GetTLI), DataReferencedByCode(profDataReferencedByCode(M)) {}
 
   bool lower();
 
 private:
-  const InstrumentationOptions &Opts;
   Module &M;
   const InstrProfOptions Options;
   const Triple TT;
@@ -374,10 +371,9 @@ private:
 class PGOCounterPromoter {
 public:
   PGOCounterPromoter(
-      const InstrumentationOptions &Opts,
       DenseMap<Loop *, SmallVector<LoadStorePair, 8>> &LoopToCands,
       Loop &CurLoop, LoopInfo &LI, BlockFrequencyInfo *BFI, bool IsAtomic)
-      : Opts(Opts), LoopToCandidates(LoopToCands), L(CurLoop), LI(LI), BFI(BFI),
+      : LoopToCandidates(LoopToCands), L(CurLoop), LI(LI), BFI(BFI),
         IsAtomic(IsAtomic) {
 
     // Skip collection of ExitBlocks and InsertPts for loops that will not be
@@ -521,13 +517,14 @@ private:
 
     // Not considierered speculative.
     if (ExitingBlocks.size() == 1)
-      return Opts.max_counter_promotions_per_loop;
+      return InstrumentationOptions::max_counter_promotions_per_loop;
 
-    if (ExitingBlocks.size() > Opts.speculative_counter_promotion_max_exiting)
+    if (ExitingBlocks.size() >
+        InstrumentationOptions::speculative_counter_promotion_max_exiting)
       return 0;
 
     // Now check the target block:
-    unsigned MaxProm = Opts.max_counter_promotions_per_loop;
+    unsigned MaxProm = InstrumentationOptions::max_counter_promotions_per_loop;
     for (auto *TargetBlock : LoopExitBlocks) {
       auto *TargetLoop = LI.getLoopFor(TargetBlock);
       if (!TargetLoop)
@@ -541,7 +538,6 @@ private:
     return MaxProm;
   }
 
-  const InstrumentationOptions &Opts;
   DenseMap<Loop *, SmallVector<LoadStorePair, 8>> &LoopToCandidates;
   SmallVector<BasicBlock *, 8> ExitBlocks;
   SmallVector<Instruction *, 8> InsertPts;
@@ -569,8 +565,7 @@ PreservedAnalyses InstrProfilingLoweringPass::run(Module &M,
   auto GetTLI = [&FAM](Function &F) -> TargetLibraryInfo & {
     return FAM.getResult<TargetLibraryAnalysis>(F);
   };
-  const InstrumentationOptions &Opts = getInstrumentationOptions(M);
-  InstrLowerer Lowerer(Opts, M, Options, GetTLI, IsCS);
+  InstrLowerer Lowerer(M, Options, GetTLI, IsCS);
   if (!Lowerer.lower())
     return PreservedAnalyses::all();
 
@@ -625,7 +620,7 @@ void InstrLowerer::doSampling(Instruction *I) {
   if (!isSamplingEnabled())
     return;
 
-  SampledInstrumentationConfig config = getSampledInstrumentationConfig(Opts);
+  SampledInstrumentationConfig config = getSampledInstrumentationConfig();
   auto GetConstant = [&config](IRBuilder<> &Builder, uint32_t C) {
     if (config.UseShort)
       return Builder.getInt16(C);
@@ -794,8 +789,8 @@ void InstrLowerer::promoteCounterLoadStores(Function *F) {
   // Do a post-order traversal of the loops so that counter updates can be
   // iteratively hoisted outside the loop nest.
   for (auto *Loop : llvm::reverse(Loops)) {
-    PGOCounterPromoter Promoter(Opts, LoopPromotionCandidates, *Loop, LI,
-                                BFI.get(), isAtomic());
+    PGOCounterPromoter Promoter(LoopPromotionCandidates, *Loop, LI, BFI.get(),
+                                isAtomic());
     Promoter.run(&TotalCountersPromoted);
   }
 
@@ -1151,8 +1146,7 @@ void InstrLowerer::lowerMCDCTestVectorBitmapUpdate(
 }
 
 /// Get the name of a profiling variable for a particular function.
-static std::string getVarName(const InstrumentationOptions &Opts,
-                              InstrProfInstBase *Inc, StringRef Prefix,
+static std::string getVarName(InstrProfInstBase *Inc, StringRef Prefix,
                               bool &Renamed) {
   StringRef NamePrefix = getInstrProfNameVarPrefix();
   StringRef Name = Inc->getName()->getName().substr(NamePrefix.size());
@@ -1343,12 +1337,12 @@ GlobalVariable *InstrLowerer::setupProfileSection(InstrProfInstBase *Inc,
   std::string VarName;
   if (IPSK == IPSK_cnts) {
     VarPrefix = getInstrProfCountersVarPrefix();
-    VarName = getVarName(Opts, Inc, VarPrefix, Renamed);
+    VarName = getVarName(Inc, VarPrefix, Renamed);
     InstrProfCntrInstBase *CntrIncrement = dyn_cast<InstrProfCntrInstBase>(Inc);
     Ptr = createRegionCounters(CntrIncrement, VarName, Linkage);
   } else if (IPSK == IPSK_bitmap) {
     VarPrefix = getInstrProfBitmapVarPrefix();
-    VarName = getVarName(Opts, Inc, VarPrefix, Renamed);
+    VarName = getVarName(Inc, VarPrefix, Renamed);
     InstrProfMCDCBitmapInstBase *BitmapUpdate =
         dyn_cast<InstrProfMCDCBitmapInstBase>(Inc);
     Ptr = createRegionBitmaps(BitmapUpdate, VarName, Linkage);
@@ -1453,9 +1447,9 @@ void InstrLowerer::createDataVariable(InstrProfCntrInstBase *Inc) {
 
   // The Data Variable section is anchored to profile counters.
   std::string CntsVarName =
-      getVarName(Opts, Inc, getInstrProfCountersVarPrefix(), Renamed);
+      getVarName(Inc, getInstrProfCountersVarPrefix(), Renamed);
   std::string DataVarName =
-      getVarName(Opts, Inc, getInstrProfDataVarPrefix(), Renamed);
+      getVarName(Inc, getInstrProfDataVarPrefix(), Renamed);
 
   auto *Int8PtrTy = PointerType::getUnqual(Ctx);
   // Allocate statically the array of pointers to value profile nodes for
@@ -1468,7 +1462,7 @@ void InstrLowerer::createDataVariable(InstrProfCntrInstBase *Inc) {
     ArrayType *ValuesTy = ArrayType::get(Type::getInt64Ty(Ctx), NS);
     auto *ValuesVar = new GlobalVariable(
         M, ValuesTy, false, Linkage, Constant::getNullValue(ValuesTy),
-        getVarName(Opts, Inc, getInstrProfValuesVarPrefix(), Renamed));
+        getVarName(Inc, getInstrProfValuesVarPrefix(), Renamed));
     ValuesVar->setVisibility(Visibility);
     setGlobalVariableLargeSection(TT, *ValuesVar);
     ValuesVar->setSection(
@@ -1575,7 +1569,7 @@ void InstrLowerer::emitVNodes() {
   if (!TotalNS)
     return;
 
-  uint64_t NumCounters = TotalNS * Opts.vp_counters_per_site;
+  uint64_t NumCounters = TotalNS * InstrumentationOptions::vp_counters_per_site;
 // Heuristic for small programs with very few total value sites.
 // The default value of vp-counters-per-site is chosen based on
 // the observation that large apps usually have a low percentage
@@ -1786,8 +1780,7 @@ void createProfileSamplingVar(Module &M) {
   const StringRef VarName(INSTR_PROF_QUOTE(INSTR_PROF_PROFILE_SAMPLING_VAR));
   IntegerType *SamplingVarTy;
   Constant *ValueZero;
-  const InstrumentationOptions &Opts = getInstrumentationOptions(M);
-  if (getSampledInstrumentationConfig(Opts).UseShort) {
+  if (getSampledInstrumentationConfig().UseShort) {
     SamplingVarTy = Type::getInt16Ty(M.getContext());
     ValueZero = Constant::getIntegerValue(SamplingVarTy, APInt(16, 0));
   } else {

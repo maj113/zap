@@ -23,10 +23,7 @@
 #include <optional>
 using namespace llvm;
 
-ProfileSummaryInfo::ProfileSummaryInfo(const Module &M)
-    : Opts(getAnalysisOptions(M)), M(&M) {
-  refresh();
-}
+ProfileSummaryInfo::ProfileSummaryInfo(const Module &M) : M(&M) { refresh(); }
 
 // The profile summary metadata may be attached either by the frontend or by
 // any backend passes (IR level instrumentation, for example). This method
@@ -73,11 +70,6 @@ ProfileSummaryInfo::getProfileCount(const CallBase &Call,
   if (BFI)
     return BFI->getBlockProfileCount(Call.getParent());
   return std::nullopt;
-}
-
-bool ProfileSummaryInfo::isFunctionHotnessUnknown(const Function &F) const {
-  assert(hasPartialSampleProfile() && "Expect partial sample profile");
-  return !F.getEntryCount();
 }
 
 /// Returns true if the function's entry is a cold. If it returns false, it
@@ -133,7 +125,7 @@ void ProfileSummaryInfo::computeThresholds() {
     double PartialProfileRatio = Summary->getPartialProfileRatio();
     uint64_t ScaledHotEntryNumCounts = static_cast<uint64_t>(
         HotEntry.NumCounts * PartialProfileRatio *
-        Opts.partial_sample_profile_working_set_size_scale_factor);
+        AnalysisOptions::partial_sample_profile_working_set_size_scale_factor);
     HasHugeWorkingSetSize =
         ScaledHotEntryNumCounts > ProfileSummaryHugeWorkingSetSizeThreshold;
     HasLargeWorkingSetSize =

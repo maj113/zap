@@ -704,7 +704,7 @@ bool ConstantHoistingPass::emitBaseConstants() {
 
       // If only few constants depend on this IP of base, skip rebasing,
       // assuming the base and the rebased have the same materialization cost.
-      if (ToBeRebased.size() < Opts->consthoist_min_num_to_rebase) {
+      if (ToBeRebased.size() < ScalarOptions::consthoist_min_num_to_rebase) {
         NotRebasedNum += ToBeRebased.size();
         continue;
       }
@@ -755,7 +755,6 @@ bool ConstantHoistingPass::runImpl(Function &Fn, TargetTransformInfo &TTI,
                                    DominatorTree &DT,
                                    function_ref<BlockFrequencyInfo *()> GetBFI,
                                    BasicBlock &Entry, ProfileSummaryInfo *PSI) {
-  this->Opts = &getScalarOptions(Fn);
   this->TTI = &TTI;
   this->DT = &DT;
   this->BFI = nullptr;
@@ -789,4 +788,3 @@ bool ConstantHoistingPass::runImpl(Function &Fn, TargetTransformInfo &TTI,
 
   return MadeChange;
 }
-

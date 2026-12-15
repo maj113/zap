@@ -33,8 +33,7 @@ using namespace llvm::sys;
 
 static lto::Config createConfig() {
   lto::Config c;
-  c.LibraryOptions = &config->libraryOptions;
-  c.Options = getTargetOptions(config->libraryOptions);
+  c.Options = getTargetOptions();
   c.Options.EmitAddrsig = config->icfLevel == ICFLevel::safe ||
                           config->icfLevel == ICFLevel::safe_thunks;
   c.CPU = getCPUStr();

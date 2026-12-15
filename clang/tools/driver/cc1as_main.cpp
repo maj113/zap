@@ -49,7 +49,6 @@
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/FormattedStream.h"
 #include "llvm/Support/IOSandbox.h"
-#include "llvm/Support/LibraryOptionsContext.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/Process.h"
@@ -437,9 +436,8 @@ getOutputStream(StringRef Path, DiagnosticsEngine &Diags, bool Binary) {
   return Out;
 }
 
-static bool
-executeAssemblerImpl(const cl::LibraryOptionsContext &LibraryOptions,
-                     AssemblerInvocation &Opts, DiagnosticsEngine &Diags) {
+static bool executeAssemblerImpl(AssemblerInvocation &Opts,
+                                 DiagnosticsEngine &Diags) {
   // Get the target specific parser.
   std::string Error;
   const Target *TheTarget = TargetRegistry::lookupTarget(Opts.Triple, Error);
@@ -470,7 +468,6 @@ executeAssemblerImpl(const cl::LibraryOptionsContext &LibraryOptions,
   assert(MRI && "Unable to create target register info!");
 
   MCTargetOptions MCOptions;
-  MCOptions.LibraryOptions = &LibraryOptions;
   MCOptions.MCRelaxAll = Opts.RelaxAll;
   MCOptions.EmitDwarfUnwind = Opts.EmitDwarfUnwind;
   MCOptions.EmitCompactUnwindNonCanonical = Opts.EmitCompactUnwindNonCanonical;
@@ -657,10 +654,9 @@ executeAssemblerImpl(const cl::LibraryOptionsContext &LibraryOptions,
   return Failed;
 }
 
-static bool executeAssembler(const cl::LibraryOptionsContext &LibraryOptions,
-                             AssemblerInvocation &Opts,
+static bool executeAssembler(AssemblerInvocation &Opts,
                              DiagnosticsEngine &Diags) {
-  bool Failed = executeAssemblerImpl(LibraryOptions, Opts, Diags);
+  bool Failed = executeAssemblerImpl(Opts, Diags);
 
   // Delete output file if there were errors.
   if (Failed) {
@@ -726,7 +722,6 @@ int cc1as_main(ArrayRef<const char *> Argv, const char *Argv0, void *MainAddr) {
   // Honor -mllvm.
   //
   // FIXME: Remove this, one day.
-  cl::LibraryOptionsContext LibraryOptions;
   SmallVector<const char *, 16> LLVMArgs;
   for (StringRef Arg : Asm.LLVMArgs)
     LLVMArgs.push_back(Arg.data());
@@ -737,8 +732,7 @@ int cc1as_main(ArrayRef<const char *> Argv, const char *Argv0, void *MainAddr) {
   }
 
   // Execute the invocation, unless there were parsing errors.
-  bool Failed = Diags.hasErrorOccurred() ||
-                executeAssembler(LibraryOptions, Asm, Diags);
+  bool Failed = Diags.hasErrorOccurred() || executeAssembler(Asm, Diags);
 
   return !!Failed;
 }

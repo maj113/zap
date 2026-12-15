@@ -447,10 +447,9 @@ void SCEVUnknown::allUsesReplacedWith(Value *New) {
 /// Compare the two values \p LV and \p RV in terms of their "complexity" where
 /// "complexity" is a partial (and somewhat ad-hoc) relation used to order
 /// operands in SCEV expressions.
-static int compareValueComplexity(const AnalysisOptions &Opts,
-                                  const LoopInfo *const LI, Value *LV,
+static int compareValueComplexity(const LoopInfo *const LI, Value *LV,
                                   Value *RV, unsigned Depth) {
-  if (Depth > Opts.scalar_evolution_max_value_compare_depth)
+  if (Depth > AnalysisOptions::scalar_evolution_max_value_compare_depth)
     return 0;
 
   // Order pointer values after integer values. This helps SCEVExpander form
@@ -512,7 +511,7 @@ static int compareValueComplexity(const AnalysisOptions &Opts,
       return (int)LNumOps - (int)RNumOps;
 
     for (unsigned Idx : seq(LNumOps)) {
-      int Result = compareValueComplexity(Opts, LI, LInst->getOperand(Idx),
+      int Result = compareValueComplexity(LI, LInst->getOperand(Idx),
                                           RInst->getOperand(Idx), Depth + 1);
       if (Result != 0)
         return Result;
@@ -525,8 +524,7 @@ static int compareValueComplexity(const AnalysisOptions &Opts,
 // Return negative, zero, or positive, if LHS is less than, equal to, or greater
 // than RHS, respectively. A three-way result allows recursive comparisons to be
 // more efficient. The result is a total order.
-static int compareSCEVComplexity(const AnalysisOptions &Opts,
-                                 const LoopInfo *const LI, SCEVUse LHS,
+static int compareSCEVComplexity(const LoopInfo *const LI, SCEVUse LHS,
                                  SCEVUse RHS, DominatorTree &DT) {
   // Fast-path: SCEVs are uniqued so we can do a quick equality check.
   if (LHS == RHS)
@@ -548,7 +546,7 @@ static int compareSCEVComplexity(const AnalysisOptions &Opts,
     const SCEVUnknown *LU = cast<SCEVUnknown>(LHS);
     const SCEVUnknown *RU = cast<SCEVUnknown>(RHS);
 
-    if (int X = compareValueComplexity(Opts, LI, LU->getValue(), RU->getValue(),
+    if (int X = compareValueComplexity(LI, LU->getValue(), RU->getValue(),
                                        /*Depth=*/0))
       return X;
     return LU->getOrderID() < RU->getOrderID() ? -1 : 1;
@@ -615,7 +613,7 @@ static int compareSCEVComplexity(const AnalysisOptions &Opts,
       return (int)LNumOps - (int)RNumOps;
 
     for (unsigned i = 0; i != LNumOps; ++i) {
-      auto X = compareSCEVComplexity(Opts, LI, LOps[i], ROps[i], DT);
+      auto X = compareSCEVComplexity(LI, LOps[i], ROps[i], DT);
       if (X != 0)
         return X;
     }
@@ -642,14 +640,13 @@ static int compareSCEVComplexity(const AnalysisOptions &Opts,
 /// results from this routine.  In other words, we don't want the results of
 /// this to depend on where the addresses of various SCEV objects happened to
 /// land in memory.
-static void groupByComplexity(const AnalysisOptions &Opts,
-                              SmallVectorImpl<SCEVUse> &Ops, LoopInfo *LI,
+static void groupByComplexity(SmallVectorImpl<SCEVUse> &Ops, LoopInfo *LI,
                               DominatorTree &DT) {
   if (Ops.size() < 2) return;  // Noop
 
   // Whether LHS has provably less complexity than RHS.
   auto IsLessComplex = [&](SCEVUse LHS, SCEVUse RHS) {
-    return compareSCEVComplexity(Opts, LI, LHS, RHS, DT) < 0;
+    return compareSCEVComplexity(LI, LHS, RHS, DT) < 0;
   };
   if (Ops.size() == 2) {
     // This is the common case, which also happens to be trivially simple.
@@ -665,10 +662,10 @@ static void groupByComplexity(const AnalysisOptions &Opts,
 
 /// Returns true if \p Ops contains a huge SCEV (the subtree of S contains at
 /// least -scalar-evolution-huge-expr-threshold nodes).
-static bool hasHugeExpression(const AnalysisOptions &Opts,
-                              ArrayRef<SCEVUse> Ops) {
+static bool hasHugeExpression(ArrayRef<SCEVUse> Ops) {
   return any_of(Ops, [&](const SCEV *S) {
-    return S->getExpressionSize() >= Opts.scalar_evolution_huge_expr_threshold;
+    return S->getExpressionSize() >=
+           AnalysisOptions::scalar_evolution_huge_expr_threshold;
   });
 }
 
@@ -682,8 +679,7 @@ static bool hasHugeExpression(const AnalysisOptions &Opts,
 ///  * Sort operands by complexity.
 template <typename FoldT, typename IsIdentityT, typename IsAbsorberT>
 static const SCEV *
-constantFoldAndGroupOps(const AnalysisOptions &Opts, ScalarEvolution &SE,
-                        LoopInfo &LI, DominatorTree &DT,
+constantFoldAndGroupOps(ScalarEvolution &SE, LoopInfo &LI, DominatorTree &DT,
                         SmallVectorImpl<SCEVUse> &Ops, FoldT Fold,
                         IsIdentityT IsIdentity, IsAbsorberT IsAbsorber) {
   const SCEVConstant *Folded = nullptr;
@@ -709,7 +705,7 @@ constantFoldAndGroupOps(const AnalysisOptions &Opts, ScalarEvolution &SE,
   if (Folded && IsAbsorber(Folded->getAPInt()))
     return Folded;
 
-  groupByComplexity(Opts, Ops, &LI, DT);
+  groupByComplexity(Ops, &LI, DT);
   if (Folded && !IsIdentity(Folded->getAPInt()))
     Ops.insert(Ops.begin(), Folded);
 
@@ -1001,7 +997,7 @@ const SCEV *ScalarEvolution::getTruncateExpr(SCEVUse Op, Type *Ty,
   if (const SCEVZeroExtendExpr *SZ = dyn_cast<SCEVZeroExtendExpr>(Op))
     return getTruncateOrZeroExtend(SZ->getOperand(), Ty, Depth + 1);
 
-  if (Depth > Opts.scalar_evolution_max_cast_depth) {
+  if (Depth > AnalysisOptions::scalar_evolution_max_cast_depth) {
     SCEV *S =
         new (SCEVAllocator) SCEVTruncateExpr(ID.Intern(SCEVAllocator), Op, Ty);
     UniqueSCEVs.insert(S, Token);
@@ -1415,7 +1411,7 @@ const SCEV *ScalarEvolution::getZeroExtendExprImpl(SCEVUse Op, Type *Ty,
   // zero-extension distributes over the recurrence.
   const SCEV *Start, *Step;
   const Loop *L;
-  if (Depth <= Opts.scalar_evolution_max_cast_depth &&
+  if (Depth <= AnalysisOptions::scalar_evolution_max_cast_depth &&
       match(Op, m_scev_AffineAddRec(m_SCEV(Start), m_SCEV(Step), m_Loop(L)))) {
     const auto *AR = cast<SCEVAddRecExpr>(Op);
     if (AR->hasNoUnsignedWrap()) {
@@ -1434,7 +1430,7 @@ const SCEV *ScalarEvolution::getZeroExtendExprImpl(SCEVUse Op, Type *Ty,
   FoldingSetInsertToken Token;
   if (const SCEV *S = UniqueSCEVs.lookup(ID, Token))
     return S;
-  if (Depth > Opts.scalar_evolution_max_cast_depth) {
+  if (Depth > AnalysisOptions::scalar_evolution_max_cast_depth) {
     SCEV *S = new (SCEVAllocator) SCEVZeroExtendExpr(ID.Intern(SCEVAllocator),
                                                      Op, Ty);
     UniqueSCEVs.insert(S, Token);
@@ -1771,7 +1767,7 @@ const SCEV *ScalarEvolution::getSignExtendExprImpl(SCEVUse Op, Type *Ty,
   // sign-extension distributes over the recurrence.
   const SCEV *Start, *Step;
   const Loop *L;
-  if (Depth <= Opts.scalar_evolution_max_cast_depth &&
+  if (Depth <= AnalysisOptions::scalar_evolution_max_cast_depth &&
       match(Op, m_scev_AffineAddRec(m_SCEV(Start), m_SCEV(Step), m_Loop(L)))) {
     const auto *AR = cast<SCEVAddRecExpr>(Op);
     if (AR->hasNoSignedWrap()) {
@@ -1791,7 +1787,7 @@ const SCEV *ScalarEvolution::getSignExtendExprImpl(SCEVUse Op, Type *Ty,
   if (const SCEV *S = UniqueSCEVs.lookup(ID, Token))
     return S;
   // Limit recursion depth.
-  if (Depth > Opts.scalar_evolution_max_cast_depth) {
+  if (Depth > AnalysisOptions::scalar_evolution_max_cast_depth) {
     SCEV *S = new (SCEVAllocator) SCEVSignExtendExpr(ID.Intern(SCEVAllocator),
                                                      Op, Ty);
     UniqueSCEVs.insert(S, Token);
@@ -2378,7 +2374,7 @@ SCEVUse ScalarEvolution::getAddExpr(SmallVectorImpl<SCEVUse> &Ops,
 #endif
 
   const SCEV *Folded = constantFoldAndGroupOps(
-      Opts, *this, LI, DT, Ops,
+      *this, LI, DT, Ops,
       [](const APInt &C1, const APInt &C2) { return C1 + C2; },
       [](const APInt &C) { return C.isZero(); }, // identity
       [](const APInt &C) { return false; });     // absorber
@@ -2399,8 +2395,8 @@ SCEVUse ScalarEvolution::getAddExpr(SmallVectorImpl<SCEVUse> &Ops,
   };
 
   // Limit recursion calls depth.
-  if (Depth > Opts.scalar_evolution_max_arith_depth ||
-      hasHugeExpression(Opts, Ops))
+  if (Depth > AnalysisOptions::scalar_evolution_max_arith_depth ||
+      hasHugeExpression(Ops))
     return {getOrCreateAddExpr(Ops, ComputeFlags(Ops)), UseFlags};
 
   if (SCEV *S = findExistingSCEVInCache(scAddExpr, Ops)) {
@@ -2579,8 +2575,8 @@ SCEVUse ScalarEvolution::getAddExpr(SmallVectorImpl<SCEVUse> &Ops,
     // preserved, because they may depend on the original order of operations.
     SCEVFlags CommonFlags = maskFlags(ExprFlags, SCEV::FlagNUW);
     while (const SCEVAddExpr *Add = dyn_cast<SCEVAddExpr>(Ops[Idx])) {
-      if (Ops.size() > Opts.scev_addops_inline_threshold ||
-          Add->getNumOperands() > Opts.scev_addops_inline_threshold)
+      if (Ops.size() > AnalysisOptions::scev_addops_inline_threshold ||
+          Add->getNumOperands() > AnalysisOptions::scev_addops_inline_threshold)
         break;
       // If we have an add, expand the add operands onto the end of the operands
       // list.
@@ -3007,7 +3003,7 @@ SCEVUse ScalarEvolution::getMulExpr(SmallVectorImpl<SCEVUse> &Ops,
 #endif
 
   const SCEV *Folded = constantFoldAndGroupOps(
-      Opts, *this, LI, DT, Ops,
+      *this, LI, DT, Ops,
       [](const APInt &C1, const APInt &C2) { return C1 * C2; },
       [](const APInt &C) { return C.isOne(); },   // identity
       [](const APInt &C) { return C.isZero(); }); // absorber
@@ -3026,8 +3022,8 @@ SCEVUse ScalarEvolution::getMulExpr(SmallVectorImpl<SCEVUse> &Ops,
   };
 
   // Limit recursion calls depth.
-  if (Depth > Opts.scalar_evolution_max_arith_depth ||
-      hasHugeExpression(Opts, Ops))
+  if (Depth > AnalysisOptions::scalar_evolution_max_arith_depth ||
+      hasHugeExpression(Ops))
     return {getOrCreateMulExpr(Ops, ComputeFlags(Ops)), UseFlags};
 
   if (SCEV *S = findExistingSCEVInCache(scMulExpr, Ops)) {
@@ -3144,7 +3140,7 @@ SCEVUse ScalarEvolution::getMulExpr(SmallVectorImpl<SCEVUse> &Ops,
   if (Idx < Ops.size()) {
     bool DeletedMul = false;
     while (const SCEVMulExpr *Mul = dyn_cast<SCEVMulExpr>(Ops[Idx])) {
-      if (Ops.size() > Opts.scev_mulops_inline_threshold)
+      if (Ops.size() > AnalysisOptions::scev_mulops_inline_threshold)
         break;
       // If we have an mul, expand the mul operands onto the end of the
       // operands list.
@@ -3245,8 +3241,8 @@ SCEVUse ScalarEvolution::getMulExpr(SmallVectorImpl<SCEVUse> &Ops,
       // Limit max number of arguments to avoid creation of unreasonably big
       // SCEVAddRecs with very complex operands.
       if (AddRec->getNumOperands() + OtherAddRec->getNumOperands() - 1 >
-              Opts.scalar_evolution_max_add_rec_size ||
-          hasHugeExpression(Opts, {AddRec, OtherAddRec}))
+              AnalysisOptions::scalar_evolution_max_add_rec_size ||
+          hasHugeExpression({AddRec, OtherAddRec}))
         continue;
 
       bool Overflow = false;
@@ -3785,7 +3781,7 @@ const SCEV *ScalarEvolution::getMinMaxExpr(SCEVTypes Kind,
   bool IsMax = Kind == scSMaxExpr || Kind == scUMaxExpr;
 
   const SCEV *Folded = constantFoldAndGroupOps(
-      Opts, *this, LI, DT, Ops,
+      *this, LI, DT, Ops,
       [&](const APInt &C1, const APInt &C2) {
         switch (Kind) {
         case scSMaxExpr:
@@ -6547,7 +6543,7 @@ const ConstantRange &ScalarEvolution::getRangeRef(
 
   // Switch to iteratively computing the range for S, if it is part of a deeply
   // nested expression.
-  if (Depth > Opts.scev_range_iter_threshold)
+  if (Depth > AnalysisOptions::scev_range_iter_threshold)
     return getRangeRefIter(S, SignHint);
 
   unsigned BitWidth = getTypeSizeInBits(S->getType());
@@ -9561,11 +9557,10 @@ static bool canConstantEvolve(Instruction *I, const Loop *L,
 /// getConstantEvolvingPHIOperands - Implement getConstantEvolvingPHI by
 /// recursing through each instruction operand until reaching a loop header phi.
 static PHINode *
-getConstantEvolvingPHIOperands(const AnalysisOptions &Opts,
-                               Instruction *UseInst, const Loop *L,
+getConstantEvolvingPHIOperands(Instruction *UseInst, const Loop *L,
                                DenseMap<Instruction *, PHINode *> &PHIMap,
                                const TargetLibraryInfo *TLI, unsigned Depth) {
-  if (Depth > Opts.scalar_evolution_max_constant_evolving_depth)
+  if (Depth > AnalysisOptions::scalar_evolution_max_constant_evolving_depth)
     return nullptr;
 
   // Otherwise, we can evaluate this instruction if all of its operands are
@@ -9587,8 +9582,7 @@ getConstantEvolvingPHIOperands(const AnalysisOptions &Opts,
     if (!P) {
       // Recurse and memoize the results, whether a phi is found or not.
       // This recursive call invalidates pointers into PHIMap.
-      P = getConstantEvolvingPHIOperands(Opts, OpInst, L, PHIMap, TLI,
-                                         Depth + 1);
+      P = getConstantEvolvingPHIOperands(OpInst, L, PHIMap, TLI, Depth + 1);
       PHIMap[OpInst] = P;
     }
     if (!P)
@@ -9606,8 +9600,7 @@ getConstantEvolvingPHIOperands(const AnalysisOptions &Opts,
 /// way, but the operands of an operation must either be constants or a value
 /// derived from a constant PHI.  If this expression does not fit with these
 /// constraints, return null.
-static PHINode *getConstantEvolvingPHI(const AnalysisOptions &Opts, Value *V,
-                                       const Loop *L,
+static PHINode *getConstantEvolvingPHI(Value *V, const Loop *L,
                                        const TargetLibraryInfo *TLI) {
   Instruction *I = dyn_cast<Instruction>(V);
   if (!I || !canConstantEvolve(I, L, TLI))
@@ -9618,7 +9611,7 @@ static PHINode *getConstantEvolvingPHI(const AnalysisOptions &Opts, Value *V,
 
   // Record non-constant instructions contained by the loop.
   DenseMap<Instruction *, PHINode *> PHIMap;
-  return getConstantEvolvingPHIOperands(Opts, I, L, PHIMap, TLI, 0);
+  return getConstantEvolvingPHIOperands(I, L, PHIMap, TLI, 0);
 }
 
 /// EvaluateExpression - Given an expression that passes the
@@ -9701,7 +9694,7 @@ ScalarEvolution::getConstantEvolutionLoopExitValue(PHINode *PN,
   if (!Inserted)
     return I->second;
 
-  if (BEs.ugt(Opts.scalar_evolution_max_iterations))
+  if (BEs.ugt(AnalysisOptions::scalar_evolution_max_iterations))
     return nullptr; // Not going to evaluate it.
 
   Constant *&RetVal = I->second;
@@ -9779,7 +9772,7 @@ ScalarEvolution::getConstantEvolutionLoopExitValue(PHINode *PN,
 const SCEV *ScalarEvolution::computeExitCountExhaustively(const Loop *L,
                                                           Value *Cond,
                                                           bool ExitWhen) {
-  PHINode *PN = getConstantEvolvingPHI(Opts, Cond, L, &TLI);
+  PHINode *PN = getConstantEvolvingPHI(Cond, L, &TLI);
   if (!PN) return getCouldNotCompute();
 
   // If the loop is canonicalized, the PHI will have exactly two entries.
@@ -9804,7 +9797,7 @@ const SCEV *ScalarEvolution::computeExitCountExhaustively(const Loop *L,
   // the loop symbolically to determine when the condition gets a value of
   // "ExitWhen".
   unsigned MaxIterations =
-      Opts.scalar_evolution_max_iterations; // Limit analysis.
+      AnalysisOptions::scalar_evolution_max_iterations; // Limit analysis.
   const DataLayout &DL = getDataLayout();
   for (unsigned IterationNum = 0; IterationNum != MaxIterations;++IterationNum){
     auto *CondVal = dyn_cast_or_null<ConstantInt>(
@@ -12736,7 +12729,8 @@ bool ScalarEvolution::isImpliedViaOperations(CmpPredicate Pred, const SCEV *LHS,
              getTypeSizeInBits(FoundRHS->getType()) &&
          "FoundLHS and FoundRHS have different sizes?");
   // We want to avoid hurting the compile time with analysis of too big trees.
-  if (Depth > Opts.scalar_evolution_max_scev_operations_implication_depth)
+  if (Depth >
+      AnalysisOptions::scalar_evolution_max_scev_operations_implication_depth)
     return false;
 
   // We only want to work with GT comparison so far.
@@ -13754,13 +13748,13 @@ ScalarEvolution::SCEVCallbackVH::SCEVCallbackVH(Value *V, ScalarEvolution *se)
 ScalarEvolution::ScalarEvolution(Function &F, TargetLibraryInfo &TLI,
                                  AssumptionCache &AC, DominatorTree &DT,
                                  LoopInfo &LI)
-    : Opts(getAnalysisOptions(F)), F(F), DL(F.getDataLayout()), TLI(TLI),
-      AC(AC), DT(DT), LI(LI), CouldNotCompute(new SCEVCouldNotCompute()),
-      ValuesAtScopes(64), LoopDispositions(64), BlockDispositions(64) {}
+    : F(F), DL(F.getDataLayout()), TLI(TLI), AC(AC), DT(DT), LI(LI),
+      CouldNotCompute(new SCEVCouldNotCompute()), ValuesAtScopes(64),
+      LoopDispositions(64), BlockDispositions(64) {}
 
 ScalarEvolution::ScalarEvolution(ScalarEvolution &&Arg)
-    : Opts(Arg.Opts), F(Arg.F), DL(Arg.DL), TLI(Arg.TLI), AC(Arg.AC),
-      DT(Arg.DT), LI(Arg.LI), CouldNotCompute(std::move(Arg.CouldNotCompute)),
+    : F(Arg.F), DL(Arg.DL), TLI(Arg.TLI), AC(Arg.AC), DT(Arg.DT), LI(Arg.LI),
+      CouldNotCompute(std::move(Arg.CouldNotCompute)),
       ValueExprMap(std::move(Arg.ValueExprMap)),
       PendingLoopPredicates(std::move(Arg.PendingLoopPredicates)),
       PendingMerges(std::move(Arg.PendingMerges)),
@@ -15325,14 +15319,16 @@ void ScalarEvolution::LoopGuards::collectFromBlock(
       // At the first block without a unique predecessor, try to build
       // conditions for its phis by merging those of their incoming blocks.
       if (!NumDomTreeSteps &&
-          Depth < SE.Opts.scalar_evolution_max_loop_guard_collection_depth) {
+          Depth < AnalysisOptions::
+                      scalar_evolution_max_loop_guard_collection_depth) {
         SmallDenseMap<const BasicBlock *, LoopGuards> IncomingGuards;
         for (auto &Phi : Pair.second->phis())
           collectFromPHI(SE, Guards, Phi, VisitedBlocks, IncomingGuards, Depth);
       }
       const DomTreeNode *IDom = SE.DT.getNode(Pair.second)->getIDom();
       if (!IDom ||
-          ++NumDomTreeSteps > SE.Opts.scalar_evolution_max_guard_dom_tree_steps)
+          ++NumDomTreeSteps >
+              AnalysisOptions::scalar_evolution_max_guard_dom_tree_steps)
         break;
       Pair.first = IDom->getBlock();
       continue;

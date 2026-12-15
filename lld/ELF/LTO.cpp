@@ -38,10 +38,9 @@ using namespace lld::elf;
 
 static lto::Config createConfig(Ctx &ctx) {
   lto::Config c;
-  c.LibraryOptions = &ctx.arg.libraryOptions;
 
   // LLD supports the new relocations and address-significance tables.
-  c.Options = getTargetOptions(ctx.arg.libraryOptions);
+  c.Options = getTargetOptions();
   c.Options.EmitAddrsig = true;
   c.Options.MachineCodeGenThreads = ctx.arg.ltoCGThreads;
 

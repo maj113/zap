@@ -17,7 +17,6 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSet.h"
 #include "llvm/Object/COFF.h"
-#include "llvm/Support/LibraryOptionsContext.h"
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -138,7 +137,6 @@ struct Configuration {
   bool showSummary = false;
   bool printSearchPaths = false;
   unsigned debugTypes = static_cast<unsigned>(DebugType::None);
-  llvm::cl::LibraryOptionsContext libraryOptions;
   std::vector<StringRef> natvisFiles;
   llvm::StringMap<StringRef> namedStreams;
   llvm::SmallString<128> pdbAltPath;

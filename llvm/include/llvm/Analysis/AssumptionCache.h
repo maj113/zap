@@ -28,7 +28,6 @@
 
 namespace llvm {
 
-struct AnalysisOptions;
 class AssumeInst;
 struct OperandBundleUse;
 class Function;
@@ -59,8 +58,6 @@ public:
   };
 
 private:
-  const AnalysisOptions &Opts;
-
   /// The function for which this cache is handling assumptions.
   ///
   /// We track this to lazily populate our assumptions.

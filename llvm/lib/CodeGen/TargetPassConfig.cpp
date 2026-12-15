@@ -12,7 +12,6 @@
 //===---------------------------------------------------------------------===//
 
 #include "llvm/CodeGen/TargetPassConfig.h"
-#include "CodeGenOptions.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
@@ -44,82 +43,6 @@
 #include <string>
 
 using namespace llvm;
-
-static const CodeGenOptions &getOpts(const TargetMachine &TM) {
-  return cl::LibraryOptionsContext::get<CodeGenOptions>(
-      TM.Options.MCOptions.LibraryOptions);
-}
-
-/// Allow standard passes to be disabled by command line options. This supports
-/// simple binary flags that either suppress the pass or do nothing.
-/// i.e. -disable-mypass=false has no effect.
-/// These should be converted to boolOrDefault in order to use applyOverride.
-static IdentifyingPassPtr applyDisable(IdentifyingPassPtr PassID,
-                                       bool Override) {
-  if (Override)
-    return IdentifyingPassPtr();
-  return PassID;
-}
-
-/// Allow standard passes to be disabled by the command line, regardless of who
-/// is adding the pass.
-///
-/// StandardID is the pass identified in the standard pass pipeline and provided
-/// to addPass(). It may be a target-specific ID in the case that the target
-/// directly adds its own pass, but in that case we harmlessly fall through.
-///
-/// TargetID is the pass that the target has configured to override StandardID.
-///
-/// StandardID may be a pseudo ID. In that case TargetID is the name of the real
-/// pass to run. This allows multiple options to control a single pass depending
-/// on where in the pipeline that pass is added.
-static IdentifyingPassPtr overridePass(const CodeGenOptions &Opts,
-                                       AnalysisID StandardID,
-                                       IdentifyingPassPtr TargetID) {
-  if (StandardID == &PostRASchedulerID)
-    return applyDisable(TargetID, Opts.disable_post_ra);
-
-  if (StandardID == &BranchFolderPassID)
-    return applyDisable(TargetID, Opts.disable_branch_fold);
-
-  if (StandardID == &TailDuplicateLegacyID)
-    return applyDisable(TargetID, Opts.disable_tail_duplicate);
-
-  if (StandardID == &EarlyTailDuplicateLegacyID)
-    return applyDisable(TargetID, Opts.disable_early_taildup);
-
-  if (StandardID == &MachineBlockPlacementID)
-    return applyDisable(TargetID, Opts.disable_block_placement);
-
-  if (StandardID == &StackSlotColoringID)
-    return applyDisable(TargetID, Opts.disable_ssc);
-
-  if (StandardID == &DeadMachineInstructionElimID)
-    return applyDisable(TargetID, Opts.disable_machine_dce);
-
-  if (StandardID == &EarlyIfConverterLegacyID)
-    return applyDisable(TargetID, Opts.disable_early_ifcvt);
-
-  if (StandardID == &EarlyMachineLICMID)
-    return applyDisable(TargetID, Opts.disable_machine_licm);
-
-  if (StandardID == &MachineCSELegacyID)
-    return applyDisable(TargetID, Opts.disable_machine_cse);
-
-  if (StandardID == &MachineLICMID)
-    return applyDisable(TargetID, Opts.disable_postra_machine_licm);
-
-  if (StandardID == &MachineSinkingLegacyID)
-    return applyDisable(TargetID, Opts.disable_machine_sink);
-
-  if (StandardID == &PostRAMachineSinkingID)
-    return applyDisable(TargetID, Opts.disable_postra_machine_sink);
-
-  if (StandardID == &MachineCopyPropagationID)
-    return applyDisable(TargetID, Opts.disable_copyprop);
-
-  return TargetID;
-}
 
 //===---------------------------------------------------------------------===//
 /// TargetPassConfig
@@ -154,14 +77,10 @@ static MachineVerifierMode computeMachineVerifierMode(bool VerifyEach) {
   return VerifyEach ? MachineVerifierMode::Each : MachineVerifierMode::None;
 }
 
-bool llvm::isSelectOptimizeEnabled(const TargetMachine &TM) {
-  return !getOpts(TM).disable_select_optimize;
-}
-
 // Out of line constructor provides default values for pass options and
 // registers all common codegen passes.
 TargetPassConfig::TargetPassConfig(TargetMachine &TM, PassManagerBase &PM)
-    : ImmutablePass(ID), PM(&PM), Opts(getOpts(TM)), TM(&TM) {
+    : ImmutablePass(ID), PM(&PM), TM(&TM) {
   Impl = new PassConfigImpl();
 
   PassRegistry &PR = *PassRegistry::getPassRegistry();
@@ -229,8 +148,7 @@ IdentifyingPassPtr TargetPassConfig::getPassSubstitution(AnalysisID ID) const {
 }
 
 bool TargetPassConfig::isPassSubstitutedOrOverridden(AnalysisID ID) const {
-  IdentifyingPassPtr TargetID = getPassSubstitution(ID);
-  IdentifyingPassPtr FinalPtr = overridePass(Opts, ID, TargetID);
+  IdentifyingPassPtr FinalPtr = getPassSubstitution(ID);
   return !FinalPtr.isValid() || FinalPtr.isInstance() ||
       FinalPtr.getID() != ID;
 }
@@ -265,8 +183,7 @@ void TargetPassConfig::addPass(Pass *P) {
 /// addPass cannot return a pointer to the pass instance because is internal the
 /// PassManager and the instance we create here may already be freed.
 AnalysisID TargetPassConfig::addPass(AnalysisID PassID) {
-  IdentifyingPassPtr TargetID = getPassSubstitution(PassID);
-  IdentifyingPassPtr FinalPtr = overridePass(Opts, PassID, TargetID);
+  IdentifyingPassPtr FinalPtr = getPassSubstitution(PassID);
   if (!FinalPtr.isValid())
     return nullptr;
 
@@ -311,10 +228,8 @@ void TargetPassConfig::addIRPasses() {
     addPass(createBasicAAWrapperPass());
 
     // Run loop strength reduction before anything else.
-    if (!Opts.disable_lsr) {
-      addPass(createCanonicalizeFreezeInLoopsPass());
-      addPass(createLoopStrengthReducePass());
-    }
+    addPass(createCanonicalizeFreezeInLoopsPass());
+    addPass(createLoopStrengthReducePass());
   }
 
   // For MachO, lower @llvm.global_dtors into @llvm.global_ctors with
@@ -327,16 +242,11 @@ void TargetPassConfig::addIRPasses() {
   addPass(createUnreachableBlockEliminationPass());
 
   // Prepare expensive constants for SelectionDAG.
-  if (getOptLevel() != CodeGenOptLevel::None && !Opts.disable_constant_hoisting)
+  if (getOptLevel() != CodeGenOptLevel::None) {
     addPass(createConstantHoistingPass());
-
-  if (getOptLevel() != CodeGenOptLevel::None &&
-      !Opts.disable_replace_with_vec_lib)
     addPass(createReplaceWithVeclibLegacyPass());
-
-  if (getOptLevel() != CodeGenOptLevel::None &&
-      !Opts.disable_partial_libcall_inlining)
     addPass(createPartiallyInlineLibCallsPass());
+  }
 
   // Instrument function entry after all inlining.
   addPass(createPostInlineEntryExitInstrumenterPass());
@@ -347,13 +257,7 @@ void TargetPassConfig::addIRPasses() {
   addPass(createScalarizeMaskedMemIntrinLegacyPass());
 
   // Expand reduction intrinsics into shuffle sequences if the target wants to.
-  // Allow disabling it for testing purposes.
-  if (!Opts.disable_expand_reductions)
-    addPass(createExpandReductionsPass());
-
-  // Convert conditional moves to conditional jumps when profitable.
-  if (getOptLevel() != CodeGenOptLevel::None && !Opts.disable_select_optimize)
-    addPass(createSelectOptimizePass());
+  addPass(createExpandReductionsPass());
 }
 
 /// Turn exception handling constructs into something the code generators can
@@ -387,7 +291,7 @@ void TargetPassConfig::addPassesToHandleExceptions() {
 /// Add pass to prepare the LLVM IR for code generation. This should be done
 /// before exception handling preparation passes.
 void TargetPassConfig::addCodeGenPrepare() {
-  if (getOptLevel() != CodeGenOptLevel::None && !Opts.disable_cgp)
+  if (getOptLevel() != CodeGenOptLevel::None)
     addPass(createCodeGenPrepareLegacyPass());
 }
 
@@ -425,12 +329,9 @@ void TargetPassConfig::addISelPrepare() {
 }
 
 bool TargetPassConfig::addCoreISelPasses() {
-  // Enable FastISel with -fast-isel, but allow that to be overridden.
-  TM->setO0WantsFastISel(valueOr(Opts.fast_isel, true));
-
-  // FastISel with -fast-isel and by default at -O0, SelectionDAG otherwise.
-  if (valueOr(Opts.fast_isel, false) ||
-      (TM->getOptLevel() == CodeGenOptLevel::None && TM->getO0WantsFastISel()))
+  // FastISel by default at -O0, SelectionDAG otherwise.
+  TM->setO0WantsFastISel(true);
+  if (TM->getOptLevel() == CodeGenOptLevel::None && TM->getO0WantsFastISel())
     TM->setFastISel(true);
 
   if (addInstSelector())
@@ -574,7 +475,7 @@ void TargetPassConfig::addMachinePasses() {
 
   addPostBBSections();
 
-  if (!Opts.disable_cfi_fixup && TM->Options.EnableCFIFixup)
+  if (TM->Options.EnableCFIFixup)
     addPass(createCFIFixupLegacy());
 
   // Add passes that directly emit MI after all other MI passes.

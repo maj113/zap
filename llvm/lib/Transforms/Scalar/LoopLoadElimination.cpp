@@ -452,7 +452,6 @@ public:
   /// Top-level driver for each loop: find store->load forwarding
   /// candidates, add run-time checks and perform transformation.
   bool processLoop() {
-    const ScalarOptions &Opts = getScalarOptions(*L);
 
     // Look for store-to-load forwarding cases across the
     // backedge. E.g.:
@@ -523,12 +522,12 @@ public:
 
     // Too many checks are likely to outweigh the benefits of forwarding.
     if (Checks.size() >
-        Candidates.size() * Opts.runtime_check_per_loop_load_elim) {
+        Candidates.size() * ScalarOptions::runtime_check_per_loop_load_elim) {
       return false;
     }
 
     if (LAI.getPSE().getPredicate().getComplexity() >
-        Opts.loop_load_elimination_scev_check_threshold) {
+        ScalarOptions::loop_load_elimination_scev_check_threshold) {
       return false;
     }
 

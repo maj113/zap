@@ -555,11 +555,10 @@ private:
 /// The actual class performing the per-loop work.
 class LoopDistributeForLoop {
 public:
-  LoopDistributeForLoop(const ScalarOptions &Opts, Loop *L, Function *F,
-                        LoopInfo *LI, DominatorTree *DT, ScalarEvolution *SE,
-                        LoopAccessInfoManager &LAIs,
+  LoopDistributeForLoop(Loop *L, Function *F, LoopInfo *LI, DominatorTree *DT,
+                        ScalarEvolution *SE, LoopAccessInfoManager &LAIs,
                         OptimizationRemarkEmitter *ORE)
-      : Opts(Opts), L(L), F(F), LI(LI), DT(DT), SE(SE), LAIs(LAIs), ORE(ORE) {
+      : L(L), F(F), LI(LI), DT(DT), SE(SE), LAIs(LAIs), ORE(ORE) {
     setForced();
   }
 
@@ -671,8 +670,8 @@ public:
 
     if (Pred.getComplexity() >
         (IsForced.value_or(false)
-             ? Opts.loop_distribute_scev_check_threshold_with_pragma
-             : Opts.loop_distribute_scev_check_threshold))
+             ? ScalarOptions::loop_distribute_scev_check_threshold_with_pragma
+             : ScalarOptions::loop_distribute_scev_check_threshold))
       return fail("TooManySCEVRuntimeChecks",
                   "too many SCEV run-time checks needed.\n");
 
@@ -828,7 +827,6 @@ private:
       IsForced = false;
   }
 
-  const ScalarOptions &Opts;
   Loop *L;
   Function *F;
 
@@ -866,10 +864,9 @@ static bool runImpl(Function &F, LoopInfo *LI, DominatorTree *DT,
         Worklist.push_back(L);
 
   // Now walk the identified inner loops.
-  const ScalarOptions &Opts = getScalarOptions(F);
   bool Changed = false;
   for (Loop *L : Worklist) {
-    LoopDistributeForLoop LDL(Opts, L, &F, LI, DT, SE, LAIs, ORE);
+    LoopDistributeForLoop LDL(L, &F, LI, DT, SE, LAIs, ORE);
 
     // Do not reprocess loops we already distributed
     if (getOptionalBoolLoopAttribute(L, DistributedMetaData).value_or(false)) {

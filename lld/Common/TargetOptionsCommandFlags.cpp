@@ -8,15 +8,13 @@
 
 #include "lld/Common/TargetOptionsCommandFlags.h"
 #include "llvm/ADT/StringSwitch.h"
-#include "llvm/MC/MCTargetOptionsCommandFlags.h"
 #include "llvm/Support/BackendOptions.h"
 #include "llvm/Target/TargetOptions.h"
 #include "llvm/TargetParser/Host.h"
 
 using namespace llvm;
 
-TargetOptions
-lld::getTargetOptions(const cl::LibraryOptionsContext &libraryOptions) {
+TargetOptions lld::getTargetOptions() {
   TargetOptions options;
   options.UseInitArray = true;
   options.FunctionSections = valueOr(BackendOpts.FunctionSections, false);
@@ -43,7 +41,8 @@ lld::getTargetOptions(const cl::LibraryOptionsContext &libraryOptions) {
           .Case("ArmPL", VectorLibrary::ArmPL)
           .Case("AMDLIBM", VectorLibrary::AMDLIBM)
           .Default(VectorLibrary::NoLibrary);
-  options.MCOptions = mc::getMCTargetOptions(libraryOptions);
+  options.MCOptions.Crel = BackendOpts.Crel;
+  options.MCOptions.ImplicitMapSyms = BackendOpts.ImplicitMapSyms;
   return options;
 }
 

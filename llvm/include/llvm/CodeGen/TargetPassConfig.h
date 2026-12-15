@@ -25,7 +25,6 @@ namespace llvm {
 
 class TargetMachine;
 class PassConfigImpl;
-struct CodeGenOptions;
 
 namespace pcg {
 struct Pipeline;
@@ -88,7 +87,6 @@ public:
 class LLVM_ABI TargetPassConfig : public ImmutablePass {
 private:
   PassManagerBase *PM = nullptr;
-  const CodeGenOptions &Opts;
   bool AddingMachinePasses = false;
 
   /// Parallel machine code generation (ParallelMachineCodeGen.h).
@@ -368,10 +366,6 @@ protected:
 
 /// TargetPassConfig needs a TargetMachine; the pass registry cannot create one.
 template <> LLVM_ABI Pass *callDefaultCtor<TargetPassConfig>();
-
-/// Return true if the codegen pipeline of \p TM may run the SelectOptimize
-/// pass (-disable-select-optimize=false).
-LLVM_ABI bool isSelectOptimizeEnabled(const TargetMachine &TM);
 
 } // end namespace llvm
 

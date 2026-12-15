@@ -240,7 +240,6 @@ bool JumpThreadingPass::runImpl(Function &F_, FunctionAnalysisManager *FAM_,
                                 std::unique_ptr<DomTreeUpdater> DTU_,
                                 BlockFrequencyInfo *BFI_,
                                 BranchProbabilityInfo *BPI_) {
-  Opts = &getScalarOptions(F_);
   F = &F_;
   FAM = FAM_;
   TLI = TLI_;
@@ -367,8 +366,7 @@ static bool replaceFoldableUses(Instruction *Cond, Value *ToVal,
 /// Return the cost of duplicating a piece of this block from first non-phi
 /// and before StopAt instruction to thread across it. Stop scanning the block
 /// when exceeding the threshold. If duplication is impossible, returns ~0U.
-static unsigned getJumpThreadDuplicationCost(const ScalarOptions &Opts,
-                                             const TargetTransformInfo *TTI,
+static unsigned getJumpThreadDuplicationCost(const TargetTransformInfo *TTI,
                                              BasicBlock *BB,
                                              Instruction *StopAt,
                                              unsigned Threshold) {
@@ -384,7 +382,7 @@ static unsigned getJumpThreadDuplicationCost(const ScalarOptions &Opts,
       FirstNonPHI = &I;
       break;
     }
-    if (++PhiCount > Opts.jump_threading_phi_threshold)
+    if (++PhiCount > ScalarOptions::jump_threading_phi_threshold)
       return ~0U;
   }
 
@@ -1097,7 +1095,7 @@ bool JumpThreadingPass::processImpliedCondition(BasicBlock *BB) {
   auto &DL = BB->getDataLayout();
 
   while (CurrentPred &&
-         Iter++ < Opts->jump_threading_implication_search_threshold) {
+         Iter++ < ScalarOptions::jump_threading_implication_search_threshold) {
     auto *PBI = dyn_cast<CondBrInst>(CurrentPred->getTerminator());
     if (!PBI)
       return false;
@@ -2171,10 +2169,10 @@ bool JumpThreadingPass::maybethreadThroughTwoBasicBlocks(BasicBlock *BB,
   }
 
   // Compute the cost of duplicating BB and PredBB.
-  unsigned BBCost = getJumpThreadDuplicationCost(
-      *Opts, TTI, BB, BB->getTerminator(), BBDupThreshold);
+  unsigned BBCost = getJumpThreadDuplicationCost(TTI, BB, BB->getTerminator(),
+                                                 BBDupThreshold);
   unsigned PredBBCost = getJumpThreadDuplicationCost(
-      *Opts, TTI, PredBB, PredBB->getTerminator(), BBDupThreshold);
+      TTI, PredBB, PredBB->getTerminator(), BBDupThreshold);
 
   // Give up if costs are too high.  We need to check BBCost and PredBBCost
   // individually before checking their sum because getJumpThreadDuplicationCost
@@ -2277,7 +2275,7 @@ bool JumpThreadingPass::tryThreadEdge(
   }
 
   unsigned JumpThreadCost = getJumpThreadDuplicationCost(
-      *Opts, TTI, BB, BB->getTerminator(), BBDupThreshold);
+      TTI, BB, BB->getTerminator(), BBDupThreshold);
   if (JumpThreadCost > BBDupThreshold) {
     return false;
   }
@@ -2540,7 +2538,7 @@ bool JumpThreadingPass::duplicateCondBranchOnPHIIntoPred(
   }
 
   unsigned DuplicationCost = getJumpThreadDuplicationCost(
-      *Opts, TTI, BB, BB->getTerminator(), BBDupThreshold);
+      TTI, BB, BB->getTerminator(), BBDupThreshold);
   if (DuplicationCost > BBDupThreshold) {
     return false;
   }

@@ -50,17 +50,16 @@ static const unsigned InvalidIndex = std::numeric_limits<unsigned>::max();
 namespace {
 class VectorCombine {
 public:
-  VectorCombine(const VectorizeOptions &Opts, Function &F,
-                const TargetTransformInfo &TTI, const DominatorTree &DT,
-                AAResults &AA, AssumptionCache &AC, const DataLayout *DL,
-                TTI::TargetCostKind CostKind, bool TryEarlyFoldsOnly)
-      : Opts(Opts), F(F),
-        Builder(*F.getParent(), InstSimplifyFolder(*DL),
-                IRBuilderCallbackInserter([this](Instruction *I) {
-                  // Automatically add newly created instructions
-                  // into the deferred queue.
-                  Worklist.add(I);
-                })),
+  VectorCombine(Function &F, const TargetTransformInfo &TTI,
+                const DominatorTree &DT, AAResults &AA, AssumptionCache &AC,
+                const DataLayout *DL, TTI::TargetCostKind CostKind,
+                bool TryEarlyFoldsOnly)
+      : F(F), Builder(*F.getParent(), InstSimplifyFolder(*DL),
+                      IRBuilderCallbackInserter([this](Instruction *I) {
+                        // Automatically add newly created instructions
+                        // into the deferred queue.
+                        Worklist.add(I);
+                      })),
         TTI(TTI), DT(DT), AA(AA), DL(DL), CostKind(CostKind),
         SQ(*DL, /*TLI=*/nullptr, &DT, &AC),
         TryEarlyFoldsOnly(TryEarlyFoldsOnly) {}
@@ -68,7 +67,6 @@ public:
   bool run();
 
 private:
-  const VectorizeOptions &Opts;
   Function &F;
   IRBuilder<InstSimplifyFolder, IRBuilderCallbackInserter> Builder;
   const TargetTransformInfo &TTI;
@@ -1678,14 +1676,13 @@ bool VectorCombine::foldBinopOfReductions(Instruction &I) {
 
 // Check if memory is modified, freed, or synchronized between two instrs in
 // the same BB.
-static bool isMemModifiedBetween(const VectorizeOptions &Opts,
-                                 BasicBlock::iterator Begin,
+static bool isMemModifiedBetween(BasicBlock::iterator Begin,
                                  BasicBlock::iterator End,
                                  const MemoryLocation &Loc, AAResults &AA) {
   unsigned NumScanned = 0;
   if (std::any_of(Begin, End, [&](const Instruction &Instr) {
         return isModSet(AA.getModRefInfo(&Instr, Loc)) ||
-               ++NumScanned > Opts.vector_combine_max_scan_instrs;
+               ++NumScanned > VectorizeOptions::vector_combine_max_scan_instrs;
       }))
     return true;
 
@@ -1966,7 +1963,7 @@ bool VectorCombine::foldInsertElementsToStores(Instruction &I) {
       SrcAddr != SI->getPointerOperand()->stripPointerCasts())
     return false;
 
-  if (isMemModifiedBetween(Opts, Load->getIterator(), SI->getIterator(),
+  if (isMemModifiedBetween(Load->getIterator(), SI->getIterator(),
                            MemoryLocation::get(SI), AA))
     return false;
 
@@ -2121,7 +2118,8 @@ bool VectorCombine::scalarizeLoad(Instruction &I) {
            make_range(std::next(LI->getIterator()), UI->getIterator())) {
         // Bail out if we reached the check limit or the instruction may write
         // to memory.
-        if (NumInstChecked == Opts.vector_combine_max_scan_instrs ||
+        if (NumInstChecked ==
+                VectorizeOptions::vector_combine_max_scan_instrs ||
             I.mayWriteToMemory())
           return false;
         NumInstChecked++;
@@ -3757,7 +3755,7 @@ bool VectorCombine::foldShuffleToIdentity(Instruction &I) {
   bool TraversedElCountChangingBitcast = false;
 
   while (!Candidates.empty()) {
-    if (++NumVisited > Opts.vector_combine_max_scan_instrs)
+    if (++NumVisited > VectorizeOptions::vector_combine_max_scan_instrs)
       return false;
 
     auto ItemFrom = Candidates.pop_back_val();
@@ -6092,13 +6090,12 @@ static SmallVector<Value *, 8> getInstrOperandsAtIdx(ArrayRef<Value *> Members,
 
 /// Check whether the tree of elementwise operations each feeding \p Members
 /// can be rebuilt at the interleaved width.
-static bool canWidenDeinterleavedOperations(const VectorizeOptions &Opts,
-                                            ArrayRef<Value *> Members,
+static bool canWidenDeinterleavedOperations(ArrayRef<Value *> Members,
                                             unsigned &NumScanned) {
   unsigned Factor = Members.size();
   if (getCommonDeinterleavedSource(Members))
     return true;
-  if (NumScanned + Factor > Opts.vector_combine_max_scan_instrs)
+  if (NumScanned + Factor > VectorizeOptions::vector_combine_max_scan_instrs)
     return false;
   NumScanned += Factor;
 
@@ -6119,7 +6116,7 @@ static bool canWidenDeinterleavedOperations(const VectorizeOptions &Opts,
   for (unsigned Op = 0, E = getNumDataOperands(FirstInst); Op != E; ++Op) {
     SmallVector<Value *, 8> Operands = getInstrOperandsAtIdx(Members, Op);
     if (!getCommonSplatValue(Operands) &&
-        !canWidenDeinterleavedOperations(Opts, Operands, NumScanned))
+        !canWidenDeinterleavedOperations(Operands, NumScanned))
       return false;
   }
   return true;
@@ -6237,7 +6234,7 @@ bool VectorCombine::foldInterleaveOfDeinterleaveChains(Instruction &I) {
 
   SmallVector<Value *, 8> RootMembers(Interleave->args());
   unsigned NumScanned = 0;
-  if (!canWidenDeinterleavedOperations(Opts, RootMembers, NumScanned))
+  if (!canWidenDeinterleavedOperations(RootMembers, NumScanned))
     return false;
 
   ElementCount WideEC = cast<VectorType>(I.getType())->getElementCount();
@@ -6779,7 +6776,7 @@ bool VectorCombine::foldShuffleOfAdjacentLoads(Instruction &I) {
   if (HighLoad->comesBefore(LowLoad))
     std::swap(FirstLoad, LastLoad);
   MemoryLocation FirstLoc = MemoryLocation::get(FirstLoad);
-  if (isMemModifiedBetween(Opts, std::next(FirstLoad->getIterator()),
+  if (isMemModifiedBetween(std::next(FirstLoad->getIterator()),
                            LastLoad->getIterator(), FirstLoc, AA))
     return false;
 
@@ -7193,8 +7190,7 @@ PreservedAnalyses VectorCombinePass::run(Function &F,
   const DataLayout *DL = &F.getDataLayout();
   TTI::TargetCostKind CostKind =
       F.hasOptSize() ? TTI::TCK_CodeSize : TTI::TCK_RecipThroughput;
-  VectorCombine Combiner(getVectorizeOptions(F), F, TTI, DT, AA, AC, DL,
-                         CostKind, TryEarlyFoldsOnly);
+  VectorCombine Combiner(F, TTI, DT, AA, AC, DL, CostKind, TryEarlyFoldsOnly);
   if (!Combiner.run())
     return PreservedAnalyses::all();
   PreservedAnalyses PA;

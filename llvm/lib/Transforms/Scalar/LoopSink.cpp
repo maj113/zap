@@ -59,14 +59,13 @@ using namespace llvm;
 ///   BBs as the difference is too small to justify the code size increase.
 ///   To model this, The adjusted Freq(BBs) will be:
 ///     AdjustedFreq(BBs) = 99 / SinkFrequencyPercentThreshold%
-static BlockFrequency adjustedSumFreq(const ScalarOptions &Opts,
-                                      SmallPtrSetImpl<BasicBlock *> &BBs,
+static BlockFrequency adjustedSumFreq(SmallPtrSetImpl<BasicBlock *> &BBs,
                                       BlockFrequencyInfo &BFI) {
   BlockFrequency T(0);
   for (BasicBlock *B : BBs)
     T += BFI.getBlockFreq(B);
   if (BBs.size() > 1)
-    T /= BranchProbability(Opts.sink_freq_percent_threshold, 100);
+    T /= BranchProbability(ScalarOptions::sink_freq_percent_threshold, 100);
   return T;
 }
 
@@ -98,8 +97,7 @@ static BlockFrequency adjustedSumFreq(const ScalarOptions &Opts,
 /// To avoid expensive computation, we cap the maximum UseBBs.size() in its
 /// caller.
 static SmallPtrSet<BasicBlock *, 2>
-findBBsToSinkInto(const ScalarOptions &Opts, const Loop &L,
-                  const SmallPtrSetImpl<BasicBlock *> &UseBBs,
+findBBsToSinkInto(const Loop &L, const SmallPtrSetImpl<BasicBlock *> &UseBBs,
                   const SmallVectorImpl<BasicBlock *> &ColdLoopBBs,
                   DominatorTree &DT, BlockFrequencyInfo &BFI) {
   SmallPtrSet<BasicBlock *, 2> BBsToSinkInto;
@@ -124,7 +122,7 @@ findBBsToSinkInto(const ScalarOptions &Opts, const Loop &L,
         BBsDominatedByColdestBB.insert(SinkedBB);
     if (BBsDominatedByColdestBB.size() == 0)
       continue;
-    if (adjustedSumFreq(Opts, BBsDominatedByColdestBB, BFI) >
+    if (adjustedSumFreq(BBsDominatedByColdestBB, BFI) >
         BFI.getBlockFreq(ColdestBB)) {
       for (BasicBlock *DominatedBB : BBsDominatedByColdestBB) {
         BBsToSinkInto.erase(DominatedBB);
@@ -145,8 +143,7 @@ findBBsToSinkInto(const ScalarOptions &Opts, const Loop &L,
     // that often ended up continuing early due to an empty
     // BBsDominatedByColdestBB set, and the frequency check there was false
     // most of the time anyway).
-    if (adjustedSumFreq(Opts, BBsToSinkInto, BFI) <=
-        BFI.getBlockFreq(ColdestBB))
+    if (adjustedSumFreq(BBsToSinkInto, BFI) <= BFI.getBlockFreq(ColdestBB))
       break;
   }
 
@@ -160,7 +157,7 @@ findBBsToSinkInto(const ScalarOptions &Opts, const Loop &L,
 
   // If the total frequency of BBsToSinkInto is larger than preheader frequency,
   // do not sink.
-  if (adjustedSumFreq(Opts, BBsToSinkInto, BFI) >
+  if (adjustedSumFreq(BBsToSinkInto, BFI) >
       BFI.getBlockFreq(L.getLoopPreheader()))
     BBsToSinkInto.clear();
   return BBsToSinkInto;
@@ -170,12 +167,10 @@ findBBsToSinkInto(const ScalarOptions &Opts, const Loop &L,
 // sinking is successful.
 // \p LoopBlockNumber is used to sort the insertion blocks to ensure
 // determinism.
-static bool
-sinkInstruction(const ScalarOptions &Opts, Loop &L, Instruction &I,
-                const SmallVectorImpl<BasicBlock *> &ColdLoopBBs,
-                const SmallDenseMap<BasicBlock *, int, 16> &LoopBlockNumber,
-                LoopInfo &LI, DominatorTree &DT, BlockFrequencyInfo &BFI,
-                MemorySSAUpdater *MSSAU) {
+static bool sinkInstruction(
+    Loop &L, Instruction &I, const SmallVectorImpl<BasicBlock *> &ColdLoopBBs,
+    const SmallDenseMap<BasicBlock *, int, 16> &LoopBlockNumber, LoopInfo &LI,
+    DominatorTree &DT, BlockFrequencyInfo &BFI, MemorySSAUpdater *MSSAU) {
   // Compute the set of blocks in loop L which contain a use of I.
   SmallPtrSet<BasicBlock *, 2> BBs;
   for (auto &U : I.uses()) {
@@ -206,12 +201,12 @@ sinkInstruction(const ScalarOptions &Opts, Loop &L, Instruction &I,
   // findBBsToSinkInto is O(BBs.size() * ColdLoopBBs.size()). We cap the max
   // BBs.size() to avoid expensive computation.
   // FIXME: Handle code size growth for min_size and opt_size.
-  if (BBs.size() > Opts.max_uses_for_sinking)
+  if (BBs.size() > ScalarOptions::max_uses_for_sinking)
     return false;
 
   // Find the set of BBs that we should insert a copy of I.
   SmallPtrSet<BasicBlock *, 2> BBsToSinkInto =
-      findBBsToSinkInto(Opts, L, BBs, ColdLoopBBs, DT, BFI);
+      findBBsToSinkInto(L, BBs, ColdLoopBBs, DT, BFI);
   if (BBsToSinkInto.empty())
     return false;
 
@@ -282,7 +277,6 @@ static bool sinkLoopInvariantInstructions(Loop &L,
                                           const SinkAndHoistDependencies &Deps,
                                           LoopInfo &LI, BlockFrequencyInfo &BFI,
                                           ScalarEvolution *SE) {
-  const ScalarOptions &Opts = getScalarOptions(L);
   BasicBlock *Preheader = L.getLoopPreheader();
   assert(Preheader && "Expected loop to have preheader");
 
@@ -327,8 +321,8 @@ static bool sinkLoopInvariantInstructions(Loop &L,
            "Insts in a loop's preheader should have loop invariant operands!");
     if (!canSinkOrHoistInst(I, Deps, &L, false, LICMFlags))
       continue;
-    if (sinkInstruction(Opts, L, I, ColdLoopBBs, LoopBlockNumber, LI, Deps.DT,
-                        BFI, &Deps.MSSAU)) {
+    if (sinkInstruction(L, I, ColdLoopBBs, LoopBlockNumber, LI, Deps.DT, BFI,
+                        &Deps.MSSAU)) {
       Changed = true;
       if (SE)
         SE->forgetBlockAndLoopDispositions(&I);
