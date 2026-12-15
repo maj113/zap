@@ -10,10 +10,10 @@
 /* Bug report URL. */
 #define BUG_REPORT_URL "https://github.com/maj113/zap/issues/"
 
-/* llvm-pe: define to 1 if LLVM is built without unwind tables, and to 0
-   otherwise (the rules' --option debuginfo defines it 0). */
-#ifndef LLVM_PE_NO_UNWIND_TABLES
-#define LLVM_PE_NO_UNWIND_TABLES 1
+/* Define to 1 if Zap is built without unwind tables, and to 0 otherwise (the
+   rules' --option debuginfo defines it 0). */
+#ifndef ZAP_NO_UNWIND_TABLES
+#define ZAP_NO_UNWIND_TABLES 1
 #endif
 
 /* Define to 1 if you have the declaration of `strerror_s', and to 0 if you

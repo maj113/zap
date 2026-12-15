@@ -10,10 +10,6 @@
 /* Bug report URL. */
 #define BUG_REPORT_URL "https://github.com/maj113/zap/issues/"
 
-/* llvm-pe: define to 1 if LLVM is built without unwind tables, and to 0
-   otherwise. */
-#define LLVM_PE_NO_UNWIND_TABLES 1
-
 #define BACKTRACE_HEADER <execinfo.h>
 
 /* Define to 1 if you have the declaration of `strerror_s', and to 0 if you
