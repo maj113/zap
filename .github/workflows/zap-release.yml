@@ -212,7 +212,8 @@ jobs:
       # the pin itself (its tag and SHA-256s).
       - name: Read the bootstrap pin
         id: pin
-        run: echo "tag=$(sed -n 's/.*"tag": *"\([^"]*\)".*/\1/p' utils/zap/build/toolchain.json)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "tag=$(sed -n 's/.*"tag": *"\([^"]*\)".*/\1/p' utils/zap/build/toolchain.json)" >> "$GITHUB_OUTPUT"
 
       - name: Restore the bootstrap toolchain
         id: bootstrap
