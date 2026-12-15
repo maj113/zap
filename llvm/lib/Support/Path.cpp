@@ -14,7 +14,6 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/StringExtras.h"
-#include "llvm/Config/config.h"
 #include "llvm/Config/llvm-config.h"
 #include "llvm/Support/Errc.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -38,17 +37,12 @@ namespace {
   using llvm::sys::path::is_separator;
   using llvm::sys::path::Style;
 
-  inline bool prefer_forward_slash() {
-    return static_cast<bool>(LLVM_WINDOWS_PREFER_FORWARD_SLASH);
-  }
-
   inline Style real_style(Style style) {
     if (style != Style::native)
       return style;
     if (is_style_posix(style))
       return Style::posix;
-    return prefer_forward_slash() ? Style::windows_slash
-                                  : Style::windows_backslash;
+    return Style::windows_backslash;
   }
 
   inline const char *separators(Style style) {

@@ -27,5 +27,4 @@ program llvm CRT llvm/resources/ windows:windows_version_resource.rc llvm/tools/
     LLVMAggressiveInstCombine LLVMInstCombine LLVMVectorize LLVMTransformUtils LLVMAnalysis LLVMProfileData
     LLVMObject LLVMIRReader LLVMBitReader LLVMCore LLVMBitstreamReader LLVMMCParser LLVMMC LLVMOption
     LLVMDebugInfoDWARFLowLevel LLVMBinaryFormat LLVMTargetParser LLVMSupport LLVMDemangle windows:ntdll
-    windows:kernel32 windows:user32 windows:gdi32 windows:winspool windows:shell32 windows:ole32 windows:oleaut32
-    windows:uuid windows:comdlg32 windows:advapi32 instrument:clang_rt.profile
+    windows:kernel32 instrument:clang_rt.profile

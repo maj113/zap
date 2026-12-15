@@ -123,8 +123,8 @@ public:
                     const std::string &Filename) {
     // Use a lock to avoid concurrent erase: the comparison would access
     // free'd memory.
-    static ManagedStatic<sys::SmartMutex<true>> Lock;
-    sys::SmartScopedLock<true> Writer(*Lock);
+    static ManagedStatic<sys::Mutex> Lock;
+    sys::ScopedLock Writer(*Lock);
 
     for (FileToRemoveList *Current = Head.load(); Current;
          Current = Current->Next.load()) {
@@ -289,8 +289,8 @@ static void RegisterHandlers(
   // The mutex prevents other threads from registering handlers while we're
   // doing it. We also have to protect the handlers and their count because
   // a signal handler could fire while we're registering handlers.
-  static ManagedStatic<sys::SmartMutex<true>> SignalHandlerRegistrationMutex;
-  sys::SmartScopedLock<true> Guard(*SignalHandlerRegistrationMutex);
+  static ManagedStatic<sys::Mutex> SignalHandlerRegistrationMutex;
+  sys::ScopedLock Guard(*SignalHandlerRegistrationMutex);
 
   // If the handlers are already registered, we're done.
   if (NumRegisteredSignals.load() != 0)

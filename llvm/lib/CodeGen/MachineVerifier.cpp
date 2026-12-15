@@ -86,7 +86,7 @@ namespace {
 
 /// Used the by the ReportedErrors class to guarantee only one error is reported
 /// at one time.
-static ManagedStatic<sys::SmartMutex<true>> ReportedErrorsLock;
+static ManagedStatic<sys::Mutex> ReportedErrorsLock;
 
 struct MachineVerifier {
   MachineVerifier(Pass *pass, const char *b, raw_ostream *OS,

@@ -105,8 +105,7 @@ flags -fPIC -fno-semantic-interposition cxx:-fvisibility-inlines-hidden -Werror=
     -Wcovered-switch-default cxx:-Wno-noexcept-type cxx:-Wnon-virtual-dtor cxx:-Wdelete-non-virtual-dtor
     cxx:-Wsuggest-override -Wstring-conversion cxx:-Wno-pass-failed -Wmisleading-indentation -Wctad-maybe-unsupported
     -fdiagnostics-color -ffunction-sections -fdata-sections cxx:-Xclang cxx:-fno-pch-timestamp
-    -fno-asynchronous-unwind-tables -fno-unwind-tables -O3 -DNDEBUG cxx:-fno-exceptions cxx:-fno-unwind-tables
-    cxx:-fno-asynchronous-unwind-tables cxx:-fno-rtti
+    -fno-asynchronous-unwind-tables -fno-unwind-tables -O3 -DNDEBUG cxx:-fno-exceptions cxx:-fno-rtti
 link -fuse-ld=lld -Wl,-z,pack-relative-relocs -Wl,--color-diagnostics -Xlinker --gc-sections
 # Release mode (--option lto_full): full LTO, the code generation on ${lto_threads} threads, no stack protector, the
 # fork's code generation in every compile and LTO back end, and no symbol tables; --option profile as on Windows
@@ -123,9 +122,7 @@ end
 # The host's configuration and the version, written into the tree before anything runs (only when they change)
 configure ${host}/llvm/Config/config.h ${generated}/llvm/include/llvm/Config/config.h
 configure ${host}/llvm/Config/llvm-config.h ${generated}/llvm/include/llvm/Config/llvm-config.h
-configure ${config}/llvm/Config/abi-breaking.h ${generated}/llvm/include/llvm/Config/abi-breaking.h
 configure ${config}/llvm/Config/Targets.def ${generated}/llvm/include/llvm/Config/Targets.def
-configure ${config}/llvm/Config/Targets.h ${generated}/llvm/include/llvm/Config/Targets.h
 configure ${config}/llvm/Config/AsmParsers.def ${generated}/llvm/include/llvm/Config/AsmParsers.def
 configure ${config}/llvm/Config/AsmPrinters.def ${generated}/llvm/include/llvm/Config/AsmPrinters.def
 configure ${host}/clang/Config/config.h ${generated}/clang/include/clang/Config/config.h
@@ -181,9 +178,9 @@ options -ftrapping-math FILES llvm/lib/Analysis/ConstantFolding
 # they raise for ConstantFolding
 options -I${source}/libc -I${source}/third-party/core-math -ftrapping-math linux:-Wno-c++20-designator FILES
     llvm/lib/Support/MathFunctions
-# --option debuginfo's unwind tables (config.h's LLVM_PE_NO_UNWIND_TABLES is 1 unless defined, so the source leaves
-# the PCH, built without the definition)
-options windows:debuginfo:-DLLVM_PE_NO_UNWIND_TABLES=0 FILES llvm/lib/Support/CrashRecoveryContext
+# --option debuginfo's unwind tables (config.h's ZAP_NO_UNWIND_TABLES is 1 unless defined, so the source leaves the
+# PCH, built without the definition)
+options windows:debuginfo:-DZAP_NO_UNWIND_TABLES=0 FILES llvm/lib/Support/CrashRecoveryContext
 # Startup.cpp defines the image's TLS directory (_tls_used, _tls_index), which only the linker and the code generator's
 # thread-local sequences name: as bitcode, LTO would drop it. Machine code, as the C runtime's own tlssup.obj
 options windows:lto_full:-fno-lto FILES llvm/lib/Support/Startup

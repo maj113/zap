@@ -9,7 +9,6 @@
 #include "clang/Driver/ToolChain.h"
 #include "ToolChains/Arch/AArch64.h"
 #include "ToolChains/Clang.h"
-#include "clang/Config/config.h"
 #include "clang/Driver/Action.h"
 #include "clang/Driver/CommonArgs.h"
 #include "clang/Driver/Driver.h"
@@ -1033,9 +1032,8 @@ ToolChain::RuntimeLibType ToolChain::GetRuntimeLibType(
     return RuntimeLibType(runtimeLibType);
 
   const Arg* A = Args.getLastArg(options::OPT_rtlib_EQ);
-  StringRef LibName = A ? A->getValue() : CLANG_DEFAULT_RTLIB;
+  StringRef LibName = A ? A->getValue() : "";
 
-  // Only use "platform" in tests to override CLANG_DEFAULT_RTLIB!
   if (LibName == "compiler-rt")
     runtimeLibType = ToolChain::RLT_CompilerRT;
   else if (LibName == "libgcc")
@@ -1059,7 +1057,7 @@ ToolChain::UnwindLibType ToolChain::GetUnwindLibType(
     return UnwindLibType(unwindLibType);
 
   const Arg *A = Args.getLastArg(options::OPT_unwindlib_EQ);
-  StringRef LibName = A ? A->getValue() : CLANG_DEFAULT_UNWINDLIB;
+  StringRef LibName = A ? A->getValue() : "";
 
   if (LibName == "none")
     unwindLibType = ToolChain::UNW_None;
@@ -1094,9 +1092,8 @@ ToolChain::CXXStdlibType ToolChain::GetCXXStdlibType(const ArgList &Args) const{
     return CXXStdlibType(cxxStdlibType);
 
   const Arg *A = Args.getLastArg(options::OPT_stdlib_EQ);
-  StringRef LibName = A ? A->getValue() : CLANG_DEFAULT_CXX_STDLIB;
+  StringRef LibName = A ? A->getValue() : "";
 
-  // Only use "platform" in tests to override CLANG_DEFAULT_CXX_STDLIB!
   if (LibName == "libc++")
     cxxStdlibType = ToolChain::CST_Libcxx;
   else if (LibName == "libstdc++")
