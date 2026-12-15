@@ -18,11 +18,9 @@
 #include "X86MacroFusion.h"
 #include "X86Subtarget.h"
 #include "X86TargetObjectFile.h"
-#include "X86TargetTransformInfo.h"
 #include "llvm-c/Visibility.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringRef.h"
-#include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/CodeGen/MachineScheduler.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
@@ -358,15 +356,6 @@ X86TargetMachine::createPostMachineScheduler(MachineSchedContext *C) const {
   ScheduleDAGMI *DAG = createSchedPostRA(C);
   DAG->addMutation(createX86MacroFusionDAGMutation());
   return DAG;
-}
-
-//===----------------------------------------------------------------------===//
-// X86 TTI query.
-//===----------------------------------------------------------------------===//
-
-TargetTransformInfo
-X86TargetMachine::getTargetTransformInfo(const Function &F) const {
-  return TargetTransformInfo(std::make_unique<X86TTIImpl>(this, F));
 }
 
 void X86TargetMachine::registerPassBuilderCallbacks(PassBuilder &PB) {
