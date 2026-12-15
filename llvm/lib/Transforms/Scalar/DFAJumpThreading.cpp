@@ -1406,10 +1406,6 @@ bool DFAJumpThreading::run(Function &F) {
     }
   }
 
-#ifdef NDEBUG
-  LI->verify();
-#endif
-
   SmallPtrSet<const Value *, 32> EphValues;
   if (ThreadableLoops.size() > 0)
     CodeMetrics::collectEphemeralValues(&F, AC, EphValues);
