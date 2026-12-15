@@ -68,9 +68,6 @@ class ScalarEvolution;
 class SCEV;
 class TargetMachine;
 
-/// Returns -partial-unrolling-threshold if specified.
-LLVM_ABI std::optional<unsigned> getPartialUnrollingThreshold();
-
 /// Base class which can be used to help build a TTI implementation.
 ///
 /// This class provides as much implementation of the TTI interface as is
@@ -700,9 +697,7 @@ public:
 
     unsigned MaxOps;
     const TargetSubtargetInfo *ST = getST();
-    if (std::optional<unsigned> Threshold = getPartialUnrollingThreshold())
-      MaxOps = *Threshold;
-    else if (ST->getSchedModel().LoopMicroOpBufferSize > 0)
+    if (ST->getSchedModel().LoopMicroOpBufferSize > 0)
       MaxOps = ST->getSchedModel().LoopMicroOpBufferSize;
     else
       return;
@@ -3430,23 +3425,6 @@ public:
   InstructionCost getVectorSplitCost() const { return 1; }
 
   /// @}
-};
-
-/// Concrete BasicTTIImpl that can be used if no further customization
-/// is needed.
-class BasicTTIImpl : public BasicTTIImplBase<BasicTTIImpl> {
-  using BaseT = BasicTTIImplBase<BasicTTIImpl>;
-
-  friend class BasicTTIImplBase<BasicTTIImpl>;
-
-  const TargetSubtargetInfo *ST;
-  const TargetLoweringBase *TLI;
-
-  const TargetSubtargetInfo *getST() const { return ST; }
-  const TargetLoweringBase *getTLI() const { return TLI; }
-
-public:
-  LLVM_ABI explicit BasicTTIImpl(const TargetMachine *TM, const Function &F);
 };
 
 } // end namespace llvm

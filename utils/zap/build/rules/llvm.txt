@@ -185,7 +185,7 @@ library LLVMDebugInfoDWARF llvm/lib/DebugInfo/DWARF/ DWARFAbbreviationDeclaratio
     DWARFUnitIndex DWARFUnit
     INCLUDES llvm/lib/DebugInfo/DWARF FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
 library LLVMCodeGen llvm/lib/CodeGen/ AllocationOrder Analysis AssignmentTrackingAnalysis
-    AtomicExpandPass BasicTargetTransformInfo BranchFolding BranchRelaxation BreakFalseDeps CalcSpillWeights
+    AtomicExpandPass BranchFolding BranchRelaxation BreakFalseDeps CalcSpillWeights
     CallingConvLower CFGuardLongjmp CFIFixup CFIInstrInserter CodeGen CodeGenCommonISel
     CodeGenPrepare ComplexDeinterleavingPass CriticalAntiDepBreaker DeadMachineInstructionElim DetectDeadLanes
     DwarfEHPrepare EarlyIfConversion EdgeBundles EHContGuardTargets ExecutionDomainFix ExpandIRInsts
