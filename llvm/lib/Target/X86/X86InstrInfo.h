@@ -130,8 +130,6 @@ inline static bool isGlobalStubReference(unsigned char TargetFlag) {
   case X86II::MO_GOTPCREL:                // rip-relative GOT reference.
   case X86II::MO_GOTPCREL_NORELAX:        // rip-relative GOT reference.
   case X86II::MO_GOT:                     // normal GOT reference.
-  case X86II::MO_DARWIN_NONLAZY_PIC_BASE: // Normal $non_lazy_ptr ref.
-  case X86II::MO_DARWIN_NONLAZY:          // Normal $non_lazy_ptr ref.
   case X86II::MO_COFFSTUB:                // COFF .refptr stub.
     return true;
   default:
@@ -140,15 +138,14 @@ inline static bool isGlobalStubReference(unsigned char TargetFlag) {
 }
 
 /// isGlobalRelativeToPICBase - Return true if the specified global value
-/// reference is relative to a 32-bit PIC base (X86ISD::GlobalBaseReg).  If this
-/// is true, the addressing mode has the PIC base register added in (e.g. EBX).
+/// reference is relative to the PIC base (X86ISD::GlobalBaseReg).  If this
+/// is true, the addressing mode has the PIC base register added in.
 inline static bool isGlobalRelativeToPICBase(unsigned char TargetFlag) {
   switch (TargetFlag) {
-  case X86II::MO_GOTOFF:                  // isPICStyleGOT: local global.
-  case X86II::MO_GOT:                     // isPICStyleGOT: other global.
-  case X86II::MO_PIC_BASE_OFFSET:         // Darwin local global.
-  case X86II::MO_DARWIN_NONLAZY_PIC_BASE: // Darwin/32 external global.
-  case X86II::MO_TLVP:                    // ??? Pretty sure..
+  case X86II::MO_GOTOFF:                  // ELF large code model: local global.
+  case X86II::MO_GOT:                     // ELF large code model: other global.
+  case X86II::MO_PIC_BASE_OFFSET:
+  case X86II::MO_TLVP:
     return true;
   default:
     return false;
