@@ -3963,6 +3963,8 @@ findSubobject(EvalInfo &Info, const Expr *E, const CompleteObject &Obj,
   APValue *O = Obj.Value;
   QualType ObjType = Obj.Type;
   const FieldDecl *LastField = nullptr;
+  // The element a read takes from an array of code units.
+  APValue CodeUnitElt;
   const FieldDecl *VolatileField = nullptr;
 
   // Walk the designator's path to find the subobject.
@@ -4080,7 +4082,14 @@ findSubobject(EvalInfo &Info, const Expr *E, const CompleteObject &Obj,
 
       ObjType = AT->getElementType();
 
-      if (O->getArrayInitializedElts() > Index)
+      // A read of one element of an array of code units makes that element
+      // only.
+      if (O->getArrayCodeUnits() && I + 1 == N &&
+          (handler.AccessKind == AK_Read ||
+           handler.AccessKind == AK_ReadObjectRepresentation)) {
+        CodeUnitElt = O->getArrayCodeUnitElt(Index);
+        O = &CodeUnitElt;
+      } else if (O->getArrayInitializedElts() > Index)
         O = &O->getArrayInitializedElt(Index);
       else if (!isRead(handler.AccessKind)) {
         if (const auto *CAT = dyn_cast<ConstantArrayType>(AT);
