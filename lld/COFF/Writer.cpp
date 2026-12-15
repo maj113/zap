@@ -31,8 +31,6 @@
 #include "llvm/Support/Parallel.h"
 #include "llvm/Support/xxhash.h"
 #include <algorithm>
-#include <cstdio>
-#include <map>
 #include <memory>
 #include <utility>
 
@@ -174,24 +172,6 @@ public:
   uint32_t characteristics = 0;
 };
 
-// PartialSection represents a group of chunks that contribute to an
-// OutputSection. Collating a collection of PartialSections of same name and
-// characteristics constitutes the OutputSection.
-class PartialSectionKey {
-public:
-  StringRef name;
-  unsigned characteristics;
-
-  bool operator<(const PartialSectionKey &other) const {
-    int c = name.compare(other.name);
-    if (c > 0)
-      return false;
-    if (c == 0)
-      return characteristics < other.characteristics;
-    return true;
-  }
-};
-
 struct ChunkRange {
   Chunk *first = nullptr, *last;
 };
@@ -283,7 +263,13 @@ private:
   void printSummary();
 
   std::unique_ptr<FileOutputBuffer> &buffer;
-  std::map<PartialSectionKey, PartialSection *> partialSections;
+  // The partial sections by name and characteristics.
+  DenseMap<std::pair<StringRef, uint32_t>, PartialSection *> partialSectionMap;
+  // The partial sections, sorted by name and characteristics while
+  // partialSectionsSorted is true.
+  SmallVector<PartialSection *, 0> partialSections;
+  bool partialSectionsSorted = true;
+  ArrayRef<PartialSection *> getPartialSections();
   StringTableBuilder strtab;
   SmallVector<llvm::object::coff_symbol16, 0> outputSymtab;
   SmallVector<ECCodeMapEntry, 0> codeMap;
@@ -818,8 +804,11 @@ void Writer::sortBySectionOrder(SmallVectorImpl<Chunk *> &chunks) {
 // Change the characteristics of existing PartialSections that belong to the
 // section Name to Chars.
 void Writer::fixPartialSectionChars(StringRef name, uint32_t chars) {
-  for (auto it : partialSections) {
-    PartialSection *pSec = it.second;
+  // createPartialSection appends the new sections at the end. Their
+  // characteristics are chars, so the loop needs only the existing ones.
+  size_t n = getPartialSections().size();
+  for (size_t i = 0; i != n; ++i) {
+    PartialSection *pSec = partialSections[i];
     StringRef curName = pSec->name;
     if (!curName.consume_front(name) ||
         (!curName.empty() && !curName.starts_with("$")))
@@ -853,8 +842,7 @@ bool Writer::fixGnuImportChunks() {
   bool hasIdata = false;
   // Sort all .idata$* chunks, grouping chunks from the same library,
   // with alphabetical ordering of the object files within a library.
-  for (auto it : partialSections) {
-    PartialSection *pSec = it.second;
+  for (PartialSection *pSec : getPartialSections()) {
     if (!pSec->name.starts_with(".idata"))
       continue;
 
@@ -871,11 +859,10 @@ bool Writer::fixGnuImportChunks() {
       // Make a string with "libraryname/objectfile" for sorting, achieving
       // both grouping by library and sorting of objects within a library,
       // at once.
-      std::string key1 =
-          (sc1->file->parentName + "/" + sc1->file->getName()).str();
-      std::string key2 =
-          (sc2->file->parentName + "/" + sc2->file->getName()).str();
-      return key1 < key2;
+      SmallString<128> key1, key2;
+      (sc1->file->parentName + "/" + sc1->file->getName()).toVector(key1);
+      (sc2->file->parentName + "/" + sc2->file->getName()).toVector(key2);
+      return key1.str() < key2.str();
     });
   }
   return hasIdata;
@@ -978,8 +965,8 @@ void Writer::sortSections() {
     }
   }
   if (!ctx.config.order.empty())
-    for (auto it : partialSections)
-      sortBySectionOrder(it.second->chunks);
+    for (PartialSection *pSec : getPartialSections())
+      sortBySectionOrder(pSec->chunks);
 }
 
 void Writer::calculateStubDependentSizes() {
@@ -1077,8 +1064,7 @@ void Writer::createSections() {
   // '$' and all following characters in input section names are
   // discarded when determining output section. So, .text$foo
   // contributes to .text, for example. See PE/COFF spec 3.2.
-  for (auto it : partialSections) {
-    PartialSection *pSec = it.second;
+  for (PartialSection *pSec : getPartialSections()) {
     StringRef name = pSec->name.split('$').first;
     uint32_t outChars = pSec->characteristics;
 
@@ -2982,18 +2968,28 @@ void Writer::createDynamicRelocs() {
 
 PartialSection *Writer::createPartialSection(StringRef name,
                                              uint32_t outChars) {
-  PartialSection *&pSec = partialSections[{name, outChars}];
+  PartialSection *&pSec = partialSectionMap[{name, outChars}];
   if (pSec)
     return pSec;
   pSec = make<PartialSection>(name, outChars);
+  partialSections.push_back(pSec);
+  partialSectionsSorted = false;
   return pSec;
 }
 
 PartialSection *Writer::findPartialSection(StringRef name, uint32_t outChars) {
-  auto it = partialSections.find({name, outChars});
-  if (it != partialSections.end())
-    return it->second;
-  return nullptr;
+  return partialSectionMap.lookup({name, outChars});
+}
+
+ArrayRef<PartialSection *> Writer::getPartialSections() {
+  if (!partialSectionsSorted) {
+    llvm::sort(partialSections, [](PartialSection *a, PartialSection *b) {
+      int c = a->name.compare(b->name);
+      return c < 0 || (c == 0 && a->characteristics < b->characteristics);
+    });
+    partialSectionsSorted = true;
+  }
+  return partialSections;
 }
 
 void Writer::fixTlsAlignment(SymbolTable &symtab) {
@@ -3122,8 +3118,10 @@ void Writer::printSummary() {
   SmallString<256> buffer;
   raw_svector_ostream stream(buffer);
 
-  stream << center_justify("Summary", 80) << '\n'
-         << std::string(80, '-') << '\n';
+  stream << center_justify("Summary", 80) << '\n';
+  for (int i = 0; i != 80; ++i)
+    stream << '-';
+  stream << '\n';
 
   auto print = [&](uint64_t v, StringRef s) {
     stream << formatv("{0}",

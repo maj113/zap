@@ -25,7 +25,6 @@
 #include "llvm/Support/xxhash.h"
 #include <algorithm>
 #include <atomic>
-#include <vector>
 
 using namespace llvm;
 
@@ -53,7 +52,7 @@ private:
 
   void forEachClass(llvm::function_ref<void(size_t, size_t)> fn);
 
-  std::vector<SectionChunk *> chunks;
+  SmallVector<SectionChunk *, 0> chunks;
   int cnt = 0;
   std::atomic<bool> repeat = {false};
 
@@ -278,7 +277,7 @@ void ICF::run() {
     keys[i] = uint64_t(chunks[i]->eqClass[0]) << 32 | i;
   });
   parallelSort(keys.begin(), keys.end());
-  std::vector<SectionChunk *> sorted;
+  SmallVector<SectionChunk *, 0> sorted;
   sorted.reserve(keys.size());
   for (uint64_t k : keys)
     sorted.push_back(chunks[uint32_t(k)]);
