@@ -18,7 +18,6 @@
 #include "clang/AST/Type.h"
 #include "clang/Basic/ABI.h"
 #include "llvm/ADT/DenseMap.h"
-#include <optional>
 
 namespace llvm {
 class raw_ostream;
@@ -37,17 +36,6 @@ class StringLiteral;
 struct ThisAdjustment;
 struct ThunkInfo;
 class VarDecl;
-
-/// Extract mangling function name from MangleContext such that swift can call
-/// it to prepare for ObjCDirect in swift.
-/// Produces the mangling:
-///   \01-[ClassName(Category) method:arg1:arg2:]
-/// Or, if useDirectABI is true (for Direct ABI):
-///   -[ClassName(Category) method:arg1:arg2:]D
-void mangleObjCMethodName(raw_ostream &OS, bool includePrefixByte,
-                          bool isInstanceMethod, StringRef ClassName,
-                          std::optional<StringRef> CategoryName,
-                          StringRef MethodName, bool useDirectABI);
 
 /// MangleContext - Context for tracking state which persists across multiple
 /// calls to the C++ name mangler.

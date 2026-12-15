@@ -678,13 +678,6 @@ TemplateTypeParmDecl *TemplateTypeParmDecl::Create(
 }
 
 TemplateTypeParmDecl *
-TemplateTypeParmDecl::CreateDeserialized(const ASTContext &C, GlobalDeclID ID) {
-  return new (C, ID)
-      TemplateTypeParmDecl(nullptr, SourceLocation(), SourceLocation(), nullptr,
-                           false, false, std::nullopt);
-}
-
-TemplateTypeParmDecl *
 TemplateTypeParmDecl::CreateDeserialized(const ASTContext &C, GlobalDeclID ID,
                                          bool HasTypeConstraint) {
   return new (C, ID,

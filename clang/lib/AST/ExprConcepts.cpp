@@ -58,37 +58,6 @@ ConceptSpecializationExpr::Create(const ASTContext &C, ConceptReference *Loc,
   return new (C) ConceptSpecializationExpr(C, Loc, SpecDecl, Satisfaction);
 }
 
-ConceptSpecializationExpr::ConceptSpecializationExpr(
-    const ASTContext &C, ConceptReference *Loc,
-    ImplicitConceptSpecializationDecl *SpecDecl,
-    const ConstraintSatisfaction *Satisfaction, bool Dependent,
-    bool ContainsUnexpandedParameterPack)
-    : Expr(ConceptSpecializationExprClass, C.BoolTy, VK_PRValue, OK_Ordinary),
-      ConceptRef(Loc), SpecDecl(SpecDecl),
-      Satisfaction(Satisfaction
-                       ? ASTConstraintSatisfaction::Create(C, *Satisfaction)
-                       : nullptr) {
-  ExprDependence D = ExprDependence::None;
-  if (!Satisfaction)
-    D |= ExprDependence::Value;
-  if (Dependent)
-    D |= ExprDependence::Instantiation;
-  if (ContainsUnexpandedParameterPack)
-    D |= ExprDependence::UnexpandedPack;
-  setDependence(D);
-}
-
-ConceptSpecializationExpr *
-ConceptSpecializationExpr::Create(const ASTContext &C, ConceptReference *Loc,
-                                  ImplicitConceptSpecializationDecl *SpecDecl,
-                                  const ConstraintSatisfaction *Satisfaction,
-                                  bool Dependent,
-                                  bool ContainsUnexpandedParameterPack) {
-  return new (C)
-      ConceptSpecializationExpr(C, Loc, SpecDecl, Satisfaction, Dependent,
-                                ContainsUnexpandedParameterPack);
-}
-
 const TypeConstraint *
 concepts::ExprRequirement::ReturnTypeRequirement::getTypeConstraint() const {
   assert(isTypeConstraint());

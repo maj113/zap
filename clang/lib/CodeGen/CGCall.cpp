@@ -3846,13 +3846,6 @@ CodeGenFunction::EmitNounwindRuntimeCall(llvm::FunctionCallee callee,
   return call;
 }
 
-/// Emits a simple call (never an invoke) to the given no-arguments
-/// runtime function.
-llvm::CallInst *CodeGenFunction::EmitRuntimeCall(llvm::FunctionCallee callee,
-                                                 const llvm::Twine &name) {
-  return EmitRuntimeCall(callee, {}, name);
-}
-
 // Calls which may throw must have operand bundles indicating which funclet
 // they are nested within.
 SmallVector<llvm::OperandBundleDef, 1>

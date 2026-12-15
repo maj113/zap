@@ -50,30 +50,12 @@ ASTConstraintSatisfaction::ASTConstraintSatisfaction(
                                       getTrailingObjects() + I);
 }
 
-ASTConstraintSatisfaction::ASTConstraintSatisfaction(
-    const ASTContext &C, const ASTConstraintSatisfaction &Satisfaction)
-    : NumRecords(Satisfaction.NumRecords),
-      IsSatisfied(Satisfaction.IsSatisfied),
-      ContainsErrors(Satisfaction.ContainsErrors) {
-  for (unsigned I = 0; I < NumRecords; ++I)
-    CreateUnsatisfiedConstraintRecord(C, *(Satisfaction.begin() + I),
-                                      getTrailingObjects() + I);
-}
-
 ASTConstraintSatisfaction *
 ASTConstraintSatisfaction::Create(const ASTContext &C,
                                   const ConstraintSatisfaction &Satisfaction) {
   std::size_t size =
       totalSizeToAlloc<UnsatisfiedConstraintRecord>(
           Satisfaction.Details.size());
-  void *Mem = C.Allocate(size, alignof(ASTConstraintSatisfaction));
-  return new (Mem) ASTConstraintSatisfaction(C, Satisfaction);
-}
-
-ASTConstraintSatisfaction *ASTConstraintSatisfaction::Rebuild(
-    const ASTContext &C, const ASTConstraintSatisfaction &Satisfaction) {
-  std::size_t size =
-      totalSizeToAlloc<UnsatisfiedConstraintRecord>(Satisfaction.NumRecords);
   void *Mem = C.Allocate(size, alignof(ASTConstraintSatisfaction));
   return new (Mem) ASTConstraintSatisfaction(C, Satisfaction);
 }
@@ -184,10 +166,6 @@ concepts::ExprRequirement::ReturnTypeRequirement::ReturnTypeRequirement(
           Constraint->getTemplateArgsAsWritten()->arguments().drop_front(1));
   TypeConstraintInfo.setInt(Dependent ? true : false);
 }
-
-concepts::ExprRequirement::ReturnTypeRequirement::ReturnTypeRequirement(
-    TemplateParameterList *TPL, bool IsDependent)
-    : TypeConstraintInfo(TPL, IsDependent) {}
 
 concepts::TypeRequirement::TypeRequirement(TypeSourceInfo *T)
     : Requirement(RK_Type, T->getType()->isInstantiationDependentType(),

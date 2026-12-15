@@ -2556,15 +2556,6 @@ bool StructuralEquivalenceContext::IsEquivalent(QualType T1, QualType T2) {
   return !Finish();
 }
 
-bool StructuralEquivalenceContext::IsEquivalent(Stmt *S1, Stmt *S2) {
-  assert(DeclsToCheckHead == DeclsToCheck.size());
-  assert(VisitedDecls.empty());
-  if (!::IsStructurallyEquivalent(*this, S1, S2))
-    return false;
-
-  return !Finish();
-}
-
 bool StructuralEquivalenceContext::CheckCommonEquivalence(Decl *D1, Decl *D2) {
   // Check for equivalent described template.
   TemplateDecl *Template1 = D1->getDescribedTemplate();

@@ -865,10 +865,6 @@ public:
       ASTContext &Ctx,
       NullPointerConstantValueDependence NPC) const;
 
-  /// isOBJCGCCandidate - Return true if this expression may be used in a read/
-  /// write barrier.
-  bool isOBJCGCCandidate(ASTContext &Ctx) const;
-
   /// Returns true if this expression is a bound member function.
   bool isBoundMemberFunction(ASTContext &Ctx) const;
 

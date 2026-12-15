@@ -692,7 +692,6 @@ namespace {
 
 namespace llvm {
 template<> struct DenseMapInfo<ObjectUnderConstruction> {
-  using Base = DenseMapInfo<APValue::LValueBase>;
   static unsigned getHashValue(const ObjectUnderConstruction &Object) {
     return hash_value(Object);
   }
@@ -21911,16 +21910,6 @@ static bool doEvaluateDestruction(const VarDecl *VD, SemaProxy *SProxy,
 
   VD->ensureEvaluatedStmt()->HasConstantDestruction = true;
   return true;
-}
-
-bool VarDecl::evaluateDestruction(
-    SmallVectorImpl<PartialDiagnosticAt> &Notes) const {
-  // Only treat the destruction as constant destruction if we formally have
-  // constant initialization (or are usable in a constant expression).
-  bool IsConstantDestruction = hasConstantInitialization();
-
-  return ::doEvaluateDestruction(this, /*SProxy=*/nullptr,
-                                 IsConstantDestruction, Notes);
 }
 
 bool VarDecl::evaluateConstantDestruction(

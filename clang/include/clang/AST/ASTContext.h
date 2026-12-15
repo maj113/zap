@@ -1618,9 +1618,6 @@ public:
   QualType getBTFTagAttributedType(const BTFTypeTagAttr *BTFAttr,
                                    QualType Wrapped) const;
 
-  QualType getOverflowBehaviorType(const OverflowBehaviorAttr *Attr,
-                                   QualType Wrapped) const;
-
   QualType
   getOverflowBehaviorType(OverflowBehaviorType::OverflowBehaviorKind Kind,
                           QualType Wrapped) const;
@@ -2048,10 +2045,6 @@ public:
     /// Missing a type from <ucontext.h>
     GE_Missing_ucontext
   };
-
-  QualType DecodeTypeStr(const char *&Str, const ASTContext &Context,
-                         ASTContext::GetBuiltinTypeError &Error,
-                         bool &RequireICE, bool AllowTypeModifiers) const;
 
   /// Return the type for the specified builtin.
   ///
@@ -2665,8 +2658,6 @@ public:
                                      bool OfBlockPointer=false,
                                      bool Unqualified = false);
   QualType mergeTagDefinitions(QualType, QualType);
-
-  QualType mergeObjCGCQualifiers(QualType, QualType);
 
   /// This function merges the ExtParameterInfo lists of two functions. It
   /// returns true if the lists are compatible. The merged list is returned in

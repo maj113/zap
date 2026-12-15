@@ -30,29 +30,6 @@
 
 using namespace clang;
 
-void clang::mangleObjCMethodName(raw_ostream &OS, bool includePrefixByte,
-                                 bool isInstanceMethod, StringRef ClassName,
-                                 std::optional<StringRef> CategoryName,
-                                 StringRef MethodName, bool useDirectABI) {
-  assert(
-      !(includePrefixByte && useDirectABI) &&
-      "includePrefixByte and useDirectABI shouldn't be set at the same time");
-  // \01+[ContainerName(CategoryName) SelectorName]
-  // Or for direct ABI: +[ContainerName(CategoryName) SelectorName]D
-  if (includePrefixByte)
-    OS << "\01";
-  OS << (isInstanceMethod ? '-' : '+');
-  OS << '[';
-  OS << ClassName;
-  if (CategoryName)
-    OS << "(" << *CategoryName << ")";
-  OS << " ";
-  OS << MethodName;
-  OS << ']';
-  if (useDirectABI)
-    OS << 'D';
-}
-
 // FIXME: For blocks we currently mimic GCC's mangling scheme, which leaves
 // much to be desired. Come up with a better mangling scheme.
 
