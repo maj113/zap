@@ -132,6 +132,32 @@ NO_BUILTIN("memcmp") int memcmp(const void *L, const void *R, size_t Bytes) {
   return 0;
 }
 
+#ifndef _WIN32
+/// Whether two blocks differ (clang calls bcmp for a memcmp compared with
+/// 0): eight bytes at a time, the last eight overlapping.
+NO_BUILTIN("bcmp", "memcmp") int bcmp(const void *L, const void *R,
+                                      size_t Bytes) {
+  const unsigned char *A = static_cast<const unsigned char *>(L);
+  const unsigned char *B = static_cast<const unsigned char *>(R);
+  if (Bytes < 8) {
+    for (; Bytes; --Bytes)
+      if (*A++ != *B++)
+        return 1;
+    return 0;
+  }
+  uint64_t X, Y;
+  for (; Bytes > 8; Bytes -= 8, A += 8, B += 8) {
+    __builtin_memcpy(&X, A, 8);
+    __builtin_memcpy(&Y, B, 8);
+    if (X != Y)
+      return 1;
+  }
+  __builtin_memcpy(&X, A + Bytes - 8, 8);
+  __builtin_memcpy(&Y, B + Bytes - 8, 8);
+  return X != Y;
+}
+#endif
+
 NO_BUILTIN("memchr") void *memchr(const void *Data, int C, size_t Bytes) {
   const unsigned char *P = static_cast<const unsigned char *>(Data);
   for (; Bytes; --Bytes, ++P)
