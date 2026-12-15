@@ -101,7 +101,8 @@ public:
   /// Error with getFile's error code.
   static Expected<MemoryBuffer *> readFile(const Twine &Filename,
                                            bool IsText = false,
-                                           bool RequiresNullTerminator = true);
+                                           bool RequiresNullTerminator = true,
+                                           bool IsVolatile = false);
 
   /// Read all of the specified file into a MemoryBuffer as a stream
   /// (i.e. until EOF reached). This is useful for special files that
