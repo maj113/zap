@@ -193,6 +193,10 @@ jobs:
     env:
       ASSET: zap-x86_64-linux.tar.xz
       PROFILE_ASSET: zap-x86_64-linux.profdata.xz
+      # The pinned zap-2026.12.15.1's lld stops a full-LTO link on Linux in a parallel IR phase when a pass declares
+      # a library function (memrchr...); the source handles that now. Until a release with the fix is the pin, the
+      # release links run their code generation on one thread, which runs no parallel phase. The re-pin removes this.
+      ZAP_LTO_THREADS: '1'
     steps:
       - name: Validate tag
         if: github.event_name == 'push'
