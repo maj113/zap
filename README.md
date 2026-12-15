@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/maj113/zap/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/maj113/zap?style=flat&label=release&labelColor=0d1117&color=ff7a1a"></a>&nbsp;
+  <a href="https://github.com/maj113/zap/actions/workflows/zap-release.yml"><img alt="Release build" src="https://img.shields.io/github/actions/workflow/status/maj113/zap/zap-release.yml?style=flat&label=release%20build&labelColor=0d1117"></a>&nbsp;
   <a href="#install"><img alt="Hosts: Windows x64 · Linux x64" src="https://img.shields.io/badge/hosts-Windows%20x64%20%C2%B7%20Linux%20x64-1f2430?style=flat&labelColor=0d1117"></a>&nbsp;
   <a href="#targets"><img alt="Targets: x86-64 · AArch64" src="https://img.shields.io/badge/targets-x86--64%20%C2%B7%20AArch64-1f2430?style=flat&labelColor=0d1117"></a>&nbsp;
   <a href="#license"><img alt="License: Apache-2.0 WITH LLVM-exception" src="https://img.shields.io/badge/license-Apache--2.0%20WITH%20LLVM--exception-1f2430?style=flat&labelColor=0d1117"></a>
