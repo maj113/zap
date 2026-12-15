@@ -53,67 +53,10 @@ static inline unsigned encodingBits(unsigned C) {
 // Some constants used in FS Discriminators.
 //
 namespace llvm {
-namespace sampleprof {
-enum FSDiscriminatorPass {
-  Base = 0,
-  Pass0 = 0,
-  Pass1 = 1,
-  Pass2 = 2,
-  Pass3 = 3,
-  Pass4 = 4,
-  PassLast = 4,
-};
-} // namespace sampleprof
 
 // The number of bits reserved for the base discrimininator. The base
 // discriminaitor starts from bit 0.
 static const unsigned BaseDiscriminatorBitWidth = 8;
-
-// The number of bits reserved for each FS discriminator pass.
-static const unsigned FSDiscriminatorBitWidth = 6;
-
-// Return the number of FS passes, excluding the pass adding the base
-// discriminators.
-// The number of passes for FS discriminators. Note that the total
-// number of discriminaitor bits, i.e.
-// BaseDiscriminatorBitWidth
-//  + FSDiscriminatorBitWidth * getNumFSPasses()
-// needs to fit in an unsigned int type.
-static inline unsigned getNumFSPasses() {
-  return static_cast<unsigned>(sampleprof::FSDiscriminatorPass::PassLast);
-}
-
-// Return the ending bit for FSPass P.
-static inline unsigned getFSPassBitEnd(sampleprof::FSDiscriminatorPass P) {
-  unsigned I = static_cast<unsigned>(P);
-  assert(I <= getNumFSPasses() && "Invalid FS discriminator pass number.");
-  return BaseDiscriminatorBitWidth + I * FSDiscriminatorBitWidth - 1;
-}
-
-// Return the begining bit for FSPass P.
-static inline unsigned getFSPassBitBegin(sampleprof::FSDiscriminatorPass P) {
-  if (P == sampleprof::FSDiscriminatorPass::Base)
-    return 0;
-  unsigned I = static_cast<unsigned>(P);
-  assert(I <= getNumFSPasses() && "Invalid FS discriminator pass number.");
-  return getFSPassBitEnd(static_cast<sampleprof::FSDiscriminatorPass>(I - 1)) +
-         1;
-}
-
-// Return the beginning bit for the last FSPass.
-static inline int getLastFSPassBitBegin() {
-  return getFSPassBitBegin(
-      static_cast<sampleprof::FSDiscriminatorPass>(getNumFSPasses()));
-}
-
-// Return the ending bit for the last FSPass.
-static inline unsigned getLastFSPassBitEnd() {
-  return getFSPassBitEnd(
-      static_cast<sampleprof::FSDiscriminatorPass>(getNumFSPasses()));
-}
-
-// Return the beginning bit for the base (first) FSPass.
-static inline unsigned getBaseFSBitBegin() { return 0; }
 
 // Return the ending bit for the base (first) FSPass.
 static inline unsigned getBaseFSBitEnd() {

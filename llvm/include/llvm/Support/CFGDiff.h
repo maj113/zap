@@ -102,10 +102,6 @@ public:
     UpdatedAreReverseApplied = ReverseApplyUpdates;
   }
 
-  auto getLegalizedUpdates() const {
-    return make_range(LegalizedUpdates.begin(), LegalizedUpdates.end());
-  }
-
   unsigned getNumLegalizedUpdates() const { return LegalizedUpdates.size(); }
 
   cfg::Update<NodePtr> popUpdateForIncrementalUpdates() {

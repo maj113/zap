@@ -121,11 +121,6 @@ struct DenormalMode {
                         DenormalModeKind::PreserveSign);
   }
 
-  static constexpr DenormalMode getPositiveZero() {
-    return DenormalMode(DenormalModeKind::PositiveZero,
-                        DenormalModeKind::PositiveZero);
-  }
-
   static constexpr DenormalMode getDynamic() {
     return DenormalMode(DenormalModeKind::Dynamic, DenormalModeKind::Dynamic);
   }

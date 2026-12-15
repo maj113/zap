@@ -157,7 +157,6 @@ namespace sys {
     /// The size as it was allocated. This is always greater or equal to the
     /// size that was originally requested.
     size_t allocatedSize() const { return M.allocatedSize(); }
-    MemoryBlock getMemoryBlock() const { return M; }
     std::error_code release() {
       std::error_code EC;
       if (M.base()) {

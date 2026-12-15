@@ -70,8 +70,6 @@ public:
   bool isSaturated() const { return IsSaturated; }
   bool hasUnsignedPadding() const { return HasUnsignedPadding; }
 
-  void setSaturated(bool Saturated) { IsSaturated = Saturated; }
-
   /// return true if the first bit doesn't have a strictly positive weight
   bool hasSignOrPaddingBit() const { return IsSigned || HasUnsignedPadding; }
 

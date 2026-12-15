@@ -412,9 +412,6 @@ template <endianness E> [[nodiscard]] inline uint64_t read64(const void *P) {
 [[nodiscard]] inline uint64_t read64le(const void *P) {
   return read64<llvm::endianness::little>(P);
 }
-[[nodiscard]] inline uint16_t read16be(const void *P) {
-  return read16<llvm::endianness::big>(P);
-}
 [[nodiscard]] inline uint32_t read32be(const void *P) {
   return read32<llvm::endianness::big>(P);
 }
@@ -454,9 +451,6 @@ inline void write32le(void *P, uint32_t V) {
 }
 inline void write64le(void *P, uint64_t V) {
   write64<llvm::endianness::little>(P, V);
-}
-inline void write16be(void *P, uint16_t V) {
-  write16<llvm::endianness::big>(P, V);
 }
 inline void write32be(void *P, uint32_t V) {
   write32<llvm::endianness::big>(P, V);

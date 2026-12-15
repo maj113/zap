@@ -519,9 +519,6 @@ public:
   static ScaledNumber getInverse(uint64_t N) {
     return get(N).invert();
   }
-  static ScaledNumber getFraction(DigitsType N, DigitsType D) {
-    return getQuotient(N, D);
-  }
 
   int16_t getScale() const { return Scale; }
   DigitsType getDigits() const { return Digits; }

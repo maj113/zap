@@ -17,8 +17,7 @@ char BinaryStreamError::ID = 0;
 BinaryStreamError::BinaryStreamError(stream_error_code C)
     : BinaryStreamError(C, "") {}
 
-BinaryStreamError::BinaryStreamError(stream_error_code C, StringRef Context)
-    : Code(C) {
+BinaryStreamError::BinaryStreamError(stream_error_code C, StringRef Context) {
   ErrMsg = "Stream Error: ";
   switch (C) {
   case stream_error_code::unspecified:

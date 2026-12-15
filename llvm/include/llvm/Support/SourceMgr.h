@@ -103,9 +103,6 @@ public:
   LLVM_ABI SourceMgr &operator=(SourceMgr &&);
   LLVM_ABI ~SourceMgr();
 
-  /// Return the include directories of this source manager.
-  ArrayRef<std::string> getIncludeDirs() const { return IncludeDirectories; }
-
   void setIncludeDirs(const std::vector<std::string> &Dirs) {
     IncludeDirectories = Dirs;
   }

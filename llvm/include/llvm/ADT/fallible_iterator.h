@@ -228,13 +228,6 @@ fallible_iterator<Underlying> make_fallible_end(Underlying E) {
   return fallible_iterator<Underlying>::end(std::move(E));
 }
 
-template <typename Underlying>
-iterator_range<fallible_iterator<Underlying>>
-make_fallible_range(Underlying I, Underlying E, Error &Err) {
-  return make_range(make_fallible_itr(std::move(I), Err),
-                    make_fallible_end(std::move(E)));
-}
-
 } // end namespace llvm
 
 #endif // LLVM_ADT_FALLIBLE_ITERATOR_H
