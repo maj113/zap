@@ -22,25 +22,28 @@ static_assert(sizeof(SymbolUnion) <= 48,
               "symbols should be optimized for memory usage");
 
 // Returns a symbol name for an error message.
-std::string maybeDemangleSymbol(const COFFLinkerContext &ctx,
-                                StringRef symName) {
+SmallString<128> maybeDemangleSymbol(const COFFLinkerContext &ctx,
+                                     StringRef symName) {
+  SmallString<128> s;
   if (ctx.config.demangle) {
-    std::string prefix;
     StringRef prefixless = symName;
     if (prefixless.consume_front("__imp_"))
-      prefix = "__declspec(dllimport) ";
+      s = "__declspec(dllimport) ";
     std::string demangled = demangle(prefixless);
     if (demangled != prefixless)
-      return prefix + demangled;
-    return (prefix + prefixless).str();
+      s += demangled;
+    else
+      s += prefixless;
+    return s;
   }
-  return std::string(symName);
+  s = symName;
+  return s;
 }
-std::string toString(const COFFLinkerContext &ctx, coff::Symbol &b) {
+SmallString<128> toString(const COFFLinkerContext &ctx, coff::Symbol &b) {
   return maybeDemangleSymbol(ctx, b.getName());
 }
-std::string toCOFFString(const COFFLinkerContext &ctx,
-                         const Archive::Symbol &b) {
+SmallString<128> toCOFFString(const COFFLinkerContext &ctx,
+                              const Archive::Symbol &b) {
   return maybeDemangleSymbol(ctx, b.getName());
 }
 
