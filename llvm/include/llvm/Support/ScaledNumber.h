@@ -60,18 +60,6 @@ inline std::pair<DigitsT, int16_t> getRounded(DigitsT Digits, int16_t Scale,
   return {Digits, Scale};
 }
 
-/// Convenience helper for 32-bit rounding.
-inline std::pair<uint32_t, int16_t> getRounded32(uint32_t Digits, int16_t Scale,
-                                                 bool ShouldRound) {
-  return getRounded(Digits, Scale, ShouldRound);
-}
-
-/// Convenience helper for 64-bit rounding.
-inline std::pair<uint64_t, int16_t> getRounded64(uint64_t Digits, int16_t Scale,
-                                                 bool ShouldRound) {
-  return getRounded(Digits, Scale, ShouldRound);
-}
-
 /// Adjust a 64-bit scaled number down to the appropriate width.
 ///
 /// \pre Adding 64 to \c Scale will not overflow INT16_MAX.
@@ -90,18 +78,6 @@ inline std::pair<DigitsT, int16_t> getAdjusted(uint64_t Digits,
                              Digits & (UINT64_C(1) << (Shift - 1)));
 }
 
-/// Convenience helper for adjusting to 32 bits.
-inline std::pair<uint32_t, int16_t> getAdjusted32(uint64_t Digits,
-                                                  int16_t Scale = 0) {
-  return getAdjusted<uint32_t>(Digits, Scale);
-}
-
-/// Convenience helper for adjusting to 64 bits.
-inline std::pair<uint64_t, int16_t> getAdjusted64(uint64_t Digits,
-                                                  int16_t Scale = 0) {
-  return getAdjusted<uint64_t>(Digits, Scale);
-}
-
 /// Multiply two 64-bit integers to create a 64-bit scaled number.
 ///
 /// Implemented with four 64-bit integer multiplies.
@@ -118,16 +94,6 @@ inline std::pair<DigitsT, int16_t> getProduct(DigitsT LHS, DigitsT RHS) {
     return getAdjusted<DigitsT>(uint64_t(LHS) * RHS);
 
   return multiply64(LHS, RHS);
-}
-
-/// Convenience helper for 32-bit product.
-inline std::pair<uint32_t, int16_t> getProduct32(uint32_t LHS, uint32_t RHS) {
-  return getProduct(LHS, RHS);
-}
-
-/// Convenience helper for 64-bit product.
-inline std::pair<uint64_t, int16_t> getProduct64(uint64_t LHS, uint64_t RHS) {
-  return getProduct(LHS, RHS);
 }
 
 /// Divide two 64-bit integers to create a 64-bit scaled number.
@@ -166,18 +132,6 @@ std::pair<DigitsT, int16_t> getQuotient(DigitsT Dividend, DigitsT Divisor) {
   if (getWidth<DigitsT>() == 64)
     return divide64(Dividend, Divisor);
   return divide32(Dividend, Divisor);
-}
-
-/// Convenience helper for 32-bit quotient.
-inline std::pair<uint32_t, int16_t> getQuotient32(uint32_t Dividend,
-                                                  uint32_t Divisor) {
-  return getQuotient(Dividend, Divisor);
-}
-
-/// Convenience helper for 64-bit quotient.
-inline std::pair<uint64_t, int16_t> getQuotient64(uint64_t Dividend,
-                                                  uint64_t Divisor) {
-  return getQuotient(Dividend, Divisor);
 }
 
 /// Implementation of getLg() and friends.
@@ -344,18 +298,6 @@ std::pair<DigitsT, int16_t> getSum(DigitsT LDigits, int16_t LScale,
   return {HighBit | Sum >> 1, Scale + 1};
 }
 
-/// Convenience helper for 32-bit sum.
-inline std::pair<uint32_t, int16_t> getSum32(uint32_t LDigits, int16_t LScale,
-                                             uint32_t RDigits, int16_t RScale) {
-  return getSum(LDigits, LScale, RDigits, RScale);
-}
-
-/// Convenience helper for 64-bit sum.
-inline std::pair<uint64_t, int16_t> getSum64(uint64_t LDigits, int16_t LScale,
-                                             uint64_t RDigits, int16_t RScale) {
-  return getSum(LDigits, LScale, RDigits, RScale);
-}
-
 /// Get the difference of two scaled numbers.
 ///
 /// Get LHS minus RHS with as much precision as possible.
@@ -385,22 +327,6 @@ std::pair<DigitsT, int16_t> getDifference(DigitsT LDigits, int16_t LScale,
     return {std::numeric_limits<DigitsT>::max(), RLgFloor};
 
   return {LDigits, LScale};
-}
-
-/// Convenience helper for 32-bit difference.
-inline std::pair<uint32_t, int16_t> getDifference32(uint32_t LDigits,
-                                                    int16_t LScale,
-                                                    uint32_t RDigits,
-                                                    int16_t RScale) {
-  return getDifference(LDigits, LScale, RDigits, RScale);
-}
-
-/// Convenience helper for 64-bit difference.
-inline std::pair<uint64_t, int16_t> getDifference64(uint64_t LDigits,
-                                                    int16_t LScale,
-                                                    uint64_t RDigits,
-                                                    int16_t RScale) {
-  return getDifference(LDigits, LScale, RDigits, RScale);
 }
 
 } // end namespace ScaledNumbers

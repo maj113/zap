@@ -121,23 +121,6 @@ enum UnwindOpcodes {
   UOP_Push2, // PUSH2 — two registers in one instruction
 };
 
-/// UnwindCode - This union describes a single operation in a function prolog,
-/// or part thereof.
-union UnwindCode {
-  struct {
-    uint8_t CodeOffset;
-    uint8_t UnwindOpAndOpInfo;
-  } u;
-  support::ulittle16_t FrameOffset;
-
-  uint8_t getUnwindOp() const {
-    return u.UnwindOpAndOpInfo & 0x0F;
-  }
-  uint8_t getOpInfo() const {
-    return (u.UnwindOpAndOpInfo >> 4) & 0x0F;
-  }
-};
-
 enum {
   /// UNW_ExceptionHandler - Specifies that this function has an exception
   /// handler.

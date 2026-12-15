@@ -329,8 +329,6 @@ public:
     return OS;
   }
 
-  virtual raw_ostream &getOStream() { return OS; }
-
 private:
   static bool flagName(const FlagEntry &LHS, const FlagEntry &RHS) {
     return LHS.Name < RHS.Name;
