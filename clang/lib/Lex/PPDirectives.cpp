@@ -867,15 +867,9 @@ OptionalFileEntryRef Preprocessor::LookupFile(
     // If we have the predefines buffer, resolve #include references (which come
     // from the -include command line argument) from the current working
     // directory instead of relative to the main file.
-    //
-    // If we have the module includes buffer, resolve #include references (which
-    // come from header declarations in the module map) relative to the module
-    // map file.
     if (!FileEnt) {
-      if (FID == SourceMgr.getMainFileID() && MainFileDir) {
-        Includers.push_back(std::make_pair(std::nullopt, *MainFileDir));
-      } else if ((FileEnt = SourceMgr.getFileEntryRefForID(
-                      SourceMgr.getMainFileID()))) {
+      if ((FileEnt =
+               SourceMgr.getFileEntryRefForID(SourceMgr.getMainFileID()))) {
         auto CWD = FileMgr.getOptionalDirectoryRef(".");
         Includers.push_back(std::make_pair(*FileEnt, *CWD));
       }

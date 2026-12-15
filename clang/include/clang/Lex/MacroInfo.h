@@ -505,10 +505,6 @@ public:
   MacroInfo *getMacroInfo() const {
     return LatestLocal ? LatestLocal->getMacroInfo() : nullptr;
   }
-
-  /// Get the latest non-imported, non-\#undef'd macro definition
-  /// for this macro.
-  DefMacroDirective *getLocalDirective() const { return LatestLocal; }
 };
 
 } // namespace clang

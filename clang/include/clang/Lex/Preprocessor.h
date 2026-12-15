@@ -238,9 +238,6 @@ class Preprocessor {
   /// Whether we have already loaded macros from the external source.
   mutable bool ReadMacrosFromExternalSource : 1;
 
-  /// True if pragmas are enabled.
-  bool PragmasEnabled : 1;
-
   /// True if the current build action is a preprocessing action.
   bool PreprocessedOutput : 1;
 
@@ -294,16 +291,6 @@ private:
   /// The source location of the currently-active
   /// \#pragma clang assume_nonnull begin.
   SourceLocation PragmaAssumeNonNullLoc;
-
-  /// The directory that the main file should be considered to occupy,
-  /// if it does not correspond to a real file (as happens when building a
-  /// module).
-  OptionalDirectoryEntryRef MainFileDir;
-
-  /// The number of bytes that we will initially skip when entering the
-  /// main file, along with a flag that indicates whether skipping this number
-  /// of bytes will place the lexer at the start of a line.
-  std::pair<int, bool> SkipMainFilePreamble;
 
   /// Whether we hit an error due to reaching max allowed include depth. Allows
   /// to avoid hitting the same error over and over again.
@@ -430,12 +417,9 @@ private:
   using WarnUnusedMacroLocsTy = llvm::SmallDenseSet<SourceLocation, 32>;
   WarnUnusedMacroLocsTy WarnUnusedMacroLocs;
 
-  /// This is a pair of an optional message and source location used for pragmas
-  /// that annotate macros like pragma clang restrict_expansion and pragma clang
-  /// deprecated. This pair stores the optional message and the location of the
-  /// annotation pragma for use producing diagnostics and notes.
-  using MsgLocationPair = std::pair<std::string, SourceLocation>;
-
+  /// The optional message and the location of a pragma that annotates a macro
+  /// (pragma clang restrict_expansion, pragma clang deprecated), for the
+  /// diagnostics and notes it produces.
   struct MacroAnnotationInfo {
     SourceLocation Location;
     std::string Message;
@@ -554,7 +538,6 @@ public:
   const PreprocessorOptions &getPreprocessorOpts() const { return PPOpts; }
 
   DiagnosticsEngine &getDiagnostics() const { return *Diags; }
-  void setDiagnostics(DiagnosticsEngine &D) { Diags = &D; }
 
   const LangOptions &getLangOpts() const { return LangOpts; }
   const TargetInfo &getTargetInfo() const { return *Target; }
@@ -596,9 +579,6 @@ public:
   }
 
   bool getCommentRetentionState() const { return KeepComments; }
-
-  void setPragmasEnabled(bool Enabled) { PragmasEnabled = Enabled; }
-  bool getPragmasEnabled() const { return PragmasEnabled; }
 
   void SetSuppressIncludeNotFoundError(bool Suppress) {
     SuppressIncludeNotFoundError = Suppress;
@@ -686,19 +666,6 @@ public:
     return MacroDefinition(DI.getDirective());
   }
 
-  /// Given an identifier, return its latest non-imported MacroDirective
-  /// if it is \#define'd and not \#undef'd, or null if it isn't \#define'd.
-  MacroDirective *getLocalMacroDirective(const IdentifierInfo *II) const {
-    if (!II->hasMacroDefinition())
-      return nullptr;
-
-    auto *MD = getLocalMacroDirectiveHistory(II);
-    if (!MD || MD->getDefinition().isUndefined())
-      return nullptr;
-
-    return MD;
-  }
-
   const MacroInfo *getMacroInfo(const IdentifierInfo *II) const {
     return const_cast<Preprocessor*>(this)->getMacroInfo(II);
   }
@@ -768,11 +735,6 @@ public:
   /// return the last one defined.
   StringRef getLastMacroWithSpelling(SourceLocation Loc,
                                      ArrayRef<TokenValue> Tokens) const;
-
-  /// Get the predefines for this processor.
-  /// Used by some third-party tools to inspect and add predefines (see
-  /// https://github.com/llvm/llvm-project/issues/57483).
-  const std::string &getPredefines() const { return Predefines; }
 
   /// Set the predefines for this Preprocessor.
   ///
@@ -1130,21 +1092,6 @@ public:
   /// assume_nonnull begin.  An invalid location ends the pragma.
   void setPragmaAssumeNonNullLoc(SourceLocation Loc) {
     PragmaAssumeNonNullLoc = Loc;
-  }
-
-  /// Set the directory in which the main file should be considered
-  /// to have been found, if it is not a real file.
-  void setMainFileDir(DirectoryEntryRef Dir) { MainFileDir = Dir; }
-
-  /// Instruct the preprocessor to skip part of the main source file.
-  ///
-  /// \param Bytes The number of bytes to skip.
-  ///
-  /// \param StartOfLine Whether skipping these bytes puts the lexer at the
-  /// start of a line.
-  void setSkipMainFilePreamble(unsigned Bytes, bool StartOfLine) {
-    SkipMainFilePreamble.first = Bytes;
-    SkipMainFilePreamble.second = StartOfLine;
   }
 
   /// Forwarding function for diagnostics.  This emits a diagnostic at
