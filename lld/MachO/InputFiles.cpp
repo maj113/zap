@@ -1652,7 +1652,10 @@ std::string ObjFile::sourceFile() const {
       sys::path::is_absolute(unitName, llvm::sys::path::Style::windows))
     return unitName;
   SmallString<261> dir(compileUnit->getCompilationDir());
-  StringRef sep = sys::path::get_separator();
+  // The separator of the debug info's own paths, not the host's: every host
+  // then links the same image.
+  StringRef sep =
+      dir.contains('\\') || StringRef(unitName).contains('\\') ? "\\" : "/";
   // We don't use `path::append` here because we want an empty `dir` to result
   // in an absolute path. `append` would give us a relative path for that case.
   if (!dir.ends_with(sep))

@@ -12,8 +12,8 @@ android-arm64/classes:classes0.o	4184 3e0f3ac370201398
 android-arm64/classes:smoke	3816 605eb232764bb6a0
 android-arm64/debug-O0:basic0.o	13008 a5266c7572b27d88
 android-arm64/debug-O0:smoke	8528 f68ce230de98f098
-android-arm64/debug-O2:smoke	10672 8e29121502b4cb8b
-android-arm64/debug-O2:varargs0.o	14992 59f72d327ecde129
+android-arm64/debug-O2:smoke	10656 d339516967fddd67
+android-arm64/debug-O2:varargs0.o	14984 bd3e7463f830d5d9
 android-arm64/eh:classes0.o	7192 d2c89812a90ee02d
 android-arm64/lto:smoke	4312 88169d050a4b00b0
 android-arm64/pch:pch0.o	4264 c5de40f3656415db
@@ -43,10 +43,10 @@ linux-arm64/basic-O2:basic0.o	4560 0cd855e7ee75a3e9
 linux-arm64/basic-O2:smoke	3928 f99cbd17b8f2c5e6
 linux-arm64/classes:classes0.o	3952 9fb11218619f4293
 linux-arm64/classes:smoke	3528 e753a828bd71e1a8
-linux-arm64/debug-O0:basic0.o	13016 944c443384361740
-linux-arm64/debug-O0:smoke	8680 77a5c71517c4aa4a
-linux-arm64/debug-O2:smoke	9640 db1167c87bac8695
-linux-arm64/debug-O2:varargs0.o	13472 fa2a678ae8035b2e
+linux-arm64/debug-O0:basic0.o	12960 d55c9c7789d2eab2
+linux-arm64/debug-O0:smoke	8656 e52c8ff225df55bd
+linux-arm64/debug-O2:smoke	9608 26e0a52fc055531c
+linux-arm64/debug-O2:varargs0.o	13416 be40adbdaa08479f
 linux-arm64/eh:classes0.o	6952 58c9a9a5d6195e57
 linux-arm64/lto:smoke	3976 ca28dfb39a963a79
 linux-arm64/pch:pch0.o	4048 626f018ba66745f1
@@ -83,12 +83,12 @@ linux-x64/basic-O2:smoke	7824 19fc7dd686b50363
 linux-x64/classes:classes0.o	3880 f786a7eb77e5d779
 linux-x64/classes:run	0 ctors 254\nareas 38\nring 510\n
 linux-x64/classes:smoke	3816 976a8735d6ca3ba9
-linux-x64/debug-O0:basic0.o	12392 56639106d9617cd3
+linux-x64/debug-O0:basic0.o	12336 e2a34f9de1da97c2
 linux-x64/debug-O0:run	0 sum 11393\npoly 6625555501703533133\npair.a 1024\npair.b -11\npair.d*1000 44750\nfnv%1000003 657090\ndiv -301\n
-linux-x64/debug-O0:smoke	8112 93fe71f311cce99f
+linux-x64/debug-O0:smoke	8080 c7272b5d52485856
 linux-x64/debug-O2:run	0 sum 123\ncount 4\n
-linux-x64/debug-O2:smoke	10888 7cbf38f612434b6f
-linux-x64/debug-O2:varargs0.o	14592 7684abb00ccbaaed
+linux-x64/debug-O2:smoke	10856 7d0f1324dcdfc4f7
+linux-x64/debug-O2:varargs0.o	14536 98fff433ae6d613e
 linux-x64/eh:classes0.o	8696 8ead5842c964796c
 linux-x64/lto:run	0 sum 11393\npoly 6625555501703533133\npair.a 1024\npair.b -11\npair.d*1000 44750\nfnv%1000003 657090\ndiv -301\n
 linux-x64/lto:smoke	7704 e2dd19ac78481c9a
@@ -127,9 +127,9 @@ mac-arm64/basic-O2:smoke	17072 f4eb0c5694389fb3
 mac-arm64/classes:classes0.o	2920 e504f81e6120e4c0
 mac-arm64/classes:smoke	17216 961c70056970a6db
 mac-arm64/debug-O0:basic0.o	9424 e90101949a8961e7
-mac-arm64/debug-O0:smoke	17792 0dc5acbf9aaf9284
-mac-arm64/debug-O2:smoke	17456 6e70e9d6418bb094
-mac-arm64/debug-O2:varargs0.o	9896 98103de644cc2e7a
+mac-arm64/debug-O0:smoke	17792 c1a3a3a4852f8584
+mac-arm64/debug-O2:smoke	17456 29912f076655b588
+mac-arm64/debug-O2:varargs0.o	9896 46eec164b37e9aad
 mac-arm64/eh:classes0.o	4472 eff0ab652c706734
 mac-arm64/lto:smoke	17024 f9c4332f621427cc
 mac-arm64/pch:pch0.o	3088 4f84ceca417f1485
@@ -158,9 +158,9 @@ mac-x64/basic-O2:smoke	8552 665f7828873c58c0
 mac-x64/classes:classes0.o	3024 f6457c7e626a4a53
 mac-x64/classes:smoke	4608 b5996773a935c01b
 mac-x64/debug-O0:basic0.o	8592 4088257044bf8aaf
-mac-x64/debug-O0:smoke	5224 6e8ff1f96516447a
-mac-x64/debug-O2:smoke	4808 d52f56837e6c3349
-mac-x64/debug-O2:varargs0.o	12632 66fdfc25424ec142
+mac-x64/debug-O0:smoke	5224 3ab76b06e5c383f0
+mac-x64/debug-O2:smoke	4808 584aa5c628efd960
+mac-x64/debug-O2:varargs0.o	12616 9f9eff409234f562
 mac-x64/eh:classes0.o	6344 71eec8d7dc0516fe
 mac-x64/lto:smoke	8512 1331c607360a7ee1
 mac-x64/pch:pch0.o	3104 b9e0461f6763fcb6

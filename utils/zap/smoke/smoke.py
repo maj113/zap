@@ -12,7 +12,7 @@ toolchain with --record. The outputs are deterministic: no identification, no ti
 the hashes ignore the compiler's repository and revision.
 Programs without a C library here use cases/smoke.h's runtime (raw system calls; Windows AArch64 bare).
 
-Usage: smoke.py --toolchain DIR [--record] [--wsl] [--jobs N] [--scratch DIR] [--only SUBSTRING]
+Usage: smoke.py --toolchain DIR [--record | --record-missing] [--wsl] [--jobs N] [--scratch DIR] [--only SUBSTRING]
   DIR is a toolchain with bin/ (utils/zap/build's BUILD_DIR/toolchain). Exit status 0 when everything matches.
 """
 
@@ -296,6 +296,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--toolchain", required=True)
     parser.add_argument("--record", action="store_true", help="rewrite golden.txt from this toolchain")
+    parser.add_argument("--record-missing", action="store_true",
+                        help="add the results golden.txt lacks (such as a host's program runs), keep the others")
     parser.add_argument("--wsl", action="store_true", help="also run the Linux x86-64 programs with wsl")
     parser.add_argument("--jobs", type=int, default=5)
     parser.add_argument("--scratch", default=os.path.join(os.environ.get("TEMP", "/tmp"), "zap-smoke"))
@@ -347,14 +349,16 @@ def main():
             print("smoke: FAIL %s: %s" % (key, error))
             continue
         recorded.update(results)
-        if args.record:
+        if args.record or args.record_missing:
             continue
         for name, value in results.items():
             want = golden.get(name)
             if want != value:
                 failures += 1
                 print("smoke: DIFF %s\n    golden %s\n    now    %s" % (name, want, value))
-    if args.record:
+    if args.record or args.record_missing:
+        if args.record_missing:
+            recorded.update(golden)
         if args.wsl is False:  # keep the WSL results recorded by an earlier --wsl run
             recorded.update({k: v for k, v in golden.items() if k.endswith(":run") and k.startswith("linux-")
                              and k not in recorded})

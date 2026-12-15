@@ -1,0 +1,3 @@
+# The toolchain ships these headers and debug info holds their MD5 sums: keep them LF in every checkout
+# (core.autocrlf=true here), so a Windows and a Linux toolchain give the same debug info.
+* text eol=lf
