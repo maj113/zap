@@ -147,7 +147,6 @@ configure ${config}/lld/Common/Version.inc ${generated}/lld/include/lld/Common/V
 revision
 configure ${config}/llvm/VCSRevision.h.in ${generated}/llvm/include/llvm/Support/VCSRevision.h
 configure ${config}/clang/Basic/VCSVersion.inc.in ${generated}/clang/lib/Basic/VCSVersion.inc
-configure ${config}/lld/VCSVersion.inc.in ${generated}/lld/Common/VCSVersion.inc
 # The drivers' entries (the tool's main calls <tool>_main)
 set initllvm_args ", /*InstallPipeSignalExitHandler=*/true, /*NeedsPOSIXUtilitySignalHandling=*/true"
 set tool_name clang

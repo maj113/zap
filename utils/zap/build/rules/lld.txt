@@ -7,7 +7,7 @@ library lldMachO lld/MachO/Arch/ ARM64 ARM64Common X86_64 lld/MachO/ ConcatOutpu
     windows:!selfhost:-wd4062 DEPENDS llvm_tables x86_tables aarch64_tables lld_tables
 library lldCommon lld/Common/ Args CommonLinkerContext DWARF ErrorHandler Filesystem Reproduce Strings
     TargetOptionsCommandFlags Utils Version
-    INCLUDES ${generated}/lld/Common lld/Common lld/include ${generated}/lld/include FLAGS windows:!selfhost:-wd4530
+    INCLUDES lld/Common lld/include ${generated}/lld/include FLAGS windows:!selfhost:-wd4530
     windows:!selfhost:-wd4062 DEPENDS llvm_tables lld_tables
 library lldELF lld/ELF/ AArch64ErrataFix lld/ELF/Arch/ AArch64 X86_64 lld/ELF/ BPSectionOrderer CallGraphSort DWARF
     Driver DriverUtils EhFrame ICF InputFiles InputSection LTO LinkerScript MapFile MarkLive OutputSections
