@@ -20,7 +20,7 @@
 #include <setjmp.h>
 #endif
 
-// llvm-pe: without unwind tables (LLVM_PE_NO_UNWIND_TABLES), SEH cannot unwind
+// Without unwind tables (ZAP_NO_UNWIND_TABLES), SEH cannot unwind
 // through LLVM's frames, so the exception HandleExit raises would never reach
 // RunSafely's __except and the process would die with it. HandleExit instead
 // does what the exception filter and the end of the process would do (the
@@ -28,10 +28,10 @@
 // streams) and ends the process with the exit code; that covers every exit
 // through a recovery context (fatal errors in an in-process cc1, lld's fatal()
 // under safeLldMain). Crashes cannot be recovered from in such a build.
-#if defined(_MSC_VER) && LLVM_PE_NO_UNWIND_TABLES
-#define LLVM_PE_EXIT_DIRECTLY 1
+#if defined(_MSC_VER) && ZAP_NO_UNWIND_TABLES
+#define ZAP_EXIT_DIRECTLY 1
 #else
-#define LLVM_PE_EXIT_DIRECTLY 0
+#define ZAP_EXIT_DIRECTLY 0
 #endif
 
 using namespace llvm;
@@ -368,7 +368,7 @@ bool CrashRecoveryContext::RunSafely(function_ref<void()> Fn) {
 #endif // !_MSC_VER
 
 [[noreturn]] void CrashRecoveryContext::HandleExit(int RetCode) {
-#if LLVM_PE_EXIT_DIRECTLY
+#if ZAP_EXIT_DIRECTLY
   // What the exception filter would do with the exception HandleExit raises
   // otherwise (the stack dump and the removal of output files, given the record
   // it would see), then the end of the process with the exit code.

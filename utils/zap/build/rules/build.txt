@@ -179,9 +179,9 @@ options -ftrapping-math FILES llvm/lib/Analysis/ConstantFolding
 # they raise for ConstantFolding
 options -I${source}/libc -I${source}/third-party/core-math -ftrapping-math linux:-Wno-c++20-designator FILES
     llvm/lib/Support/MathFunctions
-# --option debuginfo's unwind tables (config.h's LLVM_PE_NO_UNWIND_TABLES is 1 unless defined, so the source leaves
-# the PCH, built without the definition)
-options windows:debuginfo:-DLLVM_PE_NO_UNWIND_TABLES=0 FILES llvm/lib/Support/CrashRecoveryContext
+# --option debuginfo's unwind tables (config.h's ZAP_NO_UNWIND_TABLES is 1 unless defined, so the source leaves the
+# PCH, built without the definition)
+options windows:debuginfo:-DZAP_NO_UNWIND_TABLES=0 FILES llvm/lib/Support/CrashRecoveryContext
 # Startup.cpp defines the image's TLS directory (_tls_used, _tls_index), which only the linker and the code generator's
 # thread-local sequences name: as bitcode, LTO would drop it. Machine code, as the C runtime's own tlssup.obj
 options windows:lto_full:-fno-lto FILES llvm/lib/Support/Startup

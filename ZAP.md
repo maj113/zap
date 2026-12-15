@@ -442,7 +442,7 @@ installed, llvm-ar, llvm-lib, llvm-profdata). Report: `android/ZapImports-p2.md`
   `LLVM_ENABLE_RTTI=OFF`; the `throw`/`try`/`dynamic_cast`/`typeid` matches in clang are its
   handling of the C++ source language and stay. No retained component sets
   `LLVM_REQUIRES_EH`/`LLVM_REQUIRES_RTTI`. What remains is the C++ runtime's EH personality and
-  unwind tables (`LLVM_PE_NO_UNWIND_TABLES` exists from the fork).
+  unwind tables (`ZAP_NO_UNWIND_TABLES` in the Windows config.h).
 - compiler-rt's profile runtime (`--option instrument` only, never in a release binary) takes from
   the CRT: `atexit` and a static constructor (its registration), `malloc`/`calloc`/`free`/`strdup`,
   stdio (`fopen`, `_fdopen`, `fread`/`fwrite`/`fseek`/`ftell`/`fflush`/`fclose`, `fprintf`,
