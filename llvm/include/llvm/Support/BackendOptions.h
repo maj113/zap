@@ -80,9 +80,6 @@ struct BackendOptions {
   bool AArch64IPRANoCSR = true;
   // -verify-machineinstrs: run the machine verifier after every machine pass.
   bool VerifyMachineInstrs = false;
-  // -verify-regalloc: verify the function at the greedy register allocator's
-  // stages (before it, after each split and spill, before post-optimization).
-  bool VerifyRegAlloc = false;
 
   // The options the clang driver passes for its own flags.
   // -limit-float-precision=<n> (-flimited-precision=): low-precision inline
