@@ -128,13 +128,4 @@ extern inline void *RPMALLOC_CDECL pvalloc(size_t size) {
   return rpaligned_alloc(_rpmalloc_page_size(), aligned_size);
 }
 
-extern void _global_rpmalloc_init(void) {
-  rpmalloc_set_main_thread();
-  rpmalloc_initialize();
-}
-
-static void __attribute__((constructor)) initializer(void) {
-  _global_rpmalloc_init();
-}
-
 #pragma GCC visibility pop
