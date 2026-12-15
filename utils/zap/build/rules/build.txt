@@ -69,6 +69,8 @@ link -INCLUDE:malloc /mllvm:-enable-ipra /mllvm:-x86-ipra-nocsr=false /mllvm:-x8
     /subsystem:console /STACK:10000000 !lto_thin:!lto_full:/Brepro lto_thin:/opt:lldlto=3 lto_full:/opt:lldlto=3
     lto_thin:/opt:lldltojobs=2 lto_full:/opt:lldltojobs=2 lto_thin:/lldltocache:${tree}/lto.cache debuginfo:/DEBUG
     debuginfo:/OPT:REF debuginfo:/OPT:ICF
+# The programs' LINK spelling of "no default libraries"
+set nodefaultlib /NODEFAULTLIB
 end
 if selfhost
 # Self-hosting, a Zap toolchain building Zap (--option selfhost --llvm DIR): clang's GNU driver, which a Zap
@@ -96,6 +98,7 @@ link -u malloc --mllvm=-enable-ipra --mllvm=-x86-ipra-nocsr=false --mllvm=-x86-f
     --mllvm=-x86-internal-cc --mllvm=-align-loops=1 !debuginfo:!profile:--branch-relax --subsystem=console
     --stack=10000000 --gc-sections --icf=all !lto_thin:!lto_full:--brepro lto_thin,lto_full:--lto-O3
     lto_thin,lto_full:--threads=2 debuginfo:--debug
+set nodefaultlib --nodefaultlib
 end
 end
 if linux
