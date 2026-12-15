@@ -323,6 +323,10 @@ struct APValue::MemberPointerData : MemberPointerBase {
 APValue::Arr::Arr(unsigned NumElts, unsigned Size) :
   Elts(new APValue[NumElts + (NumElts != Size ? 1 : 0)]),
   NumElts(NumElts), ArrSize(Size) {}
+APValue::Arr::Arr(const char *Units, unsigned UnitBytes, unsigned NumElts,
+                  unsigned Size, unsigned ElemBits, bool ElemUnsigned)
+    : Elts(nullptr), Units(Units), NumElts(NumElts), ArrSize(Size),
+      UnitBytes(UnitBytes), ElemBits(ElemBits), ElemUnsigned(ElemUnsigned) {}
 APValue::Arr::~Arr() { delete [] Elts; }
 
 APValue::StructData::StructData(unsigned NumBases, unsigned NumFields,
@@ -381,6 +385,12 @@ APValue::APValue(const APValue &RHS)
                 RHS.isNullPointer());
     break;
   case Array:
+    if (const char *Units = RHS.getArrayCodeUnits()) {
+      const Arr *A = (const Arr *)(const char *)&RHS.Data;
+      MakeArray(Units, A->UnitBytes, A->NumElts, A->ArrSize, A->ElemBits,
+                A->ElemUnsigned);
+      break;
+    }
     MakeArray(RHS.getArrayInitializedElts(), RHS.getArraySize());
     for (unsigned I = 0, N = RHS.getArrayInitializedElts(); I != N; ++I)
       getArrayInitializedElt(I) = RHS.getArrayInitializedElt(I);
@@ -1170,8 +1180,35 @@ void APValue::MakeLValue() {
 
 void APValue::MakeArray(unsigned InitElts, unsigned Size) {
   assert(isAbsent() && "Bad state change");
+  static_assert(sizeof(Arr) <= 4 * sizeof(void *), "Arr grew APValue");
   new ((void *)(char *)&Data) Arr(InitElts, Size);
   Kind = Array;
+}
+
+void APValue::MakeArray(const char *Units, unsigned UnitBytes,
+                        unsigned InitElts, unsigned Size, unsigned ElemBits,
+                        bool ElemUnsigned) {
+  assert(isAbsent() && "Bad state change");
+  assert(Units && (UnitBytes == 1 || UnitBytes == 2 || UnitBytes == 4) &&
+         ElemBits && ElemBits <= 64 && InitElts <= Size && "Bad code units");
+  new ((void *)(char *)&Data)
+      Arr(Units, UnitBytes, InitElts, Size, ElemBits, ElemUnsigned);
+  Kind = Array;
+}
+
+void APValue::expandArrayCodeUnits() {
+  Arr *A = (Arr *)(char *)&Data;
+  unsigned N = A->NumElts;
+  APValue *Elts = new APValue[N + (N != A->ArrSize ? 1 : 0)];
+  APSInt Value(A->ElemBits, A->ElemUnsigned);
+  if (N != A->ArrSize)
+    Elts[N] = APValue(Value);
+  for (unsigned I = 0; I != N; ++I) {
+    Value = getArrayCodeUnit(I);
+    Elts[I] = APValue(Value);
+  }
+  A->Elts = Elts;
+  A->Units = nullptr;
 }
 
 MutableArrayRef<const CXXRecordDecl *>
