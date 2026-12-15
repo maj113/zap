@@ -1,6 +1,7 @@
 # Zap's release: the x86-64 toolchains, built by Zap's own build tool (utils/zap/build) in its release mode
-# (--option lto_thin: ThinLTO with -O3 back ends, the fork's code generation, rpmalloc and /GS- on Windows; on Linux
-# no stack protector and stripped images), from the bootstrap release of utils/zap/build/toolchain.json.
+# (--option lto_full: full LTO with -O3 back ends and parallel code generation, the fork's code generation, rpmalloc,
+# no stack protector; on Linux stripped images), bootstrapped by the Zap release that utils/zap/build/toolchain.json
+# pins (the launchers fetch it and check its SHA-256; this workflow caches it).
 #   windows  zap-x86_64-windows.zip: bin/clang.exe, clang++.exe, lld-link.exe, ld.lld.exe, ld64.lld.exe,
 #            llvm-ar.exe, llvm-profdata.exe and zap-build.exe, clang's resource headers, the licences.
 #   linux    zap-x86_64-linux.tar.xz: the same tools without .exe.
@@ -12,7 +13,7 @@
 # Both builds are PGO (utils/zap/build/pgo.py): an instrumented build of this commit, a training run with it on this
 # checkout alone (utils/zap/build/training.py: a full-LTO slice of Zap built by its build tool, AArch64 code for Linux,
 # Windows and macOS, the freestanding build tool with full LTO), llvm-profdata merge, then the release build with
-# --option lto_thin --option profile. Each job trains on its own host, in this checkout (the profile names functions
+# --option lto_full --option profile. Each job trains on its own host, in this checkout (the profile names functions
 # with internal linkage by their source path). The merged profiles ship beside the toolchains
 # (zap-x86_64-{windows,linux}.profdata.xz): pgo.py --profile rebuilds a release from one without training.
 # A zap-* tag push publishes both archives and their SHA-256 files as one GitHub release (the publish job, the only one
@@ -32,15 +33,6 @@ concurrency:
   group: zap-release-${{ github.ref_name }}
   cancel-in-progress: false
 
-env:
-  # The bootstrap that utils/zap/build/toolchain.json pins (each job checks they agree): the toolchain (its tag, the
-  # directory the build tools find it in), the repository and release that publish its assets, and their SHA-256.
-  BOOTSTRAP_REPO: maj113/zap
-  BOOTSTRAP_RELEASE: bootstrap-2026.11.30.2
-  BOOTSTRAP_TAG: toolchain-2026.11.30.2
-  BOOTSTRAP_SHA256: 38a8aa53ddd6b6533ba99ff1ce0c0e0a64056e25f8c247143da692319117a1d3
-  BOOTSTRAP_LINUX_SHA256: f4bec7b0fff85f874a2852575e3588e131b778b63dd343d39a35904095586974
-
 jobs:
   windows:
     name: Windows x86-64
@@ -50,7 +42,6 @@ jobs:
     env:
       ASSET: zap-x86_64-windows.zip
       PROFILE_ASSET: zap-x86_64-windows.profdata.xz
-      BOOTSTRAP_ASSET: llvm-pe-x86_64-windows.zip
     steps:
       - name: Validate tag
         if: github.event_name == 'push'
@@ -67,53 +58,21 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
-      - name: Check the bootstrap pin
+      # build.cmd fetches the pinned Zap release into %LOCALAPPDATA%\Zap-toolchain\TAG when it is missing; the cache
+      # key is the pin itself (its tag and SHA-256s).
+      - name: Read the bootstrap pin
+        id: pin
         shell: pwsh
         run: |
           $pin = Get-Content -Raw 'utils\zap\build\toolchain.json' | ConvertFrom-Json
-          if ($pin.repository -ne $env:BOOTSTRAP_REPO -or $pin.release -ne $env:BOOTSTRAP_RELEASE -or
-              $pin.tag -ne $env:BOOTSTRAP_TAG) {
-            throw ("toolchain.json pins $($pin.repository) $($pin.release) $($pin.tag), this workflow " +
-              "$env:BOOTSTRAP_REPO $env:BOOTSTRAP_RELEASE $env:BOOTSTRAP_TAG.")
-          }
+          "tag=$($pin.tag)" >> $env:GITHUB_OUTPUT
 
-      # build.cmd finds the bootstrap in %LOCALAPPDATA%\Zap-toolchain\TAG (rules/build.txt: project Zap).
       - name: Restore the bootstrap toolchain
         id: bootstrap
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~\AppData\Local\Zap-toolchain\${{ env.BOOTSTRAP_TAG }}
-          key: zap-bootstrap-${{ env.BOOTSTRAP_TAG }}-${{ env.BOOTSTRAP_SHA256 }}
-
-      - name: Fetch the bootstrap toolchain
-        if: steps.bootstrap.outputs.cache-hit != 'true'
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $download = Join-Path $env:RUNNER_TEMP 'bootstrap-download'
-          gh release download $env:BOOTSTRAP_RELEASE --repo $env:BOOTSTRAP_REPO --pattern $env:BOOTSTRAP_ASSET --dir $download
-          if ($LASTEXITCODE -ne 0) { throw "gh release download failed with exit code $LASTEXITCODE." }
-          $archive = Join-Path $download $env:BOOTSTRAP_ASSET
-          $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
-          if ($hash -ne $env:BOOTSTRAP_SHA256.ToUpperInvariant()) {
-            throw "$env:BOOTSTRAP_ASSET from $env:BOOTSTRAP_RELEASE hashes to $hash, not $env:BOOTSTRAP_SHA256."
-          }
-          $root = Join-Path $env:LOCALAPPDATA "Zap-toolchain\$env:BOOTSTRAP_TAG"
-          Expand-Archive -LiteralPath $archive -DestinationPath $root
-          # The drivers under the names that select their modes (the bootstrap is an llvm-pe release with clang-cl).
-          $bin = Join-Path $root 'bin'
-          foreach ($link in @(@('clang.exe', 'clang-cl.exe'), @('clang++.exe', 'clang-cl.exe'), @('llvm-ar.exe', 'llvm-lib.exe'))) {
-            Copy-Item -LiteralPath (Join-Path $bin $link[1]) -Destination (Join-Path $bin $link[0])
-          }
-
-      - name: Cache the bootstrap toolchain
-        if: steps.bootstrap.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~\AppData\Local\Zap-toolchain\${{ env.BOOTSTRAP_TAG }}
-          key: zap-bootstrap-${{ env.BOOTSTRAP_TAG }}-${{ env.BOOTSTRAP_SHA256 }}
+          path: ~\AppData\Local\Zap-toolchain\${{ steps.pin.outputs.tag }}
+          key: zap-bootstrap-windows-${{ hashFiles('utils/zap/build/toolchain.json') }}
 
       # The load check runs the tools under cdb. windows-2025's image list names no Debugging Tools for Windows, so
       # this adds the feature to the newest installed Windows SDK when cdb is missing (actions/runner-images#13465).
@@ -138,8 +97,15 @@ jobs:
         shell: pwsh
         run: |
           python utils\zap\build\pgo.py --out (Join-Path $env:RUNNER_TEMP 'zap') --jobs $env:NUMBER_OF_PROCESSORS `
-            --option lto_thin
+            --option lto_full
           if ($LASTEXITCODE -ne 0) { throw "pgo.py failed with exit code $LASTEXITCODE." }
+
+      - name: Cache the bootstrap toolchain
+        if: steps.bootstrap.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~\AppData\Local\Zap-toolchain\${{ steps.pin.outputs.tag }}
+          key: zap-bootstrap-windows-${{ hashFiles('utils/zap/build/toolchain.json') }}
 
       - name: Package
         shell: pwsh
@@ -227,7 +193,6 @@ jobs:
     env:
       ASSET: zap-x86_64-linux.tar.xz
       PROFILE_ASSET: zap-x86_64-linux.profdata.xz
-      BOOTSTRAP_ASSET: llvm-pe-x86_64-linux.tar.xz
     steps:
       - name: Validate tag
         if: github.event_name == 'push'
@@ -243,46 +208,29 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
-      - name: Check the bootstrap pin
-        run: |
-          repo=$(sed -n 's/.*"repository": *"\([^"]*\)".*/\1/p' utils/zap/build/toolchain.json)
-          release=$(sed -n 's/.*"release": *"\([^"]*\)".*/\1/p' utils/zap/build/toolchain.json)
-          pin=$(sed -n 's/.*"tag": *"\([^"]*\)".*/\1/p' utils/zap/build/toolchain.json)
-          if [ "$repo" != "$BOOTSTRAP_REPO" ] || [ "$release" != "$BOOTSTRAP_RELEASE" ] || [ "$pin" != "$BOOTSTRAP_TAG" ]; then
-            echo "toolchain.json pins $repo $release $pin, this workflow $BOOTSTRAP_REPO $BOOTSTRAP_RELEASE $BOOTSTRAP_TAG." >&2
-            exit 1
-          fi
+      # build.sh fetches the pinned Zap release into ~/.cache/zap-toolchain/TAG when it is missing; the cache key is
+      # the pin itself (its tag and SHA-256s).
+      - name: Read the bootstrap pin
+        id: pin
+        run: echo "tag=$(sed -n 's/.*"tag": *"\([^"]*\)".*/\1/p' utils/zap/build/toolchain.json)" >> "$GITHUB_OUTPUT"
 
-      # build.sh finds the bootstrap in ~/.cache/zap-toolchain/TAG (rules/build.txt: project Zap).
       - name: Restore the bootstrap toolchain
         id: bootstrap
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/zap-toolchain/${{ env.BOOTSTRAP_TAG }}
-          key: zap-bootstrap-linux-${{ env.BOOTSTRAP_TAG }}-${{ env.BOOTSTRAP_LINUX_SHA256 }}
+          path: ~/.cache/zap-toolchain/${{ steps.pin.outputs.tag }}
+          key: zap-bootstrap-linux-${{ hashFiles('utils/zap/build/toolchain.json') }}
 
-      - name: Fetch the bootstrap toolchain
-        if: steps.bootstrap.outputs.cache-hit != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          download="$RUNNER_TEMP/bootstrap-download"
-          gh release download "$BOOTSTRAP_RELEASE" --repo "$BOOTSTRAP_REPO" --pattern "$BOOTSTRAP_ASSET" --dir "$download"
-          echo "$BOOTSTRAP_LINUX_SHA256  $download/$BOOTSTRAP_ASSET" | sha256sum -c -
-          root="$HOME/.cache/zap-toolchain/$BOOTSTRAP_TAG"
-          mkdir -p "$root"
-          tar -xJf "$download/$BOOTSTRAP_ASSET" -C "$root"
+      # pgo.py: the instrumented build, the training, the merge and the release build.
+      - name: Build
+        run: python3 utils/zap/build/pgo.py --out "$RUNNER_TEMP/zap" --jobs "$(nproc)" --option lto_full
 
       - name: Cache the bootstrap toolchain
         if: steps.bootstrap.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/zap-toolchain/${{ env.BOOTSTRAP_TAG }}
-          key: zap-bootstrap-linux-${{ env.BOOTSTRAP_TAG }}-${{ env.BOOTSTRAP_LINUX_SHA256 }}
-
-      # pgo.py: the instrumented build, the training, the merge and the release build.
-      - name: Build
-        run: python3 utils/zap/build/pgo.py --out "$RUNNER_TEMP/zap" --jobs "$(nproc)" --option lto_thin
+          path: ~/.cache/zap-toolchain/${{ steps.pin.outputs.tag }}
+          key: zap-bootstrap-linux-${{ hashFiles('utils/zap/build/toolchain.json') }}
 
       - name: Package
         run: |
@@ -394,8 +342,8 @@ jobs:
               exit 1
             fi
           done
-          notes="Zap x86-64 toolchains built from $GITHUB_REPOSITORY@$GITHUB_SHA by its build tool (utils/zap/build/pgo.py, --option lto_thin with PGO) with clang from $BOOTSTRAP_TAG:
-          - zap-x86_64-windows.zip: clang, clang++, lld-link, ld.lld, ld64.lld, llvm-ar, llvm-profdata and zap-build (static MSVC runtime, rpmalloc, /GS-; imports only ntdll and kernel32).
+          notes="Zap x86-64 toolchains built from $GITHUB_REPOSITORY@$GITHUB_SHA by its build tool (utils/zap/build/pgo.py, --option lto_full with PGO) with the Zap release that utils/zap/build/toolchain.json pins:
+          - zap-x86_64-windows.zip: clang, clang++, lld-link, ld.lld, ld64.lld, llvm-ar, llvm-profdata and zap-build (static MSVC runtime, rpmalloc, no stack protector; imports only ntdll and kernel32).
           - zap-x86_64-linux.tar.xz: the same tools (no stack protector, stripped).
           - zap-x86_64-{windows,linux}.profdata.xz: the profiles they were built with, trained on Zap's own sources (pgo.py --profile rebuilds this release without training).
           bin/zap-build is the build tool projects' launchers run (the Windows archive also ships bin/zap-build-linux, which runs a Linux -Test's cases in WSL); zap-build --format prints the newest rules format it reads."

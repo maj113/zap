@@ -7,7 +7,9 @@ import os
 import subprocess
 import sys
 
-BOOTSTRAP = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Zap-toolchain", "toolchain-2026.11.30.2", "bin")
+# The Zap release that utils/zap/build/toolchain.json pins, where build.cmd fetches it
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "build", "toolchain.json"), encoding="utf-8") as f:
+    BOOTSTRAP = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Zap-toolchain", json.load(f)["tag"], "bin")
 
 
 def msvc_environment():

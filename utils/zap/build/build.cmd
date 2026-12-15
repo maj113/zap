@@ -1,11 +1,12 @@
 @echo off
 rem Builds Zap with its build tool (build.cpp here, a release's bin\zap-build) and the rules in rules\: build.cmd
 rem --out BUILD_DIR [--jobs N] [--option MODE]... [-KeepIntermediates is implied] [--verbose] [--times] [--dump FILE]
-rem [TARGET...], MODE one of rules\build.txt's: lto_thin, lto_full, profile, instrument, multicall, trace, debuginfo.
-rem The toolchain lands in BUILD_DIR\toolchain, the build tree in BUILD_DIR\tree. The tool of BUILD_DIR, else one
-rem compiled here with the bootstrap toolchain of toolchain.json (%LOCALAPPDATA%\Zap-toolchain\TAG), finds Visual
-rem Studio and the Windows SDK, takes the build directory's lock and hands the run to the tool compiled from this
-rem checkout.
+rem [TARGET...], MODE one of rules\build.txt's: lto_full, profile, instrument, multicall, trace, debuginfo, stock.
+rem The toolchain lands in BUILD_DIR\toolchain, the build tree in BUILD_DIR\tree. The bootstrap is ZAP_LLVM_BIN, else
+rem the Zap release that toolchain.json pins, which this script fetches into %LOCALAPPDATA%\Zap-toolchain\TAG when it
+rem is missing (curl and tar, the SHA-256 checked). The tool of BUILD_DIR runs, else the bootstrap's zap-build.exe
+rem (a stock LLVM has none: then its clang compiles build.cpp). The tool finds Visual Studio and the Windows SDK, takes
+rem the build directory's lock and hands the run to the tool compiled from this checkout.
 setlocal
 for %%i in ("%~dp0..\..\..") do set "checkout=%%~fi"
 set "out="
@@ -22,12 +23,43 @@ if not defined out (
 )
 set "tool=%out%\tree\launcher.exe"
 if exist "%tool%" goto run
-for /f "tokens=2 delims=:, " %%v in ('findstr /c:"\"tag\"" "%~dp0toolchain.json"') do set "tag=%%~v"
-set "bin=%LOCALAPPDATA%\Zap-toolchain\%tag%\bin"
+set "bin=%ZAP_LLVM_BIN%"
+if defined bin goto bootstrap
+rem The pin: the first "repository", "tag", "asset" and "sha256" (the Windows asset's; the "linux" object follows).
+rem Clear the names first: an environment variable such as a workflow's TAG would otherwise take the pin's place.
+for %%f in (repository tag asset sha256) do set "%%f="
+for %%f in (repository tag asset sha256) do (
+    for /f "tokens=2 delims=:, " %%v in ('findstr /c:"\"%%f\"" "%~dp0toolchain.json"') do (
+        if not defined %%f set "%%f=%%~v"
+    )
+)
+set "cache=%LOCALAPPDATA%\Zap-toolchain"
+set "bin=%cache%\%tag%\bin"
+if exist "%bin%\zap-build.exe" goto bootstrap
+echo build: fetching the bootstrap toolchain %tag%
+set "staging=%cache%\%tag%.download"
+rd /s /q "%staging%" 2>nul
+md "%staging%\toolchain" || exit /b 1
+"%SystemRoot%\System32\curl.exe" -fsSL --retry 5 -o "%staging%\%asset%" ^
+    "https://github.com/%repository%/releases/download/%tag%/%asset%" || exit /b 1
+certutil -hashfile "%staging%\%asset%" SHA256 | findstr /i /x "%sha256%" >nul || (
+    echo build: %asset% of %tag% does not have the pinned SHA-256 %sha256%
+    exit /b 1
+)
+"%SystemRoot%\System32\tar.exe" -xf "%staging%\%asset%" -C "%staging%\toolchain" || exit /b 1
+rd /s /q "%cache%\%tag%" 2>nul
+move "%staging%\toolchain" "%cache%\%tag%" >nul || exit /b 1
+rd /s /q "%staging%"
+:bootstrap
 if not exist "%bin%\clang.exe" (
     echo build: no bootstrap toolchain in %bin%
     exit /b 1
 )
+if not exist "%bin%\zap-build.exe" goto stock
+set "tool=%bin%\zap-build.exe"
+goto run
+:stock
+rem A stock LLVM: its clang compiles the tool, its lld-link takes MSVC's options.
 md "%out%\tree" 2>nul
 "%bin%\clang.exe" -Oz -std=c++23 -nostdinc -ffreestanding -fno-exceptions -fno-rtti -fno-stack-protector ^
     -mno-stack-arg-probe -fno-vectorize -fno-slp-vectorize -fno-unroll-loops -Wall -Wextra -I "%~dp0include" ^

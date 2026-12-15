@@ -3,7 +3,7 @@
 
 Zap's builds define NDEBUG, so code that only assertions compile (assert() arguments, #ifndef NDEBUG
 blocks, LLVM_DEBUG) is never built and a deletion can leave it calling something that is gone. This runs
-a syntax-only compile (clang-cl /Zs) without NDEBUG over
+a syntax-only compile (clang -fsyntax-only) without NDEBUG over
 
   - the C and C++ sources changed in BASE..HEAD, and
   - the sources of the build that directly #include a header changed in BASE..HEAD,
@@ -43,10 +43,10 @@ def command_of(entry):
 
 def syntax_command(cmd, asserts):
     # The PCH was built with NDEBUG: include its source header instead.
-    cmd = re.sub(r'\s/Yu\S+|\s/Fp\S+|\s/Fo\S+|\s-clang:-MD|\s-clang:-MF\S+', "", cmd)
-    cmd = cmd.replace(" -c ", " /Zs ")
+    cmd = re.sub(r'\s-Xclang -include-pch -Xclang \S+|\s-MD|\s-MF \S+|\s-o \S+', "", cmd)
+    cmd = cmd.replace(" -c ", " -fsyntax-only ")
     if asserts:
-        cmd = cmd.replace(" /DNDEBUG", " /UNDEBUG").replace(" -DNDEBUG", " -UNDEBUG")
+        cmd = cmd.replace(" -DNDEBUG", " -UNDEBUG")
     return cmd
 
 

@@ -8,7 +8,7 @@ Usage: pgo.py --out BUILD [--train RUN,...] [--jobs N] [--option MODE]... [--kee
 1. instrument  build.cmd (build.sh) --out BUILD/instrument --option instrument: every program counts with compiler-rt's
                profile runtime (rules/profile.txt). No LTO: the profile matches the functions of an LTO build too.
 2. train       training.py's corpus with that toolchain, in BUILD/training: a slice of this checkout built by Zap's
-               build tool with ThinLTO for the host, AArch64 code for Linux, Windows and macOS, and the build tool
+               build tool with full LTO for the host, AArch64 code for Linux, Windows and macOS, and the build tool
                itself, freestanding, with full LTO. A profile trained on one host serves that host's build (Windows
                names a function with internal linkage by its source path, so the profile build runs in this
                checkout). Every process merges its counts at exit into BUILD/profiles/<pool>.profraw
@@ -17,7 +17,7 @@ Usage: pgo.py --out BUILD [--train RUN,...] [--jobs N] [--option MODE]... [--kee
                exit hook, so it would write nothing.
 3. merge       the instrumented llvm-profdata merges the pool into BUILD/zap.profdata (a full profile: what the
                training never ran is optimised for size).
-4. profile     build.cmd (build.sh) --out BUILD --option profile and the --option MODEs (the release: lto_thin), which
+4. profile     build.cmd (build.sh) --out BUILD --option profile and the --option MODEs (the release: lto_full), which
                reads BUILD/zap.profdata. The toolchain lands in BUILD/toolchain.
 
 --profile FILE skips steps 1 to 3 and builds with FILE (a published profile of the same commit and host). A training
