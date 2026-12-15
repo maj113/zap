@@ -4,9 +4,11 @@ rem --out BUILD_DIR [--jobs N] [--option MODE]... [-KeepIntermediates is implied
 rem [TARGET...], MODE one of rules\build.txt's: lto_full, profile, instrument, multicall, trace, debuginfo, stock.
 rem The toolchain lands in BUILD_DIR\toolchain, the build tree in BUILD_DIR\tree. The bootstrap is ZAP_LLVM_BIN, else
 rem the Zap release that toolchain.json pins, which this script fetches into %LOCALAPPDATA%\Zap-toolchain\TAG when it
-rem is missing (curl and tar, the SHA-256 checked). The tool of BUILD_DIR runs, else the bootstrap's zap-build.exe
-rem (a stock LLVM has none: then its clang compiles build.cpp). The tool finds Visual Studio and the Windows SDK, takes
-rem the build directory's lock and hands the run to the tool compiled from this checkout.
+rem is missing (curl and tar, the SHA-256 checked), also for a build directory that has a tool already (one built
+rem before a change of the pin needs the new toolchain to rebuild itself). The tool of BUILD_DIR runs, else the
+rem bootstrap's zap-build.exe (a stock LLVM has none: then its clang compiles build.cpp). The tool finds Visual Studio
+rem and the Windows SDK, takes the build directory's lock and hands the run to the tool compiled from this checkout,
+rem which it first rebuilds when this checkout's build.cpp changed.
 setlocal
 for %%i in ("%~dp0..\..\..") do set "checkout=%%~fi"
 set "out="
@@ -22,7 +24,6 @@ if not defined out (
     exit /b 2
 )
 set "tool=%out%\tree\launcher.exe"
-if exist "%tool%" goto run
 set "bin=%ZAP_LLVM_BIN%"
 if defined bin goto bootstrap
 rem The pin: the first "repository", "tag", "asset" and "sha256" (the Windows asset's; the "linux" object follows).
@@ -55,6 +56,7 @@ if not exist "%bin%\clang.exe" (
     echo build: no bootstrap toolchain in %bin%
     exit /b 1
 )
+if exist "%tool%" goto run
 if not exist "%bin%\zap-build.exe" goto stock
 set "tool=%bin%\zap-build.exe"
 goto run
@@ -68,4 +70,6 @@ md "%out%\tree" 2>nul
 :run
 "%tool%" --checkout "%checkout%" --tool "%~dp0build.cpp" --pin "%~dp0toolchain.json" --rules "%~dp0rules" ^
     -KeepIntermediates %*
+rem 100: the tool found no Visual Studio C++ toolset, Windows SDK or toolchain (the pin's, or ZAP_LLVM_BIN)
+if errorlevel 100 if not errorlevel 101 echo build: no Visual Studio C++ toolset, Windows SDK or toolchain in %bin%
 exit /b %errorlevel%
