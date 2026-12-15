@@ -17,10 +17,7 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSet.h"
 #include "llvm/Object/COFF.h"
-#include <cstdint>
-#include <map>
 #include <optional>
-#include <string>
 
 namespace lld::coff {
 using llvm::COFF::IMAGE_FILE_MACHINE_UNKNOWN;
@@ -110,7 +107,13 @@ enum class BuildIDHash {
 struct Configuration {
   enum ManifestKind { Default, SideBySide, Embed, No };
 
-  std::unique_ptr<MemoryBuffer> dosStub;
+  Configuration() = default;
+  Configuration(const Configuration &) = delete;
+  Configuration &operator=(const Configuration &) = delete;
+  ~Configuration() { delete dosStub; }
+
+  /// /stub's file, owned.
+  MemoryBuffer *dosStub = nullptr;
   llvm::COFF::MachineTypes machine = IMAGE_FILE_MACHINE_UNKNOWN;
   bool machineInferred = false;
   bool verbose = false;
@@ -137,16 +140,16 @@ struct Configuration {
   bool showSummary = false;
   bool printSearchPaths = false;
   unsigned debugTypes = static_cast<unsigned>(DebugType::None);
-  std::vector<StringRef> natvisFiles;
+  llvm::SmallVector<StringRef, 0> natvisFiles;
   llvm::StringMap<StringRef> namedStreams;
   llvm::SmallString<128> pdbAltPath;
   int pdbPageSize = 4096;
   llvm::SmallString<128> pdbPath;
   llvm::SmallString<128> pdbSourcePath;
-  std::vector<llvm::StringRef> argv;
+  llvm::SmallVector<llvm::StringRef, 0> argv;
 
   // Symbols in this set are considered as live by the garbage collector.
-  std::vector<Symbol *> gcroot;
+  llvm::SmallVector<Symbol *, 0> gcroot;
 
   llvm::StringSet<> noDefaultLibs;
   bool noDefaultLibAll = false;
@@ -178,8 +181,9 @@ struct Configuration {
   // Used for /fat-lto-objects
   bool fatLTOObjects = false;
 
-  // Used for /merge:from=to (e.g. /merge:.rdata=.text)
-  std::map<StringRef, StringRef> merge;
+  // Used for /merge:from=to (e.g. /merge:.rdata=.text): the pairs sorted by
+  // from, each from once.
+  llvm::SmallVector<std::pair<StringRef, StringRef>, 0> merge;
 
   // Used for /discard-section:.name
   llvm::StringSet<> discardSection;
@@ -194,13 +198,13 @@ struct Configuration {
   int manifestID = 1;
   llvm::SetVector<StringRef> manifestDependencies;
   bool manifestUAC = true;
-  std::vector<StringRef> manifestInput;
+  llvm::SmallVector<StringRef, 0> manifestInput;
   StringRef manifestLevel = "'asInvoker'";
   StringRef manifestUIAccess = "'false'";
   StringRef manifestFile;
 
   // used for /arm64xsameaddress
-  std::vector<std::pair<Symbol *, Symbol *>> sameAddresses;
+  llvm::SmallVector<std::pair<Symbol *, Symbol *>, 0> sameAddresses;
 
   // used for /dwodir
   StringRef dwoDir;

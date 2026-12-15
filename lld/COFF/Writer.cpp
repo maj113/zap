@@ -213,7 +213,7 @@ private:
   void locateImportTables();
   void createExportTable();
   StringRef getMergeDestination(StringRef fromSection, StringRef toSection);
-  void mergeSection(const std::map<StringRef, StringRef>::value_type &p);
+  void mergeSection(const std::pair<StringRef, StringRef> &p);
   void mergeSections();
   void sortECChunks();
   void prepareX64BranchRelaxation();
@@ -1587,21 +1587,31 @@ void Writer::createSymbolAndStringTable() {
   fileSize = alignTo(fileOff, ctx.config.fileAlign);
 }
 
+// The /merge pair of section name, or null.
+static const std::pair<StringRef, StringRef> *findMerge(COFFLinkerContext &ctx,
+                                                        StringRef name) {
+  auto &merge = ctx.config.merge;
+  auto it = llvm::lower_bound(merge, name, [](const auto &p, StringRef name) {
+    return p.first < name;
+  });
+  return it != merge.end() && it->first == name ? &*it : nullptr;
+}
+
 StringRef Writer::getMergeDestination(StringRef fromSection,
                                       StringRef toSection) {
   StringSet<> names;
   while (true) {
     if (!names.insert(toSection).second)
       Fatal(ctx) << "--merge: cycle found for section '" << fromSection << "'";
-    auto i = ctx.config.merge.find(toSection);
-    if (i == ctx.config.merge.end())
+    const std::pair<StringRef, StringRef> *i = findMerge(ctx, toSection);
+    if (!i)
       break;
     toSection = i->second;
   }
   return toSection;
 }
 
-void Writer::mergeSection(const std::map<StringRef, StringRef>::value_type &p) {
+void Writer::mergeSection(const std::pair<StringRef, StringRef> &p) {
   if (p.first == p.second)
     return;
 
@@ -1657,8 +1667,7 @@ void Writer::mergeSections() {
   // Because .bss contains all zeros, it should be merged at the end of
   // whatever section it is being merged into (usually .data) so that the image
   // need not actually contain all of the zeros.
-  auto it = ctx.config.merge.find(".bss");
-  if (it != ctx.config.merge.end()) {
+  if (const std::pair<StringRef, StringRef> *it = findMerge(ctx, ".bss")) {
     // Resolve the final merge target name following the chain.
     StringRef toSection = getMergeDestination(it->first, it->second);
     // Don't merge .bss into a shared section. MSVC link.exe keeps .bss

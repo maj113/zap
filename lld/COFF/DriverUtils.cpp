@@ -153,13 +153,17 @@ void LinkerDriver::parseMerge(StringRef s) {
     Fatal(ctx) << "--merge: cannot merge any section into '.rsrc'";
   if (from == ".reloc" || to == ".reloc")
     Fatal(ctx) << "--merge: cannot merge '.reloc' with any section";
-  auto pair = ctx.config.merge.insert(std::make_pair(from, to));
-  bool inserted = pair.second;
-  if (!inserted) {
-    StringRef existing = pair.first->second;
-    if (existing != to)
-      Warn(ctx) << s << ": already merged into " << existing;
+  auto &merge = ctx.config.merge;
+  auto it = llvm::lower_bound(merge, from, [](const auto &p, StringRef from) {
+    return p.first < from;
+  });
+  if (it == merge.end() || it->first != from) {
+    merge.insert(it, {from, to});
+    return;
   }
+  StringRef existing = it->second;
+  if (existing != to)
+    Warn(ctx) << s << ": already merged into " << existing;
 }
 
 void LinkerDriver::parsePDBPageSize(StringRef s) {
@@ -265,7 +269,8 @@ void LinkerDriver::parseDosStub(StringRef path) {
              << path;
   if (bufferStart[0] != 'M' || bufferStart[1] != 'Z')
     Err(ctx) << "--dos-stub: invalid DOS signature: " << path;
-  ctx.config.dosStub = std::move(stub);
+  delete ctx.config.dosStub;
+  ctx.config.dosStub = stub.release();
 }
 
 // Parses /functionpadmin option argument.

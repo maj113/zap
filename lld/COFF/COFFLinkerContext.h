@@ -60,10 +60,10 @@ public:
     f(symtab);
   }
 
-  std::vector<ObjFile *> objFileInstances;
+  llvm::SmallVector<ObjFile *, 0> objFileInstances;
   llvm::StringMap<PDBInputFile *> pdbInputFileInstances;
-  std::vector<ImportFile *> importFileInstances;
-  std::int64_t consumedInputsSize = 0;
+  llvm::SmallVector<ImportFile *, 0> importFileInstances;
+  int64_t consumedInputsSize = 0;
 
   llvm::DenseMap<const SectionChunk *, llvm::SmallVector<X64JumpRelaxation, 1>>
       x64JumpRelaxations;
@@ -71,16 +71,19 @@ public:
   MergeChunk *mergeChunkInstances[Log2MaxSectionAlignment + 1] = {};
 
   /// All sources of type information in the program.
-  std::vector<TpiSource *> tpiSourceList;
+  llvm::SmallVector<TpiSource *, 0> tpiSourceList;
 
   void addTpiSource(TpiSource *tpi) { tpiSourceList.push_back(tpi); }
 
-  std::map<llvm::codeview::GUID, TpiSource *> typeServerSourceMappings;
-  std::map<uint32_t, TpiSource *> precompSourceMappings;
+  /// The type server PDBs by GUID (the 16 bytes as the key).
+  llvm::StringMap<TpiSource *> typeServerSourceMappings;
+  /// The precompiled header objects by signature (a uint32_t: every value is a
+  /// key).
+  llvm::DenseMap<uint64_t, TpiSource *> precompSourceMappings;
 
   /// List of all output sections. After output sections are finalized, this
   /// can be indexed by getOutputSection.
-  std::vector<OutputSection *> outputSections;
+  llvm::SmallVector<OutputSection *, 0> outputSections;
 
   OutputSection *getOutputSection(const Chunk *c) const {
     return c->osidx == 0 ? nullptr : outputSections[c->osidx - 1];
