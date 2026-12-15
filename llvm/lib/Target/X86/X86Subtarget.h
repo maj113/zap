@@ -39,8 +39,6 @@ class TargetMachine;
 namespace PICStyles {
 
 enum class Style {
-  StubPIC,          // Used on i386-darwin in pic mode.
-  GOT,              // Used on 32 bit elf on when in pic mode.
   RIPRel,           // Used on X86-64 when in pic mode.
   None              // Set when not in pic mode.
 };
@@ -265,12 +263,7 @@ public:
 
   bool isTargetWin64() const { return isOSWindows(); }
 
-  bool isPICStyleGOT() const { return PICStyle == PICStyles::Style::GOT; }
   bool isPICStyleRIPRel() const { return PICStyle == PICStyles::Style::RIPRel; }
-
-  bool isPICStyleStubPIC() const {
-    return PICStyle == PICStyles::Style::StubPIC;
-  }
 
   bool isPositionIndependent() const;
 

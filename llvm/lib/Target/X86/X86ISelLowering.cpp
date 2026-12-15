@@ -63902,13 +63902,6 @@ void X86TargetLowering::LowerAsmOperandForConstraint(SDValue Op,
       break;
     }
 
-    // In any sort of PIC mode addresses need to be computed at runtime by
-    // adding in a register or some sort of table lookup.  These can't
-    // be used as immediates. BlockAddresses and BasicBlocks are fine though.
-    if ((Subtarget.isPICStyleGOT() || Subtarget.isPICStyleStubPIC()) &&
-        !(isa<BlockAddressSDNode>(Op) || isa<BasicBlockSDNode>(Op)))
-      return;
-
     // If we are in non-pic codegen mode, we allow the address of a global (with
     // an optional displacement) to be used with 'i'.
     if (auto *GA = dyn_cast<GlobalAddressSDNode>(Op))
