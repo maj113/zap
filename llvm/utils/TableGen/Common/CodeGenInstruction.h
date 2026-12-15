@@ -268,9 +268,6 @@ public:
   bool variadicOpsAreDefs : 1;
   bool isAuthenticated : 1;
 
-  std::string DeprecatedReason;
-  bool HasComplexDeprecationPredicate;
-
   /// Are there any undefined flags?
   bool hasUndefFlags() const {
     return mayLoad_Unset || mayStore_Unset || hasSideEffects_Unset;
