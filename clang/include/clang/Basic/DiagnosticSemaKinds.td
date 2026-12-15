@@ -220,8 +220,6 @@ def err_ice_too_large : Error<
 def err_expr_not_string_literal : Error<"expression is not a string literal">;
 def note_constexpr_assert_failed : Note<
   "assertion failed during evaluation of constant expression">;
-def err_expansion_size_expr_not_ice : Error<
-  "expansion statement size is not a constant expression">;
 def err_iterating_expansion_stmt_unsupported : Error<
   "iterating expansion statements are not yet supported">;
 
@@ -1782,10 +1780,6 @@ def err_different_return_type_for_overriding_virtual_function : Error<
   "than the function it overrides}1,2">;
 def note_overridden_virtual_function : Note<
   "overridden virtual function is here">;
-def err_conflicting_overriding_attributes : Error<
-  "virtual function %0 has different attributes "
-  "%diff{($) than the function it overrides (which has $)|"
-  "than the function it overrides}1,2">;
 def err_conflicting_overriding_cc_attributes : Error<
   "virtual function %0 has different calling convention attributes "
   "%diff{($) than the function it overrides (which has calling convention $)|"
@@ -2332,9 +2326,6 @@ def note_final_dtor_non_final_class_silence : Note<
 def warn_unnecessary_virtual_specifier : Warning<
   "virtual method %0 is inside a 'final' class and can never be overridden">,
   InGroup<WarnUnnecessaryVirtualSpecifier>, DefaultIgnore;
-
-// C++11 attributes
-def err_repeat_attribute : Error<"%0 attribute cannot be repeated">;
 
 // C++11 final
 def err_final_function_overridden : Error<
@@ -4462,8 +4453,6 @@ def err_addr_ovl_no_viable : Error<
   "address of overloaded function %0 does not match required type %1">;
 def err_addr_ovl_ambiguous : Error<
   "address of overloaded function %0 is ambiguous">;
-def err_addr_ovl_not_func_ptrref : Error<
-  "address of overloaded function %0 cannot be converted to type %1">;
 def err_addr_ovl_no_qualifier : Error<
   "cannot form member pointer of type %0 without '&' and class name">;
 
