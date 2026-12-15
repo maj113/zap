@@ -15,10 +15,12 @@ objects LLVMSupportBlake3 llvm/lib/Support/BLAKE3/ blake3.c blake3_dispatch.c bl
     profile,instrument:BLAKE3_NO_SSE2 profile,instrument:BLAKE3_NO_SSE41 windows:ENABLE_OVERRIDE windows:ENABLE_PRELOAD
     windows:LLVM_INTEGRATED_CRT_ALLOC=\"rpmalloc\"
 # Every program's start and runtime: on Windows the entry point, exit, abort and errno; on Linux _start, the C++
-# runtime of libstdc++ and compiler-rt's 128-bit division and processor model (libgcc's), so that they link only
-# libc.so.6; an instrumented build links the C runtime, which compiler-rt's profile runtime needs (profile.txt)
-objects LLVMSupportEntry llvm/lib/Support/ !instrument:Entry linux:!instrument:LinuxRuntime compiler-rt/lib/builtins/
-    linux:!instrument:udivmodti4.c linux:!instrument:udivti3.c linux:!instrument:cpu_model/x86.c
+# runtime of libstdc++, the C library's system call wrappers and compiler-rt's 128-bit division and processor model
+# (libgcc's), so that they link only libc.so.6; an instrumented build links the C runtime, which compiler-rt's profile
+# runtime needs (profile.txt)
+objects LLVMSupportEntry llvm/lib/Support/ !instrument:Entry linux:!instrument:LinuxRuntime
+    linux:!instrument:LinuxLibc compiler-rt/lib/builtins/ linux:!instrument:udivmodti4.c
+    linux:!instrument:udivti3.c linux:!instrument:cpu_model/x86.c
     INCLUDES compiler-rt/lib/builtins
 library LLVMSupport llvm/lib/Support/ ABIBreak APFixedPoint APFloat APInt APSInt AArch64AttributeParser
     AArch64BuildAttributes AllocToken Allocator Arena Base64 BackendOptions BalancedPartitioning BinaryStreamError
