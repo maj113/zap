@@ -36,60 +36,6 @@ const char ThinArchiveMagic[] = "!<thin>\n";
 
 class Archive;
 
-class AbstractArchiveMemberHeader {
-protected:
-  AbstractArchiveMemberHeader(const Archive *Parent) : Parent(Parent){};
-
-public:
-  friend class Archive;
-  virtual std::unique_ptr<AbstractArchiveMemberHeader> clone() const = 0;
-  virtual ~AbstractArchiveMemberHeader() = default;
-
-  /// Get the name without looking up long names.
-  virtual Expected<StringRef> getRawName() const = 0;
-  virtual StringRef getRawAccessMode() const = 0;
-  virtual StringRef getRawLastModified() const = 0;
-  virtual StringRef getRawUID() const = 0;
-  virtual StringRef getRawGID() const = 0;
-
-  /// Get the name looking up long names.
-  virtual Expected<StringRef> getName(uint64_t Size) const = 0;
-  virtual Expected<uint64_t> getSize() const = 0;
-  virtual uint64_t getOffset() const = 0;
-
-  /// Get next file member location.
-  virtual Expected<const char *> getNextChildLoc() const = 0;
-  virtual Expected<bool> isThin() const = 0;
-
-  LLVM_ABI Expected<sys::fs::perms> getAccessMode() const;
-  LLVM_ABI Expected<sys::TimePoint<std::chrono::seconds>>
-  getLastModified() const;
-  LLVM_ABI Expected<unsigned> getUID() const;
-  LLVM_ABI Expected<unsigned> getGID() const;
-
-  /// Returns the size in bytes of the format-defined member header of the
-  /// concrete archive type.
-  virtual uint64_t getSizeOf() const = 0;
-
-  const Archive *Parent;
-};
-
-template <typename T>
-class LLVM_ABI CommonArchiveMemberHeader : public AbstractArchiveMemberHeader {
-public:
-  CommonArchiveMemberHeader(const Archive *Parent, const T *RawHeaderPtr)
-      : AbstractArchiveMemberHeader(Parent), ArMemHdr(RawHeaderPtr){};
-  StringRef getRawAccessMode() const override;
-  StringRef getRawLastModified() const override;
-  StringRef getRawUID() const override;
-  StringRef getRawGID() const override;
-
-  uint64_t getOffset() const override;
-  uint64_t getSizeOf() const override { return sizeof(T); }
-
-  T const *ArMemHdr;
-};
-
 struct UnixArMemHdrType {
   char Name[16];
   char LastModified[12];
@@ -100,22 +46,39 @@ struct UnixArMemHdrType {
   char Terminator[2];
 };
 
-class LLVM_ABI ArchiveMemberHeader
-    : public CommonArchiveMemberHeader<UnixArMemHdrType> {
+/// A member's header: where it is in the archive, read on demand. A null
+/// RawHeaderPtr makes the header of the end-of-archive child.
+class LLVM_ABI ArchiveMemberHeader {
 public:
   ArchiveMemberHeader(const Archive *Parent, const char *RawHeaderPtr,
                       uint64_t Size, Error *Err);
 
-  std::unique_ptr<AbstractArchiveMemberHeader> clone() const override {
-    return std::make_unique<ArchiveMemberHeader>(*this);
-  }
+  /// Get the name without looking up long names.
+  Expected<StringRef> getRawName() const;
+  StringRef getRawAccessMode() const;
+  StringRef getRawLastModified() const;
+  StringRef getRawUID() const;
+  StringRef getRawGID() const;
 
-  Expected<StringRef> getRawName() const override;
+  /// Get the name looking up long names.
+  Expected<StringRef> getName(uint64_t Size) const;
+  Expected<uint64_t> getSize() const;
+  uint64_t getOffset() const;
 
-  Expected<StringRef> getName(uint64_t Size) const override;
-  Expected<uint64_t> getSize() const override;
-  Expected<const char *> getNextChildLoc() const override;
-  Expected<bool> isThin() const override;
+  /// Get next file member location.
+  Expected<const char *> getNextChildLoc() const;
+  Expected<bool> isThin() const;
+
+  Expected<sys::fs::perms> getAccessMode() const;
+  Expected<sys::TimePoint<std::chrono::seconds>> getLastModified() const;
+  Expected<unsigned> getUID() const;
+  Expected<unsigned> getGID() const;
+
+  /// Returns the size in bytes of the format-defined member header.
+  uint64_t getSizeOf() const { return sizeof(UnixArMemHdrType); }
+
+  const Archive *Parent;
+  const UnixArMemHdrType *ArMemHdr;
 };
 
 class LLVM_ABI Archive : public Binary {
@@ -124,10 +87,9 @@ class LLVM_ABI Archive : public Binary {
 public:
   class Child {
     friend Archive;
-    friend AbstractArchiveMemberHeader;
 
     const Archive *Parent;
-    std::unique_ptr<AbstractArchiveMemberHeader> Header;
+    ArchiveMemberHeader Header;
     /// Includes header but not padding byte.
     StringRef Data;
     /// Offset from Data to the start of the file.
@@ -139,44 +101,6 @@ public:
     LLVM_ABI Child(const Archive *Parent, const char *Start, Error *Err);
     LLVM_ABI Child(const Archive *Parent, StringRef Data, uint16_t StartOfFile);
 
-    Child(const Child &C)
-        : Parent(C.Parent), Data(C.Data), StartOfFile(C.StartOfFile) {
-      if (C.Header)
-        Header = C.Header->clone();
-    }
-
-    Child(Child &&C) {
-      Parent = std::move(C.Parent);
-      Header = std::move(C.Header);
-      Data = C.Data;
-      StartOfFile = C.StartOfFile;
-    }
-
-    Child &operator=(Child &&C) noexcept {
-      if (&C == this)
-        return *this;
-
-      Parent = std::move(C.Parent);
-      Header = std::move(C.Header);
-      Data = C.Data;
-      StartOfFile = C.StartOfFile;
-
-      return *this;
-    }
-
-    Child &operator=(const Child &C) {
-      if (&C == this)
-        return *this;
-
-      Parent = C.Parent;
-      if (C.Header)
-        Header = C.Header->clone();
-      Data = C.Data;
-      StartOfFile = C.StartOfFile;
-
-      return *this;
-    }
-
     bool operator==(const Child &other) const {
       assert(!Parent || !other.Parent || Parent == other.Parent);
       return Data.begin() == other.Data.begin();
@@ -187,21 +111,19 @@ public:
 
     LLVM_ABI Expected<StringRef> getName() const;
     LLVM_ABI Expected<std::string> getFullName() const;
-    Expected<StringRef> getRawName() const { return Header->getRawName(); }
+    Expected<StringRef> getRawName() const { return Header.getRawName(); }
 
     Expected<sys::TimePoint<std::chrono::seconds>> getLastModified() const {
-      return Header->getLastModified();
+      return Header.getLastModified();
     }
 
-    StringRef getRawLastModified() const {
-      return Header->getRawLastModified();
-    }
+    StringRef getRawLastModified() const { return Header.getRawLastModified(); }
 
-    Expected<unsigned> getUID() const { return Header->getUID(); }
-    Expected<unsigned> getGID() const { return Header->getGID(); }
+    Expected<unsigned> getUID() const { return Header.getUID(); }
+    Expected<unsigned> getGID() const { return Header.getGID(); }
 
     Expected<sys::fs::perms> getAccessMode() const {
-      return Header->getAccessMode();
+      return Header.getAccessMode();
     }
 
     /// \return the size of the archive member without the header or padding.
@@ -342,10 +264,6 @@ public:
   std::vector<std::unique_ptr<MemoryBuffer>> takeThinBuffers() {
     return std::move(ThinBuffers);
   }
-
-  std::unique_ptr<AbstractArchiveMemberHeader>
-  createArchiveMemberHeader(const char *RawHeaderPtr, uint64_t Size,
-                            Error *Err) const;
 
 protected:
   uint64_t getArchiveMagicLen() const;
