@@ -104,6 +104,7 @@
 #include "llvm/Support/Format.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/SwapByteOrder.h"
 #include "llvm/Support/VCSRevision.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetLoweringObjectFile.h"
@@ -3489,8 +3490,15 @@ static void emitGlobalConstantDataSequential(
 
   // Otherwise, emit the values in successive locations.
   uint64_t ElementByteSize = CDS->getElementByteSize();
-  if (isa<IntegerType>(CDS->getElementType()) ||
-      isa<ByteType>(CDS->getElementType())) {
+  bool IsInteger = isa<IntegerType>(CDS->getElementType()) ||
+                   isa<ByteType>(CDS->getElementType());
+  // An object file takes the integers as the bytes they are in memory when
+  // the target's byte order is the host's: emit them in one run.
+  if (IsInteger && !AP.isVerbose() && !AP.OutStreamer->hasRawTextSupport() &&
+      (!AliasList || AliasList->empty()) &&
+      DL.isLittleEndian() == sys::IsLittleEndianHost) {
+    AP.OutStreamer->emitBytes(CDS->getRawDataValues());
+  } else if (IsInteger) {
     for (uint64_t I = 0, E = CDS->getNumElements(); I != E; ++I) {
       emitGlobalAliasInline(AP, ElementByteSize * I, AliasList);
       if (AP.isVerbose())
