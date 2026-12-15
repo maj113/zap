@@ -309,6 +309,8 @@ bool TargetPassConfig::addsMachineOutliner() const {
 void TargetPassConfig::addISelPrepare() {
   addPreISel();
 
+  addPCGOrderPass();
+
   // Force codegen to run according to the callgraph.
   if (requiresCodeGenSCCOrder())
     addPass(new DummyCGSCCPass);

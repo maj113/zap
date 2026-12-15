@@ -120,6 +120,9 @@ class MachineModuleInfo {
   /// Several threads ask for their functions' MachineFunctions
   /// (parallel machine code generation).
   bool Concurrent = false;
+  /// Functions whose MachineFunction the main thread freed while the others
+  /// look theirs up: the map keeps their entries until then.
+  SmallVector<const Function *, 0> FreedWhileConcurrent;
 
   MachineModuleInfo &operator=(MachineModuleInfo &&MMII) = delete;
 
@@ -139,8 +142,8 @@ public:
   const Module *getModule() const { return TheModule; }
 
   /// While set, several threads ask for the MachineFunctions, which
-  /// exist already.
-  void setConcurrent(bool C) { Concurrent = C; }
+  /// exist already, and one thread may free them.
+  LLVM_ABI void setConcurrent(bool C);
 
   /// Returns the MachineFunction constructed for the IR function \p F.
   /// Creates a new MachineFunction if none exists yet.

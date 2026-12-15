@@ -33,17 +33,27 @@
 // - The worker pipelines use the main pipeline's MachineModuleInfo, IPRA masks
 //   and assumption caches, and a copy of its library info: they see what the
 //   serial pipeline sees.
+// - Without the machine outliner the serial pipeline emits (and frees) each
+//   function right after its machine passes. The order pass computes the order
+//   before the call graph order starts; the main pipeline keeps the passes
+//   after the range in that order, behind EmitInOrderPass, which returns each
+//   function once a thread compiled it. The worker threads compile at most
+//   EmitWindow functions ahead of the emission, so few machine functions live
+//   at once; the main thread frees each one after its emission
+//   (MachineModuleInfo keeps the map's entries until the threads end).
 //
 //===----------------------------------------------------------------------===//
 
 #include "llvm/CodeGen/ParallelMachineCodeGen.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/SCCIterator.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/Analysis/AssumptionCache.h"
+#include "llvm/Analysis/CallGraph.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineModuleInfo.h"
@@ -103,6 +113,11 @@ struct Phase {
   std::condition_variable ReadyCV;
   SmallVector<unsigned, 0> Ready;
   std::atomic<unsigned> Completed{0};
+  /// Emission in order (EmitInOrderPass): the worker threads start only
+  /// functions below Limit, which keeps the compiled functions that wait for
+  /// their emission few; LimitWaiters of them wait for it to rise.
+  unsigned Limit = ~0u;
+  unsigned LimitWaiters = 0;
   /// Threads waiting in isCompiledBefore.
   std::mutex WaitMutex;
   std::condition_variable WaitCV;
@@ -123,10 +138,13 @@ struct Phase {
   SmallVector<CreatedOnUse, 0> Created;
   StringMap<unsigned> CreatedByName;
   SmallVector<SmallVector<unsigned, 2>, 0> Uses;
-  /// The diagnostics of each function's compilation (severity and text), given
-  /// to the context's handler afterwards in serial order.
+  /// The diagnostics of each function's compilation (severity and text), and
+  /// with emission in order those of its emission (the main thread emits
+  /// function Emitting while the others compile), given to the context's
+  /// handler afterwards in serial order.
   SmallVector<SmallVector<std::pair<DiagnosticSeverity, std::string>, 0>, 0>
-      Diags;
+      Diags, EmitDiags;
+  unsigned Emitting = ~0u;
   /// Guards the module's function list and the pipelines being built.
   std::mutex ModuleMutex;
   bool Concurrent = false;
@@ -161,13 +179,38 @@ struct Phase {
   /// The next function to compile, or ~0u when all are compiled.
   unsigned next() {
     std::unique_lock<std::mutex> Lock(ReadyMutex);
-    ReadyCV.wait(Lock, [&] { return !Ready.empty() || Completed.load() == N; });
-    if (Ready.empty())
-      return ~0u;
+    for (;;) {
+      // Functions another thread compiled because it read them first.
+      while (!Ready.empty() &&
+             State[Ready.front()].load(std::memory_order_relaxed) != Pending) {
+        std::pop_heap(Ready.begin(), Ready.end(), std::greater<unsigned>());
+        Ready.pop_back();
+      }
+      if (Completed.load() == N)
+        return ~0u;
+      if (!Ready.empty() && Ready.front() < Limit)
+        break;
+      bool Blocked = !Ready.empty();
+      LimitWaiters += Blocked;
+      ReadyCV.wait(Lock);
+      LimitWaiters -= Blocked;
+    }
     std::pop_heap(Ready.begin(), Ready.end(), std::greater<unsigned>());
     unsigned I = Ready.back();
     Ready.pop_back();
     return I;
+  }
+
+  /// Lets the worker threads start the functions below \p L.
+  void raiseLimit(unsigned L) {
+    bool Wake;
+    {
+      std::lock_guard<std::mutex> Lock(ReadyMutex);
+      Limit = L;
+      Wake = LimitWaiters && !Ready.empty() && Ready.front() < L;
+    }
+    if (Wake)
+      ReadyCV.notify_all();
   }
 };
 
@@ -204,6 +247,45 @@ public:
   }
 };
 
+/// Emission in order: the order in which the serial pipeline compiles the
+/// functions, before its first function: bottom-up call graph order as
+/// CGPassManager walks it (DummyCGSCCPass), else module order.
+class OrderPass : public ModulePass {
+  std::shared_ptr<pcg::Pipeline> P;
+  bool SCCOrder;
+
+public:
+  static char ID;
+  OrderPass(std::shared_ptr<pcg::Pipeline> P, bool SCCOrder)
+      : ModulePass(ID), P(std::move(P)), SCCOrder(SCCOrder) {}
+
+  StringRef getPassName() const override {
+    return "Compute the machine code generation order";
+  }
+
+  void getAnalysisUsage(AnalysisUsage &AU) const override {
+    if (SCCOrder)
+      AU.addRequired<CallGraphWrapperPass>();
+    AU.setPreservesAll();
+  }
+
+  bool runOnModule(Module &M) override {
+    P->Order.clear();
+    if (!SCCOrder) {
+      for (Function &F : M)
+        if (!F.isDeclaration())
+          P->Order.push_back(&F);
+      return false;
+    }
+    CallGraph &CG = getAnalysis<CallGraphWrapperPass>().getCallGraph();
+    for (scc_iterator<CallGraph *> I = scc_begin(&CG); !I.isAtEnd(); ++I)
+      for (CallGraphNode *N : *I)
+        if (Function *F = N->getFunction(); F && !F->isDeclaration())
+          P->Order.push_back(F);
+    return false;
+  }
+};
+
 class RunPass : public ModulePass {
   std::shared_ptr<pcg::Pipeline> P;
 
@@ -226,6 +308,39 @@ public:
   }
 
   bool runOnModule(Module &M) override;
+};
+
+class Run;
+
+/// The machine code range without the outliner: the main pipeline's passes
+/// after the range (emission, freeing the machine function) run on each
+/// function in the serial order as before, here in the call graph pass manager.
+/// This pass starts the worker threads at the first function and returns once
+/// the function it gets is compiled, so a function is emitted while the
+/// functions after it compile.
+class EmitInOrderPass : public FunctionPass {
+  std::shared_ptr<pcg::Pipeline> P;
+  std::unique_ptr<Run> R;
+  unsigned Next = 0;
+
+public:
+  static char ID;
+  explicit EmitInOrderPass(std::shared_ptr<pcg::Pipeline> P);
+  ~EmitInOrderPass() override;
+
+  StringRef getPassName() const override {
+    return "Parallel machine code generation, emitted in order";
+  }
+
+  void getAnalysisUsage(AnalysisUsage &AU) const override {
+    AU.addRequired<MachineModuleInfoWrapperPass>();
+    AU.addRequired<PhysicalRegisterUsageInfoWrapperLegacy>();
+    AU.addRequired<AssumptionCacheTracker>();
+    AU.addRequired<TargetLibraryInfoWrapperPass>();
+    AU.setPreservesAll();
+  }
+
+  bool runOnFunction(Function &F) override;
 };
 
 /// Runs the passes of one range of IR passes (TargetPassConfig) over the
@@ -255,7 +370,9 @@ public:
 } // end anonymous namespace
 
 char RecordOrderPass::ID = 0;
+char OrderPass::ID = 0;
 char RunPass::ID = 0;
+char EmitInOrderPass::ID = 0;
 char IRRunPass::ID = 0;
 
 void TargetPassConfig::setParallelMachineCodeGen(
@@ -267,17 +384,27 @@ void TargetPassConfig::setParallelMachineCodeGen(
 /// The IR region runs from after the module passes that start the pipeline to
 /// the start of the call graph order; its runs of function passes between
 /// module passes are the IR ranges, which run on several threads in module
-/// order. The whole pipeline is serial instead when its passes' output is
-/// observed in their order: without the outliner the serial pipeline prints
-/// the functions in call graph order, which the main pipeline's module-order
-/// printer would not keep; debug output comes out per pass as functions are
-/// compiled.
+/// order. Without the outliner the serial pipeline emits each function right
+/// after its machine passes, in call graph order: the functions are then
+/// emitted in that order as they are compiled (EmitInOrderPass). The whole
+/// pipeline is serial instead when debug output comes out per pass as
+/// functions are compiled, and without the outliner when static data
+/// partitioning's module pass splits the passes after the machine code range.
 void TargetPassConfig::beginIRRegion() {
-  if (Role == PCGRole::Main && (!addsMachineOutliner() || DebugFlag)) {
+  if (Role == PCGRole::Main &&
+      (DebugFlag || (!addsMachineOutliner() &&
+                     TM->Options.EnableStaticDataPartitioning))) {
     Role = PCGRole::Serial;
     PCG.reset();
   }
+  if (Role == PCGRole::Main)
+    PCG->EmitInOrder = !addsMachineOutliner();
   InIRRegion = Role != PCGRole::Serial;
+}
+
+void TargetPassConfig::addPCGOrderPass() {
+  if (Role == PCGRole::Main && PCG->EmitInOrder)
+    addPass(new OrderPass(PCG, requiresCodeGenSCCOrder()));
 }
 
 void TargetPassConfig::noteIRRegionPass(Pass *P) {
@@ -317,7 +444,8 @@ void TargetPassConfig::beginPCGRange() {
     // cross-function checks need one instance to see every function.
     if (!DisableVerify)
       addPass(createVerifierPass());
-    addPass(new RecordOrderPass(PCG));
+    if (!PCG->EmitInOrder)
+      addPass(new RecordOrderPass(PCG));
   }
   if (Role != PCGRole::Serial)
     InPCGRange = true;
@@ -328,7 +456,8 @@ void TargetPassConfig::endPCGRange() {
     return;
   InPCGRange = false;
   if (Role == PCGRole::Main)
-    addPass(new RunPass(PCG));
+    addPass(PCG->EmitInOrder ? static_cast<Pass *>(new EmitInOrderPass(PCG))
+                             : new RunPass(PCG));
 }
 
 bool pcg::isConcurrent() { return (Active && Active->Concurrent) || InIRPhase; }
@@ -415,8 +544,10 @@ pcg::getOrCreateOnFirstUse(Module &M, StringRef Name,
 
 /// Whether the module must run on one thread. These features
 /// change the IR or module-level code generation state inside the parallel
-/// part.
-static bool needsSerial(const Module &M) {
+/// part. With emission in order the passes after the machine code range run
+/// inside it too: X86's indirect thunk inserter creates its thunk functions
+/// there for a function that uses retpolines without an external thunk.
+static bool needsSerial(const Module &M, bool EmitInOrder) {
   // Remarks come out in the order in which functions are compiled.
   if (M.getContext().getDiagHandlerPtr()->isAnyRemarkEnabled())
     return true;
@@ -439,6 +570,13 @@ static bool needsSerial(const Module &M) {
     for (const BasicBlock &BB : F)
       if (isa<CallBrInst>(BB.getTerminator()))
         return true;
+    if (EmitInOrder) {
+      StringRef Features =
+          F.getFnAttribute("target-features").getValueAsString();
+      if (Features.contains("+retpoline") &&
+          !Features.contains("+retpoline-external-thunk"))
+        return true;
+    }
   }
   return false;
 }
@@ -545,10 +683,13 @@ bool IRRunPass::runOnModule(Module &M) {
                          : P->Threads;
   Threads = std::min(Threads, N);
 
-  fillSharedCaches(M, TM, Order, getAnalysis<AssumptionCacheTracker>());
+  pcg::MainAnalyses A;
+  A.ACT = &getAnalysis<AssumptionCacheTracker>();
+  A.TLI = &getAnalysis<TargetLibraryInfoWrapperPass>().getTLI(*M.begin());
+  fillSharedCaches(M, TM, Order, *A.ACT);
   SmallVector<std::unique_ptr<legacy::FunctionPassManager>, 0> Workers;
   for (unsigned W = 0; W != Threads; ++W) {
-    Workers.push_back(P->Factory(M, *this, Range));
+    Workers.push_back(P->Factory(M, A, Range));
     Workers.back()->doInitialization();
   }
 
@@ -570,84 +711,37 @@ bool IRRunPass::runOnModule(Module &M) {
   return true;
 }
 
-bool RunPass::runOnModule(Module &M) {
-  MachineModuleInfo &MMI = getAnalysis<MachineModuleInfoWrapperPass>().getMMI();
-  PhysicalRegisterUsageInfo &PRUI =
-      getAnalysis<PhysicalRegisterUsageInfoWrapperLegacy>().getPRUI();
-  const TargetMachine &TM = MMI.getTarget();
-  SmallVectorImpl<Function *> &Order = P->Order;
-  unsigned N = Order.size();
-  if (!N)
-    return false;
+namespace {
 
-  Phase Ph;
-  Ph.N = N;
-
-  // The serial pipeline creates each MachineFunction when its first machine
-  // pass runs, in this order.
-  for (Function *F : Order)
-    if (!F->hasAvailableExternallyLinkage())
-      MMI.getOrCreateMachineFunction(*F);
-  unsigned Threads = needsSerial(M) ? 1 : std::max(1u, P->Threads);
-  Threads = std::min(Threads, N);
-
-  Ph.Index.reserve(N);
-  for (unsigned I = 0; I != N; ++I)
-    Ph.Index[Order[I]] = I;
-  Ph.State.reset(new std::atomic<uint8_t>[N]);
-  Ph.Missing.reset(new std::atomic<unsigned>[N]);
-  for (unsigned I = 0; I != N; ++I)
-    Ph.State[I].store(Pending, std::memory_order_relaxed);
-  Ph.Users.resize(N);
-  Ph.Attrs.resize(N);
-  Ph.Uses.resize(N);
-  Ph.Diags.resize(N);
-  predictReads(M, Ph, Order);
-  for (unsigned I = 0; I != N; ++I)
-    if (!Ph.Missing[I].load(std::memory_order_relaxed))
-      Ph.Ready.push_back(I);
-  std::make_heap(Ph.Ready.begin(), Ph.Ready.end(), std::greater<unsigned>());
-
-  // Each function's IPRA mask slot: a function stores only its own mask, and
-  // the map does not change while the threads run.
-  for (Function *F : Order)
-    PRUI.storeUpdateRegUsageInfo(*F, {});
-  // The shared caches, and the subtargets' registers' alias lists.
-  for (const TargetSubtargetInfo *ST : fillSharedCaches(
-           M, TM, Order, getAnalysis<AssumptionCacheTracker>()))
-    ST->getRegisterInfo()->precomputeAliasCaches();
-  TM.getMCRegisterInfo().precomputeAliasCaches();
-
-  // Each thread's pipelines: one per depth of compiling a function that
-  // another one read.
+/// One run of the machine code range over the pipeline's order: the phase, the
+/// threads' pipelines and the context's concurrent mode. RunPass compiles every
+/// function and then lets the main pipeline go on; EmitInOrderPass keeps the
+/// worker threads running while the main thread emits.
+class Run {
+  Module &M;
+  pcg::Pipeline &P;
+  pcg::MainAnalyses A;
+  MachineModuleInfo &MMI;
+  unsigned Threads = 1;
+  /// Each thread's pipelines: one per depth of compiling a function that
+  /// another one read.
   SmallVector<SmallVector<std::unique_ptr<legacy::FunctionPassManager>, 1>, 0>
-      Workers(Threads);
-  auto PipelineAt = [&](unsigned W,
-                        unsigned Depth) -> legacy::FunctionPassManager & {
+      Workers;
+  SmallVector<llvm::thread, 0> Pool;
+
+  legacy::FunctionPassManager &pipelineAt(unsigned W, unsigned Depth) {
     auto &Stack = Workers[W];
     if (Depth >= Stack.size()) {
       std::lock_guard<std::mutex> Lock(Ph.ModuleMutex);
       while (Stack.size() <= Depth) {
-        Stack.push_back(P->Factory(M, *this, 0));
+        Stack.push_back(P.Factory(M, A, 0));
         Stack.back()->doInitialization();
       }
     }
     return *Stack[Depth];
-  };
-  for (unsigned W = 0; W != Threads; ++W)
-    PipelineAt(W, 0);
+  }
 
-  Ph.Compile = [&](unsigned I) {
-    unsigned SavedIdx = CurIdx, SavedDepth = CurDepth;
-    CurDepth = SavedIdx == ~0u ? 0 : SavedDepth + 1;
-    legacy::FunctionPassManager &FPM = PipelineAt(CurWorker, CurDepth);
-    CurIdx = I;
-    FPM.run(*Order[I]);
-    CurIdx = SavedIdx;
-    CurDepth = SavedDepth;
-    Ph.finish(I);
-  };
-  auto Work = [&](unsigned W) {
+  void work(unsigned W) {
     Active = &Ph;
     CurWorker = W;
     for (unsigned I; (I = Ph.next()) != ~0u;) {
@@ -656,58 +750,216 @@ bool RunPass::runOnModule(Module &M) {
         Ph.Compile(I);
     }
     Active = nullptr;
-  };
-
-  Ph.Concurrent = Threads > 1;
-  if (Ph.Concurrent) {
-    M.getContext().setConcurrent(true, [](void *, const DiagnosticInfo &DI) {
-      std::string Text;
-      raw_string_ostream OS(Text);
-      DiagnosticPrinterRawOStream DP(OS);
-      DI.print(DP);
-      assert(CurIdx != ~0u && "diagnostic outside a function's compilation");
-      Active->Diags[CurIdx].emplace_back(DI.getSeverity(), std::move(Text));
-    });
-    MMI.setConcurrent(true);
-    MMI.getContext().setConcurrent(true);
   }
-  if (Threads == 1) {
-    Work(0);
-  } else {
-    SmallVector<llvm::thread, 0> Pool;
-    for (unsigned W = 1; W != Threads; ++W)
-      Pool.emplace_back(std::optional<unsigned>(16u << 20), Work, W);
-    Work(0);
+
+public:
+  Phase Ph;
+
+  /// \p Window: with emission in order, how far the worker threads compile
+  /// ahead of the emission (0: no emission in order).
+  Run(Module &M, Pass &Main, pcg::Pipeline &P, unsigned Window)
+      : M(M), P(P),
+        A{&Main.getAnalysis<MachineModuleInfoWrapperPass>().getMMI(),
+          &Main.getAnalysis<PhysicalRegisterUsageInfoWrapperLegacy>().getPRUI(),
+          &Main.getAnalysis<AssumptionCacheTracker>(),
+          &Main.getAnalysis<TargetLibraryInfoWrapperPass>().getTLI(*M.begin())},
+        MMI(*A.MMI) {
+    PhysicalRegisterUsageInfo &PRUI = *A.PRUI;
+    const TargetMachine &TM = MMI.getTarget();
+    ArrayRef<Function *> Order = P.Order;
+    unsigned N = Order.size();
+    Ph.N = N;
+
+    // The serial pipeline creates each MachineFunction when its first machine
+    // pass runs, in this order.
+    for (Function *F : Order)
+      if (!F->hasAvailableExternallyLinkage())
+        MMI.getOrCreateMachineFunction(*F);
+    Threads = needsSerial(M, Window != 0) ? 1 : std::max(1u, P.Threads);
+    Threads = std::min(Threads, N);
+
+    Ph.Index.reserve(N);
+    for (unsigned I = 0; I != N; ++I)
+      Ph.Index[Order[I]] = I;
+    Ph.State.reset(new std::atomic<uint8_t>[N]);
+    Ph.Missing.reset(new std::atomic<unsigned>[N]);
+    for (unsigned I = 0; I != N; ++I)
+      Ph.State[I].store(Pending, std::memory_order_relaxed);
+    Ph.Users.resize(N);
+    Ph.Attrs.resize(N);
+    Ph.Uses.resize(N);
+    Ph.Diags.resize(N);
+    predictReads(M, Ph, Order);
+    for (unsigned I = 0; I != N; ++I)
+      if (!Ph.Missing[I].load(std::memory_order_relaxed))
+        Ph.Ready.push_back(I);
+    std::make_heap(Ph.Ready.begin(), Ph.Ready.end(), std::greater<unsigned>());
+
+    // Each function's IPRA mask slot: a function stores only its own mask, and
+    // the map does not change while the threads run.
+    for (Function *F : Order)
+      PRUI.storeUpdateRegUsageInfo(*F, {});
+    // The shared caches, and the subtargets' registers' alias lists.
+    for (const TargetSubtargetInfo *ST : fillSharedCaches(
+             M, TM, Order, *A.ACT))
+      ST->getRegisterInfo()->precomputeAliasCaches();
+    TM.getMCRegisterInfo().precomputeAliasCaches();
+
+    // With emission in order every worker thread compiles, and the main
+    // thread compiles only the function it is to emit next when no thread has
+    // started it (as pipeline 0); on one thread it compiles each function so.
+    unsigned Compilers = !Window ? Threads - 1 : Threads > 1 ? Threads : 0;
+    Workers.resize(Compilers + 1);
+    for (unsigned W = 0; W != Workers.size(); ++W)
+      pipelineAt(W, 0);
+    if (Window) {
+      Ph.EmitDiags.resize(N);
+      Ph.Limit = Window;
+      // The main pass manager frees the assumption caches after their last
+      // user of each function, this pass; the threads still use them.
+      A.ACT->setKept(true);
+    }
+
+    Ph.Compile = [this](unsigned I) {
+      unsigned SavedIdx = CurIdx, SavedDepth = CurDepth;
+      CurDepth = SavedIdx == ~0u ? 0 : SavedDepth + 1;
+      legacy::FunctionPassManager &FPM = pipelineAt(CurWorker, CurDepth);
+      CurIdx = I;
+      FPM.run(*this->P.Order[I]);
+      CurIdx = SavedIdx;
+      CurDepth = SavedDepth;
+      Ph.finish(I);
+    };
+
+    Ph.Concurrent = Threads > 1;
+    if (Ph.Concurrent) {
+      M.getContext().setConcurrent(true, [](void *, const DiagnosticInfo &DI) {
+        std::string Text;
+        raw_string_ostream OS(Text);
+        DiagnosticPrinterRawOStream DP(OS);
+        DI.print(DP);
+        if (CurIdx != ~0u) {
+          Active->Diags[CurIdx].emplace_back(DI.getSeverity(), std::move(Text));
+          return;
+        }
+        assert(Active && Active->Emitting != ~0u &&
+               "diagnostic outside a function's compilation and emission");
+        Active->EmitDiags[Active->Emitting].emplace_back(DI.getSeverity(),
+                                                         std::move(Text));
+      });
+      MMI.setConcurrent(true);
+      MMI.getContext().setConcurrent(true);
+    }
+    // The main thread takes part as worker 0.
+    Active = &Ph;
+    CurWorker = 0;
+    for (unsigned W = 1; W <= Compilers; ++W)
+      Pool.emplace_back(std::optional<unsigned>(16u << 20),
+                        [this](unsigned W) { work(W); }, W);
+  }
+
+  /// RunPass: the main thread compiles too until every function is compiled.
+  void compileAll() { work(0); }
+
+  /// EmitInOrderPass: waits until function \p I is compiled (compiling it here
+  /// when no thread has started it), and lets the threads start the functions
+  /// up to \p Window after it.
+  void compiled(unsigned I, unsigned Window) {
+    Active = &Ph;
+    uint8_t Expected = Pending;
+    if (Ph.State[I].compare_exchange_strong(Expected, Running)) {
+      Ph.Compile(I);
+    } else if (Ph.State[I].load(std::memory_order_acquire) != Compiled) {
+      ++Ph.Waiters;
+      {
+        std::unique_lock<std::mutex> Lock(Ph.WaitMutex);
+        Ph.WaitCV.wait(Lock, [&] {
+          return Ph.State[I].load(std::memory_order_acquire) == Compiled;
+        });
+      }
+      --Ph.Waiters;
+    }
+    Ph.Emitting = I;
+    if (I + 1 + Window > Ph.Limit)
+      Ph.raiseLimit(std::min(I + 1 + Window, Ph.N));
+  }
+
+  /// After the last function is compiled: ends the threads and the concurrent
+  /// mode and gives the main pipeline what the threads kept aside.
+  void finish() {
     for (llvm::thread &T : Pool)
       T.join();
+    Pool.clear();
+    Active = nullptr;
+    A.ACT->setKept(false);
+    if (Ph.Concurrent) {
+      M.getContext().setConcurrent(false);
+      MMI.setConcurrent(false);
+      MMI.getContext().setConcurrent(false);
+    }
+    for (auto &Stack : Workers)
+      for (std::unique_ptr<legacy::FunctionPassManager> &FPM : Stack)
+        FPM->doFinalization();
+    Workers.clear();
+    ArrayRef<Function *> Order = P.Order;
+    unsigned N = Ph.N;
+    for (unsigned I = 0; I != N; ++I)
+      for (const std::string &Kind : Ph.Attrs[I])
+        Order[I]->addFnAttr(Kind);
+    for (unsigned I = 0; I != N; ++I) {
+      for (auto &[Severity, Text] : Ph.Diags[I])
+        M.getContext().diagnose(DiagnosticInfoGeneric(Text, Severity));
+      if (!Ph.EmitDiags.empty())
+        for (auto &[Severity, Text] : Ph.EmitDiags[I])
+          M.getContext().diagnose(DiagnosticInfoGeneric(Text, Severity));
+    }
+    // The serial pipeline creates (names, appends and defines) each function
+    // created on first use at its first use.
+    BitVector Placed(Ph.Created.size());
+    for (unsigned I = 0; I != N; ++I)
+      for (unsigned C : Ph.Uses[I])
+        if (!Placed[C]) {
+          Placed[C] = true;
+          Phase::CreatedOnUse &H = Ph.Created[C];
+          M.getFunctionList().push_back(H.F);
+          H.F->setName(H.Name);
+          H.Define(*H.F);
+        }
   }
-  if (Ph.Concurrent) {
-    M.getContext().setConcurrent(false);
-    MMI.setConcurrent(false);
-    MMI.getContext().setConcurrent(false);
-  }
+};
 
-  for (auto &Stack : Workers)
-    for (std::unique_ptr<legacy::FunctionPassManager> &FPM : Stack)
-      FPM->doFinalization();
-  Workers.clear();
-  for (unsigned I = 0; I != N; ++I)
-    for (const std::string &Kind : Ph.Attrs[I])
-      Order[I]->addFnAttr(Kind);
-  for (unsigned I = 0; I != N; ++I)
-    for (auto &[Severity, Text] : Ph.Diags[I])
-      M.getContext().diagnose(DiagnosticInfoGeneric(Text, Severity));
-  // The serial pipeline creates (names, appends and defines) each function
-  // created on first use at its first use.
-  BitVector Placed(Ph.Created.size());
-  for (unsigned I = 0; I != N; ++I)
-    for (unsigned C : Ph.Uses[I])
-      if (!Placed[C]) {
-        Placed[C] = true;
-        Phase::CreatedOnUse &H = Ph.Created[C];
-        M.getFunctionList().push_back(H.F);
-        H.F->setName(H.Name);
-        H.Define(*H.F);
-      }
+/// How many functions the worker threads compile ahead of the emission: each
+/// keeps its machine function until it is emitted.
+constexpr unsigned EmitWindow = 1024;
+
+} // end anonymous namespace
+
+bool RunPass::runOnModule(Module &M) {
+  if (P->Order.empty())
+    return false;
+  Run R(M, *this, *P, /*Window=*/0);
+  R.compileAll();
+  R.finish();
   return true;
+}
+
+EmitInOrderPass::EmitInOrderPass(std::shared_ptr<pcg::Pipeline> P)
+    : FunctionPass(ID), P(std::move(P)) {}
+
+EmitInOrderPass::~EmitInOrderPass() = default;
+
+bool EmitInOrderPass::runOnFunction(Function &F) {
+  unsigned I = Next++;
+  if (I >= P->Order.size() || P->Order[I] != &F)
+    report_fatal_error("parallel machine code generation: the functions come "
+                       "in another order than the order pass computed");
+  if (!I)
+    R = std::make_unique<Run>(*F.getParent(), *this, *P, EmitWindow);
+  R->compiled(I, EmitWindow);
+  if (I + 1 == P->Order.size()) {
+    R->finish();
+    R.reset();
+    Next = 0;
+  }
+  return false;
 }
