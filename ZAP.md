@@ -65,10 +65,12 @@ libstdc++ or libc++): the base layer is written on clang's type-trait builtins (
 | zap/main at pass 2 wave 29 (401a74d1ca) | 4,173 | 2,912,017 |
 | zap/main at pass 2 wave 41 (1080c38e4d) | 4,339 | 2,841,635 |
 | zap/main at pass 2 wave 73 (0008ab94c1) | 4,331 | 2,837,058 |
+| zap/main at pass 2 wave 98 (d6a2d54735) | 4,294 | 2,802,594 |
 
-At wave 73: llvm 2,493 files / 1,756,173 lines, clang 1,016 / 926,478, lld 184 / 77,372, compiler-rt 261 /
-18,917, everything else 377 / 58,118 (with the 265 LLVM libc headers of Zap's correctly rounded math and
-utils/zap). At wave 41: llvm 2,518 / 1,768,384, clang 1,020 / 935,855, lld 182 / 76,718, everything else
+At wave 98: llvm 2,460 files / 1,724,083 lines, clang 1,015 / 924,805, lld 184 / 76,996, compiler-rt 261 /
+18,917, everything else 374 / 57,793 (with the LLVM libc headers of Zap's correctly rounded math and
+utils/zap). At wave 73: llvm 2,493 / 1,756,173, clang 1,016 / 926,478, lld 184 / 77,372, everything else
+377 / 58,118. At wave 41: llvm 2,518 / 1,768,384, clang 1,020 / 935,855, lld 182 / 76,718, everything else
 358 / 41,761. Shipped sizes at wave 41 (later waves in the table below):
 clang 51,823,104, lld 35,794,944, llvm-ar 7,215,104, llvm-profdata 609,792 bytes (wave 29: 54,479,872 /
 36,947,968 / 7,868,416 / 709,632; Phase 1: 72,975,360 / 44,806,656 / 12,718,592 / 1,171,456).
@@ -90,6 +92,10 @@ Shipped sizes per wave since then (bytes; every wave passed build, closure, smok
 | 64 | b4994ffb09 | 50,537,984 | 34,754,048 | 6,459,904 | 594,432 | release-mode TLS fix; driver STL-less |
 | 67 | a547801521 | 50,499,584 | 34,733,568 | 6,460,416 | 593,920 | TableGen record layer, FoldingSet hashes |
 | 69 | 7dddae65dc | 50,496,000 | 34,731,520 | 6,460,416 | 593,920 | smaller AST nodes (PCH format 60) |
+| 84 | 9641ba77f6 | 50,304,512 | 34,561,024 | 6,418,944 | 593,920 | ppc_fp128 removed; option values as views |
+| 87 | 4a6a7072e9 | 50,279,936 | 34,537,472 | 6,416,896 | 593,920 | ObjC ARC IR and deopt/guard intrinsics removed |
+| 95 | 0716a14fe9 | 50,278,912 | 34,537,472 | 6,417,408 | 593,920 | PCH using-shadow records fixed (PCH format 62) |
+| 98 | d6a2d54735 | 50,278,912 | 34,537,472 | 6,417,408 | 593,920 | static trims of host-OS and compiler branches |
 
 Per project (fork point → zap/main after Phase 1):
 
