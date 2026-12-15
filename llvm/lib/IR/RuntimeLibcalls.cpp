@@ -207,7 +207,6 @@ static Type *getInt128Type(LLVMContext &Ctx, const Triple &TT) {
 static Type *convertToIRType(FuncArgTypeID ID, LLVMContext &Ctx,
                              const Triple &TT, const DataLayout &DL,
                              LongDoubleFormat LdblFormat) {
-  // FIXME: Use the llvm/ABI library to get accurate IR types and attributes.
   switch (ID) {
   case Void:
     return Type::getVoidTy(Ctx);

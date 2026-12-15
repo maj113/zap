@@ -44,13 +44,6 @@ class DataLayout;
 class FunctionType;
 class LLVMContext;
 class IndexedInstrProfReader;
-
-namespace abi {
-class ArgInfo;
-class IRTypeMapper;
-class TargetInfo;
-class TypeBuilder;
-} // namespace abi
 }
 
 namespace clang {
@@ -83,7 +76,6 @@ class CodeGenTBAA;
 class CGCXXABI;
 class CGDebugInfo;
 class CGFunctionInfo;
-class QualTypeMapper;
 class TargetCodeGenInfo;
 
 enum ForDefinition_t : bool {
@@ -253,18 +245,6 @@ private:
   std::unique_ptr<CodeGenTBAA> TBAA;
 
   mutable std::unique_ptr<TargetCodeGenInfo> TheTargetCodeGenInfo;
-
-  /// Cached LLVMABI target lowering info, lazily constructed when the
-  /// experimental ABI lowering path is taken.
-  mutable std::unique_ptr<llvm::abi::TargetInfo> TheLLVMABITargetInfo;
-
-  /// Allocator and mappers used by the experimental LLVMABI-based lowering
-  /// path (gated on -fexperimental-abi-lowering). Constructed unconditionally
-  /// so the path can be entered without re-checking initialization, but the
-  /// caches stay empty when the flag is off.
-  llvm::BumpPtrAllocator AbiAlloc;
-  std::unique_ptr<QualTypeMapper> AbiMapper;
-  std::unique_ptr<llvm::abi::IRTypeMapper> AbiReverseMapper;
 
   // This should not be moved earlier, since its initialization depends on some
   // of the previous reference members being already initialized and also checks
@@ -645,21 +625,6 @@ public:
   void maybeSetTrivialComdat(const Decl &D, llvm::GlobalObject &GO);
 
   const ABIInfo &getABIInfo();
-
-  /// Lazily build and return the LLVMABI library's TargetInfo for the current
-  /// target. Used by the experimental ABI lowering path
-  /// (-fexperimental-abi-lowering).
-  const llvm::abi::TargetInfo &getLLVMABITargetInfo(llvm::abi::TypeBuilder &TB);
-
-  /// True when -fexperimental-abi-lowering is in effect AND the active target
-  /// has an LLVMABI implementation that supports the given LLVM calling
-  /// convention. Unsupported CCs fall back to the legacy ABIInfo path.
-  bool shouldUseLLVMABILowering(unsigned CallingConv) const;
-
-  /// Drive the experimental LLVMABI-based lowering path: map argument and
-  /// return types into the LLVMABI library, ask its target lowering to fill
-  /// in classification, and write the results back into FI.
-  void computeABIInfoUsingLib(CGFunctionInfo &FI);
 
   CGCXXABI &getCXXABI() const { return *ABI; }
   llvm::LLVMContext &getLLVMContext() { return VMContext; }
@@ -1503,12 +1468,6 @@ public:
   llvm::GlobalValue *getPFPDeactivationSymbol(const FieldDecl *FD);
 
 private:
-  /// Translate an llvm::abi::ArgInfo (computed by the LLVMABI library) into
-  /// the clang ABIArgInfo consumed by the rest of CodeGen. Used by the
-  /// experimental ABI lowering path.
-  ABIArgInfo convertABIArgInfo(const llvm::abi::ArgInfo &AbiInfo,
-                               QualType Type);
-
   /// Process #pragma comment(copyright, ...).
   void ProcessPragmaCommentCopyright(StringRef Comment, bool isFromASTFile);
 

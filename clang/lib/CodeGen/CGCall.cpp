@@ -19,7 +19,6 @@
 #include "CGDebugInfo.h"
 #include "CodeGenFunction.h"
 #include "CodeGenModule.h"
-#include "QualTypeMapper.h"
 #include "TargetInfo.h"
 #include "clang/AST/Attr.h"
 #include "clang/AST/Decl.h"
@@ -30,10 +29,6 @@
 #include "clang/Basic/TargetInfo.h"
 #include "clang/CodeGen/CGFunctionInfo.h"
 #include "clang/CodeGenUtils/CallUtils.h"
-#include "llvm/ABI/FunctionInfo.h"
-#include "llvm/ABI/IRTypeMapper.h"
-#include "llvm/ABI/TargetInfo.h"
-#include "llvm/ABI/Types.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Analysis/ValueTracking.h"
@@ -611,220 +606,6 @@ const CGFunctionInfo &CodeGenTypes::arrangeNullaryFunction() {
                                  /*ABIInfoFD=*/nullptr);
 }
 
-#ifndef NDEBUG
-static const char *abiKindToString(ABIArgInfo::Kind K) {
-  switch (K) {
-  case ABIArgInfo::Direct:
-    return "Direct";
-  case ABIArgInfo::Extend:
-    return "Extend";
-  case ABIArgInfo::Indirect:
-    return "Indirect";
-  case ABIArgInfo::IndirectAliased:
-    return "IndirectAliased";
-  case ABIArgInfo::Ignore:
-    return "Ignore";
-  case ABIArgInfo::Expand:
-    return "Expand";
-  case ABIArgInfo::CoerceAndExpand:
-    return "CoerceAndExpand";
-  case ABIArgInfo::TargetSpecific:
-    return "TargetSpecific";
-  }
-  llvm_unreachable("Unknown kind");
-}
-#endif
-
-void CodeGenModule::computeABIInfoUsingLib(CGFunctionInfo &FI) {
-  SmallVector<const llvm::abi::Type *> MappedArgTypes;
-  MappedArgTypes.reserve(FI.arg_size());
-  for (const auto &Arg : FI.arguments())
-    MappedArgTypes.push_back(AbiMapper->convertType(Arg.type));
-
-  RequiredArgs Required = FI.getRequiredArgs();
-  llvm::abi::RequiredArgs AbiRequired = llvm::abi::RequiredArgs::All;
-  if (Required.allowsOptionalArgs())
-    AbiRequired = llvm::abi::RequiredArgs(Required.getNumRequiredArgs());
-
-  auto AbiFI = llvm::abi::FunctionInfo::create(
-      FI.getCallingConvention(), AbiMapper->convertType(FI.getReturnType()),
-      MappedArgTypes, AbiRequired);
-
-  getLLVMABITargetInfo(AbiMapper->getTypeBuilder()).computeInfo(*AbiFI);
-
-#ifndef NDEBUG
-  // With assertions enabled, also compute info using Clang ABI logic,
-  // so we can ensure the results are consistent.
-  getABIInfo().computeInfo(FI);
-
-  auto ConvertABIArgInfo = [&](ABIArgInfo &Target,
-                               const llvm::abi::ArgInfo &AbiInfo, QualType Type,
-                               int ArgNo) {
-    auto Check = [&](bool Cond, llvm::function_ref<void()> MessageFn) {
-      if (Cond)
-        return;
-      if (ArgNo == -1)
-        llvm::dbgs() << "For return value of type ";
-      else
-        llvm::dbgs() << "For argument " << ArgNo << " of type ";
-      llvm::dbgs() << Type << ": ";
-      MessageFn();
-      llvm::dbgs() << "\n";
-      abort();
-    };
-    auto CheckSimple = [&](auto TargetVal, auto ResVal, StringRef What) {
-      Check(TargetVal == ResVal, [&]() {
-        llvm::dbgs() << What << " mismatch (expected: " << TargetVal
-                     << ", given: " << ResVal << ")";
-      });
-    };
-
-    ABIArgInfo Res = convertABIArgInfo(AbiInfo, Type);
-    Check(Target.getKind() == Res.getKind(), [&]() {
-      llvm::dbgs() << "Kind mismatch (expected: "
-                   << abiKindToString(Target.getKind())
-                   << ", given: " << abiKindToString(Res.getKind()) << ")";
-    });
-
-    if (Res.canHaveCoerceToType()) {
-      // Normalize nullptr types.
-      llvm::Type *TargetType = Target.getCoerceToType();
-      llvm::Type *ResType = Res.getCoerceToType();
-      if (!TargetType)
-        TargetType = getTypes().ConvertType(Type);
-      if (!ResType)
-        ResType = getTypes().ConvertType(Type);
-
-      Check(TargetType == ResType, [&]() {
-        llvm::dbgs() << "CoerceToType mismatch (expected: " << *TargetType
-                     << ", given: " << *ResType << ")";
-      });
-    }
-
-    switch (Res.getKind()) {
-    case ABIArgInfo::Extend:
-      CheckSimple(Target.isSignExt(), Res.isSignExt(), "SignExt");
-      CheckSimple(Target.isZeroExt(), Res.isZeroExt(), "ZeroExt");
-      [[fallthrough]];
-    case ABIArgInfo::Direct:
-      CheckSimple(Target.getDirectAlign(), Res.getDirectAlign(), "DirectAlign");
-      CheckSimple(Target.getDirectOffset(), Res.getDirectOffset(),
-                  "DirectOffset");
-      // Extend falls through to here, and only Direct carries the flag.
-      if (Res.isDirect())
-        CheckSimple(Target.getCanBeFlattened(), Res.getCanBeFlattened(),
-                    "CanBeFlattened");
-      break;
-    case ABIArgInfo::Indirect:
-      CheckSimple(Target.getIndirectByVal(), Res.getIndirectByVal(),
-                  "IndirectByVal");
-      [[fallthrough]];
-    case ABIArgInfo::IndirectAliased:
-      CheckSimple(Target.getIndirectAddrSpace(), Res.getIndirectAddrSpace(),
-                  "IndirectAddrSpace");
-      CheckSimple(Target.getIndirectRealign(), Res.getIndirectRealign(),
-                  "IndirectRealign");
-      Check(Target.getIndirectAlign() == Res.getIndirectAlign(), [&]() {
-        llvm::dbgs() << "IndirectAlign mismatch (expected: "
-                     << Target.getIndirectAlign().getQuantity()
-                     << ", given: " << Res.getIndirectAlign().getQuantity()
-                     << ")";
-      });
-      break;
-    case ABIArgInfo::CoerceAndExpand:
-      Check(Target.getUnpaddedCoerceAndExpandType() ==
-                Res.getUnpaddedCoerceAndExpandType(),
-            [&]() {
-              llvm::dbgs() << "UnpaddedCoerceAndExpandType mismatch (expected: "
-                           << *Target.getUnpaddedCoerceAndExpandType()
-                           << ", given: "
-                           << *Res.getUnpaddedCoerceAndExpandType() << ")";
-            });
-      break;
-    default:
-      break;
-    }
-
-    Target = Res;
-  };
-#else
-  auto ConvertABIArgInfo =
-      [&](ABIArgInfo &Target, const llvm::abi::ArgInfo &AbiInfo, QualType Type,
-          int ArgNo) { Target = convertABIArgInfo(AbiInfo, Type); };
-#endif
-
-  ConvertABIArgInfo(FI.getReturnInfo(), AbiFI->getReturnInfo(),
-                    FI.getReturnType(), -1);
-
-  int ArgNo = 0;
-  for (auto [CGArg, AbiArg] :
-       llvm::zip_equal(FI.arguments(), AbiFI->arguments()))
-    ConvertABIArgInfo(CGArg.info, AbiArg.Info, CGArg.type, ArgNo++);
-}
-
-ABIArgInfo CodeGenModule::convertABIArgInfo(const llvm::abi::ArgInfo &AbiInfo,
-                                            QualType Type) {
-  switch (AbiInfo.getKind()) {
-  case llvm::abi::ArgInfo::Direct: {
-    llvm::Type *CoercedType = nullptr;
-    if (AbiInfo.getCoerceToType())
-      CoercedType = AbiReverseMapper->convertType(AbiInfo.getCoerceToType());
-    if (!CoercedType)
-      CoercedType = getTypes().ConvertType(Type);
-    unsigned DirectAlign = 0;
-    if (llvm::MaybeAlign Align = AbiInfo.getDirectAlign())
-      DirectAlign = Align->value();
-    // TODO: Move Padding into the ABIArgInfo struct when we add support for
-    //       targets that need a different setting than we have here.
-    return ABIArgInfo::getDirect(CoercedType, AbiInfo.getDirectOffset(),
-                                 /*Padding=*/nullptr,
-                                 AbiInfo.getCanBeFlattened(), DirectAlign);
-  }
-  case llvm::abi::ArgInfo::Extend: {
-    llvm::Type *CoercedType = nullptr;
-    if (AbiInfo.getCoerceToType())
-      CoercedType = AbiReverseMapper->convertType(AbiInfo.getCoerceToType());
-    if (!CoercedType)
-      CoercedType = getTypes().ConvertType(Type);
-    // A transparent union is passed as its first field, so the extend keys off
-    // that field's integral type, matching the classifier's
-    // useFirstFieldIfTransparentUnion.  Passing the union type to
-    // ABIArgInfo::getSignExtend would trip its integral-type assert.
-    QualType ExtendType = useFirstFieldIfTransparentUnion(Type);
-    if (AbiInfo.isSignExt())
-      return ABIArgInfo::getSignExtend(ExtendType, CoercedType);
-    if (AbiInfo.isZeroExt())
-      return ABIArgInfo::getZeroExtend(ExtendType, CoercedType);
-    return ABIArgInfo::getExtend(ExtendType, CoercedType);
-  }
-  case llvm::abi::ArgInfo::Indirect: {
-    CharUnits Alignment =
-        CharUnits::fromQuantity(AbiInfo.getIndirectAlign().value());
-    return ABIArgInfo::getIndirect(Alignment, AbiInfo.getIndirectAddrSpace(),
-                                   AbiInfo.getIndirectByVal(),
-                                   AbiInfo.getIndirectRealign());
-  }
-  case llvm::abi::ArgInfo::IndirectAliased: {
-    // Aliased indirect carries an address space but never byval.
-    CharUnits Alignment =
-        CharUnits::fromQuantity(AbiInfo.getIndirectAlign().value());
-    return ABIArgInfo::getIndirectAliased(Alignment,
-                                          AbiInfo.getIndirectAddrSpace(),
-                                          AbiInfo.getIndirectRealign());
-  }
-  case llvm::abi::ArgInfo::Ignore:
-    return ABIArgInfo::getIgnore();
-  case llvm::abi::ArgInfo::CoerceAndExpand: {
-    llvm::StructType *CoercedType = llvm::cast<llvm::StructType>(
-        AbiReverseMapper->convertType(AbiInfo.getCoerceToType()));
-    llvm::Type *UnpaddedType =
-        AbiReverseMapper->convertType(AbiInfo.getUnpaddedCoerceAndExpandType());
-    return ABIArgInfo::getCoerceAndExpand(CoercedType, UnpaddedType);
-  }
-  }
-  llvm_unreachable("Unexpected llvm::abi::ArgInfo kind");
-}
-
 /// Arrange the argument and result information for an abstract value
 /// of a given function type.  This is the method which all of the
 /// above functions ultimately defer to.
@@ -880,11 +661,7 @@ CGFunctionInfo *CodeGenTypes::findOrInsertCGFunctionInfo(
   assert(inserted && "Recursively being processed?");
 
   // Compute ABI information.
-  if (CGM.shouldUseLLVMABILowering(CC)) {
-    CGM.computeABIInfoUsingLib(*FI);
-  } else {
-    CGM.getABIInfo().computeInfo(*FI);
-  }
+  CGM.getABIInfo().computeInfo(*FI);
 
   // Loop over all of the computed argument and return value info.  If any of
   // them are direct or extend without a specified coerce type, specify the
