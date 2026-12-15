@@ -1340,14 +1340,6 @@ inline bool canUseApxExtendedReg(const MCInstrDesc &Desc) {
   return !Encoding && (OpMap == X86II::OB || OpMap == X86II::TB);
 }
 
-/// \returns true if the MemoryOperand is a 32 extended (zmm16 or higher)
-/// registers, e.g. zmm21, etc.
-static inline bool is32ExtendedReg(MCRegister Reg) {
-  return ((Reg >= X86::XMM16 && Reg <= X86::XMM31) ||
-          (Reg >= X86::YMM16 && Reg <= X86::YMM31) ||
-          (Reg >= X86::ZMM16 && Reg <= X86::ZMM31));
-}
-
 inline bool isX86_64NonExtLowByteReg(MCRegister Reg) {
   return (Reg == X86::SPL || Reg == X86::BPL || Reg == X86::SIL ||
           Reg == X86::DIL);

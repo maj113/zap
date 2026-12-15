@@ -64,13 +64,6 @@ bool is16BitMemOperand(const MCInst &MI, unsigned Op,
 /// \returns true if the specified instruction has a 32-bit memory operand.
 bool is32BitMemOperand(const MCInst &MI, unsigned Op);
 
-/// \param Op operand # of the memory operand.
-///
-/// \returns true if the specified instruction has a 64-bit memory operand.
-#ifndef NDEBUG
-bool is64BitMemOperand(const MCInst &MI, unsigned Op);
-#endif
-
 /// Returns true if this instruction needs an Address-Size override prefix.
 bool needsAddressSizeOverride(const MCInst &MI, const MCSubtargetInfo &STI,
                               int MemoryOperand, uint64_t TSFlags);

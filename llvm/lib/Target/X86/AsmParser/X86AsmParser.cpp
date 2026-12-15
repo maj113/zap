@@ -176,7 +176,6 @@ private:
       PostfixStack.push_back(std::make_pair(Op, Val));
     }
 
-    void popOperator() { InfixOperatorStack.pop_back(); }
     void pushOperator(InfixCalculatorTok Op) {
       // Push the new operator if the stack is empty.
       if (InfixOperatorStack.empty()) {
