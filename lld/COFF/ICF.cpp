@@ -171,11 +171,6 @@ bool ICF::sectionsEqual(const SectionChunk *a, const SectionChunk *b) {
            a->checksum == b->checksum && a->getContents() == b->getContents() &&
            a->getMachine() == b->getMachine() && assocEquals(a, b);
   } else {
-    Symbol *e1 = a->getEntryThunk();
-    Symbol *e2 = b->getEntryThunk();
-    if ((e1 || e2) && (!e1 || !e2 || !eqSym(e1, e2)))
-      return false;
-
     // Check associated children sections, i.e. exception handling data, for
     // equality.
     return assocEquals(a, b);

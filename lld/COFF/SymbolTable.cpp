@@ -18,7 +18,6 @@
 #include "llvm/ADT/BitVector.h"
 #include "llvm/DebugInfo/DIContext.h"
 #include "llvm/IR/LLVMContext.h"
-#include "llvm/IR/Mangler.h"
 #include "llvm/LTO/LTO.h"
 #include "llvm/Object/COFFModuleDefinition.h"
 #include "llvm/Support/GlobPattern.h"
@@ -335,19 +334,6 @@ void SymbolTable::resolveRemainingUndefines(
 
       StringRef impName = name.substr(strlen("__imp_"));
       Defined *imp = findLocalSym(impName);
-      if (!imp && isEC()) {
-        // Try to use the mangled symbol on ARM64EC.
-        std::optional<std::string> mangledName =
-            getArm64ECMangledFunctionName(impName);
-        if (mangledName)
-          imp = findLocalSym(*mangledName);
-        if (!imp && impName.consume_front("aux_")) {
-          // If it's a __imp_aux_ symbol, try skipping the aux_ prefix.
-          imp = findLocalSym(impName);
-          if (!imp && (mangledName = getArm64ECMangledFunctionName(impName)))
-            imp = findLocalSym(*mangledName);
-        }
-      }
       if (imp) {
         replaceSymbol<DefinedLocalImport>(sym, ctx, name, imp);
         localImportChunks.push_back(cast<DefinedLocalImport>(sym)->getChunk());
@@ -381,9 +367,6 @@ std::pair<Symbol *, bool> SymbolTable::insert(StringRef name) {
     sym->isUsedInRegularObj = false;
     sym->pendingArchiveLoad = false;
     inserted = true;
-
-    if (isEC() && name.starts_with("EXP+"))
-      expSymbols.push_back(sym);
   }
   return {sym, inserted};
 }
@@ -399,15 +382,6 @@ void SymbolTable::initializeLoadConfig() {
   auto sym =
       dyn_cast_or_null<DefinedRegular>(find("_load_config_used"));
   if (!sym) {
-    if (isEC()) {
-      Warn(ctx) << "EC version of '_load_config_used' is missing";
-      return;
-    }
-    if (ctx.config.machine == ARM64X) {
-      Warn(ctx) << "native version of '_load_config_used' is missing for "
-                   "ARM64X target";
-      return;
-    }
     if (ctx.config.guardCF != GuardCFLevel::Off)
       Warn(ctx)
           << "Control Flow Guard is enabled but '_load_config_used' is missing";
@@ -450,88 +424,6 @@ void SymbolTable::initializeLoadConfig() {
   loadConfigSym = sym;
 }
 
-void SymbolTable::addEntryThunk(Symbol *from, Symbol *to) {
-  entryThunks.push_back({from, to});
-}
-
-void SymbolTable::addExitThunk(Symbol *from, Symbol *to) {
-  exitThunks[from] = to;
-}
-
-void SymbolTable::initializeECThunks() {
-  if (!isArm64EC(ctx.config.machine))
-    return;
-
-  for (auto it : entryThunks) {
-    Defined *to = it.second->getDefined();
-    if (!to)
-      continue;
-    auto *from = dyn_cast_or_null<DefinedRegular>(it.first->getDefined());
-    // We need to be able to add padding to the function and fill it with an
-    // offset to its entry thunks. To ensure that padding the function is
-    // feasible, functions are required to be COMDAT symbols with no offset.
-    if (!from || !from->getChunk()->isCOMDAT() ||
-        cast<DefinedRegular>(from)->getValue()) {
-      Err(ctx) << "non COMDAT symbol '" << from->getName() << "' in hybrid map";
-      continue;
-    }
-    from->getChunk()->setEntryThunk(to);
-  }
-
-  for (ImportFile *file : ctx.importFileInstances) {
-    if (!file->impchkThunk)
-      continue;
-
-    Symbol *sym = exitThunks.lookup(file->thunkSym);
-    if (!sym)
-      sym = exitThunks.lookup(file->impECSym);
-    if (sym)
-      file->impchkThunk->exitThunk = sym->getDefined();
-  }
-
-  // On ARM64EC, the __imp_ symbol references the auxiliary IAT, while the
-  // __imp_aux_ symbol references the regular IAT. However, x86_64 code expects
-  // both to reference the regular IAT, so adjust the symbol if necessary.
-  parallelForEach(ctx.objFileInstances, [&](ObjFile *file) {
-    if (file->getMachineType() != AMD64)
-      return;
-    for (auto &sym : file->getMutableSymbols()) {
-      auto impSym = dyn_cast_or_null<DefinedImportData>(sym);
-      if (impSym && impSym->file->impchkThunk && sym == impSym->file->impECSym)
-        sym = impSym->file->impSym;
-    }
-  });
-}
-
-void SymbolTable::initializeSameAddressThunks() {
-  for (auto iter : ctx.config.sameAddresses) {
-    auto sym = dyn_cast_or_null<DefinedRegular>(iter.first->getDefined());
-    if (!sym || !sym->isLive())
-      continue;
-    auto nativeSym =
-        dyn_cast_or_null<DefinedRegular>(iter.second->getDefined());
-    if (!nativeSym || !nativeSym->isLive())
-      continue;
-    Defined *entryThunk = sym->getChunk()->getEntryThunk();
-    if (!entryThunk)
-      continue;
-
-    // Replace symbols with symbols referencing the thunk. Store the original
-    // symbol as equivalent DefinedSynthetic instances for use in the thunk
-    // itself.
-    auto symClone = make<DefinedSynthetic>(sym->getName(), sym->getChunk(),
-                                           sym->getValue());
-    auto nativeSymClone = make<DefinedSynthetic>(
-        nativeSym->getName(), nativeSym->getChunk(), nativeSym->getValue());
-    SameAddressThunkARM64EC *thunk =
-        make<SameAddressThunkARM64EC>(nativeSymClone, symClone, entryThunk);
-    sameAddressThunks.push_back(thunk);
-
-    replaceSymbol<DefinedSynthetic>(sym, sym->getName(), thunk);
-    replaceSymbol<DefinedSynthetic>(nativeSym, nativeSym->getName(), thunk);
-  }
-}
-
 Symbol *SymbolTable::addUndefined(StringRef name, InputFile *f,
                                   bool overrideLazy) {
   auto [s, wasInserted] = insert(name, f);
@@ -544,100 +436,37 @@ Symbol *SymbolTable::addUndefined(StringRef name, InputFile *f,
   return s;
 }
 
-Symbol *SymbolTable::addGCRoot(StringRef name, bool aliasEC) {
+Symbol *SymbolTable::addGCRoot(StringRef name) {
   Symbol *b = addUndefined(name);
   if (!b->isGCRoot) {
     b->isGCRoot = true;
     ctx.config.gcroot.push_back(b);
   }
-
-  // On ARM64EC, a symbol may be defined in either its mangled or demangled form
-  // (or both). Define an anti-dependency symbol that binds both forms, similar
-  // to how compiler-generated code references external functions.
-  if (aliasEC && isEC()) {
-    if (std::optional<std::string> mangledName =
-            getArm64ECMangledFunctionName(name)) {
-      auto u = dyn_cast<Undefined>(b);
-      if (u && !u->weakAlias) {
-        Symbol *t = addUndefined(saver().save(*mangledName));
-        u->setWeakAlias(t, true);
-      }
-    } else if (std::optional<std::string> demangledName =
-                   getArm64ECDemangledFunctionName(name)) {
-      Symbol *us = addUndefined(saver().save(*demangledName));
-      auto u = dyn_cast<Undefined>(us);
-      if (u && !u->weakAlias)
-        u->setWeakAlias(b, true);
-    }
-  }
   return b;
-}
-
-// On ARM64EC, a function symbol may appear in both mangled and demangled forms:
-// - ARM64EC archives contain only the mangled name, while the demangled symbol
-//   is defined by the object file as an alias.
-// - x86_64 archives contain only the demangled name (the mangled name is
-//   usually defined by an object referencing the symbol as an alias to a guess
-//   exit thunk).
-// - ARM64EC import files contain both the mangled and demangled names for
-//   thunks.
-// If more than one archive defines the same function, this could lead
-// to different libraries being used for the same function depending on how they
-// are referenced. Avoid this by checking if the paired symbol is already
-// defined before adding a symbol to the table.
-template <typename T>
-bool checkLazyECPair(SymbolTable *symtab, StringRef name, InputFile *f) {
-  if (name.starts_with("__imp_"))
-    return true;
-  std::string pairName;
-  if (std::optional<std::string> mangledName =
-          getArm64ECMangledFunctionName(name))
-    pairName = std::move(*mangledName);
-  else if (std::optional<std::string> demangledName =
-               getArm64ECDemangledFunctionName(name))
-    pairName = std::move(*demangledName);
-  else
-    return true;
-
-  Symbol *sym = symtab->find(pairName);
-  if (!sym)
-    return true;
-  if (sym->pendingArchiveLoad)
-    return false;
-  if (auto u = dyn_cast<Undefined>(sym))
-    return !u->weakAlias || u->isAntiDep;
-  // If the symbol is lazy, allow it only if it originates from the same
-  // archive.
-  auto lazy = dyn_cast<T>(sym);
-  return lazy && lazy->file == f;
 }
 
 void SymbolTable::addLazyArchive(ArchiveFile *f, const Archive::Symbol &sym) {
   StringRef name = sym.getName();
-  if (isEC() && !checkLazyECPair<LazyArchive>(this, name, f))
-    return;
   auto [s, wasInserted] = insert(name);
   if (wasInserted) {
     replaceSymbol<LazyArchive>(s, f, sym);
     return;
   }
   auto *u = dyn_cast<Undefined>(s);
-  if (!u || (u->weakAlias && !u->isECAlias(machine)) || s->pendingArchiveLoad)
+  if (!u || u->weakAlias || s->pendingArchiveLoad)
     return;
   s->pendingArchiveLoad = true;
   f->addMember(sym);
 }
 
 void SymbolTable::addLazyObject(InputFile *f, StringRef n) {
-  if (isEC() && !checkLazyECPair<LazyObject>(this, n, f))
-    return;
   auto [s, wasInserted] = insert(n, f);
   if (wasInserted) {
     replaceSymbol<LazyObject>(s, f, n);
     return;
   }
   auto *u = dyn_cast<Undefined>(s);
-  if (!u || (u->weakAlias && !u->isECAlias(machine)) || s->pendingArchiveLoad)
+  if (!u || u->weakAlias || s->pendingArchiveLoad)
     return;
   s->pendingArchiveLoad = true;
   f->lazy = false;
@@ -1007,16 +836,8 @@ void SymbolTable::fixupExports() {
       continue;
     }
 
-    StringRef sym =
+    e.exportName =
         !e.forwardTo.empty() || e.extName.empty() ? e.name : e.extName;
-    if (isEC() && !e.data && !e.constant) {
-      if (std::optional<std::string> demangledName =
-              getArm64ECDemangledFunctionName(sym)) {
-        e.exportName = saver().save(*demangledName);
-        continue;
-      }
-    }
-    e.exportName = sym;
   }
 
   // Uniquefy by name.
@@ -1176,16 +997,8 @@ void SymbolTable::resolveAlternateNames() {
     if (!sym)
       continue;
     if (auto *u = dyn_cast<Undefined>(sym)) {
-      if (u->weakAlias) {
-        // On ARM64EC, anti-dependency aliases are treated as undefined
-        // symbols unless a demangled symbol aliases a defined one, which
-        // is part of the implementation.
-        if (!isEC() || !u->isAntiDep)
-          continue;
-        if (!isa<Undefined>(u->weakAlias) &&
-            !isArm64ECMangledFunctionName(u->getName()))
-          continue;
-      }
+      if (u->weakAlias)
+        continue;
 
       // Check if the destination symbol is defined. If not, skip it.
       // It may still be resolved later if more input files are added.
@@ -1225,10 +1038,7 @@ Symbol *SymbolTable::addUndefined(StringRef name) {
 }
 
 SmallString<128> SymbolTable::printSymbol(Symbol *sym) const {
-  SmallString<128> name = maybeDemangleSymbol(ctx, sym->getName());
-  if (ctx.hybridSymtab)
-    name += isEC() ? " (EC symbol)" : " (native symbol)";
-  return name;
+  return maybeDemangleSymbol(ctx, sym->getName());
 }
 
 void SymbolTable::compileBitcodeFiles() {

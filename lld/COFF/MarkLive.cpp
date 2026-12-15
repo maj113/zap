@@ -35,28 +35,19 @@ void markLive(COFFLinkerContext &ctx) {
     worklist.push_back(c);
   };
 
-  llvm::function_ref<void(Symbol *)> addSym;
-
-  auto addImportFile = [&](ImportFile *file) {
-    file->live = true;
-    if (file->impchkThunk && file->impchkThunk->exitThunk)
-      addSym(file->impchkThunk->exitThunk);
-  };
-
-  auto addSymImpl = [&](Symbol *s) {
+  auto addSym = [&](Symbol *s) {
     Defined *b = s->getDefined();
     if (!b)
       return;
     if (auto *sym = dyn_cast<DefinedRegular>(b)) {
       enqueue(sym->getChunk());
     } else if (auto *sym = dyn_cast<DefinedImportData>(b)) {
-      addImportFile(sym->file);
+      sym->file->live = true;
     } else if (auto *sym = dyn_cast<DefinedImportThunk>(b)) {
-      addImportFile(sym->wrappedSym->file);
+      sym->wrappedSym->file->live = true;
       sym->getChunk()->live = true;
     }
   };
-  addSym = addSymImpl;
 
   // Add GC root chunks.
   for (Symbol *b : ctx.config.gcroot)
@@ -73,10 +64,6 @@ void markLive(COFFLinkerContext &ctx) {
     // Mark associative sections if any.
     for (SectionChunk &c : sc->children())
       enqueue(&c);
-
-    // Mark EC entry thunks.
-    if (Defined *entryThunk = sc->getEntryThunk())
-      addSym(entryThunk);
   }
 }
 }

@@ -195,10 +195,8 @@ private:
   StringRef getMergeDestination(StringRef fromSection, StringRef toSection);
   void mergeSection(const std::pair<StringRef, StringRef> &p);
   void mergeSections();
-  void sortECChunks();
   void prepareX64BranchRelaxation();
   void relaxX64Jumps();
-  void appendECImportTables();
   void removeUnusedSections();
   void layoutSections();
   void assignAddresses();
@@ -210,7 +208,6 @@ private:
                                       MachineTypes machine);
   bool createThunks(OutputSection *os, int margin);
   bool verifyRanges(ArrayRef<Chunk *> chunks);
-  void createECCodeMap();
   void finalizeAddresses();
   void removeEmptySections();
   void computeNumDataDirectories();
@@ -218,7 +215,6 @@ private:
   void createSymbolAndStringTable();
   void openFile(StringRef outputPath);
   void writeHeader();
-  void createECChunks();
   void markSymbolsWithRelocations(ObjFile *file, SymbolRVASet &usedSymbols);
   void createGuardCFTables();
   void markSymbolsForRVATable(ObjFile *file,
@@ -230,7 +226,6 @@ private:
   void maybeAddRVATable(SymbolRVASet tableSymbols, StringRef tableSym,
                         StringRef countSym);
   void setSectionPermissions();
-  void setECSymbols();
   void writeSections();
   void writeBuildId();
   void writePEChecksum();
@@ -252,7 +247,6 @@ private:
   OutputSection *findSection(StringRef name);
   void addBaserels();
   void addBaserelBlocks(MutableArrayRef<Baserel> v);
-  void createDynamicRelocs();
 
   uint32_t getSizeOfInitializedData();
 
@@ -272,7 +266,6 @@ private:
   ArrayRef<PartialSection *> getPartialSections();
   StringTableBuilder strtab;
   SmallVector<llvm::object::coff_symbol16, 0> outputSymtab;
-  SmallVector<ECCodeMapEntry, 0> codeMap;
   IdataContents idata;
   Chunk *importTableStart = nullptr;
   uint64_t importTableSize = 0;
@@ -286,9 +279,6 @@ private:
   CVDebugRecordChunk *buildId = nullptr;
   ArrayRef<uint8_t> sectionTable;
 
-  // List of Arm64EC export thunks.
-  SmallVector<std::pair<Chunk *, Defined *>, 0> exportThunks;
-
   uint64_t fileSize;
   uint32_t pointerToSymbolTable = 0;
   uint64_t sizeOfImage;
@@ -301,8 +291,6 @@ private:
   uint32_t dataDirOffset64;
 
   OutputSection *textSec;
-  OutputSection *wowthkSec;
-  OutputSection *hexpthkSec;
   OutputSection *bssSec;
   OutputSection *rdataSec;
   OutputSection *cvinfoSec;
@@ -311,7 +299,6 @@ private:
   OutputSection *idataSec;
   OutputSection *edataSec;
   OutputSection *didatSec;
-  OutputSection *a64xrmSec;
   OutputSection *rsrcSec;
   OutputSection *relocSec;
   // Either .rdata section or .cvinfo section.
@@ -332,12 +319,6 @@ private:
   // rsrcSec so the resource directory remains valid when /merge moves the
   // chunks into another output section.
   ChunkRange rsrc;
-
-  // x86_64 .pdata sections on ARM64EC/ARM64X targets.
-  ChunkRange hybridPdata;
-
-  // CHPE metadata symbol on ARM64C target.
-  DefinedRegular *chpeSym = nullptr;
 
   COFFLinkerContext &ctx;
 };
@@ -389,17 +370,11 @@ void OutputSection::addContributingPartialSection(PartialSection *sec) {
   contribSections.push_back(sec);
 }
 
-void OutputSection::splitECChunks() {
-  llvm::stable_sort(chunks, [=](const Chunk *a, const Chunk *b) {
-    return (a->getMachine() != ARM64) < (b->getMachine() != ARM64);
-  });
-}
-
 // Check whether the target address S is in range from a relocation
 // of type relType at address P.
 bool Writer::isInRange(uint16_t relType, uint64_t s, uint64_t p, int margin,
                        MachineTypes machine) {
-  if (isAnyArm64(machine)) {
+  if (machine == ARM64 || machine == ARM64X) {
     int64_t diff = AbsoluteDifference(s, p) + margin;
     switch (relType) {
     case IMAGE_REL_ARM64_BRANCH26:
@@ -427,7 +402,7 @@ Writer::getThunk(DenseMap<uint64_t, Defined *> &lastThunks, Defined *target,
   Chunk *c;
   switch (getMachineArchType(machine)) {
   case Triple::aarch64:
-    c = make<RangeExtensionThunkARM64>(machine, target);
+    c = make<RangeExtensionThunkARM64>(target);
     break;
   default:
     llvm_unreachable("Unexpected architecture");
@@ -457,14 +432,8 @@ bool Writer::createThunks(OutputSection *os, int margin) {
   // elements into it.
   for (size_t i = 0; i != os->chunks.size(); ++i) {
     SectionChunk *sc = dyn_cast<SectionChunk>(os->chunks[i]);
-    if (!sc) {
-      auto chunk = cast<NonSectionChunk>(os->chunks[i]);
-      if (uint32_t size = chunk->extendRanges()) {
-        thunksSize += size;
-        addressesChanged = true;
-      }
+    if (!sc)
       continue;
-    }
     MachineTypes machine = sc->getMachine();
     size_t thunkInsertionSpot = i + 1;
 
@@ -552,57 +521,12 @@ bool Writer::createThunks(OutputSection *os, int margin) {
   return addressesChanged;
 }
 
-// Create a code map for CHPE metadata.
-void Writer::createECCodeMap() {
-  if (!ctx.symtab.isEC())
-    return;
-
-  // Clear the map in case we were're recomputing the map after adding
-  // a range extension thunk.
-  codeMap.clear();
-
-  std::optional<chpe_range_type> lastType;
-  Chunk *first, *last;
-
-  auto closeRange = [&]() {
-    if (lastType) {
-      codeMap.push_back({first, last, *lastType});
-      lastType.reset();
-    }
-  };
-
-  for (OutputSection *sec : ctx.outputSections) {
-    for (Chunk *c : sec->chunks) {
-      // Skip empty section chunks. MS link.exe does not seem to do that and
-      // generates empty code ranges in some cases.
-      if (isa<SectionChunk>(c) && !c->getSize())
-        continue;
-
-      std::optional<chpe_range_type> chunkType = c->getArm64ECRangeType();
-      if (chunkType != lastType) {
-        closeRange();
-        first = c;
-        lastType = chunkType;
-      }
-      last = c;
-    }
-  }
-
-  closeRange();
-
-  Symbol *tableCountSym = ctx.symtab.find("__hybrid_code_map_count");
-  cast<DefinedAbsolute>(tableCountSym)->setVA(codeMap.size());
-}
-
 // Verify that all relocations are in range, with no extra margin requirements.
 bool Writer::verifyRanges(ArrayRef<Chunk *> chunks) {
   for (Chunk *c : chunks) {
     SectionChunk *sc = dyn_cast<SectionChunk>(c);
-    if (!sc) {
-      if (!cast<NonSectionChunk>(c)->verifyRanges())
-        return false;
+    if (!sc)
       continue;
-    }
     MachineTypes machine = sc->getMachine();
 
     ArrayRef<coff_relocation> relocs = sc->getRelocs();
@@ -630,7 +554,7 @@ void Writer::finalizeAddresses() {
     relaxX64Jumps();
     return;
   }
-  if (!isAnyArm64(ctx.config.machine))
+  if (ctx.config.machine != ARM64)
     return;
 
   size_t origNumChunks = 0;
@@ -728,8 +652,6 @@ void Writer::writePEChecksum() {
 void Writer::run() {
   {
     calculateStubDependentSizes();
-    if (ctx.config.machine == ARM64X)
-      ctx.dynamicRelocs = make<DynamicRelocsChunk>();
     createImportTables();
     createSections();
     appendImportThunks();
@@ -738,10 +660,7 @@ void Writer::run() {
     createMiscChunks();
     createExportTable();
     mergeSections();
-    sortECChunks();
     prepareX64BranchRelaxation();
-    appendECImportTables();
-    createDynamicRelocs();
     removeUnusedSections();
     layoutSections();
     computeNumDataDirectories();
@@ -749,7 +668,6 @@ void Writer::run() {
     removeEmptySections();
     assignOutputSectionIndices();
     setSectionPermissions();
-    setECSymbols();
     createSymbolAndStringTable();
 
     if (fileSize > UINT32_MAX)
@@ -765,7 +683,7 @@ void Writer::run() {
     // Fix up the alignment in the TLS Directory's characteristic field,
     // if a specific alignment value is needed
     if (tlsAlignment)
-      ctx.forEachSymtab([&](SymbolTable &symtab) { fixTlsAlignment(symtab); });
+      fixTlsAlignment(ctx.symtab);
   }
 
   if (!ctx.config.pdbPath.empty() && ctx.config.debug) {
@@ -891,48 +809,6 @@ void Writer::addSyntheticIdata() {
   if (!idata.hints.empty())
     add(".idata$6", idata.hints);
   add(".idata$7", idata.dllNames);
-  if (!idata.auxIat.empty())
-    add(".idata$9", idata.auxIat);
-  if (!idata.auxIatCopy.empty())
-    add(".idata$a", idata.auxIatCopy);
-}
-
-void Writer::appendECImportTables() {
-  if (!isArm64EC(ctx.config.machine))
-    return;
-
-  const uint32_t rdata = IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ;
-
-  // IAT is always placed at the beginning of .rdata section and its size
-  // is aligned to 4KB. Insert it here, after all merges all done.
-  if (PartialSection *importAddresses = findPartialSection(".idata$5", rdata)) {
-    if (!rdataSec->chunks.empty())
-      rdataSec->chunks.front()->setAlignment(
-          std::max(0x1000u, rdataSec->chunks.front()->getAlignment()));
-    iatSize = alignTo(iatSize, 0x1000);
-
-    rdataSec->chunks.insert(rdataSec->chunks.begin(),
-                            importAddresses->chunks.begin(),
-                            importAddresses->chunks.end());
-    rdataSec->contribSections.insert(rdataSec->contribSections.begin(),
-                                     importAddresses);
-  }
-
-  // The auxiliary IAT is always placed at the end of the .rdata section
-  // and is aligned to 4KB.
-  if (PartialSection *auxIat = findPartialSection(".idata$9", rdata)) {
-    auxIat->chunks.front()->setAlignment(0x1000);
-    rdataSec->chunks.insert(rdataSec->chunks.end(), auxIat->chunks.begin(),
-                            auxIat->chunks.end());
-    rdataSec->addContributingPartialSection(auxIat);
-  }
-
-  if (!delayIdata.getAuxIat().empty()) {
-    delayIdata.getAuxIat().front()->setAlignment(0x1000);
-    rdataSec->chunks.insert(rdataSec->chunks.end(),
-                            delayIdata.getAuxIat().begin(),
-                            delayIdata.getAuxIat().end());
-  }
 }
 
 // Locate the first Chunk and size of the import directory list and the
@@ -1003,10 +879,6 @@ void Writer::createSections() {
 
   // Try to match the section order used by link.exe.
   textSec = createSection(".text", code | r | x);
-  if (isArm64EC(ctx.config.machine)) {
-    wowthkSec = createSection(".wowthk", code | r | x);
-    hexpthkSec = createSection(".hexpthk", code | r | x);
-  }
   bssSec = createSection(".bss", bss | r | w);
   rdataSec = createSection(".rdata", data | r);
   cvinfoSec = createSection(".cvinfo", data | r);
@@ -1015,8 +887,6 @@ void Writer::createSections() {
   idataSec = createSection(".idata", data | r);
   edataSec = createSection(".edata", data | r);
   didatSec = createSection(".didat", data | r);
-  if (isArm64EC(ctx.config.machine))
-    a64xrmSec = createSection(".a64xrm", data | r);
   rsrcSec = createSection(".rsrc", data | r);
   relocSec = createSection(".reloc", data | discardable | r);
 
@@ -1057,9 +927,6 @@ void Writer::createSections() {
   if (hasIdata)
     locateImportTables();
 
-  for (auto thunk : ctx.symtab.sameAddressThunks)
-    wowthkSec->addChunk(thunk);
-
   // Then create an OutputSection for each section.
   // '$' and all following characters in input section names are
   // discarded when determining output section. So, .text$foo
@@ -1080,22 +947,11 @@ void Writer::createSections() {
       sortCRTSectionChunks(pSec->chunks);
     }
 
-    // ARM64EC has specific placement and alignment requirements for the IAT.
-    // Delay adding its chunks until appendECImportTables.
-    if (isArm64EC(ctx.config.machine) &&
-        (pSec->name == ".idata$5" || pSec->name == ".idata$9"))
-      continue;
-
     OutputSection *sec = createSection(name, outChars);
     for (Chunk *c : pSec->chunks)
       sec->addChunk(c);
 
     sec->addContributingPartialSection(pSec);
-  }
-
-  if (ctx.hybridSymtab) {
-    if (OutputSection *sec = findSection(".CRT"))
-      sec->splitECChunks();
   }
 
   // Finally, move some output sections to the end.
@@ -1135,12 +991,8 @@ void Writer::createMiscChunks() {
   }
 
   // Create thunks for locally-dllimported symbols.
-  ctx.forEachSymtab([&](SymbolTable &symtab) {
-    if (!symtab.localImportChunks.empty()) {
-      for (Chunk *c : symtab.localImportChunks)
-        rdataSec->addChunk(c);
-    }
-  });
+  for (Chunk *c : ctx.symtab.localImportChunks)
+    rdataSec->addChunk(c);
 
   // Create Debug Information Chunks
   if (!config->mergeDebugDirectory) {
@@ -1165,11 +1017,9 @@ void Writer::createMiscChunks() {
     // if we're ultimately not going to write CodeView data to the PDB.
     buildId = make<CVDebugRecordChunk>(ctx);
     debugRecords.emplace_back(COFF::IMAGE_DEBUG_TYPE_CODEVIEW, buildId);
-    ctx.forEachSymtab([&](SymbolTable &symtab) {
-      if (Symbol *buildidSym = symtab.find("__buildid"))
-        replaceSymbol<DefinedSynthetic>(buildidSym, buildidSym->getName(),
-                                        buildId, 4);
-    });
+    if (Symbol *buildidSym = ctx.symtab.find("__buildid"))
+      replaceSymbol<DefinedSynthetic>(buildidSym, buildidSym->getName(),
+                                      buildId, 4);
   }
 
   uint16_t ex_characteristics_flags = 0;
@@ -1202,8 +1052,6 @@ void Writer::createMiscChunks() {
 
   // Create /guard:cf tables if requested.
   createGuardCFTables();
-
-  createECChunks();
 }
 
 // Create .idata section for the DLL-imported symbol table.
@@ -1252,18 +1100,6 @@ void Writer::appendImportThunks() {
       if (chunk->live)
         textSec->addChunk(chunk);
     }
-
-    if (file->auxThunkSym) {
-      if (!isa<DefinedImportThunk>(file->auxThunkSym))
-        Fatal(ctx) << file->symtab.printSymbol(file->auxThunkSym)
-                   << " was replaced";
-      auto *chunk = cast<DefinedImportThunk>(file->auxThunkSym)->getChunk();
-      if (chunk->live)
-        textSec->addChunk(chunk);
-    }
-
-    if (file->impchkThunk)
-      textSec->addChunk(file->impchkThunk);
   }
 
   if (!delayIdata.empty()) {
@@ -1276,57 +1112,35 @@ void Writer::appendImportThunks() {
       textSec->addChunk(c);
     for (Chunk *c : delayIdata.getCodePData())
       pdataSec->addChunk(c);
-    for (Chunk *c : delayIdata.getAuxIatCopy())
-      rdataSec->addChunk(c);
     for (Chunk *c : delayIdata.getCodeUnwindInfo())
       rdataSec->addChunk(c);
   }
 }
 
 void Writer::createExportTable() {
+  SymbolTable &symtab = ctx.symtab;
   if (!edataSec->chunks.empty()) {
     // Allow using a custom built export table from input object files, instead
     // of having the linker synthesize the tables.
-    if (!ctx.hybridSymtab) {
-      ctx.symtab.edataStart = edataSec->chunks.front();
-      ctx.symtab.edataEnd = edataSec->chunks.back();
-    } else {
-      // On hybrid target, split EC and native chunks.
-      llvm::stable_sort(edataSec->chunks, [=](const Chunk *a, const Chunk *b) {
-        return (a->getMachine() != ARM64) < (b->getMachine() != ARM64);
-      });
-
-      for (auto chunk : edataSec->chunks) {
-        if (chunk->getMachine() != ARM64) {
-          ctx.symtab.edataStart = chunk;
-          ctx.symtab.edataEnd = edataSec->chunks.back();
-          break;
-        }
-
-        if (!ctx.hybridSymtab->edataStart)
-          ctx.hybridSymtab->edataStart = chunk;
-        ctx.hybridSymtab->edataEnd = chunk;
-      }
-    }
+    symtab.edataStart = edataSec->chunks.front();
+    symtab.edataEnd = edataSec->chunks.back();
   }
-  ctx.forEachActiveSymtab([&](SymbolTable &symtab) {
-    if (symtab.edataStart) {
-      if (symtab.hadExplicitExports)
-        Warn(ctx) << "literal .edata sections override exports";
-    } else if (!symtab.exports.empty()) {
-      SmallVector<Chunk *, 0> edataChunks;
-      createEdataChunks(symtab, edataChunks);
-      for (Chunk *c : edataChunks)
-        edataSec->addChunk(c);
-      symtab.edataStart = edataChunks.front();
-      symtab.edataEnd = edataChunks.back();
-    }
+  if (symtab.edataStart) {
+    if (symtab.hadExplicitExports)
+      Warn(ctx) << "literal .edata sections override exports";
+  } else if (!symtab.exports.empty()) {
+    SmallVector<Chunk *, 0> edataChunks;
+    createEdataChunks(symtab, edataChunks);
+    for (Chunk *c : edataChunks)
+      edataSec->addChunk(c);
+    symtab.edataStart = edataChunks.front();
+    symtab.edataEnd = edataChunks.back();
+  }
 
-    // Warn on exported deleting destructor.
-    for (auto e : symtab.exports)
-      if (e.sym && e.sym->getName().starts_with("??_G"))
-        Warn(ctx) << "export of deleting dtor: " << toString(ctx, *e.sym);
-  });
+  // Warn on exported deleting destructor.
+  for (auto e : symtab.exports)
+    if (e.sym && e.sym->getName().starts_with("??_G"))
+      Warn(ctx) << "export of deleting dtor: " << toString(ctx, *e.sym);
 }
 
 void Writer::removeUnusedSections() {
@@ -1385,8 +1199,7 @@ void Writer::computeNumDataDirectories() {
   // populate. The checks are in directory-index order so later matches can
   // raise the count without a separate maximum operation.
   using namespace COFF;
-  SymbolTable &symtab =
-      ctx.config.machine == ARM64X ? *ctx.hybridSymtab : ctx.symtab;
+  SymbolTable &symtab = ctx.symtab;
 
   numDataDirectories = 0;
   if (symtab.edataStart)
@@ -1395,9 +1208,7 @@ void Writer::computeNumDataDirectories() {
     numDataDirectories = IMPORT_TABLE + 1;
   if (rsrc.first)
     numDataDirectories = RESOURCE_TABLE + 1;
-  ChunkRange &exceptionTable =
-      ctx.config.machine == ARM64EC ? hybridPdata : pdata;
-  if (exceptionTable.first)
+  if (pdata.first)
     numDataDirectories = EXCEPTION_TABLE + 1;
   if (ctx.config.relocatable)
     numDataDirectories = BASE_RELOCATION_TABLE + 1;
@@ -1621,28 +1432,8 @@ void Writer::mergeSections() {
   }
 
   if (!pdataSec->chunks.empty()) {
-    if (isArm64EC(ctx.config.machine)) {
-      // On ARM64EC .pdata may contain both ARM64 and X64 data. Split them by
-      // sorting and store their regions separately.
-      llvm::stable_sort(pdataSec->chunks, [=](const Chunk *a, const Chunk *b) {
-        return (a->getMachine() == AMD64) < (b->getMachine() == AMD64);
-      });
-
-      for (auto chunk : pdataSec->chunks) {
-        if (chunk->getMachine() == AMD64) {
-          hybridPdata.first = chunk;
-          hybridPdata.last = pdataSec->chunks.back();
-          break;
-        }
-
-        if (!pdata.first)
-          pdata.first = chunk;
-        pdata.last = chunk;
-      }
-    } else {
-      pdata.first = pdataSec->chunks.front();
-      pdata.last = pdataSec->chunks.back();
-    }
+    pdata.first = pdataSec->chunks.front();
+    pdata.last = pdataSec->chunks.back();
   }
 
   for (auto &p : ctx.config.merge) {
@@ -1663,23 +1454,6 @@ void Writer::mergeSections() {
     if (secIt == ctx.config.section.end() ||
         !(secIt->second & IMAGE_SCN_MEM_SHARED))
       mergeSection({it->first, toSection});
-  }
-}
-
-// EC targets may have chunks of various architectures mixed together at this
-// point. Group code chunks of the same architecture together by sorting chunks
-// by their EC range type.
-void Writer::sortECChunks() {
-  if (!isArm64EC(ctx.config.machine))
-    return;
-
-  for (OutputSection *sec : ctx.outputSections) {
-    if (sec->isCodeSection())
-      llvm::stable_sort(sec->chunks, [=](const Chunk *a, const Chunk *b) {
-        std::optional<chpe_range_type> aType = a->getArm64ECRangeType(),
-                                       bType = b->getArm64ECRangeType();
-        return bType && (!aType || *aType < *bType);
-      });
   }
 }
 
@@ -1920,10 +1694,6 @@ void Writer::relaxX64Jumps() {
 void Writer::assignAddresses() {
   Configuration *config = &ctx.config;
 
-  // We need to create EC code map so that ECCodeMapChunk knows its size.
-  // We do it here to make sure that we account for range extension chunks.
-  createECCodeMap();
-
   sizeOfHeaders = dosStubSize + sizeof(PEMagic) + sizeof(coff_file_header) +
                   sizeof(pe32plus_header) +
                   sizeof(data_directory) * numDataDirectories +
@@ -1938,10 +1708,6 @@ void Writer::assignAddresses() {
     if (sec == relocSec) {
       sec->chunks.clear();
       addBaserels();
-      if (ctx.dynamicRelocs) {
-        ctx.dynamicRelocs->finalize();
-        relocSec->addChunk(ctx.dynamicRelocs);
-      }
     }
     uint64_t rawSize = 0, virtualSize = 0;
     sec->header.VirtualAddress = rva;
@@ -1949,23 +1715,10 @@ void Writer::assignAddresses() {
     // If /FUNCTIONPADMIN is used, functions are padded in order to create a
     // hotpatchable image.
     uint32_t padding = sec->isCodeSection() ? config->functionPadMin : 0;
-    std::optional<chpe_range_type> prevECRange;
 
     for (Chunk *c : sec->chunks) {
-      // Alignment EC code range baudaries.
-      if (isArm64EC(ctx.config.machine) && sec->isCodeSection()) {
-        std::optional<chpe_range_type> rangeType = c->getArm64ECRangeType();
-        if (rangeType != prevECRange) {
-          virtualSize = alignTo(virtualSize, 4096);
-          prevECRange = rangeType;
-        }
-      }
       if (padding && c->isHotPatchable())
         virtualSize += padding;
-      // If chunk has EC entry thunk, reserve a space for an offset to the
-      // thunk.
-      if (c->getEntryThunk())
-        virtualSize += sizeof(uint32_t);
       virtualSize = alignTo(virtualSize, c->getAlignment());
       c->setRVA(rva + virtualSize);
       virtualSize += c->getSize();
@@ -2047,9 +1800,8 @@ void Writer::writeHeader() {
   // Write COFF header
   auto *coff = reinterpret_cast<coff_file_header *>(buf);
   buf += sizeof(*coff);
-  SymbolTable &symtab =
-      ctx.config.machine == ARM64X ? *ctx.hybridSymtab : ctx.symtab;
-  coff->Machine = symtab.isEC() ? AMD64 : symtab.machine;
+  SymbolTable &symtab = ctx.symtab;
+  coff->Machine = symtab.machine;
   coff->NumberOfSections = ctx.outputSections.size();
   coff->Characteristics = IMAGE_FILE_EXECUTABLE_IMAGE;
   if (config->largeAddressAware)
@@ -2149,19 +1901,12 @@ void Writer::writeHeader() {
     dir[RESOURCE_TABLE].Size =
         rsrc.last->getRVA() + rsrc.last->getSize() - rsrc.first->getRVA();
   }
-  // ARM64EC (but not ARM64X) contains x86_64 exception table in data directory.
-  ChunkRange &exceptionTable =
-      ctx.config.machine == ARM64EC ? hybridPdata : pdata;
-  if (exceptionTable.first) {
-    dir[EXCEPTION_TABLE].RelativeVirtualAddress =
-        exceptionTable.first->getRVA();
-    dir[EXCEPTION_TABLE].Size = exceptionTable.last->getRVA() +
-                                exceptionTable.last->getSize() -
-                                exceptionTable.first->getRVA();
+  if (pdata.first) {
+    dir[EXCEPTION_TABLE].RelativeVirtualAddress = pdata.first->getRVA();
+    dir[EXCEPTION_TABLE].Size =
+        pdata.last->getRVA() + pdata.last->getSize() - pdata.first->getRVA();
   }
   size_t relocSize = relocSec->getVirtualSize();
-  if (ctx.dynamicRelocs)
-    relocSize -= ctx.dynamicRelocs->getSize();
   if (relocSize) {
     dir[BASE_RELOCATION_TABLE].RelativeVirtualAddress = relocSec->getRVA();
     dir[BASE_RELOCATION_TABLE].Size = relocSize;
@@ -2250,12 +1995,6 @@ static void maybeAddAddressTakenFunction(SymbolRVASet &addressTakenSyms,
     // determinable.
     break;
   case Symbol::DefinedSyntheticKind:
-    // For EC export thunks, mark both the thunk itself and its target.
-    if (auto expChunk = dyn_cast_or_null<ECExportThunkChunk>(
-            cast<Defined>(s)->getChunk())) {
-      addSymbolToRVASet(addressTakenSyms, cast<Defined>(s));
-      addSymbolToRVASet(addressTakenSyms, expChunk->target);
-    }
     break;
   case Symbol::LazyArchiveKind:
   case Symbol::LazyObjectKind:
@@ -2313,11 +2052,9 @@ void Writer::createGuardCFTables() {
     // with /guard:cf.
     for (ObjFile *file : ctx.objFileInstances) {
       if (file->hasGuardCF()) {
-        ctx.forEachSymtab([&](SymbolTable &symtab) {
-          Symbol *flagSym = symtab.find("__guard_flags");
-          cast<DefinedAbsolute>(flagSym)->setVA(
-              uint32_t(GuardFlags::CF_INSTRUMENTED));
-        });
+        Symbol *flagSym = ctx.symtab.find("__guard_flags");
+        cast<DefinedAbsolute>(flagSym)->setVA(
+            uint32_t(GuardFlags::CF_INSTRUMENTED));
         break;
       }
     }
@@ -2350,14 +2087,12 @@ void Writer::createGuardCFTables() {
   }
 
   // Mark the image entry as address-taken.
-  ctx.forEachSymtab([&](SymbolTable &symtab) {
-    if (symtab.entry)
-      maybeAddAddressTakenFunction(addressTakenSyms, symtab.entry);
+  if (ctx.symtab.entry)
+    maybeAddAddressTakenFunction(addressTakenSyms, ctx.symtab.entry);
 
-    // Mark exported symbols in executable sections as address-taken.
-    for (Export &e : symtab.exports)
-      maybeAddAddressTakenFunction(addressTakenSyms, e.sym);
-  });
+  // Mark exported symbols in executable sections as address-taken.
+  for (Export &e : ctx.symtab.exports)
+    maybeAddAddressTakenFunction(addressTakenSyms, e.sym);
 
   // For each entry in the .giats table, check if it has a corresponding load
   // thunk (e.g. because the DLL that defines it will be delay-loaded) and, if
@@ -2399,10 +2134,8 @@ void Writer::createGuardCFTables() {
     guardFlags |= uint32_t(GuardFlags::CF_LONGJUMP_TABLE_PRESENT);
   if (config->guardCF & GuardCFLevel::EHCont)
     guardFlags |= uint32_t(GuardFlags::EH_CONTINUATION_TABLE_PRESENT);
-  ctx.forEachSymtab([guardFlags](SymbolTable &symtab) {
-    Symbol *flagSym = symtab.find("__guard_flags");
-    cast<DefinedAbsolute>(flagSym)->setVA(guardFlags);
-  });
+  Symbol *flagSym = ctx.symtab.find("__guard_flags");
+  cast<DefinedAbsolute>(flagSym)->setVA(guardFlags);
 }
 
 // Take a list of input sections containing symbol table indices and add those
@@ -2469,72 +2202,10 @@ void Writer::maybeAddRVATable(SymbolRVASet tableSymbols, StringRef tableSym,
   NonSectionChunk *tableChunk = make<RVATableChunk>(std::move(tableSymbols));
   rdataSec->addChunk(tableChunk);
 
-  ctx.forEachSymtab([&](SymbolTable &symtab) {
-    Symbol *t = symtab.find(tableSym);
-    Symbol *c = symtab.find(countSym);
-    replaceSymbol<DefinedSynthetic>(t, t->getName(), tableChunk);
-    cast<DefinedAbsolute>(c)->setVA(tableChunk->getSize() / 4);
-  });
-}
-
-// Create CHPE metadata chunks.
-void Writer::createECChunks() {
-  if (!ctx.symtab.isEC())
-    return;
-
-  for (Symbol *s : ctx.symtab.expSymbols) {
-    auto sym = dyn_cast<Defined>(s);
-    if (!sym || !sym->getChunk())
-      continue;
-    if (auto thunk = dyn_cast<ECExportThunkChunk>(sym->getChunk())) {
-      hexpthkSec->addChunk(thunk);
-      exportThunks.push_back({thunk, thunk->target});
-    } else if (auto def = dyn_cast<DefinedRegular>(sym)) {
-      // Allow section chunk to be treated as an export thunk if it looks like
-      // one.
-      SectionChunk *chunk = def->getChunk();
-      if (!chunk->live || chunk->getMachine() != AMD64)
-        continue;
-      StringRef targetName = sym->getName().substr(strlen("EXP+"));
-      // If EXP+#foo is an export thunk of a hybrid patchable function,
-      // we should use the #foo$hp_target symbol as the redirection target.
-      // First, try to look up the $hp_target symbol. If it can't be found,
-      // assume it's a regular function and look for #foo instead.
-      Symbol *targetSym = ctx.symtab.find((targetName + "$hp_target").str());
-      if (!targetSym)
-        targetSym = ctx.symtab.find(targetName);
-      Defined *t = dyn_cast_or_null<Defined>(targetSym);
-      if (t && isArm64EC(t->getChunk()->getMachine()))
-        exportThunks.push_back({chunk, t});
-    }
-  }
-
-  auto codeMapChunk = make<ECCodeMapChunk>(codeMap);
-  rdataSec->addChunk(codeMapChunk);
-  Symbol *codeMapSym = ctx.symtab.find("__hybrid_code_map");
-  replaceSymbol<DefinedSynthetic>(codeMapSym, codeMapSym->getName(),
-                                  codeMapChunk);
-
-  CHPECodeRangesChunk *ranges = make<CHPECodeRangesChunk>(exportThunks);
-  rdataSec->addChunk(ranges);
-  Symbol *rangesSym =
-      ctx.symtab.find("__x64_code_ranges_to_entry_points");
-  replaceSymbol<DefinedSynthetic>(rangesSym, rangesSym->getName(), ranges);
-
-  CHPERedirectionChunk *entryPoints = make<CHPERedirectionChunk>(exportThunks);
-  a64xrmSec->addChunk(entryPoints);
-  Symbol *entryPointsSym =
-      ctx.symtab.find("__arm64x_redirection_metadata");
-  replaceSymbol<DefinedSynthetic>(entryPointsSym, entryPointsSym->getName(),
-                                  entryPoints);
-
-  for (auto thunk : ctx.symtab.sameAddressThunks) {
-    // Relocation values are set later in setECSymbols.
-    ctx.dynamicRelocs->add(IMAGE_DVRT_ARM64X_FIXUP_TYPE_VALUE, sizeof(uint32_t),
-                           thunk);
-    ctx.dynamicRelocs->add(IMAGE_DVRT_ARM64X_FIXUP_TYPE_VALUE, sizeof(uint32_t),
-                           Arm64XRelocVal(thunk, sizeof(uint32_t)));
-  }
+  Symbol *t = ctx.symtab.find(tableSym);
+  Symbol *c = ctx.symtab.find(countSym);
+  replaceSymbol<DefinedSynthetic>(t, t->getName(), tableChunk);
+  cast<DefinedAbsolute>(c)->setVA(tableChunk->getSize() / 4);
 }
 
 // Handles /section options to allow users to overwrite
@@ -2547,96 +2218,6 @@ void Writer::setSectionPermissions() {
       if (sec->name == name)
         sec->setPermissions(perm);
   }
-}
-
-// Set symbols used by ARM64EC metadata.
-void Writer::setECSymbols() {
-  if (!ctx.symtab.isEC())
-    return;
-
-  llvm::stable_sort(exportThunks, [](const std::pair<Chunk *, Defined *> &a,
-                                     const std::pair<Chunk *, Defined *> &b) {
-    return a.first->getRVA() < b.first->getRVA();
-  });
-
-  ChunkRange &chpePdata = ctx.config.machine == ARM64X ? hybridPdata : pdata;
-  Symbol *rfeTableSym = ctx.symtab.find("__arm64x_extra_rfe_table");
-  replaceSymbol<DefinedSynthetic>(rfeTableSym, "__arm64x_extra_rfe_table",
-                                  chpePdata.first);
-
-  if (chpePdata.first) {
-    Symbol *rfeSizeSym =
-        ctx.symtab.find("__arm64x_extra_rfe_table_size");
-    cast<DefinedAbsolute>(rfeSizeSym)
-        ->setVA(chpePdata.last->getRVA() + chpePdata.last->getSize() -
-                chpePdata.first->getRVA());
-  }
-
-  Symbol *rangesCountSym =
-      ctx.symtab.find("__x64_code_ranges_to_entry_points_count");
-  cast<DefinedAbsolute>(rangesCountSym)->setVA(exportThunks.size());
-
-  Symbol *entryPointCountSym =
-      ctx.symtab.find("__arm64x_redirection_metadata_count");
-  cast<DefinedAbsolute>(entryPointCountSym)->setVA(exportThunks.size());
-
-  Symbol *iatSym = ctx.symtab.find("__hybrid_auxiliary_iat");
-  replaceSymbol<DefinedSynthetic>(iatSym, "__hybrid_auxiliary_iat",
-                                  idata.auxIat.empty() ? nullptr
-                                                       : idata.auxIat.front());
-
-  Symbol *iatCopySym = ctx.symtab.find("__hybrid_auxiliary_iat_copy");
-  replaceSymbol<DefinedSynthetic>(
-      iatCopySym, "__hybrid_auxiliary_iat_copy",
-      idata.auxIatCopy.empty() ? nullptr : idata.auxIatCopy.front());
-
-  Symbol *delayIatSym =
-      ctx.symtab.find("__hybrid_auxiliary_delayload_iat");
-  replaceSymbol<DefinedSynthetic>(
-      delayIatSym, "__hybrid_auxiliary_delayload_iat",
-      delayIdata.getAuxIat().empty() ? nullptr
-                                     : delayIdata.getAuxIat().front());
-
-  Symbol *delayIatCopySym =
-      ctx.symtab.find("__hybrid_auxiliary_delayload_iat_copy");
-  replaceSymbol<DefinedSynthetic>(
-      delayIatCopySym, "__hybrid_auxiliary_delayload_iat_copy",
-      delayIdata.getAuxIatCopy().empty() ? nullptr
-                                         : delayIdata.getAuxIatCopy().front());
-
-  if (ctx.config.machine == ARM64X) {
-    // For the hybrid image, set the alternate entry point to the EC entry
-    // point. In the hybrid view, it is swapped to the native entry point
-    // using ARM64X relocations.
-    if (auto altEntrySym = cast_or_null<Defined>(ctx.symtab.entry)) {
-      // If the entry is an EC export thunk, use its target instead.
-      if (auto thunkChunk =
-              dyn_cast<ECExportThunkChunk>(altEntrySym->getChunk()))
-        altEntrySym = thunkChunk->target;
-      ctx.symtab.find("__arm64x_native_entrypoint")
-          ->replaceKeepingName(altEntrySym, sizeof(SymbolUnion));
-    }
-
-    if (ctx.symtab.edataStart)
-      ctx.dynamicRelocs->set(
-          dataDirOffset64 + EXPORT_TABLE * sizeof(data_directory) +
-              offsetof(data_directory, Size),
-          ctx.symtab.edataEnd->getRVA() - ctx.symtab.edataStart->getRVA() +
-              ctx.symtab.edataEnd->getSize());
-    if (hybridPdata.first)
-      ctx.dynamicRelocs->set(
-          dataDirOffset64 + EXCEPTION_TABLE * sizeof(data_directory) +
-              offsetof(data_directory, Size),
-          hybridPdata.last->getRVA() - hybridPdata.first->getRVA() +
-              hybridPdata.last->getSize());
-    if (chpeSym && pdata.first)
-      ctx.dynamicRelocs->set(
-          chpeSym->getRVA() + offsetof(chpe_metadata, ExtraRFETableSize),
-          pdata.last->getRVA() + pdata.last->getSize() - pdata.first->getRVA());
-  }
-
-  for (SameAddressThunkARM64EC *thunk : ctx.symtab.sameAddressThunks)
-    thunk->setDynamicRelocs(ctx);
 }
 
 // Write section contents to a mmap'ed file.
@@ -2666,15 +2247,7 @@ void Writer::writeSections() {
     }
 
     parallelForEach(sec->chunks, [&](Chunk *c) {
-      uint8_t *buf = secBuf + c->getRVA() - sec->getRVA();
-      c->writeTo(buf);
-
-      // Write the offset to EC entry thunk preceding section contents. The low
-      // bit is always set, so it's effectively an offset from the last byte of
-      // the offset.
-      if (Defined *entryThunk = c->getEntryThunk())
-        write32le(buf - sizeof(uint32_t),
-                  entryThunk->getRVA() - c->getRVA() + 1);
+      c->writeTo(secBuf + c->getRVA() - sec->getRVA());
     });
   }
 }
@@ -2764,10 +2337,6 @@ void Writer::sortExceptionTables() {
   case AMD64:
     sortExceptionTable<EntryX64>(pdata);
     break;
-  case ARM64EC:
-  case ARM64X:
-    sortExceptionTable<EntryX64>(hybridPdata);
-    [[fallthrough]];
   case ARM64:
     sortExceptionTable<EntryArm>(pdata);
     break;
@@ -2866,106 +2435,6 @@ void Writer::addBaserelBlocks(MutableArrayRef<Baserel> v) {
   relocSec->addChunk(make<BaserelChunk>(page, &v[i], &v[0] + j));
 }
 
-void Writer::createDynamicRelocs() {
-  if (!ctx.dynamicRelocs)
-    return;
-
-  // Adjust the Machine field in the COFF header to AMD64.
-  ctx.dynamicRelocs->add(IMAGE_DVRT_ARM64X_FIXUP_TYPE_VALUE, sizeof(uint16_t),
-                         coffHeaderOffset + offsetof(coff_file_header, Machine),
-                         AMD64);
-
-  if (ctx.symtab.entry != ctx.hybridSymtab->entry ||
-      pdata.first != hybridPdata.first) {
-    chpeSym = cast_or_null<DefinedRegular>(
-        ctx.symtab.find("__chpe_metadata"));
-    if (!chpeSym)
-      Warn(ctx) << "'__chpe_metadata' is missing for ARM64X target";
-  }
-
-  if (ctx.symtab.entry != ctx.hybridSymtab->entry) {
-    ctx.dynamicRelocs->add(IMAGE_DVRT_ARM64X_FIXUP_TYPE_VALUE, sizeof(uint32_t),
-                           peHeaderOffset +
-                               offsetof(pe32plus_header, AddressOfEntryPoint),
-                           cast_or_null<Defined>(ctx.symtab.entry));
-
-    // Swap the alternate entry point in the CHPE metadata.
-    if (chpeSym)
-      ctx.dynamicRelocs->add(
-          IMAGE_DVRT_ARM64X_FIXUP_TYPE_VALUE, sizeof(uint32_t),
-          Arm64XRelocVal(chpeSym, offsetof(chpe_metadata, AlternateEntryPoint)),
-          cast_or_null<Defined>(ctx.hybridSymtab->entry));
-  }
-
-  if (ctx.symtab.edataStart != ctx.hybridSymtab->edataStart) {
-    ctx.dynamicRelocs->add(IMAGE_DVRT_ARM64X_FIXUP_TYPE_VALUE, sizeof(uint32_t),
-                           dataDirOffset64 +
-                               EXPORT_TABLE * sizeof(data_directory) +
-                               offsetof(data_directory, RelativeVirtualAddress),
-                           ctx.symtab.edataStart);
-    // The Size value is assigned after addresses are finalized.
-    ctx.dynamicRelocs->add(IMAGE_DVRT_ARM64X_FIXUP_TYPE_VALUE, sizeof(uint32_t),
-                           dataDirOffset64 +
-                               EXPORT_TABLE * sizeof(data_directory) +
-                               offsetof(data_directory, Size));
-  }
-
-  if (pdata.first != hybridPdata.first) {
-    ctx.dynamicRelocs->add(IMAGE_DVRT_ARM64X_FIXUP_TYPE_VALUE, sizeof(uint32_t),
-                           dataDirOffset64 +
-                               EXCEPTION_TABLE * sizeof(data_directory) +
-                               offsetof(data_directory, RelativeVirtualAddress),
-                           hybridPdata.first);
-    // The Size value is assigned after addresses are finalized.
-    ctx.dynamicRelocs->add(IMAGE_DVRT_ARM64X_FIXUP_TYPE_VALUE, sizeof(uint32_t),
-                           dataDirOffset64 +
-                               EXCEPTION_TABLE * sizeof(data_directory) +
-                               offsetof(data_directory, Size));
-
-    // Swap ExtraRFETable in the CHPE metadata.
-    if (chpeSym) {
-      ctx.dynamicRelocs->add(
-          IMAGE_DVRT_ARM64X_FIXUP_TYPE_VALUE, sizeof(uint32_t),
-          Arm64XRelocVal(chpeSym, offsetof(chpe_metadata, ExtraRFETable)),
-          pdata.first);
-      // The Size value is assigned after addresses are finalized.
-      ctx.dynamicRelocs->add(
-          IMAGE_DVRT_ARM64X_FIXUP_TYPE_VALUE, sizeof(uint32_t),
-          Arm64XRelocVal(chpeSym, offsetof(chpe_metadata, ExtraRFETableSize)));
-    }
-  }
-
-  // Set the hybrid load config to the EC load config.
-  ctx.dynamicRelocs->add(IMAGE_DVRT_ARM64X_FIXUP_TYPE_VALUE, sizeof(uint32_t),
-                         dataDirOffset64 +
-                             LOAD_CONFIG_TABLE * sizeof(data_directory) +
-                             offsetof(data_directory, RelativeVirtualAddress),
-                         ctx.symtab.loadConfigSym);
-  ctx.dynamicRelocs->add(IMAGE_DVRT_ARM64X_FIXUP_TYPE_VALUE, sizeof(uint32_t),
-                         dataDirOffset64 +
-                             LOAD_CONFIG_TABLE * sizeof(data_directory) +
-                             offsetof(data_directory, Size),
-                         ctx.symtab.loadConfigSize);
-
-  auto nativeTlsUsed =
-      dyn_cast_or_null<Defined>(ctx.hybridSymtab->find("_tls_used"));
-  auto ecTlsUsed =
-      dyn_cast_or_null<Defined>(ctx.symtab.find("_tls_used"));
-  if (nativeTlsUsed || ecTlsUsed) {
-    ctx.dynamicRelocs->add(IMAGE_DVRT_ARM64X_FIXUP_TYPE_VALUE, sizeof(uint32_t),
-                           dataDirOffset64 +
-                               TLS_TABLE * sizeof(data_directory) +
-                               offsetof(data_directory, RelativeVirtualAddress),
-                           Arm64XRelocVal(ecTlsUsed));
-    if (!nativeTlsUsed || !ecTlsUsed)
-      ctx.dynamicRelocs->add(
-          IMAGE_DVRT_ARM64X_FIXUP_TYPE_VALUE, sizeof(uint32_t),
-          dataDirOffset64 + TLS_TABLE * sizeof(data_directory) +
-              offsetof(data_directory, Size),
-          ecTlsUsed ? sizeof(coff_tls_directory64) : 0);
-  }
-}
-
 PartialSection *Writer::createPartialSection(StringRef name,
                                              uint32_t outChars) {
   PartialSection *&pSec = partialSectionMap[{name, outChars}];
@@ -3013,17 +2482,16 @@ void Writer::fixTlsAlignment(SymbolTable &symtab) {
 }
 
 void Writer::prepareLoadConfig() {
-  ctx.forEachActiveSymtab([&](SymbolTable &symtab) {
-    if (!symtab.loadConfigSym)
-      return;
+  SymbolTable &symtab = ctx.symtab;
+  if (!symtab.loadConfigSym)
+    return;
 
-    OutputSection *sec = ctx.getOutputSection(symtab.loadConfigSym->getChunk());
-    uint8_t *secBuf = buffer->getBufferStart() + sec->getFileOff();
-    uint8_t *symBuf = secBuf + (symtab.loadConfigSym->getRVA() - sec->getRVA());
+  OutputSection *sec = ctx.getOutputSection(symtab.loadConfigSym->getChunk());
+  uint8_t *secBuf = buffer->getBufferStart() + sec->getFileOff();
+  uint8_t *symBuf = secBuf + (symtab.loadConfigSym->getRVA() - sec->getRVA());
 
-    prepareLoadConfig(symtab,
-                      reinterpret_cast<coff_load_configuration64 *>(symBuf));
-  });
+  prepareLoadConfig(symtab,
+                    reinterpret_cast<coff_load_configuration64 *>(symBuf));
 }
 
 template <typename T>
@@ -3052,34 +2520,6 @@ void Writer::prepareLoadConfig(SymbolTable &symtab, T *loadConfig) {
   if (ctx.config.dependentLoadFlags) {
     RETURN_IF_NOT_CONTAINS(DependentLoadFlags)
     loadConfig->DependentLoadFlags = ctx.config.dependentLoadFlags;
-  }
-
-  if (ctx.dynamicRelocs) {
-    IF_CONTAINS(DynamicValueRelocTableSection) {
-      loadConfig->DynamicValueRelocTableSection = relocSec->sectionIndex;
-      loadConfig->DynamicValueRelocTableOffset =
-          ctx.dynamicRelocs->getRVA() - relocSec->getRVA();
-    }
-    else {
-      Warn(ctx) << "'_load_config_used' structure too small to include dynamic "
-                   "relocations";
-    }
-  }
-
-  IF_CONTAINS(CHPEMetadataPointer) {
-    // On ARM64X, only the EC version of the load config contains
-    // CHPEMetadataPointer. Copy its value to the native load config.
-    if (ctx.config.machine == ARM64X && !symtab.isEC() &&
-        ctx.symtab.loadConfigSize >=
-            offsetof(T, CHPEMetadataPointer) + sizeof(T::CHPEMetadataPointer)) {
-      OutputSection *sec =
-          ctx.getOutputSection(ctx.symtab.loadConfigSym->getChunk());
-      uint8_t *secBuf = buffer->getBufferStart() + sec->getFileOff();
-      auto hybridLoadConfig =
-          reinterpret_cast<const coff_load_configuration64 *>(
-              secBuf + (ctx.symtab.loadConfigSym->getRVA() - sec->getRVA()));
-      loadConfig->CHPEMetadataPointer = hybridLoadConfig->CHPEMetadataPointer;
-    }
   }
 
   if (ctx.config.guardCF == GuardCFLevel::Off)

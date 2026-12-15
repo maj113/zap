@@ -33,7 +33,7 @@ class SectionChunk;
 // Short aliases.
 static const auto AMD64 = llvm::COFF::IMAGE_FILE_MACHINE_AMD64;
 static const auto ARM64 = llvm::COFF::IMAGE_FILE_MACHINE_ARM64;
-static const auto ARM64EC = llvm::COFF::IMAGE_FILE_MACHINE_ARM64EC;
+// Hybrid objects, linked into ARM64 images as ARM64 code.
 static const auto ARM64X = llvm::COFF::IMAGE_FILE_MACHINE_ARM64X;
 
 enum class ExportSource {
@@ -160,7 +160,6 @@ struct Configuration {
   bool noimplib = false;
   llvm::StringSet<> delayLoads;
   llvm::StringMap<int> dllOrder;
-  Symbol *arm64ECIcallHelper = nullptr;
 
   llvm::DenseSet<llvm::StringRef> saveTempsArgs;
 
@@ -202,9 +201,6 @@ struct Configuration {
   StringRef manifestLevel = "'asInvoker'";
   StringRef manifestUIAccess = "'false'";
   StringRef manifestFile;
-
-  // used for /arm64xsameaddress
-  llvm::SmallVector<std::pair<Symbol *, Symbol *>, 0> sameAddresses;
 
   // used for /dwodir
   StringRef dwoDir;

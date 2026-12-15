@@ -24,7 +24,6 @@
 
 namespace lld::coff {
 using llvm::COFF::ImportDirectoryTableEntry;
-using llvm::object::chpe_range_type;
 using llvm::object::coff_relocation;
 using llvm::object::coff_section;
 using llvm::object::COFFSymbolRef;
@@ -59,13 +58,7 @@ enum : unsigned { Log2MaxSectionAlignment = 13 };
 // doesn't even have actual data (if common or bss).
 class Chunk {
 public:
-  enum Kind : uint8_t {
-    SectionKind,
-    SectionECKind,
-    OtherKind,
-    ImportThunkKind,
-    ECExportThunkKind
-  };
+  enum Kind : uint8_t { SectionKind, OtherKind, ImportThunkKind };
   Kind kind() const { return chunkKind; }
 
   // Returns the size of this chunk (even if this is a common or BSS.)
@@ -125,11 +118,6 @@ public:
 
   MachineTypes getMachine() const;
   llvm::Triple::ArchType getArch() const;
-  std::optional<chpe_range_type> getArm64ECRangeType() const;
-
-  // ARM64EC entry thunk associated with the chunk.
-  Defined *getEntryThunk() const;
-  void setEntryThunk(Defined *entryThunk);
 
 protected:
   Chunk(Kind k = OtherKind) : chunkKind(k), hasData(true), p2Align(0) {}
@@ -187,15 +175,6 @@ public:
   // bytes, so this is used only for logging or debugging.
   virtual StringRef getDebugName() const { return ""; }
 
-  // Verify that chunk relocations are within their ranges.
-  virtual bool verifyRanges() { return true; };
-
-  // If needed, extend the chunk to ensure all relocations are within the
-  // allowed ranges. Return the additional space required for the extension.
-  virtual uint32_t extendRanges() { return 0; };
-
-  virtual Defined *getEntryThunk() const { return nullptr; };
-
   static bool classof(const Chunk *c) { return c->kind() >= OtherKind; }
 
 protected:
@@ -234,8 +213,8 @@ public:
     Symbol *operator*() const { return file->getSymbol(I->SymbolTableIndex); }
   };
 
-  SectionChunk(ObjFile *file, const coff_section *header, Kind k = SectionKind);
-  static bool classof(const Chunk *c) { return c->kind() <= SectionECKind; }
+  SectionChunk(ObjFile *file, const coff_section *header);
+  static bool classof(const Chunk *c) { return c->kind() == SectionKind; }
   size_t getSize() const;
   ArrayRef<uint8_t> getContents() const;
   void writeTo(uint8_t *buf) const;
@@ -402,16 +381,6 @@ private:
   uint32_t sectionNameSize = 0;
 };
 
-// A section chunk corresponding a section of an EC input file.
-class SectionChunkEC final : public SectionChunk {
-public:
-  static bool classof(const Chunk *c) { return c->kind() == SectionECKind; }
-
-  SectionChunkEC(ObjFile *file, const coff_section *header)
-      : SectionChunk(file, header, SectionECKind) {}
-  Defined *entryThunk = nullptr;
-};
-
 // Inline methods to implement faux-virtual dispatch for SectionChunk.
 
 inline size_t Chunk::getSize() const {
@@ -460,21 +429,6 @@ inline MachineTypes Chunk::getMachine() const {
 
 inline llvm::Triple::ArchType Chunk::getArch() const {
   return llvm::getMachineArchType(getMachine());
-}
-
-inline std::optional<chpe_range_type> Chunk::getArm64ECRangeType() const {
-  // Data sections don't need codemap entries.
-  if (!(getOutputCharacteristics() & llvm::COFF::IMAGE_SCN_MEM_EXECUTE))
-    return std::nullopt;
-
-  switch (getMachine()) {
-  case AMD64:
-    return chpe_range_type::Amd64;
-  case ARM64EC:
-    return chpe_range_type::Arm64EC;
-  default:
-    return chpe_range_type::Arm64;
-  }
 }
 
 // This class is used to implement an lld-specific feature (not implemented in
@@ -540,14 +494,6 @@ static const uint8_t importThunkARM64[] = {
     0x00, 0x02, 0x1f, 0xd6, // br   x16
 };
 
-static const uint8_t importThunkARM64EC[] = {
-    0x0b, 0x00, 0x00, 0x90, // adrp x11, 0x0
-    0x6b, 0x01, 0x40, 0xf9, // ldr  x11, [x11]
-    0x0a, 0x00, 0x00, 0x90, // adrp x10, 0x0
-    0x4a, 0x01, 0x00, 0x91, // add  x10, x10, #0x0
-    0x00, 0x00, 0x00, 0x14  // b    0x0
-};
-
 // Windows-specific.
 // A chunk for DLL import jump table entry. In a final output, its
 // contents will be a JMP instruction to some __imp_ symbol.
@@ -575,74 +521,26 @@ public:
 
 class ImportThunkChunkARM64 : public ImportThunkChunk {
 public:
-  explicit ImportThunkChunkARM64(COFFLinkerContext &ctx, Defined *s,
-                                 MachineTypes machine)
-      : ImportThunkChunk(ctx, s), machine(machine) {
+  explicit ImportThunkChunkARM64(COFFLinkerContext &ctx, Defined *s)
+      : ImportThunkChunk(ctx, s) {
     setAlignment(4);
   }
   size_t getSize() const override { return sizeof(importThunkARM64); }
   void writeTo(uint8_t *buf) const override;
-  MachineTypes getMachine() const override { return machine; }
-
-private:
-  MachineTypes machine;
+  MachineTypes getMachine() const override { return ARM64; }
 };
 
-// ARM64EC __impchk_* thunk implementation.
-// Performs an indirect call to an imported function pointer
-// using the __icall_helper_arm64ec helper function.
-class ImportThunkChunkARM64EC : public ImportThunkChunk {
-public:
-  explicit ImportThunkChunkARM64EC(ImportFile *file);
-  size_t getSize() const override;
-  MachineTypes getMachine() const override { return ARM64EC; }
-  void writeTo(uint8_t *buf) const override;
-  bool verifyRanges() override;
-  uint32_t extendRanges() override;
-
-  Defined *exitThunk = nullptr;
-  Defined *sym = nullptr;
-  bool extended = false;
-
-private:
-  ImportFile *file;
-};
-
-// A ragnge extension thunk used for both ARM64EC and ARM64 machine types.
+// A range extension thunk for ARM64.
 class RangeExtensionThunkARM64 : public NonSectionCodeChunk {
 public:
-  explicit RangeExtensionThunkARM64(MachineTypes machine, Defined *t)
-      : target(t), machine(machine) {
+  explicit RangeExtensionThunkARM64(Defined *t) : target(t) {
     setAlignment(4);
   }
   size_t getSize() const override;
   void writeTo(uint8_t *buf) const override;
-  MachineTypes getMachine() const override { return machine; }
+  MachineTypes getMachine() const override { return ARM64; }
 
   Defined *target;
-
-private:
-  MachineTypes machine;
-};
-
-// A chunk used to guarantee the same address for a function in both views of
-// a hybrid image. Similar to RangeExtensionThunkARM64 chunks, it calls the
-// target symbol using a BR instruction. It also contains an entry thunk for EC
-// compatibility and additional ARM64X relocations that swap targets between
-// views.
-class SameAddressThunkARM64EC : public RangeExtensionThunkARM64 {
-public:
-  explicit SameAddressThunkARM64EC(Defined *t, Defined *hybridTarget,
-                                   Defined *entryThunk)
-      : RangeExtensionThunkARM64(ARM64EC, t), hybridTarget(hybridTarget),
-        entryThunk(entryThunk) {}
-
-  Defined *getEntryThunk() const override { return entryThunk; }
-  void setDynamicRelocs(COFFLinkerContext &ctx) const;
-
-private:
-  Defined *hybridTarget;
-  Defined *entryThunk;
 };
 
 // Windows-specific.
@@ -713,125 +611,6 @@ public:
   uint8_t type;
 };
 
-class ECCodeMapEntry {
-public:
-  ECCodeMapEntry(Chunk *first, Chunk *last, chpe_range_type type)
-      : first(first), last(last), type(type) {}
-  Chunk *first;
-  Chunk *last;
-  chpe_range_type type;
-};
-
-// This is a chunk containing CHPE code map on EC targets. It's a table
-// of address ranges and their types.
-class ECCodeMapChunk : public NonSectionChunk {
-public:
-  ECCodeMapChunk(llvm::SmallVectorImpl<ECCodeMapEntry> &map) : map(map) {}
-  size_t getSize() const override;
-  void writeTo(uint8_t *buf) const override;
-
-private:
-  llvm::SmallVectorImpl<ECCodeMapEntry> &map;
-};
-
-class CHPECodeRangesChunk : public NonSectionChunk {
-public:
-  CHPECodeRangesChunk(llvm::SmallVectorImpl<std::pair<Chunk *, Defined *>> &exportThunks)
-      : exportThunks(exportThunks) {}
-  size_t getSize() const override;
-  void writeTo(uint8_t *buf) const override;
-
-private:
-  llvm::SmallVectorImpl<std::pair<Chunk *, Defined *>> &exportThunks;
-};
-
-class CHPERedirectionChunk : public NonSectionChunk {
-public:
-  CHPERedirectionChunk(llvm::SmallVectorImpl<std::pair<Chunk *, Defined *>> &exportThunks)
-      : exportThunks(exportThunks) {}
-  size_t getSize() const override;
-  void writeTo(uint8_t *buf) const override;
-
-private:
-  llvm::SmallVectorImpl<std::pair<Chunk *, Defined *>> &exportThunks;
-};
-
-static const uint8_t ECExportThunkCode[] = {
-    0x48, 0x8b, 0xc4,          // movq    %rsp, %rax
-    0x48, 0x89, 0x58, 0x20,    // movq    %rbx, 0x20(%rax)
-    0x55,                      // pushq   %rbp
-    0x5d,                      // popq    %rbp
-    0xe9, 0,    0,    0,    0, // jmp *0x0
-    0xcc,                      // int3
-    0xcc                       // int3
-};
-
-class ECExportThunkChunk : public NonSectionCodeChunk {
-public:
-  explicit ECExportThunkChunk(Defined *targetSym)
-      : NonSectionCodeChunk(ECExportThunkKind), target(targetSym) {}
-  static bool classof(const Chunk *c) { return c->kind() == ECExportThunkKind; }
-
-  size_t getSize() const override { return sizeof(ECExportThunkCode); };
-  void writeTo(uint8_t *buf) const override;
-  MachineTypes getMachine() const override { return AMD64; }
-
-  Defined *target;
-};
-
-// ARM64X relocation value, potentially relative to a symbol.
-class Arm64XRelocVal {
-public:
-  Arm64XRelocVal(uint64_t value = 0) : value(value) {}
-  Arm64XRelocVal(Defined *sym, int32_t offset = 0) : sym(sym), value(offset) {}
-  Arm64XRelocVal(const Chunk *chunk, int32_t offset = 0)
-      : chunk(chunk), value(offset) {}
-  uint64_t get() const;
-
-private:
-  Defined *sym = nullptr;
-  const Chunk *chunk = nullptr;
-  uint64_t value;
-};
-
-// ARM64X entry for dynamic relocations.
-class Arm64XDynamicRelocEntry {
-public:
-  Arm64XDynamicRelocEntry(llvm::COFF::Arm64XFixupType type, uint8_t size,
-                          Arm64XRelocVal offset, Arm64XRelocVal value)
-      : offset(offset), value(value), type(type), size(size) {}
-
-  size_t getSize() const;
-  void writeTo(uint8_t *buf) const;
-
-  Arm64XRelocVal offset;
-  Arm64XRelocVal value;
-
-private:
-  llvm::COFF::Arm64XFixupType type;
-  uint8_t size;
-};
-
-// Dynamic relocation chunk containing ARM64X relocations for the hybrid image.
-class DynamicRelocsChunk : public NonSectionChunk {
-public:
-  DynamicRelocsChunk() {}
-  size_t getSize() const override { return size; }
-  void writeTo(uint8_t *buf) const override;
-  void finalize();
-
-  void add(llvm::COFF::Arm64XFixupType type, uint8_t size,
-           Arm64XRelocVal offset, Arm64XRelocVal value = Arm64XRelocVal()) {
-    arm64xRelocs.emplace_back(type, size, offset, value);
-  }
-
-  void set(Arm64XRelocVal offset, Arm64XRelocVal value);
-
-private:
-  llvm::SmallVector<Arm64XDynamicRelocEntry, 0> arm64xRelocs;
-  size_t size;
-};
-
 // Return true if this file has the hotpatch flag set to true in the S_COMPILE3
 // record in codeview debug info. Also returns true for some thunks synthesized
 // by the linker.
@@ -841,19 +620,6 @@ inline bool Chunk::isHotPatchable() const {
   else if (isa<ImportThunkChunk>(this))
     return true;
   return false;
-}
-
-inline Defined *Chunk::getEntryThunk() const {
-  if (auto *c = dyn_cast<const SectionChunkEC>(this))
-    return c->entryThunk;
-  if (auto *c = dyn_cast<const NonSectionChunk>(this))
-    return c->getEntryThunk();
-  return nullptr;
-}
-
-inline void Chunk::setEntryThunk(Defined *entryThunk) {
-  if (auto c = dyn_cast<SectionChunkEC>(this))
-    c->entryThunk = entryThunk;
 }
 
 void applyArm64Addr(uint8_t *off, uint64_t s, uint64_t p, int shift);
