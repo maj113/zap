@@ -1531,38 +1531,6 @@ struct PragmaAssumeNonNullHandler : public PragmaHandler {
   }
 };
 
-/// Handle "\#pragma region [...]"
-///
-/// The syntax is
-/// \code
-///   #pragma region [optional name]
-///   #pragma endregion [optional comment]
-/// \endcode
-///
-/// \note This is
-/// <a href="http://msdn.microsoft.com/en-us/library/b6xkz944(v=vs.80).aspx">editor-only</a>
-/// pragma, just skipped by compiler.
-struct PragmaRegionHandler : public PragmaHandler {
-  PragmaRegionHandler(const char *pragma) : PragmaHandler(pragma) {}
-
-  void HandlePragma(Preprocessor &PP, PragmaIntroducer Introducer,
-                    Token &NameTok) override {
-    // #pragma region: endregion matches can be verified
-    // __pragma(region): no sense, but ignored by msvc
-    // _Pragma is not valid for MSVC, but there isn't any point
-    // to handle a _Pragma differently.
-  }
-};
-
-/// "\#pragma managed"
-/// "\#pragma managed(...)"
-/// "\#pragma unmanaged"
-/// MSVC ignores this pragma when not compiling using /clr, which clang doesn't
-/// support. We parse it and ignore it to avoid -Wunknown-pragma warnings.
-struct PragmaManagedHandler : public EmptyPragmaHandler {
-  PragmaManagedHandler(const char *pragma) : EmptyPragmaHandler(pragma) {}
-};
-
 /// This handles parsing pragmas that take a macro name and optional message
 static IdentifierInfo *HandleMacroAnnotationPragma(Preprocessor &PP, Token &Tok,
                                                    const char *Pragma,
@@ -1737,9 +1705,10 @@ void Preprocessor::RegisterBuiltinPragmas() {
   // Safe Buffers pragmas
   AddPragmaHandler("clang", new (BP) PragmaUnsafeBufferUsageHandler);
 
-  // Add region pragmas.
-  AddPragmaHandler(new (BP) PragmaRegionHandler("region"));
-  AddPragmaHandler(new (BP) PragmaRegionHandler("endregion"));
+  // "#pragma region [name]" and "#pragma endregion [comment]" only mark
+  // regions for editors; they are skipped.
+  AddPragmaHandler(new (BP) EmptyPragmaHandler("region"));
+  AddPragmaHandler(new (BP) EmptyPragmaHandler("endregion"));
 
   // MS extensions.
   if (LangOpts.MicrosoftExt) {
@@ -1748,8 +1717,10 @@ void Preprocessor::RegisterBuiltinPragmas() {
     AddPragmaHandler(new (BP) PragmaIncludeAliasHandler());
     AddPragmaHandler(new (BP) PragmaHdrstopHandler());
     AddPragmaHandler(new (BP) PragmaSystemHeaderHandler());
-    AddPragmaHandler(new (BP) PragmaManagedHandler("managed"));
-    AddPragmaHandler(new (BP) PragmaManagedHandler("unmanaged"));
+    // MSVC ignores "#pragma managed" and "#pragma unmanaged" without /clr,
+    // which clang does not support.
+    AddPragmaHandler(new (BP) EmptyPragmaHandler("managed"));
+    AddPragmaHandler(new (BP) EmptyPragmaHandler("unmanaged"));
   }
 }
 
