@@ -718,13 +718,6 @@ protected:
     (--valueAt<Ns>(iterators), ...);
   }
 
-  template <size_t... Ns>
-  bool test_all_equals(const zip_common &other,
-                       std::index_sequence<Ns...>) const {
-    return ((valueAt<Ns>(this->iterators) == valueAt<Ns>(other.iterators)) &&
-            ...);
-  }
-
 public:
   zip_common(Iters &&... ts) : iterators(std::forward<Iters>(ts)...) {}
 
@@ -740,11 +733,6 @@ public:
                   "All inner iterators must be at least bidirectional.");
     tup_dec(IndexSequence{});
     return static_cast<ZipType &>(*this);
-  }
-
-  /// Return true if all the iterator are matching `other`'s iterators.
-  bool all_equals(zip_common &other) {
-    return test_all_equals(other, IndexSequence{});
   }
 };
 

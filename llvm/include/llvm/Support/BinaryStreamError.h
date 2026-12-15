@@ -34,11 +34,8 @@ public:
   void log(raw_ostream &OS) const override;
   std::error_code convertToErrorCode() const override;
 
-  stream_error_code getErrorCode() const { return Code; }
-
 private:
   std::string ErrMsg;
-  stream_error_code Code;
 };
 } // namespace llvm
 

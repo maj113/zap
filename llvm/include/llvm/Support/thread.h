@@ -96,8 +96,6 @@ public:
 
   inline id get_id() const noexcept;
 
-  native_handle_type native_handle() const noexcept { return Thread; }
-
   static unsigned hardware_concurrency() {
     return std::thread::hardware_concurrency();
   };

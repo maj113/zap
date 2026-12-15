@@ -173,21 +173,6 @@ class ExpansionContext {
 public:
   LLVM_ABI ExpansionContext(BumpPtrAllocator &A, TokenizerCallback T);
 
-  ExpansionContext &setMarkEOLs(bool X) {
-    MarkEOLs = X;
-    return *this;
-  }
-
-  ExpansionContext &setRelativeNames(bool X) {
-    RelativeNames = X;
-    return *this;
-  }
-
-  ExpansionContext &setCurrentDir(StringRef X) {
-    CurrentDir = X;
-    return *this;
-  }
-
   ExpansionContext &setSearchDirs(ArrayRef<StringRef> X) {
     SearchDirs = X;
     return *this;

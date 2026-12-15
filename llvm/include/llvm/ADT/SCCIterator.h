@@ -220,11 +220,6 @@ template <class T> scc_iterator<T> scc_begin(const T &G) {
   return scc_iterator<T>::begin(G);
 }
 
-/// Construct the end iterator for a deduced graph type T.
-template <class T> scc_iterator<T> scc_end(const T &G) {
-  return scc_iterator<T>::end(G);
-}
-
 } // end namespace llvm
 
 #endif // LLVM_ADT_SCCITERATOR_H

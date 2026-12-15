@@ -102,8 +102,6 @@ public:
   /// calling \a discard().
   LLVM_ABI Expected<std::unique_ptr<raw_pwrite_stream>> createProxy();
 
-  bool hasOpenProxy() const { return OpenProxy; }
-
   /// Check whether this is a null output file.
   bool isNull() const { return Impl && isa<NullOutputFileImpl>(*Impl); }
 

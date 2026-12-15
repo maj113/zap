@@ -137,13 +137,6 @@ nodes(const GraphType &G) {
                     GraphTraits<GraphType>::nodes_end(G));
 }
 template <class GraphType>
-iterator_range<typename GraphTraits<Inverse<GraphType>>::nodes_iterator>
-inverse_nodes(const GraphType &G) {
-  return make_range(GraphTraits<Inverse<GraphType>>::nodes_begin(G),
-                    GraphTraits<Inverse<GraphType>>::nodes_end(G));
-}
-
-template <class GraphType>
 iterator_range<typename GraphTraits<GraphType>::ChildIteratorType>
 children(const typename GraphTraits<GraphType>::NodeRef &G) {
   return make_range(GraphTraits<GraphType>::child_begin(G),
@@ -155,13 +148,6 @@ iterator_range<typename GraphTraits<Inverse<GraphType>>::ChildIteratorType>
 inverse_children(const typename GraphTraits<GraphType>::NodeRef &G) {
   return make_range(GraphTraits<Inverse<GraphType>>::child_begin(G),
                     GraphTraits<Inverse<GraphType>>::child_end(G));
-}
-
-template <class GraphType>
-iterator_range<typename GraphTraits<GraphType>::ChildEdgeIteratorType>
-children_edges(const typename GraphTraits<GraphType>::NodeRef &G) {
-  return make_range(GraphTraits<GraphType>::child_edge_begin(G),
-                    GraphTraits<GraphType>::child_edge_end(G));
 }
 
 } // end namespace llvm

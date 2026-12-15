@@ -1115,11 +1115,6 @@ public:
     Factory(const Factory& RHS) = delete;
     void operator=(const Factory& RHS) = delete;
 
-    /// Returns an immutable set that contains no elements.
-    ImmutableSet getEmptySet() {
-      return ImmutableSet(F.getEmptyTree());
-    }
-
     /// Creates a new immutable set that contains all of the values
     /// of the original set with the addition of the specified value.  If
     /// the original set already included the value, then the original set is
