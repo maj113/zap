@@ -97,8 +97,6 @@ generate ${generated}/llvm/lib/Target/AArch64/AArch64GenDAGISel.inc FROM llvm/li
     $out.d TOOL llvm-tblgen RUN -omit-comments -gen-dag-isel ${td_llvm_lib_target_aarch64} ${td_out}
 generate ${generated}/llvm/lib/Target/AArch64/AArch64GenCallingConv.inc FROM llvm/lib/Target/AArch64/AArch64.td
     DEPFILE $out.d TOOL llvm-tblgen RUN -gen-callingconv ${td_llvm_lib_target_aarch64} ${td_out}
-generate ${generated}/llvm/lib/Target/AArch64/AArch64GenAsmWriter1.inc FROM llvm/lib/Target/AArch64/AArch64.td
-    DEPFILE $out.d TOOL llvm-tblgen RUN -gen-asm-writer -asmwriternum=1 ${td_llvm_lib_target_aarch64} ${td_out}
 generate ${generated}/llvm/lib/Target/AArch64/AArch64GenAsmWriter.inc FROM llvm/lib/Target/AArch64/AArch64.td
     DEPFILE $out.d TOOL llvm-tblgen RUN -gen-asm-writer ${td_llvm_lib_target_aarch64} ${td_out}
 generate ${generated}/llvm/lib/Target/AArch64/AArch64GenAsmMatcher.inc FROM llvm/lib/Target/AArch64/AArch64.td
@@ -353,7 +351,7 @@ objects x86_tables ${generated}/llvm/lib/Target/X86/ X86GenAsmMatcher.inc X86Gen
     X86GenInstrMapping.inc X86GenMnemonicTables.inc X86GenRegisterInfo.inc X86GenSDNodeInfo.inc
     X86GenSubtargetInfo.inc
 objects aarch64_tables ${generated}/llvm/lib/Target/AArch64/ AArch64GenAsmMatcher.inc AArch64GenAsmWriter.inc
-    AArch64GenAsmWriter1.inc AArch64GenCallingConv.inc AArch64GenDAGISel.inc AArch64GenFastISel.inc
+    AArch64GenCallingConv.inc AArch64GenDAGISel.inc AArch64GenFastISel.inc
     AArch64GenInstrInfo.inc AArch64GenMCCodeEmitter.inc AArch64GenMCPseudoLowering.inc AArch64GenRegisterInfo.inc
     AArch64GenSDNodeInfo.inc AArch64GenSubtargetInfo.inc AArch64GenSystemOperands.inc
 objects clang_tables ${generated}/clang/include/clang/AST/ AbstractBasicReader.inc AbstractBasicWriter.inc

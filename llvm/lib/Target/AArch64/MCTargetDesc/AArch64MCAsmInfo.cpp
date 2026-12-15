@@ -133,8 +133,8 @@ static bool evaluate(const MCSpecifierExpr &Expr, MCValue &Res,
 
 AArch64MCAsmInfoDarwin::AArch64MCAsmInfoDarwin(const MCTargetOptions &Options)
     : MCAsmInfoDarwin(Options) {
-  // We prefer NEON instructions to be printed in the short, Apple-specific
-  // form when targeting Darwin.
+  // The Apple dialect picks the second form of a {...|...} choice in inline
+  // assembly. Instructions print in the generic syntax for every dialect.
   AssemblerDialect = AArch64::Apple;
 
   InternalSymbolPrefix = "L";
