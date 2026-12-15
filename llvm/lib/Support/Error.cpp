@@ -135,6 +135,16 @@ Error llvm::errorCodeToError(std::error_code EC) {
   return Error(std::make_unique<ECError>(ECError(EC)));
 }
 
+bool llvm::isNoSuchFileOrDirectory(const Error &E) {
+  bool Found = false;
+  visitErrors(E, [&](const ErrorInfoBase &EI) {
+    if (EI.isA<ECError>() &&
+        EI.convertToErrorCode() == std::errc::no_such_file_or_directory)
+      Found = true;
+  });
+  return Found;
+}
+
 std::error_code llvm::errorToErrorCode(Error Err) {
   std::error_code EC;
   handleAllErrors(std::move(Err), [&](const ErrorInfoBase &EI) {

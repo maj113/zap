@@ -1052,6 +1052,11 @@ LLVM_ABI std::error_code inconvertibleErrorCode();
 /// Helper for converting an std::error_code to a Error.
 LLVM_ABI Error errorCodeToError(std::error_code EC);
 
+/// Whether E is an ECError (or a list holding one) of the failure that a file
+/// or directory does not exist, errc::no_such_file_or_directory, as
+/// errorCodeToError makes it. E stays to be handled.
+LLVM_ABI bool isNoSuchFileOrDirectory(const Error &E);
+
 /// Helper for converting an ECError to a std::error_code.
 ///
 /// This method requires that Err be Error() or an ECError, otherwise it

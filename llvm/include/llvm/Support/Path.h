@@ -22,6 +22,9 @@
 #include "llvm/Support/Freestanding.h"
 
 namespace llvm {
+
+template <class T> class [[nodiscard]] Expected;
+
 namespace sys {
 namespace path {
 
@@ -380,6 +383,12 @@ LLVM_ABI StringRef parent_path(StringRef path LLVM_LIFETIME_BOUND,
 ///         of \a path. Similar to the POSIX "basename" utility.
 LLVM_ABI StringRef filename(StringRef path LLVM_LIFETIME_BOUND,
                             Style style = Style::native);
+
+/// Whether the filenames of \a path1 and \a path2 name the same file in one
+/// directory of the host: on Windows compared ignoring case as its file systems
+/// do (CompareStringOrdinal), which fails when a name is not UTF-8; elsewhere
+/// byte for byte.
+LLVM_ABI Expected<bool> same_filename(StringRef path1, StringRef path2);
 
 /// Get stem.
 ///
