@@ -607,7 +607,16 @@ llvm::DIFile *CGDebugInfo::createFile(
 }
 
 std::string CGDebugInfo::remapDIPath(StringRef Path) const {
-  return CGM.getCodeGenOpts().remapDebugPathPrefix(Path);
+  std::string Remapped = CGM.getCodeGenOpts().remapDebugPathPrefix(Path);
+  // With target path separators (-ffile-reproducible, implied by the prefix
+  // maps), a Windows host's backslashes in the paths of a POSIX target become
+  // slashes, as the compile unit's name has them: the same sources then give
+  // the same debug info on every host. CodeView makes its own paths Windows'.
+  if (CGM.getLangOpts().UseTargetPathSeparator &&
+      llvm::sys::path::is_separator('\\') &&
+      !CGM.getTarget().getTriple().isOSWindows())
+    llvm::replace(Remapped, '\\', '/');
+  return Remapped;
 }
 
 unsigned CGDebugInfo::getLineNumber(SourceLocation Loc) {
