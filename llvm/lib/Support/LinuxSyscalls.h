@@ -49,6 +49,11 @@ inline long syscall6(long Number, long A, long B, long C, long D, long E,
 /// up to AT_NULL), which _start records (Unix/Entry.inc), else null.
 extern const unsigned long *AuxiliaryVector;
 
+/// Sets up the main thread of a static image (LinuxThreads.cpp): its
+/// thread-local storage and thread control block, from the auxiliary
+/// vector.
+void startMainThread(const unsigned long *Auxv);
+
 inline bool syscallFailed(long Result) {
   return static_cast<unsigned long>(Result) > static_cast<unsigned long>(-4096);
 }

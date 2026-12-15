@@ -5,9 +5,8 @@ Usage: audit_imports.py PATH...    (an executable, or a directory: its *.exe and
 
 Zap's Windows images import only ntdll.dll, kernel32.dll and kernelbase.dll, the three DLLs Windows maps into every
 process: no other DLL in the import directory, none in the delay-load directory (ZAP.md, Phase 2 rule 1). Its Linux
-images need only libc.so.6, at symbol versions no newer than GLIBC_2.34, so that they run on every current distribution
-(glibc 2.34 is Red Hat 9's and its rebuilds'), and search no RPATH or RUNPATH. Prints
-one line per image with its imports; exits 1 naming every image that imports anything else.
+images are static: no interpreter and no dynamic section, so they load no shared library, the C library included, and
+run on every distribution. Prints one line per image with its imports; exits 1 naming every image that breaks the rule.
 """
 
 import os
@@ -16,8 +15,6 @@ import sys
 
 ALLOWED = {"ntdll.dll", "kernel32.dll", "kernelbase.dll"}
 DIRECTORY_IMPORT, DIRECTORY_DELAY_IMPORT = 1, 13
-ALLOWED_ELF = {"libc.so.6"}
-NEWEST_GLIBC = (2, 34)
 
 
 class Pe:
@@ -66,58 +63,35 @@ class Pe:
 
 
 class Elf:
-    """The needed libraries and symbol versions of a 64-bit little-endian ELF image."""
+    """The interpreter and needed libraries of a 64-bit little-endian ELF image; dynamic if it has a dynamic segment."""
 
     def __init__(self, data):
-        section_offset, = struct.unpack_from("<Q", data, 0x28)
-        entry_size, count = struct.unpack_from("<HH", data, 0x3A)
+        header_offset, section_offset = struct.unpack_from("<QQ", data, 0x20)
+        header_size, header_count, entry_size, count = struct.unpack_from("<HHHH", data, 0x36)
+        self.interpreter, self.dynamic, self.needed = None, False, []
+        for i in range(header_count):
+            kind, _, offset, _, _, size = struct.unpack_from("<IIQQQQ", data, header_offset + i * header_size)
+            if kind == 3:  # PT_INTERP
+                self.interpreter = data[offset:offset + size].rstrip(b"\0").decode("ascii")
+            elif kind == 2:  # PT_DYNAMIC
+                self.dynamic = True
         sections = [struct.unpack_from("<IIQQQQIIQQ", data, section_offset + i * entry_size) for i in range(count)]
-        self.needed, self.versions, self.paths = [], [], []
-
-        def string(table, offset):
-            start = sections[table][4] + offset
-            return data[start:data.index(b"\0", start)].decode("ascii")
-
         for _, kind, _, _, offset, size, link, _, _, _ in sections:
             if kind == 6:  # SHT_DYNAMIC: DT_NEEDED entries
                 for position in range(offset, offset + size, 16):
                     tag, value = struct.unpack_from("<qQ", data, position)
                     if tag == 1:
-                        self.needed.append(string(link, value))
-                    elif tag in (15, 29):  # DT_RPATH, DT_RUNPATH
-                        self.paths.append(string(link, value))
-            elif kind == 0x6FFFFFFE:  # SHT_GNU_verneed: the versions needed of each library
-                position = offset
-                while True:
-                    _, auxiliary_count, file, auxiliary, following = struct.unpack_from("<HHIII", data, position)
-                    entry = position + auxiliary
-                    for _ in range(auxiliary_count):
-                        _, _, _, name, after = struct.unpack_from("<IHHII", data, entry)
-                        self.versions.append((string(link, file), string(link, name)))
-                        entry += after
-                    if not following:
-                        break
-                    position += following
-
-
-def glibc_version(name):
-    """(2, 34) of GLIBC_2.34; None for other version names (GLIBC_PRIVATE, GLIBC_ABI_DT_RELR)."""
-    parts = name[len("GLIBC_"):].split(".") if name.startswith("GLIBC_") else []
-    return tuple(int(part) for part in parts) if parts and all(part.isdigit() for part in parts) else None
+                        start = sections[link][4] + value
+                        self.needed.append(data[start:data.index(b"\0", start)].decode("ascii"))
 
 
 def audit_elf(path, data):
     image = Elf(data)
-    extra = [name for name in image.needed if name not in ALLOWED_ELF]
-    numbered = [(glibc_version(name), name) for _, name in image.versions if glibc_version(name)]
-    newest = max(numbered)[1] if numbered else None
-    late = sorted({name for version, name in numbered if version > NEWEST_GLIBC})
-    print("%s: %s%s%s%s%s" % (os.path.basename(path), ", ".join(image.needed) or "no libraries",
-                              ", newest %s" % newest if newest else "",
-                              "  <- not allowed: " + ", ".join(extra) if extra else "",
-                              "  <- newer than GLIBC_%d.%d: %s" % (NEWEST_GLIBC + (", ".join(late),)) if late else "",
-                              "  <- search path: " + ", ".join(image.paths) if image.paths else ""))
-    return not extra and not late and not image.paths
+    static = not image.interpreter and not image.dynamic
+    print("%s: %s%s" % (os.path.basename(path), ", ".join(image.needed) or "no libraries",
+                        "" if static else "  <- not static: %s" % ("interpreter " + image.interpreter
+                                                                   if image.interpreter else "a dynamic segment")))
+    return static
 
 
 def images(paths):
@@ -166,8 +140,7 @@ def main(argv=None):
     if windows:
         rules.append("%d Windows images %%s only %s" % (windows, ", ".join(sorted(ALLOWED))))
     if linux:
-        rules.append("%d Linux images %%s only libc.so.6, at most GLIBC_%d.%d, without a search path"
-                     % ((linux,) + NEWEST_GLIBC))
+        rules.append("%d Linux images %%s nothing (static)" % linux)
     if failed:
         print("audit_imports: FAILED: %s (the rule: %s)"
               % (", ".join(failed), "; ".join(rule % "may import" for rule in rules)))

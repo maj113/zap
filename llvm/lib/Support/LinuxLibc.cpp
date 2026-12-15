@@ -7,17 +7,16 @@
 //===----------------------------------------------------------------------===//
 //
 // The functions of the C library that wrap a Linux system call or need no
-// state of the library, for Zap's programs on x86-64 Linux (Unix/Entry.inc),
-// so that they import fewer functions from libc.so.6: each does what glibc
-// 2.34's does, on the same structures (x86-64's struct stat, dirent and
-// rlimit are the kernel's), with glibc's texts for errors and signals and
-// glibc's stable merge sort for qsort. A failure sets errno and returns -1
-// (the pthread and posix_ functions return the error number instead). The
-// image's own definitions take precedence over libc.so.6's; libc's own
-// functions keep calling theirs.
+// state of the library, for Zap's static programs on x86-64 Linux
+// (Unix/Entry.inc): each does what glibc 2.34's does, on the same structures
+// (x86-64's struct stat, dirent and rlimit are the kernel's), with glibc's
+// texts for errors and signals and glibc's stable merge sort for qsort. A
+// failure sets errno and returns -1 (the pthread and posix_ functions return
+// the error number instead). The file also builds into a program on glibc,
+// whose own definitions these replace, so a test can compare the two.
 //
-// The C library still gives the threads, thread-local storage, the heap,
-// exit, process creation, the time zone and the user database, and errno.
+// LinuxThreads.cpp holds the threads, thread-local storage, errno and exit;
+// LinuxTime.cpp the time zone; rpmalloc the heap.
 //
 //===----------------------------------------------------------------------===//
 

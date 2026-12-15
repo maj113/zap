@@ -70,7 +70,7 @@ generate ${tree}/loads.checked FROM ${images} RUN =stamp $out ${python} ${source
 # check for them (they are never shipped)
 default ${tree}/imports.checked !instrument:${tree}/loads.checked
 end
-# On Linux the import audit: only libc.so.6, at versions up to GLIBC_2.34 (the oldest glibc the release supports)
+# On Linux the import audit: static images, no interpreter and no shared library
 if linux
 if !multicall
 set images ${bin}/clang ${bin}/clang++ ${bin}/lld-link ${bin}/ld.lld ${bin}/ld64.lld ${bin}/llvm-ar
