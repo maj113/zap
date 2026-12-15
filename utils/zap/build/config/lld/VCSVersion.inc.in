@@ -1,2 +1,0 @@
-#define LLD_REVISION R"(@revision@)"
-#define LLD_REPOSITORY R"(@repository@)"
