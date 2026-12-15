@@ -331,15 +331,25 @@ createMachOStreamer(MCContext &Ctx, std::unique_ptr<MCAsmBackend> &&TAB,
                              /*LabelSections*/ true);
 }
 
-// Force static initialization.
+// The MC parts that parsing assembly into a null streamer needs (the symbol
+// table of bitcode with module asm): no printer, encoder or object streamer.
 extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void
-LLVMInitializeAArch64TargetMC() {
+LLVMInitializeAArch64TargetMCForAsmParsing() {
   Target &T = getTheAArch64leTarget();
   RegisterMCAsmInfoFn X(T, createAArch64MCAsmInfo);
   TargetRegistry::RegisterMCInstrInfo(T, createAArch64MCInstrInfo);
   TargetRegistry::RegisterMCRegInfo(T, createAArch64MCRegisterInfo);
   TargetRegistry::RegisterMCSubtargetInfo(
       T, AArch64_MC::createAArch64MCSubtargetInfo);
+  TargetRegistry::RegisterNullTargetStreamer(T,
+                                             createAArch64NullTargetStreamer);
+}
+
+// Force static initialization.
+extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void
+LLVMInitializeAArch64TargetMC() {
+  LLVMInitializeAArch64TargetMCForAsmParsing();
+  Target &T = getTheAArch64leTarget();
   TargetRegistry::RegisterMCCodeEmitter(T, createAArch64MCCodeEmitter);
   TargetRegistry::RegisterELFStreamer(T, createAArch64ELFStreamer);
   TargetRegistry::RegisterMachOStreamer(T, createMachOStreamer);
@@ -347,8 +357,6 @@ LLVMInitializeAArch64TargetMC() {
   TargetRegistry::RegisterObjectTargetStreamer(
       T, createAArch64ObjectTargetStreamer);
   TargetRegistry::RegisterAsmTargetStreamer(T, createAArch64AsmTargetStreamer);
-  TargetRegistry::RegisterNullTargetStreamer(T,
-                                             createAArch64NullTargetStreamer);
   TargetRegistry::RegisterMCInstPrinter(T, createAArch64MCInstPrinter);
   TargetRegistry::RegisterMCAsmBackend(T, createAArch64AsmBackend);
 }

@@ -33,6 +33,11 @@ extern "C" {
   LLVM_ABI void LLVMInitialize##TargetName##TargetMC();
 #include "llvm/Config/Targets.def"
 
+  // Declare the target-MC-initialization functions for assembly parsing only.
+#define LLVM_TARGET(TargetName)                                                \
+  LLVM_ABI void LLVMInitialize##TargetName##TargetMCForAsmParsing();
+#include "llvm/Config/Targets.def"
+
   // Declare all of the available assembly printer initialization functions.
 #define LLVM_ASM_PRINTER(TargetName)                                           \
   LLVM_ABI void LLVMInitialize##TargetName##AsmPrinter();
@@ -76,6 +81,16 @@ namespace llvm {
   /// It is legal for a client to make multiple calls to this function.
   inline void InitializeAllTargetMCs() {
 #define LLVM_TARGET(TargetName) LLVMInitialize##TargetName##TargetMC();
+#include "llvm/Config/Targets.def"
+  }
+
+  /// InitializeAllTargetMCsForAsmParsing - Registers only the target MC parts
+  /// that parsing assembly into a null streamer needs (asm, register,
+  /// instruction and subtarget info, the null target streamer), for tools that
+  /// read module asm symbols but print and encode no instructions.
+  inline void InitializeAllTargetMCsForAsmParsing() {
+#define LLVM_TARGET(TargetName)                                                \
+  LLVMInitialize##TargetName##TargetMCForAsmParsing();
 #include "llvm/Config/Targets.def"
   }
 

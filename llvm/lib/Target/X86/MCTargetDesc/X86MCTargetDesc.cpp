@@ -501,8 +501,9 @@ static MCTargetStreamer *createX86NullTargetStreamer(MCStreamer &S) {
   return new MCTargetStreamer(S);
 }
 
-// Force static initialization.
-extern "C" LLVM_C_ABI void LLVMInitializeX86TargetMC() {
+// The MC parts that parsing assembly into a null streamer needs (the symbol
+// table of bitcode with module asm): no printer, encoder or object streamer.
+extern "C" LLVM_C_ABI void LLVMInitializeX86TargetMCForAsmParsing() {
   Target *T = &getTheX86_64Target();
   // Register the MC asm info.
   RegisterMCAsmInfoFn X(*T, createX86MCAsmInfo);
@@ -517,10 +518,17 @@ extern "C" LLVM_C_ABI void LLVMInitializeX86TargetMC() {
   TargetRegistry::RegisterMCSubtargetInfo(*T,
                                           X86_MC::createX86MCSubtargetInfo);
 
+  TargetRegistry::RegisterNullTargetStreamer(*T, createX86NullTargetStreamer);
+}
+
+// Force static initialization.
+extern "C" LLVM_C_ABI void LLVMInitializeX86TargetMC() {
+  LLVMInitializeX86TargetMCForAsmParsing();
+  Target *T = &getTheX86_64Target();
+
   // Register the code emitter.
   TargetRegistry::RegisterMCCodeEmitter(*T, createX86MCCodeEmitter);
 
-  TargetRegistry::RegisterNullTargetStreamer(*T, createX86NullTargetStreamer);
   TargetRegistry::RegisterCOFFStreamer(*T, createX86WinCOFFStreamer);
   TargetRegistry::RegisterELFStreamer(*T, createX86ELFStreamer);
 
