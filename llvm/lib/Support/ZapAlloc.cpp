@@ -1,0 +1,822 @@
+//===- ZapAlloc.cpp - Zap's heap ------------------------------------------===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+//
+// ZapAlloc: malloc, calloc, realloc, aligned_alloc and free of Zap's images.
+// A compile or a link allocates many small blocks (most of 256 bytes or less)
+// from one thread, frees most of them soon (half within 256 allocations) and
+// the rest at the end of a phase or not at all, and runs a few threads (lld's
+// parallel loops, LTO's code generation) that allocate for themselves and free
+// some of each other's blocks (4% of the frees in a full-LTO link). So:
+// - The heap is one reservation of 64 KiB units, committed in chunks as the
+//   threads take them, with a table of the units (Span) beside it: a block's
+//   unit is its address minus the base, shifted.
+// - Blocks of up to 32 KiB come in 104 size classes: steps of 16 bytes up to
+//   1 KiB, then eight per doubling, so a block is at most 12.5% larger than
+//   asked. A span is a unit of one class with its own list of free blocks; its
+//   blocks are handed out a page at a time, so the rest of it stays untouched.
+// - Each thread has a heap: per class, the span it allocates from and its
+//   other spans with free blocks. malloc takes the first block of the span's
+//   list, free puts the block back when the calling thread owns the span.
+//   Another thread's free pushes the block on the owner's list of remote
+//   frees (one atomic compare-exchange), which the owner takes back in its
+//   slow path.
+// - A span whose blocks are all free goes back to the heap's pool of empty
+//   units, which every class takes from; beyond a few units it goes to the
+//   process's pool, which decommits units beyond a limit. A thread that ends
+//   leaves its heap, with its blocks and spans, to the next thread.
+// - A larger block is a mapping of its own (pages::tryMap), found through a
+//   table by its address; a few freed ones are kept for the next requests of
+//   their size.
+// The heap reserves its address space at the first allocation; nothing runs
+// before main.
+//
+//===----------------------------------------------------------------------===//
+
+#include "llvm/Support/ZapAlloc.h"
+#include "llvm/Support/Compiler.h"
+#include "llvm/Support/Pages.h"
+#include <cstddef>
+#include <cstdint>
+#ifndef _WIN32
+#include "LinuxSyscalls.h"
+#endif
+
+#ifdef _WIN32
+extern "C" __declspec(dllimport) void __stdcall Sleep(unsigned long);
+#endif
+
+namespace llvm {
+namespace zapalloc {
+namespace {
+
+constexpr unsigned UnitShift = 16;
+constexpr size_t UnitSize = size_t(1) << UnitShift;
+constexpr size_t SmallLimit = 32768;
+constexpr unsigned NumClasses = 104;
+constexpr size_t PageSize = pages::PageSize;
+// The alignment of a new mapping: Windows reserves in steps of 64 KiB.
+#ifdef _WIN32
+constexpr size_t MapAlignment = 65536;
+#else
+constexpr size_t MapAlignment = PageSize;
+#endif
+
+constexpr uint32_t sizeOfClass(unsigned Class) {
+  if (Class < 64)
+    return 16 * (Class + 1);
+  unsigned Log = 10 + (Class - 64) / 8, Step = (Class - 64) % 8;
+  return (1u << Log) + (Step + 1) * (1u << (Log - 3));
+}
+
+struct ClassTable {
+  uint32_t Size[NumClasses];
+  constexpr ClassTable() : Size() {
+    for (unsigned Class = 0; Class < NumClasses; ++Class)
+      Size[Class] = sizeOfClass(Class);
+  }
+};
+constexpr ClassTable Classes;
+static_assert(sizeOfClass(NumClasses - 1) == SmallLimit, "the last class");
+
+/// The class of a block of 1 to SmallLimit bytes.
+LLVM_ATTRIBUTE_ALWAYS_INLINE unsigned classOf(size_t Bytes) {
+  size_t Last = Bytes - 1;
+  if (Last < 1024)
+    return unsigned(Last >> 4);
+  unsigned Log = 63 - unsigned(__builtin_clzll(Last));
+  return 64 + (Log - 10) * 8 + unsigned((Last >> (Log - 3)) & 7);
+}
+
+size_t alignUp(size_t Value, size_t Alignment) {
+  return (Value + Alignment - 1) & ~(Alignment - 1);
+}
+
+void yieldThread() {
+#ifdef _WIN32
+  Sleep(0);
+#else
+  linux::syscall6(24 /*sched_yield*/, 0, 0, 0, 0, 0, 0);
+#endif
+}
+
+/// The heap's locks guard its slow paths (a chunk, a pool, a large block),
+/// held briefly and rarely contended.
+struct SpinLock {
+  bool Held;
+  void lock() {
+    while (__atomic_exchange_n(&Held, true, __ATOMIC_ACQUIRE))
+      for (unsigned Spins = 0; __atomic_load_n(&Held, __ATOMIC_RELAXED);
+           ++Spins)
+        if (Spins < 64)
+          __builtin_ia32_pause();
+        else
+          yieldThread();
+  }
+  void unlock() { __atomic_store_n(&Held, false, __ATOMIC_RELEASE); }
+};
+
+struct Heap;
+
+enum SpanState : uint8_t {
+  SpanUnused,  // Never used, or in a pool.
+  SpanCurrent, // The span its heap allocates its class from.
+  SpanPartial, // On its heap's list of spans with free blocks.
+  SpanFull,    // Every block handed out.
+  SpanMeta,    // Holds heaps.
+};
+
+/// One per unit of the heap's reservation.
+struct Span {
+  void *Free;      // The free blocks of the owner's thread.
+  Heap *Owner;     // Null for a unit in a pool.
+  uint32_t Used;   // Blocks handed out, including remote frees not taken back.
+  uint8_t State;   // SpanState.
+  uint8_t Class;
+  bool Decommitted;
+  char *Bump;      // The blocks never handed out: [Bump, End).
+  char *End;
+  Span *Next;      // In the heap's partial list of the class, or a pool.
+  Span *Prev;
+};
+
+/// A thread's heap.
+struct Heap {
+  Span *Current[NumClasses];
+  Span *Partial[NumClasses];
+  void *Remote;     // Blocks other threads freed, a stack.
+  Span *Pool;       // Empty units, committed.
+  unsigned PoolCount;
+  unsigned Chunks;  // Chunks taken from the reservation.
+  size_t ChunkNext; // Units taken, not used yet: [ChunkNext, ChunkEnd).
+  size_t ChunkEnd;
+  Heap *NextOrphan;
+  constexpr explicit Heap(Span *Empty)
+      : Current(), Partial(), Remote(), Pool(), PoolCount(), Chunks(),
+        ChunkNext(), ChunkEnd(), NextOrphan() {
+    for (Span *&S : Current)
+      S = Empty;
+  }
+};
+
+/// The span of a heap's classes before their first block: nothing free and
+/// nothing left, so the first allocation of each class takes the slow path.
+Span EmptySpan;
+/// The heap of a thread that has not allocated: its first allocation finds
+/// no block and starts the thread's own heap.
+[[clang::require_constant_initialization]] Heap EmptyHeap(&EmptySpan);
+
+#ifdef _WIN32
+thread_local Heap *ThreadHeap = &EmptyHeap;
+#else
+thread_local Heap *ThreadHeap
+    __attribute__((tls_model("initial-exec"))) = &EmptyHeap;
+#endif
+
+// The reservation, read by every free. Bytes is 0 until the first allocation.
+struct {
+  char *Base;
+  size_t Bytes;
+  Span *Spans;
+} Region;
+
+// The reservation sizes tried at the start, halving until the system grants
+// one: under an address-space limit (ulimit -v) the heap is smaller.
+constexpr size_t MaxRegion = size_t(256) << 30;
+constexpr size_t MinRegion = size_t(256) << 20;
+// Units committed at a time beyond the chunk a heap takes: on Linux a commit
+// is an mprotect, which takes the process's mapping lock and stalls the other
+// threads' page faults, and committed pages cost nothing until touched; on
+// Windows they are charged, so the commits follow the chunks.
+#ifdef _WIN32
+constexpr size_t CommitStepUnits = 1;
+#else
+constexpr size_t CommitStepUnits = 1024;
+#endif
+// Empty units a heap keeps, and the process's pool keeps committed.
+constexpr unsigned HeapPoolLimit = 16;
+constexpr unsigned GlobalPoolLimit = 256;
+
+SpinLock RegionLock; // Guards the rest of the reservation's state.
+size_t NumUnits;
+size_t FreshUnit;      // Units never taken: [FreshUnit, NumUnits).
+size_t CommittedUnits; // [0, CommittedUnits) committed.
+char *SpansCommitted;  // The end of the committed part of the table.
+Span *GlobalPool;      // Empty units, committed.
+unsigned GlobalPoolCount;
+Span *DecommittedPool; // Empty units, decommitted.
+Heap *Orphans;         // Heaps of ended threads.
+char *HeapCursor;      // Room for new heaps: [HeapCursor, HeapEnd).
+char *HeapEnd;
+
+Span *spanOf(const void *Block) {
+  return &Region.Spans[(uintptr_t(Block) - uintptr_t(Region.Base)) >>
+                       UnitShift];
+}
+char *unitAddress(const Span *S) {
+  return Region.Base + (size_t(S - Region.Spans) << UnitShift);
+}
+
+/// Reserves the region and its table. Under RegionLock.
+bool reserveRegion() {
+  for (size_t Bytes = MaxRegion; Bytes >= MinRegion; Bytes /= 2) {
+    size_t Units = Bytes >> UnitShift;
+    size_t TableBytes = alignUp(Units * sizeof(Span), UnitSize);
+    // A unit more, to align the first unit to its size.
+    char *Base = static_cast<char *>(
+        pages::tryReserve(TableBytes + Bytes + UnitSize));
+    if (!Base)
+      continue;
+    Region.Spans = reinterpret_cast<Span *>(Base);
+    SpansCommitted = Base;
+    Region.Base = reinterpret_cast<char *>(
+        alignUp(uintptr_t(Base) + TableBytes, UnitSize));
+    NumUnits = Units;
+    __atomic_store_n(&Region.Bytes, Bytes, __ATOMIC_RELEASE);
+    return true;
+  }
+  return false;
+}
+
+/// Commits the units below \p End and their part of the table. Under
+/// RegionLock.
+bool commitUnits(size_t End) {
+  if (End <= CommittedUnits)
+    return true;
+  size_t Target = End;
+  if (Target < CommittedUnits + CommitStepUnits)
+    Target = CommittedUnits + CommitStepUnits;
+  if (Target > NumUnits)
+    Target = NumUnits;
+  for (;;) {
+    char *TableEnd = reinterpret_cast<char *>(
+        alignUp(uintptr_t(Region.Spans + Target), PageSize));
+    if ((TableEnd <= SpansCommitted ||
+         pages::tryCommit(SpansCommitted, TableEnd - SpansCommitted)) &&
+        pages::tryCommit(Region.Base + (CommittedUnits << UnitShift),
+                         (Target - CommittedUnits) << UnitShift)) {
+      if (TableEnd > SpansCommitted)
+        SpansCommitted = TableEnd;
+      CommittedUnits = Target;
+      return true;
+    }
+    // Near a memory limit the step may not fit where the units asked do.
+    if (Target == End)
+      return false;
+    Target = End;
+  }
+}
+
+/// Takes the next chunk of fresh units for \p H: 256 KiB, after four chunks
+/// 1 MiB (Windows charges what is committed: a thread that allocates little
+/// commits little); 4 MiB on Linux.
+bool takeChunk(Heap *H) {
+#ifdef _WIN32
+  size_t Units = H->Chunks < 4 ? 4 : 16;
+#else
+  size_t Units = 64;
+#endif
+  RegionLock.lock();
+  if (Units > NumUnits - FreshUnit)
+    Units = NumUnits - FreshUnit;
+  bool Taken = Units && commitUnits(FreshUnit + Units);
+  if (Taken) {
+    H->ChunkNext = FreshUnit;
+    H->ChunkEnd = FreshUnit += Units;
+    ++H->Chunks;
+  }
+  RegionLock.unlock();
+  return Taken;
+}
+
+/// Moves the units of \p List (linked by Next) to the process's pool,
+/// decommitting those beyond its limit. Under RegionLock.
+void poolUnits(Span *List) {
+  while (List) {
+    Span *S = List;
+    List = S->Next;
+    if (GlobalPoolCount < GlobalPoolLimit) {
+      S->Next = GlobalPool;
+      GlobalPool = S;
+      __atomic_store_n(&GlobalPoolCount, GlobalPoolCount + 1,
+                       __ATOMIC_RELAXED);
+      continue;
+    }
+    pages::decommit(unitAddress(S), UnitSize);
+    S->Decommitted = !pages::DecommitKeepsAccess;
+    S->Next = DecommittedPool;
+    DecommittedPool = S;
+  }
+}
+
+/// An empty unit for \p H: from its pool, the process's committed pool, its
+/// chunk, the decommitted pool, a new chunk.
+Span *takeUnit(Heap *H) {
+  if (Span *S = H->Pool) {
+    H->Pool = S->Next;
+    --H->PoolCount;
+    return S;
+  }
+  if (__atomic_load_n(&GlobalPoolCount, __ATOMIC_RELAXED)) {
+    RegionLock.lock();
+    Span *S = GlobalPool;
+    if (S) {
+      GlobalPool = S->Next;
+      __atomic_store_n(&GlobalPoolCount, GlobalPoolCount - 1,
+                       __ATOMIC_RELAXED);
+    }
+    RegionLock.unlock();
+    if (S)
+      return S;
+  }
+  if (H->ChunkNext != H->ChunkEnd)
+    return &Region.Spans[H->ChunkNext++];
+  if (__atomic_load_n(&DecommittedPool, __ATOMIC_RELAXED)) {
+    RegionLock.lock();
+    Span *S = DecommittedPool;
+    if (S)
+      DecommittedPool = S->Next;
+    RegionLock.unlock();
+    if (S) {
+      if (S->Decommitted && !pages::tryCommit(unitAddress(S), UnitSize)) {
+        RegionLock.lock();
+        S->Next = DecommittedPool;
+        DecommittedPool = S;
+        RegionLock.unlock();
+        return nullptr;
+      }
+      S->Decommitted = false;
+      return S;
+    }
+  }
+  if (takeChunk(H))
+    return &Region.Spans[H->ChunkNext++];
+  return nullptr;
+}
+
+/// A span of class \p Class for \p H, or null when the system has no memory.
+Span *newSpan(Heap *H, unsigned Class) {
+  Span *S = takeUnit(H);
+  if (!S)
+    return nullptr;
+  uint32_t Size = Classes.Size[Class];
+  char *Start = unitAddress(S);
+  S->Free = nullptr;
+  S->Owner = H;
+  S->Used = 0;
+  S->State = SpanCurrent;
+  S->Class = uint8_t(Class);
+  S->Bump = Start;
+  S->End = Start + UnitSize / Size * Size;
+  S->Next = S->Prev = nullptr;
+  return S;
+}
+
+/// Hands out the span's next page of fresh blocks (at least one).
+void carve(Span *S) {
+  uint32_t Size = Classes.Size[S->Class];
+  char *First = S->Bump;
+  size_t Room = size_t(S->End - First);
+  size_t Count = (Size < PageSize ? PageSize : Size) / Size;
+  if (Count * Size > Room)
+    Count = Room / Size;
+  char *Block = First;
+  for (size_t I = 1; I < Count; ++I, Block += Size)
+    *reinterpret_cast<void **>(Block) = Block + Size;
+  *reinterpret_cast<void **>(Block) = nullptr;
+  S->Free = First;
+  S->Bump = First + Count * Size;
+}
+
+void unlinkPartial(Heap *H, Span *S) {
+  if (S->Prev)
+    S->Prev->Next = S->Next;
+  else
+    H->Partial[S->Class] = S->Next;
+  if (S->Next)
+    S->Next->Prev = S->Prev;
+}
+
+/// The block \p S just got back makes it no longer full, or empty.
+LLVM_ATTRIBUTE_NOINLINE void spanFreed(Heap *H, Span *S) {
+  if (S->State == SpanFull) {
+    S->State = SpanPartial;
+    S->Prev = nullptr;
+    S->Next = H->Partial[S->Class];
+    if (S->Next)
+      S->Next->Prev = S;
+    H->Partial[S->Class] = S;
+  }
+  if (S->Used || S->State != SpanPartial)
+    return; // A heap keeps its current spans, empty or not.
+  unlinkPartial(H, S);
+  S->State = SpanUnused;
+  S->Owner = nullptr;
+  S->Next = H->Pool;
+  H->Pool = S;
+  if (++H->PoolCount <= HeapPoolLimit)
+    return;
+  // Half of the pool to the process's.
+  Span *Keep = H->Pool;
+  for (unsigned I = 1; I < HeapPoolLimit / 2; ++I)
+    Keep = Keep->Next;
+  Span *Spill = Keep->Next;
+  Keep->Next = nullptr;
+  H->PoolCount = HeapPoolLimit / 2;
+  RegionLock.lock();
+  poolUnits(Spill);
+  RegionLock.unlock();
+}
+
+/// Puts \p Block back on its span, which \p H owns.
+LLVM_ATTRIBUTE_ALWAYS_INLINE void freeOwned(Heap *H, Span *S, void *Block) {
+  *static_cast<void **>(Block) = S->Free;
+  S->Free = Block;
+  if (LLVM_UNLIKELY(--S->Used == 0 || S->State == SpanFull))
+    spanFreed(H, S);
+}
+
+/// Takes back the blocks other threads freed.
+void takeRemote(Heap *H) {
+  void *List = __atomic_exchange_n(&H->Remote, nullptr, __ATOMIC_ACQUIRE);
+  while (List) {
+    void *Next = *static_cast<void **>(List);
+    freeOwned(H, spanOf(List), List);
+    List = Next;
+  }
+}
+
+LLVM_ATTRIBUTE_NOINLINE void freeRemote(Heap *Owner, void *Block) {
+  void *Head = __atomic_load_n(&Owner->Remote, __ATOMIC_RELAXED);
+  do
+    *static_cast<void **>(Block) = Head;
+  while (!__atomic_compare_exchange_n(&Owner->Remote, &Head, Block, true,
+                                      __ATOMIC_RELEASE, __ATOMIC_RELAXED));
+}
+
+/// The calling thread's first allocation: the region at the process's first,
+/// then an ended thread's heap or a new one.
+Heap *startThread() {
+  RegionLock.lock();
+  Heap *H = nullptr;
+  if (Region.Bytes || reserveRegion()) {
+    H = Orphans;
+    if (H) {
+      Orphans = H->NextOrphan;
+    } else {
+      if (size_t(HeapEnd - HeapCursor) < sizeof(Heap) &&
+          FreshUnit != NumUnits && commitUnits(FreshUnit + 1)) {
+        Span *S = &Region.Spans[FreshUnit++];
+        S->State = SpanMeta;
+        HeapCursor = unitAddress(S);
+        HeapEnd = HeapCursor + UnitSize;
+      }
+      if (size_t(HeapEnd - HeapCursor) >= sizeof(Heap)) {
+        H = reinterpret_cast<Heap *>(HeapCursor);
+        HeapCursor += alignUp(sizeof(Heap), 64);
+        *H = Heap(&EmptySpan);
+      }
+    }
+  }
+  RegionLock.unlock();
+  if (H)
+    ThreadHeap = H;
+  return H;
+}
+
+LLVM_ATTRIBUTE_NOINLINE void *allocateSlow(Heap *H, unsigned Class) {
+  if (H == &EmptyHeap && !(H = startThread()))
+    return nullptr;
+  if (__atomic_load_n(&H->Remote, __ATOMIC_RELAXED))
+    takeRemote(H);
+  Span *S = H->Current[Class];
+  if (!S->Free) {
+    if (S->Bump == S->End) {
+      if (S != &EmptySpan)
+        S->State = SpanFull;
+      S = H->Partial[Class];
+      if (S) {
+        unlinkPartial(H, S);
+        S->State = SpanCurrent;
+      } else if (!(S = newSpan(H, Class))) {
+        H->Current[Class] = &EmptySpan;
+        return nullptr;
+      }
+      H->Current[Class] = S;
+    }
+    if (!S->Free)
+      carve(S);
+  }
+  void *Block = S->Free;
+  S->Free = *static_cast<void **>(Block);
+  ++S->Used;
+  return Block;
+}
+
+LLVM_ATTRIBUTE_ALWAYS_INLINE void *allocateSmall(unsigned Class) {
+  Heap *H = ThreadHeap;
+  Span *S = H->Current[Class];
+  void *Block = S->Free;
+  if (LLVM_LIKELY(Block)) {
+    S->Free = *static_cast<void **>(Block);
+    ++S->Used;
+    return Block;
+  }
+  return allocateSlow(H, Class);
+}
+
+// Large blocks: mappings of their own, in an open-addressing table keyed by
+// address (backward-shift deletion). The table's own storage is a mapping.
+
+struct LargeBlock {
+  uintptr_t Address; // 0: an empty slot.
+  size_t Bytes;      // Committed, usable from Address.
+  char *Map;         // The mapping and its size, for release.
+  size_t MapBytes;
+};
+
+SpinLock LargeLock;
+LargeBlock *LargeTable;
+size_t LargeCapacity; // A power of two.
+size_t LargeCount;
+
+// Freed mappings kept for reuse (at their whole size).
+constexpr unsigned CacheSlots = 16;
+constexpr size_t CacheLimit = size_t(64) << 20;
+struct CachedMap {
+  char *Map;
+  size_t MapBytes;
+} Cache[CacheSlots];
+unsigned CacheCount;
+size_t CacheBytes;
+
+size_t slotOf(uintptr_t Address) {
+  return size_t((Address >> 12) * 0x9E3779B97F4A7C15ull >> 20) &
+         (LargeCapacity - 1);
+}
+
+/// Under LargeLock.
+bool growTable() {
+  size_t Capacity = LargeCapacity ? LargeCapacity * 2 : 1024;
+  auto *Table =
+      static_cast<LargeBlock *>(pages::tryMap(Capacity * sizeof(LargeBlock)));
+  if (!Table)
+    return false;
+  LargeBlock *Old = LargeTable;
+  size_t OldCapacity = LargeCapacity;
+  LargeTable = Table;
+  LargeCapacity = Capacity;
+  for (size_t I = 0; I < OldCapacity; ++I) {
+    if (!Old[I].Address)
+      continue;
+    size_t Slot = slotOf(Old[I].Address);
+    while (Table[Slot].Address)
+      Slot = (Slot + 1) & (Capacity - 1);
+    Table[Slot] = Old[I];
+  }
+  if (Old)
+    pages::release(Old, OldCapacity * sizeof(LargeBlock));
+  return true;
+}
+
+/// Under LargeLock.
+LargeBlock *findLarge(const void *Block) {
+  uintptr_t Address = uintptr_t(Block);
+  for (size_t Slot = slotOf(Address);; Slot = (Slot + 1) & (LargeCapacity - 1))
+    if (LargeTable[Slot].Address == Address)
+      return &LargeTable[Slot];
+}
+
+/// Under LargeLock.
+void eraseLarge(LargeBlock *Entry) {
+  size_t Hole = size_t(Entry - LargeTable);
+  for (size_t Slot = (Hole + 1) & (LargeCapacity - 1);
+       LargeTable[Slot].Address; Slot = (Slot + 1) & (LargeCapacity - 1)) {
+    size_t Home = slotOf(LargeTable[Slot].Address);
+    // Move the entry into the hole unless its home lies in (Hole, Slot].
+    if (((Slot - Home) & (LargeCapacity - 1)) >=
+        ((Slot - Hole) & (LargeCapacity - 1))) {
+      LargeTable[Hole] = LargeTable[Slot];
+      Hole = Slot;
+    }
+  }
+  LargeTable[Hole].Address = 0;
+  --LargeCount;
+}
+
+/// A block of \p Bytes at a multiple of \p Alignment, its own mapping;
+/// \p Fresh tells whether it reads as zeros.
+LLVM_ATTRIBUTE_NOINLINE void *allocateLarge(size_t Bytes, size_t Alignment,
+                                            bool *Fresh) {
+  if (Bytes > (size_t(1) << 47))
+    return nullptr;
+  size_t Need = alignUp(Bytes, PageSize);
+  char *Map = nullptr;
+  size_t MapBytes = 0;
+  LargeLock.lock();
+  if (Alignment <= MapAlignment) {
+    // The smallest kept mapping that fits without wasting a quarter.
+    unsigned Best = CacheSlots;
+    for (unsigned I = 0; I < CacheCount; ++I)
+      if (Cache[I].MapBytes >= Need && Cache[I].MapBytes - Need <= Need / 4 &&
+          (Best == CacheSlots || Cache[I].MapBytes < Cache[Best].MapBytes))
+        Best = I;
+    if (Best != CacheSlots) {
+      Map = Cache[Best].Map;
+      MapBytes = Cache[Best].MapBytes;
+      CacheBytes -= MapBytes;
+      Cache[Best] = Cache[--CacheCount];
+    }
+  }
+  LargeLock.unlock();
+  if (Fresh)
+    *Fresh = !Map;
+  if (!Map) {
+    MapBytes = Need + (Alignment > MapAlignment ? Alignment : 0);
+    Map = static_cast<char *>(pages::tryMap(MapBytes));
+    if (!Map)
+      return nullptr;
+  }
+  char *Block = reinterpret_cast<char *>(alignUp(uintptr_t(Map), Alignment));
+  LargeLock.lock();
+  if ((LargeCount + 1) * 2 > LargeCapacity && !growTable()) {
+    LargeLock.unlock();
+    pages::release(Map, MapBytes);
+    return nullptr;
+  }
+  size_t Slot = slotOf(uintptr_t(Block));
+  while (LargeTable[Slot].Address)
+    Slot = (Slot + 1) & (LargeCapacity - 1);
+  LargeTable[Slot] = {uintptr_t(Block), MapBytes - size_t(Block - Map), Map,
+                      MapBytes};
+  ++LargeCount;
+  LargeLock.unlock();
+  return Block;
+}
+
+LLVM_ATTRIBUTE_NOINLINE void freeLarge(void *Block) {
+  LargeLock.lock();
+  LargeBlock *Entry = findLarge(Block);
+  char *Map = Entry->Map;
+  size_t MapBytes = Entry->MapBytes;
+  bool Keep = Block == Map && CacheCount < CacheSlots &&
+              CacheBytes + MapBytes <= CacheLimit;
+  eraseLarge(Entry);
+  if (Keep) {
+    Cache[CacheCount++] = {Map, MapBytes};
+    CacheBytes += MapBytes;
+  }
+  LargeLock.unlock();
+  if (!Keep)
+    pages::release(Map, MapBytes);
+}
+
+size_t largeSize(void *Block) {
+  LargeLock.lock();
+  size_t Bytes = findLarge(Block)->Bytes;
+  LargeLock.unlock();
+  return Bytes;
+}
+
+bool isSmall(const void *Block) {
+  return uintptr_t(Block) - uintptr_t(Region.Base) < Region.Bytes;
+}
+
+LLVM_ATTRIBUTE_ALWAYS_INLINE void *allocate(size_t Bytes) {
+  if (LLVM_LIKELY(Bytes - 1 < SmallLimit))
+    return allocateSmall(classOf(Bytes));
+  if (!Bytes)
+    return allocateSmall(0);
+  return allocateLarge(Bytes, PageSize, nullptr);
+}
+
+LLVM_ATTRIBUTE_ALWAYS_INLINE void deallocate(void *Block) {
+  if (LLVM_LIKELY(isSmall(Block))) {
+    Span *S = spanOf(Block);
+    Heap *H = ThreadHeap;
+    if (LLVM_LIKELY(S->Owner == H))
+      return freeOwned(H, S, Block);
+    return freeRemote(S->Owner, Block);
+  }
+  if (Block)
+    freeLarge(Block);
+}
+
+size_t usableSize(void *Block) {
+  return isSmall(Block) ? Classes.Size[spanOf(Block)->Class]
+                        : largeSize(Block);
+}
+
+void *reallocate(void *Block, size_t Bytes) {
+  if (!Block)
+    return allocate(Bytes);
+  size_t Old = usableSize(Block);
+  // In place while it fits and the block is not twice too large (or small).
+  if (Bytes <= Old && (Bytes >= Old / 2 || Old <= 64))
+    return Block;
+  void *New = allocate(Bytes);
+  if (!New)
+    return nullptr;
+  __builtin_memcpy(New, Block, Old < Bytes ? Old : Bytes);
+  deallocate(Block);
+  return New;
+}
+
+void *allocateZeroed(size_t Count, size_t Size) {
+  size_t Bytes;
+  if (__builtin_mul_overflow(Count, Size, &Bytes))
+    return nullptr;
+  if (Bytes - 1 < SmallLimit || !Bytes) {
+    void *Block = allocate(Bytes);
+    if (Block)
+      __builtin_memset(Block, 0, Bytes);
+    return Block;
+  }
+  bool Fresh;
+  void *Block = allocateLarge(Bytes, PageSize, &Fresh);
+  if (Block && !Fresh)
+    __builtin_memset(Block, 0, Bytes);
+  return Block;
+}
+
+void *allocateAligned(size_t Alignment, size_t Bytes) {
+  if (Alignment <= 16)
+    return allocate(Bytes);
+  if (Alignment & (Alignment - 1))
+    return nullptr;
+  // A class whose size is a multiple of the alignment: its blocks lie at such
+  // multiples from the start of a unit. The power of two at or above the size
+  // is a class.
+  size_t Need = Bytes < Alignment ? Alignment : Bytes;
+  if (Need <= SmallLimit) {
+    unsigned Class = classOf(Need);
+    while (Classes.Size[Class] & (Alignment - 1))
+      ++Class;
+    return allocateSmall(Class);
+  }
+  return allocateLarge(Bytes, Alignment < PageSize ? PageSize : Alignment,
+                       nullptr);
+}
+
+} // namespace
+
+void threadExit() {
+  Heap *H = ThreadHeap;
+  if (H == &EmptyHeap)
+    return;
+  ThreadHeap = &EmptyHeap;
+  RegionLock.lock();
+  poolUnits(H->Pool);
+  H->Pool = nullptr;
+  H->PoolCount = 0;
+  H->NextOrphan = Orphans;
+  Orphans = H;
+  RegionLock.unlock();
+}
+
+} // namespace zapalloc
+} // namespace llvm
+
+using namespace llvm::zapalloc;
+
+#ifdef _WIN32
+#define ZAP_RESTRICT __declspec(restrict)
+#else
+#define ZAP_RESTRICT
+#endif
+
+extern "C" {
+
+ZAP_RESTRICT void *malloc(size_t Bytes) { return allocate(Bytes); }
+void free(void *Block) { deallocate(Block); }
+ZAP_RESTRICT void *calloc(size_t Count, size_t Size) {
+  return allocateZeroed(Count, Size);
+}
+ZAP_RESTRICT void *realloc(void *Block, size_t Bytes) {
+  return reallocate(Block, Bytes);
+}
+void *aligned_alloc(size_t Alignment, size_t Bytes) {
+  return allocateAligned(Alignment, Bytes);
+}
+
+#ifdef _WIN32
+// The C runtime's own names of the same functions: an instrumented build
+// links the C runtime (profile.txt), whose start-up calls these; they must
+// not pull in its heap.
+ZAP_RESTRICT void *_malloc_base(size_t Bytes) { return allocate(Bytes); }
+void _free_base(void *Block) { deallocate(Block); }
+ZAP_RESTRICT void *_calloc_base(size_t Count, size_t Size) {
+  return allocateZeroed(Count, Size);
+}
+ZAP_RESTRICT void *_realloc_base(void *Block, size_t Bytes) {
+  return reallocate(Block, Bytes);
+}
+size_t _msize(void *Block) { return usableSize(Block); }
+size_t _msize_base(void *Block) { return usableSize(Block); }
+#endif
+
+} // extern "C"

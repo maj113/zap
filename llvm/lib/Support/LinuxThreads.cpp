@@ -28,6 +28,7 @@
 #if defined(__linux__) && defined(__x86_64__)
 
 #include "LinuxSyscalls.h"
+#include "llvm/Support/ZapAlloc.h"
 #include <atomic>
 #include <cerrno>
 #include <climits>
@@ -46,8 +47,6 @@
 
 using llvm::linux::syscall6;
 using llvm::linux::syscallFailed;
-
-extern "C" void rpmalloc_thread_finalize(int ReleaseCaches);
 
 namespace {
 long sys(long Number, long A = 0, long B = 0, long C = 0, long D = 0,
@@ -261,7 +260,7 @@ static int runThread(void *Argument) {
       KernelSigsetSize);
   T->Result = T->Start(T->Argument);
   runDestructors(T);
-  rpmalloc_thread_finalize(1);
+  llvm::zapalloc::threadExit();
   int Expected = Joinable;
   if (T->State.compare_exchange_strong(Expected, Exited))
     return 0; // The joiner (or a later detach) unmaps the thread.

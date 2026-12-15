@@ -16,7 +16,7 @@
 // whose own definitions these replace, so a test can compare the two.
 //
 // LinuxThreads.cpp holds the threads, thread-local storage, errno and exit;
-// LinuxTime.cpp the time zone; rpmalloc the heap.
+// LinuxTime.cpp the time zone; ZapAlloc.cpp the heap.
 //
 //===----------------------------------------------------------------------===//
 

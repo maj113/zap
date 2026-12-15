@@ -1,6 +1,6 @@
 # Zap's release: the x86-64 toolchains, built by Zap's own build tool (utils/zap/build) in its release mode
-# (--option lto_full: full LTO with -O3 back ends and parallel code generation, the fork's code generation, rpmalloc,
-# no stack protector; on Linux stripped images). The Zap release that utils/zap/build/toolchain.json pins (the
+# (--option lto_full: full LTO with -O3 back ends and parallel code generation, the fork's code generation, Zap's
+# heap, no stack protector; on Linux stripped images). The Zap release that utils/zap/build/toolchain.json pins (the
 # launchers fetch it and check its SHA-256; this workflow caches it) builds a stage 1 of this commit in the default
 # mode, and the stage 1 builds the release: the release's code generation always comes from its own source, so a
 # bootstrap's code generation bug never ships again.
@@ -366,7 +366,7 @@ jobs:
             fi
           done
           notes="Zap x86-64 toolchains built from $GITHUB_REPOSITORY@$GITHUB_SHA by its build tool (utils/zap/build/pgo.py, --option lto_full with PGO) with a stage 1 of the same commit, which the Zap release that utils/zap/build/toolchain.json pins built:
-          - zap-x86_64-windows.zip: clang, lld-link, llvm-ar, llvm-profdata and zap-build (static MSVC runtime, rpmalloc, no stack protector; imports only ntdll and kernel32). Each image is in it once: make clang++.exe a hard link to clang.exe, and ld.lld.exe and ld64.lld.exe hard links to lld-link.exe, after unpacking (the README's install steps do).
+          - zap-x86_64-windows.zip: clang, lld-link, llvm-ar, llvm-profdata and zap-build (static MSVC runtime, Zap's own heap, no stack protector; imports only ntdll and kernel32). Each image is in it once: make clang++.exe a hard link to clang.exe, and ld.lld.exe and ld64.lld.exe hard links to lld-link.exe, after unpacking (the README's install steps do).
           - zap-x86_64-linux.tar.xz: the same tools (no stack protector, stripped), with clang++, ld.lld and ld64.lld as symbolic links.
           - zap-x86_64-{windows,linux}.profdata.xz: the profiles they were built with, trained on Zap's own sources (pgo.py --profile rebuilds this release without training).
           bin/zap-build is the build tool projects' launchers run (the Windows archive also ships bin/zap-build-linux, which runs a Linux -Test's cases in WSL); zap-build --format prints the newest rules format it reads."

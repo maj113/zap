@@ -238,11 +238,12 @@ format helpers that the two targets and three formats use (`AArch64AttributePars
 `Win64EH`), the driver glue (`CommandLine`, `InitLLVM`, `Driver`,
 `PGOOptions`, `OptionStrCmp`, `VersionTuple`, `Chrono`, `Locale`, `Base64`, `JSON` for SARIF and
 Darwin SDK settings, `YAMLParser`/`YAMLTraits` for TextAPI, APINotes and clang multilib), the tool
-infrastructure that the retained passes still call (`Debug`, `ManagedStatic`), and allocator
-options (`rpmalloc`). Pass 2 deleted `Timer`, `TimeProfiler`, `Signposts`, `Statistic`,
-`DebugCounter`, `GraphWriter`/`DOTGraphTraits`, `DXILABI`, `DynamicLibrary`, `FileCollector`,
-`Compression`, `Jobserver`, the `VirtualFileSystem` layer, `LockFileManager`/`AdvisoryLock`/
-`ExponentialBackoff`, `ImmutableList`, `Uniformity` and the never-adopted `TextInterner`.
+infrastructure that the retained passes still call (`Debug`, `ManagedStatic`), and Zap's own
+heap (`ZapAlloc`, which replaced rpmalloc). Pass 2 deleted `Timer`, `TimeProfiler`,
+`Signposts`, `Statistic`, `DebugCounter`, `GraphWriter`/`DOTGraphTraits`, `DXILABI`,
+`DynamicLibrary`, `FileCollector`, `Compression`, `Jobserver`, the `VirtualFileSystem` layer,
+`LockFileManager`/`AdvisoryLock`/`ExponentialBackoff`, `ImmutableList`, `Uniformity` and the
+never-adopted `TextInterner`.
 A Support header stays only while a retained file outside Support names it;
 `android/zapcore_support.py` recomputes the dead set (it is empty on zap/main).
 
@@ -518,8 +519,6 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
   `-ftime-report`/`-time-passes`, `TimeProfiler`, `Statistic` with clang's
   `-save-stats`/`-stats-file`, `DebugCounter`, `Remarks`, `ToolDrivers/llvm-lib` and
   `GraphWriter` with every GraphViz viewer are deleted.)
-- `rpmalloc`: kept until a measured replacement exists; `LLVM_ENABLE_RPMALLOC` is the only
-  allocator switch (the snmalloc and mimalloc plumbing is deleted).
 - `ConvertEBCDIC` once Object's z/OS archives, ItaniumCXXABI's z/OS RTTI names and
   `-fexec-charset` go.
 - `Frontend/{OpenMP,Directive,Atomic,Offloading}`, `Frontend/HLSL` and `Frontend/OpenACC` are

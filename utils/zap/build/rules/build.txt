@@ -3,10 +3,10 @@
 # clang, lld, llvm-ar and llvm-profdata with the bootstrap toolchain of toolchain.json (a Zap release) into
 # BUILD/toolchain (bin, clang's resource headers, licences). The host is fixed, so there are no probes: config/ holds
 # the headers CMake's configure wrote for each host. Windows: clang's GNU driver with MSVC's STL, Release, the static
-# runtime, rpmalloc, no stack protector, -O3, Haswell without AVX2 and FMA, no FP contraction, no unwind tables, X86
+# runtime, Zap's heap, no stack protector, -O3, Haswell without AVX2 and FMA, no FP contraction, no unwind tables, X86
 # and AArch64, the fork's code generation options, lld-link's GNU command line, and the import and load checks of the
-# toolchain. Linux is the same configuration for clang++ but for rpmalloc, the processor and the fork's -mllvm options
-# (as on 12-13 nobody built Zap on Linux with them).
+# toolchain. Linux is the same configuration for clang++ but for the processor and the fork's -mllvm options (as on
+# 12-13 nobody built Zap on Linux with them).
 # A stock LLVM (ZAP_LLVM_BIN, no Zap release at hand) builds the default mode, the first stage of a bootstrap from
 # scratch: on Windows with --option stock (no fork options; its lld-link and llvm-lib take MSVC's options), on Linux as
 # it is. The toolchain of that stage then builds Zap in every mode (ZAP.md, "Bootstrapping from a stock LLVM").
@@ -70,7 +70,7 @@ if !stock
 flags -mllvm -enable-ipra -mllvm -x86-ipra-nocsr=false -mllvm -x86-function-alignment=1 -mllvm -x86-internal-cc
 # The links (every program is CRT: the entry mainCRTStartup, Entry.cpp's, linked with --nodefaultlib, so no C runtime
 # library is searched; an instrumented build's the C runtime's, profile.txt), lld-link's GNU command line, whose
-# section collection and folding are off unless asked for: rpmalloc replaces the allocator (-u malloc), the fork's
+# section collection and folding are off unless asked for: Zap's heap replaces the allocator (-u malloc), the fork's
 # code generation and lld's branch relaxation, a 10 MB stack, and --brepro (a time stamp from the image's content,
 # so two links of one tree, the release's too, give the same bytes). --option profile links without the relaxation,
 # as the PGO releases since toolchain-2026.12.10 do: lld-link orders the functions by the profile's call graph, and
@@ -149,14 +149,14 @@ include profile.txt
 include llvm.txt
 include clang.txt
 include lld.txt
-# The precompiled headers, each shared by the libraries that include what it holds (Support's Runtime.cpp
-# defines the C library's memory and string functions, so it must not see their declarations in pch.h, and
-# MathFunctions.cpp builds LLVM libc's math with libc's own headers)
+# The precompiled headers, each shared by the libraries that include what it holds (Support's Runtime.cpp and
+# ZapAlloc.cpp define the C library's memory, string and heap functions, so they must not see their declarations in
+# pch.h, and MathFunctions.cpp builds LLVM libc's math with libc's own headers)
 precompile LLVMSupport llvm/Support/pch.h TARGETS LLVMTargetParser LLVMOption LLVMBinaryFormat
     LLVMDebugInfoDWARFLowLevel LLVMBitstreamReader llvm-profdata LLVMCodeGenTypes LLVMDebugInfoDWARF
     LLVMDebugInfoCodeView LLVMTextAPI LLVMWindowsManifest LLVMWindowsDriver LLVMDebugInfoMSF LLVMDebugInfoPDB lld
     EXCLUDE windows:debuginfo:llvm/lib/Support/CrashRecoveryContext
-    llvm/lib/Support/Runtime llvm/lib/Support/MathFunctions
+    llvm/lib/Support/Runtime llvm/lib/Support/ZapAlloc llvm/lib/Support/MathFunctions
 precompile clangBasic clang/Basic/pch.h TARGETS clangLex clangOptions clangFrontendTool clangDriver clangEdit
 precompile LLVMMC llvm/MC/pch.h TARGETS LLVMMCParser LLVMX86Info LLVMX86Desc LLVMX86AsmParser LLVMAArch64Utils
     LLVMAArch64Info LLVMAArch64Desc LLVMAArch64AsmParser
