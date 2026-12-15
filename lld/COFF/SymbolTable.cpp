@@ -136,7 +136,9 @@ getSymbolLocations(ObjFile *file, uint32_t symIndex, size_t maxStrings) {
 
   if (numLocations == 0)
     return std::make_pair(
-        std::vector<std::string>{"\n>>> referenced by " + toString(file)}, 1);
+        std::vector<std::string>{
+            (Twine("\n>>> referenced by ") + toString(file)).str()},
+        1);
 
   std::vector<std::string> symbolLocations(locations.size());
   size_t i = 0;
@@ -670,7 +672,7 @@ static std::string getSourceLocation(InputFile *file, SectionChunk *sc,
     return getSourceLocationObj(o, sc, offset, name);
   if (auto *b = dyn_cast<BitcodeFile>(file))
     return getSourceLocationBitcode(b);
-  return "\n>>> defined at " + toString(file);
+  return (Twine("\n>>> defined at ") + toString(file)).str();
 }
 
 // Construct and print an error message in the form of:
