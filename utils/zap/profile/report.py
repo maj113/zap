@@ -41,7 +41,7 @@ PHASES = [
     ("bitcode read", r"^llvm/lib/Bitcode/Reader/", None),
     ("IR link (IRMover)", r"^llvm/lib/Linker/", None),
     ("front end: preprocess/lex", r"^clang/lib/Lex/", None),
-    ("front end: constant evaluation", r"^clang/lib/AST/(ExprConstant\.cpp|ByteCode/)", None),
+    ("front end: constant evaluation", r"^clang/lib/AST/ExprConstant\.cpp", None),
     ("front end: template instantiation", r"^clang/lib/Sema/(SemaTemplateInstantiate|SemaTemplateDeduction|"
                                           r"SemaConcept)", None),
     ("front end: Sema", r"^clang/lib/Sema/", None),

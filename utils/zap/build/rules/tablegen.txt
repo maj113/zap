@@ -382,5 +382,4 @@ objects clang_tables ${generated}/clang/include/clang/AST/ AbstractBasicReader.i
     ${generated}/clang/include/clang/Sema/ AttrIsTypeDependent.inc AttrParsedAttrImpl.inc AttrParsedAttrKinds.inc
     AttrSpellingListIndex.inc AttrTemplateInstantiate.inc ${generated}/clang/include/clang/Serialization/
     AttrPCHRead.inc AttrPCHWrite.inc
-objects lld_tables ${generated}/lld/COFF/ Directives.inc Options.inc ${generated}/lld/ELF/ Options.inc
-    ${generated}/lld/MachO/ Options.inc
+objects lld_tables ${generated}/lld/COFF/ Directives.inc ${generated}/lld/include/lld/Common/ Options.inc

@@ -37,7 +37,7 @@ library clangAST clang/lib/AST/ APValue ASTConcept ASTConsumer ASTContext ASTDia
     CommentLexer CommentParser CommentSema ComparisonCategories ComputeDependence CXXInheritance Decl
     DeclarationName DeclBase DeclCXX DeclFriend DeclGroup DeclPrinter DeclTemplate
     DynamicRecursiveASTVisitor Expr ExprClassification ExprConcepts ExprConstant ExprCXX
-    ExternalASTSource FormatString InferAlloc clang/lib/AST/ByteCode/ State clang/lib/AST/ ItaniumCXXABI ItaniumMangle
+    ExternalASTSource FormatString InferAlloc ItaniumCXXABI ItaniumMangle
     Mangle MicrosoftCXXABI MicrosoftMangle NestedNameSpecifier ODRHash OSLog ParentMap
     PrintfFormatString Randstruct RawCommentList RecordLayout RecordLayoutBuilder ScanfFormatString
     Stmt StmtCXX StmtIterator StmtPrinter StmtProfile TemplateBase TemplateName
