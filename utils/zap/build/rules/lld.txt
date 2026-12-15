@@ -33,5 +33,4 @@ program lld CRT lld/tools/lld/ lld ${generated}/lld/tools/lld/ lld-driver llvm/r
     LLVMInstCombine LLVMTransformUtils LLVMAnalysis LLVMProfileData LLVMObject LLVMMCParser LLVMMC
     LLVMDebugInfoDWARFLowLevel LLVMIRReader LLVMBitReader LLVMCore LLVMOption LLVMBitstreamReader LLVMTextAPI
     LLVMBinaryFormat windows:ntdll linux:LLVMTargetParser linux:LLVMSupport LLVMDemangle
-    windows:kernel32 windows:user32 windows:gdi32 windows:winspool windows:shell32 windows:ole32 windows:oleaut32
-    windows:uuid windows:comdlg32 windows:advapi32 instrument:clang_rt.profile
+    windows:kernel32 instrument:clang_rt.profile
