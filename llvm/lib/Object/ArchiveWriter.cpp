@@ -75,7 +75,7 @@ sortedSymbols(const StringMap<uint16_t> &Map) {
 }
 
 NewArchiveMember::NewArchiveMember(MemoryBufferRef BufRef)
-    : Buf(MemoryBuffer::getMemBuffer(BufRef, false)),
+    : Buf(MemoryBuffer::getMemBuffer(BufRef, false).release()),
       MemberName(BufRef.getBufferIdentifier()) {}
 
 object::Archive::Kind NewArchiveMember::detectKindFromObject() const {
@@ -121,13 +121,13 @@ NewArchiveMember::getOldMember(const object::Archive::Child &OldMember,
     return BufOrErr.takeError();
 
   NewArchiveMember M;
-  M.Buf = MemoryBuffer::getMemBuffer(*BufOrErr, false);
+  M.Buf = MemoryBuffer::getMemBuffer(*BufOrErr, false).release();
   M.MemberName = M.Buf->getBufferIdentifier();
   if (!Deterministic) {
     Expected<uint64_t> ModTimeOrErr = OldMember.getLastModified();
     if (!ModTimeOrErr)
       return ModTimeOrErr.takeError();
-    M.ModTime = sys::toTimePoint(*ModTimeOrErr);
+    M.ModTime = *ModTimeOrErr;
     Expected<unsigned> UIDOrErr = OldMember.getUID();
     if (!UIDOrErr)
       return UIDOrErr.takeError();
@@ -171,11 +171,10 @@ Expected<NewArchiveMember> NewArchiveMember::getFile(StringRef FileName,
     return errorCodeToError(EC);
 
   NewArchiveMember M;
-  M.Buf = std::move(*MemberBufferOrErr);
+  M.Buf = MemberBufferOrErr->release();
   M.MemberName = M.Buf->getBufferIdentifier();
   if (!Deterministic) {
-    M.ModTime = std::chrono::time_point_cast<std::chrono::seconds>(
-        Status.getLastModificationTime());
+    M.ModTime = sys::toTimeT(Status.getLastModificationTime());
     M.UID = Status.getUser();
     M.GID = Status.getGroup();
     M.Perms = Status.permissions();
@@ -226,10 +225,10 @@ template <class T> static void printLE(raw_ostream &Out, T Val) {
   support::endian::write(Out, Val, llvm::endianness::little);
 }
 
-static void printRestOfMemberHeader(
-    raw_ostream &Out, const sys::TimePoint<std::chrono::seconds> &ModTime,
-    unsigned UID, unsigned GID, unsigned Perms, uint64_t Size) {
-  printWithSpacePadding(Out, sys::toTimeT(ModTime), 12);
+static void printRestOfMemberHeader(raw_ostream &Out, int64_t ModTime,
+                                    unsigned UID, unsigned GID, unsigned Perms,
+                                    uint64_t Size) {
+  printWithSpacePadding(Out, ModTime, 12);
 
   // The format has only 6 chars for uid and gid. Truncate if the provided
   // values don't fit.
@@ -241,19 +240,17 @@ static void printRestOfMemberHeader(
   Out << "`\n";
 }
 
-static void
-printGNUSmallMemberHeader(raw_ostream &Out, StringRef Name,
-                          const sys::TimePoint<std::chrono::seconds> &ModTime,
-                          unsigned UID, unsigned GID, unsigned Perms,
-                          uint64_t Size) {
+static void printGNUSmallMemberHeader(raw_ostream &Out, StringRef Name,
+                                      int64_t ModTime, unsigned UID,
+                                      unsigned GID, unsigned Perms,
+                                      uint64_t Size) {
   printWithSpacePadding(Out, Twine(Name) + "/", 16);
   printRestOfMemberHeader(Out, ModTime, UID, GID, Perms, Size);
 }
 
-static void
-printBSDMemberHeader(raw_ostream &Out, uint64_t Pos, StringRef Name,
-                     const sys::TimePoint<std::chrono::seconds> &ModTime,
-                     unsigned UID, unsigned GID, unsigned Perms, uint64_t Size) {
+static void printBSDMemberHeader(raw_ostream &Out, uint64_t Pos, StringRef Name,
+                                 int64_t ModTime, unsigned UID, unsigned GID,
+                                 unsigned Perms, uint64_t Size) {
   uint64_t PosAfterHeader = Pos + 60 + Name.size();
   // Pad so that even 64 bit object files are aligned.
   unsigned Pad = offsetToAlignment(PosAfterHeader, Align(8));
@@ -288,7 +285,7 @@ static void
 printMemberHeader(raw_ostream &Out, uint64_t Pos, raw_ostream &StringTable,
                   StringMap<uint64_t> &MemberNames, object::Archive::Kind Kind,
                   bool Thin, const NewArchiveMember &M, StringRef MemberName,
-                  sys::TimePoint<std::chrono::seconds> ModTime, uint64_t Size) {
+                  int64_t ModTime, uint64_t Size) {
   if (isBSDLike(Kind))
     return printBSDMemberHeader(Out, Pos, MemberName, ModTime, M.UID, M.GID,
                                 M.Perms, Size);
@@ -339,12 +336,13 @@ static MemberData computeStringTable(StringRef Names) {
   return {{}, std::move(Header), Names, Pad ? "\n" : ""};
 }
 
-static sys::TimePoint<std::chrono::seconds> now(bool Deterministic) {
+static int64_t now(bool Deterministic) {
   using namespace std::chrono;
 
   if (!Deterministic)
-    return time_point_cast<seconds>(system_clock::now());
-  return sys::TimePoint<seconds>();
+    return duration_cast<seconds>(system_clock::now().time_since_epoch())
+        .count();
+  return 0;
 }
 
 static bool isArchiveSymbol(const object::BasicSymbolRef &S) {
@@ -689,7 +687,7 @@ computeMemberData(raw_ostream &StringTable, raw_ostream &SymNames,
                   object::Archive::Kind Kind, bool Thin, bool Deterministic,
                   SymtabWritingMode NeedSymbols, SymMap *SymMap,
                   LLVMContext &Context, ArrayRef<NewArchiveMember> NewMembers,
-                  std::optional<bool> IsEC, function_ref<void(Error)> Warn) {
+                  BoolOrDefault IsEC, function_ref<void(Error)> Warn) {
   static char PaddingData[8] = {'\n', '\n', '\n', '\n', '\n', '\n', '\n', '\n'};
   uint64_t Pos = 0;
 
@@ -797,8 +795,8 @@ computeMemberData(raw_ostream &StringTable, raw_ostream &SymNames,
   }
 
   if (SymMap) {
-    if (IsEC) {
-      SymMap->UseECMap = *IsEC;
+    if (IsEC != BoolOrDefault::Default) {
+      SymMap->UseECMap = IsEC == BoolOrDefault::True;
     } else {
       // When IsEC is not specified by the caller, use it when we have both
       // any ARM64 object (ARM64 or ARM64EC) and any EC object (ARM64EC or
@@ -847,10 +845,10 @@ computeMemberData(raw_ostream &StringTable, raw_ostream &SymNames,
         offsetToAlignment(D.Data.size() + MemberPadding, Align(2));
     D.Padding = StringRef(PaddingData, MemberPadding + TailPadding);
 
-    sys::TimePoint<std::chrono::seconds> ModTime;
+    int64_t ModTime;
     if (UniqueTimestamps)
       // Increment timestamp for each file of a given name.
-      ModTime = sys::toTimePoint(FilenameCount[MemberName]++);
+      ModTime = FilenameCount[MemberName]++;
     else
       ModTime = M->ModTime;
 
@@ -891,7 +889,7 @@ Error writeArchiveToStream(raw_ostream &Out,
                            ArrayRef<NewArchiveMember> NewMembers,
                            SymtabWritingMode WriteSymtab,
                            object::Archive::Kind Kind, bool Deterministic,
-                           bool Thin, std::optional<bool> IsEC,
+                           bool Thin, BoolOrDefault IsEC,
                            function_ref<void(Error)> Warn) {
   assert((!Thin || !isBSDLike(Kind)) && "Only the gnu format has a thin mode");
 
@@ -1028,16 +1026,19 @@ void warnToStderr(Error Err) {
 Error writeArchive(StringRef ArcName, ArrayRef<NewArchiveMember> NewMembers,
                    SymtabWritingMode WriteSymtab, object::Archive::Kind Kind,
                    bool Deterministic, bool Thin,
-                   std::unique_ptr<MemoryBuffer> OldArchiveBuf,
-                   std::optional<bool> IsEC, function_ref<void(Error)> Warn) {
+                   MemoryBuffer *OldArchiveBuf, BoolOrDefault IsEC,
+                   function_ref<void(Error)> Warn) {
   Expected<sys::fs::TempFile> Temp =
       sys::fs::TempFile::create(ArcName + ".temp-archive-%%%%%%%.a");
-  if (!Temp)
+  if (!Temp) {
+    delete OldArchiveBuf;
     return Temp.takeError();
+  }
   raw_fd_ostream Out(Temp->FD, false);
 
   if (Error E = writeArchiveToStream(Out, NewMembers, WriteSymtab, Kind,
                                      Deterministic, Thin, IsEC, Warn)) {
+    delete OldArchiveBuf;
     if (Error DiscardError = Temp->discard())
       return joinErrors(std::move(E), std::move(DiscardError));
     return E;
@@ -1053,7 +1054,7 @@ Error writeArchive(StringRef ArcName, ArrayRef<NewArchiveMember> NewMembers,
   // only renamed. So by freeing this buffer, this ensures that
   // the last open handle on the destination file, if any, is
   // closed before we attempt to rename.
-  OldArchiveBuf.reset();
+  delete OldArchiveBuf;
 
   return Temp->keep(ArcName);
 }
