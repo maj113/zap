@@ -27,15 +27,6 @@
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/StringSaver.h"
 #include "llvm/Support/raw_ostream.h"
-#include <cassert>
-#include <climits>
-#include <cstddef>
-#include <functional>
-#include <initializer_list>
-#include <optional>
-#include <string>
-#include <type_traits>
-#include <vector>
 
 namespace llvm {
 
