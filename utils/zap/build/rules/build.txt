@@ -125,7 +125,6 @@ configure ${host}/llvm/Config/config.h ${generated}/llvm/include/llvm/Config/con
 configure ${host}/llvm/Config/llvm-config.h ${generated}/llvm/include/llvm/Config/llvm-config.h
 configure ${config}/llvm/Config/abi-breaking.h ${generated}/llvm/include/llvm/Config/abi-breaking.h
 configure ${config}/llvm/Config/Targets.def ${generated}/llvm/include/llvm/Config/Targets.def
-configure ${config}/llvm/Config/Targets.h ${generated}/llvm/include/llvm/Config/Targets.h
 configure ${config}/llvm/Config/AsmParsers.def ${generated}/llvm/include/llvm/Config/AsmParsers.def
 configure ${config}/llvm/Config/AsmPrinters.def ${generated}/llvm/include/llvm/Config/AsmPrinters.def
 configure ${host}/clang/Config/config.h ${generated}/clang/include/clang/Config/config.h
