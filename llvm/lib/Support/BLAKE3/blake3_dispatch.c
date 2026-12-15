@@ -43,6 +43,13 @@
 #define MAYBE_UNUSED(x) (void)((x))
 
 #if defined(IS_X86)
+#if !defined(_MSC_VER)
+// cpuid writes rbx, the base pointer of a function that realigns its stack and
+// has a dynamic alloca. A cpuid inlined into one with rbx as an output stops
+// the X86 frame lowering ("Interference usage of base pointer"): cpuid.h swaps
+// rbx with a free register around the instruction instead.
+#include <cpuid.h>
+#endif
 static uint64_t xgetbv(void) {
 #if defined(_MSC_VER)
   return _xgetbv(0);
@@ -57,9 +64,7 @@ static void cpuid(uint32_t out[4], uint32_t id) {
 #if defined(_MSC_VER)
   __cpuid((int *)out, id);
 #else
-  __asm__ __volatile__("cpuid\n"
-                       : "=a"(out[0]), "=b"(out[1]), "=c"(out[2]), "=d"(out[3])
-                       : "a"(id));
+  __cpuid(id, out[0], out[1], out[2], out[3]);
 #endif
 }
 
@@ -67,9 +72,7 @@ static void cpuidex(uint32_t out[4], uint32_t id, uint32_t sid) {
 #if defined(_MSC_VER)
   __cpuidex((int *)out, id, sid);
 #else
-  __asm__ __volatile__("cpuid\n"
-                       : "=a"(out[0]), "=b"(out[1]), "=c"(out[2]), "=d"(out[3])
-                       : "a"(id), "c"(sid));
+  __cpuid_count(id, sid, out[0], out[1], out[2], out[3]);
 #endif
 }
 
