@@ -33,7 +33,6 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/FoldingSet.h"
-#include "llvm/ADT/FunctionExtras.h"
 #include "llvm/ADT/PointerUnion.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
@@ -138,7 +137,6 @@ class Preprocessor {
   friend class VAOptDefinitionContext;
   friend class VariadicMacroScopeGuard;
 
-  llvm::unique_function<void(const clang::Token &)> OnToken;
   const PreprocessorOptions &PPOpts;
   DiagnosticsEngine        *Diags;
   const LangOptions &LangOpts;
@@ -322,9 +320,6 @@ private:
   /// The number of (LexLevel 0) preprocessor tokens.
   unsigned TokenCount = 0;
 
-  /// Preprocess every token regardless of LexLevel.
-  bool PreprocessToken = false;
-
   /// The maximum number of (LexLevel 0) tokens before issuing a -Wmax-tokens
   /// warning, or zero for unlimited.
   unsigned MaxTokens = 0;
@@ -393,16 +388,6 @@ private:
   /// Actions invoked when some preprocessor activity is
   /// encountered (e.g. a file is \#included, etc).
   std::unique_ptr<PPCallbacks> Callbacks;
-
-  struct MacroExpandsInfo {
-    Token Tok;
-    MacroDefinition MD;
-    SourceRange Range;
-
-    MacroExpandsInfo(Token Tok, MacroDefinition MD, SourceRange Range)
-        : Tok(Tok), MD(MD), Range(Range) {}
-  };
-  SmallVector<MacroExpandsInfo, 2> DelayedMacroExpandsCallbacks;
 
   /// The state of a macro for an identifier: its latest directive.
   class MacroState {
@@ -670,15 +655,6 @@ public:
   };
 
   SourceLocation getMaxTokensOverrideLoc() const { return MaxTokensOverrideLoc; }
-
-  /// Register a function that would be called on each token in the final
-  /// expanded token stream.
-  /// This also reports annotation tokens produced by the parser.
-  void setTokenWatcher(llvm::unique_function<void(const clang::Token &)> F) {
-    OnToken = std::move(F);
-  }
-
-  void setPreprocessToken(bool Preprocess) { PreprocessToken = Preprocess; }
 
   bool isMacroDefined(StringRef Id) {
     return isMacroDefined(&Identifiers.get(Id));
@@ -1453,25 +1429,20 @@ public:
   ///
   /// If \p ExtraToks not null, the extra tokens will be saved in this
   /// container.
-  ///
-  /// \return The location of the end of the directive (the terminating
-  /// newline).
-  SourceLocation
-  CheckEndOfDirective(StringRef DirType, bool EnableMacros = false,
-                      SmallVectorImpl<Token> *ExtraToks = nullptr);
+  void CheckEndOfDirective(StringRef DirType, bool EnableMacros = false,
+                           SmallVectorImpl<Token> *ExtraToks = nullptr);
 
   /// Read and discard all tokens remaining on the current line until
-  /// the tok::eod token is found. Returns the range of the skipped tokens.
-  SourceRange
+  /// the tok::eod token is found.
+  void
   DiscardUntilEndOfDirective(SmallVectorImpl<Token> *DiscardedToks = nullptr) {
     Token Tmp;
-    return DiscardUntilEndOfDirective(Tmp, DiscardedToks);
+    DiscardUntilEndOfDirective(Tmp, DiscardedToks);
   }
 
   /// Same as above except retains the token that was found.
-  SourceRange
-  DiscardUntilEndOfDirective(Token &Tok,
-                             SmallVectorImpl<Token> *DiscardedToks = nullptr);
+  void DiscardUntilEndOfDirective(Token &Tok,
+                                  SmallVectorImpl<Token> *DiscardedToks = nullptr);
 
   /// Returns true if the preprocessor has seen a use of
   /// __DATE__ or __TIME__ in the file so far.
@@ -1656,10 +1627,8 @@ private:
   /// \p FoundElse is false, then \#else directives are ok, if not, then we have
   /// already seen one so a \#else directive is a duplicate.  When this returns,
   /// the caller can lex the first valid token.
-  void SkipExcludedConditionalBlock(SourceLocation HashTokenLoc,
-                                    SourceLocation IfTokenLoc,
-                                    bool FoundNonSkipPortion, bool FoundElse,
-                                    SourceLocation ElseLoc = SourceLocation());
+  void SkipExcludedConditionalBlock(SourceLocation IfTokenLoc,
+                                    bool FoundNonSkipPortion, bool FoundElse);
 
   /// Information about the result for evaluating an expression for a
   /// preprocessor directive.
@@ -1669,9 +1638,6 @@ private:
 
     /// Whether the expression was evaluated as true or not.
     bool Conditional;
-
-    /// The source range for the expression.
-    SourceRange ExprRange;
   };
 
   /// Evaluate an integer constant expression that may occur after a
@@ -1857,14 +1823,12 @@ private:
   void HandleUndefDirective();
 
   // Conditional Inclusion.
-  void HandleIfdefDirective(Token &Result, const Token &HashToken,
-                            bool isIfndef, bool ReadAnyTokensBeforeDirective);
-  void HandleIfDirective(Token &IfToken, const Token &HashToken,
-                         bool ReadAnyTokensBeforeDirective);
+  void HandleIfdefDirective(Token &Result, bool isIfndef,
+                            bool ReadAnyTokensBeforeDirective);
+  void HandleIfDirective(Token &IfToken, bool ReadAnyTokensBeforeDirective);
   void HandleEndifDirective(Token &EndifToken);
-  void HandleElseDirective(Token &Result, const Token &HashToken);
-  void HandleElifFamilyDirective(Token &ElifToken, const Token &HashToken,
-                                 tok::PPKeywordKind Kind);
+  void HandleElseDirective(Token &Result);
+  void HandleElifFamilyDirective(Token &ElifToken, tok::PPKeywordKind Kind);
 
   // Pragmas.
   void HandlePragmaDirective(PragmaIntroducer Introducer);
@@ -1874,7 +1838,7 @@ private:
 
 public:
   void HandlePragmaOnce(Token &OnceTok);
-  void HandlePragmaMark(Token &MarkTok);
+  void HandlePragmaMark();
   void HandlePragmaPoison();
   void HandlePragmaSystemHeader(Token &SysHeaderTok);
   void HandlePragmaDependency(Token &DependencyTok);

@@ -2657,11 +2657,6 @@ void PragmaDetectMismatchHandler::HandlePragma(Preprocessor &PP,
     return;
   }
 
-  // If the pragma is lexically sound, notify any interested PPCallbacks.
-  if (PP.getPPCallbacks())
-    PP.getPPCallbacks()->PragmaDetectMismatch(DetectMismatchLoc, NameString,
-                                              ValueString);
-
   Actions.ActOnPragmaDetectMismatch(DetectMismatchLoc, NameString, ValueString);
 }
 
@@ -2755,10 +2750,6 @@ void PragmaCommentHandler::HandlePragma(Preprocessor &PP,
   // Skip further processing for well-formed copyright with an empty string.
   if (Kind == PCK_Copyright && ArgumentString.empty())
     return;
-
-  // If the pragma is lexically sound, notify any interested PPCallbacks.
-  if (PP.getPPCallbacks())
-    PP.getPPCallbacks()->PragmaComment(CommentLoc, II, ArgumentString);
 
   Actions.ActOnPragmaMSComment(CommentLoc, Kind, ArgumentString);
 }
