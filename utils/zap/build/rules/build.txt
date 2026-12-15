@@ -106,7 +106,7 @@ flags -fPIC -fno-semantic-interposition cxx:-fvisibility-inlines-hidden -Werror=
     cxx:-Wsuggest-override -Wstring-conversion cxx:-Wno-pass-failed -Wmisleading-indentation -Wctad-maybe-unsupported
     -fdiagnostics-color -ffunction-sections -fdata-sections cxx:-Xclang cxx:-fno-pch-timestamp
     -fno-asynchronous-unwind-tables -fno-unwind-tables -O3 -DNDEBUG cxx:-fno-exceptions cxx:-fno-rtti
-link -fuse-ld=lld -Wl,-z,pack-relative-relocs -Wl,--color-diagnostics -Xlinker --gc-sections
+link -fuse-ld=lld -Wl,-z,pack-relative-relocs -Wl,--color-diagnostics -Xlinker --gc-sections -Wl,--icf=all
 # Release mode (--option lto_full): full LTO, the code generation on ${lto_threads} threads, no stack protector, the
 # fork's code generation in every compile and LTO back end, and no symbol tables; --option profile as on Windows
 flags lto_full:-flto=full lto_full:-fno-stack-protector lto_full:-mllvm lto_full:-enable-ipra lto_full:-mllvm
