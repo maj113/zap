@@ -55,12 +55,6 @@ void initLLVMToSEHAndCVRegMapping(MCRegisterInfo *MRI);
 
 /// \param Op operand # of the memory operand.
 ///
-/// \returns true if the specified instruction has a 16-bit memory operand.
-bool is16BitMemOperand(const MCInst &MI, unsigned Op,
-                       const MCSubtargetInfo &STI);
-
-/// \param Op operand # of the memory operand.
-///
 /// \returns true if the specified instruction has a 32-bit memory operand.
 bool is32BitMemOperand(const MCInst &MI, unsigned Op);
 

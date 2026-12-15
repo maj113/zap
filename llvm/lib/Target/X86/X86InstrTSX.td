@@ -26,8 +26,6 @@ def XBEGIN : I<0, Pseudo, (outs GR32:$dst), (ins),
              Requires<[HasRTM]>;
 
 let isBranch = 1, isTerminator = 1, Defs = [EAX] in {
-def XBEGIN_2 : Ii16PCRel<0xc7, MRM_F8, (outs), (ins brtarget16:$dst),
-                         "xbegin\t$dst", []>, OpSize16;
 def XBEGIN_4 : Ii32PCRel<0xc7, MRM_F8, (outs), (ins brtarget32:$dst),
                          "xbegin\t$dst", []>, OpSize32;
 }

@@ -572,8 +572,7 @@ def ADLPWriteResGroup6 : SchedWriteRes<[]> {
 def : InstRW<[ADLPWriteResGroup6], (instregex "^(ADD|SUB)64ri8$",
                                               "^(DE|IN)C64r$",
                                               "^MOV64rr((_REV)?)$")>;
-def : InstRW<[ADLPWriteResGroup6], (instrs CLC,
-                                           JMP_2)>;
+def : InstRW<[ADLPWriteResGroup6], (instrs CLC)>;
 
 def ADLPWriteResGroup7 : SchedWriteRes<[ADLPPort00_01_05_06_11, ADLPPort02_03_10, ADLPPort04_09, ADLPPort07_08]> {
   let Latency = 13;
@@ -742,7 +741,7 @@ def ADLPWriteResGroup29 : SchedWriteRes<[ADLPPort00_01_05_06_11, ADLPPort04_09, 
   let Latency = 5;
   let NumMicroOps = 3;
 }
-def : InstRW<[ADLPWriteResGroup29], (instregex "^MOV16o(16|32|64)a$")>;
+def : InstRW<[ADLPWriteResGroup29], (instrs MOV16o64a)>;
 def : InstRW<[ADLPWriteResGroup29], (instrs CLWB)>;
 
 def ADLPWriteResGroup30 : SchedWriteRes<[ADLPPort00_01_05_06_11, ADLPPort02_03_10]> {
@@ -1379,7 +1378,7 @@ def ADLPWriteResGroup126 : SchedWriteRes<[ADLPPort00_01_05_06_11, ADLPPort02_03_
   let Latency = 5;
   let NumMicroOps = 2;
 }
-def : InstRW<[ADLPWriteResGroup126], (instregex "^MOV16ao(16|32|64)$")>;
+def : InstRW<[ADLPWriteResGroup126], (instrs MOV16ao64)>;
 
 def ADLPWriteResGroup127 : SchedWriteRes<[ADLPPort01, ADLPPort04_09, ADLPPort07_08]> {
   let Latency = 12;
@@ -1396,14 +1395,12 @@ def : InstRW<[ADLPWriteResGroup128], (instregex "^MOV(16|32|64)rs$",
                                                 "^S(TR|LDT)16r$")>;
 
 def ADLPWriteResGroup129 : SchedWriteRes<[ADLPPort02_03_10]>;
-def : InstRW<[ADLPWriteResGroup129], (instregex "^MOV32ao(16|32|64)$")>;
-def : InstRW<[ADLPWriteResGroup129], (instrs MOV64ao64)>;
+def : InstRW<[ADLPWriteResGroup129], (instrs MOV32ao64, MOV64ao64)>;
 
 def ADLPWriteResGroup130 : SchedWriteRes<[ADLPPort00_01_05_06_11, ADLPPort04_09, ADLPPort07_08]> {
   let NumMicroOps = 3;
 }
-def : InstRW<[ADLPWriteResGroup130], (instregex "^MOV(8|32)o(16|32)a$",
-                                                "^MOV(8|32|64)o64a$")>;
+def : InstRW<[ADLPWriteResGroup130], (instregex "^MOV(8|32|64)o64a$")>;
 
 def ADLPWriteResGroup131 : SchedWriteRes<[ADLPPort00_01_05_06_11]> {
   let Latency = 0;
@@ -1412,23 +1409,12 @@ def : InstRW<[ADLPWriteResGroup131], (instregex "^MOV32rr((_REV)?)$",
                                                 "^MOVZX(32|64)rr8$")>;
 def : InstRW<[ADLPWriteResGroup131], (instrs MOVZX32rr8_NOREX)>;
 
-def ADLPWriteResGroup132 : SchedWriteRes<[ADLPPort02_03_10]> {
-  let Latency = 5;
-}
-def : InstRW<[ADLPWriteResGroup132], (instrs MOV64ao32)>;
-
 def ADLPWriteResGroup133 : SchedWriteRes<[ADLPPort00_01, ADLPPort00_01_05, ADLPPort00_01_05_06_11, ADLPPort00_06, ADLPPort01, ADLPPort01_05_11, ADLPPort04_09, ADLPPort05, ADLPPort07_08]> {
   let ReleaseAtCycles = [1, 2, 4, 16, 7, 2, 2, 12, 2];
   let Latency = 217;
   let NumMicroOps = 48;
 }
 def : InstRW<[ADLPWriteResGroup133], (instrs MOV64dr)>;
-
-def ADLPWriteResGroup134 : SchedWriteRes<[ADLPPort04_09, ADLPPort07_08]> {
-  let Latency = 12;
-  let NumMicroOps = 2;
-}
-def : InstRW<[ADLPWriteResGroup134], (instrs MOV64o32a)>;
 
 def ADLPWriteResGroup135 : SchedWriteRes<[ADLPPort00_01_05_06_11, ADLPPort00_06, ADLPPort05]> {
   let Latency = AlderlakePModel.MaxLatency;
@@ -1446,7 +1432,7 @@ def : InstRW<[ADLPWriteResGroup136], (instrs MOV64rd)>;
 def ADLPWriteResGroup137 : SchedWriteRes<[ADLPPort00_01_05_06_11, ADLPPort02_03_10]> {
   let NumMicroOps = 2;
 }
-def : InstRW<[ADLPWriteResGroup137], (instregex "^MOV8ao(16|32|64)$")>;
+def : InstRW<[ADLPWriteResGroup137], (instrs MOV8ao64)>;
 
 def ADLPWriteResGroup138 : SchedWriteRes<[ADLPPort04_09, ADLPPort07_08]> {
   let Latency = 13;

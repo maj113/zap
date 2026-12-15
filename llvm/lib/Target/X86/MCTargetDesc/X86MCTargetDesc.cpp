@@ -51,11 +51,6 @@ static bool isMemOperand(const MCInst &MI, unsigned Op, unsigned RegClassID) {
          (Index.isReg() && Index.getReg() && RC.contains(Index.getReg()));
 }
 
-bool X86_MC::is16BitMemOperand(const MCInst &MI, unsigned Op,
-                               const MCSubtargetInfo &STI) {
-  return isMemOperand(MI, Op, X86::GR16RegClassID);
-}
-
 bool X86_MC::is32BitMemOperand(const MCInst &MI, unsigned Op) {
   const MCOperand &Base = MI.getOperand(Op + X86::AddrBaseReg);
   const MCOperand &Index = MI.getOperand(Op + X86::AddrIndexReg);
@@ -100,7 +95,6 @@ bool X86_MC::needsAddressSizeOverride(const MCInst &MI,
   if (MemoryOperand < 0)
     return false;
 
-  assert(!is16BitMemOperand(MI, MemoryOperand, STI));
   return is32BitMemOperand(MI, MemoryOperand);
 }
 
