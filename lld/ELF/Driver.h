@@ -9,6 +9,7 @@
 #ifndef LLD_ELF_DRIVER_H
 #define LLD_ELF_DRIVER_H
 
+#include "lld/Common/Args.h"
 #include "lld/Common/LLVM.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Option/ArgList.h"
@@ -18,18 +19,9 @@ namespace lld::elf {
 struct Ctx;
 
 // Parses command line options.
-class ELFOptTable : public llvm::opt::OptTable {
+class ELFOptTable : public LinkerOptTable {
 public:
-  ELFOptTable();
   llvm::opt::InputArgList parse(Ctx &, ArrayRef<const char *> argv);
-};
-
-// Create enum with OPT_xxx values for each option in Options.td
-enum {
-  OPT_INVALID = 0,
-#define OPTION(...) LLVM_MAKE_OPT_ID(__VA_ARGS__),
-#include "Options.inc"
-#undef OPTION
 };
 
 void printHelp(Ctx &ctx);

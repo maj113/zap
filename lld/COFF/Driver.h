@@ -11,6 +11,7 @@
 
 #include "Config.h"
 #include "SymbolTable.h"
+#include "lld/Common/Args.h"
 #include "lld/Common/LLVM.h"
 #include "lld/Common/Reproduce.h"
 #include "llvm/ADT/DenseSet.h"
@@ -33,13 +34,6 @@ namespace lld::coff {
 using llvm::COFF::MachineTypes;
 using llvm::COFF::WindowsSubsystem;
 using std::optional;
-
-// lld-link's command line: lld/Common/Options.td's options that are visible to
-// COFFOption.
-class COFFOptTable : public llvm::opt::OptTable {
-public:
-  COFFOptTable();
-};
 
 // The linker directives of .drectve sections, in link.exe's syntax
 // (Directives.td).
@@ -273,14 +267,6 @@ private:
   void maybeCreateECExportThunk(StringRef name, Symbol *&sym);
 
   bool ltoCompilationDone = false;
-};
-
-// Create enum with OPT_xxx values for each option in Options.td
-enum {
-  OPT_INVALID = 0,
-#define OPTION(...) LLVM_MAKE_OPT_ID(__VA_ARGS__),
-#include "Options.inc"
-#undef OPTION
 };
 
 // Create enum with DIR_xxx values for each option in Directives.td

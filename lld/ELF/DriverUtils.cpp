@@ -31,13 +31,6 @@ using namespace llvm::opt;
 using namespace lld;
 using namespace lld::elf;
 
-// Create OptTable
-
-#define OPTTABLE_CODE
-#include "Options.inc"
-
-ELFOptTable::ELFOptTable() : OptTable(optionTables()) {}
-
 // Set color diagnostics according to --color-diagnostics={auto,always,never}
 // or --no-color-diagnostics flags.
 static void handleColorDiagnostics(Ctx &ctx, opt::InputArgList &args) {

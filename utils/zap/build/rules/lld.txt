@@ -3,18 +3,16 @@ library lldMachO lld/MachO/Arch/ ARM64 ARM64Common X86_64 lld/MachO/ ConcatOutpu
     EhFrame ExportTrie ICF InputFiles InputSection LinkerOptimizationHints LTO MapFile MarkLive ObjC OutputSection
     OutputSegment Relocations BPSectionOrderer SectionPriorities Sections StripSwiftForceLoad SymbolTable Symbols
     SyntheticSections Target UnwindInfoSection Writer
-    INCLUDES ${generated}/lld/MachO lld/MachO lld/include ${generated}/lld/include DEPENDS llvm_tables x86_tables
-    aarch64_tables lld_tables
+    INCLUDES lld/MachO lld/include ${generated}/lld/include DEPENDS llvm_tables x86_tables aarch64_tables lld_tables
 library lldCommon lld/Common/ Args CommonLinkerContext DWARF ErrorHandler Filesystem Reproduce Strings
     TargetOptionsCommandFlags Utils Version
     INCLUDES lld/Common lld/include ${generated}/lld/include DEPENDS llvm_tables lld_tables
 library lldELF lld/ELF/ AArch64ErrataFix lld/ELF/Arch/ AArch64 X86_64 lld/ELF/ BPSectionOrderer CallGraphSort DWARF
     Driver DriverUtils EhFrame ICF InputFiles InputSection LTO LinkerScript MapFile MarkLive OutputSections
     Relocations ScriptLexer ScriptParser SymbolTable Symbols SyntheticSections Target Thunks Writer INCLUDES
-    ${generated}/lld/ELF lld/ELF lld/include ${generated}/lld/include DEPENDS llvm_tables x86_tables aarch64_tables
-    lld_tables
-library lldCOFF lld/COFF/ CallGraphSort Chunks COFFLinkerContext DebugTypes Directives DLL Driver DriverUtils ICF
-    InputFiles LTO MapFile MarkLive PDB SymbolTable Symbols Writer
+    lld/ELF lld/include ${generated}/lld/include DEPENDS llvm_tables x86_tables aarch64_tables lld_tables
+library lldCOFF lld/COFF/ CallGraphSort Chunks COFFLinkerContext DebugTypes DLL Driver DriverUtils ICF InputFiles
+    LTO MapFile MarkLive PDB SymbolTable Symbols Writer
     INCLUDES ${generated}/lld/COFF lld/COFF lld/include ${generated}/lld/include DEPENDS llvm_tables x86_tables
     aarch64_tables lld_tables
 program lld CRT lld/tools/lld/ lld ${generated}/lld/tools/lld/ lld-driver llvm/resources/

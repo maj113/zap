@@ -627,7 +627,8 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
   without `--out-implib`, no `--gc-sections` or `--icf` unless given. `.drectve` sections keep
   link.exe syntax through a small table (`lld/COFF/Directives.td`), and Mach-O
   `LC_LINKER_OPTION`s keep `-l`/`-framework`. clang respells its lld-link and ld64.lld jobs
-  (`MSVC.cpp`, `Darwin.cpp`); option tables went from 2,485 to 1,155 lines.
+  (`MSVC.cpp`, `Darwin.cpp`); option tables went from 2,485 to 1,155 lines. The table is generated
+  and compiled once, in lldCommon (`lld::LinkerOptTable`, `lld/Common/Args.h`).
 - Prune wave (`android/ZapLld-p3.md`): ld.lld links ELF64 little-endian only (no x32, no
   aarch64_be); no compressed sections (Zap links no zlib or zstd); no `--vs-diagnostics`,
   `--error-handling-script`, `--shuffle-sections`, `--randomize-section-padding`,

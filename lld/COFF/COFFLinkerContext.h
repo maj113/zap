@@ -31,7 +31,7 @@ public:
 
   LinkerDriver driver;
   SymbolTable symtab;
-  COFFOptTable optTable;
+  LinkerOptTable optTable;
   DirectivesOptTable directivesTable;
 
   // A native ARM64 symbol table on ARM64X target.
