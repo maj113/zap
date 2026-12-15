@@ -1020,7 +1020,6 @@ def HWWriteResGroup18 : SchedWriteRes<[HWPort23,HWPort0156]> {
   let ReleaseAtCycles = [1,1];
 }
 def: InstRW<[HWWriteResGroup18], (instrs POP16r, POP64r)>;
-def: InstRW<[HWWriteResGroup18], (instregex "POP(16|32|64)rmr")>;
 
 def HWWriteResGroup21 : SchedWriteRes<[HWPort4,HWPort6,HWPort237]> {
   let Latency = 2;

@@ -36,10 +36,6 @@ let Predicates = [HasCF] in {
                "cfcmov${cond}", unaryop_ndd_args,
                [(set t.RegClass:$dst,
                  (X86cmov 0, t.RegClass:$src1, timm:$cond, EFLAGS))]>, UseEFLAGS, NF;
-  def rr_REV : ITy<0x40, MRMSrcRegCC, t, (outs t.RegClass:$dst),
-                   (ins t.RegClass:$src1, ccode:$cond),
-                   "cfcmov${cond}", unaryop_ndd_args,
-                   []>, UseEFLAGS, EVEX, T_MAP4;
 }
 let Predicates = [HasCF, HasNDD] in
   def rr_ND : ITy<0x40, MRMSrcRegCC, t, (outs t.RegClass:$dst),
