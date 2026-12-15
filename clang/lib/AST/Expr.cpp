@@ -1101,15 +1101,21 @@ StringLiteral::StringLiteral(const ASTContext &Ctx, StringRef Str,
   // This is safe since SourceLocation is POD-like.
   llvm::copy(Locs, getTrailingObjects<SourceLocation>());
 
-  // Initialize the trailing array of char holding the string data.
-  llvm::copy(Str, getTrailingObjects<char>());
+  // Initialize the trailing array of char holding the string data, or its
+  // address for a Binary literal.
+  if (Kind == StringLiteralKind::Binary)
+    setBinaryData(Str.data());
+  else
+    llvm::copy(Str, getTrailingObjects<char>());
 
   setDependence(ExprDependence::None);
 }
 
 StringLiteral::StringLiteral(EmptyShell Empty, unsigned NumConcatenated,
-                             unsigned Length, unsigned CharByteWidth)
+                             unsigned Length, unsigned CharByteWidth,
+                             StringLiteralKind Kind)
     : Expr(StringLiteralClass, Empty) {
+  StringLiteralBits.Kind = llvm::to_underlying(Kind);
   StringLiteralBits.CharByteWidth = CharByteWidth;
   StringLiteralBits.NumConcatenated = NumConcatenated;
   *getTrailingObjects<unsigned>() = Length;
@@ -1119,21 +1125,28 @@ StringLiteral *StringLiteral::Create(const ASTContext &Ctx, StringRef Str,
                                      StringLiteralKind Kind, bool Pascal,
                                      QualType Ty,
                                      ArrayRef<SourceLocation> Locs) {
-  void *Mem = Ctx.Allocate(totalSizeToAlloc<unsigned, SourceLocation, char>(
-                               1, Locs.size(), Str.size()),
-                           alignof(StringLiteral));
+  void *Mem = Ctx.Allocate(
+      totalSizeToAlloc<unsigned, SourceLocation, char>(
+          1, Locs.size(),
+          Kind == StringLiteralKind::Binary ? sizeof(const char *)
+                                            : Str.size()),
+      alignof(StringLiteral));
   return new (Mem) StringLiteral(Ctx, Str, Kind, Pascal, Ty, Locs);
 }
 
 StringLiteral *StringLiteral::CreateEmpty(const ASTContext &Ctx,
                                           unsigned NumConcatenated,
                                           unsigned Length,
-                                          unsigned CharByteWidth) {
-  void *Mem = Ctx.Allocate(totalSizeToAlloc<unsigned, SourceLocation, char>(
-                               1, NumConcatenated, Length * CharByteWidth),
-                           alignof(StringLiteral));
-  return new (Mem)
-      StringLiteral(EmptyShell(), NumConcatenated, Length, CharByteWidth);
+                                          unsigned CharByteWidth,
+                                          StringLiteralKind Kind) {
+  void *Mem = Ctx.Allocate(
+      totalSizeToAlloc<unsigned, SourceLocation, char>(
+          1, NumConcatenated,
+          Kind == StringLiteralKind::Binary ? sizeof(const char *)
+                                            : Length * CharByteWidth),
+      alignof(StringLiteral));
+  return new (Mem) StringLiteral(EmptyShell(), NumConcatenated, Length,
+                                 CharByteWidth, Kind);
 }
 
 void StringLiteral::outputString(raw_ostream &OS) const {

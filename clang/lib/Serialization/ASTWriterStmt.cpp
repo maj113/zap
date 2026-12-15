@@ -34,6 +34,8 @@ namespace clang {
 
     serialization::StmtCode Code;
     unsigned AbbrevToUse;
+    /// The blob that ends the record (AbbrevToUse ends in a blob).
+    StringRef Blob;
 
     /// A helper that can help us to write a packed bit across function
     /// calls. For example, we may write separate bits in separate functions:
@@ -102,7 +104,7 @@ namespace clang {
       CurrentPackingBits.writeBits();
       assert(Code != serialization::STMT_NULL_PTR &&
              "unhandled sub-statement writing AST file");
-      return Record.EmitStmt(Code, AbbrevToUse);
+      return Record.EmitStmt(Code, AbbrevToUse, Blob);
     }
 
     void AddTemplateKWAndArgsInfo(const ASTTemplateKWAndArgsInfo &ArgInfo,
@@ -790,12 +792,21 @@ void ASTStmtWriter::VisitStringLiteral(StringLiteral *E) {
   for (unsigned I = 0, N = E->getNumConcatenated(); I != N; ++I)
     Record.AddSourceLocation(E->getStrTokenLoc(I));
 
+  Code = serialization::EXPR_STRING_LITERAL;
+
+  // The data of an #embed is a blob, which the reader refers to.
+  if (E->getKind() == StringLiteralKind::Binary) {
+    assert(E->getNumConcatenated() == 1 && E->getCharByteWidth() == 1 &&
+           !E->isPascal() && "Binary literal the abbreviation can't hold");
+    AbbrevToUse = Writer.getBinaryStringLiteralAbbrev();
+    Blob = E->getBytes();
+    return;
+  }
+
   // Store the trailing array of char holding the string data.
   StringRef StrData = E->getBytes();
   for (unsigned I = 0, N = E->getByteLength(); I != N; ++I)
     Record.push_back(StrData[I]);
-
-  Code = serialization::EXPR_STRING_LITERAL;
 }
 
 void ASTStmtWriter::VisitCharacterLiteral(CharacterLiteral *E) {

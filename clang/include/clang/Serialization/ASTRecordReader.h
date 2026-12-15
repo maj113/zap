@@ -33,6 +33,8 @@ class ASTRecordReader
   ModuleFile *F;
   unsigned Idx = 0;
   ASTReader::RecordData Record;
+  /// The record's blob, in the AST file's buffer.
+  StringRef Blob;
 
   using RecordData = ASTReader::RecordData;
   using RecordDataImpl = ASTReader::RecordDataImpl;
@@ -55,6 +57,9 @@ public:
 
   /// The length of this record.
   size_t size() const { return Record.size(); }
+
+  /// The blob of this record, if its abbreviation ends in one.
+  StringRef getBlob() const { return Blob; }
 
   /// An arbitrary index in this record.
   const uint64_t &operator[](size_t N) { return Record[N]; }

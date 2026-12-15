@@ -96,11 +96,18 @@ public:
     return Offset;
   }
 
-  /// Emit the record to the stream, preceded by its substatements.
-  uint64_t EmitStmt(unsigned Code, unsigned Abbrev = 0) {
+  /// Emit the record to the stream, preceded by its substatements. A record
+  /// with a blob needs an abbreviation that ends in one.
+  uint64_t EmitStmt(unsigned Code, unsigned Abbrev = 0,
+                    StringRef Blob = StringRef()) {
     FlushSubStmts();
     PrepareToEmit(Writer->Stream.GetCurrentBitNo());
-    Writer->Stream.EmitRecord(Code, *Record, Abbrev);
+    if (Blob.data()) {
+      Record->insert(Record->begin(), Code);
+      Writer->Stream.EmitRecordWithBlob(Abbrev, *Record, Blob);
+    } else {
+      Writer->Stream.EmitRecord(Code, *Record, Abbrev);
+    }
     return Writer->Stream.GetCurrentBitNo();
   }
 
