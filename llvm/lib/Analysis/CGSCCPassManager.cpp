@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Analysis/CGSCCPassManager.h"
+#include "AnalysisOptions.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/PriorityWorklist.h"
 #include "llvm/ADT/STLExtras.h"
@@ -29,6 +30,10 @@
 #include <optional>
 
 using namespace llvm;
+
+unsigned llvm::getMaxDevirtIterations() {
+  return AnalysisOptions::max_devirt_iterations;
+}
 
 // Explicit template instantiations and specialization definitions for core
 // template typedefs.

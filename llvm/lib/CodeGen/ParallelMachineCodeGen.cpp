@@ -10,8 +10,9 @@
 // function in bottom-up call graph order, the IR passes after the call graph
 // order starts, instruction selection and every machine pass up to the IPRA
 // collector and the passes before the machine outliner. Here the main pipeline
-// only records that order (the record pass), and the run pass compiles the
-// functions on worker threads, each with its own copy of those passes:
+// only computes that order (the order pass of TargetPassConfig), and the run
+// pass compiles the functions on worker threads, each with its own copy of
+// those passes:
 //
 // - MachineFunctions are created up front in that order.
 // - A function reads another function's code generation results (its IPRA
@@ -34,10 +35,9 @@
 //   and assumption caches, and a copy of its library info: they see what the
 //   serial pipeline sees.
 // - Without the machine outliner the serial pipeline emits (and frees) each
-//   function right after its machine passes. The order pass computes the order
-//   before the call graph order starts; the main pipeline keeps the passes
-//   after the range in that order, behind EmitInOrderPass, which returns each
-//   function once a thread compiled it. The worker threads compile at most
+//   function right after its machine passes. The main pipeline keeps the
+//   passes after the range in that order, behind EmitInOrderPass, which returns
+//   each function once a thread compiled it. The worker threads compile at most
 //   EmitWindow functions ahead of the emission, so few machine functions live
 //   at once; the main thread frees each one after its emission
 //   (MachineModuleInfo keeps the map's entries until the threads end).
@@ -47,13 +47,11 @@
 #include "llvm/CodeGen/ParallelMachineCodeGen.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/DenseMap.h"
-#include "llvm/ADT/SCCIterator.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/Analysis/AssumptionCache.h"
-#include "llvm/Analysis/CallGraph.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineModuleInfo.h"
@@ -225,67 +223,6 @@ thread_local unsigned CurDepth = 0;
 /// Set on the threads of a parallel range of IR passes.
 thread_local bool InIRPhase = false;
 
-class RecordOrderPass : public FunctionPass {
-  std::shared_ptr<pcg::Pipeline> P;
-
-public:
-  static const PassInfo ID;
-  explicit RecordOrderPass(std::shared_ptr<pcg::Pipeline> P)
-      : FunctionPass(ID), P(std::move(P)) {}
-
-  StringRef getPassName() const override {
-    return "Record the machine code generation order";
-  }
-
-  void getAnalysisUsage(AnalysisUsage &AU) const override {
-    AU.setPreservesAll();
-  }
-
-  bool runOnFunction(Function &F) override {
-    P->Order.push_back(&F);
-    return false;
-  }
-};
-
-/// Emission in order: the order in which the serial pipeline compiles the
-/// functions, before its first function: bottom-up call graph order as
-/// CGPassManager walks it (DummyCGSCCPass), else module order.
-class OrderPass : public ModulePass {
-  std::shared_ptr<pcg::Pipeline> P;
-  bool SCCOrder;
-
-public:
-  static const PassInfo ID;
-  OrderPass(std::shared_ptr<pcg::Pipeline> P, bool SCCOrder)
-      : ModulePass(ID), P(std::move(P)), SCCOrder(SCCOrder) {}
-
-  StringRef getPassName() const override {
-    return "Compute the machine code generation order";
-  }
-
-  void getAnalysisUsage(AnalysisUsage &AU) const override {
-    if (SCCOrder)
-      AU.addRequired<CallGraphWrapperPass>();
-    AU.setPreservesAll();
-  }
-
-  bool runOnModule(Module &M) override {
-    P->Order.clear();
-    if (!SCCOrder) {
-      for (Function &F : M)
-        if (!F.isDeclaration())
-          P->Order.push_back(&F);
-      return false;
-    }
-    CallGraph &CG = getAnalysis<CallGraphWrapperPass>().getCallGraph();
-    for (scc_iterator<CallGraph *> I = scc_begin(&CG); !I.isAtEnd(); ++I)
-      for (CallGraphNode *N : *I)
-        if (Function *F = N->getFunction(); F && !F->isDeclaration())
-          P->Order.push_back(F);
-    return false;
-  }
-};
-
 class RunPass : public ModulePass {
   std::shared_ptr<pcg::Pipeline> P;
 
@@ -369,9 +306,6 @@ public:
 
 } // end anonymous namespace
 
-PASS_INFO(RecordOrderPass, "Record the machine code generation order", false,
-          false)
-PASS_INFO(OrderPass, "Compute the machine code generation order", false, false)
 PASS_INFO(RunPass, "Parallel machine code generation", false, false)
 PASS_INFO(EmitInOrderPass, "Parallel machine code generation, emitted in order",
           false, false)
@@ -402,11 +336,6 @@ void TargetPassConfig::beginIRRegion() {
   if (Role == PCGRole::Main)
     PCG->EmitInOrder = !addsMachineOutliner();
   InIRRegion = Role != PCGRole::Serial;
-}
-
-void TargetPassConfig::addPCGOrderPass() {
-  if (Role == PCGRole::Main && PCG->EmitInOrder)
-    addPass(new OrderPass(PCG, requiresCodeGenSCCOrder()));
 }
 
 void TargetPassConfig::noteIRRegionPass(Pass *P) {
@@ -446,8 +375,6 @@ void TargetPassConfig::beginPCGRange() {
     // cross-function checks need one instance to see every function.
     if (!DisableVerify)
       addPass(createVerifierPass());
-    if (!PCG->EmitInOrder)
-      addPass(new RecordOrderPass(PCG));
   }
   if (Role != PCGRole::Serial)
     InPCGRange = true;
@@ -768,7 +695,7 @@ public:
         MMI(*A.MMI) {
     PhysicalRegisterUsageInfo &PRUI = *A.PRUI;
     const TargetMachine &TM = MMI.getTarget();
-    ArrayRef<Function *> Order = P.Order;
+    ArrayRef<Function *> Order = P.Order.Functions;
     unsigned N = Order.size();
     Ph.N = N;
 
@@ -827,7 +754,7 @@ public:
       CurDepth = SavedIdx == ~0u ? 0 : SavedDepth + 1;
       legacy::FunctionPassManager &FPM = pipelineAt(CurWorker, CurDepth);
       CurIdx = I;
-      FPM.run(*this->P.Order[I]);
+      FPM.run(*this->P.Order.Functions[I]);
       CurIdx = SavedIdx;
       CurDepth = SavedDepth;
       Ph.finish(I);
@@ -903,7 +830,7 @@ public:
       for (std::unique_ptr<legacy::FunctionPassManager> &FPM : Stack)
         FPM->doFinalization();
     Workers.clear();
-    ArrayRef<Function *> Order = P.Order;
+    ArrayRef<Function *> Order = P.Order.Functions;
     unsigned N = Ph.N;
     for (unsigned I = 0; I != N; ++I)
       for (const std::string &Kind : Ph.Attrs[I])
@@ -937,7 +864,7 @@ constexpr unsigned EmitWindow = 1024;
 } // end anonymous namespace
 
 bool RunPass::runOnModule(Module &M) {
-  if (P->Order.empty())
+  if (P->Order.Functions.empty())
     return false;
   Run R(M, *this, *P, /*Window=*/0);
   R.compileAll();
@@ -952,13 +879,13 @@ EmitInOrderPass::~EmitInOrderPass() = default;
 
 bool EmitInOrderPass::runOnFunction(Function &F) {
   unsigned I = Next++;
-  if (I >= P->Order.size() || P->Order[I] != &F)
+  if (I >= P->Order.Functions.size() || P->Order.Functions[I] != &F)
     report_fatal_error("parallel machine code generation: the functions come "
                        "in another order than the order pass computed");
   if (!I)
     R = std::make_unique<Run>(*F.getParent(), *this, *P, EmitWindow);
   R->compiled(I, EmitWindow);
-  if (I + 1 == P->Order.size()) {
+  if (I + 1 == P->Order.Functions.size()) {
     R->finish();
     R.reset();
     Next = 0;

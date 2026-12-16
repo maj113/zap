@@ -13,17 +13,21 @@
 
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/SCCIterator.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Analysis/BasicAliasAnalysis.h"
-#include "llvm/Analysis/CallGraphSCCPass.h"
+#include "llvm/Analysis/CallGraph.h"
 #include "llvm/Analysis/ScopedNoAliasAA.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/Analysis/TypeBasedAliasAnalysis.h"
 #include "llvm/CodeGen/CodeGenTargetMachineImpl.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
+#include "llvm/CodeGen/ParallelMachineCodeGen.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/IR/LegacyPassManager.h"
+#include "llvm/IR/LegacyPassManagers.h"
+#include "llvm/IR/Module.h"
 #include "llvm/IR/Verifier.h"
 #include "llvm/MC/MCTargetOptions.h"
 #include "llvm/Pass.h"
@@ -276,16 +280,86 @@ bool TargetPassConfig::addsMachineOutliner() const {
           TM->supportsDefaultOutlining());
 }
 
+namespace {
+
+/// Computes the order in which the passes after it compile the functions:
+/// bottom-up call graph order, each strongly connected component a group, when
+/// the pipeline requires it (IPRA), else module order in one group. In call
+/// graph order the function passes after it run in that order
+/// (legacy::FunctionOrder), as the call graph pass manager ran them; in module
+/// order it only computes the order, which parallel machine code generation
+/// reads, and the function passes run in module order.
+class CodeGenOrderPass : public ModulePass {
+  legacy::FunctionOrder &Order;
+  bool SCCOrder;
+
+public:
+  static const PassInfo ID;
+
+  CodeGenOrderPass(legacy::FunctionOrder &Order, bool SCCOrder)
+      : ModulePass(ID), Order(Order), SCCOrder(SCCOrder) {}
+
+  StringRef getPassName() const override {
+    return "Compute the machine code generation order";
+  }
+
+  void getAnalysisUsage(AnalysisUsage &AU) const override {
+    if (SCCOrder)
+      AU.addRequired<CallGraphWrapperPass>();
+    AU.setPreservesAll();
+  }
+
+  void assignPassManager(PMStack &PMS, PassManagerType T) override {
+    ModulePass::assignPassManager(PMS, T);
+    if (SCCOrder)
+      FPPassManager::openOrdered(PMS, Order);
+  }
+
+  bool runOnModule(Module &M) override {
+    Order.Functions.clear();
+    Order.GroupEnds.clear();
+    if (!SCCOrder) {
+      for (Function &F : M)
+        if (!F.isDeclaration())
+          Order.Functions.push_back(&F);
+      Order.GroupEnds.push_back(Order.Functions.size());
+      return false;
+    }
+    // A group without a defined function would only free the analyses again.
+    CallGraph &CG = getAnalysis<CallGraphWrapperPass>().getCallGraph();
+    for (scc_iterator<CallGraph *> I = scc_begin(&CG); !I.isAtEnd(); ++I) {
+      for (CallGraphNode *N : *I)
+        if (Function *F = N->getFunction(); F && !F->isDeclaration())
+          Order.Functions.push_back(F);
+      unsigned End = Order.Functions.size();
+      if (End != (Order.GroupEnds.empty() ? 0 : Order.GroupEnds.back()))
+        Order.GroupEnds.push_back(End);
+    }
+    return false;
+  }
+};
+
+} // end anonymous namespace
+
+PASS_INFO(CodeGenOrderPass, "Compute the machine code generation order", false,
+          false)
+
+/// The machine code generation order: for parallel machine code generation
+/// (the main pipeline), and for IPRA, which reads the register masks of the
+/// callees that bottom-up call graph order compiles first.
+void TargetPassConfig::addCodeGenOrderPass() {
+  if (Role == PCGRole::Main)
+    addPass(new CodeGenOrderPass(PCG->Order, requiresCodeGenSCCOrder()));
+  else if (requiresCodeGenSCCOrder())
+    addPass(new CodeGenOrderPass(Order, /*SCCOrder=*/true));
+}
+
 /// Add common passes that perform LLVM IR to IR transforms in preparation for
 /// instruction selection.
 void TargetPassConfig::addISelPrepare() {
   addPreISel();
 
-  addPCGOrderPass();
-
-  // Force codegen to run according to the callgraph.
-  if (requiresCodeGenSCCOrder())
-    addPass(new DummyCGSCCPass);
+  addCodeGenOrderPass();
 
   beginPCGRange();
 
