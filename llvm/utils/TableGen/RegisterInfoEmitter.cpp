@@ -880,23 +880,25 @@ void RegisterInfoEmitter::emitComposeSubRegIndices(raw_ostream &OS,
     OS << "  return Rows[0][IdxB];\n";
   OS << "}\n\n";
 
-  // Generate the reverse case.
-  //
-  // FIXME: This is the brute force approach. Compress the table similar to the
-  // forward case.
+  // Generate the reverse case. A reverse row depends only on the forward row
+  // of IdxA, so it has one row per forward row and shares the row map.
   OS << "unsigned " << ClassName
      << "::reverseComposeSubRegIndicesImpl(unsigned IdxA, unsigned IdxB) const "
         "{\n";
+  if (Rows.size() > 1) {
+    OS << "  static const " << getMinimalTypeForRange(Rows.size(), 32)
+       << " RowMap[" << SubRegIndicesSize << "] = {\n    ";
+    for (unsigned i = 0, e = SubRegIndicesSize; i != e; ++i)
+      OS << RowMap[i] << ", ";
+    OS << "\n  };\n";
+  }
   OS << "  static const " << getMinimalTypeForRange(SubRegIndicesSize + 1, 32)
-     << " Table[" << SubRegIndicesSize << "][" << SubRegIndicesSize
-     << "] = {\n";
+     << " Table[" << Rows.size() << "][" << SubRegIndicesSize << "] = {\n";
 
   // Find values where composeSubReg(A, X) == B;
-  for (const auto &IdxA : SubRegIndices) {
+  for (const auto &Row : Rows) {
     OS << "    { ";
 
-    SmallVectorImpl<const CodeGenSubRegIndex *> &Row =
-        Rows[RowMap[IdxA.EnumValue - 1]];
     for (const auto &IdxB : SubRegIndices) {
       const CodeGenSubRegIndex *FoundReverse = nullptr;
 
@@ -920,10 +922,13 @@ void RegisterInfoEmitter::emitComposeSubRegIndices(raw_ostream &OS,
   }
 
   OS << "  };\n\n";
-  OS << "  --IdxA; assert(IdxA < " << SubRegIndicesSize << ");\n"
+  OS << "  --IdxA; assert(IdxA < " << SubRegIndicesSize << "); (void) IdxA;\n"
      << "  --IdxB; assert(IdxB < " << SubRegIndicesSize << ");\n";
-  OS << "  return Table[IdxA][IdxB];\n";
-  OS << "  }\n\n";
+  if (Rows.size() > 1)
+    OS << "  return Table[RowMap[IdxA]][IdxB];\n";
+  else
+    OS << "  return Table[0][IdxB];\n";
+  OS << "}\n\n";
 }
 
 void RegisterInfoEmitter::emitComposeSubRegIndexLaneMask(raw_ostream &OS,
