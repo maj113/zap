@@ -4948,9 +4948,6 @@ defm emit_llvm_uselists : BoolOption<"", "emit-llvm-uselists",
   NegFlag<SetFalse, [], [ClangOption], "Don't preserve">,
   BothFlags<[], [ClangOption], " order of LLVM use-lists when serializing">>;
 
-def print_stats : Flag<["-"], "print-stats">,
-  HelpText<"Print performance metrics and statistics">,
-  MarshallingInfoFlag<FrontendOpts<"ShowStats">>;
 def fno_pch_timestamp : Flag<["-"], "fno-pch-timestamp">,
   HelpText<"Disable inclusion of timestamp in precompiled headers">,
   MarshallingInfoNegativeFlag<FrontendOpts<"IncludeTimestamps">>;

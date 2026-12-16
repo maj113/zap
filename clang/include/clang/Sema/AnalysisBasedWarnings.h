@@ -66,42 +66,6 @@ private:
   llvm::DenseMap<const void *, Policy>
       PolicyCache[static_cast<unsigned>(DiagStateSystemClass::NUM_CLASSES)];
 
-  /// \name Statistics
-  /// @{
-
-  /// Number of function CFGs built and analyzed.
-  unsigned NumFunctionsAnalyzed;
-
-  /// Number of functions for which the CFG could not be successfully
-  /// built.
-  unsigned NumFunctionsWithBadCFGs;
-
-  /// Total number of blocks across all CFGs.
-  unsigned NumCFGBlocks;
-
-  /// Largest number of CFG blocks for a single function analyzed.
-  unsigned MaxCFGBlocksPerFunction;
-
-  /// Total number of CFGs with variables analyzed for uninitialized
-  /// uses.
-  unsigned NumUninitAnalysisFunctions;
-
-  /// Total number of variables analyzed for uninitialized uses.
-  unsigned NumUninitAnalysisVariables;
-
-  /// Max number of variables analyzed for uninitialized uses in a single
-  /// function.
-  unsigned MaxUninitAnalysisVariablesPerFunction;
-
-  /// Total number of block visits during uninitialized use analysis.
-  unsigned NumUninitAnalysisBlockVisits;
-
-  /// Max number of block visits during uninitialized use analysis of
-  /// a single function.
-  unsigned MaxUninitAnalysisBlockVisitsPerFunction;
-
-  /// @}
-
 public:
   AnalysisBasedWarnings(Sema &s);
   ~AnalysisBasedWarnings();
@@ -123,8 +87,6 @@ public:
 
   /// Drop cached getPolicyInEffectAt() results (diagnostic state changed).
   void clearPolicyCache();
-
-  void PrintStats() const;
 };
 
 } // namespace sema

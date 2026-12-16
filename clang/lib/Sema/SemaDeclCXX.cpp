@@ -11257,16 +11257,11 @@ void Sema::AddImplicitlyDeclaredMembersToClass(CXXRecordDecl *ClassDecl) {
   // FIXME: This means unqualified lookups for 'operator=' within a class
   // template don't work properly.
   if (!ClassDecl->isDependentType()) {
-    if (ClassDecl->needsImplicitDefaultConstructor()) {
-      ++getASTContext().NumImplicitDefaultConstructors;
-
-      if (ClassDecl->hasInheritedConstructor())
-        DeclareImplicitDefaultConstructor(ClassDecl);
-    }
+    if (ClassDecl->needsImplicitDefaultConstructor() &&
+        ClassDecl->hasInheritedConstructor())
+      DeclareImplicitDefaultConstructor(ClassDecl);
 
     if (ClassDecl->needsImplicitCopyConstructor()) {
-      ++getASTContext().NumImplicitCopyConstructors;
-
       // If the properties or semantics of the copy constructor couldn't be
       // determined while the class was being declared, force a declaration
       // of it now.
@@ -11287,17 +11282,12 @@ void Sema::AddImplicitlyDeclaredMembersToClass(CXXRecordDecl *ClassDecl) {
     }
 
     if (getLangOpts().CPlusPlus11 &&
-        ClassDecl->needsImplicitMoveConstructor()) {
-      ++getASTContext().NumImplicitMoveConstructors;
-
-      if (ClassDecl->needsOverloadResolutionForMoveConstructor() ||
-          ClassDecl->hasInheritedConstructor())
-        DeclareImplicitMoveConstructor(ClassDecl);
-    }
+        ClassDecl->needsImplicitMoveConstructor() &&
+        (ClassDecl->needsOverloadResolutionForMoveConstructor() ||
+         ClassDecl->hasInheritedConstructor()))
+      DeclareImplicitMoveConstructor(ClassDecl);
 
     if (ClassDecl->needsImplicitCopyAssignment()) {
-      ++getASTContext().NumImplicitCopyAssignmentOperators;
-
       // If we have a dynamic class, then the copy assignment operator may be
       // virtual, so we have to declare it immediately. This ensures that, e.g.,
       // it shows up in the right place in the vtable and that we diagnose
@@ -11309,8 +11299,6 @@ void Sema::AddImplicitlyDeclaredMembersToClass(CXXRecordDecl *ClassDecl) {
     }
 
     if (getLangOpts().CPlusPlus11 && ClassDecl->needsImplicitMoveAssignment()) {
-      ++getASTContext().NumImplicitMoveAssignmentOperators;
-
       // Likewise for the move assignment operator.
       if (ClassDecl->isDynamicClass() ||
           ClassDecl->needsOverloadResolutionForMoveAssignment() ||
@@ -11319,8 +11307,6 @@ void Sema::AddImplicitlyDeclaredMembersToClass(CXXRecordDecl *ClassDecl) {
     }
 
     if (ClassDecl->needsImplicitDestructor()) {
-      ++getASTContext().NumImplicitDestructors;
-
       // If we have a dynamic class, then the destructor may be virtual, so we
       // have to declare the destructor immediately. This ensures that, e.g., it
       // shows up in the right place in the vtable and that we diagnose problems
@@ -14661,9 +14647,6 @@ CXXConstructorDecl *Sema::DeclareImplicitDefaultConstructor(
   // constructors is easy to compute.
   DefaultCon->setTrivial(ClassDecl->hasTrivialDefaultConstructor());
 
-  // Note that we have declared this constructor.
-  ++getASTContext().NumImplicitDefaultConstructorsDeclared;
-
   Scope *S = getScopeForContext(ClassDecl);
   CheckImplicitSpecialMemberDeclaration(S, DefaultCon);
 
@@ -14942,9 +14925,6 @@ CXXDestructorDecl *Sema::DeclareImplicitDestructor(CXXRecordDecl *ClassDecl) {
   Destructor->setTrivial(ClassDecl->hasTrivialDestructor());
   Destructor->setTrivialForCall(ClassDecl->hasAttr<TrivialABIAttr>() ||
                                 ClassDecl->hasTrivialDestructorForCall());
-
-  // Note that we have declared this destructor.
-  ++getASTContext().NumImplicitDestructorsDeclared;
 
   Scope *S = getScopeForContext(ClassDecl);
   CheckImplicitSpecialMemberDeclaration(S, Destructor);
@@ -15577,9 +15557,6 @@ CXXMethodDecl *Sema::DeclareImplicitCopyAssignment(CXXRecordDecl *ClassDecl) {
                                    CXXSpecialMemberKind::CopyAssignment)
           : ClassDecl->hasTrivialCopyAssignment());
 
-  // Note that we have added this copy-assignment operator.
-  ++getASTContext().NumImplicitCopyAssignmentOperatorsDeclared;
-
   Scope *S = getScopeForContext(ClassDecl);
   CheckImplicitSpecialMemberDeclaration(S, CopyAssignment);
 
@@ -15940,9 +15917,6 @@ CXXMethodDecl *Sema::DeclareImplicitMoveAssignment(CXXRecordDecl *ClassDecl) {
           ? SpecialMemberIsTrivial(MoveAssignment,
                                    CXXSpecialMemberKind::MoveAssignment)
           : ClassDecl->hasTrivialMoveAssignment());
-
-  // Note that we have added this copy-assignment operator.
-  ++getASTContext().NumImplicitMoveAssignmentOperatorsDeclared;
 
   Scope *S = getScopeForContext(ClassDecl);
   CheckImplicitSpecialMemberDeclaration(S, MoveAssignment);
@@ -16368,9 +16342,6 @@ CXXConstructorDecl *Sema::DeclareImplicitCopyConstructor(
                                     TrivialABIHandling::ConsiderTrivialABI)
            : ClassDecl->hasTrivialCopyConstructorForCall()));
 
-  // Note that we have declared this constructor.
-  ++getASTContext().NumImplicitCopyConstructorsDeclared;
-
   Scope *S = getScopeForContext(ClassDecl);
   CheckImplicitSpecialMemberDeclaration(S, CopyConstructor);
 
@@ -16497,9 +16468,6 @@ CXXConstructorDecl *Sema::DeclareImplicitMoveConstructor(
                                     CXXSpecialMemberKind::MoveConstructor,
                                     TrivialABIHandling::ConsiderTrivialABI)
            : ClassDecl->hasTrivialMoveConstructorForCall()));
-
-  // Note that we have declared this constructor.
-  ++getASTContext().NumImplicitMoveConstructorsDeclared;
 
   Scope *S = getScopeForContext(ClassDecl);
   CheckImplicitSpecialMemberDeclaration(S, MoveConstructor);

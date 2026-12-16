@@ -59,15 +59,6 @@ public:
   ///
   void AddSource(llvm::IntrusiveRefCntPtr<ExternalSemaSource> Source);
 
-  /// Remove all sources for which the predicate returns true.
-  ///
-  /// \param P - A predicate that takes an
-  /// IntrusiveRefCntPtr<ExternalSemaSource> param and returns true if
-  /// the source should be removed, false otherwise.
-  template <typename UnaryPredicate> void EraseIf(UnaryPredicate P) {
-    llvm::erase_if(Sources, P);
-  }
-
   //===--------------------------------------------------------------------===//
   // ExternalASTSource.
   //===--------------------------------------------------------------------===//
@@ -147,10 +138,6 @@ public:
   /// Function that will be invoked when we begin parsing a new
   /// translation unit involving this external AST source.
   void StartTranslationUnit(ASTConsumer *Consumer) override;
-
-  /// Print any statistics that have been gathered regarding
-  /// the external AST source.
-  void PrintStats() override;
 
   /// Perform layout on the given record.
   ///

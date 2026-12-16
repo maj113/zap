@@ -410,5 +410,4 @@ bool DynamicRecursiveASTVisitorBase<Const>::dataTraverseNode(
 
 namespace clang {
 template class DynamicRecursiveASTVisitorBase<false>;
-template class DynamicRecursiveASTVisitorBase<true>;
 } // namespace clang

@@ -222,12 +222,6 @@ public:
   /// file this size is retrieved from the file's FileEntry.
   unsigned getSize() const;
 
-  /// Returns the number of bytes actually mapped for this
-  /// ContentCache.
-  ///
-  /// This can be 0 if the MemBuffer was not actually expanded.
-  unsigned getSizeBytesMapped() const;
-
   /// Return the buffer, only if it has been loaded.
   std::optional<llvm::MemoryBufferRef> getBufferIfLoaded() const {
     if (Buffer)
@@ -669,8 +663,6 @@ class SourceManager : public RefCountedBase<SourceManager> {
   /// cache. They live, at fixed addresses, as long as the source manager.
   llvm::StableArray<SrcMgr::ContentCache> ContentCaches{uint32_t(1) << 24,
                                                        size_t(16) << 10};
-  /// How many of them are memory buffers'.
-  unsigned NumMemBufferInfos = 0;
 
   /// The table of SLocEntries that are local to this module.
   ///
@@ -747,10 +739,6 @@ class SourceManager : public RefCountedBase<SourceManager> {
 
   /// The file ID for the main source file of the translation unit.
   FileID MainFileID;
-
-  // Statistics for -print-stats.
-  mutable unsigned NumLinearScans = 0;
-  mutable unsigned NumBinaryProbes = 0;
 
   /// Associates a FileID with its "included/expanded in" decomposed
   /// location.
@@ -1491,16 +1479,6 @@ public:
 
     return LHSLoaded;
   }
-
-  // Iterators over FileInfos.
-  using fileinfo_iterator =
-      llvm::DenseMap<FileEntryRef, SrcMgr::ContentCache *>::const_iterator;
-
-  fileinfo_iterator fileinfo_begin() const { return FileInfos.begin(); }
-  fileinfo_iterator fileinfo_end() const { return FileInfos.end(); }
-
-  /// Print statistics to stderr.
-  void PrintStats() const;
 
   // Produce notes describing the current source location address space usage.
   void noteSLocAddressSpaceUsage(DiagnosticsEngine &Diag,

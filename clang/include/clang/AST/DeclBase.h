@@ -230,9 +230,6 @@ private:
   LLVM_PREFERRED_TYPE(bool)
   unsigned Referenced : 1;
 
-  /// Whether statistic collection is enabled.
-  static bool StatisticsEnabled;
-
 protected:
   friend class ASTDeclMerger;
   friend class ASTDeclReader;
@@ -297,17 +294,13 @@ protected:
       : DeclCtx(DC), Loc(L), DeclKind(DK), InvalidDecl(false), Implicit(false),
         Used(false), Referenced(false), Access(AS_none), FromASTFile(0),
         IdentifierNamespace(getIdentifierNamespaceForKind(DK)),
-        CacheValidAndLinkage(llvm::to_underlying(Linkage::Invalid)) {
-    if (StatisticsEnabled) add(DK);
-  }
+        CacheValidAndLinkage(llvm::to_underlying(Linkage::Invalid)) {}
 
   Decl(Kind DK, EmptyShell Empty)
       : DeclKind(DK), InvalidDecl(false), Implicit(false), Used(false),
         Referenced(false), Access(AS_none), FromASTFile(0),
         IdentifierNamespace(getIdentifierNamespaceForKind(DK)),
-        CacheValidAndLinkage(llvm::to_underlying(Linkage::Invalid)) {
-    if (StatisticsEnabled) add(DK);
-  }
+        CacheValidAndLinkage(llvm::to_underlying(Linkage::Invalid)) {}
 
   virtual ~Decl();
 
@@ -834,11 +827,6 @@ public:
   /// getBodyRBrace - Gets the right brace of the body, if a body exists.
   /// This works whether the body is a CompoundStmt or a CXXTryStmt.
   SourceLocation getBodyRBrace() const;
-
-  // global temp stats (until we have a per-module visitor)
-  static void add(Kind k);
-  static void EnableStatistics();
-  static void PrintStats();
 
   /// isTemplateParameter - Determines whether this declaration is a
   /// template parameter.

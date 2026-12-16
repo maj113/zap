@@ -116,9 +116,6 @@ public:
   /// an ASTMutationListener here.
   virtual ASTMutationListener *GetASTMutationListener() { return nullptr; }
 
-  /// PrintStats - If desired, print any statistics.
-  virtual void PrintStats() {}
-
   /// This callback is called for each function if the Parser was
   /// initialized with \c SkipFunctionBodies set to \c true.
   ///

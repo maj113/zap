@@ -23,7 +23,6 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/Support/Allocator.h"
-#include "llvm/Support/Capacity.h"
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/MemoryBuffer.h"
@@ -65,12 +64,6 @@ cloneContentCache(llvm::StableArray<ContentCache> &Caches,
 //===----------------------------------------------------------------------===//
 // SourceManager Helper Classes
 //===----------------------------------------------------------------------===//
-
-/// getSizeBytesMapped - Returns the number of bytes actually mapped for this
-/// ContentCache. This can be 0 if the MemBuffer was not actually expanded.
-unsigned ContentCache::getSizeBytesMapped() const {
-  return Buffer ? Buffer->getBufferSize() : 0;
-}
 
 /// getSize - Returns the size of the content encapsulated by this ContentCache.
 ///  This can be the size of the source file or the size of an arbitrary
@@ -356,7 +349,6 @@ ContentCache &SourceManager::getOrCreateContentCache(FileEntryRef FileEnt,
 ContentCache &SourceManager::createMemBufferContentCache(
     std::unique_ptr<llvm::MemoryBuffer> Buffer) {
   ContentCache &Entry = ContentCaches.emplace_back();
-  ++NumMemBufferInfos;
   Entry.setBuffer(std::move(Buffer));
   return Entry;
 }
@@ -745,7 +737,6 @@ FileID SourceManager::getFileIDLocal(SourceLocation::UIntTy SLocOffset) const {
           GreaterIndex + 1 >= LocalLocOffsetTable.size()
               ? NextLocalOffset
               : LocalLocOffsetTable[GreaterIndex + 1];
-      NumLinearScans += NumProbes + 1;
       return Res;
     }
     if (++NumProbes == 8)
@@ -753,8 +744,6 @@ FileID SourceManager::getFileIDLocal(SourceLocation::UIntTy SLocOffset) const {
   }
 
   while (LessIndex < GreaterIndex) {
-    ++NumBinaryProbes;
-
     unsigned MiddleIndex = LessIndex + (GreaterIndex - LessIndex) / 2;
     if (LocalLocOffsetTable[MiddleIndex] <= SLocOffset)
       LessIndex = MiddleIndex + 1;
@@ -1790,34 +1779,6 @@ SourceManager::isInTheSameTranslationUnit(FileIDAndOffset &LOffs,
   }
 
   llvm_unreachable("Unsortable locations found");
-}
-
-void SourceManager::PrintStats() const {
-  llvm::errs() << "\n*** Source Manager Stats:\n";
-  llvm::errs() << FileInfos.size() << " files mapped, " << NumMemBufferInfos
-               << " mem buffers mapped.\n";
-  llvm::errs() << LocalSLocEntryTable.size() << " local SLocEntries allocated ("
-               << LocalSLocEntryTable.size() * sizeof(SrcMgr::SLocEntry)
-               << " bytes), " << NextLocalOffset
-               << "B of SLoc address space used.\n";
-  llvm::errs() << LoadedSLocEntryTable.size()
-               << " loaded SLocEntries allocated ("
-               << llvm::capacity_in_bytes(LoadedSLocEntryTable)
-               << " bytes of capacity), "
-               << MaxLoadedOffset - CurrentLoadedOffset
-               << "B of SLoc address space used.\n";
-
-  unsigned NumLineNumsComputed = 0;
-  unsigned NumFileBytesMapped = 0;
-  for (fileinfo_iterator I = fileinfo_begin(), E = fileinfo_end(); I != E; ++I){
-    NumLineNumsComputed += bool(I->second->SourceLineCache);
-    NumFileBytesMapped  += I->second->getSizeBytesMapped();
-  }
-
-  llvm::errs() << NumFileBytesMapped << " bytes of files mapped, "
-               << NumLineNumsComputed << " files with line #'s computed.\n";
-  llvm::errs() << "FileID scans: " << NumLinearScans << " linear, "
-               << NumBinaryProbes << " binary.\n";
 }
 
 void SourceManager::noteSLocAddressSpaceUsage(

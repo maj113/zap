@@ -1145,7 +1145,6 @@ public:
   /// with this AST context, if any.
   ASTMutationListener *getASTMutationListener() const { return Listener; }
 
-  void PrintStats() const;
   const SmallVectorImpl<Type *>& getTypes() const { return Types; }
 
   BuiltinTemplateDecl *buildBuiltinTemplateDecl(BuiltinTemplateKind BTK,
@@ -2886,52 +2885,6 @@ public:
                              const FunctionDecl *) const;
   void getFunctionFeatureMap(llvm::StringMap<bool> &FeatureMap,
                              GlobalDecl GD) const;
-
-  //===--------------------------------------------------------------------===//
-  //                    Statistics
-  //===--------------------------------------------------------------------===//
-
-  /// The number of implicitly-declared default constructors.
-  unsigned NumImplicitDefaultConstructors = 0;
-
-  /// The number of implicitly-declared default constructors for
-  /// which declarations were built.
-  unsigned NumImplicitDefaultConstructorsDeclared = 0;
-
-  /// The number of implicitly-declared copy constructors.
-  unsigned NumImplicitCopyConstructors = 0;
-
-  /// The number of implicitly-declared copy constructors for
-  /// which declarations were built.
-  unsigned NumImplicitCopyConstructorsDeclared = 0;
-
-  /// The number of implicitly-declared move constructors.
-  unsigned NumImplicitMoveConstructors = 0;
-
-  /// The number of implicitly-declared move constructors for
-  /// which declarations were built.
-  unsigned NumImplicitMoveConstructorsDeclared = 0;
-
-  /// The number of implicitly-declared copy assignment operators.
-  unsigned NumImplicitCopyAssignmentOperators = 0;
-
-  /// The number of implicitly-declared copy assignment operators for
-  /// which declarations were built.
-  unsigned NumImplicitCopyAssignmentOperatorsDeclared = 0;
-
-  /// The number of implicitly-declared move assignment operators.
-  unsigned NumImplicitMoveAssignmentOperators = 0;
-
-  /// The number of implicitly-declared move assignment operators for
-  /// which declarations were built.
-  unsigned NumImplicitMoveAssignmentOperatorsDeclared = 0;
-
-  /// The number of implicitly-declared destructors.
-  unsigned NumImplicitDestructors = 0;
-
-  /// The number of implicitly-declared destructors for which
-  /// declarations were built.
-  unsigned NumImplicitDestructorsDeclared = 0;
 
 public:
   /// Initialize built-in types.

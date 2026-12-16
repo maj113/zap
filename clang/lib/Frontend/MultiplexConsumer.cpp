@@ -267,11 +267,6 @@ ASTMutationListener *MultiplexConsumer::GetASTMutationListener() {
   return MutationListener.get();
 }
 
-void MultiplexConsumer::PrintStats() {
-  for (auto &Consumer : Consumers)
-    Consumer->PrintStats();
-}
-
 bool MultiplexConsumer::shouldSkipFunctionBody(Decl *D) {
   bool Skip = true;
   for (auto &Consumer : Consumers)

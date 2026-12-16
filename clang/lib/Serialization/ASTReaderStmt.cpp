@@ -2993,8 +2993,6 @@ Stmt *ASTReader::ReadStmtFromStream(ModuleFile &F) {
     if (Finished)
       break;
 
-    ++NumStatementsRead;
-
     if (S && !IsStmtReference) {
       Reader.Visit(S);
       StmtEntries[Cursor.GetCurrentBitNo()] = S;

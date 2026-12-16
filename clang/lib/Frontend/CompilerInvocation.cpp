@@ -292,8 +292,6 @@ static bool FixupInvocation(CompilerInvocation &Invocation,
   TargetOptions &TargetOpts = Invocation.getTargetOpts();
   FrontendOptions &FrontendOpts = Invocation.getFrontendOpts();
   CodeGenOpts.DisableFree = FrontendOpts.DisableFree;
-  if (FrontendOpts.ShowStats)
-    CodeGenOpts.ClearASTBeforeBackend = false;
   LangOpts.ForceEmitVTables = CodeGenOpts.ForceEmitVTables;
   LangOpts.SpeculativeLoadHardening = CodeGenOpts.SpeculativeLoadHardening;
 
