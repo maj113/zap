@@ -11,6 +11,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/IR/Intrinsics.h"
+#include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringTable.h"
 #include "llvm/IR/ConstantRange.h"
@@ -22,6 +23,7 @@
 #include "llvm/IR/Type.h"
 #include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/MathExtras.h"
+#include "llvm/Support/raw_ostream.h"
 
 using namespace llvm;
 
@@ -70,93 +72,96 @@ StringRef Intrinsic::getName(ID id) {
 /// parse ffXX as f(fXX) or f(fX)X.  (X is a placeholder for any other type.)
 /// The HasUnnamedType boolean is set if an unnamed type was encountered,
 /// indicating that extra care must be taken to ensure a unique name.
-static std::string getMangledTypeStr(Type *Ty, bool &HasUnnamedType) {
-  std::string Result;
+static void writeMangledTypeStr(raw_ostream &OS, Type *Ty,
+                                bool &HasUnnamedType) {
   if (PointerType *PTyp = dyn_cast<PointerType>(Ty)) {
-    Result += "p" + utostr(PTyp->getAddressSpace());
+    OS << 'p' << PTyp->getAddressSpace();
   } else if (ArrayType *ATyp = dyn_cast<ArrayType>(Ty)) {
-    Result += "a" + utostr(ATyp->getNumElements()) +
-              getMangledTypeStr(ATyp->getElementType(), HasUnnamedType);
+    OS << 'a' << ATyp->getNumElements();
+    writeMangledTypeStr(OS, ATyp->getElementType(), HasUnnamedType);
   } else if (StructType *STyp = dyn_cast<StructType>(Ty)) {
     if (!STyp->isLiteral()) {
-      Result += "s_";
+      OS << "s_";
       if (STyp->hasName())
-        Result += STyp->getName();
+        OS << STyp->getName();
       else
         HasUnnamedType = true;
     } else {
-      Result += "sl_";
+      OS << "sl_";
       for (auto *Elem : STyp->elements())
-        Result += getMangledTypeStr(Elem, HasUnnamedType);
+        writeMangledTypeStr(OS, Elem, HasUnnamedType);
     }
     // Ensure nested structs are distinguishable.
-    Result += "s";
+    OS << 's';
   } else if (FunctionType *FT = dyn_cast<FunctionType>(Ty)) {
-    Result += "f_" + getMangledTypeStr(FT->getReturnType(), HasUnnamedType);
+    OS << "f_";
+    writeMangledTypeStr(OS, FT->getReturnType(), HasUnnamedType);
     for (size_t i = 0; i < FT->getNumParams(); i++)
-      Result += getMangledTypeStr(FT->getParamType(i), HasUnnamedType);
+      writeMangledTypeStr(OS, FT->getParamType(i), HasUnnamedType);
     if (FT->isVarArg())
-      Result += "vararg";
+      OS << "vararg";
     // Ensure nested function types are distinguishable.
-    Result += "f";
+    OS << 'f';
   } else if (VectorType *VTy = dyn_cast<VectorType>(Ty)) {
     ElementCount EC = VTy->getElementCount();
     if (EC.isScalable())
-      Result += "nx";
-    Result += "v" + utostr(EC.getKnownMinValue()) +
-              getMangledTypeStr(VTy->getElementType(), HasUnnamedType);
+      OS << "nx";
+    OS << 'v' << EC.getKnownMinValue();
+    writeMangledTypeStr(OS, VTy->getElementType(), HasUnnamedType);
   } else if (TargetExtType *TETy = dyn_cast<TargetExtType>(Ty)) {
-    Result += "t";
-    Result += TETy->getName();
-    for (Type *ParamTy : TETy->type_params())
-      Result += "_" + getMangledTypeStr(ParamTy, HasUnnamedType);
+    OS << 't' << TETy->getName();
+    for (Type *ParamTy : TETy->type_params()) {
+      OS << '_';
+      writeMangledTypeStr(OS, ParamTy, HasUnnamedType);
+    }
     for (unsigned IntParam : TETy->int_params())
-      Result += "_" + utostr(IntParam);
+      OS << '_' << IntParam;
     // Ensure nested target extension types are distinguishable.
-    Result += "t";
+    OS << 't';
   } else if (Ty) {
     switch (Ty->getTypeID()) {
     default:
       llvm_unreachable("Unhandled type");
     case Type::VoidTyID:
-      Result += "isVoid";
+      OS << "isVoid";
       break;
     case Type::MetadataTyID:
-      Result += "Metadata";
+      OS << "Metadata";
       break;
     case Type::HalfTyID:
-      Result += "f16";
+      OS << "f16";
       break;
     case Type::BFloatTyID:
-      Result += "bf16";
+      OS << "bf16";
       break;
     case Type::FloatTyID:
-      Result += "f32";
+      OS << "f32";
       break;
     case Type::DoubleTyID:
-      Result += "f64";
+      OS << "f64";
       break;
     case Type::X86_FP80TyID:
-      Result += "f80";
+      OS << "f80";
       break;
     case Type::FP128TyID:
-      Result += "f128";
+      OS << "f128";
       break;
     case Type::IntegerTyID:
-      Result += "i" + utostr(cast<IntegerType>(Ty)->getBitWidth());
+      OS << 'i' << cast<IntegerType>(Ty)->getBitWidth();
       break;
     case Type::ByteTyID:
-      Result += "b" + utostr(cast<ByteType>(Ty)->getBitWidth());
+      OS << 'b' << cast<ByteType>(Ty)->getBitWidth();
       break;
     }
   }
-  return Result;
 }
 
-static std::string getIntrinsicNameImpl(Intrinsic::ID Id,
-                                        ArrayRef<Type *> OverloadTys, Module *M,
-                                        FunctionType *FT,
-                                        bool EarlyModuleCheck) {
+/// Appends the name of the overloaded intrinsic \p Id for \p OverloadTys to
+/// \p Result.
+static void getIntrinsicNameImpl(SmallVectorImpl<char> &Result,
+                                 Intrinsic::ID Id, ArrayRef<Type *> OverloadTys,
+                                 Module *M, FunctionType *FT,
+                                 bool EarlyModuleCheck) {
 
   assert(Id < Intrinsic::num_intrinsics && "Invalid intrinsic ID!");
   assert((OverloadTys.empty() || Intrinsic::isOverloaded(Id)) &&
@@ -166,9 +171,12 @@ static std::string getIntrinsicNameImpl(Intrinsic::ID Id,
           !any_of(OverloadTys, llvm::IsaPred<PointerType>)) &&
          "Intrinsic overloading on pointer types need to provide a Module");
   bool HasUnnamedType = false;
-  std::string Result(Intrinsic::getBaseName(Id));
-  for (Type *Ty : OverloadTys)
-    Result += "." + getMangledTypeStr(Ty, HasUnnamedType);
+  raw_svector_ostream OS(Result);
+  OS << Intrinsic::getBaseName(Id);
+  for (Type *Ty : OverloadTys) {
+    OS << '.';
+    writeMangledTypeStr(OS, Ty, HasUnnamedType);
+  }
   if (HasUnnamedType) {
     assert(M && "unnamed types need a module");
     if (!FT)
@@ -176,15 +184,17 @@ static std::string getIntrinsicNameImpl(Intrinsic::ID Id,
     else
       assert(FT == Intrinsic::getType(M->getContext(), Id, OverloadTys) &&
              "Provided FunctionType must match arguments");
-    return M->getUniqueIntrinsicName(Result, Id, FT);
+    std::string Unique = M->getUniqueIntrinsicName(OS.str(), Id, FT);
+    Result.assign(Unique.begin(), Unique.end());
   }
-  return Result;
 }
 
 std::string Intrinsic::getName(ID Id, ArrayRef<Type *> OverloadTys, Module *M,
                                FunctionType *FT) {
   assert(M && "We need to have a Module");
-  return getIntrinsicNameImpl(Id, OverloadTys, M, FT, true);
+  SmallString<128> Name;
+  getIntrinsicNameImpl(Name, Id, OverloadTys, M, FT, true);
+  return std::string(Name);
 }
 
 /// IIT_Info - These are enumerators that describe the entries returned by the
@@ -739,9 +749,15 @@ static Function *
 getOrInsertIntrinsicDeclarationImpl(Module *M, Intrinsic::ID id,
                                     ArrayRef<Type *> OverloadTys,
                                     FunctionType *FT) {
-  std::string Name = OverloadTys.empty()
-                         ? Intrinsic::getName(id).str()
-                         : Intrinsic::getName(id, OverloadTys, M, FT);
+  SmallString<128> OverloadedName;
+  StringRef Name;
+  if (OverloadTys.empty()) {
+    Name = Intrinsic::getName(id);
+  } else {
+    assert(M && "We need to have a Module");
+    getIntrinsicNameImpl(OverloadedName, id, OverloadTys, M, FT, true);
+    Name = OverloadedName;
+  }
   Function *F = cast<Function>(M->getOrInsertFunction(Name, FT).getCallee());
   if (F->getFunctionType() == FT)
     return F;
