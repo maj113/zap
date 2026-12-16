@@ -83,6 +83,8 @@ public:
 #define GET_TARGET_LIBRARY_INFO_ENUM
 #include "llvm/Analysis/TargetLibraryInfo.inc"
 
+struct PackedVecDesc;
+
 /// Implementation of the target library information.
 ///
 /// This class constructs tables that hold the target library information and
@@ -186,9 +188,9 @@ public:
   /// This can be used for options like -fno-builtin.
   LLVM_ABI void disableAllFunctions();
 
-  /// Add a set of scalar -> vector mappings, queryable via
-  /// getVectorizedFunction and getScalarizedFunction.
-  LLVM_ABI void addVectorizableFunctions(ArrayRef<VecDesc> Fns);
+  /// Add the scalar -> vector mappings of a vector library to the ones
+  /// getVectorizedFunction and getScalarizedFunction see.
+  LLVM_ABI void addVectorizableFunctions(ArrayRef<PackedVecDesc> Fns);
 
   /// Calls addVectorizableFunctions with a known preset of functions for the
   /// given vector library.
