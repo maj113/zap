@@ -23,7 +23,6 @@
 #include "llvm/DebugInfo/CodeView/SymbolRecord.h"
 #include "llvm/DebugInfo/CodeView/TypeDeserializer.h"
 #include "llvm/DebugInfo/PDB/Native/PDBFile.h"
-#include "llvm/IR/Mangler.h"
 #include "llvm/LTO/LTO.h"
 #include "llvm/Object/Binary.h"
 #include "llvm/Object/COFF.h"
@@ -140,59 +139,6 @@ ArchiveFile::ArchiveFile(COFFLinkerContext &ctx, MemoryBufferRef m, Archive *f)
 
 void ArchiveFile::parse() {
   COFFLinkerContext &ctx = symtab.ctx;
-  SymbolTable *archiveSymtab = &symtab;
-
-  // Try to read symbols from ECSYMBOLS section on ARM64EC.
-  if (ctx.symtab.isEC()) {
-    iterator_range<Archive::symbol_iterator> symbols =
-        CHECK(file->ec_symbols(), this);
-    if (!symbols.empty()) {
-      for (const Archive::Symbol &sym : symbols)
-        ctx.symtab.addLazyArchive(this, sym);
-
-      // Read both EC and native symbols on ARM64X.
-      archiveSymtab = &*ctx.hybridSymtab;
-    } else {
-      // If the ECSYMBOLS section is missing in the archive, the archive could
-      // be either a native-only ARM64 or x86_64 archive. Check the machine type
-      // of the object containing a symbol to determine which symbol table to
-      // use.
-      Archive::symbol_iterator sym = file->symbol_begin();
-      if (sym != file->symbol_end()) {
-        MachineTypes machine = IMAGE_FILE_MACHINE_UNKNOWN;
-        Archive::Child child =
-            CHECK(sym->getMember(),
-                  file->getFileName() +
-                      ": could not get the buffer for a child of the archive");
-        MemoryBufferRef mb = CHECK(
-            child.getMemoryBufferRef(),
-            file->getFileName() +
-                ": could not get the buffer for a child buffer of the archive");
-        switch (identify_magic(mb.getBuffer())) {
-        case file_magic::coff_object: {
-          std::unique_ptr<COFFObjectFile> obj =
-              CHECK(COFFObjectFile::create(mb),
-                    check(child.getName()) + ":" + ": not a valid COFF file");
-          machine = MachineTypes(obj->getMachine());
-          break;
-        }
-        case file_magic::coff_import_library:
-          machine = MachineTypes(COFFImportFile(mb).getMachine());
-          break;
-        case file_magic::bitcode: {
-          std::unique_ptr<lto::InputFile> obj =
-              check(lto::InputFile::create(mb));
-          machine = BitcodeFile::getMachineType(obj.get());
-          break;
-        }
-        default:
-          break;
-        }
-        archiveSymtab = &ctx.getSymtab(machine);
-      }
-    }
-  }
-
   bool skipDllMain = false;
   StringRef mangledDllMain, impMangledDllMain;
 
@@ -213,7 +159,7 @@ void ArchiveFile::parse() {
       if (skipDllMain || fixupDllMain(ctx, file, sym, skipDllMain))
         continue;
     }
-    archiveSymtab->addLazyArchive(this, sym);
+    symtab.addLazyArchive(this, sym);
   }
 }
 
@@ -277,8 +223,7 @@ COFFObjectFile *ObjFile::createCOFFObject(COFFLinkerContext &ctx,
 
 ObjFile *ObjFile::create(COFFLinkerContext &ctx, COFFObjectFile *coffObj,
                          bool lazy) {
-  return make<ObjFile>(ctx.getSymtab(MachineTypes(coffObj->getMachine())),
-                       coffObj, lazy);
+  return make<ObjFile>(ctx.symtab, coffObj, lazy);
 }
 
 void ObjFile::parseLazy() {
@@ -299,48 +244,12 @@ void ObjFile::parseLazy() {
   }
 }
 
-struct ECMapEntry {
-  ulittle32_t src;
-  ulittle32_t dst;
-  ulittle32_t type;
-};
-
-void ObjFile::initializeECThunks() {
-  for (SectionChunk *chunk : hybmpChunks) {
-    if (chunk->getContents().size() % sizeof(ECMapEntry)) {
-      Err(symtab.ctx) << "Invalid .hybmp chunk size "
-                      << chunk->getContents().size();
-      continue;
-    }
-
-    const uint8_t *end =
-        chunk->getContents().data() + chunk->getContents().size();
-    for (const uint8_t *iter = chunk->getContents().data(); iter != end;
-         iter += sizeof(ECMapEntry)) {
-      auto entry = reinterpret_cast<const ECMapEntry *>(iter);
-      switch (entry->type) {
-      case Arm64ECThunkType::Entry:
-        symtab.addEntryThunk(getSymbol(entry->src), getSymbol(entry->dst));
-        break;
-      case Arm64ECThunkType::Exit:
-        symtab.addExitThunk(getSymbol(entry->src), getSymbol(entry->dst));
-        break;
-      case Arm64ECThunkType::GuestExit:
-        break;
-      default:
-        Warn(symtab.ctx) << "Ignoring unknown EC thunk type " << entry->type;
-      }
-    }
-  }
-}
-
 void ObjFile::parse() {
   // Read section and symbol tables.
   initializeChunks();
   initializeSymbols();
   initializeFlags();
   initializeDependencies();
-  initializeECThunks();
 }
 
 const coff_section *ObjFile::getSection(uint32_t i) {
@@ -418,11 +327,7 @@ SectionChunk *ObjFile::readSection(uint32_t sectionNumber,
 
   if (sec->Characteristics & llvm::COFF::IMAGE_SCN_LNK_REMOVE)
     return nullptr;
-  SectionChunk *c;
-  if (isArm64EC(getMachineType()))
-    c = make<SectionChunkEC>(this, sec);
-  else
-    c = make<SectionChunk>(this, sec);
+  SectionChunk *c = make<SectionChunk>(this, sec);
   if (def)
     c->checksum = def->CheckSum;
 
@@ -438,8 +343,6 @@ SectionChunk *ObjFile::readSection(uint32_t sectionNumber,
     guardLJmpChunks.push_back(c);
   else if (name == ".gehcont$y")
     guardEHContChunks.push_back(c);
-  else if (isArm64EC(getMachineType()) && name == ".hybmp$x")
-    hybmpChunks.push_back(c);
   else if (symtab.ctx.config.tailMerge && sec->NumberOfRelocations == 0 &&
            name == ".rdata" && leaderName.starts_with("??_C@"))
     // COFF sections that look like string literal sections (i.e. no
@@ -546,31 +449,7 @@ void ObjFile::initializeSymbols() {
       symbols[i] = createUndefined(coffSym, false);
     } else if (coffSym.isWeakExternal()) {
       auto aux = coffSym.getAux<coff_aux_weak_external>();
-      bool overrideLazy = true;
-
-      // On ARM64EC, external function calls emit a pair of weak-dependency
-      // aliases: func to #func and #func to the func guess exit thunk
-      // (instead of a single undefined func symbol, which would be emitted on
-      // other targets). Allow such aliases to be overridden by lazy archive
-      // symbols, just as we would for undefined symbols.
-      if (isArm64EC(getMachineType()) &&
-          aux->Characteristics == IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY) {
-        COFFSymbolRef targetSym = check(coffObj->getSymbol(aux->TagIndex));
-        if (!targetSym.isAnyUndefined()) {
-          // If the target is defined, it may be either a guess exit thunk or
-          // the actual implementation. If it's the latter, consider the alias
-          // to be part of the implementation and override potential lazy
-          // archive symbols.
-          StringRef targetName = check(coffObj->getSymbolName(targetSym));
-          StringRef name = check(coffObj->getSymbolName(coffSym));
-          std::optional<std::string> mangledName =
-              getArm64ECMangledFunctionName(name);
-          overrideLazy = mangledName == targetName;
-        } else {
-          overrideLazy = false;
-        }
-      }
-      symbols[i] = createUndefined(coffSym, overrideLazy);
+      symbols[i] = createUndefined(coffSym, true);
       weakAliases.emplace_back(symbols[i], aux);
     } else if (std::optional<Symbol *> optSym =
                    createDefined(coffSym, comdatDefs, prevailingComdat)) {
@@ -618,22 +497,7 @@ void ObjFile::initializeSymbols() {
 
 Symbol *ObjFile::createUndefined(COFFSymbolRef sym, bool overrideLazy) {
   StringRef name = check(coffObj->getSymbolName(sym));
-  Symbol *s = symtab.addUndefined(name, this, overrideLazy);
-
-  // Add an anti-dependency alias for undefined AMD64 symbols on the ARM64EC
-  // target.
-  if (symtab.isEC() && getMachineType() == AMD64) {
-    auto u = dyn_cast<Undefined>(s);
-    if (u && !u->weakAlias) {
-      if (std::optional<std::string> mangledName =
-              getArm64ECMangledFunctionName(name)) {
-        Symbol *m = symtab.addUndefined(saver().save(*mangledName), this,
-                                        /*overrideLazy=*/false);
-        u->setWeakAlias(m, /*antiDep=*/true);
-      }
-    }
-  }
-  return s;
+  return symtab.addUndefined(name, this, overrideLazy);
 }
 
 void ObjFile::handleComdatSelection(
@@ -1119,7 +983,7 @@ void ObjFile::enqueuePdbFile(StringRef path, ObjFile *fromFile) {
 }
 
 ImportFile::ImportFile(COFFLinkerContext &ctx, MemoryBufferRef m)
-    : InputFile(ctx.getSymtab(getMachineType(m)), ImportKind, m),
+    : InputFile(ctx.symtab, ImportKind, m),
       live(!ctx.config.doGC) {}
 
 MachineTypes ImportFile::getMachineType(MemoryBufferRef m) {
@@ -1139,7 +1003,7 @@ ImportThunkChunk *ImportFile::makeImportThunk() {
   case AMD64:
     return make<ImportThunkChunkX64>(symtab.ctx, impSym);
   case ARM64:
-    return make<ImportThunkChunkARM64>(symtab.ctx, impSym, ARM64);
+    return make<ImportThunkChunkARM64>(symtab.ctx, impSym);
   default:
     Fatal(symtab.ctx) << toString(this) << ": unsupported machine type "
                       << machineToStr(MachineTypes(uint16_t(hdr->Machine)));
@@ -1160,14 +1024,7 @@ void ImportFile::parse() {
   StringRef buf = mb.getBuffer().substr(sizeof(*hdr));
   auto split = buf.split('\0');
   buf = split.second;
-  StringRef name;
-  if (isArm64EC(hdr->Machine)) {
-    if (std::optional<std::string> demangledName =
-            getArm64ECDemangledFunctionName(split.first))
-      name = saver().save(*demangledName);
-  }
-  if (name.empty())
-    name = saver().save(split.first);
+  StringRef name = saver().save(split.first);
   StringRef impName = saver().save("__imp_" + name);
   dllName = buf.split('\0').first;
   StringRef extName;
@@ -1193,32 +1050,7 @@ void ImportFile::parse() {
   this->hdr = hdr;
   externalName = extName;
 
-  bool isCode = hdr->getType() == llvm::COFF::IMPORT_CODE;
-
-  if (!symtab.isEC()) {
-    impSym = symtab.addImportData(impName, this, location);
-  } else {
-    // In addition to the regular IAT, ARM64EC also contains an auxiliary IAT,
-    // which holds addresses that are guaranteed to be callable directly from
-    // ARM64 code. Function symbol naming is swapped: __imp_ symbols refer to
-    // the auxiliary IAT, while __imp_aux_ symbols refer to the regular IAT. For
-    // data imports, the naming is reversed.
-    StringRef auxImpName = saver().save("__imp_aux_" + name);
-    if (isCode) {
-      impSym = symtab.addImportData(auxImpName, this, location);
-      impECSym = symtab.addImportData(impName, this, auxLocation);
-    } else {
-      impSym = symtab.addImportData(impName, this, location);
-      impECSym = symtab.addImportData(auxImpName, this, auxLocation);
-    }
-    if (!impECSym)
-      return;
-
-    StringRef auxImpCopyName = saver().save("__auximpcopy_" + name);
-    auxImpCopySym = symtab.addImportData(auxImpCopyName, this, auxCopyLocation);
-    if (!auxImpCopySym)
-      return;
-  }
+  impSym = symtab.addImportData(impName, this, location);
   // If this was a duplicate, we logged an error but may continue;
   // in this case, impSym is nullptr.
   if (!impSym)
@@ -1230,27 +1062,8 @@ void ImportFile::parse() {
   // If type is function, we need to create a thunk which jump to an
   // address pointed by the __imp_ symbol. (This allows you to call
   // DLL functions just like regular non-DLL functions.)
-  if (isCode) {
-    if (!symtab.isEC()) {
-      thunkSym = symtab.addImportThunk(name, impSym, makeImportThunk());
-    } else {
-      thunkSym = symtab.addImportThunk(
-          name, impSym, make<ImportThunkChunkX64>(symtab.ctx, impSym));
-
-      if (std::optional<std::string> mangledName =
-              getArm64ECMangledFunctionName(name)) {
-        StringRef auxThunkName = saver().save(*mangledName);
-        auxThunkSym = symtab.addImportThunk(
-            auxThunkName, impECSym,
-            make<ImportThunkChunkARM64>(symtab.ctx, impECSym, ARM64EC));
-      }
-
-      StringRef impChkName = saver().save("__impchk_" + name);
-      impchkThunk = make<ImportThunkChunkARM64EC>(this);
-      impchkThunk->sym = symtab.addImportThunk(impChkName, impSym, impchkThunk);
-      symtab.ctx.driver.pullArm64ECIcallHelper();
-    }
-  }
+  if (hdr->getType() == llvm::COFF::IMPORT_CODE)
+    thunkSym = symtab.addImportThunk(name, impSym, makeImportThunk());
 }
 
 BitcodeFile::BitcodeFile(SymbolTable &symtab, MemoryBufferRef mb,
@@ -1273,8 +1086,7 @@ BitcodeFile *BitcodeFile::create(COFFLinkerContext &ctx, MemoryBufferRef mb,
 
   std::unique_ptr<lto::InputFile> obj = check(lto::InputFile::create(mbref));
   obj->setArchivePathAndName(archiveName, mb.getBufferIdentifier());
-  SymbolTable &symtab = ctx.getSymtab(getMachineType(obj.get()));
-  return make<BitcodeFile>(symtab, mb, obj.release(), lazy);
+  return make<BitcodeFile>(ctx.symtab, mb, obj.release(), lazy);
 }
 
 void BitcodeFile::parse() {
@@ -1355,7 +1167,7 @@ MachineTypes BitcodeFile::getMachineType(const llvm::lto::InputFile *obj) {
   case Triple::x86_64:
     return AMD64;
   case Triple::aarch64:
-    return t.isWindowsArm64EC() ? ARM64EC : ARM64;
+    return ARM64;
   default:
     return IMAGE_FILE_MACHINE_UNKNOWN;
   }

@@ -31,7 +31,6 @@ class DefinedAbsolute;
 class DefinedRegular;
 class ImportThunkChunk;
 class LazyArchive;
-class SameAddressThunkARM64EC;
 class SectionChunk;
 class Symbol;
 
@@ -98,7 +97,7 @@ public:
   void waitForLTOCleanup();
 
   // Creates an Undefined symbol and marks it as live.
-  Symbol *addGCRoot(StringRef sym, bool aliasEC = false);
+  Symbol *addGCRoot(StringRef sym);
 
   // Creates an Undefined symbol for a given name.
   Symbol *addUndefined(StringRef name);
@@ -125,10 +124,6 @@ public:
   Defined *addImportThunk(StringRef name, DefinedImportData *s,
                           ImportThunkChunk *chunk);
   void addLibcall(StringRef name);
-  void addEntryThunk(Symbol *from, Symbol *to);
-  void addExitThunk(Symbol *from, Symbol *to);
-  void initializeECThunks();
-  void initializeSameAddressThunks();
 
   void reportDuplicate(Symbol *existing, InputFile *newFile,
                        SectionChunk *newSc = nullptr,
@@ -137,18 +132,11 @@ public:
   COFFLinkerContext &ctx;
   llvm::COFF::MachineTypes machine;
 
-  bool isEC() const { return machine == ARM64EC; }
-
   // An entry point symbol.
   Symbol *entry = nullptr;
 
   // A list of chunks which to be added to .rdata.
   llvm::SmallVector<Chunk *, 0> localImportChunks;
-
-  // A list of EC EXP+ symbols.
-  llvm::SmallVector<Symbol *, 0> expSymbols;
-
-  llvm::SmallVector<SameAddressThunkARM64EC *, 0> sameAddressThunks;
 
   // A list of DLL exports.
   llvm::SmallVector<Export, 0> exports;
@@ -198,8 +186,6 @@ private:
 
   llvm::DenseMap<llvm::CachedHashStringRef, Symbol *> symMap;
   BitcodeCompiler *lto = nullptr;
-  llvm::SmallVector<std::pair<Symbol *, Symbol *>, 0> entryThunks;
-  llvm::DenseMap<Symbol *, Symbol *> exitThunks;
 
   void
   reportProblemSymbols(const llvm::SmallPtrSetImpl<Symbol *> &undefs,

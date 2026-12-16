@@ -264,7 +264,7 @@ Each slice's report lists its retained files with reasons; the summaries:
 | `llvm/lib/{CodeGen,CodeGenTypes,MC,DebugInfo}` | ZapCodegen | SelectionDAG/FastISel, the schedulers, Greedy and Fast RA, the integrated assembler and object writers, DWARF and CodeView, the fork's IPRA/outliner/prolog features. GlobalISel, MIR, MCA, disassemblers, pipelining, GSYM, LogicalView, Symbolize and PDB DIA are gone. | `android/ZapCodegen.md` |
 | `llvm/lib/{Target/X86,Target/AArch64,TargetParser,Object}` | ZapTargets | The two targets, triples and CPU tables, object reading for the linker and LTO (COFF, ELF, Mach-O). | `android/ZapTargets.md` |
 | `clang` | ZapClang | The C and C++ frontend (with PCH/modules via Serialization) and the clang driver. Tools, StaticAnalyzer, Tooling, Format, Index, Interpreter, CIR, ASTMatchers and the other libraries are gone. | `android/ZapClang.md` |
-| `lld/{COFF,ELF,MachO,Common}` | ZapLld | The linker for the three formats (x64 and ARM64/ARM64EC/ARM64X PE with PDB output, x86-64 and AArch64 ELF, 64-bit Mach-O); wasm, MinGW, i386/ARMNT PE, 32-bit Mach-O and the other ELF targets are gone. | `android/ZapLld.md`, `android/ZapLld-p2.md` |
+| `lld/{COFF,ELF,MachO,Common}` | ZapLld | The linker for the three formats (x64 and ARM64 PE with PDB output, x86-64 and AArch64 ELF, 64-bit Mach-O); wasm, MinGW, i386/ARMNT/ARM64EC/ARM64X PE, 32-bit Mach-O and the other ELF targets are gone. | `android/ZapLld.md`, `android/ZapLld-p2.md` |
 | `compiler-rt/lib/{builtins,profile}` | ZapLld | Builtins for x86-64 and AArch64 (and arm64ec, Apple variants) on Windows, Linux, Android and Darwin; the PGO instrumentation runtime, which includes LLVM's `InstrProfData.inc`. | `android/ZapLld.md`, `android/ZapLld-p2.md` |
 
 ## Removed (by category)
@@ -626,7 +626,8 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
   without `--out-implib`, no `--gc-sections` or `--icf` unless given. `.drectve` sections keep
   link.exe syntax through a small table (`lld/COFF/Directives.td`), and Mach-O
   `LC_LINKER_OPTION`s keep `-l`/`-framework`. clang respells its lld-link and ld64.lld jobs
-  (`MSVC.cpp`, `Darwin.cpp`); option tables went from 2,485 to 1,155 lines.
+  (`MSVC.cpp`, `Darwin.cpp`); option tables went from 2,485 to 1,155 lines. The table is generated
+  and compiled once, in lldCommon (`lld::LinkerOptTable`, `lld/Common/Args.h`).
 - Prune wave (`android/ZapLld-p3.md`): ld.lld links ELF64 little-endian only (no x32, no
   aarch64_be); no compressed sections (Zap links no zlib or zstd); no `--vs-diagnostics`,
   `--error-handling-script`, `--shuffle-sections`, `--randomize-section-padding`,

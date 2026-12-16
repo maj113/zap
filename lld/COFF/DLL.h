@@ -31,8 +31,6 @@ public:
   SmallVector<Chunk *, 0> addresses;
   SmallVector<Chunk *, 0> hints;
   SmallVector<Chunk *, 0> dllNames;
-  SmallVector<Chunk *, 0> auxIat;
-  SmallVector<Chunk *, 0> auxIatCopy;
 };
 
 // Windows-specific.
@@ -48,8 +46,6 @@ public:
   ArrayRef<Chunk *> getCodeChunks() { return thunks; }
   ArrayRef<Chunk *> getCodePData() { return pdata; }
   ArrayRef<Chunk *> getCodeUnwindInfo() { return unwindinfo; }
-  ArrayRef<Chunk *> getAuxIat() { return auxIat; }
-  ArrayRef<Chunk *> getAuxIatCopy() { return auxIatCopy; }
 
   uint64_t getDirRVA() { return dirs[0]->getRVA(); }
   uint64_t getDirSize();
@@ -69,8 +65,6 @@ private:
   SmallVector<Chunk *, 0> pdata;
   SmallVector<Chunk *, 0> unwindinfo;
   SmallVector<Chunk *, 0> dllNames;
-  SmallVector<Chunk *, 0> auxIat;
-  SmallVector<Chunk *, 0> auxIatCopy;
 
   COFFLinkerContext &ctx;
 };

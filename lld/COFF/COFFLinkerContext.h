@@ -31,34 +31,8 @@ public:
 
   LinkerDriver driver;
   SymbolTable symtab;
-  COFFOptTable optTable;
+  LinkerOptTable optTable;
   DirectivesOptTable directivesTable;
-
-  // A native ARM64 symbol table on ARM64X target.
-  std::optional<SymbolTable> hybridSymtab;
-
-  // Returns the appropriate symbol table for the specified machine type.
-  SymbolTable &getSymtab(llvm::COFF::MachineTypes machine) {
-    if (hybridSymtab && machine == ARM64)
-      return *hybridSymtab;
-    return symtab;
-  }
-
-  // Invoke the specified callback for each symbol table.
-  void forEachSymtab(llvm::function_ref<void(SymbolTable &symtab)> f) {
-    // If present, process the native symbol table first.
-    if (hybridSymtab)
-      f(*hybridSymtab);
-    f(symtab);
-  }
-
-  // Invoke the specified callback for each active symbol table,
-  // skipping the native symbol table on pure ARM64EC targets.
-  void forEachActiveSymtab(llvm::function_ref<void(SymbolTable &symtab)> f) {
-    if (symtab.ctx.config.machine == ARM64X)
-      f(*hybridSymtab);
-    f(symtab);
-  }
 
   llvm::SmallVector<ObjFile *, 0> objFileInstances;
   llvm::StringMap<PDBInputFile *> pdbInputFileInstances;
@@ -98,8 +72,6 @@ public:
   std::optional<PDBStats> pdbStats;
 
   Configuration config;
-
-  DynamicRelocsChunk *dynamicRelocs = nullptr;
 };
 
 } // namespace lld::coff

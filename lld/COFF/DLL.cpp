@@ -125,31 +125,6 @@ private:
   size_t size;
 };
 
-// A chunk for ARM64EC auxiliary IAT.
-class AuxImportChunk : public NonSectionChunk {
-public:
-  explicit AuxImportChunk(ImportFile *file) : file(file) {
-    setAlignment(sizeof(uint64_t));
-  }
-  size_t getSize() const override { return sizeof(uint64_t); }
-
-  void writeTo(uint8_t *buf) const override {
-    uint64_t impchkVA = 0;
-    if (file->impchkThunk)
-      impchkVA =
-          file->impchkThunk->getRVA() + file->symtab.ctx.config.imageBase;
-    write64le(buf, impchkVA);
-  }
-
-  void getBaserels(SmallVectorImpl<Baserel> *res) override {
-    if (file->impchkThunk)
-      res->emplace_back(rva);
-  }
-
-private:
-  ImportFile *file;
-};
-
 static SmallVector<SmallVector<DefinedImportData *, 0>, 0>
 binImports(COFFLinkerContext &ctx, ArrayRef<DefinedImportData *> imports) {
   // Group DLL-imported symbols by DLL name, in the DLLs' command-line order
@@ -176,9 +151,6 @@ binImports(COFFLinkerContext &ctx, ArrayRef<DefinedImportData *> imports) {
       auto getBaseName = [](DefinedImportData *sym) {
         StringRef name = sym->getName();
         name.consume_front("__imp_");
-        // Skip aux_ part of ARM64EC function symbol name.
-        if (sym->file->impchkThunk)
-          name.consume_front("aux_");
         return name;
       };
       return getBaseName(a) < getBaseName(b);
@@ -544,64 +516,7 @@ private:
 void IdataContents::create(COFFLinkerContext &ctx) {
   SmallVector<SmallVector<DefinedImportData *, 0>, 0> v =
       binImports(ctx, imports);
-  bool omitLookupTable = !ctx.config.allowBind && !isArm64EC(ctx.config.machine);
-
-  // In hybrid images, EC and native code are usually very similar,
-  // resulting in a highly similar set of imported symbols. Consequently,
-  // their import tables can be shared, with ARM64X relocations handling any
-  // differences. Identify matching import files used by EC and native code, and
-  // merge them into a single hybrid import entry.
-  if (ctx.hybridSymtab) {
-    for (SmallVector<DefinedImportData *, 0> &syms : v) {
-      SmallVector<DefinedImportData *, 0> hybridSyms;
-      ImportFile *prev = nullptr;
-      for (DefinedImportData *sym : syms) {
-        ImportFile *file = sym->file;
-        // At this stage, symbols are sorted by base name, ensuring that
-        // compatible import files, if present, are adjacent. Check if the
-        // current symbol's file imports the same symbol as the previously added
-        // one (if any and if it was not already merged). Additionally, verify
-        // that one of them is native while the other is EC. In rare cases,
-        // separate matching import entries may exist within the same namespace,
-        // which cannot be merged.
-        if (!prev || file->isEC() == prev->isEC() ||
-            !file->isSameImport(prev)) {
-          // We can't merge the import file, just add it to hybridSyms
-          // and set prev to its file so that we can try to match the next
-          // symbol.
-          hybridSyms.push_back(sym);
-          prev = file;
-          continue;
-        }
-
-        // A matching symbol may appear in syms in any order. The native variant
-        // exposes a subset of EC symbols and chunks, so always use the EC
-        // variant as the hybrid import file. If the native file was already
-        // added, replace it with the EC symbol in hybridSyms. Otherwise, the EC
-        // variant is already pushed, so we can simply merge it.
-        if (file->isEC()) {
-          hybridSyms.pop_back();
-          hybridSyms.push_back(sym);
-        }
-
-        // Merge import files by storing their hybrid form in the corresponding
-        // file class.
-        prev->hybridFile = file;
-        file->hybridFile = prev;
-        prev = nullptr; // A hybrid import file cannot be merged again.
-      }
-
-      // Sort symbols by type: native-only files first, followed by merged
-      // hybrid files, and then EC-only files.
-      llvm::stable_sort(hybridSyms,
-                        [](DefinedImportData *a, DefinedImportData *b) {
-                          if (a->file->hybridFile)
-                            return !b->file->hybridFile && b->file->isEC();
-                          return !a->file->isEC() && b->file->isEC();
-                        });
-      syms = std::move(hybridSyms);
-    }
-  }
+  bool omitLookupTable = !ctx.config.allowBind;
 
   // Create .idata contents for each DLL.
   for (SmallVector<DefinedImportData *, 0> &syms : v) {
@@ -610,11 +525,8 @@ void IdataContents::create(COFFLinkerContext &ctx) {
     // If they don't (if they are import-by-ordinals), we store only
     // ordinal values to the table.
     size_t base = addresses.size();
-    Chunk *lookupsTerminator = nullptr, *addressesTerminator = nullptr;
-    uint32_t nativeOnly = 0;
     for (DefinedImportData *s : syms) {
       uint16_t ord = s->getOrdinal();
-      HintNameChunk *hintChunk = nullptr;
       Chunk *lookupsChunk = nullptr;
       Chunk *addressesChunk;
 
@@ -623,78 +535,25 @@ void IdataContents::create(COFFLinkerContext &ctx) {
           lookupsChunk = make<OrdinalOnlyChunk>(ord);
         addressesChunk = make<OrdinalOnlyChunk>(ord);
       } else {
-        hintChunk = make<HintNameChunk>(s->getExternalName(), ord);
+        HintNameChunk *hintChunk =
+            make<HintNameChunk>(s->getExternalName(), ord);
         if (!omitLookupTable)
           lookupsChunk = make<LookupChunk>(hintChunk);
         addressesChunk = make<LookupChunk>(hintChunk);
         hints.push_back(hintChunk);
       }
 
-      // Detect the first EC-only import in the hybrid IAT. Emit null chunk
-      // as a terminator for the native view, and add an ARM64X relocation to
-      // replace it with the correct import for the EC view.
-      //
-      // Additionally, for MSVC compatibility, store the lookup and address
-      // chunks and append them at the end of EC-only imports, where a null
-      // terminator chunk would typically be placed. Since they appear after
-      // the native terminator, they will be ignored in the native view.
-      // In the EC view, they should act as terminators, so emit ZEROFILL
-      // relocations overriding them.
-      if (ctx.config.machine == ARM64X && !lookupsTerminator &&
-          s->file->isEC() && !s->file->hybridFile) {
-        lookupsTerminator = lookupsChunk;
-        addressesTerminator = addressesChunk;
-        lookupsChunk = make<NullChunk>();
-        addressesChunk = make<NullChunk>();
-
-        Arm64XRelocVal relocVal = hintChunk;
-        if (!hintChunk)
-          relocVal = (1ULL << 63) | ord;
-        ctx.dynamicRelocs->add(IMAGE_DVRT_ARM64X_FIXUP_TYPE_VALUE,
-                               sizeof(uint64_t), lookupsChunk, relocVal);
-        ctx.dynamicRelocs->add(IMAGE_DVRT_ARM64X_FIXUP_TYPE_VALUE,
-                               sizeof(uint64_t), addressesChunk, relocVal);
-        ctx.dynamicRelocs->add(IMAGE_DVRT_ARM64X_FIXUP_TYPE_ZEROFILL,
-                               sizeof(uint64_t), lookupsTerminator);
-        ctx.dynamicRelocs->add(IMAGE_DVRT_ARM64X_FIXUP_TYPE_ZEROFILL,
-                               sizeof(uint64_t), addressesTerminator);
-      }
-
       if (!omitLookupTable)
         lookups.push_back(lookupsChunk);
       addresses.push_back(addressesChunk);
-
-      if (s->file->isEC()) {
-        auto chunk = make<AuxImportChunk>(s->file);
-        auxIat.push_back(chunk);
-        s->file->impECSym->setLocation(chunk);
-
-        chunk = make<AuxImportChunk>(s->file);
-        auxIatCopy.push_back(chunk);
-        s->file->auxImpCopySym->setLocation(chunk);
-      } else if (ctx.hybridSymtab) {
-        // Fill the auxiliary IAT with null chunks for native-only imports.
-        auxIat.push_back(make<NullChunk>());
-        auxIatCopy.push_back(make<NullChunk>());
-        ++nativeOnly;
-      }
     }
     // Terminate with null values.
     if (!omitLookupTable)
-      lookups.push_back(lookupsTerminator ? lookupsTerminator
-                                          : make<NullChunk>());
-    addresses.push_back(addressesTerminator ? addressesTerminator
-                                            : make<NullChunk>());
-    if (ctx.symtab.isEC()) {
-      auxIat.push_back(make<NullChunk>());
-      auxIatCopy.push_back(make<NullChunk>());
-    }
+      lookups.push_back(make<NullChunk>());
+    addresses.push_back(make<NullChunk>());
 
-    for (int i = 0, e = syms.size(); i < e; ++i) {
+    for (int i = 0, e = syms.size(); i < e; ++i)
       syms[i]->setLocation(addresses[base + i]);
-      if (syms[i]->file->hybridFile)
-        syms[i]->file->hybridFile->impSym->setLocation(addresses[base + i]);
-    }
 
     // Create the import table header.
     StringRef dllName = syms[0]->getDLLName();
@@ -703,28 +562,6 @@ void IdataContents::create(COFFLinkerContext &ctx) {
       dllName = dllName.drop_back(4);
     dllNames.push_back(make<StringChunk>(dllName));
     auto *dir = make<ImportDirectoryChunk>(dllNames.back());
-
-    if (ctx.hybridSymtab && nativeOnly) {
-      if (ctx.config.machine != ARM64X)
-        // On pure ARM64EC targets, skip native-only imports in the import
-        // directory.
-        base += nativeOnly;
-      else if (nativeOnly) {
-        // If native-only imports exist, they will appear as a prefix to all
-        // imports. Emit ARM64X relocations to skip them in the EC view.
-        ctx.dynamicRelocs->add(
-            IMAGE_DVRT_ARM64X_FIXUP_TYPE_DELTA, 0,
-            Arm64XRelocVal(
-                dir, offsetof(ImportDirectoryTableEntry, ImportLookupTableRVA)),
-            nativeOnly * sizeof(uint64_t));
-        ctx.dynamicRelocs->add(
-            IMAGE_DVRT_ARM64X_FIXUP_TYPE_DELTA, 0,
-            Arm64XRelocVal(dir, offsetof(ImportDirectoryTableEntry,
-                                         ImportAddressTableRVA)),
-            nativeOnly * sizeof(uint64_t));
-      }
-    }
-
     dir->lookupTab = omitLookupTable ? nullptr : lookups[base];
     dir->addressTab = addresses[base];
     dirs.push_back(dir);
@@ -764,96 +601,41 @@ void DelayLoadContents::create() {
     auto *dir = make<DelayDirectoryChunk>(dllNames.back());
 
     size_t base = addresses.size();
-    ctx.forEachSymtab([&](SymbolTable &symtab) {
-      if (symtab.isEC()) {
-        if (ctx.config.machine == ARM64X) {
-          // For hybrid images, emit null-terminated native import entries
-          // followed by null-terminated EC entries. If a view is missing
-          // imports for a given module, only terminators are emitted. Emit
-          // ARM64X relocations to skip native entries in the EC view.
-          ctx.dynamicRelocs->add(
-              IMAGE_DVRT_ARM64X_FIXUP_TYPE_DELTA, 0,
-              Arm64XRelocVal(dir, offsetof(delay_import_directory_table_entry,
-                                           DelayImportAddressTable)),
-              (addresses.size() - base) * sizeof(uint64_t));
-          ctx.dynamicRelocs->add(
-              IMAGE_DVRT_ARM64X_FIXUP_TYPE_DELTA, 0,
-              Arm64XRelocVal(dir, offsetof(delay_import_directory_table_entry,
-                                           DelayImportNameTable)),
-              (addresses.size() - base) * sizeof(uint64_t));
-        } else {
-          base = addresses.size();
-        }
+    SymbolTable &symtab = ctx.symtab;
+    Chunk *tm = newTailMergeChunk(symtab, dir);
+    if (Chunk *pdataChunk = newTailMergePDataChunk(symtab, tm))
+      pdata.push_back(pdataChunk);
+
+    for (DefinedImportData *s : syms) {
+      Chunk *t = newThunkChunk(s, tm);
+      auto *a = make<DelayAddressChunk>(ctx, t);
+      addresses.push_back(a);
+      s->setLocation(a);
+      thunks.push_back(t);
+      StringRef extName = s->getExternalName();
+      if (extName.empty()) {
+        names.push_back(make<OrdinalOnlyChunk>(s->getOrdinal()));
+      } else {
+        auto *c = make<HintNameChunk>(extName, 0);
+        names.push_back(make<LookupChunk>(c));
+        hintNames.push_back(c);
+        // Add a synthetic symbol for this load thunk, using the
+        // "__imp___load" prefix, in case this thunk needs to be added to the
+        // list of valid call targets for Control Flow Guard.
+        StringRef symName = saver().save("__imp___load_" + extName);
+        s->loadThunkSym =
+            cast<DefinedSynthetic>(symtab.addSynthetic(symName, t));
       }
+    }
 
-      Chunk *tm = nullptr;
+    thunks.push_back(tm);
+    StringRef tmName =
+        saver().save("__tailMerge_" + syms[0]->getDLLName().lower());
+    symtab.addSynthetic(tmName, tm);
 
-      for (DefinedImportData *s : syms) {
-        // Process only the symbols belonging to the current symtab.
-        if (symtab.isEC() != s->file->isEC())
-          continue;
-
-        if (!tm) {
-          tm = newTailMergeChunk(symtab, dir);
-          Chunk *pdataChunk = newTailMergePDataChunk(symtab, tm);
-          if (pdataChunk)
-            pdata.push_back(pdataChunk);
-        }
-
-        Chunk *t = newThunkChunk(s, tm);
-        auto *a = make<DelayAddressChunk>(ctx, t);
-        addresses.push_back(a);
-        s->setLocation(a);
-        thunks.push_back(t);
-        StringRef extName = s->getExternalName();
-        if (extName.empty()) {
-          names.push_back(make<OrdinalOnlyChunk>(s->getOrdinal()));
-        } else {
-          auto *c = make<HintNameChunk>(extName, 0);
-          names.push_back(make<LookupChunk>(c));
-          hintNames.push_back(c);
-          // Add a synthetic symbol for this load thunk, using the
-          // "__imp___load" prefix, in case this thunk needs to be added to the
-          // list of valid call targets for Control Flow Guard.
-          StringRef symName = saver().save("__imp___load_" + extName);
-          s->loadThunkSym =
-              cast<DefinedSynthetic>(symtab.addSynthetic(symName, t));
-        }
-
-        if (symtab.isEC()) {
-          auto chunk = make<AuxImportChunk>(s->file);
-          auxIat.push_back(chunk);
-          s->file->impECSym->setLocation(chunk);
-
-          chunk = make<AuxImportChunk>(s->file);
-          auxIatCopy.push_back(chunk);
-          s->file->auxImpCopySym->setLocation(chunk);
-        } else if (ctx.config.machine == ARM64X) {
-          // Fill the auxiliary IAT with null chunks for native imports.
-          auxIat.push_back(make<NullChunk>());
-          auxIatCopy.push_back(make<NullChunk>());
-        }
-      }
-
-      if (tm) {
-        thunks.push_back(tm);
-        StringRef tmName =
-            saver().save("__tailMerge_" + syms[0]->getDLLName().lower());
-        symtab.addSynthetic(tmName, tm);
-      }
-
-      // Skip terminators on pure ARM64EC target if there are no native imports.
-      if (!tm && !symtab.isEC() && ctx.config.machine != ARM64X)
-        return;
-
-      // Terminate with null values.
-      addresses.push_back(make<NullChunk>(8, 8));
-      names.push_back(make<NullChunk>(8, 8));
-      if (ctx.symtab.isEC()) {
-        auxIat.push_back(make<NullChunk>(8, 8));
-        auxIatCopy.push_back(make<NullChunk>(8, 8));
-      }
-    });
+    // Terminate with null values.
+    addresses.push_back(make<NullChunk>(8, 8));
+    names.push_back(make<NullChunk>(8, 8));
 
     auto *mh = make<NullChunk>(8, 8);
     moduleHandles.push_back(mh);
@@ -865,10 +647,8 @@ void DelayLoadContents::create() {
     dirs.push_back(dir);
   }
 
-  ctx.forEachSymtab([&](SymbolTable &symtab) {
-    if (symtab.tailMergeUnwindInfoChunk)
-      unwindinfo.push_back(symtab.tailMergeUnwindInfoChunk);
-  });
+  if (ctx.symtab.tailMergeUnwindInfoChunk)
+    unwindinfo.push_back(ctx.symtab.tailMergeUnwindInfoChunk);
   // Add null terminator.
   dirs.push_back(
       make<NullChunk>(sizeof(delay_import_directory_table_entry), 4));
@@ -878,7 +658,6 @@ Chunk *DelayLoadContents::newTailMergeChunk(SymbolTable &symtab, Chunk *dir) {
   auto helper = cast_or_null<Defined>(symtab.delayLoadHelper);
   switch (symtab.machine) {
   case AMD64:
-  case ARM64EC:
     return make<TailMergeChunkX64>(dir, helper);
   case ARM64:
     return make<TailMergeChunkARM64>(dir, helper);
@@ -891,7 +670,6 @@ Chunk *DelayLoadContents::newTailMergePDataChunk(SymbolTable &symtab,
                                                  Chunk *tm) {
   switch (symtab.machine) {
   case AMD64:
-  case ARM64EC:
     if (!symtab.tailMergeUnwindInfoChunk)
       symtab.tailMergeUnwindInfoChunk = make<TailMergeUnwindInfoX64>();
     return make<TailMergePDataChunkX64>(tm, symtab.tailMergeUnwindInfoChunk);
@@ -905,7 +683,6 @@ Chunk *DelayLoadContents::newThunkChunk(DefinedImportData *s,
                                         Chunk *tailMerge) {
   switch (s->file->getMachineType()) {
   case AMD64:
-  case ARM64EC:
     return make<ThunkChunkX64>(s, tailMerge);
   case ARM64:
     return make<ThunkChunkARM64>(s, tailMerge);

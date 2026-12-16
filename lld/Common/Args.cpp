@@ -15,7 +15,13 @@
 #include "llvm/Support/Path.h"
 
 using namespace llvm;
+using namespace llvm::opt;
 using namespace lld;
+
+#define OPTTABLE_CODE
+#include "lld/Common/Options.inc"
+
+LinkerOptTable::LinkerOptTable() : OptTable(optionTables()) {}
 
 // TODO(sbc): Remove this once CGOptLevel can be set completely based on bitcode
 // function metadata.

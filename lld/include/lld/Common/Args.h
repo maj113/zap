@@ -10,6 +10,7 @@
 #define LLD_ARGS_H
 
 #include "lld/Common/LLVM.h"
+#include "llvm/Option/OptTable.h"
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/MemoryBuffer.h"
 
@@ -26,6 +27,21 @@ namespace lld {
 enum OptionVisibility : unsigned {
   COFFOption = 1u << 1,
   MachOOption = 1u << 2,
+};
+
+// The option table of lld/Common/Options.td. The three linkers use the one
+// table; each parses with its own visibility.
+class LinkerOptTable : public llvm::opt::OptTable {
+public:
+  LinkerOptTable();
+};
+
+// Create enum with OPT_xxx values for each option in Options.td
+enum {
+  OPT_INVALID = 0,
+#define OPTION(...) LLVM_MAKE_OPT_ID(__VA_ARGS__),
+#include "lld/Common/Options.inc"
+#undef OPTION
 };
 
 namespace args {

@@ -10,7 +10,6 @@ class P<string name> : Joined<["/", "-", "/?", "-?"], name#":">;
 
 def aligncomm : P<"aligncomm">;
 def alternatename : P<"alternatename">;
-def arm64xsameaddress : P<"arm64xsameaddress">;
 def defaultlib : P<"defaultlib">;
 def entry : P<"entry">;
 def export : P<"export">;

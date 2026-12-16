@@ -11,6 +11,7 @@
 
 #include "Config.h"
 #include "SymbolTable.h"
+#include "lld/Common/Args.h"
 #include "lld/Common/LLVM.h"
 #include "lld/Common/Reproduce.h"
 #include "llvm/ADT/DenseSet.h"
@@ -33,13 +34,6 @@ namespace lld::coff {
 using llvm::COFF::MachineTypes;
 using llvm::COFF::WindowsSubsystem;
 using std::optional;
-
-// lld-link's command line: lld/Common/Options.td's options that are visible to
-// COFFOption.
-class COFFOptTable : public llvm::opt::OptTable {
-public:
-  COFFOptTable();
-};
 
 // The linker directives of .drectve sections, in link.exe's syntax
 // (Directives.td).
@@ -104,8 +98,6 @@ public:
   llvm::SmallVector<Chunk *, 0> getChunks() const;
 
   llvm::TarWriter *tar = nullptr; // for /linkrepro, owned
-
-  void pullArm64ECIcallHelper();
 
 private:
   // Searches a file from search paths.
@@ -223,8 +215,6 @@ private:
   void parseSection(StringRef);
   void parseSectionLayout(StringRef);
 
-  void parseSameAddress(StringRef);
-
   // Parses a MS-DOS stub file
   void parseDosStub(StringRef path);
 
@@ -268,19 +258,7 @@ private:
   MemoryBufferRef convertResToCOFF(ArrayRef<MemoryBufferRef> mbs,
                                    ArrayRef<ObjFile *> objs);
 
-  // Create export thunks for exported and patchable Arm64EC function symbols.
-  void createECExportThunks();
-  void maybeCreateECExportThunk(StringRef name, Symbol *&sym);
-
   bool ltoCompilationDone = false;
-};
-
-// Create enum with OPT_xxx values for each option in Options.td
-enum {
-  OPT_INVALID = 0,
-#define OPTION(...) LLVM_MAKE_OPT_ID(__VA_ARGS__),
-#include "Options.inc"
-#undef OPTION
 };
 
 // Create enum with DIR_xxx values for each option in Directives.td

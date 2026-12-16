@@ -11,10 +11,8 @@ set td_llvm_lib_target_x86 -I${source}/llvm/lib/Target/X86 -I${generated}/llvm/i
     -I${source}/llvm/lib/Target
 set td_llvm_lib_target_aarch64 -I${source}/llvm/lib/Target/AArch64 -I${generated}/llvm/include
     -I${source}/llvm/include -I${source}/llvm/lib/Target
-set td_lld_macho -I${source}/lld/MachO -I${source}/lld/include -I${generated}/lld/include
+set td_lld_common -I${source}/lld/Common -I${source}/lld/include -I${generated}/lld/include
     -I${generated}/llvm/include -I${source}/llvm/include
-set td_lld_elf -I${source}/lld/ELF -I${source}/lld/include -I${generated}/lld/include -I${generated}/llvm/include
-    -I${source}/llvm/include
 set td_lld_coff -I${source}/lld/COFF -I${source}/lld/include -I${generated}/lld/include -I${generated}/llvm/include
     -I${source}/llvm/include
 set td_clang_lib_headers -I${source}/clang/lib/Headers -I${source}/clang/include/clang/Basic
@@ -107,12 +105,8 @@ generate ${generated}/llvm/lib/Target/AArch64/AArch64GenAsmWriter.inc FROM llvm/
     DEPFILE $out.d TOOL llvm-tblgen RUN -gen-asm-writer ${td_llvm_lib_target_aarch64} ${td_out}
 generate ${generated}/llvm/lib/Target/AArch64/AArch64GenAsmMatcher.inc FROM llvm/lib/Target/AArch64/AArch64.td
     DEPFILE $out.d TOOL llvm-tblgen RUN -gen-asm-matcher ${td_llvm_lib_target_aarch64} ${td_out}
-generate ${generated}/lld/MachO/Options.inc FROM lld/Common/Options.td DEPFILE $out.d TOOL llvm-tblgen RUN
-    -gen-opt-parser-defs ${td_lld_macho} ${td_out}
-generate ${generated}/lld/ELF/Options.inc FROM lld/Common/Options.td DEPFILE $out.d TOOL llvm-tblgen RUN
-    -gen-opt-parser-defs ${td_lld_elf} ${td_out}
-generate ${generated}/lld/COFF/Options.inc FROM lld/Common/Options.td DEPFILE $out.d TOOL llvm-tblgen RUN
-    -gen-opt-parser-defs ${td_lld_coff} ${td_out}
+generate ${generated}/lld/include/lld/Common/Options.inc FROM lld/Common/Options.td DEPFILE $out.d TOOL llvm-tblgen
+    RUN -gen-opt-parser-defs ${td_lld_common} ${td_out}
 generate ${generated}/lld/COFF/Directives.inc FROM lld/COFF/Directives.td DEPFILE $out.d TOOL llvm-tblgen RUN
     -gen-opt-parser-defs ${td_lld_coff} ${td_out}
 generate ${generated}/clang/lib/Headers/arm_fp16.h FROM clang/include/clang/Basic/arm_fp16.td DEPFILE $out.d TOOL
@@ -392,5 +386,4 @@ objects clang_tables ${generated}/clang/include/clang/AST/ AbstractBasicReader.i
     ${generated}/clang/include/clang/Sema/ AttrIsTypeDependent.inc AttrParsedAttrImpl.inc AttrParsedAttrKinds.inc
     AttrSpellingListIndex.inc AttrTemplateInstantiate.inc ${generated}/clang/include/clang/Serialization/
     AttrPCHRead.inc AttrPCHWrite.inc ${generated}/clang/lib/AST/ Opcodes.inc
-objects lld_tables ${generated}/lld/COFF/ Directives.inc Options.inc ${generated}/lld/ELF/ Options.inc
-    ${generated}/lld/MachO/ Options.inc
+objects lld_tables ${generated}/lld/COFF/ Directives.inc ${generated}/lld/include/lld/Common/ Options.inc
