@@ -274,7 +274,7 @@ private:
 
 /// This implements a const_iterator for SmallPtrSet.
 template <typename PtrTy>
-class LLVM_DEBUGEPOCHBASE_HANDLEBASE_EMPTYBASE SmallPtrSetIterator
+class LLVM_EMPTY_BASES SmallPtrSetIterator
     : public DebugEpochBase::HandleBase {
   using PtrTraits = PointerLikeTypeTraits<PtrTy>;
   using BucketItTy = const void *const *;

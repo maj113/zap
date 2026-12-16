@@ -22,12 +22,6 @@
 
 namespace llvm {
 
-#ifdef _MSC_VER
-#define LLVM_DEBUGEPOCHBASE_HANDLEBASE_EMPTYBASE __declspec(empty_bases)
-#else
-#define LLVM_DEBUGEPOCHBASE_HANDLEBASE_EMPTYBASE
-#endif // _MSC_VER
-
 class DebugEpochBase {
 public:
   void incrementEpoch() {}

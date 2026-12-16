@@ -326,6 +326,15 @@
 #define LLVM_CTOR_NODISCARD
 #endif
 
+/// LLVM_EMPTY_BASES: lays out the empty bases of the class in no space, as the
+/// Itanium ABI always does. The Microsoft ABI gives each empty base after the
+/// first a slot of its own, aligned for what follows it.
+#ifdef _MSC_VER
+#define LLVM_EMPTY_BASES __declspec(empty_bases)
+#else
+#define LLVM_EMPTY_BASES
+#endif
+
 #if LLVM_HAS_CPP_ATTRIBUTE(no_unique_address)
 #define LLVM_NO_UNIQUE_ADDRESS [[no_unique_address]]
 #elif LLVM_HAS_CPP_ATTRIBUTE(msvc::no_unique_address)
