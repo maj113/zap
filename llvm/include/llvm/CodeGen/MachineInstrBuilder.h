@@ -96,9 +96,6 @@ constexpr RegState getDeadRegState(bool B) {
 constexpr RegState getUndefRegState(bool B) {
   return B ? RegState::Undef : RegState::NoFlags;
 }
-constexpr RegState getEarlyClobberRegState(bool B) {
-  return B ? RegState::EarlyClobber : RegState::NoFlags;
-}
 constexpr RegState getDebugRegState(bool B) {
   return B ? RegState::Debug : RegState::NoFlags;
 }

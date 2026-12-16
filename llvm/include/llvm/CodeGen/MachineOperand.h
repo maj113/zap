@@ -242,7 +242,6 @@ public:
     assert((SubReg_TargetFlags & F) && "Target flags out of range");
   }
 
-
   /// getParent - Return the instruction that this operand belongs to.
   ///
   MachineInstr *getParent() { return ParentMI; }
@@ -690,11 +689,6 @@ public:
     Contents.ImmVal = immVal;
   }
 
-  void setCImm(const ConstantInt *CI) {
-    assert(isCImm() && "Wrong MachineOperand mutator");
-    Contents.CI = CI;
-  }
-
   void setFPImm(const ConstantFP *CFP) {
     assert(isFPImm() && "Wrong MachineOperand mutator");
     Contents.CFP = CFP;
@@ -740,11 +734,6 @@ public:
   void setRegMask(const uint32_t *RegMaskPtr) {
     assert(isRegMask() && "Wrong MachineOperand mutator");
     Contents.RegMask = RegMaskPtr;
-  }
-
-  void setIntrinsicID(Intrinsic::ID IID) {
-    assert(isIntrinsicID() && "Wrong MachineOperand mutator");
-    Contents.IntrinsicID = IID;
   }
 
   void setPredicate(unsigned Predicate) {
@@ -911,12 +900,6 @@ public:
   static MachineOperand CreateRegMask(const uint32_t *Mask) {
     assert(Mask && "Missing register mask");
     MachineOperand Op(MachineOperand::MO_RegisterMask);
-    Op.Contents.RegMask = Mask;
-    return Op;
-  }
-  static MachineOperand CreateRegLiveOut(const uint32_t *Mask) {
-    assert(Mask && "Missing live-out register mask");
-    MachineOperand Op(MachineOperand::MO_RegisterLiveOut);
     Op.Contents.RegMask = Mask;
     return Op;
   }

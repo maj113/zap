@@ -158,12 +158,6 @@ public:
     return (getSubClassMask()[ID / 32] >> (ID % 32)) & 1;
   }
 
-  /// Return true if the specified MCRegisterClass is a
-  /// proper super-class of this MCRegisterClass.
-  bool hasSuperClass(const MCRegisterClass *RC) const {
-    return RC->hasSubClass(this);
-  }
-
   /// Returns true if RC is a super-class of or equal to this class.
   bool hasSuperClassEq(const MCRegisterClass *RC) const {
     return RC->hasSubClassEq(this);

@@ -101,19 +101,6 @@ constexpr bool llvm_is_multithreaded() { return LLVM_ENABLE_THREADS; }
     compute_cpu_socket(unsigned ThreadPoolNum) const;
   };
 
-  /// Returns a thread strategy for tasks requiring significant memory or other
-  /// resources. To be used for workloads where hardware_concurrency() proves to
-  /// be less efficient. Avoid this strategy if doing lots of I/O. Currently
-  /// based on physical cores, if available for the host system, otherwise falls
-  /// back to hardware_concurrency().
-  inline ThreadPoolStrategy
-  heavyweight_hardware_concurrency(unsigned ThreadCount = 0) {
-    ThreadPoolStrategy S;
-    S.UseHyperThreads = false;
-    S.ThreadsRequested = ThreadCount;
-    return S;
-  }
-
   /// Returns a default thread strategy where all available hardware resources
   /// are to be used, except for those initially excluded by an affinity mask.
   /// This function takes affinity into consideration.

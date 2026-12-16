@@ -215,14 +215,6 @@ public:
     return *this;
   }
 
-  /// Reset all properties and re-establish baseline invariants.
-  MachineFunctionProperties &resetToInitial() {
-    reset();
-    setIsSSA();
-    setTracksLiveness();
-    return *this;
-  }
-
   MachineFunctionProperties &set(const MachineFunctionProperties &MFP) {
     Properties |= MFP.Properties;
     return *this;
@@ -1191,11 +1183,6 @@ public:
     CalledGlobalsInfo.insert({MI, Details});
   }
 
-  /// Iterates over the full set of call sites and their associated globals.
-  auto getCalledGlobals() const {
-    return llvm::make_range(CalledGlobalsInfo.begin(), CalledGlobalsInfo.end());
-  }
-
   /// \name Exception Handling
   /// \{
 
@@ -1244,10 +1231,6 @@ public:
   /// Map the landing pad's EH symbol to the call site indexes.
   void setCallSiteLandingPad(MCSymbol *Sym, ArrayRef<unsigned> Sites);
 
-  bool hasAnyCallSiteLandingPad() const {
-    return !LPadToCallSiteMap.empty();
-  }
-
   /// Get the call site indexes for a landing pad EH symbol.
   SmallVectorImpl<unsigned> &getCallSiteLandingPad(MCSymbol *Sym) {
     assert(hasCallSiteLandingPad(Sym) &&
@@ -1258,10 +1241,6 @@ public:
   /// Return true if the landing pad Eh symbol has an associated call site.
   bool hasCallSiteLandingPad(MCSymbol *Sym) {
     return !LPadToCallSiteMap[Sym].empty();
-  }
-
-  bool hasAnyCallSiteLabel() const {
-    return !CallSiteMap.empty();
   }
 
   /// Map the begin label for a call site.
@@ -1331,14 +1310,6 @@ public:
   auto getInStackSlotVariableDbgInfo() const {
     return make_filter_range(getVariableDbgInfo(), [](const auto &VarInfo) {
       return VarInfo.inStackSlot();
-    });
-  }
-
-  /// Returns the collection of variables for which we have debug info and that
-  /// have been assigned an entry value register.
-  auto getEntryValueVariableDbgInfo() const {
-    return make_filter_range(getVariableDbgInfo(), [](const auto &VarInfo) {
-      return VarInfo.inEntryValueRegister();
     });
   }
 

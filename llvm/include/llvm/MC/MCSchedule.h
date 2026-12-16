@@ -346,12 +346,6 @@ struct MCSchedModel {
   /// Does this machine model include instruction-level scheduling.
   bool hasInstrSchedModel() const { return SchedClassTable; }
 
-  const MCExtraProcessorInfo &getExtraProcessorInfo() const {
-    assert(hasExtraProcessorInfo() &&
-           "No extra information available for this model");
-    return *ExtraProcessorInfo;
-  }
-
   /// Return true if this machine model data for all instructions with a
   /// scheduling class (itinerary class or SchedRW list).
   bool isComplete() const { return CompleteModel; }

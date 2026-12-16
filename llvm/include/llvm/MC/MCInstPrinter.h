@@ -145,10 +145,6 @@ public:
 
   bool getPrintImmHex() const { return PrintImmHex; }
 
-  void setPrintBranchImmAsAddress(bool Value) {
-    PrintBranchImmAsAddress = Value;
-  }
-
   /// Utility function to print immediates in decimal or hex.
   format_object<int64_t> formatImm(int64_t Value) const {
     return PrintImmHex ? formatHex(Value) : formatDec(Value);

@@ -67,10 +67,6 @@ public:
     FrameIdx = FI;
     SpilledToReg = false;
   }
-  void setDstReg(MCRegister SpillReg) {
-    DstReg = SpillReg.id();
-    SpilledToReg = true;
-  }
   bool isRestored()                        const { return Restored; }
   bool isSpilledToReg()                    const { return SpilledToReg; }
 };
@@ -505,14 +501,6 @@ public:
     assert(unsigned(ObjectIdx+NumFixedObjects) < Objects.size() &&
            "Invalid Object Idx!");
     return Objects[ObjectIdx+NumFixedObjects].Alloca;
-  }
-
-  /// Remove the underlying Alloca of the specified stack object if it
-  /// exists. This generally should not be used and is for reduction tooling.
-  void clearObjectAllocation(int ObjectIdx) {
-    assert(unsigned(ObjectIdx + NumFixedObjects) < Objects.size() &&
-           "Invalid Object Idx!");
-    Objects[ObjectIdx + NumFixedObjects].Alloca = nullptr;
   }
 
   /// Return the assigned stack offset of the specified object

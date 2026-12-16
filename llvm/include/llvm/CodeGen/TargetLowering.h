@@ -927,24 +927,6 @@ public:
     return RC;
   }
 
-  /// Return the 'representative' register class for the specified value
-  /// type.
-  ///
-  /// The 'representative' register class is the largest legal super-reg
-  /// register class for the register class of the value type.  For example, on
-  /// i386 the rep register class for i8, i16, and i32 are GR32; while the rep
-  /// register class is GR64 on x86_64.
-  const TargetRegisterClass *getRepRegClassFor(MVT VT) const {
-    const TargetRegisterClass *RC = RepRegClassForVT[VT.SimpleTy];
-    return RC;
-  }
-
-  /// Return the cost of the 'representative' register class for the specified
-  /// value type.
-  uint8_t getRepRegClassCostFor(MVT VT) const {
-    return RepRegClassCostForVT[VT.SimpleTy];
-  }
-
   /// Return the preferred strategy to legalize tihs SHIFT instruction, with
   /// \p ExpansionFactor being the recursion depth - how many expansion needed.
   enum class ShiftLegalizationStrategy {
@@ -1645,7 +1627,6 @@ public:
 
     return getValueType(DL, Ty, AllowUnknown);
   }
-
 
   /// Return the MVT corresponding to this LLVM type. See getValueType.
   MVT getSimpleValueType(const DataLayout &DL, Type *Ty,
@@ -2569,11 +2550,6 @@ protected:
     MaxBytesForAlignment = MaxBytes;
   }
 
-  /// Set the minimum stack alignment of an argument.
-  void setMinStackArgumentAlignment(Align Alignment) {
-    MinStackArgumentAlignment = Alignment;
-  }
-
   /// Set the maximum atomic operation size supported by the
   /// backend. Atomic operations greater than this size (as well as
   /// ones that are not naturally aligned), will be expanded by
@@ -2592,16 +2568,6 @@ protected:
   /// supports. Larger operations will be expanded by ExpandIRInsts.
   void setMaxLargeFPConvertBitWidthSupported(unsigned SizeInBits) {
     MaxLargeFPConvertBitWidthSupported = SizeInBits;
-  }
-
-  /// Sets the minimum cmpxchg or ll/sc size supported by the backend.
-  void setMinCmpXchgSizeInBits(unsigned SizeInBits) {
-    MinCmpXchgSizeInBits = SizeInBits;
-  }
-
-  /// Sets whether unaligned atomic operations are supported.
-  void setSupportsUnalignedAtomics(bool UnalignedSupported) {
-    SupportsUnalignedAtomics = UnalignedSupported;
   }
 
 public:

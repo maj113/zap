@@ -215,14 +215,6 @@ public:
     return DL.getPointerSizeInBits(AS);
   }
 
-  unsigned getProgramPointerSize() const {
-    return DL.getPointerSize(DL.getProgramAddressSpace());
-  }
-
-  unsigned getAllocaPointerSize() const {
-    return DL.getPointerSize(DL.getAllocaAddrSpace());
-  }
-
   /// Return target specific asm information.
   const MCAsmInfo &getMCAsmInfo() const { return *AsmInfo; }
 

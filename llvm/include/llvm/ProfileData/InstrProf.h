@@ -637,12 +637,6 @@ public:
   /// Return a vtable's hash, or 0 if the vtable doesn't exist in this SymTab.
   LLVM_ABI uint64_t getVTableHashFromAddress(uint64_t Address) const;
 
-  /// Return function's PGO name from the function name's symbol
-  /// address in the object file. If an error occurs, return
-  /// an empty string.
-  LLVM_ABI StringRef getFuncName(uint64_t FuncNameAddress,
-                                 size_t NameSize) const;
-
   /// Return name of functions or global variables from the name's md5 hash
   /// value. If not found, return an empty string.
   inline StringRef getFuncOrVarName(uint64_t ValMD5Hash) const;
@@ -1259,7 +1253,6 @@ struct Header {
 
 // Create the variable for the profile file name.
 LLVM_ABI void createProfileFileNameVar(Module &M, StringRef InstrProfileOutput);
-
 
 } // end namespace llvm
 #endif // LLVM_PROFILEDATA_INSTRPROF_H

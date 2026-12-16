@@ -91,21 +91,11 @@ public:
     return Ret;
   }
 
-  static CCValAssign getCustomReg(unsigned ValNo, MVT ValVT, MCRegister Reg,
-                                  MVT LocVT, LocInfo HTP) {
-    return getReg(ValNo, ValVT, Reg, LocVT, HTP, /*IsCustom=*/true);
-  }
-
   static CCValAssign getMem(unsigned ValNo, MVT ValVT, int64_t Offset,
                             MVT LocVT, LocInfo HTP, bool IsCustom = false) {
     CCValAssign Ret(HTP, ValNo, ValVT, LocVT, IsCustom);
     Ret.Data = Offset;
     return Ret;
-  }
-
-  static CCValAssign getCustomMem(unsigned ValNo, MVT ValVT, int64_t Offset,
-                                  MVT LocVT, LocInfo HTP) {
-    return getMem(ValNo, ValVT, Offset, LocVT, HTP, /*IsCustom=*/true);
   }
 
   static CCValAssign getPending(unsigned ValNo, MVT ValVT, MVT LocVT,
@@ -438,15 +428,6 @@ public:
 
   // Get information about N-th byval parameter that is stored in registers.
   // Here "ByValParamIndex" is N.
-  void getInRegsParamInfo(unsigned InRegsParamRecordIndex,
-                          unsigned& BeginReg, unsigned& EndReg) const {
-    assert(InRegsParamRecordIndex < ByValRegs.size() &&
-           "Wrong ByVal parameter index");
-
-    const ByValInfo& info = ByValRegs[InRegsParamRecordIndex];
-    BeginReg = info.Begin;
-    EndReg = info.End;
-  }
 
   // Clear byval registers tracking info.
   void clearByValRegsInfo() {
@@ -460,9 +441,6 @@ public:
   }
 
   // Get a list of argflags for pending assignments.
-  SmallVectorImpl<ISD::ArgFlagsTy> &getPendingArgFlags() {
-    return PendingArgFlags;
-  }
 
   /// Compute the remaining unused register parameters that would be used for
   /// the given value type. This is useful when varargs are passed in the

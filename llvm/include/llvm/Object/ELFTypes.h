@@ -194,12 +194,6 @@ struct Elf_Shdr_Impl : Elf_Shdr_Base<ELFT> {
   using Elf_Shdr_Base<ELFT>::sh_entsize;
   using Elf_Shdr_Base<ELFT>::sh_size;
 
-  /// Get the number of entities this section contains if it has any.
-  unsigned getEntityCount() const {
-    if (sh_entsize == 0)
-      return 0;
-    return sh_size / sh_entsize;
-  }
 };
 
 template <class ELFT> struct Elf_Sym_Base;
@@ -641,12 +635,6 @@ public:
         reinterpret_cast<const uint8_t *>(&Nhdr) +
             alignToPowerOf2(sizeof(Nhdr) + Nhdr.n_namesz, Align),
         Nhdr.n_descsz);
-  }
-
-  /// Get the note's descriptor as StringRef
-  StringRef getDescAsStringRef(size_t Align) const {
-    ArrayRef<uint8_t> Desc = getDesc(Align);
-    return StringRef(reinterpret_cast<const char *>(Desc.data()), Desc.size());
   }
 
   /// Get the note's type.

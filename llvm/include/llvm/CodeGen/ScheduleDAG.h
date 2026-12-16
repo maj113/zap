@@ -661,9 +661,6 @@ class TargetRegisterInfo;
     unsigned getOperand() const { return Operand; }
     const SUnit *getNode() const { return Node; }
 
-    const SDep &getSDep() const {
-      return Node->Preds[Operand];
-    }
   };
 
   template <> struct GraphTraits<SUnit*> {

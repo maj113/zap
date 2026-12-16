@@ -187,10 +187,6 @@ namespace ISD {
       ByValOrByRefSize = S;
     }
 
-    unsigned getByRefSize() const {
-      assert(!isByVal() && isByRef());
-      return ByValOrByRefSize;
-    }
     void setByRefSize(unsigned S) {
       assert(!isByVal() && isByRef());
       ByValOrByRefSize = S;

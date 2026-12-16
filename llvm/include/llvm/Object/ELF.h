@@ -38,7 +38,6 @@ namespace llvm {
 namespace object {
 
 LLVM_ABI StringRef getELFRelocationTypeName(uint32_t Machine, uint32_t Type);
-LLVM_ABI uint32_t getELFRelativeRelocationType(uint32_t Machine);
 LLVM_ABI StringRef getELFSectionTypeName(uint32_t Machine, uint32_t Type);
 
 // Subclasses of ELFFile may need this for template instantiation
@@ -258,12 +257,6 @@ public:
   static Expected<ELFFile> create(StringRef Object);
 
   Expected<Elf_Shdr_Range> sections() const;
-
-  Expected<Elf_Dyn_Range> dynamicEntries() const;
-
-  Expected<const uint8_t *>
-  toMappedAddr(uint64_t VAddr,
-               WarningHandler WarnHandler = &defaultWarningHandler) const;
 
   Expected<Elf_Sym_Range> symbols(const Elf_Shdr *Sec) const {
     if (!Sec)

@@ -4378,10 +4378,6 @@ public:
   CatchSwitchInst *getCatchSwitch() const {
     return cast<CatchSwitchInst>(Op<-1>());
   }
-  void setCatchSwitch(Value *CatchSwitch) {
-    assert(CatchSwitch);
-    Op<-1>() = CatchSwitch;
-  }
 
   /// Methods for support type inquiry through isa, cast, and dyn_cast:
   static bool classof(const Instruction *I) {

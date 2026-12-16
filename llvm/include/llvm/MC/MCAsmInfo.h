@@ -601,10 +601,6 @@ public:
     return InitialFrameState;
   }
 
-  void setBinutilsVersion(std::pair<int, int> Value) {
-    BinutilsVersion = Value;
-  }
-
   /// Return true if assembly (inline or otherwise) should be parsed.
   bool useIntegratedAssembler() const { return UseIntegratedAssembler; }
 
