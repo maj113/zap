@@ -33,7 +33,6 @@
 #include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/CrashRecoveryContext.h"
-#include "llvm/Support/Driver.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/IOSandbox.h"
@@ -263,7 +262,7 @@ static_assert(sizeof(ZapWorkerSlot) == 64, "the tool's layout");
 constexpr size_t ZapWorkerTextBytes = (size_t(1) << 20) - 64;
 } // namespace
 
-int clang_main(int Argc, char **Argv, const llvm::ToolContext &ToolContext);
+int clang_main(int Argc, char **Argv);
 
 // Whether a job's cc1 crashed: its crash was recovered (CrashRecoveryContext),
 // and the driver may still have returned 1.
@@ -330,10 +329,9 @@ static void runZapJob(ZapWorkerSlot &Slot, char *Text,
     llvm::raw_fd_ostream Err(ErrFD, /*shouldClose=*/true, /*unbuffered=*/true);
     Job.Out = &Out;
     Job.Err = &Err;
-    llvm::ToolContext Tool = {Argv[0], nullptr, false};
     uint64_t Before = ThreadCycles();
     llvm::sys::beginJob(Job);
-    Slot.Status = clang_main(int(Slot.NumArgs), Argv, Tool);
+    Slot.Status = clang_main(int(Slot.NumArgs), Argv);
     llvm::sys::endJob();
     Slot.Cycles = ThreadCycles() - Before;
   }
@@ -603,7 +601,7 @@ static int runZapWorker(StringRef Channel) {
 }
 #endif
 
-int clang_main(int Argc, char **Argv, const llvm::ToolContext &ToolContext) {
+int clang_main(int Argc, char **Argv) {
   if (Argc == 3 && StringRef(Argv[1]) == "-zap-worker")
     return runZapWorker(Argv[2]);
   noteBottomOfStack();
@@ -619,8 +617,7 @@ int clang_main(int Argc, char **Argv, const llvm::ToolContext &ToolContext) {
 
   llvm::BumpPtrAllocator A;
 
-  const char *ProgName =
-      ToolContext.NeedsPrependArg ? ToolContext.PrependArg : ToolContext.Path;
+  const char *ProgName = Argv[0];
 
   if (llvm::Error Err = expandResponseFiles(Args, A)) {
     llvm::errs() << toString(std::move(Err)) << '\n';
@@ -660,7 +657,7 @@ int clang_main(int Argc, char **Argv, const llvm::ToolContext &ToolContext) {
                                  "CCC_OVERRIDE_OPTIONS", &llvm::errs());
   }
 
-  std::string Path = GetExecutablePath(ToolContext.Path, CanonicalPrefixes);
+  std::string Path = GetExecutablePath(Argv[0], CanonicalPrefixes);
 
   // Whether the cc1 tool should be called inside the current process, or if we
   // should spawn a new clang subprocess (old behavior).
@@ -693,15 +690,6 @@ int clang_main(int Argc, char **Argv, const llvm::ToolContext &ToolContext) {
                    /*Title=*/"clang LLVM compiler");
   auto TargetAndMode = ToolChain::getTargetAndModeFromProgramName(ProgName);
   TheDriver.setTargetAndMode(TargetAndMode);
-  // If -canonical-prefixes is set, GetExecutablePath may have resolved Path
-  // to an image whose name is not a tool's; then the reinvocation passes
-  // PrependArg (clang-*) first. A hard link named after clang resolves to
-  // itself and needs none: `clang.exe clang -cc1` would pass "clang" as an
-  // input.
-  if (ToolContext.NeedsPrependArg ||
-      (CanonicalPrefixes && !ToolContext.getCallableTool(Path)))
-    TheDriver.setPrependArg(ToolContext.PrependArg);
-
   insertTargetAndModeArgs(TargetAndMode, Args, SavedStrings);
 
   if (!SetBackdoorDriverOutputsFromEnvVars(TheDriver))
