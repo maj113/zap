@@ -944,10 +944,148 @@ static perms perms_from_attrs(DWORD Attrs) {
   return (Attrs & FILE_ATTRIBUTE_READONLY) ? (all_read | all_exe) : all_all;
 }
 
+/// FILE_STAT_BASIC_INFORMATION (FileStatBasicInformation, 77), Windows 11
+/// 24H2 and later: what GetFileInformationByHandle reports, with the device
+/// type and the volume's 64-bit serial number, in one query of a handle or of
+/// a path (NtQueryInformationByName, which opens nothing).
+struct StatBasicInformation {
+  LARGE_INTEGER FileId;
+  LARGE_INTEGER CreationTime;
+  LARGE_INTEGER LastAccessTime;
+  LARGE_INTEGER LastWriteTime;
+  LARGE_INTEGER ChangeTime;
+  LARGE_INTEGER AllocationSize;
+  LARGE_INTEGER EndOfFile;
+  ULONG FileAttributes;
+  ULONG ReparseTag;
+  ULONG NumberOfLinks;
+  ULONG DeviceType;
+  ULONG DeviceCharacteristics;
+  ULONG Reserved;
+  LARGE_INTEGER VolumeSerialNumber;
+  UCHAR FileId128[16];
+};
+static_assert(sizeof(StatBasicInformation) == 104,
+              "FILE_STAT_BASIC_INFORMATION layout");
+constexpr ULONG FileStatBasicInformation = 77;
+
+extern "C" NTSYSAPI NTSTATUS NTAPI RtlDosPathNameToNtPathName_U_WithStatus(
+    PCWSTR DosFileName, PUNICODE_STRING NtFileName, PWSTR *FilePart,
+    PVOID RelativeName);
+
+using QueryInformationByNameFn = NTSTATUS(NTAPI *)(POBJECT_ATTRIBUTES,
+                                                   PIO_STATUS_BLOCK, PVOID,
+                                                   ULONG, ULONG);
+
+/// NtQueryInformationByName where the system knows FileStatBasicInformation,
+/// else null.
+static QueryInformationByNameFn queryInformationByName() {
+  static std::atomic<QueryInformationByNameFn> Fn;
+  static std::atomic<bool> Known;
+  if (!Known.load(std::memory_order_acquire)) {
+    QueryInformationByNameFn Found = nullptr;
+    if (GetWindowsOSVersion() >= llvm::VersionTuple(10, 0, 0, 26100))
+      Found = reinterpret_cast<QueryInformationByNameFn>(
+          reinterpret_cast<void *>(::GetProcAddress(
+              ::GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationByName")));
+    Fn.store(Found, std::memory_order_relaxed);
+    Known.store(true, std::memory_order_release);
+  }
+  return Fn.load(std::memory_order_relaxed);
+}
+
+/// The volumes whose 64-bit serial number has the 32-bit one of
+/// GetFileInformationByHandle as its low half, and the file index as the file
+/// ID: checked against GetFileInformationByHandle at the first file of each
+/// volume.
+struct CheckedVolume {
+  ULONGLONG Serial;
+  bool Matches;
+};
+static CheckedVolume CheckedVolumes[16];
+static unsigned CheckedVolumeCount;
+static SRWLOCK CheckedVolumeLock = SRWLOCK_INIT;
+
+/// Whether Info of a file on a checked volume stands for status(): 1 if it
+/// does, 0 if not, -1 if the volume is not checked yet. Only a regular file
+/// or a directory of a local disk volume, with a file ID and without a
+/// reparse point (status() follows it), can stand for it.
+static int standsForStatus(const StatBasicInformation &Info) {
+  if ((Info.DeviceType != FILE_DEVICE_DISK &&
+       Info.DeviceType != FILE_DEVICE_DISK_FILE_SYSTEM) ||
+      (Info.DeviceCharacteristics & FILE_REMOTE_DEVICE) ||
+      (Info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
+      !Info.FileId.QuadPart)
+    return 0;
+  ULONGLONG Serial = ULONGLONG(Info.VolumeSerialNumber.QuadPart);
+  int Result = -1;
+  ::AcquireSRWLockShared(&CheckedVolumeLock);
+  for (unsigned I = 0; I < CheckedVolumeCount; ++I)
+    if (CheckedVolumes[I].Serial == Serial)
+      Result = CheckedVolumes[I].Matches;
+  ::ReleaseSRWLockShared(&CheckedVolumeLock);
+  return Result;
+}
+
+/// Records whether Info's volume reports Info as \p Handle, the
+/// GetFileInformationByHandle of the same file, does.
+static bool checkVolume(const StatBasicInformation &Info,
+                        const BY_HANDLE_FILE_INFORMATION &Handle) {
+  ULONGLONG Serial = ULONGLONG(Info.VolumeSerialNumber.QuadPart);
+  bool Matches =
+      uint32_t(Serial) == Handle.dwVolumeSerialNumber &&
+      uint64_t(Info.FileId.QuadPart) ==
+          ((uint64_t(Handle.nFileIndexHigh) << 32) | Handle.nFileIndexLow);
+  ::AcquireSRWLockExclusive(&CheckedVolumeLock);
+  bool Known = false;
+  for (unsigned I = 0; I < CheckedVolumeCount; ++I)
+    Known |= CheckedVolumes[I].Serial == Serial;
+  if (!Known && CheckedVolumeCount < std::size(CheckedVolumes))
+    CheckedVolumes[CheckedVolumeCount++] = {Serial, Matches};
+  ::ReleaseSRWLockExclusive(&CheckedVolumeLock);
+  return Matches;
+}
+
+static file_status statusFromBasic(const StatBasicInformation &Info) {
+  uint64_t Access = uint64_t(Info.LastAccessTime.QuadPart);
+  uint64_t Write = uint64_t(Info.LastWriteTime.QuadPart);
+  uint64_t Size = uint64_t(Info.EndOfFile.QuadPart);
+  return file_status(file_type_from_attrs(Info.FileAttributes),
+                     perms_from_attrs(Info.FileAttributes),
+                     uint32_t(Access >> 32), uint32_t(Access),
+                     uint32_t(Write >> 32), uint32_t(Write),
+                     uint32_t(Info.VolumeSerialNumber.QuadPart),
+                     uint32_t(Size >> 32), uint32_t(Size),
+                     uint64_t(Info.FileId.QuadPart));
+}
+
+/// status() of the open file H from one FileStatBasicInformation query, where
+/// that stands for GetFileType and GetFileInformationByHandle; else false.
+static bool statusFromHandle(HANDLE H, file_status &Result) {
+  StatBasicInformation Info;
+  IO_STATUS_BLOCK IoStatus;
+  if (!queryInformationByName() ||
+      NtQueryInformationFile(H, &IoStatus, &Info, sizeof(Info),
+                             FileStatBasicInformation) < 0)
+    return false;
+  int Stands = standsForStatus(Info);
+  if (Stands < 0) {
+    BY_HANDLE_FILE_INFORMATION Handle;
+    Stands = ::GetFileInformationByHandle(H, &Handle) &&
+             checkVolume(Info, Handle);
+  }
+  if (Stands <= 0)
+    return false;
+  Result = statusFromBasic(Info);
+  return true;
+}
+
 static std::error_code getStatus(HANDLE FileHandle, file_status &Result) {
   SmallVector<wchar_t, MAX_PATH> ntPath;
   if (FileHandle == INVALID_HANDLE_VALUE)
     goto handle_status_error;
+  if (statusFromHandle(FileHandle, Result))
+    return std::error_code();
 
   switch (::GetFileType(FileHandle)) {
   default:
@@ -1019,6 +1157,42 @@ std::error_code status(const Twine &path, file_status &result, bool Follow) {
   if (std::error_code ec = widenPath(path8, path_utf16))
     return ec;
 
+  // One query by name answers where it stands for the open and the queries
+  // of the handle below: the same path, made an NT path as CreateFileW makes
+  // it, and opened as it opens it. A missing file or directory gives the
+  // error CreateFileW gives.
+  StatBasicInformation Info;
+  bool CheckInfo = false;
+  if (QueryInformationByNameFn Query = Follow ? queryInformationByName()
+                                              : nullptr) {
+    UNICODE_STRING NtPath;
+    if (RtlDosPathNameToNtPathName_U_WithStatus(path_utf16.begin(), &NtPath,
+                                                nullptr, nullptr) >= 0) {
+      OBJECT_ATTRIBUTES Attributes;
+      InitializeObjectAttributes(&Attributes, &NtPath, OBJ_CASE_INSENSITIVE,
+                                 nullptr, nullptr);
+      IO_STATUS_BLOCK IoStatus;
+      NTSTATUS Status = Query(&Attributes, &IoStatus, &Info, sizeof(Info),
+                              FileStatBasicInformation);
+      ::RtlFreeUnicodeString(&NtPath);
+      constexpr NTSTATUS NameNotFound = NTSTATUS(0xC0000034);
+      constexpr NTSTATUS PathNotFound = NTSTATUS(0xC000003A);
+      if (Status == NameNotFound || Status == PathNotFound) {
+        result = file_status(file_type::file_not_found);
+        return mapWindowsError(Status == NameNotFound ? ERROR_FILE_NOT_FOUND
+                                                      : ERROR_PATH_NOT_FOUND);
+      }
+      if (Status >= 0) {
+        int Stands = standsForStatus(Info);
+        if (Stands > 0) {
+          result = statusFromBasic(Info);
+          return std::error_code();
+        }
+        CheckInfo = Stands < 0;
+      }
+    }
+  }
+
   DWORD Flags = FILE_FLAG_BACKUP_SEMANTICS;
   if (!Follow) {
     DWORD attr = ::GetFileAttributesW(path_utf16.begin());
@@ -1037,6 +1211,10 @@ std::error_code status(const Twine &path, file_status &result, bool Follow) {
   if (!h)
     return getStatus(INVALID_HANDLE_VALUE, result);
 
+  // The first file of a volume: check what the query reports.
+  BY_HANDLE_FILE_INFORMATION Handle;
+  if (CheckInfo && ::GetFileInformationByHandle(h, &Handle))
+    checkVolume(Info, Handle);
   return getStatus(h, result);
 }
 
@@ -1689,6 +1867,27 @@ std::error_code openFileForRead(const Twine &Name, int &ResultFD,
 /// (isNormalizedName).
 static std::error_code openFileStatus(HANDLE H, file_status &Result,
                                       SmallVectorImpl<char> *RealPath) {
+  IO_STATUS_BLOCK IoStatus;
+  // FileStatBasicInformation and the opened name (FileNameInformation, 9):
+  // two queries instead of GetFileType and the three below.
+  if (statusFromHandle(H, Result)) {
+    if (!RealPath)
+      return std::error_code();
+    alignas(8) char Name[2 * MAX_PATH + 8];
+    SmallVector<wchar_t, MAX_PATH> Buffer;
+    if (NtQueryInformationFile(H, &IoStatus, Name, sizeof(Name), 9) >= 0 &&
+        realPathFromName(
+            ULONG(Result.getUniqueID().getDevice()),
+            ArrayRef(reinterpret_cast<const wchar_t *>(Name + 4),
+                     *reinterpret_cast<ULONG *>(Name) / sizeof(wchar_t)),
+            /*Normalized=*/false, Buffer)) {
+      RealPath->clear();
+      realPathToUTF8(Buffer, *RealPath);
+    } else {
+      realPathFromHandle(H, *RealPath);
+    }
+    return std::error_code();
+  }
   // FILE_ALL_INFORMATION, with room for a name of MAX_PATH characters.
   struct {
     LARGE_INTEGER CreationTime;
@@ -1713,7 +1912,6 @@ static std::error_code openFileStatus(HANDLE H, file_status &Result,
   static_assert(offsetof(decltype(All), FileNameLength) == 96,
                 "FILE_ALL_INFORMATION layout");
   VolumeInformation Volume;
-  IO_STATUS_BLOCK IoStatus;
   // A pipe, a device, a name too long for All, or a file system without file
   // indexes (status() then hashes the file's path) takes the usual calls.
   if (::GetFileType(H) != FILE_TYPE_DISK ||
