@@ -1234,6 +1234,214 @@ bool X86FrameLowering::isProfitableForNoCSROpt(const Function &F) const {
   return BackendOpts.X86IPRANoCSR;
 }
 
+/// The stack pointer adjustment \p MI makes in a prologue or epilogue (sub,
+/// add or lea of RSP), or null.
+static MachineOperand *stackAdjustment(MachineInstr &MI) {
+  switch (MI.getOpcode()) {
+  case X86::SUB64ri32:
+  case X86::ADD64ri32:
+    if (MI.getOperand(0).getReg() == X86::RSP && MI.getOperand(2).isImm())
+      return &MI.getOperand(2);
+    return nullptr;
+  case X86::LEA64r:
+    if (MI.getOperand(0).getReg() == X86::RSP &&
+        MI.getOperand(1).getReg() == X86::RSP &&
+        MI.getOperand(2).getImm() == 1 && !MI.getOperand(3).getReg() &&
+        MI.getOperand(4).isImm() && !MI.getOperand(5).getReg())
+      return &MI.getOperand(4);
+    return nullptr;
+  default:
+    return nullptr;
+  }
+}
+
+/// llvm-pe: drops the saves of \p Regs (callee-saved registers that no caller
+/// needs, see IPRACalleeSaves.cpp) from a finished frame. Only a frame that no
+/// unwinder or debugger describes (no CFI, no Windows unwind codes), without a
+/// frame or base pointer, realignment or stack probe, whose prologue and
+/// epilogues are pushes, pops, one stack adjustment and the stores and loads
+/// of XMM registers. The stack adjustment takes over the 8 bytes of each
+/// dropped push, so that every other stack offset stays. A frame without one
+/// drops pushes in pairs, and only when nothing addresses its incoming
+/// argument area.
+void X86FrameLowering::dropCalleeSaves(MachineFunction &MF,
+                                       BitVector &Regs) const {
+  MachineFrameInfo &MFI = MF.getFrameInfo();
+  if (hasFP(MF) || TRI->hasStackRealignment(MF) || MF.needsFrameMoves() ||
+      MF.hasWinCFI() || MF.hasEHFunclets() ||
+      MF.getInfo<X86MachineFunctionInfo>()->getRestoreBasePointer() ||
+      MFI.isFrameAddressTaken() || !MFI.isCalleeSavedInfoValid()) {
+    Regs.reset();
+    return;
+  }
+  SmallDenseMap<int, MCRegister, 16> SlotReg;
+  for (const CalleeSavedInfo &I : MFI.getCalleeSavedInfo())
+    SlotReg[I.getFrameIdx()] = I.getReg();
+
+  // What each prologue and epilogue instruction is: a push, pop, store or load
+  // of the register it returns, or a stack adjustment (Adjust set).
+  auto Classify = [&](MachineInstr &MI, bool Setup, MachineOperand *&Adjust,
+                      bool &Bad) -> MCRegister {
+    Adjust = nullptr;
+    unsigned Opc = MI.getOpcode();
+    if (Setup && Opc == X86::PUSH64r)
+      return MI.getOperand(0).getReg().asMCReg();
+    if (!Setup && Opc == X86::POP64r)
+      return MI.getOperand(0).getReg().asMCReg();
+    if ((Adjust = stackAdjustment(MI))) {
+      // A prologue only allocates, an epilogue only frees.
+      if (Opc == (Setup ? X86::ADD64ri32 : X86::SUB64ri32))
+        Bad = true;
+      return MCRegister();
+    }
+    int FI = 0;
+    Register R = Setup ? TII.isStoreToStackSlotPostFE(MI, FI)
+                       : TII.isLoadFromStackSlotPostFE(MI, FI);
+    auto It = SlotReg.find(FI);
+    if (R && It != SlotReg.end() && It->second == R.asMCReg())
+      return R.asMCReg();
+    Bad = true;
+    return MCRegister();
+  };
+
+  MachineBasicBlock *PrologueMBB = nullptr;
+  MachineOperand *PrologueAdjust = nullptr;
+  SmallVector<MachineOperand *, 4> EpilogueAdjusts;
+  SmallVector<std::pair<MachineInstr *, MCRegister>, 16> Saves, Restores;
+  unsigned Epilogues = 0, DummyPushes = 0;
+  bool Bad = false;
+  for (MachineBasicBlock &MBB : MF) {
+    bool InEpilogue = false;
+    unsigned Adjusts = 0;
+    for (MachineInstr &MI : MBB) {
+      bool Setup = MI.getFlag(MachineInstr::FrameSetup);
+      if (!Setup && !MI.getFlag(MachineInstr::FrameDestroy))
+        continue;
+      if (MI.isCall() || MI.isTerminator()) {
+        Bad = true;
+        break;
+      }
+      MachineOperand *Adjust;
+      MCRegister R = Classify(MI, Setup, Adjust, Bad);
+      if (Setup) {
+        if (PrologueMBB && PrologueMBB != &MBB)
+          Bad = true;
+        PrologueMBB = &MBB;
+        // A push of a register that is not saved allocates 8 bytes.
+        if (R && !is_contained(make_second_range(SlotReg), R))
+          ++DummyPushes;
+        if (Adjust) {
+          Bad |= PrologueAdjust != nullptr;
+          PrologueAdjust = Adjust;
+        }
+      } else {
+        InEpilogue = true;
+        if (Adjust) {
+          EpilogueAdjusts.push_back(Adjust);
+          ++Adjusts;
+        }
+      }
+      if (R && Regs.test(R.id()))
+        (Setup ? Saves : Restores).push_back({&MI, R});
+    }
+    if (Bad)
+      break;
+    if (InEpilogue) {
+      ++Epilogues;
+      Bad |= Adjusts > 1;
+    }
+  }
+  // Every epilogue frees what the prologue allocated (8 bytes of it with a
+  // push may go with an add).
+  if (Bad || !PrologueMBB || !Epilogues ||
+      (PrologueAdjust ? EpilogueAdjusts.size() != Epilogues
+                      : !EpilogueAdjusts.empty() && !DummyPushes)) {
+    Regs.reset();
+    return;
+  }
+
+  // Each register to drop: one save, and one restore in each epilogue.
+  BitVector Drop(Regs.size());
+  SmallVector<MCRegister, 8> Pushed;
+  for (auto [MI, R] : Saves) {
+    if (Drop.test(R.id())) {
+      Regs.reset();
+      return;
+    }
+    Drop.set(R.id());
+    if (MI->getOpcode() == X86::PUSH64r)
+      Pushed.push_back(R);
+  }
+  for (unsigned R : Drop.set_bits())
+    if (count_if(Restores, [&](auto &P) { return P.second.id() == R; }) !=
+        Epilogues) {
+      Regs.reset();
+      return;
+    }
+
+  // Which pushes go. The frame can shrink by the dropped pushes when nothing
+  // but the saves addresses it above the stack adjustment (no incoming
+  // stack argument or return address access), 16 bytes at a time to keep
+  // the stack aligned; else the stack adjustment takes over their slots,
+  // which may need a 4-byte immediate where a 1-byte one did. Push and pop
+  // bytes: 2 with a REX prefix. Pushes with a REX prefix go first.
+  auto PushBytes = [](MCRegister R) {
+    return R == X86::RBX || R == X86::RBP || R == X86::RSI || R == X86::RDI
+               ? 1
+               : 2;
+  };
+  llvm::stable_sort(Pushed, [&](MCRegister A, MCRegister B) {
+    return PushBytes(A) > PushBytes(B);
+  });
+  bool CanShrink = true;
+  for (int FI = MFI.getObjectIndexBegin(); FI != 0 && CanShrink; ++FI)
+    CanShrink = MFI.isDeadObjectIndex(FI) || SlotReg.count(FI);
+  unsigned Shrink = CanShrink ? Pushed.size() & ~1u : 0, Replace = 0;
+  int Best = 0;
+  for (unsigned I = 0; I != Shrink; ++I)
+    Best += PushBytes(Pushed[I]) * (1 + Epilogues);
+  if (PrologueAdjust) {
+    int64_t Imm = PrologueAdjust->getImm();
+    if (PrologueAdjust->getParent()->getOpcode() == X86::LEA64r)
+      Imm = -Imm;
+    int Saved = 0;
+    for (unsigned I = 0; I != Pushed.size(); ++I) {
+      Saved += PushBytes(Pushed[I]) * (1 + Epilogues);
+      int Grown = isInt<8>(Imm) && !isInt<8>(Imm + 8 * (I + 1))
+                      ? 3 * (1 + Epilogues)
+                      : 0;
+      if (Saved - Grown > Best) {
+        Best = Saved - Grown;
+        Replace = I + 1;
+      }
+    }
+  }
+  if (Replace)
+    Shrink = 0;
+  for (unsigned I = std::max(Shrink, Replace); I != Pushed.size(); ++I)
+    Drop.reset(Pushed[I].id());
+  Pushed.resize(std::max(Shrink, Replace));
+
+  for (auto [MI, R] : Saves)
+    if (Drop.test(R.id()))
+      MI->eraseFromParent();
+  for (auto [MI, R] : Restores)
+    if (Drop.test(R.id()))
+      MI->eraseFromParent();
+  if (Replace) {
+    int64_t Bytes = 8 * Pushed.size();
+    // A sub allocates more, a lea's negative displacement grows.
+    PrologueAdjust->setImm(PrologueAdjust->getImm() +
+                           (PrologueAdjust->getParent()->getOpcode() ==
+                                    X86::LEA64r
+                                ? -Bytes
+                                : Bytes));
+    for (MachineOperand *MO : EpilogueAdjusts)
+      MO->setImm(MO->getImm() + Bytes);
+  }
+  Regs = Drop;
+}
+
 bool X86FrameLowering::needsDwarfCFI(const MachineFunction &MF) const {
   return !MF.usesWindowsUnwindInfo() && MF.needsFrameMoves();
 }

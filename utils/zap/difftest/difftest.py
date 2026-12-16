@@ -7,8 +7,10 @@ Usage: difftest.py --zap TOOLCHAIN --pin TOOLCHAIN --seeds FIRST-LAST --scratch 
 
 TOOLCHAIN is a directory with bin/clang.exe (utils/zap/build's BUILD_DIR/toolchain, or a Zap
 release). Each seed is built for x86-64 Windows with the MSVC runtime at -O0, -O2 and -Oz, each with and without
--flto, by both toolchains (12 programs), and run here. The seeds of --linux-seeds are also built for x86-64 and
-AArch64 Linux, without a C library (runtime.h's system calls), into SCRATCH/linux/<target>/<seed>/; the script
+-flto, and at -O2 -flto with interprocedural register allocation, the machine outliner and no unwind tables (on
+Windows also the internal call contract), by both toolchains (14 programs), and run here. The seeds of
+--linux-seeds are also built for x86-64 and AArch64 Linux, without a C library (runtime.h's system calls), into
+SCRATCH/linux/<target>/<seed>/; the script
 SCRATCH/linux/run.sh runs them all under WSL (AArch64 through qemu-user's binfmt) and prints each seed whose
 builds disagree. RESULTS.json lists each seed whose Windows builds disagree (with every build's output) or that
 failed to build; such a seed's directory is kept, the others are deleted. Exit status 0 when nothing disagreed.
@@ -29,6 +31,8 @@ from gen import Gen  # noqa: E402
 OPTS = ("-O0", "-O2", "-Oz")
 COMMON = ["-std=c11", "-ffp-contract=off", "-w", "-fno-ident"]
 LINUX = {"linux-x64": "x86_64-linux-gnu", "linux-arm64": "aarch64-linux-gnu"}
+# The link-time code generation options of the "ipra" variant (-O2 -flto).
+IPRA = ["-enable-ipra", "-enable-machine-outliner", "-enable-shrink-wrap=true"]
 
 
 def variants(tools):
@@ -36,6 +40,7 @@ def variants(tools):
         for opt in OPTS:
             for lto in (False, True):
                 yield tool, opt, lto
+        yield tool, "ipra", True
 
 
 def name(tool, opt, lto):
@@ -43,7 +48,11 @@ def name(tool, opt, lto):
 
 
 def build(clang, target, opt, lto, src, out, cwd, hosted):
-    cmd = [clang, "--target=" + target, opt] + COMMON + ["-I", HERE, src, "-o", out, "-fuse-ld=lld"]
+    flags = [opt]
+    if opt == "ipra":
+        link = IPRA + (["-x86-internal-cc"] if hosted else [])
+        flags = ["-O2", "-fno-asynchronous-unwind-tables"] + ["-Wl,--mllvm=" + o for o in link]
+    cmd = [clang, "--target=" + target] + flags + COMMON + ["-I", HERE, src, "-o", out, "-fuse-ld=lld"]
     if lto:
         cmd.append("-flto")
     if hosted:

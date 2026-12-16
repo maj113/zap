@@ -443,6 +443,15 @@ public:
     return true;
   }
 
+  /// llvm-pe: under IPRA, after every function of the module is compiled,
+  /// removes from \p MF's prologue and epilogues the saves and restores of the
+  /// callee-saved registers in \p Regs, which no caller needs preserved (see
+  /// IPRACalleeSaves.cpp). On return \p Regs holds the registers whose saves
+  /// went. The default removes none.
+  virtual void dropCalleeSaves(MachineFunction &MF, BitVector &Regs) const {
+    Regs.reset();
+  }
+
   /// Return initial CFA offset value i.e. the one valid at the beginning of the
   /// function (before any stack operations).
   virtual int getInitialCFAOffset(const MachineFunction &MF) const;

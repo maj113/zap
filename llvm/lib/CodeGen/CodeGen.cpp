@@ -43,6 +43,7 @@ void llvm::initializeCodeGen(PassRegistry &Registry) {
   initializeFinalizeISelPass(Registry);
   initializeFuncletLayoutLegacyPass(Registry);
   initializeGlobalMergePass(Registry);
+  initializeIPRACalleeSavesPass(Registry);
   initializeIndirectBrExpandLegacyPassPass(Registry);
   initializeInitUndefLegacyPass(Registry);
   initializeInlineAsmPreparePass(Registry);

@@ -316,6 +316,10 @@ LLVM_ABI extern char &RenameIndependentSubregsID;
 /// preserved by given machine function.
 LLVM_ABI FunctionPass *createRegUsageInfoCollector();
 
+/// llvm-pe: under IPRA, once every function is compiled, removes the saves of
+/// callee-saved registers that no caller needs preserved.
+LLVM_ABI ModulePass *createIPRACalleeSavesPass();
+
 /// Return a MachineFunction pass that identifies call sites
 /// and propagates register usage information of callee to caller
 /// if available with PysicalRegisterUsageInfo pass.

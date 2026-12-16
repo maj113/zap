@@ -224,6 +224,8 @@ public:
   /// callees drop callee-saved registers.
   bool isProfitableForNoCSROpt(const Function &F) const override;
 
+  void dropCalleeSaves(MachineFunction &MF, BitVector &Regs) const override;
+
 protected:
   bool hasFPImpl(const MachineFunction &MF) const override;
 
