@@ -2,14 +2,14 @@
 """Zap smoke tests: a general compiler and linker check.
 
 Builds small C and C++ programs (cases/) for x86-64 and AArch64 as COFF (Windows), ELF (Linux, Android) and
-Mach-O (macOS): -O0 and -O2, -g, -flto, thread-local storage, varargs, atomics, vector intrinsics, inline
-assembly, C++ static initialization, virtual dispatch and exceptions (MSVC and Itanium), SEH, a C++ precompiled
-header read by its user, and static and shared linking with lld for each format. Every case compiles and links;
-the Windows x64 programs run here and the Linux x86-64 ones run with --wsl (one wsl call for all). On a Linux
-host the cases that need the MSVC and Windows SDK headers and libraries are skipped and the Linux x86-64 programs
-run there. Each output file and each program's output is compared with golden.txt, recorded from the current
-toolchain with --record. The outputs are deterministic: no identification, no time stamps, no build paths, and
-the hashes ignore the compiler's repository and revision.
+Mach-O (macOS): -O0 and -O2, -g, -flto, thread-local storage, varargs, atomics, vector intrinsics, a vector lane
+that starts undefined, inline assembly, C++ static initialization, virtual dispatch and exceptions (MSVC and
+Itanium), SEH, a C++ precompiled header read by its user, and static and shared linking with lld for each format.
+Every case compiles and links; the Windows x64 programs run here and the Linux x86-64 ones run with --wsl (one wsl
+call for all). On a Linux host the cases that need the MSVC and Windows SDK headers and libraries are skipped and
+the Linux x86-64 programs run there. Each output file and each program's output is compared with golden.txt,
+recorded from the current toolchain with --record. The outputs are deterministic: no identification, no time
+stamps, no build paths, and the hashes ignore the compiler's repository and revision.
 Programs without a C library here use cases/smoke.h's runtime (raw system calls; Windows AArch64 bare).
 
 Usage: smoke.py --toolchain DIR [--record | --record-missing] [--wsl] [--jobs N] [--scratch DIR] [--only SUBSTRING]
@@ -74,6 +74,7 @@ C_CASES = [
     Case("varargs", ["varargs.c"]),
     Case("atomics", ["atomics.c"]),
     Case("simd", ["simd.c"]),
+    Case("lanes", ["lanes.c"]),
     Case("asm", ["asm.c"]),
     # No C library sets up the thread pointer of a static Linux program: link only. As a PIE, the system's
     # dynamic loader sets it up before the entry, so tls-pie runs.
