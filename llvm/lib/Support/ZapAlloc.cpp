@@ -17,11 +17,17 @@
 //   unit is its address minus the base, shifted.
 // - Blocks of up to 32 KiB come in 104 size classes: steps of 16 bytes up to
 //   1 KiB, then eight per doubling, so a block is at most 12.5% larger than
-//   asked. A span is a unit of one class with its own list of free blocks; its
-//   blocks are handed out a page at a time, so the rest of it stays untouched.
-// - Each thread has a heap: per class, the span it allocates from and its
-//   other spans with free blocks. malloc takes the first block of the span's
-//   list, free puts the block back when the calling thread owns the span.
+//   asked. A span is a unit of one class with its own list of free blocks.
+// - Each thread has a heap: per class, a list of free blocks, the span they
+//   come from (its current span), the part of a new span not handed out yet
+//   and its other spans with free blocks. malloc takes the first block of
+//   the heap's list (two loads), else the next block of the new span's rest:
+//   a page is first touched by the caller's use, and the rest of the span
+//   stays untouched. When both run out, the current span is full and the
+//   heap takes a span with free blocks, or a new one. free puts a block of a
+//   current span back on its heap's list (the next malloc of the class gets
+//   a block in the caches), any other block of the calling thread on its
+//   span's list, and counts it, so that the span's last free finds it empty.
 //   Another thread's free pushes the block on the owner's list of remote
 //   frees (one atomic compare-exchange), which the owner takes back in its
 //   slow path.
@@ -135,25 +141,28 @@ enum SpanState : uint8_t {
   SpanPartial, // On its heap's list of spans with free blocks.
   SpanFull,    // Every block handed out.
   SpanMeta,    // Holds heaps.
-  SpanRun,     // The first unit of a large block; Used holds its units.
+  SpanRun,     // The first unit of a large block; Carved holds its units.
 };
 
-/// One per unit of the heap's reservation.
-struct Span {
-  void *Free;      // The free blocks of the owner's thread.
-  Heap *Owner;     // Null for a unit in a pool.
-  uint32_t Used;   // Blocks handed out, including remote frees not taken back.
-  uint8_t State;   // SpanState.
+/// One per unit of the heap's reservation, a cache line each.
+struct alignas(64) Span {
+  void *Free;         // Blocks the owner's thread freed, not taken back yet.
+  Heap *Owner;        // Null for a unit in a pool.
+  uint32_t FreeCount; // The blocks on Free.
+  uint32_t Notify;    // The FreeCount at which a free calls spanFreed.
+  uint32_t Carved;    // The blocks of a span; the units of a run.
+  uint8_t State;      // SpanState.
   uint8_t Class;
   bool Decommitted;
-  char *Bump;      // The blocks never handed out: [Bump, End).
-  char *End;
-  Span *Next;      // In the heap's partial list of the class, or a pool.
+  Span *Next;         // In the heap's partial list of the class, or a pool.
   Span *Prev;
 };
 
 /// A thread's heap.
 struct Heap {
+  void *Free[NumClasses];    // Free blocks of the current spans.
+  char *Fresh[NumClasses];   // A new current span's blocks not handed out:
+  char *FreshEnd[NumClasses]; // [Fresh, FreshEnd).
   Span *Current[NumClasses];
   Span *Partial[NumClasses];
   void *Remote;     // Blocks other threads freed, a stack.
@@ -164,15 +173,14 @@ struct Heap {
   size_t ChunkEnd;
   Heap *NextOrphan;
   constexpr explicit Heap(Span *Empty)
-      : Current(), Partial(), Remote(), Pool(), PoolCount(), Chunks(),
-        ChunkNext(), ChunkEnd(), NextOrphan() {
+      : Free(), Fresh(), FreshEnd(), Current(), Partial(), Remote(), Pool(),
+        PoolCount(), Chunks(), ChunkNext(), ChunkEnd(), NextOrphan() {
     for (Span *&S : Current)
       S = Empty;
   }
 };
 
-/// The span of a heap's classes before their first block: nothing free and
-/// nothing left, so the first allocation of each class takes the slow path.
+/// The current span of a heap's classes before their first block.
 Span EmptySpan;
 /// The heap of a thread that has not allocated: its first allocation finds
 /// no block and starts the thread's own heap.
@@ -396,38 +404,26 @@ Span *takeUnit(Heap *H) {
   return nullptr;
 }
 
-/// A span of class \p Class for \p H, or null when the system has no memory.
+/// A new current span of class \p Class for \p H, its blocks in H's Fresh
+/// range, or null when the system has no memory.
 Span *newSpan(Heap *H, unsigned Class) {
   Span *S = takeUnit(H);
   if (!S)
     return nullptr;
   uint32_t Size = Classes.Size[Class];
+  uint32_t Count = uint32_t(UnitSize / Size);
   char *Start = unitAddress(S);
   S->Free = nullptr;
   S->Owner = H;
-  S->Used = 0;
+  S->FreeCount = 0;
+  S->Notify = UINT32_MAX;
+  S->Carved = Count;
   S->State = SpanCurrent;
   S->Class = uint8_t(Class);
-  S->Bump = Start;
-  S->End = Start + UnitSize / Size * Size;
   S->Next = S->Prev = nullptr;
+  H->Fresh[Class] = Start;
+  H->FreshEnd[Class] = Start + size_t(Count) * Size;
   return S;
-}
-
-/// Hands out the span's next page of fresh blocks (at least one).
-void carve(Span *S) {
-  uint32_t Size = Classes.Size[S->Class];
-  char *First = S->Bump;
-  size_t Room = size_t(S->End - First);
-  size_t Count = (Size < PageSize ? PageSize : Size) / Size;
-  if (Count * Size > Room)
-    Count = Room / Size;
-  char *Block = First;
-  for (size_t I = 1; I < Count; ++I, Block += Size)
-    *reinterpret_cast<void **>(Block) = Block + Size;
-  *reinterpret_cast<void **>(Block) = nullptr;
-  S->Free = First;
-  S->Bump = First + Count * Size;
 }
 
 void unlinkPartial(Heap *H, Span *S) {
@@ -439,18 +435,20 @@ void unlinkPartial(Heap *H, Span *S) {
     S->Next->Prev = S->Prev;
 }
 
-/// The block \p S just got back makes it no longer full, or empty.
+/// The block \p S just got back makes it no longer full, or empty. A heap
+/// keeps its current spans, empty or not: their Notify is never reached.
 LLVM_ATTRIBUTE_NOINLINE void spanFreed(Heap *H, Span *S) {
   if (S->State == SpanFull) {
     S->State = SpanPartial;
+    S->Notify = S->Carved;
     S->Prev = nullptr;
     S->Next = H->Partial[S->Class];
     if (S->Next)
       S->Next->Prev = S;
     H->Partial[S->Class] = S;
+    if (S->FreeCount != S->Carved)
+      return;
   }
-  if (S->Used || S->State != SpanPartial)
-    return; // A heap keeps its current spans, empty or not.
   unlinkPartial(H, S);
   S->State = SpanUnused;
   S->Owner = nullptr;
@@ -472,9 +470,18 @@ LLVM_ATTRIBUTE_NOINLINE void spanFreed(Heap *H, Span *S) {
 
 /// Puts \p Block back on its span, which \p H owns.
 LLVM_ATTRIBUTE_ALWAYS_INLINE void freeOwned(Heap *H, Span *S, void *Block) {
+  // A block of a current span goes back on the heap's list, for the next
+  // malloc of its class: it is likely in the caches. (When the span stops
+  // being current, the heap's list is empty: its blocks are in use or on the
+  // span's list.)
+  if (LLVM_LIKELY(S->State == SpanCurrent)) {
+    *static_cast<void **>(Block) = H->Free[S->Class];
+    H->Free[S->Class] = Block;
+    return;
+  }
   *static_cast<void **>(Block) = S->Free;
   S->Free = Block;
-  if (LLVM_UNLIKELY(--S->Used == 0 || S->State == SpanFull))
+  if (LLVM_UNLIKELY(++S->FreeCount == S->Notify))
     spanFreed(H, S);
 }
 
@@ -529,40 +536,53 @@ Heap *startThread() {
 LLVM_ATTRIBUTE_NOINLINE void *allocateSlow(Heap *H, unsigned Class) {
   if (H == &EmptyHeap && !(H = startThread()))
     return nullptr;
-  if (__atomic_load_n(&H->Remote, __ATOMIC_RELAXED))
+  if (__atomic_load_n(&H->Remote, __ATOMIC_RELAXED)) {
     takeRemote(H);
-  Span *S = H->Current[Class];
-  if (!S->Free) {
-    if (S->Bump == S->End) {
-      if (S != &EmptySpan)
-        S->State = SpanFull;
-      S = H->Partial[Class];
-      if (S) {
-        unlinkPartial(H, S);
-        S->State = SpanCurrent;
-      } else if (!(S = newSpan(H, Class))) {
-        H->Current[Class] = &EmptySpan;
-        return nullptr;
-      }
-      H->Current[Class] = S;
+    if (void *Block = H->Free[Class]) {
+      H->Free[Class] = *static_cast<void **>(Block);
+      return Block;
     }
-    if (!S->Free)
-      carve(S);
   }
-  void *Block = S->Free;
-  S->Free = *static_cast<void **>(Block);
-  ++S->Used;
+  // Every block of the current span is handed out: the heap's list and
+  // Fresh range are empty, and its frees went to the heap's list (FreeCount
+  // is 0), so the first free notifies.
+  Span *S = H->Current[Class];
+  if (S != &EmptySpan) {
+    S->State = SpanFull;
+    S->Notify = 1;
+  }
+  S = H->Partial[Class];
+  void *Block;
+  if (S) {
+    unlinkPartial(H, S);
+    S->State = SpanCurrent;
+    S->Notify = UINT32_MAX;
+    Block = S->Free;
+    S->Free = nullptr;
+    S->FreeCount = 0;
+    H->Free[Class] = *static_cast<void **>(Block);
+  } else if ((S = newSpan(H, Class))) {
+    Block = H->Fresh[Class];
+    H->Fresh[Class] += Classes.Size[Class];
+  } else {
+    H->Current[Class] = &EmptySpan;
+    return nullptr;
+  }
+  H->Current[Class] = S;
   return Block;
 }
 
 LLVM_ATTRIBUTE_ALWAYS_INLINE void *allocateSmall(unsigned Class) {
   Heap *H = ThreadHeap;
-  Span *S = H->Current[Class];
-  void *Block = S->Free;
+  void *Block = H->Free[Class];
   if (LLVM_LIKELY(Block)) {
-    S->Free = *static_cast<void **>(Block);
-    ++S->Used;
+    H->Free[Class] = *static_cast<void **>(Block);
     return Block;
+  }
+  char *Next = H->Fresh[Class];
+  if (LLVM_LIKELY(Next != H->FreshEnd[Class])) {
+    H->Fresh[Class] = Next + Classes.Size[Class];
+    return Next;
   }
   return allocateSlow(H, Class);
 }
@@ -594,12 +614,12 @@ void *allocateRun(size_t Units, bool *Fresh) {
     S = GlobalPool;
     GlobalPool = S->Next;
     __atomic_store_n(&GlobalPoolCount, GlobalPoolCount - 1, __ATOMIC_RELAXED);
-    S->Used = 1;
+    S->Carved = 1;
   }
   if (!S && Units <= NumUnits - FreshUnit && commitUnits(FreshUnit + Units)) {
     S = &Region.Spans[FreshUnit];
     FreshUnit += Units;
-    S->Used = uint32_t(Units);
+    S->Carved = uint32_t(Units);
     New = true;
   }
   RegionLock.unlock();
@@ -612,7 +632,7 @@ void *allocateRun(size_t Units, bool *Fresh) {
 }
 
 LLVM_ATTRIBUTE_NOINLINE void freeRun(Span *S) {
-  size_t Units = S->Used;
+  size_t Units = S->Carved;
   RegionLock.lock();
   size_t Limit = (FreshUnit << UnitShift) / 8;
   Limit = Limit < RunCacheMin ? RunCacheMin
@@ -823,7 +843,7 @@ size_t usableSize(void *Block) {
   if (!inRegion(Block))
     return largeSize(Block);
   Span *S = spanOf(Block);
-  return S->State == SpanRun ? size_t(S->Used) << UnitShift
+  return S->State == SpanRun ? size_t(S->Carved) << UnitShift
                              : Classes.Size[S->Class];
 }
 
