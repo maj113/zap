@@ -335,35 +335,11 @@ AsmPrinter::AsmPrinter(TargetMachine &tm, std::unique_ptr<MCStreamer> Streamer,
   VerboseAsm = OutStreamer->isVerboseAsm();
   DwarfUsesRelocationsAcrossSections =
       MAI.doesDwarfUseRelocationsAcrossSections();
-  GetMMI = [this]() {
-    auto *MMIWP = getAnalysisIfAvailable<MachineModuleInfoWrapperPass>();
-    return MMIWP ? &MMIWP->getMMI() : nullptr;
-  };
-  GetORE = [this](MachineFunction &MF) {
-    return &getAnalysis<MachineOptimizationRemarkEmitterPass>().getORE();
-  };
-  GetMDT = [this](MachineFunction &MF) {
-    auto *MDTWrapper =
-        getAnalysisIfAvailable<MachineDominatorTreeWrapperPass>();
-    return MDTWrapper ? &MDTWrapper->getDomTree() : nullptr;
-  };
-  GetMLI = [this](MachineFunction &MF) {
-    auto *MLIWrapper = getAnalysisIfAvailable<MachineLoopInfoWrapperPass>();
-    return MLIWrapper ? &MLIWrapper->getLI() : nullptr;
-  };
-  GetMBPI = [this](MachineFunction &MF) {
-    return &getAnalysis<MachineBranchProbabilityInfoWrapperPass>().getMBPI();
-  };
-  GetMBFI = [this](MachineFunction &MF) {
-    return &getAnalysis<LazyMachineBlockFrequencyInfoPass>().getBFI();
-  };
-  AssertDebugEHFinalized = [&]() {
-    assert(!DD && Handlers.empty() &&
-           "Debug/EH info didn't get finalized");
-  };
 }
 
-AsmPrinter::~AsmPrinter() { AssertDebugEHFinalized(); }
+AsmPrinter::~AsmPrinter() {
+  assert(!DD && Handlers.empty() && "Debug/EH info didn't get finalized");
+}
 
 bool AsmPrinter::isPositionIndependent() const {
   return TM.isPositionIndependent();
@@ -409,7 +385,8 @@ void AsmPrinter::getAnalysisUsage(AnalysisUsage &AU) const {
 }
 
 bool AsmPrinter::doInitialization(Module &M) {
-  MMI = GetMMI();
+  auto *MMIWP = getAnalysisIfAvailable<MachineModuleInfoWrapperPass>();
+  MMI = MMIWP ? &MMIWP->getMMI() : nullptr;
   PointerSize = M.getDataLayout().getPointerSize(0);
   HasSplitStack = false;
   HasNoSplitStack = false;
@@ -1588,10 +1565,13 @@ void AsmPrinter::emitFunctionBody() {
   emitFunctionBodyStart();
 
   if (isVerbose()) {
-    MDT = GetMDT(*MF);
+    auto *MDTWrapper =
+        getAnalysisIfAvailable<MachineDominatorTreeWrapperPass>();
+    MDT = MDTWrapper ? &MDTWrapper->getDomTree() : nullptr;
     // Get MachineLoopInfo or compute it on the fly if it's unavailable, which
     // needs a MachineDominatorTree only for an irreducible CFG.
-    MLI = GetMLI(*MF);
+    auto *MLIWrapper = getAnalysisIfAvailable<MachineLoopInfoWrapperPass>();
+    MLI = MLIWrapper ? &MLIWrapper->getLI() : nullptr;
     if (!MLI) {
       OwnedMLI = std::make_unique<MachineLoopInfo>();
       OwnedMLI->calculate(*MF, [&]() -> const MachineDominatorTree & {
@@ -2642,7 +2622,7 @@ void AsmPrinter::SetupMachineFunction(MachineFunction &MF) {
       CurrentFnSymForSize = CurrentFnBegin;
   }
 
-  ORE = GetORE(MF);
+  ORE = &getAnalysis<MachineOptimizationRemarkEmitterPass>().getORE();
 }
 
 namespace {
