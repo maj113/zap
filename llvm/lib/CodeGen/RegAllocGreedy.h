@@ -283,7 +283,7 @@ private:
   bool ReverseLocalAssignment = false;
 
 public:
-  RAGreedy(RequiredAnalyses &Analyses, const RegAllocFilterFunc F = nullptr);
+  RAGreedy(RequiredAnalyses &Analyses);
 
   Spiller &spiller() override { return *SpillerInstance; }
   void enqueueImpl(const LiveInterval *LI) override;

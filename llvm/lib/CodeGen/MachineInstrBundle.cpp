@@ -21,11 +21,7 @@
 #include <utility>
 using namespace llvm;
 
-static bool unpackBundles(MachineFunction &MF,
-                          std::function<bool(const MachineFunction &)> Ftor) {
-  if (Ftor && !Ftor(MF))
-    return false;
-
+static bool unpackBundles(MachineFunction &MF) {
   bool Changed = false;
   for (MachineBasicBlock &MBB : MF) {
     for (MachineBasicBlock::instr_iterator MII = MBB.instr_begin(),
@@ -60,14 +56,9 @@ namespace {
 class UnpackMachineBundlesLegacy : public MachineFunctionPass {
 public:
   static const PassInfo ID; // Pass identification
-  UnpackMachineBundlesLegacy(
-      std::function<bool(const MachineFunction &)> Ftor = nullptr)
-      : MachineFunctionPass(ID), PredicateFtor(std::move(Ftor)) {}
+  UnpackMachineBundlesLegacy() : MachineFunctionPass(ID) {}
 
   bool runOnMachineFunction(MachineFunction &MF) override;
-
-private:
-  std::function<bool(const MachineFunction &)> PredicateFtor;
 };
 } // end anonymous namespace
 
@@ -75,12 +66,11 @@ PASS_INFO(UnpackMachineBundlesLegacy, "Unpack machine instruction bundles",
           false, false)
 
 bool UnpackMachineBundlesLegacy::runOnMachineFunction(MachineFunction &MF) {
-  return unpackBundles(MF, PredicateFtor);
+  return unpackBundles(MF);
 }
 
-FunctionPass *llvm::createUnpackMachineBundlesLegacy(
-    std::function<bool(const MachineFunction &)> Ftor) {
-  return new UnpackMachineBundlesLegacy(std::move(Ftor));
+FunctionPass *llvm::createUnpackMachineBundlesLegacy() {
+  return new UnpackMachineBundlesLegacy();
 }
 
 /// Return the first DebugLoc that has line number information, given a

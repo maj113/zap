@@ -14,11 +14,9 @@
 #ifndef LLVM_CODEGEN_PASSES_H
 #define LLVM_CODEGEN_PASSES_H
 
-#include "llvm/CodeGen/RegAllocCommon.h"
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/Compiler.h"
 
-#include <functional>
 #include <string>
 
 namespace llvm {
@@ -263,8 +261,7 @@ LLVM_ABI extern const PassInfo &LocalStackSlotAllocationID;
 /// machine frame information.
 LLVM_ABI extern const PassInfo &FinalizeISelID;
 
-LLVM_ABI FunctionPass *createUnpackMachineBundlesLegacy(
-    std::function<bool(const MachineFunction &)> Ftor);
+LLVM_ABI FunctionPass *createUnpackMachineBundlesLegacy();
 
 /// RemoveLoadsIntoFakeUses pass.
 LLVM_ABI extern const PassInfo &RemoveLoadsIntoFakeUsesID;

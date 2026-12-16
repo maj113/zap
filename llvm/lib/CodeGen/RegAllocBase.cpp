@@ -235,13 +235,8 @@ void RegAllocBase::enqueue(const LiveInterval *LI) {
   if (VRM->hasPhys(Reg))
     return;
 
-  if (shouldAllocateRegister(Reg)) {
-    LLVM_DEBUG(dbgs() << "Enqueuing " << printReg(Reg, TRI) << '\n');
-    enqueueImpl(LI);
-  } else {
-    LLVM_DEBUG(dbgs() << "Not enqueueing " << printReg(Reg, TRI)
-                      << " in skipped register class\n");
-  }
+  LLVM_DEBUG(dbgs() << "Enqueuing " << printReg(Reg, TRI) << '\n');
+  enqueueImpl(LI);
 }
 
 MCPhysReg RegAllocBase::getErrorAssignment(const TargetRegisterClass &RC,

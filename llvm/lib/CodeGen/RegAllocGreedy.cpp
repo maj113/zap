@@ -44,7 +44,6 @@
 #include "llvm/CodeGen/MachineOptimizationRemarkEmitter.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/Passes.h"
-#include "llvm/CodeGen/RegAllocCommon.h"
 #include "llvm/CodeGen/RegAllocEvictionAdvisor.h"
 #include "llvm/CodeGen/RegAllocPriorityAdvisor.h"
 #include "llvm/CodeGen/RegisterClassInfo.h"
@@ -92,10 +91,8 @@ static constexpr unsigned SplitThresholdForRegWithHint = 75;
 
 namespace {
 class RAGreedyLegacy : public MachineFunctionPass {
-  RegAllocFilterFunc F;
-
 public:
-  RAGreedyLegacy(const RegAllocFilterFunc F = nullptr);
+  RAGreedyLegacy();
 
   static const PassInfo ID;
   /// Return the pass name.
@@ -117,8 +114,7 @@ public:
 
 } // end anonymous namespace
 
-RAGreedyLegacy::RAGreedyLegacy(const RegAllocFilterFunc F)
-    : MachineFunctionPass(ID), F(std::move(F)) {}
+RAGreedyLegacy::RAGreedyLegacy() : MachineFunctionPass(ID) {}
 
 struct RAGreedy::RequiredAnalyses {
   VirtRegMap *VRM = nullptr;
@@ -141,8 +137,7 @@ struct RAGreedy::RequiredAnalyses {
   RequiredAnalyses(Pass &P);
 };
 
-RAGreedy::RAGreedy(RequiredAnalyses &Analyses, const RegAllocFilterFunc F)
-    : RegAllocBase(F) {
+RAGreedy::RAGreedy(RequiredAnalyses &Analyses) {
   VRM = Analyses.VRM;
   LIS = Analyses.LIS;
   Matrix = Analyses.LRM;
@@ -176,7 +171,7 @@ RAGreedy::RequiredAnalyses::RequiredAnalyses(Pass &P) {
 
 bool RAGreedyLegacy::runOnMachineFunction(MachineFunction &MF) {
   RAGreedy::RequiredAnalyses Analyses(*this);
-  RAGreedy Impl(Analyses, F);
+  RAGreedy Impl(Analyses);
   return Impl.run(MF);
 }
 
@@ -2465,9 +2460,8 @@ void RAGreedy::tryHintRecoloring(const LiveInterval &VirtReg,
 
     MCRegister CurrPhys = VRM->getPhys(Reg);
 
-    // This may be a skipped register.
     if (!CurrPhys) {
-      assert(!shouldAllocateRegister(Reg) &&
+      assert(false &&
              "We have an unallocated variable which should have been handled");
       continue;
     }
@@ -2819,9 +2813,7 @@ void RAGreedy::reportStats() {
 bool RAGreedy::hasVirtRegAlloc() {
   for (unsigned I = 0, E = MRI->getNumVirtRegs(); I != E; ++I) {
     Register Reg = Register::index2VirtReg(I);
-    if (MRI->reg_nodbg_empty(Reg))
-      continue;
-    if (shouldAllocateRegister(Reg))
+    if (!MRI->reg_nodbg_empty(Reg))
       return true;
   }
 

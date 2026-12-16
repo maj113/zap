@@ -497,7 +497,7 @@ void AArch64PassConfig::addPostBBSections() {
 
 void AArch64PassConfig::addPreEmitPass2() {
   // SVE bundles move prefixes with destructive operations.
-  addPass(createUnpackMachineBundlesLegacy(nullptr));
+  addPass(createUnpackMachineBundlesLegacy());
 
   // llvm-pe: define the homogeneous prolog/epilog helpers after the register
   // usage collector and the machine outliner (see the lowering pass).
