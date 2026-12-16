@@ -28,7 +28,7 @@
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/CodeGen/LivePhysRegs.h"
+#include "llvm/CodeGen/LiveRegUnits.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineModuleInfo.h"
@@ -124,9 +124,17 @@ bool IPRACalleeSaves::runOnModule(Module &M) {
       *Nodes.front().MF->getSubtarget().getRegisterInfo();
   unsigned NumUnits = TRI.getNumRegUnits();
 
+  // Only callee-saved registers matter: those of each function's convention
+  // and those that any function saves.
+  BitVector IsCSR(TRI.getNumRegs());
   for (Node &N : Nodes) {
     MachineFunction &MF = *N.MF;
     const Function &F = MF.getFunction();
+    for (const MCPhysReg *R = TRI.getCalleeSavedRegs(&MF); *R; ++R)
+      IsCSR.set(*R);
+    if (MF.getFrameInfo().isCalleeSavedInfoValid())
+      for (const CalleeSavedInfo &I : MF.getFrameInfo().getCalleeSavedInfo())
+        IsCSR.set(I.getReg().id());
     N.AllCallsSeen = F.hasLocalLinkage() && !F.hasAddressTaken() &&
                      all_of(F.users(), IsaPred<CallInst>);
     N.Saved.resize(NumUnits);
@@ -142,7 +150,8 @@ bool IPRACalleeSaves::runOnModule(Module &M) {
   // The registers live across each call of a module function, and the call
   // graph.
   BitVector Reserved(NumUnits);
-  LivePhysRegs Live;
+  LiveRegUnits Live(TRI);
+  SmallVector<std::pair<MachineInstr *, unsigned>, 8> Calls;
   for (Node &N : Nodes) {
     MachineFunction &MF = *N.MF;
     if (!MF.getFrameInfo().hasCalls() && !MF.getFrameInfo().hasTailCall())
@@ -155,23 +164,43 @@ bool IPRACalleeSaves::runOnModule(Module &M) {
       if (MRI.isReserved(*R))
         addUnits(Reserved, *R, TRI);
     for (MachineBasicBlock &MBB : MF) {
-      Live.init(TRI);
-      Live.addLiveOutsNoPristines(MBB);
+      // The calls of module functions; liveness only for a block with a
+      // non-tail call of a function whose calls the module all sees.
+      Calls.clear();
+      for (MachineInstr &MI : MBB) {
+        if (!MI.isCall())
+          continue;
+        const Function *Callee = calledFunction(M, MI);
+        auto It = Callee ? Index.find(Callee) : Index.end();
+        if (It == Index.end())
+          continue;
+        bool Tail = MI.isReturn();
+        N.Callees.push_back({It->second, Tail});
+        if (!Tail && Nodes[It->second].AllCallsSeen)
+          Calls.push_back({&MI, It->second});
+      }
+      if (Calls.empty())
+        continue;
+      // Live out: the successors' live-ins, and in a return block the
+      // callee-saved registers that it restores (pristine ones are not).
+      Live.clear();
+      for (const MachineBasicBlock *S : MBB.successors())
+        for (const MachineBasicBlock::RegisterMaskPair &LI : S->liveins())
+          Live.addRegMasked(LI.PhysReg, LI.LaneMask);
+      if (MBB.isReturnBlock() && MF.getFrameInfo().isCalleeSavedInfoValid())
+        for (const CalleeSavedInfo &I : MF.getFrameInfo().getCalleeSavedInfo())
+          if (I.isRestored())
+            Live.addReg(I.getReg());
       for (MachineInstr &MI : reverse(MBB)) {
-        if (MI.isCall()) {
-          const Function *Callee = calledFunction(M, MI);
-          auto It = Callee ? Index.find(Callee) : Index.end();
-          if (It != Index.end()) {
-            bool Tail = MI.isReturn();
-            N.Callees.push_back({It->second, Tail});
-            Node &C = Nodes[It->second];
-            if (!Tail && C.AllCallsSeen) {
-              C.Needed |= Reserved;
-              for (MCPhysReg R : Live)
-                if (!MI.modifiesRegister(R, &TRI))
-                  addUnits(C.Needed, R, TRI);
-            }
-          }
+        if (&MI == Calls.back().first) {
+          Node &C = Nodes[Calls.back().second];
+          C.Needed |= Reserved;
+          for (unsigned R : IsCSR.set_bits())
+            if (!Live.available(R) && !MI.modifiesRegister(R, &TRI))
+              addUnits(C.Needed, MCRegister::from(R), TRI);
+          Calls.pop_back();
+          if (Calls.empty())
+            break;
         }
         Live.stepBackward(MI);
       }
