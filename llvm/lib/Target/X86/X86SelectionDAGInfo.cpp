@@ -59,6 +59,7 @@ bool X86SelectionDAGInfo::isTargetMemoryOpcode(unsigned Opcode) const {
   return SelectionDAGGenTargetInfo::isTargetMemoryOpcode(Opcode);
 }
 
+#ifndef NDEBUG
 void X86SelectionDAGInfo::verifyTargetNode(const SelectionDAG &DAG,
                                            const SDNode *N) const {
   SelectionDAGGenTargetInfo::verifyTargetNode(DAG, N);
@@ -90,6 +91,7 @@ void X86SelectionDAGInfo::verifyTargetNode(const SelectionDAG &DAG,
   }
   }
 }
+#endif
 
 /// Returns the best type to use with repmovs/repstos depending on alignment.
 static MVT getOptimalRepType(const X86Subtarget &Subtarget, Align Alignment) {
