@@ -53,26 +53,8 @@ using namespace llvm;
 
 PASS_INFO(TargetPassConfig, "Target Pass Configuration", false, false)
 
-namespace llvm {
-
-class PassConfigImpl {
-public:
-  // List of passes explicitly substituted by this target. Normally this is
-  // empty, but it is a convenient way to suppress or replace specific passes
-  // that are part of a standard pass pipeline without overridding the entire
-  // pipeline. This mechanism allows target options to inherit a standard pass's
-  // user interface. For example, a target may disable a standard pass by
-  // default by substituting a pass ID of zero, and the user may still enable
-  // that standard pass with an explicit command line option.
-  DenseMap<AnalysisID,IdentifyingPassPtr> TargetPasses;
-};
-
-} // end namespace llvm
-
 // Out of line virtual method.
-TargetPassConfig::~TargetPassConfig() {
-  delete Impl;
-}
+TargetPassConfig::~TargetPassConfig() = default;
 
 static MachineVerifierMode computeMachineVerifierMode(bool VerifyEach) {
   return VerifyEach ? MachineVerifierMode::Each : MachineVerifierMode::None;
@@ -81,8 +63,6 @@ static MachineVerifierMode computeMachineVerifierMode(bool VerifyEach) {
 // Out of line constructor provides default values for pass options.
 TargetPassConfig::TargetPassConfig(TargetMachine &TM, PassManagerBase &PM)
     : ImmutablePass(ID), PM(&PM), TM(&TM) {
-  Impl = new PassConfigImpl();
-
   // Written only when it changes: the worker pipelines of parallel machine
   // code generation are built while other threads read it.
   bool EnableIPRA = BackendOpts.EnableIPRA != BoolOrDefault::Default
@@ -117,25 +97,6 @@ void TargetPassConfig::setOpt(bool &Opt, bool Val) {
   Opt = Val;
 }
 
-void TargetPassConfig::substitutePass(AnalysisID StandardID,
-                                      IdentifyingPassPtr TargetID) {
-  Impl->TargetPasses[StandardID] = TargetID;
-}
-
-IdentifyingPassPtr TargetPassConfig::getPassSubstitution(AnalysisID ID) const {
-  DenseMap<AnalysisID, IdentifyingPassPtr>::const_iterator
-    I = Impl->TargetPasses.find(ID);
-  if (I == Impl->TargetPasses.end())
-    return ID;
-  return I->second;
-}
-
-bool TargetPassConfig::isPassSubstitutedOrOverridden(AnalysisID ID) const {
-  IdentifyingPassPtr FinalPtr = getPassSubstitution(ID);
-  return !FinalPtr.isValid() || FinalPtr.isInstance() ||
-      FinalPtr.getID() != ID;
-}
-
 /// Add a pass to the PassManager, followed by the passes inserted after it.
 void TargetPassConfig::addPass(Pass *P) {
   assert(!Initialized && "PassConfig is immutable");
@@ -158,24 +119,6 @@ void TargetPassConfig::addPass(Pass *P) {
   } else {
     PM->add(P);
   }
-}
-
-/// Add a CodeGen pass at this point in the pipeline after checking for target
-/// and command line overrides.
-///
-/// addPass cannot return a pointer to the pass instance because is internal the
-/// PassManager and the instance we create here may already be freed.
-AnalysisID TargetPassConfig::addPass(AnalysisID PassID) {
-  IdentifyingPassPtr FinalPtr = getPassSubstitution(PassID);
-  if (!FinalPtr.isValid())
-    return nullptr;
-
-  Pass *P = FinalPtr.isInstance() ? FinalPtr.getInstance()
-                                  : FinalPtr.getID()->createPass();
-  AnalysisID FinalID = P->getPassID();
-  addPass(P); // Ends the lifetime of P.
-
-  return FinalID;
 }
 
 void TargetPassConfig::printAndVerify(const std::string &Banner) {
@@ -466,10 +409,8 @@ void TargetPassConfig::addMachinePasses() {
     addPass(&ShrinkWrapID);
   }
 
-  // Prolog/Epilog inserter needs a TargetMachine to instantiate. But only
-  // do so if it hasn't been disabled, substituted, or overridden.
-  if (!isPassSubstitutedOrOverridden(&PrologEpilogCodeInserterID))
-      addPass(createPrologEpilogInserterPass());
+  // Prolog/Epilog inserter needs a TargetMachine to instantiate.
+  addPass(createPrologEpilogInserterPass());
 
   /// Add passes that optimize machine instructions after register allocation.
   if (getOptLevel() != CodeGenOptLevel::None)
@@ -481,11 +422,13 @@ void TargetPassConfig::addMachinePasses() {
   // Run pre-sched2 passes.
   addPreSched2();
 
-  // Second pass scheduler. Targets substitute PostMachineSchedulerID for it, or
-  // insert one themselves at some other point.
+  // Second pass scheduler: PostRAScheduler, or PostMachineScheduler for a
+  // target that asks for it. A target can insert one itself at some other
+  // point instead.
   if (getOptLevel() != CodeGenOptLevel::None &&
       !TM->targetSchedulesPostRAScheduling())
-    addPass(&PostRASchedulerID);
+    addPass(UsePostMachineScheduler ? &PostMachineSchedulerID
+                                    : &PostRASchedulerID);
 
   // Basic block placement.
   if (getOptLevel() != CodeGenOptLevel::None)

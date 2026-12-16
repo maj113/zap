@@ -7,11 +7,7 @@
 //===----------------------------------------------------------------------===//
 //
 // This file provides an interface for customizing the standard MachineScheduler
-// pass. Note that the entire pass may be replaced as follows:
-//
-// <Target>TargetMachine::createPassConfig(PassManagerBase &PM) {
-//   PM.substitutePass(&MachineSchedulerID, &CustomSchedulerPassID);
-//   ...}
+// pass.
 //
 // The MachineScheduler pass is only responsible for choosing the regions to be
 // scheduled. Targets can override the DAG builder and scheduler without

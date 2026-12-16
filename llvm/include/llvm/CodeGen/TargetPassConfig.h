@@ -25,53 +25,12 @@
 namespace llvm {
 
 class TargetMachine;
-class PassConfigImpl;
 
 namespace pcg {
 struct Pipeline;
 } // end namespace pcg
 
 using legacy::PassManagerBase;
-
-/// Discriminated union of Pass ID types.
-///
-/// The PassConfig API prefers dealing with IDs because they are safer and more
-/// efficient. IDs decouple configuration from instantiation. This way, when a
-/// pass is overriden, it isn't unnecessarily instantiated. It is also unsafe to
-/// refer to a Pass pointer after adding it to a pass manager, which deletes
-/// redundant pass instances.
-///
-/// However, it is convient to directly instantiate target passes with
-/// non-default ctors. These often don't have a registered PassInfo. Rather than
-/// force all target passes to implement the pass registry boilerplate, allow
-/// the PassConfig API to handle either type.
-///
-/// AnalysisID is sadly char*, so PointerIntPair won't work.
-class IdentifyingPassPtr {
-  union {
-    AnalysisID ID;
-    Pass *P;
-  };
-  bool IsInstance = false;
-
-public:
-  IdentifyingPassPtr() : P(nullptr) {}
-  IdentifyingPassPtr(AnalysisID IDPtr) : ID(IDPtr) {}
-  IdentifyingPassPtr(Pass *InstancePtr) : P(InstancePtr), IsInstance(true) {}
-
-  bool isValid() const { return P; }
-  bool isInstance() const { return IsInstance; }
-
-  AnalysisID getID() const {
-    assert(!IsInstance && "Not a Pass ID");
-    return ID;
-  }
-
-  Pass *getInstance() const {
-    assert(IsInstance && "Not a Pass Instance");
-    return P;
-  }
-};
 
 /// Target-Independent Code Generator Pass Configuration Options.
 ///
@@ -122,7 +81,6 @@ private:
 
 protected:
   TargetMachine *TM;
-  PassConfigImpl *Impl = nullptr; // Internal data structures
   bool Initialized = false; // Flagged after all passes are configured.
 
   // Target Pass Options
@@ -138,6 +96,10 @@ protected:
   /// folded into the addressing mode of a memory load/store instruction or
   /// replace a copy.
   bool EnableSinkAndFold = false;
+
+  /// Schedule after register allocation with PostMachineScheduler instead of
+  /// PostRAScheduler.
+  bool UsePostMachineScheduler = false;
 
   /// Require processing of functions such that callees are generated before
   /// callers.
@@ -184,19 +146,6 @@ public:
     Role = PCGRole::Worker;
     WorkerRange = Range;
   }
-
-  /// Allow the target to override a specific pass without overriding the pass
-  /// pipeline. When passes are added to the standard pipeline at the
-  /// point where StandardID is expected, add TargetID in its place.
-  void substitutePass(AnalysisID StandardID, IdentifyingPassPtr TargetID);
-
-  /// Return the pass substituted for StandardID by the target.
-  /// If no substitution exists, return StandardID.
-  IdentifyingPassPtr getPassSubstitution(AnalysisID StandardID) const;
-
-  /// Return true if the pass has been substituted by the target or
-  /// overridden on the command line.
-  bool isPassSubstitutedOrOverridden(AnalysisID ID) const;
 
   /// Return true if the optimized regalloc pipeline is enabled.
   bool getOptimizeRegAlloc() const;
@@ -341,9 +290,8 @@ protected:
   /// Utilities for targets to add passes to the pass manager.
   ///
 
-  /// Add a CodeGen pass at this point in the pipeline after checking overrides.
-  /// Return the pass that was added, or zero if no pass was added.
-  AnalysisID addPass(AnalysisID PassID);
+  /// Add the CodeGen pass \p PassID at this point in the pipeline.
+  void addPass(AnalysisID PassID) { addPass(PassID->createPass()); }
 
   /// Add a pass to the PassManager if that pass is supposed to be run, as
   /// determined by the StartAfter and StopAfter options. Takes ownership of the
