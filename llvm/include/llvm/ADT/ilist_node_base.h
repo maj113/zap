@@ -62,10 +62,11 @@ template <> class node_base_parent<void> {};
 ///
 /// Optionally tracks whether this node is the sentinel.
 template <bool EnableSentinelTracking, class ParentTy>
-class ilist_node_base : public ilist_detail::node_base_prevnext<
-                            ilist_node_base<EnableSentinelTracking, ParentTy>,
-                            EnableSentinelTracking>,
-                        public ilist_detail::node_base_parent<ParentTy> {};
+class LLVM_EMPTY_BASES ilist_node_base
+    : public ilist_detail::node_base_prevnext<
+          ilist_node_base<EnableSentinelTracking, ParentTy>,
+          EnableSentinelTracking>,
+      public ilist_detail::node_base_parent<ParentTy> {};
 
 // Specialization implemented in the core LLVM library.
 template class LLVM_ABI ilist_node_base<true, void>;
