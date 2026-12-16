@@ -916,7 +916,7 @@ static void stripValuesNotDefiningMask(Register Reg, LiveInterval::SubRange &SR,
 
 void LiveInterval::refineSubRanges(
     BumpPtrAllocator &Allocator, LaneBitmask LaneMask,
-    std::function<void(LiveInterval::SubRange &)> Apply,
+    function_ref<void(LiveInterval::SubRange &)> Apply,
     const SlotIndexes &Indexes, const TargetRegisterInfo &TRI,
     unsigned ComposeSubRegIdx) {
   LaneBitmask ToApply = LaneMask;

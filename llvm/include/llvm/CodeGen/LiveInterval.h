@@ -34,7 +34,6 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
-#include <functional>
 #include <memory>
 #include <set>
 #include <tuple>
@@ -861,7 +860,7 @@ namespace llvm {
     /// are being updated look like.
     LLVM_ABI void
     refineSubRanges(BumpPtrAllocator &Allocator, LaneBitmask LaneMask,
-                    std::function<void(LiveInterval::SubRange &)> Apply,
+                    function_ref<void(LiveInterval::SubRange &)> Apply,
                     const SlotIndexes &Indexes, const TargetRegisterInfo &TRI,
                     unsigned ComposeSubRegIdx = 0);
 
