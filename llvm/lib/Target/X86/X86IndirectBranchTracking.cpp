@@ -31,7 +31,7 @@ using namespace llvm;
 namespace {
 class X86IndirectBranchTrackingLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   X86IndirectBranchTrackingLegacy() : MachineFunctionPass(ID) {}
 
@@ -67,7 +67,8 @@ static bool addENDBR(MachineBasicBlock &MBB, MachineBasicBlock::iterator I) {
 
 } // end anonymous namespace
 
-char X86IndirectBranchTrackingLegacy::ID = 0;
+PASS_INFO(X86IndirectBranchTrackingLegacy, "X86 Indirect Branch Tracking",
+          false, false)
 
 FunctionPass *llvm::createX86IndirectBranchTrackingLegacyPass() {
   return new X86IndirectBranchTrackingLegacy();

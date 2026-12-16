@@ -33,7 +33,6 @@
 #include "llvm/IR/Analysis.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/PassManager.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 
 #define DEBUG_TYPE "static-data-annotator"
@@ -44,7 +43,7 @@ using namespace llvm;
 /// their section prefixes based on profile-driven analysis.
 class StaticDataAnnotatorLegacy : public ModulePass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   StaticDataAnnotatorLegacy() : ModulePass(ID) {}
 
@@ -86,10 +85,7 @@ bool StaticDataAnnotatorLegacy::runOnModule(Module &M) {
   return annotateModule(M, SDPI, PSI);
 }
 
-char StaticDataAnnotatorLegacy::ID = 0;
-
-INITIALIZE_PASS(StaticDataAnnotatorLegacy, DEBUG_TYPE, "Static Data Annotator",
-                false, false)
+PASS_INFO(StaticDataAnnotatorLegacy, "Static Data Annotator", false, false)
 
 ModulePass *llvm::createStaticDataAnnotatorLegacyPass() {
   return new StaticDataAnnotatorLegacy();

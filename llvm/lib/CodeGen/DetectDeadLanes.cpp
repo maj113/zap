@@ -31,7 +31,6 @@
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
@@ -387,7 +386,7 @@ private:
 };
 
 struct DetectDeadLanesLegacy : public MachineFunctionPass {
-  static char ID;
+  static const PassInfo ID;
   DetectDeadLanesLegacy() : MachineFunctionPass(ID) {}
 
   StringRef getPassName() const override { return "Detect Dead Lanes"; }
@@ -404,11 +403,9 @@ struct DetectDeadLanesLegacy : public MachineFunctionPass {
 
 } // end anonymous namespace
 
-char DetectDeadLanesLegacy::ID = 0;
-char &llvm::DetectDeadLanesID = DetectDeadLanesLegacy::ID;
+const PassInfo &llvm::DetectDeadLanesID = DetectDeadLanesLegacy::ID;
 
-INITIALIZE_PASS(DetectDeadLanesLegacy, DEBUG_TYPE, "Detect Dead Lanes", false,
-                false)
+PASS_INFO(DetectDeadLanesLegacy, "Detect Dead Lanes", false, false)
 
 bool DetectDeadLanes::isUndefRegAtInput(
     const MachineOperand &MO, const DeadLaneDetector::VRegInfo &RegInfo) const {

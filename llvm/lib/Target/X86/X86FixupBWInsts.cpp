@@ -119,7 +119,7 @@ private:
 
 class X86FixupBWInstLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   StringRef getPassName() const override { return FIXUPBW_DESC; }
 
@@ -141,11 +141,9 @@ public:
   }
 };
 
-char X86FixupBWInstLegacy::ID = 0;
-
 } // namespace
 
-INITIALIZE_PASS(X86FixupBWInstLegacy, FIXUPBW_NAME, FIXUPBW_DESC, false, false)
+PASS_INFO(X86FixupBWInstLegacy, FIXUPBW_DESC, false, false)
 
 FunctionPass *llvm::createX86FixupBWInstsLegacyPass() {
   return new X86FixupBWInstLegacy();

@@ -104,11 +104,9 @@ struct FuncletInfo {
 
 class X86WinEHUnwindV3 : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
-  X86WinEHUnwindV3() : MachineFunctionPass(ID) {
-    initializeX86WinEHUnwindV3Pass(*PassRegistry::getPassRegistry());
-  }
+  X86WinEHUnwindV3() : MachineFunctionPass(ID) {}
 
   StringRef getPassName() const override { return "WinEH Unwind V3"; }
 
@@ -127,11 +125,9 @@ private:
 
 } // end anonymous namespace
 
-char X86WinEHUnwindV3::ID = 0;
-
-INITIALIZE_PASS(X86WinEHUnwindV3, "x86-wineh-unwindv3",
-                "Capacity check and sub-fragment splitting for Win64 Unwind v3",
-                false, false)
+PASS_INFO(X86WinEHUnwindV3,
+          "Capacity check and sub-fragment splitting for Win64 Unwind v3",
+          false, false)
 
 FunctionPass *llvm::createX86WinEHUnwindV3Pass() {
   return new X86WinEHUnwindV3();

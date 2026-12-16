@@ -69,7 +69,7 @@ public:
   void getAnalysisUsage(AnalysisUsage &AU) const override;
 
   /// Pass identification, replacement for typeid.
-  static char ID;
+  static const PassInfo ID;
 };
 
 class X86SpeculativeLoadHardeningImpl {
@@ -163,8 +163,6 @@ bool X86SpeculativeLoadHardeningLegacy::runOnMachineFunction(
   bool Changed = Impl.run(MF);
   return Changed;
 }
-
-char X86SpeculativeLoadHardeningLegacy::ID = 0;
 
 void X86SpeculativeLoadHardeningLegacy::getAnalysisUsage(
     AnalysisUsage &AU) const {
@@ -1969,10 +1967,8 @@ void X86SpeculativeLoadHardeningImpl::hardenIndirectCallOrJumpInstr(
 
 }
 
-INITIALIZE_PASS_BEGIN(X86SpeculativeLoadHardeningLegacy, PASS_KEY,
-                      "X86 speculative load hardener", false, false)
-INITIALIZE_PASS_END(X86SpeculativeLoadHardeningLegacy, PASS_KEY,
-                    "X86 speculative load hardener", false, false)
+PASS_INFO(X86SpeculativeLoadHardeningLegacy, "X86 speculative load hardener",
+          false, false)
 
 FunctionPass *llvm::createX86SpeculativeLoadHardeningLegacyPass() {
   return new X86SpeculativeLoadHardeningLegacy();

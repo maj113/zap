@@ -18,7 +18,6 @@
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/Function.h"
-#include "llvm/InitializePasses.h"
 
 using namespace llvm;
 
@@ -28,7 +27,7 @@ struct FEntryInserter {
 };
 
 struct FEntryInserterLegacy : public MachineFunctionPass {
-  static char ID; // Pass identification, replacement for typeid
+  static const PassInfo ID; // Pass identification, replacement for typeid
   FEntryInserterLegacy() : MachineFunctionPass(ID) {}
 
   bool runOnMachineFunction(MachineFunction &F) override {
@@ -55,7 +54,5 @@ bool FEntryInserter::run(MachineFunction &MF) {
   return true;
 }
 
-char FEntryInserterLegacy::ID = 0;
-char &llvm::FEntryInserterID = FEntryInserterLegacy::ID;
-INITIALIZE_PASS(FEntryInserterLegacy, "fentry-insert", "Insert fentry calls",
-                false, false)
+const PassInfo &llvm::FEntryInserterID = FEntryInserterLegacy::ID;
+PASS_INFO(FEntryInserterLegacy, "Insert fentry calls", false, false)

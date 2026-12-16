@@ -25,7 +25,6 @@
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IR/Verifier.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/MC/MCTargetOptions.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/BackendOptions.h"
@@ -48,9 +47,7 @@ using namespace llvm;
 /// TargetPassConfig
 //===---------------------------------------------------------------------===//
 
-INITIALIZE_PASS(TargetPassConfig, "targetpassconfig",
-                "Target Pass Configuration", false, false)
-char TargetPassConfig::ID = 0;
+PASS_INFO(TargetPassConfig, "Target Pass Configuration", false, false)
 
 namespace llvm {
 
@@ -77,22 +74,10 @@ static MachineVerifierMode computeMachineVerifierMode(bool VerifyEach) {
   return VerifyEach ? MachineVerifierMode::Each : MachineVerifierMode::None;
 }
 
-// Out of line constructor provides default values for pass options and
-// registers all common codegen passes.
+// Out of line constructor provides default values for pass options.
 TargetPassConfig::TargetPassConfig(TargetMachine &TM, PassManagerBase &PM)
     : ImmutablePass(ID), PM(&PM), TM(&TM) {
   Impl = new PassConfigImpl();
-
-  PassRegistry &PR = *PassRegistry::getPassRegistry();
-  // Register all target independent codegen passes to activate their PassIDs,
-  // including this pass itself.
-  initializeCodeGen(PR);
-
-  initializeLibcallLoweringInfoWrapperPass(PR);
-
-  // Also register alias analysis passes required by codegen passes.
-  initializeBasicAAWrapperPassPass(PR);
-  initializeAAResultsWrapperPassPass(PR);
 
   // Written only when it changes: the worker pipelines of parallel machine
   // code generation are built while other threads read it.
@@ -120,12 +105,6 @@ CodeGenOptLevel TargetPassConfig::getOptLevel() const {
 TargetPassConfig *
 CodeGenTargetMachineImpl::createPassConfig(PassManagerBase &PM) {
   return new TargetPassConfig(*this, PM);
-}
-
-template <> Pass *llvm::callDefaultCtor<TargetPassConfig>() {
-  reportFatalUsageError("trying to construct TargetPassConfig without a target "
-                        "machine. Scheduling a CodeGen pass without a target "
-                        "triple set?");
 }
 
 // Helper to verify the analysis is really immutable.
@@ -187,14 +166,8 @@ AnalysisID TargetPassConfig::addPass(AnalysisID PassID) {
   if (!FinalPtr.isValid())
     return nullptr;
 
-  Pass *P;
-  if (FinalPtr.isInstance())
-    P = FinalPtr.getInstance();
-  else {
-    P = Pass::createPass(FinalPtr.getID());
-    if (!P)
-      llvm_unreachable("Pass ID not registered");
-  }
+  Pass *P = FinalPtr.isInstance() ? FinalPtr.getInstance()
+                                  : FinalPtr.getID()->createPass();
   AnalysisID FinalID = P->getPassID();
   addPass(P); // Ends the lifetime of P.
 

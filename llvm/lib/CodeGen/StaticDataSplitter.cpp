@@ -26,7 +26,6 @@
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/IR/Analysis.h"
 #include "llvm/IR/GlobalVariable.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Target/TargetLoweringObjectFile.h"
 
@@ -67,7 +66,7 @@ public:
 
 class StaticDataSplitterLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   StaticDataSplitterLegacy() : MachineFunctionPass(ID) {}
 
@@ -209,16 +208,7 @@ void StaticDataSplitterImpl::annotateStaticDataWithoutProfiles(
           SDPI->addConstantProfileCount(C, std::nullopt);
 }
 
-char StaticDataSplitterLegacy::ID = 0;
-
-INITIALIZE_PASS_BEGIN(StaticDataSplitterLegacy, DEBUG_TYPE, "Split static data",
-                      false, false)
-INITIALIZE_PASS_DEPENDENCY(MachineBranchProbabilityInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineBlockFrequencyInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(ProfileSummaryInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(StaticDataProfileInfoWrapperPass)
-INITIALIZE_PASS_END(StaticDataSplitterLegacy, DEBUG_TYPE, "Split static data",
-                    false, false)
+PASS_INFO(StaticDataSplitterLegacy, "Split static data", false, false)
 
 MachineFunctionPass *llvm::createStaticDataSplitterLegacyPass() {
   return new StaticDataSplitterLegacy();

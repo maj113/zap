@@ -55,7 +55,7 @@ public:
 
 class LLVM_ABI EdgeBundlesWrapperLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
   EdgeBundlesWrapperLegacy() : MachineFunctionPass(ID) {}
 
   EdgeBundles &getEdgeBundles() { return *Impl; }

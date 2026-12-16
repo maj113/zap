@@ -84,7 +84,7 @@ library LLVMCore llvm/lib/IR/ AbstractCallSite AsmWriter Attributes BasicBlock
     FPEnv Function GVMaterializer Globals Intrinsics IRBuilder SSAContext InlineAsm
     Instruction Instructions IntrinsicInst LLVMContext LLVMContextImpl LegacyPassManager MDBuilder
     MemoryModelRelaxationAnnotations Mangler Metadata Module Operator PatternMatch Pass
-    PassInstrumentation PassManager PassRegistry ProfDataUtils ProfileSummary Type
+    PassInstrumentation PassManager ProfDataUtils ProfileSummary Type
     TypeFinder Use User Value ValueSymbolTable VectorTypeUtils Verifier VFABIDemangler
     RuntimeLibcalls
     INCLUDES llvm/lib/IR DEPENDS llvm_tables
@@ -183,7 +183,7 @@ library LLVMDebugInfoDWARF llvm/lib/DebugInfo/DWARF/ DWARFAbbreviationDeclaratio
     INCLUDES llvm/lib/DebugInfo/DWARF FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
 library LLVMCodeGen llvm/lib/CodeGen/ AllocationOrder Analysis AssignmentTrackingAnalysis
     AtomicExpandPass BranchFolding BranchRelaxation BreakFalseDeps CalcSpillWeights
-    CallingConvLower CFGuardLongjmp CFIFixup CFIInstrInserter CodeGen CodeGenCommonISel
+    CallingConvLower CFGuardLongjmp CFIFixup CFIInstrInserter CodeGenCommonISel
     CodeGenPrepare ComplexDeinterleavingPass CriticalAntiDepBreaker DeadMachineInstructionElim DetectDeadLanes
     DwarfEHPrepare EarlyIfConversion EdgeBundles EHContGuardTargets ExecutionDomainFix ExpandIRInsts
     ExpandPostRAPseudos ExpandReductions FEntryInserter FinalizeISel FuncletLayout

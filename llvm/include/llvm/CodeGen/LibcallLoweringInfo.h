@@ -32,7 +32,7 @@ class LLVM_ABI LibcallLoweringInfoWrapper : public ImmutablePass {
   RuntimeLibraryInfoWrapper *RuntimeLibcallsWrapper = nullptr;
 
 public:
-  static char ID;
+  static const PassInfo ID;
   LibcallLoweringInfoWrapper();
 
   const LibcallLoweringInfo &

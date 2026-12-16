@@ -48,7 +48,7 @@ class raw_ostream;
 class StringRef;
 
 // AnalysisID - Use the PassInfo to identify a pass...
-using AnalysisID = const void *;
+using AnalysisID = const PassInfo *;
 
 /// Different types of internal pass managers. External pass managers
 /// (PassManager and FunctionPassManager) are not represented here.
@@ -88,20 +88,19 @@ enum class LTOPhase {
 ///
 class LLVM_ABI Pass {
   AnalysisResolver *Resolver = nullptr;  // Used to resolve analysis
-  const void *PassID;
+  const PassInfo *PassID;
   PassKind Kind;
 
 public:
-  explicit Pass(PassKind K, char &pid) : PassID(&pid), Kind(K) {}
+  explicit Pass(PassKind K, const PassInfo &pid) : PassID(&pid), Kind(K) {}
   Pass(const Pass &) = delete;
   Pass &operator=(const Pass &) = delete;
   virtual ~Pass();
 
   PassKind getPassKind() const { return Kind; }
 
-  /// getPassName - Return a nice clean name for a pass.  This usually
-  /// implemented in terms of the name that is registered by one of the
-  /// Registration templates, but can be overloaded directly.
+  /// getPassName - Return a nice clean name for a pass: the name in its
+  /// PassInfo unless the pass overrides it.
   virtual StringRef getPassName() const;
 
   /// getPassID - Return the PassID number that corresponds to this pass.
@@ -157,11 +156,6 @@ public:
   /// check state of analysis information.
   virtual void verifyAnalysis() const;
 
-
-  // createPass - Create a object for the specified pass class,
-  // or null if it is not known.
-  static Pass *createPass(AnalysisID ID);
-
   /// getAnalysisIfAvailable<AnalysisType>() - Subclasses use this function to
   /// get analysis information that might be around, for example to update it.
   /// This is different than getAnalysis in that it can fail (if the analysis
@@ -208,7 +202,7 @@ public:
 ///
 class LLVM_ABI ModulePass : public Pass {
 public:
-  explicit ModulePass(char &pid) : Pass(PT_Module, pid) {}
+  explicit ModulePass(const PassInfo &pid) : Pass(PT_Module, pid) {}
 
   // Force out-of-line virtual method.
   ~ModulePass() override;
@@ -234,7 +228,7 @@ protected:
 ///
 class LLVM_ABI ImmutablePass : public ModulePass {
 public:
-  explicit ImmutablePass(char &pid) : ModulePass(pid) {}
+  explicit ImmutablePass(const PassInfo &pid) : ModulePass(pid) {}
 
   // Force out-of-line virtual method.
   ~ImmutablePass() override;
@@ -263,7 +257,7 @@ public:
 ///
 class LLVM_ABI FunctionPass : public Pass {
 public:
-  explicit FunctionPass(char &pid) : Pass(PT_Function, pid) {}
+  explicit FunctionPass(const PassInfo &pid) : Pass(PT_Function, pid) {}
 
   /// runOnFunction - Virtual method overriden by subclasses to do the
   /// per-function processing of the pass.

@@ -21,7 +21,6 @@
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/PassManager.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
@@ -325,12 +324,9 @@ AnalysisKey DominatorTreeAnalysis::Key;
 //
 //===----------------------------------------------------------------------===//
 
-char DominatorTreeWrapperPass::ID = 0;
-
 DominatorTreeWrapperPass::DominatorTreeWrapperPass() : FunctionPass(ID) {}
 
-INITIALIZE_PASS(DominatorTreeWrapperPass, "domtree",
-                "Dominator Tree Construction", true, true)
+PASS_INFO(DominatorTreeWrapperPass, "Dominator Tree Construction", true, true)
 
 bool DominatorTreeWrapperPass::runOnFunction(Function &F) {
   DT.recalculate(F);

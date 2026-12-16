@@ -74,7 +74,6 @@
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/Attributes.h"
 #include "llvm/IR/Function.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/Debug.h"
@@ -241,7 +240,7 @@ public:
 
 class ShrinkWrapLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   ShrinkWrapLegacy() : MachineFunctionPass(ID) {}
 
@@ -269,20 +268,9 @@ public:
 
 } // end anonymous namespace
 
-char ShrinkWrapLegacy::ID = 0;
+const PassInfo &llvm::ShrinkWrapID = ShrinkWrapLegacy::ID;
 
-char &llvm::ShrinkWrapID = ShrinkWrapLegacy::ID;
-
-INITIALIZE_PASS_BEGIN(ShrinkWrapLegacy, DEBUG_TYPE, "Shrink Wrap Pass", false,
-                      false)
-INITIALIZE_PASS_DEPENDENCY(MachineBlockFrequencyInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineDominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachinePostDominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineLoopInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineOptimizationRemarkEmitterPass)
-INITIALIZE_PASS_DEPENDENCY(MachineRegisterClassInfoWrapperPass)
-INITIALIZE_PASS_END(ShrinkWrapLegacy, DEBUG_TYPE, "Shrink Wrap Pass", false,
-                    false)
+PASS_INFO(ShrinkWrapLegacy, "Shrink Wrap Pass", false, false)
 
 bool ShrinkWrapImpl::useOrDefCSROrFI(const MachineInstr &MI, RegScavenger *RS,
                                      bool StackAddressUsed) const {

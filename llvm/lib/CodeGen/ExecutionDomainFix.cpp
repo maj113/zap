@@ -580,7 +580,7 @@ bool ExecutionDomainFixImpl::runOnMachineFunction(
   return false;
 }
 
-char ExecutionDomainFixLegacy::ID = 0;
+PASS_INFO(ExecutionDomainFixLegacy, "Execution Domain Fix", false, false)
 
 FunctionPass *llvm::createExecutionDomainFixLegacyPass() {
   return new ExecutionDomainFixLegacy();

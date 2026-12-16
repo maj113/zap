@@ -17,7 +17,6 @@
 #include "llvm/CodeGen/MachineInstr.h"
 #include "llvm/IR/DiagnosticInfo.h"
 #include "llvm/IR/LLVMContext.h"
-#include "llvm/InitializePasses.h"
 #include <optional>
 
 using namespace llvm;
@@ -74,12 +73,5 @@ void MachineOptimizationRemarkEmitterPass::getAnalysisUsage(
   MachineFunctionPass::getAnalysisUsage(AU);
 }
 
-char MachineOptimizationRemarkEmitterPass::ID = 0;
-static const char ore_name[] = "Machine Optimization Remark Emitter";
-#define ORE_NAME "machine-opt-remark-emitter"
-
-INITIALIZE_PASS_BEGIN(MachineOptimizationRemarkEmitterPass, ORE_NAME, ore_name,
-                      true, true)
-INITIALIZE_PASS_DEPENDENCY(LazyMachineBlockFrequencyInfoPass)
-INITIALIZE_PASS_END(MachineOptimizationRemarkEmitterPass, ORE_NAME, ore_name,
-                    true, true)
+PASS_INFO(MachineOptimizationRemarkEmitterPass,
+          "Machine Optimization Remark Emitter", true, true)

@@ -51,21 +51,18 @@ public:
 
   bool runOnMachineFunction(MachineFunction &MF) override;
 
-  static char ID;
+  static const PassInfo ID;
 
 private:
   StringRef getPassName() const override { return AVOIDCALL_DESC; }
 };
 } // end anonymous namespace
 
-char X86AvoidTrailingCallLegacyPass::ID = 0;
-
 FunctionPass *llvm::createX86AvoidTrailingCallLegacyPass() {
   return new X86AvoidTrailingCallLegacyPass();
 }
 
-INITIALIZE_PASS(X86AvoidTrailingCallLegacyPass, AVOIDCALL_NAME, AVOIDCALL_DESC,
-                false, false)
+PASS_INFO(X86AvoidTrailingCallLegacyPass, AVOIDCALL_DESC, false, false)
 
 // A real instruction is a non-meta, non-pseudo instruction.  Some pseudos
 // expand to nothing, and some expand to code. This logic conservatively assumes

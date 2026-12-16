@@ -12,7 +12,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/CodeGen/MachinePostDominators.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Support/GenericDomTreeConstruction.h"
 
 using namespace llvm;
@@ -41,11 +40,9 @@ Verify<MBBPostDomTree>(const MBBPostDomTree &DT,
 } // namespace DomTreeBuilder
 } // namespace llvm
 
-char MachinePostDominatorTreeWrapperPass::ID = 0;
-
 //declare initializeMachinePostDominatorTreePass
-INITIALIZE_PASS(MachinePostDominatorTreeWrapperPass, "machinepostdomtree",
-                "MachinePostDominator Tree Construction", true, true)
+PASS_INFO(MachinePostDominatorTreeWrapperPass,
+          "MachinePostDominator Tree Construction", true, true)
 
 MachinePostDominatorTreeWrapperPass::MachinePostDominatorTreeWrapperPass()
     : MachineFunctionPass(ID), PDT() {}

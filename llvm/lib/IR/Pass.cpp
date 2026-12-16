@@ -18,7 +18,6 @@
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
 #include "llvm/PassInfo.h"
-#include "llvm/PassRegistry.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
@@ -42,16 +41,7 @@ PassManagerType ModulePass::getPotentialPassManagerType() const {
   return PMT_ModulePassManager;
 }
 
-/// getPassName - Return a nice clean name for a pass.  This usually
-/// implemented in terms of the name that is registered by one of the
-/// Registration templates, but can be overloaded directly.
-StringRef Pass::getPassName() const {
-  AnalysisID AID =  getPassID();
-  const PassInfo *PI = PassRegistry::getPassRegistry()->getPassInfo(AID);
-  if (PI)
-    return PI->getPassName();
-  return "Unnamed pass: implement Pass::getPassName()";
-}
+StringRef Pass::getPassName() const { return PassID->getPassName(); }
 
 void Pass::preparePassManager(PMStack &) {
   // By default, don't do anything.
@@ -109,69 +99,12 @@ bool FunctionPass::skipFunction(const Function &F) const {
   return F.hasOptNone();
 }
 
-Pass *Pass::createPass(AnalysisID ID) {
-  const PassInfo *PI = PassRegistry::getPassRegistry()->getPassInfo(ID);
-  if (!PI)
-    return nullptr;
-  return PI->createPass();
-}
-
-//===----------------------------------------------------------------------===//
-// PassRegistrationListener implementation
-//
-
-// enumeratePasses - Iterate over the registered passes, calling the
-// passEnumerate callback on each PassInfo object.
-void PassRegistrationListener::enumeratePasses() {
-  PassRegistry::getPassRegistry()->enumerateWith(this);
-}
-
-//===----------------------------------------------------------------------===//
-//   AnalysisUsage Class Implementation
-//
-
-namespace {
-
-struct GetCFGOnlyPasses : public PassRegistrationListener {
-  using VectorType = AnalysisUsage::VectorType;
-
-  VectorType &CFGOnlyList;
-
-  GetCFGOnlyPasses(VectorType &L) : CFGOnlyList(L) {}
-
-  void passEnumerate(const PassInfo *P) override {
-    if (P->isCFGOnlyPass())
-      CFGOnlyList.push_back(P->getTypeInfo());
-  }
-};
-
-} // end anonymous namespace
-
-// setPreservesCFG - This function should be called to by the pass, iff they do
-// not:
-//
-//  1. Add or remove basic blocks from the function
-//  2. Modify terminator instructions in any way.
-//
-// This function annotates the AnalysisUsage info object to say that analyses
-// that only depend on the CFG are preserved by this pass.
-void AnalysisUsage::setPreservesCFG() {
-  // Since this transformation doesn't modify the CFG, it preserves all analyses
-  // that only depend on the CFG (like dominators, loop info, etc...)
-  GetCFGOnlyPasses(Preserved).enumeratePasses();
-}
-
-AnalysisUsage &AnalysisUsage::addRequiredID(const void *ID) {
+AnalysisUsage &AnalysisUsage::addRequiredID(AnalysisID ID) {
   pushUnique(Required, ID);
   return *this;
 }
 
-AnalysisUsage &AnalysisUsage::addRequiredID(char &ID) {
-  pushUnique(Required, &ID);
-  return *this;
-}
-
-AnalysisUsage &AnalysisUsage::addRequiredTransitiveID(char &ID) {
+AnalysisUsage &AnalysisUsage::addRequiredTransitiveID(const PassInfo &ID) {
   pushUnique(Required, &ID);
   pushUnique(RequiredTransitive, &ID);
   return *this;

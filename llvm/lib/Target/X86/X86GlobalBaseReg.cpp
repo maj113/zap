@@ -25,7 +25,7 @@ using namespace llvm;
 namespace {
 class X86GlobalBaseRegLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
   X86GlobalBaseRegLegacy() : MachineFunctionPass(ID) {}
 
   bool runOnMachineFunction(MachineFunction &MF) override;
@@ -41,7 +41,8 @@ public:
 };
 } // end anonymous namespace
 
-char X86GlobalBaseRegLegacy::ID = 0;
+PASS_INFO(X86GlobalBaseRegLegacy, "X86 PIC Global Base Reg Initialization",
+          false, false)
 
 FunctionPass *llvm::createX86GlobalBaseRegLegacyPass() {
   return new X86GlobalBaseRegLegacy();

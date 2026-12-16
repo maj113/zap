@@ -209,7 +209,7 @@ private:
   /// List of symbols to be inserted into PC sections.
   DenseMap<const MDNode *, SmallVector<const MCSymbol *>> PCSectionsSymbols;
 
-  static char ID;
+  static const PassInfo ID;
 
 protected:
   MCSymbol *CurrentFnBegin = nullptr;
@@ -261,7 +261,7 @@ protected:
   dwarf::Attribute TypeAddressSpaceAttribute = dwarf::DW_AT_address_class;
 
   AsmPrinter(TargetMachine &TM, std::unique_ptr<MCStreamer> Streamer,
-             char &ID = AsmPrinter::ID);
+             const PassInfo &ID = AsmPrinter::ID);
 
   /// Create the DwarfDebug handler. Targets can override this to provide
   /// custom debug information handling.

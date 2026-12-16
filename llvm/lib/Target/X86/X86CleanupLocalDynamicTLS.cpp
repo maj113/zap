@@ -26,7 +26,7 @@ using namespace llvm;
 namespace {
 class X86CleanupLocalDynamicTLSLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   X86CleanupLocalDynamicTLSLegacy() : MachineFunctionPass(ID) {}
 
@@ -44,7 +44,8 @@ public:
 };
 } // end anonymous namespace
 
-char X86CleanupLocalDynamicTLSLegacy::ID = 0;
+PASS_INFO(X86CleanupLocalDynamicTLSLegacy, "Local Dynamic TLS Access Clean-up",
+          false, false)
 
 FunctionPass *llvm::createCleanupLocalDynamicTLSLegacyPass() {
   return new X86CleanupLocalDynamicTLSLegacy();

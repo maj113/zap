@@ -29,7 +29,6 @@
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/PatternMatch.h"
 #include "llvm/IR/ProfDataUtils.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/ScaledNumber.h"
 #include "llvm/Target/TargetMachine.h"
@@ -265,7 +264,7 @@ class SelectOptimize : public FunctionPass {
   SelectOptimizeImpl Impl;
 
 public:
-  static char ID;
+  static const PassInfo ID;
 
   SelectOptimize() : FunctionPass(ID) {}
 
@@ -288,18 +287,7 @@ public:
 
 } // namespace
 
-char SelectOptimize::ID = 0;
-
-INITIALIZE_PASS_BEGIN(SelectOptimize, DEBUG_TYPE, "Optimize selects", false,
-                      false)
-INITIALIZE_PASS_DEPENDENCY(LoopInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(ProfileSummaryInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(TargetPassConfig)
-INITIALIZE_PASS_DEPENDENCY(TargetTransformInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(BlockFrequencyInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(OptimizationRemarkEmitterWrapperPass)
-INITIALIZE_PASS_END(SelectOptimize, DEBUG_TYPE, "Optimize selects", false,
-                    false)
+PASS_INFO(SelectOptimize, "Optimize selects", false, false)
 
 FunctionPass *llvm::createSelectOptimizePass() { return new SelectOptimize(); }
 

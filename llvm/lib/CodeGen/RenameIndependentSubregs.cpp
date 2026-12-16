@@ -35,7 +35,6 @@
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 
 using namespace llvm;
@@ -95,7 +94,7 @@ private:
 
 class RenameIndependentSubregsLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
   RenameIndependentSubregsLegacy() : MachineFunctionPass(ID) {}
   bool runOnMachineFunction(MachineFunction &MF) override;
   StringRef getPassName() const override {
@@ -114,16 +113,11 @@ public:
 
 } // end anonymous namespace
 
-char RenameIndependentSubregsLegacy::ID;
+const PassInfo &llvm::RenameIndependentSubregsID =
+    RenameIndependentSubregsLegacy::ID;
 
-char &llvm::RenameIndependentSubregsID = RenameIndependentSubregsLegacy::ID;
-
-INITIALIZE_PASS_BEGIN(RenameIndependentSubregsLegacy, DEBUG_TYPE,
-                      "Rename Independent Subregisters", false, false)
-INITIALIZE_PASS_DEPENDENCY(SlotIndexesWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(LiveIntervalsWrapperPass)
-INITIALIZE_PASS_END(RenameIndependentSubregsLegacy, DEBUG_TYPE,
-                    "Rename Independent Subregisters", false, false)
+PASS_INFO(RenameIndependentSubregsLegacy, "Rename Independent Subregisters",
+          false, false)
 
 bool RenameIndependentSubregs::renameComponents(LiveInterval &LI) const {
   // Shortcut: We cannot have split components with a single definition.

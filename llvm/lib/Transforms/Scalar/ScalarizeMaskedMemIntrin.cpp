@@ -31,7 +31,6 @@
 #include "llvm/IR/ProfDataUtils.h"
 #include "llvm/IR/Type.h"
 #include "llvm/IR/Value.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/DeferredObject.h"
@@ -48,12 +47,9 @@ namespace {
 
 class ScalarizeMaskedMemIntrinLegacyPass : public FunctionPass {
 public:
-  static char ID; // Pass identification, replacement for typeid
+  static const PassInfo ID; // Pass identification, replacement for typeid
 
-  explicit ScalarizeMaskedMemIntrinLegacyPass() : FunctionPass(ID) {
-    initializeScalarizeMaskedMemIntrinLegacyPassPass(
-        *PassRegistry::getPassRegistry());
-  }
+  explicit ScalarizeMaskedMemIntrinLegacyPass() : FunctionPass(ID) {}
 
   bool runOnFunction(Function &F) override;
 
@@ -76,16 +72,8 @@ static bool optimizeCallInst(CallInst *CI, bool &ModifiedDT,
                              const TargetTransformInfo &TTI,
                              const DataLayout &DL, DomTreeUpdater *DTU);
 
-char ScalarizeMaskedMemIntrinLegacyPass::ID = 0;
-
-INITIALIZE_PASS_BEGIN(ScalarizeMaskedMemIntrinLegacyPass, DEBUG_TYPE,
-                      "Scalarize unsupported masked memory intrinsics", false,
-                      false)
-INITIALIZE_PASS_DEPENDENCY(TargetTransformInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_END(ScalarizeMaskedMemIntrinLegacyPass, DEBUG_TYPE,
-                    "Scalarize unsupported masked memory intrinsics", false,
-                    false)
+PASS_INFO(ScalarizeMaskedMemIntrinLegacyPass,
+          "Scalarize unsupported masked memory intrinsics", false, false)
 
 FunctionPass *llvm::createScalarizeMaskedMemIntrinLegacyPass() {
   return new ScalarizeMaskedMemIntrinLegacyPass();

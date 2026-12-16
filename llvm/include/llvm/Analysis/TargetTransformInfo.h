@@ -1866,7 +1866,7 @@ class LLVM_ABI TargetTransformInfoWrapperPass : public ImmutablePass {
   virtual void anchor();
 
 public:
-  static char ID;
+  static const PassInfo ID;
 
   /// We must provide a default constructor for the pass but it should
   /// never be used.

@@ -15,10 +15,8 @@ using namespace llvm;
 
 #define DEBUG_TYPE "reaching-defs-analysis"
 
-INITIALIZE_PASS(ReachingDefInfoWrapperPass, DEBUG_TYPE,
-                "Reaching Definitions Analysis", false, true)
-
-char ReachingDefInfoWrapperPass::ID = 0;
+PASS_INFO(ReachingDefInfoWrapperPass, "Reaching Definitions Analysis", false,
+          true)
 
 ReachingDefInfoWrapperPass::ReachingDefInfoWrapperPass()
     : MachineFunctionPass(ID) {}

@@ -26,7 +26,6 @@
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/PassManager.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
 #include <assert.h>
@@ -2841,7 +2840,5 @@ bool AssignmentTrackingAnalysis::runOnFunction(Function &F) {
 AssignmentTrackingAnalysis::AssignmentTrackingAnalysis()
     : FunctionPass(ID), Results(std::make_unique<FunctionVarLocs>()) {}
 
-char AssignmentTrackingAnalysis::ID = 0;
-
-INITIALIZE_PASS(AssignmentTrackingAnalysis, DEBUG_TYPE,
-                "Assignment Tracking Analysis", false, true)
+PASS_INFO(AssignmentTrackingAnalysis, "Assignment Tracking Analysis", false,
+          true)

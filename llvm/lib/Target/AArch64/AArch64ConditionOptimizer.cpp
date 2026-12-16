@@ -83,7 +83,6 @@
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
@@ -142,7 +141,7 @@ private:
 
 class AArch64ConditionOptimizerLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
   AArch64ConditionOptimizerLegacy() : MachineFunctionPass(ID) {}
 
   void getAnalysisUsage(AnalysisUsage &AU) const override;
@@ -155,13 +154,7 @@ public:
 
 } // end anonymous namespace
 
-char AArch64ConditionOptimizerLegacy::ID = 0;
-
-INITIALIZE_PASS_BEGIN(AArch64ConditionOptimizerLegacy, "aarch64-condopt",
-                      "AArch64 CondOpt Pass", false, false)
-INITIALIZE_PASS_DEPENDENCY(MachineDominatorTreeWrapperPass)
-INITIALIZE_PASS_END(AArch64ConditionOptimizerLegacy, "aarch64-condopt",
-                    "AArch64 CondOpt Pass", false, false)
+PASS_INFO(AArch64ConditionOptimizerLegacy, "AArch64 CondOpt Pass", false, false)
 
 FunctionPass *llvm::createAArch64ConditionOptimizerLegacyPass() {
   return new AArch64ConditionOptimizerLegacy();

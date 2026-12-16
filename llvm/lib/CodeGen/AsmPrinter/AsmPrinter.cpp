@@ -124,7 +124,7 @@ using namespace llvm;
 
 #define DEBUG_TYPE "asm-printer"
 
-char AsmPrinter::ID = 0;
+PASS_INFO(AsmPrinter, "Assembly Printer", false, false)
 
 namespace {
 class AddrLabelMapCallbackPtr final : CallbackVH {
@@ -328,7 +328,7 @@ Align AsmPrinter::getGVAlignment(const GlobalObject *GV, const DataLayout &DL,
 }
 
 AsmPrinter::AsmPrinter(TargetMachine &tm, std::unique_ptr<MCStreamer> Streamer,
-                       char &ID)
+                       const PassInfo &ID)
     : MachineFunctionPass(ID), TM(tm), MAI(tm.getMCAsmInfo()),
       OutContext(Streamer->getContext()), OutStreamer(std::move(Streamer)),
       PointerSize(tm.getTargetTriple().getArchPointerBitWidth() / 8) {

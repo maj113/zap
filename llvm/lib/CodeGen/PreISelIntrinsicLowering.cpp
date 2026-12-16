@@ -34,7 +34,6 @@
 #include "llvm/IR/RuntimeLibcalls.h"
 #include "llvm/IR/Type.h"
 #include "llvm/IR/Use.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Target/TargetMachine.h"
@@ -752,7 +751,7 @@ namespace {
 
 class PreISelIntrinsicLoweringLegacyPass : public ModulePass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   PreISelIntrinsicLoweringLegacyPass() : ModulePass(ID) {}
 
@@ -787,20 +786,8 @@ public:
 
 } // end anonymous namespace
 
-char PreISelIntrinsicLoweringLegacyPass::ID;
-
-INITIALIZE_PASS_BEGIN(PreISelIntrinsicLoweringLegacyPass,
-                      "pre-isel-intrinsic-lowering",
-                      "Pre-ISel Intrinsic Lowering", false, false)
-INITIALIZE_PASS_DEPENDENCY(AssumptionCacheTracker)
-INITIALIZE_PASS_DEPENDENCY(LibcallLoweringInfoWrapper)
-INITIALIZE_PASS_DEPENDENCY(RuntimeLibraryInfoWrapper)
-INITIALIZE_PASS_DEPENDENCY(TargetLibraryInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(TargetPassConfig)
-INITIALIZE_PASS_DEPENDENCY(TargetTransformInfoWrapperPass)
-INITIALIZE_PASS_END(PreISelIntrinsicLoweringLegacyPass,
-                    "pre-isel-intrinsic-lowering",
-                    "Pre-ISel Intrinsic Lowering", false, false)
+PASS_INFO(PreISelIntrinsicLoweringLegacyPass, "Pre-ISel Intrinsic Lowering",
+          false, false)
 
 ModulePass *llvm::createPreISelIntrinsicLoweringPass() {
   return new PreISelIntrinsicLoweringLegacyPass();

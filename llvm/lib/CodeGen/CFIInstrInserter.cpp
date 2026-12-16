@@ -24,7 +24,6 @@
 #include "llvm/CodeGen/TargetFrameLowering.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCDwarf.h"
 using namespace llvm;
@@ -175,7 +174,7 @@ private:
 
 class CFIInstrInserterLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   CFIInstrInserterLegacy() : MachineFunctionPass(ID) {}
 
@@ -190,10 +189,8 @@ public:
 };
 } // namespace
 
-char CFIInstrInserterLegacy::ID = 0;
-INITIALIZE_PASS(CFIInstrInserterLegacy, "cfi-instr-inserter",
-                "Check CFA info and insert CFI instructions if needed", false,
-                false)
+PASS_INFO(CFIInstrInserterLegacy,
+          "Check CFA info and insert CFI instructions if needed", false, false)
 FunctionPass *llvm::createCFIInstrInserterLegacy() {
   return new CFIInstrInserterLegacy();
 }

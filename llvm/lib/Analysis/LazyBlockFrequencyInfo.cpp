@@ -17,20 +17,13 @@
 #include "llvm/Analysis/CycleAnalysis.h"
 #include "llvm/Analysis/LazyBranchProbabilityInfo.h"
 #include "llvm/IR/Dominators.h"
-#include "llvm/InitializePasses.h"
 
 using namespace llvm;
 
 #define DEBUG_TYPE "lazy-block-freq"
 
-INITIALIZE_PASS_BEGIN(LazyBlockFrequencyInfoPass, DEBUG_TYPE,
-                      "Lazy Block Frequency Analysis", true, true)
-INITIALIZE_PASS_DEPENDENCY(LazyBPIPass)
-INITIALIZE_PASS_DEPENDENCY(CycleInfoWrapperPass)
-INITIALIZE_PASS_END(LazyBlockFrequencyInfoPass, DEBUG_TYPE,
-                    "Lazy Block Frequency Analysis", true, true)
-
-char LazyBlockFrequencyInfoPass::ID = 0;
+PASS_INFO(LazyBlockFrequencyInfoPass, "Lazy Block Frequency Analysis", true,
+          true)
 
 LazyBlockFrequencyInfoPass::LazyBlockFrequencyInfoPass() : FunctionPass(ID) {}
 
@@ -57,10 +50,4 @@ void LazyBlockFrequencyInfoPass::getLazyBFIAnalysisUsage(AnalysisUsage &AU) {
   LazyBranchProbabilityInfoPass::getLazyBPIAnalysisUsage(AU);
   AU.addRequiredTransitive<LazyBlockFrequencyInfoPass>();
   AU.addRequiredTransitive<CycleInfoWrapperPass>();
-}
-
-void llvm::initializeLazyBFIPassPass(PassRegistry &Registry) {
-  initializeLazyBPIPassPass(Registry);
-  INITIALIZE_PASS_DEPENDENCY(LazyBlockFrequencyInfoPass);
-  INITIALIZE_PASS_DEPENDENCY(CycleInfoWrapperPass);
 }

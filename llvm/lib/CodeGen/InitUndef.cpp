@@ -48,7 +48,6 @@
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/MC/MCRegister.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Debug.h"
@@ -62,7 +61,7 @@ namespace {
 
 class InitUndefLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   InitUndefLegacy() : MachineFunctionPass(ID) {}
 
@@ -100,9 +99,8 @@ private:
 
 } // end anonymous namespace
 
-char InitUndefLegacy::ID = 0;
-INITIALIZE_PASS(InitUndefLegacy, DEBUG_TYPE, INIT_UNDEF_NAME, false, false)
-char &llvm::InitUndefID = InitUndefLegacy::ID;
+PASS_INFO(InitUndefLegacy, INIT_UNDEF_NAME, false, false)
+const PassInfo &llvm::InitUndefID = InitUndefLegacy::ID;
 
 static bool isEarlyClobberMI(MachineInstr &MI) {
   return llvm::any_of(MI.all_defs(), [](const MachineOperand &DefMO) {

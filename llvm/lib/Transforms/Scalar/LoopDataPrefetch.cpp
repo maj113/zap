@@ -10,8 +10,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/InitializePasses.h"
-
 #include "llvm/ADT/DepthFirstIterator.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/CodeMetrics.h"
@@ -80,10 +78,8 @@ private:
 /// Legacy class for inserting loop data prefetches.
 class LoopDataPrefetchLegacyPass : public FunctionPass {
 public:
-  static char ID; // Pass ID, replacement for typeid
-  LoopDataPrefetchLegacyPass() : FunctionPass(ID) {
-    initializeLoopDataPrefetchLegacyPassPass(*PassRegistry::getPassRegistry());
-  }
+  static const PassInfo ID; // Pass ID, replacement for typeid
+  LoopDataPrefetchLegacyPass() : FunctionPass(ID) {}
 
   void getAnalysisUsage(AnalysisUsage &AU) const override {
     AU.addRequired<AssumptionCacheTracker>();
@@ -103,17 +99,7 @@ public:
   };
 }
 
-char LoopDataPrefetchLegacyPass::ID = 0;
-INITIALIZE_PASS_BEGIN(LoopDataPrefetchLegacyPass, "loop-data-prefetch",
-                      "Loop Data Prefetch", false, false)
-INITIALIZE_PASS_DEPENDENCY(AssumptionCacheTracker)
-INITIALIZE_PASS_DEPENDENCY(TargetTransformInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(LoopInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(LoopSimplify)
-INITIALIZE_PASS_DEPENDENCY(OptimizationRemarkEmitterWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(ScalarEvolutionWrapperPass)
-INITIALIZE_PASS_END(LoopDataPrefetchLegacyPass, "loop-data-prefetch",
-                    "Loop Data Prefetch", false, false)
+PASS_INFO(LoopDataPrefetchLegacyPass, "Loop Data Prefetch", false, false)
 
 FunctionPass *llvm::createLoopDataPrefetchPass() {
   return new LoopDataPrefetchLegacyPass();

@@ -80,7 +80,7 @@ private:
 
 class AArch64A53Fix835769Legacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
   explicit AArch64A53Fix835769Legacy() : MachineFunctionPass(ID) {}
 
   bool runOnMachineFunction(MachineFunction &F) override;
@@ -98,12 +98,11 @@ public:
     MachineFunctionPass::getAnalysisUsage(AU);
   }
 };
-char AArch64A53Fix835769Legacy::ID = 0;
 
 } // end anonymous namespace
 
-INITIALIZE_PASS(AArch64A53Fix835769Legacy, "aarch64-fix-cortex-a53-835769-pass",
-                "AArch64 fix for A53 erratum 835769", false, false)
+PASS_INFO(AArch64A53Fix835769Legacy, "AArch64 fix for A53 erratum 835769",
+          false, false)
 
 //===----------------------------------------------------------------------===//
 

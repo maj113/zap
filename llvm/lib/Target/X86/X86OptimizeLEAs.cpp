@@ -270,7 +270,7 @@ public:
   /// been calculated by LEA. Also, remove redundant LEAs.
   bool runOnMachineFunction(MachineFunction &MF) override;
 
-  static char ID;
+  static const PassInfo ID;
 
   void getAnalysisUsage(AnalysisUsage &AU) const override {
     AU.addRequired<ProfileSummaryInfoWrapperPass>();
@@ -282,13 +282,10 @@ public:
 
 } // end anonymous namespace
 
-char X86OptimizeLEAsLegacy::ID = 0;
-
 FunctionPass *llvm::createX86OptimizeLEAsLegacyPass() {
   return new X86OptimizeLEAsLegacy();
 }
-INITIALIZE_PASS(X86OptimizeLEAsLegacy, DEBUG_TYPE, "X86 optimize LEA pass",
-                false, false)
+PASS_INFO(X86OptimizeLEAsLegacy, "X86 optimize LEA pass", false, false)
 
 int X86OptimizeLEAsImpl::calcInstrDist(const MachineInstr &First,
                                        const MachineInstr &Last) {

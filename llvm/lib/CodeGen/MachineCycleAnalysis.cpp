@@ -13,22 +13,17 @@
 #include "llvm/CodeGen/MachineSSAContext.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/InitializePasses.h"
 
 using namespace llvm;
 
 template class LLVM_ABI_FOR_TEST
     llvm::GenericCycleInfo<llvm::MachineSSAContext>;
 
-char MachineCycleInfoWrapperPass::ID = 0;
-
 MachineCycleInfoWrapperPass::MachineCycleInfoWrapperPass()
     : MachineFunctionPass(ID) {}
 
-INITIALIZE_PASS_BEGIN(MachineCycleInfoWrapperPass, "machine-cycles",
-                      "Machine Cycle Info Analysis", true, true)
-INITIALIZE_PASS_END(MachineCycleInfoWrapperPass, "machine-cycles",
-                    "Machine Cycle Info Analysis", true, true)
+PASS_INFO(MachineCycleInfoWrapperPass, "Machine Cycle Info Analysis", true,
+          true)
 
 void MachineCycleInfoWrapperPass::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.setPreservesAll();

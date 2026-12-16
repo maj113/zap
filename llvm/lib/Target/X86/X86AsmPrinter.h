@@ -24,7 +24,7 @@ class TargetMachine;
 
 class LLVM_LIBRARY_VISIBILITY X86AsmPrinter : public AsmPrinter {
 public:
-  static char ID;
+  static const PassInfo ID;
 
 private:
   const X86Subtarget *Subtarget = nullptr;

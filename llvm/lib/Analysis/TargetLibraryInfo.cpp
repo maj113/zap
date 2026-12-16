@@ -18,7 +18,6 @@
 #include "llvm/IR/Module.h"
 #include "llvm/IR/RuntimeLibcalls.h"
 #include "llvm/IR/SystemLibraries.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/TargetParser/Triple.h"
 using namespace llvm;
 
@@ -1202,9 +1201,8 @@ TargetLibraryInfoWrapperPass::TargetLibraryInfoWrapperPass(
 AnalysisKey TargetLibraryAnalysis::Key;
 
 // Register the basic pass.
-INITIALIZE_PASS(TargetLibraryInfoWrapperPass, "targetlibinfo",
-                "Target Library Information", false, true)
-char TargetLibraryInfoWrapperPass::ID = 0;
+PASS_INFO(TargetLibraryInfoWrapperPass, "Target Library Information", false,
+          true)
 
 void TargetLibraryInfoWrapperPass::anchor() {}
 

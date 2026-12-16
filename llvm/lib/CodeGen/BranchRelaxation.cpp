@@ -19,7 +19,6 @@
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/Config/llvm-config.h"
 #include "llvm/IR/DebugLoc.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Debug.h"
@@ -119,7 +118,7 @@ public:
 
 class BranchRelaxationLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   BranchRelaxationLegacy() : MachineFunctionPass(ID) {}
 
@@ -132,12 +131,9 @@ public:
 
 } // end anonymous namespace
 
-char BranchRelaxationLegacy::ID = 0;
+const PassInfo &llvm::BranchRelaxationPassID = BranchRelaxationLegacy::ID;
 
-char &llvm::BranchRelaxationPassID = BranchRelaxationLegacy::ID;
-
-INITIALIZE_PASS(BranchRelaxationLegacy, DEBUG_TYPE, BRANCH_RELAX_NAME, false,
-                false)
+PASS_INFO(BranchRelaxationLegacy, BRANCH_RELAX_NAME, false, false)
 
 /// verify - check BBOffsets, BBSizes, alignment of islands
 void BranchRelaxation::verify() {

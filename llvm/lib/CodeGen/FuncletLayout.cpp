@@ -14,7 +14,6 @@
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/Passes.h"
-#include "llvm/InitializePasses.h"
 using namespace llvm;
 
 #define DEBUG_TYPE "funclet-layout"
@@ -43,7 +42,7 @@ static bool runFuncletLayout(MachineFunction &F) {
 namespace {
 class FuncletLayoutLegacy : public MachineFunctionPass {
 public:
-  static char ID; // Pass identification, replacement for typeid
+  static const PassInfo ID; // Pass identification, replacement for typeid
   FuncletLayoutLegacy() : MachineFunctionPass(ID) {}
 
   bool runOnMachineFunction(MachineFunction &F) override {
@@ -55,8 +54,5 @@ public:
 };
 } // namespace
 
-char FuncletLayoutLegacy::ID = 0;
-char &llvm::FuncletLayoutID = FuncletLayoutLegacy::ID;
-INITIALIZE_PASS(FuncletLayoutLegacy, DEBUG_TYPE,
-                "Contiguously Lay Out Funclets", false, false)
-
+const PassInfo &llvm::FuncletLayoutID = FuncletLayoutLegacy::ID;
+PASS_INFO(FuncletLayoutLegacy, "Contiguously Lay Out Funclets", false, false)

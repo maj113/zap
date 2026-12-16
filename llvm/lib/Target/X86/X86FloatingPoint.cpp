@@ -40,7 +40,6 @@
 #include "llvm/Config/llvm-config.h"
 #include "llvm/IR/Analysis.h"
 #include "llvm/IR/InlineAsm.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
@@ -268,7 +267,7 @@ class X86FPStackifierLegacy : public MachineFunctionPass {
 public:
   X86FPStackifierLegacy() : MachineFunctionPass(ID) {}
 
-  static char ID;
+  static const PassInfo ID;
 
 private:
   void getAnalysisUsage(AnalysisUsage &AU) const override {
@@ -289,13 +288,7 @@ private:
 };
 } // namespace
 
-char X86FPStackifierLegacy::ID = 0;
-
-INITIALIZE_PASS_BEGIN(X86FPStackifierLegacy, DEBUG_TYPE, "X86 FP Stackifier",
-                      false, false)
-INITIALIZE_PASS_DEPENDENCY(EdgeBundlesWrapperLegacy)
-INITIALIZE_PASS_END(X86FPStackifierLegacy, DEBUG_TYPE, "X86 FP Stackifier",
-                    false, false)
+PASS_INFO(X86FPStackifierLegacy, "X86 FP Stackifier", false, false)
 
 FunctionPass *llvm::createX86FPStackifierLegacyPass() {
   return new X86FPStackifierLegacy();

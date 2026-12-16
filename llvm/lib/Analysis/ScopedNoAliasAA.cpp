@@ -55,7 +55,6 @@
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Metadata.h"
 #include "llvm/IR/Module.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
 
@@ -224,10 +223,8 @@ ScopedNoAliasAAResult ScopedNoAliasAA::run(Function &F,
   return ScopedNoAliasAAResult();
 }
 
-char ScopedNoAliasAAWrapperPass::ID = 0;
-
-INITIALIZE_PASS(ScopedNoAliasAAWrapperPass, "scoped-noalias-aa",
-                "Scoped NoAlias Alias Analysis", false, true)
+PASS_INFO(ScopedNoAliasAAWrapperPass, "Scoped NoAlias Alias Analysis", false,
+          true)
 
 ImmutablePass *llvm::createScopedNoAliasAAWrapperPass() {
   return new ScopedNoAliasAAWrapperPass();

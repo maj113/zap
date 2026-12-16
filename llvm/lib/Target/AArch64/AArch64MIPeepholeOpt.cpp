@@ -143,7 +143,7 @@ private:
 };
 
 struct AArch64MIPeepholeOptLegacy : public MachineFunctionPass {
-  static char ID;
+  static const PassInfo ID;
 
   AArch64MIPeepholeOptLegacy() : MachineFunctionPass(ID) {}
 
@@ -160,12 +160,10 @@ struct AArch64MIPeepholeOptLegacy : public MachineFunctionPass {
   }
 };
 
-char AArch64MIPeepholeOptLegacy::ID = 0;
-
 } // end anonymous namespace
 
-INITIALIZE_PASS(AArch64MIPeepholeOptLegacy, "aarch64-mi-peephole-opt",
-                "AArch64 MI Peephole Optimization", false, false)
+PASS_INFO(AArch64MIPeepholeOptLegacy, "AArch64 MI Peephole Optimization", false,
+          false)
 
 template <typename T>
 static bool splitBitmaskImm(T Imm, unsigned RegSize, T &Imm1Enc, T &Imm2Enc) {

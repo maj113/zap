@@ -208,7 +208,7 @@ class LLVM_ABI LiveRegMatrixWrapperLegacy : public MachineFunctionPass {
   LiveRegMatrix LRM;
 
 public:
-  static char ID;
+  static const PassInfo ID;
 
   LiveRegMatrixWrapperLegacy() : MachineFunctionPass(ID) {}
 

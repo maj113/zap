@@ -33,7 +33,6 @@
 #include "llvm/CodeGen/MachineBlockFrequencyInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/Passes.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include <algorithm>
 #include <cassert>
@@ -44,13 +43,8 @@ using namespace llvm;
 
 #define DEBUG_TYPE "spill-code-placement"
 
-char SpillPlacementWrapperLegacy::ID = 0;
-
-INITIALIZE_PASS_BEGIN(SpillPlacementWrapperLegacy, DEBUG_TYPE,
-                      "Spill Code Placement Analysis", true, true)
-INITIALIZE_PASS_DEPENDENCY(EdgeBundlesWrapperLegacy)
-INITIALIZE_PASS_END(SpillPlacementWrapperLegacy, DEBUG_TYPE,
-                    "Spill Code Placement Analysis", true, true)
+PASS_INFO(SpillPlacementWrapperLegacy, "Spill Code Placement Analysis", true,
+          true)
 
 void SpillPlacementWrapperLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.setPreservesAll();

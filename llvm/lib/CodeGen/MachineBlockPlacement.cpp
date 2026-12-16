@@ -52,7 +52,6 @@
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/DebugLoc.h"
 #include "llvm/IR/Function.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/BlockFrequency.h"
@@ -489,7 +488,7 @@ public:
 
 class MachineBlockPlacementLegacy : public MachineFunctionPass {
 public:
-  static char ID; // Pass identification, replacement for typeid
+  static const PassInfo ID; // Pass identification, replacement for typeid
 
   MachineBlockPlacementLegacy() : MachineFunctionPass(ID) {}
 
@@ -528,19 +527,10 @@ public:
 
 } // end anonymous namespace
 
-char MachineBlockPlacementLegacy::ID = 0;
+const PassInfo &llvm::MachineBlockPlacementID = MachineBlockPlacementLegacy::ID;
 
-char &llvm::MachineBlockPlacementID = MachineBlockPlacementLegacy::ID;
-
-INITIALIZE_PASS_BEGIN(MachineBlockPlacementLegacy, DEBUG_TYPE,
-                      "Branch Probability Basic Block Placement", false, false)
-INITIALIZE_PASS_DEPENDENCY(MachineBranchProbabilityInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineBlockFrequencyInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachinePostDominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineLoopInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(ProfileSummaryInfoWrapperPass)
-INITIALIZE_PASS_END(MachineBlockPlacementLegacy, DEBUG_TYPE,
-                    "Branch Probability Basic Block Placement", false, false)
+PASS_INFO(MachineBlockPlacementLegacy,
+          "Branch Probability Basic Block Placement", false, false)
 
 #ifndef NDEBUG
 /// Helper to print the name of a MBB.

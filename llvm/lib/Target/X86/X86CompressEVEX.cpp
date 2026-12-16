@@ -68,7 +68,7 @@ namespace {
 
 class CompressEVEXLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
   CompressEVEXLegacy() : MachineFunctionPass(ID) {}
   StringRef getPassName() const override { return COMP_EVEX_DESC; }
 
@@ -81,8 +81,6 @@ public:
 };
 
 } // end anonymous namespace
-
-char CompressEVEXLegacy::ID = 0;
 
 static bool usesExtendedRegister(const MachineInstr &MI) {
   auto isHiRegIdx = [](MCRegister Reg) {
@@ -763,8 +761,7 @@ static bool runOnMF(MachineFunction &MF) {
   return Changed;
 }
 
-INITIALIZE_PASS(CompressEVEXLegacy, COMP_EVEX_NAME, COMP_EVEX_DESC, false,
-                false)
+PASS_INFO(CompressEVEXLegacy, COMP_EVEX_DESC, false, false)
 
 FunctionPass *llvm::createX86CompressEVEXLegacyPass() {
   return new CompressEVEXLegacy();

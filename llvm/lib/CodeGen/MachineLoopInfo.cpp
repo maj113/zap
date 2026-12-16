@@ -20,7 +20,6 @@
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/Config/llvm-config.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/GenericLoopInfoImpl.h"
@@ -33,16 +32,12 @@ template class LLVM_EXPORT_TEMPLATE
 template class LLVM_EXPORT_TEMPLATE
     llvm::LoopInfoBase<MachineBasicBlock, MachineLoop>;
 
-char MachineLoopInfoWrapperPass::ID = 0;
 MachineLoopInfoWrapperPass::MachineLoopInfoWrapperPass()
     : MachineFunctionPass(ID) {}
-INITIALIZE_PASS_BEGIN(MachineLoopInfoWrapperPass, "machine-loops",
-                      "Machine Natural Loop Construction", true, true)
-INITIALIZE_PASS_DEPENDENCY(MachineDominatorTreeWrapperPass)
-INITIALIZE_PASS_END(MachineLoopInfoWrapperPass, "machine-loops",
-                    "Machine Natural Loop Construction", true, true)
+PASS_INFO(MachineLoopInfoWrapperPass, "Machine Natural Loop Construction", true,
+          true)
 
-char &llvm::MachineLoopInfoID = MachineLoopInfoWrapperPass::ID;
+const PassInfo &llvm::MachineLoopInfoID = MachineLoopInfoWrapperPass::ID;
 
 bool MachineLoopInfoWrapperPass::runOnMachineFunction(MachineFunction &) {
   LI.calculate(getAnalysis<MachineDominatorTreeWrapperPass>().getDomTree());

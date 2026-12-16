@@ -8,7 +8,6 @@
 
 #include "llvm/Analysis/CycleAnalysis.h"
 #include "llvm/IR/CFG.h" // for successors found by ADL in GenericCycleImpl.h
-#include "llvm/InitializePasses.h"
 #include "llvm/Support/CommandLine.h"
 
 using namespace llvm;
@@ -43,14 +42,9 @@ AnalysisKey CycleAnalysis::Key;
 //
 //===----------------------------------------------------------------------===//
 
-char CycleInfoWrapperPass::ID = 0;
-
 CycleInfoWrapperPass::CycleInfoWrapperPass() : FunctionPass(ID) {}
 
-INITIALIZE_PASS_BEGIN(CycleInfoWrapperPass, "cycles", "Cycle Info Analysis",
-                      true, true)
-INITIALIZE_PASS_END(CycleInfoWrapperPass, "cycles", "Cycle Info Analysis", true,
-                    true)
+PASS_INFO(CycleInfoWrapperPass, "Cycle Info Analysis", true, true)
 
 void CycleInfoWrapperPass::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.setPreservesAll();

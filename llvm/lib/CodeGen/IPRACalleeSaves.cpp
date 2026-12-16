@@ -40,18 +40,15 @@
 #include "llvm/IR/GlobalAlias.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Module.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 
 using namespace llvm;
-
-#define DEBUG_TYPE "ipra-callee-saves"
 
 namespace {
 
 class IPRACalleeSaves : public ModulePass {
 public:
-  static char ID;
+  static const PassInfo ID;
   IPRACalleeSaves() : ModulePass(ID) {}
 
   StringRef getPassName() const override { return "IPRA callee saves"; }
@@ -80,10 +77,7 @@ struct Node {
 
 } // namespace
 
-char IPRACalleeSaves::ID = 0;
-
-INITIALIZE_PASS(IPRACalleeSaves, DEBUG_TYPE, "IPRA callee saves", false,
-                false)
+PASS_INFO(IPRACalleeSaves, "IPRA callee saves", false, false)
 
 ModulePass *llvm::createIPRACalleeSavesPass() { return new IPRACalleeSaves(); }
 

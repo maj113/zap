@@ -19,7 +19,6 @@
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/MDBuilder.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Support/DeferredObject.h"
 #include "llvm/Transforms/Scalar.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
@@ -161,12 +160,9 @@ static bool runPartiallyInlineLibCalls(Function &F, TargetLibraryInfo *TLI,
 namespace {
 class PartiallyInlineLibCallsLegacyPass : public FunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
-  PartiallyInlineLibCallsLegacyPass() : FunctionPass(ID) {
-    initializePartiallyInlineLibCallsLegacyPassPass(
-        *PassRegistry::getPassRegistry());
-  }
+  PartiallyInlineLibCallsLegacyPass() : FunctionPass(ID) {}
 
   void getAnalysisUsage(AnalysisUsage &AU) const override {
     AU.addRequired<TargetLibraryInfoWrapperPass>();
@@ -193,18 +189,8 @@ public:
 };
 }
 
-char PartiallyInlineLibCallsLegacyPass::ID = 0;
-INITIALIZE_PASS_BEGIN(PartiallyInlineLibCallsLegacyPass,
-                      "partially-inline-libcalls",
-                      "Partially inline calls to library functions", false,
-                      false)
-INITIALIZE_PASS_DEPENDENCY(TargetLibraryInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(TargetTransformInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(OptimizationRemarkEmitterWrapperPass)
-INITIALIZE_PASS_END(PartiallyInlineLibCallsLegacyPass,
-                    "partially-inline-libcalls",
-                    "Partially inline calls to library functions", false, false)
+PASS_INFO(PartiallyInlineLibCallsLegacyPass,
+          "Partially inline calls to library functions", false, false)
 
 FunctionPass *llvm::createPartiallyInlineLibCallsPass() {
   return new PartiallyInlineLibCallsLegacyPass();

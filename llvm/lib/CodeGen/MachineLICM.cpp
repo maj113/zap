@@ -43,7 +43,6 @@
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/DebugLoc.h"
 #include "llvm/IR/Module.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/MC/MCInstrDesc.h"
 #include "llvm/MC/MCRegister.h"
 #include "llvm/Pass.h"
@@ -233,7 +232,7 @@ namespace {
     bool PreRegAlloc;
 
   public:
-    MachineLICMBase(char &ID, bool PreRegAlloc)
+    MachineLICMBase(const PassInfo &ID, bool PreRegAlloc)
         : MachineFunctionPass(ID), PreRegAlloc(PreRegAlloc) {}
 
     bool runOnMachineFunction(MachineFunction &MF) override;
@@ -254,43 +253,25 @@ namespace {
 
   class MachineLICM : public MachineLICMBase {
   public:
-    static char ID;
+    static const PassInfo ID;
     MachineLICM() : MachineLICMBase(ID, false) {}
   };
 
   class EarlyMachineLICM : public MachineLICMBase {
   public:
-    static char ID;
+    static const PassInfo ID;
     EarlyMachineLICM() : MachineLICMBase(ID, true) {}
   };
 
 } // end anonymous namespace
 
-char MachineLICM::ID;
-char EarlyMachineLICM::ID;
+const PassInfo &llvm::MachineLICMID = MachineLICM::ID;
+const PassInfo &llvm::EarlyMachineLICMID = EarlyMachineLICM::ID;
 
-char &llvm::MachineLICMID = MachineLICM::ID;
-char &llvm::EarlyMachineLICMID = EarlyMachineLICM::ID;
+PASS_INFO(MachineLICM, "Machine Loop Invariant Code Motion", false, false)
 
-INITIALIZE_PASS_BEGIN(MachineLICM, DEBUG_TYPE,
-                      "Machine Loop Invariant Code Motion", false, false)
-INITIALIZE_PASS_DEPENDENCY(MachineLoopInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(LazyMachineBlockFrequencyInfoPass)
-INITIALIZE_PASS_DEPENDENCY(MachineDominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineRegisterClassInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(AAResultsWrapperPass)
-INITIALIZE_PASS_END(MachineLICM, DEBUG_TYPE,
-                    "Machine Loop Invariant Code Motion", false, false)
-
-INITIALIZE_PASS_BEGIN(EarlyMachineLICM, "early-machinelicm",
-                      "Early Machine Loop Invariant Code Motion", false, false)
-INITIALIZE_PASS_DEPENDENCY(MachineLoopInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(LazyMachineBlockFrequencyInfoPass)
-INITIALIZE_PASS_DEPENDENCY(MachineDominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineRegisterClassInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(AAResultsWrapperPass)
-INITIALIZE_PASS_END(EarlyMachineLICM, "early-machinelicm",
-                    "Early Machine Loop Invariant Code Motion", false, false)
+PASS_INFO(EarlyMachineLICM, "Early Machine Loop Invariant Code Motion", false,
+          false)
 
 bool MachineLICMBase::runOnMachineFunction(MachineFunction &MF) {
   if (skipFunction(MF.getFunction()))

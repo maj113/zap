@@ -105,7 +105,6 @@
 #include "llvm/IR/Use.h"
 #include "llvm/IR/User.h"
 #include "llvm/IR/Value.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CommandLine.h"
@@ -14154,16 +14153,7 @@ ScalarEvolution ScalarEvolutionAnalysis::run(Function &F,
   return ScalarEvolution(F, TLI, AC, DT, LI);
 }
 
-INITIALIZE_PASS_BEGIN(ScalarEvolutionWrapperPass, "scalar-evolution",
-                      "Scalar Evolution Analysis", false, true)
-INITIALIZE_PASS_DEPENDENCY(AssumptionCacheTracker)
-INITIALIZE_PASS_DEPENDENCY(LoopInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(TargetLibraryInfoWrapperPass)
-INITIALIZE_PASS_END(ScalarEvolutionWrapperPass, "scalar-evolution",
-                    "Scalar Evolution Analysis", false, true)
-
-char ScalarEvolutionWrapperPass::ID = 0;
+PASS_INFO(ScalarEvolutionWrapperPass, "Scalar Evolution Analysis", false, true)
 
 ScalarEvolutionWrapperPass::ScalarEvolutionWrapperPass() : FunctionPass(ID) {}
 

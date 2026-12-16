@@ -90,7 +90,7 @@ private:
 
 class AArch64RedundantCopyEliminationLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
   AArch64RedundantCopyEliminationLegacy() : MachineFunctionPass(ID) {}
 
   bool runOnMachineFunction(MachineFunction &MF) override;
@@ -107,11 +107,10 @@ public:
     MachineFunctionPass::getAnalysisUsage(AU);
   }
 };
-char AArch64RedundantCopyEliminationLegacy::ID = 0;
 } // end anonymous namespace
 
-INITIALIZE_PASS(AArch64RedundantCopyEliminationLegacy, "aarch64-copyelim",
-                "AArch64 redundant copy elimination pass", false, false)
+PASS_INFO(AArch64RedundantCopyEliminationLegacy,
+          "AArch64 redundant copy elimination pass", false, false)
 
 /// It's possible to determine the value of a register based on a dominating
 /// condition.  To do so, this function checks to see if the basic block \p MBB

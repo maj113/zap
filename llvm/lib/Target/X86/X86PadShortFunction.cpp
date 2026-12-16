@@ -42,7 +42,7 @@ namespace {
   };
 
   struct X86PadShortFunctionsLegacy : public MachineFunctionPass {
-    static char ID;
+    static const PassInfo ID;
     X86PadShortFunctionsLegacy() : MachineFunctionPass(ID) {}
 
     bool runOnMachineFunction(MachineFunction &MF) override;
@@ -92,7 +92,8 @@ namespace {
     TargetSchedModel TSM;
   };
 
-  char X86PadShortFunctionsLegacy::ID = 0;
+  PASS_INFO(X86PadShortFunctionsLegacy, "X86 Atom pad short functions", false,
+            false)
 }
 
 FunctionPass *llvm::createX86PadShortFunctionsLegacyPass() {

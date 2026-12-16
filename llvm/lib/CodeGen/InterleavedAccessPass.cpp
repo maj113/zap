@@ -62,7 +62,6 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/PatternMatch.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Debug.h"
@@ -133,7 +132,7 @@ class InterleavedAccess : public FunctionPass {
   InterleavedAccessImpl Impl;
 
 public:
-  static char ID;
+  static const PassInfo ID;
 
   InterleavedAccess() : FunctionPass(ID) {}
 
@@ -148,8 +147,6 @@ public:
 };
 
 } // end anonymous namespace.
-
-char InterleavedAccess::ID = 0;
 
 bool InterleavedAccess::runOnFunction(Function &F) {
   if (skipFunction(F))
@@ -169,13 +166,9 @@ bool InterleavedAccess::runOnFunction(Function &F) {
   return Impl.runOnFunction(F);
 }
 
-INITIALIZE_PASS_BEGIN(InterleavedAccess, DEBUG_TYPE,
-    "Lower interleaved memory accesses to target specific intrinsics", false,
-    false)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_END(InterleavedAccess, DEBUG_TYPE,
-    "Lower interleaved memory accesses to target specific intrinsics", false,
-    false)
+PASS_INFO(InterleavedAccess,
+          "Lower interleaved memory accesses to target specific intrinsics",
+          false, false)
 
 FunctionPass *llvm::createInterleavedAccessPass() {
   return new InterleavedAccess();

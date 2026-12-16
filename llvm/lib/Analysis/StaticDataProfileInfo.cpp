@@ -5,7 +5,6 @@
 #include "llvm/IR/GlobalVariable.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/PassManager.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/ProfileData/InstrProf.h"
 
 using namespace llvm;
@@ -186,10 +185,8 @@ bool StaticDataProfileInfoWrapperPass::doFinalization(Module &M) {
   return false;
 }
 
-INITIALIZE_PASS(StaticDataProfileInfoWrapperPass, "static-data-profile-info",
-                "Static Data Profile Info", false, true)
+PASS_INFO(StaticDataProfileInfoWrapperPass, "Static Data Profile Info", false,
+          true)
 
 StaticDataProfileInfoWrapperPass::StaticDataProfileInfoWrapperPass()
     : ImmutablePass(ID) {}
-
-char StaticDataProfileInfoWrapperPass::ID = 0;

@@ -18,7 +18,6 @@
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Operator.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Support/CommandLine.h"
 #include <optional>
 #include <utility>
@@ -1250,9 +1249,8 @@ TargetIRAnalysis::Result TargetIRAnalysis::getDefaultTTI(const Function &F) {
 }
 
 // Register the basic pass.
-INITIALIZE_PASS(TargetTransformInfoWrapperPass, "tti",
-                "Target Transform Information", false, true)
-char TargetTransformInfoWrapperPass::ID = 0;
+PASS_INFO(TargetTransformInfoWrapperPass, "Target Transform Information", false,
+          true)
 
 void TargetTransformInfoWrapperPass::anchor() {}
 

@@ -170,7 +170,7 @@ private:
 
 class LLVM_ABI SpillPlacementWrapperLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
   SpillPlacementWrapperLegacy() : MachineFunctionPass(ID) {}
 
   SpillPlacement &getResult() { return Impl; }

@@ -124,16 +124,15 @@ public:
     MachineFunctionPass::getAnalysisUsage(AU);
   }
 
-  static char ID;
+  static const PassInfo ID;
 
 private:
   StringRef getPassName() const override { return "X86 Optimize Call Frame"; }
 };
 
 } // end anonymous namespace
-char X86CallFrameOptimizationLegacy::ID = 0;
-INITIALIZE_PASS(X86CallFrameOptimizationLegacy, DEBUG_TYPE,
-                "X86 Call Frame Optimization", false, false)
+PASS_INFO(X86CallFrameOptimizationLegacy, "X86 Call Frame Optimization", false,
+          false)
 
 // This checks whether the transformation is legal.
 // Also returns false in cases where it's potentially legal, but

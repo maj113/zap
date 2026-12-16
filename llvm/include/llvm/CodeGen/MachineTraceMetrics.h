@@ -452,7 +452,7 @@ inline raw_ostream &operator<<(raw_ostream &OS,
 
 class LLVM_ABI MachineTraceMetricsWrapperPass : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
   MachineTraceMetrics MTM;
 
   MachineTraceMetricsWrapperPass();

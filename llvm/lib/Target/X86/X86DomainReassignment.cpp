@@ -376,7 +376,7 @@ private:
 
 class X86DomainReassignmentLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   X86DomainReassignmentLegacy() : MachineFunctionPass(ID) {}
 
@@ -391,8 +391,6 @@ public:
     return "X86 Domain Reassignment Pass";
   }
 };
-
-char X86DomainReassignmentLegacy::ID = 0;
 
 } // End anonymous namespace.
 
@@ -800,8 +798,8 @@ bool X86DomainReassignmentLegacy::runOnMachineFunction(MachineFunction &MF) {
   return Impl.runOnMachineFunction(MF);
 }
 
-INITIALIZE_PASS(X86DomainReassignmentLegacy, "x86-domain-reassignment",
-                "X86 Domain Reassignment Pass", false, false)
+PASS_INFO(X86DomainReassignmentLegacy, "X86 Domain Reassignment Pass", false,
+          false)
 
 /// Returns an instance of the Domain Reassignment pass.
 FunctionPass *llvm::createX86DomainReassignmentLegacyPass() {

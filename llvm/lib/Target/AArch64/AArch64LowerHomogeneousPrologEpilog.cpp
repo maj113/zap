@@ -77,7 +77,7 @@ private:
 
 class AArch64LowerHomogeneousPrologEpilogLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   AArch64LowerHomogeneousPrologEpilogLegacy() : MachineFunctionPass(ID) {}
   void getAnalysisUsage(AnalysisUsage &AU) const override {
@@ -93,7 +93,7 @@ public:
 
 class AArch64DefineFrameHelpersLegacy : public ModulePass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   AArch64DefineFrameHelpersLegacy() : ModulePass(ID) {}
   void getAnalysisUsage(AnalysisUsage &AU) const override {
@@ -128,18 +128,11 @@ static bool defineFrameHelpers(Module &M, MachineModuleInfo &MMI) {
   return Changed;
 }
 
-char AArch64LowerHomogeneousPrologEpilogLegacy::ID = 0;
+PASS_INFO(AArch64LowerHomogeneousPrologEpilogLegacy,
+          AARCH64_LOWER_HOMOGENEOUS_PROLOG_EPILOG_NAME, false, false)
 
-INITIALIZE_PASS(AArch64LowerHomogeneousPrologEpilogLegacy,
-                "aarch64-lower-homogeneous-prolog-epilog",
-                AARCH64_LOWER_HOMOGENEOUS_PROLOG_EPILOG_NAME, false, false)
-
-char AArch64DefineFrameHelpersLegacy::ID = 0;
-
-INITIALIZE_PASS(AArch64DefineFrameHelpersLegacy,
-                "aarch64-define-frame-helpers",
-                "AArch64 homogeneous prolog/epilog helper definitions", false,
-                false)
+PASS_INFO(AArch64DefineFrameHelpersLegacy,
+          "AArch64 homogeneous prolog/epilog helper definitions", false, false)
 
 bool AArch64LowerHomogeneousPrologEpilogLegacy::runOnMachineFunction(
     MachineFunction &MF) {

@@ -27,7 +27,6 @@ enum class CodeGenOptLevel;
 class FunctionPass;
 class ModulePass;
 class Pass;
-class PassRegistry;
 
 FunctionPass *createAArch64DeadRegisterDefinitions();
 FunctionPass *createAArch64RedundantCopyEliminationPass();
@@ -57,34 +56,6 @@ FunctionPass *createAArch64PTrueCoalescingLegacyPass();
 FunctionPass *createAArch64CollectLOHPass();
 FunctionPass *createAArch64SRLTDefineSuperRegsLegacyPass();
 Pass *createSVEShuffleOptsPass();
-
-void initializeAArch64A53Fix835769LegacyPass(PassRegistry &);
-void initializeAArch64A57FPLoadBalancingLegacyPass(PassRegistry &);
-void initializeAArch64AsmPrinterPass(PassRegistry &);
-void initializeAArch64PointerAuthLegacyPass(PassRegistry &);
-void initializeAArch64BranchTargetsLegacyPass(PassRegistry &);
-void initializeAArch64CollectLOHLegacyPass(PassRegistry &);
-void initializeAArch64CompressJumpTablesLegacyPass(PassRegistry &);
-void initializeAArch64CondBrTuningPass(PassRegistry &);
-void initializeAArch64ConditionOptimizerLegacyPass(PassRegistry &);
-void initializeAArch64ConditionalComparesLegacyPass(PassRegistry &);
-void initializeAArch64DAGToDAGISelLegacyPass(PassRegistry &);
-void initializeAArch64DeadRegisterDefinitionsLegacyPass(PassRegistry &);
-void initializeAArch64ExpandPseudoLegacyPass(PassRegistry &);
-void initializeAArch64LoadStoreOptLegacyPass(PassRegistry &);
-void initializeAArch64LowerHomogeneousPrologEpilogLegacyPass(PassRegistry &);
-void initializeAArch64DefineFrameHelpersLegacyPass(PassRegistry &);
-void initializeAArch64CodeLayoutOptPass(PassRegistry &);
-void initializeAArch64MIPeepholeOptLegacyPass(PassRegistry &);
-void initializeAArch64PTrueCoalescingLegacyPass(PassRegistry &);
-void initializeAArch64PromoteConstantPass(PassRegistry&);
-void initializeAArch64RedundantCopyEliminationLegacyPass(PassRegistry &);
-void initializeAArch64RedundantCondBranchLegacyPass(PassRegistry &);
-void initializeAArch64SLSHardeningLegacyPass(PassRegistry &);
-void initializeAArch64SpeculationHardeningPass(PassRegistry &);
-void initializeAArch64StorePairSuppressPass(PassRegistry&);
-void initializeAArch64SRLTDefineSuperRegsLegacyPass(PassRegistry &);
-void initializeSVEShuffleOptsPass(PassRegistry &);
 
 } // end namespace llvm
 

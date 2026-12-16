@@ -25,7 +25,6 @@
 #include "llvm/CodeGen/TargetFrameLowering.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/IR/Function.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 
@@ -49,7 +48,7 @@ public:
 
 class RegUsageInfoCollectorLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
   RegUsageInfoCollectorLegacy() : MachineFunctionPass(ID) {}
 
   StringRef getPassName() const override {
@@ -66,13 +65,8 @@ public:
 };
 } // end of anonymous namespace
 
-char RegUsageInfoCollectorLegacy::ID = 0;
-
-INITIALIZE_PASS_BEGIN(RegUsageInfoCollectorLegacy, "RegUsageInfoCollector",
-                      "Register Usage Information Collector", false, false)
-INITIALIZE_PASS_DEPENDENCY(PhysicalRegisterUsageInfoWrapperLegacy)
-INITIALIZE_PASS_END(RegUsageInfoCollectorLegacy, "RegUsageInfoCollector",
-                    "Register Usage Information Collector", false, false)
+PASS_INFO(RegUsageInfoCollectorLegacy, "Register Usage Information Collector",
+          false, false)
 
 FunctionPass *llvm::createRegUsageInfoCollector() {
   return new RegUsageInfoCollectorLegacy();

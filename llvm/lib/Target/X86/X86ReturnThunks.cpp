@@ -44,14 +44,12 @@ constexpr StringRef X86ReturnThunksPassName = "X86 Return Thunks";
 
 namespace {
 struct X86ReturnThunksLegacy final : public MachineFunctionPass {
-  static char ID;
+  static const PassInfo ID;
   X86ReturnThunksLegacy() : MachineFunctionPass(ID) {}
   StringRef getPassName() const override { return X86ReturnThunksPassName; }
   bool runOnMachineFunction(MachineFunction &MF) override;
 };
 } // namespace
-
-char X86ReturnThunksLegacy::ID = 0;
 
 static bool runX86ReturnThunks(MachineFunction &MF) {
 
@@ -94,8 +92,7 @@ bool X86ReturnThunksLegacy::runOnMachineFunction(MachineFunction &MF) {
   return runX86ReturnThunks(MF);
 }
 
-INITIALIZE_PASS(X86ReturnThunksLegacy, PASS_KEY, "X86 Return Thunks", false,
-                false)
+PASS_INFO(X86ReturnThunksLegacy, "X86 Return Thunks", false, false)
 
 FunctionPass *llvm::createX86ReturnThunksLegacyPass() {
   return new X86ReturnThunksLegacy();

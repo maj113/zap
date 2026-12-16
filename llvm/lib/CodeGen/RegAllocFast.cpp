@@ -44,7 +44,6 @@
 #include "llvm/CodeGen/TargetOpcodes.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Debug.h"
@@ -416,7 +415,7 @@ class RegAllocFast : public MachineFunctionPass {
   RegAllocFastImpl Impl;
 
 public:
-  static char ID;
+  static const PassInfo ID;
 
   RegAllocFast() : MachineFunctionPass(ID) {}
 
@@ -448,13 +447,7 @@ public:
 
 } // end anonymous namespace
 
-char RegAllocFast::ID = 0;
-
-INITIALIZE_PASS_BEGIN(RegAllocFast, "regallocfast", "Fast Register Allocator",
-                      false, false)
-INITIALIZE_PASS_DEPENDENCY(MachineRegisterClassInfoWrapperPass)
-INITIALIZE_PASS_END(RegAllocFast, "regallocfast", "Fast Register Allocator",
-                    false, false)
+PASS_INFO(RegAllocFast, "Fast Register Allocator", false, false)
 
 void RegAllocFastImpl::setRegUnitState(MCRegUnit Unit, unsigned NewState) {
   RegUnitStates[static_cast<unsigned>(Unit)] = NewState;

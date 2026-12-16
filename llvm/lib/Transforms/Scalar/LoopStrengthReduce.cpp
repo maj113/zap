@@ -99,7 +99,6 @@
 #include "llvm/IR/User.h"
 #include "llvm/IR/Value.h"
 #include "llvm/IR/ValueHandle.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Compiler.h"
@@ -5860,7 +5859,7 @@ namespace {
 
 class LoopStrengthReduce : public LoopPass {
 public:
-  static char ID; // Pass ID, replacement for typeid
+  static const PassInfo ID; // Pass ID, replacement for typeid
 
   LoopStrengthReduce();
 
@@ -5871,9 +5870,7 @@ private:
 
 } // end anonymous namespace
 
-LoopStrengthReduce::LoopStrengthReduce() : LoopPass(ID) {
-  initializeLoopStrengthReducePass(*PassRegistry::getPassRegistry());
-}
+LoopStrengthReduce::LoopStrengthReduce() : LoopPass(ID) {}
 
 void LoopStrengthReduce::getAnalysisUsage(AnalysisUsage &AU) const {
   // We split critical edges, so we change the CFG.  However, we do update
@@ -6630,17 +6627,6 @@ bool LoopStrengthReduce::runOnLoop(Loop *L, LPPassManager & /*LPM*/) {
                             /*PreserveLCSSA=*/false);
 }
 
-char LoopStrengthReduce::ID = 0;
-
-INITIALIZE_PASS_BEGIN(LoopStrengthReduce, "loop-reduce",
-                      "Loop Strength Reduction", false, false)
-INITIALIZE_PASS_DEPENDENCY(TargetTransformInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(ScalarEvolutionWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(IVUsersWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(LoopInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(LoopSimplify)
-INITIALIZE_PASS_END(LoopStrengthReduce, "loop-reduce",
-                    "Loop Strength Reduction", false, false)
+PASS_INFO(LoopStrengthReduce, "Loop Strength Reduction", false, false)
 
 Pass *llvm::createLoopStrengthReducePass() { return new LoopStrengthReduce(); }

@@ -59,7 +59,6 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
@@ -695,10 +694,8 @@ bool llvm::simplifyLoop(Loop *L, DominatorTree *DT, LoopInfo *LI,
 
 namespace {
 struct LoopSimplify : public FunctionPass {
-  static char ID; // Pass identification, replacement for typeid
-  LoopSimplify() : FunctionPass(ID) {
-    initializeLoopSimplifyPass(*PassRegistry::getPassRegistry());
-  }
+  static const PassInfo ID; // Pass identification, replacement for typeid
+  LoopSimplify() : FunctionPass(ID) {}
 
   bool runOnFunction(Function &F) override;
 
@@ -722,17 +719,10 @@ struct LoopSimplify : public FunctionPass {
 };
 } // namespace
 
-char LoopSimplify::ID = 0;
-INITIALIZE_PASS_BEGIN(LoopSimplify, "loop-simplify",
-                "Canonicalize natural loops", false, false)
-INITIALIZE_PASS_DEPENDENCY(AssumptionCacheTracker)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(LoopInfoWrapperPass)
-INITIALIZE_PASS_END(LoopSimplify, "loop-simplify", "Canonicalize natural loops",
-                    false, false)
+PASS_INFO(LoopSimplify, "Canonicalize natural loops", false, false)
 
 // Publicly exposed interface to pass.
-char &llvm::LoopSimplifyID = LoopSimplify::ID;
+const PassInfo &llvm::LoopSimplifyID = LoopSimplify::ID;
 
 /// runOnFunction - Run down all loops in the CFG (recursively, but we could do
 /// it in any convenient order) inserting preheaders.

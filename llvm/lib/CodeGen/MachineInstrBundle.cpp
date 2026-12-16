@@ -17,7 +17,6 @@
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include <utility>
 using namespace llvm;
@@ -60,7 +59,7 @@ namespace {
 
 class UnpackMachineBundlesLegacy : public MachineFunctionPass {
 public:
-  static char ID; // Pass identification
+  static const PassInfo ID; // Pass identification
   UnpackMachineBundlesLegacy(
       std::function<bool(const MachineFunction &)> Ftor = nullptr)
       : MachineFunctionPass(ID), PredicateFtor(std::move(Ftor)) {}
@@ -72,9 +71,8 @@ private:
 };
 } // end anonymous namespace
 
-char UnpackMachineBundlesLegacy::ID = 0;
-INITIALIZE_PASS(UnpackMachineBundlesLegacy, "unpack-mi-bundles",
-                "Unpack machine instruction bundles", false, false)
+PASS_INFO(UnpackMachineBundlesLegacy, "Unpack machine instruction bundles",
+          false, false)
 
 bool UnpackMachineBundlesLegacy::runOnMachineFunction(MachineFunction &MF) {
   return unpackBundles(MF, PredicateFtor);

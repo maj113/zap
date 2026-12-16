@@ -40,11 +40,9 @@ struct FrameInfo {
 
 class X86WinEHUnwindV2Legacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
-  X86WinEHUnwindV2Legacy() : MachineFunctionPass(ID) {
-    initializeX86WinEHUnwindV2LegacyPass(*PassRegistry::getPassRegistry());
-  }
+  X86WinEHUnwindV2Legacy() : MachineFunctionPass(ID) {}
 
   StringRef getPassName() const override { return "WinEH Unwind V2"; }
 
@@ -72,11 +70,8 @@ enum class FunctionState {
 
 } // end anonymous namespace
 
-char X86WinEHUnwindV2Legacy::ID = 0;
-
-INITIALIZE_PASS(X86WinEHUnwindV2Legacy, "x86-wineh-unwindv2",
-                "Analyze and emit instructions for Win64 Unwind v2", false,
-                false)
+PASS_INFO(X86WinEHUnwindV2Legacy,
+          "Analyze and emit instructions for Win64 Unwind v2", false, false)
 
 FunctionPass *llvm::createX86WinEHUnwindV2LegacyPass() {
   return new X86WinEHUnwindV2Legacy();

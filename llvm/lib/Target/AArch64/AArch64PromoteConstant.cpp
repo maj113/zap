@@ -36,7 +36,6 @@
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Type.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/raw_ostream.h"
@@ -94,7 +93,7 @@ public:
         : C(C), User(User), Op(Op) {}
   };
 
-  static char ID;
+  static const PassInfo ID;
 
   AArch64PromoteConstant() : ModulePass(ID) {}
 
@@ -206,13 +205,7 @@ private:
 
 } // end anonymous namespace
 
-char AArch64PromoteConstant::ID = 0;
-
-INITIALIZE_PASS_BEGIN(AArch64PromoteConstant, "aarch64-promote-const",
-                      "AArch64 Promote Constant Pass", false, false)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_END(AArch64PromoteConstant, "aarch64-promote-const",
-                    "AArch64 Promote Constant Pass", false, false)
+PASS_INFO(AArch64PromoteConstant, "AArch64 Promote Constant Pass", false, false)
 
 ModulePass *llvm::createAArch64PromoteConstantPass() {
   return new AArch64PromoteConstant();

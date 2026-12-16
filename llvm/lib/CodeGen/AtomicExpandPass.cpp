@@ -43,7 +43,6 @@
 #include "llvm/IR/Type.h"
 #include "llvm/IR/User.h"
 #include "llvm/IR/Value.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Alignment.h"
 #include "llvm/Support/AtomicOrdering.h"
@@ -160,7 +159,7 @@ public:
 
 class AtomicExpandLegacy : public FunctionPass {
 public:
-  static char ID; // Pass identification, replacement for typeid
+  static const PassInfo ID; // Pass identification, replacement for typeid
 
   AtomicExpandLegacy() : FunctionPass(ID) {}
 
@@ -200,14 +199,7 @@ struct ReplacementIRBuilder
 
 } // end anonymous namespace
 
-char AtomicExpandLegacy::ID = 0;
-
-INITIALIZE_PASS_BEGIN(AtomicExpandLegacy, DEBUG_TYPE,
-                      "Expand Atomic instructions", false, false)
-INITIALIZE_PASS_DEPENDENCY(LibcallLoweringInfoWrapper)
-INITIALIZE_PASS_DEPENDENCY(TargetPassConfig)
-INITIALIZE_PASS_END(AtomicExpandLegacy, DEBUG_TYPE,
-                    "Expand Atomic instructions", false, false)
+PASS_INFO(AtomicExpandLegacy, "Expand Atomic instructions", false, false)
 
 // Helper functions to retrieve the size of atomic instructions.
 static unsigned getAtomicOpSize(LoadInst *LI) {

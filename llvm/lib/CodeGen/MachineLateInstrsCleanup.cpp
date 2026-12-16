@@ -25,7 +25,6 @@
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Debug.h"
 
@@ -64,7 +63,7 @@ public:
 
 class MachineLateInstrsCleanupLegacy : public MachineFunctionPass {
 public:
-  static char ID; // Pass identification, replacement for typeid
+  static const PassInfo ID; // Pass identification, replacement for typeid
 
   MachineLateInstrsCleanupLegacy() : MachineFunctionPass(ID) {}
 
@@ -82,12 +81,11 @@ public:
 
 } // end anonymous namespace
 
-char MachineLateInstrsCleanupLegacy::ID = 0;
+const PassInfo &llvm::MachineLateInstrsCleanupID =
+    MachineLateInstrsCleanupLegacy::ID;
 
-char &llvm::MachineLateInstrsCleanupID = MachineLateInstrsCleanupLegacy::ID;
-
-INITIALIZE_PASS(MachineLateInstrsCleanupLegacy, DEBUG_TYPE,
-                "Machine Late Instructions Cleanup Pass", false, false)
+PASS_INFO(MachineLateInstrsCleanupLegacy,
+          "Machine Late Instructions Cleanup Pass", false, false)
 
 bool MachineLateInstrsCleanupLegacy::runOnMachineFunction(MachineFunction &MF) {
   if (skipFunction(MF.getFunction()))

@@ -1009,7 +1009,7 @@ class LLVM_ABI AAResultsWrapperPass : public FunctionPass {
   std::unique_ptr<AAResults> AAR;
 
 public:
-  static char ID;
+  static const PassInfo ID;
 
   AAResultsWrapperPass();
 

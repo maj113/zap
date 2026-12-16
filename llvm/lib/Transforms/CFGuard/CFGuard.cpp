@@ -139,9 +139,8 @@ class CFGuard : public FunctionPass {
   CFGuardImpl Impl;
 
 public:
-  static char ID;
+  static const PassInfo ID;
 
-  // Default constructor required for the INITIALIZE_PASS macro.
   CFGuard() : FunctionPass(ID) {}
 
   bool doInitialization(Module &M) override { return Impl.doInitialization(M); }
@@ -296,7 +295,7 @@ bool CFGuardImpl::runOnFunction(Function &F) {
   return true;
 }
 
-char CFGuard::ID = 0;
+PASS_INFO(CFGuard, "CFGuard", false, false)
 
 FunctionPass *llvm::createCFGuardPass() { return new CFGuard(); }
 

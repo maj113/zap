@@ -250,7 +250,7 @@ public:
   }
   void setKept(bool K) { Kept = K; }
 
-  static char ID; // Pass identification, replacement for typeid
+  static const PassInfo ID; // Pass identification, replacement for typeid
 };
 
 template<> struct simplify_type<AssumptionCache::ResultElem> {

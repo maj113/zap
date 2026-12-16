@@ -30,7 +30,6 @@
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Verifier.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
@@ -126,7 +125,7 @@ private:
 
 class WinEHPrepare : public FunctionPass {
 public:
-  static char ID; // Pass identification, replacement for typeid.
+  static const PassInfo ID; // Pass identification, replacement for typeid.
 
   WinEHPrepare() : FunctionPass(ID) {}
 
@@ -141,9 +140,7 @@ public:
 
 } // end anonymous namespace
 
-char WinEHPrepare::ID = 0;
-INITIALIZE_PASS(WinEHPrepare, DEBUG_TYPE, "Prepare Windows exceptions", false,
-                false)
+PASS_INFO(WinEHPrepare, "Prepare Windows exceptions", false, false)
 
 FunctionPass *llvm::createWinEHPass() { return new WinEHPrepare(); }
 

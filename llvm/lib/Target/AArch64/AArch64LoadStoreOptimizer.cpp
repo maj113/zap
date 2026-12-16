@@ -187,7 +187,7 @@ struct AArch64LoadStoreOpt {
 };
 
 struct AArch64LoadStoreOptLegacy : public MachineFunctionPass {
-  static char ID;
+  static const PassInfo ID;
 
   AArch64LoadStoreOptLegacy() : MachineFunctionPass(ID) {}
 
@@ -206,12 +206,9 @@ struct AArch64LoadStoreOptLegacy : public MachineFunctionPass {
   StringRef getPassName() const override { return AARCH64_LOAD_STORE_OPT_NAME; }
 };
 
-char AArch64LoadStoreOptLegacy::ID = 0;
-
 } // end anonymous namespace
 
-INITIALIZE_PASS(AArch64LoadStoreOptLegacy, "aarch64-ldst-opt",
-                AARCH64_LOAD_STORE_OPT_NAME, false, false)
+PASS_INFO(AArch64LoadStoreOptLegacy, AARCH64_LOAD_STORE_OPT_NAME, false, false)
 
 static bool isNarrowStore(unsigned Opc) {
   switch (Opc) {

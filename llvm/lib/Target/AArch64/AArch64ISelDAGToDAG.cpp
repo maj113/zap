@@ -510,7 +510,7 @@ private:
 
 class AArch64DAGToDAGISelLegacy : public SelectionDAGISelLegacy {
 public:
-  static char ID;
+  static const PassInfo ID;
   explicit AArch64DAGToDAGISelLegacy(AArch64TargetMachine &tm,
                                      CodeGenOptLevel OptLevel)
       : SelectionDAGISelLegacy(
@@ -518,9 +518,7 @@ public:
 };
 } // end anonymous namespace
 
-char AArch64DAGToDAGISelLegacy::ID = 0;
-
-INITIALIZE_PASS(AArch64DAGToDAGISelLegacy, DEBUG_TYPE, PASS_NAME, false, false)
+PASS_INFO(AArch64DAGToDAGISelLegacy, PASS_NAME, false, false)
 
 /// addBitcastHints - This method adds bitcast hints to the operands of a node
 /// to help instruction selector determine which operands are in Neon registers.

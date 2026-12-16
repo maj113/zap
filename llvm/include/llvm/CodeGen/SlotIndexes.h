@@ -662,7 +662,7 @@ class raw_ostream;
     SlotIndexes SI;
 
   public:
-    static char ID;
+    static const PassInfo ID;
 
     SlotIndexesWrapperPass();
 

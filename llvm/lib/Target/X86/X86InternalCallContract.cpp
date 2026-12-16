@@ -60,7 +60,7 @@ namespace {
 
 class X86InternalCallContract : public ModulePass {
 public:
-  static char ID;
+  static const PassInfo ID;
   X86InternalCallContract() : ModulePass(ID) {}
 
   StringRef getPassName() const override {
@@ -74,10 +74,7 @@ public:
 
 } // namespace
 
-char X86InternalCallContract::ID = 0;
-
-INITIALIZE_PASS(X86InternalCallContract, DEBUG_TYPE,
-                "X86 internal call contract", false, false)
+PASS_INFO(X86InternalCallContract, "X86 internal call contract", false, false)
 
 ModulePass *llvm::createX86InternalCallContractPass() {
   return new X86InternalCallContract();

@@ -14,7 +14,6 @@
 #include "llvm/IR/Function.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/PassManager.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/raw_ostream.h"
 
@@ -24,13 +23,11 @@ using namespace llvm;
 //  PostDominatorTree Implementation
 //===----------------------------------------------------------------------===//
 
-char PostDominatorTreeWrapperPass::ID = 0;
-
 PostDominatorTreeWrapperPass::PostDominatorTreeWrapperPass()
     : FunctionPass(ID) {}
 
-INITIALIZE_PASS(PostDominatorTreeWrapperPass, "postdomtree",
-                "Post-Dominator Tree Construction", true, true)
+PASS_INFO(PostDominatorTreeWrapperPass, "Post-Dominator Tree Construction",
+          true, true)
 
 bool PostDominatorTree::invalidate(Function &F, const PreservedAnalyses &PA,
                                    FunctionAnalysisManager::Invalidator &) {

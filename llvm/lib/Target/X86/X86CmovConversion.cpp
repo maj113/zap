@@ -63,7 +63,6 @@
 #include "llvm/CodeGen/TargetSchedule.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/DebugLoc.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/MC/MCSchedule.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/raw_ostream.h"
@@ -131,12 +130,10 @@ public:
   void getAnalysisUsage(AnalysisUsage &AU) const override;
 
   /// Pass identification, replacement for typeid.
-  static char ID;
+  static const PassInfo ID;
 };
 
 } // end anonymous namespace
-
-char X86CmovConversionLegacy::ID = 0;
 
 void X86CmovConversionLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   MachineFunctionPass::getAnalysisUsage(AU);
@@ -842,11 +839,7 @@ void X86CmovConversionImpl::convertCmovInstsToBranches(
   }
 }
 
-INITIALIZE_PASS_BEGIN(X86CmovConversionLegacy, DEBUG_TYPE,
-                      "X86 cmov Conversion", false, false)
-INITIALIZE_PASS_DEPENDENCY(MachineLoopInfoWrapperPass)
-INITIALIZE_PASS_END(X86CmovConversionLegacy, DEBUG_TYPE, "X86 cmov Conversion",
-                    false, false)
+PASS_INFO(X86CmovConversionLegacy, "X86 cmov Conversion", false, false)
 
 FunctionPass *llvm::createX86CmovConversionLegacyPass() {
   return new X86CmovConversionLegacy();

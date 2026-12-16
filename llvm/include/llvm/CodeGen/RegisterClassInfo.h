@@ -179,7 +179,7 @@ class LLVM_ABI MachineRegisterClassInfoWrapperPass
   RegisterClassInfo RCI;
 
 public:
-  static char ID;
+  static const PassInfo ID;
 
   MachineRegisterClassInfoWrapperPass();
 

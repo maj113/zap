@@ -13,7 +13,6 @@
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Target/TargetMachine.h"
@@ -47,7 +46,7 @@ namespace {
 /// base class.
 class LiveDebugValuesLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   LiveDebugValuesLegacy();
   ~LiveDebugValuesLegacy() override = default;
@@ -74,12 +73,9 @@ private:
 };
 } // namespace
 
-char LiveDebugValuesLegacy::ID = 0;
+const PassInfo &llvm::LiveDebugValuesID = LiveDebugValuesLegacy::ID;
 
-char &llvm::LiveDebugValuesID = LiveDebugValuesLegacy::ID;
-
-INITIALIZE_PASS(LiveDebugValuesLegacy, DEBUG_TYPE, "Live DEBUG_VALUE analysis",
-                false, false)
+PASS_INFO(LiveDebugValuesLegacy, "Live DEBUG_VALUE analysis", false, false)
 
 /// Default construct and initialize the pass.
 LiveDebugValuesLegacy::LiveDebugValuesLegacy() : MachineFunctionPass(ID) {}

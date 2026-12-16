@@ -13,7 +13,7 @@
 //
 // Instead, #include Pass.h.
 //
-// This file defines Pass registration code and classes used for it.
+// This file defines the macro that defines a pass's identity.
 //
 //===----------------------------------------------------------------------===//
 
@@ -24,71 +24,27 @@
 #ifndef LLVM_PASSSUPPORT_H
 #define LLVM_PASSSUPPORT_H
 
-#include "llvm/ADT/StringRef.h"
 #include "llvm/PassInfo.h"
-#include "llvm/PassRegistry.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/Error.h"
-#include "llvm/Support/Threading.h"
-#include <functional>
+#include "llvm/Support/ErrorHandling.h"
 
 namespace llvm {
 
 class Pass;
 
-#define INITIALIZE_PASS_BEGIN(passName, arg, name, cfg, analysis)              \
-  static void initialize##passName##PassOnce(PassRegistry &Registry) {
-
-#define INITIALIZE_PASS_DEPENDENCY(depName) initialize##depName##Pass(Registry);
-
-#define INITIALIZE_PASS_END(passName, arg, name, cfg, analysis)                \
-  PassInfo *PI = new PassInfo(                                                 \
-      name, &passName::ID,                                                     \
-      PassInfo::NormalCtor_t(callDefaultCtor<passName>), cfg, analysis);       \
-  Registry.registerPass(*PI, true);                                            \
-  }                                                                            \
-  static llvm::once_flag Initialize##passName##PassFlag;                       \
-  void llvm::initialize##passName##Pass(PassRegistry &Registry) {              \
-    llvm::call_once(Initialize##passName##PassFlag,                            \
-                    initialize##passName##PassOnce, std::ref(Registry));       \
-  }
-
-#define INITIALIZE_PASS(passName, arg, name, cfg, analysis)                    \
-  INITIALIZE_PASS_BEGIN(passName, arg, name, cfg, analysis)                    \
-  INITIALIZE_PASS_END(passName, arg, name, cfg, analysis)
-
-#define INITIALIZE_PASS_WITH_OPTIONS_BEGIN(PassName, Arg, Name, Cfg, Analysis) \
-  INITIALIZE_PASS_BEGIN(PassName, Arg, Name, Cfg, Analysis)                    \
-  PassName::registerOptions();
-
-#define INITIALIZE_PASS_WITH_OPTIONS(PassName, Arg, Name, Cfg, Analysis)       \
-  INITIALIZE_PASS_WITH_OPTIONS_BEGIN(PassName, Arg, Name, Cfg, Analysis)       \
-  INITIALIZE_PASS_END(PassName, Arg, Name, Cfg, Analysis)
+/// Defines passName::ID, the pass's constant identity: its name, how the pass
+/// manager creates it when another pass requires it, and whether it is a
+/// CFG-only pass and an analysis.
+#define PASS_INFO(passName, name, cfg, analysis)                               \
+  LLVM_REQUIRE_CONSTANT_INITIALIZATION const ::llvm::PassInfo passName::ID(    \
+      name, ::llvm::callDefaultCtor<passName>, cfg, analysis);
 
 template <class PassName> Pass *callDefaultCtor() {
-  if constexpr (std::is_default_constructible_v<PassName>)
+  if constexpr (__is_constructible(PassName))
     return new PassName();
   else
-    // Some codegen passes should only be testable via
-    // `llc -{start|stop}-{before|after}=<passname>`, not via `opt -<passname>`.
-    report_fatal_error("target-specific codegen-only pass");
+    report_fatal_error("pass without a default constructor");
 }
-
-//===---------------------------------------------------------------------------
-/// PassRegistrationListener class - Derived from by clients that enumerate the
-/// registered passes.
-struct PassRegistrationListener {
-  PassRegistrationListener() = default;
-  virtual ~PassRegistrationListener() = default;
-
-  /// enumeratePasses - Iterate over the registered passes, calling the
-  /// passEnumerate callback on each PassInfo object.
-  LLVM_ABI void enumeratePasses();
-
-  /// passEnumerate - Callback function invoked when someone calls
-  /// enumeratePasses on this PassRegistrationListener object.
-  virtual void passEnumerate(const PassInfo *) {}
-};
 
 } // end namespace llvm
 

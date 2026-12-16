@@ -38,7 +38,6 @@
 #include "llvm/CodeGen/TargetOpcodes.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
@@ -135,7 +134,7 @@ public:
 
 class PHIElimination : public MachineFunctionPass {
 public:
-  static char ID; // Pass identification, replacement for typeid
+  static const PassInfo ID; // Pass identification, replacement for typeid
 
   PHIElimination() : MachineFunctionPass(ID) {}
 
@@ -153,19 +152,10 @@ public:
 
 } // end anonymous namespace
 
-char PHIElimination::ID = 0;
+const PassInfo &llvm::PHIEliminationID = PHIElimination::ID;
 
-char &llvm::PHIEliminationID = PHIElimination::ID;
-
-INITIALIZE_PASS_BEGIN(PHIElimination, DEBUG_TYPE,
-                      "Eliminate PHI nodes for register allocation", false,
-                      false)
-INITIALIZE_PASS_DEPENDENCY(LiveIntervalsWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(SlotIndexesWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineBranchProbabilityInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineBlockFrequencyInfoWrapperPass)
-INITIALIZE_PASS_END(PHIElimination, DEBUG_TYPE,
-                    "Eliminate PHI nodes for register allocation", false, false)
+PASS_INFO(PHIElimination, "Eliminate PHI nodes for register allocation", false,
+          false)
 
 void PHIElimination::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.addUsedIfAvailable<SlotIndexesWrapperPass>();

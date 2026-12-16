@@ -27,7 +27,6 @@
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSchedule.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 
@@ -93,7 +92,7 @@ private:
 
 class MachineCombinerLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
   MachineCombinerLegacy() : MachineFunctionPass(ID) {}
   void getAnalysisUsage(AnalysisUsage &AU) const override;
   bool runOnMachineFunction(MachineFunction &MF) override;
@@ -101,16 +100,9 @@ public:
 };
 } // namespace
 
-char MachineCombinerLegacy::ID = 0;
-char &llvm::MachineCombinerID = MachineCombinerLegacy::ID;
+const PassInfo &llvm::MachineCombinerID = MachineCombinerLegacy::ID;
 
-INITIALIZE_PASS_BEGIN(MachineCombinerLegacy, DEBUG_TYPE, "Machine InstCombiner",
-                      false, false)
-INITIALIZE_PASS_DEPENDENCY(MachineLoopInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineRegisterClassInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineTraceMetricsWrapperPass)
-INITIALIZE_PASS_END(MachineCombinerLegacy, DEBUG_TYPE, "Machine InstCombiner",
-                    false, false)
+PASS_INFO(MachineCombinerLegacy, "Machine InstCombiner", false, false)
 
 void MachineCombinerLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.setPreservesCFG();

@@ -77,15 +77,12 @@ private:
   StringRef getPassName() const override { return "X86 DynAlloca Expander"; }
 
 public:
-  static char ID;
+  static const PassInfo ID;
 };
-
-char X86DynAllocaExpanderLegacy::ID = 0;
 
 } // end anonymous namespace
 
-INITIALIZE_PASS(X86DynAllocaExpanderLegacy, "x86-dyn-alloca-expander",
-                "X86 DynAlloca Expander", false, false)
+PASS_INFO(X86DynAllocaExpanderLegacy, "X86 DynAlloca Expander", false, false)
 
 FunctionPass *llvm::createX86DynAllocaExpanderLegacyPass() {
   return new X86DynAllocaExpanderLegacy();

@@ -101,7 +101,6 @@
 #include "llvm/IR/User.h"
 #include "llvm/IR/VFABIDemangler.h"
 #include "llvm/IR/Value.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/ProfileData/InstrProf.h"
 #include "llvm/Support/AtomicOrdering.h"
@@ -7267,7 +7266,7 @@ bool llvm::verifyModule(const Module &M, raw_ostream *OS,
 namespace {
 
 struct VerifierLegacyPass : public FunctionPass {
-  static char ID;
+  static const PassInfo ID;
 
   std::unique_ptr<Verifier> V;
   bool FatalErrors = true;
@@ -7709,7 +7708,7 @@ bool TBAAVerifier::visitTBAAStructMetadata(const Instruction *I,
   return true;
 }
 
-char VerifierLegacyPass::ID = 0;
+PASS_INFO(VerifierLegacyPass, "Module Verifier", false, false)
 
 FunctionPass *llvm::createVerifierPass(bool FatalErrors) {
   return new VerifierLegacyPass(FatalErrors);

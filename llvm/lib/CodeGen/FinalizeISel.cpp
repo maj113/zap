@@ -21,7 +21,6 @@
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetLowering.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/InitializePasses.h"
 using namespace llvm;
 
 #define DEBUG_TYPE "finalize-isel"
@@ -29,7 +28,7 @@ using namespace llvm;
 namespace {
   class FinalizeISel : public MachineFunctionPass {
   public:
-    static char ID; // Pass identification, replacement for typeid
+    static const PassInfo ID; // Pass identification, replacement for typeid
     FinalizeISel() : MachineFunctionPass(ID) {}
 
   private:
@@ -79,10 +78,9 @@ static std::pair<bool, bool> runImpl(MachineFunction &MF) {
   return {Changed, PreserveCFG};
 }
 
-char FinalizeISel::ID = 0;
-char &llvm::FinalizeISelID = FinalizeISel::ID;
-INITIALIZE_PASS(FinalizeISel, DEBUG_TYPE,
-                "Finalize ISel and expand pseudo-instructions", false, false)
+const PassInfo &llvm::FinalizeISelID = FinalizeISel::ID;
+PASS_INFO(FinalizeISel, "Finalize ISel and expand pseudo-instructions", false,
+          false)
 
 bool FinalizeISel::runOnMachineFunction(MachineFunction &MF) {
   return runImpl(MF).first;

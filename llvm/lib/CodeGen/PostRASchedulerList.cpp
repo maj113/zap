@@ -32,7 +32,6 @@
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/Config/llvm-config.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
@@ -64,7 +63,7 @@ public:
 
 class PostRASchedulerLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
   PostRASchedulerLegacy() : MachineFunctionPass(ID) {}
 
   void getAnalysisUsage(AnalysisUsage &AU) const override {
@@ -82,7 +81,6 @@ public:
 
   bool runOnMachineFunction(MachineFunction &Fn) override;
 };
-char PostRASchedulerLegacy::ID = 0;
 
 class SchedulePostRATDList : public ScheduleDAGInstrs {
   /// AvailableQueue - The priority queue to use for the available SUnits.
@@ -169,13 +167,10 @@ private:
 };
 } // namespace
 
-char &llvm::PostRASchedulerID = PostRASchedulerLegacy::ID;
+const PassInfo &llvm::PostRASchedulerID = PostRASchedulerLegacy::ID;
 
-INITIALIZE_PASS_BEGIN(PostRASchedulerLegacy, DEBUG_TYPE,
-                      "Post RA top-down list latency scheduler", false, false)
-INITIALIZE_PASS_DEPENDENCY(MachineRegisterClassInfoWrapperPass)
-INITIALIZE_PASS_END(PostRASchedulerLegacy, DEBUG_TYPE,
-                    "Post RA top-down list latency scheduler", false, false)
+PASS_INFO(PostRASchedulerLegacy, "Post RA top-down list latency scheduler",
+          false, false)
 
 SchedulePostRATDList::SchedulePostRATDList(
     MachineFunction &MF, MachineLoopInfo &MLI, AliasAnalysis *AA,

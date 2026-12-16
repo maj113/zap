@@ -83,7 +83,6 @@
 #include "llvm/CodeGen/TargetOpcodes.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/MC/LaneBitmask.h"
 #include "llvm/MC/MCInstrDesc.h"
 #include "llvm/Pass.h"
@@ -525,7 +524,7 @@ private:
 
 class PeepholeOptimizerLegacy : public MachineFunctionPass {
 public:
-  static char ID; // Pass identification
+  static const PassInfo ID; // Pass identification
 
   PeepholeOptimizerLegacy() : MachineFunctionPass(ID) {}
 
@@ -720,15 +719,9 @@ public:
 
 } // end anonymous namespace
 
-char PeepholeOptimizerLegacy::ID = 0;
+const PassInfo &llvm::PeepholeOptimizerLegacyID = PeepholeOptimizerLegacy::ID;
 
-char &llvm::PeepholeOptimizerLegacyID = PeepholeOptimizerLegacy::ID;
-
-INITIALIZE_PASS_BEGIN(PeepholeOptimizerLegacy, DEBUG_TYPE,
-                      "Peephole Optimizations", false, false)
-INITIALIZE_PASS_DEPENDENCY(MachineLoopInfoWrapperPass)
-INITIALIZE_PASS_END(PeepholeOptimizerLegacy, DEBUG_TYPE,
-                    "Peephole Optimizations", false, false)
+PASS_INFO(PeepholeOptimizerLegacy, "Peephole Optimizations", false, false)
 
 /// If instruction is a copy-like instruction, i.e. it reads a single register
 /// and writes a single register and it does not modify the source, and if the

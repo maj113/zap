@@ -68,67 +68,67 @@ LLVM_ABI FunctionPass *createCodeGenPrepareLegacyPass();
 LLVM_ABI FunctionPass *createComplexDeinterleavingPass(const TargetMachine *TM);
 
 /// MachineLoopInfo - This pass is a loop analysis pass.
-LLVM_ABI extern char &MachineLoopInfoID;
+LLVM_ABI extern const PassInfo &MachineLoopInfoID;
 
 /// MachineDominators - This pass is a machine dominators analysis pass.
-LLVM_ABI extern char &MachineDominatorsID;
+LLVM_ABI extern const PassInfo &MachineDominatorsID;
 
 /// PHIElimination - This pass eliminates machine instruction PHI nodes
 /// by inserting copy instructions.  This destroys SSA information, but is the
 /// desired input for some register allocators.  This pass is "required" by
 /// these register allocator like this: AU.addRequiredID(PHIEliminationID);
-LLVM_ABI extern char &PHIEliminationID;
+LLVM_ABI extern const PassInfo &PHIEliminationID;
 
 /// LiveIntervals - This analysis keeps track of the live ranges of virtual
 /// and physical registers.
-LLVM_ABI extern char &LiveIntervalsID;
+LLVM_ABI extern const PassInfo &LiveIntervalsID;
 
 /// TwoAddressInstruction - This pass reduces two-address instructions to
 /// use two operands. This destroys SSA information but it is desired by
 /// register allocators.
-LLVM_ABI extern char &TwoAddressInstructionPassID;
+LLVM_ABI extern const PassInfo &TwoAddressInstructionPassID;
 
 /// ProcessImpicitDefs pass - This pass removes IMPLICIT_DEFs.
-LLVM_ABI extern char &ProcessImplicitDefsID;
+LLVM_ABI extern const PassInfo &ProcessImplicitDefsID;
 
 /// RegisterCoalescer - This pass merges live ranges to eliminate copies.
-LLVM_ABI extern char &RegisterCoalescerID;
+LLVM_ABI extern const PassInfo &RegisterCoalescerID;
 
 /// MachineScheduler - This pass schedules machine instructions.
-LLVM_ABI extern char &MachineSchedulerID;
+LLVM_ABI extern const PassInfo &MachineSchedulerID;
 
 /// PostMachineScheduler - This pass schedules machine instructions postRA.
-LLVM_ABI extern char &PostMachineSchedulerID;
+LLVM_ABI extern const PassInfo &PostMachineSchedulerID;
 
 /// ShrinkWrap pass. Look for the best place to insert save and restore
 // instruction and update the MachineFunctionInfo with that information.
-LLVM_ABI extern char &ShrinkWrapID;
+LLVM_ABI extern const PassInfo &ShrinkWrapID;
 
 /// LiveRangeShrink pass. Move instruction close to its definition to shrink
 /// the definition's live range.
-LLVM_ABI extern char &LiveRangeShrinkID;
+LLVM_ABI extern const PassInfo &LiveRangeShrinkID;
 
 /// VirtRegRewriter pass. Rewrite virtual registers to physical registers as
 /// assigned in VirtRegMap.
-LLVM_ABI extern char &VirtRegRewriterID;
+LLVM_ABI extern const PassInfo &VirtRegRewriterID;
 
 /// UnreachableMachineBlockElimination - This pass removes unreachable
 /// machine basic blocks.
-LLVM_ABI extern char &UnreachableMachineBlockElimID;
+LLVM_ABI extern const PassInfo &UnreachableMachineBlockElimID;
 
 /// DeadMachineInstructionElim - This pass removes dead machine instructions.
-LLVM_ABI extern char &DeadMachineInstructionElimID;
+LLVM_ABI extern const PassInfo &DeadMachineInstructionElimID;
 
 /// This pass adds dead/undef flags after analyzing subregister lanes.
-LLVM_ABI extern char &DetectDeadLanesID;
+LLVM_ABI extern const PassInfo &DetectDeadLanesID;
 
 /// This pass perform post-ra machine sink for COPY instructions.
-LLVM_ABI extern char &PostRAMachineSinkingID;
+LLVM_ABI extern const PassInfo &PostRAMachineSinkingID;
 
 // This pass gives undef values a Pseudo Instruction definition for
 // Instructions to ensure early-clobber is followed when using the greedy
 // register allocator.
-LLVM_ABI extern char &InitUndefID;
+LLVM_ABI extern const PassInfo &InitUndefID;
 
 /// FastRegisterAllocation Pass - This pass register allocates as fast as
 /// possible. It is best suited for debug code where live ranges are short.
@@ -142,94 +142,94 @@ LLVM_ABI FunctionPass *createGreedyRegisterAllocator();
 
 /// PrologEpilogCodeInserter - This pass inserts prolog and epilog code,
 /// and eliminates abstract frame references.
-LLVM_ABI extern char &PrologEpilogCodeInserterID;
+LLVM_ABI extern const PassInfo &PrologEpilogCodeInserterID;
 LLVM_ABI MachineFunctionPass *createPrologEpilogInserterPass();
 
 /// ExpandPostRAPseudos - This pass expands pseudo instructions after
 /// register allocation.
-LLVM_ABI extern char &ExpandPostRAPseudosID;
+LLVM_ABI extern const PassInfo &ExpandPostRAPseudosID;
 
 /// PostRAScheduler - This pass performs post register allocation
 /// scheduling.
-LLVM_ABI extern char &PostRASchedulerID;
+LLVM_ABI extern const PassInfo &PostRASchedulerID;
 
 /// BranchFolding - This pass performs machine code CFG based
 /// optimizations to delete branches to branches, eliminate branches to
 /// successor blocks (creating fall throughs), and eliminating branches over
 /// branches.
-LLVM_ABI extern char &BranchFolderPassID;
+LLVM_ABI extern const PassInfo &BranchFolderPassID;
 
 /// BranchRelaxation - This pass replaces branches that need to jump further
 /// than is supported by a branch instruction.
-LLVM_ABI extern char &BranchRelaxationPassID;
+LLVM_ABI extern const PassInfo &BranchRelaxationPassID;
 
 /// TailDuplicate - Duplicate blocks with unconditional branches
 /// into tails of their predecessors.
-LLVM_ABI extern char &TailDuplicateLegacyID;
+LLVM_ABI extern const PassInfo &TailDuplicateLegacyID;
 
 /// Duplicate blocks with unconditional branches into tails of their
 /// predecessors. Variant that works before register allocation.
-LLVM_ABI extern char &EarlyTailDuplicateLegacyID;
+LLVM_ABI extern const PassInfo &EarlyTailDuplicateLegacyID;
 
 /// EarlyIfConverter - This pass performs if-conversion on SSA form by
 /// inserting cmov instructions.
-LLVM_ABI extern char &EarlyIfConverterLegacyID;
+LLVM_ABI extern const PassInfo &EarlyIfConverterLegacyID;
 
 /// This pass performs instruction combining using trace metrics to estimate
 /// critical-path and resource depth.
-LLVM_ABI extern char &MachineCombinerID;
+LLVM_ABI extern const PassInfo &MachineCombinerID;
 
 /// StackSlotColoring - This pass performs stack coloring and merging.
 /// It merges disjoint allocas to reduce the stack size.
-LLVM_ABI extern char &StackColoringLegacyID;
+LLVM_ABI extern const PassInfo &StackColoringLegacyID;
 
 /// MachineBlockPlacement - This pass places basic blocks based on branch
 /// probabilities.
-LLVM_ABI extern char &MachineBlockPlacementID;
+LLVM_ABI extern const PassInfo &MachineBlockPlacementID;
 
 /// MachineCSE - This pass performs global CSE on machine instructions.
-LLVM_ABI extern char &MachineCSELegacyID;
+LLVM_ABI extern const PassInfo &MachineCSELegacyID;
 
 /// This pass performs loop invariant code motion on machine instructions.
-LLVM_ABI extern char &MachineLICMID;
+LLVM_ABI extern const PassInfo &MachineLICMID;
 
 /// This pass performs loop invariant code motion on machine instructions.
 /// This variant works before register allocation. \see MachineLICMID.
-LLVM_ABI extern char &EarlyMachineLICMID;
+LLVM_ABI extern const PassInfo &EarlyMachineLICMID;
 
 /// MachineSinking - This pass performs sinking on machine instructions.
-LLVM_ABI extern char &MachineSinkingLegacyID;
+LLVM_ABI extern const PassInfo &MachineSinkingLegacyID;
 
 /// MachineCopyPropagation - This pass performs copy propagation on
 /// machine instructions.
-LLVM_ABI extern char &MachineCopyPropagationID;
+LLVM_ABI extern const PassInfo &MachineCopyPropagationID;
 
 LLVM_ABI MachineFunctionPass *
 createMachineCopyPropagationPass(bool UseCopyInstr);
 
 /// MachineLateInstrsCleanup - This pass removes redundant identical
 /// instructions after register allocation and rematerialization.
-LLVM_ABI extern char &MachineLateInstrsCleanupID;
+LLVM_ABI extern const PassInfo &MachineLateInstrsCleanupID;
 
 /// PeepholeOptimizer - This pass performs peephole optimizations -
 /// like extension and comparison eliminations.
-LLVM_ABI extern char &PeepholeOptimizerLegacyID;
+LLVM_ABI extern const PassInfo &PeepholeOptimizerLegacyID;
 
 /// OptimizePHIs - This pass optimizes machine instruction PHIs
 /// to take advantage of opportunities created during DAG legalization.
-LLVM_ABI extern char &OptimizePHIsLegacyID;
+LLVM_ABI extern const PassInfo &OptimizePHIsLegacyID;
 
 /// StackSlotColoring - This pass performs stack slot coloring.
-LLVM_ABI extern char &StackSlotColoringID;
+LLVM_ABI extern const PassInfo &StackSlotColoringID;
 
 /// This pass lays out funclets contiguously.
-LLVM_ABI extern char &FuncletLayoutID;
+LLVM_ABI extern const PassInfo &FuncletLayoutID;
 
 /// This pass inserts FEntry calls
-LLVM_ABI extern char &FEntryInserterID;
+LLVM_ABI extern const PassInfo &FEntryInserterID;
 
 /// This pass implements the "patchable-function" attribute.
-LLVM_ABI extern char &PatchableFunctionID;
+LLVM_ABI extern const PassInfo &PatchableFunctionID;
 
 /// createStackProtectorPass - This pass adds stack protectors to functions.
 ///
@@ -257,23 +257,23 @@ LLVM_ABI FunctionPass *createSjLjEHPreparePass();
 /// slots relative to one another and allocates base registers to access them
 /// when it is estimated by the target to be out of range of normal frame
 /// pointer or stack pointer index addressing.
-LLVM_ABI extern char &LocalStackSlotAllocationID;
+LLVM_ABI extern const PassInfo &LocalStackSlotAllocationID;
 
 /// This pass expands pseudo-instructions, reserves registers and adjusts
 /// machine frame information.
-LLVM_ABI extern char &FinalizeISelID;
+LLVM_ABI extern const PassInfo &FinalizeISelID;
 
 LLVM_ABI FunctionPass *createUnpackMachineBundlesLegacy(
     std::function<bool(const MachineFunction &)> Ftor);
 
 /// RemoveLoadsIntoFakeUses pass.
-LLVM_ABI extern char &RemoveLoadsIntoFakeUsesID;
+LLVM_ABI extern const PassInfo &RemoveLoadsIntoFakeUsesID;
 
 /// RemoveRedundantDebugValues pass.
-LLVM_ABI extern char &RemoveRedundantDebugValuesID;
+LLVM_ABI extern const PassInfo &RemoveRedundantDebugValuesID;
 
 /// LiveDebugValues pass
-LLVM_ABI extern char &LiveDebugValuesID;
+LLVM_ABI extern const PassInfo &LiveDebugValuesID;
 
 /// InterleavedAccess Pass - This pass identifies and matches interleaved
 /// memory accesses to target specific intrinsics.
@@ -310,7 +310,7 @@ createGlobalMergePass(const TargetMachine *TM, unsigned MaximalOffset,
 /// This pass detects subregister lanes in a virtual register that are used
 /// independently of other lanes and splits them into separate virtual
 /// registers.
-LLVM_ABI extern char &RenameIndependentSubregsID;
+LLVM_ABI extern const PassInfo &RenameIndependentSubregsID;
 
 /// This pass is executed POST-RA to collect which physical registers are
 /// preserved by given machine function.

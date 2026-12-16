@@ -35,7 +35,6 @@
 #include "llvm/IR/Module.h"
 #include "llvm/IR/PassManager.h"
 #include "llvm/IR/ProfDataUtils.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/GenericLoopInfoImpl.h"
@@ -1083,12 +1082,7 @@ MDNode *llvm::makePostTransformationMetadata(LLVMContext &Context,
 
 LoopInfoWrapperPass::LoopInfoWrapperPass() : FunctionPass(ID) {}
 
-char LoopInfoWrapperPass::ID = 0;
-INITIALIZE_PASS_BEGIN(LoopInfoWrapperPass, "loops", "Natural Loop Information",
-                      true, true)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_END(LoopInfoWrapperPass, "loops", "Natural Loop Information",
-                    true, true)
+PASS_INFO(LoopInfoWrapperPass, "Natural Loop Information", true, true)
 
 bool LoopInfoWrapperPass::runOnFunction(Function &) {
   releaseMemory();

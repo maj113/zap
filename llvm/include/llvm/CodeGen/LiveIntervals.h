@@ -549,7 +549,7 @@ class LLVM_ABI LiveIntervalsWrapperPass : public MachineFunctionPass {
   LiveIntervals LIS;
 
 public:
-  static char ID;
+  static const PassInfo ID;
 
   LiveIntervalsWrapperPass();
 

@@ -27,7 +27,7 @@ class LLVM_ABI CycleInfoWrapperPass : public FunctionPass {
   CycleInfo CI;
 
 public:
-  static char ID;
+  static const PassInfo ID;
 
   CycleInfoWrapperPass();
 

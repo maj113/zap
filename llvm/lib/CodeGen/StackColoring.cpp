@@ -48,7 +48,6 @@
 #include "llvm/IR/Metadata.h"
 #include "llvm/IR/Use.h"
 #include "llvm/IR/Value.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Compiler.h"
@@ -457,7 +456,7 @@ private:
 
 class StackColoringLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   StackColoringLegacy() : MachineFunctionPass(ID) {}
 
@@ -467,15 +466,9 @@ public:
 
 } // end anonymous namespace
 
-char StackColoringLegacy::ID = 0;
+const PassInfo &llvm::StackColoringLegacyID = StackColoringLegacy::ID;
 
-char &llvm::StackColoringLegacyID = StackColoringLegacy::ID;
-
-INITIALIZE_PASS_BEGIN(StackColoringLegacy, DEBUG_TYPE,
-                      "Merge disjoint stack slots", false, false)
-INITIALIZE_PASS_DEPENDENCY(SlotIndexesWrapperPass)
-INITIALIZE_PASS_END(StackColoringLegacy, DEBUG_TYPE,
-                    "Merge disjoint stack slots", false, false)
+PASS_INFO(StackColoringLegacy, "Merge disjoint stack slots", false, false)
 
 void StackColoringLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.addRequired<SlotIndexesWrapperPass>();

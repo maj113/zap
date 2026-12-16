@@ -19,7 +19,6 @@
 #include "llvm/IR/DiagnosticInfo.h"
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/LLVMContext.h"
-#include "llvm/InitializePasses.h"
 #include <optional>
 
 using namespace llvm;
@@ -144,13 +143,5 @@ OptimizationRemarkEmitterAnalysis::run(Function &F,
   return OptimizationRemarkEmitter(&F, BFI);
 }
 
-char OptimizationRemarkEmitterWrapperPass::ID = 0;
-static const char ore_name[] = "Optimization Remark Emitter";
-#define ORE_NAME "opt-remark-emitter"
-
-INITIALIZE_PASS_BEGIN(OptimizationRemarkEmitterWrapperPass, ORE_NAME, ore_name,
-                      false, true)
-INITIALIZE_PASS_DEPENDENCY(LazyBFIPass)
-INITIALIZE_PASS_DEPENDENCY(ProfileSummaryInfoWrapperPass)
-INITIALIZE_PASS_END(OptimizationRemarkEmitterWrapperPass, ORE_NAME, ore_name,
-                    false, true)
+PASS_INFO(OptimizationRemarkEmitterWrapperPass, "Optimization Remark Emitter",
+          false, true)

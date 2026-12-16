@@ -28,7 +28,6 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/PassManager.h"
 #include "llvm/IR/PatternMatch.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -310,7 +309,4 @@ AssumptionCacheTracker::AssumptionCacheTracker(AssumptionCacheTracker &Main)
 
 AssumptionCacheTracker::~AssumptionCacheTracker() = default;
 
-char AssumptionCacheTracker::ID = 0;
-
-INITIALIZE_PASS(AssumptionCacheTracker, "assumption-cache-tracker",
-                "Assumption Cache Tracker", false, true)
+PASS_INFO(AssumptionCacheTracker, "Assumption Cache Tracker", false, true)

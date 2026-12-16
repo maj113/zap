@@ -116,7 +116,7 @@ class LLVM_ABI BlockFrequencyInfoWrapperPass : public FunctionPass {
   BlockFrequencyInfo BFI;
 
 public:
-  static char ID;
+  static const PassInfo ID;
 
   BlockFrequencyInfoWrapperPass();
   ~BlockFrequencyInfoWrapperPass() override;

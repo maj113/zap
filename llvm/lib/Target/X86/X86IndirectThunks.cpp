@@ -58,7 +58,7 @@ namespace {
 class X86IndirectThunksLegacy
     : public ThunkInserterPass<RetpolineThunkInserter> {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   X86IndirectThunksLegacy() : ThunkInserterPass(ID) {}
 
@@ -149,5 +149,4 @@ FunctionPass *llvm::createX86IndirectThunksLegacyPass() {
   return new X86IndirectThunksLegacy();
 }
 
-char X86IndirectThunksLegacy::ID = 0;
-
+PASS_INFO(X86IndirectThunksLegacy, "X86 Indirect Thunks", false, false)

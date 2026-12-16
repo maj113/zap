@@ -84,7 +84,6 @@
 #include "llvm/IR/Type.h"
 #include "llvm/IR/Use.h"
 #include "llvm/IR/User.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/MC/SectionKind.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
@@ -157,7 +156,7 @@ class GlobalMerge : public ModulePass {
   GlobalMergeOptions Opt;
 
 public:
-  static char ID; // Pass identification, replacement for typeid.
+  static const PassInfo ID; // Pass identification, replacement for typeid.
 
   explicit GlobalMerge() : ModulePass(ID) {
     Opt.MaxOffset = 0;
@@ -203,9 +202,7 @@ public:
 
 } // end anonymous namespace
 
-char GlobalMerge::ID = 0;
-
-INITIALIZE_PASS(GlobalMerge, DEBUG_TYPE, "Merge global variables", false, false)
+PASS_INFO(GlobalMerge, "Merge global variables", false, false)
 
 bool GlobalMergeImpl::doMerge(SmallVectorImpl<GlobalVariable *> &Globals,
                               Module &M, bool isConst,

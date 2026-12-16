@@ -47,16 +47,12 @@ public:
     MachineFunctionPass::getAnalysisUsage(AU);
   }
 
-  static char ID;
+  static const PassInfo ID;
 };
 } // namespace
 
-char X86SuppressAPXForRelocationLegacy::ID = 0;
-
-INITIALIZE_PASS_BEGIN(X86SuppressAPXForRelocationLegacy, DEBUG_TYPE,
-                      "X86 Suppress APX features for relocation", false, false)
-INITIALIZE_PASS_END(X86SuppressAPXForRelocationLegacy, DEBUG_TYPE,
-                    "X86 Suppress APX features for relocation", false, false)
+PASS_INFO(X86SuppressAPXForRelocationLegacy,
+          "X86 Suppress APX features for relocation", false, false)
 
 FunctionPass *llvm::createX86SuppressAPXForRelocationLegacyPass() {
   return new X86SuppressAPXForRelocationLegacy();

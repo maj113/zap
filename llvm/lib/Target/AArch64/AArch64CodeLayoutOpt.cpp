@@ -41,7 +41,7 @@ namespace {
 
 class AArch64CodeLayoutOpt : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
   AArch64CodeLayoutOpt() : MachineFunctionPass(ID) {}
   void getAnalysisUsage(AnalysisUsage &AU) const override;
   bool runOnMachineFunction(MachineFunction &MF) override;
@@ -66,10 +66,7 @@ private:
 
 } // end anonymous namespace
 
-char AArch64CodeLayoutOpt::ID = 0;
-
-INITIALIZE_PASS(AArch64CodeLayoutOpt, "aarch64-code-layout-opt",
-                AARCH64_CODE_LAYOUT_OPT_NAME, false, false)
+PASS_INFO(AArch64CodeLayoutOpt, AARCH64_CODE_LAYOUT_OPT_NAME, false, false)
 
 void AArch64CodeLayoutOpt::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.setPreservesAll();

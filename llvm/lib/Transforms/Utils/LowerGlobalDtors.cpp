@@ -20,7 +20,6 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/Module.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Transforms/Utils.h"
 #include "llvm/Transforms/Utils/ModuleUtils.h"
@@ -44,16 +43,13 @@ class LowerGlobalDtorsLegacyPass final : public ModulePass {
   bool runOnModule(Module &M) override;
 
 public:
-  static char ID;
-  LowerGlobalDtorsLegacyPass() : ModulePass(ID) {
-    initializeLowerGlobalDtorsLegacyPassPass(*PassRegistry::getPassRegistry());
-  }
+  static const PassInfo ID;
+  LowerGlobalDtorsLegacyPass() : ModulePass(ID) {}
 };
 } // End anonymous namespace
 
-char LowerGlobalDtorsLegacyPass::ID = 0;
-INITIALIZE_PASS(LowerGlobalDtorsLegacyPass, DEBUG_TYPE,
-                "Lower @llvm.global_dtors via `__cxa_atexit`", false, false)
+PASS_INFO(LowerGlobalDtorsLegacyPass,
+          "Lower @llvm.global_dtors via `__cxa_atexit`", false, false)
 
 ModulePass *llvm::createLowerGlobalDtorsLegacyPass() {
   return new LowerGlobalDtorsLegacyPass();

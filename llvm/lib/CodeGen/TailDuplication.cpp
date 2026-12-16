@@ -22,7 +22,6 @@
 #include "llvm/CodeGen/RegisterClassInfo.h"
 #include "llvm/CodeGen/TailDuplicator.h"
 #include "llvm/IR/Analysis.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 
 using namespace llvm;
@@ -36,7 +35,7 @@ class TailDuplicateBaseLegacy : public MachineFunctionPass {
   std::unique_ptr<MBFIWrapper> MBFIW;
   bool PreRegAlloc;
 public:
-  TailDuplicateBaseLegacy(char &PassID, bool PreRegAlloc)
+  TailDuplicateBaseLegacy(const PassInfo &PassID, bool PreRegAlloc)
       : MachineFunctionPass(PassID), PreRegAlloc(PreRegAlloc) {}
 
   bool runOnMachineFunction(MachineFunction &MF) override;
@@ -52,13 +51,13 @@ public:
 
 class TailDuplicateLegacy : public TailDuplicateBaseLegacy {
 public:
-  static char ID;
+  static const PassInfo ID;
   TailDuplicateLegacy() : TailDuplicateBaseLegacy(ID, false) {}
 };
 
 class EarlyTailDuplicateLegacy : public TailDuplicateBaseLegacy {
 public:
-  static char ID;
+  static const PassInfo ID;
   EarlyTailDuplicateLegacy() : TailDuplicateBaseLegacy(ID, true) {}
 
   MachineFunctionProperties getClearedProperties() const override {
@@ -68,16 +67,11 @@ public:
 
 } // end anonymous namespace
 
-char TailDuplicateLegacy::ID;
-char EarlyTailDuplicateLegacy::ID;
+const PassInfo &llvm::TailDuplicateLegacyID = TailDuplicateLegacy::ID;
+const PassInfo &llvm::EarlyTailDuplicateLegacyID = EarlyTailDuplicateLegacy::ID;
 
-char &llvm::TailDuplicateLegacyID = TailDuplicateLegacy::ID;
-char &llvm::EarlyTailDuplicateLegacyID = EarlyTailDuplicateLegacy::ID;
-
-INITIALIZE_PASS(TailDuplicateLegacy, DEBUG_TYPE, "Tail Duplication", false,
-                false)
-INITIALIZE_PASS(EarlyTailDuplicateLegacy, "early-tailduplication",
-                "Early Tail Duplication", false, false)
+PASS_INFO(TailDuplicateLegacy, "Tail Duplication", false, false)
+PASS_INFO(EarlyTailDuplicateLegacy, "Early Tail Duplication", false, false)
 
 bool TailDuplicateBaseLegacy::runOnMachineFunction(MachineFunction &MF) {
   if (skipFunction(MF.getFunction()))

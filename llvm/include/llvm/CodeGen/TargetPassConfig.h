@@ -157,7 +157,7 @@ public:
 
   ~TargetPassConfig() override;
 
-  static char ID;
+  static const PassInfo ID;
 
   /// Get the right type of TargetMachine for this target.
   template<typename TMC> TMC &getTM() const {
@@ -364,9 +364,6 @@ protected:
   virtual bool addRegAssignAndRewriteFast();
   virtual bool addRegAssignAndRewriteOptimized();
 };
-
-/// TargetPassConfig needs a TargetMachine; the pass registry cannot create one.
-template <> LLVM_ABI Pass *callDefaultCtor<TargetPassConfig>();
 
 } // end namespace llvm
 

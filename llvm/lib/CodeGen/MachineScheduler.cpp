@@ -47,7 +47,6 @@
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/CodeGenTypes/MachineValueType.h"
 #include "llvm/Config/llvm-config.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/MC/LaneBitmask.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Compiler.h"
@@ -174,7 +173,7 @@ public:
   void getAnalysisUsage(AnalysisUsage &AU) const override;
   bool runOnMachineFunction(MachineFunction&) override;
 
-  static char ID; // Class identification, replacement for typeinfo
+  static const PassInfo ID; // Class identification, replacement for typeinfo
 };
 
 /// PostMachineScheduler runs after shortly before code emission.
@@ -186,24 +185,14 @@ public:
   void getAnalysisUsage(AnalysisUsage &AU) const override;
   bool runOnMachineFunction(MachineFunction &) override;
 
-  static char ID; // Class identification, replacement for typeinfo
+  static const PassInfo ID; // Class identification, replacement for typeinfo
 };
 
 } // end anonymous namespace
 
-char MachineSchedulerLegacy::ID = 0;
+const PassInfo &llvm::MachineSchedulerID = MachineSchedulerLegacy::ID;
 
-char &llvm::MachineSchedulerID = MachineSchedulerLegacy::ID;
-
-INITIALIZE_PASS_BEGIN(MachineSchedulerLegacy, DEBUG_TYPE,
-                      "Machine Instruction Scheduler", false, false)
-INITIALIZE_PASS_DEPENDENCY(AAResultsWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineLoopInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(SlotIndexesWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(LiveIntervalsWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineBlockFrequencyInfoWrapperPass);
-INITIALIZE_PASS_END(MachineSchedulerLegacy, DEBUG_TYPE,
-                    "Machine Instruction Scheduler", false, false)
+PASS_INFO(MachineSchedulerLegacy, "Machine Instruction Scheduler", false, false)
 
 MachineSchedulerLegacy::MachineSchedulerLegacy() : MachineFunctionPass(ID) {}
 
@@ -220,17 +209,10 @@ void MachineSchedulerLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   MachineFunctionPass::getAnalysisUsage(AU);
 }
 
-char PostMachineSchedulerLegacy::ID = 0;
+const PassInfo &llvm::PostMachineSchedulerID = PostMachineSchedulerLegacy::ID;
 
-char &llvm::PostMachineSchedulerID = PostMachineSchedulerLegacy::ID;
-
-INITIALIZE_PASS_BEGIN(PostMachineSchedulerLegacy, "postmisched",
-                      "PostRA Machine Instruction Scheduler", false, false)
-INITIALIZE_PASS_DEPENDENCY(AAResultsWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineLoopInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineRegisterClassInfoWrapperPass)
-INITIALIZE_PASS_END(PostMachineSchedulerLegacy, "postmisched",
-                    "PostRA Machine Instruction Scheduler", false, false)
+PASS_INFO(PostMachineSchedulerLegacy, "PostRA Machine Instruction Scheduler",
+          false, false)
 
 PostMachineSchedulerLegacy::PostMachineSchedulerLegacy()
     : MachineFunctionPass(ID) {}

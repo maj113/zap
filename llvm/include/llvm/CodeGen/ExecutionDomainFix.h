@@ -117,7 +117,7 @@ struct DomainValue {
 
 class LLVM_ABI ExecutionDomainFixLegacy : public MachineFunctionPass {
 public:
-  static char ID; // Pass identification, replacement for typeid
+  static const PassInfo ID; // Pass identification, replacement for typeid
 
   ExecutionDomainFixLegacy() : MachineFunctionPass(ID) {}
 

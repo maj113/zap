@@ -17,17 +17,14 @@
 #include "llvm/IR/Function.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/PassManager.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include <cstdint>
 #include <vector>
 
 using namespace llvm;
 
-INITIALIZE_PASS(PhysicalRegisterUsageInfoWrapperLegacy, "reg-usage-info",
-                "Register Usage Information Storage", false, true)
-
-char PhysicalRegisterUsageInfoWrapperLegacy::ID = 0;
+PASS_INFO(PhysicalRegisterUsageInfoWrapperLegacy,
+          "Register Usage Information Storage", false, true)
 
 bool PhysicalRegisterUsageInfo::doInitialization(Module &M) {
   RegMasks.reserve(M.size());

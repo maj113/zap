@@ -39,7 +39,6 @@
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 
@@ -676,7 +675,7 @@ private:
 
 class EarlyIfConverterLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
   EarlyIfConverterLegacy() : MachineFunctionPass(ID) {}
   void getAnalysisUsage(AnalysisUsage &AU) const override;
   bool runOnMachineFunction(MachineFunction &MF) override;
@@ -684,16 +683,9 @@ public:
 };
 } // end anonymous namespace
 
-char EarlyIfConverterLegacy::ID = 0;
-char &llvm::EarlyIfConverterLegacyID = EarlyIfConverterLegacy::ID;
+const PassInfo &llvm::EarlyIfConverterLegacyID = EarlyIfConverterLegacy::ID;
 
-INITIALIZE_PASS_BEGIN(EarlyIfConverterLegacy, DEBUG_TYPE, "Early If Converter",
-                      false, false)
-INITIALIZE_PASS_DEPENDENCY(MachineBranchProbabilityInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineDominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineTraceMetricsWrapperPass)
-INITIALIZE_PASS_END(EarlyIfConverterLegacy, DEBUG_TYPE, "Early If Converter",
-                    false, false)
+PASS_INFO(EarlyIfConverterLegacy, "Early If Converter", false, false)
 
 void EarlyIfConverterLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.addPreserved<MachineRegisterClassInfoWrapperPass>();

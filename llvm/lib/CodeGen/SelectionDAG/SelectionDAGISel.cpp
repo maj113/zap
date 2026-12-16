@@ -75,7 +75,6 @@
 #include "llvm/IR/Type.h"
 #include "llvm/IR/User.h"
 #include "llvm/IR/Value.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/MC/MCInstrDesc.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/BranchProbability.h"
@@ -212,13 +211,8 @@ void TargetLowering::AdjustInstrPostInstrSelection(MachineInstr &MI,
 //===----------------------------------------------------------------------===//
 
 SelectionDAGISelLegacy::SelectionDAGISelLegacy(
-    char &ID, std::unique_ptr<SelectionDAGISel> S)
-    : MachineFunctionPass(ID), Selector(std::move(S)) {
-  initializeBranchProbabilityInfoWrapperPassPass(
-      *PassRegistry::getPassRegistry());
-  initializeAAResultsWrapperPassPass(*PassRegistry::getPassRegistry());
-  initializeTargetLibraryInfoWrapperPassPass(*PassRegistry::getPassRegistry());
-}
+    const PassInfo &ID, std::unique_ptr<SelectionDAGISel> S)
+    : MachineFunctionPass(ID), Selector(std::move(S)) {}
 
 bool SelectionDAGISelLegacy::runOnMachineFunction(MachineFunction &MF) {
   // Decide what flavour of variable location debug-info will be used, before
@@ -248,12 +242,7 @@ struct SelectionDAGISel::LoweringState {
 SelectionDAGISel::SelectionDAGISel(TargetMachine &tm, CodeGenOptLevel OL)
     : TM(tm), Lowering(new LoweringState(tm, OL)),
       FuncInfo(&Lowering->FuncInfo), CurDAG(&Lowering->DAG),
-      SDB(&Lowering->SDB), OptLevel(OL) {
-  initializeBranchProbabilityInfoWrapperPassPass(
-      *PassRegistry::getPassRegistry());
-  initializeAAResultsWrapperPassPass(*PassRegistry::getPassRegistry());
-  initializeTargetLibraryInfoWrapperPassPass(*PassRegistry::getPassRegistry());
-}
+      SDB(&Lowering->SDB), OptLevel(OL) {}
 
 SelectionDAGISel::~SelectionDAGISel() { delete Lowering; }
 

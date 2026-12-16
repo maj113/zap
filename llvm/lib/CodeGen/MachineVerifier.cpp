@@ -58,7 +58,6 @@
 #include "llvm/IR/Function.h"
 #include "llvm/IR/InlineAsm.h"
 #include "llvm/IR/Instructions.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/MC/LaneBitmask.h"
 #include "llvm/MC/MCDwarf.h"
 #include "llvm/MC/MCInstrDesc.h"
@@ -326,7 +325,7 @@ struct MachineVerifier {
 };
 
 struct MachineVerifierLegacyPass : public MachineFunctionPass {
-  static char ID; // Pass ID, replacement for typeid
+  static const PassInfo ID; // Pass ID, replacement for typeid
 
   const std::string Banner;
 
@@ -355,10 +354,8 @@ struct MachineVerifierLegacyPass : public MachineFunctionPass {
 
 } // end anonymous namespace
 
-char MachineVerifierLegacyPass::ID = 0;
-
-INITIALIZE_PASS(MachineVerifierLegacyPass, "machineverifier",
-                "Verify generated machine code", false, false)
+PASS_INFO(MachineVerifierLegacyPass, "Verify generated machine code", false,
+          false)
 
 FunctionPass *llvm::createMachineVerifierPass(const std::string &Banner) {
   return new MachineVerifierLegacyPass(Banner);

@@ -79,15 +79,11 @@ private:
 /// There are some additional requirements for any client pass that wants to use
 /// the analysis:
 ///
-/// 1. The pass needs to initialize dependent passes with:
-///
-///   INITIALIZE_PASS_DEPENDENCY(LazyBFIPass)
-///
-/// 2. Similarly, getAnalysisUsage should call:
+/// 1. getAnalysisUsage should call:
 ///
 ///   LazyBlockFrequencyInfoPass::getLazyBFIAnalysisUsage(AU)
 ///
-/// 3. The computed BFI should be requested with
+/// 2. The computed BFI should be requested with
 ///    getAnalysis<LazyBlockFrequencyInfoPass>().getBFI() before either
 ///    CycleInfo or BPI could be invalidated for example by changing the CFG.
 ///
@@ -101,7 +97,7 @@ private:
       LBFI;
 
 public:
-  static char ID;
+  static const PassInfo ID;
 
   LazyBlockFrequencyInfoPass();
 

@@ -18,7 +18,6 @@
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/Module.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Target/TargetMachine.h"
 
@@ -30,7 +29,7 @@ namespace {
 
 class LowerEmuTLS : public ModulePass {
 public:
-  static char ID; // Pass identification, replacement for typeid
+  static const PassInfo ID; // Pass identification, replacement for typeid
   LowerEmuTLS() : ModulePass(ID) {}
 
   bool runOnModule(Module &M) override;
@@ -50,11 +49,8 @@ static void copyLinkageVisibility(Module &M, const GlobalVariable *from,
   }
 }
 
-char LowerEmuTLS::ID = 0;
-
-INITIALIZE_PASS(LowerEmuTLS, DEBUG_TYPE,
-                "Add __emutls_[vt]. variables for emultated TLS model", false,
-                false)
+PASS_INFO(LowerEmuTLS, "Add __emutls_[vt]. variables for emultated TLS model",
+          false, false)
 
 ModulePass *llvm::createLowerEmuTLSPass() { return new LowerEmuTLS(); }
 

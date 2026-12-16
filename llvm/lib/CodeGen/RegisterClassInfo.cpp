@@ -21,7 +21,6 @@
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
@@ -270,17 +269,11 @@ unsigned RegisterClassInfo::computePSetLimit(unsigned Idx) const {
   return RegPressureSetLimit - ReservedRegWeight;
 }
 
-INITIALIZE_PASS(MachineRegisterClassInfoWrapperPass,
-                "machine-register-class-info",
-                "Machine Register Class Info Analysis", true, true)
-
-char MachineRegisterClassInfoWrapperPass::ID = 0;
+PASS_INFO(MachineRegisterClassInfoWrapperPass,
+          "Machine Register Class Info Analysis", true, true)
 
 MachineRegisterClassInfoWrapperPass::MachineRegisterClassInfoWrapperPass()
-    : MachineFunctionPass(ID), RCI() {
-  PassRegistry &Registry = *PassRegistry::getPassRegistry();
-  initializeMachineRegisterClassInfoWrapperPassPass(Registry);
-}
+    : MachineFunctionPass(ID), RCI() {}
 
 bool MachineRegisterClassInfoWrapperPass::runOnMachineFunction(
     MachineFunction &MF) {
