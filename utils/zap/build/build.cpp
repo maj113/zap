@@ -1315,7 +1315,8 @@ static int wait_child(Child* children, int n, int* status) {
                     --live_children;
                     return i;
                 }
-        if (busy_workers) { /* a reply or a worker's end (its socket), or a child's end (a pidfd each) */
+        /* a reply or a worker's end (its socket), a child's end (a pidfd each), or the nearest deadline */
+        if (busy_workers || wait >= 0) {
             PollFd fds[64];
             int owner[64];
             uint32_t m = 0;
@@ -1377,13 +1378,8 @@ static int wait_child(Child* children, int n, int* status) {
             continue;
         }
         int st = 0;
-        long pid = syscall4(kSysWait4, -1, (long)&st, wait < 0 ? 0 : 1 /* WNOHANG */, 0);
+        long pid = syscall4(kSysWait4, -1, (long)&st, 0, 0);
         if (pid < 0) die("no child to wait for");
-        if (!pid) { /* a deadline is near: look again within 5 ms */
-            TimeSpec pause = {0, (wait < 5 ? wait : 5) * 1000000};
-            sys_nanosleep(&pause);
-            continue;
-        }
         ended.push(pid);
         ended.push(exit_status(st));
 #endif
