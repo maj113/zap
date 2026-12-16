@@ -55,7 +55,7 @@ FunctionPass *createAArch64PTrueCoalescingLegacyPass();
 
 FunctionPass *createAArch64CollectLOHPass();
 FunctionPass *createAArch64SRLTDefineSuperRegsLegacyPass();
-Pass *createSVEShuffleOptsPass();
+FunctionPass *createSVEShuffleOptsPass();
 
 } // end namespace llvm
 

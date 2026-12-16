@@ -32,9 +32,10 @@ class Pass;
 //===----------------------------------------------------------------------===//
 //
 // LoopStrengthReduce - This pass is strength reduces GEP instructions that use
-// a loop's canonical induction variable as one of their indices.
+// a loop's canonical induction variable as one of their indices. On each loop
+// it first canonicalizes the freeze instructions (canonicalizeFreezeInLoop).
 //
-LLVM_ABI Pass *createLoopStrengthReducePass();
+LLVM_ABI FunctionPass *createLoopStrengthReducePass();
 
 //===----------------------------------------------------------------------===//
 

@@ -16,7 +16,6 @@
 #include "llvm/Analysis/CodeMetrics.h"
 #include "llvm/Analysis/LoopAnalysisManager.h"
 #include "llvm/Analysis/LoopInfo.h"
-#include "llvm/Analysis/LoopPass.h"
 #include "llvm/Analysis/ScalarEvolutionExpressions.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/Config/llvm-config.h"
@@ -27,8 +26,6 @@
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 using namespace llvm;
-
-PASS_INFO(IVUsersWrapperPass, "Induction Variable Users", false, true)
 
 /// isInteresting - Test whether the given expression is "interesting" when
 /// used by the given expression, within the context of analyzing the
@@ -237,29 +234,6 @@ void IVUsers::releaseMemory() {
   Processed.clear();
   IVUses.clear();
 }
-
-IVUsersWrapperPass::IVUsersWrapperPass() : LoopPass(ID) {}
-
-void IVUsersWrapperPass::getAnalysisUsage(AnalysisUsage &AU) const {
-  AU.addRequired<AssumptionCacheTracker>();
-  AU.addRequired<LoopInfoWrapperPass>();
-  AU.addRequired<DominatorTreeWrapperPass>();
-  AU.addRequired<ScalarEvolutionWrapperPass>();
-  AU.setPreservesAll();
-}
-
-bool IVUsersWrapperPass::runOnLoop(Loop *L, LPPassManager &LPM) {
-  auto *AC = &getAnalysis<AssumptionCacheTracker>().getAssumptionCache(
-      *L->getHeader()->getParent());
-  auto *LI = &getAnalysis<LoopInfoWrapperPass>().getLoopInfo();
-  auto *DT = &getAnalysis<DominatorTreeWrapperPass>().getDomTree();
-  auto *SE = &getAnalysis<ScalarEvolutionWrapperPass>().getSE();
-
-  IU.reset(new IVUsers(L, AC, LI, DT, SE));
-  return false;
-}
-
-void IVUsersWrapperPass::releaseMemory() { IU->releaseMemory(); }
 
 /// getReplacementExpr - Return a SCEV expression which computes the
 /// value of the OperandValToReplace.

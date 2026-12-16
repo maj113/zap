@@ -74,6 +74,7 @@
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/Constants.h"
+#include "llvm/IR/Dominators.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicInst.h"
@@ -230,32 +231,39 @@ static bool processLoop(Loop &L, const AArch64Subtarget &ST, DataLayout DL) {
 }
 
 namespace {
-struct SVEShuffleOpts : public LoopPass {
+/// Runs the optimizations on each loop of a function (runLoopPasses).
+struct SVEShuffleOpts : public FunctionPass {
   static const PassInfo ID; // Pass identification, replacement for typeid
-  SVEShuffleOpts() : LoopPass(ID) {}
+  SVEShuffleOpts() : FunctionPass(ID) {}
 
-  bool runOnLoop(Loop *L, LPPassManager &PM) override {
-    if (skipLoop(L))
-      return false;
-
+  bool runOnFunction(Function &F) override {
     TargetPassConfig &TPC = getAnalysis<TargetPassConfig>();
     const AArch64TargetMachine &TM = TPC.getTM<AArch64TargetMachine>();
-    const Function *F = L->getHeader()->getParent();
-    const AArch64Subtarget &ST = *TM.getSubtargetImpl(*F);
-
-    return processLoop(*L, ST, F->getDataLayout());
+    auto Optimize = [&](Loop &L) {
+      return !F.hasOptNone() &&
+             processLoop(L, *TM.getSubtargetImpl(F), F.getDataLayout());
+    };
+    LoopPassBody Passes[] = {{"SVE Shuffle Optimizations", Optimize}};
+    return runLoopPasses(
+        F, getAnalysis<LoopInfoWrapperPass>().getLoopInfo(), Passes);
   }
 
   void getAnalysisUsage(AnalysisUsage &AU) const override {
+    // The optimizations preserve the CFG; the pass preserves all analyses, as
+    // the loop pass manager that ran them did (see LoopPass.h).
     AU.addRequired<TargetPassConfig>();
-    AU.setPreservesCFG();
+    AU.addRequired<LoopInfoWrapperPass>();
+    AU.addRequired<DominatorTreeWrapperPass>();
+    AU.setPreservesAll();
   }
 
   StringRef getPassName() const override { return "SVE Shuffle Optimizations"; }
 };
 } // end anonymous namespace
 
-PASS_INFO(SVEShuffleOpts, "SVE Shuffle Optimizations", false, false)
+LLVM_REQUIRE_CONSTANT_INITIALIZATION const PassInfo SVEShuffleOpts::ID(
+    "SVE Shuffle Optimizations", callDefaultCtor<SVEShuffleOpts>, false, false,
+    /*runsLoopPasses=*/true);
 
-Pass *llvm::createSVEShuffleOptsPass() { return new SVEShuffleOpts(); }
+FunctionPass *llvm::createSVEShuffleOptsPass() { return new SVEShuffleOpts(); }
 

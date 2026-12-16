@@ -67,9 +67,16 @@ void PMDataManager::emitInstrCountChangedRemark(
   // that the only passes that return non-null with getAsPMDataManager are pass
   // managers.) The reason we have to do this is to avoid emitting remarks for
   // CGSCC passes.
-  if (P->getAsPMDataManager())
+  if (P->getAsPMDataManager() || P->getPassID()->runsLoopPasses())
     return;
+  emitInstrCountChangedRemark(P->getPassName(), M, Delta, CountBefore,
+                              FunctionToInstrCount, F);
+}
 
+void PMDataManager::emitInstrCountChangedRemark(
+    StringRef PassName, Module &M, int64_t Delta, unsigned CountBefore,
+    StringMap<std::pair<unsigned, unsigned>> &FunctionToInstrCount,
+    Function *F) {
   // Set to true if this isn't a module pass or CGSCC pass.
   bool CouldOnlyImpactOneFunction = (F != nullptr);
 
@@ -119,7 +126,7 @@ void PMDataManager::emitInstrCountChangedRemark(
                                DiagnosticLocation(), &BB);
   // FIXME: Move ore namespace to DiagnosticInfo so that we can use it. This
   // would let us use NV instead of DiagnosticInfoOptimizationBase::Argument.
-  R << DiagnosticInfoOptimizationBase::Argument("Pass", P->getPassName())
+  R << DiagnosticInfoOptimizationBase::Argument("Pass", PassName)
     << ": IR instruction count changed from "
     << DiagnosticInfoOptimizationBase::Argument("IRInstrsBefore", CountBefore)
     << " to "
@@ -127,9 +134,6 @@ void PMDataManager::emitInstrCountChangedRemark(
     << "; Delta: "
     << DiagnosticInfoOptimizationBase::Argument("DeltaInstrCount", Delta);
   F->getContext().diagnose(R); // Not using ORE for layering reasons.
-
-  // Emit per-function size change remarks separately.
-  std::string PassName = P->getPassName().str();
 
   // Helper lambda that emits a remark when the size of a function has changed.
   auto EmitFunctionSizeChangedRemark = [&FunctionToInstrCount, &F, &BB,
@@ -582,9 +586,6 @@ void PMTopLevelManager::schedulePass(Pass *P) {
   // TODO : Allocate function manager for this pass, other wise required set
   // may be inserted into previous function manager
 
-  // Give pass a chance to prepare the stage.
-  P->preparePassManager(activeStack);
-
   // If P is an analysis pass and it is available then do not
   // generate the analysis again. Stale analysis info should not be
   // available at this point.
@@ -702,22 +703,6 @@ void PMDataManager::recordAvailableAnalysis(Pass *P) {
   AnalysisID PI = P->getPassID();
 
   AvailableAnalysis[PI] = P;
-}
-
-// Return true if P preserves high level analysis used by other
-// passes managed by this manager
-bool PMDataManager::preserveHigherLevelAnalysis(Pass *P) {
-  AnalysisUsage *AnUsage = TPM->findAnalysisUsage(P);
-  if (AnUsage->getPreservesAll())
-    return true;
-
-  for (Pass *P1 : HigherLevelAnalysis) {
-    if (P1->getAsImmutablePass() == nullptr &&
-        !AnUsage->preserves(P1->getPassID()))
-      return false;
-  }
-
-  return true;
 }
 
 /// verifyPreservedAnalysis -- Verify analysis preserved by pass P.
@@ -842,8 +827,6 @@ void PMDataManager::add(Pass *P, bool ProcessAnalysis) {
     else if (PDepth > RDepth) {
       // Let the parent claim responsibility of last use
       TransferLastUses.push_back(PUsed);
-      // Keep track of higher level analysis used by this manager.
-      HigherLevelAnalysis.push_back(PUsed);
     } else
       llvm_unreachable("Unable to accommodate Used Pass");
   }
@@ -856,7 +839,9 @@ void PMDataManager::add(Pass *P, bool ProcessAnalysis) {
   TPM->setLastUser(LastUses, P);
 
   if (!TransferLastUses.empty()) {
-    Pass *My_PM = getAsPass();
+    // A function pass that runs loop passes stands for the loop pass manager
+    // that ran them (PassInfo::runsLoopPasses).
+    Pass *My_PM = P->getPassID()->runsLoopPasses() ? P : getAsPass();
     TPM->setLastUser(TransferLastUses, My_PM);
     TransferLastUses.clear();
   }

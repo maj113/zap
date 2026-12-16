@@ -311,10 +311,6 @@ public:
     llvm::fill(InheritedAnalysis, nullptr);
   }
 
-  // Return true if P preserves high level analysis used by other
-  // passes that are managed by this manager.
-  bool preserveHigherLevelAnalysis(Pass *P);
-
   /// Populate UsedPasses with analysis pass that are used or required by pass
   /// P and are available. Populate ReqPassNotAvailable with analysis pass that
   /// are required by pass P but are not available.
@@ -365,7 +361,7 @@ public:
   /// Set the initial size of the module if the user has specified that they
   /// want remarks for size.
   /// Returns 0 if the remark was not requested.
-  unsigned initSizeRemarkInfo(
+  static unsigned initSizeRemarkInfo(
       Module &M,
       StringMap<std::pair<unsigned, unsigned>> &FunctionToInstrCount);
 
@@ -379,10 +375,18 @@ public:
   /// \p P, and the second member is the IR count of the \p Function after
   /// running \p P.
   void emitInstrCountChangedRemark(
+  ///
+  /// Pass managers, and passes that emit these remarks for the passes they
+  /// run (PassInfo::runsLoopPasses), emit none for themselves.
       Pass *P, Module &M, int64_t Delta, unsigned CountBefore,
       StringMap<std::pair<unsigned, unsigned>> &FunctionToInstrCount,
       Function *F = nullptr);
 
+  /// As above, for the pass named \p PassName.
+  static void emitInstrCountChangedRemark(
+      StringRef PassName, Module &M, int64_t Delta, unsigned CountBefore,
+      StringMap<std::pair<unsigned, unsigned>> &FunctionToInstrCount,
+      Function *F);
 protected:
   // Top level manager.
   PMTopLevelManager *TPM = nullptr;
@@ -401,10 +405,6 @@ private:
   // the required analysis pass is scheduled to run before the pass itself is
   // scheduled to run.
   DenseMap<AnalysisID, Pass*> AvailableAnalysis;
-
-  // Collection of higher level analysis used by the pass managed by
-  // this manager.
-  SmallVector<Pass *, 16> HigherLevelAnalysis;
 
   unsigned Depth = 0;
 };

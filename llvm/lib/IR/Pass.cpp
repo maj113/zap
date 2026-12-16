@@ -43,10 +43,6 @@ PassManagerType ModulePass::getPotentialPassManagerType() const {
 
 StringRef Pass::getPassName() const { return PassID->getPassName(); }
 
-void Pass::preparePassManager(PMStack &) {
-  // By default, don't do anything.
-}
-
 PassManagerType Pass::getPotentialPassManagerType() const {
   // Default implementation.
   return PMT_Unknown;

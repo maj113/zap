@@ -33,27 +33,14 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/Analysis/IVDescriptors.h"
 #include "llvm/Analysis/LoopInfo.h"
-#include "llvm/Analysis/LoopPass.h"
 #include "llvm/Analysis/ScalarEvolution.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/Dominators.h"
-#include "llvm/Pass.h"
 #include "llvm/Transforms/Utils.h"
 
 using namespace llvm;
 
 namespace {
-
-class CanonicalizeFreezeInLoops : public LoopPass {
-public:
-  static const PassInfo ID;
-
-  CanonicalizeFreezeInLoops();
-
-private:
-  bool runOnLoop(Loop *L, LPPassManager &LPM) override;
-  void getAnalysisUsage(AnalysisUsage &AU) const override;
-};
 
 class CanonicalizeFreezeInLoopsImpl {
   Loop *L;
@@ -199,31 +186,7 @@ bool CanonicalizeFreezeInLoopsImpl::run() {
   return true;
 }
 
-CanonicalizeFreezeInLoops::CanonicalizeFreezeInLoops() : LoopPass(ID) {}
-
-void CanonicalizeFreezeInLoops::getAnalysisUsage(AnalysisUsage &AU) const {
-  AU.addPreservedID(LoopSimplifyID);
-  AU.addRequired<LoopInfoWrapperPass>();
-  AU.addPreserved<LoopInfoWrapperPass>();
-  AU.addRequiredID(LoopSimplifyID);
-  AU.addRequired<ScalarEvolutionWrapperPass>();
-  AU.addPreserved<ScalarEvolutionWrapperPass>();
-  AU.addRequired<DominatorTreeWrapperPass>();
-  AU.addPreserved<DominatorTreeWrapperPass>();
-}
-
-bool CanonicalizeFreezeInLoops::runOnLoop(Loop *L, LPPassManager &) {
-  if (skipLoop(L))
-    return false;
-
-  auto &SE = getAnalysis<ScalarEvolutionWrapperPass>().getSE();
-  auto &DT = getAnalysis<DominatorTreeWrapperPass>().getDomTree();
-  return CanonicalizeFreezeInLoopsImpl(L, SE, DT).run();
-}
-
-PASS_INFO(CanonicalizeFreezeInLoops,
-          "Canonicalize Freeze Instructions in Loops", false, false)
-
-Pass *llvm::createCanonicalizeFreezeInLoopsPass() {
-  return new CanonicalizeFreezeInLoops();
+bool llvm::canonicalizeFreezeInLoop(Loop &L, ScalarEvolution &SE,
+                                    DominatorTree &DT) {
+  return CanonicalizeFreezeInLoopsImpl(&L, SE, DT).run();
 }

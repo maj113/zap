@@ -58,13 +58,11 @@ enum PassManagerType {
   PMT_ModulePassManager = 1, ///< MPPassManager
   PMT_CallGraphPassManager,  ///< CGPassManager
   PMT_FunctionPassManager,   ///< FPPassManager
-  PMT_LoopPassManager,       ///< LPPassManager
   PMT_Last
 };
 
 // Different types of passes.
 enum PassKind {
-  PT_Loop,
   PT_Function,
   PT_CallGraphSCC,
   PT_Module,
@@ -120,9 +118,6 @@ public:
   /// PMS is the stack of available pass manager.
   virtual void assignPassManager(PMStack &,
                                  PassManagerType) {}
-
-  /// Check if available pass managers are suitable for this pass or not.
-  virtual void preparePassManager(PMStack &);
 
   ///  Return what kind of Pass Manager can manage this pass.
   virtual PassManagerType getPotentialPassManagerType() const;

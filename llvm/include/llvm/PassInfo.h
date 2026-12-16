@@ -34,12 +34,13 @@ private:
   NormalCtor_t NormalCtor; // Creates the pass; null if it never is.
   bool IsCFGOnlyPass;      // Pass only looks at the CFG.
   bool IsAnalysis;         // True if an analysis pass.
+  bool RunsLoopPasses;     // A function pass that runs loop passes.
 
 public:
   constexpr PassInfo(StringRef name, NormalCtor_t normal, bool isCFGOnly,
-                     bool is_analysis)
+                     bool is_analysis, bool runsLoopPasses = false)
       : PassName(name), NormalCtor(normal), IsCFGOnlyPass(isCFGOnly),
-        IsAnalysis(is_analysis) {}
+        IsAnalysis(is_analysis), RunsLoopPasses(runsLoopPasses) {}
 
   PassInfo(const PassInfo &) = delete;
   PassInfo &operator=(const PassInfo &) = delete;
@@ -52,6 +53,15 @@ public:
   /// isCFGOnlyPass - return true if this pass only looks at the CFG for the
   /// function.
   bool isCFGOnlyPass() const { return IsCFGOnlyPass; }
+
+  /// Whether the pass is a function pass that runs loop passes
+  /// (llvm/Analysis/LoopPass.h). The pass manager treats it as the loop pass
+  /// manager that ran them: it is the last user of the module-level analyses
+  /// that it uses (so they are freed after it unless a later pass of the same
+  /// function pass manager uses them), and it emits the size remarks
+  /// (-Rpass-analysis=size-info) of its passes, so the pass manager emits none
+  /// for it.
+  bool runsLoopPasses() const { return RunsLoopPasses; }
 
   /// createPass() - Use this method to create an instance of this pass.
   Pass *createPass() const {
