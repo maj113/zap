@@ -612,10 +612,9 @@ Span *RunCache[RunUnits + 1]; // Under RegionLock.
 size_t RunCacheBytes;
 
 /// A run of at least \p Units units (at most a quarter more), or null when
-/// the region has none; \p Fresh tells whether it reads as zeros.
-void *allocateRun(size_t Units, bool *Fresh) {
+/// the region has none.
+void *allocateRun(size_t Units) {
   Span *S = nullptr;
-  bool New = false;
   RegionLock.lock();
   for (size_t N = Units; N <= Units + Units / 4 && N <= RunUnits; ++N)
     if ((S = RunCache[N])) {
@@ -633,14 +632,11 @@ void *allocateRun(size_t Units, bool *Fresh) {
     S = &Region.Spans[FreshUnit];
     FreshUnit += Units;
     S->Carved = uint32_t(Units);
-    New = true;
   }
   RegionLock.unlock();
   if (!S)
     return nullptr;
   S->State = SpanRun;
-  if (Fresh)
-    *Fresh = New;
   return unitAddress(S);
 }
 
@@ -753,19 +749,21 @@ void eraseLarge(LargeBlock *Entry) {
 }
 
 /// A block of \p Bytes at a multiple of \p Alignment: a run, or else its own
-/// mapping; \p Fresh tells whether it reads as zeros.
+/// mapping. A \p Zeroed block (calloc's) is a new mapping, which reads as
+/// zeros: zeroing a kept run or mapping would touch every page, and a large
+/// zeroed block is often a sparse table, most of whose pages stay untouched.
 LLVM_ATTRIBUTE_NOINLINE void *allocateLarge(size_t Bytes, size_t Alignment,
-                                            bool *Fresh) {
+                                            bool Zeroed) {
   if (Bytes > (size_t(1) << 47))
     return nullptr;
-  if (Bytes <= (RunUnits << UnitShift) && Alignment <= UnitSize)
-    if (void *Block = allocateRun((Bytes + UnitSize - 1) >> UnitShift, Fresh))
+  if (!Zeroed && Bytes <= (RunUnits << UnitShift) && Alignment <= UnitSize)
+    if (void *Block = allocateRun((Bytes + UnitSize - 1) >> UnitShift))
       return Block;
   size_t Need = alignUp(Bytes, PageSize);
   char *Map = nullptr;
   size_t MapBytes = 0;
   LargeLock.lock();
-  if (Alignment <= MapAlignment) {
+  if (!Zeroed && Alignment <= MapAlignment) {
     // The smallest kept mapping that fits without wasting a quarter.
     unsigned Best = CacheSlots;
     for (unsigned I = 0; I < CacheCount; ++I)
@@ -780,8 +778,6 @@ LLVM_ATTRIBUTE_NOINLINE void *allocateLarge(size_t Bytes, size_t Alignment,
     }
   }
   LargeLock.unlock();
-  if (Fresh)
-    *Fresh = !Map;
   if (!Map) {
     MapBytes = Need + (Alignment > MapAlignment ? Alignment : 0);
     Map = static_cast<char *>(pages::tryMap(MapBytes));
@@ -838,7 +834,7 @@ LLVM_ATTRIBUTE_ALWAYS_INLINE void *allocate(size_t Bytes) {
     return allocateSmall(classOf(Bytes));
   if (!Bytes)
     return allocateSmall(0);
-  return allocateLarge(Bytes, PageSize, nullptr);
+  return allocateLarge(Bytes, PageSize, false);
 }
 
 LLVM_ATTRIBUTE_ALWAYS_INLINE void deallocate(void *Block) {
@@ -886,11 +882,7 @@ void *allocateZeroed(size_t Count, size_t Size) {
       __builtin_memset(Block, 0, Bytes);
     return Block;
   }
-  bool Fresh;
-  void *Block = allocateLarge(Bytes, PageSize, &Fresh);
-  if (Block && !Fresh)
-    __builtin_memset(Block, 0, Bytes);
-  return Block;
+  return allocateLarge(Bytes, PageSize, /*Zeroed=*/true);
 }
 
 void *allocateAligned(size_t Alignment, size_t Bytes) {
@@ -909,7 +901,7 @@ void *allocateAligned(size_t Alignment, size_t Bytes) {
     return allocateSmall(Class);
   }
   return allocateLarge(Bytes, Alignment < PageSize ? PageSize : Alignment,
-                       nullptr);
+                       false);
 }
 
 } // namespace
