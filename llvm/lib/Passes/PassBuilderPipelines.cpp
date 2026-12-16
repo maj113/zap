@@ -148,19 +148,19 @@ void PassBuilder::invokePipelineStartEPCallbacks(ModulePassManager &MPM,
     C(MPM, Level);
 }
 void PassBuilder::invokePipelineEarlySimplificationEPCallbacks(
-    ModulePassManager &MPM, OptimizationLevel Level, ThinOrFullLTOPhase Phase) {
+    ModulePassManager &MPM, OptimizationLevel Level, LTOPhase Phase) {
   for (auto &C : PipelineEarlySimplificationEPCallbacks)
     C(MPM, Level, Phase);
 }
 
 // Helper to check if the current compilation phase is preparing for LTO
-static bool isLTOPreLink(ThinOrFullLTOPhase Phase) {
-  return Phase == ThinOrFullLTOPhase::FullLTOPreLink;
+static bool isLTOPreLink(LTOPhase Phase) {
+  return Phase == LTOPhase::PreLink;
 }
 
 // Helper to check if the current compilation phase is the LTO backend
-static bool isLTOPostLink(ThinOrFullLTOPhase Phase) {
-  return Phase == ThinOrFullLTOPhase::FullLTOPostLink;
+static bool isLTOPostLink(LTOPhase Phase) {
+  return Phase == LTOPhase::PostLink;
 }
 
 // Helper to wrap conditionally Coro passes.
@@ -183,7 +183,7 @@ static InlineParams getInlineParamsFromOptLevel(const LLVMContext &Context,
 // TODO: Investigate the cost/benefit of tail call elimination on debugging.
 FunctionPassManager
 PassBuilder::buildO1FunctionSimplificationPipeline(OptimizationLevel Level,
-                                                   ThinOrFullLTOPhase Phase) {
+                                                   LTOPhase Phase) {
 
   FunctionPassManager FPM;
 
@@ -301,7 +301,7 @@ PassBuilder::buildO1FunctionSimplificationPipeline(OptimizationLevel Level,
 
 FunctionPassManager
 PassBuilder::buildFunctionSimplificationPipeline(OptimizationLevel Level,
-                                                 ThinOrFullLTOPhase Phase) {
+                                                 LTOPhase Phase) {
   assert(Level != OptimizationLevel::O0 && "Must request optimizations!");
 
   // The O1 pipeline has a separate pipeline creation function to simplify
@@ -482,7 +482,7 @@ void PassBuilder::addRequiredLTOPreLinkPasses(ModulePassManager &MPM) {
 
 void PassBuilder::addPreInlinerPasses(ModulePassManager &MPM,
                                       OptimizationLevel Level,
-                                      ThinOrFullLTOPhase LTOPhase) {
+                                      LTOPhase Phase) {
   assert(Level != OptimizationLevel::O0 && "Not expecting O0 here!");
   InlineParams IP;
 
@@ -584,7 +584,7 @@ void PassBuilder::addPGOInstrPassesForO0(ModulePassManager &MPM,
 
 ModuleInlinerWrapperPass
 PassBuilder::buildInlinerPipeline(OptimizationLevel Level,
-                                  ThinOrFullLTOPhase Phase) {
+                                  LTOPhase Phase) {
   InlineParams IP;
   if (PTO.InlinerThreshold == -1)
     IP = ::getInlineParamsFromOptLevel(Context, Level);
@@ -654,12 +654,12 @@ PassBuilder::buildInlinerPipeline(OptimizationLevel Level,
 
 ModulePassManager
 PassBuilder::buildModuleSimplificationPipeline(OptimizationLevel Level,
-                                               ThinOrFullLTOPhase Phase) {
+                                               LTOPhase Phase) {
   assert(Level != OptimizationLevel::O0 &&
          "Should not be used for O0 pipeline");
 
   assert(!isLTOPostLink(Phase) &&
-         "FullLTOPostLink shouldn't call buildModuleSimplificationPipeline!");
+         "PostLink shouldn't call buildModuleSimplificationPipeline!");
 
   ModulePassManager MPM;
 
@@ -750,7 +750,7 @@ PassBuilder::buildModuleSimplificationPipeline(OptimizationLevel Level,
 
 void PassBuilder::addVectorPasses(OptimizationLevel Level,
                                   FunctionPassManager &FPM,
-                                  ThinOrFullLTOPhase LTOPhase) {
+                                  LTOPhase Phase) {
   FPM.addPass(LoopVectorizePass(
       LoopVectorizeOptions(!PTO.LoopInterleaving, !PTO.LoopVectorization)));
 
@@ -758,7 +758,7 @@ void PassBuilder::addVectorPasses(OptimizationLevel Level,
   // the link-time inliner sees it gives smaller code, but the cleanups, the
   // unroll and LICM below all run again on the merged module, so here they
   // only cost compile time (and make the images larger).
-  if (isLTOPreLink(LTOPhase)) {
+  if (isLTOPreLink(Phase)) {
     if (PTO.SLPVectorization)
       FPM.addPass(SLPVectorizerPass());
     FPM.addPass(VectorCombinePass());
@@ -770,7 +770,7 @@ void PassBuilder::addVectorPasses(OptimizationLevel Level,
   FPM.addPass(DropUnnecessaryAssumesPass(/*DropDereferenceable=*/true));
 
   FPM.addPass(InferAlignmentPass());
-  if (isLTOPostLink(LTOPhase)) {
+  if (isLTOPostLink(Phase)) {
     // The vectorizer may have significantly shortened a loop body; unroll
     // again. Unroll small loops to hide loop backedge latency and saturate any
     // parallel execution resources of an out-of-order processor. We also then
@@ -800,7 +800,7 @@ void PassBuilder::addVectorPasses(OptimizationLevel Level,
                                      /*AggregateToVector=*/true)));
   }
 
-  if (!isLTOPostLink(LTOPhase)) {
+  if (!isLTOPostLink(Phase)) {
     // Eliminate loads by forwarding stores from the previous iteration to loads
     // of the current iteration.
     FPM.addPass(LoopLoadEliminationPass());
@@ -826,7 +826,7 @@ void PassBuilder::addVectorPasses(OptimizationLevel Level,
                                   .hoistCommonInsts(true)
                                   .sinkCommonInsts(true)));
 
-  if (isLTOPostLink(LTOPhase)) {
+  if (isLTOPostLink(Phase)) {
     FPM.addPass(SCCPPass());
     FPM.addPass(InstCombinePass());
     FPM.addPass(BDCEPass());
@@ -838,7 +838,7 @@ void PassBuilder::addVectorPasses(OptimizationLevel Level,
   // Enhance/cleanup vector code.
   FPM.addPass(VectorCombinePass());
 
-  if (!isLTOPostLink(LTOPhase)) {
+  if (!isLTOPostLink(Phase)) {
     FPM.addPass(InstCombinePass());
     // Unroll small loops to hide loop backedge latency and saturate any
     // parallel execution resources of an out-of-order processor. We also then
@@ -883,7 +883,7 @@ void PassBuilder::addVectorPasses(OptimizationLevel Level,
 
 ModulePassManager
 PassBuilder::buildModuleOptimizationPipeline(OptimizationLevel Level,
-                                             ThinOrFullLTOPhase LTOPhase) {
+                                             LTOPhase Phase) {
   ModulePassManager MPM;
 
   // Remove avail extern fns and globals definitions since we aren't compiling
@@ -895,7 +895,7 @@ PassBuilder::buildModuleOptimizationPipeline(OptimizationLevel Level,
   // may make globals referenced by available external functions dead and saves
   // running remaining passes on the eliminated functions. These should be
   // preserved during prelinking for link-time inlining decisions.
-  if (!isLTOPreLink(LTOPhase))
+  if (!isLTOPreLink(Phase))
     MPM.addPass(EliminateAvailableExternallyPass());
 
   // Do RPO function attribute inference across the module to forward-propagate
@@ -907,7 +907,7 @@ PassBuilder::buildModuleOptimizationPipeline(OptimizationLevel Level,
   // sensitive PGO pass. We don't want to do this in LTOPreLink phrase as
   // cross-module inline has not been done yet. The context sensitive
   // instrumentation is after all the inlines are done.
-  if (!isLTOPreLink(LTOPhase) && PGOOpt) {
+  if (!isLTOPreLink(Phase) && PGOOpt) {
     if (PGOOpt->CSAction == PGOOptions::CSIRInstr)
       addPGOInstrPasses(MPM, Level, /*RunProfileGen=*/true,
                         /*IsCS=*/true, PGOOpt->AtomicCounterUpdate,
@@ -932,12 +932,12 @@ PassBuilder::buildModuleOptimizationPipeline(OptimizationLevel Level,
   // Only drop unnecessary assumes post-inline and post-link, as otherwise
   // additional uses of the affected value may be introduced through inlining
   // and CSE.
-  if (!isLTOPreLink(LTOPhase))
+  if (!isLTOPreLink(Phase))
     OptimizePM.addPass(DropUnnecessaryAssumesPass());
 
   OptimizePM.addPass(Float2IntPass());
   // Defer until LTO post-link where some constants may become known.
-  if (!isLTOPreLink(LTOPhase))
+  if (!isLTOPreLink(Phase))
     OptimizePM.addPass(LowerConstantIntrinsicsPass());
 
   // CHR pass should only be applied with the profile information.
@@ -956,7 +956,7 @@ PassBuilder::buildModuleOptimizationPipeline(OptimizationLevel Level,
   // First rotate loops that may have been un-rotated by prior passes.
   // Disable header duplication at -Oz.
   LPM.addPass(LoopRotatePass(/*EnableLoopHeaderDuplication=*/true,
-                             isLTOPreLink(LTOPhase),
+                             isLTOPreLink(Phase),
                              /*CheckExitCount=*/true));
   // Some loops may have become dead by now. Try to delete them.
   // FIXME: see discussion in https://reviews.llvm.org/D112851,
@@ -980,7 +980,7 @@ PassBuilder::buildModuleOptimizationPipeline(OptimizationLevel Level,
   // from the TargetLibraryInfo.
   OptimizePM.addPass(InjectTLIMappings());
 
-  addVectorPasses(Level, OptimizePM, LTOPhase);
+  addVectorPasses(Level, OptimizePM, Phase);
 
   // LoopSink pass sinks instructions hoisted by LICM, which serves as a
   // canonicalization pass that enables other optimizations. As a result,
@@ -1025,11 +1025,11 @@ PassBuilder::buildModuleOptimizationPipeline(OptimizationLevel Level,
   MPM.addPass(GlobalDCEPass());
   MPM.addPass(ConstantMergePass());
 
-  if (PTO.CallGraphProfile && !isLTOPreLink(LTOPhase))
-    MPM.addPass(CGProfilePass(isLTOPostLink(LTOPhase)));
+  if (PTO.CallGraphProfile && !isLTOPreLink(Phase))
+    MPM.addPass(CGProfilePass(isLTOPostLink(Phase)));
 
   // RelLookupTableConverterPass runs later in LTO post-link pipeline.
-  if (!isLTOPreLink(LTOPhase))
+  if (!isLTOPreLink(Phase))
     MPM.addPass(RelLookupTableConverterPass());
 
   return MPM;
@@ -1037,14 +1037,14 @@ PassBuilder::buildModuleOptimizationPipeline(OptimizationLevel Level,
 
 ModulePassManager
 PassBuilder::buildPerModuleDefaultPipeline(OptimizationLevel Level,
-                                           ThinOrFullLTOPhase Phase) {
+                                           LTOPhase Phase) {
   if (Level == OptimizationLevel::O0)
     return buildO0DefaultPipeline(Level, Phase);
 
   ModulePassManager MPM;
   // Currently this pipeline is only invoked in an LTO pre link pass or when we
   // are not running LTO. If that changes the below checks may need updating.
-  assert(isLTOPreLink(Phase) || Phase == ThinOrFullLTOPhase::None);
+  assert(isLTOPreLink(Phase) || Phase == LTOPhase::None);
 
   // Apply module pipeline start EP callback.
   invokePipelineStartEPCallbacks(MPM, Level);
@@ -1065,7 +1065,7 @@ ModulePassManager
 PassBuilder::buildLTOPreLinkDefaultPipeline(OptimizationLevel Level) {
   // FIXME: We should use a customized pre-link pipeline!
   return buildPerModuleDefaultPipeline(Level,
-                                       ThinOrFullLTOPhase::FullLTOPreLink);
+                                       LTOPhase::PreLink);
 }
 
 ModulePassManager PassBuilder::buildLTODefaultPipeline(OptimizationLevel Level) {
@@ -1293,7 +1293,7 @@ ModulePassManager PassBuilder::buildLTODefaultPipeline(OptimizationLevel Level) 
 
         MainFPM.addPass(LoopDistributePass());
 
-        PB.addVectorPasses(L, MainFPM, ThinOrFullLTOPhase::FullLTOPostLink);
+        PB.addVectorPasses(L, MainFPM, LTOPhase::PostLink);
 
         MainFPM.addPass(JumpThreadingPass());
       },
@@ -1353,7 +1353,7 @@ ModulePassManager PassBuilder::buildLTODefaultPipeline(OptimizationLevel Level) 
 
 ModulePassManager
 PassBuilder::buildO0DefaultPipeline(OptimizationLevel Level,
-                                    ThinOrFullLTOPhase Phase) {
+                                    LTOPhase Phase) {
   assert(Level == OptimizationLevel::O0 &&
          "buildO0DefaultPipeline should only be used with O0");
 

@@ -71,14 +71,14 @@ enum PassKind {
   PT_PassManager
 };
 
-/// This enumerates the full LTO optimization phases.
-enum class ThinOrFullLTOPhase {
+/// The LTO phase that a pass pipeline runs in.
+enum class LTOPhase {
   /// No LTO behavior needed.
   None,
-  /// Full LTO prelink phase.
-  FullLTOPreLink,
-  /// Full LTO postlink (backend compile) phase.
-  FullLTOPostLink
+  /// The compile before the link (-flto).
+  PreLink,
+  /// The link-time compile of the combined module.
+  PostLink
 };
 
 //===----------------------------------------------------------------------===//
