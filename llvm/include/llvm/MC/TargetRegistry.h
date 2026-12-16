@@ -116,7 +116,7 @@ public:
   using TargetMachineCtorTy = TargetMachine
       *(*)(const Target &T, const Triple &TT, StringRef CPU, StringRef Features,
            const TargetOptions &Options, std::optional<Reloc::Model> RM,
-           std::optional<CodeModel::Model> CM, CodeGenOptLevel OL, bool JIT);
+           std::optional<CodeModel::Model> CM, CodeGenOptLevel OL);
   // If it weren't for layering issues (this header is in llvm/Support, but
   // depends on MC?) this should take the Streamer by value rather than rvalue
   // reference.
@@ -174,9 +174,6 @@ private:
   /// BackendName - The name of the backend implementation. This must match the
   /// name of the 'def X : Target ...' in TableGen.
   const char *BackendName;
-
-  /// HasJIT - Whether this target supports the JIT.
-  bool HasJIT;
 
   /// MCAsmInfoCtorFn - Constructor function for this target's MCAsmInfo, if
   /// registered.
@@ -256,9 +253,6 @@ public:
   /// @}
   /// @name Feature Predicates
   /// @{
-
-  /// hasJIT - Check if this targets supports the just-in-time compilation.
-  bool hasJIT() const { return HasJIT; }
 
   /// hasTargetMachine - Check if this target supports code generation.
   bool hasTargetMachine() const { return TargetMachineCtorFn != nullptr; }
@@ -341,11 +335,10 @@ public:
       const Triple &TT, StringRef CPU, StringRef Features,
       const TargetOptions &Options, std::optional<Reloc::Model> RM,
       std::optional<CodeModel::Model> CM = std::nullopt,
-      CodeGenOptLevel OL = CodeGenOptLevel::Default, bool JIT = false) const {
+      CodeGenOptLevel OL = CodeGenOptLevel::Default) const {
     if (!TargetMachineCtorFn)
       return nullptr;
-    return TargetMachineCtorFn(*this, TT, CPU, Features, Options, RM, CM, OL,
-                               JIT);
+    return TargetMachineCtorFn(*this, TT, CPU, Features, Options, RM, CM, OL);
   }
 
   /// createMCAsmBackend - Create a target specific assembly parser.
@@ -534,13 +527,10 @@ struct TargetRegistry {
   /// implementation and must match the name used in the 'def X : Target ...' in
   /// TableGen.
   /// @param ArchMatchFn - The arch match checking function for this target.
-  /// @param HasJIT - Whether the target supports JIT code
-  /// generation.
   LLVM_ABI static void RegisterTarget(Target &T, const char *Name,
                                       const char *ShortDesc,
                                       const char *BackendName,
-                                      Target::ArchMatchFnTy ArchMatchFn,
-                                      bool HasJIT = false);
+                                      Target::ArchMatchFnTy ArchMatchFn);
 
   /// RegisterMCAsmInfo - Register a MCAsmInfo implementation for the
   /// given target.
@@ -718,13 +708,11 @@ struct TargetRegistry {
 ///   RegisterTarget<Triple::foo> X(getTheFooTarget(), "foo", "Foo
 ///   description", "Foo" /* Backend Name */);
 /// }
-template <Triple::ArchType TargetArchType = Triple::UnknownArch,
-          bool HasJIT = false>
+template <Triple::ArchType TargetArchType = Triple::UnknownArch>
 struct RegisterTarget {
   RegisterTarget(Target &T, const char *Name, const char *Desc,
                  const char *BackendName) {
-    TargetRegistry::RegisterTarget(T, Name, Desc, BackendName, &getArchMatch,
-                                   HasJIT);
+    TargetRegistry::RegisterTarget(T, Name, Desc, BackendName, &getArchMatch);
   }
 
   static bool getArchMatch(Triple::ArchType Arch) {
@@ -839,8 +827,8 @@ private:
   static TargetMachine *
   Allocator(const Target &T, const Triple &TT, StringRef CPU, StringRef FS,
             const TargetOptions &Options, std::optional<Reloc::Model> RM,
-            std::optional<CodeModel::Model> CM, CodeGenOptLevel OL, bool JIT) {
-    return new TargetMachineImpl(T, TT, CPU, FS, Options, RM, CM, OL, JIT);
+            std::optional<CodeModel::Model> CM, CodeGenOptLevel OL) {
+    return new TargetMachineImpl(T, TT, CPU, FS, Options, RM, CM, OL);
   }
 };
 

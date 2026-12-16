@@ -104,16 +104,7 @@ static bool runIndirectBranchTracking(MachineFunction &MF) {
   const Module *M = MF.getFunction().getParent();
   // Check that the cf-protection-branch is enabled.
   Metadata *isCFProtectionSupported = M->getModuleFlag("cf-protection-branch");
-
-  //  NB: We need to enable IBT in jitted code if JIT compiler is CET
-  //  enabled.
-#ifdef __CET__
-  bool isJITwithCET =
-      static_cast<const X86TargetMachine *>(&MF.getTarget())->isJIT();
-#else
-  bool isJITwithCET = false;
-#endif
-  if (!isCFProtectionSupported && !isJITwithCET)
+  if (!isCFProtectionSupported)
     return false;
 
   const bool IsSjLj = M->getExceptionModel() == ExceptionHandling::SjLj;

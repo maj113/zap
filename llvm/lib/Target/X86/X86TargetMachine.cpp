@@ -89,14 +89,9 @@ static std::unique_ptr<TargetLoweringObjectFile> createTLOF(const Triple &TT) {
   return std::make_unique<X86_64ELFTargetObjectFile>();
 }
 
-static Reloc::Model getEffectiveRelocModel(const Triple &TT, bool JIT,
+static Reloc::Model getEffectiveRelocModel(const Triple &TT,
                                            std::optional<Reloc::Model> RM) {
   if (!RM) {
-    // JIT codegen should use static relocations by default, since it's
-    // typically executed in process and not relocatable.
-    if (JIT)
-      return Reloc::Static;
-
     // Darwin defaults to PIC in 64 bit mode and dynamic-no-pic in 32 bit mode.
     // Win64 requires rip-rel addressing, thus we force it to PIC. Otherwise we
     // use static relocation model by default.
@@ -125,15 +120,12 @@ static Reloc::Model getEffectiveRelocModel(const Triple &TT, bool JIT,
 }
 
 static CodeModel::Model
-getEffectiveX86CodeModel(const Triple &TT, std::optional<CodeModel::Model> CM,
-                         bool JIT) {
+getEffectiveX86CodeModel(std::optional<CodeModel::Model> CM) {
   if (CM) {
     if (*CM == CodeModel::Tiny)
       reportFatalUsageError("target does not support the tiny CodeModel");
     return *CM;
   }
-  if (JIT)
-    return CodeModel::Large;
   return CodeModel::Small;
 }
 
@@ -144,12 +136,12 @@ X86TargetMachine::X86TargetMachine(const Target &T, const Triple &TT,
                                    const TargetOptions &Options,
                                    std::optional<Reloc::Model> RM,
                                    std::optional<CodeModel::Model> CM,
-                                   CodeGenOptLevel OL, bool JIT)
+                                   CodeGenOptLevel OL)
     : CodeGenTargetMachineImpl(T, TT, CPU, FS, Options,
-                               getEffectiveRelocModel(TT, JIT, RM),
-                               getEffectiveX86CodeModel(TT, CM, JIT), OL),
+                               getEffectiveRelocModel(TT, RM),
+                               getEffectiveX86CodeModel(CM), OL),
       TLOF(createTLOF(getTargetTriple())),
-      SubtargetGeneration(newSubtargetGeneration()), IsJIT(JIT) {
+      SubtargetGeneration(newSubtargetGeneration()) {
   if (TT.isOSBinFormatMachO()) {
     this->Options.TrapUnreachable = true;
     this->Options.NoTrapAfterNoreturn = true;

@@ -17,6 +17,6 @@ Target &llvm::getTheX86_64Target() {
 }
 
 extern "C" LLVM_C_ABI void LLVMInitializeX86TargetInfo() {
-  RegisterTarget<Triple::x86_64, /*HasJIT=*/true> Y(
+  RegisterTarget<Triple::x86_64> Y(
       getTheX86_64Target(), "x86-64", "64-bit X86: EM64T and AMD64", "X86");
 }
