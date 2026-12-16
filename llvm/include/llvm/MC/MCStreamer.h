@@ -959,9 +959,6 @@ public:
   void setDefaultWinCFIUnwindVersion(uint8_t V) {
     DefaultWinCFIUnwindVersion = V;
   }
-  uint8_t getDefaultWinCFIUnwindVersion() const {
-    return DefaultWinCFIUnwindVersion;
-  }
   virtual void emitWinEHHandler(const MCSymbol *Sym, bool Unwind, bool Except,
                                 SMLoc Loc = SMLoc());
   virtual void emitWinEHHandlerData(SMLoc Loc = SMLoc());

@@ -236,14 +236,6 @@ public:
   }
   void setUnnamedAddr(UnnamedAddr Val) { UnnamedAddrVal = unsigned(Val); }
 
-  static UnnamedAddr getMinUnnamedAddr(UnnamedAddr A, UnnamedAddr B) {
-    if (A == UnnamedAddr::None || B == UnnamedAddr::None)
-      return UnnamedAddr::None;
-    if (A == UnnamedAddr::Local || B == UnnamedAddr::Local)
-      return UnnamedAddr::Local;
-    return UnnamedAddr::Global;
-  }
-
   bool hasComdat() const { return getComdat() != nullptr; }
   LLVM_ABI const Comdat *getComdat() const;
   Comdat *getComdat() {
@@ -559,16 +551,6 @@ public:
   void nameUnnamed() {
     if (!hasName())
       setName("__llvm_unnamed");
-  }
-
-  /// Promote this GlobalValue to external linkage with hidden visibility if
-  /// it has local linkage, and name it if it is unnamed.
-  void externalize() {
-    if (hasLocalLinkage()) {
-      setLinkage(ExternalLinkage);
-      setVisibility(HiddenVisibility);
-    }
-    nameUnnamed();
   }
 
 protected:

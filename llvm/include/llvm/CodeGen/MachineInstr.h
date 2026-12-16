@@ -132,11 +132,6 @@ public:
                              // value of the source address space.
   };
 
-  static constexpr uint32_t getPoisonGeneratingFlags() {
-    return NoUWrap | NoSWrap | NoUSWrap | IsExact | Disjoint | NonNeg |
-           FmNoNans | FmNoInfs | SameSign | InBounds;
-  }
-
 private:
   const MCInstrDesc *MCID;              // Instruction descriptor.
   MachineBasicBlock *Parent = nullptr;  // Pointer to the owning basic block.
@@ -396,13 +391,6 @@ public:
     assert(isUInt<LLVM_MI_ASMPRINTERFLAGS_BITS>(Flag) &&
            "Flag is out of range for the AsmPrinterFlags field");
     AsmPrinterFlags |= Flag;
-  }
-
-  /// Clear specific AsmPrinter flags.
-  void clearAsmPrinterFlag(AsmPrinterFlagTy Flag) {
-    assert(isUInt<LLVM_MI_ASMPRINTERFLAGS_BITS>(Flag) &&
-           "Flag is out of range for the AsmPrinterFlags field");
-    AsmPrinterFlags &= ~Flag;
   }
 
   /// Return the MI flags bitvector.

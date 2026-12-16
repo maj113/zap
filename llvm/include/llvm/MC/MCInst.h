@@ -96,20 +96,11 @@ public:
     return SFPImmVal;
   }
 
-  void setSFPImm(uint32_t Val) {
-    assert(isSFPImm() && "This is not an SFP immediate");
-    SFPImmVal = Val;
-  }
-
   uint64_t getDFPImm() const {
     assert(isDFPImm() && "This is not an FP immediate");
     return FPImmVal;
   }
 
-  void setDFPImm(uint64_t Val) {
-    assert(isDFPImm() && "This is not an FP immediate");
-    FPImmVal = Val;
-  }
   void setFPImm(double Val) {
     assert(isDFPImm() && "This is not an FP immediate");
     FPImmVal = bit_cast<uint64_t>(Val);

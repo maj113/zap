@@ -362,11 +362,6 @@ public:
     return reg_bundle_nodbg_iterator(nullptr);
   }
 
-  inline iterator_range<reg_bundle_nodbg_iterator>
-  reg_nodbg_bundles(Register Reg) const {
-    return make_range(reg_bundle_nodbg_begin(Reg), reg_bundle_nodbg_end());
-  }
-
   /// reg_nodbg_empty - Return true if the only instructions using or defining
   /// Reg are Debug instructions.
   bool reg_nodbg_empty(Register RegNo) const {
@@ -712,12 +707,6 @@ public:
     assert(VReg.isVirtual());
     RegAllocHints.grow(Register::index2VirtReg(getNumVirtRegs()));
     RegAllocHints[VReg].second.push_back(PrefReg);
-  }
-
-  /// Specify the preferred (target independent) register allocation hint for
-  /// the specified virtual register.
-  void setSimpleHint(Register VReg, Register PrefReg) {
-    setRegAllocationHint(VReg, /*Type=*/0, PrefReg);
   }
 
   void clearSimpleHint(Register VReg) {

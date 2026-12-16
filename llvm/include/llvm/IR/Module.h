@@ -335,8 +335,6 @@ public:
   /// Set the target triple.
   void setTargetTriple(Triple T) { TargetTriple = std::move(T); }
 
-  void removeModuleInlineAsm() { GlobalScopeAsm.clear(); }
-
   /// Set the module-scope inline assembly blocks.
   /// A trailing newline is added if the input doesn't have one.
   void setModuleInlineAsm(GlobalAsmFragment Fragment) {
@@ -916,7 +914,6 @@ public:
   /// This mutates the IDs and should only be used immediately before final
   /// assembly output.
   void renumberMetadataForAssembly();
-
 
   /// This function causes all the subinstructions to "let go" of all references
   /// that they are maintaining.  This allows one to 'delete' a whole class at

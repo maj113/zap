@@ -255,9 +255,6 @@ public:
   MCSection *getDwarfGnuPubTypesSection() const {
     return DwarfGnuPubTypesSection;
   }
-  const MCSection *getDwarfDebugInlineSection() const {
-    return DwarfDebugInlineSection;
-  }
   MCSection *getDwarfStrSection() const { return DwarfStrSection; }
   MCSection *getDwarfLocSection() const { return DwarfLocSection; }
   MCSection *getDwarfARangesSection() const { return DwarfARangesSection; }
@@ -321,34 +318,7 @@ public:
   MCSection *getPCSection(StringRef Name, const MCSection *TextSec) const;
 
   // MachO specific sections.
-  const MCSection *getTLSThreadInitSection() const {
-    return TLSThreadInitSection;
-  }
-  const MCSection *getConstTextCoalSection() const {
-    return ConstTextCoalSection;
-  }
-  const MCSection *getConstDataCoalSection() const {
-    return ConstDataCoalSection;
-  }
   MCSection *getDataBSSSection() const { return DataBSSSection; }
-  const MCSection *getFourByteConstantSection() const {
-    return FourByteConstantSection;
-  }
-  const MCSection *getEightByteConstantSection() const {
-    return EightByteConstantSection;
-  }
-  const MCSection *getSixteenByteConstantSection() const {
-    return SixteenByteConstantSection;
-  }
-  MCSection *getLazySymbolPointerSection() const {
-    return LazySymbolPointerSection;
-  }
-  MCSection *getNonLazySymbolPointerSection() const {
-    return NonLazySymbolPointerSection;
-  }
-  MCSection *getThreadLocalPointerSection() const {
-    return ThreadLocalPointerSection;
-  }
   MCSection *getAddrSigSection() const { return AddrSigSection; }
 
   // COFF specific sections.

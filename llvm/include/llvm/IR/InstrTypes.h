@@ -2043,14 +2043,6 @@ public:
   LLVM_ABI void
   getOperandBundlesAsDefs(SmallVectorImpl<OperandBundleDef> &Defs) const;
 
-  /// Return the operand bundle for the operand at index OpIdx.
-  ///
-  /// It is an error to call this with an OpIdx that does not correspond to an
-  /// bundle operand.
-  OperandBundleUse getOperandBundleForOperand(unsigned OpIdx) const {
-    return operandBundleFromBundleOpInfo(getBundleOpInfoForOperand(OpIdx));
-  }
-
   /// Return true if this operand bundle user has operand bundles that
   /// may read from the heap.
   LLVM_ABI bool hasReadingOperandBundles() const;
