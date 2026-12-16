@@ -2417,8 +2417,13 @@ emitConvertFuncs(CodeGenTarget &Target, StringRef ClassName,
   // Spit out the conversion driver function.
   OS << ConvertFnBody;
 
-  // Spit out the operand number lookup function.
-  OS << OperandFnBody;
+  // Spit out the operand number lookup function (MS-style inline assembly).
+  if (Target.getAsmParser()->getValueAsBit("HasMSInlineAsm"))
+    OS << OperandFnBody;
+  else
+    OS << "void " << Target.getName() << ClassName
+       << "::convertToMapAndConstraints(unsigned, const OperandVector &) {\n"
+       << "  llvm_unreachable(\"no MS-style inline assembly\");\n}\n\n";
 
   return ConversionTable.size();
 }
@@ -4481,24 +4486,27 @@ void AsmMatcherEmitter::run(raw_ostream &OS) {
     OS << "    }\n\n";
   }
 
-  OS << "    if (matchingInlineAsm) {\n";
-  OS << "      convertToMapAndConstraints(it->ConvertFn, Operands);\n";
-  if (!ReportMultipleNearMisses) {
-    if (HasOptionalOperands) {
-      OS << "      if (!checkAsmTiedOperandConstraints(*this, it->ConvertFn, "
-            "Operands,\n";
-      OS << "                                          DefaultsOffset, "
-            "ErrorInfo))\n";
-    } else {
-      OS << "      if (!checkAsmTiedOperandConstraints(*this, it->ConvertFn, "
-            "Operands,\n";
-      OS << "                                          ErrorInfo))\n";
+  // MS-style inline assembly only needs the operand map and constraints.
+  if (AsmParser->getValueAsBit("HasMSInlineAsm")) {
+    OS << "    if (matchingInlineAsm) {\n";
+    OS << "      convertToMapAndConstraints(it->ConvertFn, Operands);\n";
+    if (!ReportMultipleNearMisses) {
+      if (HasOptionalOperands) {
+        OS << "      if (!checkAsmTiedOperandConstraints(*this, it->ConvertFn, "
+              "Operands,\n";
+        OS << "                                          DefaultsOffset, "
+              "ErrorInfo))\n";
+      } else {
+        OS << "      if (!checkAsmTiedOperandConstraints(*this, it->ConvertFn, "
+              "Operands,\n";
+        OS << "                                          ErrorInfo))\n";
+      }
+      OS << "        return Match_InvalidTiedOperand;\n";
+      OS << "\n";
     }
-    OS << "        return Match_InvalidTiedOperand;\n";
-    OS << "\n";
+    OS << "      return Match_Success;\n";
+    OS << "    }\n\n";
   }
-  OS << "      return Match_Success;\n";
-  OS << "    }\n\n";
   OS << "    // We have selected a definite instruction, convert the parsed\n"
      << "    // operands into the appropriate MCInst.\n";
   if (HasOptionalOperands) {
