@@ -350,10 +350,14 @@ MCSymbol *TargetMachine::getSymbol(const GlobalValue *GV) const {
 }
 
 TargetIRAnalysis TargetMachine::getTargetIRAnalysis() const {
-  // Since Analysis can't depend on Target, use a std::function to invert the
+  // Since Analysis can't depend on Target, use a callback to invert the
   // dependency.
   return TargetIRAnalysis(
-      [this](const Function &F) { return this->getTargetTransformInfo(F); });
+      [](const void *TM, const Function &F) {
+        return static_cast<const TargetMachine *>(TM)->getTargetTransformInfo(
+            F);
+      },
+      this);
 }
 
 StringRef TargetMachine::getTargetABIName(const Module &M) const {

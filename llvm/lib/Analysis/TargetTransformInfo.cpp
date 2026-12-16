@@ -1232,19 +1232,16 @@ TargetTransformInfoImplBase::~TargetTransformInfoImplBase() = default;
 
 TargetIRAnalysis::TargetIRAnalysis() : TTICallback(&getDefaultTTI) {}
 
-TargetIRAnalysis::TargetIRAnalysis(
-    std::function<Result(const Function &)> TTICallback)
-    : TTICallback(std::move(TTICallback)) {}
-
 TargetIRAnalysis::Result TargetIRAnalysis::run(const Function &F,
                                                FunctionAnalysisManager &) {
   assert(!F.isIntrinsic() && "Should not request TTI for intrinsics");
-  return TTICallback(F);
+  return TTICallback(Context, F);
 }
 
 AnalysisKey TargetIRAnalysis::Key;
 
-TargetIRAnalysis::Result TargetIRAnalysis::getDefaultTTI(const Function &F) {
+TargetIRAnalysis::Result TargetIRAnalysis::getDefaultTTI(const void *,
+                                                         const Function &F) {
   return Result(F.getDataLayout());
 }
 

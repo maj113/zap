@@ -35,7 +35,7 @@
 #include "llvm/Support/BranchProbability.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/InstructionCost.h"
-#include <functional>
+#include <memory>
 #include <optional>
 #include <utility>
 
@@ -1810,26 +1810,15 @@ public:
   /// conservative TTI result.
   LLVM_ABI TargetIRAnalysis();
 
+  using CallbackFn = Result (*)(const void *Context, const Function &F);
+
   /// Construct an IR analysis pass around a target-provide callback.
   ///
-  /// The callback will be called with a particular function for which the TTI
-  /// is needed and must return a TTI object for that function.
-  LLVM_ABI
-  TargetIRAnalysis(std::function<Result(const Function &)> TTICallback);
-
-  // Value semantics. We spell out the constructors for MSVC.
-  TargetIRAnalysis(const TargetIRAnalysis &Arg)
-      : TTICallback(Arg.TTICallback) {}
-  TargetIRAnalysis(TargetIRAnalysis &&Arg)
-      : TTICallback(std::move(Arg.TTICallback)) {}
-  TargetIRAnalysis &operator=(const TargetIRAnalysis &RHS) {
-    TTICallback = RHS.TTICallback;
-    return *this;
-  }
-  TargetIRAnalysis &operator=(TargetIRAnalysis &&RHS) {
-    TTICallback = std::move(RHS.TTICallback);
-    return *this;
-  }
+  /// The callback will be called with \p Context and a particular function
+  /// for which the TTI is needed and must return a TTI object for that
+  /// function. \p Context must outlive the analysis.
+  TargetIRAnalysis(CallbackFn TTICallback, const void *Context)
+      : TTICallback(TTICallback), Context(Context) {}
 
   LLVM_ABI Result run(const Function &F, FunctionAnalysisManager &);
 
@@ -1837,20 +1826,15 @@ private:
   friend AnalysisInfoMixin<TargetIRAnalysis>;
   LLVM_ABI static AnalysisKey Key;
 
-  /// The callback used to produce a result.
+  /// The callback used to produce a result, and the context it gets.
   ///
-  /// We use a completely opaque callback so that targets can provide whatever
+  /// We use an opaque callback so that targets can provide whatever
   /// mechanism they desire for constructing the TTI for a given function.
-  ///
-  /// FIXME: Should we really use std::function? It's relatively inefficient.
-  /// It might be possible to arrange for even stateful callbacks to outlive
-  /// the analysis and thus use a function_ref which would be lighter weight.
-  /// This may also be less error prone as the callback is likely to reference
-  /// the external TargetMachine, and that reference needs to never dangle.
-  std::function<Result(const Function &)> TTICallback;
+  CallbackFn TTICallback;
+  const void *Context = nullptr;
 
   /// Helper function used as the callback in the default constructor.
-  static Result getDefaultTTI(const Function &F);
+  static Result getDefaultTTI(const void *Context, const Function &F);
 };
 
 /// Wrapper pass for TargetTransformInfo.
