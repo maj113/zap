@@ -2679,13 +2679,6 @@ void AArch64InstrInfo::suppressLdStPair(MachineInstr &MI) {
   (*MI.memoperands_begin())->setFlags(MOSuppressPair);
 }
 
-/// Check all MachineMemOperands for a hint that the load/store is strided.
-bool AArch64InstrInfo::isStridedAccess(const MachineInstr &MI) {
-  return llvm::any_of(MI.memoperands(), [](MachineMemOperand *MMO) {
-    return MMO->getFlags() & MOStridedAccess;
-  });
-}
-
 bool AArch64InstrInfo::hasUnscaledLdStOffset(unsigned Opc) {
   switch (Opc) {
   default:
@@ -9768,8 +9761,7 @@ AArch64InstrInfo::getSerializableBitmaskMachineOperandTargetFlags() const {
 ArrayRef<std::pair<MachineMemOperand::Flags, const char *>>
 AArch64InstrInfo::getSerializableMachineMemOperandTargetFlags() const {
   static const std::pair<MachineMemOperand::Flags, const char *> TargetFlags[] =
-      {{MOSuppressPair, "aarch64-suppress-pair"},
-       {MOStridedAccess, "aarch64-strided-access"}};
+      {{MOSuppressPair, "aarch64-suppress-pair"}};
   return ArrayRef(TargetFlags);
 }
 

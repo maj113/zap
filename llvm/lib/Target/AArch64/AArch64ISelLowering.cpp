@@ -18139,14 +18139,6 @@ unsigned AArch64TargetLowering::getNumInterleavedAccesses(
   return std::max<unsigned>(1, (MinElts * ElSize + 127) / VecSize);
 }
 
-MachineMemOperand::Flags
-AArch64TargetLowering::getTargetMMOFlags(const Instruction &I) const {
-  if (Subtarget->getProcFamily() == AArch64Subtarget::Falkor &&
-      I.hasMetadata(FALKOR_STRIDED_ACCESS_MD))
-    return MOStridedAccess;
-  return MachineMemOperand::MONone;
-}
-
 bool AArch64TargetLowering::isLegalInterleavedAccessType(
     VectorType *VecTy, const DataLayout &DL, bool &UseScalable) const {
   unsigned ElSize = DL.getTypeSizeInBits(VecTy->getElementType());
