@@ -20,8 +20,7 @@ MCTargetOptions::MCTargetOptions()
       PreserveAsmComments(true), Dwarf64(false),
       EmitDwarfUnwind(EmitDwarfUnwindType::Default),
       MCUseDwarfDirectory(DefaultDwarfDirectory),
-      EmitCompactUnwindNonCanonical(false), EmitSFrameUnwind(false),
-      LargeEHEncoding(false) {}
+      EmitCompactUnwindNonCanonical(false), LargeEHEncoding(false) {}
 
 std::pair<int, int> MCTargetOptions::parseBinutilsVersion(StringRef Version) {
   if (Version == "none")

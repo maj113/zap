@@ -249,7 +249,6 @@ static bool initTargetOptions(const CompilerInstance &CI,
   Options.MCOptions.EmitDwarfUnwind = CodeGenOpts.getEmitDwarfUnwind();
   Options.MCOptions.EmitCompactUnwindNonCanonical =
       CodeGenOpts.EmitCompactUnwindNonCanonical;
-  Options.MCOptions.EmitSFrameUnwind = CodeGenOpts.EmitSFrameUnwind;
   Options.MCOptions.MCRelaxAll = CodeGenOpts.RelaxAll;
   Options.MCOptions.MCSaveTempLabels = CodeGenOpts.SaveTempLabels;
   Options.MCOptions.MCUseDwarfDirectory =
@@ -401,7 +400,7 @@ void EmitAssemblyHelper::RunOptimizationPipeline(
   if (CodeGenOpts.hasProfileIRInstr())
     // -fprofile-generate.
     PGOOpt = PGOOptions(
-        getProfileGenName(CodeGenOpts), "", "",
+        getProfileGenName(CodeGenOpts), "",
         /*MemoryProfile=*/"", PGOOptions::IRInstr, PGOOptions::NoCSAction,
         PGOOptions::ColdFuncOpt::Default, CodeGenOpts.DebugInfoForProfiling,
         /*PseudoProbeForProfiling=*/false, CodeGenOpts.AtomicProfileUpdate);
@@ -410,13 +409,12 @@ void EmitAssemblyHelper::RunOptimizationPipeline(
     auto CSAction = CodeGenOpts.hasProfileCSIRUse() ? PGOOptions::CSIRUse
                                                     : PGOOptions::NoCSAction;
     PGOOpt = PGOOptions(CodeGenOpts.ProfileInstrumentUsePath, "",
-                        CodeGenOpts.ProfileRemappingFile,
                         /*MemoryProfile=*/"", PGOOptions::IRUse, CSAction,
                         PGOOptions::ColdFuncOpt::Default,
                         CodeGenOpts.DebugInfoForProfiling);
   } else if (CodeGenOpts.DebugInfoForProfiling)
     // -fdebug-info-for-profiling
-    PGOOpt = PGOOptions("", "", "", /*MemoryProfile=*/"", PGOOptions::NoAction,
+    PGOOpt = PGOOptions("", "", /*MemoryProfile=*/"", PGOOptions::NoAction,
                         PGOOptions::NoCSAction, PGOOptions::ColdFuncOpt::Default,
                         true);
 
@@ -432,7 +430,7 @@ void EmitAssemblyHelper::RunOptimizationPipeline(
       PGOOpt->CSAction = PGOOptions::CSIRInstr;
     } else
       PGOOpt = PGOOptions(
-          "", getProfileGenName(CodeGenOpts), "",
+          "", getProfileGenName(CodeGenOpts),
           /*MemoryProfile=*/"", PGOOptions::NoAction, PGOOptions::CSIRInstr,
           PGOOptions::ColdFuncOpt::Default, CodeGenOpts.DebugInfoForProfiling);
   }

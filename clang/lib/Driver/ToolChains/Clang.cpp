@@ -1236,7 +1236,6 @@ static void CollectArgsForIntegratedAssembler(Compilation &C,
   bool IsELF = Triple.isOSBinFormatELF();
   bool Crel = false, ExperimentalCrel = false;
   StringRef RelocSectionSym;
-  bool SFrame = false, ExperimentalSFrame = false;
   bool ImplicitMapSyms = false;
   bool UseRelaxRelocations = C.getDefaultToolChain().useRelaxRelocations();
   bool UseNoExecStack = false;
@@ -1326,10 +1325,6 @@ static void CollectArgsForIntegratedAssembler(Compilation &C,
                                   llvm::codegenoptions::DebugInfoConstructor,
                                   DwarfVersion, llvm::DebuggerKind::Default);
         }
-      } else if (Value == "--gsframe") {
-        SFrame = true;
-      } else if (Value == "--allow-experimental-sframe") {
-        ExperimentalSFrame = true;
       } else if (Value.starts_with("-mcpu") || Value.starts_with("-mfpu") ||
                  Value.starts_with("-mhwdiv") || Value.starts_with("-march")) {
         // Do nothing, we'll validate it later.
@@ -1393,17 +1388,6 @@ static void CollectArgsForIntegratedAssembler(Compilation &C,
     else
       D.Diag(diag::err_drv_unsupported_opt_for_target)
           << "-Wa,--reloc-section-sym" << D.getTargetTriple();
-  }
-  if (SFrame) {
-    if (Triple.isOSBinFormatELF() && Triple.isX86()) {
-      if (!ExperimentalSFrame)
-        D.Diag(diag::err_drv_experimental_sframe);
-      else
-        CmdArgs.push_back("--gsframe");
-    } else {
-      D.Diag(diag::err_drv_unsupported_opt_for_target)
-          << "-Wa,--gsframe" << D.getTargetTriple();
-    }
   }
   if (ImplicitMapSyms)
     CmdArgs.push_back("-mmapsyms=implicit");
@@ -3526,16 +3510,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   else if (UnwindTables)
      CmdArgs.push_back("-funwind-tables=1");
 
-  // Sframe unwind tables are independent of the other types. Although also
-  // defined for aarch64, only x86_64 support is implemented at the moment.
-  if (Arg *A = Args.getLastArg(options::OPT_gsframe)) {
-    if (Triple.isOSBinFormatELF() && Triple.isX86())
-      CmdArgs.push_back("--gsframe");
-    else
-      D.Diag(diag::err_drv_unsupported_opt_for_target)
-          << A->getOption().getName() << TripleStr;
-  }
-
   TC.addClangTargetOptions(Args, CmdArgs, /*BA=*/{});
 
   addMCModel(D, Args, Triple, RelocationModel, CmdArgs);
@@ -4170,7 +4144,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   // Forward -f options with positive and negative forms; we translate these by
   // hand.
-  Args.AddLastArg(CmdArgs, options::OPT_fprofile_remapping_file_EQ);
   RenderBuiltinOptions(TC, RawTriple, Args, CmdArgs);
 
   Args.addOptOutFlag(CmdArgs, options::OPT_fassume_sane_operator_new,

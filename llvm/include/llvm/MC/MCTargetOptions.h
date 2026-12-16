@@ -114,9 +114,6 @@ public:
   // functions on Darwins.
   bool EmitCompactUnwindNonCanonical : 1;
 
-  // Whether to emit SFrame unwind sections.
-  bool EmitSFrameUnwind : 1;
-
   // Force 8-byte (sdata8) pointer encodings for ELF exception-handling.
   // On x86_64 this affects the .eh_frame FDE CFI plus the personality, LSDA,
   // and TType encodings; on AArch64/PPC64 only the FDE CFI encoding changes
