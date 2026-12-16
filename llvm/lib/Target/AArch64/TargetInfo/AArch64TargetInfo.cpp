@@ -18,6 +18,6 @@ Target &llvm::getTheAArch64leTarget() {
 
 extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void
 LLVMInitializeAArch64TargetInfo() {
-  RegisterTarget<Triple::aarch64, /*HasJIT=*/true> Z(
+  RegisterTarget<Triple::aarch64> Z(
       getTheAArch64leTarget(), "aarch64", "AArch64 (little endian)", "AArch64");
 }

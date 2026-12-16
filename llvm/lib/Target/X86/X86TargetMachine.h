@@ -31,8 +31,6 @@ class X86TargetMachine final : public CodeGenTargetMachineImpl {
   /// Identifies this machine's current SubtargetMap for the per-thread lookup
   /// cache in getSubtargetImpl: unique in the process, renewed by reset().
   uint64_t SubtargetGeneration;
-  // True if this is used in JIT.
-  bool IsJIT;
 
   /// Reset internal state.
   void reset() override;
@@ -43,8 +41,7 @@ public:
   X86TargetMachine(const Target &T, const Triple &TT, StringRef CPU,
                    StringRef FS, const TargetOptions &Options,
                    std::optional<Reloc::Model> RM,
-                   std::optional<CodeModel::Model> CM, CodeGenOptLevel OL,
-                   bool JIT);
+                   std::optional<CodeModel::Model> CM, CodeGenOptLevel OL);
   ~X86TargetMachine() override;
 
   const X86Subtarget *getSubtargetImpl(const Function &F) const override;
@@ -67,8 +64,6 @@ public:
                             const TargetSubtargetInfo *STI) const override;
 
   void registerPassBuilderCallbacks(PassBuilder &PB) override;
-
-  bool isJIT() const { return IsJIT; }
 
   bool isNoopAddrSpaceCast(const DataLayout &DL, unsigned SrcAS,
                            unsigned DestAS) const override;

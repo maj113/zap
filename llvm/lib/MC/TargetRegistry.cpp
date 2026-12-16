@@ -123,8 +123,7 @@ const Target *TargetRegistry::lookupTarget(const Triple &TT,
 void TargetRegistry::RegisterTarget(Target &T, const char *Name,
                                     const char *ShortDesc,
                                     const char *BackendName,
-                                    Target::ArchMatchFnTy ArchMatchFn,
-                                    bool HasJIT) {
+                                    Target::ArchMatchFnTy ArchMatchFn) {
   assert(Name && ShortDesc && ArchMatchFn &&
          "Missing required target information!");
 
@@ -141,7 +140,6 @@ void TargetRegistry::RegisterTarget(Target &T, const char *Name,
   T.ShortDesc = ShortDesc;
   T.BackendName = BackendName;
   T.ArchMatchFn = ArchMatchFn;
-  T.HasJIT = HasJIT;
 }
 
 namespace {

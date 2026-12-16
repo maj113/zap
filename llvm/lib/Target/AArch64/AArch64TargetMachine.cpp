@@ -122,7 +122,7 @@ static Reloc::Model getEffectiveRelocModel(const Triple &TT,
 
 static CodeModel::Model
 getEffectiveAArch64CodeModel(const Triple &TT,
-                             std::optional<CodeModel::Model> CM, bool JIT) {
+                             std::optional<CodeModel::Model> CM) {
   if (CM) {
     if (*CM != CodeModel::Small && *CM != CodeModel::Tiny &&
         *CM != CodeModel::Large) {
@@ -133,14 +133,6 @@ getEffectiveAArch64CodeModel(const Triple &TT,
     }
     return *CM;
   }
-  // The default MCJIT memory managers make no guarantees about where they can
-  // find an executable page; JITed code needs to be able to refer to globals
-  // no matter how far away they are.
-  // We should set the CodeModel::Small for Windows ARM64 in JIT mode,
-  // since with large code model LLVM generating 4 MOV instructions, and
-  // Windows doesn't support relocating these long branch (4 MOVs).
-  if (JIT && !TT.isOSWindows())
-    return CodeModel::Large;
   return CodeModel::Small;
 }
 
@@ -151,10 +143,10 @@ AArch64TargetMachine::AArch64TargetMachine(const Target &T, const Triple &TT,
                                            const TargetOptions &Options,
                                            std::optional<Reloc::Model> RM,
                                            std::optional<CodeModel::Model> CM,
-                                           CodeGenOptLevel OL, bool JIT)
+                                           CodeGenOptLevel OL)
     : CodeGenTargetMachineImpl(T, TT, computeDefaultCPU(TT, CPU), FS, Options,
                                getEffectiveRelocModel(TT, RM),
-                               getEffectiveAArch64CodeModel(TT, CM, JIT), OL),
+                               getEffectiveAArch64CodeModel(TT, CM), OL),
       TLOF(createTLOF(getTargetTriple())) {
   initAsmInfo();
 
