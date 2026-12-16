@@ -17,6 +17,7 @@
 #include "llvm/ADT/FoldingSet.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/IR/LegacyPassManager.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Compiler.h"
 #include <vector>
@@ -374,19 +375,19 @@ public:
   /// first member of the pair is the IR count of the \p Function before running
   /// \p P, and the second member is the IR count of the \p Function after
   /// running \p P.
-  void emitInstrCountChangedRemark(
   ///
   /// Pass managers, and passes that emit these remarks for the passes they
   /// run (PassInfo::runsLoopPasses), emit none for themselves.
+  void emitInstrCountChangedRemark(
       Pass *P, Module &M, int64_t Delta, unsigned CountBefore,
       StringMap<std::pair<unsigned, unsigned>> &FunctionToInstrCount,
       Function *F = nullptr);
-
   /// As above, for the pass named \p PassName.
   static void emitInstrCountChangedRemark(
       StringRef PassName, Module &M, int64_t Delta, unsigned CountBefore,
       StringMap<std::pair<unsigned, unsigned>> &FunctionToInstrCount,
       Function *F);
+
 protected:
   // Top level manager.
   PMTopLevelManager *TPM = nullptr;
@@ -419,7 +420,13 @@ private:
 class LLVM_ABI FPPassManager : public ModulePass, public PMDataManager {
 public:
   static const PassInfo ID;
-  explicit FPPassManager() : ModulePass(ID) {}
+  explicit FPPassManager(const legacy::FunctionOrder *Order = nullptr)
+      : ModulePass(ID), Order(Order) {}
+
+  /// Opens the function pass manager for the function passes added after the
+  /// module pass that was added last, which computes \p Order when it runs:
+  /// the manager runs them in that order (see legacy::FunctionOrder).
+  static void openOrdered(PMStack &PMS, const legacy::FunctionOrder &Order);
 
   /// run - Execute all of the passes scheduled for execution.  Keep track of
   /// whether any of the passes modifies the module, and if so, return true.
@@ -434,7 +441,8 @@ public:
   ///
   using ModulePass::doInitialization;
 
-  /// doInitialization - Run all of the initializers for the function passes.
+  /// doInitialization - Run all of the initializers for the function passes,
+  /// unless the manager runs in an order (it does when it starts).
   ///
   bool doInitialization(Module &M) override;
 
@@ -443,7 +451,8 @@ public:
   ///
   using ModulePass::doFinalization;
 
-  /// doFinalization - Run all of the finalizers for the function passes.
+  /// doFinalization - Run all of the finalizers for the function passes,
+  /// unless the manager runs in an order (it does when it ends).
   ///
   bool doFinalization(Module &M) override;
 
@@ -479,6 +488,11 @@ private:
     bool AnalysesResolved = false;
   };
   SmallVector<PassPlan, 0> Plan;
+  /// The order to run in, or null for module order.
+  const legacy::FunctionOrder *Order;
+
+  bool initializePasses(Module &M);
+  bool finalizePasses(Module &M);
 };
 }
 

@@ -13,6 +13,7 @@
 #ifndef LLVM_CODEGEN_TARGETPASSCONFIG_H
 #define LLVM_CODEGEN_TARGETPASSCONFIG_H
 
+#include "llvm/IR/LegacyPassManager.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/Compiler.h"
@@ -29,13 +30,6 @@ class PassConfigImpl;
 namespace pcg {
 struct Pipeline;
 } // end namespace pcg
-
-// The old pass manager infrastructure is hidden in a legacy namespace now.
-namespace legacy {
-
-class PassManagerBase;
-
-} // end namespace legacy
 
 using legacy::PassManagerBase;
 
@@ -103,6 +97,8 @@ private:
   unsigned CurIRRange = 0;
   unsigned NumIRRanges = 0;
   unsigned WorkerRange = 0;
+  /// The machine code generation order of a serial pipeline with IPRA.
+  legacy::FunctionOrder Order;
 
   /// Whether passes added now stay out of this pipeline.
   bool leavesOutPasses() const {
@@ -117,9 +113,8 @@ private:
   void endIRRange();
   void beginPCGRange();
   void endPCGRange();
-  /// With emission in order: computes the order, before the call graph order
-  /// starts.
-  void addPCGOrderPass();
+  /// Adds the pass that computes the machine code generation order.
+  void addCodeGenOrderPass();
   /// Adds \p P outside every parallel range (it needs the whole module).
   void addSerialPass(Pass *P);
   /// Whether addMachinePasses adds the machine outliner.

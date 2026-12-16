@@ -16,6 +16,7 @@
 #ifndef LLVM_IR_LEGACYPASSMANAGER_H
 #define LLVM_IR_LEGACYPASSMANAGER_H
 
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/Support/Compiler.h"
 
 namespace llvm {
@@ -28,6 +29,17 @@ namespace legacy {
 
 class PassManagerImpl;
 class FunctionPassManagerImpl;
+
+/// An order of the defined functions of a module in groups, such as the
+/// strongly connected components of the call graph bottom-up. The function
+/// pass manager that runs in this order (opened by the pass that computes it,
+/// see FPPassManager) initializes its passes when it starts and finalizes them
+/// when it ends, and frees the analyses whose last user it is after each group.
+struct FunctionOrder {
+  SmallVector<Function *, 0> Functions;
+  /// The end of each group in Functions.
+  SmallVector<unsigned, 0> GroupEnds;
+};
 
 /// PassManagerBase - An abstract interface to allow code to add passes to
 /// a pass manager without having to hard-code what kind of pass manager

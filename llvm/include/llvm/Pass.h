@@ -56,7 +56,6 @@ using AnalysisID = const PassInfo *;
 enum PassManagerType {
   PMT_Unknown = 0,
   PMT_ModulePassManager = 1, ///< MPPassManager
-  PMT_CallGraphPassManager,  ///< CGPassManager
   PMT_FunctionPassManager,   ///< FPPassManager
   PMT_Last
 };
@@ -64,7 +63,6 @@ enum PassManagerType {
 // Different types of passes.
 enum PassKind {
   PT_Function,
-  PT_CallGraphSCC,
   PT_Module,
   PT_PassManager
 };

@@ -27,6 +27,7 @@
 #include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
+#include "llvm/IR/LegacyPassManager.h"
 #include "llvm/Support/Compiler.h"
 #include <functional>
 #include <memory>
@@ -41,10 +42,6 @@ class PhysicalRegisterUsageInfo;
 class TargetLibraryInfo;
 class TargetMachine;
 class TargetOptions;
-
-namespace legacy {
-class FunctionPassManager;
-} // end namespace legacy
 
 namespace pcg {
 
@@ -73,9 +70,9 @@ struct Pipeline {
   const TargetMachine *TM = nullptr;
   WorkerFactory Factory;
   /// The functions in the order in which the serial pipeline compiles them
-  /// (bottom-up call graph order with IPRA), filled by the record pass, or
-  /// with emission in order by the order pass before the first function.
-  SmallVector<Function *, 0> Order;
+  /// (bottom-up call graph order with IPRA), filled by the order pass
+  /// (TargetPassConfig::addCodeGenOrderPass) before the first function.
+  legacy::FunctionOrder Order;
   /// No outliner: emission in order (TargetPassConfig::beginIRRegion).
   bool EmitInOrder = false;
 };

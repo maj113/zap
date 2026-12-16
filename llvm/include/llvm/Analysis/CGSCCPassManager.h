@@ -103,6 +103,10 @@ class Function;
 template <typename T, unsigned int N> class SmallPriorityWorklist;
 struct CGSCCUpdateResult;
 
+/// How often the CGSCC pipeline repeats on an SCC whose indirect calls it made
+/// direct (PipelineTuningOptions::MaxDevirtIterations by default).
+LLVM_ABI unsigned getMaxDevirtIterations();
+
 class Module;
 
 // Allow debug logging in this inline function.

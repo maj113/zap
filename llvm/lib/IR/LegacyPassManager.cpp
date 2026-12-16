@@ -1110,13 +1110,42 @@ bool FPPassManager::runOnFunction(Function &F) {
 bool FPPassManager::runOnModule(Module &M) {
   bool Changed = false;
 
-  for (Function &F : M)
-    Changed |= runOnFunction(F);
+  if (!Order) {
+    for (Function &F : M)
+      Changed |= runOnFunction(F);
+    return Changed;
+  }
 
+  Changed |= initializePasses(M);
+  unsigned I = 0;
+  for (unsigned End : Order->GroupEnds) {
+    for (; I != End; ++I)
+      Changed |= runOnFunction(*Order->Functions[I]);
+    removeDeadPasses(this);
+  }
+  Changed |= finalizePasses(M);
   return Changed;
 }
 
+void FPPassManager::openOrdered(PMStack &PMS,
+                                const legacy::FunctionOrder &Order) {
+  PMDataManager *PM = PMS.top();
+  auto *FPP = new FPPassManager(&Order);
+  FPP->populateInheritedAnalysis(PMS);
+  PM->getTopLevelManager()->addIndirectPassManager(FPP);
+  FPP->assignPassManager(PMS, PM->getPassManagerType());
+  PMS.push(FPP);
+}
+
 bool FPPassManager::doInitialization(Module &M) {
+  return !Order && initializePasses(M);
+}
+
+bool FPPassManager::doFinalization(Module &M) {
+  return !Order && finalizePasses(M);
+}
+
+bool FPPassManager::initializePasses(Module &M) {
   bool Changed = false;
 
   for (unsigned Index = 0; Index < getNumContainedPasses(); ++Index)
@@ -1125,7 +1154,7 @@ bool FPPassManager::doInitialization(Module &M) {
   return Changed;
 }
 
-bool FPPassManager::doFinalization(Module &M) {
+bool FPPassManager::finalizePasses(Module &M) {
   bool Changed = false;
 
   for (int Index = getNumContainedPasses() - 1; Index >= 0; --Index)

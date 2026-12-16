@@ -139,7 +139,7 @@ library LLVMTransformUtils llvm/lib/Transforms/Utils/ AssignGUID BasicBlockUtils
     DEPENDS llvm_tables
 library LLVMAnalysis llvm/lib/Analysis/ AliasAnalysis AliasSetTracker AssumeBundleQueries
     AssumptionCache BasicAliasAnalysis BlockFrequencyInfo BlockFrequencyInfoImpl BranchProbabilityInfo CFG
-    CGSCCPassManager CallGraph CallGraphSCCPass CaptureTracking CmpInstAnalysis CodeMetrics ConstantFolding
+    CGSCCPassManager CallGraph CaptureTracking CmpInstAnalysis CodeMetrics ConstantFolding
     CycleAnalysis ConstraintSystem Delinearization DemandedBits DependenceAnalysis DomConditionCache DomTreeUpdater
     DominanceFrontier EphemeralValuesCache FloatingPointPredicateUtils GlobalsModRef HashRecognize
     IVDescriptors IVUsers IndirectCallPromotionAnalysis InlineCost InlineAdvisor InstructionPrecedenceTracking
