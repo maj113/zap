@@ -61,7 +61,7 @@ public:
 };
 
 struct LLVM_ABI PostDominatorTreeWrapperPass : public FunctionPass {
-  static char ID; // Pass identification, replacement for typeid
+  static const PassInfo ID; // Pass identification, replacement for typeid
 
   PostDominatorTree DT;
 

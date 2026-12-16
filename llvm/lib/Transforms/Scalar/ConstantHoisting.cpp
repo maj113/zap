@@ -52,7 +52,6 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/Value.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/BlockFrequency.h"
 #include "llvm/Support/Casting.h"
@@ -73,11 +72,9 @@ namespace {
 /// The constant hoisting pass.
 class ConstantHoistingLegacyPass : public FunctionPass {
 public:
-  static char ID; // Pass identification, replacement for typeid
+  static const PassInfo ID; // Pass identification, replacement for typeid
 
-  ConstantHoistingLegacyPass() : FunctionPass(ID) {
-    initializeConstantHoistingLegacyPassPass(*PassRegistry::getPassRegistry());
-  }
+  ConstantHoistingLegacyPass() : FunctionPass(ID) {}
 
   bool runOnFunction(Function &Fn) override;
 
@@ -97,16 +94,7 @@ private:
 
 } // end anonymous namespace
 
-char ConstantHoistingLegacyPass::ID = 0;
-
-INITIALIZE_PASS_BEGIN(ConstantHoistingLegacyPass, "consthoist",
-                      "Constant Hoisting", false, false)
-INITIALIZE_PASS_DEPENDENCY(LazyBlockFrequencyInfoPass)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(ProfileSummaryInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(TargetTransformInfoWrapperPass)
-INITIALIZE_PASS_END(ConstantHoistingLegacyPass, "consthoist",
-                    "Constant Hoisting", false, false)
+PASS_INFO(ConstantHoistingLegacyPass, "Constant Hoisting", false, false)
 
 FunctionPass *llvm::createConstantHoistingPass() {
   return new ConstantHoistingLegacyPass();

@@ -110,21 +110,16 @@ public:
   void getAnalysisUsage(AnalysisUsage &AU) const override;
 
   /// Pass identification, replacement for typeid.
-  static char ID;
+  static const PassInfo ID;
 };
 
 } // end anonymous namespace
 
-INITIALIZE_PASS_BEGIN(X86FlagsCopyLoweringLegacy, DEBUG_TYPE,
-                      "X86 EFLAGS copy lowering", false, false)
-INITIALIZE_PASS_END(X86FlagsCopyLoweringLegacy, DEBUG_TYPE,
-                    "X86 EFLAGS copy lowering", false, false)
+PASS_INFO(X86FlagsCopyLoweringLegacy, "X86 EFLAGS copy lowering", false, false)
 
 FunctionPass *llvm::createX86FlagsCopyLoweringLegacyPass() {
   return new X86FlagsCopyLoweringLegacy();
 }
-
-char X86FlagsCopyLoweringLegacy::ID = 0;
 
 void X86FlagsCopyLoweringLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.addUsedIfAvailable<MachineDominatorTreeWrapperPass>();

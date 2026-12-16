@@ -40,7 +40,6 @@
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Type.h"
 #include "llvm/IR/User.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Target/TargetMachine.h"
@@ -92,17 +91,9 @@ void SSPLayoutInfo::copyToMachineFrameInfo(MachineFrameInfo &MFI) const {
   }
 }
 
-char StackProtector::ID = 0;
-
 StackProtector::StackProtector() : FunctionPass(ID) {}
 
-INITIALIZE_PASS_BEGIN(StackProtector, DEBUG_TYPE,
-                      "Insert stack protectors", false, true)
-INITIALIZE_PASS_DEPENDENCY(LibcallLoweringInfoWrapper)
-INITIALIZE_PASS_DEPENDENCY(TargetPassConfig)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_END(StackProtector, DEBUG_TYPE,
-                    "Insert stack protectors", false, true)
+PASS_INFO(StackProtector, "Insert stack protectors", false, true)
 
 FunctionPass *llvm::createStackProtectorPass() { return new StackProtector(); }
 

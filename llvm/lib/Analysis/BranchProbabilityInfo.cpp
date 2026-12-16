@@ -34,7 +34,6 @@
 #include "llvm/IR/ProfDataUtils.h"
 #include "llvm/IR/Type.h"
 #include "llvm/IR/Value.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/BranchProbability.h"
 #include "llvm/Support/Casting.h"
@@ -46,19 +45,11 @@
 
 using namespace llvm;
 
-INITIALIZE_PASS_BEGIN(BranchProbabilityInfoWrapperPass, "branch-prob",
-                      "Branch Probability Analysis", false, true)
-INITIALIZE_PASS_DEPENDENCY(CycleInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(TargetLibraryInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(PostDominatorTreeWrapperPass)
-INITIALIZE_PASS_END(BranchProbabilityInfoWrapperPass, "branch-prob",
-                    "Branch Probability Analysis", false, true)
+PASS_INFO(BranchProbabilityInfoWrapperPass, "Branch Probability Analysis",
+          false, true)
 
 BranchProbabilityInfoWrapperPass::BranchProbabilityInfoWrapperPass()
     : FunctionPass(ID) {}
-
-char BranchProbabilityInfoWrapperPass::ID = 0;
 
 // Weights are for internal use only. They are used by heuristics to help to
 // estimate edges' probability. Example:

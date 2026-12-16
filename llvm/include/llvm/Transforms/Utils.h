@@ -32,7 +32,7 @@ class Pass;
 LLVM_ABI FunctionPass *createPostInlineEntryExitInstrumenterPass();
 
 //===----------------------------------------------------------------------===//
-LLVM_ABI extern char &LoopSimplifyID;
+LLVM_ABI extern const PassInfo &LoopSimplifyID;
 
 //===----------------------------------------------------------------------===//
 //

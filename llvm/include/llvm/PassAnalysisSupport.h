@@ -24,6 +24,7 @@
 
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/PassInfo.h"
 #include "llvm/Support/Compiler.h"
 #include <cassert>
 #include <tuple>
@@ -59,6 +60,7 @@ private:
   SmallVector<AnalysisID, 2> Preserved;
   SmallVector<AnalysisID, 0> Used;
   bool PreservesAll = false;
+  bool PreservesCFG = false;
 
   void pushUnique(VectorType &Set, AnalysisID ID) {
     if (!llvm::is_contained(Set, ID))
@@ -70,14 +72,16 @@ public:
 
   ///@{
   /// Add the specified ID to the required set of the usage info for a pass.
-  LLVM_ABI AnalysisUsage &addRequiredID(const void *ID);
-  LLVM_ABI AnalysisUsage &addRequiredID(char &ID);
+  LLVM_ABI AnalysisUsage &addRequiredID(AnalysisID ID);
+  AnalysisUsage &addRequiredID(const PassInfo &ID) {
+    return addRequiredID(&ID);
+  }
   template<class PassClass>
   AnalysisUsage &addRequired() {
     return addRequiredID(PassClass::ID);
   }
 
-  LLVM_ABI AnalysisUsage &addRequiredTransitiveID(char &ID);
+  LLVM_ABI AnalysisUsage &addRequiredTransitiveID(const PassInfo &ID);
   template<class PassClass>
   AnalysisUsage &addRequiredTransitive() {
     return addRequiredTransitiveID(PassClass::ID);
@@ -86,11 +90,11 @@ public:
 
   ///@{
   /// Add the specified ID to the set of analyses preserved by this pass.
-  AnalysisUsage &addPreservedID(const void *ID) {
+  AnalysisUsage &addPreservedID(AnalysisID ID) {
     pushUnique(Preserved, ID);
     return *this;
   }
-  AnalysisUsage &addPreservedID(char &ID) {
+  AnalysisUsage &addPreservedID(const PassInfo &ID) {
     pushUnique(Preserved, &ID);
     return *this;
   }
@@ -123,8 +127,18 @@ public:
   ///  2. Modify terminator instructions in any way.
   ///
   /// This function annotates the AnalysisUsage info object to say that analyses
-  /// that only depend on the CFG are preserved by this pass.
-  LLVM_ABI void setPreservesCFG();
+  /// that only depend on the CFG (PassInfo::isCFGOnlyPass) are preserved by
+  /// this pass.
+  void setPreservesCFG() { PreservesCFG = true; }
+
+  /// Whether a pass said it preserves the CFG-only analyses.
+  bool getPreservesCFG() const { return PreservesCFG; }
+
+  /// Whether the pass preserves the analysis \p ID: it is in the preserved
+  /// set, or CFG-only while the pass preserves the CFG.
+  bool preserves(AnalysisID ID) const {
+    return is_contained(Preserved, ID) || (PreservesCFG && ID->isCFGOnlyPass());
+  }
 
   const VectorType &getRequiredSet() const { return Required; }
   const VectorType &getRequiredTransitiveSet() const {
@@ -197,8 +211,7 @@ template<typename AnalysisType>
 AnalysisType *Pass::getAnalysisIfAvailable() const {
   assert(Resolver && "Pass not resident in a PassManager object!");
 
-  const void *PI = &AnalysisType::ID;
-  return (AnalysisType *)Resolver->getAnalysisIfAvailable(PI);
+  return (AnalysisType *)Resolver->getAnalysisIfAvailable(&AnalysisType::ID);
 }
 
 /// getAnalysis<AnalysisType>() - This function is used by subclasses to get

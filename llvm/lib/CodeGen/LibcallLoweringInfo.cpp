@@ -9,7 +9,6 @@
 #include "llvm/CodeGen/LibcallLoweringInfo.h"
 #include "llvm/Analysis/RuntimeLibcallInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/InitializePasses.h"
 
 using namespace llvm;
 
@@ -19,13 +18,8 @@ llvm::getLibcallLowering(const ModuleLibcallLoweringInfo &ModuleInfo,
   return ModuleInfo.getLibcallLowering(&Subtarget);
 }
 
-INITIALIZE_PASS_BEGIN(LibcallLoweringInfoWrapper, "libcall-lowering-info",
-                      "Library Function Lowering Analysis", false, true)
-INITIALIZE_PASS_DEPENDENCY(RuntimeLibraryInfoWrapper)
-INITIALIZE_PASS_END(LibcallLoweringInfoWrapper, "libcall-lowering-info",
-                    "Library Function Lowering Analysis", false, true)
-
-char LibcallLoweringInfoWrapper::ID = 0;
+PASS_INFO(LibcallLoweringInfoWrapper, "Library Function Lowering Analysis",
+          false, true)
 
 LibcallLoweringInfoWrapper::LibcallLoweringInfoWrapper() : ImmutablePass(ID) {}
 

@@ -47,7 +47,6 @@
 #include "llvm/CodeGen/RegisterClassInfo.h"
 #include "llvm/IR/DebugLoc.h"
 #include "llvm/IR/Function.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/MC/MCInstrDesc.h"
 
 using namespace llvm;
@@ -100,7 +99,7 @@ private:
 
 class X86AvoidSFBLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
   X86AvoidSFBLegacy() : MachineFunctionPass(ID) {}
 
   StringRef getPassName() const override {
@@ -118,13 +117,7 @@ public:
 
 } // end anonymous namespace
 
-char X86AvoidSFBLegacy::ID = 0;
-
-INITIALIZE_PASS_BEGIN(X86AvoidSFBLegacy, DEBUG_TYPE, "Machine code sinking",
-                      false, false)
-INITIALIZE_PASS_DEPENDENCY(AAResultsWrapperPass)
-INITIALIZE_PASS_END(X86AvoidSFBLegacy, DEBUG_TYPE, "Machine code sinking",
-                    false, false)
+PASS_INFO(X86AvoidSFBLegacy, "Machine code sinking", false, false)
 
 FunctionPass *llvm::createX86AvoidStoreForwardingBlocksLegacyPass() {
   return new X86AvoidSFBLegacy();

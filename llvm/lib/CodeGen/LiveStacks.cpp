@@ -21,12 +21,7 @@ using namespace llvm;
 
 #define DEBUG_TYPE "livestacks"
 
-char LiveStacksWrapperLegacy::ID = 0;
-INITIALIZE_PASS_BEGIN(LiveStacksWrapperLegacy, DEBUG_TYPE,
-                      "Live Stack Slot Analysis", false, false)
-INITIALIZE_PASS_DEPENDENCY(SlotIndexesWrapperPass)
-INITIALIZE_PASS_END(LiveStacksWrapperLegacy, DEBUG_TYPE,
-                    "Live Stack Slot Analysis", false, true)
+PASS_INFO(LiveStacksWrapperLegacy, "Live Stack Slot Analysis", false, true)
 
 void LiveStacksWrapperLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.setPreservesAll();

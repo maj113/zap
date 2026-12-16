@@ -18,7 +18,6 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/ProfileSummary.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/ProfileData/ProfileCommon.h"
 #include <optional>
 using namespace llvm;
@@ -215,8 +214,7 @@ bool ProfileSummaryInfo::hasPartialSampleProfile() const {
          Summary->isPartialProfile();
 }
 
-INITIALIZE_PASS(ProfileSummaryInfoWrapperPass, "profile-summary-info",
-                "Profile summary info", false, true)
+PASS_INFO(ProfileSummaryInfoWrapperPass, "Profile summary info", false, true)
 
 ProfileSummaryInfoWrapperPass::ProfileSummaryInfoWrapperPass()
     : ImmutablePass(ID) {}
@@ -236,5 +234,3 @@ ProfileSummaryInfo ProfileSummaryAnalysis::run(Module &M,
                                                ModuleAnalysisManager &) {
   return ProfileSummaryInfo(M);
 }
-
-char ProfileSummaryInfoWrapperPass::ID = 0;

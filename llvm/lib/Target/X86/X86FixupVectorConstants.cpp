@@ -41,7 +41,7 @@ private:
 
 class X86FixupVectorConstantsLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   X86FixupVectorConstantsLegacy() : MachineFunctionPass(ID) {}
 
@@ -58,10 +58,7 @@ public:
 };
 } // end anonymous namespace
 
-char X86FixupVectorConstantsLegacy::ID = 0;
-
-INITIALIZE_PASS(X86FixupVectorConstantsLegacy, DEBUG_TYPE, DEBUG_TYPE, false,
-                false)
+PASS_INFO(X86FixupVectorConstantsLegacy, DEBUG_TYPE, false, false)
 
 FunctionPass *llvm::createX86FixupVectorConstantsLegacyPass() {
   return new X86FixupVectorConstantsLegacy();

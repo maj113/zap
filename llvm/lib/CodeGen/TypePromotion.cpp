@@ -32,7 +32,6 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Type.h"
 #include "llvm/IR/Value.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Target/TargetMachine.h"
@@ -178,7 +177,7 @@ public:
 
 class TypePromotionLegacy : public FunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   TypePromotionLegacy() : FunctionPass(ID) {}
 
@@ -1057,13 +1056,7 @@ bool TypePromotionImpl::run(Function &F, const TargetMachine *TM,
   return MadeChange;
 }
 
-INITIALIZE_PASS_BEGIN(TypePromotionLegacy, DEBUG_TYPE, PASS_NAME, false, false)
-INITIALIZE_PASS_DEPENDENCY(LoopInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(TargetPassConfig)
-INITIALIZE_PASS_DEPENDENCY(TargetTransformInfoWrapperPass)
-INITIALIZE_PASS_END(TypePromotionLegacy, DEBUG_TYPE, PASS_NAME, false, false)
-
-char TypePromotionLegacy::ID = 0;
+PASS_INFO(TypePromotionLegacy, PASS_NAME, false, false)
 
 bool TypePromotionLegacy::runOnFunction(Function &F) {
   if (skipFunction(F))

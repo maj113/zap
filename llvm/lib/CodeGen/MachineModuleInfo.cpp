@@ -13,7 +13,6 @@
 #include "llvm/IR/DiagnosticInfo.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Target/TargetLoweringObjectFile.h"
 #include "llvm/Target/TargetMachine.h"
 #include <cassert>
@@ -140,7 +139,7 @@ namespace {
 /// This pass frees the MachineFunction object associated with a Function.
 class FreeMachineFunction : public FunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   FreeMachineFunction() : FunctionPass(ID) {}
 
@@ -163,7 +162,7 @@ public:
 
 } // end anonymous namespace
 
-char FreeMachineFunction::ID;
+PASS_INFO(FreeMachineFunction, "Free MachineFunction", false, false)
 
 FunctionPass *llvm::createFreeMachineFunctionPass() {
   return new FreeMachineFunction();
@@ -178,9 +177,8 @@ MachineModuleInfoWrapperPass::MachineModuleInfoWrapperPass(
     : ImmutablePass(ID), MMI(&Shared.getTarget()), Shared(&Shared) {}
 
 // Handle the Pass registration stuff necessary to use DataLayout's.
-INITIALIZE_PASS(MachineModuleInfoWrapperPass, "machinemoduleinfo",
-                "Machine Module Information", false, false)
-char MachineModuleInfoWrapperPass::ID = 0;
+PASS_INFO(MachineModuleInfoWrapperPass, "Machine Module Information", false,
+          false)
 
 static uint64_t getLocCookie(const SMDiagnostic &SMD, const SourceMgr &SrcMgr,
                              ArrayRef<const MDNode *> LocInfos) {

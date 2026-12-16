@@ -22,7 +22,6 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/IR/PassManager.h"
 #include "llvm/Pass.h"
-#include "llvm/PassRegistry.h"
 #include <cstdint>
 #include <vector>
 
@@ -59,7 +58,7 @@ class PhysicalRegisterUsageInfoWrapperLegacy : public ImmutablePass {
   PhysicalRegisterUsageInfo *Shared = nullptr;
 
 public:
-  LLVM_ABI static char ID;
+  LLVM_ABI static const PassInfo ID;
   PhysicalRegisterUsageInfoWrapperLegacy() : ImmutablePass(ID) {}
   explicit PhysicalRegisterUsageInfoWrapperLegacy(
       PhysicalRegisterUsageInfo &Shared)

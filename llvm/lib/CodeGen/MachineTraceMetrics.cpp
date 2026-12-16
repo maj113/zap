@@ -23,7 +23,6 @@
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSchedule.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -37,13 +36,7 @@ using namespace llvm;
 
 #define DEBUG_TYPE "machine-trace-metrics"
 
-char MachineTraceMetricsWrapperPass::ID = 0;
-
-INITIALIZE_PASS_BEGIN(MachineTraceMetricsWrapperPass, DEBUG_TYPE,
-                      "Machine Trace Metrics", false, true)
-INITIALIZE_PASS_DEPENDENCY(MachineLoopInfoWrapperPass)
-INITIALIZE_PASS_END(MachineTraceMetricsWrapperPass, DEBUG_TYPE,
-                    "Machine Trace Metrics", false, true)
+PASS_INFO(MachineTraceMetricsWrapperPass, "Machine Trace Metrics", false, true)
 
 MachineTraceMetricsWrapperPass::MachineTraceMetricsWrapperPass()
     : MachineFunctionPass(ID) {}

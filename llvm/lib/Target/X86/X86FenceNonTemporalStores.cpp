@@ -193,7 +193,7 @@ namespace {
 
 class X86FenceNonTemporalStoresLegacy : public FunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   X86FenceNonTemporalStoresLegacy() : FunctionPass(ID) {}
 
@@ -216,10 +216,8 @@ public:
 
 } // end anonymous namespace
 
-char X86FenceNonTemporalStoresLegacy::ID = 0;
-
-INITIALIZE_PASS(X86FenceNonTemporalStoresLegacy, DEBUG_TYPE,
-                "X86 Fence Non-Temporal Stores", false, false)
+PASS_INFO(X86FenceNonTemporalStoresLegacy, "X86 Fence Non-Temporal Stores",
+          false, false)
 
 FunctionPass *llvm::createX86FenceNonTemporalStoresLegacyPass() {
   return new X86FenceNonTemporalStoresLegacy();

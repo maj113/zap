@@ -32,7 +32,6 @@
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Support/raw_ostream.h"
 
 using namespace llvm;
@@ -785,11 +784,8 @@ private:
 
 class AArch64ConditionalComparesLegacy : public MachineFunctionPass {
 public:
-  static char ID;
-  AArch64ConditionalComparesLegacy() : MachineFunctionPass(ID) {
-    initializeAArch64ConditionalComparesLegacyPass(
-        *PassRegistry::getPassRegistry());
-  }
+  static const PassInfo ID;
+  AArch64ConditionalComparesLegacy() : MachineFunctionPass(ID) {}
   void getAnalysisUsage(AnalysisUsage &AU) const override;
   bool runOnMachineFunction(MachineFunction &MF) override;
   StringRef getPassName() const override {
@@ -798,15 +794,7 @@ public:
 };
 } // end anonymous namespace
 
-char AArch64ConditionalComparesLegacy::ID = 0;
-
-INITIALIZE_PASS_BEGIN(AArch64ConditionalComparesLegacy, "aarch64-ccmp",
-                      "AArch64 CCMP Pass", false, false)
-INITIALIZE_PASS_DEPENDENCY(MachineBranchProbabilityInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineDominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineTraceMetricsWrapperPass)
-INITIALIZE_PASS_END(AArch64ConditionalComparesLegacy, "aarch64-ccmp",
-                    "AArch64 CCMP Pass", false, false)
+PASS_INFO(AArch64ConditionalComparesLegacy, "AArch64 CCMP Pass", false, false)
 
 FunctionPass *llvm::createAArch64ConditionalCompares() {
   return new AArch64ConditionalComparesLegacy();

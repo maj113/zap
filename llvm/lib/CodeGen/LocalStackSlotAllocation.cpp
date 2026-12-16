@@ -28,7 +28,6 @@
 #include "llvm/CodeGen/TargetOpcodes.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -94,7 +93,7 @@ namespace {
 
   class LocalStackSlotPass : public MachineFunctionPass {
   public:
-    static char ID; // Pass identification, replacement for typeid
+    static const PassInfo ID; // Pass identification, replacement for typeid
 
     explicit LocalStackSlotPass() : MachineFunctionPass(ID) {}
 
@@ -111,11 +110,8 @@ namespace {
 
 } // end anonymous namespace
 
-char LocalStackSlotPass::ID = 0;
-
-char &llvm::LocalStackSlotAllocationID = LocalStackSlotPass::ID;
-INITIALIZE_PASS(LocalStackSlotPass, DEBUG_TYPE,
-                "Local Stack Slot Allocation", false, false)
+const PassInfo &llvm::LocalStackSlotAllocationID = LocalStackSlotPass::ID;
+PASS_INFO(LocalStackSlotPass, "Local Stack Slot Allocation", false, false)
 
 bool LocalStackSlotImpl::runOnMachineFunction(MachineFunction &MF) {
   MachineFrameInfo &MFI = MF.getFrameInfo();

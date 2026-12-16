@@ -24,7 +24,7 @@ namespace {
 
 class AArch64RedundantCondBranchLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
   AArch64RedundantCondBranchLegacy() : MachineFunctionPass(ID) {}
 
   StringRef getPassName() const override {
@@ -38,12 +38,10 @@ protected:
     return MachineFunctionProperties().setNoVRegs();
   }
 };
-char AArch64RedundantCondBranchLegacy::ID = 0;
 } // namespace
 
-INITIALIZE_PASS(AArch64RedundantCondBranchLegacy, "aarch64-redundantcondbranch",
-                "AArch64 Redundant Conditional Branch Elimination pass", false,
-                false)
+PASS_INFO(AArch64RedundantCondBranchLegacy,
+          "AArch64 Redundant Conditional Branch Elimination pass", false, false)
 
 static bool runAArch64RedundantCondBranch(MachineFunction &MF) {
   const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();

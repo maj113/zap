@@ -15,7 +15,6 @@
 #include "llvm/IR/Function.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/PassManager.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Debug.h"
@@ -216,10 +215,7 @@ bool CallGraphWrapperPass::runOnModule(Module &M) {
   return false;
 }
 
-INITIALIZE_PASS(CallGraphWrapperPass, "basiccg", "CallGraph Construction",
-                false, true)
-
-char CallGraphWrapperPass::ID = 0;
+PASS_INFO(CallGraphWrapperPass, "CallGraph Construction", false, true)
 
 void CallGraphWrapperPass::releaseMemory() { G.reset(); }
 

@@ -31,7 +31,6 @@
 #include "llvm/CodeGen/TargetOpcodes.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/MC/MCRegister.h"
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/Pass.h"
@@ -115,7 +114,7 @@ private:
 
 class MachineCSELegacy : public MachineFunctionPass {
 public:
-  static char ID; // Pass identification
+  static const PassInfo ID; // Pass identification
 
   MachineCSELegacy() : MachineFunctionPass(ID) {}
 
@@ -134,15 +133,10 @@ public:
 };
 } // end anonymous namespace
 
-char MachineCSELegacy::ID = 0;
+const PassInfo &llvm::MachineCSELegacyID = MachineCSELegacy::ID;
 
-char &llvm::MachineCSELegacyID = MachineCSELegacy::ID;
-
-INITIALIZE_PASS_BEGIN(MachineCSELegacy, DEBUG_TYPE,
-                      "Machine Common Subexpression Elimination", false, false)
-INITIALIZE_PASS_DEPENDENCY(MachineDominatorTreeWrapperPass)
-INITIALIZE_PASS_END(MachineCSELegacy, DEBUG_TYPE,
-                    "Machine Common Subexpression Elimination", false, false)
+PASS_INFO(MachineCSELegacy, "Machine Common Subexpression Elimination", false,
+          false)
 
 /// The source register of a COPY machine instruction can be propagated to all
 /// its users, and this propagation could increase the probability of finding

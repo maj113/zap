@@ -36,7 +36,7 @@ LLVM_ABI unsigned getMaxDevirtIterations();
 
 class LLVM_ABI CallGraphSCCPass : public Pass {
 public:
-  explicit CallGraphSCCPass(char &pid) : Pass(PT_CallGraphSCC, pid) {}
+  explicit CallGraphSCCPass(const PassInfo &pid) : Pass(PT_CallGraphSCC, pid) {}
 
   using llvm::Pass::doInitialization;
   using llvm::Pass::doFinalization;
@@ -102,7 +102,7 @@ public:
 /// codegen to follow bottom up order on call graph.
 class DummyCGSCCPass : public CallGraphSCCPass {
 public:
-  LLVM_ABI static char ID;
+  LLVM_ABI static const PassInfo ID;
 
   DummyCGSCCPass() : CallGraphSCCPass(ID) {}
 

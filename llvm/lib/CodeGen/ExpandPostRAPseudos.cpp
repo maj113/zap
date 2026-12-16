@@ -17,7 +17,6 @@
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 
@@ -37,7 +36,7 @@ private:
 };
 
 struct ExpandPostRALegacy : public MachineFunctionPass {
-  static char ID;
+  static const PassInfo ID;
   ExpandPostRALegacy() : MachineFunctionPass(ID) {}
 
   void getAnalysisUsage(AnalysisUsage &AU) const override {
@@ -50,11 +49,10 @@ struct ExpandPostRALegacy : public MachineFunctionPass {
 };
 } // end anonymous namespace
 
-char ExpandPostRALegacy::ID = 0;
-char &llvm::ExpandPostRAPseudosID = ExpandPostRALegacy::ID;
+const PassInfo &llvm::ExpandPostRAPseudosID = ExpandPostRALegacy::ID;
 
-INITIALIZE_PASS(ExpandPostRALegacy, DEBUG_TYPE,
-                "Post-RA pseudo instruction expansion pass", false, false)
+PASS_INFO(ExpandPostRALegacy, "Post-RA pseudo instruction expansion pass",
+          false, false)
 
 bool ExpandPostRA::LowerSubregToReg(MachineInstr *MI) {
   MachineBasicBlock *MBB = MI->getParent();

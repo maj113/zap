@@ -46,7 +46,6 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/Intrinsics.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/DeferredObject.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
@@ -67,18 +66,12 @@ public:
   }
   bool runOnFunction(Function &F) override;
 
-  static char ID;
+  static const PassInfo ID;
 };
-
-char InlineAsmPrepare::ID = 0;
 
 } // end anonymous namespace
 
-INITIALIZE_PASS_BEGIN(InlineAsmPrepare, "inline-asm-prepare",
-                      "Prepare inline asm insts", false, false)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_END(InlineAsmPrepare, "inline-asm-prepare",
-                    "Prepare inline asm insts", false, false)
+PASS_INFO(InlineAsmPrepare, "Prepare inline asm insts", false, false)
 
 FunctionPass *llvm::createInlineAsmPreparePass() {
   return new InlineAsmPrepare();

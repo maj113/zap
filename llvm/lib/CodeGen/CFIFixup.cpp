@@ -86,10 +86,8 @@ using namespace llvm;
 
 #define DEBUG_TYPE "cfi-fixup"
 
-char CFIFixupLegacy::ID = 0;
-
-INITIALIZE_PASS(CFIFixupLegacy, "cfi-fixup",
-                "Insert CFI remember/restore state instructions", false, false)
+PASS_INFO(CFIFixupLegacy, "Insert CFI remember/restore state instructions",
+          false, false)
 FunctionPass *llvm::createCFIFixupLegacy() { return new CFIFixupLegacy(); }
 
 static bool isPrologueCFIInstruction(const MachineInstr &MI) {

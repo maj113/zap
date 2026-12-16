@@ -53,7 +53,7 @@ private:
 
 class AArch64BranchTargetsLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
   AArch64BranchTargetsLegacy() : MachineFunctionPass(ID) {}
   void getAnalysisUsage(AnalysisUsage &AU) const override;
   bool runOnMachineFunction(MachineFunction &MF) override;
@@ -62,10 +62,7 @@ public:
 
 } // end anonymous namespace
 
-char AArch64BranchTargetsLegacy::ID = 0;
-
-INITIALIZE_PASS(AArch64BranchTargetsLegacy, "aarch64-branch-targets",
-                AARCH64_BRANCH_TARGETS_NAME, false, false)
+PASS_INFO(AArch64BranchTargetsLegacy, AARCH64_BRANCH_TARGETS_NAME, false, false)
 
 void AArch64BranchTargetsLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.setPreservesCFG();

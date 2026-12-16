@@ -18,7 +18,6 @@
 #include "llvm/CodeGen/RegisterClassInfo.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 
 using namespace llvm;
@@ -29,7 +28,7 @@ struct PatchableFunction {
 };
 
 struct PatchableFunctionLegacy : public MachineFunctionPass {
-  static char ID;
+  static const PassInfo ID;
   PatchableFunctionLegacy() : MachineFunctionPass(ID) {}
   bool runOnMachineFunction(MachineFunction &F) override {
     return PatchableFunction().run(F);
@@ -72,7 +71,6 @@ bool PatchableFunction::run(MachineFunction &MF) {
   return false;
 }
 
-char PatchableFunctionLegacy::ID = 0;
-char &llvm::PatchableFunctionID = PatchableFunctionLegacy::ID;
-INITIALIZE_PASS(PatchableFunctionLegacy, "patchable-function",
-                "Implement the 'patchable-function' attribute", false, false)
+const PassInfo &llvm::PatchableFunctionID = PatchableFunctionLegacy::ID;
+PASS_INFO(PatchableFunctionLegacy,
+          "Implement the 'patchable-function' attribute", false, false)

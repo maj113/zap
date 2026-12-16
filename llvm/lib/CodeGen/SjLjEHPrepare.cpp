@@ -23,7 +23,6 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/Module.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
@@ -69,7 +68,7 @@ class SjLjEHPrepare : public FunctionPass {
   SjLjEHPrepareImpl Impl;
 
 public:
-  static char ID; // Pass identification, replacement for typeid
+  static const PassInfo ID; // Pass identification, replacement for typeid
   SjLjEHPrepare() : FunctionPass(ID) {}
   bool doInitialization(Module &M) override { return Impl.doInitialization(M); }
   bool runOnFunction(Function &F) override { return Impl.runOnFunction(F); };
@@ -81,9 +80,7 @@ public:
 
 } // end anonymous namespace
 
-char SjLjEHPrepare::ID = 0;
-INITIALIZE_PASS(SjLjEHPrepare, DEBUG_TYPE, "Prepare SjLj exceptions",
-                false, false)
+PASS_INFO(SjLjEHPrepare, "Prepare SjLj exceptions", false, false)
 
 // Public Interface To the SjLjEHPrepare pass.
 FunctionPass *llvm::createSjLjEHPreparePass() { return new SjLjEHPrepare(); }

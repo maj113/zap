@@ -7,7 +7,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Analysis/RuntimeLibcallInfo.h"
-#include "llvm/InitializePasses.h"
 
 using namespace llvm;
 
@@ -15,16 +14,14 @@ RTLIB::RuntimeLibcallsInfo RuntimeLibraryAnalysis::run(const Module &M) {
   return RTLIB::RuntimeLibcallsInfo(M, ABIName, VecLib);
 }
 
-INITIALIZE_PASS(RuntimeLibraryInfoWrapper, "runtime-library-info",
-                "Runtime Library Function Analysis", false, true)
+PASS_INFO(RuntimeLibraryInfoWrapper, "Runtime Library Function Analysis", false,
+          true)
 
 RuntimeLibraryInfoWrapper::RuntimeLibraryInfoWrapper() : ImmutablePass(ID) {}
 
 RuntimeLibraryInfoWrapper::RuntimeLibraryInfoWrapper(StringRef ABIName,
                                                      VectorLibrary VecLib)
     : ImmutablePass(ID), RTLA(ABIName, VecLib) {}
-
-char RuntimeLibraryInfoWrapper::ID = 0;
 
 void RuntimeLibraryInfoWrapper::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.setPreservesAll();

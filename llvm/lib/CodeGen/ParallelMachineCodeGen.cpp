@@ -229,7 +229,7 @@ class RecordOrderPass : public FunctionPass {
   std::shared_ptr<pcg::Pipeline> P;
 
 public:
-  static char ID;
+  static const PassInfo ID;
   explicit RecordOrderPass(std::shared_ptr<pcg::Pipeline> P)
       : FunctionPass(ID), P(std::move(P)) {}
 
@@ -255,7 +255,7 @@ class OrderPass : public ModulePass {
   bool SCCOrder;
 
 public:
-  static char ID;
+  static const PassInfo ID;
   OrderPass(std::shared_ptr<pcg::Pipeline> P, bool SCCOrder)
       : ModulePass(ID), P(std::move(P)), SCCOrder(SCCOrder) {}
 
@@ -290,7 +290,7 @@ class RunPass : public ModulePass {
   std::shared_ptr<pcg::Pipeline> P;
 
 public:
-  static char ID;
+  static const PassInfo ID;
   explicit RunPass(std::shared_ptr<pcg::Pipeline> P)
       : ModulePass(ID), P(std::move(P)) {}
 
@@ -324,7 +324,7 @@ class EmitInOrderPass : public FunctionPass {
   unsigned Next = 0;
 
 public:
-  static char ID;
+  static const PassInfo ID;
   explicit EmitInOrderPass(std::shared_ptr<pcg::Pipeline> P);
   ~EmitInOrderPass() override;
 
@@ -351,7 +351,7 @@ class IRRunPass : public ModulePass {
   unsigned Range;
 
 public:
-  static char ID;
+  static const PassInfo ID;
   IRRunPass(std::shared_ptr<pcg::Pipeline> P, unsigned Range)
       : ModulePass(ID), P(std::move(P)), Range(Range) {}
 
@@ -369,11 +369,13 @@ public:
 
 } // end anonymous namespace
 
-char RecordOrderPass::ID = 0;
-char OrderPass::ID = 0;
-char RunPass::ID = 0;
-char EmitInOrderPass::ID = 0;
-char IRRunPass::ID = 0;
+PASS_INFO(RecordOrderPass, "Record the machine code generation order", false,
+          false)
+PASS_INFO(OrderPass, "Compute the machine code generation order", false, false)
+PASS_INFO(RunPass, "Parallel machine code generation", false, false)
+PASS_INFO(EmitInOrderPass, "Parallel machine code generation, emitted in order",
+          false, false)
+PASS_INFO(IRRunPass, "Parallel IR passes", false, false)
 
 void TargetPassConfig::setParallelMachineCodeGen(
     std::shared_ptr<pcg::Pipeline> P) {

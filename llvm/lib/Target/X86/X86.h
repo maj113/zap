@@ -26,7 +26,6 @@ class FunctionPass;
 class MachineFunction;
 class Module;
 class ModulePass;
-class PassRegistry;
 class X86Subtarget;
 class X86TargetMachine;
 
@@ -182,34 +181,6 @@ bool requireWinX64UnwindV3(const MachineFunction &MF);
 FunctionPass *createX86SpeculativeLoadHardeningLegacyPass();
 
 FunctionPass *createX86ArgumentStackSlotLegacyPass();
-
-void initializeCompressEVEXLegacyPass(PassRegistry &);
-void initializeX86FixupBWInstLegacyPass(PassRegistry &);
-void initializeFixupLEAsLegacyPass(PassRegistry &);
-void initializeX86ArgumentStackSlotLegacyPass(PassRegistry &);
-void initializeX86AsmPrinterPass(PassRegistry &);
-void initializeX86FixupInstTuningLegacyPass(PassRegistry &);
-void initializeX86FixupVectorConstantsLegacyPass(PassRegistry &);
-void initializeX86AvoidSFBLegacyPass(PassRegistry &);
-void initializeX86AvoidTrailingCallLegacyPassPass(PassRegistry &);
-void initializeX86CallFrameOptimizationLegacyPass(PassRegistry &);
-void initializeX86CmovConversionLegacyPass(PassRegistry &);
-void initializeX86DAGToDAGISelLegacyPass(PassRegistry &);
-void initializeX86DomainReassignmentLegacyPass(PassRegistry &);
-void initializeX86DynAllocaExpanderLegacyPass(PassRegistry &);
-void initializeX86ExpandPseudoLegacyPass(PassRegistry &);
-void initializeX86FPStackifierLegacyPass(PassRegistry &);
-void initializeX86FenceNonTemporalStoresLegacyPass(PassRegistry &);
-void initializeX86FixupSetCCLegacyPass(PassRegistry &);
-void initializeX86FlagsCopyLoweringLegacyPass(PassRegistry &);
-void initializeX86InternalCallContractPass(PassRegistry &);
-void initializeX86OptimizeLEAsLegacyPass(PassRegistry &);
-void initializeX86PartialReductionLegacyPass(PassRegistry &);
-void initializeX86ReturnThunksLegacyPass(PassRegistry &);
-void initializeX86SpeculativeLoadHardeningLegacyPass(PassRegistry &);
-void initializeX86SuppressAPXForRelocationLegacyPass(PassRegistry &);
-void initializeX86WinEHUnwindV2LegacyPass(PassRegistry &);
-void initializeX86WinEHUnwindV3Pass(PassRegistry &);
 
 namespace X86AS {
 enum : unsigned {

@@ -378,7 +378,7 @@ class LLVM_ABI ProfileSummaryInfoWrapperPass : public ImmutablePass {
   std::unique_ptr<ProfileSummaryInfo> PSI;
 
 public:
-  static char ID;
+  static const PassInfo ID;
   ProfileSummaryInfoWrapperPass();
 
   ProfileSummaryInfo &getPSI() { return *PSI; }

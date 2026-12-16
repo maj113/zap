@@ -523,7 +523,7 @@ void runAArch64CollectLOH(MachineFunction &MF) {
 }
 
 struct AArch64CollectLOHLegacy : public MachineFunctionPass {
-  static char ID;
+  static const PassInfo ID;
   AArch64CollectLOHLegacy() : MachineFunctionPass(ID) {}
 
   bool runOnMachineFunction(MachineFunction &MF) override {
@@ -547,12 +547,9 @@ struct AArch64CollectLOHLegacy : public MachineFunctionPass {
   }
 };
 
-char AArch64CollectLOHLegacy::ID = 0;
-
 } // end anonymous namespace.
 
-INITIALIZE_PASS(AArch64CollectLOHLegacy, "aarch64-collect-loh",
-                AARCH64_COLLECT_LOH_NAME, false, false)
+PASS_INFO(AArch64CollectLOHLegacy, AARCH64_COLLECT_LOH_NAME, false, false)
 
 FunctionPass *llvm::createAArch64CollectLOHPass() {
   return new AArch64CollectLOHLegacy();

@@ -106,7 +106,7 @@ class LLVM_ABI AssignmentTrackingAnalysis : public FunctionPass {
   std::unique_ptr<FunctionVarLocs> Results;
 
 public:
-  static char ID;
+  static const PassInfo ID;
 
   AssignmentTrackingAnalysis();
 

@@ -33,7 +33,6 @@
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/ValueHandle.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Transforms/Scalar.h"
 #include "llvm/Transforms/Scalar/SimplifyCFG.h"
@@ -260,13 +259,12 @@ PreservedAnalyses SimplifyCFGPass::run(Function &F,
 
 namespace {
 struct CFGSimplifyPass : public FunctionPass {
-  static char ID;
+  static const PassInfo ID;
   SimplifyCFGOptions Options;
 
   CFGSimplifyPass(SimplifyCFGOptions Options_ = SimplifyCFGOptions())
       : FunctionPass(ID), Options(Options_) {
 
-    initializeCFGSimplifyPassPass(*PassRegistry::getPassRegistry());
   }
 
   bool runOnFunction(Function &F) override {
@@ -284,14 +282,7 @@ struct CFGSimplifyPass : public FunctionPass {
 };
 }
 
-char CFGSimplifyPass::ID = 0;
-INITIALIZE_PASS_BEGIN(CFGSimplifyPass, "simplifycfg", "Simplify the CFG", false,
-                      false)
-INITIALIZE_PASS_DEPENDENCY(TargetTransformInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(AssumptionCacheTracker)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_END(CFGSimplifyPass, "simplifycfg", "Simplify the CFG", false,
-                    false)
+PASS_INFO(CFGSimplifyPass, "Simplify the CFG", false, false)
 
 // Public interface to the CFGSimplification pass
 FunctionPass *

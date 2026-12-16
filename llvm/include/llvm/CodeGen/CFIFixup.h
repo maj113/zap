@@ -15,12 +15,11 @@
 #define LLVM_CODEGEN_CFIFIXUP_H
 
 #include "llvm/CodeGen/MachineFunctionPass.h"
-#include "llvm/InitializePasses.h"
 
 namespace llvm {
 class LLVM_ABI CFIFixupLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   CFIFixupLegacy() : MachineFunctionPass(ID) {}
 

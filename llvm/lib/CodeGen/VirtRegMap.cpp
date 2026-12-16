@@ -54,10 +54,7 @@ using namespace llvm;
 //  VirtRegMap implementation
 //===----------------------------------------------------------------------===//
 
-char VirtRegMapWrapperLegacy::ID = 0;
-
-INITIALIZE_PASS(VirtRegMapWrapperLegacy, "virtregmap", "Virtual Register Map",
-                false, true)
+PASS_INFO(VirtRegMapWrapperLegacy, "Virtual Register Map", false, true)
 
 void VirtRegMap::init(MachineFunction &mf) {
   MRI = &mf.getRegInfo();
@@ -211,7 +208,7 @@ public:
 
 class VirtRegRewriterLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
   VirtRegRewriterLegacy() : MachineFunctionPass(ID) {}
 
   void getAnalysisUsage(AnalysisUsage &AU) const override;
@@ -225,20 +222,9 @@ public:
 
 } // end anonymous namespace
 
-char VirtRegRewriterLegacy::ID = 0;
+const PassInfo &llvm::VirtRegRewriterID = VirtRegRewriterLegacy::ID;
 
-char &llvm::VirtRegRewriterID = VirtRegRewriterLegacy::ID;
-
-INITIALIZE_PASS_BEGIN(VirtRegRewriterLegacy, "virt-reg-rewriter",
-                      "Virtual Register Rewriter", false, false)
-INITIALIZE_PASS_DEPENDENCY(SlotIndexesWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(LiveIntervalsWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(LiveDebugVariablesWrapperLegacy)
-INITIALIZE_PASS_DEPENDENCY(LiveRegMatrixWrapperLegacy)
-INITIALIZE_PASS_DEPENDENCY(LiveStacksWrapperLegacy)
-INITIALIZE_PASS_DEPENDENCY(VirtRegMapWrapperLegacy)
-INITIALIZE_PASS_END(VirtRegRewriterLegacy, "virt-reg-rewriter",
-                    "Virtual Register Rewriter", false, false)
+PASS_INFO(VirtRegRewriterLegacy, "Virtual Register Rewriter", false, false)
 
 void VirtRegRewriterLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.setPreservesCFG();

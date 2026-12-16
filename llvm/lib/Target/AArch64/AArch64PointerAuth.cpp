@@ -46,7 +46,7 @@ private:
 
 class AArch64PointerAuthLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   AArch64PointerAuthLegacy() : MachineFunctionPass(ID) {}
 
@@ -57,14 +57,11 @@ public:
 
 } // end anonymous namespace
 
-INITIALIZE_PASS(AArch64PointerAuthLegacy, "aarch64-ptrauth",
-                AARCH64_POINTER_AUTH_NAME, false, false)
+PASS_INFO(AArch64PointerAuthLegacy, AARCH64_POINTER_AUTH_NAME, false, false)
 
 FunctionPass *llvm::createAArch64PointerAuthPass() {
   return new AArch64PointerAuthLegacy();
 }
-
-char AArch64PointerAuthLegacy::ID = 0;
 
 static void emitEpiloguePACSymOffsetIntoReg(const TargetInstrInfo &TII,
                                             MachineBasicBlock &MBB,

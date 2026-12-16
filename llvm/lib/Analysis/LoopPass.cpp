@@ -17,7 +17,6 @@
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 using namespace llvm;
@@ -27,7 +26,7 @@ using namespace llvm;
 // LPPassManager
 //
 
-char LPPassManager::ID = 0;
+PASS_INFO(LPPassManager, "Loop Pass Manager", false, false)
 
 LPPassManager::LPPassManager() : FunctionPass(ID) {
   LI = nullptr;

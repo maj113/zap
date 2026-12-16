@@ -48,7 +48,6 @@
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/DebugInfoMetadata.h"
 #include "llvm/IR/LLVMContext.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/BranchProbability.h"
 #include "llvm/Support/Debug.h"
@@ -229,7 +228,7 @@ private:
 
 class MachineSinkingLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   MachineSinkingLegacy() : MachineFunctionPass(ID) {}
 
@@ -255,20 +254,9 @@ public:
 
 } // end anonymous namespace
 
-char MachineSinkingLegacy::ID = 0;
+const PassInfo &llvm::MachineSinkingLegacyID = MachineSinkingLegacy::ID;
 
-char &llvm::MachineSinkingLegacyID = MachineSinkingLegacy::ID;
-
-INITIALIZE_PASS_BEGIN(MachineSinkingLegacy, DEBUG_TYPE, "Machine code sinking",
-                      false, false)
-INITIALIZE_PASS_DEPENDENCY(ProfileSummaryInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineBranchProbabilityInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineDominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineCycleInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineRegisterClassInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(AAResultsWrapperPass)
-INITIALIZE_PASS_END(MachineSinkingLegacy, DEBUG_TYPE, "Machine code sinking",
-                    false, false)
+PASS_INFO(MachineSinkingLegacy, "Machine code sinking", false, false)
 
 bool MachineSinking::PerformTrivialForwardCoalescing(MachineInstr &MI,
                                                      MachineBasicBlock *MBB) {
@@ -1670,7 +1658,7 @@ class PostRAMachineSinkingLegacy : public MachineFunctionPass {
 public:
   bool runOnMachineFunction(MachineFunction &MF) override;
 
-  static char ID;
+  static const PassInfo ID;
   PostRAMachineSinkingLegacy() : MachineFunctionPass(ID) {}
   StringRef getPassName() const override { return "PostRA Machine Sink"; }
 
@@ -1686,11 +1674,9 @@ public:
 
 } // namespace
 
-char PostRAMachineSinkingLegacy::ID = 0;
-char &llvm::PostRAMachineSinkingID = PostRAMachineSinkingLegacy::ID;
+const PassInfo &llvm::PostRAMachineSinkingID = PostRAMachineSinkingLegacy::ID;
 
-INITIALIZE_PASS(PostRAMachineSinkingLegacy, "postra-machine-sink",
-                "PostRA Machine Sink", false, false)
+PASS_INFO(PostRAMachineSinkingLegacy, "PostRA Machine Sink", false, false)
 
 static bool aliasWithRegsInLiveIn(MachineBasicBlock &MBB, Register Reg,
                                   const TargetRegisterInfo *TRI) {

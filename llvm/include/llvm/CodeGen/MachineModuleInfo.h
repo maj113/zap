@@ -188,7 +188,7 @@ class LLVM_ABI MachineModuleInfoWrapperPass : public ImmutablePass {
   MachineModuleInfo *Shared = nullptr;
 
 public:
-  static char ID; // Pass identification, replacement for typeid
+  static const PassInfo ID; // Pass identification, replacement for typeid
   explicit MachineModuleInfoWrapperPass(const TargetMachine *TM = nullptr);
 
   /// Stands for \p Shared, which another pass manager owns.

@@ -40,7 +40,6 @@
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/RegisterClassInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Support/StableArray.h"
 #include "llvm/Support/raw_ostream.h"
 using namespace llvm;
@@ -120,7 +119,7 @@ private:
 
 class AArch64A57FPLoadBalancingLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
   explicit AArch64A57FPLoadBalancingLegacy() : MachineFunctionPass(ID) {}
 
   bool runOnMachineFunction(MachineFunction &MF) override;
@@ -141,13 +140,8 @@ public:
 };
 }
 
-char AArch64A57FPLoadBalancingLegacy::ID = 0;
-
-INITIALIZE_PASS_BEGIN(AArch64A57FPLoadBalancingLegacy, DEBUG_TYPE,
-                      "AArch64 A57 FP Load-Balancing", false, false)
-INITIALIZE_PASS_DEPENDENCY(MachineRegisterClassInfoWrapperPass)
-INITIALIZE_PASS_END(AArch64A57FPLoadBalancingLegacy, DEBUG_TYPE,
-                    "AArch64 A57 FP Load-Balancing", false, false)
+PASS_INFO(AArch64A57FPLoadBalancingLegacy, "AArch64 A57 FP Load-Balancing",
+          false, false)
 
 namespace {
 /// A Chain is a sequence of instructions that are linked together by

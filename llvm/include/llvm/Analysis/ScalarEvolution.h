@@ -2602,7 +2602,7 @@ class LLVM_ABI ScalarEvolutionWrapperPass : public FunctionPass {
   std::unique_ptr<ScalarEvolution> SE;
 
 public:
-  static char ID;
+  static const PassInfo ID;
 
   ScalarEvolutionWrapperPass();
 

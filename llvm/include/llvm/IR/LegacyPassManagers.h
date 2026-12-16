@@ -174,9 +174,6 @@ public:
   /// then return NULL.
   Pass *findAnalysisPass(AnalysisID AID);
 
-  /// Retrieve the PassInfo for an analysis.
-  const PassInfo *findAnalysisPassInfo(AnalysisID AID) const;
-
   /// Find analysis usage information for the pass P.
   AnalysisUsage *findAnalysisUsage(Pass *P);
 
@@ -239,6 +236,7 @@ private:
       // TODO: We could consider sorting the dependency arrays within the
       // AnalysisUsage (since they are conceptually unordered).
       ID.AddBoolean(AU.getPreservesAll());
+      ID.AddBoolean(AU.getPreservesCFG());
       auto ProfileVec = [&](const SmallVectorImpl<AnalysisID>& Vec) {
         ID.AddInteger(Vec.size());
         for(AnalysisID AID : Vec)
@@ -262,13 +260,7 @@ private:
 
   // Maps from a pass to it's associated entry in UniqueAnalysisUsages.  Does
   // not own the storage associated with either key or value..
-  DenseMap<Pass *, AnalysisUsage*> AnUsageMap;
-
-  /// Collection of PassInfo objects found via analysis IDs and in this top
-  /// level manager. This is used to memoize queries to the pass registry.
-  /// FIXME: This is an egregious hack because querying the pass registry is
-  /// either slow or racy.
-  mutable DenseMap<AnalysisID, const PassInfo *> AnalysisPassInfos;
+  DenseMap<Pass *, AnalysisUsage *> AnUsageMap;
 };
 
 //===----------------------------------------------------------------------===//
@@ -426,7 +418,7 @@ private:
 /// function.
 class LLVM_ABI FPPassManager : public ModulePass, public PMDataManager {
 public:
-  static char ID;
+  static const PassInfo ID;
   explicit FPPassManager() : ModulePass(ID) {}
 
   /// run - Execute all of the passes scheduled for execution.  Keep track of

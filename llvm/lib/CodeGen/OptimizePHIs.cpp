@@ -20,7 +20,6 @@
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/RegisterClassInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include <cassert>
 
@@ -48,7 +47,7 @@ private:
 
 class OptimizePHIsLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
   OptimizePHIsLegacy() : MachineFunctionPass(ID) {}
 
   bool runOnMachineFunction(MachineFunction &MF) override {
@@ -66,12 +65,9 @@ public:
 };
 } // end anonymous namespace
 
-char OptimizePHIsLegacy::ID = 0;
+const PassInfo &llvm::OptimizePHIsLegacyID = OptimizePHIsLegacy::ID;
 
-char &llvm::OptimizePHIsLegacyID = OptimizePHIsLegacy::ID;
-
-INITIALIZE_PASS(OptimizePHIsLegacy, DEBUG_TYPE,
-                "Optimize machine instruction PHIs", false, false)
+PASS_INFO(OptimizePHIsLegacy, "Optimize machine instruction PHIs", false, false)
 
 bool OptimizePHIs::run(MachineFunction &Fn) {
   MRI = &Fn.getRegInfo();

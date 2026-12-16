@@ -14,15 +14,11 @@
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/Passes.h"
-#include "llvm/InitializePasses.h"
 
 using namespace llvm;
 
-char EdgeBundlesWrapperLegacy::ID = 0;
-
-INITIALIZE_PASS(EdgeBundlesWrapperLegacy, "edge-bundles",
-                "Bundle Machine CFG Edges",
-                /* cfg = */ true, /* is_analysis = */ true)
+PASS_INFO(EdgeBundlesWrapperLegacy, "Bundle Machine CFG Edges",
+          /* cfg = */ true, /* is_analysis = */ true)
 
 void EdgeBundlesWrapperLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.setPreservesAll();

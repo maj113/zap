@@ -30,7 +30,6 @@
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/Function.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Support/Debug.h"
 
 using namespace llvm;
@@ -39,7 +38,7 @@ using namespace llvm;
 
 class RemoveLoadsIntoFakeUsesLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   RemoveLoadsIntoFakeUsesLegacy() : MachineFunctionPass(ID) {}
 
@@ -63,13 +62,11 @@ struct RemoveLoadsIntoFakeUses {
   bool run(MachineFunction &MF);
 };
 
-char RemoveLoadsIntoFakeUsesLegacy::ID = 0;
-char &llvm::RemoveLoadsIntoFakeUsesID = RemoveLoadsIntoFakeUsesLegacy::ID;
+const PassInfo &llvm::RemoveLoadsIntoFakeUsesID =
+    RemoveLoadsIntoFakeUsesLegacy::ID;
 
-INITIALIZE_PASS_BEGIN(RemoveLoadsIntoFakeUsesLegacy, DEBUG_TYPE,
-                      "Remove Loads Into Fake Uses", false, false)
-INITIALIZE_PASS_END(RemoveLoadsIntoFakeUsesLegacy, DEBUG_TYPE,
-                    "Remove Loads Into Fake Uses", false, false)
+PASS_INFO(RemoveLoadsIntoFakeUsesLegacy, "Remove Loads Into Fake Uses", false,
+          false)
 
 bool RemoveLoadsIntoFakeUsesLegacy::runOnMachineFunction(MachineFunction &MF) {
   if (skipFunction(MF.getFunction()))

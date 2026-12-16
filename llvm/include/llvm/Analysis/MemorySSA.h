@@ -897,7 +897,7 @@ class LLVM_ABI MemorySSAWrapperPass : public FunctionPass {
 public:
   MemorySSAWrapperPass();
 
-  static char ID;
+  static const PassInfo ID;
 
   bool runOnFunction(Function &) override;
   void releaseMemory() override;

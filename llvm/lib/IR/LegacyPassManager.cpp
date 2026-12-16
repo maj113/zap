@@ -219,7 +219,7 @@ class FunctionPassManagerImpl : public Pass,
 private:
   bool wasRun;
 public:
-  static char ID;
+  static const PassInfo ID;
   explicit FunctionPassManagerImpl()
       : Pass(PT_PassManager, ID), PMTopLevelManager(new FPPassManager()),
         wasRun(false) {}
@@ -267,7 +267,7 @@ public:
 
 void FunctionPassManagerImpl::anchor() {}
 
-char FunctionPassManagerImpl::ID = 0;
+PASS_INFO(FunctionPassManagerImpl, "Function Pass Manager", false, false)
 
 //===----------------------------------------------------------------------===//
 // FunctionPassManagerImpl implementation
@@ -335,7 +335,7 @@ namespace {
 /// sequences them to process one module.
 class MPPassManager : public Pass, public PMDataManager {
 public:
-  static char ID;
+  static const PassInfo ID;
   explicit MPPassManager() : Pass(PT_PassManager, ID) {}
 
   // Delete on the fly managers.
@@ -389,7 +389,7 @@ public:
    MapVector<Pass *, legacy::FunctionPassManagerImpl *> OnTheFlyManagers;
 };
 
-char MPPassManager::ID = 0;
+PASS_INFO(MPPassManager, "Module Pass Manager", false, false)
 } // End anonymous namespace
 
 namespace llvm {
@@ -405,7 +405,7 @@ class PassManagerImpl : public Pass,
   virtual void anchor();
 
 public:
-  static char ID;
+  static const PassInfo ID;
   explicit PassManagerImpl()
       : Pass(PT_PassManager, ID), PMTopLevelManager(new MPPassManager()) {}
 
@@ -441,7 +441,7 @@ public:
 
 void PassManagerImpl::anchor() {}
 
-char PassManagerImpl::ID = 0;
+PASS_INFO(PassManagerImpl, "Pass Manager", false, false)
 
 //===----------------------------------------------------------------------===//
 // PassManagerImpl implementation
@@ -588,8 +588,7 @@ void PMTopLevelManager::schedulePass(Pass *P) {
   // If P is an analysis pass and it is available then do not
   // generate the analysis again. Stale analysis info should not be
   // available at this point.
-  const PassInfo *PI = findAnalysisPassInfo(P->getPassID());
-  if (PI && PI->isAnalysis() && findAnalysisPass(P->getPassID())) {
+  if (P->getPassID()->isAnalysis() && findAnalysisPass(P->getPassID())) {
     // Remove any cached AnalysisUsage information.
     AnUsageMap.erase(P);
     delete P;
@@ -607,29 +606,7 @@ void PMTopLevelManager::schedulePass(Pass *P) {
 
       Pass *AnalysisPass = findAnalysisPass(ID);
       if (!AnalysisPass) {
-        const PassInfo *PI = findAnalysisPassInfo(ID);
-
-        if (!PI) {
-          // Pass P is not in the global PassRegistry
-          dbgs() << "Pass '"  << P->getPassName() << "' is not initialized." << "\n";
-          dbgs() << "Verify if there is a pass dependency cycle." << "\n";
-          dbgs() << "Required Passes:" << "\n";
-          for (const AnalysisID ID2 : RequiredSet) {
-            if (ID == ID2)
-              break;
-            Pass *AnalysisPass2 = findAnalysisPass(ID2);
-            if (AnalysisPass2) {
-              dbgs() << "\t" << AnalysisPass2->getPassName() << "\n";
-            } else {
-              dbgs() << "\t"   << "Error: Required pass not found! Possible causes:"  << "\n";
-              dbgs() << "\t\t" << "- Pass misconfiguration (e.g.: missing macros)"    << "\n";
-              dbgs() << "\t\t" << "- Corruption of the global PassRegistry"           << "\n";
-            }
-          }
-        }
-
-        assert(PI && "Expected required passes to be initialized");
-        AnalysisPass = PI->createPass();
+        AnalysisPass = ID->createPass();
         if (P->getPotentialPassManagerType () ==
             AnalysisPass->getPotentialPassManagerType())
           // Schedule analysis pass that is managed by the same pass manager.
@@ -688,17 +665,6 @@ Pass *PMTopLevelManager::findAnalysisPass(AnalysisID AID) {
   return nullptr;
 }
 
-const PassInfo *PMTopLevelManager::findAnalysisPassInfo(AnalysisID AID) const {
-  const PassInfo *&PI = AnalysisPassInfos[AID];
-  if (!PI)
-    PI = PassRegistry::getPassRegistry()->getPassInfo(AID);
-  else
-    assert(PI == PassRegistry::getPassRegistry()->getPassInfo(AID) &&
-           "The pass info pointer changed for an analysis ID!");
-
-  return PI;
-}
-
 void PMTopLevelManager::addImmutablePass(ImmutablePass *P) {
   P->initializePass();
   ImmutablePasses.push_back(P);
@@ -745,10 +711,9 @@ bool PMDataManager::preserveHigherLevelAnalysis(Pass *P) {
   if (AnUsage->getPreservesAll())
     return true;
 
-  const AnalysisUsage::VectorType &PreservedSet = AnUsage->getPreservedSet();
   for (Pass *P1 : HigherLevelAnalysis) {
     if (P1->getAsImmutablePass() == nullptr &&
-        !is_contained(PreservedSet, P1->getPassID()))
+        !AnUsage->preserves(P1->getPassID()))
       return false;
   }
 
@@ -762,14 +727,19 @@ void PMDataManager::verifyPreservedAnalysis(Pass *P) {
   return;
 #endif
   AnalysisUsage *AnUsage = TPM->findAnalysisUsage(P);
-  const AnalysisUsage::VectorType &PreservedSet = AnUsage->getPreservedSet();
 
   // Verify preserved analysis
-  for (AnalysisID AID : PreservedSet) {
+  for (AnalysisID AID : AnUsage->getPreservedSet()) {
     if (Pass *AP = findAnalysisPass(AID, true)) {
       AP->verifyAnalysis();
     }
   }
+  // And the available CFG-only analyses that are not in that list.
+  if (AnUsage->getPreservesCFG())
+    for (auto &[AID, AP] : AvailableAnalysis)
+      if (AID->isCFGOnlyPass() &&
+          !is_contained(AnUsage->getPreservedSet(), AID))
+        AP->verifyAnalysis();
 }
 
 /// Remove Analysis not preserved by Pass P
@@ -781,7 +751,6 @@ void PMDataManager::removeNotPreservedAnalysis(const AnalysisUsage &AU) {
   if (AU.getPreservesAll())
     return;
 
-  const AnalysisUsage::VectorType &PreservedSet = AU.getPreservedSet();
   SmallVector<DenseMap<AnalysisID, Pass *> *, 8> Maps = {&AvailableAnalysis};
   // Check inherited analysis also. If P is not preserving analysis
   // provided by parent manager then remove it here.
@@ -800,7 +769,7 @@ void PMDataManager::removeNotPreservedAnalysis(const AnalysisUsage &AU) {
       continue;
     M->remove_if([&](const auto &Entry) {
       if (Entry.second->getAsImmutablePass() != nullptr ||
-          is_contained(PreservedSet, Entry.first))
+          AU.preserves(Entry.first))
         return false;
       // Remove this analysis
       return true;
@@ -893,11 +862,8 @@ void PMDataManager::add(Pass *P, bool ProcessAnalysis) {
   }
 
   // Now, take care of required analyses that are not available.
-  for (AnalysisID ID : ReqAnalysisNotAvailable) {
-    const PassInfo *PI = TPM->findAnalysisPassInfo(ID);
-    Pass *AnalysisPass = PI->createPass();
-    this->addLowerLevelRequiredPass(P, AnalysisPass);
-  }
+  for (AnalysisID ID : ReqAnalysisNotAvailable)
+    this->addLowerLevelRequiredPass(P, ID->createPass());
 
   // Take a note of analysis required and made available by this pass.
   // Remove the analysis not preserved by this pass
@@ -1077,7 +1043,7 @@ void FPPassManager::cleanup() {
 //===----------------------------------------------------------------------===//
 // FPPassManager implementation
 
-char FPPassManager::ID = 0;
+PASS_INFO(FPPassManager, "Function Pass Manager", false, false)
 
 /// Execute all of the passes scheduled for execution by invoking
 /// runOnFunction method.  Keep track of whether any of the passes modifies
@@ -1281,11 +1247,8 @@ void MPPassManager::addLowerLevelRequiredPass(Pass *P, Pass *RequiredPass) {
 
     OnTheFlyManagers[P] = FPP;
   }
-  const PassInfo *RequiredPassPI =
-      TPM->findAnalysisPassInfo(RequiredPass->getPassID());
-
   Pass *FoundPass = nullptr;
-  if (RequiredPassPI && RequiredPassPI->isAnalysis()) {
+  if (RequiredPass->getPassID()->isAnalysis()) {
     FoundPass =
       ((PMTopLevelManager*)FPP)->findAnalysisPass(RequiredPass->getPassID());
   }

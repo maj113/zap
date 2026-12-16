@@ -47,7 +47,6 @@
 #include "llvm/IR/DebugInfoMetadata.h"
 #include "llvm/IR/DebugLoc.h"
 #include "llvm/IR/Function.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Debug.h"
@@ -64,13 +63,8 @@ using namespace llvm;
 
 #define DEBUG_TYPE "livedebugvars"
 
-char LiveDebugVariablesWrapperLegacy::ID = 0;
-
-INITIALIZE_PASS_BEGIN(LiveDebugVariablesWrapperLegacy, DEBUG_TYPE,
-                      "Debug Variable Analysis", false, false)
-INITIALIZE_PASS_DEPENDENCY(LiveIntervalsWrapperPass)
-INITIALIZE_PASS_END(LiveDebugVariablesWrapperLegacy, DEBUG_TYPE,
-                    "Debug Variable Analysis", false, true)
+PASS_INFO(LiveDebugVariablesWrapperLegacy, "Debug Variable Analysis", false,
+          true)
 
 void LiveDebugVariablesWrapperLegacy::getAnalysisUsage(
     AnalysisUsage &AU) const {

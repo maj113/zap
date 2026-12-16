@@ -62,7 +62,7 @@ private:
 
 class X86ExpandPseudoLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
   X86ExpandPseudoLegacy() : MachineFunctionPass(ID) {}
 
   void getAnalysisUsage(AnalysisUsage &AU) const override {
@@ -86,11 +86,9 @@ public:
     return "X86 pseudo instruction expansion pass";
   }
 };
-char X86ExpandPseudoLegacy::ID = 0;
 } // End anonymous namespace.
 
-INITIALIZE_PASS(X86ExpandPseudoLegacy, DEBUG_TYPE, X86_EXPAND_PSEUDO_NAME,
-                false, false)
+PASS_INFO(X86ExpandPseudoLegacy, X86_EXPAND_PSEUDO_NAME, false, false)
 
 void X86ExpandPseudoImpl::expandICallBranchFunnel(
     MachineBasicBlock *MBB, MachineBasicBlock::iterator MBBI) {

@@ -40,7 +40,6 @@
 #include "llvm/IR/Function.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/ProfDataUtils.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/DeferredObject.h"
@@ -59,7 +58,7 @@ class IndirectBrExpandLegacyPass : public FunctionPass {
   CodeGenOptLevel OptLevel;
 
 public:
-  static char ID; // Pass identification, replacement for typeid
+  static const PassInfo ID; // Pass identification, replacement for typeid
 
   IndirectBrExpandLegacyPass(CodeGenOptLevel OptLevel)
       : FunctionPass(ID), OptLevel(OptLevel) {}
@@ -82,13 +81,8 @@ static bool runImpl(Function &F, const TargetLowering *TLI, DomTreeUpdater *DTU,
                     function_ref<BlockFrequencyInfo *()> GetBFI,
                     bool PreserveProfile);
 
-char IndirectBrExpandLegacyPass::ID = 0;
-
-INITIALIZE_PASS_BEGIN(IndirectBrExpandLegacyPass, DEBUG_TYPE,
-                      "Expand indirectbr instructions", false, false)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_END(IndirectBrExpandLegacyPass, DEBUG_TYPE,
-                    "Expand indirectbr instructions", false, false)
+PASS_INFO(IndirectBrExpandLegacyPass, "Expand indirectbr instructions", false,
+          false)
 
 FunctionPass *llvm::createIndirectBrExpandPass(CodeGenOptLevel OptLevel) {
   return new IndirectBrExpandLegacyPass(OptLevel);

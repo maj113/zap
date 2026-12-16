@@ -19,7 +19,6 @@
 #include "llvm/IR/CFG.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/PassManager.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
@@ -137,14 +136,7 @@ BlockFrequency BlockFrequencyInfo::getEntryFreq() const {
 
 void BlockFrequencyInfo::releaseMemory() { BFI.reset(); }
 
-INITIALIZE_PASS_BEGIN(BlockFrequencyInfoWrapperPass, "block-freq",
-                      "Block Frequency Analysis", true, true)
-INITIALIZE_PASS_DEPENDENCY(BranchProbabilityInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(CycleInfoWrapperPass)
-INITIALIZE_PASS_END(BlockFrequencyInfoWrapperPass, "block-freq",
-                    "Block Frequency Analysis", true, true)
-
-char BlockFrequencyInfoWrapperPass::ID = 0;
+PASS_INFO(BlockFrequencyInfoWrapperPass, "Block Frequency Analysis", true, true)
 
 BlockFrequencyInfoWrapperPass::BlockFrequencyInfoWrapperPass()
     : FunctionPass(ID) {}

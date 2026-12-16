@@ -16,7 +16,6 @@
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
@@ -40,7 +39,7 @@ private:
 
 class DeadMachineInstructionElim : public MachineFunctionPass {
 public:
-  static char ID; // Pass identification, replacement for typeid
+  static const PassInfo ID; // Pass identification, replacement for typeid
 
   DeadMachineInstructionElim() : MachineFunctionPass(ID) {}
 
@@ -61,11 +60,11 @@ public:
 };
 } // namespace
 
-char DeadMachineInstructionElim::ID = 0;
-char &llvm::DeadMachineInstructionElimID = DeadMachineInstructionElim::ID;
+const PassInfo &llvm::DeadMachineInstructionElimID =
+    DeadMachineInstructionElim::ID;
 
-INITIALIZE_PASS(DeadMachineInstructionElim, DEBUG_TYPE,
-                "Remove dead machine instructions", false, false)
+PASS_INFO(DeadMachineInstructionElim, "Remove dead machine instructions", false,
+          false)
 
 bool DeadMachineInstructionElimImpl::runImpl(MachineFunction &MF) {
   MRI = &MF.getRegInfo();

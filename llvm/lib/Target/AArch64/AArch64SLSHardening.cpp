@@ -506,7 +506,7 @@ namespace {
 class AArch64SLSHardeningLegacy
     : public ThunkInserterPass<SLSHardeningInserter> {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   AArch64SLSHardeningLegacy() : ThunkInserterPass(ID) {}
 
@@ -515,10 +515,7 @@ public:
 
 } // end anonymous namespace
 
-char AArch64SLSHardeningLegacy::ID = 0;
-
-INITIALIZE_PASS(AArch64SLSHardeningLegacy, "aarch64-sls-hardening",
-                AARCH64_SLS_HARDENING_NAME, false, false)
+PASS_INFO(AArch64SLSHardeningLegacy, AARCH64_SLS_HARDENING_NAME, false, false)
 
 FunctionPass *llvm::createAArch64SLSHardeningLegacyPass() {
   return new AArch64SLSHardeningLegacy();

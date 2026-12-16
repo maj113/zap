@@ -94,7 +94,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "aarch64-srlt-define-superregs"
 #define PASS_NAME "AArch64 SRLT Define Super-Regs Pass"
 
 namespace {
@@ -113,7 +112,7 @@ public:
 
 class AArch64SRLTDefineSuperRegsLegacy : public MachineFunctionPass {
 public:
-  inline static char ID = 0;
+  static const PassInfo ID;
 
   AArch64SRLTDefineSuperRegsLegacy() : MachineFunctionPass(ID) {}
 
@@ -131,8 +130,7 @@ public:
 
 } // end anonymous namespace
 
-INITIALIZE_PASS(AArch64SRLTDefineSuperRegsLegacy, DEBUG_TYPE, PASS_NAME, false,
-                false)
+PASS_INFO(AArch64SRLTDefineSuperRegsLegacy, PASS_NAME, false, false)
 
 // Returns the widest super-reg for a given reg, or NoRegister if no suitable
 // wider super-reg has been found. For example:

@@ -28,7 +28,6 @@
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstr.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 
 using namespace llvm;
@@ -96,7 +95,7 @@ private:
 
 class AArch64PTrueCoalescingLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   AArch64PTrueCoalescingLegacy() : MachineFunctionPass(ID) {}
 
@@ -111,15 +110,10 @@ public:
   }
 };
 
-char AArch64PTrueCoalescingLegacy::ID = 0;
-
 } // end anonymous namespace
 
-INITIALIZE_PASS_BEGIN(AArch64PTrueCoalescingLegacy, DEBUG_TYPE,
-                      "AArch64 PTRUE Coalescing", false, false)
-INITIALIZE_PASS_DEPENDENCY(MachineDominatorTreeWrapperPass)
-INITIALIZE_PASS_END(AArch64PTrueCoalescingLegacy, DEBUG_TYPE,
-                    "AArch64 PTRUE Coalescing", false, false)
+PASS_INFO(AArch64PTrueCoalescingLegacy, "AArch64 PTRUE Coalescing", false,
+          false)
 
 unsigned
 AArch64PTrueCoalescingImpl::getSmallestElementSizeInUse(Register Reg) const {

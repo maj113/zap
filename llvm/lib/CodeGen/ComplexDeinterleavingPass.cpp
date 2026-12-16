@@ -60,16 +60,15 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/CodeGen/ComplexDeinterleavingPass.h"
-#include "llvm/CodeGen/Passes.h"
 #include "llvm/ADT/AllocatorList.h"
 #include "llvm/ADT/MapVector.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
+#include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetLowering.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/PatternMatch.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Support/Allocator.h"
 #include "llvm/Target/TargetMachine.h"
 #include "llvm/Transforms/Utils/Local.h"
@@ -139,7 +138,7 @@ std::optional<T> findCommonBetweenCollections(IterT A, IterT B) {
 
 class ComplexDeinterleavingLegacyPass : public FunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   ComplexDeinterleavingLegacyPass(const TargetMachine *TM = nullptr)
       : FunctionPass(ID), TM(TM) {}
@@ -505,12 +504,8 @@ private:
 
 } // namespace
 
-char ComplexDeinterleavingLegacyPass::ID = 0;
-
-INITIALIZE_PASS_BEGIN(ComplexDeinterleavingLegacyPass, DEBUG_TYPE,
-                      "Complex Deinterleaving", false, false)
-INITIALIZE_PASS_END(ComplexDeinterleavingLegacyPass, DEBUG_TYPE,
-                    "Complex Deinterleaving", false, false)
+PASS_INFO(ComplexDeinterleavingLegacyPass, "Complex Deinterleaving", false,
+          false)
 
 FunctionPass *llvm::createComplexDeinterleavingPass(const TargetMachine *TM) {
   return new ComplexDeinterleavingLegacyPass(TM);

@@ -64,7 +64,6 @@
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/MC/MCRegister.h"
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/Pass.h"
@@ -470,7 +469,7 @@ class MachineCopyPropagationLegacy : public MachineFunctionPass {
   bool UseCopyInstr;
 
 public:
-  static char ID; // pass identification
+  static const PassInfo ID; // pass identification
 
   MachineCopyPropagationLegacy(bool UseCopyInstr = false)
       : MachineFunctionPass(ID), UseCopyInstr(UseCopyInstr) {}
@@ -489,12 +488,11 @@ public:
 
 } // end anonymous namespace
 
-char MachineCopyPropagationLegacy::ID = 0;
+const PassInfo &llvm::MachineCopyPropagationID =
+    MachineCopyPropagationLegacy::ID;
 
-char &llvm::MachineCopyPropagationID = MachineCopyPropagationLegacy::ID;
-
-INITIALIZE_PASS(MachineCopyPropagationLegacy, DEBUG_TYPE,
-                "Machine Copy Propagation Pass", false, false)
+PASS_INFO(MachineCopyPropagationLegacy, "Machine Copy Propagation Pass", false,
+          false)
 
 void MachineCopyPropagation::readRegister(MCRegister Reg, MachineInstr &Reader,
                                           DebugType DT) {

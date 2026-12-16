@@ -46,7 +46,6 @@
 #include "llvm/IR/DiagnosticInfo.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/LLVMContext.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/Debug.h"
@@ -118,7 +117,7 @@ public:
 
 class PEILegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   PEILegacy() : MachineFunctionPass(ID) {}
 
@@ -131,18 +130,10 @@ public:
 
 } // end anonymous namespace
 
-char PEILegacy::ID = 0;
+const PassInfo &llvm::PrologEpilogCodeInserterID = PEILegacy::ID;
 
-char &llvm::PrologEpilogCodeInserterID = PEILegacy::ID;
-
-INITIALIZE_PASS_BEGIN(PEILegacy, DEBUG_TYPE, "Prologue/Epilogue Insertion",
-                      false, false)
-INITIALIZE_PASS_DEPENDENCY(MachineLoopInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineDominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineOptimizationRemarkEmitterPass)
-INITIALIZE_PASS_END(PEILegacy, DEBUG_TYPE,
-                    "Prologue/Epilogue Insertion & Frame Finalization", false,
-                    false)
+PASS_INFO(PEILegacy, "Prologue/Epilogue Insertion & Frame Finalization", false,
+          false)
 
 MachineFunctionPass *llvm::createPrologEpilogInserterPass() {
   return new PEILegacy();

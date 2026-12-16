@@ -39,7 +39,7 @@ using namespace llvm;
 namespace {
 class X86FixupSetCCLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   X86FixupSetCCLegacy() : MachineFunctionPass(ID) {}
 
@@ -54,9 +54,7 @@ public:
 };
 } // end anonymous namespace
 
-char X86FixupSetCCLegacy::ID = 0;
-
-INITIALIZE_PASS(X86FixupSetCCLegacy, DEBUG_TYPE, DEBUG_TYPE, false, false)
+PASS_INFO(X86FixupSetCCLegacy, DEBUG_TYPE, false, false)
 
 FunctionPass *llvm::createX86FixupSetCCLegacyPass() {
   return new X86FixupSetCCLegacy();

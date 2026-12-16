@@ -37,7 +37,6 @@
 #include "llvm/CodeGen/VirtRegMap.h"
 #include "llvm/Config/llvm-config.h"
 #include "llvm/IR/ProfileSummary.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/MC/LaneBitmask.h"
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/Pass.h"
@@ -56,14 +55,8 @@ using namespace llvm;
 
 #define DEBUG_TYPE "regalloc"
 
-char LiveIntervalsWrapperPass::ID = 0;
-char &llvm::LiveIntervalsID = LiveIntervalsWrapperPass::ID;
-INITIALIZE_PASS_BEGIN(LiveIntervalsWrapperPass, "liveintervals",
-                      "Live Interval Analysis", false, false)
-INITIALIZE_PASS_DEPENDENCY(MachineDominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(SlotIndexesWrapperPass)
-INITIALIZE_PASS_END(LiveIntervalsWrapperPass, "liveintervals",
-                    "Live Interval Analysis", false, true)
+const PassInfo &llvm::LiveIntervalsID = LiveIntervalsWrapperPass::ID;
+PASS_INFO(LiveIntervalsWrapperPass, "Live Interval Analysis", false, true)
 
 bool LiveIntervalsWrapperPass::runOnMachineFunction(MachineFunction &MF) {
   LIS.Indexes = &getAnalysis<SlotIndexesWrapperPass>().getSI();

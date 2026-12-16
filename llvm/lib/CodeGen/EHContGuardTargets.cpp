@@ -20,7 +20,6 @@
 #include "llvm/CodeGen/MachineModuleInfo.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/IR/Module.h"
-#include "llvm/InitializePasses.h"
 
 using namespace llvm;
 
@@ -53,7 +52,7 @@ namespace {
 /// and store these in the MachineFunction's CatchRetTargets vector.
 class EHContGuardTargetsLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   EHContGuardTargetsLegacy() : MachineFunctionPass(ID) {}
 
@@ -73,11 +72,8 @@ public:
 
 } // end anonymous namespace
 
-char EHContGuardTargetsLegacy::ID = 0;
-
-INITIALIZE_PASS(EHContGuardTargetsLegacy, "EHContGuardTargets",
-                "Insert symbols at valid targets for /guard:ehcont", false,
-                false)
+PASS_INFO(EHContGuardTargetsLegacy,
+          "Insert symbols at valid targets for /guard:ehcont", false, false)
 FunctionPass *llvm::createEHContGuardTargetsLegacy() {
   return new EHContGuardTargetsLegacy();
 }

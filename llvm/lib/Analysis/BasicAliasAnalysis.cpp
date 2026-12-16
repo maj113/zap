@@ -49,7 +49,6 @@
 #include "llvm/IR/Type.h"
 #include "llvm/IR/User.h"
 #include "llvm/IR/Value.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Compiler.h"
@@ -2080,17 +2079,10 @@ BasicAAResult BasicAA::run(Function &F, FunctionAnalysisManager &AM) {
 
 BasicAAWrapperPass::BasicAAWrapperPass() : FunctionPass(ID) {}
 
-char BasicAAWrapperPass::ID = 0;
-
 void BasicAAWrapperPass::anchor() {}
 
-INITIALIZE_PASS_BEGIN(BasicAAWrapperPass, "basic-aa",
-                      "Basic Alias Analysis (stateless AA impl)", true, true)
-INITIALIZE_PASS_DEPENDENCY(AssumptionCacheTracker)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(TargetLibraryInfoWrapperPass)
-INITIALIZE_PASS_END(BasicAAWrapperPass, "basic-aa",
-                    "Basic Alias Analysis (stateless AA impl)", true, true)
+PASS_INFO(BasicAAWrapperPass, "Basic Alias Analysis (stateless AA impl)", true,
+          true)
 
 FunctionPass *llvm::createBasicAAWrapperPass() {
   return new BasicAAWrapperPass();

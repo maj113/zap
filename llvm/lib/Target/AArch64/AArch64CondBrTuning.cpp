@@ -48,7 +48,7 @@ class AArch64CondBrTuning : public MachineFunctionPass {
   MachineRegisterInfo *MRI;
 
 public:
-  static char ID;
+  static const PassInfo ID;
   AArch64CondBrTuning() : MachineFunctionPass(ID) {}
   void getAnalysisUsage(AnalysisUsage &AU) const override;
   bool runOnMachineFunction(MachineFunction &MF) override;
@@ -63,10 +63,7 @@ private:
 };
 } // end anonymous namespace
 
-char AArch64CondBrTuning::ID = 0;
-
-INITIALIZE_PASS(AArch64CondBrTuning, "aarch64-cond-br-tuning",
-                AARCH64_CONDBR_TUNING_NAME, false, false)
+PASS_INFO(AArch64CondBrTuning, AARCH64_CONDBR_TUNING_NAME, false, false)
 
 void AArch64CondBrTuning::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.setPreservesCFG();

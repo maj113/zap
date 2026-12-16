@@ -14,7 +14,6 @@
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
@@ -28,7 +27,7 @@ namespace {
 /// for each use. Add isUndef marker to implicit_def defs and their uses.
 class ProcessImplicitDefsLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   ProcessImplicitDefsLegacy() : MachineFunctionPass(ID) {}
 
@@ -56,11 +55,10 @@ public:
 };
 } // end anonymous namespace
 
-char ProcessImplicitDefsLegacy::ID = 0;
-char &llvm::ProcessImplicitDefsID = ProcessImplicitDefsLegacy::ID;
+const PassInfo &llvm::ProcessImplicitDefsID = ProcessImplicitDefsLegacy::ID;
 
-INITIALIZE_PASS(ProcessImplicitDefsLegacy, DEBUG_TYPE,
-                "Process Implicit Definitions", false, false)
+PASS_INFO(ProcessImplicitDefsLegacy, "Process Implicit Definitions", false,
+          false)
 
 void ProcessImplicitDefsLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.setPreservesCFG();

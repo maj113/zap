@@ -110,7 +110,6 @@
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Metadata.h"
 #include "llvm/IR/Module.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
 #include <cassert>
@@ -664,9 +663,7 @@ TypeBasedAAResult TypeBasedAA::run(Function &F, FunctionAnalysisManager &AM) {
   return TypeBasedAAResult(F.hasFnAttribute(Attribute::SanitizeType));
 }
 
-char TypeBasedAAWrapperPass::ID = 0;
-INITIALIZE_PASS(TypeBasedAAWrapperPass, "tbaa", "Type-Based Alias Analysis",
-                false, true)
+PASS_INFO(TypeBasedAAWrapperPass, "Type-Based Alias Analysis", false, true)
 
 ImmutablePass *llvm::createTypeBasedAAWrapperPass() {
   return new TypeBasedAAWrapperPass();

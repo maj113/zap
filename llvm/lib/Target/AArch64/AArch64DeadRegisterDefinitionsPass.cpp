@@ -36,7 +36,7 @@ private:
 
 class AArch64DeadRegisterDefinitionsLegacy : public MachineFunctionPass {
 public:
-  static char ID; // Pass identification, replacement for typeid.
+  static const PassInfo ID; // Pass identification, replacement for typeid.
   AArch64DeadRegisterDefinitionsLegacy() : MachineFunctionPass(ID) {}
 
   bool runOnMachineFunction(MachineFunction &F) override;
@@ -48,11 +48,10 @@ public:
     MachineFunctionPass::getAnalysisUsage(AU);
   }
 };
-char AArch64DeadRegisterDefinitionsLegacy::ID = 0;
 } // end anonymous namespace
 
-INITIALIZE_PASS(AArch64DeadRegisterDefinitionsLegacy, "aarch64-dead-defs",
-                AARCH64_DEAD_REG_DEF_NAME, false, false)
+PASS_INFO(AArch64DeadRegisterDefinitionsLegacy, AARCH64_DEAD_REG_DEF_NAME,
+          false, false)
 
 static bool usesFrameIndex(const MachineInstr &MI) {
   for (const MachineOperand &MO : MI.uses())

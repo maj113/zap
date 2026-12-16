@@ -54,34 +54,6 @@ extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void
 LLVMInitializeAArch64Target() {
   // Register the target.
   RegisterTargetMachine<AArch64TargetMachine> X(getTheAArch64leTarget());
-  auto &PR = *PassRegistry::getPassRegistry();
-  initializeAArch64A53Fix835769LegacyPass(PR);
-  initializeAArch64A57FPLoadBalancingLegacyPass(PR);
-  initializeAArch64CodeLayoutOptPass(PR);
-  initializeAArch64AsmPrinterPass(PR);
-  initializeAArch64BranchTargetsLegacyPass(PR);
-  initializeAArch64CollectLOHLegacyPass(PR);
-  initializeAArch64CompressJumpTablesLegacyPass(PR);
-  initializeAArch64ConditionalComparesLegacyPass(PR);
-  initializeAArch64ConditionOptimizerLegacyPass(PR);
-  initializeAArch64DeadRegisterDefinitionsLegacyPass(PR);
-  initializeAArch64ExpandPseudoLegacyPass(PR);
-  initializeAArch64LoadStoreOptLegacyPass(PR);
-  initializeAArch64MIPeepholeOptLegacyPass(PR);
-  initializeAArch64PTrueCoalescingLegacyPass(PR);
-  initializeAArch64PointerAuthLegacyPass(PR);
-  initializeAArch64PromoteConstantPass(PR);
-  initializeAArch64RedundantCopyEliminationLegacyPass(PR);
-  initializeAArch64RedundantCondBranchLegacyPass(PR);
-  initializeAArch64StorePairSuppressPass(PR);
-  initializeAArch64SRLTDefineSuperRegsLegacyPass(PR);
-  initializeAArch64SpeculationHardeningPass(PR);
-  initializeAArch64SLSHardeningLegacyPass(PR);
-  initializeAArch64LowerHomogeneousPrologEpilogLegacyPass(PR);
-  initializeAArch64DefineFrameHelpersLegacyPass(PR);
-  initializeAArch64DAGToDAGISelLegacyPass(PR);
-  initializeAArch64CondBrTuningPass(PR);
-  initializeSVEShuffleOptsPass(PR);
 }
 
 void AArch64TargetMachine::reset() {

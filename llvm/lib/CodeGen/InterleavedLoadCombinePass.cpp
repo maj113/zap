@@ -36,7 +36,6 @@
 #include "llvm/IR/Function.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/Instructions.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -1349,7 +1348,7 @@ namespace {
 /// This pass combines interleaved loads into a pattern detectable by
 /// InterleavedAccessPass.
 struct InterleavedLoadCombine : public FunctionPass {
-  static char ID;
+  static const PassInfo ID;
 
   InterleavedLoadCombine() : FunctionPass(ID) {}
 
@@ -1384,17 +1383,8 @@ private:
 };
 } // anonymous namespace
 
-char InterleavedLoadCombine::ID = 0;
-
-INITIALIZE_PASS_BEGIN(
-    InterleavedLoadCombine, DEBUG_TYPE,
-    "Combine interleaved loads into wide loads and shufflevector instructions",
-    false, false)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MemorySSAWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(TargetTransformInfoWrapperPass)
-INITIALIZE_PASS_END(
-    InterleavedLoadCombine, DEBUG_TYPE,
+PASS_INFO(
+    InterleavedLoadCombine,
     "Combine interleaved loads into wide loads and shufflevector instructions",
     false, false)
 

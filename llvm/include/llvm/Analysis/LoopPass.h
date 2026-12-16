@@ -27,7 +27,7 @@ class Function;
 
 class LLVM_ABI LoopPass : public Pass {
 public:
-  explicit LoopPass(char &pid) : Pass(PT_Loop, pid) {}
+  explicit LoopPass(const PassInfo &pid) : Pass(PT_Loop, pid) {}
 
   // runOnLoop - This method should be implemented by the subclass to perform
   // whatever action is necessary for the specified Loop.
@@ -70,7 +70,7 @@ protected:
 
 class LLVM_ABI LPPassManager : public FunctionPass, public PMDataManager {
 public:
-  static char ID;
+  static const PassInfo ID;
   explicit LPPassManager();
 
   /// run - Execute all of the passes scheduled for execution.  Keep track of

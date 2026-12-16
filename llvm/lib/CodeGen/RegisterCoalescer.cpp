@@ -39,7 +39,6 @@
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/DebugLoc.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/MC/LaneBitmask.h"
 #include "llvm/MC/MCInstrDesc.h"
 #include "llvm/MC/MCRegisterInfo.h"
@@ -352,7 +351,7 @@ public:
 
 class RegisterCoalescerLegacy : public MachineFunctionPass {
 public:
-  static char ID; ///< Class identification, replacement for typeinfo
+  static const PassInfo ID; ///< Class identification, replacement for typeinfo
 
   RegisterCoalescerLegacy() : MachineFunctionPass(ID) {}
 
@@ -368,18 +367,9 @@ public:
 
 } // end anonymous namespace
 
-char RegisterCoalescerLegacy::ID = 0;
+const PassInfo &llvm::RegisterCoalescerID = RegisterCoalescerLegacy::ID;
 
-char &llvm::RegisterCoalescerID = RegisterCoalescerLegacy::ID;
-
-INITIALIZE_PASS_BEGIN(RegisterCoalescerLegacy, "register-coalescer",
-                      "Register Coalescer", false, false)
-INITIALIZE_PASS_DEPENDENCY(LiveIntervalsWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(SlotIndexesWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineLoopInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineRegisterClassInfoWrapperPass)
-INITIALIZE_PASS_END(RegisterCoalescerLegacy, "register-coalescer",
-                    "Register Coalescer", false, false)
+PASS_INFO(RegisterCoalescerLegacy, "Register Coalescer", false, false)
 
 [[nodiscard]] static bool isMoveInstr(const TargetRegisterInfo &tri,
                                       const MachineInstr *MI, Register &Src,

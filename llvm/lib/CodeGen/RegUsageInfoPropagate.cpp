@@ -27,7 +27,6 @@
 #include "llvm/CodeGen/RegisterUsageInfo.h"
 #include "llvm/IR/Analysis.h"
 #include "llvm/IR/Module.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
@@ -65,7 +64,7 @@ private:
 
 class RegUsageInfoPropagationLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
   RegUsageInfoPropagationLegacy() : MachineFunctionPass(ID) {}
 
   StringRef getPassName() const override { return RUIP_NAME; }
@@ -81,13 +80,7 @@ public:
 
 } // end of anonymous namespace
 
-INITIALIZE_PASS_BEGIN(RegUsageInfoPropagationLegacy, "reg-usage-propagation",
-                      RUIP_NAME, false, false)
-INITIALIZE_PASS_DEPENDENCY(PhysicalRegisterUsageInfoWrapperLegacy)
-INITIALIZE_PASS_END(RegUsageInfoPropagationLegacy, "reg-usage-propagation",
-                    RUIP_NAME, false, false)
-
-char RegUsageInfoPropagationLegacy::ID = 0;
+PASS_INFO(RegUsageInfoPropagationLegacy, RUIP_NAME, false, false)
 
 /// llvm-pe: a call of an alias runs its aliasee (a C runtime's memcpy that is
 /// an alias of memmove), unless the link may give the alias other code.

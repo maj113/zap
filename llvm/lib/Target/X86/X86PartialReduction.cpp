@@ -51,7 +51,7 @@ private:
 
 class X86PartialReductionLegacy : public FunctionPass {
 public:
-  static char ID; // Pass identification, replacement for typeid.
+  static const PassInfo ID; // Pass identification, replacement for typeid.
 
   X86PartialReductionLegacy() : FunctionPass(ID) {}
 
@@ -69,10 +69,7 @@ FunctionPass *llvm::createX86PartialReductionLegacyPass() {
   return new X86PartialReductionLegacy();
 }
 
-char X86PartialReductionLegacy::ID = 0;
-
-INITIALIZE_PASS(X86PartialReductionLegacy, DEBUG_TYPE, "X86 Partial Reduction",
-                false, false)
+PASS_INFO(X86PartialReductionLegacy, "X86 Partial Reduction", false, false)
 
 // This function should be aligned with detectExtMul() in X86ISelLowering.cpp.
 static bool matchVPDPBUSDPattern(const X86Subtarget *ST, BinaryOperator *Mul,

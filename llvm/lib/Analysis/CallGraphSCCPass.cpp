@@ -26,7 +26,6 @@
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/LegacyPassManagers.h"
 #include "llvm/IR/Module.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
@@ -49,7 +48,7 @@ namespace {
 
 class CGPassManager : public ModulePass, public PMDataManager {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   explicit CGPassManager() : ModulePass(ID) {}
 
@@ -97,7 +96,7 @@ private:
 
 } // end anonymous namespace.
 
-char CGPassManager::ID = 0;
+PASS_INFO(CGPassManager, "CallGraph Pass Manager", false, false)
 
 bool CGPassManager::RunPassOnSCC(Pass *P, CallGraphSCC &CurSCC,
                                  CallGraph &CG, bool &CallGraphUpToDate,
@@ -537,10 +536,4 @@ void CallGraphSCCPass::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.addPreserved<CallGraphWrapperPass>();
 }
 
-char DummyCGSCCPass::ID = 0;
-
-INITIALIZE_PASS_BEGIN(DummyCGSCCPass, "DummyCGSCCPass", "DummyCGSCCPass", false,
-                      false)
-INITIALIZE_PASS_DEPENDENCY(CallGraphWrapperPass)
-INITIALIZE_PASS_END(DummyCGSCCPass, "DummyCGSCCPass", "DummyCGSCCPass", false,
-                    false)
+PASS_INFO(DummyCGSCCPass, "DummyCGSCCPass", false, false)

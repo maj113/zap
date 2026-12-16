@@ -248,7 +248,7 @@ class LLVM_ABI DominatorTreeWrapperPass : public FunctionPass {
   DominatorTree DT;
 
 public:
-  static char ID;
+  static const PassInfo ID;
 
   DominatorTreeWrapperPass();
 

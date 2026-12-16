@@ -47,7 +47,6 @@
 #include "llvm/IR/Module.h"
 #include "llvm/IR/PassManager.h"
 #include "llvm/IR/ProfDataUtils.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CommandLine.h"
@@ -1395,7 +1394,7 @@ class ExpandIRInstsLegacyPass : public FunctionPass {
   CodeGenOptLevel OptLevel;
 
 public:
-  static char ID;
+  static const PassInfo ID;
 
   ExpandIRInstsLegacyPass(CodeGenOptLevel OptLevel)
       : FunctionPass(ID), OptLevel(OptLevel) {}
@@ -1428,12 +1427,7 @@ public:
 };
 } // namespace
 
-char ExpandIRInstsLegacyPass::ID = 0;
-INITIALIZE_PASS_BEGIN(ExpandIRInstsLegacyPass, "expand-ir-insts",
-                      "Expand certain fp instructions", false, false)
-INITIALIZE_PASS_DEPENDENCY(LibcallLoweringInfoWrapper)
-INITIALIZE_PASS_END(ExpandIRInstsLegacyPass, "expand-ir-insts",
-                    "Expand IR instructions", false, false)
+PASS_INFO(ExpandIRInstsLegacyPass, "Expand IR instructions", false, false)
 
 FunctionPass *llvm::createExpandIRInstsPass(CodeGenOptLevel OptLevel) {
   return new ExpandIRInstsLegacyPass(OptLevel);

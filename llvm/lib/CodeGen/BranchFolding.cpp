@@ -46,7 +46,6 @@
 #include "llvm/IR/DebugInfoMetadata.h"
 #include "llvm/IR/DebugLoc.h"
 #include "llvm/IR/Function.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/MC/LaneBitmask.h"
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/Pass.h"
@@ -77,7 +76,7 @@ class BranchFolderLegacy : public MachineFunctionPass {
   bool EnableBasicBlockReordering;
 
 public:
-  static char ID;
+  static const PassInfo ID;
 
   explicit BranchFolderLegacy(bool EnableCommonHoist = true,
                               bool EnableBasicBlockReordering = true)
@@ -102,12 +101,9 @@ public:
 
 } // end anonymous namespace
 
-char BranchFolderLegacy::ID = 0;
+const PassInfo &llvm::BranchFolderPassID = BranchFolderLegacy::ID;
 
-char &llvm::BranchFolderPassID = BranchFolderLegacy::ID;
-
-INITIALIZE_PASS(BranchFolderLegacy, DEBUG_TYPE, "Control Flow Optimizer", false,
-                false)
+PASS_INFO(BranchFolderLegacy, "Control Flow Optimizer", false, false)
 
 bool BranchFolderLegacy::runOnMachineFunction(MachineFunction &MF) {
   if (skipFunction(MF.getFunction()))

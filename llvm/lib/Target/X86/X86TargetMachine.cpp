@@ -47,35 +47,6 @@ using namespace llvm;
 extern "C" LLVM_C_ABI void LLVMInitializeX86Target() {
   // Register the target.
   RegisterTargetMachine<X86TargetMachine> Y(getTheX86_64Target());
-
-  PassRegistry &PR = *PassRegistry::getPassRegistry();
-  initializeX86FixupBWInstLegacyPass(PR);
-  initializeCompressEVEXLegacyPass(PR);
-  initializeFixupLEAsLegacyPass(PR);
-  initializeX86FPStackifierLegacyPass(PR);
-  initializeX86FenceNonTemporalStoresLegacyPass(PR);
-  initializeX86FixupSetCCLegacyPass(PR);
-  initializeX86CallFrameOptimizationLegacyPass(PR);
-  initializeX86CmovConversionLegacyPass(PR);
-  initializeX86ExpandPseudoLegacyPass(PR);
-  initializeX86DomainReassignmentLegacyPass(PR);
-  initializeX86AvoidSFBLegacyPass(PR);
-  initializeX86AvoidTrailingCallLegacyPassPass(PR);
-  initializeX86SpeculativeLoadHardeningLegacyPass(PR);
-  initializeX86FlagsCopyLoweringLegacyPass(PR);
-  initializeX86InternalCallContractPass(PR);
-  initializeX86OptimizeLEAsLegacyPass(PR);
-  initializeX86PartialReductionLegacyPass(PR);
-  initializeX86ReturnThunksLegacyPass(PR);
-  initializeX86DAGToDAGISelLegacyPass(PR);
-  initializeX86ArgumentStackSlotLegacyPass(PR);
-  initializeX86AsmPrinterPass(PR);
-  initializeX86FixupInstTuningLegacyPass(PR);
-  initializeX86FixupVectorConstantsLegacyPass(PR);
-  initializeX86DynAllocaExpanderLegacyPass(PR);
-  initializeX86SuppressAPXForRelocationLegacyPass(PR);
-  initializeX86WinEHUnwindV2LegacyPass(PR);
-  initializeX86WinEHUnwindV3Pass(PR);
 }
 
 static std::unique_ptr<TargetLoweringObjectFile> createTLOF(const Triple &TT) {

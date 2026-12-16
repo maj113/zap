@@ -45,7 +45,6 @@
 #include "llvm/CodeGen/TargetOpcodes.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/MC/MCInstrDesc.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/CodeGen.h"
@@ -170,7 +169,7 @@ public:
 
 class TwoAddressInstructionLegacyPass : public MachineFunctionPass {
 public:
-  static char ID; // Pass identification, replacement for typeid
+  static const PassInfo ID; // Pass identification, replacement for typeid
 
   TwoAddressInstructionLegacyPass() : MachineFunctionPass(ID) {}
 
@@ -195,12 +194,11 @@ public:
 
 } // end anonymous namespace
 
-char TwoAddressInstructionLegacyPass::ID = 0;
+const PassInfo &llvm::TwoAddressInstructionPassID =
+    TwoAddressInstructionLegacyPass::ID;
 
-char &llvm::TwoAddressInstructionPassID = TwoAddressInstructionLegacyPass::ID;
-
-INITIALIZE_PASS(TwoAddressInstructionLegacyPass, DEBUG_TYPE,
-                "Two-Address instruction pass", false, false)
+PASS_INFO(TwoAddressInstructionLegacyPass, "Two-Address instruction pass",
+          false, false)
 
 TwoAddressInstructionImpl::TwoAddressInstructionImpl(MachineFunction &Func,
                                                      MachineFunctionPass *P)

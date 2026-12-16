@@ -32,15 +32,11 @@ class TargetLibraryInfo;
 /// There are some additional requirements for any client pass that wants to use
 /// the analysis:
 ///
-/// 1. The pass needs to initialize dependent passes with:
-///
-///   INITIALIZE_PASS_DEPENDENCY(LazyBPIPass)
-///
-/// 2. Similarly, getAnalysisUsage should call:
+/// 1. getAnalysisUsage should call:
 ///
 ///   LazyBranchProbabilityInfoPass::getLazyBPIAnalysisUsage(AU)
 ///
-/// 3. The computed BPI should be requested with
+/// 2. The computed BPI should be requested with
 ///    getAnalysis<LazyBranchProbabilityInfoPass>().getBPI() before CycleInfo
 ///    could be invalidated for example by changing the CFG.
 ///
@@ -83,7 +79,7 @@ class LLVM_ABI LazyBranchProbabilityInfoPass : public FunctionPass {
   std::unique_ptr<LazyBranchProbabilityInfo> LBPI;
 
 public:
-  static char ID;
+  static const PassInfo ID;
 
   LazyBranchProbabilityInfoPass();
 
@@ -104,7 +100,6 @@ public:
 };
 
 /// Helper for client passes to initialize dependent passes for LBPI.
-LLVM_ABI void initializeLazyBPIPassPass(PassRegistry &Registry);
 
 /// Simple trait class that provides a mapping between BPI passes and the
 /// corresponding BPInfo.

@@ -18,8 +18,6 @@
 #include "llvm/CodeGen/LiveInterval.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/IR/PassManager.h"
-#include "llvm/InitializePasses.h"
-#include "llvm/PassRegistry.h"
 #include <cassert>
 #include <map>
 #include <unordered_map>
@@ -97,7 +95,7 @@ class LLVM_ABI LiveStacksWrapperLegacy : public MachineFunctionPass {
   LiveStacks Impl;
 
 public:
-  static char ID; // Pass identification, replacement for typeid
+  static const PassInfo ID; // Pass identification, replacement for typeid
 
   LiveStacksWrapperLegacy() : MachineFunctionPass(ID) {}
 

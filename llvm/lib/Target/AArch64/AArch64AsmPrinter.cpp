@@ -93,7 +93,7 @@ class AArch64AsmPrinter : public AsmPrinter {
   unsigned PAuthIFuncNextUniqueID = 1;
 
 public:
-  static char ID;
+  static const PassInfo ID;
 
   AArch64AsmPrinter(TargetMachine &TM, std::unique_ptr<MCStreamer> Streamer)
       : AsmPrinter(TM, std::move(Streamer), ID),
@@ -3672,10 +3672,7 @@ const MCExpr *AArch64AsmPrinter::lowerConstant(const Constant *CV,
   return AsmPrinter::lowerConstant(CV, BaseCV, Offset);
 }
 
-char AArch64AsmPrinter::ID = 0;
-
-INITIALIZE_PASS(AArch64AsmPrinter, "aarch64-asm-printer",
-                "AArch64 Assembly Printer", false, false)
+PASS_INFO(AArch64AsmPrinter, "AArch64 Assembly Printer", false, false)
 
 // Force static initialization.
 extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void

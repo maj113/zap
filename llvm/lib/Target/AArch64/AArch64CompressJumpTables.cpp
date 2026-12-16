@@ -46,7 +46,7 @@ public:
 
 class AArch64CompressJumpTablesLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
   AArch64CompressJumpTablesLegacy() : MachineFunctionPass(ID) {}
 
   bool runOnMachineFunction(MachineFunction &MF) override;
@@ -58,11 +58,10 @@ public:
     return "AArch64 Compress Jump Tables";
   }
 };
-char AArch64CompressJumpTablesLegacy::ID = 0;
 } // namespace
 
-INITIALIZE_PASS(AArch64CompressJumpTablesLegacy, DEBUG_TYPE,
-                "AArch64 compress jump tables pass", false, false)
+PASS_INFO(AArch64CompressJumpTablesLegacy, "AArch64 compress jump tables pass",
+          false, false)
 
 std::optional<int>
 AArch64CompressJumpTablesImpl::computeBlockSize(MachineBasicBlock &MBB) {

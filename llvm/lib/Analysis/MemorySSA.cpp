@@ -37,7 +37,6 @@
 #include "llvm/IR/Operator.h"
 #include "llvm/IR/PassManager.h"
 #include "llvm/IR/Use.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/AtomicOrdering.h"
 #include "llvm/Support/Casting.h"
@@ -54,12 +53,7 @@
 
 using namespace llvm;
 
-INITIALIZE_PASS_BEGIN(MemorySSAWrapperPass, "memoryssa", "Memory SSA", false,
-                      true)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(AAResultsWrapperPass)
-INITIALIZE_PASS_END(MemorySSAWrapperPass, "memoryssa", "Memory SSA", false,
-                    true)
+PASS_INFO(MemorySSAWrapperPass, "Memory SSA", false, true)
 
 const static char LiveOnEntryStr[] = "liveOnEntry";
 
@@ -1515,8 +1509,6 @@ bool MemorySSAAnalysis::Result::invalidate(
          Inv.invalidate<AAManager>(F, PA) ||
          Inv.invalidate<DominatorTreeAnalysis>(F, PA);
 }
-
-char MemorySSAWrapperPass::ID = 0;
 
 MemorySSAWrapperPass::MemorySSAWrapperPass() : FunctionPass(ID) {}
 

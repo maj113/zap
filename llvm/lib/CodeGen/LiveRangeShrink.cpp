@@ -24,7 +24,6 @@
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
@@ -39,7 +38,7 @@ namespace {
 
 class LiveRangeShrink : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   LiveRangeShrink() : MachineFunctionPass(ID) {}
 
@@ -55,12 +54,9 @@ public:
 
 } // end anonymous namespace
 
-char LiveRangeShrink::ID = 0;
+const PassInfo &llvm::LiveRangeShrinkID = LiveRangeShrink::ID;
 
-char &llvm::LiveRangeShrinkID = LiveRangeShrink::ID;
-
-INITIALIZE_PASS(LiveRangeShrink, "lrshrink", "Live Range Shrink Pass", false,
-                false)
+PASS_INFO(LiveRangeShrink, "Live Range Shrink Pass", false, false)
 
 using InstOrderMap = DenseMap<MachineInstr *, unsigned>;
 

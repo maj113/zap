@@ -189,7 +189,7 @@ class LLVM_ABI BasicAAWrapperPass : public FunctionPass {
   virtual void anchor();
 
 public:
-  static char ID;
+  static const PassInfo ID;
 
   BasicAAWrapperPass();
 

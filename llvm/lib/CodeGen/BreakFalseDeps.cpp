@@ -24,7 +24,6 @@
 #include "llvm/CodeGen/ReachingDefAnalysis.h"
 #include "llvm/CodeGen/RegisterClassInfo.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/MC/MCInstrDesc.h"
 #include "llvm/MC/MCRegister.h"
 #include "llvm/MC/MCRegisterInfo.h"
@@ -88,7 +87,7 @@ private:
 
 class BreakFalseDepsLegacy : public MachineFunctionPass {
 public:
-  static char ID; // Pass identification, replacement for typeid
+  static const PassInfo ID; // Pass identification, replacement for typeid
 
   BreakFalseDepsLegacy() : MachineFunctionPass(ID) {}
 
@@ -109,12 +108,7 @@ public:
 
 #define DEBUG_TYPE "break-false-deps"
 
-char BreakFalseDepsLegacy::ID = 0;
-INITIALIZE_PASS_BEGIN(BreakFalseDepsLegacy, DEBUG_TYPE, "BreakFalseDeps", false,
-                      false)
-INITIALIZE_PASS_DEPENDENCY(ReachingDefInfoWrapperPass)
-INITIALIZE_PASS_END(BreakFalseDepsLegacy, DEBUG_TYPE, "BreakFalseDeps", false,
-                    false)
+PASS_INFO(BreakFalseDepsLegacy, "BreakFalseDeps", false, false)
 
 FunctionPass *llvm::createBreakFalseDepsLegacyPass() {
   return new BreakFalseDepsLegacy();

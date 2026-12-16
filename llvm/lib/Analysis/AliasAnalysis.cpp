@@ -39,7 +39,6 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Type.h"
 #include "llvm/IR/Value.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/AtomicOrdering.h"
 #include "llvm/Support/Casting.h"
@@ -728,15 +727,7 @@ AnalysisKey AAManager::Key;
 
 AAResultsWrapperPass::AAResultsWrapperPass() : FunctionPass(ID) {}
 
-char AAResultsWrapperPass::ID = 0;
-
-INITIALIZE_PASS_BEGIN(AAResultsWrapperPass, "aa",
-                      "Function Alias Analysis Results", false, true)
-INITIALIZE_PASS_DEPENDENCY(BasicAAWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(ScopedNoAliasAAWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(TypeBasedAAWrapperPass)
-INITIALIZE_PASS_END(AAResultsWrapperPass, "aa",
-                    "Function Alias Analysis Results", false, true)
+PASS_INFO(AAResultsWrapperPass, "Function Alias Analysis Results", false, true)
 
 /// Run the wrapper pass to rebuild an aggregation over known AA passes.
 ///

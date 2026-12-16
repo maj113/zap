@@ -54,7 +54,7 @@ class LLVM_ABI MachineBranchProbabilityInfoWrapperPass : public ImmutablePass {
   MachineBranchProbabilityInfo MBPI;
 
 public:
-  static char ID;
+  static const PassInfo ID;
 
   MachineBranchProbabilityInfoWrapperPass();
 

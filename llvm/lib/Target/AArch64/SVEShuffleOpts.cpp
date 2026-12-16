@@ -80,13 +80,10 @@
 #include "llvm/IR/IntrinsicsAArch64.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/PatternMatch.h"
-#include "llvm/InitializePasses.h"
 #include <array>
 
 using namespace llvm;
 using namespace llvm::PatternMatch;
-
-#define DEBUG_TYPE "aarch64-sve-shuffle-opts"
 
 /// A mapping between a vector_deinterleaveN intrinsic and extending cast
 /// instructions used on the resulting subvectors.
@@ -234,7 +231,7 @@ static bool processLoop(Loop &L, const AArch64Subtarget &ST, DataLayout DL) {
 
 namespace {
 struct SVEShuffleOpts : public LoopPass {
-  static char ID; // Pass identification, replacement for typeid
+  static const PassInfo ID; // Pass identification, replacement for typeid
   SVEShuffleOpts() : LoopPass(ID) {}
 
   bool runOnLoop(Loop *L, LPPassManager &PM) override {
@@ -258,11 +255,7 @@ struct SVEShuffleOpts : public LoopPass {
 };
 } // end anonymous namespace
 
-char SVEShuffleOpts::ID = 0;
-static const char *name = "SVE Shuffle Optimizations";
-INITIALIZE_PASS_BEGIN(SVEShuffleOpts, DEBUG_TYPE, name, false, false)
-INITIALIZE_PASS_DEPENDENCY(TargetPassConfig)
-INITIALIZE_PASS_END(SVEShuffleOpts, DEBUG_TYPE, name, false, false)
+PASS_INFO(SVEShuffleOpts, "SVE Shuffle Optimizations", false, false)
 
 Pass *llvm::createSVEShuffleOptsPass() { return new SVEShuffleOpts(); }
 

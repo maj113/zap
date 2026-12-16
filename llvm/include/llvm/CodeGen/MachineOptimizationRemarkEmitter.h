@@ -222,7 +222,7 @@ public:
     return *ORE;
   }
 
-  static char ID;
+  static const PassInfo ID;
 };
 }
 

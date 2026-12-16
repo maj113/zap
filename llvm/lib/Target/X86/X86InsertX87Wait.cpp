@@ -35,7 +35,7 @@ namespace {
 
 class X86InsertX87WaitLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   X86InsertX87WaitLegacy() : MachineFunctionPass(ID) {}
 
@@ -47,7 +47,7 @@ public:
 };
 } // end anonymous namespace
 
-char X86InsertX87WaitLegacy::ID = 0;
+PASS_INFO(X86InsertX87WaitLegacy, "X86 insert wait instruction", false, false)
 
 FunctionPass *llvm::createX86InsertX87WaitLegacyPass() {
   return new X86InsertX87WaitLegacy();

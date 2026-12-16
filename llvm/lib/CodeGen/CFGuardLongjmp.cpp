@@ -22,7 +22,6 @@
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/IR/Analysis.h"
 #include "llvm/IR/Module.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 
 using namespace llvm;
@@ -35,7 +34,7 @@ namespace {
 /// this in the MachineFunction's LongjmpTargets vector.
 class CFGuardLongjmpLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   CFGuardLongjmpLegacy() : MachineFunctionPass(ID) {}
 
@@ -53,11 +52,8 @@ public:
 
 } // end anonymous namespace
 
-char CFGuardLongjmpLegacy::ID = 0;
-
-INITIALIZE_PASS(CFGuardLongjmpLegacy, "CFGuardLongjmp",
-                "Insert symbols at valid longjmp targets for /guard:cf", false,
-                false)
+PASS_INFO(CFGuardLongjmpLegacy,
+          "Insert symbols at valid longjmp targets for /guard:cf", false, false)
 FunctionPass *llvm::createCFGuardLongjmpLegacyPass() {
   return new CFGuardLongjmpLegacy();
 }

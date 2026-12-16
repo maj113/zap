@@ -155,7 +155,7 @@ class LLVM_ABI IVUsersWrapperPass : public LoopPass {
   std::unique_ptr<IVUsers> IU;
 
 public:
-  static char ID;
+  static const PassInfo ID;
 
   IVUsersWrapperPass();
 

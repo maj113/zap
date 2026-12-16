@@ -6,7 +6,7 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file defines and implements the PassInfo class.
+// This file defines the PassInfo class.
 //
 //===----------------------------------------------------------------------===//
 
@@ -21,29 +21,25 @@ namespace llvm {
 class Pass;
 
 //===---------------------------------------------------------------------------
-/// PassInfo class - An instance of this class exists for every pass known by
-/// the system, and can be obtained from a live Pass by calling its
-/// getPassInfo() method.  These objects are set up by the INITIALIZE_PASS
-/// macros.
+/// PassInfo class - The identity of a pass: each pass class has one constant
+/// PassInfo, its static ID member, defined with the PASS_INFO macro. Its
+/// address is the pass's AnalysisID.
 ///
 class PassInfo {
 public:
-  using NormalCtor_t = Pass* (*)();
+  using NormalCtor_t = Pass *(*)();
 
 private:
-  StringRef PassName;     // Nice name for Pass
-  const void *PassID;
-  const bool IsCFGOnlyPass = false;      // Pass only looks at the CFG.
-  const bool IsAnalysis;                 // True if an analysis pass.
-  NormalCtor_t NormalCtor = nullptr;
+  StringRef PassName;      // Nice name for Pass
+  NormalCtor_t NormalCtor; // Creates the pass; null if it never is.
+  bool IsCFGOnlyPass;      // Pass only looks at the CFG.
+  bool IsAnalysis;         // True if an analysis pass.
 
 public:
-  /// PassInfo ctor - Do not call this directly, this should only be invoked
-  /// through the INITIALIZE_PASS macros.
-  PassInfo(StringRef name, const void *pi, NormalCtor_t normal, bool isCFGOnly,
-           bool is_analysis)
-      : PassName(name), PassID(pi), IsCFGOnlyPass(isCFGOnly),
-        IsAnalysis(is_analysis), NormalCtor(normal) {}
+  constexpr PassInfo(StringRef name, NormalCtor_t normal, bool isCFGOnly,
+                     bool is_analysis)
+      : PassName(name), NormalCtor(normal), IsCFGOnlyPass(isCFGOnly),
+        IsAnalysis(is_analysis) {}
 
   PassInfo(const PassInfo &) = delete;
   PassInfo &operator=(const PassInfo &) = delete;
@@ -51,30 +47,15 @@ public:
   /// getPassName - Return the friendly name for the pass, never returns null
   StringRef getPassName() const { return PassName; }
 
-  /// getTypeInfo - Return the id object for the pass...
-  /// TODO : Rename
-  const void *getTypeInfo() const { return PassID; }
-
   bool isAnalysis() const { return IsAnalysis; }
 
   /// isCFGOnlyPass - return true if this pass only looks at the CFG for the
   /// function.
   bool isCFGOnlyPass() const { return IsCFGOnlyPass; }
 
-  /// getNormalCtor - Return a pointer to a function, that when called, creates
-  /// an instance of the pass and returns it.  This pointer may be null if there
-  /// is no default constructor for the pass.
-  NormalCtor_t getNormalCtor() const {
-    return NormalCtor;
-  }
-  void setNormalCtor(NormalCtor_t Ctor) {
-    NormalCtor = Ctor;
-  }
-
   /// createPass() - Use this method to create an instance of this pass.
   Pass *createPass() const {
-    assert(NormalCtor &&
-           "Cannot call createPass on PassInfo without default ctor!");
+    assert(NormalCtor && "Cannot call createPass on PassInfo without ctor!");
     return NormalCtor();
   }
 };

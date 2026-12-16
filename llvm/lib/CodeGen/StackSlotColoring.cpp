@@ -31,7 +31,6 @@
 #include "llvm/CodeGen/SlotIndexes.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Debug.h"
@@ -144,7 +143,7 @@ private:
 
 class StackSlotColoringLegacy : public MachineFunctionPass {
 public:
-  static char ID; // Pass identification
+  static const PassInfo ID; // Pass identification
 
   StackSlotColoringLegacy() : MachineFunctionPass(ID) {}
 
@@ -170,17 +169,9 @@ public:
 
 } // end anonymous namespace
 
-char StackSlotColoringLegacy::ID = 0;
+const PassInfo &llvm::StackSlotColoringID = StackSlotColoringLegacy::ID;
 
-char &llvm::StackSlotColoringID = StackSlotColoringLegacy::ID;
-
-INITIALIZE_PASS_BEGIN(StackSlotColoringLegacy, DEBUG_TYPE,
-                      "Stack Slot Coloring", false, false)
-INITIALIZE_PASS_DEPENDENCY(SlotIndexesWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(LiveStacksWrapperLegacy)
-INITIALIZE_PASS_DEPENDENCY(MachineLoopInfoWrapperPass)
-INITIALIZE_PASS_END(StackSlotColoringLegacy, DEBUG_TYPE, "Stack Slot Coloring",
-                    false, false)
+PASS_INFO(StackSlotColoringLegacy, "Stack Slot Coloring", false, false)
 
 namespace {
 

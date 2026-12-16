@@ -17,20 +17,13 @@
 #include "llvm/Analysis/CycleAnalysis.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/IR/Dominators.h"
-#include "llvm/InitializePasses.h"
 
 using namespace llvm;
 
 #define DEBUG_TYPE "lazy-branch-prob"
 
-INITIALIZE_PASS_BEGIN(LazyBranchProbabilityInfoPass, DEBUG_TYPE,
-                      "Lazy Branch Probability Analysis", true, true)
-INITIALIZE_PASS_DEPENDENCY(CycleInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(TargetLibraryInfoWrapperPass)
-INITIALIZE_PASS_END(LazyBranchProbabilityInfoPass, DEBUG_TYPE,
-                    "Lazy Branch Probability Analysis", true, true)
-
-char LazyBranchProbabilityInfoPass::ID = 0;
+PASS_INFO(LazyBranchProbabilityInfoPass, "Lazy Branch Probability Analysis",
+          true, true)
 
 LazyBranchProbabilityInfoPass::LazyBranchProbabilityInfoPass()
     : FunctionPass(ID) {}
@@ -59,10 +52,4 @@ void LazyBranchProbabilityInfoPass::getLazyBPIAnalysisUsage(AnalysisUsage &AU) {
   AU.addRequiredTransitive<LazyBranchProbabilityInfoPass>();
   AU.addRequiredTransitive<CycleInfoWrapperPass>();
   AU.addRequiredTransitive<TargetLibraryInfoWrapperPass>();
-}
-
-void llvm::initializeLazyBPIPassPass(PassRegistry &Registry) {
-  INITIALIZE_PASS_DEPENDENCY(LazyBranchProbabilityInfoPass);
-  INITIALIZE_PASS_DEPENDENCY(CycleInfoWrapperPass);
-  INITIALIZE_PASS_DEPENDENCY(TargetLibraryInfoWrapperPass);
 }

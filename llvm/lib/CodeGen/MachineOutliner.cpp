@@ -74,7 +74,6 @@
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/Mangler.h"
 #include "llvm/IR/Module.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
@@ -367,7 +366,7 @@ struct InstructionMapper {
 /// function.
 struct MachineOutliner : public ModulePass {
 
-  static char ID;
+  static const PassInfo ID;
 
   MachineModuleInfo *MMI = nullptr;
   const TargetMachine *TM = nullptr;
@@ -486,16 +485,13 @@ struct MachineOutliner : public ModulePass {
 };
 } // Anonymous namespace.
 
-char MachineOutliner::ID = 0;
-
 ModulePass *llvm::createMachineOutlinerPass(RunOutliner RunOutlinerMode) {
   MachineOutliner *OL = new MachineOutliner();
   OL->RunOutlinerMode = RunOutlinerMode;
   return OL;
 }
 
-INITIALIZE_PASS(MachineOutliner, DEBUG_TYPE, "Machine Function Outliner", false,
-                false)
+PASS_INFO(MachineOutliner, "Machine Function Outliner", false, false)
 
 void MachineOutliner::emitNotOutliningCheaperRemark(
     unsigned StringLen, std::vector<Candidate> &CandidatesForRepeatedSeq,

@@ -45,7 +45,7 @@ using namespace llvm;
 namespace {
 class X86InsertVZeroUpperLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   X86InsertVZeroUpperLegacy() : MachineFunctionPass(ID) {}
 
@@ -90,7 +90,7 @@ using BlockStateMap = SmallVector<BlockState, 8>;
 using DirtySuccessorsWorkList = SmallVector<MachineBasicBlock *, 8>;
 } // end anonymous namespace
 
-char X86InsertVZeroUpperLegacy::ID = 0;
+PASS_INFO(X86InsertVZeroUpperLegacy, "X86 vzeroupper inserter", false, false)
 
 FunctionPass *llvm::createX86InsertVZeroUpperLegacyPass() {
   return new X86InsertVZeroUpperLegacy();

@@ -81,7 +81,7 @@ private:
 
 class AArch64ExpandPseudoLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   AArch64ExpandPseudoLegacy() : MachineFunctionPass(ID) {}
 
@@ -97,10 +97,7 @@ public:
 
 } // end anonymous namespace
 
-char AArch64ExpandPseudoLegacy::ID = 0;
-
-INITIALIZE_PASS(AArch64ExpandPseudoLegacy, "aarch64-expand-pseudo",
-                AARCH64_EXPAND_PSEUDO_NAME, false, false)
+PASS_INFO(AArch64ExpandPseudoLegacy, AARCH64_EXPAND_PSEUDO_NAME, false, false)
 
 /// Transfer implicit operands on the pseudo instruction to the
 /// instructions created from the expansion.

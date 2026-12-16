@@ -19,7 +19,6 @@
 #include "llvm/CodeGen/MachineBranchProbabilityInfo.h"
 #include "llvm/CodeGen/MachineCycleAnalysis.h"
 #include "llvm/CodeGen/MachineFunction.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include <optional>
 #include <string>
@@ -28,14 +27,8 @@ using namespace llvm;
 
 #define DEBUG_TYPE "machine-block-freq"
 
-INITIALIZE_PASS_BEGIN(MachineBlockFrequencyInfoWrapperPass, DEBUG_TYPE,
-                      "Machine Block Frequency Analysis", true, true)
-INITIALIZE_PASS_DEPENDENCY(MachineBranchProbabilityInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineCycleInfoWrapperPass)
-INITIALIZE_PASS_END(MachineBlockFrequencyInfoWrapperPass, DEBUG_TYPE,
-                    "Machine Block Frequency Analysis", true, true)
-
-char MachineBlockFrequencyInfoWrapperPass::ID = 0;
+PASS_INFO(MachineBlockFrequencyInfoWrapperPass,
+          "Machine Block Frequency Analysis", true, true)
 
 MachineBlockFrequencyInfoWrapperPass::MachineBlockFrequencyInfoWrapperPass()
     : MachineFunctionPass(ID) {}

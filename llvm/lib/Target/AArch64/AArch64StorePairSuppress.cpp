@@ -34,7 +34,7 @@ class AArch64StorePairSuppress : public MachineFunctionPass {
   MachineTraceMetrics::Ensemble *MinInstr;
 
 public:
-  static char ID;
+  static const PassInfo ID;
   AArch64StorePairSuppress() : MachineFunctionPass(ID) {}
 
   StringRef getPassName() const override { return STPSUPPRESS_PASS_NAME; }
@@ -55,11 +55,9 @@ private:
     MachineFunctionPass::getAnalysisUsage(AU);
   }
 };
-char AArch64StorePairSuppress::ID = 0;
 } // anonymous
 
-INITIALIZE_PASS(AArch64StorePairSuppress, "aarch64-stp-suppress",
-                STPSUPPRESS_PASS_NAME, false, false)
+PASS_INFO(AArch64StorePairSuppress, STPSUPPRESS_PASS_NAME, false, false)
 
 FunctionPass *llvm::createAArch64StorePairSuppressPass() {
   return new AArch64StorePairSuppress();

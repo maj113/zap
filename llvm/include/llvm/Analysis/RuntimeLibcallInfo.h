@@ -38,7 +38,7 @@ class LLVM_ABI RuntimeLibraryInfoWrapper : public ImmutablePass {
   std::optional<RTLIB::RuntimeLibcallsInfo> RTLCI;
 
 public:
-  static char ID;
+  static const PassInfo ID;
   RuntimeLibraryInfoWrapper();
   RuntimeLibraryInfoWrapper(StringRef ABIName,
                             VectorLibrary VecLib = VectorLibrary::NoLibrary);

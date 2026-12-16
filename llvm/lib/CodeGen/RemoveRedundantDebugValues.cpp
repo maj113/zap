@@ -15,7 +15,6 @@
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/DebugInfoMetadata.h"
 #include "llvm/IR/Function.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 
 /// \file RemoveRedundantDebugValues.cpp
@@ -35,7 +34,7 @@ struct RemoveRedundantDebugValuesImpl {
 
 class RemoveRedundantDebugValuesLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   RemoveRedundantDebugValuesLegacy();
   /// Remove redundant debug value MIs for the given machine function.
@@ -53,12 +52,11 @@ public:
 //            Implementation
 //===----------------------------------------------------------------------===//
 
-char RemoveRedundantDebugValuesLegacy::ID = 0;
+const PassInfo &llvm::RemoveRedundantDebugValuesID =
+    RemoveRedundantDebugValuesLegacy::ID;
 
-char &llvm::RemoveRedundantDebugValuesID = RemoveRedundantDebugValuesLegacy::ID;
-
-INITIALIZE_PASS(RemoveRedundantDebugValuesLegacy, DEBUG_TYPE,
-                "Remove Redundant DEBUG_VALUE analysis", false, false)
+PASS_INFO(RemoveRedundantDebugValuesLegacy,
+          "Remove Redundant DEBUG_VALUE analysis", false, false)
 
 /// Default construct and initialize the pass.
 RemoveRedundantDebugValuesLegacy::RemoveRedundantDebugValuesLegacy()

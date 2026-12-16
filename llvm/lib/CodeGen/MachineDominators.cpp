@@ -13,7 +13,6 @@
 
 #include "llvm/CodeGen/MachineDominators.h"
 #include "llvm/CodeGen/Passes.h"
-#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
@@ -48,15 +47,13 @@ Verify<MBBDomTree>(const MBBDomTree &DT, MBBDomTree::VerificationLevel VL);
 } // namespace DomTreeBuilder
 }
 
-char MachineDominatorTreeWrapperPass::ID = 0;
-
-INITIALIZE_PASS(MachineDominatorTreeWrapperPass, "machinedomtree",
-                "MachineDominator Tree Construction", true, true)
+PASS_INFO(MachineDominatorTreeWrapperPass, "MachineDominator Tree Construction",
+          true, true)
 
 MachineDominatorTreeWrapperPass::MachineDominatorTreeWrapperPass()
     : MachineFunctionPass(ID) {}
 
-char &llvm::MachineDominatorsID = MachineDominatorTreeWrapperPass::ID;
+const PassInfo &llvm::MachineDominatorsID = MachineDominatorTreeWrapperPass::ID;
 
 bool MachineDominatorTreeWrapperPass::runOnMachineFunction(MachineFunction &F) {
   DT = MachineDominatorTree(F);

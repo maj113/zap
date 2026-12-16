@@ -50,7 +50,7 @@ private:
 
 class X86FixupInstTuningLegacy : public MachineFunctionPass {
 public:
-  static char ID;
+  static const PassInfo ID;
 
   X86FixupInstTuningLegacy() : MachineFunctionPass(ID) {}
 
@@ -65,9 +65,7 @@ public:
 };
 } // end anonymous namespace
 
-char X86FixupInstTuningLegacy ::ID = 0;
-
-INITIALIZE_PASS(X86FixupInstTuningLegacy, DEBUG_TYPE, DEBUG_TYPE, false, false)
+PASS_INFO(X86FixupInstTuningLegacy, DEBUG_TYPE, false, false)
 
 FunctionPass *llvm::createX86FixupInstTuningLegacyPass() {
   return new X86FixupInstTuningLegacy();
