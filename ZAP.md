@@ -162,7 +162,7 @@ Retained source directories (fork point → zap/main; tests, docs and the like a
 | llvm/lib/TextAPI | 20 | 5,072 | 20 | 5,072 |
 | compiler-rt/lib/profile | 31 | 9,038 | 22 | 4,980 |
 | llvm/lib/ProfileData | 27 | 18,005 | 7 | 4,713 |
-| llvm/tools (llvm-ar, llvm-profdata, llvm-driver) | 730 | 187,726 | 7 | 3,103 |
+| llvm/tools (llvm-ar, llvm-profdata) | 730 | 187,726 | 7 | 3,103 |
 | llvm/lib/Remarks | 14 | 2,552 | 14 | 2,552 |
 | clang/lib/CodeGenUtils | 13 | 2,526 | 13 | 2,526 |
 | llvm/lib/Linker | 4 | 2,389 | 4 | 2,389 |
@@ -194,7 +194,6 @@ HTTP, DTLTO, Debuginfod, LineEditor, Testing, Plugins, Telemetry, Extensions, Fu
 | `utils/zap/build` | The build: the build tool (`build.cpp`, a release's `bin/zap-build`, and the freestanding headers of `include/zap` it includes), its launchers, the bootstrap pin, the rules (libraries, tools, TableGen tables, precompiled headers, the toolchain) and `config/`, the headers CMake's configure wrote for a Windows and a Linux host. No configure step. |
 | `llvm/tools/llvm-ar` | The archiver, one syntax for every format: symbol tables for bitcode archives (full LTO), COFF archives by the inputs' kind or `--format=coff`, COFF import libraries from a `.def` (`--def`, `--machine`). The reference builds run it for every static and import library. The ranlib, lib and dlltool modes are gone. |
 | `llvm/tools/llvm-profdata` | Merges `.profraw` into `.profdata` for PGO (Zap's own optimised build). Only `merge` of instrumentation profiles (`-o`/`--output`, `--sparse`, inputs, `@` response files) with a hand-written argv parser; `show`, `overlap` and `order` are deleted (profile checks use the pinned toolchain's llvm-profdata). |
-| `llvm/tools/llvm-driver` | Optional multicall binary (`build.cmd --option multicall`) that links clang, lld and llvm-ar into one executable: the starting point for Phase 4's single toolchain binary. |
 | `llvm/utils/TableGen` | `llvm-tblgen` and `llvm-min-tblgen`: generate the target, intrinsic and option tables at build time. Stays until Phase 2 decides on pre-generated tables. Emitters of deleted targets and features are gone. |
 | `clang/utils/TableGen` | `clang-tblgen`: generates clang's attribute, diagnostic, builtin and option tables (ZapClang kept it for the same reason). |
 
@@ -274,7 +273,7 @@ Each slice's report lists its retained files with reasons; the summaries:
 | libcxx, libcxxabi, libunwind, lldb, mlir, flang, flang-rt, polly, bolt, clang-tools-extra, libclc, offload, openmp, cross-project-tests, orc-rt, libsycl, llvm-libgcc, utils, .ci | Not part of a C/C++ toolchain for Zap's targets (first commit). |
 | libc | Its only user was `llvm::exp(APFloat)`, which had no callers; compiler-rt's libc-backed builtins went with it (ZapLld). |
 | llvm/test, llvm/unittests, llvm/docs, llvm/examples, llvm/benchmarks, llvm/bindings, llvm/utils (but TableGen), llvm/projects; the same in clang, lld and compiler-rt | Tests, docs and tooling; Zap gets its own test infrastructure later. |
-| llvm/tools (but llvm-ar, llvm-profdata, llvm-driver), clang/tools (but the driver), the lld flavor dispatcher | Developer, JIT and binutils tools. |
+| llvm/tools (but llvm-ar, llvm-profdata), clang/tools (but the driver), the lld flavor dispatcher | Developer, JIT and binutils tools; llvm-driver (the multicall image) went by owner decision 21. |
 | ExecutionEngine (JIT, ORC, interpreter), CAS, Debuginfod, HTTP, XRay, FuzzMutate, Fuzzer, FileCheck, LineEditor, ObjCopy, DWARFLinker, DWP, InterfaceStub, Testing, Telemetry, ToolDrivers/llvm-dlltool, Plugins, Extensions | Served only deleted tools, projects, MinGW or plugin loading. |
 | .github, CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md, .mailmap, .git-blame-ignore-revs, pyproject.toml, third-party/{benchmark,boost-math,unittest} | Upstream project infrastructure; test and libc dependencies. |
 | CMake: lit/unittest/example/fuzzer/benchmark functions, Sphinx, OCaml, Doxygen, coverage, FFI, libedit, libpfm, curl, httplib, Z3, JIT event listeners, telemetry, libLLVM/LLVM-C dylibs, llvm-config, module maps, LLVM libc linking, OnDisk CAS, pass plugins and executable symbol export, MLGO/TensorFlow, non-compiler-rt runtimes | Build switches and probes for deleted code. |
@@ -330,9 +329,9 @@ These apply once Zap's code is its own; Phase 1 only records the blockers below.
 - Measured (ZapExec, all slots held): a per-job native process costs 1.15 ms of CPU against 3.01 ms
   for `CreateProcessW` of a Win32 image; a job through a pooled worker costs 0.02 ms.
 
-**Built so far:** one multicall binary (`build.cmd --option multicall`: `bin/zap.exe`, LLVM's llvm-driver,
-with clang, clang++, lld-link, ld.lld, llvm-ar and llvm-profdata as copies; 68 MB against 120 MB
-for the four tools, start-up within 1 ms of each tool's; identity 3/3), no initializer before main
+**Built so far:** a multicall binary was built and measured (LLVM's llvm-driver as `bin/zap.exe`; 68 MB
+against 120 MB for the four tools, start-up within 1 ms of each tool's; identity 3/3) and then removed by
+owner decision 21 (the release ships each image once instead), no initializer before main
 in Zap's own code (`LLVM_NO_DESTROY`, constexpr constructors, first-use construction; what remains
 in the link maps is the static C++ library's locale and stream setup, which goes with the no-CRT
 step), and per-job state (below). Links leave 0.8–3.2 GB with the allocator after an LTO link and
@@ -527,8 +526,8 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
 - Build: done (ZapBuildTool): CMake and `build.py` are gone; `utils/zap/build` builds the libraries,
   tools and tables directly, byte-identical to the CMake build it replaced
   (`android/ZapBuildTool.md`). `build.cmd --option NAME` selects the modes: `lto_full` (the
-  release's full LTO; Zap has no ThinLTO), `profile` (BUILD/zap.profdata), `multicall`
-  (`llvm-driver` as `bin/zap.exe`), ZapProfile's `trace` and `debuginfo`, and `stock` (a stock
+  release's full LTO; Zap has no ThinLTO), `profile` (BUILD/zap.profdata), ZapProfile's `trace`
+  and `debuginfo`, and `stock` (a stock
   LLVM's first stage). `--option instrument` is the training build of `profile`:
   every program links compiler-rt's profile runtime (`rules/profile.txt`, Windows and Linux) and
   writes a `.profraw` per image; `llvm-profdata merge` of a training run gives BUILD/zap.profdata
@@ -540,9 +539,8 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
   build tool with full LTO. compiler-rt's builtins have no
   rules: no Zap build links them; the training compiles them as C.
 - TableGen: decide between build-time `llvm-tblgen`/`clang-tblgen` and checked-in generated tables.
-- `llvm-driver`: done as an option: `build.cmd --option multicall` builds `bin/zap.exe` with clang,
-  lld, llvm-ar and llvm-profdata as personalities (identity 3/3 with it); the default stays four
-  binaries until Main switches.
+- `llvm-driver`: no multicall image (owner decision 21): the `multicall` option, its rules and
+  `llvm/tools/llvm-driver` are gone; Zap ships four binaries.
 - Line reduction (pass 2): Support/ADT/MC/TextAPI/Option dead functions, 19 unused `llvm-c`
   headers, `InMemoryFileSystem`, `OverlayFileSystem`, the YAML VFS writer, `JSONScopedPrinter`,
   `FileCollector`, compression with the zlib/zstd probes, `LLVM_ENABLE_EXPENSIVE_CHECKS`; ZapDead's

@@ -443,8 +443,8 @@ static Error mergeMain(ArrayRef<const char *> Args) {
   return mergeInstrProfile(Inputs, OutputFilename, OutputSparse);
 }
 
-// The generated main (llvm-driver-template.cpp.in) or the multicall llvm-driver
-// runs InitLLVM around this and exits through Process::Exit.
+// The generated main (llvm-driver-template.cpp.in) runs InitLLVM around this
+// and exits through Process::Exit.
 int llvm_profdata_main(int argc, char **argv, const llvm::ToolContext &) {
   BumpPtrAllocator Alloc;
   SmallVector<const char *, 0> Args(argv + 1, argv + argc);

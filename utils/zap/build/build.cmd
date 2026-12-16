@@ -1,7 +1,7 @@
 @echo off
 rem Builds Zap with its build tool (build.cpp here, a release's bin\zap-build) and the rules in rules\: build.cmd
 rem --out BUILD_DIR [--jobs N] [--option MODE]... [-KeepIntermediates is implied] [--verbose] [--times] [--dump FILE]
-rem [TARGET...], MODE one of rules\build.txt's: lto_full, profile, instrument, multicall, trace, debuginfo, stock.
+rem [TARGET...], MODE one of rules\build.txt's: lto_full, profile, instrument, trace, debuginfo, stock.
 rem The toolchain lands in BUILD_DIR\toolchain, the build tree in BUILD_DIR\tree. The bootstrap is ZAP_LLVM_BIN, else
 rem the Zap release that toolchain.json pins, which this script fetches into %LOCALAPPDATA%\Zap-toolchain\TAG when it
 rem is missing (curl and tar, the SHA-256 checked), also for a build directory that has a tool already (one built
