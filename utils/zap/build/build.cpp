@@ -4343,6 +4343,12 @@ static int run(Words& argv) {
         }
     if (config.test) plan_tests(&requested);
     for (Edge* e : edges) {
+        /* A compile with an instrumentation profile reads it, so a new profile in a reused tree compiles
+           again instead of mixing objects of two profiles (links read the profile only through the objects). */
+        static const char profile_use[] = "-fprofile-instr-use=";
+        if (e->compile)
+            for (char* a : e->args)
+                if (starts(a, profile_use)) e->inputs.push(node(a + sizeof profile_use - 1));
         for (Vec<Node*>* in : {&e->inputs, &e->order})
             for (Node* n : *in) n->consumers.push(e);
         e->hash = command_hash(e->args, e->rsp_content ? hash(e->rsp_content) : 1);
