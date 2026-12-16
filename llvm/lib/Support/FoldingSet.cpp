@@ -111,13 +111,29 @@ FoldingSetNodeID::Intern(BumpPtrAllocator &Allocator) const {
 //===----------------------------------------------------------------------===//
 // FoldingSetBase Implementation
 
+// The table of a set of the default size until its first insert: one empty
+// slot and room for its hash, never written. Most such sets (the
+// specializations of a template, say) stay empty. The first insert grows to the
+// default 64 slots (grow's floor), so the layout is the same as when the set
+// starts with them.
+static FoldingSetNode *EmptyTable[2];
+
+/// An empty table of \p NumBuckets slots, then their hashes (see hashes()).
+static FoldingSetNode **allocateTable(unsigned NumBuckets) {
+  return static_cast<FoldingSetNode **>(
+      safe_calloc(NumBuckets, sizeof(FoldingSetNode *) + sizeof(uint32_t)));
+}
+
 FoldingSetBase::FoldingSetBase(unsigned Log2InitSize) {
   assert(5 < Log2InitSize && Log2InitSize < 32 &&
          "Initial hash table size out of range");
+  if (Log2InitSize == 6) {
+    Buckets = EmptyTable;
+    NumBuckets = 1;
+    return;
+  }
   NumBuckets = 1 << Log2InitSize;
-  // The slots, then their hashes (see hashes()).
-  Buckets = static_cast<FoldingSetNode **>(
-      safe_calloc(NumBuckets, sizeof(FoldingSetNode *) + sizeof(uint32_t)));
+  Buckets = allocateTable(NumBuckets);
 }
 
 FoldingSetBase::FoldingSetBase(FoldingSetBase &&Arg)
@@ -133,19 +149,23 @@ FoldingSetBase &FoldingSetBase::operator=(FoldingSetBase &&RHS) {
 
   incrementEpoch();
   RHS.incrementEpoch();
-  free(Buckets); // This may be null if the set is in a moved-from state.
+  if (Buckets != EmptyTable)
+    free(Buckets); // This may be null if the set is in a moved-from state.
   Buckets = std::exchange(RHS.Buckets, nullptr);
   NumBuckets = std::exchange(RHS.NumBuckets, 0);
   NumNodes = std::exchange(RHS.NumNodes, 0);
   return *this;
 }
 
-FoldingSetBase::~FoldingSetBase() { free(Buckets); }
+FoldingSetBase::~FoldingSetBase() {
+  if (Buckets != EmptyTable)
+    free(Buckets);
+}
 
 void FoldingSetBase::clear() {
   incrementEpoch();
   // Stale hashes are unreachable, so only the occupancy needs resetting.
-  if (NumBuckets)
+  if (Buckets != EmptyTable)
     memset(Buckets, 0, NumBuckets * sizeof(FoldingSetNode *));
   NumNodes = 0;
 }
@@ -167,13 +187,19 @@ void FoldingSetBase::grow(unsigned MinNumBuckets) {
   unsigned NewBucketCount = std::max(64u, llvm::bit_ceil(MinNumBuckets));
   assert(NewBucketCount > NumBuckets && "Can't shrink a folding set");
 
-  FoldingSetBase Tmp(llvm::Log2_32(NewBucketCount));
+  incrementEpoch();
+  FoldingSetNode **OldBuckets = Buckets;
+  unsigned OldNumBuckets = NumBuckets;
   const uint32_t *Hashes = hashes();
-  for (unsigned I = 0; I != NumBuckets; ++I)
-    if (FoldingSetNode *N = Buckets[I])
-      Tmp.placeNode(N, Hashes[I]);
+  Buckets = allocateTable(NewBucketCount);
+  NumBuckets = NewBucketCount;
+  NumNodes = 0;
+  for (unsigned I = 0; I != OldNumBuckets; ++I)
+    if (FoldingSetNode *N = OldBuckets[I])
+      placeNode(N, Hashes[I]);
 
-  *this = std::move(Tmp);
+  if (OldBuckets != EmptyTable)
+    free(OldBuckets);
 }
 
 void FoldingSetBase::reserve(unsigned N) {
