@@ -4583,11 +4583,6 @@ def reloc_section_sym : Joined<["--"], "reloc-section-sym=">,
   NormalizedValuesScope<"llvm::RelocSectionSymType">,
   NormalizedValues<["All", "Internal", "None"]>,
   MarshallingInfoEnum<CodeGenOpts<"RelocSectionSym">, "All">;
-// The leading 'g' is misleading. This is an unwind tables option, not
-// a debug option. But uses this name for gnu compatibility.
-def gsframe : Flag<["--"], "gsframe">,
-              HelpText<"Generate .sframe unwind sections (ELF only)">,
-              MarshallingInfoFlag<CodeGenOpts<"EmitSFrameUnwind">>;
 def mmapsyms_implicit : Flag<["-"], "mmapsyms=implicit">,
   HelpText<"Allow mapping symbol at section beginning to be implicit, "
     "lowering number of mapping symbols at the expense of some "

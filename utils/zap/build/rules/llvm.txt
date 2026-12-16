@@ -68,7 +68,7 @@ library LLVMMC llvm/lib/MC/ ConstantPools ELFObjectWriter MCAsmBackend MCAsmInfo
     MCAsmInfoELF MCAsmMacro MCAsmStreamer MCAssembler MCCodeEmitter MCCodeView MCContext MCDwarf
     MCELFObjectTargetWriter MCELFStreamer MCExpr MCFragment MCInst MCInstPrinter MCInstrDesc
     MCLinkerOptimizationHint MCMachOStreamer MCMachObjectTargetWriter MCNullStreamer MCObjectFileInfo
-    MCObjectStreamer MCObjectWriter MCRegisterInfo MCSchedule MCSection MCSectionMachO MCStreamer MCSFrame
+    MCObjectStreamer MCObjectWriter MCRegisterInfo MCSchedule MCSection MCSectionMachO MCStreamer
     MCSubtargetInfo MCSymbol MCSymbolELF MCTargetOptions MCValue MCWin64EH
     MCWinCOFFStreamer MCWinEH MachObjectWriter StringTableBuilder TargetRegistry WinCOFFObjectWriter
     INCLUDES llvm/lib/MC FLAGS linux:-Werror=global-constructors

@@ -17,7 +17,6 @@
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCObjectFileInfo.h"
 #include "llvm/MC/MCObjectWriter.h"
-#include "llvm/MC/MCSFrame.h"
 #include "llvm/MC/MCSection.h"
 #include "llvm/MC/MCSymbol.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -31,7 +30,7 @@ MCObjectStreamer::MCObjectStreamer(MCContext &Context,
     : MCStreamer(Context),
       Assembler(std::make_unique<MCAssembler>(
           Context, std::move(TAB), std::move(Emitter), std::move(OW))),
-      EmitEHFrame(true), EmitDebugFrame(false), EmitSFrame(false) {
+      EmitEHFrame(true), EmitDebugFrame(false) {
   assert(Assembler->getBackendPtr() && Assembler->getEmitterPtr());
   IsObj = true;
   setAllowAutoPadding(Assembler->getBackend().allowAutoPadding());
@@ -194,20 +193,16 @@ void MCObjectStreamer::emitFrames() {
     MCDwarfFrameEmitter::emit(*this, true);
   if (EmitDebugFrame)
     MCDwarfFrameEmitter::emit(*this, false);
-
-  if (EmitSFrame || getContext().getTargetOptions().EmitSFrameUnwind)
-    MCSFrameEmitter::emit(*this);
 }
 
 void MCObjectStreamer::visitUsedSymbol(const MCSymbol &Sym) {
   Assembler->registerSymbol(Sym);
 }
 
-void MCObjectStreamer::emitCFISections(bool EH, bool Debug, bool SFrame) {
-  MCStreamer::emitCFISections(EH, Debug, SFrame);
+void MCObjectStreamer::emitCFISections(bool EH, bool Debug) {
+  MCStreamer::emitCFISections(EH, Debug);
   EmitEHFrame = EH;
   EmitDebugFrame = Debug;
-  EmitSFrame = SFrame;
 }
 
 void MCObjectStreamer::emitValueImpl(const MCExpr *Value, unsigned Size,
@@ -614,19 +609,6 @@ void MCObjectStreamer::emitDwarfAdvanceFrameAddr(const MCSymbol *LastLabel,
   auto *F = getCurrentFragment();
   F->Kind = MCFragment::FT_DwarfFrame;
   F->setDwarfAddrDelta(buildSymbolDiff(*this, Label, LastLabel, Loc));
-  newFragment();
-}
-
-void MCObjectStreamer::emitSFrameCalculateFuncOffset(const MCSymbol *FuncBase,
-                                                     const MCSymbol *FREBegin,
-                                                     MCFragment *FDEFrag,
-                                                     SMLoc Loc) {
-  assert(FuncBase && "No function base address");
-  assert(FREBegin && "FRE doesn't describe a location");
-  auto *F = getCurrentFragment();
-  F->Kind = MCFragment::FT_SFrame;
-  F->setSFrameAddrDelta(buildSymbolDiff(*this, FREBegin, FuncBase, Loc));
-  F->setSFrameFDE(FDEFrag);
   newFragment();
 }
 

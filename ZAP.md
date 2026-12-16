@@ -207,7 +207,7 @@ HTTP, DTLTO, Debuginfod, LineEditor, Testing, Plugins, Telemetry, Extensions, Fu
 | `Demangle` | Symbol demangling in lld diagnostics and maps, DebugInfo, clang diagnostics. |
 | `Option` | Command-line option tables of the clang and lld drivers. |
 | `TableGen` | The TableGen library behind `llvm-tblgen` and `clang-tblgen`. |
-| `BinaryFormat` (`Dwarf`, `Magic`, `COFF`, `ELF` with x86-64/i386/AArch64 relocations, `MachO`, `SFrame`, `Swift`) | Format constants for emission and file-type detection (ZapTargets cut the target-specific parts). Swift stays for Mach-O reflection sections (Phase 2); DXContainer is deleted. |
+| `BinaryFormat` (`Dwarf`, `Magic`, `COFF`, `ELF` with x86-64/i386/AArch64 relocations, `MachO`, `Swift`) | Format constants for emission and file-type detection (ZapTargets cut the target-specific parts). Swift stays for Mach-O reflection sections (Phase 2); DXContainer is deleted. |
 | `Frontend/Driver` | `CodeGenOptions` helpers shared by clang's backend setup. |
 | `Frontend/Debug` | Debug-info option enums shared by the clang driver and frontend. |
 | `TextAPI` | Darwin `.tbd` stubs read by lld MachO. |
