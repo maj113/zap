@@ -337,7 +337,7 @@ void AArch64TargetMachine::registerPassBuilderCallbacks(PassBuilder &PB) {
       });
   if (getTargetTriple().isOSWindows())
     PB.registerPipelineEarlySimplificationEPCallback(
-        [](ModulePassManager &PM, OptimizationLevel, ThinOrFullLTOPhase) {
+        [](ModulePassManager &PM, OptimizationLevel, LTOPhase) {
           PM.addPass(LowerIFuncPass());
         });
 }

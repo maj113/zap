@@ -130,28 +130,28 @@ public:
   /// Construct the core LLVM function canonicalization and simplification
   /// pipeline. \p Level cannot be `O0`.
   LLVM_ABI FunctionPassManager buildFunctionSimplificationPipeline(
-      OptimizationLevel Level, ThinOrFullLTOPhase Phase);
+      OptimizationLevel Level, LTOPhase Phase);
 
   /// Construct the core LLVM module canonicalization and simplification
   /// pipeline, including inlining. \p Level cannot be `O0`.
   LLVM_ABI ModulePassManager buildModuleSimplificationPipeline(
-      OptimizationLevel Level, ThinOrFullLTOPhase Phase);
+      OptimizationLevel Level, LTOPhase Phase);
 
   /// Construct the module pipeline that performs inlining as well as
   /// the inlining-driven cleanups.
   LLVM_ABI ModuleInlinerWrapperPass
-  buildInlinerPipeline(OptimizationLevel Level, ThinOrFullLTOPhase Phase);
+  buildInlinerPipeline(OptimizationLevel Level, LTOPhase Phase);
 
   /// Construct the core LLVM module optimization pipeline: vectorization,
   /// unrolling and the late cleanups. \p Level cannot be `O0`.
   LLVM_ABI ModulePassManager buildModuleOptimizationPipeline(
-      OptimizationLevel Level, ThinOrFullLTOPhase LTOPhase);
+      OptimizationLevel Level, LTOPhase Phase);
 
   /// Build a per-module default optimization pipeline (-O1/-O2/-O3, and
   /// -Os/-Oz through the optsize/minsize function attributes).
   LLVM_ABI ModulePassManager buildPerModuleDefaultPipeline(
       OptimizationLevel Level,
-      ThinOrFullLTOPhase Phase = ThinOrFullLTOPhase::None);
+      LTOPhase Phase = LTOPhase::None);
 
   /// Build the full LTO pre-link pipeline.
   LLVM_ABI ModulePassManager
@@ -166,7 +166,7 @@ public:
   /// This should only be used for non-LTO and LTO pre-link pipelines.
   LLVM_ABI ModulePassManager
   buildO0DefaultPipeline(OptimizationLevel Level,
-                         ThinOrFullLTOPhase Phase = ThinOrFullLTOPhase::None);
+                         LTOPhase Phase = LTOPhase::None);
 
   /// Build the default `AAManager` with the default alias analysis pipeline
   /// registered.
@@ -204,7 +204,7 @@ public:
   /// basic simplification of the input IR.
   void registerPipelineEarlySimplificationEPCallback(
       const std::function<void(ModulePassManager &, OptimizationLevel,
-                               ThinOrFullLTOPhase)> &C) {
+                               LTOPhase)> &C) {
     PipelineEarlySimplificationEPCallbacks.push_back(C);
   }
 
@@ -236,7 +236,7 @@ public:
   LLVM_ABI void
   invokePipelineEarlySimplificationEPCallbacks(ModulePassManager &MPM,
                                                OptimizationLevel Level,
-                                               ThinOrFullLTOPhase Phase);
+                                               LTOPhase Phase);
 
   /// Adds the passes of one function pipeline at \p Level to \p FPM.
   using FunctionPipelineBuilder = void (*)(PassBuilder &PB,
@@ -257,17 +257,17 @@ private:
   // O1 pass pipeline
   FunctionPassManager
   buildO1FunctionSimplificationPipeline(OptimizationLevel Level,
-                                        ThinOrFullLTOPhase Phase);
+                                        LTOPhase Phase);
 
   void addRequiredLTOPreLinkPasses(ModulePassManager &MPM);
 
   void addVectorPasses(OptimizationLevel Level, FunctionPassManager &FPM,
-                       ThinOrFullLTOPhase LTOPhase);
+                       LTOPhase Phase);
 
   // Adds passes to do pre-inlining and related cleanup passes before
   // profile instrumentation/matching (to enable better context sensitivity).
   void addPreInlinerPasses(ModulePassManager &MPM, OptimizationLevel Level,
-                           ThinOrFullLTOPhase LTOPhase);
+                           LTOPhase Phase);
 
   void addPGOInstrPasses(ModulePassManager &MPM, OptimizationLevel Level,
                          bool RunProfileGen, bool IsCS,
@@ -285,7 +285,7 @@ private:
   SmallVector<std::function<void(ModulePassManager &, OptimizationLevel)>, 2>
       PipelineStartEPCallbacks;
   SmallVector<std::function<void(ModulePassManager &, OptimizationLevel,
-                                 ThinOrFullLTOPhase)>,
+                                 LTOPhase)>,
               2>
       PipelineEarlySimplificationEPCallbacks;
 };
