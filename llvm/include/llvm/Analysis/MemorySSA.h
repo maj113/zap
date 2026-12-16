@@ -712,8 +712,6 @@ public:
 
   DominatorTree &getDomTree() const { return *DT; }
 
-  LLVM_ABI void print(raw_ostream &) const;
-
   /// Return true if \p MA represents the live on entry value
   ///
   /// Loads and stores from pointer arguments and other global values may be
@@ -907,8 +905,6 @@ public:
   const MemorySSA &getMSSA() const { return *MSSA; }
 
   void getAnalysisUsage(AnalysisUsage &AU) const override;
-
-  void print(raw_ostream &OS, const Module *M = nullptr) const override;
 
 private:
   std::unique_ptr<MemorySSA> MSSA;

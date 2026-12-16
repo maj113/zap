@@ -119,8 +119,6 @@ public:
   LLVM_ABI bool invalidate(Function &, const PreservedAnalyses &PA,
                            FunctionAnalysisManager::Invalidator &);
 
-  LLVM_ABI void print(raw_ostream &OS) const;
-
   /// Get an edge's probability, relative to other out-edges of the Src.
   ///
   /// This routine provides access to the fractional probability between zero
@@ -141,15 +139,6 @@ public:
   /// Check whether this edge out of the source block is 'hot'. We define hot
   /// as having a relative probability > 80%.
   LLVM_ABI bool isEdgeHot(const BasicBlock *Src, const BasicBlock *Dst) const;
-
-  /// Print an edge's probability.
-  ///
-  /// Retrieves an edge's probability similarly to \see getEdgeProbability, but
-  /// then prints that probability to the provided stream. That stream is then
-  /// returned.
-  LLVM_ABI raw_ostream &printEdgeProbability(raw_ostream &OS,
-                                             const BasicBlock *Src,
-                                             const BasicBlock *Dst) const;
 
   /// Set the raw probabilities for all edges from the given block.
   ///
@@ -229,7 +218,6 @@ public:
 
   void getAnalysisUsage(AnalysisUsage &AU) const override;
   bool runOnFunction(Function &F) override;
-  void print(raw_ostream &OS, const Module *M = nullptr) const override;
 };
 
 } // end namespace llvm

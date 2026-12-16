@@ -27,7 +27,6 @@
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Analysis/MemoryLocation.h"
 #include "llvm/Config/llvm-config.h"
-#include "llvm/IR/AssemblyAnnotationWriter.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/Function.h"
@@ -46,7 +45,6 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
-#include "llvm/Support/FormattedStream.h"
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
 #include <cassert>
@@ -64,31 +62,6 @@ INITIALIZE_PASS_END(MemorySSAWrapperPass, "memoryssa", "Memory SSA", false,
                     true)
 
 const static char LiveOnEntryStr[] = "liveOnEntry";
-
-namespace {
-
-/// An assembly annotator class to print Memory SSA information in
-/// comments.
-class MemorySSAAnnotatedWriter : public AssemblyAnnotationWriter {
-  const MemorySSA *MSSA;
-
-public:
-  MemorySSAAnnotatedWriter(const MemorySSA *M) : MSSA(M) {}
-
-  void emitBasicBlockStartAnnot(const BasicBlock *BB,
-                                formatted_raw_ostream &OS) override {
-    if (MemoryAccess *MA = MSSA->getMemoryAccess(BB))
-      OS << "; " << *MA << "\n";
-  }
-
-  void emitInstructionAnnot(const Instruction *I,
-                            formatted_raw_ostream &OS) override {
-    if (MemoryAccess *MA = MSSA->getMemoryAccess(I))
-      OS << "; " << *MA << "\n";
-  }
-};
-
-} // namespace
 
 /// This does one-way checks to see if Use could theoretically be hoisted above
 /// MayClobber. This will not check the other way around.
@@ -1401,14 +1374,6 @@ void MemorySSA::removeFromLists(MemoryAccess *MA, bool ShouldDelete) {
   }
 }
 
-void MemorySSA::print(raw_ostream &OS) const {
-  MemorySSAAnnotatedWriter Writer(this);
-  Function *F = this->F;
-  if (L)
-    F = L->getHeader()->getParent();
-  F->print(OS, &Writer);
-}
-
 /// Perform a local numbering on blocks so that instruction ordering can be
 /// determined in constant time.
 /// TODO: We currently just number in order.  If we numbered by N, we could
@@ -1568,10 +1533,6 @@ bool MemorySSAWrapperPass::runOnFunction(Function &F) {
   auto &AA = getAnalysis<AAResultsWrapperPass>().getAAResults();
   MSSA.reset(new MemorySSA(F, &AA, &DT));
   return false;
-}
-
-void MemorySSAWrapperPass::print(raw_ostream &OS, const Module *M) const {
-  MSSA->print(OS);
 }
 
 MemorySSAWalker::MemorySSAWalker(MemorySSA *M) : MSSA(M) {}

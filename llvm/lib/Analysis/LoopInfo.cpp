@@ -1101,10 +1101,6 @@ void LoopInfoWrapperPass::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.addRequiredTransitive<DominatorTreeWrapperPass>();
 }
 
-void LoopInfoWrapperPass::print(raw_ostream &OS, const Module *) const {
-  LI.print(OS);
-}
-
 //===----------------------------------------------------------------------===//
 // LoopBlocksDFS implementation
 //

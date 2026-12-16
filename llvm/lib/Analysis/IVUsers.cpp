@@ -242,32 +242,6 @@ IVUsers::IVUsers(Loop *L, AssumptionCache *AC, LoopInfo *LI, DominatorTree *DT,
     (void)AddUsersIfInteresting(&*I);
 }
 
-void IVUsers::print(raw_ostream &OS, const Module *M) const {
-  OS << "IV Users for loop ";
-  L->getHeader()->printAsOperand(OS, false);
-  if (SE->hasLoopInvariantBackedgeTakenCount(L)) {
-    OS << " with backedge-taken count " << *SE->getBackedgeTakenCount(L);
-  }
-  OS << ":\n";
-
-  for (const IVStrideUse &IVUse : IVUses) {
-    OS << "  ";
-    IVUse.getOperandValToReplace()->printAsOperand(OS, false);
-    OS << " = " << *getReplacementExpr(IVUse);
-    for (const auto *PostIncLoop : IVUse.PostIncLoops) {
-      OS << " (post-inc with loop ";
-      PostIncLoop->getHeader()->printAsOperand(OS, false);
-      OS << ")";
-    }
-    OS << " in  ";
-    if (IVUse.getUser())
-      IVUse.getUser()->print(OS);
-    else
-      OS << "Printing <null> User";
-    OS << '\n';
-  }
-}
-
 void IVUsers::releaseMemory() {
   Processed.clear();
   IVUses.clear();
@@ -292,10 +266,6 @@ bool IVUsersWrapperPass::runOnLoop(Loop *L, LPPassManager &LPM) {
 
   IU.reset(new IVUsers(L, AC, LI, DT, SE));
   return false;
-}
-
-void IVUsersWrapperPass::print(raw_ostream &OS, const Module *M) const {
-  IU->print(OS, M);
 }
 
 void IVUsersWrapperPass::releaseMemory() { IU->releaseMemory(); }

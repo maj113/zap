@@ -62,8 +62,3 @@ void MachinePostDominatorTreeWrapperPass::getAnalysisUsage(
   AU.setPreservesAll();
   MachineFunctionPass::getAnalysisUsage(AU);
 }
-
-void MachinePostDominatorTreeWrapperPass::print(llvm::raw_ostream &OS,
-                                                const Module *M) const {
-  PDT->print(OS);
-}

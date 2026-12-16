@@ -35,11 +35,6 @@ char LazyBranchProbabilityInfoPass::ID = 0;
 LazyBranchProbabilityInfoPass::LazyBranchProbabilityInfoPass()
     : FunctionPass(ID) {}
 
-void LazyBranchProbabilityInfoPass::print(raw_ostream &OS,
-                                          const Module *) const {
-  LBPI->getCalculated().print(OS);
-}
-
 void LazyBranchProbabilityInfoPass::getAnalysisUsage(AnalysisUsage &AU) const {
   // We require DT so it's available when LI is available. The LI updating code
   // asserts that DT is also present so if we don't make sure that we have DT

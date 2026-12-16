@@ -78,7 +78,6 @@ struct LLVM_ABI PostDominatorTreeWrapperPass : public FunctionPass {
 
   void releaseMemory() override { DT.reset(); }
 
-  void print(raw_ostream &OS, const Module*) const override;
 };
 
 template <> struct GraphTraits<PostDominatorTree*>

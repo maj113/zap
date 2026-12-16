@@ -34,10 +34,6 @@ char LazyBlockFrequencyInfoPass::ID = 0;
 
 LazyBlockFrequencyInfoPass::LazyBlockFrequencyInfoPass() : FunctionPass(ID) {}
 
-void LazyBlockFrequencyInfoPass::print(raw_ostream &OS, const Module *) const {
-  LBFI.getCalculated().print(OS);
-}
-
 void LazyBlockFrequencyInfoPass::getAnalysisUsage(AnalysisUsage &AU) const {
   LazyBranchProbabilityInfoPass::getLazyBPIAnalysisUsage(AU);
   // We require DT so it's available when LI is available. The LI updating code

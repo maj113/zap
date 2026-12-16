@@ -137,11 +137,6 @@ BlockFrequency BlockFrequencyInfo::getEntryFreq() const {
 
 void BlockFrequencyInfo::releaseMemory() { BFI.reset(); }
 
-void BlockFrequencyInfo::print(raw_ostream &OS) const {
-  if (BFI)
-    BFI->print(OS);
-}
-
 INITIALIZE_PASS_BEGIN(BlockFrequencyInfoWrapperPass, "block-freq",
                       "Block Frequency Analysis", true, true)
 INITIALIZE_PASS_DEPENDENCY(BranchProbabilityInfoWrapperPass)
@@ -155,11 +150,6 @@ BlockFrequencyInfoWrapperPass::BlockFrequencyInfoWrapperPass()
     : FunctionPass(ID) {}
 
 BlockFrequencyInfoWrapperPass::~BlockFrequencyInfoWrapperPass() = default;
-
-void BlockFrequencyInfoWrapperPass::print(raw_ostream &OS,
-                                          const Module *) const {
-  BFI.print(OS);
-}
 
 void BlockFrequencyInfoWrapperPass::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.addRequired<BranchProbabilityInfoWrapperPass>();

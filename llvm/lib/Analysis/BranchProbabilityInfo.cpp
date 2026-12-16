@@ -1023,17 +1023,6 @@ bool BranchProbabilityInfo::invalidate(Function &, const PreservedAnalyses &PA,
            PAC.preservedSet<CFGAnalyses>());
 }
 
-void BranchProbabilityInfo::print(raw_ostream &OS) const {
-  OS << "---- Branch Probabilities ----\n";
-  // We print the probabilities from the last function the analysis ran over,
-  // or the function it is currently running over.
-  assert(LastF && "Cannot print prior to running over a function");
-  for (const auto &BI : *LastF) {
-    for (const BasicBlock *Succ : successors(&BI))
-      printEdgeProbability(OS << "  ", &BI, Succ);
-  }
-}
-
 bool BranchProbabilityInfo::
 isEdgeHot(const BasicBlock *Src, const BasicBlock *Dst) const {
   // Hot probability is at least 4/5 = 80%
@@ -1146,21 +1135,6 @@ void BranchProbabilityInfo::swapSuccEdgesProbabilities(const BasicBlock *Src) {
   std::swap(MP[0], MP[1]);
 }
 
-raw_ostream &
-BranchProbabilityInfo::printEdgeProbability(raw_ostream &OS,
-                                            const BasicBlock *Src,
-                                            const BasicBlock *Dst) const {
-  const BranchProbability Prob = getEdgeProbability(Src, Dst);
-  OS << "edge ";
-  Src->printAsOperand(OS, false, Src->getModule());
-  OS << " -> ";
-  Dst->printAsOperand(OS, false, Dst->getModule());
-  OS << " probability is " << Prob
-     << (isEdgeHot(Src, Dst) ? " [HOT edge]\n" : "\n");
-
-  return OS;
-}
-
 void BranchProbabilityInfo::eraseBlock(const BasicBlock *BB) {
   assert(BB->getParent() == LastF);
   assert(BlockNumberEpoch == LastF->getBlockNumberEpoch());
@@ -1202,11 +1176,6 @@ bool BranchProbabilityInfoWrapperPass::runOnFunction(Function &F) {
       getAnalysis<PostDominatorTreeWrapperPass>().getPostDomTree();
   BPI.calculate(F, CI, &TLI, &DT, &PDT);
   return false;
-}
-
-void BranchProbabilityInfoWrapperPass::print(raw_ostream &OS,
-                                             const Module *) const {
-  BPI.print(OS);
 }
 
 AnalysisKey BranchProbabilityAnalysis::Key;

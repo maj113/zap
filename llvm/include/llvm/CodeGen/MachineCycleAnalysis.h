@@ -41,7 +41,6 @@ public:
   bool runOnMachineFunction(MachineFunction &F) override;
   void getAnalysisUsage(AnalysisUsage &AU) const override;
   void releaseMemory() override;
-  void print(raw_ostream &OS, const Module *M = nullptr) const override;
   void verifyAnalysis() const override;
 };
 

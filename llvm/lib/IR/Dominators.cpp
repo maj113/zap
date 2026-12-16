@@ -336,7 +336,3 @@ bool DominatorTreeWrapperPass::runOnFunction(Function &F) {
   DT.recalculate(F);
   return false;
 }
-
-void DominatorTreeWrapperPass::print(raw_ostream &OS, const Module *) const {
-  DT.print(OS);
-}
