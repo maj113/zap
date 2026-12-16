@@ -60,7 +60,8 @@
 #endif
 
 #ifdef _WIN32
-extern "C" __declspec(dllimport) void __stdcall Sleep(unsigned long);
+extern "C" __declspec(dllimport) void __stdcall AcquireSRWLockExclusive(void **);
+extern "C" __declspec(dllimport) void __stdcall ReleaseSRWLockExclusive(void **);
 #endif
 
 namespace llvm {
@@ -109,28 +110,34 @@ size_t alignUp(size_t Value, size_t Alignment) {
   return (Value + Alignment - 1) & ~(Alignment - 1);
 }
 
-void yieldThread() {
+/// The heap's locks guard its slow paths (a chunk, a pool, a run, a large
+/// block) and are held briefly, but a full-LTO link's threads meet on them:
+/// a waiter sleeps in the system (an SRW lock, a futex) instead of spinning.
+struct Lock {
 #ifdef _WIN32
-  Sleep(0);
+  void *SRW;
+  void lock() { AcquireSRWLockExclusive(&SRW); }
+  void unlock() { ReleaseSRWLockExclusive(&SRW); }
 #else
-  linux::syscall6(24 /*sched_yield*/, 0, 0, 0, 0, 0, 0);
-#endif
-}
-
-/// The heap's locks guard its slow paths (a chunk, a pool, a large block),
-/// held briefly and rarely contended.
-struct SpinLock {
-  bool Held;
+  // Drepper's futex word: 0 free, 1 held, 2 held with (possible) waiters.
+  uint32_t Word;
   void lock() {
-    while (__atomic_exchange_n(&Held, true, __ATOMIC_ACQUIRE))
-      for (unsigned Spins = 0; __atomic_load_n(&Held, __ATOMIC_RELAXED);
-           ++Spins)
-        if (Spins < 64)
-          __builtin_ia32_pause();
-        else
-          yieldThread();
+    uint32_t Seen = 0;
+    if (__atomic_compare_exchange_n(&Word, &Seen, 1, false, __ATOMIC_ACQUIRE,
+                                    __ATOMIC_RELAXED))
+      return;
+    if (Seen != 2)
+      Seen = __atomic_exchange_n(&Word, 2, __ATOMIC_ACQUIRE);
+    while (Seen) {
+      linux::sysFutexWait(&Word, 2);
+      Seen = __atomic_exchange_n(&Word, 2, __ATOMIC_ACQUIRE);
+    }
   }
-  void unlock() { __atomic_store_n(&Held, false, __ATOMIC_RELEASE); }
+  void unlock() {
+    if (__atomic_exchange_n(&Word, 0, __ATOMIC_RELEASE) == 2)
+      linux::sysFutexWake(&Word, 1);
+  }
+#endif
 };
 
 struct Heap;
@@ -219,7 +226,7 @@ constexpr unsigned HeapPoolLimit = 16;
 constexpr unsigned GlobalPoolLimit = 256;
 constexpr unsigned DecommitBatch = 32;
 
-SpinLock RegionLock; // Guards the rest of the reservation's state.
+Lock RegionLock; // Guards the rest of the reservation's state.
 size_t NumUnits;
 size_t FreshUnit;      // Units never taken: [FreshUnit, NumUnits).
 size_t CommittedUnits; // [0, CommittedUnits) committed.
@@ -317,7 +324,10 @@ bool takeChunk(Heap *H) {
 }
 
 /// Decommits the DecommitBatch units last put in the process's pool, a range
-/// of contiguous units at a time. Under RegionLock.
+/// of contiguous units at a time, and moves them to the decommitted pool.
+/// Takes RegionLock held and returns it held, but releases it meanwhile: a
+/// decommit changes the address space, which holds up the other threads'
+/// page faults.
 void decommitBatch() {
   Span *Batch[DecommitBatch];
   for (Span *&S : Batch) {
@@ -326,6 +336,7 @@ void decommitBatch() {
   }
   __atomic_store_n(&GlobalPoolCount, GlobalPoolCount - DecommitBatch,
                    __ATOMIC_RELAXED);
+  RegionLock.unlock();
   for (unsigned I = 1; I < DecommitBatch; ++I)
     for (unsigned J = I; J && Batch[J] < Batch[J - 1]; --J) {
       Span *S = Batch[J];
@@ -339,15 +350,18 @@ void decommitBatch() {
     pages::decommit(unitAddress(Batch[I]), size_t(End - I) << UnitShift);
     for (; I < End; ++I) {
       Batch[I]->Decommitted = !pages::DecommitKeepsAccess;
-      Batch[I]->Next = DecommittedPool;
-      DecommittedPool = Batch[I];
+      Batch[I]->Next = I + 1 < DecommitBatch ? Batch[I + 1] : nullptr;
     }
   }
+  RegionLock.lock();
+  Batch[DecommitBatch - 1]->Next = DecommittedPool;
+  DecommittedPool = Batch[0];
 }
 
 /// Moves the units of \p List (linked by Next) to the process's pool,
-/// decommitting those beyond its limit. Under RegionLock.
+/// decommitting those beyond its limit.
 void poolUnits(Span *List) {
+  RegionLock.lock();
   while (List) {
     Span *S = List;
     List = S->Next;
@@ -357,6 +371,7 @@ void poolUnits(Span *List) {
   }
   while (GlobalPoolCount >= GlobalPoolLimit + DecommitBatch)
     decommitBatch();
+  RegionLock.unlock();
 }
 
 /// An empty unit for \p H: from its pool, the process's committed pool, its
@@ -463,9 +478,7 @@ LLVM_ATTRIBUTE_NOINLINE void spanFreed(Heap *H, Span *S) {
   Span *Spill = Keep->Next;
   Keep->Next = nullptr;
   H->PoolCount = HeapPoolLimit / 2;
-  RegionLock.lock();
   poolUnits(Spill);
-  RegionLock.unlock();
 }
 
 /// Puts \p Block back on its span, which \p H owns.
@@ -642,14 +655,15 @@ LLVM_ATTRIBUTE_NOINLINE void freeRun(Span *S) {
     S->Next = RunCache[Units];
     RunCache[Units] = S;
     RunCacheBytes += Units << UnitShift;
-  } else {
-    for (size_t I = 0; I < Units; ++I) {
-      S[I].State = SpanUnused;
-      S[I].Next = I + 1 < Units ? &S[I + 1] : nullptr;
-    }
-    poolUnits(S);
+    RegionLock.unlock();
+    return;
   }
   RegionLock.unlock();
+  for (size_t I = 0; I < Units; ++I) {
+    S[I].State = SpanUnused;
+    S[I].Next = I + 1 < Units ? &S[I + 1] : nullptr;
+  }
+  poolUnits(S);
 }
 
 /// A block of the region another thread owns, or a run.
@@ -669,7 +683,7 @@ struct LargeBlock {
   size_t MapBytes;
 };
 
-SpinLock LargeLock;
+Lock LargeLock;
 LargeBlock *LargeTable;
 size_t LargeCapacity; // A power of two.
 size_t LargeCount;
@@ -905,10 +919,10 @@ void threadExit() {
   if (H == &EmptyHeap)
     return;
   ThreadHeap = &EmptyHeap;
-  RegionLock.lock();
   poolUnits(H->Pool);
   H->Pool = nullptr;
   H->PoolCount = 0;
+  RegionLock.lock();
   H->NextOrphan = Orphans;
   Orphans = H;
   RegionLock.unlock();
