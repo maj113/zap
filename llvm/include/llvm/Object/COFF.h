@@ -36,12 +36,7 @@ template <typename T> class ArrayRef;
 
 namespace object {
 
-class Arm64XRelocRef;
-class DynamicRelocRef;
 class ResourceSectionRef;
-
-using dynamic_reloc_iterator = content_iterator<DynamicRelocRef>;
-using arm64x_reloc_iterator = content_iterator<Arm64XRelocRef>;
 
 /// The DOS compatible header at the front of all PE/COFF executables.
 struct dos_header {
@@ -675,58 +670,6 @@ struct coff_load_configuration64 {
   support::ulittle64_t CastGuardOsDeterminedFailureMode;
 };
 
-struct chpe_metadata {
-  support::ulittle32_t Version;
-  support::ulittle32_t CodeMap;
-  support::ulittle32_t CodeMapCount;
-  support::ulittle32_t CodeRangesToEntryPoints;
-  support::ulittle32_t RedirectionMetadata;
-  support::ulittle32_t __os_arm64x_dispatch_call_no_redirect;
-  support::ulittle32_t __os_arm64x_dispatch_ret;
-  support::ulittle32_t __os_arm64x_dispatch_call;
-  support::ulittle32_t __os_arm64x_dispatch_icall;
-  support::ulittle32_t __os_arm64x_dispatch_icall_cfg;
-  support::ulittle32_t AlternateEntryPoint;
-  support::ulittle32_t AuxiliaryIAT;
-  support::ulittle32_t CodeRangesToEntryPointsCount;
-  support::ulittle32_t RedirectionMetadataCount;
-  support::ulittle32_t GetX64InformationFunctionPointer;
-  support::ulittle32_t SetX64InformationFunctionPointer;
-  support::ulittle32_t ExtraRFETable;
-  support::ulittle32_t ExtraRFETableSize;
-  support::ulittle32_t __os_arm64x_dispatch_fptr;
-  support::ulittle32_t AuxiliaryIATCopy;
-
-  // Added in CHPE metadata v2
-  support::ulittle32_t AuxiliaryDelayloadIAT;
-  support::ulittle32_t AuxiliaryDelayloadIATCopy;
-  support::ulittle32_t HybridImageInfoBitfield;
-};
-
-enum chpe_range_type { Arm64 = 0, Arm64EC = 1, Amd64 = 2 };
-
-struct chpe_range_entry {
-  support::ulittle32_t StartOffset;
-  support::ulittle32_t Length;
-
-  // The two low bits of StartOffset contain a range type.
-  static constexpr uint32_t TypeMask = 3;
-
-  uint32_t getStart() const { return StartOffset & ~TypeMask; }
-  uint16_t getType() const { return StartOffset & TypeMask; }
-};
-
-struct chpe_code_range_entry {
-  support::ulittle32_t StartRva;
-  support::ulittle32_t EndRva;
-  support::ulittle32_t EntryPoint;
-};
-
-struct chpe_redirection_entry {
-  support::ulittle32_t Source;
-  support::ulittle32_t Destination;
-};
-
 struct coff_base_reloc_block_header {
   support::ulittle32_t PageRVA;
   support::ulittle32_t BlockSize;
@@ -777,39 +720,6 @@ struct debug_h_header {
   support::ulittle16_t HashAlgorithm;
 };
 
-struct coff_dynamic_reloc_table {
-  support::ulittle32_t Version;
-  support::ulittle32_t Size;
-};
-
-struct coff_dynamic_relocation32 {
-  support::ulittle32_t Symbol;
-  support::ulittle32_t BaseRelocSize;
-};
-
-struct coff_dynamic_relocation64 {
-  support::ulittle64_t Symbol;
-  support::ulittle32_t BaseRelocSize;
-};
-
-struct coff_dynamic_relocation32_v2 {
-  support::ulittle32_t HeaderSize;
-  support::ulittle32_t FixupInfoSize;
-  support::ulittle32_t Symbol;
-  support::ulittle32_t SymbolGroup;
-  support::ulittle32_t Flags;
-};
-
-struct coff_dynamic_relocation64_v2 {
-  support::ulittle32_t HeaderSize;
-  support::ulittle32_t FixupInfoSize;
-  support::ulittle64_t Symbol;
-  support::ulittle32_t SymbolGroup;
-  support::ulittle32_t Flags;
-};
-
-static constexpr StringLiteral kArm64ECSectionName = ".obj.arm64ec";
-
 class LLVM_ABI COFFObjectFile : public ObjectFile {
 private:
   COFFObjectFile(MemoryBufferRef Object);
@@ -836,8 +746,6 @@ private:
   const coff_tls_directory64 *TLSDirectory64;
   // Either coff_load_configuration32 or coff_load_configuration64.
   const void *LoadConfig = nullptr;
-  const chpe_metadata *CHPEMetadata = nullptr;
-  const coff_dynamic_reloc_table *DynamicRelocTable = nullptr;
 
   Expected<StringRef> getString(uint32_t offset) const;
 
@@ -857,7 +765,6 @@ private:
   Error initDebugDirectoryPtr();
   Error initTLSDirectoryPtr();
   Error initLoadConfigPtr();
-  Error initDynamicRelocPtr(uint32_t SectionIndex, uint32_t SectionOffset);
 
 public:
   static Expected<std::unique_ptr<COFFObjectFile>>
@@ -876,17 +783,8 @@ public:
   }
 
   uint16_t getMachine() const {
-    if (COFFHeader) {
-      if (CHPEMetadata) {
-        switch (COFFHeader->Machine) {
-        case COFF::IMAGE_FILE_MACHINE_AMD64:
-          return COFF::IMAGE_FILE_MACHINE_ARM64EC;
-        case COFF::IMAGE_FILE_MACHINE_ARM64:
-          return COFF::IMAGE_FILE_MACHINE_ARM64X;
-        }
-      }
+    if (COFFHeader)
       return COFFHeader->Machine;
-    }
     if (COFFBigObjHeader)
       return COFFBigObjHeader->Machine;
     llvm_unreachable("no COFF header!");
@@ -943,10 +841,6 @@ public:
     return reinterpret_cast<const coff_load_configuration64 *>(LoadConfig);
   }
 
-  const coff_dynamic_reloc_table *getDynamicRelocTable() const {
-    return DynamicRelocTable;
-  }
-
   StringRef getRelocationTypeName(uint16_t Type) const;
 
 protected:
@@ -1001,12 +895,6 @@ public:
   Expected<SubtargetFeatures> getFeatures() const override {
     return SubtargetFeatures();
   }
-  std::optional<MemoryBufferRef> findHybridObjectSection() const;
-  std::unique_ptr<MemoryBuffer> stripHybridSection() const;
-
-  dynamic_reloc_iterator dynamic_reloc_begin() const;
-  dynamic_reloc_iterator dynamic_reloc_end() const;
-  iterator_range<dynamic_reloc_iterator> dynamic_relocs() const;
 
   const dos_header *getDOSHeader() const {
     if (!PE32Header && !PE32PlusHeader)
@@ -1057,62 +945,6 @@ public:
   StringRef mapDebugSectionName(StringRef Name) const override;
 
   static bool classof(const Binary *v) { return v->isCOFF(); }
-};
-
-class DynamicRelocRef {
-public:
-  DynamicRelocRef() = default;
-  DynamicRelocRef(const void *Header, const COFFObjectFile *Owner)
-      : Obj(Owner), Header(reinterpret_cast<const uint8_t *>(Header)) {}
-
-  LLVM_ABI bool operator==(const DynamicRelocRef &Other) const;
-  LLVM_ABI void moveNext();
-  LLVM_ABI uint32_t getType() const;
-  LLVM_ABI void getContents(ArrayRef<uint8_t> &Ref) const;
-
-  LLVM_ABI arm64x_reloc_iterator arm64x_reloc_begin() const;
-  LLVM_ABI arm64x_reloc_iterator arm64x_reloc_end() const;
-  LLVM_ABI iterator_range<arm64x_reloc_iterator> arm64x_relocs() const;
-
-private:
-  Error validate() const;
-
-  const COFFObjectFile *Obj;
-  const uint8_t *Header;
-
-  friend class COFFObjectFile;
-};
-
-class Arm64XRelocRef {
-public:
-  Arm64XRelocRef() = default;
-  Arm64XRelocRef(const coff_base_reloc_block_header *Header, uint32_t Index = 0)
-      : Header(Header), Index(Index) {}
-
-  LLVM_ABI bool operator==(const Arm64XRelocRef &Other) const;
-  LLVM_ABI void moveNext();
-
-  COFF::Arm64XFixupType getType() const {
-    return COFF::Arm64XFixupType((getReloc() >> 12) & 3);
-  }
-  uint32_t getRVA() const { return Header->PageRVA + (getReloc() & 0xfff); }
-  LLVM_ABI uint8_t getSize() const;
-  LLVM_ABI uint64_t getValue() const;
-
-private:
-  const support::ulittle16_t &getReloc(uint32_t Offset = 0) const {
-    return reinterpret_cast<const support::ulittle16_t *>(Header +
-                                                          1)[Index + Offset];
-  }
-
-  uint16_t getArg() const { return getReloc() >> 14; }
-  uint8_t getEntrySize() const;
-  Error validate(const COFFObjectFile *Obj) const;
-
-  const coff_base_reloc_block_header *Header;
-  uint32_t Index;
-
-  friend class DynamicRelocRef;
 };
 
 class ResourceSectionRef {

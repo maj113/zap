@@ -14,7 +14,6 @@
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/Twine.h"
-#include "llvm/Demangle/Demangle.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/Function.h"
@@ -234,16 +233,6 @@ void llvm::emitLinkerFlagsForGlobalCOFF(raw_ostream &OS, const GlobalValue *GV,
     } else {
       Mangler.getNameWithPrefix(OS, GV, false);
     }
-    if (TT.isWindowsArm64EC()) {
-      // Use EXPORTAS for mangled ARM64EC symbols.
-      // FIXME: During LTO, we're invoked prior to the EC lowering pass,
-      // so symbols are not yet mangled. Emitting the unmangled name
-      // typically functions correctly; the linker can resolve the export
-      // with the demangled alias.
-      if (std::optional<std::string> demangledName =
-              getArm64ECDemangledFunctionName(GV->getName()))
-        OS << ",EXPORTAS," << *demangledName;
-    }
     if (NeedQuotes)
       OS << "\"";
 
@@ -289,59 +278,3 @@ void llvm::emitLinkerFlagsForUsedCOFF(raw_ostream &OS, const GlobalValue *GV,
     OS << "\"";
 }
 
-std::optional<std::string> llvm::getArm64ECMangledFunctionName(StringRef Name) {
-  assert(!Name.empty() &&
-         "getArm64ECMangledFunctionName requires non-empty name");
-
-  if (Name[0] != '?') {
-    // For non-C++ symbols, prefix the name with "#" unless it's already
-    // mangled.
-    if (Name[0] == '#')
-      return std::nullopt;
-    return std::optional<std::string>(("#" + Name).str());
-  }
-
-  // If the name contains $$h, then it is already mangled.
-  if (Name.contains("$$h"))
-    return std::nullopt;
-
-  // Handle MD5 mangled names, which use a slightly different rule from
-  // other C++ manglings.
-  //
-  // A non-Arm64EC function:
-  //
-  // ??@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@
-  //
-  // An Arm64EC function:
-  //
-  // ??@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@$$h@
-  if (Name.starts_with("??@") && Name.ends_with("@"))
-    return (Name + "$$h@").str();
-
-  // Ask the demangler where we should insert "$$h".
-  auto InsertIdx = getArm64ECInsertionPointInMangledName(Name);
-  if (!InsertIdx)
-    return std::nullopt;
-
-  return std::optional<std::string>(
-      (Name.substr(0, *InsertIdx) + "$$h" + Name.substr(*InsertIdx)).str());
-}
-
-std::optional<std::string>
-llvm::getArm64ECDemangledFunctionName(StringRef Name) {
-  // For non-C++ names, drop the "#" prefix.
-  if (Name[0] == '#')
-    return std::optional<std::string>(Name.substr(1));
-  if (Name[0] != '?')
-    return std::nullopt;
-
-  // MD5 mangled name; see comment in getArm64ECMangledFunctionName.
-  if (Name.starts_with("??@") && Name.ends_with("@$$h@"))
-    return Name.drop_back(4).str();
-
-  // Drop the ARM64EC "$$h" tag.
-  std::pair<StringRef, StringRef> Pair = Name.split("$$h");
-  if (Pair.second.empty())
-    return std::nullopt;
-  return std::optional<std::string>((Pair.first + Pair.second).str());
-}

@@ -16,8 +16,6 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Compiler.h"
-#include <optional>
-#include <string_view>
 
 namespace llvm {
 
@@ -27,17 +25,6 @@ template <typename T> class SmallVectorImpl;
 class Triple;
 class Twine;
 class raw_ostream;
-
-// TODO: The weird assignment of HybridPatchableTargetSuffix below is a
-// temporary workaround for a linker failure that is only hit when compiling
-// llvm for arm64ec on windows. The description and context of the issue is at
-// https://github.com/llvm/llvm-project/issues/143575.
-// An upstream MSVC bug is filed at
-// https://developercommunity.visualstudio.com/t/MSVC-Linker-Issue-When-Cross-
-// Compiling-L/10920141.
-constexpr char HybridPatchableTargetSuffixArr[] = "$hp_target";
-constexpr std::string_view HybridPatchableTargetSuffix =
-    HybridPatchableTargetSuffixArr;
 
 class Mangler {
   /// We need to give global values the same name every time they are mangled.
@@ -69,21 +56,6 @@ LLVM_ABI void emitLinkerFlagsForGlobalCOFF(raw_ostream &OS,
 
 LLVM_ABI void emitLinkerFlagsForUsedCOFF(raw_ostream &OS, const GlobalValue *GV,
                                          const Triple &T, Mangler &M);
-
-/// Returns the ARM64EC mangled function name unless the input is already
-/// mangled.
-LLVM_ABI std::optional<std::string>
-getArm64ECMangledFunctionName(StringRef Name);
-
-/// Returns the ARM64EC demangled function name, unless the input is not
-/// mangled.
-LLVM_ABI std::optional<std::string>
-getArm64ECDemangledFunctionName(StringRef Name);
-
-/// Check if an ARM64EC function name is mangled.
-bool inline isArm64ECMangledFunctionName(StringRef Name) {
-  return Name[0] == '#' || (Name[0] == '?' && Name.contains("@$$h"));
-}
 
 } // End llvm namespace
 

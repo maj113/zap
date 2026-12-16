@@ -54,8 +54,7 @@ LEAVES = {"Driver::generateCompilationDiagnostics"}
 # strings are not lld's or cc1's.
 EXTERNAL = {"darwin::Assembler::ConstructJob", "darwin::StaticLibTool::ConstructJob", "darwin::Lipo::ConstructJob",
             "darwin::Dsymutil::ConstructJob", "darwin::VerifyDebug::ConstructJob", "tools::gcc::Common::ConstructJob",
-            "tools::gnutools::StaticLibTool::ConstructJob", "tools::gnutools::Assembler::ConstructJob",
-            "tools::ARM64XObjcopy::ConstructJob"}
+            "tools::gnutools::StaticLibTool::ConstructJob", "tools::gnutools::Assembler::ConstructJob"}
 # Names that never pass tools on: every job defines them, or they are too common to be calls of ours.
 NOT_EDGES = {"ConstructJob", "if", "for", "while", "switch", "return", "sizeof", "push_back", "MakeArgString",
              "Twine", "StringRef", "append", "getValue", "str", "data", "c_str", "size", "empty", "insert"}

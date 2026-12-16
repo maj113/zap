@@ -37,7 +37,7 @@ constexpr std::string_view NullThunkDataSuffix = "_NULL_THUNK_DATA";
 
 class LLVM_ABI COFFImportFile : public SymbolicFile {
 private:
-  enum SymbolIndex { ImpSymbol, ThunkSymbol, ECAuxSymbol, ECThunkSymbol };
+  enum SymbolIndex { ImpSymbol, ThunkSymbol };
 
 public:
   COFFImportFile(MemoryBufferRef Source)
@@ -59,12 +59,7 @@ public:
 
   basic_symbol_iterator symbol_end() const override {
     DataRefImpl Symb;
-    if (isData())
-      Symb.p = ImpSymbol + 1;
-    else if (COFF::isArm64EC(getMachine()))
-      Symb.p = ECThunkSymbol + 1;
-    else
-      Symb.p = ThunkSymbol + 1;
+    Symb.p = isData() ? ImpSymbol + 1 : ThunkSymbol + 1;
     return BasicSymbolRef(Symb, this);
   }
 

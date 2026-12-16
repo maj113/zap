@@ -445,12 +445,6 @@ enum DynamicRelocationType : unsigned {
   IMAGE_DYNAMIC_RELOCATION_ARM64X = 6,
 };
 
-enum Arm64XFixupType : uint8_t {
-  IMAGE_DVRT_ARM64X_FIXUP_TYPE_ZEROFILL = 0,
-  IMAGE_DVRT_ARM64X_FIXUP_TYPE_VALUE = 1,
-  IMAGE_DVRT_ARM64X_FIXUP_TYPE_DELTA = 2,
-};
-
 enum COMDATType : uint8_t {
   IMAGE_COMDAT_SELECT_NODUPLICATES = 1,
   IMAGE_COMDAT_SELECT_ANY,
@@ -772,12 +766,6 @@ enum Feat00Flags : uint32_t {
   GuardEHCont = 0x4000,
   // Object was compiled with /kernel.
   Kernel = 0x40000000,
-};
-
-enum Arm64ECThunkType : uint8_t {
-  GuestExit = 0,
-  Entry = 1,
-  Exit = 4,
 };
 
 inline bool isReservedSectionNumber(int32_t SectionNumber) {

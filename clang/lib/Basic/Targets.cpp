@@ -69,9 +69,6 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
     return nullptr;
 
   case llvm::Triple::aarch64:
-    // Arm64EC (the x64-compatible Windows ABI) is not supported.
-    if (Triple.isWindowsArm64EC())
-      return nullptr;
     if (Triple.isOSDarwin())
       return std::make_unique<DarwinAArch64TargetInfo>(Triple, Opts);
 
