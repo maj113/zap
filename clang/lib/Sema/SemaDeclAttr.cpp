@@ -6692,9 +6692,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_MSConstexpr:
     handleMSConstexprAttr(S, D, AL);
     break;
-  case ParsedAttr::AT_HybridPatchable:
-    handleSimpleAttribute<HybridPatchableAttr>(S, D, AL);
-    break;
 
   case ParsedAttr::AT_AbiTag:
     handleAbiTagAttr(S, D, AL);

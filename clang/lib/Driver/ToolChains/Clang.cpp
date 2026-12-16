@@ -2802,12 +2802,6 @@ static void ProcessVSRuntimeLibrary(const ToolChain &TC, const ArgList &Args,
     // implemented in clang.
     CmdArgs.push_back("--dependent-lib=oldnames");
   }
-
-  // All Arm64EC object files implicitly add softintrin.lib. This is necessary
-  // even if the file doesn't actually refer to any of the routines because
-  // the CRT itself has incomplete dependency markings.
-  if (TC.getTriple().isWindowsArm64EC())
-    CmdArgs.push_back("--dependent-lib=softintrin");
 }
 
 void Clang::ConstructJob(Compilation &C, const JobAction &JA,

@@ -69,7 +69,6 @@ LLVMInitializeAArch64Target() {
   initializeAArch64LoadStoreOptLegacyPass(PR);
   initializeAArch64MIPeepholeOptLegacyPass(PR);
   initializeAArch64PTrueCoalescingLegacyPass(PR);
-  initializeAArch64SIMDInstrOptLegacyPass(PR);
   initializeAArch64PointerAuthLegacyPass(PR);
   initializeAArch64PromoteConstantPass(PR);
   initializeAArch64RedundantCopyEliminationLegacyPass(PR);
@@ -84,7 +83,6 @@ LLVMInitializeAArch64Target() {
   initializeAArch64DefineFrameHelpersLegacyPass(PR);
   initializeAArch64DAGToDAGISelLegacyPass(PR);
   initializeAArch64CondBrTuningPass(PR);
-  initializeAArch64Arm64ECCallLoweringPass(PR);
   initializeSVEShuffleOptsPass(PR);
 }
 
@@ -402,12 +400,8 @@ void AArch64PassConfig::addIRPasses() {
   }
 
   // Add Control Flow Guard checks.
-  if (TM->getTargetTriple().isOSWindows()) {
-    if (TM->getTargetTriple().isWindowsArm64EC())
-      addPass(createAArch64Arm64ECCallLoweringPass());
-    else
-      addPass(createCFGuardPass());
-  }
+  if (TM->getTargetTriple().isOSWindows())
+    addPass(createCFGuardPass());
 }
 
 // Pass Pipeline Configuration
@@ -465,7 +459,6 @@ bool AArch64PassConfig::addILPOpts() {
   addPass(createAArch64CondBrTuning());
   addPass(&EarlyIfConverterLegacyID);
   addPass(createAArch64StorePairSuppressPass());
-  addPass(createAArch64SIMDInstrOptPass());
   return true;
 }
 

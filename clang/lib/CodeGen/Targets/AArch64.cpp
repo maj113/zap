@@ -24,16 +24,9 @@ namespace {
 class AArch64ABIInfo : public ABIInfo {
   AArch64ABIKind Kind;
 
-  std::unique_ptr<TargetCodeGenInfo> WinX86_64CodegenInfo;
-
 public:
   AArch64ABIInfo(CodeGenModule &CGM, AArch64ABIKind Kind)
-      : ABIInfo(CGM.getTypes()), Kind(Kind) {
-    if (getTarget().getTriple().isWindowsArm64EC()) {
-      WinX86_64CodegenInfo =
-          createWinX86_64TargetCodeGenInfo(CGM, X86AVXABILevel::None);
-    }
-  }
+      : ABIInfo(CGM.getTypes()), Kind(Kind) {}
 
   bool isSoftFloat() const { return Kind == AArch64ABIKind::AAPCSSoft; }
 
@@ -351,13 +344,6 @@ ABIArgInfo AArch64ABIInfo::classifyArgumentType(QualType Ty, bool IsVariadicFn,
                                                 unsigned &NSRN,
                                                 unsigned &NPRN) const {
   Ty = useFirstFieldIfTransparentUnion(Ty);
-
-  if (IsVariadicFn && getTarget().getTriple().isWindowsArm64EC()) {
-    // Arm64EC varargs functions use the x86_64 classification rules,
-    // not the AArch64 ABI rules.
-    return WinX86_64CodegenInfo->getABIInfo().classifyArgForArm64ECVarArg(
-        Ty, IsNamedArg);
-  }
 
   // Handle illegal vector types here.
   if (isIllegalVectorType(Ty))
@@ -1129,23 +1115,13 @@ RValue AArch64ABIInfo::EmitDarwinVAArg(Address VAListAddr, QualType Ty,
 
 RValue AArch64ABIInfo::EmitMSVAArg(CodeGenFunction &CGF, Address VAListAddr,
                                    QualType Ty, AggValueSlot Slot) const {
-  bool AllowHigherAlign = false;
-  bool IsIndirect = false;
+  // E.g. __int128 when passed is aligned to 16 bytes, so it must be read
+  // with the same alignment.
+  bool AllowHigherAlign = true;
 
-  if (getTarget().getTriple().isWindowsArm64EC()) {
-    // MS x64 ABI requirement: "Any argument that doesn't fit in 8 bytes, or is
-    // not 1, 2, 4, or 8 bytes, must be passed by reference."
-    uint64_t Width = getContext().getTypeSize(Ty);
-    IsIndirect = Width > 64 || !llvm::isPowerOf2_64(Width);
-  } else {
-    // E.g. __int128 when passed is aligned to 16 bytes, so it must be read
-    // with the same alignment.
-    AllowHigherAlign = true;
-
-    // Composites larger than 16 bytes are passed by reference.
-    if (isAggregateTypeForABI(Ty) && getContext().getTypeSize(Ty) > 128)
-      IsIndirect = true;
-  }
+  // Composites larger than 16 bytes are passed by reference.
+  bool IsIndirect =
+      isAggregateTypeForABI(Ty) && getContext().getTypeSize(Ty) > 128;
 
   return emitVoidPtrVAArg(CGF, VAListAddr, Ty, IsIndirect,
                           CGF.getContext().getTypeInfoInChars(Ty),

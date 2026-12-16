@@ -17,7 +17,6 @@
 #include "AArch64MachineFunctionInfo.h"
 #include "AArch64Subtarget.h"
 #include "MCTargetDesc/AArch64AddressingModes.h"
-#include "MCTargetDesc/AArch64InstPrinter.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/CodeGen/LiveRegMatrix.h"
@@ -96,9 +95,6 @@ AArch64RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
 
   case CallingConv::AnyReg:
     return CSR_AArch64_AllRegs_SaveList;
-
-  case CallingConv::ARM64EC_Thunk_X64:
-    return CSR_Win_AArch64_Arm64EC_Thunk_SaveList;
 
   case CallingConv::PreserveMost:
     if (Darwin)
@@ -346,24 +342,6 @@ AArch64RegisterInfo::explainReservedReg(const MachineFunction &MF,
   if (hasBasePointer(MF) && MCRegisterInfo::regsOverlap(PhysReg, AArch64::X19))
     return std::string("X19 is used as the frame base pointer register.");
 
-  if (MF.getSubtarget<AArch64Subtarget>().isWindowsArm64EC()) {
-    bool warn = false;
-    if (MCRegisterInfo::regsOverlap(PhysReg, AArch64::X13) ||
-        MCRegisterInfo::regsOverlap(PhysReg, AArch64::X14) ||
-        MCRegisterInfo::regsOverlap(PhysReg, AArch64::X23) ||
-        MCRegisterInfo::regsOverlap(PhysReg, AArch64::X24) ||
-        MCRegisterInfo::regsOverlap(PhysReg, AArch64::X28))
-      warn = true;
-
-    for (unsigned i = AArch64::B16; i <= AArch64::B31; ++i)
-      if (MCRegisterInfo::regsOverlap(PhysReg, i))
-        warn = true;
-
-    if (warn)
-      return std::string(AArch64InstPrinter::getRegisterName(PhysReg)) +
-             " is clobbered by asynchronous signals when using Arm64EC.";
-  }
-
   return {};
 }
 
@@ -377,18 +355,6 @@ AArch64RegisterInfo::getStrictlyReservedRegs(const MachineFunction &MF) const {
 
   if (TFI->isFPReserved(MF))
     markSuperRegs(Reserved, AArch64::W29);
-
-  if (MF.getSubtarget<AArch64Subtarget>().isWindowsArm64EC()) {
-    // x13, x14, x23, x24, x28, and v16-v31 are clobbered by asynchronous
-    // signals, so we can't ever use them.
-    markSuperRegs(Reserved, AArch64::W13);
-    markSuperRegs(Reserved, AArch64::W14);
-    markSuperRegs(Reserved, AArch64::W23);
-    markSuperRegs(Reserved, AArch64::W24);
-    markSuperRegs(Reserved, AArch64::W28);
-    for (unsigned i = AArch64::B16; i <= AArch64::B31; ++i)
-      markSuperRegs(Reserved, i);
-  }
 
   for (size_t i = 0; i < AArch64::GPR32commonRegClass.getNumRegs(); ++i) {
     if (MF.getSubtarget<AArch64Subtarget>().isXRegisterReserved(i))

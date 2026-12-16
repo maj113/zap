@@ -329,14 +329,6 @@ public:
     return isX86VectorCallAggregateSmallEnough(NumMembers);
   }
 
-  ABIArgInfo classifyArgForArm64ECVarArg(QualType Ty,
-                                         bool IsNamedArg) const override {
-    unsigned FreeSSERegs = 0;
-    ClassifyKind Kind =
-        IsNamedArg ? ClassifyKind::FixedArgument : ClassifyKind::VarArg;
-    return classify(Ty, FreeSSERegs, Kind, llvm::CallingConv::C);
-  }
-
 private:
   enum class ClassifyKind { Return, FixedArgument, VarArg };
 

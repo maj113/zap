@@ -47,10 +47,9 @@ static bool isPossibleIndirectCallTarget(const GlobalValue *GV) {
     for (const Use &U : FnOrCast->uses()) {
       const User *FnUser = U.getUser();
       if (const auto *Call = dyn_cast<CallBase>(FnUser)) {
-        if ((!Call->isCallee(&U) || U.get() != GV) &&
-            !Call->getFunction()->getName().ends_with("$exit_thunk")) {
+        if (!Call->isCallee(&U) || U.get() != GV) {
           // Passing a function pointer to a call may lead to an indirect
-          // call. As an exception, ignore ARM64EC exit thunks.
+          // call.
           return true;
         }
       } else if (isa<Instruction>(FnUser)) {
@@ -62,10 +61,7 @@ static bool isPossibleIndirectCallTarget(const GlobalValue *GV) {
         // If the function is used via the alias, it's really the alias that's
         // a possible call target. See "Consider aliases" in endModule().
         continue;
-      } else if (const auto *G = dyn_cast<GlobalValue>(FnUser)) {
-        // Ignore llvm.arm64ec.symbolmap; it doesn't lower to an actual address.
-        if (G->getName() == "llvm.arm64ec.symbolmap")
-          continue;
+      } else if (isa<GlobalValue>(FnUser)) {
         // Globals (for example, vtables) are escapes.
         return true;
       } else if (isa<Constant>(FnUser)) {

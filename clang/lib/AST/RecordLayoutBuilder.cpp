@@ -2364,10 +2364,9 @@ public:
   ElementInfo getAdjustedElementInfo(const FieldDecl *FD);
   /// Returns true if this target reuses the tail padding of an over-aligned
   /// base class for a subsequent base.  MSVC does this on Arm64, but not on
-  /// Arm64EC (which follows the x64 layout rules) or x64.
+  /// x64.
   bool reuseOveralignedBaseTailPadding() const {
-    const llvm::Triple &Triple = Context.getTargetInfo().getTriple();
-    return Triple.isAArch64() && !Triple.isWindowsArm64EC();
+    return Context.getTargetInfo().getTriple().isAArch64();
   }
   /// Places a field at an offset in CharUnits.
   void placeFieldAtOffset(CharUnits FieldOffset) {

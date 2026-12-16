@@ -16,6 +16,7 @@
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstr.h"
 #include "llvm/CodeGen/MachineTraceMetrics.h"
+#include "llvm/CodeGen/RegisterClassInfo.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetSchedule.h"
 #include "llvm/Support/raw_ostream.h"
@@ -45,10 +46,12 @@ private:
 
   bool isNarrowFPStore(const MachineInstr &MI);
 
+  // Only the register class info is kept: the machine analyses after this
+  // point (dominators, loops, trace metrics) are computed again, which their
+  // users' results depend on.
   void getAnalysisUsage(AnalysisUsage &AU) const override {
-    AU.setPreservesCFG();
     AU.addRequired<MachineTraceMetricsWrapperPass>();
-    AU.addPreserved<MachineTraceMetricsWrapperPass>();
+    AU.addPreserved<MachineRegisterClassInfoWrapperPass>();
     MachineFunctionPass::getAnalysisUsage(AU);
   }
 };

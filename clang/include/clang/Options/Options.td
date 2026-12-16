@@ -3248,8 +3248,6 @@ def mimplicit_it_EQ : Joined<["-"], "mimplicit-it=">, Group<m_Group>;
 let Flags = [TargetSpecific] in {
 def mconstant_cfstrings : Flag<["-"], "mconstant-cfstrings">, Group<clang_ignored_m_Group>;
 def municode : Joined<["-"], "municode">, Group<m_Group>;
-def marm64x : Joined<["-"], "marm64x">, Group<m_Group>,
-  HelpText<"Build as a hybrid ARM64X object/image">;
 def mfix_and_continue : Flag<["-"], "mfix-and-continue">, Group<clang_ignored_m_Group>;
 def mieee_fp : Flag<["-"], "mieee-fp">, Group<clang_ignored_m_Group>;
 def minline_all_stringops : Flag<["-"], "minline-all-stringops">, Group<clang_ignored_m_Group>;
