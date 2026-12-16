@@ -4378,9 +4378,12 @@ void ASTReader::ReadPragmaDiagnosticMappings(DiagnosticsEngine &Diag) {
 
   for (ModuleFile &F : ModuleMgr) {
     unsigned Idx = 0;
-    auto &Record = F.PragmaDiagMappings;
-    if (Record.empty())
+    if (F.PragmaDiagMappings.empty())
       continue;
+
+    // Take the mappings out of the module file: they are read only once, and
+    // their array is freed at the end of this iteration.
+    SmallVector<uint64_t, 8> Record = std::move(F.PragmaDiagMappings);
 
     DiagStates.clear();
 
@@ -4472,9 +4475,6 @@ void ASTReader::ReadPragmaDiagnosticMappings(DiagnosticsEngine &Diag) {
     unsigned NumPushes = Record[Idx++];
     for (unsigned I = 0; I != NumPushes; ++I)
       Diag.DiagStateOnPushStack.push_back(ReadDiagState(*FirstState, false));
-
-    // Don't try to read these mappings again.
-    Record.clear();
   }
 }
 
