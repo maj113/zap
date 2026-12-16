@@ -137,7 +137,6 @@ static void handleMergeWriterError(Error E, StringRef WhenceFile,
 namespace {
 /// Keep track of merged data and reported errors.
 struct WriterContext {
-  std::mutex Lock;
   InstrProfWriter Writer;
   SmallVector<std::pair<Error, std::string>, 0> Errors;
   std::mutex &ErrLock;
@@ -158,13 +157,7 @@ struct WriterContext {
 } // namespace
 
 /// Load an input into a writer context.
-static Error loadInput(const std::string &Input, WriterContext *WC) {
-  std::unique_lock<std::mutex> CtxGuard{WC->Lock};
-
-  // Copy the filename, because llvm::ThreadPool copied the input by value,
-  // making a reference to it invalid outside of this packaged task.
-  std::string Filename = Input;
-
+static Error loadInput(const std::string &Filename, WriterContext *WC) {
   // Only the first non-fatal error from InstrProfReader is kept.
   std::optional<std::pair<Error, std::string>> ReaderWarning;
   llvm::scope_exit ReaderWarningScope([&] {
@@ -245,6 +238,15 @@ static Error loadInput(const std::string &Input, WriterContext *WC) {
   return Error::success();
 }
 
+/// Load every \p Step th input from \p First into a writer context, in order.
+static Error loadInputs(ArrayRef<std::string> Inputs, size_t First,
+                        size_t Step, WriterContext *WC) {
+  for (size_t I = First; I < Inputs.size(); I += Step)
+    if (Error E = loadInput(Inputs[I], WC))
+      return E;
+  return Error::success();
+}
+
 /// Merge the \p Src writer context into \p Dst.
 static Error mergeWriterContexts(WriterContext *Dst, WriterContext *Src) {
   for (auto &ErrorPair : Src->Errors)
@@ -319,14 +321,13 @@ static Error mergeInstrProfile(ArrayRef<std::string> Inputs,
           std::forward<decltype(Args)>(Args)...);
     };
 
-    // Load the inputs in parallel (N/NumThreads serial steps).
-    unsigned Ctx = 0;
-    for (const std::string &Input : Inputs) {
-      if (hasFatalError())
-        break;
-      Async(loadInput, Input, Contexts[Ctx].get());
-      Ctx = (Ctx + 1) % NumThreads;
-    }
+    // Load the inputs in parallel: context I loads inputs I, I + NumThreads...
+    // in order, on a thread of its own, so no thread waits for a context
+    // that another one holds, and each context adds its inputs in the same
+    // order on every run.
+    for (unsigned Ctx = 0; Ctx < NumThreads; ++Ctx)
+      Async(loadInputs, Inputs, size_t(Ctx), size_t(NumThreads),
+            Contexts[Ctx].get());
     Pool.wait();
     if (FatalError)
       return FatalError;
