@@ -158,10 +158,6 @@ public:
   LLVM_PREFERRED_TYPE(bool)
   unsigned ShowHelp : 1;
 
-  /// Show frontend performance metrics and statistics.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned ShowStats : 1;
-
   /// print the supported cpus for the current target
   LLVM_PREFERRED_TYPE(bool)
   unsigned PrintSupportedCPUs : 1;
@@ -221,7 +217,7 @@ public:
 public:
   FrontendOptions()
       : DisableFree(false), RelocatablePCH(false), ShowHelp(false),
-        ShowStats(false), ShowVersion(false), SkipFunctionBodies(false),
+        ShowVersion(false), SkipFunctionBodies(false),
         IncludeTimestamps(true), UseTemporary(true),
         AllowPCMWithCompilerErrors(false) {}
 

@@ -552,7 +552,6 @@ void Preprocessor::SkipExcludedConditionalBlock(SourceLocation HashTokenLoc,
          "calling SkipExcludedConditionalBlock recursively");
   llvm::SaveAndRestore SARSkipping(SkippingExcludedConditionalBlock, true);
 
-  ++NumSkipped;
   assert(!CurTokenLexer && "Conditional PP block cannot appear in a macro!");
   assert(CurPPLexer && "Conditional PP block must be in a file!");
   assert(CurLexer && "Conditional PP block but no current lexer set!");
@@ -2595,8 +2594,6 @@ MacroInfo *Preprocessor::ReadOptionalMacroParameterListAndBody(
 /// line then lets the caller lex the next real token.
 void Preprocessor::HandleDefineDirective(
     Token &DefineTok, const bool ImmediatelyAfterHeaderGuard) {
-  ++NumDefined;
-
   Token MacroNameTok;
   bool MacroShadowsKeyword;
   ReadMacroName(MacroNameTok, MU_Define, &MacroShadowsKeyword);
@@ -2697,8 +2694,6 @@ void Preprocessor::HandleDefineDirective(
 /// HandleUndefDirective - Implements \#undef.
 ///
 void Preprocessor::HandleUndefDirective() {
-  ++NumUndefined;
-
   Token MacroNameTok;
   ReadMacroName(MacroNameTok, MU_Undef);
 
@@ -2755,7 +2750,6 @@ void Preprocessor::HandleIfdefDirective(Token &Result,
                                         const Token &HashToken,
                                         bool isIfndef,
                                         bool ReadAnyTokensBeforeDirective) {
-  ++NumIf;
   Token DirectiveTok = Result;
 
   Token MacroNameTok;
@@ -2823,8 +2817,6 @@ void Preprocessor::HandleIfdefDirective(Token &Result,
 void Preprocessor::HandleIfDirective(Token &IfToken,
                                      const Token &HashToken,
                                      bool ReadAnyTokensBeforeDirective) {
-  ++NumIf;
-
   // Parse and evaluate the conditional expression.
   IdentifierInfo *IfNDefMacro = nullptr;
   const DirectiveEvalResult DER = EvaluateDirectiveExpression(IfNDefMacro);
@@ -2865,8 +2857,6 @@ void Preprocessor::HandleIfDirective(Token &IfToken,
 /// HandleEndifDirective - Implements the \#endif directive.
 ///
 void Preprocessor::HandleEndifDirective(Token &EndifToken) {
-  ++NumEndif;
-
   // Check that this is the whole directive.
   CheckEndOfDirective("endif");
 
@@ -2891,8 +2881,6 @@ void Preprocessor::HandleEndifDirective(Token &EndifToken) {
 /// HandleElseDirective - Implements the \#else directive.
 ///
 void Preprocessor::HandleElseDirective(Token &Result, const Token &HashToken) {
-  ++NumElse;
-
   // #else directive in a non-skipping conditional... start skipping.
   CheckEndOfDirective("else");
 
@@ -2925,7 +2913,6 @@ void Preprocessor::HandleElifFamilyDirective(Token &ElifToken,
   PPElifDiag DirKind = Kind == tok::pp_elif      ? PED_Elif
                        : Kind == tok::pp_elifdef ? PED_Elifdef
                                                  : PED_Elifndef;
-  ++NumElse;
 
   // Warn if using `#elifdef` & `#elifndef` in not C23 & C++23 mode.
   switch (DirKind) {

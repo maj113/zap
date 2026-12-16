@@ -318,19 +318,6 @@ void FrontendAction::EndSourceFile() {
     CI.setASTConsumer(nullptr);
   }
 
-  if (CI.getFrontendOpts().ShowStats) {
-    llvm::errs() << "\nSTATISTICS FOR '" << getCurrentFileOrBufferName() << "':\n";
-    if (CI.hasPreprocessor()) {
-      CI.getPreprocessor().PrintStats();
-      CI.getPreprocessor().getIdentifierTable().PrintStats();
-      CI.getPreprocessor().getHeaderSearchInfo().PrintStats();
-    }
-    if (CI.hasSourceManager()) {
-      CI.getSourceManager().PrintStats();
-    }
-    llvm::errs() << "\n";
-  }
-
   // Cleanup the output streams, and erase the output files if instructed by the
   // FrontendAction.
   CI.clearOutputFiles(/*EraseFiles=*/shouldEraseOutputFiles());
@@ -359,8 +346,7 @@ void ASTFrontendAction::ExecuteAction() {
   if (!CI.hasSema())
     CI.createSema(getTranslationUnitKind());
 
-  ParseAST(CI.getSema(), CI.getFrontendOpts().ShowStats,
-           CI.getFrontendOpts().SkipFunctionBodies);
+  ParseAST(CI.getSema(), CI.getFrontendOpts().SkipFunctionBodies);
 }
 
 std::unique_ptr<ASTConsumer>

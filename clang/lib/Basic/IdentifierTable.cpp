@@ -23,7 +23,6 @@
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Allocator.h"
-#include "llvm/Support/Format.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
 #include <cstdio>
@@ -392,43 +391,6 @@ tok::PPKeywordKind IdentifierInfo::getPPKeywordID() const {
 #undef HASH
   }
   // clang-format on
-}
-
-//===----------------------------------------------------------------------===//
-// Stats Implementation
-//===----------------------------------------------------------------------===//
-
-/// PrintStats - Print statistics about how well the identifier table is doing
-/// at hashing identifiers.
-void IdentifierTable::PrintStats() const {
-  unsigned NumBuckets = HashTable.getNumBuckets();
-  unsigned NumIdentifiers = HashTable.getNumItems();
-  unsigned NumEmptyBuckets = NumBuckets-NumIdentifiers;
-  unsigned AverageIdentifierSize = 0;
-  unsigned MaxIdentifierLength = 0;
-
-  // TODO: Figure out maximum times an identifier had to probe for -stats.
-  for (llvm::StringMap<IdentifierInfo*, llvm::BumpPtrAllocator>::const_iterator
-       I = HashTable.begin(), E = HashTable.end(); I != E; ++I) {
-    unsigned IdLen = I->getKeyLength();
-    AverageIdentifierSize += IdLen;
-    if (MaxIdentifierLength < IdLen)
-      MaxIdentifierLength = IdLen;
-  }
-
-  llvm::errs() << "\n*** Identifier Table Stats:\n";
-  llvm::errs() << llvm::format("# Identifiers:   %d\n", NumIdentifiers);
-  llvm::errs() << llvm::format("# Empty Buckets: %d\n", NumEmptyBuckets);
-  llvm::errs() << llvm::format("Hash density (#identifiers per bucket): %f\n",
-                               NumIdentifiers / (double)NumBuckets);
-  llvm::errs() << llvm::format(
-      "Ave identifier length: %f\n",
-      (AverageIdentifierSize / (double)NumIdentifiers));
-  llvm::errs() << llvm::format("Max identifier length: %d\n",
-                               MaxIdentifierLength);
-
-  // Compute statistics about the memory allocated for identifiers.
-  HashTable.getAllocator().PrintStats();
 }
 
 const char *clang::getOperatorSpelling(OverloadedOperatorKind Operator) {

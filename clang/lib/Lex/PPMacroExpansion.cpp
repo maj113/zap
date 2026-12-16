@@ -265,10 +265,6 @@ bool Preprocessor::HandleMacroExpandedIdentifier(Token &Identifier,
 
     // If there was an error parsing the arguments, bail out.
     if (!Args) return true;
-
-    ++NumFnMacroExpanded;
-  } else {
-    ++NumMacroExpanded;
   }
 
   // Notice that this macro has been used.
@@ -311,7 +307,6 @@ bool Preprocessor::HandleMacroExpandedIdentifier(Token &Identifier,
     // a macro context.
     Identifier.setFlag(Token::LeadingEmptyMacro);
     PropagateLineStartLeadingSpaceInfo(Identifier);
-    ++NumFastMacroExpanded;
     return false;
   } else if (MI->getNumTokens() == 1 &&
              isTrivialSingleTokenExpansion(MI, Identifier.getIdentifierInfo(),
@@ -357,7 +352,6 @@ bool Preprocessor::HandleMacroExpandedIdentifier(Token &Identifier,
 
     // Since this is not an identifier token, it can't be macro expanded, so
     // we're done.
-    ++NumFastMacroExpanded;
     return true;
   }
 
@@ -1326,8 +1320,6 @@ void Preprocessor::ExpandBuiltinMacro(Token &Tok) {
     return Handle_Pragma(Tok);
   else if (II == Ident__pragma) // in non-MS mode this is null
     return HandleMicrosoft__pragma(Tok);
-
-  ++NumBuiltinMacroExpanded;
 
   SmallString<128> TmpBuffer;
   llvm::raw_svector_ostream OS(TmpBuffer);

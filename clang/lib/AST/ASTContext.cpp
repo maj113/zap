@@ -637,67 +637,6 @@ ASTContext::setExternalSource(IntrusiveRefCntPtr<ExternalASTSource> Source) {
   ExternalSource = std::move(Source);
 }
 
-void ASTContext::PrintStats() const {
-  llvm::errs() << "\n*** AST Context Stats:\n";
-  llvm::errs() << "  " << Types.size() << " types total.\n";
-
-  unsigned counts[] = {
-#define TYPE(Name, Parent) 0,
-#define ABSTRACT_TYPE(Name, Parent)
-#include "clang/AST/TypeNodes.inc"
-    0 // Extra
-  };
-
-  for (unsigned i = 0, e = Types.size(); i != e; ++i) {
-    Type *T = Types[i];
-    counts[(unsigned)T->getTypeClass()]++;
-  }
-
-  unsigned Idx = 0;
-  unsigned TotalBytes = 0;
-#define TYPE(Name, Parent)                                              \
-  if (counts[Idx])                                                      \
-    llvm::errs() << "    " << counts[Idx] << " " << #Name               \
-                 << " types, " << sizeof(Name##Type) << " each "        \
-                 << "(" << counts[Idx] * sizeof(Name##Type)             \
-                 << " bytes)\n";                                        \
-  TotalBytes += counts[Idx] * sizeof(Name##Type);                       \
-  ++Idx;
-#define ABSTRACT_TYPE(Name, Parent)
-#include "clang/AST/TypeNodes.inc"
-
-  llvm::errs() << "Total bytes = " << TotalBytes << "\n";
-
-  // Implicit special member functions.
-  llvm::errs() << NumImplicitDefaultConstructorsDeclared << "/"
-               << NumImplicitDefaultConstructors
-               << " implicit default constructors created\n";
-  llvm::errs() << NumImplicitCopyConstructorsDeclared << "/"
-               << NumImplicitCopyConstructors
-               << " implicit copy constructors created\n";
-  if (getLangOpts().CPlusPlus)
-    llvm::errs() << NumImplicitMoveConstructorsDeclared << "/"
-                 << NumImplicitMoveConstructors
-                 << " implicit move constructors created\n";
-  llvm::errs() << NumImplicitCopyAssignmentOperatorsDeclared << "/"
-               << NumImplicitCopyAssignmentOperators
-               << " implicit copy assignment operators created\n";
-  if (getLangOpts().CPlusPlus)
-    llvm::errs() << NumImplicitMoveAssignmentOperatorsDeclared << "/"
-                 << NumImplicitMoveAssignmentOperators
-                 << " implicit move assignment operators created\n";
-  llvm::errs() << NumImplicitDestructorsDeclared << "/"
-               << NumImplicitDestructors
-               << " implicit destructors created\n";
-
-  if (ExternalSource) {
-    llvm::errs() << "\n";
-    ExternalSource->PrintStats();
-  }
-
-  BumpAlloc.PrintStats();
-}
-
 ExternCContextDecl *ASTContext::getExternCContextDecl() const {
   if (!ExternCContext)
     ExternCContext = ExternCContextDecl::Create(*this, getTranslationUnitDecl());

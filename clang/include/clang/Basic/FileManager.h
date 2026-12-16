@@ -74,13 +74,6 @@ class FileManager : public RefCountedBase<FileManager> {
   /// Cache for existing real files.
   llvm::DenseMap<llvm::sys::fs::UniqueID, FileEntry *> UniqueRealFiles;
 
-  /// The virtual directories made: for each virtual file (e.g.
-  /// foo/bar/baz.cpp), its parent directories (foo/ and foo/bar/) that don't
-  /// exist.
-  unsigned NumVirtualDirs = 0;
-  /// The virtual files made.
-  unsigned NumVirtualFiles = 0;
-
   /// A cache that maps paths to directory entries (either real or
   /// virtual) we have looked up, or an error that occurred when we looked up
   /// the directory.
@@ -103,16 +96,6 @@ class FileManager : public RefCountedBase<FileManager> {
 
   /// The file entry for stdin, if it has been accessed through the FileManager.
   OptionalFileEntryRef STDIN;
-
-  /// Statistics gathered during the lifetime of the FileManager.
-  unsigned NumDirLookups = 0;
-  unsigned NumFileLookups = 0;
-  unsigned NumDirCacheMisses = 0;
-  unsigned NumFileCacheMisses = 0;
-  /// The file system calls made (-print-stats): stats, opens, real paths.
-  unsigned NumStatCalls = 0;
-  unsigned NumOpenCalls = 0;
-  unsigned NumRealPathCalls = 0;
 
   /// Stats Path (made relative to the working directory) for a file
   /// (\p isFile) or a directory. With \p F, a file is opened instead and
@@ -339,9 +322,6 @@ private:
   /// Retrieve the canonical name for a given file or directory, cached in
   /// Cache (its entry's CanonicalName).
   StringRef getCanonicalName(StringRef &Cache, StringRef Name);
-
-public:
-  void PrintStats() const;
 };
 
 } // end namespace clang

@@ -47,14 +47,6 @@
 
 using namespace clang;
 
-//===----------------------------------------------------------------------===//
-//  Statistics
-//===----------------------------------------------------------------------===//
-
-#define DECL(DERIVED, BASE) static int n##DERIVED##s = 0;
-#define ABSTRACT_DECL(DECL)
-#include "clang/AST/DeclNodes.inc"
-
 #define DECL(DERIVED, BASE)                                                    \
   static_assert(alignof(Decl) >= alignof(DERIVED##Decl),                       \
                 "Alignment sufficient after objects prepended to " #DERIVED);
@@ -118,43 +110,6 @@ void Decl::setInvalidDecl(bool Invalid) {
     for (auto *Binding : DD->bindings()) {
       Binding->setInvalidDecl();
     }
-  }
-}
-
-bool Decl::StatisticsEnabled = false;
-void Decl::EnableStatistics() {
-  StatisticsEnabled = true;
-}
-
-void Decl::PrintStats() {
-  llvm::errs() << "\n*** Decl Stats:\n";
-
-  int totalDecls = 0;
-#define DECL(DERIVED, BASE) totalDecls += n##DERIVED##s;
-#define ABSTRACT_DECL(DECL)
-#include "clang/AST/DeclNodes.inc"
-  llvm::errs() << "  " << totalDecls << " decls total.\n";
-
-  int totalBytes = 0;
-#define DECL(DERIVED, BASE)                                             \
-  if (n##DERIVED##s > 0) {                                              \
-    totalBytes += (int)(n##DERIVED##s * sizeof(DERIVED##Decl));         \
-    llvm::errs() << "    " << n##DERIVED##s << " " #DERIVED " decls, "  \
-                 << sizeof(DERIVED##Decl) << " each ("                  \
-                 << n##DERIVED##s * sizeof(DERIVED##Decl)               \
-                 << " bytes)\n";                                        \
-  }
-#define ABSTRACT_DECL(DECL)
-#include "clang/AST/DeclNodes.inc"
-
-  llvm::errs() << "Total bytes = " << totalBytes << "\n";
-}
-
-void Decl::add(Kind k) {
-  switch (k) {
-#define DECL(DERIVED, BASE) case DERIVED: ++n##DERIVED##s; break;
-#define ABSTRACT_DECL(DECL)
-#include "clang/AST/DeclNodes.inc"
   }
 }
 

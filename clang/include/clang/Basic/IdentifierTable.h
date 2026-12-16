@@ -714,10 +714,6 @@ public:
 
   iterator find(StringRef Name) const { return HashTable.find(Name); }
 
-  /// Print some statistics to stderr that indicate how well the
-  /// hashing is doing.
-  void PrintStats() const;
-
   /// Populate the identifier table with info about the language keywords
   /// for the language specified by \p LangOpts.
   void AddKeywords(const LangOptions &LangOpts);

@@ -391,20 +391,6 @@ private:
   /// Mapping from SwitchCase statements to IDs.
   llvm::DenseMap<SwitchCase *, unsigned> SwitchCaseIDs;
 
-  /// The number of statements written to the AST file.
-  unsigned NumStatements = 0;
-
-  /// The number of macros written to the AST file.
-  unsigned NumMacros = 0;
-
-  /// The number of lexical declcontexts written to the AST
-  /// file.
-  unsigned NumLexicalDeclContexts = 0;
-
-  /// The number of visible declcontexts written to the AST
-  /// file.
-  unsigned NumVisibleDeclContexts = 0;
-
   /// Write the given subexpression to the bitstream.
   void WriteSubStmt(ASTContext &Context, Stmt *S);
 

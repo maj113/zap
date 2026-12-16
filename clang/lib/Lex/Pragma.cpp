@@ -164,8 +164,6 @@ void Preprocessor::HandlePragmaDirective(PragmaIntroducer Introducer) {
   if (!PragmasEnabled)
     return;
 
-  ++NumPragma;
-
   // Invoke the first level of pragma handlers which reads the namespace id.
   Token Tok;
   PragmaHandlers->HandlePragma(*this, Introducer, Tok);

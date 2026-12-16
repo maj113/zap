@@ -473,11 +473,6 @@ bool CompilerInstance::ExecuteAction(FrontendAction &Act) {
 
   printDiagnosticStats();
 
-  if (getFrontendOpts().ShowStats && hasFileManager()) {
-    getFileManager().PrintStats();
-    OS << '\n';
-  }
-
   return !getDiagnostics().getClient()->getNumErrors();
 }
 

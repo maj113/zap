@@ -474,23 +474,10 @@ private:
   llvm::DenseMap<IdentifierInfo *, std::vector<MacroInfo *>>
       PragmaPushMacroInfo;
 
-  // Various statistics we track for performance analysis.
+  /// The directives handled (the parser checks whether a statement contains
+  /// one) and the source files entered.
   unsigned NumDirectives = 0;
-  unsigned NumDefined = 0;
-  unsigned NumUndefined = 0;
-  unsigned NumPragma = 0;
-  unsigned NumIf = 0;
-  unsigned NumElse = 0;
-  unsigned NumEndif = 0;
   unsigned NumEnteredSourceFiles = 0;
-  unsigned MaxIncludeStackDepth = 0;
-  unsigned NumMacroExpanded = 0;
-  unsigned NumFnMacroExpanded = 0;
-  unsigned NumBuiltinMacroExpanded = 0;
-  unsigned NumFastMacroExpanded = 0;
-  unsigned NumTokenPaste = 0;
-  unsigned NumFastTokenPaste = 0;
-  unsigned NumSkipped = 0;
 
   /// The predefined macros that preprocessor should use from the
   /// command line etc.
@@ -1339,21 +1326,6 @@ public:
                                          unsigned Char) const {
     return Lexer::AdvanceToTokenCharacter(TokStart, Char, SourceMgr, LangOpts);
   }
-
-  /// Increment the counters for the number of token paste operations
-  /// performed.
-  ///
-  /// If fast was specified, this is a 'fast paste' case we handled.
-  void IncrementPasteCounter(bool isFast) {
-    if (isFast)
-      ++NumFastTokenPaste;
-    else
-      ++NumTokenPaste;
-  }
-
-  void PrintStats();
-
-  size_t getTotalMemory() const;
 
   /// When the macro expander pastes together a comment (/##/) in Microsoft
   /// mode, this method handles updating the current state, returning the

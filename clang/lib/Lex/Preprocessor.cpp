@@ -52,7 +52,6 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
-#include "llvm/Support/Capacity.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/MemoryBuffer.h"
@@ -206,44 +205,6 @@ void Preprocessor::Initialize(const TargetInfo &Target) {
     setCurrentFPEvalMethod(SourceLocation(), getLangOpts().getFPEvalMethod());
 }
 
-void Preprocessor::PrintStats() {
-  llvm::errs() << "\n*** Preprocessor Stats:\n";
-  llvm::errs() << NumDirectives << " directives found:\n";
-  llvm::errs() << "  " << NumDefined << " #define.\n";
-  llvm::errs() << "  " << NumUndefined << " #undef.\n";
-  llvm::errs() << "  #include/#include_next/#import:\n";
-  llvm::errs() << "    " << NumEnteredSourceFiles << " source files entered.\n";
-  llvm::errs() << "    " << MaxIncludeStackDepth << " max include stack depth\n";
-  llvm::errs() << "  " << NumIf << " #if/#ifndef/#ifdef.\n";
-  llvm::errs() << "  " << NumElse << " #else/#elif/#elifdef/#elifndef.\n";
-  llvm::errs() << "  " << NumEndif << " #endif.\n";
-  llvm::errs() << "  " << NumPragma << " #pragma.\n";
-  llvm::errs() << NumSkipped << " #if/#ifndef#ifdef regions skipped\n";
-
-  llvm::errs() << NumMacroExpanded << "/" << NumFnMacroExpanded << "/"
-             << NumBuiltinMacroExpanded << " obj/fn/builtin macros expanded, "
-             << NumFastMacroExpanded << " on the fast path.\n";
-  llvm::errs() << (NumFastTokenPaste+NumTokenPaste)
-             << " token paste (##) operations performed, "
-             << NumFastTokenPaste << " on the fast path.\n";
-
-  llvm::errs() << "\nPreprocessor Memory: " << getTotalMemory() << "B total";
-
-  llvm::errs() << "\n  BumpPtr: " << BP.getTotalMemory();
-  llvm::errs() << "\n  Macro Expanded Tokens: "
-               << llvm::capacity_in_bytes(MacroExpandedTokens);
-  llvm::errs() << "\n  Predefines Buffer: " << Predefines.capacity();
-  // FIXME: List information for all submodules.
-  llvm::errs() << "\n  Macros: "
-               << llvm::capacity_in_bytes(Macros);
-  llvm::errs() << "\n  #pragma push_macro Info: "
-               << llvm::capacity_in_bytes(PragmaPushMacroInfo);
-  llvm::errs() << "\n  Poison Reasons: "
-               << llvm::capacity_in_bytes(PoisonReasons);
-  llvm::errs() << "\n  Comment Handlers: "
-               << llvm::capacity_in_bytes(CommentHandlers) << "\n";
-}
-
 llvm::iterator_range<Preprocessor::macro_iterator>
 Preprocessor::macros(bool IncludeExternalMacros) const {
   if (IncludeExternalMacros && ExternalSource &&
@@ -252,17 +213,6 @@ Preprocessor::macros(bool IncludeExternalMacros) const {
     ExternalSource->ReadDefinedMacros();
   }
   return Macros;
-}
-
-size_t Preprocessor::getTotalMemory() const {
-  return BP.getTotalMemory()
-    + llvm::capacity_in_bytes(MacroExpandedTokens)
-    + Predefines.capacity() /* Predefines buffer. */
-    // FIXME: Include MacroInfo sizes.
-    + llvm::capacity_in_bytes(Macros)
-    + llvm::capacity_in_bytes(PragmaPushMacroInfo)
-    + llvm::capacity_in_bytes(PoisonReasons)
-    + llvm::capacity_in_bytes(CommentHandlers);
 }
 
 /// Compares macro tokens with a specified token value sequence.

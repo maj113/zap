@@ -675,7 +675,6 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(EAGERLY_DESERIALIZED_DECLS);
   RECORD(MODULAR_CODEGEN_DECLS);
   RECORD(SPECIAL_TYPES);
-  RECORD(STATISTICS);
   RECORD(TENTATIVE_DEFINITIONS);
   RECORD(PP_COUNTER_VALUE);
   RECORD(SOURCE_LOCATION_OFFSETS);
@@ -1892,7 +1891,6 @@ void ASTWriter::WritePreprocessor(const Preprocessor &PP) {
       Stream.EmitRecord(PP_TOKEN, Record);
       Record.clear();
     }
-    ++NumMacros;
   }
 
   Stream.ExitBlock();
@@ -2074,7 +2072,6 @@ uint64_t ASTWriter::WriteDeclContextLexicalBlock(ASTContext &Context,
     KindDeclPairs.push_back(GetDeclRef(D).getRawValue());
   }
 
-  ++NumLexicalDeclContexts;
   RecordData::value_type Record[] = {DECL_CONTEXT_LEXICAL};
   Stream.EmitRecordWithBlob(DeclContextLexicalAbbrev, Record,
                             bytes(KindDeclPairs));
@@ -2850,7 +2847,6 @@ void ASTWriter::WriteDeclContextVisibleBlock(
   RecordData::value_type Record[] = {DECL_CONTEXT_VISIBLE};
   Stream.EmitRecordWithBlob(DeclContextVisibleLookupAbbrev, Record,
                             LookupTable);
-  ++NumVisibleDeclContexts;
 }
 
 /// Write an UPDATE_VISIBLE block for the given context.
@@ -3545,12 +3541,6 @@ void ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot) {
     WriteDeclsWithEffectsToVerify(*SemaPtr);
   }
 
-  // Some simple statistics
-  RecordData::value_type Record[] = {NumStatements,
-                                     NumMacros,
-                                     NumLexicalDeclContexts,
-                                     NumVisibleDeclContexts};
-  Stream.EmitRecord(STATISTICS, Record);
   Stream.ExitBlock();
   Stream.FlushToWord();
 }

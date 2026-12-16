@@ -825,9 +825,6 @@ public:
   ///
   void addExternalSource(IntrusiveRefCntPtr<ExternalSemaSource> E);
 
-  /// Print out statistics about the semantic analysis.
-  void PrintStats() const;
-
   /// Run some code with "sufficient" stack space. (Currently, at least 256K is
   /// guaranteed). Produces a warning if we're low on stack space and allocates
   /// more in that case. Use this in code that may recurse deeply (for example,
@@ -1096,9 +1093,6 @@ public:
   /// instructions, and global values.
   static const unsigned MaxAlignmentExponent = 32;
   static const uint64_t MaximumAlignment = 1ull << MaxAlignmentExponent;
-
-  /// Flag indicating whether or not to collect detailed statistics.
-  bool CollectStats;
 
   std::unique_ptr<sema::FunctionScopeInfo> CachedFunctionScope;
 

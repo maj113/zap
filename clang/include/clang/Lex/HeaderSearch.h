@@ -447,15 +447,6 @@ public:
   ConstSearchDirIterator system_dir_end() const {
     return {*this, NumSearchDirs};
   }
-
-  void PrintStats();
-
-  /// The counts PrintStats reports: attempted #includes, #includes the
-  /// multi-include optimization skipped, framework and subframework lookups.
-  unsigned NumIncluded = 0;
-  unsigned NumMultiIncludeFileOptzn = 0;
-  unsigned NumFrameworkLookups = 0;
-  unsigned NumSubFrameworkLookups = 0;
 };
 
 const DirectoryLookup &ConstSearchDirIterator::operator*() const {

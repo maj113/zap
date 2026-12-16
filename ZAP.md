@@ -283,6 +283,7 @@ Each slice's report lists its retained files with reasons; the summaries:
 | Languages and features of clang, the optimiser, codegen and lld listed in the slice reports | Out of scope or unused by the retained pipelines. |
 | X86 Load Value Injection hardening (`-mlvi-hardening`, `-mlvi-cfi` and their `-mno-` forms) and speculative execution side-effect suppression (`-mseses`, `-mno-seses`), with the RDF dataflow framework only they used | SGX-enclave niche mitigations. The options are gone: the driver rejects them as unknown arguments. Retpoline, the return thunks and speculative load hardening stay. |
 | The bytecode constant interpreter (`clang/lib/AST/ByteCode`, about 41,000 lines, 2 MB of clang) and its TableGen opcode backend | A second constant evaluator beside the tree-walking one. On ordinary code it gave the same compile time; it rejected valid code that the tree-walker accepts (a lambda that captures a reference parameter by reference, in Zap's own sources). `-fexperimental-new-constant-interpreter` and `-fno-experimental-new-constant-interpreter` are accepted and ignored, so build scripts that pass them keep working. |
+| cc1's `-print-stats` and the statistics behind it (AST, Sema, preprocessor, header search, file and source managers, AST files) | A developer tool; file and system-call counts come from tracing tools. The per-node counters cost a check on every declaration and statement. `-Xclang -print-stats` is now an unknown argument (an error); the driver never accepted `-print-stats`. |
 | `#embed`'s `clang::offset` parameter and `-E -dE` (print `#embed` directives instead of the data) | Extensions outside C23 and C++26 that no build uses. `clang::offset(N)` is now an unknown parameter: `#embed` rejects it and `__has_embed` gives 0 for it. The driver ignores `-dE` with an "argument unused" warning, and `-E` prints the data. |
 | Virtual file system overlays: clang's `-ivfsoverlay` and `--vfsoverlay`, the linker's `--vfsoverlay`, `RedirectingFileSystem` and `getVFSFromYAML`; header maps (`.hmap` files as include paths) (ZapImports) | Their users were Xcode-style builds, which Zap stopped supporting with modules and Objective-C. clang rejects both overlay options as unsupported, and the linker reports its option as unknown. An include path that is a header map (a file named `*.hmap` or carrying the header-map magic number) is an error ("header map '...' is not supported in Zap"), so a build that relies on one fails loudly instead of missing headers. |
 
@@ -354,7 +355,7 @@ unchanged. The worker fills it per job and brackets the job with `sys::beginJob`
   sees it (`widenPath` on Windows, `nativePath` in Unix/Path.inc). The worker's own directory is
   never a job's.
 - **Streams** (`Out`/`Err` and their descriptors): `llvm::outs()`/`errs()` (so `dbgs()`,
-  lld's `ErrorHandler`, `-o -`) write to them; `-print-stats` no longer writes to the CRT's stderr.
+  lld's `ErrorHandler`, `-o -`) write to them.
 - **Children** started with `sys::ExecuteAndWait` inside a job (lld-link's mt.exe) get the job's
   environment, directory and streams.
 - **FreeMemory** (the process outlives the job): cc1 drops `-disable-free` (`FrontendOptions` and
