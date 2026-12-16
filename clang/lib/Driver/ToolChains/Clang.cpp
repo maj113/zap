@@ -25,13 +25,13 @@
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/BinaryFormat/Magic.h"
 #include "llvm/Frontend/Debug/Options.h"
-#include "llvm/Object/ObjectFile.h"
 #include "llvm/Option/ArgList.h"
 #include "llvm/ProfileData/InstrProfReader.h"
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/MathExtras.h"
+#include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/Process.h"
 #include "llvm/Support/YAMLParser.h"
@@ -460,21 +460,12 @@ RenderDebugEnablingArgs(const ArgList &Args, ArgStringList &CmdArgs,
   }
 }
 
-static bool maybeHasClangPchSignature(const Driver &D, StringRef Path) {
+// The front end reads only raw AST files, not object files that wrap one.
+static bool hasClangPchSignature(StringRef Path) {
   llvm::ErrorOr<std::unique_ptr<llvm::MemoryBuffer>> MemBuf =
       llvm::MemoryBuffer::getFile(Path);
-  if (!MemBuf)
-    return false;
-  llvm::file_magic Magic = llvm::identify_magic((*MemBuf)->getBuffer());
-  if (Magic == llvm::file_magic::unknown)
-    return false;
-  // Return true for both raw Clang AST files and object files which may
-  // contain a __clangast section.
-  if (Magic == llvm::file_magic::clang_ast)
-    return true;
-  Expected<std::unique_ptr<llvm::object::ObjectFile>> Obj =
-      llvm::object::ObjectFile::createObjectFile(**MemBuf, Magic);
-  return !Obj.takeError();
+  return MemBuf && llvm::identify_magic((*MemBuf)->getBuffer()) ==
+                       llvm::file_magic::clang_ast;
 }
 
 static bool gchProbe(const Driver &D, StringRef Path) {
@@ -486,14 +477,14 @@ static bool gchProbe(const Driver &D, StringRef Path) {
     std::error_code EC;
     for (llvm::sys::fs::directory_iterator DI(Path, EC), DE;
          !EC && DI != DE; DI.increment(EC)) {
-      if (maybeHasClangPchSignature(D, DI->path()))
+      if (hasClangPchSignature(DI->path()))
         return true;
     }
     D.Diag(diag::warn_drv_pch_ignoring_gch_dir) << Path;
     return false;
   }
 
-  if (maybeHasClangPchSignature(D, Path))
+  if (hasClangPchSignature(Path))
     return true;
   D.Diag(diag::warn_drv_pch_ignoring_gch_file) << Path;
   return false;

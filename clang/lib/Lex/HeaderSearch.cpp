@@ -141,7 +141,6 @@ OptionalFileEntryRef HeaderSearch::lookupFileRef(StringRef FileName,
 /// if it exists or returning null if not.
 OptionalFileEntryRef DirectoryLookup::LookupFile(
     StringRef &Filename, HeaderSearch &HS, SourceLocation IncludeLoc,
-    SmallVectorImpl<char> *SearchPath, SmallVectorImpl<char> *RelativePath,
     bool &InUserSpecifiedSystemFramework, bool &IsFrameworkFound,
     bool OpenFile) const {
   InUserSpecifiedSystemFramework = false;
@@ -151,29 +150,18 @@ OptionalFileEntryRef DirectoryLookup::LookupFile(
     // Concatenate the requested file onto the directory.
     TmpDir = getDirRef()->getName();
     llvm::sys::path::append(TmpDir, Filename);
-    if (SearchPath) {
-      StringRef SearchPathRef(getDirRef()->getName());
-      SearchPath->clear();
-      SearchPath->append(SearchPathRef.begin(), SearchPathRef.end());
-    }
-    if (RelativePath) {
-      RelativePath->clear();
-      RelativePath->append(Filename.begin(), Filename.end());
-    }
-
     return HS.lookupFileRef(TmpDir, IncludeLoc, OpenFile);
   }
 
   assert(isFramework() && "Unknown directory lookup");
-  return DoFrameworkLookup(Filename, HS, SearchPath, RelativePath,
-                           InUserSpecifiedSystemFramework, IsFrameworkFound);
+  return DoFrameworkLookup(Filename, HS, InUserSpecifiedSystemFramework,
+                           IsFrameworkFound);
 }
 
 /// DoFrameworkLookup - Do a lookup of the specified file in the current
 /// DirectoryLookup, which is a framework directory.
 OptionalFileEntryRef DirectoryLookup::DoFrameworkLookup(
-    StringRef Filename, HeaderSearch &HS, SmallVectorImpl<char> *SearchPath,
-    SmallVectorImpl<char> *RelativePath, bool &InUserSpecifiedSystemFramework,
+    StringRef Filename, HeaderSearch &HS, bool &InUserSpecifiedSystemFramework,
     bool &IsFrameworkFound) const {
   FileManager &FileMgr = HS.getFileMgr();
 
@@ -233,22 +221,10 @@ OptionalFileEntryRef DirectoryLookup::DoFrameworkLookup(
   InUserSpecifiedSystemFramework = CacheEntry.IsUserSpecifiedSystemFramework;
   IsFrameworkFound = CacheEntry.Directory.has_value();
 
-  if (RelativePath) {
-    RelativePath->clear();
-    RelativePath->append(Filename.begin()+SlashPos+1, Filename.end());
-  }
-
   // Check "/System/Library/Frameworks/Cocoa.framework/Headers/file.h"
   unsigned OrigSize = FrameworkName.size();
 
   FrameworkName += "Headers/";
-
-  if (SearchPath) {
-    SearchPath->clear();
-    // Without trailing '/'.
-    SearchPath->append(FrameworkName.begin(), FrameworkName.end()-1);
-  }
-
   FrameworkName.append(Filename.begin()+SlashPos+1, Filename.end());
 
   auto File = FileMgr.getOptionalFileRef(FrameworkName, /*OpenFile=*/false);
@@ -257,10 +233,6 @@ OptionalFileEntryRef DirectoryLookup::DoFrameworkLookup(
     const char *Private = "Private";
     FrameworkName.insert(FrameworkName.begin()+OrigSize, Private,
                          Private+strlen(Private));
-    if (SearchPath)
-      SearchPath->insert(SearchPath->begin()+OrigSize, Private,
-                         Private+strlen(Private));
-
     File = FileMgr.getOptionalFileRef(FrameworkName, /*OpenFile=*/false);
   }
 
@@ -447,7 +419,6 @@ OptionalFileEntryRef HeaderSearch::LookupFile(
     StringRef Filename, SourceLocation IncludeLoc, bool isAngled,
     ConstSearchDirIterator FromDir, ConstSearchDirIterator *CurDirArg,
     ArrayRef<std::pair<OptionalFileEntryRef, DirectoryEntryRef>> Includers,
-    SmallVectorImpl<char> *SearchPath, SmallVectorImpl<char> *RelativePath,
     bool *IsFrameworkFound, bool SkipCache, bool OpenFile,
     bool CacheFailures) {
   ConstSearchDirIterator CurDirLocal = nullptr;
@@ -464,12 +435,6 @@ OptionalFileEntryRef HeaderSearch::LookupFile(
     if (FromDir)
       return std::nullopt;
 
-    if (SearchPath)
-      SearchPath->clear();
-    if (RelativePath) {
-      RelativePath->clear();
-      RelativePath->append(Filename.begin(), Filename.end());
-    }
     // Otherwise, just return the file.
     return lookupFileRef(Filename, IncludeLoc, OpenFile, CacheFailures);
   }
@@ -514,15 +479,6 @@ OptionalFileEntryRef HeaderSearch::LookupFile(
         HeaderFileInfo &ToHFI = getFileInfo(*FE);
         ToHFI.DirInfo = DirInfo;
 
-        if (SearchPath) {
-          StringRef SearchPathRef(IncluderAndDir.second.getName());
-          SearchPath->clear();
-          SearchPath->append(SearchPathRef.begin(), SearchPathRef.end());
-        }
-        if (RelativePath) {
-          RelativePath->clear();
-          RelativePath->append(Filename.begin(), Filename.end());
-        }
         if (First) {
           diagnoseFrameworkInclude(Diags, IncludeLoc,
                                    IncluderAndDir.second.getName(), Filename,
@@ -583,8 +539,8 @@ OptionalFileEntryRef HeaderSearch::LookupFile(
     bool InUserSpecifiedSystemFramework = false;
     bool IsFrameworkFoundInDir = false;
     OptionalFileEntryRef File = It->LookupFile(
-        Filename, *this, IncludeLoc, SearchPath, RelativePath,
-        InUserSpecifiedSystemFramework, IsFrameworkFoundInDir, OpenFile);
+        Filename, *this, IncludeLoc, InUserSpecifiedSystemFramework,
+        IsFrameworkFoundInDir, OpenFile);
     if (IsFrameworkFound)
       *IsFrameworkFound |= IsFrameworkFoundInDir;
     if (!File)
@@ -646,9 +602,9 @@ OptionalFileEntryRef HeaderSearch::LookupFile(
 /// within ".../Carbon.framework/Headers/Carbon.h", check to see if HIToolbox
 /// is a subframework within Carbon.framework.  If so, return the FileEntry
 /// for the designated file, otherwise return null.
-OptionalFileEntryRef HeaderSearch::LookupSubframeworkHeader(
-    StringRef Filename, FileEntryRef ContextFileEnt,
-    SmallVectorImpl<char> *SearchPath, SmallVectorImpl<char> *RelativePath) {
+OptionalFileEntryRef
+HeaderSearch::LookupSubframeworkHeader(StringRef Filename,
+                                       FileEntryRef ContextFileEnt) {
   // Framework names must have a '/' in the filename.  Find it.
   // FIXME: Should we permit '\' on Windows?
   size_t SlashPos = Filename.find('/');
@@ -700,33 +656,15 @@ OptionalFileEntryRef HeaderSearch::LookupSubframeworkHeader(
     CacheLookup.second.Directory = Dir;
   }
 
-
-  if (RelativePath) {
-    RelativePath->clear();
-    RelativePath->append(Filename.begin()+SlashPos+1, Filename.end());
-  }
-
   // Check ".../Frameworks/HIToolbox.framework/Headers/HIToolbox.h"
   SmallString<1024> HeadersFilename(FrameworkName);
   HeadersFilename += "Headers/";
-  if (SearchPath) {
-    SearchPath->clear();
-    // Without trailing '/'.
-    SearchPath->append(HeadersFilename.begin(), HeadersFilename.end()-1);
-  }
-
   HeadersFilename.append(Filename.begin()+SlashPos+1, Filename.end());
   auto File = FileMgr.getOptionalFileRef(HeadersFilename, /*OpenFile=*/true);
   if (!File) {
     // Check ".../Frameworks/HIToolbox.framework/PrivateHeaders/HIToolbox.h"
     HeadersFilename = FrameworkName;
     HeadersFilename += "PrivateHeaders/";
-    if (SearchPath) {
-      SearchPath->clear();
-      // Without trailing '/'.
-      SearchPath->append(HeadersFilename.begin(), HeadersFilename.end()-1);
-    }
-
     HeadersFilename.append(Filename.begin()+SlashPos+1, Filename.end());
     File = FileMgr.getOptionalFileRef(HeadersFilename, /*OpenFile=*/true);
 

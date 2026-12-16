@@ -399,8 +399,6 @@ class NonportablePathTrailing : Warning<
   " %select{whitespace|dot}1">;
 def pp_nonportable_path_trailing : NonportablePathTrailing,
   InGroup<NonportableIncludePath>;
-def pp_nonportable_system_path_trailing : NonportablePathTrailing, DefaultIgnore,
-  InGroup<NonportableSystemIncludePath>;
 def pp_nonportable_path_separator : Warning<
   "non-portable path to file '%0'; specified path contains backslashes">,
   DefaultIgnore, InGroup<NonportableIncludePathSeparator>;

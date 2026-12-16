@@ -325,14 +325,6 @@ public:
   /// \param Includers Indicates where the \#including file(s) are, in case
   /// relative searches are needed. In reverse order of inclusion.
   ///
-  /// \param SearchPath If non-null, will be set to the search path relative
-  /// to which the file was found. If the include path is absolute, SearchPath
-  /// will be set to an empty string.
-  ///
-  /// \param RelativePath If non-null, will be set to the path relative to
-  /// SearchPath at which the file was found. This only differs from the
-  /// Filename for framework includes.
-  ///
   /// \param IsFrameworkFound If non-null, will be set to true if a framework is
   /// found in any of searched SearchDirs. Doesn't guarantee the requested file
   /// is found.
@@ -340,7 +332,6 @@ public:
       StringRef Filename, SourceLocation IncludeLoc, bool isAngled,
       ConstSearchDirIterator FromDir, ConstSearchDirIterator *CurDir,
       ArrayRef<std::pair<OptionalFileEntryRef, DirectoryEntryRef>> Includers,
-      SmallVectorImpl<char> *SearchPath, SmallVectorImpl<char> *RelativePath,
       bool *IsFrameworkFound, bool SkipCache = false,
       bool OpenFile = true, bool CacheFailures = true);
 
@@ -350,9 +341,8 @@ public:
   /// within ".../Carbon.framework/Headers/Carbon.h", check to see if
   /// HIToolbox is a subframework within Carbon.framework.  If so, return
   /// the FileEntry for the designated file, otherwise return null.
-  OptionalFileEntryRef LookupSubframeworkHeader(
-      StringRef Filename, FileEntryRef ContextFileEnt,
-      SmallVectorImpl<char> *SearchPath, SmallVectorImpl<char> *RelativePath);
+  OptionalFileEntryRef LookupSubframeworkHeader(StringRef Filename,
+                                                FileEntryRef ContextFileEnt);
 
   /// Look up the specified framework name in our framework cache.
   /// \returns The DirectoryEntry it is in if we know, null otherwise.

@@ -87,7 +87,7 @@ Preprocessor::Preprocessor(const PreprocessorOptions &PPOpts,
       // deserializing an ASTUnit), adding keywords to the identifier table is
       // deferred to Preprocessor::Initialize().
       Identifiers(IILookup), PragmaHandlers(new (BP) PragmaNamespace(StringRef())),
-      TUKind(TUKind), SkipMainFilePreamble(0, true) {
+      TUKind(TUKind) {
   OwnsHeaderSearch = OwnsHeaders;
 
   // Only record check points if we might highlight diagnostic snippets.
@@ -104,7 +104,6 @@ Preprocessor::Preprocessor(const PreprocessorOptions &PPOpts,
   InMacroArgs = false;
   ArgMacro = nullptr;
   InMacroArgPreExpansion = false;
-  PragmasEnabled = true;
   ParsingIfOrElifDirective = false;
   PreprocessedOutput = false;
 
@@ -389,12 +388,6 @@ void Preprocessor::EnterMainSourceFile() {
     // Enter the main file source buffer.
     EnterSourceFile(MainFileID, nullptr, SourceLocation());
 
-    // If we've been asked to skip bytes in the main file (a module map's
-    // contents after its line marker), do so now.
-    if (SkipMainFilePreamble.first > 0)
-      CurLexer->SetByteOffset(SkipMainFilePreamble.first,
-                              SkipMainFilePreamble.second);
-
     // Tell the header info that the main file was entered.  If the file is later
     // #imported, it won't be re-entered.
     if (OptionalFileEntryRef FE = SourceMgr.getFileEntryRefForID(MainFileID))
@@ -597,13 +590,8 @@ void Preprocessor::Lex(Token &Result) {
     PendingDestroyLexers.clear();
   }
 
-  if ((LexLevel == 0 || PreprocessToken) &&
-      !Result.getFlag(Token::IsReinjected)) {
-    if (LexLevel == 0)
-      ++TokenCount;
-    if (OnToken)
-      OnToken(Result);
-  }
+  if (LexLevel == 0 && !Result.getFlag(Token::IsReinjected))
+    ++TokenCount;
 }
 
 void Preprocessor::LexTokensUntilEOF(std::vector<Token> *Tokens) {

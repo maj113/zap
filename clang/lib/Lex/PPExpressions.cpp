@@ -23,7 +23,6 @@
 #include "clang/Lex/LexDiagnostic.h"
 #include "clang/Lex/LiteralSupport.h"
 #include "clang/Lex/MacroInfo.h"
-#include "clang/Lex/PPCallbacks.h"
 #include "clang/Lex/Preprocessor.h"
 #include "clang/Lex/PreprocessorOptions.h"
 #include "clang/Lex/Token.h"
@@ -131,9 +130,6 @@ static bool EvaluateDefined(PPValue &Result, Token &PeekTok, DefinedTracker &DT,
   if (Result.Val != 0 && ValueLive)
     PP.markMacroAsUsed(Macro.getMacroInfo());
 
-  // Save macro token for callback.
-  Token macroToken(PeekTok);
-
   // If we are in parens, ensure we have a trailing ).
   if (LParenLoc.isValid()) {
     // Consume identifier.
@@ -198,12 +194,6 @@ static bool EvaluateDefined(PPValue &Result, Token &PeekTok, DefinedTracker &DT,
       PP.Diag(beginLoc, diag::warn_defined_in_function_type_macro);
     else
       PP.Diag(beginLoc, diag::warn_defined_in_object_type_macro);
-  }
-
-  // Invoke the 'defined' callback.
-  if (PPCallbacks *Callbacks = PP.getPPCallbacks()) {
-    Callbacks->Defined(macroToken, Macro,
-                       SourceRange(beginLoc, PeekTok.getLocation()));
   }
 
   // Success, remember that we saw defined(X).
@@ -873,16 +863,11 @@ Preprocessor::EvaluateDirectiveExpression(IdentifierInfo *&IfNDefMacro,
 
   PPValue ResVal(BitWidth);
   DefinedTracker DT;
-  SourceLocation ExprStartLoc = SourceMgr.getExpansionLoc(Tok.getLocation());
   if (EvaluateValue(ResVal, Tok, DT, true, *this)) {
     // Parse error, skip the rest of the macro line.
     if (Tok.isNot(tok::eod))
       DiscardUntilEndOfDirective(Tok);
-
-    // We cannot trust the source range from the value because there was a
-    // parse error. Track the range manually -- the end of the directive is the
-    // end of the condition range.
-    return {std::nullopt, false, {ExprStartLoc, Tok.getLocation()}};
+    return {std::nullopt, false};
   }
 
   EvaluatedDefined = DT.State != DefinedTracker::Unknown;
@@ -897,8 +882,7 @@ Preprocessor::EvaluateDirectiveExpression(IdentifierInfo *&IfNDefMacro,
       IfNDefMacro = DT.TheMacro;
 
     bool IsNonZero = ResVal.Val != 0;
-    SourceRange ValRange = ResVal.getRange();
-    return {std::move(ResVal.Val), IsNonZero, ValRange};
+    return {std::move(ResVal.Val), IsNonZero};
   }
 
   // Otherwise, we must have a binary operator (e.g. "#if 1 < 2"), so parse the
@@ -908,8 +892,7 @@ Preprocessor::EvaluateDirectiveExpression(IdentifierInfo *&IfNDefMacro,
     // Parse error, skip the rest of the macro line.
     if (Tok.isNot(tok::eod))
       DiscardUntilEndOfDirective(Tok);
-
-    return {std::nullopt, false, {ExprStartLoc, Tok.getLocation()}};
+    return {std::nullopt, false};
   }
 
   if (CheckForEoD) {
@@ -924,8 +907,7 @@ Preprocessor::EvaluateDirectiveExpression(IdentifierInfo *&IfNDefMacro,
   EvaluatedDefined = EvaluatedDefined || DT.State != DefinedTracker::Unknown;
 
   bool IsNonZero = ResVal.Val != 0;
-  SourceRange ValRange = ResVal.getRange();
-  return {std::move(ResVal.Val), IsNonZero, ValRange};
+  return {std::move(ResVal.Val), IsNonZero};
 }
 
 Preprocessor::DirectiveEvalResult

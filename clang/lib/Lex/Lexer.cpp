@@ -448,6 +448,16 @@ unsigned Lexer::getSpelling(const Token &Tok, const char *&Buffer,
     TokStart = Tok.getLiteralData();
 
   if (!TokStart) {
+    // A punctuator written in its usual spelling needs no source lookup. A
+    // digraph is longer than that spelling, and a trigraph or an escaped
+    // newline makes the token need cleaning.
+    if (!Tok.needsCleaning())
+      if (const char *Punctuator = tok::getPunctuatorSpelling(Tok.getKind()))
+        if (strlen(Punctuator) == Tok.getLength()) {
+          Buffer = Punctuator;
+          return Tok.getLength();
+        }
+
     // Compute the start of the token in the input lexer buffer.
     bool CharDataInvalid = false;
     TokStart = SourceMgr.getCharacterData(Tok.getLocation(), &CharDataInvalid);
@@ -1349,18 +1359,6 @@ Slash:
 //===----------------------------------------------------------------------===//
 // Helper methods for lexing.
 //===----------------------------------------------------------------------===//
-
-/// Routine that indiscriminately sets the offset into the source file.
-void Lexer::SetByteOffset(unsigned Offset, bool StartOfLine) {
-  BufferPtr = BufferStart + Offset;
-  if (BufferPtr > BufferEnd)
-    BufferPtr = BufferEnd;
-  // FIXME: What exactly does the StartOfLine bit mean?  There are two
-  // possible meanings for the "start" of the line: the first token on the
-  // unexpanded line, or the first token on the expanded line.
-  IsAtStartOfLine = StartOfLine;
-  IsAtPhysicalStartOfLine = StartOfLine;
-}
 
 static bool isUnicodeWhitespace(uint32_t Codepoint) {
   static const llvm::sys::UnicodeCharSet UnicodeWhitespaceChars(

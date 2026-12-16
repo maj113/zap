@@ -32,21 +32,14 @@
 #include "llvm/ADT/APSInt.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
-#include "llvm/ADT/FoldingSet.h"
-#include "llvm/ADT/FunctionExtras.h"
-#include "llvm/ADT/PointerUnion.h"
-#include "llvm/ADT/STLExtras.h"
-#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/TrailingObjects.h"
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -138,7 +131,6 @@ class Preprocessor {
   friend class VAOptDefinitionContext;
   friend class VariadicMacroScopeGuard;
 
-  llvm::unique_function<void(const clang::Token &)> OnToken;
   const PreprocessorOptions &PPOpts;
   DiagnosticsEngine        *Diags;
   const LangOptions &LangOpts;
@@ -240,9 +232,6 @@ class Preprocessor {
   /// Whether we have already loaded macros from the external source.
   mutable bool ReadMacrosFromExternalSource : 1;
 
-  /// True if pragmas are enabled.
-  bool PragmasEnabled : 1;
-
   /// True if the current build action is a preprocessing action.
   bool PreprocessedOutput : 1;
 
@@ -297,16 +286,6 @@ private:
   /// \#pragma clang assume_nonnull begin.
   SourceLocation PragmaAssumeNonNullLoc;
 
-  /// The directory that the main file should be considered to occupy,
-  /// if it does not correspond to a real file (as happens when building a
-  /// module).
-  OptionalDirectoryEntryRef MainFileDir;
-
-  /// The number of bytes that we will initially skip when entering the
-  /// main file, along with a flag that indicates whether skipping this number
-  /// of bytes will place the lexer at the start of a line.
-  std::pair<int, bool> SkipMainFilePreamble;
-
   /// Whether we hit an error due to reaching max allowed include depth. Allows
   /// to avoid hitting the same error over and over again.
   bool HasReachedMaxIncludeDepth = false;
@@ -321,9 +300,6 @@ private:
 
   /// The number of (LexLevel 0) preprocessor tokens.
   unsigned TokenCount = 0;
-
-  /// Preprocess every token regardless of LexLevel.
-  bool PreprocessToken = false;
 
   /// The maximum number of (LexLevel 0) tokens before issuing a -Wmax-tokens
   /// warning, or zero for unlimited.
@@ -394,16 +370,6 @@ private:
   /// encountered (e.g. a file is \#included, etc).
   std::unique_ptr<PPCallbacks> Callbacks;
 
-  struct MacroExpandsInfo {
-    Token Tok;
-    MacroDefinition MD;
-    SourceRange Range;
-
-    MacroExpandsInfo(Token Tok, MacroDefinition MD, SourceRange Range)
-        : Tok(Tok), MD(MD), Range(Range) {}
-  };
-  SmallVector<MacroExpandsInfo, 2> DelayedMacroExpandsCallbacks;
-
   /// The state of a macro for an identifier: its latest directive.
   class MacroState {
     MacroDirective *Latest = nullptr;
@@ -445,12 +411,9 @@ private:
   using WarnUnusedMacroLocsTy = llvm::SmallDenseSet<SourceLocation, 32>;
   WarnUnusedMacroLocsTy WarnUnusedMacroLocs;
 
-  /// This is a pair of an optional message and source location used for pragmas
-  /// that annotate macros like pragma clang restrict_expansion and pragma clang
-  /// deprecated. This pair stores the optional message and the location of the
-  /// annotation pragma for use producing diagnostics and notes.
-  using MsgLocationPair = std::pair<std::string, SourceLocation>;
-
+  /// The optional message and the location of a pragma that annotates a macro
+  /// (pragma clang restrict_expansion, pragma clang deprecated), for the
+  /// diagnostics and notes it produces.
   struct MacroAnnotationInfo {
     SourceLocation Location;
     std::string Message;
@@ -569,7 +532,6 @@ public:
   const PreprocessorOptions &getPreprocessorOpts() const { return PPOpts; }
 
   DiagnosticsEngine &getDiagnostics() const { return *Diags; }
-  void setDiagnostics(DiagnosticsEngine &D) { Diags = &D; }
 
   const LangOptions &getLangOpts() const { return LangOpts; }
   const TargetInfo &getTargetInfo() const { return *Target; }
@@ -611,9 +573,6 @@ public:
   }
 
   bool getCommentRetentionState() const { return KeepComments; }
-
-  void setPragmasEnabled(bool Enabled) { PragmasEnabled = Enabled; }
-  bool getPragmasEnabled() const { return PragmasEnabled; }
 
   void SetSuppressIncludeNotFoundError(bool Suppress) {
     SuppressIncludeNotFoundError = Suppress;
@@ -671,15 +630,6 @@ public:
 
   SourceLocation getMaxTokensOverrideLoc() const { return MaxTokensOverrideLoc; }
 
-  /// Register a function that would be called on each token in the final
-  /// expanded token stream.
-  /// This also reports annotation tokens produced by the parser.
-  void setTokenWatcher(llvm::unique_function<void(const clang::Token &)> F) {
-    OnToken = std::move(F);
-  }
-
-  void setPreprocessToken(bool Preprocess) { PreprocessToken = Preprocess; }
-
   bool isMacroDefined(StringRef Id) {
     return isMacroDefined(&Identifiers.get(Id));
   }
@@ -708,19 +658,6 @@ public:
     if (auto *MD = S.getLatest())
       DI = MD->findDirectiveAtLoc(Loc, getSourceManager());
     return MacroDefinition(DI.getDirective());
-  }
-
-  /// Given an identifier, return its latest non-imported MacroDirective
-  /// if it is \#define'd and not \#undef'd, or null if it isn't \#define'd.
-  MacroDirective *getLocalMacroDirective(const IdentifierInfo *II) const {
-    if (!II->hasMacroDefinition())
-      return nullptr;
-
-    auto *MD = getLocalMacroDirectiveHistory(II);
-    if (!MD || MD->getDefinition().isUndefined())
-      return nullptr;
-
-    return MD;
   }
 
   const MacroInfo *getMacroInfo(const IdentifierInfo *II) const {
@@ -792,11 +729,6 @@ public:
   /// return the last one defined.
   StringRef getLastMacroWithSpelling(SourceLocation Loc,
                                      ArrayRef<TokenValue> Tokens) const;
-
-  /// Get the predefines for this processor.
-  /// Used by some third-party tools to inspect and add predefines (see
-  /// https://github.com/llvm/llvm-project/issues/57483).
-  const std::string &getPredefines() const { return Predefines; }
 
   /// Set the predefines for this Preprocessor.
   ///
@@ -1156,21 +1088,6 @@ public:
     PragmaAssumeNonNullLoc = Loc;
   }
 
-  /// Set the directory in which the main file should be considered
-  /// to have been found, if it is not a real file.
-  void setMainFileDir(DirectoryEntryRef Dir) { MainFileDir = Dir; }
-
-  /// Instruct the preprocessor to skip part of the main source file.
-  ///
-  /// \param Bytes The number of bytes to skip.
-  ///
-  /// \param StartOfLine Whether skipping these bytes puts the lexer at the
-  /// start of a line.
-  void setSkipMainFilePreamble(unsigned Bytes, bool StartOfLine) {
-    SkipMainFilePreamble.first = Bytes;
-    SkipMainFilePreamble.second = StartOfLine;
-  }
-
   /// Forwarding function for diagnostics.  This emits a diagnostic at
   /// the specified Token's location, translating the token's start
   /// position in the current buffer into a SourcePosition object for rendering.
@@ -1453,25 +1370,20 @@ public:
   ///
   /// If \p ExtraToks not null, the extra tokens will be saved in this
   /// container.
-  ///
-  /// \return The location of the end of the directive (the terminating
-  /// newline).
-  SourceLocation
-  CheckEndOfDirective(StringRef DirType, bool EnableMacros = false,
-                      SmallVectorImpl<Token> *ExtraToks = nullptr);
+  void CheckEndOfDirective(StringRef DirType, bool EnableMacros = false,
+                           SmallVectorImpl<Token> *ExtraToks = nullptr);
 
   /// Read and discard all tokens remaining on the current line until
-  /// the tok::eod token is found. Returns the range of the skipped tokens.
-  SourceRange
+  /// the tok::eod token is found.
+  void
   DiscardUntilEndOfDirective(SmallVectorImpl<Token> *DiscardedToks = nullptr) {
     Token Tmp;
-    return DiscardUntilEndOfDirective(Tmp, DiscardedToks);
+    DiscardUntilEndOfDirective(Tmp, DiscardedToks);
   }
 
   /// Same as above except retains the token that was found.
-  SourceRange
-  DiscardUntilEndOfDirective(Token &Tok,
-                             SmallVectorImpl<Token> *DiscardedToks = nullptr);
+  void DiscardUntilEndOfDirective(Token &Tok,
+                                  SmallVectorImpl<Token> *DiscardedToks = nullptr);
 
   /// Returns true if the preprocessor has seen a use of
   /// __DATE__ or __TIME__ in the file so far.
@@ -1543,8 +1455,7 @@ public:
   OptionalFileEntryRef
   LookupFile(SourceLocation FilenameLoc, StringRef Filename, bool isAngled,
              ConstSearchDirIterator FromDir, const FileEntry *FromFile,
-             ConstSearchDirIterator *CurDir, SmallVectorImpl<char> *SearchPath,
-             SmallVectorImpl<char> *RelativePath, bool *IsFrameworkFound,
+             ConstSearchDirIterator *CurDir, bool *IsFrameworkFound,
              bool SkipCache = false,
              bool OpenFile = true, bool CacheFailures = true);
 
@@ -1656,10 +1567,8 @@ private:
   /// \p FoundElse is false, then \#else directives are ok, if not, then we have
   /// already seen one so a \#else directive is a duplicate.  When this returns,
   /// the caller can lex the first valid token.
-  void SkipExcludedConditionalBlock(SourceLocation HashTokenLoc,
-                                    SourceLocation IfTokenLoc,
-                                    bool FoundNonSkipPortion, bool FoundElse,
-                                    SourceLocation ElseLoc = SourceLocation());
+  void SkipExcludedConditionalBlock(SourceLocation IfTokenLoc,
+                                    bool FoundNonSkipPortion, bool FoundElse);
 
   /// Information about the result for evaluating an expression for a
   /// preprocessor directive.
@@ -1669,9 +1578,6 @@ private:
 
     /// Whether the expression was evaluated as true or not.
     bool Conditional;
-
-    /// The source range for the expression.
-    SourceRange ExprRange;
   };
 
   /// Evaluate an integer constant expression that may occur after a
@@ -1831,7 +1737,6 @@ private:
       const Token &FilenameTok, bool &IsFrameworkFound,
       ConstSearchDirIterator LookupFrom,
       const FileEntry *LookupFromFile, StringRef &LookupFilename,
-      SmallVectorImpl<char> &RelativePath, SmallVectorImpl<char> &SearchPath,
       bool isAngled);
   // Binary data inclusion
   void HandleEmbedDirective(SourceLocation HashLoc, Token &Tok);
@@ -1857,14 +1762,12 @@ private:
   void HandleUndefDirective();
 
   // Conditional Inclusion.
-  void HandleIfdefDirective(Token &Result, const Token &HashToken,
-                            bool isIfndef, bool ReadAnyTokensBeforeDirective);
-  void HandleIfDirective(Token &IfToken, const Token &HashToken,
-                         bool ReadAnyTokensBeforeDirective);
+  void HandleIfdefDirective(Token &Result, bool isIfndef,
+                            bool ReadAnyTokensBeforeDirective);
+  void HandleIfDirective(Token &IfToken, bool ReadAnyTokensBeforeDirective);
   void HandleEndifDirective(Token &EndifToken);
-  void HandleElseDirective(Token &Result, const Token &HashToken);
-  void HandleElifFamilyDirective(Token &ElifToken, const Token &HashToken,
-                                 tok::PPKeywordKind Kind);
+  void HandleElseDirective(Token &Result);
+  void HandleElifFamilyDirective(Token &ElifToken, tok::PPKeywordKind Kind);
 
   // Pragmas.
   void HandlePragmaDirective(PragmaIntroducer Introducer);
@@ -1874,7 +1777,7 @@ private:
 
 public:
   void HandlePragmaOnce(Token &OnceTok);
-  void HandlePragmaMark(Token &MarkTok);
+  void HandlePragmaMark();
   void HandlePragmaPoison();
   void HandlePragmaSystemHeader(Token &SysHeaderTok);
   void HandlePragmaDependency(Token &DependencyTok);

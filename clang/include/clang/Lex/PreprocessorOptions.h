@@ -10,17 +10,10 @@
 #define LLVM_CLANG_LEX_PREPROCESSOROPTIONS_H_
 
 #include "clang/Basic/BitmaskEnum.h"
-#include "clang/Basic/FileEntry.h"
 #include "clang/Basic/LLVM.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
-#include "llvm/ADT/StringSet.h"
-#include <functional>
-#include <map>
-#include <memory>
-#include <optional>
 #include <string>
-#include <utility>
-#include <vector>
 
 namespace clang {
 
@@ -70,14 +63,6 @@ public:
   SmallVector<StringRef, 0> Includes;
   SmallVector<StringRef, 0> MacroIncludes;
 
-  /// Perform extra checks when loading PCM files for mutable file systems.
-  bool ModulesCheckRelocated = true;
-
-  /// Perform redundant module lookups. This is typically for
-  /// compilations that rely on side effects of module lookup due to
-  /// poor modularization.
-  bool ModulesForceRedundantLookup = false;
-
   /// Initialize the preprocessor with the compiler and target specific
   /// predefines.
   bool UsePredefines = true;
@@ -95,10 +80,6 @@ public:
 
   /// When true, a PCH with compiler errors will not be rejected.
   bool AllowPCHWithCompilerErrors = false;
-
-  /// When true, a PCH with modules cache path different to the current
-  /// compilation will not be rejected.
-  bool AllowPCHWithDifferentModulesCachePath = false;
 
   /// Whether to write comment locations into the PCH when building it.
   /// Reading the comments from the PCH can be a performance hit even if the

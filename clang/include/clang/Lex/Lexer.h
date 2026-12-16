@@ -672,8 +672,6 @@ private:
   //===--------------------------------------------------------------------===//
   // Other lexer functions.
 
-  void SetByteOffset(unsigned Offset, bool StartOfLine);
-
   void PropagateLineStartLeadingSpaceInfo(Token &Result);
 
   const char *LexUDSuffix(Token &Result, const char *CurPtr,

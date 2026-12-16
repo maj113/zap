@@ -26,7 +26,6 @@ class Token;
 class IdentifierInfo;
 class MacroDefinition;
 class MacroDirective;
-class MacroArgs;
 struct LexEmbedParametersResult;
 
 /// This interface provides a way to observe the actions of the
@@ -112,16 +111,6 @@ public:
                               bool IsAngled, OptionalFileEntryRef File,
                               const LexEmbedParametersResult &Params) {}
 
-  /// Callback invoked whenever the preprocessor cannot find a file for an
-  /// inclusion directive.
-  ///
-  /// \param FileName The name of the file being included, as written in the
-  /// source code.
-  ///
-  /// \returns true to indicate that the preprocessor should skip this file
-  /// and not issue any diagnostic.
-  virtual bool FileNotFound(StringRef FileName) { return false; }
-
   /// Callback invoked whenever an inclusion directive of
   /// any kind (\c \#include, \c \#import, etc.) has been processed, regardless
   /// of whether the inclusion will actually result in an inclusion.
@@ -144,18 +133,6 @@ public:
   /// \param File The actual file that may be included by this inclusion
   /// directive.
   ///
-  /// \param SearchPath Contains the search path which was used to find the file
-  /// in the file system. If the file was found via an absolute include path,
-  /// SearchPath will be empty. For framework includes, the SearchPath and
-  /// RelativePath will be split up. For example, if an include of "Some/Some.h"
-  /// is found via the framework path
-  /// "path/to/Frameworks/Some.framework/Headers/Some.h", SearchPath will be
-  /// "path/to/Frameworks/Some.framework/Headers" and RelativePath will be
-  /// "Some.h".
-  ///
-  /// \param RelativePath The path relative to SearchPath, at which the include
-  /// file was found. This is equal to FileName except for framework includes.
-  ///
   /// \param FileType The characteristic kind, indicates whether a file or
   /// directory holds normal user code, system code, or system code which is
   /// implicitly 'extern "C"' in C++ mode.
@@ -164,7 +141,6 @@ public:
                                   const Token &IncludeTok, StringRef FileName,
                                   bool IsAngled, CharSourceRange FilenameRange,
                                   OptionalFileEntryRef File,
-                                  StringRef SearchPath, StringRef RelativePath,
                                   SrcMgr::CharacteristicKind FileType) {}
 
   /// Callback invoked when the end of the main file is reached.
@@ -178,26 +154,6 @@ public:
   /// \param str The text of the directive.
   ///
   virtual void Ident(SourceLocation Loc, StringRef str) {
-  }
-
-  /// Callback invoked when start reading any pragma directive.
-  virtual void PragmaDirective(SourceLocation Loc,
-                               PragmaIntroducerKind Introducer) {
-  }
-
-  /// Callback invoked when a \#pragma comment directive is read.
-  virtual void PragmaComment(SourceLocation Loc, const IdentifierInfo *Kind,
-                             StringRef Str) {
-  }
-
-  /// Callback invoked when a \#pragma mark comment is read.
-  virtual void PragmaMark(SourceLocation Loc, StringRef Trivia) {
-  }
-
-  /// Callback invoked when a \#pragma detect_mismatch directive is
-  /// read.
-  virtual void PragmaDetectMismatch(SourceLocation Loc, StringRef Name,
-                                    StringRef Value) {
   }
 
   /// Determines the kind of \#pragma invoking a call to PragmaMessage.
@@ -281,12 +237,6 @@ public:
   virtual void PragmaSetPPState(SourceLocation Loc, IdentifierInfo *MacroName,
                                 std::uint64_t Value) {}
 
-  /// Called by Preprocessor::HandleMacroExpandedIdentifier when a
-  /// macro invocation is found.
-  virtual void MacroExpands(const Token &MacroNameTok,
-                            const MacroDefinition &MD, SourceRange Range,
-                            const MacroArgs *Args) {}
-
   /// Hook called whenever a macro definition is seen.
   virtual void MacroDefined(const Token &MacroNameTok,
                             const MacroDirective *MD) {
@@ -303,12 +253,6 @@ public:
                               const MacroDirective *Undef) {
   }
 
-  /// Hook called whenever the 'defined' operator is seen.
-  /// \param MD The MacroDirective if the name was a macro, null otherwise.
-  virtual void Defined(const Token &MacroNameTok, const MacroDefinition &MD,
-                       SourceRange Range) {
-  }
-
   /// Hook called when a '__has_embed' directive is read.
   virtual void HasEmbed(SourceLocation Loc, StringRef FileName, bool IsAngled,
                         OptionalFileEntryRef File) {}
@@ -318,121 +262,6 @@ public:
   virtual void HasInclude(SourceLocation Loc, StringRef FileName, bool IsAngled,
                           OptionalFileEntryRef File,
                           SrcMgr::CharacteristicKind FileType);
-
-  /// Hook called when a source range is skipped.
-  /// \param Range The SourceRange that was skipped. The range begins at the
-  /// \#if/\#else directive and ends after the \#endif/\#else directive.
-  /// \param EndifLoc The end location of the 'endif' token, which may precede
-  /// the range skipped by the directive (e.g excluding comments after an
-  /// 'endif').
-  virtual void SourceRangeSkipped(SourceRange Range, SourceLocation EndifLoc) {
-  }
-
-  enum ConditionValueKind {
-    CVK_NotEvaluated, CVK_False, CVK_True
-  };
-
-  /// Hook called whenever an \#if is seen.
-  /// \param Loc the source location of the directive.
-  /// \param ConditionRange The SourceRange of the expression being tested.
-  /// \param ConditionValue The evaluated value of the condition.
-  ///
-  // FIXME: better to pass in a list (or tree!) of Tokens.
-  virtual void If(SourceLocation Loc, SourceRange ConditionRange,
-                  ConditionValueKind ConditionValue) {
-  }
-
-  /// Hook called whenever an \#elif is seen.
-  /// \param Loc the source location of the directive.
-  /// \param ConditionRange The SourceRange of the expression being tested.
-  /// \param ConditionValue The evaluated value of the condition.
-  /// \param IfLoc the source location of the \#if/\#ifdef/\#ifndef directive.
-  // FIXME: better to pass in a list (or tree!) of Tokens.
-  virtual void Elif(SourceLocation Loc, SourceRange ConditionRange,
-                    ConditionValueKind ConditionValue, SourceLocation IfLoc) {
-  }
-
-  /// Hook called whenever an \#ifdef is seen.
-  /// \param Loc the source location of the directive.
-  /// \param MacroNameTok Information on the token being tested.
-  /// \param MD The MacroDefinition if the name was a macro, null otherwise.
-  virtual void Ifdef(SourceLocation Loc, const Token &MacroNameTok,
-                     const MacroDefinition &MD) {
-  }
-
-  /// Hook called whenever an \#elifdef branch is taken.
-  /// \param Loc the source location of the directive.
-  /// \param MacroNameTok Information on the token being tested.
-  /// \param MD The MacroDefinition if the name was a macro, null otherwise.
-  virtual void Elifdef(SourceLocation Loc, const Token &MacroNameTok,
-                       const MacroDefinition &MD) {
-  }
-  /// Hook called whenever an \#elifdef is skipped.
-  /// \param Loc the source location of the directive.
-  /// \param ConditionRange The SourceRange of the expression being tested.
-  /// \param IfLoc the source location of the \#if/\#ifdef/\#ifndef directive.
-  // FIXME: better to pass in a list (or tree!) of Tokens.
-  virtual void Elifdef(SourceLocation Loc, SourceRange ConditionRange,
-                       SourceLocation IfLoc) {
-  }
-
-  /// Hook called whenever an \#ifndef is seen.
-  /// \param Loc the source location of the directive.
-  /// \param MacroNameTok Information on the token being tested.
-  /// \param MD The MacroDefiniton if the name was a macro, null otherwise.
-  virtual void Ifndef(SourceLocation Loc, const Token &MacroNameTok,
-                      const MacroDefinition &MD) {
-  }
-
-  /// Hook called whenever an \#elifndef branch is taken.
-  /// \param Loc the source location of the directive.
-  /// \param MacroNameTok Information on the token being tested.
-  /// \param MD The MacroDefinition if the name was a macro, null otherwise.
-  virtual void Elifndef(SourceLocation Loc, const Token &MacroNameTok,
-                        const MacroDefinition &MD) {
-  }
-  /// Hook called whenever an \#elifndef is skipped.
-  /// \param Loc the source location of the directive.
-  /// \param ConditionRange The SourceRange of the expression being tested.
-  /// \param IfLoc the source location of the \#if/\#ifdef/\#ifndef directive.
-  // FIXME: better to pass in a list (or tree!) of Tokens.
-  virtual void Elifndef(SourceLocation Loc, SourceRange ConditionRange,
-                        SourceLocation IfLoc) {
-  }
-
-  /// Hook called whenever an \#else is seen.
-  /// \param Loc the source location of the directive.
-  /// \param IfLoc the source location of the \#if/\#ifdef/\#ifndef directive.
-  virtual void Else(SourceLocation Loc, SourceLocation IfLoc) {
-  }
-
-  /// Hook called whenever an \#endif is seen.
-  /// \param Loc the source location of the directive.
-  /// \param IfLoc the source location of the \#if/\#ifdef/\#ifndef directive.
-  virtual void Endif(SourceLocation Loc, SourceLocation IfLoc) {
-  }
-
-  /// Walk owned descendants. For each descendant whose raw pointer satisfies
-  /// `Pred`, release ownership from its owning unique_ptr and append the raw
-  /// pointer to `Released`. Default: leaf — no descendants to walk.
-  virtual void
-  releasePreservedDescendants(llvm::function_ref<bool(PPCallbacks *)> Pred,
-                              SmallVectorImpl<PPCallbacks *> &Released) {}
-
-  /// Walk the subtree rooted at `CB` (recursing into descendants first), then
-  /// check `CB` itself. Any `CB` whose contents satisfy `Pred` has its
-  /// ownership released and the raw pointer appended to `Released`. After this
-  /// returns, `CB` may be safely reset/destroyed without freeing the released
-  /// pointers.
-  static void releaseIfPreserved(std::unique_ptr<PPCallbacks> &CB,
-                                 llvm::function_ref<bool(PPCallbacks *)> Pred,
-                                 SmallVectorImpl<PPCallbacks *> &Released) {
-    if (!CB)
-      return;
-    CB->releasePreservedDescendants(Pred, Released);
-    if (Pred(CB.get()))
-      Released.push_back(CB.release());
-  }
 };
 
 /// Simple wrapper class for chaining callbacks.
@@ -481,26 +310,15 @@ public:
     Second->EmbedDirective(HashLoc, FileName, IsAngled, File, Params);
   }
 
-  bool FileNotFound(StringRef FileName) override {
-    bool Skip = First->FileNotFound(FileName);
-    // Make sure to invoke the second callback, no matter if the first already
-    // returned true to skip the file.
-    Skip |= Second->FileNotFound(FileName);
-    return Skip;
-  }
-
   void InclusionDirective(SourceLocation HashLoc, const Token &IncludeTok,
                           StringRef FileName, bool IsAngled,
                           CharSourceRange FilenameRange,
-                          OptionalFileEntryRef File, StringRef SearchPath,
-                          StringRef RelativePath,
+                          OptionalFileEntryRef File,
                           SrcMgr::CharacteristicKind FileType) override {
     First->InclusionDirective(HashLoc, IncludeTok, FileName, IsAngled,
-                              FilenameRange, File, SearchPath, RelativePath,
-                              FileType);
+                              FilenameRange, File, FileType);
     Second->InclusionDirective(HashLoc, IncludeTok, FileName, IsAngled,
-                               FilenameRange, File, SearchPath, RelativePath,
-                               FileType);
+                               FilenameRange, File, FileType);
   }
 
   void EndOfMainFile() override {
@@ -511,29 +329,6 @@ public:
   void Ident(SourceLocation Loc, StringRef str) override {
     First->Ident(Loc, str);
     Second->Ident(Loc, str);
-  }
-
-  void PragmaDirective(SourceLocation Loc,
-                       PragmaIntroducerKind Introducer) override {
-    First->PragmaDirective(Loc, Introducer);
-    Second->PragmaDirective(Loc, Introducer);
-  }
-
-  void PragmaComment(SourceLocation Loc, const IdentifierInfo *Kind,
-                     StringRef Str) override {
-    First->PragmaComment(Loc, Kind, Str);
-    Second->PragmaComment(Loc, Kind, Str);
-  }
-
-  void PragmaMark(SourceLocation Loc, StringRef Trivia) override {
-    First->PragmaMark(Loc, Trivia);
-    Second->PragmaMark(Loc, Trivia);
-  }
-
-  void PragmaDetectMismatch(SourceLocation Loc, StringRef Name,
-                            StringRef Value) override {
-    First->PragmaDetectMismatch(Loc, Name, Value);
-    Second->PragmaDetectMismatch(Loc, Name, Value);
   }
 
   void PragmaMessage(SourceLocation Loc, StringRef Namespace,
@@ -610,12 +405,6 @@ public:
     Second->PragmaSetPPState(Loc, MacroName, Value);
   }
 
-  void MacroExpands(const Token &MacroNameTok, const MacroDefinition &MD,
-                    SourceRange Range, const MacroArgs *Args) override {
-    First->MacroExpands(MacroNameTok, MD, Range, Args);
-    Second->MacroExpands(MacroNameTok, MD, Range, Args);
-  }
-
   void MacroDefined(const Token &MacroNameTok,
                     const MacroDirective *MD) override {
     First->MacroDefined(MacroNameTok, MD);
@@ -627,90 +416,6 @@ public:
                       const MacroDirective *Undef) override {
     First->MacroUndefined(MacroNameTok, MD, Undef);
     Second->MacroUndefined(MacroNameTok, MD, Undef);
-  }
-
-  void Defined(const Token &MacroNameTok, const MacroDefinition &MD,
-               SourceRange Range) override {
-    First->Defined(MacroNameTok, MD, Range);
-    Second->Defined(MacroNameTok, MD, Range);
-  }
-
-  void SourceRangeSkipped(SourceRange Range, SourceLocation EndifLoc) override {
-    First->SourceRangeSkipped(Range, EndifLoc);
-    Second->SourceRangeSkipped(Range, EndifLoc);
-  }
-
-  /// Hook called whenever an \#if is seen.
-  void If(SourceLocation Loc, SourceRange ConditionRange,
-          ConditionValueKind ConditionValue) override {
-    First->If(Loc, ConditionRange, ConditionValue);
-    Second->If(Loc, ConditionRange, ConditionValue);
-  }
-
-  /// Hook called whenever an \#elif is seen.
-  void Elif(SourceLocation Loc, SourceRange ConditionRange,
-            ConditionValueKind ConditionValue, SourceLocation IfLoc) override {
-    First->Elif(Loc, ConditionRange, ConditionValue, IfLoc);
-    Second->Elif(Loc, ConditionRange, ConditionValue, IfLoc);
-  }
-
-  /// Hook called whenever an \#ifdef is seen.
-  void Ifdef(SourceLocation Loc, const Token &MacroNameTok,
-             const MacroDefinition &MD) override {
-    First->Ifdef(Loc, MacroNameTok, MD);
-    Second->Ifdef(Loc, MacroNameTok, MD);
-  }
-
-  /// Hook called whenever an \#elifdef is taken.
-  void Elifdef(SourceLocation Loc, const Token &MacroNameTok,
-               const MacroDefinition &MD) override {
-    First->Elifdef(Loc, MacroNameTok, MD);
-    Second->Elifdef(Loc, MacroNameTok, MD);
-  }
-  /// Hook called whenever an \#elifdef is skipped.
-  void Elifdef(SourceLocation Loc, SourceRange ConditionRange,
-               SourceLocation IfLoc) override {
-    First->Elifdef(Loc, ConditionRange, IfLoc);
-    Second->Elifdef(Loc, ConditionRange, IfLoc);
-  }
-
-  /// Hook called whenever an \#ifndef is seen.
-  void Ifndef(SourceLocation Loc, const Token &MacroNameTok,
-              const MacroDefinition &MD) override {
-    First->Ifndef(Loc, MacroNameTok, MD);
-    Second->Ifndef(Loc, MacroNameTok, MD);
-  }
-
-  /// Hook called whenever an \#elifndef is taken.
-  void Elifndef(SourceLocation Loc, const Token &MacroNameTok,
-                const MacroDefinition &MD) override {
-    First->Elifndef(Loc, MacroNameTok, MD);
-    Second->Elifndef(Loc, MacroNameTok, MD);
-  }
-  /// Hook called whenever an \#elifndef is skipped.
-  void Elifndef(SourceLocation Loc, SourceRange ConditionRange,
-               SourceLocation IfLoc) override {
-    First->Elifndef(Loc, ConditionRange, IfLoc);
-    Second->Elifndef(Loc, ConditionRange, IfLoc);
-  }
-
-  /// Hook called whenever an \#else is seen.
-  void Else(SourceLocation Loc, SourceLocation IfLoc) override {
-    First->Else(Loc, IfLoc);
-    Second->Else(Loc, IfLoc);
-  }
-
-  /// Hook called whenever an \#endif is seen.
-  void Endif(SourceLocation Loc, SourceLocation IfLoc) override {
-    First->Endif(Loc, IfLoc);
-    Second->Endif(Loc, IfLoc);
-  }
-
-  void releasePreservedDescendants(
-      llvm::function_ref<bool(PPCallbacks *)> Pred,
-      SmallVectorImpl<PPCallbacks *> &Released) override {
-    releaseIfPreserved(First, Pred, Released);
-    releaseIfPreserved(Second, Pred, Released);
   }
 };
 

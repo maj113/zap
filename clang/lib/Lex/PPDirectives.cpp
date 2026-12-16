@@ -78,22 +78,18 @@ Preprocessor::AllocateVisibilityMacroDirective(SourceLocation Loc,
 
 /// Read and discard all tokens remaining on the current line until
 /// the tok::eod token is found.
-SourceRange Preprocessor::DiscardUntilEndOfDirective(
+void Preprocessor::DiscardUntilEndOfDirective(
     Token &Tmp, SmallVectorImpl<Token> *DiscardedToks) {
-  SourceRange Res;
   auto ReadNextTok = [&]() {
     LexUnexpandedToken(Tmp);
     if (DiscardedToks && Tmp.isNot(tok::eod))
       DiscardedToks->push_back(Tmp);
   };
   ReadNextTok();
-  Res.setBegin(Tmp.getLocation());
   while (Tmp.isNot(tok::eod)) {
     assert(Tmp.isNot(tok::eof) && "EOF seen while discarding directive tokens");
     ReadNextTok();
   }
-  Res.setEnd(Tmp.getLocation());
-  return Res;
 }
 
 /// Enumerates possible cases of #define/#undef a reserved identifier.
@@ -447,11 +443,8 @@ void Preprocessor::ReadMacroName(Token &MacroNameTok, MacroUse isDefineUndef,
 ///
 /// If not, emit a diagnostic and consume up until the eod.  If EnableMacros is
 /// true, then we consider macros that expand to zero tokens as being ok.
-///
-/// Returns the location of the end of the directive.
-SourceLocation
-Preprocessor::CheckEndOfDirective(StringRef DirType, bool EnableMacros,
-                                  SmallVectorImpl<Token> *ExtraToks) {
+void Preprocessor::CheckEndOfDirective(StringRef DirType, bool EnableMacros,
+                                       SmallVectorImpl<Token> *ExtraToks) {
   Token Tmp;
   // Avoid use-of-uninitialized-memory for edge case(s) where there is no extra
   // token to be parsed.
@@ -475,7 +468,7 @@ Preprocessor::CheckEndOfDirective(StringRef DirType, bool EnableMacros,
     ReadNextTok(&Preprocessor::LexUnexpandedToken);
 
   if (Tmp.is(tok::eod))
-    return Tmp.getLocation();
+    return;
 
   // Add a fixit in GNU/C99/C++ mode.  Don't offer a fixit for strict-C89,
   // or if this is a macro-style preprocessing directive, because it is more
@@ -487,7 +480,7 @@ Preprocessor::CheckEndOfDirective(StringRef DirType, bool EnableMacros,
     Hint = FixItHint::CreateInsertion(Tmp.getLocation(),"//");
 
   Diag(Tmp, diag::ext_pp_extra_tokens_at_eol) << DirType << Hint;
-  return DiscardUntilEndOfDirective(ExtraToks).getEnd();
+  DiscardUntilEndOfDirective(ExtraToks);
 }
 
 void Preprocessor::SuggestTypoedDirective(const Token &Tok,
@@ -535,11 +528,9 @@ void Preprocessor::SuggestTypoedDirective(const Token &Tok,
 /// If ElseOk is true, then \#else directives are ok, if not, then we have
 /// already seen one so a \#else directive is a duplicate.  When this returns,
 /// the caller can lex the first valid token.
-void Preprocessor::SkipExcludedConditionalBlock(SourceLocation HashTokenLoc,
-                                                SourceLocation IfTokenLoc,
+void Preprocessor::SkipExcludedConditionalBlock(SourceLocation IfTokenLoc,
                                                 bool FoundNonSkipPortion,
-                                                bool FoundElse,
-                                                SourceLocation ElseLoc) {
+                                                bool FoundElse) {
   // In SkippingRangeStateTy we are depending on SkipExcludedConditionalBlock()
   // not getting called recursively by storing the RecordedSkippedRanges
   // DenseMap lookup pointer (field SkipRangePtr). SkippingRangeStateTy expects
@@ -564,7 +555,6 @@ void Preprocessor::SkipExcludedConditionalBlock(SourceLocation HashTokenLoc,
   // disabling warnings, etc.
   CurPPLexer->LexingRawMode = true;
   Token Tok;
-  SourceLocation endLoc;
 
   /// Keeps track and caches skipped ranges and also retrieves a prior skipped
   /// range if the same block is re-visited.
@@ -710,10 +700,8 @@ void Preprocessor::SkipExcludedConditionalBlock(SourceLocation HashTokenLoc,
           // Restore the value of LexingRawMode so that trailing comments
           // are handled correctly, if we've reached the outermost block.
           CurPPLexer->LexingRawMode = false;
-          endLoc = CheckEndOfDirective("endif");
+          CheckEndOfDirective("endif");
           CurPPLexer->LexingRawMode = true;
-          if (Callbacks)
-            Callbacks->Endif(Tok.getLocation(), CondInfo.IfLoc);
           break;
         } else {
           DiscardUntilEndOfDirective();
@@ -741,10 +729,8 @@ void Preprocessor::SkipExcludedConditionalBlock(SourceLocation HashTokenLoc,
           // Restore the value of LexingRawMode so that trailing comments
           // are handled correctly.
           CurPPLexer->LexingRawMode = false;
-          endLoc = CheckEndOfDirective("else");
+          CheckEndOfDirective("else");
           CurPPLexer->LexingRawMode = true;
-          if (Callbacks)
-            Callbacks->Else(Tok.getLocation(), CondInfo.IfLoc);
           break;
         } else {
           DiscardUntilEndOfDirective();  // C99 6.10p4.
@@ -777,16 +763,9 @@ void Preprocessor::SkipExcludedConditionalBlock(SourceLocation HashTokenLoc,
           // Stop if Lexer became invalid after hitting code completion token.
           if (!CurPPLexer)
             return;
-          const bool CondValue = DER.Conditional;
           CurPPLexer->LexingRawMode = true;
-          if (Callbacks) {
-            Callbacks->Elif(
-                Tok.getLocation(), DER.ExprRange,
-                (CondValue ? PPCallbacks::CVK_True : PPCallbacks::CVK_False),
-                CondInfo.IfLoc);
-          }
           // If this condition is true, enter it!
-          if (CondValue) {
+          if (DER.Conditional) {
             CondInfo.FoundNonSkip = true;
             break;
           }
@@ -795,7 +774,6 @@ void Preprocessor::SkipExcludedConditionalBlock(SourceLocation HashTokenLoc,
                  Sub == "lifndef") { // "elifndef"
         bool IsElifDef = Sub == "lifdef";
         PPConditionalInfo &CondInfo = CurPPLexer->peekConditionalLevel();
-        Token DirectiveToken = Tok;
 
         if (!CondInfo.WasSkipping)
           SkippingRangeState.endLexPass(Hashptr);
@@ -840,19 +818,8 @@ void Preprocessor::SkipExcludedConditionalBlock(SourceLocation HashTokenLoc,
 
           CheckEndOfDirective(IsElifDef ? "elifdef" : "elifndef");
 
-          IdentifierInfo *MII = MacroNameTok.getIdentifierInfo();
-          auto MD = getMacroDefinition(MII);
-          MacroInfo *MI = MD.getMacroInfo();
+          MacroInfo *MI = getMacroInfo(MacroNameTok.getIdentifierInfo());
 
-          if (Callbacks) {
-            if (IsElifDef) {
-              Callbacks->Elifdef(DirectiveToken.getLocation(), MacroNameTok,
-                                 MD);
-            } else {
-              Callbacks->Elifndef(DirectiveToken.getLocation(), MacroNameTok,
-                                  MD);
-            }
-          }
           // If this condition is true, enter it!
           if (static_cast<bool>(MI) == IsElifDef) {
             CondInfo.FoundNonSkip = true;
@@ -875,21 +842,13 @@ void Preprocessor::SkipExcludedConditionalBlock(SourceLocation HashTokenLoc,
   // of the file, just stop skipping and return to lexing whatever came after
   // the #if block.
   CurPPLexer->LexingRawMode = false;
-
-  if (Callbacks)
-    Callbacks->SourceRangeSkipped(
-        SourceRange(HashTokenLoc, endLoc.isValid()
-                                      ? endLoc
-                                      : CurPPLexer->getSourceLocation()),
-        Tok.getLocation());
 }
 
 OptionalFileEntryRef Preprocessor::LookupFile(
     SourceLocation FilenameLoc, StringRef Filename, bool isAngled,
     ConstSearchDirIterator FromDir, const FileEntry *FromFile,
-    ConstSearchDirIterator *CurDirArg, SmallVectorImpl<char> *SearchPath,
-    SmallVectorImpl<char> *RelativePath, bool *IsFrameworkFound,
-    bool SkipCache, bool OpenFile, bool CacheFailures) {
+    ConstSearchDirIterator *CurDirArg, bool *IsFrameworkFound, bool SkipCache,
+    bool OpenFile, bool CacheFailures) {
   ConstSearchDirIterator CurDirLocal = nullptr;
   ConstSearchDirIterator &CurDir = CurDirArg ? *CurDirArg : CurDirLocal;
 
@@ -908,15 +867,9 @@ OptionalFileEntryRef Preprocessor::LookupFile(
     // If we have the predefines buffer, resolve #include references (which come
     // from the -include command line argument) from the current working
     // directory instead of relative to the main file.
-    //
-    // If we have the module includes buffer, resolve #include references (which
-    // come from header declarations in the module map) relative to the module
-    // map file.
     if (!FileEnt) {
-      if (FID == SourceMgr.getMainFileID() && MainFileDir) {
-        Includers.push_back(std::make_pair(std::nullopt, *MainFileDir));
-      } else if ((FileEnt = SourceMgr.getFileEntryRefForID(
-                      SourceMgr.getMainFileID()))) {
+      if ((FileEnt =
+               SourceMgr.getFileEntryRefForID(SourceMgr.getMainFileID()))) {
         auto CWD = FileMgr.getOptionalDirectoryRef(".");
         Includers.push_back(std::make_pair(*FileEnt, *CWD));
       }
@@ -945,8 +898,7 @@ OptionalFileEntryRef Preprocessor::LookupFile(
     ConstSearchDirIterator TmpFromDir = nullptr;
     while (OptionalFileEntryRef FE = HeaderInfo.LookupFile(
                Filename, FilenameLoc, isAngled, TmpFromDir, &TmpCurDir,
-               Includers, SearchPath, RelativePath,
-               /*IsFrameworkFound=*/nullptr, SkipCache)) {
+               Includers, /*IsFrameworkFound=*/nullptr, SkipCache)) {
       // Keep looking as if this file did a #include_next.
       TmpFromDir = TmpCurDir;
       ++TmpFromDir;
@@ -961,8 +913,8 @@ OptionalFileEntryRef Preprocessor::LookupFile(
 
   // Do a standard file entry lookup.
   OptionalFileEntryRef FE = HeaderInfo.LookupFile(
-      Filename, FilenameLoc, isAngled, FromDir, &CurDir, Includers, SearchPath,
-      RelativePath, IsFrameworkFound, SkipCache, OpenFile, CacheFailures);
+      Filename, FilenameLoc, isAngled, FromDir, &CurDir, Includers,
+      IsFrameworkFound, SkipCache, OpenFile, CacheFailures);
   if (FE)
     return FE;
 
@@ -972,20 +924,18 @@ OptionalFileEntryRef Preprocessor::LookupFile(
   // headers on the #include stack and pass them to HeaderInfo.
   if (IsFileLexer()) {
     if ((CurFileEnt = CurPPLexer->getFileEntry())) {
-      if (OptionalFileEntryRef FE = HeaderInfo.LookupSubframeworkHeader(
-              Filename, *CurFileEnt, SearchPath, RelativePath)) {
+      if (OptionalFileEntryRef FE =
+              HeaderInfo.LookupSubframeworkHeader(Filename, *CurFileEnt))
         return FE;
-      }
     }
   }
 
   for (IncludeStackInfo &ISEntry : llvm::reverse(IncludeMacroStack)) {
     if (IsFileLexer(ISEntry)) {
       if ((CurFileEnt = ISEntry.ThePPLexer->getFileEntry())) {
-        if (OptionalFileEntryRef FE = HeaderInfo.LookupSubframeworkHeader(
-                Filename, *CurFileEnt, SearchPath, RelativePath)) {
+        if (OptionalFileEntryRef FE =
+                HeaderInfo.LookupSubframeworkHeader(Filename, *CurFileEnt))
           return FE;
-        }
       }
     }
   }
@@ -1174,22 +1124,18 @@ void Preprocessor::HandleDirective(Token &Result) {
     default: break;
     // C99 6.10.1 - Conditional Inclusion.
     case tok::pp_if:
-      return HandleIfDirective(Result, Introducer,
-                               ReadAnyTokensBeforeDirective);
+      return HandleIfDirective(Result, ReadAnyTokensBeforeDirective);
     case tok::pp_ifdef:
-      return HandleIfdefDirective(Result, Introducer, false,
-                                  true /*not valid for miopt*/);
+      return HandleIfdefDirective(Result, false, true /*not valid for miopt*/);
     case tok::pp_ifndef:
-      return HandleIfdefDirective(Result, Introducer, true,
-                                  ReadAnyTokensBeforeDirective);
+      return HandleIfdefDirective(Result, true, ReadAnyTokensBeforeDirective);
     case tok::pp_elif:
     case tok::pp_elifdef:
     case tok::pp_elifndef:
-      return HandleElifFamilyDirective(Result, Introducer,
-                                       II->getPPKeywordID());
+      return HandleElifFamilyDirective(Result, II->getPPKeywordID());
 
     case tok::pp_else:
-      return HandleElseDirective(Result, Introducer);
+      return HandleElseDirective(Result);
     case tok::pp_endif:
       return HandleEndifDirective(Result);
 
@@ -1794,18 +1740,12 @@ OptionalFileEntryRef Preprocessor::LookupHeaderIncludeOrImport(
     SourceLocation FilenameLoc, CharSourceRange FilenameRange,
     const Token &FilenameTok, bool &IsFrameworkFound,
     ConstSearchDirIterator LookupFrom, const FileEntry *LookupFromFile,
-    StringRef &LookupFilename, SmallVectorImpl<char> &RelativePath,
-    SmallVectorImpl<char> &SearchPath, bool isAngled) {
-  OptionalFileEntryRef File = LookupFile(
-      FilenameLoc, LookupFilename, isAngled, LookupFrom, LookupFromFile, CurDir,
-      Callbacks ? &SearchPath : nullptr, Callbacks ? &RelativePath : nullptr,
-      &IsFrameworkFound);
+    StringRef &LookupFilename, bool isAngled) {
+  OptionalFileEntryRef File =
+      LookupFile(FilenameLoc, LookupFilename, isAngled, LookupFrom,
+                 LookupFromFile, CurDir, &IsFrameworkFound);
   if (File)
     return File;
-
-  // Give the clients a chance to silently skip this include.
-  if (Callbacks && Callbacks->FileNotFound(Filename))
-    return std::nullopt;
 
   if (SuppressIncludeNotFoundError)
     return std::nullopt;
@@ -1814,10 +1754,9 @@ OptionalFileEntryRef Preprocessor::LookupHeaderIncludeOrImport(
   // brackets, we can attempt a lookup as though it were a quoted path to
   // provide the user with a possible fixit.
   if (isAngled) {
-    OptionalFileEntryRef File = LookupFile(
-        FilenameLoc, LookupFilename, false, LookupFrom, LookupFromFile, CurDir,
-        Callbacks ? &SearchPath : nullptr, Callbacks ? &RelativePath : nullptr,
-        /*IsFrameworkFound=*/nullptr);
+    OptionalFileEntryRef File =
+        LookupFile(FilenameLoc, LookupFilename, false, LookupFrom,
+                   LookupFromFile, CurDir, /*IsFrameworkFound=*/nullptr);
     if (File) {
       Diag(FilenameTok, diag::err_pp_file_not_found_angled_include_not_fatal)
           << Filename << 0
@@ -1843,10 +1782,9 @@ OptionalFileEntryRef Preprocessor::LookupHeaderIncludeOrImport(
     StringRef TypoCorrectionName = CorrectTypoFilename(Filename);
     StringRef TypoCorrectionLookupName = CorrectTypoFilename(LookupFilename);
 
-    OptionalFileEntryRef File = LookupFile(
-        FilenameLoc, TypoCorrectionLookupName, isAngled, LookupFrom,
-        LookupFromFile, CurDir, Callbacks ? &SearchPath : nullptr,
-        Callbacks ? &RelativePath : nullptr, /*IsFrameworkFound=*/nullptr);
+    OptionalFileEntryRef File =
+        LookupFile(FilenameLoc, TypoCorrectionLookupName, isAngled, LookupFrom,
+                   LookupFromFile, CurDir, /*IsFrameworkFound=*/nullptr);
     if (File) {
       auto Hint =
           isAngled ? FixItHint::CreateReplacement(
@@ -1947,8 +1885,6 @@ bool Preprocessor::HandleHeaderIncludeOrImport(
   // Search include directories.
   bool IsFrameworkFound = false;
   ConstSearchDirIterator CurDir = nullptr;
-  SmallString<1024> SearchPath;
-  SmallString<1024> RelativePath;
   SourceLocation FilenameLoc = FilenameTok.getLocation();
   StringRef LookupFilename = Filename;
 
@@ -1965,8 +1901,7 @@ bool Preprocessor::HandleHeaderIncludeOrImport(
 
   OptionalFileEntryRef File = LookupHeaderIncludeOrImport(
       &CurDir, Filename, FilenameLoc, FilenameRange, FilenameTok,
-      IsFrameworkFound, LookupFrom, LookupFromFile,
-      LookupFilename, RelativePath, SearchPath, isAngled);
+      IsFrameworkFound, LookupFrom, LookupFromFile, LookupFilename, isAngled);
 
   // Should we enter the source file? Set to Skip if the source file is known
   // to have no effect, e.g. if it's got an include guard that is already
@@ -2003,9 +1938,8 @@ bool Preprocessor::HandleHeaderIncludeOrImport(
   if (Callbacks) {
     // Notify the callback object that we've seen an inclusion directive.
     // FIXME: Use a different callback for a pp-import?
-    Callbacks->InclusionDirective(
-        HashLoc, IncludeTok, LookupFilename, isAngled, FilenameRange, File,
-        SearchPath, RelativePath, FileCharacter);
+    Callbacks->InclusionDirective(HashLoc, IncludeTok, LookupFilename, isAngled,
+                                  FilenameRange, File, FileCharacter);
     if (Action == Skip && File)
       Callbacks->FileSkipped(*File, FilenameTok, FileCharacter);
   }
@@ -2751,12 +2685,10 @@ void Preprocessor::HandleUndefDirective() {
 /// true if any tokens have been returned or pp-directives activated before this
 /// \#ifndef has been lexed.
 ///
-void Preprocessor::HandleIfdefDirective(Token &Result,
-                                        const Token &HashToken,
-                                        bool isIfndef,
+void Preprocessor::HandleIfdefDirective(Token &Result, bool isIfndef,
                                         bool ReadAnyTokensBeforeDirective) {
   ++NumIf;
-  Token DirectiveTok = Result;
+  SourceLocation DirectiveLoc = Result.getLocation();
 
   Token MacroNameTok;
   ReadMacroName(MacroNameTok);
@@ -2765,9 +2697,8 @@ void Preprocessor::HandleIfdefDirective(Token &Result,
   if (MacroNameTok.is(tok::eod)) {
     // Skip code until we get to #endif.  This helps with recovery by not
     // emitting an error when the #endif is reached.
-    SkipExcludedConditionalBlock(HashToken.getLocation(),
-                                 DirectiveTok.getLocation(),
-                                 /*Foundnonskip*/ false, /*FoundElse*/ false);
+    SkipExcludedConditionalBlock(DirectiveLoc, /*Foundnonskip*/ false,
+                                 /*FoundElse*/ false);
     return;
   }
 
@@ -2777,8 +2708,7 @@ void Preprocessor::HandleIfdefDirective(Token &Result,
   CheckEndOfDirective(isIfndef ? "ifndef" : "ifdef");
 
   IdentifierInfo *MII = MacroNameTok.getIdentifierInfo();
-  auto MD = getMacroDefinition(MII);
-  MacroInfo *MI = MD.getMacroInfo();
+  MacroInfo *MI = getMacroInfo(MII);
 
   if (CurPPLexer->getConditionalStackDepth() == 0) {
     // If the start of a top-level #ifdef and if the macro is not defined,
@@ -2796,24 +2726,15 @@ void Preprocessor::HandleIfdefDirective(Token &Result,
   if (MI)  // Mark it used.
     markMacroAsUsed(MI);
 
-  if (Callbacks) {
-    if (isIfndef)
-      Callbacks->Ifndef(DirectiveTok.getLocation(), MacroNameTok, MD);
-    else
-      Callbacks->Ifdef(DirectiveTok.getLocation(), MacroNameTok, MD);
-  }
-
   // Should we include the stuff contained by this directive?
   if (!MI == isIfndef) {
     // Yes, remember that we are inside a conditional, then lex the next token.
-    CurPPLexer->pushConditionalLevel(DirectiveTok.getLocation(),
+    CurPPLexer->pushConditionalLevel(DirectiveLoc,
                                      /*wasskip*/false, /*foundnonskip*/true,
                                      /*foundelse*/false);
   } else {
     // No, skip the contents of this block.
-    SkipExcludedConditionalBlock(HashToken.getLocation(),
-                                 DirectiveTok.getLocation(),
-                                 /*Foundnonskip*/ false,
+    SkipExcludedConditionalBlock(DirectiveLoc, /*Foundnonskip*/ false,
                                  /*FoundElse*/ false);
   }
 }
@@ -2821,7 +2742,6 @@ void Preprocessor::HandleIfdefDirective(Token &Result,
 /// HandleIfDirective - Implements the \#if directive.
 ///
 void Preprocessor::HandleIfDirective(Token &IfToken,
-                                     const Token &HashToken,
                                      bool ReadAnyTokensBeforeDirective) {
   ++NumIf;
 
@@ -2844,11 +2764,6 @@ void Preprocessor::HandleIfDirective(Token &IfToken,
       CurPPLexer->MIOpt.EnterTopLevelConditional();
   }
 
-  if (Callbacks)
-    Callbacks->If(
-        IfToken.getLocation(), DER.ExprRange,
-        (ConditionalTrue ? PPCallbacks::CVK_True : PPCallbacks::CVK_False));
-
   // Should we include the stuff contained by this directive?
   if (ConditionalTrue) {
     // Yes, remember that we are inside a conditional, then lex the next token.
@@ -2856,8 +2771,7 @@ void Preprocessor::HandleIfDirective(Token &IfToken,
                                    /*foundnonskip*/true, /*foundelse*/false);
   } else {
     // No, skip the contents of this block.
-    SkipExcludedConditionalBlock(HashToken.getLocation(), IfToken.getLocation(),
-                                 /*Foundnonskip*/ false,
+    SkipExcludedConditionalBlock(IfToken.getLocation(), /*Foundnonskip*/ false,
                                  /*FoundElse*/ false);
   }
 }
@@ -2883,14 +2797,11 @@ void Preprocessor::HandleEndifDirective(Token &EndifToken) {
 
   assert(!CondInfo.WasSkipping && !CurPPLexer->LexingRawMode &&
          "This code should only be reachable in the non-skipping case!");
-
-  if (Callbacks)
-    Callbacks->Endif(EndifToken.getLocation(), CondInfo.IfLoc);
 }
 
 /// HandleElseDirective - Implements the \#else directive.
 ///
-void Preprocessor::HandleElseDirective(Token &Result, const Token &HashToken) {
+void Preprocessor::HandleElseDirective(Token &Result) {
   ++NumElse;
 
   // #else directive in a non-skipping conditional... start skipping.
@@ -2909,18 +2820,13 @@ void Preprocessor::HandleElseDirective(Token &Result, const Token &HashToken) {
   // If this is a #else with a #else before it, report the error.
   if (CI.FoundElse) Diag(Result, diag::pp_err_else_after_else);
 
-  if (Callbacks)
-    Callbacks->Else(Result.getLocation(), CI.IfLoc);
-
   // Finally, skip the rest of the contents of this block.
-  SkipExcludedConditionalBlock(HashToken.getLocation(), CI.IfLoc,
-                               /*Foundnonskip*/ true,
-                               /*FoundElse*/ true, Result.getLocation());
+  SkipExcludedConditionalBlock(CI.IfLoc, /*Foundnonskip*/ true,
+                               /*FoundElse*/ true);
 }
 
 /// Implements the \#elif, \#elifdef, and \#elifndef directives.
 void Preprocessor::HandleElifFamilyDirective(Token &ElifToken,
-                                             const Token &HashToken,
                                              tok::PPKeywordKind Kind) {
   PPElifDiag DirKind = Kind == tok::pp_elif      ? PED_Elif
                        : Kind == tok::pp_elifdef ? PED_Elifdef
@@ -2942,7 +2848,7 @@ void Preprocessor::HandleElifFamilyDirective(Token &ElifToken,
   // #elif directive in a non-skipping conditional... start skipping.
   // We don't care what the condition is, because we will always skip it (since
   // the block immediately before it was included).
-  SourceRange ConditionRange = DiscardUntilEndOfDirective();
+  DiscardUntilEndOfDirective();
 
   PPConditionalInfo CI;
   if (CurPPLexer->popConditionalLevel(CI)) {
@@ -2958,28 +2864,9 @@ void Preprocessor::HandleElifFamilyDirective(Token &ElifToken,
   if (CI.FoundElse)
     Diag(ElifToken, diag::pp_err_elif_after_else) << DirKind;
 
-  if (Callbacks) {
-    switch (Kind) {
-    case tok::pp_elif:
-      Callbacks->Elif(ElifToken.getLocation(), ConditionRange,
-                      PPCallbacks::CVK_NotEvaluated, CI.IfLoc);
-      break;
-    case tok::pp_elifdef:
-      Callbacks->Elifdef(ElifToken.getLocation(), ConditionRange, CI.IfLoc);
-      break;
-    case tok::pp_elifndef:
-      Callbacks->Elifndef(ElifToken.getLocation(), ConditionRange, CI.IfLoc);
-      break;
-    default:
-      assert(false && "unexpected directive kind");
-      break;
-    }
-  }
-
   // Finally, skip the rest of the contents of this block.
-  SkipExcludedConditionalBlock(
-      HashToken.getLocation(), CI.IfLoc, /*Foundnonskip*/ true,
-      /*FoundElse*/ CI.FoundElse, ElifToken.getLocation());
+  SkipExcludedConditionalBlock(CI.IfLoc, /*Foundnonskip*/ true,
+                               /*FoundElse*/ CI.FoundElse);
 }
 
 std::optional<LexEmbedParametersResult>
