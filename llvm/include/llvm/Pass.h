@@ -71,23 +71,15 @@ enum PassKind {
   PT_PassManager
 };
 
-/// This enumerates the LLVM full LTO or ThinLTO optimization phases.
+/// This enumerates the full LTO optimization phases.
 enum class ThinOrFullLTOPhase {
-  /// No LTO/ThinLTO behavior needed.
+  /// No LTO behavior needed.
   None,
-  /// ThinLTO prelink (summary) phase.
-  ThinLTOPreLink,
-  /// ThinLTO postlink (backend compile) phase.
-  ThinLTOPostLink,
   /// Full LTO prelink phase.
   FullLTOPreLink,
   /// Full LTO postlink (backend compile) phase.
   FullLTOPostLink
 };
-
-#ifndef NDEBUG
-const char *to_string(ThinOrFullLTOPhase Phase);
-#endif
 
 //===----------------------------------------------------------------------===//
 /// Pass interface - Implemented by all 'passes'.  Subclass this if you are an
