@@ -43,7 +43,6 @@ public:
   void add(BitcodeFile &f);
   llvm::SmallVector<InputFile *, 0> compile();
   void setBitcodeLibFuncs(ArrayRef<StringRef> bitcodeLibFuncs);
-  void waitForLTOCleanup();
 
 private:
   llvm::lto::LTO *ltoObj; // owned
