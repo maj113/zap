@@ -384,9 +384,6 @@ public:
   /// Return the asm printer flags bitvector.
   AsmPrinterFlagTy getAsmPrinterFlags() const { return AsmPrinterFlags; }
 
-  /// Clear the AsmPrinter bitvector.
-  void clearAsmPrinterFlags() { AsmPrinterFlags = 0; }
-
   /// Return whether an AsmPrinter flag is set.
   bool getAsmPrinterFlag(AsmPrinterFlagTy Flag) const {
     assert(isUInt<LLVM_MI_ASMPRINTERFLAGS_BITS>(Flag) &&

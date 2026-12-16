@@ -127,9 +127,8 @@ bool CodeViewContext::recordInlinedCallSiteId(unsigned FuncId, unsigned IAFunc,
 void CodeViewContext::recordCVLoc(MCContext &Ctx, const MCSymbol *Label,
                                   unsigned FunctionId, unsigned FileNo,
                                   unsigned Line, unsigned Column,
-                                  bool PrologueEnd, bool IsStmt) {
-  addLineEntry(MCCVLoc{
-      Label, FunctionId, FileNo, Line, Column, PrologueEnd, IsStmt});
+                                  bool IsStmt) {
+  addLineEntry(MCCVLoc{Label, FunctionId, FileNo, Line, Column, IsStmt});
 }
 
 std::pair<StringRef, unsigned> CodeViewContext::addToStringTable(StringRef S) {
@@ -280,8 +279,7 @@ CodeViewContext::getFunctionLineEntries(unsigned FuncId) {
             FilteredLines.back().getLine() != IA.Line ||
             FilteredLines.back().getColumn() != IA.Col) {
           FilteredLines.push_back(MCCVLoc(MCCVLines[Idx].getLabel(), FuncId,
-                                          IA.File, IA.Line, IA.Col, false,
-                                          false));
+                                          IA.File, IA.Line, IA.Col, false));
         }
       }
     }

@@ -529,8 +529,6 @@ class TargetRegisterInfo;
 
     virtual bool empty() const = 0;
 
-    bool hasReadyFilter() const { return HasReadyFilter; }
-
     virtual bool isReady(SUnit *) const {
       assert(!HasReadyFilter && "The ready filter must override isReady()");
       return true;

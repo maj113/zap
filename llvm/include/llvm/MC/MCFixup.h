@@ -105,7 +105,6 @@ public:
   const MCExpr *getValue() const { return Value; }
 
   bool isPCRel() const { return PCRel; }
-  void setPCRel() { PCRel = true; }
   bool isLinkerRelaxable() const { return LinkerRelaxable; }
   void setLinkerRelaxable() { LinkerRelaxable = true; }
 

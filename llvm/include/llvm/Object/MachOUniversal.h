@@ -80,7 +80,6 @@ public:
   create(MemoryBufferRef Source);
 
   uint32_t getMagic() const { return Magic; }
-  uint32_t getNumberOfObjects() const { return NumberOfObjects; }
 
   // Cast methods.
   static bool classof(Binary const *V) {

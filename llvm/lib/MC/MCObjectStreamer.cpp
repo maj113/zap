@@ -642,8 +642,7 @@ void MCObjectStreamer::emitCVLocDirective(unsigned FunctionId, unsigned FileNo,
   MCSymbol *LineSym = getContext().createTempSymbol();
   emitLabel(LineSym);
   getContext().getCVContext().recordCVLoc(getContext(), LineSym, FunctionId,
-                                          FileNo, Line, Column, PrologueEnd,
-                                          IsStmt);
+                                          FileNo, Line, Column, IsStmt);
 }
 
 void MCObjectStreamer::emitCVLinetableDirective(unsigned FunctionId,

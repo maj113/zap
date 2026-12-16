@@ -1161,7 +1161,6 @@ public:
 
   /// For analyses, blocks have a more stable number.
   int getAnalysisNumber() const { return AnalysisNumber; }
-  void setAnalysisNumber(int N) { AnalysisNumber = N; }
 
   /// Return the call frame size on entry to this basic block.
   unsigned getCallFrameSize() const { return CallFrameSize; }

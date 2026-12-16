@@ -44,10 +44,6 @@ struct BBAddrMap {
     static constexpr uint16_t KnownMask =
         (static_cast<uint16_t>(1) << NumBits) - 1;
 
-    bool hasPGOAnalysis() const { return FuncEntryCount || BBFreq || BrProb; }
-
-    bool hasPGOAnalysisBBData() const { return BBFreq || BrProb; }
-
     // Encodes to minimum bit width representation.
     uint16_t encode() const {
       uint16_t V = 0;
@@ -143,7 +139,6 @@ struct BBAddrMap {
     bool hasTailCall() const { return MD.HasTailCall; }
     bool isEHPad() const { return MD.IsEHPad; }
     bool canFallThrough() const { return MD.CanFallThrough; }
-    bool hasIndirectBranch() const { return MD.HasIndirectBranch; }
   };
 
   // Struct representing the BBAddrMap information for a contiguous range of
@@ -195,8 +190,6 @@ struct BBAddrMap {
   const std::vector<BBEntry> &getBBEntries() const {
     return BBRanges.front().BBEntries;
   }
-
-  const std::vector<BBRangeEntry> &getBBRanges() const { return BBRanges; }
 
   // Equality operator for unit testing.
   bool operator==(const BBAddrMap &Other) const {

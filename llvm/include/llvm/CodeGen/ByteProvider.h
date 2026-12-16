@@ -71,8 +71,6 @@ public:
 
   bool hasSrc() const { return Src.has_value(); }
 
-  bool hasSameSrc(const ByteProvider &Other) const { return Other.Src == Src; }
-
   bool operator==(const ByteProvider &Other) const {
     return Other.Src == Src && Other.DestOffset == DestOffset &&
            Other.SrcOffset == SrcOffset;

@@ -72,7 +72,6 @@ public:
     SpilledToReg = true;
   }
   bool isRestored()                        const { return Restored; }
-  void setRestored(bool R)                       { Restored = R; }
   bool isSpilledToReg()                    const { return SpilledToReg; }
 };
 
@@ -367,7 +366,6 @@ public:
   /// This object is used for SjLj exceptions.
   int getFunctionContextIndex() const { return FunctionContextIdx; }
   void setFunctionContextIndex(int I) { FunctionContextIdx = I; }
-  bool hasFunctionContextIndex() const { return FunctionContextIdx != -1; }
 
   /// This method may be called any time after instruction
   /// selection is complete to determine if there is a call to
@@ -396,9 +394,6 @@ public:
 
   /// Return one past the maximum frame object index.
   int getObjectIndexEnd() const { return (int)Objects.size()-NumFixedObjects; }
-
-  /// Return the number of fixed objects.
-  unsigned getNumFixedObjects() const { return NumFixedObjects; }
 
   /// Return the number of objects.
   unsigned getNumObjects() const { return Objects.size(); }
@@ -598,9 +593,6 @@ public:
   /// Return alignment of this function's frame.
   Align getMaxAlign() const { return MaxAlignment; }
 
-  /// Overwrite alignment of this function's frame.
-  void setMaxAlign(Align Alignment) { MaxAlignment = Alignment; }
-
   /// Make sure the function's frame is at least Align bytes aligned.
   LLVM_ABI void ensureMaxAlignment(Align Alignment);
 
@@ -677,7 +669,6 @@ public:
   bool isMaxCallFrameSizeComputed() const {
     return MaxCallFrameSize != ~UINT64_C(0);
   }
-  void setMaxCallFrameSize(uint64_t S) { MaxCallFrameSize = S; }
 
   /// Returns how many bytes of callee-saved registers the target pushed in the
   /// prologue. Only used for debug info.

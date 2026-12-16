@@ -865,7 +865,6 @@ public:
     return &ContainedTys[NumContainedTys];
   }
 
-  Type *getTypeParameter(unsigned i) const { return getContainedType(i); }
   unsigned getNumTypeParameters() const { return getNumContainedTypes(); }
 
   /// Return the integer parameters for this particular target extension type.
@@ -874,7 +873,6 @@ public:
     return ArrayRef(IntParams, getNumIntParameters());
   }
 
-  unsigned getIntParameter(unsigned i) const { return IntParams[i]; }
   unsigned getNumIntParameters() const { return getSubclassData(); }
 
   enum Property {
