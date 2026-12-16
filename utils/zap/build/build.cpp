@@ -45,9 +45,10 @@
  * ${test_directory}, ${test_env}, ${test_audit}, ${test_shard_core}, ${long_tests}, ${generate_inputs},
  * ${project_version}. Patterns are globs: * (also over /), ? and {a,b}. In a target's sources and in FILES and
  * EXCLUDE, a word ending in / is the directory of the relative words after it, and a name without an extension
- * or wildcard is a .cpp file. A command whose first word is =NAME runs inside the tool (builtins). Tags: c:,
- * cxx:, sdk:, nosdk: and test: (a target's language and traits) apply per compile; a system or --option tag
- * (windows:, fork:) applies at once. */
+ * or wildcard is a .cpp file. A command whose first word is =NAME runs inside the tool (builtins; =stamp and
+ * =unless_exists run their command as a child, beside the other commands). Tags: c:, cxx:, sdk:, nosdk: and
+ * test: (a target's language and traits) apply per compile; a system or --option tag (windows:, fork:) applies
+ * at once. */
 #include "zap/sys/libc/stddef.h"
 #include "zap/sys/libc/stdint.h"
 #include "zap/sys/initializer_list.hpp"
@@ -2711,7 +2712,8 @@ static void read_depfile(Record* r, const char* path) {
 }
 
 /* Commands of the tool's own: a command whose first word is =name runs in the tool, at once (the ports of
-   the build's Python scripts). Each appends its messages to out and returns its exit status. */
+   the build's Python scripts), but for the command of =stamp and =unless_exists, which a build's run starts
+   as a child (builtin_command). Each appends its messages to out and returns its exit status. */
 typedef int (*Builtin)(const Words& args, Buf* out);
 static int copy_builtin(const Words& args, Buf* out) {
     if (copy_file(args.v[1], args.v[2])) return 0;
@@ -2852,12 +2854,16 @@ static int application_state_sources_builtin(const Words& args, Buf* out) {
     return 0;
 }
 static int run_to_end(Words& args, const char* cwd, Buf* out);
+/* The COMMAND... of =stamp and =unless_exists: the words after FILE */
+static Words* command_of(const Words& args) {
+    Words* command = make<Words>();
+    for (int i = 2; i < args.n; ++i) command->push(args.v[i]);
+    return command;
+}
 /* =unless_exists FILE COMMAND...: runs COMMAND when FILE is missing (the APK's debug key, which the
    Android build makes once and keeps). */
 static int unless_exists_builtin(const Words& args, Buf* out) {
-    Words command = {};
-    for (int i = 2; i < args.n; ++i) command.push(args.v[i]);
-    return file_time(args.v[1]) ? 0 : run_to_end(command, nullptr, out);
+    return file_time(args.v[1]) ? 0 : run_to_end(*command_of(args), nullptr, out);
 }
 /* =android_test IMAGE pushes a test into /data/local/tmp/project-tests (the project's name in lowercase) on
    the device adb reaches (ANDROID_SERIAL, else the only one), runs it there beside new files and caches and
@@ -2890,12 +2896,23 @@ static int android_test_builtin(const Words& args, Buf* out) {
     return run_to_end(adb, nullptr, out);
 }
 /* =stamp FILE COMMAND...: runs COMMAND, a check that writes nothing, and writes FILE once it passed. */
-static int stamp_builtin(const Words& args, Buf* out) {
-    Words command = {};
-    for (int i = 2; i < args.n; ++i) command.push(args.v[i]);
-    int status = run_to_end(command, nullptr, out);
+static int stamped(const Words& args, int status, Buf* out) {
     if (!status && !write_bytes(args.v[1], "", 0)) return out->put(fmt("cannot write %s\n", args.v[1])), 1;
     return status;
+}
+static int stamp_builtin(const Words& args, Buf* out) {
+    return stamped(args, run_to_end(*command_of(args), nullptr, out), out);
+}
+/* The command a builtin runs as its work, in the tool's directory: =stamp's, and =unless_exists's when FILE
+   is missing; else null. A build's run starts it as a child like any other command, so the tool goes on
+   starting and ending commands while it runs (check_loads.py takes seconds); then the builtin ends
+   (builtin_end). */
+static Words* builtin_command(const Words& args) {
+    bool runs = same(args.v[0], "=stamp") || (same(args.v[0], "=unless_exists") && !file_time(args.v[1]));
+    return runs ? command_of(args) : nullptr;
+}
+static int builtin_end(const Words& args, int status, Buf* out) {
+    return same(args.v[0], "=stamp") ? stamped(args, status, out) : status;
 }
 static const struct {
     const char* name;
@@ -3172,13 +3189,15 @@ static int run_edges() {
             *c = {};
             c->output_path = fmt("%s/out/%d.txt", config.tree, ran);
             if (e->test) start_test(e, c);
-            if (e->args.v[0][0] == '=') { /* a builtin, a test case's too (=android_test) */
+            Words* command = e->args.v[0][0] == '=' && !e->test ? builtin_command(e->args) : nullptr;
+            if (e->args.v[0][0] == '=' && !command) { /* a builtin, a test case's too (=android_test) */
                 output.n = 0;
                 int status = run_to_end(e->args, e->cwd, &output);
                 e->test ? finish_test(e, status, false, &output) : finish(e, status, &output);
                 continue;
             }
-            if (!start_child(c, e->args, e->cwd)) die("cannot start %s", e->args.v[0]);
+            if (command ? !start_child(c, *command, nullptr) : !start_child(c, e->args, e->cwd))
+                die("cannot start %s", command ? command->v[0] : e->args.v[0]);
             running[active++] = e;
             heavy += e->heavy;
         }
@@ -3190,6 +3209,7 @@ static int run_edges() {
         children[i] = children[--active];
         running[i] = running[active];
         heavy -= e->heavy;
+        if (e->args.v[0][0] == '=' && !e->test) status = builtin_end(e->args, status, &output);
         e->test ? finish_test(e, status, stopped, &output) : finish(e, status, &output);
     }
     if (!failed && done < needed_edges.n) die("%d commands wait for each other", needed_edges.n - done);
