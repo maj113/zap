@@ -48,8 +48,6 @@ ModulePass *createAArch64PromoteConstantPass();
 FunctionPass *createAArch64ConditionOptimizerLegacyPass();
 FunctionPass *createAArch64A57FPLoadBalancingLegacyPass();
 FunctionPass *createAArch64A53Fix835769LegacyPass();
-FunctionPass *createFalkorHWPFFixPass();
-FunctionPass *createFalkorMarkStridedAccessesPass();
 FunctionPass *createAArch64PointerAuthPass();
 FunctionPass *createAArch64BranchTargetsPass();
 FunctionPass *createAArch64CodeLayoutOptPass();
@@ -85,8 +83,6 @@ void initializeAArch64RedundantCondBranchLegacyPass(PassRegistry &);
 void initializeAArch64SLSHardeningLegacyPass(PassRegistry &);
 void initializeAArch64SpeculationHardeningPass(PassRegistry &);
 void initializeAArch64StorePairSuppressPass(PassRegistry&);
-void initializeFalkorHWPFFixPass(PassRegistry&);
-void initializeFalkorMarkStridedAccessesLegacyPass(PassRegistry&);
 void initializeAArch64SRLTDefineSuperRegsLegacyPass(PassRegistry &);
 void initializeSVEShuffleOptsPass(PassRegistry &);
 

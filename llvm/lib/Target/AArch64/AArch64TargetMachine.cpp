@@ -74,8 +74,6 @@ LLVMInitializeAArch64Target() {
   initializeAArch64RedundantCopyEliminationLegacyPass(PR);
   initializeAArch64RedundantCondBranchLegacyPass(PR);
   initializeAArch64StorePairSuppressPass(PR);
-  initializeFalkorHWPFFixPass(PR);
-  initializeFalkorMarkStridedAccessesLegacyPass(PR);
   initializeAArch64SRLTDefineSuperRegsLegacyPass(PR);
   initializeAArch64SpeculationHardeningPass(PR);
   initializeAArch64SLSHardeningLegacyPass(PR);
@@ -374,10 +372,8 @@ void AArch64PassConfig::addIRPasses() {
   //
   // Run this before LSR to remove the multiplies involved in computing the
   // pointer values N iterations ahead.
-  if (TM->getOptLevel() != CodeGenOptLevel::None) {
+  if (TM->getOptLevel() != CodeGenOptLevel::None)
     addPass(createLoopDataPrefetchPass());
-    addPass(createFalkorMarkStridedAccessesPass());
-  }
 
   TargetPassConfig::addIRPasses();
 
@@ -491,15 +487,7 @@ void AArch64PassConfig::addPreSched2() {
   // Use load/store pair instructions when possible.
   if (TM->getOptLevel() != CodeGenOptLevel::None)
     addPass(createAArch64LoadStoreOptLegacyPass());
-  // The AArch64SpeculationHardeningPass destroys dominator tree and natural
-  // loop info, which is needed for the FalkorHWPFFixPass and also later on.
-  // Therefore, run the AArch64SpeculationHardeningPass before the
-  // FalkorHWPFFixPass to avoid recomputing dominator tree and natural loop
-  // info.
   addPass(createAArch64SpeculationHardeningPass());
-
-  if (TM->getOptLevel() != CodeGenOptLevel::None)
-    addPass(createFalkorHWPFFixPass());
 }
 
 void AArch64PassConfig::addPreEmitPass() {

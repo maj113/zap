@@ -483,9 +483,6 @@ public:
   unsigned getNumInterleavedAccesses(VectorType *VecTy, const DataLayout &DL,
                                      bool UseScalable) const;
 
-  MachineMemOperand::Flags getTargetMMOFlags(
-    const Instruction &I) const override;
-
   bool functionArgumentNeedsConsecutiveRegisters(
       Type *Ty, CallingConv::ID CallConv, bool isVarArg,
       const DataLayout &DL) const override;
