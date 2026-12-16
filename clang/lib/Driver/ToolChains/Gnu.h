@@ -11,7 +11,6 @@
 
 #include "clang/Driver/Tool.h"
 #include "clang/Driver/ToolChain.h"
-#include <set>
 
 namespace clang {
 namespace driver {
@@ -218,8 +217,8 @@ public:
     GCCInstallCandidate SelectedInstallation;
 
     // We retain the list of install paths that were considered and rejected in
-    // order to print out detailed information in verbose mode.
-    std::set<std::string> CandidateGCCInstallPaths;
+    // order to print out detailed information in verbose mode. Kept sorted.
+    SmallVector<std::string, 0> CandidateGCCInstallPaths;
 
     /// The set of multilibs that the detected installation supports.
     MultilibSet Multilibs;

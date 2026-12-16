@@ -1135,9 +1135,15 @@ void Generic_GCC::GCCInstallationDetector::ScanLibDirForGCCTriple(
          !EC && LI != LE; LI.increment(EC)) {
       StringRef VersionText = llvm::sys::path::filename(LI->path());
       GCCVersion CandidateVersion = GCCVersion::Parse(VersionText);
-      if (CandidateVersion.Major != -1) // Filter obviously bad entries.
-        if (!CandidateGCCInstallPaths.insert(std::string(LI->path())).second)
+      if (CandidateVersion.Major != -1) { // Filter obviously bad entries.
+        StringRef Path = LI->path();
+        auto Pos = llvm::lower_bound(
+            CandidateGCCInstallPaths, Path,
+            [](const std::string &S, StringRef P) { return StringRef(S) < P; });
+        if (Pos != CandidateGCCInstallPaths.end() && *Pos == Path)
           continue; // Saw this path before; no need to look at it again.
+        CandidateGCCInstallPaths.insert(Pos, Path.str());
+      }
       if (CandidateVersion.isOlderThan(4, 1, 1))
         continue;
       if (CandidateVersion <= SelectedInstallation.Version && IsValid)
