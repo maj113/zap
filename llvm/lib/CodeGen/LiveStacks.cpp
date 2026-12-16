@@ -68,22 +68,3 @@ bool LiveStacksWrapperLegacy::runOnMachineFunction(MachineFunction &MF) {
 }
 
 void LiveStacksWrapperLegacy::releaseMemory() { Impl = LiveStacks(); }
-
-void LiveStacksWrapperLegacy::print(raw_ostream &OS, const Module *) const {
-  Impl.print(OS);
-}
-
-/// print - Implement the dump method.
-void LiveStacks::print(raw_ostream &OS, const Module*) const {
-
-  OS << "********** INTERVALS **********\n";
-  for (const_iterator I = begin(), E = end(); I != E; ++I) {
-    I->second.print(OS);
-    int Slot = I->first;
-    const TargetRegisterClass *RC = getIntervalRegClass(Slot);
-    if (RC)
-      OS << " [" << TRI->getRegClassName(RC) << "]\n";
-    else
-      OS << " [Unknown]\n";
-  }
-}

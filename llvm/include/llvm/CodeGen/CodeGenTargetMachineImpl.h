@@ -59,24 +59,6 @@ public:
                    CodeGenFileType FileType, MCContext &Ctx) override;
 };
 
-/// Helper method for getting the code model, returning Default if
-/// CM does not have a value. The tiny and kernel models will produce
-/// an error, so targets that support them or require more complex codemodel
-/// selection logic should implement and call their own getEffectiveCodeModel.
-inline CodeModel::Model
-getEffectiveCodeModel(std::optional<CodeModel::Model> CM,
-                      CodeModel::Model Default) {
-  if (CM) {
-    // By default, targets do not support the tiny and kernel models.
-    if (*CM == CodeModel::Tiny)
-      reportFatalUsageError("Target does not support the tiny CodeModel");
-    if (*CM == CodeModel::Kernel)
-      reportFatalUsageError("Target does not support the kernel CodeModel");
-    return *CM;
-  }
-  return Default;
-}
-
 } // namespace llvm
 
 #endif

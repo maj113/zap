@@ -426,10 +426,6 @@ public:
     return getIntrinsicID() == Intrinsic::coro_begin_custom_abi;
   }
 
-  int getCustomABI() const {
-    return cast<ConstantInt>(getArgOperand(CustomABIArg))->getZExtValue();
-  }
-
   Value *getMem() const { return getArgOperand(MemArg); }
 
   // Methods for support type inquiry through isa, cast, and dyn_cast:

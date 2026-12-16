@@ -78,9 +78,6 @@ public:
                                  LoopStandardAnalysisResults &AR,
                                  LPMUpdater &U);
 
-  LLVM_ABI void
-  printPipeline(raw_ostream &OS,
-                function_ref<StringRef(StringRef)> MapClassName2PassName);
 };
 
 /// A marker analysis to determine if SimpleLoopUnswitch should run again on a

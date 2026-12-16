@@ -94,7 +94,6 @@ public:
 
   LLVM_ABI BlockFrequency getEntryFreq() const;
   LLVM_ABI void releaseMemory();
-  LLVM_ABI void print(raw_ostream &OS) const;
 };
 
 /// Analysis pass which computes \c BlockFrequencyInfo.
@@ -129,7 +128,6 @@ public:
 
   bool runOnFunction(Function &F) override;
   void releaseMemory() override;
-  void print(raw_ostream &OS, const Module *M) const override;
 };
 
 } // end namespace llvm

@@ -182,9 +182,6 @@ public:
   const Triple &getTargetTriple() const { return TargetTriple; }
 
   const FeatureBitset& getFeatureBits() const { return FeatureBits; }
-  void setFeatureBits(const FeatureBitset &FeatureBits_) {
-    FeatureBits = FeatureBits_;
-  }
 
   bool hasFeature(unsigned Feature) const {
     return FeatureBits[Feature];
@@ -256,16 +253,6 @@ public:
     return 0;
   }
 
-  /// Return the set of ReadAdvance entries declared by the scheduling class
-  /// descriptor in input.
-  ArrayRef<MCReadAdvanceEntry>
-  getReadAdvanceEntries(const MCSchedClassDesc &SC) const {
-    if (!SC.NumReadAdvanceEntries)
-      return ArrayRef<MCReadAdvanceEntry>();
-    return ArrayRef<MCReadAdvanceEntry>(&ReadAdvanceTable[SC.ReadAdvanceIdx],
-                                        SC.NumReadAdvanceEntries);
-  }
-
   /// Initialize an InstrItineraryData instance.
   void initInstrItins(InstrItineraryData &InstrItins) const;
 
@@ -280,16 +267,6 @@ public:
   /// Look up the processor entry for a CPU name, resolving aliases. Returns
   /// nullptr if the name matches neither a processor nor an alias.
   const SubtargetSubTypeKV *resolveCPU(StringRef CPU) const;
-
-  /// Return processor descriptions.
-  ArrayRef<SubtargetSubTypeKV> getAllProcessorDescriptions() const {
-    return ProcDesc;
-  }
-
-  /// Return processor features.
-  ArrayRef<SubtargetFeatureKV> getAllProcessorFeatures() const {
-    return ProcFeatures;
-  }
 
   /// Return the list of processor features currently enabled.
   SmallVector<const SubtargetFeatureKV *, 0>

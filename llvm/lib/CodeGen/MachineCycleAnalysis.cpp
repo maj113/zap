@@ -43,11 +43,6 @@ bool MachineCycleInfoWrapperPass::runOnMachineFunction(MachineFunction &Func) {
   return false;
 }
 
-void MachineCycleInfoWrapperPass::print(raw_ostream &OS, const Module *) const {
-  OS << "MachineCycleInfo for function: " << F->getName() << "\n";
-  CI.print(OS);
-}
-
 void MachineCycleInfoWrapperPass::verifyAnalysis() const {
 }
 

@@ -377,11 +377,3 @@ PreservedAnalyses GlobalDCEPass::run(Module &M, ModuleAnalysisManager &MAM) {
     return PreservedAnalyses::none();
   return PreservedAnalyses::all();
 }
-
-void GlobalDCEPass::printPipeline(
-    raw_ostream &OS, function_ref<StringRef(StringRef)> MapClassName2PassName) {
-  static_cast<PassInfoMixin<GlobalDCEPass> *>(this)->printPipeline(
-      OS, MapClassName2PassName);
-  if (InLTOPostLink)
-    OS << "<vfe-linkage-unit-visibility>";
-}

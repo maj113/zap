@@ -559,11 +559,6 @@ public:
   /// Pass entry point; Calculates LiveIntervals.
   bool runOnMachineFunction(MachineFunction &) override;
 
-  /// Implement the dump method.
-  void print(raw_ostream &O, const Module * = nullptr) const override {
-    LIS.print(O);
-  }
-
   LiveIntervals &getLIS() { return LIS; }
 };
 

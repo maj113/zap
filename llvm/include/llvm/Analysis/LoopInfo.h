@@ -521,8 +521,6 @@ public:
 
   void releaseMemory() override { LI.releaseMemory(); }
 
-  void print(raw_ostream &O, const Module *M = nullptr) const override;
-
   void getAnalysisUsage(AnalysisUsage &AU) const override;
 };
 

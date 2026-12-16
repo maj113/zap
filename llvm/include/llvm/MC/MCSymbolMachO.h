@@ -64,10 +64,6 @@ public:
 
   // Other 'desc' methods.
 
-  void setThumbFunc() const {
-    modifyFlags(SF_ThumbFunc, SF_ThumbFunc);
-  }
-
   void setNoDeadStrip() const {
     modifyFlags(SF_NoDeadStrip, SF_NoDeadStrip);
   }

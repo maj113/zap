@@ -147,14 +147,6 @@ public:
     return (int)CB->getArgOperandNo(U) == CI.ParameterEncoding[0];
   }
 
-  /// Return the number of parameters of the callee.
-  unsigned getNumArgOperands() const {
-    if (!isCallbackCall())
-      return CB->arg_size();
-    // Subtract 1 for the callee encoding.
-    return CI.ParameterEncoding.size() - 1;
-  }
-
   /// Return the operand index of the underlying instruction associated with @p
   /// Arg.
   int getCallArgOperandNo(Argument &Arg) const {

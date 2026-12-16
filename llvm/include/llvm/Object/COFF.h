@@ -276,11 +276,6 @@ public:
     return CS16 ? CS16->Name.ShortName : CS32->Name.ShortName;
   }
 
-  const StringTableOffset &getStringTableOffset() const {
-    assert(isSet() && "COFFSymbolRef points to nothing!");
-    return CS16 ? CS16->Name.Offset : CS32->Name.Offset;
-  }
-
   uint32_t getValue() const {
     assert(isSet() && "COFFSymbolRef points to nothing!");
     return CS16 ? CS16->Value : CS32->Value;
@@ -897,16 +892,6 @@ public:
     llvm_unreachable("no COFF header!");
   }
 
-  uint16_t getSizeOfOptionalHeader() const {
-    if (COFFHeader)
-      return COFFHeader->isImportLibrary() ? 0
-                                           : COFFHeader->SizeOfOptionalHeader;
-    // bigobj doesn't have this field.
-    if (COFFBigObjHeader)
-      return 0;
-    llvm_unreachable("no COFF header!");
-  }
-
   uint16_t getCharacteristics() const {
     if (COFFHeader)
       return COFFHeader->isImportLibrary() ? 0 : COFFHeader->Characteristics;
@@ -914,14 +899,6 @@ public:
     // editbin will silently lie to you if you attempt to set any.
     if (COFFBigObjHeader)
       return 0;
-    llvm_unreachable("no COFF header!");
-  }
-
-  uint32_t getTimeDateStamp() const {
-    if (COFFHeader)
-      return COFFHeader->TimeDateStamp;
-    if (COFFBigObjHeader)
-      return COFFBigObjHeader->TimeDateStamp;
     llvm_unreachable("no COFF header!");
   }
 
@@ -954,10 +931,6 @@ public:
     if (!SymbolTable16 && !SymbolTable32)
       return 0;
     return getRawNumberOfSymbols();
-  }
-
-  const export_directory_table_entry *getExportTable() const {
-    return ExportDirectory;
   }
 
   const coff_load_configuration32 *getLoadConfig32() const {
@@ -1034,21 +1007,11 @@ public:
   dynamic_reloc_iterator dynamic_reloc_begin() const;
   dynamic_reloc_iterator dynamic_reloc_end() const;
   iterator_range<dynamic_reloc_iterator> dynamic_relocs() const;
-  const coff_tls_directory32 *getTLSDirectory32() const {
-    return TLSDirectory32;
-  }
-  const coff_tls_directory64 *getTLSDirectory64() const {
-    return TLSDirectory64;
-  }
 
   const dos_header *getDOSHeader() const {
     if (!PE32Header && !PE32PlusHeader)
       return nullptr;
     return reinterpret_cast<const dos_header *>(base());
-  }
-
-  const coff_bigobj_file_header *getCOFFBigObjHeader() const {
-    return COFFBigObjHeader;
   }
 
   const data_directory *getDataDirectory(uint32_t index) const;
@@ -1062,15 +1025,6 @@ public:
     if (SymbolTable32)
       return COFFSymbolRef(SymbolTable32 + index);
     return errorCodeToError(object_error::parse_failed);
-  }
-
-  template <typename T>
-  Error getAuxSymbol(uint32_t index, const T *&Res) const {
-    Expected<COFFSymbolRef> S = getSymbol(index);
-    if (Error E = S.takeError())
-      return E;
-    Res = reinterpret_cast<const T *>(S->getRawPtr());
-    return Error::success();
   }
 
   Expected<StringRef> getSymbolName(COFFSymbolRef Symbol) const;

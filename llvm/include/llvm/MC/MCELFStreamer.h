@@ -127,12 +127,6 @@ private:
   bool SeenIdent = false;
 };
 
-LLVM_ABI MCELFStreamer *
-createARMELFStreamer(MCContext &Context, std::unique_ptr<MCAsmBackend> TAB,
-                     std::unique_ptr<MCObjectWriter> OW,
-                     std::unique_ptr<MCCodeEmitter> Emitter, bool IsThumb,
-                     bool IsAndroid);
-
 } // end namespace llvm
 
 #endif // LLVM_MC_MCELFSTREAMER_H

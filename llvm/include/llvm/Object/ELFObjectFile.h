@@ -103,9 +103,6 @@ public:
     return getObject()->getSymbolELFType(getRawDataRefImpl());
   }
 
-  StringRef getELFTypeName() const {
-    return getElfSymbolTypes().toString(getELFType(), 1);
-  }
 };
 
 inline bool operator<(const ELFSymbolRef &A, const ELFSymbolRef &B) {
@@ -308,7 +305,6 @@ public:
            getELFType(ELFT::Endianness == llvm::endianness::little,
                       ELFT::Is64Bits);
   }
-
 
   bool isRelocatableObject() const override;
 

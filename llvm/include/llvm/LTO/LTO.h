@@ -134,14 +134,12 @@ public:
   }
 
   // Returns the memory buffer reference for this input file.
-  MemoryBufferRef getFileBuffer() const { return MbRef; }
 
   // Store an archive path and a member name.
   void setArchivePathAndName(StringRef Path, StringRef Name) {
     ArchivePath = Path;
     MemberName = Name;
   }
-  StringRef getArchivePath() const { return ArchivePath; }
   StringRef getMemberName() const { return MemberName; }
 
 private:

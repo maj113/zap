@@ -311,12 +311,6 @@ public:
     return std::holds_alternative<uint64_t>(OffsetVal);
   }
 
-  std::optional<uint64_t> getParentDieOffset() const {
-    if (auto OffsetAndId = getParentDieOffsetAndUnitID())
-      return OffsetAndId->offset();
-    return {};
-  }
-
   std::optional<OffsetAndUnitID> getParentDieOffsetAndUnitID() const {
     assert(isNormalized() && "Accessing DIE Offset before normalizing.");
     if (!ParentOffset)

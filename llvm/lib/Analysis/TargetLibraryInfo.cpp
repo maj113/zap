@@ -953,39 +953,67 @@ static bool compareWithScalarFnName(const VecDesc &LHS, StringRef S) {
   return LHS.getScalarFnName() < S;
 }
 
-void TargetLibraryInfoImpl::addVectorizableFunctions(ArrayRef<VecDesc> Fns) {
-  llvm::append_range(VectorDescs, Fns);
-  llvm::sort(VectorDescs, compareByScalarFnName);
+namespace llvm {
+/// One row of the vector function tables below. The tables hold about 1,400
+/// rows, so a row keeps its strings as pointers and packs the factor and the
+/// calling convention: 32 bytes instead of VecDesc's 72. Rows become VecDescs
+/// only when a vector library is selected.
+struct PackedVecDesc {
+  const char *ScalarFnName;
+  const char *VectorFnName;
+  const char *VABIPrefix;
+  uint32_t MinVF;
+  uint16_t CC; // CallingConv::ID + 1, 0 when there is none.
+  bool Scalable;
+  bool Masked;
 
-  llvm::append_range(ScalarDescs, Fns);
+  constexpr PackedVecDesc(const char *ScalarFnName, const char *VectorFnName,
+                          ElementCount VF, bool Masked, const char *VABIPrefix,
+                          std::optional<CallingConv::ID> Conv)
+      : ScalarFnName(ScalarFnName), VectorFnName(VectorFnName),
+        VABIPrefix(VABIPrefix), MinVF(VF.getKnownMinValue()),
+        CC(Conv ? static_cast<uint16_t>(*Conv + 1) : 0),
+        Scalable(VF.isScalable()), Masked(Masked) {}
+};
+} // namespace llvm
+
+void TargetLibraryInfoImpl::addVectorizableFunctions(
+    ArrayRef<PackedVecDesc> Fns) {
+  size_t First = VectorDescs.size();
+  VectorDescs.reserve(First + Fns.size());
+  for (const PackedVecDesc &D : Fns)
+    VectorDescs.push_back(VecDesc(
+        D.ScalarFnName, D.VectorFnName,
+        D.Scalable ? ElementCount::getScalable(D.MinVF)
+                   : ElementCount::getFixed(D.MinVF),
+        D.Masked, D.VABIPrefix,
+        D.CC ? std::optional<CallingConv::ID>(D.CC - 1) : std::nullopt));
+  ScalarDescs.append(VectorDescs.begin() + First, VectorDescs.end());
+  llvm::sort(VectorDescs, compareByScalarFnName);
   llvm::sort(ScalarDescs, compareByVectorFnName);
 }
 
-// The VecDesc tables should be constant-initialized to avoid compilation
-// regression. Now VecDesc (see class definition) intentionally keeps trivially
-// constructable/destructable, so the tables land in .rdata and do not run
-// through CRT dynamic init (which can overflow small stack on MSVC Debug
-// DLL loads). When LLVM requires C++20 mark them constinit to enforce this
-// at compile time.
-static constexpr VecDesc VecFuncs_Accelerate[] = {
+// The tables are constant-initialized, so they land in .rdata and need no
+// dynamic initialization.
+static constexpr PackedVecDesc VecFuncs_Accelerate[] = {
 #define TLI_DEFINE_ACCELERATE_VECFUNCS
 #include "llvm/Analysis/VecFuncs.def"
 #undef TLI_DEFINE_ACCELERATE_VECFUNCS
 };
 
-static constexpr VecDesc VecFuncs_DarwinLibSystemM[] = {
+static constexpr PackedVecDesc VecFuncs_DarwinLibSystemM[] = {
 #define TLI_DEFINE_DARWIN_LIBSYSTEM_M_VECFUNCS
 #include "llvm/Analysis/VecFuncs.def"
 #undef TLI_DEFINE_DARWIN_LIBSYSTEM_M_VECFUNCS
 };
 
-static constexpr VecDesc VecFuncs_LIBMVEC_X86[] = {
+static constexpr PackedVecDesc VecFuncs_LIBMVEC_X86[] = {
 #define TLI_DEFINE_LIBMVEC_X86_VECFUNCS
 #include "llvm/Analysis/VecFuncs.def"
 #undef TLI_DEFINE_LIBMVEC_X86_VECFUNCS
 };
 
-static constexpr VecDesc VecFuncs_LIBMVEC_AARCH64[] = {
+static constexpr PackedVecDesc VecFuncs_LIBMVEC_AARCH64[] = {
 #define TLI_DEFINE_LIBMVEC_AARCH64_VECFUNCS
 #define TLI_DEFINE_VECFUNC(SCAL, VEC, VF, MASK, VABI_PREFIX, CC)               \
   {SCAL, VEC, VF, MASK, VABI_PREFIX, CC},
@@ -993,27 +1021,27 @@ static constexpr VecDesc VecFuncs_LIBMVEC_AARCH64[] = {
 #undef TLI_DEFINE_LIBMVEC_AARCH64_VECFUNCS
 };
 
-static constexpr VecDesc VecFuncs_SVML[] = {
+static constexpr PackedVecDesc VecFuncs_SVML[] = {
 #define TLI_DEFINE_SVML_VECFUNCS
 #include "llvm/Analysis/VecFuncs.def"
 #undef TLI_DEFINE_SVML_VECFUNCS
 };
 
-static constexpr VecDesc VecFuncs_SLEEFGNUABI_VF2[] = {
+static constexpr PackedVecDesc VecFuncs_SLEEFGNUABI_VF2[] = {
 #define TLI_DEFINE_SLEEFGNUABI_VF2_VECFUNCS
 #define TLI_DEFINE_VECFUNC(SCAL, VEC, VF, VABI_PREFIX)                         \
   {SCAL, VEC, VF, /* MASK = */ false, VABI_PREFIX, /* CC = */ std::nullopt},
 #include "llvm/Analysis/VecFuncs.def"
 #undef TLI_DEFINE_SLEEFGNUABI_VF2_VECFUNCS
 };
-static constexpr VecDesc VecFuncs_SLEEFGNUABI_VF4[] = {
+static constexpr PackedVecDesc VecFuncs_SLEEFGNUABI_VF4[] = {
 #define TLI_DEFINE_SLEEFGNUABI_VF4_VECFUNCS
 #define TLI_DEFINE_VECFUNC(SCAL, VEC, VF, VABI_PREFIX)                         \
   {SCAL, VEC, VF, /* MASK = */ false, VABI_PREFIX, /* CC = */ std::nullopt},
 #include "llvm/Analysis/VecFuncs.def"
 #undef TLI_DEFINE_SLEEFGNUABI_VF4_VECFUNCS
 };
-static constexpr VecDesc VecFuncs_SLEEFGNUABI_VFScalable[] = {
+static constexpr PackedVecDesc VecFuncs_SLEEFGNUABI_VFScalable[] = {
 #define TLI_DEFINE_SLEEFGNUABI_SCALABLE_VECFUNCS
 #define TLI_DEFINE_VECFUNC(SCAL, VEC, VF, MASK, VABI_PREFIX)                   \
   {SCAL, VEC, VF, MASK, VABI_PREFIX, /* CC = */ std::nullopt},
@@ -1021,7 +1049,7 @@ static constexpr VecDesc VecFuncs_SLEEFGNUABI_VFScalable[] = {
 #undef TLI_DEFINE_SLEEFGNUABI_SCALABLE_VECFUNCS
 };
 
-static constexpr VecDesc VecFuncs_ArmPL[] = {
+static constexpr PackedVecDesc VecFuncs_ArmPL[] = {
 #define TLI_DEFINE_ARMPL_VECFUNCS
 #define TLI_DEFINE_VECFUNC(SCAL, VEC, VF, MASK, VABI_PREFIX, CC)               \
   {SCAL, VEC, VF, MASK, VABI_PREFIX, CC},
@@ -1029,7 +1057,7 @@ static constexpr VecDesc VecFuncs_ArmPL[] = {
 #undef TLI_DEFINE_ARMPL_VECFUNCS
 };
 
-constexpr VecDesc VecFuncs_AMDLIBM[] = {
+static constexpr PackedVecDesc VecFuncs_AMDLIBM[] = {
 #define TLI_DEFINE_AMDLIBM_VECFUNCS
 #define TLI_DEFINE_VECFUNC(SCAL, VEC, VF, MASK, VABI_PREFIX)                   \
   {SCAL, VEC, VF, MASK, VABI_PREFIX, /* CC = */ std::nullopt},

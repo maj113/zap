@@ -1116,11 +1116,6 @@ public:
   LLVM_ABI SDValue getMaskFromElementCount(const SDLoc &DL, EVT VT,
                                            ElementCount Len);
 
-  /// Return a GLOBAL_OFFSET_TABLE node. This does not have a useful SDLoc.
-  SDValue getGLOBAL_OFFSET_TABLE(EVT VT) {
-    return getNode(ISD::GLOBAL_OFFSET_TABLE, SDLoc(), VT);
-  }
-
   /// Gets or creates the specified node.
   ///
   LLVM_ABI SDValue getNode(unsigned Opcode, const SDLoc &DL, EVT VT,

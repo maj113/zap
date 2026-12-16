@@ -197,10 +197,6 @@ public:
 
   VirtRegMapWrapperLegacy() : MachineFunctionPass(ID) {}
 
-  void print(raw_ostream &OS, const Module *M = nullptr) const override {
-    VRM.print(OS, M);
-  }
-
   VirtRegMap &getVRM() { return VRM; }
   const VirtRegMap &getVRM() const { return VRM; }
 

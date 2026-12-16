@@ -82,12 +82,6 @@ template <typename DerivedT> struct InfoMixin {
 ///
 template <typename DerivedT>
 struct PassInfoMixin : detail::InfoMixin<DerivedT> {
-  void printPipeline(raw_ostream &OS,
-                     function_ref<StringRef(StringRef)> MapClassName2PassName) {
-    StringRef ClassName = DerivedT::name();
-    auto PassName = MapClassName2PassName(ClassName);
-    OS << PassName;
-  }
 };
 } // namespace detail
 
@@ -198,15 +192,6 @@ public:
   PassManager &operator=(PassManager &&RHS) {
     Passes = std::move(RHS.Passes);
     return *this;
-  }
-
-  void printPipeline(raw_ostream &OS,
-                     function_ref<StringRef(StringRef)> MapClassName2PassName) {
-    ListSeparator LS(",");
-    for (auto &P : Passes) {
-      OS << LS;
-      P->printPipeline(OS, MapClassName2PassName);
-    }
   }
 
   /// Run all of the passes in this manager over the given unit of IR.
@@ -905,9 +890,6 @@ public:
 
   /// Runs the function pass across every function in the module.
   LLVM_ABI PreservedAnalyses run(Module &M, ModuleAnalysisManager &AM);
-  LLVM_ABI void
-  printPipeline(raw_ostream &OS,
-                function_ref<StringRef(StringRef)> MapClassName2PassName);
 
 private:
   PassConceptT::unique_ptr Pass;
@@ -954,12 +936,6 @@ struct RequireAnalysisPass
 
     return PreservedAnalyses::all();
   }
-  void printPipeline(raw_ostream &OS,
-                     function_ref<StringRef(StringRef)> MapClassName2PassName) {
-    auto ClassName = AnalysisT::name();
-    auto PassName = MapClassName2PassName(ClassName);
-    OS << "require<" << PassName << '>';
-  }
 };
 
 /// A no-op pass template which simply forces a specific analysis result
@@ -978,12 +954,6 @@ struct InvalidateAnalysisPass
     auto PA = PreservedAnalyses::all();
     PA.abandon<AnalysisT>();
     return PA;
-  }
-  void printPipeline(raw_ostream &OS,
-                     function_ref<StringRef(StringRef)> MapClassName2PassName) {
-    auto ClassName = AnalysisT::name();
-    auto PassName = MapClassName2PassName(ClassName);
-    OS << "invalidate<" << PassName << '>';
   }
 };
 

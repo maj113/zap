@@ -39,7 +39,7 @@ PreservedAnalyses PassManager<IRUnitT, AnalysisManagerT, ExtraArgTs...>::run(
     void print(raw_ostream &OS) const override {
       OS << "Running pass \"";
       if (Pass)
-        Pass->printPipeline(OS, [](StringRef ClassName) { return ClassName; });
+        OS << Pass->name();
       else
         OS << "unknown";
       OS << "\" on ";

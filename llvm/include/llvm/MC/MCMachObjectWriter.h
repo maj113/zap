@@ -44,10 +44,6 @@ protected:
   MCMachObjectTargetWriter(bool Is64Bit_, uint32_t CPUType_,
                            uint32_t CPUSubtype_);
 
-  void setLocalDifferenceRelocationType(unsigned Type) {
-    LocalDifference_RIT = Type;
-  }
-
 public:
   ~MCMachObjectTargetWriter() override;
 
@@ -69,9 +65,6 @@ public:
   bool is64Bit() const { return Is64Bit; }
   uint32_t getCPUType() const { return CPUType; }
   uint32_t getCPUSubtype() const { return CPUSubtype; }
-  unsigned getLocalDifferenceRelocationType() const {
-    return LocalDifference_RIT;
-  }
 
   /// @}
 
@@ -200,9 +193,6 @@ public:
     return IndirectSymbols;
   }
   SmallVectorImpl<DataRegionData> &getDataRegions() { return DataRegions; }
-  const llvm::SmallVectorImpl<MCSection *> &getSectionOrder() const {
-    return SectionOrder;
-  }
   MCLOHContainer &getLOHContainer() { return LOHContainer; }
 
   uint64_t getSectionAddress(const MCSection *Sec) const {

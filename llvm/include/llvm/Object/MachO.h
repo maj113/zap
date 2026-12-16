@@ -175,68 +175,6 @@ public:
     return v->isMachO();
   }
 
-  static uint32_t
-  getVersionMinMajor(MachO::version_min_command &C, bool SDK) {
-    uint32_t VersionOrSDK = (SDK) ? C.sdk : C.version;
-    return (VersionOrSDK >> 16) & 0xffff;
-  }
-
-  static uint32_t
-  getVersionMinMinor(MachO::version_min_command &C, bool SDK) {
-    uint32_t VersionOrSDK = (SDK) ? C.sdk : C.version;
-    return (VersionOrSDK >> 8) & 0xff;
-  }
-
-  static uint32_t
-  getVersionMinUpdate(MachO::version_min_command &C, bool SDK) {
-    uint32_t VersionOrSDK = (SDK) ? C.sdk : C.version;
-    return VersionOrSDK & 0xff;
-  }
-
-  static std::string getBuildPlatform(uint32_t platform) {
-    switch (platform) {
-#define PLATFORM(platform, id, name, build_name, target, tapi_target,          \
-                 marketing)                                                    \
-  case MachO::PLATFORM_##platform:                                             \
-    return #name;
-#include "llvm/BinaryFormat/MachO.def"
-    default:
-      std::string ret;
-      raw_string_ostream ss(ret);
-      ss << format_hex(platform, 8, true);
-      return ret;
-    }
-  }
-
-  static std::string getBuildTool(uint32_t tools) {
-    switch (tools) {
-    case MachO::TOOL_CLANG: return "clang";
-    case MachO::TOOL_SWIFT: return "swift";
-    case MachO::TOOL_LD: return "ld";
-    case MachO::TOOL_LLD:
-      return "lld";
-    case MachO::TOOL_DSYMUTIL:
-      return "dsymutil";
-    default:
-      std::string ret;
-      raw_string_ostream ss(ret);
-      ss << format_hex(tools, 8, true);
-      return ret;
-    }
-  }
-
-  static std::string getVersionString(uint32_t version) {
-    uint32_t major = (version >> 16) & 0xffff;
-    uint32_t minor = (version >> 8) & 0xff;
-    uint32_t update = version & 0xff;
-
-    SmallString<32> Version;
-    Version = utostr(major) + "." + utostr(minor);
-    if (update != 0)
-      Version += "." + utostr(update);
-    return std::string(std::string(Version));
-  }
-
 private:
   MachOObjectFile(MemoryBufferRef Object, bool IsLittleEndian, bool Is64Bits,
                   Error &Err, uint32_t UniversalCputype = 0,

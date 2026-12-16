@@ -63,12 +63,6 @@ struct ParallelFunctionPipeline
 
   PreservedAnalyses run(Module &M, ModuleAnalysisManager &MAM);
 
-  void printPipeline(raw_ostream &OS,
-                     function_ref<StringRef(StringRef)> MapClassName2PassName) {
-    OS << "parallel-function";
-    if (EagerlyInvalidate)
-      OS << "<eager-inv>";
-  }
 };
 
 } // end anonymous namespace

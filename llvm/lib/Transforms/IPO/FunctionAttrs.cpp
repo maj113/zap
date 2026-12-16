@@ -1999,14 +1999,6 @@ PreservedAnalyses PostOrderFunctionAttrsPass::run(LazyCallGraph::SCC &C,
   return PA;
 }
 
-void PostOrderFunctionAttrsPass::printPipeline(
-    raw_ostream &OS, function_ref<StringRef(StringRef)> MapClassName2PassName) {
-  static_cast<PassInfoMixin<PostOrderFunctionAttrsPass> *>(this)->printPipeline(
-      OS, MapClassName2PassName);
-  if (SkipNonRecursive)
-    OS << "<skip-non-recursive-function-attrs>";
-}
-
 static bool addNoRecurseAttrsTopDown(Function &F) {
   if (F.doesNotRecurse())
     return false;

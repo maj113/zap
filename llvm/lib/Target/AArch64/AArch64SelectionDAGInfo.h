@@ -26,8 +26,10 @@ class AArch64SelectionDAGInfo : public SelectionDAGGenTargetInfo {
 public:
   AArch64SelectionDAGInfo();
 
+#ifndef NDEBUG
   void verifyTargetNode(const SelectionDAG &DAG,
                         const SDNode *N) const override;
+#endif
 
   SDValue EmitMOPS(unsigned Opcode, SelectionDAG &DAG, const SDLoc &DL,
                    SDValue Chain, SDValue Dst, SDValue SrcOrValue, SDValue Size,

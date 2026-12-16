@@ -245,12 +245,6 @@ public:
   /// to an LLVM basic block.
   const BasicBlock *getBasicBlock() const { return BB; }
 
-  /// Remove the reference to the underlying IR BasicBlock. This is for
-  /// reduction tools and should generally not be used.
-  void clearBasicBlock() {
-    BB = nullptr;
-  }
-
   /// Return the name of the corresponding LLVM basic block, or an empty string.
   LLVM_ABI StringRef getName() const;
 
@@ -1175,10 +1169,6 @@ public:
 
   std::optional<uint64_t> getIrrLoopHeaderWeight() const {
     return IrrLoopHeaderWeight;
-  }
-
-  void setIrrLoopHeaderWeight(uint64_t Weight) {
-    IrrLoopHeaderWeight = Weight;
   }
 
   /// Return probability of the edge from this block to MBB. This method should

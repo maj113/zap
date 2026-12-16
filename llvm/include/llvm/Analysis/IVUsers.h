@@ -149,8 +149,6 @@ public:
 
   LLVM_ABI void releaseMemory();
 
-  LLVM_ABI void print(raw_ostream &OS, const Module * = nullptr) const;
-
 };
 
 class LLVM_ABI IVUsersWrapperPass : public LoopPass {
@@ -170,7 +168,6 @@ public:
 
   void releaseMemory() override;
 
-  void print(raw_ostream &OS, const Module * = nullptr) const override;
 };
 
 }

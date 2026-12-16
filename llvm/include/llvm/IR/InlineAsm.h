@@ -310,7 +310,6 @@ public:
     using RegMayBeFolded = Bitfield::Element<bool, 30, 1>;
     using IsMatched = Bitfield::Element<bool, 31, 1>;
 
-
     unsigned getMatchedOperandNo() const { return Bitfield::get<MatchedOperandNo>(Storage); }
     unsigned getRegClass() const { return Bitfield::get<RegClass>(Storage); }
     bool isMatched() const { return Bitfield::get<IsMatched>(Storage); }
@@ -431,30 +430,6 @@ public:
 
   static AsmDialect getDialect(unsigned ExtraInfo) {
     return ExtraInfo & Extra_AsmDialect ? AD_Intel : AD_ATT;
-  }
-
-  static std::vector<StringRef> getExtraInfoNames(unsigned ExtraInfo) {
-    std::vector<StringRef> Result;
-    if (ExtraInfo & InlineAsm::Extra_HasSideEffects)
-      Result.push_back("sideeffect");
-    if (ExtraInfo & InlineAsm::Extra_MayLoad)
-      Result.push_back("mayload");
-    if (ExtraInfo & InlineAsm::Extra_MayStore)
-      Result.push_back("maystore");
-    if (ExtraInfo & InlineAsm::Extra_IsConvergent)
-      Result.push_back("isconvergent");
-    if (ExtraInfo & InlineAsm::Extra_IsAlignStack)
-      Result.push_back("alignstack");
-    if (ExtraInfo & InlineAsm::Extra_MayUnwind)
-      Result.push_back("unwind");
-
-    AsmDialect Dialect = getDialect(ExtraInfo);
-    if (Dialect == InlineAsm::AD_ATT)
-      Result.push_back("attdialect");
-    if (Dialect == InlineAsm::AD_Intel)
-      Result.push_back("inteldialect");
-
-    return Result;
   }
 
   static StringRef getMemConstraintName(ConstraintCode C) {

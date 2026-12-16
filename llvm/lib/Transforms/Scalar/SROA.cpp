@@ -6292,18 +6292,6 @@ PreservedAnalyses SROAPass::run(Function &F, FunctionAnalysisManager &AM) {
   return PA;
 }
 
-void SROAPass::printPipeline(
-    raw_ostream &OS, function_ref<StringRef(StringRef)> MapClassName2PassName) {
-  static_cast<PassInfoMixin<SROAPass> *>(this)->printPipeline(
-      OS, MapClassName2PassName);
-  OS << '<'
-     << (Options.CFG == SROAOptions::PreserveCFG ? "preserve-cfg"
-                                                 : "modify-cfg");
-  if (Options.AggregateToVector)
-    OS << ";aggregate-to-vector";
-  OS << '>';
-}
-
 SROAPass::SROAPass(SROAOptions Options) : Options(Options) {}
 
 

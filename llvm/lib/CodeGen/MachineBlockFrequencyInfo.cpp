@@ -70,8 +70,6 @@ bool MachineBlockFrequencyInfoWrapperPass::runOnMachineFunction(
   return false;
 }
 
-void MachineBlockFrequencyInfo::print(raw_ostream &OS) { MBFI->print(OS); }
-
 void MachineBlockFrequencyInfo::releaseMemory() { MBFI.reset(); }
 
 BlockFrequency

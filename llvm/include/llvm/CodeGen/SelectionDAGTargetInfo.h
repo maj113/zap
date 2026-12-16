@@ -56,9 +56,12 @@ public:
   /// may raise a floating-point exception.
   virtual bool mayRaiseFPException(unsigned Opcode) const;
 
+#ifndef NDEBUG
   /// Checks that the given target-specific node is valid. Aborts if it is not.
+  /// SelectionDAG::verifyNode, its only caller, exists with assertions only.
   virtual void verifyTargetNode(const SelectionDAG &DAG,
                                 const SDNode *N) const {}
+#endif
 
   /// Emit target-specific code that performs a memcpy.
   /// This can be used by targets to provide code sequences for cases
@@ -231,11 +234,13 @@ public:
     return false;
   }
 
+#ifndef NDEBUG
   void verifyTargetNode(const SelectionDAG &DAG,
                         const SDNode *N) const override {
     if (GenNodeInfo.hasDesc(N->getOpcode()))
       GenNodeInfo.verifyNode(DAG, N);
   }
+#endif
 };
 
 } // end namespace llvm
