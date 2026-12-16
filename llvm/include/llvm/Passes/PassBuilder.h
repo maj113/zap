@@ -221,8 +221,7 @@ public:
   LLVM_ABI void addPGOInstrPassesForO0(ModulePassManager &MPM,
                                        bool RunProfileGen, bool IsCS,
                                        bool AtomicCounterUpdate,
-                                       std::string ProfileFile,
-                                       std::string ProfileRemappingFile);
+                                       std::string ProfileFile);
 
   LLVMContext &getContext() const { return Context; }
 
@@ -272,8 +271,7 @@ private:
 
   void addPGOInstrPasses(ModulePassManager &MPM, OptimizationLevel Level,
                          bool RunProfileGen, bool IsCS,
-                         bool AtomicCounterUpdate, std::string ProfileFile,
-                         std::string ProfileRemappingFile);
+                         bool AtomicCounterUpdate, std::string ProfileFile);
   void addPostPGOLoopRotation(ModulePassManager &MPM, OptimizationLevel Level);
 
   bool isInstrumentedPGOUse() const;

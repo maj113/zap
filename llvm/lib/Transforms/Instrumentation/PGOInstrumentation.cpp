@@ -1571,7 +1571,7 @@ static void verifyFuncBFI(PGOUseFunc &Func, CycleInfo &CI,
 }
 
 static bool annotateAllFunctions(
-    Module &M, StringRef ProfileFileName, StringRef ProfileRemappingFileName,
+    Module &M, StringRef ProfileFileName,
     function_ref<TargetLibraryInfo &(Function &)> LookupTLI,
     function_ref<BranchProbabilityInfo *(Function &)> LookupBPI,
     function_ref<BlockFrequencyInfo *(Function &)> LookupBFI,
@@ -1579,8 +1579,7 @@ static bool annotateAllFunctions(
     bool IsCS) {
   auto &Ctx = M.getContext();
   // Read the counter array from file.
-  auto ReaderOrErr =
-      IndexedInstrProfReader::create(ProfileFileName, ProfileRemappingFileName);
+  auto ReaderOrErr = IndexedInstrProfReader::create(ProfileFileName);
   if (Error E = ReaderOrErr.takeError()) {
     handleAllErrors(std::move(E), [&](const ErrorInfoBase &EI) {
       Ctx.diagnose(
@@ -1716,11 +1715,8 @@ static bool annotateAllFunctions(
   return true;
 }
 
-PGOInstrumentationUse::PGOInstrumentationUse(std::string Filename,
-                                             std::string RemappingFilename,
-                                             bool IsCS)
-    : ProfileFileName(std::move(Filename)),
-      ProfileRemappingFileName(std::move(RemappingFilename)), IsCS(IsCS) {}
+PGOInstrumentationUse::PGOInstrumentationUse(std::string Filename, bool IsCS)
+    : ProfileFileName(std::move(Filename)), IsCS(IsCS) {}
 
 PreservedAnalyses PGOInstrumentationUse::run(Module &M,
                                              ModuleAnalysisManager &MAM) {
@@ -1740,9 +1736,8 @@ PreservedAnalyses PGOInstrumentationUse::run(Module &M,
   };
 
   auto *PSI = &MAM.getResult<ProfileSummaryAnalysis>(M);
-  if (!annotateAllFunctions(M, ProfileFileName, ProfileRemappingFileName,
-                            LookupTLI, LookupBPI, LookupBFI, LookupLI, PSI,
-                            IsCS))
+  if (!annotateAllFunctions(M, ProfileFileName, LookupTLI, LookupBPI,
+                            LookupBFI, LookupLI, PSI, IsCS))
     return PreservedAnalyses::all();
 
   return PreservedAnalyses::none();

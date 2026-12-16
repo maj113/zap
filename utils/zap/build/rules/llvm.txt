@@ -49,8 +49,7 @@ library LLVMDemangle llvm/lib/Demangle/ Demangle ItaniumDemangle MicrosoftDemang
 library LLVMTableGen llvm/lib/TableGen/ DetailedRecordsBackend Error JSONBackend Main Record SetTheory
     StringMatcher StringToOffsetTable TableGenBackend TGLexer TGParser
     INCLUDES llvm/lib/TableGen
-library LLVMProfileData llvm/lib/ProfileData/ InstrProf InstrProfReader InstrProfWriter ItaniumManglingCanonicalizer
-    ProfileSummaryBuilder SymbolRemappingReader
+library LLVMProfileData llvm/lib/ProfileData/ InstrProf InstrProfReader InstrProfWriter ProfileSummaryBuilder
     INCLUDES llvm/lib/ProfileData FLAGS linux:-Werror=global-constructors linux:-Wno-global-constructors DEPENDS
     llvm_tables
 library LLVMOption llvm/lib/Option/ Arg ArgList Option OptTable
