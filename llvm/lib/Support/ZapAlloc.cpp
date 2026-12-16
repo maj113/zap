@@ -27,11 +27,18 @@
 //   slow path.
 // - A span whose blocks are all free goes back to the heap's pool of empty
 //   units, which every class takes from; beyond a few units it goes to the
-//   process's pool, which decommits units beyond a limit. A thread that ends
-//   leaves its heap, with its blocks and spans, to the next thread.
-// - A larger block is a mapping of its own (pages::tryMap), found through a
-//   table by its address; a few freed ones are kept for the next requests of
-//   their size.
+//   process's pool, which decommits units beyond a limit, a batch at a time
+//   and contiguous units together. A thread that ends leaves its heap, with
+//   its blocks and spans, to the next thread.
+// - A larger block of up to 4 MiB is a run of whole units of the region,
+//   freed runs are kept for the next requests of their size up to a limit,
+//   and beyond it their units go to the process's pool. Each map or unmap of
+//   the address space stalls the page faults of the process's other threads
+//   (a full-LTO link maps and unmaps thousands of such blocks), so these
+//   blocks stay in the region.
+// - A block above 4 MiB is a mapping of its own (pages::tryMap), found
+//   through a table by its address; a few freed ones are kept for the next
+//   requests of their size.
 // The heap reserves its address space at the first allocation; nothing runs
 // before main.
 //
@@ -128,6 +135,7 @@ enum SpanState : uint8_t {
   SpanPartial, // On its heap's list of spans with free blocks.
   SpanFull,    // Every block handed out.
   SpanMeta,    // Holds heaps.
+  SpanRun,     // The first unit of a large block; Used holds its units.
 };
 
 /// One per unit of the heap's reservation.
@@ -197,9 +205,11 @@ constexpr size_t CommitStepUnits = 1;
 #else
 constexpr size_t CommitStepUnits = 1024;
 #endif
-// Empty units a heap keeps, and the process's pool keeps committed.
+// Empty units a heap keeps, and the process's pool keeps committed; beyond
+// them, the pool decommits a batch of units at a time.
 constexpr unsigned HeapPoolLimit = 16;
 constexpr unsigned GlobalPoolLimit = 256;
+constexpr unsigned DecommitBatch = 32;
 
 SpinLock RegionLock; // Guards the rest of the reservation's state.
 size_t NumUnits;
@@ -298,24 +308,47 @@ bool takeChunk(Heap *H) {
   return Taken;
 }
 
+/// Decommits the DecommitBatch units last put in the process's pool, a range
+/// of contiguous units at a time. Under RegionLock.
+void decommitBatch() {
+  Span *Batch[DecommitBatch];
+  for (Span *&S : Batch) {
+    S = GlobalPool;
+    GlobalPool = S->Next;
+  }
+  __atomic_store_n(&GlobalPoolCount, GlobalPoolCount - DecommitBatch,
+                   __ATOMIC_RELAXED);
+  for (unsigned I = 1; I < DecommitBatch; ++I)
+    for (unsigned J = I; J && Batch[J] < Batch[J - 1]; --J) {
+      Span *S = Batch[J];
+      Batch[J] = Batch[J - 1];
+      Batch[J - 1] = S;
+    }
+  for (unsigned I = 0; I < DecommitBatch;) {
+    unsigned End = I + 1;
+    while (End < DecommitBatch && Batch[End] == Batch[End - 1] + 1)
+      ++End;
+    pages::decommit(unitAddress(Batch[I]), size_t(End - I) << UnitShift);
+    for (; I < End; ++I) {
+      Batch[I]->Decommitted = !pages::DecommitKeepsAccess;
+      Batch[I]->Next = DecommittedPool;
+      DecommittedPool = Batch[I];
+    }
+  }
+}
+
 /// Moves the units of \p List (linked by Next) to the process's pool,
 /// decommitting those beyond its limit. Under RegionLock.
 void poolUnits(Span *List) {
   while (List) {
     Span *S = List;
     List = S->Next;
-    if (GlobalPoolCount < GlobalPoolLimit) {
-      S->Next = GlobalPool;
-      GlobalPool = S;
-      __atomic_store_n(&GlobalPoolCount, GlobalPoolCount + 1,
-                       __ATOMIC_RELAXED);
-      continue;
-    }
-    pages::decommit(unitAddress(S), UnitSize);
-    S->Decommitted = !pages::DecommitKeepsAccess;
-    S->Next = DecommittedPool;
-    DecommittedPool = S;
+    S->Next = GlobalPool;
+    GlobalPool = S;
+    __atomic_store_n(&GlobalPoolCount, GlobalPoolCount + 1, __ATOMIC_RELAXED);
   }
+  while (GlobalPoolCount >= GlobalPoolLimit + DecommitBatch)
+    decommitBatch();
 }
 
 /// An empty unit for \p H: from its pool, the process's committed pool, its
@@ -455,7 +488,7 @@ void takeRemote(Heap *H) {
   }
 }
 
-LLVM_ATTRIBUTE_NOINLINE void freeRemote(Heap *Owner, void *Block) {
+void freeRemote(Heap *Owner, void *Block) {
   void *Head = __atomic_load_n(&Owner->Remote, __ATOMIC_RELAXED);
   do
     *static_cast<void **>(Block) = Head;
@@ -534,7 +567,73 @@ LLVM_ATTRIBUTE_ALWAYS_INLINE void *allocateSmall(unsigned Class) {
   return allocateSlow(H, Class);
 }
 
-// Large blocks: mappings of their own, in an open-addressing table keyed by
+// Large blocks of up to RunUnits units: runs of the region's units. A freed
+// run waits on the list of its size while the kept runs stay under
+// RunCacheLimit; beyond it, its units go to the process's pool.
+
+constexpr size_t RunUnits = 64;
+constexpr size_t RunCacheLimit = size_t(64) << 20;
+Span *RunCache[RunUnits + 1]; // Under RegionLock.
+size_t RunCacheBytes;
+
+/// A run of at least \p Units units (at most a quarter more), or null when
+/// the region has none; \p Fresh tells whether it reads as zeros.
+void *allocateRun(size_t Units, bool *Fresh) {
+  Span *S = nullptr;
+  bool New = false;
+  RegionLock.lock();
+  for (size_t N = Units; N <= Units + Units / 4 && N <= RunUnits; ++N)
+    if ((S = RunCache[N])) {
+      RunCache[N] = S->Next;
+      RunCacheBytes -= N << UnitShift;
+      break;
+    }
+  if (!S && Units == 1 && GlobalPool) {
+    S = GlobalPool;
+    GlobalPool = S->Next;
+    __atomic_store_n(&GlobalPoolCount, GlobalPoolCount - 1, __ATOMIC_RELAXED);
+    S->Used = 1;
+  }
+  if (!S && Units <= NumUnits - FreshUnit && commitUnits(FreshUnit + Units)) {
+    S = &Region.Spans[FreshUnit];
+    FreshUnit += Units;
+    S->Used = uint32_t(Units);
+    New = true;
+  }
+  RegionLock.unlock();
+  if (!S)
+    return nullptr;
+  S->State = SpanRun;
+  if (Fresh)
+    *Fresh = New;
+  return unitAddress(S);
+}
+
+LLVM_ATTRIBUTE_NOINLINE void freeRun(Span *S) {
+  size_t Units = S->Used;
+  RegionLock.lock();
+  if (RunCacheBytes + (Units << UnitShift) <= RunCacheLimit) {
+    S->Next = RunCache[Units];
+    RunCache[Units] = S;
+    RunCacheBytes += Units << UnitShift;
+  } else {
+    for (size_t I = 0; I < Units; ++I) {
+      S[I].State = SpanUnused;
+      S[I].Next = I + 1 < Units ? &S[I + 1] : nullptr;
+    }
+    poolUnits(S);
+  }
+  RegionLock.unlock();
+}
+
+/// A block of the region another thread owns, or a run.
+LLVM_ATTRIBUTE_NOINLINE void freeOther(Span *S, void *Block) {
+  if (S->State == SpanRun)
+    return freeRun(S);
+  freeRemote(S->Owner, Block);
+}
+
+// Larger blocks: mappings of their own, in an open-addressing table keyed by
 // address (backward-shift deletion). The table's own storage is a mapping.
 
 struct LargeBlock {
@@ -613,12 +712,15 @@ void eraseLarge(LargeBlock *Entry) {
   --LargeCount;
 }
 
-/// A block of \p Bytes at a multiple of \p Alignment, its own mapping;
-/// \p Fresh tells whether it reads as zeros.
+/// A block of \p Bytes at a multiple of \p Alignment: a run, or else its own
+/// mapping; \p Fresh tells whether it reads as zeros.
 LLVM_ATTRIBUTE_NOINLINE void *allocateLarge(size_t Bytes, size_t Alignment,
                                             bool *Fresh) {
   if (Bytes > (size_t(1) << 47))
     return nullptr;
+  if (Bytes <= (RunUnits << UnitShift) && Alignment <= UnitSize)
+    if (void *Block = allocateRun((Bytes + UnitSize - 1) >> UnitShift, Fresh))
+      return Block;
   size_t Need = alignUp(Bytes, PageSize);
   char *Map = nullptr;
   size_t MapBytes = 0;
@@ -687,7 +789,7 @@ size_t largeSize(void *Block) {
   return Bytes;
 }
 
-bool isSmall(const void *Block) {
+bool inRegion(const void *Block) {
   return uintptr_t(Block) - uintptr_t(Region.Base) < Region.Bytes;
 }
 
@@ -700,20 +802,23 @@ LLVM_ATTRIBUTE_ALWAYS_INLINE void *allocate(size_t Bytes) {
 }
 
 LLVM_ATTRIBUTE_ALWAYS_INLINE void deallocate(void *Block) {
-  if (LLVM_LIKELY(isSmall(Block))) {
+  if (LLVM_LIKELY(inRegion(Block))) {
     Span *S = spanOf(Block);
     Heap *H = ThreadHeap;
     if (LLVM_LIKELY(S->Owner == H))
       return freeOwned(H, S, Block);
-    return freeRemote(S->Owner, Block);
+    return freeOther(S, Block);
   }
   if (Block)
     freeLarge(Block);
 }
 
 size_t usableSize(void *Block) {
-  return isSmall(Block) ? Classes.Size[spanOf(Block)->Class]
-                        : largeSize(Block);
+  if (!inRegion(Block))
+    return largeSize(Block);
+  Span *S = spanOf(Block);
+  return S->State == SpanRun ? size_t(S->Used) << UnitShift
+                             : Classes.Size[S->Class];
 }
 
 void *reallocate(void *Block, size_t Bytes) {
