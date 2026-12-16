@@ -64,21 +64,16 @@ class TargetOptions {
 public:
   TargetOptions()
       : NoZerosInBSS(false), GuaranteedTailCallOpt(false),
-        StackSymbolOrdering(true), EnableFastISel(false), UseInitArray(false),
-        FunctionSections(false),
-        DataSections(false), IgnoreXCOFFVisibility(false),
-        XCOFFTracebackTable(true), UniqueSectionNames(true),
+        EnableFastISel(false), UseInitArray(false), FunctionSections(false),
+        DataSections(false), UniqueSectionNames(true),
         SeparateNamedSections(false),
         TrapUnreachable(false), NoTrapAfterNoreturn(false), TLSSize(0),
         EmulatedTLS(false), EnableTLSDESC(false), EnableIPRA(false),
         EmitStackSizeSection(false), EnableMachineOutliner(false),
-        EnableStaticDataPartitioning(false), EnableDefaultMachineVerifier(true),
-        EmitAddrsig(false), EmitCallGraphSection(false),
-        EmitCallSiteInfo(false), EnableDebugEntryValues(false),
-        ValueTrackingVariableLocations(false), ForceDwarfFrameSection(false),
-        DebugStrictDwarf(false), EnableCFIFixup(false), MisExpect(false),
-        XCOFFReadOnlyPointers(false),
-        VerifyArgABICompliance(false) {}
+        EnableStaticDataPartitioning(false), EmitAddrsig(false),
+        EmitCallGraphSection(false), EmitCallSiteInfo(false),
+        ForceDwarfFrameSection(false), DebugStrictDwarf(false),
+        EnableCFIFixup(false), MisExpect(false) {}
 
   /// NoZerosInBSS - By default some codegens place zero-initialized data to
   /// .bss section. This flag disables such behaviour (necessary, e.g. for
@@ -92,12 +87,6 @@ public:
   /// criteria (being at the end of a function, having the same return type
   /// as their parent function, etc.), using an alternate ABI if necessary.
   unsigned GuaranteedTailCallOpt : 1;
-
-  /// StackSymbolOrdering - When true, this will allow CodeGen to order
-  /// the local stack symbols (for code size, code locality, or any other
-  /// heuristics). When false, the local symbols are left in whatever order
-  /// they were generated. Default is true.
-  unsigned StackSymbolOrdering : 1;
 
   /// EnableFastISel - This flag enables fast-path instruction selection
   /// which trades away generated code quality in favor of reducing
@@ -118,12 +107,6 @@ public:
 
   /// Emit data into separate sections.
   unsigned DataSections : 1;
-
-  /// Do not emit visibility attribute for xcoff.
-  unsigned IgnoreXCOFFVisibility : 1;
-
-  /// Emit XCOFF traceback table.
-  unsigned XCOFFTracebackTable : 1;
 
   unsigned UniqueSectionNames : 1;
 
@@ -159,10 +142,6 @@ public:
   /// Enables the StaticDataSplitter pass.
   unsigned EnableStaticDataPartitioning : 1;
 
-  /// Enable Machine verifier at the end of default codegen pipelines. (Only
-  /// used with NPM)
-  unsigned EnableDefaultMachineVerifier : 1;
-
   /// Emit address-significance table.
   unsigned EmitAddrsig : 1;
 
@@ -173,17 +152,6 @@ public:
   /// info, and it is restricted only to optimized code. This can be used for
   /// something else, so that should be controlled in the frontend.
   unsigned EmitCallSiteInfo : 1;
-  /// When set to true, the EnableDebugEntryValues option forces production
-  /// of debug entry values even if the target does not officially support
-  /// it. Useful for testing purposes only. This flag should never be checked
-  /// directly, always use \ref TargetMachine::shouldEmitDebugEntryValues
-  /// instead.
-  unsigned EnableDebugEntryValues : 1;
-
-  // When set to true, use experimental new debug variable location tracking,
-  // which seeks to follow the values of variables rather than their location,
-  // post isel.
-  unsigned ValueTrackingVariableLocations : 1;
 
   /// Emit DWARF debug frame section.
   unsigned ForceDwarfFrameSection : 1;
@@ -198,15 +166,6 @@ public:
   /// When set to true, enable MisExpect Diagnostics
   /// By default, it is set to false
   unsigned MisExpect : 1;
-
-  /// When set to true, const objects with relocatable address values are put
-  /// into the RO data section.
-  unsigned XCOFFReadOnlyPointers : 1;
-
-  /// When set to true, call/return argument extensions of narrow integers
-  /// are verified in the target backend if it cares about them. This is off
-  /// by default and enabled explicitly by each front-end separately.
-  unsigned VerifyArgABICompliance : 1;
 
   /// Name of the stack usage file (i.e., .su file) if user passes
   /// -fstack-usage. If empty, it can be implied that -fstack-usage is not
