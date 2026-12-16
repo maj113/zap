@@ -1597,11 +1597,14 @@ static void fill(Listing* l, Arena* arena, void* buffer) {
     });
     l->filled = true;
 }
+/* Fills each next listing that no thread has taken yet */
+static void fill_listings(Arena* arena, void* buffer) {
+    for (long i; (i = InterlockedIncrement(&next_listing) - 1) < listings.n;)
+        if (!listings.v[i]->filled) fill(listings.v[i], arena, buffer);
+}
 static NTSTATUS NTAPI list_worker(void*) {
     Arena own = {};
-    void* buffer = own.take(65536);
-    for (long i; (i = InterlockedIncrement(&next_listing) - 1) < listings.n;)
-        if (!listings.v[i]->filled) fill(listings.v[i], &own, buffer);
+    fill_listings(&own, own.take(65536));
     RtlExitUserThread(0);
 }
 /* The listing of the directory of path; *name is the name after the / in lower (path in lowercase). */
@@ -1625,12 +1628,13 @@ static void list_directories() {
     for (int i = 0; i < nodes.cap; ++i)
         if (nodes.keys[i] && find_char(nodes.keys[i], '/'))
             listing_of(nodes.keys[i], lowercase(dup(nodes.keys[i])), &name);
-    HANDLE threads[16];
-    int count = config.jobs < 16 ? config.jobs : 16;
+    HANDLE threads[15]; /* and this thread: at most 16 list */
+    int count = (config.jobs < 16 ? config.jobs : 16) - 1;
     for (int i = 0; i < count; ++i)
         RtlCreateUserThread((HANDLE)-1, nullptr, FALSE, 0, 0, 0, list_worker, nullptr, &threads[i],
                             nullptr);
-    NtWaitForMultipleObjects((ULONG)count, threads, 0 /* WaitAll */, FALSE, nullptr);
+    fill_listings(&memory, directory_buffer());
+    if (count) NtWaitForMultipleObjects((ULONG)count, threads, 0 /* WaitAll */, FALSE, nullptr);
     for (int i = 0; i < count; ++i) NtClose(threads[i]);
 }
 static int64_t input_time(const char* path) {
