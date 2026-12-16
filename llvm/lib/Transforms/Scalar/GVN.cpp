@@ -1137,15 +1137,6 @@ void GVNPassImpl::salvageAndRemoveInstruction(Instruction *I) {
   removeInstruction(I);
 }
 
-void GVNPass::printPipeline(
-    raw_ostream &OS, function_ref<StringRef(StringRef)> MapClassName2PassName) {
-  static_cast<PassInfoMixin<GVNPass> *>(this)->printPipeline(
-      OS, MapClassName2PassName);
-
-  // No option is ever set, so none is printed.
-  OS << "<>";
-}
-
 enum class AvailabilityState : char {
   /// We know the block *is not* fully available. This is a fixpoint.
   Unavailable = 0,

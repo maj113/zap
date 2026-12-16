@@ -73,9 +73,6 @@ public:
                                  LoopStandardAnalysisResults &AR,
                                  LPMUpdater &U);
 
-  LLVM_ABI void
-  printPipeline(raw_ostream &OS,
-                function_ref<StringRef(StringRef)> MapClassName2PassName);
 };
 } // end namespace llvm
 

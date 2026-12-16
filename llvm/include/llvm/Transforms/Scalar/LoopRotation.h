@@ -30,10 +30,6 @@ public:
                                  LoopStandardAnalysisResults &AR,
                                  LPMUpdater &U);
 
-  LLVM_ABI void
-  printPipeline(raw_ostream &OS,
-                function_ref<StringRef(StringRef)> MapClassName2PassName);
-
 private:
   const bool EnableHeaderDuplication;
   const bool PrepareForLTO;

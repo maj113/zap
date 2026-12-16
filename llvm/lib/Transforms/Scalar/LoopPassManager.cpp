@@ -38,26 +38,6 @@ PassManager<Loop, LoopAnalysisManager, LoopStandardAnalysisResults &,
   return PA;
 }
 
-void PassManager<Loop, LoopAnalysisManager, LoopStandardAnalysisResults &,
-                 LPMUpdater &>::printPipeline(raw_ostream &OS,
-                                              function_ref<StringRef(StringRef)>
-                                                  MapClassName2PassName) {
-  assert(LoopPasses.size() + LoopNestPasses.size() == IsLoopNestPass.size());
-
-  unsigned IdxLP = 0, IdxLNP = 0;
-  for (unsigned Idx = 0, Size = IsLoopNestPass.size(); Idx != Size; ++Idx) {
-    if (IsLoopNestPass[Idx]) {
-      auto *P = LoopNestPasses[IdxLNP++].get();
-      P->printPipeline(OS, MapClassName2PassName);
-    } else {
-      auto *P = LoopPasses[IdxLP++].get();
-      P->printPipeline(OS, MapClassName2PassName);
-    }
-    if (Idx + 1 < Size)
-      OS << ',';
-  }
-}
-
 // Run both loop passes and loop-nest passes on top-level loop \p L.
 PreservedAnalyses
 LoopPassManager::runWithLoopNestPasses(Loop &L, LoopAnalysisManager &AM,
@@ -171,13 +151,6 @@ LoopPassManager::runWithoutLoopNestPasses(Loop &L, LoopAnalysisManager &AM,
     PA.intersect(std::move(*PassPA));
   }
   return PA;
-}
-
-void FunctionToLoopPassAdaptor::printPipeline(
-    raw_ostream &OS, function_ref<StringRef(StringRef)> MapClassName2PassName) {
-  OS << (UseMemorySSA ? "loop-mssa(" : "loop(");
-  Pass->printPipeline(OS, MapClassName2PassName);
-  OS << ')';
 }
 
 PreservedAnalyses FunctionToLoopPassAdaptor::run(Function &F,

@@ -41,10 +41,6 @@ public:
                                  CGSCCAnalysisManager &AM, LazyCallGraph &CG,
                                  CGSCCUpdateResult &UR);
 
-  LLVM_ABI void
-  printPipeline(raw_ostream &OS,
-                function_ref<StringRef(StringRef)> MapClassName2PassName);
-
 private:
   const bool OnlyMandatory;
 };
@@ -77,10 +73,6 @@ public:
   template <class T> void addLateModulePass(T Pass) {
     AfterCGMPM.addPass(std::move(Pass));
   }
-
-  LLVM_ABI void
-  printPipeline(raw_ostream &OS,
-                function_ref<StringRef(StringRef)> MapClassName2PassName);
 
 private:
   const InlineParams Params;

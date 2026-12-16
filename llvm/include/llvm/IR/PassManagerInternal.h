@@ -44,9 +44,6 @@ private:
   using DestroyTy = void (*)(PassConcept &);
   using RunTy = PreservedAnalyses (*)(PassConcept &, IRUnitT &,
                                       AnalysisManagerT &, ExtraArgTs...);
-  using PrintPipelineTy =
-      void (*)(PassConcept &, raw_ostream &,
-               function_ref<StringRef(StringRef)> MapClassName2PassName);
 
 public:
   struct Deleter {
@@ -61,13 +58,10 @@ private:
 
   DestroyTy Destroy;
   RunTy Run;
-  PrintPipelineTy PrintPipeline;
 
 protected:
-  PassConcept(StringRef Name, bool IsRequired, DestroyTy Destroy, RunTy Run,
-              PrintPipelineTy PrintPipeline)
-      : Name(Name), IsRequired(IsRequired), Destroy(Destroy), Run(Run),
-        PrintPipeline(PrintPipeline) {}
+  PassConcept(StringRef Name, bool IsRequired, DestroyTy Destroy, RunTy Run)
+      : Name(Name), IsRequired(IsRequired), Destroy(Destroy), Run(Run) {}
 
   // Note: this is intentionally not public to catch uses of delete and
   // unique_ptr<PassConcept>.
@@ -82,11 +76,6 @@ public:
   PreservedAnalyses run(IRUnitT &IR, AnalysisManagerT &AM,
                         ExtraArgTs... ExtraArgs) {
     return Run(*this, IR, AM, std::forward<ExtraArgTs>(ExtraArgs)...);
-  }
-
-  void printPipeline(raw_ostream &OS,
-                     function_ref<StringRef(StringRef)> MapClassName2PassName) {
-    PrintPipeline(*this, OS, MapClassName2PassName);
   }
 
   /// Get name of a pass.
@@ -128,15 +117,8 @@ private:
     return getPass(Self).run(IR, AM, ExtraArgs...);
   }
 
-  static void
-  printPipelineImpl(PassConceptT &Self, raw_ostream &OS,
-                    function_ref<StringRef(StringRef)> MapClassName2PassName) {
-    getPass(Self).printPipeline(OS, MapClassName2PassName);
-  }
-
   explicit PassModel(PassT &&Pass)
-      : PassConceptT(PassT::name(), PassT::isRequired(), destroyImpl, runImpl,
-                     printPipelineImpl),
+      : PassConceptT(PassT::name(), PassT::isRequired(), destroyImpl, runImpl),
         Pass(std::move(Pass)) {}
 
 public:
