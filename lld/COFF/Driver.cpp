@@ -2203,9 +2203,6 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
 
   // Write the result.
   writeResult(ctx);
-
-  // Wait for LTO cleanup to complete.
-  symtab.waitForLTOCleanup();
 }
 
 } // namespace lld::coff

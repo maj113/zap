@@ -183,10 +183,6 @@ public:
   /// set) or if a module hook stops the pipeline.
   Error run(raw_pwrite_stream &OS);
 
-  /// Wait for cleanup work started by run() to finish. Full LTO has no
-  /// asynchronous cleanup; this exists so linkers can sequence it uniformly.
-  void waitForCleanup() {}
-
   /// Static method that returns a list of libcall symbols that can be generated
   /// by LTO but might not be visible from bitcode symbol table.
   static SmallVector<const char *> getRuntimeLibcallSymbols(const Triple &TT);

@@ -496,11 +496,6 @@ constexpr const char *saveTempsValues[] = {
 
 LinkerDriver::LinkerDriver(Ctx &ctx) : ctx(ctx) {}
 
-void LinkerDriver::waitForLTOCleanup() {
-  if (lto)
-    lto->waitForLTOCleanup();
-}
-
 void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   ELFOptTable parser;
   opt::InputArgList args = parser.parse(ctx, argsArr.slice(1));
@@ -573,9 +568,6 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     return;
 
   link<ELF64LE>(args);
-
-  // Wait for LTO cleanup to complete.
-  waitForLTOCleanup();
 }
 
 static std::string getRpath(opt::InputArgList &args) {

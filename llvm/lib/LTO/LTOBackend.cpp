@@ -154,8 +154,6 @@ static void runNewPMPasses(const Config &Conf, Module &Mod, TargetMachine *TM,
 
   std::unique_ptr<TargetLibraryInfoImpl> TLII(
       new TargetLibraryInfoImpl(TM->getTargetTriple(), TM->Options.VecLib));
-  if (Conf.Freestanding)
-    TLII->disableAllFunctions();
 
   // Determine whether or not its safe to emit calls to each libfunc. Libfuncs
   // that might have been present in the current LTO unit, but are not, have

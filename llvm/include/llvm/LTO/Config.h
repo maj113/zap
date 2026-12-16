@@ -45,10 +45,6 @@ struct Config {
   unsigned OptLevel = 2;
   bool DisableVerify = false;
 
-  /// Flag to indicate that the optimizer should not assume builtins are present
-  /// on the target.
-  bool Freestanding = false;
-
   /// Run PGO context sensitive IR instrumentation.
   bool RunCSIRInstr = false;
 
