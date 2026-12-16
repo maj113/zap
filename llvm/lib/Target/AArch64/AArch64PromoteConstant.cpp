@@ -118,11 +118,13 @@ private:
   /// the related function, so that the number of inserted load is minimal.
   bool runOnFunction(Function &F, PromotionCacheTy &PromotionCache);
 
-  // This transformation requires dominator info
   void getAnalysisUsage(AnalysisUsage &AU) const override {
     AU.setPreservesCFG();
-    AU.addRequired<DominatorTreeWrapperPass>();
   }
+
+  /// The dominator tree of the function that runOnFunction promotes constants
+  /// in. The pass keeps the CFG, so one tree serves the whole function.
+  DominatorTree DT;
 
   /// Type to store a list of Uses.
   using Uses = SmallVector<std::pair<Instruction *, unsigned>, 4>;
@@ -357,9 +359,6 @@ Instruction *AArch64PromoteConstant::findInsertionPoint(Instruction &User,
 bool AArch64PromoteConstant::isDominated(Instruction *NewPt, Instruction *User,
                                          unsigned OpNo,
                                          InsertionPoints &InsertPts) {
-  DominatorTree &DT = getAnalysis<DominatorTreeWrapperPass>(
-      *NewPt->getParent()->getParent()).getDomTree();
-
   // Traverse all the existing insertion points and check if one is dominating
   // NewPt. If it is, remember that.
   for (auto &IPI : InsertPts) {
@@ -380,8 +379,6 @@ bool AArch64PromoteConstant::isDominated(Instruction *NewPt, Instruction *User,
 bool AArch64PromoteConstant::tryAndMerge(Instruction *NewPt, Instruction *User,
                                          unsigned OpNo,
                                          InsertionPoints &InsertPts) {
-  DominatorTree &DT = getAnalysis<DominatorTreeWrapperPass>(
-      *NewPt->getParent()->getParent()).getDomTree();
   BasicBlock *NewBB = NewPt->getParent();
 
   // Traverse all the existing insertion point and check if one is dominated by
@@ -451,10 +448,6 @@ static void ensurePromotedGV(Function &F, Constant &C,
 void AArch64PromoteConstant::insertDefinitions(Function &F,
                                                GlobalVariable &PromotedGV,
                                                InsertionPoints &InsertPts) {
-#ifndef NDEBUG
-  // Do more checking for debug purposes.
-  DominatorTree &DT = getAnalysis<DominatorTreeWrapperPass>(F).getDomTree();
-#endif
   assert(!InsertPts.empty() && "Empty uses does not need a definition");
 
   for (const auto &IPI : InsertPts) {
@@ -527,6 +520,7 @@ bool AArch64PromoteConstant::runOnFunction(Function &F,
   if (Updates.empty())
     return false;
 
+  DT.recalculate(F);
   promoteConstants(F, Updates, PromotionCache);
   return true;
 }

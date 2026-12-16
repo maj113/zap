@@ -27,7 +27,6 @@
 #include "llvm/PassInfo.h"
 #include "llvm/Support/Compiler.h"
 #include <cassert>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -172,10 +171,6 @@ public:
     return ResultPass;
   }
 
-  /// Find pass that is implementing PI. Initialize pass for Function F.
-  LLVM_ABI std::tuple<Pass *, bool> findImplPass(Pass *P, AnalysisID PI,
-                                                 Function &F);
-
   void addAnalysisImplsPair(AnalysisID PI, Pass *P) {
     if (findImplPass(PI) == P)
       return;
@@ -234,38 +229,6 @@ AnalysisType &Pass::getAnalysisID(AnalysisID PI) const {
   assert(ResultPass &&
          "getAnalysis*() called on an analysis that was not "
          "'required' by pass!");
-  return *(AnalysisType *)ResultPass;
-}
-
-/// getAnalysis<AnalysisType>() - This function is used by subclasses to get
-/// to the analysis information that they claim to use by overriding the
-/// getAnalysisUsage function. If as part of the dependencies, an IR
-/// transformation is triggered (e.g. because the analysis requires
-/// BreakCriticalEdges), and Changed is non null, *Changed is updated.
-template <typename AnalysisType>
-AnalysisType &Pass::getAnalysis(Function &F, bool *Changed) {
-  assert(Resolver &&"Pass has not been inserted into a PassManager object!");
-
-  return getAnalysisID<AnalysisType>(&AnalysisType::ID, F, Changed);
-}
-
-template <typename AnalysisType>
-AnalysisType &Pass::getAnalysisID(AnalysisID PI, Function &F, bool *Changed) {
-  assert(PI && "getAnalysis for unregistered pass!");
-  assert(Resolver && "Pass has not been inserted into a PassManager object!");
-  // PI *must* appear in AnalysisImpls.  Because the number of passes used
-  // should be a small number, we just do a linear search over a (dense)
-  // vector.
-  Pass *ResultPass;
-  bool LocalChanged;
-  std::tie(ResultPass, LocalChanged) = Resolver->findImplPass(this, PI, F);
-
-  assert(ResultPass && "Unable to find requested analysis info");
-  if (Changed)
-    *Changed |= LocalChanged;
-  else
-    assert(!LocalChanged &&
-           "A pass trigged a code update but the update status is lost");
   return *(AnalysisType *)ResultPass;
 }
 

@@ -165,17 +165,8 @@ public:
   template<typename AnalysisType>
   AnalysisType &getAnalysis() const; // Defined in PassAnalysisSupport.h
 
-  template <typename AnalysisType>
-  AnalysisType &
-  getAnalysis(Function &F,
-              bool *Changed = nullptr); // Defined in PassAnalysisSupport.h
-
   template<typename AnalysisType>
   AnalysisType &getAnalysisID(AnalysisID PI) const;
-
-  template <typename AnalysisType>
-  AnalysisType &getAnalysisID(AnalysisID PI, Function &F,
-                              bool *Changed = nullptr);
 
 #ifdef EXPENSIVE_CHECKS
   /// Hash a module in order to detect when a module (or more specific) pass has

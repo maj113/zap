@@ -60,8 +60,12 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/Analysis/BlockFrequencyInfo.h"
+#include "llvm/Analysis/BranchProbabilityInfo.h"
+#include "llvm/Analysis/CycleAnalysis.h"
 #include "llvm/Analysis/OptimizationRemarkEmitter.h"
+#include "llvm/Analysis/PostDominators.h"
 #include "llvm/Analysis/ProfileSummaryInfo.h"
+#include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/CodeGen/LivePhysRegs.h"
 #include "llvm/CodeGen/MachineInstrBundle.h"
 #include "llvm/CodeGen/MachineModuleInfo.h"
@@ -71,6 +75,7 @@
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/DIBuilder.h"
+#include "llvm/IR/Dominators.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/Mangler.h"
 #include "llvm/IR/Module.h"
@@ -390,10 +395,8 @@ struct MachineOutliner : public ModulePass {
     AU.addRequired<TargetPassConfig>();
     AU.addPreserved<MachineModuleInfoWrapperPass>();
     if (RunOutlinerMode == RunOutliner::OptimisticPGO ||
-        RunOutlinerMode == RunOutliner::ConservativePGO) {
-      AU.addRequired<BlockFrequencyInfoWrapperPass>();
+        RunOutlinerMode == RunOutliner::ConservativePGO)
       AU.addRequired<ProfileSummaryInfoWrapperPass>();
-    }
     AU.setPreservesAll();
     ModulePass::getAnalysisUsage(AU);
   }
@@ -1080,6 +1083,27 @@ static bool allowPGOOutlining(RunOutliner RunOutlinerMode,
   return false;
 }
 
+namespace {
+/// The block frequencies of IR function \p F for profile-guided outlining,
+/// with the analyses that they rest on. As a function pass manager of their
+/// own computes them, the library info has no target triple.
+struct IRBlockFrequencies {
+  DominatorTree DT;
+  PostDominatorTree PDT;
+  CycleInfo CI;
+  TargetLibraryInfoImpl TLII{Triple()};
+  TargetLibraryInfo TLI;
+  BranchProbabilityInfo BPI;
+  BlockFrequencyInfo BFI;
+
+  explicit IRBlockFrequencies(Function &F) : DT(F), PDT(F), TLI(TLII, &F) {
+    CI.compute(F);
+    BPI.calculate(F, CI, &TLI, &DT, &PDT);
+    BFI.calculate(F, BPI, CI);
+  }
+};
+} // namespace
+
 void MachineOutliner::populateMapper(InstructionMapper &Mapper, Module &M) {
   // Build instruction mappings for each function in the module. Start by
   // iterating over each Function in M.
@@ -1127,9 +1151,10 @@ void MachineOutliner::populateMapper(InstructionMapper &Mapper, Module &M) {
     }
 
     const TargetInstrInfo *TII = MF->getSubtarget().getInstrInfo();
+    std::optional<IRBlockFrequencies> Freqs;
     BlockFrequencyInfo *BFI = nullptr;
     if (EnableProfileGuidedOutlining && F.hasProfileData())
-      BFI = &getAnalysis<BlockFrequencyInfoWrapperPass>(F).getBFI();
+      BFI = &Freqs.emplace(F).BFI;
     if (RunOutlinerMode == RunOutliner::TargetDefault &&
         !TII->shouldOutlineFromFunctionByDefault(*MF)) {
       LLVM_DEBUG(dbgs() << "SKIP: Target does not want to outline from "

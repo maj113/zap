@@ -298,14 +298,6 @@ public:
   /// AvailableAnalysis appropriately if ProcessAnalysis is true.
   void add(Pass *P, bool ProcessAnalysis = true);
 
-  /// Add RequiredPass into list of lower level passes required by pass P.
-  /// RequiredPass is run on the fly by Pass Manager when P requests it
-  /// through getAnalysis interface.
-  virtual void addLowerLevelRequiredPass(Pass *P, Pass *RequiredPass);
-
-  virtual std::tuple<Pass *, bool> getOnTheFlyPass(Pass *P, AnalysisID PI,
-                                                   Function &F);
-
   /// Initialize available analysis information.
   void initializeAnalysisInfo() {
     AvailableAnalysis.clear();
@@ -313,11 +305,9 @@ public:
   }
 
   /// Populate UsedPasses with analysis pass that are used or required by pass
-  /// P and are available. Populate ReqPassNotAvailable with analysis pass that
-  /// are required by pass P but are not available.
-  void collectRequiredAndUsedAnalyses(
-      SmallVectorImpl<Pass *> &UsedPasses,
-      SmallVectorImpl<AnalysisID> &ReqPassNotAvailable, Pass *P);
+  /// P and are available (every required one is).
+  void collectRequiredAndUsedAnalyses(SmallVectorImpl<Pass *> &UsedPasses,
+                                      Pass *P);
 
   /// All Required analyses should be available to the pass as it runs!  Here
   /// we fill in the AnalysisImpls member of the pass so that it can

@@ -220,22 +220,16 @@ class FunctionPassManagerImpl : public Pass,
                                 public PMDataManager,
                                 public PMTopLevelManager {
   virtual void anchor();
-private:
-  bool wasRun;
+
 public:
   static const PassInfo ID;
   explicit FunctionPassManagerImpl()
-      : Pass(PT_PassManager, ID), PMTopLevelManager(new FPPassManager()),
-        wasRun(false) {}
+      : Pass(PT_PassManager, ID), PMTopLevelManager(new FPPassManager()) {}
 
   /// \copydoc FunctionPassManager::add()
   void add(Pass *P) {
     schedulePass(P);
   }
-
-  // Prepare for running an on the fly pass, freeing memory if needed
-  // from a previous run.
-  void releaseMemoryOnTheFly();
 
   /// run - Execute all of the passes scheduled for execution.  Keep track of
   /// whether any of the passes modifies the module, and if so, return true.
@@ -300,18 +294,6 @@ bool FunctionPassManagerImpl::doFinalization(Module &M) {
   return Changed;
 }
 
-void FunctionPassManagerImpl::releaseMemoryOnTheFly() {
-  if (!wasRun)
-    return;
-  for (unsigned Index = 0; Index < getNumContainedManagers(); ++Index) {
-    FPPassManager *FPPM = getContainedManager(Index);
-    for (unsigned Index = 0; Index < FPPM->getNumContainedPasses(); ++Index) {
-      FPPM->getContainedPass(Index)->releaseMemory();
-    }
-  }
-  wasRun = false;
-}
-
 // Execute all the passes managed by this top level manager.
 // Return true if any function is modified by a pass.
 bool FunctionPassManagerImpl::run(Function &F) {
@@ -324,7 +306,6 @@ bool FunctionPassManagerImpl::run(Function &F) {
   for (unsigned Index = 0; Index < getNumContainedManagers(); ++Index)
     getContainedManager(Index)->cleanup();
 
-  wasRun = true;
   return Changed;
 }
 } // namespace legacy
@@ -342,14 +323,6 @@ public:
   static const PassInfo ID;
   explicit MPPassManager() : Pass(PT_PassManager, ID) {}
 
-  // Delete on the fly managers.
-  ~MPPassManager() override {
-    for (auto &OnTheFlyManager : OnTheFlyManagers) {
-      legacy::FunctionPassManagerImpl *FPP = OnTheFlyManager.second;
-      delete FPP;
-    }
-  }
-
   /// run - Execute all of the passes scheduled for execution.  Keep track of
   /// whether any of the passes modifies the module, and if so, return true.
   bool runOnModule(Module &M);
@@ -361,17 +334,6 @@ public:
   void getAnalysisUsage(AnalysisUsage &Info) const override {
     Info.setPreservesAll();
   }
-
-  /// Add RequiredPass into list of lower level passes required by pass P.
-  /// RequiredPass is run on the fly by Pass Manager when P requests it
-  /// through getAnalysis interface.
-  void addLowerLevelRequiredPass(Pass *P, Pass *RequiredPass) override;
-
-  /// Return function pass corresponding to PassInfo PI, that is
-  /// required by module pass MP. Instantiate analysis pass, by using
-  /// its runOnFunction() for function F.
-  std::tuple<Pass *, bool> getOnTheFlyPass(Pass *MP, AnalysisID PI,
-                                           Function &F) override;
 
   StringRef getPassName() const override { return "Module Pass Manager"; }
 
@@ -386,11 +348,6 @@ public:
   PassManagerType getPassManagerType() const override {
     return PMT_ModulePassManager;
   }
-
- private:
-  /// Collection of on the fly FPPassManagers. These managers manage
-  /// function passes that are required by module passes.
-   MapVector<Pass *, legacy::FunctionPassManagerImpl *> OnTheFlyManagers;
 };
 
 PASS_INFO(MPPassManager, "Module Pass Manager", false, false)
@@ -620,9 +577,7 @@ void PMTopLevelManager::schedulePass(Pass *P) {
           // are already checked are still available.
           checkAnalysis = true;
         } else
-          // Do not schedule this analysis. Lower level analysis
-          // passes are run on the fly.
-          delete AnalysisPass;
+          llvm_unreachable("A pass requires an analysis of a lower level");
       }
     }
   }
@@ -767,7 +722,7 @@ void PMDataManager::removeDeadPasses(Pass *P) {
 
   SmallVector<Pass *, 12> DeadPasses;
 
-  // If this is a on the fly manager then it does not have TPM.
+  // Without a top level manager there are no last uses.
   if (!TPM)
     return;
 
@@ -810,11 +765,10 @@ void PMDataManager::add(Pass *P, bool ProcessAnalysis) {
   // At the moment, this pass is the last user of all required passes.
   SmallVector<Pass *, 12> LastUses;
   SmallVector<Pass *, 8> UsedPasses;
-  SmallVector<AnalysisID, 8> ReqAnalysisNotAvailable;
 
   unsigned PDepth = this->getDepth();
 
-  collectRequiredAndUsedAnalyses(UsedPasses, ReqAnalysisNotAvailable, P);
+  collectRequiredAndUsedAnalyses(UsedPasses, P);
   for (Pass *PUsed : UsedPasses) {
     unsigned RDepth = 0;
 
@@ -846,10 +800,6 @@ void PMDataManager::add(Pass *P, bool ProcessAnalysis) {
     TransferLastUses.clear();
   }
 
-  // Now, take care of required analyses that are not available.
-  for (AnalysisID ID : ReqAnalysisNotAvailable)
-    this->addLowerLevelRequiredPass(P, ID->createPass());
-
   // Take a note of analysis required and made available by this pass.
   // Remove the analysis not preserved by this pass
   removeNotPreservedAnalysis(P);
@@ -859,24 +809,22 @@ void PMDataManager::add(Pass *P, bool ProcessAnalysis) {
   PassVector.push_back(P);
 }
 
-
 /// Populate UP with analysis pass that are used or required by
-/// pass P and are available. Populate RP_NotAvail with analysis
-/// pass that are required by pass P but are not available.
-void PMDataManager::collectRequiredAndUsedAnalyses(
-    SmallVectorImpl<Pass *> &UP, SmallVectorImpl<AnalysisID> &RP_NotAvail,
-    Pass *P) {
+/// pass P and are available. The scheduler made every required analysis
+/// available: a pass cannot require an analysis of a lower level.
+void PMDataManager::collectRequiredAndUsedAnalyses(SmallVectorImpl<Pass *> &UP,
+                                                   Pass *P) {
   AnalysisUsage *AnUsage = TPM->findAnalysisUsage(P);
 
   for (const auto &UsedID : AnUsage->getUsedSet())
     if (Pass *AnalysisPass = findAnalysisPass(UsedID, true))
       UP.push_back(AnalysisPass);
 
-  for (const auto &RequiredID : AnUsage->getRequiredSet())
-    if (Pass *AnalysisPass = findAnalysisPass(RequiredID, true))
-      UP.push_back(AnalysisPass);
-    else
-      RP_NotAvail.push_back(RequiredID);
+  for (const auto &RequiredID : AnUsage->getRequiredSet()) {
+    Pass *AnalysisPass = findAnalysisPass(RequiredID, true);
+    assert(AnalysisPass && "Unable to schedule pass");
+    UP.push_back(AnalysisPass);
+  }
 }
 
 // All Required analyses should be available to the pass as it runs!  Here
@@ -893,8 +841,7 @@ bool PMDataManager::initializeAnalysisImpl(Pass *P, const AnalysisUsage &AU) {
   for (const AnalysisID ID : AU.getRequiredSet()) {
     Pass *Impl = findAnalysisPass(ID, true);
     if (!Impl) {
-      // This may be analysis pass that is initialized on the fly.
-      // If that is not the case then it will raise an assert when it is used.
+      // Freed after its last use: getAnalysis asserts if the pass uses it.
       AllFound = false;
       continue;
     }
@@ -922,28 +869,6 @@ Pass *PMDataManager::findAnalysisPass(AnalysisID AID, bool SearchParent) {
   return nullptr;
 }
 
-/// Add RequiredPass into list of lower level passes required by pass P.
-/// RequiredPass is run on the fly by Pass Manager when P requests it
-/// through getAnalysis interface.
-/// This should be handled by specific pass manager.
-void PMDataManager::addLowerLevelRequiredPass(Pass *P, Pass *RequiredPass) {
-  // Module Level pass may required Function Level analysis info
-  // (e.g. dominator info). Pass manager uses on the fly function pass manager
-  // to provide this on demand. In that case, in Pass manager terminology,
-  // module level pass is requiring lower level analysis info managed by
-  // lower level pass manager.
-
-  // When Pass manager is not able to order required analysis info, Pass manager
-  // checks whether any lower level manager will be able to provide this
-  // analysis info on demand or not.
-  llvm_unreachable("Unable to schedule pass");
-}
-
-std::tuple<Pass *, bool> PMDataManager::getOnTheFlyPass(Pass *P, AnalysisID PI,
-                                                        Function &F) {
-  llvm_unreachable("Unable to find on the fly pass");
-}
-
 // Destructor
 PMDataManager::~PMDataManager() {
   for (Pass *P : PassVector)
@@ -955,11 +880,6 @@ PMDataManager::~PMDataManager() {
 // getAnalysisIfAvailable - Return analysis result or null if it doesn't exist.
 Pass *AnalysisResolver::getAnalysisIfAvailable(AnalysisID ID) const {
   return PM.findAnalysisPass(ID, true);
-}
-
-std::tuple<Pass *, bool>
-AnalysisResolver::findImplPass(Pass *P, AnalysisID AnalysisPI, Function &F) {
-  return PM.getOnTheFlyPass(P, AnalysisPI, F);
 }
 
 namespace llvm {
@@ -1173,12 +1093,6 @@ bool
 MPPassManager::runOnModule(Module &M) {
   bool Changed = false;
 
-  // Initialize on-the-fly passes
-  for (auto &OnTheFlyManager : OnTheFlyManagers) {
-    legacy::FunctionPassManagerImpl *FPP = OnTheFlyManager.second;
-    Changed |= FPP->doInitialization(M);
-  }
-
   // Initialize module passes
   for (unsigned Index = 0; Index < getNumContainedPasses(); ++Index)
     Changed |= getContainedPass(Index)->doInitialization(M);
@@ -1230,66 +1144,7 @@ MPPassManager::runOnModule(Module &M) {
   for (int Index = getNumContainedPasses() - 1; Index >= 0; --Index)
     Changed |= getContainedPass(Index)->doFinalization(M);
 
-  // Finalize on-the-fly passes
-  for (auto &OnTheFlyManager : OnTheFlyManagers) {
-    legacy::FunctionPassManagerImpl *FPP = OnTheFlyManager.second;
-    // We don't know when is the last time an on-the-fly pass is run,
-    // so we need to releaseMemory / finalize here
-    FPP->releaseMemoryOnTheFly();
-    Changed |= FPP->doFinalization(M);
-  }
-
   return Changed;
-}
-
-/// Add RequiredPass into list of lower level passes required by pass P.
-/// RequiredPass is run on the fly by Pass Manager when P requests it
-/// through getAnalysis interface.
-void MPPassManager::addLowerLevelRequiredPass(Pass *P, Pass *RequiredPass) {
-  assert(RequiredPass && "No required pass?");
-  assert(P->getPotentialPassManagerType() == PMT_ModulePassManager &&
-         "Unable to handle Pass that requires lower level Analysis pass");
-  assert((P->getPotentialPassManagerType() <
-          RequiredPass->getPotentialPassManagerType()) &&
-         "Unable to handle Pass that requires lower level Analysis pass");
-
-  legacy::FunctionPassManagerImpl *FPP = OnTheFlyManagers[P];
-  if (!FPP) {
-    FPP = new legacy::FunctionPassManagerImpl();
-    // FPP is the top level manager.
-    FPP->setTopLevelManager(FPP);
-
-    OnTheFlyManagers[P] = FPP;
-  }
-  Pass *FoundPass = nullptr;
-  if (RequiredPass->getPassID()->isAnalysis()) {
-    FoundPass =
-      ((PMTopLevelManager*)FPP)->findAnalysisPass(RequiredPass->getPassID());
-  }
-  if (!FoundPass) {
-    FoundPass = RequiredPass;
-    // This should be guaranteed to add RequiredPass to the passmanager given
-    // that we checked for an available analysis above.
-    FPP->add(RequiredPass);
-  }
-  // Register P as the last user of FoundPass or RequiredPass.
-  SmallVector<Pass *, 1> LU;
-  LU.push_back(FoundPass);
-  FPP->setLastUser(LU,  P);
-}
-
-/// Return function pass corresponding to PassInfo PI, that is
-/// required by module pass MP. Instantiate analysis pass, by using
-/// its runOnFunction() for function F.
-std::tuple<Pass *, bool> MPPassManager::getOnTheFlyPass(Pass *MP, AnalysisID PI,
-                                                        Function &F) {
-  legacy::FunctionPassManagerImpl *FPP = OnTheFlyManagers[MP];
-  assert(FPP && "Unable to find on the fly pass");
-
-  FPP->releaseMemoryOnTheFly();
-  bool Changed = FPP->run(F);
-  return std::make_tuple(((PMTopLevelManager *)FPP)->findAnalysisPass(PI),
-                         Changed);
 }
 
 namespace llvm {
