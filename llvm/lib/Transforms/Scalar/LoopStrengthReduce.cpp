@@ -5857,42 +5857,34 @@ LSRInstance::LSRInstance(Loop *L, IVUsers &IU, ScalarEvolution &SE,
 
 namespace {
 
-class LoopStrengthReduce : public LoopPass {
+/// Canonicalizes the freeze instructions and then reduces the strength of each
+/// loop of a function (runLoopPasses).
+class LoopStrengthReduce : public FunctionPass {
 public:
   static const PassInfo ID; // Pass ID, replacement for typeid
 
-  LoopStrengthReduce();
+  LoopStrengthReduce() : FunctionPass(ID) {}
 
 private:
-  bool runOnLoop(Loop *L, LPPassManager &LPM) override;
+  bool runOnFunction(Function &F) override;
   void getAnalysisUsage(AnalysisUsage &AU) const override;
 };
 
 } // end anonymous namespace
 
-LoopStrengthReduce::LoopStrengthReduce() : LoopPass(ID) {}
-
 void LoopStrengthReduce::getAnalysisUsage(AnalysisUsage &AU) const {
-  // We split critical edges, so we change the CFG.  However, we do update
-  // many analyses if they are around.
-  AU.addPreservedID(LoopSimplifyID);
-
+  // The analyses of canonicalizeFreezeInLoop, then the others of loop strength
+  // reduction. Both preserve LoopSimplify, LoopInfo, the dominator tree and
+  // scalar evolution; this pass preserves all analyses, as the loop pass
+  // manager that ran them did (see LoopPass.h).
   AU.addRequired<LoopInfoWrapperPass>();
-  AU.addPreserved<LoopInfoWrapperPass>();
   AU.addRequiredID(LoopSimplifyID);
-  AU.addRequired<DominatorTreeWrapperPass>();
-  AU.addPreserved<DominatorTreeWrapperPass>();
   AU.addRequired<ScalarEvolutionWrapperPass>();
-  AU.addPreserved<ScalarEvolutionWrapperPass>();
+  AU.addRequired<DominatorTreeWrapperPass>();
   AU.addRequired<AssumptionCacheTracker>();
   AU.addRequired<TargetLibraryInfoWrapperPass>();
-  // Requiring LoopSimplify a second time here prevents IVUsers from running
-  // twice, since LoopSimplify was invalidated by running ScalarEvolution.
-  AU.addRequiredID(LoopSimplifyID);
-  AU.addRequired<IVUsersWrapperPass>();
-  AU.addPreserved<IVUsersWrapperPass>();
   AU.addRequired<TargetTransformInfoWrapperPass>();
-  AU.addPreserved<MemorySSAWrapperPass>();
+  AU.setPreservesAll();
 }
 
 namespace {
@@ -6607,26 +6599,39 @@ static bool ReduceLoopStrength(Loop *L, IVUsers &IU, ScalarEvolution &SE,
   return Changed;
 }
 
-bool LoopStrengthReduce::runOnLoop(Loop *L, LPPassManager & /*LPM*/) {
-  if (skipLoop(L))
-    return false;
-
-  auto &IU = getAnalysis<IVUsersWrapperPass>().getIU();
+bool LoopStrengthReduce::runOnFunction(Function &F) {
   auto &SE = getAnalysis<ScalarEvolutionWrapperPass>().getSE();
   auto &DT = getAnalysis<DominatorTreeWrapperPass>().getDomTree();
   auto &LI = getAnalysis<LoopInfoWrapperPass>().getLoopInfo();
-  const auto &TTI = getAnalysis<TargetTransformInfoWrapperPass>().getTTI(
-      *L->getHeader()->getParent());
-  auto &TLI = getAnalysis<TargetLibraryInfoWrapperPass>().getTLI(
-      *L->getHeader()->getParent());
-  auto *MSSAAnalysis = getAnalysisIfAvailable<MemorySSAWrapperPass>();
-  MemorySSA *MSSA = nullptr;
-  if (MSSAAnalysis)
-    MSSA = &MSSAAnalysis->getMSSA();
-  return ReduceLoopStrength(L, IU, SE, DT, LI, TTI, TLI, MSSA,
-                            /*PreserveLCSSA=*/false);
+  auto CanonicalizeFreeze = [&](Loop &L) {
+    return !F.hasOptNone() && canonicalizeFreezeInLoop(L, SE, DT);
+  };
+  auto Reduce = [&](Loop &L) {
+    // The induction variable users of each loop are found even in an optnone
+    // function, before its check, as the analysis pass did.
+    IVUsers IU(&L, &getAnalysis<AssumptionCacheTracker>().getAssumptionCache(F),
+               &LI, &DT, &SE);
+    if (F.hasOptNone())
+      return false;
+    const auto &TTI = getAnalysis<TargetTransformInfoWrapperPass>().getTTI(F);
+    auto &TLI = getAnalysis<TargetLibraryInfoWrapperPass>().getTLI(F);
+    auto *MSSAAnalysis = getAnalysisIfAvailable<MemorySSAWrapperPass>();
+    MemorySSA *MSSA = nullptr;
+    if (MSSAAnalysis)
+      MSSA = &MSSAAnalysis->getMSSA();
+    return ReduceLoopStrength(&L, IU, SE, DT, LI, TTI, TLI, MSSA,
+                              /*PreserveLCSSA=*/false);
+  };
+  LoopPassBody Passes[] = {
+      {"Canonicalize Freeze Instructions in Loops", CanonicalizeFreeze},
+      {"Loop Strength Reduction", Reduce}};
+  return runLoopPasses(F, LI, Passes);
 }
 
-PASS_INFO(LoopStrengthReduce, "Loop Strength Reduction", false, false)
+LLVM_REQUIRE_CONSTANT_INITIALIZATION const PassInfo LoopStrengthReduce::ID(
+    "Loop Strength Reduction", callDefaultCtor<LoopStrengthReduce>, false,
+    false, /*runsLoopPasses=*/true);
 
-Pass *llvm::createLoopStrengthReducePass() { return new LoopStrengthReduce(); }
+FunctionPass *llvm::createLoopStrengthReducePass() {
+  return new LoopStrengthReduce();
+}

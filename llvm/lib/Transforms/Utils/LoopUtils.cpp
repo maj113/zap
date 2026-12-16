@@ -25,7 +25,6 @@
 #include "llvm/Analysis/InstSimplifyFolder.h"
 #include "llvm/Analysis/LoopAccessAnalysis.h"
 #include "llvm/Analysis/LoopInfo.h"
-#include "llvm/Analysis/LoopPass.h"
 #include "llvm/Analysis/MemorySSA.h"
 #include "llvm/Analysis/MemorySSAUpdater.h"
 #include "llvm/Analysis/ScalarEvolution.h"
@@ -1817,15 +1816,12 @@ void llvm::appendLoopsToWorklist(LoopInfo &LI,
 }
 
 Loop *llvm::cloneLoop(Loop *L, Loop *PL, ValueToValueMapTy &VM,
-                      LoopInfo *LI, LPPassManager *LPM) {
+                      LoopInfo *LI) {
   Loop &New = *LI->AllocateLoop();
   if (PL)
     PL->addChildLoop(&New);
   else
     LI->addTopLevelLoop(&New);
-
-  if (LPM)
-    LPM->addLoop(New);
 
   // Add all of the blocks in L to the new loop.
   for (BasicBlock *BB : L->blocks())
@@ -1834,7 +1830,7 @@ Loop *llvm::cloneLoop(Loop *L, Loop *PL, ValueToValueMapTy &VM,
 
   // Add all of the subloops to the new loop.
   for (Loop *I : *L)
-    cloneLoop(I, &New, VM, LI, LPM);
+    cloneLoop(I, &New, VM, LI);
 
   return &New;
 }

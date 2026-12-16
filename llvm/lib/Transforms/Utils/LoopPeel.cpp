@@ -777,7 +777,7 @@ static void cloneLoopBlocks(
   // Recursively create the new Loop objects for nested loops, if any,
   // to preserve LoopInfo.
   for (Loop *ChildLoop : *L) {
-    cloneLoop(ChildLoop, ParentLoop, VMap, LI, nullptr);
+    cloneLoop(ChildLoop, ParentLoop, VMap, LI);
   }
 
   // Hook-up the control flow for the newly inserted blocks.

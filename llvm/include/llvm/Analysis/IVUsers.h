@@ -15,7 +15,6 @@
 #define LLVM_ANALYSIS_IVUSERS_H
 
 #include "llvm/Analysis/LoopAnalysisManager.h"
-#include "llvm/Analysis/LoopPass.h"
 #include "llvm/Analysis/ScalarEvolutionNormalization.h"
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/ValueHandle.h"
@@ -148,25 +147,6 @@ public:
   bool isEphemeral(const Value *V) const { return EphValues.count(V); }
 
   LLVM_ABI void releaseMemory();
-
-};
-
-class LLVM_ABI IVUsersWrapperPass : public LoopPass {
-  std::unique_ptr<IVUsers> IU;
-
-public:
-  static const PassInfo ID;
-
-  IVUsersWrapperPass();
-
-  IVUsers &getIU() { return *IU; }
-  const IVUsers &getIU() const { return *IU; }
-
-  void getAnalysisUsage(AnalysisUsage &AU) const override;
-
-  bool runOnLoop(Loop *L, LPPassManager &LPM) override;
-
-  void releaseMemory() override;
 
 };
 

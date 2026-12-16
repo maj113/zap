@@ -413,7 +413,7 @@ void TargetPassConfig::noteIRRegionPass(Pass *P) {
   if (!InIRRegion || P->getAsImmutablePass())
     return;
   PassKind Kind = P->getPassKind();
-  if (!AddingSerialPass && (Kind == PT_Function || Kind == PT_Loop)) {
+  if (!AddingSerialPass && Kind == PT_Function) {
     if (!CurIRRange)
       CurIRRange = ++NumIRRanges;
     return;

@@ -1,4 +1,4 @@
-//===- LoopPass.h - LoopPass class ----------------------------------------===//
+//===- LoopPass.h - Loop passes of code generation ------------------------===//
 //
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
@@ -6,107 +6,43 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file defines LoopPass class. All loop optimization
-// and transformation passes are derived from LoopPass.
+// Code generation runs its loop passes (loop strength reduction, the AArch64
+// SVE shuffle optimizations) from function passes. A function pass that runs
+// loop passes requires the analyses that they require, LoopInfo and the
+// dominator tree, and preserves all analyses, as the loop pass manager that
+// ran them did; its PassInfo has the runsLoopPasses flag.
 //
 //===----------------------------------------------------------------------===//
 
 #ifndef LLVM_ANALYSIS_LOOPPASS_H
 #define LLVM_ANALYSIS_LOOPPASS_H
 
-#include "llvm/IR/LegacyPassManagers.h"
-#include "llvm/Pass.h"
+#include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/STLFunctionalExtras.h"
+#include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Compiler.h"
 
 namespace llvm {
 
+class Function;
 class Loop;
 class LoopInfo;
-class LPPassManager;
-class Function;
 
-class LLVM_ABI LoopPass : public Pass {
-public:
-  explicit LoopPass(const PassInfo &pid) : Pass(PT_Loop, pid) {}
-
-  // runOnLoop - This method should be implemented by the subclass to perform
-  // whatever action is necessary for the specified Loop.
-  virtual bool runOnLoop(Loop *L, LPPassManager &LPM) = 0;
-
-  using llvm::Pass::doInitialization;
-  using llvm::Pass::doFinalization;
-
-  // Initialization and finalization hooks.
-  virtual bool doInitialization(Loop *L, LPPassManager &LPM) {
-    return false;
-  }
-
-  // Finalization hook does not supply Loop because at this time
-  // loop nest is completely different.
-  virtual bool doFinalization() { return false; }
-
-  // Check if this pass is suitable for the current LPPassManager, if
-  // available. This pass P is not suitable for a LPPassManager if P
-  // is not preserving higher level analysis info used by other
-  // LPPassManager passes. In such case, pop LPPassManager from the
-  // stack. This will force assignPassManager() to create new
-  // LPPassManger as expected.
-  void preparePassManager(PMStack &PMS) override;
-
-  /// Assign pass manager to manage this pass
-  void assignPassManager(PMStack &PMS, PassManagerType PMT) override;
-
-  ///  Return what kind of Pass Manager can manage this pass.
-  PassManagerType getPotentialPassManagerType() const override {
-    return PMT_LoopPassManager;
-  }
-
-protected:
-  /// Optional passes call this function to check whether the pass should be
-  /// skipped. This is the case when Attribute::OptimizeNone is set or when
-  /// optimization bisect is over the limit.
-  bool skipLoop(const Loop *L) const;
+/// One loop pass: its name (for the size remarks) and its body, which returns
+/// whether it changed the IR.
+struct LoopPassBody {
+  StringRef Name;
+  function_ref<bool(Loop &)> Run;
 };
 
-class LLVM_ABI LPPassManager : public FunctionPass, public PMDataManager {
-public:
-  static const PassInfo ID;
-  explicit LPPassManager();
+/// Runs \p Passes on each loop of \p LI, all passes on one loop before the
+/// next loop, in the order of the loop pass manager: the reverse of a preorder
+/// walk of the loop nests, so inner loops come before their outer loop. Emits
+/// the size remarks (-Rpass-analysis=size-info) of each pass. Returns whether
+/// a pass changed the IR.
+LLVM_ABI bool runLoopPasses(Function &F, LoopInfo &LI,
+                            ArrayRef<LoopPassBody> Passes);
 
-  /// run - Execute all of the passes scheduled for execution.  Keep track of
-  /// whether any of the passes modifies the module, and if so, return true.
-  bool runOnFunction(Function &F) override;
-
-  /// Pass Manager itself does not invalidate any analysis info.
-  // LPPassManager needs LoopInfo.
-  void getAnalysisUsage(AnalysisUsage &Info) const override;
-
-  StringRef getPassName() const override { return "Loop Pass Manager"; }
-
-  PMDataManager *getAsPMDataManager() override { return this; }
-  Pass *getAsPass() override { return this; }
-
-  LoopPass *getContainedPass(unsigned N) {
-    assert(N < PassVector.size() && "Pass number out of range!");
-    LoopPass *LP = static_cast<LoopPass *>(PassVector[N]);
-    return LP;
-  }
-
-  PassManagerType getPassManagerType() const override {
-    return PMT_LoopPassManager;
-  }
-
-public:
-  // Add a new loop into the loop queue.
-  void addLoop(Loop &L);
-
-private:
-  SmallVector<Loop *, 8> LQ;
-  LoopInfo *LI;
-  Loop *CurrentLoop;
-  bool CurrentLoopDeleted;
-};
-
-} // End llvm namespace
+} // end namespace llvm
 
 #endif

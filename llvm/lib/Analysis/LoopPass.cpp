@@ -1,4 +1,4 @@
-//===- LoopPass.cpp - Loop Pass and Loop Pass Manager ---------------------===//
+//===- LoopPass.cpp - Loop passes of code generation ----------------------===//
 //
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
@@ -6,256 +6,65 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file implements LoopPass and LPPassManager. All loop optimization
-// and transformation passes are derived from LoopPass. LPPassManager is
-// responsible for managing LoopPasses.
+// This file implements runLoopPasses (see LoopPass.h).
 //
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Analysis/LoopPass.h"
+#include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/StringMap.h"
 #include "llvm/Analysis/LoopInfo.h"
-#include "llvm/IR/Dominators.h"
-#include "llvm/IR/LLVMContext.h"
+#include "llvm/IR/LegacyPassManagers.h"
 #include "llvm/IR/Module.h"
-#include "llvm/Support/Debug.h"
-#include "llvm/Support/raw_ostream.h"
+
 using namespace llvm;
 
-
-//===----------------------------------------------------------------------===//
-// LPPassManager
-//
-
-PASS_INFO(LPPassManager, "Loop Pass Manager", false, false)
-
-LPPassManager::LPPassManager() : FunctionPass(ID) {
-  LI = nullptr;
-  CurrentLoop = nullptr;
-}
-
-// Insert loop into loop nest (LoopInfo) and loop queue (LQ).
-void LPPassManager::addLoop(Loop &L) {
-  if (L.isOutermost()) {
-    // This is the top level loop.
-    LQ.insert(LQ.begin(), &L);
-    return;
-  }
-
-  // Insert L into the loop queue after the parent loop.
-  for (auto I = LQ.begin(), E = LQ.end(); I != E; ++I) {
-    if (*I == L.getParentLoop()) {
-      LQ.insert(std::next(I), &L);
-      return;
-    }
-  }
-}
-
-// Recurse through all subloops and all loops  into LQ.
 static void addLoopIntoQueue(Loop *L, SmallVectorImpl<Loop *> &LQ) {
   LQ.push_back(L);
   for (Loop *I : reverse(*L))
     addLoopIntoQueue(I, LQ);
 }
 
-/// Pass Manager itself does not invalidate any analysis info.
-void LPPassManager::getAnalysisUsage(AnalysisUsage &Info) const {
-  // LPPassManager needs LoopInfo. In the long term LoopInfo class will
-  // become part of LPPassManager.
-  Info.addRequired<LoopInfoWrapperPass>();
-  Info.addRequired<DominatorTreeWrapperPass>();
-  Info.setPreservesAll();
-}
-
-/// run - Execute all of the passes scheduled for execution.  Keep track of
-/// whether any of the passes modifies the function, and if so, return true.
-bool LPPassManager::runOnFunction(Function &F) {
-  auto &LIWP = getAnalysis<LoopInfoWrapperPass>();
-  LI = &LIWP.getLoopInfo();
-  Module &M = *F.getParent();
-  bool Changed = false;
-
-  // Collect inherited analysis from Module level pass manager.
-  populateInheritedAnalysis(TPM->activeStack);
-
-  // Populate the loop queue in reverse program order. There is no clear need to
-  // process sibling loops in either forward or reverse order. There may be some
-  // advantage in deleting uses in a later loop before optimizing the
-  // definitions in an earlier loop. If we find a clear reason to process in
-  // forward order, then a forward variant of LoopPassManager should be created.
-  //
-  // Note that LoopInfo::iterator visits loops in reverse program
-  // order. Here, reverse_iterator gives us a forward order, and the LoopQueue
-  // reverses the order a third time by popping from the back.
-  for (Loop *L : reverse(*LI))
+bool llvm::runLoopPasses(Function &F, LoopInfo &LI,
+                         ArrayRef<LoopPassBody> Passes) {
+  // LoopInfo::iterator visits loops in reverse program order. Here,
+  // reverse_iterator gives us a forward order, and the queue reverses the
+  // order a third time by popping from the back.
+  SmallVector<Loop *, 8> LQ;
+  for (Loop *L : reverse(LI))
     addLoopIntoQueue(L, LQ);
-
-  if (LQ.empty()) // No loops, skip calling finalizers
+  if (LQ.empty())
     return false;
 
-  // Initialization
-  for (Loop *L : LQ) {
-    for (unsigned Index = 0; Index < getNumContainedPasses(); ++Index) {
-      LoopPass *P = getContainedPass(Index);
-      Changed |= P->doInitialization(L, *this);
-    }
-  }
-
-  // Walk Loops
+  Module &M = *F.getParent();
+  bool Changed = false;
   unsigned InstrCount, FunctionSize = 0;
   StringMap<std::pair<unsigned, unsigned>> FunctionToInstrCount;
   bool EmitICRemark = M.shouldEmitInstrCountChangedRemark();
   // Collect the initial size of the module and the function we're looking at.
   if (EmitICRemark) {
-    InstrCount = initSizeRemarkInfo(M, FunctionToInstrCount);
+    InstrCount = PMDataManager::initSizeRemarkInfo(M, FunctionToInstrCount);
     FunctionSize = F.getInstructionCount();
   }
   while (!LQ.empty()) {
-    CurrentLoopDeleted = false;
-    CurrentLoop = LQ.back();
-
-    // Run all passes on the current Loop.
-    for (unsigned Index = 0; Index < getNumContainedPasses(); ++Index) {
-      LoopPass *P = getContainedPass(Index);
-
-      initializeAnalysisImpl(P);
-
-      bool LocalChanged = false;
-      {
-        PassManagerPrettyStackEntry X(P, *CurrentLoop->getHeader());
-        LocalChanged = P->runOnLoop(CurrentLoop, *this);
-
-
-        Changed |= LocalChanged;
-        if (EmitICRemark) {
-          unsigned NewSize = F.getInstructionCount();
-          // Update the size of the function, emit a remark, and update the
-          // size of the module.
-          if (NewSize != FunctionSize) {
-            int64_t Delta = static_cast<int64_t>(NewSize) -
-                            static_cast<int64_t>(FunctionSize);
-            emitInstrCountChangedRemark(P, M, Delta, InstrCount,
-                                        FunctionToInstrCount, &F);
-            InstrCount = static_cast<int64_t>(InstrCount) + Delta;
-            FunctionSize = NewSize;
-          }
+    Loop &L = *LQ.pop_back_val();
+    for (const LoopPassBody &P : Passes) {
+      Changed |= P.Run(L);
+      if (EmitICRemark) {
+        // Update the size of the function, emit a remark, and update the
+        // size of the module.
+        unsigned NewSize = F.getInstructionCount();
+        if (NewSize != FunctionSize) {
+          int64_t Delta = static_cast<int64_t>(NewSize) -
+                          static_cast<int64_t>(FunctionSize);
+          PMDataManager::emitInstrCountChangedRemark(
+              P.Name, M, Delta, InstrCount, FunctionToInstrCount, &F);
+          InstrCount = static_cast<int64_t>(InstrCount) + Delta;
+          FunctionSize = NewSize;
         }
       }
-
-      if (!CurrentLoopDeleted) {
-        // Manually check that this loop is still healthy. This is done
-        // instead of relying on LoopInfo::verifyLoop since LoopInfo
-        // is a function pass and it's really expensive to verify every
-        // loop in the function every time. That level of checking can be
-        // enabled with the -verify-loop-info option.
-        {
-          CurrentLoop->verifyLoop();
-        }
-        // Then call the regular verifyAnalysis functions.
-        verifyPreservedAnalysis(P);
-      }
-
-      if (LocalChanged)
-        removeNotPreservedAnalysis(P);
-      recordAvailableAnalysis(P);
-      removeDeadPasses(P);
-
-      if (CurrentLoopDeleted)
-        // Do not run other passes on this loop.
-        break;
+      L.verifyLoop();
     }
-
-    // If the loop was deleted, release all the loop passes. This frees up
-    // some memory, and avoids trouble with the pass manager trying to call
-    // verifyAnalysis on them.
-    if (CurrentLoopDeleted) {
-      for (unsigned Index = 0; Index < getNumContainedPasses(); ++Index) {
-        Pass *P = getContainedPass(Index);
-        freePass(P);
-      }
-    }
-
-    // Pop the loop from queue after running all passes.
-    LQ.pop_back();
   }
-
-  // Finalization
-  for (unsigned Index = 0; Index < getNumContainedPasses(); ++Index) {
-    LoopPass *P = getContainedPass(Index);
-    Changed |= P->doFinalization();
-  }
-
   return Changed;
-}
-
-//===----------------------------------------------------------------------===//
-// LoopPass
-
-// Check if this pass is suitable for the current LPPassManager, if
-// available. This pass P is not suitable for a LPPassManager if P
-// is not preserving higher level analysis info used by other
-// LPPassManager passes. In such case, pop LPPassManager from the
-// stack. This will force assignPassManager() to create new
-// LPPassManger as expected.
-void LoopPass::preparePassManager(PMStack &PMS) {
-
-  // Find LPPassManager
-  while (!PMS.empty() &&
-         PMS.top()->getPassManagerType() > PMT_LoopPassManager)
-    PMS.pop();
-
-  // If this pass is destroying high level information that is used
-  // by other passes that are managed by LPM then do not insert
-  // this pass in current LPM. Use new LPPassManager.
-  if (PMS.top()->getPassManagerType() == PMT_LoopPassManager &&
-      !PMS.top()->preserveHigherLevelAnalysis(this))
-    PMS.pop();
-}
-
-/// Assign pass manager to manage this pass.
-void LoopPass::assignPassManager(PMStack &PMS,
-                                 PassManagerType PreferredType) {
-  // Find LPPassManager
-  while (!PMS.empty() &&
-         PMS.top()->getPassManagerType() > PMT_LoopPassManager)
-    PMS.pop();
-
-  LPPassManager *LPPM;
-  if (PMS.top()->getPassManagerType() == PMT_LoopPassManager)
-    LPPM = (LPPassManager*)PMS.top();
-  else {
-    // Create new Loop Pass Manager if it does not exist.
-    assert (!PMS.empty() && "Unable to create Loop Pass Manager");
-    PMDataManager *PMD = PMS.top();
-
-    // [1] Create new Loop Pass Manager
-    LPPM = new LPPassManager();
-    LPPM->populateInheritedAnalysis(PMS);
-
-    // [2] Set up new manager's top level manager
-    PMTopLevelManager *TPM = PMD->getTopLevelManager();
-    TPM->addIndirectPassManager(LPPM);
-
-    // [3] Assign manager to manage this new manager. This may create
-    // and push new managers into PMS
-    Pass *P = LPPM->getAsPass();
-    TPM->schedulePass(P);
-
-    // [4] Push new manager into PMS
-    PMS.push(LPPM);
-  }
-
-  LPPM->add(this);
-}
-
-bool LoopPass::skipLoop(const Loop *L) const {
-  const Function *F = L->getHeader()->getParent();
-  if (!F)
-    return false;
-  // Check for the OptimizeNone attribute.
-  if (F->hasOptNone()) {
-    // FIXME: Report this to dbgs() only once per function.
-    // FIXME: Delete loop from pass manager's queue?
-    return true;
-  }
-  return false;
 }

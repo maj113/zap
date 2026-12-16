@@ -42,7 +42,6 @@ class SCEV;
 class SCEVExpander;
 class SCEVAddRecExpr;
 class TargetLibraryInfo;
-class LPPassManager;
 class Instruction;
 struct RuntimeCheckingPtrGroup;
 class ConditionalInductionDescriptor;
@@ -589,8 +588,8 @@ LLVM_ABI void appendLoopsToWorklist(LoopInfo &,
 
 /// Recursively clone the specified loop and all of its children,
 /// mapping the blocks with the specified map.
-LLVM_ABI Loop *cloneLoop(Loop *L, Loop *PL, ValueToValueMapTy &VM, LoopInfo *LI,
-                         LPPassManager *LPM);
+LLVM_ABI Loop *cloneLoop(Loop *L, Loop *PL, ValueToValueMapTy &VM,
+                         LoopInfo *LI);
 
 /// SCEV bounds of a pointer group: the first accessed byte, the last accessed
 /// byte plus one, and a stride that must be checked to be non-negative, if any.

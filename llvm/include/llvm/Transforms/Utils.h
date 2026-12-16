@@ -18,9 +18,12 @@
 
 namespace llvm {
 
-class ModulePass;
+class DominatorTree;
 class FunctionPass;
-class Pass;
+class Loop;
+class ModulePass;
+class PassInfo;
+class ScalarEvolution;
 
 //===----------------------------------------------------------------------===//
 //
@@ -36,10 +39,12 @@ LLVM_ABI extern const PassInfo &LoopSimplifyID;
 
 //===----------------------------------------------------------------------===//
 //
-// CanonicalizeFreezeInLoops - Canonicalize freeze instructions in loops so they
-// don't block SCEV.
+// CanonicalizeFreezeInLoops - Canonicalize freeze instructions in loop \p L so
+// they don't block SCEV. Loop strength reduction runs it (see
+// createLoopStrengthReducePass). Returns whether it changed the IR.
 //
-LLVM_ABI Pass *createCanonicalizeFreezeInLoopsPass();
+LLVM_ABI bool canonicalizeFreezeInLoop(Loop &L, ScalarEvolution &SE,
+                                       DominatorTree &DT);
 
 //===----------------------------------------------------------------------===//
 // LowerGlobalDtorsLegacy - Lower @llvm.global_dtors by creating wrapper
