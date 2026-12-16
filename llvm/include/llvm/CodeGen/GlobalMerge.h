@@ -23,8 +23,6 @@ struct GlobalMergeOptions {
   unsigned MaxOffset = 0;
   // The minimum size in bytes of each global that should considered in merging.
   unsigned MinSize = 0;
-  bool GroupByUse = true;
-  bool IgnoreSingleUse = true;
   /// Whether we should merge global variables that have external linkage.
   bool MergeExternal = true;
   /// Whether we should merge constant global variables.

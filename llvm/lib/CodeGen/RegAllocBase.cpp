@@ -53,7 +53,6 @@ void RegAllocBase::init(VirtRegMap &vrm, LiveIntervals &lis, LiveRegMatrix &mat,
   MRI->freezeReservedRegs();
   // Keep the shared analysis in step with the set just frozen.
   RegClassInfo->updateReservedRegs(MRI->getReservedRegs());
-  FailedVRegs.clear();
 }
 
 // Visit all the live registers. If they are already assigned to a physical

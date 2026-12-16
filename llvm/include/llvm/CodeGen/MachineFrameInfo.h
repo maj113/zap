@@ -225,10 +225,6 @@ private:
   /// to builtin \@llvm.frameaddress.
   bool FrameAddressTaken = false;
 
-  /// This boolean keeps track of whether there is a call
-  /// to builtin \@llvm.returnaddress.
-  bool ReturnAddressTaken = false;
-
   /// The prolog/epilog code inserter calculates the final stack
   /// offsets for all of the fixed size objects, updating the Objects list
   /// above.  It then updates StackSize to contain the number of bytes that need
@@ -368,8 +364,6 @@ public:
   /// \@llvm.frameaddress in this function.
   bool isFrameAddressTaken() const { return FrameAddressTaken; }
   void setFrameAddressIsTaken(bool T) { FrameAddressTaken = T; }
-
-  void setReturnAddressIsTaken(bool s) { ReturnAddressTaken = s; }
 
   /// Return true if this function requires a split stack prolog, even if it
   /// uses no stack space. This is only meaningful for functions where

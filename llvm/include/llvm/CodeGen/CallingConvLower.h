@@ -172,7 +172,6 @@ private:
   Align MaxStackArgAlign;
   SmallVector<uint32_t, 32> UsedRegs;
   SmallVector<CCValAssign, 4> PendingLocs;
-  SmallVector<ISD::ArgFlagsTy, 4> PendingArgFlags;
 
   // ByValInfo and SmallVector<ByValInfo, 4> ByValRegs:
   //

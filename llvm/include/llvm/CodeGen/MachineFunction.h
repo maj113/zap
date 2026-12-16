@@ -372,7 +372,6 @@ class LLVM_ABI MachineFunction {
   bool HasEHScopes = false;
   bool HasEHFunclets = false;
   bool HasFakeUses = false;
-  bool IsOutlined = false;
 
   /// List of C++ TypeInfo used.
   SmallVector<const GlobalValue *, 0> TypeInfos;
@@ -1203,8 +1202,6 @@ public:
 
   bool hasFakeUses() const { return HasFakeUses; }
   void setHasFakeUses(bool V) { HasFakeUses = V; }
-
-  void setIsOutlined(bool V) { IsOutlined = V; }
 
   /// Find or create an LandingPadInfo for the specified MachineBasicBlock.
   LandingPadInfo &getOrCreateLandingPadInfo(MachineBasicBlock *LandingPad);

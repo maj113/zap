@@ -148,11 +148,6 @@ void CodeMetrics::analyzeBasicBlock(
       }
     }
 
-    if (const AllocaInst *AI = dyn_cast<AllocaInst>(&I)) {
-      if (!AI->isStaticAlloca())
-        this->usesDynamicAlloca = true;
-    }
-
     if (I.getType()->isTokenTy() && I.isUsedOutsideOfBlock(BB)) {
       notDuplicatable = true;
     }
