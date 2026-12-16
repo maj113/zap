@@ -110,28 +110,6 @@ void CallGraph::populateCallGraphNode(CallGraphNode *Node) {
     }
 }
 
-void CallGraph::print(raw_ostream &OS) const {
-  // Print in a deterministic order by sorting CallGraphNodes by name.  We do
-  // this here to avoid slowing down the non-printing fast path.
-
-  SmallVector<CallGraphNode *, 16> Nodes;
-  Nodes.reserve(FunctionMap.size());
-
-  for (const auto &I : *this)
-    Nodes.push_back(I.second.get());
-
-  llvm::sort(Nodes, [](CallGraphNode *LHS, CallGraphNode *RHS) {
-    if (Function *LF = LHS->getFunction())
-      if (Function *RF = RHS->getFunction())
-        return LF->getName() < RF->getName();
-
-    return RHS->getFunction() != nullptr;
-  });
-
-  for (CallGraphNode *CN : Nodes)
-    CN->print(OS);
-}
-
 // getOrInsertFunction - This method is identical to calling operator[], but
 // it will insert a new CallGraphNode for the specified function if one does
 // not already exist.
@@ -148,24 +126,6 @@ CallGraphNode *CallGraph::getOrInsertFunction(const Function *F) {
 //===----------------------------------------------------------------------===//
 // Implementations of the CallGraphNode class methods.
 //
-
-void CallGraphNode::print(raw_ostream &OS) const {
-  if (Function *F = getFunction())
-    OS << "Call graph node for function: '" << F->getName() << "'";
-  else
-    OS << "Call graph node <<null function>>";
-
-  OS << "<<" << this << ">>  #uses=" << getNumReferences() << '\n';
-
-  for (const auto &I : *this) {
-    OS << "  CS<" << I.first << "> calls ";
-    if (Function *FI = I.second->getFunction())
-      OS << "function '" << FI->getName() <<"'\n";
-    else
-      OS << "external node\n";
-  }
-  OS << '\n';
-}
 
 /// removeOneAbstractEdgeTo - Remove one edge associated with a null callsite
 /// from this node to the specified callee function.
@@ -262,14 +222,4 @@ INITIALIZE_PASS(CallGraphWrapperPass, "basiccg", "CallGraph Construction",
 char CallGraphWrapperPass::ID = 0;
 
 void CallGraphWrapperPass::releaseMemory() { G.reset(); }
-
-void CallGraphWrapperPass::print(raw_ostream &OS, const Module *) const {
-  if (!G) {
-    OS << "No call graph has been built!\n";
-    return;
-  }
-
-  // Just delegate.
-  G->print(OS);
-}
 

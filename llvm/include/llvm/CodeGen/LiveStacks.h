@@ -91,7 +91,6 @@ public:
 
   /// init - analysis entry point
   LLVM_ABI void init(MachineFunction &MF);
-  LLVM_ABI void print(raw_ostream &O, const Module *M = nullptr) const;
 };
 
 class LLVM_ABI LiveStacksWrapperLegacy : public MachineFunctionPass {
@@ -111,8 +110,6 @@ public:
   /// runOnMachineFunction - pass entry point
   bool runOnMachineFunction(MachineFunction &) override;
 
-  /// print - Implement the dump method.
-  void print(raw_ostream &O, const Module * = nullptr) const override;
 };
 
 } // end namespace llvm

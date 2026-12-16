@@ -64,9 +64,3 @@ bool MachineDominatorTreeWrapperPass::runOnMachineFunction(MachineFunction &F) {
 }
 
 void MachineDominatorTreeWrapperPass::releaseMemory() { DT.reset(); }
-
-void MachineDominatorTreeWrapperPass::print(raw_ostream &OS,
-                                            const Module *) const {
-  if (DT)
-    DT->print(OS);
-}

@@ -45,8 +45,6 @@ public:
                           const MachineBranchProbabilityInfo &MBPI,
                           const MachineCycleInfo &MCI);
 
-  LLVM_ABI void print(raw_ostream &OS);
-
   LLVM_ABI void releaseMemory();
 
   /// getblockFreq - Return block frequency. Return 0 if we don't have the

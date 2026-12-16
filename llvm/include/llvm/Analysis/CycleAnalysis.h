@@ -37,7 +37,6 @@ public:
   bool runOnFunction(Function &F) override;
   void getAnalysisUsage(AnalysisUsage &AU) const override;
   void releaseMemory() override;
-  void print(raw_ostream &OS, const Module *M = nullptr) const override;
 };
 
 /// Analysis pass which computes a \ref CycleInfo.

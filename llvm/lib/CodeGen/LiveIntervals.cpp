@@ -69,7 +69,7 @@ bool LiveIntervalsWrapperPass::runOnMachineFunction(MachineFunction &MF) {
   LIS.Indexes = &getAnalysis<SlotIndexesWrapperPass>().getSI();
   LIS.DomTree = &getAnalysis<MachineDominatorTreeWrapperPass>().getDomTree();
   LIS.analyze(MF);
-  LLVM_DEBUG(dump());
+  LLVM_DEBUG(LIS.dump());
   return false;
 }
 

@@ -117,16 +117,6 @@ public:
   /// necessary clean up after all passes have run.
   virtual bool doFinalization(Module &) { return false; }
 
-  /// print - Print out the internal state of the pass.  This is called by
-  /// Analyze to print out the contents of an analysis.  Otherwise it is not
-  /// necessary to implement this method.  Beware that the module pointer MAY be
-  /// null.  This automatically forwards to a virtual function that does not
-  /// provide the Module* in case the analysis doesn't need it it can just be
-  /// ignored.
-  virtual void print(raw_ostream &OS, const Module *M) const;
-
-  void dump() const; // dump - Print to stderr.
-
   /// Each pass is responsible for assigning a pass manager to itself.
   /// PMS is the stack of available pass manager.
   virtual void assignPassManager(PMStack &,

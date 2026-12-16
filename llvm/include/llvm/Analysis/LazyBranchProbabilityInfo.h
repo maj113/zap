@@ -101,7 +101,6 @@ public:
 
   bool runOnFunction(Function &F) override;
   void releaseMemory() override;
-  void print(raw_ostream &OS, const Module *M) const override;
 };
 
 /// Helper for client passes to initialize dependent passes for LBPI.

@@ -64,11 +64,6 @@ bool CycleInfoWrapperPass::runOnFunction(Function &Func) {
   return false;
 }
 
-void CycleInfoWrapperPass::print(raw_ostream &OS, const Module *) const {
-  OS << "CycleInfo for function: " << F->getName() << "\n";
-  CI.print(OS);
-}
-
 void CycleInfoWrapperPass::releaseMemory() {
   CI.clear();
   F = nullptr;

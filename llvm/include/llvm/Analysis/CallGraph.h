@@ -90,8 +90,6 @@ public:
   LLVM_ABI CallGraph(CallGraph &&Arg);
   LLVM_ABI ~CallGraph();
 
-  LLVM_ABI void print(raw_ostream &OS) const;
-
   using iterator = FunctionMapTy::iterator;
   using const_iterator = FunctionMapTy::const_iterator;
 
@@ -198,8 +196,6 @@ public:
     assert(i < CalledFunctions.size() && "Invalid index");
     return CalledFunctions[i].second;
   }
-
-  LLVM_ABI void print(raw_ostream &OS) const;
 
   //===---------------------------------------------------------------------
   // Methods to keep a call graph up to date with a function that has been
@@ -339,7 +335,6 @@ public:
   bool runOnModule(Module &M) override;
   void releaseMemory() override;
 
-  void print(raw_ostream &o, const Module *) const override;
 };
 
 //===----------------------------------------------------------------------===//
