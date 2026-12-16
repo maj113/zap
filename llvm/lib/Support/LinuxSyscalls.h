@@ -65,6 +65,7 @@ enum : int {
   MapPrivate = 0x02,
   MapAnonymous = 0x20,
   MapNoReserve = 0x4000,
+  MapFixedNoReplace = 0x100000,
   MadviseDontNeed = 4,
   FutexWaitPrivate = 0 | 128,
   FutexWakePrivate = 1 | 128,

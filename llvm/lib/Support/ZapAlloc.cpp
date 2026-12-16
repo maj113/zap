@@ -62,6 +62,9 @@
 #ifdef _WIN32
 extern "C" __declspec(dllimport) void __stdcall AcquireSRWLockExclusive(void **);
 extern "C" __declspec(dllimport) void __stdcall ReleaseSRWLockExclusive(void **);
+extern "C" __declspec(dllimport) int __stdcall QueryPerformanceCounter(
+    int64_t *);
+extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId();
 #endif
 
 namespace llvm {
@@ -246,6 +249,39 @@ char *unitAddress(const Span *S) {
   return Region.Base + (size_t(S - Region.Spans) << UnitShift);
 }
 
+// Where the region goes: one of 768 places 64 GiB apart in [16 TiB, 64 TiB),
+// far from what the system places itself (low on Windows, high on Linux), at
+// random as the system would. Where the system puts the first reservation, it
+// puts the next ones beside it; behind a large region, the arenas, mappings
+// and stacks of a short process land in address space whose page tables it
+// must make first (a clang -c of an empty file: 5% more cycles on Windows).
+constexpr uintptr_t RegionLow = uintptr_t(16) << 40;
+constexpr uintptr_t RegionSlot = uintptr_t(64) << 30;
+constexpr uintptr_t RegionSlots =
+    ((uintptr_t(64) << 40) - RegionLow) / RegionSlot;
+constexpr unsigned RegionTries = 8;
+
+/// A random number for the region's place: the kernel's on Linux; on Windows,
+/// as Process::GetRandomNumber, the performance counter, the process id and a
+/// stack address, mixed (the system's random numbers are in other DLLs).
+uint64_t regionRandom() {
+  uint64_t Seed = 0;
+#ifdef _WIN32
+  int64_t Counter = 0;
+  QueryPerformanceCounter(&Counter);
+  Seed = uint64_t(Counter) ^ (uint64_t(GetCurrentProcessId()) << 32) ^
+         uint64_t(uintptr_t(&Counter));
+#else
+  if (linux::syscall6(318 /*getrandom*/, reinterpret_cast<long>(&Seed),
+                      sizeof(Seed), 1 /*GRND_NONBLOCK*/, 0, 0, 0) != 8)
+    Seed = uint64_t(uintptr_t(&Seed));
+#endif
+  // SplitMix64's finalizer.
+  Seed = (Seed ^ (Seed >> 30)) * 0xBF58476D1CE4E5B9ull;
+  Seed = (Seed ^ (Seed >> 27)) * 0x94D049BB133111EBull;
+  return Seed ^ (Seed >> 31);
+}
+
 /// Reserves the region and its table. Under RegionLock.
 bool reserveRegion() {
   // Under an address-space limit, half of it at most: the arenas, the large
@@ -257,8 +293,16 @@ bool reserveRegion() {
     size_t Units = Bytes >> UnitShift;
     size_t TableBytes = alignUp(Units * sizeof(Span), UnitSize);
     // A unit more, to align the first unit to its size.
-    char *Base = static_cast<char *>(
-        pages::tryReserve(TableBytes + Bytes + UnitSize));
+    size_t Reserve = TableBytes + Bytes + UnitSize;
+    char *Base = nullptr;
+    uint64_t Random = regionRandom();
+    for (unsigned I = 0; !Base && I < RegionTries; ++I, Random >>= 10) {
+      uintptr_t Place = RegionLow + Random % RegionSlots * RegionSlot;
+      Base = static_cast<char *>(
+          pages::tryReserveAt(reinterpret_cast<void *>(Place), Reserve));
+    }
+    if (!Base)
+      Base = static_cast<char *>(pages::tryReserve(Reserve));
     if (!Base)
       continue;
     Region.Spans = reinterpret_cast<Span *>(Base);
