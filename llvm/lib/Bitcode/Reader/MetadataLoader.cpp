@@ -268,7 +268,8 @@ class MetadataLoader::MetadataLoaderImpl {
   BitstreamCursor &Stream;
   LLVMContext &Context;
   Module &TheModule;
-  MetadataLoaderCallbacks Callbacks;
+  GetTypeByIDFn GetTypeByID;
+  void *Reader;
 
   /// retainedNodes of these subprograms should be cleaned up from incorrectly
   /// scoped local types.
@@ -386,15 +387,13 @@ class MetadataLoader::MetadataLoaderImpl {
     NewDistinctSPs.clear();
   }
 
-  void callMDTypeCallback(Metadata **Val, unsigned TypeID);
-
 public:
   MetadataLoaderImpl(BitstreamCursor &Stream, Module &TheModule,
                      BitcodeReaderValueList &ValueList,
-                     MetadataLoaderCallbacks Callbacks)
+                     GetTypeByIDFn GetTypeByID, void *Reader)
       : MetadataList(TheModule.getContext(), Stream.SizeInBytes()),
         ValueList(ValueList), Stream(Stream), Context(TheModule.getContext()),
-        TheModule(TheModule), Callbacks(std::move(Callbacks)) {}
+        TheModule(TheModule), GetTypeByID(GetTypeByID), Reader(Reader) {}
 
   Error parseMetadata(bool ModuleLevel);
 
@@ -413,14 +412,6 @@ public:
   unsigned size() const { return MetadataList.size(); }
   void shrinkTo(unsigned N) { MetadataList.shrinkTo(N); }
 };
-
-void MetadataLoader::MetadataLoaderImpl::callMDTypeCallback(Metadata **Val,
-                                                            unsigned TypeID) {
-  if (Callbacks.MDType) {
-    (*Callbacks.MDType)(Val, TypeID, Callbacks.GetTypeByID,
-                        Callbacks.GetContainedTypeID);
-  }
-}
 
 /// Parse a METADATA_BLOCK. If ModuleLevel is true then we are parsing
 /// module level metadata.
@@ -563,7 +554,7 @@ Error MetadataLoader::MetadataLoaderImpl::parseOneMetadata(
       return error("Invalid record");
 
     unsigned TyID = Record[0];
-    Type *Ty = Callbacks.GetTypeByID(TyID);
+    Type *Ty = GetTypeByID(Reader, TyID);
     if (!Ty || Ty->isMetadataTy() || Ty->isVoidTy())
       return error("Invalid record");
 
@@ -572,7 +563,6 @@ Error MetadataLoader::MetadataLoaderImpl::parseOneMetadata(
       return error("Invalid value reference from metadata");
 
     Metadata *MD = ValueAsMetadata::get(V);
-    callMDTypeCallback(&MD, TyID);
     MetadataList.assignValue(MD, NextMetadataNo);
     NextMetadataNo++;
     break;
@@ -1673,9 +1663,9 @@ MetadataLoader::MetadataLoader(MetadataLoader &&RHS)
 MetadataLoader::~MetadataLoader() = default;
 MetadataLoader::MetadataLoader(BitstreamCursor &Stream, Module &TheModule,
                                BitcodeReaderValueList &ValueList,
-                               MetadataLoaderCallbacks Callbacks)
+                               GetTypeByIDFn GetTypeByID, void *Reader)
     : Pimpl(std::make_unique<MetadataLoaderImpl>(Stream, TheModule, ValueList,
-                                                 std::move(Callbacks))) {}
+                                                 GetTypeByID, Reader)) {}
 
 Error MetadataLoader::parseMetadata(bool ModuleLevel) {
   return Pimpl->parseMetadata(ModuleLevel);

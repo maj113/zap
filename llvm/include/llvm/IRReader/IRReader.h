@@ -30,8 +30,7 @@ class LLVMContext;
 /// Read the bitcode in \p Buffer.
 LLVM_ABI std::unique_ptr<Module> parseIR(MemoryBufferRef Buffer,
                                          SMDiagnostic &Err,
-                                         LLVMContext &Context,
-                                         ParserCallbacks Callbacks = {});
+                                         LLVMContext &Context);
 
 } // namespace llvm
 

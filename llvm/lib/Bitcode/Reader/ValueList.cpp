@@ -63,7 +63,8 @@ Value *BitcodeReaderValueList::getValueFwdRef(unsigned Idx, Type *Ty,
     if (Ty && Ty != V->getType())
       return nullptr;
 
-    Expected<Value *> MaybeV = MaterializeValueFn(Idx, ConstExprInsertBB);
+    Expected<Value *> MaybeV =
+        MaterializeValueFn(Reader, Idx, ConstExprInsertBB);
     if (!MaybeV) {
       // TODO: We might want to propagate the precise error message here.
       consumeError(MaybeV.takeError());

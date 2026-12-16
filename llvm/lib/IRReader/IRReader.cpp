@@ -32,12 +32,11 @@ static void setError(Error E, StringRef Identifier, SMDiagnostic &Err) {
 }
 
 std::unique_ptr<Module> llvm::parseIR(MemoryBufferRef Buffer, SMDiagnostic &Err,
-                                      LLVMContext &Context,
-                                      ParserCallbacks Callbacks) {
+                                      LLVMContext &Context) {
   if (!checkBitcode(Buffer, Err))
     return nullptr;
   Expected<std::unique_ptr<Module>> ModuleOrErr =
-      parseBitcodeFile(Buffer, Context, Callbacks);
+      parseBitcodeFile(Buffer, Context);
   if (Error E = ModuleOrErr.takeError()) {
     setError(std::move(E), Buffer.getBufferIdentifier(), Err);
     return nullptr;

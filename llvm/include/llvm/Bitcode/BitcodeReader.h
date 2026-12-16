@@ -23,7 +23,6 @@
 #include "llvm/Support/ErrorOr.h"
 #include "llvm/Support/MemoryBufferRef.h"
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -38,46 +37,9 @@ class Metadata;
 class Type;
 class Value;
 
-// Callback to override the data layout string of an imported bitcode module.
-// The first argument is the target triple, the second argument the data layout
-// string from the input, or a default string. It will be used if the callback
-// returns std::nullopt.
-typedef std::function<std::optional<std::string>(StringRef, StringRef)>
-    DataLayoutCallbackFuncTy;
-
-typedef std::function<Type *(unsigned)> GetTypeByIDTy;
-
-typedef std::function<unsigned(unsigned, unsigned)> GetContainedTypeIDTy;
-
-typedef std::function<void(Value *, unsigned, GetTypeByIDTy,
-                           GetContainedTypeIDTy)>
-    ValueTypeCallbackTy;
-
-typedef std::function<void(Metadata **, unsigned, GetTypeByIDTy,
-                           GetContainedTypeIDTy)>
-    MDTypeCallbackTy;
-
 // These functions are for converting Expected/Error values to
 // ErrorOr/std::error_code for compatibility with legacy clients. FIXME:
 // Remove these functions once no longer needed by the C and libLTO APIs.
-
-struct ParserCallbacks {
-  std::optional<DataLayoutCallbackFuncTy> DataLayout;
-  /// The ValueType callback is called for every function definition or
-  /// declaration and allows accessing the type information, also behind
-  /// pointers. This can be useful, when the opaque pointer upgrade cleans all
-  /// type information behind pointers.
-  /// The second argument to ValueTypeCallback is the type ID of the
-  /// function, the two passed functions can be used to extract type
-  /// information.
-  std::optional<ValueTypeCallbackTy> ValueType;
-  /// The MDType callback is called for every value in metadata.
-  std::optional<MDTypeCallbackTy> MDType;
-
-  ParserCallbacks() = default;
-  explicit ParserCallbacks(DataLayoutCallbackFuncTy DataLayout)
-      : DataLayout(DataLayout) {}
-};
 
   struct BitcodeFileContents;
 
@@ -104,7 +66,7 @@ struct ParserCallbacks {
 
     Expected<std::unique_ptr<Module>>
     getModuleImpl(LLVMContext &Context, bool MaterializeAll,
-                  bool ShouldLazyLoadMetadata, ParserCallbacks Callbacks = {});
+                  bool ShouldLazyLoadMetadata);
 
   public:
     StringRef getBuffer() const {
@@ -121,12 +83,11 @@ struct ParserCallbacks {
     /// Read the bitcode module and prepare for lazy deserialization of function
     /// bodies. If ShouldLazyLoadMetadata is true, lazily load metadata as well.
     LLVM_ABI Expected<std::unique_ptr<Module>>
-    getLazyModule(LLVMContext &Context, bool ShouldLazyLoadMetadata,
-                  ParserCallbacks Callbacks = {});
+    getLazyModule(LLVMContext &Context, bool ShouldLazyLoadMetadata);
 
     /// Read the entire bitcode module and return it.
     LLVM_ABI Expected<std::unique_ptr<Module>>
-    parseModule(LLVMContext &Context, ParserCallbacks Callbacks = {});
+    parseModule(LLVMContext &Context);
   };
 
   struct BitcodeFileContents {
@@ -158,8 +119,7 @@ struct ParserCallbacks {
 
   /// Read the specified bitcode file, returning the module.
   LLVM_ABI Expected<std::unique_ptr<Module>>
-  parseBitcodeFile(MemoryBufferRef Buffer, LLVMContext &Context,
-                   ParserCallbacks Callbacks = {});
+  parseBitcodeFile(MemoryBufferRef Buffer, LLVMContext &Context);
 
   /// isBitcodeWrapper - Return true if the given bytes are the magic bytes
   /// for an LLVM IR bitcode wrapper.

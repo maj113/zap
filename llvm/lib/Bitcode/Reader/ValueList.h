@@ -16,8 +16,9 @@
 #include "llvm/IR/ValueHandle.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/StableArray.h"
+#include <algorithm>
 #include <cassert>
-#include <functional>
+#include <limits>
 #include <utility>
 
 namespace llvm {
@@ -41,17 +42,20 @@ class BitcodeReaderValueList {
   /// maximum must be invalid.
   unsigned RefsUpperBound;
 
-  using MaterializeValueFnTy =
-      std::function<Expected<Value *>(unsigned, BasicBlock *)>;
+  /// Materializes value \p ValID for the bitcode reader \p Reader.
+  using MaterializeValueFnTy = Expected<Value *> (*)(void *Reader,
+                                                     unsigned ValID,
+                                                     BasicBlock *InsertBB);
   MaterializeValueFnTy MaterializeValueFn;
+  void *Reader;
 
 public:
   BitcodeReaderValueList(size_t RefsUpperBound,
-                         MaterializeValueFnTy MaterializeValueFn)
+                         MaterializeValueFnTy MaterializeValueFn, void *Reader)
       : ValuePtrs(maxValues(RefsUpperBound)),
         RefsUpperBound(std::min((size_t)std::numeric_limits<unsigned>::max(),
                                 RefsUpperBound)),
-        MaterializeValueFn(MaterializeValueFn) {}
+        MaterializeValueFn(MaterializeValueFn), Reader(Reader) {}
 
   // vector compatibility methods
   unsigned size() const { return ValuePtrs.size(); }

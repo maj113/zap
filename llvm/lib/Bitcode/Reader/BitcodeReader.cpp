@@ -593,8 +593,6 @@ class BitcodeReader : public BitcodeReaderBase, public GVMaterializer {
   std::vector<std::string> BundleTags;
   SmallVector<SyncScope::ID, 8> SSIDs;
 
-  std::optional<ValueTypeCallbackTy> ValueTypeCallback;
-
   /// A list of GUIDs defined by this module. Indexed by ValueID.
   std::vector<GlobalValue::GUID> GUIDList;
 
@@ -609,8 +607,7 @@ public:
 
   /// Main interface to parsing a bitcode buffer.
   /// \returns true if an error occurred.
-  Error parseBitcodeInto(Module *M, bool ShouldLazyLoadMetadata,
-                         ParserCallbacks Callbacks = {});
+  Error parseBitcodeInto(Module *M, bool ShouldLazyLoadMetadata);
 
   static uint64_t decodeSignRotatedValue(uint64_t V);
 
@@ -628,7 +625,6 @@ private:
   unsigned getContainedTypeID(unsigned ID, unsigned Idx = 0);
   unsigned getVirtualTypeID(Type *Ty, ArrayRef<unsigned> ContainedTypeIDs = {});
 
-  void callValueTypeCallback(Value *F, unsigned TypeID);
   Expected<Value *> materializeValue(unsigned ValID, BasicBlock *InsertBB);
   Expected<Constant *> getValueForInitializer(unsigned ID);
 
@@ -800,8 +796,7 @@ private:
   /// a corresponding error code.
   Error parseAlignmentValue(uint64_t Exponent, MaybeAlign &Alignment);
   Error parseAttrKind(uint64_t Code, Attribute::AttrKind *Kind);
-  Error parseModule(uint64_t ResumeBit, bool ShouldLazyLoadMetadata = false,
-                    ParserCallbacks Callbacks = {});
+  Error parseModule(uint64_t ResumeBit, bool ShouldLazyLoadMetadata = false);
 
   Error parseComdatRecord(ArrayRef<uint64_t> Record);
   Error parseGlobalVarRecord(ArrayRef<uint64_t> Record);
@@ -844,10 +839,13 @@ private:
 BitcodeReader::BitcodeReader(BitstreamCursor Stream, StringRef Strtab,
                              LLVMContext &Context)
     : BitcodeReaderBase(std::move(Stream), Strtab), Context(Context),
-      ValueList(this->Stream.SizeInBytes(),
-                [this](unsigned ValID, BasicBlock *InsertBB) {
-                  return materializeValue(ValID, InsertBB);
-                }) {}
+      ValueList(
+          this->Stream.SizeInBytes(),
+          [](void *R, unsigned ValID, BasicBlock *InsertBB) {
+            return static_cast<BitcodeReader *>(R)->materializeValue(ValID,
+                                                                     InsertBB);
+          },
+          this) {}
 
 Error BitcodeReader::materializeForwardReferencedFunctions() {
   if (WillMaterializeAllForwardRefs)
@@ -3413,14 +3411,6 @@ Error BitcodeReader::parseGlobalVarRecord(ArrayRef<uint64_t> Record) {
   return Error::success();
 }
 
-void BitcodeReader::callValueTypeCallback(Value *F, unsigned TypeID) {
-  if (ValueTypeCallback) {
-    (*ValueTypeCallback)(
-        F, TypeID, [this](unsigned I) { return getTypeByID(I); },
-        [this](unsigned I, unsigned J) { return getContainedTypeID(I, J); });
-  }
-}
-
 Error BitcodeReader::parseFunctionRecord(ArrayRef<uint64_t> Record) {
   // v1: [type, callingconv, isproto, linkage, paramattr, alignment, section,
   // visibility, gc, unnamed_addr, prologuedata, dllstorageclass, comdat,
@@ -3464,7 +3454,6 @@ Error BitcodeReader::parseFunctionRecord(ArrayRef<uint64_t> Record) {
   bool isProto = Record[2];
   Func->setLinkage(getDecodedLinkage(Record[3]));
   Func->setAttributes(getAttributes(Record[4]));
-  callValueTypeCallback(Func, FTyID);
 
   MaybeAlign Alignment;
   if (Error Err = parseAlignmentValue(Record[5], Alignment))
@@ -3610,9 +3599,7 @@ Error BitcodeReader::parseGlobalIndirectSymbolRecord(
 }
 
 Error BitcodeReader::parseModule(uint64_t ResumeBit,
-                                 bool ShouldLazyLoadMetadata,
-                                 ParserCallbacks Callbacks) {
-  this->ValueTypeCallback = std::move(Callbacks.ValueType);
+                                 bool ShouldLazyLoadMetadata) {
   if (ResumeBit) {
     if (Error JumpFailed = Stream.JumpToBit(ResumeBit))
       return JumpFailed;
@@ -3639,13 +3626,6 @@ Error BitcodeReader::parseModule(uint64_t ResumeBit,
 
     // Datalayout and triple can't be parsed after this point.
     ResolvedDataLayout = true;
-
-    // Apply override
-    if (Callbacks.DataLayout) {
-      if (auto LayoutOverride = (*Callbacks.DataLayout)(
-              TheModule->getTargetTriple().str(), TentativeDataLayoutStr))
-        TentativeDataLayoutStr = *LayoutOverride;
-    }
 
     // Now the layout string is finalized in TentativeDataLayoutStr. Parse it.
     Expected<DataLayout> MaybeDL = DataLayout::parse(TentativeDataLayoutStr);
@@ -3904,21 +3884,18 @@ Error BitcodeReader::parseModule(uint64_t ResumeBit,
     Record.clear();
   }
 
-  this->ValueTypeCallback = std::nullopt;
   return Error::success();
 }
 
-Error BitcodeReader::parseBitcodeInto(Module *M, bool ShouldLazyLoadMetadata,
-                                      ParserCallbacks Callbacks) {
+Error BitcodeReader::parseBitcodeInto(Module *M, bool ShouldLazyLoadMetadata) {
   TheModule = M;
-  MetadataLoaderCallbacks MDCallbacks;
-  MDCallbacks.GetTypeByID = [&](unsigned ID) { return getTypeByID(ID); };
-  MDCallbacks.GetContainedTypeID = [&](unsigned I, unsigned J) {
-    return getContainedTypeID(I, J);
-  };
-  MDCallbacks.MDType = Callbacks.MDType;
-  MDLoader = MetadataLoader(Stream, *M, ValueList, MDCallbacks);
-  return parseModule(0, ShouldLazyLoadMetadata, Callbacks);
+  MDLoader = MetadataLoader(
+      Stream, *M, ValueList,
+      [](void *R, unsigned ID) {
+        return static_cast<BitcodeReader *>(R)->getTypeByID(ID);
+      },
+      this);
+  return parseModule(0, ShouldLazyLoadMetadata);
 }
 
 Error BitcodeReader::typeCheckLoadStoreInst(Type *ValType, Type *PtrType) {
@@ -6090,8 +6067,7 @@ llvm::getBitcodeFileContents(MemoryBufferRef Buffer) {
 /// everything.
 Expected<std::unique_ptr<Module>>
 BitcodeModule::getModuleImpl(LLVMContext &Context, bool MaterializeAll,
-                             bool ShouldLazyLoadMetadata,
-                             ParserCallbacks Callbacks) {
+                             bool ShouldLazyLoadMetadata) {
   BitstreamCursor Stream(Buffer);
   if (Error JumpFailed = Stream.JumpToBit(ModuleBit))
     return std::move(JumpFailed);
@@ -6102,8 +6078,7 @@ BitcodeModule::getModuleImpl(LLVMContext &Context, bool MaterializeAll,
   M->setMaterializer(R);
 
   // Delay parsing Metadata if ShouldLazyLoadMetadata is true.
-  if (Error Err = R->parseBitcodeInto(M.get(), ShouldLazyLoadMetadata,
-                                      Callbacks))
+  if (Error Err = R->parseBitcodeInto(M.get(), ShouldLazyLoadMetadata))
     return std::move(Err);
 
   if (MaterializeAll) {
@@ -6120,9 +6095,9 @@ BitcodeModule::getModuleImpl(LLVMContext &Context, bool MaterializeAll,
 }
 
 Expected<std::unique_ptr<Module>>
-BitcodeModule::getLazyModule(LLVMContext &Context, bool ShouldLazyLoadMetadata,
-                             ParserCallbacks Callbacks) {
-  return getModuleImpl(Context, false, ShouldLazyLoadMetadata, Callbacks);
+BitcodeModule::getLazyModule(LLVMContext &Context,
+                             bool ShouldLazyLoadMetadata) {
+  return getModuleImpl(Context, false, ShouldLazyLoadMetadata);
 }
 
 static Expected<BitcodeModule> getSingleModule(MemoryBufferRef Buffer) {
@@ -6137,20 +6112,19 @@ static Expected<BitcodeModule> getSingleModule(MemoryBufferRef Buffer) {
 }
 
 Expected<std::unique_ptr<Module>>
-BitcodeModule::parseModule(LLVMContext &Context, ParserCallbacks Callbacks) {
-  return getModuleImpl(Context, true, false, Callbacks);
+BitcodeModule::parseModule(LLVMContext &Context) {
+  return getModuleImpl(Context, true, false);
   // TODO: Restore the use-lists to the in-memory state when the bitcode was
   // written.  We must defer until the Module has been fully materialized.
 }
 
 Expected<std::unique_ptr<Module>>
-llvm::parseBitcodeFile(MemoryBufferRef Buffer, LLVMContext &Context,
-                       ParserCallbacks Callbacks) {
+llvm::parseBitcodeFile(MemoryBufferRef Buffer, LLVMContext &Context) {
   Expected<BitcodeModule> BM = getSingleModule(Buffer);
   if (!BM)
     return BM.takeError();
 
-  return BM->parseModule(Context, Callbacks);
+  return BM->parseModule(Context);
 }
 
 Expected<std::string> llvm::getBitcodeTargetTriple(MemoryBufferRef Buffer) {
