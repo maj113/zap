@@ -14,11 +14,10 @@
 #ifndef LLVM_IR_ATTRIBUTEMASK_H
 #define LLVM_IR_ATTRIBUTEMASK_H
 
-#include "llvm/ADT/SmallString.h"
+#include "llvm/ADT/StringSet.h"
 #include "llvm/IR/Attributes.h"
 #include <bitset>
 #include <cassert>
-#include <set>
 
 namespace llvm {
 
@@ -28,7 +27,7 @@ namespace llvm {
 /// from an existing AttrBuilder, AttributeSet or AttributeList.
 class AttributeMask {
   std::bitset<Attribute::EndAttrKinds> Attrs;
-  std::set<SmallString<32>, std::less<>> TargetDepAttrs;
+  StringSet<> TargetDepAttrs;
 
 public:
   AttributeMask() = default;
@@ -71,7 +70,7 @@ public:
 
   /// Return true if the builder has the specified target-dependent
   /// attribute.
-  bool contains(StringRef A) const { return TargetDepAttrs.count(A); }
+  bool contains(StringRef A) const { return TargetDepAttrs.contains(A); }
 
   /// Return true if the mask contains the specified attribute.
   bool contains(Attribute A) const {
