@@ -134,7 +134,7 @@ struct BackendOptions {
   // -stack-size-section and -call-graph-section.
   bool StackSizeSection = false;
   bool CallGraphSection = false;
-  // -vector-library=<none|Accelerate|Darwin_libsystem_m|LIBMVEC|MASSV|SVML|
+  // -vector-library=<none|Accelerate|Darwin_libsystem_m|LIBMVEC|SVML|
   // sleefgnuabi|ArmPL|AMDLIBM> (empty: none).
   StringRef VectorLibrary;
   // -vectorize-loops[=<bool>] and -vectorize-slp[=<bool>] (-f[no-]vectorize,

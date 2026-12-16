@@ -429,7 +429,6 @@ void tools::addLTOOptions(const ToolChain &ToolChain, const ArgList &Args,
             .Case("Accelerate", "Accelerate")
             .Case("libmvec", "LIBMVEC")
             .Case("AMDLIBM", "AMDLIBM")
-            .Case("MASSV", "MASSV")
             .Case("SVML", "SVML")
             .Case("SLEEF", "sleefgnuabi")
             .Case("Darwin_libsystem_m", "Darwin_libsystem_m")

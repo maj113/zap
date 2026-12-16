@@ -35,7 +35,6 @@ TargetOptions lld::getTargetOptions() {
           .Case("Accelerate", VectorLibrary::Accelerate)
           .Case("Darwin_libsystem_m", VectorLibrary::DarwinLibSystemM)
           .Case("LIBMVEC", VectorLibrary::LIBMVEC)
-          .Case("MASSV", VectorLibrary::MASSV)
           .Case("SVML", VectorLibrary::SVML)
           .Case("sleefgnuabi", VectorLibrary::SLEEFGNUABI)
           .Case("ArmPL", VectorLibrary::ArmPL)
