@@ -17,6 +17,7 @@
 #ifndef LLVM_BITSTREAM_BITCODES_H
 #define LLVM_BITSTREAM_BITCODES_H
 
+#include "llvm/ADT/IntrusiveRefCntPtr.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Bitstream/BitCodeEnums.h"
@@ -106,7 +107,9 @@ public:
 /// BitCodeAbbrev - This class represents an abbreviation record.  An
 /// abbreviation allows a complex record that has redundancy to be stored in a
 /// specialized format instead of the fully-general, fully-vbr, format.
-class BitCodeAbbrev {
+/// The reader shares its abbreviations through the (single-threaded) reference
+/// count; the writer takes them as std::shared_ptr.
+class BitCodeAbbrev : public RefCountedBase<BitCodeAbbrev> {
   SmallVector<BitCodeAbbrevOp, 32> OperandList;
 
 public:

@@ -21,13 +21,11 @@
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/MemoryBufferRef.h"
-#include <algorithm>
 #include <cassert>
 #include <cinttypes>
 #include <climits>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <optional>
 #include <string>
 #include <system_error>
@@ -43,7 +41,7 @@ public:
   /// describe abbreviations that all blocks of the specified ID inherit.
   struct BlockInfo {
     unsigned BlockID = 0;
-    std::vector<std::shared_ptr<BitCodeAbbrev>> Abbrevs;
+    std::vector<IntrusiveRefCntPtr<BitCodeAbbrev>> Abbrevs;
     std::string Name;
     std::vector<std::pair<unsigned, std::string>> RecordNames;
   };
@@ -362,14 +360,14 @@ class BitstreamCursor : SimpleBitstreamCursor {
   // bits.
   unsigned CurCodeSize = 2;
 
-  /// Abbrevs installed at in this block.
-  std::vector<std::shared_ptr<BitCodeAbbrev>> CurAbbrevs;
+  /// Abbrevs installed in the open blocks, the innermost block's last. The
+  /// abbrevs of the current block start at index CurAbbrevsBegin.
+  SmallVector<IntrusiveRefCntPtr<BitCodeAbbrev>, 32> AbbrevStack;
+  unsigned CurAbbrevsBegin = 0;
 
   struct Block {
     unsigned PrevCodeSize;
-    std::vector<std::shared_ptr<BitCodeAbbrev>> PrevAbbrevs;
-
-    explicit Block(unsigned PCS) : PrevCodeSize(PCS) {}
+    unsigned PrevAbbrevsBegin;
   };
 
   /// This tracks the codesize of parent blocks.
@@ -532,7 +530,8 @@ private:
   void popBlockScope() {
     CurCodeSize = BlockScope.back().PrevCodeSize;
 
-    CurAbbrevs = std::move(BlockScope.back().PrevAbbrevs);
+    AbbrevStack.truncate(CurAbbrevsBegin);
+    CurAbbrevsBegin = BlockScope.back().PrevAbbrevsBegin;
     BlockScope.pop_back();
   }
 
@@ -544,10 +543,10 @@ public:
   /// Return the abbreviation for the specified AbbrevId.
   Expected<const BitCodeAbbrev *> getAbbrev(unsigned AbbrevID) {
     unsigned AbbrevNo = AbbrevID - bitc::FIRST_APPLICATION_ABBREV;
-    if (AbbrevNo >= CurAbbrevs.size())
+    if (AbbrevNo >= AbbrevStack.size() - CurAbbrevsBegin)
       return createStringError(
           std::errc::illegal_byte_sequence, "Invalid abbrev number");
-    return CurAbbrevs[AbbrevNo].get();
+    return AbbrevStack[CurAbbrevsBegin + AbbrevNo].get();
   }
 
   /// Read the current record and discard it, returning the code for the record.

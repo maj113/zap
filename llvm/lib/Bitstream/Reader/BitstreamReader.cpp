@@ -26,14 +26,14 @@ static Error error(const char *Message) {
 /// Having read the ENTER_SUBBLOCK abbrevid, enter the block.
 Error BitstreamCursor::EnterSubBlock(unsigned BlockID, unsigned *NumWordsP) {
   // Save the current block's state on BlockScope.
-  BlockScope.push_back(Block(CurCodeSize));
-  BlockScope.back().PrevAbbrevs.swap(CurAbbrevs);
+  BlockScope.push_back({CurCodeSize, CurAbbrevsBegin});
+  CurAbbrevsBegin = static_cast<unsigned>(AbbrevStack.size());
 
-  // Add the abbrevs specific to this block to the CurAbbrevs list.
+  // Add the abbrevs specific to this block to the current block's abbrevs.
   if (BlockInfo) {
     if (const BitstreamBlockInfo::BlockInfo *Info =
             BlockInfo->getBlockInfo(BlockID)) {
-      llvm::append_range(CurAbbrevs, Info->Abbrevs);
+      llvm::append_range(AbbrevStack, Info->Abbrevs);
     }
   }
 
@@ -363,7 +363,7 @@ Expected<unsigned> BitstreamCursor::readRecord(unsigned AbbrevID,
 }
 
 Error BitstreamCursor::ReadAbbrevRecord() {
-  auto Abbv = std::make_shared<BitCodeAbbrev>();
+  IntrusiveRefCntPtr<BitCodeAbbrev> Abbv(new BitCodeAbbrev());
   Expected<uint32_t> MaybeNumOpInfo = ReadVBR(5);
   if (!MaybeNumOpInfo)
     return MaybeNumOpInfo.takeError();
@@ -415,7 +415,7 @@ Error BitstreamCursor::ReadAbbrevRecord() {
 
   if (Abbv->getNumOperandInfos() == 0)
     return error("Abbrev record with no operands");
-  CurAbbrevs.push_back(std::move(Abbv));
+  AbbrevStack.push_back(std::move(Abbv));
 
   return Error::success();
 }
@@ -456,10 +456,10 @@ BitstreamCursor::ReadBlockInfoBlock(bool ReadBlockInfoNames) {
       if (Error Err = ReadAbbrevRecord())
         return Err;
 
-      // ReadAbbrevRecord installs the abbrev in CurAbbrevs.  Move it to the
+      // ReadAbbrevRecord installs the abbrev in AbbrevStack.  Move it to the
       // appropriate BlockInfo.
-      CurBlockInfo->Abbrevs.push_back(std::move(CurAbbrevs.back()));
-      CurAbbrevs.pop_back();
+      CurBlockInfo->Abbrevs.push_back(std::move(AbbrevStack.back()));
+      AbbrevStack.pop_back();
       continue;
     }
 
