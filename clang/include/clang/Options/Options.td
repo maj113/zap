@@ -1974,8 +1974,6 @@ def flto : Flag<["-"], "flto">,
 def fno_lto : Flag<["-"], "fno-lto">,
   Visibility<[ClangOption, CC1Option]>, Group<f_Group>,
   HelpText<"Disable LTO mode (default)">;
-def flto_partitions_EQ : Joined<["-"], "flto-partitions=">, Group<f_Group>,
-  HelpText<"Number of partitions to use for parallel full LTO codegen, ld.lld only.">;
 def fmacro_backtrace_limit_EQ : Joined<["-"], "fmacro-backtrace-limit=">,
   Group<f_Group>, Visibility<[ClangOption, CC1Option]>,
   HelpText<"Set the maximum number of entries to print in a macro expansion backtrace (0 = no limit)">,
@@ -2162,9 +2160,9 @@ def fveclib : Joined<["-"], "fveclib=">, Group<f_Group>,
       "Use the given vector functions library.\n"
       "  Note: -fveclib={ArmPL,SLEEF,libmvec} implies -fno-math-errno.\n"
       "  Note: -fveclib=libmvec on AArch64 requires GLIBC 2.40 or newer.">,
-    Values<"Accelerate,libmvec,MASSV,SVML,SLEEF,Darwin_libsystem_m,ArmPL,AMDLIBM,none">,
+    Values<"Accelerate,libmvec,SVML,SLEEF,Darwin_libsystem_m,ArmPL,AMDLIBM,none">,
     NormalizedValuesScope<"llvm::driver::VectorLibrary">,
-    NormalizedValues<["Accelerate", "LIBMVEC", "MASSV", "SVML", "SLEEF",
+    NormalizedValues<["Accelerate", "LIBMVEC", "SVML", "SLEEF",
                       "Darwin_libsystem_m", "ArmPL", "AMDLIBM", "NoLibrary"]>,
     MarshallingInfoEnum<CodeGenOpts<"VecLib">, "NoLibrary">;
 def fno_lax_vector_conversions : Flag<["-"], "fno-lax-vector-conversions">, Group<f_Group>,

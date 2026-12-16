@@ -382,7 +382,6 @@ struct Config {
   uint64_t commonPageSize;
   uint64_t maxPageSize;
   uint64_t zStackSize;
-  unsigned ltoPartitions;
   unsigned ltoCGThreads;
   unsigned ltoo;
   llvm::CodeGenOptLevel ltoCgo;

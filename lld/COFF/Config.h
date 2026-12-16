@@ -171,8 +171,6 @@ struct Configuration {
   // Used for /opt:lldltocgo=N
   std::optional<unsigned> ltoCgo;
 
-  // Used for /opt:lldltopartitions=N
-  unsigned ltoPartitions = 1;
   // --lto-cg-threads=N: machine code generation of the merged module on N
   // threads with the single-threaded output (1: off).
   unsigned ltoCGThreads = 1;

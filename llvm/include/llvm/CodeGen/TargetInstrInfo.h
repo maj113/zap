@@ -275,7 +275,6 @@ public:
   }
 
   unsigned getCatchReturnOpcode() const { return CatchRetOpcode; }
-  unsigned getReturnOpcode() const { return ReturnOpcode; }
 
   /// Returns the actual stack pointer adjustment made by an instruction
   /// as part of a call sequence. By default, only call frame setup/destroy

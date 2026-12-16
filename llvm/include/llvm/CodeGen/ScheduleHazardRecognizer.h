@@ -42,8 +42,6 @@ public:
     NoopHazard     // This instruction can't be emitted, and needs noops.
   };
 
-  unsigned getMaxLookAhead() const { return MaxLookAhead; }
-
   bool isEnabled() const { return MaxLookAhead != 0; }
 
   /// atIssueLimit - Return true if no more instructions may be issued in this

@@ -45,8 +45,6 @@ public:
   bool isIndirect()      const { return !IsRegister; }
   bool isReg()           const { return IsRegister; }
   unsigned getReg()      const { return Register; }
-  void setIsRegister(bool Is)  { IsRegister = Is; }
-  void setRegister(unsigned R) { Register = R; }
 };
 
 inline bool operator!=(const MachineLocation &LHS, const MachineLocation &RHS) {

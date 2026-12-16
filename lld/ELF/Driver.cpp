@@ -1253,7 +1253,6 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
   else
     ErrAlways(ctx) << "invalid codegen optimization level for LTO: " << ltoCgo;
   ctx.arg.ltoObjPath = args.getLastArgValue(OPT_lto_obj_path_eq);
-  ctx.arg.ltoPartitions = args::getInteger(args, OPT_lto_partitions, 1);
   ctx.arg.ltoCGThreads = args::getInteger(args, OPT_lto_cg_threads, 1);
   ctx.arg.mapFile = args.getLastArgValue(OPT_Map);
   ctx.arg.mmapOutputFile =
@@ -1492,8 +1491,6 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
   }
   ctx.arg.threadCount = parallel::strategy.compute_thread_count();
 
-  if (ctx.arg.ltoPartitions == 0)
-    ErrAlways(ctx) << "--lto-partitions: number of threads must be > 0";
   if (ctx.arg.ltoCGThreads == 0)
     ErrAlways(ctx) << "--lto-cg-threads: number of threads must be > 0";
 

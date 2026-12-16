@@ -433,10 +433,8 @@ public:
 
   // Returns count of byval arguments that are to be stored (even partly)
   // in registers.
-  unsigned getInRegsParamsCount() const { return ByValRegs.size(); }
 
   // Returns count of byval in-regs arguments processed.
-  unsigned getInRegsParamsProcessed() const { return InRegsParamsProcessed; }
 
   // Get information about N-th byval parameter that is stored in registers.
   // Here "ByValParamIndex" is N.

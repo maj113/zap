@@ -136,7 +136,6 @@ public:
   const Triple &getTargetTriple() const { return TargetTriple; }
   StringRef getTargetCPU() const { return TargetCPU; }
   StringRef getTargetFeatureString() const { return TargetFS; }
-  void setTargetFeatureString(StringRef FS) { TargetFS = std::string(FS); }
 
   /// Returns the effective target ABI name: the "target-abi" module flag if
   /// present, otherwise the -target-abi option. This is a pure query; call
@@ -238,7 +237,6 @@ public:
   const MCSubtargetInfo &getMCSubtargetInfo(StringRef CPU, StringRef FS);
 
   bool requiresStructuredCFG() const { return RequireStructuredCFG; }
-  void setRequiresStructuredCFG(bool Value) { RequireStructuredCFG = Value; }
 
   /// Return true if this target can lower exceptions using \p Model. Used to
   /// guard scheduling of the exception-handling preparation passes.
@@ -310,10 +308,6 @@ public:
   void setSupportsDebugEntryValues(bool Enable) {
     SupportsDebugEntryValues = Enable;
   }
-  void setEnableDefaultMachineVerifier(bool Enable) {
-    Options.EnableDefaultMachineVerifier = Enable;
-  }
-
   void setCFIFixup(bool Enable) { Options.EnableCFIFixup = Enable; }
 
   bool getUniqueSectionNames() const { return Options.UniqueSectionNames; }
@@ -346,14 +340,6 @@ public:
 
   void setPGOOption(std::optional<PGOOptions> PGOOpt) { PGOOption = PGOOpt; }
   const std::optional<PGOOptions> &getPGOOption() const { return PGOOption; }
-
-  /// If the specified generic pointer could be assumed as a pointer to a
-  /// specific address space, return that address space.
-  ///
-  /// Under offloading programming, the offloading target may be passed with
-  /// values only prepared on the host side and could assume certain
-  /// properties.
-  virtual unsigned getAssumedAddrSpace(const Value *V) const { return -1; }
 
   /// If the specified predicate checks whether a generic pointer falls within
   /// a specified address space, return that generic pointer and the address
@@ -422,21 +408,6 @@ public:
   /// (e.g. stack) the target returns the corresponding address space.
   virtual unsigned getAddressSpaceForPseudoSourceKind(unsigned Kind) const {
     return 0;
-  }
-
-  /// Entry point for module splitting. Targets can implement custom module
-  /// splitting logic, mainly used by LTO for --lto-partitions.
-  ///
-  /// On success, this guarantees that between 1 and \p NumParts modules were
-  /// created and passed to \p ModuleCallBack.
-  ///
-  /// \returns `true` if the module was split, `false` otherwise. When  `false`
-  /// is returned, it is assumed that \p ModuleCallback has never been called
-  /// and \p M has not been modified.
-  virtual bool splitModule(
-      Module &M, unsigned NumParts,
-      function_ref<void(std::unique_ptr<Module> MPart)> ModuleCallback) {
-    return false;
   }
 
   /// Create a pass configuration object to be used by addPassToEmitX methods

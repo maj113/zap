@@ -264,9 +264,6 @@ public:
       ClearInsertionPoint();
   }
 
-  /// Get the floating point math metadata being used.
-  MDNode *getDefaultFPMathTag() const { return DefaultFPMathTag; }
-
   /// Get the flags to be applied to created floating point ops
   FastMathFlags getFastMathFlags() const { return FMF; }
 
@@ -274,9 +271,6 @@ public:
 
   /// Clear the fast-math flags.
   void clearFastMathFlags() { FMF.clear(); }
-
-  /// Set the floating point math metadata to be used.
-  void setDefaultFPMathTag(MDNode *FPMathTag) { DefaultFPMathTag = FPMathTag; }
 
   /// Set the fast-math flags to be used with generated fp-math operators
   void setFastMathFlags(FastMathFlags NewFMF) { FMF = NewFMF; }
@@ -399,7 +393,6 @@ public:
       Builder.DefaultOperandBundles = DefaultOperandBundles;
     }
   };
-
 
   //===--------------------------------------------------------------------===//
   // Miscellaneous creation methods.

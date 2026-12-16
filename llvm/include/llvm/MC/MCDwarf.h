@@ -413,8 +413,6 @@ public:
 
   void resetFileTable() { Header.resetFileTable(); }
 
-  bool hasRootFile() const { return !Header.RootFile.Name.empty(); }
-
   MCDwarfFile &getRootFile() { return Header.RootFile; }
   const MCDwarfFile &getRootFile() const { return Header.RootFile; }
 

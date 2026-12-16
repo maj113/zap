@@ -956,8 +956,6 @@ public:
     return getRawNumberOfSymbols();
   }
 
-  uint32_t getStringTableSize() const { return StringTableSize; }
-
   const export_directory_table_entry *getExportTable() const {
     return ExportDirectory;
   }
@@ -972,7 +970,6 @@ public:
     return reinterpret_cast<const coff_load_configuration64 *>(LoadConfig);
   }
 
-  const chpe_metadata *getCHPEMetadata() const { return CHPEMetadata; }
   const coff_dynamic_reloc_table *getDynamicRelocTable() const {
     return DynamicRelocTable;
   }
@@ -1050,12 +1047,9 @@ public:
     return reinterpret_cast<const dos_header *>(base());
   }
 
-  const coff_file_header *getCOFFHeader() const { return COFFHeader; }
   const coff_bigobj_file_header *getCOFFBigObjHeader() const {
     return COFFBigObjHeader;
   }
-  const pe32_header *getPE32Header() const { return PE32Header; }
-  const pe32plus_header *getPE32PlusHeader() const { return PE32PlusHeader; }
 
   const data_directory *getDataDirectory(uint32_t index) const;
   Expected<const coff_section *> getSection(int32_t index) const;
@@ -1214,13 +1208,10 @@ struct FpoData {
   support::ulittle16_t Attributes;
 
   // cbProlog: # bytes in prolog
-  int getPrologSize() const { return Attributes & 0xF; }
 
   // cbRegs: # regs saved
-  int getNumSavedRegs() const { return (Attributes >> 8) & 0x7; }
 
   // fHasSEH: true if seh is func
-  bool hasSEH() const { return (Attributes >> 9) & 1; }
 
   // cbFrame: frame pointer
   frame_type getFP() const { return static_cast<frame_type>(Attributes >> 14); }

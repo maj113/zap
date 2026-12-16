@@ -406,15 +406,6 @@ void tools::addLTOOptions(const ToolChain &ToolChain, const ArgList &Args,
   if (Linker != "lld" && llvm::sys::path::filename(LinkerPath) != "ld.lld" &&
       llvm::sys::path::stem(LinkerPath) != "ld.lld") {
     D.Diag(diag::err_drv_lto_without_lld);
-  } else if (Args.hasArg(options::OPT_flto_partitions_EQ)) {
-    int Value = 0;
-    StringRef A = Args.getLastArgValue(options::OPT_flto_partitions_EQ, "8");
-    if (A.getAsInteger(10, Value) || (Value < 1)) {
-      Arg *Arg = Args.getLastArg(options::OPT_flto_partitions_EQ);
-      D.Diag(diag::err_drv_invalid_int_value)
-          << Arg->getAsString(Args) << Arg->getValue();
-    }
-    CmdArgs.push_back(Args.MakeArgString("--lto-partitions=" + A));
   }
 
   const char *PluginOptPrefix = "-plugin-opt=";
@@ -429,7 +420,6 @@ void tools::addLTOOptions(const ToolChain &ToolChain, const ArgList &Args,
             .Case("Accelerate", "Accelerate")
             .Case("libmvec", "LIBMVEC")
             .Case("AMDLIBM", "AMDLIBM")
-            .Case("MASSV", "MASSV")
             .Case("SVML", "SVML")
             .Case("SLEEF", "sleefgnuabi")
             .Case("Darwin_libsystem_m", "Darwin_libsystem_m")

@@ -53,7 +53,6 @@ public:
 
   bool operator!=(const ShapeT &Shape) const { return !(*this == Shape); }
 
-  MachineOperand *getRow() const { return Row; }
   MachineOperand *getCol() const { return Col; }
 
   int64_t getRowImm() const { return RowImm; }

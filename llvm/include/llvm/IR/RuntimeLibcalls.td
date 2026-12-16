@@ -2576,57 +2576,6 @@ defset list<RuntimeLibcallImpl> LIBMVEC_AARCH64_VECFUNCS = {
 }
 
 //===----------------------------------------------------------------------===//
-// IBM MASS vector library (MASSV) functions
-//===----------------------------------------------------------------------===//
-
-defset list<RuntimeLibcallImpl> MASSV_VECFUNCS = {
-  def __acosd2 : RuntimeLibcallImpl<ACOS_V2F64>;
-  def __acosf4 : RuntimeLibcallImpl<ACOS_V4F32>;
-  def __acoshd2 : RuntimeLibcallImpl<ACOSH_V2F64>;
-  def __acoshf4 : RuntimeLibcallImpl<ACOSH_V4F32>;
-  def __asind2 : RuntimeLibcallImpl<ASIN_V2F64>;
-  def __asinf4 : RuntimeLibcallImpl<ASIN_V4F32>;
-  def __asinhd2 : RuntimeLibcallImpl<ASINH_V2F64>;
-  def __asinhf4 : RuntimeLibcallImpl<ASINH_V4F32>;
-  def __atan2d2 : RuntimeLibcallImpl<ATAN2_V2F64>;
-  def __atan2f4 : RuntimeLibcallImpl<ATAN2_V4F32>;
-  def __atand2 : RuntimeLibcallImpl<ATAN_V2F64>;
-  def __atanf4 : RuntimeLibcallImpl<ATAN_V4F32>;
-  def __atanhd2 : RuntimeLibcallImpl<ATANH_V2F64>;
-  def __atanhf4 : RuntimeLibcallImpl<ATANH_V4F32>;
-  def __cbrtd2 : RuntimeLibcallImpl<CBRT_V2F64>;
-  def __cbrtf4 : RuntimeLibcallImpl<CBRT_V4F32>;
-  def __cosd2 : RuntimeLibcallImpl<COS_V2F64>;
-  def __cosf4 : RuntimeLibcallImpl<COS_V4F32>;
-  def __coshd2 : RuntimeLibcallImpl<COSH_V2F64>;
-  def __coshf4 : RuntimeLibcallImpl<COSH_V4F32>;
-  def __exp2d2 : RuntimeLibcallImpl<EXP2_V2F64>;
-  def __exp2f4 : RuntimeLibcallImpl<EXP2_V4F32>;
-  def __expd2 : RuntimeLibcallImpl<EXP_V2F64>;
-  def __expf4 : RuntimeLibcallImpl<EXP_V4F32>;
-  def __expm1d2 : RuntimeLibcallImpl<EXPM1_V2F64>;
-  def __expm1f4 : RuntimeLibcallImpl<EXPM1_V4F32>;
-  def __log10d2 : RuntimeLibcallImpl<LOG10_V2F64>;
-  def __log10f4 : RuntimeLibcallImpl<LOG10_V4F32>;
-  def __log1pd2 : RuntimeLibcallImpl<LOG1P_V2F64>;
-  def __log1pf4 : RuntimeLibcallImpl<LOG1P_V4F32>;
-  def __log2d2 : RuntimeLibcallImpl<LOG2_V2F64>;
-  def __log2f4 : RuntimeLibcallImpl<LOG2_V4F32>;
-  def __logd2 : RuntimeLibcallImpl<LOG_V2F64>;
-  def __logf4 : RuntimeLibcallImpl<LOG_V4F32>;
-  def __powd2 : RuntimeLibcallImpl<POW_V2F64>;
-  def __powf4 : RuntimeLibcallImpl<POW_V4F32>;
-  def __sind2 : RuntimeLibcallImpl<SIN_V2F64>;
-  def __sinf4 : RuntimeLibcallImpl<SIN_V4F32>;
-  def __sinhd2 : RuntimeLibcallImpl<SINH_V2F64>;
-  def __sinhf4 : RuntimeLibcallImpl<SINH_V4F32>;
-  def __tand2 : RuntimeLibcallImpl<TAN_V2F64>;
-  def __tanf4 : RuntimeLibcallImpl<TAN_V4F32>;
-  def __tanhd2 : RuntimeLibcallImpl<TANH_V2F64>;
-  def __tanhf4 : RuntimeLibcallImpl<TANH_V4F32>;
-}
-
-//===----------------------------------------------------------------------===//
 // Intel SVML library functions
 //===----------------------------------------------------------------------===//
 
@@ -3245,7 +3194,5 @@ def LIBMVECAArch64Library : LibcallLibrary<"libmvec",
                       AARCH64_VECTORCALL>,
        !filter(entry, LIBMVEC_AARCH64_VECFUNCS,
                !match(entry.LibCallFuncName, "^_ZGVsMx"))), isAArch64>;
-
-def MASSVLibrary : LibcallLibrary<"massv", (add MASSV_VECFUNCS)>;
 
 def SVMLLibrary : LibcallLibrary<"svml", (add SVML_VECFUNCS)>;
