@@ -187,7 +187,7 @@ library LLVMCodeGen llvm/lib/CodeGen/ AllocationOrder Analysis AssignmentTrackin
     CodeGenPrepare ComplexDeinterleavingPass CriticalAntiDepBreaker DeadMachineInstructionElim DetectDeadLanes
     DwarfEHPrepare EarlyIfConversion EdgeBundles EHContGuardTargets ExecutionDomainFix ExpandIRInsts
     ExpandPostRAPseudos ExpandReductions FEntryInserter FinalizeISel FuncletLayout
-    GlobalMerge IndirectBrExpandPass InitUndef InlineAsmPrepare InlineSpiller InterferenceCache
+    GlobalMerge IndirectBrExpandPass InitUndef IPRACalleeSaves InlineAsmPrepare InlineSpiller InterferenceCache
     InterleavedAccessPass InterleavedLoadCombinePass LatencyPriorityQueue
     LazyMachineBlockFrequencyInfo LexicalScopes LibcallLoweringInfo LiveDebugVariables LiveIntervals LiveInterval
     LiveIntervalUnion LivePhysRegs LiveRangeCalc LiveIntervalCalc LiveRangeEdit LiveRangeShrink LiveRegMatrix

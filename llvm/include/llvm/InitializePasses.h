@@ -61,6 +61,7 @@ LLVM_ABI void initializeFinalizeISelPass(PassRegistry &);
 LLVM_ABI void initializeFuncletLayoutLegacyPass(PassRegistry &);
 LLVM_ABI void initializeGlobalMergePass(PassRegistry &);
 LLVM_ABI void initializeLibcallLoweringInfoWrapperPass(PassRegistry &);
+LLVM_ABI void initializeIPRACalleeSavesPass(PassRegistry &);
 LLVM_ABI void initializeIVUsersWrapperPassPass(PassRegistry &);
 LLVM_ABI void initializeIndirectBrExpandLegacyPassPass(PassRegistry &);
 LLVM_ABI void initializeInlineAsmPreparePass(PassRegistry &);

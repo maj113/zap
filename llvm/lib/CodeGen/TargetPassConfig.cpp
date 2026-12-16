@@ -464,6 +464,10 @@ void TargetPassConfig::addMachinePasses() {
 
   endPCGRange();
 
+  // llvm-pe: every function is compiled now (the outliner keeps them all).
+  if (TM->Options.EnableIPRA && addsMachineOutliner())
+    addPass(createIPRACalleeSavesPass());
+
   if (addsMachineOutliner())
     addPass(createMachineOutlinerPass(BackendOpts.EnableMachineOutliner));
 
