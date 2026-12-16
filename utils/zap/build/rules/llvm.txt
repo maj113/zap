@@ -292,7 +292,7 @@ library LLVMLTO llvm/lib/LTO/ LTO LTOBackend
 library LLVMAArch64CodeGen llvm/lib/Target/AArch64/ AArch64A57FPLoadBalancing AArch64CodeLayoutOpt
     AArch64AsmPrinter AArch64BranchTargets AArch64CallingConvention AArch64CollectLOH
     AArch64CondBrTuning AArch64ConditionalCompares AArch64DeadRegisterDefinitionsPass AArch64ExpandImm
-    AArch64ExpandPseudoInsts AArch64FalkorHWPFFix AArch64FastISel AArch64A53Fix835769 AArch64FrameLowering
+    AArch64ExpandPseudoInsts AArch64FastISel AArch64A53Fix835769 AArch64FrameLowering
     AArch64CompressJumpTables AArch64ConditionOptimizer AArch64RedundantCopyElimination
     AArch64RedundantCondBranchPass AArch64ISelDAGToDAG AArch64ISelLowering AArch64InstrInfo
     AArch64LoadStoreOptimizer AArch64LowerHomogeneousPrologEpilog AArch64MachineFunctionInfo AArch64MachineScheduler
