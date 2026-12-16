@@ -813,6 +813,10 @@ protected:
   /// for the common pointer.
   CommonBase *getCommonPtr() const;
 
+  /// The "common" pointer if a declaration of this template has one, else
+  /// null. Unlike getCommonPtr(), it does not allocate.
+  CommonBase *findCommonPtr() const;
+
   virtual CommonBase *newCommon(ASTContext &C) const = 0;
 
   // Construct a template decl with name, parameters, and templated element.
@@ -853,7 +857,8 @@ public:
   /// struct X<int>::Inner { /* ... */ };
   /// \endcode
   bool isMemberSpecialization() const {
-    return getCommonPtr()->InstantiatedFromMember.getInt();
+    CommonBase *C = findCommonPtr();
+    return C && C->InstantiatedFromMember.getInt();
   }
 
   /// Note that this member template is a specialization.
@@ -900,7 +905,8 @@ public:
   /// void X<T>::f(T, U);
   /// \endcode
   RedeclarableTemplateDecl *getInstantiatedFromMemberTemplate() const {
-    return getCommonPtr()->InstantiatedFromMember.getPointer();
+    CommonBase *C = findCommonPtr();
+    return C ? C->InstantiatedFromMember.getPointer() : nullptr;
   }
 
   void setInstantiatedFromMemberTemplate(RedeclarableTemplateDecl *TD) {
