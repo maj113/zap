@@ -199,6 +199,18 @@ computeCalleeSavedRegs(BitVector &SavedRegs, MachineFunction &MF) {
   // Target will return the set of registers that it saves/restores as needed.
   SavedRegs.clear();
   TFI.getCalleeSaves(MF, SavedRegs);
+  // llvm-pe: the prologue and epilogue save and restore the frame register of
+  // a function with a frame pointer, outside the callee-saved list on X86. As
+  // a clobber it made each caller with inline assembly save it around the
+  // call, which fails when the call sequence reads a stack slot ("Interference
+  // usage of base pointer/frame pointer").
+  if (TFI.hasFP(MF)) {
+    MCRegister FP = TRI.getFrameRegister(MF).asMCReg();
+    SavedRegs.resize(TRI.getNumRegs());
+    SavedRegs.set(FP.id());
+    for (MCPhysReg SR : TRI.subregs(FP))
+      SavedRegs.set(SR);
+  }
   if (SavedRegs.none())
     return;
 
