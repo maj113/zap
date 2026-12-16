@@ -138,8 +138,8 @@ static bool parseOutliner(StringRef S, RunOutliner &R) {
 static constexpr StringLiteral DebuggerTunings[] = {"gdb", "lldb", "dbx",
                                                     "sce"};
 static constexpr StringLiteral VectorLibraries[] = {
-    "none",  "Accelerate", "Darwin_libsystem_m", "LIBMVEC", "MASSV",
-    "SVML",  "sleefgnuabi", "ArmPL",             "AMDLIBM"};
+    "none",        "Accelerate", "Darwin_libsystem_m", "LIBMVEC", "SVML",
+    "sleefgnuabi", "ArmPL",      "AMDLIBM"};
 
 static bool parseChoice(StringRef S, ArrayRef<StringLiteral> Choices,
                         StringRef &V) {

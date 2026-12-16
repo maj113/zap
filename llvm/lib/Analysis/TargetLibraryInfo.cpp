@@ -993,12 +993,6 @@ static constexpr VecDesc VecFuncs_LIBMVEC_AARCH64[] = {
 #undef TLI_DEFINE_LIBMVEC_AARCH64_VECFUNCS
 };
 
-static constexpr VecDesc VecFuncs_MASSV[] = {
-#define TLI_DEFINE_MASSV_VECFUNCS
-#include "llvm/Analysis/VecFuncs.def"
-#undef TLI_DEFINE_MASSV_VECFUNCS
-};
-
 static constexpr VecDesc VecFuncs_SVML[] = {
 #define TLI_DEFINE_SVML_VECFUNCS
 #include "llvm/Analysis/VecFuncs.def"
@@ -1065,10 +1059,6 @@ void TargetLibraryInfoImpl::addVectorizableFunctionsFromVecLib(
       addVectorizableFunctions(VecFuncs_LIBMVEC_AARCH64);
       break;
     }
-    break;
-  }
-  case VectorLibrary::MASSV: {
-    addVectorizableFunctions(VecFuncs_MASSV);
     break;
   }
   case VectorLibrary::SVML: {
