@@ -12,13 +12,11 @@
 
 #include "llvm/Transforms/Utils/ModuleUtils.h"
 #include "llvm/ADT/SetVector.h"
-#include "llvm/ADT/SmallString.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/Module.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/MD5.h"
 #include "llvm/Support/raw_ostream.h"
 
 using namespace llvm;
@@ -137,37 +135,6 @@ void llvm::filterDeadComdatFunctions(
     Comdat *C = F->getComdat();
     return C && !DeadComdats.contains(C);
   });
-}
-
-std::string llvm::getUniqueModuleId(Module *M) {
-  MD5 Md5;
-
-  auto *UniqueSourceFileIdentifier = dyn_cast_or_null<MDNode>(
-      M->getModuleFlag("Unique Source File Identifier"));
-  if (UniqueSourceFileIdentifier) {
-    Md5.update(
-        cast<MDString>(UniqueSourceFileIdentifier->getOperand(0))->getString());
-  } else {
-    bool ExportsSymbols = false;
-    for (auto &GV : M->global_values()) {
-      if (GV.isDeclaration() || GV.getName().starts_with("llvm.") ||
-          !GV.hasExternalLinkage() || GV.hasComdat())
-        continue;
-      ExportsSymbols = true;
-      Md5.update(GV.getName());
-      Md5.update(ArrayRef<uint8_t>{0});
-    }
-
-    if (!ExportsSymbols)
-      return "";
-  }
-
-  MD5::MD5Result R;
-  Md5.final(R);
-
-  SmallString<32> Str;
-  MD5::stringifyResult(R, Str);
-  return ("." + Str).str();
 }
 
 bool llvm::lowerGlobalIFuncUsersAsGlobalCtor(
