@@ -29,10 +29,8 @@ namespace lto {
 LLVM_ABI bool opt(const Config &Conf, TargetMachine *TM, unsigned Task,
                   Module &Mod, ArrayRef<StringRef> BitcodeLibFuncs);
 
-/// Runs the full LTO backend: optimization followed by code generation, split
-/// into \p ParallelCodeGenParallelismLevel tasks.
-LLVM_ABI Error backend(const Config &C, AddStreamFn AddStream,
-                       unsigned ParallelCodeGenParallelismLevel, Module &M,
+/// Runs the full LTO backend: optimization followed by code generation.
+LLVM_ABI Error backend(const Config &C, AddStreamFn AddStream, Module &M,
                        ArrayRef<StringRef> BitcodeLibFuncs);
 } // namespace lto
 } // namespace llvm

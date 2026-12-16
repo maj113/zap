@@ -1764,11 +1764,6 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     if (s.getAsInteger(10, *config->ltoCgo) || *config->ltoCgo > 3)
       Err(ctx) << "--lto-CGO: invalid codegen optimization level: " << s;
   }
-  if (auto *arg = args.getLastArg(OPT_lto_partitions)) {
-    StringRef s = arg->getValue();
-    if (s.getAsInteger(10, config->ltoPartitions) || config->ltoPartitions == 0)
-      Err(ctx) << "--lto-partitions: invalid partition count: " << s;
-  }
   if (auto *arg = args.getLastArg(OPT_lto_cg_threads)) {
     StringRef s = arg->getValue();
     if (s.getAsInteger(10, config->ltoCGThreads) || config->ltoCGThreads == 0)

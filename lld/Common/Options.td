@@ -582,8 +582,6 @@ def lto_O: JJ<"lto-O">, MetaVarName<"<opt-level>">,
   HelpText<"Optimization level for LTO">, Visibility<ELF_COFF_MACHO>;
 def lto_CGO: JJ<"lto-CGO">, MetaVarName<"<cgopt-level>">,
   HelpText<"Codegen optimization level for LTO">, Visibility<ELF_COFF_MACHO>;
-def lto_partitions: JJ<"lto-partitions=">,
-  HelpText<"Number of LTO codegen partitions">, Visibility<ELF_COFF>;
 def lto_cg_threads: JJ<"lto-cg-threads=">,
   HelpText<"Number of threads for the machine code generation of the merged "
            "LTO module; the output is the same at every count (default: 1)">,
@@ -621,7 +619,6 @@ def plugin_opt_emit_asm: F<"plugin-opt=emit-asm">,
   Alias<lto_emit_asm>, HelpText<"Alias for --lto-emit-asm">;
 def plugin_opt_emit_llvm: F<"plugin-opt=emit-llvm">,
   Alias<lto_emit_llvm>, HelpText<"Alias for --lto-emit-llvm">;
-def: J<"plugin-opt=lto-partitions=">, Alias<lto_partitions>, HelpText<"Alias for --lto-partitions">;
 def plugin_opt_mcpu_eq: J<"plugin-opt=mcpu=">, Visibility<ELF_MACHO>;
 def: F<"plugin-opt=cs-profile-generate">,
   Alias<lto_cs_profile_generate>, HelpText<"Alias for --lto-cs-profile-generate">;

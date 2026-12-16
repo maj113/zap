@@ -98,7 +98,7 @@ static lto::Config createConfig(Ctx &ctx) {
 }
 
 BitcodeCompiler::BitcodeCompiler(Ctx &ctx) : ctx(ctx) {
-  ltoObj = std::make_unique<lto::LTO>(createConfig(ctx), ctx.arg.ltoPartitions);
+  ltoObj = std::make_unique<lto::LTO>(createConfig(ctx));
 
   // Initialize usedStartStop.
   if (ctx.bitcodeFiles.empty())

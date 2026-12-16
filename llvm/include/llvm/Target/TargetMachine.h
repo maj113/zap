@@ -410,21 +410,6 @@ public:
     return 0;
   }
 
-  /// Entry point for module splitting. Targets can implement custom module
-  /// splitting logic, mainly used by LTO for --lto-partitions.
-  ///
-  /// On success, this guarantees that between 1 and \p NumParts modules were
-  /// created and passed to \p ModuleCallBack.
-  ///
-  /// \returns `true` if the module was split, `false` otherwise. When  `false`
-  /// is returned, it is assumed that \p ModuleCallback has never been called
-  /// and \p M has not been modified.
-  virtual bool splitModule(
-      Module &M, unsigned NumParts,
-      function_ref<void(std::unique_ptr<Module> MPart)> ModuleCallback) {
-    return false;
-  }
-
   /// Create a pass configuration object to be used by addPassToEmitX methods
   /// for generating a pipeline of CodeGen passes.
   virtual TargetPassConfig *createPassConfig(PassManagerBase &PM) {

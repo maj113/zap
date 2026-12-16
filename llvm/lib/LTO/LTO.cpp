@@ -84,15 +84,11 @@ StringRef InputFile::getName() const {
   return Mods[0].getModuleIdentifier();
 }
 
-LTO::RegularLTOState::RegularLTOState(unsigned ParallelCodeGenParallelismLevel,
-                                      const Config &Conf)
-    : ParallelCodeGenParallelismLevel(ParallelCodeGenParallelismLevel),
-      Ctx(Conf), CombinedModule(std::make_unique<Module>("ld-temp.o", Ctx)),
+LTO::RegularLTOState::RegularLTOState(const Config &Conf)
+    : Ctx(Conf), CombinedModule(std::make_unique<Module>("ld-temp.o", Ctx)),
       Mover(std::make_unique<IRMover>(*CombinedModule)) {}
 
-LTO::LTO(Config Conf, unsigned ParallelCodeGenParallelismLevel)
-    : Conf(std::move(Conf)),
-      RegularLTO(ParallelCodeGenParallelismLevel, this->Conf) {
+LTO::LTO(Config Conf) : Conf(std::move(Conf)), RegularLTO(this->Conf) {
   if (this->Conf.KeepSymbolNameCopies) {
     Alloc = std::make_unique<BumpPtrAllocator>();
     GlobalResolutionSymbolSaver = std::make_unique<llvm::StringSaver>(*Alloc);
@@ -697,7 +693,7 @@ Error LTO::linkRegularLTO(RegularLTOState::AddedModule &Mod) {
 
 unsigned LTO::getMaxTasks() const {
   CalledGetMaxTasks = true;
-  return RegularLTO.ParallelCodeGenParallelismLevel;
+  return 1;
 }
 
 Error LTO::run(AddStreamFn AddStream) {
@@ -796,9 +792,8 @@ Error LTO::runRegularLTO(AddStreamFn AddStream) {
     return Error::success();
 
   if (!RegularLTO.EmptyCombinedModule || Conf.AlwaysEmitRegularLTOObj) {
-    if (Error Err = backend(
-            Conf, AddStream, RegularLTO.ParallelCodeGenParallelismLevel,
-            *RegularLTO.CombinedModule, BitcodeLibFuncs))
+    if (Error Err = backend(Conf, AddStream, *RegularLTO.CombinedModule,
+                            BitcodeLibFuncs))
       return Err;
   }
 

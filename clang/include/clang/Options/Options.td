@@ -1974,8 +1974,6 @@ def flto : Flag<["-"], "flto">,
 def fno_lto : Flag<["-"], "fno-lto">,
   Visibility<[ClangOption, CC1Option]>, Group<f_Group>,
   HelpText<"Disable LTO mode (default)">;
-def flto_partitions_EQ : Joined<["-"], "flto-partitions=">, Group<f_Group>,
-  HelpText<"Number of partitions to use for parallel full LTO codegen, ld.lld only.">;
 def fmacro_backtrace_limit_EQ : Joined<["-"], "fmacro-backtrace-limit=">,
   Group<f_Group>, Visibility<[ClangOption, CC1Option]>,
   HelpText<"Set the maximum number of entries to print in a macro expansion backtrace (0 = no limit)">,

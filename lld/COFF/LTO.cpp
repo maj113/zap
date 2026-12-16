@@ -85,7 +85,7 @@ lto::Config BitcodeCompiler::createConfig() {
 }
 
 BitcodeCompiler::BitcodeCompiler(COFFLinkerContext &c) : ctx(c) {
-  ltoObj = new lto::LTO(createConfig(), ctx.config.ltoPartitions);
+  ltoObj = new lto::LTO(createConfig());
 }
 
 BitcodeCompiler::~BitcodeCompiler() { delete ltoObj; }
