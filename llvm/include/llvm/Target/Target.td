@@ -1633,6 +1633,11 @@ class AsmParser {
   // start with a mnemonic as the first token.
   bit HasMnemonicFirst = true;
 
+  // HasMSInlineAsm - Set to false if the target has no MS-style inline
+  // assembly (clang accepts it only for x86): the matcher then has no
+  // operand map and constraints for it.
+  bit HasMSInlineAsm = true;
+
   // ReportMultipleNearMisses -
   // When 0, the assembly matcher reports an error for one encoding or operand
   // that did not match the parsed instruction.

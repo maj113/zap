@@ -93,6 +93,10 @@ include "AArch64Processors.td"
 // Assembly parser
 //===----------------------------------------------------------------------===//
 
+def AArch64AsmParser : AsmParser {
+  let HasMSInlineAsm = false;
+}
+
 def GenericAsmParserVariant : AsmParserVariant {
   int Variant = 0;
   string Name = "generic";
@@ -125,6 +129,7 @@ def GenericAsmWriter : AsmWriter {
 
 def AArch64 : Target {
   let InstructionSet = AArch64InstrInfo;
+  let AssemblyParsers = [AArch64AsmParser];
   let AssemblyParserVariants = [GenericAsmParserVariant, AppleAsmParserVariant];
   let AssemblyWriters = [GenericAsmWriter];
   let AllowRegisterRenaming = 1;
