@@ -568,11 +568,13 @@ LLVM_ATTRIBUTE_ALWAYS_INLINE void *allocateSmall(unsigned Class) {
 }
 
 // Large blocks of up to RunUnits units: runs of the region's units. A freed
-// run waits on the list of its size while the kept runs stay under
-// RunCacheLimit; beyond it, its units go to the process's pool.
+// run waits on the list of its size while the kept runs stay under an eighth
+// of the units ever taken (from 8 to 64 MiB: a small process keeps little);
+// beyond it, its units go to the process's pool.
 
 constexpr size_t RunUnits = 64;
-constexpr size_t RunCacheLimit = size_t(64) << 20;
+constexpr size_t RunCacheMin = size_t(8) << 20;
+constexpr size_t RunCacheMax = size_t(64) << 20;
 Span *RunCache[RunUnits + 1]; // Under RegionLock.
 size_t RunCacheBytes;
 
@@ -612,7 +614,11 @@ void *allocateRun(size_t Units, bool *Fresh) {
 LLVM_ATTRIBUTE_NOINLINE void freeRun(Span *S) {
   size_t Units = S->Used;
   RegionLock.lock();
-  if (RunCacheBytes + (Units << UnitShift) <= RunCacheLimit) {
+  size_t Limit = (FreshUnit << UnitShift) / 8;
+  Limit = Limit < RunCacheMin ? RunCacheMin
+          : Limit > RunCacheMax ? RunCacheMax
+                                : Limit;
+  if (RunCacheBytes + (Units << UnitShift) <= Limit) {
     S->Next = RunCache[Units];
     RunCache[Units] = S;
     RunCacheBytes += Units << UnitShift;
