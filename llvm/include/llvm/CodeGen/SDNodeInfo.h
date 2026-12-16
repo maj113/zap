@@ -86,7 +86,9 @@ class SDNodeInfo final {
   unsigned NumOpcodes;
   const SDNodeDesc *Descs;
   StringTable Names;
-  const VTByHwModePair *VTByHwModeTable;
+#ifndef NDEBUG
+  const VTByHwModePair *VTByHwModeTable; // Only verifyNode reads it.
+#endif
   const SDTypeConstraint *Constraints;
 
 public:
@@ -94,7 +96,10 @@ public:
                        StringTable Names, const VTByHwModePair *VTByHwModeTable,
                        const SDTypeConstraint *Constraints)
       : NumOpcodes(NumOpcodes), Descs(Descs), Names(Names),
-        VTByHwModeTable(VTByHwModeTable), Constraints(Constraints) {}
+#ifndef NDEBUG
+        VTByHwModeTable(VTByHwModeTable),
+#endif
+        Constraints(Constraints) {}
 
   /// Returns true if there is a generated description for a node with the given
   /// target-specific opcode.
@@ -121,7 +126,9 @@ public:
     return Names[getDesc(Opcode).NameOffset];
   }
 
+#ifndef NDEBUG
   LLVM_ABI void verifyNode(const SelectionDAG &DAG, const SDNode *N) const;
+#endif
 };
 
 } // namespace llvm

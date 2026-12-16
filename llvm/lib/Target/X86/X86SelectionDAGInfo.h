@@ -75,8 +75,10 @@ public:
 
   bool isTargetMemoryOpcode(unsigned Opcode) const override;
 
+#ifndef NDEBUG
   void verifyTargetNode(const SelectionDAG &DAG,
                         const SDNode *N) const override;
+#endif
 
   SDValue EmitTargetCodeForMemset(SelectionDAG &DAG, const SDLoc &dl,
                                   SDValue Chain, SDValue Dst, SDValue Src,

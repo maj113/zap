@@ -14,6 +14,7 @@
 
 using namespace llvm;
 
+#ifndef NDEBUG
 static void reportNodeError(const SelectionDAG &DAG, const SDNode *N,
                             const Twine &Msg) {
   std::string S;
@@ -395,3 +396,4 @@ void SDNodeInfo::verifyNode(const SelectionDAG &DAG, const SDNode *N) const {
     }
   }
 }
+#endif
