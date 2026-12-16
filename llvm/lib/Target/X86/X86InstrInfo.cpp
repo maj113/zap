@@ -10476,7 +10476,28 @@ X86InstrInfo::getOutliningTypeImpl(const MachineModuleInfo &MMI,
   if (MI.isCFIInstruction())
     return outliner::InstrType::Illegal;
 
-  return outliner::InstrType::Legal;
+  // Nor the Windows unwind directives: each must stay in its function, in
+  // its place in the prologue or epilogue.
+  switch (MI.getOpcode()) {
+  case X86::SEH_PushReg:
+  case X86::SEH_Push2Regs:
+  case X86::SEH_SaveReg:
+  case X86::SEH_SaveXMM:
+  case X86::SEH_StackAlloc:
+  case X86::SEH_StackAlign:
+  case X86::SEH_SetFrame:
+  case X86::SEH_PushFrame:
+  case X86::SEH_EndPrologue:
+  case X86::SEH_UnwindVersion:
+  case X86::SEH_BeginEpilogue:
+  case X86::SEH_EndEpilogue:
+  case X86::SEH_UnwindV2Start:
+  case X86::SEH_SplitChainedAtEndOfBlock:
+  case X86::SEH_SplitChained:
+    return outliner::InstrType::Illegal;
+  default:
+    return outliner::InstrType::Legal;
+  }
 }
 
 void X86InstrInfo::buildOutlinedFrame(
