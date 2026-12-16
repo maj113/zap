@@ -1,7 +1,9 @@
 # Zap's release: the x86-64 toolchains, built by Zap's own build tool (utils/zap/build) in its release mode
 # (--option lto_full: full LTO with -O3 back ends and parallel code generation, the fork's code generation, rpmalloc,
-# no stack protector; on Linux stripped images), bootstrapped by the Zap release that utils/zap/build/toolchain.json
-# pins (the launchers fetch it and check its SHA-256; this workflow caches it).
+# no stack protector; on Linux stripped images). The Zap release that utils/zap/build/toolchain.json pins (the
+# launchers fetch it and check its SHA-256; this workflow caches it) builds a stage 1 of this commit in the default
+# mode, and the stage 1 builds the release: the release's code generation always comes from its own source, so a
+# bootstrap's code generation bug never ships again.
 #   windows  zap-x86_64-windows.zip: bin/clang.exe, lld-link.exe, llvm-ar.exe, llvm-profdata.exe and
 #            zap-build.exe, clang's resource headers, the licences. A zip holds no links, so it leaves out the
 #            build's hard links clang++.exe, ld.lld.exe and ld64.lld.exe: the launchers and the README's install
@@ -93,12 +95,21 @@ jobs:
           if ($p.ExitCode -ne 0 -or -not (Test-Path $cdb)) { throw "Debugging Tools install failed ($($p.ExitCode))" }
           Write-Host "cdb: $cdb"
 
-      # pgo.py: the instrumented build, the training, the merge and the release build. The build tool finds Visual
-      # Studio and the Windows SDK itself; each build ends with the import audit and the load check (cdb of the SDK's
-      # Debugging Tools).
+      # Stage 1: this commit in the default mode, built by the pin. The build tool finds Visual Studio and the
+      # Windows SDK itself; each build ends with the import audit and the load check (cdb of the SDK's Debugging
+      # Tools).
+      - name: Build stage 1
+        shell: pwsh
+        run: |
+          cmd /c utils\zap\build\build.cmd --out (Join-Path $env:RUNNER_TEMP 'stage1') --jobs $env:NUMBER_OF_PROCESSORS
+          if ($LASTEXITCODE -ne 0) { throw "build.cmd failed with exit code $LASTEXITCODE." }
+
+      # pgo.py with the stage 1 as the bootstrap: the instrumented build, the training, the merge and the release
+      # build.
       - name: Build
         shell: pwsh
         run: |
+          $env:ZAP_LLVM_BIN = Join-Path $env:RUNNER_TEMP 'stage1\toolchain\bin'
           python utils\zap\build\pgo.py --out (Join-Path $env:RUNNER_TEMP 'zap') --jobs $env:NUMBER_OF_PROCESSORS `
             --option lto_full
           if ($LASTEXITCODE -ne 0) { throw "pgo.py failed with exit code $LASTEXITCODE." }
@@ -197,10 +208,6 @@ jobs:
     env:
       ASSET: zap-x86_64-linux.tar.xz
       PROFILE_ASSET: zap-x86_64-linux.profdata.xz
-      # The pinned zap-2026.12.15.1's lld stops a full-LTO link on Linux in a parallel IR phase when a pass declares
-      # a library function (memrchr...); the source handles that now. Until a release with the fix is the pin, the
-      # release links run their code generation on one thread, which runs no parallel phase. The re-pin removes this.
-      ZAP_LTO_THREADS: '1'
     steps:
       - name: Validate tag
         if: github.event_name == 'push'
@@ -230,8 +237,15 @@ jobs:
           path: ~/.cache/zap-toolchain/${{ steps.pin.outputs.tag }}
           key: zap-bootstrap-linux-${{ hashFiles('utils/zap/build/toolchain.json') }}
 
-      # pgo.py: the instrumented build, the training, the merge and the release build.
+      # Stage 1: this commit in the default mode, built by the pin.
+      - name: Build stage 1
+        run: sh utils/zap/build/build.sh --out "$RUNNER_TEMP/stage1" --jobs "$(nproc)"
+
+      # pgo.py with the stage 1 as the bootstrap: the instrumented build, the training, the merge and the release
+      # build.
       - name: Build
+        env:
+          ZAP_LLVM_BIN: ${{ runner.temp }}/stage1/toolchain/bin
         run: python3 utils/zap/build/pgo.py --out "$RUNNER_TEMP/zap" --jobs "$(nproc)" --option lto_full
 
       - name: Cache the bootstrap toolchain
@@ -351,7 +365,7 @@ jobs:
               exit 1
             fi
           done
-          notes="Zap x86-64 toolchains built from $GITHUB_REPOSITORY@$GITHUB_SHA by its build tool (utils/zap/build/pgo.py, --option lto_full with PGO) with the Zap release that utils/zap/build/toolchain.json pins:
+          notes="Zap x86-64 toolchains built from $GITHUB_REPOSITORY@$GITHUB_SHA by its build tool (utils/zap/build/pgo.py, --option lto_full with PGO) with a stage 1 of the same commit, which the Zap release that utils/zap/build/toolchain.json pins built:
           - zap-x86_64-windows.zip: clang, lld-link, llvm-ar, llvm-profdata and zap-build (static MSVC runtime, rpmalloc, no stack protector; imports only ntdll and kernel32). Each image is in it once: make clang++.exe a hard link to clang.exe, and ld.lld.exe and ld64.lld.exe hard links to lld-link.exe, after unpacking (the README's install steps do).
           - zap-x86_64-linux.tar.xz: the same tools (no stack protector, stripped), with clang++, ld.lld and ld64.lld as symbolic links.
           - zap-x86_64-{windows,linux}.profdata.xz: the profiles they were built with, trained on Zap's own sources (pgo.py --profile rebuilds this release without training).
