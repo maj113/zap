@@ -56,7 +56,11 @@ curl.exe -LO "https://github.com/maj113/zap/releases/download/$v/zap-x86_64-wind
 curl.exe -LO "https://github.com/maj113/zap/releases/download/$v/zap-x86_64-windows.zip.sha256"
 if ((Get-FileHash zap-x86_64-windows.zip).Hash -ne (Get-Content -Raw zap-x86_64-windows.zip.sha256).Trim()) { throw 'bad download' }
 Expand-Archive zap-x86_64-windows.zip $env:LOCALAPPDATA\zap
-$env:Path = "$env:LOCALAPPDATA\zap\bin;$env:Path"
+$bin = "$env:LOCALAPPDATA\zap\bin"
+New-Item -ItemType HardLink -Path $bin\clang++.exe -Target $bin\clang.exe | Out-Null
+New-Item -ItemType HardLink -Path $bin\ld.lld.exe -Target $bin\lld-link.exe | Out-Null
+New-Item -ItemType HardLink -Path $bin\ld64.lld.exe -Target $bin\lld-link.exe | Out-Null
+$env:Path = "$bin;$env:Path"
 ```
 
 **Linux:**
@@ -71,9 +75,11 @@ export PATH="$HOME/.local/zap/bin:$PATH"
 ```
 
 The archive holds `bin/` (`clang`, `clang++`, `lld-link`, `ld.lld`, `ld64.lld`, `llvm-ar`, `llvm-profdata` and
-`zap-build`), clang's resource headers and the licences. Zap brings no C library and no C++ standard library: it
-compiles against the ones you have (the Windows SDK and MSVC's STL on Windows; glibc or musl and libstdc++ or libc++ on
-Linux), or against none, for freestanding code.
+`zap-build`), clang's resource headers and the licences. Each image is in it once: `clang++` is `clang` and `ld.lld`
+and `ld64.lld` are `lld-link` under another name. The Linux archive has them as symbolic links; the Windows zip cannot
+hold links, so the three `New-Item` lines above make them as hard links. Zap brings no C library and no C++ standard
+library: it compiles against the ones you have (the Windows SDK and MSVC's STL on Windows; glibc or musl and libstdc++
+or libc++ on Linux), or against none, for freestanding code.
 
 ## Quick start
 

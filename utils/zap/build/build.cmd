@@ -48,6 +48,13 @@ certutil -hashfile "%staging%\%asset%" SHA256 | findstr /i /x "%sha256%" >nul ||
     exit /b 1
 )
 "%SystemRoot%\System32\tar.exe" -xf "%staging%\%asset%" -C "%staging%\toolchain" || exit /b 1
+rem The zip holds each image once: clang++.exe, ld.lld.exe and ld64.lld.exe are hard links to clang.exe and
+rem lld-link.exe (a release that ships them as copies already has them).
+set "unpacked=%staging%\toolchain\bin"
+if not exist "%unpacked%\clang++.exe" mklink /H "%unpacked%\clang++.exe" "%unpacked%\clang.exe" >nul || exit /b 1
+if not exist "%unpacked%\ld.lld.exe" mklink /H "%unpacked%\ld.lld.exe" "%unpacked%\lld-link.exe" >nul || exit /b 1
+if not exist "%unpacked%\ld64.lld.exe" mklink /H "%unpacked%\ld64.lld.exe" "%unpacked%\lld-link.exe" >nul ^
+    || exit /b 1
 rd /s /q "%cache%\%tag%" 2>nul
 move "%staging%\toolchain" "%cache%\%tag%" >nul || exit /b 1
 rd /s /q "%staging%"
