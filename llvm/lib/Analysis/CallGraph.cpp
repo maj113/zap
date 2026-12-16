@@ -29,37 +29,15 @@ using namespace llvm;
 
 CallGraph::CallGraph(Module &M)
     : M(M), ExternalCallingNode(getOrInsertFunction(nullptr)),
-      CallsExternalNode(std::make_unique<CallGraphNode>(this, nullptr)) {
+      CallsExternalNode(std::make_unique<CallGraphNode>(nullptr)) {
   // Add every interesting function to the call graph.
   for (Function &F : M)
     addToCallGraph(&F);
 }
 
-CallGraph::CallGraph(CallGraph &&Arg)
-    : M(Arg.M), FunctionMap(std::move(Arg.FunctionMap)),
-      ExternalCallingNode(Arg.ExternalCallingNode),
-      CallsExternalNode(std::move(Arg.CallsExternalNode)) {
-  Arg.FunctionMap.clear();
-  Arg.ExternalCallingNode = nullptr;
+CallGraph::CallGraph(CallGraph &&Arg) = default;
 
-  // Update parent CG for all call graph's nodes.
-  CallsExternalNode->CG = this;
-  for (auto &P : FunctionMap)
-    P.second->CG = this;
-}
-
-CallGraph::~CallGraph() {
-  // CallsExternalNode is not in the function map, delete it explicitly.
-  if (CallsExternalNode)
-    CallsExternalNode->allReferencesDropped();
-
-// Reset all node's use counts to zero before deleting them to prevent an
-// assertion from firing.
-#ifndef NDEBUG
-  for (auto &I : FunctionMap)
-    I.second->allReferencesDropped();
-#endif
-}
+CallGraph::~CallGraph() = default;
 
 bool CallGraph::invalidate(Module &, const PreservedAnalyses &PA,
                            ModuleAnalysisManager::Invalidator &) {
@@ -78,7 +56,7 @@ void CallGraph::addToCallGraph(Function *F) {
       F->hasAddressTaken(nullptr, /*IgnoreCallbackUses=*/true,
                          /* IgnoreAssumeLikeCalls */ true,
                          /* IgnoreLLVMUsed */ false))
-    ExternalCallingNode->addCalledFunction(nullptr, Node);
+    ExternalCallingNode->addCalledFunction(Node);
 
   populateCallGraphNode(Node);
 }
@@ -89,7 +67,7 @@ void CallGraph::populateCallGraphNode(CallGraphNode *Node) {
   // If this function is not defined in this translation unit, it could call
   // anything.
   if (F->isDeclaration() && !F->hasFnAttribute(Attribute::NoCallback))
-    Node->addCalledFunction(nullptr, CallsExternalNode.get());
+    Node->addCalledFunction(CallsExternalNode.get());
 
   // Look for calls by this function.
   for (BasicBlock &BB : *F)
@@ -97,13 +75,13 @@ void CallGraph::populateCallGraphNode(CallGraphNode *Node) {
       if (auto *Call = dyn_cast<CallBase>(&I)) {
         const Function *Callee = Call->getCalledFunction();
         if (!Callee)
-          Node->addCalledFunction(Call, CallsExternalNode.get());
+          Node->addCalledFunction(CallsExternalNode.get());
         else
-          Node->addCalledFunction(Call, getOrInsertFunction(Callee));
+          Node->addCalledFunction(getOrInsertFunction(Callee));
 
         // Add reference to callback functions.
         forEachCallbackFunction(*Call, [=](Function *CB) {
-          Node->addCalledFunction(nullptr, getOrInsertFunction(CB));
+          Node->addCalledFunction(getOrInsertFunction(CB));
         });
       }
     }
@@ -113,81 +91,13 @@ void CallGraph::populateCallGraphNode(CallGraphNode *Node) {
 // it will insert a new CallGraphNode for the specified function if one does
 // not already exist.
 CallGraphNode *CallGraph::getOrInsertFunction(const Function *F) {
-  auto &CGN = FunctionMap[F];
+  std::unique_ptr<CallGraphNode> &CGN = FunctionMap[F];
   if (CGN)
     return CGN.get();
 
   assert((!F || F->getParent() == &M) && "Function not in current module!");
-  CGN = std::make_unique<CallGraphNode>(this, const_cast<Function *>(F));
+  CGN = std::make_unique<CallGraphNode>(const_cast<Function *>(F));
   return CGN.get();
-}
-
-//===----------------------------------------------------------------------===//
-// Implementations of the CallGraphNode class methods.
-//
-
-/// removeOneAbstractEdgeTo - Remove one edge associated with a null callsite
-/// from this node to the specified callee function.
-void CallGraphNode::removeOneAbstractEdgeTo(CallGraphNode *Callee) {
-  for (CalledFunctionsVector::iterator I = CalledFunctions.begin(); ; ++I) {
-    assert(I != CalledFunctions.end() && "Cannot find callee to remove!");
-    CallRecord &CR = *I;
-    if (CR.second == Callee && !CR.first) {
-      Callee->DropRef();
-      *I = CalledFunctions.back();
-      CalledFunctions.pop_back();
-      return;
-    }
-  }
-}
-
-/// replaceCallEdge - This method replaces the edge in the node for the
-/// specified call site with a new one.  Note that this method takes linear
-/// time, so it should be used sparingly.
-void CallGraphNode::replaceCallEdge(CallBase &Call, CallBase &NewCall,
-                                    CallGraphNode *NewNode) {
-  for (CalledFunctionsVector::iterator I = CalledFunctions.begin(); ; ++I) {
-    assert(I != CalledFunctions.end() && "Cannot find callsite to remove!");
-    if (I->first && *I->first == &Call) {
-      I->second->DropRef();
-      I->first = &NewCall;
-      I->second = NewNode;
-      NewNode->AddRef();
-
-      // Refresh callback references. Do not resize CalledFunctions if the
-      // number of callbacks is the same for new and old call sites.
-      SmallVector<CallGraphNode *, 4u> OldCBs;
-      SmallVector<CallGraphNode *, 4u> NewCBs;
-      forEachCallbackFunction(Call, [this, &OldCBs](Function *CB) {
-        OldCBs.push_back(CG->getOrInsertFunction(CB));
-      });
-      forEachCallbackFunction(NewCall, [this, &NewCBs](Function *CB) {
-        NewCBs.push_back(CG->getOrInsertFunction(CB));
-      });
-      if (OldCBs.size() == NewCBs.size()) {
-        for (unsigned N = 0; N < OldCBs.size(); ++N) {
-          CallGraphNode *OldNode = OldCBs[N];
-          CallGraphNode *NewNode = NewCBs[N];
-          for (auto J = CalledFunctions.begin();; ++J) {
-            assert(J != CalledFunctions.end() &&
-                   "Cannot find callsite to update!");
-            if (!J->first && J->second == OldNode) {
-              J->second = NewNode;
-              OldNode->DropRef();
-              NewNode->AddRef();
-              break;
-            }
-          }
-        }
-      } else {
-        for (auto *CGN : OldCBs)
-          removeOneAbstractEdgeTo(CGN);
-        for (auto *CGN : NewCBs)
-          addCalledFunction(nullptr, CGN);
-      }
-      return;
-    }
-  }
 }
 
 // Provide an explicit template instantiation for the static ID.

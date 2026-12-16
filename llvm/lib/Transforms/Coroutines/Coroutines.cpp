@@ -470,7 +470,7 @@ static void propagateCallAttrsFromCallee(CallInst *Call, Function *Callee) {
 
 static void addCallToCallGraph(CallGraph *CG, CallInst *Call, Function *Callee){
   if (CG)
-    (*CG)[Call->getFunction()]->addCalledFunction(Call, (*CG)[Callee]);
+    (*CG)[Call->getFunction()]->addCalledFunction((*CG)[Callee]);
 }
 
 Value *coro::Shape::emitAlloc(IRBuilder<> &Builder, Value *Size,

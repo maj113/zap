@@ -45,15 +45,13 @@
 #ifndef LLVM_ANALYSIS_CALLGRAPH_H
 #define LLVM_ANALYSIS_CALLGRAPH_H
 
-#include "llvm/IR/InstrTypes.h"
+#include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/IR/PassManager.h"
-#include "llvm/IR/ValueHandle.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Compiler.h"
 #include <cassert>
-#include <map>
 #include <memory>
-#include <utility>
 
 namespace llvm {
 
@@ -71,11 +69,8 @@ class raw_ostream;
 class CallGraph {
   Module &M;
 
-  using FunctionMapTy =
-      std::map<const Function *, std::unique_ptr<CallGraphNode>>;
-
   /// A map from \c Function* to \c CallGraphNode*.
-  FunctionMapTy FunctionMap;
+  DenseMap<const Function *, std::unique_ptr<CallGraphNode>> FunctionMap;
 
   /// This node has edges to all external functions and those internal
   /// functions that have their address taken.
@@ -90,30 +85,15 @@ public:
   LLVM_ABI CallGraph(CallGraph &&Arg);
   LLVM_ABI ~CallGraph();
 
-  using iterator = FunctionMapTy::iterator;
-  using const_iterator = FunctionMapTy::const_iterator;
-
   /// Returns the module the call graph corresponds to.
   Module &getModule() const { return M; }
 
   LLVM_ABI bool invalidate(Module &, const PreservedAnalyses &PA,
                            ModuleAnalysisManager::Invalidator &);
 
-  inline iterator begin() { return FunctionMap.begin(); }
-  inline iterator end() { return FunctionMap.end(); }
-  inline const_iterator begin() const { return FunctionMap.begin(); }
-  inline const_iterator end() const { return FunctionMap.end(); }
-
   /// Returns the call graph node for the provided function.
-  inline const CallGraphNode *operator[](const Function *F) const {
-    const_iterator I = FunctionMap.find(F);
-    assert(I != FunctionMap.end() && "Function not in callgraph!");
-    return I->second.get();
-  }
-
-  /// Returns the call graph node for the provided function.
-  inline CallGraphNode *operator[](const Function *F) {
-    const_iterator I = FunctionMap.find(F);
+  inline CallGraphNode *operator[](const Function *F) const {
+    auto I = FunctionMap.find(F);
     assert(I != FunctionMap.end() && "Function not in callgraph!");
     return I->second.get();
   }
@@ -149,30 +129,15 @@ public:
 /// "null" nodes used to represent theoretical entries in the call graph.
 class CallGraphNode {
 public:
-  /// A pair of the calling instruction (a call or invoke)
-  /// and the call graph node being called.
-  /// Call graph node may have two types of call records which represent an edge
-  /// in the call graph - reference or a call edge. Reference edges are not
-  /// associated with any call instruction and are created with the first field
-  /// set to `None`, while real call edges have instruction address in this
-  /// field. Therefore, all real call edges are expected to have a value in the
-  /// first field and it is not supposed to be `nullptr`.
-  /// Reference edges, for example, are used for connecting broker function
-  /// caller to the callback function for callback call sites.
-  using CallRecord = std::pair<std::optional<WeakTrackingVH>, CallGraphNode *>;
-
-public:
-  using CalledFunctionsVector = SmallVector<CallRecord, 0>;
+  /// The nodes this node calls: one entry per call, and one per callback
+  /// function that a call passes.
+  using CalledFunctionsVector = SmallVector<CallGraphNode *, 0>;
 
   /// Creates a node for the specified function.
-  inline CallGraphNode(CallGraph *CG, Function *F) : CG(CG), F(F) {}
+  explicit CallGraphNode(Function *F) : F(F) {}
 
   CallGraphNode(const CallGraphNode &) = delete;
   CallGraphNode &operator=(const CallGraphNode &) = delete;
-
-  ~CallGraphNode() {
-    assert(NumReferences == 0 && "Node deleted while references remain");
-  }
 
   using iterator = CalledFunctionsVector::iterator;
   using const_iterator = CalledFunctionsVector::const_iterator;
@@ -187,63 +152,19 @@ public:
   inline bool empty() const { return CalledFunctions.empty(); }
   inline unsigned size() const { return (unsigned)CalledFunctions.size(); }
 
-  /// Returns the number of other CallGraphNodes in this CallGraph that
-  /// reference this node in their callee list.
-  unsigned getNumReferences() const { return NumReferences; }
-
   /// Returns the i'th called function.
   CallGraphNode *operator[](unsigned i) const {
     assert(i < CalledFunctions.size() && "Invalid index");
-    return CalledFunctions[i].second;
+    return CalledFunctions[i];
   }
-
-  //===---------------------------------------------------------------------
-  // Methods to keep a call graph up to date with a function that has been
-  // modified
-  //
 
   /// Adds a function to the list of functions called by this one.
-  void addCalledFunction(CallBase *Call, CallGraphNode *M) {
-    CalledFunctions.emplace_back(Call ? std::optional<WeakTrackingVH>(Call)
-                                      : std::optional<WeakTrackingVH>(),
-                                 M);
-    M->AddRef();
-  }
-
-  void removeCallEdge(iterator I) {
-    I->second->DropRef();
-    *I = CalledFunctions.back();
-    CalledFunctions.pop_back();
-  }
-
-  /// Removes one edge associated with a null callsite from this node to
-  /// the specified callee function.
-  LLVM_ABI void removeOneAbstractEdgeTo(CallGraphNode *Callee);
-
-  /// Replaces the edge in the node for the specified call site with a
-  /// new one.
-  ///
-  /// Note that this method takes linear time, so it should be used sparingly.
-  LLVM_ABI void replaceCallEdge(CallBase &Call, CallBase &NewCall,
-                                CallGraphNode *NewNode);
+  void addCalledFunction(CallGraphNode *M) { CalledFunctions.push_back(M); }
 
 private:
-  friend class CallGraph;
-
-  CallGraph *CG;
   Function *F;
 
   CalledFunctionsVector CalledFunctions;
-
-  /// The number of times that this CallGraphNode occurs in the
-  /// CalledFunctions array of this or other CallGraphNodes.
-  unsigned NumReferences = 0;
-
-  void DropRef() { --NumReferences; }
-  void AddRef() { ++NumReferences; }
-
-  /// A special function that should only be used by the CallGraph class.
-  void allReferencesDropped() { NumReferences = 0; }
 };
 
 /// An analysis pass to compute the \c CallGraph for a \c Module.
@@ -287,24 +208,11 @@ public:
   const CallGraph &getCallGraph() const { return *G; }
   CallGraph &getCallGraph() { return *G; }
 
-  using iterator = CallGraph::iterator;
-  using const_iterator = CallGraph::const_iterator;
-
   /// Returns the module the call graph corresponds to.
   Module &getModule() const { return G->getModule(); }
 
-  inline iterator begin() { return G->begin(); }
-  inline iterator end() { return G->end(); }
-  inline const_iterator begin() const { return G->begin(); }
-  inline const_iterator end() const { return G->end(); }
-
   /// Returns the call graph node for the provided function.
-  inline const CallGraphNode *operator[](const Function *F) const {
-    return (*G)[F];
-  }
-
-  /// Returns the call graph node for the provided function.
-  inline CallGraphNode *operator[](const Function *F) { return (*G)[F]; }
+  inline CallGraphNode *operator[](const Function *F) const { return (*G)[F]; }
 
   /// Returns the \c CallGraphNode which is used to represent
   /// undetermined calls into the callgraph.
@@ -346,94 +254,17 @@ public:
 // traversals.
 template <> struct GraphTraits<CallGraphNode *> {
   using NodeRef = CallGraphNode *;
-  using CGNPairTy = CallGraphNode::CallRecord;
+  using ChildIteratorType = CallGraphNode::iterator;
 
   static NodeRef getEntryNode(CallGraphNode *CGN) { return CGN; }
-  static CallGraphNode *CGNGetValue(CGNPairTy P) { return P.second; }
-
-  using ChildIteratorType =
-      mapped_iterator<CallGraphNode::iterator, decltype(&CGNGetValue)>;
-
-  static ChildIteratorType child_begin(NodeRef N) {
-    return ChildIteratorType(N->begin(), &CGNGetValue);
-  }
-
-  static ChildIteratorType child_end(NodeRef N) {
-    return ChildIteratorType(N->end(), &CGNGetValue);
-  }
-};
-
-template <> struct GraphTraits<const CallGraphNode *> {
-  using NodeRef = const CallGraphNode *;
-  using CGNPairTy = CallGraphNode::CallRecord;
-  using EdgeRef = const CallGraphNode::CallRecord &;
-
-  static NodeRef getEntryNode(const CallGraphNode *CGN) { return CGN; }
-  static const CallGraphNode *CGNGetValue(CGNPairTy P) { return P.second; }
-
-  using ChildIteratorType =
-      mapped_iterator<CallGraphNode::const_iterator, decltype(&CGNGetValue)>;
-  using ChildEdgeIteratorType = CallGraphNode::const_iterator;
-
-  static ChildIteratorType child_begin(NodeRef N) {
-    return ChildIteratorType(N->begin(), &CGNGetValue);
-  }
-
-  static ChildIteratorType child_end(NodeRef N) {
-    return ChildIteratorType(N->end(), &CGNGetValue);
-  }
+  static ChildIteratorType child_begin(NodeRef N) { return N->begin(); }
+  static ChildIteratorType child_end(NodeRef N) { return N->end(); }
 };
 
 template <>
 struct GraphTraits<CallGraph *> : public GraphTraits<CallGraphNode *> {
-  using PairTy =
-      std::pair<const Function *const, std::unique_ptr<CallGraphNode>>;
-
   static NodeRef getEntryNode(CallGraph *CGN) {
     return CGN->getExternalCallingNode(); // Start at the external node!
-  }
-
-  static CallGraphNode *CGGetValuePtr(const PairTy &P) {
-    return P.second.get();
-  }
-
-  // nodes_iterator/begin/end - Allow iteration over all nodes in the graph
-  using nodes_iterator =
-      mapped_iterator<CallGraph::iterator, decltype(&CGGetValuePtr)>;
-
-  static nodes_iterator nodes_begin(CallGraph *CG) {
-    return nodes_iterator(CG->begin(), &CGGetValuePtr);
-  }
-
-  static nodes_iterator nodes_end(CallGraph *CG) {
-    return nodes_iterator(CG->end(), &CGGetValuePtr);
-  }
-};
-
-template <>
-struct GraphTraits<const CallGraph *> : public GraphTraits<
-                                            const CallGraphNode *> {
-  using PairTy =
-      std::pair<const Function *const, std::unique_ptr<CallGraphNode>>;
-
-  static NodeRef getEntryNode(const CallGraph *CGN) {
-    return CGN->getExternalCallingNode(); // Start at the external node!
-  }
-
-  static const CallGraphNode *CGGetValuePtr(const PairTy &P) {
-    return P.second.get();
-  }
-
-  // nodes_iterator/begin/end - Allow iteration over all nodes in the graph
-  using nodes_iterator =
-      mapped_iterator<CallGraph::const_iterator, decltype(&CGGetValuePtr)>;
-
-  static nodes_iterator nodes_begin(const CallGraph *CG) {
-    return nodes_iterator(CG->begin(), &CGGetValuePtr);
-  }
-
-  static nodes_iterator nodes_end(const CallGraph *CG) {
-    return nodes_iterator(CG->end(), &CGGetValuePtr);
   }
 };
 

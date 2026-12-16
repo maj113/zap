@@ -539,7 +539,7 @@ void GlobalsAAResult::AnalyzeCallGraph(CallGraph &CG, Module &M) {
 
       for (CallGraphNode::iterator CI = SCC[i]->begin(), E = SCC[i]->end();
            CI != E && !KnowNothing; ++CI)
-        if (Function *Callee = CI->second->getFunction()) {
+        if (Function *Callee = (*CI)->getFunction()) {
           if (FunctionInfo *CalleeFI = getFunctionInfo(Callee)) {
             // Propagate function effect up.
             FI.addFunctionInfo(*CalleeFI);
