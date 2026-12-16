@@ -19,14 +19,14 @@
 #ifndef LLVM_TRANSFORMS_IPO_DEADARGUMENTELIMINATION_H
 #define LLVM_TRANSFORMS_IPO_DEADARGUMENTELIMINATION_H
 
+#include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/DenseSet.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/PassManager.h"
-#include <map>
-#include <set>
 #include <string>
-#include <tuple>
 
 namespace llvm {
 
@@ -49,12 +49,6 @@ public:
     RetOrArg(const Function *F, unsigned Idx, bool IsArg)
         : F(F), Idx(Idx), IsArg(IsArg) {}
 
-    /// Make RetOrArg comparable, so we can put it into a map.
-    bool operator<(const RetOrArg &O) const {
-      return std::tie(F, Idx, IsArg) < std::tie(O.F, O.Idx, O.IsArg);
-    }
-
-    /// Make RetOrArg comparable, so we can easily iterate the multimap.
     bool operator==(const RetOrArg &O) const {
       return F == O.F && Idx == O.Idx && IsArg == O.IsArg;
     }
@@ -64,6 +58,16 @@ public:
               " of function " + F->getName())
           .str();
     }
+  };
+
+  /// Hashing of RetOrArg for the maps and sets below.
+  struct RetOrArgInfo {
+    static unsigned getHashValue(const RetOrArg &RA) {
+      return detail::combineHashValue(
+          DenseMapInfo<const Function *>::getHashValue(RA.F),
+          RA.Idx * 2 + RA.IsArg);
+    }
+    static bool isEqual(const RetOrArg &L, const RetOrArg &R) { return L == R; }
   };
 
   /// During our initial pass over the program, we determine that things are
@@ -84,7 +88,9 @@ public:
     return RetOrArg(F, Idx, true);
   }
 
-  using UseMap = std::multimap<RetOrArg, RetOrArg>;
+  using UseVector = SmallVector<RetOrArg, 5>;
+
+  using UseMap = DenseMap<RetOrArg, SmallVector<RetOrArg, 1>, RetOrArgInfo>;
 
   /// This maps a return value or argument to any MaybeLive return values or
   /// arguments it uses. This allows the MaybeLive values to be marked live
@@ -102,8 +108,8 @@ public:
   ///    directly to F.
   UseMap Uses;
 
-  using LiveSet = std::set<RetOrArg>;
-  using FuncSet = std::set<const Function *>;
+  using LiveSet = DenseSet<RetOrArg, RetOrArgInfo>;
+  using FuncSet = SmallPtrSet<const Function *, 16>;
 
   /// This set contains all values that have been determined to be live.
   LiveSet LiveValues;
@@ -113,8 +119,6 @@ public:
 
   /// This set contains all functions that cannot change return type;
   FuncSet FrozenRetTyFunctions;
-
-  using UseVector = SmallVector<RetOrArg, 5>;
 
 private:
   Liveness markIfNotLive(RetOrArg Use, UseVector &MaybeLiveUses);

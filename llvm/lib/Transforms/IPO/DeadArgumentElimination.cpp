@@ -565,7 +565,7 @@ void DeadArgumentEliminationPass::markValue(const RetOrArg &RA, Liveness L,
       }
       // Note any uses of this value, so this value can be
       // marked live whenever one of the uses becomes live.
-      Uses.emplace(MaybeLiveUse, RA);
+      Uses[MaybeLiveUse].push_back(RA);
     }
     break;
   }
@@ -623,18 +623,15 @@ bool DeadArgumentEliminationPass::isLive(const RetOrArg &RA) {
 /// Given that RA is a live value, propagate it's liveness to any other values
 /// it uses (according to Uses).
 void DeadArgumentEliminationPass::propagateLiveness(const RetOrArg &RA) {
-  // We don't use upper_bound (or equal_range) here, because our recursive call
-  // to ourselves is likely to cause the upper_bound (which is the first value
-  // not belonging to RA) to become erased and the iterator invalidated.
-  UseMap::iterator Begin = Uses.lower_bound(RA);
-  UseMap::iterator E = Uses.end();
-  UseMap::iterator I;
-  for (I = Begin; I != E && I->first == RA; ++I)
-    markLive(I->second);
-
-  // Erase RA from the Uses map (from the lower bound to wherever we ended up
-  // after the loop).
-  Uses.erase(Begin, I);
+  UseMap::iterator I = Uses.find(RA);
+  if (I == Uses.end())
+    return;
+  // Take RA's users out of the map first: marking them live erases their own
+  // entries.
+  SmallVector<RetOrArg, 1> Users = std::move(I->second);
+  Uses.erase(I);
+  for (const RetOrArg &User : Users)
+    markLive(User);
 }
 
 /// Remove any arguments and return values from F that are not in LiveValues.
