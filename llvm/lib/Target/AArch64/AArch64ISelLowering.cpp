@@ -23331,8 +23331,116 @@ static SDValue performConditionalSubCombine(SDNode *N, SelectionDAG &DAG) {
                      ZeroOnTrue ? Diff : X, Sel.getOperand(2), Flags);
 }
 
+// Matches the sum of four products of sign- or zero-extended byte loads from
+// two bases at the offsets 0 to 3, in any order and association:
+//   sum(k = 0..3) ext(load i8 (A + k)) * ext(load i8 (B + k))
+// and builds one 32-bit load per base and a SDOT or UDOT of the bytes.
+static SDValue performScalarDotCombine(SDNode *N,
+                                       TargetLowering::DAGCombinerInfo &DCI) {
+  SelectionDAG &DAG = DCI.DAG;
+  const auto &ST = DAG.getSubtarget<AArch64Subtarget>();
+  if (N->getOpcode() != ISD::ADD || N->getValueType(0) != MVT::i32 ||
+      !ST.hasDotProd() || !DCI.isAfterLegalizeDAG())
+    return SDValue();
+
+  // The four products: the leaves of a tree of ADDs, inner ADDs with one use.
+  SDValue Terms[4];
+  unsigned NumTerms = 0;
+  SDValue Work[4] = {N->getOperand(0), N->getOperand(1)};
+  unsigned NumWork = 2;
+  while (NumWork) {
+    SDValue V = Work[--NumWork];
+    if (V.getOpcode() == ISD::ADD && V.hasOneUse()) {
+      if (NumWork + 2 > 4)
+        return SDValue();
+      Work[NumWork++] = V.getOperand(0);
+      Work[NumWork++] = V.getOperand(1);
+      continue;
+    }
+    if (NumTerms == 4 || V.getOpcode() != ISD::MUL || !V.hasOneUse())
+      return SDValue();
+    Terms[NumTerms++] = V;
+  }
+  if (NumTerms != 4)
+    return SDValue();
+
+  // A byte load of the products: the base and the offset of its address.
+  ISD::LoadExtType Ext = ISD::NON_EXTLOAD;
+  SDValue Chain;
+  auto AsByteLoad = [&](SDValue V, SDValue &Base, uint64_t &Off) {
+    auto *L = dyn_cast<LoadSDNode>(V);
+    if (!L || !V.hasOneUse() || !L->isSimple() || !L->isUnindexed() ||
+        L->getMemoryVT() != MVT::i8 ||
+        (L->getExtensionType() != ISD::SEXTLOAD &&
+         L->getExtensionType() != ISD::ZEXTLOAD))
+      return false;
+    if (Ext == ISD::NON_EXTLOAD) {
+      Ext = L->getExtensionType();
+      Chain = L->getChain();
+    } else if (L->getExtensionType() != Ext || L->getChain() != Chain) {
+      return false;
+    }
+    Base = L->getBasePtr();
+    Off = 0;
+    if (Base.getOpcode() == ISD::ADD &&
+        isa<ConstantSDNode>(Base.getOperand(1))) {
+      Off = Base.getConstantOperandVal(1);
+      Base = Base.getOperand(0);
+    }
+    return Off < 4;
+  };
+
+  // By offset: the loads from A and from B.
+  LoadSDNode *LoadA[4] = {}, *LoadB[4] = {};
+  SDValue A, B;
+  for (unsigned I = 0; I != 4; ++I) {
+    SDValue X = Terms[I].getOperand(0), Y = Terms[I].getOperand(1);
+    SDValue BX, BY;
+    uint64_t OX, OY;
+    if (!AsByteLoad(X, BX, OX) || !AsByteLoad(Y, BY, OY) || OX != OY ||
+        LoadA[OX])
+      return SDValue();
+    if (!A) {
+      A = BX;
+      B = BY;
+    }
+    if (BX == A && BY == B) {
+      LoadA[OX] = cast<LoadSDNode>(X);
+      LoadB[OX] = cast<LoadSDNode>(Y);
+    } else if (BX == B && BY == A) {
+      LoadA[OX] = cast<LoadSDNode>(Y);
+      LoadB[OX] = cast<LoadSDNode>(X);
+    } else {
+      return SDValue();
+    }
+  }
+
+  if (ST.requiresStrictAlign() &&
+      (LoadA[0]->getAlign() < Align(4) || LoadB[0]->getAlign() < Align(4)))
+    return SDValue();
+
+  SDLoc DL(N);
+  auto LoadWord = [&](LoadSDNode *L0, LoadSDNode **Loads) {
+    SDValue W = DAG.getLoad(MVT::i32, DL, Chain, L0->getBasePtr(),
+                            L0->getPointerInfo(), L0->getAlign(),
+                            L0->getMemOperand()->getFlags());
+    for (unsigned K = 0; K != 4; ++K)
+      DAG.makeEquivalentMemoryOrdering(Loads[K], W);
+    return DAG.getNode(ISD::BITCAST, DL, MVT::v8i8,
+                       DAG.getNode(ISD::SCALAR_TO_VECTOR, DL, MVT::v2i32, W));
+  };
+  SDValue VA = LoadWord(LoadA[0], LoadA);
+  SDValue VB = LoadWord(LoadB[0], LoadB);
+  unsigned Opc = Ext == ISD::SEXTLOAD ? AArch64ISD::SDOT : AArch64ISD::UDOT;
+  SDValue Dot = DAG.getNode(Opc, DL, MVT::v2i32,
+                            DAG.getConstant(0, DL, MVT::v2i32), VA, VB);
+  return DAG.getExtractVectorElt(DL, MVT::i32, Dot, 0);
+}
+
 static SDValue performAddSubCombine(SDNode *N,
                                     TargetLowering::DAGCombinerInfo &DCI) {
+  if (SDValue Val = performScalarDotCombine(N, DCI))
+    return Val;
   // Try to change sum of two reductions.
   if (SDValue Val = performAddAddCombine(N, DCI.DAG))
     return Val;
