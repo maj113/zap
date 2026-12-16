@@ -6,22 +6,10 @@
 set bin ${out}/toolchain/bin
 set headers ${out}/toolchain/lib/clang/${version}/include
 if windows
-if !multicall
 alias ${bin}/clang.exe TO ${bin} OUTPUT clang++.exe
 copy ${out}/lld.exe TO ${bin} OUTPUT lld-link.exe
 alias ${bin}/lld-link.exe TO ${bin} OUTPUT ld.lld.exe
 alias ${bin}/lld-link.exe TO ${bin} OUTPUT ld64.lld.exe
-end
-# --option multicall: every name is a link to zap.exe
-if multicall
-alias ${bin}/zap.exe TO ${bin} OUTPUT clang.exe
-alias ${bin}/zap.exe TO ${bin} OUTPUT clang++.exe
-alias ${bin}/zap.exe TO ${bin} OUTPUT lld-link.exe
-alias ${bin}/zap.exe TO ${bin} OUTPUT ld.lld.exe
-alias ${bin}/zap.exe TO ${bin} OUTPUT ld64.lld.exe
-alias ${bin}/zap.exe TO ${bin} OUTPUT llvm-ar.exe
-alias ${bin}/zap.exe TO ${bin} OUTPUT llvm-profdata.exe
-end
 end
 if linux
 alias ${bin}/clang TO ${bin} OUTPUT clang++
@@ -54,12 +42,7 @@ if linux
 generate ${bin}/zap-build FROM utils/zap/build/build.cpp DEPENDS ${bin}/clang ${bin}/ld.lld DEPFILE $out.d
     RUN ${bin}/clang ${tool_options} -fms-extensions -static
 end
-if !multicall
 default clang lld llvm-ar llvm-profdata
-end
-if multicall
-default llvm
-end
 default ${copied} windows:${bin}/zap-build.exe windows:${bin}/zap-build-linux linux:${bin}/zap-build
 if windows
 set images ${bin}/clang.exe ${bin}/clang++.exe ${bin}/lld-link.exe ${bin}/ld.lld.exe ${bin}/ld64.lld.exe
@@ -73,12 +56,10 @@ default ${tree}/imports.checked !instrument:${tree}/loads.checked
 end
 # On Linux the import audit: static images, no interpreter and no shared library
 if linux
-if !multicall
 set images ${bin}/clang ${bin}/clang++ ${bin}/lld-link ${bin}/ld.lld ${bin}/ld64.lld ${bin}/llvm-ar
     ${bin}/llvm-profdata
 generate ${tree}/imports.checked FROM ${images} ${bin}/zap-build RUN =stamp $out ${python}
     ${source}/utils/zap/audit_imports.py ${bin}
 # An instrumented build links the C and C++ runtimes for the profile runtime: no audit for it (it is never shipped)
 default !instrument:${tree}/imports.checked
-end
 end
