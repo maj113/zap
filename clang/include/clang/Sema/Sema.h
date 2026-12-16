@@ -13145,8 +13145,13 @@ public:
       Items.insert(Pos, From, To);
     }
     void erase(iterator Pos) { Items.erase(Pos); }
+    // Moves hand the arrays over. SmallVectorImpl::swap copies every element
+    // when one side has no allocation, as the fresh queue of a
+    // GlobalEagerInstantiationScope has.
     void swap(PendingInstantiationQueue &Other) {
-      Items.swap(Other.Items);
+      SmallVector<PendingImplicitInstantiation, 0> Tmp = std::move(Items);
+      Items = std::move(Other.Items);
+      Other.Items = std::move(Tmp);
       unsigned OtherHead = Other.Head;
       Other.Head = Head;
       Head = OtherHead;
@@ -13231,8 +13236,9 @@ public:
       S.SavedPendingInstantiations.emplace_back();
       S.SavedPendingInstantiations.back().swap(S.PendingInstantiations);
 
-      S.SavedVTableUses.emplace_back();
-      S.SavedVTableUses.back().swap(S.VTableUses);
+      // A move hands an allocated array over and leaves VTableUses empty;
+      // swap would copy the array.
+      S.SavedVTableUses.emplace_back(std::move(S.VTableUses));
     }
 
     void perform() {
@@ -13250,7 +13256,7 @@ public:
       // Restore the set of pending vtables.
       assert(S.VTableUses.empty() &&
              "VTableUses should be empty before it is discarded.");
-      S.VTableUses.swap(S.SavedVTableUses.back());
+      S.VTableUses = std::move(S.SavedVTableUses.back());
       S.SavedVTableUses.pop_back();
 
       // Restore the set of pending implicit instantiations.
