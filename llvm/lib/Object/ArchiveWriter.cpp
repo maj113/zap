@@ -55,9 +55,7 @@ using namespace llvm;
 using namespace llvm::object;
 
 struct SymMap {
-  bool UseECMap = false;
   StringMap<uint16_t> Map;
-  StringMap<uint16_t> ECMap;
 };
 
 /// The entries of a symbol map in name order, the order the archive stores.
@@ -320,8 +318,6 @@ struct MemberData {
   StringRef Data;
   StringRef Padding;
   std::unique_ptr<SymbolicFile> SymFile = nullptr;
-  std::string HybridName = "";
-  std::unique_ptr<MemoryBuffer> NativeBuf = nullptr;
 };
 } // namespace
 
@@ -409,20 +405,6 @@ static uint64_t computeSymbolMapSize(uint64_t NumObj, SymMap &SymMap,
   return Size;
 }
 
-static uint64_t computeECSymbolsSize(SymMap &SymMap,
-                                     uint32_t *Padding = nullptr) {
-  uint64_t Size = sizeof(uint32_t); // Number of symbols
-
-  for (const StringMapEntry<uint16_t> &S : SymMap.ECMap)
-    Size += sizeof(uint16_t) + S.getKeyLength() + 1;
-
-  uint32_t Pad = offsetToAlignment(Size, Align(2));
-  Size += Pad;
-  if (Padding)
-    *Padding = Pad;
-  return Size;
-}
-
 static void writeSymbolTableHeader(raw_ostream &Out, object::Archive::Kind Kind,
                                    bool Deterministic, uint64_t Size) {
   if (isBSDLike(Kind)) {
@@ -451,11 +433,8 @@ static uint64_t computeHeadersSize(object::Archive::Kind Kind,
   uint32_t HeaderSize = computeSymbolTableHeaderSize();
   uint64_t Size = strlen("!<arch>\n") + HeaderSize + SymtabSize;
 
-  if (SymMap) {
+  if (SymMap)
     Size += HeaderSize + computeSymbolMapSize(NumMembers, *SymMap);
-    if (SymMap->ECMap.size())
-      Size += HeaderSize + computeECSymbolsSize(*SymMap);
-  }
 
   return Size + StringMemberSize;
 }
@@ -575,72 +554,6 @@ static void writeSymbolMap(raw_ostream &Out, object::Archive::Kind Kind,
     Out.write(uint8_t(0));
 }
 
-static void writeECSymbols(raw_ostream &Out, object::Archive::Kind Kind,
-                           bool Deterministic, ArrayRef<MemberData> Members,
-                           SymMap &SymMap) {
-  uint32_t Pad;
-  uint64_t Size = computeECSymbolsSize(SymMap, &Pad);
-  printGNUSmallMemberHeader(Out, "/<ECSYMBOLS>", now(Deterministic), 0, 0, 0,
-                            Size);
-
-  printLE<uint32_t>(Out, SymMap.ECMap.size());
-
-  auto Sorted = sortedSymbols(SymMap.ECMap);
-  for (const StringMapEntry<uint16_t> *S : Sorted)
-    printLE(Out, S->getValue());
-  for (const StringMapEntry<uint16_t> *S : Sorted)
-    Out << S->getKey() << '\0';
-  while (Pad--)
-    Out.write(uint8_t(0));
-}
-
-static bool isECObject(object::SymbolicFile &Obj) {
-  if (Obj.isCOFF())
-    return cast<llvm::object::COFFObjectFile>(&Obj)->getMachine() !=
-           COFF::IMAGE_FILE_MACHINE_ARM64;
-
-  if (Obj.isCOFFImportFile())
-    return cast<llvm::object::COFFImportFile>(&Obj)->getMachine() !=
-           COFF::IMAGE_FILE_MACHINE_ARM64;
-
-  if (Obj.isIR()) {
-    Expected<std::string> TripleStr =
-        getBitcodeTargetTriple(Obj.getMemoryBufferRef());
-    if (!TripleStr)
-      return false;
-    Triple T(std::move(*TripleStr));
-    return T.isWindowsArm64EC() || T.getArch() == Triple::x86_64;
-  }
-
-  return false;
-}
-
-static bool isAnyArm64COFF(object::SymbolicFile &Obj) {
-  if (Obj.isCOFF())
-    return COFF::isAnyArm64(cast<COFFObjectFile>(&Obj)->getMachine());
-
-  if (Obj.isCOFFImportFile())
-    return COFF::isAnyArm64(cast<COFFImportFile>(&Obj)->getMachine());
-
-  if (Obj.isIR()) {
-    Expected<std::string> TripleStr =
-        getBitcodeTargetTriple(Obj.getMemoryBufferRef());
-    if (!TripleStr)
-      return false;
-    Triple T(std::move(*TripleStr));
-    return T.isOSWindows() && T.getArch() == Triple::aarch64;
-  }
-
-  return false;
-}
-
-bool isImportDescriptor(StringRef Name) {
-  return Name.starts_with(ImportDescriptorPrefix) ||
-         Name == StringRef{NullImportDescriptorSymbolName} ||
-         (Name.starts_with(NullThunkDataPrefix) &&
-          Name.ends_with(NullThunkDataSuffix));
-}
-
 static Expected<SmallVector<unsigned, 0>> getSymbols(SymbolicFile *Obj,
                                                      uint16_t Index,
                                                      raw_ostream &SymNames,
@@ -650,9 +563,7 @@ static Expected<SmallVector<unsigned, 0>> getSymbols(SymbolicFile *Obj,
   if (Obj == nullptr)
     return Ret;
 
-  StringMap<uint16_t> *Map = nullptr;
-  if (SymMap)
-    Map = SymMap->UseECMap && isECObject(*Obj) ? &SymMap->ECMap : &SymMap->Map;
+  StringMap<uint16_t> *Map = SymMap ? &SymMap->Map : nullptr;
 
   for (const object::BasicSymbolRef &S : Obj->symbols()) {
     if (!isArchiveSymbol(S))
@@ -664,14 +575,8 @@ static Expected<SmallVector<unsigned, 0>> getSymbols(SymbolicFile *Obj,
         return std::move(E);
       if (!Map->try_emplace(Name, Index).second)
         continue; // ignore duplicated symbol
-      if (Map == &SymMap->Map) {
-        Ret.push_back(SymNames.tell());
-        SymNames << Name << '\0';
-        // If EC is enabled, then the import descriptors are NOT put into EC
-        // objects so we need to copy them to the EC map manually.
-        if (SymMap->UseECMap && isImportDescriptor(Name))
-          SymMap->ECMap[Name] = Index;
-      }
+      Ret.push_back(SymNames.tell());
+      SymNames << Name << '\0';
     } else {
       Ret.push_back(SymNames.tell());
       if (Error E = S.printName(SymNames))
@@ -687,7 +592,7 @@ computeMemberData(raw_ostream &StringTable, raw_ostream &SymNames,
                   object::Archive::Kind Kind, bool Thin, bool Deterministic,
                   SymtabWritingMode NeedSymbols, SymMap *SymMap,
                   LLVMContext &Context, ArrayRef<NewArchiveMember> NewMembers,
-                  BoolOrDefault IsEC, function_ref<void(Error)> Warn) {
+                  function_ref<void(Error)> Warn) {
   static char PaddingData[8] = {'\n', '\n', '\n', '\n', '\n', '\n', '\n', '\n'};
   uint64_t Pos = 0;
 
@@ -762,70 +667,12 @@ computeMemberData(raw_ostream &StringTable, raw_ostream &SymNames,
       if (!SymFileOrErr)
         return createFileError(M.MemberName, SymFileOrErr.takeError());
       D.SymFile = std::move(*SymFileOrErr);
-
-      if (SymMap && D.SymFile.get()) {
-        auto COFFObj = dyn_cast<COFFObjectFile>(D.SymFile.get());
-        std::optional<MemoryBufferRef> HybridView;
-        if (COFFObj && (HybridView = COFFObj->findHybridObjectSection())) {
-          // Strip the hybrid section.
-          D.NativeBuf = COFFObj->stripHybridSection();
-          D.Data = D.NativeBuf->getBuffer();
-
-          // Create a separate archive member for the hybrid ARM64X object.
-          MemberData &ECData = Ret.emplace_back();
-          ECData.Data = HybridView->getBuffer();
-
-          SymFileOrErr =
-              getSymbolicFile(*HybridView, Context, Kind, [&](Error Err) {
-                Warn(createFileError(M.MemberName, std::move(Err)));
-              });
-          if (!SymFileOrErr)
-            return createFileError(M.MemberName, SymFileOrErr.takeError());
-          ECData.SymFile = std::move(*SymFileOrErr);
-
-          // Use obj.arm64ec subdirectory for the hybrid object name.
-          size_t Pos = M.MemberName.find_last_of("/\\");
-          Pos = Pos == StringRef::npos ? 0 : Pos + 1;
-          ECData.HybridName = (M.MemberName.substr(0, Pos) + "obj.arm64ec/" +
-                               M.MemberName.substr(Pos))
-                                  .str();
-        }
-      }
     }
   }
 
-  if (SymMap) {
-    if (IsEC != BoolOrDefault::Default) {
-      SymMap->UseECMap = IsEC == BoolOrDefault::True;
-    } else {
-      // When IsEC is not specified by the caller, use it when we have both
-      // any ARM64 object (ARM64 or ARM64EC) and any EC object (ARM64EC or
-      // AMD64). This may be a single ARM64EC object, but may also be separate
-      // ARM64 and AMD64 objects.
-      bool HaveArm64 = false, HaveEC = false;
-      for (const MemberData &D : Ret) {
-        if (!D.SymFile)
-          continue;
-        if (!HaveArm64)
-          HaveArm64 = isAnyArm64COFF(*D.SymFile);
-        if (!HaveEC)
-          HaveEC = isECObject(*D.SymFile);
-        if (HaveArm64 && HaveEC) {
-          SymMap->UseECMap = true;
-          break;
-        }
-      }
-    }
-  }
-
-  for (uint32_t Index = 0, MemberIndex = 0; Index < Ret.size(); ++Index) {
+  for (uint32_t Index = 0; Index < Ret.size(); ++Index) {
     MemberData &D = Ret[Index];
-    const NewArchiveMember *M = &NewMembers[MemberIndex];
-    // Native COFF members (resulting from stripping a hybrid object section)
-    // are followed by an extracted hybrid object member, using the same
-    // NewArchiveMember.
-    if (!D.NativeBuf.get())
-      ++MemberIndex;
+    const NewArchiveMember *M = &NewMembers[Index];
     raw_string_ostream Out(D.Header);
 
     uint64_t Size = D.Data.size();
@@ -839,7 +686,7 @@ computeMemberData(raw_ostream &StringTable, raw_ostream &SymNames,
     unsigned MemberPadding =
         isDarwin(Kind) ? offsetToAlignment(D.Data.size(), Align(8)) : 0;
 
-    StringRef MemberName = D.HybridName.size() ? D.HybridName : M->MemberName;
+    StringRef MemberName = M->MemberName;
 
     unsigned TailPadding =
         offsetToAlignment(D.Data.size() + MemberPadding, Align(2));
@@ -889,8 +736,7 @@ Error writeArchiveToStream(raw_ostream &Out,
                            ArrayRef<NewArchiveMember> NewMembers,
                            SymtabWritingMode WriteSymtab,
                            object::Archive::Kind Kind, bool Deterministic,
-                           bool Thin, BoolOrDefault IsEC,
-                           function_ref<void(Error)> Warn) {
+                           bool Thin, function_ref<void(Error)> Warn) {
   assert((!Thin || !isBSDLike(Kind)) && "Only the gnu format has a thin mode");
 
   SmallString<0> SymNamesBuf;
@@ -912,7 +758,7 @@ Error writeArchiveToStream(raw_ostream &Out,
 
   Expected<SmallVector<MemberData, 0>> DataOrErr = computeMemberData(
       StringTable, SymNames, Kind, Thin, Deterministic, WriteSymtab,
-      isCOFFArchive(Kind) ? &SymMap : nullptr, Context, NewMembers, IsEC, Warn);
+      isCOFFArchive(Kind) ? &SymMap : nullptr, Context, NewMembers, Warn);
   if (Error E = DataOrErr.takeError())
     return E;
   SmallVector<MemberData, 0> &Data = *DataOrErr;
@@ -967,16 +813,10 @@ Error writeArchiveToStream(raw_ostream &Out,
       switch (Kind) {
       case object::Archive::K_COFF:
         // COFF format has no 64-bit version, so we use GNU64 instead.
-        if (!SymMap.Map.empty() && !SymMap.ECMap.empty())
-          // Only the COFF format supports the ECSYMBOLS section, so don’t use
-          // GNU64 when two symbol maps are required.
-          return make_error<object::GenericBinaryError>(
-              "Archive is too large: ARM64X does not support archives larger "
-              "than 4GB");
         // Since this changes the headers, we need to recalculate everything.
         return writeArchiveToStream(Out, NewMembers, WriteSymtab,
                                     object::Archive::K_GNU64, Deterministic,
-                                    Thin, IsEC, Warn);
+                                    Thin, Warn);
       case object::Archive::K_DARWIN:
         Kind = object::Archive::K_DARWIN64;
         break;
@@ -1009,9 +849,6 @@ Error writeArchiveToStream(raw_ostream &Out,
     Out << StringTableMember.Header << StringTableMember.Data
         << StringTableMember.Padding;
 
-  if (ShouldWriteSymtab && SymMap.ECMap.size())
-    writeECSymbols(Out, Kind, Deterministic, Data, SymMap);
-
   for (const MemberData &M : Data)
     Out << M.Header << M.Data << M.Padding;
 
@@ -1026,7 +863,7 @@ void warnToStderr(Error Err) {
 Error writeArchive(StringRef ArcName, ArrayRef<NewArchiveMember> NewMembers,
                    SymtabWritingMode WriteSymtab, object::Archive::Kind Kind,
                    bool Deterministic, bool Thin,
-                   MemoryBuffer *OldArchiveBuf, BoolOrDefault IsEC,
+                   MemoryBuffer *OldArchiveBuf,
                    function_ref<void(Error)> Warn) {
   Expected<sys::fs::TempFile> Temp =
       sys::fs::TempFile::create(ArcName + ".temp-archive-%%%%%%%.a");
@@ -1037,7 +874,7 @@ Error writeArchive(StringRef ArcName, ArrayRef<NewArchiveMember> NewMembers,
   raw_fd_ostream Out(Temp->FD, false);
 
   if (Error E = writeArchiveToStream(Out, NewMembers, WriteSymtab, Kind,
-                                     Deterministic, Thin, IsEC, Warn)) {
+                                     Deterministic, Thin, Warn)) {
     delete OldArchiveBuf;
     if (Error DiscardError = Temp->discard())
       return joinErrors(std::move(E), std::move(DiscardError));

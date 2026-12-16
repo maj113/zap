@@ -13,7 +13,6 @@
 #ifndef LLVM_OBJECT_ARCHIVEWRITER_H
 #define LLVM_OBJECT_ARCHIVEWRITER_H
 
-#include "llvm/ADT/BoolOrDefault.h"
 #include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/Object/Archive.h"
 #include "llvm/Support/Compiler.h"
@@ -65,13 +64,11 @@ enum class SymtabWritingMode {
 
 LLVM_ABI void warnToStderr(Error Err);
 
-// Write an archive directly to an output stream. IsEC: whether a COFF archive
-// has the ARM64EC symbol map (by default when it holds both ARM64EC and native
-// ARM64 objects).
+// Write an archive directly to an output stream.
 LLVM_ABI Error writeArchiveToStream(
     raw_ostream &Out, ArrayRef<NewArchiveMember> NewMembers,
     SymtabWritingMode WriteSymtab, object::Archive::Kind Kind,
-    bool Deterministic, bool Thin, BoolOrDefault IsEC = BoolOrDefault::Default,
+    bool Deterministic, bool Thin,
     function_ref<void(Error)> Warn = warnToStderr);
 
 // Write an archive file. OldArchiveBuf, the buffer of the archive the new one
@@ -81,7 +78,6 @@ writeArchive(StringRef ArcName, ArrayRef<NewArchiveMember> NewMembers,
              SymtabWritingMode WriteSymtab, object::Archive::Kind Kind,
              bool Deterministic, bool Thin,
              MemoryBuffer *OldArchiveBuf = nullptr,
-             BoolOrDefault IsEC = BoolOrDefault::Default,
              function_ref<void(Error)> Warn = warnToStderr);
 
 }

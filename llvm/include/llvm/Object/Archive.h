@@ -182,7 +182,6 @@ public:
     LLVM_ABI StringRef getName() const;
     LLVM_ABI Expected<Child> getMember() const;
     LLVM_ABI Symbol getNext() const;
-    LLVM_ABI bool isECSymbol() const;
   };
 
   class symbol_iterator {
@@ -247,8 +246,6 @@ public:
     return make_range(symbol_begin(), symbol_end());
   }
 
-  Expected<iterator_range<symbol_iterator>> ec_symbols() const;
-
   static bool classof(Binary const *v) { return v->isArchive(); }
 
   bool isEmpty() const;
@@ -256,7 +253,6 @@ public:
   StringRef getSymbolTable() const { return SymbolTable; }
   StringRef getStringTable() const { return StringTable; }
   uint32_t getNumberOfSymbols() const;
-  uint32_t getNumberOfECSymbols() const;
   uint64_t getFirstChildOffset() const { return getArchiveMagicLen(); }
 
   /// The buffers of the thin members read so far; the caller owns them.
@@ -269,7 +265,6 @@ protected:
   void setFirstRegular(const Child &C);
 
   StringRef SymbolTable;
-  StringRef ECSymbolTable;
   StringRef StringTable;
 
 private:
