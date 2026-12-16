@@ -38,11 +38,8 @@ class ToolContext {
 public:
   const char *Path;
   const char *PrependArg;
-  // PrependArg will be added unconditionally by the llvm-driver, but
-  // NeedsPrependArg will be false if Path is adequate to reinvoke the tool.
-  // This is useful if realpath is ever called on Path, in which case it will
-  // point to the llvm-driver executable, where PrependArg will be needed to
-  // invoke the correct tool.
+  // NeedsPrependArg is false when Path names the invoked tool, so Path alone
+  // reinvokes it; otherwise the tool passes PrependArg (the tool's name) first.
   bool NeedsPrependArg;
 
   ToolContext(const char *Path, const char *PrependArg, bool NeedsPrependArg)
@@ -73,9 +70,7 @@ public:
   ToolSession(const ToolSession &) = delete;
   ToolSession &operator=(const ToolSession &) = delete;
 
-  /// Invokes the tool named by Args[0]. Args may instead contain a
-  /// process-style argv beginning with the session executable or an LLVM
-  /// multicall name.
+  /// Invokes the tool named by Args[0].
   ErrorOr<int> callTool(ArrayRef<const char *> Args);
 
 private:
