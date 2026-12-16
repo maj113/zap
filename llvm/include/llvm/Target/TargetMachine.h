@@ -310,10 +310,6 @@ public:
   void setSupportsDebugEntryValues(bool Enable) {
     SupportsDebugEntryValues = Enable;
   }
-  void setEnableDefaultMachineVerifier(bool Enable) {
-    Options.EnableDefaultMachineVerifier = Enable;
-  }
-
   void setCFIFixup(bool Enable) { Options.EnableCFIFixup = Enable; }
 
   bool getUniqueSectionNames() const { return Options.UniqueSectionNames; }
