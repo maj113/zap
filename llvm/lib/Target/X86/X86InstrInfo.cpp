@@ -4740,14 +4740,12 @@ inline static bool isDefConvertible(const MachineInstr &MI, bool &NoSignFlag,
   NoSignFlag = false;
   ClearsOverflowFlag = false;
 
-  // "ELF Handling for Thread-Local Storage" specifies that x86-64 GOTTPOFF, and
-  // i386 GOTNTPOFF/INDNTPOFF relocations can convert an ADD to a LEA during
-  // Initial Exec to Local Exec relaxation. In these cases, we must not depend
-  // on the EFLAGS modification of ADD actually happening in the final binary.
+  // "ELF Handling for Thread-Local Storage" specifies that x86-64 GOTTPOFF
+  // relocations can convert an ADD to a LEA during Initial Exec to Local Exec
+  // relaxation. In these cases, we must not depend on the EFLAGS modification
+  // of ADD actually happening in the final binary.
   if (MI.getOpcode() == X86::ADD64rm || MI.getOpcode() == X86::ADD32rm) {
-    unsigned Flags = MI.getOperand(5).getTargetFlags();
-    if (Flags == X86II::MO_GOTTPOFF || Flags == X86II::MO_INDNTPOFF ||
-        Flags == X86II::MO_GOTNTPOFF)
+    if (MI.getOperand(5).getTargetFlags() == X86II::MO_GOTTPOFF)
       return false;
   }
 
@@ -7442,12 +7440,6 @@ MachineInstr *X86InstrInfo::foldMemoryOperandImpl(
                    MI.getOperand(1).isReg() &&
                    MI.getOperand(0).getReg() == MI.getOperand(1).getReg();
 
-  // FIXME: AsmPrinter doesn't know how to handle
-  // X86II::MO_GOT_ABSOLUTE_ADDRESS after folding.
-  if (Opc == X86::ADD32ri &&
-      MI.getOperand(2).getTargetFlags() == X86II::MO_GOT_ABSOLUTE_ADDRESS)
-    return nullptr;
-
   // GOTTPOFF relocation loads can only be folded into add instructions.
   // FIXME: Need to exclude other relocations that only support specific
   // instructions.
@@ -8260,11 +8252,9 @@ X86InstrInfo::foldMemoryOperandImpl(MachineFunction &MF, MachineInstr &MI,
     if (MF.getTarget().getCodeModel() == CodeModel::Large)
       return nullptr;
 
-    // x86-32 PIC requires a PIC base register for constant pools.
-    unsigned PICBase = 0;
     // Since we're using Small or Kernel code model, we can always use
     // RIP-relative addressing for a smaller encoding.
-    PICBase = X86::RIP;
+    unsigned PICBase = X86::RIP;
 
     // Create a constant-pool entry.
     MachineConstantPool &MCP = *MF.getConstantPool();
@@ -10322,7 +10312,6 @@ ArrayRef<std::pair<unsigned, const char *>>
 X86InstrInfo::getSerializableDirectMachineOperandTargetFlags() const {
   using namespace X86II;
   static const std::pair<unsigned, const char *> TargetFlags[] = {
-      {MO_GOT_ABSOLUTE_ADDRESS, "x86-got-absolute-address"},
       {MO_PIC_BASE_OFFSET, "x86-pic-base-offset"},
       {MO_GOT, "x86-got"},
       {MO_GOTOFF, "x86-gotoff"},
@@ -10331,18 +10320,11 @@ X86InstrInfo::getSerializableDirectMachineOperandTargetFlags() const {
       {MO_PLT, "x86-plt"},
       {MO_TLSGD, "x86-tlsgd"},
       {MO_TLSLD, "x86-tlsld"},
-      {MO_TLSLDM, "x86-tlsldm"},
       {MO_GOTTPOFF, "x86-gottpoff"},
-      {MO_INDNTPOFF, "x86-indntpoff"},
       {MO_TPOFF, "x86-tpoff"},
       {MO_DTPOFF, "x86-dtpoff"},
-      {MO_NTPOFF, "x86-ntpoff"},
-      {MO_GOTNTPOFF, "x86-gotntpoff"},
       {MO_DLLIMPORT, "x86-dllimport"},
-      {MO_DARWIN_NONLAZY, "x86-darwin-nonlazy"},
-      {MO_DARWIN_NONLAZY_PIC_BASE, "x86-darwin-nonlazy-pic-base"},
       {MO_TLVP, "x86-tlvp"},
-      {MO_TLVP_PIC_BASE, "x86-tlvp-pic-base"},
       {MO_SECREL, "x86-secrel"},
       {MO_COFFSTUB, "x86-coffstub"}};
   return ArrayRef(TargetFlags);

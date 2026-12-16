@@ -134,13 +134,6 @@ def i64mem_w64TC : X86MemOperand<"printqwordmem", X86Mem64AsmOperand, 64> {
                        GR64_TCW64, i32imm, SEGMENT_REG);
 }
 
-// Special parser to detect 16-bit mode to select 16-bit displacement.
-def X86AbsMemMode16AsmOperand : AsmOperandClass {
-  let Name = "AbsMemMode16";
-  let RenderMethod = "addAbsMemOperands";
-  let SuperClasses = [X86AbsMemAsmOperand];
-}
-
 def X86AbsMem8AsmOperand : AsmOperandClass {
   let Name = "AbsMem8";
   let RenderMethod = "addAbsMemOperands";
@@ -166,9 +159,6 @@ def i64i32imm_brtarget : BranchTargetOperand<i64>;
 
 def brtarget : BranchTargetOperand<OtherVT>;
 def brtarget8 : BranchTargetOperand<OtherVT>;
-def brtarget16 : BranchTargetOperand<OtherVT> {
-  let ParserMatchClass = X86AbsMemMode16AsmOperand;
-}
 def brtarget32 : BranchTargetOperand<OtherVT>;
 
 let RenderMethod = "addSrcIdxOperands" in {
@@ -210,34 +200,6 @@ let RenderMethod = "addDstIdxOperands" in {
 } // RenderMethod = "addDstIdxOperands"
 
 let RenderMethod = "addMemOffsOperands" in {
-  def X86MemOffs16_8AsmOperand : AsmOperandClass {
-    let Name = "MemOffs16_8";
-    let SuperClasses = [X86Mem8AsmOperand];
-  }
-  def X86MemOffs16_16AsmOperand : AsmOperandClass {
-    let Name = "MemOffs16_16";
-    let SuperClasses = [X86Mem16AsmOperand];
-  }
-  def X86MemOffs16_32AsmOperand : AsmOperandClass {
-    let Name = "MemOffs16_32";
-    let SuperClasses = [X86Mem32AsmOperand];
-  }
-  def X86MemOffs32_8AsmOperand : AsmOperandClass {
-    let Name = "MemOffs32_8";
-    let SuperClasses = [X86Mem8AsmOperand];
-  }
-  def X86MemOffs32_16AsmOperand : AsmOperandClass {
-    let Name = "MemOffs32_16";
-    let SuperClasses = [X86Mem16AsmOperand];
-  }
-  def X86MemOffs32_32AsmOperand : AsmOperandClass {
-    let Name = "MemOffs32_32";
-    let SuperClasses = [X86Mem32AsmOperand];
-  }
-  def X86MemOffs32_64AsmOperand : AsmOperandClass {
-    let Name = "MemOffs32_64";
-    let SuperClasses = [X86Mem64AsmOperand];
-  }
   def X86MemOffs64_8AsmOperand : AsmOperandClass {
     let Name = "MemOffs64_8";
     let SuperClasses = [X86Mem8AsmOperand];
@@ -285,20 +247,6 @@ class X86MemOffsOperand<Operand immOperand, string printMethod,
   let MIOperandInfo = (ops immOperand, SEGMENT_REG);
 }
 
-def offset16_8  : X86MemOffsOperand<i16imm, "printMemOffs8",
-                                    X86MemOffs16_8AsmOperand>;
-def offset16_16 : X86MemOffsOperand<i16imm, "printMemOffs16",
-                                    X86MemOffs16_16AsmOperand>;
-def offset16_32 : X86MemOffsOperand<i16imm, "printMemOffs32",
-                                    X86MemOffs16_32AsmOperand>;
-def offset32_8  : X86MemOffsOperand<i32imm, "printMemOffs8",
-                                    X86MemOffs32_8AsmOperand>;
-def offset32_16 : X86MemOffsOperand<i32imm, "printMemOffs16",
-                                    X86MemOffs32_16AsmOperand>;
-def offset32_32 : X86MemOffsOperand<i32imm, "printMemOffs32",
-                                    X86MemOffs32_32AsmOperand>;
-def offset32_64 : X86MemOffsOperand<i32imm, "printMemOffs64",
-                                    X86MemOffs32_64AsmOperand>;
 def offset64_8  : X86MemOffsOperand<i64imm, "printMemOffs8",
                                     X86MemOffs64_8AsmOperand>;
 def offset64_16 : X86MemOffsOperand<i64imm, "printMemOffs16",

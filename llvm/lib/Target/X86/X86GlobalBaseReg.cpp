@@ -7,7 +7,7 @@
 //===----------------------------------------------------------------------===//
 //
 // This file contains the pass that initializes the PIC global base register
-// for x86-32.
+// (the GOT address) for the large code model and for operands that need it.
 //
 //===----------------------------------------------------------------------===//
 
@@ -70,11 +70,7 @@ static bool initGlobalBaseReg(MachineFunction &MF) {
   MachineRegisterInfo &RegInfo = MF.getRegInfo();
   const X86InstrInfo *TII = STI.getInstrInfo();
 
-  Register PC;
-  if (STI.isPICStyleGOT())
-    PC = RegInfo.createVirtualRegister(&X86::GR32RegClass);
-  else
-    PC = GlobalBaseReg;
+  Register PC = GlobalBaseReg;
 
   if (TM->getCodeModel() == CodeModel::Large) {
     // In the large code model, we are aiming for this code, though the

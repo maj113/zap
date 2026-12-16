@@ -368,10 +368,6 @@ bool X86TargetLowering::allowsMemoryAccess(LLVMContext &Context,
 /// current function.  The returned value is a member of the
 /// MachineJumpTableInfo::JTEntryKind enum.
 unsigned X86TargetLowering::getJumpTableEncoding() const {
-  // In GOT pic mode, each entry in the jump table is emitted as a @GOTOFF
-  // symbol.
-  if (isPositionIndependent() && Subtarget.isPICStyleGOT())
-    return MachineJumpTableInfo::EK_Custom32;
   if (isPositionIndependent() &&
       getTargetMachine().getCodeModel() == CodeModel::Large &&
       !Subtarget.isTargetCOFF())
@@ -383,29 +379,6 @@ unsigned X86TargetLowering::getJumpTableEncoding() const {
 
 bool X86TargetLowering::useSoftFloat() const {
   return Subtarget.useSoftFloat();
-}
-
-void X86TargetLowering::markLibCallAttributes(MachineFunction *MF, unsigned CC,
-                                              ArgListTy &Args) const {
-
-  // Only relabel X86-32 for C / Stdcall CCs.
-  return;
-}
-
-const MCExpr *
-X86TargetLowering::LowerCustomJumpTableEntry(const MachineJumpTableInfo *MJTI,
-                                             const MachineBasicBlock *MBB,
-                                             unsigned uid,MCContext &Ctx) const{
-  assert(isPositionIndependent() && Subtarget.isPICStyleGOT());
-  // In 32-bit ELF systems, our jump table entries are formed with @GOTOFF
-  // entries.
-  return MCSymbolRefExpr::create(MBB->getSymbol(), X86::S_GOTOFF, Ctx);
-}
-
-/// Returns relocation base for the given PIC jumptable.
-SDValue X86TargetLowering::getPICJumpTableRelocBase(SDValue Table,
-                                                    SelectionDAG &DAG) const {
-  return Table;
 }
 
 /// This returns the relocation base for the given PIC jumptable,
@@ -2098,36 +2071,6 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   if (!MemOpChains.empty())
     Chain = DAG.getNode(ISD::TokenFactor, dl, MVT::Other, MemOpChains);
 
-  if (Subtarget.isPICStyleGOT()) {
-    // ELF / PIC requires GOT in the EBX register before function calls via PLT
-    // GOT pointer.
-    if (!isTailCall) {
-      // Only PLT calls (GlobalAddress or ExternalSymbol) require the GOT in
-      // EBX. Indirect calls through a register or an absolute address do not
-      // go through the PLT and do not need EBX to hold the GOT base.
-      if ((Callee->getOpcode() == ISD::GlobalAddress ||
-           Callee->getOpcode() == ISD::ExternalSymbol))
-        RegsToPass.push_back(std::make_pair(
-          Register(X86::EBX), DAG.getNode(X86ISD::GlobalBaseReg, SDLoc(),
-                                          getPointerTy(DAG.getDataLayout()))));
-    } else {
-      // If we are tail calling and generating PIC/GOT style code load the
-      // address of the callee into ECX. The value in ecx is used as target of
-      // the tail jump. This is done to circumvent the ebx/callee-saved problem
-      // for tail calls on PIC/GOT architectures. Normally we would just put the
-      // address of GOT into ebx and then call target@PLT. But for tail calls
-      // ebx would be restored (since ebx is callee saved) before jumping to the
-      // target@PLT.
-
-      // Note: The actual moving to ECX is done further down.
-      GlobalAddressSDNode *G = dyn_cast<GlobalAddressSDNode>(Callee);
-      if (G && !G->getGlobal()->hasLocalLinkage() &&
-          G->getGlobal()->hasDefaultVisibility())
-        Callee = LowerGlobalAddress(Callee, DAG);
-      else if (isa<ExternalSymbolSDNode>(Callee))
-        Callee = LowerExternalSymbol(Callee, DAG);
-    }
-  }
 
   if (isVarArg && !IsWin64 && !IsMustTail &&
       (Subtarget.hasSSE1() || !M->getModuleFlag("SkipRaxSetup"))) {
@@ -2602,7 +2545,6 @@ bool X86TargetLowering::isEligibleForSiblingCallOpt(
   const SmallVectorImpl<ISD::OutputArg> &Outs = CLI.Outs;
   const SmallVectorImpl<SDValue> &OutVals = CLI.OutVals;
   const SmallVectorImpl<ISD::InputArg> &Ins = CLI.Ins;
-  SDValue Callee = CLI.Callee;
   CallingConv::ID CalleeCC = CLI.CallConv;
   bool isVarArg = CLI.IsVarArg;
 
@@ -2630,21 +2572,6 @@ bool X86TargetLowering::isEligibleForSiblingCallOpt(
   if (IsCalleeWin64 != IsCallerWin64 &&
       !(IsCallerWin64 && CalleeCC == X86::InternalCC))
     return false;
-
-  // If we are using a GOT, don't generate sibling calls to non-local,
-  // default-visibility symbols. Tail calling such a symbol requires using a GOT
-  // relocation, which forces early binding of the symbol. This breaks code that
-  // require lazy function symbol resolution. Using musttail or
-  // GuaranteedTailCallOpt will override this.
-  if (Subtarget.isPICStyleGOT()) {
-    if (isa<ExternalSymbolSDNode>(Callee))
-      return false;
-    if (GlobalAddressSDNode *G = dyn_cast<GlobalAddressSDNode>(Callee)) {
-      if (!G->getGlobal()->hasLocalLinkage() &&
-          G->getGlobal()->hasDefaultVisibility())
-        return false;
-    }
-  }
 
   // Look for obvious safe cases to perform tail call optimization that do not
   // require ABI changes. This is what gcc calls sibcall.

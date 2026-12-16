@@ -67,6 +67,13 @@ using namespace llvm;
 //
 //===----------------------------------------------------------------------===//
 
+// Defined here, not in X86TargetMachine.cpp, so that only this file
+// instantiates BasicTTIImplBase<X86TTIImpl>.
+TargetTransformInfo
+X86TargetMachine::getTargetTransformInfo(const Function &F) const {
+  return TargetTransformInfo(std::make_unique<X86TTIImpl>(this, F));
+}
+
 using CostKindTblEntry = CostTblEntryT<CostKindCosts>;
 using TypeConversionCostKindTblEntry = TypeConversionCostTblEntryT<CostKindCosts>;
 

@@ -413,7 +413,6 @@ struct X86Operand final : public MCParsedAsmOperand {
       return isImm();
   }
 
-  bool isAbsMemMode16() const { return isAbsMem() && Mem.ModeSize == 16; }
 
   bool isDispImm8() const {
     if (auto *CE = dyn_cast<MCConstantExpr>(getMemDisp()))
@@ -470,27 +469,6 @@ struct X86Operand final : public MCParsedAsmOperand {
       getMemScale() == 1;
   }
 
-  bool isMemOffs16_8() const {
-    return isMemOffs() && Mem.ModeSize == 16 && (!Mem.Size || Mem.Size == 8);
-  }
-  bool isMemOffs16_16() const {
-    return isMemOffs() && Mem.ModeSize == 16 && (!Mem.Size || Mem.Size == 16);
-  }
-  bool isMemOffs16_32() const {
-    return isMemOffs() && Mem.ModeSize == 16 && (!Mem.Size || Mem.Size == 32);
-  }
-  bool isMemOffs32_8() const {
-    return isMemOffs() && Mem.ModeSize == 32 && (!Mem.Size || Mem.Size == 8);
-  }
-  bool isMemOffs32_16() const {
-    return isMemOffs() && Mem.ModeSize == 32 && (!Mem.Size || Mem.Size == 16);
-  }
-  bool isMemOffs32_32() const {
-    return isMemOffs() && Mem.ModeSize == 32 && (!Mem.Size || Mem.Size == 32);
-  }
-  bool isMemOffs32_64() const {
-    return isMemOffs() && Mem.ModeSize == 32 && (!Mem.Size || Mem.Size == 64);
-  }
   bool isMemOffs64_8() const {
     return isMemOffs() && Mem.ModeSize == 64 && (!Mem.Size || Mem.Size == 8);
   }

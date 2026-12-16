@@ -68,9 +68,6 @@ public:
 
   MCSymbol *GetSymbolFromOperand(const MachineOperand &MO) const;
   MCOperand LowerSymbolOperand(const MachineOperand &MO, MCSymbol *Sym) const;
-
-private:
-  MachineModuleInfoMachO &getMachOMMI() const;
 };
 
 } // end anonymous namespace
@@ -109,10 +106,6 @@ X86MCInstLower::X86MCInstLower(const MachineFunction &mf,
     : Ctx(asmprinter.OutContext), MF(mf), TM(mf.getTarget()),
       MAI(TM.getMCAsmInfo()), AsmPrinter(asmprinter) {}
 
-MachineModuleInfoMachO &X86MCInstLower::getMachOMMI() const {
-  return AsmPrinter.MMI->getObjFileInfo<MachineModuleInfoMachO>();
-}
-
 /// GetSymbolFromOperand - Lower an MO_GlobalAddress or MO_ExternalSymbol
 /// operand to an MCSymbol.
 MCSymbol *X86MCInstLower::GetSymbolFromOperand(const MachineOperand &MO) const {
@@ -126,7 +119,6 @@ MCSymbol *X86MCInstLower::GetSymbolFromOperand(const MachineOperand &MO) const {
 
   MCSymbol *Sym = nullptr;
   SmallString<128> Name;
-  StringRef Suffix;
 
   switch (MO.getTargetFlags()) {
   case X86II::MO_DLLIMPORT:
@@ -136,14 +128,7 @@ MCSymbol *X86MCInstLower::GetSymbolFromOperand(const MachineOperand &MO) const {
   case X86II::MO_COFFSTUB:
     Name += ".refptr.";
     break;
-  case X86II::MO_DARWIN_NONLAZY:
-  case X86II::MO_DARWIN_NONLAZY_PIC_BASE:
-    Suffix = "$non_lazy_ptr";
-    break;
   }
-
-  if (!Suffix.empty())
-    Name += DL.getInternalSymbolPrefix();
 
   if (MO.isGlobal()) {
     const GlobalValue *GV = MO.getGlobal();
@@ -151,20 +136,15 @@ MCSymbol *X86MCInstLower::GetSymbolFromOperand(const MachineOperand &MO) const {
   } else if (MO.isSymbol()) {
     Mangler::getNameWithPrefix(Name, MO.getSymbolName(), DL);
   } else if (MO.isMBB()) {
-    assert(Suffix.empty());
     Sym = MO.getMBB()->getSymbol();
   }
 
-  Name += Suffix;
   if (!Sym)
     Sym = Ctx.getOrCreateSymbol(Name);
 
-  // If the target flags on the operand changes the name of the symbol, do that
-  // before we return the symbol.
-  switch (MO.getTargetFlags()) {
-  default:
-    break;
-  case X86II::MO_COFFSTUB: {
+  // A COFF stub reference records the stub, which the printer emits at the
+  // end of the module.
+  if (MO.getTargetFlags() == X86II::MO_COFFSTUB) {
     MachineModuleInfoCOFF &MMICOFF =
         AsmPrinter.MMI->getObjFileInfo<MachineModuleInfoCOFF>();
     MachineModuleInfoImpl::StubValueTy &StubSym = MMICOFF.getGVStubEntry(Sym);
@@ -173,20 +153,6 @@ MCSymbol *X86MCInstLower::GetSymbolFromOperand(const MachineOperand &MO) const {
       StubSym = MachineModuleInfoImpl::StubValueTy(
           AsmPrinter.getSymbol(MO.getGlobal()), true);
     }
-    break;
-  }
-  case X86II::MO_DARWIN_NONLAZY:
-  case X86II::MO_DARWIN_NONLAZY_PIC_BASE: {
-    MachineModuleInfoImpl::StubValueTy &StubSym =
-        getMachOMMI().getGVStubEntry(Sym);
-    if (!StubSym.getPointer()) {
-      assert(MO.isGlobal() && "Extern symbol not handled yet");
-      StubSym = MachineModuleInfoImpl::StubValueTy(
-          AsmPrinter.getSymbol(MO.getGlobal()),
-          !MO.getGlobal()->hasInternalLinkage());
-    }
-    break;
-  }
   }
 
   return Sym;
@@ -204,19 +170,12 @@ MCOperand X86MCInstLower::LowerSymbolOperand(const MachineOperand &MO,
     llvm_unreachable("Unknown target flag on GV operand");
   case X86II::MO_NO_FLAG: // No flag.
   // These affect the name of the symbol, not any suffix.
-  case X86II::MO_DARWIN_NONLAZY:
   case X86II::MO_DLLIMPORT:
   case X86II::MO_COFFSTUB:
     break;
 
   case X86II::MO_TLVP:
     Specifier = X86::S_TLVP;
-    break;
-  case X86II::MO_TLVP_PIC_BASE:
-    Expr = MCSymbolRefExpr::create(Sym, X86::S_TLVP, Ctx);
-    // Subtract the pic base.
-    Expr = MCBinaryExpr::createSub(
-        Expr, MCSymbolRefExpr::create(MF.getPICBaseSymbol(), Ctx), Ctx);
     break;
   case X86II::MO_SECREL:
     Specifier = uint16_t(X86::S_COFF_SECREL);
@@ -227,26 +186,14 @@ MCOperand X86MCInstLower::LowerSymbolOperand(const MachineOperand &MO,
   case X86II::MO_TLSLD:
     Specifier = X86::S_TLSLD;
     break;
-  case X86II::MO_TLSLDM:
-    Specifier = X86::S_TLSLDM;
-    break;
   case X86II::MO_GOTTPOFF:
     Specifier = X86::S_GOTTPOFF;
-    break;
-  case X86II::MO_INDNTPOFF:
-    Specifier = X86::S_INDNTPOFF;
     break;
   case X86II::MO_TPOFF:
     Specifier = X86::S_TPOFF;
     break;
   case X86II::MO_DTPOFF:
     Specifier = X86::S_DTPOFF;
-    break;
-  case X86II::MO_NTPOFF:
-    Specifier = X86::S_NTPOFF;
-    break;
-  case X86II::MO_GOTNTPOFF:
-    Specifier = X86::S_GOTNTPOFF;
     break;
   case X86II::MO_GOTPCREL:
     Specifier = X86::S_GOTPCREL;
@@ -267,7 +214,6 @@ MCOperand X86MCInstLower::LowerSymbolOperand(const MachineOperand &MO,
     Specifier = X86::S_ABS8;
     break;
   case X86II::MO_PIC_BASE_OFFSET:
-  case X86II::MO_DARWIN_NONLAZY_PIC_BASE:
     Expr = MCSymbolRefExpr::create(Sym, Ctx);
     // Subtract the pic base.
     Expr = MCBinaryExpr::createSub(
@@ -1711,38 +1657,6 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
     return LowerTlsAddr(MCInstLowering, *MI);
 
 
-  case X86::ADD32ri: {
-    // Lower the MO_GOT_ABSOLUTE_ADDRESS form of ADD32ri.
-    if (MI->getOperand(2).getTargetFlags() != X86II::MO_GOT_ABSOLUTE_ADDRESS)
-      break;
-
-    // Okay, we have something like:
-    //  EAX = ADD32ri EAX, MO_GOT_ABSOLUTE_ADDRESS(@MYGLOBAL)
-
-    // For this, we want to print something like:
-    //   MYGLOBAL + (. - PICBASE)
-    // However, we can't generate a ".", so just emit a new label here and refer
-    // to it.
-    MCSymbol *DotSym = OutContext.createTempSymbol();
-    OutStreamer->emitLabel(DotSym);
-
-    // Now that we have emitted the label, lower the complex operand expression.
-    MCSymbol *OpSym = MCInstLowering.GetSymbolFromOperand(MI->getOperand(2));
-
-    const MCExpr *DotExpr = MCSymbolRefExpr::create(DotSym, OutContext);
-    const MCExpr *PICBase =
-        MCSymbolRefExpr::create(MF->getPICBaseSymbol(), OutContext);
-    DotExpr = MCBinaryExpr::createSub(DotExpr, PICBase, OutContext);
-
-    DotExpr = MCBinaryExpr::createAdd(
-        MCSymbolRefExpr::create(OpSym, OutContext), DotExpr, OutContext);
-
-    EmitAndCountInstruction(MCInstBuilder(X86::ADD32ri)
-                                .addReg(MI->getOperand(0).getReg())
-                                .addReg(MI->getOperand(1).getReg())
-                                .addExpr(DotExpr));
-    return;
-  }
   case TargetOpcode::FENTRY_CALL:
     return LowerFENTRY_CALL(*MI, MCInstLowering);
 
