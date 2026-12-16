@@ -1760,8 +1760,8 @@ NamedDecl *Sema::ActOnTemplateTemplateParameter(
 
 namespace {
 class ConstraintRefersToContainingTemplateChecker
-    : public ConstDynamicRecursiveASTVisitor {
-  using inherited = ConstDynamicRecursiveASTVisitor;
+    : public DynamicRecursiveASTVisitor {
+  using inherited = DynamicRecursiveASTVisitor;
   bool Result = false;
   const FunctionDecl *Friend = nullptr;
   unsigned TemplateDepth = 0;
@@ -1804,7 +1804,7 @@ public:
   // SubstTemplateTypeParmPack, SubstNonTypeTemplateParmPack, and
   // FunctionParmPackExpr are all partially substituted, which cannot happen
   // with concepts at this point in translation.
-  bool VisitTemplateTypeParmType(const TemplateTypeParmType *Type) override {
+  bool VisitTemplateTypeParmType(TemplateTypeParmType *Type) override {
     if (Type->getDecl()->getDepth() < TemplateDepth) {
       Result = true;
       return false;
@@ -1812,11 +1812,11 @@ public:
     return true;
   }
 
-  bool TraverseDeclRefExpr(const DeclRefExpr *E) override {
+  bool TraverseDeclRefExpr(DeclRefExpr *E) override {
     return TraverseDecl(E->getDecl());
   }
 
-  bool TraverseTypedefType(const TypedefType *TT,
+  bool TraverseTypedefType(TypedefType *TT,
                            bool /*TraverseQualifier*/) override {
     return TraverseType(TT->desugar());
   }
@@ -1826,11 +1826,11 @@ public:
     return TraverseType(TL.getType(), TraverseQualifier);
   }
 
-  bool VisitTagType(const TagType *T) override {
+  bool VisitTagType(TagType *T) override {
     return TraverseDecl(T->getDecl());
   }
 
-  bool TraverseDecl(const Decl *D) override {
+  bool TraverseDecl(Decl *D) override {
     assert(D);
     // FIXME : This is possibly an incomplete list, but it is unclear what other
     // Decl kinds could be used to refer to the template parameters.  This is a
@@ -1861,7 +1861,8 @@ bool Sema::ConstraintExpressionDependsOnEnclosingTemplate(
     const Expr *Constraint) {
   assert(Friend->getFriendObjectKind() && "Only works on a friend");
   ConstraintRefersToContainingTemplateChecker Checker(Friend, TemplateDepth);
-  Checker.TraverseStmt(Constraint);
+  // The checker only reads the constraint.
+  Checker.TraverseStmt(const_cast<Expr *>(Constraint));
   return Checker.getResult();
 }
 
