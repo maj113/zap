@@ -208,9 +208,8 @@ private:
   std::unique_ptr<llvm::opt::InputArgList> CLOptions;
 
   /// If this is non-null, the driver will prepend this argument before
-  /// reinvoking clang. This is useful for the llvm-driver where clang's
-  /// realpath will be to the llvm binary and not clang, so it must pass
-  /// "clang" as it's first argument.
+  /// reinvoking clang: when clang's real path names no tool, it must pass
+  /// "clang" as its first argument.
   const char *PrependArg;
 
   /// The default value of -fuse-ld= option. An empty string means the default

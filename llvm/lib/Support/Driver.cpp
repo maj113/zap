@@ -35,8 +35,6 @@ bool matchesToolName(StringRef RegisteredName, StringRef InvokedName) {
   return Matches(Stem) || Matches(Filename);
 }
 
-bool isMulticallName(StringRef Name) { return matchesToolName("llvm", Name); }
-
 } // namespace
 
 struct ToolSession::Impl {
@@ -97,16 +95,6 @@ ErrorOr<int> ToolSession::callTool(ArrayRef<const char *> Args) {
 
   StringRef InvokedName = Args.front();
   ErrorOr<CallableTool> Tool = findTool(InvokedName);
-  if (!Tool) {
-    if (InvokedName != PImpl->ExecutablePath && !isMulticallName(InvokedName))
-      return make_error_code(std::errc::no_such_file_or_directory);
-    Args = Args.drop_front();
-    if (Args.empty())
-      return make_error_code(std::errc::invalid_argument);
-    InvokedName = Args.front();
-    Tool = findTool(InvokedName);
-  }
-
   if (!Tool)
     return Tool.getError();
 
