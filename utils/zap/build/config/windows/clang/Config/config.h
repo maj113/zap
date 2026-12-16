@@ -11,7 +11,4 @@
 /* Define if we have sys/resource.h (rlimits) */
 /* #undef CLANG_HAVE_RLIMITS */
 
-/* Enable the experimental new constant interpreter by default */
-#define CLANG_USE_EXPERIMENTAL_CONST_INTERP 0
-
 #endif

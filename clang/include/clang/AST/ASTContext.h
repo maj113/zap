@@ -141,12 +141,6 @@ class FullComment;
 
 } // namespace comments
 
-namespace interp {
-
-class Context;
-
-} // namespace interp
-
 namespace serialization {
 template <class> class AbstractTypeReader;
 } // namespace serialization
@@ -736,7 +730,6 @@ private:
 
   const TargetInfo *Target = nullptr;
   clang::PrintingPolicy PrintingPolicy;
-  mutable std::unique_ptr<interp::Context> InterpContext;
 
   /// Keeps track of the deallocated DeclListNodes for future reuse.
   DeclListNode *ListNodeFreeList = nullptr;
@@ -748,9 +741,6 @@ public:
   mutable DeclarationNameTable DeclarationNames;
   IntrusiveRefCntPtr<ExternalASTSource> ExternalSource;
   ASTMutationListener *Listener = nullptr;
-
-  /// Returns the clang bytecode interpreter context.
-  interp::Context &getInterpContext() const;
 
   const clang::PrintingPolicy &getPrintingPolicy() const {
     return PrintingPolicy;

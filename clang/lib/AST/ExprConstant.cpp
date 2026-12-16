@@ -32,13 +32,9 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "ByteCode/Context.h"
-#include "ByteCode/EvalSettings.h"
-#include "ByteCode/Frame.h"
-#include "ByteCode/State.h"
-#include "ExprConstShared.h"
 #include "clang/AST/APValue.h"
 #include "clang/AST/ASTContext.h"
+#include "clang/AST/ASTDiagnostic.h"
 #include "clang/AST/ASTLambda.h"
 #include "clang/AST/Attr.h"
 #include "clang/AST/CXXInheritance.h"
@@ -83,6 +79,171 @@ using llvm::APFixedPoint;
 using llvm::APInt;
 using llvm::APSInt;
 using llvm::APFloat;
+
+namespace {
+/// Kinds of access we can perform on an object, for diagnostics. Note that
+/// we consider a member function call to be a kind of access, even though
+/// it is not formally an access of the object, because it has (largely) the
+/// same set of semantic restrictions.
+enum AccessKinds {
+  AK_Read,
+  AK_ReadObjectRepresentation,
+  AK_Assign,
+  AK_Increment,
+  AK_Decrement,
+  AK_MemberCall,
+  AK_DynamicCast,
+  AK_TypeId,
+  AK_Construct,
+  AK_Destroy,
+  AK_IsWithinLifetime,
+  AK_Dereference
+};
+
+/// The order of this enum is important for diagnostics.
+enum CheckSubobjectKind {
+  CSK_Base,
+  CSK_Derived,
+  CSK_Field,
+  CSK_ArrayToPointer,
+  CSK_ArrayIndex,
+  CSK_Real,
+  CSK_Imag,
+  CSK_VectorElement
+};
+
+enum class EvaluationMode {
+  /// Evaluate as a constant expression. Stop if we find that the expression
+  /// is not a constant expression.
+  ConstantExpression,
+
+  /// Evaluate as a constant expression. Stop if we find that the expression
+  /// is not a constant expression. Some expressions can be retried in the
+  /// optimizer if we don't constant fold them here, but in an unevaluated
+  /// context we try to fold them immediately since the optimizer never
+  /// gets a chance to look at it.
+  ConstantExpressionUnevaluated,
+
+  /// Fold the expression to a constant. Stop if we hit a side-effect that
+  /// we can't model.
+  ConstantFold,
+
+  /// Evaluate in any way we know how. Don't worry about side-effects that
+  /// can't be modeled.
+  IgnoreSideEffects,
+};
+
+/// Values returned by __builtin_classify_type, chosen to match the values
+/// produced by GCC's builtin.
+enum class GCCTypeClass {
+  None = -1,
+  Void = 0,
+  Integer = 1,
+  // GCC reserves 2 for character types, but instead classifies them as
+  // integers.
+  Enum = 3,
+  Bool = 4,
+  Pointer = 5,
+  // GCC reserves 6 for references, but appears to never use it (because
+  // expressions never have reference type, presumably).
+  PointerToDataMember = 7,
+  RealFloat = 8,
+  Complex = 9,
+  // GCC reserves 10 for functions, but does not use it since GCC version 6 due
+  // to decay to pointer. (Prior to version 6 it was only used in C++ mode).
+  // GCC claims to reserve 11 for pointers to member functions, but *actually*
+  // uses 12 for that purpose, same as for a class or struct. Maybe it
+  // internally implements a pointer to member as a struct?  Who knows.
+  PointerToMemberFunction = 12, // Not a bug, see above.
+  ClassOrStruct = 12,
+  Union = 13,
+  // GCC reserves 14 for arrays, but does not use it since GCC version 6 due to
+  // decay to pointer. (Prior to version 6 it was only used in C++ mode).
+  // GCC reserves 15 for strings, but actually uses 5 (pointer) for string
+  // literals.
+  // Lang = 16,
+  // OpaqueType = 17,
+  BitInt = 18,
+  Vector = 19
+};
+} // namespace
+
+static CharUnits GetAlignOfDynamicAlloc(const ASTContext &Ctx,
+                                        QualType AllocType,
+                                        DynAllocKind AllocKind);
+static GCCTypeClass EvaluateBuiltinClassifyType(QualType T,
+                                                const LangOptions &LangOpts);
+static void HandleComplexComplexMul(APFloat A, APFloat B, APFloat C, APFloat D,
+                                    APFloat &ResR, APFloat &ResI);
+static void HandleComplexComplexDiv(APFloat A, APFloat B, APFloat C, APFloat D,
+                                    APFloat &ResR, APFloat &ResI);
+static CharUnits GetAlignOfExpr(const ASTContext &Ctx, const Expr *E,
+                                UnaryExprOrTypeTrait ExprKind);
+/// Convert a builtin ID to the canonical x86 builtin ID the constant evaluator
+/// dispatches on in its x86 target-specific cases. Target-independent builtins
+/// are returned unchanged; an x86 target builtin (also an auxiliary-target one)
+/// becomes its canonical X86::BI* value; any other target's builtin returns 0.
+static unsigned ConvertBuiltinIDToX86BuiltinID(const ASTContext &Ctx,
+                                               unsigned BuiltinID);
+static unsigned ConvertBuiltinIDToX86BuiltinID(const ASTContext &Ctx,
+                                               const CallExpr *E);
+static uint8_t GFNIMultiplicativeInverse(uint8_t Byte);
+static uint8_t GFNIMul(uint8_t AByte, uint8_t BByte);
+static uint8_t GFNIAffine(uint8_t XByte, const APInt &AQword,
+                          const APSInt &Imm, bool Inverse = false);
+static APSInt NormalizeRotateAmount(const APSInt &Value, const APSInt &Amount);
+static std::optional<APFloat>
+EvalScalarMinMaxFp(const APFloat &A, const APFloat &B,
+                   std::optional<APSInt> RoundingMode, bool IsMin);
+static const Expr *ignorePointerCastsAndParens(const Expr *E);
+static bool isReadByLvalueToRvalueConversion(const CXXRecordDecl *RD);
+static bool isReadByLvalueToRvalueConversion(QualType T);
+static bool isGlobalLValue(const ValueDecl *D, const Expr *E);
+/// Whether we can instantiate FD during constant evaluation
+static bool FunctionDefinitionCanBeLazilyInstantiated(const FunctionDecl *FD);
+
+/// Determines whether the given kind of constant expression is only ever
+/// used for name mangling. If so, it's permitted to reference things that we
+/// can't generate code for (in particular, dllimported functions).
+static bool isForManglingOnly(ConstantExprKind Kind) {
+  switch (Kind) {
+  case ConstantExprKind::Normal:
+  case ConstantExprKind::ClassTemplateArgument:
+  case ConstantExprKind::ImmediateInvocation:
+  case ConstantExprKind::Initializer:
+    // Note that non-type template arguments of class type are emitted as
+    // template parameter objects.
+    return false;
+
+  case ConstantExprKind::NonClassTemplateArgument:
+    return true;
+  }
+  llvm_unreachable("unknown ConstantExprKind");
+}
+
+static bool isTemplateArgument(ConstantExprKind Kind) {
+  switch (Kind) {
+  case ConstantExprKind::Normal:
+  case ConstantExprKind::ImmediateInvocation:
+  case ConstantExprKind::Initializer:
+    return false;
+
+  case ConstantExprKind::ClassTemplateArgument:
+  case ConstantExprKind::NonClassTemplateArgument:
+    return true;
+  }
+  llvm_unreachable("unknown ConstantExprKind");
+}
+
+/// Should this call expression be treated as forming an opaque constant?
+static bool isOpaqueConstantCall(const CallExpr *E) {
+  unsigned Builtin = E->getBuiltinCallee();
+  return (Builtin == Builtin::BI__builtin___CFStringMakeConstantString ||
+          Builtin == Builtin::BI__builtin___NSStringMakeConstantString ||
+          Builtin == Builtin::BI__builtin_ptrauth_sign_constant ||
+          Builtin == Builtin::BI__builtin_function_start);
+}
+
 using llvm::FixedPointSemantics;
 
 namespace {
@@ -473,7 +634,7 @@ namespace {
   };
 
   /// A stack frame in the constexpr call stack.
-  class CallStackFrame : public interp::Frame {
+  class CallStackFrame {
   public:
     EvalInfo &Info;
 
@@ -575,11 +736,8 @@ namespace {
     /// Allocate storage for a parameter of a function call made in this frame.
     APValue &createParam(CallRef Args, const ParmVarDecl *PVD, LValue &LV);
 
-    void describe(llvm::raw_ostream &OS) const override;
-
-    Frame *getCaller() const override { return Caller; }
-    SourceRange getCallRange() const override { return CallRange; }
-    const FunctionDecl *getCallee() const override { return Callee; }
+    /// Generates a human-readable description of the call site.
+    void describe(llvm::raw_ostream &OS) const;
 
     bool isStdFunction() const {
       for (const DeclContext *DC = Callee; DC; DC = DC->getParent())
@@ -724,6 +882,160 @@ namespace {
     DynAllocKind getKind() const { return kindOfExpr(AllocExpr); }
   };
 
+  class EvalInfo;
+
+  /// The diagnostic and side-effect state of an evaluation: EvalInfo's base.
+  class State {
+  public:
+    State(ASTContext &ASTCtx, SemaProxy *SProxy, Expr::EvalStatus &EvalStatus)
+        : Ctx(ASTCtx), SProxy(SProxy), EvalStatus(EvalStatus) {}
+
+    Expr::EvalStatus &getEvalStatus() const { return EvalStatus; }
+    ASTContext &getASTContext() const { return Ctx; }
+    SemaProxy *getSemaProxy() const { return SProxy; }
+    const LangOptions &getLangOpts() const { return Ctx.getLangOpts(); }
+
+    /// If \c DiagId should be relaxed as per the current evaluation settings,
+    /// emit it as a warning instead of an error. Returns \c true if a relaxed
+    /// diagnostic was emitted, \c false otherwise.
+    bool emitRelaxedDiag(SourceLocation Loc, diag::kind DiagId);
+
+    /// Note that we have had a side-effect, and determine whether we should
+    /// keep evaluating.
+    bool noteSideEffect() const {
+      EvalStatus.HasSideEffects = true;
+      return keepEvaluatingAfterSideEffect();
+    }
+
+    /// Should we continue evaluation as much as possible after encountering a
+    /// construct which can't be reduced to a value?
+    bool keepEvaluatingAfterFailure() const;
+    /// Should we continue evaluation after encountering a side-effect that we
+    /// couldn't model?
+    bool keepEvaluatingAfterSideEffect() const;
+
+    /// Note that we hit something that was technically undefined behavior, but
+    /// that we can evaluate past it (such as signed overflow or floating-point
+    /// division by zero.)
+    bool noteUndefinedBehavior() const {
+      EvalStatus.HasUndefinedBehavior = true;
+      return keepEvaluatingAfterUndefinedBehavior();
+    }
+
+    /// Are we checking whether the expression is a potential constant
+    /// expression?
+    bool checkingPotentialConstantExpression() const {
+      return CheckingPotentialConstantExpression;
+    }
+    /// Are we checking an expression for overflow?
+    bool checkingForUndefinedBehavior() const {
+      return CheckingForUndefinedBehavior;
+    }
+
+    /// Diagnose that the evaluation could not be folded (FF => FoldFailure)
+    OptionalDiagnostic
+    FFDiag(SourceLocation Loc,
+           diag::kind DiagId = diag::note_invalid_subexpr_in_const_expr,
+           unsigned ExtraNotes = 0);
+
+    OptionalDiagnostic
+    FFDiag(const Expr *E,
+           diag::kind DiagId = diag::note_invalid_subexpr_in_const_expr,
+           unsigned ExtraNotes = 0);
+
+    /// Diagnose that the evaluation does not produce a C++11 core constant
+    /// expression.
+    ///
+    /// FIXME: Stop evaluating if we're in EM_ConstantExpression or
+    /// EM_PotentialConstantExpression mode and we produce one of these.
+    OptionalDiagnostic
+    CCEDiag(SourceLocation Loc,
+            diag::kind DiagId = diag::note_invalid_subexpr_in_const_expr,
+            unsigned ExtraNotes = 0);
+
+    OptionalDiagnostic
+    CCEDiag(const Expr *E,
+            diag::kind DiagId = diag::note_invalid_subexpr_in_const_expr,
+            unsigned ExtraNotes = 0) {
+      return CCEDiag(E->getExprLoc(), DiagId, ExtraNotes);
+    }
+
+    /// Add a note to a prior diagnostic.
+    OptionalDiagnostic Note(SourceLocation Loc, diag::kind DiagId) {
+      if (!HasActiveDiagnostic)
+        return OptionalDiagnostic();
+      return OptionalDiagnostic(&addDiag(Loc, DiagId));
+    }
+
+    /// Directly reports a diagnostic message.
+    DiagnosticBuilder report(SourceLocation Loc, diag::kind DiagId) {
+      return Ctx.getDiagnostics().Report(Loc, DiagId);
+    }
+
+    /// Whether or not we're in a context where the front end requires a
+    /// constant value.
+    bool InConstantContext = false;
+
+    /// Whether we're checking that an expression is a potential constant
+    /// expression. If so, do not fail on constructs that could become constant
+    /// later on (such as a use of an undefined global).
+    bool CheckingPotentialConstantExpression = false;
+
+    /// Whether we're checking for an expression that has undefined behavior.
+    /// If so, we will produce warnings if we encounter an operation that is
+    /// always undefined.
+    ///
+    /// Note that we still need to evaluate the expression normally when this
+    /// is set; this is used when evaluating ICEs in C.
+    bool CheckingForUndefinedBehavior = false;
+
+    EvaluationMode EvalMode;
+    ASTContext &Ctx;
+    SemaProxy *SProxy;
+    Expr::EvalStatus &EvalStatus;
+
+  private:
+    /// HasActiveDiagnostic - Was the previous diagnostic stored? If so, further
+    /// notes attached to it will also be stored, otherwise they will not be.
+    bool HasActiveDiagnostic = false;
+
+    /// Have we emitted a diagnostic explaining why we couldn't constant
+    /// fold (not just why it's not strictly a constant expression)?
+    bool HasFoldFailureDiagnostic = false;
+
+    /// The evaluation this state belongs to.
+    const EvalInfo &info() const;
+
+    void addCallStack(unsigned Limit);
+
+    PartialDiagnostic &addDiag(SourceLocation Loc, diag::kind DiagId) {
+      PartialDiagnostic PD(DiagId, Ctx.getDiagAllocator());
+      EvalStatus.Diag->push_back(std::make_pair(Loc, PD));
+      return EvalStatus.Diag->back().second;
+    }
+
+    void addExtendedDiag(SourceLocation Loc, diag::kind DiagId) {
+      if (!EvalStatus.ExtendedDiag)
+        return;
+      PartialDiagnostic PD(DiagId, Ctx.getDiagAllocator());
+      EvalStatus.ExtendedDiag->push_back(std::make_pair(Loc, PD));
+    }
+
+    OptionalDiagnostic diag(SourceLocation Loc, diag::kind DiagId,
+                            unsigned ExtraNotes, bool IsFFDiag);
+
+    /// Should we continue evaluation after encountering undefined behavior?
+    bool keepEvaluatingAfterUndefinedBehavior() const;
+
+    // If we have a prior diagnostic, it will be noting that the expression
+    // isn't a constant expression. This diagnostic is more important,
+    // unless we require this evaluation to produce a constant expression.
+    //
+    // FIXME: We might want to show both diagnostics to the user in
+    // EvaluationMode::ConstantFold mode.
+    bool hasPriorDiagnostic();
+  };
+
   /// EvalInfo - This is a private struct used by the evaluator to capture
   /// information about a subexpression as it is folded.  It retains information
   /// about the AST context, but also maintains information about the folded
@@ -738,7 +1050,7 @@ namespace {
   /// rules.  For example, the RHS of (0 && foo()) is not evaluated.  We can
   /// evaluate the expression regardless of what the RHS is, but C only allows
   /// certain things in certain situations.
-  class EvalInfo final : public interp::State {
+  class EvalInfo final : public State {
   public:
     /// CurrentCall - The top of the constexpr call stack.
     CallStackFrame *CurrentCall;
@@ -1036,13 +1348,6 @@ namespace {
       return true;
     }
 
-  private:
-    const interp::Frame *getCurrentFrame() override { return CurrentCall; }
-
-    unsigned getCallStackDepth() override { return CallStackDepth; }
-    bool stepsLeft() const override { return StepsLeft > 0; }
-
-  public:
     /// Notes that we failed to evaluate an expression that other expressions
     /// directly depend on, and determine if we should keep evaluating. This
     /// should only be called if we actually intend to keep evaluating.
@@ -1080,6 +1385,193 @@ namespace {
       operator uint64_t&() { return Info.ArrayInitIndex; }
     };
   };
+
+  const EvalInfo &State::info() const {
+    return static_cast<const EvalInfo &>(*this);
+  }
+
+  bool State::emitRelaxedDiag(SourceLocation Loc, diag::kind DiagId) {
+    if (!Ctx.getLangOpts().MSVCCompat ||
+        (!EvalStatus.ExtendedDiag && !InConstantContext))
+      return false;
+
+    switch (DiagId) {
+    case diag::note_constexpr_invalid_cast_ptrtoint:
+      addExtendedDiag(Loc, diag::warn_relaxed_constant_fold_cast);
+      return true;
+    case diag::note_constexpr_null_subobject:
+      addExtendedDiag(Loc, diag::warn_relaxed_constant_fold_null);
+      return true;
+    default:
+      return false;
+    }
+  }
+
+  OptionalDiagnostic State::FFDiag(SourceLocation Loc, diag::kind DiagId,
+                                   unsigned ExtraNotes) {
+    return diag(Loc, DiagId, ExtraNotes, /*IsFFDiag=*/true);
+  }
+
+  OptionalDiagnostic State::FFDiag(const Expr *E, diag::kind DiagId,
+                                   unsigned ExtraNotes) {
+    EvalStatus.DiagEmitted = true;
+    if (EvalStatus.Diag)
+      return diag(E->getExprLoc(), DiagId, ExtraNotes, /*IsFFDiag=*/true);
+    HasActiveDiagnostic = false;
+    return OptionalDiagnostic();
+  }
+
+  OptionalDiagnostic State::CCEDiag(SourceLocation Loc, diag::kind DiagId,
+                                    unsigned ExtraNotes) {
+    if (emitRelaxedDiag(Loc, DiagId)) {
+      HasActiveDiagnostic = false;
+      return OptionalDiagnostic();
+    }
+    EvalStatus.DiagEmitted = true;
+    // Don't override a previous diagnostic. Don't bother collecting
+    // diagnostics if we're evaluating for overflow.
+    if (!EvalStatus.Diag || !EvalStatus.Diag->empty()) {
+      HasActiveDiagnostic = false;
+      return OptionalDiagnostic();
+    }
+    return diag(Loc, DiagId, ExtraNotes, /*IsFFDiag=*/false);
+  }
+
+  OptionalDiagnostic State::diag(SourceLocation Loc, diag::kind DiagId,
+                                 unsigned ExtraNotes, bool IsFFDiag) {
+    if (EvalStatus.Diag) {
+      if (hasPriorDiagnostic()) {
+        return OptionalDiagnostic();
+      }
+
+      unsigned CallStackNotes = info().CallStackDepth - 1;
+      unsigned Limit = Ctx.getDiagnostics().getConstexprBacktraceLimit();
+      if (Limit)
+        CallStackNotes = std::min(CallStackNotes, Limit + 1);
+      if (checkingPotentialConstantExpression())
+        CallStackNotes = 0;
+
+      HasActiveDiagnostic = true;
+      HasFoldFailureDiagnostic = IsFFDiag;
+      EvalStatus.Diag->clear();
+      EvalStatus.Diag->reserve(1 + ExtraNotes + CallStackNotes);
+      addDiag(Loc, DiagId);
+      if (!checkingPotentialConstantExpression()) {
+        addCallStack(Limit);
+      }
+      return OptionalDiagnostic(&(*EvalStatus.Diag)[0].second);
+    }
+    HasActiveDiagnostic = false;
+    return OptionalDiagnostic();
+  }
+
+  void State::addCallStack(unsigned Limit) {
+    // Determine which calls to skip, if any.
+    unsigned ActiveCalls = info().CallStackDepth - 1;
+    unsigned SkipStart = ActiveCalls, SkipEnd = SkipStart;
+    if (Limit && Limit < ActiveCalls) {
+      SkipStart = Limit / 2 + Limit % 2;
+      SkipEnd = ActiveCalls - Limit / 2;
+    }
+
+    // Walk the call stack and add the diagnostics.
+    unsigned CallIdx = 0;
+    for (const CallStackFrame *F = info().CurrentCall; F->Caller != nullptr;
+         F = F->Caller, ++CallIdx) {
+      SourceRange CallRange = F->CallRange;
+      assert(CallRange.isValid());
+
+      // Skip this call?
+      if (CallIdx >= SkipStart && CallIdx < SkipEnd) {
+        if (CallIdx == SkipStart) {
+          // Note that we're skipping calls.
+          addDiag(CallRange.getBegin(), diag::note_constexpr_calls_suppressed)
+              << unsigned(ActiveCalls - Limit);
+        }
+        continue;
+      }
+
+      // Use a different note for an inheriting constructor, because from the
+      // user's perspective it's not really a function at all.
+      if (const auto *CD = dyn_cast_if_present<CXXConstructorDecl>(F->Callee);
+          CD && CD->isInheritingConstructor()) {
+        addDiag(CallRange.getBegin(),
+                diag::note_constexpr_inherited_ctor_call_here)
+            << CD->getParent();
+        continue;
+      }
+
+      SmallString<128> Buffer;
+      llvm::raw_svector_ostream Out(Buffer);
+      F->describe(Out);
+      if (!Buffer.empty())
+        addDiag(CallRange.getBegin(), diag::note_constexpr_call_here)
+            << Out.str() << CallRange;
+    }
+  }
+
+  bool State::hasPriorDiagnostic() {
+    if (!EvalStatus.Diag->empty()) {
+      switch (EvalMode) {
+      case EvaluationMode::ConstantFold:
+      case EvaluationMode::IgnoreSideEffects:
+        if (!HasFoldFailureDiagnostic)
+          break;
+        // We've already failed to fold something. Keep that diagnostic.
+        [[fallthrough]];
+      case EvaluationMode::ConstantExpression:
+      case EvaluationMode::ConstantExpressionUnevaluated:
+        HasActiveDiagnostic = false;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool State::keepEvaluatingAfterFailure() const {
+    uint64_t Limit = Ctx.getLangOpts().ConstexprStepLimit;
+    if (Limit != 0 && info().StepsLeft == 0)
+      return false;
+
+    switch (EvalMode) {
+    case EvaluationMode::ConstantExpression:
+    case EvaluationMode::ConstantExpressionUnevaluated:
+    case EvaluationMode::ConstantFold:
+    case EvaluationMode::IgnoreSideEffects:
+      return checkingPotentialConstantExpression() ||
+             checkingForUndefinedBehavior();
+    }
+    llvm_unreachable("Missed EvalMode case");
+  }
+
+  bool State::keepEvaluatingAfterSideEffect() const {
+    switch (EvalMode) {
+    case EvaluationMode::IgnoreSideEffects:
+      return true;
+
+    case EvaluationMode::ConstantExpression:
+    case EvaluationMode::ConstantExpressionUnevaluated:
+    case EvaluationMode::ConstantFold:
+      // By default, assume any side effect might be valid in some other
+      // evaluation of this expression from a different context.
+      return checkingPotentialConstantExpression() ||
+             checkingForUndefinedBehavior();
+    }
+    llvm_unreachable("Missed EvalMode case");
+  }
+
+  bool State::keepEvaluatingAfterUndefinedBehavior() const {
+    switch (EvalMode) {
+    case EvaluationMode::IgnoreSideEffects:
+    case EvaluationMode::ConstantFold:
+      return true;
+
+    case EvaluationMode::ConstantExpression:
+    case EvaluationMode::ConstantExpressionUnevaluated:
+      return checkingForUndefinedBehavior();
+    }
+    llvm_unreachable("Missed EvalMode case");
+  }
 
   /// Object used to treat all foldable expressions as constant expressions.
   struct FoldConstant {
@@ -1811,7 +2303,7 @@ APValue &CallStackFrame::createLocal(APValue::LValueBase Base, const void *Key,
   return Result;
 }
 
-CharUnits clang::GetAlignOfDynamicAlloc(const ASTContext &Ctx,
+static CharUnits GetAlignOfDynamicAlloc(const ASTContext &Ctx,
                                         QualType AllocType,
                                         DynAllocKind AllocKind) {
   assert((AllocKind != DynAllocKind::None) &&
@@ -3709,7 +4201,6 @@ static void expandVector(APValue &Vec, unsigned NumElements) {
 /// is trivial. Note that this is never true for a union type with fields
 /// (because the copy always "reads" the active member) and always true for
 /// a non-class type.
-bool isReadByLvalueToRvalueConversion(const CXXRecordDecl *RD);
 bool isReadByLvalueToRvalueConversion(QualType T) {
   CXXRecordDecl *RD = T->getBaseElementTypeUnsafe()->getAsCXXRecordDecl();
   return !RD || isReadByLvalueToRvalueConversion(RD);
@@ -4482,7 +4973,7 @@ static CompleteObject findCompleteObject(EvalInfo &Info, const Expr *E,
     // Unless we're looking at a local variable or argument in a constexpr call,
     // the variable we're reading must be const (unless we are binding to a
     // reference).
-    if (AK != clang::AK_Dereference && !Frame) {
+    if (AK != AK_Dereference && !Frame) {
       if (IsAccess && isa<ParmVarDecl>(VD)) {
         // Access of a parameter that's not associated with a frame isn't going
         // to work out, but we can leave it to evaluateVarDeclInit to provide a
@@ -4554,14 +5045,14 @@ static CompleteObject findCompleteObject(EvalInfo &Info, const Expr *E,
 
     // When binding to a reference, the variable does not need to be constexpr
     // or have constant initalization.
-    if (AK != clang::AK_Dereference &&
+    if (AK != AK_Dereference &&
         !evaluateVarDeclInit(Info, E, VD, Frame, LVal.getLValueVersion(),
                              BaseVal))
       return CompleteObject();
     // If evaluateVarDeclInit sees a constexpr-unknown variable, it returns
     // a null BaseVal. Any constexpr-unknown variable seen here is an error:
     // we can't access a constexpr-unknown object.
-    if (AK != clang::AK_Dereference && !BaseVal) {
+    if (AK != AK_Dereference && !BaseVal) {
       if (!Info.checkingPotentialConstantExpression()) {
         Info.FFDiag(E, diag::note_constexpr_access_unknown_variable, 1)
             << AK << VD;
@@ -4580,7 +5071,7 @@ static CompleteObject findCompleteObject(EvalInfo &Info, const Expr *E,
   }
   // When binding to a reference, the variable does not need to be
   // within its lifetime.
-  else if (AK != clang::AK_Dereference) {
+  else if (AK != AK_Dereference) {
     const Expr *Base = LVal.Base.dyn_cast<const Expr*>();
 
     if (!Frame) {
@@ -4660,7 +5151,7 @@ static CompleteObject findCompleteObject(EvalInfo &Info, const Expr *E,
         NoteLValueLocation(Info, LVal.Base);
         return CompleteObject();
       }
-    } else if (AK != clang::AK_Dereference) {
+    } else if (AK != AK_Dereference) {
       BaseVal = Frame->getTemporary(Base, LVal.Base.getVersion());
       assert(BaseVal && "missing value for temporary");
     }
@@ -16881,7 +17372,7 @@ bool IntExprEvaluator::VisitBuiltinCallExpr(const CallExpr *E,
     return Success(0, E);
 
   case Builtin::BI__builtin_is_constant_evaluated: {
-    const auto *Callee = Info.CurrentCall->getCallee();
+    const auto *Callee = Info.CurrentCall->Callee;
     if (Info.InConstantContext && !Info.CheckingPotentialConstantExpression &&
         (Info.CallStackDepth == 1 ||
          (Info.CallStackDepth == 2 && Callee->isInStdNamespace() &&
@@ -16891,7 +17382,7 @@ bool IntExprEvaluator::VisitBuiltinCallExpr(const CallExpr *E,
       if (Info.EvalStatus.Diag)
         Info.report((Info.CallStackDepth == 1)
                         ? E->getExprLoc()
-                        : Info.CurrentCall->getCallRange().getBegin(),
+                        : Info.CurrentCall->CallRange.getBegin(),
                     diag::warn_is_constant_evaluated_always_true_constexpr)
             << (Info.CallStackDepth == 1 ? "__builtin_is_constant_evaluated"
                                          : "std::is_constant_evaluated");
@@ -21421,7 +21912,6 @@ static bool EvaluateInPlace(APValue &Result, EvalInfo &Info, const LValue &This,
 /// lvalue-to-rvalue cast if it is an lvalue.
 static bool EvaluateAsRValue(EvalInfo &Info, const Expr *E, APValue &Result) {
   assert(!E->isValueDependent());
-  assert(!Info.Ctx.getLangOpts().EnableNewConstInterp);
 
   if (E->getType().isNull())
     return false;
@@ -21559,13 +22049,6 @@ static bool doEvaluateAsRValue(const Expr *E, Expr::EvalResult &Result,
   if (FastEvaluateAsRValue(E, Result.Val, Ctx, IsConst))
     return IsConst;
 
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::IgnoreSideEffects, Result,
-                                  SProxy);
-    Settings.InConstantContext = InConstantContext;
-    return Ctx.getInterpContext().evaluateAsRValue(Settings, E, Result.Val);
-  }
-
   EvalInfo Info(Ctx, SProxy, Result, EvaluationMode::IgnoreSideEffects);
   Info.InConstantContext = InConstantContext;
   return ::EvaluateAsRValue(E, Result, Ctx, Info);
@@ -21611,19 +22094,6 @@ bool Expr::EvaluateAsInt(EvalResult &Result, const ASTContext &Ctx,
   if (FastEvaluateAsRValue(this, Result.Val, Ctx, IsConst))
     return IsConst;
 
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::IgnoreSideEffects, Result,
-                                  /*SProxy=*/nullptr);
-    Settings.InConstantContext = InConstantContext;
-    if (!Ctx.getInterpContext().evaluateAsRValue(Settings, this, Result.Val))
-      return false;
-
-    if (!Result.Val.isInt() ||
-        hasUnacceptableSideEffect(Result, AllowSideEffects))
-      return false;
-    return true;
-  }
-
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, Result,
                 EvaluationMode::IgnoreSideEffects);
   Info.InConstantContext = InConstantContext;
@@ -21637,21 +22107,6 @@ bool Expr::EvaluateAsFixedPoint(EvalResult &Result, const ASTContext &Ctx,
          "Expression evaluator can't be called on a dependent expression.");
   if (!getType()->isFixedPointType())
     return false;
-
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::IgnoreSideEffects, Result,
-                                  /*SProxy=*/nullptr);
-    Settings.InConstantContext = InConstantContext;
-
-    if (!Ctx.getInterpContext().evaluateAsRValue(Settings, this, Result.Val))
-      return false;
-
-    if (!Result.Val.isFixedPoint() ||
-        hasUnacceptableSideEffect(Result, AllowSideEffects))
-      return false;
-
-    return true;
-  }
 
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, Result,
                 EvaluationMode::IgnoreSideEffects);
@@ -21682,13 +22137,6 @@ bool Expr::EvaluateAsLValue(EvalResult &Result, const ASTContext &Ctx,
                             bool InConstantContext) const {
   assert(!isValueDependent() &&
          "Expression evaluator can't be called on a dependent expression.");
-
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::ConstantFold, Result,
-                                  /*SProxy=*/nullptr);
-    Settings.InConstantContext = InConstantContext;
-    return Ctx.getInterpContext().evaluate(Settings, this, Result.Val);
-  }
 
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, Result, EvaluationMode::ConstantFold);
   Info.InConstantContext = InConstantContext;
@@ -21745,13 +22193,6 @@ static bool doEvaluateConstantExpr(Expr::EvalResult &Result,
   EvaluationMode EM = Kind == ConstantExprKind::Initializer
                           ? EvaluationMode::IgnoreSideEffects
                           : EvaluationMode::ConstantExpression;
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EM, Result, SProxy, Kind);
-    Settings.InConstantContext = true;
-    return Ctx.getInterpContext().evaluate(Settings, E, Result.Val) &&
-           !Result.HasSideEffects;
-  }
-
   EvalInfo Info(Ctx, SProxy, Result, EM);
   Info.InConstantContext = true;
 
@@ -21827,13 +22268,6 @@ static bool doEvaluateInitializer(const ASTContext &Ctx, SemaProxy *SProxy,
        (Ctx.getLangOpts().CPlusPlus || Ctx.getLangOpts().C23))
           ? EvaluationMode::ConstantExpression
           : EvaluationMode::ConstantFold;
-
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvalMode, EStatus, SProxy);
-    Settings.InConstantContext = IsConstantInitialization;
-    return Ctx.getInterpContext().evaluateAsInitializer(Settings, VD, E,
-                                                        EStatus.Val);
-  }
 
   SourceLocation DeclLoc = VD->getLocation();
   QualType DeclTy = VD->getType();
@@ -21919,19 +22353,6 @@ static bool doEvaluateDestruction(const VarDecl *VD, SemaProxy *SProxy,
   else if (!handleDefaultInitValue(VarTy, DestroyedValue))
     return false;
 
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(IsConstantDestruction
-                                      ? EvaluationMode::ConstantExpression
-                                      : EvaluationMode::ConstantFold,
-                                  EStatus, SProxy);
-    Settings.InConstantContext = IsConstantDestruction;
-    if (!Ctx.getInterpContext().evaluateDestruction(Settings, VD,
-                                                    std::move(DestroyedValue)))
-      return false;
-    VD->ensureEvaluatedStmt()->HasConstantDestruction = true;
-    return true;
-  }
-
   if (!EvaluateDestruction(Ctx, SProxy, VD, std::move(DestroyedValue), VarTy,
                            VD->getLocation(), EStatus, IsConstantDestruction) ||
       EStatus.HasSideEffects)
@@ -21974,18 +22395,6 @@ APSInt Expr::EvaluateKnownConstInt(const ASTContext &Ctx) const {
     return EVResult.Val.getInt();
   }
 
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::IgnoreSideEffects, EVResult,
-                                  /*SProxy=*/nullptr);
-    Settings.InConstantContext = true;
-    [[maybe_unused]] bool Result =
-        Ctx.getInterpContext().evaluateAsRValue(Settings, this, EVResult.Val);
-    assert(Result && "Could not evaluate expression");
-    assert(EVResult.Val.isInt() && "Expression did not evaluate to integer");
-
-    return EVResult.Val.getInt();
-  }
-
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, EVResult,
                 EvaluationMode::IgnoreSideEffects);
   Info.InConstantContext = true;
@@ -22013,19 +22422,6 @@ APSInt Expr::EvaluateKnownConstIntCheckOverflow(
     return EVResult.Val.getInt();
   }
 
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::IgnoreSideEffects, EVResult,
-                                  /*SProxy=*/nullptr);
-    Settings.InConstantContext = true;
-    Settings.CheckingForUndefinedBehavior = true;
-    [[maybe_unused]] bool Result =
-        Ctx.getInterpContext().evaluateAsRValue(Settings, this, EVResult.Val);
-    assert(Result && "Could not evaluate expression");
-    assert(EVResult.Val.isInt() && "Expression did not evaluate to integer");
-
-    return EVResult.Val.getInt();
-  }
-
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, EVResult,
                 EvaluationMode::IgnoreSideEffects);
   Info.InConstantContext = true;
@@ -22047,14 +22443,6 @@ void Expr::EvaluateForOverflow(const ASTContext &Ctx) const {
   EvalResult EVResult;
   if (FastEvaluateAsRValue(this, EVResult.Val, Ctx, IsConst))
     return;
-
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::IgnoreSideEffects, EVResult,
-                                  /*SProxy=*/nullptr);
-    Settings.CheckingForUndefinedBehavior = true;
-    (void)Ctx.getInterpContext().evaluateAsRValue(Settings, this, EVResult.Val);
-    return;
-  }
 
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, EVResult,
                 EvaluationMode::IgnoreSideEffects);
@@ -22109,17 +22497,6 @@ static ICEDiag Worst(ICEDiag A, ICEDiag B) { return A.Kind >= B.Kind ? A : B; }
 
 static ICEDiag CheckEvalInICE(const Expr* E, const ASTContext &Ctx) {
   Expr::EvalResult EVResult;
-
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::ConstantExpression, EVResult,
-                                  /*SProxy=*/nullptr);
-    Settings.InConstantContext = true;
-    if (!Ctx.getInterpContext().evaluateAsRValue(Settings, E, EVResult.Val) ||
-        EVResult.HasSideEffects || !EVResult.Val.isInt())
-      return ICEDiag(IK_NotICE, E->getBeginLoc());
-    return NoDiag();
-  }
-
   Expr::EvalStatus Status;
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status,
                 EvaluationMode::ConstantExpression);
@@ -22596,18 +22973,6 @@ bool Expr::getIntegerConstantExpr(llvm::APSInt &Result, const ASTContext &Ctx,
   // required to treat the expression as an ICE, so we produce the folded
   // value.
   EvalResult ExprResult;
-
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::IgnoreSideEffects, ExprResult,
-                                  /*SProxy=*/nullptr);
-    Settings.InConstantContext = true;
-    if (!Ctx.getInterpContext().evaluateAsRValue(Settings, this,
-                                                 ExprResult.Val))
-      llvm_unreachable("ICE cannot be evaluated!");
-    Result = ExprResult.Val.getInt();
-    return true;
-  }
-
   Expr::EvalStatus Status;
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status,
                 EvaluationMode::IgnoreSideEffects);
@@ -22645,21 +23010,13 @@ bool Expr::isCXX11ConstantExpr(const ASTContext &Ctx, APValue &Result,
   SmallVector<PartialDiagnosticAt> MSRelaxedDiag;
   Status.ExtendedDiag = AllowRelaxedEval ? &MSRelaxedDiag : nullptr;
 
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::ConstantExpression, Status,
-                                  /*SProxy=*/nullptr);
-    IsConstExpr =
-        Ctx.getInterpContext().evaluateAsRValue(Settings, this, Result);
-  } else {
-    // Build evaluation settings.
-    EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status,
-                  EvaluationMode::ConstantExpression);
-    IsConstExpr =
-        ::EvaluateAsRValue(Info, this, Result) &&
-        // NOTE: We don't produce a diagnostic for this, but the callers that
-        // call us on arbitrary full-expressions should generally not care.
-        Info.discardCleanups() && !Status.HasSideEffects;
-  }
+  EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status,
+                EvaluationMode::ConstantExpression);
+  IsConstExpr =
+      ::EvaluateAsRValue(Info, this, Result) &&
+      // NOTE: We don't produce a diagnostic for this, but the callers that
+      // call us on arbitrary full-expressions should generally not care.
+      Info.discardCleanups() && !Status.HasSideEffects;
   return IsConstExpr && !Status.DiagEmitted;
 }
 
@@ -22671,20 +23028,6 @@ bool Expr::EvaluateWithSubstitution(APValue &Value, ASTContext &Ctx,
          "Expression evaluator can't be called on a dependent expression.");
 
   Expr::EvalStatus Status;
-
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::ConstantExpressionUnevaluated,
-                                  Status, /*SProxy=*/nullptr);
-    Settings.InConstantContext = true;
-    if (std::optional<bool> BoolResult =
-            Ctx.getInterpContext().evaluateWithSubstitution(Settings, Callee,
-                                                            Args, This, this)) {
-      Value = APValue(APSInt(APInt(1, static_cast<uint64_t>(*BoolResult))));
-      return true;
-    }
-    return false;
-  }
-
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status,
                 EvaluationMode::ConstantExpressionUnevaluated);
   Info.InConstantContext = true;
@@ -22755,16 +23098,6 @@ bool Expr::isPotentialConstantExpr(const FunctionDecl *FD,
   Expr::EvalStatus Status;
   Status.Diag = &Diags;
 
-  // The constexpr VM attempts to compile all methods to bytecode here.
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::ConstantExpression, Status,
-                                  /*SProxy=*/nullptr);
-    Settings.InConstantContext = true;
-    Settings.CheckingPotentialConstantExpression = true;
-    Ctx.getInterpContext().isPotentialConstantExpr(Settings, FD);
-    return Diags.empty();
-  }
-
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status,
                 EvaluationMode::ConstantExpression);
   Info.InConstantContext = true;
@@ -22810,15 +23143,6 @@ bool Expr::isPotentialConstantExprUnevaluated(Expr *E,
   Expr::EvalStatus Status;
   Status.Diag = &Diags;
 
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::ConstantExpressionUnevaluated,
-                                  Status, /*SProxy=*/nullptr);
-    Settings.InConstantContext = true;
-    Settings.CheckingPotentialConstantExpression = true;
-    Ctx.getInterpContext().isPotentialConstantExprUnevaluated(Settings, E, FD);
-    return Diags.empty();
-  }
-
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status,
                 EvaluationMode::ConstantExpressionUnevaluated);
   Info.InConstantContext = true;
@@ -22839,17 +23163,9 @@ bool Expr::tryEvaluateObjectSize(uint64_t &Size, const ASTContext &Ctx,
     return false;
 
   Expr::EvalStatus Status;
-  std::optional<uint64_t> Result;
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::ConstantFold, Status,
-                                  /*SProxy=*/nullptr);
-    Result = Ctx.getInterpContext().tryEvaluateObjectSize(Settings, this, Type,
-                                                          /*IsDynamic=*/false);
-  } else {
-    EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status,
-                  EvaluationMode::ConstantFold);
-    Result = tryEvaluateBuiltinObjectSize(this, Type, Info);
-  }
+  EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status, EvaluationMode::ConstantFold);
+  std::optional<uint64_t> Result =
+      tryEvaluateBuiltinObjectSize(this, Type, Info);
   if (!Result)
     return false;
   Size = *Result;
@@ -22904,13 +23220,6 @@ EvaluateBuiltinStrLen(const Expr *E, EvalInfo &Info,
 bool Expr::tryEvaluateString(SmallVectorImpl<char> &Result,
                              ASTContext &Ctx) const {
   Expr::EvalStatus Status;
-
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::ConstantFold, Status,
-                                  /*SProxy=*/nullptr);
-    return Ctx.getInterpContext().evaluateString(Settings, this, Result);
-  }
-
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status, EvaluationMode::ConstantFold);
   return EvaluateBuiltinStrLen(this, Info, &Result).has_value();
 }
@@ -22921,14 +23230,6 @@ static bool EvaluateCharRangeAsStringImpl(const Expr *, T &Result,
                                           const Expr *PtrExpression,
                                           ASTContext &Ctx, SemaProxy &SProxy,
                                           Expr::EvalResult &Status) {
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::ConstantExpression, Status,
-                                  &SProxy);
-    Settings.InConstantContext = true;
-    return Ctx.getInterpContext().evaluateCharRange(Settings, SizeExpression,
-                                                    PtrExpression, Result);
-  }
-
   EvalInfo Info(Ctx, &SProxy, Status, EvaluationMode::ConstantExpression);
   Info.InConstantContext = true;
 
@@ -22995,16 +23296,8 @@ bool Expr::EvaluateCharRangeAsString(APValue &Result,
 
 bool Expr::tryEvaluateStrLen(uint64_t &Length, const ASTContext &Ctx) const {
   Expr::EvalStatus Status;
-  std::optional<uint64_t> Result;
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::ConstantFold, Status,
-                                  /*SProxy=*/nullptr);
-    Result = Ctx.getInterpContext().evaluateStrlen(Settings, this);
-  } else {
-    EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status,
-                  EvaluationMode::ConstantFold);
-    Result = EvaluateBuiltinStrLen(this, Info);
-  }
+  EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status, EvaluationMode::ConstantFold);
+  std::optional<uint64_t> Result = EvaluateBuiltinStrLen(this, Info);
   if (!Result)
     return false;
   Length = *Result;
@@ -23050,12 +23343,12 @@ std::optional<bool> EvaluateBuiltinIsWithinLifetime(IntExprEvaluator &IEE,
 
   auto Error = [&](int Diag) {
     bool CalledFromStd = false;
-    const auto *Callee = Info.CurrentCall->getCallee();
+    const auto *Callee = Info.CurrentCall->Callee;
     if (Callee && Callee->isInStdNamespace()) {
       const IdentifierInfo *Identifier = Callee->getIdentifier();
       CalledFromStd = Identifier && Identifier->isStr("is_within_lifetime");
     }
-    Info.CCEDiag(CalledFromStd ? Info.CurrentCall->getCallRange().getBegin()
+    Info.CCEDiag(CalledFromStd ? Info.CurrentCall->CallRange.getBegin()
                                : E->getExprLoc(),
                  diag::err_invalid_is_within_lifetime)
         << (CalledFromStd ? "std::is_within_lifetime"
