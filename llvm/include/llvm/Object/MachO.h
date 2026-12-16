@@ -169,8 +169,6 @@ public:
 
   StringRef mapDebugSectionName(StringRef Name) const override;
 
-  bool hasPageZeroSegment() const { return HasPageZeroSegment; }
-
   size_t getMachOFilesetEntryOffset() const { return MachOFilesetEntryOffset; }
 
   static bool classof(const Binary *v) {

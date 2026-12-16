@@ -130,7 +130,6 @@ public:
 
     LLVM_ABI Expected<StringRef> getBuffer() const;
     LLVM_ABI uint64_t getChildOffset() const;
-    uint64_t getDataOffset() const { return getChildOffset() + StartOfFile; }
 
     LLVM_ABI Expected<MemoryBufferRef> getMemoryBufferRef() const;
   };

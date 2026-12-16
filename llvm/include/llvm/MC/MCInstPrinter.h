@@ -138,17 +138,12 @@ public:
   virtual void printRegName(raw_ostream &OS, MCRegister Reg);
 
   bool getUseMarkup() const { return UseMarkup; }
-  void setUseMarkup(bool Value) { UseMarkup = Value; }
 
   bool getUseColor() const { return UseColor; }
-  void setUseColor(bool Value) { UseColor = Value; }
 
   WithMarkup markup(raw_ostream &OS, Markup M);
 
   bool getPrintImmHex() const { return PrintImmHex; }
-  void setPrintImmHex(bool Value) { PrintImmHex = Value; }
-
-  void setPrintHexStyle(HexStyle::Style Value) { PrintHexStyle = Value; }
 
   void setPrintBranchImmAsAddress(bool Value) {
     PrintBranchImmAsAddress = Value;

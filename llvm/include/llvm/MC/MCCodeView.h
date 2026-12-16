@@ -38,15 +38,14 @@ class MCCVLoc {
   uint32_t FileNum;
   uint32_t Line;
   uint16_t Column;
-  uint16_t PrologueEnd : 1;
   uint16_t IsStmt : 1;
 
 private: // CodeViewContext manages these
   friend class CodeViewContext;
   MCCVLoc(const MCSymbol *Label, unsigned functionid, unsigned fileNum,
-          unsigned line, unsigned column, bool prologueend, bool isstmt)
+          unsigned line, unsigned column, bool isstmt)
       : Label(Label), FunctionId(functionid), FileNum(fileNum), Line(line),
-        Column(column), PrologueEnd(prologueend), IsStmt(isstmt) {}
+        Column(column), IsStmt(isstmt) {}
 
   // Allow the default copy constructor and assignment operator to be used
   // for an MCCVLoc object.
@@ -69,8 +68,6 @@ public:
 
   void setLabel(const MCSymbol *L) { Label = L; }
 
-  void setFunctionId(unsigned FID) { FunctionId = FID; }
-
   /// Set the FileNum of this MCCVLoc.
   void setFileNum(unsigned fileNum) { FileNum = fileNum; }
 
@@ -83,8 +80,6 @@ public:
     Column = column;
   }
 
-  void setPrologueEnd(bool PE) { PrologueEnd = PE; }
-  void setIsStmt(bool IS) { IsStmt = IS; }
 };
 
 /// Information describing a function or inlined call site introduced by
@@ -171,7 +166,7 @@ public:
   /// instruction will be created.
   LLVM_ABI void recordCVLoc(MCContext &Ctx, const MCSymbol *Label,
                             unsigned FunctionId, unsigned FileNo, unsigned Line,
-                            unsigned Column, bool PrologueEnd, bool IsStmt);
+                            unsigned Column, bool IsStmt);
 
   /// Add a line entry.
   LLVM_ABI void addLineEntry(const MCCVLoc &LineEntry);

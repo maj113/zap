@@ -129,10 +129,6 @@ public:
       : PoolAlignment(1), DL(DL) {}
   LLVM_ABI ~MachineConstantPool();
 
-  /// Return the alignment required by the whole constant pool, of which the
-  /// first element must be aligned.
-  Align getConstantPoolAlign() const { return PoolAlignment; }
-
   /// getConstantPoolIndex - Create a new entry in the constant pool or return
   /// an existing one.  User must specify the minimum required alignment for
   /// the object.

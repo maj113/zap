@@ -180,15 +180,11 @@ public:
   }
 
   const Triple &getTargetTriple() const { return TargetTriple; }
-  StringRef getCPU() const { return CPU; }
-  StringRef getTuneCPU() const { return TuneCPU; }
 
   const FeatureBitset& getFeatureBits() const { return FeatureBits; }
   void setFeatureBits(const FeatureBitset &FeatureBits_) {
     FeatureBits = FeatureBits_;
   }
-
-  StringRef getFeatureString() const { return FeatureString; }
 
   bool hasFeature(unsigned Feature) const {
     return FeatureBits[Feature];

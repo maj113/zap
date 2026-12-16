@@ -79,7 +79,6 @@ public:
   }
 };
 
-
 /// Target-Independent Code Generator Pass Configuration Options.
 ///
 /// This is an ImmutablePass solely for the purpose of exposing CodeGen options
@@ -170,7 +169,6 @@ public:
   void setDisableVerify(bool Disable) { setOpt(DisableVerify, Disable); }
 
   bool getEnableTailMerge() const { return EnableTailMerge; }
-  void setEnableTailMerge(bool Enable) { setOpt(EnableTailMerge, Enable); }
 
   bool getEnableSinkAndFold() const { return EnableSinkAndFold; }
   void setEnableSinkAndFold(bool Enable) { setOpt(EnableSinkAndFold, Enable); }

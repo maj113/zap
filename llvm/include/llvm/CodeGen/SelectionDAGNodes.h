@@ -468,7 +468,6 @@ public:
   void setNoFPExcept(bool b) { setFlag<NoFPExcept>(b); }
   void setUnpredictable(bool b) { setFlag<Unpredictable>(b); }
   void setInBounds(bool b) { setFlag<InBounds>(b); }
-  void setNoConvergent(bool b) { setFlag<NoConvergent>(b); }
   void setNonNull(bool b) { setFlag<NonNull>(b); }
 
   // These are accessors for each flag.

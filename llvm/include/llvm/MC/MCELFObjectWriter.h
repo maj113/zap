@@ -147,14 +147,12 @@ public:
                        const MCSectionELF *To);
 
   unsigned getELFHeaderEFlags() const { return ELFHeaderEFlags; }
-  void setELFHeaderEFlags(unsigned Flags) { ELFHeaderEFlags = Flags; }
 
   // Mark that we have seen GNU ABI usage (e.g. SHF_GNU_RETAIN, STB_GNU_UNIQUE).
   void markGnuAbi() { SeenGnuAbi = true; }
   bool seenGnuAbi() const { return SeenGnuAbi; }
 
   // Override the default e_ident[EI_ABIVERSION] in the ELF header.
-  void setOverrideABIVersion(uint8_t V) { OverrideABIVersion = V; }
 };
 } // end namespace llvm
 

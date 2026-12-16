@@ -218,7 +218,6 @@ public:
   ArrayRef<char> getContents() const;
 
   LLVM_ABI void setVarContents(ArrayRef<char> Contents);
-  void clearVarContents() { setVarContents({}); }
   MutableArrayRef<char> getVarContents();
   ArrayRef<char> getVarContents() const;
 

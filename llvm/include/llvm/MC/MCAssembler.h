@@ -168,9 +168,6 @@ public:
   /// Check whether a given symbol has been flagged with .thumb_func.
   LLVM_ABI bool isThumbFunc(const MCSymbol *Func) const;
 
-  /// Flag a function symbol as the target of a .thumb_func directive.
-  void setIsThumbFunc(const MCSymbol *Func) { ThumbFuncs.insert(Func); }
-
   /// Reuse an assembler instance
   ///
   LLVM_ABI void reset();
@@ -201,7 +198,6 @@ public:
   bool hasFinalLayout() const { return HasFinalLayout; }
   bool getRelaxAll() const { return RelaxAll; }
   void setRelaxAll(bool Value) { RelaxAll = Value; }
-  int64_t getStretch() const { return Stretch; }
 
   bool isBundlingEnabled() const { return bool(BundleAlign); }
   Align getBundleAlign() const {
