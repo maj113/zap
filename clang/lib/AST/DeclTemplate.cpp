@@ -345,6 +345,18 @@ RedeclarableTemplateDecl::CommonBase *RedeclarableTemplateDecl::getCommonPtr() c
   return Common;
 }
 
+RedeclarableTemplateDecl::CommonBase *
+RedeclarableTemplateDecl::findCommonPtr() const {
+  if (!Common)
+    for (const RedeclarableTemplateDecl *Prev = getPreviousDecl(); Prev;
+         Prev = Prev->getPreviousDecl())
+      if (Prev->Common) {
+        Common = Prev->Common;
+        break;
+      }
+  return Common;
+}
+
 void RedeclarableTemplateDecl::loadLazySpecializationsImpl(
     bool OnlyPartial /*=false*/) const {
   auto *ExternalSource = getASTContext().getExternalSource();
