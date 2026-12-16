@@ -136,10 +136,10 @@ static void runNewPMPasses(const Config &Conf, Module &Mod, TargetMachine *TM,
                            const DenseSet<StringRef> &BitcodeLibFuncs) {
   std::optional<PGOOptions> PGOOpt;
   if (Conf.RunCSIRInstr) {
-    PGOOpt = PGOOptions("", Conf.CSIRProfile, "", /*MemoryProfile=*/"",
+    PGOOpt = PGOOptions("", Conf.CSIRProfile, /*MemoryProfile=*/"",
                         PGOOptions::IRUse, PGOOptions::CSIRInstr);
   } else if (!Conf.CSIRProfile.empty()) {
-    PGOOpt = PGOOptions(Conf.CSIRProfile, "", "", /*MemoryProfile=*/"",
+    PGOOpt = PGOOptions(Conf.CSIRProfile, "", /*MemoryProfile=*/"",
                         PGOOptions::IRUse, PGOOptions::CSIRUse);
     NoPGOWarnMismatch = !Conf.PGOWarnMismatch;
   }

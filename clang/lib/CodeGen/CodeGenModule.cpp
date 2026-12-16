@@ -272,7 +272,7 @@ CodeGenModule::CodeGenModule(ASTContext &C, const HeaderSearchOptions &HSO,
 
   if (CodeGenOpts.hasProfileClangUse()) {
     auto ReaderOrErr = llvm::IndexedInstrProfReader::create(
-        CodeGenOpts.ProfileInstrumentUsePath, CodeGenOpts.ProfileRemappingFile);
+        CodeGenOpts.ProfileInstrumentUsePath);
     if (auto E = ReaderOrErr.takeError()) {
       llvm::handleAllErrors(std::move(E), [&](const llvm::ErrorInfoBase &EI) {
         Diags.Report(diag::err_reading_profile)

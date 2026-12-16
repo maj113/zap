@@ -4170,7 +4170,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   // Forward -f options with positive and negative forms; we translate these by
   // hand.
-  Args.AddLastArg(CmdArgs, options::OPT_fprofile_remapping_file_EQ);
   RenderBuiltinOptions(TC, RawTriple, Args, CmdArgs);
 
   Args.addOptOutFlag(CmdArgs, options::OPT_fassume_sane_operator_new,

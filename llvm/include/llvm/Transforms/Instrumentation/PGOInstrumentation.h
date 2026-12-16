@@ -68,14 +68,12 @@ class PGOInstrumentationUse
     : public OptionalPassInfoMixin<PGOInstrumentationUse> {
 public:
   LLVM_ABI
-  PGOInstrumentationUse(std::string Filename = "",
-                        std::string RemappingFilename = "", bool IsCS = false);
+  PGOInstrumentationUse(std::string Filename = "", bool IsCS = false);
 
   LLVM_ABI PreservedAnalyses run(Module &M, ModuleAnalysisManager &MAM);
 
 private:
   std::string ProfileFileName;
-  std::string ProfileRemappingFileName;
   // If this is a context sensitive instrumentation.
   bool IsCS;
 };

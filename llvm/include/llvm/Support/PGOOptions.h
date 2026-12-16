@@ -25,7 +25,6 @@ struct PGOOptions {
   enum CSPGOAction { NoCSAction, CSIRInstr, CSIRUse };
   enum class ColdFuncOpt { Default, OptSize, MinSize, OptNone };
   LLVM_ABI PGOOptions(std::string ProfileFile, std::string CSProfileGenFile,
-                      std::string ProfileRemappingFile,
                       std::string MemoryProfile, PGOAction Action = NoAction,
                       CSPGOAction CSAction = NoCSAction,
                       ColdFuncOpt ColdType = ColdFuncOpt::Default,
@@ -38,7 +37,6 @@ struct PGOOptions {
 
   std::string ProfileFile;
   std::string CSProfileGenFile;
-  std::string ProfileRemappingFile;
   std::string MemoryProfile;
   PGOAction Action;
   CSPGOAction CSAction;
