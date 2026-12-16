@@ -28,6 +28,10 @@ void *pages::tryReserve(size_t Bytes) {
   return VirtualAlloc(nullptr, Bytes, MEM_RESERVE, PAGE_READWRITE);
 }
 
+void *pages::tryReserveAt(void *Address, size_t Bytes) {
+  return VirtualAlloc(Address, Bytes, MEM_RESERVE, PAGE_READWRITE);
+}
+
 bool pages::tryCommit(void *Address, size_t Bytes) {
   return VirtualAlloc(Address, Bytes, MEM_COMMIT, PAGE_READWRITE) == Address;
 }
@@ -52,6 +56,20 @@ void *pages::tryReserve(size_t Bytes) {
   long Base = sysMmap(nullptr, Bytes, ProtNone,
                       MapPrivate | MapAnonymous | MapNoReserve);
   return syscallFailed(Base) ? nullptr : reinterpret_cast<void *>(Base);
+}
+
+void *pages::tryReserveAt(void *Address, size_t Bytes) {
+  long Base = sysMmap(Address, Bytes, ProtNone,
+                      MapPrivate | MapAnonymous | MapNoReserve |
+                          MapFixedNoReplace);
+  if (syscallFailed(Base))
+    return nullptr;
+  // A kernel before 4.17 takes the address as a hint only.
+  if (reinterpret_cast<void *>(Base) != Address) {
+    sysMunmap(reinterpret_cast<void *>(Base), Bytes);
+    return nullptr;
+  }
+  return Address;
 }
 
 bool pages::tryCommit(void *Address, size_t Bytes) {
