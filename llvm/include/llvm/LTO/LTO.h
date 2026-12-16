@@ -23,7 +23,6 @@
 #include "llvm/LTO/Config.h"
 #include "llvm/Object/IRSymtab.h"
 #include "llvm/Object/ModuleSymbolTable.h"
-#include "llvm/Support/Caching.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/StringSaver.h"
@@ -37,6 +36,7 @@ class IRMover;
 class LLVMContext;
 class MemoryBufferRef;
 class Module;
+class raw_pwrite_stream;
 class TargetLibraryInfo;
 
 namespace lto {
@@ -158,10 +158,7 @@ private:
 /// - Use InputFile::create() to create an InputFile for each input file.
 /// - Use InputFile::symbols() to iterate over the symbols, resolve them, and
 ///   pass each lto::InputFile with its symbol resolutions to add().
-/// - Call getMaxTasks() to get an upper bound on the number of native object
-///   files that LTO may add to the link.
-/// - Call run(). It uses the supplied AddStream function to add up to
-///   getMaxTasks() native object files to the link.
+/// - Call run(). It writes the native object file to the supplied stream.
 class LLVM_ABI LTO {
   friend InputFile;
 
@@ -180,15 +177,11 @@ public:
   /// lost their opportunity to be defined.
   void setBitcodeLibFuncs(ArrayRef<StringRef> BitcodeLibFuncs);
 
-  /// Returns an upper bound on the number of tasks that the client may expect.
-  /// This may only be called after all IR object files have been added. For a
-  /// full description of tasks see LTOBackend.h.
-  unsigned getMaxTasks() const;
-
-  /// Runs the LTO pipeline. This function calls the supplied AddStream
-  /// function to add native object files to the link. The client receives at
-  /// most one callback for each task identifier.
-  Error run(AddStreamFn AddStream);
+  /// Runs the LTO pipeline and writes the native object file to \p OS. Call
+  /// this after all IR object files have been added. Nothing is written if
+  /// the combined module is empty (and Config::AlwaysEmitRegularLTOObj is not
+  /// set) or if a module hook stops the pipeline.
+  Error run(raw_pwrite_stream &OS);
 
   /// Wait for cleanup work started by run() to finish. Full LTO has no
   /// asynchronous cleanup; this exists so linkers can sequence it uniformly.
@@ -325,9 +318,7 @@ private:
                 ArrayRef<SymbolResolution> Res);
   Error linkRegularLTO(RegularLTOState::AddedModule &Mod);
 
-  Error runRegularLTO(AddStreamFn AddStream);
-
-  mutable bool CalledGetMaxTasks = false;
+  Error runRegularLTO(raw_pwrite_stream &OS);
 
   // Identify symbols exported dynamically, and that therefore could be
   // referenced by a shared library not visible to the linker.

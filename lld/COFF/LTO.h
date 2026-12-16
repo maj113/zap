@@ -47,7 +47,7 @@ public:
 
 private:
   llvm::lto::LTO *ltoObj; // owned
-  llvm::SmallVector<std::pair<SmallString<0>, SmallString<0>>, 0> buf;
+  SmallString<0> buf;
 
   llvm::lto::Config createConfig();
 

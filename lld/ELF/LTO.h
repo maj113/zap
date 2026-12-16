@@ -48,8 +48,8 @@ public:
 private:
   Ctx &ctx;
   std::unique_ptr<llvm::lto::LTO> ltoObj;
-  // An array of (module name, native relocatable file content) pairs.
-  SmallVector<std::pair<std::string, SmallString<0>>, 0> buf;
+  // The content of the native relocatable file.
+  SmallString<0> buf;
   llvm::DenseSet<StringRef> usedStartStop;
 };
 } // namespace lld::elf
