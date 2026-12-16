@@ -180,7 +180,8 @@ public:
 
   std::optional<std::pair<unsigned, unsigned>>
   getVScaleRange(const LangOptions &LangOpts,
-                 llvm::StringMap<bool> *FeatureMap = nullptr) const override;
+                 llvm::function_ref<bool(StringRef)> FunctionHasFeature)
+      const override;
   bool doesFeatureAffectCodeGen(StringRef Name) const override;
   bool validateCpuSupports(StringRef FeatureStr) const override;
   bool hasFeature(StringRef Feature) const override;

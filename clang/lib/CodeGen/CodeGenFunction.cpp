@@ -648,12 +648,18 @@ void CodeGenFunction::StartFunction(GlobalDecl GD, QualType RetTy,
   if (FD && FD->isMain())
     Fn->removeFnAttr("zero-call-used-regs");
 
-  // Add vscale_range attribute if appropriate.
-  llvm::StringMap<bool> FeatureMap;
-  if (FD)
+  // Add vscale_range attribute if appropriate. Only a target with scalable
+  // vectors asks for the function's features, so the map is built only then.
+  auto FunctionHasFeature = [&](StringRef Feature) {
+    if (!FD)
+      return false;
+    llvm::StringMap<bool> FeatureMap;
     getContext().getFunctionFeatureMap(FeatureMap, FD);
+    return FeatureMap.lookup(Feature);
+  };
   std::optional<std::pair<unsigned, unsigned>> VScaleRange =
-      getContext().getTargetInfo().getVScaleRange(getLangOpts(), &FeatureMap);
+      getContext().getTargetInfo().getVScaleRange(getLangOpts(),
+                                                  FunctionHasFeature);
   if (VScaleRange) {
     CurFn->addFnAttr(llvm::Attribute::getWithVScaleRangeArgs(
         getLLVMContext(), VScaleRange->first, VScaleRange->second));

@@ -916,9 +916,12 @@ public:
   virtual llvm::SmallVector<Builtin::InfosShard> getTargetBuiltins() const = 0;
 
   /// Returns target-specific min and max values VScale_Range.
+  /// FunctionHasFeature tells whether the function enables a feature; a
+  /// target calls it only when the answer depends on it.
   virtual std::optional<std::pair<unsigned, unsigned>>
   getVScaleRange(const LangOptions &LangOpts,
-                 llvm::StringMap<bool> *FeatureMap = nullptr) const {
+                 llvm::function_ref<bool(StringRef)> FunctionHasFeature)
+      const {
     return std::nullopt;
   }
   /// The __builtin_clz* and __builtin_ctz* built-in
