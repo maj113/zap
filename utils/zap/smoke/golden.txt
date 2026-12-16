@@ -15,6 +15,8 @@ android-arm64/debug-O0:smoke	8528 f68ce230de98f098
 android-arm64/debug-O2:smoke	10656 d339516967fddd67
 android-arm64/debug-O2:varargs0.o	14984 bd3e7463f830d5d9
 android-arm64/eh:classes0.o	7192 d2c89812a90ee02d
+android-arm64/lanes:lanes0.o	4912 6fe9d971b9d06200
+android-arm64/lanes:smoke	3808 b51a85c3b9e546ae
 android-arm64/lto:smoke	4312 88169d050a4b00b0
 android-arm64/pch:pch0.o	4264 c5de40f3656415db
 android-arm64/pch:smoke	3736 d0cf505aa73a92cb
@@ -48,6 +50,8 @@ linux-arm64/debug-O0:smoke	8656 e52c8ff225df55bd
 linux-arm64/debug-O2:smoke	9608 26e0a52fc055531c
 linux-arm64/debug-O2:varargs0.o	13416 be40adbdaa08479f
 linux-arm64/eh:classes0.o	6952 58c9a9a5d6195e57
+linux-arm64/lanes:lanes0.o	4720 e1a8f2586e06c6f2
+linux-arm64/lanes:smoke	3544 d53f6c75d2ebb9b7
 linux-arm64/lto:smoke	3976 ca28dfb39a963a79
 linux-arm64/pch:pch0.o	4048 626f018ba66745f1
 linux-arm64/pch:smoke	3472 692702828c4da841
@@ -90,6 +94,9 @@ linux-x64/debug-O2:run	0 sum 123\ncount 4\n
 linux-x64/debug-O2:smoke	10856 7d0f1324dcdfc4f7
 linux-x64/debug-O2:varargs0.o	14536 98fff433ae6d613e
 linux-x64/eh:classes0.o	8696 8ead5842c964796c
+linux-x64/lanes:lanes0.o	7608 46cfb28741cbdb88
+linux-x64/lanes:run	0 defined bits, record 0 0\ndefined bits, record 1 1\nlane 1 1\nlane 2 589590528\nlane 3 -81985531201716224\n
+linux-x64/lanes:smoke	6184 e74a4904cb6fb2f7
 linux-x64/lto:run	0 sum 11393\npoly 6625555501703533133\npair.a 1024\npair.b -11\npair.d*1000 44750\nfnv%1000003 657090\ndiv -301\n
 linux-x64/lto:smoke	7704 e2dd19ac78481c9a
 linux-x64/pch:pch0.o	4256 3bcf2cd7df1ae270
@@ -132,6 +139,8 @@ mac-arm64/debug-O0:smoke	17792 c1a3a3a4852f8584
 mac-arm64/debug-O2:smoke	17456 29912f076655b588
 mac-arm64/debug-O2:varargs0.o	9896 46eec164b37e9aad
 mac-arm64/eh:classes0.o	4472 eff0ab652c706734
+mac-arm64/lanes:lanes0.o	3712 e74a69b3445588aa
+mac-arm64/lanes:smoke	17152 44679a55606f2ed3
 mac-arm64/lto:smoke	17024 f9c4332f621427cc
 mac-arm64/pch:pch0.o	3088 4f84ceca417f1485
 mac-arm64/pch:smoke	17088 3a1f104688b9be45
@@ -163,6 +172,8 @@ mac-x64/debug-O0:smoke	5224 3ab76b06e5c383f0
 mac-x64/debug-O2:smoke	4808 584aa5c628efd960
 mac-x64/debug-O2:varargs0.o	12616 9f9eff409234f562
 mac-x64/eh:classes0.o	6344 71eec8d7dc0516fe
+mac-x64/lanes:lanes0.o	5656 0c9ed50d5a74c432
+mac-x64/lanes:smoke	8640 4e8bf2771b449784
 mac-x64/lto:smoke	8512 1331c607360a7ee1
 mac-x64/pch:pch0.o	3104 b9e0461f6763fcb6
 mac-x64/pch:smoke	4464 71ea01237430441d
@@ -194,6 +205,8 @@ win-arm64/debug-O0:smoke.exe	3584 819628ed03904302
 win-arm64/debug-O2:smoke.exe	2560 f5a94cfc7b253db2
 win-arm64/debug-O2:varargs0.o	6758 0b5a60c02d6a8e16
 win-arm64/eh:classes0.o	5437 729e67766e5df350
+win-arm64/lanes:lanes0.o	4109 f7c28cf3573f4489
+win-arm64/lanes:smoke.exe	3072 d2c882c1946fba78
 win-arm64/lto:smoke.exe	3584 83ee290a3365f5d6
 win-arm64/pch:pch0.o	2812 f4400977d792b1fb
 win-arm64/pch:smoke.exe	3072 00ed4effe1df12f6
@@ -235,6 +248,9 @@ win-x64/debug-O2:varargs0.o	6489 c47add03081a7058
 win-x64/eh:classes0.o	9360 850b5a48f7e10492
 win-x64/eh:run	0 ctors 254\nareas 38\nring 510\ncaught 42\ndestroyed 7\n
 win-x64/eh:smoke.exe	566784 7b9b557a677daea0
+win-x64/lanes:lanes0.o	4283 66b96a95b9cc3fe9
+win-x64/lanes:run	0 defined bits, record 0 0\ndefined bits, record 1 1\nlane 1 1\nlane 2 589590528\nlane 3 -81985531201716224\n
+win-x64/lanes:smoke.exe	565248 c154da29a03175e2
 win-x64/lto:run	0 sum 11393\npoly 6625555501703533133\npair.a 1024\npair.b -11\npair.d*1000 44750\nfnv%1000003 657090\ndiv -301\n
 win-x64/lto:smoke.exe	567808 885569420a3fa865
 win-x64/pch:pch0.o	3296 3e10eabbdc76f9f0

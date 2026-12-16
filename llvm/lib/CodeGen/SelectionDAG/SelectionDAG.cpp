@@ -2050,9 +2050,12 @@ SDValue SelectionDAG::getVectorShuffle(EVT VT, const SDLoc &dl, SDValue N1,
         if (MaskVec[i] < Offset || MaskVec[i] >= (Offset + NElts))
           continue;
 
-        // If this input comes from undef, mark it as such.
+        // If this input comes from poison, mark it as such. llvm-pe: an
+        // undef input lane stays a reference, because a -1 mask element is
+        // poison, which is stronger than undef.
         if (UndefElements[MaskVec[i] - Offset]) {
-          MaskVec[i] = -1;
+          if (BV->getOperand(MaskVec[i] - Offset).getOpcode() == ISD::POISON)
+            MaskVec[i] = -1;
           continue;
         }
 
@@ -2069,11 +2072,13 @@ SDValue SelectionDAG::getVectorShuffle(EVT VT, const SDLoc &dl, SDValue N1,
 
   // Canonicalize all index into lhs, -> shuffle lhs, poison
   // Canonicalize all index into rhs, -> shuffle rhs, poison
+  // llvm-pe: only a poison rhs; the lanes of an undef rhs are undef, not
+  // poison.
   bool AllLHS = true, AllRHS = true;
   bool N2Undef = N2.isUndef();
   for (int i = 0; i != NElts; ++i) {
     if (MaskVec[i] >= NElts) {
-      if (N2Undef)
+      if (N2.getOpcode() == ISD::POISON)
         MaskVec[i] = -1;
       else
         AllLHS = false;
