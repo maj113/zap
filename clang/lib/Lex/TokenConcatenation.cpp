@@ -132,6 +132,11 @@ static char GetFirstChar(const Preprocessor &PP, const Token &Tok) {
   } else if (!Tok.needsCleaning()) {
     if (Tok.isLiteral() && Tok.getLiteralData()) {
       return *Tok.getLiteralData();
+    } else if (const char *Punctuator =
+                   tok::getPunctuatorSpelling(Tok.getKind());
+               Punctuator && strlen(Punctuator) == Tok.getLength()) {
+      // The usual spelling (a digraph is longer than it).
+      return Punctuator[0];
     } else {
       SourceManager &SM = PP.getSourceManager();
       return *SM.getCharacterData(SM.getSpellingLoc(Tok.getLocation()));

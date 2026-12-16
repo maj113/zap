@@ -448,6 +448,16 @@ unsigned Lexer::getSpelling(const Token &Tok, const char *&Buffer,
     TokStart = Tok.getLiteralData();
 
   if (!TokStart) {
+    // A punctuator written in its usual spelling needs no source lookup. A
+    // digraph is longer than that spelling, and a trigraph or an escaped
+    // newline makes the token need cleaning.
+    if (!Tok.needsCleaning())
+      if (const char *Punctuator = tok::getPunctuatorSpelling(Tok.getKind()))
+        if (strlen(Punctuator) == Tok.getLength()) {
+          Buffer = Punctuator;
+          return Tok.getLength();
+        }
+
     // Compute the start of the token in the input lexer buffer.
     bool CharDataInvalid = false;
     TokStart = SourceMgr.getCharacterData(Tok.getLocation(), &CharDataInvalid);
