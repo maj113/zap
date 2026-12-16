@@ -11480,8 +11480,10 @@ void Sema::MarkAsLateParsedTemplate(FunctionDecl *FD, Decl *FnD,
 
   auto LPT = std::make_unique<LateParsedTemplate>();
 
-  // Take tokens to avoid allocations
-  LPT->Toks.swap(Toks);
+  // Room for the token that late parsing appends (Parser::
+  // ParseLateTemplatedFuncDef), so that the append does not grow the array.
+  LPT->Toks.reserve(Toks.size() + 1);
+  LPT->Toks.append(Toks.begin(), Toks.end());
   LPT->D = FnD;
   LPT->FPO = getCurFPFeatures();
   LateParsedTemplateMap.insert(std::make_pair(FD, std::move(LPT)));

@@ -6298,8 +6298,9 @@ void ASTReader::ReadLateParsedTemplates(
       ModuleFile *F = getOwningModuleFile(LT->D);
       assert(F && "No module");
 
+      // One more for the token that late parsing appends.
       unsigned TokN = LateParsed[Idx++];
-      LT->Toks.reserve(TokN);
+      LT->Toks.reserve(TokN + 1);
       for (unsigned T = 0; T < TokN; ++T)
         LT->Toks.push_back(ReadToken(*F, LateParsed, Idx));
 
