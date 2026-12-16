@@ -11477,31 +11477,8 @@ let AddedComplexity = 10 in {
   def : Pat<(i32 (extractelt (v2i32 V64:$V), (i64 0))), (EXTRACT_SUBREG V64:$V, ssub)>;
 }
 
-// dot_v4i8
-class mul_v4i8<SDPatternOperator ldop> :
-  PatFrag<(ops node:$Rn, node:$Rm, node:$offset),
-          (mul (ldop (add node:$Rn, node:$offset)),
-               (ldop (add node:$Rm, node:$offset)))>;
-class mulz_v4i8<SDPatternOperator ldop> :
-  PatFrag<(ops node:$Rn, node:$Rm),
-          (mul (ldop node:$Rn), (ldop node:$Rm))>;
-
-def load_v4i8 :
-  OutPatFrag<(ops node:$R),
-             (INSERT_SUBREG
-              (v2i32 (IMPLICIT_DEF)),
-               (i32 (COPY_TO_REGCLASS (LDRWui node:$R, (i64 0)), FPR32)),
-              ssub)>;
-
-class dot_v4i8<Instruction DOT, SDPatternOperator ldop> :
-  Pat<(i32 (add (mul_v4i8<ldop> GPR64sp:$Rn, GPR64sp:$Rm, (i64 3)),
-           (add (mul_v4i8<ldop> GPR64sp:$Rn, GPR64sp:$Rm, (i64 2)),
-           (add (mul_v4i8<ldop> GPR64sp:$Rn, GPR64sp:$Rm, (i64 1)),
-                (mulz_v4i8<ldop> GPR64sp:$Rn, GPR64sp:$Rm))))),
-      (EXTRACT_SUBREG (i64 (DOT (DUPv2i32gpr WZR),
-                                (load_v4i8 GPR64sp:$Rn),
-                                (load_v4i8 GPR64sp:$Rm))),
-                      sub_32)>, Requires<[HasDotProd]>;
+// The scalar sum of four byte products, a[0] * b[0] + ... + a[3] * b[3], is
+// matched in C++ (performScalarDotCombine).
 
 // dot_v8i8
 class ee_v8i8<SDPatternOperator extend> :
@@ -11575,8 +11552,6 @@ class dot_v16i8<Instruction DOT, SDPatternOperator mulop,
   Requires<[HasDotProd]>;
 
 let AddedComplexity = 10 in {
-  def : dot_v4i8<SDOTv8i8, sextloadi8>;
-  def : dot_v4i8<UDOTv8i8, zextloadi8>;
   def : dot_v8i8<SDOTv8i8, AArch64smull, sext>;
   def : dot_v8i8<UDOTv8i8, AArch64umull, zext>;
   def : dot_v16i8<SDOTv16i8, AArch64smull, sext>;
