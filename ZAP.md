@@ -44,11 +44,12 @@ libstdc++ or libc++): the base layer is written on clang's type-trait builtins (
   then `set ZAP_LLVM_BIN=C:\zap-stage1\toolchain\bin` and `build.cmd --out C:\zap-build` with any
   mode (`pgo.py` too). Linux: the same with `ZAP_LLVM_BIN=/usr/lib/llvm-N/bin build.sh --out
   ~/zap-stage1` (no option), then `ZAP_LLVM_BIN=~/zap-stage1/toolchain/bin`.
-- `.github/workflows/zap-release.yml`: a `zap-*` tag (only Main tags) builds both toolchains in the
-  release mode with PGO (`utils/zap/build/pgo.py`, trained on this checkout) and publishes
-  `zap-x86_64-windows.zip` and `zap-x86_64-linux.tar.xz`; `bin/zap-build --format` must read the
-  checkout's rules format. The launchers fetch the bootstrap; the workflow caches it under the pin's
-  hash.
+- `.github/workflows/zap-release.yml`: a `zap-*` tag (only Main tags) builds a stage 1 of the commit
+  with the pin (default mode), then both toolchains with the stage 1 in the release mode with PGO
+  (`utils/zap/build/pgo.py`, trained on this checkout), so a bootstrap's code generation bug never
+  ships, and publishes `zap-x86_64-windows.zip` and `zap-x86_64-linux.tar.xz`; `bin/zap-build
+  --format` must read the checkout's rules format. The launchers fetch the bootstrap; the workflow
+  caches it under the pin's hash.
 - `bin/zap-build` is a product of its own: any project builds with it. Its launcher (a script of the
   project) fetches a pinned Zap release into the project's toolchain cache and runs `zap-build
   --checkout CHECKOUT --pin PIN [OPTION]... [TARGET]...`; the project's `rules/build.txt` holds the
