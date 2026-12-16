@@ -19,8 +19,7 @@
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/IR/PassManager.h"
 #include <cassert>
-#include <map>
-#include <unordered_map>
+#include <memory>
 
 namespace llvm {
 
@@ -33,62 +32,32 @@ using TargetRegisterClass = MCRegisterClass;
 class TargetRegisterInfo;
 
 class LiveStacks {
-  const TargetRegisterInfo *TRI = nullptr;
-
   /// Special pool allocator for VNInfo's (LiveInterval val#).
   ///
   VNInfo::Allocator VNInfoAllocator;
 
-  /// S2IMap - Stack slot indices to live interval mapping.
-  using SS2IntervalMap = std::unordered_map<int, LiveInterval>;
-  SS2IntervalMap S2IMap;
-
-  /// S2RCMap - Stack slot indices to register class mapping.
-  std::map<int, const TargetRegisterClass *> S2RCMap;
+  /// The live interval of each stack slot, indexed by the slot; null for a
+  /// slot without one.
+  SmallVector<std::unique_ptr<LiveInterval>, 0> S2IMap;
 
 public:
-  using iterator = SS2IntervalMap::iterator;
-  using const_iterator = SS2IntervalMap::const_iterator;
-
-  const_iterator begin() const { return S2IMap.begin(); }
-  const_iterator end() const { return S2IMap.end(); }
-  iterator begin() { return S2IMap.begin(); }
-  iterator end() { return S2IMap.end(); }
-
-  unsigned getNumIntervals() const { return (unsigned)S2IMap.size(); }
-
-  LLVM_ABI LiveInterval &getOrCreateInterval(int Slot,
-                                             const TargetRegisterClass *RC);
-
-  LiveInterval &getInterval(int Slot) {
-    assert(Slot >= 0 && "Spill slot indice must be >= 0");
-    SS2IntervalMap::iterator I = S2IMap.find(Slot);
-    assert(I != S2IMap.end() && "Interval does not exist for stack slot");
-    return I->second;
+  /// The intervals in slot order, with a null entry for each slot without one.
+  ArrayRef<std::unique_ptr<LiveInterval>> slotIntervals() const {
+    return S2IMap;
   }
 
-  const LiveInterval &getInterval(int Slot) const {
-    assert(Slot >= 0 && "Spill slot indice must be >= 0");
-    SS2IntervalMap::const_iterator I = S2IMap.find(Slot);
-    assert(I != S2IMap.end() && "Interval does not exist for stack slot");
-    return I->second;
+  LLVM_ABI LiveInterval &getOrCreateInterval(int Slot);
+
+  LiveInterval &getInterval(int Slot) const {
+    assert(hasInterval(Slot) && "Interval does not exist for stack slot");
+    return *S2IMap[Slot];
   }
 
-  bool hasInterval(int Slot) const { return S2IMap.count(Slot); }
-
-  const TargetRegisterClass *getIntervalRegClass(int Slot) const {
-    assert(Slot >= 0 && "Spill slot indice must be >= 0");
-    std::map<int, const TargetRegisterClass *>::const_iterator I =
-        S2RCMap.find(Slot);
-    assert(I != S2RCMap.end() &&
-           "Register class info does not exist for stack slot");
-    return I->second;
+  bool hasInterval(int Slot) const {
+    return unsigned(Slot) < S2IMap.size() && S2IMap[Slot];
   }
 
   VNInfo::Allocator &getVNInfoAllocator() { return VNInfoAllocator; }
-
-  /// init - analysis entry point
-  LLVM_ABI void init(MachineFunction &MF);
 };
 
 class LLVM_ABI LiveStacksWrapperLegacy : public MachineFunctionPass {

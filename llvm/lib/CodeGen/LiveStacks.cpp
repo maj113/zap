@@ -14,9 +14,6 @@
 
 #include "llvm/CodeGen/LiveStacks.h"
 #include "llvm/CodeGen/Passes.h"
-#include "llvm/CodeGen/TargetRegisterInfo.h"
-#include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/IR/Function.h"
 using namespace llvm;
 
 #define DEBUG_TYPE "livestacks"
@@ -30,35 +27,19 @@ void LiveStacksWrapperLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   MachineFunctionPass::getAnalysisUsage(AU);
 }
 
-void LiveStacks::init(MachineFunction &MF) {
-  TRI = MF.getSubtarget().getRegisterInfo();
-  // FIXME: No analysis is being done right now. We are relying on the
-  // register allocators to provide the information.
-}
-
-LiveInterval &
-LiveStacks::getOrCreateInterval(int Slot, const TargetRegisterClass *RC) {
+LiveInterval &LiveStacks::getOrCreateInterval(int Slot) {
   assert(Slot >= 0 && "Spill slot indice must be >= 0");
-  SS2IntervalMap::iterator I = S2IMap.find(Slot);
-  if (I == S2IMap.end()) {
-    I = S2IMap
-            .emplace(
-                std::piecewise_construct, std::forward_as_tuple(Slot),
-                std::forward_as_tuple(Register::index2StackSlot(Slot), 0.0F))
-            .first;
-    S2RCMap.insert(std::make_pair(Slot, RC));
-  } else {
-    // Use the largest common subclass register class.
-    const TargetRegisterClass *&OldRC = S2RCMap[Slot];
-    OldRC = TRI->getCommonSubClass(OldRC, RC);
-  }
-  return I->second;
+  if (unsigned(Slot) >= S2IMap.size())
+    S2IMap.resize(Slot + 1);
+  std::unique_ptr<LiveInterval> &LI = S2IMap[Slot];
+  if (!LI)
+    LI = std::make_unique<LiveInterval>(Register::index2StackSlot(Slot), 0.0F);
+  return *LI;
 }
-
 
 bool LiveStacksWrapperLegacy::runOnMachineFunction(MachineFunction &MF) {
+  // The register allocators fill in the intervals.
   Impl = LiveStacks();
-  Impl.init(MF);
   return false;
 }
 

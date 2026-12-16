@@ -234,20 +234,12 @@ void StackSlotColoring::InitializeSlots() {
   UsedColors[0].resize(LastFI);
   Assignments.resize(LastFI);
 
-  using Pair = std::iterator_traits<LiveStacks::iterator>::value_type;
-
-  SmallVector<Pair *, 16> Intervals;
-
-  Intervals.reserve(LS->getNumIntervals());
-  for (auto &I : *LS)
-    Intervals.push_back(&I);
-  llvm::sort(Intervals,
-             [](Pair *LHS, Pair *RHS) { return LHS->first < RHS->first; });
-
   // Gather all spill slots into a list.
   LLVM_DEBUG(dbgs() << "Spill slot intervals:\n");
-  for (auto *I : Intervals) {
-    LiveInterval &li = I->second;
+  for (const std::unique_ptr<LiveInterval> &I : LS->slotIntervals()) {
+    if (!I)
+      continue;
+    LiveInterval &li = *I;
     LLVM_DEBUG(li.dump());
     int FI = li.reg().stackSlotIndex();
     if (MFI->isDeadObjectIndex(FI))
@@ -491,9 +483,8 @@ bool StackSlotColoring::run(MachineFunction &MF) {
 
   bool Changed = false;
 
-  unsigned NumSlots = LS->getNumIntervals();
-  if (NumSlots == 0)
-    // Nothing to do!
+  // A slot gets an entry only with its interval: no entries, nothing to do.
+  if (LS->slotIntervals().empty())
     return false;
 
   // If there are calls to setjmp or sigsetjmp, don't perform stack slot
