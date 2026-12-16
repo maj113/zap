@@ -414,22 +414,19 @@ GlobalVariable *createPGOFuncNameVar(Function &F, StringRef PGOFuncName) {
   return createPGOFuncNameVar(*F.getParent(), F.getLinkage(), PGOFuncName);
 }
 
-Error InstrProfSymtab::create(Module &M, bool InLTO, bool AddCanonical,
-                              bool KeyImportedAliasesByAliasGUID) {
+Error InstrProfSymtab::create(Module &M, bool InLTO) {
   for (Function &F : M) {
     // Function may not have a name: like using asm("") to overwrite the name.
     // Ignore in this case.
     if (!F.hasName())
       continue;
     auto IRPGOFuncName = getIRPGOObjectName(F, InLTO);
-    if (Error E = addFuncWithName(F, IRPGOFuncName, AddCanonical,
-                                  KeyImportedAliasesByAliasGUID))
+    if (Error E = addFuncWithName(F, IRPGOFuncName))
       return E;
     // Also use getPGOFuncName() so that we can find records from older profiles
     auto PGOFuncName = getPGOFuncName(F, InLTO);
     if (PGOFuncName != IRPGOFuncName)
-      if (Error E = addFuncWithName(F, PGOFuncName, AddCanonical,
-                                    KeyImportedAliasesByAliasGUID))
+      if (Error E = addFuncWithName(F, PGOFuncName))
         return E;
   }
 
@@ -553,9 +550,7 @@ StringRef InstrProfSymtab::getCanonicalName(StringRef PGOName) {
   return Cand;
 }
 
-Error InstrProfSymtab::addFuncWithName(Function &F, StringRef PGOFuncName,
-                                       bool AddCanonical,
-                                       bool KeyImportedAliasesByAliasGUID) {
+Error InstrProfSymtab::addFuncWithName(Function &F, StringRef PGOFuncName) {
   // Key each name by its own hash, so profiles that recorded that name can find
   // the function. This is called once per name, e.g. a second time with the
   // deprecated PGO name, for profiles from older compilers.
@@ -571,22 +566,9 @@ Error InstrProfSymtab::addFuncWithName(Function &F, StringRef PGOFuncName,
   // Also key the function by its GUID, if it has one. The GUID is the hash of
   // the function's name when the GUID was assigned, so this still finds the
   // function if LTO has renamed it since. This used to need !PGOFuncName.
-  // If requested, key an imported copy of an alias by the alias's GUID instead
-  // of the aliasee's GUID retained in its !guid metadata (see create()).
-  std::optional<GlobalValue::GUID> GUID;
-  MDNode *AliasGUIDMD = KeyImportedAliasesByAliasGUID
-                            ? F.getMetadata("thinlto_alias_guid")
-                            : nullptr;
-  if (AliasGUIDMD)
-    GUID = mdconst::extract<ConstantInt>(AliasGUIDMD->getOperand(0))
-               ->getZExtValue();
-  else
-    GUID = F.getGUIDIfAssigned();
+  std::optional<GlobalValue::GUID> GUID = F.getGUIDIfAssigned();
   if (GUID && *GUID != Function::getGUIDAssumingExternalLinkage(PGOFuncName))
     MD5FuncMap.emplace_back(*GUID, &F);
-
-  if (!AddCanonical)
-    return Error::success();
 
   StringRef CanonicalFuncName = getCanonicalName(PGOFuncName);
   if (!CanonicalFuncName.empty() && CanonicalFuncName != PGOFuncName)
