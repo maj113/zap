@@ -91,28 +91,11 @@ struct Config {
   /// Tunable parameters for passes in the default pipelines.
   PipelineTuningOptions PTO;
 
-  /// The following callbacks deal with tasks, which normally represent the
-  /// entire optimization and code generation pipeline for what will become a
-  /// single native object file. Each task has a unique identifier between 0 and
-  /// getMaxTasks()-1, which is supplied to the callback via the Task parameter.
-  /// A task represents the entire pipeline for non-parallel LTO, but a parallel
-  /// code generation task will be split into N tasks before code generation,
-  /// where N is the parallelism level.
-  ///
-  /// LTO may decide to stop processing a task at any time, for example if the
-  /// module is empty or if a module hook (see below) returns false. For this
-  /// reason, the client should not expect to receive exactly getMaxTasks()
-  /// native object files.
-
   /// A module hook may be used by a linker to perform actions during the LTO
   /// pipeline. For example, a linker may use this function to implement
-  /// -save-temps. If this function returns false, any further processing for
-  /// that task is aborted.
-  ///
-  /// Module hooks must be thread safe with respect to the linker's internal
-  /// data structures. A module hook will never be called concurrently from
-  /// multiple threads with the same task ID, or the same module.
-  using ModuleHookFn = std::function<bool(unsigned Task, const Module &)>;
+  /// -save-temps. If this function returns false, the pipeline stops and LTO
+  /// writes no object file.
+  using ModuleHookFn = std::function<bool(const Module &)>;
 
   /// This module hook is called after linking the module, before modifying it.
   ModuleHookFn PreOptModuleHook;
@@ -123,9 +106,7 @@ struct Config {
   /// This module hook is called after optimization is complete.
   ModuleHookFn PostOptModuleHook;
 
-  /// This module hook is called before code generation. It is similar to the
-  /// PostOptModuleHook, but for parallel code generation it is called after
-  /// splitting the module.
+  /// This module hook is called before code generation.
   ModuleHookFn PreCodeGenModuleHook;
 
   /// This is a convenience function that configures this Config object to write

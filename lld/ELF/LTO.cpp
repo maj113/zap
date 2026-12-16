@@ -21,7 +21,6 @@
 #include "llvm/Bitcode/BitcodeWriter.h"
 #include "llvm/LTO/Config.h"
 #include "llvm/LTO/LTO.h"
-#include "llvm/Support/Caching.h"
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/Path.h"
 #include <cstddef>
@@ -78,7 +77,7 @@ static lto::Config createConfig(Ctx &ctx) {
   c.PGOWarnMismatch = ctx.arg.ltoPGOWarnMismatch;
 
   if (ctx.arg.emitLLVM) {
-    c.PreCodeGenModuleHook = [&ctx](size_t task, const Module &m) {
+    c.PreCodeGenModuleHook = [&ctx](const Module &m) {
       if (std::unique_ptr<raw_fd_ostream> os =
               openLTOOutputFile(ctx.arg.outputFile))
         WriteBitcodeToFile(m, *os, false);
@@ -184,55 +183,24 @@ void BitcodeCompiler::add(BitcodeFile &f) {
 // Merge all the bitcode files we have seen, codegen the result
 // and return the resulting ObjectFile(s).
 SmallVector<std::unique_ptr<InputFile>, 0> BitcodeCompiler::compile() {
-  unsigned maxTasks = ltoObj->getMaxTasks();
-  buf.resize(maxTasks);
-
-  if (!ctx.bitcodeFiles.empty())
-    checkError(ctx.e, ltoObj->run([&](size_t task, const Twine &moduleName) {
-      buf[task].first = moduleName.str();
-      return std::make_unique<CachedFileStream>(
-          std::make_unique<raw_svector_ostream>(buf[task].second));
-    }));
-
-  bool savePrelink = ctx.arg.saveTempsArgs.contains("prelink");
-  SmallVector<std::unique_ptr<InputFile>, 0> ret;
-  const char *ext = ctx.arg.ltoEmitAsm ? ".s" : ".o";
-  for (unsigned i = 0; i != maxTasks; ++i) {
-    StringRef objBuf = buf[i].second;
-    StringRef bitcodeFilePath = buf[i].first;
-    if (!ctx.arg.ltoObjPath.empty())
-      saveBuffer(objBuf, ctx.arg.ltoObjPath + (i == 0 ? "" : Twine(i)));
-    if (objBuf.empty())
-      continue;
-
-    // If the input bitcode file is path/to/x.o and -o specifies a.out, the
-    // corresponding native relocatable file path will look like:
-    // path/to/a.out.lto.x.o.
-    StringRef ltoObjName;
-    if (bitcodeFilePath == "ld-temp.o") {
-      ltoObjName =
-          ctx.saver.save(Twine(ctx.arg.outputFile) + ".lto" +
-                         (i == 0 ? Twine("") : Twine('.') + Twine(i)) + ext);
-    } else {
-      StringRef directory = sys::path::parent_path(bitcodeFilePath);
-      // For an archive member, which has an identifier like "d/a.a(coll.o at
-      // 8)" (see BitcodeFile::BitcodeFile), use the filename; otherwise, use
-      // the stem (d/a.o => a).
-      StringRef baseName = bitcodeFilePath.ends_with(")")
-                               ? sys::path::filename(bitcodeFilePath)
-                               : sys::path::stem(bitcodeFilePath);
-      StringRef outputFileBaseName = sys::path::filename(ctx.arg.outputFile);
-      SmallString<256> path;
-      sys::path::append(path, directory,
-                        outputFileBaseName + ".lto." + baseName + ext);
-      sys::path::remove_dots(path, true);
-      ltoObjName = ctx.saver.save(path.str());
-    }
-    if (savePrelink || ctx.arg.ltoEmitAsm)
-      saveBuffer(buf[i].second, ltoObjName);
-    if (!ctx.arg.ltoEmitAsm)
-      ret.push_back(createObjFile(ctx, MemoryBufferRef(objBuf, ltoObjName)));
+  if (!ctx.bitcodeFiles.empty()) {
+    raw_svector_ostream os(buf);
+    checkError(ctx.e, ltoObj->run(os));
   }
+
+  if (!ctx.arg.ltoObjPath.empty())
+    saveBuffer(buf, ctx.arg.ltoObjPath);
+  SmallVector<std::unique_ptr<InputFile>, 0> ret;
+  if (buf.empty())
+    return ret;
+
+  // With -o a.out, the native relocatable file is a.out.lto.o.
+  StringRef ltoObjName = ctx.saver.save(Twine(ctx.arg.outputFile) + ".lto" +
+                                        (ctx.arg.ltoEmitAsm ? ".s" : ".o"));
+  if (ctx.arg.saveTempsArgs.contains("prelink") || ctx.arg.ltoEmitAsm)
+    saveBuffer(buf, ltoObjName);
+  if (!ctx.arg.ltoEmitAsm)
+    ret.push_back(createObjFile(ctx, MemoryBufferRef(buf, ltoObjName)));
   return ret;
 }
 

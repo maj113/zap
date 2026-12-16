@@ -186,9 +186,7 @@ static void writeToResolutionFile(raw_ostream &OS, InputFile *Input,
 }
 
 Error LTO::add(std::unique_ptr<InputFile> Input,
-               ArrayRef<SymbolResolution> Res) {
-  assert(!CalledGetMaxTasks);
-
+                ArrayRef<SymbolResolution> Res) {
   if (Conf.ResolutionFile)
     writeToResolutionFile(*Conf.ResolutionFile, Input.get(), Res);
 
@@ -691,12 +689,7 @@ Error LTO::linkRegularLTO(RegularLTOState::AddedModule &Mod) {
   return RegularLTO.Mover->move(std::move(Mod.M), Keep, nullptr);
 }
 
-unsigned LTO::getMaxTasks() const {
-  CalledGetMaxTasks = true;
-  return 1;
-}
-
-Error LTO::run(AddStreamFn AddStream) {
+Error LTO::run(raw_pwrite_stream &OS) {
   for (auto &Res : GlobalResolutions) {
     // Normally resolution have IR name of symbol. We can do nothing here
     // otherwise. See comments in GlobalResolution struct for more details.
@@ -711,10 +704,10 @@ Error LTO::run(AddStreamFn AddStream) {
     if (Error Err = linkRegularLTO(Mod))
       return Err;
   RegularLTO.Pending.clear();
-  return runRegularLTO(AddStream);
+  return runRegularLTO(OS);
 }
 
-Error LTO::runRegularLTO(AddStreamFn AddStream) {
+Error LTO::runRegularLTO(raw_pwrite_stream &OS) {
   // Make sure commons have the right size/alignment: we kept the largest from
   // all the prevailing when adding the inputs, and we apply it here.
   const DataLayout &DL = RegularLTO.CombinedModule->getDataLayout();
@@ -768,7 +761,7 @@ Error LTO::runRegularLTO(AddStreamFn AddStream) {
                             WholeProgramVisibilityEnabledInLTO);
 
   if (Conf.PreOptModuleHook &&
-      !Conf.PreOptModuleHook(0, *RegularLTO.CombinedModule))
+      !Conf.PreOptModuleHook(*RegularLTO.CombinedModule))
     return Error::success();
 
   for (const auto &R : GlobalResolutions) {
@@ -788,12 +781,12 @@ Error LTO::runRegularLTO(AddStreamFn AddStream) {
   }
 
   if (Conf.PostInternalizeModuleHook &&
-      !Conf.PostInternalizeModuleHook(0, *RegularLTO.CombinedModule))
+      !Conf.PostInternalizeModuleHook(*RegularLTO.CombinedModule))
     return Error::success();
 
   if (!RegularLTO.EmptyCombinedModule || Conf.AlwaysEmitRegularLTOObj) {
-    if (Error Err = backend(Conf, AddStream, *RegularLTO.CombinedModule,
-                            BitcodeLibFuncs))
+    if (Error Err =
+            backend(Conf, OS, *RegularLTO.CombinedModule, BitcodeLibFuncs))
       return Err;
   }
 

@@ -22,7 +22,6 @@
 #include "llvm/Bitcode/BitcodeWriter.h"
 #include "llvm/LTO/Config.h"
 #include "llvm/LTO/LTO.h"
-#include "llvm/Support/Caching.h"
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
@@ -63,7 +62,7 @@ lto::Config BitcodeCompiler::createConfig() {
   c.PGOWarnMismatch = ctx.config.ltoPGOWarnMismatch;
 
   if (ctx.config.emit == EmitKind::LLVM) {
-    c.PreCodeGenModuleHook = [this](size_t task, const Module &m) {
+    c.PreCodeGenModuleHook = [this](const Module &m) {
       if (std::unique_ptr<raw_fd_ostream> os =
               openLTOOutputFile(ctx.config.outputFile))
         WriteBitcodeToFile(m, *os, false);
@@ -126,48 +125,21 @@ void BitcodeCompiler::add(BitcodeFile &f) {
 // Merge all the bitcode files we have seen, codegen the result
 // and return the resulting objects.
 SmallVector<InputFile *, 0> BitcodeCompiler::compile() {
-  unsigned maxTasks = ltoObj->getMaxTasks();
-  buf.resize(maxTasks);
-
-  checkError(ltoObj->run([&](size_t task, const Twine &moduleName) {
-    buf[task].first.clear();
-    moduleName.toVector(buf[task].first);
-    return std::make_unique<CachedFileStream>(
-        std::make_unique<raw_svector_ostream>(buf[task].second));
-  }));
+  raw_svector_ostream os(buf);
+  checkError(ltoObj->run(os));
 
   SmallVector<InputFile *, 0> ret;
+  if (buf.empty())
+    return ret;
+
+  // The object file of main.exe is main.exe.lto.obj.
   bool emitASM = ctx.config.emit == EmitKind::ASM;
-  const char *Ext = emitASM ? ".s" : ".obj";
-  for (unsigned i = 0; i != maxTasks; ++i) {
-    StringRef objBuf = buf[i].second;
-    StringRef bitcodeFilePath = buf[i].first;
-    if (objBuf.empty())
-      continue;
-
-    // If the input bitcode file is path/to/a.obj, then the corresponding lto
-    // object file name will look something like: path/to/main.exe.lto.a.obj.
-    StringRef ltoObjName;
-    if (bitcodeFilePath == "ld-temp.o") {
-      ltoObjName =
-          saver().save(Twine(ctx.config.outputFile) + ".lto" +
-                       (i == 0 ? Twine("") : Twine('.') + Twine(i)) + Ext);
-    } else {
-      StringRef directory = sys::path::parent_path(bitcodeFilePath);
-      StringRef baseName = sys::path::stem(bitcodeFilePath);
-      StringRef outputFileBaseName = sys::path::filename(ctx.config.outputFile);
-      SmallString<64> path;
-      sys::path::append(path, directory,
-                        outputFileBaseName + ".lto." + baseName + Ext);
-      sys::path::remove_dots(path, true);
-      ltoObjName = saver().save(path.str());
-    }
-    if (llvm::is_contained(ctx.config.saveTempsArgs, "prelink") || emitASM)
-      saveBuffer(buf[i].second, ltoObjName);
-    if (!emitASM)
-      ret.push_back(ObjFile::create(ctx, MemoryBufferRef(objBuf, ltoObjName)));
-  }
-
+  StringRef ltoObjName = saver().save(Twine(ctx.config.outputFile) + ".lto" +
+                                      (emitASM ? ".s" : ".obj"));
+  if (llvm::is_contained(ctx.config.saveTempsArgs, "prelink") || emitASM)
+    saveBuffer(buf, ltoObjName);
+  if (!emitASM)
+    ret.push_back(ObjFile::create(ctx, MemoryBufferRef(buf, ltoObjName)));
   return ret;
 }
 

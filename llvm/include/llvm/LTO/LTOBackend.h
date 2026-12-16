@@ -25,12 +25,9 @@ class TargetMachine;
 
 namespace lto {
 
-/// Runs middle-end LTO optimizations on \p Mod.
-LLVM_ABI bool opt(const Config &Conf, TargetMachine *TM, unsigned Task,
-                  Module &Mod, ArrayRef<StringRef> BitcodeLibFuncs);
-
-/// Runs the full LTO backend: optimization followed by code generation.
-LLVM_ABI Error backend(const Config &C, AddStreamFn AddStream, Module &M,
+/// Runs the full LTO backend: optimization followed by code generation of
+/// \p M into \p OS.
+LLVM_ABI Error backend(const Config &C, raw_pwrite_stream &OS, Module &M,
                        ArrayRef<StringRef> BitcodeLibFuncs);
 } // namespace lto
 } // namespace llvm

@@ -32,7 +32,7 @@ public:
 
 private:
   std::unique_ptr<llvm::lto::LTO> ltoObj;
-  std::vector<llvm::SmallString<0>> buf;
+  llvm::SmallString<0> buf;
   bool hasFiles = false;
 };
 

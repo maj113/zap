@@ -20,7 +20,6 @@
 #include "llvm/Bitcode/BitcodeWriter.h"
 #include "llvm/LTO/Config.h"
 #include "llvm/LTO/LTO.h"
-#include "llvm/Support/Caching.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/raw_ostream.h"
@@ -57,7 +56,7 @@ static lto::Config createConfig() {
 
   if (config->emitLLVM) {
     llvm::StringRef outputFile = config->outputFile;
-    c.PreCodeGenModuleHook = [outputFile](size_t task, const Module &m) {
+    c.PreCodeGenModuleHook = [outputFile](const Module &m) {
       if (std::unique_ptr<raw_fd_ostream> os = openLTOOutputFile(outputFile))
         WriteBitcodeToFile(m, *os, false);
       return false;
@@ -122,14 +121,10 @@ void BitcodeCompiler::add(BitcodeFile &f) {
 // Merge all the bitcode files we have seen, codegen the result
 // and return the resulting ObjectFile(s).
 std::vector<ObjFile *> BitcodeCompiler::compile() {
-  unsigned maxTasks = ltoObj->getMaxTasks();
-  buf.resize(maxTasks);
-
-  if (hasFiles)
-    checkError(ltoObj->run([&](size_t task, const Twine &moduleName) {
-      return std::make_unique<CachedFileStream>(
-          std::make_unique<raw_svector_ostream>(buf[task]));
-    }));
+  if (hasFiles) {
+    raw_svector_ostream os(buf);
+    checkError(ltoObj->run(os));
+  }
 
   // -object_path_lto names either the object file or a directory in which to
   // put it.
@@ -141,40 +136,27 @@ std::vector<ObjFile *> BitcodeCompiler::compile() {
     objPathIsDir = fs::is_directory(config->ltoObjPath);
   }
 
-  auto outputFilePath = [objPathIsDir](int i) {
-    SmallString<261> filePath("/tmp/lto.tmp");
-    if (!config->ltoObjPath.empty()) {
-      filePath = config->ltoObjPath;
-      if (objPathIsDir)
-        path::append(filePath, Twine(i) + "." +
-                                   getArchitectureName(config->arch()) +
-                                   ".lto.o");
-    }
-    return filePath;
-  };
-
   std::vector<ObjFile *> ret;
-  for (unsigned i = 0; i < maxTasks; ++i) {
-    StringRef objBuf = buf[i];
-    if (objBuf.empty())
-      continue;
+  if (buf.empty())
+    return ret;
 
-    // FIXME: should `saveTemps` and `ltoObjPath` use the same file name?
-    if (config->saveTemps)
-      saveBuffer(objBuf,
-                 config->outputFile + ((i == 0) ? "" : Twine(i)) + ".lto.o");
+  // FIXME: should `saveTemps` and `ltoObjPath` use the same file name?
+  if (config->saveTemps)
+    saveBuffer(buf, config->outputFile + ".lto.o");
 
-    auto filePath = outputFilePath(i);
-    uint32_t modTime = 0;
-    if (!config->ltoObjPath.empty()) {
-      saveBuffer(objBuf, filePath);
-      modTime = getModTime(filePath);
-    }
-    ret.push_back(make<ObjFile>(
-        MemoryBufferRef(objBuf, saver().save(filePath.str())), modTime,
-        /*archiveName=*/"", /*lazy=*/false,
-        /*forceHidden=*/false, /*compatArch=*/true, /*builtFromBitcode=*/true));
+  SmallString<261> filePath("/tmp/lto.tmp");
+  uint32_t modTime = 0;
+  if (!config->ltoObjPath.empty()) {
+    filePath = config->ltoObjPath;
+    if (objPathIsDir)
+      path::append(filePath,
+                   Twine("0.") + getArchitectureName(config->arch()) + ".lto.o");
+    saveBuffer(buf, filePath);
+    modTime = getModTime(filePath);
   }
-
+  ret.push_back(make<ObjFile>(
+      MemoryBufferRef(buf, saver().save(filePath.str())), modTime,
+      /*archiveName=*/"", /*lazy=*/false,
+      /*forceHidden=*/false, /*compatArch=*/true, /*builtFromBitcode=*/true));
   return ret;
 }

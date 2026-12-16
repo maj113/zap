@@ -62,18 +62,15 @@ Error Config::addSaveTemps(std::string OutputFileName,
   auto setHook = [&](std::string PathSuffix, ModuleHookFn &Hook) {
     // Keep track of the hook provided by the linker, which also needs to run.
     ModuleHookFn LinkerHook = Hook;
-    Hook = [=](unsigned Task, const Module &M) {
+    Hook = [=](const Module &M) {
       // If the linker's hook returned false, we need to pass that result
       // through.
-      if (LinkerHook && !LinkerHook(Task, M))
+      if (LinkerHook && !LinkerHook(M))
         return false;
 
-      // Emit to a file named from the provided OutputFileName with the Task ID
-      // appended.
-      std::string PathPrefix = OutputFileName;
-      if (Task != (unsigned)-1)
-        PathPrefix += utostr(Task) + ".";
-      std::string Path = PathPrefix + PathSuffix + ".bc";
+      // Emit to a file named from the provided OutputFileName. The "0." keeps
+      // the file names of the earlier per-task scheme.
+      std::string Path = OutputFileName + "0." + PathSuffix + ".bc";
       std::error_code EC;
       raw_fd_ostream OS(Path, EC, sys::fs::OpenFlags::OF_None);
       // Because -save-temps is a debugging feature, we report the error
@@ -223,20 +220,21 @@ static bool isEmptyModule(const Module &Mod) {
          Mod.getModuleInlineAsm().empty();
 }
 
-bool lto::opt(const Config &Conf, TargetMachine *TM, unsigned Task, Module &Mod,
-              ArrayRef<StringRef> BitcodeLibFuncs) {
+/// Runs middle-end LTO optimizations on \p Mod.
+static bool opt(const Config &Conf, TargetMachine *TM, Module &Mod,
+                ArrayRef<StringRef> BitcodeLibFuncs) {
   // No need to run any opt passes if the module is empty.
   if (!isEmptyModule(Mod)) {
     DenseSet<StringRef> BitcodeLibFuncsSet(BitcodeLibFuncs.begin(),
                                            BitcodeLibFuncs.end());
     runNewPMPasses(Conf, Mod, TM, Conf.OptLevel, BitcodeLibFuncsSet);
   }
-  return !Conf.PostOptModuleHook || Conf.PostOptModuleHook(Task, Mod);
+  return !Conf.PostOptModuleHook || Conf.PostOptModuleHook(Mod);
 }
 
 static void codegen(const Config &Conf, TargetMachine *TM,
-                    AddStreamFn AddStream, unsigned Task, Module &Mod) {
-  if (Conf.PreCodeGenModuleHook && !Conf.PreCodeGenModuleHook(Task, Mod))
+                    raw_pwrite_stream &OS, Module &Mod) {
+  if (Conf.PreCodeGenModuleHook && !Conf.PreCodeGenModuleHook(Mod))
     return;
 
   std::unique_ptr<ToolOutputFile> DwoOut;
@@ -248,7 +246,7 @@ static void codegen(const Config &Conf, TargetMachine *TM,
                          ": " + EC.message());
 
     DwoFile = Conf.DwoDir;
-    sys::path::append(DwoFile, std::to_string(Task) + ".dwo");
+    sys::path::append(DwoFile, "0.dwo");
     TM->Options.MCOptions.SplitDwarfFile = std::string(DwoFile);
   }
 
@@ -260,36 +258,20 @@ static void codegen(const Config &Conf, TargetMachine *TM,
                          EC.message());
   }
 
-  Expected<std::unique_ptr<CachedFileStream>> StreamOrErr =
-      AddStream(Task, Mod.getModuleIdentifier());
-  if (Error Err = StreamOrErr.takeError())
-    report_fatal_error(std::move(Err));
-  std::unique_ptr<CachedFileStream> &Stream = *StreamOrErr;
-  TM->Options.ObjectFilenameForDebug = Stream->ObjectPathName;
+  legacy::PassManager CodeGenPasses;
+  TargetLibraryInfoImpl TLII(Mod.getTargetTriple(), TM->Options.VecLib);
+  CodeGenPasses.add(new TargetLibraryInfoWrapperPass(TLII));
+  CodeGenPasses.add(new RuntimeLibraryInfoWrapper(TM->Options.MCOptions.ABIName,
+                                                  TM->Options.VecLib));
 
-  // Create the codegen pipeline in its own scope so it gets deleted before
-  // Stream->commit() is called. The commit function of CacheStream deletes
-  // the raw stream, which is too early as streamers (e.g. MCAsmStreamer)
-  // keep the pointer and may use it until their destruction. See #138194.
-  {
-    legacy::PassManager CodeGenPasses;
-    TargetLibraryInfoImpl TLII(Mod.getTargetTriple(), TM->Options.VecLib);
-    CodeGenPasses.add(new TargetLibraryInfoWrapperPass(TLII));
-    CodeGenPasses.add(new RuntimeLibraryInfoWrapper(
-        TM->Options.MCOptions.ABIName, TM->Options.VecLib));
+  if (TM->addPassesToEmitFile(CodeGenPasses, OS,
+                              DwoOut ? &DwoOut->os() : nullptr,
+                              Conf.CGFileType))
+    report_fatal_error("Failed to setup codegen");
+  CodeGenPasses.run(Mod);
 
-    if (TM->addPassesToEmitFile(CodeGenPasses, *Stream->OS,
-                                DwoOut ? &DwoOut->os() : nullptr,
-                                Conf.CGFileType))
-      report_fatal_error("Failed to setup codegen");
-    CodeGenPasses.run(Mod);
-
-    if (DwoOut)
-      DwoOut->keep();
-  }
-
-  if (Error Err = Stream->commit())
-    report_fatal_error(std::move(Err));
+  if (DwoOut)
+    DwoOut->keep();
 }
 
 static Expected<const Target *> initAndLookupTarget(const Config &C,
@@ -301,7 +283,7 @@ static Expected<const Target *> initAndLookupTarget(const Config &C,
   return T;
 }
 
-Error lto::backend(const Config &C, AddStreamFn AddStream, Module &Mod,
+Error lto::backend(const Config &C, raw_pwrite_stream &OS, Module &Mod,
                    ArrayRef<StringRef> BitcodeLibFuncs) {
   Expected<const Target *> TOrErr = initAndLookupTarget(C, Mod);
   if (!TOrErr)
@@ -309,9 +291,9 @@ Error lto::backend(const Config &C, AddStreamFn AddStream, Module &Mod,
 
   std::unique_ptr<TargetMachine> TM = createTargetMachine(C, *TOrErr, Mod);
 
-  if (!opt(C, TM.get(), 0, Mod, BitcodeLibFuncs))
+  if (!opt(C, TM.get(), Mod, BitcodeLibFuncs))
     return Error::success();
 
-  codegen(C, TM.get(), AddStream, 0, Mod);
+  codegen(C, TM.get(), OS, Mod);
   return Error::success();
 }
