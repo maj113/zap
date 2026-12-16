@@ -282,9 +282,6 @@ class IRLinker {
   // Lookup table to optimize IRMover::linkNamedMDNodes().
   IRMover::NamedMDNodesT &NamedMDNodes;
 
-  /// See IRMover::move().
-  IRMover::LazyCallback AddLazyFor;
-
   TypeMapTy TypeMap;
   GlobalValueMaterializer GValMaterializer;
   LocalValueMaterializer LValMaterializer;
@@ -372,12 +369,9 @@ class IRLinker {
   Expected<Constant *> linkAppendingVarProto(GlobalVariable *DstGV,
                                              const GlobalVariable *SrcGV);
 
-  /// Given the GlobaValue \p SGV in the source module, and the matching
-  /// GlobalValue \p DGV (if any), return true if the linker will pull \p SGV
-  /// into the destination module.
-  ///
-  /// Note this code may call the client-provided \p AddLazyFor.
-  bool shouldLink(GlobalValue *DGV, GlobalValue &SGV);
+  /// Given the GlobaValue \p SGV in the source module, return true if the
+  /// linker will pull \p SGV into the destination module.
+  bool shouldLink(GlobalValue &SGV);
   Expected<Constant *> linkGlobalValueProto(GlobalValue *GV,
                                             bool ForIndirectSymbol);
 
@@ -407,9 +401,7 @@ class IRLinker {
   /// Hence, the need to move this out of the materialization call chain.
   void flushRAUWWorklist();
 
-  /// When importing for ThinLTO, prevent importing of types listed on
-  /// the DICompileUnit that we don't need a copy of in the importing
-  /// module.
+  /// Add the named metadata of the source module to the destination module.
   void linkNamedMDNodes();
 
   ///  Update attributes while linking.
@@ -419,10 +411,9 @@ public:
   IRLinker(Module &DstM, MDMapT &SharedMDs,
            IRMover::IdentifiedStructTypeSet &Set, std::unique_ptr<Module> SrcM,
            ArrayRef<GlobalValue *> ValuesToLink,
-           IRMover::LazyCallback AddLazyFor,
            IRMover::NamedMDNodesT &NamedMDNodes)
       : DstM(DstM), SrcM(std::move(SrcM)), NamedMDNodes(NamedMDNodes),
-        AddLazyFor(std::move(AddLazyFor)), TypeMap(Set),
+        TypeMap(Set),
         GValMaterializer(*this), LValMaterializer(*this), SharedMDs(SharedMDs),
         Mapper(ValueMap, RF_ReuseAndMutateDistinctMDs | RF_IgnoreMissingLocals,
                &TypeMap, &GValMaterializer),
@@ -525,7 +516,7 @@ Value *IRLinker::materialize(Value *V, bool ForIndirectSymbol) {
       (!ForIndirectSymbol && IndirectSymbolValueMap.lookup(SGV) == New))
     return New;
 
-  if (ForIndirectSymbol || shouldLink(New, *SGV))
+  if (ForIndirectSymbol || shouldLink(*SGV))
     setError(linkGlobalValueBody(*New, *SGV));
 
   updateAttributes(*New);
@@ -824,8 +815,7 @@ IRLinker::linkAppendingVarProto(GlobalVariable *DstGV,
           dyn_cast<GlobalValue>(E->getAggregateElement(2)->stripPointerCasts());
       if (!Key)
         return false;
-      GlobalValue *DGV = getLinkedToGlobal(Key);
-      return !shouldLink(DGV, *Key);
+      return !shouldLink(*Key);
     });
   }
   uint64_t NewSize = DstNumElements + SrcElements.size();
@@ -852,32 +842,15 @@ IRLinker::linkAppendingVarProto(GlobalVariable *DstGV,
   return NG;
 }
 
-bool IRLinker::shouldLink(GlobalValue *DGV, GlobalValue &SGV) {
-  if (ValuesToLink.count(&SGV) || SGV.hasLocalLinkage())
-    return true;
-
-  if (DGV && !DGV->isDeclarationForLinker())
-    return false;
-
-  if (SGV.isDeclaration() || DoneLinkingBodies)
-    return false;
-
-  // Callback to the client to give a chance to lazily add the Global to the
-  // list of value to link.
-  bool LazilyAdded = false;
-  if (AddLazyFor)
-    AddLazyFor(SGV, [this, &LazilyAdded](GlobalValue &GV) {
-      maybeAdd(&GV);
-      LazilyAdded = true;
-    });
-  return LazilyAdded;
+bool IRLinker::shouldLink(GlobalValue &SGV) {
+  return ValuesToLink.count(&SGV) || SGV.hasLocalLinkage();
 }
 
 Expected<Constant *> IRLinker::linkGlobalValueProto(GlobalValue *SGV,
                                                     bool ForIndirectSymbol) {
   GlobalValue *DGV = getLinkedToGlobal(SGV);
 
-  bool ShouldLink = shouldLink(DGV, *SGV);
+  bool ShouldLink = shouldLink(*SGV);
 
   // just missing from map
   if (ShouldLink) {
@@ -1525,10 +1498,8 @@ IRMover::IRMover(Module &M) : Composite(M) {
 }
 
 Error IRMover::move(std::unique_ptr<Module> Src,
-                    ArrayRef<GlobalValue *> ValuesToLink,
-                    LazyCallback AddLazyFor) {
+                    ArrayRef<GlobalValue *> ValuesToLink) {
   IRLinker TheIRLinker(Composite, SharedMDs, IdentifiedStructTypes,
-                       std::move(Src), ValuesToLink, std::move(AddLazyFor),
-                       NamedMDNodes);
+                       std::move(Src), ValuesToLink, NamedMDNodes);
   return TheIRLinker.run();
 }
