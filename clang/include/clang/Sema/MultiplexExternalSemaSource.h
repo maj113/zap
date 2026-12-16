@@ -59,15 +59,6 @@ public:
   ///
   void AddSource(llvm::IntrusiveRefCntPtr<ExternalSemaSource> Source);
 
-  /// Remove all sources for which the predicate returns true.
-  ///
-  /// \param P - A predicate that takes an
-  /// IntrusiveRefCntPtr<ExternalSemaSource> param and returns true if
-  /// the source should be removed, false otherwise.
-  template <typename UnaryPredicate> void EraseIf(UnaryPredicate P) {
-    llvm::erase_if(Sources, P);
-  }
-
   //===--------------------------------------------------------------------===//
   // ExternalASTSource.
   //===--------------------------------------------------------------------===//

@@ -2682,7 +2682,7 @@ void Preprocessor::HandleUndefDirective() {
 ///
 void Preprocessor::HandleIfdefDirective(Token &Result, bool isIfndef,
                                         bool ReadAnyTokensBeforeDirective) {
-  Token DirectiveTok = Result;
+  SourceLocation DirectiveLoc = Result.getLocation();
 
   Token MacroNameTok;
   ReadMacroName(MacroNameTok);
@@ -2791,7 +2791,7 @@ void Preprocessor::HandleEndifDirective(Token &EndifToken) {
 
 /// HandleElseDirective - Implements the \#else directive.
 ///
-void Preprocessor::HandleElseDirective(Token &Result, const Token &HashToken) {
+void Preprocessor::HandleElseDirective(Token &Result) {
   // #else directive in a non-skipping conditional... start skipping.
   CheckEndOfDirective("else");
 
