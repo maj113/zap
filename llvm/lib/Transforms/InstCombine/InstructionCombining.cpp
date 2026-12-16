@@ -6223,16 +6223,6 @@ static bool combineInstructionsOverFunction(
 
 InstCombinePass::InstCombinePass(InstCombineOptions Opts) : Options(Opts) {}
 
-void InstCombinePass::printPipeline(
-    raw_ostream &OS, function_ref<StringRef(StringRef)> MapClassName2PassName) {
-  static_cast<PassInfoMixin<InstCombinePass> *>(this)->printPipeline(
-      OS, MapClassName2PassName);
-  OS << '<';
-  OS << "max-iterations=" << Options.MaxIterations << ";";
-  OS << (Options.VerifyFixpoint ? "" : "no-") << "verify-fixpoint";
-  OS << '>';
-}
-
 char InstCombinePass::ID = 0;
 
 PreservedAnalyses InstCombinePass::run(Function &F,

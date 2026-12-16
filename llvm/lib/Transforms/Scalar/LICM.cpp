@@ -193,16 +193,6 @@ PreservedAnalyses LICMPass::run(Loop &L, LoopAnalysisManager &AM,
   return PA;
 }
 
-void LICMPass::printPipeline(
-    raw_ostream &OS, function_ref<StringRef(StringRef)> MapClassName2PassName) {
-  static_cast<PassInfoMixin<LICMPass> *>(this)->printPipeline(
-      OS, MapClassName2PassName);
-
-  OS << '<';
-  OS << (Opts.AllowSpeculation ? "" : "no-") << "allowspeculation";
-  OS << '>';
-}
-
 llvm::SinkAndHoistLICMFlags::SinkAndHoistLICMFlags(bool IsSink, Loop &L,
                                                    MemorySSA &MSSA)
     : SinkAndHoistLICMFlags(ScalarOptions::licm_mssa_optimization_cap,

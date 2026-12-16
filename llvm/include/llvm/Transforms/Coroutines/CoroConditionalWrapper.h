@@ -21,10 +21,6 @@ struct CoroConditionalWrapper : RequiredPassInfoMixin<CoroConditionalWrapper> {
   LLVM_ABI CoroConditionalWrapper(ModulePassManager &&);
   LLVM_ABI PreservedAnalyses run(Module &M, ModuleAnalysisManager &AM);
 
-  LLVM_ABI void
-  printPipeline(raw_ostream &OS,
-                function_ref<StringRef(StringRef)> MapClassName2PassName);
-
 private:
   ModulePassManager PM;
 };

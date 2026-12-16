@@ -154,12 +154,6 @@ struct RequireAnalysisPass<AnalysisT, LazyCallGraph::SCC, CGSCCAnalysisManager,
     (void)AM.template getResult<AnalysisT>(C, CG);
     return PreservedAnalyses::all();
   }
-  void printPipeline(raw_ostream &OS,
-                     function_ref<StringRef(StringRef)> MapClassName2PassName) {
-    auto ClassName = AnalysisT::name();
-    auto PassName = MapClassName2PassName(ClassName);
-    OS << "require<" << PassName << '>';
-  }
 };
 
 /// A proxy from a \c CGSCCAnalysisManager to a \c Module.
@@ -337,13 +331,6 @@ public:
   /// Runs the CGSCC pass across every SCC in the module.
   LLVM_ABI PreservedAnalyses run(Module &M, ModuleAnalysisManager &AM);
 
-  void printPipeline(raw_ostream &OS,
-                     function_ref<StringRef(StringRef)> MapClassName2PassName) {
-    OS << "cgscc(";
-    Pass->printPipeline(OS, MapClassName2PassName);
-    OS << ')';
-  }
-
 private:
   PassConceptT::unique_ptr Pass;
 };
@@ -465,24 +452,6 @@ public:
                                  CGSCCAnalysisManager &AM, LazyCallGraph &CG,
                                  CGSCCUpdateResult &UR);
 
-  void printPipeline(raw_ostream &OS,
-                     function_ref<StringRef(StringRef)> MapClassName2PassName) {
-    OS << "function";
-    if (EagerlyInvalidate || NoRerun) {
-      OS << "<";
-      if (EagerlyInvalidate)
-        OS << "eager-inv";
-      if (EagerlyInvalidate && NoRerun)
-        OS << ";";
-      if (NoRerun)
-        OS << "no-rerun";
-      OS << ">";
-    }
-    OS << '(';
-    Pass->printPipeline(OS, MapClassName2PassName);
-    OS << ')';
-  }
-
 private:
   PassConceptT::unique_ptr Pass;
   bool EagerlyInvalidate;
@@ -546,13 +515,6 @@ public:
   LLVM_ABI PreservedAnalyses run(LazyCallGraph::SCC &InitialC,
                                  CGSCCAnalysisManager &AM, LazyCallGraph &CG,
                                  CGSCCUpdateResult &UR);
-
-  void printPipeline(raw_ostream &OS,
-                     function_ref<StringRef(StringRef)> MapClassName2PassName) {
-    OS << "devirt<" << MaxIterations << ">(";
-    Pass->printPipeline(OS, MapClassName2PassName);
-    OS << ')';
-  }
 
 private:
   PassConceptT::unique_ptr Pass;

@@ -1366,12 +1366,3 @@ PreservedAnalyses LoopUnrollPass::run(Function &F,
 
   return getLoopPassPreservedAnalyses();
 }
-
-void LoopUnrollPass::printPipeline(
-    raw_ostream &OS, function_ref<StringRef(StringRef)> MapClassName2PassName) {
-  static_cast<PassInfoMixin<LoopUnrollPass> *>(this)->printPipeline(
-      OS, MapClassName2PassName);
-  OS << '<';
-  OS << 'O' << UnrollOpts.OptLevel;
-  OS << '>';
-}

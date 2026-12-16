@@ -148,9 +148,6 @@ public:
   bool CFGChanged = false;
 
   LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
-  LLVM_ABI void
-  printPipeline(raw_ostream &OS,
-                function_ref<StringRef(StringRef)> MapClassName2PassName);
 
   // Shim for old PM.
   LLVM_ABI LoopVectorizeResult runImpl(Function &F);

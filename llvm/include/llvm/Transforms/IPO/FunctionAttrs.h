@@ -47,10 +47,6 @@ struct PostOrderFunctionAttrsPass
                                  CGSCCAnalysisManager &AM, LazyCallGraph &CG,
                                  CGSCCUpdateResult &UR);
 
-  LLVM_ABI void
-  printPipeline(raw_ostream &OS,
-                function_ref<StringRef(StringRef)> MapClassName2PassName);
-
 private:
   bool SkipNonRecursive;
 };
