@@ -27,7 +27,6 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringSwitch.h"
-#include "llvm/Support/Driver.h"
 #include "llvm/Support/Job.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/Process.h"
@@ -108,7 +107,7 @@ static Flavor parseFlavor(SmallVectorImpl<const char *> &argsV) {
   return f;
 }
 
-int lld_main(int argc, char **argv, const llvm::ToolContext &) {
+int lld_main(int argc, char **argv) {
   sys::Process::UseANSIEscapeCodes(true);
 
   SmallVector<const char *, 256> argsV(argv, argv + argc);

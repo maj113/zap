@@ -24,7 +24,6 @@
 #include "llvm/ProfileData/InstrProfWriter.h"
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/CommandLine.h"
-#include "llvm/Support/Driver.h"
 #include "llvm/Support/Errc.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/Path.h"
@@ -445,7 +444,7 @@ static Error mergeMain(ArrayRef<const char *> Args) {
 
 // The generated main (llvm-driver-template.cpp.in) runs InitLLVM around this
 // and exits through Process::Exit.
-int llvm_profdata_main(int argc, char **argv, const llvm::ToolContext &) {
+int llvm_profdata_main(int argc, char **argv) {
   BumpPtrAllocator Alloc;
   SmallVector<const char *, 0> Args(argv + 1, argv + argc);
 #ifdef _WIN32

@@ -17,7 +17,6 @@
 #include "llvm/Object/ArchiveWriter.h"
 #include "llvm/Object/COFFModuleDefinition.h"
 #include "llvm/Support/CommandLine.h"
-#include "llvm/Support/Driver.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
@@ -461,7 +460,7 @@ static int ar_main(int argc, char **argv) {
   return performOperation(parseCommandLine());
 }
 
-int llvm_ar_main(int argc, char **argv, const llvm::ToolContext &) {
+int llvm_ar_main(int argc, char **argv) {
   ToolName = argv[0];
 
   // Only the symbol tables of bitcode with module asm use the targets.
