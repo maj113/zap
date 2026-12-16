@@ -233,12 +233,11 @@ public:
     std::string_view GetDescription() const { return Description; }
     bool ShouldShowInSystemHeader() const { return ShowInSystemHeader; }
 
-    /// Compare the flags, the group, then the text, in that order. Defined
-    /// out of line, so that no translation unit including this header
-    /// instantiates the comparisons.
+    /// Compare the flags, the group, then the text. Defined out of line, so
+    /// that no translation unit including this header instantiates the
+    /// comparison.
     friend bool operator==(const CustomDiagDesc &lhs,
                            const CustomDiagDesc &rhs);
-    friend bool operator<(const CustomDiagDesc &lhs, const CustomDiagDesc &rhs);
   };
 
   struct GroupInfo {

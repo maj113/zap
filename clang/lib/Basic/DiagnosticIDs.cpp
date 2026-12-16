@@ -20,8 +20,6 @@
 #include "llvm/ADT/StringTable.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ErrorHandling.h"
-#include <iterator>
-#include <map>
 #include <optional>
 using namespace clang;
 
@@ -211,33 +209,16 @@ bool operator==(const DiagnosticIDs::CustomDiagDesc &lhs,
          lhs.HasGroup == rhs.HasGroup && lhs.Group == rhs.Group &&
          lhs.Description == rhs.Description;
 }
-
-bool operator<(const DiagnosticIDs::CustomDiagDesc &lhs,
-               const DiagnosticIDs::CustomDiagDesc &rhs) {
-  if (lhs.DefaultSeverity != rhs.DefaultSeverity)
-    return lhs.DefaultSeverity < rhs.DefaultSeverity;
-  if (lhs.DiagClass != rhs.DiagClass)
-    return lhs.DiagClass < rhs.DiagClass;
-  if (lhs.ShowInSystemHeader != rhs.ShowInSystemHeader)
-    return lhs.ShowInSystemHeader < rhs.ShowInSystemHeader;
-  if (lhs.ShowInSystemMacro != rhs.ShowInSystemMacro)
-    return lhs.ShowInSystemMacro < rhs.ShowInSystemMacro;
-  if (lhs.HasGroup != rhs.HasGroup)
-    return lhs.HasGroup < rhs.HasGroup;
-  if (lhs.Group != rhs.Group)
-    return lhs.Group < rhs.Group;
-  return lhs.Description.compare(rhs.Description) < 0;
-}
 } // namespace clang
 
 namespace clang {
 namespace diag {
 using CustomDiagDesc = DiagnosticIDs::CustomDiagDesc;
 
+/// The custom diagnostics in the order of their IDs. A compilation creates
+/// only a few, from fixed texts, so lookups scan the array.
 class CustomDiagInfo {
-  std::vector<CustomDiagDesc> DiagInfo;
-  std::map<CustomDiagDesc, unsigned> DiagIDs;
-  std::map<diag::Group, std::vector<unsigned>> GroupToDiags;
+  SmallVector<CustomDiagDesc, 0> DiagInfo;
 
 public:
   /// getDescription - Return the description of the specified custom
@@ -250,23 +231,22 @@ public:
 
   unsigned getOrCreateDiagID(DiagnosticIDs::CustomDiagDesc D) {
     // Check to see if it already exists.
-    std::map<CustomDiagDesc, unsigned>::iterator I = DiagIDs.lower_bound(D);
-    if (I != DiagIDs.end() && I->first == D)
-      return I->second;
+    for (unsigned I = 0, E = DiagInfo.size(); I != E; ++I)
+      if (DiagInfo[I] == D)
+        return I + DIAG_UPPER_LIMIT;
 
     // If not, assign a new ID.
     unsigned ID = DiagInfo.size() + DIAG_UPPER_LIMIT;
-    DiagIDs.insert(std::make_pair(D, ID));
-    DiagInfo.push_back(D);
-    if (auto Group = D.GetGroup())
-      GroupToDiags[*Group].emplace_back(ID);
+    DiagInfo.push_back(std::move(D));
     return ID;
   }
 
-  ArrayRef<unsigned> getDiagsInGroup(diag::Group G) const {
-    if (auto Diags = GroupToDiags.find(G); Diags != GroupToDiags.end())
-      return Diags->second;
-    return {};
+  /// Append the IDs of the custom diagnostics in group G, in ID order.
+  void appendDiagsInGroup(diag::Group G,
+                          SmallVectorImpl<diag::kind> &Diags) const {
+    for (unsigned I = 0, E = DiagInfo.size(); I != E; ++I)
+      if (DiagInfo[I].GetGroup() == G)
+        Diags.push_back(I + DIAG_UPPER_LIMIT);
   }
 };
 
@@ -722,9 +702,8 @@ static bool getDiagnosticsInGroup(diag::Flavor Flavor,
   const int16_t *SubGroups = DiagSubGroups + Group->SubGroups;
   for (; *SubGroups != (int16_t)-1; ++SubGroups) {
     if (CustomDiagInfo)
-      llvm::copy(
-          CustomDiagInfo->getDiagsInGroup(static_cast<diag::Group>(*SubGroups)),
-          std::back_inserter(Diags));
+      CustomDiagInfo->appendDiagsInGroup(static_cast<diag::Group>(*SubGroups),
+                                         Diags);
     NotFound &= getDiagnosticsInGroup(Flavor, &OptionTable[(short)*SubGroups],
                                       Diags, CustomDiagInfo);
   }
@@ -737,8 +716,7 @@ DiagnosticIDs::getDiagnosticsInGroup(diag::Flavor Flavor, StringRef Group,
                                      SmallVectorImpl<diag::kind> &Diags) const {
   if (std::optional<diag::Group> G = getGroupForWarningOption(Group)) {
     if (CustomDiagInfo)
-      llvm::copy(CustomDiagInfo->getDiagsInGroup(*G),
-                 std::back_inserter(Diags));
+      CustomDiagInfo->appendDiagsInGroup(*G, Diags);
     return ::getDiagnosticsInGroup(Flavor,
                                    &OptionTable[static_cast<unsigned>(*G)],
                                    Diags, CustomDiagInfo.get());
