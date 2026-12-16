@@ -853,7 +853,14 @@ std::error_code closeFile(file_t &F) {
 
   file_t TmpF = F;
   F = file_t::Invalid;
-  return Process::SafelyCloseFileDescriptor(TmpF.get());
+  // The callers close files they opened for reading. Linux frees the
+  // descriptor even when a signal interrupts close (EINTR), so the close
+  // needs neither SafelyCloseFileDescriptor's two signal mask calls around it
+  // nor a retry: an interrupted close succeeds, as a close with the signals
+  // blocked does.
+  if (::close(TmpF.get()) < 0 && errno != EINTR)
+    return errnoAsErrorCode();
+  return std::error_code();
 }
 
 std::error_code real_path(const Twine &path, SmallVectorImpl<char> &dest,
