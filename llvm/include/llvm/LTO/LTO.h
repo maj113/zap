@@ -168,9 +168,8 @@ class LLVM_ABI LTO {
   friend InputFile;
 
 public:
-  /// Create an LTO object. The combined module is split into
-  /// \p ParallelCodeGenParallelismLevel code generation tasks.
-  LTO(Config Conf, unsigned ParallelCodeGenParallelismLevel = 1);
+  /// Create an LTO object.
+  LTO(Config Conf);
   ~LTO();
 
   /// Add an input file to the LTO link, using the provided symbol resolutions.
@@ -213,8 +212,7 @@ private:
   Config Conf;
 
   struct RegularLTOState {
-    LLVM_ABI RegularLTOState(unsigned ParallelCodeGenParallelismLevel,
-                             const Config &Conf);
+    LLVM_ABI RegularLTOState(const Config &Conf);
     struct CommonResolution {
       uint64_t Size = 0;
       Align Alignment;
@@ -223,7 +221,6 @@ private:
     };
     std::map<std::string, CommonResolution> Commons;
 
-    unsigned ParallelCodeGenParallelismLevel;
     LTOLLVMContext Ctx;
     std::unique_ptr<Module> CombinedModule;
     std::unique_ptr<IRMover> Mover;

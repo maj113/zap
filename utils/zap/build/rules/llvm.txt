@@ -137,8 +137,8 @@ library LLVMTransformUtils llvm/lib/Transforms/Utils/ AssignGUID BasicBlockUtils
     LowerGlobalDtors LowerIFunc LowerMemIntrinsics LowerVectorIntrinsics Mem2Reg
     MisExpect ModuleUtils MoveAutoInit NameAnonGlobals PredicateInfo PromoteMemoryToRegister RelLookupTableConverter
     ScalarEvolutionExpander SCCPSolver SSAUpdater SSAUpdaterBulk SimplifyCFG SimplifyIndVar SimplifyLibCalls
-    SizeOpts SplitModule ValueMapper VNCoercion
-    INCLUDES llvm/lib/Transforms/Utils
+    SizeOpts ValueMapper VNCoercion
+    INCLUDES llvm/lib/Transforms/Utils FLAGS linux:-Werror=global-constructors linux:-Wno-global-constructors
     DEPENDS llvm_tables
 library LLVMAnalysis llvm/lib/Analysis/ AliasAnalysis AliasSetTracker AssumeBundleQueries
     AssumptionCache BasicAliasAnalysis BlockFrequencyInfo BlockFrequencyInfoImpl BranchProbabilityInfo CFG

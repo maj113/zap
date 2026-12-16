@@ -15,7 +15,6 @@
 #include "llvm/Analysis/CGSCCPassManager.h"
 #include "llvm/Analysis/RuntimeLibcallInfo.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
-#include "llvm/Bitcode/BitcodeReader.h"
 #include "llvm/Bitcode/BitcodeWriter.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IR/PassManager.h"
@@ -27,11 +26,9 @@
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
-#include "llvm/Support/ThreadPool.h"
 #include "llvm/Support/ToolOutputFile.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
-#include "llvm/Transforms/Utils/SplitModule.h"
 #include <optional>
 
 using namespace llvm;
@@ -295,60 +292,6 @@ static void codegen(const Config &Conf, TargetMachine *TM,
     report_fatal_error(std::move(Err));
 }
 
-static void splitCodeGen(const Config &C, TargetMachine *TM,
-                         AddStreamFn AddStream,
-                         unsigned ParallelCodeGenParallelismLevel,
-                         Module &Mod) {
-  DefaultThreadPool CodegenThreadPool(
-      heavyweight_hardware_concurrency(ParallelCodeGenParallelismLevel));
-  unsigned ThreadCount = 0;
-  const Target *T = &TM->getTarget();
-
-  const auto HandleModulePartition =
-      [&](std::unique_ptr<Module> MPart) {
-        // We want to clone the module in a new context to multi-thread the
-        // codegen. We do it by serializing partition modules to bitcode
-        // (while still on the main thread, in order to avoid data races) and
-        // spinning up new threads which deserialize the partitions into
-        // separate contexts.
-        // FIXME: Provide a more direct way to do this in LLVM.
-        SmallString<0> BC;
-        raw_svector_ostream BCOS(BC);
-        WriteBitcodeToFile(*MPart, BCOS);
-
-        // Enqueue the task
-        CodegenThreadPool.async(
-            [&](const SmallString<0> &BC, unsigned ThreadId) {
-              LTOLLVMContext Ctx(C);
-              Expected<std::unique_ptr<Module>> MOrErr =
-                  parseBitcodeFile(MemoryBufferRef(BC.str(), "ld-temp.o"), Ctx);
-              if (!MOrErr)
-                report_fatal_error("Failed to read bitcode");
-              std::unique_ptr<Module> MPartInCtx = std::move(MOrErr.get());
-
-              std::unique_ptr<TargetMachine> TM =
-                  createTargetMachine(C, T, *MPartInCtx);
-
-              codegen(C, TM.get(), AddStream, ThreadId, *MPartInCtx);
-            },
-            // Pass BC using std::move to ensure that it get moved rather than
-            // copied into the thread's context.
-            std::move(BC), ThreadCount++);
-      };
-
-  // Try target-specific module splitting first, then fallback to the default.
-  if (!TM->splitModule(Mod, ParallelCodeGenParallelismLevel,
-                       HandleModulePartition)) {
-    SplitModule(Mod, ParallelCodeGenParallelismLevel, HandleModulePartition,
-                false);
-  }
-
-  // Because the inner lambda (which runs in a worker thread) captures our local
-  // variables, we need to wait for the worker threads to terminate before we
-  // can leave the function scope.
-  CodegenThreadPool.wait();
-}
-
 static Expected<const Target *> initAndLookupTarget(const Config &C,
                                                     Module &Mod) {
   std::string Msg;
@@ -358,8 +301,7 @@ static Expected<const Target *> initAndLookupTarget(const Config &C,
   return T;
 }
 
-Error lto::backend(const Config &C, AddStreamFn AddStream,
-                   unsigned ParallelCodeGenParallelismLevel, Module &Mod,
+Error lto::backend(const Config &C, AddStreamFn AddStream, Module &Mod,
                    ArrayRef<StringRef> BitcodeLibFuncs) {
   Expected<const Target *> TOrErr = initAndLookupTarget(C, Mod);
   if (!TOrErr)
@@ -370,9 +312,6 @@ Error lto::backend(const Config &C, AddStreamFn AddStream,
   if (!opt(C, TM.get(), 0, Mod, BitcodeLibFuncs))
     return Error::success();
 
-  if (ParallelCodeGenParallelismLevel == 1)
-    codegen(C, TM.get(), AddStream, 0, Mod);
-  else
-    splitCodeGen(C, TM.get(), AddStream, ParallelCodeGenParallelismLevel, Mod);
+  codegen(C, TM.get(), AddStream, 0, Mod);
   return Error::success();
 }
