@@ -2457,24 +2457,6 @@ Demangler::demangleTemplateParameterList(std::string_view &MangledName) {
   return nodeListToNodeArray(Arena, Head, Count);
 }
 
-std::optional<size_t>
-llvm::getArm64ECInsertionPointInMangledName(std::string_view MangledName) {
-  std::string_view ProcessedName{MangledName};
-
-  // We only support this for MSVC-style C++ symbols.
-  if (!consumeFront(ProcessedName, '?'))
-    return std::nullopt;
-
-  // The insertion point is just after the name of the symbol, so parse that to
-  // remove it from the processed name.
-  Demangler D;
-  D.demangleFullyQualifiedSymbolName(ProcessedName);
-  if (D.Error)
-    return std::nullopt;
-
-  return MangledName.length() - ProcessedName.length();
-}
-
 char *llvm::microsoftDemangle(std::string_view MangledName, size_t *NMangled,
                               int *Status, MSDemangleFlags Flags) {
   // Only typeinfo names ('.') and symbols ('?') parse (Demangler::parse); do

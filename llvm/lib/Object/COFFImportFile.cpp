@@ -56,23 +56,9 @@ static StringRef applyNameType(ImportNameType Type, StringRef name) {
 }
 
 Error COFFImportFile::printSymbolName(raw_ostream &OS, DataRefImpl Symb) const {
-  switch (Symb.p) {
-  case ImpSymbol:
+  if (Symb.p == ImpSymbol)
     OS << "__imp_";
-    break;
-  case ECAuxSymbol:
-    OS << "__imp_aux_";
-    break;
-  }
-  const char *Name = Data.getBufferStart() + sizeof(coff_import_header);
-  if (Symb.p != ECThunkSymbol && COFF::isArm64EC(getMachine())) {
-    if (std::optional<std::string> DemangledName =
-            getArm64ECDemangledFunctionName(Name)) {
-      OS << StringRef(*DemangledName);
-      return Error::success();
-    }
-  }
-  OS << StringRef(Name);
+  OS << StringRef(Data.getBufferStart() + sizeof(coff_import_header));
   return Error::success();
 }
 
@@ -618,17 +604,9 @@ NewArchiveMember ObjectFactory::createWeakExternal(StringRef Sym,
 
 Error writeImportLibrary(StringRef ImportName, StringRef Path,
                          ArrayRef<COFFShortExport> Exports,
-                         MachineTypes Machine, bool MinGW,
-                         ArrayRef<COFFShortExport> NativeExports) {
-
-  MachineTypes NativeMachine = Machine;
-  if (isArm64EC(Machine)) {
-    NativeMachine = IMAGE_FILE_MACHINE_ARM64;
-    Machine = IMAGE_FILE_MACHINE_ARM64EC;
-  }
-
+                         MachineTypes Machine, bool MinGW) {
   SmallVector<NewArchiveMember, 0> Members;
-  ObjectFactory OF(llvm::sys::path::filename(ImportName), NativeMachine);
+  ObjectFactory OF(llvm::sys::path::filename(ImportName), Machine);
 
   Members.push_back(OF.createImportDescriptor());
   Members.push_back(OF.createNullImportDescriptor());
@@ -684,10 +662,7 @@ Error writeImportLibrary(StringRef ImportName, StringRef Path,
         else if (Machine == IMAGE_FILE_MACHINE_I386 &&
                  applyNameType(IMPORT_NAME_NOPREFIX, Name) == E.ImportName)
           NameType = IMPORT_NAME_NOPREFIX;
-        else if (isArm64EC(M)) {
-          NameType = IMPORT_NAME_EXPORTAS;
-          ExportName = E.ImportName.str();
-        } else if (Name == E.ImportName)
+        else if (Name == E.ImportName)
           NameType = IMPORT_NAME;
         else {
           Deferred D;
@@ -699,28 +674,6 @@ Error writeImportLibrary(StringRef ImportName, StringRef Path,
         }
       } else {
         NameType = getNameType(SymbolName, E.Name, M, MinGW);
-      }
-
-      // On ARM64EC, use EXPORTAS to import demangled name for mangled symbols.
-      if (ImportType == IMPORT_CODE && isArm64EC(M)) {
-        if (std::optional<std::string> MangledName =
-                getArm64ECMangledFunctionName(Name)) {
-          if (!E.Noname && ExportName.empty()) {
-            NameType = IMPORT_NAME_EXPORTAS;
-            ExportName.swap(Name);
-          }
-          Name = std::move(*MangledName);
-        } else if (!E.Noname && ExportName.empty()) {
-          std::optional<std::string> DemangledName =
-              getArm64ECDemangledFunctionName(Name);
-          if (!DemangledName)
-            return make_error<StringError>(
-                StringRef(Twine("Invalid ARM64EC function name '" + Name + "'")
-                              .str()),
-                object_error::parse_failed);
-          NameType = IMPORT_NAME_EXPORTAS;
-          ExportName = std::move(*DemangledName);
-        }
       }
 
       RegularImports[applyNameType(NameType, Name)] = Name;
@@ -747,15 +700,10 @@ Error writeImportLibrary(StringRef ImportName, StringRef Path,
 
   if (Error e = addExports(Exports, Machine))
     return e;
-  if (Error e = addExports(NativeExports, NativeMachine))
-    return e;
 
   return writeArchive(Path, Members, SymtabWritingMode::NormalSymtab,
                       object::Archive::K_COFF,
-                      /*Deterministic*/ true, /*Thin*/ false,
-                      /*OldArchiveBuf*/ nullptr,
-                      isArm64EC(Machine) ? BoolOrDefault::True
-                                         : BoolOrDefault::False);
+                      /*Deterministic*/ true, /*Thin*/ false);
 }
 
 } // namespace object

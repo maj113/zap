@@ -40,8 +40,6 @@ StringRef Triple::getArchTypeName(ArchType Kind) {
 StringRef Triple::getArchName(ArchType Kind, SubArchType SubArch) {
   switch (Kind) {
   case Triple::aarch64:
-    if (SubArch == AArch64SubArch_arm64ec)
-      return "arm64ec";
     if (SubArch == AArch64SubArch_arm64e)
       return "arm64e";
     if (SubArch == AArch64SubArch_arm64e_x1)
@@ -114,7 +112,6 @@ Triple::ArchType Triple::parseArch(StringRef ArchName) {
       .Case("arm64", Triple::aarch64)
       .Case("arm64e", Triple::aarch64)
       .Case("arm64e.x1", Triple::aarch64)
-      .Case("arm64ec", Triple::aarch64)
       .Default(Triple::UnknownArch);
 }
 
@@ -154,9 +151,6 @@ Triple::SubArchType Triple::parseSubArch(StringRef SubArchName) {
     return Triple::AArch64SubArch_arm64e;
   if (SubArchName == "arm64e.x1")
     return Triple::AArch64SubArch_arm64e_x1;
-
-  if (SubArchName == "arm64ec")
-    return Triple::AArch64SubArch_arm64ec;
 
   return Triple::NoSubArch;
 }

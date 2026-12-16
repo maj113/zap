@@ -54,7 +54,6 @@ public:
 
     AArch64SubArch_arm64e,
     AArch64SubArch_arm64e_x1,
-    AArch64SubArch_arm64ec,
   };
   enum VendorType {
     UnknownVendor,
@@ -331,12 +330,6 @@ public:
   bool isWindowsMSVCEnvironment() const {
     return isKnownWindowsMSVCEnvironment() ||
            (isOSWindows() && getEnvironment() == Triple::UnknownEnvironment);
-  }
-
-  // Checks if we're using the Windows Arm64EC ABI.
-  bool isWindowsArm64EC() const {
-    return getArch() == Triple::aarch64 &&
-           getSubArch() == Triple::AArch64SubArch_arm64ec;
   }
 
   bool isWindowsItaniumEnvironment() const {

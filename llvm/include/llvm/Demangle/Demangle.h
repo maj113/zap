@@ -11,7 +11,6 @@
 
 #include "DemangleConfig.h"
 #include <cstddef>
-#include <optional>
 #include <string>
 #include <string_view>
 
@@ -83,9 +82,6 @@ enum MSDemangleFlags {
 DEMANGLE_ABI char *microsoftDemangle(std::string_view mangled_name,
                                      size_t *n_read, int *status,
                                      MSDemangleFlags Flags = MSDF_None);
-
-DEMANGLE_ABI std::optional<size_t>
-getArm64ECInsertionPointInMangledName(std::string_view MangledName);
 
 // Demangles a Rust v0 mangled symbol.
 DEMANGLE_ABI char *rustDemangle(std::string_view MangledName);
