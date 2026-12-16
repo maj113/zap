@@ -29,8 +29,8 @@ set asm ${msvc}/bin/Hostx64/x64/ml64.exe /nologo -c -Fo$out $in
 # typeid in its headers (std::function's target_type, shared_ptr's get_deleter), which needs the C runtime's type_info
 # (Zap's images link no C runtime)
 defines UNICODE _UNICODE _CRT_NONSTDC_NO_DEPRECATE _CRT_NONSTDC_NO_WARNINGS _CRT_SECURE_NO_DEPRECATE
-    _CRT_SECURE_NO_WARNINGS _HAS_EXCEPTIONS=0 _HAS_STATIC_RTTI=0 _SCL_SECURE_NO_DEPRECATE _SCL_SECURE_NO_WARNINGS
-    __STDC_CONSTANT_MACROS __STDC_FORMAT_MACROS __STDC_LIMIT_MACROS _USE_STD_VECTOR_ALGORITHMS=0
+    _CRT_SECURE_NO_WARNINGS _HAS_EXCEPTIONS=0 _HAS_STATIC_RTTI=0 __STDC_CONSTANT_MACROS __STDC_FORMAT_MACROS
+    __STDC_LIMIT_MACROS _USE_STD_VECTOR_ALGORITHMS=0
 # The compiles: clang's GNU driver with the same options as on Linux where they apply (the tool's own depfile,
 # object and source spelling) and the precompiled headers
 set cxx ${llvm}/clang++.exe
@@ -40,8 +40,8 @@ set precompile_create -Winvalid-pch -fpch-instantiate-templates -Xclang -emit-pc
     -x c++-header
 set precompile_use -Winvalid-pch -Xclang -include-pch -Xclang $pch -Xclang -include -Xclang $header
 # The processor, then LLVM's warnings and the release options
-flags -fno-stack-protector -march=haswell -mno-avx2 -mno-fma -ffp-contract=off -DWIN32 -D_WINDOWS
-    -Werror=unguarded-availability-new -Wall -Wextra -Wno-unused-parameter -Wwrite-strings -Wcast-qual
+flags -fno-stack-protector -march=haswell -mno-avx2 -mno-fma -ffp-contract=off -Wall -Wextra -Wno-unused-parameter
+    -Wwrite-strings -Wcast-qual
     -Wmissing-field-initializers -Wimplicit-fallthrough -Wcovered-switch-default cxx:-Wno-noexcept-type
     cxx:-Wnon-virtual-dtor cxx:-Wdelete-non-virtual-dtor cxx:-Wsuggest-override -Wstring-conversion cxx:-Wno-pass-failed
     -Wmisleading-indentation -Wctad-maybe-unsupported -ffunction-sections -fdata-sections cxx:-Xclang
@@ -99,8 +99,8 @@ set precompile_create -Winvalid-pch -fpch-instantiate-templates -Xclang -emit-pc
     -x c++-header
 set precompile_use -Winvalid-pch -Xclang -include-pch -Xclang $pch -Xclang -include -Xclang $header
 defines _GLIBCXX_USE_CXX11_ABI=1 _GNU_SOURCE __STDC_CONSTANT_MACROS __STDC_FORMAT_MACROS __STDC_LIMIT_MACROS
-flags -fPIC -fno-semantic-interposition cxx:-fvisibility-inlines-hidden -Werror=date-time
-    -Werror=unguarded-availability-new -Wall -Wextra -Wno-unused-parameter -Wwrite-strings -Wcast-qual
+flags -fPIC -fno-semantic-interposition cxx:-fvisibility-inlines-hidden -Werror=date-time -Wall -Wextra
+    -Wno-unused-parameter -Wwrite-strings -Wcast-qual
     -Wmissing-field-initializers -pedantic -Wno-long-long -Wc++98-compat-extra-semi -Wimplicit-fallthrough
     -Wcovered-switch-default cxx:-Wno-noexcept-type cxx:-Wnon-virtual-dtor cxx:-Wdelete-non-virtual-dtor
     cxx:-Wsuggest-override -Wstring-conversion cxx:-Wno-pass-failed -Wmisleading-indentation -Wctad-maybe-unsupported

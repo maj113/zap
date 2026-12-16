@@ -18,7 +18,8 @@ Usage: pgo.py --out BUILD [--train RUN,...] [--jobs N] [--option MODE]... [--kee
 3. merge       the instrumented llvm-profdata merges the pool into BUILD/zap.profdata (a full profile: what the
                training never ran is optimised for size).
 4. profile     build.cmd (build.sh) --out BUILD --option profile and the --option MODEs (the release: lto_full), which
-               reads BUILD/zap.profdata. The toolchain lands in BUILD/toolchain.
+               reads BUILD/zap.profdata. The toolchain lands in BUILD/toolchain. A new profile empties BUILD/tree
+               first: the compile commands name the profile but do not change with it.
 
 --profile FILE skips steps 1 to 3 and builds with FILE (a published profile of the same commit and host). A training
 is exact but not repeatable byte for byte (the address layout changes the compiler's hash-table probes), so a release
@@ -89,6 +90,13 @@ def merge(build, profiles):
         len(raw), sum(os.path.getsize(p) for p in raw) >> 20, out, os.path.getsize(out) >> 20))
 
 
+def new_profile(build):
+    """A new BUILD/zap.profdata changes no compile command, so the build tool would keep the objects compiled with
+    the old one, and the LTO links refuse objects with two profile summaries: the tree of a build directory that has
+    one starts again."""
+    shutil.rmtree(os.path.join(build, "tree"), ignore_errors=True)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", required=True)
@@ -112,10 +120,12 @@ def main():
         profile = os.path.join(build, "zap.profdata")
         if not (os.path.exists(profile) and os.path.samefile(args.profile, profile)):
             shutil.copyfile(args.profile, profile)
+            new_profile(build)
     else:
         say("instrumented build (%.0f s)" % zap_build(os.path.join(build, "instrument"), args.jobs, ["instrument"]))
         profiles = train(build, args.jobs, runs, args.keep)
         merge(build, profiles)
+        new_profile(build)
         if not args.keep:
             for path in (os.path.join(build, "instrument"), os.path.join(build, "training"), profiles):
                 shutil.rmtree(path, ignore_errors=True)
