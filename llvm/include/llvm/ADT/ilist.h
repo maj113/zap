@@ -89,7 +89,7 @@ template <typename Ty> struct ilist_traits<const Ty> {};
 /// ilist_sentinel, which holds pointers to the first and last nodes in the
 /// list.
 template <class IntrusiveListT, class TraitsT>
-class iplist_impl : public TraitsT, IntrusiveListT {
+class LLVM_EMPTY_BASES iplist_impl : public TraitsT, IntrusiveListT {
   using base_list_type = IntrusiveListT;
 
 public:

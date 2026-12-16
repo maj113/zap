@@ -493,8 +493,10 @@ private:
       bool HasLocalTransitions = false;
 
       /// The points within the file where the state changes. There will always
-      /// be at least one of these (the state on entry to the file).
-      llvm::SmallVector<DiagStatePoint, 4> StateTransitions;
+      /// be at least one of these (the state on entry to the file), and almost
+      /// every file (each macro expansion that a lookup touches has one) has
+      /// only that one.
+      llvm::SmallVector<DiagStatePoint, 1> StateTransitions;
 
       DiagState *lookup(unsigned Offset) const;
     };

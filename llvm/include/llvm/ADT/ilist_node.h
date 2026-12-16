@@ -66,7 +66,7 @@ using ilist_select_iterator_type =
 /// provide type safety: you can't insert nodes of \a ilist_node_impl into the
 /// wrong \a simple_ilist or \a iplist.
 template <class OptionsT>
-class ilist_node_impl
+class LLVM_EMPTY_BASES ilist_node_impl
     : OptionsT::node_base_type,
       public ilist_detail::node_parent_access<ilist_node_impl<OptionsT>,
                                               typename OptionsT::parent_ty> {
