@@ -10360,19 +10360,108 @@ X86InstrInfo::getSerializableDirectMachineOperandTargetFlags() const {
 ///
 enum MachineOutlinerClass { MachineOutlinerDefault, MachineOutlinerTailCall };
 
+/// llvm-pe: the encoded size in bytes of \p MI in 64-bit mode, for the
+/// outliner's cost model: prefixes, REX or VEX/EVEX, opcode map and byte,
+/// ModRM, SIB, displacement and immediate, from the instruction's encoding
+/// flags and operands. An estimate (the assembler can still pick a shorter
+/// form); a pseudo instruction counts 4 bytes.
+static unsigned encodedSize(const MachineInstr &MI,
+                            const TargetRegisterInfo &TRI) {
+  const MCInstrDesc &Desc = MI.getDesc();
+  uint64_t TS = Desc.TSFlags;
+  if (X86II::isPseudo(TS))
+    return 4;
+  unsigned Form = TS & X86II::FormMask;
+  uint64_t Encoding = TS & X86II::EncodingMask;
+  uint64_t Map = TS & X86II::OpMapMask;
+  unsigned Size = 1; // opcode byte
+
+  // Registers that need REX (or VEX's 3-byte form): R8-R15, XMM8-15 and the
+  // byte registers SPL, BPL, SIL and DIL.
+  bool Extended = false, ByteREX = false;
+  for (const MachineOperand &MO : MI.explicit_operands()) {
+    if (!MO.isReg() || !MO.getReg().isPhysical())
+      continue;
+    MCRegister R = MO.getReg().asMCReg();
+    Extended |= (TRI.getEncodingValue(R) & 0x8) != 0;
+    ByteREX |= R == X86::SPL || R == X86::BPL || R == X86::SIL || R == X86::DIL;
+  }
+  bool W = TS & X86II::REX_W;
+  if ((TS & X86II::OpSizeMask) == X86II::OpSize16)
+    ++Size;
+  if ((TS & X86II::AdSizeMask) == X86II::AdSize32)
+    ++Size;
+  if (Encoding == X86II::EVEX) {
+    Size += 4;
+  } else if (Encoding == X86II::VEX || Encoding == X86II::XOP) {
+    Size += Map == X86II::TB && !W && !Extended ? 2 : 3;
+  } else {
+    if (TS & X86II::OpPrefixMask)
+      ++Size; // 66/F3/F2
+    if (W || Extended || ByteREX)
+      ++Size; // REX
+    if (Map == X86II::TB)
+      Size += 1;
+    else if (Map == X86II::T8 || Map == X86II::TA)
+      Size += 2;
+  }
+
+  if (Form > X86II::PrefixByte)
+    ++Size; // ModRM
+  if (Form == X86II::RawFrmMemOffs)
+    Size += 8;
+
+  int MemOp = X86II::getMemoryOperandNo(TS);
+  if (MemOp >= 0) {
+    MemOp += X86II::getOperandBias(Desc);
+    const MachineOperand &Base = MI.getOperand(MemOp + X86::AddrBaseReg);
+    const MachineOperand &Index = MI.getOperand(MemOp + X86::AddrIndexReg);
+    const MachineOperand &Disp = MI.getOperand(MemOp + X86::AddrDisp);
+    Register BaseReg = Base.isReg() ? Base.getReg() : Register();
+    if (MI.getOperand(MemOp + X86::AddrSegmentReg).getReg())
+      ++Size;
+    if (BaseReg == X86::RIP || !BaseReg) {
+      Size += 4 + (!BaseReg); // disp32, and SIB without a base
+    } else {
+      if (Index.getReg() || BaseReg == X86::RSP || BaseReg == X86::R12)
+        ++Size; // SIB
+      if (!Disp.isImm())
+        Size += 4;
+      else if (Disp.getImm() || BaseReg == X86::RBP || BaseReg == X86::R13)
+        Size += isInt<8>(Disp.getImm()) ? 1 : 4;
+    }
+  }
+
+  if (X86II::hasImm(TS)) {
+    unsigned Imm = X86II::getSizeOfImm(TS);
+    // The assembler encodes a group-1 ALU immediate that fits in a byte
+    // with opcode 0x83 and one byte.
+    if (Imm == 4 && X86II::getBaseOpcodeFor(TS) == 0x81) {
+      const MachineOperand &Last = MI.getOperand(Desc.getNumOperands() - 1);
+      if (Last.isImm() && isInt<8>(Last.getImm()))
+        Imm = 1;
+    }
+    Size += Imm;
+  }
+  if (Form == X86II::RawFrmImm8)
+    Size += 1;
+  else if (Form == X86II::RawFrmImm16)
+    Size += 2;
+  return Size;
+}
+
 std::optional<std::unique_ptr<outliner::OutlinedFunction>>
 X86InstrInfo::getOutliningCandidateInfo(
     const MachineModuleInfo &MMI,
     std::vector<outliner::Candidate> &RepeatedSequenceLocs,
     unsigned MinRepeats) const {
+  // llvm-pe: costs in bytes; a call or a jump to the outlined function takes
+  // 5 and the outlined function's return 1.
   unsigned SequenceSize = 0;
   for (auto &MI : RepeatedSequenceLocs[0]) {
-    // FIXME: x86 doesn't implement getInstSizeInBytes, so
-    // we can't tell the cost.  Just assume each instruction
-    // is one byte.
     if (MI.isDebugInstr() || MI.isKill())
       continue;
-    SequenceSize += 1;
+    SequenceSize += encodedSize(MI, RI);
   }
 
   // We check to see if CFI Instructions are present, and if they are
@@ -10396,10 +10485,9 @@ X86InstrInfo::getOutliningCandidateInfo(
       return std::nullopt;
   }
 
-  // FIXME: Use real size in bytes for call and ret instructions.
   if (RepeatedSequenceLocs[0].back().isTerminator()) {
     for (outliner::Candidate &C : RepeatedSequenceLocs)
-      C.setCallInfo(MachineOutlinerTailCall, 1);
+      C.setCallInfo(MachineOutlinerTailCall, 5);
 
     return std::make_unique<outliner::OutlinedFunction>(
         RepeatedSequenceLocs, SequenceSize,
@@ -10412,7 +10500,7 @@ X86InstrInfo::getOutliningCandidateInfo(
     return std::nullopt;
 
   for (outliner::Candidate &C : RepeatedSequenceLocs)
-    C.setCallInfo(MachineOutlinerDefault, 1);
+    C.setCallInfo(MachineOutlinerDefault, 5);
 
   return std::make_unique<outliner::OutlinedFunction>(
       RepeatedSequenceLocs, SequenceSize, 1, MachineOutlinerDefault);
