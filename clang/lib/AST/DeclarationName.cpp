@@ -326,7 +326,10 @@ DeclarationNameTable::getCXXLiteralOperatorName(const IdentifierInfo *II) {
   return DeclarationName(LiteralName);
 }
 
-DeclarationNameLoc::DeclarationNameLoc(DeclarationName Name) {
+// The union starts zeroed: isEmpty() compares all its bytes, and an identifier
+// or a literal operator name sets none or only some of them.
+DeclarationNameLoc::DeclarationNameLoc(DeclarationName Name)
+    : DeclarationNameLoc() {
   switch (Name.getNameKind()) {
   case DeclarationName::Identifier:
   case DeclarationName::CXXDeductionGuideName:
