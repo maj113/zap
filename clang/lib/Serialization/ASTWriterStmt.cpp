@@ -2140,7 +2140,6 @@ void ASTWriter::ClearSwitchCaseIDs() {
 void ASTWriter::WriteSubStmt(ASTContext &Context, Stmt *S) {
   RecordData Record;
   ASTStmtWriter Writer(Context, *this, Record);
-  ++NumStatements;
 
   if (!S) {
     Stream.EmitRecord(serialization::STMT_NULL_PTR, Record);

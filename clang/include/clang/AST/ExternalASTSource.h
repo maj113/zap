@@ -235,12 +235,6 @@ public:
   /// The default implementation of this method is a no-op.
   virtual void StartTranslationUnit(ASTConsumer *Consumer);
 
-  /// Print any statistics that have been gathered regarding
-  /// the external AST source.
-  ///
-  /// The default implementation of this method is a no-op.
-  virtual void PrintStats();
-
   /// Perform layout on the given record.
   ///
   /// This routine allows the external AST source to provide an specific

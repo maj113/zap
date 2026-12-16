@@ -231,7 +231,7 @@ const uint64_t Sema::MaximumAlignment;
 
 Sema::Sema(Preprocessor &pp, ASTContext &ctxt, ASTConsumer &consumer,
            TranslationUnitKind TUKind)
-    : SemaBase(*this), CollectStats(false), TUKind(TUKind),
+    : SemaBase(*this), TUKind(TUKind),
       CurFPFeatures(pp.getLangOpts()), LangOpts(pp.getLangOpts()), PP(pp),
       Context(ctxt), Consumer(consumer), Diags(PP.getDiagnostics()),
       SourceMgr(PP.getSourceManager()),
@@ -413,16 +413,6 @@ void Sema::addExternalSource(IntrusiveRefCntPtr<ExternalSemaSource> E) {
   else
     ExternalSource = llvm::makeIntrusiveRefCnt<MultiplexExternalSemaSource>(
         ExternalSource, std::move(E));
-}
-
-void Sema::PrintStats() const {
-  llvm::errs() << "\n*** Semantic Analysis Stats:\n";
-  if (SFINAETrap *Trap = getSFINAEContext())
-    llvm::errs() << int(Trap->hasErrorOccurred())
-                 << " SFINAE diagnostics trapped.\n";
-
-  BumpAlloc.PrintStats();
-  AnalysisWarnings.PrintStats();
 }
 
 void Sema::diagnoseNullableToNonnullConversion(QualType DstType,

@@ -413,10 +413,6 @@ enum ASTRecordTypes {
   /// offsets into this record.
   SPECIAL_TYPES = 7,
 
-  /// Record code for the extra statistics we gather while
-  /// generating an AST file.
-  STATISTICS = 8,
-
   /// Record code for the array of tentative definitions.
   TENTATIVE_DEFINITIONS = 9,
 

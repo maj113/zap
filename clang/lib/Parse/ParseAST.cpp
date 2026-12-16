@@ -88,17 +88,7 @@ void PrettyStackTraceParserEntry::print(raw_ostream &OS) const {
 // Public interface to the file
 //===----------------------------------------------------------------------===//
 
-void clang::ParseAST(Sema &S, bool PrintStats, bool SkipFunctionBodies) {
-  // Collect global stats on Decls/Stmts (until we have a module streamer).
-  if (PrintStats) {
-    Decl::EnableStatistics();
-    Stmt::EnableStatistics();
-  }
-
-  // Also turn on collection of stats inside of the Sema object.
-  bool OldCollectStats = PrintStats;
-  std::swap(OldCollectStats, S.CollectStats);
-
+void clang::ParseAST(Sema &S, bool SkipFunctionBodies) {
   ASTConsumer *Consumer = &S.getASTConsumer();
 
   std::unique_ptr<Parser> ParseOP(
@@ -142,14 +132,4 @@ void clang::ParseAST(Sema &S, bool PrintStats, bool SkipFunctionBodies) {
     Consumer->HandleTopLevelDecl(DeclGroupRef(D));
 
   Consumer->HandleTranslationUnit(S.getASTContext());
-
-  std::swap(OldCollectStats, S.CollectStats);
-  if (PrintStats) {
-    llvm::errs() << "\nSTATISTICS:\n";
-    if (HaveLexer) P.getActions().PrintStats();
-    S.getASTContext().PrintStats();
-    Decl::PrintStats();
-    Stmt::PrintStats();
-    Consumer->PrintStats();
-  }
 }

@@ -71,22 +71,6 @@ HeaderSearch::HeaderSearch(const HeaderSearchOptions &HSOpts,
     : HSOpts(HSOpts), Diags(Diags), FileMgr(SourceMgr.getFileManager()),
       FrameworkMap(64) {}
 
-void HeaderSearch::PrintStats() {
-  llvm::errs() << "\n*** HeaderSearch Stats:\n"
-               << FileInfo.size() << " files tracked.\n";
-  unsigned NumOnceOnlyFiles = 0;
-  for (const auto &[FE, HFI] : FileInfo)
-    NumOnceOnlyFiles += (HFI.isPragmaOnce || HFI.isImport);
-  llvm::errs() << "  " << NumOnceOnlyFiles << " #import/#pragma once files.\n";
-
-  llvm::errs() << "  " << NumIncluded << " #include/#include_next/#import.\n"
-               << "    " << NumMultiIncludeFileOptzn
-               << " #includes skipped due to the multi-include optimization.\n";
-
-  llvm::errs() << NumFrameworkLookups << " framework lookups.\n"
-               << NumSubFrameworkLookups << " subframework lookups.\n";
-}
-
 void HeaderSearch::SetSearchPaths(ArrayRef<DirectoryLookup> Dirs,
                                   unsigned angledDirIdx, unsigned systemDirIdx,
                                   ArrayRef<unsigned> UserEntries) {
@@ -196,8 +180,6 @@ OptionalFileEntryRef DirectoryLookup::DoFrameworkLookup(
 
   // If the cache entry was unresolved, populate it now.
   if (!CacheEntry.Directory) {
-    ++HS.NumFrameworkLookups;
-
     // If the framework dir doesn't exist, we fail.
     auto Dir = FileMgr.getOptionalDirectoryRef(FrameworkName);
     if (!Dir)
@@ -644,8 +626,6 @@ HeaderSearch::LookupSubframeworkHeader(StringRef Filename,
 
   // Cache subframework.
   if (!CacheLookup.second.Directory) {
-    ++NumSubFrameworkLookups;
-
     // If the framework dir doesn't exist, we fail.
     auto Dir = FileMgr.getOptionalDirectoryRef(FrameworkName);
     if (!Dir)
@@ -775,7 +755,6 @@ bool HeaderSearch::ShouldEnterIncludeFile(Preprocessor &PP,
   // #import <file>
   // This directive is in the includer, and indicates that the include file
   // should only be entered if this is the first include.
-  ++NumIncluded;
   IsFirstIncludeOfFile = false;
   HeaderFileInfo &FileInfo = getFileInfo(File);
 
@@ -799,10 +778,8 @@ bool HeaderSearch::ShouldEnterIncludeFile(Preprocessor &PP,
   // waste time opening and reading a file.
   if (const IdentifierInfo *ControllingMacro =
           FileInfo.getControllingMacro(ExternalLookup)) {
-    if (PP.isMacroDefined(ControllingMacro)) {
-      ++NumMultiIncludeFileOptzn;
+    if (PP.isMacroDefined(ControllingMacro))
       return false;
-    }
   }
 
   IsFirstIncludeOfFile = PP.markIncluded(File);

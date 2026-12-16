@@ -163,11 +163,6 @@ void MultiplexExternalSemaSource::StartTranslationUnit(ASTConsumer *Consumer) {
     Sources[i]->StartTranslationUnit(Consumer);
 }
 
-void MultiplexExternalSemaSource::PrintStats() {
-  for(size_t i = 0; i < Sources.size(); ++i)
-    Sources[i]->PrintStats();
-}
-
 bool MultiplexExternalSemaSource::layoutRecordType(const RecordDecl *Record,
                                                    uint64_t &Size,
                                                    uint64_t &Alignment,

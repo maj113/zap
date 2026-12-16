@@ -33,9 +33,9 @@
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
-#include <array>
 #include <cassert>
 #include <cstring>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <utility>
@@ -51,25 +51,15 @@ using namespace clang;
 #define ABSTRACT_STMT(STMT)
 #include "clang/AST/StmtNodes.inc"
 
-struct StmtClassNameTable {
-  const char *Name;
-  unsigned Counter;
-  unsigned Size;
-};
-
-static StmtClassNameTable &getStmtInfoTableEntry(Stmt::StmtClass E) {
-  static std::array<StmtClassNameTable, Stmt::lastStmtConstant + 1>
-      StmtClassInfo = [] {
-        std::array<StmtClassNameTable, Stmt::lastStmtConstant + 1> Table{};
+/// The class names, by StmtClass (in the enumeration's order).
+static const char *const StmtClassNames[] = {
+    nullptr, // NoStmtClass
 #define ABSTRACT_STMT(STMT)
-#define STMT(CLASS, PARENT)                                                    \
-  Table[static_cast<unsigned>(Stmt::CLASS##Class)].Name = #CLASS;              \
-  Table[static_cast<unsigned>(Stmt::CLASS##Class)].Size = sizeof(CLASS);
+#define STMT(CLASS, PARENT) #CLASS,
 #include "clang/AST/StmtNodes.inc"
-        return Table;
-      }();
-  return StmtClassInfo[E];
-}
+};
+static_assert(std::size(StmtClassNames) == Stmt::lastStmtConstant + 1,
+              "a name for every statement class");
 
 void *Stmt::operator new(size_t bytes, const ASTContext& C,
                          unsigned alignment) {
@@ -77,7 +67,7 @@ void *Stmt::operator new(size_t bytes, const ASTContext& C,
 }
 
 const char *Stmt::getStmtClassName() const {
-  return getStmtInfoTableEntry(static_cast<StmtClass>(StmtBits.sClass)).Name;
+  return StmtClassNames[StmtBits.sClass];
 }
 
 // Check that no statement / expression class is polymorphic. LLVM style RTTI
@@ -97,46 +87,6 @@ const char *Stmt::getStmtClassName() const {
 // FIXME: InitListExpr is not trivially destructible due to its ASTVector.
 #define INITLISTEXPR(CLASS, PARENT)
 #include "clang/AST/StmtNodes.inc"
-
-void Stmt::PrintStats() {
-  // Ensure the table is primed.
-  getStmtInfoTableEntry(Stmt::NullStmtClass);
-
-  unsigned sum = 0;
-  llvm::errs() << "\n*** Stmt/Expr Stats:\n";
-  for (int i = 0; i != Stmt::lastStmtConstant+1; i++) {
-    const StmtClassNameTable &Entry =
-        getStmtInfoTableEntry(static_cast<Stmt::StmtClass>(i));
-    if (Entry.Name == nullptr)
-      continue;
-    sum += Entry.Counter;
-  }
-  llvm::errs() << "  " << sum << " stmts/exprs total.\n";
-  sum = 0;
-  for (int i = 0; i != Stmt::lastStmtConstant+1; i++) {
-    const StmtClassNameTable &Entry =
-        getStmtInfoTableEntry(static_cast<Stmt::StmtClass>(i));
-    if (Entry.Name == nullptr)
-      continue;
-    if (Entry.Counter == 0)
-      continue;
-    llvm::errs() << "    " << Entry.Counter << " " << Entry.Name << ", "
-                 << Entry.Size << " each (" << Entry.Counter * Entry.Size
-                 << " bytes)\n";
-    sum += Entry.Counter * Entry.Size;
-  }
-
-  llvm::errs() << "Total bytes = " << sum << "\n";
-}
-
-void Stmt::addStmtClass(StmtClass s) {
-  ++getStmtInfoTableEntry(s).Counter;
-}
-
-bool Stmt::StatisticsEnabled = false;
-void Stmt::EnableStatistics() {
-  StatisticsEnabled = true;
-}
 
 static std::pair<Stmt::Likelihood, const Attr *>
 getLikelihood(ArrayRef<const Attr *> Attrs) {

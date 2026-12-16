@@ -97,7 +97,6 @@
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/ErrorHandling.h"
-#include "llvm/Support/Format.h"
 #include "llvm/Support/LEB128.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
@@ -1481,7 +1480,6 @@ bool ASTReader::ReadSLocEntry(int ID) {
   BitstreamCursor &SLocEntryCursor = F->SLocEntryCursor;
   SourceLocation::UIntTy BaseOffset = F->SLocEntryBaseOffset;
 
-  ++NumSLocEntriesRead;
   Expected<llvm::BitstreamEntry> MaybeEntry = SLocEntryCursor.advance();
   if (!MaybeEntry) {
     Error(MaybeEntry.takeError());
@@ -1778,8 +1776,6 @@ MacroInfo *ASTReader::ReadMacroRecord(ModuleFile &F, uint64_t Offset) {
       // Remember that we saw this macro last so that we add the tokens that
       // form its body to it.
       Macro = MI;
-
-      ++NumMacrosRead;
       break;
     }
 
@@ -1958,18 +1954,12 @@ namespace {
     StringRef Name;
     unsigned NameHash;
     unsigned PriorGeneration;
-    unsigned &NumIdentifierLookups;
-    unsigned &NumIdentifierLookupHits;
     IdentifierInfo *Found = nullptr;
 
   public:
-    IdentifierLookupVisitor(StringRef Name, unsigned PriorGeneration,
-                            unsigned &NumIdentifierLookups,
-                            unsigned &NumIdentifierLookupHits)
+    IdentifierLookupVisitor(StringRef Name, unsigned PriorGeneration)
       : Name(Name), NameHash(ASTIdentifierLookupTrait::ComputeHash(Name)),
-        PriorGeneration(PriorGeneration),
-        NumIdentifierLookups(NumIdentifierLookups),
-        NumIdentifierLookupHits(NumIdentifierLookupHits) {}
+        PriorGeneration(PriorGeneration) {}
 
     bool operator()(ModuleFile &M) {
       // If we've already searched this module file, skip it now.
@@ -1983,7 +1973,6 @@ namespace {
 
       ASTIdentifierLookupTrait Trait(IdTable->getInfoObj().getReader(), M,
                                      Found);
-      ++NumIdentifierLookups;
       ASTIdentifierLookupTable::iterator Pos =
           IdTable->find_hashed(Name, NameHash, &Trait);
       if (Pos == IdTable->end())
@@ -1992,7 +1981,6 @@ namespace {
       // Dereferencing the iterator has the effect of building the
       // IdentifierInfo node and populating it with the various
       // declarations it needs.
-      ++NumIdentifierLookupHits;
       Found = *Pos;
       if (Trait.hasMoreInformationInDependencies()) {
         // Look for the identifier in extra modules as they contain more info.
@@ -2012,9 +2000,7 @@ void ASTReader::updateOutOfDateIdentifier(const IdentifierInfo &II) {
   // Note that we are loading an identifier.
   Deserializing AnIdentifier(this);
 
-  IdentifierLookupVisitor Visitor(II.getName(), /*PriorGeneration=*/0,
-                                  NumIdentifierLookups,
-                                  NumIdentifierLookupHits);
+  IdentifierLookupVisitor Visitor(II.getName(), /*PriorGeneration=*/0);
   ModuleMgr.visit(Visitor);
   markIdentifierUpToDate(&II);
 }
@@ -2821,7 +2807,6 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
       switch (RecordType) {
       case IDENTIFIER_TABLE:
       case IDENTIFIER_OFFSET:
-      case STATISTICS:
       case PP_COUNTER_VALUE:
       case SOURCE_LOCATION_OFFSETS:
       case SOURCE_MANAGER_LINE_TABLE:
@@ -2981,13 +2966,6 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
         // FIXME: If ID && SpecialTypes[I] != ID, do we need a separate
         // merge step?
       }
-      break;
-
-    case STATISTICS:
-      TotalNumStatements += Record[0];
-      TotalNumMacros += Record[1];
-      TotalLexicalDeclContexts += Record[2];
-      TotalVisibleDeclContexts += Record[3];
       break;
 
     case UNUSED_FILESCOPED_DECLS:
@@ -5734,8 +5712,6 @@ void ASTReader::FindExternalLexicalDecls(
     if (I != LexicalDecls.end())
       Visit(I->second.first, I->second.second);
   }
-
-  ++NumLexicalDeclContextsRead;
 }
 
 namespace {
@@ -5840,10 +5816,8 @@ bool ASTReader::FindExternalVisibleDeclsByName(const DeclContext *DC,
 
   // FIXME: Clear the redundancy with templated lambda in C++20 when that's
   // available.
-  if (auto It = Lookups.find(DC); It != Lookups.end()) {
-    ++NumVisibleDeclContextsRead;
+  if (auto It = Lookups.find(DC); It != Lookups.end())
     Find(It->second.Table, Name);
-  }
 
   SetExternalVisibleDeclsForName(DC, Name, DS);
   return !DS.empty();
@@ -5855,12 +5829,10 @@ void ASTReader::completeVisibleDeclsMap(const DeclContext *DC) {
 
   DeclsMap Decls;
 
-  auto findAll = [&](auto &LookupTables, unsigned &NumRead) {
+  auto findAll = [&](auto &LookupTables) {
     auto It = LookupTables.find(DC);
     if (It == LookupTables.end())
       return;
-
-    NumRead++;
 
     for (GlobalDeclID ID : It->second.Table.findAll()) {
       NamedDecl *ND = cast<NamedDecl>(GetDecl(ID));
@@ -5879,7 +5851,7 @@ void ASTReader::completeVisibleDeclsMap(const DeclContext *DC) {
     // FIXME: Why a PCH test is failing if we remove the iterator after findAll?
   };
 
-  findAll(Lookups, NumVisibleDeclContextsRead);
+  findAll(Lookups);
 
   for (auto &[Name, DS] : Decls)
     SetExternalVisibleDeclsForName(DC, Name, DS);
@@ -5897,75 +5869,6 @@ void ASTReader::StartTranslationUnit(ASTConsumer *Consumer) {
   if (Consumer)
     PassInterestingDeclsToConsumer();
 
-}
-
-void ASTReader::PrintStats() {
-  llvm::errs() << "*** AST File Statistics:\n";
-
-  unsigned NumTypesLoaded =
-      TypesLoaded.size() - llvm::count(TypesLoaded.materialized(), QualType());
-  unsigned NumDeclsLoaded =
-      DeclsLoaded.size() -
-      llvm::count(DeclsLoaded.materialized(), (Decl *)nullptr);
-  unsigned NumIdentifiersLoaded =
-      IdentifiersLoaded.size() -
-      llvm::count(IdentifiersLoaded, (IdentifierInfo *)nullptr);
-  unsigned NumMacrosLoaded =
-      MacrosLoaded.size() - llvm::count(MacrosLoaded, (MacroInfo *)nullptr);
-
-  if (unsigned TotalNumSLocEntries = getTotalNumSLocs())
-    llvm::errs() << llvm::format(
-        "  %u/%u source location entries read (%f%%)\n", NumSLocEntriesRead,
-        TotalNumSLocEntries,
-        ((float)NumSLocEntriesRead / TotalNumSLocEntries * 100));
-  if (!TypesLoaded.empty())
-    llvm::errs() << llvm::format(
-        "  %u/%u types read (%f%%)\n", NumTypesLoaded,
-        (unsigned)TypesLoaded.size(),
-        ((float)NumTypesLoaded / TypesLoaded.size() * 100));
-  if (!DeclsLoaded.empty())
-    llvm::errs() << llvm::format(
-        "  %u/%u declarations read (%f%%)\n", NumDeclsLoaded,
-        (unsigned)DeclsLoaded.size(),
-        ((float)NumDeclsLoaded / DeclsLoaded.size() * 100));
-  if (!IdentifiersLoaded.empty())
-    llvm::errs() << llvm::format(
-        "  %u/%u identifiers read (%f%%)\n", NumIdentifiersLoaded,
-        (unsigned)IdentifiersLoaded.size(),
-        ((float)NumIdentifiersLoaded / IdentifiersLoaded.size() * 100));
-  if (!MacrosLoaded.empty())
-    llvm::errs() << llvm::format(
-        "  %u/%u macros read (%f%%)\n", NumMacrosLoaded,
-        (unsigned)MacrosLoaded.size(),
-        ((float)NumMacrosLoaded / MacrosLoaded.size() * 100));
-  if (TotalNumStatements)
-    llvm::errs() << llvm::format(
-        "  %u/%u statements read (%f%%)\n", NumStatementsRead,
-        TotalNumStatements,
-        ((float)NumStatementsRead / TotalNumStatements * 100));
-  if (TotalNumMacros)
-    llvm::errs() << llvm::format("  %u/%u macros read (%f%%)\n", NumMacrosRead,
-                                 TotalNumMacros,
-                                 ((float)NumMacrosRead / TotalNumMacros * 100));
-  if (TotalLexicalDeclContexts)
-    llvm::errs() << llvm::format(
-        "  %u/%u lexical declcontexts read (%f%%)\n",
-        NumLexicalDeclContextsRead, TotalLexicalDeclContexts,
-        ((float)NumLexicalDeclContextsRead / TotalLexicalDeclContexts * 100));
-  if (TotalVisibleDeclContexts)
-    llvm::errs() << llvm::format(
-        "  %u/%u visible declcontexts read (%f%%)\n",
-        NumVisibleDeclContextsRead, TotalVisibleDeclContexts,
-        ((float)NumVisibleDeclContextsRead / TotalVisibleDeclContexts * 100));
-  if (NumIdentifierLookupHits)
-    llvm::errs() << llvm::format(
-        "  %u / %u identifier table lookups succeeded (%f%%)\n",
-        NumIdentifierLookupHits, NumIdentifierLookups,
-        (double)NumIdentifierLookupHits * 100.0 / NumIdentifierLookups);
-
-  llvm::errs() << "\n";
-  dump();
-  llvm::errs() << "\n";
 }
 
 template<typename Key, typename ModuleFile, unsigned InitialCapacity>
@@ -6147,9 +6050,7 @@ IdentifierInfo *ASTReader::get(StringRef Name) {
   // Note that we are loading an identifier.
   Deserializing AnIdentifier(this);
 
-  IdentifierLookupVisitor Visitor(Name, /*PriorGeneration=*/0,
-                                  NumIdentifierLookups,
-                                  NumIdentifierLookupHits);
+  IdentifierLookupVisitor Visitor(Name, /*PriorGeneration=*/0);
 
   // We don't need to do identifier table lookups in C++ modules (we preload
   // all interesting declarations, and don't need to use the scope for name

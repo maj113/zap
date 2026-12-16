@@ -841,38 +841,8 @@ private:
 
   SwitchCaseMapTy *CurrSwitchCaseStmts;
 
-  /// The number of source location entries de-serialized from
-  /// the PCH file.
-  unsigned NumSLocEntriesRead = 0;
-
   /// The number of source location entries in the chain.
   unsigned TotalNumSLocEntries = 0;
-
-  /// The number of statements (and expressions) de-serialized
-  /// from the chain.
-  unsigned NumStatementsRead = 0;
-
-  /// The total number of statements (and expressions) stored
-  /// in the chain.
-  unsigned TotalNumStatements = 0;
-
-  /// The number of macros de-serialized from the chain.
-  unsigned NumMacrosRead = 0;
-
-  /// The total number of macros stored in the chain.
-  unsigned TotalNumMacros = 0;
-
-  /// The number of lookups into identifier tables.
-  unsigned NumIdentifierLookups = 0;
-
-  /// The number of lookups into identifier tables that succeed.
-  unsigned NumIdentifierLookupHits = 0;
-
-  /// Number of lexical decl contexts read/total.
-  unsigned NumLexicalDeclContextsRead = 0, TotalLexicalDeclContexts = 0;
-
-  /// Number of visible decl contexts read/total.
-  unsigned NumVisibleDeclContextsRead = 0, TotalVisibleDeclContexts = 0;
 
   /// Total size of modules, in bits, currently loaded
   uint64_t TotalModulesSizeInBits = 0;
@@ -1609,9 +1579,6 @@ public:
   /// This function will provide all of the external definitions to
   /// the ASTConsumer.
   void StartTranslationUnit(ASTConsumer *Consumer) override;
-
-  /// Print some statistics about AST usage.
-  void PrintStats() override;
 
   /// Dump information about the AST reader to standard error.
   void dump();

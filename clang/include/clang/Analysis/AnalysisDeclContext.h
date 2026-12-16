@@ -71,12 +71,6 @@ public:
   /// \returns The post-order view of the CFG, built on first use, or nullptr
   /// if there is no CFG.
   PostOrderCFGView *getPostOrderCFGView();
-
-  /// \returns Whether we have built a CFG for this analysis context.
-  ///
-  /// \note This doesn't correspond to whether or not a valid CFG exists, it
-  /// corresponds to whether we *attempted* to build one.
-  bool isCFGBuilt() const { return builtCFG; }
 };
 
 } // namespace clang

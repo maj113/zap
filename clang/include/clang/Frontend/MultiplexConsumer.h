@@ -45,7 +45,6 @@ public:
   void AssignInheritanceModel(CXXRecordDecl *RD) override;
   void HandleVTable(CXXRecordDecl *RD) override;
   ASTMutationListener *GetASTMutationListener() override;
-  void PrintStats() override;
   bool shouldSkipFunctionBody(Decl *D) override;
 
   // SemaConsumer

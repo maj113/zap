@@ -1449,10 +1449,6 @@ protected:
   using ExprIterator = CastIterator<Expr>;
   using ConstExprIterator = ConstCastIterator<Expr>;
 
-private:
-  /// Whether statistic collection is enabled.
-  static bool StatisticsEnabled;
-
 protected:
   /// Construct an empty statement.
   explicit Stmt(StmtClass SC, EmptyShell) : Stmt(SC) {}
@@ -1470,7 +1466,6 @@ public:
     static_assert(sizeof(*this) % alignof(void *) == 0,
                   "Insufficient alignment!");
     StmtBits.sClass = SC;
-    if (StatisticsEnabled) Stmt::addStmtClass(SC);
   }
 
   StmtClass getStmtClass() const {
@@ -1485,11 +1480,6 @@ public:
   SourceRange getSourceRange() const LLVM_READONLY;
   SourceLocation getBeginLoc() const LLVM_READONLY;
   SourceLocation getEndLoc() const LLVM_READONLY;
-
-  // global temp stats (until we have a per-module visitor)
-  static void addStmtClass(const StmtClass s);
-  static void EnableStatistics();
-  static void PrintStats();
 
   /// \returns the likelihood of a set of attributes.
   static Likelihood getLikelihood(ArrayRef<const Attr *> Attrs);

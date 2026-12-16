@@ -859,14 +859,11 @@ void clang::runUninitializedVariablesAnalysis(
     const DeclContext &dc,
     const CFG &cfg,
     AnalysisDeclContext &ac,
-    UninitVariablesHandler &handler,
-    UninitVariablesAnalysisStats &stats) {
+    UninitVariablesHandler &handler) {
   CFGBlockValues vals(cfg);
   vals.computeSetOfDeclarations(dc);
   if (vals.hasNoDeclarations())
     return;
-
-  stats.NumVariablesAnalyzed = vals.getNumEntries();
 
   // Precompute which expressions are uses and which are initializations.
   ClassifyRefs classification(ac);
@@ -894,7 +891,6 @@ void clang::runUninitializedVariablesAnalysis(
     // Did the block change?
     bool changed = runOnBlock(block, cfg, ac, vals,
                               classification, wasAnalyzed, PBH);
-    ++stats.NumBlockVisits;
     if (changed || !previouslyVisited[block->getBlockID()])
       worklist.enqueueSuccessors(block);
     previouslyVisited[block->getBlockID()] = true;
@@ -905,10 +901,8 @@ void clang::runUninitializedVariablesAnalysis(
 
   // Run through the blocks one more time, and report uninitialized variables.
   for (const auto *block : cfg)
-    if (PBH.hadUse[block->getBlockID()]) {
+    if (PBH.hadUse[block->getBlockID()])
       runOnBlock(block, cfg, ac, vals, classification, wasAnalyzed, handler);
-      ++stats.NumBlockVisits;
-    }
 }
 
 UninitVariablesHandler::~UninitVariablesHandler() = default;

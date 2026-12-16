@@ -128,15 +128,9 @@ public:
   virtual void handleSelfInit(const VarDecl *vd) {}
 };
 
-struct UninitVariablesAnalysisStats {
-  unsigned NumVariablesAnalyzed;
-  unsigned NumBlockVisits;
-};
-
 void runUninitializedVariablesAnalysis(const DeclContext &dc, const CFG &cfg,
                                        AnalysisDeclContext &ac,
-                                       UninitVariablesHandler &handler,
-                                       UninitVariablesAnalysisStats &stats);
+                                       UninitVariablesHandler &handler);
 
 } // namespace clang
 

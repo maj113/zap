@@ -20,8 +20,7 @@ namespace clang {
 
   /// Parse the main file known to the preprocessor, producing an
   /// abstract syntax tree.
-  void ParseAST(Sema &S, bool PrintStats = false,
-                bool SkipFunctionBodies = false);
+  void ParseAST(Sema &S, bool SkipFunctionBodies = false);
 
 }  // end namespace clang
 

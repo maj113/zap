@@ -143,7 +143,6 @@ void FileManager::addAncestorsAsVirtualDirs(StringRef Path) {
     // There's no real directory at the given path.
     // Add the virtual directory to the cache.
     NamedDirEnt.second = makeDirEntry();
-    ++NumVirtualDirs;
   } else {
     // There is the real directory
     DirectoryEntry *&UDE = getRealDirEntry(Status);
@@ -159,8 +158,6 @@ FileManager::getDirectoryRefImpl(StringRef DirName, bool CacheFailure) {
   SmallString<8> DirNameStr;
   normalizeCacheKey(DirName, DirNameStr);
 
-  ++NumDirLookups;
-
   // See if there was already an entry in the map.  Note that the map
   // contains both virtual and real directories.
   auto SeenDirInsertResult =
@@ -172,7 +169,6 @@ FileManager::getDirectoryRefImpl(StringRef DirName, bool CacheFailure) {
   }
 
   // We've not seen this before. Fill it in.
-  ++NumDirCacheMisses;
   auto &NamedDirEnt = *SeenDirInsertResult.first;
   assert(!NamedDirEnt.second && "should be newly-created");
 
@@ -227,8 +223,6 @@ llvm::ErrorOr<FileEntryRef> FileManager::getFileRefImpl(StringRef Filename,
                                                         bool openFile,
                                                         bool CacheFailure,
                                                         bool IsText) {
-  ++NumFileLookups;
-
   // See if there is already an entry in the map.
   auto SeenFileInsertResult =
       SeenFileEntries.insert({Filename, std::errc::no_such_file_or_directory});
@@ -239,7 +233,6 @@ llvm::ErrorOr<FileEntryRef> FileManager::getFileRefImpl(StringRef Filename,
   }
 
   // We've not seen this before. Fill it in.
-  ++NumFileCacheMisses;
   auto *NamedFileEnt = &*SeenFileInsertResult.first;
   assert(!NamedFileEnt->second && "should be newly-created");
 
@@ -347,8 +340,6 @@ llvm::Expected<FileEntryRef> FileManager::getSTDIN() {
 
 FileEntryRef FileManager::getVirtualFileRef(StringRef Filename, off_t Size,
                                             time_t ModificationTime) {
-  ++NumFileLookups;
-
   // See if there is already an entry in the map for an existing file.
   auto &NamedFileEnt = *SeenFileEntries.insert(
       {Filename, std::errc::no_such_file_or_directory}).first;
@@ -356,7 +347,6 @@ FileEntryRef FileManager::getVirtualFileRef(StringRef Filename, off_t Size,
     return FileEntryRef(NamedFileEnt);
 
   // We've not seen this before, or the file is cached as non-existent.
-  ++NumFileCacheMisses;
   addAncestorsAsVirtualDirs(Filename);
   FileEntry *UFE = nullptr;
 
@@ -401,7 +391,6 @@ FileEntryRef FileManager::getVirtualFileRef(StringRef Filename, off_t Size,
   } else {
     // File does not exist, create a virtual entry.
     UFE = &makeFileEntry();
-    ++NumVirtualFiles;
   }
 
   NamedFileEnt.second = FileEntryRef::MapValue(*UFE, *DirInfo);
@@ -708,7 +697,6 @@ std::error_code FileManager::getStatValue(StringRef Path,
   } else if (isForDir || !F) {
     // If this is a directory or a file descriptor is not needed, just go to the
     // file system.
-    ++NumStatCalls;
     RetCode = llvm::sys::fs::status(Path, Status);
     // Another spelling of the directory (other separators, "." components)
     // takes this status as a known one, without a file system call.
@@ -730,7 +718,6 @@ std::error_code FileManager::getStatValue(StringRef Path,
     // Because of this, check to see if the file exists with 'open', which
     // gets the stat info too. A listed regular file needs neither its real
     // path nor the stat info.
-    ++NumOpenCalls;
     bool ListedFile = Listed && !ListedName.empty() &&
                       Listed->type() == llvm::sys::fs::file_type::regular_file;
     RealName->clear();
@@ -793,7 +780,6 @@ StringRef FileManager::getCanonicalName(StringRef &Cache, StringRef Name) {
 
   SmallString<256> AbsPathBuf;
   SmallString<256> RealPathBuf;
-  ++NumRealPathCalls;
   if (!llvm::sys::fs::real_path(Name, RealPathBuf)) {
     if (is_style_windows(llvm::sys::path::Style::native)) {
       // For Windows paths, only use the real path if it doesn't resolve
@@ -818,23 +804,4 @@ StringRef FileManager::getCanonicalName(StringRef &Cache, StringRef Name) {
 
   Cache = CanonicalName;
   return CanonicalName;
-}
-
-void FileManager::PrintStats() const {
-  llvm::errs() << "\n*** File Manager Stats:\n";
-  llvm::errs() << UniqueRealFiles.size() << " real files found, "
-               << UniqueRealDirs.size() << " real dirs found.\n";
-  llvm::errs() << NumVirtualFiles << " virtual files found, "
-               << NumVirtualDirs << " virtual dirs found.\n";
-  llvm::errs() << NumDirLookups << " dir lookups, "
-               << NumDirCacheMisses << " dir cache misses.\n";
-  llvm::errs() << NumFileLookups << " file lookups, "
-               << NumFileCacheMisses << " file cache misses.\n";
-
-  llvm::errs() << "\n*** File System Stats:\n"
-               << NumStatCalls << " status() calls\n"
-               << NumOpenCalls << " openFileForRead() calls\n"
-               << NumRealPathCalls << " getRealPath() calls\n";
-
-  //llvm::errs() << PagesMapped << BytesOfPagesMapped << FSLookups;
 }

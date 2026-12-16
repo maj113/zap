@@ -148,10 +148,6 @@ public:
   /// translation unit involving this external AST source.
   void StartTranslationUnit(ASTConsumer *Consumer) override;
 
-  /// Print any statistics that have been gathered regarding
-  /// the external AST source.
-  void PrintStats() override;
-
   /// Perform layout on the given record.
   ///
   /// This routine allows the external AST source to provide an specific
