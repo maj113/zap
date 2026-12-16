@@ -323,8 +323,14 @@ bool CXXRecordDecl::lookupInBases(BaseMatchesCallback BaseMatches,
   //
   // FIXME: This is an O(N^2) algorithm, but DPG doesn't see an easy
   // way to make it any faster.
-  Paths.Paths.remove_if([&Paths](const CXXBasePath &Path) {
-    for (const CXXBasePathElement &PE : Path) {
+  //
+  // The kept paths move to the front of the array, before the current one.
+  // A removed path no longer hides the paths after it: the check walks the
+  // kept paths, then the current one and the paths after it.
+  SmallVectorImpl<CXXBasePath> &All = Paths.Paths;
+  unsigned Kept = 0;
+  auto IsHidden = [&](unsigned Current) {
+    for (const CXXBasePathElement &PE : All[Current]) {
       if (!PE.Base->isVirtual())
         continue;
 
@@ -336,9 +342,11 @@ bool CXXRecordDecl::lookupInBases(BaseMatchesCallback BaseMatches,
       // subobject of a virtual base. Check whether this virtual
       // base is a subobject of any other path; if so, then the
       // declaration in this path are hidden by that patch.
-      for (const CXXBasePath &HidingP : Paths) {
+      for (unsigned I = 0, E = All.size(); I != E; ++I) {
+        if (I == Kept)
+          I = Current;
         auto *HidingClass =
-            HidingP.back().Base->getType()->getAsCXXRecordDecl();
+            All[I].back().Base->getType()->getAsCXXRecordDecl();
         if (!HidingClass)
           break;
 
@@ -347,7 +355,15 @@ bool CXXRecordDecl::lookupInBases(BaseMatchesCallback BaseMatches,
       }
     }
     return false;
-  });
+  };
+  for (unsigned Current = 0, E = All.size(); Current != E; ++Current) {
+    if (IsHidden(Current))
+      continue;
+    if (Kept != Current)
+      All[Kept] = std::move(All[Current]);
+    ++Kept;
+  }
+  All.truncate(Kept);
 
   return true;
 }
