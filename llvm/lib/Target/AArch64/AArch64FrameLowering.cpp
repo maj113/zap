@@ -343,6 +343,113 @@ bool AArch64FrameLowering::isProfitableForNoCSROpt(const Function &F) const {
   return BackendOpts.AArch64IPRANoCSR;
 }
 
+/// The registers that a callee save or restore at an SP offset stores or
+/// loads (one or a pair), with its offset; none for other instructions.
+static unsigned calleeSaveRegs(const MachineInstr &MI, bool Store,
+                               MCRegister (&Regs)[2], int64_t &Offset) {
+  unsigned N;
+  switch (MI.getOpcode()) {
+  case AArch64::STPXi:
+  case AArch64::STPDi:
+  case AArch64::STPQi:
+    N = Store ? 2 : 0;
+    break;
+  case AArch64::LDPXi:
+  case AArch64::LDPDi:
+  case AArch64::LDPQi:
+    N = Store ? 0 : 2;
+    break;
+  case AArch64::STRXui:
+  case AArch64::STRDui:
+  case AArch64::STRQui:
+    N = Store ? 1 : 0;
+    break;
+  case AArch64::LDRXui:
+  case AArch64::LDRDui:
+  case AArch64::LDRQui:
+    N = Store ? 0 : 1;
+    break;
+  default:
+    return 0;
+  }
+  if (!N || MI.getOperand(N).getReg() != AArch64::SP ||
+      !MI.getOperand(N + 1).isImm())
+    return 0;
+  for (unsigned I = 0; I != N; ++I)
+    Regs[I] = MI.getOperand(I).getReg().asMCReg();
+  Offset = MI.getOperand(N + 1).getImm();
+  return N;
+}
+
+/// llvm-pe: drops the saves of \p Regs (callee-saved registers that no caller
+/// needs, see IPRACalleeSaves.cpp): each prologue store at an SP offset of a
+/// pair or a single register that all go, with its load in every epilogue.
+/// Their slots stay unused, so no offset changes. LR and FP stay, and so does
+/// the store that allocates the save area (pre-indexed) with its load. Frames
+/// that an unwinder describes and SVE frames stay as they are, and a save
+/// whose restore an epilogue does not show (a frame helper) stays.
+void AArch64FrameLowering::dropCalleeSaves(MachineFunction &MF,
+                                           BitVector &Regs) const {
+  const auto *AFI = MF.getInfo<AArch64FunctionInfo>();
+  if (MF.needsFrameMoves() || MF.needsWinCFI() || MF.hasEHFunclets() ||
+      !AFI->hasCalculatedStackSizeSVE() || AFI->hasSVEStackSize()) {
+    Regs.reset();
+    return;
+  }
+  Regs.reset(AArch64::LR);
+  Regs.reset(AArch64::FP);
+
+  struct Save {
+    MachineInstr *MI;
+    MCRegister Regs[2];
+    unsigned N;
+    int64_t Offset;
+  };
+  SmallVector<Save, 8> Saves;
+  SmallVector<MachineBasicBlock *, 4> Epilogues;
+  for (MachineBasicBlock &MBB : MF) {
+    bool InEpilogue = false;
+    for (MachineInstr &MI : MBB) {
+      InEpilogue |= MI.getFlag(MachineInstr::FrameDestroy);
+      if (!MI.getFlag(MachineInstr::FrameSetup))
+        continue;
+      Save S{&MI, {}, 0, 0};
+      S.N = calleeSaveRegs(MI, /*Store=*/true, S.Regs, S.Offset);
+      if (S.N && all_of(ArrayRef(S.Regs, S.N),
+                        [&](MCRegister R) { return Regs.test(R.id()); }))
+        Saves.push_back(S);
+    }
+    if (InEpilogue)
+      Epilogues.push_back(&MBB);
+  }
+
+  BitVector Drop(Regs.size());
+  SmallVector<MachineInstr *, 8> Restores;
+  for (const Save &S : Saves) {
+    Restores.clear();
+    for (MachineBasicBlock *MBB : Epilogues)
+      for (MachineInstr &MI : *MBB) {
+        MCRegister R[2];
+        int64_t Offset;
+        if (MI.getFlag(MachineInstr::FrameDestroy) &&
+            calleeSaveRegs(MI, /*Store=*/false, R, Offset) == S.N &&
+            Offset == S.Offset && R[0] == S.Regs[0] &&
+            (S.N == 1 || R[1] == S.Regs[1])) {
+          Restores.push_back(&MI);
+          break;
+        }
+      }
+    if (Restores.size() != Epilogues.size())
+      continue;
+    S.MI->eraseFromParent();
+    for (MachineInstr *MI : Restores)
+      MI->eraseFromParent();
+    for (unsigned I = 0; I != S.N; ++I)
+      Drop.set(S.Regs[I].id());
+  }
+  Regs = Drop;
+}
+
 /// Returns true if a homogeneous prolog or epilog code can be emitted
 /// for the size optimization. If possible, a frame helper call is injected.
 /// When Exit block is given, this check is for epilog.
