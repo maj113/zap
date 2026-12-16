@@ -7306,10 +7306,7 @@ void Sema::CheckCompletedCXXClass(Scope *S, CXXRecordDecl *Record) {
 
   llvm::SmallDenseMap<OverloadedOperatorKind,
                       llvm::SmallVector<const FunctionDecl *, 2>, 4>
-      TypeAwareDecls{{OO_New, {}},
-                     {OO_Array_New, {}},
-                     {OO_Delete, {}},
-                     {OO_Array_New, {}}};
+      TypeAwareDecls;
   for (auto *D : Record->decls()) {
     const FunctionDecl *FnDecl = D->getAsFunction();
     if (!FnDecl || !FnDecl->isTypeAwareOperatorNewOrDelete())
@@ -7317,6 +7314,10 @@ void Sema::CheckCompletedCXXClass(Scope *S, CXXRecordDecl *Record) {
     assert(FnDecl->getDeclName().isAnyOperatorNewOrDelete());
     TypeAwareDecls[FnDecl->getOverloadedOperator()].push_back(FnDecl);
   }
+  // Without type-aware allocation operators there is nothing to match. The
+  // map then stays empty and inline; the checks below add the missing kinds.
+  if (TypeAwareDecls.empty())
+    return;
   auto CheckMismatchedTypeAwareAllocators =
       [this, &TypeAwareDecls, Record](OverloadedOperatorKind NewKind,
                                       OverloadedOperatorKind DeleteKind) {
