@@ -228,7 +228,6 @@ public:
     return CompactUnwindDwarfEHFrameOnly;
   }
 
-  virtual unsigned getTextSectionAlignment() const { return 4; }
   MCSection *getTextSection() const { return TextSection; }
   MCSection *getDataSection() const { return DataSection; }
   MCSection *getBSSSection() const { return BSSSection; }

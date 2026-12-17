@@ -506,8 +506,6 @@ public:
   virtual bool areEqualRegs(const MCParsedAsmOperand &Op1,
                             const MCParsedAsmOperand &Op2) const;
 
-  // Return whether this parser uses assignment statements with equals tokens
-  virtual bool equalIsAsmAssignment() { return true; };
   // Return whether this start of statement identifier is a label
   virtual bool isLabel(AsmToken &Token) { return true; };
   // Return whether this parser accepts the given token as start of statement.
@@ -519,21 +517,6 @@ public:
                                        MCContext &Ctx) {
     return nullptr;
   }
-
-  // For actions that have to be performed before a label is emitted
-  virtual void doBeforeLabelEmit(MCSymbol *Symbol, SMLoc IDLoc) {}
-  
-  virtual void onLabelParsed(MCSymbol *Symbol) {}
-
-  /// Ensure that all previously parsed instructions have been emitted to the
-  /// output streamer, if the target does not emit them immediately.
-  virtual void flushPendingInstructions(MCStreamer &Out) {}
-
-  // For any initialization at the beginning of parsing.
-  virtual void onBeginOfFile() {}
-
-  // For any checks or cleanups at the end of parsing.
-  virtual void onEndOfFile() {}
 };
 
 } // end namespace llvm

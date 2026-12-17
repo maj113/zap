@@ -926,8 +926,6 @@ bool AsmParser::Run(bool NoInitialTextSection, bool NoFinalize) {
     (void)InsertResult;
   }
 
-  getTargetParser().onBeginOfFile();
-
   // While we have input, parse each statement.
   while (Lexer.isNot(AsmToken::Eof)) {
     ParseStatementInfo Info(&AsmStrRewrites);
@@ -947,7 +945,6 @@ bool AsmParser::Run(bool NoInitialTextSection, bool NoFinalize) {
       eatToEndOfStatement();
   }
 
-  getTargetParser().onEndOfFile();
   printPendingErrors();
 
   // All errors should have been emitted.
@@ -1810,8 +1807,6 @@ bool AsmParser::parseStatement(ParseStatementInfo &Info,
     if (discardLTOSymbol(IDVal))
       return false;
 
-    getTargetParser().doBeforeLabelEmit(Sym, IDLoc);
-
     // Emit the label.
     if (!getTargetParser().isParsingMSInlineAsm())
       Out.emitLabel(Sym, IDLoc);
@@ -1822,14 +1817,12 @@ bool AsmParser::parseStatement(ParseStatementInfo &Info,
       MCGenDwarfLabelEntry::Make(Sym, &getStreamer(), getSourceManager(),
                                  IDLoc);
 
-    getTargetParser().onLabelParsed(Sym);
-
     return false;
   }
 
   // Check for an assignment statement.
   //   ::= identifier '='
-  if (Lexer.is(AsmToken::Equal) && getTargetParser().equalIsAsmAssignment()) {
+  if (Lexer.is(AsmToken::Equal)) {
     Lex();
     return parseAssignment(IDVal, AssignmentKind::Equal);
   }
@@ -1853,8 +1846,6 @@ bool AsmParser::parseStatement(ParseStatementInfo &Info,
     //    all the directives that behave in a target and platform independent
     //    manner, or at least have a default behavior that's shared between
     //    all targets and platforms.
-
-    getTargetParser().flushPendingInstructions(getStreamer());
 
     ParseStatus TPDirectiveReturn = getTargetParser().parseDirective(ID);
     assert(TPDirectiveReturn.isFailure() == hasPendingError() &&

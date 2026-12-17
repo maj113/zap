@@ -286,10 +286,6 @@ public:
   /// Return a unique ID for the current function.
   unsigned getFunctionNumber() const;
 
-  /// Return symbol for the function pseudo stack if the stack frame is not a
-  /// register based.
-  virtual const MCSymbol *getFunctionFrameSymbol() const { return nullptr; }
-
   MCSymbol *getFunctionBegin() const { return CurrentFnBegin; }
   MCSymbol *getFunctionEnd() const { return CurrentFnEnd; }
 
@@ -439,12 +435,7 @@ public:
   virtual void emitJumpTableInfo();
 
   /// Emit the specified global variable to the .s file.
-  virtual void emitGlobalVariable(const GlobalVariable *GV);
-
-  /// Emit the specified global variable to the .s file, with an explicit
-  /// alignment granule applied to both address and size.
-  virtual void emitGlobalVariable(const GlobalVariable *GV,
-                                  MaybeAlign AlignmentGranule);
+  void emitGlobalVariable(const GlobalVariable *GV);
 
   /// Check to see if the specified global is a special global used by LLVM. If
   /// so, emit it and return true, otherwise do nothing and return false.
@@ -568,8 +559,7 @@ public:
   /// Return true if the basic block has exactly one predecessor and the control
   /// transfer mechanism between the predecessor and this block is a
   /// fall-through.
-  virtual bool
-  isBlockOnlyReachableByFallthrough(const MachineBasicBlock *MBB) const;
+  bool isBlockOnlyReachableByFallthrough(const MachineBasicBlock *MBB) const;
 
   /// Targets can override this to customize the output of IMPLICIT_DEF
   /// instructions in verbose mode.
@@ -727,9 +717,6 @@ public:
   /// Emit an integer value corresponding to the call site encoding
   void emitCallSiteValue(uint64_t Value, unsigned Encoding) const;
 
-  /// Get the value for DW_AT_APPLE_isa. Zero if no isa encoding specified.
-  virtual unsigned getISAEncoding() { return 0; }
-
   /// Emit the directive and value for debug thread local expression
   ///
   /// \p Value - The value to emit.
@@ -828,19 +815,6 @@ public:
                                 const MCSubtargetInfo *EndInfo,
                                 const MachineInstr *MI);
 
-  /// Emit necessary directives to allow use of instructions that are permitted
-  /// by target features enabled by STI, but are not permitted by target
-  /// features enabled by the global subtarget (TM.getSubTargetInfo()).
-  /// Returns whether anything was emitted.
-  virtual bool emitTargetFeaturePush(const MCSubtargetInfo &STI) {
-    return false;
-  }
-
-  /// Emit necessary directives to restore target feature state.
-  /// The \p DidPush argument is the result of the prior emitTargetFeaturePush()
-  /// call.
-  virtual void emitTargetFeaturePop(const MCSubtargetInfo &STI, bool DidPush) {}
-
   /// This emits visibility information about symbol, if this is supported by
   /// the target.
   void emitVisibility(MCSymbol *Sym, unsigned Visibility,
@@ -915,15 +889,6 @@ protected:
   virtual bool shouldEmitWeakSwiftAsyncExtendedFramePointerFlags() const {
     return false;
   }
-
-  /// Returns a optional minimum alignment that applies to both the address and
-  /// the allocation size of the global. This is used for systems like CHERI and
-  /// MTE that impose a minimum alignment, and require globals to be padded to
-  /// that alignment.
-  virtual MaybeAlign
-  getRequiredGlobalAlignmentGranule(const GlobalVariable &GV) {
-    return std::nullopt;
-  };
 };
 
 } // end namespace llvm

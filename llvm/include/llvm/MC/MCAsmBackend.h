@@ -166,22 +166,8 @@ public:
   // of padding bytes.
   virtual bool relaxAlign(MCFragment &F, unsigned &Size) { return false; }
   virtual bool relaxDwarfLineAddr(MCFragment &) const { return false; }
-  virtual bool relaxDwarfCFA(MCFragment &) const { return false; }
-
-  // Defined by linker relaxation targets to possibly emit LEB128 relocations
-  // and set Value at the relocated location.
-  virtual std::pair<bool, bool> relaxLEB128(MCFragment &,
-                                            int64_t &Value) const {
-    return std::make_pair(false, false);
-  }
 
   /// @}
-
-  /// Returns the minimum size of a nop in bytes on this target. The assembler
-  /// will use this to emit excess padding in situations where the padding
-  /// required for simple alignment would be less than the minimum nop size.
-  ///
-  virtual unsigned getMinimumNopSize() const { return 1; }
 
   /// Returns the maximum size of a nop in bytes on this target.
   ///

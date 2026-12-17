@@ -780,12 +780,8 @@ void MCAssembler::relaxAlign(MCFragment &F) {
   uint64_t Offset = F.Offset + F.getFixedSize();
   unsigned Size = offsetToAlignment(Offset, F.getAlignment());
   bool AlignFixup = false;
-  if (F.hasAlignEmitNops()) {
+  if (F.hasAlignEmitNops())
     AlignFixup = getBackend().relaxAlign(F, Size);
-    if (!AlignFixup)
-      while (Size % getBackend().getMinimumNopSize())
-        Size += F.getAlignment().value();
-  }
   if (!AlignFixup && Size > F.getAlignMaxBytesToEmit())
     Size = 0;
   F.VarContentStart = F.getFixedSize();
@@ -879,18 +875,12 @@ void MCAssembler::relaxLEB(MCFragment &F) {
                  ? F.getLEBValue().evaluateKnownAbsolute(Value, *this)
                  : F.getLEBValue().evaluateAsAbsolute(Value, *this);
   if (!Abs) {
-    bool Relaxed, UseZeroPad;
-    std::tie(Relaxed, UseZeroPad) = getBackend().relaxLEB128(F, Value);
-    if (!Relaxed) {
-      reportError(F.getLEBValue().getLoc(),
-                  Twine(F.isLEBSigned() ? ".s" : ".u") +
-                      "leb128 expression is not absolute");
-      F.setLEBValue(MCConstantExpr::create(0, Context));
-    }
+    reportError(F.getLEBValue().getLoc(),
+                Twine(F.isLEBSigned() ? ".s" : ".u") +
+                    "leb128 expression is not absolute");
+    F.setLEBValue(MCConstantExpr::create(0, Context));
     uint8_t Tmp[10]; // maximum size: ceil(64/7)
     PadTo = std::max(PadTo, encodeULEB128(uint64_t(Value), Tmp));
-    if (UseZeroPad)
-      Value = 0;
   }
   uint8_t Data[16];
   size_t Size = 0;
@@ -1018,9 +1008,6 @@ void MCAssembler::relaxDwarfLineAddr(MCFragment &F) {
 }
 
 void MCAssembler::relaxDwarfCallFrameFragment(MCFragment &F) {
-  if (getBackend().relaxDwarfCFA(F))
-    return;
-
   MCContext &Context = getContext();
   int64_t Value;
   bool Abs = F.getDwarfAddrDelta().evaluateAsAbsolute(Value, *this);
