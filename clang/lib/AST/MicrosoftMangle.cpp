@@ -317,11 +317,13 @@ class MicrosoftCXXNameMangler {
   BackRefVec NameBackReferences;
   llvm::SmallString<256> BackRefText;
 
-  typedef llvm::DenseMap<const void *, unsigned> ArgBackRefMap;
+  // A mangler lives for one name and its maps hold a few entries each (at
+  // most 10 function argument back references), so they start inline.
+  typedef llvm::SmallDenseMap<const void *, unsigned, 8> ArgBackRefMap;
   ArgBackRefMap FunArgBackReferences;
   ArgBackRefMap TemplateArgBackReferences;
 
-  typedef llvm::DenseMap<const void *, StringRef> TemplateArgStringMap;
+  typedef llvm::SmallDenseMap<const void *, StringRef, 8> TemplateArgStringMap;
   TemplateArgStringMap TemplateArgStrings;
   llvm::BumpPtrAllocator TemplateArgStringStorageAlloc;
   llvm::StringSaver TemplateArgStringStorage;
