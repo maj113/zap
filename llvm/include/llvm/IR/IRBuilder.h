@@ -15,6 +15,7 @@
 #define LLVM_IR_IRBUILDER_H
 
 #include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/FunctionExtras.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/Twine.h"
@@ -43,7 +44,6 @@
 #include "llvm/Support/Compiler.h"
 #include <cassert>
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <utility>
 
@@ -70,10 +70,10 @@ public:
 /// Provides an 'InsertHelper' that calls a user-provided callback after
 /// performing the default insertion.
 class IRBuilderCallbackInserter : public IRBuilderDefaultInserter {
-  std::function<void(Instruction *)> Callback;
+  unique_function<void(Instruction *) const> Callback;
 
 public:
-  IRBuilderCallbackInserter(std::function<void(Instruction *)> Callback)
+  IRBuilderCallbackInserter(unique_function<void(Instruction *) const> Callback)
       : Callback(std::move(Callback)) {}
 
   void InsertHelper(Instruction *I, const Twine &Name,
@@ -2650,7 +2650,7 @@ public:
   [[deprecated("Use the overload taking Module instead")]]
   IRBuilder(LLVMContext &C, FolderTy Folder, InserterTy Inserter)
       : IRBuilderBase(C, this->Folder, CallInsertHelper), Folder(Folder),
-        Inserter(Inserter) {}
+        Inserter(std::move(Inserter)) {}
 
   [[deprecated("Use the overload taking Module instead")]]
   IRBuilder(LLVMContext &C, FolderTy Folder)
@@ -2662,7 +2662,7 @@ public:
 
   IRBuilder(Module &M, FolderTy Folder, InserterTy Inserter)
       : IRBuilderBase(M.getContext(), this->Folder, CallInsertHelper),
-        Folder(Folder), Inserter(Inserter) {}
+        Folder(Folder), Inserter(std::move(Inserter)) {}
 
   IRBuilder(Module &M, FolderTy Folder)
       : IRBuilderBase(M.getContext(), this->Folder, CallInsertHelper),
@@ -2703,7 +2703,7 @@ public:
   IRBuilder(BasicBlock::iterator IP, FolderTy Folder, InserterTy Inserter)
       : IRBuilderBase(IP.getNodeParent()->getContext(), this->Folder,
                       CallInsertHelper),
-        Folder(Folder), Inserter(Inserter) {
+        Folder(Folder), Inserter(std::move(Inserter)) {
     SetInsertPoint(IP);
   }
 
