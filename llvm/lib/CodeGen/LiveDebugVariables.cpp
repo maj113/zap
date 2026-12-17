@@ -566,11 +566,13 @@ class LiveDebugVariables::LDVImpl {
   /// Collection of stored debug instructions, preserved until after regalloc.
   SmallVector<InstrPos, 32> StashedDebugInstrs;
 
+#ifndef NDEBUG
   /// Whether emitDebugValues is called.
   bool EmitDone = false;
 
   /// Whether the machine function is modified during the pass.
   bool ModifiedMF = false;
+#endif
 
   /// All allocated UserValue instances.
   SmallVector<std::unique_ptr<UserValue>, 8> userValues;
@@ -652,11 +654,13 @@ public:
     userLabels.clear();
     virtRegToEqClass.clear();
     userVarMap.clear();
+#ifndef NDEBUG
     // Make sure we call emitDebugValues if the machine function was modified.
     assert((!ModifiedMF || EmitDone) &&
            "Dbg values are not emitted in LDV");
     EmitDone = false;
     ModifiedMF = false;
+#endif
   }
 
   /// Map virtual register to an equivalence class.
@@ -1297,7 +1301,9 @@ bool LiveDebugVariables::LDVImpl::runOnMachineFunction(MachineFunction &mf,
     RegToPHIIdx[Reg].push_back(PHIIt.first);
   }
 
+#ifndef NDEBUG
   ModifiedMF = Changed;
+#endif
   return Changed;
 }
 
@@ -2090,7 +2096,9 @@ void LiveDebugVariables::LDVImpl::emitDebugValues(VirtRegMap *VRM) {
     }
   }
 
+#ifndef NDEBUG
   EmitDone = true;
+#endif
   Cache.clear();
 }
 
