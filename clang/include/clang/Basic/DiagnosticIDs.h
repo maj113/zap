@@ -23,7 +23,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
 
 namespace clang {
 class DiagnosticsEngine;
@@ -423,7 +422,7 @@ public:
   /// \returns A list of all diagnostics flags as they would be written in a
   /// command line invocation including their `no-` variants. For example:
   /// `{"-Wempty-body", "-Wno-empty-body", ...}`
-  static std::vector<std::string> getDiagnosticFlags();
+  static SmallVector<std::string, 0> getDiagnosticFlags();
 
   /// Get the set of all diagnostic IDs in the group with the given name.
   ///
@@ -434,7 +433,7 @@ public:
 
   /// Get the set of all diagnostic IDs.
   static void getAllDiagnostics(diag::Flavor Flavor,
-                                std::vector<diag::kind> &Diags);
+                                SmallVectorImpl<diag::kind> &Diags);
 
   /// Get the diagnostic option with the closest edit distance to the
   /// given group name.

@@ -18,16 +18,16 @@
 #include <cstddef>
 #include <string>
 #include <utility>
-#include <vector>
 
 namespace clang {
 
 class TextDiagnosticBuffer : public DiagnosticConsumer {
 public:
-  using DiagList = std::vector<std::pair<SourceLocation, std::string>>;
+  using DiagList = SmallVector<std::pair<SourceLocation, std::string>, 0>;
   using iterator = DiagList::iterator;
 
-  using AllDiagList = std::vector<std::pair<DiagnosticsEngine::Level, size_t>>;
+  using AllDiagList =
+      SmallVector<std::pair<DiagnosticsEngine::Level, size_t>, 0>;
 
 private:
   DiagList Errors, Warnings, Remarks, Notes;

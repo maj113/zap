@@ -663,8 +663,8 @@ StringRef DiagnosticIDs::getWarningOptionForDiag(unsigned DiagID) {
   return StringRef();
 }
 
-std::vector<std::string> DiagnosticIDs::getDiagnosticFlags() {
-  std::vector<std::string> Res{"-W", "-Wno-"};
+SmallVector<std::string, 0> DiagnosticIDs::getDiagnosticFlags() {
+  SmallVector<std::string, 0> Res{"-W", "-Wno-"};
   for (StringRef Name : DiagGroupNames) {
     if (Name.empty())
       continue;
@@ -749,7 +749,7 @@ void DiagnosticIDs::setGroupSeverity(StringRef Group, diag::Severity Sev) {
 }
 
 void DiagnosticIDs::getAllDiagnostics(diag::Flavor Flavor,
-                                      std::vector<diag::kind> &Diags) {
+                                      SmallVectorImpl<diag::kind> &Diags) {
   for (unsigned i = 0; i != StaticDiagInfoSize; ++i)
     if (StaticDiagInfo[i].getFlavor() == Flavor)
       Diags.push_back(StaticDiagInfo[i].DiagID);

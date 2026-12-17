@@ -1746,7 +1746,7 @@ bool Driver::HandleImmediateArgs(Compilation &C) {
   }
 
   if (C.getArgs().hasArg(options::OPT_print_diagnostic_options)) {
-    std::vector<std::string> Flags = DiagnosticIDs::getDiagnosticFlags();
+    SmallVector<std::string, 0> Flags = DiagnosticIDs::getDiagnosticFlags();
     for (std::size_t I = 0; I != Flags.size(); I += 2)
       llvm::outs() << "  " << Flags[I] << "\n  " << Flags[I + 1] << "\n\n";
     return false;

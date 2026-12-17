@@ -44,7 +44,6 @@
 #include <memory>
 #include <string>
 #include <utility>
-#include <vector>
 
 using namespace clang;
 
@@ -393,7 +392,7 @@ void DiagnosticsEngine::setSeverityForAll(diag::Flavor Flavor,
                                           diag::Severity Map,
                                           SourceLocation Loc) {
   // Get all the diagnostics.
-  std::vector<diag::kind> AllDiags;
+  SmallVector<diag::kind, 0> AllDiags;
   DiagnosticIDs::getAllDiagnostics(Flavor, AllDiags);
 
   // Set the mapping.

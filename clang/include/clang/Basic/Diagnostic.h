@@ -39,7 +39,6 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 namespace llvm {
 class Error;
@@ -537,7 +536,7 @@ private:
 
   /// Keeps the DiagState that was active during each diagnostic 'push'
   /// so we can get back at it when we 'pop'.
-  std::vector<DiagState *> DiagStateOnPushStack;
+  SmallVector<DiagState *, 0> DiagStateOnPushStack;
 
   DiagState *GetCurDiagState() const {
     return DiagStatesByLoc.getCurDiagState();
