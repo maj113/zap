@@ -84,11 +84,15 @@ private:
   const std::optional<InlineCost> OIC;
 
   void markRecorded() {
+#ifndef NDEBUG
     assert(!Recorded && "Recording should happen exactly once");
     Recorded = true;
+#endif
   }
 
+#ifndef NDEBUG
   bool Recorded = false;
+#endif
 };
 
 /// Gives the inliner its advice: the mandatory decision, or the cost-based one

@@ -759,8 +759,10 @@ private:
   // Position of counter that remains to be read.
   uint32_t CountPosition = 0;
 
+#ifndef NDEBUG
   // Total size of the profile count for this function.
   uint32_t ProfileCountSize = 0;
+#endif
 
   // ProfileRecord for this function.
   NamedInstrProfRecord ProfileRecord;
@@ -843,7 +845,9 @@ bool PGOUseFunc::setInstrumentedCounts(
       CountValue = 1;
     Info.setBBInfoCount(CountValue);
   }
+#ifndef NDEBUG
   ProfileCountSize = CountFromProfile.size();
+#endif
   CountPosition = I;
 
   // Set the edge count and update the count of unknown edges for BBs.

@@ -1860,9 +1860,11 @@ public:
   MDAttachmentStore Metadatas;
   /// Index of first free Metadatas entry, linked list via MDAttachment::Next.
   unsigned MetadataRecycleHead = 0;
+#ifndef NDEBUG
   /// Number of currently unused metadata entries. Only used/updated in debug
   /// builds to ensure that all metadata attachments are properly freed.
   unsigned MetadataRecycleSize = 0;
+#endif
 
   /// Collection of per-GlobalObject sections used in this context.
   DenseMap<const GlobalObject *, StringRef> GlobalObjectSections;
