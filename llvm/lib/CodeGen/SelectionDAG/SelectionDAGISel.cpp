@@ -100,10 +100,6 @@ using namespace llvm;
 #define ISEL_DUMP_DEBUG_TYPE DEBUG_TYPE "-dump"
 
 #ifndef NDEBUG
-static constexpr bool DumpSortedDAG = false;
-#endif
-
-#ifndef NDEBUG
 #define ISEL_DUMP(X)                                                           \
   do {                                                                         \
     if (llvm::DebugFlag &&                                                     \
@@ -662,7 +658,7 @@ void SelectionDAGISel::CodeGenAndEmitDAG() {
   ISEL_DUMP(dbgs() << "\nInitial selection DAG: "
                    << printMBBReference(*FuncInfo->MBB) << " '" << BlockName
                    << "'\n";
-            CurDAG->dump(DumpSortedDAG));
+            CurDAG->dump());
 
   // Run the DAG combiner in pre-legalize mode.
   {
@@ -672,7 +668,7 @@ void SelectionDAGISel::CodeGenAndEmitDAG() {
   ISEL_DUMP(dbgs() << "\nOptimized lowered selection DAG: "
                    << printMBBReference(*FuncInfo->MBB) << " '" << BlockName
                    << "'\n";
-            CurDAG->dump(DumpSortedDAG));
+            CurDAG->dump());
 
   // Second step, hack on the DAG until it only uses operations and types that
   // the target supports.
@@ -685,7 +681,7 @@ void SelectionDAGISel::CodeGenAndEmitDAG() {
   ISEL_DUMP(dbgs() << "\nType-legalized selection DAG: "
                    << printMBBReference(*FuncInfo->MBB) << " '" << BlockName
                    << "'\n";
-            CurDAG->dump(DumpSortedDAG));
+            CurDAG->dump());
 
   // Only allow creation of legal node types.
   CurDAG->NewNodesMustHaveLegalTypes = true;
@@ -699,7 +695,7 @@ void SelectionDAGISel::CodeGenAndEmitDAG() {
     ISEL_DUMP(dbgs() << "\nOptimized type-legalized selection DAG: "
                      << printMBBReference(*FuncInfo->MBB) << " '" << BlockName
                      << "'\n";
-              CurDAG->dump(DumpSortedDAG));
+              CurDAG->dump());
   }
 
   {
@@ -710,7 +706,7 @@ void SelectionDAGISel::CodeGenAndEmitDAG() {
     ISEL_DUMP(dbgs() << "\nVector-legalized selection DAG: "
                      << printMBBReference(*FuncInfo->MBB) << " '" << BlockName
                      << "'\n";
-              CurDAG->dump(DumpSortedDAG));
+              CurDAG->dump());
 
     {
       CurDAG->LegalizeTypes();
@@ -719,7 +715,7 @@ void SelectionDAGISel::CodeGenAndEmitDAG() {
     ISEL_DUMP(dbgs() << "\nVector/type-legalized selection DAG: "
                      << printMBBReference(*FuncInfo->MBB) << " '" << BlockName
                      << "'\n";
-              CurDAG->dump(DumpSortedDAG));
+              CurDAG->dump());
 
     // Run the DAG combiner in post-type-legalize mode.
     {
@@ -729,7 +725,7 @@ void SelectionDAGISel::CodeGenAndEmitDAG() {
     ISEL_DUMP(dbgs() << "\nOptimized vector-legalized selection DAG: "
                      << printMBBReference(*FuncInfo->MBB) << " '" << BlockName
                      << "'\n";
-              CurDAG->dump(DumpSortedDAG));
+              CurDAG->dump());
   }
 
   {
@@ -739,7 +735,7 @@ void SelectionDAGISel::CodeGenAndEmitDAG() {
   ISEL_DUMP(dbgs() << "\nLegalized selection DAG: "
                    << printMBBReference(*FuncInfo->MBB) << " '" << BlockName
                    << "'\n";
-            CurDAG->dump(DumpSortedDAG));
+            CurDAG->dump());
 
   // Run the DAG combiner in post-legalize mode.
   {
@@ -749,7 +745,7 @@ void SelectionDAGISel::CodeGenAndEmitDAG() {
   ISEL_DUMP(dbgs() << "\nOptimized legalized selection DAG: "
                    << printMBBReference(*FuncInfo->MBB) << " '" << BlockName
                    << "'\n";
-            CurDAG->dump(DumpSortedDAG));
+            CurDAG->dump());
 
   if (OptLevel != CodeGenOptLevel::None)
     ComputeLiveOutVRegInfo();
@@ -763,7 +759,7 @@ void SelectionDAGISel::CodeGenAndEmitDAG() {
   ISEL_DUMP(dbgs() << "\nSelected selection DAG: "
                    << printMBBReference(*FuncInfo->MBB) << " '" << BlockName
                    << "'\n";
-            CurDAG->dump(DumpSortedDAG));
+            CurDAG->dump());
 
   // Schedule machine code.
   if (!Scheduler) {

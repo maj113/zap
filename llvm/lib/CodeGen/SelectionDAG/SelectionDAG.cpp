@@ -12732,47 +12732,6 @@ unsigned SelectionDAG::AssignTopologicalOrder() {
   return DAGSize;
 }
 
-void SelectionDAG::getTopologicallyOrderedNodes(
-    SmallVectorImpl<const SDNode *> &SortedNodes) const {
-  SortedNodes.clear();
-  // Node -> remaining number of outstanding operands.
-  DenseMap<const SDNode *, unsigned> RemainingOperands;
-
-  // Put nodes without any operands into SortedNodes first.
-  for (const SDNode &N : allnodes()) {
-    checkForCycles(&N, this);
-    unsigned NumOperands = N.getNumOperands();
-    if (NumOperands == 0)
-      SortedNodes.push_back(&N);
-    else
-      // Record their total number of outstanding operands.
-      RemainingOperands[&N] = NumOperands;
-  }
-
-  // A node is pushed into SortedNodes when all of its operands (predecessors in
-  // the graph) are also in SortedNodes.
-  for (unsigned i = 0U; i < SortedNodes.size(); ++i) {
-    const SDNode *N = SortedNodes[i];
-    for (const SDNode *U : N->users()) {
-      // HandleSDNode is never part of a DAG and therefore has no entry in
-      // RemainingOperands.
-      if (U->getOpcode() == ISD::HANDLENODE)
-        continue;
-      unsigned &NumRemOperands = RemainingOperands[U];
-      assert(NumRemOperands && "Invalid number of remaining operands");
-      --NumRemOperands;
-      if (!NumRemOperands)
-        SortedNodes.push_back(U);
-    }
-  }
-
-  assert(SortedNodes.size() == AllNodes.size() && "Node count mismatch");
-  assert(SortedNodes.front()->getOpcode() == ISD::EntryToken &&
-         "First node in topological sort is not the entry token");
-  assert(SortedNodes.front()->getNumOperands() == 0 &&
-         "First node in topological sort has operands");
-}
-
 /// AddDbgValue - Add a dbg_value SDNode. If SD is non-null that means the
 /// value is produced by SD.
 void SelectionDAG::AddDbgValue(SDDbgValue *DB, bool isParameter) {

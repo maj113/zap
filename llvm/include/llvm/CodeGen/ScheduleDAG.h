@@ -574,12 +574,6 @@ class TargetRegisterInfo;
     SUnit EntrySU;                      ///< Special node for the region entry.
     SUnit ExitSU;                       ///< Special node for the region exit.
 
-#ifdef NDEBUG
-    static const bool StressSched = false;
-#else
-    bool StressSched;
-#endif
-
     // This class is designed to be passed by reference only. Copy constructor
     // is declared as deleted here to make the derived classes have deleted
     // implicit-declared copy constructor, which suppresses the warnings from

@@ -1204,21 +1204,6 @@ namespace {
 
 class RegReductionPQBase;
 
-#ifndef NDEBUG
-template<class SF>
-struct reverse_sort {
-  SF &SortFunc;
-
-  reverse_sort(SF &sf) : SortFunc(sf) {}
-
-  bool operator()(SUnit* left, SUnit* right) const {
-    // reverse left/right rather than simply !SortFunc(left, right)
-    // to expose different paths in the comparison logic.
-    return SortFunc(right, left);
-  }
-};
-#endif // NDEBUG
-
 // src_ls_rr_sort - Priority function for source order scheduler.
 struct src_ls_rr_sort {
   RegReductionPQBase *SPQ;
@@ -1289,7 +1274,7 @@ protected:
 };
 
 template<class SF>
-static SUnit *popFromQueueImpl(SmallVectorImpl<SUnit *> &Q, SF &Picker) {
+static SUnit *popFromQueue(SmallVectorImpl<SUnit *> &Q, SF &Picker) {
   unsigned BestIdx = 0;
   // Only compute the cost for the first 1000 items in the queue, to avoid
   // excessive compile-times for very large queues.
@@ -1302,19 +1287,6 @@ static SUnit *popFromQueueImpl(SmallVectorImpl<SUnit *> &Q, SF &Picker) {
     std::swap(Q[BestIdx], Q.back());
   Q.pop_back();
   return V;
-}
-
-template<class SF>
-SUnit *popFromQueue(SmallVectorImpl<SUnit *> &Q, SF &Picker,
-                    ScheduleDAG *DAG) {
-#ifndef NDEBUG
-  if (DAG->StressSched) {
-    reverse_sort<SF> RPicker(Picker);
-    return popFromQueueImpl(Q, RPicker);
-  }
-#endif
-  (void)DAG;
-  return popFromQueueImpl(Q, Picker);
 }
 
 //===----------------------------------------------------------------------===//
@@ -1335,7 +1307,7 @@ public:
   SUnit *pop() override {
     if (Queue.empty()) return nullptr;
 
-    SUnit *V = popFromQueue(Queue, Picker, scheduleDAG);
+    SUnit *V = popFromQueue(Queue, Picker);
     V->NodeQueueId = 0;
     return V;
   }
@@ -1346,7 +1318,7 @@ public:
     SmallVector<SUnit *, 0> DumpQueue(Queue);
     src_ls_rr_sort DumpPicker = Picker;
     while (!DumpQueue.empty()) {
-      SUnit *SU = popFromQueue(DumpQueue, DumpPicker, scheduleDAG);
+      SUnit *SU = popFromQueue(DumpQueue, DumpPicker);
       dbgs() << "Height " << SU->getHeight() << ": ";
       DAG->dumpNode(*SU);
     }

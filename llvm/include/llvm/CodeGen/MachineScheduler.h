@@ -809,7 +809,6 @@ public:
   LLVM_ABI SUnit *pickOnlyChoice();
 
   /// Dump the state of the information that tracks resource usage.
-  LLVM_ABI void dumpReservedCycles() const;
   LLVM_ABI void dumpScheduledState() const;
 };
 

@@ -64,10 +64,6 @@ using namespace llvm;
 // maps will be done.
 static constexpr unsigned HugeRegion = 500;
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-static constexpr bool SchedPrintCycles = false;
-#endif
-
 ScheduleDAGInstrs::ScheduleDAGInstrs(MachineFunction &mf,
                                      const MachineLoopInfo *mli,
                                      bool RemoveKillFlags)
@@ -1018,9 +1014,6 @@ void ScheduleDAGInstrs::fixupKills(MachineBasicBlock &MBB) {
 void ScheduleDAGInstrs::dumpNode(const SUnit &SU) const {
 #if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
   dumpNodeName(SU);
-  if (SchedPrintCycles)
-    dbgs() << " [TopReadyCycle = " << SU.TopReadyCycle
-           << ", BottomReadyCycle = " << SU.BotReadyCycle << "]";
   dbgs() << ": ";
   SU.getInstr()->dump();
 #endif

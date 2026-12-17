@@ -1746,10 +1746,6 @@ public:
   LLVM_ABI SDValue makeEquivalentMemoryOrdering(LoadSDNode *OldLoad,
                                                 SDValue NewMemOp);
 
-  /// Get all the nodes in their topological order without modifying any states.
-  LLVM_ABI void getTopologicallyOrderedNodes(
-      SmallVectorImpl<const SDNode *> &SortedNodes) const;
-
   /// Topological-sort the AllNodes list and a
   /// assign a unique node id for each node in the DAG based on their
   /// topological order. Returns the number of nodes.
@@ -1801,13 +1797,7 @@ public:
   LLVM_ABI void salvageDebugInfo(SDNode &N);
 
   /// Dump the textual format of this DAG. Nodes are not sorted.
-  /// Note that we overload it instead of using default value so that it is
-  /// convenient to be called from debuggers.
   LLVM_ABI void dump() const;
-
-  /// Dump the textual format of this DAG. Print nodes in sorted orders if \p
-  /// Sorted is true.
-  LLVM_ABI void dump(bool Sorted) const;
 
   /// In most cases this function returns the ABI alignment for a given type,
   /// except for illegal vector types where the alignment exceeds that of the
