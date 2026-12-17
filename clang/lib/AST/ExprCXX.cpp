@@ -1851,10 +1851,10 @@ bool MaterializeTemporaryExpr::isUsableInConstantExpressions(
          VD->isUsableInConstantExpressions(Context);
 }
 
-TypeTraitExpr::TypeTraitExpr(
-    QualType T, SourceLocation Loc, TypeTrait Kind,
-    ArrayRef<TypeSourceInfo *> Args, SourceLocation RParenLoc,
-    std::variant<bool, APValue, ComparisonCategoryResult> Value)
+TypeTraitExpr::TypeTraitExpr(QualType T, SourceLocation Loc, TypeTrait Kind,
+                             ArrayRef<TypeSourceInfo *> Args,
+                             SourceLocation RParenLoc, bool BoolValue,
+                             APValue *Value, bool IsComparisonResult)
     : Expr(TypeTraitExprClass, T, VK_PRValue, OK_Ordinary), Loc(Loc),
       RParenLoc(RParenLoc) {
   assert(Kind <= TT_Last && "invalid enum value!");
@@ -1863,19 +1863,12 @@ TypeTraitExpr::TypeTraitExpr(
   assert(static_cast<unsigned>(Kind) == TypeTraitExprBits.Kind &&
          "TypeTraitExprBits.Kind overflow!");
 
-  TypeTraitExprBits.IsBooleanTypeTrait = std::holds_alternative<bool>(Value);
-  TypeTraitExprBits.IsComparisonResult =
-      std::holds_alternative<ComparisonCategoryResult>(Value);
-  if (TypeTraitExprBits.IsBooleanTypeTrait)
-    TypeTraitExprBits.Value = std::get<bool>(Value);
-  else {
-    if (auto *CCR = std::get_if<ComparisonCategoryResult>(&Value)) {
-      llvm::APSInt EncodedValue = llvm::APSInt::get(llvm::to_underlying(*CCR));
-      ::new (getTrailingObjects<APValue>()) APValue(std::move(EncodedValue));
-    } else
-      ::new (getTrailingObjects<APValue>())
-          APValue(std::get<APValue>(std::move(Value)));
-  }
+  TypeTraitExprBits.IsBooleanTypeTrait = Value == nullptr;
+  TypeTraitExprBits.IsComparisonResult = IsComparisonResult;
+  if (!Value)
+    TypeTraitExprBits.Value = BoolValue;
+  else
+    ::new (getTrailingObjects<APValue>()) APValue(std::move(*Value));
 
   TypeTraitExprBits.NumArgs = Args.size();
   assert(Args.size() == TypeTraitExprBits.NumArgs &&
@@ -1905,7 +1898,9 @@ TypeTraitExpr *TypeTraitExpr::Create(const ASTContext &C, QualType T,
                                      bool Value) {
   void *Mem =
       C.Allocate(totalSizeToAlloc<APValue, TypeSourceInfo *>(0, Args.size()));
-  return new (Mem) TypeTraitExpr(T, Loc, Kind, Args, RParenLoc, Value);
+  return new (Mem) TypeTraitExpr(T, Loc, Kind, Args, RParenLoc, Value,
+                                 /*Value=*/nullptr,
+                                 /*IsComparisonResult=*/false);
 }
 
 TypeTraitExpr *TypeTraitExpr::Create(const ASTContext &C, QualType T,
@@ -1914,7 +1909,9 @@ TypeTraitExpr *TypeTraitExpr::Create(const ASTContext &C, QualType T,
                                      SourceLocation RParenLoc, APValue Value) {
   void *Mem =
       C.Allocate(totalSizeToAlloc<APValue, TypeSourceInfo *>(1, Args.size()));
-  return new (Mem) TypeTraitExpr(T, Loc, Kind, Args, RParenLoc, Value);
+  return new (Mem) TypeTraitExpr(T, Loc, Kind, Args, RParenLoc,
+                                 /*BoolValue=*/false, &Value,
+                                 /*IsComparisonResult=*/false);
 }
 
 TypeTraitExpr *TypeTraitExpr::Create(const ASTContext &C, QualType T,
@@ -1924,7 +1921,10 @@ TypeTraitExpr *TypeTraitExpr::Create(const ASTContext &C, QualType T,
                                      ComparisonCategoryResult Value) {
   void *Mem =
       C.Allocate(totalSizeToAlloc<APValue, TypeSourceInfo *>(1, Args.size()));
-  return new (Mem) TypeTraitExpr(T, Loc, Kind, Args, RParenLoc, Value);
+  APValue Encoded(llvm::APSInt::get(llvm::to_underlying(Value)));
+  return new (Mem) TypeTraitExpr(T, Loc, Kind, Args, RParenLoc,
+                                 /*BoolValue=*/false, &Encoded,
+                                 /*IsComparisonResult=*/true);
 }
 
 TypeTraitExpr *TypeTraitExpr::CreateDeserialized(const ASTContext &C,

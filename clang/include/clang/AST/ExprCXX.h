@@ -54,7 +54,6 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
-#include <variant>
 
 namespace clang {
 
@@ -2794,9 +2793,11 @@ class TypeTraitExpr final
   ///  The location of the closing parenthesis.
   SourceLocation RParenLoc;
 
+  /// A boolean trait when \p Value is null (its result is \p BoolValue);
+  /// otherwise the trait's value, moved into the expression.
   TypeTraitExpr(QualType T, SourceLocation Loc, TypeTrait Kind,
                 ArrayRef<TypeSourceInfo *> Args, SourceLocation RParenLoc,
-                std::variant<bool, APValue, ComparisonCategoryResult> Value);
+                bool BoolValue, APValue *Value, bool IsComparisonResult);
 
   TypeTraitExpr(EmptyShell Empty, bool IsStoredAsBool);
 
