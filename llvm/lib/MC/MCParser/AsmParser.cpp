@@ -1108,26 +1108,9 @@ bool AsmParser::parsePrimaryExpr(const MCExpr *&Res, SMLoc &EndLoc,
   case AsmToken::Identifier: {
     StringRef Identifier;
     if (parseIdentifier(Identifier)) {
-      // We may have failed but '$'|'*' may be a valid token in context of
-      // the current PC.
-      if (getTok().is(AsmToken::Dollar) || getTok().is(AsmToken::Star)) {
-        bool ShouldGenerateTempSymbol = false;
-        if (getTok().is(AsmToken::Dollar) && MAI.getDollarIsPC())
-          ShouldGenerateTempSymbol = true;
-
-        if (!ShouldGenerateTempSymbol)
-          return Error(FirstTokenLoc, "invalid token in expression");
-
-        // Eat the '$'|'*' token.
-        Lex();
-        // This is either a '$'|'*' reference, which references the current PC.
-        // Emit a temporary label to the streamer and refer to it.
-        MCSymbol *Sym = Ctx.createTempSymbol();
-        Out.emitLabel(Sym);
-        Res = MCSymbolRefExpr::create(Sym, getContext());
-        EndLoc = FirstTokenLoc;
-        return false;
-      }
+      // '$' and '*' do not name the current PC.
+      if (getTok().is(AsmToken::Dollar) || getTok().is(AsmToken::Star))
+        return Error(FirstTokenLoc, "invalid token in expression");
     }
     // Parse an optional relocation specifier.
     std::pair<StringRef, StringRef> Split;

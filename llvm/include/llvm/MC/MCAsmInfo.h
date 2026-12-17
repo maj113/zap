@@ -97,14 +97,6 @@ protected:
   /// constants into comdat sections.
   bool HasCOFFComdatConstants = false;
 
-  /// This is the maximum possible length of an instruction, which is needed to
-  /// compute the size of an inline asm.  Defaults to 4.
-  unsigned MaxInstLength = 4;
-
-  /// The '$' token, when not referencing an identifier or constant, refers to
-  /// the current PC.  Defaults to false.
-  bool DollarIsPC = false;
-
   /// This string, if specified, is used to separate instructions from each
   /// other when on the same line.  Defaults to ';'
   const char *SeparatorString = ";";
@@ -112,17 +104,6 @@ protected:
   /// This indicates the comment string used by the assembler.  Defaults to
   /// "#"
   StringRef CommentString = "#";
-
-  /// This indicates whether to allow additional "comment strings" to be lexed
-  /// as a comment. Setting this attribute to true, will ensure that C-style
-  /// line comments (// ..), C-style block comments (/* .. */), and "#" are
-  /// all treated as comments in addition to the string specified by the
-  /// CommentString attribute.
-  /// Default is true.
-  bool AllowAdditionalComments = true;
-
-  /// This is appended to emitted labels.  Defaults to ":"
-  const char *LabelSuffix = ":";
 
   // Do we need to create a local symbol for .size?
   bool NeedsLocalForSize = false;
@@ -150,27 +131,6 @@ protected:
   /// Defaults to false.
   bool AllowAtInName = false;
 
-  /// This is true if the assembler allows the "?" character at the start of
-  /// of a string to be lexed as an AsmToken::Identifier.
-  /// If the AsmLexer determines that the string can be lexed as a possible
-  /// comment, setting this option will have no effect, and the string will
-  /// still be lexed as a comment.
-  bool AllowQuestionAtStartOfIdentifier = false;
-
-  /// This is true if the assembler allows the "$" character at the start of
-  /// of a string to be lexed as an AsmToken::Identifier.
-  /// If the AsmLexer determines that the string can be lexed as a possible
-  /// comment, setting this option will have no effect, and the string will
-  /// still be lexed as a comment.
-  bool AllowDollarAtStartOfIdentifier = false;
-
-  /// This is true if the assembler allows the "@" character at the start of
-  /// a string to be lexed as an AsmToken::Identifier.
-  /// If the AsmLexer determines that the string can be lexed as a possible
-  /// comment, setting this option will have no effect, and the string will
-  /// still be lexed as a comment.
-  bool AllowAtAtStartOfIdentifier = false;
-
   /// This is true if data region markers should be printed as
   /// ".data_region/.end_data_region" directives. If false, use "$d/$a" labels
   /// instead.
@@ -187,21 +147,9 @@ protected:
   /// "\t.zero\t"
   const char *ZeroDirective = "\t.zero\t";
 
-  /// This directive allows emission of an ascii string with the standard C
-  /// escape characters embedded into it.  If a target doesn't support this, it
-  /// can be set to null. Defaults to "\t.ascii\t"
-  const char *AsciiDirective = "\t.ascii\t";
-
-  /// If not null, this allows for special handling of zero terminated strings
-  /// on this target.  This is commonly supported as ".asciz".  If a target
-  /// doesn't support this, it can be set to null.  Defaults to "\t.asciz\t"
-  const char *AscizDirective = "\t.asciz\t";
-
-  /// These directives are used to output some unit of integer data to the
-  /// current section.  If a data directive is set to null, smaller data
-  /// directives will be used to emit the large sizes.  Defaults to "\t.byte\t",
-  /// "\t.short\t", "\t.long\t", "\t.quad\t"
-  const char *Data8bitsDirective = "\t.byte\t";
+  /// These directives are used to output 16, 32 and 64 bits of integer data
+  /// to the current section. Defaults to "\t.short\t", "\t.long\t",
+  /// "\t.quad\t"; 8 bits always use "\t.byte\t".
   const char *Data16bitsDirective = "\t.short\t";
   const char *Data32bitsDirective = "\t.long\t";
   const char *Data64bitsDirective = "\t.quad\t";
@@ -222,10 +170,6 @@ protected:
   bool AlignmentIsInBytes = true;
 
   //===--- Global Variable Emission Directives --------------------------===//
-
-  /// This is the directive used to declare a global entity. Defaults to
-  /// ".globl".
-  const char *GlobalDirective = "\t.globl\t";
 
   /// True if the expression
   ///   .long f - g
@@ -260,9 +204,6 @@ protected:
   /// True if this target supports the MachO .no_dead_strip directive.  Defaults
   /// to false.
   bool HasNoDeadStrip = false;
-
-  /// Used to declare a global as being a weak symbol. Defaults to ".weak".
-  const char *WeakDirective = "\t.weak\t";
 
   /// This directive, if non-null, is used to declare a global as being a weak
   /// undefined symbol.  Defaults to nullptr.
@@ -312,10 +253,6 @@ protected:
   /// True if target uses @ (expr@specifier) for relocation specifiers.
   bool UseAtForSpecifier = false;
 
-  /// True if the target supports flags in ".loc" directive, false if only
-  /// location is allowed.
-  bool SupportsExtendedDwarfLocDirective = true;
-
   //===--- Prologue State ----------------------------------------------===//
 
   std::vector<MCCFIInstruction> InitialFrameState;
@@ -340,9 +277,6 @@ protected:
 
   /// Preserve Comments in assembly
   bool PreserveAsmComments = true;
-
-  /// The column (zero-based) at which asm comments should be printed.
-  unsigned CommentColumn = 40;
 
   /// True if the integrated assembler should interpret 'a >> b' constant
   /// expressions as logical rather than arithmetic.
@@ -389,7 +323,7 @@ public:
 
   // Data directive accessors.
 
-  const char *getData8bitsDirective() const { return Data8bitsDirective; }
+  const char *getData8bitsDirective() const { return "\t.byte\t"; }
   const char *getData16bitsDirective() const { return Data16bitsDirective; }
   const char *getData32bitsDirective() const { return Data32bitsDirective; }
   const char *getData64bitsDirective() const { return Data64bitsDirective; }
@@ -453,20 +387,9 @@ public:
   bool hasCOFFAssociativeComdats() const { return HasCOFFAssociativeComdats; }
   bool hasCOFFComdatConstants() const { return HasCOFFComdatConstants; }
 
-  /// Returns the maximum possible encoded instruction size in bytes. If \p STI
-  /// is null, this should be the maximum size for any subtarget.
-  virtual unsigned getMaxInstLength(const MCSubtargetInfo *STI = nullptr) const {
-    return MaxInstLength;
-  }
-
-  bool getDollarIsPC() const { return DollarIsPC; }
   const char *getSeparatorString() const { return SeparatorString; }
 
-  unsigned getCommentColumn() const { return CommentColumn; }
-
   StringRef getCommentString() const { return CommentString; }
-  bool shouldAllowAdditionalComments() const { return AllowAdditionalComments; }
-  const char *getLabelSuffix() const { return LabelSuffix; }
 
   bool needsLocalForSize() const { return NeedsLocalForSize; }
   StringRef getInternalSymbolPrefix() const { return InternalSymbolPrefix; }
@@ -492,15 +415,6 @@ public:
                : AssemblerDialect;
   }
   bool doesAllowAtInName() const { return AllowAtInName; }
-  bool doesAllowQuestionAtStartOfIdentifier() const {
-    return AllowQuestionAtStartOfIdentifier;
-  }
-  bool doesAllowAtAtStartOfIdentifier() const {
-    return AllowAtAtStartOfIdentifier;
-  }
-  bool doesAllowDollarAtStartOfIdentifier() const {
-    return AllowDollarAtStartOfIdentifier;
-  }
   bool doesSupportDataRegionDirectives() const {
     return UseDataRegionDirectives;
   }
@@ -508,10 +422,7 @@ public:
   bool hasLEB128Directives() const { return HasLEB128Directives; }
 
   const char *getZeroDirective() const { return ZeroDirective; }
-  const char *getAsciiDirective() const { return AsciiDirective; }
-  const char *getAscizDirective() const { return AscizDirective; }
   bool getAlignmentIsInBytes() const { return AlignmentIsInBytes; }
-  const char *getGlobalDirective() const { return GlobalDirective; }
 
   bool doesSetDirectiveSuppressReloc() const {
     return SetDirectiveSuppressesReloc;
@@ -530,7 +441,6 @@ public:
   bool hasSingleParameterDotFile() const { return HasSingleParameterDotFile; }
   bool hasIdentDirective() const { return HasIdentDirective; }
   bool hasNoDeadStrip() const { return HasNoDeadStrip; }
-  const char *getWeakDirective() const { return WeakDirective; }
   const char *getWeakRefDirective() const { return WeakRefDirective; }
 
   bool hasWeakDefCanBeHiddenDirective() const {
@@ -589,9 +499,6 @@ public:
 
   bool doDwarfFDESymbolsUseAbsDiff() const { return DwarfFDESymbolsUseAbsDiff; }
   bool useAtForSpecifier() const { return UseAtForSpecifier; }
-  bool supportsExtendedDwarfLocDirective() const {
-    return SupportsExtendedDwarfLocDirective;
-  }
 
   void addInitialFrameState(const MCCFIInstruction &Inst);
 
@@ -612,9 +519,7 @@ public:
   }
 
   /// Set whether assembly (inline or otherwise) should be parsed.
-  virtual void setUseIntegratedAssembler(bool Value) {
-    UseIntegratedAssembler = Value;
-  }
+  void setUseIntegratedAssembler(bool Value) { UseIntegratedAssembler = Value; }
 
   /// Set whether target want to use AsmParser to parse inlineasm.
   void setParseInlineAsmUsingAsmParser(bool Value) {
@@ -639,14 +544,6 @@ public:
   }
   virtual bool evaluateAsRelocatableImpl(const MCSpecifierExpr &, MCValue &Res,
                                          const MCAssembler *Asm) const;
-
-  /// True if the instruction is stored in multiple halfwords, with
-  /// the high-order half appearing first in memory regardless of target
-  /// endianness, to distinguish it from instructions occupying only one
-  /// halfword. Examples are the Thumb variant of Arm, microMIPS, and nanoMIPS.
-  virtual bool usesCompInstByteOrder(const MCSubtargetInfo &STI) const {
-    return false;
-  }
 };
 
 } // end namespace llvm

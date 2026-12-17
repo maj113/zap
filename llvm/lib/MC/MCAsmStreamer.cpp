@@ -38,6 +38,9 @@
 
 using namespace llvm;
 
+/// The column (zero-based) at which asm comments are printed.
+static constexpr unsigned CommentColumn = 40;
+
 MCAsmBaseStreamer::MCAsmBaseStreamer(MCContext &Context,
                                      std::unique_ptr<MCCodeEmitter> Emitter,
                                      std::unique_ptr<MCAsmBackend> AsmBackend)
@@ -76,17 +79,7 @@ void MCAsmBaseStreamer::addEncodingComment(const MCInst &Inst,
     for (unsigned J = 0; J != Info.TargetSize; ++J) {
       unsigned Index = F.getOffset() * 8 + Info.TargetOffset + J;
       assert(Index < Code.size() * 8 && "Invalid offset in fixup!");
-      if (MAI.usesCompInstByteOrder(STI) && MAI.isLittleEndian()) {
-        // Encodings that use compressed little-endian instruction
-        // byte-order need special mapping.  Higher order halfword of a
-        // 32-bit instruction is emitted first, followed by lower
-        // halfword, *even* in little-endian mode.  Bytes within each
-        // half-word still follow machine endianness.
-        // <msb>AA_BB_CC_DD  encodes as <low-address>BB_AA_DD_CC
-        auto Idx = (Index + (Code.size() == 4 ? 16 : 0)) % (Code.size() * 8);
-        FixupMap[Idx] = 1 + I;
-      } else
-        FixupMap[Index] = 1 + I;
+      FixupMap[Index] = 1 + I;
     }
   }
 
@@ -565,7 +558,7 @@ void MCAsmStreamer::EmitCommentsAndEOL() {
          "Comment array not newline terminated");
   do {
     // Emit a line of comments.
-    OS.PadToColumn(MAI->getCommentColumn());
+    OS.PadToColumn(CommentColumn);
     size_t Position = Comments.find('\n');
     OS << MAI->getCommentString() << ' ' << Comments.substr(0, Position) <<'\n';
 
@@ -676,7 +669,7 @@ void MCAsmStreamer::emitLabel(MCSymbol *Symbol, SMLoc Loc) {
     Symbol->setOffset(0);
 
   Symbol->print(OS, MAI);
-  OS << MAI->getLabelSuffix();
+  OS << ':';
 
   EmitEOL();
 }
@@ -847,7 +840,7 @@ bool MCAsmStreamer::emitSymbolAttribute(MCSymbol *Symbol,
     EmitEOL();
     return true;
   case MCSA_Global: // .globl/.global
-    OS << MAI->getGlobalDirective();
+    OS << "\t.globl\t";
     break;
   case MCSA_Hidden:         OS << "\t.hidden\t";          break;
   case MCSA_IndirectSymbol: OS << "\t.indirect_symbol\t"; break;
@@ -869,7 +862,7 @@ bool MCAsmStreamer::emitSymbolAttribute(MCSymbol *Symbol,
   case MCSA_Extern:
     OS << "\t.extern\t";
     break;
-  case MCSA_Weak:           OS << MAI->getWeakDirective(); break;
+  case MCSA_Weak:           OS << "\t.weak\t"; break;
   case MCSA_WeakDefinition:
     OS << "\t.weak_definition\t";
     break;
@@ -1119,28 +1112,20 @@ void MCAsmStreamer::emitBytes(StringRef Data) {
          "Cannot emit contents before setting section!");
   if (Data.empty()) return;
 
-  const auto emitAsString = [this](StringRef Data) {
-    // If the data ends with 0 and the target supports .asciz, use it, otherwise
-    // use .ascii or a byte-list directive
-    if (MAI->getAscizDirective() && Data.back() == 0) {
-      OS << MAI->getAscizDirective();
-      Data = Data.substr(0, Data.size() - 1);
-    } else if (LLVM_LIKELY(MAI->getAsciiDirective())) {
-      OS << MAI->getAsciiDirective();
+  if (Data.size() != 1) {
+    // If the data ends with 0, use .asciz, otherwise .ascii.
+    if (Data.back() == 0) {
+      OS << "\t.asciz\t";
+      Data = Data.drop_back();
     } else {
-      return false;
+      OS << "\t.ascii\t";
     }
-
     PrintQuotedString(Data, OS);
     EmitEOL();
-    return true;
-  };
-
-  if (Data.size() != 1 && emitAsString(Data))
     return;
+  }
 
-  // Only single byte is provided or no ascii, asciz, or byte-list directives
-  // are applicable. Emit as vector of individual 8bits data elements.
+  // Only a single byte is provided. Emit it as an 8-bit data element.
   if (MCTargetStreamer *TS = getTargetStreamer()) {
     TS->emitRawBytes(Data);
     return;
@@ -1480,9 +1465,6 @@ void MCAsmStreamer::emitDwarfFile0Directive(StringRef Directory,
 /// Helper to emit common .loc directive flags, isa, and discriminator.
 void MCAsmStreamer::emitDwarfLocDirectiveFlags(unsigned Flags, unsigned Isa,
                                                unsigned Discriminator) {
-  if (!MAI->supportsExtendedDwarfLocDirective())
-    return;
-
   if (Flags & DWARF2_FLAG_BASIC_BLOCK)
     OS << " basic_block";
   if (Flags & DWARF2_FLAG_PROLOGUE_END)
@@ -1514,7 +1496,7 @@ void MCAsmStreamer::emitDwarfLocDirectiveSuffix(unsigned FileNo, unsigned Line,
 
   // Emit verbose comment if enabled.
   if (IsVerboseAsm) {
-    OS.PadToColumn(MAI->getCommentColumn());
+    OS.PadToColumn(CommentColumn);
     OS << MAI->getCommentString() << ' ';
     if (Comment.empty())
       OS << FileName << ':' << Line << ':' << Column;
@@ -1626,7 +1608,7 @@ void MCAsmStreamer::emitCVLocDirective(unsigned FunctionId, unsigned FileNo,
     OS << " is_stmt 1";
 
   if (IsVerboseAsm) {
-    OS.PadToColumn(MAI->getCommentColumn());
+    OS.PadToColumn(CommentColumn);
     OS << MAI->getCommentString() << ' ' << FileName << ':' << Line << ':'
        << Column;
   }

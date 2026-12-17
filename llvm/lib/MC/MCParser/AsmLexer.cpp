@@ -244,11 +244,6 @@ AsmToken AsmLexer::LexIdentifier() {
 ///           C-Style Comment: /* ... */
 ///           C-style Comment: // ...
 AsmToken AsmLexer::LexSlash() {
-  if (!MAI.shouldAllowAdditionalComments()) {
-    IsAtStartOfStatement = false;
-    return AsmToken(AsmToken::Slash, StringRef(TokStart, 1));
-  }
-
   switch (*CurPtr) {
   case '*':
     IsAtStartOfStatement = false;
@@ -711,8 +706,7 @@ AsmToken AsmLexer::LexToken() {
       return AsmToken(AsmToken::HashDirective, s);
     }
 
-    if (MAI.shouldAllowAdditionalComments())
-      return LexLineComment();
+    return LexLineComment();
   }
 
   if (isAtStartOfComment(TokStart)) {
@@ -796,21 +790,11 @@ AsmToken AsmLexer::LexToken() {
   case '}': return AsmToken(AsmToken::RCurly, StringRef(TokStart, 1));
   case '*': return AsmToken(AsmToken::Star, StringRef(TokStart, 1));
   case ',': return AsmToken(AsmToken::Comma, StringRef(TokStart, 1));
-  case '$': {
-    if (MAI.doesAllowDollarAtStartOfIdentifier())
-      return LexIdentifier();
-    return AsmToken(AsmToken::Dollar, StringRef(TokStart, 1));
-  }
-  case '@':
-    if (MAI.doesAllowAtAtStartOfIdentifier())
-      return LexIdentifier();
-    return AsmToken(AsmToken::At, StringRef(TokStart, 1));
+  case '$': return AsmToken(AsmToken::Dollar, StringRef(TokStart, 1));
+  case '@': return AsmToken(AsmToken::At, StringRef(TokStart, 1));
   case '#':
     return AsmToken(AsmToken::Hash, StringRef(TokStart, 1));
-  case '?':
-    if (MAI.doesAllowQuestionAtStartOfIdentifier())
-      return LexIdentifier();
-    return AsmToken(AsmToken::Question, StringRef(TokStart, 1));
+  case '?': return AsmToken(AsmToken::Question, StringRef(TokStart, 1));
   case '\\': return AsmToken(AsmToken::BackSlash, StringRef(TokStart, 1));
   case '=':
     if (*CurPtr == '=') {
