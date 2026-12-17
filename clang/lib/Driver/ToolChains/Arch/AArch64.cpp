@@ -245,7 +245,7 @@ getAArch64MicroArchFeaturesFromMcpu(const Driver &D, StringRef Mcpu,
 void aarch64::getAArch64TargetFeatures(const Driver &D,
                                        const llvm::Triple &Triple,
                                        const ArgList &Args,
-                                       std::vector<StringRef> &Features,
+                                       SmallVectorImpl<StringRef> &Features,
                                        bool ForAS, bool ForMultilib) {
   Arg *A;
   bool success = true;

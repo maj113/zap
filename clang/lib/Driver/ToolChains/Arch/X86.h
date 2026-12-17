@@ -10,11 +10,11 @@
 #define LLVM_CLANG_LIB_DRIVER_TOOLCHAINS_ARCH_X86_H
 
 #include "clang/Driver/Driver.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Option/Option.h"
 #include "llvm/TargetParser/Triple.h"
 #include <string>
-#include <vector>
 
 namespace clang {
 namespace driver {
@@ -26,7 +26,7 @@ std::string getX86TargetCPU(const Driver &D, const llvm::opt::ArgList &Args,
 
 void getX86TargetFeatures(const Driver &D, const llvm::Triple &Triple,
                           const llvm::opt::ArgList &Args,
-                          std::vector<llvm::StringRef> &Features);
+                          llvm::SmallVectorImpl<llvm::StringRef> &Features);
 
 } // end namespace x86
 } // end namespace target

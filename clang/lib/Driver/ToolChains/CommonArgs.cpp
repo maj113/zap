@@ -340,7 +340,7 @@ std::string tools::getCPUName(const Driver &D, const ArgList &Args,
 void tools::getTargetFeatures(const Driver &D, const llvm::Triple &Triple,
                               const ArgList &Args, ArgStringList &CmdArgs,
                               bool ForAS) {
-  std::vector<StringRef> Features;
+  SmallVector<StringRef, 32> Features;
   switch (Triple.getArch()) {
   default:
     break;

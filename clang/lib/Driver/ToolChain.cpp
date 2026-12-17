@@ -253,7 +253,7 @@ static void getAArch64MultilibFlags(const Driver &D,
                                           const llvm::Triple &Triple,
                                           const llvm::opt::ArgList &Args,
                                           Multilib::flags_list &Result) {
-  std::vector<StringRef> Features;
+  SmallVector<StringRef, 32> Features;
   tools::aarch64::getAArch64TargetFeatures(D, Triple, Args, Features,
                                            /*ForAS=*/false,
                                            /*ForMultilib=*/true);
