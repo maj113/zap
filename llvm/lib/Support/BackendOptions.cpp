@@ -33,8 +33,10 @@ enum class Kind : uint8_t {
   String,        // -<name>=<s> or -<name> <s>
   DebuggerTune,  // -<name>=<gdb|lldb|dbx|sce> or -<name> <...>
   VectorLibrary, // -<name>=<library> or -<name> <library>
+#ifndef NDEBUG
   DebugFlag,     // -debug[=<bool>]: DebugFlag
   DebugOnly,     // -debug-only=<type[:level],...> or -debug-only <...>
+#endif
 };
 
 struct Entry {
@@ -98,11 +100,9 @@ static constexpr Entry Table[] = {
     ENTRY("crel", Bool, Crel),
     ENTRY("implicit-mapsyms", Bool, ImplicitMapSyms),
 #ifndef NDEBUG
-    // The LLVM_DEBUG output of builds with assertions; Offset is unused for
-    // the debug kinds.
-    ENTRY("debug", DebugFlag, DebugBufferSize),
-    ENTRY("debug-only", DebugOnly, DebugBufferSize),
-    ENTRY("debug-buffer-size", Unsigned, DebugBufferSize),
+    // The LLVM_DEBUG output of builds with assertions; they set no member.
+    Entry{"debug", Kind::DebugFlag, 0},
+    Entry{"debug-only", Kind::DebugOnly, 0},
 #endif
 };
 
@@ -194,7 +194,10 @@ Error llvm::parseBackendOption(ArrayRef<const char *> Args,
 
   Consumed = 1;
   bool NeedsValue = E->K != Kind::Bool && E->K != Kind::BoolOrDefault &&
-                    E->K != Kind::Outliner && E->K != Kind::DebugFlag;
+                    E->K != Kind::Outliner;
+#ifndef NDEBUG
+  NeedsValue &= E->K != Kind::DebugFlag;
+#endif
   if (!HasValue && NeedsValue) {
     if (Args.size() < 2)
       return createStringError("for the -%s option: requires a value",
@@ -255,6 +258,7 @@ Error llvm::parseBackendOption(ArrayRef<const char *> Args,
     if (!parseChoice(Value, VectorLibraries, *static_cast<StringRef *>(Member)))
       break;
     return Error::success();
+#ifndef NDEBUG
   case Kind::DebugFlag:
     if (!parseBool(Value, B))
       break;
@@ -263,6 +267,7 @@ Error llvm::parseBackendOption(ArrayRef<const char *> Args,
   case Kind::DebugOnly:
     addDebugOnlyTypes(Value);
     return Error::success();
+#endif
   }
   return createStringError("for the -%s option: invalid value '%s'",
                            E->Name.data(), Value.str().c_str());

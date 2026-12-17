@@ -144,10 +144,6 @@ struct BackendOptions {
   // -crel and -implicit-mapsyms (-Wa,--crel, -Wa,-mmapsyms=implicit).
   bool Crel = false;
   bool ImplicitMapSyms = false;
-
-  // -debug-buffer-size=<n>: with assertions, buffer the last n characters of
-  // the -debug output until the program ends (0: print it at once).
-  unsigned DebugBufferSize = 0;
 };
 
 LLVM_ABI extern BackendOptions BackendOpts;

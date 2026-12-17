@@ -19,9 +19,9 @@
 // the LLVM_DEBUG() macro. Then, on the command line, you can specify
 // '-debug-only=foo' to enable JUST the debug information for the foo class.
 //
-// When compiling without assertions, the -debug-* options and all code in
-// LLVM_DEBUG() statements disappears, so it does not affect the runtime of the
-// code.
+// When compiling without assertions, the -debug-* options, DebugFlag and all
+// code in LLVM_DEBUG() statements disappear, so it does not affect the runtime
+// of the code.
 //
 //===----------------------------------------------------------------------===//
 
@@ -44,21 +44,11 @@ class raw_ostream;
 /// level, return false.
 LLVM_ABI bool isCurrentDebugType(const char *Type, int Level = 0);
 
-/// setCurrentDebugType - Set the current debug type, as if the -debug-only=X
-/// option were specified.  Note that DebugFlag also needs to be set to true for
-/// debug output to be produced.
-/// The debug type format is "type[:level]", where the level is an optional
-/// integer. If a level is provided, the debug output is enabled only if the
-/// user specified a level at least as high as the provided level.
-/// 0 is a special level that acts as an opt-out for this specific debug type
-/// without affecting the other debug output.
-LLVM_ABI void setCurrentDebugType(const char *Type);
-
-/// setCurrentDebugTypes - Set the current debug type, as if the
-/// -debug-only=X,Y,Z option were specified. Note that DebugFlag
-/// also needs to be set to true for debug output to be produced.
+/// This boolean is set to true if the '-debug' command line option
+/// is specified.  This should probably not be referenced directly, instead, use
+/// the DEBUG macro below.
 ///
-LLVM_ABI void setCurrentDebugTypes(const char **Types, unsigned Count);
+LLVM_ABI extern bool DebugFlag;
 
 /// DEBUG_WITH_TYPE macro - This macro should be used by passes to emit debug
 /// information.  If the '-debug' option is specified on the commandline, and if
@@ -77,30 +67,15 @@ LLVM_ABI void setCurrentDebugTypes(const char **Types, unsigned Count);
   } while (false)
 
 #else
-#define isCurrentDebugType(X) (false)
-#define setCurrentDebugType(X) do { (void)(X); } while (false)
-#define setCurrentDebugTypes(X, N) do { (void)(X); (void)(N); } while (false)
+/// Without assertions there is no -debug option.
+inline constexpr bool DebugFlag = false;
+
 #define DEBUG_WITH_TYPE(TYPE, ...)                                             \
   do {                                                                         \
   } while (false)
 #endif
 
-/// This boolean is set to true if the '-debug' command line option
-/// is specified.  This should probably not be referenced directly, instead, use
-/// the DEBUG macro below.
-///
-LLVM_ABI extern bool DebugFlag;
-
-/// EnableDebugBuffering - This defaults to false.  If true, the debug
-/// stream will install signal handlers to dump any buffered debug
-/// output.  It allows clients to selectively allow the debug stream
-/// to install signal handlers if they are certain there will be no
-/// conflict.
-///
-LLVM_ABI extern bool EnableDebugBuffering;
-
-/// dbgs() - This returns a reference to a raw_ostream for debugging
-/// messages.  If debugging is disabled it returns errs().  Use it
+/// dbgs() - This returns errs(), the stream for debugging messages.  Use it
 /// like: dbgs() << "foo" << "bar";
 LLVM_ABI raw_ostream &dbgs();
 

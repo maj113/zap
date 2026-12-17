@@ -19,29 +19,27 @@
 //
 // When compiling without assertions, the -debug-* options and all code in
 // LLVM_DEBUG() statements disappears, so it does not affect the runtime of the
-// code.
+// code; only dbgs() stays.
 //
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Support/Debug.h"
+#include "llvm/Support/raw_ostream.h"
+
+using namespace llvm;
+
+raw_ostream &llvm::dbgs() { return errs(); }
+
+#ifndef NDEBUG
+
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
-#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/ManagedStatic.h"
-#include "llvm/Support/Signals.h"
-#include "llvm/Support/circular_raw_ostream.h"
-#include "llvm/Support/raw_ostream.h"
 #include <optional>
 #include <utility>
 #include <vector>
 
 #include "DebugOptions.h"
-
-#undef isCurrentDebugType
-#undef setCurrentDebugType
-#undef setCurrentDebugTypes
-
-using namespace llvm;
 
 /// Parse a debug type string into a pair of the debug type and the debug level.
 /// The expected format is "type[:level]", where the level is an optional
@@ -64,8 +62,6 @@ parseDebugType(StringRef DbgType) {
   return std::make_pair(DbgType.str(), Level);
 }
 
-// Even though LLVM might be built with NDEBUG, define symbols that the code
-// built without NDEBUG can depend on via the llvm/Support/Debug.h header.
 namespace llvm {
 /// Exported boolean set by the -debug option.
 bool DebugFlag = false;
@@ -101,23 +97,6 @@ bool isCurrentDebugType(const char *DebugType, int Level) {
   return !HasEnabledDebugType;
 }
 
-/// Set the current debug type, as if the -debug-only=X
-/// option were specified.  Note that DebugFlag also needs to be set to true for
-/// debug output to be produced.
-///
-void setCurrentDebugTypes(const char **Types, unsigned Count);
-
-void setCurrentDebugType(const char *Type) {
-  setCurrentDebugTypes(&Type, 1);
-}
-
-void setCurrentDebugTypes(const char **Types, unsigned Count) {
-  CurrentDebugType->clear();
-  CurrentDebugType->reserve(Count);
-  for (const char *Type : ArrayRef(Types, Count))
-    CurrentDebugType->push_back(parseDebugType(Type));
-}
-
 void addDebugOnlyTypes(StringRef Types) {
   if (Types.empty())
     return;
@@ -130,55 +109,4 @@ void addDebugOnlyTypes(StringRef Types) {
 
 } // namespace llvm
 
-// All Debug.h functionality is a no-op in NDEBUG mode.
-#ifndef NDEBUG
-
-static void printDebugLogImpl() {
-  // This is a bit sneaky.  Since this is under #ifndef NDEBUG, we
-  // know that debug mode is enabled and dbgs() really is a
-  // circular_raw_ostream.  If NDEBUG is defined, then dbgs() ==
-  // errs() but this will never be invoked.
-  llvm::circular_raw_ostream &dbgout =
-      static_cast<circular_raw_ostream &>(llvm::dbgs());
-  dbgout.flushBufferWithBanner();
-}
-
-// Signal handlers - dump debug output on termination.
-static void debug_user_sig_handler(void *Cookie) { printDebugLogImpl(); }
-
-/// dbgs - Return a circular-buffered debug stream.
-raw_ostream &llvm::dbgs() {
-  // Do one-time initialization in a thread-safe way.
-  static struct dbgstream {
-    circular_raw_ostream strm;
-
-    dbgstream()
-        : strm(errs(), "*** Debug Log Output ***\n",
-               (!EnableDebugBuffering || !DebugFlag)
-                   ? 0
-                   : BackendOpts.DebugBufferSize) {
-      if (EnableDebugBuffering && DebugFlag && BackendOpts.DebugBufferSize != 0)
-        // TODO: Add a handler for SIGUSER1-type signals so the user can
-        // force a debug dump.
-        sys::AddSignalHandler(&debug_user_sig_handler, nullptr);
-      // Otherwise we've already set the debug stream buffer size to
-      // zero, disabling buffering so it will output directly to errs().
-    }
-  } thestrm;
-
-  return thestrm.strm;
-}
-
-#else
-// Avoid "has no symbols" warning.
-namespace llvm {
-  /// dbgs - Return errs().
-  raw_ostream &dbgs() {
-    return errs();
-  }
-}
-#endif
-
-/// EnableDebugBuffering - Turn on signal handler installation.
-///
-bool llvm::EnableDebugBuffering = false;
+#endif // NDEBUG
