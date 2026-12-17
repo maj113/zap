@@ -121,7 +121,12 @@ bool EditedSource::commitInsert(SourceLocation OrigLoc,
       CurrCommitMacroArgExps.emplace_back(ExpLoc, ArgUse);
   }
 
-  FileEdit &FA = FileEdits[Offs];
+  FileEditsTy::iterator I = upperBound(Offs);
+  if (I == FileEdits.begin() || std::prev(I)->first != Offs)
+    I = FileEdits.insert(I, std::make_pair(Offs, FileEdit()));
+  else
+    --I;
+  FileEdit &FA = I->second;
   if (FA.Text.empty()) {
     FA.Text = copyString(text);
     return true;
@@ -145,7 +150,7 @@ bool EditedSource::commitInsertFromRange(SourceLocation OrigLoc,
   SmallString<128> StrVec;
   FileOffset BeginOffs = InsertFromRangeOffs;
   FileOffset EndOffs = BeginOffs.getWithOffset(Len);
-  FileEditsTy::iterator I = FileEdits.upper_bound(BeginOffs);
+  FileEditsTy::iterator I = upperBound(BeginOffs);
   if (I != FileEdits.begin())
     --I;
 
@@ -199,7 +204,7 @@ void EditedSource::commitRemove(SourceLocation OrigLoc,
     return;
 
   FileOffset EndOffs = BeginOffs.getWithOffset(Len);
-  FileEditsTy::iterator I = FileEdits.upper_bound(BeginOffs);
+  FileEditsTy::iterator I = upperBound(BeginOffs);
   if (I != FileEdits.begin())
     --I;
 
@@ -226,12 +231,13 @@ void EditedSource::commitRemove(SourceLocation OrigLoc,
   FileOffset B = I->first;
   FileOffset E = B.getWithOffset(FA.RemoveLen);
   if (BeginOffs < B) {
-    FileEditsTy::iterator
-      NewI = FileEdits.insert(I, std::make_pair(BeginOffs, FileEdit()));
+    // The new edit goes before I; I moves up with the edits after it.
+    I = FileEdits.insert(I, std::make_pair(BeginOffs, FileEdit()));
     TopBegin = BeginOffs;
     TopEnd = EndOffs;
-    TopFA = &NewI->second;
+    TopFA = &I->second;
     TopFA->RemoveLen = Len;
+    ++I;
   } else {
     TopBegin = B;
     TopEnd = E;
@@ -254,8 +260,9 @@ void EditedSource::commitRemove(SourceLocation OrigLoc,
     if (B >= TopEnd)
       break;
 
+    // Erasing edits after TopFA leaves TopFA in place.
     if (E <= TopEnd) {
-      FileEdits.erase(I++);
+      I = FileEdits.erase(I);
       continue;
     }
 
@@ -454,9 +461,17 @@ StringRef EditedSource::getSourceText(FileOffset BeginOffs, FileOffset EndOffs,
                               SourceMgr, LangOpts, &Invalid);
 }
 
+EditedSource::FileEditsTy::iterator EditedSource::upperBound(FileOffset Offs) {
+  return llvm::upper_bound(
+      FileEdits, Offs,
+      [](FileOffset O, const std::pair<FileOffset, FileEdit> &Edit) {
+        return O < Edit.first;
+      });
+}
+
 EditedSource::FileEditsTy::iterator
 EditedSource::getActionForOffset(FileOffset Offs) {
-  FileEditsTy::iterator I = FileEdits.upper_bound(Offs);
+  FileEditsTy::iterator I = upperBound(Offs);
   if (I == FileEdits.begin())
     return FileEdits.end();
   --I;

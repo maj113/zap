@@ -18,7 +18,6 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Allocator.h"
-#include <map>
 #include <tuple>
 #include <utility>
 
@@ -44,7 +43,9 @@ class EditedSource {
     FileEdit() = default;
   };
 
-  using FileEditsTy = std::map<FileOffset, FileEdit>;
+  /// The edits, sorted by offset, at most one per offset. A diagnostic's
+  /// fix-its make only a few.
+  using FileEditsTy = SmallVector<std::pair<FileOffset, FileEdit>, 0>;
 
   FileEditsTy FileEdits;
 
@@ -92,6 +93,7 @@ private:
 
   StringRef getSourceText(FileOffset BeginOffs, FileOffset EndOffs,
                           bool &Invalid);
+  FileEditsTy::iterator upperBound(FileOffset Offs);
   FileEditsTy::iterator getActionForOffset(FileOffset Offs);
   void deconstructMacroArgLoc(SourceLocation Loc,
                               SourceLocation &ExpansionLoc,
