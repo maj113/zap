@@ -15,6 +15,7 @@
 #include "SyntheticSections.h"
 #include "lld/Common/ErrorHandler.h"
 #include "lld/Common/Memory.h"
+#include "lld/Common/Strings.h"
 #include "llvm/Demangle/Demangle.h"
 
 using namespace llvm;
@@ -473,21 +474,6 @@ void macho::reportPendingDuplicateSymbols() {
       error(message + duplicate.src2.second);
     }
   }
-}
-
-// Check whether the definition name def is a mangled function name that matches
-// the reference name ref.
-static bool canSuggestExternCForCXX(StringRef ref, StringRef def) {
-  llvm::ItaniumPartialDemangler d;
-  std::string name = def.str();
-  if (d.partialDemangle(name.c_str()))
-    return false;
-  char *buf = d.getFunctionName(nullptr, nullptr);
-  if (!buf)
-    return false;
-  bool ret = ref == buf;
-  free(buf);
-  return ret;
 }
 
 // Suggest an alternative spelling of an "undefined symbol" diagnostic. Returns

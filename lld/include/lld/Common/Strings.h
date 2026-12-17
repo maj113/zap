@@ -19,6 +19,10 @@ namespace lld {
 llvm::SmallVector<uint8_t, 0> parseHex(llvm::StringRef s);
 bool isValidCIdentifier(llvm::StringRef s);
 
+// Check whether the definition name def is a mangled function name that matches
+// the reference name ref.
+bool canSuggestExternCForCXX(llvm::StringRef ref, llvm::StringRef def);
+
 // Write the contents of the a buffer to a file
 void saveBuffer(llvm::StringRef buffer, const llvm::Twine &path);
 
