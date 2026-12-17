@@ -21,7 +21,6 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include <algorithm>
 #include <cinttypes>
-#include <cstdio>
 
 using namespace clang;
 

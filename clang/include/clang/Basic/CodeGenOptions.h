@@ -24,7 +24,6 @@
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/Regex.h"
 #include "llvm/Target/TargetOptions.h"
-#include <map>
 #include <memory>
 #include <string>
 #include <vector>

@@ -51,9 +51,7 @@
 #include "llvm/Support/ConvertUTF.h"
 #include "llvm/Support/DeferredObject.h"
 #include "llvm/Support/SaveAndRestore.h"
-#include <map>
 #include <optional>
-#include <set>
 
 using namespace clang;
 

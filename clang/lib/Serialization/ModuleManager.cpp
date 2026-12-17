@@ -27,7 +27,6 @@
 #include <cassert>
 #include <memory>
 #include <string>
-#include <system_error>
 
 using namespace clang;
 using namespace serialization;

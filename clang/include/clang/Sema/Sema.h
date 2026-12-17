@@ -101,10 +101,8 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <tuple>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 namespace llvm {
 struct InlineAsmIdentifierInfo;

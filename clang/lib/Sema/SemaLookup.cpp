@@ -42,9 +42,7 @@
 #include <algorithm>
 #include <iterator>
 #include <optional>
-#include <set>
 #include <utility>
-#include <vector>
 
 using namespace clang;
 using namespace sema;

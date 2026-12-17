@@ -23,7 +23,6 @@
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/Transforms/Utils/Cloning.h"
 #include <algorithm>
-#include <cstdio>
 #include <utility>
 
 using namespace clang;

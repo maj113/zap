@@ -17,7 +17,6 @@
 #include "CodeGenModule.h"
 #include "CodeGenTypes.h"
 #include "llvm/ProfileData/InstrProfReader.h"
-#include <array>
 #include <memory>
 #include <optional>
 

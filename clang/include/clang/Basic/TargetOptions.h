@@ -18,7 +18,6 @@
 #include "llvm/Support/VersionTuple.h"
 #include "llvm/Target/TargetOptions.h"
 #include <string>
-#include <vector>
 
 namespace clang {
 

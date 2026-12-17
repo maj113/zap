@@ -22,7 +22,6 @@
 #include "clang/AST/CharUnits.h"
 
 #include <optional>
-#include <vector>
 
 namespace clang {
 class GlobalDecl;

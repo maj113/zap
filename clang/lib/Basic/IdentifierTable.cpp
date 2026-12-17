@@ -25,7 +25,6 @@
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
-#include <cstdio>
 #include <cstring>
 #include <string>
 

@@ -19,7 +19,6 @@
 #include "clang/Sema/EnterExpressionEvaluationContext.h"
 #include "clang/Sema/Sema.h"
 #include "llvm/Support/CrashRecoveryContext.h"
-#include <cstdio>
 #include <memory>
 
 using namespace clang;

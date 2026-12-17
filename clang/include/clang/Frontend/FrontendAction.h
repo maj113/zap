@@ -25,7 +25,6 @@
 #include "llvm/Support/Error.h"
 #include <memory>
 #include <string>
-#include <vector>
 
 namespace clang {
 class CompilerInstance;

@@ -12,7 +12,6 @@
 #include "clang/Frontend/FrontendAction.h"
 #include <memory>
 #include <string>
-#include <vector>
 
 namespace clang {
 

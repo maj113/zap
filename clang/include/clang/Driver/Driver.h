@@ -32,7 +32,6 @@
 #include "llvm/Support/StringSaver.h"
 
 #include <string>
-#include <vector>
 
 namespace llvm {
 class Triple;
