@@ -545,10 +545,9 @@ static void FactorNodes(MatcherList &ML) {
       auto *CTM =
           cast_or_null<CheckTypeMatcher>(I == Optn.end() ? nullptr : *I);
       if (!CTM || !CTM->getType().isSimple() ||
-          // iPTR/cPTR checks could alias any other case without us knowing,
-          // don't bother with them.
+          // iPTR checks could alias any other case without us knowing, don't
+          // bother with them.
           CTM->getType().getSimple() == MVT::iPTR ||
-          CTM->getType().getSimple() == MVT::cPTR ||
           // SwitchType only works for result #0.
           CTM->getResNo() != 0 ||
           // If the CheckType isn't at the start of the list, see if we can move

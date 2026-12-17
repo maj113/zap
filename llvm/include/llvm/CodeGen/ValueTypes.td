@@ -22,12 +22,9 @@ class ValueType<int size, string llvm_name = NAME> {
   bit isFP = false;
   bit isVector = false;
   bit isScalable = false;
-  int NF = 0;
-  bit isRISCVVecTuple = false;
   // Indicates this VT should be included in the
   // [FIRST_VALUETYPE,LAST_VALUETYPE] range.
   bit isNormalValueType = true;
-  bit isCheriCapability = false;
 }
 
 class VTAny : ValueType<0> {
@@ -56,17 +53,6 @@ class VTVec<int nelem, ValueType elt, string llvm_name = NAME>
 class VTScalableVec<int nelem, ValueType elt>
     : VTVec<nelem, elt> {
   let isScalable = true;
-}
-
-class VTVecTup<int size, int nf, ValueType dummy_elt>
-    : ValueType<size> {
-  let NF = nf;
-  let ElementType = dummy_elt;
-  let isRISCVVecTuple = true;
-}
-
-class VTCheriCapability<int size> : ValueType<size> {
-  let isCheriCapability = true;
 }
 
 defset list<ValueType> ValueTypes = {
@@ -316,71 +302,18 @@ def nxv2f64  : VTScalableVec<2,  f64>; // n x  2 x  f64 vector value
 def nxv4f64  : VTScalableVec<4,  f64>; // n x  4 x  f64 vector value
 def nxv8f64  : VTScalableVec<8,  f64>; // n x  8 x  f64 vector value
 
-// Sz = NF * MinNumElts * 8(bits)
-def riscv_nxv1i8x2   : VTVecTup<16,  2, i8>; // RISCV vector tuple(min_num_elts=1,  nf=2)
-def riscv_nxv1i8x3   : VTVecTup<24,  3, i8>; // RISCV vector tuple(min_num_elts=1,  nf=3)
-def riscv_nxv1i8x4   : VTVecTup<32,  4, i8>; // RISCV vector tuple(min_num_elts=1,  nf=4)
-def riscv_nxv1i8x5   : VTVecTup<40,  5, i8>; // RISCV vector tuple(min_num_elts=1,  nf=5)
-def riscv_nxv1i8x6   : VTVecTup<48,  6, i8>; // RISCV vector tuple(min_num_elts=1,  nf=6)
-def riscv_nxv1i8x7   : VTVecTup<56,  7, i8>; // RISCV vector tuple(min_num_elts=1,  nf=7)
-def riscv_nxv1i8x8   : VTVecTup<64,  8, i8>; // RISCV vector tuple(min_num_elts=1,  nf=8)
-def riscv_nxv2i8x2   : VTVecTup<32,  2, i8>; // RISCV vector tuple(min_num_elts=2,  nf=2)
-def riscv_nxv2i8x3   : VTVecTup<48,  3, i8>; // RISCV vector tuple(min_num_elts=2,  nf=3)
-def riscv_nxv2i8x4   : VTVecTup<64,  4, i8>; // RISCV vector tuple(min_num_elts=2,  nf=4)
-def riscv_nxv2i8x5   : VTVecTup<80,  5, i8>; // RISCV vector tuple(min_num_elts=2,  nf=5)
-def riscv_nxv2i8x6   : VTVecTup<96,  6, i8>; // RISCV vector tuple(min_num_elts=2,  nf=6)
-def riscv_nxv2i8x7   : VTVecTup<112, 7, i8>; // RISCV vector tuple(min_num_elts=2,  nf=7)
-def riscv_nxv2i8x8   : VTVecTup<128, 8, i8>; // RISCV vector tuple(min_num_elts=2,  nf=8)
-def riscv_nxv4i8x2   : VTVecTup<64,  2, i8>; // RISCV vector tuple(min_num_elts=4,  nf=2)
-def riscv_nxv4i8x3   : VTVecTup<96,  3, i8>; // RISCV vector tuple(min_num_elts=4,  nf=3)
-def riscv_nxv4i8x4   : VTVecTup<128, 4, i8>; // RISCV vector tuple(min_num_elts=4,  nf=4)
-def riscv_nxv4i8x5   : VTVecTup<160, 5, i8>; // RISCV vector tuple(min_num_elts=4,  nf=5)
-def riscv_nxv4i8x6   : VTVecTup<192, 6, i8>; // RISCV vector tuple(min_num_elts=4,  nf=6)
-def riscv_nxv4i8x7   : VTVecTup<224, 7, i8>; // RISCV vector tuple(min_num_elts=4,  nf=7)
-def riscv_nxv4i8x8   : VTVecTup<256, 8, i8>; // RISCV vector tuple(min_num_elts=4,  nf=8)
-def riscv_nxv8i8x2   : VTVecTup<128, 2, i8>; // RISCV vector tuple(min_num_elts=8,  nf=2)
-def riscv_nxv8i8x3   : VTVecTup<192, 3, i8>; // RISCV vector tuple(min_num_elts=8,  nf=3)
-def riscv_nxv8i8x4   : VTVecTup<256, 4, i8>; // RISCV vector tuple(min_num_elts=8,  nf=4)
-def riscv_nxv8i8x5   : VTVecTup<320, 5, i8>; // RISCV vector tuple(min_num_elts=8,  nf=5)
-def riscv_nxv8i8x6   : VTVecTup<384, 6, i8>; // RISCV vector tuple(min_num_elts=8,  nf=6)
-def riscv_nxv8i8x7   : VTVecTup<448, 7, i8>; // RISCV vector tuple(min_num_elts=8,  nf=7)
-def riscv_nxv8i8x8   : VTVecTup<512, 8, i8>; // RISCV vector tuple(min_num_elts=8,  nf=8)
-def riscv_nxv16i8x2  : VTVecTup<256, 2, i8>; // RISCV vector tuple(min_num_elts=16, nf=2)
-def riscv_nxv16i8x3  : VTVecTup<384, 3, i8>; // RISCV vector tuple(min_num_elts=16, nf=3)
-def riscv_nxv16i8x4  : VTVecTup<512, 4, i8>; // RISCV vector tuple(min_num_elts=16, nf=4)
-def riscv_nxv32i8x2  : VTVecTup<512, 2, i8>; // RISCV vector tuple(min_num_elts=32, nf=2)
-
 def x86mmx    : ValueType<64>;           // X86 MMX value
 def Glue      : ValueType<0>;            // Pre-RA sched glue
 def isVoid    : ValueType<0>;            // Produces no value
 def untyped   : ValueType<8, "Untyped">; // Produces an untyped value
-def funcref   : ValueType<0>;            // WebAssembly's funcref type
-def externref : ValueType<0>;            // WebAssembly's externref type
-def exnref    : ValueType<0>;            // WebAssembly's exnref type
 def x86amx    : ValueType<8192>;         // X86 AMX value
 def i64x8     : ValueType<512>;          // 8 Consecutive GPRs (AArch64)
 def aarch64svcount
               : ValueType<16>;   // AArch64 predicate-as-counter
-def spirvbuiltin : ValueType<0>; // SPIR-V's builtin type
-// AMDGPU buffer fat pointer, buffer rsrc + offset, rewritten before MIR translation.
-// FIXME: Remove this and the getPointerType() override if MVT::i160 is added.
-def amdgpuBufferFatPointer : ValueType<160>;
-// AMDGPU buffer strided pointer, buffer rsrc + index + offset, doesn't reach MIR.
-// FIXME: Remove this and the getPointerType() override if MVT::i82 is added.
-def amdgpuBufferStridedPointer : ValueType<192>;
 
 def aarch64mfp8 : ValueType<8>; // 8-bit value in FPR (AArch64)
 
-// CHERI capabilities. Pointer-like values that carry additional metadata
-// for enforcing safety guarantees on CHERI-enabled targets.
-def c64 : VTCheriCapability<64>;   // 64-bit CHERI capability value
-def c128 : VTCheriCapability<128>; // 128-bit CHERI capability value
-
 let isNormalValueType = false in {
-// Pseudo valuetype mapped to the current CHERI capability pointer size.
-// Should only be used in TableGen.
-def cPTR : VTAny;
-
 def token      : ValueType<0>;             // TokenTy
 def MetadataVT : ValueType<0, "Metadata">; // Metadata
 

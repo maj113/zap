@@ -30,16 +30,6 @@ public:
 
 static void vTtoGetLlvmTyString(raw_ostream &OS, const Record *VT) {
   bool IsVector = VT->getValueAsBit("isVector");
-  bool IsRISCVVecTuple = VT->getValueAsBit("isRISCVVecTuple");
-
-  if (IsRISCVVecTuple) {
-    unsigned NF = VT->getValueAsInt("NF");
-    unsigned Sz = VT->getValueAsInt("Size");
-    OS << "TargetExtType::get(Context, \"riscv.vector.tuple\", "
-          "ScalableVectorType::get(Type::getInt8Ty(Context), "
-       << (Sz / (NF * 8)) << "), " << NF << ")";
-    return;
-  }
 
   if (IsVector)
     OS << (VT->getValueAsBit("isScalable") ? "Scalable" : "Fixed")
@@ -123,8 +113,7 @@ void VTEmitter::run(raw_ostream &OS) {
     }
   };
 
-  OS << "#ifdef GET_VT_ATTR // (Ty, sz, Any, Int, FP, Vec, Sc, Tup, NF, "
-        "NElem, EltTy)\n";
+  OS << "#ifdef GET_VT_ATTR // (Ty, sz, Any, Int, FP, Vec, Sc, NElem, EltTy)\n";
   for (const auto *VT : VTsByNumber) {
     if (!VT)
       continue;
@@ -133,9 +122,6 @@ void VTEmitter::run(raw_ostream &OS) {
     bool IsFP = VT->getValueAsBit("isFP");
     bool IsVector = VT->getValueAsBit("isVector");
     bool IsScalable = VT->getValueAsBit("isScalable");
-    bool IsRISCVVecTuple = VT->getValueAsBit("isRISCVVecTuple");
-    bool IsCheriCapability = VT->getValueAsBit("isCheriCapability");
-    int64_t NF = VT->getValueAsInt("NF");
     bool IsNormalValueType =  VT->getValueAsBit("isNormalValueType");
     int64_t NElem = IsVector ? VT->getValueAsInt("nElem") : 0;
     StringRef EltName = IsVector ? VT->getValueAsDef("ElementType")->getName()
@@ -150,12 +136,10 @@ void VTEmitter::run(raw_ostream &OS) {
     UpdateVTRange("FP_SCALABLE_VECTOR_VALUETYPE", Name, IsFP && IsScalable);
     UpdateVTRange("FIXEDLEN_VECTOR_VALUETYPE", Name, IsVector && !IsScalable);
     UpdateVTRange("SCALABLE_VECTOR_VALUETYPE", Name, IsScalable);
-    UpdateVTRange("RISCV_VECTOR_TUPLE_VALUETYPE", Name, IsRISCVVecTuple);
     UpdateVTRange("VECTOR_VALUETYPE", Name, IsVector);
     UpdateVTRange("INTEGER_VALUETYPE", Name, IsInteger && !IsVector);
     UpdateVTRange("FP_VALUETYPE", Name, IsFP && !IsVector);
     UpdateVTRange("VALUETYPE", Name, IsNormalValueType);
-    UpdateVTRange("CHERI_CAPABILITY_VALUETYPE", Name, IsCheriCapability);
 
     // clang-format off
     OS << "  GET_VT_ATTR("
@@ -166,8 +150,6 @@ void VTEmitter::run(raw_ostream &OS) {
        << (IsFP ? Name[0] == 'f' ? 3 : 1 : 0) << ", "
        << IsVector << ", "
        << IsScalable << ", "
-       << IsRISCVVecTuple << ", "
-       << NF << ", "
        << NElem << ", "
        << EltName << ")\n";
     // clang-format on
@@ -189,9 +171,8 @@ void VTEmitter::run(raw_ostream &OS) {
     bool IsInteger = VT->getValueAsBit("isInteger");
     bool IsVector = VT->getValueAsBit("isVector");
     bool IsFP = VT->getValueAsBit("isFP");
-    bool IsRISCVVecTuple = VT->getValueAsBit("isRISCVVecTuple");
 
-    if (!IsInteger && !IsVector && !IsFP && !IsRISCVVecTuple)
+    if (!IsInteger && !IsVector && !IsFP)
       continue;
 
     OS << "  GET_VT_EVT(" << VT->getValueAsString("LLVMName") << ", ";

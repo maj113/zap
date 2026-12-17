@@ -324,8 +324,6 @@ bool TypeSetByHwMode::intersect(SetType &Out, const SetType &In) {
   using WildPartT = std::pair<MVT, std::function<bool(MVT)>>;
   static const WildPartT WildParts[] = {
       {MVT::iPTR, [](MVT T) { return T.isScalarInteger() || T == MVT::iPTR; }},
-      {MVT::cPTR,
-       [](MVT T) { return T.isCheriCapability() || T == MVT::cPTR; }},
   };
 
   bool Changed = false;
@@ -815,10 +813,6 @@ void TypeInfer::expandOverloads(TypeSetByHwMode::SetType &Out,
   if (Out.count(MVT::pAny)) {
     Out.erase(MVT::pAny);
     Out.insert(MVT::iPTR);
-    for (MVT T : MVT::cheri_capability_valuetypes()) {
-      if (Legal.count(T))
-        Out.insert(MVT::cPTR);
-    }
   } else if (Out.count(MVT::iAny)) {
     Out.erase(MVT::iAny);
     for (MVT T : MVT::integer_valuetypes())
@@ -1622,7 +1616,7 @@ bool SDTypeConstraint::ApplyTypeConstraint(TreePatternNode &N,
     // Operand must be a particular type.
     return NodeToApply.UpdateNodeType(ResNo, VVT, TP);
   case SDTCisPtrTy: {
-    // Operand must be a legal pointer (iPTR, or possibly cPTR) type.
+    // Operand must be a legal pointer (iPTR) type.
     const TypeSetByHwMode &PtrTys = TP.getDAGPatterns().getLegalPtrTypes();
     return NodeToApply.UpdateNodeType(ResNo, PtrTys, TP);
   }
@@ -3330,18 +3324,12 @@ const Record *CodeGenDAGPatterns::getSDNodeNamed(StringRef Name) const {
   return N;
 }
 
-// Compute the subset of iPTR and cPTR legal for each mode, coalescing into the
+// Compute the legal pointer types (iPTR) for each mode, coalescing into the
 // default mode where possible to avoid predicate explosion.
 TypeSetByHwMode CodeGenDAGPatterns::ComputeLegalPtrTypes() const {
   auto LegalPtrsForSet = [](const MachineValueTypeSet &In) {
     MachineValueTypeSet Out;
     Out.insert(MVT::iPTR);
-    for (MVT T : MVT::cheri_capability_valuetypes()) {
-      if (In.count(T)) {
-        Out.insert(MVT::cPTR);
-        break;
-      }
-    }
     return Out;
   };
 

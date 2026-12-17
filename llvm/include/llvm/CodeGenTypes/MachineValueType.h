@@ -41,7 +41,7 @@ namespace llvm {
       // are considered extended value types.
       INVALID_SIMPLE_VALUE_TYPE = 0,
 
-#define GET_VT_ATTR(Ty, sz, Any, Int, FP, Vec, Sc, Tup, NF, NElem, EltTy) Ty,
+#define GET_VT_ATTR(Ty, sz, Any, Int, FP, Vec, Sc, NElem, EltTy) Ty,
 #define GET_VT_RANGES
 #include "llvm/CodeGen/GenVT.inc"
 #undef GET_VT_ATTR
@@ -138,16 +138,9 @@ namespace llvm {
       return isScalableVector() && getVectorElementType() == EltVT;
     }
 
-    /// Return true if this is a RISCV vector tuple type where the
-    /// runtime length is machine dependent
-    bool isRISCVVectorTuple() const {
-      return (SimpleTy >= MVT::FIRST_RISCV_VECTOR_TUPLE_VALUETYPE &&
-              SimpleTy <= MVT::LAST_RISCV_VECTOR_TUPLE_VALUETYPE);
-    }
-
     /// Return true if this is a custom target type that has a scalable size.
     bool isScalableTargetExtVT() const {
-      return SimpleTy == MVT::aarch64svcount || isRISCVVectorTuple();
+      return SimpleTy == MVT::aarch64svcount;
     }
 
     /// Return true if the type is a scalable type.
@@ -190,16 +183,10 @@ namespace llvm {
       return (isFixedLengthVector() && getFixedSizeInBits() == 512);
     }
 
-    /// Return true if this is a CHERI capability type.
-    bool isCheriCapability() const {
-      return (SimpleTy >= MVT::FIRST_CHERI_CAPABILITY_VALUETYPE) &&
-             (SimpleTy <= MVT::LAST_CHERI_CAPABILITY_VALUETYPE);
-    }
-
     /// Return true if this is an overloaded type for TableGen.
     bool isOverloaded() const {
       switch (SimpleTy) {
-#define GET_VT_ATTR(Ty, sz, Any, Int, FP, Vec, Sc, Tup, NF, NElem, EltTy)    \
+#define GET_VT_ATTR(Ty, sz, Any, Int, FP, Vec, Sc, NElem, EltTy)    \
     case Ty:                                                                   \
       return Any;
 #include "llvm/CodeGen/GenVT.inc"
@@ -320,7 +307,7 @@ namespace llvm {
     MVT getVectorElementType() const {
       assert(SimpleTy >= FIRST_VALUETYPE && SimpleTy <= LAST_VALUETYPE);
       static constexpr SimpleValueType EltTyTable[] = {
-#define GET_VT_ATTR(Ty, Sz, Any, Int, FP, Vec, Sc, Tup, NF, NElem, EltTy)    \
+#define GET_VT_ATTR(Ty, Sz, Any, Int, FP, Vec, Sc, NElem, EltTy)    \
     EltTy,
 #include "llvm/CodeGen/GenVT.inc"
 #undef GET_VT_ATTR
@@ -334,7 +321,7 @@ namespace llvm {
     unsigned getVectorMinNumElements() const {
       assert(SimpleTy >= FIRST_VALUETYPE && SimpleTy <= LAST_VALUETYPE);
       static constexpr uint16_t NElemTable[] = {
-#define GET_VT_ATTR(Ty, Sz, Any, Int, FP, Vec, Sc, Tup, NF, NElem, EltTy)    \
+#define GET_VT_ATTR(Ty, Sz, Any, Int, FP, Vec, Sc, NElem, EltTy)    \
     NElem,
 #include "llvm/CodeGen/GenVT.inc"
 #undef GET_VT_ATTR
@@ -364,9 +351,8 @@ namespace llvm {
     /// base size.
     TypeSize getSizeInBits() const {
       static constexpr TypeSize SizeTable[] = {
-#define GET_VT_ATTR(Ty, Sz, Any, Int, FP, Vec, Sc, Tup, NF, NElem, EltTy)    \
-    TypeSize(Sz, Sc || Tup || Ty == aarch64svcount /* FIXME: Not in the td.    \
-                                                    */),
+#define GET_VT_ATTR(Ty, Sz, Any, Int, FP, Vec, Sc, NElem, EltTy)    \
+    TypeSize(Sz, Sc || Ty == aarch64svcount /* FIXME: Not in the td. */),
 #include "llvm/CodeGen/GenVT.inc"
 #undef GET_VT_ATTR
       };
@@ -487,7 +473,7 @@ namespace llvm {
     }
 
     static MVT getFloatingPointVT(unsigned BitWidth) {
-#define GET_VT_ATTR(Ty, sz, Any, Int, FP, Vec, Sc, Tup, NF, NElem, EltTy)    \
+#define GET_VT_ATTR(Ty, sz, Any, Int, FP, Vec, Sc, NElem, EltTy)    \
     if (FP == 3 && sz == BitWidth)                                             \
       return Ty;
 #include "llvm/CodeGen/GenVT.inc"
@@ -497,7 +483,7 @@ namespace llvm {
     }
 
     static MVT getIntegerVT(unsigned BitWidth) {
-#define GET_VT_ATTR(Ty, sz, Any, Int, FP, Vec, Sc, Tup, NF, NElem, EltTy)    \
+#define GET_VT_ATTR(Ty, sz, Any, Int, FP, Vec, Sc, NElem, EltTy)    \
     if (Int == 3 && sz == BitWidth)                                            \
       return Ty;
 #include "llvm/CodeGen/GenVT.inc"
@@ -512,28 +498,6 @@ namespace llvm {
 
     static MVT getScalableVectorVT(MVT VT, unsigned NumElements) {
       return getVectorVT(VT, NumElements, /*IsScalable=*/true);
-    }
-
-    static MVT getRISCVVectorTupleVT(unsigned Sz, unsigned NFields) {
-#define GET_VT_ATTR(Ty, sz, Any, Int, FP, Vec, Sc, Tup, NF, nElem, EltTy)    \
-    if (Tup && sz == Sz && NF == NFields)                                      \
-      return Ty;
-#include "llvm/CodeGen/GenVT.inc"
-#undef GET_VT_ATTR
-
-      llvm_unreachable("Invalid RISCV vector tuple type");
-    }
-
-    /// Given a RISC-V vector tuple type, return the num_fields.
-    unsigned getRISCVVectorTupleNumFields() const {
-      assert(isRISCVVectorTuple() && SimpleTy >= FIRST_VALUETYPE &&
-             SimpleTy <= LAST_VALUETYPE);
-      static constexpr uint8_t NFTable[] = {
-#define GET_VT_ATTR(Ty, Sz, Any, Int, FP, Vec, Sc, Tup, NF, NElem, EltTy) NF,
-#include "llvm/CodeGen/GenVT.inc"
-#undef GET_VT_ATTR
-      };
-      return NFTable[SimpleTy - FIRST_VALUETYPE];
     }
 
     /// Lookup table for getVectorVT. All simple vector types must fit into
@@ -636,11 +600,6 @@ namespace llvm {
                                 force_iteration_on_noniterable_enum);
     }
 
-    static auto cheri_capability_valuetypes() {
-      return enum_seq_inclusive(MVT::FIRST_CHERI_CAPABILITY_VALUETYPE,
-                                MVT::LAST_CHERI_CAPABILITY_VALUETYPE,
-                                force_iteration_on_noniterable_enum);
-    }
     /// @}
   };
 

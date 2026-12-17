@@ -273,12 +273,10 @@ static bool TypesAreContradictory(MVT T1, MVT T2) {
     return false;
 
   if (T1 == MVT::pAny)
-    return TypesAreContradictory(MVT::iPTR, T2) &&
-           TypesAreContradictory(MVT::cPTR, T2);
+    return TypesAreContradictory(MVT::iPTR, T2);
 
   if (T2 == MVT::pAny)
-    return TypesAreContradictory(T1, MVT::iPTR) &&
-           TypesAreContradictory(T1, MVT::cPTR);
+    return TypesAreContradictory(T1, MVT::iPTR);
 
   // If either type is about iPtr, then they don't conflict unless the other
   // one is not a scalar integer type.
@@ -288,13 +286,7 @@ static bool TypesAreContradictory(MVT T1, MVT T2) {
   if (T2 == MVT::iPTR)
     return !T1.isInteger() || T1.isVector();
 
-  if (T1 == MVT::cPTR)
-    return !T2.isCheriCapability() || T2.isVector();
-
-  if (T2 == MVT::cPTR)
-    return !T1.isCheriCapability() || T1.isVector();
-
-  // Otherwise, they are two different non-iPTR/cPTR types, they conflict.
+  // Otherwise, they are two different non-iPTR types, they conflict.
   return true;
 }
 

@@ -13,13 +13,13 @@ using namespace llvm;
 static constexpr MVT::VecVTTable buildVecVTTable() {
   MVT::VecVTTable T{};
   uint8_t NextSlot = 1;
-#define GET_VT_ATTR(Ty, Sz, Any, Int, FP, Vec, Sc, Tup, NF, NElem, EltTy)      \
-  if (Vec && !Tup && !T.Slots[NElem])                                          \
+#define GET_VT_ATTR(Ty, Sz, Any, Int, FP, Vec, Sc, NElem, EltTy)      \
+  if (Vec && !T.Slots[NElem])                                                  \
     T.Slots[NElem] = NextSlot++;
 #include "llvm/CodeGen/GenVT.inc"
 #undef GET_VT_ATTR
-#define GET_VT_ATTR(Ty, Sz, Any, Int, FP, Vec, Sc, Tup, NF, NElem, EltTy)      \
-  if (Vec && !Tup)                                                             \
+#define GET_VT_ATTR(Ty, Sz, Any, Int, FP, Vec, Sc, NElem, EltTy)      \
+  if (Vec)                                                                     \
     T.Tys[Sc][MVT::EltTy][T.Slots[NElem]] = MVT::Ty;
 #include "llvm/CodeGen/GenVT.inc"
 #undef GET_VT_ATTR

@@ -31,7 +31,7 @@ using namespace llvm;
 /// record corresponds to.
 MVT llvm::getValueType(const Record *Rec) {
   static const DenseMap<StringRef, MVT> ValueTypes = {
-#define GET_VT_ATTR(Ty, Sz, Any, Int, FP, Vec, Sc, Tup, NF, NElem, EltTy)      \
+#define GET_VT_ATTR(Ty, Sz, Any, Int, FP, Vec, Sc, NElem, EltTy)      \
   {#Ty, MVT::Ty},
 #include "llvm/CodeGen/GenVT.inc"
 #undef GET_VT_ATTR
@@ -42,7 +42,7 @@ MVT llvm::getValueType(const Record *Rec) {
 StringRef llvm::getEnumName(MVT T) {
   // clang-format off
   switch (T.SimpleTy) {
-#define GET_VT_ATTR(Ty, Sz, Any, Int, FP, Vec, Sc, Tup, NF, NElem, EltTy)   \
+#define GET_VT_ATTR(Ty, Sz, Any, Int, FP, Vec, Sc, NElem, EltTy)   \
   case MVT::Ty: return "MVT::" # Ty;
 #include "llvm/CodeGen/GenVT.inc"
 #undef GET_VT_ATTR

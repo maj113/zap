@@ -150,10 +150,6 @@ void EVT::print(raw_ostream &OS) const {
       OS << "f" << getSizeInBits();
       return;
     }
-    if (isCheriCapability()) {
-      OS << "c" << getSizeInBits();
-      return;
-    }
     llvm_unreachable("Invalid EVT!");
   case MVT::bf16:
     OS << "bf16";
