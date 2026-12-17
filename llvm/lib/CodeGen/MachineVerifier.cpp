@@ -66,7 +66,6 @@
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/ErrorHandling.h"
-#include "llvm/Support/ManagedStatic.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/ModRef.h"
 #include "llvm/Support/Mutex.h"
@@ -85,7 +84,7 @@ namespace {
 
 /// Used the by the ReportedErrors class to guarantee only one error is reported
 /// at one time.
-static ManagedStatic<sys::Mutex> ReportedErrorsLock;
+static sys::Mutex ReportedErrorsLock;
 
 struct MachineVerifier {
   MachineVerifier(Pass *pass, const char *b, raw_ostream *OS,
@@ -240,7 +239,7 @@ struct MachineVerifier {
                            " machine code errors.");
       // Since we haven't aborted, release the lock to allow other threads to
       // report errors.
-      ReportedErrorsLock->unlock();
+      ReportedErrorsLock.unlock();
     }
 
     /// Increment the number of reported errors.
@@ -250,7 +249,7 @@ struct MachineVerifier {
       // to prevent other threads from reporting errors at the same time.
       // Otherwise we assume we already have the lock.
       if (!hasError())
-        ReportedErrorsLock->lock();
+        ReportedErrorsLock.lock();
       ++NumReported;
       return NumReported == 1;
     }
