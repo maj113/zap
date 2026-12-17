@@ -914,7 +914,9 @@ bool AssignmentTrackingPass::runOnFunction(Function &F) {
 
   // Delete dbg.declares for variables now tracked with assignment tracking.
   for (auto &[Insts, Declares] : DVRDeclares) {
+#ifndef NDEBUG
     auto Markers = at::getDVRAssignmentMarkers(Insts);
+#endif
     for (auto *Declare : Declares) {
       // Assert that the alloca that Declare uses is now linked to a dbg.assign
       // describing the same variable (i.e. check that this dbg.declare has
