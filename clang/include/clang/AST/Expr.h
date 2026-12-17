@@ -6608,8 +6608,8 @@ public:
 /// __atomic_load, __atomic_store, and __atomic_compare_exchange_*, for the
 /// similarly-named C++11 instructions, and __c11 variants for <stdatomic.h>.
 /// All of these instructions take one primary pointer, at least one memory
-/// order. The instructions for which getScopeModel returns non-null value
-/// take one sync scope.
+/// order. The instructions for which hasScope returns true take one sync
+/// scope (AtomicScopeGenericModel).
 class AtomicExpr : public Expr {
 public:
   enum AtomicOp {
@@ -6648,7 +6648,7 @@ public:
     return cast<Expr>(SubExprs[ORDER]);
   }
   Expr *getScope() const {
-    assert(getScopeModel() && "No scope");
+    assert(hasScope() && "No scope");
     return cast<Expr>(SubExprs[NumSubExprs - 1]);
   }
   Expr *getVal1() const {
@@ -6734,22 +6734,15 @@ public:
     return const_child_range(SubExprs, SubExprs + NumSubExprs);
   }
 
-  /// Get atomic scope model for the atomic op code.
-  /// \return empty atomic scope model if the atomic op code does not have
-  ///   scope operand.
-  static std::unique_ptr<AtomicScopeModel> getScopeModel(AtomicOp Op) {
+  /// Whether the atomic op code has a scope operand.
+  static bool hasScope(AtomicOp Op) {
     // FIXME: Allow grouping of builtins to be able to only check >= and <=
-    if (Op >= AO__scoped_atomic_add_fetch && Op <= AO__scoped_atomic_xor_fetch)
-      return AtomicScopeModel::create(AtomicScopeModelKind::Generic);
-    return AtomicScopeModel::create(AtomicScopeModelKind::None);
+    return Op >= AO__scoped_atomic_add_fetch &&
+           Op <= AO__scoped_atomic_xor_fetch;
   }
 
-  /// Get atomic scope model.
-  /// \return empty atomic scope model if this atomic expression does not have
-  ///   scope operand.
-  std::unique_ptr<AtomicScopeModel> getScopeModel() const {
-    return getScopeModel(getOp());
-  }
+  /// Whether this atomic expression has a scope operand.
+  bool hasScope() const { return hasScope(getOp()); }
 };
 
 /// Frontend produces RecoveryExprs on semantic errors that prevent creating

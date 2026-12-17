@@ -834,11 +834,11 @@ static void EmitAtomicOp(CodeGenFunction &CGF, AtomicExpr *Expr, Address Dest,
                          Address OriginalVal1, llvm::Value *IsWeak,
                          llvm::Value *FailureOrder, uint64_t Size,
                          llvm::AtomicOrdering Order, llvm::Value *Scope) {
-  auto ScopeModel = Expr->getScopeModel();
+  using ScopeModel = AtomicScopeGenericModel;
 
   // LLVM atomic instructions always have sync scope. If clang atomic
   // expression has no scope operand, use default LLVM sync scope.
-  if (!ScopeModel) {
+  if (!Expr->hasScope()) {
     EmitAtomicOp(CGF, Expr, Dest, Ptr, Val1, Val2, OriginalVal1, IsWeak,
                  FailureOrder, Size, Order, llvm::SyncScope::System);
     return;
@@ -847,7 +847,7 @@ static void EmitAtomicOp(CodeGenFunction &CGF, AtomicExpr *Expr, Address Dest,
   // Handle constant scope.
   if (auto SC = dyn_cast<llvm::ConstantInt>(Scope)) {
     auto SCID = CGF.getTargetHooks().getLLVMSyncScopeID(
-        CGF.CGM.getLangOpts(), ScopeModel->map(SC->getZExtValue()),
+        CGF.CGM.getLangOpts(), ScopeModel::map(SC->getZExtValue()),
         Order, CGF.CGM.getLLVMContext());
     EmitAtomicOp(CGF, Expr, Dest, Ptr, Val1, Val2, OriginalVal1, IsWeak,
                  FailureOrder, Size, Order, SCID);
@@ -856,10 +856,10 @@ static void EmitAtomicOp(CodeGenFunction &CGF, AtomicExpr *Expr, Address Dest,
 
   // Handle non-constant scope.
   auto &Builder = CGF.Builder;
-  auto Scopes = ScopeModel->getRuntimeValues();
+  auto Scopes = ScopeModel::getRuntimeValues();
   llvm::DenseMap<unsigned, llvm::BasicBlock *> BB;
   for (auto S : Scopes)
-    BB[S] = CGF.createBasicBlock(getAsString(ScopeModel->map(S)), CGF.CurFn);
+    BB[S] = CGF.createBasicBlock(getAsString(ScopeModel::map(S)), CGF.CurFn);
 
   llvm::BasicBlock *ContBB =
       CGF.createBasicBlock("atomic.scope.continue", CGF.CurFn);
@@ -867,7 +867,7 @@ static void EmitAtomicOp(CodeGenFunction &CGF, AtomicExpr *Expr, Address Dest,
   auto *SC = Builder.CreateIntCast(Scope, Builder.getInt32Ty(), false);
   // If unsupported sync scope is encountered at run time, assume a fallback
   // sync scope value.
-  auto FallBack = ScopeModel->getFallBackValue();
+  auto FallBack = ScopeModel::getFallBackValue();
   llvm::SwitchInst *SI = Builder.CreateSwitch(SC, BB[FallBack]);
   for (auto S : Scopes) {
     auto *B = BB[S];
@@ -878,7 +878,7 @@ static void EmitAtomicOp(CodeGenFunction &CGF, AtomicExpr *Expr, Address Dest,
     EmitAtomicOp(CGF, Expr, Dest, Ptr, Val1, Val2, OriginalVal1, IsWeak,
                  FailureOrder, Size, Order,
                  CGF.getTargetHooks().getLLVMSyncScopeID(
-                     CGF.CGM.getLangOpts(), ScopeModel->map(S), Order,
+                     CGF.CGM.getLangOpts(), ScopeModel::map(S), Order,
                      CGF.getLLVMContext()));
     Builder.CreateBr(ContBB);
   }
@@ -927,7 +927,7 @@ RValue CodeGenFunction::EmitAtomicExpr(AtomicExpr *E) {
 
   llvm::Value *Order = EmitScalarExpr(E->getOrder());
   llvm::Value *Scope =
-      E->getScopeModel() ? EmitScalarExpr(E->getScope()) : nullptr;
+      E->hasScope() ? EmitScalarExpr(E->getScope()) : nullptr;
 
   switch (E->getOp()) {
   case AtomicExpr::AO__c11_atomic_init:

@@ -5063,16 +5063,16 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
     return RValue::get(nullptr);
   }
   case Builtin::BI__scoped_atomic_thread_fence: {
-    auto ScopeModel = AtomicScopeModel::create(AtomicScopeModelKind::Generic);
+    using ScopeModel = AtomicScopeGenericModel;
 
     Value *Order = EmitScalarExpr(E->getArg(0));
     Value *Scope = EmitScalarExpr(E->getArg(1));
     auto Ord = dyn_cast<llvm::ConstantInt>(Order);
     auto Scp = dyn_cast<llvm::ConstantInt>(Scope);
     if (Ord && Scp) {
-      SyncScope SS = ScopeModel->isValid(Scp->getZExtValue())
-                         ? ScopeModel->map(Scp->getZExtValue())
-                         : ScopeModel->map(ScopeModel->getFallBackValue());
+      SyncScope SS = ScopeModel::isValid(Scp->getZExtValue())
+                         ? ScopeModel::map(Scp->getZExtValue())
+                         : ScopeModel::map(ScopeModel::getFallBackValue());
       switch (Ord->getZExtValue()) {
       case 0:  // memory_order_relaxed
       default: // invalid order
@@ -5160,27 +5160,27 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
     for (auto &[OrderBB, Ordering] : OrderBBs) {
       Builder.SetInsertPoint(OrderBB);
       if (Scp) {
-        SyncScope SS = ScopeModel->isValid(Scp->getZExtValue())
-                           ? ScopeModel->map(Scp->getZExtValue())
-                           : ScopeModel->map(ScopeModel->getFallBackValue());
+        SyncScope SS = ScopeModel::isValid(Scp->getZExtValue())
+                           ? ScopeModel::map(Scp->getZExtValue())
+                           : ScopeModel::map(ScopeModel::getFallBackValue());
         emitAtomicFence(Ordering,
                         getTargetHooks().getLLVMSyncScopeID(
                             getLangOpts(), SS, Ordering, getLLVMContext()));
         Builder.CreateBr(ContBB);
       } else {
         llvm::DenseMap<unsigned, llvm::BasicBlock *> BBs;
-        for (unsigned Scp : ScopeModel->getRuntimeValues())
-          BBs[Scp] = createBasicBlock(getAsString(ScopeModel->map(Scp)), CurFn);
+        for (unsigned Scp : ScopeModel::getRuntimeValues())
+          BBs[Scp] = createBasicBlock(getAsString(ScopeModel::map(Scp)), CurFn);
 
         auto *SC = Builder.CreateIntCast(Scope, Builder.getInt32Ty(), false);
         llvm::SwitchInst *SI = Builder.CreateSwitch(SC, ContBB);
-        for (unsigned Scp : ScopeModel->getRuntimeValues()) {
+        for (unsigned Scp : ScopeModel::getRuntimeValues()) {
           auto *B = BBs[Scp];
           SI->addCase(Builder.getInt32(Scp), B);
 
           Builder.SetInsertPoint(B);
           emitAtomicFence(Ordering, getTargetHooks().getLLVMSyncScopeID(
-                                        getLangOpts(), ScopeModel->map(Scp),
+                                        getLangOpts(), ScopeModel::map(Scp),
                                         Ordering, getLLVMContext()));
           Builder.CreateBr(ContBB);
         }

@@ -5251,11 +5251,11 @@ ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
     }
   }
 
-  if (auto ScopeModel = AtomicExpr::getScopeModel(Op)) {
+  if (AtomicExpr::hasScope(Op)) {
     auto *Scope = Args[Args.size() - 1];
     llvm::APSInt Result;
     if (Scope->getIntegerConstantExpr(Result, Context)) {
-      if (!ScopeModel->isValid(Result.getZExtValue()))
+      if (!AtomicScopeGenericModel::isValid(Result.getZExtValue()))
         Diag(Scope->getBeginLoc(), diag::err_atomic_op_has_invalid_sync_scope)
             << Scope->getSourceRange();
     }

@@ -18,7 +18,6 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/TargetParser/AtomicScope.h"
-#include <memory>
 
 namespace clang {
 
@@ -31,7 +30,7 @@ namespace clang {
 ///
 /// In atomic builtin and expressions, language-specific sync scope enums are
 /// used. The language-specific sync scope values are represented by class
-/// AtomicScopeModel and its derived classes.
+/// AtomicScopeGenericModel.
 ///
 /// To add a new enum value:
 ///   Add the enum value to enum class SyncScope.
@@ -66,37 +65,8 @@ inline llvm::StringRef getAsString(SyncScope S) {
   llvm_unreachable("Invalid sync scope");
 }
 
-/// Defines the kind of atomic scope models.
-enum class AtomicScopeModelKind { None, Generic };
-
-/// Defines the interface for sync scope model.
-class AtomicScopeModel {
-public:
-  virtual ~AtomicScopeModel() {}
-  /// Maps language specific sync scope values to internal
-  /// SyncScope enum.
-  virtual SyncScope map(unsigned S) const = 0;
-
-  /// Check if the compile-time constant sync scope value
-  /// is valid.
-  virtual bool isValid(unsigned S) const = 0;
-
-  /// Get all possible sync scope values that might be
-  /// encountered at runtime for the current language.
-  virtual ArrayRef<unsigned> getRuntimeValues() const = 0;
-
-  /// If atomic builtin function is called with invalid
-  /// sync scope value at runtime, it will fall back to a valid
-  /// sync scope value returned by this function.
-  virtual unsigned getFallBackValue() const = 0;
-
-  /// Create an atomic scope model by AtomicScopeModelKind.
-  /// \return an empty std::unique_ptr for AtomicScopeModelKind::None.
-  static std::unique_ptr<AtomicScopeModel> create(AtomicScopeModelKind K);
-};
-
-/// Defines the generic atomic scope model.
-class AtomicScopeGenericModel : public AtomicScopeModel {
+/// The sync scope values of the __scoped_atomic builtins.
+class AtomicScopeGenericModel {
 public:
   /// The enum values match predefined built-in macros __MEMORY_SCOPE_*.
   /// These are ABI-sensitive (they may be present in pch files or bitcode) so
@@ -112,9 +82,9 @@ public:
     Last = Count - 1
   };
 
-  AtomicScopeGenericModel() = default;
-
-  SyncScope map(unsigned S) const override {
+  /// Maps language specific sync scope values to internal
+  /// SyncScope enum.
+  static SyncScope map(unsigned S) {
     switch (static_cast<ID>(S)) {
     case Device:
       return SyncScope::DeviceScope;
@@ -134,11 +104,15 @@ public:
     llvm_unreachable("Invalid language sync scope value");
   }
 
-  bool isValid(unsigned S) const override {
+  /// Check if the compile-time constant sync scope value
+  /// is valid.
+  static bool isValid(unsigned S) {
     return S <= static_cast<unsigned>(Last);
   }
 
-  ArrayRef<unsigned> getRuntimeValues() const override {
+  /// Get all possible sync scope values that might be
+  /// encountered at runtime.
+  static ArrayRef<unsigned> getRuntimeValues() {
     static const unsigned Scopes[] = {
         static_cast<unsigned>(System),    static_cast<unsigned>(Device),
         static_cast<unsigned>(Workgroup), static_cast<unsigned>(Cluster),
@@ -148,21 +122,11 @@ public:
     return llvm::ArrayRef(Scopes);
   }
 
-  unsigned getFallBackValue() const override {
-    return static_cast<unsigned>(System);
-  }
+  /// If atomic builtin function is called with invalid
+  /// sync scope value at runtime, it will fall back to a valid
+  /// sync scope value returned by this function.
+  static unsigned getFallBackValue() { return static_cast<unsigned>(System); }
 };
-
-inline std::unique_ptr<AtomicScopeModel>
-AtomicScopeModel::create(AtomicScopeModelKind K) {
-  switch (K) {
-  case AtomicScopeModelKind::None:
-    return std::unique_ptr<AtomicScopeModel>{};
-  case AtomicScopeModelKind::Generic:
-    return std::make_unique<AtomicScopeGenericModel>();
-  }
-  llvm_unreachable("Invalid atomic scope model kind");
-}
 } // namespace clang
 
 #endif
