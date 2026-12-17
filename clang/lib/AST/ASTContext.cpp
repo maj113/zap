@@ -7329,9 +7329,8 @@ void ASTContext::getObjCEncodingForTypeImpl(QualType T, std::string &S,
       // If the encoded string for the class includes template names, just emit
       // "^v" for pointers to the class.
       if (getLangOpts().CPlusPlus &&
-          (!getLangOpts().EncodeCXXClassTemplateSpec &&
-           hasTemplateSpecializationInEncodedString(
-               RTy, Options.ExpandPointedToStructures()))) {
+          hasTemplateSpecializationInEncodedString(
+              RTy, Options.ExpandPointedToStructures())) {
         S += "^v";
         return;
       }

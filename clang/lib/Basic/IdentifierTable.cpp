@@ -118,7 +118,7 @@ static KeywordStatus getKeywordStatusHelper(const LangOptions &LangOpts,
   case WCHARSUPPORT:
     return LangOpts.WChar ? KS_Enabled : KS_Unknown;
   case HALFSUPPORT:
-    return LangOpts.Half ? KS_Enabled : KS_Unknown;
+    return KS_Unknown;
   case CHAR8SUPPORT:
     if (LangOpts.Char8) return KS_Enabled;
     if (LangOpts.CPlusPlus20) return KS_Unknown;
@@ -248,9 +248,6 @@ void IdentifierTable::AddKeywords(const LangOptions &LangOpts) {
 
   if (LangOpts.DeclSpecKeyword)
     AddKeyword("__declspec", tok::kw___declspec, KEYALL, LangOpts, *this);
-
-  if (LangOpts.IEEE128)
-    AddKeyword("__ieee128", tok::kw___float128, KEYALL, LangOpts, *this);
 }
 
 /// Checks if the specified token kind represents a keyword in the

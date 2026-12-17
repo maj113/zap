@@ -733,8 +733,7 @@ void TextDiagnostic::emitDiagnosticMessage(
   if (DiagOpts.showColors(OS.has_colors()))
     OS.resetColor();
 
-  if (DiagOpts.ShowLevel)
-    printDiagnosticLevel(OS, Level, DiagOpts.showColors(OS.has_colors()));
+  printDiagnosticLevel(OS, Level, DiagOpts.showColors(OS.has_colors()));
   printDiagnosticMessage(OS,
                          /*IsSupplemental*/ Level == DiagnosticsEngine::Note,
                          Message, OS.getColumn() - StartOfLocationInfo,
@@ -879,8 +878,7 @@ void TextDiagnostic::emitDiagnosticLoc(FullSourceLoc Loc, PresumedLoc PLoc,
   emitFilename(PLoc.getFilename(), Loc.getManager());
   switch (DiagOpts.getFormat()) {
   case DiagnosticOptions::Clang:
-    if (DiagOpts.ShowLine)
-      OS << ':' << LineNo;
+    OS << ':' << LineNo;
     break;
   case DiagnosticOptions::MSVC:  OS << '('  << LineNo; break;
   case DiagnosticOptions::Vi:    OS << " +" << LineNo; break;

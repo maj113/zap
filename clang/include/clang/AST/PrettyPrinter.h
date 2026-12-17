@@ -86,7 +86,7 @@ struct PrintingPolicy {
         Restrict(LO.C99), Alignof(LO.CPlusPlus11), UnderscoreAlignof(LO.C11),
         UseVoidForZeroParams(!LO.CPlusPlus),
         SplitTemplateClosers(!LO.CPlusPlus11), TerseOutput(false),
-        PolishForDeclaration(false), Half(LO.Half),
+        PolishForDeclaration(false),
         MSWChar(LO.MicrosoftExt && !LO.WChar), IncludeNewlines(true),
         MSVCFormatting(false), ConstantsAsWritten(false),
         SuppressImplicitBase(false), FullyQualifiedName(false),
@@ -278,11 +278,6 @@ struct PrintingPolicy {
   ///
   LLVM_PREFERRED_TYPE(bool)
   unsigned PolishForDeclaration : 1;
-
-  /// When true, print the half-precision floating-point type as 'half'
-  /// instead of '__fp16'
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned Half : 1;
 
   /// When true, print the built-in wchar_t type as __wchar_t. For use in
   /// Microsoft mode when wchar_t is not available.

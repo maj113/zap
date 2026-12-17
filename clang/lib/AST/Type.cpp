@@ -2198,7 +2198,7 @@ StringRef BuiltinType::getName(const PrintingPolicy &Policy) const {
   case UInt128:
     return "unsigned __int128";
   case Half:
-    return Policy.Half ? "half" : "__fp16";
+    return "__fp16";
   case BFloat16:
     return "__bf16";
   case Float:

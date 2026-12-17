@@ -1060,7 +1060,7 @@ NumericLiteralParser::NumericLiteralParser(StringRef TokSpelling,
     case 'h':      // FP Suffix for "half".
     case 'H':
       // OpenCL Extension v1.2 s9.5 - h or H suffix for half type.
-      if (!(LangOpts.Half || LangOpts.FixedPoint))
+      if (!LangOpts.FixedPoint)
         break;
       if (isIntegerLiteral()) break;  // Error for integer constant.
       if (HasSize)

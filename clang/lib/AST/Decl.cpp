@@ -1534,10 +1534,7 @@ LinkageInfo LinkageComputer::getDeclLinkageAndVisibility(const NamedDecl *D) {
   NamedDecl::ExplicitVisibilityKind EK = usesTypeVisibility(D)
                                              ? NamedDecl::VisibilityForType
                                              : NamedDecl::VisibilityForValue;
-  LVComputationKind CK(EK);
-  return getLVForDecl(D, D->getASTContext().getLangOpts().IgnoreXCOFFVisibility
-                             ? CK.forLinkageOnly()
-                             : CK);
+  return getLVForDecl(D, LVComputationKind(EK));
 }
 
 void NamedDecl::printName(raw_ostream &OS, const PrintingPolicy &Policy) const {
