@@ -91,8 +91,6 @@ public:
 
   // Pull in base class overloads.
   using AllocatorBase<MallocAllocator>::Deallocate;
-
-  void PrintStats() const {}
 };
 
 namespace detail {

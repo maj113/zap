@@ -30,14 +30,6 @@
 
 namespace llvm {
 
-namespace detail {
-
-// We call out to an external function to actually print the message as the
-// printing code uses Allocator.h in its implementation.
-LLVM_ABI void printBumpPtrAllocatorStats(unsigned NumSlabs, size_t TotalMemory);
-
-} // end namespace detail
-
 /// Allocate memory in an ever growing pool, as if by bump-pointer.
 ///
 /// This isn't strictly a bump-pointer allocator as it uses backing slabs of
@@ -235,10 +227,6 @@ public:
     for (const auto &PtrAndSize : CustomSizedSlabs)
       TotalMemory += PtrAndSize.second;
     return TotalMemory;
-  }
-
-  void PrintStats() const {
-    detail::printBumpPtrAllocatorStats(Slabs.size(), getTotalMemory());
   }
 
 private:
