@@ -513,11 +513,8 @@ class TargetRegisterInfo;
     virtual void anchor();
 
     unsigned CurCycle = 0;
-    bool HasReadyFilter;
 
   public:
-    SchedulingPriorityQueue(bool rf = false) :  HasReadyFilter(rf) {}
-
     virtual ~SchedulingPriorityQueue() = default;
 
     virtual bool isBottomUp() const = 0;
@@ -528,11 +525,6 @@ class TargetRegisterInfo;
     virtual void releaseState() = 0;
 
     virtual bool empty() const = 0;
-
-    virtual bool isReady(SUnit *) const {
-      assert(!HasReadyFilter && "The ready filter must override isReady()");
-      return true;
-    }
 
     virtual void push(SUnit *U) = 0;
 

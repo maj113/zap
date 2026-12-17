@@ -740,8 +740,8 @@ void ScheduleDAGDependencyBuilder::buildDeps() {
       RPTracker->recede(RegOpers);
     }
 
-    assert((DAG.CanHandleTerminators ||
-            (!MI.isTerminator() && !MI.isPosition())) &&
+    // The DAG builder does not order terminators or labels.
+    assert(!MI.isTerminator() && !MI.isPosition() &&
            "Cannot schedule terminators or labels!");
 
     // Add register-based dependencies (data, anti, and output).

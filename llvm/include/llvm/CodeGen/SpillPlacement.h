@@ -87,14 +87,6 @@ public:
     unsigned Number;            ///< Basic block number (from MBB::getNumber()).
     BorderConstraint Entry : 8; ///< Constraint on block entry.
     BorderConstraint Exit : 8;  ///< Constraint on block exit.
-
-    /// True when this block changes the value of the live range. This means
-    /// the block has a non-PHI def.  When this is false, a live-in value on
-    /// the stack can be live-out on the stack without inserting a spill.
-    bool ChangesValue;
-
-    LLVM_ABI void print(raw_ostream &OS) const;
-    LLVM_ABI void dump() const;
   };
 
   /// prepare - Reset state and prepare for a new spill placement computation.
@@ -114,7 +106,7 @@ public:
 
   /// addPrefSpill - Add PrefSpill constraints to all blocks listed.  This is
   /// equivalent to calling addConstraint with identical BlockConstraints with
-  /// Entry = Exit = PrefSpill, and ChangesValue = false.
+  /// Entry = Exit = PrefSpill.
   ///
   /// @param Blocks Array of block numbers that prefer to spill in and out.
   /// @param Strong When true, double the negative bias for these blocks.

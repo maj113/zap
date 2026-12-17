@@ -77,7 +77,9 @@ class AArch64FunctionInfo final : public MachineFunctionInfo {
   unsigned ZPRCalleeSavedStackSize = 0;
   unsigned PPRCalleeSavedStackSize = 0;
   bool HasCalleeSavedStackSize = false;
+#ifndef NDEBUG
   bool HasSVECalleeSavedStackSize = false;
+#endif
 
   /// FrameIndex for start of varargs area for arguments passed on the
   /// stack.
@@ -357,7 +359,9 @@ public:
            "expected SVE callee-save sizes to be aligned to 16-bytes");
     ZPRCalleeSavedStackSize = ZPR;
     PPRCalleeSavedStackSize = PPR;
+#ifndef NDEBUG
     HasSVECalleeSavedStackSize = true;
+#endif
   }
   unsigned getZPRCalleeSavedStackSize() const {
     assert(HasSVECalleeSavedStackSize &&

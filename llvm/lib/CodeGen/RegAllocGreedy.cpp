@@ -619,7 +619,6 @@ bool RAGreedy::addSplitConstraints(InterferenceCache::Cursor Intf,
                !LIS->getInstructionFromIndex(BI.LastInstr)->isImplicitDef())
                   ? SpillPlacement::PrefReg
                   : SpillPlacement::DontCare;
-    BC.ChangesValue = BI.FirstDef.isValid();
 
     if (!Intf.hasInterference())
       continue;

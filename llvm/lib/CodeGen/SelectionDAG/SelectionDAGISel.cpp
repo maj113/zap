@@ -102,9 +102,8 @@ using namespace llvm;
 #ifndef NDEBUG
 #define ISEL_DUMP(X)                                                           \
   do {                                                                         \
-    if (llvm::DebugFlag &&                                                     \
-        (isCurrentDebugType(DEBUG_TYPE) ||                                     \
-         (isCurrentDebugType(ISEL_DUMP_DEBUG_TYPE) && MatchFilterFuncName))) { \
+    if (llvm::DebugFlag && (isCurrentDebugType(DEBUG_TYPE) ||                  \
+                            isCurrentDebugType(ISEL_DUMP_DEBUG_TYPE))) {       \
       X;                                                                       \
     }                                                                          \
   } while (false)
@@ -270,9 +269,6 @@ void SelectionDAGISel::initializeAnalysisResults(MachineFunctionPass &MFP) {
   Function &Fn = MF->getFunction();
 #ifndef NDEBUG
   FuncName = Fn.getName();
-  MatchFilterFuncName = true;
-#else
-  (void)MatchFilterFuncName;
 #endif
 
   const TargetSubtargetInfo &Subtarget = MF->getSubtarget();

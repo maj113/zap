@@ -33,7 +33,9 @@ public:
   bool doInitialization(Module&) override {
     // Cache the properties info at module-init time so we don't have to
     // construct them for every function.
+#ifndef NDEBUG
     RequiredProperties = getRequiredProperties();
+#endif
     SetProperties = getSetProperties();
     ClearedProperties = getClearedProperties();
     return false;
@@ -65,7 +67,9 @@ protected:
   }
 
 private:
+#ifndef NDEBUG
   MachineFunctionProperties RequiredProperties;
+#endif
   MachineFunctionProperties SetProperties;
   MachineFunctionProperties ClearedProperties;
 

@@ -64,13 +64,10 @@ public:
   const TargetLowering *TLI;
   SmallPtrSet<const Instruction *, 4> ElidedArgCopyInstrs;
 
-  /// True if the function currently processing is in the function printing list
-  /// (i.e. `-filter-print-funcs`).
-  /// This is primarily used by ISEL_DUMP, which spans in multiple member
-  /// functions. Storing the filter result here so that we only need to do the
-  /// filtering once.
-  bool MatchFilterFuncName = false;
+#ifndef NDEBUG
+  /// The name of the function in the ISEL_DUMP output.
   StringRef FuncName;
+#endif
 
   // HwMode to be used by getValueTypeForHwMode. This will be initialized
   // based on the subtarget used by the MachineFunction.
