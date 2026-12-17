@@ -35,18 +35,12 @@ void StringTableBuilder::initSize() {
   case DWARF:
     Size = 0;
     break;
-  case MachOLinked:
-  case MachO64Linked:
-    Size = 2;
-    break;
   case MachO:
   case MachO64:
   case ELF:
-  case DXContainer:
     // Start the table with a NUL byte.
     Size = 1;
     break;
-  case XCOFF:
   case WinCOFF:
     // Make room to write the table size later.
     Size = 4;
@@ -76,12 +70,9 @@ void StringTableBuilder::write(uint8_t *Buf) const {
     if (!Data.empty())
       memcpy(Buf + P.second, Data.data(), Data.size());
   }
-  // The COFF formats store the size of the string table in the first 4 bytes.
-  // For Windows, the format is little-endian; for AIX, it is big-endian.
+  // COFF stores the size of the string table in its first 4 bytes.
   if (K == WinCOFF)
     support::endian::write32le(Buf, Size);
-  else if (K == XCOFF)
-    support::endian::write32be(Buf, Size);
 }
 
 // Returns the character at Pos from end of a string.
@@ -187,22 +178,16 @@ void StringTableBuilder::finalizeStringTable(bool Optimize) {
     }
   }
 
-  if (K == MachO || K == MachOLinked || K == DXContainer)
+  if (K == MachO)
     Size = alignTo(Size, 4); // Pad to multiple of 4.
-  if (K == MachO64 || K == MachO64Linked)
+  if (K == MachO64)
     Size = alignTo(Size, 8); // Pad to multiple of 8.
-
-  // According to ld64 the string table of a final linked Mach-O binary starts
-  // with " ", i.e. the first byte is ' ' and the second byte is zero. In
-  // 'initSize()' we reserved the first two bytes for holding this string.
-  if (K == MachOLinked || K == MachO64Linked)
-    StringIndexMap[CachedHashStringRef(" ")] = 0;
 
   // The first byte in an ELF string table must be null, according to the ELF
   // specification. In 'initSize()' we reserved the first byte to hold null for
   // this purpose and here we actually add the string to allow 'getOffset()' to
   // be called on an empty string.
-  if (K == ELF || K == DXContainer)
+  if (K == ELF)
     StringIndexMap[CachedHashStringRef("")] = 0;
 }
 

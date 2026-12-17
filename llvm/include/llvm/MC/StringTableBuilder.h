@@ -29,12 +29,8 @@ public:
     WinCOFF,
     MachO,
     MachO64,
-    MachOLinked,
-    MachO64Linked,
     RAW,
-    DWARF,
-    XCOFF,
-    DXContainer
+    DWARF
   };
 
 private:
