@@ -1067,7 +1067,7 @@ void CodeGenModule::Release() {
 
   auto UnwindMode = CodeGenOpts.getWinX64EHUnwind();
   if (UnwindMode == llvm::WinX64EHUnwindMode::Default) {
-    if (T.isOSWindows() && T.isX86_64() &&
+    if (T.isOSWindows() && T.isX86() &&
         Context.getTargetInfo().hasFeature("egpr"))
       UnwindMode = llvm::WinX64EHUnwindMode::V3;
     else
@@ -4892,7 +4892,7 @@ void CodeGenModule::EmitGlobalFunctionDefinition(GlobalDecl GD,
   // EGPR (R16-R31) requires V3 unwind info on Windows x64 because V1/V2 cannot
   // encode extended register numbers. Check per-function so that `target`
   // attribute and `nounwind`/no-unwind-table functions are respected.
-  if (getTriple().isOSWindows() && getTriple().isX86_64()) {
+  if (getTriple().isOSWindows() && getTriple().isX86()) {
     auto UnwindMode = CodeGenOpts.getWinX64EHUnwind();
     if (UnwindMode != llvm::WinX64EHUnwindMode::Default &&
         UnwindMode != llvm::WinX64EHUnwindMode::V3 &&

@@ -243,7 +243,7 @@ void llvm::emitLinkerFlagsForGlobalCOFF(raw_ostream &OS, const GlobalValue *GV,
         OS << ",data";
     }
   }
-  if (GV->hasHiddenVisibility() && !GV->isDeclaration() && TT.isOSCygMing()) {
+  if (GV->hasHiddenVisibility() && !GV->isDeclaration() && TT.isWindowsGNUEnvironment()) {
 
     OS << " -exclude-symbols:";
 

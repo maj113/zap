@@ -43,7 +43,7 @@ def IsX86 : LibcallPredicate<[{TT.isX86()}]>;
 
 def IsArch64Bit : LibcallPredicate<[{TT.isArch64Bit()}]>;
 
-def IsOSCygMing : LibcallPredicate<[{TT.isOSCygMing()}]>;
+def IsOSCygMing : LibcallPredicate<[{TT.isWindowsGNUEnvironment()}]>;
 
 /// Libcall Predicates
 def isOSDarwin : RuntimeLibcallAvailability<(all_of IsOSDarwin)>;

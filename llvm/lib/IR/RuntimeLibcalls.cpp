@@ -196,7 +196,7 @@ static Type *getLongDoubleType(LLVMContext &Ctx, LongDoubleFormat Format) {
 }
 
 static Type *getInt128Type(LLVMContext &Ctx, const Triple &TT) {
-  if (TT.isOSWindows() && TT.isX86_64())
+  if (TT.isOSWindows() && TT.isX86())
     return FixedVectorType::get(Type::getInt64Ty(Ctx), 2);
   return Type::getInt128Ty(Ctx);
 }
@@ -467,7 +467,7 @@ RuntimeLibcallsInfo::getFunctionTy(LLVMContext &Ctx, const Triple &TT,
     Attrs = Attrs.addFnAttributes(Ctx, FuncAttrBuilder);
 
     Type *RetTy =
-        LibcallImpl == RTLIB::impl___sincosf_stret && TT.isX86_64()
+        LibcallImpl == RTLIB::impl___sincosf_stret && TT.isX86()
             ? static_cast<Type *>(FixedVectorType::get(ScalarTy, 2))
             : static_cast<Type *>(StructType::get(ScalarTy, ScalarTy));
 

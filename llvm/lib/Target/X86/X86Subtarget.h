@@ -257,7 +257,7 @@ public:
     return TargetTriple.isWindowsMSVCEnvironment();
   }
 
-  bool isTargetCygMing() const { return TargetTriple.isOSCygMing(); }
+  bool isTargetCygMing() const { return TargetTriple.isWindowsGNUEnvironment(); }
 
   bool isOSWindows() const { return TargetTriple.isOSWindows(); }
 

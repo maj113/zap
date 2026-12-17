@@ -340,9 +340,6 @@ public:
     return isOSWindows() && getEnvironment() == Triple::GNU;
   }
 
-  /// Tests for MinGW OS
-  bool isOSCygMing() const { return isWindowsGNUEnvironment(); }
-
   /// Is this a "Windows" OS targeting a "MSVCRT.dll" environment.
   bool isOSMSVCRT() const {
     return isWindowsMSVCEnvironment() || isWindowsGNUEnvironment() ||
@@ -387,11 +384,8 @@ public:
   /// Tests whether the target is AArch64.
   bool isAArch64() const { return getArch() == Triple::aarch64; }
 
-  /// Tests whether the target is x86.
+  /// Tests whether the target is x86 (64-bit, the only x86 Zap builds).
   bool isX86() const { return getArch() == Triple::x86_64; }
-
-  /// Tests whether the target is x86 (64-bit).
-  bool isX86_64() const { return getArch() == Triple::x86_64; }
 
   /// Tests whether the target is the Apple "arm64e" AArch64 subarch.
   bool isArm64e() const {

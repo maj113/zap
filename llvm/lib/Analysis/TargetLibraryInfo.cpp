@@ -159,7 +159,7 @@ static void initializeLibCalls(TargetLibraryInfoImpl &TLI, const Triple &T,
   TLI.setUnavailable(LibFunc_small_sprintf);
   TLI.setUnavailable(LibFunc_small_fprintf);
 
-  if (T.isOSWindows() && !T.isOSCygMing()) {
+  if (T.isOSWindows() && !T.isWindowsGNUEnvironment()) {
     // XXX: The earliest documentation available at the moment is for VS2015/VC19:
     // https://docs.microsoft.com/en-us/cpp/c-runtime-library/floating-point-support?view=vs-2015
     // XXX: In order to use an MSVCRT older than VC19,

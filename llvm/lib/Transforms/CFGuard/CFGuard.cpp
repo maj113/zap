@@ -235,7 +235,7 @@ bool CFGuardImpl::doInitialization(Module &M) {
   default:
     // X86_64 uses dispatch; all other architectures use check.
     GuardMechanism =
-        M.getTargetTriple().isX86_64() ? Mechanism::Dispatch : Mechanism::Check;
+        M.getTargetTriple().isX86() ? Mechanism::Dispatch : Mechanism::Check;
     break;
   }
 

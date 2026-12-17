@@ -1912,7 +1912,7 @@ void TargetLoweringBase::insertSSPDeclarations(
                                       nullptr, StackGuardVarName);
 
         if (M.getDirectAccessExternalData() &&
-            !M.getTargetTriple().isOSCygMing() &&
+            !M.getTargetTriple().isWindowsGNUEnvironment() &&
             (!M.getTargetTriple().isOSDarwin() ||
              TM.getRelocationModel() == Reloc::Static))
           GV->setDSOLocal(true);
