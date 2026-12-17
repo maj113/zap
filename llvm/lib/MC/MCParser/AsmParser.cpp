@@ -2184,21 +2184,6 @@ bool AsmParser::parseAndMatchAndEmitTargetInstruction(ParseStatementInfo &Info,
                                                           Info.ParsedOperands);
   Info.ParseError = ParseHadError;
 
-  // Dump the parsed representation, if requested.
-  if (getShowParsedOperands()) {
-    SmallString<256> Str;
-    raw_svector_ostream OS(Str);
-    OS << "parsed instruction: [";
-    for (unsigned i = 0; i != Info.ParsedOperands.size(); ++i) {
-      if (i != 0)
-        OS << ", ";
-      Info.ParsedOperands[i]->print(OS, MAI);
-    }
-    OS << "]";
-
-    printMessage(IDLoc, SourceMgr::DK_Note, OS.str());
-  }
-
   // Fail even if ParseInstruction erroneously returns false.
   if (hasPendingError() || ParseHadError)
     return true;

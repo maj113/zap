@@ -88,12 +88,6 @@ public:
 
   /// getOffsetOfLoc - Get the location of the offset operator.
   virtual SMLoc getOffsetOfLoc() const { return SMLoc(); }
-
-  /// print - Print a debug representation of the operand to the given stream.
-  virtual void print(raw_ostream &, const MCAsmInfo &) const = 0;
-
-  /// dump - Print to the debug stream.
-  virtual void dump() const;
 };
 } // end namespace llvm
 

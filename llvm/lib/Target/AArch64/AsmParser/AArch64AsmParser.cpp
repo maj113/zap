@@ -426,15 +426,11 @@ private:
   };
 
   struct BarrierOp {
-    const char *Data;
-    unsigned Length;
     unsigned Val; // Not the enum since not all values have names.
     bool HasnXSModifier;
   };
 
   struct SysRegOp {
-    const char *Data;
-    unsigned Length;
     uint32_t MRSReg;
     uint32_t MSRReg;
     uint32_t PStateField;
@@ -445,14 +441,10 @@ private:
   };
 
   struct PrefetchOp {
-    const char *Data;
-    unsigned Length;
     unsigned Val;
   };
 
   struct TIndexHintOp {
-    const char *Data;
-    unsigned Length;
     unsigned Val;
   };
 
@@ -580,11 +572,6 @@ public:
     return Barrier.Val;
   }
 
-  StringRef getBarrierName() const {
-    assert(Kind == k_Barrier && "Invalid access!");
-    return StringRef(Barrier.Data, Barrier.Length);
-  }
-
   bool getBarriernXSModifier() const {
     assert(Kind == k_Barrier && "Invalid access!");
     return Barrier.HasnXSModifier;
@@ -620,11 +607,6 @@ public:
     return VectorIndex.Val;
   }
 
-  StringRef getSysReg() const {
-    assert(Kind == k_SysReg && "Invalid access!");
-    return StringRef(SysReg.Data, SysReg.Length);
-  }
-
   unsigned getSysCR() const {
     assert(Kind == k_SysCR && "Invalid access!");
     return SysCRImm.Val;
@@ -638,16 +620,6 @@ public:
   unsigned getTIndexHint() const {
     assert(Kind == k_TIndexHint && "Invalid access!");
     return TIndexHint.Val;
-  }
-
-  StringRef getTIndexHintName() const {
-    assert(Kind == k_TIndexHint && "Invalid access!");
-    return StringRef(TIndexHint.Data, TIndexHint.Length);
-  }
-
-  StringRef getPrefetchName() const {
-    assert(Kind == k_Prefetch && "Invalid access!");
-    return StringRef(Prefetch.Data, Prefetch.Length);
   }
 
   AArch64_AM::ShiftExtendType getShiftExtendType() const {
@@ -2062,8 +2034,6 @@ public:
     Inst.addOperand(MCOperand::createImm((MCE->getValue() - 90) / 180));
   }
 
-  void print(raw_ostream &OS, const MCAsmInfo &MAI) const override;
-
   static std::unique_ptr<AArch64Operand>
   CreateToken(StringRef Str, SMLoc S, MCContext &Ctx, bool IsSuffix = false) {
     auto Op = std::make_unique<AArch64Operand>(k_Token, Ctx);
@@ -2172,29 +2142,22 @@ public:
     return Op;
   }
 
-  static std::unique_ptr<AArch64Operand> CreateBarrier(unsigned Val,
-                                                       StringRef Str,
-                                                       SMLoc S,
+  static std::unique_ptr<AArch64Operand> CreateBarrier(unsigned Val, SMLoc S,
                                                        MCContext &Ctx,
                                                        bool HasnXSModifier) {
     auto Op = std::make_unique<AArch64Operand>(k_Barrier, Ctx);
     Op->Barrier.Val = Val;
-    Op->Barrier.Data = Str.data();
-    Op->Barrier.Length = Str.size();
     Op->Barrier.HasnXSModifier = HasnXSModifier;
     Op->StartLoc = S;
     Op->EndLoc = S;
     return Op;
   }
 
-  static std::unique_ptr<AArch64Operand> CreateSysReg(StringRef Str, SMLoc S,
-                                                      uint32_t MRSReg,
+  static std::unique_ptr<AArch64Operand> CreateSysReg(SMLoc S, uint32_t MRSReg,
                                                       uint32_t MSRReg,
                                                       uint32_t PStateField,
                                                       MCContext &Ctx) {
     auto Op = std::make_unique<AArch64Operand>(k_SysReg, Ctx);
-    Op->SysReg.Data = Str.data();
-    Op->SysReg.Length = Str.size();
     Op->SysReg.MRSReg = MRSReg;
     Op->SysReg.MSRReg = MSRReg;
     Op->SysReg.PStateField = PStateField;
@@ -2212,25 +2175,19 @@ public:
     return Op;
   }
 
-  static std::unique_ptr<AArch64Operand> CreatePrefetch(unsigned Val,
-                                                        StringRef Str,
-                                                        SMLoc S,
+  static std::unique_ptr<AArch64Operand> CreatePrefetch(unsigned Val, SMLoc S,
                                                         MCContext &Ctx) {
     auto Op = std::make_unique<AArch64Operand>(k_Prefetch, Ctx);
     Op->Prefetch.Val = Val;
-    Op->Barrier.Data = Str.data();
-    Op->Barrier.Length = Str.size();
     Op->StartLoc = S;
     Op->EndLoc = S;
     return Op;
   }
 
   static std::unique_ptr<AArch64Operand>
-  CreateTIndexHint(unsigned Val, StringRef Str, SMLoc S, MCContext &Ctx) {
+  CreateTIndexHint(unsigned Val, SMLoc S, MCContext &Ctx) {
     auto Op = std::make_unique<AArch64Operand>(k_TIndexHint, Ctx);
     Op->TIndexHint.Val = Val;
-    Op->TIndexHint.Data = Str.data();
-    Op->TIndexHint.Length = Str.size();
     Op->StartLoc = S;
     Op->EndLoc = S;
     return Op;
@@ -2250,81 +2207,6 @@ public:
 };
 
 } // end anonymous namespace.
-
-void AArch64Operand::print(raw_ostream &OS, const MCAsmInfo &MAI) const {
-  switch (Kind) {
-  case k_FPImm:
-    OS << "<fpimm " << getFPImm().bitcastToAPInt().getZExtValue();
-    if (!getFPImmIsExact())
-      OS << " (inexact)";
-    OS << ">";
-    break;
-  case k_Barrier: {
-    StringRef Name = getBarrierName();
-    if (!Name.empty())
-      OS << "<barrier " << Name << ">";
-    else
-      OS << "<barrier invalid #" << getBarrier() << ">";
-    break;
-  }
-  case k_Immediate:
-    MAI.printExpr(OS, *getImm());
-    break;
-  case k_ShiftedImm: {
-    unsigned Shift = getShiftedImmShift();
-    OS << "<shiftedimm ";
-    MAI.printExpr(OS, *getShiftedImmVal());
-    OS << ", lsl #" << AArch64_AM::getShiftValue(Shift) << ">";
-    break;
-  }
-  case k_CondCode:
-    OS << "<condcode " << getCondCode() << ">";
-    break;
-  case k_VectorList: {
-    OS << "<vectorlist ";
-    MCRegister Reg = getVectorListStart();
-    for (unsigned i = 0, e = getVectorListCount(); i != e; ++i)
-      OS << Reg.id() + i * getVectorListStride() << " ";
-    OS << ">";
-    break;
-  }
-  case k_VectorIndex:
-    OS << "<vectorindex " << getVectorIndex() << ">";
-    break;
-  case k_SysReg:
-    OS << "<sysreg: " << getSysReg() << '>';
-    break;
-  case k_Token:
-    OS << "'" << getToken() << "'";
-    break;
-  case k_SysCR:
-    OS << "c" << getSysCR();
-    break;
-  case k_Prefetch: {
-    StringRef Name = getPrefetchName();
-    if (!Name.empty())
-      OS << "<prfop " << Name << ">";
-    else
-      OS << "<prfop invalid #" << getPrefetch() << ">";
-    break;
-  }
-  case k_TIndexHint:
-    OS << getTIndexHintName();
-    break;
-  case k_Register:
-    OS << "<register " << getReg().id() << ">";
-    if (!getShiftExtendAmount() && !hasShiftExtendAmount())
-      break;
-    [[fallthrough]];
-  case k_ShiftExtend:
-    OS << "<" << AArch64_AM::getShiftExtendName(getShiftExtendType()) << " #"
-       << getShiftExtendAmount();
-    if (!hasShiftExtendAmount())
-      OS << "<imp>";
-    OS << '>';
-    break;
-  }
-}
 
 /// @name Auto-generated Match Functions
 /// {
@@ -2643,10 +2525,7 @@ ParseStatus AArch64AsmParser::tryParseRPRFMOperand(OperandVector &Operands) {
       return TokError("prefetch operand out of range, [0," + utostr(MaxVal) +
                       "] expected");
 
-    auto RPRFM = AArch64RPRFM::lookupRPRFMByEncoding(MCE->getValue());
-    Operands.push_back(AArch64Operand::CreatePrefetch(
-        prfop, RPRFM ? AArch64RPRFM::getRPRFMStr(RPRFM->Name) : "", S,
-        getContext()));
+    Operands.push_back(AArch64Operand::CreatePrefetch(prfop, S, getContext()));
     return ParseStatus::Success;
   }
 
@@ -2657,8 +2536,8 @@ ParseStatus AArch64AsmParser::tryParseRPRFMOperand(OperandVector &Operands) {
   if (!RPRFM)
     return TokError("prefetch hint expected");
 
-  Operands.push_back(AArch64Operand::CreatePrefetch(
-      RPRFM->Encoding, Tok.getString(), S, getContext()));
+  Operands.push_back(
+      AArch64Operand::CreatePrefetch(RPRFM->Encoding, S, getContext()));
   Lex(); // Eat identifier token.
   return ParseStatus::Success;
 }
@@ -2678,15 +2557,6 @@ ParseStatus AArch64AsmParser::tryParsePrefetch(OperandVector &Operands) {
     return std::optional<unsigned>();
   };
 
-  auto LookupByEncoding = [](unsigned E) {
-    if (IsSVEPrefetch) {
-      if (auto Res = AArch64SVEPRFM::lookupSVEPRFMByEncoding(E))
-        return std::optional<StringRef>(
-            AArch64SVEPRFM::getSVEPRFMStr(Res->Name));
-    } else if (auto Res = AArch64PRFM::lookupPRFMByEncoding(E))
-      return std::optional<StringRef>(AArch64PRFM::getPRFMStr(Res->Name));
-    return std::optional<StringRef>();
-  };
   unsigned MaxVal = IsSVEPrefetch ? 15 : 31;
 
   // Either an identifier for named values or a 5-bit immediate.
@@ -2705,9 +2575,7 @@ ParseStatus AArch64AsmParser::tryParsePrefetch(OperandVector &Operands) {
       return TokError("prefetch operand out of range, [0," + utostr(MaxVal) +
                       "] expected");
 
-    auto PRFM = LookupByEncoding(MCE->getValue());
-    Operands.push_back(AArch64Operand::CreatePrefetch(prfop, PRFM.value_or(""),
-                                                      S, getContext()));
+    Operands.push_back(AArch64Operand::CreatePrefetch(prfop, S, getContext()));
     return ParseStatus::Success;
   }
 
@@ -2718,8 +2586,7 @@ ParseStatus AArch64AsmParser::tryParsePrefetch(OperandVector &Operands) {
   if (!PRFM)
     return TokError("prefetch hint expected");
 
-  Operands.push_back(AArch64Operand::CreatePrefetch(
-      *PRFM, Tok.getString(), S, getContext()));
+  Operands.push_back(AArch64Operand::CreatePrefetch(*PRFM, S, getContext()));
   Lex(); // Eat identifier token.
   return ParseStatus::Success;
 }
@@ -2768,8 +2635,8 @@ ParseStatus AArch64AsmParser::tryParseTIndexHint(OperandVector &Operands) {
   if (!TIndex)
     return TokError("invalid operand for instruction");
 
-  Operands.push_back(AArch64Operand::CreateTIndexHint(
-      TIndex->Encoding, Tok.getString(), S, getContext()));
+  Operands.push_back(
+      AArch64Operand::CreateTIndexHint(TIndex->Encoding, S, getContext()));
   Lex(); // Eat identifier token.
   return ParseStatus::Success;
 }
@@ -3576,10 +3443,8 @@ ParseStatus AArch64AsmParser::tryParseBarrierOperand(OperandVector &Operands) {
     }
     if (Value < 0 || Value > 15)
       return Error(ExprLoc, "barrier operand out of range");
-    auto DB = AArch64DB::lookupDBByEncoding(Value);
-    StringRef DBStr = DB ? AArch64DB::getDBStr(DB->Name) : "";
     Operands.push_back(AArch64Operand::CreateBarrier(
-        Value, DBStr, ExprLoc, getContext(), false /*hasnXSModifier*/));
+        Value, ExprLoc, getContext(), false /*hasnXSModifier*/));
     return ParseStatus::Success;
   }
 
@@ -3600,9 +3465,8 @@ ParseStatus AArch64AsmParser::tryParseBarrierOperand(OperandVector &Operands) {
     return TokError("invalid barrier option name");
   }
 
-  Operands.push_back(
-      AArch64Operand::CreateBarrier(DB->Encoding, Tok.getString(), getLoc(),
-                                    getContext(), false /*hasnXSModifier*/));
+  Operands.push_back(AArch64Operand::CreateBarrier(
+      DB->Encoding, getLoc(), getContext(), false /*hasnXSModifier*/));
   Lex(); // Consume the option
 
   return ParseStatus::Success;
@@ -3631,9 +3495,8 @@ AArch64AsmParser::tryParseBarriernXSOperand(OperandVector &Operands) {
     if (Value != 16 && Value != 20 && Value != 24 && Value != 28)
       return Error(ExprLoc, "barrier operand out of range");
     auto DB = AArch64DBnXS::lookupDBnXSByImmValue(Value);
-    StringRef DBName = AArch64DBnXS::getDBnXSStr(DB->Name);
     Operands.push_back(AArch64Operand::CreateBarrier(
-        DB->Encoding, DBName, ExprLoc, getContext(), true /*hasnXSModifier*/));
+        DB->Encoding, ExprLoc, getContext(), true /*hasnXSModifier*/));
     return ParseStatus::Success;
   }
 
@@ -3646,9 +3509,8 @@ AArch64AsmParser::tryParseBarriernXSOperand(OperandVector &Operands) {
   if (!DB)
     return TokError("invalid barrier option name");
 
-  Operands.push_back(
-      AArch64Operand::CreateBarrier(DB->Encoding, Tok.getString(), getLoc(),
-                                    getContext(), true /*hasnXSModifier*/));
+  Operands.push_back(AArch64Operand::CreateBarrier(
+      DB->Encoding, getLoc(), getContext(), true /*hasnXSModifier*/));
   Lex(); // Consume the option
 
   return ParseStatus::Success;
@@ -3679,8 +3541,8 @@ ParseStatus AArch64AsmParser::tryParseSysReg(OperandVector &Operands) {
   }
 
   Operands.push_back(
-      AArch64Operand::CreateSysReg(Tok.getString(), getLoc(), MRSReg, MSRReg,
-                                   PStateImm, getContext()));
+      AArch64Operand::CreateSysReg(getLoc(), MRSReg, MSRReg, PStateImm,
+                                   getContext()));
   Lex(); // Eat identifier
 
   return ParseStatus::Success;

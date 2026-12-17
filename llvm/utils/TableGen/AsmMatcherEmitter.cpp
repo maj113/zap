@@ -4207,14 +4207,7 @@ void AsmMatcherEmitter::run(raw_ostream &OS) {
   OS << "                      dbgs() << \"  Matching formal operand class \" "
         "<< getMatchClassName(Formal)\n";
   OS << "                             << \" against actual operand at index \" "
-        "<< ActualIdx);\n";
-  OS << "      if (ActualIdx < Operands.size())\n";
-  OS << "        DEBUG_WITH_TYPE(\"asm-matcher\", dbgs() << \" (\";\n";
-  OS << "                        Operands[ActualIdx]->print(dbgs(), "
-        "getContext().getAsmInfo()); dbgs() << "
-        "\"): \");\n";
-  OS << "      else\n";
-  OS << "        DEBUG_WITH_TYPE(\"asm-matcher\", dbgs() << \": \");\n";
+        "<< ActualIdx << \": \");\n";
   OS << "      if (ActualIdx >= Operands.size()) {\n";
   OS << "        DEBUG_WITH_TYPE(\"asm-matcher\", dbgs() << \"actual operand "
         "index out of range\\n\");\n";
