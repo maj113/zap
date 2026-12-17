@@ -55,18 +55,11 @@ namespace llvm {
     None,       ///< No exception support
     DwarfCFI,   ///< DWARF-like instruction based exceptions
     SjLj,       ///< setjmp/longjmp based exceptions
-    ARM,        ///< ARM EHABI
     WinEH,      ///< Windows Exception Handling
-    Wasm,       ///< WebAssembly Exception Handling
-    Emscripten, ///< Emscripten JavaScript-based exception handling
-    AIX,        ///< AIX Exception Handling
-    ZOS, ///< z/OS MVS Exception Handling. Very similar to DwarfCFI, but the
-         ///< PPA1 is used instead of an .eh_frame section.
   };
 
   /// Returns the "exception-model" module flag spelling for an
-  /// ExceptionHandling value. Default, AIX, and ZOS have no spelling and return
-  /// "".
+  /// ExceptionHandling value. Default has no spelling and returns "".
   inline StringRef getExceptionModelName(ExceptionHandling EH) {
     switch (EH) {
     case ExceptionHandling::None:
@@ -75,17 +68,9 @@ namespace llvm {
       return "dwarf";
     case ExceptionHandling::SjLj:
       return "sjlj";
-    case ExceptionHandling::ARM:
-      return "arm";
     case ExceptionHandling::WinEH:
       return "wineh";
-    case ExceptionHandling::Wasm:
-      return "wasm";
-    case ExceptionHandling::Emscripten:
-      return "emscripten";
     case ExceptionHandling::Default:
-    case ExceptionHandling::AIX:
-    case ExceptionHandling::ZOS:
       break;
     }
     return "";
@@ -102,14 +87,8 @@ namespace llvm {
       return ExceptionHandling::DwarfCFI;
     if (Name == "sjlj")
       return ExceptionHandling::SjLj;
-    if (Name == "arm")
-      return ExceptionHandling::ARM;
     if (Name == "wineh")
       return ExceptionHandling::WinEH;
-    if (Name == "wasm")
-      return ExceptionHandling::Wasm;
-    if (Name == "emscripten")
-      return ExceptionHandling::Emscripten;
     return Optional();
   }
 

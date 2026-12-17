@@ -2873,9 +2873,7 @@ void AArch64AsmPrinter::emitInstruction(const MachineInstr *MI) {
 
   case AArch64::EMITBKEY:
   case AArch64::EMITNONHINTED: {
-    ExceptionHandling ExceptionHandlingType = getModuleExceptionModel();
-    if (ExceptionHandlingType != ExceptionHandling::DwarfCFI &&
-        ExceptionHandlingType != ExceptionHandling::ARM)
+    if (getModuleExceptionModel() != ExceptionHandling::DwarfCFI)
       return;
 
     if (getFunctionCFISectionType(*MF) == CFISection::None)
@@ -2890,9 +2888,7 @@ void AArch64AsmPrinter::emitInstruction(const MachineInstr *MI) {
   }
 
   case AArch64::EMITMTETAGGED: {
-    ExceptionHandling ExceptionHandlingType = getModuleExceptionModel();
-    if (ExceptionHandlingType != ExceptionHandling::DwarfCFI &&
-        ExceptionHandlingType != ExceptionHandling::ARM)
+    if (getModuleExceptionModel() != ExceptionHandling::DwarfCFI)
       return;
 
     if (getFunctionCFISectionType(*MF) != CFISection::None)

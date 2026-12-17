@@ -462,7 +462,6 @@ bool AsmPrinter::doInitialization(Module &M) {
     [[fallthrough]];
   case ExceptionHandling::SjLj:
   case ExceptionHandling::DwarfCFI:
-  case ExceptionHandling::ARM:
     for (auto &F : M.getFunctionList()) {
       if (getFunctionCFISectionType(F) != CFISection::None)
         ModuleCFISection = getFunctionCFISectionType(F);
@@ -483,12 +482,9 @@ bool AsmPrinter::doInitialization(Module &M) {
   case ExceptionHandling::Default:
     llvm_unreachable("should have resolved exception model kind");
   case ExceptionHandling::None:
-  case ExceptionHandling::Emscripten:
-    // Emscripten EH is handled in JS glue code and emits no EH tables here.
     break;
   case ExceptionHandling::SjLj:
   case ExceptionHandling::DwarfCFI:
-  case ExceptionHandling::ZOS:
     ES = new DwarfCFIException(this);
     break;
   case ExceptionHandling::WinEH:
@@ -502,10 +498,6 @@ bool AsmPrinter::doInitialization(Module &M) {
       break;
     }
     break;
-  case ExceptionHandling::ARM:
-  case ExceptionHandling::Wasm:
-  case ExceptionHandling::AIX:
-    llvm_unreachable("exception model of a removed target");
   }
   if (ES)
     EHHandlers.push_back(std::unique_ptr<EHStreamer>(ES));
@@ -1205,8 +1197,7 @@ AsmPrinter::getFunctionCFISectionType(const MachineFunction &MF) const {
 }
 
 void AsmPrinter::emitCFIInstruction(const MachineInstr &MI) {
-  if (ModuleExceptionModel != ExceptionHandling::DwarfCFI &&
-      ModuleExceptionModel != ExceptionHandling::ARM)
+  if (ModuleExceptionModel != ExceptionHandling::DwarfCFI)
     return;
 
   if (getFunctionCFISectionType(*MF) == CFISection::None)

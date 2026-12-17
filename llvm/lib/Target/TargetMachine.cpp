@@ -42,12 +42,6 @@ static bool isExceptionModelSupportedByDefault(const Triple &TT,
     return TT.getDefaultExceptionHandling() != ExceptionHandling::None;
   case ExceptionHandling::WinEH:
     return TT.isOSBinFormatCOFF();
-  case ExceptionHandling::ARM:
-  case ExceptionHandling::AIX:
-  case ExceptionHandling::ZOS:
-  case ExceptionHandling::Wasm:
-  case ExceptionHandling::Emscripten:
-    return false;
   case ExceptionHandling::None:
   case ExceptionHandling::Default:
     break;
@@ -67,9 +61,7 @@ TargetMachine::TargetMachine(const Target &T, StringRef DataLayoutString,
       Options(Options) {
   for (ExceptionHandling Model :
        {ExceptionHandling::DwarfCFI, ExceptionHandling::SjLj,
-        ExceptionHandling::ARM, ExceptionHandling::WinEH,
-        ExceptionHandling::Wasm, ExceptionHandling::Emscripten,
-        ExceptionHandling::AIX, ExceptionHandling::ZOS}) {
+        ExceptionHandling::WinEH}) {
     setSupportsExceptionModel(Model,
                               isExceptionModelSupportedByDefault(TT, Model));
   }
