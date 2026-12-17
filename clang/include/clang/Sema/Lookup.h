@@ -783,8 +783,9 @@ public:
 /// A class for storing results from argument-dependent lookup.
 class ADLResult {
 private:
-  /// A map from canonical decls to the 'most recent' decl.
-  llvm::MapVector<NamedDecl*, NamedDecl*> Decls;
+  /// A map from canonical decls to the 'most recent' decl. A lookup finds
+  /// a few, so the map starts inline.
+  llvm::SmallMapVector<NamedDecl *, NamedDecl *, 8> Decls;
 
   struct select_second {
     NamedDecl *operator()(std::pair<NamedDecl*, NamedDecl*> P) const {
