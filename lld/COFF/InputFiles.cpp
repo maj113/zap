@@ -152,14 +152,15 @@ void ArchiveFile::parse() {
 
   // Read the symbol table to construct Lazy objects.
   for (const Archive::Symbol &sym : file->symbols()) {
+    StringRef name = sym.getName();
     // If an import library provides the DllMain symbol, skip importing it, as
     // we should be using our own DllMain, not another DLL's DllMain.
-    if (!mangledDllMain.empty() && (sym.getName() == mangledDllMain ||
-                                    sym.getName() == impMangledDllMain)) {
+    if (!mangledDllMain.empty() &&
+        (name == mangledDllMain || name == impMangledDllMain)) {
       if (skipDllMain || fixupDllMain(ctx, file, sym, skipDllMain))
         continue;
     }
-    symtab.addLazyArchive(this, sym);
+    symtab.addLazyArchive(this, sym, name);
   }
 }
 

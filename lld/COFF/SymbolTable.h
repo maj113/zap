@@ -104,7 +104,9 @@ public:
   Symbol *addAbsolute(StringRef n, uint64_t va);
 
   Symbol *addUndefined(StringRef name, InputFile *f, bool overrideLazy);
-  void addLazyArchive(ArchiveFile *f, const Archive::Symbol &sym);
+  // name is sym.getName(), which measures the string each time.
+  void addLazyArchive(ArchiveFile *f, const Archive::Symbol &sym,
+                      StringRef name);
   void addLazyObject(InputFile *f, StringRef n);
   Symbol *addAbsolute(StringRef n, COFFSymbolRef s);
   Symbol *addRegular(InputFile *f, StringRef n,

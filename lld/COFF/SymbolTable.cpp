@@ -445,11 +445,11 @@ Symbol *SymbolTable::addGCRoot(StringRef name) {
   return b;
 }
 
-void SymbolTable::addLazyArchive(ArchiveFile *f, const Archive::Symbol &sym) {
-  StringRef name = sym.getName();
+void SymbolTable::addLazyArchive(ArchiveFile *f, const Archive::Symbol &sym,
+                                 StringRef name) {
   auto [s, wasInserted] = insert(name);
   if (wasInserted) {
-    replaceSymbol<LazyArchive>(s, f, sym);
+    replaceSymbol<LazyArchive>(s, f, sym, name);
     return;
   }
   auto *u = dyn_cast<Undefined>(s);

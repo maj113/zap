@@ -293,8 +293,9 @@ private:
 // the same name, it will ask the LazyArchive to load a file.
 class LazyArchive : public Symbol {
 public:
-  LazyArchive(ArchiveFile *f, const Archive::Symbol s)
-      : Symbol(LazyArchiveKind, s.getName()), file(f), sym(s) {}
+  // n is s.getName(): the caller has it already.
+  LazyArchive(ArchiveFile *f, const Archive::Symbol s, StringRef n)
+      : Symbol(LazyArchiveKind, n), file(f), sym(s) {}
 
   static bool classof(const Symbol *s) { return s->kind() == LazyArchiveKind; }
 
