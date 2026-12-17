@@ -247,8 +247,6 @@ struct PhysRegInfo {
   /// Reg or one of its aliases is read. The register may only be read
   /// partially.
   bool Read;
-  /// Reg or a super-register is read. The full register is read.
-  bool FullyRead;
 
   /// Either:
   /// - Reg is FullyDefined and all defs of reg or an overlapping

@@ -34,7 +34,6 @@ class CallGraphUpdater {
   /// because a function with discardable linakage in a COMDAT should only
   /// be dropped if the entire COMDAT is dropped, see git ac07703842cf.
   ///{
-  SmallPtrSet<Function *, 16> ReplacedFunctions;
   SmallVector<Function *, 16> DeadFunctions;
   SmallVector<Function *, 16> DeadFunctionsInComdats;
   ///}

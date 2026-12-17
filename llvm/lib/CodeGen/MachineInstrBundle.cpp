@@ -262,7 +262,7 @@ VirtRegInfo llvm::AnalyzeVirtRegInBundle(
 PhysRegInfo llvm::AnalyzePhysRegInBundle(const MachineInstr &MI, Register Reg,
                                          const TargetRegisterInfo *TRI) {
   bool AllDefsDead = true;
-  PhysRegInfo PRI = {false, false, false, false, false, false, false, false};
+  PhysRegInfo PRI = {false, false, false, false, false, false, false};
 
   assert(Reg.isPhysical() && "analyzePhysReg not given a physical register!");
   for (const MachineOperand &MO : const_mi_bundle_ops(MI)) {
@@ -284,11 +284,8 @@ PhysRegInfo llvm::AnalyzePhysRegInBundle(const MachineInstr &MI, Register Reg,
     bool Covered = TRI->isSuperRegisterEq(Reg, MOReg);
     if (MO.readsReg()) {
       PRI.Read = true;
-      if (Covered) {
-        PRI.FullyRead = true;
-        if (MO.isKill())
-          PRI.Killed = true;
-      }
+      if (Covered && MO.isKill())
+        PRI.Killed = true;
     } else if (MO.isDef()) {
       PRI.Defined = true;
       if (Covered)

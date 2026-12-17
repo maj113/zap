@@ -36,7 +36,7 @@ bool CallGraphUpdater::finalize() {
       ValueAsMetadata::handleDeletion(DeadFn);
     DeadFn->replaceNonMetadataUsesWith(PoisonValue::get(DeadFn->getType()));
 
-    if (LCG && !ReplacedFunctions.count(DeadFn)) {
+    if (LCG) {
       // Taken mostly from the inliner:
       LazyCallGraph::Node &N = LCG->get(*DeadFn);
       auto *DeadSCC = LCG->lookupSCC(N);
