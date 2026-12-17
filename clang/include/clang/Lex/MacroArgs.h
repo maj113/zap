@@ -16,8 +16,8 @@
 #include "clang/Basic/LLVM.h"
 #include "clang/Lex/Token.h"
 #include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/Support/TrailingObjects.h"
-#include <vector>
 
 namespace clang {
   class MacroInfo;
@@ -46,7 +46,7 @@ class MacroArgs final
   /// PreExpArgTokens - Pre-expanded tokens for arguments that need them.  Empty
   /// if not yet computed.  This includes the EOF marker at the end of the
   /// stream.
-  std::vector<std::vector<Token> > PreExpArgTokens;
+  SmallVector<SmallVector<Token, 0>, 0> PreExpArgTokens;
 
   /// ArgCache - This is a linked list of MacroArgs objects that the
   /// Preprocessor owns which we use to avoid thrashing malloc/free.
@@ -87,8 +87,7 @@ public:
 
   /// getPreExpArgument - Return the pre-expanded form of the specified
   /// argument.
-  const std::vector<Token> &
-    getPreExpArgument(unsigned Arg, Preprocessor &PP);
+  ArrayRef<Token> getPreExpArgument(unsigned Arg, Preprocessor &PP);
 
   /// getNumMacroArguments - Return the number of arguments the invoked macro
   /// expects.

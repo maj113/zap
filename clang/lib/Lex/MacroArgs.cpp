@@ -157,15 +157,14 @@ bool MacroArgs::ArgNeedsPreexpansion(const Token *ArgTok,
 
 /// getPreExpArgument - Return the pre-expanded form of the specified
 /// argument.
-const std::vector<Token> &MacroArgs::getPreExpArgument(unsigned Arg,
-                                                       Preprocessor &PP) {
+ArrayRef<Token> MacroArgs::getPreExpArgument(unsigned Arg, Preprocessor &PP) {
   assert(Arg < getNumMacroArguments() && "Invalid argument number!");
 
   // If we have already computed this, return it.
   if (PreExpArgTokens.size() < getNumMacroArguments())
     PreExpArgTokens.resize(getNumMacroArguments());
 
-  std::vector<Token> &Result = PreExpArgTokens[Arg];
+  SmallVector<Token, 0> &Result = PreExpArgTokens[Arg];
   if (!Result.empty()) return Result;
 
   SaveAndRestore PreExpandingMacroArgs(PP.InMacroArgPreExpansion, true);

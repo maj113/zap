@@ -43,7 +43,6 @@
 #include <optional>
 #include <string>
 #include <utility>
-#include <vector>
 
 using namespace clang;
 
@@ -646,8 +645,7 @@ void Preprocessor::HandlePragmaPopMacro(Token &PopMacroTok) {
   if (!IdentInfo) return;
 
   // Find the vector<MacroInfo*> associated with the macro.
-  llvm::DenseMap<IdentifierInfo *, std::vector<MacroInfo *>>::iterator iter =
-    PragmaPushMacroInfo.find(IdentInfo);
+  auto iter = PragmaPushMacroInfo.find(IdentInfo);
   if (iter != PragmaPushMacroInfo.end()) {
     // Forget the MacroInfo currently associated with IdentInfo.
     if (MacroInfo *MI = getMacroInfo(IdentInfo)) {

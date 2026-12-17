@@ -44,7 +44,6 @@
 #include <optional>
 #include <string>
 #include <utility>
-#include <vector>
 
 namespace llvm {
 
@@ -255,7 +254,7 @@ class Preprocessor {
 
   /// Tracks all of the comment handlers that the client registered
   /// with this preprocessor.
-  std::vector<CommentHandler *> CommentHandlers;
+  SmallVector<CommentHandler *, 0> CommentHandlers;
 
   /// True to avoid tearing down the lexer etc on EOF
   bool IncrementalProcessing = false;
@@ -364,7 +363,7 @@ private:
     TokenLexer            *TheTokenLexer;
     ConstSearchDirIterator TheDirLookup;
   };
-  std::vector<IncludeStackInfo> IncludeMacroStack;
+  SmallVector<IncludeStackInfo, 0> IncludeMacroStack;
 
   /// Actions invoked when some preprocessor activity is
   /// encountered (e.g. a file is \#included, etc).
@@ -434,7 +433,7 @@ private:
 
   /// For each IdentifierInfo used in a \#pragma push_macro directive,
   /// we keep a MacroInfo stack used to restore the previous macro value.
-  llvm::DenseMap<IdentifierInfo *, std::vector<MacroInfo *>>
+  llvm::DenseMap<IdentifierInfo *, SmallVector<MacroInfo *, 0>>
       PragmaPushMacroInfo;
 
   /// The directives handled (the parser checks whether a statement contains
@@ -458,7 +457,7 @@ private:
   /// going to lex in the cache and when it finishes the tokens are removed
   /// from the end of the cache.
   SmallVector<Token, 16> MacroExpandedTokens;
-  std::vector<std::pair<TokenLexer *, size_t>> MacroExpandingLexersStack;
+  SmallVector<std::pair<TokenLexer *, size_t>, 0> MacroExpandingLexersStack;
 
   /// Cached tokens state.
   using CachedTokensTy = SmallVector<Token, 1>;
@@ -479,11 +478,11 @@ private:
   /// The EnableBacktrackAtThisPos() method pushes a position to
   /// indicate where CachedLexPos should be set when the BackTrack() method is
   /// invoked (at which point the last position is popped).
-  std::vector<CachedTokensTy::size_type> BacktrackPositions;
+  SmallVector<CachedTokensTy::size_type, 0> BacktrackPositions;
 
   /// Stack of cached tokens/initial number of cached tokens pairs, allowing
   /// nested unannotated backtracks.
-  std::vector<std::pair<CachedTokensTy, CachedTokensTy::size_type>>
+  SmallVector<std::pair<CachedTokensTy, CachedTokensTy::size_type>, 0>
       UnannotatedBacktrackTokens;
 
   /// True if \p Preprocessor::SkipExcludedConditionalBlock() is running.
@@ -861,7 +860,7 @@ public:
   void Lex(Token &Result);
 
   /// Lex all tokens for this preprocessor until (and excluding) end of file.
-  void LexTokensUntilEOF(std::vector<Token> *Tokens = nullptr);
+  void LexTokensUntilEOF();
 
   /// Lex a token, forming a header-name token if possible.
   bool LexHeaderName(Token &Result, bool AllowMacroExpansion = true);

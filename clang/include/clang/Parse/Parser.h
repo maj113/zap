@@ -21,7 +21,6 @@
 #include "llvm/Support/DeferredObject.h"
 #include "llvm/Support/SaveAndRestore.h"
 #include <optional>
-#include <stack>
 
 namespace clang {
 class PragmaHandler;
@@ -2559,11 +2558,11 @@ private:
   /// The stack of classes that is currently being
   /// parsed. Nested and local classes will be pushed onto this stack
   /// when they are parsed, and removed afterward.
-  std::stack<ParsingClass *> ClassStack;
+  SmallVector<ParsingClass *, 4> ClassStack;
 
   ParsingClass &getCurrentClass() {
     assert(!ClassStack.empty() && "No lexed method stacks!");
-    return *ClassStack.top();
+    return *ClassStack.back();
   }
 
   /// RAII object used to manage the parsing of a class definition.

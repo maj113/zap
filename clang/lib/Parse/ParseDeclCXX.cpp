@@ -4048,7 +4048,8 @@ Sema::ParsingClassState Parser::PushParsingClass(Decl *ClassDecl,
                                                  bool IsInterface) {
   assert((NonNestedClass || !ClassStack.empty()) &&
          "Nested class without outer class");
-  ClassStack.push(new ParsingClass(ClassDecl, NonNestedClass, IsInterface));
+  ClassStack.push_back(
+      new ParsingClass(ClassDecl, NonNestedClass, IsInterface));
   return Actions.PushParsingClass();
 }
 
@@ -4063,8 +4064,7 @@ void Parser::PopParsingClass(Sema::ParsingClassState state) {
 
   Actions.PopParsingClass(state);
 
-  ParsingClass *Victim = ClassStack.top();
-  ClassStack.pop();
+  ParsingClass *Victim = ClassStack.pop_back_val();
   if (Victim->TopLevelClass) {
     // Deallocate all of the nested classes of this class,
     // recursively: we don't need to keep any of this information.
@@ -4087,7 +4087,7 @@ void Parser::PopParsingClass(Sema::ParsingClassState state) {
   // it to the list of nested classes within its parent.
   assert(getCurScope()->isClassScope() &&
          "Nested class outside of class scope?");
-  ClassStack.top()->LateParsedDeclarations.push_back(
+  ClassStack.back()->LateParsedDeclarations.push_back(
       new LateParsedClass(this, Victim));
 }
 

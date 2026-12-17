@@ -510,7 +510,7 @@ Parser::ParseRHSOfBinaryExpression(ExprResult LHS, prec::Level MinPrec) {
             OpToken.getLocation(), ColonLoc, LHS.get(), TernaryMiddle.get(),
             RHS.get());
         if (CondOp.isInvalid()) {
-          std::vector<clang::Expr *> Args;
+          SmallVector<clang::Expr *, 3> Args;
           // TernaryMiddle can be null for the GNU conditional expr extension.
           if (TernaryMiddle.get())
             Args = {LHS.get(), TernaryMiddle.get(), RHS.get()};

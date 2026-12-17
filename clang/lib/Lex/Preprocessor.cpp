@@ -64,7 +64,6 @@
 #include <optional>
 #include <string>
 #include <utility>
-#include <vector>
 
 using namespace clang;
 
@@ -544,14 +543,12 @@ void Preprocessor::Lex(Token &Result) {
     ++TokenCount;
 }
 
-void Preprocessor::LexTokensUntilEOF(std::vector<Token> *Tokens) {
+void Preprocessor::LexTokensUntilEOF() {
   while (1) {
     Token Tok;
     Lex(Tok);
     if (Tok.isOneOf(tok::unknown, tok::eof, tok::eod))
       break;
-    if (Tokens != nullptr)
-      Tokens->push_back(Tok);
   }
 }
 
@@ -756,8 +753,7 @@ void Preprocessor::addCommentHandler(CommentHandler *Handler) {
 }
 
 void Preprocessor::removeCommentHandler(CommentHandler *Handler) {
-  std::vector<CommentHandler *>::iterator Pos =
-      llvm::find(CommentHandlers, Handler);
+  auto Pos = llvm::find(CommentHandlers, Handler);
   assert(Pos != CommentHandlers.end() && "Comment handler not registered");
   CommentHandlers.erase(Pos);
 }

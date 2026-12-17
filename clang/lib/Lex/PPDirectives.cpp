@@ -2990,7 +2990,7 @@ Preprocessor::LexEmbedParameters(Token &CurTok, bool ForHasEmbed) {
 
   auto LexParenthesizedBalancedTokenSoup =
       [&](llvm::SmallVectorImpl<Token> &Tokens) {
-        std::vector<std::pair<tok::TokenKind, SourceLocation>> BracketStack;
+        SmallVector<std::pair<tok::TokenKind, SourceLocation>, 8> BracketStack;
 
         // We expect the current token to be a left paren.
         if (!ExpectOrDiagAndSkipToEOD(tok::l_paren))
