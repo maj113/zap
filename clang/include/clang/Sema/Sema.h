@@ -816,8 +816,8 @@ public:
                                                          StringRef Platform);
   DarwinSDKInfo *getDarwinSDKInfoForAvailabilityChecking();
 
-  /// Registers an external source. If an external source already exists,
-  ///  creates a multiplex external source and appends to it.
+  /// Registers the external source, the precompiled header's reader. Sema
+  /// has at most one.
   ///
   ///\param[in] E - A non-null external sema source.
   ///

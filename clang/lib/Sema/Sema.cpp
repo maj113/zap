@@ -32,7 +32,6 @@
 #include "clang/Sema/EnterExpressionEvaluationContext.h"
 #include "clang/Sema/ExternalSemaSource.h"
 #include "clang/Sema/Initialization.h"
-#include "clang/Sema/MultiplexExternalSemaSource.h"
 #include "clang/Sema/Scope.h"
 #include "clang/Sema/ScopeInfo.h"
 #include "clang/Sema/SemaARM.h"
@@ -402,17 +401,9 @@ ASTMutationListener *Sema::getASTMutationListener() const {
 
 void Sema::addExternalSource(IntrusiveRefCntPtr<ExternalSemaSource> E) {
   assert(E && "Cannot use with NULL ptr");
-
-  if (!ExternalSource) {
-    ExternalSource = std::move(E);
-    return;
-  }
-
-  if (auto *Ex = dyn_cast<MultiplexExternalSemaSource>(ExternalSource.get()))
-    Ex->AddSource(std::move(E));
-  else
-    ExternalSource = llvm::makeIntrusiveRefCnt<MultiplexExternalSemaSource>(
-        ExternalSource, std::move(E));
+  // The precompiled header's reader is the only source.
+  assert(!ExternalSource && "Sema has an external source already");
+  ExternalSource = std::move(E);
 }
 
 void Sema::diagnoseNullableToNonnullConversion(QualType DstType,

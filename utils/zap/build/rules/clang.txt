@@ -5,7 +5,7 @@ library clangSerialization clang/lib/Serialization/ ASTCommon ASTReader ASTReade
     INCLUDES clang/lib/Serialization clang/include ${generated}/clang/include FLAGS
     linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
 library clangSema clang/lib/Sema/ AnalysisBasedWarnings CheckExprLifetime DeclSpec DelayedDiagnostic
-    IdentifierResolver JumpDiagnostics MultiplexExternalSemaSource ParsedAttr Scope ScopeInfo Sema SemaARM
+    IdentifierResolver JumpDiagnostics ParsedAttr Scope ScopeInfo Sema SemaARM
     SemaAccess SemaAttr SemaAvailability SemaBase SemaBoundsSafety SemaCXXScopeSpec SemaCast SemaChecking
     SemaConcept SemaConsumer SemaCoroutine SemaDecl SemaDeclAttr SemaDeclCXX SemaExceptionSpec
     SemaExpand SemaExpr SemaExprCXX SemaExprMember SemaFixItUtils SemaFunctionEffects SemaInit
