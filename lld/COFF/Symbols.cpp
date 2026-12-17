@@ -92,13 +92,6 @@ Defined *Symbol::getDefined() {
   return nullptr;
 }
 
-void Symbol::replaceKeepingName(Symbol *other, size_t size) {
-  StringRef origName = getName();
-  memcpy(this, other, size);
-  nameData = origName.data();
-  nameSize = origName.size();
-}
-
 COFFSymbolRef DefinedCOFF::getCOFFSymbol() {
   size_t symSize = cast<ObjFile>(file)->getCOFFObj()->getSymbolTableEntrySize();
   if (symSize == sizeof(coff_symbol16))

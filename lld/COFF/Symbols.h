@@ -76,8 +76,6 @@ public:
     return StringRef(nameData, nameSize);
   }
 
-  void replaceKeepingName(Symbol *other, size_t size);
-
   // Returns the file from which this symbol was created.
   InputFile *getFile();
 

@@ -255,10 +255,6 @@ public:
   child_iterator child_end() const;
 
   // TODO: const child iterator
-
-  unsigned child_count() const {
-    return child_end() - child_begin();
-  }
 };
 
 /// Inline content (contained within a block).

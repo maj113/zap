@@ -993,12 +993,6 @@ MachineTypes ImportFile::getMachineType(MemoryBufferRef m) {
   return MachineTypes(machine);
 }
 
-bool ImportFile::isSameImport(const ImportFile *other) const {
-  if (!externalName.empty())
-    return other->externalName == externalName;
-  return hdr->OrdinalHint == other->hdr->OrdinalHint;
-}
-
 ImportThunkChunk *ImportFile::makeImportThunk() {
   switch (hdr->Machine) {
   case AMD64:

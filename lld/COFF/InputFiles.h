@@ -338,7 +338,6 @@ public:
   static bool classof(const InputFile *f) { return f->kind() == ImportKind; }
   MachineTypes getMachineType() const override { return getMachineType(mb); }
   static MachineTypes getMachineType(MemoryBufferRef m);
-  bool isSameImport(const ImportFile *other) const;
 
   DefinedImportData *impSym = nullptr;
   Defined *thunkSym = nullptr;
