@@ -85,7 +85,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -7509,7 +7508,18 @@ void ASTContext::getObjCEncodingForStructureImpl(RecordDecl *RDecl,
     return;
 
   const auto *CXXRec = dyn_cast<CXXRecordDecl>(RDecl);
-  std::multimap<uint64_t, NamedDecl *> FieldOrBaseOffsets;
+  // The bases and fields by offset; one of equal offset goes after the
+  // others, as with std::multimap.
+  using OffsetDecl = std::pair<uint64_t, NamedDecl *>;
+  SmallVector<OffsetDecl, 16> FieldOrBaseOffsets;
+  auto UpperBound = [&](uint64_t Offs) {
+    return llvm::upper_bound(
+        FieldOrBaseOffsets, Offs,
+        [](uint64_t O, const OffsetDecl &E) { return O < E.first; });
+  };
+  auto Insert = [&](uint64_t Offs, NamedDecl *D) {
+    return FieldOrBaseOffsets.insert(UpperBound(Offs), OffsetDecl(Offs, D));
+  };
   const ASTRecordLayout &layout = getASTRecordLayout(RDecl);
 
   if (CXXRec) {
@@ -7518,9 +7528,7 @@ void ASTContext::getObjCEncodingForStructureImpl(RecordDecl *RDecl,
         CXXRecordDecl *base = BI.getType()->getAsCXXRecordDecl();
         if (base->isEmpty())
           continue;
-        uint64_t offs = toBits(layout.getBaseClassOffset(base));
-        FieldOrBaseOffsets.insert(FieldOrBaseOffsets.upper_bound(offs),
-                                  std::make_pair(offs, base));
+        Insert(toBits(layout.getBaseClassOffset(base)), base);
       }
     }
   }
@@ -7528,9 +7536,7 @@ void ASTContext::getObjCEncodingForStructureImpl(RecordDecl *RDecl,
   for (FieldDecl *Field : RDecl->fields()) {
     if (!Field->isZeroLengthBitField() && Field->isZeroSize(*this))
       continue;
-    uint64_t offs = layout.getFieldOffset(Field->getFieldIndex());
-    FieldOrBaseOffsets.insert(FieldOrBaseOffsets.upper_bound(offs),
-                              std::make_pair(offs, Field));
+    Insert(layout.getFieldOffset(Field->getFieldIndex()), Field);
   }
 
   if (CXXRec && includeVBases) {
@@ -7539,10 +7545,10 @@ void ASTContext::getObjCEncodingForStructureImpl(RecordDecl *RDecl,
       if (base->isEmpty())
         continue;
       uint64_t offs = toBits(layout.getVBaseClassOffset(base));
+      auto Pos = UpperBound(offs);
       if (offs >= uint64_t(toBits(layout.getNonVirtualSize())) &&
-          FieldOrBaseOffsets.find(offs) == FieldOrBaseOffsets.end())
-        FieldOrBaseOffsets.insert(FieldOrBaseOffsets.end(),
-                                  std::make_pair(offs, base));
+          (Pos == FieldOrBaseOffsets.begin() || std::prev(Pos)->first != offs))
+        FieldOrBaseOffsets.insert(Pos, OffsetDecl(offs, base));
     }
   }
 
@@ -7556,11 +7562,8 @@ void ASTContext::getObjCEncodingForStructureImpl(RecordDecl *RDecl,
 #ifndef NDEBUG
   uint64_t CurOffs = 0;
 #endif
-  std::multimap<uint64_t, NamedDecl *>::iterator
-    CurLayObj = FieldOrBaseOffsets.begin();
-
   if (CXXRec && CXXRec->isDynamicClass() &&
-      (CurLayObj == FieldOrBaseOffsets.end() || CurLayObj->first != 0)) {
+      (FieldOrBaseOffsets.empty() || FieldOrBaseOffsets.front().first != 0)) {
     if (FD) {
       S += "\"_vptr$";
       SmallString<32> RecName;
@@ -7574,14 +7577,22 @@ void ASTContext::getObjCEncodingForStructureImpl(RecordDecl *RDecl,
 #endif
   }
 
+  // The walk starts at the element that was first before the end mark went
+  // in, and finds nothing when there was none (as the std::multimap iterator
+  // taken before the insertion did).
+  bool Empty = FieldOrBaseOffsets.empty();
+  size_t First = 0;
   if (!RDecl->hasFlexibleArrayMember()) {
     // Mark the end of the structure.
-    uint64_t offs = toBits(size);
-    FieldOrBaseOffsets.insert(FieldOrBaseOffsets.upper_bound(offs),
-                              std::make_pair(offs, nullptr));
+    if (Insert(toBits(size), nullptr) == FieldOrBaseOffsets.begin())
+      First = 1;
   }
+  if (Empty)
+    First = FieldOrBaseOffsets.size();
 
-  for (; CurLayObj != FieldOrBaseOffsets.end(); ++CurLayObj) {
+  for (auto CurLayObj = FieldOrBaseOffsets.begin() + First,
+            End = FieldOrBaseOffsets.end();
+       CurLayObj < End; ++CurLayObj) {
 #ifndef NDEBUG
     assert(CurOffs <= CurLayObj->first);
     if (CurOffs < CurLayObj->first) {
