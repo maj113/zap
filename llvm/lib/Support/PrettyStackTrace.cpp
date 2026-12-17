@@ -19,7 +19,6 @@
 #include "llvm/Support/Watchdog.h"
 #include "llvm/Support/raw_ostream.h"
 
-#include <atomic>
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -36,21 +35,6 @@ static const char *BugReportMsg =
 // to pay any overhead of synchronizing. As a consequence, we use a raw
 // thread-local variable.
 static LLVM_THREAD_LOCAL PrettyStackTraceEntry *PrettyStackTraceHead = nullptr;
-
-// The use of 'volatile' here is to ensure that any particular thread always
-// reloads the value of the counter. The 'std::atomic' allows us to specify that
-// this variable is accessed in an unsychronized way (it's not actually
-// synchronizing). This does technically mean that the value may not appear to
-// be the same across threads running simultaneously on different CPUs, but in
-// practice the worst that will happen is that we won't print a stack trace when
-// we could have.
-//
-// This is initialized to 1 because 0 is used as a sentinel for "not enabled on
-// the current thread". If the user happens to overflow an 'unsigned' with
-// SIGINFO requests, it's possible that some threads will stop responding to it,
-// but the program won't crash.
-static volatile std::atomic<unsigned> GlobalSigInfoGenerationCounter = 1;
-static LLVM_THREAD_LOCAL unsigned ThreadLocalSigInfoGenerationCounter = 0;
 
 namespace llvm {
 PrettyStackTraceEntry *ReverseStackTrace(PrettyStackTraceEntry *Head) {
@@ -101,18 +85,6 @@ static void CrashHandler(void *) {
   PrintCurStackTrace(errs());
 }
 
-static void printForSigInfoIfNeeded() {
-  unsigned CurrentSigInfoGeneration =
-      GlobalSigInfoGenerationCounter.load(std::memory_order_relaxed);
-  if (ThreadLocalSigInfoGenerationCounter == 0 ||
-      ThreadLocalSigInfoGenerationCounter == CurrentSigInfoGeneration) {
-    return;
-  }
-
-  PrintCurStackTrace(errs());
-  ThreadLocalSigInfoGenerationCounter = CurrentSigInfoGeneration;
-}
-
 void llvm::setBugReportMsg(const char *Msg) {
   BugReportMsg = Msg;
 }
@@ -122,8 +94,6 @@ const char *llvm::getBugReportMsg() {
 }
 
 PrettyStackTraceEntry::PrettyStackTraceEntry() {
-  // Handle SIGINFO first, because we haven't finished constructing yet.
-  printForSigInfoIfNeeded();
   // Link ourselves.
   NextEntry = PrettyStackTraceHead;
   PrettyStackTraceHead = this;
@@ -133,8 +103,6 @@ PrettyStackTraceEntry::~PrettyStackTraceEntry() {
   assert(PrettyStackTraceHead == this &&
          "Pretty stack trace entry destruction is out of order");
   PrettyStackTraceHead = NextEntry;
-  // Handle SIGINFO first, because we already started destructing.
-  printForSigInfoIfNeeded();
 }
 
 void PrettyStackTraceString::print(raw_ostream &OS) const { OS << Str << "\n"; }
