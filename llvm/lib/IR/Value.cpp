@@ -22,9 +22,11 @@
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/DerivedUser.h"
 #include "llvm/IR/GetElementPtrTypeIterator.h"
+#include "llvm/IR/InlineAsm.h"
 #include "llvm/IR/InstrTypes.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicInst.h"
+#include "llvm/IR/Metadata.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Operator.h"
 #include "llvm/IR/ValueHandle.h"
@@ -1132,10 +1134,61 @@ ValueHandleHead::ValueHandleHead(ValueHandleHead &&Other) noexcept
     Ptr->setPrevPtr(&Head);
 }
 
+namespace {
+
+/// While the context is concurrent, passes on several threads may change the
+/// handle list of a value that every function can use (a constant, metadata
+/// as a value, inline asm) at once: an operation on such a list holds the
+/// context's lock throughout. Another value belongs to one function, whose
+/// thread alone changes its list: no lock.
+class HandleListGuard {
+  std::recursive_mutex *Lock = nullptr;
+
+public:
+  HandleListGuard(LLVMContextImpl &C, const Value *V) {
+    if (C.Concurrency.Concurrent &&
+        (isa<Constant>(V) || isa<MetadataAsValue>(V) || isa<InlineAsm>(V))) {
+      Lock = &C.Concurrency.Lock;
+      Lock->lock();
+    }
+  }
+  HandleListGuard(const HandleListGuard &) = delete;
+  HandleListGuard &operator=(const HandleListGuard &) = delete;
+  ~HandleListGuard() {
+    if (Lock)
+      Lock->unlock();
+  }
+};
+
+/// V's shard of the handle map. While the context is concurrent, the shard's
+/// map and the first node of each of its lists (whose PrevPtr a rehash moves)
+/// change under the shard's lock.
+class HandleShardGuard {
+  sys::SharedMutex *Lock = nullptr;
+
+public:
+  LLVMContextImpl::ValueHandleShard &Shard;
+
+  HandleShardGuard(LLVMContextImpl &C, const Value *V)
+      : Shard(C.valueHandleShard(V)) {
+    if (C.Concurrency.Concurrent) {
+      Lock = &Shard.Lock;
+      Lock->lock();
+    }
+  }
+  HandleShardGuard(const HandleShardGuard &) = delete;
+  HandleShardGuard &operator=(const HandleShardGuard &) = delete;
+  ~HandleShardGuard() {
+    if (Lock)
+      Lock->unlock();
+  }
+};
+
+} // end anonymous namespace
+
 void ValueHandleBase::AddToExistingUseList(ValueHandleBase **List) {
   assert(List && "Handle list is null?");
-  // A rehash of the handle map moves list heads of every value.
-  ConcurrentContextGuard Guard(getValPtr()->getContext().pImpl->Concurrency);
+  // The caller holds the list's locks.
 
   // Splice ourselves into the list.
   Next = ValueHandleHead::exchange(List, this).getPointer();
@@ -1147,15 +1200,19 @@ void ValueHandleBase::AddToExistingUseList(ValueHandleBase **List) {
 }
 
 void ValueHandleBase::AddToExistingUseListBefore(const ValueHandleBase &RHS) {
-  // RHS's place may be a list head, which a rehash of the handle map on
-  // another thread moves: it is read under the lock.
-  ConcurrentContextGuard Guard(getValPtr()->getContext().pImpl->Concurrency);
+  // RHS's place may be a list head, which a rehash of the shard on another
+  // thread moves: it is read under the shard's lock.
+  Value *V = getValPtr();
+  LLVMContextImpl &C = *V->getContext().pImpl;
+  HandleListGuard ListGuard(C, V);
+  HandleShardGuard ShardGuard(C, V);
   AddToExistingUseList(RHS.getPrevPtr());
 }
 
 void ValueHandleBase::AddToExistingUseListAfter(ValueHandleBase *List) {
   assert(List && "Must insert after existing node");
-  ConcurrentContextGuard Guard(getValPtr()->getContext().pImpl->Concurrency);
+  // Called while the list is walked, under its list lock. Neither this node
+  // nor the one after List is the first node, so no rehash writes them.
 
   Next = List->Next;
   setPrevPtr(&List->Next);
@@ -1167,19 +1224,24 @@ void ValueHandleBase::AddToExistingUseListAfter(ValueHandleBase *List) {
 void ValueHandleBase::AddToUseList() {
   assert(getValPtr() && "Null pointer doesn't have a use list!");
 
-  LLVMContextImpl *pImpl = getValPtr()->getContext().pImpl;
-  ConcurrentContextGuard Guard(pImpl->Concurrency);
-  ValueHandleHead &Entry = pImpl->ValueHandles[getValPtr()];
-  assert(getValPtr()->hasValueHandle() == (Entry.get() != nullptr) &&
+  Value *V = getValPtr();
+  LLVMContextImpl &C = *V->getContext().pImpl;
+  HandleListGuard ListGuard(C, V);
+  HandleShardGuard ShardGuard(C, V);
+  ValueHandleHead &Entry = ShardGuard.Shard.Map[V];
+  assert(V->hasValueHandle() == (Entry.get() != nullptr) &&
          "HasValueHandle and ValueHandles out of sync!");
   AddToExistingUseList(Entry.getAddress());
-  getValPtr()->HasValueHandle = true;
+  V->HasValueHandle = true;
 }
 
 void ValueHandleBase::RemoveFromUseList() {
   assert(getValPtr() && getValPtr()->HasValueHandle &&
          "Pointer doesn't have a use list!");
-  ConcurrentContextGuard Guard(getValPtr()->getContext().pImpl->Concurrency);
+  Value *V = getValPtr();
+  LLVMContextImpl &C = *V->getContext().pImpl;
+  HandleListGuard ListGuard(C, V);
+  HandleShardGuard ShardGuard(C, V);
 
   // Unlink this from its use list.
   ValueHandleBase **PrevPtr = getPrevPtr();
@@ -1195,9 +1257,8 @@ void ValueHandleBase::RemoveFromUseList() {
   // ValueHandle watching VP.  If so, delete its entry from the ValueHandles
   // map.
   if (IsHead) {
-    LLVMContextImpl *pImpl = getValPtr()->getContext().pImpl;
-    pImpl->ValueHandles.erase(getValPtr());
-    getValPtr()->HasValueHandle = false;
+    ShardGuard.Shard.Map.erase(V);
+    V->HasValueHandle = false;
   }
 }
 
@@ -1207,9 +1268,14 @@ void ValueHandleBase::ValueIsDeleted(Value *V) {
   // Get the linked list base, which is guaranteed to exist since the
   // HasValueHandle flag is set.
   LLVMContextImpl *pImpl = V->getContext().pImpl;
-  ConcurrentContextGuard Guard(pImpl->Concurrency);
-  ValueHandleBase *Entry = pImpl->ValueHandles[V].get();
+  HandleListGuard ListGuard(*pImpl, V);
+  ValueHandleBase *Entry = HandleShardGuard(*pImpl, V).Shard.Map[V].get();
   assert(Entry && "Value bit set but no entries exist");
+  // A first node's PrevPair (which holds its kind) is moved by a rehash.
+  auto KindOf = [&](const ValueHandleBase &H) {
+    HandleShardGuard ShardGuard(*pImpl, V);
+    return H.getKind();
+  };
 
   // We use a local ValueHandleBase as an iterator so that ValueHandles can add
   // and remove themselves from the list without breaking our iteration.  This
@@ -1225,7 +1291,7 @@ void ValueHandleBase::ValueIsDeleted(Value *V) {
     Iterator.AddToExistingUseListAfter(Entry);
     assert(Entry->Next == &Iterator && "Loop invariant broken.");
 
-    switch (Entry->getKind()) {
+    switch (KindOf(*Entry)) {
     case Assert:
       break;
     case Weak:
@@ -1246,7 +1312,8 @@ void ValueHandleBase::ValueIsDeleted(Value *V) {
 #ifndef NDEBUG      // Only in +Asserts mode...
     dbgs() << "While deleting: " << *V->getType() << " %" << V->getName()
            << "\n";
-    if (pImpl->ValueHandles[V].get()->getKind() == Assert)
+    ValueHandleBase *First = HandleShardGuard(*pImpl, V).Shard.Map[V].get();
+    if (KindOf(*First) == Assert)
       llvm_unreachable("An asserting value handle still pointed to this"
                        " value!");
 
@@ -1264,10 +1331,15 @@ void ValueHandleBase::ValueIsRAUWd(Value *Old, Value *New) {
   // Get the linked list base, which is guaranteed to exist since the
   // HasValueHandle flag is set.
   LLVMContextImpl *pImpl = Old->getContext().pImpl;
-  ConcurrentContextGuard Guard(pImpl->Concurrency);
-  ValueHandleBase *Entry = pImpl->ValueHandles[Old].get();
+  HandleListGuard ListGuard(*pImpl, Old);
+  ValueHandleBase *Entry = HandleShardGuard(*pImpl, Old).Shard.Map[Old].get();
 
   assert(Entry && "Value bit set but no entries exist");
+  // A first node's PrevPair (which holds its kind) is moved by a rehash.
+  auto KindOf = [&](const ValueHandleBase &H) {
+    HandleShardGuard ShardGuard(*pImpl, Old);
+    return H.getKind();
+  };
 
   // We use a local ValueHandleBase as an iterator so that
   // ValueHandles can add and remove themselves from the list without
@@ -1278,7 +1350,7 @@ void ValueHandleBase::ValueIsRAUWd(Value *Old, Value *New) {
     Iterator.AddToExistingUseListAfter(Entry);
     assert(Entry->Next == &Iterator && "Loop invariant broken.");
 
-    switch (Entry->getKind()) {
+    switch (KindOf(*Entry)) {
     case Assert:
     case Weak:
       // Asserting and Weak handles do not follow RAUW implicitly.
@@ -1298,8 +1370,9 @@ void ValueHandleBase::ValueIsRAUWd(Value *Old, Value *New) {
   // If any new weak value handles were added while processing the
   // list, then complain about it now.
   if (Old->HasValueHandle)
-    for (Entry = pImpl->ValueHandles[Old].get(); Entry; Entry = Entry->Next)
-      switch (Entry->getKind()) {
+    for (Entry = HandleShardGuard(*pImpl, Old).Shard.Map[Old].get(); Entry;
+         Entry = Entry->Next)
+      switch (KindOf(*Entry)) {
       case WeakTracking:
         dbgs() << "After RAUW from " << *Old->getType() << " %"
                << Old->getName() << " to " << *New->getType() << " %"

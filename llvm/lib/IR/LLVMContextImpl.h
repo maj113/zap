@@ -1847,11 +1847,21 @@ public:
   PointerType *AS0PointerType = nullptr; // AddrSpace = 0
   DenseMap<unsigned, PointerType *> PointerTypes;
 
-  /// ValueHandles - This map keeps track of all of the value handles that are
-  /// watching a Value*.  The Value::HasValueHandle bit is used to know
-  /// whether or not a value has an entry in this map.
-  using ValueHandlesTy = DenseMap<Value *, ValueHandleHead>;
-  ValueHandlesTy ValueHandles;
+  /// ValueHandles - These maps keep track of all of the value handles that
+  /// are watching a Value*, split by the value into shards, each with the
+  /// lock its changes take while the context is concurrent (Value.cpp).  The
+  /// Value::HasValueHandle bit is used to know whether or not a value has an
+  /// entry in its shard's map.
+  struct ValueHandleShard {
+    sys::SharedMutex Lock;
+    DenseMap<Value *, ValueHandleHead> Map;
+  };
+  static constexpr unsigned ValueHandleShardBits = 6;
+  ValueHandleShard ValueHandles[1u << ValueHandleShardBits];
+  ValueHandleShard &valueHandleShard(const Value *V) {
+    uint64_t H = uint64_t(uintptr_t(V)) * 0x9E3779B97F4A7C15ull;
+    return ValueHandles[H >> (64 - ValueHandleShardBits)];
+  }
 
   /// CustomMDKindNames - Map to hold the metadata string to ID mapping.
   StringMap<unsigned> CustomMDKindNames;

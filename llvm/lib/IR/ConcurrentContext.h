@@ -9,11 +9,13 @@
 /// \file
 /// While machine code generation runs on several threads
 /// (llvm/CodeGen/ParallelMachineCodeGen.h), the context's uniquing tables
-/// (constants, types, metadata, attributes) and value handles are used under
-/// one recursive lock. Metadata attachments are added and freed under it too;
-/// their readers do not lock (LLVMContextImpl's MDAttachmentStore). The value
-/// name table, which passes change when they create global values, is read
-/// under a shared lock and changed under an exclusive one.
+/// (constants, types, metadata, attributes) are used under one recursive
+/// lock, and so are the value handles of a value that every function can use
+/// (a constant, metadata as a value, inline asm); the handle maps have a lock
+/// per shard (Value.cpp). Metadata attachments are added and freed under it
+/// too; their readers do not lock (LLVMContextImpl's MDAttachmentStore). The
+/// value name table, which passes change when they create global values, is
+/// read under a shared lock and changed under an exclusive one.
 /// Outside that phase the guard only tests a flag.
 ///
 //===----------------------------------------------------------------------===//
