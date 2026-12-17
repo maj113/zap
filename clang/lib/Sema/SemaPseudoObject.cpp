@@ -145,7 +145,9 @@ namespace {
     }
   };
 
-  class PseudoOpBuilder {
+  /// Builds the semantic form of an access to a Microsoft property, the one
+  /// kind of pseudo-object that remains.
+  class MSPropertyOpBuilder {
   public:
     Sema &S;
     unsigned ResultIndex;
@@ -153,11 +155,25 @@ namespace {
     bool IsUnique;
     SmallVector<Expr *, 4> Semantics;
 
-    PseudoOpBuilder(Sema &S, SourceLocation genericLoc, bool IsUnique)
-      : S(S), ResultIndex(PseudoObjectExpr::NoResult),
-        GenericLoc(genericLoc), IsUnique(IsUnique) {}
+  private:
+    MSPropertyRefExpr *RefExpr;
+    OpaqueValueExpr *InstanceBase = nullptr;
+    SmallVector<Expr *, 4> CallArgs;
 
-    virtual ~PseudoOpBuilder() {}
+    MSPropertyRefExpr *getBaseMSProperty(MSPropertySubscriptExpr *E);
+
+  public:
+    MSPropertyOpBuilder(Sema &S, MSPropertyRefExpr *refExpr, bool IsUnique)
+        : S(S), ResultIndex(PseudoObjectExpr::NoResult),
+          GenericLoc(refExpr->getSourceRange().getBegin()), IsUnique(IsUnique),
+          RefExpr(refExpr) {}
+    MSPropertyOpBuilder(Sema &S, MSPropertySubscriptExpr *refExpr,
+                        bool IsUnique)
+        : S(S), ResultIndex(PseudoObjectExpr::NoResult),
+          GenericLoc(refExpr->getSourceRange().getBegin()),
+          IsUnique(IsUnique) {
+      RefExpr = getBaseMSProperty(refExpr);
+    }
 
     /// Add a normal semantic expression.
     void addSemanticExpr(Expr *semantic) {
@@ -183,7 +199,7 @@ namespace {
                                     UnaryOperatorKind opcode,
                                     Expr *op);
 
-    virtual ExprResult complete(Expr *syntacticForm);
+    ExprResult complete(Expr *syntacticForm);
 
     OpaqueValueExpr *capture(Expr *op);
 
@@ -208,52 +224,16 @@ namespace {
       return true;
     }
 
-    virtual Expr *rebuildAndCaptureObject(Expr *) = 0;
-    virtual ExprResult buildGet() = 0;
-    virtual ExprResult buildSet(Expr *, SourceLocation,
-                                bool captureSetValueAsResult) = 0;
-    /// Should the result of an assignment be the formal result of the
-    /// setter call or the value that was passed to the setter?
-    ///
-    /// Different pseudo-object language features use different language rules
-    /// for this.
-    /// The default is to use the set value.  Currently, this affects the
-    /// behavior of simple assignments, compound assignments, and prefix
-    /// increment and decrement.
-    /// Postfix increment and decrement always use the getter result as the
-    /// expression result.
-    ///
-    /// If this method returns true, and the set value isn't capturable for
-    /// some reason, the result of the expression will be void.
-    virtual bool captureSetValueAsResult() const { return true; }
+    Expr *rebuildAndCaptureObject(Expr *);
+    ExprResult buildGet();
+    /// The result of an assignment or of a prefix increment or decrement is
+    /// the formal result of the setter call, not the value passed to it.
+    ExprResult buildSet(Expr *op, SourceLocation);
   };
-
- class MSPropertyOpBuilder : public PseudoOpBuilder {
-   MSPropertyRefExpr *RefExpr;
-   OpaqueValueExpr *InstanceBase;
-   SmallVector<Expr *, 4> CallArgs;
-
-   MSPropertyRefExpr *getBaseMSProperty(MSPropertySubscriptExpr *E);
-
- public:
-   MSPropertyOpBuilder(Sema &S, MSPropertyRefExpr *refExpr, bool IsUnique)
-       : PseudoOpBuilder(S, refExpr->getSourceRange().getBegin(), IsUnique),
-         RefExpr(refExpr), InstanceBase(nullptr) {}
-   MSPropertyOpBuilder(Sema &S, MSPropertySubscriptExpr *refExpr, bool IsUnique)
-       : PseudoOpBuilder(S, refExpr->getSourceRange().getBegin(), IsUnique),
-         InstanceBase(nullptr) {
-     RefExpr = getBaseMSProperty(refExpr);
-   }
-
-   Expr *rebuildAndCaptureObject(Expr *) override;
-   ExprResult buildGet() override;
-   ExprResult buildSet(Expr *op, SourceLocation, bool) override;
-   bool captureSetValueAsResult() const override { return false; }
- };
 }
 
 /// Capture the given expression in an OpaqueValueExpr.
-OpaqueValueExpr *PseudoOpBuilder::capture(Expr *e) {
+OpaqueValueExpr *MSPropertyOpBuilder::capture(Expr *e) {
   // Make a new OVE whose source is the given expression.
   OpaqueValueExpr *captured =
     new (S.Context) OpaqueValueExpr(GenericLoc, e->getType(),
@@ -268,13 +248,13 @@ OpaqueValueExpr *PseudoOpBuilder::capture(Expr *e) {
 }
 
 /// The routine which creates the final PseudoObjectExpr.
-ExprResult PseudoOpBuilder::complete(Expr *syntactic) {
+ExprResult MSPropertyOpBuilder::complete(Expr *syntactic) {
   return PseudoObjectExpr::Create(S.Context, syntactic,
                                   Semantics, ResultIndex);
 }
 
 /// The main skeleton for building an r-value operation.
-ExprResult PseudoOpBuilder::buildRValueOperation(Expr *op) {
+ExprResult MSPropertyOpBuilder::buildRValueOperation(Expr *op) {
   Expr *syntacticBase = rebuildAndCaptureObject(op);
 
   ExprResult getExpr = buildGet();
@@ -287,9 +267,9 @@ ExprResult PseudoOpBuilder::buildRValueOperation(Expr *op) {
 /// The basic skeleton for building a simple or compound
 /// assignment operation.
 ExprResult
-PseudoOpBuilder::buildAssignmentOperation(Scope *Sc, SourceLocation opcLoc,
-                                          BinaryOperatorKind opcode,
-                                          Expr *LHS, Expr *RHS) {
+MSPropertyOpBuilder::buildAssignmentOperation(Scope *Sc, SourceLocation opcLoc,
+                                              BinaryOperatorKind opcode,
+                                              Expr *LHS, Expr *RHS) {
   assert(BinaryOperator::isAssignmentOp(opcode));
 
   Expr *syntacticLHS = rebuildAndCaptureObject(LHS);
@@ -334,12 +314,11 @@ PseudoOpBuilder::buildAssignmentOperation(Scope *Sc, SourceLocation opcLoc,
         result.get()->getType());
   }
 
-  // The result of the assignment, if not void, is the value set into
-  // the l-value.
-  result = buildSet(result.get(), opcLoc, captureSetValueAsResult());
+  // The result of the assignment, if not void, is the setter's result.
+  result = buildSet(result.get(), opcLoc);
   if (result.isInvalid()) return ExprError();
   addSemanticExpr(result.get());
-  if (!captureSetValueAsResult() && !result.get()->getType()->isVoidType() &&
+  if (!result.get()->getType()->isVoidType() &&
       (result.get()->isTypeDependent() || CanCaptureValue(result.get())))
     setResultToLastSemantic();
 
@@ -349,9 +328,9 @@ PseudoOpBuilder::buildAssignmentOperation(Scope *Sc, SourceLocation opcLoc,
 /// The basic skeleton for building an increment or decrement
 /// operation.
 ExprResult
-PseudoOpBuilder::buildIncDecOperation(Scope *Sc, SourceLocation opcLoc,
-                                      UnaryOperatorKind opcode,
-                                      Expr *op) {
+MSPropertyOpBuilder::buildIncDecOperation(Scope *Sc, SourceLocation opcLoc,
+                                          UnaryOperatorKind opcode,
+                                          Expr *op) {
   assert(UnaryOperator::isIncrementDecrementOp(opcode));
 
   Expr *syntacticOp = rebuildAndCaptureObject(op);
@@ -381,13 +360,12 @@ PseudoOpBuilder::buildIncDecOperation(Scope *Sc, SourceLocation opcLoc,
   }
   if (result.isInvalid()) return ExprError();
 
-  // Store that back into the result.  The value stored is the result
+  // Store that back into the result.  The setter's result is the result
   // of a prefix operation.
-  result = buildSet(result.get(), opcLoc, UnaryOperator::isPrefix(opcode) &&
-                                              captureSetValueAsResult());
+  result = buildSet(result.get(), opcLoc);
   if (result.isInvalid()) return ExprError();
   addSemanticExpr(result.get());
-  if (UnaryOperator::isPrefix(opcode) && !captureSetValueAsResult() &&
+  if (UnaryOperator::isPrefix(opcode) &&
       !result.get()->getType()->isVoidType() &&
       (result.get()->isTypeDependent() || CanCaptureValue(result.get())))
     setResultToLastSemantic();
@@ -405,7 +383,7 @@ PseudoOpBuilder::buildIncDecOperation(Scope *Sc, SourceLocation opcLoc,
 
 
 //===----------------------------------------------------------------------===//
-//  Objective-C @property and implicit property references
+//  Microsoft property references
 //===----------------------------------------------------------------------===//
 
 MSPropertyRefExpr *
@@ -464,8 +442,7 @@ ExprResult MSPropertyOpBuilder::buildGet() {
                          RefExpr->getSourceRange().getEnd());
 }
 
-ExprResult MSPropertyOpBuilder::buildSet(Expr *op, SourceLocation sl,
-                                         bool captureSetValueAsResult) {
+ExprResult MSPropertyOpBuilder::buildSet(Expr *op, SourceLocation sl) {
   if (!RefExpr->getPropertyDecl()->hasSetter()) {
     S.Diag(RefExpr->getMemberLoc(), diag::err_no_accessor_for_property)
       << 1 /* setter */ << RefExpr->getPropertyDecl();
