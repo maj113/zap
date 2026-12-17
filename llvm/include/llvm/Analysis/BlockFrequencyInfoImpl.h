@@ -401,17 +401,8 @@ public:
     return *Loop;
   }
 
-  /// -check-bfi-unknown-block-queries of the function's context.
-  bool CheckUnknownBlockQueries = false;
-
   /// Has an irreducible SCC outside every loop.
   bool TopContainsIrreducible = false;
-
-  /// Virtual destructor.
-  ///
-  /// Need a virtual destructor to mask the compiler warning about
-  /// getBlockName().
-  virtual ~BlockFrequencyInfoImplBase() = default;
 
   /// Add all edges out of a packaged loop to the distribution.
   ///
@@ -466,11 +457,6 @@ public:
   /// Clear all memory.
   void clear();
 
-  virtual std::string getBlockName(const BlockNode &Node) const;
-
-  virtual raw_ostream &print(raw_ostream &OS) const { return OS; }
-  void dump() const { print(dbgs()); }
-
   Scaled64 getFloatingBlockFreq(const BlockNode &Node) const;
 
   BlockFrequency getBlockFreq(const BlockNode &Node) const;
@@ -503,26 +489,6 @@ template <> struct TypeMap<MachineBasicBlock> {
   using BranchProbabilityInfoT = MachineBranchProbabilityInfo;
   using CycleInfoT = MachineCycleInfo;
 };
-
-/// Get the name of a MachineBasicBlock.
-///
-/// Get the name of a MachineBasicBlock.  It's templated so that including from
-/// CodeGen is unnecessary (that would be a layering issue).
-///
-/// This is used mainly for debug output.  The name is similar to
-/// MachineBasicBlock::getFullName(), but skips the name of the function.
-template <class BlockT> std::string getBlockName(const BlockT *BB) {
-  assert(BB && "Unexpected nullptr");
-  auto MachineName = "BB" + Twine(BB->getNumber());
-  if (BB->getBasicBlock())
-    return (MachineName + "[" + BB->getName() + "]").str();
-  return MachineName.str();
-}
-/// Get the name of a BasicBlock.
-template <> inline std::string getBlockName(const BasicBlock *BB) {
-  assert(BB && "Unexpected nullptr");
-  return BB->getName().str();
-}
 
 /// Graph of irreducible control flow.
 ///
@@ -841,10 +807,6 @@ template <class BT> class BlockFrequencyInfoImpl : BlockFrequencyInfoImplBase {
   /// \pre \a computeMassInLoops() has been called.
   void computeMassInFunction();
 
-  std::string getBlockName(const BlockNode &Node) const override {
-    return bfi_detail::getBlockName(getBlock(Node));
-  }
-
 public:
   BlockFrequencyInfoImpl() = default;
 
@@ -880,21 +842,6 @@ public:
   }
 
   const BranchProbabilityInfoT &getBPI() const { return *BPI; }
-
-  /// Print the frequencies for the current function.
-  ///
-  /// Prints the frequencies for the blocks in the current function.
-  ///
-  /// Blocks are printed in the natural iteration order of the function, rather
-  /// than reverse post-order.  This provides two advantages:  writing -analyze
-  /// tests is easier (since blocks come out in source order), and even
-  /// unreachable blocks are printed.
-  ///
-  /// \a BlockFrequencyInfoImplBase::print() only knows reverse post-order, so
-  /// we need to override it here.
-  raw_ostream &print(raw_ostream &OS) const override;
-
-  using BlockFrequencyInfoImplBase::dump;
 };
 
 template <class BT>
@@ -925,16 +872,6 @@ void BlockFrequencyInfoImpl<BT>::calculate(const FunctionT &F,
   // Unpackage, scaling members by the loop's iterations and package mass.
   unwrapLoops();
   finalizeMetrics();
-
-  if (this->CheckUnknownBlockQueries) {
-    // To detect BFI queries for unknown blocks, add entries for unreachable
-    // blocks, if any. This is to distinguish between known/existing unreachable
-    // blocks and unknown blocks.
-    for (const BlockT &BB : F)
-      if (!getNode(&BB).isValid())
-        setBlockFreq(&BB, BlockFrequency());
-  }
-
   RPOT.clear();
 }
 
@@ -1262,30 +1199,6 @@ void BlockFrequencyInfoImpl<BT>::propagateMassToSuccessors(
   // Distribute mass to successors, saving exit and backedge data in the
   // loop header.
   distributeMass(Node, OuterLoop, Dist);
-}
-
-template <class BT>
-raw_ostream &BlockFrequencyInfoImpl<BT>::print(raw_ostream &OS) const {
-  if (!F)
-    return OS;
-  OS << "block-frequency-info: " << F->getName() << "\n";
-  for (const BlockT &BB : *F) {
-    OS << " - " << bfi_detail::getBlockName(&BB) << ": float = ";
-    getFloatingBlockFreq(&BB).print(OS, 5)
-        << ", int = " << getBlockFreq(&BB).getFrequency();
-    if (std::optional<uint64_t> ProfileCount =
-        BlockFrequencyInfoImplBase::getBlockProfileCount(
-            F->getFunction(), getNode(&BB)))
-      OS << ", count = " << *ProfileCount;
-    if (std::optional<uint64_t> IrrLoopHeaderWeight =
-            BB.getIrrLoopHeaderWeight())
-      OS << ", irr_loop_header_weight = " << *IrrLoopHeaderWeight;
-    OS << "\n";
-  }
-
-  // Add an extra newline for readability.
-  OS << "\n";
-  return OS;
 }
 
 } // end namespace llvm

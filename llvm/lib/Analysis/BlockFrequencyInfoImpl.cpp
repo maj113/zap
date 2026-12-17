@@ -439,17 +439,8 @@ void BlockFrequencyInfoImplBase::finalizeMetrics() {
 
 BlockFrequency
 BlockFrequencyInfoImplBase::getBlockFreq(const BlockNode &Node) const {
-  if (!Node.isValid()) {
-#ifndef NDEBUG
-    if (CheckUnknownBlockQueries) {
-      SmallString<256> Msg;
-      raw_svector_ostream OS(Msg);
-      OS << "*** Detected BFI query for unknown block " << getBlockName(Node);
-      report_fatal_error(OS.str());
-    }
-#endif
+  if (!Node.isValid())
     return BlockFrequency(0);
-  }
   return BlockFrequency(Freqs[Node.Index].Integer);
 }
 
@@ -488,11 +479,6 @@ void BlockFrequencyInfoImplBase::setBlockFreq(const BlockNode &Node,
   assert(Node.isValid() && "Expected valid node");
   assert(Node.Index < Freqs.size() && "Expected legal index");
   Freqs[Node.Index].Integer = Freq.getFrequency();
-}
-
-std::string
-BlockFrequencyInfoImplBase::getBlockName(const BlockNode &Node) const {
-  return {};
 }
 
 void IrreducibleGraph::addNodesInLoop(const BFIBase::LoopData &OuterLoop) {
