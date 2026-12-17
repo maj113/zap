@@ -31,7 +31,6 @@
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
 #include <cstdint>
-#include <vector>
 
 namespace clang {
 namespace serialization {
@@ -71,7 +70,7 @@ private:
   };
 
   struct MergedTable {
-    std::vector<file_type> Files;
+    llvm::SmallVector<file_type, 0> Files;
     llvm::DenseMap<internal_key_type, data_type> Data;
   };
 

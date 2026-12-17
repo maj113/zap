@@ -32,7 +32,6 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <vector>
 
 namespace clang {
 
@@ -252,10 +251,10 @@ public:
   const llvm::support::unaligned_uint64_t *InputFileOffsets = nullptr;
 
   /// The input files that have been loaded from this AST file.
-  std::vector<InputFile> InputFilesLoaded;
+  SmallVector<InputFile, 0> InputFilesLoaded;
 
   /// The input file infos that have been loaded from this AST file.
-  std::vector<InputFileInfo> InputFileInfosLoaded;
+  SmallVector<InputFileInfo, 0> InputFileInfosLoaded;
 
   // All user input files reside at the index range [0, NumUserInputFiles), and
   // system input files reside at [NumUserInputFiles, InputFilesLoaded.size()).

@@ -100,20 +100,11 @@
 #include <limits>
 #include <memory>
 #include <optional>
-#include <queue>
 #include <tuple>
 #include <utility>
-#include <vector>
 
 using namespace clang;
 using namespace clang::serialization;
-
-template <typename T, typename Allocator>
-static StringRef bytes(const std::vector<T, Allocator> &v) {
-  if (v.empty()) return StringRef();
-  return StringRef(reinterpret_cast<const char*>(&v[0]),
-                         sizeof(T) * v.size());
-}
 
 template <typename T>
 static StringRef bytes(const SmallVectorImpl<T> &v) {
@@ -1183,8 +1174,8 @@ void ASTWriter::WriteInputFiles(SourceManager &SourceMgr) {
   uint64_t InputFilesOffsetBase = Stream.GetCurrentBitNo();
 
   // Get all ContentCache objects for files.
-  std::vector<InputFileEntry> UserFiles;
-  std::vector<InputFileEntry> SystemFiles;
+  SmallVector<InputFileEntry, 0> UserFiles;
+  SmallVector<InputFileEntry, 0> SystemFiles;
   for (unsigned I = 1, N = SourceMgr.local_sloc_entry_size(); I != N; ++I) {
     // Get this source location entry.
     const SrcMgr::SLocEntry *SLoc = &SourceMgr.getLocalSLocEntry(I);
@@ -1250,7 +1241,7 @@ void ASTWriter::WriteInputFiles(SourceManager &SourceMgr) {
   // The identity of each input file's directory, as the reader names it.
   llvm::DenseMap<const DirectoryEntry *, llvm::sys::fs::UniqueID> DirIDs;
   // Write out all of the input files.
-  std::vector<uint64_t> InputFileOffsets;
+  SmallVector<uint64_t, 0> InputFileOffsets;
   for (const auto &Entry : SortedFiles) {
     uint32_t &InputFileID = InputFileIDs[Entry.File];
     if (InputFileID != 0)
@@ -1575,7 +1566,7 @@ void ASTWriter::WriteSourceManagerBlock(SourceManager &SourceMgr) {
 
   // Write out the source location entry table. We skip the first
   // entry, which is always the same dummy entry.
-  std::vector<uint32_t> SLocEntryOffsets;
+  SmallVector<uint32_t, 0> SLocEntryOffsets;
   uint64_t SLocEntryOffsetsBase = Stream.GetCurrentBitNo();
   SLocEntryOffsets.reserve(SourceMgr.local_sloc_entry_size() - 1);
   for (unsigned I = 1, N = SourceMgr.local_sloc_entry_size();
@@ -1837,7 +1828,7 @@ void ASTWriter::WritePreprocessor(const Preprocessor &PP) {
   /// For each identifier that is associated with a macro, this map
   /// provides the offset into the bitstream where that macro is
   /// defined.
-  std::vector<uint32_t> MacroOffsets;
+  SmallVector<uint32_t, 0> MacroOffsets;
 
   for (unsigned I = 0, N = MacroInfosToEmit.size(); I != N; ++I) {
     const IdentifierInfo *Name = MacroInfosToEmit[I].Name;
@@ -3585,14 +3576,15 @@ void ASTWriter::WriteDeclAndTypes(ASTContext &Context) {
   WriteDeclAbbrevs();
   do {
     WriteDeclUpdatesBlocks(Context, DeclUpdatesOffsetsRecord);
-    while (!DeclTypesToEmit.empty()) {
-      DeclOrType DOT = DeclTypesToEmit.front();
-      DeclTypesToEmit.pop();
+    while (NextDeclTypeToEmit != DeclTypesToEmit.size()) {
+      DeclOrType DOT = DeclTypesToEmit[NextDeclTypeToEmit++];
       if (DOT.isType())
         WriteType(Context, DOT.getType());
       else
         WriteDecl(Context, DOT.getDecl());
     }
+    DeclTypesToEmit.clear();
+    NextDeclTypeToEmit = 0;
   } while (!DeclUpdates.empty());
 
   DoneWritingDeclsAndTypes = true;
@@ -4078,7 +4070,7 @@ TypeID ASTWriter::GetOrCreateTypeID(ASTContext &Context, QualType T) {
       // We haven't seen this type before. Assign it a new ID and put it
       // into the queue of types to emit.
       Idx = TypeIdx(0, NextTypeID++);
-      DeclTypesToEmit.push(T);
+      DeclTypesToEmit.push_back(T);
     }
     return Idx;
   });
@@ -4124,7 +4116,7 @@ LocalDeclID ASTWriter::GetDeclRef(const Decl *D) {
     // We haven't seen this declaration before. Give it a new ID and
     // enqueue it in the list of declarations to emit.
     ID = NextDeclID++;
-    DeclTypesToEmit.push(const_cast<Decl *>(D));
+    DeclTypesToEmit.push_back(const_cast<Decl *>(D));
   }
 
   return ID;

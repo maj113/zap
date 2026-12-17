@@ -56,7 +56,6 @@
 #include <optional>
 #include <string>
 #include <utility>
-#include <vector>
 
 namespace clang {
 
@@ -554,7 +553,7 @@ private:
       LexicalDecls;
 
   /// Map from the TU to its lexical contents from each module file.
-  std::vector<std::pair<ModuleFile*, LexicalContents>> TULexicalDecls;
+  SmallVector<std::pair<ModuleFile *, LexicalContents>, 0> TULexicalDecls;
 
   /// Map from a DeclContext to its lookup tables.
   llvm::DenseMap<const DeclContext *,
@@ -627,7 +626,7 @@ private:
   /// If the pointer at index I is non-NULL, then it refers to the
   /// IdentifierInfo for the identifier with ID=I+1 that has already
   /// been loaded.
-  std::vector<IdentifierInfo *> IdentifiersLoaded;
+  SmallVector<IdentifierInfo *, 0> IdentifiersLoaded;
 
   /// A vector containing macros that have already been
   /// loaded.
@@ -635,7 +634,7 @@ private:
   /// If the pointer at index I is non-NULL, then it refers to the
   /// MacroInfo for the identifier with ID=I+1 that has already
   /// been loaded.
-  std::vector<MacroInfo *> MacrosLoaded;
+  SmallVector<MacroInfo *, 0> MacrosLoaded;
 
   struct PendingMacroInfo {
     ModuleFile *M;

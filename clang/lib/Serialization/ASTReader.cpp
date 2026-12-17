@@ -113,14 +113,12 @@
 #include <ctime>
 #include <iterator>
 #include <limits>
-#include <map>
 #include <memory>
 #include <optional>
 #include <string>
 #include <system_error>
 #include <tuple>
 #include <utility>
-#include <vector>
 
 using namespace clang;
 using namespace clang::serialization;
@@ -6823,7 +6821,7 @@ void ASTReader::ClearSwitchCaseIDs() {
 
 void ASTReader::ReadComments() {
   ASTContext &Context = getContext();
-  std::vector<RawComment *> Comments;
+  SmallVector<RawComment *, 0> Comments;
   for (SmallVectorImpl<std::pair<BitstreamCursor,
                                  serialization::ModuleFile *>>::iterator
        I = CommentsCursors.begin(),

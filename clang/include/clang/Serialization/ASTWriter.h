@@ -37,10 +37,8 @@
 #include <cstdint>
 #include <ctime>
 #include <memory>
-#include <queue>
 #include <string>
 #include <utility>
-#include <vector>
 
 namespace clang {
 
@@ -169,8 +167,10 @@ private:
     bool IsType;
   };
 
-  /// The declarations and types to emit.
-  std::queue<DeclOrType> DeclTypesToEmit;
+  /// The declarations and types to emit, in order. The next one to emit is
+  /// DeclTypesToEmit[NextDeclTypeToEmit].
+  SmallVector<DeclOrType, 0> DeclTypesToEmit;
+  size_t NextDeclTypeToEmit = 0;
 
   /// The first ID number we can use for our own declarations.
   LocalDeclID FirstDeclID = LocalDeclID(clang::NUM_PREDEF_DECL_IDS);
@@ -200,7 +200,7 @@ private:
 
   /// Offset of each declaration in the bitstream, indexed by
   /// the declaration's ID.
-  std::vector<serialization::DeclOffset> DeclOffsets;
+  SmallVector<serialization::DeclOffset, 0> DeclOffsets;
 
   /// The offset of the DECLTYPES_BLOCK. The offsets in DeclOffsets
   /// are relative to this value.
@@ -243,7 +243,7 @@ private:
 
   /// Offset of each type in the bitstream, indexed by
   /// the type's ID.
-  std::vector<serialization::UnalignedUInt64> TypeOffsets;
+  SmallVector<serialization::UnalignedUInt64, 0> TypeOffsets;
 
   /// The first ID number we can use for our own identifiers.
   serialization::IdentifierID FirstIdentID = serialization::NUM_PREDEF_IDENT_IDS;
@@ -275,7 +275,7 @@ private:
   };
 
   /// The macro infos to emit.
-  std::vector<MacroInfoToEmitData> MacroInfosToEmit;
+  SmallVector<MacroInfoToEmitData, 0> MacroInfosToEmit;
 
   llvm::DenseMap<const IdentifierInfo *, uint32_t>
       IdentMacroDirectivesOffsetMap;
@@ -294,7 +294,7 @@ private:
 
   /// Offsets of each of the identifier IDs into the identifier
   /// table.
-  std::vector<uint32_t> IdentifierOffsets;
+  SmallVector<uint32_t, 0> IdentifierOffsets;
 
   /// An update to a Decl.
   class DeclUpdate {
