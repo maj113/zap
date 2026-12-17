@@ -21,6 +21,7 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/GraphTraits.h"
 #include "llvm/ADT/PointerIntPair.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/raw_ostream.h"
@@ -30,7 +31,6 @@
 #include <iterator>
 #include <memory>
 #include <optional>
-#include <vector>
 
 namespace clang {
 
@@ -1094,7 +1094,7 @@ public:
   CFGBlock *       getIndirectGotoBlock() { return IndirectGotoBlock; }
   const CFGBlock * getIndirectGotoBlock() const { return IndirectGotoBlock; }
 
-  using try_block_iterator = std::vector<const CFGBlock *>::const_iterator;
+  using try_block_iterator = const CFGBlock *const *;
   using try_block_range = llvm::iterator_range<try_block_iterator>;
 
   try_block_iterator try_blocks_begin() const {
@@ -1166,7 +1166,7 @@ private:
 
   /// C++ 'try' statements are modeled with an indirect dispatch block.
   /// This is the collection of such blocks present in the CFG.
-  std::vector<const CFGBlock *> TryDispatchBlocks;
+  SmallVector<const CFGBlock *, 0> TryDispatchBlocks;
 };
 
 //===----------------------------------------------------------------------===//

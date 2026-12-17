@@ -54,7 +54,6 @@
 #include <string>
 #include <tuple>
 #include <utility>
-#include <vector>
 
 using namespace clang;
 
@@ -526,7 +525,7 @@ class CFGBuilder {
 
   // A list of blocks that end with a "goto" that must be backpatched to their
   // resolved targets upon completion of CFG construction.
-  using BackpatchBlocksTy = std::vector<JumpSource>;
+  using BackpatchBlocksTy = SmallVector<JumpSource, 0>;
   BackpatchBlocksTy BackpatchBlocks;
 
   // A list of labels whose address has been taken (for indirect gotos).

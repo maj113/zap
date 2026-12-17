@@ -39,7 +39,6 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/ImmutableMap.h"
 #include "llvm/ADT/STLExtras.h"
-#include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Allocator.h"
@@ -48,13 +47,11 @@
 #include "llvm/Support/TrailingObjects.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
-#include <functional>
 #include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
-#include <vector>
 
 using namespace clang;
 using namespace threadSafety;
@@ -175,7 +172,7 @@ using FactID = unsigned short;
 class FactManager {
 private:
   llvm::BumpPtrAllocator &Alloc;
-  std::vector<const FactEntry *> Facts;
+  SmallVector<const FactEntry *, 0> Facts;
 
 public:
   FactManager(llvm::BumpPtrAllocator &Alloc) : Alloc(Alloc) {}
@@ -457,8 +454,8 @@ public:
 
 private:
   Context::Factory ContextFactory;
-  std::vector<VarDefinition> VarDefinitions;
-  std::vector<std::pair<const Stmt *, Context>> SavedContexts;
+  SmallVector<VarDefinition, 0> VarDefinitions;
+  SmallVector<std::pair<const Stmt *, Context>, 0> SavedContexts;
 
 public:
   LocalVariableMap() {
@@ -552,7 +549,7 @@ public:
 
   /// Builds the variable map.
   void traverseCFG(CFG *CFGraph, const PostOrderCFGView *SortedGraph,
-                   std::vector<CFGBlockInfo> &BlockInfo);
+                   SmallVectorImpl<CFGBlockInfo> &BlockInfo);
 
 protected:
   friend class VarMapBuilder;
@@ -840,7 +837,7 @@ void LocalVariableMap::intersectBackEdge(Context C1, Context C2) {
 //   ...                 { y -> y1           | x3 = 2, x2 = 1, ... }
 void LocalVariableMap::traverseCFG(CFG *CFGraph,
                                    const PostOrderCFGView *SortedGraph,
-                                   std::vector<CFGBlockInfo> &BlockInfo) {
+                                   SmallVectorImpl<CFGBlockInfo> &BlockInfo) {
   PostOrderCFGView::CFGBlockSet VisitedBlocks(CFGraph);
 
   for (const auto *CurrBlock : *SortedGraph) {
@@ -922,7 +919,7 @@ void LocalVariableMap::traverseCFG(CFG *CFGraph,
 /// each block in the CFG.
 static void findBlockLocations(CFG *CFGraph,
                                const PostOrderCFGView *SortedGraph,
-                               std::vector<CFGBlockInfo> &BlockInfo) {
+                               SmallVectorImpl<CFGBlockInfo> &BlockInfo) {
   for (const auto *CurrBlock : *SortedGraph) {
     CFGBlockInfo *CurrBlockInfo = &BlockInfo[CurrBlock->getBlockID()];
 
@@ -1241,7 +1238,7 @@ class ThreadSafetyAnalyzer {
   // Maps constructed objects to `this` placeholder prior to initialization.
   llvm::SmallDenseMap<const Expr *, til::LiteralPtr *> ConstructedObjects;
   FactManager FactMan;
-  std::vector<CFGBlockInfo> BlockInfo;
+  SmallVector<CFGBlockInfo, 0> BlockInfo;
 
   BeforeSet *GlobalBeforeSet;
 
@@ -1269,9 +1266,28 @@ public:
   const CallExpr* getTrylockCallExpr(const Stmt *Cond, LocalVarContext C,
                                      bool &Negate);
 
-  using TerminatorTrylockCall =
-      std::tuple<const CallExpr *, const NamedDecl *,
-                 std::optional<llvm::scope_exit<std::function<void()>>>>;
+  /// Clears the lookup context of the builder it holds when it goes out of
+  /// scope.
+  class LookupContextReset {
+    threadSafety::SExprBuilder *Builder = nullptr;
+
+  public:
+    LookupContextReset() = default;
+    LookupContextReset(LookupContextReset &&Other)
+        : Builder(std::exchange(Other.Builder, nullptr)) {}
+    LookupContextReset &operator=(LookupContextReset &&) = delete;
+    ~LookupContextReset() {
+      if (Builder)
+        Builder->setLookupLocalVarExpr(nullptr);
+    }
+    void set(threadSafety::SExprBuilder &B) { Builder = &B; }
+  };
+
+  struct TerminatorTrylockCall {
+    const CallExpr *Exp = nullptr;
+    const NamedDecl *FunDecl = nullptr;
+    LookupContextReset Cleanup;
+  };
 
   TerminatorTrylockCall getTerminatorTrylockCall(const CFGBlock *Block,
                                                  bool &Negate);
@@ -1394,7 +1410,7 @@ void BeforeSet::checkBeforeAfter(const ValueDecl* StartVd,
 
   // Do a depth-first traversal of Vd.
   // Return true if there are cycles.
-  std::function<bool (const ValueDecl*)> traverse = [&](const ValueDecl* Vd) {
+  auto Traverse = [&](auto &Self, const ValueDecl *Vd) -> bool {
     if (!Vd)
       return false;
 
@@ -1419,7 +1435,7 @@ void BeforeSet::checkBeforeAfter(const ValueDecl* StartVd,
         Analyzer.Handler.handleLockAcquiredBefore(CapKind, L1, L2, Loc);
       }
       // Transitively search other before sets, and warn on cycles.
-      if (traverse(Vdb)) {
+      if (Self(Self, Vdb)) {
         if (CycMap.try_emplace(Vd, true).second) {
           StringRef L1 = Vd->getName();
           Analyzer.Handler.handleBeforeAfterCycle(L1, Vd->getLocation());
@@ -1430,7 +1446,7 @@ void BeforeSet::checkBeforeAfter(const ValueDecl* StartVd,
     return false;
   };
 
-  traverse(StartVd);
+  Traverse(Traverse, StartVd);
 
   for (auto *Info : InfoVect)
     Info->Visited = 0;
@@ -1713,14 +1729,14 @@ ThreadSafetyAnalyzer::getTerminatorTrylockCall(const CFGBlock *Block,
 
   const LocalVarContext &LVarCtx = BlockInfo[Block->getBlockID()].ExitContext;
 
-  std::optional<llvm::scope_exit<std::function<void()>>> Cleanup;
+  LookupContextReset Cleanup;
   if (Handler.issueBetaWarnings()) {
     // Temporarily set the lookup context for SExprBuilder.
     SxBuilder.setLookupLocalVarExpr(
         [this, Ctx = LVarCtx](const NamedDecl *D) mutable -> const Expr * {
           return LocalVarMap.lookupExpr(D, Ctx);
         });
-    Cleanup.emplace([this] { SxBuilder.setLookupLocalVarExpr(nullptr); });
+    Cleanup.set(SxBuilder);
   }
 
   const auto *Exp = getTrylockCallExpr(Cond, LVarCtx, Negate);

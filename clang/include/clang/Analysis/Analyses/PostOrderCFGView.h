@@ -18,8 +18,8 @@
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/PostOrderIterator.h"
+#include "llvm/ADT/SmallVector.h"
 #include <utility>
-#include <vector>
 
 namespace clang {
 
@@ -50,7 +50,7 @@ public:
   };
 
 private:
-  std::vector<const CFGBlock *> Blocks;
+  SmallVector<const CFGBlock *, 0> Blocks;
 
   using BlockOrderTy = llvm::DenseMap<const CFGBlock *, unsigned>;
   BlockOrderTy BlockOrder;
@@ -58,8 +58,9 @@ private:
 public:
   friend struct BlockOrderCompare;
 
-  using iterator = std::vector<const CFGBlock *>::reverse_iterator;
-  using const_iterator = std::vector<const CFGBlock *>::const_reverse_iterator;
+  using iterator = SmallVectorImpl<const CFGBlock *>::reverse_iterator;
+  using const_iterator =
+      SmallVectorImpl<const CFGBlock *>::const_reverse_iterator;
 
   PostOrderCFGView(const CFG *cfg);
 
