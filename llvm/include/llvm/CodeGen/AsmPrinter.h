@@ -491,11 +491,7 @@ public:
                                       uint64_t Offset = 0);
 
   /// Print a general LLVM constant to the .s file.
-  /// On AIX, when an alias refers to a sub-element of a global variable, the
-  /// label of that alias needs to be emitted before the corresponding element.
-  using AliasMapTy = DenseMap<uint64_t, SmallVector<const GlobalAlias *, 1>>;
-  void emitGlobalConstant(const DataLayout &DL, const Constant *CV,
-                          AliasMapTy *AliasList = nullptr);
+  void emitGlobalConstant(const DataLayout &DL, const Constant *CV);
 
   /// Unnamed constant global variables solely contaning a pointer to
   /// another globals variable act like a global variable "proxy", or GOT

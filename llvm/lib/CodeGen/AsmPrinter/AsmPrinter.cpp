@@ -3343,8 +3343,7 @@ const MCExpr *AsmPrinter::lowerConstant(const Constant *CV,
 static void emitGlobalConstantImpl(const DataLayout &DL, const Constant *C,
                                    AsmPrinter &AP,
                                    const Constant *BaseCV = nullptr,
-                                   uint64_t Offset = 0,
-                                   AsmPrinter::AliasMapTy *AliasList = nullptr);
+                                   uint64_t Offset = 0);
 
 static void emitGlobalConstantFP(const ConstantFP *CFP, AsmPrinter &AP);
 static void emitGlobalConstantFP(APFloat APF, Type *ET, AsmPrinter &AP);
@@ -3398,21 +3397,9 @@ static int isRepeatedByteSequence(const Value *V, const DataLayout &DL) {
   return -1;
 }
 
-static void emitGlobalAliasInline(AsmPrinter &AP, uint64_t Offset,
-                                  AsmPrinter::AliasMapTy *AliasList) {
-  if (AliasList) {
-    auto AliasIt = AliasList->find(Offset);
-    if (AliasIt != AliasList->end()) {
-      for (const GlobalAlias *GA : AliasIt->second)
-        AP.OutStreamer->emitLabel(AP.getSymbol(GA));
-      AliasList->erase(Offset);
-    }
-  }
-}
-
-static void emitGlobalConstantDataSequential(
-    const DataLayout &DL, const ConstantDataSequential *CDS, AsmPrinter &AP,
-    AsmPrinter::AliasMapTy *AliasList) {
+static void emitGlobalConstantDataSequential(const DataLayout &DL,
+                                             const ConstantDataSequential *CDS,
+                                             AsmPrinter &AP) {
   // See if we can aggregate this into a .fill, if so, emit it as such.
   int Value = isRepeatedByteSequence(CDS, DL);
   if (Value != -1) {
@@ -3433,12 +3420,10 @@ static void emitGlobalConstantDataSequential(
   // An object file takes the integers as the bytes they are in memory when
   // the target's byte order is the host's: emit them in one run.
   if (IsInteger && !AP.isVerbose() && !AP.OutStreamer->hasRawTextSupport() &&
-      (!AliasList || AliasList->empty()) &&
       DL.isLittleEndian() == sys::IsLittleEndianHost) {
     AP.OutStreamer->emitBytes(CDS->getRawDataValues());
   } else if (IsInteger) {
     for (uint64_t I = 0, E = CDS->getNumElements(); I != E; ++I) {
-      emitGlobalAliasInline(AP, ElementByteSize * I, AliasList);
       if (AP.isVerbose())
         AP.OutStreamer->getCommentOS()
             << format("0x%" PRIx64 "\n", CDS->getElementAsInteger(I));
@@ -3447,10 +3432,8 @@ static void emitGlobalConstantDataSequential(
     }
   } else {
     Type *ET = CDS->getElementType();
-    for (uint64_t I = 0, E = CDS->getNumElements(); I != E; ++I) {
-      emitGlobalAliasInline(AP, ElementByteSize * I, AliasList);
+    for (uint64_t I = 0, E = CDS->getNumElements(); I != E; ++I)
       emitGlobalConstantFP(CDS->getElementAsAPFloat(I), ET, AP);
-    }
   }
 
   unsigned Size = DL.getTypeAllocSize(CDS->getType());
@@ -3463,8 +3446,7 @@ static void emitGlobalConstantDataSequential(
 
 static void emitGlobalConstantArray(const DataLayout &DL,
                                     const ConstantArray *CA, AsmPrinter &AP,
-                                    const Constant *BaseCV, uint64_t Offset,
-                                    AsmPrinter::AliasMapTy *AliasList) {
+                                    const Constant *BaseCV, uint64_t Offset) {
   // See if we can aggregate some values.  Make sure it can be
   // represented as a series of bytes of the constant value.
   int Value = isRepeatedByteSequence(CA, DL);
@@ -3474,8 +3456,7 @@ static void emitGlobalConstantArray(const DataLayout &DL,
     AP.OutStreamer->emitFill(Bytes, Value);
   } else {
     for (unsigned I = 0, E = CA->getNumOperands(); I != E; ++I) {
-      emitGlobalConstantImpl(DL, CA->getOperand(I), AP, BaseCV, Offset,
-                             AliasList);
+      emitGlobalConstantImpl(DL, CA->getOperand(I), AP, BaseCV, Offset);
       Offset += DL.getTypeAllocSize(CA->getOperand(I)->getType());
     }
   }
@@ -3484,8 +3465,7 @@ static void emitGlobalConstantArray(const DataLayout &DL,
 static void emitGlobalConstantLargeInt(const ConstantInt *CI, AsmPrinter &AP);
 
 static void emitGlobalConstantVector(const DataLayout &DL, const Constant *CV,
-                                     AsmPrinter &AP,
-                                     AsmPrinter::AliasMapTy *AliasList) {
+                                     AsmPrinter &AP) {
   uint64_t AllocSize = DL.getTypeAllocSize(CV->getType());
 
   if (CV->isNullValue())
@@ -3510,14 +3490,11 @@ static void emitGlobalConstantVector(const DataLayout &DL, const Constant *CV,
       report_fatal_error(
           "Cannot lower vector global with unusual element type");
     }
-    emitGlobalAliasInline(AP, 0, AliasList);
     emitGlobalConstantLargeInt(CI, AP);
     EmittedSize = DL.getTypeStoreSize(CV->getType());
   } else {
-    for (unsigned I = 0, E = VTy->getNumElements(); I != E; ++I) {
-      emitGlobalAliasInline(AP, AllocSize * I, AliasList);
+    for (unsigned I = 0, E = VTy->getNumElements(); I != E; ++I)
       emitGlobalConstantImpl(DL, CV->getAggregateElement(I), AP);
-    }
     EmittedSize = DL.getTypeAllocSize(ElementType) * VTy->getNumElements();
   }
 
@@ -3527,8 +3504,7 @@ static void emitGlobalConstantVector(const DataLayout &DL, const Constant *CV,
 
 static void emitGlobalConstantStruct(const DataLayout &DL,
                                      const ConstantStruct *CS, AsmPrinter &AP,
-                                     const Constant *BaseCV, uint64_t Offset,
-                                     AsmPrinter::AliasMapTy *AliasList) {
+                                     const Constant *BaseCV, uint64_t Offset) {
   // Print the fields in successive locations. Pad to align if needed!
   uint64_t Size = DL.getTypeAllocSize(CS->getType());
   const StructLayout *Layout = DL.getStructLayout(CS->getType());
@@ -3537,8 +3513,7 @@ static void emitGlobalConstantStruct(const DataLayout &DL,
     const Constant *Field = CS->getOperand(I);
 
     // Print the actual field value.
-    emitGlobalConstantImpl(DL, Field, AP, BaseCV, Offset + SizeSoFar,
-                           AliasList);
+    emitGlobalConstantImpl(DL, Field, AP, BaseCV, Offset + SizeSoFar);
 
     // Check if padding is needed and insert one or more 0s.
     uint64_t FieldSize = DL.getTypeAllocSize(Field->getType());
@@ -3760,10 +3735,7 @@ static void handleIndirectSymViaGOTPCRel(AsmPrinter &AP, const MCExpr **ME,
 
 static void emitGlobalConstantImpl(const DataLayout &DL, const Constant *CV,
                                    AsmPrinter &AP, const Constant *BaseCV,
-                                   uint64_t Offset,
-                                   AsmPrinter::AliasMapTy *AliasList) {
-  assert(!AliasList && "AliasList only expected for XCOFF");
-  emitGlobalAliasInline(AP, Offset, AliasList);
+                                   uint64_t Offset) {
   uint64_t Size = DL.getTypeAllocSize(CV->getType());
 
   // Globals with sub-elements such as combinations of arrays and structs
@@ -3772,33 +3744,12 @@ static void emitGlobalConstantImpl(const DataLayout &DL, const Constant *CV,
   if (!BaseCV && CV->hasOneUse())
     BaseCV = dyn_cast<Constant>(CV->user_back());
 
-  if (isa<ConstantAggregateZero>(CV)) {
-    StructType *structType;
-    if (AliasList && (structType = llvm::dyn_cast<StructType>(CV->getType()))) {
-      unsigned numElements = {structType->getNumElements()};
-      if (numElements != 0) {
-        // Handle cases of aliases to direct struct elements
-        const StructLayout *Layout = DL.getStructLayout(structType);
-        uint64_t SizeSoFar = 0;
-        for (unsigned int i = 0; i < numElements - 1; ++i) {
-          uint64_t GapToNext = Layout->getElementOffset(i + 1) - SizeSoFar;
-          AP.OutStreamer->emitZeros(GapToNext);
-          SizeSoFar += GapToNext;
-          emitGlobalAliasInline(AP, Offset + SizeSoFar, AliasList);
-        }
-        AP.OutStreamer->emitZeros(Size - SizeSoFar);
-        return;
-      }
-    }
-    return AP.OutStreamer->emitZeros(Size);
-  }
-
-  if (isa<UndefValue>(CV))
+  if (isa<ConstantAggregateZero>(CV) || isa<UndefValue>(CV))
     return AP.OutStreamer->emitZeros(Size);
 
   if (const ConstantInt *CI = dyn_cast<ConstantInt>(CV)) {
     if (isa<VectorType>(CV->getType()))
-      return emitGlobalConstantVector(DL, CV, AP, AliasList);
+      return emitGlobalConstantVector(DL, CV, AP);
 
     const uint64_t StoreSize = DL.getTypeStoreSize(CV->getType());
     if (StoreSize <= 8) {
@@ -3819,7 +3770,7 @@ static void emitGlobalConstantImpl(const DataLayout &DL, const Constant *CV,
 
   if (const ConstantByte *CB = dyn_cast<ConstantByte>(CV)) {
     if (isa<VectorType>(CV->getType()))
-      return emitGlobalConstantVector(DL, CV, AP, AliasList);
+      return emitGlobalConstantVector(DL, CV, AP);
 
     const uint64_t StoreSize = DL.getTypeStoreSize(CV->getType());
     if (StoreSize <= 8) {
@@ -3840,26 +3791,26 @@ static void emitGlobalConstantImpl(const DataLayout &DL, const Constant *CV,
 
   if (const ConstantFP *CFP = dyn_cast<ConstantFP>(CV)) {
     if (isa<VectorType>(CV->getType()))
-      return emitGlobalConstantVector(DL, CV, AP, AliasList);
+      return emitGlobalConstantVector(DL, CV, AP);
     else
       return emitGlobalConstantFP(CFP, AP);
   }
 
   if (isa<ConstantPointerNull>(CV)) {
     if (isa<VectorType>(CV->getType()))
-      return emitGlobalConstantVector(DL, CV, AP, AliasList);
+      return emitGlobalConstantVector(DL, CV, AP);
     AP.OutStreamer->emitIntValue(0, Size);
     return;
   }
 
   if (const ConstantDataSequential *CDS = dyn_cast<ConstantDataSequential>(CV))
-    return emitGlobalConstantDataSequential(DL, CDS, AP, AliasList);
+    return emitGlobalConstantDataSequential(DL, CDS, AP);
 
   if (const ConstantArray *CVA = dyn_cast<ConstantArray>(CV))
-    return emitGlobalConstantArray(DL, CVA, AP, BaseCV, Offset, AliasList);
+    return emitGlobalConstantArray(DL, CVA, AP, BaseCV, Offset);
 
   if (const ConstantStruct *CVS = dyn_cast<ConstantStruct>(CV))
-    return emitGlobalConstantStruct(DL, CVS, AP, BaseCV, Offset, AliasList);
+    return emitGlobalConstantStruct(DL, CVS, AP, BaseCV, Offset);
 
   if (const ConstantExpr *CE = dyn_cast<ConstantExpr>(CV)) {
     // Look through bitcasts, which might not be able to be MCExpr'ized (e.g. of
@@ -3878,7 +3829,7 @@ static void emitGlobalConstantImpl(const DataLayout &DL, const Constant *CV,
   }
 
   if (isa<ConstantVector>(CV))
-    return emitGlobalConstantVector(DL, CV, AP, AliasList);
+    return emitGlobalConstantVector(DL, CV, AP);
 
   // Otherwise, it must be a ConstantExpr.  Lower it to an MCExpr, then emit it
   // thread the streamer with EmitValue.
@@ -3894,23 +3845,14 @@ static void emitGlobalConstantImpl(const DataLayout &DL, const Constant *CV,
 }
 
 /// EmitGlobalConstant - Print a general LLVM constant to the .s file.
-void AsmPrinter::emitGlobalConstant(const DataLayout &DL, const Constant *CV,
-                                    AliasMapTy *AliasList) {
+void AsmPrinter::emitGlobalConstant(const DataLayout &DL, const Constant *CV) {
   uint64_t Size = DL.getTypeAllocSize(CV->getType());
   if (Size)
-    emitGlobalConstantImpl(DL, CV, *this, nullptr, 0, AliasList);
+    emitGlobalConstantImpl(DL, CV, *this);
   else if (MAI.hasSubsectionsViaSymbols()) {
     // If the global has zero size, emit a single byte so that two labels don't
     // look like they are at the same location.
     OutStreamer->emitIntValue(0, 1);
-  }
-  if (!AliasList)
-    return;
-  // TODO: These remaining aliases are not emitted in the correct location. Need
-  // to handle the case where the alias offset doesn't refer to any sub-element.
-  for (auto &AliasPair : *AliasList) {
-    for (const GlobalAlias *GA : AliasPair.second)
-      OutStreamer->emitLabel(getSymbol(GA));
   }
 }
 
