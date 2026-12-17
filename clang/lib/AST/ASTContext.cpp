@@ -11403,9 +11403,9 @@ QualType ASTContext::getCorrespondingSignedFixedPointType(QualType Ty) const {
 
 // Given a list of FMV features, return a concatenated list of the
 // corresponding backend features (which may contain duplicates).
-static std::vector<std::string> getFMVBackendFeaturesFor(
+static SmallVector<std::string, 0> getFMVBackendFeaturesFor(
     const llvm::SmallVectorImpl<StringRef> &FMVFeatStrings) {
-  std::vector<std::string> BackendFeats;
+  SmallVector<std::string, 0> BackendFeats;
   llvm::AArch64::ExtensionSet FeatureBits;
   for (StringRef F : FMVFeatStrings)
     if (auto FMVExt = llvm::AArch64::parseFMVExtension(F))
@@ -11477,7 +11477,7 @@ void ASTContext::getFunctionFeatureMap(llvm::StringMap<bool> &FeatureMap,
     if (Target->getTriple().isAArch64()) {
       llvm::SmallVector<StringRef, 8> Feats;
       TC->getFeatures(Feats, GD.getMultiVersionIndex());
-      std::vector<std::string> FMVFeatures = getFMVBackendFeaturesFor(Feats);
+      auto FMVFeatures = getFMVBackendFeaturesFor(Feats);
       SmallVector<StringRef, 0> Features(
           Target->getTargetOpts().FeaturesAsWritten.begin(),
           Target->getTargetOpts().FeaturesAsWritten.end());
@@ -11499,7 +11499,7 @@ void ASTContext::getFunctionFeatureMap(llvm::StringMap<bool> &FeatureMap,
     assert(Target->getTriple().isAArch64());
     llvm::SmallVector<StringRef, 8> Feats;
     TV->getFeatures(Feats);
-    std::vector<std::string> FMVFeatures = getFMVBackendFeaturesFor(Feats);
+    auto FMVFeatures = getFMVBackendFeaturesFor(Feats);
     SmallVector<StringRef, 0> Features(
         Target->getTargetOpts().FeaturesAsWritten.begin(),
         Target->getTargetOpts().FeaturesAsWritten.end());
