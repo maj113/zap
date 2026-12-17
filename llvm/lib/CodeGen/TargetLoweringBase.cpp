@@ -2206,7 +2206,6 @@ MachineMemOperand::Flags TargetLoweringBase::getLoadMemOperandFlags(
           SimplifyQuery(DL, LibInfo, /*DT=*/nullptr, AC, &LI)))
     Flags |= MachineMemOperand::MODereferenceable;
 
-  Flags |= getTargetMMOFlags(LI);
   return Flags;
 }
 
@@ -2222,7 +2221,6 @@ TargetLoweringBase::getStoreMemOperandFlags(const StoreInst &SI,
     Flags |= MachineMemOperand::MONonTemporal;
 
   // FIXME: Not preserving dereferenceable
-  Flags |= getTargetMMOFlags(SI);
   return Flags;
 }
 
@@ -2241,7 +2239,6 @@ TargetLoweringBase::getAtomicMemOperandFlags(const Instruction &AI,
     llvm_unreachable("not an atomic instruction");
 
   // FIXME: Not preserving dereferenceable
-  Flags |= getTargetMMOFlags(AI);
   return Flags;
 }
 

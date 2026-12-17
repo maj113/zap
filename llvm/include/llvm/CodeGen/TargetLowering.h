@@ -417,20 +417,6 @@ public:
     return MVT::getIntegerVT(getVectorIdxWidth(DL));
   }
 
-  /// This callback is used to inspect load/store instructions and add
-  /// target-specific MachineMemOperand flags to them.  The default
-  /// implementation does nothing.
-  virtual MachineMemOperand::Flags getTargetMMOFlags(const Instruction &I) const {
-    return MachineMemOperand::MONone;
-  }
-
-  /// This callback is used to inspect load/store SDNode.
-  /// The default implementation does nothing.
-  virtual MachineMemOperand::Flags
-  getTargetMMOFlags(const MemSDNode &Node) const {
-    return MachineMemOperand::MONone;
-  }
-
   MachineMemOperand::Flags getLoadMemOperandFlags(
       const LoadInst &LI, const DataLayout &DL, AssumptionCache *AC = nullptr,
       const TargetLibraryInfo *LibInfo = nullptr,
@@ -2027,14 +2013,6 @@ public:
     return false;
   }
 
-  // The memory ordering that AtomicExpandPass should assign to a atomic
-  // instruction that it has lowered by adding fences. This can be used
-  // to "fold" one of the fences into the atomic instruction.
-  virtual AtomicOrdering
-  atomicOperationOrderAfterFenceSplit(const Instruction *I) const {
-    return AtomicOrdering::Monotonic;
-  }
-
   // Whether to issue an atomic load for the initial word value before the
   // atomicrmw/cmpxchg emulation loop.
   // TODO: For correctness, an atomic load should be issued for all targets.
@@ -3626,13 +3604,6 @@ public:
   /// returned value is a member of the MachineJumpTableInfo::JTEntryKind enum.
   virtual unsigned getJumpTableEncoding() const;
 
-  virtual const MCExpr *
-  LowerCustomJumpTableEntry(const MachineJumpTableInfo * /*MJTI*/,
-                            const MachineBasicBlock * /*MBB*/, unsigned /*uid*/,
-                            MCContext &/*Ctx*/) const {
-    llvm_unreachable("Need to implement this hook if target has custom JTIs");
-  }
-
   /// Returns relocation base for the given PIC jumptable.
   virtual SDValue getPICJumpTableRelocBase(SDValue Table,
                                            SelectionDAG &DAG) const;
@@ -4222,16 +4193,6 @@ public:
     llvm_unreachable("Not Implemented");
   }
 
-  /// Optional target hook to add target-specific actions when entering EH pad
-  /// blocks. The implementation should return the resulting token chain value.
-  virtual SDValue lowerEHPadEntry(SDValue Chain, const SDLoc &DL,
-                                  SelectionDAG &DAG) const {
-    return SDValue();
-  }
-
-  virtual void markLibCallAttributes(MachineFunction *MF, unsigned CC,
-                                     ArgListTy &Args) const {}
-
   /// This structure contains the information necessary for lowering
   /// pointer-authenticating indirect calls.  It is equivalent to the "ptrauth"
   /// operand bundle found on the call instruction, if any.
@@ -4312,9 +4273,6 @@ public:
       CallConv = CC;
       NumFixedArgs = ArgsList.size();
       Args = std::move(ArgsList);
-
-      DAG.getTargetLoweringInfo().markLibCallAttributes(
-          &(DAG.getMachineFunction()), CC, Args);
       return *this;
     }
 

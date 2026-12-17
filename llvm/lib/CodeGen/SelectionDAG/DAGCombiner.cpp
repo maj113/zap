@@ -24043,13 +24043,9 @@ bool DAGCombiner::tryStoreMergeOfLoads(SmallVectorImpl<MemOpLink> &StoreNodes,
     if (IsNonTemporalLoad)
       LdMMOFlags |= MachineMemOperand::MONonTemporal;
 
-    LdMMOFlags |= TLI.getTargetMMOFlags(*FirstLoad);
-
     MachineMemOperand::Flags StMMOFlags = IsNonTemporalStore
                                               ? MachineMemOperand::MONonTemporal
                                               : MachineMemOperand::MONone;
-
-    StMMOFlags |= TLI.getTargetMMOFlags(*StoreNodes[0].MemNode);
 
     auto GetMemNode = [](const MemOpLink &MemOp) { return MemOp.MemNode; };
     auto LoadMemNodes =

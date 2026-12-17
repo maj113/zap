@@ -1237,15 +1237,10 @@ unsigned MachineJumpTableInfo::getEntrySize(const DataLayout &TD) const {
   switch (getEntryKind()) {
   case MachineJumpTableInfo::EK_BlockAddress:
     return TD.getPointerSize();
-  case MachineJumpTableInfo::EK_GPRel64BlockAddress:
   case MachineJumpTableInfo::EK_LabelDifference64:
     return 8;
-  case MachineJumpTableInfo::EK_GPRel32BlockAddress:
   case MachineJumpTableInfo::EK_LabelDifference32:
-  case MachineJumpTableInfo::EK_Custom32:
     return 4;
-  case MachineJumpTableInfo::EK_Inline:
-    return 0;
   }
   llvm_unreachable("Unknown jump table encoding!");
 }
@@ -1258,15 +1253,10 @@ unsigned MachineJumpTableInfo::getEntryAlignment(const DataLayout &TD) const {
   switch (getEntryKind()) {
   case MachineJumpTableInfo::EK_BlockAddress:
     return TD.getPointerABIAlignment(0).value();
-  case MachineJumpTableInfo::EK_GPRel64BlockAddress:
   case MachineJumpTableInfo::EK_LabelDifference64:
     return TD.getABIIntegerTypeAlignment(64).value();
-  case MachineJumpTableInfo::EK_GPRel32BlockAddress:
   case MachineJumpTableInfo::EK_LabelDifference32:
-  case MachineJumpTableInfo::EK_Custom32:
     return TD.getABIIntegerTypeAlignment(32).value();
-  case MachineJumpTableInfo::EK_Inline:
-    return 1;
   }
   llvm_unreachable("Unknown jump table encoding!");
 }

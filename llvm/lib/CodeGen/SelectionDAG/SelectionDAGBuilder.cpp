@@ -4902,7 +4902,6 @@ void SelectionDAGBuilder::visitMaskedStore(const CallInst &I,
   const auto &TLI = DAG.getTargetLoweringInfo();
 
   auto MMOFlags = MachineMemOperand::MOStore;
-  MMOFlags |= TLI.getTargetMMOFlags(I);
   if (I.hasMetadata(LLVMContext::MD_nontemporal))
     MMOFlags |= MachineMemOperand::MONonTemporal;
 
@@ -5063,7 +5062,6 @@ void SelectionDAGBuilder::visitMaskedLoad(const CallInst &I, bool IsExpanding) {
   const auto &TLI = DAG.getTargetLoweringInfo();
 
   auto MMOFlags = MachineMemOperand::MOLoad;
-  MMOFlags |= TLI.getTargetMMOFlags(I);
   if (I.hasMetadata(LLVMContext::MD_nontemporal))
     MMOFlags |= MachineMemOperand::MONonTemporal;
   if (I.hasMetadata(LLVMContext::MD_invariant_load))
@@ -5108,7 +5106,6 @@ void SelectionDAGBuilder::visitSpeculativeLoad(const CallInst &I) {
   // Use MOLoad but NOT MODereferenceable - the memory may not be
   // fully dereferenceable.
   auto MMOFlags = MachineMemOperand::MOLoad;
-  MMOFlags |= TLI.getTargetMMOFlags(I);
   if (I.hasMetadata(LLVMContext::MD_nontemporal))
     MMOFlags |= MachineMemOperand::MONonTemporal;
   if (I.hasMetadata(LLVMContext::MD_invariant_load))

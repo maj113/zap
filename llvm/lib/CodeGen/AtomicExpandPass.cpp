@@ -96,8 +96,7 @@ private:
   bool bracketInstWithFences(Instruction *I, AtomicOrdering Order);
   bool tryInsertTrailingSeqCstFence(Instruction *AtomicI);
   template <typename AtomicInst>
-  bool tryInsertFencesForAtomic(AtomicInst *AtomicI, bool OrderingRequiresFence,
-                                AtomicOrdering NewOrdering);
+  bool tryInsertFencesForAtomic(AtomicInst *AtomicI, bool OrderingRequiresFence);
   IntegerType *getCorrespondingIntegerType(Type *T, const DataLayout &DL);
   LoadInst *convertAtomicLoadToIntegerType(LoadInst *LI);
   bool tryExpandAtomicLoad(LoadInst *LI);
@@ -305,12 +304,11 @@ bool AtomicExpandImpl::tryInsertTrailingSeqCstFence(Instruction *AtomicI) {
 
 template <typename AtomicInst>
 bool AtomicExpandImpl::tryInsertFencesForAtomic(AtomicInst *AtomicI,
-                                                bool OrderingRequiresFence,
-                                                AtomicOrdering NewOrdering) {
+                                                bool OrderingRequiresFence) {
   bool ShouldInsertFences = TLI->shouldInsertFencesForAtomic(AtomicI);
   if (OrderingRequiresFence && ShouldInsertFences) {
     AtomicOrdering FenceOrdering = AtomicI->getOrdering();
-    AtomicI->setOrdering(NewOrdering);
+    AtomicI->setOrdering(AtomicOrdering::Monotonic);
     return bracketInstWithFences(AtomicI, FenceOrdering);
   }
   if (!ShouldInsertFences)
@@ -377,8 +375,7 @@ bool AtomicExpandImpl::processAtomicInstr(Instruction *I) {
     }
 
     MadeChange |=
-        tryInsertFencesForAtomic(LI, isAcquireOrStronger(LI->getOrdering()),
-                                 TLI->atomicOperationOrderAfterFenceSplit(LI));
+        tryInsertFencesForAtomic(LI, isAcquireOrStronger(LI->getOrdering()));
 
     MadeChange |= tryExpandAtomicLoad(LI);
     return MadeChange;
@@ -401,8 +398,7 @@ bool AtomicExpandImpl::processAtomicInstr(Instruction *I) {
     }
 
     MadeChange |=
-        tryInsertFencesForAtomic(SI, isReleaseOrStronger(SI->getOrdering()),
-                                 TLI->atomicOperationOrderAfterFenceSplit(SI));
+        tryInsertFencesForAtomic(SI, isReleaseOrStronger(SI->getOrdering()));
 
     MadeChange |= tryExpandAtomicStore(SI);
     return MadeChange;
@@ -435,8 +431,7 @@ bool AtomicExpandImpl::processAtomicInstr(Instruction *I) {
     }
 
     MadeChange |= tryInsertFencesForAtomic(
-        RMWI, isStrongerThanMonotonic(RMWI->getOrdering()),
-        TLI->atomicOperationOrderAfterFenceSplit(RMWI));
+        RMWI, isStrongerThanMonotonic(RMWI->getOrdering()));
 
     // There are two different ways of expanding RMW instructions:
     // - into a load if it is idempotent
@@ -474,10 +469,8 @@ bool AtomicExpandImpl::processAtomicInstr(Instruction *I) {
         // failure path. As a result, fence insertion is directly done by
         // expandAtomicCmpXchg in that case.
         AtomicOrdering FenceOrdering = CASI->getMergedOrdering();
-        AtomicOrdering CASOrdering =
-            TLI->atomicOperationOrderAfterFenceSplit(CASI);
-        CASI->setSuccessOrdering(CASOrdering);
-        CASI->setFailureOrdering(CASOrdering);
+        CASI->setSuccessOrdering(AtomicOrdering::Monotonic);
+        CASI->setFailureOrdering(AtomicOrdering::Monotonic);
         MadeChange |= bracketInstWithFences(CASI, FenceOrdering);
       }
     } else if (CmpXchgExpansion !=

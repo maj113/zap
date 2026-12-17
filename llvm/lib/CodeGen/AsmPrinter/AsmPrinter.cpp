@@ -2755,8 +2755,7 @@ void AsmPrinter::emitJumpTableInfo() {
 
 void AsmPrinter::emitJumpTableImpl(const MachineJumpTableInfo &MJTI,
                                    ArrayRef<unsigned> JumpTableIndices) {
-  if (MJTI.getEntryKind() == MachineJumpTableInfo::EK_Inline ||
-      JumpTableIndices.empty())
+  if (JumpTableIndices.empty())
     return;
 
   const TargetLoweringObjectFile &TLOF = getObjFileLowering();
@@ -2855,15 +2854,6 @@ void AsmPrinter::emitJumpTableEntry(const MachineJumpTableInfo &MJTI,
   assert(MBB && MBB->getNumber() >= 0 && "Invalid basic block");
   const MCExpr *Value = nullptr;
   switch (MJTI.getEntryKind()) {
-  case MachineJumpTableInfo::EK_Inline:
-    llvm_unreachable("Cannot emit EK_Inline jump table entry");
-  case MachineJumpTableInfo::EK_GPRel32BlockAddress:
-  case MachineJumpTableInfo::EK_GPRel64BlockAddress:
-    llvm_unreachable("MIPS specific");
-  case MachineJumpTableInfo::EK_Custom32:
-    Value = MF->getSubtarget().getTargetLowering()->LowerCustomJumpTableEntry(
-        &MJTI, MBB, UID, OutContext);
-    break;
   case MachineJumpTableInfo::EK_BlockAddress:
     // EK_BlockAddress - Each entry is a plain address of block, e.g.:
     //     .word LBB123
