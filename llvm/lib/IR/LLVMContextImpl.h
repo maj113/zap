@@ -1661,15 +1661,20 @@ public:
   /// ConcurrentContext.h).
   ConcurrentContextState Concurrency;
   /// Each thread's copy of the scalar integer and FP constants, the i1 true
-  /// and false and the fixed vector types it got while concurrent (the
-  /// hottest lookups of instruction selection; constants and types live as
-  /// long as the context). Freed when the concurrent phase ends: no
-  /// thread_local object needs a destructor.
+  /// and false, the null pointers, undef and poison values, and the fixed
+  /// vector and integer types it got while concurrent (the hottest lookups of
+  /// the parallel phases; constants and types live as long as the context).
+  /// Freed when the concurrent phase ends: no thread_local object needs a
+  /// destructor.
   struct ThreadConstantCache {
     DenseMap<APInt, ConstantInt *> Ints;
     DenseMap<APFloat, ConstantFP *> FPs;
     ConstantInt *True = nullptr, *False = nullptr;
+    DenseMap<Type *, ConstantPointerNull *> NullPointers;
+    DenseMap<Type *, UndefValue *> Undefs;
+    DenseMap<Type *, PoisonValue *> Poisons;
     DenseMap<std::pair<Type *, unsigned>, FixedVectorType *> FixedVectors;
+    DenseMap<unsigned, IntegerType *> IntegerTypes;
   };
   std::vector<std::unique_ptr<ThreadConstantCache>> ThreadConstantCaches;
   /// This thread's cache while the context is concurrent.

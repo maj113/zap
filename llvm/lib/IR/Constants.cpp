@@ -1939,13 +1939,21 @@ ConstantPointerNull *ConstantPointerNull::get(PointerType *Ty) {
 
 ConstantPointerNull *ConstantPointerNull::get(Type *Ty) {
   assert(Ty->isPtrOrPtrVectorTy() && "invalid type for null pointer constant");
-  ConcurrentContextGuard Guard(Ty->getContext().pImpl->Concurrency);
-  std::unique_ptr<ConstantPointerNull> &Entry =
-      Ty->getContext().pImpl->CPNConstants[Ty];
+  LLVMContextImpl *pImpl = Ty->getContext().pImpl;
+  LLVMContextImpl::ThreadConstantCache *TC = nullptr;
+  if (pImpl->Concurrency.Concurrent) {
+    TC = &pImpl->threadCache();
+    if (ConstantPointerNull *C = TC->NullPointers.lookup(Ty))
+      return C;
+  }
+  ConcurrentContextGuard Guard(pImpl->Concurrency);
+  std::unique_ptr<ConstantPointerNull> &Entry = pImpl->CPNConstants[Ty];
   if (!Entry)
     Entry.reset(new ConstantPointerNull(Ty));
 
   assert(Entry->getType() == Ty);
+  if (TC)
+    TC->NullPointers[Ty] = Entry.get();
   return Entry.get();
 }
 
@@ -1975,11 +1983,20 @@ void ConstantTargetNone::destroyConstantImpl() {
 }
 
 UndefValue *UndefValue::get(Type *Ty) {
-  ConcurrentContextGuard Guard(Ty->getContext().pImpl->Concurrency);
-  std::unique_ptr<UndefValue> &Entry = Ty->getContext().pImpl->UVConstants[Ty];
+  LLVMContextImpl *pImpl = Ty->getContext().pImpl;
+  LLVMContextImpl::ThreadConstantCache *TC = nullptr;
+  if (pImpl->Concurrency.Concurrent) {
+    TC = &pImpl->threadCache();
+    if (UndefValue *C = TC->Undefs.lookup(Ty))
+      return C;
+  }
+  ConcurrentContextGuard Guard(pImpl->Concurrency);
+  std::unique_ptr<UndefValue> &Entry = pImpl->UVConstants[Ty];
   if (!Entry)
     Entry.reset(new UndefValue(Ty));
 
+  if (TC)
+    TC->Undefs[Ty] = Entry.get();
   return Entry.get();
 }
 
@@ -1995,11 +2012,20 @@ void UndefValue::destroyConstantImpl() {
 }
 
 PoisonValue *PoisonValue::get(Type *Ty) {
-  ConcurrentContextGuard Guard(Ty->getContext().pImpl->Concurrency);
-  std::unique_ptr<PoisonValue> &Entry = Ty->getContext().pImpl->PVConstants[Ty];
+  LLVMContextImpl *pImpl = Ty->getContext().pImpl;
+  LLVMContextImpl::ThreadConstantCache *TC = nullptr;
+  if (pImpl->Concurrency.Concurrent) {
+    TC = &pImpl->threadCache();
+    if (PoisonValue *C = TC->Poisons.lookup(Ty))
+      return C;
+  }
+  ConcurrentContextGuard Guard(pImpl->Concurrency);
+  std::unique_ptr<PoisonValue> &Entry = pImpl->PVConstants[Ty];
   if (!Entry)
     Entry.reset(new PoisonValue(Ty));
 
+  if (TC)
+    TC->Poisons[Ty] = Entry.get();
   return Entry.get();
 }
 

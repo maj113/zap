@@ -287,12 +287,21 @@ IntegerType *IntegerType::get(LLVMContext &C, unsigned NumBits) {
     break;
   }
 
-  ConcurrentContextGuard Guard(C.pImpl->Concurrency);
-  IntegerType *&Entry = C.pImpl->IntegerTypes[NumBits];
+  LLVMContextImpl *pImpl = C.pImpl;
+  LLVMContextImpl::ThreadConstantCache *TC = nullptr;
+  if (pImpl->Concurrency.Concurrent) {
+    TC = &pImpl->threadCache();
+    if (IntegerType *Ty = TC->IntegerTypes.lookup(NumBits))
+      return Ty;
+  }
+  ConcurrentContextGuard Guard(pImpl->Concurrency);
+  IntegerType *&Entry = pImpl->IntegerTypes[NumBits];
 
   if (!Entry)
-    Entry = new (C.pImpl->Alloc) IntegerType(C, NumBits);
+    Entry = new (pImpl->Alloc) IntegerType(C, NumBits);
 
+  if (TC)
+    TC->IntegerTypes[NumBits] = Entry;
   return Entry;
 }
 
