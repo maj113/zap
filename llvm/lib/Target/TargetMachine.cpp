@@ -31,25 +31,6 @@ using namespace llvm;
 // TargetMachine Class
 //
 
-static bool isExceptionModelSupportedByDefault(const Triple &TT,
-                                               ExceptionHandling Model) {
-  // Each model is valid only where its object format or architecture defines
-  // it. DwarfCFI and SjLj are the generic unwinding schemes, valid on any
-  // target that has exception handling by default.
-  switch (Model) {
-  case ExceptionHandling::DwarfCFI:
-  case ExceptionHandling::SjLj:
-    return TT.getDefaultExceptionHandling() != ExceptionHandling::None;
-  case ExceptionHandling::WinEH:
-    return TT.isOSBinFormatCOFF();
-  case ExceptionHandling::None:
-  case ExceptionHandling::Default:
-    break;
-  }
-
-  llvm_unreachable("unexpected exception model");
-}
-
 TargetMachine::TargetMachine(const Target &T, StringRef DataLayoutString,
                              const Triple &TT, StringRef CPU, StringRef FS,
                              const TargetOptions &Options)
@@ -58,14 +39,7 @@ TargetMachine::TargetMachine(const Target &T, StringRef DataLayoutString,
       MRI(nullptr), MII(nullptr), STI(nullptr), RequireStructuredCFG(false),
       O0WantsFastISel(false), SupportsDefaultOutlining(false),
       SupportsDebugEntryValues(false),
-      Options(Options) {
-  for (ExceptionHandling Model :
-       {ExceptionHandling::DwarfCFI, ExceptionHandling::SjLj,
-        ExceptionHandling::WinEH}) {
-    setSupportsExceptionModel(Model,
-                              isExceptionModelSupportedByDefault(TT, Model));
-  }
-}
+      Options(Options) {}
 
 TargetMachine::~TargetMachine() = default;
 
