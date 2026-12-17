@@ -31,6 +31,8 @@ namespace llvm {
 class Error;
 class Module;
 
+using DiagnosticHandlerFunction = std::function<void(const DiagnosticInfo &)>;
+
 namespace lto {
 
 /// LTO configuration. A linker can configure LTO by setting fields in this data

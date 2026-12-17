@@ -14,8 +14,8 @@
 #define LLVM_IR_TRACKINGMDREF_H
 
 #include "llvm/IR/Metadata.h"
-#include <algorithm>
 #include <cassert>
+#include <utility>
 
 namespace llvm {
 

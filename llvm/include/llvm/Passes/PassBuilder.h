@@ -24,6 +24,7 @@
 #include "llvm/Support/PGOOptions.h"
 #include "llvm/Transforms/IPO/Inliner.h"
 #include "llvm/Transforms/Scalar/LoopPassManager.h"
+#include <functional>
 #include <optional>
 
 namespace llvm {

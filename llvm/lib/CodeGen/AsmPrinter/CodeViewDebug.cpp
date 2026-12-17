@@ -69,6 +69,7 @@
 #include <cassert>
 #include <cctype>
 #include <cstddef>
+#include <functional>
 #include <limits>
 
 using namespace llvm;

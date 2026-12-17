@@ -25,7 +25,6 @@
 #include "llvm/Support/SourceMgr.h"
 #include "llvm/Support/TypeSize.h"
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -119,8 +118,6 @@ public:
   /// keyword.
   virtual void print(DiagnosticPrinter &DP) const = 0;
 };
-
-using DiagnosticHandlerFunction = std::function<void(const DiagnosticInfo &)>;
 
 class LLVM_ABI DiagnosticInfoGeneric : public DiagnosticInfo {
   const Twine &MsgStr;

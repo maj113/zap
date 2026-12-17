@@ -19,6 +19,7 @@
 #include "llvm/TextAPI/Architecture.h"
 #include "llvm/TextAPI/ArchitectureSet.h"
 #include "llvm/TextAPI/Symbol.h"
+#include <functional>
 #include <stddef.h>
 
 namespace llvm {

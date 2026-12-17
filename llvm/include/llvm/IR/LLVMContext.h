@@ -18,7 +18,6 @@
 #include "llvm/IR/DiagnosticHandler.h"
 #include "llvm/Support/Compiler.h"
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <string>

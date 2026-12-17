@@ -20,7 +20,6 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/iterator.h"
 #include <cstddef>
-#include <functional>
 #include <initializer_list>
 #include <set>
 #include <utility>
