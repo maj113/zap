@@ -27,9 +27,9 @@ namespace clang {
 class FileEntry;
 class Preprocessor;
 
+/// The state that the preprocessor keeps for each lexer. Lexer is its only
+/// subclass.
 class PreprocessorLexer {
-  virtual void anchor();
-
 protected:
   friend class Preprocessor;
 
@@ -77,12 +77,10 @@ protected:
 
   PreprocessorLexer() : FID() {}
   PreprocessorLexer(Preprocessor *pp, FileID fid);
-  virtual ~PreprocessorLexer() = default;
-
-  virtual void IndirectLex(Token& Result) = 0;
+  ~PreprocessorLexer() = default;
 
   /// Return the source location for the next observable location.
-  virtual SourceLocation getSourceLocation() = 0;
+  SourceLocation getSourceLocation();
 
   //===--------------------------------------------------------------------===//
   // #if directive handling.

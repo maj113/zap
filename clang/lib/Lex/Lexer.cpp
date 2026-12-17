@@ -103,8 +103,6 @@ bool Token::isSimpleTypeSpecifier(const LangOptions &LangOpts) const {
 // Lexer Class Implementation
 //===----------------------------------------------------------------------===//
 
-void Lexer::anchor() {}
-
 void Lexer::InitLexer(const char *BufStart, const char *BufPtr,
                       const char *BufEnd) {
   BufferStart = BufStart;

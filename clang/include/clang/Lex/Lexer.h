@@ -62,8 +62,6 @@ enum ConflictMarkerKind {
 class Lexer : public PreprocessorLexer {
   friend class Preprocessor;
 
-  void anchor() override;
-
   //===--------------------------------------------------------------------===//
   // Constant configuration values for this lexer.
 
@@ -179,12 +177,6 @@ public:
   /// isPragmaLexer - Returns true if this Lexer is being used to lex a pragma.
   bool isPragmaLexer() const { return Is_PragmaLexer; }
 
-private:
-  /// IndirectLex - An indirect call to 'Lex' that can be invoked via
-  ///  the PreprocessorLexer interface.
-  void IndirectLex(Token &Result) override { Lex(Result); }
-
-public:
   /// LexFromRawLexer - Lex a token from a designated raw lexer (one with no
   /// associated preprocessor object.  Return true if the 'next character to
   /// read' pointer points at the end of the lexer buffer, false otherwise.
@@ -257,7 +249,7 @@ public:
 
   /// getSourceLocation - Return a source location for the next character in
   /// the current file.
-  SourceLocation getSourceLocation() override {
+  SourceLocation getSourceLocation() {
     return getSourceLocation(BufferPtr);
   }
 

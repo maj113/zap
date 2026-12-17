@@ -12,13 +12,12 @@
 
 #include "clang/Lex/PreprocessorLexer.h"
 #include "clang/Basic/SourceManager.h"
+#include "clang/Lex/Lexer.h"
 #include "clang/Lex/Preprocessor.h"
 #include "clang/Lex/Token.h"
 #include <cassert>
 
 using namespace clang;
-
-void PreprocessorLexer::anchor() {}
 
 PreprocessorLexer::PreprocessorLexer(Preprocessor *pp, FileID fid)
     : PP(pp), FID(fid) {
@@ -36,12 +35,16 @@ void PreprocessorLexer::LexIncludeFilename(Token &FilenameTok) {
 
   // Lex the filename.
   if (LexingRawMode)
-    IndirectLex(FilenameTok);
+    static_cast<Lexer *>(this)->Lex(FilenameTok);
   else
     PP->Lex(FilenameTok);
 
   // We should have obtained the filename now.
   ParsingFilename = false;
+}
+
+SourceLocation PreprocessorLexer::getSourceLocation() {
+  return static_cast<Lexer *>(this)->getSourceLocation();
 }
 
 /// getFileEntry - Return the FileEntry corresponding to this FileID.  Like
