@@ -28,6 +28,7 @@
 #include "llvm/IR/NoFolder.h"
 #include "llvm/IR/Operator.h"
 #include "llvm/IR/PatternMatch.h"
+#include "llvm/Support/Allocator.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
@@ -544,6 +545,31 @@ void SCCPSolver::inferArgAttributes() const {
   }
 }
 
+/// The lattice values of the solver's non-struct values. The map holds a
+/// pointer to each element and the elements stay in one allocator: the
+/// buckets are small, and an element does not move when other values are
+/// added.
+class SCCPLatticeValueMap {
+  DenseMap<Value *, ValueLatticeElement *> Map;
+  SpecificBumpPtrAllocator<ValueLatticeElement> Elements;
+
+public:
+  /// The element of \p V, and whether it was created (unknown) by this call.
+  std::pair<ValueLatticeElement *, bool> try_emplace(Value *V) {
+    auto [It, Inserted] = Map.try_emplace(V);
+    if (Inserted)
+      It->second = new (Elements.Allocate()) ValueLatticeElement();
+    return {It->second, Inserted};
+  }
+
+  ValueLatticeElement &operator[](Value *V) { return *try_emplace(V).first; }
+
+  /// The element of \p V, or null if \p V has none.
+  ValueLatticeElement *find(Value *V) const { return Map.lookup(V); }
+
+  void erase(Value *V) { Map.erase(V); }
+};
+
 /// Helper class for SCCPSolver. This implements the instruction visitor and
 /// holds all the state.
 class SCCPInstVisitor : public InstVisitor<SCCPInstVisitor> {
@@ -553,8 +579,7 @@ class SCCPInstVisitor : public InstVisitor<SCCPInstVisitor> {
   SmallPtrSet<BasicBlock *, 8> BBExecutable;
   /// Basic blocks that are executable and have been visited at least once.
   SmallPtrSet<BasicBlock *, 8> BBVisited;
-  DenseMap<Value *, ValueLatticeElement>
-      ValueState; // The state each value is in.
+  SCCPLatticeValueMap ValueState; // The state each value is in.
 
   /// StructValueState - This maintains ValueState for values that have
   /// StructType, for example for formal arguments, calls, insertelement, etc.
@@ -667,10 +692,10 @@ private:
   ValueLatticeElement &getValueState(Value *V) {
     assert(!V->getType()->isStructTy() && "Should use getStructValueState");
 
-    auto I = ValueState.try_emplace(V);
-    ValueLatticeElement &LV = I.first->second;
+    auto [LVP, Inserted] = ValueState.try_emplace(V);
+    ValueLatticeElement &LV = *LVP;
 
-    if (!I.second)
+    if (!Inserted)
       return LV; // Common case, already in the map.
 
     if (auto *C = dyn_cast<Constant>(V))
@@ -758,8 +783,8 @@ private:
             V = Inst;
           }
         }
-      } else if (auto It = ValueState.find(Inst); It != ValueState.end()) {
-        It->second = ValueLatticeElement();
+      } else if (ValueLatticeElement *LV = ValueState.find(Inst)) {
+        *LV = ValueLatticeElement();
         V = Inst;
       }
 
@@ -974,10 +999,9 @@ public:
   const ValueLatticeElement &getLatticeValueFor(Value *V) const {
     assert(!V->getType()->isStructTy() &&
            "Should use getStructLatticeValueFor");
-    auto I = ValueState.find(V);
-    assert(I != ValueState.end() &&
-           "V not found in ValueState nor Paramstate map!");
-    return I->second;
+    const ValueLatticeElement *LV = ValueState.find(V);
+    assert(LV && "V not found in ValueState nor Paramstate map!");
+    return *LV;
   }
 
   const MapVector<Function *, ValueLatticeElement> &getTrackedRetVals() const {
