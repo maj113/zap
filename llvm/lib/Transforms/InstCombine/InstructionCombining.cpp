@@ -6179,11 +6179,8 @@ static bool combineInstructionsOverFunction(
     Function &F, InstructionWorklist &Worklist, AliasAnalysis *AA,
     AssumptionCache &AC, TargetLibraryInfo &TLI, TargetTransformInfo &TTI,
     DominatorTree &DT, OptimizationRemarkEmitter &ORE, BlockFrequencyInfo *BFI,
-    BranchProbabilityInfo *BPI, ProfileSummaryInfo *PSI,
-    const InstCombineOptions &Opts) {
+    BranchProbabilityInfo *BPI, ProfileSummaryInfo *PSI) {
   auto &DL = F.getDataLayout();
-  bool VerifyFixpoint = Opts.VerifyFixpoint &&
-                        !F.hasFnAttribute("instcombine-no-verify-fixpoint");
 
   ReversePostOrderTraversal<BasicBlock *> RPOT(&F.front());
 
@@ -6191,37 +6188,13 @@ static bool combineInstructionsOverFunction(
   // by instcombiner.
   bool MadeIRChange = LowerDbgDeclare(F);
 
-  // Iterate while there is work to do.
-  unsigned Iteration = 0;
-  while (true) {
-    if (Iteration >= Opts.MaxIterations && !VerifyFixpoint) {
-      break;
-    }
-
-    ++Iteration;
-
-    InstCombinerImpl IC(Worklist, F, AA, AC, TLI, TTI, DT, ORE, BFI, BPI, PSI,
-                        DL, RPOT);
-    bool MadeChangeInThisIteration = IC.prepareWorklist(F);
-    MadeChangeInThisIteration |= IC.run();
-    if (!MadeChangeInThisIteration)
-      break;
-
-    MadeIRChange = true;
-    if (Iteration > Opts.MaxIterations) {
-      reportFatalUsageError(
-          "Instruction Combining on " + Twine(F.getName()) +
-          " did not reach a fixpoint after " + Twine(Opts.MaxIterations) +
-          " iterations. " +
-          "Use 'instcombine<no-verify-fixpoint>' or function attribute "
-          "'instcombine-no-verify-fixpoint' to suppress this error.");
-    }
-  }
-
+  // One iteration: InstCombine does not run to a fixpoint.
+  InstCombinerImpl IC(Worklist, F, AA, AC, TLI, TTI, DT, ORE, BFI, BPI, PSI, DL,
+                      RPOT);
+  MadeIRChange |= IC.prepareWorklist(F);
+  MadeIRChange |= IC.run();
   return MadeIRChange;
 }
-
-InstCombinePass::InstCombinePass(InstCombineOptions Opts) : Options(Opts) {}
 
 char InstCombinePass::ID = 0;
 
@@ -6247,7 +6220,7 @@ PreservedAnalyses InstCombinePass::run(Function &F,
   auto *BPI = AM.getCachedResult<BranchProbabilityAnalysis>(F);
 
   if (!combineInstructionsOverFunction(F, Worklist, AA, AC, TLI, TTI, DT, ORE,
-                                       BFI, BPI, PSI, Options)) {
+                                       BFI, BPI, PSI)) {
     // No changes, all analyses are preserved.
     LRT.update(&ID, /*Changed=*/false);
     return PreservedAnalyses::all();

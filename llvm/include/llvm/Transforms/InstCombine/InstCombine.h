@@ -23,26 +23,12 @@
 
 namespace llvm {
 
-static constexpr unsigned InstCombineDefaultMaxIterations = 1;
-
-struct InstCombineOptions {
-  // Verify that a fix point has been reached after MaxIterations.
-  bool VerifyFixpoint = false;
-  unsigned MaxIterations = InstCombineDefaultMaxIterations;
-
-  InstCombineOptions() = default;
-
-};
-
 class InstCombinePass : public OptionalPassInfoMixin<InstCombinePass> {
 private:
   InstructionWorklist Worklist;
-  InstCombineOptions Options;
   static char ID;
 
 public:
-  LLVM_ABI explicit InstCombinePass(InstCombineOptions Opts = {});
-
   LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
 };
 
