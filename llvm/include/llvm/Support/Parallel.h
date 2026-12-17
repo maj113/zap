@@ -45,9 +45,17 @@ public:
 
   void inc() { Count.fetch_add(1, std::memory_order_relaxed); }
 
-  // dec() must hold Mutex so that sync() cannot observe Count==0 and
-  // destroy the Latch while dec() is still running.
+  // Only the decrement to 0 can end sync(), which reads Count under Mutex: it
+  // holds Mutex, so that sync() cannot see 0 and destroy the Latch before
+  // notify_all() returns. The others leave the Latch at once: the release
+  // sequence of each reaches the last decrement (all are read-modify-writes),
+  // whose acquire and Mutex pass their tasks' writes on to sync().
   void dec() {
+    uint32_t Seen = Count.load(std::memory_order_relaxed);
+    while (Seen > 1)
+      if (Count.compare_exchange_weak(Seen, Seen - 1, std::memory_order_release,
+                                      std::memory_order_relaxed))
+        return;
     std::lock_guard<std::mutex> lock(Mutex);
     // fetch_sub returns the previous value; == 1 means Count is now 0.
     if (Count.fetch_sub(1, std::memory_order_acq_rel) == 1)
