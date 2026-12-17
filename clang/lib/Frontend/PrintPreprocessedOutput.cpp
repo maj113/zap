@@ -764,11 +764,11 @@ struct UnknownPragmaHandler : public PragmaHandler {
     if (ShouldExpandTokens) {
       // The first token does not have expanded macros. Expand them, if
       // required.
-      auto Toks = std::make_unique<Token[]>(1);
+      Token *Toks = new Token[1];
       Toks[0] = PragmaTok;
-      PP.EnterTokenStream(std::move(Toks), /*NumToks=*/1,
+      PP.EnterTokenStream(Toks, /*NumToks=*/1,
                           /*DisableMacroExpansion=*/false,
-                          /*IsReinject=*/false);
+                          /*OwnsTokens=*/true, /*IsReinject=*/false);
       PP.Lex(PragmaTok);
     }
 

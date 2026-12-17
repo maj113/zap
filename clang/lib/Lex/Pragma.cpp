@@ -142,12 +142,12 @@ struct TokenCollector {
     assert(!Tokens.empty() && "collected unexpected number of tokens");
 
     // Push the ( "string" ) tokens into the token stream.
-    auto Toks = std::make_unique<Token[]>(Tokens.size());
-    std::copy(Tokens.begin() + 1, Tokens.end(), Toks.get());
+    Token *Toks = new Token[Tokens.size()];
+    std::copy(Tokens.begin() + 1, Tokens.end(), Toks);
     Toks[Tokens.size() - 1] = Tok;
-    Self.EnterTokenStream(std::move(Toks), Tokens.size(),
+    Self.EnterTokenStream(Toks, Tokens.size(),
                           /*DisableMacroExpansion*/ true,
-                          /*IsReinject*/ true);
+                          /*OwnsTokens*/ true, /*IsReinject*/ true);
 
     // ... and return the pragma token unchanged.
     Tok = *Tokens.begin();

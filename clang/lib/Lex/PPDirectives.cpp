@@ -1207,7 +1207,7 @@ void Preprocessor::HandleDirective(Token &Result) {
   // various pseudo-ops.  Just return the # token and push back the following
   // token to be lexed next time.
   if (getLangOpts().AsmPreprocessor) {
-    auto Toks = std::make_unique<Token[]>(2);
+    Token *Toks = new Token[2];
     // Return the # and the token after it.
     Toks[0] = Introducer;
     Toks[1] = Result;
@@ -1220,7 +1220,7 @@ void Preprocessor::HandleDirective(Token &Result) {
     // Enter this token stream so that we re-lex the tokens.  Make sure to
     // enable macro expansion, in case the token after the # is an identifier
     // that is expanded.
-    EnterTokenStream(std::move(Toks), 2, false, /*IsReinject*/false);
+    EnterTokenStream(Toks, 2, false, /*OwnsTokens=*/true, /*IsReinject*/false);
     return;
   }
 
@@ -3121,9 +3121,9 @@ void Preprocessor::HandleEmbedDirectiveImpl(
     if (Params.MaybeIfEmptyParam) {
       ArrayRef<Token> Toks = Params.MaybeIfEmptyParam->Tokens;
       size_t TokCount = Toks.size();
-      auto NewToks = std::make_unique<Token[]>(TokCount);
-      llvm::copy(Toks, NewToks.get());
-      EnterTokenStream(std::move(NewToks), TokCount, true, true);
+      Token *NewToks = new Token[TokCount];
+      llvm::copy(Toks, NewToks);
+      EnterTokenStream(NewToks, TokCount, true, /*OwnsTokens=*/true, true);
     }
     return;
   }
@@ -3132,7 +3132,7 @@ void Preprocessor::HandleEmbedDirectiveImpl(
          NumSuffixToks = Params.SuffixTokenCount();
   size_t TotalNumToks = 1 + NumPrefixToks + NumSuffixToks;
   size_t CurIdx = 0;
-  auto Toks = std::make_unique<Token[]>(TotalNumToks);
+  Token *Toks = new Token[TotalNumToks];
 
   // Add the prefix tokens, if any.
   if (Params.MaybePrefixParam) {
@@ -3153,7 +3153,7 @@ void Preprocessor::HandleEmbedDirectiveImpl(
   }
 
   assert(CurIdx == TotalNumToks && "Calculated the incorrect number of tokens");
-  EnterTokenStream(std::move(Toks), TotalNumToks, true, true);
+  EnterTokenStream(Toks, TotalNumToks, true, /*OwnsTokens=*/true, true);
 }
 
 void Preprocessor::HandleEmbedDirective(SourceLocation HashLoc,

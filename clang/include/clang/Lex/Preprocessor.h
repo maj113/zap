@@ -786,7 +786,6 @@ public:
   void EnterMacro(Token &Tok, SourceLocation ILEnd, MacroInfo *Macro,
                   MacroArgs *Args);
 
-private:
   /// Add a "macro" context to the top of the include stack,
   /// which will cause the lexer to start returning the specified tokens.
   ///
@@ -797,20 +796,14 @@ private:
   /// If \p OwnsTokens is false, this method assumes that the specified stream
   /// of tokens has a permanent owner somewhere, so they do not need to be
   /// copied. If it is true, it assumes the array of tokens is allocated with
-  /// \c new[] and the Preprocessor will delete[] it.
+  /// \c new[] (which leaves the tokens uninitialized; fill each one) and the
+  /// Preprocessor will delete[] it.
   ///
   /// If \p IsReinject the resulting tokens will have Token::IsReinjected flag
   /// set, see the flag documentation for details.
   void EnterTokenStream(const Token *Toks, unsigned NumToks,
                         bool DisableMacroExpansion, bool OwnsTokens,
                         bool IsReinject);
-
-public:
-  void EnterTokenStream(std::unique_ptr<Token[]> Toks, unsigned NumToks,
-                        bool DisableMacroExpansion, bool IsReinject) {
-    EnterTokenStream(Toks.release(), NumToks, DisableMacroExpansion, true,
-                     IsReinject);
-  }
 
   void EnterTokenStream(ArrayRef<Token> Toks, bool DisableMacroExpansion,
                         bool IsReinject) {
@@ -983,9 +976,9 @@ public:
     if (LexLevel) {
       // It's not correct in general to enter caching lex mode while in the
       // middle of a nested lexing action.
-      auto TokCopy = std::make_unique<Token[]>(1);
+      Token *TokCopy = new Token[1];
       TokCopy[0] = Tok;
-      EnterTokenStream(std::move(TokCopy), 1, true, IsReinject);
+      EnterTokenStream(TokCopy, 1, true, /*OwnsTokens=*/true, IsReinject);
     } else {
       EnterCachingLexMode();
       assert(IsReinject && "new tokens in the middle of cached stream");

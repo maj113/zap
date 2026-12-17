@@ -682,10 +682,9 @@ void Parser::HandlePragmaMSVtorDisp() {
 void Parser::HandlePragmaMSPragma() {
   assert(Tok.is(tok::annot_pragma_ms_pragma));
   // Grab the tokens out of the annotation and enter them into the stream.
-  auto TheTokens =
-      (std::pair<std::unique_ptr<Token[]>, size_t> *)Tok.getAnnotationValue();
-  PP.EnterTokenStream(std::move(TheTokens->first), TheTokens->second, true,
-                      /*IsReinject=*/true);
+  auto *TheTokens = static_cast<ArrayRef<Token> *>(Tok.getAnnotationValue());
+  PP.EnterTokenStream(TheTokens->data(), TheTokens->size(), true,
+                      /*OwnsTokens=*/true, /*IsReinject=*/true);
   SourceLocation PragmaLocation = ConsumeAnnotationToken();
   assert(Tok.isAnyIdentifier());
   StringRef PragmaName = Tok.getIdentifierInfo()->getName();
@@ -1767,12 +1766,12 @@ void PragmaGCCVisibilityHandler::HandlePragma(Preprocessor &PP,
     return;
   }
 
-  auto Toks = std::make_unique<Token[]>(1);
+  Token *Toks = new Token[1];
   Toks[0] = Token::createAnnotation(
       tok::annot_pragma_vis, SourceRange(VisLoc, EndLoc),
       const_cast<void *>(static_cast<const void *>(VisType)));
-  PP.EnterTokenStream(std::move(Toks), 1, /*DisableMacroExpansion=*/true,
-                      /*IsReinject=*/false);
+  PP.EnterTokenStream(Toks, 1, /*DisableMacroExpansion=*/true,
+                      /*OwnsTokens=*/true, /*IsReinject=*/false);
 }
 
 // #pragma pack(...) comes in the following delicious flavors:
@@ -2472,11 +2471,10 @@ void PragmaMSPragma::HandlePragma(Preprocessor &PP,
   // We must allocate this array with new because EnterTokenStream is going to
   // delete it later.
   markAsReinjectedForRelexing(TokenVector);
-  auto TokenArray = std::make_unique<Token[]>(TokenVector.size());
-  std::copy(TokenVector.begin(), TokenVector.end(), TokenArray.get());
+  Token *TokenArray = new Token[TokenVector.size()];
+  std::copy(TokenVector.begin(), TokenVector.end(), TokenArray);
   auto Value = new (PP.getPreprocessorAllocator())
-      std::pair<std::unique_ptr<Token[]>, size_t>(std::move(TokenArray),
-                                                  TokenVector.size());
+      ArrayRef<Token>(TokenArray, TokenVector.size());
   AnnotTok.setAnnotationValue(Value);
   PP.EnterToken(AnnotTok, /*IsReinject*/ false);
 }
@@ -2597,15 +2595,15 @@ void PragmaFloatControlHandler::HandlePragma(Preprocessor &PP,
   // Note: there is no accomodation for PP callback for this pragma.
 
   // Enter the annotation.
-  auto TokenArray = std::make_unique<Token[]>(1);
+  Token *TokenArray = new Token[1];
   // Create an encoding of Action and Value by shifting the Action into
   // the high 16 bits then union with the Kind.
   TokenArray[0] = Token::createAnnotation(
       tok::annot_pragma_float_control, SourceRange(FloatControlLoc, EndLoc),
       reinterpret_cast<void *>(
           static_cast<uintptr_t>((Action << 16) | (Kind & 0xFFFF))));
-  PP.EnterTokenStream(std::move(TokenArray), 1,
-                      /*DisableMacroExpansion=*/false, /*IsReinject=*/false);
+  PP.EnterTokenStream(TokenArray, 1, /*DisableMacroExpansion=*/false,
+                      /*OwnsTokens=*/true, /*IsReinject=*/false);
 }
 
 /// Handle the Microsoft \#pragma detect_mismatch extension.
@@ -2929,11 +2927,12 @@ void PragmaFPHandler::HandlePragma(Preprocessor &PP,
                               reinterpret_cast<void *>(AnnotValue));
   TokenList.push_back(FPTok);
 
-  auto TokenArray = std::make_unique<Token[]>(TokenList.size());
-  std::copy(TokenList.begin(), TokenList.end(), TokenArray.get());
+  Token *TokenArray = new Token[TokenList.size()];
+  std::copy(TokenList.begin(), TokenList.end(), TokenArray);
 
-  PP.EnterTokenStream(std::move(TokenArray), TokenList.size(),
-                      /*DisableMacroExpansion=*/false, /*IsReinject=*/false);
+  PP.EnterTokenStream(TokenArray, TokenList.size(),
+                      /*DisableMacroExpansion=*/false, /*OwnsTokens=*/true,
+                      /*IsReinject=*/false);
 }
 
 void PragmaSTDC_FENV_ROUNDHandler::HandlePragma(Preprocessor &PP,
@@ -3167,11 +3166,12 @@ void PragmaLoopHintHandler::HandlePragma(Preprocessor &PP,
     return;
   }
 
-  auto TokenArray = std::make_unique<Token[]>(TokenList.size());
-  std::copy(TokenList.begin(), TokenList.end(), TokenArray.get());
+  Token *TokenArray = new Token[TokenList.size()];
+  std::copy(TokenList.begin(), TokenList.end(), TokenArray);
 
-  PP.EnterTokenStream(std::move(TokenArray), TokenList.size(),
-                      /*DisableMacroExpansion=*/false, /*IsReinject=*/false);
+  PP.EnterTokenStream(TokenArray, TokenList.size(),
+                      /*DisableMacroExpansion=*/false, /*OwnsTokens=*/true,
+                      /*IsReinject=*/false);
 }
 
 /// Handle the loop unroll optimization pragmas.
@@ -3233,13 +3233,13 @@ void PragmaUnrollHintHandler::HandlePragma(Preprocessor &PP,
   }
 
   // Generate the hint token.
-  auto TokenArray = std::make_unique<Token[]>(1);
+  Token *TokenArray = new Token[1];
   TokenArray[0] = Token::createAnnotation(
       tok::annot_pragma_loop_hint,
       SourceRange(Introducer.Loc, PragmaName.getLocation()),
       static_cast<void *>(Info));
-  PP.EnterTokenStream(std::move(TokenArray), 1,
-                      /*DisableMacroExpansion=*/false, /*IsReinject=*/false);
+  PP.EnterTokenStream(TokenArray, 1, /*DisableMacroExpansion=*/false,
+                      /*OwnsTokens=*/true, /*IsReinject=*/false);
 }
 
 bool Parser::HandlePragmaMSFunction(StringRef PragmaName,
@@ -3519,12 +3519,12 @@ void PragmaAttributeHandler::HandlePragma(Preprocessor &PP,
         << "clang attribute";
 
   // Generate the annotated pragma token.
-  auto TokenArray = std::make_unique<Token[]>(1);
+  Token *TokenArray = new Token[1];
   TokenArray[0] = Token::createAnnotation(tok::annot_pragma_attribute,
                                           FirstToken.getLocation(),
                                           static_cast<void *>(Info));
-  PP.EnterTokenStream(std::move(TokenArray), 1,
-                      /*DisableMacroExpansion=*/false, /*IsReinject=*/false);
+  PP.EnterTokenStream(TokenArray, 1, /*DisableMacroExpansion=*/false,
+                      /*OwnsTokens=*/true, /*IsReinject=*/false);
 }
 
 // Handle '#pragma clang max_tokens 12345'.
