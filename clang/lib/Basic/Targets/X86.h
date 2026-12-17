@@ -306,19 +306,16 @@ public:
   bool validateInputSize(const llvm::StringMap<bool> &FeatureMap,
                          StringRef Constraint, unsigned Size) const override;
 
+  // setCPU accepts only 64-bit CPUs, all newer than the Pentium Pro.
   bool
   checkCFProtectionReturnSupported(DiagnosticsEngine &Diags) const override {
-    if (CPU == llvm::X86::CK_None || CPU >= llvm::X86::CK_PentiumPro)
-      return true;
-    return TargetInfo::checkCFProtectionReturnSupported(Diags);
-  };
+    return true;
+  }
 
   bool
   checkCFProtectionBranchSupported(DiagnosticsEngine &Diags) const override {
-    if (CPU == llvm::X86::CK_None || CPU >= llvm::X86::CK_PentiumPro)
-      return true;
-    return TargetInfo::checkCFProtectionBranchSupported(Diags);
-  };
+    return true;
+  }
 
   bool validateOperandSize(const llvm::StringMap<bool> &FeatureMap,
                            StringRef Constraint, unsigned Size) const;
@@ -425,14 +422,14 @@ public:
 
   CallingConvCheckResult checkCallingConvention(CallingConv CC) const override {
     switch (CC) {
+    case CC_C:
+    case CC_X86VectorCall:
+    case CC_IntelOclBicc:
     case CC_Win64:
     case CC_PreserveMost:
     case CC_PreserveAll:
     case CC_PreserveNone:
     case CC_X86RegCall:
-    case CC_C:
-    case CC_X86VectorCall:
-    case CC_IntelOclBicc:
       return CCCR_OK;
     default:
       return CCCR_Warning;
@@ -484,11 +481,11 @@ public:
   }
 
   llvm::SmallVector<Builtin::InfosShard> getTargetBuiltins() const override;
+
   bool hasBitIntType() const override { return true; }
   size_t getMaxBitIntWidth() const override {
     return llvm::IntegerType::MAX_INT_BITS;
   }
-
 };
 
 // x86-64 Windows Visual Studio target
@@ -502,13 +499,13 @@ public:
     DoubleAlign = LongLongAlign = 64;
     IntMaxType = SignedLongLong;
     Int64Type = SignedLongLong;
+    SizeType = UnsignedLongLong;
+    PtrDiffType = SignedLongLong;
+    IntPtrType = SignedLongLong;
     LongDoubleWidth = LongDoubleAlign = 64;
     LongDoubleFormat = &llvm::APFloat::IEEEdouble();
     LargeArrayMinWidth = 0;
     LargeArrayAlign = 0;
-    SizeType = UnsignedLongLong;
-    PtrDiffType = SignedLongLong;
-    IntPtrType = SignedLongLong;
   }
 
   BuiltinVaListKind getBuiltinVaListKind() const override {
