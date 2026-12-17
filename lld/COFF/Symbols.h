@@ -347,7 +347,7 @@ public:
   }
 
   // If this symbol is external weak, replace this object with aliased symbol.
-  bool resolveWeakAlias();
+  void resolveWeakAlias();
 };
 
 // Windows-specific classes.

@@ -101,9 +101,9 @@ public:
   void addConstant(const Relocation &r) { addReloc(r); }
   void addEntry(const Symbol &sym);
   void addAuthEntry(const Symbol &sym);
-  bool addTlsDescEntry(const Symbol &sym);
+  void addTlsDescEntry(const Symbol &sym);
   void addTlsDescAuthEntry(const Symbol &sym);
-  bool addDynTlsEntry(const Symbol &sym);
+  void addDynTlsEntry(const Symbol &sym);
   bool addTlsIndex();
   uint32_t getTlsDescOffset(const Symbol &sym) const;
   uint64_t getTlsDescAddr(const Symbol &sym) const;

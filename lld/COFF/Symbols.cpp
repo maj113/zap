@@ -121,10 +121,10 @@ Symbol *Undefined::getWeakAlias() {
   return nullptr;
 }
 
-bool Undefined::resolveWeakAlias() {
+void Undefined::resolveWeakAlias() {
   Defined *d = getDefinedWeakAlias();
   if (!d)
-    return false;
+    return;
 
   // We want to replace Sym with D. However, we can't just blindly
   // copy sizeof(SymbolUnion) bytes from D to Sym because D may be an
@@ -143,7 +143,6 @@ bool Undefined::resolveWeakAlias() {
   nameData = name.data();
   nameSize = name.size();
   isAntiDep = wasAntiDep;
-  return true;
 }
 
 MemoryBufferRef LazyArchive::getMemberBuffer() {

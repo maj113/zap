@@ -1116,7 +1116,7 @@ static TypeSourceInfo *getTypeSourceInfoForStdAlignValT(Sema &S,
 
 // When searching for custom allocators on the PromiseType we want to
 // warn that we will ignore type aware allocators.
-static bool DiagnoseTypeAwareAllocators(Sema &S, SourceLocation Loc,
+static void DiagnoseTypeAwareAllocators(Sema &S, SourceLocation Loc,
                                         unsigned DiagnosticID,
                                         DeclarationName Name,
                                         QualType PromiseType) {
@@ -1138,7 +1138,6 @@ static bool DiagnoseTypeAwareAllocators(Sema &S, SourceLocation Loc,
         << /* isTypeAware=*/1 << Decl << Decl->getDeclContext();
   }
   R.suppressDiagnostics();
-  return HaveIssuedWarning;
 }
 
 // Find an appropriate delete for the promise.

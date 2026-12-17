@@ -489,10 +489,9 @@ void GotSection::addAuthEntry(const Symbol &sym) {
        /*isUndefinedNonPreemptible=*/sym.isUndefined() && !sym.isPreemptible});
 }
 
-bool GotSection::addTlsDescEntry(const Symbol &sym) {
+void GotSection::addTlsDescEntry(const Symbol &sym) {
   ctx.symAux.back().tlsDescIdx = numEntries;
   numEntries += 2;
-  return true;
 }
 
 void GotSection::addTlsDescAuthEntry(const Symbol &sym) {
@@ -502,11 +501,10 @@ void GotSection::addTlsDescAuthEntry(const Symbol &sym) {
   addAuthEntry(sym);
 }
 
-bool GotSection::addDynTlsEntry(const Symbol &sym) {
+void GotSection::addDynTlsEntry(const Symbol &sym) {
   ctx.symAux.back().tlsGdIdx = numEntries;
   // Global Dynamic TLS entries take two GOT slots.
   numEntries += 2;
-  return true;
 }
 
 // Reserves TLS entries for a TLS module ID and a TLS block offset.
