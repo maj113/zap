@@ -115,16 +115,9 @@ void MCAsmBaseStreamer::addEncodingComment(const MCInst &Inst,
       for (unsigned J = 8; J--;) {
         unsigned Bit = (Code[I] >> J) & 1;
 
-        unsigned FixupBit;
-        // RISC-V instructions are always little-endian.
-        // The FixupMap is indexed by actual bit positions in the LE
+        // The FixupMap is indexed by bit positions in the little-endian
         // instruction.
-        if (MAI.isLittleEndian())
-          FixupBit = I * 8 + J;
-        else
-          FixupBit = I * 8 + (7 - J);
-
-        if (uint8_t MapEntry = FixupMap[FixupBit]) {
+        if (uint8_t MapEntry = FixupMap[I * 8 + J]) {
           assert(Bit == 0 && "Encoder wrote into fixed up bit!");
           OS << char('A' + MapEntry - 1);
         } else
@@ -1187,17 +1180,14 @@ void MCAsmStreamer::emitValueImpl(const MCExpr *Value, unsigned Size,
     // the request down into several, smaller, integers.
     // Since sizes greater or equal to "Size" are invalid, we use the greatest
     // power of 2 that is less than "Size" as our largest piece of granularity.
-    bool IsLittleEndian = MAI->isLittleEndian();
     for (unsigned Emitted = 0; Emitted != Size;) {
       unsigned Remaining = Size - Emitted;
       // The size of our partial emission must be a power of two less than
       // Size.
       unsigned EmissionSize = llvm::bit_floor(std::min(Remaining, Size - 1));
-      // Calculate the byte offset of our partial emission taking into account
-      // the endianness of the target.
-      unsigned ByteOffset =
-          IsLittleEndian ? Emitted : (Remaining - EmissionSize);
-      uint64_t ValueToEmit = IntValue >> (ByteOffset * 8);
+      // The target is little-endian: the partial emission starts at the byte
+      // offset of the bytes emitted so far.
+      uint64_t ValueToEmit = IntValue >> (Emitted * 8);
       // We truncate our partial emission to fit within the bounds of the
       // emission domain.  This produces nicer output and silences potential
       // truncation warnings when round tripping through another assembler.

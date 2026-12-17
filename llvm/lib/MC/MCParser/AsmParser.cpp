@@ -3123,13 +3123,8 @@ bool AsmParser::parseDirectiveOctaValue(StringRef IDVal) {
     uint64_t hi, lo;
     if (parseHexOcta(*this, hi, lo))
       return true;
-    if (MAI.isLittleEndian()) {
-      getStreamer().emitInt64(lo);
-      getStreamer().emitInt64(hi);
-    } else {
-      getStreamer().emitInt64(hi);
-      getStreamer().emitInt64(lo);
-    }
+    getStreamer().emitInt64(lo);
+    getStreamer().emitInt64(hi);
     return false;
   };
 

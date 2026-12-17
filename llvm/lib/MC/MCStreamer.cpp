@@ -126,11 +126,9 @@ void MCStreamer::emitIntValue(uint64_t Value, unsigned Size) {
   assert(1 <= Size && Size <= 8 && "Invalid size");
   assert((isUIntN(8 * Size, Value) || isIntN(8 * Size, Value)) &&
          "Invalid size");
-  const bool IsLittleEndian = Context.getAsmInfo().isLittleEndian();
-  uint64_t Swapped = support::endian::byte_swap(
-      Value, IsLittleEndian ? llvm::endianness::little : llvm::endianness::big);
-  unsigned Index = IsLittleEndian ? 0 : 8 - Size;
-  emitBytes(StringRef(reinterpret_cast<char *>(&Swapped) + Index, Size));
+  uint64_t Swapped =
+      support::endian::byte_swap(Value, llvm::endianness::little);
+  emitBytes(StringRef(reinterpret_cast<char *>(&Swapped), Size));
 }
 void MCStreamer::emitIntValue(const APInt &Value) {
   if (Value.getNumWords() == 1) {
@@ -138,9 +136,7 @@ void MCStreamer::emitIntValue(const APInt &Value) {
     return;
   }
 
-  const bool IsLittleEndianTarget = Context.getAsmInfo().isLittleEndian();
-  const bool ShouldSwap = sys::IsLittleEndianHost != IsLittleEndianTarget;
-  const APInt Swapped = ShouldSwap ? Value.byteSwap() : Value;
+  const APInt Swapped = sys::IsLittleEndianHost ? Value : Value.byteSwap();
   const unsigned Size = Value.getBitWidth() / 8;
   SmallString<10> Tmp;
   Tmp.resize(Size);

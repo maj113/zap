@@ -81,9 +81,6 @@ protected:
   /// Default is same as pointer size.
   unsigned CalleeSaveStackSlotSize = 4;
 
-  /// True if target is little endian.  Default is true.
-  bool IsLittleEndian = true;
-
   /// True if this target has the MachO .subsections_via_symbols directive.
   /// Default is false.
   bool HasSubsectionsViaSymbols = false;
@@ -315,9 +312,6 @@ public:
   unsigned getCalleeSaveStackSlotSize() const {
     return CalleeSaveStackSlotSize;
   }
-
-  /// True if the target is little endian.
-  bool isLittleEndian() const { return IsLittleEndian; }
 
   bool hasSubsectionsViaSymbols() const { return HasSubsectionsViaSymbols; }
 

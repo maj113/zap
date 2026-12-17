@@ -2193,9 +2193,7 @@ void MCDwarfFrameEmitter::encodeAdvanceLoc(MCContext &Context,
   if (AddrDelta == 0)
     return;
 
-  llvm::endianness E = Context.getAsmInfo().isLittleEndian()
-                           ? llvm::endianness::little
-                           : llvm::endianness::big;
+  constexpr llvm::endianness E = llvm::endianness::little;
 
   if (isUIntN(6, AddrDelta)) {
     uint8_t Opcode = dwarf::DW_CFA_advance_loc | AddrDelta;
