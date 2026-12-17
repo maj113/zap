@@ -95,10 +95,6 @@ public:
     return 15000;
   }
 
-  virtual InstructionCost getMemcpyCost(const Instruction *I) const {
-    return TTI::TCC_Expensive;
-  }
-
   virtual uint64_t getMaxMemIntrinsicInlineSizeThreshold() const { return 64; }
 
   virtual uint64_t getMaxBoundedMemSetInlineSize() const { return 0; }

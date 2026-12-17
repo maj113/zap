@@ -1757,7 +1757,7 @@ public:
       break;
 
     case Intrinsic::memcpy:
-      return thisT()->getMemcpyCost(ICA.getInst());
+      return TargetTransformInfo::TCC_Expensive;
 
     case Intrinsic::masked_scatter: {
       const Value *Mask = Args[2];

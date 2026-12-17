@@ -108,13 +108,13 @@ public:
 
   /// Return the number of extra cycles the processor takes to recover from a
   /// branch misprediction. Defaults to the value in the scheduling model.
-  virtual unsigned getMispredictionPenalty() const {
+  unsigned getMispredictionPenalty() const {
     return getSchedModel().MispredictPenalty;
   }
 
   /// Return the expected latency of load instructions. Defaults to the value
   /// in the scheduling model.
-  virtual unsigned getLoadLatency() const {
+  unsigned getLoadLatency() const {
     return getSchedModel().LoadLatency;
   }
 
