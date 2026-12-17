@@ -156,12 +156,9 @@ AArch64TargetMachine::getSubtargetImpl(const Function &F) const {
   // Constructing the subtarget key is not cheap, avoid rebuilding it for
   // repeated queries with the same function attributes. While several threads
   // work on the module (machine code generation or the parallel middle-end
-  // pipeline), the one-entry cache is not used and the map is locked.
+  // pipeline), the one-entry cache is not used and the map is locked; the key
+  // comes from F alone and is built outside the lock.
   bool Concurrent = pcg::isConcurrent() || F.getContext().isConcurrent();
-  static std::mutex ConcurrentLock;
-  std::unique_lock<std::mutex> Lock(ConcurrentLock, std::defer_lock);
-  if (Concurrent)
-    Lock.lock();
   AttributeSet FnAttrs = F.getAttributes().getFnAttrs();
   if (!Concurrent && LastSubtarget && LastSubtargetAttrs == FnAttrs)
     return LastSubtarget;
@@ -209,6 +206,10 @@ AArch64TargetMachine::getSubtargetImpl(const Function &F) const {
   Key += "HasMinSize=";
   Key += utostr(HasMinSize);
 
+  static std::mutex ConcurrentLock;
+  std::unique_lock<std::mutex> Lock(ConcurrentLock, std::defer_lock);
+  if (Concurrent)
+    Lock.lock();
   auto &I = SubtargetMap[Key];
   if (!I) {
     I = std::make_unique<AArch64Subtarget>(TargetTriple, CPU, TuneCPU, FS,
