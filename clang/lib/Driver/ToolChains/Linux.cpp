@@ -389,8 +389,7 @@ void Linux::addProfileRTLibs(const llvm::opt::ArgList &Args,
 }
 
 void Linux::addExtraOpts(llvm::opt::ArgStringList &CmdArgs) const {
-  for (const auto &Opt : ExtraOpts)
-    CmdArgs.push_back(Opt.c_str());
+  CmdArgs.append(ExtraOpts.begin(), ExtraOpts.end());
 }
 
 const char *Linux::getDefaultLinker() const {

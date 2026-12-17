@@ -51,7 +51,8 @@ public:
 
   void addExtraOpts(llvm::opt::ArgStringList &CmdArgs) const override;
 
-  std::vector<std::string> ExtraOpts;
+  /// Linker options for every link; all of them are string literals.
+  SmallVector<const char *, 8> ExtraOpts;
 
   const char *getDefaultLinker() const override;
 
