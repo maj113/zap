@@ -413,14 +413,6 @@ class ClobberWalker {
     return make_range(def_path_iterator(this, From), def_path_iterator());
   }
 
-  struct OptznResult {
-    /// The path that contains our result.
-    TerminatedPath PrimaryClobber;
-    /// The paths that we can legally cache back from, but that aren't
-    /// necessarily the result of the Phi optimization.
-    SmallVector<TerminatedPath, 4> OtherClobbers;
-  };
-
   ListIndex defPathIndex(const DefPath &N) const {
     // The assert looks nicer if we don't need to do &N
     const DefPath *NP = &N;
@@ -429,8 +421,7 @@ class ClobberWalker {
     return NP - &Paths.front();
   }
 
-  /// Try to optimize a phi as best as we can. Returns a SmallVector of Paths
-  /// that act as legal clobbers. Note that this won't return *all* clobbers.
+  /// Try to optimize a phi as best as we can.
   ///
   /// Phi optimization algorithm tl;dr:
   ///   - Find the earliest def/phi, A, we can optimize to
@@ -442,8 +433,9 @@ class ClobberWalker {
   ///
   /// A path is a series of {MemoryAccess, MemoryLocation} pairs. A path
   /// terminates when a MemoryAccess that clobbers said MemoryLocation is found.
-  OptznResult tryOptimizePhi(MemoryPhi *Phi, MemoryAccess *Start,
-                             const MemoryLocation &Loc) {
+  /// Returns the path that contains the nearest clobber of Phi.
+  TerminatedPath tryOptimizePhi(MemoryPhi *Phi, MemoryAccess *Start,
+                                const MemoryLocation &Loc) {
     assert(Paths.empty() && VisitedPhis.empty() &&
            "Reset the optimization state.");
 
@@ -521,12 +513,11 @@ class ClobberWalker {
         //    (read: ignoring the clobber), and see a cache entry in the top
         //    node of D. That cache entry gets put into TerminatedPaths. We then
         //    walk up to C (N is later in our worklist), find the clobber, and
-        //    quit. If we append TerminatedPaths to OtherClobbers, we'll cache
+        //    quit. If we cache TerminatedPaths back as well, we'll cache
         //    the bottom part of D to the cached clobber, ignoring the clobber
         //    in N. Again, this problem goes away if we start tracking all
         //    blockers for a given phi optimization.
-        TerminatedPath Result{CurNode.Last, defPathIndex(CurNode)};
-        return {Result, {}};
+        return TerminatedPath{CurNode.Last, defPathIndex(CurNode)};
       }
 
       // If there's nothing left to search, then all paths led to valid clobbers
@@ -534,8 +525,7 @@ class ClobberWalker {
       // the rest to be cached back.
       if (NewPaused.empty()) {
         MoveDominatedPathToEnd(TerminatedPaths);
-        TerminatedPath Result = TerminatedPaths.pop_back_val();
-        return {Result, std::move(TerminatedPaths)};
+        return TerminatedPaths.back();
       }
 
       MemoryAccess *DefChainEnd = nullptr;
@@ -572,8 +562,7 @@ class ClobberWalker {
       // and quit.
       if (!Clobbers.empty()) {
         MoveDominatedPathToEnd(Clobbers);
-        TerminatedPath Result = Clobbers.pop_back_val();
-        return {Result, std::move(Clobbers)};
+        return Clobbers.back();
       }
 
       assert(all_of(NewPaused,
@@ -591,12 +580,6 @@ class ClobberWalker {
 
       Current = DefChainPhi;
     }
-  }
-
-  void verifyOptResult(const OptznResult &R) const {
-    assert(all_of(R.OtherClobbers, [&](const TerminatedPath &P) {
-      return MSSA.dominates(P.Clobber, R.PrimaryClobber.Clobber);
-    }));
   }
 
   void resetPhiOptznState() {
@@ -634,11 +617,10 @@ public:
     if (WalkResult.IsKnownClobber) {
       Result = WalkResult.Result;
     } else {
-      OptznResult OptRes = tryOptimizePhi(cast<MemoryPhi>(FirstDesc.Last),
-                                          Current, Q.StartingLoc);
-      verifyOptResult(OptRes);
+      Result = tryOptimizePhi(cast<MemoryPhi>(FirstDesc.Last), Current,
+                              Q.StartingLoc)
+                   .Clobber;
       resetPhiOptznState();
-      Result = OptRes.PrimaryClobber.Clobber;
     }
 
     return Result;
