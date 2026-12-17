@@ -92,7 +92,9 @@ public:
     return *this;
   }
 
-  bool joinable() const noexcept { return get_id() != 0; }
+  // A thread has a handle until it is joined or detached; Windows would need
+  // a system call for its id.
+  bool joinable() const noexcept { return Thread != native_handle_type(); }
 
   inline id get_id() const noexcept;
 
