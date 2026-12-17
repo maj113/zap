@@ -34,8 +34,6 @@
 #include "llvm/Target/TargetMachine.h"
 #include "llvm/Transforms/Utils/SizeOpts.h"
 #include <algorithm>
-#include <queue>
-#include <stack>
 
 using namespace llvm;
 using namespace llvm::PatternMatch;
@@ -223,7 +221,8 @@ private:
   // consisting of instructions exclusively computed for producing the operands
   // of the source instruction. When sinking, the slice stops at members of
   // \p Group.
-  void getExclBackwardsSlice(Instruction *I, std::stack<Instruction *> &Slice,
+  void getExclBackwardsSlice(Instruction *I,
+                             SmallVectorImpl<Instruction *> &Slice,
                              Instruction *SI, bool ForSinking = false,
                              const SelectGroup *Group = nullptr);
 
@@ -454,9 +453,8 @@ void SelectOptimizeImpl::convertProfitableSIGroups(SelectGroups &ProfSIGroups) {
     // operands of the select instructions in the group and can be sunk without
     // breaking the semantics of the LLVM IR (e.g., cannot sink instructions
     // with side effects).
-    SmallVector<std::stack<Instruction *>, 2> TrueSlices, FalseSlices;
-    typedef std::stack<Instruction *>::size_type StackSizeType;
-    StackSizeType maxTrueSliceLen = 0, maxFalseSliceLen = 0;
+    SmallVector<SmallVector<Instruction *, 2>, 2> TrueSlices, FalseSlices;
+    size_t maxTrueSliceLen = 0, maxFalseSliceLen = 0;
     Instruction *SelectWithProfile = nullptr;
     bool SelectWithProfileIsInverted = false;
     for (SelectLike &SI : ASI.Selects) {
@@ -465,17 +463,16 @@ void SelectOptimizeImpl::convertProfitableSIGroups(SelectGroups &ProfSIGroups) {
       // For each select, compute the sinkable dependence chains of the true and
       // false operands.
       if (auto *TI = dyn_cast_or_null<Instruction>(SI.getTrueValue())) {
-        std::stack<Instruction *> TrueSlice;
+        SmallVector<Instruction *, 2> &TrueSlice = TrueSlices.emplace_back();
         getExclBackwardsSlice(TI, TrueSlice, SI.getI(), true, &ASI);
         maxTrueSliceLen = std::max(maxTrueSliceLen, TrueSlice.size());
-        TrueSlices.push_back(TrueSlice);
       }
       if (auto *FI = dyn_cast_or_null<Instruction>(SI.getFalseValue())) {
         if (isa<SelectInst>(SI.getI()) || !FI->hasOneUse()) {
-          std::stack<Instruction *> FalseSlice;
+          SmallVector<Instruction *, 2> &FalseSlice =
+              FalseSlices.emplace_back();
           getExclBackwardsSlice(FI, FalseSlice, SI.getI(), true, &ASI);
           maxFalseSliceLen = std::max(maxFalseSliceLen, FalseSlice.size());
-          FalseSlices.push_back(FalseSlice);
         }
       }
       // Also see if the select has profile data that we can propagate later
@@ -500,20 +497,16 @@ void SelectOptimizeImpl::convertProfitableSIGroups(SelectGroups &ProfSIGroups) {
     // take care of it, but apparently the scheduler fails to deliver optimal
     // ILP with a naive ordering here.
     SmallVector<Instruction *, 2> TrueSlicesInterleaved, FalseSlicesInterleaved;
-    for (StackSizeType IS = 0; IS < maxTrueSliceLen; ++IS) {
+    for (size_t IS = 0; IS < maxTrueSliceLen; ++IS) {
       for (auto &S : TrueSlices) {
-        if (!S.empty()) {
-          TrueSlicesInterleaved.push_back(S.top());
-          S.pop();
-        }
+        if (!S.empty())
+          TrueSlicesInterleaved.push_back(S.pop_back_val());
       }
     }
-    for (StackSizeType IS = 0; IS < maxFalseSliceLen; ++IS) {
+    for (size_t IS = 0; IS < maxFalseSliceLen; ++IS) {
       for (auto &S : FalseSlices) {
-        if (!S.empty()) {
-          FalseSlicesInterleaved.push_back(S.top());
-          S.pop();
-        }
+        if (!S.empty())
+          FalseSlicesInterleaved.push_back(S.pop_back_val());
       }
     }
 
@@ -998,14 +991,12 @@ bool SelectOptimizeImpl::hasExpensiveColdOperand(const SelectGroup &ASI) {
       HotWeight = TrueWeight;
     }
     if (ColdI) {
-      std::stack<Instruction *> ColdSlice;
+      SmallVector<Instruction *, 2> ColdSlice;
       getExclBackwardsSlice(ColdI, ColdSlice, SI.getI());
       InstructionCost SliceCost = 0;
-      while (!ColdSlice.empty()) {
-        SliceCost += TTI->getInstructionCost(ColdSlice.top(),
+      for (Instruction *ColdSliceI : reverse(ColdSlice))
+        SliceCost += TTI->getInstructionCost(ColdSliceI,
                                              TargetTransformInfo::TCK_Latency);
-        ColdSlice.pop();
-      }
       // The colder the cold value operand of the select is the more expensive
       // the cmov becomes for computing the cold value operand every time. Thus,
       // the colder the cold operand is the more its cost counts.
@@ -1042,16 +1033,15 @@ static bool isSafeToSinkLoad(Instruction *LoadI, Instruction *SI) {
 // (sufficiently-accurate in practice), we populate this set with the
 // instructions of the backwards dependence slice that only have one-use and
 // form an one-use chain that leads to the source instruction.
-void SelectOptimizeImpl::getExclBackwardsSlice(Instruction *I,
-                                               std::stack<Instruction *> &Slice,
-                                               Instruction *SI, bool ForSinking,
-                                               const SelectGroup *Group) {
+void SelectOptimizeImpl::getExclBackwardsSlice(
+    Instruction *I, SmallVectorImpl<Instruction *> &Slice, Instruction *SI,
+    bool ForSinking, const SelectGroup *Group) {
   SmallPtrSet<Instruction *, 2> Visited;
-  std::queue<Instruction *> Worklist;
-  Worklist.push(I);
-  while (!Worklist.empty()) {
-    Instruction *II = Worklist.front();
-    Worklist.pop();
+  // First in first out.
+  SmallVector<Instruction *, 8> Worklist;
+  Worklist.push_back(I);
+  for (size_t Head = 0; Head != Worklist.size();) {
+    Instruction *II = Worklist[Head++];
 
     // Avoid cycles.
     if (!Visited.insert(II).second)
@@ -1086,12 +1076,12 @@ void SelectOptimizeImpl::getExclBackwardsSlice(Instruction *I,
       continue;
 
     // Eligible one-use instruction added to the dependence slice.
-    Slice.push(II);
+    Slice.push_back(II);
 
     // Explore all the operands of the current instruction to expand the slice.
     for (Value *Op : II->operand_values())
       if (auto *OpI = dyn_cast<Instruction>(Op))
-        Worklist.push(OpI);
+        Worklist.push_back(OpI);
   }
 }
 
