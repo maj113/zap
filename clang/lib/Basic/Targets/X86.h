@@ -34,8 +34,7 @@ static constexpr LangASMap X86AddrSpaceMap = {
     {LangAS::ptr64, 272},
 };
 
-// X86 target abstract base class; x86-32 and x86-64 are very close, so
-// most of the implementation can be shared.
+// x86-64 generic target
 class LLVM_LIBRARY_VISIBILITY X86TargetInfo : public TargetInfo {
 
   enum X86SSEEnum {
@@ -171,6 +170,28 @@ public:
         getTriple().isOSWindows() && getTriple().isOSBinFormatCOFF();
     if (IsWinCOFF)
       MaxVectorAlign = MaxTLSAlign = 8192u * getCharWidth();
+
+    LongWidth = LongAlign = PointerWidth = PointerAlign = 64;
+    LongDoubleWidth = 128;
+    LongDoubleAlign = 128;
+    LargeArrayMinWidth = 128;
+    LargeArrayAlign = 128;
+    SuitableAlign = 128;
+    SizeType = UnsignedLong;
+    PtrDiffType = SignedLong;
+    IntPtrType = SignedLong;
+    IntMaxType = SignedLong;
+    Int64Type = SignedLong;
+    RegParmMax = 6;
+
+    resetDataLayout();
+
+    // Make __builtin_ms_va_list available.
+    HasBuiltinMSVaList = true;
+
+    // x86-64 has atomics up to 16 bytes.
+    MaxAtomicPromoteWidth = 128;
+    MaxAtomicInlineWidth = 64;
   }
 
   const char *getLongDoubleMangling() const override {
@@ -221,6 +242,38 @@ public:
 
   bool validateGlobalRegisterVariable(StringRef RegName, unsigned RegSize,
                                       bool &HasSizeMismatch) const override {
+    // rsp and rbp are the only 64-bit registers the x86 backend can currently
+    // handle.
+    if (RegName == "rsp" || RegName == "rbp") {
+      // Check that the register size is 64-bit.
+      HasSizeMismatch = RegSize != 64;
+      return true;
+    }
+
+    // -ffixed-r8 through -ffixed-r31 are lowered to reserve-r8 through
+    // reserve-r31 target features, so canonicalize subregister spellings
+    // like r15d/r15w/r15b back to the corresponding 64-bit register first.
+    StringRef Reg64 = RegName;
+    if (Reg64.back() == 'd' || Reg64.back() == 'w' || Reg64.back() == 'b') {
+      Reg64 = Reg64.substr(0, Reg64.size() - 1);
+    }
+    if (getTargetOpts().FeatureMap.lookup(("reserve-" + Reg64).str())) {
+      switch (RegName.back()) {
+      case 'd':
+        HasSizeMismatch = RegSize != 32;
+        break;
+      case 'w':
+        HasSizeMismatch = RegSize != 16;
+        break;
+      case 'b':
+        HasSizeMismatch = RegSize != 8;
+        break;
+      default:
+        HasSizeMismatch = RegSize != 64;
+      }
+      return true;
+    }
+
     // esp and ebp are the only 32-bit registers the x86 backend can currently
     // handle.
     if (RegName == "esp" || RegName == "ebp") {
@@ -267,8 +320,8 @@ public:
     return TargetInfo::checkCFProtectionBranchSupported(Diags);
   };
 
-  virtual bool validateOperandSize(const llvm::StringMap<bool> &FeatureMap,
-                                   StringRef Constraint, unsigned Size) const;
+  bool validateOperandSize(const llvm::StringMap<bool> &FeatureMap,
+                           StringRef Constraint, unsigned Size) const;
 
   std::string convertConstraint(const char *&Constraint) const override;
   std::string_view getClobbers() const override {
@@ -371,16 +424,14 @@ public:
   bool supportsExtendIntArgs() const override { return true; }
 
   CallingConvCheckResult checkCallingConvention(CallingConv CC) const override {
-    // Most of the non-ARM calling conventions are i386 conventions.
     switch (CC) {
-    case CC_X86ThisCall:
-    case CC_X86FastCall:
-    case CC_X86StdCall:
-    case CC_X86VectorCall:
+    case CC_Win64:
+    case CC_PreserveMost:
+    case CC_PreserveAll:
+    case CC_PreserveNone:
     case CC_X86RegCall:
     case CC_C:
-    case CC_PreserveMost:
-    case CC_X86Pascal:
+    case CC_X86VectorCall:
     case CC_IntelOclBicc:
       return CCCR_OK;
     default:
@@ -408,35 +459,6 @@ public:
   uint64_t getPointerAlignV(LangAS AddrSpace) const override {
     return getPointerWidthV(AddrSpace);
   }
-};
-
-// x86-64 generic target
-class LLVM_LIBRARY_VISIBILITY X86_64TargetInfo : public X86TargetInfo {
-public:
-  X86_64TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
-      : X86TargetInfo(Triple, Opts) {
-    LongWidth = LongAlign = PointerWidth = PointerAlign = 64;
-    LongDoubleWidth = 128;
-    LongDoubleAlign = 128;
-    LargeArrayMinWidth = 128;
-    LargeArrayAlign = 128;
-    SuitableAlign = 128;
-    SizeType = UnsignedLong;
-    PtrDiffType = SignedLong;
-    IntPtrType = SignedLong;
-    IntMaxType = SignedLong;
-    Int64Type = SignedLong;
-    RegParmMax = 6;
-
-    resetDataLayout();
-
-    // Make __builtin_ms_va_list available.
-    HasBuiltinMSVaList = true;
-
-    // x86-64 has atomics up to 16 bytes.
-    MaxAtomicPromoteWidth = 128;
-    MaxAtomicInlineWidth = 64;
-  }
 
   BuiltinVaListKind getBuiltinVaListKind() const override {
     return TargetInfo::X86_64ABIBuiltinVaList;
@@ -450,78 +472,18 @@ public:
     return -1;
   }
 
-  CallingConvCheckResult checkCallingConvention(CallingConv CC) const override {
-    switch (CC) {
-    case CC_C:
-    case CC_X86VectorCall:
-    case CC_IntelOclBicc:
-    case CC_Win64:
-    case CC_PreserveMost:
-    case CC_PreserveAll:
-    case CC_PreserveNone:
-    case CC_X86RegCall:
-      return CCCR_OK;
-    default:
-      return CCCR_Warning;
-    }
-  }
-
-  CallingConv getDefaultCallingConv() const override {
-    return CC_C;
-  }
-
-  // for x32 we need it here explicitly
   bool hasInt128Type() const override { return true; }
 
   unsigned getUnwindWordWidth() const override { return 64; }
 
   unsigned getRegisterWidth() const override { return 64; }
 
-  bool validateGlobalRegisterVariable(StringRef RegName, unsigned RegSize,
-                                      bool &HasSizeMismatch) const override {
-    // rsp and rbp are the only 64-bit registers the x86 backend can currently
-    // handle.
-    if (RegName == "rsp" || RegName == "rbp") {
-      // Check that the register size is 64-bit.
-      HasSizeMismatch = RegSize != 64;
-      return true;
-    }
-
-    // -ffixed-r8 through -ffixed-r31 are lowered to reserve-r8 through
-    // reserve-r31 target features, so canonicalize subregister spellings
-    // like r15d/r15w/r15b back to the corresponding 64-bit register first.
-    StringRef Reg64 = RegName;
-    if (Reg64.back() == 'd' || Reg64.back() == 'w' || Reg64.back() == 'b') {
-      Reg64 = Reg64.substr(0, Reg64.size() - 1);
-    }
-    if (getTargetOpts().FeatureMap.lookup(("reserve-" + Reg64).str())) {
-      switch (RegName.back()) {
-      case 'd':
-        HasSizeMismatch = RegSize != 32;
-        break;
-      case 'w':
-        HasSizeMismatch = RegSize != 16;
-        break;
-      case 'b':
-        HasSizeMismatch = RegSize != 8;
-        break;
-      default:
-        HasSizeMismatch = RegSize != 64;
-      }
-      return true;
-    }
-
-    // Check if the register is a 32-bit register the backend can handle.
-    return X86TargetInfo::validateGlobalRegisterVariable(RegName, RegSize,
-                                                         HasSizeMismatch);
-  }
   void setMaxAtomicWidth() override {
     if (hasFeature("cx16"))
       MaxAtomicInlineWidth = 128;
   }
 
   llvm::SmallVector<Builtin::InfosShard> getTargetBuiltins() const override;
-
   bool hasBitIntType() const override { return true; }
   size_t getMaxBitIntWidth() const override {
     return llvm::IntegerType::MAX_INT_BITS;
@@ -529,16 +491,21 @@ public:
 
 };
 
-// x86-64 Windows target
-class LLVM_LIBRARY_VISIBILITY WindowsX86_64TargetInfo
-    : public WindowsTargetInfo<X86_64TargetInfo> {
+// x86-64 Windows Visual Studio target
+class LLVM_LIBRARY_VISIBILITY MicrosoftX86_64TargetInfo
+    : public WindowsTargetInfo<X86TargetInfo> {
 public:
-  WindowsX86_64TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
-      : WindowsTargetInfo<X86_64TargetInfo>(Triple, Opts) {
+  MicrosoftX86_64TargetInfo(const llvm::Triple &Triple,
+                            const TargetOptions &Opts)
+      : WindowsTargetInfo<X86TargetInfo>(Triple, Opts) {
     LongWidth = LongAlign = 32;
     DoubleAlign = LongLongAlign = 64;
     IntMaxType = SignedLongLong;
     Int64Type = SignedLongLong;
+    LongDoubleWidth = LongDoubleAlign = 64;
+    LongDoubleFormat = &llvm::APFloat::IEEEdouble();
+    LargeArrayMinWidth = 0;
+    LargeArrayAlign = 0;
     SizeType = UnsignedLongLong;
     PtrDiffType = SignedLongLong;
     IntPtrType = SignedLongLong;
@@ -567,24 +534,10 @@ public:
       return CCCR_Warning;
     }
   }
-};
-
-// x86-64 Windows Visual Studio target
-class LLVM_LIBRARY_VISIBILITY MicrosoftX86_64TargetInfo
-    : public WindowsX86_64TargetInfo {
-public:
-  MicrosoftX86_64TargetInfo(const llvm::Triple &Triple,
-                            const TargetOptions &Opts)
-      : WindowsX86_64TargetInfo(Triple, Opts) {
-    LongDoubleWidth = LongDoubleAlign = 64;
-    LongDoubleFormat = &llvm::APFloat::IEEEdouble();
-    LargeArrayMinWidth = 0;
-    LargeArrayAlign = 0;
-  }
 
   void getTargetDefines(const LangOptions &Opts,
                         MacroBuilder &Builder) const override {
-    WindowsX86_64TargetInfo::getTargetDefines(Opts, Builder);
+    WindowsTargetInfo<X86TargetInfo>::getTargetDefines(Opts, Builder);
     Builder.defineMacro("_M_X64", "100");
     Builder.defineMacro("_M_AMD64", "100");
   }
@@ -606,10 +559,10 @@ private:
 };
 
 class LLVM_LIBRARY_VISIBILITY DarwinX86_64TargetInfo
-    : public DarwinTargetInfo<X86_64TargetInfo> {
+    : public DarwinTargetInfo<X86TargetInfo> {
 public:
   DarwinX86_64TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
-      : DarwinTargetInfo<X86_64TargetInfo>(Triple, Opts) {
+      : DarwinTargetInfo<X86TargetInfo>(Triple, Opts) {
     Int64Type = SignedLongLong;
     // The 64-bit iOS simulator uses the builtin bool type for Objective-C.
     llvm::Triple T = llvm::Triple(Triple);
@@ -620,8 +573,8 @@ public:
 
   bool handleTargetFeatures(ArrayRef<StringRef> Features,
                             DiagnosticsEngine &Diags) override {
-    if (!DarwinTargetInfo<X86_64TargetInfo>::handleTargetFeatures(Features,
-                                                                  Diags))
+    if (!DarwinTargetInfo<X86TargetInfo>::handleTargetFeatures(Features,
+                                                               Diags))
       return false;
     // We now know the features we have: we can decide how to align vectors.
     MaxVectorAlign =
@@ -632,10 +585,10 @@ public:
 
 // x86_64 Android target
 class LLVM_LIBRARY_VISIBILITY AndroidX86_64TargetInfo
-    : public LinuxTargetInfo<X86_64TargetInfo> {
+    : public LinuxTargetInfo<X86TargetInfo> {
 public:
   AndroidX86_64TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
-      : LinuxTargetInfo<X86_64TargetInfo>(Triple, Opts) {
+      : LinuxTargetInfo<X86TargetInfo>(Triple, Opts) {
     LongDoubleFormat = &llvm::APFloat::IEEEquad();
   }
 };

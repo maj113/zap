@@ -406,6 +406,8 @@ void AArch64TargetInfo::getTargetDefinesARMV98A(const LangOptions &Opts,
 
 void AArch64TargetInfo::getTargetDefines(const LangOptions &Opts,
                                          MacroBuilder &Builder) const {
+  Builder.defineMacro("__AARCH64EL__");
+
   const llvm::Triple &T = getTriple();
   // Target identification.
   Builder.defineMacro("__aarch64__");
@@ -1604,19 +1606,9 @@ bool AArch64TargetInfo::validatePointerAuthKey(
 
 bool AArch64TargetInfo::hasInt128Type() const { return true; }
 
-AArch64leTargetInfo::AArch64leTargetInfo(const llvm::Triple &Triple,
-                                         const TargetOptions &Opts)
-    : AArch64TargetInfo(Triple, Opts) {}
-
-void AArch64leTargetInfo::getTargetDefines(const LangOptions &Opts,
-                                           MacroBuilder &Builder) const {
-  Builder.defineMacro("__AARCH64EL__");
-  AArch64TargetInfo::getTargetDefines(Opts, Builder);
-}
-
-WindowsARM64TargetInfo::WindowsARM64TargetInfo(const llvm::Triple &Triple,
-                                               const TargetOptions &Opts)
-    : WindowsTargetInfo<AArch64leTargetInfo>(Triple, Opts), Triple(Triple) {
+MicrosoftARM64TargetInfo::MicrosoftARM64TargetInfo(const llvm::Triple &Triple,
+                                                   const TargetOptions &Opts)
+    : WindowsTargetInfo<AArch64TargetInfo>(Triple, Opts) {
 
   // This is an LLP64 platform.
   // int:4, long:4, long long:8, long double:8.
@@ -1630,15 +1622,16 @@ WindowsARM64TargetInfo::WindowsARM64TargetInfo(const llvm::Triple &Triple,
   SizeType = UnsignedLongLong;
   PtrDiffType = SignedLongLong;
   IntPtrType = SignedLongLong;
+  TheCXXABI.set(TargetCXXABI::Microsoft);
 }
 
 TargetInfo::BuiltinVaListKind
-WindowsARM64TargetInfo::getBuiltinVaListKind() const {
+MicrosoftARM64TargetInfo::getBuiltinVaListKind() const {
   return TargetInfo::CharPtrBuiltinVaList;
 }
 
 TargetInfo::CallingConvCheckResult
-WindowsARM64TargetInfo::checkCallingConvention(CallingConv CC) const {
+MicrosoftARM64TargetInfo::checkCallingConvention(CallingConv CC) const {
   switch (CC) {
   case CC_X86VectorCall:
   case CC_X86StdCall:
@@ -1656,15 +1649,9 @@ WindowsARM64TargetInfo::checkCallingConvention(CallingConv CC) const {
   }
 }
 
-MicrosoftARM64TargetInfo::MicrosoftARM64TargetInfo(const llvm::Triple &Triple,
-                                                   const TargetOptions &Opts)
-    : WindowsARM64TargetInfo(Triple, Opts) {
-  TheCXXABI.set(TargetCXXABI::Microsoft);
-}
-
 void MicrosoftARM64TargetInfo::getTargetDefines(const LangOptions &Opts,
                                                 MacroBuilder &Builder) const {
-  WindowsARM64TargetInfo::getTargetDefines(Opts, Builder);
+  WindowsTargetInfo<AArch64TargetInfo>::getTargetDefines(Opts, Builder);
   Builder.defineMacro("_M_ARM64", "1");
 }
 
@@ -1675,15 +1662,15 @@ MicrosoftARM64TargetInfo::getCallingConvKind(bool ClangABICompat4) const {
 
 unsigned MicrosoftARM64TargetInfo::getMinGlobalAlign(uint64_t TypeSize,
                                                      bool HasNonWeakDef) const {
-  unsigned Align =
-      WindowsARM64TargetInfo::getMinGlobalAlign(TypeSize, HasNonWeakDef);
+  unsigned Align = WindowsTargetInfo<AArch64TargetInfo>::getMinGlobalAlign(
+      TypeSize, HasNonWeakDef);
 
   return std::max(Align, Microsoft64BitMinGlobalAlign(TypeSize));
 }
 
 DarwinAArch64TargetInfo::DarwinAArch64TargetInfo(const llvm::Triple &Triple,
                                                  const TargetOptions &Opts)
-    : DarwinTargetInfo<AArch64leTargetInfo>(Triple, Opts) {
+    : DarwinTargetInfo<AArch64TargetInfo>(Triple, Opts) {
   Int64Type = SignedLongLong;
 
   WCharType = SignedInt;
@@ -1716,7 +1703,7 @@ void DarwinAArch64TargetInfo::getOSDefines(const LangOptions &Opts,
                                            const llvm::Triple &Triple,
                                            MacroBuilder &Builder) const {
   getAppleMachOAArch64Defines(Builder, Opts, Triple);
-  DarwinTargetInfo<AArch64leTargetInfo>::getOSDefines(Opts, Triple, Builder);
+  DarwinTargetInfo<AArch64TargetInfo>::getOSDefines(Opts, Triple, Builder);
 }
 
 TargetInfo::BuiltinVaListKind

@@ -251,43 +251,26 @@ public:
   }
 };
 
-class LLVM_LIBRARY_VISIBILITY AArch64leTargetInfo : public AArch64TargetInfo {
-public:
-  AArch64leTargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts);
-
-  void getTargetDefines(const LangOptions &Opts,
-                        MacroBuilder &Builder) const override;
-};
-
 template <>
 inline bool
-LinuxTargetInfo<AArch64leTargetInfo>::setABI(const std::string &Name) {
+LinuxTargetInfo<AArch64TargetInfo>::setABI(const std::string &Name) {
   if (Name == "pauthtest") {
     ABI = Name;
     return true;
   }
-  return AArch64leTargetInfo::setABI(Name);
+  return AArch64TargetInfo::setABI(Name);
 }
 
-class LLVM_LIBRARY_VISIBILITY WindowsARM64TargetInfo
-    : public WindowsTargetInfo<AArch64leTargetInfo> {
-  const llvm::Triple Triple;
-
+// Windows ARM, MS (C++) ABI
+class LLVM_LIBRARY_VISIBILITY MicrosoftARM64TargetInfo
+    : public WindowsTargetInfo<AArch64TargetInfo> {
 public:
-  WindowsARM64TargetInfo(const llvm::Triple &Triple,
-                         const TargetOptions &Opts);
+  MicrosoftARM64TargetInfo(const llvm::Triple &Triple,
+                           const TargetOptions &Opts);
 
   BuiltinVaListKind getBuiltinVaListKind() const override;
 
   CallingConvCheckResult checkCallingConvention(CallingConv CC) const override;
-};
-
-// Windows ARM, MS (C++) ABI
-class LLVM_LIBRARY_VISIBILITY MicrosoftARM64TargetInfo
-    : public WindowsARM64TargetInfo {
-public:
-  MicrosoftARM64TargetInfo(const llvm::Triple &Triple,
-                           const TargetOptions &Opts);
 
   void getTargetDefines(const LangOptions &Opts,
                         MacroBuilder &Builder) const override;
@@ -302,7 +285,7 @@ void getAppleMachOAArch64Defines(MacroBuilder &Builder, const LangOptions &Opts,
                                  const llvm::Triple &Triple);
 
 class LLVM_LIBRARY_VISIBILITY DarwinAArch64TargetInfo
-    : public DarwinTargetInfo<AArch64leTargetInfo> {
+    : public DarwinTargetInfo<AArch64TargetInfo> {
 public:
   DarwinAArch64TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts);
 

@@ -172,7 +172,7 @@ public:
   }
 
   // This allows template specializations, see
-  // LinuxTargetInfo<AArch64leTargetInfo>::setABI
+  // LinuxTargetInfo<AArch64TargetInfo>::setABI
   bool setABI(const std::string &Name) override {
     return OSTargetInfo<Target>::setABI(Name);
   }

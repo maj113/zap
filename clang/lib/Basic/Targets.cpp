@@ -74,12 +74,12 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
 
     switch (os) {
     case llvm::Triple::Linux:
-      return std::make_unique<LinuxTargetInfo<AArch64leTargetInfo>>(Triple,
-                                                                    Opts);
+      return std::make_unique<LinuxTargetInfo<AArch64TargetInfo>>(Triple,
+                                                                  Opts);
     case llvm::Triple::Win32:
       return std::make_unique<MicrosoftARM64TargetInfo>(Triple, Opts);
     default:
-      return std::make_unique<AArch64leTargetInfo>(Triple, Opts);
+      return std::make_unique<AArch64TargetInfo>(Triple, Opts);
     }
 
   case llvm::Triple::x86_64:
@@ -90,8 +90,7 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
     case llvm::Triple::Linux: {
       switch (Triple.getEnvironment()) {
       default:
-        return std::make_unique<LinuxTargetInfo<X86_64TargetInfo>>(Triple,
-                                                                   Opts);
+        return std::make_unique<LinuxTargetInfo<X86TargetInfo>>(Triple, Opts);
       case llvm::Triple::Android:
         return std::make_unique<AndroidX86_64TargetInfo>(Triple, Opts);
       }
@@ -99,7 +98,7 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
     case llvm::Triple::Win32:
       return std::make_unique<MicrosoftX86_64TargetInfo>(Triple, Opts);
     default:
-      return std::make_unique<X86_64TargetInfo>(Triple, Opts);
+      return std::make_unique<X86TargetInfo>(Triple, Opts);
     }
   }
 }

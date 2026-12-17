@@ -1789,7 +1789,7 @@ ArrayRef<TargetInfo::AddlRegName> X86TargetInfo::getGCCAddlRegNames() const {
 }
 
 llvm::SmallVector<Builtin::InfosShard>
-X86_64TargetInfo::getTargetBuiltins() const {
+X86TargetInfo::getTargetBuiltins() const {
   return {
       {&X86::BuiltinStrings, X86::BuiltinInfos},
       {&X86::BuiltinStrings, X86::PrefixedBuiltinInfos, "__builtin_ia32_"},
@@ -1802,8 +1802,8 @@ X86_64TargetInfo::getTargetBuiltins() const {
 unsigned
 MicrosoftX86_64TargetInfo::getMinGlobalAlign(uint64_t TypeSize,
                                              bool HasNonWeakDef) const {
-  unsigned Align =
-      WindowsX86_64TargetInfo::getMinGlobalAlign(TypeSize, HasNonWeakDef);
+  unsigned Align = WindowsTargetInfo<X86TargetInfo>::getMinGlobalAlign(
+      TypeSize, HasNonWeakDef);
 
   // Skip the MSVC size-based global-alignment increase under
   // -fclang-abi-compat<=22.
@@ -1815,7 +1815,7 @@ MicrosoftX86_64TargetInfo::getMinGlobalAlign(uint64_t TypeSize,
 
 void MicrosoftX86_64TargetInfo::adjust(DiagnosticsEngine &Diags,
                                        LangOptions &Opts) {
-  WindowsX86_64TargetInfo::adjust(Diags, Opts);
+  WindowsTargetInfo<X86TargetInfo>::adjust(Diags, Opts);
   // Under -fclang-abi-compat<=22, restore the prior x86_64-windows-msvc
   // behavior: apply the Sys V "large array" alignment increase and skip the
   // MSVC size-based global-alignment increase.
