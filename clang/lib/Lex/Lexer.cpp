@@ -1443,15 +1443,14 @@ diagnoseMathematicalNotationInIdentifier(DiagnosticsEngine &Diags,
                                          const LangOptions &LangOpts,
                                          uint32_t C, CharSourceRange Range) {
 
+#ifndef NDEBUG
   static const llvm::sys::UnicodeCharSet MathStartChars(
       GeneratedMathematicalNotationProfileIDStartRanges);
   static const llvm::sys::UnicodeCharSet MathContinueChars(
       GeneratedMathematicalNotationProfileIDContinueRanges);
-
-  (void)MathStartChars;
-  (void)MathContinueChars;
   assert((MathStartChars.contains(C) || MathContinueChars.contains(C)) &&
          "Unexpected mathematical notation codepoint");
+#endif
   unsigned DiagID = LangOpts.CPlusPlus
                         ? DiagnosticIDs::getCompatDiagId(
                               LangOpts, diag_compat::mathematical_notation)

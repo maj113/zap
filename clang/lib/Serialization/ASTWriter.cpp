@@ -1452,7 +1452,9 @@ namespace {
       using namespace llvm::support;
 
       endian::Writer LE(Out, llvm::endianness::little);
-      uint64_t Start = Out.tell(); (void)Start;
+#ifndef NDEBUG
+      uint64_t Start = Out.tell();
+#endif
 
       unsigned char Flags = (Data.AlreadyIncluded << 6)
                           | (Data.HFI.isImport << 5)
@@ -2450,7 +2452,9 @@ public:
     using namespace llvm::support;
 
     endian::Writer LE(Out, llvm::endianness::little);
-    uint64_t Start = Out.tell(); (void)Start;
+#ifndef NDEBUG
+    uint64_t Start = Out.tell();
+#endif
     for (unsigned I = Lookup.first, N = Lookup.second; I != N; ++I)
       LE.write<DeclID>((DeclID)DeclIDs[I]);
     assert(Out.tell() - Start == DataLen && "Data length is wrong");
@@ -2578,8 +2582,9 @@ public:
     using namespace llvm::support;
 
     endian::Writer LE(Out, llvm::endianness::little);
+#ifndef NDEBUG
     uint64_t Start = Out.tell();
-    (void)Start;
+#endif
     for (unsigned I = Lookup.first, N = Lookup.second; I != N; ++I) {
       LE.write<DeclID>(Specs[I].getRawValue());
     }

@@ -11364,12 +11364,9 @@ static void NoteFunctionCandidate(Sema &S, OverloadCandidate *Cand,
     MaybeEmitInheritedConstructorNote(S, Cand->FoundDecl);
     return;
 
-  case ovl_fail_addr_not_available: {
-    bool Available = checkAddressOfCandidateIsAvailable(S, Fn);
-    (void)Available;
-    assert(!Available);
+  case ovl_fail_addr_not_available:
+    assert(!checkAddressOfCandidateIsAvailable(S, Fn));
     break;
-  }
   case ovl_non_default_multiversion_function:
     // Do nothing, these should simply be ignored.
     break;
