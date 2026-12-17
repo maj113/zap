@@ -17,6 +17,7 @@
 #include "llvm/MC/MCValue.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/Win64EH.h"
+#include <algorithm>
 
 namespace llvm {
 class MCSection;

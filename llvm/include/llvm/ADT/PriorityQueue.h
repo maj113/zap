@@ -15,7 +15,6 @@
 #define LLVM_ADT_PRIORITYQUEUE_H
 
 #include "llvm/Support/Compiler.h"
-#include <algorithm>
 #include <queue>
 
 namespace llvm {

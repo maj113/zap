@@ -14,7 +14,6 @@
 #ifndef LLVM_TRANSFORMS_IPO_LOWERTYPETESTS_H
 #define LLVM_TRANSFORMS_IPO_LOWERTYPETESTS_H
 
-#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <limits>

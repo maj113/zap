@@ -44,7 +44,6 @@
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/PassManager.h"
 #include "llvm/Pass.h"
-#include <algorithm>
 #include <cassert>
 #include <memory>
 #include <string>

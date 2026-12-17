@@ -55,7 +55,6 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/KnownFPClass.h"
-#include <algorithm>
 #include <cassert>
 #include <climits>
 #include <cstdint>

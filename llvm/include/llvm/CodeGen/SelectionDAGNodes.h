@@ -45,7 +45,6 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/TypeSize.h"
-#include <algorithm>
 #include <cassert>
 #include <climits>
 #include <cstddef>

@@ -33,6 +33,7 @@
 #include "llvm/Support/VersionTuple.h"
 #include "llvm/TargetParser/AArch64TargetParser.h"
 #include "llvm/TargetParser/Triple.h"
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <cstring>
