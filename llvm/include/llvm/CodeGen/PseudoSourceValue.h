@@ -40,7 +40,6 @@ public:
 
 private:
   unsigned Kind;
-  unsigned AddressSpace;
 
   friend class MachineMemOperand; // For printCustom().
 
@@ -49,7 +48,7 @@ private:
   virtual void printCustom(raw_ostream &O) const;
 
 public:
-  explicit PseudoSourceValue(unsigned Kind, const TargetMachine &TM);
+  explicit PseudoSourceValue(unsigned Kind) : Kind(Kind) {}
 
   virtual ~PseudoSourceValue();
 
@@ -60,7 +59,8 @@ public:
   bool isConstantPool() const { return Kind == ConstantPool; }
   bool isJumpTable() const { return Kind == JumpTable; }
 
-  unsigned getAddressSpace() const { return AddressSpace; }
+  /// Pseudo source values are in address space 0 on every target.
+  unsigned getAddressSpace() const { return 0; }
 
   /// Test whether the memory pointed to by this PseudoSourceValue has a
   /// constant value.
@@ -81,8 +81,8 @@ class LLVM_ABI FixedStackPseudoSourceValue : public PseudoSourceValue {
   const int FI;
 
 public:
-  explicit FixedStackPseudoSourceValue(int FI, const TargetMachine &TM)
-      : PseudoSourceValue(FixedStack, TM), FI(FI) {}
+  explicit FixedStackPseudoSourceValue(int FI)
+      : PseudoSourceValue(FixedStack), FI(FI) {}
 
   static bool classof(const PseudoSourceValue *V) {
     return V->kind() == FixedStack;

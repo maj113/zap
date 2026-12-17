@@ -74,9 +74,6 @@ MachineFunction &MachineModuleInfo::getOrCreateMachineFunction(Function &F) {
                              ModuleHasDebugCUs);
     MF->initTargetMachineFunctionInfo(STI);
 
-    // MRI callback for target specific initializations.
-    TM.registerMachineRegisterInfoCallback(*MF);
-
     // Update the set entry.
     I.first->second.reset(MF);
   } else {

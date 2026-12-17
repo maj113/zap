@@ -332,11 +332,6 @@ public:
   // TODO: Populate all pass names by using <Target>PassRegistry.def.
   virtual void registerPassBuilderCallbacks(PassBuilder &) {}
 
-  /// Allow the target to register early alias analyses (AA before BasicAA) with
-  /// the AAManager for use with the new pass manager. Only affects the
-  /// "default" AAManager.
-  virtual void registerEarlyDefaultAliasAnalyses(AAManager &) {}
-
   /// Allow the target to register alias analyses with the AAManager for use
   /// with the new pass manager. Only affects the "default" AAManager.
   virtual void registerDefaultAliasAnalyses(AAManager &) {}
@@ -355,22 +350,9 @@ public:
     return true;
   }
 
-  /// True if subtarget inserts the final scheduling pass on its own.
-  ///
-  /// Branch relaxation, which must happen after block placement, can
-  /// on some targets (e.g. SystemZ) expose additional post-RA
-  /// scheduling opportunities.
-  virtual bool targetSchedulesPostRAScheduling() const { return false; };
-
   void getNameWithPrefix(SmallVectorImpl<char> &Name, const GlobalValue *GV,
                          Mangler &Mang, bool MayAlwaysUsePrivate = false) const;
   MCSymbol *getSymbol(const GlobalValue *GV) const;
-
-  /// getAddressSpaceForPseudoSourceKind - Given the kind of memory
-  /// (e.g. stack) the target returns the corresponding address space.
-  virtual unsigned getAddressSpaceForPseudoSourceKind(unsigned Kind) const {
-    return 0;
-  }
 
   /// Create a pass configuration object to be used by addPassToEmitX methods
   /// for generating a pipeline of CodeGen passes.
@@ -389,25 +371,6 @@ public:
   virtual Expected<std::unique_ptr<MCStreamer>>
   createMCStreamer(raw_pwrite_stream &Out, raw_pwrite_stream *DwoOut,
                    CodeGenFileType FileType, MCContext &Ctx);
-
-  /// True if the target uses physical regs (as nearly all targets do). False
-  /// for stack machines such as WebAssembly and other virtual-register
-  /// machines. If true, all vregs must be allocated before PEI. If false, then
-  /// callee-save register spilling and scavenging are not needed or used. If
-  /// false, implicitly defined registers will still be assumed to be physical
-  /// registers, except that variadic defs will be allocated vregs.
-  virtual bool usesPhysRegsForValues() const { return true; }
-
-  /// True if the target wants to use interprocedural register allocation by
-  /// default. The -enable-ipra flag can be used to override this.
-  virtual bool useIPRA() const { return false; }
-
-  /// The default variant to use in unqualified `asm` instructions.
-  /// If this returns 0, `asm "$(foo$|bar$)"` will evaluate to `asm "foo"`.
-  virtual int unqualifiedInlineAsmVariant() const { return 0; }
-
-  // MachineRegisterInfo callback function
-  virtual void registerMachineRegisterInfoCallback(MachineFunction &MF) const {}
 
   /// Remove all Linker Optimization Hints (LOH) associated with instructions in
   /// \p MIs and \return the number of hints removed. This is useful in

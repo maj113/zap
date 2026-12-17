@@ -19,16 +19,13 @@
 
 namespace llvm {
 
-class TargetMachine;
-
 /// Manages creation of pseudo source values.
 class PseudoSourceValueManager {
-  const TargetMachine &TM;
   const PseudoSourceValue StackPSV, GOTPSV, JumpTablePSV, ConstantPoolPSV;
   SmallVector<std::unique_ptr<FixedStackPseudoSourceValue>> FSValues;
 
 public:
-  LLVM_ABI PseudoSourceValueManager(const TargetMachine &TM);
+  LLVM_ABI PseudoSourceValueManager();
 
   /// Return a pseudo source value referencing the area below the stack frame of
   /// a function, e.g., the argument space.

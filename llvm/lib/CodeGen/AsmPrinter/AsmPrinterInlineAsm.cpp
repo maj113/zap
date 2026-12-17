@@ -145,11 +145,9 @@ static void EmitInlineAsmStr(const char *AsmStr, const MachineInstr *MI,
   const char *LastEmitted = AsmStr; // One past the last character emitted.
   unsigned NumOperands = MI->getNumOperands();
 
-  int AsmPrinterVariant;
-  if (InputIsIntelDialect)
-    AsmPrinterVariant = 1; // X86MCAsmInfo.cpp's AsmWriterFlavorTy::Intel.
-  else
-    AsmPrinterVariant = MMI->getTarget().unqualifiedInlineAsmVariant();
+  // Unqualified `asm "$(foo$|bar$)"` evaluates to `asm "foo"`.
+  // 1 is X86MCAsmInfo.cpp's AsmWriterFlavorTy::Intel.
+  int AsmPrinterVariant = InputIsIntelDialect ? 1 : 0;
 
   // FIXME: Should this happen for `asm inteldialect` as well?
   if (!InputIsIntelDialect)

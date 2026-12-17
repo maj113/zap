@@ -22,11 +22,6 @@ using namespace llvm;
 static const char *const PSVNames[] = {
     "Stack", "GOT", "JumpTable", "ConstantPool", "FixedStack"};
 
-PseudoSourceValue::PseudoSourceValue(unsigned Kind, const TargetMachine &TM)
-    : Kind(Kind) {
-  AddressSpace = TM.getAddressSpaceForPseudoSourceKind(Kind);
-}
-
 PseudoSourceValue::~PseudoSourceValue() = default;
 
 void PseudoSourceValue::printCustom(raw_ostream &O) const {
@@ -76,11 +71,10 @@ void FixedStackPseudoSourceValue::printCustom(raw_ostream &OS) const {
   OS << "FixedStack" << FI;
 }
 
-PseudoSourceValueManager::PseudoSourceValueManager(const TargetMachine &TMInfo)
-    : TM(TMInfo), StackPSV(PseudoSourceValue::Stack, TM),
-      GOTPSV(PseudoSourceValue::GOT, TM),
-      JumpTablePSV(PseudoSourceValue::JumpTable, TM),
-      ConstantPoolPSV(PseudoSourceValue::ConstantPool, TM) {}
+PseudoSourceValueManager::PseudoSourceValueManager()
+    : StackPSV(PseudoSourceValue::Stack), GOTPSV(PseudoSourceValue::GOT),
+      JumpTablePSV(PseudoSourceValue::JumpTable),
+      ConstantPoolPSV(PseudoSourceValue::ConstantPool) {}
 
 const PseudoSourceValue *PseudoSourceValueManager::getStack() {
   return &StackPSV;
@@ -105,6 +99,6 @@ PseudoSourceValueManager::getFixedStack(int FI) {
     FSValues.resize(Idx + 1);
   std::unique_ptr<FixedStackPseudoSourceValue> &V = FSValues[Idx];
   if (!V)
-    V = std::make_unique<FixedStackPseudoSourceValue>(FI, TM);
+    V = std::make_unique<FixedStackPseudoSourceValue>(FI);
   return V.get();
 }

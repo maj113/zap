@@ -67,8 +67,7 @@ TargetPassConfig::TargetPassConfig(TargetMachine &TM, PassManagerBase &PM)
   // code generation are built while other threads read it.
   bool EnableIPRA = BackendOpts.EnableIPRA != BoolOrDefault::Default
                         ? BackendOpts.EnableIPRA == BoolOrDefault::True
-                        // If not explicitly specified, use target default.
-                        : TM.Options.EnableIPRA || TM.useIPRA();
+                        : TM.Options.EnableIPRA;
   if (TM.Options.EnableIPRA != EnableIPRA)
     TM.Options.EnableIPRA = EnableIPRA;
 
@@ -419,10 +418,8 @@ void TargetPassConfig::addMachinePasses() {
   addPreSched2();
 
   // Second pass scheduler: PostRAScheduler, or PostMachineScheduler for a
-  // target that asks for it. A target can insert one itself at some other
-  // point instead.
-  if (getOptLevel() != CodeGenOptLevel::None &&
-      !TM->targetSchedulesPostRAScheduling())
+  // target that asks for it.
+  if (getOptLevel() != CodeGenOptLevel::None)
     addPass(UsePostMachineScheduler ? &PostMachineSchedulerID
                                     : &PostRASchedulerID);
 
@@ -552,9 +549,6 @@ bool TargetPassConfig::addRegAssignAndRewriteFast() {
 bool TargetPassConfig::addRegAssignAndRewriteOptimized() {
   // Add the selected register allocation pass.
   addPass(createRegAllocPass(true));
-
-  // Allow targets to change the register assignments before rewriting.
-  addPreRewrite();
 
   // Finally rewrite virtual registers.
   addPass(&VirtRegRewriterID);

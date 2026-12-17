@@ -215,9 +215,8 @@ bool PEIImpl::run(MachineFunction &MF) {
   for (MachineBasicBlock *SaveBlock : SaveBlocks)
     stashEntryDbgValues(*SaveBlock, EntryDbgValues);
 
-  // Handle CSR spilling and restoring, for targets that need it.
-  if (MF.getTarget().usesPhysRegsForValues())
-    spillCalleeSavedRegs(MF);
+  // Handle CSR spilling and restoring.
+  spillCalleeSavedRegs(MF);
 
   // Allow the target machine to make final modifications to the function
   // before the frame layout is finalized.

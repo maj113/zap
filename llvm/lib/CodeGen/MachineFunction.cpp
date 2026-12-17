@@ -228,7 +228,7 @@ void MachineFunction::init() {
                 getDataLayout().getStringRepresentation()));
   }
 
-  PSVManager = std::make_unique<PseudoSourceValueManager>(getTarget());
+  PSVManager = std::make_unique<PseudoSourceValueManager>();
 }
 
 void MachineFunction::initTargetMachineFunctionInfo(
