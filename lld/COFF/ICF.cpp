@@ -295,9 +295,13 @@ void ICF::run() {
     if (end - begin == 1)
       return;
 
-    Log(ctx) << "Selected " << chunks[begin]->getDebugName();
+    // Log() formats a line into a heap buffer even without --verbose.
+    bool verbose = ctx.config.verbose;
+    if (verbose)
+      Log(ctx) << "Selected " << chunks[begin]->getDebugName();
     for (size_t i = begin + 1; i < end; ++i) {
-      Log(ctx) << "  Removed " << chunks[i]->getDebugName();
+      if (verbose)
+        Log(ctx) << "  Removed " << chunks[i]->getDebugName();
       chunks[begin]->replace(chunks[i]);
     }
   });

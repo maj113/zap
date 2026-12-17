@@ -215,7 +215,8 @@ static bool compatibleMachineType(COFFLinkerContext &ctx, MachineTypes mt) {
 }
 
 void LinkerDriver::addFile(InputFile *file) {
-  Log(ctx) << "Reading " << toString(file);
+  if (ctx.config.verbose)
+    Log(ctx) << "Reading " << toString(file);
   if (file->lazy) {
     if (auto *f = dyn_cast<BitcodeFile>(file))
       f->parseLazy();
@@ -430,7 +431,9 @@ void LinkerDriver::addArchiveBuffer(MemoryBufferRef mb, StringRef symName,
     return;
   }
 
-  Log(ctx) << "Loaded " << obj << " for " << symName;
+  if (ctx.config.verbose)
+    Log(ctx) << "Loaded " << obj << " for "
+             << maybeDemangleSymbol(ctx, symName);
 }
 
 void LinkerDriver::addThinArchiveBuffer(MemoryBufferRef mb, StringRef symName,
@@ -459,7 +462,7 @@ void LinkerDriver::enqueueArchiveMember(const Archive::Child &c,
       reportBufferError(mbOrErr.takeError());
     MemoryBufferRef mb = mbOrErr.get();
     enqueueTask([=]() {
-      ctx.driver.addArchiveBuffer(mb, toCOFFString(ctx, sym), parentName,
+      ctx.driver.addArchiveBuffer(mb, sym.getName(), parentName,
                                   offsetInArchive, false);
     });
     return;
@@ -475,8 +478,8 @@ void LinkerDriver::enqueueArchiveMember(const Archive::Child &c,
     Expected<MemoryBuffer *> mbOrErr = future->get();
     if (!mbOrErr)
       reportBufferError(mbOrErr.takeError());
-    ctx.driver.addThinArchiveBuffer(takeBuffer(*mbOrErr),
-                                    toCOFFString(ctx, sym), false);
+    ctx.driver.addThinArchiveBuffer(takeBuffer(*mbOrErr), sym.getName(),
+                                    false);
   });
 }
 
@@ -487,7 +490,8 @@ void LinkerDriver::parseDirectives(InputFile *file) {
   if (s.empty())
     return;
 
-  Log(ctx) << "Directives: " << file << ": " << s;
+  if (ctx.config.verbose)
+    Log(ctx) << "Directives: " << file << ": " << s;
 
   ArgParser parser(ctx);
   // .drectve is always tokenized using Windows shell rules.
