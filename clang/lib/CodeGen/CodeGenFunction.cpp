@@ -447,9 +447,6 @@ void CodeGenFunction::FinishFunction(SourceLocation EndLoc) {
   for (const auto &FuncletAndParent : TerminateFunclets)
     EmitIfUsed(*this, FuncletAndParent.second);
 
-  if (CGM.getCodeGenOpts().EmitDeclMetadata)
-    EmitDeclMetadata();
-
   // Eliminate CleanupDestSlot alloca by replacing it with SSA values and
   // PHIs if the current function is a coroutine. We don't do it for all
   // functions as it may result in slight increase in numbers of instructions

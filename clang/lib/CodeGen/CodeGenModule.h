@@ -1613,8 +1613,6 @@ private:
   /// linkage specifications, giving them the "expected" name where possible.
   void EmitStaticExternCAliases();
 
-  void EmitDeclMetadata();
-
   /// Emit the Clang version as llvm.ident metadata.
   void EmitVersionIdentMetadata();
 

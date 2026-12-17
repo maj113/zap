@@ -1133,10 +1133,6 @@ void CodeGenModule::Release() {
     break;
   }
 
-
-  if (getCodeGenOpts().EmitDeclMetadata)
-    EmitDeclMetadata();
-
   if (CGDebugInfo *DI = getModuleDebugInfo())
     DI->finalize();
 
@@ -5789,29 +5785,6 @@ void CodeGenModule::EmitTopLevelDecl(Decl *D) {
   }
 }
 
-/// Turns the given pointer into a constant.
-static llvm::Constant *GetPointerConstant(llvm::LLVMContext &Context,
-                                          const void *Ptr) {
-  uintptr_t PtrInt = reinterpret_cast<uintptr_t>(Ptr);
-  llvm::Type *i64 = llvm::Type::getInt64Ty(Context);
-  return llvm::ConstantInt::get(i64, PtrInt);
-}
-
-static void EmitGlobalDeclMetadata(CodeGenModule &CGM,
-                                   llvm::NamedMDNode *&GlobalMetadata,
-                                   GlobalDecl D,
-                                   llvm::GlobalValue *Addr) {
-  if (!GlobalMetadata)
-    GlobalMetadata =
-      CGM.getModule().getOrInsertNamedMetadata("clang.global.decl.ptrs");
-
-  // TODO: should we report variant information for ctors/dtors?
-  llvm::Metadata *Ops[] = {llvm::ConstantAsMetadata::get(Addr),
-                           llvm::ConstantAsMetadata::get(GetPointerConstant(
-                               CGM.getLLVMContext(), D.getDecl()))};
-  GlobalMetadata->addOperand(llvm::MDNode::get(CGM.getLLVMContext(), Ops));
-}
-
 bool CodeGenModule::CheckAndReplaceExternCIFuncs(llvm::GlobalValue *Elem,
                                                  llvm::GlobalValue *CppFunc) {
   // Store the list of ifuncs we need to replace uses in.
@@ -5911,52 +5884,6 @@ bool CodeGenModule::lookupRepresentativeDecl(StringRef MangledName,
     return false;
   Result = Res->getValue();
   return true;
-}
-
-/// Emits metadata nodes associating all the global values in the
-/// current module with the Decls they came from.  This is useful for
-/// projects using IR gen as a subroutine.
-///
-/// Since there's currently no way to associate an MDNode directly
-/// with an llvm::GlobalValue, we create a global named metadata
-/// with the name 'clang.global.decl.ptrs'.
-void CodeGenModule::EmitDeclMetadata() {
-  llvm::NamedMDNode *GlobalMetadata = nullptr;
-
-  for (auto &I : MangledDeclNames) {
-    llvm::GlobalValue *Addr = getModule().getNamedValue(I.second);
-    // Some mangled names don't necessarily have an associated GlobalValue
-    // in this module, e.g. if we mangled it for DebugInfo.
-    if (Addr)
-      EmitGlobalDeclMetadata(*this, GlobalMetadata, I.first, Addr);
-  }
-}
-
-/// Emits metadata nodes for all the local variables in the current
-/// function.
-void CodeGenFunction::EmitDeclMetadata() {
-  if (LocalDeclMap.empty()) return;
-
-  llvm::LLVMContext &Context = getLLVMContext();
-
-  // Find the unique metadata ID for this name.
-  unsigned DeclPtrKind = Context.getMDKindID("clang.decl.ptr");
-
-  llvm::NamedMDNode *GlobalMetadata = nullptr;
-
-  for (auto &I : LocalDeclMap) {
-    const Decl *D = I.first;
-    llvm::Value *Addr = I.second.emitRawPointer(*this);
-    if (auto *Alloca = dyn_cast<llvm::AllocaInst>(Addr)) {
-      llvm::Value *DAddr = GetPointerConstant(getLLVMContext(), D);
-      Alloca->setMetadata(
-          DeclPtrKind, llvm::MDNode::get(
-                           Context, llvm::ValueAsMetadata::getConstant(DAddr)));
-    } else if (auto *GV = dyn_cast<llvm::GlobalValue>(Addr)) {
-      GlobalDecl GD = GlobalDecl(cast<VarDecl>(D));
-      EmitGlobalDeclMetadata(CGM, GlobalMetadata, GD, GV);
-    }
-  }
 }
 
 void CodeGenModule::EmitVersionIdentMetadata() {

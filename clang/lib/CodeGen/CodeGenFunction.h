@@ -3892,8 +3892,6 @@ public:
 private:
   QualType getVarArgType(const Expr *Arg);
 
-  void EmitDeclMetadata();
-
   BlockByrefHelpers *buildByrefHelpers(llvm::StructType &byrefType,
                                        const AutoVarEmission &emission);
 
