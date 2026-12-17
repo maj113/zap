@@ -36,21 +36,10 @@ TargetMachine::TargetMachine(const Target &T, StringRef DataLayoutString,
                              const TargetOptions &Options)
     : TheTarget(T), DL(DataLayoutString), TargetTriple(TT),
       TargetCPU(std::string(CPU)), TargetFS(std::string(FS)), AsmInfo(nullptr),
-      MRI(nullptr), MII(nullptr), STI(nullptr), RequireStructuredCFG(false),
-      O0WantsFastISel(false), SupportsDefaultOutlining(false),
-      SupportsDebugEntryValues(false),
+      MRI(nullptr), MII(nullptr), STI(nullptr), SupportsDefaultOutlining(false),
       Options(Options) {}
 
 TargetMachine::~TargetMachine() = default;
-
-/// NOTE: There are targets that still do not support the debug entry values
-/// production and that is being controlled with the SupportsDebugEntryValues.
-/// In addition, SCE debugger does not have the feature implemented, so prefer
-/// not to emit the debug entry values in that case.
-bool TargetMachine::shouldEmitDebugEntryValues() const {
-  return SupportsDebugEntryValues &&
-         Options.DebuggerTuning != DebuggerKind::SCE;
-}
 
 Expected<std::unique_ptr<MCStreamer>>
 TargetMachine::createMCStreamer(raw_pwrite_stream &Out,

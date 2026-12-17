@@ -480,10 +480,6 @@ public:
         AllowTailMerge(AllowTailMerge) {};
 
   bool run(MachineFunction &F);
-
-  static bool allowTailDupPlacement(MachineFunction &MF) {
-    return !MF.getTarget().requiresStructuredCFG();
-  }
 };
 
 class MachineBlockPlacementLegacy : public MachineFunctionPass {
@@ -501,10 +497,8 @@ public:
     auto MBFI = std::make_unique<MBFIWrapper>(
         getAnalysis<MachineBlockFrequencyInfoWrapperPass>().getMBFI());
     auto *MLI = &getAnalysis<MachineLoopInfoWrapperPass>().getLI();
-    auto *MPDT = MachineBlockPlacement::allowTailDupPlacement(MF)
-                     ? &getAnalysis<MachinePostDominatorTreeWrapperPass>()
-                            .getPostDomTree()
-                     : nullptr;
+    auto *MPDT =
+        &getAnalysis<MachinePostDominatorTreeWrapperPass>().getPostDomTree();
     auto *PSI = &getAnalysis<ProfileSummaryInfoWrapperPass>().getPSI();
     auto *PassConfig = &getAnalysis<TargetPassConfig>();
     bool AllowTailMerge = PassConfig->getEnableTailMerge();
@@ -1018,7 +1012,7 @@ MachineBlockPlacement::getBestTrellisSuccessor(
     MachineBasicBlock *Succ1 = BestA.Dest;
     MachineBasicBlock *Succ2 = BestB.Dest;
     // Check to see if tail-duplication would be profitable.
-    if (allowTailDupPlacement(*F) && shouldTailDuplicate(Succ2) &&
+    if (shouldTailDuplicate(Succ2) &&
         canTailDuplicateUnplacedPreds(BB, Succ2, Chain, BlockFilter) &&
         isProfitableToTailDup(BB, Succ2, MBPI->getEdgeProbability(BB, Succ1),
                               Chain, BlockFilter)) {
@@ -1045,7 +1039,7 @@ MachineBlockPlacement::getBestTrellisSuccessor(
   return Result;
 }
 
-/// When the option allowTailDupPlacement() is on, this method checks if the
+/// This method checks if the
 /// fallthrough candidate block \p Succ (of block \p BB) can be tail-duplicated
 /// into all of its unplaced, unfiltered predecessors, that are not BB.
 bool MachineBlockPlacement::canTailDuplicateUnplacedPreds(
@@ -1551,7 +1545,7 @@ MachineBlockPlacement::selectBestSuccessor(const MachineBasicBlock *BB,
     if (hasBetterLayoutPredecessor(BB, Succ, SuccChain, SuccProb, RealSuccProb,
                                    Chain, BlockFilter)) {
       // If tail duplication would make Succ profitable, place it.
-      if (allowTailDupPlacement(*F) && shouldTailDuplicate(Succ))
+      if (shouldTailDuplicate(Succ))
         DupCandidates.emplace_back(SuccProb, Succ);
       continue;
     }
@@ -1779,9 +1773,8 @@ void MachineBlockPlacement::buildChain(const MachineBasicBlock *HeadBB,
     auto Result = selectBestSuccessor(BB, Chain, BlockFilter);
     MachineBasicBlock *BestSucc = Result.BB;
     bool ShouldTailDup = Result.ShouldTailDup;
-    if (allowTailDupPlacement(*F))
-      ShouldTailDup |= (BestSucc && canTailDuplicateUnplacedPreds(
-                                        BB, BestSucc, Chain, BlockFilter));
+    ShouldTailDup |= (BestSucc && canTailDuplicateUnplacedPreds(
+                                      BB, BestSucc, Chain, BlockFilter));
 
     // If an immediate successor isn't available, look for the best viable
     // block among those we've identified as not violating the loop's CFG at
@@ -1806,7 +1799,7 @@ void MachineBlockPlacement::buildChain(const MachineBasicBlock *HeadBB,
 
     // Placement may have changed tail duplication opportunities.
     // Check for that now.
-    if (allowTailDupPlacement(*F) && BestSucc && ShouldTailDup) {
+    if (BestSucc && ShouldTailDup) {
       repeatedlyTailDuplicateBlock(BestSucc, BB, LoopHeaderBB, Chain,
                                    BlockFilter, PrevUnplacedBlockIt,
                                    PrevUnplacedBlockInFilterIt);
@@ -3341,23 +3334,18 @@ bool MachineBlockPlacement::run(MachineFunction &MF) {
       llvm::shouldOptimizeForSize(&MF, PSI, &MBFI->getMBFI());
 
   // Apply tail duplication.
-  if (allowTailDupPlacement(*F)) {
-    if (OptForSize)
-      TailDupSize = 1;
-    const bool PreRegAlloc = false;
-    TailDup.initMF(MF, PreRegAlloc, MBPI, MBFI.get(), PSI,
-                   /* LayoutMode */ true, TailDupSize);
-    precomputeTriangleChains();
-  }
+  if (OptForSize)
+    TailDupSize = 1;
+  const bool PreRegAlloc = false;
+  TailDup.initMF(MF, PreRegAlloc, MBPI, MBFI.get(), PSI,
+                 /* LayoutMode */ true, TailDupSize);
+  precomputeTriangleChains();
 
   // Run the main block placement.
   buildCFGChains();
 
   // Changing the layout can create new tail merging opportunities.
-  // TailMerge can create jump into if branches that make CFG irreducible for
-  // HW that requires structured CFG.
-  const bool EnableTailMerge = !MF.getTarget().requiresStructuredCFG() &&
-                               AllowTailMerge && MF.size() > 3;
+  const bool EnableTailMerge = AllowTailMerge && MF.size() > 3;
   // No tail merging opportunities if the block number is less than four.
   if (EnableTailMerge) {
     const unsigned TailMergeSize = TailDupSize + 1;

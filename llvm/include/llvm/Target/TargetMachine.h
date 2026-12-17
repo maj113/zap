@@ -109,14 +109,8 @@ protected: // Can only create subclasses.
   /// MC subtarget keyed by target features and target CPU.
   StringMap<std::unique_ptr<const MCSubtargetInfo>> MCSubtargetMap;
 
-  unsigned RequireStructuredCFG : 1;
-  unsigned O0WantsFastISel : 1;
-
   /// Set if the target supports default outlining behaviour.
   unsigned SupportsDefaultOutlining : 1;
-
-  /// Set if the target supports the debug entry values by default.
-  unsigned SupportsDebugEntryValues : 1;
 
   // PGO related tunables.
   std::optional<PGOOptions> PGOOption;
@@ -225,16 +219,15 @@ public:
   /// assembly.
   const MCSubtargetInfo &getMCSubtargetInfo(StringRef CPU, StringRef FS);
 
-  bool requiresStructuredCFG() const { return RequireStructuredCFG; }
-
   bool supportsDefaultOutlining() const { return SupportsDefaultOutlining; }
   void setSupportsDefaultOutlining(bool Enable) {
     SupportsDefaultOutlining = Enable;
   }
 
-  /// NOTE: There are targets that still do not support the debug entry values
-  /// production.
-  bool shouldEmitDebugEntryValues() const;
+  /// Return true if the debug info has entry values (all but SCE tuning).
+  bool shouldEmitDebugEntryValues() const {
+    return Options.DebuggerTuning != DebuggerKind::SCE;
+  }
 
   /// Returns the code generation relocation model. The choices are static, PIC,
   /// and dynamic-no-pic, and target default.
@@ -274,13 +267,8 @@ public:
   void setOptLevel(CodeGenOptLevel Level) { OptLevel = Level; }
 
   void setFastISel(bool Enable) { Options.EnableFastISel = Enable; }
-  bool getO0WantsFastISel() { return O0WantsFastISel; }
-  void setO0WantsFastISel(bool Enable) { O0WantsFastISel = Enable; }
   void setMachineOutliner(bool Enable) {
     Options.EnableMachineOutliner = Enable;
-  }
-  void setSupportsDebugEntryValues(bool Enable) {
-    SupportsDebugEntryValues = Enable;
   }
   void setCFIFixup(bool Enable) { Options.EnableCFIFixup = Enable; }
 

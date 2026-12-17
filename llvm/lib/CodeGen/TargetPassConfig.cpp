@@ -318,8 +318,7 @@ void TargetPassConfig::addISelPrepare() {
 
 bool TargetPassConfig::addCoreISelPasses() {
   // FastISel by default at -O0, SelectionDAG otherwise.
-  TM->setO0WantsFastISel(true);
-  if (TM->getOptLevel() == CodeGenOptLevel::None && TM->getO0WantsFastISel())
+  if (TM->getOptLevel() == CodeGenOptLevel::None)
     TM->setFastISel(true);
 
   if (addInstSelector())
@@ -635,11 +634,7 @@ void TargetPassConfig::addMachineLateOptimization() {
   addPass(&BranchFolderPassID);
 
   // Tail duplication.
-  // Note that duplicating tail just increases code size and degrades
-  // performance for targets that require Structured Control Flow.
-  // In addition it can also make CFG irreducible. Thus we disable it.
-  if (!TM->requiresStructuredCFG())
-    addPass(&TailDuplicateLegacyID);
+  addPass(&TailDuplicateLegacyID);
 
   // Copy propagation.
   addPass(&MachineCopyPropagationID);

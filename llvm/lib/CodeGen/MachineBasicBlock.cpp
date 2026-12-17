@@ -1152,7 +1152,7 @@ MachineBasicBlock *
 MachineBasicBlock::SplitCriticalEdge(MachineBasicBlock *Succ,
                                      const SplitCriticalEdgeAnalyses &Analyses,
                                      MachineDomTreeUpdater *MDTU) {
-  if (!canSplitCriticalEdge(Succ, Analyses.MLI))
+  if (!canSplitCriticalEdge(Succ))
     return nullptr;
 
   MachineFunction *MF = getParent();
@@ -1340,8 +1340,8 @@ MachineBasicBlock::SplitCriticalEdge(MachineBasicBlock *Succ,
   return NMBB;
 }
 
-bool MachineBasicBlock::canSplitCriticalEdge(const MachineBasicBlock *Succ,
-                                             const MachineLoopInfo *MLI) const {
+bool MachineBasicBlock::canSplitCriticalEdge(
+    const MachineBasicBlock *Succ) const {
   // Splitting the critical edge to a landing pad block is non-trivial. Don't do
   // it in this generic function.
   if (Succ->isEHPad())
@@ -1353,19 +1353,6 @@ bool MachineBasicBlock::canSplitCriticalEdge(const MachineBasicBlock *Succ,
     return false;
 
   const MachineFunction *MF = getParent();
-  // Performance might be harmed on HW that implements branching using exec mask
-  // where both sides of the branches are always executed.
-
-  if (MF->getTarget().requiresStructuredCFG()) {
-    if (!MLI)
-      return false;
-    const MachineLoop *L = MLI->getLoopFor(Succ);
-    // Only if `Succ` is a loop header, splitting the critical edge will not
-    // break structured CFG. And fallthrough to check if this's terminator is
-    // analyzable.
-    if (!L || L->getHeader() != Succ)
-      return false;
-  }
 
   // Do we have an Indirect jump with a jumptable that we can rewrite?
   int JTI = findJumpTableIndex(*this);

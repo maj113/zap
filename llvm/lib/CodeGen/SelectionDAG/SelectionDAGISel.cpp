@@ -163,7 +163,7 @@ namespace llvm {
                           << " ; After: -O" << static_cast<int>(NewOptLevel)
                           << "\n");
         if (NewOptLevel == CodeGenOptLevel::None)
-          IS.TM.setFastISel(IS.TM.getO0WantsFastISel());
+          IS.TM.setFastISel(true);
       }
       if (dontUseFastISelFor(IS.MF->getFunction()))
         IS.TM.setFastISel(false);
