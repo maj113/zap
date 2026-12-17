@@ -188,9 +188,7 @@ public:
   /// Output dependency latency of a pair of defs of the same register.
   ///
   /// This is typically one cycle.
-  LLVM_ABI unsigned computeOutputLatency(const MachineInstr *DefMI,
-                                         unsigned DefOperIdx,
-                                         const MachineInstr *DepMI) const;
+  LLVM_ABI unsigned computeOutputLatency(const MachineInstr *DefMI) const;
 };
 
 } // end namespace llvm

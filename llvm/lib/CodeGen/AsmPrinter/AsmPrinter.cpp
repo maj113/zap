@@ -1755,41 +1755,33 @@ void AsmPrinter::emitFunctionBody() {
       if (OutStreamer->isObj() && !OutContext.hadError() &&
           (MI.getOpcode() != TargetOpcode::INLINEASM &&
            MI.getOpcode() != TargetOpcode::INLINEASM_BR)) {
+        // The reported size may be larger than the emitted size.
         const TargetInstrInfo *TII = MF->getSubtarget().getInstrInfo();
-        TargetInstrInfo::InstSizeVerifyMode Mode =
-            TII->getInstSizeVerifyMode(MI);
-        if (Mode != TargetInstrInfo::InstSizeVerifyMode::NoVerify) {
-          unsigned ExpectedSize = TII->getInstSizeInBytes(MI);
-          MCFragment *NewFragment = OutStreamer->getCurrentFragment();
-          unsigned ActualSize;
-          if (OldFragment == NewFragment) {
-            ActualSize = NewFragment->getFixedSize() - OldFragSize;
-          } else {
-            ActualSize = OldFragment->getFixedSize() - OldFragSize;
-            const MCFragment *F = OldFragment->getNext();
-            for (; F != NewFragment; F = F->getNext())
-              ActualSize += F->getFixedSize();
-            ActualSize += NewFragment->getFixedSize();
+        unsigned ExpectedSize = TII->getInstSizeInBytes(MI);
+        MCFragment *NewFragment = OutStreamer->getCurrentFragment();
+        unsigned ActualSize;
+        if (OldFragment == NewFragment) {
+          ActualSize = NewFragment->getFixedSize() - OldFragSize;
+        } else {
+          ActualSize = OldFragment->getFixedSize() - OldFragSize;
+          const MCFragment *F = OldFragment->getNext();
+          for (; F != NewFragment; F = F->getNext())
+            ActualSize += F->getFixedSize();
+          ActualSize += NewFragment->getFixedSize();
+        }
+        if (ActualSize > ExpectedSize) {
+          dbgs() << "In function: " << MF->getName() << "\n";
+          dbgs() << "Size mismatch for: " << MI;
+          if (MI.isBundled()) {
+            dbgs() << "{\n";
+            auto It = MI.getIterator(), End = MBB.instr_end();
+            for (++It; It != End && It->isInsideBundle(); ++It)
+              dbgs().indent(2) << *It;
+            dbgs() << "}\n";
           }
-          bool AllowOverEstimate =
-              Mode == TargetInstrInfo::InstSizeVerifyMode::AllowOverEstimate;
-          bool Valid = AllowOverEstimate ? ActualSize <= ExpectedSize
-                                         : ActualSize == ExpectedSize;
-          if (!Valid) {
-            dbgs() << "In function: " << MF->getName() << "\n";
-            dbgs() << "Size mismatch for: " << MI;
-            if (MI.isBundled()) {
-              dbgs() << "{\n";
-              auto It = MI.getIterator(), End = MBB.instr_end();
-              for (++It; It != End && It->isInsideBundle(); ++It)
-                dbgs().indent(2) << *It;
-              dbgs() << "}\n";
-            }
-            dbgs() << "Expected " << (AllowOverEstimate ? "maximum" : "exact")
-                   << " size: " << ExpectedSize << "\n";
-            dbgs() << "Actual size: " << ActualSize << "\n";
-            abort();
-          }
+          dbgs() << "Expected maximum size: " << ExpectedSize << "\n";
+          dbgs() << "Actual size: " << ActualSize << "\n";
+          abort();
         }
       }
 #endif

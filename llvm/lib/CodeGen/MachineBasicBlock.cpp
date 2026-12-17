@@ -990,12 +990,8 @@ MachineBasicBlock *MachineBasicBlock::getFallThrough(bool JumpToFallThrough) {
   if (TII->analyzeBranch(*this, TBB, FBB, Cond)) {
     // If we couldn't analyze the branch, examine the last instruction.
     // If the block doesn't end in a known control barrier, assume fallthrough
-    // is possible. The isPredicated check is needed because this code can be
-    // called during IfConversion, where an instruction which is normally a
-    // Barrier is predicated and thus no longer an actual control barrier.
-    return (empty() || !back().isBarrier() || TII->isPredicated(back()))
-               ? &*Fallthrough
-               : nullptr;
+    // is possible.
+    return (empty() || !back().isBarrier()) ? &*Fallthrough : nullptr;
   }
 
   // If there is no branch, control always falls through.

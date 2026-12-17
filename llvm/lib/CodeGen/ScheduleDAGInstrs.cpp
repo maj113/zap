@@ -284,8 +284,7 @@ void ScheduleDAGInstrs::addPhysRegDeps(SUnit *SU, unsigned OperIdx) {
           (Kind != SDep::Output || !MO.isDead() || !DefMO.isDead())) {
         SDep Dep(SU, Kind, DefMO.getReg());
         if (Kind != SDep::Anti) {
-          Dep.setLatency(
-              SchedModel.computeOutputLatency(MI, OperIdx, DefInstr));
+          Dep.setLatency(SchedModel.computeOutputLatency(MI));
         }
         ST.adjustSchedDependency(SU, OperIdx, DefSU, I->OpIdx, Dep,
                                  &SchedModel);
@@ -460,8 +459,7 @@ void ScheduleDAGInstrs::addVRegDefDeps(SUnit *SU, unsigned OperIdx) {
     if (DefSU == SU)
       continue;
     SDep Dep(SU, SDep::Output, Reg);
-    Dep.setLatency(
-      SchedModel.computeOutputLatency(MI, OperIdx, DefSU->getInstr()));
+    Dep.setLatency(SchedModel.computeOutputLatency(MI));
     DefSU->addPred(Dep);
 
     // Update current definition. This can get tricky if the def was about a

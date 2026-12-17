@@ -350,17 +350,6 @@ bool TargetInstrInfo::findCommutedOpIndices(const MachineInstr &MI,
   return true;
 }
 
-bool TargetInstrInfo::isUnpredicatedTerminator(const MachineInstr &MI) const {
-  if (!MI.isTerminator()) return false;
-
-  // Conditional branch is a special case.
-  if (MI.isBranch() && !MI.isBarrier())
-    return true;
-  if (!MI.isPredicable())
-    return true;
-  return !isPredicated(MI);
-}
-
 bool TargetInstrInfo::hasLoadFromStackSlot(
     const MachineInstr &MI,
     SmallVectorImpl<const MachineMemOperand *> &Accesses) const {
@@ -1475,14 +1464,6 @@ bool TargetInstrInfo::isSchedulingBoundary(const MachineInstr &MI,
   return MI.modifiesRegister(TLI.getStackPointerRegisterToSaveRestore(), &TRI);
 }
 
-// Default implementation of CreateTargetRAHazardRecognizer.
-ScheduleHazardRecognizer *TargetInstrInfo::
-CreateTargetHazardRecognizer(const TargetSubtargetInfo *STI,
-                             const ScheduleDAG *DAG) const {
-  // Dummy hazard recognizer allows all instructions to issue.
-  return new ScheduleHazardRecognizer();
-}
-
 // Default implementation of CreateTargetMIHazardRecognizer.
 ScheduleHazardRecognizer *TargetInstrInfo::CreateTargetMIHazardRecognizer(
     const InstrItineraryData *II, const ScheduleDAGMI *DAG) const {
@@ -1833,10 +1814,6 @@ TargetInstrInfo::getOutliningType(const MachineModuleInfo &MMI,
   if (MI.isTerminator()) {
     // If this is a branch to another block, we can't outline it.
     if (!MI.getParent()->succ_empty())
-      return outliner::InstrType::Illegal;
-
-    // Don't outline if the branch is not unconditional.
-    if (isPredicated(MI))
       return outliner::InstrType::Illegal;
   }
 

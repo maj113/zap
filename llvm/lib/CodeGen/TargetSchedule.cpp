@@ -254,9 +254,8 @@ TargetSchedModel::computeInstrLatency(const MachineInstr *MI,
   return TII->defaultDefLatency(*STI, SchedModel, *MI);
 }
 
-unsigned TargetSchedModel::
-computeOutputLatency(const MachineInstr *DefMI, unsigned DefOperIdx,
-                     const MachineInstr *DepMI) const {
+unsigned
+TargetSchedModel::computeOutputLatency(const MachineInstr *DefMI) const {
   if (!SchedModel.isOutOfOrder())
     return 1;
 
@@ -265,15 +264,6 @@ computeOutputLatency(const MachineInstr *DefMI, unsigned DefOperIdx,
   // Treat predication as a data dependency for out-of-order cpus. In-order
   // cpus do not need to treat predicated writes specially.
   //
-  // TODO: The following hack exists because predication passes do not
-  // correctly append imp-use operands, and readsReg() strangely returns false
-  // for predicated defs.
-  Register Reg = DefMI->getOperand(DefOperIdx).getReg();
-  const MachineFunction &MF = *DefMI->getMF();
-  const TargetRegisterInfo *TRI = MF.getSubtarget().getRegisterInfo();
-  if (!DepMI->readsRegister(Reg, TRI) && TII->isPredicated(*DepMI))
-    return computeInstrLatency(DefMI);
-
   // If we have a per operand scheduling model, check if this def is writing
   // an unbuffered resource. If so, it treated like an in-order cpu.
   if (hasInstrSchedModel()) {

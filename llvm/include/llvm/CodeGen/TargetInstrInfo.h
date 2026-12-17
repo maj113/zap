@@ -405,22 +405,6 @@ public:
     return ~0U;
   }
 
-  enum class InstSizeVerifyMode {
-    /// Do not verify instruction size.
-    NoVerify,
-    /// Check that the instruction size matches exactly.
-    ExactSize,
-    /// Allow the reported instruction size to be larger than the actual size.
-    AllowOverEstimate,
-  };
-
-  /// Determine whether/how the instruction size returned by
-  /// getInstSizeInBytes() should be verified.
-  virtual InstSizeVerifyMode
-  getInstSizeVerifyMode(const MachineInstr &MI) const {
-    return InstSizeVerifyMode::AllowOverEstimate;
-  }
-
   /// Return true if the instruction is as cheap as a move instruction.
   ///
   /// Targets for different archs need to override this, and different
@@ -1368,13 +1352,6 @@ public:
   /// Return the noop instruction to use for a noop.
   virtual MCInst getNop() const;
 
-  /// Returns true if the instruction is already predicated.
-  virtual bool isPredicated(const MachineInstr &MI) const { return false; }
-
-  /// Returns true if the instruction is a
-  /// terminator instruction that has not been predicated.
-  bool isUnpredicatedTerminator(const MachineInstr &MI) const;
-
   /// Returns true if MI is an unconditional tail call.
   virtual bool isUnconditionalTailCall(const MachineInstr &MI) const {
     return false;
@@ -1423,28 +1400,14 @@ public:
   /// Allocate and return a hazard recognizer to use for this target when
   /// scheduling the machine instructions before register allocation.
   virtual ScheduleHazardRecognizer *
-  CreateTargetHazardRecognizer(const TargetSubtargetInfo *STI,
-                               const ScheduleDAG *DAG) const;
-
-  /// Allocate and return a hazard recognizer to use for this target when
-  /// scheduling the machine instructions before register allocation.
-  virtual ScheduleHazardRecognizer *
   CreateTargetMIHazardRecognizer(const InstrItineraryData *,
                                  const ScheduleDAGMI *DAG) const;
 
   /// Allocate and return a hazard recognizer to use for this target when
   /// scheduling the machine instructions after register allocation.
-  virtual ScheduleHazardRecognizer *
+  ScheduleHazardRecognizer *
   CreateTargetPostRAHazardRecognizer(const InstrItineraryData *,
                                      const ScheduleDAG *DAG) const;
-
-  /// Allocate and return a hazard recognizer to use for by non-scheduling
-  /// passes.
-  virtual ScheduleHazardRecognizer *
-  CreateTargetPostRAHazardRecognizer(const MachineFunction &MF,
-                                     MachineLoopInfo *MLI) const {
-    return nullptr;
-  }
 
   /// For a comparison instruction, return the source registers
   /// in SrcReg and SrcReg2 if having two register operands, and the value it

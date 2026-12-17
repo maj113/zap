@@ -377,7 +377,7 @@ bool AArch64InstrInfo::analyzeBranch(MachineBasicBlock &MBB,
     --I;
   }
 
-  if (!isUnpredicatedTerminator(*I))
+  if (!I->isTerminator())
     return false;
 
   // Get the last instruction in the block.
@@ -385,7 +385,7 @@ bool AArch64InstrInfo::analyzeBranch(MachineBasicBlock &MBB,
 
   // If there is only one terminator instruction, process it.
   unsigned LastOpc = LastInst->getOpcode();
-  if (I == MBB.begin() || !isUnpredicatedTerminator(*--I)) {
+  if (I == MBB.begin() || !(--I)->isTerminator()) {
     if (isUncondBranchOpcode(LastOpc)) {
       TBB = LastInst->getOperand(0).getMBB();
       return false;
@@ -409,7 +409,7 @@ bool AArch64InstrInfo::analyzeBranch(MachineBasicBlock &MBB,
       LastInst->eraseFromParent();
       LastInst = SecondLastInst;
       LastOpc = LastInst->getOpcode();
-      if (I == MBB.begin() || !isUnpredicatedTerminator(*--I)) {
+      if (I == MBB.begin() || !(--I)->isTerminator()) {
         // Return now the only terminator is an unconditional branch.
         TBB = LastInst->getOperand(0).getMBB();
         return false;
@@ -428,7 +428,7 @@ bool AArch64InstrInfo::analyzeBranch(MachineBasicBlock &MBB,
     LastInst->eraseFromParent();
     LastInst = SecondLastInst;
     LastOpc = LastInst->getOpcode();
-    if (I == MBB.begin() || !isUnpredicatedTerminator(*--I)) {
+    if (I == MBB.begin() || !(--I)->isTerminator()) {
       assert(!isUncondBranchOpcode(LastOpc) &&
              "unreachable unconditional branches removed above");
 
@@ -444,7 +444,7 @@ bool AArch64InstrInfo::analyzeBranch(MachineBasicBlock &MBB,
   }
 
   // If there are three terminators, we don't know what sort of block this is.
-  if (SecondLastInst && I != MBB.begin() && isUnpredicatedTerminator(*--I))
+  if (SecondLastInst && I != MBB.begin() && (--I)->isTerminator())
     return true;
 
   // If the block ends with a B and a Bcc, handle it.

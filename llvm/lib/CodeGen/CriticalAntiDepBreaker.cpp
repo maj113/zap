@@ -174,8 +174,7 @@ void CriticalAntiDepBreaker::PrescanInstruction(MachineInstr &MI) {
   // instruction which may not be executed. The second R6 def may or may not
   // re-define R6 so it's not safe to change it since the last R6 use cannot be
   // changed.
-  bool Special =
-      MI.isCall() || MI.hasExtraSrcRegAllocReq() || TII->isPredicated(MI);
+  bool Special = MI.isCall() || MI.hasExtraSrcRegAllocReq();
 
   // Scan the register operands for this instruction and update
   // Classes and RegRefs.
@@ -255,57 +254,53 @@ void CriticalAntiDepBreaker::ScanInstruction(MachineInstr &MI, unsigned Count) {
   // instruction are now dead.
   assert(!MI.isKill() && "Attempting to scan a kill instruction");
 
-  if (!TII->isPredicated(MI)) {
-    // Predicated defs are modeled as read + write, i.e. similar to two
-    // address updates.
-    for (unsigned i = 0, e = MI.getNumOperands(); i != e; ++i) {
-      MachineOperand &MO = MI.getOperand(i);
+  for (unsigned i = 0, e = MI.getNumOperands(); i != e; ++i) {
+    MachineOperand &MO = MI.getOperand(i);
 
-      if (MO.isRegMask()) {
-        auto ClobbersPhysRegAndSubRegs = [&](unsigned PhysReg) {
-          return all_of(TRI->subregs_inclusive(PhysReg),
-                        [&](MCPhysReg SR) { return MO.clobbersPhysReg(SR); });
-        };
+    if (MO.isRegMask()) {
+      auto ClobbersPhysRegAndSubRegs = [&](unsigned PhysReg) {
+        return all_of(TRI->subregs_inclusive(PhysReg),
+                      [&](MCPhysReg SR) { return MO.clobbersPhysReg(SR); });
+      };
 
-        for (unsigned i = 1, e = TRI->getNumRegs(); i != e; ++i) {
-          if (ClobbersPhysRegAndSubRegs(i)) {
-            DefIndices[i] = Count;
-            KillIndices[i] = ~0u;
-            KeepRegs.reset(i);
-            Classes[i] = nullptr;
-            RegRefs[i].clear();
-          }
+      for (unsigned i = 1, e = TRI->getNumRegs(); i != e; ++i) {
+        if (ClobbersPhysRegAndSubRegs(i)) {
+          DefIndices[i] = Count;
+          KillIndices[i] = ~0u;
+          KeepRegs.reset(i);
+          Classes[i] = nullptr;
+          RegRefs[i].clear();
         }
       }
-
-      if (!MO.isReg()) continue;
-      Register Reg = MO.getReg();
-      if (!Reg)
-        continue;
-      if (!MO.isDef()) continue;
-
-      // Ignore two-addr defs.
-      if (MI.isRegTiedToUseOperand(i))
-        continue;
-
-      // If we've already marked this reg as unchangeable, don't remove
-      // it or any of its subregs from KeepRegs.
-      bool Keep = KeepRegs.test(Reg.id());
-
-      // For the reg itself and all subregs: update the def to current;
-      // reset the kill state, any restrictions, and references.
-      for (MCPhysReg SubregReg : TRI->subregs_inclusive(Reg)) {
-        DefIndices[SubregReg] = Count;
-        KillIndices[SubregReg] = ~0u;
-        Classes[SubregReg] = nullptr;
-        RegRefs[SubregReg].clear();
-        if (!Keep)
-          KeepRegs.reset(SubregReg);
-      }
-      // Conservatively mark super-registers as unusable.
-      for (MCPhysReg SR : TRI->superregs(Reg))
-        Classes[SR] = reinterpret_cast<TargetRegisterClass *>(-1);
     }
+
+    if (!MO.isReg()) continue;
+    Register Reg = MO.getReg();
+    if (!Reg)
+      continue;
+    if (!MO.isDef()) continue;
+
+    // Ignore two-addr defs.
+    if (MI.isRegTiedToUseOperand(i))
+      continue;
+
+    // If we've already marked this reg as unchangeable, don't remove
+    // it or any of its subregs from KeepRegs.
+    bool Keep = KeepRegs.test(Reg.id());
+
+    // For the reg itself and all subregs: update the def to current;
+    // reset the kill state, any restrictions, and references.
+    for (MCPhysReg SubregReg : TRI->subregs_inclusive(Reg)) {
+      DefIndices[SubregReg] = Count;
+      KillIndices[SubregReg] = ~0u;
+      Classes[SubregReg] = nullptr;
+      RegRefs[SubregReg].clear();
+      if (!Keep)
+        KeepRegs.reset(SubregReg);
+    }
+    // Conservatively mark super-registers as unusable.
+    for (MCPhysReg SR : TRI->superregs(Reg))
+      Classes[SR] = reinterpret_cast<TargetRegisterClass *>(-1);
   }
   for (unsigned i = 0, e = MI.getNumOperands(); i != e; ++i) {
     MachineOperand &MO = MI.getOperand(i);
@@ -599,7 +594,7 @@ BreakAntiDependencies(ArrayRef<SUnit> SUnits,
     // If MI's defs have a special allocation requirement, don't allow
     // any def registers to be changed. Also assume all registers
     // defined in a call must not be changed (ABI).
-    if (MI.isCall() || MI.hasExtraDefRegAllocReq() || TII->isPredicated(MI))
+    if (MI.isCall() || MI.hasExtraDefRegAllocReq())
       // If this instruction's defs have special allocation requirement, don't
       // break this anti-dependency.
       AntiDepReg = MCRegister();

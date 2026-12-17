@@ -1817,7 +1817,7 @@ MachineBasicBlock::iterator findHoistingInsertPosAndDeps(MachineBasicBlock *MBB,
                                                   SmallSet<Register, 4> &Uses,
                                                   SmallSet<Register, 4> &Defs) {
   MachineBasicBlock::iterator Loc = MBB->getFirstTerminator();
-  if (!TII->isUnpredicatedTerminator(*Loc))
+  if (!Loc->isTerminator())
     return MBB->end();
 
   for (const MachineOperand &MO : Loc->operands()) {
@@ -1877,10 +1877,8 @@ MachineBasicBlock::iterator findHoistingInsertPosAndDeps(MachineBasicBlock *MBB,
   // side-effects. And since it's potentially bad to separate flag setting
   // instruction from the conditional branch, just abort the optimization
   // completely.
-  // Also avoid moving code above predicated instruction since it's hard to
-  // reason about register liveness with predicated instruction.
   bool DontMoveAcrossStore = true;
-  if (!PI->isSafeToMove(DontMoveAcrossStore) || TII->isPredicated(*PI))
+  if (!PI->isSafeToMove(DontMoveAcrossStore))
     return MBB->end();
 
   // Find out what registers are live. Note this routine is ignoring other live
@@ -1947,10 +1945,6 @@ bool BranchFolder::HoistCommonCodeInSuccs(MachineBasicBlock *MBB) {
       break;
 
     if (!TIB->isIdenticalTo(*FIB, MachineInstr::CheckKillDead))
-      break;
-
-    if (TII->isPredicated(*TIB))
-      // Hard to reason about register liveness with predicated instruction.
       break;
 
     if (!TII->isSafeToMove(*TIB, TBB, MF))

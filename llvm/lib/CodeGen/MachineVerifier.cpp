@@ -702,8 +702,7 @@ MachineVerifier::visitMachineBasicBlockBefore(const MachineBasicBlock *MBB) {
     // check whether its answers match up with reality.
     if (!TBB && !FBB) {
       // Block falls through to its successor.
-      if (!MBB->empty() && MBB->back().isBarrier() &&
-          !TII->isPredicated(MBB->back())) {
+      if (!MBB->empty() && MBB->back().isBarrier()) {
         report("MBB exits via unconditional fall-through but ends with a "
                "barrier instruction!", MBB);
       }
