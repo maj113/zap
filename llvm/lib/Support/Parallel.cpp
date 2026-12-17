@@ -22,7 +22,10 @@ using namespace llvm::parallel;
 
 llvm::ThreadPoolStrategy parallel::strategy;
 
+#ifndef NDEBUG
+// The executor's index of a worker thread; UINT_MAX on other threads.
 static thread_local unsigned threadIndex = UINT_MAX;
+#endif
 
 namespace {
 
@@ -93,9 +96,9 @@ public:
     Cond.notify_one();
   }
 
-  // Execute tasks from the work queue until the latch reaches zero.
-  // Used by nested TaskGroups (on worker threads) to prevent deadlock:
-  // instead of blocking in sync(), actively help drain the queue.
+  // Execute tasks from the work queue until the latch reaches zero. A nested
+  // TaskGroup (on a worker thread) would deadlock if it blocked in sync()
+  // instead; on any thread, a task it runs needs no thread woken for it.
   void helpSync(const parallel::detail::Latch &L) {
     while (L.getCount() != 0) {
       std::unique_lock<std::mutex> Lock(Mutex);
@@ -118,7 +121,9 @@ private:
   }
 
   void work(ThreadPoolStrategy S, unsigned ThreadID) {
+#ifndef NDEBUG
     threadIndex = ThreadID;
+#endif
     S.apply_thread_strategy(ThreadID);
     while (true) {
       std::unique_lock<std::mutex> Lock(Mutex);
@@ -222,9 +227,7 @@ TaskGroup::TaskGroup()
 }
 
 TaskGroup::~TaskGroup() {
-  // In a nested TaskGroup (threadIndex != -1u), actively help drain the queue.
-  bool IsNested = threadIndex != UINT_MAX;
-  if (Parallel && IsNested)
+  if (Parallel)
     getDefaultExecutor()->helpSync(L);
   L.sync();
 }
