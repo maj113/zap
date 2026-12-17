@@ -43,7 +43,6 @@
 #include "clang/Lex/Pragma.h"
 #include "clang/Lex/PreprocessorLexer.h"
 #include "clang/Lex/PreprocessorOptions.h"
-#include "clang/Lex/ScratchBuffer.h"
 #include "clang/Lex/Token.h"
 #include "clang/Lex/TokenLexer.h"
 #include "llvm/ADT/APInt.h"
@@ -79,7 +78,7 @@ Preprocessor::Preprocessor(const PreprocessorOptions &PPOpts,
                            TranslationUnitKind TUKind)
     : PPOpts(PPOpts), Diags(&diags), LangOpts(opts),
       FileMgr(Headers.getFileMgr()), SourceMgr(SM),
-      ScratchBuf(new ScratchBuffer(SourceMgr)), HeaderInfo(Headers),
+      ScratchBuf(SourceMgr), HeaderInfo(Headers),
       ExternalSource(nullptr),
       // As the language options may have not been loaded yet (when
       // deserializing an ASTUnit), adding keywords to the identifier table is
@@ -288,7 +287,7 @@ void Preprocessor::CreateString(StringRef Str, Token &Tok,
   Tok.setLength(Str.size());
 
   const char *DestPtr;
-  SourceLocation Loc = ScratchBuf->getToken(Str.data(), Str.size(), DestPtr);
+  SourceLocation Loc = ScratchBuf.getToken(Str.data(), Str.size(), DestPtr);
 
   if (ExpansionLocStart.isValid())
     Loc = SourceMgr.createExpansionLoc(Loc, ExpansionLocStart,
@@ -314,7 +313,7 @@ SourceLocation Preprocessor::SplitToken(SourceLocation Loc, unsigned Length) {
   // FIXME: We could consider re-using spelling for tokens we see repeatedly.
   const char *DestPtr;
   SourceLocation Spelling =
-      ScratchBuf->getToken(Buffer.data() + LocInfo.second, Length, DestPtr);
+      ScratchBuf.getToken(Buffer.data() + LocInfo.second, Length, DestPtr);
   return SM.createTokenSplitLoc(Spelling, Loc, Loc.getLocWithOffset(Length));
 }
 

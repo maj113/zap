@@ -212,11 +212,8 @@ CodeGenModule::CodeGenModule(ASTContext &C, const HeaderSearchOptions &HSO,
     : Context(C), LangOpts(C.getLangOpts()), HeaderSearchOpts(HSO),
       PreprocessorOpts(PPO), CodeGenOpts(CGO), TheModule(M), Diags(diags),
       Target(C.getTargetInfo()), ABI(createCXXABI(*this)),
-      VMContext(M.getContext()), VTables(*this), StackHandler(diags),
-      AtomicOpts(Target.getAtomicOpts()) {
-
-  // Initialize the type cache.
-  Types.reset(new CodeGenTypes(*this));
+      VMContext(M.getContext()), Types(*this), VTables(*this),
+      StackHandler(diags), AtomicOpts(Target.getAtomicOpts()) {
   llvm::LLVMContext &LLVMContext = M.getContext();
   VoidTy = llvm::Type::getVoidTy(LLVMContext);
   Int8Ty = llvm::Type::getInt8Ty(LLVMContext);

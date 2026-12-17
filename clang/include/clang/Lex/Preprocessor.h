@@ -26,6 +26,7 @@
 #include "clang/Lex/Lexer.h"
 #include "clang/Lex/MacroInfo.h"
 #include "clang/Lex/PPCallbacks.h"
+#include "clang/Lex/ScratchBuffer.h"
 #include "clang/Lex/TextEncoding.h"
 #include "clang/Lex/Token.h"
 #include "clang/Lex/TokenLexer.h"
@@ -64,7 +65,6 @@ class PragmaHandler;
 class PragmaNamespace;
 class PreprocessorLexer;
 class PreprocessorOptions;
-class ScratchBuffer;
 struct LexEmbedParametersResult;
 class TargetInfo;
 
@@ -136,7 +136,7 @@ class Preprocessor {
   const TargetInfo *Target = nullptr;
   FileManager       &FileMgr;
   SourceManager     &SourceMgr;
-  std::unique_ptr<ScratchBuffer> ScratchBuf;
+  ScratchBuffer ScratchBuf;
   HeaderSearch      &HeaderInfo;
   TextEncoding TE;
 
