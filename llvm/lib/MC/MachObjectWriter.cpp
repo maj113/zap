@@ -164,8 +164,9 @@ void MachObjectWriter::writeHeader(MachO::HeaderFileType Type,
   // struct mach_header (28 bytes) or
   // struct mach_header_64 (32 bytes)
 
+#ifndef NDEBUG
   uint64_t Start = W.OS.tell();
-  (void) Start;
+#endif
 
   W.write<uint32_t>(is64Bit() ? MachO::MH_MAGIC_64 : MachO::MH_MAGIC);
 
@@ -211,8 +212,9 @@ void MachObjectWriter::writeSegmentLoadCommand(
   // struct segment_command (56 bytes) or
   // struct segment_command_64 (72 bytes)
 
+#ifndef NDEBUG
   uint64_t Start = W.OS.tell();
-  (void) Start;
+#endif
 
   unsigned SegmentLoadCommandSize =
     is64Bit() ? sizeof(MachO::segment_command_64):
@@ -259,8 +261,9 @@ void MachObjectWriter::writeSection(const MCAssembler &Asm,
   // struct section_64 (80 bytes)
 
   uint64_t SectionSize = Asm.getSectionAddressSize(Sec);
+#ifndef NDEBUG
   uint64_t Start = W.OS.tell();
-  (void) Start;
+#endif
   writeWithPadding(Sec.getName(), 16);
   writeWithPadding(Sec.getSegmentName(), 16);
   if (is64Bit()) {
@@ -294,8 +297,9 @@ void MachObjectWriter::writeSymtabLoadCommand(uint32_t SymbolOffset,
                                               uint32_t StringTableSize) {
   // struct symtab_command (24 bytes)
 
+#ifndef NDEBUG
   uint64_t Start = W.OS.tell();
-  (void) Start;
+#endif
 
   W.write<uint32_t>(MachO::LC_SYMTAB);
   W.write<uint32_t>(sizeof(MachO::symtab_command));
@@ -317,8 +321,9 @@ void MachObjectWriter::writeDysymtabLoadCommand(uint32_t FirstLocalSymbol,
                                                 uint32_t NumIndirectSymbols) {
   // struct dysymtab_command (80 bytes)
 
+#ifndef NDEBUG
   uint64_t Start = W.OS.tell();
-  (void) Start;
+#endif
 
   W.write<uint32_t>(MachO::LC_DYSYMTAB);
   W.write<uint32_t>(sizeof(MachO::dysymtab_command));
@@ -438,8 +443,9 @@ void MachObjectWriter::writeNlist(MachSymbolData &MSD, const MCAssembler &Asm) {
 void MachObjectWriter::writeLinkeditLoadCommand(uint32_t Type,
                                                 uint32_t DataOffset,
                                                 uint32_t DataSize) {
+#ifndef NDEBUG
   uint64_t Start = W.OS.tell();
-  (void) Start;
+#endif
 
   W.write<uint32_t>(Type);
   W.write<uint32_t>(sizeof(MachO::linkedit_data_command));
@@ -460,8 +466,9 @@ static unsigned ComputeLinkerOptionsLoadCommandSize(ArrayRef<StringRef> Options,
 void MachObjectWriter::writeLinkerOptionsLoadCommand(
     ArrayRef<StringRef> Options) {
   unsigned Size = ComputeLinkerOptionsLoadCommandSize(Options, is64Bit());
+#ifndef NDEBUG
   uint64_t Start = W.OS.tell();
-  (void) Start;
+#endif
 
   W.write<uint32_t>(MachO::LC_LINKER_OPTION);
   W.write<uint32_t>(Size);

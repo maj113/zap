@@ -398,10 +398,10 @@ static void writeFragment(raw_ostream &OS, const MCAssembler &Asm,
 
   llvm::endianness Endian = Asm.getBackend().Endian;
 
-  // This variable (and its dummy usage) is to participate in the assert at
-  // the end of the function.
+#ifndef NDEBUG
+  // For the assert at the end of the function.
   uint64_t Start = OS.tell();
-  (void) Start;
+#endif
 
   switch (F.getKind()) {
   case MCFragment::FT_Data:
@@ -616,8 +616,9 @@ void MCAssembler::writeSectionData(raw_ostream &OS,
     return;
   }
 
+#ifndef NDEBUG
   uint64_t Start = OS.tell();
-  (void)Start;
+#endif
 
   for (const MCFragment &F : *Sec)
     writeFragment(OS, *this, F);
