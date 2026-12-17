@@ -218,6 +218,11 @@ doParseFiles(Ctx &ctx,
   struct InternQueue {
     SmallVector<ObjFile<ELFT> *, 0> files;
     std::atomic<size_t> next = 0;
+    // The file whose interning the main thread waits for: the worker that
+    // interns it wakes the main thread.
+    std::atomic<size_t> awaited = SIZE_MAX;
+    std::mutex mu;
+    std::condition_variable internedCV;
     parallel::TaskGroup tg;
   };
   auto queue = std::make_unique<InternQueue>();
@@ -232,8 +237,16 @@ doParseFiles(Ctx &ctx,
     queue->tg.spawn([q = queue.get()] {
       size_t j;
       while ((j = q->next.fetch_add(1, std::memory_order_relaxed)) <
-             q->files.size())
+             q->files.size()) {
+        // internSymbols sets `interned` (sequentially consistent) before
+        // this reads `awaited`; the main thread sets `awaited` before it
+        // reads `interned`: one of the two sees the other's store.
         q->files[j]->internSymbols();
+        if (q->awaited.load() == j) {
+          std::lock_guard<std::mutex> lock(q->mu);
+          q->internedCV.notify_one();
+        }
+      }
     });
 
   // Add all files to the symbol table. This will add almost all symbols that we
@@ -244,9 +257,13 @@ doParseFiles(Ctx &ctx,
     if (j < queue->files.size() && files[i].get() == queue->files[j]) {
       size_t expected = j;
       if (!queue->next.compare_exchange_strong(expected, j + 1,
-                                               std::memory_order_relaxed))
-        while (!queue->files[j]->interned)
-          std::this_thread::yield();
+                                               std::memory_order_relaxed) &&
+          !queue->files[j]->interned) {
+        queue->awaited.store(j);
+        std::unique_lock<std::mutex> lock(queue->mu);
+        queue->internedCV.wait(lock,
+                               [&] { return queue->files[j]->interned.load(); });
+      }
       ++j;
     }
     doParseFile<ELFT>(ctx, files[i].get());
