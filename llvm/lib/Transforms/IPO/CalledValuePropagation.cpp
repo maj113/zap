@@ -176,32 +176,6 @@ public:
     }
   }
 
-  /// Print the given CVPLatticeVal to the specified stream.
-  void PrintLatticeVal(CVPLatticeVal LV, raw_ostream &OS) override {
-    if (LV == getUndefVal())
-      OS << "Undefined  ";
-    else if (LV == getOverdefinedVal())
-      OS << "Overdefined";
-    else if (LV == getUntrackedVal())
-      OS << "Untracked  ";
-    else
-      OS << "FunctionSet";
-  }
-
-  /// Print the given CVPLatticeKey to the specified stream.
-  void PrintLatticeKey(CVPLatticeKey Key, raw_ostream &OS) override {
-    if (Key.getInt() == IPOGrouping::Register)
-      OS << "<reg> ";
-    else if (Key.getInt() == IPOGrouping::Memory)
-      OS << "<mem> ";
-    else if (Key.getInt() == IPOGrouping::Return)
-      OS << "<ret> ";
-    if (isa<Function>(Key.getPointer()))
-      OS << Key.getPointer()->getName();
-    else
-      OS << *Key.getPointer();
-  }
-
   /// We collect a set of indirect calls when visiting call sites. This method
   /// returns a reference to that set.
   SmallPtrSetImpl<CallBase *> &getIndirectCalls() { return IndirectCalls; }

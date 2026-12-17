@@ -88,12 +88,6 @@ public:
       Instruction &I, SmallDenseMap<LatticeKey, LatticeVal, 16> &ChangedValues,
       SparseSolver<LatticeKey, LatticeVal> &SS) = 0;
 
-  /// PrintLatticeVal - Render the given LatticeVal to the specified stream.
-  virtual void PrintLatticeVal(LatticeVal LV, raw_ostream &OS);
-
-  /// PrintLatticeKey - Render the given LatticeKey to the specified stream.
-  virtual void PrintLatticeKey(LatticeKey Key, raw_ostream &OS);
-
   /// GetValueFromLatticeVal - If the given LatticeVal is representable as an
   /// LLVM value, return it; otherwise, return nullptr. If a type is given, the
   /// returned value must have the same type. This function is used by the
@@ -139,8 +133,6 @@ public:
 
   /// Solve - Solve for constants and executable blocks.
   void Solve();
-
-  void Print(raw_ostream &OS) const;
 
   /// getExistingValueState - Return the LatticeVal object corresponding to the
   /// given value from the ValueState map. If the value is not in the map,
@@ -193,29 +185,6 @@ private:
   void visitPHINode(PHINode &I);
   void visitTerminator(Instruction &TI);
 };
-
-//===----------------------------------------------------------------------===//
-//                  AbstractLatticeFunction Implementation
-//===----------------------------------------------------------------------===//
-
-template <class LatticeKey, class LatticeVal>
-void AbstractLatticeFunction<LatticeKey, LatticeVal>::PrintLatticeVal(
-    LatticeVal V, raw_ostream &OS) {
-  if (V == UndefVal)
-    OS << "undefined";
-  else if (V == OverdefinedVal)
-    OS << "overdefined";
-  else if (V == UntrackedVal)
-    OS << "untracked";
-  else
-    OS << "unknown lattice value";
-}
-
-template <class LatticeKey, class LatticeVal>
-void AbstractLatticeFunction<LatticeKey, LatticeVal>::PrintLatticeKey(
-    LatticeKey Key, raw_ostream &OS) {
-  OS << "unknown lattice key";
-}
 
 //===----------------------------------------------------------------------===//
 //                          SparseSolver Implementation
@@ -486,27 +455,6 @@ void SparseSolver<LatticeKey, LatticeVal, KeyInfo>::Solve() {
   }
 }
 
-template <class LatticeKey, class LatticeVal, class KeyInfo>
-void SparseSolver<LatticeKey, LatticeVal, KeyInfo>::Print(
-    raw_ostream &OS) const {
-  if (ValueState.empty())
-    return;
-
-  LatticeKey Key;
-  LatticeVal LV;
-
-  OS << "ValueState:\n";
-  for (auto &Entry : ValueState) {
-    std::tie(Key, LV) = Entry;
-    if (LV == LatticeFunc->getUntrackedVal())
-      continue;
-    OS << "\t";
-    LatticeFunc->PrintLatticeVal(LV, OS);
-    OS << ": ";
-    LatticeFunc->PrintLatticeKey(Key, OS);
-    OS << "\n";
-  }
-}
 } // end namespace llvm
 
 
