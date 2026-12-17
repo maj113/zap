@@ -17,6 +17,7 @@
 #include "CGLoopInfo.h"
 #include "CGValue.h"
 #include "CodeGenModule.h"
+#include "CodeGenPGO.h"
 #include "EHScopeStack.h"
 #include "SanitizerHandler.h"
 #include "VarBypassDetector.h"
@@ -71,7 +72,6 @@ class OSLogBufferLayout;
 
 namespace CodeGen {
 class CodeGenTypes;
-class CodeGenPGO;
 class CGCallee;
 class CGFunctionInfo;
 class CGBlockInfo;
@@ -1300,7 +1300,7 @@ private:
   llvm::Value *emitCondLikelihoodViaExpectIntrinsic(llvm::Value *Cond,
                                                     Stmt::Likelihood LH);
 
-  std::unique_ptr<CodeGenPGO> PGO;
+  CodeGenPGO PGO;
 
   /// Calculate branch weights appropriate for PGO data
   llvm::MDNode *createProfileWeights(uint64_t TrueCount,

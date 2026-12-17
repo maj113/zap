@@ -987,10 +987,10 @@ CodeGenFunction::createProfileWeights(ArrayRef<uint64_t> Weights) const {
 llvm::MDNode *
 CodeGenFunction::createProfileWeightsForLoop(const Stmt *Cond,
                                              uint64_t LoopCount) const {
-  if (!PGO->haveRegionCounts())
+  if (!PGO.haveRegionCounts())
     return nullptr;
   uint64_t CondCount;
-  if (!PGO->getStmtCount(Cond, CondCount) || CondCount == 0)
+  if (!PGO.getStmtCount(Cond, CondCount) || CondCount == 0)
     return nullptr;
   return createProfileWeights(LoopCount,
                               std::max(CondCount, LoopCount) - LoopCount);
@@ -1003,35 +1003,35 @@ void CodeGenFunction::incrementProfileCounter(CounterForIncrement ExecSkip,
       !CurFn->hasFnAttribute(llvm::Attribute::NoProfile) &&
       !CurFn->hasFnAttribute(llvm::Attribute::SkipProfile)) {
     auto AL = ApplyDebugLocation::CreateArtificial(*this);
-    PGO->emitCounterSetOrIncrement(Builder, S, (ExecSkip == UseSkipPath),
-                                   UseBoth, StepV);
+    PGO.emitCounterSetOrIncrement(Builder, S, (ExecSkip == UseSkipPath),
+                                  UseBoth, StepV);
   }
-  PGO->setCurrentStmt(S);
+  PGO.setCurrentStmt(S);
 }
 
 bool CodeGenFunction::hasSkipCounter(const Stmt *S) const {
-  return PGO->hasSkipCounter(S);
+  return PGO.hasSkipCounter(S);
 }
 void CodeGenFunction::markStmtAsUsed(bool Skipped, const Stmt *S) {
-  PGO->markStmtAsUsed(Skipped, S);
+  PGO.markStmtAsUsed(Skipped, S);
 }
 void CodeGenFunction::markStmtMaybeUsed(const Stmt *S) {
-  PGO->markStmtMaybeUsed(S);
+  PGO.markStmtMaybeUsed(S);
 }
 
 uint64_t CodeGenFunction::getProfileCount(const Stmt *S) {
   uint64_t Count = 0;
-  PGO->getStmtCount(S, Count);
+  PGO.getStmtCount(S, Count);
   return Count;
 }
 
 /// Set the profiler's current count.
 void CodeGenFunction::setCurrentProfileCount(uint64_t Count) {
-  PGO->setCurrentRegionCount(Count);
+  PGO.setCurrentRegionCount(Count);
 }
 
 /// Get the profiler's current count. This is generally the count for the most
 /// recently incremented counter.
 uint64_t CodeGenFunction::getCurrentProfileCount() {
-  return PGO->getCurrentRegionCount();
+  return PGO.getCurrentRegionCount();
 }

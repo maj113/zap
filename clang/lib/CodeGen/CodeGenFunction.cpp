@@ -54,7 +54,7 @@ CodeGenFunction::CodeGenFunction(CodeGenModule &cgm, bool suppressNewContext)
       Builder(cgm, cgm.getModule().getContext(), CGBuilderInserterTy(this)),
       CurFPFeatures(CGM.getLangOpts()),
       DebugInfo(CGM.getModuleDebugInfo()),
-      PGO(std::make_unique<CodeGenPGO>(cgm)),
+      PGO(cgm),
       ShouldEmitLifetimeMarkers(
           CodeGenUtils::shouldEmitLifetimeMarkers(CGM.getCodeGenOpts())) {
   if (!suppressNewContext)
@@ -1042,7 +1042,7 @@ void CodeGenFunction::GenerateCode(GlobalDecl GD, llvm::Function *Fn,
     CurFn->addFnAttr(llvm::Attribute::MustProgress);
 
   // Generate the body of the function.
-  PGO->assignRegionCounters(GD, CurFn);
+  PGO.assignRegionCounters(GD, CurFn);
   if (isa<CXXDestructorDecl>(FD))
     EmitDestructorBody(Args);
   else if (isa<CXXConstructorDecl>(FD))
@@ -1085,7 +1085,7 @@ void CodeGenFunction::GenerateCode(GlobalDecl GD, llvm::Function *Fn,
   // Emit the standard function epilogue.
   FinishFunction(BodyRange.getEnd());
 
-  PGO->verifyCounterMap();
+  PGO.verifyCounterMap();
 
   if (CurCodeDecl->hasAttr<PersonalityAttr>()) {
     StringRef Identifier =
@@ -1210,7 +1210,7 @@ bool CodeGenFunction::ConstantFoldsToSimpleInteger(const Expr *Cond,
   if (!AllowLabels && CodeGenFunction::ContainsLabel(Cond))
     return false;  // Contains a label.
 
-  PGO->markStmtMaybeUsed(Cond);
+  PGO.markStmtMaybeUsed(Cond);
   ResultInt = std::move(Int);
   return true;
 }

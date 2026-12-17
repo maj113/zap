@@ -55,7 +55,7 @@ void CodeGenFunction::EmitStopPoint(const Stmt *S) {
 
 void CodeGenFunction::EmitStmt(const Stmt *S, ArrayRef<const Attr *> Attrs) {
   assert(S && "Null statement?");
-  PGO->setCurrentStmt(S);
+  PGO.setCurrentStmt(S);
 
   // These statements have their own debug info handling.
   if (EmitSimpleStmt(S, Attrs))
@@ -72,7 +72,7 @@ void CodeGenFunction::EmitStmt(const Stmt *S, ArrayRef<const Attr *> Attrs) {
       // Verify that any decl statements were handled as simple, they may be in
       // scope of subsequent reachable statements.
       assert(!isa<DeclStmt>(*S) && "Unexpected DeclStmt!");
-      PGO->markStmtMaybeUsed(S);
+      PGO.markStmtMaybeUsed(S);
       return;
     }
 
@@ -596,7 +596,7 @@ void CodeGenFunction::EmitIfStmt(const IfStmt &S) {
         RunCleanupsScope ExecutedScope(*this);
         EmitStmt(Executed);
       }
-      PGO->markStmtMaybeUsed(Skipped);
+      PGO.markStmtMaybeUsed(Skipped);
       return;
     }
   }
@@ -781,7 +781,7 @@ void CodeGenFunction::EmitWhileStmt(const WhileStmt &S,
   // a branch, try to erase it.
   if (!EmitBoolCondBranch) {
     SimplifyForwardingBlocks(LoopHeader.getBlock());
-    PGO->markStmtAsUsed(true, &S);
+    PGO.markStmtAsUsed(true, &S);
   }
 }
 
@@ -965,7 +965,7 @@ void CodeGenFunction::EmitForStmt(const ForStmt &S,
   } else {
     // Treat it as a non-zero constant.  Don't even create a new block for the
     // body, just fall into it.
-    PGO->markStmtAsUsed(true, &S);
+    PGO.markStmtAsUsed(true, &S);
   }
 
   incrementProfileCounter(UseExecPath, &S);
@@ -1930,7 +1930,7 @@ void CodeGenFunction::EmitSwitchStmt(const SwitchStmt &S) {
       for (const Stmt *CaseStmt : CaseStmts)
         EmitStmt(CaseStmt);
       incrementProfileCounter(&S);
-      PGO->markStmtMaybeUsed(S.getBody());
+      PGO.markStmtMaybeUsed(S.getBody());
 
       // Now we want to restore the saved switch instance so that nested
       // switches continue to function properly
@@ -1980,7 +1980,7 @@ void CodeGenFunction::EmitSwitchStmt(const SwitchStmt &S) {
   // SwitchLikelihood point here while its body is emitted.
   SmallVector<uint64_t, 16> Weights;
   SmallVector<Stmt::Likelihood, 16> Likelihoods;
-  if (PGO->haveRegionCounts()) {
+  if (PGO.haveRegionCounts()) {
     // Walk the SwitchCase list to find how many there are.
     uint64_t DefaultCount = 0;
     unsigned NumCases = 0;
@@ -3024,7 +3024,7 @@ CodeGenFunction::GenerateCapturedStmtFunction(const CapturedStmt &S) {
     CXXThisValue = EmitLoadOfLValue(ThisLValue, Loc).getScalarVal();
   }
 
-  PGO->assignRegionCounters(GlobalDecl(CD), F);
+  PGO.assignRegionCounters(GlobalDecl(CD), F);
   CapturedStmtInfo->EmitBody(*this, CD->getBody());
   FinishFunction(CD->getBodyRBrace());
 
