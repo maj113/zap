@@ -80,8 +80,7 @@ bool VPRecipeBase::mayWriteToMemory() const {
   case VPInstructionSC: {
     auto *VPI = cast<VPInstruction>(this);
     // Loads read from memory but don't write to memory.
-    if (VPI->getOpcode() == Instruction::Load ||
-        VPI->getOpcode() == VPInstruction::WideVectorLoad)
+    if (VPI->getOpcode() == Instruction::Load)
       return false;
     return VPI->opcodeMayReadOrWriteFromMemory();
   }
@@ -137,13 +136,8 @@ bool VPRecipeBase::mayReadFromMemory() const {
   switch (getVPRecipeID()) {
   case VPExpressionSC:
     return cast<VPExpressionRecipe>(this)->mayReadOrWriteMemory();
-  case VPInstructionSC: {
-    auto *VPI = cast<VPInstruction>(this);
-    // Stores write to memory but don't read from memory.
-    if (VPI->getOpcode() == VPInstruction::WideVectorStore)
-      return false;
-    return VPI->opcodeMayReadOrWriteFromMemory();
-  }
+  case VPInstructionSC:
+    return cast<VPInstruction>(this)->opcodeMayReadOrWriteFromMemory();
   case VPWidenLoadSC:
     return true;
   case VPReplicateSC:
@@ -462,7 +456,6 @@ Type *llvm::computeScalarTypeForInstruction(unsigned Opcode,
     for (unsigned Idx = 1; Idx != Operands.size(); ++Idx)
       AssertOperandType(Idx, Op0Ty);
     return Type::getVoidTy(Ctx);
-  case VPInstruction::WideVectorStore:
   case Instruction::Store:
     return Type::getVoidTy(Ctx);
   case Instruction::ICmp:
@@ -530,7 +523,6 @@ Type *llvm::computeScalarTypeForInstruction(unsigned Opcode,
   case Instruction::ExtractValue:
     return ExtractValueInst::getIndexedType(Op0Ty,
                                             getExtractValueIndices(Operands));
-  case VPInstruction::WideVectorLoad:
   case VPInstruction::FirstActiveLane:
   case VPInstruction::LastActiveLane:
   case VPInstruction::NumActiveLanes:
@@ -554,8 +546,7 @@ Type *llvm::computeScalarTypeForInstruction(unsigned Opcode,
   bool AllOperandsSameType =
       Instruction::isBinaryOp(Opcode) ||
       is_contained({VPInstruction::FirstOrderRecurrenceSplice,
-                    VPInstruction::BuildVector,
-                    VPInstruction::ConcatVectors},
+                    VPInstruction::BuildVector},
                    Opcode);
   if (AllOperandsSameType)
     for (unsigned Idx = 1; Idx != Operands.size(); ++Idx)
@@ -640,10 +631,7 @@ unsigned VPInstruction::getNumOperandsForOpcode() const {
   case Instruction::Select:
   case VPInstruction::WideActiveLaneMask:
   case VPInstruction::ReductionStartVector:
-  case VPInstruction::WideVectorLoad:
     return 3;
-  case VPInstruction::WideVectorStore:
-    return 4;
   case Instruction::Call:
     return getCalledFnOperandIndex(operands()) + 1;
   case Instruction::GetElementPtr:
@@ -662,7 +650,6 @@ unsigned VPInstruction::getNumOperandsForOpcode() const {
   case VPInstruction::LastActiveLane:
   case VPInstruction::ExtractLane:
   case VPInstruction::ExtractLastActive:
-  case VPInstruction::ConcatVectors:
     // Cannot determine the number of operands from the opcode.
     return -1u;
   }
@@ -881,15 +868,6 @@ Value *VPInstruction::generate(VPTransformState &State,
     for (const auto &[Idx, Op] : enumerate(operands()))
       Res = Builder.CreateInsertElement(Res, State.get(Op, true),
                                         Builder.getInt64(Idx));
-    return Res;
-  }
-  case VPInstruction::ConcatVectors: {
-    Type *ScalarTy = getScalarType();
-    auto *WideTy = VectorType::get(ScalarTy, State.VF * getNumOperands());
-    Value *Res = PoisonValue::get(WideTy);
-    for (const auto &[Idx, Op] : enumerate(operands()))
-      Res = Builder.CreateInsertVector(WideTy, Res, State.get(Op),
-                                       Idx * State.VF.getKnownMinValue());
     return Res;
   }
   case VPInstruction::ReductionStartVector: {
@@ -1123,30 +1101,6 @@ Value *VPInstruction::generate(VPTransformState &State,
     return State.Builder.CreateIntrinsic(getScalarType(),
                                          vputils::getIntrinsicID(this), Args,
                                          /*FMFSource=*/nullptr, getName());
-  }
-  case VPInstruction::WideVectorLoad: {
-    unsigned Multiplier = cast<VPConstantInt>(getOperand(0))->getZExtValue();
-    auto *WideDataTy = VectorType::get(getScalarType(), State.VF * Multiplier);
-
-    Value *Addr = State.get(getOperand(1), /*IsScalar=*/true);
-    Align Alignment = Align(cast<VPConstantInt>(getOperand(2))->getZExtValue());
-    LoadInst *WideLI = Builder.CreateAlignedLoad(WideDataTy, Addr, Alignment);
-    applyMetadata(*WideLI);
-    return WideLI;
-  }
-  case VPInstruction::WideVectorStore: {
-    unsigned Multiplier = cast<VPConstantInt>(getOperand(0))->getZExtValue();
-    Value *WideData = State.get(getOperand(3));
-    assert(cast<VectorType>(WideData->getType())->getElementCount() ==
-               State.VF * Multiplier &&
-           "stored value does not match wide element count");
-    (void)Multiplier;
-
-    Value *Addr = State.get(getOperand(1), /*IsScalar=*/true);
-    Align Alignment = Align(cast<VPConstantInt>(getOperand(2))->getZExtValue());
-    StoreInst *WideSI = Builder.CreateAlignedStore(WideData, Addr, Alignment);
-    applyMetadata(*WideSI);
-    return WideSI;
   }
   default:
     llvm_unreachable("Unsupported opcode for instruction");
@@ -1590,7 +1544,6 @@ void VPInstruction::addOperand(VPValue *Op) {
     break;
   case VPInstruction::ComputeReductionResult:
   case VPInstruction::BuildVector:
-  case VPInstruction::ConcatVectors:
     assert(Ty == getOperand(0)->getScalarType() &&
            "appended operand must match operand 0's scalar type");
     break;
@@ -1665,7 +1618,6 @@ bool VPInstruction::opcodeMayReadOrWriteFromMemory() const {
   case VPInstruction::BranchOnCount:
   case VPInstruction::Broadcast:
   case VPInstruction::BuildVector:
-  case VPInstruction::ConcatVectors:
   case VPInstruction::CanonicalIVIncrementForPart:
   case VPInstruction::ComputeReductionResult:
   case VPInstruction::ExtractLane:
@@ -1727,11 +1679,8 @@ bool VPInstruction::usesFirstLaneOnly(const VPValue *Op) const {
   case VPInstruction::Intrinsic:
   case VPInstruction::ReductionStartVector:
   case VPInstruction::ResumeForEpilogue:
-  case VPInstruction::WideVectorLoad:
   case VPInstruction::BuildVector:
     return true;
-  case VPInstruction::WideVectorStore:
-    return Op == getOperand(0) || Op == getOperand(1) || Op == getOperand(2);
   case VPInstruction::PtrAdd:
   case VPInstruction::ExitingIVValue:
   case VPInstruction::ExtractLane:

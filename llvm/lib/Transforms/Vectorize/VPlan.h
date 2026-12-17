@@ -1269,15 +1269,6 @@ public:
     // WideActiveLaneMask is used for control flow and is unrolled by widening,
     // with one extract vector created per unroll part.
     WideActiveLaneMask,
-    // Signature: Vectors... -> WideVector
-    // Concatenates all vector operands to a single wide vector.
-    ConcatVectors,
-    // Signature: (Multiplier, Address, Align) -> Vector
-    // Loads a single wide vector of `Multiplier * VF` elements.
-    WideVectorLoad,
-    // Signature: (Multiplier, Address, Alignment, Vector)
-    // Stores a single wide vector of `Multiplier * VF` elements.
-    WideVectorStore,
     // Extracts each unrolled part of a (VF * UF) widened vector/mask.
     ExtractVectorForPart,
     // Increment the canonical IV separately for each unrolled part.

@@ -282,11 +282,6 @@ public:
 
   bool isLegalMaskedExpandLoad(Type *DataTy, Align Alignment) const override;
 
-  bool hasMultiVectorLoadStore(
-      unsigned NumVectors, TTI::MaskSource Mask, VectorType *VectorTy,
-      bool IsStore,
-      std::optional<Instruction::CastOps> CastHint) const override;
-
   void getUnrollingPreferences(Loop *L, ScalarEvolution &SE,
                                TTI::UnrollingPreferences &UP,
                                OptimizationRemarkEmitter *ORE) const override;

@@ -310,13 +310,6 @@ bool TargetTransformInfo::isLegalMaskedExpandLoad(Type *DataType,
   return TTIImpl->isLegalMaskedExpandLoad(DataType, Alignment);
 }
 
-bool TargetTransformInfo::hasMultiVectorLoadStore(
-    unsigned NumVectors, TTI::MaskSource Mask, VectorType *VectorTy,
-    bool IsStore, std::optional<Instruction::CastOps> CastHint) const {
-  return TTIImpl->hasMultiVectorLoadStore(NumVectors, Mask, VectorTy, IsStore,
-                                          CastHint);
-}
-
 bool TargetTransformInfo::isLegalInterleavedAccessType(
     VectorType *VTy, unsigned Factor, Align Alignment,
     unsigned AddrSpace) const {
