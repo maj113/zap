@@ -192,7 +192,7 @@ bool LiveIntervals::computeVirtRegInterval(LiveInterval &LI) {
   assert(LICalc && "LICalc not initialized.");
   assert(LI.empty() && "Should only compute empty intervals.");
   LICalc->reset(MF, getSlotIndexes(), DomTree, &getVNInfoAllocator());
-  LICalc->calculate(LI, MRI->shouldTrackSubRegLiveness(LI.reg()));
+  LICalc->calculate(LI);
   return computeDeadValues(LI, nullptr);
 }
 
@@ -548,16 +548,6 @@ bool LiveIntervals::computeDeadValues(LiveInterval &LI,
     LiveRange::iterator I = LI.FindSegmentContaining(Def);
     assert(I != LI.end() && "Missing segment for VNI");
 
-    // Is the register live before? Otherwise we may have to add a read-undef
-    // flag for subregister defs.
-    Register VReg = LI.reg();
-    if (MRI->shouldTrackSubRegLiveness(VReg)) {
-      if ((I == LI.begin() || std::prev(I)->end < Def) && !VNI->isPHIDef()) {
-        MachineInstr *MI = getInstructionFromIndex(Def);
-        MI->setRegisterDefReadUndef(VReg);
-      }
-    }
-
     if (I->end != Def.getDeadSlot())
       continue;
     if (VNI->isPHIDef()) {
@@ -744,12 +734,8 @@ void LiveIntervals::addKillFlags(const VirtRegMap *VRM) {
     // Find the regunit intervals for the assigned register. They may overlap
     // the virtual register live range, cancelling any kills.
     RU.clear();
-    LaneBitmask ArtificialLanes;
     for (MCRegUnitMaskIterator UI(PhysReg, TRI); UI.isValid(); ++UI) {
-      auto [Unit, Bitmask] = *UI;
-      // Record lane mask for all artificial RegUnits for this physreg.
-      if (TRI->isArtificialRegUnit(Unit))
-        ArtificialLanes |= Bitmask;
+      auto Unit = (*UI).first;
       const LiveRange &RURange = getRegUnit(Unit);
       if (RURange.empty())
         continue;
@@ -784,68 +770,6 @@ void LiveIntervals::addKillFlags(const VirtRegMap *VRM) {
           continue;
         // I is overlapping RI.
         goto CancelKill;
-      }
-
-      if (MRI->subRegLivenessEnabled()) {
-        // When reading a partial undefined value we must not add a kill flag.
-        // The regalloc might have used the undef lane for something else.
-        // Example:
-        //     %1 = ...                  ; R32: %1
-        //     %2:high16 = ...           ; R64: %2
-        //        = read killed %2        ; R64: %2
-        //        = read %1              ; R32: %1
-        // The <kill> flag is correct for %2, but the register allocator may
-        // assign R0L to %1, and R0 to %2 because the low 32bits of R0
-        // are actually never written by %2. After assignment the <kill>
-        // flag at the read instruction is invalid.
-        LaneBitmask DefinedLanesMask;
-        if (LI.hasSubRanges()) {
-          // Compute a mask of lanes that are defined.
-          // Artificial regunits are not independently allocatable so the
-          // register allocator cannot have used them to represent any other
-          // values. That's why we mark them as 'defined' here, as this
-          // otherwise prevents kill flags from being added.
-          DefinedLanesMask = ArtificialLanes;
-          for (const LiveInterval::SubRange &SR : LI.subranges())
-            for (const LiveRange::Segment &Segment : SR.segments) {
-              if (Segment.start >= RI->end)
-                break;
-              if (Segment.end == RI->end) {
-                DefinedLanesMask |= SR.LaneMask;
-                break;
-              }
-            }
-        } else
-          DefinedLanesMask = LaneBitmask::getAll();
-
-        bool IsFullWrite = false;
-        for (const MachineOperand &MO : MI->operands()) {
-          if (!MO.isReg() || MO.getReg() != Reg)
-            continue;
-          if (MO.isUse()) {
-            // Reading any undefined lanes?
-            unsigned SubReg = MO.getSubReg();
-            LaneBitmask UseMask = SubReg ? TRI->getSubRegIndexLaneMask(SubReg)
-                                         : MRI->getMaxLaneMaskForVReg(Reg);
-            if ((UseMask & ~DefinedLanesMask).any())
-              goto CancelKill;
-          } else if (MO.getSubReg() == 0) {
-            // Writing to the full register?
-            assert(MO.isDef());
-            IsFullWrite = true;
-          }
-        }
-
-        // If an instruction writes to a subregister, a new segment starts in
-        // the LiveInterval. But as this is only overriding part of the register
-        // adding kill-flags is not correct here after registers have been
-        // assigned.
-        if (!IsFullWrite) {
-          // Next segment has to be adjacent in the subregister write case.
-          LiveRange::const_iterator N = std::next(RI);
-          if (N != LI.end() && N->start == RI->end)
-            goto CancelKill;
-        }
       }
 
       MI->addRegisterKilled(Reg, nullptr);
@@ -1687,27 +1611,6 @@ LiveIntervals::repairIntervalsInRange(MachineBasicBlock *MBB,
     for (const MachineOperand &MO : MI.operands()) {
       if (MO.isReg() && MO.getReg().isVirtual()) {
         Register Reg = MO.getReg();
-        if (MO.getSubReg() && hasInterval(Reg) &&
-            MRI->shouldTrackSubRegLiveness(Reg)) {
-          LiveInterval &LI = getInterval(Reg);
-          if (!LI.hasSubRanges()) {
-            // If the new instructions refer to subregs but the old instructions
-            // did not, throw away any old live interval so it will be
-            // recomputed with subranges.
-            removeInterval(Reg);
-          } else if (MO.isDef()) {
-            // Similarly if a subreg def has no precise subrange match then
-            // assume we need to recompute all subranges.
-            unsigned SubReg = MO.getSubReg();
-            LaneBitmask Mask = TRI->getSubRegIndexLaneMask(SubReg);
-            if (llvm::none_of(LI.subranges(),
-                              [Mask](LiveInterval::SubRange &SR) {
-                                return SR.LaneMask == Mask;
-                              })) {
-              removeInterval(Reg);
-            }
-          }
-        }
         if (!hasInterval(Reg)) {
           createAndComputeVirtRegInterval(Reg);
           // Don't bother to repair a freshly calculated live interval.

@@ -574,8 +574,6 @@ void TargetPassConfig::addFastRegAlloc() {
 /// optimized register allocation, including coalescing, machine instruction
 /// scheduling, and register allocation itself.
 void TargetPassConfig::addOptimizedRegAlloc() {
-  addPass(&DetectDeadLanesID);
-
   addPass(&InitUndefID);
 
   addPass(&ProcessImplicitDefsID);
@@ -594,21 +592,12 @@ void TargetPassConfig::addOptimizedRegAlloc() {
   addPass(&TwoAddressInstructionPassID);
   addPass(&RegisterCoalescerID);
 
-  // The machine scheduler may accidentally create disconnected components
-  // when moving subregister definitions around, avoid this by splitting them to
-  // separate vregs before. Splitting can also improve reg. allocation quality.
-  addPass(&RenameIndependentSubregsID);
-
   // PreRA instruction scheduling.
   addPass(&MachineSchedulerID);
 
   if (addRegAssignAndRewriteOptimized()) {
     // Perform stack slot coloring and post-ra machine LICM.
     addPass(&StackSlotColoringID);
-
-    // Allow targets to expand pseudo instructions depending on the choice of
-    // registers before MachineCopyPropagation.
-    addPostRewrite();
 
     // Copy propagate to forward register uses and try to eliminate COPYs that
     // were not coalesced.

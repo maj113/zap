@@ -279,7 +279,6 @@ public:
   void addMachineSSAOptimization() override;
   bool addILPOpts() override;
   void addPreRegAlloc() override;
-  void addPostRewrite() override;
   void addPostRegAlloc() override;
   void addPreSched2() override;
   void addPreEmitPass() override;
@@ -422,10 +421,6 @@ void AArch64PassConfig::addPreRegAlloc() {
   // Change dead register definitions to refer to the zero register.
   if (TM->getOptLevel() != CodeGenOptLevel::None)
     addPass(createAArch64DeadRegisterDefinitions());
-}
-
-void AArch64PassConfig::addPostRewrite() {
-  addPass(createAArch64SRLTDefineSuperRegsLegacyPass());
 }
 
 void AArch64PassConfig::addPostRegAlloc() {

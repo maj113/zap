@@ -180,11 +180,6 @@ public:
   /// Enable the use of the early if conversion pass.
   virtual bool enableEarlyIfConversion() const { return false; }
 
-  /// Enable tracking of subregister liveness in register allocator.
-  /// Please use MachineRegisterInfo::subRegLivenessEnabled() instead where
-  /// possible.
-  virtual bool enableSubRegLiveness() const { return false; }
-
   /// Classify a global function reference. This mainly used to fetch target
   /// special flags for lowering a function address. For example mark a function
   /// call should be plt or pc-related addressing.

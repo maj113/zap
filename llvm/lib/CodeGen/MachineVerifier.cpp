@@ -1279,8 +1279,8 @@ MachineVerifier::visitMachineOperand(const MachineOperand *MO, unsigned MONum) {
         // getVRegDef can never fail and return null on a generic register.
         //
         // FIXME: This restriction should probably be broadened to all SSA
-        // MIR. However, DetectDeadLanes/ProcessImplicitDefs technically still
-        // run on the SSA function just before phi elimination.
+        // MIR. However, ProcessImplicitDefs technically still runs on the SSA
+        // function just before phi elimination.
         if (MO->isUndef())
           report("Generic virtual register use cannot be undef", MO, MONum);
 
@@ -1517,9 +1517,6 @@ void MachineVerifier::checkLiveness(const MachineOperand *MO, unsigned MONum) {
   if (LiveInts && Reg.isVirtual()) {
     if (LiveInts->hasInterval(Reg)) {
       LI = &LiveInts->getInterval(Reg);
-      if (SubRegIdx != 0 && (MO->isDef() || !MO->isUndef()) && !LI->empty() &&
-          !LI->hasSubRanges() && MRI->shouldTrackSubRegLiveness(Reg))
-        report("Live interval for subreg operand has no subranges", MO, MONum);
     } else {
       report("Virtual register has no live interval", MO, MONum);
     }
@@ -2257,7 +2254,6 @@ void MachineVerifier::verifyLiveRangeSegment(const LiveRange &LR,
       // A live segment can end with either a redefinition, a kill flag on a
       // use, or a dead flag on a def.
       bool hasRead = false;
-      bool hasSubRegDef = false;
       bool hasDeadDef = false;
       for (ConstMIBundleOperands MOI(*MI); MOI.isValid(); ++MOI) {
         if (!MOI->isReg() || MOI->getReg() != VRegOrUnit.asVirtualReg())
@@ -2266,13 +2262,11 @@ void MachineVerifier::verifyLiveRangeSegment(const LiveRange &LR,
         LaneBitmask SLM =
             Sub != 0 ? TRI->getSubRegIndexLaneMask(Sub) : LaneBitmask::getAll();
         if (MOI->isDef()) {
-          if (Sub != 0) {
-            hasSubRegDef = true;
-            // An operand %0:sub0 reads %0:sub1..n. Invert the lane
-            // mask for subregister defs. Read-undef defs will be handled by
-            // readsReg below.
+          // An operand %0:sub0 reads %0:sub1..n. Invert the lane
+          // mask for subregister defs. Read-undef defs will be handled by
+          // readsReg below.
+          if (Sub != 0)
             SLM = ~SLM;
-          }
           if (MOI->isDead())
             hasDeadDef = true;
         }
@@ -2294,15 +2288,10 @@ void MachineVerifier::verifyLiveRangeSegment(const LiveRange &LR,
         }
       } else {
         if (!hasRead) {
-          // When tracking subregister liveness, the main range must start new
-          // values on partial register writes, even if there is no read.
-          if (!MRI->shouldTrackSubRegLiveness(VRegOrUnit.asVirtualReg()) ||
-              LaneMask.any() || !hasSubRegDef) {
-            report("Instruction ending live segment doesn't read the register",
-                   MI);
-            report_context(LR, VRegOrUnit, LaneMask);
-            report_context(S);
-          }
+          report("Instruction ending live segment doesn't read the register",
+                 MI);
+          report_context(LR, VRegOrUnit, LaneMask);
+          report_context(S);
         }
       }
     }

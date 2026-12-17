@@ -1431,16 +1431,9 @@ bool RegisterCoalescer::reMaterializeDef(const CoalescerPair &CP,
                                        MO.getReg())))));
         NewMIImplDefs.push_back({i, MO.getReg()});
       } else {
-        assert(MO.getReg() == NewMI.getOperand(0).getReg());
-
         // We're only expecting another def of the main output, so the range
         // should get updated with the regular output range.
-        //
-        // FIXME: The range updating below probably needs updating to look at
-        // the super register if subranges are tracked.
-        assert(!MRI->shouldTrackSubRegLiveness(DstReg) &&
-               "subrange update for implicit-def of super register may not be "
-               "properly handled");
+        assert(MO.getReg() == NewMI.getOperand(0).getReg());
       }
     }
   }
@@ -1480,17 +1473,8 @@ bool RegisterCoalescer::reMaterializeDef(const CoalescerPair &CP,
     //    %3:reg = COPY %2                     ; Copy full reg
     //    .... = SOMEINSTR %3:reg              ; Use full reg
     //
-    // there are no subranges for %3 so after rematerialization we need
-    // to explicitly create them. Undefined subranges are removed later on.
-    if (NewIdx && !DstInt.hasSubRanges() &&
-        MRI->shouldTrackSubRegLiveness(DstReg)) {
-      LaneBitmask FullMask = MRI->getMaxLaneMaskForVReg(DstReg);
-      LaneBitmask UsedLanes = TRI->getSubRegIndexLaneMask(NewIdx);
-      LaneBitmask UnusedLanes = FullMask & ~UsedLanes;
-      VNInfo::Allocator &Alloc = LIS->getVNInfoAllocator();
-      DstInt.createSubRangeFrom(Alloc, UsedLanes, DstInt);
-      DstInt.createSubRangeFrom(Alloc, UnusedLanes, DstInt);
-    }
+    // there are no subranges for %3. Subregister liveness is not tracked, so
+    // none are created.
 
     // Add dead subregister definitions if we are defining the whole register
     // but only part of it is live.
@@ -1893,31 +1877,6 @@ void RegisterCoalescer::updateRegDefsUses(Register SrcReg, Register DstReg,
       // versa.
       if (SubIdx && MO.isDef())
         MO.setIsUndef(!Reads);
-
-      // A subreg use of a partially undef (super) register may be a complete
-      // undef use now and then has to be marked that way.
-      if (MO.isUse() && !MO.isUndef() && !DstIsPhys) {
-        unsigned SubUseIdx = TRI->composeSubRegIndices(SubIdx, MO.getSubReg());
-        if (SubUseIdx != 0 && MRI->shouldTrackSubRegLiveness(DstReg)) {
-          if (!DstInt->hasSubRanges()) {
-            BumpPtrAllocator &Allocator = LIS->getVNInfoAllocator();
-            LaneBitmask FullMask = MRI->getMaxLaneMaskForVReg(DstInt->reg());
-            LaneBitmask UsedLanes = TRI->getSubRegIndexLaneMask(SubIdx);
-            LaneBitmask UnusedLanes = FullMask & ~UsedLanes;
-            DstInt->createSubRangeFrom(Allocator, UsedLanes, *DstInt);
-            // The unused lanes are just empty live-ranges at this point.
-            // It is the caller responsibility to set the proper
-            // dead segments if there is an actual dead def of the
-            // unused lanes. This may happen with rematerialization.
-            DstInt->createSubRange(Allocator, UnusedLanes);
-          }
-          SlotIndex MIIdx = UseMI->isDebugInstr()
-                                ? LIS->getSlotIndexes()->getIndexBefore(*UseMI)
-                                : LIS->getInstructionIndex(*UseMI);
-          SlotIndex UseIdx = MIIdx.getRegSlot(true);
-          addUndefFlag(*DstInt, UseIdx, MO, SubUseIdx);
-        }
-      }
 
       if (DstIsPhys)
         MO.substPhysReg(DstReg, *TRI);
@@ -3690,11 +3649,10 @@ RegisterCoalescer::joinVirtRegs(CoalescerPair &CP) {
   SmallVector<VNInfo *, 16> NewVNInfo;
   LiveInterval &RHS = LIS->getInterval(CP.getSrcReg());
   LiveInterval &LHS = LIS->getInterval(CP.getDstReg());
-  bool TrackSubRegLiveness = MRI->shouldTrackSubRegLiveness(*CP.getNewRC());
   JoinVals RHSVals(RHS, CP.getSrcReg(), CP.getSrcIdx(), LaneBitmask::getNone(),
-                   NewVNInfo, CP, LIS, TRI, false, TrackSubRegLiveness);
+                   NewVNInfo, CP, LIS, TRI, false, false);
   JoinVals LHSVals(LHS, CP.getDstReg(), CP.getDstIdx(), LaneBitmask::getNone(),
-                   NewVNInfo, CP, LIS, TRI, false, TrackSubRegLiveness);
+                   NewVNInfo, CP, LIS, TRI, false, false);
 
   LLVM_DEBUG(dbgs() << "\t\tRHS = " << RHS << "\n\t\tLHS = " << LHS << '\n');
 
@@ -3761,13 +3719,6 @@ RegisterCoalescer::joinVirtRegs(CoalescerPair &CP) {
 
     LHSVals.pruneSubRegValues(LHS, ShrinkMask, PHIKills);
     RHSVals.pruneSubRegValues(LHS, ShrinkMask, PHIKills);
-  } else if (TrackSubRegLiveness && !CP.getDstIdx() && CP.getSrcIdx()) {
-    LHS.createSubRangeFrom(LIS->getVNInfoAllocator(),
-                           CP.getNewRC()->getLaneMask(), LHS);
-    mergeSubRangeInto(LHS, RHS, TRI->getSubRegIndexLaneMask(CP.getSrcIdx()), CP,
-                      CP.getDstIdx());
-    LHSVals.pruneMainSegments(LHS, ShrinkMainRange);
-    LHSVals.pruneSubRegValues(LHS, ShrinkMask, PHIKills);
   }
 
   // The merging algorithm in LiveInterval::join() can't handle conflicting
@@ -4336,22 +4287,9 @@ bool RegisterCoalescer::run(MachineFunction &fn) {
                         << TRI->getRegClassName(MRI->getRegClass(Reg)) << '\n');
 
       LiveInterval &LI = LIS->getInterval(Reg);
-      if (LI.hasSubRanges()) {
-        // If the inflated register class does not support subregisters anymore
-        // remove the subranges.
-        if (!MRI->shouldTrackSubRegLiveness(Reg)) {
-          LI.clearSubRanges();
-        } else {
-#ifndef NDEBUG
-          LaneBitmask MaxMask = MRI->getMaxLaneMaskForVReg(Reg);
-          // If subranges are still supported, then the same subregs
-          // should still be supported.
-          for (LiveInterval::SubRange &S : LI.subranges()) {
-            assert((S.LaneMask & ~MaxMask).none());
-          }
-#endif
-        }
-      }
+      // Subregister liveness is not tracked: remove the subranges.
+      if (LI.hasSubRanges())
+        LI.clearSubRanges();
     }
   }
 

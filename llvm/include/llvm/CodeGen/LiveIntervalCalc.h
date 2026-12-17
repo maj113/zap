@@ -57,9 +57,7 @@ public:
   }
 
   /// Calculates liveness for the register specified in live interval @p LI.
-  /// Creates subregister live ranges as needed if subreg liveness tracking is
-  /// enabled.
-  LLVM_ABI void calculate(LiveInterval &LI, bool TrackSubRegs);
+  LLVM_ABI void calculate(LiveInterval &LI);
 
   /// For live interval \p LI with correct SubRanges construct matching
   /// information for the main live range. Expects the main live range to not

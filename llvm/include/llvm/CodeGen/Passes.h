@@ -117,9 +117,6 @@ LLVM_ABI extern const PassInfo &UnreachableMachineBlockElimID;
 /// DeadMachineInstructionElim - This pass removes dead machine instructions.
 LLVM_ABI extern const PassInfo &DeadMachineInstructionElimID;
 
-/// This pass adds dead/undef flags after analyzing subregister lanes.
-LLVM_ABI extern const PassInfo &DetectDeadLanesID;
-
 /// This pass perform post-ra machine sink for COPY instructions.
 LLVM_ABI extern const PassInfo &PostRAMachineSinkingID;
 
@@ -303,11 +300,6 @@ createGlobalMergePass(const TargetMachine *TM, unsigned MaximalOffset,
                       bool MergeExternalByDefault = false,
                       bool MergeConstantByDefault = false,
                       bool MergeConstAggressiveByDefault = false);
-
-/// This pass detects subregister lanes in a virtual register that are used
-/// independently of other lanes and splits them into separate virtual
-/// registers.
-LLVM_ABI extern const PassInfo &RenameIndependentSubregsID;
 
 /// This pass is executed POST-RA to collect which physical registers are
 /// preserved by given machine function.

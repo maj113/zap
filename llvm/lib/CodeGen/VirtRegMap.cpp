@@ -20,7 +20,6 @@
 #include "llvm/CodeGen/LiveDebugVariables.h"
 #include "llvm/CodeGen/LiveInterval.h"
 #include "llvm/CodeGen/LiveIntervals.h"
-#include "llvm/CodeGen/LiveRegMatrix.h"
 #include "llvm/CodeGen/LiveStacks.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
@@ -182,26 +181,21 @@ class VirtRegRewriter {
   MachineRegisterInfo *MRI = nullptr;
   SlotIndexes *Indexes = nullptr;
   LiveIntervals *LIS = nullptr;
-  LiveRegMatrix *LRM = nullptr;
   VirtRegMap *VRM = nullptr;
   LiveDebugVariables *DebugVars = nullptr;
   DenseSet<Register> RewriteRegs;
 
   void rewrite();
   void addMBBLiveIns();
-  bool readsUndefSubreg(const MachineInstr &MI, const MachineOperand &MO) const;
   void addLiveInsForSubRanges(const LiveInterval &LI, MCRegister PhysReg) const;
   void handleIdentityCopy(MachineInstr &MI);
   void expandCopyBundle(MachineInstr &MI) const;
   bool subRegLiveThrough(const MachineInstr &MI, MCRegister SuperPhysReg) const;
-  LaneBitmask liveOutUndefPhiLanesForUndefSubregDef(
-      const LiveInterval &LI, const MachineBasicBlock &MBB, unsigned SubReg,
-      MCRegister PhysReg, const MachineInstr &MI) const;
 
 public:
-  VirtRegRewriter(SlotIndexes *Indexes, LiveIntervals *LIS, LiveRegMatrix *LRM,
-                  VirtRegMap *VRM, LiveDebugVariables *DebugVars)
-      : Indexes(Indexes), LIS(LIS), LRM(LRM), VRM(VRM), DebugVars(DebugVars) {}
+  VirtRegRewriter(SlotIndexes *Indexes, LiveIntervals *LIS, VirtRegMap *VRM,
+                  LiveDebugVariables *DebugVars)
+      : Indexes(Indexes), LIS(LIS), VRM(VRM), DebugVars(DebugVars) {}
 
   bool run(MachineFunction &);
 };
@@ -236,19 +230,17 @@ void VirtRegRewriterLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.addRequired<LiveStacksWrapperLegacy>();
   AU.addPreserved<LiveStacksWrapperLegacy>();
   AU.addRequired<VirtRegMapWrapperLegacy>();
-  AU.addRequired<LiveRegMatrixWrapperLegacy>();
   MachineFunctionPass::getAnalysisUsage(AU);
 }
 
 bool VirtRegRewriterLegacy::runOnMachineFunction(MachineFunction &MF) {
   VirtRegMap &VRM = getAnalysis<VirtRegMapWrapperLegacy>().getVRM();
   LiveIntervals &LIS = getAnalysis<LiveIntervalsWrapperPass>().getLIS();
-  LiveRegMatrix &LRM = getAnalysis<LiveRegMatrixWrapperLegacy>().getLRM();
   SlotIndexes &Indexes = getAnalysis<SlotIndexesWrapperPass>().getSI();
   LiveDebugVariables &DebugVars =
       getAnalysis<LiveDebugVariablesWrapperLegacy>().getLDV();
 
-  VirtRegRewriter R(&Indexes, &LIS, &LRM, &VRM, &DebugVars);
+  VirtRegRewriter R(&Indexes, &LIS, &VRM, &DebugVars);
   return R.run(MF);
 }
 
@@ -364,33 +356,6 @@ void VirtRegRewriter::addMBBLiveIns() {
   // each MBB's LiveIns set before calling addLiveIn on them.
   for (MachineBasicBlock &MBB : *MF)
     MBB.sortUniqueLiveIns();
-}
-
-/// Returns true if the given machine operand \p MO of \p MI only reads
-/// undefined lanes.  The function only works for use operands with a
-/// subregister set.
-bool VirtRegRewriter::readsUndefSubreg(const MachineInstr &MI,
-                                       const MachineOperand &MO) const {
-  // Shortcut if the operand is already marked undef.
-  if (MO.isUndef())
-    return true;
-
-  Register Reg = MO.getReg();
-  const LiveInterval &LI = LIS->getInterval(Reg);
-  SlotIndex BaseIndex = LIS->getInstructionIndex(MI);
-  // This code is only meant to handle reading undefined subregisters which
-  // we couldn't properly detect before.
-  assert(LI.liveAt(BaseIndex) &&
-         "Reads of completely dead register should be marked undef already");
-  unsigned SubRegIdx = MO.getSubReg();
-  assert(SubRegIdx != 0 && LI.hasSubRanges());
-  LaneBitmask UseMask = TRI->getSubRegIndexLaneMask(SubRegIdx);
-  // See if any of the relevant subregister liveranges is defined at this point.
-  for (const LiveInterval::SubRange &SR : LI.subranges()) {
-    if ((SR.LaneMask & UseMask).any() && SR.liveAt(BaseIndex))
-      return false;
-  }
-  return true;
 }
 
 void VirtRegRewriter::handleIdentityCopy(MachineInstr &MI) {
@@ -520,42 +485,7 @@ bool VirtRegRewriter::subRegLiveThrough(const MachineInstr &MI,
   return false;
 }
 
-/// Compute a lanemask for undef lanes which need to be preserved out of the
-/// defining block for a register assignment for a subregister def. \p PhysReg
-/// is assigned to \p LI, which is the main range.
-LaneBitmask VirtRegRewriter::liveOutUndefPhiLanesForUndefSubregDef(
-    const LiveInterval &LI, const MachineBasicBlock &MBB, unsigned SubReg,
-    MCRegister PhysReg, const MachineInstr &MI) const {
-  LaneBitmask UndefMask = ~TRI->getSubRegIndexLaneMask(SubReg);
-  LaneBitmask LiveOutUndefLanes;
-
-  for (const LiveInterval::SubRange &SR : LI.subranges()) {
-    // Figure out which lanes are undef live into a successor.
-    LaneBitmask NeedImpDefLanes = UndefMask & SR.LaneMask;
-    if (NeedImpDefLanes.any() && !LIS->isLiveOutOfMBB(SR, &MBB)) {
-      for (const MachineBasicBlock *Succ : MBB.successors()) {
-        if (LIS->isLiveInToMBB(SR, Succ))
-          LiveOutUndefLanes |= NeedImpDefLanes;
-      }
-    }
-  }
-
-  SlotIndex MIIndex = LIS->getInstructionIndex(MI);
-  SlotIndex BeforeMIUses = MIIndex.getBaseIndex();
-  LaneBitmask InterferingLanes =
-      LRM->checkInterferenceLanes(BeforeMIUses, MIIndex.getRegSlot(), PhysReg);
-  LiveOutUndefLanes &= ~InterferingLanes;
-
-  LLVM_DEBUG(if (LiveOutUndefLanes.any()) {
-    dbgs() << "Need live out undef defs for " << printReg(PhysReg)
-           << LiveOutUndefLanes << " from " << printMBBReference(MBB) << '\n';
-  });
-
-  return LiveOutUndefLanes;
-}
-
 void VirtRegRewriter::rewrite() {
-  bool NoSubRegLiveness = !MRI->subRegLivenessEnabled();
   SmallVector<Register, 8> SuperDeads;
   SmallVector<Register, 8> SuperDefs;
   SmallVector<Register, 8> SuperKills;
@@ -584,57 +514,19 @@ void VirtRegRewriter::rewrite() {
         // Preserve semantics of sub-register operands.
         unsigned SubReg = MO.getSubReg();
         if (SubReg != 0) {
-          if (NoSubRegLiveness || !MRI->shouldTrackSubRegLiveness(VirtReg)) {
-            // A virtual register kill refers to the whole register, so we may
-            // have to add implicit killed operands for the super-register.  A
-            // partial redef always kills and redefines the super-register.
-            if ((MO.readsReg() && (MO.isDef() || MO.isKill())) ||
-                (MO.isDef() && subRegLiveThrough(MI, PhysReg)))
-              SuperKills.push_back(PhysReg);
+          // A virtual register kill refers to the whole register, so we may
+          // have to add implicit killed operands for the super-register.  A
+          // partial redef always kills and redefines the super-register.
+          if ((MO.readsReg() && (MO.isDef() || MO.isKill())) ||
+              (MO.isDef() && subRegLiveThrough(MI, PhysReg)))
+            SuperKills.push_back(PhysReg);
 
-            if (MO.isDef()) {
-              // Also add implicit defs for the super-register.
-              if (MO.isDead())
-                SuperDeads.push_back(PhysReg);
-              else
-                SuperDefs.push_back(PhysReg);
-            }
-          } else {
-            if (MO.isUse()) {
-              if (readsUndefSubreg(MI, MO))
-                // We need to add an <undef> flag if the subregister is
-                // completely undefined (and we are not adding super-register
-                // defs).
-                MO.setIsUndef(true);
-            } else if (!MO.isDead()) {
-              assert(MO.isDef());
-              if (MO.isUndef()) {
-                const LiveInterval &LI = LIS->getInterval(VirtReg);
-
-                LaneBitmask LiveOutUndefLanes =
-                    liveOutUndefPhiLanesForUndefSubregDef(LI, *MBBI, SubReg,
-                                                          PhysReg, MI);
-                if (LiveOutUndefLanes.any()) {
-                  SmallVector<unsigned, 16> CoveringIndexes;
-
-                  // TODO: Just use one super register def if none of the lanes
-                  // are needed?
-                  if (!TRI->getCoveringSubRegIndexes(MRI->getRegClass(VirtReg),
-                                                     LiveOutUndefLanes,
-                                                     CoveringIndexes))
-                    llvm_unreachable(
-                        "cannot represent required subregister defs");
-
-                  // Try to represent the minimum needed live out def as a
-                  // sequence of subregister defs.
-                  //
-                  // FIXME: It would be better if we could directly represent
-                  // liveness with a lanemask instead of spamming operands.
-                  for (unsigned SubIdx : CoveringIndexes)
-                    SuperDefs.push_back(TRI->getSubReg(PhysReg, SubIdx));
-                }
-              }
-            }
+          if (MO.isDef()) {
+            // Also add implicit defs for the super-register.
+            if (MO.isDead())
+              SuperDeads.push_back(PhysReg);
+            else
+              SuperDefs.push_back(PhysReg);
           }
 
           // The def undef and def internal flags only make sense for

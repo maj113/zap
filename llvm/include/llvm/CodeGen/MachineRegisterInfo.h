@@ -66,9 +66,6 @@ private:
   MachineFunction *MF;
   SmallPtrSet<Delegate *, 1> TheDelegates;
 
-  /// True if subregister liveness is tracked.
-  const bool TracksSubRegLiveness;
-
   /// VRegInfo - Information we keep for each virtual register.
   ///
   /// Each element in this list contains the register class of the vreg and the
@@ -210,19 +207,6 @@ public:
   /// information.
   void invalidateLiveness() { MF->getProperties().resetTracksLiveness(); }
 
-  /// Returns true if liveness for register class @p RC should be tracked at
-  /// the subregister level.
-  bool shouldTrackSubRegLiveness(const TargetRegisterClass &RC) const {
-    return subRegLivenessEnabled() && RC.HasDisjunctSubRegs;
-  }
-  bool shouldTrackSubRegLiveness(Register VReg) const {
-    assert(VReg.isVirtual() && "Must pass a VReg");
-    const TargetRegisterClass *RC = getRegClassOrNull(VReg);
-    return LLVM_LIKELY(RC) ? shouldTrackSubRegLiveness(*RC) : false;
-  }
-  bool subRegLivenessEnabled() const {
-    return TracksSubRegLiveness;
-  }
 
   //===--------------------------------------------------------------------===//
   // Register Info

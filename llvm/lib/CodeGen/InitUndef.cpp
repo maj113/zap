@@ -21,13 +21,6 @@
 // should model the constraint right, but before we model the constraint right,
 // it's the only way to prevent that happen.
 //
-// When we enable the subregister liveness option, it will also trigger the same
-// issue due to the partial of register is undef. If we pseudoinit the whole
-// register, then it will generate redundant COPY instruction. Currently, it
-// will generate INSERT_SUBREG to make sure the whole register is occupied
-// when program encounter operation that has early-clobber constraint.
-//
-//
 // See also: https://github.com/llvm/llvm-project/issues/50157
 //
 // Additionally, this pass rewrites tied operands of instructions
@@ -38,9 +31,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/ADT/SmallSet.h"
-#include "llvm/ADT/SmallVector.h"
-#include "llvm/CodeGen/DetectDeadLanes.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
@@ -79,20 +69,12 @@ class InitUndef {
   const TargetInstrInfo *TII;
   MachineRegisterInfo *MRI;
   const TargetSubtargetInfo *ST;
-  const TargetRegisterInfo *TRI;
-
-  // Newly added vregs, assumed to be fully rewritten
-  SmallSet<Register, 8> NewRegs;
-  SmallVector<MachineInstr *, 8> DeadInsts;
 
 public:
   bool run(MachineFunction &MF);
 
 private:
-  bool processBasicBlock(MachineFunction &MF, MachineBasicBlock &MBB,
-                         const DeadLaneDetector *DLD);
-  bool handleSubReg(MachineFunction &MF, MachineInstr &MI,
-                    const DeadLaneDetector &DLD);
+  bool processBasicBlock(MachineBasicBlock &MBB);
   bool fixupIllOperand(MachineInstr *MI, MachineOperand &MO);
   bool handleReg(MachineInstr *MI);
 };
@@ -132,74 +114,6 @@ bool InitUndef::handleReg(MachineInstr *MI) {
   return Changed;
 }
 
-bool InitUndef::handleSubReg(MachineFunction &MF, MachineInstr &MI,
-                             const DeadLaneDetector &DLD) {
-  bool Changed = false;
-
-  for (MachineOperand &UseMO : MI.uses()) {
-    if (!UseMO.isReg())
-      continue;
-    if (!UseMO.getReg().isVirtual())
-      continue;
-    if (UseMO.isTied())
-      continue;
-
-    Register Reg = UseMO.getReg();
-    if (NewRegs.count(Reg))
-      continue;
-    DeadLaneDetector::VRegInfo Info = DLD.getVRegInfo(Reg.virtRegIndex());
-
-    if (Info.UsedLanes == Info.DefinedLanes)
-      continue;
-
-    const TargetRegisterClass *TargetRegClass = MRI->getRegClass(Reg);
-
-    LaneBitmask NeedDef = Info.UsedLanes & ~Info.DefinedLanes;
-
-    LLVM_DEBUG({
-      dbgs() << "Instruction has undef subregister.\n";
-      dbgs() << printReg(Reg, nullptr)
-             << " Used: " << PrintLaneMask(Info.UsedLanes)
-             << " Def: " << PrintLaneMask(Info.DefinedLanes)
-             << " Need Def: " << PrintLaneMask(NeedDef) << "\n";
-    });
-
-    SmallVector<unsigned> SubRegIndexNeedInsert;
-    TRI->getCoveringSubRegIndexes(TargetRegClass, NeedDef,
-                                  SubRegIndexNeedInsert);
-
-    // It's not possible to create the INIT_UNDEF when there is no register
-    // class associated for the subreg. This may happen for artificial subregs
-    // that are not directly addressable.
-    if (any_of(SubRegIndexNeedInsert, [&](unsigned Ind) -> bool {
-          return !TRI->getSubRegisterClass(TargetRegClass, Ind);
-        }))
-      continue;
-
-    Register LatestReg = Reg;
-    for (auto ind : SubRegIndexNeedInsert) {
-      Changed = true;
-      const TargetRegisterClass *SubRegClass =
-          TRI->getSubRegisterClass(TargetRegClass, ind);
-      Register TmpInitSubReg = MRI->createVirtualRegister(SubRegClass);
-      LLVM_DEBUG(dbgs() << "Register Class ID" << SubRegClass->getID() << "\n");
-      BuildMI(*MI.getParent(), &MI, MI.getDebugLoc(),
-              TII->get(TargetOpcode::INIT_UNDEF), TmpInitSubReg);
-      Register NewReg = MRI->createVirtualRegister(TargetRegClass);
-      BuildMI(*MI.getParent(), &MI, MI.getDebugLoc(),
-              TII->get(TargetOpcode::INSERT_SUBREG), NewReg)
-          .addReg(LatestReg)
-          .addReg(TmpInitSubReg)
-          .addImm(ind);
-      LatestReg = NewReg;
-    }
-
-    UseMO.setReg(LatestReg);
-  }
-
-  return Changed;
-}
-
 bool InitUndef::fixupIllOperand(MachineInstr *MI, MachineOperand &MO) {
 
   LLVM_DEBUG(
@@ -217,8 +131,7 @@ bool InitUndef::fixupIllOperand(MachineInstr *MI, MachineOperand &MO) {
   return true;
 }
 
-bool InitUndef::processBasicBlock(MachineFunction &MF, MachineBasicBlock &MBB,
-                                  const DeadLaneDetector *DLD) {
+bool InitUndef::processBasicBlock(MachineBasicBlock &MBB) {
   bool Changed = false;
   for (MachineBasicBlock::iterator I = MBB.begin(); I != MBB.end(); ++I) {
     MachineInstr &MI = *I;
@@ -232,9 +145,6 @@ bool InitUndef::processBasicBlock(MachineFunction &MF, MachineBasicBlock &MBB,
         const TargetRegisterClass *RC =
             TII->getRegClass(MI.getDesc(), UseOpIdx);
         Register NewDest = MRI->createVirtualRegister(RC);
-        // We don't have a way to update dead lanes, so keep track of the
-        // new register so that we avoid querying it later.
-        NewRegs.insert(NewDest);
         BuildMI(MBB, I, I->getDebugLoc(), TII->get(TargetOpcode::IMPLICIT_DEF),
                 NewDest);
         UseMO.setReg(NewDest);
@@ -242,11 +152,8 @@ bool InitUndef::processBasicBlock(MachineFunction &MF, MachineBasicBlock &MBB,
       }
     }
 
-    if (isEarlyClobberMI(MI)) {
-      if (MRI->subRegLivenessEnabled())
-        Changed |= handleSubReg(MF, MI, *DLD);
+    if (isEarlyClobberMI(MI))
       Changed |= handleReg(&MI);
-    }
   }
   return Changed;
 }
@@ -259,22 +166,9 @@ bool InitUndef::run(MachineFunction &MF) {
   ST = &MF.getSubtarget();
   MRI = &MF.getRegInfo();
   TII = ST->getInstrInfo();
-  TRI = MRI->getTargetRegisterInfo();
 
   bool Changed = false;
-  std::unique_ptr<DeadLaneDetector> DLD;
-  if (MRI->subRegLivenessEnabled()) {
-    DLD = std::make_unique<DeadLaneDetector>(MRI, TRI);
-    DLD->computeSubRegisterLaneBitInfo();
-  }
-
   for (MachineBasicBlock &BB : MF)
-    Changed |= processBasicBlock(MF, BB, DLD.get());
-
-  for (auto *DeadMI : DeadInsts)
-    DeadMI->eraseFromParent();
-  DeadInsts.clear();
-  NewRegs.clear();
-
+    Changed |= processBasicBlock(BB);
   return Changed;
 }

@@ -184,7 +184,7 @@ library LLVMDebugInfoDWARF llvm/lib/DebugInfo/DWARF/ DWARFAbbreviationDeclaratio
 library LLVMCodeGen llvm/lib/CodeGen/ AllocationOrder Analysis AssignmentTrackingAnalysis
     AtomicExpandPass BranchFolding BranchRelaxation BreakFalseDeps CalcSpillWeights
     CallingConvLower CFGuardLongjmp CFIFixup CFIInstrInserter CodeGenCommonISel
-    CodeGenPrepare ComplexDeinterleavingPass CriticalAntiDepBreaker DeadMachineInstructionElim DetectDeadLanes
+    CodeGenPrepare ComplexDeinterleavingPass CriticalAntiDepBreaker DeadMachineInstructionElim
     DwarfEHPrepare EarlyIfConversion EdgeBundles EHContGuardTargets ExecutionDomainFix ExpandIRInsts
     ExpandPostRAPseudos ExpandReductions FEntryInserter FinalizeISel FuncletLayout
     GlobalMerge IndirectBrExpandPass InitUndef IPRACalleeSaves InlineAsmPrepare InlineSpiller InterferenceCache
@@ -204,7 +204,7 @@ library LLVMCodeGen llvm/lib/CodeGen/ AllocationOrder Analysis AssignmentTrackin
     PreISelIntrinsicLowering ProcessImplicitDefs PrologEpilogInserter PseudoSourceValue
     ReachingDefAnalysis RegAllocBase RegAllocEvictionAdvisor RegAllocFast RegAllocGreedy
     RegAllocPriorityAdvisor RegisterClassInfo RegisterCoalescer RegisterPressure RegisterScavenging
-    RemoveRedundantDebugValues RenameIndependentSubregs RegisterUsageInfo RegUsageInfoCollector
+    RemoveRedundantDebugValues RegisterUsageInfo RegUsageInfoCollector
     RegUsageInfoPropagate RemoveLoadsIntoFakeUses ReplaceWithVeclib ScheduleDAG ScheduleDAGInstrs
     ScoreboardHazardRecognizer SelectOptimize ShrinkWrap SjLjEHPrepare SlotIndexes SpillPlacement SplitKit
     StackColoring StackProtector StackSlotColoring StaticDataSplitter StaticDataAnnotator SwitchLoweringUtils
@@ -297,7 +297,7 @@ library LLVMAArch64CodeGen llvm/lib/Target/AArch64/ AArch64A57FPLoadBalancing AA
     AArch64PromoteConstant AArch64PTrueCoalescing AArch64RegisterInfo
     AArch64SLSHardening AArch64SelectionDAGInfo AArch64SpeculationHardening AArch64StorePairSuppress
     AArch64Subtarget AArch64TargetMachine AArch64TargetObjectFile AArch64TargetTransformInfo
-    SVEShuffleOpts AArch64SRLTDefineSuperRegs AArch64PrologueEpilogue
+    SVEShuffleOpts AArch64PrologueEpilogue
     INCLUDES ${generated}/llvm/lib/Target/AArch64 llvm/lib/Target/AArch64 FLAGS
     linux:-fvisibility=hidden DEPENDS llvm_tables aarch64_tables
 library LLVMWindowsManifest llvm/lib/WindowsManifest/ WindowsManifestMerger

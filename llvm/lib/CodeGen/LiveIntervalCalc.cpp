@@ -38,7 +38,7 @@ static void createDeadDef(SlotIndexes &Indexes, VNInfo::Allocator &Alloc,
   LR.createDeadDef(DefIdx, Alloc);
 }
 
-void LiveIntervalCalc::calculate(LiveInterval &LI, bool TrackSubRegs) {
+void LiveIntervalCalc::calculate(LiveInterval &LI) {
   const MachineRegisterInfo *MRI = getRegInfo();
   SlotIndexes *Indexes = getIndexes();
   VNInfo::Allocator *Alloc = getVNAlloc();
@@ -55,7 +55,7 @@ void LiveIntervalCalc::calculate(LiveInterval &LI, bool TrackSubRegs) {
       continue;
 
     unsigned SubReg = MO.getSubReg();
-    if (LI.hasSubRanges() || (SubReg != 0 && TrackSubRegs)) {
+    if (LI.hasSubRanges()) {
       LaneBitmask SubMask = SubReg != 0 ? TRI.getSubRegIndexLaneMask(SubReg)
                                         : MRI->getMaxLaneMaskForVReg(Reg);
       // If this is the first time we see a subregister def, initialize
