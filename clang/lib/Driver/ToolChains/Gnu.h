@@ -384,26 +384,6 @@ private:
   mutable tools::gcc::Compiler *Compile = nullptr;
 };
 
-class LLVM_LIBRARY_VISIBILITY Generic_ELF : public Generic_GCC {
-  virtual void anchor();
-
-public:
-  Generic_ELF(const Driver &D, const llvm::Triple &Triple,
-              const llvm::opt::ArgList &Args)
-      : Generic_GCC(D, Triple, Args) {}
-
-  void
-  addClangTargetOptions(const llvm::opt::ArgList &DriverArgs,
-                        llvm::opt::ArgStringList &CC1Args,
-                        StringRef BA) const override;
-
-  virtual std::string getDynamicLinker(const llvm::opt::ArgList &Args) const {
-    return {};
-  }
-
-  virtual void addExtraOpts(llvm::opt::ArgStringList &CmdArgs) const {}
-};
-
 } // end namespace toolchains
 } // end namespace driver
 } // end namespace clang

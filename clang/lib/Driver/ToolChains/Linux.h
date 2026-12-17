@@ -16,7 +16,7 @@ namespace clang {
 namespace driver {
 namespace toolchains {
 
-class LLVM_LIBRARY_VISIBILITY Linux : public Generic_ELF {
+class LLVM_LIBRARY_VISIBILITY Linux : public Generic_GCC {
 public:
   Linux(const Driver &D, const llvm::Triple &Triple,
         const llvm::opt::ArgList &Args);
@@ -47,9 +47,14 @@ public:
       types::ID InputType = types::TY_INVALID) const override;
   std::string computeSysRoot() const override;
 
-  std::string getDynamicLinker(const llvm::opt::ArgList &Args) const override;
+  void
+  addClangTargetOptions(const llvm::opt::ArgList &DriverArgs,
+                        llvm::opt::ArgStringList &CC1Args,
+                        StringRef BA) const override;
 
-  void addExtraOpts(llvm::opt::ArgStringList &CmdArgs) const override;
+  std::string getDynamicLinker(const llvm::opt::ArgList &Args) const;
+
+  void addExtraOpts(llvm::opt::ArgStringList &CmdArgs) const;
 
   /// Linker options for every link; all of them are string literals.
   SmallVector<const char *, 8> ExtraOpts;

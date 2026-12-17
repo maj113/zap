@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "Gnu.h"
+#include "Linux.h"
 #include "clang/Driver/CommonArgs.h"
 #include "clang/Driver/Compilation.h"
 #include "clang/Driver/Driver.h"
@@ -244,11 +245,8 @@ void tools::gnutools::Linker::ConstructJob(Compilation &C, const JobAction &JA,
                                            const InputInfoList &Inputs,
                                            const ArgList &Args,
                                            const char *LinkingOutput) const {
-  // FIXME: The Linker class constructor takes a ToolChain and not a
-  // Generic_ELF, so the static_cast might return a reference to a invalid
-  // instance (see PR45061). Ideally, the Linker constructor needs to take a
-  // Generic_ELF instead.
-  const auto &ToolChain = static_cast<const Generic_ELF &>(getToolChain());
+  // Only the Linux tool chain builds this linker (Linux::buildLinker).
+  const auto &ToolChain = static_cast<const Linux &>(getToolChain());
   const Driver &D = ToolChain.getDriver();
 
   const llvm::Triple &Triple = getToolChain().getEffectiveTriple();
@@ -1641,12 +1639,3 @@ Generic_GCC::addLibStdCxxIncludePaths(const llvm::opt::ArgList &DriverArgs,
       DriverArgs, CC1Args, GCCInstallation.getTriple().str());
 }
 
-void Generic_ELF::anchor() {}
-
-void Generic_ELF::addClangTargetOptions(const ArgList &DriverArgs,
-                                        ArgStringList &CC1Args,
-                                        StringRef BA) const {
-  if (!DriverArgs.hasFlag(options::OPT_fuse_init_array,
-                          options::OPT_fno_use_init_array, true))
-    CC1Args.push_back("-fno-use-init-array");
-}

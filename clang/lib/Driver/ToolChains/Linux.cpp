@@ -58,7 +58,7 @@ std::string Linux::getMultiarchTriple(const Driver &D,
 }
 
 Linux::Linux(const Driver &D, const llvm::Triple &Triple, const ArgList &Args)
-    : Generic_ELF(D, Triple, Args) {
+    : Generic_GCC(D, Triple, Args) {
   GCCInstallation.init(Triple, Args);
   Multilibs = GCCInstallation.getMultilibs();
   SelectedMultilibs.assign({GCCInstallation.getMultilib()});
@@ -162,7 +162,7 @@ Linux::Linux(const Driver &D, const llvm::Triple &Triple, const ArgList &Args)
 ToolChain::RuntimeLibType Linux::GetDefaultRuntimeLibType() const {
   if (getTriple().isAndroid())
     return ToolChain::RLT_CompilerRT;
-  return Generic_ELF::GetDefaultRuntimeLibType();
+  return Generic_GCC::GetDefaultRuntimeLibType();
 }
 
 unsigned Linux::GetDefaultDwarfVersion() const {
@@ -211,7 +211,7 @@ std::string Linux::ComputeEffectiveClangTriple(const llvm::opt::ArgList &Args,
                                                StringRef BA,
                                                types::ID InputType) const {
   std::string TripleString =
-      Generic_ELF::ComputeEffectiveClangTriple(Args, BA, InputType);
+      Generic_GCC::ComputeEffectiveClangTriple(Args, BA, InputType);
   // The pauthtest ABI has no triple environment in Zap.
   if (getTriple().isAArch64())
     if (Arg *ABIArg = Args.getLastArg(options::OPT_mabi_EQ);
@@ -375,7 +375,7 @@ bool Linux::IsAArch64OutlineAtomicsDefault(const ArgList &Args) const {
 bool Linux::IsMathErrnoDefault() const {
   if (getTriple().isAndroid() || getTriple().isMusl())
     return false;
-  return Generic_ELF::IsMathErrnoDefault();
+  return Generic_GCC::IsMathErrnoDefault();
 }
 
 void Linux::addProfileRTLibs(const llvm::opt::ArgList &Args,
@@ -392,8 +392,15 @@ void Linux::addExtraOpts(llvm::opt::ArgStringList &CmdArgs) const {
   CmdArgs.append(ExtraOpts.begin(), ExtraOpts.end());
 }
 
+void Linux::addClangTargetOptions(const ArgList &DriverArgs,
+                                  ArgStringList &CC1Args, StringRef BA) const {
+  if (!DriverArgs.hasFlag(options::OPT_fuse_init_array,
+                          options::OPT_fno_use_init_array, true))
+    CC1Args.push_back("-fno-use-init-array");
+}
+
 const char *Linux::getDefaultLinker() const {
   if (getTriple().isAndroid())
     return "ld.lld";
-  return Generic_ELF::getDefaultLinker();
+  return Generic_GCC::getDefaultLinker();
 }
