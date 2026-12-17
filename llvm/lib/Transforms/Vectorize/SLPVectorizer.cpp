@@ -13893,7 +13893,9 @@ void BoUpSLP::transformNodes() {
 /// end of the process, to reduce the number of emitted instructions and further
 /// analysis/transformations.
 class BoUpSLP::ShuffleCostEstimator : public BaseShuffleAnalysis {
+#ifndef NDEBUG
   bool IsFinalized = false;
+#endif
   SmallVector<int> CommonMask;
 
   // Each input vector can be tagged with extra context information
@@ -14604,7 +14606,9 @@ public:
   }
   /// Reset the builder to handle perfect diamond match.
   void resetForSameNode() {
+#ifndef NDEBUG
     IsFinalized = false;
+#endif
     CommonMask.clear();
     InVectors.clear();
     Cost = 0;
@@ -14832,7 +14836,9 @@ public:
       function_ref<void(Value *&, SmallVectorImpl<int> &,
                         function_ref<Value *(Value *, Value *, ArrayRef<int>)>)>
           Action = {}) {
+#ifndef NDEBUG
     IsFinalized = true;
+#endif
     if (Action) {
       const PointerUnion<Value *, const TreeEntry *> &Vec =
           InVectors.front().Vec;
@@ -20949,7 +20955,9 @@ Value *BoUpSLP::gather(
 /// \endcode
 /// instead.
 class BoUpSLP::ShuffleInstructionBuilder final : public BaseShuffleAnalysis {
+#ifndef NDEBUG
   bool IsFinalized = false;
+#endif
   /// Combined mask for all applied operands and masks. It is built during
   /// analysis and actual emission of shuffle vector instructions.
   SmallVector<int> CommonMask;
@@ -21258,7 +21266,9 @@ public:
   }
   /// Reset the builder to handle perfect diamond match.
   void resetForSameNode() {
+#ifndef NDEBUG
     IsFinalized = false;
+#endif
     CommonMask.clear();
     InVectors.clear();
   }
@@ -21423,7 +21433,9 @@ public:
       function_ref<void(Value *&, SmallVectorImpl<int> &,
                         function_ref<Value *(Value *, Value *, ArrayRef<int>)>)>
           Action = {}) {
+#ifndef NDEBUG
     IsFinalized = true;
+#endif
     if (Action) {
       Value *Vec = InVectors.front();
       if (InVectors.size() == 2) {
