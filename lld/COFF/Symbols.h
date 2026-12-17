@@ -218,13 +218,19 @@ public:
 
 class DefinedCommon : public DefinedCOFF {
 public:
+  // An object file's common symbol comes with its symbol record and chunk; a
+  // bitcode file's has neither.
   DefinedCommon(InputFile *f, StringRef n, uint64_t size,
                 const coff_symbol_generic *s = nullptr,
                 CommonChunk *c = nullptr)
-      : DefinedCOFF(DefinedCommonKind, f, n, s), data(c), size(size) {
+      : DefinedCOFF(DefinedCommonKind, f, n, s) {
     this->isExternal = true;
-    if (c)
+    if (c) {
+      data = c;
       c->live = true;
+    } else {
+      bitcodeSize = size;
+    }
   }
 
   static bool classof(const Symbol *s) {
@@ -232,13 +238,17 @@ public:
   }
 
   uint64_t getRVA() { return data->getRVA(); }
-  CommonChunk *getChunk() { return data; }
+  CommonChunk *getChunk() { return sym ? data : nullptr; }
 
 private:
   friend SymbolTable;
-  uint64_t getSize() const { return size; }
-  CommonChunk *data;
-  uint64_t size;
+  uint64_t getSize() const { return sym ? data->getSize() : bitcodeSize; }
+  // The chunk's size is the symbol's value, so only a bitcode file's common
+  // symbol keeps its size here.
+  union {
+    CommonChunk *data;
+    uint64_t bitcodeSize;
+  };
 };
 
 // Absolute symbols.

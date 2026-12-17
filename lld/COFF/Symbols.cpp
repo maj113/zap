@@ -18,7 +18,7 @@ using namespace llvm::object;
 using namespace lld::coff;
 
 namespace lld {
-static_assert(sizeof(SymbolUnion) <= 48,
+static_assert(sizeof(SymbolUnion) <= 40,
               "symbols should be optimized for memory usage");
 
 // Returns a symbol name for an error message.
