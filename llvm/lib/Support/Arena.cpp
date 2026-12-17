@@ -9,6 +9,7 @@
 #include "llvm/Support/Arena.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/Job.h"
+#include "llvm/Support/Mutex.h"
 #include "llvm/Support/Pages.h"
 
 using namespace llvm;
@@ -31,21 +32,16 @@ struct SpareReservation {
 constexpr unsigned MaxSpares = 32;
 SpareReservation Spares[MaxSpares];
 unsigned NumSpares;
-bool SparesLocked; // The jobs' threads take and park concurrently.
-
-void lockSpares() {
-  while (__atomic_test_and_set(&SparesLocked, __ATOMIC_ACQUIRE))
-    while (__atomic_load_n(&SparesLocked, __ATOMIC_RELAXED))
-      ;
-}
-void unlockSpares() { __atomic_clear(&SparesLocked, __ATOMIC_RELEASE); }
+// The jobs' threads take and park concurrently. A waiter sleeps: the holder
+// may lose its processor.
+sys::Mutex SparesLock;
 
 // A parked reservation of Bytes, or null.
 char *takeSpare(size_t Bytes) {
   if (!__atomic_load_n(&NumSpares, __ATOMIC_RELAXED))
     return nullptr;
   char *Base = nullptr;
-  lockSpares();
+  sys::ScopedLock Lock(SparesLock);
   unsigned N = NumSpares;
   for (unsigned I = N; I--;)
     if (Spares[I].Bytes == Bytes) {
@@ -54,20 +50,18 @@ char *takeSpare(size_t Bytes) {
       __atomic_store_n(&NumSpares, N - 1, __ATOMIC_RELAXED);
       break;
     }
-  unlockSpares();
   return Base;
 }
 
 // Parks the decommitted reservation at Base, unless MaxSpares are parked.
 bool parkSpare(char *Base, size_t Bytes) {
-  lockSpares();
+  sys::ScopedLock Lock(SparesLock);
   unsigned N = NumSpares;
   bool Parked = N < MaxSpares;
   if (Parked) {
     Spares[N] = {Base, Bytes};
     __atomic_store_n(&NumSpares, N + 1, __ATOMIC_RELAXED);
   }
-  unlockSpares();
   return Parked;
 }
 } // namespace

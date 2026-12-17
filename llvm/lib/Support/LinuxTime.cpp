@@ -24,6 +24,7 @@
 
 #if defined(__linux__) && defined(__x86_64__)
 
+#include "llvm/Support/Threading.h"
 #include <cerrno>
 #include <climits>
 #include <cstdint>
@@ -605,7 +606,7 @@ void zoneAt(int64_t Time, int &Offset, bool &Daylight, const char *&Name,
   Name = R->Names[Which];
 }
 
-int ZoneLoaded;
+llvm::once_flag ZoneLoaded;
 } // namespace
 
 extern "C" {
@@ -620,18 +621,8 @@ std::tm *gmtime_r(const time_t *Time, std::tm *Result) noexcept {
 }
 
 std::tm *localtime_r(const time_t *Time, std::tm *Result) noexcept {
-  // The zone is read once; threads that race here read it once each and
-  // agree.
-  if (!__atomic_load_n(&ZoneLoaded, __ATOMIC_ACQUIRE)) {
-    static volatile int Lock;
-    while (__atomic_exchange_n(&Lock, 1, __ATOMIC_ACQUIRE))
-      ;
-    if (!ZoneLoaded) {
-      loadZone();
-      __atomic_store_n(&ZoneLoaded, 1, __ATOMIC_RELEASE);
-    }
-    __atomic_store_n(&Lock, 0, __ATOMIC_RELEASE);
-  }
+  // The zone is read once; a thread that races here sleeps until it is.
+  llvm::call_once(ZoneLoaded, loadZone);
   int Offset;
   bool Daylight;
   const char *Name;
