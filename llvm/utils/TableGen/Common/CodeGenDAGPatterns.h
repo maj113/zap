@@ -1070,10 +1070,10 @@ private:
   CodeGenIntrinsicTable Intrinsics;
   DenseMap<const Record *, unsigned> IntrinsicIDs;
 
-  std::map<const Record *, SDNodeInfo, LessRecordByID> SDNodes;
-
-  std::map<const Record *, NodeXForm, LessRecordByID> SDNodeXForms;
-  std::map<const Record *, ComplexPattern, LessRecordByID> ComplexPatterns;
+  // Filled before the first lookup and never walked.
+  DenseMap<const Record *, SDNodeInfo> SDNodes;
+  DenseMap<const Record *, NodeXForm> SDNodeXForms;
+  DenseMap<const Record *, ComplexPattern> ComplexPatterns;
   std::map<const Record *, std::unique_ptr<TreePattern>, LessRecordByID>
       PatternFragments;
   std::map<const Record *, DAGDefaultOperand, LessRecordByID> DefaultOperands;
