@@ -145,10 +145,6 @@ public:
   virtual ImmutablePass *getAsImmutablePass();
   virtual PMDataManager *getAsPMDataManager();
 
-  /// verifyAnalysis() - This member can be implemented by a analysis pass to
-  /// check state of analysis information.
-  virtual void verifyAnalysis() const;
-
   /// getAnalysisIfAvailable<AnalysisType>() - Subclasses use this function to
   /// get analysis information that might be around, for example to update it.
   /// This is different than getAnalysis in that it can fail (if the analysis

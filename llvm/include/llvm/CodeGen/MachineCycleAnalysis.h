@@ -41,7 +41,6 @@ public:
   bool runOnMachineFunction(MachineFunction &F) override;
   void getAnalysisUsage(AnalysisUsage &AU) const override;
   void releaseMemory() override;
-  void verifyAnalysis() const override;
 };
 
 } // end namespace llvm

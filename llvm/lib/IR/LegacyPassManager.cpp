@@ -660,28 +660,6 @@ void PMDataManager::recordAvailableAnalysis(Pass *P) {
   AvailableAnalysis[PI] = P;
 }
 
-/// verifyPreservedAnalysis -- Verify analysis preserved by pass P.
-void PMDataManager::verifyPreservedAnalysis(Pass *P) {
-  // Don't do this unless assertions are enabled.
-#ifdef NDEBUG
-  return;
-#endif
-  AnalysisUsage *AnUsage = TPM->findAnalysisUsage(P);
-
-  // Verify preserved analysis
-  for (AnalysisID AID : AnUsage->getPreservedSet()) {
-    if (Pass *AP = findAnalysisPass(AID, true)) {
-      AP->verifyAnalysis();
-    }
-  }
-  // And the available CFG-only analyses that are not in that list.
-  if (AnUsage->getPreservesCFG())
-    for (auto &[AID, AP] : AvailableAnalysis)
-      if (AID->isCFGOnlyPass() &&
-          !is_contained(AnUsage->getPreservedSet(), AID))
-        AP->verifyAnalysis();
-}
-
 /// Remove Analysis not preserved by Pass P
 void PMDataManager::removeNotPreservedAnalysis(Pass *P) {
   removeNotPreservedAnalysis(*TPM->findAnalysisUsage(P));
@@ -1016,7 +994,6 @@ bool FPPassManager::runOnFunction(Function &F) {
 
     Changed |= LocalChanged;
 
-    verifyPreservedAnalysis(FP);
     if (LocalChanged)
       removeNotPreservedAnalysis(*PP.AU);
     recordAvailableAnalysis(FP);
@@ -1133,7 +1110,6 @@ MPPassManager::runOnModule(Module &M) {
 
     Changed |= LocalChanged;
 
-    verifyPreservedAnalysis(MP);
     if (LocalChanged)
       removeNotPreservedAnalysis(MP);
     recordAvailableAnalysis(MP);

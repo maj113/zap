@@ -56,10 +56,6 @@ void Pass::releaseMemory() {
   // By default, don't do anything.
 }
 
-void Pass::verifyAnalysis() const {
-  // By default, don't do anything.
-}
-
 ImmutablePass *Pass::getAsImmutablePass() {
   return nullptr;
 }

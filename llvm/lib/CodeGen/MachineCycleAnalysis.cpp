@@ -38,9 +38,6 @@ bool MachineCycleInfoWrapperPass::runOnMachineFunction(MachineFunction &Func) {
   return false;
 }
 
-void MachineCycleInfoWrapperPass::verifyAnalysis() const {
-}
-
 void MachineCycleInfoWrapperPass::releaseMemory() {
   CI.clear();
   F = nullptr;

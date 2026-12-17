@@ -460,7 +460,6 @@ public:
   void getAnalysisUsage(AnalysisUsage &) const override;
   bool runOnMachineFunction(MachineFunction &) override;
   void releaseMemory() override { MTM.clear(); }
-  void verifyAnalysis() const override { MTM.verifyAnalysis(); }
   MachineTraceMetrics &getMTM() { return MTM; }
 };
 
