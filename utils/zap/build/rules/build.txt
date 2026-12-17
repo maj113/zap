@@ -47,6 +47,10 @@ flags -fno-stack-protector -march=haswell -mno-avx2 -mno-fma -ffp-contract=off -
     -Wmisleading-indentation -Wctad-maybe-unsupported -ffunction-sections -fdata-sections cxx:-Xclang
     cxx:-fno-pch-timestamp !debuginfo:-fno-asynchronous-unwind-tables !debuginfo:-fno-unwind-tables -O3 -DNDEBUG
     -fms-runtime-lib=static !lto_full:-mno-incremental-linker-compatible cxx:-fno-exceptions cxx:-fno-rtti
+# Templates parsed where they are defined, as on Linux (for an MSVC target before C++20, clang delays the parsing to
+# the end of the unit): with delayed parsing, each unit that instantiates a template reads every unparsed template of
+# its precompiled header, about 0.2 G cycles per unit
+flags cxx:-fno-delayed-template-parsing
 # Release mode (its build directory keeps the mode: a new one, or the same one emptied): --option lto_full, full LTO
 # with -O3 back ends and the code generation on ${lto_threads} threads (ZAP_LTO_THREADS); --option profile: optimise
 # with the instrumentation profile BUILD/zap.profdata (llvm-profdata merge of a training run's .profraw).
