@@ -128,9 +128,11 @@ private:
   /// file is up to date, but not otherwise.
   bool IncludeTimestamps;
 
+#ifndef NDEBUG
   /// Indicates when the AST writing is actively performing
   /// serialization, rather than just queueing updates.
   bool WritingAST = false;
+#endif
 
   /// Indicates that we are done serializing the collection of decls
   /// and types to emit.

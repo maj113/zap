@@ -224,7 +224,9 @@ class Context {
 
   llvm::SmallVector<InfosShard> TargetShards;
 
+#ifndef NDEBUG
   unsigned NumTargetBuiltins = 0;
+#endif
 
 public:
   Context();

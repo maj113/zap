@@ -67,7 +67,9 @@ bool Preprocessor::EnterSourceFile(FileID FID, ConstSearchDirIterator CurDir,
                                    SourceLocation Loc,
                                    bool IsFirstIncludeOfFile) {
   assert(!CurTokenLexer && "Cannot #include a file inside a macro!");
+#ifndef NDEBUG
   ++NumEnteredSourceFiles;
+#endif
 
   // Get the MemoryBuffer for this FID, if it fails, we fail.
   std::optional<llvm::MemoryBufferRef> InputFile =

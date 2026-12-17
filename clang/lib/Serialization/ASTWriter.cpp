@@ -3110,7 +3110,9 @@ time_t ASTWriter::getTimestampForOutput(time_t ModTime) const {
 
 void ASTWriter::WriteAST(llvm::PointerUnion<Sema *, Preprocessor *> Subject,
                          StringRef OutputFile, StringRef isysroot) {
+#ifndef NDEBUG
   WritingAST = true;
+#endif
 
   Sema *SemaPtr = dyn_cast<Sema *>(Subject);
   Preprocessor &PPRef =
@@ -3131,7 +3133,9 @@ void ASTWriter::WriteAST(llvm::PointerUnion<Sema *, Preprocessor *> Subject,
   PP = nullptr;
   this->BaseDirectory.clear();
 
+#ifndef NDEBUG
   WritingAST = false;
+#endif
 }
 
 template<typename Vector>

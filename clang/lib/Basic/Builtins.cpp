@@ -117,8 +117,10 @@ void Builtin::Context::InitializeTarget(const TargetInfo &Target) {
   assert(TargetShards.empty() && "Already initialized target?");
   assert(NumTargetBuiltins == 0 && "Already initialized target?");
   TargetShards = Target.getTargetBuiltins();
+#ifndef NDEBUG
   for (const auto &Shard : TargetShards)
     NumTargetBuiltins += Shard.Infos.size();
+#endif
 }
 
 bool Builtin::Context::isBuiltinFunc(llvm::StringRef FuncName) {

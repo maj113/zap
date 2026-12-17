@@ -437,9 +437,12 @@ private:
       PragmaPushMacroInfo;
 
   /// The directives handled (the parser checks whether a statement contains
-  /// one) and the source files entered.
+  /// one).
   unsigned NumDirectives = 0;
+#ifndef NDEBUG
+  /// The source files entered.
   unsigned NumEnteredSourceFiles = 0;
+#endif
 
   /// The predefined macros that preprocessor should use from the
   /// command line etc.
