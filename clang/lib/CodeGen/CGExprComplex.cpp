@@ -97,7 +97,6 @@ public:
   }
 
   ComplexPairTy VisitStmt(Stmt *S) {
-    S->dump(llvm::errs(), CGF.getContext());
     llvm_unreachable("Stmt can't have complex result type!");
   }
   ComplexPairTy VisitExpr(Expr *S);
