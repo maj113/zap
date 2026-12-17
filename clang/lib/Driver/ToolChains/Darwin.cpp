@@ -306,8 +306,6 @@ void darwin::Linker::AddLinkArgs(Compilation &C, const ArgList &Args,
 
   Args.AddLastArg(CmdArgs, options::OPT_all__load);
   Args.AddAllArgs(CmdArgs, options::OPT_allowable__client);
-  if (MachOTC.isTargetIOSBased())
-    Args.AddLastArg(CmdArgs, options::OPT_arch__errors__fatal);
   Args.AddLastArg(CmdArgs, options::OPT_dead__strip);
   Args.AddLastArg(CmdArgs, options::OPT_dynamic);
   Args.AddAllArgs(CmdArgs, options::OPT_exported__symbols__list);
@@ -1112,25 +1110,6 @@ void MachO::AddLinkRuntimeLib(const ArgList &Args, ArgStringList &CmdArgs,
     CmdArgs.push_back("-rpath");
     CmdArgs.push_back(Args.MakeArgString(llvm::sys::path::parent_path(P)));
   }
-}
-
-std::string MachO::getCompilerRT(const ArgList &Args, StringRef Component,
-                                 FileType Type) const {
-  assert(Type != ToolChain::FT_Object &&
-         "it doesn't make sense to ask for the compiler-rt library name as an "
-         "object file");
-  SmallString<64> MachOLibName = StringRef("libclang_rt");
-  // On MachO, the builtins component is not in the library name
-  if (Component != "builtins") {
-    MachOLibName += '.';
-    MachOLibName += Component;
-  }
-  MachOLibName += Type == ToolChain::FT_Shared ? "_dynamic.dylib" : ".a";
-
-  SmallString<128> FullPath(getDriver().ResourceDir);
-  llvm::sys::path::append(FullPath, "lib", "darwin", "macho_embedded",
-                          MachOLibName);
-  return std::string(FullPath);
 }
 
 std::string Darwin::getCompilerRT(const ArgList &Args, StringRef Component,
@@ -2300,10 +2279,6 @@ void AppleMachO::AddClangCXXStdlibIncludeArgs(
   }
 }
 
-void AppleMachO::AddGnuCPlusPlusIncludePaths(
-    const llvm::opt::ArgList &DriverArgs,
-    llvm::opt::ArgStringList &CC1Args) const {}
-
 void DarwinClang::AddGnuCPlusPlusIncludePaths(
     const llvm::opt::ArgList &DriverArgs,
     llvm::opt::ArgStringList &CC1Args) const {
@@ -2481,18 +2456,6 @@ DerivedArgList *MachO::TranslateArgs(const DerivedArgList &Args,
   }
 
   return DAL;
-}
-
-void MachO::AddLinkRuntimeLibArgs(const ArgList &Args,
-                                  ArgStringList &CmdArgs,
-                                  bool ForceLinkBuiltinRT) const {
-  // Embedded targets are simple at the moment, not supporting sanitizers and
-  // with different libraries for { static, PIC }. x86 and AArch64 are
-  // hard-float.
-  llvm::SmallString<32> CompilerRT = StringRef("hard");
-  CompilerRT += Args.hasArg(options::OPT_fPIC) ? "_pic" : "_static";
-
-  AddLinkRuntimeLib(Args, CmdArgs, CompilerRT, RLO_IsEmbedded);
 }
 
 bool Darwin::isAlignedAllocationUnavailable() const {

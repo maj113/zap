@@ -172,12 +172,9 @@ public:
   VersionTuple getLinkerVersion(const llvm::opt::ArgList &Args) const;
 
   /// Add the linker arguments to link the compiler runtime library.
-  ///
-  /// FIXME: This API is intended for use with embedded libraries only, and is
-  /// misleadingly named.
   virtual void AddLinkRuntimeLibArgs(const llvm::opt::ArgList &Args,
                                      llvm::opt::ArgStringList &CmdArgs,
-                                     bool ForceLinkBuiltinRT = false) const;
+                                     bool ForceLinkBuiltinRT = false) const = 0;
 
   virtual void addStartObjectFileArgs(const llvm::opt::ArgList &Args,
                                       llvm::opt::ArgStringList &CmdArgs) const {
@@ -196,16 +193,10 @@ public:
   /// this such a target?
   virtual bool isKernelStatic() const { return false; }
 
-  /// Is the target either iOS or an iOS simulator?
-  bool isTargetIOSBased() const { return false; }
-
   /// Options to control how a runtime library is linked.
   enum RuntimeLinkOptions : unsigned {
     /// Link the library in even if it can't be found in the VFS.
     RLO_AlwaysLink = 1 << 0,
-
-    /// Use the embedded runtime from the macho_embedded directory.
-    RLO_IsEmbedded = 1 << 1,
 
     /// Emit rpaths for @executable_path as well as the resource directory.
     RLO_AddRPath = 1 << 2,
@@ -216,19 +207,6 @@ public:
                          llvm::opt::ArgStringList &CmdArgs, StringRef Component,
                          RuntimeLinkOptions Opts = RuntimeLinkOptions(),
                          bool IsShared = false) const;
-
-  /// Add any profiling runtime libraries that are needed. This is essentially a
-  /// MachO specific version of addProfileRT in Tools.cpp.
-  void addProfileRTLibs(const llvm::opt::ArgList &Args,
-                        llvm::opt::ArgStringList &CmdArgs) const override {
-    // There aren't any profiling libs for embedded targets currently.
-  }
-
-  // Return the full path of the compiler-rt library on a non-Darwin MachO
-  // system. Those are under
-  // <resourcedir>/lib/darwin/macho_embedded/<...>(.dylib|.a).
-  std::string getCompilerRT(const llvm::opt::ArgList &Args, StringRef Component,
-                            FileType Type = ToolChain::FT_Static) const override;
 
   /// }
   /// @name ToolChain Implementation
@@ -310,7 +288,7 @@ protected:
 private:
   virtual void
   AddGnuCPlusPlusIncludePaths(const llvm::opt::ArgList &DriverArgs,
-                              llvm::opt::ArgStringList &CC1Args) const;
+                              llvm::opt::ArgStringList &CC1Args) const = 0;
 };
 
 /// Darwin - The base Darwin tool chain.
