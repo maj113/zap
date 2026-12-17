@@ -85,6 +85,12 @@ void llvm::run_in_background(void (*Function)(void *), void *Argument) {
 uint32_t llvm::get_max_thread_name_length() { return 0; }
 
 static void SetThreadName(DWORD Id, LPCSTR Name) {
+  // The name is for an attached debugger, which takes the exception. Without
+  // one the exception would need the handler below, which Zap's images (no
+  // unwind tables) cannot find: the process would end (STATUS_BAD_STACK).
+  if (!::IsDebuggerPresent())
+    return;
+
   constexpr DWORD MS_VC_EXCEPTION = 0x406D1388;
 
 #pragma pack(push, 8)
