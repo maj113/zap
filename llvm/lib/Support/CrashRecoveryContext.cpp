@@ -11,11 +11,11 @@
 #include "llvm/Config/llvm-config.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/ExitCodes.h"
+#include "llvm/Support/Mutex.h"
 #include "llvm/Support/Signals.h"
 #include "llvm/Support/thread.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
-#include <mutex>
 #ifndef _MSC_VER
 #include <setjmp.h>
 #endif
@@ -101,10 +101,7 @@ public:
   }
 };
 
-std::mutex &getCrashRecoveryContextMutex() {
-  static std::mutex CrashRecoveryContextMutex;
-  return CrashRecoveryContextMutex;
-}
+sys::Mutex CrashRecoveryContextMutex;
 
 static bool gCrashRecoveryEnabled = false;
 
@@ -159,7 +156,7 @@ CrashRecoveryContext *CrashRecoveryContext::GetCurrent() {
 }
 
 void CrashRecoveryContext::Enable(bool NeedsPOSIXUtilitySignalHandling) {
-  std::lock_guard<std::mutex> L(getCrashRecoveryContextMutex());
+  sys::ScopedLock L(CrashRecoveryContextMutex);
   // FIXME: Shouldn't this be a refcount or something?
   if (gCrashRecoveryEnabled)
     return;
@@ -168,7 +165,7 @@ void CrashRecoveryContext::Enable(bool NeedsPOSIXUtilitySignalHandling) {
 }
 
 void CrashRecoveryContext::Disable() {
-  std::lock_guard<std::mutex> L(getCrashRecoveryContextMutex());
+  sys::ScopedLock L(CrashRecoveryContextMutex);
   if (!gCrashRecoveryEnabled)
     return;
   gCrashRecoveryEnabled = false;

@@ -12,22 +12,20 @@
 
 #include "llvm/Support/ManagedStatic.h"
 #include "llvm/Config/config.h"
-#include "llvm/Support/Threading.h"
+#include "llvm/Support/Mutex.h"
 #include <cassert>
-#include <mutex>
 using namespace llvm;
 
 static const ManagedStaticBase *StaticList = nullptr;
 
-static std::recursive_mutex *getManagedStaticMutex() {
-  static std::recursive_mutex m;
-  return &m;
-}
+// Constant-initialized, so usable from any static initializer; recursive, as a
+// creator may use another ManagedStatic.
+static sys::RecursiveMutex ManagedStaticMutex;
 
 void ManagedStaticBase::RegisterManagedStatic(void *(*Creator)(),
                                               void (*Deleter)(void*)) const {
   assert(Creator);
-  std::lock_guard<std::recursive_mutex> Lock(*getManagedStaticMutex());
+  sys::LockGuard<sys::RecursiveMutex> Lock(ManagedStaticMutex);
 
   if (!Ptr.load(std::memory_order_relaxed)) {
     void *Tmp = Creator();

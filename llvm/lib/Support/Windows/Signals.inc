@@ -16,6 +16,7 @@
 #include "llvm/Support/ConvertUTF.h"
 #include "llvm/Support/ExitCodes.h"
 #include "llvm/Support/FileSystem.h"
+#include "llvm/Support/Mutex.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/Process.h"
 
@@ -42,9 +43,9 @@ static std::atomic<void (*)()> OneShotPipeSignalFunction(nullptr);
 
 // Windows creates a new thread to execute the console handler when an event
 // (such as CTRL/C) occurs.  This causes concurrency issues with the above
-// globals which this critical section addresses.
-static CRITICAL_SECTION CriticalSection;
-static bool CriticalSectionInitialized = false;
+// globals which this lock addresses. Constant-initialized; recursive, as the
+// console handler holds it while Cleanup takes it.
+static sys::RecursiveMutex SignalsLock;
 
 namespace llvm {
 
@@ -55,34 +56,19 @@ namespace llvm {
 
 static void HandleAbort() { LLVM_BUILTIN_TRAP; }
 
-static void InitializeThreading() {
-  if (CriticalSectionInitialized)
-    return;
-
-  // Now's the time to create the critical section. This is the first time
-  // through here, and there's only one thread.
-  InitializeCriticalSection(&CriticalSection);
-  CriticalSectionInitialized = true;
-}
-
 static void RegisterHandler() {
-  if (RegisteredUnhandledExceptionFilter) {
-    EnterCriticalSection(&CriticalSection);
+  // Taken first: if someone hits CTRL/C, the console handler can't proceed
+  // until the globals are updated.
+  SignalsLock.lock();
+  if (RegisteredUnhandledExceptionFilter)
     return;
-  }
-
-  InitializeThreading();
-
-  // Enter it immediately.  Now if someone hits CTRL/C, the console handler
-  // can't proceed until the globals are updated.
-  EnterCriticalSection(&CriticalSection);
 
   RegisteredUnhandledExceptionFilter = true;
   OldFilter = SetUnhandledExceptionFilter(LLVMUnhandledExceptionFilter);
   SetConsoleCtrlHandler(LLVMConsoleCtrlHandler, TRUE);
 
-  // IMPORTANT NOTE: Caller must call LeaveCriticalSection(&CriticalSection) or
-  // else multi-threading problems will ensue.
+  // IMPORTANT NOTE: Caller must call SignalsLock.unlock() or else
+  // multi-threading problems will ensue.
 }
 
 // The public API
@@ -105,7 +91,7 @@ bool sys::RemoveFileOnSignal(StringRef Filename, std::string *ErrMsg) {
 
   FilesToRemove->push_back(std::string(Filename));
 
-  LeaveCriticalSection(&CriticalSection);
+  SignalsLock.unlock();
   return false;
 }
 
@@ -121,7 +107,7 @@ void sys::DontRemoveFileOnSignal(StringRef Filename) {
   if (I != FilesToRemove->rend())
     FilesToRemove->erase(I.base() - 1);
 
-  LeaveCriticalSection(&CriticalSection);
+  SignalsLock.unlock();
 }
 
 void sys::DisableSystemDialogsOnCrash() {
@@ -142,7 +128,7 @@ void sys::PrintStackTraceOnErrorSignal(StringRef Argv0,
 
   DisableSystemDialogsOnCrash();
   RegisterHandler();
-  LeaveCriticalSection(&CriticalSection);
+  SignalsLock.unlock();
 }
 } // namespace llvm
 
@@ -255,14 +241,14 @@ void llvm::sys::AddSignalHandler(sys::SignalHandlerCallback FnPtr, void *Cookie,
                                  bool NeedsPOSIXUtilitySignalHandling) {
   insertSignalHandler(FnPtr, Cookie);
   RegisterHandler();
-  LeaveCriticalSection(&CriticalSection);
+  SignalsLock.unlock();
 }
 
 static void Cleanup(bool ExecuteSignalHandlers) {
   if (CleanupExecuted)
     return;
 
-  EnterCriticalSection(&CriticalSection);
+  sys::LockGuard<sys::RecursiveMutex> Lock(SignalsLock);
 
   // Prevent other thread from registering new files and directories for
   // removal, should we be executing because of the console handler callback.
@@ -277,8 +263,6 @@ static void Cleanup(bool ExecuteSignalHandlers) {
 
   if (ExecuteSignalHandlers)
     llvm::sys::RunSignalHandlers();
-
-  LeaveCriticalSection(&CriticalSection);
 }
 
 void llvm::sys::RunInterruptHandlers() {
@@ -287,9 +271,7 @@ void llvm::sys::RunInterruptHandlers() {
 
   // The interrupt handler may be called from an interrupt, but it may also be
   // called manually (such as the case of report_fatal_error with no registered
-  // error handler). We must ensure that the critical section is properly
-  // initialized.
-  InitializeThreading();
+  // error handler).
   Cleanup(true);
 }
 
@@ -336,14 +318,13 @@ static BOOL WINAPI LLVMConsoleCtrlHandler(DWORD dwCtrlType) {
   auto BypassSandbox = sys::sandbox::scopedDisable();
 
   // We are running in our very own thread, courtesy of Windows.
-  EnterCriticalSection(&CriticalSection);
+  sys::LockGuard<sys::RecursiveMutex> Lock(SignalsLock);
   // This function is only ever called when a CTRL-C or similar control signal
   // is fired. Killing a process in this way is normal, so don't trigger the
   // signal handlers.
   Cleanup(false);
 
   // Allow normal processing to take place; i.e., the process dies.
-  LeaveCriticalSection(&CriticalSection);
   return FALSE;
 }
 
