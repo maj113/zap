@@ -67,12 +67,14 @@ class EditedSource {
   SmallVector<std::pair<SourceLocation, MacroArgUse>, 2>
     CurrCommitMacroArgExps;
 
+  /// Gives each macro argument name one IdentifierInfo, to compare them by
+  /// address. It needs no keywords.
   IdentifierTable IdentTable;
   llvm::BumpPtrAllocator StrAlloc;
 
 public:
   EditedSource(const SourceManager &SM, const LangOptions &LangOpts)
-      : SourceMgr(SM), LangOpts(LangOpts), IdentTable(LangOpts) {}
+      : SourceMgr(SM), LangOpts(LangOpts) {}
 
   bool canInsertInOffset(SourceLocation OrigLoc, FileOffset Offs);
 
