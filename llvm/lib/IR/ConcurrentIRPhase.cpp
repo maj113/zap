@@ -80,12 +80,34 @@ namespace {
 /// llvm/IR/ConcurrentIRPhase.h).
 struct Schedule {
   std::mutex Lock;
-  /// Threads waiting in take() for a function that can start, and in
-  /// waitFor() for functions to be done. A function's thread calls take()
-  /// right after finish(), so finish() wakes no taker: a taker that starts a
-  /// function wakes the next one when another can start too.
-  std::condition_variable TakeCV, DoneCV;
-  unsigned TakeWaiters = 0, DoneWaiters = 0;
+  /// Threads waiting in take() for a function that can start. A thread
+  /// finishes a function in the take() that gives it the next one, so
+  /// finishing wakes no taker: a taker that starts a function wakes the next
+  /// one when another can start too.
+  std::condition_variable TakeCV;
+  unsigned TakeWaiters = 0;
+  /// A thread in waitFor(): the functions it waits for (Indices, or with no
+  /// Indices the functions below Size) and the position of the first of them
+  /// that is not done. Only the end of that function moves the position, so
+  /// the thread is woken once, when all of them are done.
+  struct Waiter {
+    ArrayRef<unsigned> Indices;
+    unsigned Size;
+    unsigned Pos = 0;
+    bool Woken = false;
+    std::condition_variable CV;
+
+    Waiter(ArrayRef<unsigned> Indices, unsigned Size)
+        : Indices(Indices), Size(Size) {}
+    unsigned at(unsigned K) const { return Indices.empty() ? K : Indices[K]; }
+    /// Moves past the functions that are done; whether all are done.
+    bool advance(const BitVector &Done) {
+      while (Pos != Size && Done[at(Pos)])
+        ++Pos;
+      return Pos == Size;
+    }
+  };
+  SmallVector<Waiter *, 0> DoneWaiters;
   unsigned Size;
   /// The most functions that run ahead of one that has not started.
   unsigned MaxAhead;
@@ -178,10 +200,37 @@ struct Schedule {
            (Skipped.empty() || AheadRunning != MaxAhead);
   }
 
-  /// The index of the function the calling thread runs passes on next, or
-  /// ~0u once every function has been handed out.
-  unsigned take() {
+  /// Marks the function at index \p I done and wakes the threads that wait
+  /// for it last. The caller holds Lock.
+  void finish(unsigned I) {
+    Done.set(I);
+    for (unsigned K = BlockedBegin[I], E = BlockedBegin[I + 1]; K != E; ++K)
+      --Blockers[Blocked[K]];
+    if (Ahead.test(I))
+      --AheadRunning;
+    for (unsigned K = 0; K != DoneWaiters.size();) {
+      Waiter &W = *DoneWaiters[K];
+      if (W.at(W.Pos) != I || !W.advance(Done)) {
+        ++K;
+        continue;
+      }
+      // Under the lock: the waiter returns, and its CV ends, once it sees
+      // Woken.
+      W.Woken = true;
+      W.CV.notify_one();
+      DoneWaiters[K] = DoneWaiters.back();
+      DoneWaiters.pop_back();
+    }
+  }
+
+  /// Finishes the function at index \p Finished, which take() returned (~0u:
+  /// none, at the thread's first call), and returns the index of the
+  /// function the calling thread runs passes on next, or ~0u once every
+  /// function has been handed out.
+  unsigned take(unsigned Finished) {
     std::unique_lock<std::mutex> L(Lock);
+    if (Finished != ~0u)
+      finish(Finished);
     for (;;) {
       unsigned I = tryStart();
       if (I == Wait) {
@@ -198,31 +247,15 @@ struct Schedule {
     }
   }
 
-  /// The function at index \p I, which take() returned, is done. The calling
-  /// thread calls take() next: finish() wakes no thread waiting in take().
-  void finish(unsigned I) {
-    bool WakeDone;
-    {
-      std::lock_guard<std::mutex> L(Lock);
-      Done.set(I);
-      for (unsigned K = BlockedBegin[I], E = BlockedBegin[I + 1]; K != E; ++K)
-        --Blockers[Blocked[K]];
-      if (Ahead.test(I))
-        --AheadRunning;
-      WakeDone = DoneWaiters != 0;
-    }
-    if (WakeDone)
-      DoneCV.notify_all();
-  }
-
-  /// Returns once the functions at \p Indices are done.
-  void waitFor(ArrayRef<unsigned> Indices) {
+  /// Returns once the functions at \p Indices (ascending) are done, or with
+  /// no \p Indices, the functions below \p Size.
+  void waitFor(ArrayRef<unsigned> Indices, unsigned Size) {
+    Waiter W(Indices, Size);
     std::unique_lock<std::mutex> L(Lock);
-    ++DoneWaiters;
-    DoneCV.wait(L, [&] {
-      return all_of(Indices, [&](unsigned J) { return Done[J]; });
-    });
-    --DoneWaiters;
+    if (W.advance(Done))
+      return;
+    DoneWaiters.push_back(&W);
+    W.CV.wait(L, [&] { return W.Woken; });
   }
 };
 
@@ -802,13 +835,7 @@ ConcurrentIRPhase::holders(const Value &V) {
 void ConcurrentIRPhase::waitForHolders(const Value &V, bool Lists) {
   unsigned Asker = unsigned(currentKey() >> 32);
   SmallVector<unsigned, 16> Before;
-  auto WaitForAll = [&] {
-    Before.resize(Asker);
-    for (unsigned J = 0; J != Asker; ++J)
-      Before[J] = J;
-    if (!Before.empty())
-      Sched.waitFor(Before);
-  };
+  auto WaitForAll = [&] { Sched.waitFor({}, Asker); };
   // A declaration (a library function, an intrinsic) is what passes reach by
   // name to add calls to it: any function before may change its uses.
   if (const auto *F = dyn_cast<Function>(&V); F && F->isDeclaration())
@@ -843,8 +870,7 @@ void ConcurrentIRPhase::waitForHolders(const Value &V, bool Lists) {
   }
   if (Anyone)
     return WaitForAll();
-  if (!Before.empty())
-    Sched.waitFor(Before);
+  Sched.waitFor(Before, Before.size());
 }
 
 bool ConcurrentIRAccess::hasNLiveUses(const Value &V, unsigned N,
@@ -1228,11 +1254,11 @@ void llvm::runConcurrentIRPhase(
     Ready.wait();
     if (W == 0)
       Phase.Parts.clear();
-    for (unsigned I; (I = Phase.Sched.take()) != ~0u;) {
+    for (unsigned I = Phase.Sched.take(~0u); I != ~0u;
+         I = Phase.Sched.take(I)) {
       Phase.setFunction(I, Order[I]);
       Run(W, I);
       Phase.setFunction(~0u, nullptr);
-      Phase.Sched.finish(I);
     }
   };
   SmallVector<llvm::thread, 0> Pool;
