@@ -62,7 +62,7 @@ library clangFrontendTool clang/lib/FrontendTool/ ExecuteCompilerInvocation
 library clangFrontend clang/lib/Frontend/
     CompilerInstance CompilerInvocation DependencyFile DiagnosticRenderer FrontendAction FrontendActions
     FrontendOptions HeaderIncludeGen InitPreprocessor
-    MultiplexConsumer PrintPreprocessedOutput
+    PrintPreprocessedOutput
     TextDiagnostic TextDiagnosticBuffer TextDiagnosticPrinter
    
     INCLUDES clang/lib/Frontend clang/include ${generated}/clang/include FLAGS

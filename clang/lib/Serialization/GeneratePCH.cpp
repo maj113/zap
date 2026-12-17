@@ -19,20 +19,19 @@
 #include "clang/Sema/SemaConsumer.h"
 #include "clang/Serialization/ASTWriter.h"
 #include "llvm/Bitstream/BitstreamWriter.h"
+#include "llvm/Support/raw_ostream.h"
 
 using namespace clang;
 
 PCHGenerator::PCHGenerator(
     Preprocessor &PP, StringRef OutputFile,
-    StringRef isysroot, std::shared_ptr<PCHBuffer> Buffer,
+    StringRef isysroot, std::unique_ptr<raw_pwrite_stream> OS,
     const CodeGenOptions &CodeGenOpts, bool AllowASTWithErrors,
     bool IncludeTimestamps)
     : PP(PP), Subject(&PP), OutputFile(OutputFile), isysroot(isysroot.str()),
-      Buffer(std::move(Buffer)), Stream(this->Buffer->Data),
-      Writer(Stream, this->Buffer->Data, CodeGenOpts, IncludeTimestamps),
-      AllowASTWithErrors(AllowASTWithErrors) {
-  this->Buffer->IsComplete = false;
-}
+      OS(std::move(OS)), Stream(Buffer),
+      Writer(Stream, Buffer, CodeGenOpts, IncludeTimestamps),
+      AllowASTWithErrors(AllowASTWithErrors) {}
 
 PCHGenerator::~PCHGenerator() {
 }
@@ -55,7 +54,12 @@ void PCHGenerator::HandleTranslationUnit(ASTContext &Ctx) {
 
   Writer.WriteAST(Subject, OutputFile, isysroot);
 
-  Buffer->IsComplete = true;
+  // Make sure it hits disk now.
+  *OS << Buffer;
+  OS->flush();
+  // Free the space of the temporary buffer.
+  llvm::SmallVector<char, 0> Empty;
+  Buffer = std::move(Empty);
 }
 
 ASTMutationListener *PCHGenerator::GetASTMutationListener() {

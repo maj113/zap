@@ -13,7 +13,6 @@
 #include "clang/Basic/LangStandard.h"
 #include "clang/Basic/TargetInfo.h"
 #include "clang/Frontend/CompilerInstance.h"
-#include "clang/Frontend/MultiplexConsumer.h"
 #include "clang/Frontend/Utils.h"
 #include "clang/Lex/HeaderSearch.h"
 #include "clang/Lex/Preprocessor.h"
@@ -35,31 +34,6 @@ using namespace clang;
 // AST Consumer Actions
 //===----------------------------------------------------------------------===//
 
-namespace {
-/// Writes the precompiled header's bytes to its file, unchanged, once the
-/// PCHGenerator before it has completed them.
-class PCHFileWriter : public ASTConsumer {
-  std::shared_ptr<PCHBuffer> Buffer;
-  std::unique_ptr<raw_pwrite_stream> OS;
-
-public:
-  PCHFileWriter(std::unique_ptr<raw_pwrite_stream> OS,
-                std::shared_ptr<PCHBuffer> Buffer)
-      : Buffer(std::move(Buffer)), OS(std::move(OS)) {}
-
-  void HandleTranslationUnit(ASTContext &Ctx) override {
-    if (Buffer->IsComplete) {
-      // Make sure it hits disk now.
-      *OS << Buffer->Data;
-      OS->flush();
-    }
-    // Free the space of the temporary buffer.
-    llvm::SmallVector<char, 0> Empty;
-    Buffer->Data = std::move(Empty);
-  }
-};
-} // namespace
-
 std::unique_ptr<ASTConsumer>
 GeneratePCHAction::CreateASTConsumer(CompilerInstance &CI, StringRef InFile) {
   std::string Sysroot;
@@ -76,15 +50,10 @@ GeneratePCHAction::CreateASTConsumer(CompilerInstance &CI, StringRef InFile) {
     Sysroot.clear();
 
   const auto &FrontendOpts = CI.getFrontendOpts();
-  auto Buffer = std::make_shared<PCHBuffer>();
-  std::vector<std::unique_ptr<ASTConsumer>> Consumers;
-  Consumers.push_back(std::make_unique<PCHGenerator>(
-      CI.getPreprocessor(), OutputFile, Sysroot, Buffer,
+  return std::make_unique<PCHGenerator>(
+      CI.getPreprocessor(), OutputFile, Sysroot, std::move(OS),
       CI.getCodeGenOpts(), CI.getPreprocessorOpts().AllowPCHWithCompilerErrors,
-      FrontendOpts.IncludeTimestamps));
-  Consumers.push_back(std::make_unique<PCHFileWriter>(std::move(OS), Buffer));
-
-  return std::make_unique<MultiplexConsumer>(std::move(Consumers));
+      FrontendOpts.IncludeTimestamps);
 }
 
 bool GeneratePCHAction::ComputeASTConsumerArguments(CompilerInstance &CI,

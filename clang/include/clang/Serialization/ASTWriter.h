@@ -713,15 +713,8 @@ private:
                                NamespaceDecl *AnonNamespace) override;
 };
 
-/// The serialized AST of a precompiled header, complete once the generator
-/// has written it without errors (or with them allowed).
-struct PCHBuffer {
-  llvm::SmallVector<char, 0> Data;
-  bool IsComplete;
-};
-
-/// AST and semantic-analysis consumer that generates a
-/// precompiled header from the parsed source code.
+/// AST and semantic-analysis consumer that generates a precompiled header
+/// from the parsed source code and writes it to its output stream.
 class PCHGenerator : public SemaConsumer {
   void anchor() override;
 
@@ -729,14 +722,16 @@ class PCHGenerator : public SemaConsumer {
   llvm::PointerUnion<Sema *, Preprocessor *> Subject;
   std::string OutputFile;
   std::string isysroot;
-  std::shared_ptr<PCHBuffer> Buffer;
+  std::unique_ptr<raw_pwrite_stream> OS;
+  /// The serialized AST, written to OS once it is complete.
+  llvm::SmallVector<char, 0> Buffer;
   llvm::BitstreamWriter Stream;
   ASTWriter Writer;
   bool AllowASTWithErrors;
 
 public:
   PCHGenerator(Preprocessor &PP, StringRef OutputFile,
-               StringRef isysroot, std::shared_ptr<PCHBuffer> Buffer,
+               StringRef isysroot, std::unique_ptr<raw_pwrite_stream> OS,
                const CodeGenOptions &CodeGenOpts,
                bool AllowASTWithErrors = false, bool IncludeTimestamps = true);
   ~PCHGenerator() override;

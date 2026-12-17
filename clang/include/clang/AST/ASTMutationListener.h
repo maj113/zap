@@ -148,9 +148,6 @@ public:
   /// \param AnonNamespace The anonymous namespace that was added
   virtual void AddedAnonymousNamespace(const TranslationUnitDecl *TU,
                                        NamespaceDecl *AnonNamespace) {}
-
-  // NOTE: If new methods are added they should also be added to
-  // MultiplexASTMutationListener.
 };
 
 } // end namespace clang
