@@ -23,9 +23,11 @@
 #include "Common/Utils.h"
 #include "TableGenBackends.h"
 #include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
+#include "llvm/ADT/StringMap.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Format.h"
 #include "llvm/Support/SourceMgr.h"
@@ -79,7 +81,8 @@ private:
 
   using OperandInfoTy = std::vector<std::string>;
   using OperandInfoListTy = std::vector<OperandInfoTy>;
-  using OperandInfoMapTy = std::map<OperandInfoTy, unsigned>;
+  /// The offset of each instruction's operand info in the OperandInfo table.
+  using OperandInfoOffsetsTy = DenseMap<const CodeGenInstruction *, unsigned>;
 
   DenseMap<const CodeGenInstruction *, const CodeGenInstruction *>
       TargetSpecializedPseudoInsts;
@@ -105,7 +108,7 @@ private:
   void emitRecord(const CodeGenInstruction &Inst, unsigned Num,
                   const Record *InstrInfo,
                   std::map<std::vector<const Record *>, unsigned> &EL,
-                  const OperandInfoMapTy &OperandInfo, raw_ostream &OS);
+                  unsigned OperandInfoOffset, raw_ostream &OS);
   void emitOperandTypeMappings(
       raw_ostream &OS, const CodeGenTarget &Target,
       ArrayRef<const CodeGenInstruction *> NumberedInstructions);
@@ -118,7 +121,7 @@ private:
 
   // Operand information.
   unsigned CollectOperandInfo(OperandInfoListTy &OperandInfoList,
-                              OperandInfoMapTy &OperandInfoMap);
+                              OperandInfoOffsetsTy &OperandInfoOffsets);
   void EmitOperandInfo(raw_ostream &OS, OperandInfoListTy &OperandInfoList);
   OperandInfoTy GetOperandInfo(const CodeGenInstruction &Inst);
 };
@@ -242,8 +245,12 @@ InstrInfoEmitter::GetOperandInfo(const CodeGenInstruction &Inst) {
 
 unsigned
 InstrInfoEmitter::CollectOperandInfo(OperandInfoListTy &OperandInfoList,
-                                     OperandInfoMapTy &OperandInfoMap) {
+                                     OperandInfoOffsetsTy &OperandInfoOffsets) {
   const CodeGenTarget &Target = CDP.getTargetInfo();
+  // Each distinct operand info, its entries joined by newlines (no entry
+  // holds one), to its offset.
+  StringMap<unsigned> Offsets;
+  std::string Key;
   unsigned Offset = 0;
   for (const CodeGenInstruction *Inst : Target.getInstructions()) {
     auto OverrideEntry = TargetSpecializedPseudoInsts.find(Inst);
@@ -251,9 +258,16 @@ InstrInfoEmitter::CollectOperandInfo(OperandInfoListTy &OperandInfoList,
       Inst = OverrideEntry->second;
 
     OperandInfoTy OperandInfo = GetOperandInfo(*Inst);
-    if (OperandInfoMap.try_emplace(OperandInfo, Offset).second) {
-      OperandInfoList.push_back(OperandInfo);
+    Key.clear();
+    for (const std::string &Info : OperandInfo) {
+      Key += Info;
+      Key += '\n';
+    }
+    auto [It, Inserted] = Offsets.try_emplace(Key, Offset);
+    OperandInfoOffsets[Inst] = It->second;
+    if (Inserted) {
       Offset += OperandInfo.size();
+      OperandInfoList.push_back(std::move(OperandInfo));
     }
   }
   return Offset;
@@ -943,9 +957,9 @@ void InstrInfoEmitter::run(raw_ostream &OS) {
   buildTargetSpecializedPseudoInstsMap();
 
   OperandInfoListTy OperandInfoList;
-  OperandInfoMapTy OperandInfoMap;
+  OperandInfoOffsetsTy OperandInfoOffsets;
   unsigned OperandInfoSize =
-      CollectOperandInfo(OperandInfoList, OperandInfoMap);
+      CollectOperandInfo(OperandInfoList, OperandInfoOffsets);
 
   // Collect all of the instruction's implicit uses and defs.
   // Also collect which features are enabled by instructions to control
@@ -1026,7 +1040,8 @@ void InstrInfoEmitter::run(raw_ostream &OS) {
         Inst = OverrideEntry->second;
 
       // Emit the record into the table.
-      emitRecord(*Inst, --Num, InstrInfo, EmittedLists, OperandInfoMap, OS);
+      emitRecord(*Inst, --Num, InstrInfo, EmittedLists,
+                 OperandInfoOffsets.lookup(Inst), OS);
     }
 
     OS << "  }, {\n";
@@ -1224,7 +1239,7 @@ void InstrInfoEmitter::run(raw_ostream &OS) {
 void InstrInfoEmitter::emitRecord(
     const CodeGenInstruction &Inst, unsigned Num, const Record *InstrInfo,
     std::map<std::vector<const Record *>, unsigned> &EmittedLists,
-    const OperandInfoMapTy &OperandInfoMap, raw_ostream &OS) {
+    unsigned OperandInfoOffset, raw_ostream &OS) {
   int MinOperands = 0;
   if (!Inst.Operands.empty())
     // Each logical operand can be multiple MI operands.
@@ -1250,9 +1265,7 @@ void InstrInfoEmitter::emitRecord(
   llvm::append_range(ImplicitOps, Inst.ImplicitDefs);
 
   // Emit the operand info offset.
-  OperandInfoTy OperandInfo = GetOperandInfo(Inst);
-  OS << Target.getName() << "OpInfoBase + "
-     << OperandInfoMap.find(OperandInfo)->second << ",\t";
+  OS << Target.getName() << "OpInfoBase + " << OperandInfoOffset << ",\t";
 
   // Emit implicit operand base.
   OS << EmittedLists[ImplicitOps] << ",\t0";
